@@ -1,6 +1,5 @@
 //! Authored module data for `ProductionUpdateBehavior`.
 
-
 use game_engine::common::thing::module::NameKeyType;
 
 pub use crate::object::production_update_complete::QuantityModifier;

@@ -2748,7 +2748,6 @@ fn tmai_archive_round_trip_uses_typed_record_without_legacy_frame() {
     assert_eq!(restored.path_timestamp, 555);
 }
 
-
 #[test]
 fn battle_bus_archive_preserves_exact_bits() {
     let mut source = GameLogic::new();

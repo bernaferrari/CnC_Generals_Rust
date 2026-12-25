@@ -9,12 +9,6 @@ pub enum ResidualShellMapAction {
     Toggle = 3,
 }
 
-/// Runtime-host probes receive the actual native owner, never an active slot.
-pub fn residual_shell_map_last_action(
-    owner: &crate::gui::window_manager::WindowManagerOwner,
-) -> ResidualShellMapAction {
-    owner.residual_shell_map_action()
-}
 pub fn residual_shell_map_is_on(owner: &crate::gui::window_manager::WindowManagerOwner) -> bool {
     owner
         .with_shell_ref(|shell| shell.is_shell_map_on())

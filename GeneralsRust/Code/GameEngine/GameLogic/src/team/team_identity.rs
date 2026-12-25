@@ -105,37 +105,6 @@ impl Team {
         self.current_waypoint_id
     }
 
-    /// Get count of targetable (alive or building) objects
-    pub fn get_targetable_count(&self) -> Int {
-        if OBJECT_REGISTRY.is_empty() {
-            return 0;
-        }
-        let mut count: Int = 0;
-
-        // C++ parity (Team::getTargetableCount):
-        // count alive members that either have AI or are structures.
-        for &object_id in &self.members {
-            let Some(countable) = OBJECT_REGISTRY.with_object(object_id, |object_guard| {
-                if object_guard.is_effectively_dead() {
-                    return false;
-                }
-                if object_guard.get_ai_update_interface().is_none()
-                    && !object_guard.is_kind_of(KindOf::Structure)
-                {
-                    return false;
-                }
-                true
-            }) else {
-                continue;
-            };
-            if countable {
-                count += 1;
-            }
-        }
-
-        count
-    }
-
     /// Read the stored target without consulting an ambient object registry.
     /// The receiving world validates the returned identity against its own objects.
     pub fn receiving_common_target(&self) -> ObjectID {

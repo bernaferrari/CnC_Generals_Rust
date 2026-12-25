@@ -211,8 +211,6 @@ pub struct WorldServices {
     presentation_bridge: Arc<ParkingRwLock<PresentationBridgeStores>>,
     committed_live_states: Mutex<std::collections::HashMap<crate::common::ObjectID, Vec<crate::object::draw::w3d_model_draw::HlodLiveChildState>>>,
 
-
-
     /// C++ `TheScriptEngine` and its named-object/area/event side tables for
     /// this world (formerly process statics in `scripting::engine::types`).
     scripts: crate::scripting::engine::WorldScriptState,
@@ -521,10 +519,6 @@ impl WorldServices {
     ) -> &parking_lot::Mutex<Option<std::sync::Arc<dyn crate::helpers::ObserverAudioViewHooks>>> {
         &self.observer_audio_view_hooks
     }
-    /// Publish the validated replay-camera pose for the receiving client.
-    pub fn publish_replay_camera(&self, pose: PendingReplayCamera) {
-        *self.pending_replay_camera.lock() = Some(pose);
-    }
     /// Drain the pending replay-camera pose (receiving client applies once).
     pub fn take_pending_replay_camera(&self) -> Option<PendingReplayCamera> {
         self.pending_replay_camera.lock().take()
@@ -777,15 +771,6 @@ impl WorldServices {
             |stores| &mut stores.ocl_store,
         )
     }
-    pub(crate) fn set_hlod_live_child_capture_hook(
-        &self,
-        hook: Option<crate::object::draw::w3d_model_draw::HlodLiveChildCaptureHook>,
-    ) {
-        let _old = {
-            let mut guard = self.presentation_bridge.write();
-            std::mem::replace(&mut guard.hooks.hlod_live_child_capture, hook)
-        };
-    }
     pub(crate) fn hlod_live_child_capture_hook(
         &self,
     ) -> Option<crate::object::draw::w3d_model_draw::HlodLiveChildCaptureHook> {
@@ -899,15 +884,6 @@ impl WorldServices {
             let mut guard = self.presentation_bridge.write();
             std::mem::replace(&mut guard.hooks.w3d_ghost_snapshot_capture_source, hook)
         };
-    }
-    pub(crate) fn w3d_ghost_snapshot_capture_source_hook(
-        &self,
-    ) -> Option<crate::object::w3d_ghost_object::W3DGhostSnapshotCaptureSourceHook> {
-        self.presentation_bridge
-            .read()
-            .hooks
-            .w3d_ghost_snapshot_capture_source
-            .clone()
     }
 }
 /// Standalone Core runtime; AI is mandatory, never optional or deferred.
@@ -1245,22 +1221,6 @@ pub fn uninstall_active_if_current(core: &Arc<EngineStores>) -> bool {
 }
 pub fn uninstall_services(services: &Arc<WorldServices>) -> bool {
     uninstall(&PublishedOwner::Services(Arc::clone(services)))
-}
-pub(crate) fn restore_active(
-    expected: &Arc<EngineStores>,
-    previous: Option<Arc<EngineStores>>,
-) -> bool {
-    let owner = PublishedOwner::Core(Arc::clone(expected));
-    if !is_published(&owner) {
-        return false;
-    }
-    let removed = uninstall(&owner);
-    if let Some(previous) = previous {
-        if !is_active(&previous) {
-            install_active(previous);
-        }
-    }
-    removed
 }
 fn with_owner<R>(owner: PublishedOwner, f: impl FnOnce() -> R) -> R {
     struct RestoreScope {

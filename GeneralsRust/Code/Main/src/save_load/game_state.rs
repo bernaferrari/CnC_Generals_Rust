@@ -147,44 +147,6 @@ impl GameStateManager {
         self.load_game("quicksave")
     }
 
-    /// Auto save if conditions are met
-    pub fn try_auto_save(&mut self) -> SaveLoadResult<bool> {
-        if !self.auto_save_enabled {
-            return Ok(false);
-        }
-
-        let Some(game_logic) = self.game_logic.as_ref() else {
-            return Ok(false);
-        };
-
-        // Don't auto-save during certain conditions
-        let current_play_time = game_logic.get_total_play_time();
-        let paused_or_battle = game_logic.is_paused() || game_logic.is_in_battle();
-
-        if self.in_load_operation
-            || paused_or_battle
-            || (current_play_time - self.last_auto_save_seconds) < 300.0
-        {
-            // 5 minute minimum interval
-            return Ok(false);
-        }
-
-        // Generate unique auto-save name
-        let timestamp = save_wall_time()
-            .duration_since(std::time::UNIX_EPOCH)
-            .unwrap_or_default()
-            .as_secs();
-        let auto_save_name = format!("autosave_{}", timestamp);
-
-        self.save_game(&auto_save_name, "Auto Save", SaveFileType::AutoSave)?;
-        self.last_auto_save_seconds = current_play_time;
-
-        // Clean up old auto-saves
-        self.cleanup_auto_saves()?;
-
-        Ok(true)
-    }
-
     /// Delete a save file
     pub fn delete_save(&mut self, slot_name: &str) -> SaveLoadResult<()> {
         self.save_file_manager.delete_save(slot_name)
@@ -245,46 +207,9 @@ impl GameStateManager {
         self.replay_manager.stop_recording()
     }
 
-    /// Start replay playback
-    pub fn start_replay_playback(&mut self, filename: &str) -> SaveLoadResult<ReplayHeader> {
-        self.replay_manager.start_playback(filename)
-    }
-
-    /// Stop replay playback
-    pub fn stop_replay_playback(&mut self) -> SaveLoadResult<()> {
-        self.replay_manager.stop_playback()
-    }
-
-    /// Update replay system
-    pub fn update_replay(&mut self) -> SaveLoadResult<()> {
-        let Some(command_system) = self.command_system.as_mut() else {
-            return Ok(());
-        };
-        let Some(game_logic) = self.game_logic.as_mut() else {
-            return Ok(());
-        };
-
-        self.replay_manager.update(command_system, game_logic)
-    }
-
     /// Record a command in replay
     pub fn record_command(&mut self, command: &GameCommand) -> SaveLoadResult<()> {
         self.replay_manager.record_command(command)
-    }
-
-    /// Check if currently in load operation
-    pub fn is_in_load_operation(&self) -> bool {
-        self.in_load_operation
-    }
-
-    /// Set auto-save enabled state
-    pub fn set_auto_save_enabled(&mut self, enabled: bool) {
-        self.auto_save_enabled = enabled;
-    }
-
-    /// Get last save information
-    pub fn get_last_save_info(&self) -> Option<&SaveGameInfo> {
-        self.last_save_info.as_ref()
     }
 
     /// Create a complete CRC of game state for validation
@@ -300,54 +225,6 @@ impl GameStateManager {
         let serialized = generals_save::codec::encode(&world_snapshot)?;
 
         Ok(crc32fast::hash(&serialized))
-    }
-
-    /// Validate save file integrity
-    pub fn validate_save_file(&self, slot_name: &str) -> SaveLoadResult<bool> {
-        // Try to read save info - if this fails, file is corrupted
-        match self.save_file_manager.get_save_info(slot_name) {
-            Ok(_) => Ok(true),
-            Err(SaveLoadError::Corrupted(_)) => Ok(false),
-            Err(SaveLoadError::InvalidFormat) => Ok(false),
-            Err(e) => Err(e),
-        }
-    }
-
-    /// Export all save data for backup
-    pub fn export_all_saves(&self) -> SaveLoadResult<HashMap<String, Vec<u8>>> {
-        let mut exported = HashMap::new();
-
-        let saves = self.list_saves()?;
-
-        for save_info in saves {
-            let save_path = self.save_file_manager.get_save_path(&save_info.filename);
-            if save_path.exists() {
-                let data = std::fs::read(&save_path)?;
-                exported.insert(save_info.filename, data);
-            }
-        }
-
-        Ok(exported)
-    }
-
-    /// Import save data from backup
-    pub fn import_save_data(
-        &mut self,
-        save_data: HashMap<String, Vec<u8>>,
-    ) -> SaveLoadResult<usize> {
-        let mut imported_count = 0;
-
-        for (filename, data) in save_data {
-            let save_path = self.save_file_manager.get_save_path(&filename);
-
-            // Validate archive magic before writing
-            if data.starts_with(generals_save::SAVE_MAGIC) {
-                std::fs::write(&save_path, data)?;
-                imported_count += 1;
-            }
-        }
-
-        Ok(imported_count)
     }
 
     // Private implementation methods
@@ -389,29 +266,6 @@ impl GameStateManager {
         None
     }
 
-    fn cleanup_auto_saves(&mut self) -> SaveLoadResult<()> {
-        let saves = self.list_saves()?;
-        let mut auto_saves: Vec<_> = saves
-            .into_iter()
-            .filter(|s| s.save_info.save_type == SaveFileType::AutoSave)
-            .collect();
-
-        // Sort by date, newest first
-        auto_saves.sort_by(|a, b| b.save_info.save_date.cmp(&a.save_info.save_date));
-
-        // Keep only the 5 most recent auto-saves
-        for old_save in auto_saves.iter().skip(5) {
-            if let Err(e) = self.delete_save(&old_save.filename) {
-                log::warn!(
-                    "Failed to delete old auto-save {}: {}",
-                    old_save.filename,
-                    e
-                );
-            }
-        }
-
-        Ok(())
-    }
 }
 
 impl Default for GameStateManager {
@@ -419,7 +273,6 @@ impl Default for GameStateManager {
         Self::new()
     }
 }
-
 
 #[cfg(test)]
 mod receiving_replay_owner_tests {

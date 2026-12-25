@@ -522,14 +522,6 @@ impl SimpleInputProcessor {
         self.window_size = (width, height);
     }
 
-    /// Get input event sender for external systems to queue events
-    ///
-    /// This allows other parts of the game to queue input events for async processing
-    /// without blocking the game loop.
-    pub fn get_input_sender(&self) -> mpsc::Sender<InputEvent> {
-        self.input_sender.clone()
-    }
-
     /// Process a single input event asynchronously (used for external event queuing)
     pub fn process_single_event(
         &mut self,
@@ -570,16 +562,6 @@ impl SimpleInputProcessor {
         Ok(())
     }
 
-    /// Flush all pending input events (useful for frame cleanup or shutdown)
-    pub fn flush_events(&mut self, game_logic: &mut GameLogic) -> Result<usize> {
-        let mut count = 0;
-        while let Ok(event) = self.input_receiver.try_recv() {
-            count += 1;
-            self.process_single_event(event, game_logic)?;
-        }
-
-        Ok(count)
-    }
 }
 
 /*

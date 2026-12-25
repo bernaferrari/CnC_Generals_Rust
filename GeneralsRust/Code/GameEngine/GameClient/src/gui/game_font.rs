@@ -86,31 +86,6 @@ pub fn get_count() -> usize {
 // FontLibrary management — mirrors C++ linkFont / unlinkFont / deleteAllFonts
 // ---------------------------------------------------------------------------
 
-/// C++ parity: `FontLibrary::deleteAllFonts()`.
-/// Removes all loaded fonts from the library cache.
-pub fn delete_all_fonts() {
-    lock_or_recover(&get_font_library()).clear_cache();
-}
-
-/// C++ parity: `FontLibrary::linkFont(font)`.
-/// In C++ this inserted at the head of a singly-linked list and incremented m_count.
-/// In Rust the cache manages insertion automatically via `get_font()`.
-/// This is exposed for parity but is a no-op (fonts are linked on creation).
-pub fn link_font(_font: &Arc<GameFont>) {
-    // Rust font library manages linking automatically during get_font().
-    // The C++ code did: font->next = m_fontList; m_fontList = font; m_count++;
-    // In Rust this is handled by FontLibrary::get_font() inserting into the cache.
-}
-
-/// C++ parity: `FontLibrary::unlinkFont(font)`.
-/// In C++ this removed a font from the linked list and decremented m_count.
-/// In Rust we use weak-reference cleanup — dead Arcs are pruned during cleanup_cache().
-pub fn unlink_font(desc: &FontDesc) {
-    // Rust doesn't expose individual removal. Mark for cleanup.
-    // The C++ code walked the linked list to find and splice out the font.
-    lock_or_recover(&get_font_library()).cleanup_cache();
-}
-
 // ---------------------------------------------------------------------------
 // GameFont property accessors — mirrors C++ GameFont public fields
 // ---------------------------------------------------------------------------
@@ -146,64 +121,16 @@ pub fn font_is_bold(font: &GameFont) -> bool {
     font.desc.bold
 }
 
-/// C++ parity: `GameFont::fontData` accessor — returns font metrics.
-/// In C++ fontData was a void* to device-specific data (e.g. Win32 HFONT).
-/// In Rust we return the FontMetrics which contains the equivalent info
-/// (height, ascent, descent, averageCharWidth, maxCharWidth).
-#[inline]
-pub fn font_metrics(font: &GameFont) -> FontMetrics {
-    font.get_metrics()
-}
-
 // ---------------------------------------------------------------------------
 // Text measurement — mirrors C++ Win32 text measurement functions
 // ---------------------------------------------------------------------------
 // C++ used GetTextExtentPoint32 / GDI metrics for character and text width.
 // The Rust FontData trait provides measure_text() which is the equivalent.
 
-/// C++ parity: character width — width of a single character in this font.
-/// In C++ this used GetCharWidth32 or computed from TEXTMETRIC.
-/// In Rust we measure a single-char string.
-pub fn get_char_width(font: &GameFont, ch: char) -> i32 {
-    let s = ch.to_string();
-    font.measure_text(&s)
-}
-
-/// C++ parity: text width — total pixel width of a string rendered in this font.
-/// In C++ this was GetTextExtentPoint32.
-#[inline]
-pub fn get_text_width(font: &GameFont, text: &str) -> i32 {
-    font.measure_text(text)
-}
-
 /// C++ parity: line height — the vertical spacing between lines of text.
 #[inline]
 pub fn get_line_height(font: &GameFont) -> i32 {
     font.get_line_height()
-}
-
-/// C++ parity: average character width from font metrics.
-#[inline]
-pub fn get_average_char_width(font: &GameFont) -> i32 {
-    font.get_metrics().average_width
-}
-
-/// C++ parity: maximum character width from font metrics.
-#[inline]
-pub fn get_max_char_width(font: &GameFont) -> i32 {
-    font.get_metrics().max_width
-}
-
-/// C++ parity: font ascent — distance from baseline to top of tallest character.
-#[inline]
-pub fn get_ascent(font: &GameFont) -> i32 {
-    font.get_metrics().ascent
-}
-
-/// C++ parity: font descent — distance from baseline to bottom of lowest descender.
-#[inline]
-pub fn get_descent(font: &GameFont) -> i32 {
-    font.get_metrics().descent
 }
 
 /// C++ parity: check if the font supports a given character.
@@ -215,12 +142,6 @@ pub fn supports_char(font: &GameFont, ch: char) -> bool {
 // ---------------------------------------------------------------------------
 // FontDesc helpers — C++ parity for constructing font lookup keys
 // ---------------------------------------------------------------------------
-
-/// Create a FontDesc (C++ parity for constructing a font lookup).
-#[inline]
-pub fn make_font_desc(name: &str, point_size: i32, bold: bool) -> FontDesc {
-    FontDesc::new(name, point_size, bold)
-}
 
 /// Get the FontDesc from a loaded GameFont.
 #[inline]

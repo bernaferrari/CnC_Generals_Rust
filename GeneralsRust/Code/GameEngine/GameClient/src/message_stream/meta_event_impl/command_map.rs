@@ -157,14 +157,6 @@ impl MetaMap {
         true
     }
 
-    pub(crate) fn reset_user_bindings(&mut self) {
-        for record in &mut self.records {
-            if let Some((key, modifiers)) = self.original_bindings.remove(&record.name) {
-                record.key = key;
-                record.mod_state = modifiers;
-            }
-        }
-    }
 }
 
 pub fn get_command_map_entries() -> Vec<CommandMapEntry> {
@@ -207,16 +199,6 @@ pub fn lookup_command_map_name_usable_transition(
             .map(|record| record.name.clone())
     })
 }
-
-/// KEY_UP remaps (END_CAMERA_*, END_FORCEATTACK, END_FORCEMOVE).
-pub fn lookup_command_map_name_usable_up(
-    key: u32,
-    mod_state: u32,
-    usable_mask: u32,
-) -> Option<String> {
-    lookup_command_map_name_usable_transition(key, mod_state, usable_mask, Transition::Up)
-}
-
 
 pub const COMMAND_MAP_USABLE_SHELL: u32 = COMMANDUSABLE_SHELL;
 pub const COMMAND_MAP_USABLE_GAME: u32 = COMMANDUSABLE_GAME;

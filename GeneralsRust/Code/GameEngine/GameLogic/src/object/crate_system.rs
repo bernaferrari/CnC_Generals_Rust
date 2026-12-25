@@ -85,23 +85,6 @@ impl CrateSystem {
         self.templates.get(name)
     }
 
-    /// Find a crate template by name (mutable).
-    /// Matches C++ `CrateSystem::friend_findCrateTemplate`
-    pub fn find_crate_template_mut(&mut self, name: &str) -> Option<&mut CrateTemplate> {
-        self.templates.get_mut(name)
-    }
-
-    /// Host residual lookup: CrateData names are compared case-insensitively.
-    pub fn find_crate_template_ci(&self, name: &str) -> Option<&CrateTemplate> {
-        if let Some(found) = self.templates.get(name) {
-            return Some(found);
-        }
-        self.templates
-            .iter()
-            .find(|(key, _)| key.eq_ignore_ascii_case(name))
-            .map(|(_, tmpl)| tmpl)
-    }
-
     // ---- Registration ------------------------------------------------------
 
     /// Create a new crate template. If a "DefaultCrate" template exists, its
@@ -158,11 +141,6 @@ impl CrateSystem {
         }
     }
 
-    /// Insert template (C++ semantics: first one wins unless explicitly overriding).
-    pub fn insert_template(&mut self, template: CrateTemplate) {
-        self.register_template(template);
-    }
-
     // ---- Utilities ---------------------------------------------------------
 
     /// Check if a template exists.
@@ -187,15 +165,6 @@ impl CrateSystem {
             .filter_map(|name| self.templates.get(name))
     }
 
-    /// Remove a template by name.
-    pub fn remove_template(&mut self, name: &str) -> bool {
-        if self.templates.remove(name).is_some() {
-            self.template_order.retain(|n| n != name);
-            true
-        } else {
-            false
-        }
-    }
 }
 
 impl Default for CrateSystem {
@@ -341,11 +310,6 @@ pub fn parse_crate_template_definition(
     }
 
     Ok(())
-}
-
-/// Public C++ `KindOfMaskType::parseFromINI` for host CreateCrateDie.
-pub fn killed_by_type_mask_from_ini(token: &str) -> u128 {
-    parse_kind_of_mask(token)
 }
 
 /// Parse a KindOf mask from a string token.

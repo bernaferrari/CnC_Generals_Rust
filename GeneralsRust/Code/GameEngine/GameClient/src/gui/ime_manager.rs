@@ -7,18 +7,6 @@ use super::game_window::WindowEventEffects;
 use super::game_window::{GameWindow, WindowMessage, WindowStatus};
 use super::window_manager::WindowManager;
 
-/// C++ `WM_IME_*` / `WM_CHAR` codes serviced by `IMEManager::serviceIMEMessage`.
-pub const WM_CHAR: u32 = 0x0102;
-pub const WM_IME_STARTCOMPOSITION: u32 = 0x010D;
-pub const WM_IME_ENDCOMPOSITION: u32 = 0x010E;
-pub const WM_IME_COMPOSITION: u32 = 0x010F;
-pub const WM_IME_SETCONTEXT: u32 = 0x0281;
-pub const WM_IME_NOTIFY: u32 = 0x0282;
-pub const WM_IME_CHAR: u32 = 0x0286;
-pub const IMN_CHANGECANDIDATE: usize = 0x0003;
-pub const IMN_CLOSECANDIDATE: usize = 0x0004;
-pub const IMN_OPENCANDIDATE: usize = 0x0005;
-
 /// Native window association capability installed on the receiving client.
 pub type ImeOsAssociateHook = fn(associate: bool);
 
@@ -87,9 +75,6 @@ impl ImeManager {
         }
     }
 
-    pub fn set_os_associate_hook(&mut self, hook: ImeOsAssociateHook) {
-        self.os_associate = Some(hook);
-    }
     fn associate_os_ime(&self, associate: bool) {
         if let Some(hook) = self.os_associate {
             hook(associate);
@@ -182,10 +167,6 @@ impl ImeManager {
 
     pub fn composition_string(&self) -> &str {
         &self.composition_string
-    }
-
-    pub fn composition_cursor_position(&self) -> usize {
-        self.composition_cursor_pos
     }
 
     pub fn index_base(&self) -> i32 {
@@ -413,49 +394,6 @@ pub fn service_ime_message(message: ImeMessage, effects: &mut WindowEventEffects
         delivery.deliver(manager, effects)
     })
 }
-/// OS ingress requires the same receiving GUI services as normal input dispatch.
-pub fn service_os_ime_message(
-    message: u32,
-    wparam: usize,
-    _lparam: isize,
-    effects: &mut WindowEventEffects<'_>,
-) -> bool {
-    match message {
-        WM_IME_STARTCOMPOSITION => service_ime_message(ImeMessage::StartComposition, effects),
-        WM_IME_ENDCOMPOSITION => service_ime_message(ImeMessage::EndComposition, effects),
-        WM_IME_CHAR | WM_CHAR => {
-            let Some(ch) = char::from_u32((wparam as u32) & 0xffff) else {
-                return false;
-            };
-            effects.with_manager(|manager, effects| {
-                let Some(ime) = effects.ime.as_deref() else {
-                    return false;
-                };
-                let delivery = ImeMessageDelivery {
-                    target: ime.window.clone(),
-                    text: ch.to_string(),
-                    handled: true,
-                    open_candidate_window: false,
-                };
-                delivery.deliver(manager, effects)
-            })
-        }
-        WM_IME_NOTIFY => effects.with_manager(|manager, effects| {
-            if effects.ime.is_none() {
-                return false;
-            }
-            match wparam {
-                IMN_OPENCANDIDATE | IMN_CHANGECANDIDATE => {
-                    open_candidate_list_receiving(manager, effects)
-                }
-                IMN_CLOSECANDIDATE => effects.ime_mut().close_candidate_list(manager),
-                _ => return false,
-            }
-            true
-        }),
-        _ => false,
-    }
-}
 
 /// Last IME action recorded on this manager.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -475,9 +413,6 @@ pub enum ImeAction {
 
 pub fn ime_last_action(ime: &ImeManager) -> ImeAction {
     ime.last_action
-}
-pub fn ime_is_enabled(ime: &ImeManager) -> bool {
-    ime.is_enabled()
 }
 pub fn ime_is_composing(ime: &ImeManager) -> bool {
     ime.is_composing()

@@ -80,10 +80,6 @@ impl UpgradeMask {
         self.bits()
     }
 
-    /// Create from raw bits (alias for deserialization)
-    pub fn from_bits_value(bits: u128) -> Self {
-        UpgradeMask::from_bits_retain(bits)
-    }
 }
 
 #[cfg(test)]

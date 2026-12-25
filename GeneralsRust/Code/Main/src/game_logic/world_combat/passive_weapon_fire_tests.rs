@@ -391,7 +391,6 @@ fn normal_encoded_save_restores_selected_passive_slot_and_delayed_damage_once() 
     assert_eq!(health(&game), hp);
 }
 
-
 #[test]
 fn deferred_ammo_commit_matches_cpp_private_fire_order() {
     // C++ Weapon.cpp2611–2669: fireWeaponTemplate runs before ammo/timer commit.

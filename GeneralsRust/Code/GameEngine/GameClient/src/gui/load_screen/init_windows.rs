@@ -55,19 +55,6 @@ fn initialize_kind_windows(
     }
 }
 
-fn initialize_shell_game_windows(
-    wm: &mut WindowManager,
-    did_mem_pass: bool,
-    first_load: &mut bool,
-    runtime: &mut LoadScreenOperation<'_>,
-) {
-    if prepare_shell_game_windows(wm, did_mem_pass, first_load) {
-        run_shell_game_legal_hold(wm, runtime);
-        *first_load = false;
-        hide_window(wm, "ShellGameLoadScreen.wnd:ProgressLoad", false);
-    }
-}
-
 fn prepare_shell_game_windows(
     wm: &mut WindowManager,
     did_mem_pass: bool,
@@ -149,26 +136,6 @@ fn shell_game_legal_hold_duration() -> Duration {
 #[cfg(all(test, not(target_arch = "wasm32")))]
 fn shell_game_legal_hold_duration() -> Duration {
     Duration::ZERO
-}
-
-fn run_shell_game_legal_hold(wm: &mut WindowManager, runtime: &mut LoadScreenOperation<'_>) {
-    #[cfg(not(target_arch = "wasm32"))]
-    let deadline = Instant::now() + shell_game_legal_hold_duration();
-    loop {
-        wm.update(&mut runtime.effects);
-        pump_load_screen_presentation(None, runtime)
-            .expect("no presentation recipient in standalone legal hold");
-        gamelogic::system::game_logic::set_fp_mode();
-        #[cfg(target_arch = "wasm32")]
-        break;
-        #[cfg(not(target_arch = "wasm32"))]
-        {
-            if Instant::now() >= deadline {
-                break;
-            }
-            std::thread::sleep(SHELL_GAME_LEGAL_UPDATE_INTERVAL);
-        }
-    }
 }
 
 fn run_shell_game_legal_hold_with_pump(

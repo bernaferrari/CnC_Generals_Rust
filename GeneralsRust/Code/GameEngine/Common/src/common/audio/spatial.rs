@@ -44,10 +44,6 @@ impl Position3D {
         Self { x, y, z }
     }
 
-    pub fn from_coord3d(coord: &Coord3D) -> Self {
-        Self::new(coord.x, coord.y, coord.z)
-    }
-
     pub fn distance_to(&self, other: &Position3D) -> f32 {
         let dx = self.x - other.x;
         let dy = self.y - other.y;
@@ -232,9 +228,6 @@ impl SpatialListener {
         self.up = up;
     }
 
-    pub fn get_right(&self) -> Direction3D {
-        self.forward.cross(&self.up)
-    }
 }
 
 impl Default for SpatialListener {
@@ -438,55 +431,6 @@ impl HRTFProcessor {
             .get(&(azimuth_quantized, elevation_quantized))
     }
 
-    /// Apply HRTF processing to audio samples
-    pub fn process_audio(
-        &self,
-        samples: &[f32],
-        azimuth: f32,
-        elevation: f32,
-    ) -> (Vec<f32>, Vec<f32>) {
-        if let Some(response) = self.get_hrtf_response(azimuth, elevation) {
-            self.convolve_with_hrtf(samples, response)
-        } else {
-            // Fallback to simple panning if no HRTF response available
-            self.simple_pan(samples, azimuth)
-        }
-    }
-
-    /// Convolve audio with HRTF impulse response
-    fn convolve_with_hrtf(&self, samples: &[f32], hrtf: &HRTFResponse) -> (Vec<f32>, Vec<f32>) {
-        let output_length = samples.len() + HRTF_LENGTH - 1;
-        let mut left_output = vec![0.0; output_length];
-        let mut right_output = vec![0.0; output_length];
-
-        // Simple time-domain convolution (could be optimized with FFT)
-        for (i, &sample) in samples.iter().enumerate() {
-            for (j, &hrtf_sample) in hrtf.left.iter().enumerate() {
-                if i + j < left_output.len() {
-                    left_output[i + j] += sample * hrtf_sample;
-                }
-            }
-            for (j, &hrtf_sample) in hrtf.right.iter().enumerate() {
-                if i + j < right_output.len() {
-                    right_output[i + j] += sample * hrtf_sample;
-                }
-            }
-        }
-
-        (left_output, right_output)
-    }
-
-    /// Simple stereo panning fallback
-    fn simple_pan(&self, samples: &[f32], azimuth: f32) -> (Vec<f32>, Vec<f32>) {
-        let pan = (azimuth / std::f32::consts::PI).clamp(-1.0, 1.0);
-        let left_gain = (1.0 - pan) * 0.5;
-        let right_gain = (1.0 + pan) * 0.5;
-
-        let left_output: Vec<f32> = samples.iter().map(|&s| s * left_gain).collect();
-        let right_output: Vec<f32> = samples.iter().map(|&s| s * right_gain).collect();
-
-        (left_output, right_output)
-    }
 }
 
 /// Spatial audio source
@@ -542,39 +486,6 @@ impl SpatialSource {
         )
     }
 
-    /// Calculate Doppler shift factor
-    pub fn calculate_doppler_shift(&self, listener: &SpatialListener) -> f32 {
-        let direction_to_listener = self.position.direction_to(&listener.position);
-
-        let source_velocity_component = self.velocity.dot(&direction_to_listener);
-        let listener_velocity_component = listener.velocity.dot(&direction_to_listener);
-
-        let relative_velocity = listener_velocity_component - source_velocity_component;
-
-        // Doppler shift formula: f' = f * (c + vr) / (c + vs)
-        let doppler_shift = (SPEED_OF_SOUND + relative_velocity) / SPEED_OF_SOUND;
-
-        // Clamp to reasonable values to avoid artifacts
-        doppler_shift.clamp(0.5, 2.0)
-    }
-
-    /// Get spherical coordinates relative to listener
-    pub fn get_spherical_coords(&self, listener: &SpatialListener) -> (f32, f32, f32) {
-        let direction = listener.position.direction_to(&self.position);
-        let distance = listener.position.distance_to(&self.position);
-
-        // Transform to listener's local coordinate system
-        let right = listener.forward.cross(&listener.up);
-        let local_x = direction.dot(&right);
-        let local_y = direction.dot(&listener.up);
-        let local_z = direction.dot(&listener.forward);
-
-        // Calculate spherical coordinates
-        let azimuth = local_x.atan2(-local_z); // Azimuth in listener's coordinate system
-        let elevation = local_y.asin(); // Elevation angle
-
-        (azimuth, elevation, distance)
-    }
 }
 
 /// Coupled mutable spatial audio state guarded by a single lock.
@@ -636,64 +547,6 @@ impl SpatialAudioProcessor {
         self.state.write().listener = listener;
     }
 
-    /// Process spatial audio for a source
-    pub fn process_source_audio(
-        &self,
-        handle: AudioHandle,
-        samples: &[f32],
-    ) -> Option<(Vec<f32>, Vec<f32>)> {
-        let state = self.state.read();
-        let listener = &state.listener;
-
-        if let Some(source) = state.sources.get(&handle) {
-            let (azimuth, elevation, distance) = source.get_spherical_coords(listener);
-
-            // Calculate distance attenuation
-            let distance_attenuation = source.calculate_distance_attenuation(&listener.position);
-
-            // Calculate Doppler shift
-            let doppler_shift = source.calculate_doppler_shift(listener);
-
-            // Apply occlusion
-            let occlusion_attenuation = 1.0 - source.occlusion * 0.8; // Max 80% attenuation
-
-            // Get HRTF processor for listener's profile
-            if let Some(hrtf_processor) = self.hrtf_processors.get(&listener.hrtf_profile) {
-                // Apply HRTF processing
-                let (mut left, mut right) =
-                    hrtf_processor.process_audio(samples, azimuth, elevation);
-
-                // Apply distance and occlusion attenuation
-                let total_attenuation = distance_attenuation
-                    * occlusion_attenuation
-                    * source.base_volume
-                    * listener.hearing_sensitivity;
-
-                for sample in &mut left {
-                    *sample *= total_attenuation;
-                }
-                for sample in &mut right {
-                    *sample *= total_attenuation;
-                }
-
-                Some((left, right))
-            } else {
-                None
-            }
-        } else {
-            None
-        }
-    }
-
-    /// Update all sources based on current listener position
-    pub fn update_all_sources(&self) {
-        let mut state = self.state.write();
-        let listener_position = state.listener.position;
-
-        for source in state.sources.values_mut() {
-            source.processed_volume = source.calculate_distance_attenuation(&listener_position);
-        }
-    }
 }
 
 /// Environmental audio parameters
@@ -719,21 +572,6 @@ impl EnvironmentalAudio {
         }
     }
 
-    /// Calculate occlusion between two points
-    pub fn calculate_occlusion(&self, from: &Position3D, to: &Position3D) -> f32 {
-        // Simplified occlusion calculation
-        // In a real implementation, this would use ray tracing or a precomputed occlusion map
-        0.0
-    }
-
-    /// Apply environmental effects to audio
-    pub fn apply_environmental_effects(&self, samples: &mut [f32], distance: f32) {
-        // Apply air absorption (high frequencies are absorbed more)
-        let absorption_factor = (-self.air_absorption * distance).exp();
-        for sample in samples {
-            *sample *= absorption_factor;
-        }
-    }
 }
 
 impl Default for EnvironmentalAudio {

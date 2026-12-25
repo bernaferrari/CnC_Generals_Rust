@@ -389,7 +389,6 @@ impl Handicap {
         handicap
     }
 
-
     /// Create a handicap from a Dict configuration
     ///
     /// This is the standard way to load handicaps from game configuration files.
@@ -597,7 +596,6 @@ mod tests {
             1.15
         );
     }
-
 
     /// Test: from_dict constructor
     #[test]

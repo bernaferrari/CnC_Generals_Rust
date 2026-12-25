@@ -292,29 +292,10 @@ impl Shader {
         self.bits |= (value as u32) << Self::SHIFT_PRIGRADIENT;
     }
 
-    pub fn primary_gradient(&self) -> PrimaryGradient {
-        match (self.bits & Self::MASK_PRIGRADIENT) >> Self::SHIFT_PRIGRADIENT {
-            0 => PrimaryGradient::Disable,
-            1 => PrimaryGradient::Modulate,
-            2 => PrimaryGradient::Add,
-            3 => PrimaryGradient::BumpEnvMap,
-            4 => PrimaryGradient::BumpEnvMapLuminance,
-            5 => PrimaryGradient::Modulate2X,
-            _ => PrimaryGradient::Modulate,
-        }
-    }
-
     /// Set secondary gradient
     pub fn set_secondary_gradient(&mut self, value: SecondaryGradient) {
         self.bits &= !Self::MASK_SECGRADIENT;
         self.bits |= (value as u32) << Self::SHIFT_SECGRADIENT;
-    }
-
-    pub fn secondary_gradient(&self) -> SecondaryGradient {
-        match (self.bits & Self::MASK_SECGRADIENT) >> Self::SHIFT_SECGRADIENT {
-            0 => SecondaryGradient::Disable,
-            _ => SecondaryGradient::Enable,
-        }
     }
 
     /// Set source blend function
@@ -507,38 +488,6 @@ impl VertexMaterial {
         }
     }
 
-    /// Create from W3D vertex material struct
-    pub fn from_w3d_vertex_material(mat: &W3dVertexMaterialStruct) -> Self {
-        Self {
-            ambient: Vec4::new(
-                mat.ambient.r as f32 / 255.0,
-                mat.ambient.g as f32 / 255.0,
-                mat.ambient.b as f32 / 255.0,
-                mat.opacity,
-            ),
-            diffuse: Vec4::new(
-                mat.diffuse.r as f32 / 255.0,
-                mat.diffuse.g as f32 / 255.0,
-                mat.diffuse.b as f32 / 255.0,
-                mat.opacity,
-            ),
-            specular: Vec4::new(
-                mat.specular.r as f32 / 255.0,
-                mat.specular.g as f32 / 255.0,
-                mat.specular.b as f32 / 255.0,
-                1.0,
-            ),
-            emissive: Vec4::new(
-                mat.emissive.r as f32 / 255.0,
-                mat.emissive.g as f32 / 255.0,
-                mat.emissive.b as f32 / 255.0,
-                1.0,
-            ),
-            shininess: mat.shininess,
-            opacity: mat.opacity,
-            translucency: mat.translucency,
-        }
-    }
 }
 
 impl Default for VertexMaterial {
@@ -577,11 +526,6 @@ impl MaterialPass {
     /// Get texture at stage
     pub fn texture(&self, stage: usize) -> Option<&Arc<TextureBase>> {
         self.textures.get(stage).and_then(|t| t.as_ref())
-    }
-
-    /// Set vertex material
-    pub fn set_material(&mut self, material: VertexMaterial) {
-        self.material = Some(material);
     }
 
     /// Set shader
@@ -627,10 +571,6 @@ impl Material {
         self.passes.first()
     }
 
-    /// Get primary pass mutably
-    pub fn primary_pass_mut(&mut self) -> Option<&mut MaterialPass> {
-        self.passes.first_mut()
-    }
 }
 
 /// Material info class (matches C++ MaterialInfoClass from matinfo.cpp:6-95)
@@ -657,23 +597,9 @@ impl MaterialInfo {
         index
     }
 
-    /// Get texture index by name (C++ matinfo.cpp:46-54)
-    pub fn get_texture_index(&self, name: &str) -> Option<usize> {
-        self.textures
-            .iter()
-            .position(|tex| tex.name.eq_ignore_ascii_case(name))
-    }
-
     /// Get texture by index (C++ matinfo.cpp:56-62)
     pub fn get_texture(&self, index: usize) -> Option<&Arc<TextureBase>> {
         self.textures.get(index)
-    }
-
-    /// Add vertex material
-    pub fn add_vertex_material(&mut self, material: VertexMaterial) -> usize {
-        let index = self.vertex_materials.len();
-        self.vertex_materials.push(material);
-        index
     }
 
     /// Get vertex material by index
@@ -702,154 +628,6 @@ impl Default for MaterialInfo {
     fn default() -> Self {
         Self::new()
     }
-}
-
-/// Material collector for gathering unique materials from meshes
-/// (matches C++ MaterialCollectorClass from matinfo.cpp:231-392)
-#[derive(Debug)]
-pub struct MaterialCollector {
-    textures: Vec<Arc<TextureBase>>,
-    vertex_materials: Vec<VertexMaterial>,
-    shaders: Vec<Shader>,
-    last_texture: Option<Arc<TextureBase>>,
-    last_material: Option<VertexMaterial>,
-    last_shader: Option<Shader>,
-}
-
-impl MaterialCollector {
-    /// Create new material collector (C++ matinfo.cpp:231-236)
-    pub fn new() -> Self {
-        Self {
-            textures: Vec::new(),
-            vertex_materials: Vec::new(),
-            shaders: Vec::new(),
-            last_texture: None,
-            last_material: None,
-            last_shader: None,
-        }
-    }
-
-    /// Add texture if not already collected (C++ matinfo.cpp:306-314)
-    pub fn add_texture(&mut self, texture: Arc<TextureBase>) {
-        // Check if this is the last texture added (cache optimization)
-        if let Some(ref last) = self.last_texture {
-            if Arc::ptr_eq(last, &texture) {
-                return;
-            }
-        }
-
-        // Check if texture already exists
-        if self.find_texture(&texture).is_some() {
-            return;
-        }
-
-        self.last_texture = Some(Arc::clone(&texture));
-        self.textures.push(texture);
-    }
-
-    /// Add shader if not already collected (C++ matinfo.cpp:316-322)
-    pub fn add_shader(&mut self, shader: Shader) {
-        if let Some(last) = self.last_shader {
-            if last == shader {
-                return;
-            }
-        }
-
-        if self.find_shader(shader).is_some() {
-            return;
-        }
-
-        self.last_shader = Some(shader);
-        self.shaders.push(shader);
-    }
-
-    /// Add vertex material if not already collected (C++ matinfo.cpp:324-332)
-    pub fn add_vertex_material(&mut self, material: VertexMaterial) {
-        if let Some(ref last) = self.last_material {
-            if materials_equal(last, &material) {
-                return;
-            }
-        }
-
-        if self.find_vertex_material(&material).is_some() {
-            return;
-        }
-
-        self.last_material = Some(material.clone());
-        self.vertex_materials.push(material);
-    }
-
-    /// Find texture index (C++ matinfo.cpp:374-382)
-    fn find_texture(&self, texture: &Arc<TextureBase>) -> Option<usize> {
-        self.textures
-            .iter()
-            .position(|tex| Arc::ptr_eq(tex, texture))
-    }
-
-    /// Find shader index (C++ matinfo.cpp:364-372)
-    fn find_shader(&self, shader: Shader) -> Option<usize> {
-        self.shaders.iter().position(|&s| s == shader)
-    }
-
-    /// Find vertex material index (C++ matinfo.cpp:384-392)
-    fn find_vertex_material(&self, material: &VertexMaterial) -> Option<usize> {
-        self.vertex_materials
-            .iter()
-            .position(|m| materials_equal(m, material))
-    }
-
-    /// Reset collector (C++ matinfo.cpp:293-304)
-    pub fn reset(&mut self) {
-        self.textures.clear();
-        self.vertex_materials.clear();
-        self.shaders.clear();
-        self.last_texture = None;
-        self.last_material = None;
-        self.last_shader = None;
-    }
-
-    /// Get counts (C++ matinfo.cpp:334-347)
-    pub fn get_shader_count(&self) -> usize {
-        self.shaders.len()
-    }
-
-    pub fn get_vertex_material_count(&self) -> usize {
-        self.vertex_materials.len()
-    }
-
-    pub fn get_texture_count(&self) -> usize {
-        self.textures.len()
-    }
-
-    /// Peek at collected data (C++ matinfo.cpp:349-362)
-    pub fn peek_shader(&self, index: usize) -> Option<Shader> {
-        self.shaders.get(index).copied()
-    }
-
-    pub fn peek_texture(&self, index: usize) -> Option<&Arc<TextureBase>> {
-        self.textures.get(index)
-    }
-
-    pub fn peek_vertex_material(&self, index: usize) -> Option<&VertexMaterial> {
-        self.vertex_materials.get(index)
-    }
-}
-
-impl Default for MaterialCollector {
-    fn default() -> Self {
-        Self::new()
-    }
-}
-
-/// Helper function to compare vertex materials for equality
-fn materials_equal(a: &VertexMaterial, b: &VertexMaterial) -> bool {
-    a.ambient == b.ambient
-        && a.diffuse == b.diffuse
-        && a.specular == b.specular
-        && a.emissive == b.emissive
-        && (a.shininess - b.shininess).abs() < 0.0001
-        && (a.opacity - b.opacity).abs() < 0.0001
-        && (a.translucency - b.translucency).abs() < 0.0001
 }
 
 /// Material manager

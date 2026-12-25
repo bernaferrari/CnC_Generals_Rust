@@ -53,13 +53,6 @@ impl MatBuffer {
         }
     }
 
-    /// Create from existing array
-    pub fn from_vec(materials: Vec<Option<Arc<VertexMaterialClass>>>) -> Self {
-        Self {
-            materials: Arc::new(materials),
-        }
-    }
-
     /// Set element at index
     /// C++: Set_Element (meshmatdesc.h line 240, meshmatdesc.cpp line 73)
     pub fn set_element(&mut self, index: usize, mat: Option<Arc<VertexMaterialClass>>) {
@@ -109,13 +102,6 @@ impl TexBuffer {
     pub fn new(count: usize) -> Self {
         Self {
             textures: Arc::new(vec![None; count]),
-        }
-    }
-
-    /// Create from existing array
-    pub fn from_vec(textures: Vec<Option<Arc<TextureClass>>>) -> Self {
-        Self {
-            textures: Arc::new(textures),
         }
     }
 
@@ -214,12 +200,6 @@ impl UVBuffer {
         self.update_crc();
         self.uvs.make_unique()
     }
-}
-
-/// Null shader constant
-/// C++: MeshMatDescClass::NullShader (meshmatdesc.h line 190, meshmatdesc.cpp line 176)
-pub fn null_shader() -> ShaderClass {
-    ShaderClass::default()
 }
 
 /// Material description for a mesh - encapsulates all material/texture data
@@ -354,22 +334,10 @@ impl MeshMatDesc {
         self.pass_count
     }
 
-    /// Set vertex count
-    /// C++: Set_Vertex_Count (meshmatdesc.h line 92)
-    pub fn set_vertex_count(&mut self, count: usize) {
-        self.vertex_count = count;
-    }
-
     /// Get vertex count
     /// C++: Get_Vertex_Count (meshmatdesc.h line 93)
     pub fn get_vertex_count(&self) -> usize {
         self.vertex_count
-    }
-
-    /// Set polygon count
-    /// C++: Set_Polygon_Count (meshmatdesc.h line 94)
-    pub fn set_polygon_count(&mut self, count: usize) {
-        self.poly_count = count;
     }
 
     /// Get polygon count
@@ -451,71 +419,7 @@ impl MeshMatDesc {
         self.uv.iter().take_while(|uv| uv.is_some()).count()
     }
 
-    /// Get UV array by index
-    /// C++: Get_UV_Array_By_Index (meshmatdesc.h lines 106, 342-353)
-    pub fn get_uv_array_by_index(&self, index: usize, _create: bool) -> Option<&[Vec2]> {
-        if index >= MAX_UV_ARRAYS {
-            return None;
-        }
-        // Note: C++ version creates if needed, but we return None for simplicity
-        // Create functionality would need mutable access
-        self.uv
-            .get(index)
-            .and_then(|uv_opt| uv_opt.as_ref())
-            .map(|uv| uv.get_array())
-    }
-
-    /// Make UV array unique (copy-on-write)
-    /// C++: Make_UV_Array_Unique (meshmatdesc.h line 175, meshmatdesc.cpp lines 579-587)
-    pub fn make_uv_array_unique(&mut self, pass: usize, stage: usize) {
-        if pass >= MAX_PASSES || stage >= MAX_TEX_STAGES {
-            return;
-        }
-        let source = self.uv_source[pass][stage];
-        if source == -1 {
-            return;
-        }
-        let index = source as usize;
-        if index >= self.uv.len() {
-            return;
-        }
-
-        if let Some(uv_arc) = &self.uv[index] {
-            if Arc::strong_count(uv_arc) > 1 {
-                // Make a copy
-                let data = uv_arc.get_array().to_vec();
-                self.uv[index] = Some(Arc::new(UVBuffer::new(data)));
-            }
-        }
-    }
-
     // Color Array Management
-
-    /// Get diffuse color (DCG) array
-    /// C++: Get_DCG_Array (meshmatdesc.h lines 108, 355-382)
-    pub fn get_dcg_array(&self, pass: usize) -> Option<&[u32]> {
-        if pass >= MAX_PASSES {
-            return None;
-        }
-        match self.dcg_source[pass] {
-            ColorSourceType::Material => None,
-            ColorSourceType::Color1 => self.color_array[0].as_ref().map(|ca| ca.get_array()),
-            ColorSourceType::Color2 => self.color_array[1].as_ref().map(|ca| ca.get_array()),
-        }
-    }
-
-    /// Get emissive color (DIG) array
-    /// C++: Get_DIG_Array (meshmatdesc.h lines 109, 384-411)
-    pub fn get_dig_array(&self, pass: usize) -> Option<&[u32]> {
-        if pass >= MAX_PASSES {
-            return None;
-        }
-        match self.dig_source[pass] {
-            ColorSourceType::Material => None,
-            ColorSourceType::Color1 => self.color_array[0].as_ref().map(|ca| ca.get_array()),
-            ColorSourceType::Color2 => self.color_array[1].as_ref().map(|ca| ca.get_array()),
-        }
-    }
 
     /// Set DCG source
     /// C++: Set_DCG_Source (meshmatdesc.h lines 110, 413-416)
@@ -553,37 +457,6 @@ impl MeshMatDesc {
         }
     }
 
-    /// Get color array by index
-    /// C++: Get_Color_Array (meshmatdesc.h lines 114, 433-442)
-    pub fn get_color_array(&self, index: usize) -> Option<&[u32]> {
-        if index < MAX_COLOR_ARRAYS {
-            self.color_array[index].as_ref().map(|ca| ca.get_array())
-        } else {
-            None
-        }
-    }
-
-    /// Install color array
-    pub fn install_color_array(&mut self, index: usize, colors: Vec<u32>) {
-        if index < MAX_COLOR_ARRAYS {
-            self.color_array[index] = Some(ShareBuffer::new(colors));
-        }
-    }
-
-    /// Make color array unique
-    /// C++: Make_Color_Array_Unique (meshmatdesc.h line 176, meshmatdesc.cpp lines 589-596)
-    pub fn make_color_array_unique(&mut self, index: usize) {
-        if index >= MAX_COLOR_ARRAYS {
-            return;
-        }
-        if let Some(ca) = &mut self.color_array[index] {
-            if ca.num_refs() > 1 {
-                let data = ca.get_array().to_vec();
-                self.color_array[index] = Some(ShareBuffer::new(data));
-            }
-        }
-    }
-
     // Single Material/Texture/Shader Access
 
     /// Set single material for pass
@@ -615,46 +488,6 @@ impl MeshMatDesc {
         }
     }
 
-    /// Get single material (adds reference)
-    /// C++: Get_Single_Material (meshmatdesc.h lines 123, 444-450)
-    pub fn get_single_material(&self, pass: usize) -> Option<Arc<VertexMaterialClass>> {
-        if pass < MAX_PASSES {
-            self.material[pass].clone()
-        } else {
-            None
-        }
-    }
-
-    /// Get single texture (adds reference)
-    /// C++: Get_Single_Texture (meshmatdesc.h lines 124, meshmatdesc.cpp lines 300-306)
-    pub fn get_single_texture(&self, pass: usize, stage: usize) -> Option<Arc<TextureClass>> {
-        if pass < MAX_PASSES && stage < MAX_TEX_STAGES {
-            self.texture[pass][stage].clone()
-        } else {
-            None
-        }
-    }
-
-    /// Get single shader
-    /// C++: Get_Single_Shader (meshmatdesc.h lines 125, 462-465)
-    pub fn get_single_shader(&self, pass: usize) -> ShaderClass {
-        if pass < MAX_PASSES {
-            self.shader[pass]
-        } else {
-            ShaderClass::default()
-        }
-    }
-
-    /// Peek single material (no reference)
-    /// C++: Peek_Single_Material (meshmatdesc.h lines 131, 452-455)
-    pub fn peek_single_material(&self, pass: usize) -> Option<&Arc<VertexMaterialClass>> {
-        if pass < MAX_PASSES {
-            self.material[pass].as_ref()
-        } else {
-            None
-        }
-    }
-
     /// Peek single texture (no reference)
     /// C++: Peek_Single_Texture (meshmatdesc.h lines 132, 457-460)
     pub fn peek_single_texture(&self, pass: usize, stage: usize) -> Option<&Arc<TextureClass>> {
@@ -666,21 +499,6 @@ impl MeshMatDesc {
     }
 
     // Per-Polygon/Per-Vertex Arrays
-
-    /// Set material at vertex index
-    /// C++: Set_Material (meshmatdesc.h line 134, meshmatdesc.cpp lines 479-483)
-    pub fn set_material(
-        &mut self,
-        pass: usize,
-        vidx: usize,
-        vmat: Option<Arc<VertexMaterialClass>>,
-    ) {
-        if pass >= MAX_PASSES {
-            return;
-        }
-        let mat_array = self.get_or_create_material_array(pass);
-        Arc::make_mut(mat_array).set_element(vidx, vmat);
-    }
 
     /// Set shader at polygon index
     /// C++: Set_Shader (meshmatdesc.h line 135, meshmatdesc.cpp lines 485-489)
@@ -771,19 +589,6 @@ impl MeshMatDesc {
         }
     }
 
-    /// Peek material at vertex index
-    /// C++: Peek_Material (meshmatdesc.h line 165, meshmatdesc.cpp lines 535-541)
-    pub fn peek_material(&self, pass: usize, vidx: usize) -> Option<&Arc<VertexMaterialClass>> {
-        if pass >= MAX_PASSES {
-            return None;
-        }
-        if let Some(mat_array) = &self.material_array[pass] {
-            mat_array.peek_element(vidx)
-        } else {
-            self.material[pass].as_ref()
-        }
-    }
-
     /// Peek texture at polygon index
     /// C++: Peek_Texture (meshmatdesc.h line 166, meshmatdesc.cpp lines 543-549)
     pub fn peek_texture(
@@ -800,15 +605,6 @@ impl MeshMatDesc {
         } else {
             self.texture[pass][stage].as_ref()
         }
-    }
-
-    /// Get or create material array
-    /// C++: Get_Material_Array (meshmatdesc.h lines 172, meshmatdesc.cpp lines 559-565)
-    pub fn get_or_create_material_array(&mut self, pass: usize) -> &mut Arc<MatBuffer> {
-        if pass >= MAX_PASSES {
-            panic!("Pass index out of range");
-        }
-        self.material_array[pass].get_or_insert_with(|| Arc::new(MatBuffer::new(self.vertex_count)))
     }
 
     /// Get or create texture array

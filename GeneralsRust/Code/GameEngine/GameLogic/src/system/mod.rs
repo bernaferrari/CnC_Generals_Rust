@@ -31,11 +31,6 @@ pub mod map_loader;
 pub mod player_init;
 pub mod victory_conditions;
 
-#[cfg(feature = "network")]
-pub use network_bridge::{BridgeStatistics, NetworkCommandBridge};
-#[cfg(not(feature = "network"))]
-pub use network_bridge_stub::{BridgeStatistics, NetworkCommandBridge};
-
 // Re-export commonly used initialization types
 pub use map_loader::{
     BridgeData, Coord2D, Coord3D, HeightMap, ICoord2D, INVALID_WAYPOINT_ID, LoadError,
@@ -56,10 +51,4 @@ pub use game_start::{
 
 pub use victory_conditions::{VictoryConditions, VictoryType};
 
-pub use game_initialization::{
-    GameDifficulty, GameInitParams, GameInitializer, GameMode, GameState, MapCacheManager,
-    load_map_ini_create_overrides_from_contents, load_map_ini_ui_overrides_from_contents,
-    load_map_ini_ui_overrides_with_ai_data,
-    load_map_ini_ui_overrides_with_armor_definition_targets,
-    load_map_ini_ui_overrides_with_definition_targets,
-};
+pub use game_initialization::{GameDifficulty, GameInitParams, GameInitializer, GameMode, GameState, load_map_ini_ui_overrides_from_contents};

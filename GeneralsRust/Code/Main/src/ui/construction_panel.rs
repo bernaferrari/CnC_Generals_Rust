@@ -17,7 +17,6 @@ use crate::ui::utils;
 
 use game_engine::common::thing::thing_template::BuildableStatus;
 
-
 // ---------------------------------------------------------------------------
 // Re-usable data extracted from the INI system
 // ---------------------------------------------------------------------------
@@ -428,41 +427,15 @@ impl ConstructionPanel {
 
     // ---- population from INI data -----------------------------------------
 
-
-
     // ---- tab / item access -------------------------------------------------
 
     pub fn current_tab(&self) -> ConstructionTab {
         self.current_tab
     }
 
-    pub fn set_tab(&mut self, tab: ConstructionTab) {
-        if self.tab_order.contains(&tab) {
-            self.current_tab = tab;
-        }
-    }
-
-    pub fn available_tabs(&self) -> &[ConstructionTab] {
-        &self.tab_order
-    }
-
-    /// Items filtered to the currently active tab.
-    pub fn items_for_current_tab(&self) -> Vec<&BuildableItem> {
-        self.items
-            .iter()
-            .filter(|item| {
-                classify_button_tab(&item.command, &item.template_name, "") == self.current_tab
-            })
-            .collect()
-    }
-
     /// All items (unfiltered).
     pub fn all_items(&self) -> &[BuildableItem] {
         &self.items
-    }
-
-    pub fn items_mut(&mut self) -> &mut [BuildableItem] {
-        &mut self.items
     }
 
     /// Apply presentation CanMake residual onto matching buildable cameos.
@@ -512,19 +485,6 @@ impl ConstructionPanel {
         &self.build_queue
     }
 
-    /// Advance the queue. Returns names of completed items.
-    pub fn tick_queue(&mut self, dt: f32) -> Vec<String> {
-        let mut completed = Vec::new();
-        if let Some(entry) = self.build_queue.first_mut() {
-            if entry.tick(dt) {
-                let name = entry.item.display_name.clone();
-                self.build_queue.remove(0);
-                completed.push(name);
-            }
-        }
-        completed
-    }
-
     /// Cancel the first item in the queue.
     pub fn cancel_current(&mut self) -> Option<BuildableItem> {
         if self.build_queue.is_empty() {
@@ -538,14 +498,6 @@ impl ConstructionPanel {
 
     pub fn placement(&self) -> &PlacementPreview {
         &self.placement
-    }
-
-    pub fn placement_mut(&mut self) -> &mut PlacementPreview {
-        &mut self.placement
-    }
-
-    pub fn sync_placement_cursor(&mut self, world_x: f32, world_z: f32, is_legal: bool) {
-        self.placement.update_cursor(world_x, world_z, is_legal);
     }
 
     pub fn clear_structure_placement(&mut self) {
@@ -571,22 +523,6 @@ impl ConstructionPanel {
         self.placement.cancel();
     }
 
-    /// Begin placement mode for the given item.
-    pub fn begin_placement(
-        &mut self,
-        item: &BuildableItem,
-        facing_radians: f32,
-        footprint_half_extents: (f32, f32),
-    ) {
-        self.placement.start(
-            &item.template_name,
-            &item.display_name,
-            item.cost,
-            facing_radians,
-            footprint_half_extents,
-        );
-    }
-
     // ---- radius cursor overlay --------------------------------------------
 
     pub fn radius_overlay(&self) -> Option<&RadiusCursorOverlay> {
@@ -607,10 +543,6 @@ impl ConstructionPanel {
         &self.superweapon_timers
     }
 
-    pub fn superweapon_timers_mut(&mut self) -> &mut Vec<SuperweaponTimer> {
-        &mut self.superweapon_timers
-    }
-
     /// Add a superweapon timer. If one with the same template_name already
     /// exists it is replaced.
     pub fn add_superweapon_timer(&mut self, timer: SuperweaponTimer) {
@@ -623,18 +555,6 @@ impl ConstructionPanel {
         } else {
             self.superweapon_timers.push(timer);
         }
-    }
-
-    /// Tick all superweapon timers. Returns names of those that just became
-    /// ready.
-    pub fn tick_superweapons(&mut self, dt: f32) -> Vec<String> {
-        let mut ready = Vec::new();
-        for timer in &mut self.superweapon_timers {
-            if timer.tick(dt) {
-                ready.push(timer.name.clone());
-            }
-        }
-        ready
     }
 
     // ---- positioning / layout helpers -------------------------------------
@@ -713,9 +633,6 @@ pub fn resolve_command_set_name(
         .map(|s| s.to_string())
         .or_else(|| find_command_set_for_object(building_name))
 }
-
-
-
 
 // ---------------------------------------------------------------------------
 // Tests
@@ -1013,7 +930,6 @@ mod tests {
         );
         assert_eq!(resolve_command_set_name("NoSuchTemplateXYZ", None), None);
     }
-
 
     fn test_tab_label() {
         assert_eq!(ConstructionTab::Buildings.label(), "Buildings");

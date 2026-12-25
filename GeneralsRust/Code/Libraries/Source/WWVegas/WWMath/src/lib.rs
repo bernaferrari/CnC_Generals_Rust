@@ -165,11 +165,7 @@ pub use vector3_random::{
 pub use vector3i::{Vector3i, Vector3i16};
 pub use vector4::Vector4;
 pub use vehicle_curve::{ArcInfo, VehicleCurve};
-pub use wwmath::{
-    DEG_TO_RAD, EPSILON, EPSILON2, FLOAT_MAX, FLOAT_MIN, OO_SQRT2, OO_SQRT3, PI, RAD_TO_DEG, SQRT2,
-    SQRT3, WWMath,
-    WwMathRng,
-};
+pub use wwmath::{DEG_TO_RAD, EPSILON, EPSILON2, PI, RAD_TO_DEG, SQRT2, WWMath, WwMathRng};
 pub use wwmath_ids::*;
 
 /// WWMath version information

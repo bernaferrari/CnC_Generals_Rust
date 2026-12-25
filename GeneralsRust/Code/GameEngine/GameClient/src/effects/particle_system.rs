@@ -1036,11 +1036,6 @@ impl ParticleSystem {
         self.is_shrouded
     }
 
-    /// Set parent transform matrix. C++ parity: ParticleSys.cpp lines 1863, 1886-1890
-    pub fn set_parent_transform(&mut self, transform: Option<Mat3>) {
-        self.parent_transform = transform;
-    }
-
     /// C++ `ParticleSystem::setControlParticle` — follow this world position.
     pub fn set_control_particle_position(&mut self, pos: Vec3) {
         self.control_particle_pos = Some(pos);
@@ -1079,16 +1074,6 @@ impl ParticleSystem {
         }
     }
 
-    /// Get velocity multiplier
-    pub fn velocity_multiplier(&self) -> Vec3 {
-        self.vel_coeff
-    }
-
-    /// Get burst delay multiplier
-    pub fn burst_delay_multiplier(&self) -> f32 {
-        self.delay_coeff
-    }
-
     /// Get size multiplier
     pub fn size_multiplier(&self) -> f32 {
         self.size_coeff
@@ -1097,11 +1082,6 @@ impl ParticleSystem {
     /// C++ `ParticleSystem::setSizeMultiplier`.
     pub fn set_size_multiplier(&mut self, multiplier: f32) {
         self.size_coeff = multiplier;
-    }
-
-    /// Get burst count multiplier
-    pub fn burst_count_multiplier(&self) -> f32 {
-        self.count_coeff
     }
 
     /// Should billboard

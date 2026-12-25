@@ -4,7 +4,6 @@ use serde::{Deserialize, Serialize};
 /// C++ ProductionUpdateModuleData default MaxQueueEntries.
 pub const DEFAULT_PRODUCTION_QUEUE_LIMIT: usize = 9;
 
-
 /// Building-specific data and behaviors
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct BuildingData {
@@ -473,7 +472,6 @@ impl BuildingData {
         self.try_complete_production_at_power(power_factor)
     }
 
-
     /// Advance the head-of-queue exactly one C++ `ProductionUpdate::update`
     /// frame (no completion/spawn).  `dt` remains in this API for detached
     /// callers, but production itself is logic-frame based, not a float timer.
@@ -615,7 +613,6 @@ impl BuildingData {
             .is_some_and(|item| item.is_complete_at_power(power_factor))
     }
 
-
     /// Modern offline ordering preserves the entire paid node. Never move
     /// the working head, upgrades, or a partially released quantity batch.
     pub(crate) fn promote_waiting_unit(
@@ -654,10 +651,6 @@ impl BuildingData {
         self.production_paused = paused;
     }
 
-    pub fn is_production_paused(&self) -> bool {
-        self.production_paused
-    }
-
     pub fn get_production_progress(&self) -> Option<f32> {
         self.production_queue.first().map(|item| {
             if item.total_time <= 0.0 {
@@ -670,19 +663,6 @@ impl BuildingData {
 
     pub fn can_garrison(&self) -> bool {
         self.garrisoned_units.len() < self.max_garrison
-    }
-
-    pub fn garrison_unit(&mut self, unit_id: ObjectId) -> bool {
-        if self.can_garrison() {
-            self.garrisoned_units.push(unit_id);
-            true
-        } else {
-            false
-        }
-    }
-
-    pub fn ungarrison_unit(&mut self) -> Option<ObjectId> {
-        self.garrisoned_units.pop()
     }
 
     /// C++ `GarrisonContain::removeObjectFromGarrisonPoint` /
@@ -994,121 +974,6 @@ impl BuildingBehavior {
         }
     }
 
-    /// Handle garrison mechanics
-    pub fn garrison_unit(
-        building_id: ObjectId,
-        unit_id: ObjectId,
-        objects: &mut crate::game_logic::HostObjectStore,
-        ownership_events: &mut crate::game_logic::host_owner_log::OwnershipEvents,
-        frame: u32,
-        audio: &mut crate::game_logic::ObjectAudio<'_>,
-    ) -> bool {
-        let occupant_snap = objects.lookup(&unit_id).map(|unit| {
-            (
-                unit.team,
-                unit.owner_player_id,
-                unit.is_kind_of(KindOf::StealthGarrison),
-                unit.status.detected,
-            )
-        });
-        let can_garrison = if let (Some(building), Some(unit)) =
-            (objects.lookup(&building_id), objects.lookup(&unit_id))
-        {
-            building.is_alive()
-                && building.is_constructed()
-                && building.can_contain()
-                && building.garrison_container_accepts_entry()
-                && unit.is_alive()
-                && unit.is_kind_of(KindOf::Infantry)
-                && !unit.is_kind_of(KindOf::NoGarrison)
-                && building.get_position().distance(unit.get_position()) < 20.0
-        } else {
-            false
-        };
-
-        if !can_garrison {
-            return false;
-        }
-
-        if let Some(building) = objects.get_mut(&building_id) {
-            if !building.add_occupant(unit_id) {
-                return false;
-            }
-        } else {
-            return false;
-        }
-
-        if let Some(unit) = objects.get_mut(&unit_id) {
-            unit.deselect();
-            unit.stop(audio);
-            unit.target = Some(building_id);
-            unit.contained_by = Some(building_id);
-            unit.set_ai_state(AIState::Garrisoned, frame, audio);
-            unit.status.moving = false;
-            unit.status.attacking = false;
-        } else {
-            if let Some(building) = objects.get_mut(&building_id) {
-                let _ = building.remove_occupant(unit_id, ownership_events);
-            }
-            return false;
-        }
-
-        if let Some((team, owner, stealth_garrison, detected)) = occupant_snap {
-            if let Some(building) = objects.get_mut(&building_id) {
-                building.note_garrison_occupant_entered(
-                    team,
-                    owner,
-                    stealth_garrison,
-                    detected,
-                    ownership_events,
-                );
-            }
-        }
-        true
-    }
-
-    /// Handle ungarrison mechanics
-    pub fn ungarrison_unit(
-        building_id: ObjectId,
-        objects: &mut crate::game_logic::HostObjectStore,
-        ownership_events: &mut crate::game_logic::host_owner_log::OwnershipEvents,
-        frame: u32,
-        audio: &mut crate::game_logic::ObjectAudio<'_>,
-    ) -> Option<ObjectId> {
-        let (unit_id, building_pos, forward) = {
-            let building = objects.get_mut(&building_id)?;
-            if !building.is_alive() || !building.is_constructed() {
-                return None;
-            }
-
-            let candidate = if let Some(data) = &building.building_data {
-                data.garrisoned_units.last().copied()
-            } else {
-                building.occupants.last().copied()
-            }?;
-
-            let _ = building.remove_occupant(candidate, ownership_events);
-            (
-                candidate,
-                building.get_position(),
-                building.thing().get_direction_vector().normalize_or_zero(),
-            )
-        };
-
-        if let Some(unit) = objects.get_mut(&unit_id) {
-            let exit_offset = forward * (unit.selection_radius + 6.0);
-            unit.set_position(building_pos + exit_offset);
-            unit.target = None;
-            unit.contained_by = None;
-            unit.set_ai_state(AIState::Idle, frame, audio);
-            unit.status.moving = false;
-            unit.status.attacking = false;
-            Some(unit_id)
-        } else {
-            None
-        }
-    }
-
     /// C++ `GarrisonContain::update` effectively-dead sweep: `removeFromContain`
     /// → `onRemoving` → free FIREPOINT/STATION. Missing occupants (already
     /// destroyed) also drop their slot.
@@ -1173,58 +1038,6 @@ impl BuildingBehavior {
             }
         }
         dirty
-    }
-
-    /// Update defensive buildings (turrets, etc.)
-    pub fn update_defense_behavior(
-        object_id: ObjectId,
-        frame: u32,
-        objects: &mut crate::game_logic::HostObjectStore,
-        attack_events: &mut crate::game_logic::host_attack_log::AttackEvents,
-        audio: &mut crate::game_logic::ObjectAudio<'_>,
-    ) {
-        let (position, team, range) = {
-            if let Some(building) = objects.lookup(&object_id) {
-                if !building.is_alive()
-                    || !building.is_constructed()
-                    || !building.is_kind_of(KindOf::Attackable)
-                {
-                    return;
-                }
-                (
-                    building.get_position(),
-                    building.team,
-                    building.get_template().sight_range,
-                )
-            } else {
-                return;
-            }
-        };
-
-        // Find nearest enemy
-        let mut nearest_enemy = None;
-        let mut nearest_distance = range;
-
-        for (&other_id, other_obj) in objects.registered() {
-            if other_id != object_id
-                && other_obj.team != team
-                && other_obj.is_alive()
-                && other_obj.is_kind_of(KindOf::Attackable)
-            {
-                let distance = position.distance(other_obj.get_position());
-                if distance < nearest_distance {
-                    nearest_distance = distance;
-                    nearest_enemy = Some(other_id);
-                }
-            }
-        }
-
-        // Attack nearest enemy
-        if let Some(enemy_id) = nearest_enemy {
-            if let Some(building) = objects.get_mut(&object_id) {
-                building.attack_target(enemy_id, frame, attack_events, audio);
-            }
-        }
     }
 
     /// Calculate power output/consumption for buildings

@@ -59,22 +59,12 @@ pub const UPGRADE_GLA_ANTHRAX_BETA: &str = "Upgrade_GLAAnthraxBeta";
 pub const UPGRADE_AMERICA_ADVANCED_TRAINING: &str = "Upgrade_AmericaAdvancedTraining";
 /// China Tactical Nuke MiG residual.
 pub const UPGRADE_CHINA_TACTICAL_NUKE_MIG: &str = "Upgrade_ChinaTacticalNukeMig";
-/// America Drone Armor residual.
-pub const UPGRADE_AMERICA_DRONE_ARMOR: &str = "Upgrade_AmericaDroneArmor";
-/// China Aircraft Armor residual.
-pub const UPGRADE_CHINA_AIRCRAFT_ARMOR: &str = "Upgrade_ChinaAircraftArmor";
-/// China Mines residual.
-pub const UPGRADE_CHINA_MINES: &str = "Upgrade_ChinaMines";
 /// China EMP Mines residual.
 pub const UPGRADE_CHINA_EMP_MINES: &str = "Upgrade_ChinaEMPMines";
 /// America Radar residual.
 pub const UPGRADE_AMERICA_RADAR: &str = "Upgrade_AmericaRadar";
 /// China Radar residual.
 pub const UPGRADE_CHINA_RADAR: &str = "Upgrade_ChinaRadar";
-/// GLA Radar residual.
-pub const UPGRADE_GLA_RADAR: &str = "Upgrade_GLARadar";
-/// GLA Radar Van Scan residual.
-pub const UPGRADE_GLA_RADAR_VAN_SCAN: &str = "Upgrade_GLARadarVanScan";
 /// America Chemical Suits residual.
 pub const UPGRADE_AMERICA_CHEMICAL_SUITS: &str = "Upgrade_AmericaChemicalSuits";
 /// America MOAB residual.

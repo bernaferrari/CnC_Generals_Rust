@@ -38,88 +38,6 @@ fn write_or_recover<T: ?Sized>(lock: &std::sync::RwLock<T>) -> std::sync::RwLock
 }
 
 impl BasicDrawable {
-    /// Initialize static images shared by all drawables.
-    /// C++ Drawable::initStaticImages (Drawable.cpp:249-285):
-    /// Loads veterancy images (SCVeter1/2/3), ammo/container pip images,
-    /// and icon animation templates. Called once at startup.
-    pub fn init_static_images(&mut self) {
-        if self.static_images_inited {
-            return;
-        }
-
-        const STATIC_MAPPED_IMAGE_NAMES: [&str; 7] = [
-            "SCVeter1",
-            "SCVeter2",
-            "SCVeter3",
-            "SCPAmmoFull",
-            "SCPAmmoEmpty",
-            "SCPPipFull",
-            "SCPPipEmpty",
-        ];
-
-        for image_name in STATIC_MAPPED_IMAGE_NAMES {
-            let _ = ensure_client_mapped_image(image_name);
-            let found = get_mapped_image_collection()
-                .read()
-                .find_image_by_name(image_name)
-                .is_some();
-            if !found {
-                log::debug!(
-                    "PARITY_NOTE: Drawable::init_static_images missing mapped image '{}'",
-                    image_name
-                );
-            }
-        }
-
-        const STATIC_ICON_TEMPLATE_TYPES: [IconType; 13] = [
-            IconType::DefaultHeal,
-            IconType::StructureHeal,
-            IconType::VehicleHeal,
-            IconType::Demoralized,
-            IconType::BombTimed,
-            IconType::BombRemote,
-            IconType::Disabled,
-            IconType::BattleplanBombard,
-            IconType::BattleplanHoldTheLine,
-            IconType::BattleplanSearchAndDestroy,
-            IconType::Enthusiastic,
-            IconType::EnthusiasticSubliminal,
-            IconType::CarBomb,
-        ];
-
-        if let Some(anim2d_collection) = get_anim2d_collection() {
-            let anim2d_collection = anim2d_collection.read();
-            for icon_type in STATIC_ICON_TEMPLATE_TYPES {
-                let icon_name = icon_type.name();
-                let found = anim2d_collection
-                    .find_template(&AsciiString::from(icon_name))
-                    .is_some();
-                if !found {
-                    log::debug!(
-                        "PARITY_NOTE: Drawable::init_static_images missing Anim2D template '{}'",
-                        icon_name
-                    );
-                }
-            }
-        } else {
-            log::debug!(
-                "PARITY_NOTE: Drawable::init_static_images could not access Anim2D collection"
-            );
-        }
-
-        self.static_images_inited = true;
-    }
-
-    /// Free static image resources.
-    /// C++ Drawable::killStaticImages (Drawable.cpp:288-295):
-    /// Deletes the animation templates array. Called at shutdown.
-    /// PARITY_NOTE: No resources to free until init_static_images loads real assets.
-    /// When ported, this must: delete[] s_animationTemplates; s_animationTemplates = NULL.
-    pub fn kill_static_images(&mut self) {
-        // C++: delete[] s_animationTemplates; s_animationTemplates = NULL;
-        // When asset system is ported, free any allocated static resources here.
-        self.static_images_inited = false;
-    }
 
     /// Set caption text displayed above this drawable.
     /// C++ Drawable::setCaptionText (Drawable.cpp:4293-4322):
@@ -415,10 +333,6 @@ impl BasicDrawable {
         state
     }
 
-    pub(super) fn matrix4_from_model_draw(matrix: glam::Mat4) -> Matrix4 {
-        Matrix4::from_glam(matrix)
-    }
-
     /// Ordered W3D output belongs to the gameplay Object association, not the
     /// client DrawableID.  The two IDs are allocated by separate C++ systems
     /// and routinely differ.
@@ -429,7 +343,6 @@ impl BasicDrawable {
             })
             .unwrap_or_default()
     }
-
 
     pub(super) fn draw_caption_string(
         text_handle: &crate::gui::display_string::DisplayStringHandle,

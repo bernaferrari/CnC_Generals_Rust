@@ -21,20 +21,6 @@ pub trait PartitionManager: Send + Sync {
     }
 }
 
-/// Unit-specific partition manager
-pub trait UnitPartitionManager: PartitionManager {
-    /// Get units within radius of a point
-    fn get_units_in_radius(&self, pos: &Coord3D, radius: Real) -> Vec<ObjectID>;
-
-    /// Find a legal position around a point
-    fn find_position_around(
-        &self,
-        center: &Coord3D,
-        options: &FindPositionOptions,
-        result: &mut Coord3D,
-    ) -> Result<(), Box<dyn std::error::Error + Send + Sync>>;
-}
-
 /// Options for finding positions around objects
 #[derive(Debug, Clone)]
 pub struct FindPositionOptions {

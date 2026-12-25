@@ -273,13 +273,6 @@ impl ListBox {
         false
     }
 
-    pub fn get_item_column_color(&self, index: usize, column: usize) -> Option<Color> {
-        self.items
-            .get(index)
-            .and_then(|item| item.column_colors.get(column))
-            .and_then(|color| *color)
-    }
-
     pub fn set_item_color(&mut self, index: usize, color: Color) -> bool {
         if let Some(item) = self.items.get_mut(index) {
             item.text_color = Some(color);

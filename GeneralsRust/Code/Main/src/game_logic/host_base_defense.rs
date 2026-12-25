@@ -135,7 +135,6 @@ pub const PATRIOT_SCATTER_RADIUS_VS_INFANTRY: f32 = 10.0;
 pub const PATRIOT_FIRE_AUDIO: &str = "PatriotBatteryWeapon";
 pub const LAZR_PATRIOT_FIRE_AUDIO: &str = "Lazr_WeaponFX_LaserCrusader";
 
-
 // --- AssistedTargetingUpdate residual (Patriot ModuleTag_07) ---
 /// Retail PatriotMissileWeapon / Air `RequestAssistRange`.
 pub const PATRIOT_REQUEST_ASSIST_RANGE: f32 = 200.0;
@@ -317,7 +316,6 @@ pub fn sample_patriot_laser_arc_segment_with_overlap(
 pub fn patriot_laser_arc_peak_boost(arc_height: f32) -> f32 {
     patriot_laser_arc_z_boost(0.5, arc_height)
 }
-
 
 /// Retail PatriotBinaryDataStream W3DLaserDraw Texture residual.
 #[cfg(test)]

@@ -47,36 +47,6 @@ impl DX8PolygonRendererClass {
         }
     }
 
-    /// `dx8renderer.cpp` skin `Render`: sorting geometry allocates a dynamic sorting VB.
-    pub fn set_dynamic_sorting(&mut self, sorting: bool) {
-        self.dynamic_buffer_type = if sorting { 3 } else { 2 };
-    }
-
-    /// Render a material pass
-    pub fn render_material_pass(
-        &self,
-        render_pass: &mut wgpu::RenderPass<'_>,
-        _transform: &Mat4,
-        _render_info: &RenderInfoClass,
-    ) -> W3dResult<()> {
-        if let Some(vertex_buffer) = &self.vertex_buffer {
-            let vertex_buffer = vertex_buffer.clone();
-            render_pass.set_vertex_buffer(0, vertex_buffer.slice(..));
-        }
-        if let Some(index_buffer) = &self.index_buffer {
-            let index_buffer = index_buffer.clone();
-            render_pass.set_index_buffer(index_buffer.slice(..), wgpu::IndexFormat::Uint32);
-            render_pass.draw_indexed(0..self.index_count, 0, 0..1);
-        } else {
-            render_pass.draw(0..self.vertex_count, 0..1);
-        }
-        Ok(())
-    }
-
-    pub fn set_texture_category(&mut self, category: Arc<DX8TextureCategoryClass>) {
-        self.texture_category = Some(category);
-    }
-
     pub fn get_texture_category(&self) -> Option<&Arc<DX8TextureCategoryClass>> {
         self.texture_category.as_ref()
     }
@@ -113,22 +83,6 @@ impl DX8TextureCategoryClass {
         }
     }
 
-    pub fn add_polygon_renderer(&mut self, renderer: Arc<DX8PolygonRendererClass>) {
-        self.polygon_renderers.push(renderer);
-    }
-
-    pub fn add_render_task(
-        &mut self,
-        polygon_renderer: Arc<DX8PolygonRendererClass>,
-        mesh: Arc<MeshClass>,
-    ) {
-        if let Ok(mut guard) = self.render_tasks.lock() {
-            guard.push(MeshRenderTask {
-                polygon_renderer,
-                mesh,
-            });
-        }
-    }
     /// C++ TextureCategoryClass::Add_Render_Task from a shared category (`&self`).
     pub fn enqueue_render_task(
         &self,
@@ -143,18 +97,6 @@ impl DX8TextureCategoryClass {
         }
     }
 
-    pub fn clear_render_tasks(&mut self) {
-        if let Ok(mut guard) = self.render_tasks.lock() {
-            guard.clear();
-        }
-    }
-
-    pub fn has_render_tasks(&self) -> bool {
-        self.render_tasks
-            .lock()
-            .map(|tasks| !tasks.is_empty())
-            .unwrap_or(false)
-    }
 }
 
 /// Render task for mesh rendering
@@ -213,36 +155,4 @@ impl DX8FVFCategoryContainer {
         if self.sorting { 3 } else { 2 }
     }
 
-    pub fn get_or_create_texture_category(
-        &mut self,
-        textures: Vec<Option<Arc<TextureClass>>>,
-        shader: ShaderClass,
-        material: Option<Arc<VertexMaterialClass>>,
-        pass: u32,
-    ) -> Arc<DX8TextureCategoryClass> {
-        let key = (
-            pass,
-            format!(
-                "{:?}",
-                (
-                    shader,
-                    material
-                        .as_ref()
-                        .map(|m| m.name.clone())
-                        .unwrap_or_default()
-                )
-            ),
-        );
-
-        if let Some(category) = self.texture_categories.get(&key) {
-            return category.clone();
-        }
-
-        let category = Arc::new(DX8TextureCategoryClass::new(
-            textures, shader, material, pass,
-        ));
-
-        self.texture_categories.insert(key, category.clone());
-        category
-    }
 }

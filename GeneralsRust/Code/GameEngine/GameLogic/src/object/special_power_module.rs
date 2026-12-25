@@ -35,13 +35,6 @@ fn dual_world_registry_unavailable() -> bool {
 /// Frame counter type
 pub type FrameCount = u32;
 
-/// Shared cooldown groups for special powers (matches C++ cooldown groups).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum CooldownGroup {
-    None,
-    Airstrike,
-}
-
 /// Command options flags
 pub type SpecialPowerCommandOptions = SpecialPowerCommandOption;
 
@@ -271,11 +264,6 @@ impl SpecialPowerModule {
 
     fn special_power_template(&self) -> Option<Arc<SpecialPowerTemplate>> {
         self.module_data.read().special_power_template.clone()
-    }
-
-    /// Get the owner object ID
-    pub fn get_owner_object_id(&self) -> ObjectId {
-        self.owner_object_id
     }
 
     /// Compatibility wrapper for call sites that invoke trait methods directly on the struct.

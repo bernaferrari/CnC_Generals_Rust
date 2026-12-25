@@ -133,14 +133,6 @@ impl PlayerTemplate {
         }
     }
 
-    /// C++ `setNameKey`
-    pub fn set_name_key(&mut self, name_key: NameKeyType) {
-        self.name_key = name_key;
-        if let Some(name) = NameKeyGenerator::key_to_name(name_key) {
-            self.name = name;
-        }
-    }
-
     /// C++ `getNameKey` (asserts non-invalid in debug).
     pub fn get_name_key(&self) -> NameKeyType {
         debug_assert_ne!(self.name_key, NAMEKEY_INVALID, "bad namekey");
@@ -272,11 +264,6 @@ impl PlayerTemplate {
         &self.score_screen_image
     }
 
-    /// C++ `getLoadScreen()`
-    pub fn get_load_screen(&self) -> &str {
-        &self.load_screen_image
-    }
-
     /// C++ `getBeaconTemplate()`
     pub fn get_beacon_template(&self) -> &str {
         &self.beacon_name
@@ -285,11 +272,6 @@ impl PlayerTemplate {
     /// C++ `getTooltip()`
     pub fn get_tooltip(&self) -> &str {
         &self.army_tooltip
-    }
-
-    /// C++ `getGeneralFeatures()`
-    pub fn get_general_features(&self) -> &str {
-        &self.features
     }
 
     /// C++ `getIntrinsicSciencePurchasePoints()`
@@ -343,26 +325,6 @@ impl PlayerTemplate {
         &self.score_screen_music
     }
 
-    /// C++ `getMedallionNormal()`
-    pub fn get_medallion_normal(&self) -> &str {
-        &self.medallion_regular
-    }
-
-    /// C++ `getMedallionHilite()`
-    pub fn get_medallion_hilite(&self) -> &str {
-        &self.medallion_hilite
-    }
-
-    /// C++ `getMedallionSelected()`
-    pub fn get_medallion_selected(&self) -> &str {
-        &self.medallion_select
-    }
-
-    /// Image-name accessor matching C++ `getHeadWaterMarkImage` (name only).
-    pub fn get_head_water_mark(&self) -> &str {
-        &self.head_water_mark
-    }
-
     /// Image-name accessor matching C++ `getFlagWaterMarkImage` (name only).
     pub fn get_flag_water_mark(&self) -> &str {
         &self.flag_water_mark
@@ -373,10 +335,6 @@ impl PlayerTemplate {
         &self.enabled_image
     }
 
-    /// Image-name accessor matching C++ `getGeneralImage` (name only).
-    pub fn get_general_image(&self) -> &str {
-        &self.general_image
-    }
 }
 
 /// Remap obsolete Choose-A-General / subfaction namekeys to the base ZH factions.

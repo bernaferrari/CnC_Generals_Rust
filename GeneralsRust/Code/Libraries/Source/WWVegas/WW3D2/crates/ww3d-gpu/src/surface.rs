@@ -120,11 +120,6 @@ impl GpuSurface {
         self.present_mode
     }
 
-    /// Check if surface is configured
-    pub fn is_configured(&self) -> bool {
-        self.config.width > 0 && self.config.height > 0
-    }
-
     /// Get surface capabilities
     pub fn capabilities(&self) -> &wgpu::SurfaceCapabilities {
         &self.capabilities
@@ -259,12 +254,6 @@ impl SurfaceManager {
         }
     }
 
-    /// Add a primary surface
-    pub fn set_primary_surface(&mut self, surface: GpuSurface) {
-        self.primary_surface = Some(surface);
-        self.active_surface = Some(0);
-    }
-
     /// Add an additional surface
     pub fn add_surface(&mut self, surface: GpuSurface) -> usize {
         self.surfaces.push(surface);
@@ -276,26 +265,12 @@ impl SurfaceManager {
         self.primary_surface.as_ref()
     }
 
-    /// Get the primary surface mutably
-    pub fn primary_surface_mut(&mut self) -> Option<&mut GpuSurface> {
-        self.primary_surface.as_mut()
-    }
-
     /// Get a surface by index
     pub fn get_surface(&self, index: usize) -> Option<&GpuSurface> {
         if index == 0 {
             self.primary_surface.as_ref()
         } else {
             self.surfaces.get(index - 1)
-        }
-    }
-
-    /// Get a surface mutably by index
-    pub fn get_surface_mut(&mut self, index: usize) -> Option<&mut GpuSurface> {
-        if index == 0 {
-            self.primary_surface.as_mut()
-        } else {
-            self.surfaces.get_mut(index - 1)
         }
     }
 
@@ -308,47 +283,11 @@ impl SurfaceManager {
         }
     }
 
-    /// Set the active surface
-    pub fn set_active_surface(&mut self, index: usize) {
-        let valid = (index == 0 && self.primary_surface.is_some())
-            || (index > 0 && index - 1 < self.surfaces.len());
-        if valid {
-            self.active_surface.replace(index);
-        }
-    }
-
     /// Get surface count
     pub fn surface_count(&self) -> usize {
         (if self.primary_surface.is_some() { 1 } else { 0 }) + self.surfaces.len()
     }
 
-    /// Resize all surfaces
-    pub fn resize_all(&mut self, device: &wgpu::Device, width: u32, height: u32) {
-        if let Some(ref mut surface) = self.primary_surface {
-            surface.resize(device, width, height);
-        }
-
-        for surface in &mut self.surfaces {
-            surface.resize(device, width, height);
-        }
-    }
-
-    /// Check if any surface needs resizing
-    pub fn needs_resize(&self, new_size: SurfaceSize) -> bool {
-        if let Some(surface) = &self.primary_surface {
-            if surface.size() != new_size {
-                return true;
-            }
-        }
-
-        for surface in &self.surfaces {
-            if surface.size() != new_size {
-                return true;
-            }
-        }
-
-        false
-    }
 }
 
 /// Surface configuration helper

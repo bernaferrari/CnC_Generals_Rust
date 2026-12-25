@@ -493,10 +493,6 @@ impl ModuleTemplate {
         }
     }
 
-    fn is_stub(&self) -> bool {
-        self.create_proc.is_none()
-    }
-
     fn module_name(&self) -> &str {
         &self.module_name
     }
@@ -975,16 +971,6 @@ impl ModuleFactory {
         self.descriptors_for_type(module_type)
     }
 
-    /// Returns the names of modules that still lack implementations.
-    pub fn stubbed_module_names(&self, module_type: ModuleType) -> Vec<&str> {
-        self.descriptor_order[module_type as usize]
-            .iter()
-            .filter_map(|name| self.module_template_map[module_type as usize].get(name))
-            .filter(|template| template.is_stub())
-            .map(|template| template.module_name())
-            .collect()
-    }
-
     /// Add a module template to the factory
     pub fn add_module_internal(
         &mut self,
@@ -1160,7 +1146,6 @@ impl ModuleFactory {
     }
 }
 
-
 /// Guard over the instance's `ModuleFactory` slot; holds its own `Arc` to the lock.
 pub struct ModuleFactoryGuard {
     guard: crate::common::owned_lock::OwnedMutexGuard<Option<ModuleFactory>>,
@@ -1204,13 +1189,6 @@ pub fn init_module_factory() -> Result<(), String> {
         .get_or_insert_with(ModuleFactory::new)
         .init()
         .map_err(|e| format!("Failed to initialize module factory: {:?}", e))
-}
-
-/// Compatibility for old startup callers. Overrides now rebind templates at
-/// registration, so there is no deferred table to import at this boundary.
-pub fn apply_module_overrides_to_existing_templates() -> Result<(), String> {
-    let _guard = get_module_factory().map_err(|_| "Failed to lock module factory")?;
-    Ok(())
 }
 
 /// Shutdown the module factory on the published CommonServices bag.
@@ -1349,11 +1327,9 @@ mod tests {
         }
     }
 
-
     #[derive(Debug)]
     struct TestStubModule;
     static TEST_STUB_MODULE_DATA: StubModuleData = StubModuleData;
-
 
     impl Module for TestStubModule {
         fn as_any(&self) -> &dyn Any {

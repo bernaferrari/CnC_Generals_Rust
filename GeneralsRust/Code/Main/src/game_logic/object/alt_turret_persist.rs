@@ -10,7 +10,6 @@ use super::turret_runtime::HostTurretExtra;
 use crate::save_load::snapshot::object_lifecycle::ObjectLifecycleError;
 use serde::{Deserialize, Serialize};
 
-
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub(crate) struct Persist {
     ai: TurretAiState,

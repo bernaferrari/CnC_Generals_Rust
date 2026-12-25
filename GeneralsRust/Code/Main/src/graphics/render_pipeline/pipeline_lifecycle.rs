@@ -179,10 +179,6 @@ impl RenderPipeline {
         self.selection_renderer_cache.creation_count()
     }
 
-    pub fn debug_selection_renderer_build_time(&self) -> Duration {
-        self.selection_renderer_cache.build_time()
-    }
-
     /// Buildings that died lately, and the blasts that may move what they left.
     #[cfg(feature = "game_client")]
     pub(crate) fn hear_falls(
@@ -366,11 +362,6 @@ impl RenderPipeline {
         self.tactical_viewport
     }
 
-    pub fn tactical_viewport_pixel_size(&self) -> (f32, f32) {
-        let (width, height) = self.tactical_viewport.size();
-        (width as f32, height as f32)
-    }
-
     /// Exact admitted origin and dimensions, including offset tactical views.
     pub fn tactical_viewport_pixel_rect(&self) -> (f32, f32, f32, f32) {
         self.tactical_viewport.pixel_rect()
@@ -484,20 +475,10 @@ impl RenderPipeline {
         self.frozen_ghost_scene.as_ref()
     }
 
-    /// Live GameLogic identity reads during last unit mesh collect (0 when presentation owns pass).
-    pub fn last_live_unit_identity_reads(&self) -> usize {
-        self.debug_last_live_unit_identity_reads
-    }
-
     /// Live GameLogic dual-reads observed while presentation_frame was installed.
     /// Honesty residual: must remain 0 on the presentation-owned path.
     pub fn last_presentation_live_fallback_reads(&self) -> usize {
         self.debug_last_presentation_live_fallback_reads
-    }
-
-    /// Residual: presentation dual-read honesty — must stay 0 when frame installed.
-    pub fn presentation_live_fallback_honesty_ok(&self) -> bool {
-        self.debug_last_presentation_live_fallback_reads == 0
     }
 
     /// Pure unit-identity + FOW collection for the main mesh pass (no GameLogic borrow).
@@ -523,20 +504,6 @@ impl RenderPipeline {
         frame.unit_render_inputs()
     }
 
-    /// Backward-compatible: store IDs-only by building a minimal frame is not needed;
-    /// prefer set_presentation_frame. Kept as thin alias for call sites.
-    pub fn set_presentation_object_ids(&mut self, ids: Option<Vec<ObjectID>>) {
-        if ids.is_none() {
-            self.presentation_frame = None;
-            self.forward_pass.object_scene_lights = Default::default();
-            #[cfg(feature = "game_client")]
-            {
-                self.frozen_specialized_draw = None;
-                self.frozen_material_draw = None;
-            }
-        }
-        // IDs-only path no longer used; clear frame when None.
-    }
 }
 
 #[cfg(test)]

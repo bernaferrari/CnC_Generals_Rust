@@ -241,11 +241,6 @@ impl FABRIKSolver {
         self.chains.get(name)
     }
 
-    /// Get a mutable chain
-    pub fn get_chain_mut(&mut self, name: &str) -> Option<&mut IKChain> {
-        self.chains.get_mut(name)
-    }
-
     /// Remove a chain
     pub fn remove_chain(&mut self, name: &str) -> Option<IKChain> {
         self.chains.remove(name)

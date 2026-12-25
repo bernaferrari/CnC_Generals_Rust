@@ -697,10 +697,6 @@ impl TerrainRoadCollection {
         }
     }
 
-    pub fn find_road_or_bridge(&self, name: &str) -> Option<&TerrainRoadType> {
-        self.find_road(name).or_else(|| self.find_bridge(name))
-    }
-
     pub fn iter_roads(&self) -> impl Iterator<Item = &TerrainRoadType> {
         self.road_order
             .iter()

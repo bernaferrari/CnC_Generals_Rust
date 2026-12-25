@@ -5,7 +5,6 @@
 //! the same semantics so higher level code can toggle them in the same way as
 //! before.
 
-
 use crate::lock_or_recover;
 
 /// Texture quality knobs shared across the renderer.
@@ -25,7 +24,6 @@ impl Default for TextureQualitySettings {
         }
     }
 }
-
 
 /// Fetch a snapshot of the current texture quality settings.
 pub fn settings(r3d: &crate::process_state::Renderer3dState) -> TextureQualitySettings {
@@ -59,11 +57,6 @@ pub fn texture_reduction(r3d: &crate::process_state::Renderer3dState) -> u32 {
     settings(r3d).reduction
 }
 
-/// Retrieve the minimum dimension clamp used when applying reductions.
-pub fn texture_min_dimension(r3d: &crate::process_state::Renderer3dState) -> u32 {
-    settings(r3d).min_dimension
-}
-
 /// Toggle the "large texture extra reduction" flag from the legacy renderer.
 pub fn enable_large_texture_extra_reduction(
     r3d: &crate::process_state::Renderer3dState,
@@ -73,13 +66,6 @@ pub fn enable_large_texture_extra_reduction(
     let mut cfg = *cell;
     cfg.large_texture_extra_reduction = enabled;
     *cell = cfg;
-}
-
-/// Query whether the extra large texture reduction is active.
-pub fn is_large_texture_extra_reduction_enabled(
-    r3d: &crate::process_state::Renderer3dState,
-) -> bool {
-    settings(r3d).large_texture_extra_reduction
 }
 
 /// Compute how many mip levels should be skipped for the given texture.

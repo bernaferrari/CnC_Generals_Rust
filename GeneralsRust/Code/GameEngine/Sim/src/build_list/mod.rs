@@ -100,10 +100,6 @@ impl BuildListInfo {
         self.cursor_identity.0
     }
 
-    pub fn set_cursor_identity(&mut self, identity: u64) {
-        self.cursor_identity.0 = identity;
-    }
-
     /// Visit this entry and every following linked build-list entry in the
     /// original list order.
     ///
@@ -261,20 +257,12 @@ impl BuildListInfo {
         self.object_id
     }
 
-    pub fn set_object_timestamp(&mut self, frame: UnsignedInt) {
-        self.object_timestamp = frame;
-    }
-
     pub fn get_object_timestamp(&self) -> UnsignedInt {
         self.object_timestamp
     }
 
     pub fn is_under_construction(&self) -> Bool {
         self.under_construction
-    }
-
-    pub fn set_under_construction(&mut self, construction: Bool) {
-        self.under_construction = construction;
     }
 
     pub fn mark_priority_build(&mut self) {
@@ -289,10 +277,6 @@ impl BuildListInfo {
         self.is_supply_building
     }
 
-    pub fn set_supply_building(&mut self, is_supply: Bool) {
-        self.is_supply_building = is_supply;
-    }
-
     pub fn get_gatherer_id(&self, idx: Int) -> ObjectID {
         if idx >= 0 && (idx as usize) < Self::MAX_RESOURCE_GATHERERS {
             self.resource_gatherers[idx as usize]
@@ -301,26 +285,12 @@ impl BuildListInfo {
         }
     }
 
-    pub fn set_gatherer_id(&mut self, idx: Int, id: ObjectID) {
-        if idx >= 0 && (idx as usize) < Self::MAX_RESOURCE_GATHERERS {
-            self.resource_gatherers[idx as usize] = id;
-        }
-    }
-
     pub fn get_desired_gatherers(&self) -> Int {
         self.desired_gatherers
     }
 
-    pub fn set_desired_gatherers(&mut self, desired: Int) {
-        self.desired_gatherers = desired;
-    }
-
     pub fn get_current_gatherers(&self) -> Int {
         self.current_gatherers
-    }
-
-    pub fn set_current_gatherers(&mut self, current: Int) {
-        self.current_gatherers = current;
     }
 
     pub fn duplicate(&self) -> BuildListInfo {

@@ -368,7 +368,6 @@ fn same_id_poison_uses_each_worlds_dose_and_clock() {
     });
 }
 
-
 fn parsed_custom_poison_owner(
     world: &mut GameLogic,
     interval_ms: u32,

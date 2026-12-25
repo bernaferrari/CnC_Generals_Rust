@@ -53,8 +53,6 @@ pub const UPGRADE_NATIONALISM: &str = "Upgrade_Nationalism";
 
 /// Retail Upgrade_ChinaNuclearTanks residual.
 pub const UPGRADE_CHINA_NUCLEAR_TANKS: &str = "Upgrade_ChinaNuclearTanks";
-/// Retail NuclearTankDeathWeapon residual.
-pub const NUCLEAR_TANK_DEATH_WEAPON: &str = "NuclearTankDeathWeapon";
 
 /// Retail PrimaryDamage base.
 pub const BATTLE_MASTER_DAMAGE: f32 = 60.0;

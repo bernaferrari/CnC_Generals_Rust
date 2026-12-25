@@ -22,7 +22,6 @@ fn actual_client_archive_preserves_separate_receiving_clock() {
     assert_eq!(receiving.capture_archive().unwrap(), saved);
 }
 
-
 #[test]
 fn client_archive_resumes_receiving_named_timer_flash() {
     use crate::gui::ingame_ui::{add_named_timer, live_named_timer_draw};

@@ -196,7 +196,6 @@ impl OBBoxClass {
     }
 }
 
-
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -772,8 +772,6 @@ pub fn scud_storm_points(target: Vec3) -> Vec<Vec3> {
     points
 }
 
-
-
 impl HostSuperweaponKind {
     /// Baseline C++ SpecialPowerType enum residual name for this host kind.
     pub fn cpp_special_power_enum_name(self) -> &'static str {

@@ -48,20 +48,11 @@ impl<T> ScopedMutex<T> {
         self.mutex.try_lock()
     }
 
-    /// Try to lock with a timeout
-    pub fn try_lock_for(&self, duration: Duration) -> Option<parking_lot::MutexGuard<'_, T>> {
-        self.mutex.try_lock_for(duration)
-    }
-
     /// Check if the mutex is currently locked
     pub fn is_locked(&self) -> bool {
         self.mutex.is_locked()
     }
 
-    /// Clone the inner Arc for sharing across threads
-    pub fn clone_arc(&self) -> Arc<FastMutex<T>> {
-        Arc::clone(&self.mutex)
-    }
 }
 
 impl<T> Clone for ScopedMutex<T> {
@@ -102,11 +93,6 @@ impl<T> ScopedReadWriteLock<T> {
         self.rwlock.try_read()
     }
 
-    /// Try to acquire a read lock with a timeout
-    pub fn try_read_for(&self, duration: Duration) -> Option<RwLockReadGuard<'_, T>> {
-        self.rwlock.try_read_for(duration)
-    }
-
     /// Acquire a write (exclusive) lock
     pub fn write(&self) -> RwLockWriteGuard<'_, T> {
         self.rwlock.write()
@@ -117,15 +103,6 @@ impl<T> ScopedReadWriteLock<T> {
         self.rwlock.try_write()
     }
 
-    /// Try to acquire a write lock with a timeout
-    pub fn try_write_for(&self, duration: Duration) -> Option<RwLockWriteGuard<'_, T>> {
-        self.rwlock.try_write_for(duration)
-    }
-
-    /// Clone the inner Arc for sharing across threads
-    pub fn clone_arc(&self) -> Arc<FastRwLock<T>> {
-        Arc::clone(&self.rwlock)
-    }
 }
 
 impl<T> Clone for ScopedReadWriteLock<T> {
@@ -187,11 +164,6 @@ impl ThreadPool {
         self.sender
             .send(Box::new(task))
             .expect("Failed to send task to thread pool");
-    }
-
-    /// Get the number of worker threads
-    pub fn thread_count(&self) -> usize {
-        self.workers.len()
     }
 
     /// Shutdown the thread pool and wait for all threads to finish

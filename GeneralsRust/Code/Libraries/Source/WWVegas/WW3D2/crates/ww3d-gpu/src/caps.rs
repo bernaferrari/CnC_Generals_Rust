@@ -59,45 +59,6 @@ impl GpuCapabilitiesManager {
         self.feature_support.supported_features.contains(&feature)
     }
 
-    /// Get recommended settings based on capabilities
-    pub fn get_recommended_settings(&self) -> RecommendedSettings {
-        RecommendedSettings::from_capabilities(self)
-    }
-
-    /// Check if the GPU meets minimum requirements
-    pub fn meets_minimum_requirements(&self) -> bool {
-        // Check minimum requirements
-        self.device_caps.max_texture_size >= 1024
-            && self.device_caps.max_bind_groups >= 4
-            && self.device_caps.max_uniform_buffer_binding_size >= 65536
-            && self.supports_feature(GpuFeature::Instancing)
-    }
-
-    /// Get capability report as string
-    pub fn capability_report(&self) -> String {
-        format!(
-            "GPU Capabilities Report:\n\
-             Device: {}\n\
-             Vendor: {}\n\
-             Max Texture Size: {}x{}\n\
-             Max Bind Groups: {}\n\
-             Compute Shaders: {}\n\
-             Geometry Shaders: {}\n\
-             Tessellation: {}\n\
-             Anisotropic Filtering: {}\n\
-             Performance Score: {}",
-            self.device_caps.device_name,
-            self.vendor_caps.vendor_name,
-            self.device_caps.max_texture_size,
-            self.device_caps.max_texture_size,
-            self.device_caps.max_bind_groups,
-            self.supports_feature(GpuFeature::ComputeShaders),
-            self.supports_feature(GpuFeature::GeometryShaders),
-            self.supports_feature(GpuFeature::TessellationShaders),
-            self.supports_feature(GpuFeature::AnisotropicFiltering),
-            self.performance_caps.performance_score
-        )
-    }
 }
 
 /// Device capabilities

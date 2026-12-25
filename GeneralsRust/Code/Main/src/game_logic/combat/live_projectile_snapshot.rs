@@ -27,7 +27,6 @@ impl CombatSystem {
         self.projectiles.restore(arena);
     }
 
-
 }
 
 #[cfg(test)]

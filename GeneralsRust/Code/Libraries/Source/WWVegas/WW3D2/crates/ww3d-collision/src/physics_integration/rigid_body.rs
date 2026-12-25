@@ -189,11 +189,4 @@ impl RigidBody {
         self.transform = Mat4::from_translation(self.position) * Mat4::from_quat(self.rotation);
     }
 
-    /// Recompute inertia tensor from current mass and shape
-    /// This should be called after mass changes
-    pub fn recompute_inertia_tensor(&mut self) {
-        self.inertia_local = Self::calculate_inertia(&self.shape, self.mass);
-        self.inv_inertia_local = Self::invert_inertia_tensor(self.inertia_local);
-        self.update_world_inertia_tensor();
-    }
 }

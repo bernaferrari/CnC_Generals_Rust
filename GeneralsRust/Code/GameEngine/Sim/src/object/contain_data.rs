@@ -8,7 +8,6 @@
 //! `OpenContainModuleData::{enter_sound, exit_sound}`; runtime `TheAudio`
 //! playback remains in `GameLogic`.
 
-
 use crate::garrison::InitialRoster;
 use crate::kind_of::classic::KindOf;
 use crate::object::open_contain::{OPEN_CONTAIN_FIELDS, OpenContainModuleData};

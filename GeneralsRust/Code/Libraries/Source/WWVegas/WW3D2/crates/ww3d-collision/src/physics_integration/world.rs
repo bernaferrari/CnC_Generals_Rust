@@ -53,32 +53,12 @@ impl PhysicsWorld {
         self.collision_callback = Some(Box::new(callback));
     }
 
-    /// Get collision events from the last step
-    pub fn get_collision_events(&self) -> &[CollisionEvent] {
-        &self.collision_events
-    }
-
-    /// Clear collision events
-    pub fn clear_collision_events(&mut self) {
-        self.collision_events.clear();
-    }
-
     /// Create a rigid body
     pub fn create_body(&mut self, desc: RigidBodyDesc) -> PhysicsBodyId {
         let id = PhysicsBodyId::next(&self.next_body_id);
         let body = RigidBody::new(desc, id);
         self.bodies.insert(id, body);
         id
-    }
-
-    /// Remove a rigid body
-    pub fn remove_body(&mut self, id: PhysicsBodyId) {
-        self.bodies.remove(&id);
-    }
-
-    /// Get a rigid body (mutable access)
-    pub fn get_body_mut(&mut self, id: PhysicsBodyId) -> Option<&mut RigidBody> {
-        self.bodies.get_mut(&id)
     }
 
     /// Get a rigid body (read-only access)
@@ -549,70 +529,6 @@ impl PhysicsWorld {
         &self.stats
     }
 
-    /// Detect simulation islands (connected components of rigid bodies)
-    #[allow(dead_code)] // Future optimization: parallel island simulation
-    fn detect_islands(&self) -> Vec<Vec<PhysicsBodyId>> {
-        use std::collections::HashSet;
-
-        let mut visited = HashSet::new();
-        // Pre-allocate islands vector: typically 1-5 islands per physics world
-        let mut islands = Vec::with_capacity(3);
-
-        // Helper function to do depth-first search
-        fn dfs(
-            body_id: PhysicsBodyId,
-            _bodies: &HashMap<PhysicsBodyId, RigidBody>,
-            contact_cache: &[ContactManifold],
-            visited: &mut HashSet<PhysicsBodyId>,
-            island: &mut Vec<PhysicsBodyId>,
-        ) {
-            if visited.contains(&body_id) {
-                return;
-            }
-
-            visited.insert(body_id);
-            island.push(body_id);
-
-            // Find all bodies connected to this one via contacts
-            for contact in contact_cache {
-                if contact.body_a == body_id {
-                    dfs(contact.body_b, _bodies, contact_cache, visited, island);
-                } else if contact.body_b == body_id {
-                    dfs(contact.body_a, _bodies, contact_cache, visited, island);
-                }
-            }
-        }
-
-        // Process each body
-        for (&body_id, body) in &self.bodies {
-            // Skip static bodies (they don't need simulation)
-            if body.inv_mass == 0.0 {
-                continue;
-            }
-
-            // Skip already visited bodies
-            if visited.contains(&body_id) {
-                continue;
-            }
-
-            // Create new island: pre-allocate based on typical island size (3-10 bodies)
-            let mut island = Vec::with_capacity(8);
-            dfs(
-                body_id,
-                &self.bodies,
-                &self.contact_cache,
-                &mut visited,
-                &mut island,
-            );
-
-            if !island.is_empty() {
-                islands.push(island);
-            }
-        }
-
-        islands
-    }
-
     /// Apply external force to a body
     pub fn apply_force(&mut self, body_id: PhysicsBodyId, force: Vec3) {
         if let Some(body) = self.bodies.get_mut(&body_id) {
@@ -633,33 +549,9 @@ impl PhysicsWorld {
         }
     }
 
-    /// Apply torque to a body
-    pub fn apply_torque(&mut self, body_id: PhysicsBodyId, torque: Vec3) {
-        if let Some(body) = self.bodies.get_mut(&body_id) {
-            body.torque += torque;
-            body.is_sleeping = false;
-            body.sleep_timer = 0.0;
-        }
-    }
-
     /// Set gravity
     pub fn set_gravity(&mut self, gravity: Vec3) {
         self.gravity = gravity;
-    }
-
-    /// Get gravity
-    pub fn get_gravity(&self) -> Vec3 {
-        self.gravity
-    }
-
-    /// Set time step
-    pub fn set_time_step(&mut self, time_step: f32) {
-        self.time_step = time_step;
-    }
-
-    /// Get time step
-    pub fn get_time_step(&self) -> f32 {
-        self.time_step
     }
 
     /// Set sub-steps
@@ -667,8 +559,4 @@ impl PhysicsWorld {
         self.sub_steps = sub_steps;
     }
 
-    /// Get sub-steps
-    pub fn get_sub_steps(&self) -> u32 {
-        self.sub_steps
-    }
 }

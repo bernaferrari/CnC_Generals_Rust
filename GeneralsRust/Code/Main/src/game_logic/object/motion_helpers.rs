@@ -41,11 +41,8 @@ pub const MIN_RECOMPUTE_TIME_RESIDUAL: u32 = 10;
 pub const DEFAULT_FORWARD_FRICTION_RESIDUAL: f32 = 0.15;
 pub const DEFAULT_LATERAL_FRICTION_RESIDUAL: f32 = 0.15;
 pub const DEFAULT_Z_FRICTION_RESIDUAL: f32 = 0.8;
-pub const DEFAULT_AERO_FRICTION_RESIDUAL: f32 = 0.0;
-pub const MIN_AERO_FRICTION_RESIDUAL: f32 = 0.0;
 /// C++ MIN_NON_AERO_FRICTION residual.
 pub const MIN_NON_AERO_FRICTION_RESIDUAL: f32 = 0.01;
-pub const MAX_FRICTION_RESIDUAL: f32 = 0.99;
 
 /// C++ PhysicsBehavior isVerySmall3D residual threshold.
 pub const VERY_SMALL_VEL: f32 = 0.01;

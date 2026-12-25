@@ -32,11 +32,6 @@ impl Vec3 {
         Self::new(0.0, 1.0, 0.0)
     }
 
-    /// Create a unit vector along Z axis
-    pub fn unit_z() -> Self {
-        Self::new(0.0, 0.0, 1.0)
-    }
-
     /// Calculate the length of the vector
     pub fn length(&self) -> f32 {
         (self.x * self.x + self.y * self.y + self.z * self.z).sqrt()

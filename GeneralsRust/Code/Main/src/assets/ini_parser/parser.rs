@@ -1583,11 +1583,6 @@ impl IniParser {
         &self.definitions
     }
 
-    /// Get total number of definitions loaded
-    pub fn definition_count(&self) -> usize {
-        self.definitions.len()
-    }
-
     /// Clear all loaded definitions
     pub fn clear(&mut self) {
         self.definitions.clear();

@@ -1,6 +1,5 @@
 //! Authored module data for `CountermeasuresBehavior`.
 
-
 use game_engine::common::ascii_string::AsciiString;
 use game_engine::common::ini::{FieldParse, INI, INIError};
 use game_engine::common::system::upgrade::UpgradeMuxData;

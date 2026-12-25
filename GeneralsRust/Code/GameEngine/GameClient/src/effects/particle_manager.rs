@@ -102,14 +102,6 @@ pub enum ParticleSystemError {
     LodSkipped(ParticlePriorityType),
 }
 
-fn particle_priority_to_u8(priority: ParticlePriorityType) -> u8 {
-    priority as u8
-}
-
-fn particle_priority_from_u8(value: u8) -> ParticlePriorityType {
-    ParticlePriorityType::from_index(value as usize).unwrap_or(ParticlePriorityType::Critical)
-}
-
 /// Evictable priorities are `WeaponExplosion` (1) through `Critical` (12).
 /// `None` (0) is skipped and `AlwaysRender` (13) can never satisfy `< priority_cap`.
 const EVICTABLE_PRIORITY_COUNT: usize = ParticlePriorityType::AlwaysRender as usize - 1;
@@ -360,27 +352,6 @@ impl ParticleSystemTemplate {
         &self.info.slave_system_name
     }
 
-    /// Create a slave particle system from this template's slave template.
-    /// Returns None if no slave system name is configured.
-    /// (matches C++ ParticleSystemTemplate::createSlaveSystem)
-    pub fn create_slave_system(
-        &mut self,
-        manager: &mut ParticleSystemManager,
-        create_slaves: bool,
-    ) -> Option<ParticleSystemId> {
-        // Resolve slave template from name if not cached (C++ line 2785-2786)
-        if self.slave_template.is_none() && !self.info.slave_system_name.is_empty() {
-            self.slave_template = manager.find_template(&self.info.slave_system_name);
-        }
-
-        if let Some(ref slave_tmpl) = self.slave_template {
-            manager
-                .create_particle_system(slave_tmpl, create_slaves)
-                .ok()
-        } else {
-            None
-        }
-    }
 }
 
 /// Identity of one actual system-ID namespace. Numeric IDs may be reused after
@@ -705,37 +676,6 @@ impl ParticleSystemManager {
         self.templates.get(name).cloned()
     }
 
-    /// Find a particle system template's parent by slave system name.
-    /// Searches templates for one whose slave_system_name matches `name`.
-    /// `parent_num` selects the Nth match (0-indexed).
-    /// (matches C++ ParticleSystemManager::findParentTemplate, ParticleSys.cpp:3040)
-    pub fn find_parent_template(
-        &self,
-        name: &str,
-        mut parent_num: i32,
-    ) -> Option<Arc<ParticleSystemTemplate>> {
-        if name.is_empty() {
-            return None;
-        }
-
-        // C++ `TemplateMap` is an ordered `std::map<AsciiString, ...>`.
-        // Parent number is therefore part of the observable definition when
-        // several templates name the same slave; do not let HashMap seed
-        // order choose a different parent each run.
-        let mut templates: Vec<_> = self.templates.values().collect();
-        templates.sort_by(|left, right| left.name().cmp(right.name()));
-        for sys_template in templates {
-            if sys_template.info().slave_system_name == name {
-                if parent_num == 0 {
-                    return Some(sys_template.clone());
-                }
-                parent_num -= 1;
-            }
-        }
-
-        None
-    }
-
     /// Preload particle texture assets for all templates.
     /// (matches C++ ParticleSystemManager::preloadAssets, ParticleSys.cpp:3204)
     pub fn preload_assets(&mut self) {
@@ -805,17 +745,6 @@ impl ParticleSystemManager {
         Ok(id)
     }
 
-    /// Host/combat residual entry point without requiring extra math crates at the call site.
-    pub fn create_preset_system_xyz(
-        &mut self,
-        template_name: &str,
-        x: f32,
-        y: f32,
-        z: f32,
-    ) -> Result<ParticleSystemId, ParticleSystemError> {
-        self.create_preset_system_at(template_name, Vec3::new(x, y, z))
-    }
-
     /// Number of active particle systems currently registered.
     pub fn active_system_count(&self) -> usize {
         self.active_systems.len()
@@ -827,7 +756,6 @@ impl ParticleSystemManager {
     fn active_system_ids_in_order(&self) -> Vec<ParticleSystemId> {
         self.active_system_order.clone()
     }
-
 
     /// Create a particle system from template
     pub fn create_particle_system(
@@ -1373,11 +1301,6 @@ impl ParticleSystemManager {
             .unwrap_or(self.max_field_particle_count)
     }
 
-    /// Compatibility boundary; explicit receivers use `update_with_lod`.
-    pub fn should_skip_particle(&mut self, priority: ParticlePriorityType) -> bool {
-        AmbientParticleLod.should_skip(priority)
-    }
-
     /// Remove oldest particles to make room for new ones (C++ ParticleSys.cpp lines 3177-3199)
     /// Actual removal count is the Rust API result; budget admission separately
     /// preserves the original unsigned-loop return/rejection behavior.
@@ -1454,23 +1377,6 @@ impl ParticleSystemManager {
             }
         }
         removed
-    }
-
-    /// Compatibility entrypoint using the application's current LOD service.
-    pub fn can_create_particle_for_system(
-        &mut self,
-        priority: ParticlePriorityType,
-        is_ground_aligned: bool,
-        system_particle_count: usize,
-        force_create: bool,
-    ) -> bool {
-        self.can_create_particle_for_system_with_lod(
-            priority,
-            is_ground_aligned,
-            system_particle_count,
-            force_create,
-            &mut AmbientParticleLod,
-        )
     }
 
     /// Compatibility entrypoint using the application's current LOD service.
@@ -1589,12 +1495,6 @@ impl ParticleSystemManager {
         self.all_particle_systems().collect()
     }
 
-    /// Total number of living particles across all active systems.
-    ///
-    /// Alias for [`Self::particle_count`] matching the C++ getter name.
-    pub fn get_particle_count(&self) -> usize {
-        self.particle_count
-    }
 }
 
 impl SubsystemInterface for ParticleSystemManager {
@@ -1690,8 +1590,6 @@ mod tests {
             assert!(FieldShader::parse(bad).is_err(), "{bad}");
         }
     }
-
-
 
     #[test]
     fn initializing_one_particle_owner_does_not_replace_another() {

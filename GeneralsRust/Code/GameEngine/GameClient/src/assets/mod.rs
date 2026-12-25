@@ -123,23 +123,6 @@ impl AssetType {
         }
     }
 
-    pub fn is_binary(self) -> bool {
-        matches!(
-            self,
-            Self::Texture | Self::Model | Self::Audio | Self::Video | Self::Font | Self::Shader
-        )
-    }
-
-    pub fn typical_size_mb(self) -> f32 {
-        match self {
-            Self::Texture => 2.0,
-            Self::Model => 0.5,
-            Self::Audio => 1.0,
-            Self::Video => 10.0,
-            Self::Map => 5.0,
-            _ => 0.1,
-        }
-    }
 }
 
 /// Asset priority levels

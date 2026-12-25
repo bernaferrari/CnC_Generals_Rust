@@ -36,11 +36,8 @@ mod terrain_refresh_tests;
 pub use draw_events::play_radar_event_chirp;
 use events::radar_feedback;
 pub use events::{RadarEventFeedback, RadarEventOwner, register_radar_event_feedback};
-pub use map_source::{RadarMapSource, register_radar_map_source, sample_radar_map_grid};
-pub use objects::{
-    RadarDataSink, RadarObjectInsert, RadarObjectProvider, register_radar_data_sink,
-    register_radar_object_provider, resolve_radar_object_color,
-};
+pub use map_source::{RadarMapSource, sample_radar_map_grid};
+pub use objects::{RadarDataSink, RadarObjectInsert, RadarObjectProvider, resolve_radar_object_color};
 use overlay::{radar_view_box_bottom_color, radar_view_box_top_color};
 pub use overlay::{
     RadarEventMarker, RadarEventMarkerKind, RadarHeroReticleRect, RadarViewBoxLine,
@@ -56,7 +53,7 @@ pub use types::{
     CellShroudStatus, JammingSource, RGBAColorInt, RadarEvent, RadarEventType, RadarObject,
     RadarPriorityType, RadarScan, RadarVictimInfo,
 };
-pub use window::{RadarWindowGeom, RadarWindowSource, register_radar_window_source};
+pub use window::{RadarWindowGeom, RadarWindowSource};
 
 /// 2D integer coordinates (matches C++ ICoord2D)
 pub use crate::common::system::geometry::ICoord2D;
@@ -449,12 +446,10 @@ impl RadarSystem {
 // C++ Reference: Radar.cpp lines 130-167
 // ------------------------------------------------------------------------------------------------
 
-
 // ------------------------------------------------------------------------------------------------
 // Snapshotable implementation for RadarSystem
 // C++ Reference: Radar.cpp lines 1352-1510
 // ------------------------------------------------------------------------------------------------
-
 
 impl Default for RadarSystem {
     fn default() -> Self {

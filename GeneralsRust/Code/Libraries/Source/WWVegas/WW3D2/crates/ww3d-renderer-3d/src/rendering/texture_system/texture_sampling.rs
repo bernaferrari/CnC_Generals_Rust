@@ -190,31 +190,6 @@ impl TextureSamplerManager {
         sampler
     }
 
-    /// Get the default sampler
-    pub fn get_default_sampler(&self) -> Arc<Sampler> {
-        self.default_sampler.clone()
-    }
-
-    /// Get a pre-configured sampler for UI textures
-    pub fn get_ui_sampler(&mut self) -> Arc<Sampler> {
-        self.get_or_create_sampler(&TextureSamplingConfig::ui_optimized())
-    }
-
-    /// Get a pre-configured sampler for terrain textures
-    pub fn get_terrain_sampler(&mut self) -> Arc<Sampler> {
-        self.get_or_create_sampler(&TextureSamplingConfig::terrain_optimized())
-    }
-
-    /// Get a pre-configured sampler for shadow mapping
-    pub fn get_shadow_sampler(&mut self) -> Arc<Sampler> {
-        self.get_or_create_sampler(&TextureSamplingConfig::shadow_mapping())
-    }
-
-    /// Get a pre-configured point sampler
-    pub fn get_point_sampler(&mut self) -> Arc<Sampler> {
-        self.get_or_create_sampler(&TextureSamplingConfig::point_sampling())
-    }
-
     /// Create a WGPU sampler from configuration
     fn create_sampler(device: &Device, config: &TextureSamplingConfig) -> Sampler {
         let (mag_filter, min_filter, mipmap_filter) = match config.filter_quality {

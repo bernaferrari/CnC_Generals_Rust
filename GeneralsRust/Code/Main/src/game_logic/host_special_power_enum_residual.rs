@@ -91,7 +91,6 @@ pub const SPECIAL_POWER_BIT_NAME_LIST: &[&str] = &[
     "SPECIAL_BATTLESHIP_BOMBARDMENT",
 ];
 
-
 /// Lookup bit-name list index for a C++ SPECIAL_* residual string.
 #[cfg(test)]
 pub fn special_power_bit_name_index(name: &str) -> Option<usize> {

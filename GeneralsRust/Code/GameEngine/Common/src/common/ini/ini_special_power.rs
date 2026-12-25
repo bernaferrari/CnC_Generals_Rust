@@ -281,12 +281,6 @@ impl SpecialPowerTemplate {
         !self.name.is_empty()
     }
 
-    pub fn is_superweapon(&self) -> bool {
-        matches!(
-            self.power_type,
-            SpecialPowerType::Superweapon | SpecialPowerType::Nuke
-        )
-    }
     pub fn has_prerequisite_science(&self, science: &AsciiString) -> bool {
         self.prerequisite_science.contains(science)
     }
@@ -363,20 +357,6 @@ impl SpecialPowerStore {
         }
     }
 
-    /// Get or create a template
-    pub fn get_or_create_template(&mut self, name: &AsciiString) -> &mut SpecialPowerTemplate {
-        match self.templates.entry(name.as_str().to_string()) {
-            std::collections::hash_map::Entry::Occupied(entry) => entry.into_mut(),
-            std::collections::hash_map::Entry::Vacant(entry) => {
-                let mut template = SpecialPowerTemplate::new(name.clone());
-                self.next_special_power_id += 1;
-                template.id = self.next_special_power_id;
-                self.template_order.push(entry.key().clone());
-                entry.insert(template)
-            }
-        }
-    }
-
     /// Register a template
     pub fn register_template(&mut self, mut template: SpecialPowerTemplate) {
         self.assign_id_if_needed(&mut template);
@@ -440,16 +420,6 @@ impl SpecialPowerStore {
             .filter_map(|name| self.templates.get(name.as_str()))
             .filter(|t| &t.power_type == power_type)
             .collect()
-    }
-
-    /// Remove a template
-    pub fn remove_template(&mut self, name: &AsciiString) -> bool {
-        let removed = self.templates.remove(name.as_str()).is_some();
-        if removed {
-            self.template_order
-                .retain(|template_name| template_name != name.as_str());
-        }
-        removed
     }
 
     /// Clear all templates

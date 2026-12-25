@@ -167,12 +167,6 @@ fn capture_object_sources(
     })
 }
 
-/// Load a standalone world's definitions from the same ordered archive and loose
-/// sources as application startup. Missing required catalogs are errors.
-pub fn load_standalone_startup_content() -> Result<crate::assets::ReceivingStartupContent, String> {
-    load_standalone_startup_sources()?.admit()
-}
-
 /// Immutable application definitions read once from the archives: the ordered
 /// Object source texts plus the already-parsed science, action and weapon
 /// catalogs. Several sessions may share one bundle; each receiving world

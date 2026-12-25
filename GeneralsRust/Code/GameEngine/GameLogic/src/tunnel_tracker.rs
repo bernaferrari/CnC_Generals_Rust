@@ -28,14 +28,6 @@ pub struct TunnelTracker {
     nemesis_timestamp: u32,
 }
 
-/// The metadata edge of the original immediate tunnel retirement. Rider
-/// callbacks run after releasing the owning Player/Tracker borrow.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum TunnelRetirement {
-    CaveIn,
-    Retarget(ObjectID),
-}
-
 impl TunnelTracker {
     /// Create a new tunnel tracker.
     /// Matches C++ TunnelTracker::TunnelTracker()
@@ -46,26 +38,6 @@ impl TunnelTracker {
             contained_ids: Vec::new(),
             cur_nemesis_id: INVALID_ID,
             nemesis_timestamp: 0,
-        }
-    }
-
-    /// C++ TunnelTracker::isValidContainerFor (TunnelTracker.cpp:132-150).
-    /// `capacity` is getContainMax (TunnelTracker.cpp:81-84,
-    /// TheGlobalData->m_maxTunnelCapacity) of the driving world's GameData;
-    /// the owning container supplies it, the tracker holds no capacity.
-    pub fn is_valid_container_for_with_capacity(
-        &self,
-        object: &Object,
-        check_capacity: bool,
-        capacity: i32,
-    ) -> GameResult<bool> {
-        if object.is_kind_of(KindOf::Aircraft) {
-            return Ok(false);
-        }
-        if check_capacity {
-            Ok((self.get_contain_count()? as i32) < capacity)
-        } else {
-            Ok(true)
         }
     }
 
@@ -164,10 +136,6 @@ impl TunnelTracker {
         Ok(())
     }
 
-    pub fn add_to_contain_list_id(&mut self, object_id: ObjectID) -> GameResult<()> {
-        self.add_to_contain_list(object_id)
-    }
-
     /// Remove an object from the contained list.
     /// Matches C++ TunnelTracker::removeFromContain (TunnelTracker.cpp:160-171)
     pub fn remove_from_contain(
@@ -179,12 +147,6 @@ impl TunnelTracker {
             self.contained_ids.remove(index);
         }
         Ok(())
-    }
-
-    /// Check whether the specified object is contained.
-    /// Matches C++ TunnelTracker::isInContainer (TunnelTracker.cpp:174-177)
-    pub fn is_in_container(&self, object_id: ObjectID) -> bool {
-        self.contained_ids.contains(&object_id)
     }
 
     /// Register that a tunnel object has been created.
@@ -199,101 +161,6 @@ impl TunnelTracker {
             self.tunnel_ids.push(tunnel_id);
             self.tunnel_count += 1;
         }
-        Ok(())
-    }
-
-    pub(crate) fn validate_entrance_retirement(&self, id: ObjectID) -> Result<(), String> {
-        if self.tunnel_count as usize != self.tunnel_ids.len()
-            || self.tunnel_count == 0
-            || self.tunnel_ids.iter().filter(|entry| **entry == id).count() != 1
-        {
-            return Err("tunnel registration/count identity mismatch".into());
-        }
-        Ok(())
-    }
-
-    pub(crate) fn retire_entrance_metadata(&mut self, id: ObjectID) -> TunnelRetirement {
-        self.tunnel_count = self.tunnel_count.saturating_sub(1);
-        self.tunnel_ids.retain(|entry| *entry != id);
-        if self.tunnel_count == 0 {
-            TunnelRetirement::CaveIn
-        } else {
-            TunnelRetirement::Retarget(self.tunnel_ids.first().copied().unwrap_or(INVALID_ID))
-        }
-    }
-
-    pub(crate) fn contained_successor(&self, id: ObjectID) -> Result<Option<ObjectID>, String> {
-        let cursor = self
-            .contained_ids
-            .iter()
-            .position(|entry| *entry == id)
-            .ok_or("tunnel passenger cursor retired")?;
-        Ok(self.contained_ids.get(cursor + 1).copied())
-    }
-
-    pub(crate) fn clear_caved_in_roster(&mut self) {
-        self.contained_ids.clear();
-    }
-
-    /// Register that a tunnel object ID has been destroyed.
-    pub fn on_tunnel_destroyed_id(&mut self, dead_tunnel_id: ObjectID) -> GameResult<()> {
-        let retirement = self.retire_entrance_metadata(dead_tunnel_id);
-
-        if retirement == TunnelRetirement::CaveIn {
-            // Kill everyone in the contain list - cave in! (Matches C++ lines 192-198)
-            // Snapshot IDs to avoid iterator invalidation
-            let objects_to_destroy: Vec<ObjectID> = self.contained_ids.clone();
-
-            for object_id in objects_to_destroy {
-                // C++ lines 217-220: Notify object before destruction
-                // obj->onRemovedFrom(obj->getContainedBy())
-                if let Some(obj) = find_object_by_id(object_id)? {
-                    if let Ok(mut obj_guard) = obj.write() {
-                        if let Some(container_id) = obj_guard.get_contained_by() {
-                            if let Some(container) = find_object_by_id(container_id)? {
-                                let _ = obj_guard.on_removed_from(
-                                    container
-                                        .read()
-                                        .ok()
-                                        .map(|g| g.get_id())
-                                        .unwrap_or(crate::common::INVALID_ID),
-                                );
-                            }
-                        }
-                    }
-                    destroy_object(obj)?;
-                }
-            }
-
-            self.contained_ids.clear();
-        } else {
-            // C++ lines 200-211: Make sure nobody inside remembers the dead tunnel as the one they entered
-            // (scripts need to use so there must be something valid here)
-            if let Some(&valid_tunnel_id) = self.tunnel_ids.first() {
-                if let Some(valid_tunnel) = find_object_by_id(valid_tunnel_id)? {
-                    // C++ lines 204-210: Update contained objects to point to valid tunnel
-                    for &object_id in &self.contained_ids {
-                        if let Some(obj) = find_object_by_id(object_id)? {
-                            if let Ok(mut obj_guard) = obj.write() {
-                                // C++ line 208-209: if(obj->getContainedBy() == deadTunnel) obj->onContainedBy(validTunnel)
-                                if let Some(container_id) = obj_guard.get_contained_by() {
-                                    if container_id == dead_tunnel_id {
-                                        let _ = obj_guard.on_contained_by(
-                                            valid_tunnel
-                                                .read()
-                                                .ok()
-                                                .map(|g| g.get_id())
-                                                .unwrap_or(crate::common::INVALID_ID),
-                                        );
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        }
-
         Ok(())
     }
 
@@ -372,48 +239,11 @@ impl TunnelTracker {
         Ok(())
     }
 
-    /// Iterate over contained objects.
-    /// Matches C++ TunnelTracker::iterateContained (TunnelTracker.cpp:42-78)
-    pub fn iterate_contained<F>(&self, mut func: F, reverse: bool) -> GameResult<()>
-    where
-        F: FnMut(Arc<RwLock<Object>>) -> GameResult<()>,
-    {
-        // Snapshot IDs to handle iterator invalidation during callback
-        // (matches C++ note about handling deletion via callback, lines 46-47)
-        let mut ids = self.contained_ids.clone();
-        if reverse {
-            ids.reverse();
-        }
-
-        for object_id in ids {
-            if let Some(object) = find_object_by_id(object_id)? {
-                func(object)?;
-            }
-        }
-
-        Ok(())
-    }
-
     /// Number of contained objects.
     pub fn get_contain_count(&self) -> GameResult<u32> {
         Ok(self.contained_ids.len() as u32)
     }
 
-    /// Retrieve a reference to the contained objects list.
-    /// Resolve contained members for the duration of the caller (owned Arc vec, not stored).
-    pub fn get_contained_item_ids(&self) -> &[ObjectID] {
-        &self.contained_ids
-    }
-
-    /// Obtain the list of tunnel container IDs.
-    pub fn get_container_list(&self) -> GameResult<Vec<ObjectID>> {
-        Ok(self.tunnel_ids.clone())
-    }
-
-    /// Get number of active tunnels in the network.
-    pub fn get_tunnel_count(&self) -> u32 {
-        self.tunnel_count
-    }
 }
 
 impl Default for TunnelTracker {

@@ -326,7 +326,6 @@ impl HostUnitTrainingRegistry {
     }
 }
 
-
 /// GameData.ini HealthBonus residual multipliers (Regular=100% implicit).
 pub const VETERANCY_HEALTH_BONUS_VETERAN: f32 = 1.2;
 pub const VETERANCY_HEALTH_BONUS_ELITE: f32 = 1.3;

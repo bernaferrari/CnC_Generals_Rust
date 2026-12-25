@@ -47,11 +47,6 @@ pub enum PointMode {
     Screenspace,
 }
 
-#[derive(Debug, Clone, Copy)]
-pub enum PointFlags {
-    Transform = 1,
-}
-
 /// Instance data for GPU instancing
 #[repr(C)]
 #[derive(Clone, Copy, Debug, bytemuck::Pod, bytemuck::Zeroable)]
@@ -68,25 +63,6 @@ impl Default for ParticleInstanceData {
             color: [1.0, 1.0, 1.0, 1.0],
             rotation_frame: [0.0, 0.0, 0.0, 0.0],
         }
-    }
-}
-
-/// Sortable particle for depth-based rendering
-#[derive(Debug, Clone)]
-struct SortableParticle {
-    instance_data: ParticleInstanceData,
-    depth: f32,
-}
-
-impl PartialEq for SortableParticle {
-    fn eq(&self, other: &Self) -> bool {
-        self.depth.total_cmp(&other.depth).is_eq()
-    }
-}
-
-impl PartialOrd for SortableParticle {
-    fn partial_cmp(&self, other: &Self) -> Option<std::cmp::Ordering> {
-        Some(self.depth.total_cmp(&other.depth))
     }
 }
 
@@ -175,62 +151,6 @@ impl PointGroup {
         }
 
         self.active_count = instance_data.len();
-    }
-
-    /// Update instance buffer with sorted particle data for depth transparency
-    pub fn update_instance_buffer_sorted(&mut self, view_matrix: &Mat4) {
-        if self.positions.is_empty() {
-            return;
-        }
-
-        // Transform all positions to view space once
-        let view_space_positions: Vec<Vec3> = self
-            .positions
-            .iter()
-            .map(|pos| {
-                let pos_4d = *view_matrix * Vec4::new(pos.x, pos.y, pos.z, 1.0);
-                Vec3::new(pos_4d.x, pos_4d.y, pos_4d.z)
-            })
-            .collect();
-
-        // Create sortable particles using pre-transformed Z depth
-        let mut sortable_particles: Vec<SortableParticle> = view_space_positions
-            .iter()
-            .zip(&self.positions)
-            .zip(&self.colors)
-            .zip(&self.sizes)
-            .zip(&self.orientations)
-            .zip(&self.frames)
-            .map(|(((((view_pos, pos), color), size), orientation), frame)| {
-                let depth = view_pos.z;
-                SortableParticle {
-                    instance_data: ParticleInstanceData {
-                        position: [pos.x, pos.y, pos.z, *size],
-                        color: [color.x, color.y, color.z, color.w],
-                        rotation_frame: [*orientation as f32, *frame as f32, 0.0, depth],
-                    },
-                    depth,
-                }
-            })
-            .collect();
-
-        // Sort by depth (back to front for transparency)
-        sortable_particles.sort_by(|a, b| {
-            b.depth
-                .partial_cmp(&a.depth)
-                .unwrap_or(std::cmp::Ordering::Equal)
-        });
-
-        // Extract instance data
-        let instance_data: Vec<ParticleInstanceData> = sortable_particles
-            .into_iter()
-            .map(|sp| sp.instance_data)
-            .collect();
-
-        // Update buffer
-        let device = Arc::clone(&self.device);
-        let queue = Arc::clone(&self.queue);
-        self.update_instance_buffer(&device, &queue, &instance_data);
     }
 
     /// Update GPU buffers with current particle data

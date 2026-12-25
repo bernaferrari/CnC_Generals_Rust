@@ -14,7 +14,6 @@ pub struct SharedGpuDevice {
     pub queue: wgpu::Queue,
 }
 
-
 #[derive(Debug)]
 enum Slot {
     Vacant,
@@ -61,11 +60,6 @@ impl DeviceAuthority {
         if matches!(*guard, Slot::Pending) {
             *guard = Slot::Vacant;
         }
-    }
-
-    /// `true` after the first successful [`Self::request_device`] / [`Self::adopt_device`].
-    pub fn is_device_acquired(&self) -> bool {
-        matches!(*self.slot.lock(), Slot::Occupied(_))
     }
 
     /// Clone of the session device if one has already been acquired.

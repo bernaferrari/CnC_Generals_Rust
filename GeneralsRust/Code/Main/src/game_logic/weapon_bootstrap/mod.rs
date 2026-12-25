@@ -77,7 +77,7 @@ pub(in crate::game_logic) use collide::receiving_splash_templates_equivalent;
 pub use collide::*;
 mod shock_damage;
 pub use shock_damage::*;
-pub(crate) use shock_damage::{seed_primary_damage_radius_for, seed_secondary_damage_radius_for};
+pub(crate) use shock_damage::seed_primary_damage_radius_for;
 mod projectile_sound;
 pub use projectile_sound::*;
 mod projectile_flight;

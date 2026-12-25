@@ -426,15 +426,6 @@ impl AssetManager {
         self.animation_cache.clear();
     }
 
-    /// Clear unused assets (reference count == 0)
-    pub fn clear_unused(&mut self) {
-        self.mesh_cache.retain(|_, entry| entry.reference_count > 0);
-        self.texture_cache.retain(|_, entry| entry.reference_count > 0);
-        self.hierarchy_cache
-            .retain(|_, entry| entry.reference_count > 0);
-        self.animation_cache
-            .retain(|_, entry| entry.reference_count > 0);
-    }
 }
 
 impl Default for AssetManager {

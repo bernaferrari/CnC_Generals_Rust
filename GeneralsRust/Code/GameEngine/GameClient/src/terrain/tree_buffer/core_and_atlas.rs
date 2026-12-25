@@ -326,12 +326,6 @@ impl W3DTreeBuffer {
         self.stand.pending_fx_events.split_off(start)
     }
 
-    pub fn set_texture_atlas_size(&mut self, width: i32, height: i32) {
-        self.texture_width = width.max(1);
-        self.texture_height = height.max(1);
-        self.stand.anything_changed = true;
-    }
-
     pub fn texture_size(&self) -> (i32, i32) {
         (self.texture_width, self.texture_height)
     }

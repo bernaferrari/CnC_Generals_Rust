@@ -1286,7 +1286,6 @@ impl GameLogic {
     }
 }
 
-
 struct StructureMinefieldSpec<'a> {
     initial: &'a str,
     upgraded: Option<&'a str>,

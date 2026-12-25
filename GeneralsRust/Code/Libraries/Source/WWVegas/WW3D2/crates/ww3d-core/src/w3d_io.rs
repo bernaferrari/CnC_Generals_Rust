@@ -1593,20 +1593,6 @@ pub fn load_w3d_file<P: AsRef<Path>>(path: P) -> W3DResult<Vec<W3DChunk>> {
     w3d_reader.read_all_chunks()
 }
 
-/// Helper function for saving W3D files
-pub fn save_w3d_file<P: AsRef<Path>>(path: P, chunks: &[W3DChunk]) -> W3DResult<()> {
-    let file = std::fs::File::create(path)
-        .map_err(|e| W3DError::IoError(format!("Failed to create file: {}", e)))?;
-    let writer = std::io::BufWriter::new(file);
-    let mut w3d_writer = W3DWriter::new(writer);
-
-    for chunk in chunks {
-        w3d_writer.write_chunk(chunk)?;
-    }
-
-    Ok(())
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -38,13 +38,6 @@ pub fn get_game_logic_random_seed_crc() -> UnsignedInt {
     game_engine::common::random_value::get_game_logic_random_seed_crc()
 }
 
-/// Sets the game logic random seed (matching C++ SetGameLogicRandomSeed).
-///
-/// Writes into the Common stream residual so helpers and Main host RNG share one ADC state.
-pub fn set_game_logic_random_seed(new_seed: [u32; 6]) {
-    game_engine::common::random_value::set_game_logic_random_seed_state(new_seed);
-}
-
 /// Game logic random value macro (matching C++ GameLogicRandomValue macro)
 #[macro_export]
 macro_rules! GameLogicRandomValue {

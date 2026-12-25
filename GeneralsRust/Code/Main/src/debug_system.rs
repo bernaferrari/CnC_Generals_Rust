@@ -409,61 +409,9 @@ impl Drop for ScopedTimer {
     }
 }
 
-/// Initialize the global debug system
-pub fn initialize_debug_system(config: Option<DebugConfig>) -> Result<Arc<DebugSystem>> {
-    let config = config.unwrap_or_default();
-    let system = Arc::new(DebugSystem::new(config)?);
-
-    {
-        let services = crate::main_services::main_services();
-        let mut global_system = lock_or_recover(&services.debug_system);
-        *global_system = Some(system.clone());
-    }
-
-    info!("Global debug system initialized");
-    Ok(system)
-}
-
 /// Get the global debug system
 pub fn get_debug_system() -> Option<Arc<DebugSystem>> {
     lock_or_recover(&crate::main_services::main_services().debug_system).clone()
-}
-
-/// Start a performance timer on the global debug system
-pub fn start_performance_timer(name: &str) {
-    if let Some(system) = get_debug_system() {
-        system.start_timer(name);
-    }
-}
-
-/// Stop a performance timer on the global debug system
-pub fn stop_performance_timer(name: &str) {
-    if let Some(system) = get_debug_system() {
-        system.stop_timer(name);
-    }
-}
-
-/// Create a scoped timer that automatically stops when dropped
-pub fn scoped_timer(name: &str) -> Option<ScopedTimer> {
-    get_debug_system().map(|system| ScopedTimer::new(system, name.to_string()))
-}
-
-/// Log a critical error to the global debug system
-pub fn log_critical_error(error: &str, details: Option<&str>) {
-    if let Some(system) = get_debug_system() {
-        if let Err(e) = system.handle_critical_error(error, details) {
-            eprintln!("Failed to log critical error: {}", e);
-        }
-    }
-}
-
-/// Flush all debug logs
-pub fn flush_debug_logs() {
-    if let Some(system) = get_debug_system() {
-        if let Err(e) = system.flush() {
-            eprintln!("Failed to flush debug logs: {}", e);
-        }
-    }
 }
 
 #[cfg(test)]

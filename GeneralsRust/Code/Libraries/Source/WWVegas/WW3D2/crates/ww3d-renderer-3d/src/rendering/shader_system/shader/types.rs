@@ -79,9 +79,6 @@ pub fn shade_const(
         | (post_det_alpha << SHIFT_POSTDETAILALPHAFUNC)
 }
 
-// Placeholder for W3dMaterial3Struct
-pub struct W3dMaterial3Struct;
-
 // Placeholder for StringClass
 pub struct StringClass(pub String);
 
@@ -202,7 +199,6 @@ pub enum DstBlendFuncType {
     InvSrcAlpha = 5, // DSTBLEND_ONE_MINUS_SRC_ALPHA: destination multiplied by inverse fragment alpha
     Max,             // end of enumeration
 }
-
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum CullModeType {

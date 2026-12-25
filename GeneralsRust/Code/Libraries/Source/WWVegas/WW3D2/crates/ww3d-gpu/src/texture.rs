@@ -128,78 +128,6 @@ impl GpuTexture {
         Ok(texture)
     }
 
-    /// Create a texture array
-    pub fn create_array(
-        device: &crate::device::GpuDevice,
-        width: u32,
-        height: u32,
-        layers: u32,
-        format: wgpu::TextureFormat,
-        usage: wgpu::TextureUsages,
-        label: Option<&str>,
-    ) -> Result<Self, GpuError> {
-        let desc = wgpu::TextureDescriptor {
-            label,
-            size: wgpu::Extent3d {
-                width,
-                height,
-                depth_or_array_layers: layers,
-            },
-            mip_level_count: 1,
-            sample_count: 1,
-            dimension: wgpu::TextureDimension::D2,
-            format,
-            usage,
-            view_formats: &[],
-        };
-
-        let mut texture = Self::new(device, &desc)?;
-
-        // Create array view
-        texture.view = texture.texture.create_view(&wgpu::TextureViewDescriptor {
-            dimension: Some(wgpu::TextureViewDimension::D2Array),
-            ..Default::default()
-        });
-
-        Ok(texture)
-    }
-
-    /// Create a volume texture (3D)
-    pub fn create_volume(
-        device: &crate::device::GpuDevice,
-        width: u32,
-        height: u32,
-        depth: u32,
-        format: wgpu::TextureFormat,
-        usage: wgpu::TextureUsages,
-        label: Option<&str>,
-    ) -> Result<Self, GpuError> {
-        let desc = wgpu::TextureDescriptor {
-            label,
-            size: wgpu::Extent3d {
-                width,
-                height,
-                depth_or_array_layers: depth,
-            },
-            mip_level_count: 1,
-            sample_count: 1,
-            dimension: wgpu::TextureDimension::D3,
-            format,
-            usage,
-            view_formats: &[],
-        };
-
-        let mut texture = Self::new(device, &desc)?;
-
-        // Create 3D view
-        texture.view = texture.texture.create_view(&wgpu::TextureViewDescriptor {
-            dimension: Some(wgpu::TextureViewDimension::D3),
-            ..Default::default()
-        });
-
-        Ok(texture)
-    }
-
     /// Write texture data
     pub fn write_data(
         &mut self,
@@ -226,33 +154,6 @@ impl GpuTexture {
         );
 
         self.last_update = std::time::Instant::now();
-    }
-
-    /// Write texture data for a specific layer (for arrays/cube maps)
-    pub fn write_layer_data(
-        &mut self,
-        device: &crate::device::GpuDevice,
-        data: &[u8],
-        layer: u32,
-        mip_level: u32,
-    ) {
-        let size = wgpu::Extent3d {
-            width: self.size.width >> mip_level,
-            height: self.size.height >> mip_level,
-            depth_or_array_layers: 1,
-        };
-
-        self.write_data(
-            device,
-            data,
-            wgpu::Origin3d {
-                x: 0,
-                y: 0,
-                z: layer,
-            },
-            size,
-            mip_level,
-        );
     }
 
     /// Generate mipmaps
@@ -366,11 +267,6 @@ impl GpuTexture {
         self.usage.contains(wgpu::TextureUsages::STORAGE_BINDING)
     }
 
-    /// Check if texture is sampled texture
-    pub fn is_sampled_texture(&self) -> bool {
-        self.usage.contains(wgpu::TextureUsages::TEXTURE_BINDING)
-    }
-
     /// Get time since last update
     pub fn time_since_update(&self) -> std::time::Duration {
         self.last_update.elapsed()
@@ -430,94 +326,6 @@ impl TextureManager {
         self.textures.push(texture_arc.clone());
         self.update_stats();
         Ok(texture_arc)
-    }
-
-    /// Create a cube texture
-    pub fn create_cube_texture(
-        &mut self,
-        size: u32,
-        format: wgpu::TextureFormat,
-        usage: wgpu::TextureUsages,
-        label: Option<&str>,
-    ) -> Result<Arc<GpuTexture>, GpuError> {
-        let texture = GpuTexture::create_cube(&self.device, size, format, usage, label)?;
-        let texture_arc = Arc::new(texture);
-        self.textures.push(texture_arc.clone());
-        self.update_stats();
-        Ok(texture_arc)
-    }
-
-    /// Create a texture array
-    pub fn create_texture_array(
-        &mut self,
-        width: u32,
-        height: u32,
-        layers: u32,
-        format: wgpu::TextureFormat,
-        usage: wgpu::TextureUsages,
-        label: Option<&str>,
-    ) -> Result<Arc<GpuTexture>, GpuError> {
-        let texture =
-            GpuTexture::create_array(&self.device, width, height, layers, format, usage, label)?;
-        let texture_arc = Arc::new(texture);
-        self.textures.push(texture_arc.clone());
-        self.update_stats();
-        Ok(texture_arc)
-    }
-
-    /// Load texture from image data
-    pub fn load_texture_from_data(
-        &mut self,
-        data: &[u8],
-        width: u32,
-        height: u32,
-        format: wgpu::TextureFormat,
-        label: Option<&str>,
-    ) -> Result<Arc<GpuTexture>, GpuError> {
-        let mut texture = GpuTexture::create_2d(
-            &self.device,
-            width,
-            height,
-            format,
-            wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
-            label,
-        )?;
-
-        // Upload texture data before sharing via Arc
-        texture.write_data(
-            &self.device,
-            data,
-            wgpu::Origin3d::ZERO,
-            wgpu::Extent3d {
-                width,
-                height,
-                depth_or_array_layers: 1,
-            },
-            0,
-        );
-
-        let texture_arc = Arc::new(texture);
-        self.textures.push(texture_arc.clone());
-        self.update_stats();
-        Ok(texture_arc)
-    }
-
-    /// Get texture from cache or create new one
-    pub fn get_or_create_texture(
-        &mut self,
-        key: &str,
-        width: u32,
-        height: u32,
-        format: wgpu::TextureFormat,
-        usage: wgpu::TextureUsages,
-    ) -> Result<Arc<GpuTexture>, GpuError> {
-        if let Some(texture) = self.cache.get(key) {
-            return Ok(texture.clone());
-        }
-
-        let texture = self.create_texture_2d(width, height, format, usage, Some(key))?;
-        self.cache.insert(key.to_string(), texture.clone());
-        Ok(texture)
     }
 
     /// Get texture statistics

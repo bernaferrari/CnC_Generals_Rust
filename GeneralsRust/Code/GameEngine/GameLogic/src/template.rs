@@ -15,13 +15,3 @@ pub fn find_template(name: &AsciiString) -> Option<ObjectTemplateHandle> {
     TheThingFactory::find_template(name)
 }
 
-/// Try to find a template by its string name.
-pub fn find_template_str(name: &str) -> Option<ObjectTemplateHandle> {
-    let key = AsciiString::from(name);
-    find_template(&key)
-}
-
-/// Resolve a template or return an error describing the missing asset.
-pub fn require_template(name: &AsciiString) -> Result<ObjectTemplateHandle, String> {
-    find_template(name).ok_or_else(|| format!("Missing object template: {}", name))
-}

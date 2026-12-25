@@ -121,12 +121,6 @@ impl DebugDrawCommand {
         self
     }
 
-    /// Set depth testing
-    pub fn with_depth_test(mut self, depth_test: bool) -> Self {
-        self.depth_test = depth_test;
-        self
-    }
-
     /// Check if command has expired
     pub fn is_expired(&self) -> bool {
         if let Some(lifetime) = self.lifetime {
@@ -462,13 +456,10 @@ pub mod colors {
     pub const GREEN: [f32; 4] = [0.0, 1.0, 0.0, 1.0];
     pub const BLUE: [f32; 4] = [0.0, 0.0, 1.0, 1.0];
     pub const YELLOW: [f32; 4] = [1.0, 1.0, 0.0, 1.0];
-    pub const CYAN: [f32; 4] = [0.0, 1.0, 1.0, 1.0];
     pub const MAGENTA: [f32; 4] = [1.0, 0.0, 1.0, 1.0];
     pub const WHITE: [f32; 4] = [1.0, 1.0, 1.0, 1.0];
     pub const BLACK: [f32; 4] = [0.0, 0.0, 0.0, 1.0];
-    pub const GRAY: [f32; 4] = [0.5, 0.5, 0.5, 1.0];
     pub const ORANGE: [f32; 4] = [1.0, 0.5, 0.0, 1.0];
-    pub const PURPLE: [f32; 4] = [0.5, 0.0, 1.0, 1.0];
 }
 
 #[cfg(test)]

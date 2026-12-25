@@ -119,20 +119,9 @@ impl DynamicVertexBufferRing {
         self.current_offset = 0;
     }
 
-    /// Get current buffer
-    pub fn current_buffer(&self) -> &Arc<GpuBuffer> {
-        &self.buffers[self.current_frame]
-    }
-
     /// Get vertex capacity
     pub fn capacity(&self) -> usize {
         self.vertex_capacity
-    }
-
-    /// Get remaining capacity in current frame
-    pub fn remaining_capacity(&self) -> usize {
-        let used_vertices = (self.current_offset / self.vertex_stride) as usize;
-        self.vertex_capacity.saturating_sub(used_vertices)
     }
 
     /// Get FVF format
@@ -207,48 +196,6 @@ impl DynamicIndexBufferRing {
         Ok((buffer, byte_offset, index_offset))
     }
 
-    /// Write index data to allocated space (u16)
-    pub fn write_indices_u16(
-        &mut self,
-        indices: &[u16],
-    ) -> Result<(Arc<GpuBuffer>, u32), GpuError> {
-        if self.index_size != 2 {
-            return Err(GpuError::InvalidOperation(
-                "Buffer configured for u32 indices".to_string(),
-            ));
-        }
-
-        let (buffer, byte_offset, index_offset) = self.allocate(indices.len())?;
-
-        let data = bytemuck::cast_slice(indices);
-        self.device
-            .queue()
-            .write_buffer(buffer.wgpu_buffer(), byte_offset, data);
-
-        Ok((buffer, index_offset))
-    }
-
-    /// Write index data to allocated space (u32)
-    pub fn write_indices_u32(
-        &mut self,
-        indices: &[u32],
-    ) -> Result<(Arc<GpuBuffer>, u32), GpuError> {
-        if self.index_size != 4 {
-            return Err(GpuError::InvalidOperation(
-                "Buffer configured for u16 indices".to_string(),
-            ));
-        }
-
-        let (buffer, byte_offset, index_offset) = self.allocate(indices.len())?;
-
-        let data = bytemuck::cast_slice(indices);
-        self.device
-            .queue()
-            .write_buffer(buffer.wgpu_buffer(), byte_offset, data);
-
-        Ok((buffer, index_offset))
-    }
-
     /// Advance to next frame buffer
     pub fn next_frame(&mut self) {
         self.current_frame = (self.current_frame + 1) % FRAME_BUFFER_COUNT;
@@ -260,26 +207,11 @@ impl DynamicIndexBufferRing {
         self.current_offset = 0;
     }
 
-    /// Get current buffer
-    pub fn current_buffer(&self) -> &Arc<GpuBuffer> {
-        &self.buffers[self.current_frame]
-    }
-
     /// Get index capacity
     pub fn capacity(&self) -> usize {
         self.index_capacity
     }
 
-    /// Get remaining capacity
-    pub fn remaining_capacity(&self) -> usize {
-        let used_indices = (self.current_offset / self.index_size) as usize;
-        self.index_capacity.saturating_sub(used_indices)
-    }
-
-    /// Check if using u32 indices
-    pub fn is_u32(&self) -> bool {
-        self.index_size == 4
-    }
 }
 
 /// Global dynamic buffer manager
@@ -297,46 +229,6 @@ impl DynamicBufferManager {
             vertex_ring: Mutex::new(None),
             index_ring: Mutex::new(None),
         }
-    }
-
-    /// Initialize vertex buffer ring
-    pub fn init_vertex_ring(
-        &self,
-        device: Arc<crate::device::GpuDevice>,
-        vertex_capacity: usize,
-        fvf_format: crate::fvf::FvfFormat,
-    ) -> Result<(), GpuError> {
-        let ring = DynamicVertexBufferRing::new(device, vertex_capacity, fvf_format)?;
-        *self.vertex_ring.lock() = Some(ring);
-        Ok(())
-    }
-
-    /// Initialize index buffer ring
-    pub fn init_index_ring(
-        &self,
-        device: Arc<crate::device::GpuDevice>,
-        index_capacity: usize,
-        use_u32: bool,
-    ) -> Result<(), GpuError> {
-        let ring = DynamicIndexBufferRing::new(device, index_capacity, use_u32)?;
-        *self.index_ring.lock() = Some(ring);
-        Ok(())
-    }
-
-    /// Access vertex ring
-    pub fn with_vertex_ring<F, R>(&self, f: F) -> Option<R>
-    where
-        F: FnOnce(&mut DynamicVertexBufferRing) -> R,
-    {
-        self.vertex_ring.lock().as_mut().map(f)
-    }
-
-    /// Access index ring
-    pub fn with_index_ring<F, R>(&self, f: F) -> Option<R>
-    where
-        F: FnOnce(&mut DynamicIndexBufferRing) -> R,
-    {
-        self.index_ring.lock().as_mut().map(f)
     }
 
     /// Advance both rings to next frame

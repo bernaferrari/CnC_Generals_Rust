@@ -8,13 +8,7 @@
 
 use super::prototypes::{W3dRenderObjectPrototype, W3dRenderObjectPrototypeRegistry};
 use super::{AssetManager, ModelPrewarmStats};
-use crate::assets::{
-    archive::ArchiveFileSystem,
-    models::{
-        W3DLoader, W3DModel, W3dAnimation, W3dAnimationBinding, get_common_cnc_units,
-        split_w3d_draw_animation_identity,
-    },
-};
+use crate::assets::{archive::ArchiveFileSystem, models::{W3DLoader, W3DModel, W3dAnimation, W3dAnimationBinding, split_w3d_draw_animation_identity}};
 use anyhow::{Result, anyhow};
 use log::{info, warn};
 use std::collections::{BTreeMap, HashMap, HashSet};
@@ -194,11 +188,6 @@ impl AssetManager {
             .list_available_models(&self.archive_system)
     }
 
-    /// Get common C&C unit names
-    pub fn get_common_cnc_units(&self) -> Vec<&'static str> {
-        get_common_cnc_units()
-    }
-
     /// Prewarm a set of object/template names into the internal model cache.
     ///
     /// Each name is resolved through the object-definition map when possible,
@@ -277,17 +266,6 @@ impl AssetManager {
         stats
     }
 
-    /// Prewarm the common C&C unit set used by shell/menu/world startup paths.
-    pub fn prewarm_common_cnc_models_blocking(&mut self) -> ModelPrewarmStats {
-        let units = self.get_common_cnc_units();
-        self.prewarm_object_models_blocking(units)
-    }
-
-    /// Load a specific C&C unit model by name
-    pub async fn load_unit_model(&mut self, unit_name: &str) -> Result<&W3DModel> {
-        self.load_cnc_model(unit_name).await
-    }
-
     /// Get a cached model by name (synchronous)
     pub fn get_cached_model(&self, unit_name: &str) -> Option<W3DModel> {
         self.get_cached_model_ref(unit_name).cloned()
@@ -351,38 +329,6 @@ impl AssetManager {
         prototypes
             .builtin_null_model(name)
             .or_else(|| models.get(&name.to_lowercase()))
-    }
-
-    pub fn model_animation_names(&self, model_name: &str) -> Vec<String> {
-        let model_key = model_name.to_lowercase();
-        self.model_cache
-            .get(&model_key)
-            .map(|m| {
-                m.animation_names()
-                    .into_iter()
-                    .map(|s| s.to_string())
-                    .collect()
-            })
-            .unwrap_or_default()
-    }
-
-    pub fn model_find_animation_index(&self, model_name: &str, anim_name: &str) -> Option<usize> {
-        let model_key = model_name.to_lowercase();
-        self.model_cache
-            .get(&model_key)
-            .and_then(|m| m.find_animation_index(anim_name))
-    }
-
-    pub fn model_sample_animation(
-        &self,
-        model_name: &str,
-        anim_index: usize,
-        frame: f32,
-    ) -> Option<Vec<[f32; 16]>> {
-        let model_key = model_name.to_lowercase();
-        self.model_cache
-            .get(&model_key)
-            .and_then(|m| m.sample_animation(anim_index, frame))
     }
 
     /// Return an already-prewarmed exact Draw animation binding for this

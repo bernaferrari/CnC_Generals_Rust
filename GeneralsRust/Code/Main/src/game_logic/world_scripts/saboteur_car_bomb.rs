@@ -1034,17 +1034,12 @@ impl GameLogic {
         Ok((result.destroyed, result.hp_lost == 0.0 && !result.destroyed))
     }
 
-
     /// Host bomb-truck disguise residual registry.
     pub fn bomb_truck_disguise(
         &self,
     ) -> &crate::game_logic::host_bomb_truck_disguise::HostBombTruckDisguiseRegistry {
         &self.bomb_truck_disguise
     }
-
-
-
-
 
     /// AutoFindRepair residual: AI idle damaged vehicles seek RepairPad / WarFactory.
     ///
@@ -1153,6 +1148,5 @@ impl GameLogic {
         }
         self.path_approach_with_state(unit_id, pad_pos, AIState::SeekingRepair);
     }
-
 
 }

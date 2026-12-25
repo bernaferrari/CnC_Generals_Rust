@@ -125,16 +125,8 @@ impl GeneralPersona {
         &self.bio_dob
     }
 
-    pub fn set_bio_dob(&mut self, dob: String) {
-        self.bio_dob = dob;
-    }
-
     pub fn bio_birthplace(&self) -> &str {
         &self.bio_birthplace
-    }
-
-    pub fn set_bio_birthplace(&mut self, birthplace: String) {
-        self.bio_birthplace = birthplace;
     }
 
     pub fn bio_strategy(&self) -> &str {
@@ -155,10 +147,6 @@ impl GeneralPersona {
 
     pub fn bio_class_number(&self) -> &str {
         &self.bio_class_number
-    }
-
-    pub fn set_bio_class_number(&mut self, class_number: String) {
-        self.bio_class_number = class_number;
     }
 
     pub fn bio_branch(&self) -> &str {
@@ -221,51 +209,20 @@ impl GeneralPersona {
         self.image_defeated.as_deref()
     }
 
-    pub fn set_image_defeated(&mut self, image: Option<String>) {
-        self.image_defeated = image;
-    }
-
     pub fn image_victorious(&self) -> Option<&str> {
         self.image_victorious.as_deref()
-    }
-
-    pub fn set_image_victorious(&mut self, image: Option<String>) {
-        self.image_victorious = image;
     }
 
     pub fn string_defeated(&self) -> &str {
         &self.str_defeated
     }
 
-    pub fn set_string_defeated(&mut self, s: String) {
-        self.str_defeated = s;
-    }
-
     pub fn string_victorious(&self) -> &str {
         &self.str_victorious
     }
 
-    pub fn set_string_victorious(&mut self, s: String) {
-        self.str_victorious = s;
-    }
-
     pub fn selection_sound(&self) -> &str {
         &self.selection_sound
-    }
-
-    pub fn set_selection_sound(&mut self, sound: String) {
-        self.selection_sound = sound;
-    }
-
-    /// Returns a random taunt sound from the three available
-    /// Matches C++ getRandomTauntSound (ChallengeGenerals.h lines 84-91)
-    pub fn random_taunt_sound(&self, client_random: &mut game_engine::common::random_value::RandomState) -> &str {
-        // C++: rand()%3; client stream inclusive [0, 2]
-        match crate::GameClientRandomValue!(client_random, 0, 2) {
-            0 => &self.taunt_sound_1,
-            1 => &self.taunt_sound_2,
-            _ => &self.taunt_sound_3,
-        }
     }
 
     pub fn taunt_sound_1(&self) -> &str {
@@ -296,16 +253,8 @@ impl GeneralPersona {
         &self.win_sound
     }
 
-    pub fn set_win_sound(&mut self, sound: String) {
-        self.win_sound = sound;
-    }
-
     pub fn loss_sound(&self) -> &str {
         &self.loss_sound
-    }
-
-    pub fn set_loss_sound(&mut self, sound: String) {
-        self.loss_sound = sound;
     }
 
     pub fn preview_sound(&self) -> &str {
@@ -500,31 +449,6 @@ impl Default for ChallengeGenerals {
     }
 }
 
-/// Global singleton instance (matching C++ TheChallengeGenerals pattern)
-/// In C++: extern ChallengeGenerals *TheChallengeGenerals (ChallengeGenerals.h line 133)
-pub fn create_challenge_generals() -> ChallengeGenerals {
-    // Matches C++ createChallengeGenerals (ChallengeGenerals.cpp lines 18-21)
-    ChallengeGenerals::new()
-}
-
-/// Last ChallengeGenerals action.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-#[repr(u8)]
-pub enum ChallengeGeneralsAction {
-    None = 0,
-    Init = 1,
-    SetStartsEnabled = 2,
-    SetBioName = 3,
-    SetDifficulty = 4,
-    SelectTemplate = 5,
-}
-
-pub fn challenge_generals_starts_enabled(generals: &ChallengeGenerals) -> bool {
-    generals.challenge_generals()[0].is_starting_enabled()
-}
-pub fn challenge_generals_bio_name_len(generals: &ChallengeGenerals) -> usize {
-    generals.challenge_generals()[0].bio_name().len()
-}
 pub fn challenge_generals_difficulty(
     campaign: &crate::gui::campaign_manager::CampaignManager,
 ) -> u8 {
@@ -533,11 +457,6 @@ pub fn challenge_generals_difficulty(
         crate::gui::campaign_manager::GameDifficulty::Normal => 1,
         crate::gui::campaign_manager::GameDifficulty::Hard => 2,
     }
-}
-pub fn challenge_generals_template_num(
-    campaign: &crate::gui::campaign_manager::CampaignManager,
-) -> i32 {
-    campaign.get_xfer_challenge_generals_player_template_num()
 }
 pub fn simulate_challenge_generals_init(generals: &mut ChallengeGenerals) -> bool {
     generals.init();

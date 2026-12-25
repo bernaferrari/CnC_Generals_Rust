@@ -274,16 +274,6 @@ impl MinimapGenerator {
         }
     }
 
-    /// Get pixel data
-    pub fn get_pixel_data(&self) -> &[u8] {
-        &self.pixel_data
-    }
-
-    /// Get dimensions
-    pub fn get_dimensions(&self) -> (usize, usize) {
-        (self.width, self.height)
-    }
-
     /// Clear minimap
     pub fn clear(&mut self) {
         self.pixel_data.fill(0);
@@ -475,11 +465,6 @@ impl GameStartSequence {
         self.camera_position = camera;
     }
 
-    /// Get fog of war
-    pub fn get_fog_of_war(&self) -> &FogOfWar {
-        &self.fog_of_war
-    }
-
     /// Get mutable fog of war
     pub fn get_fog_of_war_mut(&mut self) -> &mut FogOfWar {
         &mut self.fog_of_war
@@ -490,8 +475,4 @@ impl GameStartSequence {
         &self.ai_players
     }
 
-    /// Check if startup complete
-    pub fn is_startup_complete(&self) -> bool {
-        self.startup_scripts_run
-    }
 }

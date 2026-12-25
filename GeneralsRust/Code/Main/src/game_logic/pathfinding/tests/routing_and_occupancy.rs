@@ -1698,7 +1698,6 @@ fn dozer_hack_reaches_live_astar() {
     );
 }
 
-
 /// hq-dtquay: dozerHack admits through enemy CELL_OBSTACLE only when seeker or
 /// obstacle is an undetected defector (C++ AIPathfind.cpp:6215 / Object.cpp:1548).
 #[test]
@@ -1830,7 +1829,6 @@ fn pathfind_cluster_dozer_defector_obstacle_relationship() {
         );
     }
 }
-
 
 /// hq-ugt0x: downhill-only is not hardcoded false on the live A* call.
 

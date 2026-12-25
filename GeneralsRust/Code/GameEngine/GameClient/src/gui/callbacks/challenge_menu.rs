@@ -900,17 +900,6 @@ pub fn simulate_challenge_menu_play_button_gadget_selected(
     start_challenge_game(None, effects);
     true
 }
-pub fn simulate_challenge_menu_back_button_gadget_selected(
-    effects: &mut crate::gui::game_window::WindowEventEffects<'_>,
-) -> bool {
-    let state = effects.challenge_mut();
-    ensure_challenge_control_ids(state);
-    state.last_button_index = None;
-    state.is_shutting_down = false;
-    state.play_requested = false;
-    state.last_requested_general = None;
-    state.button_back_id != 0 || state.button_play_id != 0
-}
 
 /// Residual: select general + ButtonPlay composite (pre-start honesty).
 pub fn simulate_challenge_menu_prepare_start(

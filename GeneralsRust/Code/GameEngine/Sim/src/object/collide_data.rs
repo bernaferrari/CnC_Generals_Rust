@@ -57,12 +57,6 @@ pub struct FireWeaponCollideModuleData {
 impl_module_data!(FireWeaponCollideModuleData);
 
 impl FireWeaponCollideModuleData {
-    /// Associate an override weapon template name with this module data.
-    pub fn set_weapon_template_override<S: Into<String>>(&mut self, name: S) {
-        let name = name.into();
-        self.weapon.weapon_name = Some(name.clone());
-        self.template_override = Some(name);
-    }
 
     /// Record the authored weapon identity and clear any explicit override.
     pub fn set_weapon_template_name<S: Into<String>>(&mut self, name: S) {
@@ -818,26 +812,6 @@ impl ShroudCrateCollideModuleData {
         }
     }
 
-    pub fn from_config(config: ShroudCrateCollideConfig, module_tag_name_key: NameKeyType) -> Self {
-        let mut crate_data = CrateCollideModuleData::default();
-        crate_data.required_kind_of = config.required_kind_of as KindOfMaskType;
-        crate_data.forbidden_kind_of = config.forbidden_kind_of as KindOfMaskType;
-        crate_data.is_forbid_owner_player = config.is_forbid_owner_player;
-        crate_data.is_building_pickup = config.is_building_pickup;
-        crate_data.is_human_only_pickup = config.is_human_only_pickup;
-        crate_data.pickup_science = config.pickup_science;
-        crate_data.execute_fx = config.execute_fx;
-        crate_data.execution_animation_template = config.execution_animation_template;
-        crate_data.execute_animation_display_time_seconds =
-            config.execute_animation_display_time_seconds;
-        crate_data.execute_animation_z_rise_per_second = config.execute_animation_z_rise_per_second;
-        crate_data.execute_animation_fades = config.execute_animation_fades;
-
-        Self {
-            module_tag_name_key,
-            crate_data,
-        }
-    }
 }
 
 impl ModuleData for ShroudCrateCollideModuleData {

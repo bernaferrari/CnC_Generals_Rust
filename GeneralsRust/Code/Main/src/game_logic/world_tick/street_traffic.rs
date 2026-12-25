@@ -207,6 +207,17 @@ impl TrafficFrame {
         }
     }
 
+    /// Is any other vehicle still rolling along its route close by?
+    pub(super) fn anyone_moving_near(&self, o: &Object) -> bool {
+        let p = o.get_position();
+        let reach = Vec3::splat(120.);
+        self.nearby_vehicles(p - reach, p + reach).any(|(_, lane)| {
+            lane.approach.id != o.id.0
+                && lane.approach.speed > 1.
+                && (lane.approach.hull.center - p).with_y(0.).length_squared() < 120. * 120.
+        })
+    }
+
     // A parked truck anywhere on the map used to expand every walker's
     // pedestrian search. Query the two reaches independently, merging by
     // roster position to preserve tie order without allocating a new list.

@@ -175,9 +175,6 @@ impl Point3D {
         Self { x, y, z }
     }
 
-    pub fn to_2d(&self) -> Point2D {
-        Point2D::new(self.x, self.y)
-    }
 }
 
 /// Axis-aligned bounding box in 2D
@@ -435,23 +432,6 @@ impl PartitionSolver {
         Rect::new(min_x, min_y, min_x + self.cell_size, min_y + self.cell_size)
     }
 
-    /// Get neighboring cells (8-connected)
-    pub fn get_neighbors(&self, point: Point2D) -> Vec<(i32, i32)> {
-        let (x, y) = self.get_cell_index(point);
-        let mut neighbors = Vec::with_capacity(8);
-
-        for dx in -1..=1 {
-            for dy in -1..=1 {
-                if dx == 0 && dy == 0 {
-                    continue; // Skip center cell
-                }
-                neighbors.push((x + dx, y + dy));
-            }
-        }
-
-        neighbors
-    }
-
     /// Get cells within a radius (for circular queries)
     fn get_cells_in_radius(&self, center: Point2D, radius: f32) -> Vec<(i32, i32)> {
         let min_x = center.x - radius;
@@ -698,38 +678,6 @@ impl PartitionSolver {
         closest_id
     }
 
-    /// Query: Find the closest object of a specific type
-    pub fn find_closest_of_type(
-        &self,
-        position: Point2D,
-        object_type: ObjectType,
-        max_distance: Option<f32>,
-    ) -> Option<ObjectID> {
-        let search_radius = max_distance.unwrap_or(self.width.max(self.height));
-        let mut closest_id = None;
-        let mut closest_distance_sq = search_radius * search_radius;
-
-        let cells = self.get_cells_in_radius(position, search_radius);
-
-        for cell_coord in cells {
-            if let Some(cell) = self.grid.get(&cell_coord) {
-                for &object_id in cell.iter() {
-                    if let Some(object) = self.objects.get(&object_id) {
-                        if object.is_active && self.matches_type(object, object_type) {
-                            let distance_sq = object.position.distance_squared_to(&position);
-                            if distance_sq < closest_distance_sq {
-                                closest_distance_sq = distance_sq;
-                                closest_id = Some(object_id);
-                            }
-                        }
-                    }
-                }
-            }
-        }
-
-        closest_id
-    }
-
     /// Query: Find objects with type filter
     pub fn nearby_objects_filtered(
         &self,
@@ -835,28 +783,6 @@ impl PartitionSolver {
         }
     }
 
-    /// Get all objects in a specific cell
-    pub fn get_cell_objects(&self, cell_x: i32, cell_y: i32) -> Vec<ObjectID> {
-        self.grid
-            .get(&(cell_x, cell_y))
-            .map(|cell| cell.objects.clone())
-            .unwrap_or_default()
-    }
-
-    /// Get grid dimensions
-    pub fn get_grid_dimensions(&self) -> (usize, usize) {
-        (self.grid_width, self.grid_height)
-    }
-
-    /// Get world bounds
-    pub fn get_world_bounds(&self) -> (f32, f32) {
-        (self.width, self.height)
-    }
-
-    /// Get cell size
-    pub fn get_cell_size(&self) -> f32 {
-        self.cell_size
-    }
 }
 
 impl Default for PartitionSolver {
@@ -923,9 +849,6 @@ impl BinPartitionSolver {
         &self.best_solution
     }
 }
-
-/// C++-matching alias used by script load-into-transports.
-pub type TransportPartitionSolver = BinPartitionSolver;
 
 /// MSVC std::sort (VS2003-era Dinkumware STL) replica, descending by `.second`
 /// as the C++ `greater_than` comparator orders it. Rust's `sort_by` is stable

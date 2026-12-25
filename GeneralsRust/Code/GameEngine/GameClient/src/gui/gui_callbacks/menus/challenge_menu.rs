@@ -10,8 +10,6 @@ use crate::gui::challenge_generals::{
 use std::time::Duration;
 use crate::ClientInstant as Instant;
 
-// Constants from C++ (ChallengeMenu.cpp lines 43-44)
-const DEFAULT_GENERAL: usize = 0;
 const TELETYPE_SKIP: usize = 2;
 
 // Window state tracking
@@ -76,16 +74,6 @@ impl ChallengeMenuState {
             bio_total_length: 0,
             intro_audio_magic_number: 0,
             has_played_intro_audio: false,
-        }
-    }
-
-    // Find which general button was clicked
-    // Matches C++ findPositionButton (ChallengeMenu.cpp lines 110-118)
-    pub fn find_position_button(&self, button_id: i32) -> Option<usize> {
-        if button_id >= 0 && (button_id as usize) < NUM_GENERALS {
-            Some(button_id as usize)
-        } else {
-            None
         }
     }
 
@@ -229,42 +217,3 @@ pub fn challenge_menu_update(state: &mut ChallengeMenuState, generals: &Challeng
     state.update_bio(TELETYPE_SKIP);
 }
 
-// Handle button selection in challenge menu
-// Matches C++ ChallengeMenuSystem GBM_SELECTED (ChallengeMenu.cpp lines 499-565)
-pub fn challenge_menu_button_selected(
-    state: &mut ChallengeMenuState,
-    button_id: i32,
-    generals: &ChallengeGenerals,
-    campaign_manager: &mut CampaignManager,
-) -> ChallengeMenuAction {
-    if let Some(index) = state.find_position_button(button_id) {
-        state.last_button_index = index as i32;
-        state.set_general_bio(index, generals.challenge_generals());
-        return ChallengeMenuAction::SelectGeneral(index);
-    }
-
-    match button_id {
-        1000 => {
-            state.is_shutting_down = true;
-            ChallengeMenuAction::Back
-        }
-        1001 => {
-            if state.last_button_index >= 0 {
-                let general = &generals.challenge_generals()[state.last_button_index as usize];
-                campaign_manager.set_campaign(general.campaign());
-                ChallengeMenuAction::StartChallenge
-            } else {
-                ChallengeMenuAction::None
-            }
-        }
-        _ => ChallengeMenuAction::None,
-    }
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum ChallengeMenuAction {
-    None,
-    SelectGeneral(usize),
-    StartChallenge,
-    Back,
-}

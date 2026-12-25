@@ -77,11 +77,6 @@ pub struct BonesBinds {
 }
 
 #[derive(Debug, Clone)]
-pub struct TextureBinds {
-    pub bind_group: Arc<wgpu::BindGroup>,
-}
-
-#[derive(Debug, Clone)]
 pub struct ColorBinds {
     pub bind_group: Arc<wgpu::BindGroup>,
 }
@@ -213,22 +208,6 @@ impl WgpuMaterialBinds {
                 (true, true) => 3.0,
             }],
         }
-    }
-
-    /// Contents hash of the camera uniform `camera` would upload.
-    pub fn camera_contents_hash(render_info: &RenderInfoClass) -> u64 {
-        content_hash(bytemuck::bytes_of(&Self::camera_uniform(render_info)))
-    }
-
-    /// Contents hash of the UV-transform uniform for `material_pass`.
-    pub fn uv_transform_contents_hash(
-        material_pass: Option<&MaterialPassClass>,
-        animation_time: f32,
-    ) -> u64 {
-        content_hash(bytemuck::bytes_of(&build_uv_transform_uniform(
-            material_pass,
-            animation_time,
-        )))
     }
 
     /// Persistent dynamic-offset UV transform bind group cached per `(pipeline, slot, arena_page)`.
@@ -368,52 +347,6 @@ impl WgpuMaterialBinds {
             offset: slice.offset as u32,
             created,
         }
-    }
-
-    /// Persistent dynamic-offset Camera bind group cached per `(pipeline, slot, arena_page)`.
-    pub fn camera_dynamic(
-        gpu: &GpuDevice,
-        pipeline: &wgpu::RenderPipeline,
-        slot: u32,
-        arena: &mut FrameUniformArena,
-        render_info: &RenderInfoClass,
-        group_cache: &mut SingleDynamicGroupCache,
-    ) -> Result<DynamicUniformBind> {
-        let slice = Self::allocate_camera_slice(gpu, arena, render_info)?;
-        Ok(Self::camera_dynamic_from_slice(
-            gpu,
-            pipeline,
-            slot,
-            &slice,
-            group_cache,
-        ))
-    }
-
-    /// UV-transform uniform in the frame arena (no per-draw buffer creation).
-    pub fn uv_transform_in_arena(
-        gpu: &GpuDevice,
-        pipeline: &wgpu::RenderPipeline,
-        slot: u32,
-        material_pass: Option<&MaterialPassClass>,
-        animation_time: f32,
-        arena: &mut FrameUniformArena,
-    ) -> Result<UVTransformBinds> {
-        let uniform = build_uv_transform_uniform(material_pass, animation_time);
-        let slice = arena.allocate(gpu, bytemuck::bytes_of(&uniform), 256)?;
-        let bind_group = gpu
-            .wgpu_device()
-            .create_bind_group(&wgpu::BindGroupDescriptor {
-                label: Some("UV Transform Bind Group"),
-                layout: &pipeline.get_bind_group_layout(slot),
-                entries: &[wgpu::BindGroupEntry {
-                    binding: 0,
-                    resource: wgpu::BindingResource::Buffer(slice.as_binding()),
-                }],
-            });
-        Ok(UVTransformBinds {
-            buffer: Arc::clone(&slice.buffer),
-            bind_group: Arc::new(bind_group),
-        })
     }
 
     pub fn camera(

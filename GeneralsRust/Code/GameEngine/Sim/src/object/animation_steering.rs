@@ -14,7 +14,6 @@ pub struct AnimationSteeringUpdateModuleData {
 
 impl_module_data!(AnimationSteeringUpdateModuleData);
 
-
 impl AnimationSteeringUpdateModuleData {
     pub fn parse_from_ini(&mut self, ini: &mut INI) -> Result<(), INIError> {
         ini.init_from_ini_with_fields(self, ANIMATION_STEERING_UPDATE_FIELDS)

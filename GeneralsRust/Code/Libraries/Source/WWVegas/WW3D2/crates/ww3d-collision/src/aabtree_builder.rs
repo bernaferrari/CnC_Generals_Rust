@@ -56,10 +56,6 @@ impl AAPlane {
         Self { axis, dist }
     }
 
-    #[allow(dead_code)] // Used in tree building algorithm (WIP)
-    fn axis_index(&self) -> usize {
-        self.axis as usize
-    }
 }
 
 /// Polygon side classification
@@ -227,13 +223,6 @@ impl AABTreeBuilder {
             Self::build_tree_internal(&mut back_node, split_arrays.back_polys, polys, verts, holdrand);
             node.back = Some(back_node);
         }
-    }
-
-    /// Wrapper to call build_tree_internal
-    #[allow(dead_code)] // Tree building not yet integrated
-    fn build_tree(&mut self, node: &mut BuilderNode, poly_indices: Vec<usize>) {
-        let mut holdrand = 1;
-        Self::build_tree_internal(node, poly_indices, &self.polys, &self.verts, &mut holdrand);
     }
 
     /// Select best splitting plane using SAH

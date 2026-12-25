@@ -105,12 +105,6 @@ impl IntersectionClass {
         }
     }
 
-    /// Set ray for intersection tests
-    pub fn set_ray(&mut self, origin: Vec3, direction: Vec3) {
-        self.ray_location = origin;
-        self.ray_direction = direction.normalize();
-    }
-
     /// Ray-Box intersection test (ported from intersec.cpp)
     pub fn intersect_box(&self, box_min: Vec3, box_max: Vec3) -> IntersectionResult {
         let mut result = IntersectionResult::default();
@@ -190,74 +184,6 @@ impl IntersectionClass {
         result
     }
 
-    /// Ray-Triangle intersection
-    pub fn intersect_triangle(&self, triangle: &Triangle) -> IntersectionResult {
-        let mut result = IntersectionResult::default();
-
-        let edge1 = triangle.vertices[1] - triangle.vertices[0];
-        let edge2 = triangle.vertices[2] - triangle.vertices[0];
-
-        let h = self.ray_direction.cross(edge2);
-        let a = edge1.dot(h);
-
-        if a.abs() < 0.0001 {
-            return result; // Ray is parallel to triangle
-        }
-
-        let f = 1.0 / a;
-        let s = self.ray_location - triangle.vertices[0];
-        let u = f * s.dot(h);
-
-        if !(0.0..=1.0).contains(&u) {
-            return result;
-        }
-
-        let q = s.cross(edge1);
-        let v = f * self.ray_direction.dot(q);
-
-        if v < 0.0 || u + v > 1.0 {
-            return result;
-        }
-
-        let t = f * edge2.dot(q);
-
-        if t > 0.0001 {
-            result.intersection = self.ray_location + self.ray_direction * t;
-            result.normal = triangle.normal;
-            result.range = t;
-            result.intersects = true;
-        }
-
-        result
-    }
-
-    /// Sphere intersection test
-    pub fn intersect_sphere(&self, center: Vec3, radius: f32) -> IntersectionResult {
-        let mut result = IntersectionResult::default();
-
-        let oc = self.ray_location - center;
-        let a = self.ray_direction.dot(self.ray_direction);
-        let b = 2.0 * oc.dot(self.ray_direction);
-        let c = oc.dot(oc) - radius * radius;
-        let discriminant = b * b - 4.0 * a * c;
-
-        if discriminant >= 0.0 {
-            let sqrt_discriminant = discriminant.sqrt();
-            let t1 = (-b - sqrt_discriminant) / (2.0 * a);
-            let t2 = (-b + sqrt_discriminant) / (2.0 * a);
-
-            let t = if t1 > 0.0001 { t1 } else { t2 };
-
-            if t > 0.0001 {
-                result.intersection = self.ray_location + self.ray_direction * t;
-                result.normal = (result.intersection - center).normalize();
-                result.range = t;
-                result.intersects = true;
-            }
-        }
-
-        result
-    }
 }
 
 /// Collision math utilities
@@ -279,97 +205,6 @@ impl CollisionMath {
             && a_max.z >= b_min.z
     }
 
-    /// Test if point is inside AABB
-    pub fn point_in_aabb(point: Vec3, aabb: &AABox) -> bool {
-        let min = aabb.center - aabb.extent;
-        let max = aabb.center + aabb.extent;
-
-        point.x >= min.x
-            && point.x <= max.x
-            && point.y >= min.y
-            && point.y <= max.y
-            && point.z >= min.z
-            && point.z <= max.z
-    }
-
-    /// Test if two spheres intersect
-    /// CRITICAL: Uses COINCIDENCE_EPSILON for near-coincident sphere detection (C++ parity)
-    pub fn sphere_intersect(a_center: Vec3, a_radius: f32, b_center: Vec3, b_radius: f32) -> bool {
-        let distance_squared = (a_center - b_center).length_squared();
-        let radius_sum = a_radius + b_radius;
-        // Add epsilon tolerance to handle near-coincident spheres correctly
-        let radius_sum_with_epsilon = radius_sum + COINCIDENCE_EPSILON;
-        distance_squared <= radius_sum_with_epsilon * radius_sum_with_epsilon
-    }
-
-    /// Test if point is inside sphere
-    pub fn point_in_sphere(point: Vec3, center: Vec3, radius: f32) -> bool {
-        (point - center).length_squared() <= radius * radius
-    }
-
-    /// OBB-Triangle intersection test
-    pub fn obb_triangle_intersect(obb: &OBBox, triangle: &Triangle) -> bool {
-        // Implement SAT (Separating Axis Theorem) test
-        // This is a complex algorithm - implementing a simplified version
-
-        // Test triangle vertices against OBB
-        for vertex in &triangle.vertices {
-            if Self::point_in_obb(*vertex, obb) {
-                return true;
-            }
-        }
-
-        // Test OBB vertices against triangle plane
-        let obb_vertices = Self::get_obb_vertices(obb);
-        for vertex in &obb_vertices {
-            if Self::point_on_triangle_side(*vertex, triangle) {
-                return true;
-            }
-        }
-
-        false
-    }
-
-    /// Check if point is inside OBB
-    pub fn point_in_obb(point: Vec3, obb: &OBBox) -> bool {
-        let local_point = point - obb.center;
-
-        for i in 0..3 {
-            let projection = local_point.dot(obb.basis[i]);
-            if projection.abs() > obb.extent[i] {
-                return false;
-            }
-        }
-
-        true
-    }
-
-    /// Get OBB vertices
-    fn get_obb_vertices(obb: &OBBox) -> [Vec3; 8] {
-        let mut vertices = [Vec3::ZERO; 8];
-
-        #[allow(clippy::needless_range_loop)]
-        for i in 0..8 {
-            let signs = [
-                if i & 1 != 0 { 1.0 } else { -1.0 },
-                if i & 2 != 0 { 1.0 } else { -1.0 },
-                if i & 4 != 0 { 1.0 } else { -1.0 },
-            ];
-
-            vertices[i] = obb.center
-                + obb.basis[0] * (obb.extent.x * signs[0])
-                + obb.basis[1] * (obb.extent.y * signs[1])
-                + obb.basis[2] * (obb.extent.z * signs[2]);
-        }
-
-        vertices
-    }
-
-    /// Check if point is on the same side of triangle
-    fn point_on_triangle_side(point: Vec3, triangle: &Triangle) -> bool {
-        let plane_distance = triangle.normal.dot(point - triangle.vertices[0]);
-        plane_distance.abs() < 0.001 // On plane tolerance
-    }
 }
 
 /// Ray collision test for AABTree

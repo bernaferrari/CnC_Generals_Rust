@@ -92,9 +92,6 @@ pub type WW3DErrorType = Error;
 /// Constants matching original C++ WW3DErrorType values
 pub const WW3D_ERROR_OK: Error = Error::Ok;
 pub const WW3D_ERROR_LOAD_FAILED: Error = Error::LoadFailed;
-pub const WW3D_ERROR_SAVE_FAILED: Error = Error::SaveFailed;
-pub const WW3D_ERROR_WINDOW_NOT_OPEN: Error = Error::WindowNotOpen;
-pub const WW3D_ERROR_INITIALIZATION_FAILED: Error = Error::InitializationFailed;
 
 impl From<wgpu::Error> for Error {
     fn from(err: wgpu::Error) -> Self {

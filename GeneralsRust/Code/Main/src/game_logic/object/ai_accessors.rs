@@ -9,7 +9,6 @@ pub(crate) fn initial_spawn_behavior(
         .map_or_else(Default::default, |definition| definition.initial_state())
 }
 
-
 impl Object {
     pub fn queue_exit_available(&mut self, metadata: &ProductionExitMetadata) -> bool {
         debug_assert!(metadata.is_queue());
@@ -327,8 +326,6 @@ impl Object {
         }
     }
 }
-
-impl Object {}
 
 impl Object {
     pub(crate) fn has_temporary_ai_move(&self) -> bool {

@@ -632,10 +632,6 @@ impl FXListStore {
         self.fx_lists.get(name)
     }
 
-    pub fn insert_fx_list(&mut self, name: String, fx_list: FXList) {
-        self.fx_lists.insert(name, Arc::new(fx_list));
-    }
-
     pub fn clear(&mut self) {
         self.fx_lists.clear();
     }
@@ -1016,36 +1012,6 @@ impl FXListParticleBridge {
         } else {
             Vec::new()
         }
-    }
-
-    /// Execute FX with object attachment
-    pub fn execute_fx_on_object(
-        &mut self,
-        name: &str,
-        position: Vec3,
-        transform: Option<&Mat3>,
-        object_id: ObjectId,
-        manager: &mut ParticleSystemManager,
-        client_random: &mut game_engine::common::random_value::RandomState,
-    ) -> Vec<ParticleSystemId> {
-        if let Some(nugget) = self.nuggets.get(name) {
-            let systems = nugget.do_fx_obj(position, transform, Some(object_id), manager, client_random);
-            self.active_systems.extend(systems.clone());
-            systems
-        } else {
-            Vec::new()
-        }
-    }
-
-    /// Clean up finished systems
-    pub fn cleanup_finished_systems(&mut self, manager: &mut ParticleSystemManager) {
-        self.active_systems.retain(|&system_id| {
-            if let Some(system) = manager.find_particle_system(system_id) {
-                !system.is_destroyed() && system.particle_count() > 0
-            } else {
-                false
-            }
-        });
     }
 
     /// Get active system count

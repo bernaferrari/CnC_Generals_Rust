@@ -20,31 +20,7 @@ use glam::Vec3;
 pub mod collision_type {
     /// Perform test against everything
     pub const COLL_TYPE_ALL: u32 = 0x01;
-    /// Type 0 collision objects (physical)
-    pub const COLL_TYPE_0: u32 = 0x02;
-    /// Type 1 collision objects (projectile)
-    pub const COLL_TYPE_1: u32 = 0x04;
-    /// Type 2 collision objects (vis)
-    pub const COLL_TYPE_2: u32 = 0x08;
-    /// Type 3 collision objects (camera)
-    pub const COLL_TYPE_3: u32 = 0x10;
-    /// Type 4 collision objects (vehicle)
-    pub const COLL_TYPE_4: u32 = 0x20;
-    /// Type 5 collision objects
-    pub const COLL_TYPE_5: u32 = 0x40;
-    /// Type 6 collision objects
-    pub const COLL_TYPE_6: u32 = 0x80;
 
-    /// Physics collisions
-    pub const COLL_TYPE_PHYSICAL: u32 = COLL_TYPE_0;
-    /// Projectile collisions
-    pub const COLL_TYPE_PROJECTILE: u32 = COLL_TYPE_1;
-    /// "Vis node" detection
-    pub const COLL_TYPE_VIS: u32 = COLL_TYPE_2;
-    /// Camera collision
-    pub const COLL_TYPE_CAMERA: u32 = COLL_TYPE_3;
-    /// Vehicle collisions
-    pub const COLL_TYPE_VEHICLE: u32 = COLL_TYPE_4;
 }
 
 /// Rotation types for AABox collision tests (matches C++ AABoxCollisionTestClass::ROTATION_TYPE)
@@ -156,19 +132,6 @@ impl RayCollisionTestClass {
         }
     }
 
-    /// Cull test against axis-aligned min/max bounds
-    pub fn cull_min_max(&self, min: Vec3, max: Vec3) -> bool {
-        // Returns true if ray does NOT overlap the box
-        let query = RayCollisionQuery::new(self.ray.start, self.ray.direction(), self.ray.length());
-        let aabox = AABoxClass::from_min_max(min, max);
-        query.test_aabox(&aabox).is_none()
-    }
-
-    /// Cull test against an AABox
-    pub fn cull_aabox(&self, aabox: &AABoxClass) -> bool {
-        let query = RayCollisionQuery::new(self.ray.start, self.ray.direction(), self.ray.length());
-        query.test_aabox(aabox).is_none()
-    }
 }
 
 /// AABox collision test class (matches C++ AABoxCollisionTestClass)
@@ -213,23 +176,6 @@ impl AABoxCollisionTestClass {
 
         self.sweep_max = self.sweep_max.max(end_max);
         self.sweep_min = self.sweep_min.min(end_min);
-    }
-
-    /// Cull test against axis-aligned min/max bounds
-    pub fn cull_min_max(&self, min: Vec3, max: Vec3) -> bool {
-        self.sweep_min.x > max.x
-            || self.sweep_max.x < min.x
-            || self.sweep_min.y > max.y
-            || self.sweep_max.y < min.y
-            || self.sweep_min.z > max.z
-            || self.sweep_max.z < min.z
-    }
-
-    /// Cull test against an AABox
-    pub fn cull_aabox(&self, aabox: &AABoxClass) -> bool {
-        let min_corner = aabox.center - aabox.extent;
-        let max_corner = aabox.center + aabox.extent;
-        self.cull_min_max(min_corner, max_corner)
     }
 
     /// Translate the test by a vector
@@ -405,20 +351,4 @@ impl OBBoxCollisionTestClass {
         self.sweep_min = self.sweep_min.min(end_min);
     }
 
-    /// Cull test against axis-aligned min/max bounds
-    pub fn cull_min_max(&self, min: Vec3, max: Vec3) -> bool {
-        self.sweep_min.x > max.x
-            || self.sweep_max.x < min.x
-            || self.sweep_min.y > max.y
-            || self.sweep_max.y < min.y
-            || self.sweep_min.z > max.z
-            || self.sweep_max.z < min.z
-    }
-
-    /// Cull test against an AABox
-    pub fn cull_aabox(&self, aabox: &AABoxClass) -> bool {
-        let min_corner = aabox.center - aabox.extent;
-        let max_corner = aabox.center + aabox.extent;
-        self.cull_min_max(min_corner, max_corner)
-    }
 }

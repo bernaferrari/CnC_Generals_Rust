@@ -430,21 +430,6 @@ impl HostOilDerrickRegistry {
             .saturating_add(supply_lines_boost.min(amount));
         amount
     }
-    /// Record a deposit without schedule gate (GW already advanced next frame).
-    pub fn force_record_deposit(
-        &mut self,
-        derrick_id: ObjectId,
-        amount: u32,
-        supply_lines_boost: u32,
-    ) -> u32 {
-        if amount == 0 {
-            return 0;
-        }
-        self.deposits = self.deposits.saturating_add(1);
-        self.cash_total = self.cash_total.saturating_add(amount);
-        let _ = (derrick_id, supply_lines_boost);
-        amount
-    }
 
     /// Record residual AutoDeposit floating cash text presentation.
     pub fn record_floating_text(&mut self, text: HostAutoDepositFloatingText) {

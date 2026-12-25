@@ -41,7 +41,6 @@ impl<T: 'static> DamageModule<T> {
         }
     }
 
-
     pub fn get_module_data(&self) -> &ModuleDataView<T> {
         &self.module_data
     }

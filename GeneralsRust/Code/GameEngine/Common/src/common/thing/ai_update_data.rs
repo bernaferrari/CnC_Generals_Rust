@@ -212,10 +212,6 @@ impl AIUpdateModuleData {
             .unwrap_or(false)
     }
 
-    pub fn add_locomotor_set_entry(&mut self, set: LocomotorSetType, locomotor: AsciiString) {
-        self.locomotor_sets.entry(set).or_default().push(locomotor);
-    }
-
     pub fn set_locomotor_set_entries(&mut self, set: LocomotorSetType, entries: Vec<AsciiString>) {
         self.locomotor_sets.insert(set, entries);
     }
@@ -246,7 +242,6 @@ impl ModuleData for AIUpdateModuleData {
         Some(self)
     }
 }
-
 
 fn parse_auto_acquire_field(
     _ini: &mut INI,

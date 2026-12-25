@@ -160,10 +160,6 @@ struct TransitionThunk<S: CppState + 'static> {
 }
 
 impl<S: CppState> CppStateAdapter<S> {
-    /// Narrow concrete access preserves the registered adapter and state identity.
-    pub(crate) fn inner_mut(&mut self) -> &mut S {
-        &mut self.inner
-    }
 
     pub fn new(inner: S) -> Self {
         Self { inner }
@@ -311,7 +307,6 @@ impl<S: CppState + 'static> core::StateImplementation for CppStateAdapter<S> {
         self.inner.base_state().get_machine()
     }
 
-
     fn bind_goal_object_id(&mut self, id: crate::common::ObjectID) {
         self.inner.base_state_mut().goal_object_id = id;
     }
@@ -395,35 +390,6 @@ pub(crate) fn register_cpp_state<S: CppState + 'static>(
         failure_id,
         Some(conditions),
     );
-}
-
-/// Preserve the concrete state type and user data when erasing a predicate.
-pub(crate) fn cpp_transition<S: CppState + 'static>(
-    predicate: fn(&S, &StateTransitionUserData) -> Result<bool, String>,
-    to_state_id: StateId,
-    user_data: StateTransitionUserData,
-    description: &str,
-) -> StateConditionInfo {
-    fn invoke(state: &dyn core::StateImplementation, user_data: &StateTransitionUserData) -> bool {
-        let Some(payload) = user_data.data.as_ref() else {
-            return false;
-        };
-        state
-            .evaluate_transition_payload(payload.as_ref())
-            .unwrap_or(false)
-    }
-
-    let thunk = TransitionThunk::<S> {
-        predicate,
-        user_data,
-        ai_predicate: None,
-    };
-
-    let wrapped_user_data = StateTransitionUserData {
-        data: Some(Arc::new(thunk)),
-    };
-
-    StateConditionInfo::new(invoke, to_state_id, wrapped_user_data, description)
 }
 
 /// Native predicates borrow the runtime already driving the current step.

@@ -23,47 +23,6 @@ pub mod render2dsentence;
 pub use bmp2d::*;
 pub use font3d::*;
 pub use gpu_context::{Render2DGpuContext, is_textured, screen_to_clip};
-pub use render2dsentence::Render2DSentenceClass;
-
-/// Color conversion macros (equivalent to C++ macros)
-#[inline]
-pub fn vrgb_to_u32(rgb: Vec3) -> u32 {
-    ((rgb.x * 255.0) as u32) << 16
-        | ((rgb.y * 255.0) as u32) << 8
-        | ((rgb.z * 255.0) as u32)
-        | 0xFF000000
-}
-
-#[inline]
-pub fn vrgba_to_u32(rgba: Vec4) -> u32 {
-    ((rgba.w * 255.0) as u32) << 24
-        | ((rgba.x * 255.0) as u32) << 16
-        | ((rgba.y * 255.0) as u32) << 8
-        | ((rgba.z * 255.0) as u32)
-}
-
-#[inline]
-pub fn rgb_to_u32(r: u8, g: u8, b: u8) -> u32 {
-    (r as u32) << 16 | (g as u32) << 8 | (b as u32) | 0xFF000000
-}
-
-#[inline]
-pub fn rgba_to_u32(r: u8, g: u8, b: u8, a: u8) -> u32 {
-    (a as u32) << 24 | (r as u32) << 16 | (g as u32) << 8 | (b as u32)
-}
-
-#[inline]
-pub fn frgb_to_u32(r: f32, g: f32, b: f32) -> u32 {
-    ((r * 255.0) as u32) << 16 | ((g * 255.0) as u32) << 8 | ((b * 255.0) as u32) | 0xFF000000
-}
-
-#[inline]
-pub fn frgba_to_u32(r: f32, g: f32, b: f32, a: f32) -> u32 {
-    ((a * 255.0) as u32) << 24
-        | ((r * 255.0) as u32) << 16
-        | ((g * 255.0) as u32) << 8
-        | ((b * 255.0) as u32)
-}
 
 /// Rectangle structure for 2D coordinates
 #[derive(Debug, Clone, Copy)]
@@ -178,26 +137,6 @@ impl Render2D {
         self.temp_bind_groups.clear();
     }
 
-    /// Set coordinate range for screen mapping
-    pub fn set_coordinate_range(&mut self, range: Rect) {
-        self.coordinate_range = range;
-        self.update_coordinate_transform();
-    }
-
-    /// Update coordinate transformation
-    fn update_coordinate_transform(&mut self) {
-        let width = self.coordinate_range.width();
-        let height = self.coordinate_range.height();
-
-        if width > 0.0 && height > 0.0 {
-            self.coordinate_scale = Vec2::new(2.0 / width, -2.0 / height);
-            self.coordinate_offset = Vec2::new(
-                -1.0 - self.coordinate_scale.x * self.coordinate_range.left,
-                1.0 - self.coordinate_scale.y * self.coordinate_range.top,
-            );
-        }
-    }
-
     /// Convert screen coordinates to normalized device coordinates
     fn convert_vertex(&self, vertex: Vec2) -> Vec2 {
         screen_to_clip(vertex, self.coordinate_scale, self.coordinate_offset)
@@ -206,63 +145,6 @@ impl Render2D {
     /// Set texture
     pub fn set_texture(&mut self, texture: TextureClass) {
         self.texture = Some(texture);
-    }
-
-    /// Enable/disable additive blending
-    pub fn enable_additive(&mut self, enabled: bool) {
-        if enabled {
-            self.shader
-                .set_src_blend_func(crate::rendering::shader_system::SrcBlendFuncType::One);
-            self.shader
-                .set_dst_blend_func(crate::rendering::shader_system::DstBlendFuncType::One);
-        } else {
-            self.shader
-                .set_src_blend_func(crate::rendering::shader_system::SrcBlendFuncType::SrcAlpha);
-            self.shader
-                .set_dst_blend_func(crate::rendering::shader_system::DstBlendFuncType::InvSrcAlpha);
-        }
-    }
-
-    /// Enable/disable alpha blending
-    pub fn enable_alpha(&mut self, enabled: bool) {
-        if enabled {
-            self.shader
-                .set_src_blend_func(crate::rendering::shader_system::SrcBlendFuncType::SrcAlpha);
-            self.shader
-                .set_dst_blend_func(crate::rendering::shader_system::DstBlendFuncType::InvSrcAlpha);
-        } else {
-            self.shader
-                .set_src_blend_func(crate::rendering::shader_system::SrcBlendFuncType::One);
-            self.shader
-                .set_dst_blend_func(crate::rendering::shader_system::DstBlendFuncType::Zero);
-        }
-    }
-
-    /// Enable/disable grayscale rendering
-    pub fn enable_grayscale(&mut self, enabled: bool) {
-        self.is_grayscale = enabled;
-    }
-
-    /// Enable/disable texturing
-    pub fn enable_texturing(&mut self, enabled: bool) {
-        self.shader.set_texturing(if enabled {
-            crate::rendering::shader_system::TexturingType::Enable
-        } else {
-            crate::rendering::shader_system::TexturingType::Disable
-        });
-    }
-
-    /// Set Z value for depth tricks
-    pub fn set_z_value(&mut self, z: f32) {
-        self.z_value = z;
-    }
-
-    /// Move all vertices by an offset
-    pub fn move_vertices(&mut self, offset: Vec2) {
-        for vertex in &mut self.vertices {
-            vertex.position += offset;
-        }
-        self.vertex_buffer = None; // Invalidate buffers
     }
 
     /// Force all vertices to use a specific alpha value
@@ -339,70 +221,6 @@ impl Render2D {
     pub fn add_quad_solid(&mut self, screen: Rect, color: u32) {
         let uv = Rect::new(0.0, 0.0, 1.0, 1.0);
         self.add_quad_rect(screen, uv, color);
-    }
-
-    /// Add a vertical gradient quad
-    pub fn add_quad_v_gradient(&mut self, screen: Rect, top_color: u32, bottom_color: u32) {
-        let base_index = self.vertices.len() as u16;
-
-        let v0 = Vec2::new(screen.left, screen.top);
-        let v1 = Vec2::new(screen.right, screen.top);
-        let v2 = Vec2::new(screen.right, screen.bottom);
-        let v3 = Vec2::new(screen.left, screen.bottom);
-
-        // Add vertices with gradient colors
-        self.vertices
-            .push(Vertex2D::new(v0, Vec2::new(0.0, 0.0), top_color));
-        self.vertices
-            .push(Vertex2D::new(v1, Vec2::new(1.0, 0.0), top_color));
-        self.vertices
-            .push(Vertex2D::new(v2, Vec2::new(1.0, 1.0), bottom_color));
-        self.vertices
-            .push(Vertex2D::new(v3, Vec2::new(0.0, 1.0), bottom_color));
-
-        // Add indices
-        self.indices.extend_from_slice(&[
-            base_index,
-            base_index + 1,
-            base_index + 2,
-            base_index,
-            base_index + 2,
-            base_index + 3,
-        ]);
-
-        self.vertex_buffer = None;
-    }
-
-    /// Add a horizontal gradient quad
-    pub fn add_quad_h_gradient(&mut self, screen: Rect, left_color: u32, right_color: u32) {
-        let base_index = self.vertices.len() as u16;
-
-        let v0 = Vec2::new(screen.left, screen.top);
-        let v1 = Vec2::new(screen.right, screen.top);
-        let v2 = Vec2::new(screen.right, screen.bottom);
-        let v3 = Vec2::new(screen.left, screen.bottom);
-
-        // Add vertices with gradient colors
-        self.vertices
-            .push(Vertex2D::new(v0, Vec2::new(0.0, 0.0), left_color));
-        self.vertices
-            .push(Vertex2D::new(v1, Vec2::new(1.0, 1.0), right_color));
-        self.vertices
-            .push(Vertex2D::new(v2, Vec2::new(1.0, 0.0), right_color));
-        self.vertices
-            .push(Vertex2D::new(v3, Vec2::new(0.0, 1.0), left_color));
-
-        // Add indices
-        self.indices.extend_from_slice(&[
-            base_index,
-            base_index + 1,
-            base_index + 2,
-            base_index,
-            base_index + 2,
-            base_index + 3,
-        ]);
-
-        self.vertex_buffer = None;
     }
 
     /// Add a triangle
@@ -612,17 +430,3 @@ impl Render2D {
     }
 }
 
-/// Screen resolution management
-pub struct ScreenResolution;
-
-impl ScreenResolution {
-    pub fn set_resolution(_rect: Rect) {
-        // Store screen resolution for coordinate conversion
-        // This would be stored in a global or static variable
-    }
-
-    pub fn get_resolution() -> Rect {
-        // Return current screen resolution
-        Rect::new(0.0, 0.0, 800.0, 600.0) // Default
-    }
-}

@@ -266,23 +266,6 @@ impl WindowManager {
         window.set_draw_callback(draw);
     }
 
-    /// Draw window and its children recursively
-    pub(crate) fn draw_window_hierarchy(
-        &self,
-        window: &Rc<RefCell<GameWindow>>,
-        draw_context: &mut crate::gui::window_draw_context::WindowDrawContext<'_>,
-    ) {
-        self.draw_window_hierarchy_internal(window, false, draw_context);
-    }
-
-    pub(crate) fn draw_window_hierarchy_internal(
-        &self,
-        window: &Rc<RefCell<GameWindow>>,
-        ancestor_hidden: bool,
-        draw_context: &mut crate::gui::window_draw_context::WindowDrawContext<'_>,
-    ) {
-        self.draw_window_hierarchy_radar(window, ancestor_hidden, None, draw_context);
-    }
     fn draw_window_hierarchy_radar(
         &self,
         window: &Rc<RefCell<GameWindow>>,

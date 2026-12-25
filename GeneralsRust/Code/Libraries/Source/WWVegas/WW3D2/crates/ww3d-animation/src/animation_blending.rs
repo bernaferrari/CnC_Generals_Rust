@@ -18,8 +18,6 @@ use glam::Mat4;
 #[derive(Debug)]
 pub struct MeshClass;
 
-#[allow(dead_code)] // C++ parity
-const MAX_SKINNING_MATRICES: usize = 64;
 use std::collections::HashMap;
 use std::sync::Arc;
 
@@ -197,36 +195,6 @@ impl AdvancedAnimatable3DObj {
         self.root_transform = transform;
     }
 
-    /// Set layer animation
-    pub fn set_layer_animation(&mut self, layer_index: usize, animation: Arc<HAnimClass>) {
-        if let Some(layer) = self.layers.get_mut(layer_index) {
-            layer.animation = Some(animation);
-            layer.current_time = 0.0;
-            // Reset sound state directly on the layer
-            layer.prev_sound_frame = 0.0;
-            layer.has_sound_data = false;
-            layer.sound_bone_name = None;
-            layer.sound_bone_index = None;
-
-            // Refresh sound metadata
-            if let Some(animation) = layer.animation.as_ref() {
-                if has_embedded_sounds(&self.sound_mgr, animation) {
-                    layer.has_sound_data = true;
-                    if let Some(bone) = embedded_sound_bone(&self.sound_mgr, animation) {
-                        layer.sound_bone_name = Some(bone.clone());
-                    }
-                }
-            }
-        }
-    }
-
-    /// Set layer weight
-    pub fn set_layer_weight(&mut self, layer_index: usize, weight: f32) {
-        if let Some(layer) = self.layers.get_mut(layer_index) {
-            layer.weight = weight.clamp(0.0, 1.0);
-        }
-    }
-
     /// Add animation state
     pub fn add_state(&mut self, state: AnimationState) {
         self.states.insert(state.name.clone(), state);
@@ -253,16 +221,6 @@ impl AdvancedAnimatable3DObj {
     /// Set animation parameter
     pub fn set_parameter(&mut self, name: &str, value: AnimationParameter) {
         self.parameters.insert(name.to_string(), value);
-    }
-
-    /// Set float parameter
-    pub fn set_float_parameter(&mut self, name: &str, value: f32) {
-        self.set_parameter(name, AnimationParameter::Float(name.to_string(), value));
-    }
-
-    /// Set bool parameter
-    pub fn set_bool_parameter(&mut self, name: &str, value: bool) {
-        self.set_parameter(name, AnimationParameter::Bool(name.to_string(), value));
     }
 
     /// Trigger a named event
@@ -521,39 +479,6 @@ impl AdvancedAnimatable3DObj {
         // No additional hierarchy application needed
     }
 
-    /// Attach a mesh so that it receives bone palette updates after each animation tick.
-    #[cfg(feature = "renderer-3d")]
-    pub fn bind_mesh(&mut self, mesh: *mut MeshClass) {
-        if mesh.is_null() {
-            return;
-        }
-        let addr = mesh as usize;
-        if self
-            .bound_meshes
-            .iter()
-            .any(|binding| binding.mesh_ptr == addr)
-        {
-            return;
-        }
-        self.bound_meshes.push(MeshBinding {
-            mesh_ptr: addr,
-            influences_initialized: false,
-        });
-    }
-
-    /// Detach a previously bound mesh.
-    #[cfg(feature = "renderer-3d")]
-    pub fn unbind_mesh(&mut self, mesh: *const MeshClass) {
-        let addr = mesh as usize;
-        self.bound_meshes.retain(|binding| binding.mesh_ptr != addr);
-    }
-
-    #[cfg(not(feature = "renderer-3d"))]
-    pub fn bind_mesh(&mut self, _mesh: *mut MeshClass) {}
-
-    #[cfg(not(feature = "renderer-3d"))]
-    pub fn unbind_mesh(&mut self, _mesh: *const MeshClass) {}
-
     /// Mesh GPU skinning is owned by ww3d-renderer-3d (avoids circular crate deps).
     /// Bound mesh pointers are retained for parity; palette application happens there.
     fn push_skinning_to_meshes(&mut self) {
@@ -573,14 +498,6 @@ impl AdvancedAnimatable3DObj {
     /// Get current animation state
     pub fn get_current_state(&self) -> Option<&str> {
         self.current_state.as_deref()
-    }
-
-    /// Check if animation is playing
-    pub fn is_animation_playing(&self, layer_index: usize) -> bool {
-        self.layers
-            .get(layer_index)
-            .map(|layer| layer.is_active && layer.animation.is_some())
-            .unwrap_or(false)
     }
 
     /// Blend two animations using different blend modes
@@ -766,80 +683,9 @@ impl AnimationController {
         self.animatable_objects.insert(name, object);
     }
 
-    /// Bind a mesh instance to a registered animatable object so it receives skinning updates.
-    #[cfg(feature = "renderer-3d")]
-    pub fn bind_mesh_to_object(
-        &mut self,
-        object_name: &str,
-        mesh: *mut MeshClass,
-    ) -> Result<(), String> {
-        let object = self
-            .animatable_objects
-            .get_mut(object_name)
-            .ok_or_else(|| format!("Object '{}' not registered", object_name))?;
-        object.bind_mesh(mesh);
-        Ok(())
-    }
-
-    /// Remove a mesh binding from an animatable object.
-    #[cfg(feature = "renderer-3d")]
-    pub fn unbind_mesh_from_object(&mut self, object_name: &str, mesh: *const MeshClass) {
-        if let Some(object) = self.animatable_objects.get_mut(object_name) {
-            object.unbind_mesh(mesh);
-        }
-    }
-
-    #[cfg(not(feature = "renderer-3d"))]
-    pub fn bind_mesh_to_object(
-        &mut self,
-        _object_name: &str,
-        _mesh: *mut MeshClass,
-    ) -> Result<(), String> {
-        Ok(())
-    }
-
-    #[cfg(not(feature = "renderer-3d"))]
-    pub fn unbind_mesh_from_object(&mut self, _object_name: &str, _mesh: *const MeshClass) {}
-
     /// Add animation to the shared manager
     pub fn add_animation(&mut self, animation: HAnimClass) {
         self.anim_manager.add_anim(Arc::new(animation));
-    }
-
-    pub fn add_animation_arc(&mut self, animation: Arc<HAnimClass>) {
-        self.anim_manager.add_anim(animation);
-    }
-
-    pub fn set_object_animation(
-        &mut self,
-        object_name: &str,
-        layer_index: usize,
-        animation_name: &str,
-    ) -> Result<(), String> {
-        let animation = self
-            .anim_manager
-            .get_anim(animation_name)
-            .ok_or_else(|| format!("Animation '{}' not found", animation_name))?;
-
-        let object = self
-            .animatable_objects
-            .get_mut(object_name)
-            .ok_or_else(|| format!("Object '{}' not registered", object_name))?;
-
-        object.set_layer_animation(layer_index, animation);
-        Ok(())
-    }
-
-    /// Set global parameter
-    pub fn set_global_parameter(&mut self, name: &str, value: AnimationParameter) {
-        // Clone value for propagation before moving it into the map
-        let value_clone = value.clone();
-        self.global_parameters.insert(name.to_string(), value);
-
-        // Propagate to all objects
-        for object in self.animatable_objects.values_mut() {
-            object.set_parameter(name, value_clone.clone());
-        }
     }
 
     /// Update all animatable objects

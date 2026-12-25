@@ -33,43 +33,6 @@ impl generals_sim::team_area::TeamAreaHost for LegacyTeamAreaHost {
 }
 
 impl Team {
-    /// Delete team (mark for destruction)
-    pub fn delete_team(&mut self, ignore_dead: Bool) {
-        // Wave 256: empty dual-world → no factory member walks.
-        if dual_world_registry_unavailable() {
-            return;
-        }
-
-        if self.is_default_team_for_controller() {
-            self.evacuate_team_containers();
-        }
-
-        let members = self.members.clone();
-        if let Ok(mut manager) = get_object_manager().write() {
-            for object_id in members {
-                let should_destroy = OBJECT_REGISTRY
-                    .with_object(object_id, |object_guard| {
-                        !(ignore_dead && object_guard.is_effectively_dead())
-                    })
-                    .unwrap_or(false);
-                if !should_destroy {
-                    continue;
-                }
-                manager.destroy_object(object_id);
-            }
-        }
-    }
-
-    /// Get estimated team position (first member position)
-    pub fn get_estimate_team_position(&self) -> Option<Coord3D> {
-        // Wave 256: empty dual-world → None.
-        if dual_world_registry_unavailable() {
-            return None;
-        }
-
-        let object_id = *self.members.first()?;
-        OBJECT_REGISTRY.with_object(object_id, |object_guard| *object_guard.get_position())
-    }
 
     fn object_locomotor_surfaces(
         ai: Option<Arc<Mutex<dyn crate::modules::AIUpdateInterface>>>,
@@ -96,24 +59,6 @@ impl Team {
     ) -> generals_sim::scripting::world::ScriptTeamAreaMembership {
         let mut host = LegacyTeamAreaHost;
         generals_sim::team_area::evaluate_team_area_membership(
-            &self.members,
-            which_to_consider,
-            trigger,
-            0,
-            &mut host,
-        )
-    }
-
-    fn evaluate_legacy_transition(
-        &self,
-        transition: generals_sim::scripting::world::ScriptTeamAreaTransition,
-        trigger: &PolygonTrigger,
-        which_to_consider: LocomotorSurfaceTypeMask,
-    ) -> Bool {
-        let mut host = LegacyTeamAreaHost;
-        generals_sim::team_area::evaluate_team_area_transition(
-            transition,
-            self.script_state.entered_or_exited,
             &self.members,
             which_to_consider,
             trigger,
@@ -160,78 +105,6 @@ impl Team {
         registry
             .with_object(object_id, |object| object.did_exit(trigger))
             .unwrap_or(false)
-    }
-
-    pub fn did_all_enter(
-        &self,
-        trigger: &PolygonTrigger,
-        which_to_consider: LocomotorSurfaceTypeMask,
-    ) -> Bool {
-        // Wave 256: empty dual-world → fail-closed.
-
-        if dual_world_registry_unavailable() {
-            return false;
-        }
-
-        self.evaluate_legacy_transition(
-            generals_sim::scripting::world::ScriptTeamAreaTransition::AllEntered,
-            trigger,
-            which_to_consider,
-        )
-    }
-
-    pub fn did_partial_enter(
-        &self,
-        trigger: &PolygonTrigger,
-        which_to_consider: LocomotorSurfaceTypeMask,
-    ) -> Bool {
-        // Wave 256: empty dual-world → fail-closed.
-
-        if dual_world_registry_unavailable() {
-            return false;
-        }
-
-        self.evaluate_legacy_transition(
-            generals_sim::scripting::world::ScriptTeamAreaTransition::PartiallyEntered,
-            trigger,
-            which_to_consider,
-        )
-    }
-
-    pub fn did_partial_exit(
-        &self,
-        trigger: &PolygonTrigger,
-        which_to_consider: LocomotorSurfaceTypeMask,
-    ) -> Bool {
-        // Wave 256: empty dual-world → fail-closed.
-
-        if dual_world_registry_unavailable() {
-            return false;
-        }
-
-        self.evaluate_legacy_transition(
-            generals_sim::scripting::world::ScriptTeamAreaTransition::PartiallyExited,
-            trigger,
-            which_to_consider,
-        )
-    }
-
-    pub fn did_all_exit(
-        &self,
-        trigger: &PolygonTrigger,
-        which_to_consider: LocomotorSurfaceTypeMask,
-    ) -> Bool {
-        // Wave 256: empty dual-world → fail-closed.
-
-        if dual_world_registry_unavailable() {
-            return false;
-        }
-
-        self.evaluate_legacy_transition(
-            generals_sim::scripting::world::ScriptTeamAreaTransition::AllExited,
-            trigger,
-            which_to_consider,
-        )
     }
 
     pub fn all_inside(

@@ -197,11 +197,6 @@ impl MeshModelClass {
         self.sort_level
     }
 
-    /// Get material pass by index
-    pub fn get_material_pass(&self, index: usize) -> Option<&MaterialPassClass> {
-        self.material_passes.get(index)
-    }
-
     /// Check whether this mesh has a complete source-shaped skin table.
     ///
     /// The C++ loader only sets `SKIN` after it has read one `BoneIdx` record
@@ -345,16 +340,6 @@ impl MeshModelClass {
         (indices, weights)
     }
 
-    /// Get user text - equivalent to C++ Get_User_Text
-    pub fn get_user_text(&self) -> Option<&str> {
-        self.user_text.as_deref()
-    }
-
-    /// Set user text
-    pub fn set_user_text(&mut self, text: &str) {
-        self.user_text = Some(text.to_string());
-    }
-
     pub fn revision(&self) -> u64 {
         self.revision
     }
@@ -363,20 +348,6 @@ impl MeshModelClass {
         self.revision = self.revision.wrapping_add(1);
         self.vertex_buffer = None;
         self.index_buffer = None;
-    }
-
-    /// Get W3D attributes
-    pub fn get_w3d_attributes(&self) -> u32 {
-        self.w3d_attributes
-    }
-
-    /// Set W3D attributes
-    pub fn set_w3d_attributes(&mut self, attributes: u32) {
-        if self.w3d_attributes == attributes {
-            return;
-        }
-        self.w3d_attributes = attributes;
-        self.mark_dirty();
     }
 
     /// Scale the mesh geometry - equivalent to C++ MeshModelClass::Scale

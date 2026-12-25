@@ -266,18 +266,11 @@ impl ThingTemplate {
     pub fn get_asset_scale(&self) -> Real {
         self.asset_scale
     }
-    pub fn get_instance_scale_fuzziness(&self) -> Real {
-        self.instance_scale_fuzziness
-    }
 
     pub fn get_behavior_module_info(&self) -> &ModuleInfo {
         &self.behavior_module_info
     }
 
-    /// Returns descriptors for behavior modules defined on this template.
-    pub fn behavior_module_descriptors(&self) -> Vec<ModuleDescriptor> {
-        self.behavior_module_info.descriptors()
-    }
     pub fn get_draw_module_info(&self) -> &ModuleInfo {
         &self.draw_module_info
     }
@@ -333,11 +326,6 @@ impl ThingTemplate {
         }
     }
 
-    /// Returns descriptors for client-update modules defined on this template.
-    pub fn client_update_module_descriptors(&self) -> Vec<ModuleDescriptor> {
-        self.client_update_module_info.descriptors()
-    }
-
     /// Returns descriptors for the requested module type.
     pub fn module_descriptors_for_type(&self, module_type: ModuleType) -> Vec<ModuleDescriptor> {
         self.module_descriptors().for_type(module_type).to_vec()
@@ -351,9 +339,6 @@ impl ThingTemplate {
     }
     pub fn get_build_time(&self) -> Real {
         self.build_time
-    }
-    pub fn get_refund_value(&self) -> UnsignedShort {
-        self.refund_value
     }
     pub fn get_buildable(&self) -> BuildableStatus {
         self.buildable
@@ -370,9 +355,6 @@ impl ThingTemplate {
         self.occlusion_delay
     }
 
-    pub fn set_occlusion_delay(&mut self, delay: u32) {
-        self.occlusion_delay = delay;
-    }
     pub fn get_build_completion(&self) -> BuildCompletionType {
         self.build_completion
     }

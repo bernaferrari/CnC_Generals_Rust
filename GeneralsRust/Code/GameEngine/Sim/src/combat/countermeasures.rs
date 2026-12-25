@@ -546,7 +546,6 @@ mod tests {
         assert_eq!(world.get(aircraft).unwrap().active, VOLLEY_SIZE - 1);
     }
 
-
     #[test]
     fn countermeasures_constant_matrix() {
         assert_eq!(FLARE_TEMPLATE_NAME, "CountermeasureFlare");

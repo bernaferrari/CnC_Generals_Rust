@@ -160,10 +160,6 @@ impl FileSystemSubsystem {
         }
     }
 
-    pub fn get_archive_system(&self) -> Option<&crate::assets::archive::ArchiveFileSystem> {
-        self.archive_system.as_ref()
-    }
-
     /// Mount the loose and BIG backends on the receiving application's filesystem.
     pub(crate) fn mount_common_files(
         file_system: &mut FileSystem,
@@ -1001,11 +997,6 @@ impl NetworkSubsystem {
         }
     }
 
-    /// C++ parity helper: mirrors whether `TheNetwork` exists for active gameplay sync.
-    pub fn has_active_session(&self) -> bool {
-        self.initialized && self.active_session
-    }
-
     /// C++ parity helper: mirrors `TheNetwork->isFrameDataReady()`.
     pub fn is_frame_data_ready(&self) -> bool {
         self.frame_data_ready
@@ -1021,16 +1012,6 @@ impl NetworkSubsystem {
         };
     }
 
-    pub fn set_active_session(&mut self, active_session: bool) {
-        self.active_session = active_session;
-        if !active_session {
-            self.frame_data_ready = true;
-        }
-    }
-
-    pub fn set_frame_data_ready(&mut self, frame_data_ready: bool) {
-        self.frame_data_ready = frame_data_ready;
-    }
 }
 
 impl Default for NetworkSubsystem {

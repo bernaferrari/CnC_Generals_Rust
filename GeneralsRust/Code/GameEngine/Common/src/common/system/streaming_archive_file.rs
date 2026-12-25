@@ -128,38 +128,6 @@ impl StreamingArchiveFile {
         true
     }
 
-    /// Open from a mutable reference to a file (for compatibility).
-    ///
-    /// A bare `&mut File` cannot be stored safely after this call returns.  Use
-    /// `open_from_archive` to transfer ownership or `open_from_shared_archive`
-    /// to mirror the C++ borrowed archive pointer with explicit shared state.
-    pub fn open_from_archive_ref<F: File + 'static>(
-        &mut self,
-        archive_file: &mut F,
-        filename: &AsciiString,
-        offset: i32,
-        size: i32,
-    ) -> bool {
-        if offset < 0 || size < 0 {
-            return false;
-        }
-
-        // Validate the same range C++ validates, but do not keep a dangling
-        // reference. Returning false makes misuse fail immediately.
-        if archive_file.seek(offset, SeekMode::Start).unwrap_or(-1) != offset {
-            return false;
-        }
-        if archive_file.seek(size, SeekMode::Current).unwrap_or(-1) != offset + size {
-            return false;
-        }
-        if archive_file.seek(offset, SeekMode::Start).unwrap_or(-1) != offset {
-            return false;
-        }
-
-        let _ = filename;
-        false
-    }
-
     /// Base implementation of open functionality
     fn base_open(&mut self, filename: &str, access: FileAccess) -> bool {
         // Use the BaseFile's validation
@@ -174,15 +142,6 @@ impl StreamingArchiveFile {
         self.starting_pos
     }
 
-    /// Get the size of this virtual file
-    pub fn virtual_size(&self) -> i32 {
-        self.size
-    }
-
-    /// Get the current position within the virtual file
-    pub fn virtual_position(&self) -> i32 {
-        self.cur_pos
-    }
 }
 
 impl Default for StreamingArchiveFile {

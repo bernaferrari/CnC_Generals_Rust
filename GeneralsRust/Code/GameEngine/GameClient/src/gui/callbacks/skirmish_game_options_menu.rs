@@ -17,12 +17,12 @@ mod tests;
 pub use launch::skirmish_capacity_warning;
 pub use match_options::{
     SKIRMISH_DEFAULT_STARTING_CASH, SKIRMISH_GAME_SPEED_NO_LIMIT, SKIRMISH_GAME_SPEED_SLIDER_MAX,
-    SKIRMISH_RULES_CONTROL_NAMES, SKIRMISH_SLOT_AI_LABELS, SKIRMISH_STARTING_CASH_AMOUNTS,
+      SKIRMISH_STARTING_CASH_AMOUNTS,
     drive_os_wnd_skirmish_start_like_cpp, set_skirmish_menu_selected_map_on,
     simulate_skirmish_apply_default_rules, simulate_skirmish_configure_slot_ai,
     simulate_skirmish_default_human_and_medium_ai, simulate_skirmish_prepare_match_options,
     simulate_skirmish_set_starting_cash, simulate_skirmish_start_button_gadget_selected,
-    skirmish_slot_combo_control_names, skirmish_slot_state_from_ai_label,
+    skirmish_slot_combo_control_names, 
 };
 
 use crate::game_text::GameText;

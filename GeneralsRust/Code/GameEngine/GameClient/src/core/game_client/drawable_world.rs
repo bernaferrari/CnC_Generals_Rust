@@ -278,16 +278,6 @@ impl DrawableState {
         ))
     }
 
-    pub(super) fn presentation_direct_fully_obscured(&self, object_id: ObjectID) -> Option<bool> {
-        let drawable_id = self.drawable_object_map.get(&object_id)?;
-        let host_epoch = self
-            .presentation_direct_drawable_bindings
-            .get(drawable_id)?
-            .binding_key
-            .host_epoch;
-        self.presentation_direct_drawable_state(host_epoch, object_id)
-            .map(|state| state.fully_obscured)
-    }
 }
 
 impl Default for DrawableWorld {
@@ -345,24 +335,12 @@ impl GameClient {
         &mut self.script_runtime
     }
 
-    pub fn tracer_ray_effect_stores(
-        &self,
-    ) -> std::sync::Arc<crate::effects::TracerRayEffectStores> {
-        std::sync::Arc::clone(&self.drawables.tracer_ray)
-    }
-
     pub fn beacons(&self) -> &crate::system::beacon_display::BeaconDisplayState {
         &self.drawables.beacons
     }
 
     pub fn beacons_mut(&mut self) -> &mut crate::system::beacon_display::BeaconDisplayState {
         &mut self.drawables.beacons
-    }
-
-    pub fn draw_schedule_mut(
-        &mut self,
-    ) -> &mut crate::display::client_draw_schedule::ClientDrawScheduleState {
-        &mut self.draw_schedule
     }
 
     fn ensure_client_stores(
@@ -387,11 +365,6 @@ impl GameClient {
         )
     }
 
-    /// Returns true the first time `key` is seen for this client (log it).
-    pub fn note_startup_shell_image_log(&mut self, key: &str) -> bool {
-        self.startup_shell_image_reported.insert(key.to_string())
-    }
-
     pub fn ensure_weather_setting(
         &mut self,
     ) -> game_engine::common::owned_lock::ProjectedRwLock<
@@ -412,7 +385,6 @@ impl GameClient {
             |g| g.weather_setting.as_mut().expect("weather_setting initialized"),
         )
     }
-
 
     pub fn ensure_draw_group_info(
         &mut self,
@@ -474,14 +446,6 @@ impl GameClient {
         }
     }
 
-    pub fn ensure_global_language_data(
-        &mut self,
-    ) -> std::sync::Arc<std::sync::RwLock<crate::global_language::GlobalLanguageData>> {
-        self.global_language_data
-            .get_or_insert_with(crate::global_language::get_global_language_data)
-            .clone()
-    }
-
     pub fn ensure_language_filter(
         &mut self,
     ) -> std::sync::Arc<std::sync::RwLock<crate::language_filter::LanguageFilter>> {
@@ -501,22 +465,6 @@ impl GameClient {
             })
             .clone()
     }
-
-
-    pub fn ensure_translator_presentation_residual(
-        &mut self,
-    ) -> game_engine::common::owned_lock::ProjectedRwLock<
-        ClientStoreDefs,
-        crate::presentation_translator_residual::TranslatorPresentationResidual,
-    > {
-        let stores = std::sync::Arc::clone(self.ensure_client_stores());
-        game_engine::common::owned_lock::ProjectedRwLock::new(
-            stores,
-            |g| &g.translator_presentation_residual,
-            |g| &mut g.translator_presentation_residual,
-        )
-    }
-
 
     /// This client's LAN lobby (`TheLANGameInfo`, owned by its UI tree).
     pub fn lan_setup(
@@ -623,7 +571,6 @@ impl GameClient {
         self.window_manager_owner.skirmish_setup()
     }
 
-
     pub fn set_host_command_authority(
         &mut self,
         sink: Option<
@@ -643,23 +590,6 @@ impl GameClient {
         self.host_command_authority.as_deref()
     }
 
-    pub fn ensure_font_library(
-        &mut self,
-    ) -> std::sync::Arc<std::sync::Mutex<crate::gui::font::FontLibrary>> {
-        self.font_library
-            .get_or_insert_with(|| {
-                std::sync::Arc::new(std::sync::Mutex::new(
-                    crate::gui::font::FontLibrary::new(),
-                ))
-            })
-            .clone()
-    }
-
-    pub fn next_render_bridge_line_id(&self) -> u64 {
-        self.render_bridge_next_line_id
-            .fetch_add(1, std::sync::atomic::Ordering::Relaxed)
-    }
-
     pub fn win_draw_image_commands(&self) -> &std::sync::atomic::AtomicUsize {
         &self.win_draw_image_commands
     }
@@ -670,57 +600,6 @@ impl GameClient {
 
     pub fn text_entry_draw_cnt(&self) -> &std::sync::atomic::AtomicU8 {
         &self.text_entry_draw_cnt
-    }
-
-    pub fn next_asset_id(&self) -> u64 {
-        self.asset_id_counter
-            .fetch_add(1, std::sync::atomic::Ordering::Relaxed)
-    }
-
-    pub fn ensure_header_template_manager(
-        &mut self,
-    ) -> std::sync::Arc<std::sync::Mutex<crate::gui::header_template::HeaderTemplateManager>> {
-        self.header_template_manager
-            .get_or_insert_with(|| {
-                std::sync::Arc::new(std::sync::Mutex::new(
-                    crate::gui::header_template::HeaderTemplateManager::new(),
-                ))
-            })
-            .clone()
-    }
-
-    pub fn ensure_snow_manager(
-        &mut self,
-    ) -> std::sync::Arc<std::sync::Mutex<crate::snow::SnowManager>> {
-        self.snow_manager
-            .get_or_insert_with(|| {
-                std::sync::Arc::new(std::sync::Mutex::new(crate::snow::SnowManager::new()))
-            })
-            .clone()
-    }
-
-    pub fn snow_manager_opt(
-        &self,
-    ) -> Option<std::sync::Arc<std::sync::Mutex<crate::snow::SnowManager>>> {
-        self.snow_manager.clone()
-    }
-
-    pub fn ensure_supply_and_tech_images(
-        &mut self,
-    ) -> std::sync::Arc<std::sync::Mutex<crate::map_util::TechAndSupplyImages>> {
-        self.supply_and_tech_images
-            .get_or_insert_with(|| {
-                std::sync::Arc::new(std::sync::Mutex::new(
-                    crate::map_util::TechAndSupplyImages::default(),
-                ))
-            })
-            .clone()
-    }
-
-    pub fn ensure_map_cache_manager(
-        &mut self,
-    ) -> std::sync::Arc<std::sync::Mutex<crate::map_util::MapCache>> {
-        self.ensure_map_cache_manager_with(crate::map_util::MapCache::new_owned)
     }
 
     pub fn ensure_map_cache_manager_with(
@@ -740,10 +619,6 @@ impl GameClient {
         self.video_player_slot
             .get_or_insert_with(|| std::sync::Arc::new(std::sync::Mutex::new(None)))
             .clone()
-    }
-
-    pub fn video_player_slot_opt(&self) -> Option<crate::video_player::VideoPlayerHandle> {
-        self.video_player_slot.clone()
     }
 
 }

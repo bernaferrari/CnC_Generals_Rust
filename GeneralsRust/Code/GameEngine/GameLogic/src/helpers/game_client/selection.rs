@@ -1,14 +1,3 @@
-/// Plain result of a C++ matching-unit enumeration in one logic world.
-///
-/// `has_local_seed` distinguishes C++'s `-1` result (no locally controlled
-/// selected object usable as a template seed) from a real zero-match pass.
-/// Only IDs and booleans cross into GameClient; template identity and object
-/// facts remain inside the owning world.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct ClientMatchingUnits {
-    pub has_local_seed: bool,
-    pub object_ids: Vec<ObjectID>,
-}
 
 /// Frozen selection-candidate facts for one object in one admitted logic world.
 ///
@@ -346,67 +335,6 @@ impl ClientSelectionPort {
             .get_hotkey_squad(group)?
             .replace_object_ids_exact(present_ids);
         Some(live_ids)
-    }
-
-    /// C++ `SelectionInfo` counts for the current selection in this world.
-    pub fn selection_info(
-        &self,
-        player_id: Int,
-    ) -> Option<crate::commands::selection::SelectionInfo> {
-        Some(
-            self.stores
-                .selection()
-                .read()
-                .ok()?
-                .get_player_selection_ref(player_id)?
-                .get_selection_info(),
-        )
-    }
-
-    /// C++ `SelectionInfo` counts for a prospective selection in this world.
-    pub fn selection_info_for_new_selection(
-        &self,
-        player_id: Int,
-        newly_selected: &[ObjectID],
-    ) -> Option<crate::commands::selection::SelectionInfo> {
-        Some(
-            self.stores
-                .selection()
-                .read()
-                .ok()?
-                .get_player_selection_ref(player_id)?
-                .get_selection_info_for_new_selection(newly_selected),
-        )
-    }
-
-    /// C++ `contextCommandForNewSelection` evaluated against this world's
-    /// selection facts. The client supplies only the final ID/position command
-    /// availability predicate; no object, drawable, player, or selection object
-    /// crosses the boundary.
-    pub fn context_command_for_new_selection<E>(
-        &self,
-        player_id: Int,
-        newly_selected: &[ObjectID],
-        selection_is_point: bool,
-        options: crate::commands::selection::SelectionContextOptions,
-        evaluate_context_command: E,
-    ) -> Option<bool>
-    where
-        E: Fn(ObjectID, Coord3D) -> bool,
-    {
-        Some(
-            self.stores
-                .selection()
-                .read()
-                .ok()?
-                .get_player_selection_ref(player_id)?
-                .context_command_for_new_selection(
-                    newly_selected,
-                    selection_is_point,
-                    options,
-                    evaluate_context_command,
-                ),
-        )
     }
 
     /// C++ `InGameUI::selectNextIdleWorker` (`InGameUI.cpp:5481-5552`) cycles
@@ -2044,88 +1972,6 @@ impl ClientSelectionPort {
                 })
                 .unwrap_or(false)
         }))
-    }
-
-    /// C++ `selectMatchingAcrossRegion`: enumerate unselected locally
-    /// controlled mass-selectable objects equivalent to the templates of the
-    /// current local selection. `region` is the world-space projection of the
-    /// tactical screen rectangle; `None` is the across-map pass. Template
-    /// equivalence is evaluated inside this world and never crosses into the
-    /// client as object/template state.
-    pub fn matching_units_for_current_selection(
-        &self,
-        player_id: Int,
-        region: Option<&crate::common::IRegion2D>,
-    ) -> Option<ClientMatchingUnits> {
-        let selected = self.selected_ids(player_id)?;
-        let registry = self.stores.object_registry();
-        let mut templates = Vec::new();
-        let mut template_names = HashSet::new();
-        let mut is_car_bomb = false;
-
-        for id in &selected {
-            let seed = registry.with_object(*id, |object| {
-                if object.get_controlling_player_id().map(|owner| owner as Int) == Some(player_id) {
-                    is_car_bomb |= object.test_status(crate::common::ObjectStatusTypes::IsCarBomb);
-                    if template_names.insert(object.get_template_name().to_string()) {
-                        templates.push(Arc::clone(object.get_template()));
-                    }
-                }
-            });
-            if seed.is_none() {
-                continue;
-            }
-        }
-
-        if templates.is_empty() {
-            return Some(ClientMatchingUnits {
-                has_local_seed: false,
-                object_ids: Vec::new(),
-            });
-        }
-
-        let selected_set: HashSet<ObjectID> = selected.iter().copied().collect();
-        let object_ids = registry
-            .get_all_object_ids()
-            .into_iter()
-            .filter(|id| {
-                if selected_set.contains(id) {
-                    return false;
-                }
-                registry
-                    .with_object(*id, |object| {
-                        if object.get_controlling_player_id().map(|owner| owner as Int)
-                            != Some(player_id)
-                            || !object.is_selectable()
-                            || object.is_contained()
-                            || !object.is_mass_selectable()
-                            || object.is_off_map()
-                        {
-                            return false;
-                        }
-                        if let Some(region) = region {
-                            let pos = object.get_position();
-                            if pos.x < region.lo.x as Real
-                                || pos.x > region.hi.x as Real
-                                || pos.y < region.lo.y as Real
-                                || pos.y > region.hi.y as Real
-                            {
-                                return false;
-                            }
-                        }
-                        templates.iter().any(|template| {
-                            template.is_equivalent_to(object.get_template().as_ref())
-                        }) || (is_car_bomb
-                            && object.test_status(crate::common::ObjectStatusTypes::IsCarBomb))
-                    })
-                    .unwrap_or(false)
-            })
-            .collect();
-
-        Some(ClientMatchingUnits {
-            has_local_seed: true,
-            object_ids,
-        })
     }
 
     /// C++ `isAnySelectedKindOf` / `isAllSelectedKindOf` against this world's

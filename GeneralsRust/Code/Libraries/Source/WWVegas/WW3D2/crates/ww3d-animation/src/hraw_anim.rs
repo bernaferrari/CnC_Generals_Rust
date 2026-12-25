@@ -180,14 +180,6 @@ impl HRawAnimClass {
         self.node(pivot).is_some_and(|node| node.translation[0].is_some())
     }
 
-    pub fn has_y_translation(&self, pivot: usize) -> bool {
-        self.node(pivot).is_some_and(|node| node.translation[1].is_some())
-    }
-
-    pub fn has_z_translation(&self, pivot: usize) -> bool {
-        self.node(pivot).is_some_and(|node| node.translation[2].is_some())
-    }
-
     pub fn has_rotation(&self, pivot: usize) -> bool {
         self.node(pivot).is_some_and(|node| node.rotation.is_some())
     }

@@ -42,104 +42,6 @@ pub const NO_HOTKEY_SQUAD: i32 = -1;
 
 const MAX_BUILD_LIST_RESOURCE_GATHERERS: usize = 10;
 
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct BuildLimitTemplateInfo {
-    name: String,
-    max_simultaneous_of_type: u32,
-    max_simultaneous_link_key: NameKeyType,
-    is_structure: bool,
-}
-
-impl BuildLimitTemplateInfo {
-    pub fn new(
-        name: impl Into<String>,
-        max_simultaneous_of_type: u32,
-        max_simultaneous_link_key: NameKeyType,
-        is_structure: bool,
-    ) -> Self {
-        Self {
-            name: name.into(),
-            max_simultaneous_of_type,
-            max_simultaneous_link_key,
-            is_structure,
-        }
-    }
-
-    pub fn from_thing_template(template: &ThingTemplate) -> Self {
-        Self::new(
-            template.get_name().as_str(),
-            template.get_max_simultaneous_of_type() as u32,
-            template.get_max_simultaneous_link_key(),
-            template.is_kind_of_mask(KindOfMask::STRUCTURE.bits() as u64),
-        )
-    }
-
-    pub fn name(&self) -> &str {
-        &self.name
-    }
-
-    pub fn max_simultaneous_of_type(&self) -> u32 {
-        self.max_simultaneous_of_type
-    }
-
-    pub fn max_simultaneous_link_key(&self) -> NameKeyType {
-        self.max_simultaneous_link_key
-    }
-
-    pub fn is_structure(&self) -> bool {
-        self.is_structure
-    }
-
-    fn matches_template(&self, other: &BuildLimitTemplateInfo) -> bool {
-        self.name == other.name
-            || (self.max_simultaneous_link_key != 0
-                && self.max_simultaneous_link_key == other.max_simultaneous_link_key)
-    }
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct BuildLimitObjectInfo {
-    template: BuildLimitTemplateInfo,
-    effectively_dead: bool,
-    queued_units: Vec<BuildLimitTemplateInfo>,
-}
-
-impl BuildLimitObjectInfo {
-    pub fn new(template: BuildLimitTemplateInfo) -> Self {
-        Self {
-            template,
-            effectively_dead: false,
-            queued_units: Vec::new(),
-        }
-    }
-
-    pub fn effectively_dead(mut self, effectively_dead: bool) -> Self {
-        self.effectively_dead = effectively_dead;
-        self
-    }
-
-    pub fn with_queued_units(mut self, queued_units: Vec<BuildLimitTemplateInfo>) -> Self {
-        self.queued_units = queued_units;
-        self
-    }
-
-    pub fn template(&self) -> &BuildLimitTemplateInfo {
-        &self.template
-    }
-
-    pub fn is_effectively_dead(&self) -> bool {
-        self.effectively_dead
-    }
-
-    pub fn queued_units(&self) -> &[BuildLimitTemplateInfo] {
-        &self.queued_units
-    }
-}
-
-pub trait BuildLimitWorld {
-    fn build_limit_objects_for_player(&self, player_index: i32) -> Vec<BuildLimitObjectInfo>;
-}
-
 /// Snapshot of a live object the Common Player can act on.
 #[derive(Debug, Clone, Default)]
 pub struct PlayerObjectSnapshot {
@@ -218,18 +120,6 @@ pub trait PlayerObjectWorld: Send + Sync + std::fmt::Debug {
     fn is_shell_game(&self) -> bool {
         false
     }
-}
-
-pub fn set_player_object_world(world: Arc<dyn PlayerObjectWorld>) {
-    *crate::common::common_services::common_services()
-        .player_object_world
-        .lock() = Some(world);
-}
-
-pub fn clear_player_object_world() {
-    *crate::common::common_services::common_services()
-        .player_object_world
-        .lock() = None;
 }
 
 pub fn get_player_object_world() -> Option<Arc<dyn PlayerObjectWorld>> {
@@ -525,11 +415,6 @@ impl BuildListInfo {
         self.automatically_build = automatic;
     }
 
-    /// Set under construction flag
-    pub fn set_under_construction(&mut self, under_construction: bool) {
-        self.under_construction = under_construction;
-    }
-
     /// Check if under construction
     pub fn is_under_construction(&self) -> bool {
         self.under_construction
@@ -557,11 +442,6 @@ impl BuildListInfo {
     /// Get frame when the object was built
     pub fn get_object_timestamp(&self) -> u32 {
         self.object_timestamp
-    }
-
-    /// Set frame when the object was built
-    pub fn set_object_timestamp(&mut self, frame: u32) {
-        self.object_timestamp = frame;
     }
 
     pub fn get_script(&self) -> &str {
@@ -608,10 +488,6 @@ impl BuildListInfo {
         self.supply_building
     }
 
-    pub fn set_supply_building(&mut self, supply: bool) {
-        self.supply_building = supply;
-    }
-
     pub fn get_gatherer_id(&self, index: usize) -> ObjectID {
         self.resource_gatherers
             .get(index)
@@ -619,26 +495,12 @@ impl BuildListInfo {
             .unwrap_or(INVALID_OBJECT_ID)
     }
 
-    pub fn set_gatherer_id(&mut self, index: usize, id: ObjectID) {
-        if let Some(gatherer) = self.resource_gatherers.get_mut(index) {
-            *gatherer = id;
-        }
-    }
-
     pub fn get_desired_gatherers(&self) -> i32 {
         self.desired_gatherers
     }
 
-    pub fn set_desired_gatherers(&mut self, desired: i32) {
-        self.desired_gatherers = desired;
-    }
-
     pub fn get_current_gatherers(&self) -> i32 {
         self.current_gatherers
-    }
-
-    pub fn set_current_gatherers(&mut self, current: i32) {
-        self.current_gatherers = current;
     }
 
     /// Get next entry
@@ -721,11 +583,6 @@ impl Squad {
         &self.object_ids
     }
 
-    /// Get mutable access to object IDs
-    pub fn get_object_ids_mut(&mut self) -> &mut Vec<ObjectID> {
-        &mut self.object_ids
-    }
-
     /// Clear squad (alias for clear())
     pub fn clear_squad(&mut self) {
         self.clear();
@@ -736,15 +593,6 @@ impl Squad {
         self.add_object(object_id);
     }
 
-    /// Check if object is on squad (alias for contains)
-    pub fn is_on_squad(&self, object_id: ObjectID) -> bool {
-        self.contains(object_id)
-    }
-
-    /// Get object IDs for iteration
-    pub fn get_live_objects(&self) -> Vec<ObjectID> {
-        self.object_ids.clone()
-    }
 }
 
 // =========================================================
@@ -798,66 +646,6 @@ impl Default for BattlePlanBonuses {
             valid_kind_of: KindOfMask::empty(),
             invalid_kind_of: KindOfMask::empty(),
         }
-    }
-}
-
-/// Information about an upgrade the player has
-#[derive(Debug, Clone)]
-pub struct UpgradeInfo {
-    /// Name of the upgrade
-    name: String,
-    /// Status of the upgrade
-    status: UpgradeStatus,
-    /// Frame when upgrade started
-    start_frame: u32,
-    /// Frame when upgrade will complete (if in production)
-    complete_frame: u32,
-}
-
-impl UpgradeInfo {
-    /// Create a new upgrade info
-    pub fn new(name: String) -> Self {
-        Self {
-            name,
-            status: UpgradeStatus::Pending,
-            start_frame: 0,
-            complete_frame: 0,
-        }
-    }
-
-    /// Get the upgrade name
-    pub fn get_name(&self) -> &str {
-        &self.name
-    }
-
-    /// Get the upgrade status
-    pub fn get_status(&self) -> UpgradeStatus {
-        self.status
-    }
-
-    /// Set the upgrade status
-    pub fn set_status(&mut self, status: UpgradeStatus) {
-        self.status = status;
-    }
-
-    /// Set the start frame
-    pub fn set_start_frame(&mut self, frame: u32) {
-        self.start_frame = frame;
-    }
-
-    /// Set the complete frame
-    pub fn set_complete_frame(&mut self, frame: u32) {
-        self.complete_frame = frame;
-    }
-
-    /// Check if upgrade is in production
-    pub fn is_in_production(&self) -> bool {
-        self.status == UpgradeStatus::InProduction
-    }
-
-    /// Check if upgrade is complete
-    pub fn is_complete(&self) -> bool {
-        self.status == UpgradeStatus::Complete
     }
 }
 
@@ -979,7 +767,6 @@ impl Default for PlayerRelationMap {
         Self::new()
     }
 }
-
 
 /// Re-export canonical PlayerType from game_common (Human=0, Computer=1, COUNT=2)
 pub use crate::common::game_common::PlayerType;

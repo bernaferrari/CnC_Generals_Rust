@@ -469,26 +469,6 @@ impl NativeDrawableOwner<'_> {
         Ok(())
     }
 
-    pub fn on_level_start_at(&mut self, tod: crate::system::TimeOfDay) -> GameClientResult<()> {
-        for &id in &self.drawables.native_drawable_order {
-            let drawable = self.drawables.drawable_map.get_mut(&id).ok_or_else(|| {
-                GameClientError::InvalidOperation(
-                    "native Drawable roster references a missing receiver".into(),
-                )
-            })?;
-            let basic = drawable
-                .as_any_mut()
-                .downcast_mut::<BasicDrawable>()
-                .ok_or_else(|| {
-                    GameClientError::InvalidOperation(
-                        "native onLevelStart requires its actual BasicDrawable receiver".into(),
-                    )
-                })?;
-            basic.on_level_start_at(tod);
-        }
-        Ok(())
-    }
-
     /// Start each drawable on this owner's audio service, using the receiving
     /// world's player locality instead of discovering an active world.
     pub fn on_level_start_with_audio_at(

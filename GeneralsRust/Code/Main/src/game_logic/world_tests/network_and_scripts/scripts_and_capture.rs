@@ -3560,7 +3560,6 @@ fn live_team_garrison_nearest_preserves_roster_order_for_membership() {
     assert!(logic.host_object(first_by_id).unwrap().target.is_none());
 }
 
-
 fn ensure_slice78_hijacker_template(game_logic: &mut GameLogic) {
     if game_logic
         .templates

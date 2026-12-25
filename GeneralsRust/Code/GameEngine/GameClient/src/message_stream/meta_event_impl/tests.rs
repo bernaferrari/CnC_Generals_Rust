@@ -1260,7 +1260,6 @@ mod tests {
         });
     }
 
-
     #[test]
     fn test_demo_rank_level_aliases_adjust_local_player_rank() {
         crate::test_support::ensure_ambient_host();
@@ -2134,7 +2133,6 @@ if let Ok(mut manager) = __arc_bind.write() {
             }
         }
         
-
         assert_eq!(
             dispatch_for_test(&alias_record("CHEAT_KILL_SELECTION")),
             Some(GameMessageDisposition::DestroyMessage)
@@ -2178,7 +2176,6 @@ if let Ok(mut manager) = __arc_bind.write() {
             }
         }
         
-
         with_tactical_view(|view| view.set_camera_lock(Some(42)));
         assert_eq!(
             dispatch_for_test(&alias_record("DEMO_LOCK_CAMERA_TO_SELECTION")),

@@ -83,41 +83,6 @@ impl WeaponBonusConditionFlags {
         self.remove(flag);
     }
 
-    /// Set a specific condition flag in the mask
-    pub fn set_condition(&mut self, condition: WeaponBonusConditionType) {
-        let flag = match condition {
-            WeaponBonusConditionType::Garrisoned => Self::GARRISONED,
-            WeaponBonusConditionType::Horde => Self::HORDE,
-            WeaponBonusConditionType::ContinuousFireMean => Self::CONTINUOUS_FIRE_MEAN,
-            WeaponBonusConditionType::ContinuousFireFast => Self::CONTINUOUS_FIRE_FAST,
-            WeaponBonusConditionType::Nationalism => Self::NATIONALISM,
-            WeaponBonusConditionType::PlayerUpgrade => Self::PLAYER_UPGRADE,
-            WeaponBonusConditionType::DroneSpotting => Self::DRONE_SPOTTING,
-            WeaponBonusConditionType::Demoralized => Self::DEMORALIZED,
-            WeaponBonusConditionType::Elite => Self::ELITE,
-            WeaponBonusConditionType::Veteran => Self::VETERAN,
-            WeaponBonusConditionType::Enthusiastic => Self::ENTHUSIASTIC,
-            WeaponBonusConditionType::Hero => Self::HERO,
-            WeaponBonusConditionType::BattleplanBombardment => Self::BATTLEPLAN_BOMBARDMENT,
-            WeaponBonusConditionType::BattleplanHoldtheLine => Self::BATTLEPLAN_HOLDTHELINE,
-            WeaponBonusConditionType::BattleplanSearchAndDestroy => {
-                Self::BATTLEPLAN_SEARCHANDDESTROY
-            }
-            WeaponBonusConditionType::Subliminal => Self::SUBLIMINAL,
-            WeaponBonusConditionType::SoloHumanEasy => Self::SOLO_HUMAN_EASY,
-            WeaponBonusConditionType::SoloHumanNormal => Self::SOLO_HUMAN_NORMAL,
-            WeaponBonusConditionType::SoloHumanHard => Self::SOLO_HUMAN_HARD,
-            WeaponBonusConditionType::SoloAiEasy => Self::SOLO_AI_EASY,
-            WeaponBonusConditionType::SoloAiNormal => Self::SOLO_AI_NORMAL,
-            WeaponBonusConditionType::SoloAiHard => Self::SOLO_AI_HARD,
-            WeaponBonusConditionType::TargetFaerieFire => Self::TARGET_FAERIE_FIRE,
-            WeaponBonusConditionType::Fanaticism => Self::FANATICISM,
-            WeaponBonusConditionType::FrenzyOne => Self::FRENZY_ONE,
-            WeaponBonusConditionType::FrenzyTwo => Self::FRENZY_TWO,
-            WeaponBonusConditionType::FrenzyThree => Self::FRENZY_THREE,
-        };
-        self.insert(flag);
-    }
 }
 
 bitflags! {

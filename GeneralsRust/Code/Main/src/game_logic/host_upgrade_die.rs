@@ -8,7 +8,6 @@
 
 use serde::{Deserialize, Serialize};
 
-
 /// Per-object UpgradeDie residual payload.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct HostUpgradeDieData {

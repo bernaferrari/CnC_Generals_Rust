@@ -332,11 +332,6 @@ impl SubsystemManager {
         Ok(())
     }
 
-    /// Async-friendly wrapper around [`update_all`].
-    pub async fn update_all_async(&mut self) -> SubsystemResult<()> {
-        self.update_all()
-    }
-
     /// Reset all subsystems in initialization order.
     pub fn reset_all(&mut self) -> SubsystemResult<()> {
         if !self.is_running {
@@ -359,11 +354,6 @@ impl SubsystemManager {
         Ok(())
     }
 
-    /// Async-friendly wrapper around [`reset_all`].
-    pub async fn reset_all_async(&mut self) -> SubsystemResult<()> {
-        self.reset_all()
-    }
-
     /// Shutdown all subsystems
     pub fn shutdown_all(&mut self) -> SubsystemResult<()> {
         // Shutdown in reverse order
@@ -380,11 +370,6 @@ impl SubsystemManager {
         Ok(())
     }
 
-    /// Async-friendly wrapper around [`shutdown_all`].
-    pub async fn shutdown_all_async(&mut self) -> SubsystemResult<()> {
-        self.shutdown_all()
-    }
-
     /// Get a subsystem by name
     pub fn get_subsystem(&self, name: &str) -> Option<&(dyn SubsystemInterface + '_)> {
         self.index_map
@@ -398,16 +383,6 @@ impl SubsystemManager {
         self.entries
             .iter()
             .any(|entry| entry.subsystem.state() == SubsystemState::Error)
-    }
-
-    /// Get a mutable reference to a subsystem by name
-    pub fn get_subsystem_mut(&mut self, name: &str) -> Option<&mut dyn SubsystemInterface> {
-        let index = *self.index_map.get(name)?;
-        if let Some(entry) = self.entries.get_mut(index) {
-            Some(entry.subsystem.as_mut())
-        } else {
-            None
-        }
     }
 
     /// Pause a specific subsystem
@@ -445,13 +420,6 @@ impl SubsystemManager {
                     .map(|entry| (name.clone(), entry.subsystem.state()))
             })
             .collect()
-    }
-
-    /// Check if all subsystems are running
-    pub fn all_running(&self) -> bool {
-        self.entries
-            .iter()
-            .all(|entry| entry.subsystem.state() == SubsystemState::Running)
     }
 
     /// Get number of registered subsystems

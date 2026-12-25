@@ -139,24 +139,6 @@ impl GpuBonePose {
         }
     }
 
-    /// Pre-compose a WW3D rigid pivot base transform with an animated offset,
-    /// matching `HTreeClass::anim_update`: `base * T(anim_t * scale_factor) * R(anim_q)`.
-    #[inline]
-    pub fn from_ww3d_base_and_anim(
-        base_translation: Vec3,
-        base_rotation: Quat,
-        anim_translation: Vec3,
-        anim_rotation: Quat,
-        scale_factor: f32,
-    ) -> Self {
-        let br = normalize_quat(base_rotation);
-        let translation = base_translation + br * (anim_translation * scale_factor);
-        let rotation = normalize_quat(br * normalize_quat(anim_rotation));
-        Self {
-            translation_scale: [translation.x, translation.y, translation.z, 1.0],
-            rotation: rotation.to_array(),
-        }
-    }
 }
 
 /// Per-instance compact animation parameters (128 bytes, align 16).
@@ -214,9 +196,6 @@ impl Default for AnimInstanceParams {
         }
     }
 }
-
-/// Alias matching the instanced soldier animation parameter terminology.
-pub type SoldierInstance = AnimInstanceParams;
 
 // Compile-time layout assertions matching `shader_system/gpu_skin_sample.wgsl`.
 const _: () = {

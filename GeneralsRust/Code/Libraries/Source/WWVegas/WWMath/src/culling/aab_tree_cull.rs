@@ -110,25 +110,6 @@ impl AABTreeNode {
         self.bbox.volume()
     }
 
-    fn compute_local_bounding_box(&mut self) {
-        let mut min_max_box = MinMaxAABox::empty();
-
-        // Include child nodes
-        if let Some(ref front) = self.front {
-            min_max_box.add_aabox(&front.borrow().bbox);
-        }
-        if let Some(ref back) = self.back {
-            min_max_box.add_aabox(&back.borrow().bbox);
-        }
-
-        // Include objects
-        for obj in &self.objects {
-            min_max_box.add_aabox(&obj.get_cull_box());
-        }
-
-        self.bbox = AABox::from(min_max_box);
-    }
-
     fn transfer_objects(&mut self, target_node: &mut AABTreeNode) {
         // Move all objects to target node
         for obj in self.objects.drain(..) {
@@ -339,37 +320,9 @@ impl AABTreeCullSystem {
         self.reset_statistics();
     }
 
-    /// Update bounding boxes throughout the tree
-    pub fn update_bounding_boxes(&mut self) {
-        Self::update_bounding_boxes_recursive(&self.root_node.clone());
-    }
-
-    fn update_bounding_boxes_recursive(node: &Rc<RefCell<AABTreeNode>>) {
-        // First update children
-        {
-            let node_ref = node.borrow();
-            if let Some(ref front) = node_ref.front {
-                Self::update_bounding_boxes_recursive(front);
-            }
-            if let Some(ref back) = node_ref.back {
-                Self::update_bounding_boxes_recursive(back);
-            }
-        }
-
-        // Then update this node's bounding box
-        node.borrow_mut().compute_local_bounding_box();
-    }
-
     /// Get the bounding box of the entire tree
     pub fn get_bounding_box(&self) -> AABox {
         self.root_node.borrow().bbox
-    }
-
-    /// Get node bounds by index
-    pub fn get_node_bounds(&self, node_id: usize) -> Option<AABox> {
-        self.indexed_nodes
-            .get(node_id)
-            .map(|node| node.borrow().bbox)
     }
 
     /// Get number of partition nodes

@@ -338,21 +338,6 @@ impl ControlBar {
         }
     }
 
-    pub fn toggle_control_bar_stage_owned(
-        &mut self,
-        viewport: &mut dyn crate::gui::callbacks::control_bar_callbacks::ControlBarViewport,
-        replay: bool,
-        parent: Option<&mut crate::gui::GameWindow>,
-        receiving_manager: &mut crate::gui::window_manager::WindowManager,
-    ) {
-        let stage = if self.control_bar_stage == ControlBarStage::Default {
-            ControlBarStage::Low
-        } else {
-            ControlBarStage::Default
-        };
-        self.switch_control_bar_stage_owned(stage, viewport, replay, parent, receiving_manager);
-    }
-
     pub fn toggle_control_bar_stage_with_button_owned(
         &mut self,
         viewport: &mut dyn crate::gui::callbacks::control_bar_callbacks::ControlBarViewport,
@@ -731,16 +716,6 @@ impl ControlBar {
             effects,
         );
         self.leftover_set_up_down_images(receiving_manager);
-    }
-
-    pub fn set_control_bar_scheme_by_player_side(
-        &mut self,
-        player_side: &str,
-        receiving_manager: &mut crate::gui::window_manager::WindowManager,
-        effects: &mut crate::gui::game_window::WindowEventEffects<'_>,
-    ) {
-        self.apply_control_bar_scheme_for_side(player_side, receiving_manager, effects);
-        self.apply_scheme_context_and_default_stage(receiving_manager, effects);
     }
 
     pub fn set_control_bar_scheme_by_player(

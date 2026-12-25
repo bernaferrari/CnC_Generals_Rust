@@ -57,21 +57,6 @@ impl TextureClass {
         Ok(texture)
     }
 
-    /// Create texture from raw data
-    pub fn new_from_data(
-        width: u32,
-        height: u32,
-        format: WW3DFormat,
-        data: &[u8],
-        mip_level_count: u32,
-    ) -> RendererResult<Self> {
-        let mut texture = Self::new(width, height, format, mip_level_count, PoolType::Managed);
-        texture
-            .base
-            .copy_from_slice(width, height, mip_level_count, format, data);
-        Ok(texture)
-    }
-
     /// Get texture format
     pub fn format(&self) -> WW3DFormat {
         self.base.ww3d_format

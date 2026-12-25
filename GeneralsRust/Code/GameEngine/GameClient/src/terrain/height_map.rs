@@ -23,7 +23,6 @@ mod uv_and_cliff;
 #[cfg(test)]
 mod tests;
 
-pub const K_MIN_HEIGHT: u8 = 0;
 pub const K_MAX_HEIGHT: u8 = 255;
 pub const NUM_SOURCE_TILES: usize = 1024;
 pub const NUM_BLEND_TILES: usize = 16192;
@@ -34,7 +33,6 @@ const K_LDIAG: usize = 2;
 const K_RDIAG: usize = 3;
 const K_LLDIAG: usize = 4;
 const K_LRDIAG: usize = 5;
-const K_DIR_MOD: u8 = 0x05;
 const K_INV: usize = 6;
 const NUM_ALPHA_TILES: usize = 12;
 

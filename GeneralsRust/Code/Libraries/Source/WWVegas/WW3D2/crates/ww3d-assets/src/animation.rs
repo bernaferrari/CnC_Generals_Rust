@@ -132,69 +132,6 @@ impl AnimationChannel {
         }
     }
 
-    /// Evaluate vector channel
-    pub fn evaluate_vector(&self, time: f32) -> Option<Vec3> {
-        if self.keyframes.is_empty() {
-            return None;
-        }
-
-        let mut before_idx = None;
-        let mut after_idx = None;
-
-        for (i, kf) in self.keyframes.iter().enumerate() {
-            if kf.time() <= time {
-                before_idx = Some(i);
-            }
-            if kf.time() >= time && after_idx.is_none() {
-                after_idx = Some(i);
-                break;
-            }
-        }
-
-        match (before_idx, after_idx) {
-            (Some(b), Some(a)) if b == a => {
-                if let Keyframe::Vector { value, .. } = self.keyframes[b] {
-                    Some(value)
-                } else {
-                    None
-                }
-            }
-            (Some(b), Some(a)) => {
-                if let (
-                    Keyframe::Vector {
-                        value: v1,
-                        time: t1,
-                    },
-                    Keyframe::Vector {
-                        value: v2,
-                        time: t2,
-                    },
-                ) = (&self.keyframes[b], &self.keyframes[a])
-                {
-                    let t = (time - t1) / (t2 - t1);
-                    Some(v1.lerp(*v2, t))
-                } else {
-                    None
-                }
-            }
-            (Some(b), None) => {
-                if let Keyframe::Vector { value, .. } = self.keyframes[b] {
-                    Some(value)
-                } else {
-                    None
-                }
-            }
-            (None, Some(a)) => {
-                if let Keyframe::Vector { value, .. } = self.keyframes[a] {
-                    Some(value)
-                } else {
-                    None
-                }
-            }
-            (None, None) => None,
-        }
-    }
-
     /// Evaluate quaternion channel with SLERP
     pub fn evaluate_quaternion(&self, time: f32) -> Option<Quat> {
         if self.keyframes.is_empty() {
@@ -583,13 +520,6 @@ impl AnimationBlender {
         self.entries.push(entry);
     }
 
-    /// Remove animation by index
-    pub fn remove_animation(&mut self, index: usize) {
-        if index < self.entries.len() {
-            self.entries.remove(index);
-        }
-    }
-
     /// Update all animations
     pub fn update(&mut self, delta_time: f32) {
         for entry in &mut self.entries {
@@ -698,10 +628,6 @@ impl AnimationManager {
         self.animations.len()
     }
 
-    /// Get all animation names
-    pub fn animation_names(&self) -> Vec<String> {
-        self.animations.keys().cloned().collect()
-    }
 }
 
 impl Default for AnimationManager {

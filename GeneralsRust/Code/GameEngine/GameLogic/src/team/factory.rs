@@ -367,56 +367,6 @@ impl TeamFactory {
         self.teams.remove(id, |team| team.get_name().as_str());
     }
 
-    /// CPP ScriptEngine.cpp:5933 resolves an existing team without creating it.
-    /// Ordinary lookup uses the head of the prototype's admitted instance list,
-    /// independently of numeric IDs. A uniquely named calling/condition team
-    /// bypasses prototype and singleton activity checks; ambiguous context
-    /// requires an instance ID.
-    pub fn script_team_member_ids(
-        &self,
-        name: &str,
-        contextual: bool,
-    ) -> crate::GameLogicResult<Option<Vec<ObjectID>>> {
-        let prototype = self.catalog.find_team_prototype(name);
-        if !contextual && prototype.is_none() {
-            return Ok(None);
-        }
-        let mut selected: Option<(bool, Vec<ObjectID>)> = None;
-        for id in self.teams.ordered_ids() {
-            let team = self.teams.get(id).ok_or_else(|| {
-                crate::GameLogicError::Configuration(format!(
-                    "Script team instance order references missing instance {id}"
-                ))
-            })?;
-            let team = team.read().map_err(|error| {
-                crate::GameLogicError::Threading(format!(
-                    "Cannot read script team instance {id}: {error}"
-                ))
-            })?;
-            if team.get_name().as_str() != name {
-                continue;
-            }
-            if contextual && selected.is_some() {
-                return Err(crate::GameLogicError::Configuration(format!(
-                    "Script team context '{name}' matches multiple instances; a contextual team ID is required"
-                )));
-            }
-            if selected.is_none() {
-                selected = Some((team.is_active(), team.get_members().to_vec()));
-            }
-            if !contextual {
-                break;
-            }
-        }
-        let Some((active, members)) = selected else {
-            return Ok(None);
-        };
-        if !contextual && prototype.is_some_and(|prototype| prototype.is_singleton()) && !active {
-            return Ok(None);
-        }
-        Ok(Some(members))
-    }
-
     /// Script team prototype names declared on the map (C++ TeamFactory prototypes).
     pub fn prototype_names(&self) -> Vec<String> {
         self.catalog.prototype_names()
@@ -904,12 +854,6 @@ impl TeamFactory {
         self.catalog
             .controller_for_prototype_with_host(prototype, &mut host)
     }
-
-
-
-
-
-
 
     fn drain_pending_create_action_scripts(&mut self) -> Vec<String> {
         std::mem::take(&mut self.pending_create_action_scripts)

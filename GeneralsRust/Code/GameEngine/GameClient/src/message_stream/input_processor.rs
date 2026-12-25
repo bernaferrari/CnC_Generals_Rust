@@ -680,12 +680,6 @@ impl InputProcessor {
         self.keyboard_state.modifiers()
     }
 
-    /// Set mouse sensitivity
-    pub fn set_mouse_sensitivity(&mut self, sensitivity: f32) {
-        self.config.mouse_sensitivity = sensitivity;
-        self.mouse_state.set_sensitivity(sensitivity);
-    }
-
     /// Enable/disable input processing
     pub fn set_enabled(&mut self, enabled: bool) {
         self.config.enabled = enabled;
@@ -710,20 +704,11 @@ impl InputProcessor {
         &self.selection_translator
     }
 
-    /// Access selection translator mutably
-    pub fn selection_translator_mut(&mut self) -> &mut SelectionTranslator {
-        &mut self.selection_translator
-    }
-
     /// Access command translator directly
     pub fn command_translator(&self) -> &CommandTranslator {
         &self.command_translator
     }
 
-    /// Access command translator mutably
-    pub fn command_translator_mut(&mut self) -> &mut CommandTranslator {
-        &mut self.command_translator
-    }
 }
 
 /// Input processor statistics
@@ -744,7 +729,6 @@ mod tests {
 
     static LOCAL_PLAYER_TEST_LOCK: Mutex<()> = Mutex::new(());
 
-    
     fn noop_window_query(_x: i32, _y: i32, _ui: &mut crate::message_stream::ReceivingUi<'_>) -> bool {
         false
     }

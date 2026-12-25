@@ -54,14 +54,6 @@ impl AIDockMachine {
         })
     }
 
-    pub(crate) fn start_with_ai(
-        &mut self,
-        _goal_id: ObjectID,
-        _ai: &mut dyn crate::modules::ai_state_runtime::AiStateRuntime,
-    ) -> StateReturnType {
-        StateReturnType::Failure
-    }
-
     pub(crate) fn update_with_ai(
         &mut self,
         _ai: &mut dyn crate::modules::ai_state_runtime::AiStateRuntime,

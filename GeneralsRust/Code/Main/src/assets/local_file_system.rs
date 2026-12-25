@@ -27,11 +27,6 @@ impl LocalFileSystem {
         info!("LocalFileSystem base path set to: {:?}", self.base_path);
     }
 
-    /// Get base path
-    pub fn get_base_path(&self) -> &Path {
-        &self.base_path
-    }
-
     /// Check if file exists
     pub fn does_file_exist<P: AsRef<Path>>(&self, path: P) -> bool {
         let full_path = self.resolve_path(path.as_ref());
@@ -121,58 +116,6 @@ impl LocalFileSystem {
         Ok(metadata.len())
     }
 
-    /// Get file modification time
-    pub fn get_file_modified_time<P: AsRef<Path>>(&self, path: P) -> Result<std::time::SystemTime> {
-        let full_path = self.resolve_path(path.as_ref());
-        let metadata = std::fs::metadata(&full_path)
-            .map_err(|e| anyhow!("Failed to get file metadata for {:?}: {}", full_path, e))?;
-        metadata
-            .modified()
-            .map_err(|e| anyhow!("Failed to get modification time: {}", e))
-    }
-
-    /// List files in directory
-    pub fn list_files_in_directory<P: AsRef<Path>>(
-        &self,
-        path: P,
-        pattern: Option<&str>,
-    ) -> Result<Vec<PathBuf>> {
-        let full_path = self.resolve_path(path.as_ref());
-
-        if !full_path.exists() {
-            return Err(anyhow!("Directory does not exist: {:?}", full_path));
-        }
-
-        if !full_path.is_dir() {
-            return Err(anyhow!("Path is not a directory: {:?}", full_path));
-        }
-
-        let mut files = Vec::new();
-
-        for entry in std::fs::read_dir(&full_path)
-            .map_err(|e| anyhow!("Failed to read directory {:?}: {}", full_path, e))?
-        {
-            let entry = entry.map_err(|e| anyhow!("Failed to read directory entry: {}", e))?;
-            let path = entry.path();
-
-            if path.is_file() {
-                let file_name = path.file_name().and_then(|n| n.to_str()).unwrap_or("");
-
-                // Apply pattern filter if specified
-                if let Some(pattern) = pattern {
-                    if !self.matches_pattern(file_name, pattern) {
-                        continue;
-                    }
-                }
-
-                files.push(path);
-            }
-        }
-
-        files.sort();
-        Ok(files)
-    }
-
     /// List directories in directory
     pub fn list_directories<P: AsRef<Path>>(&self, path: P) -> Result<Vec<PathBuf>> {
         let full_path = self.resolve_path(path.as_ref());
@@ -212,84 +155,6 @@ impl LocalFileSystem {
 
         std::fs::remove_file(&full_path)
             .map_err(|e| anyhow!("Failed to delete file {:?}: {}", full_path, e))
-    }
-
-    /// Delete directory (recursive)
-    pub fn delete_directory<P: AsRef<Path>>(&self, path: P) -> Result<()> {
-        let full_path = self.resolve_path(path.as_ref());
-
-        if !full_path.exists() {
-            return Err(anyhow!("Directory does not exist: {:?}", full_path));
-        }
-
-        std::fs::remove_dir_all(&full_path)
-            .map_err(|e| anyhow!("Failed to delete directory {:?}: {}", full_path, e))
-    }
-
-    /// Copy file
-    pub fn copy_file<P: AsRef<Path>, Q: AsRef<Path>>(&self, from: P, to: Q) -> Result<()> {
-        let from_path = self.resolve_path(from.as_ref());
-        let to_path = self.resolve_path(to.as_ref());
-
-        // Create destination directory if needed
-        if let Some(parent) = to_path.parent() {
-            if !parent.exists() {
-                std::fs::create_dir_all(parent)
-                    .map_err(|e| anyhow!("Failed to create destination directory: {}", e))?;
-            }
-        }
-
-        std::fs::copy(&from_path, &to_path)
-            .map_err(|e| anyhow!("Failed to copy {:?} to {:?}: {}", from_path, to_path, e))?;
-
-        Ok(())
-    }
-
-    /// Move/rename file
-    pub fn move_file<P: AsRef<Path>, Q: AsRef<Path>>(&self, from: P, to: Q) -> Result<()> {
-        let from_path = self.resolve_path(from.as_ref());
-        let to_path = self.resolve_path(to.as_ref());
-
-        // Create destination directory if needed
-        if let Some(parent) = to_path.parent() {
-            if !parent.exists() {
-                std::fs::create_dir_all(parent)
-                    .map_err(|e| anyhow!("Failed to create destination directory: {}", e))?;
-            }
-        }
-
-        std::fs::rename(&from_path, &to_path)
-            .map_err(|e| anyhow!("Failed to move {:?} to {:?}: {}", from_path, to_path, e))
-    }
-
-    /// Read lines from text file
-    pub fn read_lines<P: AsRef<Path>>(&self, path: P) -> Result<Vec<String>> {
-        let file = self.open_file_read(path)?;
-        let reader = BufReader::new(file);
-        let mut lines = Vec::new();
-
-        for line in reader.lines() {
-            let line = line.map_err(|e| anyhow!("Failed to read line: {}", e))?;
-            lines.push(line);
-        }
-
-        Ok(lines)
-    }
-
-    /// Write lines to text file
-    pub fn write_lines<P: AsRef<Path>, I, S>(&self, path: P, lines: I) -> Result<()>
-    where
-        I: IntoIterator<Item = S>,
-        S: AsRef<str>,
-    {
-        let mut file = self.open_file_write(path, true, true)?;
-
-        for line in lines {
-            writeln!(file, "{}", line.as_ref())
-                .map_err(|e| anyhow!("Failed to write line: {}", e))?;
-        }
-
-        Ok(())
     }
 
     /// Resolve relative path against base path
@@ -358,64 +223,6 @@ impl LocalFileSystem {
         })
     }
 
-    /// Find files recursively
-    pub fn find_files_recursive<P: AsRef<Path>>(
-        &self,
-        path: P,
-        pattern: Option<&str>,
-    ) -> Result<Vec<PathBuf>> {
-        let mut files = Vec::new();
-        self.find_files_recursive_impl(path.as_ref(), pattern, &mut files)?;
-        files.sort();
-        Ok(files)
-    }
-
-    fn find_files_recursive_impl(
-        &self,
-        path: &Path,
-        pattern: Option<&str>,
-        files: &mut Vec<PathBuf>,
-    ) -> Result<()> {
-        let full_path = self.resolve_path(path);
-
-        if !full_path.exists() {
-            return Ok(());
-        }
-
-        if full_path.is_file() {
-            if let Some(filename) = full_path.file_name().and_then(|n| n.to_str()) {
-                if pattern.is_none_or(|p| self.matches_pattern(filename, p)) {
-                    files.push(full_path);
-                }
-            }
-            return Ok(());
-        }
-
-        if full_path.is_dir() {
-            for entry in std::fs::read_dir(&full_path)
-                .map_err(|e| anyhow!("Failed to read directory {:?}: {}", full_path, e))?
-            {
-                let entry = entry.map_err(|e| anyhow!("Failed to read directory entry: {}", e))?;
-                let entry_path = entry.path();
-
-                if entry_path.is_file() {
-                    if let Some(filename) = entry_path.file_name().and_then(|n| n.to_str()) {
-                        if pattern.is_none_or(|p| self.matches_pattern(filename, p)) {
-                            files.push(entry_path);
-                        }
-                    }
-                } else if entry_path.is_dir() {
-                    // Recursively search subdirectories
-                    let relative_path = entry_path
-                        .strip_prefix(&self.base_path)
-                        .unwrap_or(&entry_path);
-                    self.find_files_recursive_impl(relative_path, pattern, files)?;
-                }
-            }
-        }
-
-        Ok(())
-    }
 }
 
 #[cfg(test)]

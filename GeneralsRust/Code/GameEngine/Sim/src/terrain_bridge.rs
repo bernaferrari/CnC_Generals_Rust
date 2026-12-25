@@ -451,134 +451,6 @@ impl<Name, Layer: Copy> Bridge<Name, Layer> {
         }
     }
 
-    /// Check if a cell region lies on the side of the bridge.
-    /// Reference: C++ TerrainLogic.cpp Bridge::isCellOnSide()
-    ///
-    /// This is used to determine if a pathfinding cell touches the sides
-    /// of a bridge, which affects pathfinding calculations.
-    pub fn is_cell_on_side(&self, cell: &Region2D) -> bool {
-        let mut end_vector = self.bridge_info.from_right - self.bridge_info.from_left;
-        let len = end_vector.length();
-        if len <= f32::EPSILON {
-            return false;
-        }
-        end_vector /= len;
-        // Offset by 0.51 pathfind cells for side detection
-        end_vector *= PATHFIND_CELL_SIZE_F * 0.51;
-
-        let mut from_left = self.bridge_info.from_left;
-        from_left.x -= end_vector.x;
-        from_left.y -= end_vector.y;
-
-        let mut from_right = self.bridge_info.from_right;
-        from_right.x += end_vector.x;
-        from_right.y += end_vector.y;
-
-        let mut to_left = self.bridge_info.to_left;
-        to_left.x -= end_vector.x;
-        to_left.y -= end_vector.y;
-
-        let mut to_right = self.bridge_info.to_right;
-        to_right.x += end_vector.x;
-        to_right.y += end_vector.y;
-
-        // Check left side of bridge
-        let line1 = Vec2::new(from_left.x, from_left.y);
-        let line2 = Vec2::new(to_left.x, to_left.y);
-        if line_in_region(&line1, &line2, cell) {
-            return true;
-        }
-
-        // Check right side of bridge
-        let line1 = Vec2::new(from_right.x, from_right.y);
-        let line2 = Vec2::new(to_right.x, to_right.y);
-        if line_in_region(&line1, &line2, cell) {
-            return true;
-        }
-
-        // Check with additional offset for wider detection
-        from_left.x -= end_vector.x;
-        from_left.y -= end_vector.y;
-        from_right.x += end_vector.x;
-        from_right.y += end_vector.y;
-        to_left.x -= end_vector.x;
-        to_left.y -= end_vector.y;
-        to_right.x += end_vector.x;
-        to_right.y += end_vector.y;
-
-        let line1 = Vec2::new(from_left.x, from_left.y);
-        let line2 = Vec2::new(to_left.x, to_left.y);
-        if line_in_region(&line1, &line2, cell) {
-            return true;
-        }
-
-        let line1 = Vec2::new(from_right.x, from_right.y);
-        let line2 = Vec2::new(to_right.x, to_right.y);
-        line_in_region(&line1, &line2, cell)
-    }
-
-    /// Check if a pathfind cell is an entry point to the bridge.
-    /// Reference: C++ TerrainLogic.cpp Bridge::isCellEntryPoint()
-    ///
-    /// Entry points are the areas at either end of the bridge where
-    /// units can transition onto the bridge surface.
-    pub fn is_cell_entry_point(&self, cell: &Region2D) -> bool {
-        let mut end_vector = self.bridge_info.from_right - self.bridge_info.from_left;
-        let len = end_vector.length();
-        if len <= f32::EPSILON {
-            return false;
-        }
-        end_vector /= len;
-        // Offset by 1 pathfind cell
-        end_vector *= PATHFIND_CELL_SIZE_F;
-
-        let mut bridge_vector = self.bridge_info.to - self.bridge_info.from;
-        let bridge_len = bridge_vector.length();
-        if bridge_len <= f32::EPSILON {
-            return false;
-        }
-        bridge_vector /= bridge_len;
-        // Offset by half a pathfind cell along bridge direction
-        bridge_vector *= PATHFIND_CELL_SIZE_F * 0.5;
-
-        // Calculate entry point at 'from' end
-        let mut from_left = self.bridge_info.from_left;
-        from_left.x -= bridge_vector.x;
-        from_left.y -= bridge_vector.y;
-        from_left.x += end_vector.x;
-        from_left.y += end_vector.y;
-
-        let mut from_right = self.bridge_info.from_right;
-        from_right.x -= bridge_vector.x;
-        from_right.y -= bridge_vector.y;
-        from_right.x -= end_vector.x;
-        from_right.y -= end_vector.y;
-
-        // Check 'from' entry point
-        let line1 = Vec2::new(from_left.x, from_left.y);
-        let line2 = Vec2::new(from_right.x, from_right.y);
-        if line_in_region(&line1, &line2, cell) {
-            return true;
-        }
-
-        // Calculate entry point at 'to' end
-        let mut to_left = self.bridge_info.to_left;
-        to_left.x += bridge_vector.x;
-        to_left.y += bridge_vector.y;
-        to_left.x += end_vector.x;
-        to_left.y += end_vector.y;
-
-        let mut to_right = self.bridge_info.to_right;
-        to_right.x += bridge_vector.x;
-        to_right.y += bridge_vector.y;
-        to_right.x -= end_vector.x;
-        to_right.y -= end_vector.y;
-
-        // Check 'to' entry point
-        let line1 = Vec2::new(to_left.x, to_left.y);
-        let line2 = Vec2::new(to_right.x, to_right.y);
-        line_in_region(&line1, &line2, cell)
-    }
 }
 
 fn point_in_convex_quad(point: &Vec2, quad: &[Vec2; 4]) -> bool {
@@ -707,20 +579,6 @@ impl<Name, Layer: Copy> BridgeList<Name, Layer> {
         }
     }
 
-    pub fn find_mut(
-        &mut self,
-        mut matches: impl FnMut(&Bridge<Name, Layer>) -> bool,
-    ) -> Option<&mut Bridge<Name, Layer>> {
-        let mut current = self.head.as_deref_mut();
-        while let Some(bridge) = current {
-            if matches(bridge) {
-                return Some(bridge);
-            }
-            current = bridge.next.as_deref_mut();
-        }
-        None
-    }
-
     pub fn prepend(&mut self, mut bridge: Box<Bridge<Name, Layer>>, layer: Layer) {
         bridge.set_layer(layer);
         bridge.next = self.head.take();
@@ -741,28 +599,6 @@ impl<Name, Layer: Copy> BridgeList<Name, Layer> {
             }
             link = &mut link.as_mut()?.next;
         }
-    }
-
-    /// C++ TerrainLogic::loadPostProcess removes spans whose actor no longer exists.
-    pub fn remove_orphans(&mut self, mut has_object: impl FnMut(u32) -> bool) -> Vec<Layer> {
-        let mut layers = Vec::new();
-        let mut link = &mut self.head;
-        while let Some(bridge) = link.as_ref() {
-            if has_object(bridge.get_bridge_info().bridge_object_id) {
-                let Some(current) = link.as_mut() else {
-                    break;
-                };
-                link = &mut current.next;
-            } else {
-                layers.push(bridge.get_layer());
-                let Some(mut removed) = link.take() else {
-                    break;
-                };
-                *link = removed.next.take();
-            }
-        }
-        self.damage_states_changed |= !layers.is_empty();
-        layers
     }
 
     pub fn damage_states_changed(&self) -> bool {

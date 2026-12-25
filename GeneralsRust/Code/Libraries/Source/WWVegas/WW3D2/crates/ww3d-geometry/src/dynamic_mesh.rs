@@ -47,30 +47,6 @@ impl DynamicMeshModel {
         }
     }
 
-    /// Create a new dynamic mesh model with custom material info
-    pub fn with_material_info(
-        max_polygons: usize,
-        max_vertices: usize,
-        material_info: Rc<RefCell<MaterialInfo>>,
-    ) -> Self {
-        let material_desc = Rc::new(RefCell::new(MeshMaterialDesc::new(
-            max_polygons,
-            max_vertices,
-        )));
-
-        Self {
-            mesh_geometry: MeshGeometry::new(),
-            max_polygons,
-            max_vertices,
-            current_polygon_count: 0,
-            current_vertex_count: 0,
-            material_desc,
-            material_info,
-            vertex_buffer: None,
-            index_buffer: None,
-        }
-    }
-
     /// Reset the mesh geometry
     pub fn reset(&mut self) {
         self.reset_geometry(self.max_polygons, self.max_vertices);
@@ -149,41 +125,6 @@ impl DynamicMeshModel {
         self.add_triangle(v0, v2, v3);
     }
 
-    /// Update vertex position
-    pub fn update_vertex_position(&mut self, index: usize, position: Vec3) {
-        if index < self.mesh_geometry.vertices.len() {
-            self.mesh_geometry.vertices[index].position = position;
-
-            if let Some(ref mut vb) = self.vertex_buffer {
-                vb.update_vertex_position(index, position);
-            }
-
-            self.mesh_geometry.update_bounds();
-        }
-    }
-
-    /// Update vertex normal
-    pub fn update_vertex_normal(&mut self, index: usize, normal: Vec3) {
-        if index < self.mesh_geometry.vertices.len() {
-            self.mesh_geometry.vertices[index].normal = normal;
-
-            if let Some(ref mut vb) = self.vertex_buffer {
-                vb.update_vertex_normal(index, normal);
-            }
-        }
-    }
-
-    /// Update vertex texture coordinates
-    pub fn update_vertex_tex_coords(&mut self, index: usize, tex_coords: Vec2) {
-        if index < self.mesh_geometry.vertices.len() {
-            self.mesh_geometry.vertices[index].tex_coords = tex_coords;
-
-            if let Some(ref mut vb) = self.vertex_buffer {
-                vb.update_vertex_tex_coords(index, tex_coords);
-            }
-        }
-    }
-
     /// Set single material for all polygons
     pub fn set_single_material(&mut self, material: &VertexMaterial, pass: usize) {
         self.material_desc
@@ -196,41 +137,6 @@ impl DynamicMeshModel {
         self.material_desc
             .borrow_mut()
             .set_single_texture(texture, pass, stage);
-    }
-
-    /// Set material for specific polygon
-    pub fn set_polygon_material(
-        &mut self,
-        polygon_index: usize,
-        material: &VertexMaterial,
-        pass: usize,
-    ) {
-        self.material_desc
-            .borrow_mut()
-            .set_polygon_material(polygon_index, material, pass);
-    }
-
-    /// Set texture for specific polygon
-    pub fn set_polygon_texture(
-        &mut self,
-        polygon_index: usize,
-        texture: &Texture,
-        pass: usize,
-        stage: usize,
-    ) {
-        self.material_desc
-            .borrow_mut()
-            .set_polygon_texture(polygon_index, texture, pass, stage);
-    }
-
-    /// Get vertex buffer for rendering
-    pub fn get_vertex_buffer(&self) -> Option<&DynamicVertexBuffer> {
-        self.vertex_buffer.as_ref()
-    }
-
-    /// Get index buffer for rendering
-    pub fn get_index_buffer(&self) -> Option<&DynamicIndexBuffer> {
-        self.index_buffer.as_ref()
     }
 
     /// Render the mesh
@@ -288,15 +194,6 @@ impl DynamicMeshModel {
         self.current_vertex_count
     }
 
-    /// Get maximum polygon count
-    pub fn max_polygon_count(&self) -> usize {
-        self.max_polygons
-    }
-
-    /// Get maximum vertex count
-    pub fn max_vertex_count(&self) -> usize {
-        self.max_vertices
-    }
 }
 
 impl Clone for DynamicMeshModel {
@@ -341,27 +238,6 @@ impl DynamicVertexBuffer {
         self.dirty = true;
     }
 
-    pub fn update_vertex_position(&mut self, index: usize, position: Vec3) {
-        if index < self.vertices.len() {
-            self.vertices[index].position = position;
-            self.dirty = true;
-        }
-    }
-
-    pub fn update_vertex_normal(&mut self, index: usize, normal: Vec3) {
-        if index < self.vertices.len() {
-            self.vertices[index].normal = normal;
-            self.dirty = true;
-        }
-    }
-
-    pub fn update_vertex_tex_coords(&mut self, index: usize, tex_coords: Vec2) {
-        if index < self.vertices.len() {
-            self.vertices[index].tex_coords = tex_coords;
-            self.dirty = true;
-        }
-    }
-
     pub fn clear_dirty_flag(&mut self) {
         self.dirty = false;
     }
@@ -390,12 +266,6 @@ impl DynamicIndexBuffer {
         }
         self.indices[index] = value;
         self.dirty = true;
-    }
-
-    pub fn update_indices(&mut self, start_index: usize, values: &[u32]) {
-        for (i, &value) in values.iter().enumerate() {
-            self.update_index(start_index + i, value);
-        }
     }
 
     pub fn clear_dirty_flag(&mut self) {
@@ -452,31 +322,6 @@ impl MeshMaterialDesc {
         }
     }
 
-    pub fn set_polygon_material(
-        &mut self,
-        polygon_index: usize,
-        material: &VertexMaterial,
-        _pass: usize,
-    ) {
-        if polygon_index < self.polygon_materials.len() {
-            self.polygon_materials[polygon_index] = Some(Rc::new(material.clone()));
-        }
-    }
-
-    pub fn set_polygon_texture(
-        &mut self,
-        polygon_index: usize,
-        texture: &Texture,
-        _pass: usize,
-        stage: usize,
-    ) {
-        if polygon_index < self.polygon_textures.len()
-            && stage < self.polygon_textures[polygon_index].len()
-        {
-            self.polygon_textures[polygon_index][stage] = Some(Rc::new(texture.clone()));
-        }
-    }
-
     pub fn set_pass_count(&mut self, passes: usize) {
         self.pass_count = passes;
     }
@@ -505,10 +350,6 @@ impl MaterialInfo {
             vertex_materials: Vec::new(),
             textures: Vec::new(),
         }
-    }
-
-    pub fn add_vertex_material(&mut self, material: VertexMaterial) {
-        self.vertex_materials.push(Rc::new(material));
     }
 
     pub fn add_texture(&mut self, texture: Texture) {

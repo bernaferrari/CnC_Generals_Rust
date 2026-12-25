@@ -891,7 +891,6 @@ impl Object {
         self.set_weapon_condition_at_frame(index, enabled, frame);
     }
 
-
     /// C++ WeaponSet::updateWeaponSet: unless the incoming set has
     /// WeaponLockSharedAcrossSets, release permanent lock and return to PRIMARY.
     pub(in crate::game_logic::object) fn release_weapon_lock_on_set_change(&mut self) {

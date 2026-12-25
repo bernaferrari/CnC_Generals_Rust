@@ -139,7 +139,6 @@ fn enhanced_soft_ground_swallows_the_bounce_sound() {
     assert!(!clangs(MotionRules::Enhanced, Material::Snow));
 }
 
-
 #[test]
 fn debris_material_is_derived_once_and_never_written_to_the_save() {
     use crate::game_logic::object::visual::{DebrisChunk, DebrisDrawState};

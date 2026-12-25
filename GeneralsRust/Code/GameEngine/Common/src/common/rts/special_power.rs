@@ -958,7 +958,6 @@ impl Default for SpecialPowerStore {
     }
 }
 
-
 fn rts_special_power_cell() -> crate::common::owned_lock::ProjectedRwLock<
     crate::common::ini_stores::GameplayIniDefs,
     SpecialPowerStore,

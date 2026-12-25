@@ -1,16 +1,5 @@
 use super::*;
 
-pub(super) fn last_damage_overrides_nemesis(
-    last_damage_source: ObjectID,
-    existing_nemesis: ObjectID,
-) -> ObjectID {
-    if last_damage_source != crate::common::INVALID_ID {
-        last_damage_source
-    } else {
-        existing_nemesis
-    }
-}
-
 /// Stubbed attack aggressor state.
 #[derive(Debug)]
 pub struct AIGuardAttackAggressorState {
@@ -57,9 +46,3 @@ impl StateImplementation for AIGuardAttackAggressorState {
     }
 }
 
-pub(super) fn guard_attack_aggressor_condition(
-    _state: &dyn StateImplementation,
-    _user_data: &StateTransitionUserData,
-) -> bool {
-    false
-}

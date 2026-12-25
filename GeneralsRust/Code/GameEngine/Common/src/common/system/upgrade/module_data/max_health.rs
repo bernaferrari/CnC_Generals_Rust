@@ -55,10 +55,6 @@ impl MaxHealthUpgradeModuleData {
         ini.init_from_ini_with_fields(self, MAX_HEALTH_UPGRADE_FIELDS)
     }
 
-    pub fn set_add_max_health(&mut self, value: f32) {
-        self.add_max_health = value;
-    }
-
     pub fn set_change_type(&mut self, type_str: &str) -> Result<(), String> {
         self.change_type = match type_str.to_uppercase().as_str() {
             "SAME_CURRENTHEALTH" => MaxHealthChangeType::SameCurrentHealth,

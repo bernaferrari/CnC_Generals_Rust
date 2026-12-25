@@ -1217,7 +1217,6 @@ fn host_object_is_bridge_or_tower(obj: &crate::game_logic::Object) -> bool {
     obj.is_kind_of(KindOf::Bridge) || obj.is_kind_of(KindOf::BridgeTower)
 }
 
-
 fn host_transfer_assets_from(
     logic: &mut GameLogic,
     dest_player: u32,

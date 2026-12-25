@@ -83,20 +83,6 @@ impl SpatialBody {
         (min.y, max.y)
     }
 
-    /// Returns the world-space capsule endpoints when this body is a capsule.
-    pub fn capsule_world_endpoints(&self) -> Option<(Vec3, Vec3, f32)> {
-        self.shape.capsule_world_endpoints(self.center)
-    }
-
-    /// Returns the swept world-space `(min, max)` AABB over `[0.0, dt]`.
-    pub fn swept_aabb(&self, dt: f32) -> (Vec3, Vec3) {
-        let (min, max) = self.aabb();
-        if !dt.is_finite() || dt <= 0.0 || !self.velocity.is_finite() {
-            return (min, max);
-        }
-        let delta = self.velocity * dt;
-        (min.min(min + delta), max.max(max + delta))
-    }
 }
 
 /// Filter and ordering options shared across spatial queries.
@@ -123,17 +109,6 @@ impl QueryFilter {
         exclude_id: None,
         sorted: true,
     };
-
-    /// Matches bodies whose `category_mask` shares at least one bit with `mask`.
-    pub const fn with_mask(mask: u32) -> Self {
-        Self {
-            layer: None,
-            category_mask: mask,
-            solid_only: false,
-            exclude_id: None,
-            sorted: true,
-        }
-    }
 
     #[inline]
     pub(super) fn matches(&self, body: &SpatialBody) -> bool {

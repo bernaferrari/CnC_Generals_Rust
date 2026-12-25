@@ -108,7 +108,6 @@ impl ModuleData for JetAIUpdateModuleData {
     }
 }
 
-
 fn parse_bool_field(setter: &mut dyn FnMut(bool), tokens: &[&str]) -> Result<(), INIError> {
     let token = required_value(tokens)?;
     setter(INI::parse_bool(token)?);
@@ -153,20 +152,6 @@ fn parse_locomotor_set(
     };
     setter(set);
     Ok(())
-}
-
-fn locomotor_set_from_xfer(value: i32) -> Result<LocomotorSetType, String> {
-    match value {
-        0 => Ok(LocomotorSetType::Normal),
-        1 => Ok(LocomotorSetType::NormalUpgraded),
-        2 => Ok(LocomotorSetType::Freefall),
-        3 => Ok(LocomotorSetType::Wander),
-        4 => Ok(LocomotorSetType::Panic),
-        5 => Ok(LocomotorSetType::Taxiing),
-        6 => Ok(LocomotorSetType::Supersonic),
-        7 => Ok(LocomotorSetType::Sluggish),
-        _ => Err(format!("invalid JetAIUpdate locomotor set {value}")),
-    }
 }
 
 fn parse_angle_field(setter: &mut dyn FnMut(f32), tokens: &[&str]) -> Result<(), INIError> {

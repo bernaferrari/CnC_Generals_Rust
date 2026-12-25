@@ -137,7 +137,6 @@ mod tests {
         assert_eq!(registry.active_mobs()[0].total_damage_applied, 0.0);
     }
 
-
     #[test]
     fn rock_molotov_projectile_peels() {
         let from = Vec3::ZERO;

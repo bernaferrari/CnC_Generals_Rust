@@ -130,9 +130,6 @@ impl CacheStats {
         }
     }
 
-    pub fn miss_rate(&self) -> f64 {
-        1.0 - self.hit_rate()
-    }
 }
 
 /// Mutable fields that participate in one cache transaction.
@@ -330,34 +327,6 @@ impl AudioFileCache {
                 // Keep the zero-reference entry for reuse until pressure/maintenance.
             }
         }
-    }
-
-    /// Force removal of files using a specific file handle (for when files are deleted externally)
-    pub fn close_any_samples_using_file(&self, file_data: &Vec<u8>) {
-        let _lock = self.operation_lock.lock().expect("audio cache operation_lock poisoned");
-        let mut state = self.state.write();
-
-        // Preserve the current Rust pointer-comparison behavior exactly; this
-        // consolidation does not reinterpret the file handle semantics.
-        let files_to_remove: Vec<PathBuf> = state
-            .cache
-            .iter()
-            .filter(|(_, open_file)| {
-                Arc::ptr_eq(&open_file.file_data, &Arc::new(file_data.clone()))
-            })
-            .map(|(path, _)| path.clone())
-            .collect();
-
-        for file_path in files_to_remove {
-            if let Some(open_file) = state.cache.remove(&file_path) {
-                state.current_size -= open_file.file_size as usize;
-                if let Some(pos) = state.access_order.iter().position(|p| p == &file_path) {
-                    state.access_order.remove(pos);
-                }
-            }
-        }
-        state.stats.entry_count = state.cache.len();
-        state.stats.current_size = state.current_size;
     }
 
     /// Get current cache statistics

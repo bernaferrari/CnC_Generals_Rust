@@ -1064,31 +1064,6 @@ impl RenderItem {
         self.mesh_local_transform = matrix;
     }
 
-    /// Set vertex buffer range - equivalent to C++ RenderItem::SetVertexRange()
-    pub fn set_vertex_range(&mut self, start: u32, count: u32) {
-        self.vertex_buffer_range = Some((start, count));
-    }
-
-    /// Set index buffer range - equivalent to C++ RenderItem::SetIndexRange()
-    pub fn set_index_range(&mut self, start: u32, count: u32) {
-        self.index_buffer_range = Some((start, count));
-    }
-
-    /// Get render pass
-    pub fn get_render_pass(&self) -> RenderPass {
-        self.render_pass
-    }
-
-    /// Get material key
-    pub fn get_material_key(&self) -> &str {
-        &self.material_key
-    }
-
-    /// Get mesh key
-    pub fn get_mesh_key(&self) -> &str {
-        &self.mesh_key
-    }
-
     /// Set FOW visibility for this render item
     pub fn set_fow_visibility(&mut self, visibility: ObjectVisibility) {
         self.fow_visibility = visibility;
@@ -1123,10 +1098,6 @@ impl RenderItem {
             || self.terrain_prop_projected_shroud
     }
 
-    /// Get FOW visibility for this render item
-    pub fn get_fow_visibility(&self) -> ObjectVisibility {
-        self.fow_visibility
-    }
 }
 
 /// Implement ordering for render items - equivalent to C++ RenderItem::operator<

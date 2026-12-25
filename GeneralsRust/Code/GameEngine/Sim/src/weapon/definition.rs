@@ -310,14 +310,6 @@ impl WeaponDefinition {
         &self.name
     }
 
-    pub fn get_clip_size(&self) -> i32 {
-        self.clip_size
-    }
-
-    pub fn get_scatter_targets_count(&self) -> usize {
-        self.scatter_targets.len()
-    }
-
     pub fn get_scatter_target_scalar(&self) -> f32 {
         self.scatter_target_scalar
     }
@@ -338,11 +330,6 @@ impl WeaponDefinition {
     /// Get clip reload time with bonus applied
     pub fn get_clip_reload_time(&self, bonus: &WeaponBonus) -> i32 {
         bonus.reload_frames(self.clip_reload_time)
-    }
-
-    /// Get pre-attack delay with bonus applied
-    pub fn get_pre_attack_delay(&self, bonus: &WeaponBonus) -> i32 {
-        bonus.pre_attack_frames(self.pre_attack_delay)
     }
 
     /// Get primary damage with bonus applied

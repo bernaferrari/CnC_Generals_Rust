@@ -150,7 +150,6 @@ mod tests {
         assert_eq!(logic.angry_mobs.active_count(), 0);
     }
 
-
     #[test]
     fn malformed_typed_angry_mob_rejects_before_receiver_mutation() {
         let source = seed_source();

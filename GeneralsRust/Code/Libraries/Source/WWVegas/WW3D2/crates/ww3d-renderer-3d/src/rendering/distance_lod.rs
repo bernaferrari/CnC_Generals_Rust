@@ -9,9 +9,6 @@
 use glam::Vec3;
 use std::sync::Arc;
 
-/// Maximum LOD levels supported
-pub const MAX_LOD_LEVELS: usize = 8;
-
 /// LOD level definition
 /// Port of C++ LODNodeClass (distlod.cpp lines 394-405)
 #[derive(Debug, Clone)]
@@ -103,11 +100,6 @@ impl DistanceLodController {
     /// Set object position
     pub fn set_position(&mut self, position: Vec3) {
         self.object_position = position;
-    }
-
-    /// Set bounding radius
-    pub fn set_bounding_radius(&mut self, radius: f32) {
-        self.bounding_radius = radius;
     }
 
     /// Update LOD based on camera distance

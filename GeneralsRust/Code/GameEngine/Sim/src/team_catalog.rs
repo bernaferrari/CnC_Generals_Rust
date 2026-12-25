@@ -290,18 +290,6 @@ impl TeamPrototypeCatalog {
         self.prototypes.get(name).cloned()
     }
 
-    pub fn contains_prototype(&self, name: &str) -> bool {
-        self.prototypes.contains_key(name)
-    }
-
-    pub fn prototype_len(&self) -> usize {
-        self.prototypes.len()
-    }
-
-    pub fn prototype_is_empty(&self) -> bool {
-        self.prototypes.is_empty()
-    }
-
     pub fn prototype_names(&self) -> Vec<String> {
         self.prototype_order.clone()
     }
@@ -472,10 +460,6 @@ impl TeamPrototypeCatalog {
 
     pub fn next_prototype_id(&self) -> TeamPrototypeID {
         self.next_prototype_id
-    }
-
-    pub fn set_next_prototype_id(&mut self, next_prototype_id: TeamPrototypeID) {
-        self.next_prototype_id = next_prototype_id;
     }
 
     /// C++ load-postprocess scan for prototype IDs. Instance IDs are scanned

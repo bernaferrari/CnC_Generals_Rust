@@ -206,7 +206,6 @@ pub enum ReceivingRankScienceUi {
     PurchasePointsChanged { purchase_points: i32 },
 }
 
-
 /// One native window input operation requested by the WindowTranslator.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum WindowInputDispatch {
@@ -469,24 +468,6 @@ impl GameMessageList {
         Ok(())
     }
 
-    /// Remove a specific message from the list
-    pub fn remove_message(&mut self, msg_to_remove: &GameMessage) -> bool {
-        let mut new_list = LinkedList::new();
-        let mut removed = false;
-
-        while let Some(msg) = self.messages.pop_front() {
-            if !removed && std::ptr::eq(&msg, msg_to_remove) {
-                debug!("Removed message: {}", msg_to_remove.get_command_as_string());
-                removed = true;
-            } else {
-                new_list.push_back(msg);
-            }
-        }
-
-        self.messages = new_list;
-        removed
-    }
-
     /// Remove the message at `index` (0-based). Returns true if a message was removed.
     pub fn remove_message_at(&mut self, index: usize) -> bool {
         if index >= self.messages.len() {
@@ -583,7 +564,6 @@ impl MessageStream {
                 .control_group_for_object(object_id)
         })
     }
-
 
     /// Append a message of the specified type to the end of the stream
     pub fn append_message(&mut self, message_type: GameMessageType) -> &mut GameMessage {
@@ -1145,7 +1125,6 @@ mod tests {
             "close/session-end must deliver MetaDemoInstantQuit onto the stream"
         );
     }
-
 
     #[test]
     fn test_message_insertion() {

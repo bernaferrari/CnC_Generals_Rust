@@ -238,8 +238,6 @@ pub const ZH_REGISTRY_ROOT: &str =
     r"SOFTWARE\Electronic Arts\EA Games\Command and Conquer Generals Zero Hour";
 
 const DEFAULT_REGISTRY_LANGUAGE: &str = "english";
-const DEFAULT_REGISTRY_SKU: &str = "GeneralsMPTest";
-const DEFAULT_REGISTRY_VERSION: u32 = 65536;
 
 /// Run `body` with the instance ZH config store (JSON-backed, C++ key names).
 fn with_zh_registry<R>(body: impl FnOnce(&Registry) -> R) -> R {
@@ -318,60 +316,6 @@ fn hive_query(
     }
 }
 
-#[cfg(all(windows, feature = "windows"))]
-fn hklm_set(path: &str, key: &str, bytes: &[u8], string: bool) -> bool {
-    use std::ffi::CString;
-    use winapi::shared::minwindef::DWORD;
-    use winapi::um::winnt::{KEY_WRITE, REG_DWORD, REG_OPTION_NON_VOLATILE, REG_SZ};
-    use winapi::um::winreg::{RegCloseKey, RegCreateKeyExA, RegSetValueExA, HKEY_LOCAL_MACHINE};
-
-    let Some(full) = registry_lookup_keys(path, key).into_iter().next() else {
-        return false;
-    };
-    let Some((subkey, value_name)) = full.rsplit_once('\\') else {
-        return false;
-    };
-    let Ok(subkey) = CString::new(subkey) else {
-        return false;
-    };
-    let Ok(value_name) = CString::new(value_name) else {
-        return false;
-    };
-    // SAFETY: `subkey`/`value_name` are NUL-terminated `CString`s alive for the
-    // whole block, `hkey` is a valid out-pointer to a stack local, and
-    // `RegSetValueExA` reads exactly `bytes.len()` bytes from `bytes.as_ptr()`
-    // (a slice, so non-null and fully initialized). `RegCloseKey` runs on every
-    // path that returns.
-    unsafe {
-        let mut hkey = std::ptr::null_mut();
-        if RegCreateKeyExA(
-            HKEY_LOCAL_MACHINE,
-            subkey.as_ptr(),
-            0,
-            std::ptr::null_mut(),
-            REG_OPTION_NON_VOLATILE,
-            KEY_WRITE,
-            std::ptr::null_mut(),
-            &mut hkey,
-            std::ptr::null_mut(),
-        ) != 0
-        {
-            return false;
-        }
-        let kind: DWORD = if string { REG_SZ } else { REG_DWORD };
-        let ok = RegSetValueExA(
-            hkey,
-            value_name.as_ptr(),
-            0,
-            kind,
-            bytes.as_ptr(),
-            bytes.len() as u32,
-        ) == 0;
-        RegCloseKey(hkey);
-        ok
-    }
-}
-
 /// C++ `GetStringFromRegistry`. HKLM on Windows, then the JSON store.
 pub fn get_string_from_registry(path: &str, key: &str) -> Option<String> {
     #[cfg(all(windows, feature = "windows"))]
@@ -415,64 +359,10 @@ pub fn get_unsigned_int_from_registry(path: &str, key: &str) -> Option<u32> {
     })
 }
 
-/// C++ `setStringInRegistry` for the Zero Hour HKLM key, then the JSON store.
-pub fn set_string_in_registry(path: &str, key: &str, value: &str) -> bool {
-    #[cfg(all(windows, feature = "windows"))]
-    {
-        let mut bytes = value.as_bytes().to_vec();
-        bytes.push(0);
-        if !hklm_set(path, key, &bytes, true) {
-            return false;
-        }
-    }
-    let full = registry_lookup_keys(path, key).into_iter().next();
-    let Some(full) = full else {
-        return false;
-    };
-    with_zh_registry(|registry| registry.write_string(&full, value).is_ok())
-}
-
-/// C++ `setUnsignedIntInRegistry` for the Zero Hour HKLM key, then the JSON store.
-pub fn set_unsigned_int_in_registry(path: &str, key: &str, value: u32) -> bool {
-    #[cfg(all(windows, feature = "windows"))]
-    {
-        if !hklm_set(path, key, &value.to_le_bytes(), false) {
-            return false;
-        }
-    }
-    let full = registry_lookup_keys(path, key).into_iter().next();
-    let Some(full) = full else {
-        return false;
-    };
-    with_zh_registry(|registry| registry.write_dword(&full, value).is_ok())
-}
-
-
 /// C++ `GetRegistryLanguage` — default `"english"`.
 pub fn get_registry_language() -> String {
     get_string_from_registry("", "Language")
         .unwrap_or_else(|| DEFAULT_REGISTRY_LANGUAGE.to_string())
-}
-
-/// C++ `GetRegistryGameName` — SKU, default `"GeneralsMPTest"`.
-pub fn get_registry_game_name() -> String {
-    get_string_from_registry("", "SKU").unwrap_or_else(|| DEFAULT_REGISTRY_SKU.to_string())
-}
-
-/// C++ `GetRegistryVersion` — default `65536`.
-pub fn get_registry_version() -> u32 {
-    get_unsigned_int_from_registry("", "Version").unwrap_or(DEFAULT_REGISTRY_VERSION)
-}
-
-/// C++ `GetRegistryMapPackVersion` — default `65536`.
-pub fn get_registry_map_pack_version() -> u32 {
-    get_unsigned_int_from_registry("", "MapPackVersion").unwrap_or(DEFAULT_REGISTRY_VERSION)
-}
-
-/// `UserData` / `UserDataLeafName` leaf used by GlobalData user-data path.
-pub fn get_registry_user_data() -> Option<String> {
-    get_string_from_registry("", "UserData")
-        .or_else(|| get_string_from_registry("", "UserDataLeafName"))
 }
 
 #[cfg(test)]

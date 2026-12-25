@@ -50,14 +50,6 @@ pub enum ShadowQuality {
 }
 
 impl ShadowQuality {
-    pub fn from_resolution(resolution: u32) -> Self {
-        match resolution {
-            r if r <= ShadowQuality::Low as u32 => ShadowQuality::Low,
-            r if r <= ShadowQuality::Medium as u32 => ShadowQuality::Medium,
-            r if r <= ShadowQuality::High as u32 => ShadowQuality::High,
-            _ => ShadowQuality::Ultra,
-        }
-    }
 
     pub fn resolution(self) -> u32 {
         self as u32
@@ -220,81 +212,6 @@ impl ShadowMap {
         }
     }
 
-    /// Update the light view-projection matrix
-    pub fn update_light_matrix(
-        &mut self,
-        light_direction: Vec3,
-        light_position: Vec3,
-        scene_center: Vec3,
-        scene_radius: f32,
-    ) {
-        // Create light view matrix (looking from light position in light direction)
-        let light_target = light_position + light_direction;
-        let light_up = if light_direction.x.abs() < 0.9 {
-            Vec3::new(1.0, 0.0, 0.0)
-        } else {
-            Vec3::new(0.0, 1.0, 0.0)
-        };
-
-        let light_view = Mat4::look_at_rh(light_position, light_target, light_up);
-
-        // Create orthographic projection matrix that covers the scene
-        let left = scene_center.x - scene_radius;
-        let right = scene_center.x + scene_radius;
-        let bottom = scene_center.z - scene_radius;
-        let top = scene_center.z + scene_radius;
-
-        let light_projection =
-            Mat4::orthographic_rh(left, right, bottom, top, self.near_plane, self.far_plane);
-
-        self.light_vp_matrix = light_projection * light_view;
-    }
-
-    /// Get the shadow bias matrix for shader calculations
-    pub fn get_shadow_bias_matrix(&self) -> Mat4 {
-        // Transform from [-1, 1] to [0, 1] for texture sampling
-        Mat4::from_cols_array(&[
-            0.5, 0.0, 0.0, 0.0, 0.0, 0.5, 0.0, 0.0, 0.0, 0.0, 0.5, 0.0, 0.5, 0.5, 0.5, 1.0,
-        ])
-    }
-
-    /// Get the combined shadow matrix (bias * light_vp)
-    pub fn get_shadow_matrix(&self) -> Mat4 {
-        self.get_shadow_bias_matrix() * self.light_vp_matrix
-    }
-
-    /// Check if a point is in shadow
-    pub fn is_point_in_shadow(&self, world_position: Vec3) -> f32 {
-        let world_pos_vec4 = Vec4::new(world_position.x, world_position.y, world_position.z, 1.0);
-        let light_space_pos = self.light_vp_matrix * world_pos_vec4;
-        let light_space_pos = light_space_pos / light_space_pos.w;
-
-        // Convert to texture coordinates
-        let shadow_coord = Vec3::new(
-            light_space_pos.x * 0.5 + 0.5,
-            light_space_pos.y * 0.5 + 0.5,
-            light_space_pos.z,
-        );
-
-        // Simple shadow test (would be done in shader in real implementation)
-        if shadow_coord.x < 0.0
-            || shadow_coord.x > 1.0
-            || shadow_coord.y < 0.0
-            || shadow_coord.y > 1.0
-            || shadow_coord.z < 0.0
-            || shadow_coord.z > 1.0
-        {
-            return 1.0; // Not in shadow
-        }
-
-        // CPU-side approximation path used when querying shadowing outside shader execution.
-        // We cannot sample the GPU depth texture directly here, so use a bias-aware estimate
-        // instead of a fixed constant.
-        let receiver_depth = (shadow_coord.z - self.bias.constant_bias).clamp(0.0, 1.0);
-        let occluder_depth_estimate = (0.5 + self.bias.normal_offset_bias * 0.25).clamp(0.0, 1.0);
-        approximate_shadow_visibility(receiver_depth, occluder_depth_estimate, self.filter_mode)
-    }
-
     /// Get shadow map statistics
     pub fn get_stats(&self) -> ShadowMapStats {
         ShadowMapStats {
@@ -426,78 +343,6 @@ impl ShadowMapRenderer {
         }
     }
 
-    /// Begin shadow map rendering
-    pub fn begin_shadow_render_pass<'a>(
-        &'a self,
-        encoder: &'a mut wgpu::CommandEncoder,
-        shadow_map: &'a ShadowMap,
-        clear_depth: f32,
-    ) -> wgpu::RenderPass<'a> {
-        encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-            label: Some("Shadow Map Render Pass"),
-            color_attachments: &[],
-            depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
-                view: &shadow_map.view,
-                depth_ops: Some(wgpu::Operations {
-                    load: wgpu::LoadOp::Clear(clear_depth),
-                    store: wgpu::StoreOp::Store,
-                }),
-                stencil_ops: None,
-            }),
-            occlusion_query_set: None,
-            timestamp_writes: None,
-            multiview_mask: None,
-})
-    }
-
-    /// Render scene to shadow map
-    pub fn render_shadow_casters(
-        &self,
-        render_pass: &mut wgpu::RenderPass,
-        shadow_map: &ShadowMap,
-    ) {
-        let _ = self.render_shadow_casters_with_submissions(render_pass, shadow_map, &[]);
-    }
-
-    /// Render a prepared list of shadow-casting submissions.
-    pub fn render_shadow_casters_with_submissions(
-        &self,
-        render_pass: &mut wgpu::RenderPass,
-        shadow_map: &ShadowMap,
-        submissions: &[ShadowCasterSubmission],
-    ) -> ShadowCasterRenderStats {
-        let _ = shadow_map;
-
-        for submission in submissions {
-            if !submission.is_renderable() {
-                continue;
-            }
-
-            let instance_range =
-                submission.first_instance..(submission.first_instance + submission.instance_count);
-            match submission.primitive {
-                ShadowCasterPrimitive::NonIndexed {
-                    vertex_count,
-                    first_vertex,
-                } => {
-                    render_pass.draw(first_vertex..(first_vertex + vertex_count), instance_range);
-                }
-                ShadowCasterPrimitive::Indexed {
-                    index_count,
-                    first_index,
-                    base_vertex,
-                } => {
-                    render_pass.draw_indexed(
-                        first_index..(first_index + index_count),
-                        base_vertex,
-                        instance_range,
-                    );
-                }
-            }
-        }
-
-        count_renderable_submissions(submissions)
-    }
 }
 
 #[cfg(test)]

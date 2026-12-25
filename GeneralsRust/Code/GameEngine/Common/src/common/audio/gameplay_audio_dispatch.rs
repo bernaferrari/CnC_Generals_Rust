@@ -30,23 +30,6 @@ pub trait GameplayAudioDispatch: Send + Sync {
 // Global registration
 // ---------------------------------------------------------------------------
 
-/// Register the concrete audio dispatch backend.
-///
-/// Returns `false` if a backend was already registered.
-pub fn register_gameplay_audio_dispatch(dispatch: Arc<dyn GameplayAudioDispatch>) -> bool {
-    let services = crate::common::common_services::common_services();
-    let mut hooks = services.system.audio_hooks.lock();
-    let first = hooks.gameplay_dispatch.is_none();
-    hooks.gameplay_dispatch = Some(dispatch);
-    first
-}
-
-/// Replace the current dispatch backend (used during tests or hot-swap).
-pub fn set_gameplay_audio_dispatch(dispatch: Arc<dyn GameplayAudioDispatch>) {
-    let services = crate::common::common_services::common_services();
-    services.system.audio_hooks.lock().gameplay_dispatch = Some(dispatch);
-}
-
 fn with_dispatch<F, R>(f: F) -> Option<R>
 where
     F: FnOnce(&dyn GameplayAudioDispatch) -> R,

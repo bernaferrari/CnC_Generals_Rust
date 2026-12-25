@@ -8,23 +8,6 @@ use super::object_impl_imports::*;
 use super::*;
 use crate::object::behavior::behavior_module::PPInfo;
 
-/// Retains the one installed module while its callback releases the Object
-/// borrow. No dock state is copied or reconstructed.
-#[derive(Clone)]
-pub(crate) struct DockUpdateHandle {
-    entry: Arc<ModuleEntry>,
-}
-
-impl DockUpdateHandle {
-    pub(crate) fn with_dock<R>(
-        &self,
-        f: impl FnOnce(&mut dyn DockUpdateInterface) -> R,
-    ) -> Option<R> {
-        self.entry
-            .with_module(|module| module.get_dock_update_interface().map(f))
-    }
-}
-
 /// Adapt the value/ObjectID Common parking seam into the legacy GameLogic
 /// parking query. The only template input consumed by the legacy interface is
 /// the authored ProducedAtHelipad bit; defection is intentionally separate
@@ -134,7 +117,6 @@ impl Object {
         self.body.clone()
     }
 
-
     /// Iterate the module entries referenced by an interface-handle index list.
     pub(super) fn interface_entries(
         &self,
@@ -169,11 +151,6 @@ impl Object {
         self.contain = contain;
     }
 
-    /// Mark whether this object is currently transporting occupants (used by containment modules).
-    pub fn set_is_transporting(&mut self, transporting: Bool) {
-        self.is_transporting = transporting;
-    }
-
     /// Whether this object currently holds occupants.
     pub fn is_transporting(&self) -> Bool {
         self.is_transporting
@@ -181,10 +158,6 @@ impl Object {
 
     pub fn get_stealth(&self) -> Option<StealthUpdateHandle> {
         self.stealth.as_ref().map(|stealth| Arc::clone(&stealth.controller))
-    }
-
-    pub fn get_stealth_module(&self) -> Option<StealthUpdateHandle> {
-        self.get_stealth()
     }
 
     pub fn is_stealthed(&self) -> bool {
@@ -212,24 +185,7 @@ impl Object {
             .map(|identity| identity.player_index)
     }
 
-    pub(crate) fn identity_to_copy_for_disguise(
-        &self,
-    ) -> Option<crate::stealth_update::DisguiseIdentity> {
-        let player_index = self.get_controlling_player_id()? as Int;
-        self.disguise_identity().or_else(|| {
-            Some(crate::stealth_update::DisguiseIdentity {
-                template_name: self.get_template_name().to_owned(),
-                player_index,
-            })
-        })
-    }
-
     pub fn get_ai_update_interface(&self) -> Option<Arc<Mutex<dyn AIUpdateInterface>>> {
-        self.ai.clone()
-    }
-
-    /// Mutable access to AI update interface (note: Arc<Mutex<>> already provides interior mutability)
-    pub fn get_ai_update_interface_mut(&mut self) -> Option<Arc<Mutex<dyn AIUpdateInterface>>> {
         self.ai.clone()
     }
 
@@ -255,15 +211,6 @@ impl Object {
                 }
             });
         }
-    }
-
-    pub(crate) fn dock_update_handle(&self) -> Option<DockUpdateHandle> {
-        self.modules
-            .iter()
-            .find(|entry| entry.has_dock_update)
-            .map(|entry| DockUpdateHandle {
-                entry: Arc::clone(entry),
-            })
     }
 
     /// Invoke a callback with the first dock update interface found.
@@ -303,23 +250,6 @@ impl Object {
         None
     }
 
-    /// Invoke a callback with the first horde update interface found.
-    pub fn with_horde_update_interface<F, R>(&self, func: F) -> Option<R>
-    where
-        F: FnMut(&mut dyn crate::modules::HordeUpdateInterface) -> R,
-    {
-        let mut func = func;
-        for entry in &self.modules {
-            let result =
-                entry.with_module(|module| module.get_horde_update_interface().map(&mut func));
-
-            if result.is_some() {
-                return result;
-            }
-        }
-        None
-    }
-
     pub fn with_overcharge_behavior_interface<F, R>(&self, func: F) -> Option<R>
     where
         F: FnMut(
@@ -351,36 +281,6 @@ impl Object {
         None
     }
 
-    pub fn with_power_plant_update_interface<F, R>(&self, func: F) -> Option<R>
-    where
-        F: FnMut(&mut dyn PowerPlantUpdateInterface) -> R,
-    {
-        let mut func = func;
-        let mut found = None;
-        for entry in &self.modules {
-            let result = entry
-                .with_module(|module| module.get_power_plant_update_interface().map(&mut func));
-            if result.is_some() {
-                found = result;
-            }
-        }
-
-        for behavior in &self.behaviors {
-            let mut behavior = behavior.clone();
-            let result = {
-                let Ok(mut guard) = behavior.access() else {
-                    continue;
-                };
-                guard.get_power_plant_update_interface().map(&mut func)
-            };
-            if result.is_some() {
-                found = result;
-            }
-        }
-        found
-    }
-
-
     /// Extend the first authored RadarUpdate on this exact owner. Drawable
     /// publication precedes deadline/active state just as in C++ extendRadar.
     pub fn extend_radar_at(&mut self, frame: UnsignedInt) {
@@ -404,15 +304,6 @@ impl Object {
                 radar.behavior_mut().extended_at(frame);
             }
         });
-    }
-
-    /// Invoke a callback with the first exit interface found.
-    pub fn with_object_exit_interface<F, R>(&self, func: F) -> Option<R>
-    where
-        F: FnOnce(&mut dyn ExitInterface) -> R,
-    {
-        let mut exit_interface = self.get_object_exit_interface()?;
-        Some(func(exit_interface.interface_mut()))
     }
 
     /// First module entry matching the class name with the UPDATE interface
@@ -472,112 +363,12 @@ impl Object {
         Some(Arc::clone(&registration.module))
     }
 
-    /// Install an update module after construction (tests / internal harnesses).
-    #[cfg(any(test, feature = "internal"))]
-    pub fn install_update_module(
-        &mut self,
-        name: &str,
-        module: Box<dyn Module>,
-        module_data: ModuleDataHandle,
-    ) {
-        let entry = Arc::new(ModuleEntry::new(
-            AsciiString::from(name),
-            AsciiString::new(),
-            ModuleInterfaceType::UPDATE,
-            module_data,
-            module,
-        ));
-        self.modules.push(Arc::clone(&entry));
-        self.update_module_handles.push(self.modules.len() - 1);
-        self.rebuild_behavior_list();
-    }
-
-    /// Install a module with an explicit interface mask (tests / internal harnesses).
-    #[cfg(any(test, feature = "internal"))]
-    pub fn install_module_for_test(
-        &mut self,
-        name: &str,
-        module: Box<dyn Module>,
-        module_data: ModuleDataHandle,
-        mask: ModuleInterfaceType,
-    ) {
-        let entry = Arc::new(ModuleEntry::new(
-            AsciiString::from(name),
-            AsciiString::new(),
-            mask,
-            module_data,
-            module,
-        ));
-        if (mask.0 & ModuleInterfaceType::DESTROY.0) != 0 {
-            // The die list stores indices into `modules`; the entry lands at
-            // the next slot.
-            self.die_module_handles.push(self.modules.len());
-        }
-        if (mask.0 & ModuleInterfaceType::DAMAGE.0) != 0 {
-            // Damage walks get_behavior_modules(); keep the entry on `modules`.
-        }
-        self.modules.push(entry);
-        self.rebuild_behavior_list();
-    }
-
     /// Find a legacy behavior module by name (behavior list only).
     pub fn find_update_behavior(&self, module_name: &str) -> Option<BehaviorInterfaceHandle> {
         self.behaviors
             .iter()
             .find(|module| module.matches_name(module_name))
             .cloned()
-    }
-
-    /// Find a module by its NameKeyType (matches C++ Object::findModule).
-    /// This is the primary module lookup used for inter-module communication.
-    ///
-    /// # Arguments
-    /// * `key` - The NameKeyType generated from the module class name
-    ///
-    /// # Returns
-    /// The matching module entry if found, or None
-    ///
-    /// # C++ Reference
-    /// Object.cpp:2847 - Object::findModule(NameKeyType key)
-    pub fn find_module_by_name_key(&self, key: NameKeyType) -> Option<Arc<ModuleEntry>> {
-        // Search through module entries by name key. The C++-order behavior
-        // pass was a no-op here: it only matched-and-broke into this same
-        // entry search (behavior handles mirror module entries via
-        // `TemplateModuleBehavior`), so the per-behavior locks it took bought
-        // nothing.
-        for entry in &self.modules {
-            if entry.module_name_key() == key {
-                return Some(Arc::clone(entry));
-            }
-        }
-
-        None
-    }
-
-
-    /// Find a module by name string (convenience wrapper around find_module_by_name_key).
-    ///
-    /// # Arguments
-    /// * `module_name` - The module class name (e.g., "ToppleUpdate")
-    ///
-    /// # Returns
-    /// The matching module entry if found, or None
-    pub fn find_module_by_name(&self, module_name: &str) -> Option<Arc<ModuleEntry>> {
-        let key = crate::common::name_key_generate(module_name);
-        self.find_module_by_name_key(key)
-    }
-
-    pub fn with_update_behavior_downcast<T: 'static, F, R>(
-        &self,
-        module_name: &str,
-        func: F,
-    ) -> Option<R>
-    where
-        F: FnOnce(&mut T) -> R,
-    {
-        let mut behavior = self.find_update_behavior(module_name)?;
-        let mut guard = behavior.access().ok()?;
-        behavior_with_downcast::<T, _, _>(&mut *guard, func)
     }
 
     pub fn get_behavior_modules(&self) -> Vec<BehaviorInterfaceHandle> {
@@ -588,12 +379,6 @@ impl Object {
         &mut self,
     ) -> Option<&mut crate::object::helper::StatusDamageHelper> {
         self.status_damage_helper.as_deref_mut()
-    }
-
-    pub fn has_ctor_helpers(&self) -> bool {
-        self.smc_helper.is_some()
-            && self.status_damage_helper.is_some()
-            && self.subdual_damage_helper.is_some()
     }
 
     /// C++ Object.cpp:299-384 — helpers first on `m_behaviors`, then template modules.
@@ -754,28 +539,6 @@ impl Object {
         self.behaviors = behaviors;
     }
 
-
-
-    /// C++ `PartitionFilterFlammable::allow`:
-    /// the first installed `FlammableUpdate` decides whether the object can be
-    /// ignited by a neighboring fire. Without an installed entry there is no
-    /// C++ module to ask.
-    pub(crate) fn can_ignite_from_fire_spread(&self) -> bool {
-        let Some(module) = self.find_update_module("FlammableUpdate") else {
-            return false;
-        };
-        module
-            .try_with_module(|module| {
-                module
-                    .as_any_mut()
-                    .downcast_mut::<crate::contain_module_overrides::ActiveBehaviorModule<
-                        crate::object::behavior::flammable_update::FlammableUpdate,
-                    >>()
-                    .is_some_and(|module| module.behavior_mut().would_ignite())
-            })
-            .unwrap_or(false)
-    }
-
     pub fn with_spawn_behavior_full_interface<R, F>(&self, f: F) -> Option<R>
     where
         F: FnMut(&mut dyn crate::object::behavior::spawn_behavior::SpawnBehaviorInterface) -> R,
@@ -791,53 +554,6 @@ impl Object {
             }
         }
         None
-    }
-
-    pub fn with_slaved_update_interface<R, F>(&self, f: F) -> Option<R>
-    where
-        F: FnMut(&mut dyn SlavedUpdateInterface) -> R,
-    {
-        let mut f = f;
-        for entry in &self.modules {
-            let result = entry.with_module(|module| {
-                module_slaved_update_interface(module).map(&mut f)
-            });
-
-            if result.is_some() {
-                return result;
-            }
-        }
-
-        None
-    }
-    pub fn copy_module_entries(&self) -> Vec<Arc<ModuleEntry>> {
-        self.modules.clone()
-    }
-
-    pub fn enslave_first_in(
-        entries: &[Arc<ModuleEntry>],
-        master_id: ObjectID,
-    ) -> Result<bool, Box<dyn std::error::Error + Send + Sync>> {
-        for entry in entries {
-            let mut enslaved = false;
-            let mut error = None;
-            entry.with_module(|module| {
-                if let Some(slaved) = module_slaved_update_interface(module) {
-                    if let Err(err) = slaved.on_enslave(master_id) {
-                        error = Some(err);
-                    } else {
-                        enslaved = true;
-                    }
-                }
-            });
-            if let Some(err) = error {
-                return Err(err);
-            }
-            if enslaved {
-                return Ok(true);
-            }
-        }
-        Ok(false)
     }
 
     pub fn get_object_exit_interface(&self) -> Option<ExitInterfaceHandle> {
@@ -870,25 +586,12 @@ impl Object {
         None
     }
 
-    /// C++ ContainModuleInterface::getContainExitInterface. Not the production exit.
-    pub fn get_contain_exit_interface(&self) -> Option<ExitInterfaceHandle> {
-        self.contain
-            .as_ref()
-            .map(|contain| ExitInterfaceHandle::contain(Arc::clone(contain)))
-    }
-
     pub fn get_physics(&self) -> Option<PhysicsInterfaceHandle> {
         self.physics.clone()
     }
 
     pub fn set_physics(&mut self, physics: Option<impl Into<PhysicsInterfaceHandle>>) {
         self.physics = physics.map(Into::into);
-    }
-
-    /// Get mutable access to physics behavior
-    /// Returns a descriptor borrowing the canonical installed physics state.
-    pub fn get_physics_mut(&mut self) -> Option<PhysicsInterfaceHandle> {
-        self.physics.clone()
     }
 
     /// Iterate over modules that advertise a given interface mask.
@@ -911,24 +614,6 @@ impl Object {
             .cloned()
             .map(BehaviorModuleHandle::new)
             .collect()
-    }
-
-    /// Retrieve a module by its logical name.
-    pub fn module_by_name(&self, name: &AsciiString) -> Option<BehaviorModuleHandle> {
-        self.modules
-            .iter()
-            .find(|entry| entry.name() == name)
-            .cloned()
-            .map(BehaviorModuleHandle::new)
-    }
-
-    /// Retrieve a module by its tag identifier.
-    pub fn module_by_tag(&self, tag: &AsciiString) -> Option<BehaviorModuleHandle> {
-        self.modules
-            .iter()
-            .find(|entry| entry.tag() == tag)
-            .cloned()
-            .map(BehaviorModuleHandle::new)
     }
 
     /// Retrieve draw modules currently attached to the object.
@@ -958,33 +643,6 @@ impl Object {
     /// Retrieve drawable/client-update modules that advertise the CLIENT_UPDATE interface.
     pub fn client_update_modules(&self) -> Vec<DrawableModuleHandle> {
         self.drawable_modules_with_interface(ModuleInterfaceType::CLIENT_UPDATE)
-    }
-
-    // Private helper methods
-    pub(super) fn init_modules_for(
-        object: &Arc<RwLock<Self>>,
-        thing_template: &dyn ThingTemplate,
-    ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
-        Self::init_modules_preparing_ai(object, thing_template, false)
-    }
-
-    pub(super) fn init_modules_preparing_ai(
-        object: &Arc<RwLock<Self>>,
-        thing_template: &dyn ThingTemplate,
-        prepare_unit_ai: bool,
-    ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
-        Self::init_modules_preparing_ai_with_lookup(
-            object,
-            thing_template,
-            prepare_unit_ai,
-            None,
-            None,
-            None,
-            None,
-            None,
-            None,
-            None,
-        )
     }
 
     pub(super) fn init_modules_preparing_ai_with_lookup(
@@ -1333,24 +991,6 @@ impl Object {
         Ok(())
     }
 
-    /// Get garrison contain module data
-    /// C++ Reference: Object.cpp - Garrison contain module accessor
-    pub fn get_garrison_contain_module_data(
-        &self,
-    ) -> Result<Arc<crate::object::contain::garrison_contain::GarrisonContainModuleData>, String>
-    {
-        for entry in self.interface_entries(&self.contain_module_handles) {
-            if let Some(ContainModuleDataKind::Garrison(data)) =
-                ContainModuleDataKind::from_module_data(&*entry.module_data.read())
-            {
-                return Ok(Arc::new(data.clone()));
-            }
-        }
-
-        Err("GarrisonContainModuleData not found".to_string())
-    }
-
-
     /// Invoke a callback with the parking place behavior module if this object has one.
     /// C++ Reference: Object.cpp - Parking place behavior accessor
     pub fn with_parking_place_behavior<F, R>(&self, func: F) -> Option<R>
@@ -1448,20 +1088,6 @@ impl Object {
         None
     }
 
-    pub fn get_spawn_behavior_interface_public(&self) -> Option<BehaviorInterfaceHandle> {
-        for behavior in &self.behaviors {
-            let mut behavior = behavior.clone();
-            let Ok(mut guard) = behavior.access() else {
-                continue;
-            };
-            if guard.get_spawn_behavior_interface().is_some() {
-                drop(guard);
-                return Some(behavior);
-            }
-        }
-        None
-    }
-
     pub fn get_production_update_interface(&self) -> Option<BehaviorInterfaceHandle> {
         for behavior in &self.behaviors {
             let mut behavior = behavior.clone();
@@ -1490,15 +1116,6 @@ impl Object {
         None
     }
 
-    pub fn force_refresh_sub_object_upgrade_status(&mut self) {
-        for entry in self.interface_entry_snapshots(&self.upgrade_module_handles) {
-            entry.with_module(|module| {
-                if let Some(sub_obj) = subobjects_upgrade_mut(module) {
-                    sub_obj.refresh_for_object(self);
-                }
-            });
-        }
-    }
 }
 
 fn compatibility_repulsors_enabled() -> bool {

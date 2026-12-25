@@ -1004,7 +1004,6 @@ fn test_fow_system_complete_workflow() {
     assert!(!manager.is_position_visible(player_id, &unit_pos));
 }
 
-
 #[test]
 fn footprint_counts_use_owned_map_cells_and_pending_reveal_counters() {
     // A 200x200 map owns REAL_TO_INT_CEIL(5.0) = 6 cells per axis, so row 6

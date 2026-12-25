@@ -6,12 +6,6 @@ pub const PRESENTATION_FLOATING_TEXT_TIMEOUT_FRAMES: u32 = 10;
 pub const PRESENTATION_FLOATING_TEXT_MOVE_UP_SPEED: f32 = 1.0;
 /// C++ `m_floatingTextMoveVanishRate` default (alpha decay residual after timeout).
 pub const PRESENTATION_FLOATING_TEXT_VANISH_RATE: f32 = 0.1;
-/// Host residual fade window after world-anim display time (seconds) when Fades=Yes.
-///
-/// Mirrors C++ WORLD_ANIM_FADE_ON_EXPIRE ~1s window. Fail-closed: not live GPU blend.
-pub const PRESENTATION_WORLD_ANIM_FADE_WINDOW_SECONDS: f32 = 1.0;
-/// Logic FPS residual for age → seconds conversion (presentation dual-tick).
-pub const PRESENTATION_LOGIC_FPS: f32 = 30.0;
 
 /// Source residual family for frozen floating cash / caption text.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
@@ -189,19 +183,12 @@ impl PresentationWorldAnim {
         }
     }
 
-    /// Unpaused C++ UI lifetime; conversion occurs after the floating addition.
-    pub fn display_frames(&self) -> u32 {
-        (self.display_time_seconds * PRESENTATION_LOGIC_FPS) as u32
-    }
     pub fn is_active_at(&self, logic_frame: u32) -> bool {
         game_engine::common::world_animation::expiry_frame(
             self.spawn_frame,
             self.display_time_seconds,
         )
         .is_some_and(|expiry| logic_frame < expiry)
-    }
-    pub fn age_seconds_at(&self, logic_frame: u32) -> f32 {
-        logic_frame.saturating_sub(self.spawn_frame) as f32 / PRESENTATION_LOGIC_FPS
     }
     /// WORLD_ANIM_FADE_ON_EXPIRE fades during the final second, before expiry.
     pub fn fade_alpha_at(&self, logic_frame: u32) -> f32 {

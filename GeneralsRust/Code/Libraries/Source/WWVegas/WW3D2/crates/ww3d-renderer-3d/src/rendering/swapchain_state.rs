@@ -27,12 +27,6 @@ impl SwapchainFormatSet {
         Self { sdr, hdr: None }
     }
 
-    /// Attach an HDR-capable format to the set.
-    pub fn with_hdr(mut self, hdr: TextureFormat) -> Self {
-        self.hdr = Some(hdr);
-        self
-    }
-
     /// Resolve which format should be used for the current HDR toggle.
     fn resolve(&self, hdr_enabled: bool) -> Result<TextureFormat> {
         if hdr_enabled {
@@ -133,11 +127,6 @@ impl RendererSwapchainState {
         self.depth.as_ref().map(|attachment| &attachment.view)
     }
 
-    /// Return MSAA resolve target if one is allocated.
-    pub fn msaa_view(&self) -> Option<&TextureView> {
-        self.color_msaa.as_ref().map(|attachment| &attachment.view)
-    }
-
     /// Current surface dimensions.
     pub fn size(&self) -> (u32, u32) {
         (self.surface_config.width, self.surface_config.height)
@@ -151,12 +140,6 @@ impl RendererSwapchainState {
     /// Current MSAA sample count.
     pub fn msaa_samples(&self) -> u32 {
         self.msaa_samples
-    }
-
-    /// Update the tracked surface handle (used when the windowing layer recreates the surface).
-    pub fn set_surface(&mut self, surface: Option<Arc<Surface<'static>>>) -> Result<()> {
-        self.surface = surface;
-        self.configure_surface()
     }
 
     /// Update the surface size and rebuild attachments.
@@ -173,96 +156,6 @@ impl RendererSwapchainState {
         self.surface_config.height = new_size.1;
         self.configure_surface()?;
         self.recreate_attachments()
-    }
-
-    /// Toggle HDR mode and rebuild the attachments if the format changes.
-    pub fn set_hdr_enabled(&mut self, hdr_enabled: bool) -> Result<()> {
-        if self.hdr_enabled == hdr_enabled {
-            return Ok(());
-        }
-        self.surface_config.format = self.formats.resolve(hdr_enabled)?;
-        self.hdr_enabled = hdr_enabled;
-        self.configure_surface()?;
-        self.recreate_attachments()
-    }
-
-    /// Update the MSAA sample count and rebuild attachments.
-    pub fn set_msaa_samples(&mut self, samples: u32) -> Result<()> {
-        let samples = samples.max(1);
-        if self.msaa_samples == samples {
-            return Ok(());
-        }
-        self.msaa_samples = samples;
-        self.recreate_attachments()
-    }
-
-    /// Update the depth format and rebuild if the format changed.
-    pub fn set_depth_format(&mut self, format: Option<TextureFormat>) -> Result<()> {
-        if self.depth_format == format {
-            return Ok(());
-        }
-        self.depth_format = format;
-        self.recreate_attachments()
-    }
-
-    /// Helper to create a colour attachment for the current frame.
-    pub fn make_color_attachment<'a>(
-        &'a self,
-        frame_view: &'a TextureView,
-        clear_color: Option<wgpu::Color>,
-    ) -> RenderPassColorAttachment<'a> {
-        let ops = Operations {
-            load: if let Some(color) = clear_color {
-                wgpu::LoadOp::Clear(color)
-            } else {
-                wgpu::LoadOp::Load
-            },
-            store: wgpu::StoreOp::Store,
-        };
-
-        if let Some(msaa) = &self.color_msaa {
-            RenderPassColorAttachment {
-                view: &msaa.view,
-                depth_slice: None,
-                resolve_target: Some(frame_view),
-                ops,
-            }
-        } else {
-            RenderPassColorAttachment {
-                view: frame_view,
-                depth_slice: None,
-                resolve_target: None,
-                ops,
-            }
-        }
-    }
-
-    /// Helper to create a depth/stencil attachment descriptor for the current frame.
-    pub fn make_depth_attachment(
-        &self,
-        clear_depth: Option<f32>,
-        clear_stencil: Option<u32>,
-    ) -> Option<RenderPassDepthStencilAttachment<'_>> {
-        let depth = self.depth.as_ref()?;
-        let depth_ops = clear_depth.map_or(
-            Operations {
-                load: wgpu::LoadOp::Load,
-                store: wgpu::StoreOp::Store,
-            },
-            |value| Operations {
-                load: wgpu::LoadOp::Clear(value),
-                store: wgpu::StoreOp::Store,
-            },
-        );
-        let stencil_ops = clear_stencil.map(|value| Operations {
-            load: wgpu::LoadOp::Clear(value),
-            store: wgpu::StoreOp::Store,
-        });
-        Some(RenderPassDepthStencilAttachment {
-            view: &depth.view,
-            depth_ops: Some(depth_ops),
-            stencil_ops,
-        })
     }
 
     fn configure_surface(&self) -> Result<()> {
@@ -321,21 +214,3 @@ impl Default for SwapchainFormatSet {
     }
 }
 
-/// Convenience builder for creating a baseline surface configuration.
-pub fn make_surface_config(
-    size: (u32, u32),
-    format: TextureFormat,
-    present_mode: PresentMode,
-) -> SurfaceConfiguration {
-    SurfaceConfiguration {
-        usage: TextureUsages::RENDER_ATTACHMENT | TextureUsages::COPY_SRC,
-        format,
-        color_space: wgpu::SurfaceColorSpace::Auto,
-        width: size.0.max(1),
-        height: size.1.max(1),
-        present_mode,
-        alpha_mode: CompositeAlphaMode::Opaque,
-        view_formats: vec![format],
-        desired_maximum_frame_latency: 2,
-    }
-}

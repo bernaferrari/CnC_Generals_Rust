@@ -332,7 +332,6 @@ impl Default for FunctionLexicon {
     }
 }
 
-
 /// Macro for creating function table entries
 ///
 /// This helps create table entries with proper typing for function pointers.
@@ -353,60 +352,6 @@ pub type GameWinSystemFunc = fn();
 pub type GameWinInputFunc = fn();
 pub type GameWinTooltipFunc = fn();
 pub type GameWinDrawFunc = fn();
-pub type WindowLayoutInitFunc = fn();
-pub type WindowLayoutUpdateFunc = fn();
-pub type WindowLayoutShutdownFunc = fn();
-
-/// Helper functions for type-safe function retrieval
-impl FunctionLexicon {
-    /// Get a game window system function
-    pub fn game_win_system_func(&self, key: NameKeyType) -> Option<GameWinSystemFunc> {
-        self.find_function(key, TableIndex::GameWinSystem)
-            .and_then(|ptr| ptr.as_unit_fn())
-    }
-
-    /// Get a game window input function
-    pub fn game_win_input_func(&self, key: NameKeyType) -> Option<GameWinInputFunc> {
-        self.find_function(key, TableIndex::GameWinInput)
-            .and_then(|ptr| ptr.as_unit_fn())
-    }
-
-    /// Get a game window draw function (searches both device-specific and general tables)
-    pub fn game_win_draw_func(&self, key: NameKeyType) -> Option<GameWinDrawFunc> {
-        // First try device-specific draw table
-        if let Some(func) = self.find_function(key, TableIndex::GameWinDeviceDraw) {
-            return func.as_unit_fn();
-        }
-
-        // Fall back to general draw table
-        self.find_function(key, TableIndex::GameWinDraw)
-            .and_then(|ptr| ptr.as_unit_fn())
-    }
-
-    /// Get a window layout init function (searches both device-specific and general tables)
-    pub fn win_layout_init_func(&self, key: NameKeyType) -> Option<WindowLayoutInitFunc> {
-        // First try device-specific init table
-        if let Some(func) = self.find_function(key, TableIndex::WinLayoutDeviceInit) {
-            return func.as_unit_fn();
-        }
-
-        // Fall back to general init table
-        self.find_function(key, TableIndex::WinLayoutInit)
-            .and_then(|ptr| ptr.as_unit_fn())
-    }
-
-    /// Get a window layout update function
-    pub fn win_layout_update_func(&self, key: NameKeyType) -> Option<WindowLayoutUpdateFunc> {
-        self.find_function(key, TableIndex::WinLayoutUpdate)
-            .and_then(|ptr| ptr.as_unit_fn())
-    }
-
-    /// Get a window layout shutdown function
-    pub fn win_layout_shutdown_func(&self, key: NameKeyType) -> Option<WindowLayoutShutdownFunc> {
-        self.find_function(key, TableIndex::WinLayoutShutdown)
-            .and_then(|ptr| ptr.as_unit_fn())
-    }
-}
 
 #[cfg(test)]
 mod tests {

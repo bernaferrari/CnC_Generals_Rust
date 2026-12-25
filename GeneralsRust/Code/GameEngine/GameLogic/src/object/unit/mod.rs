@@ -91,33 +91,12 @@ mod identity {
         pub(crate) fn forward_command_to_flight_deck(&self, _params: &crate::ai::AiCommandParams) {}
     }
 
-    /// Extension trait for Object to provide Unit-specific functionality
-    pub trait UnitExt {
-        fn as_unit(&self) -> Option<&Unit>;
-        fn as_unit_mut(&mut self) -> Option<&mut Unit>;
-    }
 }
 
 mod registry;
 
 mod types {
     use super::*;
-
-    /// Movement states for units
-    #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-    pub enum MovementState {
-        Idle,
-        Moving,
-        TurningToFace,
-        Attacking,
-        Retreating,
-        Following,
-        Patrolling,
-        Guarding,
-        Pursuing,
-        Fleeing,
-        Backing,
-    }
 
     /// Formation positions for group movement
     #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -130,68 +109,6 @@ mod types {
         Scattered,
     }
 
-    /// Combat modes for units
-    #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-    pub enum CombatMode {
-        Aggressive,
-        Defensive,
-        HoldPosition,
-        HoldFire,
-        GuardArea,
-    }
-
-    /// Orders that can be given to units
-    #[derive(Debug, Clone)]
-    pub enum UnitOrder {
-        Stop,
-        Move {
-            destination: Coord3D,
-            use_formation: bool,
-            waypoints: Vec<Waypoint>,
-        },
-        Attack {
-            target: ObjectID,
-            pursue: bool,
-        },
-        AttackMove {
-            destination: Coord3D,
-            engage_enemies: bool,
-        },
-        Guard {
-            position: Coord3D,
-            area_radius: Real,
-        },
-        Follow {
-            target: ObjectID,
-            distance: Real,
-        },
-        Patrol {
-            waypoints: Vec<Coord3D>,
-            loop_patrol: bool,
-        },
-        Garrison {
-            building: ObjectID,
-        },
-        Ungarrison {
-            exit_position: Option<Coord3D>,
-        },
-        Capture {
-            building: ObjectID,
-        },
-        Sabotage {
-            target: ObjectID,
-        },
-        Hack {
-            target: ObjectID,
-        },
-        PickupSupplies {
-            supply_source: ObjectID,
-        },
-        Retreat {
-            safe_position: Coord3D,
-            organized: bool,
-        },
-    }
 }
 
 /// Specialized runtimes selected from one Object's authored modules.
@@ -241,8 +158,6 @@ impl UnitAIUpdate {
     ) -> Self {
         Self
     }
-
-    pub fn apply_ai_update_module_data(&mut self, _data: &AIUpdateModuleData) {}
 
     pub(crate) fn apply_factory_ai_update_module_data(&mut self, _data: &AIUpdateModuleData) {}
 
@@ -340,20 +255,6 @@ impl UnitAiStateLoan<'_, '_> {
         None
     }
 
-    pub(crate) fn move_registered_unit(
-        &mut self,
-        _pos: &Coord3D,
-    ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
-        Ok(())
-    }
-
-    pub(crate) fn execute_command_native(
-        &mut self,
-        _command: &crate::ai::AiCommandParams,
-        _native_driver: &mut crate::ai::states::AIStateMachineDriver<'_>,
-    ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
-        Ok(())
-    }
 }
 
 impl AiStateRuntime for UnitAiStateLoan<'_, '_> {
@@ -676,11 +577,9 @@ pub fn leftover_should_use_direct_path_for_line_passable_non_final_goal(
     false
 }
 
-pub use identity::{Unit, UnitExt};
-pub use registry::{
-    UnitRegistry, new_unit_registry, register_unit, unit_attack_target, unregister_unit,
-};
-pub use types::{CombatMode, FormationType, MovementState, UnitOrder};
+pub use identity::Unit;
+pub use registry::{UnitRegistry, new_unit_registry};
+pub use types::FormationType;
 
 #[cfg(test)]
 #[derive(Debug)]

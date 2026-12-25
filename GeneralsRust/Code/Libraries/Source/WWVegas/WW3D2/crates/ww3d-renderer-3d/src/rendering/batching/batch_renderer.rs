@@ -169,41 +169,6 @@ impl DynamicBatch {
         }
     }
 
-    /// Build combined buffers for visible objects
-    pub fn build_combined_buffers(&self) -> (Vec<BatchVertex>, Vec<u32>) {
-        let mut vertices = Vec::new();
-        let mut indices = Vec::new();
-
-        for i in 0..self.object_vertices.len() {
-            if !self.object_visible[i] {
-                continue;
-            }
-
-            let vertex_offset = vertices.len() as u32;
-            let transform = self.object_transforms[i];
-
-            // Transform vertices
-            for vertex in &self.object_vertices[i] {
-                let transformed_pos = transform.transform_point3(vertex.position);
-                let transformed_normal = transform.transform_vector3(vertex.normal).normalize();
-
-                vertices.push(BatchVertex {
-                    position: transformed_pos,
-                    normal: transformed_normal,
-                    uv: vertex.uv,
-                    color: vertex.color,
-                });
-            }
-
-            // Add indices with offset
-            for &index in &self.object_indices[i] {
-                indices.push(index + vertex_offset);
-            }
-        }
-
-        (vertices, indices)
-    }
-
     /// Get visible object count
     pub fn visible_count(&self) -> usize {
         self.object_visible.iter().filter(|&&v| v).count()
@@ -260,22 +225,11 @@ impl InstancedBatch {
         Some(instance_id)
     }
 
-    /// Update instance transform
-    pub fn update_instance(&mut self, instance_id: usize, transform: Mat4, color: Vec4) {
-        if instance_id < self.instances.len() {
-            self.instances[instance_id] = InstanceData { transform, color };
-        }
-    }
-
     /// Check if batch is full
     pub fn is_full(&self) -> bool {
         self.instances.len() >= self.max_instances
     }
 
-    /// Clear all instances
-    pub fn clear_instances(&mut self) {
-        self.instances.clear();
-    }
 }
 
 /// Batch renderer manager
@@ -324,63 +278,6 @@ impl BatchRenderer {
         }
 
         batch.add_object(vertices, indices, transform);
-    }
-
-    /// Add a dynamic object (can be updated)
-    pub fn add_dynamic_object(
-        &mut self,
-        material: MaterialKey,
-        vertices: Vec<BatchVertex>,
-        indices: Vec<u32>,
-        transform: Mat4,
-    ) -> (MaterialKey, usize) {
-        let batch = self
-            .dynamic_batches
-            .entry(material.clone())
-            .or_insert_with(|| DynamicBatch::new(material.clone()));
-
-        let object_id = batch.add_object(vertices, indices, transform);
-        (material, object_id)
-    }
-
-    /// Add an instanced object
-    pub fn add_instanced_object(
-        &mut self,
-        material: MaterialKey,
-        vertices: Vec<BatchVertex>,
-        indices: Vec<u32>,
-        transform: Mat4,
-        color: Vec4,
-    ) -> Option<(usize, usize)> {
-        // Find or create instanced batch
-        let batches = self.instanced_batches.entry(material.clone()).or_default();
-
-        // Try to find a batch that matches this mesh
-        // In production, would use mesh hash to find matching batches
-        for (batch_id, batch) in batches.iter_mut().enumerate() {
-            if !batch.is_full() {
-                if let Some(instance_id) = batch.add_instance(transform, color) {
-                    return Some((batch_id, instance_id));
-                }
-            }
-        }
-
-        // Create new batch
-        let mut batch =
-            InstancedBatch::new(material, vertices, indices, self.max_instances_per_batch);
-        batch.add_instance(transform, color);
-        batches.push(batch);
-        Some((batches.len() - 1, 0))
-    }
-
-    /// Get all static batches
-    pub fn get_static_batches(&self) -> impl Iterator<Item = &StaticBatch> {
-        self.static_batches.values()
-    }
-
-    /// Get all dynamic batches
-    pub fn get_dynamic_batches(&self) -> impl Iterator<Item = &DynamicBatch> {
-        self.dynamic_batches.values()
     }
 
     /// Get batch statistics

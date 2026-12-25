@@ -30,18 +30,6 @@ pub struct OwnedContainDeathPolicy {
     pub destroy_blocked: Option<bool>,
 }
 
-/// Evaluate admission against exact store-selected objects. Missing payload or
-/// payload contain falls back to the literal owner's algorithm, as in C++.
-pub fn contain_admission_with_lookup(
-    _contain: &Arc<Mutex<dyn ContainModuleInterface>>,
-    _passenger: &Object,
-    _owner: &Object,
-    _check_capacity: bool,
-    _lookup: &dyn Fn(ObjectID) -> Option<Arc<RwLock<Object>>>,
-) -> bool {
-    false
-}
-
 pub struct OwnedContainExitPath {
     pub(crate) start: Coord3D,
     pub(crate) end: Coord3D,
@@ -195,8 +183,6 @@ pub trait ContainModuleInterface: Send + Sync + std::fmt::Debug {
     fn passengers_in_turret(&self) -> bool {
         false
     }
-
-
 
     fn snapshot_load_post_process_with_world(
         &mut self,

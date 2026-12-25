@@ -359,7 +359,6 @@ impl GameLogic {
         self.host_dock_approach_queues.on_enter_reached(dock_id, docker_id);
     }
 
-
     pub(crate) fn try_claim_dock(
         &mut self,
         dock_id: ObjectId,

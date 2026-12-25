@@ -537,25 +537,18 @@ pub fn are_music_files_on_cd() -> bool {
 ///
 /// These correspond to the directory defines in the C++ FileSystem.h
 pub mod paths {
-    pub const W3D_DIR_PATH: &str = "Art/W3D/";
     pub const TGA_DIR_PATH: &str = "Art/Textures/";
     pub const TERRAIN_TGA_DIR_PATH: &str = "Art/Terrain/";
     pub const MAP_PREVIEW_DIR_PATH: &str = "%sMapPreviews/";
-    pub const USER_W3D_DIR_PATH: &str = "%sW3D/";
     pub const USER_TGA_DIR_PATH: &str = "%sTextures/";
 
     #[cfg(feature = "legacy-files")]
     pub mod legacy {
-        pub const LEGACY_W3D_DIR_PATH: &str = "../LegacyArt/W3D/";
-        pub const LEGACY_TGA_DIR_PATH: &str = "../LegacyArt/Textures/";
     }
 
     #[cfg(feature = "test-assets")]
     pub mod test {
-        pub const ROAD_DIRECTORY: &str = "../TestArt/TestRoad/";
         pub const TEST_STRING: &str = "***TESTING";
-        pub const TEST_W3D_DIR_PATH: &str = "../TestArt/";
-        pub const TEST_TGA_DIR_PATH: &str = "../TestArt/";
     }
 }
 

@@ -152,24 +152,9 @@ impl StateMachineControl {
         self.goal_object_id
     }
 
-    /// Set goal squad
-    pub fn set_goal_squad(&mut self, squad: Option<Weak<Squad>>) {
-        self.goal_squad = squad;
-    }
-
     /// Get goal squad
     pub fn get_goal_squad(&self) -> Option<Arc<Squad>> {
         self.goal_squad.as_ref()?.upgrade()
-    }
-
-    /// Set goal polygon trigger
-    pub fn set_goal_polygon(&mut self, polygon: Option<Weak<PolygonTrigger>>) {
-        self.goal_polygon = polygon;
-    }
-
-    /// Set guard mode (raw int value).
-    pub fn set_guard_mode_raw(&mut self, guard_mode: i32) {
-        self.guard_mode_raw = guard_mode;
     }
 
     /// Get guard mode (raw int value).
@@ -180,10 +165,6 @@ impl StateMachineControl {
     /// Get goal polygon trigger
     pub fn get_goal_polygon(&self) -> Option<Arc<PolygonTrigger>> {
         self.goal_polygon.as_ref()?.upgrade()
-    }
-
-    pub fn set_goal_waypoint(&mut self, waypoint: Option<WaypointId>) {
-        self.goal_waypoint = waypoint;
     }
 
     pub fn get_goal_waypoint(&self) -> Option<WaypointId> {

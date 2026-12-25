@@ -9,15 +9,6 @@ pub fn free_display_string(handle: DisplayStringHandle) {
     get_display_string_manager().free_display_string(handle);
 }
 
-
-pub fn init_display_string_manager() -> Result<(), Box<dyn std::error::Error>> {
-    get_display_string_manager().init()
-}
-
-pub fn reset_display_string_manager() -> Result<(), Box<dyn std::error::Error>> {
-    get_display_string_manager().reset()
-}
-
 pub fn update_display_string_manager() -> Result<(), Box<dyn std::error::Error>> {
     get_display_string_manager().update()
 }

@@ -468,11 +468,6 @@ impl LightPulseFXNugget {
             decay_frames: self.decrease_frames,
         }
     }
-    /// C++ LightPulseFXNugget::doFXPos / doFXObj → TheDisplay->createLightPulse.
-    /// Inner radius is always 1 (FXList.cpp:312/324).
-    fn emit_pulse_on(&self, scene: &mut DisplayLightScene, pos: &Coord3D, outer_radius: f32) {
-        let _ = create_display_light_pulse(scene, self.pulse_at(pos, outer_radius));
-    }
 }
 
 impl FXNugget for LightPulseFXNugget {

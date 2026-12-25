@@ -709,7 +709,6 @@ pub fn waypoint_link_extra_distance(path: &PathRoute, cursor: PathCursor) -> f32
     extra
 }
 
-
 /// Post-integration cursor progression when the locomotor reaches its lead.
 /// The projection advance is authoritative; if the closest projection has not
 /// moved beyond the current node, reaching the lead still counts as reaching

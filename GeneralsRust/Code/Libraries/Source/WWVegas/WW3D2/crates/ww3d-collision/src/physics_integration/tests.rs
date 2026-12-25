@@ -15,7 +15,6 @@ fn test_body(position: Vec3, rotation: Quat, shape: CollisionShape) -> RigidBody
     )
 }
 
-
 #[test]
 fn physics_worlds_allocate_independent_body_ids() {
     use std::sync::{Arc, Barrier, Mutex};

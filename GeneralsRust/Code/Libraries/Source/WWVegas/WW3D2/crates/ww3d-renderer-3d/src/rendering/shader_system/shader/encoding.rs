@@ -270,15 +270,6 @@ impl ShaderClass {
         self.bits = (self.bits & mask) | ((value as u32) << SHIFT_PRIGRADIENT);
     }
 
-    /// Get secondary gradient setting
-    pub fn get_sec_gradient(&self) -> SecGradientType {
-        let value = (self.bits >> SHIFT_SECGRADIENT) & ((1 << 1) - 1);
-        match value {
-            0 => SecGradientType::Disable,
-            _ => SecGradientType::Enable,
-        }
-    }
-
     /// Set secondary gradient setting
     pub fn set_sec_gradient(&mut self, value: SecGradientType) {
         let mask = !(((1 << 1) - 1) << SHIFT_SECGRADIENT);
@@ -615,42 +606,4 @@ impl ShaderClass {
         )
     }
 
-    /// Get detail shader for detail texture mapping
-    /// Used for adding detail textures to base materials
-    pub fn get_detail_shader() -> Self {
-        Self::create_from_components(
-            DepthCompareType::Lequal,
-            DepthMaskType::Enable,
-            ColorMaskType::Enable,
-            SrcBlendFuncType::One,
-            DstBlendFuncType::Zero,
-            FogFuncType::Disable,
-            PriGradientType::Disable,
-            SecGradientType::Disable,
-            TexturingType::Enable,
-            AlphaTestType::Disable,
-            CullModeType::Enable,
-            DetailColorFuncType::Scale,
-            DetailAlphaFuncType::Disable,
-        )
-    }
-
-    /// Get textured shader
-    pub fn get_textured_shader() -> Self {
-        Self::create_from_components(
-            DepthCompareType::Lequal,
-            DepthMaskType::Enable,
-            ColorMaskType::Enable,
-            SrcBlendFuncType::One,
-            DstBlendFuncType::Zero,
-            FogFuncType::Disable,
-            PriGradientType::Disable,
-            SecGradientType::Disable,
-            TexturingType::Enable,
-            AlphaTestType::Disable,
-            CullModeType::Enable,
-            DetailColorFuncType::Disable,
-            DetailAlphaFuncType::Disable,
-        )
-    }
 }

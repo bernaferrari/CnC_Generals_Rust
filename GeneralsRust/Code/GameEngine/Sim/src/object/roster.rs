@@ -1161,7 +1161,6 @@ impl<T: RosterEntry> ObjectRoster<T> {
     // Warehouse-crippling sparse component. Independent lifetime-owned migration
     // blocks are appended after it to reduce roster merge overlap.
 
-
     pub fn failed_retirement_reason(&self) -> Option<&str> {
         self.failed_retirement
             .as_ref()

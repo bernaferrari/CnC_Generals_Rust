@@ -270,15 +270,6 @@ fn run_key_script_alias(meta_port: Option<&ClientMetaEventPort<'_>>, script_inde
     }
 }
 
-fn local_selection_object_ids(
-    meta_port: Option<&ClientMetaEventPort<'_>>,
-    local_player_id: i32,
-) -> Vec<u32> {
-    meta_port
-        .map(|port| port.selected_objects(local_player_id))
-        .unwrap_or_default()
-}
-
 fn dump_player_object_counts(
     meta_port: Option<&ClientMetaEventPort<'_>>,
     include_all_objects: bool,

@@ -78,7 +78,7 @@ pub use query::TerrainQueryWrapper;
 
 // These geometry helpers are shared by the legacy Bridge implementation above and the
 // split behavior modules. They remain private to the terrain subsystem.
-use geometry::{path_with_map_variants, point_in_rotated_rect};
+use geometry::path_with_map_variants;
 
 /// The published world's terrain logic (C++ `TheTerrainLogic`).
 pub fn get_terrain_logic() -> Arc<RwLock<TerrainLogic>> {

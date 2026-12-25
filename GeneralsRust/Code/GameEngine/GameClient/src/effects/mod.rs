@@ -64,7 +64,6 @@ pub mod weather_complete;
 #[cfg(test)]
 mod fire_light_tests;
 
-
 /// Receiving-client ownership for legacy tracer/ray effect bookkeeping.
 ///
 /// C++ has one GameClient per running game and owns both its tracer drawables
@@ -176,10 +175,6 @@ pub use tracer_fx::{
 #[cfg(test)]
 pub use tracer_fx::lock_tracer_fx_tests;
 
-/// C++ `System.ini` GenericTracer registration (no full Object INI scan).
-pub fn ensure_generic_tracer_ini() -> bool {
-    gamelogic::helpers::TheThingFactory::ensure_system_ini_drawable_only_templates()
-}
 pub use shadow_system::{
     ShadowCaster, ShadowMapArray, ShadowMapResolution, ShadowQuality, ShadowSystem,
 };
@@ -254,15 +249,6 @@ impl EffectsQuality {
         matches!(self, EffectsQuality::High | EffectsQuality::Ultra)
     }
 
-    /// Get particle update frequency (lower = better quality, more CPU)
-    pub fn update_frequency_hz(self) -> f32 {
-        match self {
-            EffectsQuality::Low => 30.0,
-            EffectsQuality::Medium => 45.0,
-            EffectsQuality::High => 60.0,
-            EffectsQuality::Ultra => 120.0,
-        }
-    }
 }
 
 /// Effects configuration
@@ -352,17 +338,6 @@ impl EffectsStats {
             last_update: Some(Instant::now()),
             ..*self
         };
-    }
-
-    /// Get particles per second being processed
-    pub fn particles_per_second(&self) -> f64 {
-        if let Some(last_update) = self.last_update {
-            let elapsed = last_update.elapsed().as_secs_f64();
-            if elapsed > 0.0 {
-                return self.active_particles as f64 / elapsed;
-            }
-        }
-        0.0
     }
 
     /// Get total performance impact (0.0 to 1.0)
@@ -492,23 +467,6 @@ pub mod utils {
         ]
     }
 
-    /// Calculate wind effect on position
-    pub fn apply_wind_force(
-        position: Vec3,
-        wind_direction: Vec3,
-        wind_strength: f32,
-        delta_time: f32,
-    ) -> Vec3 {
-        // Add some turbulence based on position
-        let turbulence_x = (position.x * 0.1).sin() * 0.3;
-        let turbulence_y = (position.y * 0.1 + 1.0).sin() * 0.2;
-        let turbulence_z = (position.z * 0.1 + 2.0).sin() * 0.3;
-
-        let turbulence = Vec3::new(turbulence_x, turbulence_y, turbulence_z);
-        let total_wind = wind_direction * wind_strength + turbulence;
-
-        total_wind * delta_time
-    }
 }
 
 #[cfg(test)]

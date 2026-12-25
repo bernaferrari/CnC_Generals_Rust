@@ -154,15 +154,6 @@ impl SoundEffectsTable {
         Some(format!("Data/Audio/Sounds/{pick}.wav"))
     }
 
-    pub fn resolve_sound_path_from_ini_path(
-        &self,
-        event_type: &str,
-        ini_path: &Path,
-        random: &mut game_engine::common::random_value::RandomState,
-    ) -> Option<String> {
-        let _ = ini_path;
-        self.resolve_sound_path(event_type, random)
-    }
 }
 
 /// Read through this application's already-mounted C++ `TheFileSystem` equivalent.

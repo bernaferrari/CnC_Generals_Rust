@@ -105,20 +105,6 @@ impl DynamicMeshModel {
         &mut self.vertices
     }
 
-    /// Get normal array
-    pub fn get_normal_array(&mut self) -> &mut [Vec3] {
-        &mut self.normals
-    }
-
-    /// Get color array for a specific index
-    pub fn get_color_array(&mut self, color_array_index: usize) -> Option<&mut [u32]> {
-        if color_array_index < MAX_COLOR_ARRAYS {
-            Some(&mut self.colors[color_array_index])
-        } else {
-            None
-        }
-    }
-
     /// Get UV array for a specific index
     pub fn get_uv_array(&mut self, uv_array_index: usize) -> Option<&mut [Vec2]> {
         self.uv_coords
@@ -431,14 +417,6 @@ impl DynamicMeshClass {
     /// End triangle fan
     pub fn end_tri_fan(&mut self) {
         self.tri_vertex_count = 0;
-    }
-
-    /// Move a vertex to a new location
-    pub fn move_vertex(&mut self, index: usize, x: f32, y: f32, z: f32) {
-        if index < self.vert_count {
-            self.model.vertices[index] = Vec3::new(x, y, z);
-            self.model.bounds_dirty = true;
-        }
     }
 
     /// Get vertex location

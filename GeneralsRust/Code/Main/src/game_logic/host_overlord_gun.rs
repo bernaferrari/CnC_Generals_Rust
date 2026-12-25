@@ -39,7 +39,6 @@ pub const TANK_OVERLORD_TANK_GUN: &str = "Tank_OverlordTankGun";
 /// Retail Upgrade_ChinaUraniumShells (WeaponBonusUpgrade → PLAYER_UPGRADE).
 pub const UPGRADE_CHINA_URANIUM_SHELLS: &str = "Upgrade_ChinaUraniumShells";
 pub const UPGRADE_CHINA_NUCLEAR_TANKS: &str = "Upgrade_ChinaNuclearTanks";
-pub const NUCLEAR_TANK_DEATH_WEAPON: &str = "NuclearTankDeathWeapon";
 
 /// Retail PrimaryDamage base.
 pub const OVERLORD_PRIMARY_DAMAGE: f32 = 80.0;

@@ -35,20 +35,8 @@ impl Player {
         PlayerMoneyMut::with_locality(self, locality)
     }
 
-    /// C++ Player::getSupplyBoxValue hook. Today it returns the global base value,
-    /// but callers should go through Player so later economy modifiers stay local.
-    pub fn get_supply_box_value(&self) -> UnsignedInt {
-        global_data::read_safe()
-            .map(|data| data.base_value_per_supply_box.max(0) as UnsignedInt)
-            .unwrap_or(0)
-    }
-
     pub fn get_energy(&self) -> &PlayerEnergy {
         &self.energy
-    }
-
-    pub fn get_energy_mut(&mut self) -> &mut PlayerEnergy {
-        &mut self.energy
     }
 
     /// Called when power brown-out state changes for this player
@@ -307,32 +295,9 @@ impl Player {
         result
     }
 
-    /// Power management
-    pub fn add_power_bonus(&mut self, obj: ObjectID) {
-        self.energy.add_power_bonus(obj);
-        let _ = self.on_power_brown_out_change(!self.energy.has_sufficient_power());
-    }
-
-    pub fn remove_power_bonus(&mut self, obj: ObjectID) {
-        self.energy.remove_power_bonus(obj);
-        let _ = self.on_power_brown_out_change(!self.energy.has_sufficient_power());
-    }
-
     /// Adjust power production/consumption (matches C++ Energy::adjustPower).
     pub fn adjust_power(&mut self, power_delta: Int, adding: Bool) {
         self.energy.adjust_power(power_delta, adding);
-        let _ = self.on_power_brown_out_change(!self.energy.has_sufficient_power());
-    }
-
-    /// New object influences the power grid (matches C++ Energy::objectEnteringInfluence).
-    pub fn object_entering_influence(&mut self, obj: &Object) {
-        self.energy.object_entering_influence(obj);
-        let _ = self.on_power_brown_out_change(!self.energy.has_sufficient_power());
-    }
-
-    /// Object no longer influences the power grid (matches C++ Energy::objectLeavingInfluence).
-    pub fn object_leaving_influence(&mut self, obj: &Object) {
-        self.energy.object_leaving_influence(obj);
         let _ = self.on_power_brown_out_change(!self.energy.has_sufficient_power());
     }
 
@@ -418,11 +383,6 @@ impl Player {
         self.is_player_dead = defeated;
     }
 
-    /// C++ Player::setPlayerDead — same latch as setDefeated.
-    pub fn set_player_dead(&mut self, dead: Bool) {
-        self.is_player_dead = dead;
-    }
-
     pub fn is_player_active(&self) -> Bool {
         !self.is_player_dead && !self.is_observer
     }
@@ -433,10 +393,6 @@ impl Player {
 
     pub fn get_list_in_score_screen(&self) -> Bool {
         self.list_in_score_screen
-    }
-
-    pub fn set_list_in_score_screen(&mut self, value: Bool) {
-        self.list_in_score_screen = value;
     }
 
     /// Score keeping
@@ -511,20 +467,8 @@ impl Player {
         self.science_purchase_points
     }
 
-    pub fn set_skill_points_modifier(&mut self, modifier: Real) {
-        self.skill_points_modifier = modifier;
-    }
-
     pub fn get_rank_level(&self) -> Int {
         self.rank_level
-    }
-
-    pub fn get_general_name(&self) -> &String {
-        &self.general_name
-    }
-
-    pub fn set_general_name(&mut self, name: String) {
-        self.general_name = name;
     }
 
     /// Set rank level, returns true if rank actually changed.
@@ -561,13 +505,6 @@ impl Player {
     /// Delegates to science_management module for full implementation
     pub fn grant_science(&mut self, science: ScienceType) -> Bool {
         self.grant_science_impl(science)
-    }
-
-    /// Attempt to purchase a science
-    ///
-    /// Delegates to science_management module for full implementation
-    pub fn attempt_to_purchase_science(&mut self, science: ScienceType) -> Bool {
-        self.attempt_to_purchase_science_impl(science)
     }
 
     /// Check if player can purchase a science
@@ -607,10 +544,6 @@ impl Player {
         self.can_build_units = can_build;
     }
 
-    pub fn get_can_build_base(&self) -> Bool {
-        self.can_build_base
-    }
-
     pub fn set_can_build_base(&mut self, can_build: Bool) {
         self.can_build_base = can_build;
     }
@@ -619,43 +552,4 @@ impl Player {
         self.radar_count
     }
 
-    pub fn get_disable_proof_radar_count(&self) -> Int {
-        self.disable_proof_radar_count
-    }
-
-    pub fn is_radar_disabled(&self) -> Bool {
-        self.radar_disabled
-    }
-    pub fn restore_radar_state(&mut self, radar: Int, proof: Int, disabled: Bool) {
-        self.radar_count = radar;
-        self.disable_proof_radar_count = proof;
-        self.radar_disabled = disabled;
-    }
-
-    pub fn kind_of_production_change_entries(&self) -> Vec<(KindOfMaskType, Real, u32)> {
-        self.kind_of_percent_production_change_list
-            .iter()
-            .map(|entry| (entry.kind_of, entry.percent, entry.refs))
-            .collect()
-    }
-
-    /// Enable/disable all owned objects of a specific template type.
-    /// Matches C++ Player::setObjectsEnabled.
-    pub fn set_objects_enabled(&mut self, template_type_to_affect: &str, enable: Bool) {
-        let object_ids = self.owned_objects.clone();
-        for object_id in object_ids {
-            let Some(object_arc) = TheGameLogic::find_object_by_id(object_id) else {
-                continue;
-            };
-            let Ok(mut object_guard) = object_arc.write() else {
-                continue;
-            };
-            if object_guard.get_template().get_name().as_str() == template_type_to_affect {
-                object_guard.set_script_status(
-                    crate::object::ObjectScriptStatusBit::ScriptDisabled,
-                    !enable,
-                );
-            }
-        }
-    }
 }

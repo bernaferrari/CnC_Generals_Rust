@@ -110,18 +110,6 @@ impl ScriptEngine {
         log::info!("End game timer started");
     }
 
-    /// Start the one-frame quick-victory timer.
-    pub fn start_quick_end_game_timer(&self) {
-        self.runtime.frame_mut().mission_timers.start_quick_end_game();
-        log::info!("Quick end game timer started");
-    }
-
-    /// Start the local-defeat close-window timer.
-    pub fn start_close_window_timer(&self) {
-        self.runtime.frame_mut().mission_timers.start_close_window();
-        log::info!("Close window timer started");
-    }
-
     /// C++ ScriptActions::closeWindows ScriptActions.cpp:156-163.
     pub fn close_windows(&self, suppress_new_windows: bool) {
         self.runtime
@@ -129,46 +117,9 @@ impl ScriptEngine {
             .close_windows(suppress_new_windows);
     }
 
-    /// Receiving counterpart of closeWindows; update tracking before callbacks,
-    /// release the engine inner loan, then destroy at the original action slot.
-    pub fn close_windows_with_driver(
-        &self,
-        suppress_new_windows: bool,
-        driver: &mut dyn ScriptExecutionDriver,
-    ) -> GameLogicResult<()> {
-        self.runtime.presentation().record_window_close(suppress_new_windows);
-        self.destroy_recorded_window_with_driver(driver)
-    }
-
-    pub(crate) fn destroy_recorded_window_with_driver(
-        &self,
-        driver: &mut dyn ScriptExecutionDriver,
-    ) -> GameLogicResult<()> {
-        if let Some(result) = driver.destroy_win_lose_window() {
-            return result;
-        }
-        self.destroy_standalone_win_lose_window()
-    }
-
     fn destroy_standalone_win_lose_window(&self) -> GameLogicResult<()> {
         if let Some(handler) = self.action_handler() {
             self.with_active(|| handler.destroy_win_lose_window())
-        } else {
-            Err(crate::GameLogicError::Configuration(
-                "script window destruction requires receiving UI or an explicit headless driver"
-                    .into(),
-            ))
-        }
-    }
-    pub fn close_game_windows_with_driver(
-        &self,
-        driver: &mut dyn ScriptExecutionDriver,
-    ) -> GameLogicResult<()> {
-        if let Some(result) = driver.close_game_windows() {
-            return result;
-        }
-        if let Some(handler) = self.action_handler() {
-            handler.close_game_windows()
         } else {
             Err(crate::GameLogicError::Configuration(
                 "script window destruction requires receiving UI or an explicit headless driver"
@@ -192,41 +143,8 @@ impl ScriptEngine {
         }
     }
 
-    pub fn create_win_lose_window_with_driver(
-        &self,
-        layout_filename: &str,
-        driver: &mut dyn ScriptExecutionDriver,
-    ) -> GameLogicResult<()> {
-        if !self.runtime.presentation().record_window_open(layout_filename) {
-            return Ok(());
-        }
-        self.create_recorded_window_with_driver(layout_filename, driver)
-    }
-
-    pub(crate) fn create_recorded_window_with_driver(
-        &self,
-        layout_filename: &str,
-        driver: &mut dyn ScriptExecutionDriver,
-    ) -> GameLogicResult<()> {
-        if let Some(result) = driver.create_win_lose_window(layout_filename) {
-            return result;
-        }
-        if let Some(handler) = self.action_handler() {
-            handler.create_win_lose_window(layout_filename)
-        } else {
-            Err(crate::GameLogicError::Configuration(
-                "script window creation requires receiving UI or an explicit headless driver"
-                    .into(),
-            ))
-        }
-    }
-
     pub fn current_win_lose_window(&self) -> Option<String> {
         self.runtime.presentation().win_lose_window()
-    }
-
-    pub fn is_suppress_new_windows(&self) -> bool {
-        self.runtime.presentation().suppresses_new_windows()
     }
 
     /// Set whether the multiplayer local defeat window has been shown.
@@ -247,21 +165,6 @@ impl ScriptEngine {
     /// Live campaign victory flag last set by doVictory/doDefeat.
     pub fn is_campaign_victorious(&self) -> bool {
         self.runtime.presentation().campaign_victorious()
-    }
-
-    /// C++ ScriptEngine::getQualifiedTriggerAreaByName (ScriptEngine.cpp:5888-5926).
-    pub fn get_qualified_trigger_area_by_name(
-        &self,
-        area_name: &str,
-    ) -> Option<crate::polygon_trigger::PolygonTrigger> {
-        qualify_trigger_area_name(area_name, self.get_current_player_name().as_deref()).and_then(
-            |resolved| {
-                crate::terrain::get_terrain_logic()
-                    .read()
-                    .ok()
-                    .and_then(|terrain| terrain.get_trigger_area_by_name(&resolved).cloned())
-            },
-        )
     }
 
     /// Check if game is ending
@@ -386,10 +289,6 @@ impl ScriptEngine {
         self.runtime.frame().objects_should_receive_difficulty_bonus
     }
 
-    pub fn set_choose_victim_always_uses_normal(&self, enable: bool) {
-        self.runtime.frame_mut().choose_victim_always_uses_normal = enable;
-    }
-
     pub fn get_choose_victim_always_uses_normal(&self) -> bool {
         self.runtime.frame().choose_victim_always_uses_normal
     }
@@ -419,98 +318,10 @@ impl ScriptEngine {
         self.runtime.sequential().has_team(team_id)
     }
 
-    pub fn remove_all_sequential_scripts_for_team(&self, team_id: TeamID) {
-        self.runtime.remove_team_sequences(team_id);
-    }
-
-    pub fn set_sequential_timer_for_team(&mut self, team_id: TeamID, frames: i32) {
-        self.runtime.sequential().wait_for_team(team_id, frames);
-    }
-
     /// Signal UI interaction
     pub fn signal_ui_interact(&self, hook_name: &str) {
         self.runtime.frame_mut().ui_interactions.push(hook_name.to_string());
         log::debug!("UI interaction: {}", hook_name);
-    }
-
-    /// C++ `evaluateFlag` walks `m_uiInteractions` after the stored flag miss.
-    /// `signalUIInteract` pulses the hook name true for one `ScriptEngine::update`.
-    pub fn has_ui_interaction(&self, hook_name: &str) -> bool {
-        self.runtime.frame().ui_interactions.iter().any(|name| name == hook_name)
-    }
-
-    pub fn create_named_map_reveal(
-        &self,
-        reveal_name: &str,
-        waypoint_name: &str,
-        radius: f32,
-        player_name: &str,
-    ) {
-        self.runtime.register_named_reveal(reveal_name, waypoint_name, radius, player_name);
-    }
-
-    pub fn undo_named_map_reveal(&self, reveal_name: &str) {
-        if let Some(reveal) = self.runtime.named_reveal(reveal_name) {
-            self.apply_named_reveal_in_core(NamedRevealOperation::Undo, &reveal);
-        }
-    }
-
-    pub(crate) fn deliver_named_reveal(
-        &self,
-        operation: NamedRevealOperation,
-        reveal: &NamedReveal,
-        driver: &mut dyn ScriptExecutionDriver,
-    ) -> GameLogicResult<()> {
-        if let Some(result) = driver.named_map_visibility(
-            operation,
-            reveal,
-            self.get_current_player_name().as_deref(),
-        ) {
-            return result;
-        }
-        self.apply_named_reveal_in_core(operation, reveal);
-        Ok(())
-    }
-
-    fn apply_named_reveal_in_core(&self, operation: NamedRevealOperation, reveal: &NamedReveal) {
-        let Some(world) = self.owner_world.upgrade() else {
-            return;
-        };
-        let position = world.terrain().read().ok().and_then(|terrain| {
-            terrain
-                .waypoints()
-                .by_name(reveal.waypoint_name.as_str())
-                .map(|waypoint| *waypoint.get_location())
-        });
-        let Some(position) = position else {
-            return;
-        };
-        let Ok(mut names) = world.common().name_key_namespace.lock() else {
-            return;
-        };
-        let key = names.name_to_key(&reveal.player_name);
-        drop(names);
-        let Ok(players) = self.players.read() else {
-            return;
-        };
-        let mask = players.iter().find_map(|player| {
-            let player = player.read().ok()?;
-            (player.get_player_name_key() == key).then(|| player.get_player_mask().bits())
-        });
-        let Some(mask) = mask else {
-            return;
-        };
-        drop(players);
-        if let Ok(mut shroud) = world.shroud().lock() {
-            match operation {
-                NamedRevealOperation::Reveal => shroud.do_shroud_reveal(&position, reveal.radius_to_reveal, mask),
-                NamedRevealOperation::Undo => shroud.undo_shroud_reveal(&position, reveal.radius_to_reveal, mask),
-            }
-        }
-    }
-
-    pub fn remove_named_map_reveal(&self, reveal_name: &str) {
-        self.runtime.remove_named_reveal(reveal_name);
     }
 
     pub fn snapshot_named_reveals(&self) -> Vec<(String, String, f32, String)> {
@@ -529,18 +340,6 @@ impl ScriptEngine {
         direction: Option<crate::common::Coord3D>,
     ) {
         self.runtime.set_topple_direction(object_name, direction);
-    }
-
-    /// Adjust a topple direction based on script overrides.
-    /// Matches C++ ScriptEngine::adjustToppleDirection.
-    pub fn adjust_topple_direction(
-        &self,
-        object: &crate::object::Object,
-        direction: &mut crate::common::Coord3D,
-    ) {
-        if let Some(override_direction) = self.topple_direction_for_name(object.get_name().as_str()) {
-            *direction = override_direction;
-        }
     }
 
     /// Name-keyed lookup for live host `begin_structure_topple`.
@@ -606,38 +405,6 @@ impl ScriptEngine {
         self.clear_destroyed_object_references(object_id);
     }
 
-    pub(crate) fn notify_of_object_destruction_owned(
-        &mut self,
-        object_id: ObjectID,
-        names: &mut crate::scripting::events::NamedObjectTrackerState,
-    ) {
-        if names.name(object_id).is_some_and(|name| !name.is_empty()) {
-            names.remove(object_id);
-        }
-        self.clear_destroyed_object_references(object_id);
-    }
-
-    /// ScriptConditions.cpp1945: first observation records, a previous-frame
-    /// nonempty→empty edge remains visible to every query in the current frame.
-    pub fn observe_receiving_transport_empty(
-        &self,
-        object: ObjectID,
-        frame: u32,
-        count: usize,
-    ) -> bool {
-        self.try_observe_receiving_transport_empty(object, frame, count)
-            .expect("transport history cannot be observed while engine state is borrowed")
-    }
-
-    pub(crate) fn try_observe_receiving_transport_empty(
-        &self,
-        object: ObjectID,
-        frame: u32,
-        count: usize,
-    ) -> Option<bool> {
-        self.runtime.try_observe_transport_empty(object, frame, count)
-    }
-
     fn clear_destroyed_object_references(&self, object_id: ObjectID) {
         self.runtime.clear_destroyed_object(object_id);
     }
@@ -661,12 +428,6 @@ impl ScriptEngine {
             .frame_mut()
             .variables
             .clear_team_flags(Self::MAX_PLAYER_COUNT);
-    }
-
-    // PARITY_NOTE: C++ ScriptEngine::didUnitExist
-    pub fn did_unit_exist(&self, unit_name: &str) -> bool {
-        let tracker = get_named_object_tracker();
-        tracker.did_object_exist(unit_name).unwrap_or(false)
     }
 
     /// C++ ScriptEngine::runScript, using this interpreter's team and clock.
@@ -703,19 +464,6 @@ impl ScriptEngine {
         );
     }
 
-    // PARITY_NOTE: C++ ScriptEngine::runObjectScript
-    pub fn run_object_script(&mut self, script_name: &str, object_id: ObjectID) {
-        if script_name.is_empty() || script_name == "<none>" {
-            return;
-        }
-        let _ = self.run_object_script_with_driver(
-            script_name,
-            object_id,
-            ScriptContext::at_frame(self.owning_logic_frame()),
-            &mut CanonicalScriptExecutionDriver,
-        );
-    }
-
     /// Run an attached object's subroutine against the explicit driving owner.
     /// Calling-object identity remains visible across immediate nested effects.
     pub fn run_object_script_with_driver(
@@ -745,30 +493,6 @@ impl ScriptEngine {
     // PARITY_NOTE: C++ ScriptEngine::removeSequentialScript (empty body in C++)
 
     // PARITY_NOTE: C++ ScriptEngine::getStats
-
-    // PARITY_NOTE: C++ ScriptEngine::addObjectToCache
-    pub fn add_object_to_cache(&mut self, object_id: ObjectID) {
-        // Wave 348: empty dual-world → no-op.
-        if dual_world_registry_unavailable() {
-            return;
-        }
-
-        let Some(name) = OBJECT_REGISTRY
-            .with_object(object_id, |obj| {
-                let name = obj.get_name();
-                if name.is_empty() {
-                    None
-                } else {
-                    Some(name.to_string())
-                }
-            })
-            .flatten()
-        else {
-            return;
-        };
-        let tracker = get_named_object_tracker();
-        let _ = tracker.register_named_object(name, object_id);
-    }
 
     // PARITY_NOTE: C++ ScriptEngine::removeObjectFromCache
 

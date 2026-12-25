@@ -185,11 +185,6 @@ impl DisabledTypesManager {
         self.enabled && self.disabled_objects.contains_key(name)
     }
 
-    /// Get disable information for an object
-    pub fn get_disable_info(&self, name: &AsciiString) -> Option<&DisableInfo> {
-        self.disabled_objects.get(name)
-    }
-
     /// Check if a type of object is disabled
     pub fn is_type_disabled(&self, object_type: DisableableType, name: &AsciiString) -> bool {
         if !self.enabled {
@@ -200,23 +195,6 @@ impl DisabledTypesManager {
             .get(&object_type)
             .map(|set| set.contains(name))
             .unwrap_or(false)
-    }
-
-    /// Get all disabled objects of a specific type
-    pub fn get_disabled_objects_by_type(&self, object_type: DisableableType) -> Vec<&DisableInfo> {
-        if let Some(names) = self.disabled_by_type.get(&object_type) {
-            names
-                .iter()
-                .filter_map(|name| self.disabled_objects.get(name))
-                .collect()
-        } else {
-            Vec::new()
-        }
-    }
-
-    /// Get all disabled objects
-    pub fn get_all_disabled_objects(&self) -> Vec<&DisableInfo> {
-        self.disabled_objects.values().collect()
     }
 
     /// Get count of disabled objects
@@ -349,27 +327,6 @@ pub struct DisabledTypesStatistics {
     pub total_disabled: usize,
     pub by_type: HashMap<DisableableType, usize>,
     pub by_reason: HashMap<String, usize>,
-}
-
-impl DisabledTypesStatistics {
-    pub fn format_report(&self) -> String {
-        let mut report = String::new();
-
-        report.push_str(&format!("Disabled Objects Report\n"));
-        report.push_str(&format!("Total Disabled: {}\n\n", self.total_disabled));
-
-        report.push_str("By Type:\n");
-        for (object_type, count) in &self.by_type {
-            report.push_str(&format!("  {}: {}\n", object_type.as_str(), count));
-        }
-
-        report.push_str("\nBy Reason:\n");
-        for (reason, count) in &self.by_reason {
-            report.push_str(&format!("  {}: {}\n", reason, count));
-        }
-
-        report
-    }
 }
 
 /// C++ startup entrypoint (`initDisabledMasks`).

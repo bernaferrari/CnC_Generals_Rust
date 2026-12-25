@@ -289,11 +289,6 @@ impl GameWindow {
         (x, y)
     }
 
-    /// Get window region
-    pub fn get_region(&self) -> WindowRegion {
-        self.region
-    }
-
     /// Set cursor position within window
     pub fn set_cursor_position(&mut self, x: i32, y: i32) -> WindowResult<()> {
         self.set_cursor_position_from_draw(x, y);
@@ -603,17 +598,6 @@ impl GameWindow {
         } else {
             self.inst_data.state &= !WindowState::HILITED;
         }
-    }
-
-    /// Set draw offset for images
-    pub fn set_draw_offset(&mut self, x: i32, y: i32) {
-        self.inst_data.image_offset.x = x;
-        self.inst_data.image_offset.y = y;
-    }
-
-    /// Get draw offset
-    pub fn get_draw_offset(&self) -> (i32, i32) {
-        (self.inst_data.image_offset.x, self.inst_data.image_offset.y)
     }
 
     /// Set enabled image for draw data at index
@@ -1176,25 +1160,6 @@ impl GameWindow {
         false
     }
 
-    /// Check if a window is this window or any descendant.
-    pub fn contains_descendant(&self, window: &GameWindow) -> bool {
-        if std::ptr::eq(self, window) {
-            return true;
-        }
-        for child_rc in &self.children {
-            let child = child_rc.borrow();
-            if child.contains_descendant(window) {
-                return true;
-            }
-        }
-        false
-    }
-
-    /// Get first child window
-    pub fn get_first_child(&self) -> Option<Rc<RefCell<GameWindow>>> {
-        self.children.first().cloned()
-    }
-
     /// Get the decorated name from the instance data.
     pub fn get_name(&self) -> &str {
         &self.inst_data.decorated_name
@@ -1508,56 +1473,6 @@ impl GameWindow {
         }
     }
 
-    pub(crate) fn set_combobox_editable(&mut self, editable: bool) {
-        if let Some(WindowWidget::ComboBox(combo)) = self.widget.as_mut() {
-            combo.set_editable(editable);
-        }
-        let Some(links) = self.combobox_links else {
-            return;
-        };
-        let Some(edit_box) = self.find_child_by_id(links.edit_box) else {
-            return;
-        };
-        if editable {
-            let _ = edit_box.borrow_mut().clear_status(WindowStatus::NO_INPUT);
-        } else {
-            let _ = edit_box.borrow_mut().set_status(WindowStatus::NO_INPUT);
-        }
-    }
-
-    pub(crate) fn set_combobox_validation_flags(
-        &mut self,
-        ascii_only: Option<bool>,
-        letters_and_numbers: Option<bool>,
-    ) {
-        let mut ascii = false;
-        let mut alnum = false;
-        if let Some(WindowWidget::ComboBox(combo)) = self.widget.as_mut() {
-            if let Some(value) = ascii_only {
-                combo.set_ascii_only(value);
-            }
-            if let Some(value) = letters_and_numbers {
-                combo.set_letters_and_numbers(value);
-            }
-            ascii = combo.ascii_only();
-            alnum = combo.letters_and_numbers();
-        }
-        let mode = if alnum {
-            ValidationMode::AlphanumericOnly
-        } else if ascii {
-            ValidationMode::AsciiOnly
-        } else {
-            ValidationMode::None
-        };
-        if let Some(links) = self.combobox_links {
-            if let Some(edit_box) = self.find_child_by_id(links.edit_box) {
-                if let Some(WindowWidget::TextEntry(entry)) = edit_box.borrow_mut().widget_mut() {
-                    entry.set_validation(mode);
-                }
-            }
-        }
-    }
-
     pub(crate) fn handle_combobox_list_selection(
         &mut self,
         links: ComboBoxLinks,
@@ -1634,20 +1549,6 @@ impl GameWindow {
         };
 
         checkbox.set_checked(checked);
-        self.sync_state_from_widget();
-        self.notify_owner_gadget_selected(effects);
-        WindowMsgHandled::Handled
-    }
-
-    pub fn gadget_check_box_toggle(
-        &mut self,
-        effects: &mut crate::gui::game_window::WindowEventEffects<'_>,
-    ) -> WindowMsgHandled {
-        let Some(WindowWidget::CheckBox(checkbox)) = self.widget.as_mut() else {
-            return WindowMsgHandled::Ignored;
-        };
-
-        checkbox.toggle();
         self.sync_state_from_widget();
         self.notify_owner_gadget_selected(effects);
         WindowMsgHandled::Handled
@@ -2204,7 +2105,6 @@ mod mutable_callback_borrow_tests {
         assert_eq!(window.get_user_data::<Vec<u32>>().unwrap(), &[1, 2, 3]);
     }
 }
-
 
 impl GameWindow {
     /// Test helper: stack-owned WindowEventEffects for system messages.

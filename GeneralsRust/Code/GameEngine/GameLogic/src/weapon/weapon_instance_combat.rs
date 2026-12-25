@@ -8,14 +8,6 @@ use super::helpers::ObjectId;
 use super::masks_enums::{WeaponBonus, WeaponError};
 use super::weapon_instance::Weapon;
 
-/// Source values read once at the firing boundary, before draw callbacks.
-pub(crate) struct SourceFireFx {
-    pub veterancy: crate::common::VeterancyLevel,
-    pub stealth_suppressed: bool,
-    pub drawable: Option<Arc<RwLock<crate::object::drawable::Drawable>>>,
-    pub pose: Option<crate::object::draw::draw_module::WeaponFireFxSource>,
-}
-
 impl Weapon {
     pub(crate) fn deal_damage_internal(
         &mut self,
@@ -40,16 +32,4 @@ impl Weapon {
         Ok(())
     }
 
-    pub(crate) fn source_fire_fx(
-        &self,
-        _source_obj_id: ObjectId,
-        _borrowed_source: Option<&crate::object::Object>,
-    ) -> SourceFireFx {
-        SourceFireFx {
-            veterancy: crate::common::VeterancyLevel::Regular,
-            stealth_suppressed: false,
-            drawable: None,
-            pose: None,
-        }
-    }
 }

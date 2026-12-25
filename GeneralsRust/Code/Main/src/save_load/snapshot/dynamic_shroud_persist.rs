@@ -19,7 +19,6 @@ use glam::Vec3;
 use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
 
-
 /// World-owned radar, spy satellite, and spy drone shroud state.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
 pub struct DynamicShroudRegistrySnapshot {

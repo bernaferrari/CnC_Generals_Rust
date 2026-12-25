@@ -1122,12 +1122,6 @@ impl MeshBuilderClass {
         }
     }
 
-    /// Set polygon ordering channel
-    pub fn set_polygon_ordering_channel(&mut self, pass: usize, stage: usize) {
-        self.poly_order_pass = pass.min(MAX_PASSES - 1);
-        self.poly_order_stage = stage.min(MAX_STAGES - 1);
-    }
-
     /// Get pass count
     pub fn get_pass_count(&self) -> usize {
         self.pass_count
@@ -1157,38 +1151,6 @@ impl MeshBuilderClass {
         self.verts
             .get(index)
             .ok_or_else(|| format!("Vertex index {} out of bounds", index))
-    }
-
-    /// Get face at index
-    pub fn get_face(&self, index: usize) -> Result<&FaceClass, String> {
-        if self.state != BuilderState::MeshProcessed {
-            return Err("Mesh not yet processed".to_string());
-        }
-        if index >= self.face_count {
-            return Err(format!("Face index {} out of bounds", index));
-        }
-        Ok(&self.faces[index])
-    }
-
-    /// Get mutable vertex at index
-    pub fn get_vertex_mut(&mut self, index: usize) -> Result<&mut VertClass, String> {
-        if self.state != BuilderState::MeshProcessed {
-            return Err("Mesh not yet processed".to_string());
-        }
-        self.verts
-            .get_mut(index)
-            .ok_or_else(|| format!("Vertex index {} out of bounds", index))
-    }
-
-    /// Get mutable face at index
-    pub fn get_face_mut(&mut self, index: usize) -> Result<&mut FaceClass, String> {
-        if self.state != BuilderState::MeshProcessed {
-            return Err("Mesh not yet processed".to_string());
-        }
-        if index >= self.face_count {
-            return Err(format!("Face index {} out of bounds", index));
-        }
-        Ok(&mut self.faces[index])
     }
 
     /// Compute bounding box
@@ -1289,17 +1251,6 @@ impl MeshBuilderClass {
         Ok((center, radius))
     }
 
-    /// Get mesh statistics
-    pub fn get_mesh_stats(&self) -> Result<&MeshStats, String> {
-        if self.state != BuilderState::MeshProcessed {
-            return Err("Mesh not yet processed".to_string());
-        }
-        Ok(&self.stats)
-    }
-
-    pub fn set_world_info(&mut self, world_info: Option<Box<dyn WorldInfo + Send + Sync>>) {
-        self.world_info = world_info;
-    }
 }
 
 #[cfg(test)]

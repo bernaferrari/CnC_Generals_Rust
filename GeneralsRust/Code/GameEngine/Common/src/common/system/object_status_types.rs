@@ -230,11 +230,6 @@ impl ObjectStatusMaskType {
         self.contains(Self::from_status(status))
     }
 
-    /// Test if any of the flags in the given mask are set
-    pub fn test_any(&self, mask: ObjectStatusMaskType) -> bool {
-        self.intersects(mask)
-    }
-
     /// Test set and clear flags
     pub fn test_set_and_clear(
         &self,
@@ -254,60 +249,7 @@ impl ObjectStatusMaskType {
         *self = ObjectStatusMaskType::all();
     }
 
-    /// Flip all bits
-    pub fn flip_all(&mut self) {
-        *self = self.complement();
-    }
 }
-
-/// String names for object status bits (for debugging/serialization)
-pub const OBJECT_STATUS_BIT_NAMES: &[&str] = &[
-    "NONE",
-    "DESTROYED",
-    "CAN_ATTACK",
-    "UNDER_CONSTRUCTION",
-    "UNSELECTABLE",
-    "NO_COLLISIONS",
-    "NO_ATTACK",
-    "AIRBORNE_TARGET",
-    "PARACHUTING",
-    "REPULSOR",
-    "HIJACKED",
-    "AFLAME",
-    "BURNED",
-    "WET",
-    "IS_FIRING_WEAPON",
-    "IS_BRAKING",
-    "STEALTHED",
-    "DETECTED",
-    "CAN_STEALTH",
-    "SOLD",
-    "UNDERGOING_REPAIR",
-    "RECONSTRUCTING",
-    "MASKED",
-    "IS_ATTACKING",
-    "USING_ABILITY",
-    "IS_AIMING_WEAPON",
-    "NO_ATTACK_FROM_AI",
-    "IGNORING_STEALTH",
-    "IS_CARBOMB",
-    "DECK_HEIGHT_OFFSET",
-    "STATUS_RIDER1",
-    "STATUS_RIDER2",
-    "STATUS_RIDER3",
-    "STATUS_RIDER4",
-    "STATUS_RIDER5",
-    "STATUS_RIDER6",
-    "STATUS_RIDER7",
-    "STATUS_RIDER8",
-    "FAERIE_FIRE",
-    "KILLING_SELF",
-    "REASSIGN_PARKING",
-    "BOOBY_TRAPPED",
-    "IMMOBILE",
-    "DISGUISED",
-    "DEPLOYED",
-];
 
 /// Object status mask with all bits clear.
 pub const OBJECT_STATUS_MASK_NONE: ObjectStatusMaskType = ObjectStatusMaskType::empty();
@@ -326,56 +268,9 @@ pub fn make_object_status_mask2(
     ObjectStatusMaskType::from_status(status1) | ObjectStatusMaskType::from_status(status2)
 }
 
-/// Create a mask with three statuses
-pub fn make_object_status_mask3(
-    status1: ObjectStatusTypes,
-    status2: ObjectStatusTypes,
-    status3: ObjectStatusTypes,
-) -> ObjectStatusMaskType {
-    ObjectStatusMaskType::from_status(status1)
-        | ObjectStatusMaskType::from_status(status2)
-        | ObjectStatusMaskType::from_status(status3)
-}
-
-/// Create a mask with four statuses
-pub fn make_object_status_mask4(
-    status1: ObjectStatusTypes,
-    status2: ObjectStatusTypes,
-    status3: ObjectStatusTypes,
-    status4: ObjectStatusTypes,
-) -> ObjectStatusMaskType {
-    ObjectStatusMaskType::from_status(status1)
-        | ObjectStatusMaskType::from_status(status2)
-        | ObjectStatusMaskType::from_status(status3)
-        | ObjectStatusMaskType::from_status(status4)
-}
-
-/// Create a mask with five statuses
-pub fn make_object_status_mask5(
-    status1: ObjectStatusTypes,
-    status2: ObjectStatusTypes,
-    status3: ObjectStatusTypes,
-    status4: ObjectStatusTypes,
-    status5: ObjectStatusTypes,
-) -> ObjectStatusMaskType {
-    ObjectStatusMaskType::from_status(status1)
-        | ObjectStatusMaskType::from_status(status2)
-        | ObjectStatusMaskType::from_status(status3)
-        | ObjectStatusMaskType::from_status(status4)
-        | ObjectStatusMaskType::from_status(status5)
-}
-
 /// Test if a specific status is set in the mask
 pub fn test_object_status_mask(mask: &ObjectStatusMaskType, status: ObjectStatusTypes) -> bool {
     mask.test_status(status)
-}
-
-/// Test if any of the flags in the given mask are set
-pub fn test_object_status_mask_any(
-    mask: &ObjectStatusMaskType,
-    test_mask: &ObjectStatusMaskType,
-) -> bool {
-    mask.test_any(*test_mask)
 }
 
 #[cfg(test)]
@@ -569,15 +464,6 @@ mod tests {
     }
 }
 
-/// Test set and clear flags
-pub fn test_object_status_mask_multi(
-    mask: &ObjectStatusMaskType,
-    must_be_set: &ObjectStatusMaskType,
-    must_be_clear: &ObjectStatusMaskType,
-) -> bool {
-    mask.test_set_and_clear(*must_be_set, *must_be_clear)
-}
-
 /// Check if any status bits are set
 pub fn object_status_mask_any_set(mask: &ObjectStatusMaskType) -> bool {
     !mask.is_empty()
@@ -588,12 +474,3 @@ pub fn clear_object_status_mask(mask: &mut ObjectStatusMaskType) {
     mask.clear_all();
 }
 
-/// Set all status bits
-pub fn set_all_object_status_mask_bits(mask: &mut ObjectStatusMaskType) {
-    mask.set_all();
-}
-
-/// Flip all status bits
-pub fn flip_object_status_mask(mask: &mut ObjectStatusMaskType) {
-    mask.flip_all();
-}

@@ -566,12 +566,6 @@ impl ControlBar {
         };
     }
 
-    fn update_observer_portrait(
-        &mut self,
-        receiving_manager: &mut crate::gui::window_manager::WindowManager,
-    ) -> Result<(), Box<dyn std::error::Error>> {
-        self.update_observer_portrait_preserving_target(None, receiving_manager)
-    }
     fn update_observer_portrait_preserving_target(
         &mut self,
         native_roster: Option<&super::control_bar_observer::NativeObserverRoster>,
@@ -1080,12 +1074,6 @@ impl ControlBar {
         if inventory_synced {
             return;
         }
-    }
-
-    /// Wave 1031: host/presentation OCL timer residual (ControlBar OclTimer context).
-    /// Wave 1033: host/presentation sold residual (ControlBar clear path).
-    pub fn sync_sold_from_presentation(&mut self, sold: bool) {
-        self.presentation_sold = sold;
     }
 
     pub fn sync_ocl_timer_from_presentation(

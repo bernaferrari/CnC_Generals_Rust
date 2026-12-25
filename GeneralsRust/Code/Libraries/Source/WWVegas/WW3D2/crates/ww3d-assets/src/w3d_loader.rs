@@ -110,34 +110,9 @@ impl W3DModel {
         self.meshes.iter().map(|m| m.triangles.len()).sum()
     }
 
-    /// Find a mesh by name
-    pub fn find_mesh(&self, name: &str) -> Option<&W3DMesh> {
-        self.meshes.iter().find(|m| m.header.mesh_name == name)
-    }
-
     /// Find a hierarchy by name
     pub fn find_hierarchy(&self, name: &str) -> Option<&W3DHierarchy> {
         self.hierarchies.iter().find(|h| h.header.name == name)
-    }
-
-    /// Find an animation by name
-    pub fn find_animation(&self, name: &str) -> Option<&W3DAnimation> {
-        self.animations.iter().find(|a| a.header.name == name)
-    }
-
-    /// Find an HLOD definition by name
-    pub fn find_hlod(&self, name: &str) -> Option<&HlodPrototype> {
-        self.hlods.iter().find(|h| h.name == name)
-    }
-
-    /// Find an HModel definition by name
-    pub fn find_hmodel(&self, name: &str) -> Option<&HModelPrototype> {
-        self.hmodels.iter().find(|h| h.name == name)
-    }
-
-    /// Check if this model has skinning data
-    pub fn has_skinning(&self) -> bool {
-        self.meshes.iter().any(|m| !m.vertex_influences.is_empty())
     }
 
     /// Check if this model has animations
@@ -288,55 +263,6 @@ impl W3DLoader {
         Ok(model)
     }
 
-    /// Parse W3D chunk format data
-    ///
-    /// Low-level function for parsing a specific chunk type. Most users should
-    /// use `load()` or `load_from_bytes()` instead.
-    ///
-    /// # Arguments
-    /// * `data` - Raw chunk data
-    /// * `chunk_type` - Expected chunk type ID
-    ///
-    /// # Returns
-    /// Parsed chunk data as a generic enum
-    ///
-    /// # C++ Reference
-    /// This is equivalent to the ChunkLoadClass::Open_Chunk() pattern used
-    /// throughout the C++ codebase (chunkio.cpp:412-433)
-    pub fn parse_chunk(data: &[u8], chunk_type: u32) -> W3DResult<W3DChunk> {
-        let cursor = Cursor::new(data);
-        let mut reader = ChunkReader::new(cursor);
-
-        if !reader.open_chunk().map_err(chunk_error_to_w3d)? {
-            return Err(W3DError::InvalidParameter("No chunk found".to_string()));
-        }
-
-        let actual_type = reader.current_chunk_id().map_err(chunk_error_to_w3d)?;
-        if actual_type != chunk_type {
-            return Err(W3DError::InvalidParameter(format!(
-                "Expected chunk type 0x{:08X}, got 0x{:08X}",
-                chunk_type, actual_type
-            )));
-        }
-
-        match W3DChunkType::from_u32(chunk_type) {
-            Some(W3DChunkType::Mesh) => Ok(W3DChunk::Mesh(
-                MeshLoader::load_mesh(&mut reader).map_err(chunk_error_to_w3d)?,
-            )),
-            Some(W3DChunkType::Hierarchy) => Ok(W3DChunk::Hierarchy(
-                HierarchyLoader::load_hierarchy(&mut reader).map_err(chunk_error_to_w3d)?,
-            )),
-            Some(W3DChunkType::Animation) | Some(W3DChunkType::CompressedAnimation) => {
-                Ok(W3DChunk::Animation(
-                    AnimationLoader::load_animation(&mut reader).map_err(chunk_error_to_w3d)?,
-                ))
-            }
-            _ => Err(W3DError::InvalidParameter(format!(
-                "Unsupported chunk type: 0x{:08X}",
-                chunk_type
-            ))),
-        }
-    }
 }
 
 impl Default for W3DLoader {

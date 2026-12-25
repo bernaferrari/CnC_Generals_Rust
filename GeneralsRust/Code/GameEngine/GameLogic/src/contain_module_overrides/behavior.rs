@@ -420,7 +420,6 @@ pub(super) fn special_ability_update_module_factory(
     ))
 }
 
-
 pub(super) fn missile_ai_update_data_factory(ini: Option<&mut INI>) -> Box<dyn ModuleData> {
     let mut data = MissileAIUpdateModuleData::default();
     if let Some(ini) = ini {

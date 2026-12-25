@@ -146,24 +146,6 @@ impl SelectionState {
         }
     }
 
-    /// Convenience: select a single object (replace).
-    pub fn select_single(&mut self, id: u32) {
-        self.apply(vec![id], SelectionType::Replace);
-    }
-
-    /// Convenience: add a single object to the selection.
-    pub fn add_single(&mut self, id: u32) {
-        if !self.set.contains(&id) {
-            self.set.insert(id);
-            self.objects.push(id);
-        }
-    }
-
-    /// Convenience: remove a single object from the selection.
-    pub fn remove_single(&mut self, id: u32) {
-        self.apply(vec![id], SelectionType::Remove);
-    }
-
     /// Extend the selection, deduplicating.
     fn extend(&mut self, ids: Vec<u32>) {
         for id in ids {
@@ -201,13 +183,6 @@ impl SelectionState {
             if !group.contains(&id) {
                 group.push(id);
             }
-        }
-    }
-
-    /// Remove a control group assignment.
-    pub fn remove_control_group(&mut self, index: usize) {
-        if index < 10 {
-            self.control_groups[index].clear();
         }
     }
 
@@ -379,11 +354,6 @@ impl SelectionManager {
     /// Access the selection state for a player (mutable).
     pub fn state_mut(&mut self, player: i32) -> Option<&mut SelectionState> {
         self.states.get_mut(player as usize)
-    }
-
-    /// Access the drag box for a player.
-    pub fn drag_box(&self, player: i32) -> Option<&DragBox> {
-        self.drag_boxes.get(player as usize)
     }
 
     /// Access the drag box for a player (mutable).

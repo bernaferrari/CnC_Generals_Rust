@@ -45,14 +45,6 @@ pub fn shrouded_positional_event_is_blocked(
     !position_is_clear
 }
 
-// Shroud status enumeration
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub enum CellShroud {
-    Clear,
-    Fogged,
-    Shrouded,
-}
-
 pub trait AudioShroudResolver: Send + Sync {
     fn is_position_visible_to_local_player(&self, position: &Coord3D) -> Bool;
 }
@@ -182,16 +174,6 @@ impl SoundManagerImpl {
         self.view_radius = view_radius;
     }
 
-    /// Set the camera audible distance
-    pub fn set_camera_audible_distance(&mut self, audible_distance: Real) {
-        self.camera_audible_distance = audible_distance;
-    }
-
-    /// Get the camera audible distance
-    pub fn get_camera_audible_distance(&self) -> Real {
-        self.camera_audible_distance
-    }
-
     /// Notify that a 2D sample has started playing
     pub fn notify_of_2d_sample_start(&mut self) {
         self.num_playing_2d_samples += 1;
@@ -224,16 +206,6 @@ impl SoundManagerImpl {
     /// Get the number of available 3D sample slots
     pub fn get_available_3d_samples(&self) -> Int {
         (self.num_3d_samples as Int) - (self.num_playing_3d_samples as Int)
-    }
-
-    /// Get filename for playing from an audio event
-    pub fn get_filename_for_play_from_audio_event(
-        &self,
-        event_to_get_from: &AudioEventRts,
-    ) -> AsciiString {
-        event_to_get_from
-            .resolve_filename()
-            .unwrap_or_else(|| event_to_get_from.get_event_name().to_string())
     }
 
     /// Determine if a sound can be played now based on various criteria
@@ -387,27 +359,6 @@ impl SoundManagerImpl {
         }
     }
 
-    /// Check if we can kill lower priority sounds to make room
-    fn can_kill_lower_priority(&self, event: &AudioEventRts) -> Bool {
-        let event_priority = event.get_audio_priority();
-        for sound in &self.playing_sounds {
-            if sound.priority < event_priority {
-                return true;
-            }
-        }
-        false
-    }
-
-    fn can_interrupt_existing(&self, event: &AudioEventRts) -> Bool {
-        let event_name = event.get_event_name();
-        for sound in &self.playing_sounds {
-            if sound.event_name == event_name {
-                return true;
-            }
-        }
-        false
-    }
-
     /// Remove completed sounds from our tracking list
     fn cleanup_completed_sounds(&mut self) {
         let mut completed_2d = 0u32;
@@ -458,61 +409,11 @@ impl SoundManagerImpl {
         self.playing_sounds.push(active_sound);
     }
 
-    /// Remove a sound from our tracking list
-    fn untrack_sound(&mut self, handle: AudioHandle) {
-        let mut removed_2d = 0u32;
-        let mut removed_3d = 0u32;
-        self.playing_sounds.retain(|sound| {
-            let keep = sound.handle != handle;
-            if !keep {
-                if sound.is_3d {
-                    removed_3d += 1;
-                } else {
-                    removed_2d += 1;
-                }
-            }
-            keep
-        });
-
-        self.num_playing_2d_samples = self.num_playing_2d_samples.saturating_sub(removed_2d);
-        self.num_playing_3d_samples = self.num_playing_3d_samples.saturating_sub(removed_3d);
-    }
-
-    /// Get the number of sounds currently playing
-    pub fn get_playing_sound_count(&self) -> usize {
-        self.playing_sounds.len()
-    }
-
-    /// Get information about currently playing sounds
-    pub fn get_playing_sounds(&self) -> &[ActiveSound] {
-        &self.playing_sounds
-    }
-
     /// Stop all sounds
     pub fn stop_all_sounds(&mut self) {
         self.playing_sounds.clear();
         self.num_playing_2d_samples = 0;
         self.num_playing_3d_samples = 0;
-    }
-
-    /// Stop sounds by name
-    pub fn stop_sounds_by_name(&mut self, sound_name: &str) {
-        let mut removed_2d = 0u32;
-        let mut removed_3d = 0u32;
-        self.playing_sounds.retain(|sound| {
-            let keep = sound.event_name != sound_name;
-            if !keep {
-                if sound.is_3d {
-                    removed_3d += 1;
-                } else {
-                    removed_2d += 1;
-                }
-            }
-            keep
-        });
-
-        self.num_playing_2d_samples = self.num_playing_2d_samples.saturating_sub(removed_2d);
-        self.num_playing_3d_samples = self.num_playing_3d_samples.saturating_sub(removed_3d);
     }
 
     /// Get sample configuration from audio hardware

@@ -47,62 +47,7 @@ impl ScriptExecutionDriver for CanonicalScriptExecutionDriver {
 }
 
 /// C++ Scripts.h skirmish trigger names.
-pub(crate) use generals_sim::scripting::{
-    ENEMY_INNER_PERIMETER, ENEMY_OUTER_PERIMETER, INNER_PERIMETER, MY_INNER_PERIMETER,
-    MY_OUTER_PERIMETER, OUTER_PERIMETER,
-};
-
-/// C++ ScriptEngine::getQualifiedTriggerAreaByName rewrite (ScriptEngine.cpp:5888-5916).
-pub(crate) fn qualify_trigger_area_name(
-    area_name: &str,
-    current_player_name: Option<&str>,
-) -> Option<String> {
-    let Some(player_name) = current_player_name else {
-        return generals_sim::scripting::qualify_trigger_area_without_player(area_name)
-            .map(str::to_owned);
-    };
-
-    if area_name == MY_INNER_PERIMETER || area_name == MY_OUTER_PERIMETER {
-        let __player_list_arc = crate::player::player_list();
-            let ndx = __player_list_arc.read()
-            .ok()
-            .and_then(|list| list.find_player_by_name(player_name))
-            .and_then(|player| {
-                player
-                    .read()
-                    .ok()
-                    .map(|guard| guard.get_mp_start_index() + 1)
-            })?;
-        if area_name == MY_INNER_PERIMETER {
-            return Some(format!("{INNER_PERIMETER}{ndx}"));
-        }
-        return Some(format!("{OUTER_PERIMETER}{ndx}"));
-    }
-
-    if area_name == ENEMY_INNER_PERIMETER || area_name == ENEMY_OUTER_PERIMETER {
-        let mut mp_ndx = -1;
-        let player_list = crate::player::player_list();
-        if let Ok(list) = player_list.read() {
-            if let Some(player) = list.find_player_by_name(player_name) {
-                if let Ok(guard) = player.read() {
-                    if let Some(enemy_index) = guard.get_current_enemy_player_index() {
-                        if let Some(enemy) = list.get_player(enemy_index) {
-                            if let Ok(enemy_guard) = enemy.read() {
-                                mp_ndx = enemy_guard.get_mp_start_index() + 1;
-                            }
-                        }
-                    }
-                }
-            }
-        }
-        if area_name == ENEMY_INNER_PERIMETER {
-            return Some(format!("{INNER_PERIMETER}{mp_ndx}"));
-        }
-        return Some(format!("{OUTER_PERIMETER}{mp_ndx}"));
-    }
-
-    Some(area_name.to_string())
-}
+pub(crate) use generals_sim::scripting::{ENEMY_INNER_PERIMETER, ENEMY_OUTER_PERIMETER, MY_INNER_PERIMETER, MY_OUTER_PERIMETER};
 
 /// Legacy gameplay and Xfer adapter for the receiving scripting runtime.
 pub struct ScriptEngine {
@@ -150,9 +95,6 @@ impl ScriptEngine {
         &mut self.runtime
     }
 
-    pub(crate) fn standalone_named_object_id(&self, name: &str) -> Option<ObjectID> {
-        self.named_objects.get_object_id(name).ok().flatten()
-    }
 }
 
 /// Exclusive handle to the process-global script engine.
@@ -399,41 +341,6 @@ pub fn get_named_object_tracker() -> Arc<NamedObjectTracker> {
             .scripts()
             .named_objects(),
     )
-}
-
-/// Transfer a script-visible object name to another object (C++ ScriptEngine::transferObjectName).
-pub fn transfer_object_name(
-    from_name: &AsciiString,
-    to_object_id: ObjectID,
-) -> GameLogicResult<()> {
-    // Wave 348: empty dual-world → Ok(()).
-    if dual_world_registry_unavailable() {
-        return Ok(());
-    }
-
-    OBJECT_REGISTRY
-        .with_object_mut(to_object_id, |object| {
-            transfer_object_name_to_object(from_name, object)
-        })
-        .ok_or(GameLogicError::InvalidObject(to_object_id))?
-}
-
-/// C++ transfers the name through its existing destination pointer. Callers
-/// already holding that object must not resolve and lock it again by ID.
-pub(crate) fn transfer_object_name_to_object(
-    from_name: &AsciiString,
-    destination: &mut crate::object::Object,
-) -> GameLogicResult<()> {
-    if from_name.is_empty() {
-        return Ok(());
-    }
-    let tracker = get_named_object_tracker();
-    if let Ok(Some(old_id)) = tracker.get_object_id(from_name.as_str()) {
-        let _ = tracker.unregister_object(old_id);
-    }
-    destination.set_name(from_name.clone());
-    tracker.register_named_object(from_name.to_string(), destination.get_id())?;
-    Ok(())
 }
 
 /// The published world's trigger-area tracker.

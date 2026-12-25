@@ -3386,7 +3386,6 @@ fn a10_transport_pose_uses_the_receiving_world_after_id_collision() {
         "world-local actor IDs intentionally collide"
     );
 
-
     let launch = receiving
         .host_object(receiving_jet)
         .expect("receiving transport")

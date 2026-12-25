@@ -277,27 +277,6 @@ impl MusicSystem {
     // Mood control
     // -----------------------------------------------------------------------
 
-    /// Change the music mood and crossfade to a track from the new mood's
-    /// playlist.
-    pub fn set_mood(&mut self, mood: MusicMood, engine: &mut AudioEngine) {
-        if self.mood == mood {
-            return;
-        }
-        self.mood = mood;
-        self.current_track_index = 0;
-
-        // Start crossfade.
-        if self.current_handle != 0 && self.playing {
-            self.fading_handle = self.current_handle;
-            self.current_handle = 0;
-            self.crossfade_state = CrossfadeState::Fading;
-            self.crossfade_start = Some(Instant::now());
-        }
-
-        // Start new track.
-        self.play(engine);
-    }
-
     /// Get the current mood.
     pub fn mood(&self) -> MusicMood {
         self.mood
@@ -307,11 +286,6 @@ impl MusicSystem {
     // Volume
     // -----------------------------------------------------------------------
 
-    /// Set the crossfade duration.
-    pub fn set_crossfade_duration(&mut self, seconds: f64) {
-        self.crossfade_duration = Duration::from_secs_f64(seconds.max(0.5));
-    }
-
     // -----------------------------------------------------------------------
     // Queries
     // -----------------------------------------------------------------------
@@ -319,11 +293,6 @@ impl MusicSystem {
     /// Whether music is currently playing.
     pub fn is_playing(&self) -> bool {
         self.playing
-    }
-
-    /// Whether a specific track has completed playback.
-    pub fn has_track_completed(&self, track_name: &str, number_of_times: u32) -> bool {
-        self.play_counts.get(track_name).copied().unwrap_or(0) >= number_of_times
     }
 
     /// Get the name of the currently playing track.
@@ -347,11 +316,6 @@ impl MusicSystem {
     /// Whether music is enabled.
     pub fn is_enabled(&self) -> bool {
         self.enabled
-    }
-
-    /// Enable or disable shuffle mode.
-    pub fn set_shuffle(&mut self, shuffle: bool) {
-        self.shuffle = shuffle;
     }
 
     /// Update the music system (call every frame).

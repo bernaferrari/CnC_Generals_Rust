@@ -744,24 +744,6 @@ impl TerrainVisualImpl {
             .is_some_and(|gpu| !gpu.pending_inputs.as_ref().unwrap_or(&gpu.inputs).is_empty())
     }
 
-    pub fn retain_projected_unit_shadow_casters(
-        &mut self,
-        mut transform: impl FnMut(u32) -> Option<Mat4>,
-    ) {
-        self.resolve_projected_unit_shadow_casters(|shadow| {
-            Some((transform(shadow.object_id)?, shadow.size))
-        });
-    }
-
-    pub fn resolve_projected_unit_shadow_casters(
-        &mut self,
-        mut resolve: impl FnMut(&ProjectedUnitShadow) -> Option<(Mat4, Vec2)>,
-    ) {
-        self.resolve_posed_shadow_casters(|shadow, _| {
-            resolve(shadow).map(|(world, size)| (world, size, None))
-        });
-    }
-
     pub fn resolve_posed_shadow_casters(
         &mut self,
         mut resolve: impl FnMut(&mut ProjectedUnitShadow, bool) -> Option<(Mat4, Vec2, Option<[Vec3; 4]>)>,

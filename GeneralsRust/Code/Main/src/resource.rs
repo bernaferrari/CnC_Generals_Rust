@@ -24,15 +24,6 @@ pub const IDB_LOAD_SCREEN: u32 = 103;
 /// Next available resource value (for use by resource editors)
 pub const APS_NEXT_RESOURCE_VALUE: u32 = 106;
 
-/// Next available command value (for use by resource editors)
-pub const APS_NEXT_COMMAND_VALUE: u32 = 40001;
-
-/// Next available control value (for use by resource editors)
-pub const APS_NEXT_CONTROL_VALUE: u32 = 1000;
-
-/// Next available symbol value (for use by resource editors)
-pub const APS_NEXT_SYMED_VALUE: u32 = 101;
-
 /// Resource types enumeration
 #[repr(u32)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -192,22 +183,6 @@ impl AssetManager {
         info!("Loaded asset: {} ({} bytes)", name, cached_asset.data.len());
 
         Ok(cached_asset)
-    }
-
-    /// Check if asset exists
-    pub fn asset_exists(&self, name: &str) -> bool {
-        let cache_key = name.to_lowercase();
-
-        // Check cache first
-        {
-            let state = self.state.read();
-            if state.cache.contains_key(&cache_key) {
-                return true;
-            }
-        }
-
-        // Check filesystem
-        self.find_asset_file(name).is_ok()
     }
 
     /// Preload assets
@@ -530,44 +505,6 @@ pub mod windows_resource_manager {
         }
     }
 
-    /// Load resource data directly
-    pub fn load_resource_data(
-        resource_type: ResourceType,
-        resource_id: u32,
-    ) -> Result<Vec<u8>> {
-        match (resource_type, resource_id) {
-            (ResourceType::Icon, IDI_APPLICATION_ICON) => {
-                // Try to load from asset system first
-                if let Some(manager) = get_asset_manager() {
-                    if let Ok(asset) = manager.load_asset("Generals.ico") {
-                        return Ok(asset.data.clone());
-                    }
-                }
-                if let Some(bytes) = read_resource_bytes(&["Generals.ico", "generals.ico"]) {
-                    return Ok(bytes);
-                }
-                Err(anyhow!("Icon resource not found"))
-            }
-            (ResourceType::Bitmap, IDB_LOAD_SCREEN) => {
-                // Try to load from asset system
-                if let Some(manager) = get_asset_manager() {
-                    if let Ok(asset) = manager.load_asset("Install_Final.bmp") {
-                        return Ok(asset.data.clone());
-                    }
-                }
-                if let Some(bytes) = read_resource_bytes(&[
-                    "Install_Final.bmp",
-                    "install_final.bmp",
-                    "LoadScreen.bmp",
-                    "loadscreen.bmp",
-                ]) {
-                    return Ok(bytes);
-                }
-                Err(anyhow!("Bitmap resource not found"))
-            }
-            _ => Err(anyhow!("Unsupported resource type or ID")),
-        }
-    }
 }
 
 #[cfg(test)]

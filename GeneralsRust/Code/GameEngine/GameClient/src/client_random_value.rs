@@ -22,15 +22,6 @@ pub enum DistributionType {
     HighBias = 5,
 }
 
-pub const DISTRIBUTION_TYPE_NAMES: [&str; 6] = [
-    "CONSTANT",
-    "UNIFORM",
-    "GAUSSIAN",
-    "TRIANGULAR",
-    "LOW_BIAS",
-    "HIGH_BIAS",
-];
-
 impl DistributionType {
     fn to_common(self) -> CommonDistribution {
         match self {

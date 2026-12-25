@@ -262,12 +262,6 @@ pub fn class_id_for_type<T: 'static>(&self) -> Option<u32> {
     tables.by_type.get(&type_id).copied()
 }
 
-/// Returns the `TypeId` associated with a class identifier, if one is known.
-pub fn type_id_from_class(&self, id: u32) -> Option<TypeId> {
-    let tables = lock_or_recover(&self.tables);
-    tables.by_id.get(&id).and_then(|record| record.type_id)
-}
-
 /// Convenience helper to check whether a class identifier has been registered.
 pub fn is_class_registered(&self, id: u32) -> bool {
     let tables = lock_or_recover(&self.tables);

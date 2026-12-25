@@ -166,23 +166,6 @@ impl LiveCascadeShadowMap {
         }
     }
 
-    pub fn bind_group_entries(&self) -> [wgpu::BindGroupEntry<'_>; 3] {
-        [
-            wgpu::BindGroupEntry {
-                binding: 2,
-                resource: self.uniform_buffer.as_entire_binding(),
-            },
-            wgpu::BindGroupEntry {
-                binding: 3,
-                resource: wgpu::BindingResource::TextureView(&self.view),
-            },
-            wgpu::BindGroupEntry {
-                binding: 4,
-                resource: wgpu::BindingResource::Sampler(&self.sampler),
-            },
-        ]
-    }
-
     pub fn is_enabled(&self) -> bool {
         self.uniform.params[3] >= 0.5
     }

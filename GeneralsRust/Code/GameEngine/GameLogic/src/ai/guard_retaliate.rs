@@ -22,9 +22,6 @@ pub struct GuardRetaliateExitConditions {
 }
 
 pub mod guard_retaliate_exit_conditions {
-    pub const ATTACK_EXIT_IF_OUTSIDE_RADIUS: u32 = 0x01;
-    pub const ATTACK_EXIT_IF_EXPIRED_DURATION: u32 = 0x02;
-    pub const ATTACK_EXIT_IF_NO_UNIT_FOUND: u32 = 0x04;
 }
 
 impl GuardRetaliateExitConditions {
@@ -36,10 +33,7 @@ impl GuardRetaliateExitConditions {
         false
     }
 
-    pub fn set_conditions(&mut self, _conditions: u32) {}
     pub fn set_center(&mut self, _center: Coord3D) {}
-    pub fn set_radius_sqr(&mut self, _radius_sqr: f32) {}
-    pub fn set_attack_give_up_frame(&mut self, _frame: u32) {}
 }
 
 impl AttackExitConditionsInterface for GuardRetaliateExitConditions {
@@ -66,30 +60,7 @@ impl AIGuardRetaliateMachine {
         false
     }
 
-    pub fn get_position_to_guard(&self) -> &Coord3D {
-        &self.position_to_guard
-    }
-
-    pub fn set_target_position_to_guard(&mut self, pos: &Coord3D) {
-        self.position_to_guard = *pos;
-    }
-
-    pub fn set_nemesis_id(&mut self, id: ObjectID) {
-        self.nemesis_to_attack = id;
-    }
-
-    pub fn get_nemesis_id(&self) -> ObjectID {
-        self.nemesis_to_attack
-    }
-
     pub fn init_default_state(&mut self) -> StateReturnType {
-        StateReturnType::Failure
-    }
-
-    pub(crate) fn init_default_state_with_ai(
-        &mut self,
-        _ai: &mut dyn crate::modules::ai_state_runtime::AiStateRuntime,
-    ) -> StateReturnType {
         StateReturnType::Failure
     }
 
@@ -97,22 +68,8 @@ impl AIGuardRetaliateMachine {
         StateReturnType::Failure
     }
 
-    pub(crate) fn set_state_with_ai(
-        &mut self,
-        _state: GuardRetaliateStateType,
-        _ai: &mut dyn crate::modules::ai_state_runtime::AiStateRuntime,
-    ) -> StateReturnType {
-        StateReturnType::Failure
-    }
-
     pub fn halt(&mut self) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
         Ok(())
-    }
-
-    pub(crate) fn finish_with_ai(
-        &mut self,
-        _ai: &mut dyn crate::modules::ai_state_runtime::AiStateRuntime,
-    ) {
     }
 
     pub fn is_in_attack_state(&self) -> bool {

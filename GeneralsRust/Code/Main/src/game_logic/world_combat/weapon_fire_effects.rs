@@ -8,7 +8,6 @@ struct AcceptedSelfDamagePose {
     generation: u64,
 }
 
-
 impl GameLogic {
     #[cfg(test)]
     /// Finish one prepared shot synchronously, after releasing its Object loan.
@@ -462,7 +461,6 @@ End
         );
     }
 }
-
 
 #[cfg(test)]
 mod ye145_source_generation_tests {

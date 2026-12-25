@@ -153,8 +153,6 @@ pub struct ProductionPrerequisite {
     prereq_sciences: Vec<ScienceType>,
 }
 
-
-
 impl ProductionPrerequisite {
     /// Create a new ProductionPrerequisite
     ///
@@ -211,7 +209,6 @@ impl ProductionPrerequisite {
         Ok(())
     }
 
-
     /// Get all possible build facility templates (for OR requirements)
     ///
     /// Returns templates that could satisfy the first group of OR'd prerequisites
@@ -244,8 +241,6 @@ impl ProductionPrerequisite {
         // C++ line 100: Return the count
         templates
     }
-
-
 
     /// Check whether prerequisites are satisfied using runtime-provided science and object-count
     /// hooks. This lets GameLogic evaluate the same data without downcasting to Common::Player.
@@ -376,7 +371,6 @@ impl ProductionPrerequisite {
         self.prereq_sciences.push(science);
     }
 
-
     /// Get all unit prerequisites
     pub fn get_unit_prereqs(&self) -> &[PrereqUnitRec] {
         &self.prereq_units
@@ -452,37 +446,11 @@ impl Clone for ProductionPrerequisite {
 // In Rust we keep the same behavior: transfer science IDs, prereq unit names, and flags, and
 // then resolve template handles on post-load.
 
-
 fn resolve_thing_template_handle_by_name(name: &str) -> Option<ThingTemplateHandle> {
     let factory_guard = get_thing_factory().ok()?;
     let factory = factory_guard.as_ref()?;
     let tmpl = factory.find_effective_template(name)?;
     Some(ThingTemplateHandle::new(tmpl.get_template_id() as u32))
-}
-
-fn template_id_from_handle(handle: ThingTemplateHandle) -> Option<u16> {
-    let value = handle.value();
-    u16::try_from(value).ok()
-}
-
-fn display_name_for_template_handle(handle: ThingTemplateHandle) -> Option<String> {
-    let template_id = template_id_from_handle(handle)?;
-    let factory_guard = get_thing_factory().ok()?;
-    let factory = factory_guard.as_ref()?;
-    let tmpl = factory.find_by_template_id(template_id)?;
-    if tmpl.get_display_name().is_empty() {
-        Some(tmpl.get_name().clone())
-    } else {
-        Some(tmpl.get_display_name().clone())
-    }
-}
-
-fn name_for_template_handle(handle: ThingTemplateHandle) -> Option<String> {
-    let template_id = template_id_from_handle(handle)?;
-    let factory_guard = get_thing_factory().ok()?;
-    let factory = factory_guard.as_ref()?;
-    let tmpl = factory.find_by_template_id(template_id)?;
-    Some(tmpl.get_name().clone())
 }
 
 #[cfg(test)]

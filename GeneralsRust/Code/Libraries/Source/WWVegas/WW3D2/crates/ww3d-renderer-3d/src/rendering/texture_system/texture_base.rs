@@ -67,21 +67,10 @@ use wgpu::{
 /// Mip count type with special constants
 pub struct MipCountType;
 
-impl MipCountType {
-    pub const AUTO_GENERATE: u32 = 0xFFFFFFFF;
-}
 pub type TextureBase = TextureBaseClass; // Alias for compatibility
 
 /// Retail missing-texture asset name (`RequiredAssets/w3d_missing_texture.tga`).
 pub const MISSING_TEXTURE_NAME: &str = "w3d_missing_texture.tga";
-
-// Placeholder for reference counting - will be replaced with Arc
-pub struct RefCountClass;
-
-impl RefCountClass {
-    pub fn add_ref(&self) {}
-    pub fn release_ref(&self) {}
-}
 
 /// CPU-side metadata for each mip level stored in `system_memory`.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -388,111 +377,6 @@ impl TextureBaseClass {
         }
     }
 
-    /// Port of WW3D Get_Valid_Texture_Format semantics to WGPU with adapter fallbacks
-    /// - Honors sRGB
-    /// - Falls back when BC compression is unsupported
-    /// - Downgrades to 16-bit friendly formats if device bitdepth hints request it
-    /// - Falls back to uncompressed sRGB when BC compression is unavailable on the adapter
-    /// Port of WW3D Get_Valid_Texture_Format semantics to WGPU with adapter fallbacks
-    /// - Honors sRGB and precision preferences
-    /// - Downgrades gracefully when BC compression is unavailable on the adapter
-    pub fn get_valid_texture_format(
-        r3d: &crate::process_state::Renderer3dState,
-        desired: wgpu::TextureFormat,
-        srgb: bool,
-    ) -> wgpu::TextureFormat {
-        use wgpu::TextureFormat as Tf;
-
-        let srgb = srgb || crate::config::get(r3d).force_srgb_textures;
-        // The game device is created without TEXTURE_COMPRESSION_BC, so BC
-        // formats always fall back to uncompressed RGBA here.
-        let bc_supported = false;
-        let prefer_16bit = crate::config::get(r3d).prefer_16bit_textures;
-
-        let srgb_fallback = if srgb {
-            Tf::Rgba8UnormSrgb
-        } else {
-            Tf::Rgba8Unorm
-        };
-        let precision_fallback = if prefer_16bit {
-            Tf::Rgba16Float
-        } else {
-            srgb_fallback
-        };
-
-        match desired {
-            Tf::Rgba8Unorm | Tf::Rgba8UnormSrgb => srgb_fallback,
-            Tf::Bgra8Unorm | Tf::Bgra8UnormSrgb => {
-                if srgb {
-                    Tf::Bgra8UnormSrgb
-                } else {
-                    Tf::Bgra8Unorm
-                }
-            }
-            Tf::Rgba16Float
-            | Tf::Rg16Float
-            | Tf::R16Float
-            | Tf::Rgba16Unorm
-            | Tf::Rgba16Snorm
-            | Tf::Rg16Unorm
-            | Tf::Rg16Snorm
-            | Tf::R16Unorm
-            | Tf::R16Snorm => {
-                if prefer_16bit {
-                    desired
-                } else {
-                    srgb_fallback
-                }
-            }
-            Tf::Rgba16Uint
-            | Tf::Rgba16Sint
-            | Tf::Rg16Uint
-            | Tf::Rg16Sint
-            | Tf::R16Uint
-            | Tf::R16Sint => {
-                if prefer_16bit {
-                    desired
-                } else {
-                    precision_fallback
-                }
-            }
-            Tf::Bc1RgbaUnorm
-            | Tf::Bc1RgbaUnormSrgb
-            | Tf::Bc2RgbaUnorm
-            | Tf::Bc2RgbaUnormSrgb
-            | Tf::Bc3RgbaUnorm
-            | Tf::Bc3RgbaUnormSrgb
-            | Tf::Bc7RgbaUnorm
-            | Tf::Bc7RgbaUnormSrgb => {
-                if bc_supported {
-                    desired
-                } else {
-                    srgb_fallback
-                }
-            }
-            Tf::Depth32Float
-            | Tf::Depth32FloatStencil8
-            | Tf::Depth24Plus
-            | Tf::Depth24PlusStencil8
-            | Tf::Stencil8
-            | Tf::R8Unorm
-            | Tf::R8Snorm
-            | Tf::R8Uint
-            | Tf::R8Sint
-            | Tf::Rg8Unorm
-            | Tf::Rg8Snorm
-            | Tf::Rg8Uint
-            | Tf::Rg8Sint
-            | Tf::Rgba8Snorm
-            | Tf::Rgba8Uint
-            | Tf::Rgba8Sint => desired,
-            other => {
-                let _ = other;
-                precision_fallback
-            }
-        }
-    }
-
     /// Has alpha for desired WW3D format
     pub fn has_alpha(desired: wgpu::TextureFormat) -> bool {
         use wgpu::TextureFormat as Tf;
@@ -645,10 +529,6 @@ impl TextureBaseClass {
             self.allow_reduction,
             self.requested_mip_levels,
         )
-    }
-
-    pub fn has_gpu_texture(&self) -> bool {
-        self.wgpu_texture.is_some()
     }
 
     pub fn apply_texture_data(&mut self, data: &TextureData) {
@@ -912,79 +792,9 @@ impl TextureBaseClass {
         let _ = priority; // Use parameter to avoid warning
     }
 
-    /// Get texture reduction factor
-    pub fn get_reduction_factor(&self) -> f32 {
-        let r3d = crate::process_state::Renderer3dState::new();
-        let reduction = texture_quality::compute_effective_reduction(
-            &r3d,
-            self.width.max(1),
-            self.height.max(1),
-            self.mip_level_count.max(1),
-        );
-        if reduction == 0 {
-            1.0
-        } else {
-            let factor = 1u32 << reduction;
-            1.0 / factor as f32
-        }
-    }
-
-    /// Set texture reduction factor
-    pub fn set_reduction_factor(&mut self, factor: f32) {
-        // Implement reduction factor
-        // In a full implementation, this would set the texture size reduction factor
-        let _ = factor; // Use parameter to avoid warning
-    }
-
-    /// Get texture filter mode
-    pub fn get_texture_filter(&self) -> TextureFilterMode {
-        self.stage_settings.filter
-    }
-
-    /// Set texture filter mode
-    pub fn set_texture_filter(&mut self, filter: TextureFilterMode) {
-        self.stage_settings.filter = filter;
-    }
-
-    /// Get U address mode
-    pub fn get_u_address_mode(&self) -> TextureAddressMode {
-        self.stage_settings.address_u
-    }
-
-    /// Set U address mode
-    pub fn set_u_address_mode(&mut self, mode: TextureAddressMode) {
-        self.stage_settings.address_u = mode;
-    }
-
-    /// Get V address mode
-    pub fn get_v_address_mode(&self) -> TextureAddressMode {
-        self.stage_settings.address_v
-    }
-
-    /// Set V address mode
-    pub fn set_v_address_mode(&mut self, mode: TextureAddressMode) {
-        self.stage_settings.address_v = mode;
-    }
-
-    /// Get anisotropy level
-    pub fn get_anisotropy_level(&self) -> u32 {
-        self.stage_settings.anisotropy.into()
-    }
-
-    /// Set anisotropy level
-    pub fn set_anisotropy_level(&mut self, level: u32) {
-        let clamped = level.clamp(1, 16) as u16;
-        self.stage_settings.anisotropy = clamped;
-    }
-
     /// Access the current sampler stage settings recorded on this texture.
     pub fn stage_settings(&self) -> TextureStageSettings {
         self.stage_settings
-    }
-
-    /// Override the sampler stage settings recorded on this texture.
-    pub fn set_stage_settings(&mut self, settings: TextureStageSettings) {
-        self.stage_settings = settings;
     }
 
     /// Compress the texture
@@ -1180,74 +990,6 @@ pub struct TextureLockData {
     pub data: Vec<u8>,
 }
 
-/// Cube texture class
-pub struct CubeTextureClass {
-    base: TextureBaseClass,
-}
-
-impl CubeTextureClass {
-    /// Create new cube texture
-    pub fn new(width: u32, height: u32, mip_level_count: u32, pool: PoolType) -> Self {
-        Self {
-            base: TextureBaseClass::new(
-                width,
-                height,
-                mip_level_count,
-                pool,
-                TexAssetType::Cubemap,
-            ),
-        }
-    }
-
-    /// Get base texture
-    pub fn base(&self) -> &TextureBaseClass {
-        &self.base
-    }
-
-    /// Get mutable base texture
-    pub fn base_mut(&mut self) -> &mut TextureBaseClass {
-        &mut self.base
-    }
-
-    /// Get face surface
-    pub fn get_face_surface(&self, face: CubeFace, level: u32) -> Option<SurfaceClass> {
-        let face_index = match face {
-            CubeFace::PositiveX => 0,
-            CubeFace::NegativeX => 1,
-            CubeFace::PositiveY => 2,
-            CubeFace::NegativeY => 3,
-            CubeFace::PositiveZ => 4,
-            CubeFace::NegativeZ => 5,
-        };
-
-        let mip = self.base.system_mip_levels.get(level as usize)?;
-        let texture_format = TextureFormat::from_ww3d(self.base.ww3d_format)?;
-        if mip.depth_or_layers == 0 || face_index as u32 >= mip.depth_or_layers {
-            return None;
-        }
-
-        let slice_stride = if mip.slice_stride == 0 {
-            mip.size
-        } else {
-            mip.slice_stride
-        };
-
-        let slice_begin = mip.offset + slice_stride * face_index as usize;
-        let slice_end = slice_begin.checked_add(slice_stride)?;
-        if slice_end > self.base.system_memory.len() {
-            return None;
-        }
-
-        SurfaceClass::from_bytes(
-            mip.width.max(1),
-            mip.height.max(1),
-            texture_format,
-            &self.base.system_memory[slice_begin..slice_end],
-        )
-        .ok()
-    }
-}
-
 /// Cube face enumeration
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum CubeFace {
@@ -1317,20 +1059,6 @@ impl std::ops::Deref for TextureClass {
 }
 
 impl std::ops::DerefMut for TextureClass {
-    fn deref_mut(&mut self) -> &mut Self::Target {
-        &mut self.base
-    }
-}
-
-impl std::ops::Deref for CubeTextureClass {
-    type Target = TextureBaseClass;
-
-    fn deref(&self) -> &Self::Target {
-        &self.base
-    }
-}
-
-impl std::ops::DerefMut for CubeTextureClass {
     fn deref_mut(&mut self) -> &mut Self::Target {
         &mut self.base
     }

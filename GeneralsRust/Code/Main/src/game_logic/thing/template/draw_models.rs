@@ -131,7 +131,6 @@ impl ReceivingDrawModels {
             })
     }
 
-
     #[cfg(feature = "game_client")]
     pub(crate) fn model_draw_shadow_module_indices(&self) -> impl Iterator<Item = u32> + '_ {
         self.modules

@@ -49,7 +49,6 @@ fn quick_query_uses_each_worlds_endpoint_layers_with_same_object_ids() {
     assert!(query(&owners[0].1));
 }
 
-
 #[test]
 fn optimize_ground_path_preserves_carried_bridge_layer_over_geometry() {
     // Deck height equals Flat ground sample so geometry cannot distinguish.

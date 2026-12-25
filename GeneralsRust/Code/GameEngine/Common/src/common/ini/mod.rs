@@ -16,7 +16,6 @@ use std::time::Instant as BootInstant;
 #[cfg(target_arch = "wasm32")]
 use web_time::Instant as BootInstant;
 
-
 #[cfg(test)]
 pub(crate) mod global_fixture;
 
@@ -101,11 +100,7 @@ pub use ini_audio_event_info::{
 };
 pub use ini_command_button::{CommandButton, ControlBar, parse_command_button_definition};
 pub use ini_command_set::{CommandSet, parse_command_set_definition};
-pub use ini_control_bar_scheme::{
-    ControlBarScheme, ControlBarSchemeManager, SchemeDrawFunc, SchemeImage,
-    ensure_control_bar_scheme_manager, get_control_bar_scheme_manager,
-    parse_control_bar_scheme_definition, set_scheme_draw_func,
-};
+pub use ini_control_bar_scheme::{ControlBarScheme, ControlBarSchemeManager, SchemeImage, ensure_control_bar_scheme_manager, get_control_bar_scheme_manager, parse_control_bar_scheme_definition};
 pub use ini_crate::{
     ParsedCrateCreationEntry, ParsedCrateSystem, ParsedCrateTemplate, ensure_crate_system,
     get_crate_system, initialize_crate_system, parse_crate_template_definition,
@@ -135,9 +130,7 @@ pub use ini_mapped_image::{
     parse_mapped_image_definition,
 };
 pub use ini_misc_audio::{AudioEventRTS, MiscAudio, parse_misc_audio};
-pub use ini_model::{
-    Model, ModelAnimation, ModelLOD, ModelManager, ModelMaterial, Vector3D, parse_model_definition,
-};
+pub use ini_model::{Model, ModelAnimation, ModelLOD, ModelManager, ModelMaterial, Vector3D};
 pub use ini_player_template::parse_player_template_definition;
 
 // Re-export main types from batch 3 modules (new parsers)
@@ -165,14 +158,7 @@ pub use ini_fx_list::{
 };
 #[cfg(test)]
 pub use ini_fx_list::take_dispatched_fx_nuggets;
-pub use ini_game_lod::{
-    BenchProfile, ChipsetType, CpuType, DynamicGameLODInfo, DynamicGameLODLevel, GameLODManager,
-    LODPresetInfo, MAX_BENCH_PROFILES, MAX_LOD_PRESETS_PER_LEVEL, ParticlePriorityType,
-    StaticGameLODInfo, StaticGameLODLevel, get_dynamic_lod_level, get_game_lod_manager,
-    get_game_lod_manager_mut, init_game_lod_manager, is_debris_skipped, is_particle_skipped,
-    parse_bench_profile, parse_dynamic_game_lod_definition, parse_lod_preset, parse_really_low_mhz,
-    parse_static_game_lod_definition, set_dynamic_debris_skip_mask, set_dynamic_lod_level,
-};
+pub use ini_game_lod::{BenchProfile, ChipsetType, CpuType, DynamicGameLODInfo, DynamicGameLODLevel, GameLODManager, LODPresetInfo, MAX_BENCH_PROFILES, MAX_LOD_PRESETS_PER_LEVEL, ParticlePriorityType, StaticGameLODInfo, StaticGameLODLevel, get_dynamic_lod_level, get_game_lod_manager, get_game_lod_manager_mut, init_game_lod_manager, is_debris_skipped, is_particle_skipped, parse_bench_profile, parse_dynamic_game_lod_definition, parse_lod_preset, parse_really_low_mhz, parse_static_game_lod_definition, set_dynamic_lod_level};
 pub use ini_language::{
     FontDesc, GlobalLanguage, LANGUAGE_FIELD_PARSE_TABLE, get_global_language,
     get_global_language_read, get_global_language_write, init_global_language,
@@ -205,11 +191,7 @@ pub use ini_mouse::{
     get_mouse_settings_mut, init_global_mouse_settings, parse_mouse_cursor_definition,
     parse_mouse_definition,
 };
-pub use ini_online_chat_colors::{
-    GSCOLOR_MAX, GSColorIndex, OnlineChatColors, get_online_chat_colors,
-    get_online_chat_colors_mut, init_online_chat_colors, parse_online_chat_color_definition,
-    register_online_chat_colors_parser,
-};
+pub use ini_online_chat_colors::{GSCOLOR_MAX, GSColorIndex, OnlineChatColors, get_online_chat_colors_mut, init_online_chat_colors, parse_online_chat_color_definition, register_online_chat_colors_parser};
 pub use ini_window_transition::{
     TransitionGroup, TransitionStyle, TransitionWindow, WindowTransitionStore,
     get_window_transition_store, get_window_transition_store_mut, init_window_transition_store,

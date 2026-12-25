@@ -2410,7 +2410,6 @@ fn ecm_missile_jam_scatters_in_flight_projectile() {
     let _ = ecm;
 }
 
-
 #[test]
 fn authored_jam_scatter_radius_changes_observable_machine_goal() {
     use crate::game_logic::game_logic::accepted_projectile_owner_tests::patriot_flight_regression_tests::world_for_with;
@@ -2482,7 +2481,6 @@ fn authored_jam_scatter_radius_changes_observable_machine_goal() {
     assert_eq!(shot.target_position.x - victim_pos.x, expected_x);
     assert_eq!(shot.target_position.z - victim_pos.z, expected_z);
 }
-
 
 #[test]
 fn special_power_completion_die_notifies_script() {

@@ -79,7 +79,6 @@ impl ModuleData for DeliverPayloadAIUpdateModuleData {
     }
 }
 
-
 fn required_value<'a>(tokens: &'a [&'a str]) -> Result<&'a str, INIError> {
     tokens
         .iter()

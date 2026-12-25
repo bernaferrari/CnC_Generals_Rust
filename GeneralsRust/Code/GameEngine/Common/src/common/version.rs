@@ -116,36 +116,6 @@ impl Version {
         version
     }
 
-    /// Return the full Unicode version (always shows full details)
-    pub fn get_full_unicode_version(&self) -> String {
-        #[allow(unused_mut)]
-        let mut version = if self.local_build_num == 0 {
-            format!("{}.{}.{}", self.major, self.minor, self.build_num)
-        } else {
-            format!(
-                "{}.{}.{}.{}{}{}",
-                self.major,
-                self.minor,
-                self.build_num,
-                self.local_build_num,
-                self.build_user.chars().nth(0).unwrap_or(' '),
-                self.build_user.chars().nth(1).unwrap_or(' ')
-            )
-        };
-
-        #[cfg(feature = "debug")]
-        {
-            version.push_str(" Debug");
-        }
-
-        #[cfg(feature = "internal")]
-        {
-            version.push_str(" Internal");
-        }
-
-        version
-    }
-
     /// Get base Unicode version (without debug/internal suffix)
     fn get_base_unicode_version(&self) -> String {
         #[cfg(any(feature = "debug", feature = "internal"))]
@@ -184,28 +154,6 @@ impl Version {
         format!("Built: {} {}", self.build_date, self.build_time)
     }
 
-    /// Return the build location
-    pub fn get_ascii_build_location(&self) -> String {
-        self.build_location.clone()
-    }
-
-    /// Return the build location (Unicode)
-    pub fn get_unicode_build_location(&self) -> String {
-        // Would use TheGameText->fetch("Version:BuildMachine") in real implementation
-        format!("Machine: {}", self.build_location)
-    }
-
-    /// Return the build user
-    pub fn get_ascii_build_user(&self) -> String {
-        self.build_user.clone()
-    }
-
-    /// Return the build user (Unicode)
-    pub fn get_unicode_build_user(&self) -> String {
-        // Would use TheGameText->fetch("Version:BuildUser") in real implementation
-        format!("User: {}", self.build_user)
-    }
-
     /// Check if full version should be shown
     pub fn show_full_version(&self) -> bool {
         self.show_full_version
@@ -231,11 +179,6 @@ impl Version {
         self.build_num
     }
 
-    /// Get local build number
-    pub fn get_local_build_num(&self) -> i32 {
-        self.local_build_num
-    }
-
     /// Get build user
     pub fn get_build_user(&self) -> &str {
         &self.build_user
@@ -251,10 +194,6 @@ impl Version {
         &self.build_time
     }
 
-    /// Get build date
-    pub fn get_build_date(&self) -> &str {
-        &self.build_date
-    }
 }
 
 fn version_lock() -> std::sync::Arc<RwLock<Version>> {
@@ -265,36 +204,6 @@ fn version_lock() -> std::sync::Arc<RwLock<Version>> {
     )
 }
 
-/// Initialize the global version instance with default values.
-pub fn initialize_version() {
-    let mut version = version_lock().write_arc();
-    *version = Version::new();
-}
-
-/// Initialize the global version instance with specific version info.
-pub fn initialize_version_with_info(
-    major: i32,
-    minor: i32,
-    build_num: i32,
-    local_build_num: i32,
-    user: String,
-    location: String,
-    build_time: String,
-    build_date: String,
-) {
-    let mut version = version_lock().write_arc();
-    version.set_version(
-        major,
-        minor,
-        build_num,
-        local_build_num,
-        user,
-        location,
-        build_time,
-        build_date,
-    );
-}
-
 /// Get read access to the global version instance.
 pub fn get_version() -> crate::common::owned_lock::OwnedReadGuard<Version> {
     version_lock().read_arc()
@@ -303,15 +212,6 @@ pub fn get_version() -> crate::common::owned_lock::OwnedReadGuard<Version> {
 /// Get mutable access to the global version instance.
 pub fn get_version_mut() -> crate::common::owned_lock::OwnedWriteGuard<Version> {
     version_lock().write_arc()
-}
-
-/// Check if version is initialized.
-pub fn is_version_initialized() -> bool {
-    crate::common::common_services::common_services()
-        .system
-        .version
-        .lock()
-        .is_some()
 }
 
 #[cfg(test)]

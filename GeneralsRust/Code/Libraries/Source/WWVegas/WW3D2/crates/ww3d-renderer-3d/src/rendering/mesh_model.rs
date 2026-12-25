@@ -232,36 +232,6 @@ impl GapFiller {
         self.polygon_count
     }
 
-    /// Get texture array for pass/stage
-    /// C++: Get_Texture_Array (meshmdl.h line 146)
-    pub fn get_texture_array(
-        &self,
-        pass: usize,
-        stage: usize,
-    ) -> Option<&[Option<Arc<TextureClass>>]> {
-        self.texture_array
-            .get(pass)
-            .and_then(|stages| stages.get(stage))
-            .and_then(|opt| opt.as_ref().map(|v| v.as_slice()))
-    }
-
-    /// Get material array for pass
-    /// C++: Get_Material_Array (meshmdl.h line 147)
-    pub fn get_material_array(&self, pass: usize) -> Option<&[Option<Arc<VertexMaterialClass>>]> {
-        self.material_array
-            .get(pass)
-            .filter(|v| !v.is_empty())
-            .map(|v| v.as_slice())
-    }
-
-    /// Get shader array for pass
-    /// C++: Get_Shader_Array (meshmdl.h line 148)
-    pub fn get_shader_array(&self, pass: usize) -> Option<&[ShaderClass]> {
-        self.shader_array
-            .get(pass)
-            .filter(|v| !v.is_empty())
-            .map(|v| v.as_slice())
-    }
 }
 
 /// MeshModel - repository for all geometry/material data
@@ -374,24 +344,6 @@ impl MeshModel {
         self.current_mat_desc().get_uv_array_count()
     }
 
-    /// Get UV array by index
-    /// C++: Get_UV_Array_By_Index (meshmdl.h line 178)
-    pub fn get_uv_array_by_index(&self, index: usize) -> Option<&[Vec2]> {
-        self.current_mat_desc().get_uv_array_by_index(index, false)
-    }
-
-    /// Get diffuse color array
-    /// C++: Get_DCG_Array (meshmdl.h line 180)
-    pub fn get_dcg_array(&self, pass: usize) -> Option<&[u32]> {
-        self.current_mat_desc().get_dcg_array(pass)
-    }
-
-    /// Get emissive color array
-    /// C++: Get_DIG_Array (meshmdl.h line 181)
-    pub fn get_dig_array(&self, pass: usize) -> Option<&[u32]> {
-        self.current_mat_desc().get_dig_array(pass)
-    }
-
     /// Get DCG source
     /// C++: Get_DCG_Source (meshmdl.h line 182)
     pub fn get_dcg_source(&self, pass: usize) -> ColorSourceType {
@@ -402,12 +354,6 @@ impl MeshModel {
     /// C++: Get_DIG_Source (meshmdl.h line 183)
     pub fn get_dig_source(&self, pass: usize) -> ColorSourceType {
         self.current_mat_desc().get_dig_source(pass)
-    }
-
-    /// Get color array by index
-    /// C++: Get_Color_Array (meshmdl.h line 185)
-    pub fn get_color_array(&self, array_index: usize) -> Option<&[u32]> {
-        self.current_mat_desc().get_color_array(array_index)
     }
 
     /// Set single material for pass
@@ -434,45 +380,10 @@ impl MeshModel {
         self.current_mat_desc_mut().set_single_shader(pass, shader);
     }
 
-    /// Get single material (adds reference)
-    /// C++: Get_Single_Material (meshmdl.h line 192)
-    pub fn get_single_material(&self, pass: usize) -> Option<Arc<VertexMaterialClass>> {
-        self.current_mat_desc().get_single_material(pass)
-    }
-
-    /// Get single texture (adds reference)
-    /// C++: Get_Single_Texture (meshmdl.h line 193)
-    pub fn get_single_texture(&self, pass: usize, stage: usize) -> Option<Arc<TextureClass>> {
-        self.current_mat_desc().get_single_texture(pass, stage)
-    }
-
-    /// Get single shader
-    /// C++: Get_Single_Shader (meshmdl.h line 194)
-    pub fn get_single_shader(&self, pass: usize) -> ShaderClass {
-        self.current_mat_desc().get_single_shader(pass)
-    }
-
-    /// Peek single material (no reference)
-    /// C++: Peek_Single_Material (meshmdl.h line 198)
-    pub fn peek_single_material(&self, pass: usize) -> Option<&Arc<VertexMaterialClass>> {
-        self.current_mat_desc().peek_single_material(pass)
-    }
-
     /// Peek single texture (no reference)
     /// C++: Peek_Single_Texture (meshmdl.h line 199)
     pub fn peek_single_texture(&self, pass: usize, stage: usize) -> Option<&Arc<TextureClass>> {
         self.current_mat_desc().peek_single_texture(pass, stage)
-    }
-
-    /// Set material at vertex
-    /// C++: Set_Material (meshmdl.h line 201)
-    pub fn set_material(
-        &mut self,
-        pass: usize,
-        vidx: usize,
-        vmat: Option<Arc<VertexMaterialClass>>,
-    ) {
-        self.current_mat_desc_mut().set_material(pass, vidx, vmat);
     }
 
     /// Set shader at polygon
@@ -530,12 +441,6 @@ impl MeshModel {
         self.current_mat_desc().get_shader(pass, pidx)
     }
 
-    /// Peek material at vertex
-    /// C++: Peek_Material (meshmdl.h line 216)
-    pub fn peek_material(&self, pass: usize, vidx: usize) -> Option<&Arc<VertexMaterialClass>> {
-        self.current_mat_desc().peek_material(pass, vidx)
-    }
-
     /// Peek texture at polygon
     /// C++: Peek_Texture (meshmdl.h line 217)
     pub fn peek_texture(
@@ -575,36 +480,6 @@ impl MeshModel {
         }
     }
 
-    /// Replace all instances of a vertex material with another
-    /// C++: Replace_VertexMaterial (meshmdl.h line 220, meshmdl.cpp lines 235-260)
-    pub fn replace_vertex_material(
-        &mut self,
-        old_vmat: &VertexMaterialClass,
-        new_vmat: Arc<VertexMaterialClass>,
-    ) {
-        let old_ptr = old_vmat as *const VertexMaterialClass;
-
-        for pass in 0..self.get_pass_count() {
-            if self.has_material_array(pass) {
-                // Per-vertex materials
-                for vidx in 0..self.geometry.get_vertex_count() {
-                    if let Some(mat) = self.peek_material(pass, vidx) {
-                        if Arc::as_ptr(mat) == old_ptr {
-                            self.set_material(pass, vidx, Some(new_vmat.clone()));
-                        }
-                    }
-                }
-            } else {
-                // Single material
-                if let Some(mat) = self.peek_single_material(pass) {
-                    if Arc::as_ptr(mat) == old_ptr {
-                        self.set_single_material(pass, Some(new_vmat.clone()));
-                    }
-                }
-            }
-        }
-    }
-
     // Modification Interface (C++ lines 222-230)
 
     /// Make geometry unique (copy-on-write)
@@ -613,20 +488,6 @@ impl MeshModel {
         self.geometry.make_vertex_array_unique();
         self.geometry.make_vertex_normal_array_unique();
         // Plane equations would also be made unique here if needed
-    }
-
-    /// Make UV array unique
-    /// C++: Make_UV_Array_Unique (meshmdl.h line 228, meshmdl.cpp lines 310-313)
-    pub fn make_uv_array_unique(&mut self, pass: usize, stage: usize) {
-        self.current_mat_desc_mut()
-            .make_uv_array_unique(pass, stage);
-    }
-
-    /// Make color array unique
-    /// C++: Make_Color_Array_Unique (meshmdl.h line 229, meshmdl.cpp lines 315-318)
-    pub fn make_color_array_unique(&mut self, array_index: usize) {
-        self.current_mat_desc_mut()
-            .make_color_array_unique(array_index);
     }
 
     // Alternate Material Description Interface (C++ lines 240-246)
@@ -643,23 +504,6 @@ impl MeshModel {
         self.use_alternate && self.alternate_mat_desc.is_some()
     }
 
-    /// Check if vertex normals are needed
-    /// C++: Needs_Vertex_Normals (meshmdl.h line 254, meshmdl.cpp lines 361-367)
-    pub fn needs_vertex_normals(&self) -> bool {
-        let prelit = self.geometry.get_flag(GeometryFlags::PRELIT_MASK);
-        if !prelit {
-            return true;
-        }
-        // Would check if mappers need normals here
-        false
-    }
-
-    /// Get gap filler
-    /// C++: Get_Gap_Filler (meshmdl.h line 257)
-    pub fn get_gap_filler(&self) -> Option<&GapFiller> {
-        self.gap_filler.as_ref()
-    }
-
     /// Check if has polygon renderers
     /// C++: Has_Polygon_Renderers (meshmdl.h line 259)
     pub fn has_polygon_renderers(&self) -> bool {
@@ -674,11 +518,6 @@ impl MeshModel {
     /// Get number of triangles
     pub fn get_num_triangles(&self) -> usize {
         self.geometry.get_polygon_count()
-    }
-
-    /// Get number of indices
-    pub fn get_num_indices(&self) -> usize {
-        self.geometry.get_polygon_count() * 3
     }
 
     // Private helper methods

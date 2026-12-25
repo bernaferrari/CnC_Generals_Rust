@@ -192,12 +192,6 @@ fn online_chat_colors_cell() -> std::sync::Arc<parking_lot::RwLock<OnlineChatCol
         .clone()
 }
 
-/// Get read access to the online chat colors on the published CommonServices.
-pub fn get_online_chat_colors() -> OwnedReadGuard<OnlineChatColors> {
-    let cell = online_chat_colors_cell();
-    cell.read_arc()
-}
-
 /// Get write access to the online chat colors on the published CommonServices.
 pub fn get_online_chat_colors_mut() -> OwnedWriteGuard<OnlineChatColors> {
     let cell = online_chat_colors_cell();

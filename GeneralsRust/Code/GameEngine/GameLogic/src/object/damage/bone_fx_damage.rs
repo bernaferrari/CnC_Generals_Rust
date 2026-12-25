@@ -109,7 +109,6 @@ impl BehaviorModuleInterface for BoneFXDamage {
     }
 }
 
-
 pub struct BoneFXDamageModule {
     behavior: BoneFXDamage,
     module_name_key: EngineNameKeyType,
@@ -133,7 +132,6 @@ impl BoneFXDamageModule {
         &mut self.behavior
     }
 }
-
 
 impl Module for BoneFXDamageModule {
     fn get_module_name_key(&self) -> EngineNameKeyType {

@@ -69,12 +69,6 @@ impl LinearOffsetMapper {
         }
     }
 
-    /// Set the coordinate system
-    pub fn with_coordinate_system(mut self, coord_system: CoordinateSystem) -> Self {
-        self.coordinate_system = coord_system;
-        self
-    }
-
     /// Create a scrolling water mapper (common preset)
     pub fn water_scroll() -> Self {
         Self {
@@ -153,12 +147,6 @@ impl GridMapper {
             looping: true,
             coordinate_system: CoordinateSystem::Local,
         }
-    }
-
-    /// Set the coordinate system
-    pub fn with_coordinate_system(mut self, coord_system: CoordinateSystem) -> Self {
-        self.coordinate_system = coord_system;
-        self
     }
 
     /// Set custom frame count (for cases where not all grid cells are used)
@@ -255,21 +243,11 @@ impl RotateMapper {
         self
     }
 
-    /// Set the coordinate system
-    pub fn with_coordinate_system(mut self, coord_system: CoordinateSystem) -> Self {
-        self.coordinate_system = coord_system;
-        self
-    }
-
     /// Create a slow rotation mapper (decorative effect)
     pub fn slow_rotate() -> Self {
         Self::new(45.0) // 45 degrees per second
     }
 
-    /// Create a fast rotation mapper
-    pub fn fast_rotate() -> Self {
-        Self::new(180.0) // 180 degrees per second
-    }
 }
 
 impl TextureMapper for RotateMapper {
@@ -348,19 +326,6 @@ impl SineLinearOffsetMapper {
             frequency,
             coordinate_system: CoordinateSystem::Local,
         }
-    }
-
-    /// Set individual amplitudes
-    pub fn with_amplitudes(mut self, u_amp: f32, v_amp: f32) -> Self {
-        self.u_amplitude = u_amp;
-        self.v_amplitude = v_amp;
-        self
-    }
-
-    /// Set the coordinate system
-    pub fn with_coordinate_system(mut self, coord_system: CoordinateSystem) -> Self {
-        self.coordinate_system = coord_system;
-        self
     }
 
     /// Create a water wave mapper
@@ -457,11 +422,6 @@ impl TextureMapperState {
             mapper,
             enabled: true,
         }
-    }
-
-    /// Create from a specific mapper type
-    pub fn from_mapper(mapper: Box<dyn TextureMapper>) -> Self {
-        Self::new(mapper)
     }
 
     /// Enable or disable the mapper

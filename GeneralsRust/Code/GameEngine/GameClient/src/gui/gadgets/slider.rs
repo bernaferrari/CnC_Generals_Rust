@@ -57,9 +57,6 @@ use std::cmp::{max, min};
 /// Callback function for slider value changes
 pub type SliderCallback = Box<dyn Fn(GadgetId, i32)>;
 
-/// Callback function for range slider changes  
-pub type RangeSliderCallback = Box<dyn Fn(GadgetId, i32, i32)>;
-
 /// Orientation of the slider
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SliderOrientation {
@@ -751,13 +748,6 @@ impl HorizontalSlider {
     /// Set page size for page-click navigation
     pub fn with_page_size(mut self, page_size: i32) -> Self {
         self.base.config.page_size = page_size;
-        self
-    }
-
-    /// Set custom thumb size
-    pub fn with_thumb_size(mut self, width: u32, height: u32) -> Self {
-        self.base.config.thumb_size = (width, height);
-        self.base.update_thumb_position();
         self
     }
 

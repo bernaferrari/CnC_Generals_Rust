@@ -12,13 +12,6 @@ const DIFFUSE_TO_AMBIENT_FRACTION: f32 = 1.0;
 const NEAR_BLACK: f32 = 0.05;
 const WWMATH_EPSILON: f32 = 1.0e-5;
 
-
-/// C++ `Set_Lighting_LOD_Cutoff`.
-pub fn set_lighting_lod_cutoff(r3d: &crate::process_state::Renderer3dState, cutoff: f32) {
-    r3d.lighting_lod_cutoff
-        .store(cutoff.to_bits(), Ordering::Relaxed);
-}
-
 /// C++ `Get_Lighting_LOD_Cutoff` (default 0.5, cutoff² = 0.25).
 pub fn get_lighting_lod_cutoff(r3d: &crate::process_state::Renderer3dState) -> f32 {
     f32::from_bits(r3d.lighting_lod_cutoff.load(Ordering::Relaxed))
@@ -240,14 +233,6 @@ impl LightEnvironmentClass {
         }
     }
 
-    pub fn set_fill_intensity(&mut self, intensity: f32) {
-        self.fill_intensity = intensity;
-    }
-
-    pub fn get_fill_intensity(&self) -> f32 {
-        self.fill_intensity
-    }
-
     pub fn get_light_count(&self) -> usize {
         self.input_lights.len()
     }
@@ -308,7 +293,6 @@ impl LightEnvironmentClass {
             .map(|light| light.inner_radius)
             .unwrap_or(0.0)
     }
-
 
     /// Remove a light from the environment
     pub fn remove_light(&mut self, light_id: u32) {
@@ -658,51 +642,6 @@ impl LightClass {
         (diffuse + specular) * attenuation * spot_factor
     }
 
-    /// Get light view-projection matrix for shadow mapping
-    pub fn get_light_view_projection(&self, scene_center: Vec3, scene_radius: f32) -> Mat4 {
-        match self.light_type {
-            LightType::Directional => {
-                // Orthographic projection for directional light shadows
-                let projection = Mat4::orthographic_rh(
-                    -scene_radius,
-                    scene_radius,
-                    -scene_radius,
-                    scene_radius,
-                    -scene_radius,
-                    scene_radius,
-                );
-
-                let view = Mat4::look_at_rh(
-                    scene_center - self.direction * scene_radius * 2.0,
-                    scene_center,
-                    Vec3::Y,
-                );
-
-                projection * view
-            }
-            LightType::Point => {
-                // Perspective projection for point light shadows
-                let projection = Mat4::perspective_rh(
-                    90.0f32.to_radians(), // 90 degrees for cube map face
-                    1.0,
-                    0.1,
-                    self.range,
-                );
-
-                // For simplicity, return identity (would need cube map face handling)
-                projection
-            }
-            LightType::Spot => {
-                // Perspective projection for spot light shadows
-                let projection =
-                    Mat4::perspective_rh(self.outer_cone_angle * 2.0, 1.0, 0.1, self.range);
-
-                let view = Mat4::look_at_rh(self.position, self.position + self.direction, Vec3::Y);
-
-                projection * view
-            }
-        }
-    }
 }
 
 /// Light types
@@ -794,96 +733,6 @@ impl EnvironmentMap {
     }
 }
 
-/// Advanced lighting manager
-#[derive(Debug)]
-pub struct LightingManager {
-    pub light_environment: LightEnvironmentClass,
-    pub environment_map: Option<EnvironmentMap>,
-    pub shadow_enabled: bool,
-    pub ssao_enabled: bool,
-    pub bloom_enabled: bool,
-}
-
-impl LightingManager {
-    /// Create a new lighting manager
-    pub fn new() -> Self {
-        Self {
-            light_environment: LightEnvironmentClass::new(),
-            environment_map: None,
-            shadow_enabled: true,
-            ssao_enabled: true,
-            bloom_enabled: true,
-        }
-    }
-
-    /// Add a light to the scene
-    pub fn add_light(&mut self, r3d: &crate::process_state::Renderer3dState, light: LightClass) {
-        self.light_environment.add_light(r3d, light);
-    }
-
-    /// Calculate lighting contribution for a point
-    pub fn calculate_lighting(
-        &self,
-        position: Vec3,
-        normal: Vec3,
-        view_dir: Vec3,
-        albedo: Vec3,
-    ) -> Vec3 {
-        let mut total_light = self.light_environment.ambient * albedo;
-
-        for light in &self.light_environment.lights {
-            if light.enabled {
-                let light_contrib = light.calculate_contribution(position, normal, view_dir);
-                total_light += light_contrib * albedo;
-            }
-        }
-
-        // Add environment map contribution if available
-        if let Some(ref env_map) = self.environment_map {
-            if env_map.texture.is_some() {
-                // Simplified environment mapping
-                let env_color = Vec3::new(0.5, 0.5, 0.7); // Placeholder
-                total_light += env_color * env_map.intensity;
-            }
-        }
-
-        total_light
-    }
-
-    /// Update shadow maps for all lights that cast shadows
-    pub fn update_shadow_maps(&mut self, _device: &wgpu::Device, _queue: &wgpu::Queue) {
-        for light in &mut self.light_environment.lights {
-            if light.casts_shadows {
-                if light.shadow_map.is_none() {
-                    light.shadow_map = Some(ShadowMap::new(1024));
-                }
-
-                let light_view_projection = light.get_light_view_projection(Vec3::ZERO, 100.0);
-                if let Some(ref mut shadow_map) = light.shadow_map {
-                    shadow_map.light_view_projection = light_view_projection;
-                    // In a full implementation, render the scene from the light to populate texture
-                }
-            }
-        }
-    }
-
-    /// Get shadow factor for a point
-    pub fn get_shadow_factor(&self, _position: Vec3, light_index: usize) -> f32 {
-        if !self.shadow_enabled {
-            return 1.0;
-        }
-
-        if let Some(light) = self.light_environment.lights.get(light_index) {
-            if let Some(ref _shadow_map) = light.shadow_map {
-                // Simplified shadow mapping - in practice this would sample the shadow map
-                return 1.0; // No shadow
-            }
-        }
-
-        1.0
-    }
-}
-
 /// Helper function for vector reflection
 fn reflect(incident: Vec3, normal: Vec3) -> Vec3 {
     incident - 2.0 * incident.dot(normal) * normal
@@ -896,9 +745,3 @@ impl Default for LightEnvironmentClass {
     }
 }
 
-/// Default implementation for LightingManager
-impl Default for LightingManager {
-    fn default() -> Self {
-        Self::new()
-    }
-}

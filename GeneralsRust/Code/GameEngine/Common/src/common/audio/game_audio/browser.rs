@@ -108,17 +108,6 @@ pub(super) struct BrowserPlayback {
 }
 
 impl AudioManager {
-    /// Build an inert receiving manager around a browser application's open output.
-    /// The host service submits explicit locality and audio selection, and advances
-    /// requests through `update_with_view` with its own view observation.
-    pub fn with_browser_audio(
-        output: &BrowserAudioOutput,
-        content: Arc<BrowserAudioContent>,
-    ) -> Self {
-        let mut manager = Self::new();
-        manager.install_browser_output(output, content);
-        manager
-    }
 
     /// Install output into the existing manager during a trusted input event.
     /// The event catalog, mixer settings, and logical receipts keep their owner.

@@ -383,11 +383,6 @@ impl ParticleSystem {
         self.emitters.push(emitter);
     }
 
-    /// Add a force to the system
-    pub fn add_force(&mut self, force: ParticleForce) {
-        self.forces.push(force);
-    }
-
     /// Update the particle system
     pub fn update(
         &mut self,

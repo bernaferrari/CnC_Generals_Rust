@@ -45,7 +45,6 @@ impl Taint {
         }
     }
 
-
     fn mote(self) -> Vec3 {
         match self {
             Self::Toxin => Vec3::new(0.75, 1., 0.18),

@@ -169,36 +169,6 @@ impl RadarSystem {
         self.local_object_list.iter().chain(self.object_list.iter())
     }
 
-    /// Get radar objects by priority
-    pub fn get_objects_by_priority(&self, priority: RadarPriorityType) -> Vec<&RadarObject> {
-        self.get_all_objects()
-            .filter(|obj| obj.priority == priority)
-            .collect()
-    }
-
-    /// Find object under radar pixel (matches C++ Radar::objectUnderRadarPixel)
-    pub fn object_under_radar_pixel(&self, radar_pos: &ICoord2D) -> Option<u32> {
-        // Search local objects first
-        for obj in &self.local_object_list {
-            if (obj.radar_pos.x - radar_pos.x).abs() <= 1
-                && (obj.radar_pos.y - radar_pos.y).abs() <= 1
-            {
-                return Some(obj.object_id);
-            }
-        }
-
-        // Search regular objects
-        for obj in &self.object_list {
-            if (obj.radar_pos.x - radar_pos.x).abs() <= 1
-                && (obj.radar_pos.y - radar_pos.y).abs() <= 1
-            {
-                return Some(obj.object_id);
-            }
-        }
-
-        None
-    }
-
     /// Calculate distance between two world positions (2D)
     /// Helper for range calculations
     fn distance_2d_squared(pos1: &Coord3D, pos2: &Coord3D) -> f32 {
@@ -281,20 +251,6 @@ impl RadarSystem {
     pub fn get_visible_objects(&self) -> Vec<&RadarObject> {
         self.get_all_objects()
             .filter(|obj| !obj.is_temporarily_hidden_for_player(self.local_player_active))
-            .collect()
-    }
-
-    /// Get all radar-providing objects (objects with radar capability)
-    pub fn get_radar_providers(&self) -> Vec<&RadarObject> {
-        self.get_all_objects()
-            .filter(|obj| obj.radar_range > 0.0)
-            .collect()
-    }
-
-    /// Get all stealth detection radars
-    pub fn get_stealth_detectors(&self) -> Vec<&RadarObject> {
-        self.get_all_objects()
-            .filter(|obj| obj.can_detect_stealth && obj.radar_range > 0.0)
             .collect()
     }
 
@@ -393,17 +349,6 @@ impl RadarSystem {
             .retain(|jammer| jammer.object_id != object_id);
     }
 
-    /// Update jamming source position (for mobile jammers)
-    pub fn update_jamming_source_position(&mut self, object_id: u32, location: Coord3D) {
-        if let Some(jammer) = self
-            .jamming_sources
-            .iter_mut()
-            .find(|j| j.object_id == object_id)
-        {
-            jammer.update_position(location);
-        }
-    }
-
     /// Enable/disable a jamming source
     pub fn set_jamming_source_active(&mut self, object_id: u32, active: bool) {
         if let Some(jammer) = self
@@ -499,13 +444,6 @@ impl RadarSystem {
             }
         }
         self.update_shroud_from_radar();
-    }
-
-    /// Get all operational radar providers (powered and not disabled)
-    pub fn get_operational_radars(&self) -> Vec<&RadarObject> {
-        self.get_all_objects()
-            .filter(|obj| obj.is_radar_operational())
-            .collect()
     }
 
     /// Check if player has any operational radar

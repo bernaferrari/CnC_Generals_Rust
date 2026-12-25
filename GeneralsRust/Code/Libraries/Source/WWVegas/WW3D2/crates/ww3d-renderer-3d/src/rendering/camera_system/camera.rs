@@ -133,7 +133,6 @@ impl CameraClass {
         self.surface_detail = enabled;
     }
 
-
     /// Create new camera with default settings
     pub fn new() -> Self {
         let mut camera = Self {
@@ -170,94 +169,10 @@ impl CameraClass {
         camera
     }
 
-    /// Create camera with custom aspect ratio
-    pub fn with_aspect_ratio(aspect_ratio: f32) -> Self {
-        let mut camera = Self::new();
-        camera.set_aspect_ratio(aspect_ratio);
-        camera
-    }
-
-    /// Set projection type
-    pub fn set_projection_type(&mut self, projection_type: ProjectionType) {
-        if self.projection_type != projection_type {
-            self.projection_type = projection_type;
-            self.matrices_dirty = true;
-            self.update_frustum();
-        }
-    }
-
-    /// Get projection type
-    pub fn get_projection_type(&self) -> ProjectionType {
-        self.projection_type
-    }
-
     /// Set clip planes
     pub fn set_clip_planes(&mut self, near: f32, far: f32) {
         self.near_clip = near;
         self.far_clip = far;
-        self.matrices_dirty = true;
-        self.update_frustum();
-    }
-
-    /// Get clip planes
-    pub fn get_clip_planes(&self) -> (f32, f32) {
-        (self.near_clip, self.far_clip)
-    }
-
-    /// Get near clip plane
-    pub fn get_near_clip(&self) -> f32 {
-        self.near_clip
-    }
-
-    /// Get far clip plane
-    pub fn get_far_clip(&self) -> f32 {
-        self.far_clip
-    }
-
-    /// Get near plane distance (alias for get_near_clip)
-    pub fn get_near_plane(&self) -> f32 {
-        self.near_clip
-    }
-
-    /// Get far plane distance (alias for get_far_clip)
-    pub fn get_far_plane(&self) -> f32 {
-        self.far_clip
-    }
-
-    /// Set z-buffer range
-    pub fn set_zbuffer_range(&mut self, min: f32, max: f32) {
-        self.zbuffer_min = min;
-        self.zbuffer_max = max;
-        self.matrices_dirty = true;
-    }
-
-    /// Get z-buffer range
-    pub fn get_zbuffer_range(&self) -> (f32, f32) {
-        (self.zbuffer_min, self.zbuffer_max)
-    }
-
-    /// Set view plane by min/max points.
-    ///
-    /// C++ `CameraClass::Set_View_Plane(vmin,vmax)` stores the rectangle as-is
-    /// (asymmetric planes stay asymmetric) and derives aspect from the extents.
-    pub fn set_view_plane(&mut self, min: Vec2, max: Vec2) {
-        self.view_plane_min = min;
-        self.view_plane_max = max;
-        self.update_aspect_ratio();
-        self.update_fov_from_view_plane();
-        self.matrices_dirty = true;
-        self.update_frustum();
-    }
-
-    /// Set view plane by FOV
-    pub fn set_view_plane_fov(&mut self, hfov: f32, vfov: f32) {
-        self.hfov = hfov;
-        self.vfov = if vfov > 0.0 {
-            vfov
-        } else {
-            hfov / self.aspect_ratio
-        };
-        self.update_view_plane_from_fov();
         self.matrices_dirty = true;
         self.update_frustum();
     }
@@ -283,23 +198,6 @@ impl CameraClass {
         self.aspect_ratio
     }
 
-    /// Get horizontal FOV — C++ `Get_Horizontal_FOV` is `2*atan2(width, 2)`.
-    pub fn get_horizontal_fov(&self) -> f32 {
-        let width = self.view_plane_max.x - self.view_plane_min.x;
-        2.0 * width.atan2(2.0)
-    }
-
-    /// Get vertical FOV — C++ `Get_Vertical_FOV` is `2*atan2(height, 2)`.
-    pub fn get_vertical_fov(&self) -> f32 {
-        let height = self.view_plane_max.y - self.view_plane_min.y;
-        2.0 * height.atan2(2.0)
-    }
-
-    /// Get view plane
-    pub fn get_view_plane(&self) -> (Vec2, Vec2) {
-        (self.view_plane_min, self.view_plane_max)
-    }
-
     /// Set viewport
     pub fn set_viewport(&mut self, min: Vec2, max: Vec2) {
         self.viewport = ViewportClass::from_min_max(min, max);
@@ -308,17 +206,6 @@ impl CameraClass {
     /// Get viewport
     pub fn get_viewport(&self) -> &ViewportClass {
         &self.viewport
-    }
-
-    /// Set depth range
-    pub fn set_depth_range(&mut self, start: f32, end: f32) {
-        self.depth_start = start;
-        self.depth_end = end;
-    }
-
-    /// Get depth range
-    pub fn get_depth_range(&self) -> (f32, f32) {
-        (self.depth_start, self.depth_end)
     }
 
     /// Get projection matrix
@@ -380,11 +267,6 @@ impl CameraClass {
         self.get_position()
     }
 
-    /// C++ `CameraClass::Get_Transform` — world matrix including local +Z.
-    pub fn peek_transform(&self) -> Mat4 {
-        self.transform
-    }
-
     /// C++ `Matrix3D::Get_Z_Vector` of the camera transform.
     pub fn get_z_vector(&self) -> Vec3 {
         self.transform.z_axis.truncate()
@@ -441,18 +323,6 @@ impl CameraClass {
         Vec3::new(world_point.x, world_point.y, world_point.z) / world_point.w
     }
 
-    /// Transform point to view space
-    pub fn transform_to_view_space(&mut self, world_point: Vec3) -> Vec3 {
-        let view_matrix = self.get_view_matrix();
-        (view_matrix * Vec4::new(world_point.x, world_point.y, world_point.z, 1.0)).truncate()
-    }
-
-    /// Rotate vector to view space
-    pub fn rotate_to_view_space(&mut self, world_vector: Vec3) -> Vec3 {
-        let view_matrix = self.get_view_matrix();
-        (view_matrix * Vec4::new(world_vector.x, world_vector.y, world_vector.z, 0.0)).truncate()
-    }
-
     /// Get frustum
     pub fn get_frustum(&self) -> &FrustumClass {
         &self.frustum
@@ -484,21 +354,6 @@ impl CameraClass {
     /// Get camera position
     pub fn get_position(&self) -> Vec3 {
         self.transform.w_axis.truncate()
-    }
-
-    /// Get camera forward direction
-    pub fn get_forward(&self) -> Vec3 {
-        -(self.transform.row(2).truncate()).normalize()
-    }
-
-    /// Get camera up direction
-    pub fn get_up(&self) -> Vec3 {
-        self.transform.row(1).truncate().normalize()
-    }
-
-    /// Get camera right direction
-    pub fn get_right(&self) -> Vec3 {
-        self.transform.row(0).truncate().normalize()
     }
 
     /// Look at target
@@ -570,16 +425,6 @@ impl CameraClass {
         let height = self.view_plane_max.y - self.view_plane_min.y;
         self.hfov = 2.0 * width.atan2(2.0);
         self.vfov = 2.0 * height.atan2(2.0);
-    }
-
-    /// Update view plane from FOV
-    fn update_view_plane_from_fov(&mut self) {
-        // View plane at distance 1.0
-        let half_width = (self.hfov * 0.5).tan();
-        let half_height = (self.vfov * 0.5).tan();
-
-        self.view_plane_min = Vec2::new(-half_width, -half_height);
-        self.view_plane_max = Vec2::new(half_width, half_height);
     }
 
     /// Update aspect ratio
@@ -839,52 +684,3 @@ impl Default for CameraClass {
     }
 }
 
-/// Camera utilities
-pub struct CameraUtils;
-
-impl CameraUtils {
-    /// Create perspective camera
-    pub fn create_perspective(fov: f32, aspect_ratio: f32, near: f32, far: f32) -> CameraClass {
-        let mut camera = CameraClass::new();
-        camera.set_projection_type(ProjectionType::Perspective);
-        camera.set_view_plane_fov(fov, fov / aspect_ratio);
-        camera.set_clip_planes(near, far);
-        camera
-    }
-
-    /// Create orthographic camera
-    pub fn create_orthographic(width: f32, height: f32, near: f32, far: f32) -> CameraClass {
-        let mut camera = CameraClass::new();
-        camera.set_projection_type(ProjectionType::Ortho);
-        camera.set_view_plane(
-            Vec2::new(-width * 0.5, -height * 0.5),
-            Vec2::new(width * 0.5, height * 0.5),
-        );
-        camera.set_clip_planes(near, far);
-        camera
-    }
-
-    /// Create first-person camera
-    pub fn create_first_person(position: Vec3, yaw: f32, pitch: f32) -> CameraClass {
-        let mut camera = CameraClass::new();
-        camera.set_position(position);
-
-        let yaw_quat = Quat::from_rotation_y(yaw);
-        let pitch_quat = Quat::from_rotation_x(pitch);
-        let orientation = yaw_quat * pitch_quat;
-
-        let transform = Mat4::from_rotation_translation(orientation, position);
-        camera.set_transform(transform);
-        camera
-    }
-
-    /// Create third-person camera
-    pub fn create_third_person(target: Vec3, distance: f32, height: f32, yaw: f32) -> CameraClass {
-        let position = target + Vec3::new(yaw.cos() * distance, height, yaw.sin() * distance);
-
-        let mut camera = CameraClass::new();
-        camera.set_position(position);
-        camera.look_at(target, Vec3::Y);
-        camera
-    }
-}

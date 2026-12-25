@@ -132,15 +132,6 @@ impl FXList {
         Ok(())
     }
 
-    /// C++ `FXList::doFXPos(fxl, pos, NULL, 0, NULL, overrideRadius)`.
-    /// StickyBomb geometry FX and projectile detonate FX pass the splash radius.
-    pub fn do_fx_at_position_with_radius(
-        &self,
-        position: &Coord3D,
-        radius: Real,
-    ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
-        self.do_fx_pos(position, None, 0.0, None, radius)
-    }
 }
 
 impl ObjectCreationList {
@@ -160,25 +151,6 @@ impl ObjectCreationList {
         let ctx = crate::object_creation_list::live_creation_context();
 
         let _ = ocl.create_with_objects(&ctx, &owner_guard, None, 0);
-        Ok(())
-    }
-
-    /// Create objects at a world-space position using an owner for team/producer context when available.
-    pub fn create_at_position(
-        &self,
-        position: &Coord3D,
-        owner_id: ObjectID,
-    ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
-        let ctx = crate::object_creation_list::live_creation_context();
-
-        let owner = crate::helpers::TheGameLogic::find_object_by_id(owner_id);
-        let owner_guard = owner.as_ref().and_then(|h| h.read().ok());
-        let primary_obj = owner_guard.as_deref();
-        // Live host IDs are not leftover-registry objects. C++ still creates
-        // at `position` when the owner pointer is only used for team context.
-        let primary = *position;
-        let secondary = *position;
-        let _ = self.create_with_owner_flag(&ctx, primary_obj, &primary, &secondary, true, 0);
         Ok(())
     }
 

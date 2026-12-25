@@ -77,36 +77,3 @@ impl StateImplementation for AIGuardReturnState {
     }
 }
 
-/// Stubbed pick-up-crate guard state.
-#[derive(Debug)]
-pub struct AIGuardPickUpCrateState {
-    base: GuardState,
-    pub(super) crate_state: Option<AIPickUpCrateState>,
-}
-
-impl AIGuardPickUpCrateState {
-    pub fn new(machine: &StateMachine) -> Self {
-        Self {
-            base: GuardState::new(machine, "AIGuardPickUpCrate"),
-            crate_state: None,
-        }
-    }
-}
-
-impl StateImplementation for AIGuardPickUpCrateState {
-    fn update(&mut self) -> StateReturnType {
-        StateReturnType::Continue
-    }
-
-    fn get_name(&self) -> &str {
-        self.base.state().get_name()
-    }
-
-    fn get_id(&self) -> StateId {
-        self.base.state().get_id()
-    }
-
-    fn set_id(&mut self, id: StateId) {
-        self.base.state_mut().set_id(id);
-    }
-}

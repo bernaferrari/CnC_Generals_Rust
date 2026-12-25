@@ -35,10 +35,6 @@ const MAX_PASSES: usize = 2;
 /// Maximum texture stages per pass (standard W3D limit)
 const MAX_TEX_STAGES: usize = 2;
 
-/// Shatter pattern name format string (C++ line 64)
-#[allow(dead_code)] // C++ parity
-const SHATTER_PATTERN_FORMAT: &str = "ShatterPlanes%d";
-
 // Plane classification flags (C++ lines 66-69)
 const BPT_FRONT: u8 = 0x01;
 const BPT_BACK: u8 = 0x02;
@@ -135,13 +131,6 @@ impl MeshMtlParams {
     pub fn set_dcg(&mut self, pass: usize, colors: Vec<ColorRGBA>) {
         if pass < MAX_PASSES {
             self.dcg[pass] = Some(colors);
-        }
-    }
-
-    /// Set illumination color array for a pass
-    pub fn set_dig(&mut self, pass: usize, colors: Vec<ColorRGBA>) {
-        if pass < MAX_PASSES {
-            self.dig[pass] = Some(colors);
         }
     }
 
@@ -336,17 +325,6 @@ impl Polygon {
             verts: std::array::from_fn(|_| Vertex::new()),
             plane: Plane::new(Vec3::Z, 0.0),
         }
-    }
-
-    /// Create a polygon from vertices.
-    /// C++ reference: shattersystem.cpp lines 405-411
-    pub fn from_vertices(verts: &[Vertex]) -> Self {
-        let mut poly = Self::new();
-        poly.num_verts = verts.len().min(BPT_POLY_MAX_VERTS);
-        for (i, v) in verts.iter().take(poly.num_verts).enumerate() {
-            poly.verts[i] = v.clone();
-        }
-        poly
     }
 
     /// Compute plane equation from polygon vertices using Newell's method.
@@ -1107,7 +1085,6 @@ impl ShatterSystem {
             point.extend(1.0),
         )
     }
-
 
     /// Get the number of generated fragments.
     /// C++ reference: shattersystem.cpp lines 1047-1050

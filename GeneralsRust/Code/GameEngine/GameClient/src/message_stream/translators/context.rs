@@ -72,7 +72,6 @@ pub(super) fn is_locally_controlled_mine_target(
         .unwrap_or(false)
 }
 
-
 pub(super) fn is_pending_gui_non_context_command(pending: &PendingCommand) -> bool {
     if (pending.options & CMD_CONTEXTMODE_COMMAND) != 0 {
         return false;

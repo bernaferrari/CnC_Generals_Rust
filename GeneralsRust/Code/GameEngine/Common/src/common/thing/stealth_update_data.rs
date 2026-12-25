@@ -64,7 +64,6 @@ impl ModuleData for StealthUpdateModuleData {
     }
 }
 
-
 fn parse_status_tokens(tokens: &[&str]) -> Result<u64, String> {
     let normalized: Vec<&str> = tokens
         .iter()

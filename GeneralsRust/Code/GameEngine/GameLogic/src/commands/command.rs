@@ -302,30 +302,6 @@ pub trait CommandValidator {
     fn can_player_execute(&self, player_id: Int, command_type: CommandType) -> bool;
 }
 
-/// Default command validator with basic validation
-pub struct DefaultCommandValidator;
-
-impl CommandValidator for DefaultCommandValidator {
-    fn validate_command(&self, command: &Command) -> CommandValidation {
-        // Basic validation - check command type
-        match command.get_type() {
-            CommandType::Invalid => CommandValidation::InvalidType,
-            CommandType::Count => CommandValidation::InvalidType,
-            _ => CommandValidation::Valid,
-        }
-    }
-
-    fn can_player_execute(&self, _player_id: Int, command_type: CommandType) -> bool {
-        // Meta messages should not be sent over network
-        if command_type.is_meta_message() {
-            return false;
-        }
-
-        // Network messages are allowed
-        command_type.is_network_message()
-    }
-}
-
 /// Common command creation utilities
 pub mod command_builder {
     use super::*;

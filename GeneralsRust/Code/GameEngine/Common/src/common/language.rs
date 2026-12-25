@@ -111,23 +111,7 @@ impl LanguageId {
         matches!(self, LanguageId::Japanese | LanguageId::Korean)
     }
 
-    /// Get all available languages
-    pub fn all_languages() -> &'static [LanguageId] {
-        &[
-            LanguageId::Us,
-            LanguageId::Uk,
-            LanguageId::German,
-            LanguageId::French,
-            LanguageId::Spanish,
-            LanguageId::Italian,
-            LanguageId::Japanese,
-            LanguageId::Jabber,
-            LanguageId::Korean,
-        ]
-    }
 }
-
-
 
 /// Get the current language
 pub fn get_current_language() -> LanguageId {
@@ -407,28 +391,6 @@ pub fn game_is_alphanumeric(ch: char) -> bool {
 
 pub fn game_is_alpha(ch: char) -> bool {
     ch.is_alphabetic()
-}
-
-/// String formatting utilities
-pub fn game_sprintf(format: &str, args: &[&dyn std::fmt::Display]) -> String {
-    // Simple implementation - in reality would need more sophisticated formatting
-    let mut result = format.to_string();
-    for (i, arg) in args.iter().enumerate() {
-        result = result.replace(&format!("%{}", i), &format!("{}", arg));
-    }
-    result
-}
-
-/// Initialize global language (equivalent to C++ global variable)
-pub fn initialize_language_system() {
-    let detected = Language::detect_system_language();
-    set_current_language(detected);
-    Language::init();
-}
-
-/// Check if current language is valid
-pub fn is_current_language_valid() -> bool {
-    Language::is_language_supported(get_current_language())
 }
 
 #[cfg(test)]

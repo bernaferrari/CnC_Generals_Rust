@@ -6,7 +6,6 @@ use std::fs::{self, File};
 use std::io::{BufRead, BufReader, Write};
 use std::path::PathBuf;
 
-pub const BATTLE_HONOR_LADDER_CHAMP: u32 = 0x00000001;
 pub const BATTLE_HONOR_STREAK: u32 = 0x00000002;
 pub const BATTLE_HONOR_LOYALTY_USA: u32 = 0x00000020;
 pub const BATTLE_HONOR_LOYALTY_CHINA: u32 = 0x00000040;
@@ -118,10 +117,6 @@ impl SkirmishBattleHonors {
 
     pub fn set_honors(&mut self, honors: i32) {
         self.honors |= honors.max(0) as u32;
-    }
-
-    pub fn award_honor(&mut self, honor: u32) {
-        self.honors |= honor;
     }
 
     pub fn get_wins(&self) -> i32 {
@@ -253,11 +248,6 @@ impl SkirmishBattleHonors {
         opponents_beaten: i32,
     ) {
         self.set_int(&format!("{}_{}", map_name, ai_difficulty), opponents_beaten);
-    }
-
-    pub fn increment_endurance_medal(&mut self, map_name: &str, ai_difficulty: i32) {
-        let current = self.get_endurance_medal(map_name, ai_difficulty);
-        self.set_endurance_medal(map_name, ai_difficulty, current + 1);
     }
 
     fn load_data(&mut self) {

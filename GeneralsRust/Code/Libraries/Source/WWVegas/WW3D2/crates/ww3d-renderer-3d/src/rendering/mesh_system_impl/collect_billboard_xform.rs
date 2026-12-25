@@ -28,32 +28,3 @@ pub fn obj_look_at(start: Vec3, end: Vec3) -> Mat4 {
     )
 }
 
-/// Camera local +Z, matching `Matrix3D::Get_Z_Vector`.
-pub fn camera_z_vector(camera_transform: Mat4) -> Vec3 {
-    camera_transform.z_axis.truncate()
-}
-
-pub fn camera_aligned_world(mesh_position: Vec3, camera_z: Vec3) -> Mat4 {
-    obj_look_at(mesh_position, mesh_position + camera_z)
-}
-
-pub fn camera_oriented_world(mesh_position: Vec3, camera_position: Vec3) -> Mat4 {
-    obj_look_at(mesh_position, camera_position)
-}
-
-/// Rebuild the draw-time world matrix for an ALIGNED / ORIENTED mesh.
-pub fn billboard_world_transform(
-    authored: Mat4,
-    aligned: bool,
-    oriented: bool,
-    camera_transform: Mat4,
-) -> Mat4 {
-    let mesh_position = authored.w_axis.truncate();
-    if aligned {
-        camera_aligned_world(mesh_position, camera_z_vector(camera_transform))
-    } else if oriented {
-        camera_oriented_world(mesh_position, camera_transform.w_axis.truncate())
-    } else {
-        authored
-    }
-}

@@ -116,16 +116,6 @@ fn with_challenge_load_screen_state<R>(
     f(&mut runtime.state.challenge)
 }
 
-pub fn activate_challenge_load_screen_frame(frame: i32, runtime: &mut LoadScreenOperation<'_>) {
-    let windows = runtime.windows;
-    windows.with_manager(|wm| activate_challenge_pieces_frame_windows(wm, frame, runtime));
-}
-
-pub fn activate_challenge_load_screen_min_spec(runtime: &mut LoadScreenOperation<'_>) {
-    let windows = runtime.windows;
-    windows.with_manager(|wm| activate_challenge_pieces_min_spec_windows(wm, runtime));
-}
-
 fn challenge_prelude_outcome(state: LoadScreenPreludeState) -> LoadScreenPreludeOutcome {
     match state {
         LoadScreenPreludeState::NotRequired => LoadScreenPreludeOutcome::NotRequired,

@@ -53,16 +53,6 @@ impl BasicDrawable {
         self.bone_data = Some(data);
     }
 
-    /// Get reference to bone data if present.
-    pub fn get_bone_data(&self) -> Option<&BoneData> {
-        self.bone_data.as_ref()
-    }
-
-    /// Get mutable reference to bone data, creating if needed.
-    pub fn get_bone_data_mut(&mut self) -> &mut BoneData {
-        self.bone_data.get_or_insert_with(BoneData::default)
-    }
-
     // -----------------------------------------------------------------------
     // Weapon fire FX dispatch
     // -----------------------------------------------------------------------

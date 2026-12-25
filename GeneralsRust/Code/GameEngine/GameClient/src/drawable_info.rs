@@ -10,12 +10,8 @@ pub struct ExtraRenderFlags(u32);
 
 impl ExtraRenderFlags {
     pub const IS_NORMAL: Self = Self(0);
-    pub const IS_OCCLUDED: Self = Self(0x0000_0001);
-    pub const POTENTIAL_OCCLUDER: Self = Self(0x0000_0002);
     pub const POTENTIAL_OCCLUDEE: Self = Self(0x0000_0004);
     pub const IS_TRANSLUCENT: Self = Self(0x0000_0008);
-    pub const IS_NON_OCCLUDER_OR_OCCLUDEE: Self = Self(0x0000_0010);
-    pub const DELAYED_RENDER: Self = Self(Self::IS_TRANSLUCENT.0 | Self::POTENTIAL_OCCLUDEE.0);
 
     #[inline]
     pub fn is_set(&self, flag: Self) -> bool {
@@ -105,18 +101,8 @@ impl DrawableInfo {
     }
 
     #[inline]
-    pub fn is_occluded(&self) -> bool {
-        self.flags.is_set(ExtraRenderFlags::IS_OCCLUDED)
-    }
-
-    #[inline]
     pub fn is_translucent(&self) -> bool {
         self.flags.is_set(ExtraRenderFlags::IS_TRANSLUCENT)
-    }
-
-    #[inline]
-    pub fn is_potential_occluder(&self) -> bool {
-        self.flags.is_set(ExtraRenderFlags::POTENTIAL_OCCLUDER)
     }
 
     #[inline]
@@ -124,10 +110,6 @@ impl DrawableInfo {
         self.flags.is_set(ExtraRenderFlags::POTENTIAL_OCCLUDEE)
     }
 
-    #[inline]
-    pub fn needs_delayed_render(&self) -> bool {
-        self.flags.is_set(ExtraRenderFlags::DELAYED_RENDER)
-    }
 }
 
 impl Default for DrawableInfo {

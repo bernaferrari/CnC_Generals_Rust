@@ -692,12 +692,6 @@ impl WgpuMainRenderer {
         FrameStats::from(&self.stats)
     }
 
-    /// Finish a headless frame without presenting and return the resulting stats.
-    pub fn finish_headless_frame(&mut self) -> RendererResult<FrameStats> {
-        self.end_frame()?;
-        Ok(self.snapshot_stats())
-    }
-
     /// Shadow submissions captured from the active renderer during the previous frame.
     pub fn shadow_caster_submissions(&self) -> &[ShadowCasterSubmission] {
         &self.shadow_caster_submissions

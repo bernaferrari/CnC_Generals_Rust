@@ -157,15 +157,6 @@ impl MultiplayerSettings {
             .find(|def| def.matches_name(name))
     }
 
-    pub fn find_multiplayer_color_definition_by_name_mut(
-        &mut self,
-        name: &AsciiString,
-    ) -> Option<&mut MultiplayerColorDefinition> {
-        self.color_definitions
-            .iter_mut()
-            .find(|def| def.matches_name(name))
-    }
-
     pub fn new_multiplayer_color_definition(
         &mut self,
         name: AsciiString,
@@ -395,7 +386,6 @@ fn parse_starting_money_default(
     Ok(())
 }
 
-
 fn ini_multiplayer_cell() -> crate::common::owned_lock::ProjectedRwLock<
     crate::common::ini_stores::GameplayIniDefs,
     MultiplayerSettings,
@@ -418,29 +408,6 @@ fn multiplayer_settings()
 pub fn with_multiplayer_settings<R>(f: impl FnOnce(&MultiplayerSettings) -> R) -> R {
     let settings = multiplayer_settings();
     f(&settings)
-}
-
-/// Field parse table for starting money settings
-pub struct StartingMoneyFieldParseTable;
-
-impl StartingMoneyFieldParseTable {
-    pub fn get_table() -> Vec<(
-        &'static str,
-        fn(&str) -> Result<Box<dyn std::any::Any>, String>,
-    )> {
-        vec![
-            ("Value", |value| {
-                Money::parse_money_amount(value)
-                    .map(|m| Box::new(m) as Box<dyn std::any::Any>)
-                    .map_err(|e| format!("Failed to parse money value: {}", e))
-            }),
-            ("Default", |value| {
-                parse_bool(value)
-                    .map(|b| Box::new(b) as Box<dyn std::any::Any>)
-                    .map_err(|e| format!("Failed to parse bool value: {}", e))
-            }),
-        ]
-    }
 }
 
 /// Parse a boolean value from string
@@ -533,67 +500,6 @@ fn parse_starting_money_choice(ini: &mut INI) -> INIResult<MultiplayerStartingMo
     let mut settings = MultiplayerStartingMoneySettings::default();
     ini.init_from_ini_with_fields(&mut settings, STARTING_MONEY_FIELDS)?;
     Ok(settings)
-}
-
-/// INI parsing functions
-pub struct IniMultiplayer;
-
-impl IniMultiplayer {
-    /// Parse MultiplayerSettings definition
-    pub fn parse_multiplayer_settings_definition(load_type: IniLoadType) -> Result<(), String> {
-        if load_type == IniLoadType::CreateOverrides {
-            debug_assert_crash!(false, "Creating an override of MultiplayerSettings!");
-            return Err("Override creation not supported for MultiplayerSettings".to_string());
-        }
-
-        let _guard = multiplayer_settings_mut();
-        // Original implementation would populate the structure via INI parsing.
-        Ok(())
-    }
-
-    /// Parse MultiplayerColor definition
-    pub fn parse_multiplayer_color_definition(name: AsciiString) -> Result<(), String> {
-        let mut settings = multiplayer_settings_mut();
-
-        let color_definition = match settings
-            .color_definitions
-            .iter()
-            .position(|def| def.matches_name(&name))
-        {
-            Some(index) => &mut settings.color_definitions[index],
-            None => settings.new_multiplayer_color_definition(name),
-        };
-
-        // In the original implementation this would parse INI data into the structure.
-        color_definition.set_color(color_definition.get_rgb_value());
-        color_definition.set_night_color(color_definition.get_rgb_night_value());
-
-        Ok(())
-    }
-
-    /// Parse MultiplayerStartingMoneyChoice definition
-    pub fn parse_multiplayer_starting_money_choice_definition(
-        load_type: IniLoadType,
-    ) -> Result<(), String> {
-        if load_type == IniLoadType::CreateOverrides {
-            debug_assert_crash!(
-                false,
-                "Overrides not supported for MultiplayerStartingMoneyChoice"
-            );
-            return Err("Overrides not supported for MultiplayerStartingMoneyChoice".to_string());
-        }
-
-        // Temporary data store
-        let settings = MultiplayerStartingMoneySettings::default();
-
-        // Parse the ini definition would happen here
-        // In the original C++, this calls ini->initFromINI(&settings, startingMoneyFieldParseTable)
-
-        let mut multiplayer_settings = multiplayer_settings_mut();
-        multiplayer_settings.add_starting_money_choice(settings.money, settings.is_default);
-
-        Ok(())
-    }
 }
 
 #[cfg(test)]

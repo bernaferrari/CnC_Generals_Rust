@@ -908,14 +908,6 @@ impl TheAudio {
         });
     }
 
-    pub fn remove_audio_event_by_name(&self, event_name: &str) {
-        self.with_sink((), |sink| sink.remove_playing_audio(event_name));
-    }
-
-    pub fn remove_disabled_events(&self) {
-        self.with_sink((), |sink| sink.remove_all_disabled_audio());
-    }
-
     /// C++ `TheAudio->hasMusicTrackCompleted(track, times)`.
     pub fn has_music_track_completed(&self, track_name: &str, number_of_times: i32) -> bool {
         self.with_sink(false, |sink| {

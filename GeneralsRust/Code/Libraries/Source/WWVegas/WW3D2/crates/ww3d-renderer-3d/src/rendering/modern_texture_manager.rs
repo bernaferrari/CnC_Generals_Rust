@@ -210,73 +210,11 @@ impl ModernTextureManager {
         Ok(self.texture_cache[name].texture.clone())
     }
 
-    /// Load a texture from W3D format data
-    pub fn load_w3d_texture(
-        &mut self,
-        w3d_texture: &W3dTexture,
-        name: &str,
-    ) -> RendererResult<Arc<TextureBase>> {
-        // Check cache first
-        if let Some(entry) = self.texture_cache.get_mut(name) {
-            entry.last_access = Instant::now();
-            entry.ref_count += 1;
-            self.stats.cache_hit_ratio = (self.stats.cache_hit_ratio * 0.9) + 0.1;
-            return Ok(entry.texture.clone());
-        }
-
-        // Convert W3D texture to our format
-        let texture = self.convert_w3d_texture(w3d_texture)?;
-
-        // Create cache entry
-        let memory_usage = texture.get_memory_usage();
-        let entry = TextureCacheEntry {
-            texture: Arc::new(texture),
-            last_access: Instant::now(),
-            memory_usage,
-            ref_count: 1,
-            is_streaming: false,
-            priority: TexturePriority::Normal,
-        };
-
-        // Memory management
-        if self.current_memory_usage + memory_usage > self.config.max_memory_budget {
-            self.evict_textures(memory_usage)?;
-        }
-
-        // Add to cache
-        self.texture_cache.insert(name.to_string(), entry);
-        self.current_memory_usage += memory_usage;
-        self.stats.loaded_textures += 1;
-        self.stats.memory_usage = self.current_memory_usage;
-        self.stats.uploads_this_frame += 1;
-
-        Ok(self.texture_cache[name].texture.clone())
-    }
-
-    /// Convert W3D texture format to our internal format
-    fn convert_w3d_texture(&mut self, w3d_texture: &W3dTexture) -> RendererResult<TextureBase> {
-        self.texture_loader
-            .load_w3d_descriptor(w3d_texture, PoolType::Managed)
-    }
-
     /// Get a texture from cache
     pub fn get_texture(&self, name: &str) -> Option<Arc<TextureBase>> {
         self.texture_cache
             .get(name)
             .map(|entry| entry.texture.clone())
-    }
-
-    /// Release a texture reference
-    pub fn release_texture(&mut self, name: &str) {
-        if let Some(entry) = self.texture_cache.get_mut(name) {
-            entry.ref_count = entry.ref_count.saturating_sub(1);
-            if entry.ref_count == 0 {
-                // Mark for potential eviction
-                entry.last_access =
-                    Instant::now() - std::time::Duration::from_secs(3600);
-                // Mark as old
-            }
-        }
     }
 
     /// Evict textures to free memory
@@ -325,119 +263,6 @@ impl ModernTextureManager {
         Ok(())
     }
 
-    /// Create or get a sampler for the given parameters
-    pub fn get_sampler(
-        &mut self,
-        filter: TextureFilter,
-        wrap: TextureWrapMode,
-        anisotropy: u32,
-    ) -> RendererResult<&Sampler> {
-        let key = SamplerKey {
-            filter,
-            wrap,
-            anisotropy,
-        };
-
-        Ok(self.samplers.entry(key).or_insert_with(|| {
-            self.device.create_sampler(&wgpu::SamplerDescriptor {
-                label: Some("Texture Sampler"),
-                address_mode_u: Self::convert_wrap_mode(wrap),
-                address_mode_v: Self::convert_wrap_mode(wrap),
-                address_mode_w: Self::convert_wrap_mode(wrap),
-                mag_filter: Self::convert_filter_mode(filter),
-                min_filter: Self::convert_filter_mode(filter),
-                mipmap_filter: Self::convert_mipmap_filter_mode(filter),
-                lod_min_clamp: 0.0,
-                lod_max_clamp: 100.0,
-                compare: None,
-                anisotropy_clamp: if anisotropy > 1 {
-                    anisotropy.min(u8::MAX as u32) as u16
-                } else {
-                    1
-                },
-                border_color: None,
-            })
-        }))
-    }
-
-    /// Convert our texture filter to WGPU format
-    fn convert_filter_mode(filter: TextureFilter) -> wgpu::FilterMode {
-        match filter {
-            TextureFilter::Nearest => wgpu::FilterMode::Nearest,
-            TextureFilter::Linear => wgpu::FilterMode::Linear,
-            TextureFilter::Point => wgpu::FilterMode::Nearest,
-            TextureFilter::Anisotropic => wgpu::FilterMode::Linear, // Fall back to linear
-        }
-    }
-
-    fn convert_mipmap_filter_mode(filter: TextureFilter) -> wgpu::MipmapFilterMode {
-        match filter {
-            TextureFilter::Nearest | TextureFilter::Point => wgpu::MipmapFilterMode::Nearest,
-            TextureFilter::Linear | TextureFilter::Anisotropic => wgpu::MipmapFilterMode::Linear,
-        }
-    }
-
-    /// Convert our texture wrap mode to WGPU format
-    fn convert_wrap_mode(wrap: TextureWrapMode) -> wgpu::AddressMode {
-        match wrap {
-            TextureWrapMode::Clamp => wgpu::AddressMode::ClampToEdge,
-            TextureWrapMode::Repeat => wgpu::AddressMode::Repeat,
-            TextureWrapMode::Mirror => wgpu::AddressMode::MirrorRepeat,
-            TextureWrapMode::Wrap => wgpu::AddressMode::Repeat,
-            TextureWrapMode::Border => wgpu::AddressMode::ClampToBorder,
-        }
-    }
-
-    /// Preload textures for a scene
-    pub fn preload_textures(&mut self, texture_names: &[String]) -> RendererResult<()> {
-        for name in texture_names {
-            if !self.texture_cache.contains_key(name) {
-                // Mark for streaming if not already loaded
-                self.streaming_queue.push(name.clone());
-            }
-        }
-
-        if self.config.enable_streaming {
-            self.process_streaming_queue()?;
-        }
-
-        Ok(())
-    }
-
-    /// Process streaming texture queue
-    fn process_streaming_queue(&mut self) -> RendererResult<()> {
-        let mut completed = Vec::new();
-
-        for texture_name in &self.streaming_queue {
-            // In a real implementation, this would handle async texture loading
-            // For now, we'll just mark them as completed
-            completed.push(texture_name.clone());
-        }
-
-        // Remove completed textures from queue
-        self.streaming_queue
-            .retain(|name| !completed.contains(name));
-        self.stats.streaming_textures = self.streaming_queue.len() as u32;
-
-        Ok(())
-    }
-
-    /// Compress texture if compression is enabled
-    pub fn compress_texture(&mut self, name: &str) -> RendererResult<()> {
-        if !self.config.enable_compression {
-            return Ok(());
-        }
-
-        if let Some(entry) = self.texture_cache.get_mut(name) {
-            // Texture compression logic would go here
-            // This could involve converting to compressed formats like BC1-BC7
-            entry.texture.compress()?;
-            self.stats.compressed_textures += 1;
-        }
-
-        Ok(())
-    }
-
     /// Generate mipmaps for a texture
     pub fn generate_mipmaps(&mut self, name: &str) -> RendererResult<()> {
         if !self.config.auto_mipmaps {
@@ -454,11 +279,6 @@ impl ModernTextureManager {
     /// Get current memory usage
     pub fn get_memory_usage(&self) -> u64 {
         self.current_memory_usage
-    }
-
-    /// Get memory budget
-    pub fn get_memory_budget(&self) -> u64 {
-        self.config.max_memory_budget
     }
 
     /// Get current statistics
@@ -499,27 +319,6 @@ impl ModernTextureManager {
         self.texture_cache.contains_key(name)
     }
 
-    /// Get texture memory usage
-    pub fn get_texture_memory_usage(&self, name: &str) -> Option<u64> {
-        self.texture_cache.get(name).map(|entry| entry.memory_usage)
-    }
-
-    /// Set texture priority
-    pub fn set_texture_priority(
-        &mut self,
-        name: &str,
-        priority: TexturePriority,
-    ) -> RendererResult<()> {
-        if let Some(entry) = self.texture_cache.get_mut(name) {
-            entry.priority = priority;
-            Ok(())
-        } else {
-            Err(Error::ResourceNotFound(format!(
-                "Texture '{}' not found",
-                name
-            )))
-        }
-    }
 }
 
 impl Drop for ModernTextureManager {
@@ -527,23 +326,6 @@ impl Drop for ModernTextureManager {
         // Cleanup resources
         self.clear_cache();
     }
-}
-
-/// Factory function to create texture manager with default settings
-pub fn create_texture_manager(
-    device: Arc<Device>,
-    queue: Arc<Queue>,
-) -> RendererResult<ModernTextureManager> {
-    ModernTextureManager::new(device, queue)
-}
-
-/// Factory function to create texture manager with custom configuration
-pub fn create_texture_manager_with_config(
-    device: Arc<Device>,
-    queue: Arc<Queue>,
-    config: TextureManagerConfig,
-) -> RendererResult<ModernTextureManager> {
-    ModernTextureManager::with_config(device, queue, config)
 }
 
 #[cfg(test)]

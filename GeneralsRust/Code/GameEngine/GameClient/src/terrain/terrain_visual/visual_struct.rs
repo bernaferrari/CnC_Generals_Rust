@@ -574,31 +574,6 @@ struct GpuChunkMesh {
     static_colors: Vec<[f32; 4]>,
 }
 
-impl GpuChunkMesh {
-    /// One contiguous upload, bounded by the first and last actual color change.
-    fn rebake_lights(
-        &mut self,
-        queue: &wgpu::Queue,
-        lights: &[DisplayDynamicLight],
-        lights_active: bool,
-        dynamic_light_revision: u64,
-    ) {
-        let mode = ChunkLightMode::for_scene(self.light_bounds.as_ref(), lights);
-        if mode != self.light_mode || mode == ChunkLightMode::PossiblyLit {
-            let dirty = LightRun::update(
-                &mut self.light_runs, &mut self.vertices, &self.static_colors, lights,
-            );
-            if !dirty.is_empty() {
-                let offset = (dirty.start * std::mem::size_of::<TerrainVertex>()) as u64;
-                queue.write_buffer(&self.vertex_buffer, offset, bytemuck::cast_slice(&self.vertices[dirty]));
-            }
-        }
-        self.light_mode = mode;
-        self.uploaded_with_dynamic_lights = lights_active;
-        self.dynamic_light_revision = dynamic_light_revision;
-    }
-}
-
 struct GpuTerrainBatch {
     /// Every cell of the span is level enough to skip the side projections.
     single_top: bool,
@@ -630,7 +605,6 @@ struct SnowMesh {
     index_buffer: Option<Buffer>,
     index_count: u32,
 }
-
 
 impl GpuWaterPlane {
     fn vertex_slice(&self) -> wgpu::BufferSlice<'_> {

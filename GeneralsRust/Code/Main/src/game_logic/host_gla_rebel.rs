@@ -58,7 +58,6 @@ pub const REBEL_CAPTURE_START_RANGE: f32 = 5.0;
 /// Retail AwardXPForTriggering residual.
 pub const REBEL_CAPTURE_AWARD_XP: u32 = 12;
 
-
 // --- Body residual ---
 
 /// Convert msec residual → logic frames @ 30 FPS (round half-up).

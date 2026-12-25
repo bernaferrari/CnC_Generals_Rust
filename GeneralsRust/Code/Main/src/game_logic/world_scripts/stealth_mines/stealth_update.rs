@@ -174,7 +174,6 @@ impl GameLogic {
             self.receive_stealth_grant(id, false, 0);
         }
 
-
         let allowed = self.allowed_to_stealth_in_world(id, rules.owner, now);
         let Some(obj) = self.objects.get_mut(&id) else {
             return Ok(());

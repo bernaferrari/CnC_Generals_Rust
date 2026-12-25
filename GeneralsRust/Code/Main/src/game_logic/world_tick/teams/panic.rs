@@ -461,7 +461,6 @@ impl GameLogic {
     }
 }
 
-
 #[cfg(test)]
 mod panic_waypoint_random_owner_tests {
     use super::*;

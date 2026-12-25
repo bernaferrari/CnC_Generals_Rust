@@ -47,8 +47,6 @@ pub const USA_STEALTH_FIGHTER: &str = "USA_StealthFighter";
 
 /// Retail StealthJetMissileWeapon template name.
 pub const STEALTH_JET_MISSILE_WEAPON: &str = "StealthJetMissileWeapon";
-/// Retail StealthJetMissile projectile object residual.
-pub const STEALTH_JET_MISSILE_PROJECTILE: &str = "StealthJetMissile";
 
 /// Retail BuildCost residual (AmericaAir.ini AmericaJetStealthFighter).
 pub const STEALTH_FIGHTER_BUILD_COST: u32 = 1600;

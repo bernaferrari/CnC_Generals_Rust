@@ -60,12 +60,7 @@ pub mod spatial; // 3D spatial audio with HRTF
 pub mod streaming; // Audio streaming for large files // Sound effects management system
 
 // Re-export commonly used types and functions
-pub use audio_event_rts::{
-    AC_ALL, AC_INTERRUPT, AC_LOOP, AudioEventInfo, AudioEventRts, AudioHandle, AudioInstance, AudioPriority,
-    AudioType, Coord3D, DynamicAudioEventRts, MilesVolumeSliders, OwnerType, PortionToPlay,
-    ST_ALLIES, ST_ENEMIES, ST_EVERYONE, ST_GLOBAL, ST_PLAYER, ST_SHROUDED, ST_UI, ST_WORLD,
-    TimeOfDay, miles_get_effective_volume, miles_positional_gain, miles_positional_ranges,
-};
+pub use audio_event_rts::{AC_ALL, AC_INTERRUPT, AC_LOOP, AudioEventInfo, AudioEventRts, AudioHandle, AudioInstance, AudioPriority, AudioType, Coord3D, MilesVolumeSliders, OwnerType, PortionToPlay, ST_ALLIES, ST_ENEMIES, ST_EVERYONE, ST_GLOBAL, ST_PLAYER, ST_SHROUDED, ST_UI, ST_WORLD, TimeOfDay, miles_get_effective_volume, miles_positional_gain, miles_positional_ranges};
 
 pub use audio_cache::AudioFileCache;
 pub use audio_request::{AudioRequest, RequestData, RequestType};
@@ -82,29 +77,18 @@ pub use game_audio::{
 };
 
 pub use game_music::{MusicManagerImpl, MusicTrack, create_music_manager};
-pub use gameplay_audio_dispatch::{
-    GameplayAudioDispatch, dispatch_eva_announcement, dispatch_ui_sound, dispatch_unit_death,
-    dispatch_weapon_fire, register_gameplay_audio_dispatch,
-};
+pub use gameplay_audio_dispatch::{GameplayAudioDispatch, dispatch_eva_announcement, dispatch_ui_sound, dispatch_unit_death, dispatch_weapon_fire};
 
 pub use game_sounds::{
     AudioShroudResolver, PlayNowAudioQueries, SoundManagerImpl, create_sound_manager,
     register_audio_shroud_resolver, shrouded_positional_event_is_blocked,
 };
 
-pub use game_speech::{
-    Speaker, Speech, SpeechInfo, SpeechItem, SpeechManager, create_speech_interface,
-};
+pub use game_speech::{Speaker, Speech, SpeechInfo, SpeechItem, SpeechManager};
 
-pub use simple_player::{
-    AudioBuffer, PlayerEvent, PlayerStatus, SimplePlayer, WaveFormat, create_simple_player,
-    play_audio_file,
-};
+pub use simple_player::{AudioBuffer, PlayerEvent, PlayerStatus, SimplePlayer, WaveFormat};
 
-pub use url_launch::{
-    can_launch_urls, get_default_browser_command, launch_url, launch_url_blocking, launch_url_safe,
-    launch_url_with_application, make_escaped_url, open_local_file,
-};
+pub use url_launch::{can_launch_urls, get_default_browser_command, launch_url, launch_url_safe, launch_url_with_application, make_escaped_url, open_local_file};
 
 // Re-export new audio system components
 #[cfg(not(target_arch = "wasm32"))]
@@ -121,10 +105,7 @@ pub use spatial::{
     SpatialListener, SpatialSource, Velocity3D,
 };
 
-pub use assets::{
-    AudioAssetManager, AudioData, AudioFormat, AudioLoadError, AudioMetadata, CachePriority,
-    LoadOptions, SampleFormat, StreamingReader,
-};
+pub use assets::{AudioAssetManager, AudioData, AudioFormat, AudioLoadError, AudioMetadata, CachePriority, LoadOptions, SampleFormat};
 
 pub use mixing::{
     AudioBus, AudioEffect, AudioMixer, AudioQuality as MixingQuality, Compressor,
@@ -154,7 +135,6 @@ pub type HResult = i32;
 pub const S_OK: HResult = 0;
 pub const E_FAIL: HResult = -1;
 pub const E_INVALIDARG: HResult = -2;
-pub const E_OUTOFMEMORY: HResult = -3;
 
 /// Initialize the comprehensive audio system
 /// This function sets up all the necessary audio managers and subsystems
@@ -220,17 +200,6 @@ impl ComprehensiveAudioSystem {
         Ok(())
     }
 
-    /// Play a sound effect with 3D positioning
-    pub fn play_3d_sound(
-        &self,
-        sound_id: &str,
-        position: Position3D,
-        volume: f32,
-    ) -> Result<AudioHandle, Box<dyn std::error::Error>> {
-        self.sound_effects
-            .play_sound(sound_id, Some(position), volume)
-    }
-
     /// Play a 2D sound effect (UI, music, etc.)
     pub fn play_2d_sound(
         &self,
@@ -238,23 +207,6 @@ impl ComprehensiveAudioSystem {
         volume: f32,
     ) -> Result<AudioHandle, Box<dyn std::error::Error>> {
         self.sound_effects.play_sound(sound_id, None, volume)
-    }
-
-    /// Create a music stream
-    // THREAD: `StreamManager` is owner-thread state, so mutation needs `&mut self`.
-    pub fn create_music_stream(
-        &mut self,
-        file_path: &str,
-    ) -> Result<Arc<AudioStreamer>, Box<dyn std::error::Error>> {
-        let metadata = self.asset_manager.get_metadata(file_path)?;
-        let source = StreamSource::File {
-            path: std::path::PathBuf::from(file_path),
-            offset: 0,
-            length: None,
-        };
-        self.stream_manager
-            .create_stream(source, metadata)
-            .map_err(|e| Box::new(e) as Box<dyn std::error::Error>)
     }
 
     /// Update the audio system (call every frame)
@@ -284,11 +236,6 @@ impl ComprehensiveAudioSystem {
     /// Set master volume
     pub fn set_master_volume(&self, volume: f32) {
         self.sound_effects.set_master_volume(volume);
-    }
-
-    /// Set category volume
-    pub fn set_category_volume(&self, category: SoundCategory, volume: f32) {
-        self.sound_effects.set_category_volume(category, volume);
     }
 
     /// Update listener position for 3D audio

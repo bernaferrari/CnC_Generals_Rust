@@ -203,22 +203,6 @@ impl MessageLogger {
         self.entries.iter().rev().take(count).collect()
     }
 
-    /// Get entries for a specific frame
-    pub fn get_frame_entries(&self, frame: u32) -> Vec<&MessageLogEntry> {
-        self.entries
-            .iter()
-            .filter(|e| e.frame_number == frame)
-            .collect()
-    }
-
-    /// Get entries in a time range
-    pub fn get_time_range(&self, start: u64, end: u64) -> Vec<&MessageLogEntry> {
-        self.entries
-            .iter()
-            .filter(|e| e.timestamp >= start && e.timestamp <= end)
-            .collect()
-    }
-
     /// Search for messages by type
     pub fn search_by_type(&self, msg_type: &GameMessageType) -> Vec<&MessageLogEntry> {
         let discriminant = std::mem::discriminant(msg_type);
@@ -245,16 +229,6 @@ impl MessageLogger {
     pub fn clear(&mut self) {
         self.entries.clear();
         self.stats = LoggingStatistics::default();
-    }
-
-    /// Export entries to file
-    pub fn export_to_file<P: AsRef<Path>>(&self, path: P) -> io::Result<()> {
-        let mut file = File::create(path)?;
-        for entry in &self.entries {
-            writeln!(file, "{}", entry.format())?;
-        }
-        info!("Exported {} entries to log file", self.entries.len());
-        Ok(())
     }
 
     /// Trim entries to max size
@@ -542,11 +516,6 @@ impl MessageDebugger {
             player_counts: HashMap::new(),
             metrics: DebugMetrics::default(),
         }
-    }
-
-    /// Enable or disable verbose logging
-    pub fn set_verbose(&mut self, verbose: bool) {
-        self.verbose = verbose;
     }
 
     /// Record a message for debugging

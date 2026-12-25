@@ -3,17 +3,11 @@
 //! This module provides the fundamental mathematical constants and utility functions
 //! that are used throughout the WWMath library, converted from the original C++ wwmath.h.
 
-
 /// Mathematical constants from the original WWMath library
 pub const EPSILON: f32 = 0.0001f32;
 pub const EPSILON2: f32 = EPSILON * EPSILON;
 pub const PI: f32 = std::f32::consts::PI;
-pub const FLOAT_MAX: f32 = f32::MAX;
-pub const FLOAT_MIN: f32 = f32::MIN;
 pub const SQRT2: f32 = std::f32::consts::SQRT_2;
-pub const SQRT3: f32 = 1.732_050_8_f32;
-pub const OO_SQRT2: f32 = std::f32::consts::FRAC_1_SQRT_2;
-pub const OO_SQRT3: f32 = 1.0_f32 / SQRT3;
 
 /// Conversion macros between degrees and radians
 pub const RAD_TO_DEG: f32 = 180.0f32 / PI;
@@ -48,12 +42,7 @@ impl WWMath {
     pub const EPSILON: f32 = EPSILON;
     pub const EPSILON2: f32 = EPSILON2;
     pub const PI: f32 = PI;
-    pub const FLOAT_MAX: f32 = FLOAT_MAX;
-    pub const FLOAT_MIN: f32 = FLOAT_MIN;
     pub const SQRT2: f32 = SQRT2;
-    pub const SQRT3: f32 = SQRT3;
-    pub const OO_SQRT2: f32 = OO_SQRT2;
-    pub const OO_SQRT3: f32 = OO_SQRT3;
 
     /// Initialize the WWMath subsystem and precompute lookup tables.
     pub fn init() {
@@ -71,12 +60,6 @@ impl WWMath {
         let bits = val.to_bits();
         let abs_bits = bits & 0x7FFF_FFFF;
         f32::from_bits(abs_bits)
-    }
-
-    /// Fast check if float is positive using bit manipulation
-    pub fn fast_is_float_positive(val: f32) -> bool {
-        // Check sign bit (bit 31)
-        (val.to_bits() & 0x8000_0000) == 0
     }
 
     /// Check if a number is a power of 2.
@@ -97,28 +80,6 @@ impl WWMath {
         }
         if val > max {
             return max;
-        }
-        val
-    }
-
-    /// Clamp a double value to a range (C++ `WWMath::Clamp`, `wwmath.h:178-183`).
-    pub fn clamp_double(val: f64, min: f64, max: f64) -> f64 {
-        if val < min {
-            return min;
-        }
-        if val > max {
-            return max;
-        }
-        val
-    }
-
-    /// Clamp an integer value to a range
-    pub fn clamp_int(val: i32, min_val: i32, max_val: i32) -> i32 {
-        if val < min_val {
-            return min_val;
-        }
-        if val > max_val {
-            return max_val;
         }
         val
     }
@@ -182,11 +143,6 @@ impl WWMath {
         a + (b - a) * lerp_factor
     }
 
-    /// Linear interpolation between two doubles
-    pub fn lerp_double(a: f64, b: f64, lerp_factor: f32) -> f64 {
-        a + (b - a) * lerp_factor as f64
-    }
-
     /// Convert float to int with truncation towards zero
     pub fn float_to_int_chop(f: f32) -> i32 {
         if !f.is_finite() {
@@ -219,11 +175,6 @@ impl WWMath {
 
     /// Convert float to long with truncation
     pub fn float_to_long(f: f32) -> i64 {
-        f as i64
-    }
-
-    /// Convert double to long with truncation
-    pub fn double_to_long(f: f64) -> i64 {
         f as i64
     }
 
@@ -317,23 +268,8 @@ impl WWMath {
         Self::random_float(rng) * (max - min) + min
     }
 
-    /// Convert float to byte (0-255)
-    pub fn unit_float_to_byte(f: f32) -> u8 {
-        (f * 255.0).clamp(0.0, 255.0) as u8
-    }
-
-    /// Convert byte (0-255) to unit float (0-1)
-    pub fn byte_to_unit_float(byte: u8) -> f32 {
-        byte as f32 / 255.0
-    }
-
     /// Check if float is valid (not NaN or infinite)
     pub fn is_valid_float(x: f32) -> bool {
-        !x.is_nan() && !x.is_infinite()
-    }
-
-    /// Check if double is valid (not NaN or infinite)
-    pub fn is_valid_double(x: f64) -> bool {
         !x.is_nan() && !x.is_infinite()
     }
 
@@ -377,16 +313,6 @@ impl WWMath {
         deg * DEG_TO_RAD
     }
 
-    /// Convert radians to degrees (f64 version)
-    pub fn rad_to_deg_double(rad: f64) -> f64 {
-        rad * RAD_TO_DEG as f64
-    }
-
-    /// Convert degrees to radians (f64 version)
-    pub fn deg_to_rad_double(deg: f64) -> f64 {
-        deg * DEG_TO_RAD as f64
-    }
-
     /// Advance an MSVC-style LCG and return the 12 bits `Random_Float` uses.
     ///
     /// C++ `WWMath::Random_Float` (`wwmath.cpp:41-43`) is `(rand() & 0xFFF) / 0xFFF`.
@@ -407,10 +333,6 @@ impl WWMath {
         (bits as f32) / 0xFFF as f32
     }
 
-    /// Convert float to its bit representation as int
-    pub fn float_as_int(f: f32) -> i32 {
-        f.to_bits() as i32
-    }
 }
 
 pub use crate::euler::conventions::{EulerAngles, EulerOrder};

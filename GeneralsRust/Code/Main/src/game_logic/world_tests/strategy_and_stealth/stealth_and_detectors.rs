@@ -3055,8 +3055,6 @@ fn stealth_detector_uses_horizontal_range() {
     );
 }
 
-
-
 #[test]
 fn riders_attacking_forbidden_requires_exact_attacking_status_not_ai_attack_state() {
     let mut logic = GameLogic::new();

@@ -453,7 +453,6 @@ fn set_object_id_uses_binding_side_effects_once_per_object() {
     assert_eq!(observed.lock().bind_count, 1);
 }
 
-
 #[test]
 fn test_tint_envelope() {
     crate::test_support::ensure_ambient_host();

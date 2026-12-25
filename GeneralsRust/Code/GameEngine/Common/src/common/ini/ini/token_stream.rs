@@ -57,14 +57,6 @@ impl INI {
         self.buffer.split_whitespace().collect()
     }
 
-    /// Get the current token from the buffer.
-    ///
-    /// C++ Reference: `INI::getCurrentToken()` — returns the first token of the
-    /// current line, typically the block/section name after a block header.
-    pub fn get_current_token(&self) -> Option<String> {
-        self.buffer.split_whitespace().next().map(|s| s.to_string())
-    }
-
     /// Read the next line and return the field name (first token).
     ///
     /// Used by field-based INI parsers that iterate over `Field = Value` lines
@@ -155,78 +147,10 @@ impl INI {
         Self::parse_int(&token)
     }
 
-    /// Parse unsigned integer from next token
-    pub fn parse_next_unsigned_int(&mut self) -> INIResult<u32> {
-        let token = self.get_next_token()?;
-        Self::parse_unsigned_int(&token)
-    }
-
-    /// Parse ASCII string from next token
-    pub fn parse_next_ascii_string(&mut self) -> INIResult<String> {
-        let token = self.get_next_token()?;
-        Self::parse_ascii_string(&token)
-    }
-
-    /// Parse 2D region from tokens
-    pub fn parse_region2d(&mut self) -> INIResult<(f32, f32, f32, f32)> {
-        let tokens: Vec<&str> = self.buffer.split_whitespace().collect();
-        if tokens.len() < 8 {
-            return Err(INIError::InvalidData);
-        }
-
-        let mut left = 0.0;
-        let mut top = 0.0;
-        let mut right = 0.0;
-        let mut bottom = 0.0;
-
-        for i in (0..tokens.len()).step_by(2) {
-            if i + 1 >= tokens.len() {
-                break;
-            }
-
-            let component = tokens[i];
-            let value_str = tokens[i + 1];
-            let value: f32 = value_str.parse().map_err(|_| INIError::InvalidData)?;
-
-            match component.to_uppercase().as_str() {
-                "LEFT:" => left = value,
-                "TOP:" => top = value,
-                "RIGHT:" => right = value,
-                "BOTTOM:" => bottom = value,
-                _ => continue,
-            }
-        }
-
-        Ok((left, top, right, bottom))
-    }
-
     /// Parse flags from tokens with flag list
     pub fn parse_flags_with_list(&mut self, flag_list: &[&str]) -> INIResult<u32> {
         let tokens: Vec<&str> = self.buffer.split_whitespace().collect();
         Self::parse_bit_string_32(&tokens, flag_list)
-    }
-
-    /// Parse flags as integer value (for compatibility)
-    pub fn parse_flags(&mut self) -> INIResult<u32> {
-        let tokens: Vec<&str> = self.buffer.split_whitespace().collect();
-        // Return parsed integer or 0 for empty
-        if tokens.is_empty() {
-            Ok(0)
-        } else {
-            tokens[0].parse().map_err(|_| INIError::InvalidData)
-        }
-    }
-
-    /// Parse audio event token from the current line.
-    pub fn parse_audio_event_rts(&mut self) -> INIResult<String> {
-        let token = self.get_next_token()?;
-        Self::parse_ascii_string(&token)
-    }
-
-    /// Parse percent value to real number  
-    pub fn parse_next_percent_to_real(&mut self) -> INIResult<f32> {
-        let token = self.get_next_token()?;
-        Self::parse_percent_to_real(&token)
     }
 
     /// Parse color value as integer

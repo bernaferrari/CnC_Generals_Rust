@@ -3,30 +3,6 @@
 use super::*;
 
 impl Engine {
-    /// Create a windowed engine instance using the supplied surface target.
-    /// Reference: ww3d.cpp:185-234 (WW3D::Init)
-    ///
-    /// This initializes the WW3D engine with a window surface for rendering.
-    ///
-    /// The C++ Init() function performs:
-    /// - DirectX 8 wrapper initialization
-    /// - Debug resource allocation
-    /// - High-resolution timer setup (timeBeginPeriod)
-    /// - Dazzle system initialization from INI file
-    /// - Default static sort lists creation
-    /// - Animation-triggered sound system initialization
-    ///
-    /// The Rust version modernizes this by:
-    /// - Using wgpu instead of DirectX 8
-    /// - Async device initialization
-    /// - Thread-safe resource management
-    /// - Cross-platform compatibility
-    pub fn new_windowed_blocking<W>(window: W, config: EngineConfig) -> EngineResult<Self>
-    where
-        W: Into<wgpu::SurfaceTarget<'static>> + Send + Sync + 'static,
-    {
-        pollster::block_on(Self::new_windowed(window, config))
-    }
 
     pub fn new_headless_blocking(config: EngineConfig) -> EngineResult<Self> {
         pollster::block_on(Self::new_headless(config))
@@ -673,18 +649,6 @@ impl Engine {
         self.sync_time = sync_time;
     }
 
-    /// Get the current sync time in milliseconds (matches WW3D::Get_Sync_Time())
-    /// Reference: ww3d.h:135
-    pub fn get_sync_time(&self) -> u32 {
-        self.sync_time
-    }
-
-    /// Get the frame time (delta) in milliseconds (matches WW3D::Get_Frame_Time())
-    /// Reference: ww3d.h:136
-    pub fn get_frame_time(&self) -> u32 {
-        self.sync_time.wrapping_sub(self.previous_sync_time)
-    }
-
     /// Get the current frame count (matches WW3D::Get_Frame_Count())
     /// Reference: ww3d.h:137
     pub fn get_frame_count(&self) -> u64 {
@@ -719,11 +683,6 @@ impl Engine {
     /// Get a reference to the subsystems container
     pub fn subsystems(&self) -> &EngineSubsystems {
         &self.subsystems
-    }
-
-    /// Get a mutable reference to the subsystems container
-    pub fn subsystems_mut(&mut self) -> &mut EngineSubsystems {
-        &mut self.subsystems
     }
 
     /// Resize the active surface.
@@ -770,11 +729,6 @@ impl Engine {
             self.settings.movie_capture.frame_counter = 0;
         }
         self.settings.movie_capture.enabled = enabled;
-    }
-
-    /// Queue a single-frame movie capture (matches `Start_Single_Frame_Movie_Capture`).
-    pub fn request_single_frame_capture(&mut self) {
-        self.settings.movie_capture.single_frame_pending = true;
     }
 
     /// Configure movie capture output directory and base filename.
@@ -836,14 +790,6 @@ impl Engine {
             SurfaceMode::Headless(target) => target.size(),
         }
     }
-}
-
-/// Initialise a windowed engine (blocking). Caller owns the returned handle.
-pub fn init_with_window_blocking<W>(window: W, config: EngineConfig) -> EngineResult<SharedEngine>
-where
-    W: Into<wgpu::SurfaceTarget<'static>> + Send + Sync + 'static,
-{
-    Ok(Engine::new_windowed_blocking(window, config)?.into_shared())
 }
 
 /// Initialise a windowed engine. Caller owns the returned handle.

@@ -42,28 +42,12 @@ pub mod trig;
 pub mod unicode_string;
 pub mod upgrade;
 
-
 // Re-export commonly used types
 pub use data_chunk_io::{DataChunkInfo, DataChunkInput, DataChunkOutput, DataChunkVersionType};
-pub use geometry::{
-    BoundingBox, Coord2D, Coord3D, GeometryInfo, GeometryRegion2D, GeometryType, ICoord2D,
-    ICoord3D, IRegion2D, IRegion3D, Matrix3D, Point2D, Point3D, RGBColor, Rectangle, Region2D,
-    Region3D,
-};
-pub use radar::{
-    RadarBridgeSample, RadarDataSink, RadarEventFeedback, RadarEventOwner, RadarMapSource, RadarObjectInsert,
-    RadarObjectProvider, RadarTerrainPaintSource, RadarVictimInfo, RadarWindowGeom,
-    RadarWindowSource, register_radar_data_sink,
-    register_radar_event_feedback, register_radar_map_source, register_radar_object_provider,
-    register_radar_terrain_paint_source, register_radar_window_source,
-    resolve_radar_object_color,
-};
-pub use registry::{
-    get_registry_game_name, get_registry_language, get_registry_map_pack_version,
-    get_registry_user_data, get_registry_version, get_string_from_registry,
-    get_unsigned_int_from_registry,
-};
-pub use color::{Color, RGBAColorInt, RGBAColorReal, RealRange};
+pub use geometry::{BoundingBox, Coord2D, Coord3D, GeometryInfo, GeometryRegion2D, GeometryType, ICoord2D, ICoord3D, IRegion2D, Matrix3D, Point2D, Point3D, RGBColor, Rectangle, Region2D, Region3D};
+pub use radar::{RadarBridgeSample, RadarDataSink, RadarEventFeedback, RadarEventOwner, RadarMapSource, RadarObjectInsert, RadarObjectProvider, RadarTerrainPaintSource, RadarVictimInfo, RadarWindowGeom, RadarWindowSource, register_radar_event_feedback, register_radar_terrain_paint_source, resolve_radar_object_color};
+pub use registry::{get_registry_language, get_string_from_registry, get_unsigned_int_from_registry};
+pub use color::{Color, RGBAColorInt};
 pub use scene_submission::{SceneLineDesc, SceneLineId, SceneSubmission};
 pub use subsystem_interface::{SubsystemInterface, SubsystemResult, SubsystemState};
 

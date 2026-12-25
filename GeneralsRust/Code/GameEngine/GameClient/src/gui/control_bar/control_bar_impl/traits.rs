@@ -18,16 +18,6 @@ impl ControlBar {
         Ok(())
     }
 
-    pub fn update_tick(
-        &mut self,
-        receiving_manager: &mut crate::gui::window_manager::WindowManager,
-        effects: &mut crate::gui::game_window::WindowEventEffects<'_>,
-    ) -> Result<(), Box<dyn Error>> {
-        let delta_time = Duration::from_millis(33);
-        self.update(delta_time, receiving_manager, effects)?;
-        Ok(())
-    }
-
     pub fn reset(
         &mut self,
         receiving_manager: &mut crate::gui::window_manager::WindowManager,

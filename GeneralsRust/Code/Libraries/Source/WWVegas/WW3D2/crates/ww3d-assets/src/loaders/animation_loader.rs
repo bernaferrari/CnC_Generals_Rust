@@ -161,13 +161,6 @@ impl BoneAnimation {
             .unwrap_or(Quat::IDENTITY)
     }
 
-    /// Evaluate visibility at given frame
-    pub fn evaluate_visibility(&self, frame: f32) -> bool {
-        self.visibility_channel
-            .as_ref()
-            .map(|c| c.evaluate(frame))
-            .unwrap_or(true)
-    }
 }
 
 /// Animation channel (either time-coded or adaptive-delta)

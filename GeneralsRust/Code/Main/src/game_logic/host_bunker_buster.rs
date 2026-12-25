@@ -33,8 +33,6 @@ pub const SCIENCE_STEALTH_FIGHTER: &str = "SCIENCE_StealthFighter";
 
 /// Retail StealthJetMissileWeapon template name (host seed residual).
 pub const STEALTH_JET_MISSILE_WEAPON: &str = "StealthJetMissileWeapon";
-/// Retail projectile object residual.
-pub const STEALTH_JET_MISSILE_PROJECTILE: &str = "StealthJetMissile";
 /// Retail shockwave temp weapon residual.
 pub const BUNKER_BUSTER_SHOCKWAVE_WEAPON: &str = "BunkerBusterShockwaveWeaponSmall";
 /// Retail occupant damage weapon residual.

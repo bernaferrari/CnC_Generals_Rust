@@ -247,27 +247,6 @@ impl ForwardPass {
         })
     }
 
-    /// Enable or disable the experimental 2D sprite-stacking renderer at runtime.
-    pub fn set_sprite_stack_enabled(&mut self, enabled: bool) {
-        if enabled && self.sprite_stack.is_none() {
-            let mut config = crate::graphics::sprite_stack::SpriteStackConfig::from_env();
-            config.enabled = true;
-            let color_format = self.renderer.engine.lock().color_format();
-            self.sprite_stack = Some(crate::graphics::sprite_stack::SpriteStackRenderer::new(
-                self.device.as_ref(),
-                color_format,
-                ww3d_gpu::SCENE_DEPTH_FORMAT,
-                config,
-            ));
-        } else if !enabled {
-            self.sprite_stack = None;
-        }
-    }
-
-    pub fn is_sprite_stack_enabled(&self) -> bool {
-        self.sprite_stack.is_some()
-    }
-
     pub(super) fn sprite_stack_pick_hit(
         &self,
         id: crate::game_logic::ObjectId,

@@ -23,7 +23,6 @@ pub struct TextureDecisionRecord {
     pub mip_levels: u32,
 }
 
-
 /// Record a texture format decision for later analysis.
 pub fn record_decision(
     r3d: &crate::process_state::Renderer3dState,
@@ -43,53 +42,3 @@ pub fn record_decision(
     lock_or_recover(&r3d.texture_decisions).push(record);
 }
 
-/// Snapshot the recorded decisions and clear the buffer.
-pub fn drain_decisions(r3d: &crate::process_state::Renderer3dState) -> Vec<TextureDecisionRecord> {
-    std::mem::take(&mut *lock_or_recover(&r3d.texture_decisions))
-}
-
-/// Borrow a copy of the current decision log without clearing it.
-pub fn snapshot_decisions(r3d: &crate::process_state::Renderer3dState) -> Vec<TextureDecisionRecord> {
-    lock_or_recover(&r3d.texture_decisions).clone()
-}
-
-/// Summary information derived from recorded decisions.
-#[cfg_attr(
-    feature = "serde_support",
-    derive(serde::Serialize, serde::Deserialize)
-)]
-#[derive(Clone, Debug, Default)]
-pub struct TextureMetricsSummary {
-    pub total_textures: usize,
-    pub decompressed_textures: usize,
-    pub compressed_requests: usize,
-    pub average_mip_levels: f32,
-}
-
-/// Build a summary of the current decision log without clearing it.
-pub fn summarize(r3d: &crate::process_state::Renderer3dState) -> TextureMetricsSummary {
-    let empty = Vec::new();
-    let guard = lock_or_recover(&r3d.texture_decisions).clone();
-    let guard: &Vec<TextureDecisionRecord> = if guard.is_empty() { &empty } else { &guard };
-
-    if guard.is_empty() {
-        return TextureMetricsSummary::default();
-    }
-
-    let mut summary = TextureMetricsSummary::default();
-    let mut mip_total = 0u64;
-
-    for record in guard.iter() {
-        summary.total_textures += 1;
-        mip_total += record.mip_levels as u64;
-        if record.requires_decompression {
-            summary.decompressed_textures += 1;
-        }
-        if record.source_format.is_block_compressed() {
-            summary.compressed_requests += 1;
-        }
-    }
-
-    summary.average_mip_levels = (mip_total as f32) / (summary.total_textures.max(1) as f32);
-    summary
-}

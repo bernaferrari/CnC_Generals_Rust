@@ -356,8 +356,6 @@ fn with_scorch_buffer<R>(f: impl FnOnce(&mut TerrainScorchBuffer) -> R) -> R {
     f(&mut ephemeral)
 }
 
-
-
 /// C++ `GameClientRandomValue(SCORCH_1, SCORCH_4)` when FX type is `RANDOM` / `< 0`.
 pub fn resolve_scorch_type(rng: &mut game_engine::common::random_value::RandomState, scorch: i32) -> i32 {
     if scorch < 0 {
@@ -373,21 +371,8 @@ pub fn add_terrain_scorch(location: [f32; 3], radius: f32, scorch_type: i32) -> 
     with_scorch_buffer(|buffer| buffer.add_scorch(location, radius, scorch_type))
 }
 
-pub fn clear_terrain_scorches() {
-    with_scorch_buffer(TerrainScorchBuffer::clear);
-}
-
 pub fn terrain_scorch_marks() -> Vec<ScorchMark> {
     with_scorch_buffer(|buffer| buffer.marks().to_vec())
-}
-
-pub fn terrain_scorch_count() -> usize {
-    with_scorch_buffer(|buffer| buffer.len())
-}
-
-/// C++ `m_scorchesInBuffer`. `0` after `addScorch` forces `updateScorches`.
-pub fn terrain_scorches_in_buffer() -> i32 {
-    with_scorch_buffer(|buffer| buffer.scorches_in_buffer)
 }
 
 /// Bake the live FX/GameClient scorch buffer against a height source.
@@ -562,7 +547,6 @@ mod tests {
         assert_eq!(first, second);
     }
 }
-
 
 #[test]
 fn duplicate_decals_stay_coalesced_at_capacity() {

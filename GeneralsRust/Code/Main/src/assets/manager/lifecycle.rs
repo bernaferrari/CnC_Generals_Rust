@@ -407,53 +407,6 @@ impl AssetManager {
         self.missing_model_keys.clear();
     }
 
-    /// Search for specific assets
-    pub fn search_assets(&self, pattern: &str) -> AssetSearchResults {
-        if !self.initialized {
-            return AssetSearchResults::default();
-        }
-
-        let pattern_lower = pattern.to_lowercase();
-        let all_files = self.archive_system.list_all_files();
-
-        let mut models = Vec::new();
-        let mut textures = Vec::new();
-        let mut audio = Vec::new();
-        let mut other = Vec::new();
-
-        for file in all_files {
-            let file_lower = file.to_lowercase();
-            if !file_lower.contains(&pattern_lower) {
-                continue;
-            }
-
-            if file_lower.ends_with(".w3d") {
-                models.push(file);
-            } else if file_lower.ends_with(".tga")
-                || file_lower.ends_with(".dds")
-                || file_lower.ends_with(".bmp")
-                || file_lower.ends_with(".jpg")
-                || file_lower.ends_with(".png")
-            {
-                textures.push(file);
-            } else if file_lower.ends_with(".mp3")
-                || file_lower.ends_with(".ogg")
-                || file_lower.ends_with(".wav")
-            {
-                audio.push(file);
-            } else {
-                other.push(file);
-            }
-        }
-
-        AssetSearchResults {
-            models,
-            textures,
-            audio,
-            other,
-        }
-    }
-
     /// Is the asset manager initialized?
     pub fn is_initialized(&self) -> bool {
         self.initialized
@@ -536,22 +489,3 @@ pub fn get_asset_manager() -> Option<Arc<Mutex<AssetManager>>> {
     lock_or_recover(&services.asset_manager).clone()
 }
 
-/// Convenience functions for common operations
-pub async fn load_cnc_unit_model(unit_name: &str) -> Result<()> {
-    let manager = get_asset_manager().ok_or_else(|| anyhow!("Asset manager not initialized"))?;
-    #[cfg(not(target_arch = "wasm32"))]
-    {
-        let unit_name = unit_name.to_owned();
-        blocking::unblock(move || -> Result<()> {
-            let mut manager = lock_or_recover(&manager);
-            manager.load_cnc_model_sync(&unit_name)?;
-            Ok(())
-        })
-        .await?;
-    }
-    #[cfg(target_arch = "wasm32")]
-    lock_or_recover(&manager).load_cnc_model_sync(unit_name)?;
-
-    info!("Loaded C&C unit model: {}", unit_name);
-    Ok(())
-}

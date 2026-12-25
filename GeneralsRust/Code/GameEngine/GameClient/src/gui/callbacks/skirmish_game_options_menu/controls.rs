@@ -489,8 +489,6 @@ pub(super) fn update_skirmish_game_options(
 
         let setup_handle = state.setup_handle();
 
-
-
         let mut setup = setup_handle.lock().unwrap_or_else(|e| e.into_inner());
         let info = setup.lobby_mut();
         for i in 1..MAX_SLOTS {

@@ -4,38 +4,3 @@ use crate::gui::callbacks::wol_lobby_menu::{
 };
 use crate::gui::{GameWindow, WindowLayout, WindowMessage, WindowMsgData, WindowMsgHandled};
 
-pub fn wol_lobby_menu_init_callback(layout: &WindowLayout, user_data: Option<&dyn std::any::Any>) {
-    wol_lobby_menu_init(layout, user_data);
-}
-
-pub fn wol_lobby_menu_update_callback(
-    layout: &WindowLayout,
-    user_data: Option<&dyn std::any::Any>,
-) {
-    wol_lobby_menu_update(layout, user_data);
-}
-
-pub fn wol_lobby_menu_shutdown_callback(
-    layout: &WindowLayout,
-    user_data: Option<&dyn std::any::Any>,
-) {
-    wol_lobby_menu_shutdown(layout, user_data);
-}
-
-pub fn wol_lobby_menu_system_callback(
-    window: &mut GameWindow,
-    msg: WindowMessage,
-    data1: WindowMsgData,
-    data2: WindowMsgData,
-) -> WindowMsgHandled {
-    wol_lobby_menu_system(window, msg, data1, data2)
-}
-
-pub fn wol_lobby_menu_input_callback(
-    window: &mut GameWindow,
-    msg: WindowMessage,
-    data1: WindowMsgData,
-    data2: WindowMsgData,
-) -> WindowMsgHandled {
-    wol_lobby_menu_input(window, msg, data1, data2)
-}

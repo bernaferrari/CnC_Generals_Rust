@@ -286,11 +286,6 @@ impl StatsCollector {
         self.frame_times.add(frame_time_ms);
     }
 
-    /// Record update timing for performance tracking
-    pub fn record_update_time(&mut self, update_time_ms: f64) {
-        self.update_times.add(update_time_ms);
-    }
-
     pub fn generate_report(&self) -> String {
         let mut report = String::new();
         report.push_str("Game Statistics Report\n");

@@ -420,12 +420,6 @@ impl KindOfMask {
         self.contains(set_mask) && !self.intersects(clear_mask)
     }
 
-    /// Check if this mask contains all bits from another mask.
-    /// Returns true if every bit set in `other` is also set in `self`.
-    /// Corresponds to C++ containsAll behavior.
-    pub fn contains_all(&self, other: KindOfMask) -> bool {
-        self.contains(other)
-    }
 }
 
 fn split_kindof_tokens(value: &str) -> impl Iterator<Item = String> + '_ {
@@ -474,35 +468,6 @@ pub fn kind_of_type_to_mask(kind_type: i32) -> Option<KindOfMask> {
         return None;
     }
     Some(mask)
-}
-
-/// Reverse mapping: given a `KindOfMask` containing exactly one bit set, return the
-/// corresponding C++ `KindOfType` sequential integer. Returns `None` if zero or
-/// multiple bits are set.
-pub fn mask_to_kind_of_type(mask: KindOfMask) -> Option<i32> {
-    let bits = mask.bits();
-    if bits == 0 || (bits & (bits - 1)) != 0 {
-        return None; // Zero or multiple bits set
-    }
-    // Find the trailing zero count = bit position
-    let pos = bits.trailing_zeros() as i32;
-    if pos as usize >= KIND_OF_BIT_NAMES.len() {
-        return None;
-    }
-    Some(pos)
-}
-
-/// Look up the retail `KindOf.h` bit index for an INI / BitFlags name.
-///
-/// Names match `KIND_OF_BIT_NAMES` (`KindOf.cpp` with `ALLOW_SURRENDER` off).
-/// Returns `None` for invented tokens (UNIT, WEAPON, BARRIER, …) and surrender-only
-/// names (PRISON, POW_TRUCK, CAN_SURRENDER).
-pub fn kind_of_bit_from_name(name: &str) -> Option<u32> {
-    let upper = name.trim().to_ascii_uppercase();
-    KIND_OF_BIT_NAMES
-        .iter()
-        .position(|candidate| candidate.eq_ignore_ascii_case(&upper))
-        .map(|idx| idx as u32)
 }
 
 /// Initialize KindOf masks (corresponds to initKindOfMasks() in C++)

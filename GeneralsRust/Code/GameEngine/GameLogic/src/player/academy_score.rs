@@ -95,14 +95,6 @@ impl AcademyStats {
         self.last_income_frame = now;
     }
 
-    pub fn get_last_income_frame(&self) -> UnsignedInt {
-        self.last_income_frame
-    }
-
-    pub fn get_max_frames_between_income(&self) -> UnsignedInt {
-        self.max_frames_between_income
-    }
-
     /// Record upgrade acquisition (matches C++ AcademyStats::recordUpgrade)
     pub fn record_upgrade(&mut self, upgrade: &UpgradeTemplate, granted: Bool) {
         if upgrade.get_academy_classification() == 1 {
@@ -151,10 +143,6 @@ impl AcademyStats {
     /// Record collecting a salvage crate (matches C++ AcademyStats::recordSalvageCollected).
     pub fn record_salvage_collected(&mut self) {
         self.salvage_collected += 1;
-    }
-
-    pub fn get_salvage_collected(&self) -> Int {
-        self.salvage_collected
     }
 
     /// Record special power use (matches C++ AcademyStats::recordSpecialPowerUsed).
@@ -326,11 +314,6 @@ impl ScoreKeeper {
         *entry += 1;
     }
 
-    pub(super) fn decrement_object_count(map: &mut HashMap<String, Int>, template_name: &str) {
-        let entry = map.entry(template_name.to_string()).or_insert(0);
-        *entry -= 1;
-    }
-
     fn scoring_enabled() -> bool {
         // C++ ScoreKeeper.cpp:101 — TheGameLogic->isScoringEnabled().
         TheGameLogic::is_scoring_enabled()
@@ -348,39 +331,6 @@ impl ScoreKeeper {
             ScoreKindOf::Vehicle => 9,
             ScoreKindOf::Aircraft => 10,
         }
-    }
-
-    pub fn add_unit_built(&mut self) {
-        self.add_unit_built_with_policy(Self::scoring_enabled());
-    }
-
-    fn add_unit_built_with_policy(&mut self, scoring_enabled: bool) {
-        if !scoring_enabled {
-            return;
-        }
-        self.units_built += 1;
-    }
-
-    pub fn add_unit_killed(&mut self) {
-        self.add_unit_killed_with_policy(Self::scoring_enabled());
-    }
-
-    fn add_unit_killed_with_policy(&mut self, scoring_enabled: bool) {
-        if !scoring_enabled {
-            return;
-        }
-        self.add_unit_destroyed_for_player(Some(self.my_player_idx));
-    }
-
-    pub fn add_unit_lost(&mut self) {
-        self.add_unit_lost_with_policy(Self::scoring_enabled());
-    }
-
-    fn add_unit_lost_with_policy(&mut self, scoring_enabled: bool) {
-        if !scoring_enabled {
-            return;
-        }
-        self.units_lost += 1;
     }
 
     pub fn get_total_score(&self) -> Int {
@@ -509,34 +459,6 @@ impl ScoreKeeper {
         mask
     }
 
-    /// C++ addObjectBuilt when only a ThingTemplate name is available.
-    pub fn add_object_built_template(&mut self, template_name: &str, retail_kindof_bits: u64) {
-        self.add_object_built_template_with_policy(
-            template_name,
-            retail_kindof_bits,
-            Self::scoring_enabled(),
-        );
-    }
-
-    fn add_object_built_template_with_policy(
-        &mut self,
-        template_name: &str,
-        retail_kindof_bits: u64,
-        scoring_enabled: bool,
-    ) {
-        if !scoring_enabled {
-            return;
-        }
-        let mask = Self::score_mask_from_retail_bits(retail_kindof_bits);
-        if Self::counts_as_score_building_create(mask) {
-            self.buildings_built += 1;
-            Self::increment_object_count(&mut self.objects_built, template_name);
-        } else if Self::counts_as_score_unit_create(mask) {
-            self.units_built += 1;
-            Self::increment_object_count(&mut self.objects_built, template_name);
-        }
-    }
-
     /// C++ addObjectDestroyed when only a ThingTemplate name is available.
     pub fn add_object_destroyed_template(
         &mut self,
@@ -576,73 +498,12 @@ impl ScoreKeeper {
         }
     }
 
-    /// C++ addObjectLost when only a ThingTemplate name is available.
-    pub fn add_object_lost_template(
-        &mut self,
-        template_name: &str,
-        retail_kindof_bits: u64,
-        under_construction: bool,
-    ) {
-        self.add_object_lost_template_with_policy(
-            template_name,
-            retail_kindof_bits,
-            under_construction,
-            Self::scoring_enabled(),
-        );
-    }
-
-    fn add_object_lost_template_with_policy(
-        &mut self,
-        template_name: &str,
-        retail_kindof_bits: u64,
-        under_construction: bool,
-        scoring_enabled: bool,
-    ) {
-        if !scoring_enabled || under_construction {
-            return;
-        }
-        let mask = Self::score_mask_from_retail_bits(retail_kindof_bits);
-        if Self::counts_as_score_building_destroy(mask) {
-            self.buildings_lost += 1;
-            Self::increment_object_count(&mut self.objects_lost, template_name);
-        } else if Self::counts_as_score_unit_destroy(mask) {
-            self.units_lost += 1;
-            Self::increment_object_count(&mut self.objects_lost, template_name);
-        }
-    }
-
     pub fn get_total_money_earned(&self) -> Int {
         self.supplies_collected
     }
 
     pub fn get_total_money_spent(&self) -> Int {
         self.supplies_spent
-    }
-
-    pub fn get_buildings_lost(&self) -> Int {
-        self.buildings_lost
-    }
-
-    pub fn add_building_destroyed(&mut self) {
-        self.add_building_destroyed_with_policy(Self::scoring_enabled());
-    }
-
-    fn add_building_destroyed_with_policy(&mut self, scoring_enabled: bool) {
-        if !scoring_enabled {
-            return;
-        }
-        self.add_building_destroyed_for_player(Some(self.my_player_idx));
-    }
-
-    pub fn add_building_built(&mut self) {
-        self.add_building_built_with_policy(Self::scoring_enabled());
-    }
-
-    fn add_building_built_with_policy(&mut self, scoring_enabled: bool) {
-        if !scoring_enabled {
-            return;
-        }
-        self.buildings_built += 1;
     }
 
     pub(super) fn counts_as_score_building_create(mask: ScoreKindOfMaskType) -> bool {
@@ -667,79 +528,6 @@ impl ScoreKeeper {
 
     // Trait-based methods for ScoreableObject integration
     // These allow Object to pass itself directly to ScoreKeeper
-
-    /// Add an object that was lost by this player.
-    /// Convenience method that extracts information from the object.
-    /// C++ Reference: ScoreKeeper::addObjectLost(const Object* o)
-    pub fn add_object_lost_obj(
-        &mut self,
-        object: &dyn game_engine::common::rts::score_keeper::ScoreableObject,
-    ) {
-        self.add_object_lost_obj_with_policy(object, Self::scoring_enabled());
-    }
-
-    pub(crate) fn add_object_lost_obj_with_policy(
-        &mut self,
-        object: &dyn game_engine::common::rts::score_keeper::ScoreableObject,
-        scoring_enabled: bool,
-    ) {
-        if !scoring_enabled {
-            return;
-        }
-        // Check if under construction - under construction objects don't count
-        if object.is_score_under_construction() {
-            return;
-        }
-
-        // Check the KindOf mask to determine if it's a unit or building
-        let mask = object.get_score_kindof_mask();
-        let template_name = object.get_score_template_name();
-
-        if Self::counts_as_score_building_destroy(mask) {
-            self.buildings_lost += 1;
-            Self::increment_object_count(&mut self.objects_lost, template_name);
-        } else if Self::counts_as_score_unit_destroy(mask) {
-            self.units_lost += 1;
-            Self::increment_object_count(&mut self.objects_lost, template_name);
-        }
-    }
-
-    /// Add an object that was destroyed by this player.
-    /// Convenience method that extracts information from the object.
-    /// C++ Reference: ScoreKeeper::addObjectDestroyed(const Object* o)
-    pub fn add_object_destroyed_obj(
-        &mut self,
-        object: &dyn game_engine::common::rts::score_keeper::ScoreableObject,
-    ) {
-        self.add_object_destroyed_obj_with_policy(object, Self::scoring_enabled());
-    }
-
-    pub(crate) fn add_object_destroyed_obj_with_policy(
-        &mut self,
-        object: &dyn game_engine::common::rts::score_keeper::ScoreableObject,
-        scoring_enabled: bool,
-    ) {
-        if !scoring_enabled {
-            return;
-        }
-        // Check if under construction - under construction objects don't count
-        if object.is_score_under_construction() {
-            return;
-        }
-
-        // Check the KindOf mask to determine if it's a unit or building
-        let mask = object.get_score_kindof_mask();
-        let template_name = object.get_score_template_name();
-        let slot = Self::player_slot(object.get_score_controlling_player_index());
-
-        if Self::counts_as_score_building_destroy(mask) {
-            self.add_building_destroyed_for_player(object.get_score_controlling_player_index());
-            Self::increment_object_count(&mut self.objects_destroyed[slot], template_name);
-        } else if Self::counts_as_score_unit_destroy(mask) {
-            self.add_unit_destroyed_for_player(object.get_score_controlling_player_index());
-            Self::increment_object_count(&mut self.objects_destroyed[slot], template_name);
-        }
-    }
 
     /// Add an object that was built by this player.
     /// C++ Reference: ScoreKeeper::addObjectBuilt(const Object* o)
@@ -766,34 +554,6 @@ impl ScoreKeeper {
         } else if Self::counts_as_score_unit_create(mask) {
             self.units_built += 1;
             Self::increment_object_count(&mut self.objects_built, template_name);
-        }
-    }
-
-    /// Remove an object from the built score map.
-    /// C++ Reference: ScoreKeeper::removeObjectBuilt(const Object* o)
-    pub fn remove_object_built_obj(
-        &mut self,
-        object: &dyn game_engine::common::rts::score_keeper::ScoreableObject,
-    ) {
-        self.remove_object_built_obj_with_policy(object, Self::scoring_enabled());
-    }
-
-    fn remove_object_built_obj_with_policy(
-        &mut self,
-        object: &dyn game_engine::common::rts::score_keeper::ScoreableObject,
-        scoring_enabled: bool,
-    ) {
-        if !scoring_enabled {
-            return;
-        }
-        let mask = object.get_score_kindof_mask();
-        let template_name = object.get_score_template_name();
-        if Self::counts_as_score_building_create(mask) {
-            self.buildings_built -= 1;
-            Self::decrement_object_count(&mut self.objects_built, template_name);
-        } else if Self::counts_as_score_unit_create(mask) {
-            self.units_built -= 1;
-            Self::decrement_object_count(&mut self.objects_built, template_name);
         }
     }
 
@@ -831,12 +591,4 @@ impl ScoreKeeper {
 
 #[path = "score_operation.rs"]
 mod score_operation;
-pub use score_operation::ScoreOperation;
 
-impl ScoreKeeper {
-    /// Borrow this keeper for one driving operation's scoring policy. The
-    /// policy is neither persisted nor selected by an ambient slot.
-    pub fn scoring_operation(&mut self, scoring_enabled: bool) -> ScoreOperation<'_> {
-        ScoreOperation::new(self, scoring_enabled)
-    }
-}

@@ -351,7 +351,6 @@ fn native_ignition_fx_uses_receiving_visibility_for_matching_ids() {
     );
 }
 
-
 #[test]
 #[cfg(feature = "game_client")]
 fn detonation_fx_flushes_before_body_damage_and_empties_deferred_queue() {

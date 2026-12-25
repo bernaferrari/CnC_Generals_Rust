@@ -58,13 +58,6 @@ pub fn register_terrain_decal_client_in(
     *services.terrain_decal_client().lock() = Some(client);
 }
 
-pub fn register_terrain_decal_client(client: Arc<dyn TerrainDecalClient>) {
-    let Some(services) = crate::system::engine_stores::try_active_services() else {
-        return;
-    };
-    register_terrain_decal_client_in(&services, client);
-}
-
 pub fn register_terrain_track_client_in(
     services: &crate::system::engine_stores::WorldServices,
     client: Arc<dyn TerrainTrackClient>,

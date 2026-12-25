@@ -83,14 +83,6 @@ impl SmokeOptions {
         find_lone_eagle_map(self.assets_dir.as_deref())
     }
 
-    /// Use the discovered retail installation only when no asset override exists.
-    pub fn for_retail(retail: &Path) -> Self {
-        let mut options = Self::from_environment();
-        if options.assets_dir.is_none() {
-            options.assets_dir = Some(retail.to_path_buf());
-        }
-        options
-    }
 }
 
 /// Run the executable smoke with a timeout budget.

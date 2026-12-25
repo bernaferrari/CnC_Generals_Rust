@@ -13,7 +13,6 @@ use crate::save_load::{SaveLoadError, SaveLoadResult};
 use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
 
-
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
 pub struct BattlePlanRecordSnapshot {
     pub registry: BattlePlanRegistrySnapshot,

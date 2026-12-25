@@ -18,7 +18,6 @@ pub const MODIFIER_ALT: i32 = 0x0040;
 pub const TRANSITION_DOWN: i32 = 0;
 pub const TRANSITION_UP: i32 = 1;
 pub const TRANSITION_DOUBLEDOWN: i32 = 2;
-pub const TRANSITION_REPEAT: i32 = TRANSITION_DOUBLEDOWN;
 
 /// Command usable in locations (matching C++ TheCommandUsableInNames)
 pub static COMMAND_USABLE_IN_NAMES: &[&str] = &[
@@ -26,19 +25,6 @@ pub static COMMAND_USABLE_IN_NAMES: &[&str] = &[
 ];
 
 const NULL: &str = "\0";
-
-/// Category types (matching C++ CategoryListName)
-pub static CATEGORY_NAMES: &[&str] = &[
-    "CONTROL",
-    "INFORMATION",
-    "INTERFACE",
-    "SELECTION",
-    "TAUNT",
-    "TEAM",
-    "MISC",
-    "DEBUG",
-    NULL,
-];
 
 /// Key names lookup table (matching C++ KeyNames / DirectInput scan codes)
 pub static KEY_NAMES: &[LookupListRec] = &[
@@ -637,17 +623,9 @@ fn ini_meta_map_cell() -> crate::common::owned_lock::ProjectedRwLock<
     crate::common::common_services::common_services().ini.meta_map_handle()
 }
 
-
 pub fn init_meta_map() {
     let _ = ini_meta_map_cell();
 }
-
-
-pub fn get_meta_map() -> Option<ProjectedReadGuard<crate::common::ini_stores::UiIniDefs, MetaMap>> {
-    let cell = ini_meta_map_cell();
-    Some(cell.read_arc())
-}
-
 
 pub fn get_meta_map_mut()
 -> Option<ProjectedWriteGuard<crate::common::ini_stores::UiIniDefs, MetaMap>> {
@@ -673,11 +651,6 @@ pub fn parse_meta_map_definition(ini: &mut INI) -> INIResult<()> {
     }
 
     Ok(())
-}
-
-/// Register this parser with the INI system
-pub fn register_command_map_parser() -> bool {
-    crate::common::ini::register_block_parser("CommandMap", parse_meta_map_definition)
 }
 
 #[cfg(test)]

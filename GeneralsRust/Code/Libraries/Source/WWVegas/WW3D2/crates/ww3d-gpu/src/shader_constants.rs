@@ -32,10 +32,6 @@ impl ShaderConstant {
         }
     }
 
-    pub fn from_vec4(v: [f32; 4]) -> Self {
-        Self { data: v }
-    }
-
     pub fn zero() -> Self {
         Self { data: [0.0; 4] }
     }
@@ -126,119 +122,6 @@ impl PixelShaderConstants {
 impl Default for PixelShaderConstants {
     fn default() -> Self {
         Self::new()
-    }
-}
-
-/// Shader constants manager - manages uniform buffers for shader constants
-pub struct ShaderConstantsManager {
-    /// GPU device
-    device: Arc<crate::device::GpuDevice>,
-    /// Vertex shader constants CPU-side
-    vertex_constants: VertexShaderConstants,
-    /// Pixel shader constants CPU-side
-    pixel_constants: PixelShaderConstants,
-    /// Vertex shader uniform buffer
-    vertex_buffer: Option<Arc<GpuBuffer>>,
-    /// Pixel shader uniform buffer
-    pixel_buffer: Option<Arc<GpuBuffer>>,
-    /// Dirty flag for vertex constants
-    vertex_dirty: bool,
-    /// Dirty flag for pixel constants
-    pixel_dirty: bool,
-}
-
-impl ShaderConstantsManager {
-    /// Create a new shader constants manager
-    pub fn new(device: Arc<crate::device::GpuDevice>) -> Result<Self, GpuError> {
-        // Create uniform buffers
-        let vertex_buffer = GpuBuffer::uniform_buffer(
-            &device,
-            std::mem::size_of::<VertexShaderConstants>() as u64,
-            Some("Vertex Shader Constants"),
-        )?;
-
-        let pixel_buffer = GpuBuffer::uniform_buffer(
-            &device,
-            std::mem::size_of::<PixelShaderConstants>() as u64,
-            Some("Pixel Shader Constants"),
-        )?;
-
-        Ok(Self {
-            device,
-            vertex_constants: VertexShaderConstants::new(),
-            pixel_constants: PixelShaderConstants::new(),
-            vertex_buffer: Some(Arc::new(vertex_buffer)),
-            pixel_buffer: Some(Arc::new(pixel_buffer)),
-            vertex_dirty: true,
-            pixel_dirty: true,
-        })
-    }
-
-    /// Set vertex shader constant
-    pub fn set_vertex_constant(&mut self, index: usize, value: ShaderConstant) {
-        self.vertex_constants.set_constant(index, value);
-        self.vertex_dirty = true;
-    }
-
-    /// Set multiple vertex shader constants
-    pub fn set_vertex_constants(&mut self, start_index: usize, values: &[ShaderConstant]) {
-        self.vertex_constants.set_constants(start_index, values);
-        self.vertex_dirty = true;
-    }
-
-    /// Set pixel shader constant
-    pub fn set_pixel_constant(&mut self, index: usize, value: ShaderConstant) {
-        self.pixel_constants.set_constant(index, value);
-        self.pixel_dirty = true;
-    }
-
-    /// Set multiple pixel shader constants
-    pub fn set_pixel_constants(&mut self, start_index: usize, values: &[ShaderConstant]) {
-        self.pixel_constants.set_constants(start_index, values);
-        self.pixel_dirty = true;
-    }
-
-    /// Upload constants to GPU if dirty
-    pub fn upload(&mut self) {
-        if self.vertex_dirty {
-            if let Some(buffer) = &self.vertex_buffer {
-                self.device.queue().write_buffer(
-                    buffer.wgpu_buffer(),
-                    0,
-                    self.vertex_constants.as_bytes(),
-                );
-            }
-            self.vertex_dirty = false;
-        }
-
-        if self.pixel_dirty {
-            if let Some(buffer) = &self.pixel_buffer {
-                self.device.queue().write_buffer(
-                    buffer.wgpu_buffer(),
-                    0,
-                    self.pixel_constants.as_bytes(),
-                );
-            }
-            self.pixel_dirty = false;
-        }
-    }
-
-    /// Get vertex shader uniform buffer
-    pub fn vertex_buffer(&self) -> Option<&Arc<GpuBuffer>> {
-        self.vertex_buffer.as_ref()
-    }
-
-    /// Get pixel shader uniform buffer
-    pub fn pixel_buffer(&self) -> Option<&Arc<GpuBuffer>> {
-        self.pixel_buffer.as_ref()
-    }
-
-    /// Reset all constants to zero
-    pub fn reset(&mut self) {
-        self.vertex_constants = VertexShaderConstants::new();
-        self.pixel_constants = PixelShaderConstants::new();
-        self.vertex_dirty = true;
-        self.pixel_dirty = true;
     }
 }
 

@@ -62,22 +62,6 @@ impl InGameUI {
         Ok(())
     }
 
-    /// Add a minimap ping at the given world position.
-    pub fn add_minimap_ping(&mut self, world_pos: Vec2, color: [f32; 4], lifetime_frames: u32) {
-        self.minimap_pings.push(MinimapPing {
-            world_pos,
-            color,
-            creation_frame: self.current_frame,
-            lifetime_frames,
-        });
-    }
-
-    /// Expire old minimap pings.
-    pub fn expire_minimap_pings(&mut self) {
-        self.minimap_pings
-            .retain(|p| self.current_frame < p.creation_frame + p.lifetime_frames);
-    }
-
     // ── Control group methods ────────────────────────────────────────
     // C++: InGameUI has 10 control groups (0-9), mapped to Ctrl+0 through Ctrl+9
 

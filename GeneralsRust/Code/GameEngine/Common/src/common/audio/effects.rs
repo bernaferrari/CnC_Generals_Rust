@@ -27,12 +27,6 @@ use crate::common::audio::{
 use crate::common::audio::assets::{AudioData, CachePriority, LoadOptions};
 use crate::common::audio::spatial::{Position3D, SpatialAudioProcessor, SpatialSource};
 
-/// Maximum number of simultaneous sound effects
-pub const MAX_SOUND_EFFECTS: usize = 128;
-
-/// Maximum number of sounds per category
-pub const MAX_SOUNDS_PER_CATEGORY: usize = 32;
-
 /// Sound effect distance LOD thresholds
 pub const NEAR_DISTANCE: f32 = 25.0;
 pub const MEDIUM_DISTANCE: f32 = 100.0;
@@ -444,12 +438,6 @@ impl SoundEffectManager {
         }
     }
 
-    /// Register a sound effect descriptor
-    pub fn register_sound(&self, descriptor: SoundEffectDescriptor) {
-        let id = descriptor.id.clone();
-        self.descriptors.borrow_mut().insert(id, descriptor);
-    }
-
     /// Register multiple sound effects from a configuration
     pub fn register_sounds(&self, descriptors: Vec<SoundEffectDescriptor>) {
         let mut desc_map = self.descriptors.borrow_mut();
@@ -589,64 +577,16 @@ impl SoundEffectManager {
         }
     }
 
-    /// Stop all sounds in a category
-    pub fn stop_category(&self, category: SoundCategory) {
-        let handles_to_stop: Vec<AudioHandle> = {
-            let category_sounds = self.category_sounds.borrow();
-            category_sounds
-                .get(&category)
-                .map(|sounds| sounds.clone())
-                .unwrap_or_default()
-        };
-
-        for handle in handles_to_stop {
-            self.stop_sound(handle);
-        }
-    }
-
     /// Set master volume
     pub fn set_master_volume(&self, volume: f32) {
         self.master_volume.set(volume.clamp(0.0, 2.0));
         self.update_all_volumes();
     }
 
-    /// Set category volume
-    pub fn set_category_volume(&self, category: SoundCategory, volume: f32) {
-        self.category_volumes
-            .borrow_mut()
-            .insert(category, volume.clamp(0.0, 2.0));
-        self.update_category_volumes(category);
-    }
-
     /// Set listener position for distance calculations
     pub fn set_listener_position(&self, position: Position3D) {
         *self.listener_position.borrow_mut() = position;
         self.update_distance_lod();
-    }
-
-    /// Enable/disable distance LOD
-    pub fn set_distance_lod_enabled(&self, enabled: bool) {
-        self.distance_lod_enabled.set(enabled);
-    }
-
-    /// Create a sound pool for performance optimization
-    pub fn create_sound_pool(&self, pool_name: String, sound_ids: Vec<String>, max_size: usize) {
-        let mut pool = SoundPool::new(pool_name.clone(), max_size);
-
-        let mut audio_data = Vec::new();
-        for sound_id in sound_ids {
-            if let Some(descriptor) = self.descriptors.borrow().get(&sound_id) {
-                let data = self
-                    .asset_manager
-                    .load_audio(&descriptor.file_path, LoadOptions::default());
-                if let Ok(data) = data {
-                    audio_data.push(data);
-                }
-            }
-        }
-
-        pool.preload(audio_data);
-        self.sound_pools.borrow_mut().insert(pool_name, pool);
     }
 
     /// Update all active sounds (call each frame)
@@ -916,25 +856,6 @@ impl SoundEffectManager {
 
             // Update in audio engine
             // self.audio_engine.set_volume(*handle, final_volume);
-        }
-    }
-
-    fn update_category_volumes(&self, category: SoundCategory) {
-        let master_volume = self.master_volume.get();
-        let category_volume = self
-            .category_volumes
-            .borrow()
-            .get(&category)
-            .copied()
-            .unwrap_or(1.0);
-
-        for (handle, sound) in self.active_sounds.borrow().iter() {
-            if sound.category == category {
-                let final_volume = sound.volume * master_volume * category_volume;
-
-                // Update in audio engine
-                // self.audio_engine.set_volume(*handle, final_volume);
-            }
         }
     }
 

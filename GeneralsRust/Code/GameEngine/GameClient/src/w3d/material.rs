@@ -21,16 +21,3 @@ pub struct W3DMaterial {
     // Material properties would go here
 }
 
-pub struct W3DMaterialManager {
-    device: Arc<Device>,
-    config: W3DConfig,
-}
-
-impl W3DMaterialManager {
-    pub fn new(device: &Device, config: &W3DConfig) -> Self {
-        Self {
-            device: Arc::new(device.clone()),
-            config: config.clone(),
-        }
-    }
-}

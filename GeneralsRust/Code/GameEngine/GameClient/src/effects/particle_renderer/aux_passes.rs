@@ -83,78 +83,6 @@ impl FrameGeometryRing {
 }
 
 impl ParticleRenderer {
-    /// Render weather particles (rain/snow/dust) using the alpha pipeline.
-    pub fn render_weather_particles(
-        &mut self,
-        encoder: &mut wgpu::CommandEncoder,
-        view: &wgpu::TextureView,
-        depth_view: &wgpu::TextureView,
-        particles: &[WeatherParticle],
-        uniforms: &ParticleUniforms,
-    ) {
-        if particles.is_empty() {
-            return;
-        }
-
-        let mut vertices = Vec::with_capacity(particles.len());
-        for particle in particles {
-            if particle.age >= particle.lifetime || particle.alpha <= 0.0 {
-                continue;
-            }
-            let alpha = (particle.alpha * particle.color[3]).clamp(0.0, 1.0);
-            vertices.push(ParticleVertex {
-                position: [
-                    particle.position.x,
-                    particle.position.y,
-                    particle.position.z,
-                ],
-                size: [particle.size, particle.size],
-                color: [particle.color[0], particle.color[1], particle.color[2], 1.0],
-                uv_rect: [0.0, 0.0, 1.0, 1.0],
-                rotation: particle.rotation,
-                alpha,
-                billboard: 1.0,
-                contact_plane: [0., 0., 0., 1.],
-                ceiling_plane: [0., 0., 0., 1.],
-            });
-        }
-
-        if vertices.is_empty() {
-            return;
-        }
-
-        self.scene_view.write_raw_uniforms(&self.queue, uniforms);
-
-        let vertex_buffer =
-            self.geometry_ring
-                .alloc(&self.device, &self.queue, bytemuck::cast_slice(&vertices));
-
-        let start_time = crate::ClientInstant::now();
-        {
-            let mut render_pass =
-                begin_load_pass(encoder, "Weather Particle Render Pass", view, depth_view);
-            let pipeline = self
-                .pipelines
-                .select_full_res(
-                    ParticleShaderType::Alpha,
-                    FieldShader::Classic,
-                    false,
-                    false,
-                    false,
-                )
-                .expect("alpha pipeline exists");
-            render_pass.set_pipeline(pipeline);
-            render_pass.set_bind_group(0, &self.scene_view.uniform_bind_group, &[]);
-            render_pass.set_bind_group(1, &self.default_bind_group, &[]);
-            render_pass.set_vertex_buffer(0, self.billboard_buffer.slice(..));
-            render_pass.set_vertex_buffer(1, vertex_buffer.slice(..));
-            render_pass.draw(0..4, 0..vertices.len() as u32);
-        }
-
-        self.stats.draw_calls += 1;
-        self.stats.particles_rendered += vertices.len();
-        self.stats.render_time_ms += start_time.elapsed().as_secs_f64() * 1000.0;
-    }
 
     /// Submit FXList tracer streaks and ray beams into the live wgpu pass.
     pub fn render_tracer_and_ray_fx(
@@ -252,18 +180,6 @@ impl ParticleRenderer {
         }
         self.stats.draw_calls += 1;
         self.stats.particles_rendered += vertices.len();
-    }
-
-    /// C++ `W3DSmudgeManager::render`: copy the scene, then draw the smudge
-    /// quads sampling it into `scene`'s pass.
-    pub fn render_heat_haze(
-        &mut self,
-        scene: &mut dyn ww3d_gpu::scene_pass::SceneRecorder,
-        scene_source: Option<&wgpu::Texture>,
-        smudges: &[crate::effects::heat_haze::HeatHazeSmudge],
-        uniforms: &ParticleUniforms,
-    ) {
-        self.render_heat_haze_with_detail(scene, scene_source, smudges, uniforms, false, None);
     }
 
     pub fn render_heat_haze_with_detail(

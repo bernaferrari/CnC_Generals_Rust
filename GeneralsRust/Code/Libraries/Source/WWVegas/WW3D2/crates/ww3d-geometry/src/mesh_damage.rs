@@ -233,41 +233,6 @@ impl MeshDamage {
         self.num_materials = 0;
     }
 
-    /// Create damage data from mesh analysis
-    ///
-    /// This is a utility function that can automatically generate damage morphs
-    /// by randomly displacing vertices based on a damage pattern.
-    pub fn generate_random_damage(
-        mesh: &MeshGeometry,
-        damage_index: u32,
-        displacement_amount: f32,
-        affected_vertex_ratio: f32,
-    ) -> Self {
-        use rand::RngExt;
-        let mut rng = rand::rng();
-
-        let mut damage = Self::with_capacity(
-            damage_index,
-            (mesh.vertices.len() as f32 * affected_vertex_ratio) as usize,
-            0,
-        );
-
-        // Select random vertices to damage
-        for (i, vertex) in mesh.vertices.iter().enumerate() {
-            if rng.random::<f32>() < affected_vertex_ratio {
-                // Random displacement
-                let displacement = Vector3::new(
-                    rng.random_range(-displacement_amount..displacement_amount),
-                    rng.random_range(-displacement_amount..displacement_amount),
-                    rng.random_range(-displacement_amount..displacement_amount),
-                );
-
-                damage.add_vertex_morph(i, vertex.position, vertex.position + displacement);
-            }
-        }
-
-        damage
-    }
 }
 
 impl Default for MeshDamage {
@@ -298,11 +263,6 @@ impl DamageStageCollection {
     /// Get a damage stage by index
     pub fn get_stage(&self, damage_index: u32) -> Option<&MeshDamage> {
         self.stages.get(&damage_index)
-    }
-
-    /// Get a mutable damage stage by index
-    pub fn get_stage_mut(&mut self, damage_index: u32) -> Option<&mut MeshDamage> {
-        self.stages.get_mut(&damage_index)
     }
 
     /// Apply damage from the appropriate stage based on health percentage

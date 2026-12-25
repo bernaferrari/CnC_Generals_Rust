@@ -13,9 +13,6 @@ use std::fs::File;
 use std::io::{Read, Seek, SeekFrom};
 use std::path::Path;
 
-/// BIG file identifier - exactly as in C++
-const _BIG_FILE_IDENTIFIER: &[u8; 4] = b"BIGF";
-
 /// ArchivedFileInfo - matches C++ structure
 #[derive(Debug, Clone)]
 pub struct ArchivedFileInfo {
@@ -401,11 +398,6 @@ impl BIGFile {
     /// Get archive path
     pub fn get_path(&self) -> &str {
         &self.path
-    }
-
-    /// Get file count
-    pub fn get_file_count(&self) -> u32 {
-        self.file_count
     }
 
     /// Close the archive

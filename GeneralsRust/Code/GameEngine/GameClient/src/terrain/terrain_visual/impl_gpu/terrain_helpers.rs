@@ -52,17 +52,6 @@ fn tree_breeze_from_script(
     }
 }
 
-fn extra_blend_tile_origin(
-    vertices: &[crate::terrain::height_map::ExtraBlendDrawVertex],
-) -> [f32; 2] {
-    vertices.iter().fold([f32::INFINITY; 2], |origin, vertex| {
-        [
-            origin[0].min(vertex.position[0]),
-            origin[1].min(vertex.position[2]),
-        ]
-    })
-}
-
 fn height_map_cell_at_world(hm: &HeightMap, world_x: f32, world_z: f32) -> (i32, i32) {
     let max_x = hm.width.saturating_sub(1) as i32;
     let max_y = hm.height.saturating_sub(1) as i32;

@@ -230,11 +230,6 @@ impl GameClient {
             || existing_final.get_name() == saved_final.get_name()
     }
 
-    /// Retrieve the platform context (window + graphics + audio) for external event-loop driving.
-    pub fn take_platform_context(&mut self) -> Option<PlatformContext> {
-        self.subsystem_manager.platform_context.take()
-    }
-
     /// Registers a drawable and assigns it a unique ID
     pub fn register_drawable(
         &mut self,
@@ -602,19 +597,6 @@ impl GameClient {
         Ok(false)
     }
 
-    /// Unloads a map
-    pub fn unload_map(&mut self, map_name: &str) -> GameClientResult<()> {
-        log::info!("Unloading map: {}", map_name);
-
-        if let Some(loaded) = self.loaded_map.take() {
-            if let Some(ref asset_manager) = self.subsystem_manager.asset_manager {
-                asset_manager.release_asset(loaded.handle);
-            }
-        }
-
-        Ok(())
-    }
-
     /// Preloads assets for performance optimization
     pub fn preload_assets(&mut self, time_of_day: TimeOfDay) -> GameClientResult<()> {
         log::info!("Preloading assets for time of day: {:?}", time_of_day);
@@ -657,85 +639,10 @@ impl GameClient {
         Ok(())
     }
 
-    /// Gets rendered object count for performance monitoring
-    pub fn get_rendered_object_count(&self) -> u32 {
-        self.rendered_object_count
-    }
-
-    /// Increments rendered object count
-    pub fn increment_rendered_object_count(&mut self) {
-        self.rendered_object_count += 1;
-    }
-
-    /// Resets rendered object count
-    pub fn reset_rendered_object_count(&mut self) {
-        self.rendered_object_count = 0;
-    }
-
     // ==================================================================================
     // Shadow System
     // C++ reference: GameClient::releaseShadows, allocateShadows; ShadowManager
     // ==================================================================================
-
-    /// Create a shadow for an object.  Returns a reference to the newly-created
-    /// shadow, or `None` if the object already has a shadow entry.
-    ///
-    /// C++ parity: `ShadowManager::createShadow` creates a blob or volumetric
-    /// shadow per-object and stores it in the shadow table keyed by ObjectID.
-    pub fn create_shadow(
-        &mut self,
-        object_id: ObjectID,
-        shadow_type: ShadowType,
-        position: crate::system::Coord3D,
-        radius: f32,
-    ) -> Option<&Shadow> {
-        if !self.shadows_enabled {
-            return None;
-        }
-        if self.shadow_map.contains_key(&object_id) {
-            return self.shadow_map.get(&object_id);
-        }
-        let shadow = match shadow_type {
-            ShadowType::None => return None,
-            ShadowType::Blob => Shadow::new_blob(position, radius),
-            ShadowType::Volume => Shadow::new_volume(position),
-            ShadowType::Decal => Shadow {
-                position,
-                radius: radius.max(0.0),
-                opacity: 1.0,
-                shadow_type: ShadowType::Decal,
-                angle: 0.0,
-                visible: true,
-            },
-        };
-        self.shadow_map.insert(object_id, shadow);
-        self.shadow_map.get(&object_id)
-    }
-
-    /// Destroy the shadow associated with the given object.
-    ///
-    /// C++ parity: `ShadowManager::destroyShadow` removes the shadow from the
-    /// table so the renderer no longer projects it.
-    pub fn destroy_shadow(&mut self, object_id: ObjectID) {
-        self.shadow_map.remove(&object_id);
-    }
-
-    /// Update a shadow's position and orientation after the owning object moves.
-    ///
-    /// C++ parity: called from the drawable update loop when the parent object
-    /// changes position or orientation.  The shadow is re-projected onto the
-    /// terrain at the new XY coordinates.
-    pub fn update_shadow(
-        &mut self,
-        object_id: ObjectID,
-        position: crate::system::Coord3D,
-        angle: f32,
-    ) {
-        if let Some(shadow) = self.shadow_map.get_mut(&object_id) {
-            shadow.position = position;
-            shadow.angle = angle;
-        }
-    }
 
     /// Free all shadow resources — used by the Options screen when the user
     /// disables shadows.
@@ -757,11 +664,6 @@ impl GameClient {
     /// calls `allocateShadows()` on each.
     pub fn allocate_shadows(&mut self) {
         self.shadows_enabled = true;
-    }
-
-    /// Return a reference to the shadow for a given object, if one exists.
-    pub fn get_shadow(&self, object_id: ObjectID) -> Option<&Shadow> {
-        self.shadow_map.get(&object_id)
     }
 
     // ==================================================================================
@@ -846,29 +748,6 @@ impl GameClient {
     //   gameplay logic attached.
     // ==================================================================================
 
-    /// Create a drawable at an explicit position and angle.
-    ///
-    /// Unlike `create_drawable_from_template`, this sets the drawable's world
-    /// transform immediately, which is required for build-placement previews
-    /// and crash-wreckage spawn.
-    pub fn create_drawable_at_pos(
-        &mut self,
-        template: &ThingTemplate,
-        pos: crate::system::Coord3D,
-        angle: f32,
-    ) -> GameClientResult<DrawableId> {
-        let id = self.create_drawable_from_template(template)?;
-        if let Some(drawable) = self.drawables.drawable_map.get_mut(&id) {
-            drawable.set_position(Vector3::new(pos.x, pos.y, pos.z));
-            // PARITY_NOTE: C++ stores angle as orientation on the drawable.
-            // The Drawable trait doesn't currently expose set_orientation, so
-            // we encode it in the transform matrix instead when the renderer
-            // consumes the drawable.
-            let _ = angle;
-        }
-        Ok(id)
-    }
-
     // ==================================================================================
     // Message Dispatch
     // C++ reference: GameClientMessageDispatcher::translateGameMessage
@@ -946,57 +825,6 @@ impl GameClient {
         }
 
         Ok(())
-    }
-
-    /// Find a specific GameLogic object by its ID
-    ///
-    /// Retrieves a strong reference to a GameLogic object given its ObjectID.
-    /// This is useful for looking up specific objects during rendering or
-    /// command processing.
-    ///
-    /// # Arguments
-    ///
-    /// * `object_id` - The ID of the object to find
-    ///
-    /// # Returns
-    ///
-    /// * `Ok(Some(object))` - Object found
-    /// * `Ok(None)` - Object not found
-    /// * `Err(GameClientError)` - Registry access error
-    ///
-    /// # Example
-    ///
-    /// ```no_run
-    /// # use game_client_rust::core::GameClient;
-    /// # use game_engine::common::ObjectID;
-    /// # let client = GameClient::new().unwrap();
-    /// let object_id = 42; // Example ID
-    /// if let Some(obj_ref) = client.find_game_object(object_id)? {
-    ///     if let Ok(obj) = obj_ref.read() {
-    ///         println!("Found object: {:?}", obj.get_id());
-    ///     }
-    /// }
-    /// # Ok::<(), game_client_rust::core::GameClientError>(())
-    /// ```
-    pub fn find_game_object(
-        &self,
-        object_id: ObjectID,
-    ) -> GameClientResult<Option<Arc<RwLock<GameLogicObject>>>> {
-        // Wave 269/1002: empty dual-world cannot return Object Arc.
-        // Presentation catalog may still know the id — use presentation_object_known.
-        if dual_world_registry_unavailable() {
-            // Catalog residual consulted for honesty; Arc path stays fail-closed.
-            let _ = self.presentation_object_known(object_id);
-            return Ok(None);
-        }
-
-        Ok(OBJECT_REGISTRY.get_object(object_id))
-    }
-
-    /// Wave 1002: dual-world residual — object id present in presentation translator catalog.
-    /// Does not yield an Object Arc; authority remains GameLogic/GameWorld.
-    pub fn presentation_object_known(&self, object_id: ObjectID) -> bool {
-        crate::presentation_translator_residual::translator_catalog_entry(object_id).is_some()
     }
 
     /// Wave 1006: presentation/shell drawable map size residual (dual-world safe).

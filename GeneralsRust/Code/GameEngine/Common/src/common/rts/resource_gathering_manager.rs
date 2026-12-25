@@ -5,7 +5,6 @@
 
 use std::collections::VecDeque;
 
-
 /// Object ID type for tracking game objects
 pub type ObjectId = u32;
 
@@ -262,7 +261,6 @@ impl Default for ResourceGatheringManager {
         Self::new()
     }
 }
-
 
 #[cfg(test)]
 mod tests {

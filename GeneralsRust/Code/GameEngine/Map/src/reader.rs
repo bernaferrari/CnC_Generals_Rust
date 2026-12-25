@@ -75,9 +75,4 @@ impl<'a> BinaryReader<'a> {
         Ok(String::from_utf16_lossy(&utf16))
     }
 
-    pub fn take_remaining(&mut self) -> &'a [u8] {
-        let slice = &self.data[self.pos..];
-        self.pos = self.data.len();
-        slice
-    }
 }

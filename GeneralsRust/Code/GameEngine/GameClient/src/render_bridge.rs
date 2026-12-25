@@ -56,9 +56,9 @@ mod submission_types;
 mod tests;
 
 pub use scene_adapters::{
-    LiveClientSceneSubmission, apply_render_state_to_material, create_default_game_scene,
-    game_logic_to_wwvegas_transform, game_logic_to_wwvegas_vec3, projectile_stream_to_flat_points,
-    submit_bridge_scene_line,
+    LiveClientSceneSubmission,  create_default_game_scene,
+    game_logic_to_wwvegas_transform, game_logic_to_wwvegas_vec3, 
+    
 };
 pub use submission_types::{
     BoneOverride, DrainedDrawSubmission, DrawSubmission, DrawableId, FrozenGhostSceneFrame,
@@ -122,7 +122,6 @@ struct SceneLineEntry {
     scroll_rate: f32,
     visible: bool,
 }
-
 
 impl RenderBridge {
     pub fn new() -> Self {

@@ -337,13 +337,6 @@ pub fn register_audio_event_owner_resolver(resolver: Arc<dyn AudioEventOwnerReso
     first
 }
 
-pub fn set_audio_event_localization_language(language: &str) {
-    let services = crate::common::common_services::common_services();
-    let mut guard = services.audio_event_localization_language.lock();
-    guard.clear();
-    guard.push_str(language.trim());
-}
-
 fn with_audio_event_owner_resolver<F, R>(f: F) -> Option<R>
 where
     F: FnOnce(&dyn AudioEventOwnerResolver) -> R,
@@ -589,17 +582,6 @@ impl AudioEventRts {
         audio_event
     }
 
-    pub fn with_drawable_id(event_name: &str, drawable_id: DrawableId) -> Self {
-        let mut audio_event = Self::with_event_name(event_name);
-        if drawable_id != 0 {
-            audio_event.drawable_id = drawable_id;
-            audio_event.owner_type = OwnerType::Drawable;
-        } else {
-            audio_event.drawable_id = INVALID_DRAWABLE_ID;
-        }
-        audio_event
-    }
-
     pub fn with_position(event_name: &str, position_of_audio: &Coord3D) -> Self {
         let mut audio_event = Self::with_event_name(event_name);
         audio_event.position_of_audio.set(position_of_audio);
@@ -696,14 +678,6 @@ impl AudioEventRts {
 
     pub fn get_filename(&self) -> &str {
         &self.filename_to_load
-    }
-
-    pub fn generate_play_info(&mut self, audio_random: &mut RandomState) {
-        if self.event_info.is_none() {
-            self.is_logical_audio = false;
-            return;
-        }
-        self.generate_play_info_with_settings(&current_audio_path_settings(), audio_random);
     }
 
     pub(crate) fn generate_play_info_with_settings(
@@ -888,10 +862,6 @@ impl AudioEventRts {
                 .unwrap_or(false)
     }
 
-    pub fn should_be_logical(&self) -> bool {
-        !self.is_positional()
-    }
-
     pub fn get_object_id(&self) -> ObjectId {
         if self.owner_type == OwnerType::Object {
             self.object_id
@@ -912,28 +882,10 @@ impl AudioEventRts {
         self.owner_type
     }
 
-    /// Check if the audio event should interrupt other audio
-    pub fn should_interrupt(&self) -> bool {
-        if let Some(event_info) = &self.event_info {
-            (event_info.control & AC_INTERRUPT) != 0
-        } else {
-            false
-        }
-    }
-
     /// Check if the audio event should loop
     pub fn should_loop(&self) -> bool {
         if let Some(event_info) = &self.event_info {
             (event_info.control & AC_LOOP) != 0
-        } else {
-            false
-        }
-    }
-
-    /// Check if the audio event is random
-    pub fn is_random(&self) -> bool {
-        if let Some(event_info) = &self.event_info {
-            (event_info.control & AC_RANDOM) != 0
         } else {
             false
         }
@@ -1136,26 +1088,6 @@ impl AudioEventRts {
 
     // Note: Methods are already implemented above
 
-    pub fn set_position_override(&mut self, pos: &Coord3D) {
-        if !matches!(self.owner_type, OwnerType::Positional | OwnerType::Invalid) {
-            return;
-        }
-        self.position_of_audio = Coord3D {
-            x: pos.x,
-            y: pos.y,
-            z: pos.z,
-        };
-        self.owner_type = OwnerType::Positional;
-    }
-
-    pub fn get_position_override(&self) -> Option<&Coord3D> {
-        if self.owner_type != OwnerType::Invalid {
-            Some(&self.position_of_audio)
-        } else {
-            None
-        }
-    }
-
     pub fn set_object_id_override(&mut self, obj_id: ObjectId) {
         if !matches!(self.owner_type, OwnerType::Object | OwnerType::Invalid) {
             return;
@@ -1232,10 +1164,6 @@ impl AudioEventRts {
 
     pub fn get_audio_priority(&self) -> AudioPriority {
         self.priority
-    }
-
-    pub fn set_audio_priority(&mut self, new_priority: AudioPriority) {
-        self.priority = new_priority;
     }
 
     pub fn is_dead(&self) -> bool {
@@ -1404,29 +1332,6 @@ impl AudioEventRts {
         if selection.localized_file_exists(&localized_path) {
             *filename = localized_path;
         }
-    }
-}
-
-/// Dynamic version that can be allocated on the heap
-pub struct DynamicAudioEventRts {
-    pub event: AudioEventRts,
-}
-
-impl DynamicAudioEventRts {
-    pub fn new() -> Self {
-        DynamicAudioEventRts {
-            event: AudioEventRts::new(),
-        }
-    }
-
-    pub fn from_event(event: AudioEventRts) -> Self {
-        DynamicAudioEventRts { event }
-    }
-}
-
-impl Default for DynamicAudioEventRts {
-    fn default() -> Self {
-        Self::new()
     }
 }
 

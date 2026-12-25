@@ -80,7 +80,6 @@ impl FinalPosition {
 /// C++ `FAST_AS_POSSIBLE` sentinel used by the bump-speed recovery branch.
 pub const FAST_AS_POSSIBLE: f32 = 999_999.0;
 
-
 /// Which fallback arm selected the locomotor in AIUpdate.cpp:833-872.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum LocomotorSelectionSource {
@@ -496,7 +495,6 @@ mod tests {
         );
     }
 
-
     fn speed_facts() -> BlockedSpeedFacts {
         BlockedSpeedFacts {
             speed: 100.0,
@@ -506,7 +504,6 @@ mod tests {
             bump_speed_limit: FAST_AS_POSSIBLE,
         }
     }
-
 
     #[test]
     fn locomotor_selection_prefers_position_then_current_then_ground() {

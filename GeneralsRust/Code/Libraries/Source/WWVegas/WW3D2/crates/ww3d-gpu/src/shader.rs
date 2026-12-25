@@ -444,14 +444,6 @@ impl Shader {
         }
     }
 
-    pub fn get_secondary_gradient(&self) -> SecGradientType {
-        let value = (self.shader_bits & mask::SECGRADIENT) >> shift::SECGRADIENT;
-        match value {
-            0 => SecGradientType::Disable,
-            _ => SecGradientType::Enable,
-        }
-    }
-
     pub fn get_src_blend_func(&self) -> SrcBlendFuncType {
         let value = (self.shader_bits & mask::SRCBLEND) >> shift::SRCBLEND;
         match value {
@@ -581,12 +573,6 @@ impl Shader {
     /// C++ Reference: shader.h lines 286-289
     pub fn uses_primary_gradient(&self) -> bool {
         self.get_primary_gradient() != PriGradientType::Disable
-    }
-
-    /// Check if shader uses secondary gradient (specular)
-    /// C++ Reference: shader.h lines 291-294
-    pub fn uses_secondary_gradient(&self) -> bool {
-        self.get_secondary_gradient() != SecGradientType::Disable
     }
 
     /// Check if shader uses texturing
@@ -830,179 +816,6 @@ impl Shader {
         )
     }
 
-    pub fn preset_opaque_2d() -> Self {
-        Self::from_bits(
-            (DepthCompareType::Always as u32) << shift::DEPTHCOMPARE
-                | (DepthMaskType::WriteDisable as u32) << shift::DEPTHMASK
-                | (ColorMaskType::WriteEnable as u32) << shift::COLORMASK
-                | (SrcBlendFuncType::One as u32) << shift::SRCBLEND
-                | (DstBlendFuncType::Zero as u32) << shift::DSTBLEND
-                | (FogFuncType::Disable as u32) << shift::FOG
-                | (PriGradientType::Modulate as u32) << shift::PRIGRADIENT
-                | (SecGradientType::Disable as u32) << shift::SECGRADIENT
-                | (TexturingType::Enable as u32) << shift::TEXTURING
-                | (AlphaTestType::Disable as u32) << shift::ALPHATEST
-                | (CullModeType::Disable as u32) << shift::CULLMODE
-                | (DetailColorFuncType::Disable as u32) << shift::POSTDETAILCOLORFUNC
-                | (DetailAlphaFuncType::Disable as u32) << shift::POSTDETAILALPHAFUNC,
-        )
-    }
-
-    pub fn preset_alpha_2d() -> Self {
-        Self::from_bits(
-            (DepthCompareType::Always as u32) << shift::DEPTHCOMPARE
-                | (DepthMaskType::WriteDisable as u32) << shift::DEPTHMASK
-                | (ColorMaskType::WriteEnable as u32) << shift::COLORMASK
-                | (SrcBlendFuncType::SrcAlpha as u32) << shift::SRCBLEND
-                | (DstBlendFuncType::OneMinusSrcAlpha as u32) << shift::DSTBLEND
-                | (FogFuncType::Disable as u32) << shift::FOG
-                | (PriGradientType::Modulate as u32) << shift::PRIGRADIENT
-                | (SecGradientType::Disable as u32) << shift::SECGRADIENT
-                | (TexturingType::Enable as u32) << shift::TEXTURING
-                | (AlphaTestType::Disable as u32) << shift::ALPHATEST
-                | (CullModeType::Disable as u32) << shift::CULLMODE
-                | (DetailColorFuncType::Disable as u32) << shift::POSTDETAILCOLORFUNC
-                | (DetailAlphaFuncType::Disable as u32) << shift::POSTDETAILALPHAFUNC,
-        )
-    }
-
-    pub fn preset_additive_2d() -> Self {
-        Self::from_bits(
-            (DepthCompareType::Always as u32) << shift::DEPTHCOMPARE
-                | (DepthMaskType::WriteDisable as u32) << shift::DEPTHMASK
-                | (ColorMaskType::WriteEnable as u32) << shift::COLORMASK
-                | (SrcBlendFuncType::One as u32) << shift::SRCBLEND
-                | (DstBlendFuncType::One as u32) << shift::DSTBLEND
-                | (FogFuncType::Disable as u32) << shift::FOG
-                | (PriGradientType::Modulate as u32) << shift::PRIGRADIENT
-                | (SecGradientType::Disable as u32) << shift::SECGRADIENT
-                | (TexturingType::Enable as u32) << shift::TEXTURING
-                | (AlphaTestType::Disable as u32) << shift::ALPHATEST
-                | (CullModeType::Disable as u32) << shift::CULLMODE
-                | (DetailColorFuncType::Disable as u32) << shift::POSTDETAILCOLORFUNC
-                | (DetailAlphaFuncType::Disable as u32) << shift::POSTDETAILALPHAFUNC,
-        )
-    }
-
-    pub fn preset_opaque_sprite() -> Self {
-        Self::from_bits(
-            (DepthCompareType::LEqual as u32) << shift::DEPTHCOMPARE
-                | (DepthMaskType::WriteDisable as u32) << shift::DEPTHMASK
-                | (ColorMaskType::WriteEnable as u32) << shift::COLORMASK
-                | (SrcBlendFuncType::One as u32) << shift::SRCBLEND
-                | (DstBlendFuncType::Zero as u32) << shift::DSTBLEND
-                | (FogFuncType::Disable as u32) << shift::FOG
-                | (PriGradientType::Modulate as u32) << shift::PRIGRADIENT
-                | (SecGradientType::Disable as u32) << shift::SECGRADIENT
-                | (TexturingType::Enable as u32) << shift::TEXTURING
-                | (AlphaTestType::Disable as u32) << shift::ALPHATEST
-                | (CullModeType::Disable as u32) << shift::CULLMODE
-                | (DetailColorFuncType::Disable as u32) << shift::POSTDETAILCOLORFUNC
-                | (DetailAlphaFuncType::Disable as u32) << shift::POSTDETAILALPHAFUNC,
-        )
-    }
-
-    pub fn preset_alpha_sprite() -> Self {
-        Self::from_bits(
-            (DepthCompareType::LEqual as u32) << shift::DEPTHCOMPARE
-                | (DepthMaskType::WriteDisable as u32) << shift::DEPTHMASK
-                | (ColorMaskType::WriteEnable as u32) << shift::COLORMASK
-                | (SrcBlendFuncType::SrcAlpha as u32) << shift::SRCBLEND
-                | (DstBlendFuncType::OneMinusSrcAlpha as u32) << shift::DSTBLEND
-                | (FogFuncType::Disable as u32) << shift::FOG
-                | (PriGradientType::Modulate as u32) << shift::PRIGRADIENT
-                | (SecGradientType::Disable as u32) << shift::SECGRADIENT
-                | (TexturingType::Enable as u32) << shift::TEXTURING
-                | (AlphaTestType::Disable as u32) << shift::ALPHATEST
-                | (CullModeType::Disable as u32) << shift::CULLMODE
-                | (DetailColorFuncType::Disable as u32) << shift::POSTDETAILCOLORFUNC
-                | (DetailAlphaFuncType::Disable as u32) << shift::POSTDETAILALPHAFUNC,
-        )
-    }
-
-    pub fn preset_additive_sprite() -> Self {
-        Self::from_bits(
-            (DepthCompareType::LEqual as u32) << shift::DEPTHCOMPARE
-                | (DepthMaskType::WriteDisable as u32) << shift::DEPTHMASK
-                | (ColorMaskType::WriteEnable as u32) << shift::COLORMASK
-                | (SrcBlendFuncType::One as u32) << shift::SRCBLEND
-                | (DstBlendFuncType::One as u32) << shift::DSTBLEND
-                | (FogFuncType::Disable as u32) << shift::FOG
-                | (PriGradientType::Modulate as u32) << shift::PRIGRADIENT
-                | (SecGradientType::Disable as u32) << shift::SECGRADIENT
-                | (TexturingType::Enable as u32) << shift::TEXTURING
-                | (AlphaTestType::Disable as u32) << shift::ALPHATEST
-                | (CullModeType::Disable as u32) << shift::CULLMODE
-                | (DetailColorFuncType::Disable as u32) << shift::POSTDETAILCOLORFUNC
-                | (DetailAlphaFuncType::Disable as u32) << shift::POSTDETAILALPHAFUNC,
-        )
-    }
-
-    pub fn preset_screen_2d() -> Self {
-        Self::from_bits(
-            (DepthCompareType::Always as u32) << shift::DEPTHCOMPARE
-                | (DepthMaskType::WriteDisable as u32) << shift::DEPTHMASK
-                | (ColorMaskType::WriteEnable as u32) << shift::COLORMASK
-                | (SrcBlendFuncType::One as u32) << shift::SRCBLEND
-                | (DstBlendFuncType::OneMinusSrcColor as u32) << shift::DSTBLEND
-                | (FogFuncType::Disable as u32) << shift::FOG
-                | (PriGradientType::Modulate as u32) << shift::PRIGRADIENT
-                | (SecGradientType::Disable as u32) << shift::SECGRADIENT
-                | (TexturingType::Enable as u32) << shift::TEXTURING
-                | (AlphaTestType::Disable as u32) << shift::ALPHATEST
-                | (CullModeType::Disable as u32) << shift::CULLMODE
-                | (DetailColorFuncType::Disable as u32) << shift::POSTDETAILCOLORFUNC
-                | (DetailAlphaFuncType::Disable as u32) << shift::POSTDETAILALPHAFUNC,
-        )
-    }
-
-    /// Apply capability-based fallbacks for unsupported texture operations
-    /// C++ Reference: shader.cpp lines 588-653 (capability checking with TextureOpCaps)
-    ///
-    /// This mimics the C++ behavior where unsupported D3D texture operations
-    /// fall back to simpler alternatives that produce visually similar results.
-    pub fn apply_capability_fallbacks(&mut self, caps: &crate::caps::GpuCapabilitiesManager) {
-        use crate::GpuFeature;
-
-        // Check primary gradient operation and apply fallbacks
-        match self.get_primary_gradient() {
-            PriGradientType::Add => {
-                // C++ Reference: shader.cpp lines 588-599
-                // if (!(TextureOpCaps & D3DTEXOPCAPS_ADD)) PricOp = D3DTOP_MODULATE;
-                if !caps.supports_feature(GpuFeature::TexOpAdd) {
-                    self.set_primary_gradient(PriGradientType::Modulate);
-                }
-            }
-            PriGradientType::Modulate2X => {
-                // C++ Reference: shader.cpp lines 641-652
-                // if (!(TextureOpCaps & D3DTOP_MODULATE2X)) PricOp = D3DTOP_MODULATE;
-                if !caps.supports_feature(GpuFeature::TexOpModulate2X) {
-                    self.set_primary_gradient(PriGradientType::Modulate);
-                }
-            }
-            PriGradientType::BumpEnvMap => {
-                // C++ Reference: shader.cpp lines 601-619
-                // if (TextureOpCaps & D3DTEXOPCAPS_BUMPENVMAP) { use bump map }
-                // else { fallback to vertex color only }
-                if !caps.supports_feature(GpuFeature::TexOpBumpEnvMap) {
-                    // Fallback: disable texturing and use vertex color
-                    // This matches C++ behavior of setting SELECTARG1 with DIFFUSE
-                    self.set_primary_gradient(PriGradientType::Modulate);
-                }
-            }
-            PriGradientType::BumpEnvMapLuminance
-                // C++ Reference: shader.cpp lines 621-639
-                // if (TextureOpCaps & D3DTEXOPCAPS_BUMPENVMAPLUMINANCE) { use bump map }
-                // else { fallback to vertex color only }
-                if !caps.supports_feature(GpuFeature::TexOpBumpEnvMapLuminance) => {
-                    // Fallback: disable texturing and use vertex color
-                    self.set_primary_gradient(PriGradientType::Modulate);
-                }
-            _ => {
-                // Disable, Modulate - always supported
-            }
-        }
-    }
 }
 
 impl Default for Shader {

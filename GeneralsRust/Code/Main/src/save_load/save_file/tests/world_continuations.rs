@@ -102,7 +102,6 @@ fn versioned_archive_roundtrip_preserves_typed_lifecycle_records_exact_bits() {
     );
 }
 
-
 #[test]
 fn versioned_archive_roundtrip_preserves_typed_warehouse_crippling_record() {
     let warehouse = ObjectId(7);

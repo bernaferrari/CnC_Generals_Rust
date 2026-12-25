@@ -325,16 +325,6 @@ impl DebugStatistics {
         &self.last_frame_stats
     }
 
-    /// Get statistics string
-    pub fn get_statistics_string(&self) -> &str {
-        self.statistics_string.as_str()
-    }
-
-    /// Get texture statistics
-    pub fn get_texture_statistics(&self) -> &[TextureStatisticsEntry] {
-        &self.texture_statistics
-    }
-
     /// Is currently recording
     pub fn is_currently_recording(&self) -> bool {
         self.is_recording
@@ -386,114 +376,6 @@ impl DebugStatistics {
     pub fn get_average_fps(&self) -> f32 {
         let avg_frame_time_ms = self.get_average_frame_time().as_secs_f32() * 1000.0;
         1000.0 / avg_frame_time_ms.max(0.001)
-    }
-
-    /// Get memory usage breakdown
-    pub fn get_memory_breakdown(&self) -> MemoryBreakdown {
-        MemoryBreakdown {
-            total_texture_memory: self.current_texture_memory,
-            lightmap_texture_memory: self.current_lightmap_texture_memory,
-            procedural_texture_memory: self.current_procedural_texture_memory,
-            other_memory: 0, // Would track other memory usage
-        }
-    }
-
-    /// Export statistics to file
-    pub fn export_to_file(&self, filename: &str) -> Result<()> {
-        // In a full implementation, this would write statistics to a file
-        let _ = filename; // Use parameter to avoid warning
-        Ok(())
-    }
-
-    /// Get performance summary
-    pub fn get_performance_summary(&self) -> PerformanceSummary {
-        PerformanceSummary {
-            average_fps: self.get_average_fps(),
-            average_frame_time: self.get_average_frame_time(),
-            total_frames: self.total_frames,
-            texture_change_rate: if self.total_frames > 0 {
-                self.last_frame_stats.texture_change_count as f32 / self.total_frames as f32
-            } else {
-                0.0
-            },
-            memory_efficiency: if self.current_texture_memory > 0 {
-                self.current_record_count as f32 / self.current_texture_memory as f32
-            } else {
-                0.0
-            },
-        }
-    }
-
-    pub fn record_dx8_skin_polys_and_vertices(&mut self, pcount: i32, vcount: i32) {
-        self.dx8_skin_polygons += pcount;
-        self.dx8_skin_vertices += vcount;
-        self.dx8_skin_renders += 1;
-        self.draw_calls += 1;
-    }
-
-    pub fn record_dx8_polys_and_vertices(&mut self, pcount: i32, vcount: i32) {
-        self.dx8_polygons += pcount;
-        self.dx8_vertices += vcount;
-        self.draw_calls += 1;
-    }
-
-    pub fn record_sorting_polys_and_vertices(&mut self, pcount: i32, vcount: i32) {
-        self.sorting_polygons += pcount;
-        self.sorting_vertices += vcount;
-        self.draw_calls += 1;
-    }
-
-    pub fn begin_statistics(&mut self) {
-        self.dx8_polygons = 0;
-        self.dx8_vertices = 0;
-        self.dx8_skin_polygons = 0;
-        self.dx8_skin_vertices = 0;
-        self.dx8_skin_renders = 0;
-        self.sorting_polygons = 0;
-        self.sorting_vertices = 0;
-        self.draw_calls = 0;
-        self.begin_recording(self.record_texture_mode);
-    }
-
-    pub fn end_statistics(&mut self) {
-        self.end_recording();
-        self.last_frame_dx8_skin_polygons = self.dx8_skin_polygons;
-        self.last_frame_dx8_skin_vertices = self.dx8_skin_vertices;
-        self.last_frame_dx8_skin_renders = self.dx8_skin_renders;
-        self.last_frame_dx8_polygons = self.dx8_polygons;
-        self.last_frame_dx8_vertices = self.dx8_vertices;
-        self.last_frame_sorting_polygons = self.sorting_polygons;
-        self.last_frame_sorting_vertices = self.sorting_vertices;
-        self.last_frame_draw_calls = self.draw_calls;
-    }
-
-    pub fn shutdown_statistics(&mut self) {
-        self.statistics_string = StringClass::new();
-    }
-
-    pub fn get_dx8_skin_renders(&self) -> i32 {
-        self.last_frame_dx8_skin_renders
-    }
-    pub fn get_dx8_skin_polygons(&self) -> i32 {
-        self.last_frame_dx8_skin_polygons
-    }
-    pub fn get_dx8_skin_vertices(&self) -> i32 {
-        self.last_frame_dx8_skin_vertices
-    }
-    pub fn get_dx8_polygons(&self) -> i32 {
-        self.last_frame_dx8_polygons
-    }
-    pub fn get_dx8_vertices(&self) -> i32 {
-        self.last_frame_dx8_vertices
-    }
-    pub fn get_sorting_polygons(&self) -> i32 {
-        self.last_frame_sorting_polygons
-    }
-    pub fn get_sorting_vertices(&self) -> i32 {
-        self.last_frame_sorting_vertices
-    }
-    pub fn get_draw_calls(&self) -> i32 {
-        self.last_frame_draw_calls
     }
 
     fn add_record_texture(&mut self, texture: &Arc<TextureClass>) {
@@ -628,25 +510,11 @@ impl PerformanceSummary {
 
 // Orphan module (not in crate graph): mutable process static removed from globals meter.
 
-
 /// Run `f` with mutable access to the global statistics, if initialized.
 pub fn with_statistics<R>(f: impl FnOnce(&mut DebugStatistics) -> R) -> Option<R> {
     let mut stats = lock_or_recover(&STATISTICS_TLS_BAG.statistics);
     let stats = stats.as_mut()?;
     Some(f(stats))
-}
-
-/// Initialize global statistics
-pub fn init_statistics() -> Result<()> {
-    let mut slot = lock_or_recover(&STATISTICS_TLS_BAG.statistics);
-    *slot = Some(DebugStatistics::new());
-    Ok(())
-}
-
-/// Shutdown global statistics
-pub fn shutdown_statistics() {
-    let mut slot = lock_or_recover(&STATISTICS_TLS_BAG.statistics);
-    *slot = None;
 }
 
 /// Quick statistics functions
@@ -662,71 +530,8 @@ pub fn record_texture(texture: Option<&Arc<TextureClass>>) {
     let _ = with_statistics(|stats| stats.record_texture(texture));
 }
 
-pub fn begin_statistics() {
-    let _ = with_statistics(|stats| stats.begin_statistics());
-}
-
-pub fn end_statistics() {
-    let _ = with_statistics(|stats| stats.end_statistics());
-}
-
-pub fn shutdown_statistics() {
-    let _ = with_statistics(|stats| stats.shutdown_statistics());
-}
-
-pub fn record_dx8_skin_polys_and_vertices(pcount: i32, vcount: i32) {
-    let _ = with_statistics(|stats| stats.record_dx8_skin_polys_and_vertices(pcount, vcount));
-}
-
-pub fn record_dx8_polys_and_vertices(pcount: i32, vcount: i32) {
-    let _ = with_statistics(|stats| stats.record_dx8_polys_and_vertices(pcount, vcount));
-}
-
-pub fn record_sorting_polys_and_vertices(pcount: i32, vcount: i32) {
-    let _ = with_statistics(|stats| stats.record_sorting_polys_and_vertices(pcount, vcount));
-}
-
-pub fn get_dx8_polygons() -> i32 {
-    with_statistics(|s| s.get_dx8_polygons()).unwrap_or(0)
-}
-pub fn get_dx8_vertices() -> i32 {
-    with_statistics(|s| s.get_dx8_vertices()).unwrap_or(0)
-}
-pub fn get_dx8_skin_polygons() -> i32 {
-    with_statistics(|s| s.get_dx8_skin_polygons()).unwrap_or(0)
-}
-pub fn get_dx8_skin_vertices() -> i32 {
-    with_statistics(|s| s.get_dx8_skin_vertices()).unwrap_or(0)
-}
-pub fn get_dx8_skin_renders() -> i32 {
-    with_statistics(|s| s.get_dx8_skin_renders()).unwrap_or(0)
-}
-pub fn get_sorting_polygons() -> i32 {
-    with_statistics(|s| s.get_sorting_polygons()).unwrap_or(0)
-}
-pub fn get_sorting_vertices() -> i32 {
-    with_statistics(|s| s.get_sorting_vertices()).unwrap_or(0)
-}
-pub fn get_draw_calls() -> i32 {
-    with_statistics(|s| s.get_draw_calls()).unwrap_or(0)
-}
-
-pub fn get_statistics_string() -> String {
-    with_statistics(|stats| stats.get_statistics_string().to_string())
-        .unwrap_or_default()
-}
-
 pub fn record_texture_mode(mode: RecordTextureMode) {
     let _ = with_statistics(|stats| stats.set_record_texture_mode(mode));
-}
-
-pub fn get_record_texture_mode() -> RecordTextureMode {
-    with_statistics(|stats| stats.get_recording_mode())
-        .unwrap_or(RecordTextureMode::NoRecording)
-}
-
-pub fn get_performance_summary() -> Option<PerformanceSummary> {
-    with_statistics(|stats| stats.get_performance_summary())
 }
 
 #[cfg(test)]

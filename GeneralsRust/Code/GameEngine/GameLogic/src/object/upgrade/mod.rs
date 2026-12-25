@@ -126,7 +126,6 @@ impl NoopOwnerFinishUpgradeModule {
 
     pub(crate) fn finish_upgrade(&mut self, _owner: &mut crate::object::Object) {}
 
-    pub(crate) fn refresh_for_object(&self, _owner: &mut crate::object::Object) {}
 }
 
 impl Module for NoopOwnerFinishUpgradeModule {

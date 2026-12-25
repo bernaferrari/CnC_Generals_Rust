@@ -14,22 +14,6 @@ impl INI {
         Ok(value as u8)
     }
 
-    pub fn parse_short(token: &str) -> INIResult<i16> {
-        let value: i32 = token.parse().map_err(|_| INIError::InvalidData)?;
-        if value < -32768 || value > 32767 {
-            return Err(INIError::InvalidData);
-        }
-        Ok(value as i16)
-    }
-
-    pub fn parse_unsigned_short(token: &str) -> INIResult<u16> {
-        let value: i32 = token.parse().map_err(|_| INIError::InvalidData)?;
-        if value < 0 || value > 65535 {
-            return Err(INIError::InvalidData);
-        }
-        Ok(value as u16)
-    }
-
     pub fn parse_int(token: &str) -> INIResult<i32> {
         // C++ INI::scanInt uses sscanf("%d"): leading whitespace, optional sign,
         // decimal prefix, stopping at trailing non-digit characters.

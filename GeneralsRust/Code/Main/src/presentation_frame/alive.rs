@@ -34,32 +34,6 @@ impl PresentationFrame {
         ids
     }
 
-    /// Hotkey residual: busy selectable friendly workers (non-idle worker-like).
-    pub fn alive_selectable_friendly_busy_worker_ids(
-        &self,
-        player_team: crate::game_logic::Team,
-    ) -> Vec<ObjectId> {
-        use crate::unit_control::UnitControlSystem;
-        let idle: std::collections::HashSet<_> = self
-            .alive_selectable_friendly_idle_worker_ids(player_team)
-            .into_iter()
-            .collect();
-        let mut ids: Vec<ObjectId> = self
-            .objects
-            .iter()
-            .filter(|o| {
-                o.team == player_team
-                    && !o.destroyed
-                    && UnitControlSystem::presentation_is_selectable(o)
-                    && Self::presentation_is_worker_like(o)
-                    && !idle.contains(&o.id)
-            })
-            .map(|o| o.id)
-            .collect();
-        ids.sort_by_key(|id| id.0);
-        ids
-    }
-
     /// Hotkey residual: unfinished (under construction, not sold) friendly selectables.
     pub fn alive_selectable_friendly_unfinished_ids(
         &self,
@@ -94,27 +68,6 @@ impl PresentationFrame {
             || n.contains("supply")
             || n.contains("hack")
             || n.contains("crane")
-    }
-
-    /// Runtime-host residual: first friendly Command Center pose.
-    pub fn first_friendly_command_center_position(
-        &self,
-        player_team: crate::game_logic::Team,
-    ) -> Option<Vec3> {
-        use crate::game_logic::KindOf;
-        // Wave 1101: fail-closed on sold/UC/disabled CC residual.
-        self.objects
-            .iter()
-            .find(|o| {
-                o.team == player_team
-                    && !o.destroyed
-                    && !o.sold
-                    && !o.under_construction
-                    && !o.disabled
-                    && (o.building_type == Some(PresentationBuildingType::CommandCenter)
-                        || Self::object_has_kind(o, KindOf::CommandCenter))
-            })
-            .map(|o| o.position)
     }
 
     /// Runtime-host residual: count of alive mobile friendlies.
@@ -384,11 +337,6 @@ impl PresentationFrame {
     #[inline]
     pub fn local_team(&self) -> Team {
         self.local_team
-    }
-
-    /// Frozen team base pose for camera snap proximity (None if unknown).
-    pub fn local_team_base_or_hint(&self, fallback: Vec3) -> Vec3 {
-        self.local_team_base_position.unwrap_or(fallback)
     }
 
     /// Wave 563: presentation-owned template name residual (train/UI contains).
@@ -1281,21 +1229,6 @@ impl PresentationFrame {
                     return Some(object.id);
                 }
                 None
-            })
-            .collect()
-    }
-
-    /// Structures residual (KindOf::Structure or object_type Building).
-    pub fn structure_objects(&self) -> Vec<&RenderableObject> {
-        use crate::game_logic::KindOf;
-        // Wave 1101: fail-closed on sold structure residual feed.
-        self.objects
-            .iter()
-            .filter(|o| {
-                !o.destroyed
-                    && !o.sold
-                    && (Self::object_has_kind(o, KindOf::Structure)
-                        || o.object_type == PresentationObjectType::Building)
             })
             .collect()
     }

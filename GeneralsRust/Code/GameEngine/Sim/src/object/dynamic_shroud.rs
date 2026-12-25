@@ -7,7 +7,6 @@
 //! terrain/partition maintenance, player colors, and concrete radius-decal
 //! handles remain host effects.
 
-
 /// C++ `GRID_FX_DECAL_COUNT`.
 pub const GRID_FX_DECAL_COUNT: usize = 30;
 /// C++ grid snapping modulus used by `animateGridDecals`.

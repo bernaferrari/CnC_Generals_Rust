@@ -53,34 +53,25 @@ pub mod victory_screen;
 pub mod widgets;
 
 // Re-exports for convenience
-pub use campaign_menu::{CampaignFaction, CampaignMenu, MedalType, Mission};
+pub use campaign_menu::{MedalType, Mission};
 pub use chat_panel::{ChatEvent, ChatPanel, ChatTarget};
-pub use credits_screen::CreditsScreen;
 pub use diplomacy_panel::{
     DiplomacyPanel, DiplomacyPlayerEntry, DiplomacyPlayerStatus, DiplomacyRelation,
 };
 pub use events::{InputEvent, KeyEvent, MouseEvent, UIEventHandler};
 pub use faction_selection::{Faction, FactionSelectionScreen};
 pub use hud::{ConstructionTab, GameHUD, MiniMap, ResourceDisplay};
-pub use hud_state::{
-    color_for_player, default_minimap_view_box, default_minimap_viewport, normalized_minimap_rect,
-    BuildQueueEntry, CanMakeCameoUi, ControlBarSelectionPanelState, DiagnosticsOverlayStats,
-    GameUIState, MinimapActionKind, MinimapDot, MinimapInteraction, RadarMessageEntry, RadarPing,
-    RadarPingKind, UiColor, UiPos2, UiRect, UiTextureId, UiVec2, UnitDisplayInfo,
-    VictoryOverlayAction,
-};
+pub use hud_state::{color_for_player, default_minimap_view_box, default_minimap_viewport, normalized_minimap_rect, BuildQueueEntry, CanMakeCameoUi, ControlBarSelectionPanelState, DiagnosticsOverlayStats, GameUIState, MinimapActionKind, MinimapDot, MinimapInteraction, RadarMessageEntry, RadarPing, RadarPingKind, UiColor, UiPos2, UiRect, UiTextureId, UiVec2, UnitDisplayInfo};
 pub use loading_screen::LoadingScreen;
 pub use main_menu::{MainMenu, MainMenuState};
-pub use minimap_panel::{update_minimap_state, BeaconDot, MinimapClickEvent, MinimapUIState};
+pub use minimap_panel::{BeaconDot, MinimapUIState};
 pub use options_menu::{GraphicsQuality, OptionsMenu, OptionsTab, Resolution};
 pub use pause_menu::{PauseMenu, PauseMenuAction};
 pub use quit_dialog::QuitDialog;
-pub use rts_interface::{
-    BuildingInterface, RTSInterface, UnitCommandAvailability, UnitCommandButton, UnitCommandPanel,
-};
+pub use rts_interface::{RTSInterface, UnitCommandAvailability, UnitCommandButton, UnitCommandPanel};
 pub use save_load_menu::{SaveGameEntry, SaveLoadDialogState, SaveLoadMenu, SaveLoadMode};
 pub use skirmish_menu::{GameRules, GameSlot, PlayerColor, PlayerType, SkirmishMenu, MAX_SLOTS};
-pub use themes::{Colors, GeneralsTheme, UITheme};
+pub use themes::Colors;
 pub use ui_manager::{UIEvent, UIManager, UIState};
 pub use victory_screen::{VictoryScreen, VictoryScreenType};
 pub use widgets::{Button, Panel, ProgressBar, Slider, Text, UIWidget};
@@ -147,40 +138,27 @@ impl Screen {
         }
     }
 
-    /// Screen used once startup has completed and the interactive menu is ready.
-    pub const fn first_menu_screen() -> Self {
-        Self::MainMenu
-    }
 }
 
 /// UI colors matching the original Generals theme
 pub mod colors {
-    pub const BLUE_DARK: (u8, u8, u8) = (20, 40, 80);
-    pub const BLUE_LIGHT: (u8, u8, u8) = (60, 120, 200);
     pub const ORANGE: (u8, u8, u8) = (255, 140, 0);
     pub const GREEN: (u8, u8, u8) = (0, 200, 0);
     pub const RED: (u8, u8, u8) = (200, 0, 0);
     pub const YELLOW: (u8, u8, u8) = (255, 255, 0);
     pub const WHITE: (u8, u8, u8) = (255, 255, 255);
-    pub const GRAY: (u8, u8, u8) = (128, 128, 128);
     pub const BLACK: (u8, u8, u8) = (0, 0, 0);
 }
 
 /// Font definitions for UI elements
 pub mod fonts {
-    pub const TITLE_SIZE: f32 = 36.0;
-    pub const MENU_SIZE: f32 = 24.0;
     pub const BUTTON_SIZE: f32 = 18.0;
-    pub const HUD_SIZE: f32 = 16.0;
-    pub const TOOLTIP_SIZE: f32 = 14.0;
 }
 
 /// Animation configuration
 pub mod animations {
     use std::time::Duration;
 
-    pub const FADE_DURATION: Duration = Duration::from_millis(300);
-    pub const SLIDE_DURATION: Duration = Duration::from_millis(250);
     pub const BUTTON_HOVER_DURATION: Duration = Duration::from_millis(100);
     pub const MENU_TRANSITION_DURATION: Duration = Duration::from_millis(200);
     pub const CLICK_SPRING_DURATION: f32 = 0.35;
@@ -268,15 +246,10 @@ pub mod layout {
     /// Command-strip buttons per row (two rows of 7 = 14 ButtonCommand slots,
     /// C++ ControlBar.cpp:2177-2188 / MAX_COMMANDS_PER_SET 14).
     pub const COMMAND_BUTTONS_PER_ROW: usize = 7;
-    pub const RESOURCE_PANEL_WIDTH: u32 = 300;
 }
 
 /// Sound effects for UI interactions
 pub mod sounds {
-    pub const BUTTON_HOVER: &str = "GUI_ButtonMouseOver";
-    pub const BUTTON_CLICK: &str = "GUI_ButtonClick";
-    pub const MENU_OPEN: &str = "GUI_MenuOpen";
-    pub const MENU_CLOSE: &str = "GUI_MenuClose";
     pub const ERROR: &str = "GUI_Error";
     pub const VICTORY: &str = "GUI_Victory";
     pub const DEFEAT: &str = "GUI_Defeat";
@@ -492,11 +465,6 @@ impl UIRenderContext {
         });
     }
 
-
-    /// Drain all accumulated draw commands.
-    pub fn drain_draw_commands(&mut self) -> Vec<UIRenderCommand> {
-        std::mem::take(&mut self.draw_commands)
-    }
 }
 
 /// Font management for UI text rendering
@@ -696,9 +664,6 @@ pub struct Vertex {
     pub color: [f32; 4],
     pub tex_coords: [f32; 2],
 }
-
-/// UI Color type
-pub type UIColor = [f32; 4];
 
 /// Blend modes for UI rendering
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

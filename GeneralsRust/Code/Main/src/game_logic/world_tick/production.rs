@@ -10,7 +10,6 @@ struct RetainedUpgradeEntry {
     producer_identity: std::sync::Arc<()>,
 }
 
-
 impl GameLogic {
     /// C++ DozerActionDoActionState BUILD (DozerAIUpdate.cpp:482-526):
     /// progress only after idle at ACTION dock (`DOZER_DO_BUILD_AT_DOCK`).
@@ -1251,7 +1250,6 @@ impl GameLogic {
             &mut Default::default(),
         )
     }
-
 
     fn apply_spawn_ready_events(
         &mut self,

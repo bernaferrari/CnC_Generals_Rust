@@ -2,16 +2,6 @@
 use super::*;
 
 impl RadarSystem {
-    /// Admit a synchronous logic event with this session's frame.
-    pub fn try_event_owned(
-        &mut self,
-        frame: u32,
-        kind: RadarEventType,
-        position: &Coord3D,
-    ) -> bool {
-        self.current_frame = frame;
-        self.try_event(kind, position)
-    }
 
     pub fn contains_object(&self, id: u32) -> bool {
         self.local_object_list

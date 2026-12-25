@@ -229,6 +229,3 @@ impl ActionExecutor for GameLogicActionExecutor {
     }
 }
 
-pub fn get_rts_action_manager() -> Arc<RwLock<RtsActionManager>> {
-    Arc::clone(crate::system::engine_stores::active_services().rts_actions())
-}

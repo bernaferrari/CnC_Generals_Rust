@@ -79,19 +79,9 @@ impl TextureFilterClass {
         self.min_filter
     }
 
-    /// Set minimum filter
-    pub fn set_min_filter(&mut self, filter: FilterType) {
-        self.min_filter = filter;
-    }
-
     /// Get magnification filter
     pub fn mag_filter(&self) -> FilterType {
         self.mag_filter
-    }
-
-    /// Set magnification filter
-    pub fn set_mag_filter(&mut self, filter: FilterType) {
-        self.mag_filter = filter;
     }
 
     /// Get mip filter
@@ -99,29 +89,14 @@ impl TextureFilterClass {
         self.mip_filter
     }
 
-    /// Set mip filter
-    pub fn set_mip_filter(&mut self, filter: FilterType) {
-        self.mip_filter = filter;
-    }
-
     /// Get U address mode
     pub fn u_address_mode(&self) -> TextureAddressMode {
         self.u_address_mode
     }
 
-    /// Set U address mode
-    pub fn set_u_address_mode(&mut self, mode: TextureAddressMode) {
-        self.u_address_mode = mode;
-    }
-
     /// Get V address mode
     pub fn v_address_mode(&self) -> TextureAddressMode {
         self.v_address_mode
-    }
-
-    /// Set V address mode
-    pub fn set_v_address_mode(&mut self, mode: TextureAddressMode) {
-        self.v_address_mode = mode;
     }
 
     /// Get mip level count
@@ -135,30 +110,6 @@ impl TextureFilterClass {
         let _ = stage; // Suppress unused variable warning
     }
 
-    /// Initialize default filters
-    pub fn init_filters(filter_mode: TextureFilterMode) -> RendererResult<()> {
-        // In a full implementation, this would initialize global filter settings
-        let _ = filter_mode; // Suppress unused variable warning
-        Ok(())
-    }
-
-    /// Set default minimum filter
-    pub fn set_default_min_filter(filter: FilterType) {
-        // In a full implementation, this would set the global default
-        let _ = filter; // Suppress unused variable warning
-    }
-
-    /// Set default magnification filter
-    pub fn set_default_mag_filter(filter: FilterType) {
-        // In a full implementation, this would set the global default
-        let _ = filter; // Suppress unused variable warning
-    }
-
-    /// Set default mip filter
-    pub fn set_default_mip_filter(filter: FilterType) {
-        // In a full implementation, this would set the global default
-        let _ = filter; // Suppress unused variable warning
-    }
 }
 
 impl Default for TextureFilterClass {

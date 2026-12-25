@@ -31,53 +31,9 @@ pub enum CompressionType {
     Huff = 13,
 }
 
-impl CompressionType {
-    #[allow(non_upper_case_globals)]
-    pub const CompressionMin: CompressionType = CompressionType::None;
-    #[allow(non_upper_case_globals)]
-    pub const CompressionMax: CompressionType = CompressionType::RefPack;
-}
-
 pub struct CompressionManager;
 
 impl CompressionManager {
-    pub fn get_compression_name_by_type(comp_type: CompressionType) -> &'static str {
-        match comp_type {
-            CompressionType::None => "No compression",
-            CompressionType::RefPack => "RefPack",
-            CompressionType::NoxLzh => "LZHL",
-            CompressionType::ZLib1 => "ZLib 1 (fast)",
-            CompressionType::ZLib2 => "ZLib 2",
-            CompressionType::ZLib3 => "ZLib 3",
-            CompressionType::ZLib4 => "ZLib 4",
-            CompressionType::ZLib5 => "ZLib 5 (default)",
-            CompressionType::ZLib6 => "ZLib 6",
-            CompressionType::ZLib7 => "ZLib 7",
-            CompressionType::ZLib8 => "ZLib 8",
-            CompressionType::ZLib9 => "ZLib 9 (slow)",
-            CompressionType::BTree => "BTree",
-            CompressionType::Huff => "Huff",
-        }
-    }
-
-    pub fn get_decompression_name_by_type(comp_type: CompressionType) -> &'static str {
-        match comp_type {
-            CompressionType::None => "d_None",
-            CompressionType::RefPack => "d_RefPack",
-            CompressionType::NoxLzh => "d_NoxLZW",
-            CompressionType::ZLib1 => "d_ZLib1",
-            CompressionType::ZLib2 => "d_ZLib2",
-            CompressionType::ZLib3 => "d_ZLib3",
-            CompressionType::ZLib4 => "d_ZLib4",
-            CompressionType::ZLib5 => "d_ZLib5",
-            CompressionType::ZLib6 => "d_ZLib6",
-            CompressionType::ZLib7 => "d_ZLib7",
-            CompressionType::ZLib8 => "d_ZLib8",
-            CompressionType::ZLib9 => "d_ZLib9",
-            CompressionType::BTree => "d_BTree",
-            CompressionType::Huff => "d_Huff",
-        }
-    }
 
     pub fn is_data_compressed(mem: &[u8]) -> Bool {
         Self::get_compression_type(mem) != CompressionType::None
@@ -230,7 +186,6 @@ impl CompressionManager {
             CompressionType::None => 0,
         }
     }
-
 
     pub fn decompress_data(src: &[u8], dest: &mut [u8]) -> Int {
         if src.len() < 8 {

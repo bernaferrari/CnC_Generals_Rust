@@ -53,18 +53,6 @@ impl ScriptTemplateCatalog {
         &self.conditions
     }
 
-    /// Allow fixtures to exercise chunk mappings with adversarial name keys.
-    #[cfg(feature = "test-ambient-services")]
-    pub fn action_mut(&mut self, kind: ScriptActionType) -> Option<&mut ActionTemplate> {
-        self.actions.get_mut(kind as usize)
-    }
-
-    /// Allow fixtures to exercise chunk mappings with adversarial name keys.
-    #[cfg(feature = "test-ambient-services")]
-    pub fn condition_mut(&mut self, kind: ConditionType) -> Option<&mut ConditionTemplate> {
-        self.conditions.get_mut(kind as usize)
-    }
-
     /// Apply editor labels from the shared INI file authority.
     pub fn load_labels(&mut self, filename: impl AsRef<Path>) -> INIResult<()> {
         self.read_labels(|ini| ini.load(filename, INILoadType::Overwrite))

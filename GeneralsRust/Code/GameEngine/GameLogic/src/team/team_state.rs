@@ -244,10 +244,6 @@ impl Team {
         }
     }
 
-    pub(crate) fn has_object_death_script(&self) -> bool {
-        !self.script_on_unit_destroyed.is_empty()
-    }
-
     /// Script named by this team's template for a member's onDie callback.
     /// The driving world executes it after releasing the Team borrow.
     pub fn object_death_script(&self) -> Option<&str> {

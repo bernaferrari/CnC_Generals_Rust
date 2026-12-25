@@ -204,26 +204,6 @@ fn no_exit_quit_menu(effects: &mut WindowEventEffects<'_>) {
     effects.with_quit_menu(|state| state.quit_confirmation_window = None);
 }
 
-#[allow(dead_code)] // C++ parity: GUI callback, will be wired to menu system
-fn quit_to_desktop_quit_menu(effects: &mut crate::gui::game_window::WindowEventEffects<'_>) {
-    destroy_quit_menu(effects);
-
-    if TheGameLogic::is_in_game() {
-        with_recorder_mut(|recorder| {
-            if recorder.is_recording() {
-                recorder.stop_recording();
-            }
-        });
-        let _ = TheGameLogic::clear_game_data();
-    }
-
-    if let Some(engine) = get_game_engine() {
-        let mut engine = engine.lock();
-        engine.set_quitting(true);
-    }
-    effects.ui_mut().set_client_quiet(true);
-}
-
 fn surrender_quit_menu(effects: &mut WindowEventEffects<'_>) {
     destroy_quit_menu(effects);
 

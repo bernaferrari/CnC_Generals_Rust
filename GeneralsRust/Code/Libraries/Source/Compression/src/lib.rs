@@ -128,17 +128,6 @@ impl CompressionType {
         }
     }
 
-    /// Get expected compression ratio (0.0 = no compression, 1.0 = perfect compression)
-    pub fn expected_compression_ratio(&self) -> f32 {
-        match self {
-            Self::None => 0.0,
-            Self::RefPack => 0.6,
-            Self::BTree => 0.7,
-            Self::Huffman => 0.5,
-            Self::LZH => 0.65,
-            Self::ZLib(level) => 0.4 + (*level as f32 * 0.05),
-        }
-    }
 }
 
 /// Unified compression header format

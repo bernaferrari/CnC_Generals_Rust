@@ -74,7 +74,6 @@ fn current_message_local_player_index() -> i32 {
         .unwrap_or(0)
 }
 
-
 /// Union of possible data types for game message arguments
 #[derive(Debug, Clone)]
 pub enum GameMessageArgumentType {
@@ -578,11 +577,6 @@ impl GameMessage {
     /// Get a string representation of the command type
     pub fn get_command_as_string(&self) -> String {
         format!("{}", self.message_type)
-    }
-
-    /// Get a static string representation of a command type
-    pub fn get_command_type_as_string(message_type: &GameMessageType) -> String {
-        format!("{}", message_type)
     }
 
     // Argument append methods

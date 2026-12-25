@@ -125,10 +125,6 @@ impl ArmorDefinitions {
     pub fn new() -> Self {
         Self::default()
     }
-    /// Preserve keys from Core's native body-definition admission.
-    pub fn from_exact_templates(templates: HashMap<String, Arc<ArmorTemplate>>) -> Self {
-        Self { templates }
-    }
 
     pub fn len(&self) -> usize {
         self.templates.len()
@@ -145,11 +141,6 @@ impl ArmorDefinitions {
     /// Retain an immutable row beyond a mutable catalog admission.
     pub fn shared_template(&self, name: &str) -> Option<Arc<ArmorTemplate>> {
         self.templates.get(&name.to_ascii_lowercase()).cloned()
-    }
-
-    /// Core native body definitions already use authored exact keys.
-    pub fn shared_template_exact(&self, name: &str) -> Option<Arc<ArmorTemplate>> {
-        self.templates.get(name).cloned()
     }
 
     pub fn register_template(&mut self, name: &str, template: ArmorTemplate) {

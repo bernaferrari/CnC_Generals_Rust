@@ -1363,7 +1363,6 @@ fn update_catalog_entry_in_place(
         .then(|| o.authored_warehouse_boxes.wrapping_mul(supply_box_value));
 }
 
-
 #[cfg(test)]
 mod catalog_in_place_tests {
     use super::*;

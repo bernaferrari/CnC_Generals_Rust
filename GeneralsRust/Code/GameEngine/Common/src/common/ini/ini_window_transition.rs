@@ -201,7 +201,6 @@ impl WindowTransitionStore {
 /// Get the window transition store (write guard)
 /// Initialize the window transition store
 
-
 fn ini_window_transition_cell() -> crate::common::owned_lock::ProjectedRwLock<
     crate::common::ini_stores::UiIniDefs,
     WindowTransitionStore,

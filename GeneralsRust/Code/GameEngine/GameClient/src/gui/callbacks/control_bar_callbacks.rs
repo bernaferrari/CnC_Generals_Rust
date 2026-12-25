@@ -565,41 +565,6 @@ impl ControlBarCallbacks {
         self.last_action = ResidualControlBarAction::Toggle;
     }
 
-    pub fn toggle_control_bar_owned(
-        &mut self,
-        bar: &mut ControlBar,
-        viewport: &mut dyn ControlBarViewport,
-        parent: Option<std::rc::Rc<std::cell::RefCell<GameWindow>>>,
-        replay: bool,
-        immediate: bool,
-        receiving_manager: &mut crate::gui::window_manager::WindowManager,
-        effects: &mut crate::gui::game_window::WindowEventEffects<'_>,
-    ) {
-        self.toggle_control_bar_owned_with_upgrade_source(bar, viewport, parent, replay, immediate, crate::gui::gui_callbacks::control_bar_popup_description::UpgradeTooltipSource::Standalone, receiving_manager, effects);
-    }
-    pub fn toggle_control_bar_owned_with_upgrade_source(
-        &mut self,
-        bar: &mut ControlBar,
-        viewport: &mut dyn ControlBarViewport,
-        parent: Option<std::rc::Rc<std::cell::RefCell<GameWindow>>>,
-        replay: bool,
-        immediate: bool,
-        upgrade_source: crate::gui::gui_callbacks::control_bar_popup_description::UpgradeTooltipSource<'_>,
-        receiving_manager: &mut crate::gui::window_manager::WindowManager,
-        effects: &mut crate::gui::game_window::WindowEventEffects<'_>,
-    ) {
-        self.toggle_control_bar_receiving(
-            bar,
-            viewport,
-            parent,
-            replay,
-            immediate,
-            upgrade_source,
-            TheScriptEngine::is_game_ending(),
-            receiving_manager,
-            effects,
-        );
-    }
     pub fn toggle_control_bar_receiving(
         &mut self,
         bar: &mut ControlBar,
@@ -2210,11 +2175,6 @@ pub fn simulate_control_bar_hide(
     effects: &mut crate::gui::game_window::WindowEventEffects<'_>,
 ) -> bool {
     simulate_control_bar_visibility(ResidualControlBarAction::Hide, effects)
-}
-pub fn simulate_control_bar_toggle(
-    effects: &mut crate::gui::game_window::WindowEventEffects<'_>,
-) -> bool {
-    simulate_control_bar_visibility(ResidualControlBarAction::Toggle, effects)
 }
 
 fn simulate_control_bar_button(

@@ -493,14 +493,6 @@ impl W3DModel {
         })
     }
 
-    /// C++ `MeshGeometryClass` load sets ORIENTED from CAMERA_ORIENTED (0x00060000).
-    pub fn mesh_declares_camera_oriented(mesh: &W3DMesh) -> bool {
-        mesh.header.as_ref().is_some_and(|header| {
-            (header.attrs & W3D_MESH_FLAG_GEOMETRY_TYPE_MASK)
-                == W3D_MESH_FLAG_GEOMETRY_TYPE_CAMERA_ORIENTED
-        })
-    }
-
     /// C++ `MeshClass::Render` uses `Set_World_Identity` for SKIN
     /// (`mesh.cpp:746-771`). Deformed vertices come from
     /// `Container->Get_HTree()`; applying the HLOD bone as mesh-local as
@@ -1775,19 +1767,6 @@ impl W3DModel {
         axis * transform * axis
     }
 
-    /// Get the list of animation names available on this model.
-    pub fn animation_names(&self) -> Vec<&str> {
-        self.animations.iter().map(|a| a.name.as_str()).collect()
-    }
-
-    /// Find an animation index by name (case-insensitive).
-    pub fn find_animation_index(&self, name: &str) -> Option<usize> {
-        let lower = name.to_ascii_lowercase();
-        self.animations
-            .iter()
-            .position(|a| a.name.to_ascii_lowercase() == lower)
-    }
-
     /// Resolve a C++ `W3DModelDraw` animation identity against this exact W3D
     /// file.  Retail Object INIs commonly use the canonical
     /// `Hierarchy.Animation` spelling while a raw W3D animation header stores
@@ -1844,12 +1823,6 @@ impl W3DModel {
                 animation.matches_draw_identity(identity)
             }
         }
-    }
-
-    /// Get animation metadata: (num_frames, frame_rate) for the given animation.
-    pub fn animation_metadata(&self, anim_index: usize) -> Option<(u32, u32)> {
-        let anim = self.animations.get(anim_index)?;
-        Some((anim.num_frames, anim.frame_rate))
     }
 
     /// Metadata for one exact frozen animation binding. An incompatible

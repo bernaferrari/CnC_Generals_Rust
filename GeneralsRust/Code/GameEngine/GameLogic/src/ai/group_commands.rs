@@ -19,10 +19,6 @@ impl AiGroup {
         false
     }
 
-    pub(crate) fn remove_owned_member(&mut self, _owner: &mut Object) -> bool {
-        false
-    }
-
     pub fn is_member(&self, _obj: ObjectId) -> bool {
         false
     }
@@ -33,10 +29,6 @@ impl AiGroup {
 
     pub fn is_empty(&self) -> bool {
         self.member_list.is_empty()
-    }
-
-    pub fn get_all_ids(&self) -> &Vec<ObjectId> {
-        &self.member_list
     }
 
     pub fn recompute_group_speed(&mut self) {}
@@ -61,55 +53,10 @@ impl AiGroup {
         self.speed
     }
 
-    pub(crate) fn get_speed_with_borrowed_member(
-        &mut self,
-        _owner: &Arc<RwLock<Object>>,
-        _installed_ai: &Arc<Mutex<dyn AIUpdateInterface>>,
-        _speed: Real,
-    ) -> Real {
-        self.speed
-    }
-
     pub fn get_center(&self) -> Option<Coord3D> {
         None
     }
 
-    pub fn group_move_to_position(
-        &self,
-        _position: &Coord3D,
-        _add_waypoint: bool,
-        _cmd_source: CommandSourceType,
-    ) {
-    }
-
-    pub fn group_tighten_to_position(
-        &self,
-        _position: &Coord3D,
-        _add_waypoint: bool,
-        _cmd_source: CommandSourceType,
-    ) {
-    }
-
-    pub fn group_attack_move_to_position(
-        &self,
-        _position: &Coord3D,
-        _cmd_source: CommandSourceType,
-    ) {
-    }
-
-    pub fn get_special_power_source_object(
-        &self,
-        _special_power_id: u32,
-    ) -> Option<Arc<RwLock<Object>>> {
-        None
-    }
-
-    pub fn get_command_button_source_object(
-        &self,
-        _command_type: crate::commands::command::CommandType,
-    ) -> Option<Arc<RwLock<Object>>> {
-        None
-    }
 }
 
 impl AiCommandInterface for AiGroup {

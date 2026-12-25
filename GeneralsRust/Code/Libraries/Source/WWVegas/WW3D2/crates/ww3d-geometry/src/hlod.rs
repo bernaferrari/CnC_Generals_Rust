@@ -175,20 +175,6 @@ impl HLod {
         hlod
     }
 
-    /// Set maximum screen size for an LOD level
-    pub fn set_max_screen_size(&mut self, lod_index: usize, size: f32) {
-        if lod_index < self.lods.len() {
-            self.lods[lod_index].max_screen_size = size;
-        }
-    }
-
-    /// Get maximum screen size for an LOD level
-    pub fn get_max_screen_size(&self, lod_index: usize) -> f32 {
-        self.lods
-            .get(lod_index)
-            .map_or(NO_MAX_SCREEN_SIZE, |lod| lod.max_screen_size)
-    }
-
     /// Get LOD count
     pub fn get_lod_count(&self) -> usize {
         self.lods.len()
@@ -197,24 +183,6 @@ impl HLod {
     /// Get model count in a specific LOD level
     pub fn get_lod_model_count(&self, lod_index: usize) -> usize {
         self.lods.get(lod_index).map_or(0, |lod| lod.model_count())
-    }
-
-    /// Peek at a model in a specific LOD level (without incrementing ref count)
-    pub fn peek_lod_model(
-        &self,
-        lod_index: usize,
-        model_index: usize,
-    ) -> Option<&Arc<dyn RenderObject>> {
-        self.lods.get(lod_index)?.get_model(model_index)
-    }
-
-    /// Get a model in a specific LOD level (with ref count)
-    pub fn get_lod_model(
-        &self,
-        lod_index: usize,
-        model_index: usize,
-    ) -> Option<Arc<dyn RenderObject>> {
-        self.peek_lod_model(lod_index, model_index).cloned()
     }
 
     /// Get bone index for a model in a specific LOD level
@@ -227,16 +195,6 @@ impl HLod {
     /// Get additional model count
     pub fn get_additional_model_count(&self) -> usize {
         self.additional_models.model_count()
-    }
-
-    /// Peek at an additional model
-    pub fn peek_additional_model(&self, model_index: usize) -> Option<&Arc<dyn RenderObject>> {
-        self.additional_models.get_model(model_index)
-    }
-
-    /// Get an additional model
-    pub fn get_additional_model(&self, model_index: usize) -> Option<Arc<dyn RenderObject>> {
-        self.peek_additional_model(model_index).cloned()
     }
 
     /// Get bone index for an additional model
@@ -263,38 +221,6 @@ impl HLod {
     pub fn add_additional_model(&mut self, model: Arc<dyn RenderObject>, bone_index: i32) {
         self.additional_models.add_model(model, bone_index);
         self.update_bounding_volumes();
-    }
-
-    /// Check if NULL LOD is included
-    pub fn is_null_lod_included(&self) -> bool {
-        self.null_lod_included
-    }
-
-    /// Include or exclude NULL LOD
-    pub fn include_null_lod(&mut self, include: bool) {
-        self.null_lod_included = include;
-    }
-
-    /// Get proxy count
-    pub fn get_proxy_count(&self) -> usize {
-        self.proxy_array
-            .as_ref()
-            .map_or(0, |proxies| proxies.proxies.len())
-    }
-
-    /// Get proxy at index
-    pub fn get_proxy(&self, index: usize) -> Option<&Proxy> {
-        self.proxy_array.as_ref()?.proxies.get(index)
-    }
-
-    /// Set LOD bias
-    pub fn set_lod_bias(&mut self, bias: f32) {
-        self.lod_bias = bias;
-    }
-
-    /// Get LOD bias
-    pub fn get_lod_bias(&self) -> f32 {
-        self.lod_bias
     }
 
     /// Set current LOD level
@@ -393,14 +319,6 @@ impl HLod {
         }
     }
 
-    /// Calculate cost/value arrays and clamp current LOD to minlod.
-    pub fn calculate_and_select_best_lod(&mut self, screen_area: f32) {
-        let minlod = self.calculate_cost_value_arrays_internal(screen_area);
-        if self.current_lod < minlod {
-            self.set_lod_level(minlod);
-        }
-    }
-
     /// Calculate cost/value arrays for LOD selection.
     ///
     /// Returns the C++ `minlod` index. `values` is sized `LodCount+1` with
@@ -469,14 +387,6 @@ impl HLod {
     /// Get value for current LOD
     pub fn get_value(&self) -> f32 {
         self.values.get(self.current_lod).copied().unwrap_or(0.0)
-    }
-
-    /// Get value for next LOD level (after increment)
-    pub fn get_post_increment_value(&self) -> f32 {
-        self.values
-            .get(self.current_lod.saturating_add(1))
-            .copied()
-            .unwrap_or(AT_MAX_LOD)
     }
 
     /// Set transform
@@ -549,20 +459,6 @@ impl HLod {
         ))
     }
 
-    /// Get snap point count
-    pub fn get_num_snap_points(&self) -> usize {
-        self.snap_points.as_ref().map_or(0, |sp| sp.points.len())
-    }
-
-    /// Get snap point at index
-    pub fn get_snap_point(&self, index: usize, point: &mut Vec3) {
-        if let Some(snap_points) = &self.snap_points {
-            if let Some(sp) = snap_points.points.get(index) {
-                *point = *sp;
-            }
-        }
-    }
-
     /// Set hidden state — C++ `HLodClass::Set_Hidden` stores HIDE_FLAG.
     pub fn set_hidden(&mut self, hidden: bool) {
         self.hidden = hidden;
@@ -632,16 +528,6 @@ impl HLod {
         self.additional_models.model_count() - 1
     }
 
-    /// Remove sub-object
-    pub fn remove_sub_object(&mut self, subobj: &Arc<dyn RenderObject>) -> bool {
-        // Remove from additional models
-        self.additional_models.models.retain(
-            |node| !matches!(node.model.as_ref(), Some(model) if Arc::ptr_eq(model, subobj)),
-        );
-        self.update_bounding_volumes();
-        true
-    }
-
     /// Get sub-objects on a specific bone
     pub fn get_num_sub_objects_on_bone(&self, bone_index: i32) -> usize {
         let mut count = 0;
@@ -664,39 +550,6 @@ impl HLod {
             .count();
 
         count
-    }
-
-    /// Get sub-object on bone at index
-    pub fn get_sub_object_on_bone(
-        &self,
-        index: usize,
-        bone_index: i32,
-    ) -> Option<Arc<dyn RenderObject>> {
-        let mut current_index = 0;
-
-        // Search in current LOD
-        if let Some(current_lod) = self.get_current_lod() {
-            for model_node in &current_lod.models {
-                if model_node.bone_index == bone_index {
-                    if current_index == index {
-                        return model_node.model.clone();
-                    }
-                    current_index += 1;
-                }
-            }
-        }
-
-        // Search in additional models
-        for model_node in &self.additional_models.models {
-            if model_node.bone_index == bone_index {
-                if current_index == index {
-                    return model_node.model.clone();
-                }
-                current_index += 1;
-            }
-        }
-
-        None
     }
 
     /// Get bone index for sub-object
@@ -813,35 +666,6 @@ impl HLod {
         std::f32::consts::PI * radius * radius * width_factor * height_factor
     }
 
-    #[allow(dead_code)] // C++ parity
-    fn select_best_lod(&mut self) {
-        if self.values.is_empty() || self.costs.is_empty() {
-            return;
-        }
-
-        self.select_best_lod_from_arrays(self.lods.len());
-    }
-
-    fn select_best_lod_from_arrays(&mut self, lod_count: usize) {
-        // Find LOD with best value/cost ratio
-        let mut best_lod = 0;
-        let mut best_ratio = 0.0;
-
-        for i in 0..lod_count.min(self.values.len()).min(self.costs.len()) {
-            let value = self.values[i];
-            let cost = self.costs[i];
-
-            if cost > 0.0 {
-                let ratio = value / cost;
-                if ratio > best_ratio {
-                    best_ratio = ratio;
-                    best_lod = i;
-                }
-            }
-        }
-
-        self.current_lod = best_lod;
-    }
 }
 
 impl RenderObject for HLod {

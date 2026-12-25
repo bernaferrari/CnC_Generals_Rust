@@ -132,26 +132,6 @@ impl LocomotorTemplate {
         }
     }
 
-    pub fn new_infantry(name: String) -> Self {
-        let mut t = Self::new(name);
-        t.appearance = LocomotorAppearance::LegsTwo;
-        t.surfaces = SURFACE_GROUND;
-        t.max_speed = 8.0;
-        t.max_speed_damaged = 4.0;
-        t.acceleration = 3.0;
-        t.max_turn_rate = 0.15;
-        t.braking = 4.0;
-        t.stick_to_ground = true;
-        t.can_move_backward = true;
-        t.close_enough_dist = 3.0;
-        t
-    }
-
-    pub fn new_wheeled(name: String) -> Self { Self::new(name) }
-    pub fn new_tracked(name: String) -> Self { Self::new(name) }
-    pub fn new_hover(name: String) -> Self { Self::new(name) }
-    pub fn new_thrust(name: String) -> Self { Self::new(name) }
-
     pub fn validate(&mut self) {
         if self.max_speed_damaged < 0.0 { self.max_speed_damaged = self.max_speed; }
         if self.max_turn_rate_damaged < 0.0 { self.max_turn_rate_damaged = self.max_turn_rate; }

@@ -1467,11 +1467,6 @@ impl CommandTranslator {
         messages
     }
 
-    /// Update current selection
-    pub(super) fn update_selection(&mut self, objects: HashSet<ObjectID>) {
-        debug!("Updating selection with {} objects", objects.len());
-        self.current_selection = objects;
-    }
 }
 
 impl Default for CommandTranslator {

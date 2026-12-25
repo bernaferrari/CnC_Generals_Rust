@@ -926,13 +926,6 @@ impl AssetValidator {
             .collect()
     }
 
-    /// Calculate CRC32 checksum
-    fn calculate_checksum_crc32(&self, data: &[u8]) -> u32 {
-        let mut hasher = CrcHasher::new();
-        hasher.update(data);
-        hasher.finalize()
-    }
-
     /// Get known checksum for asset
     fn get_known_checksum(&self, path: &Path) -> Option<String> {
         self.state.read().known_checksums.get(path).cloned()
@@ -977,15 +970,6 @@ impl AssetValidator {
         self.state.read().stats.clone()
     }
 
-    /// Get integrity record for asset
-    pub fn get_integrity_record(&self, path: &Path) -> Option<IntegrityRecord> {
-        self.state.read().integrity_db.get(path).cloned()
-    }
-
-    /// Add known good checksum
-    pub fn add_known_checksum(&self, path: PathBuf, checksum: String) {
-        self.state.write().known_checksums.insert(path, checksum);
-    }
 }
 
 // Format-specific validators

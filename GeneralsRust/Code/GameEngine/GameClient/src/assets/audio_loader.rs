@@ -1012,20 +1012,6 @@ impl AudioLoader {
         self.apply_voice_gains();
     }
 
-    /// Set category volumes
-    pub fn set_category_volume(&mut self, category: AudioAssetType, volume: f32) {
-        let volume = volume.clamp(0.0, 1.0);
-        match category {
-            AudioAssetType::Music => self.config.music_volume = volume,
-            AudioAssetType::SoundEffect => self.config.sfx_volume = volume,
-            AudioAssetType::Voice => self.config.voice_volume = volume,
-            AudioAssetType::UI => self.config.ui_volume = volume,
-            _ => {}
-        }
-
-        self.apply_voice_gains();
-    }
-
     /// Cleanup audio resources
     pub fn cleanup(&self) {
         // Stop all active instances

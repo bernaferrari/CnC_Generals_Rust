@@ -177,10 +177,6 @@ impl Drawable {
         self.object_id
     }
 
-    pub(crate) fn rekey_restored_object(&mut self, id: ObjectID) {
-        self.object_id = id;
-    }
-
     /// Register a draw module instance with the drawable.
     pub fn add_module(
         &mut self,
@@ -241,39 +237,6 @@ impl Drawable {
         count.max(1)
     }
 
-    /// C++ Drawable.cpp recoil impulse inside handleWeaponFireFX.
-    pub fn apply_weapon_recoil(&mut self, recoil_amount: f32, recoil_angle: f32) {
-        if recoil_amount == 0.0 {
-            return;
-        }
-        let orientation = crate::object::registry::OBJECT_REGISTRY
-            .with_object(self.object_id, |object| object.get_orientation())
-            .unwrap_or(0.0);
-        self.apply_weapon_recoil_from_orientation(recoil_amount, recoil_angle, orientation);
-    }
-
-    /// The weapon caller already borrows its source Object. Use that live
-    /// orientation rather than reacquiring the same owner through a registry.
-    pub(crate) fn apply_weapon_recoil_from_orientation(
-        &mut self,
-        recoil_amount: f32,
-        recoil_angle: f32,
-        source_orientation: f32,
-    ) {
-        if recoil_amount == 0.0 {
-            return;
-        }
-        let adjusted = recoil_angle - source_orientation + std::f32::consts::PI;
-        let loco = self
-            .loco_info
-            .get_or_insert_with(LegacyDrawableLocoInfo::default);
-        loco.acceleration_pitch_rate += recoil_amount * adjusted.cos();
-        loco.acceleration_roll_rate += recoil_amount * adjusted.sin();
-        if let Some(owner) = &self.visual_owner {
-            owner.note_weapon_recoil(self.object_id, recoil_amount, recoil_angle);
-        }
-    }
-
     /// Bind the visual world at drawable creation, before weapon callbacks can
     /// enqueue recoil. No active-world lookup occurs when the weapon fires.
     pub(crate) fn bind_visual_owner(&mut self, owner: DrawableVisualOwner) {
@@ -302,57 +265,6 @@ impl Drawable {
         }
     }
 
-    /// Iterate draw modules that expose `DebrisDrawInterface`.
-    ///
-    /// Mirrors C++:
-    /// `for (DrawModule** dm = getDrawModules(); *dm; ++dm) if (DebrisDrawInterface* di = (*dm)->getDebrisDrawInterface())`
-    pub fn for_each_debris_draw_interface<F>(&self, mut func: F)
-    where
-        F: FnMut(&mut dyn DebrisDrawInterface),
-    {
-        for module_handle in self.draw_modules() {
-            let _ = module_handle.with_debris_draw_interface(|di| func(di));
-        }
-    }
-
-    /// Attach a `W3DDebrisDraw` module so OCL/tests can set model/anim names.
-    pub fn attach_w3d_debris_draw(&mut self) -> DrawableModuleHandle {
-        let data = ModuleDataHandle::new(W3DDebrisDrawModuleData::new());
-        self.add_module(
-            ModuleInterfaceType::DRAW,
-            AsciiString::from("W3DDebrisDraw"),
-            AsciiString::from("W3DDebrisDraw"),
-            data.clone(),
-            Box::new(W3DDebrisDraw::new_with_module_data(data)),
-        )
-    }
-
-    /// Apply OCL debris model/anim configuration (C++ `doStuffToObj` debris draw walk).
-    pub fn apply_debris_draw(
-        &mut self,
-        model: &str,
-        color: i32,
-        shadow: u32,
-        anims: Option<DebrisDrawAnims<'_>>,
-    ) -> usize {
-        let color = packed_color_from_i32(color);
-        let shadow_type = shadow_type_from_bits(shadow);
-        let mut applied = 0usize;
-        self.for_each_debris_draw_interface(|di| {
-            di.set_model_name(AsciiString::from(model), color, shadow_type);
-            if let Some(anims) = anims {
-                di.set_anim_names(
-                    AsciiString::from(anims.initial),
-                    AsciiString::from(anims.flying),
-                    AsciiString::from(anims.final_anim),
-                    anims.final_fx,
-                );
-            }
-            applied += 1;
-        });
-        applied
-    }
-
     /// Enable or disable sway effects (used by topple logic).
     pub fn set_swaying_enabled(&mut self, enabled: bool) {
         self.swaying_enabled = enabled;
@@ -363,29 +275,9 @@ impl Drawable {
         self.tint_status.set(status_bits);
     }
 
-    /// Replace the current tint status with an exact value.
-    pub fn set_tint_status_exact(&mut self, status: TintStatus) {
-        self.tint_status = status;
-    }
-
-    /// Get current tint status bitmask.
-    pub fn get_tint_status(&self) -> TintStatus {
-        self.tint_status
-    }
-
     /// Get current color tint.
     pub fn get_tint_color(&self) -> Color {
         self.color_tint
-    }
-
-    /// Set color tint explicitly.
-    pub fn set_color_tint(&mut self, color: Color) {
-        self.color_tint = color;
-    }
-
-    /// Clear color tint back to default (white).
-    pub fn clear_color_tint(&mut self) {
-        self.color_tint = Color::white();
     }
 
     /// C++ `Drawable::setColorTintEnvelope` — copy the full envelope curve.
@@ -466,24 +358,6 @@ impl Drawable {
         self.clear_drawable_status(TINT_COLOR_LOCKED);
     }
 
-    /// C++ `Drawable::setFlashColor`.
-    pub fn set_flash_color(&mut self, color: Color) {
-        self.flash_color = color;
-    }
-
-    /// C++ `Drawable::setFlashCount`.
-    pub fn set_flash_count(&mut self, count: i32) {
-        self.flash_count = count.max(0);
-    }
-
-    pub fn get_flash_color(&self) -> Color {
-        self.flash_color
-    }
-
-    pub fn get_flash_count(&self) -> i32 {
-        self.flash_count
-    }
-
     pub fn set_time_of_day(&mut self, time_of_day: TimeOfDay) {
         match time_of_day {
             TimeOfDay::Night => self.set_model_condition_state(ModelConditionFlags::NIGHT),
@@ -541,7 +415,6 @@ impl Drawable {
         self.modules_with_interface(interface)
     }
 
-
     /// Retrieve all registered drawable modules.
     pub fn modules(&self) -> Vec<DrawableModuleHandle> {
         self.modules
@@ -551,29 +424,4 @@ impl Drawable {
             .collect()
     }
 
-    /// Retrieve a draw module by its logical name.
-    pub fn module_by_name(&self, name: &AsciiString) -> Option<DrawableModuleHandle> {
-        self.modules
-            .iter()
-            .find(|entry| entry.name() == name)
-            .cloned()
-            .map(DrawableModuleHandle::new)
-    }
-
-    /// Retrieve a draw module by its tag identifier.
-    pub fn module_by_tag(&self, tag: &AsciiString) -> Option<DrawableModuleHandle> {
-        self.modules
-            .iter()
-            .find(|entry| entry.tag() == tag)
-            .cloned()
-            .map(DrawableModuleHandle::new)
-    }
-
-    /// Remove all registered modules, invoking their delete hooks.
-    pub fn clear_modules(&mut self) {
-        for entry in &self.modules {
-            entry.with_module(|module| module.on_delete());
-        }
-        self.modules.clear();
-    }
 }

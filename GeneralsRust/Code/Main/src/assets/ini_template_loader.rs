@@ -199,15 +199,6 @@ where
         .collect()
 }
 
-/// Load weapon templates from BIG archives and register them in the GameLogic WeaponStore.
-///
-/// This follows the same pattern as WW3DAssetManager::initialize() for object INIs.
-pub fn load_weapon_templates(
-    archive_system: &mut ArchiveFileSystem,
-) -> Result<usize, String> {
-    load_weapon_templates_with_definitions(archive_system).map(|(count, _)| count)
-}
-
 fn load_weapon_templates_with_definitions(
     archive_system: &mut ArchiveFileSystem,
 ) -> Result<(usize, WeaponCatalog), String> {
@@ -348,7 +339,6 @@ pub fn load_science_templates(
         info!("No science INI files found in archives");
         return Ok((0, definitions));
     }
-
 
     info!(
         "Loading science templates from {} INI files",
@@ -515,7 +505,6 @@ End
             "AmericaVehicleHumveeBullet"
         );
     }
-
 
     #[test]
     fn weapon_anti_mask_honors_no_and_every_cxx_target_category() {
@@ -906,7 +895,6 @@ End
         assert_eq!(sections[0].2.get("AttackRange").unwrap(), "100.0");
     }
 
-
     #[test]
     fn test_clip_reload_and_pre_attack_use_frame_conversion() {
         let services = gamelogic::system::engine_stores::new_world_services();
@@ -988,7 +976,6 @@ End
             ]
         );
     }
-
 
     #[test]
     fn test_nested_blocks_ignored() {

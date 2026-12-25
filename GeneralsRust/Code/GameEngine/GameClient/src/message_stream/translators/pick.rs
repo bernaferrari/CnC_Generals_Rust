@@ -299,18 +299,6 @@ fn pick_fact_matches_profile(
         || (profile.include_shrubbery && fact.shrubbery)
 }
 
-pub(super) fn object_is_hidden_for_player(
-    obj: &gamelogic::object::Object,
-    local_player_index: i32,
-) -> bool {
-    matches!(
-        obj.get_shrouded_status(local_player_index),
-        ObjectShroudStatus::Fogged
-            | ObjectShroudStatus::Shrouded
-            | ObjectShroudStatus::InvalidButPreviousValid
-    )
-}
-
 pub(super) fn object_pick_distance(
     pos: &Coord3D,
     region: &IRegion2D,
@@ -417,7 +405,6 @@ pub(super) fn selection_has_quick_path_to(
     port.selection_has_quick_path_to(selection, &dest, local_player, shroud_visibility)
 }
 
-
 pub(super) fn selection_can_set_rally_point(
     local_player: Option<u32>,
     selection: &HashSet<ObjectID>,
@@ -427,7 +414,6 @@ pub(super) fn selection_can_set_rally_point(
         .map(|port| port.selection_can_set_rally_point(local_player, selection))
         .unwrap_or(false)
 }
-
 
 pub(super) fn selection_counts(
     _local_player: Option<u32>,

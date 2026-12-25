@@ -283,13 +283,6 @@ impl PostGameStatistics {
         self.player_stats.iter().max_by_key(|s| s.final_score)
     }
 
-    /// Get the player with the most kills
-    pub fn get_most_kills_player(&self) -> Option<&PlayerPostGameStats> {
-        self.player_stats
-            .iter()
-            .max_by_key(|s| s.units_destroyed + s.buildings_destroyed)
-    }
-
     /// Get team statistics (aggregated)
     pub fn get_team_stats(&self, team_index: usize) -> Option<PlayerPostGameStats> {
         if team_index >= self.teams.len() {

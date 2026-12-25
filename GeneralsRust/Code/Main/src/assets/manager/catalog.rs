@@ -25,21 +25,6 @@ impl AssetManager {
         self.ww3d_manager.get_model_for_object(object_name)
     }
 
-    /// Select the first source-authored Draw model for this exact Object INI
-    /// identity and the frozen ModelConditionFlags bit bank.
-    ///
-    /// This intentionally does not route through `get_model_for_object`: that
-    /// cache holds the pristine/default model and would overwrite a condition
-    /// model such as `AVPaladin_D`.
-    pub fn select_model_for_object_conditions(
-        &self,
-        object_name: &str,
-        condition_bits: u128,
-    ) -> Option<AuthoredConditionModelSelection> {
-        self.ww3d_manager
-            .select_model_for_object_conditions(object_name, condition_bits)
-    }
-
     /// Select every exact model supplied by the Object's source-authored Draw
     /// modules, preserving declaration order and repeated W3D names.
     pub fn select_draw_models_for_object_conditions(
@@ -67,11 +52,6 @@ impl AssetManager {
     ) -> Option<&crate::assets::ObjectDefinition> {
         self.ww3d_manager
             .resolve_object_definition(object_name, model_hint)
-    }
-
-    /// Check if an object is defined in the WW3D Asset Manager
-    pub fn has_object_definition(&self, object_name: &str) -> bool {
-        self.ww3d_manager.has_object(object_name)
     }
 
     /// Get total count of loaded object definitions

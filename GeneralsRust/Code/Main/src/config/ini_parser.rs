@@ -25,10 +25,6 @@ impl IniParser {
         }
     }
 
-    pub fn set_allow_duplicate_sections(&mut self, allow: bool) {
-        self.allow_duplicate_sections = allow;
-    }
-
     /// Set case sensitivity
     pub fn set_case_sensitive(&mut self, case_sensitive: bool) {
         self.case_sensitive = case_sensitive;
@@ -368,11 +364,6 @@ impl IniParser {
         &self.config
     }
 
-    /// Get mutable configuration data
-    pub fn get_config_mut(&mut self) -> &mut Configuration {
-        &mut self.config
-    }
-
     /// Get value from configuration
     pub fn get_value(&self, section: &str, key: &str) -> Option<&ConfigValue> {
         let section = if self.case_sensitive {
@@ -464,11 +455,6 @@ impl IniParser {
         self.config.contains_key(&section)
     }
 
-    /// Check if key exists in section
-    pub fn has_key(&self, section: &str, key: &str) -> bool {
-        self.get_value(section, key).is_some()
-    }
-
     /// Get all section names
     pub fn get_sections(&self) -> Vec<String> {
         self.config.keys().cloned().collect()
@@ -510,12 +496,6 @@ pub struct IniStats {
     pub sections: usize,
     pub total_keys: usize,
 }
-
-/// INI section (alias for easier usage)
-pub type IniSection = ConfigSection;
-
-/// INI value (alias for easier usage)
-pub type IniValue = ConfigValue;
 
 #[cfg(test)]
 mod tests {

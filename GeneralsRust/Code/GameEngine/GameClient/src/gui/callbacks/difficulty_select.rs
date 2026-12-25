@@ -322,12 +322,6 @@ pub enum ResidualDifficultySelectAction {
     Cancel = 5,
 }
 
-fn residual_diff_action_store(
-    action: ResidualDifficultySelectAction,
-    effects: &mut crate::gui::game_window::WindowEventEffects<'_>,
-) {
-    effects.difficulty_select_mut().residual_action = action as u8;
-}
 pub fn residual_difficulty_select_last_action(
     effects: &crate::gui::game_window::WindowEventEffects<'_>,
 ) -> ResidualDifficultySelectAction {

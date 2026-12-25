@@ -55,7 +55,6 @@ pub(crate) fn collect_decal_items(
     decals
 }
 
-
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct DisplayDirectionalLightState {
     pub ambient: [f32; 3],
@@ -330,14 +329,6 @@ impl Display {
         gm
     }
 
-    pub fn attach_view(&mut self, view: Box<dyn ViewTrait>) {
-        self.view_list.push(view);
-    }
-
-    pub fn delete_views(&mut self) {
-        self.view_list.clear();
-    }
-
     pub fn draw_views(
         &self,
         ui: Option<&crate::core::subsystems::InGameUISubsystem>,
@@ -406,10 +397,6 @@ impl Display {
 
     pub fn get_height(&self) -> u32 {
         self.height
-    }
-
-    pub fn get_bit_depth(&self) -> u32 {
-        self.bit_depth
     }
 
     pub fn is_windowed(&self) -> bool {
@@ -481,20 +468,6 @@ impl Display {
             .create_view(&wgpu::TextureViewDescriptor::default());
     }
 
-    /// C++ `W3DDisplay::getDisplayModeCount`.
-    pub fn get_display_mode_count(&self) -> i32 {
-        display_fx::display_mode_count()
-    }
-
-    /// C++ `W3DDisplay::getDisplayModeDescription`.
-    pub fn get_display_mode_description(&self, mode_index: i32) -> Option<(u32, u32, u32)> {
-        display_fx::display_mode_description(mode_index)
-    }
-
-    pub fn create_video_buffer(&self) -> Box<dyn VideoBuffer + Send> {
-        Box::new(SoftwareVideoBuffer::new(VideoBufferType::X8R8G8B8))
-    }
-
     pub fn play_logo_movie(&mut self, fx: &mut display_fx::DisplayFxState, movie_name: String, min_movie_length: i32, min_copyright_length: i32) {
         self.stop_movie(fx);
         let Some(stream) = self.open_video_stream(movie_name.clone()) else { warn!("logo movie skipped (no video provider): {}", movie_name); return; };
@@ -512,13 +485,6 @@ impl Display {
     }
 
     pub fn is_movie_playing(&self) -> bool { self.fullscreen_movie.is_playing() }
-
-    pub fn toggle_movie_capture(&mut self, fx: &mut display_fx::DisplayFxState) {
-        fx.set_movie_capture_enabled(!fx.is_movie_capture_enabled());
-        if fx.is_movie_capture_enabled() {
-            fx.reset_movie_capture_counter();
-        }
-    }
 
     pub fn is_movie_capture_enabled(&self, fx: &display_fx::DisplayFxState) -> bool {
         fx.is_movie_capture_enabled()
@@ -602,32 +568,6 @@ impl Display {
             mode,
             rotated,
         );
-    }
-
-    pub fn enable_letter_box(&mut self, fx: &mut display_fx::DisplayFxState, enabled: bool) {
-        if fx.letterbox_enabled() == enabled {
-            return;
-        }
-        fx.set_letterbox_enabled(enabled);
-        fx.letterbox_fade_start_time = Some(Instant::now());
-        with_tactical_view(|view| view.set_zoom_limited(!enabled));
-    }
-
-    pub fn toggle_letter_box(&mut self, fx: &mut display_fx::DisplayFxState) {
-        self.enable_letter_box(fx, !fx.letterbox_enabled());
-    }
-
-    pub fn is_letter_box_enabled(&self, fx: &display_fx::DisplayFxState) -> bool {
-        fx.letterbox_enabled()
-    }
-
-    pub fn is_letter_boxed(&self, fx: &display_fx::DisplayFxState) -> bool {
-        fx.letterbox_enabled()
-    }
-
-    pub fn is_letter_box_fading(&self, fx: &display_fx::DisplayFxState) -> bool {
-        let fade = self.letterbox_fade_now(fx);
-        (fx.letterbox_enabled() && fade < 1.0) || (!fx.letterbox_enabled() && fade > 0.0)
     }
 
     fn letterbox_fade_now(&self, fx: &display_fx::DisplayFxState) -> f32 {
@@ -749,41 +689,6 @@ impl SubsystemInterface for Display {
 }
 
 impl Display {
-    /// Draw with a receiving snow snapshot and explicit decal owners.
-    pub fn draw_with_snow(
-        &mut self,
-        snow: &crate::snow::SnowRenderState,
-        fx: &mut display_fx::DisplayFxState,
-        renderer: Option<&mut crate::gui::ui_renderer::UIRenderer>,
-        owner: Option<&crate::gui::window_manager::WindowManagerOwner>,
-        ui: Option<&crate::core::subsystems::InGameUISubsystem>,
-        client_frame: u32,
-        logic_frame: u32,
-        client_fx: &crate::fx_list::FxClientState,
-        projected_decals: &crate::radius_decal::ProjectedShadowManager,
-        client_random: &mut game_engine::common::random_value::RandomState,
-        tracer_ray_input: Option<&crate::effects::particle_renderer::TracerRayFxRenderInput<'_>>,
-        smudge_manager: &std::sync::Arc<std::sync::Mutex<crate::system::smudge::SmudgeManager>>,
-    ) -> Result<(), Box<dyn std::error::Error>> {
-        self.draw_with_snow_state(
-            Some(snow),
-            fx,
-            renderer,
-            owner,
-            ui,
-            client_frame,
-            logic_frame,
-            None,
-            None,
-            client_fx,
-            projected_decals,
-            client_random,
-            tracer_ray_input,
-            None,
-            None,
-            smudge_manager,
-        )
-    }
 
     /// Live receiving-client draw. Drawable admission and retirement share
     /// the GameClient's manager instead of selecting a process-global slot.

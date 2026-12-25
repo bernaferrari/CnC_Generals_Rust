@@ -15,7 +15,6 @@ use crate::game_logic::host_temporary_weapon_behavior::{
     TemporaryWeaponStatus,
 };
 
-
 fn ready_weapon_on(
     template: &str,
     role: FireWeaponWhenDamagedWeaponRole,
@@ -770,8 +769,6 @@ fn authored_fire_weapon_update_suppresses_for_real_weapon_exclusive_delay() {
     logic.tick_native_lifecycle(source).unwrap();
     assert_eq!(logic.objects[&victim].health.current, 95.0);
 }
-
-
 
 #[test]
 fn fire_weapon_update_initial_delay_and_shot_interval_are_frame_exact() {

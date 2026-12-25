@@ -270,7 +270,6 @@ fn cue_limits_and_interruptions_follow_each_managers_playing_list() {
     std::fs::remove_file(path).unwrap();
 }
 
-
 #[test]
 fn offline_managers_keep_live_stream_sliders_and_pause_on_the_receiving_sinks() {
     if std::env::var_os(CHILD_MODE).is_none() {

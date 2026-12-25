@@ -63,12 +63,6 @@ pub fn gadget_list_box_set_top_visible_entry(listbox: &mut GameWindow, index: i3
     }
 }
 
-pub fn gadget_list_box_set_audio_feedback(listbox: &mut GameWindow, enable: bool) {
-    if let Some(WindowWidget::ListBox(listbox)) = listbox.widget.as_mut() {
-        listbox.set_audio_feedback(enable);
-    }
-}
-
 pub fn gadget_list_box_get_num_columns(listbox: &GameWindow) -> i32 {
     match listbox.widget.as_ref() {
         Some(WindowWidget::ListBox(listbox)) => listbox.columns() as i32,

@@ -68,32 +68,6 @@ impl GameWindow {
         )
     }
 
-    pub(crate) fn handle_widget_input_with_control_bar_notification(
-        &mut self,
-        msg: WindowMessage,
-        data1: WindowMsgData,
-        data2: WindowMsgData,
-        owned_options: bool,
-        owned_replay: bool,
-        owned_restart: bool,
-        pending_control_bar_clicks: Option<&mut Vec<crate::helpers::LiveControlBarClick>>,
-        effects: &mut crate::gui::game_window::WindowEventEffects<'_>,
-    ) -> (WindowMsgHandled, Option<ControlBarNotification>) {
-        let mut notification = None;
-        let result = self.handle_widget_input_phase(
-            msg,
-            data1,
-            data2,
-            true,
-            owned_options,
-            owned_replay,
-            owned_restart,
-            &mut notification,
-            effects,
-            pending_control_bar_clicks,
-        );
-        (result, notification)
-    }
     /// [`Self::handle_widget_input_phase_inner`], then the GUI sound its
     /// gadget asked for plays in this client's engine.
     pub(crate) fn handle_widget_input_phase(

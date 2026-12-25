@@ -81,15 +81,8 @@ pub use height_map::{
     ExtraAlphaUvData, ExtraBlendDrawMesh, ExtraBlendDrawVertex, HeightMap, HeightMapUvData,
     ShoreLineTile, TCliffInfo,
 };
-pub use manager::TerrainManager;
 pub use roads::{Road, RoadSystem, RoadType};
-pub use scorch_mesh::{
-    MAX_SCORCH_INDEX, MAX_SCORCH_MARKS, MAX_SCORCH_VERTEX, SCORCH_FLOAT_AMOUNT,
-    SCORCH_MARKS_IN_TEXTURE, SCORCH_PER_ROW, ScorchGpuMesh, ScorchHeightSource, ScorchMark,
-    ScorchVertex, TerrainScorchBuffer, add_terrain_scorch, bake_terrain_scorch_gpu_mesh,
-    clear_terrain_scorches, resolve_scorch_type, terrain_scorch_count, terrain_scorch_marks,
-    terrain_scorches_in_buffer,
-};
+pub use scorch_mesh::{MAX_SCORCH_INDEX, MAX_SCORCH_MARKS, MAX_SCORCH_VERTEX, SCORCH_FLOAT_AMOUNT, SCORCH_MARKS_IN_TEXTURE, SCORCH_PER_ROW, ScorchGpuMesh, ScorchHeightSource, ScorchMark, ScorchVertex, TerrainScorchBuffer, add_terrain_scorch, bake_terrain_scorch_gpu_mesh, resolve_scorch_type, terrain_scorch_marks};
 pub use terrain_background::{
     IRegion2D, TEX_1X, TEX_2X, TEX_4X, TerrainBackgroundCullStatus, TerrainBackgroundHeightMap,
     W3DTerrainBackground,
@@ -103,7 +96,7 @@ pub use terrain_visual::{
     leftover_radar_bridge_at, leftover_radar_terrain_color_at, notify_terrain_unit_moved,
     rebuild_shoreline, rebuild_tank_tracks,
 };
-pub use textures::{BlendMode, TerrainTextures, TextureLayer};
+pub use textures::{BlendMode, TerrainTextures};
 pub use tree_buffer::{
     ANGULAR_LIMIT, BreezeInfo, CONSTRUCTION_TREE_COLLISION_RADIUS, DELETED_TREE_TYPE,
     END_OF_PARTITION, MAX_TEX_WIDTH, MAX_TILES, MAX_TREE_INDEX, MAX_TREE_VERTEX, MAX_TREES,

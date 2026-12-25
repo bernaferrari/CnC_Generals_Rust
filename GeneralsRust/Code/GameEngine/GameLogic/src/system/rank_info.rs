@@ -151,7 +151,6 @@ fn sync_rank_store(
     });
 }
 
-
 /// Rank descriptor exported by the subsystem.
 #[derive(Debug, Clone, PartialEq)]
 pub struct RankInfo {

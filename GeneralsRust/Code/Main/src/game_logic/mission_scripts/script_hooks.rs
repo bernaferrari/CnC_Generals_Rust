@@ -507,7 +507,6 @@ impl MissionScriptHooks {
         queue.effect_requests.push(request);
     }
 
-
     pub fn push_radar_enabled(&self, enabled: bool) {
         let mut queue = self.lock_notifications_for_push();
         queue.radar_enabled_updates.push(enabled);
@@ -924,7 +923,6 @@ impl MissionScriptHooks {
             .unwrap_or_else(|e| self.recover_notifications(e));
         q.effect_requests.drain(..).collect()
     }
-
 
     pub fn drain_radar_enabled_updates(&self) -> Vec<bool> {
         let mut q = self

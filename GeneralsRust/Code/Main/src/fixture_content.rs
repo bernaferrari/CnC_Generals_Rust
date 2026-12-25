@@ -15,7 +15,6 @@ pub(crate) mod bridge_art;
 #[path = "fixture_content/supply_status.rs"]
 pub(crate) mod supply_status;
 
-
 /// Attach one authored behavior-module fact to a synthetic fixture template.
 ///
 /// Most legacy behavior tests insert `Object`s directly instead of admitting a

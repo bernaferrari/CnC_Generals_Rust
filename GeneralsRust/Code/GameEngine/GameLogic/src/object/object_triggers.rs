@@ -34,11 +34,6 @@ fn is_position_different(old: Coord3D, next: Coord3D) -> bool {
         || (old.z - next.z).abs() > 0.01
 }
 
-pub(crate) struct OwnedObjectTransform {
-    pub(crate) position_changed: bool,
-    pub(crate) pose_changed: bool,
-}
-
 fn active_compatibility_extent(terrain: &crate::terrain::TerrainLogic) -> crate::common::Region3D {
     let extent = terrain.get_extent();
     if extent.hi.x > extent.lo.x && extent.hi.y > extent.lo.y {
@@ -222,286 +217,10 @@ impl Object {
         (pos_diff, ang_diff)
     }
 
-    /// Explicit native transform for the admitted leaf passenger family. A
-    /// passenger that itself contains objects requires its own virtual callback
-    /// capability and is rejected before any field changes.
-    pub(crate) fn set_transform_matrix_with_services(
-        &mut self,
-        matrix: &Matrix3D,
-        terrain: &crate::terrain::TerrainLogic,
-        collision: &mut crate::object::collide::collision_system::CollisionSystem,
-        frame: u32,
-        changed: &mut dyn FnMut(ObjectID),
-        notify_terrain_moved: &mut dyn FnMut(&Object),
-    ) -> Result<(), String> {
-        if self.contain.is_some() {
-            return Err("leaf transform does not admit nested containment callbacks".into());
-        }
-        self.apply_transform_with_services(
-            matrix,
-            terrain,
-            collision,
-            frame,
-            changed,
-            notify_terrain_moved,
-            false,
-        )
-    }
-
-    /// Xfer applies the transform before module payloads/postload, so an
-    /// actual fresh Open/Transport controller has no riders yet. Its real
-    /// empty-roster callback still resets the original fire-point cache.
-    pub(super) fn set_snapshot_transform_with_services(
-        &mut self,
-        matrix: &Matrix3D,
-        terrain: &crate::terrain::TerrainLogic,
-        collision: &mut crate::object::collide::collision_system::CollisionSystem,
-        frame: u32,
-        changed: &mut dyn FnMut(ObjectID),
-        notify_terrain_moved: &mut dyn FnMut(&Object),
-    ) -> Result<(), String> {
-        self.apply_transform_with_services(
-            matrix,
-            terrain,
-            collision,
-            frame,
-            changed,
-            notify_terrain_moved,
-            true,
-        )
-    }
-
     /// Inert factory construction: install pose without admitting effects.
     pub(super) fn set_prepared_position(&mut self, position: &Coord3D) {
         self.transform_matrix.w_axis = position.extend(1.0);
         self.geometry_info.position = *position;
-    }
-
-    fn apply_transform_with_services(
-        &mut self,
-        matrix: &Matrix3D,
-        terrain: &crate::terrain::TerrainLogic,
-        collision: &mut crate::object::collide::collision_system::CollisionSystem,
-        frame: u32,
-        changed: &mut dyn FnMut(ObjectID),
-        notify_terrain_moved: &mut dyn FnMut(&Object),
-        snapshot: bool,
-    ) -> Result<(), String> {
-        // Validate callbacks before changing pose. A populated owner needs
-        // supplied rider transform services. An unchanged saved pose does not
-        // execute this callback and therefore does not need that capability.
-        let translation = matrix.w_axis.truncate();
-        let angle = normalize_orientation_angle(cpp_matrix_z_rotation(matrix));
-        let moved = (self.geometry_info.position - translation)
-            .abs()
-            .max_element()
-            > 0.01
-            || (normalize_orientation_angle(self.geometry_info.angle) - angle).abs() > 0.01;
-        let contain = self.contain.clone();
-        let mut empty_contain = if snapshot && moved {
-            match contain.as_ref() {
-                Some(contain) => {
-                    let controller = contain
-                        .lock()
-                        .map_err(|_| "Object transform contain poisoned")?;
-                    if controller.get_contained_count() != 0 || self.drawable.is_some() {
-                        return Err(
-                            "snapshot transform requires an empty headless container".into()
-                        );
-                    }
-                    Some(controller)
-                }
-                None => None,
-            }
-        } else {
-            None
-        };
-        let height = self.native_transform_height(translation, terrain);
-        let (pos_diff, ang_diff) = self.apply_transform_local(matrix, None, height);
-        if pos_diff || ang_diff {
-            if let Some(contain) = empty_contain.as_mut() {
-                contain.redeploy_riders_at(&self.geometry_info.position, &[]);
-            }
-        }
-        drop(empty_contain);
-        self.dirty_partition_for_owned_pose(pos_diff || ang_diff, collision)?;
-        self.finish_owned_transform_with_services(
-            OwnedObjectTransform {
-                position_changed: pos_diff,
-                pose_changed: pos_diff || ang_diff,
-            },
-            terrain,
-            frame,
-            changed,
-            notify_terrain_moved,
-        )?;
-        Ok(())
-    }
-
-    /// Original local pose/Drawable and partition phase. The driving instance
-    /// releases the Object loan before the synchronous containment callback.
-    pub(crate) fn begin_owned_transform_with_services(
-        &mut self,
-        matrix: &Matrix3D,
-        terrain: &crate::terrain::TerrainLogic,
-        collision: &mut crate::object::collide::collision_system::CollisionSystem,
-    ) -> Result<OwnedObjectTransform, String> {
-        if !matrix.is_finite() {
-            return Err("owned transform is nonfinite".into());
-        }
-        let height = self.native_transform_height(matrix.w_axis.truncate(), terrain);
-        let (position_changed, angle_changed) = self.apply_transform_local(matrix, None, height);
-        let pose_changed = position_changed || angle_changed;
-        self.dirty_partition_for_owned_pose(pose_changed, collision)?;
-        Ok(OwnedObjectTransform {
-            position_changed,
-            pose_changed,
-        })
-    }
-
-    fn native_transform_height(
-        &self,
-        position: Coord3D,
-        terrain: &crate::terrain::TerrainLogic,
-    ) -> Real {
-        position.z - terrain.get_layer_height(
-            position.x,
-            position.y,
-            crate::path::PathfindLayerEnum::from_u32(self.layer as u32),
-            None,
-            false,
-        )
-    }
-
-    fn dirty_partition_for_owned_pose(
-        &mut self,
-        pose_changed: bool,
-        collision: &mut crate::object::collide::collision_system::CollisionSystem,
-    ) -> Result<(), String> {
-        if pose_changed && self.partition_data.is_some() {
-            let p = self.geometry_info.position;
-            let position = crate::object::collide::Coord3D::new(p.x, p.y, p.z);
-            if collision
-                .update_object_pose(self.id, position, self.geometry_info.angle)
-                .is_err()
-            {
-                let geometry = Self::collision_geometry_from_bounds(
-                    &self.geometry_info,
-                    self.get_template_geometry_type(),
-                );
-                // Same initial-placement fallback as the compatibility adapter.
-                collision
-                    .register_object(self.id, position, geometry, None)
-                    .map_err(|error| error.to_string())?;
-            }
-        }
-        Ok(())
-    }
-
-    pub(crate) fn finish_owned_transform_with_services(
-        &mut self,
-        observation: OwnedObjectTransform,
-        terrain: &crate::terrain::TerrainLogic,
-        frame: u32,
-        changed: &mut dyn FnMut(ObjectID),
-        notify_terrain_moved: &mut dyn FnMut(&Object),
-    ) -> Result<(), String> {
-        let position_changed = observation.position_changed;
-        if position_changed {
-            let triggers = terrain
-                .get_trigger_areas()
-                .get_triggers()
-                .iter()
-                .cloned()
-                .map(Arc::new)
-                .collect::<Vec<_>>();
-            self.set_trigger_area_flags_with_observations(
-                Some(frame),
-                changed,
-                notify_terrain_moved,
-                Some(triggers),
-            );
-            let extent = terrain.get_extent();
-            self.refresh_off_map_status(&extent);
-        }
-        Ok(())
-    }
-
-    pub(crate) fn containment_turret_firepoint(&self, index: usize) -> Result<Matrix3D, String> {
-        let yaw = if self.cached_main_turret_valid {
-            self.cached_main_turret_yaw
-        } else {
-            let ai = self
-                .get_ai_update_interface()
-                .ok_or("turret containment AI absent")?;
-            let ai = ai
-                .try_lock()
-                .map_err(|_| "turret containment AI is already borrowed")?;
-            ai.get_turret_angle(crate::common::TurretType::Primary)
-        };
-        // Literal OpenContain.cpp1261 naming, including its zero-prefix branch.
-        let name = if index < 10 {
-            format!("FIREPOINT0{}", index + 1)
-        } else {
-            format!("FIREPOINT{}", index + 1)
-        };
-        Ok(self
-            .turret_firepoint_matrix_at_yaw(&name, yaw)
-            .unwrap_or_else(|| self.get_transform_matrix()))
-    }
-
-    pub(crate) fn containment_firepoint_matrices(
-        &self,
-        turret: bool,
-    ) -> Result<Vec<Matrix3D>, String> {
-        if !turret {
-            return Ok(self.get_multi_logical_bone_matrix("FIREPOINT", 32));
-        }
-        let yaw = if self.cached_main_turret_valid {
-            self.cached_main_turret_yaw
-        } else {
-            let ai = self
-                .get_ai_update_interface()
-                .ok_or("turret containment AI absent")?;
-            let ai = ai
-                .try_lock()
-                .map_err(|_| "turret containment AI is already borrowed")?;
-            ai.get_turret_angle(crate::common::TurretType::Primary)
-        };
-        let mut bones = Vec::new();
-        for index in 1..=32 {
-            let name = format!("FIREPOINT{index:02}");
-            let Some(matrix) = self.turret_firepoint_matrix_at_yaw(&name, yaw) else {
-                break;
-            };
-            bones.push(matrix);
-        }
-        Ok(bones)
-    }
-
-    pub fn get_multi_logical_bone_position(
-        &self,
-        bone_prefix: &str,
-        max_bones: usize,
-    ) -> Vec<Coord3D> {
-        let Some(drawable) = &self.drawable else {
-            return Vec::new();
-        };
-
-        let Ok(draw_guard) = drawable.read() else {
-            return Vec::new();
-        };
-
-        let positions = draw_guard.get_pristine_bone_positions(bone_prefix, 1, max_bones);
-        let transforms = draw_guard.get_pristine_bone_transforms(bone_prefix, 1, max_bones);
-        let count = positions.len().min(transforms.len());
-
-        let mut world_positions = Vec::with_capacity(count);
-        for i in 0..count {
-            world_positions.push(self.get_transform_matrix().transform_point3(positions[i]));
-        }
-
-        world_positions
     }
 
     pub fn get_multi_logical_bone_matrix(
@@ -525,39 +244,6 @@ impl Object {
             );
         }
         world
-    }
-
-    /// Get single logical bone position and transform (C++ Object::getSingleLogicalBonePosition).
-    pub fn get_single_logical_bone_position(&self, bone_name: &str) -> (bool, Coord3D, Matrix3D) {
-        let mut position = *self.get_position();
-        let mut transform = self.get_transform_matrix();
-
-        let Some(drawable) = &self.drawable else {
-            return (false, position, transform);
-        };
-
-        let Ok(draw_guard) = drawable.read() else {
-            return (false, position, transform);
-        };
-
-        let positions = draw_guard.get_pristine_bone_positions(bone_name, 0, 1);
-        if positions.len() != 1 {
-            return (false, position, transform);
-        }
-
-        let bone_pos = positions[0];
-        let bone_transform = draw_guard
-            .get_pristine_bone_transforms(bone_name, 0, 1)
-            .get(0)
-            .copied()
-            .unwrap_or(Matrix3D::IDENTITY);
-
-        let world_transform =
-            self.convert_bone_pos_to_world_pos(Some(&bone_pos), Some(&bone_transform));
-        position = self.get_transform_matrix().transform_point3(bone_pos);
-        transform = world_transform;
-
-        (true, position, transform)
     }
 
     /// Get single logical bone position on turret (C++ Object::getSingleLogicalBonePositionOnTurret).
@@ -665,11 +351,6 @@ impl Object {
     /// Get height above the terrain.
     pub fn get_height_above_terrain(&self) -> Real {
         self.geometry_info.height_above_terrain
-    }
-
-    /// Update cached height above the terrain (used by physics/locomotor).
-    pub fn set_height_above_terrain(&mut self, height: Real) {
-        self.geometry_info.height_above_terrain = height;
     }
 
     /// C++ Object::calculateHeightAboveTerrain (Object.cpp:2751).
@@ -795,16 +476,6 @@ impl Object {
         Ok(())
     }
 
-    pub(crate) fn note_main_turret_yaw_and_redeploy(&mut self, yaw: f32) {
-        self.cached_main_turret_yaw = yaw;
-        self.cached_main_turret_valid = true;
-        self.react_contain_to_transform();
-    }
-
-    pub(crate) fn react_to_non_main_turret_turn(&mut self) {
-        // C++ reactToTurretChange notifies contain on any turret rotation, not only the main yaw cache.
-        self.react_contain_to_transform();
-    }
     fn react_contain_to_transform(&mut self) {
         let use_turret = self
             .contain
@@ -1165,11 +836,6 @@ impl Object {
         }
     }
 
-    /// Get carrier deck height offset (used for deck-taxiing logic).
-    pub fn get_carrier_deck_height(&self) -> Real {
-        self.carrier_deck_height
-    }
-
     /// Set object orientation (stored on geometry info; rendering updates occur elsewhere).
     pub fn set_orientation(&mut self, angle: Real) -> Result<(), String> {
         let position = self.transform_matrix.w_axis.truncate();
@@ -1259,35 +925,6 @@ impl Object {
         self.sync_pathfinder_pos(false);
     }
 
-    /// Same remove/change/update ordering as setLayer, against the admitted
-    /// factory's pathfinder and terrain rather than selecting an active world.
-    pub(crate) fn set_layer_with_services(
-        &mut self,
-        layer: PathfindLayerEnum,
-        pf: &mut crate::ai::Pathfinder,
-        terrain: &crate::terrain::TerrainLogic,
-    ) {
-        if layer == self.layer {
-            return;
-        }
-        let old = generals_sim::pathfinding::PathfindLayerEnum::from_u32(self.layer as u32);
-        pf.remove_pos_cells(self.id, 0, true, old);
-        self.layer = layer;
-        let cell = generals_sim::pathfinding::GridCoord::from_world(self.get_position());
-        let interacts = terrain.object_interacts_with_bridge_end(
-            self,
-            crate::path::PathfindLayerEnum::from_u32(layer as u32),
-        );
-        pf.update_pos_cells(
-            cell,
-            self.id,
-            generals_sim::pathfinding::PathfindLayerEnum::from_u32(layer as u32),
-            0,
-            true,
-            interacts,
-        );
-    }
-
     /// Best-effort C++ Pathfinder::removePos / updatePos around a layer change.
     /// No-ops when AI/pathfinder is not constructed (unit tests, early boot).
     pub(super) fn sync_pathfinder_pos(&self, remove_only: bool) {
@@ -1330,11 +967,4 @@ impl Object {
         }
     }
 
-    pub fn get_destination_layer(&self) -> PathfindLayerEnum {
-        self.destination_layer
-    }
-
-    pub fn set_destination_layer(&mut self, layer: PathfindLayerEnum) {
-        self.destination_layer = layer;
-    }
 }

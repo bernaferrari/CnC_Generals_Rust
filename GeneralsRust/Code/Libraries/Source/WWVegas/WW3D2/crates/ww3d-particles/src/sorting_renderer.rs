@@ -91,28 +91,6 @@ impl SortingNode {
         node
     }
 
-    pub fn volume_particle(
-        bounding_sphere: BoundingSphere,
-        start_index: u16,
-        polygon_count: u16,
-        min_vertex_index: u16,
-        vertex_count: u16,
-        layer_count: u16,
-    ) -> Self {
-        Self {
-            bounding_sphere,
-            transformed_center: Vec3::ZERO,
-            start_index,
-            polygon_count: polygon_count * layer_count,
-            min_vertex_index,
-            vertex_count: vertex_count * layer_count,
-            layer_count,
-            is_volume_particle: true,
-            transformed_vertices: Vec::new(),
-            indices: Vec::new(),
-        }
-    }
-
     /// Update the transformed center for sorting
     pub fn update_transformed_center(&mut self, world_view_matrix: &Mat4) {
         let center_4d = Vec4::new(
@@ -228,11 +206,6 @@ impl SortingRenderer {
         }
     }
 
-    /// Set minimum vertex buffer size
-    pub fn set_min_vertex_buffer_size(&mut self, size: u32) {
-        self.min_vertex_buffer_size = size;
-    }
-
     /// Enable or disable triangle drawing
     pub fn enable_triangle_draw(&mut self, enable: bool) {
         self.enable_triangle_draw = enable;
@@ -290,32 +263,6 @@ impl SortingRenderer {
             world_view_matrix,
         );
         node.update_transformed_center(world_view_matrix);
-        self.insert_sorted_node(node);
-    }
-
-    /// Insert volume particle triangles
-    pub fn insert_volume_particle(
-        &mut self,
-        bounding_sphere: BoundingSphere,
-        start_index: u16,
-        polygon_count: u16,
-        min_vertex_index: u16,
-        vertex_count: u16,
-        layer_count: u16,
-        world_view_matrix: &Mat4,
-    ) {
-        let mut node = SortingNode::volume_particle(
-            bounding_sphere,
-            start_index,
-            polygon_count,
-            min_vertex_index,
-            vertex_count,
-            layer_count,
-        );
-
-        node.update_transformed_center(world_view_matrix);
-
-        // Insert into sorted list based on Z depth
         self.insert_sorted_node(node);
     }
 
@@ -542,67 +489,6 @@ fn localize_triangle_indices(
             .checked_sub(min_vertex_index)?
             .saturating_add(vertex_offset),
     })
-}
-
-/// Simple insertion sort for small arrays (used in original C++ code)
-pub fn insertion_sort(indices: &mut [TempIndexStruct]) {
-    for i in 1..indices.len() {
-        let mut j = i;
-        while j > 0 && indices[j - 1].z_depth < indices[j].z_depth {
-            indices.swap(j - 1, j);
-            j -= 1;
-        }
-    }
-}
-
-/// Quick sort with median-of-three partitioning (used in original C++ code)
-pub fn quick_sort(indices: &mut [TempIndexStruct]) {
-    if indices.len() <= 16 {
-        insertion_sort(indices);
-        return;
-    }
-
-    // Median-of-three partitioning
-    let mid = indices.len() / 2;
-    let last = indices.len() - 1;
-
-    // Sort the first, middle, and last elements
-    if indices[0].z_depth < indices[mid].z_depth {
-        indices.swap(0, mid);
-    }
-    if indices[mid].z_depth < indices[last].z_depth {
-        indices.swap(mid, last);
-    }
-    if indices[0].z_depth < indices[mid].z_depth {
-        indices.swap(0, mid);
-    }
-
-    let pivot = indices[mid].z_depth;
-    let mut i = 0;
-    let mut j = last;
-
-    loop {
-        while indices[i].z_depth > pivot {
-            i += 1;
-        }
-        while indices[j].z_depth < pivot {
-            j -= 1;
-        }
-        if i >= j {
-            break;
-        }
-        indices.swap(i, j);
-        i += 1;
-        j -= 1;
-    }
-
-    // Recursively sort partitions
-    if j > 0 {
-        quick_sort(&mut indices[0..j + 1]);
-    }
-    if j + 1 < indices.len() {
-        quick_sort(&mut indices[j + 1..]);
-    }
 }
 
 #[cfg(test)]

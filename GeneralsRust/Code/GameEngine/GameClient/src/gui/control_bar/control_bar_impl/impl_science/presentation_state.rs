@@ -39,34 +39,10 @@ impl ControlBar {
     // C++ ControlBar.cpp:2832-2870
     // ---------------------------------------------------------------------------
 
-    pub fn get_displayed_construct_percent(&self) -> f32 {
-        self.displayed_construct_percent
-    }
-
-    pub fn get_displayed_ocl_timer_seconds(&self) -> u32 {
-        self.displayed_ocl_timer_seconds
-    }
-
-    pub fn get_displayed_queue_count(&self) -> usize {
-        self.displayed_queue_count
-    }
-
     // ---------------------------------------------------------------------------
     // Communicator hide
     // C++ ControlBar.cpp:2897-2902
     // ---------------------------------------------------------------------------
-
-    pub fn hide_communicator(
-        &mut self,
-        hide: bool,
-        receiving_manager: &mut crate::gui::window_manager::WindowManager,
-    ) {
-        if let Some(window) =
-            receiving_manager.find_window_by_name("ControlBar.wnd:PopupCommunicator")
-        {
-            let _ = receiving_manager.hide_window(&window, hide);
-        }
-    }
 
     // ---------------------------------------------------------------------------
     // Selection update (external entry point)
@@ -181,10 +157,6 @@ impl ControlBar {
 
     pub fn get_build_queue_data(&self) -> &[BuildQueueEntry] {
         &self.build_queue_data
-    }
-
-    pub fn get_button_state(&self, command_name: &str) -> Option<&ButtonState> {
-        self.button_states.get(command_name)
     }
 
     pub fn command_availability(&self, command_name: &str) -> Option<CommandAvailability> {

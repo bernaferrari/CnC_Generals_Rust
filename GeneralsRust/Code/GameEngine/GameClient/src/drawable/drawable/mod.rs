@@ -59,25 +59,14 @@ mod tests;
 
 pub(crate) use types::{DEFAULT_STEALTH_FRIENDLY_OPACITY, DrawableIconCamera};
 
-pub use types::{
-    Color, DARK_GRAY_DISABLED_COLOR, DrawableId, DrawableOverlayData, DrawableStatus,
-    DrawableXferVisualSnapshot, FRENZY_COLOR, FRENZY_COLOR_INFANTRY, ICoord2D, INVALID_DRAWABLE_ID,
-    IRegion2D, Matrix4, RED_IRRADIATED_COLOR, SICKLY_GREEN_POISONED_COLOR, SUBDUAL_DAMAGE_COLOR,
-    StealthLook, TintStatus, Vector3, format_under_construction_desc, health_bar_colors,
-};
+pub use types::{Color, DARK_GRAY_DISABLED_COLOR, DrawableId, DrawableOverlayData, DrawableStatus, DrawableXferVisualSnapshot, FRENZY_COLOR, FRENZY_COLOR_INFANTRY, ICoord2D, INVALID_DRAWABLE_ID, IRegion2D, Matrix4, SUBDUAL_DAMAGE_COLOR, StealthLook, TintStatus, Vector3, format_under_construction_desc, health_bar_colors};
 
 pub use icons::{Anim2DIcon, DrawableIconArchive, Icon, IconInfo, IconType};
 pub(crate) use icons::{DrawableIconContent, DrawableIconTemplates};
 #[cfg(test)]
 pub(crate) use icons::DrawableIconContent as DisabledIconContent;
 
-pub use tint_envelope::{
-    DEF_ATTACK_FRAMES, DEF_DECAY_FRAMES, DEF_SUSTAIN_FRAMES, DEFAULT_TINT_COLOR_FADE_RATE,
-    DRAWABLE_FRAMES_PER_FLASH, EnvelopeState, FadingMode, LocoInfo,
-    MATERIAL_PASS_OPACITY_FADE_SCALAR, SUSTAIN_INDEFINITELY, TintEnvelope,
-    VERY_TRANSPARENT_MATERIAL_PASS_OPACITY, WheelInfo,
-};
-pub(crate) use tint_envelope::{envelope_state_from_u8, envelope_state_to_u8, snap_denorm};
+pub use tint_envelope::{DEF_DECAY_FRAMES, DEF_SUSTAIN_FRAMES, DRAWABLE_FRAMES_PER_FLASH, EnvelopeState, FadingMode, LocoInfo, MATERIAL_PASS_OPACITY_FADE_SCALAR, SUSTAIN_INDEFINITELY, TintEnvelope, VERY_TRANSPARENT_MATERIAL_PASS_OPACITY, WheelInfo};
 
 pub use draw_module::{
     BoneData, DrawModule, FXListRef, LogicDrawModuleSnapshotAdapter, TerrainDecalType,

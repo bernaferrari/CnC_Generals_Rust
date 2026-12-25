@@ -60,10 +60,6 @@ pub fn key_object_name() -> NameKeyType {
     NameKeyGenerator::name_to_key("objectName")
 }
 
-pub fn key_object_script_attachment() -> NameKeyType {
-    NameKeyGenerator::name_to_key("objectScriptAttachment")
-}
-
 pub fn key_object_max_hps() -> NameKeyType {
     NameKeyGenerator::name_to_key("objectMaxHPs")
 }
@@ -118,10 +114,6 @@ pub fn key_object_visual_range() -> NameKeyType {
 
 pub fn key_object_shroud_clearing_distance() -> NameKeyType {
     NameKeyGenerator::name_to_key("objectShroudClearingDistance")
-}
-
-pub fn key_object_grant_upgrade() -> NameKeyType {
-    NameKeyGenerator::name_to_key("objectGrantUpgrade")
 }
 
 pub fn key_object_time() -> NameKeyType {
@@ -383,31 +375,6 @@ pub fn key_team_transports_exit() -> NameKeyType {
 pub fn key_original_owner() -> NameKeyType {
     NameKeyGenerator::name_to_key("originalOwner")
 }
-
-pub fn key_waypoint_id() -> NameKeyType {
-    NameKeyGenerator::name_to_key("waypointID")
-}
-
-pub fn key_waypoint_name() -> NameKeyType {
-    NameKeyGenerator::name_to_key("waypointName")
-}
-
-pub fn key_waypoint_path_label1() -> NameKeyType {
-    NameKeyGenerator::name_to_key("waypointPathLabel1")
-}
-
-pub fn key_waypoint_path_label2() -> NameKeyType {
-    NameKeyGenerator::name_to_key("waypointPathLabel2")
-}
-
-pub fn key_waypoint_path_label3() -> NameKeyType {
-    NameKeyGenerator::name_to_key("waypointPathLabel3")
-}
-
-pub fn key_waypoint_path_bi_directional() -> NameKeyType {
-    NameKeyGenerator::name_to_key("waypointPathBiDirectional")
-}
-
 
 #[cfg(test)]
 mod tests {

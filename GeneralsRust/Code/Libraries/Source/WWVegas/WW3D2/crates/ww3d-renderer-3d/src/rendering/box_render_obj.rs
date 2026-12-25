@@ -59,23 +59,6 @@ const BOX_FACES: [[u16; 3]; NUM_BOX_FACES] = [
     [3, 6, 7],
 ];
 
-/// Box vertex normals (normalized corner directions)
-/// C++ Reference: boxrobj.cpp lines 143-155
-/// WWMATH_OOSQRT3 = 1/sqrt(3) ≈ 0.57735026919
-#[allow(dead_code)] // C++ parity
-const OOSQRT3: f32 = 0.577_350_26;
-#[allow(dead_code)] // C++ parity
-const BOX_VERTEX_NORMALS: [Vec3; NUM_BOX_VERTS] = [
-    Vec3::new(OOSQRT3, OOSQRT3, OOSQRT3),
-    Vec3::new(-OOSQRT3, OOSQRT3, OOSQRT3),
-    Vec3::new(-OOSQRT3, -OOSQRT3, OOSQRT3),
-    Vec3::new(OOSQRT3, -OOSQRT3, OOSQRT3),
-    Vec3::new(OOSQRT3, OOSQRT3, -OOSQRT3),
-    Vec3::new(-OOSQRT3, OOSQRT3, -OOSQRT3),
-    Vec3::new(-OOSQRT3, -OOSQRT3, -OOSQRT3),
-    Vec3::new(OOSQRT3, -OOSQRT3, -OOSQRT3),
-];
-
 /// Display mask for controlling which boxes are rendered
 /// Box display mask / init flag live on [`crate::process_state::Renderer3dState`].
 
@@ -176,22 +159,6 @@ impl BoxRenderObjClass {
         self.obj_space_extent = extent;
     }
 
-    /// Set local min and max
-    pub fn set_local_min_max(&mut self, min: Vec3, max: Vec3) {
-        self.obj_space_center = (max + min) * 0.5;
-        self.obj_space_extent = (max - min) * 0.5;
-    }
-
-    /// Get local center
-    pub fn get_local_center(&self) -> Vec3 {
-        self.obj_space_center
-    }
-
-    /// Get local extent
-    pub fn get_local_extent(&self) -> Vec3 {
-        self.obj_space_extent
-    }
-
     /// Set transform
     pub fn set_transform(&mut self, transform: Mat4) {
         self.transform = transform;
@@ -207,85 +174,10 @@ impl BoxRenderObjClass {
         self.collision_bits = bits;
     }
 
-    /// Get collision bits
-    pub fn get_collision_bits(&self) -> i32 {
-        self.collision_bits
-    }
-
     /// Check if box should be rendered based on display mask
     pub fn should_render(&self, r3d: &crate::process_state::Renderer3dState) -> bool {
         let display_mask = Self::get_box_display_mask(r3d);
         (display_mask & self.collision_bits) != 0
-    }
-
-    /// Render the box with the given center and extent
-    /// C++ Reference: boxrobj.cpp lines 444-519
-    ///
-    /// This computes render-ready triangle geometry that can be consumed by the
-    /// active renderer backend.
-    pub fn render_box(
-        &self,
-        r3d: &crate::process_state::Renderer3dState,
-        _rinfo: &RenderInfoClass,
-        center: Vec3,
-        extent: Vec3,
-    ) {
-        // Early exit if not initialized
-        if !r3d.box_is_initted.load(Ordering::Relaxed) {
-            return;
-        }
-
-        // Check display mask (C++ boxrobj.cpp line 447)
-        if !self.should_render(r3d) {
-            return;
-        }
-
-        let triangles = self.generate_transformed_box_triangles(center, extent);
-        #[cfg(not(feature = "debug_logging"))]
-        let _ = &triangles;
-
-        #[cfg(feature = "debug_logging")]
-        {
-            let color_rgba = Vec4::new(self.color.x, self.color.y, self.color.z, self.opacity);
-            log::trace!(
-                "BoxRenderObj::render_box: center={:?}, extent={:?}, color={:?}, triangles={}",
-                center,
-                extent,
-                color_rgba,
-                triangles.len(),
-            );
-        }
-    }
-
-    /// Render box for VIS (visibility) system
-    /// C++ Reference: boxrobj.cpp lines 536-551
-    ///
-    /// Renders the box with a special VIS-ID for picking/selection.
-    /// This is used by the editor and debugging tools.
-    pub fn vis_render_box(
-        &self,
-        r3d: &crate::process_state::Renderer3dState,
-        _rinfo: &SpecialRenderInfoClass,
-        center: Vec3,
-        extent: Vec3,
-    ) {
-        if !r3d.box_is_initted.load(Ordering::Relaxed) {
-            return;
-        }
-
-        let triangles = self.generate_transformed_box_triangles(center, extent);
-        #[cfg(not(feature = "debug_logging"))]
-        let _ = &triangles;
-
-        #[cfg(feature = "debug_logging")]
-        {
-            log::trace!(
-                "BoxRenderObj::vis_render_box: center={:?}, extent={:?}, triangles={}",
-                center,
-                extent,
-                triangles.len(),
-            );
-        }
     }
 
     /// Get number of polygons in box
@@ -441,12 +333,6 @@ impl AABoxRenderObjClass {
         self.cache_valid = true;
     }
 
-    /// Get the cached box
-    pub fn get_box(&mut self) -> &AABoxClass {
-        self.update_cached_box();
-        &self.cached_box
-    }
-
     /// Invalidate the cache (call when transform changes)
     pub fn invalidate_cache(&mut self) {
         self.cache_valid = false;
@@ -503,14 +389,6 @@ impl OBBoxRenderObjClass {
         }
     }
 
-    /// Create from an OBBox
-    pub fn from_obbox(obbox: &OBBoxClass) -> Self {
-        let mut obj = Self::new();
-        obj.cached_box = *obbox;
-        obj.cache_valid = true;
-        obj
-    }
-
     /// Update the cached box
     fn update_cached_box(&mut self) {
         if self.cache_valid {
@@ -533,12 +411,6 @@ impl OBBoxRenderObjClass {
         // Create oriented box
         self.cached_box = OBBoxClass::new(world_center, extent, basis);
         self.cache_valid = true;
-    }
-
-    /// Get the cached box
-    pub fn get_box(&mut self) -> &OBBoxClass {
-        self.update_cached_box();
-        &self.cached_box
     }
 
     /// Invalidate the cache (call when transform changes)

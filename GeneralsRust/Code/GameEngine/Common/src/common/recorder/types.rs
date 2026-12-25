@@ -144,26 +144,6 @@ impl ReplayGameInfo {
         self.local_ip
     }
 
-    pub fn apply_network_info(&mut self, info: &GameInfo) {
-        self.map = info.get_map().to_string();
-        self.seed = info.get_seed().max(0) as u32;
-        self.crc_interval = info.get_crc_interval().max(0) as u32;
-
-        for slot_index in 0..self.slots.len() {
-            if let Some(net_slot) = info.get_slot(slot_index) {
-                let replay_slot = &mut self.slots[slot_index];
-                replay_slot.name = net_slot.get_name().to_string();
-                replay_slot.ip = net_slot.get_ip();
-                replay_slot.is_human = net_slot.is_human();
-                replay_slot.is_occupied = net_slot.is_occupied();
-                replay_slot.player_template = net_slot.get_player_template();
-                replay_slot.is_observer = replay_slot.player_template == PLAYERTEMPLATE_OBSERVER;
-            } else if let Some(slot) = self.slots.get_mut(slot_index) {
-                *slot = ReplaySlot::default();
-            }
-        }
-    }
-
     pub fn to_game_info(&self) -> GameInfo {
         let mut info = GameInfo::new();
         info.set_map(self.map.clone());

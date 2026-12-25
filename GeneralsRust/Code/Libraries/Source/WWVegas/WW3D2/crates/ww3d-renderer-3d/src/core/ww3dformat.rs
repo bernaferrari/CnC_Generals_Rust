@@ -222,37 +222,6 @@ impl FormatManager {
         }
     }
 
-    pub fn default_cpu() -> Self {
-        let cfg = crate::config::RendererConfig::default();
-        let mut supported_formats = HashSet::new();
-        supported_formats.insert(WW3DFormat::A8R8G8B8);
-        supported_formats.insert(WW3DFormat::R8G8B8A8);
-        supported_formats.insert(WW3DFormat::X8R8G8B8);
-        supported_formats.insert(WW3DFormat::R8G8B8);
-        supported_formats.insert(WW3DFormat::A4R4G4B4);
-        supported_formats.insert(WW3DFormat::A1R5G5B5);
-        supported_formats.insert(WW3DFormat::R5G6B5);
-        supported_formats.insert(WW3DFormat::A8);
-        supported_formats.insert(WW3DFormat::L8);
-        supported_formats.insert(WW3DFormat::DXT1);
-        supported_formats.insert(WW3DFormat::DXT2);
-        supported_formats.insert(WW3DFormat::DXT3);
-        supported_formats.insert(WW3DFormat::DXT4);
-        supported_formats.insert(WW3DFormat::DXT5);
-        Self {
-            compression_supported: true,
-            prefer_16_bit: cfg.prefer_16bit_textures,
-            force_srgb: cfg.force_srgb_textures,
-            max_color_bits: if cfg.prefer_16bit_textures { 16 } else { 32 },
-            supported_formats,
-        }
-    }
-
-    pub fn with_max_color_bits(mut self, bits: u8) -> Self {
-        self.max_color_bits = bits.clamp(8, 32);
-        self
-    }
-
     pub fn decide(
         &self,
         source_format: WW3DFormat,

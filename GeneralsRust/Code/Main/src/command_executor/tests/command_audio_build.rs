@@ -290,7 +290,6 @@ fn execute_build_clears_removable_and_map_trees() {
     player.resources.supplies = 100_000;
     logic.add_player(player);
 
-
     let dozer = admit_build_fixture(
         &mut logic,
         crate::fixture_content::FixtureObject::new("TestClearFootprintBarracks")
@@ -365,7 +364,6 @@ fn execute_build_clears_kindof_not_name_substrings() {
     player.resources.supplies = 100_000;
     logic.add_player(player);
 
-
     let dozer = admit_build_fixture(
         &mut logic,
         crate::fixture_content::FixtureObject::new("TestKindOfClearBarracks")
@@ -433,7 +431,6 @@ fn execute_build_refuses_human_on_unmovables() {
     player.resources.supplies = 10_000;
     logic.add_player(player);
 
-
     let dozer = admit_build_fixture(
         &mut logic,
         crate::fixture_content::FixtureObject::new("TestUnmovableBarracks")
@@ -493,7 +490,6 @@ fn execute_build_no_money_queues_insufficient_funds_eva_and_refuses() {
     player.resources.supplies = 10;
     logic.add_player(player);
 
-
     let dozer = admit_build_fixture(
         &mut logic,
         crate::fixture_content::FixtureObject::new("TestPoorBarracks")
@@ -544,7 +540,6 @@ fn dozer_place_and_cancel_use_calc_cost_to_build_handicap() {
     player.resources.supplies = 1_000;
     player.map_side.handicap_build_cost_buildings = 0.75;
     logic.add_player(player);
-
 
     let dozer = admit_build_fixture(
         &mut logic,

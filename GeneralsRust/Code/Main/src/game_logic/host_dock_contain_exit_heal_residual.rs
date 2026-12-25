@@ -39,11 +39,6 @@ pub fn residual_ms_to_frames(ms: u32) -> u32 {
     crate::game_logic::host_types::host_ms_to_frames_round_mul(ms)
 }
 
-/// Lookup residual name index (exact match).
-pub fn residual_name_index(table: &[&str], name: &str) -> Option<usize> {
-    table.iter().position(|&n| n == name)
-}
-
 // ---------------------------------------------------------------------------
 // 1. Dock residual peels
 // ---------------------------------------------------------------------------
@@ -66,7 +61,6 @@ pub fn dock_allows_passthrough(template_name: &str) -> bool {
     DOCK_DEFAULT_ALLOWS_PASSTHROUGH
 }
 
-
 // ---------------------------------------------------------------------------
 // ---------------------------------------------------------------------------
 
@@ -80,14 +74,9 @@ pub fn heal_contain_sliver_amount(max_health: f32, frames_for_full_heal: u32) ->
     max_health / (frames_for_full_heal as f32)
 }
 
-
 // ---------------------------------------------------------------------------
 // 3. Exit residual peels
 // ---------------------------------------------------------------------------
-
-/// Ordered ExitDoorType residual names for doors 1..4.
-pub const EXIT_DOOR_NAME_TABLE_RESIDUAL: &[&str] = &["DOOR_1", "DOOR_2", "DOOR_3", "DOOR_4"];
-
 
 // ---------------------------------------------------------------------------
 // ---------------------------------------------------------------------------

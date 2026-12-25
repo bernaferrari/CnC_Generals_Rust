@@ -494,12 +494,3 @@ pub trait AiWorld {
     fn play_containment_sound(&mut self, event: &game_engine::common::audio::AudioEventRts);
 }
 
-/// Resolve virtual Overlord forwarding before borrowing the physical module.
-/// Neither a numeric ID nor a parent roster selects a foreign store.
-pub fn complete_enter(
-    _world: &mut dyn AiWorld,
-    _passenger: ObjectID,
-    _target: ObjectID,
-) -> Result<(), String> {
-    Err("ai_world::complete_enter stubbed".into())
-}

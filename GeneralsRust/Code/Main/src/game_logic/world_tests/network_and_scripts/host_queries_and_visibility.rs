@@ -286,7 +286,6 @@ fn unit_health_injects_leftover_initial_health_not_current_max() {
 fn host_player_census_injected_for_script_player_conditions() {
     use gamelogic::object::registry::OBJECT_REGISTRY;
 
-
     assert!(OBJECT_REGISTRY.is_empty());
 
     let mut logic = GameLogic::new();
@@ -351,7 +350,6 @@ fn host_player_census_injected_for_script_player_conditions() {
 
 #[test]
 fn host_player_census_keeps_same_faction_players_distinct() {
-
 
     let mut logic = GameLogic::new();
     logic.add_player(

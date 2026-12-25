@@ -41,10 +41,10 @@ use bridge::{FXListManagerBridge, do_resolved_fx_obj_in_world};
 
 pub use dynamic_lights::{
     DisplayDynamicLight, DisplayLightPulse, clear_scene_dynamic_lights,
-    create_display_light_pulse, create_display_light_pulse_on, do_the_dynamic_light,
+    create_display_light_pulse,  do_the_dynamic_light,
     do_the_dynamic_light_from_scene, drain_display_light_pulses, far_atten_factor,
-    get_decal_manager, light_pulse_too_small, register_camera_shake_system,
-    register_decal_manager, register_fx_audio, register_light_pulse_hook, scene_dynamic_lights,
+     light_pulse_too_small, 
+    register_decal_manager,   scene_dynamic_lights,
     tick_scene_dynamic_lights,
 };
 

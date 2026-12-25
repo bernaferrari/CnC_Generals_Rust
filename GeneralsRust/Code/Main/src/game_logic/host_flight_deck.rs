@@ -455,7 +455,6 @@ impl GameLogic {
         Ok(())
     }
 
-
     /// C++ reserveDoorForExit always returns DOOR_1; occupancy is checked by
     /// exitObjectViaDoor after the new object and creation callbacks exist.
     pub(crate) fn flight_deck_spawn_exit(
@@ -1272,7 +1271,6 @@ impl GameLogic {
         }
     }
 }
-
 
 /// C++ `FlightDeckBehavior.cpp:1248-1257`: `TheParticleSystemManager->createParticleSystem`
 /// then `setLocalTransform(startTransform)` + `setPosition(start)`.

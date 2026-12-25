@@ -613,42 +613,8 @@ impl TerrainHeightMap {
         Ok(())
     }
 
-    /// C++ TerrainLogic::createCraterInTerrain, in playable XY.
-    pub fn create_crater(
-        &mut self,
-        x: f32,
-        y: f32,
-        radius: f32,
-        effect: &mut impl FnMut(TerrainHeightChange),
-    ) {
-        if radius <= 0.0 {
-            return;
-        }
-
-        let i_min_x = ((x - radius) / MAP_XY_FACTOR).floor() as i32;
-        let _i_min_y = ((y - radius) / MAP_XY_FACTOR).floor() as i32;
-        let i_max_x = ((x + radius) / MAP_XY_FACTOR).floor() as i32;
-        let i_max_y = ((y + radius) / MAP_XY_FACTOR).floor() as i32;
-
-        for i in i_min_x..=i_max_x {
-            // C++ bug: j starts at 0, not iMin.y — we match C++ exactly
-            for j in 0..=i_max_y {
-                let delta_x = i as f32 * MAP_XY_FACTOR - x;
-                let delta_y = j as f32 * MAP_XY_FACTOR - y;
-                let distance = (delta_x * delta_x + delta_y * delta_y).sqrt();
-
-                if distance < radius {
-                    let displacement_amount = radius * (1.0 - distance / radius);
-                    let current_height = self.get_raw_map_height(i, j);
-                    let target_height =
-                        Self::crater_raw_target_height(current_height, displacement_amount);
-                    self.set_raw_map_height_with_effects(i, j, target_height, effect);
-                }
-            }
-        }
-    }
-
     /// C++ promotes the old Int to Real and truncates after subtraction.
+    #[cfg(test)]
     fn crater_raw_target_height(current_height: i32, displacement_amount: f32) -> i32 {
         1i32.max((current_height as f32 - displacement_amount) as i32)
     }

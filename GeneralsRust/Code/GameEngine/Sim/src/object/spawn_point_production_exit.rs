@@ -43,7 +43,6 @@ impl SpawnPointProductionExitModuleData {
 
 impl_module_data!(SpawnPointProductionExitModuleData, base: base);
 
-
 /// C++ MAX_SPAWN_POINTS, from SpawnPointProductionExitUpdate.h.
 pub const MAX_SPAWN_POINTS: usize = 10;
 

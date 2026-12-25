@@ -192,13 +192,6 @@ impl OBBox {
         }
     }
 
-    /// Transform an OBBox into a result OBBox
-    pub fn transform_into(transform: &Matrix3D, input: &Self, output: &mut Self) {
-        output.extent = input.extent;
-        output.center = transform.transform_vector(input.center);
-        Matrix3::multiply_matrix3d_matrix3(transform, &input.basis, &mut output.basis);
-    }
-
     /// Get the 8 corner points of the box
     pub fn get_corners(&self) -> [Vector3; 8] {
         let params = [
@@ -278,31 +271,6 @@ impl OBBox {
         }
     }
 
-    /// Merge this box with another box to create a bounding box that contains both
-    pub fn merge_with(&self, other: &Self) -> Self {
-        // Simple approach: get all corners and create AABB, then convert to OBBox
-        // This is not optimal but works correctly
-        let mut all_corners = Vec::with_capacity(16);
-        all_corners.extend_from_slice(&self.get_corners());
-        all_corners.extend_from_slice(&other.get_corners());
-
-        let mut min_point = all_corners[0];
-        let mut max_point = all_corners[0];
-
-        for corner in &all_corners {
-            min_point.x = WWMath::min(min_point.x, corner.x);
-            min_point.y = WWMath::min(min_point.y, corner.y);
-            min_point.z = WWMath::min(min_point.z, corner.z);
-            max_point.x = WWMath::max(max_point.x, corner.x);
-            max_point.y = WWMath::max(max_point.y, corner.y);
-            max_point.z = WWMath::max(max_point.z, corner.z);
-        }
-
-        let center = (min_point + max_point) * 0.5;
-        let extent = (max_point - min_point) * 0.5;
-
-        Self::from_center_extent(center, extent)
-    }
 }
 
 impl Default for OBBox {
@@ -374,79 +342,6 @@ pub fn oriented_boxes_intersect(box0: &OBBox, box1: &OBBox) -> bool {
     }
 
     // None of the above tests separated the two boxes, so they are intersecting
-    true
-}
-
-/// Test if two boxes collide on a given axis (considering motion)
-pub fn oriented_boxes_collide_on_axis(
-    box0: &OBBox,
-    v0: Vector3,
-    box1: &OBBox,
-    v1: Vector3,
-    axis: Vector3,
-    dt: f32,
-) -> bool {
-    if axis.length_squared() < EPSILON {
-        return true;
-    }
-
-    let ra = box0.project_to_axis(axis);
-    let rb = box1.project_to_axis(axis);
-    let rsum = ra + rb;
-
-    // Project the center distance and velocity onto the axis
-    let center_diff = box1.center - box0.center;
-    let velocity_diff = v1 - v0;
-
-    let cdist = axis.dot(center_diff);
-    let vdist = cdist + dt * axis.dot(velocity_diff);
-
-    !((cdist > rsum && vdist > rsum) || (cdist < -rsum && vdist < -rsum))
-}
-
-/// Test if two oriented boxes collide (considering motion)
-pub fn oriented_boxes_collide(
-    box0: &OBBox,
-    v0: Vector3,
-    box1: &OBBox,
-    v1: Vector3,
-    dt: f32,
-) -> bool {
-    // Extract basis vectors
-    let a = [
-        box0.basis.get_x_vector(),
-        box0.basis.get_y_vector(),
-        box0.basis.get_z_vector(),
-    ];
-    let b = [
-        box1.basis.get_x_vector(),
-        box1.basis.get_y_vector(),
-        box1.basis.get_z_vector(),
-    ];
-
-    // Test the 6 axes from both boxes
-    for axis in &a {
-        if !oriented_boxes_collide_on_axis(box0, v0, box1, v1, *axis, dt) {
-            return false;
-        }
-    }
-
-    for axis in &b {
-        if !oriented_boxes_collide_on_axis(box0, v0, box1, v1, *axis, dt) {
-            return false;
-        }
-    }
-
-    // Test the 9 cross product axes
-    for axis_a in &a {
-        for axis_b in &b {
-            let cross_axis = axis_a.cross(*axis_b);
-            if !oriented_boxes_collide_on_axis(box0, v0, box1, v1, cross_axis, dt) {
-                return false;
-            }
-        }
-    }
-
     true
 }
 

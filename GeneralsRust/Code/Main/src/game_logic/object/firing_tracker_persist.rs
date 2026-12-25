@@ -5,7 +5,6 @@ use super::super::Object;
 use crate::save_load::snapshot::object_lifecycle::ObjectLifecycleError;
 use serde::{Deserialize, Serialize};
 
-
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub(crate) struct FiringTrackerPersist {
     consecutive_shots: u32,

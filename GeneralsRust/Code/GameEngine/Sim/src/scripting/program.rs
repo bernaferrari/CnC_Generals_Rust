@@ -263,10 +263,6 @@ impl Condition {
         self.next_and_condition.as_ref().map(|c| c.as_ref())
     }
 
-    pub fn set_next_condition(&mut self, condition: Option<Box<Condition>>) {
-        self.next_and_condition = condition;
-    }
-
     pub fn add_parameter(&mut self, parameter: Parameter) -> GameLogicResult<()> {
         if self.num_parms >= MAX_PARMS {
             return Err(GameLogicError::Configuration(
@@ -341,10 +337,6 @@ impl OrCondition {
 
     pub fn get_first_and_condition(&self) -> Option<&Condition> {
         self.first_and.as_ref().map(|c| c.as_ref())
-    }
-
-    pub fn set_next_or_condition(&mut self, condition: Option<Box<OrCondition>>) {
-        self.next_or = condition;
     }
 
     pub fn set_first_and_condition(&mut self, condition: Option<Box<Condition>>) {
@@ -488,17 +480,6 @@ impl Script {
         self.action = Some(action);
     }
 
-    pub fn append_action_false(&mut self, action: Box<ScriptAction>) {
-        let mut current = self.action_false.as_mut();
-        while let Some(node) = current {
-            if node.next_action.is_none() {
-                node.next_action = Some(action);
-                return;
-            }
-            current = node.next_action.as_mut();
-        }
-        self.action_false = Some(action);
-    }
 }
 
 /// Script class matching C++ Script
@@ -599,20 +580,8 @@ impl Script {
         self.is_active = active;
     }
 
-    pub fn set_one_shot(&mut self, one_shot: bool) {
-        self.is_one_shot = one_shot;
-    }
-
     pub fn set_subroutine(&mut self, subroutine: bool) {
         self.is_subroutine = subroutine;
-    }
-
-    pub fn set_or_condition(&mut self, condition: Option<Box<OrCondition>>) {
-        self.condition = condition;
-    }
-
-    pub fn set_action(&mut self, action: Option<Box<ScriptAction>>) {
-        self.action = action;
     }
 
     pub fn duplicate_and_qualify(

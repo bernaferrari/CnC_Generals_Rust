@@ -34,16 +34,6 @@ pub fn sample_radar_map_grid(
     heights
 }
 
-pub fn register_radar_map_source(source: Arc<dyn RadarMapSource>) -> bool {
-    let services = crate::common::common_services::common_services();
-    let mut hooks = services.system.radar_hooks.lock();
-    if hooks.map_source.is_some() {
-        return false;
-    }
-    hooks.map_source = Some(source);
-    true
-}
-
 pub fn radar_map_source() -> Option<Arc<dyn RadarMapSource>> {
     crate::common::common_services::common_services()
         .system

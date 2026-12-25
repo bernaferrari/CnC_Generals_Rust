@@ -162,10 +162,6 @@ impl LocomotorSurfaceTypeMask {
         Self(0)
     }
 
-    pub fn has_surface(&self, flag: u32) -> bool {
-        (self.0 & flag) != 0
-    }
-
     pub fn add_surface(&mut self, flag: u32) {
         self.0 |= flag;
     }

@@ -20,7 +20,6 @@ impl PartialEq for PresentationAssetOwner {
     }
 }
 
-
 /// The receiving world's bridge handle; frames compare it by owner identity
 /// (like `CommandDefinitions`), never by content.
 #[derive(Debug, Clone, Default)]
@@ -668,11 +667,6 @@ impl PresentationFrame {
         self.fow_grid.active && !self.fow_shell_bypass
     }
 
-    /// Objects still present for presentation.
-    pub fn alive_renderables(&self) -> impl Iterator<Item = &RenderableObject> {
-        self.objects.iter().filter(|o| !o.destroyed && !o.sold)
-    }
-
     /// Active combat particle systems on this frame (host registry snapshot).
     pub fn active_particle_systems(&self) -> impl Iterator<Item = &PresentationParticleSystem> {
         self.particle_systems.iter().filter(|p| p.active)
@@ -686,16 +680,6 @@ impl PresentationFrame {
     /// Laser beams frozen on this frame.
     pub fn laser_beams(&self) -> &[PresentationLaserBeam] {
         &self.laser_beams
-    }
-
-    /// Total Line3D segments across all frozen laser beams.
-    pub fn laser_segment_count(&self) -> usize {
-        self.laser_beams.iter().map(|b| b.segments.len()).sum()
-    }
-
-    /// True when the frame contains laser beams.
-    pub fn has_active_lasers(&self) -> bool {
-        !self.laser_beams.is_empty()
     }
 
     /// Floating texts frozen on this frame.

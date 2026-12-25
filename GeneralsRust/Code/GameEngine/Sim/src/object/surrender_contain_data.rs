@@ -6,7 +6,6 @@
 //! These structs remain unconditional in `generals-sim`; `GameLogic` keeps its
 //! `#[cfg(feature = "allow_surrender")]` re-exports.
 
-
 use crate::object::open_contain::{OPEN_CONTAIN_FIELDS, OpenContainModuleData};
 use game_engine::common::ini::{FieldParse, INI, INIError};
 use game_engine::common::rts::AsciiString;

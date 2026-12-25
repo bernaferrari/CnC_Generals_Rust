@@ -231,7 +231,6 @@ fn held_airborne_to_ground_dispatches_collision_without_false_fall_damage() {
     assert!(falling.host_object(other_victim).unwrap().health.current < 100.0);
 }
 
-
 #[test]
 fn full_shipping_stun_fall_and_inverted_death_keep_self_then_null_source_order() {
     let (mut receiving, _, victim) = crush_world();

@@ -137,18 +137,6 @@ impl Monitor {
         resolutions
     }
 
-    /// Get supported refresh rates for a given resolution
-    pub fn get_refresh_rates_for_resolution(&self, width: u32, height: u32) -> Vec<u32> {
-        let mut rates: Vec<u32> = self
-            .supported_modes
-            .iter()
-            .filter(|m| m.width == width && m.height == height)
-            .map(|m| m.refresh_rate)
-            .collect();
-        rates.sort_unstable();
-        rates.dedup();
-        rates
-    }
 }
 
 /// Display configuration
@@ -255,11 +243,6 @@ impl DisplayManager {
         self.monitors.iter().find(|m| m.is_primary)
     }
 
-    /// Get monitor by index
-    pub fn get_monitor(&self, index: usize) -> Option<&Monitor> {
-        self.monitors.get(index)
-    }
-
     /// Get current display configuration
     pub fn get_config(&self) -> &DisplayConfig {
         &self.config
@@ -311,28 +294,6 @@ impl DisplayManager {
         Ok(())
     }
 
-    /// Set refresh rate
-    pub fn set_refresh_rate(&mut self, refresh_rate: u32) -> Result<(), String> {
-        let monitor = self
-            .monitors
-            .get(self.config.monitor_index)
-            .ok_or("Invalid monitor index")?;
-
-        // Find a mode with matching resolution and refresh rate
-        let mode = monitor
-            .supported_modes
-            .iter()
-            .find(|m| {
-                m.width == self.config.target_mode.width
-                    && m.height == self.config.target_mode.height
-                    && m.refresh_rate == refresh_rate
-            })
-            .ok_or_else(|| format!("Refresh rate {} Hz not supported", refresh_rate))?;
-
-        self.config.target_mode = *mode;
-        Ok(())
-    }
-
     /// Set gamma correction
     pub fn set_gamma(&mut self, gamma: f32) {
         self.config.gamma = gamma.clamp(0.5, 2.0);
@@ -343,18 +304,6 @@ impl DisplayManager {
     pub fn set_brightness(&mut self, brightness: f32) {
         self.config.brightness = brightness.clamp(0.5, 2.0);
         // In a real implementation, this would adjust brightness
-    }
-
-    /// Set contrast
-    pub fn set_contrast(&mut self, contrast: f32) {
-        self.config.contrast = contrast.clamp(0.5, 2.0);
-        // In a real implementation, this would adjust contrast
-    }
-
-    /// Enable or disable VSync
-    pub fn set_vsync(&mut self, enabled: bool) {
-        self.config.vsync = enabled;
-        // In a real implementation, this would enable/disable VSync
     }
 
     /// Add a custom display mode

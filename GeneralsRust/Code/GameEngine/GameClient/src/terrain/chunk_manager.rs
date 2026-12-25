@@ -96,22 +96,9 @@ impl EnhancedChunkManager {
         self.mesh_manager.render(render_pass)
     }
 
-    /// Render all visible chunks with depth-only output (used by depth pre-pass).
-    pub fn render_depth(&self, render_pass: &mut RenderPass) -> TerrainResult<()> {
-        if !self.enabled {
-            return Ok(());
-        }
-        self.mesh_manager.render_depth_only(render_pass)
-    }
-    
     /// Mark region as dirty for regeneration
     pub fn mark_region_dirty(&mut self, min_x: f32, min_y: f32, max_x: f32, max_y: f32) {
         self.mesh_manager.mark_region_dirty(min_x, min_y, max_x, max_y);
-    }
-    
-    /// Regenerate dirty chunks
-    pub fn regenerate_dirty(&mut self, heightmap: &HeightMap) -> TerrainResult<()> {
-        self.mesh_manager.regenerate_dirty_tiles(heightmap)
     }
     
     /// Get chunk manager statistics

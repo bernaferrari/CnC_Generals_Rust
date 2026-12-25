@@ -325,7 +325,6 @@ fn bomb_truck_disguise_residual_rejects_non_bomb_truck_caster() {
     assert_eq!(game_logic.bomb_truck_disguise().disguises, 0);
 }
 
-
 /// hq-2qedt.296: C++ SPECIAL_DISGUISE_AS_VEHICLE disguises through the
 /// caster's authored StealthUpdate (DisguisesAsTeam); the template name
 /// neither grants nor denies the ability.

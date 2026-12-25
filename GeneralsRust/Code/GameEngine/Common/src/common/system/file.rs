@@ -185,46 +185,9 @@ impl BaseFile {
         }
     }
 
-    /// Calculate file size using seek operations
-    ///
-    /// This provides a default implementation that can be overridden by specific file types.
-    pub fn size_default<T: File>(&self, file: &mut T) -> i32 {
-        let pos = file.seek(0, SeekMode::Current).unwrap_or(0);
-        let size = file.seek(0, SeekMode::End).unwrap_or(0);
-        let _ = file.seek(pos, SeekMode::Start);
-
-        if size < 0 { 0 } else { size }
-    }
-
-    /// Get current position in file
-    pub fn position_default<T: File>(&self, file: &mut T) -> i32 {
-        file.seek(0, SeekMode::Current).unwrap_or(0)
-    }
-
-    /// Print formatted text to file
-    pub fn print_default<T: File>(&self, file: &mut T, text: &str) -> Result<bool, io::Error> {
-        if !self.access.contains(FileAccess::TEXT) {
-            return Ok(false);
-        }
-
-        let bytes = text.as_bytes();
-        let written = file.write(bytes)?;
-        Ok(written == bytes.len())
-    }
-
-    /// Check if at end of file
-    pub fn eof_default<T: File>(&self, file: &T) -> bool {
-        file.position() == file.size()
-    }
-
     /// Set delete on close flag
     pub fn delete_on_close(&mut self) {
         self.delete_on_close = true;
-    }
-
-    /// Return whether the file is flagged for deletion without resetting the flag.
-    pub fn should_delete_on_close(&self) -> bool {
-        self.delete_on_close
     }
 
     /// Consume the delete-on-close flag, resetting it to `false`.

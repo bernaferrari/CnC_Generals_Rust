@@ -286,17 +286,6 @@ impl W3DLoader {
         })
     }
 
-    /// Load one exact raw-animation companion according to the C++ HAnim
-    /// fallback rule. The returned clip remains separate from a geometry
-    /// model; callers must still validate its hierarchy before binding it.
-    pub async fn load_companion_animation(
-        &self,
-        archive_system: &mut ArchiveFileSystem,
-        identity: &str,
-    ) -> Result<W3dAnimation> {
-        self.load_companion_animation_sync(archive_system, identity)
-    }
-
     /// Read an exact companion synchronously for render-time prewarming.
     pub fn load_companion_animation_sync(
         &self,

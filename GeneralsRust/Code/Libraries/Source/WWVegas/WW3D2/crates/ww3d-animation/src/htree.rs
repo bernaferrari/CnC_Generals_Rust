@@ -299,11 +299,6 @@ impl HTreeClass {
         self.pivots.get(pivot_idx).map(|p| p.transform)
     }
 
-    /// Get bone name from index
-    pub fn get_bone_name(&self, bone_idx: usize) -> Option<&str> {
-        self.pivots.get(bone_idx).map(|p| p.name.as_str())
-    }
-
     /// Match C++ `Get_Bone_Index`: find the first case-insensitive match,
     /// or return index zero when no pivot matches.
     pub fn get_bone_index(&self, name: &str) -> usize {
@@ -393,11 +388,6 @@ impl HTreeClass {
             .get(pivot_idx)
             .map(|pivot| pivot.is_visible)
             .unwrap_or(true)
-    }
-
-    /// Get root transform
-    pub fn get_root_transform(&self) -> Mat4 {
-        self.pivots.first().map_or(Mat4::IDENTITY, |p| p.transform)
     }
 
     /// Update visibility flags for pivots.

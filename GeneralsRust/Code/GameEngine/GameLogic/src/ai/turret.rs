@@ -16,7 +16,6 @@ pub use states::{
 };
 
 pub const DEFAULT_TURN_RATE: f32 = 0.01;
-pub const DEFAULT_PITCH_RATE: f32 = 0.01;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum TurretStateType {
@@ -59,10 +58,6 @@ impl TurretAI {
         None
     }
 
-    pub fn update_turret_ai(&mut self) -> StateReturnType {
-        let _ = self.owner_id;
-        StateReturnType::Continue
-    }
 }
 
 pub struct TurretStateMachine {
@@ -82,77 +77,9 @@ impl TurretStateMachine {
             .expect("turret loaned via take_turret without restore")
     }
 
-    pub fn turret_mut(&mut self) -> &mut TurretAI {
-        self.turret
-            .as_mut()
-            .expect("turret loaned via take_turret without restore")
-    }
-
     pub fn take_turret(&mut self) -> Option<TurretAI> {
         self.turret.take()
     }
 
-    pub fn restore_turret(&mut self, turret: TurretAI) {
-        self.turret = Some(turret);
-    }
 }
 
-#[derive(Debug)]
-pub struct TurretState {
-    _unused: (),
-}
-
-impl TurretState {
-    pub(super) fn new(_machine: &StateMachine, _name: &str) -> Self {
-        Self { _unused: () }
-    }
-}
-
-#[derive(Debug)]
-pub struct TurretAIFireWeaponState {
-    id: StateId,
-}
-
-impl TurretAIFireWeaponState {
-    pub fn new(_machine: &StateMachine, _name: &str) -> Self {
-        Self { id: 0 }
-    }
-}
-
-impl StateImplementation for TurretAIFireWeaponState {
-    fn update(&mut self) -> StateReturnType {
-        StateReturnType::Continue
-    }
-
-    fn get_name(&self) -> &str {
-        "TurretAIFireWeaponState"
-    }
-
-    fn get_id(&self) -> StateId {
-        self.id
-    }
-
-    fn set_id(&mut self, id: StateId) {
-        self.id = id;
-    }
-
-    fn is_busy(&self) -> bool {
-        true
-    }
-}
-
-pub fn frame_to_sleep_time(
-    _frame1: u32,
-    _frame2: Option<u32>,
-    _frame3: Option<u32>,
-    _frame4: Option<u32>,
-) -> StateReturnType {
-    StateReturnType::Continue
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum TurretTargetKind {
-    None,
-    Object,
-    Position,
-}

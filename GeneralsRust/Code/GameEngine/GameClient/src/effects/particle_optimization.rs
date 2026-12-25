@@ -282,18 +282,6 @@ impl ParticleOptimizer {
         system.set_size_multiplier(size_multiplier * self.current_quality_scale);
     }
 
-    /// Remove oldest particles when over budget (matches C++ removeOldestParticles)
-    pub fn enforce_particle_budget(
-        &self,
-        manager: &mut ParticleSystemManager,
-        priority_cap: ParticlePriorityType,
-    ) -> usize {
-        let target = manager
-            .particle_count()
-            .saturating_sub(self.performance_budget.max_total_particles);
-        manager.remove_oldest_particles(target, priority_cap)
-    }
-
     /// Adjust quality based on performance trends
     fn adjust_quality_for_performance(&mut self) {
         if self.frame_times.len() < 10 {

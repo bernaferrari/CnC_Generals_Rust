@@ -43,11 +43,9 @@ pub mod encoder;
 pub mod gimex;
 pub mod huffman;
 
-
 // SIMD module not yet implemented
 // #[cfg(feature = "simd")]
 // pub mod simd;
-
 
 /// EAC compression error types
 #[derive(Error, Debug)]
@@ -217,7 +215,6 @@ pub fn compress_refpack(data: &[u8]) -> Result<Vec<u8>> {
     Ok(result)
 }
 
-
 pub fn decompress_refpack(data: &[u8], uncompressed_size: usize) -> Result<Vec<u8>> {
     let mut out = ref_decode(data)?;
     if uncompressed_size > 0 && out.len() > uncompressed_size {
@@ -357,7 +354,6 @@ pub fn ref_decode(data: &[u8]) -> Result<Vec<u8>> {
     }
     Ok(out)
 }
-
 
 /// Compress data using BTree algorithm
 pub fn compress_btree(data: &[u8]) -> Result<Vec<u8>> {

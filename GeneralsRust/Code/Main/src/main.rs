@@ -120,44 +120,11 @@ impl FrameTimer {
         delta
     }
 
-    /// Wait to maintain target frame rate
-    /// Matches C++ GameEngine::execute() frame limiting with Sleep(0) and timeGetTime()
-    pub fn limit_frame_rate(&self) {
-        if !self.limit_enabled || self.target_fps == 0 {
-            return;
-        }
-
-        let elapsed = self.last_frame_time.elapsed();
-        let target_duration = Duration::from_millis(self.frame_duration_ms as u64);
-
-        if elapsed < target_duration {
-            let deadline = self.last_frame_time + target_duration;
-            // Sleep away the bulk of the idle frame time, then use a short spin only for
-            // sub-millisecond scheduling precision. A pure yield spin burns a full core.
-            loop {
-                let now = Instant::now();
-                if now >= deadline {
-                    break;
-                }
-                let remaining = deadline - now;
-                if remaining > Duration::from_millis(2) {
-                    std::thread::sleep(remaining - Duration::from_millis(1));
-                } else {
-                    std::thread::yield_now();
-                }
-            }
-        }
-    }
-
     /// Get current FPS reading
     pub fn get_fps(&self) -> f32 {
         self.current_fps
     }
 
-    /// Enable or disable frame limiting
-    pub fn set_limit_enabled(&mut self, enabled: bool) {
-        self.limit_enabled = enabled;
-    }
 }
 
 #[cfg(target_arch = "wasm32")]

@@ -172,11 +172,6 @@ impl CnCGameEngine {
         Ok(())
     }
 
-    /// Get current application focus state
-    pub fn is_application_active(&self) -> bool {
-        self.message_processor.is_active()
-    }
-
     #[cfg(all(target_arch = "wasm32", target_os = "unknown"))]
     fn enable_browser_audio_from_input(&mut self, event: &WindowEvent) {
         use game_engine::common::audio::game_audio::BrowserAudioContent;

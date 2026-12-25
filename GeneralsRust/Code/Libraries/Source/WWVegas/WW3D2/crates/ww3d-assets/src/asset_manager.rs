@@ -436,44 +436,14 @@ impl AssetManagerExt {
         None
     }
 
-    /// Register a prototype loader
-    ///
-    /// # C++ Reference
-    /// assetmgr.cpp:1517-1521 - WW3DAssetManager::Register_Prototype_Loader()
-    ///
-    /// ```cpp
-    /// void WW3DAssetManager::Register_Prototype_Loader(PrototypeLoaderClass * loader)
-    /// {
-    ///     WWASSERT(loader != NULL);
-    ///     PrototypeLoaders.Add(loader);
-    /// }
-    /// ```
-    pub fn register_prototype_loader(&mut self, loader: Box<dyn PrototypeLoader>) {
-        self.prototype_loaders.push(loader);
-    }
-
     /// Get current statistics
     pub fn stats(&self) -> &AssetManagerStats {
         &self.stats
     }
 
-    /// Enable or disable load-on-demand
-    pub fn set_load_on_demand(&mut self, enabled: bool) {
-        self.load_on_demand = enabled;
-    }
-
     /// Get the number of loaded prototypes
     pub fn num_prototypes(&self) -> usize {
         self.prototype_hash.len()
-    }
-
-    /// Clear all loaded assets
-    ///
-    /// # C++ Reference
-    /// assetmgr.cpp:457-488 - WW3DAssetManager::Free_Assets()
-    pub fn free_assets(&mut self) {
-        self.prototype_hash.clear();
-        self.stats.prototype_count = 0;
     }
 
     /// Iterate over all prototype names

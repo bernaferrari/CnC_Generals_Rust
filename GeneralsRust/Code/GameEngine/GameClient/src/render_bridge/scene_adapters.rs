@@ -41,110 +41,6 @@ impl SceneSubmissionTrait for LiveClientSceneSubmission {
     fn end_logic_frame(&self) {}
 }
 
-impl DrawSubmission {
-    fn from_scene_model_desc(desc: SceneModelDesc) -> Self {
-        let condition_flags = RenderConditionFlags::from_bits_truncate(desc.condition_flags);
-        let render_state = RenderStateOverrides::from_condition_flags(condition_flags);
-
-        let world_transform = game_logic_matrix3d_to_glam(&desc.world_transform);
-
-        let bone_overrides = desc
-            .bone_overrides
-            .into_iter()
-            .map(|b| BoneOverride {
-                bone_index: b.bone_index,
-                bone_name: b.bone_name,
-                transform: game_logic_matrix3d_to_glam(&b.transform),
-            })
-            .collect();
-
-        let mesh_uv_overrides = desc
-            .mesh_uv_overrides
-            .into_iter()
-            .map(|uv| MeshUvOverride {
-                mesh_name_prefix: uv.mesh_name_prefix,
-                u_offset: uv.u_offset,
-                v_offset: uv.v_offset,
-            })
-            .collect();
-
-        let bs_center = ww3d_core::glam::Vec3::new(
-            desc.bounding_sphere_center.x,
-            desc.bounding_sphere_center.y,
-            desc.bounding_sphere_center.z,
-        );
-
-        Self {
-            drawable_id: DrawableId(desc.drawable_id),
-            capture_window_generation: None,
-            owner_object_id: None,
-            shroud_status_object_id: None,
-            legacy_model_draw_source: None,
-            legacy_weapon_bone_bindings: None,
-            legacy_render_object_transform: None,
-            legacy_render_object_scale: None,
-            legacy_render_object_color: None,
-            model_name: desc.model_name,
-            world_transform,
-            condition_flags,
-            render_state,
-            bone_overrides,
-            mesh_uv_overrides,
-            sub_object_visibility: Vec::new(),
-            animation_name: desc.animation_name,
-            animation_mode: None,
-            animation_time: desc.animation_time,
-            bounding_sphere: BoundingSphere::new(bs_center, desc.bounding_sphere_radius),
-            bounding_box: AABox::zero(),
-            sort_level: desc.sort_level,
-            opaque: !desc.transparent,
-            transparent: desc.transparent,
-            cast_shadow: desc.cast_shadow,
-        }
-    }
-}
-
-impl ProjectileStreamSubmission {
-    fn from_scene_desc(desc: SceneProjectileStreamDesc) -> Self {
-        let lines = desc
-            .lines
-            .into_iter()
-            .map(|line| {
-                line.into_iter()
-                    .map(|c| glam::Vec3::new(c.x, c.y, c.z))
-                    .collect()
-            })
-            .collect();
-
-        Self {
-            drawable_id: desc.drawable_id,
-            lines,
-            texture_name: desc.texture_name,
-            width: desc.width,
-            tile_factor: desc.tile_factor,
-            scroll_rate: desc.scroll_rate,
-        }
-    }
-}
-
-fn game_logic_matrix3d_to_glam(m: &game_engine::common::system::geometry::Matrix3D) -> glam::Mat4 {
-    let mut cols = [0.0f32; 16];
-    for i in 0..4 {
-        for j in 0..4 {
-            cols[j * 4 + i] = m.m[i][j];
-        }
-    }
-    glam::Mat4::from_cols_array(&cols)
-}
-
-/// Submit a scene line to the live RenderBridge (C++ `Add_Render_Object` for SegLine).
-pub fn submit_bridge_scene_line(
-    desc: &game_engine::common::system::scene_submission::SceneLineDesc,
-) -> Option<game_engine::common::system::scene_submission::SceneLineId> {
-    use game_engine::common::system::scene_submission::SceneSubmission;
-    LiveClientSceneSubmission.submit_line(0, desc)
-}
-
 // ---------------------------------------------------------------------------
 // Helpers
 // ---------------------------------------------------------------------------
@@ -297,26 +193,6 @@ pub fn game_logic_to_wwvegas_transform(m: glam::Mat4) -> glam::Mat4 {
 #[inline]
 pub fn game_logic_to_wwvegas_vec3(v: glam::Vec3) -> glam::Vec3 {
     v
-}
-
-pub fn apply_render_state_to_material(
-    _material: &mut VertexMaterial,
-    _overrides: &RenderStateOverrides,
-) {
-}
-
-pub fn projectile_stream_to_flat_points(
-    submission: &ProjectileStreamSubmission,
-) -> Vec<glam::Vec3> {
-    let zero = glam::Vec3::ZERO;
-    let mut flat = Vec::new();
-    for (i, line) in submission.lines.iter().enumerate() {
-        if i > 0 {
-            flat.push(zero);
-        }
-        flat.extend_from_slice(line);
-    }
-    flat
 }
 
 pub fn create_default_game_scene() -> Scene {

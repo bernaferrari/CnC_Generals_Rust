@@ -127,7 +127,6 @@ pub(super) fn smoke_drive_orders_only_chain(
     }
 }
 
-
 pub(super) fn smoke_drive_ai_activity_chain(
     st: &mut SmokeRunState,
     result: &mut ExecutableSmokeResult,

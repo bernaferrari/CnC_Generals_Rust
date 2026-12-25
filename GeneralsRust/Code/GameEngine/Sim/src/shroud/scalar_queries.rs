@@ -102,7 +102,6 @@ impl HostScalarGridSnapshot {
         ([self.width, self.height], self.cells)
     }
 
-
     pub fn validate_dimensions(&self, expected: Option<[u32; 2]>) -> Result<(), String> {
         if expected != Some([self.width, self.height]) || self.width == 0 || self.height == 0 {
             return Err("native scalar grid does not match the receiving visibility grid".into());

@@ -83,14 +83,6 @@ pub struct ShadowRenderer {
     pub stats: ShadowStats,
 }
 
-/// Runtime shadow-map resource owned by the renderer.
-pub struct ShadowMapResource {
-    pub texture: Texture,
-    pub view: wgpu::TextureView,
-    pub format: TextureFormat,
-    pub size: u32,
-}
-
 /// Shadow rendering statistics
 #[derive(Debug, Clone, Default)]
 pub struct ShadowStats {
@@ -129,11 +121,6 @@ impl ShadowRenderer {
             shadow_caster_count_hint: 0,
             stats: ShadowStats::default(),
         }
-    }
-
-    /// Add a light that can cast shadows
-    pub fn add_shadow_light(&mut self, light: ShadowLight) {
-        self.lights.push(light);
     }
 
     /// Remove all shadow lights
@@ -366,58 +353,6 @@ impl ShadowRenderer {
         self.accumulate_shadow_caster_pass(light_submissions);
     }
 
-    /// Create shadow map texture for a light
-    pub fn create_shadow_map(
-        &mut self,
-        device: &Device,
-        light_index: usize,
-        format: TextureFormat,
-    ) {
-        let size = self.config.shadow_map_size.max(1);
-        let memory_delta_mb = Self::shadow_map_memory_mb(size, format);
-
-        if let Some(previous) = self.shadow_maps.remove(&light_index) {
-            if let Ok(previous_resource) = previous.downcast::<ShadowMapResource>() {
-                let previous_mb =
-                    Self::shadow_map_memory_mb(previous_resource.size, previous_resource.format);
-                self.stats.shadow_map_memory_mb =
-                    (self.stats.shadow_map_memory_mb - previous_mb).max(0.0);
-            }
-        }
-
-        let texture = device.create_texture(&TextureDescriptor {
-            label: Some("Shadow Renderer Shadow Map"),
-            size: wgpu::Extent3d {
-                width: size,
-                height: size,
-                depth_or_array_layers: 1,
-            },
-            mip_level_count: 1,
-            sample_count: 1,
-            dimension: TextureDimension::D2,
-            format,
-            usage: TextureUsages::RENDER_ATTACHMENT | TextureUsages::TEXTURE_BINDING,
-            view_formats: &[],
-        });
-        let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
-
-        self.shadow_maps.insert(
-            light_index,
-            Box::new(ShadowMapResource {
-                texture,
-                view,
-                format,
-                size,
-            }),
-        );
-        self.stats.shadow_map_memory_mb += memory_delta_mb;
-    }
-
-    /// Get shadow map for a light
-    pub fn get_shadow_map(&self, light_index: usize) -> Option<&dyn std::any::Any> {
-        self.shadow_maps.get(&light_index).map(|b| b.as_ref())
-    }
-
     /// Enable or disable shadows
     pub fn set_enabled(&mut self, enabled: bool) {
         self.enabled = enabled;
@@ -489,71 +424,6 @@ impl ShadowRenderer {
         self.shadow_caster_submissions_by_light.clear();
     }
 
-    /// Calculate light view matrix for directional light
-    pub fn calculate_directional_light_matrix(
-        light_direction: Vec3,
-        scene_bounds_min: Vec3,
-        scene_bounds_max: Vec3,
-    ) -> (Mat4, Mat4) {
-        // Calculate view matrix looking down the light direction
-        let center = (scene_bounds_min + scene_bounds_max) * 0.5;
-        let up = if light_direction.y.abs() > 0.99 {
-            Vec3::X // Use X as up if light is pointing up/down
-        } else {
-            Vec3::Y
-        };
-
-        let view_matrix = Mat4::look_at_rh(
-            center - light_direction * 100.0, // Position light far back
-            center,
-            up,
-        );
-
-        // Calculate orthographic projection to fit scene bounds
-        let bounds_size = scene_bounds_max - scene_bounds_min;
-        let max_extent = bounds_size.x.max(bounds_size.y).max(bounds_size.z);
-        let projection_matrix =
-            Mat4::orthographic_rh(-max_extent, max_extent, -max_extent, max_extent, 0.1, 200.0);
-
-        (view_matrix, projection_matrix)
-    }
-
-    /// Calculate light matrices for point light (all 6 cube faces)
-    pub fn calculate_point_light_matrices(position: Vec3, _range: f32) -> [Mat4; 6] {
-        [
-            // Positive X
-            Mat4::look_at_rh(position, position + Vec3::X, -Vec3::Y),
-            // Negative X
-            Mat4::look_at_rh(position, position - Vec3::X, -Vec3::Y),
-            // Positive Y
-            Mat4::look_at_rh(position, position + Vec3::Y, Vec3::Z),
-            // Negative Y
-            Mat4::look_at_rh(position, position - Vec3::Y, -Vec3::Z),
-            // Positive Z
-            Mat4::look_at_rh(position, position + Vec3::Z, -Vec3::Y),
-            // Negative Z
-            Mat4::look_at_rh(position, position - Vec3::Z, -Vec3::Y),
-        ]
-    }
-
-    /// Calculate light matrices for spot light
-    pub fn calculate_spot_light_matrices(
-        position: Vec3,
-        direction: Vec3,
-        outer_angle: f32,
-        range: f32,
-    ) -> (Mat4, Mat4) {
-        let view_matrix = Mat4::look_at_rh(position, position + direction, Vec3::Y);
-
-        let projection_matrix = Mat4::perspective_rh(
-            outer_angle * 2.0, // Full cone angle
-            1.0,               // Aspect ratio (shadow maps are typically square)
-            0.1,
-            range,
-        );
-
-        (view_matrix, projection_matrix)
-    }
 }
 
 #[cfg(test)]

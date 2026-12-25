@@ -84,7 +84,6 @@ pub fn has_black_napalm_upgrade(applied_upgrades: &std::collections::HashSet<Str
     })
 }
 
-
 /// Apply InfernoCannonGun ScatterRadiusVsInfantry residual to aim.
 #[cfg(test)]
 pub fn inferno_cannon_scatter_aim(aim: Vec3, target_is_infantry: bool, seed: u32) -> (Vec3, bool) {

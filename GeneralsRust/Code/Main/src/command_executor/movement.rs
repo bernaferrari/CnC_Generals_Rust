@@ -130,8 +130,6 @@ impl<'a> CommandExecutor<'a> {
         }
     }
 
-
-
     /// C++ `KINDOF_PRODUCED_AT_HELIPAD` — authored KindOf bit (hq-mzd8i).
     fn is_produced_at_helipad(unit: &crate::game_logic::object::Object) -> bool {
         unit.is_kind_of(crate::game_logic::KindOf::ProducedAtHelipad)
@@ -471,7 +469,6 @@ impl<'a> CommandExecutor<'a> {
 
         CommandResult::Success
     }
-
 
     /// C++ AIGroup::groupMoveToPosition / computeIndividualDestination residual.
     ///

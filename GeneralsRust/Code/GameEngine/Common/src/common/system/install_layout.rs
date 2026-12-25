@@ -250,24 +250,6 @@ fn discovery_roots_uncached() -> Vec<PathBuf> {
     out
 }
 
-fn find_dir_case_insensitive(dir: &Path, name: &str) -> Option<PathBuf> {
-    if !dir.is_dir() {
-        return None;
-    }
-    let direct = dir.join(name);
-    if direct.is_dir() {
-        return Some(direct);
-    }
-    let want = name.to_ascii_lowercase();
-    for entry in fs::read_dir(dir).ok()?.flatten() {
-        let file_name = entry.file_name();
-        if file_name.to_string_lossy().eq_ignore_ascii_case(&want) && entry.path().is_dir() {
-            return Some(entry.path());
-        }
-    }
-    None
-}
-
 fn zh_install_dirs_in_downloads(
     downloads: &Path,
     scan: &mut scan::DirectoryScan,

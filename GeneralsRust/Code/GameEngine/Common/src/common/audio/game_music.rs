@@ -180,22 +180,9 @@ impl MusicManagerImpl {
         self.tracks.iter().find(|track| track.name == name)
     }
 
-    /// Get all track names
-    pub fn get_track_names(&self) -> Vec<&str> {
-        self.tracks
-            .iter()
-            .map(|track| track.name.as_str())
-            .collect()
-    }
-
     /// Check if music is currently playing
     pub fn is_playing(&self) -> Bool {
         self.is_playing
-    }
-
-    /// Get the current playing handle
-    pub fn get_current_handle(&self) -> Option<AudioHandle> {
-        self.current_handle
     }
 
     /// Set the master volume for music
@@ -220,38 +207,6 @@ impl MusicManagerImpl {
         self.current_track_index = 0;
     }
 
-    /// Get track at specific index
-    pub fn get_track(&self, index: usize) -> Option<&MusicTrack> {
-        self.tracks.get(index)
-    }
-
-    /// Remove track by index
-    pub fn remove_track(&mut self, index: usize) -> Option<MusicTrack> {
-        if index < self.tracks.len() {
-            let removed_track = self.tracks.remove(index);
-
-            // Adjust current track index if necessary
-            if index <= self.current_track_index && self.current_track_index > 0 {
-                self.current_track_index -= 1;
-            }
-
-            // Update current track if we removed it
-            if self.tracks.is_empty() {
-                self.current_track = None;
-                self.current_track_index = 0;
-            } else if self.current_track_index >= self.tracks.len() {
-                self.current_track_index = 0;
-                self.current_track = Some(self.tracks[0].clone());
-            } else {
-                self.current_track = Some(self.tracks[self.current_track_index].clone());
-            }
-
-            Some(removed_track)
-        } else {
-            None
-        }
-    }
-
     /// Stop all music
     pub fn stop_all(&mut self) {
         if let Some(handle) = self.current_handle {
@@ -259,54 +214,6 @@ impl MusicManagerImpl {
         }
     }
 
-    /// Play a track by name
-    pub fn play_track_by_name(&mut self, track_name: &str) -> Result<(), &'static str> {
-        if let Some(index) = self
-            .tracks
-            .iter()
-            .position(|track| track.name == track_name)
-        {
-            self.set_current_track(index)?;
-
-            if let Some(track) = &self.current_track {
-                // Create an audio event for this track
-                let mut audio_event = AudioEventRts::with_event_name(&track.name);
-                audio_event.set_volume(track.volume);
-
-                self.play_track(audio_event);
-                Ok(())
-            } else {
-                Err("Failed to set current track")
-            }
-        } else {
-            Err("Track not found")
-        }
-    }
-
-    /// Shuffle the track list with Fisher-Yates over the owning audio stream
-    /// (`GameAudioRandomValue`); the stream is the caller's, not a global.
-    pub fn shuffle_tracks(&mut self, audio_random: &mut crate::common::random_value::RandomState) {
-        for i in (1..self.tracks.len()).rev() {
-            let j = audio_random.next_int(0, i as i32) as usize;
-            self.tracks.swap(i, j);
-        }
-
-        // Reset to first track
-        if !self.tracks.is_empty() {
-            self.current_track_index = 0;
-            self.current_track = Some(self.tracks[0].clone());
-        }
-    }
-
-    /// Get tracks that are marked as ambient
-    pub fn get_ambient_tracks(&self) -> Vec<&MusicTrack> {
-        self.tracks.iter().filter(|track| track.ambient).collect()
-    }
-
-    /// Get tracks that are not marked as ambient
-    pub fn get_non_ambient_tracks(&self) -> Vec<&MusicTrack> {
-        self.tracks.iter().filter(|track| !track.ambient).collect()
-    }
 }
 
 impl Default for MusicManagerImpl {

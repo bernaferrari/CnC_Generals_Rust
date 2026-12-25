@@ -817,37 +817,6 @@ fn populate_layout_for_window(
     update_description_window(layout, &description, manager, effects);
 }
 
-pub fn show_build_tooltip_layout(
-    state: &mut TooltipState,
-    cmd_button: Rc<RefCell<GameWindow>>,
-    definitions: Option<&CommandDefinitions>,
-    effects: &mut crate::gui::game_window::WindowEventEffects<'_>,
-) -> WindowMsgHandled {
-    if effects.ui().tooltips_disabled_at(effects.logic_frame()) {
-        return WindowMsgHandled::Ignored;
-    }
-    effects.with_manager(|manager, effects| {
-        show_build_tooltip_layout_owned(state, manager, cmd_button, definitions, effects)
-    })
-}
-
-pub(crate) fn show_build_tooltip_layout_owned(
-    state: &mut TooltipState,
-    manager: &mut WindowManager,
-    cmd_button: Rc<RefCell<GameWindow>>,
-    definitions: Option<&CommandDefinitions>,
-    effects: &mut crate::gui::game_window::WindowEventEffects<'_>,
-) -> WindowMsgHandled {
-    show_build_tooltip_layout_with_upgrade_source(
-        state,
-        manager,
-        cmd_button,
-        UpgradeTooltipSource::Standalone,
-        definitions,
-        effects,
-    )
-}
-
 pub(crate) fn show_build_tooltip_layout_with_upgrade_source(
     state: &mut TooltipState,
     manager: &mut WindowManager,
@@ -944,47 +913,6 @@ pub(crate) fn show_build_tooltip_layout_with_upgrade_source(
     WindowMsgHandled::Handled
 }
 
-pub fn repopulate_build_tooltip_layout(
-    state: &mut TooltipState,
-    definitions: Option<&CommandDefinitions>,
-    effects: &mut crate::gui::game_window::WindowEventEffects<'_>,
-) -> WindowMsgHandled {
-    let Some(layout) = state.layout.clone() else {
-        return WindowMsgHandled::Ignored;
-    };
-    let Some(prev_id) = state.prev_window_id else {
-        return WindowMsgHandled::Ignored;
-    };
-    let prev_window = effects.with_manager(|manager, effects| manager.get_window_by_id(prev_id));
-    let Some(prev_window) = prev_window else {
-        return WindowMsgHandled::Ignored;
-    };
-    if (prev_window.borrow().get_style() & GWS_PUSH_BUTTON) == 0 {
-        return WindowMsgHandled::Ignored;
-    }
-    if let Some((command_button, status)) = resolve_command_button(&prev_window.borrow(), definitions) {
-        effects.with_manager(|manager, effects| {
-            populate_layout_for_command(
-                &layout,
-                &command_button,
-                status,
-                bound_build_cost(&prev_window.borrow(), &command_button),
-                manager,
-                UpgradeTooltipSource::Standalone,
-                effects,
-            )
-        });
-        return WindowMsgHandled::Handled;
-    }
-    WindowMsgHandled::Ignored
-}
-
-pub fn hide_build_tooltip_layout(
-    state: &mut TooltipState,
-    manager: &mut WindowManager,
-) -> WindowMsgHandled {
-    hide_build_tooltip_layout_owned(state, manager)
-}
 fn hide_build_tooltip_layout_owned(
     state: &mut TooltipState,
     manager: &mut WindowManager,
@@ -1005,12 +933,6 @@ fn hide_build_tooltip_layout_owned(
     WindowMsgHandled::Handled
 }
 
-pub fn delete_build_tooltip_layout(
-    state: &mut TooltipState,
-    manager: &mut WindowManager,
-) -> WindowMsgHandled {
-    delete_build_tooltip_layout_owned(state, manager)
-}
 pub(crate) fn delete_build_tooltip_layout_owned(
     state: &mut TooltipState,
     manager: &mut WindowManager,
@@ -1062,14 +984,6 @@ pub(crate) fn update_build_tooltip_layout_owned(
         update_animation(state, manager);
     }
     state.show_layout = false;
-}
-
-pub fn update_build_tooltip_layout(
-    state: &mut TooltipState,
-    manager: &mut WindowManager,
-) -> WindowMsgHandled {
-    update_animation(state, manager);
-    WindowMsgHandled::Handled
 }
 
 #[cfg(test)]

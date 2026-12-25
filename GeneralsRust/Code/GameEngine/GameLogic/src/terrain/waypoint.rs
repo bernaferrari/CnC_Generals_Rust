@@ -33,11 +33,6 @@ impl TerrainLogic {
         self.map.regions.triggers()
     }
 
-    /// Get mutable trigger areas list
-    pub fn get_trigger_areas_mut(&mut self) -> &mut PolygonTriggerList {
-        self.map.regions.triggers_mut()
-    }
-
     /// The standalone script engine tracks map polygons by name.
     pub(super) fn register_map_trigger_areas(&self) {
         for trigger in self.regions().triggers().get_triggers() {

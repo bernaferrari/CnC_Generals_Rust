@@ -14,7 +14,7 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::{Arc, RwLock};
 
 use super::command::{Command, CommandType};
-use super::rts_command::{RtsCommand, RtsCommandFactory};
+use super::rts_command::RtsCommand;
 use crate::common::{
     AsciiString, Bool, Coord3D, DrawableID, ICoord2D, IRegion2D, Int, KindOfMaskType, ObjectID,
     PlayerMaskType, Real, Relationship, UnsignedInt,
@@ -240,17 +240,6 @@ pub struct ObjectInfo {
     pub is_controllable: bool,
     pub is_crate: bool,
     pub is_garrisonable_building: bool,
-}
-
-/// External UI/input mode flags used by the selection context-command logic.
-///
-/// C++ Reference: `contextCommandForNewSelection` in `SelectionInfo.cpp`.
-#[derive(Debug, Clone, Copy, Default)]
-pub struct SelectionContextOptions {
-    pub force_attack_mode: bool,
-    pub force_move_mode: bool,
-    pub use_alternate_mouse: bool,
-    pub prefer_selection_mode: bool,
 }
 
 impl PlayerSelection {
@@ -581,207 +570,6 @@ impl PlayerSelection {
         self.control_groups[group_index].last_update_frame = self.current_frame;
     }
 
-    /// Get selection info for UI display - matches C++ SelectionInfo
-    pub fn get_selection_info(&self) -> SelectionInfo {
-        let mut info = SelectionInfo::default();
-
-        for selected_obj in self.selected_objects.values() {
-            if selected_obj.owner_id == self.player_id {
-                info.current_count_mine += 1;
-                if selected_obj.object_kind == ObjectKind::Infantry {
-                    info.current_count_mine_infantry += 1;
-                }
-                if matches!(
-                    selected_obj.object_kind,
-                    ObjectKind::Building | ObjectKind::Structure
-                ) {
-                    info.current_count_mine_buildings += 1;
-                }
-                continue;
-            }
-
-            match self.relationship_to_object_owner(selected_obj.object_id, selected_obj.owner_id) {
-                Relationship::Enemies => info.current_count_enemies += 1,
-                Relationship::Neutral => info.current_count_civilians += 1,
-                Relationship::Allies => {
-                    info.current_count_friends += 1;
-                }
-            }
-        }
-
-        info
-    }
-
-    /// Compute selection info for a prospective new selection set.
-    ///
-    /// Mirrors the count-gathering behavior in C++ `contextCommandForNewSelection` (SelectionInfo.cpp),
-    /// but expressed in terms of `ObjectID`/`ObjectInfo` instead of drawables.
-    pub fn get_selection_info_for_new_selection(
-        &self,
-        newly_selected: &[ObjectID],
-    ) -> SelectionInfo {
-        let mut info = self.get_selection_info();
-
-        let Some(lookup) = &self.object_lookup else {
-            return info;
-        };
-
-        for &object_id in newly_selected {
-            let object_id = lookup.resolve_selection_target(object_id);
-            let Some(obj_info) = lookup.get_object_info(object_id) else {
-                continue;
-            };
-            if !obj_info.is_alive || !obj_info.is_selectable {
-                continue;
-            }
-
-            if obj_info.is_garrisonable_building {
-                info.new_count_garrisonable_buildings += 1;
-            }
-            if obj_info.is_crate {
-                info.new_count_crates += 1;
-            }
-
-            if obj_info.owner_id == self.player_id {
-                info.new_count_mine += 1;
-                if matches!(obj_info.kind, ObjectKind::Building | ObjectKind::Structure) {
-                    info.new_count_mine_buildings += 1;
-                }
-            } else {
-                match self.relationship_to_object_owner(object_id, obj_info.owner_id) {
-                    Relationship::Enemies => info.new_count_enemies += 1,
-                    Relationship::Neutral => info.new_count_civilians += 1,
-                    Relationship::Allies => {
-                        info.new_count_friends += 1;
-                    }
-                }
-            }
-        }
-
-        info
-    }
-
-    /// Decide whether the click/drag should invoke a context command instead of changing selection.
-    ///
-    /// This is a direct port of the boolean flow in C++ `contextCommandForNewSelection`.
-    /// The `evaluate_context_command` callback corresponds to C++ `TheGameClient->evaluateContextCommand(...) != MSG_INVALID`.
-    pub fn context_command_for_new_selection<E>(
-        &self,
-        newly_selected: &[ObjectID],
-        selection_is_point: bool,
-        options: SelectionContextOptions,
-        evaluate_context_command: E,
-    ) -> bool
-    where
-        E: Fn(ObjectID, Coord3D) -> bool,
-    {
-        if options.force_attack_mode || options.force_move_mode {
-            return false;
-        }
-
-        if options.use_alternate_mouse {
-            return false;
-        }
-
-        let info = self.get_selection_info_for_new_selection(newly_selected);
-
-        if info.current_count_enemies > 0
-            || info.current_count_friends > 0
-            || info.current_count_civilians > 0
-        {
-            return false;
-        }
-
-        let Some(lookup) = &self.object_lookup else {
-            return false;
-        };
-
-        // Identify one representative object for context-command evaluation.
-        let mut new_mine = None;
-        let mut new_friendly = None;
-        let mut new_enemy = None;
-        let mut new_civilian = None;
-
-        for &object_id in newly_selected {
-            let object_id = lookup.resolve_selection_target(object_id);
-            let Some(obj_info) = lookup.get_object_info(object_id) else {
-                continue;
-            };
-            if !obj_info.is_alive || !obj_info.is_selectable {
-                continue;
-            }
-
-            if obj_info.owner_id == self.player_id {
-                new_mine.get_or_insert((object_id, obj_info.position));
-            } else {
-                match self.relationship_to_object_owner(object_id, obj_info.owner_id) {
-                    Relationship::Enemies => {
-                        new_enemy.get_or_insert((object_id, obj_info.position));
-                    }
-                    Relationship::Neutral => {
-                        new_civilian.get_or_insert((object_id, obj_info.position));
-                    }
-                    Relationship::Allies => {
-                        new_friendly.get_or_insert((object_id, obj_info.position));
-                    }
-                }
-            }
-        }
-
-        if info.current_count_mine > 0 {
-            if info.new_count_enemies > 0 {
-                if info.new_count_enemies == 1 && selection_is_point {
-                    if let Some((enemy_id, pos)) = new_enemy {
-                        return evaluate_context_command(enemy_id, pos);
-                    }
-                }
-                return selection_is_point;
-            }
-
-            if info.new_count_mine > 0 {
-                if info.new_count_mine == 1 && selection_is_point && !options.prefer_selection_mode
-                {
-                    if let Some((mine_id, pos)) = new_mine {
-                        return evaluate_context_command(mine_id, pos);
-                    }
-                }
-                return false;
-            }
-
-            if info.new_count_friends > 0 {
-                if info.new_count_friends == 1 && selection_is_point {
-                    if let Some((friend_id, pos)) = new_friendly {
-                        return evaluate_context_command(friend_id, pos);
-                    }
-                }
-                return false;
-            }
-
-            if info.current_count_mine_infantry > 0 && info.new_count_garrisonable_buildings == 1 {
-                return true;
-            }
-
-            if info.new_count_civilians > 0 {
-                if info.new_count_civilians == 1 && selection_is_point {
-                    if let Some((civilian_id, pos)) = new_civilian {
-                        return evaluate_context_command(civilian_id, pos);
-                    }
-                }
-                return false;
-            }
-
-            if info.new_count_crates > 0 {
-                return info.new_count_crates == 1 && selection_is_point;
-            }
-        }
-
-        if info.current_count_mine == 0 {
-            return false;
-        }
-
-        selection_is_point
-    }
-
     fn relationship_to_object_owner(&self, object_id: ObjectID, owner_id: Int) -> Relationship {
         if owner_id == self.player_id {
             return Relationship::Allies;
@@ -1041,11 +829,6 @@ impl PlayerSelection {
         ));
     }
 
-    /// Get selection bounds
-    pub fn get_selection_bounds(&self) -> Option<IRegion2D> {
-        self.selection_bounds
-    }
-
     pub fn get_last_selection_change(&self) -> UnsignedInt {
         self.last_selection_change
     }
@@ -1123,14 +906,6 @@ impl SelectionManager {
     /// Get player selection (read-only)
     pub fn get_player_selection_ref(&self, player_id: Int) -> Option<&PlayerSelection> {
         self.player_selections.get(&player_id)
-    }
-
-    pub fn get_frame_selection_changed(&self) -> UnsignedInt {
-        self.player_selections
-            .values()
-            .map(|selection| selection.get_last_selection_change())
-            .max()
-            .unwrap_or(0)
     }
 
 }
@@ -1217,7 +992,6 @@ impl RegistryObjectLookup {
         }
     }
 }
-
 
 /// Selection lookup pinned to one owning world's object registry.
 ///

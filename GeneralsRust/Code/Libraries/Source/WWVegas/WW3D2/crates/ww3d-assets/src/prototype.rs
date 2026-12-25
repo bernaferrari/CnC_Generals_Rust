@@ -128,26 +128,6 @@ impl PrimitivePrototype {
         }
     }
 
-    /// Create a new primitive prototype with an explicit name and class ID
-    pub fn new_with_name(
-        name: String,
-        class_id: RenderObjClassId,
-        template: Arc<dyn RenderObj>,
-    ) -> Self {
-        Self {
-            name,
-            class_id,
-            template,
-            asset_file: None,
-        }
-    }
-
-    /// Set the asset file path
-    pub fn with_asset_file(mut self, asset_file: String) -> Self {
-        self.asset_file = Some(asset_file);
-        self
-    }
-
     /// Infer the class ID from the render object type
     fn infer_class_id(_obj: &dyn RenderObj) -> RenderObjClassId {
         // Try to downcast to known types to determine class ID

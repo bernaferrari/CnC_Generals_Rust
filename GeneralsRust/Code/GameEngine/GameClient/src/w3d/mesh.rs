@@ -91,24 +91,6 @@ impl W3DMeshBuilder {
     }
 }
 
-pub struct W3DMeshManager {
-    device: Arc<Device>,
-    config: W3DConfig,
-}
-
-impl W3DMeshManager {
-    pub fn new(device: &Device, config: &W3DConfig) -> Self {
-        Self {
-            device: Arc::new(device.clone()),
-            config: config.clone(),
-        }
-    }
-
-    pub fn begin_frame(&mut self, _frame_index: u64) {
-        // Update mesh LOD, streaming, etc.
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -439,75 +439,6 @@ impl Structure {
         Ok(())
     }
 
-    /// Add item to production queue
-    pub fn add_to_production_queue(
-        &mut self,
-        template_name: String,
-        build_cost: HashMap<ResourceType, u32>,
-        build_time: Real,
-        priority: i32,
-    ) -> Result<bool, Box<dyn std::error::Error + Send + Sync>> {
-        if self.production_queue.len() >= self.max_queue_size {
-            return Ok(false); // Queue full
-        }
-
-        let item = ProductionItem {
-            template_name,
-            build_cost,
-            build_time,
-            progress: 0.0,
-            is_paused: false,
-            priority,
-        };
-
-        // Insert based on priority
-        for (index, existing_item) in self.production_queue.iter().enumerate() {
-            if priority > existing_item.priority {
-                self.production_queue.insert(index, item.clone());
-                self.debit_production_cost(&item);
-                return Ok(true);
-            }
-        }
-
-        self.production_queue.push_back(item);
-        if let Some(back) = self.production_queue.back().cloned() {
-            self.debit_production_cost(&back);
-        }
-
-        Ok(true)
-    }
-
-
-    /// Garrison a unit in the structure
-    pub fn garrison_unit(
-        &mut self,
-        unit_id: ObjectID,
-    ) -> Result<bool, Box<dyn std::error::Error + Send + Sync>> {
-        if self.garrisoned_units.len() >= self.garrison_capacity {
-            return Ok(false); // No space
-        }
-
-        // Check if unit type is allowed
-        // This would check the actual unit's KindOf flags
-
-        self.garrisoned_units.push(unit_id);
-        Ok(true)
-    }
-
-    /// Ungarrison a unit from the structure
-    pub fn ungarrison_unit(
-        &mut self,
-        unit_id: ObjectID,
-    ) -> Result<bool, Box<dyn std::error::Error + Send + Sync>> {
-        if let Some(pos) = self.garrisoned_units.iter().position(|&id| id == unit_id) {
-            self.garrisoned_units.remove(pos);
-            Ok(true)
-        } else {
-            Ok(false)
-        }
-    }
-
-
     /// Set rally point for produced units
     pub fn set_rally_point(
         &mut self,
@@ -803,20 +734,6 @@ impl Structure {
         }
     }
 
-    fn debit_production_cost(&mut self, item: &ProductionItem) {
-        if let Some(owner) = self.get_base_object().and_then(|arc| {
-            let o = arc.read().ok()?;
-            o.get_player_id().map(|pid| pid.get())
-        }) {
-            for (_resource_type, cost) in &item.build_cost {
-                if let Some(lock) = crate::player::player_list().write().ok() {
-                    let mut manager = lock;
-                    manager.modify_player_resources(owner as Int, -(*cost as Int), 0);
-                }
-            }
-        }
-    }
-
     fn spawn_produced_item(
         &mut self,
         item: ProductionItem,
@@ -882,7 +799,6 @@ impl Structure {
         Ok(())
     }
 
-
     fn complete_capture(
         &mut self,
         player_id: PlayerId,
@@ -915,13 +831,6 @@ impl Structure {
         self.capturing_player = None;
         Ok(())
     }
-}
-
-/// Extension trait for Object to provide Structure-specific functionality
-pub trait StructureExt {
-    /// Get structure-specific data if this object is a structure
-    fn as_structure(&self) -> Option<&Structure>;
-    fn as_structure_mut(&mut self) -> Option<&mut Structure>;
 }
 
 // This would need to be implemented for the actual Object type

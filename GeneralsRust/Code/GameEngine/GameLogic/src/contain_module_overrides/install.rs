@@ -1330,20 +1330,6 @@ pub fn register_native_module_data_catalog(
     Ok(())
 }
 
-/// Configure constructors for an unpublished receiving owner. Registration is
-/// inert; immutable content data is parsed against this catalog before assembly.
-pub fn register_native_module_overrides(
-    factory: &mut game_engine::common::thing::module_factory::ModuleFactory,
-) -> Result<(), String> {
-    super::receiving_registration_keys::admit_original_registration_keys(factory);
-    register_module_overrides(factory)?;
-    super::register_inert_auto_heal(factory)?;
-    super::register_owned_death_constructors(factory)?;
-    super::register_inert_active_body(factory)?;
-    super::strict_module_data::register_native_data_parsers(factory);
-    Ok(())
-}
-
 /// Compatibility startup initializes the current factory owner every time.
 /// A process-wide ready flag cannot certify another factory's catalog.
 pub fn ensure_module_overrides_installed() -> Result<(), String> {

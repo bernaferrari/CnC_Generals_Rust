@@ -322,9 +322,6 @@ impl SimpleObject {
         Ok(())
     }
 
-
-
-
     /// Complete capture of this object
     fn complete_capture(&mut self) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
         if let Some(new_team) = self.capturing_team.take() {
@@ -374,7 +371,6 @@ impl SimpleObject {
         Ok(())
     }
 
-
     /// Get the current position of the object
     pub fn get_position(&self) -> Coord3D {
         if let Some(base_arc) = self.get_base_object() {
@@ -387,11 +383,6 @@ impl SimpleObject {
             Coord3D::new(0.0, 0.0, 0.0)
         }
     }
-
-
-
-
-
 
     /// Check if object is destroyed
     pub fn is_destroyed(&self) -> bool {
@@ -523,8 +514,6 @@ impl SimpleObject {
         Ok(())
     }
 
-
-
     fn on_destroyed(&mut self) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
         // Play destruction effects
         if !self.destruction_animation.is_empty() {
@@ -637,13 +626,6 @@ impl SimpleObject {
             }
         }
     }
-}
-
-/// Extension trait for Object to provide SimpleObject-specific functionality
-pub trait SimpleObjectExt {
-    /// Get simple object-specific data if this object is a simple object
-    fn as_simple_object(&self) -> Option<&SimpleObject>;
-    fn as_simple_object_mut(&mut self) -> Option<&mut SimpleObject>;
 }
 
 // This would need to be implemented for the actual Object type

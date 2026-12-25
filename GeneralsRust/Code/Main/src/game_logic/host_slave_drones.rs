@@ -37,15 +37,10 @@
 use super::Weapon;
 use glam::Vec3;
 
-/// Logic frames per second residual.
-pub const SLAVE_DRONE_LOGIC_FPS: f32 = 30.0;
-
 /// Retail object-upgrade names.
 pub const UPGRADE_AMERICA_SCOUT_DRONE: &str = "Upgrade_AmericaScoutDrone";
 pub const UPGRADE_AMERICA_HELLFIRE_DRONE: &str = "Upgrade_AmericaHellfireDrone";
 pub const UPGRADE_AMERICA_BATTLE_DRONE: &str = "Upgrade_AmericaBattleDrone";
-/// Retail global drone armor upgrade residual.
-pub const UPGRADE_AMERICA_DRONE_ARMOR: &str = "Upgrade_AmericaDroneArmor";
 
 /// Retail drone template names.
 pub const SCOUT_DRONE_TEMPLATE: &str = "AmericaVehicleScoutDrone";
@@ -82,17 +77,6 @@ pub const BATTLE_DRONE_REPAIR_RATE_PER_SEC: f32 = 10.0;
 /// Retail RepairWhenBelowHealth% residual.
 #[cfg(test)]
 pub const BATTLE_DRONE_REPAIR_BELOW_HEALTH_PCT: f32 = 60.0;
-/// C++ `setRepairState(UNPACKING/PACKING)` arm frames.
-pub const BATTLE_DRONE_WELD_UNPACK_FRAMES: i32 = 15;
-/// C++ `setRepairState` EXTENDING / RETRACTING arm frames.
-pub const BATTLE_DRONE_WELD_ARM_FRAMES: i32 = 5;
-/// Retail RepairMinReadyTime residual (msec).
-pub const BATTLE_DRONE_REPAIR_MIN_READY_MS: u32 = 300;
-/// Retail RepairMinWeldTime residual (msec).
-pub const BATTLE_DRONE_REPAIR_MIN_WELD_MS: u32 = 250;
-/// Retail RepairWeldingSys residual.
-pub const BATTLE_DRONE_REPAIR_WELDING_SYS: &str = "BlueSparks";
-
 
 /// Retail StayOnSameLayerAsMaster residual.
 #[cfg(test)]
@@ -118,7 +102,6 @@ pub fn synced_spawn_veterancy(
     };
     (high, high)
 }
-
 
 /// Scout/Hellfire DroneArmor AddMaxHealth residual.
 #[cfg(test)]
@@ -406,118 +389,6 @@ pub enum BattleDroneRepairState {
     Extending = 4,
     Retracting = 5,
     Welding = 6,
-}
-
-/// Per-drone weld duty-cycle residual (`m_framesToWait` / `m_repairState` / `m_repairing`).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub struct BattleDroneWeldState {
-    pub frames_to_wait: i32,
-    pub repair_state: BattleDroneRepairState,
-    pub repairing: bool,
-    /// Leftover `spawn_welding_fx` this tick (Welding enter, RepairWeldingSys set).
-    pub weld_fx_this_tick: bool,
-}
-
-impl BattleDroneWeldState {
-    /// C++ `SlavedUpdate::endRepair` (`SlavedUpdate.cpp:499-510`).
-    pub fn end_repair(&mut self) {
-        if self.repair_state != BattleDroneRepairState::None {
-            self.repair_state = BattleDroneRepairState::None;
-            self.frames_to_wait = (SLAVE_DRONE_LOGIC_FPS / 4.0) as i32;
-            self.repairing = false;
-            self.weld_fx_this_tick = false;
-        }
-    }
-
-    /// One logic frame of C++ `update` decrement + `doRepairLogic` weld SM.
-    ///
-    /// Returns whether this frame applies `RepairRatePerSecond` healing
-    /// (`closeEnough && m_repairing` — `SlavedUpdate.cpp:480`).
-    pub fn tick(&mut self, close_enough: bool) -> bool {
-        self.weld_fx_this_tick = false;
-        if self.frames_to_wait > 0 {
-            self.frames_to_wait -= 1;
-        }
-        if self.repair_state == BattleDroneRepairState::None && self.frames_to_wait > 0 {
-            return false;
-        }
-        if close_enough {
-            match self.repair_state {
-                BattleDroneRepairState::None => {
-                    self.set_repair_state(BattleDroneRepairState::Ready);
-                }
-                BattleDroneRepairState::Ready | BattleDroneRepairState::Extending => {
-                    if self.frames_to_wait == 0 {
-                        self.set_repair_state(BattleDroneRepairState::Welding);
-                    }
-                }
-                BattleDroneRepairState::Unpacking
-                | BattleDroneRepairState::Welding
-                | BattleDroneRepairState::Retracting => {
-                    if self.frames_to_wait == 0 {
-                        self.set_repair_state(BattleDroneRepairState::Ready);
-                    }
-                }
-                BattleDroneRepairState::Packing => {}
-            }
-        } else {
-            self.repairing = false;
-            if self.frames_to_wait == 0 {
-                self.set_repair_state(BattleDroneRepairState::Ready);
-            }
-        }
-        close_enough && self.repairing
-    }
-
-    /// C++ `setRepairState` (`SlavedUpdate.cpp:541-647`) without arm FX / spot hop.
-    /// Welding enter (not Ready→Extending) latches leftover `spawn_welding_fx`.
-    fn set_repair_state(&mut self, desired: BattleDroneRepairState) {
-        if desired == self.repair_state {
-            return;
-        }
-        match desired {
-            BattleDroneRepairState::Unpacking => {
-                self.frames_to_wait = BATTLE_DRONE_WELD_UNPACK_FRAMES;
-                self.repair_state = BattleDroneRepairState::Unpacking;
-            }
-            BattleDroneRepairState::Packing => {
-                self.frames_to_wait = BATTLE_DRONE_WELD_UNPACK_FRAMES;
-                self.repair_state = BattleDroneRepairState::Packing;
-            }
-            BattleDroneRepairState::Ready => match self.repair_state {
-                BattleDroneRepairState::None => {
-                    self.repair_state = BattleDroneRepairState::Unpacking;
-                    self.frames_to_wait = BATTLE_DRONE_WELD_UNPACK_FRAMES;
-                }
-                BattleDroneRepairState::Welding => {
-                    self.repair_state = BattleDroneRepairState::Retracting;
-                    self.frames_to_wait = BATTLE_DRONE_WELD_ARM_FRAMES;
-                }
-                _ => {
-                    self.repair_state = BattleDroneRepairState::Ready;
-                    self.frames_to_wait =
-                        slave_drone_ms_to_frames(BATTLE_DRONE_REPAIR_MIN_READY_MS) as i32;
-                }
-            },
-            BattleDroneRepairState::Welding => {
-                if self.repair_state == BattleDroneRepairState::Ready {
-                    self.repair_state = BattleDroneRepairState::Extending;
-                    self.frames_to_wait = BATTLE_DRONE_WELD_ARM_FRAMES;
-                } else {
-                    self.repair_state = BattleDroneRepairState::Welding;
-                    self.frames_to_wait =
-                        slave_drone_ms_to_frames(BATTLE_DRONE_REPAIR_MIN_WELD_MS) as i32;
-                    self.repairing = true;
-                    if !BATTLE_DRONE_REPAIR_WELDING_SYS.is_empty() {
-                        self.weld_fx_this_tick = true;
-                    }
-                }
-            }
-            BattleDroneRepairState::None
-            | BattleDroneRepairState::Extending
-            | BattleDroneRepairState::Retracting => {}
-        }
-    }
 }
 
 /// C++ doAttackLogic DistToTargetToGrantRangeBonus² (Scout residual **20**).

@@ -660,20 +660,6 @@ impl SubsystemInterface for LocalFileSystem {
     }
 }
 
-/// Run `body` with the instance local file system (C++ `TheLocalFileSystem`).
-pub fn with_local_file_system<R>(f: impl FnOnce(&mut LocalFileSystem) -> R) -> R {
-    let services = crate::common::common_services::common_services();
-    f(&mut services
-        .system
-        .local_file_system
-        .lock())
-}
-
-pub fn get_local_file_system() -> crate::common::owned_lock::OwnedMutexGuard<LocalFileSystem> {
-    let services = crate::common::common_services::common_services();
-    services.system.local_file_system.lock_arc()
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;

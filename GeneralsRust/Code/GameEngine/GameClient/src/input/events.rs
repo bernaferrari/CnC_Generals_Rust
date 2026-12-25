@@ -434,29 +434,6 @@ impl InputEventFilter {
         ])
     }
 
-    /// Filter for mouse events only
-    pub fn mouse_only() -> Self {
-        Self::new().include_types(vec![
-            InputEventType::MouseMoved,
-            InputEventType::MouseButtonPressed,
-            InputEventType::MouseButtonReleased,
-            InputEventType::MouseWheel,
-            InputEventType::MouseEntered,
-            InputEventType::MouseLeft,
-        ])
-    }
-
-    /// Filter for gamepad events only
-    pub fn gamepad_only() -> Self {
-        Self::new().include_types(vec![
-            InputEventType::GamepadConnected,
-            InputEventType::GamepadDisconnected,
-            InputEventType::GamepadButtonPressed,
-            InputEventType::GamepadButtonReleased,
-            InputEventType::GamepadAxisChanged,
-        ])
-    }
-
     /// Filter excluding mouse movement (to reduce event noise)
     pub fn no_mouse_move() -> Self {
         Self::new().exclude_types(vec![InputEventType::MouseMoved])

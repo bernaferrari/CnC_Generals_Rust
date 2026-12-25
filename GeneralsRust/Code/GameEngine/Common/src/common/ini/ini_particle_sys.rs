@@ -386,21 +386,9 @@ impl ParticleSystemManager {
         }
     }
 
-    /// Get or create a template
-    pub fn get_or_create_template(&mut self, name: &AsciiString) -> &mut ParticleSystemTemplate {
-        self.templates
-            .entry(name.as_str().to_string())
-            .or_insert_with(|| ParticleSystemTemplate::new(name.clone()))
-    }
-
     /// Get all template names
     pub fn get_template_names(&self) -> Vec<&String> {
         self.templates.keys().collect()
-    }
-
-    /// Remove a template
-    pub fn remove_template(&mut self, name: &AsciiString) -> bool {
-        self.templates.remove(name.as_str()).is_some()
     }
 
     /// Clear all templates

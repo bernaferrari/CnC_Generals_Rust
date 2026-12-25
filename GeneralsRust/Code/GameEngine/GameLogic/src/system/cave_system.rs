@@ -38,50 +38,6 @@ impl CaveSystem {
     /// Update tick (no-op for parity).
     pub fn update(&mut self) {}
 
-    /// Register a new cave index. Creates the tracker on demand.
-    pub fn register_new_cave(&mut self, index: i32) -> GameResult<()> {
-        if index < 0 {
-            return Err("Invalid cave index".into());
-        }
-
-        let idx = index as usize;
-        if self.trackers.len() <= idx {
-            self.trackers.resize_with(idx + 1, || None);
-        }
-
-        if self.trackers[idx].is_none() {
-            self.trackers[idx] = Some(Arc::new(RwLock::new(TunnelTracker::new())));
-        }
-
-        Ok(())
-    }
-
-    /// Unregister is a no-op to preserve index stability (matches C++).
-    pub fn unregister_cave(&mut self, _index: i32) -> GameResult<()> {
-        Ok(())
-    }
-
-    /// Obtain the tracker for the specified index.
-    pub fn get_tunnel_tracker_for_cave_index(
-        &self,
-        index: i32,
-    ) -> GameResult<Arc<RwLock<TunnelTracker>>> {
-        if index < 0 {
-            return Err("Invalid cave index".into());
-        }
-
-        let tracker = self
-            .trackers
-            .get(index as usize)
-            .and_then(|entry| entry.as_ref())
-            .cloned()
-            .ok_or_else(|| {
-                std::io::Error::new(std::io::ErrorKind::NotFound, "Cave index is not registered")
-            })?;
-
-        Ok(tracker)
-    }
-
     /// Determine whether a cave can switch indices.  The legacy implementation
     /// prevents switching if either index has contained units.
     pub fn can_switch_index_to_index(&self, old_index: i32, new_index: i32) -> GameResult<bool> {
@@ -106,13 +62,4 @@ impl CaveSystem {
         Ok(true)
     }
 
-    /// Convenience helper exposing the list of registered indices.  Useful for
-    /// debugging or future scripting ports.
-    pub fn registered_indices(&self) -> Vec<i32> {
-        self.trackers
-            .iter()
-            .enumerate()
-            .filter_map(|(index, tracker)| tracker.as_ref().map(|_| index as i32))
-            .collect()
-    }
 }

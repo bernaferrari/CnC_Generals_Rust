@@ -280,7 +280,6 @@ pub const CRATE_RIDER_TRANSPORT_SLOT_COUNT: u32 = 1;
 /// SupplyDropZoneCrate has no ActiveBody MaxHealth residual (collide crate).
 pub const CRATE_RIDER_HAS_ACTIVE_BODY_MAX_HEALTH: bool = false;
 
-
 /// Retail Paradrop DeliverPayload Transport.
 pub const PARADROP_CARGO_TRANSPORT: &str = "AmericaJetCargoPlane";
 

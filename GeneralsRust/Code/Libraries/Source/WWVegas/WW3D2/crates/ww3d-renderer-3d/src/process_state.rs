@@ -14,7 +14,6 @@ use crate::rendering::texture_quality::TextureQualitySettings;
 use crate::rendering::texture_system::texfcach::TextureFileCache;
 use crate::rendering::texture_system::texturethumbnail::ThumbnailManagerClass;
 
-
 /// Session shader dirty/cache state (formerly SHADER_STATE_TLS_BAG).
 #[derive(Debug)]
 pub struct ShaderGlobalState {
@@ -99,10 +98,8 @@ impl Renderer3dState {
     }
 }
 
-
 /// Free-function bridges take an explicit [`Renderer3dState`] (or `&Arc`).
 /// There is no process-wide or thread-local active stack.
-
 
 #[cfg(all(test, not(target_arch = "wasm32")))]
 mod independence_tests {
@@ -137,14 +134,11 @@ mod independence_tests {
     }
 }
 
-
 impl std::fmt::Debug for Renderer3dState {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("Renderer3dState").finish_non_exhaustive()
     }
 }
-
-
 
 #[cfg(not(target_arch = "wasm32"))]
 const _: () = {

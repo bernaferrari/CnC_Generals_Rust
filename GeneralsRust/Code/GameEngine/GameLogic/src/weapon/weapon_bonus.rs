@@ -81,27 +81,3 @@ impl Weapon {
     }
 }
 
-/// C++ `Weapon::computeBonus` ORs the container mask when passengers inherit it.
-/// The source object is already borrowed; this only looks up the container.
-pub(crate) fn container_passenger_bonus_flags(
-    container_id: Option<super::helpers::ObjectId>,
-) -> crate::common::types::WeaponBonusConditionFlags {
-    let empty = crate::common::types::WeaponBonusConditionFlags::empty();
-    let Some(container_id) = container_id else {
-        return empty;
-    };
-    OBJECT_REGISTRY
-        .with_object(container_id, |container| {
-            let Some(contain) = container.get_contain() else {
-                return empty;
-            };
-            let Ok(contain_guard) = contain.try_lock() else {
-                return empty;
-            };
-            if !contain_guard.passes_weapon_bonus_to_passengers() {
-                return empty;
-            }
-            container.get_weapon_bonus_condition()
-        })
-        .unwrap_or(empty)
-}

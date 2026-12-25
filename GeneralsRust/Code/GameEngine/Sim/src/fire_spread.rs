@@ -86,7 +86,6 @@ impl ModuleData for FlammableUpdateModuleData {
     }
 }
 
-
 impl FlammableUpdateModuleData {
     pub fn parse_from_ini(&mut self, ini: &mut INI) -> Result<(), INIError> {
         ini.init_from_ini_with_fields(self, FLAMMABLE_UPDATE_FIELDS)
@@ -213,7 +212,6 @@ impl ModuleData for FireSpreadUpdateModuleData {
         self.module_tag_name_key
     }
 }
-
 
 impl FireSpreadUpdateModuleData {
     pub fn parse_from_ini(&mut self, ini: &mut INI) -> Result<(), INIError> {

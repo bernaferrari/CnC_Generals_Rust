@@ -31,30 +31,6 @@ pub trait RadarDataSink: Send + Sync {
     fn set_radar_data(&self, object_id: u32, present: bool);
 }
 
-pub fn register_radar_object_provider(provider: Arc<dyn RadarObjectProvider>) -> bool {
-    let services = crate::common::common_services::common_services();
-    let mut hooks = services.system.radar_hooks.lock();
-    if hooks.object_provider.is_some() {
-        return false;
-    }
-    hooks.object_provider = Some(provider);
-    true
-}
-
-pub fn register_radar_data_sink(sink: Arc<dyn RadarDataSink>) -> bool {
-    let services = crate::common::common_services::common_services();
-    let mut hooks = services.system.radar_hooks.lock();
-    if hooks.data_sink.is_some() {
-        return false;
-    }
-    hooks.data_sink = Some(sink);
-    services
-        .system
-        .has_radar_data_sink
-        .store(true, std::sync::atomic::Ordering::Release);
-    true
-}
-
 #[inline]
 pub fn has_radar_data_sink() -> bool {
     crate::common::common_services::common_services()
@@ -185,32 +161,7 @@ impl RadarSystem {
     }
 }
 
-/// Helper for tests / callers that only have a color + priority.
-#[must_use]
-pub fn insert_spec_from_object(object: RadarObject) -> RadarObjectInsert {
-    let color = object.color;
-    RadarObjectInsert {
-        object,
-        is_disguiser: false,
-        disguised: false,
-        disguised_player_index: -1,
-        owner_player_index: 0,
-        local_player_index: 0,
-        owner_is_ally_of_local: true,
-        local_player_active: true,
-        contain_apparent_player_index: None,
-        contain_apparent_color: None,
-        indicator_color: color,
-        owner_player_color: color,
-        disguised_player_color: color,
-    }
-}
-
 impl RadarObject {
-    pub fn with_world_pos(mut self, pos: Coord3D) -> Self {
-        self.world_pos = pos;
-        self
-    }
 
     pub fn with_priority(mut self, priority: RadarPriorityType) -> Self {
         self.priority = priority;

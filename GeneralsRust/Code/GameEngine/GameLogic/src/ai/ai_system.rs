@@ -7,10 +7,7 @@ use std::sync::{Arc, RwLock};
 use game_engine::common::ini::{AIData as IniAIData, get_ai_data_store};
 
 use super::config::{self, AiData};
-use super::{
-    AiError, AiGroup, FormationId, NO_FORMATION_ID, ObjectId, Pathfinder, Real,
-    dual_world_registry_unavailable, elevated_eye, search_qualifiers, to_collide_coord,
-};
+use super::{AiError, AiGroup, FormationId, NO_FORMATION_ID, ObjectId, Pathfinder, Real, dual_world_registry_unavailable, search_qualifiers};
 use crate::common::{FROM_BOUNDING_SPHERE_2D, KindOf, ObjectStatusTypes, Relationship};
 use crate::helpers::ThePartitionManager;
 use crate::object::Object;
@@ -49,11 +46,6 @@ impl AI {
         let store = get_ai_data_store();
         let store = store.read().ok();
         self.init_with_authored_data(store.as_deref().and_then(|store| store.get_active()));
-    }
-
-    /// Install authored rules on this AI instance without discovering an active store.
-    pub fn init_from_authored_data(&mut self, data: &IniAIData) {
-        self.init_with_authored_data(Some(data));
     }
 
     pub(crate) fn init_with_authored_data(&mut self, data: Option<&IniAIData>) {
@@ -108,12 +100,6 @@ impl AI {
 
     pub fn get_ai_data(&self) -> &AiData {
         &self.ai_data
-    }
-
-    /// Mutate `ai_data`. Only tests and INI (re)load need this — gameplay
-    /// reads through the AI's shared lock, exactly like C++ `TheAI->getAiData()`.
-    pub fn update_ai_data(&mut self, f: impl FnOnce(&mut AiData)) {
-        f(&mut self.ai_data);
     }
 
     pub fn create_group(&mut self) -> Arc<RwLock<AiGroup>> {
@@ -196,43 +182,6 @@ impl AI {
         }
 
         Ok(closest_id)
-    }
-
-    pub fn find_closest_ally(
-        &self,
-        me: ObjectId,
-        range: Real,
-        qualifiers: u32,
-    ) -> Result<Option<ObjectId>, AiError> {
-        // Wave 263: empty dual-world → Ok(None).
-        if dual_world_registry_unavailable() {
-            return Ok(None);
-        }
-
-        self.find_closest_matching(me, range, |me_guard, target| {
-            if target.is_effectively_dead()
-                || me_guard.is_off_map() != target.is_off_map()
-                || !matches!(me_guard.relationship_to(target), Relationship::Allies)
-                || (target.is_kind_of(KindOf::Structure) && !target.is_able_to_attack())
-            {
-                return false;
-            }
-            if (qualifiers & search_qualifiers::CAN_SEE) != 0 {
-                let me_pos = *me_guard.get_position();
-                let target_pos = *target.get_position();
-                let me_eye = elevated_eye(me_guard, &me_pos);
-                let target_eye = elevated_eye(target, &target_pos);
-                if !crate::object::collide::partition_manager::PartitionManager::is_clear_line_of_sight_terrain(
-                    None,
-                    &to_collide_coord(&me_eye),
-                    None,
-                    &to_collide_coord(&target_eye),
-                ) {
-                    return false;
-                }
-            }
-            true
-        })
     }
 
     pub fn find_closest_repulsor(

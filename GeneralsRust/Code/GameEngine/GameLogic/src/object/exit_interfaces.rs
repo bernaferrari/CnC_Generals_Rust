@@ -53,43 +53,6 @@ impl ExitInterfaceHandle {
         }
     }
 
-    /// Existing production reservation adapter for a template name and optional
-    /// spawned ObjectID. Name/ID discovery is a separate legacy dependency;
-    /// the descriptor itself needs no lock. Borrowed-object callers use the
-    /// ordinary ExitInterface operation instead.
-    pub(crate) fn reserve_door_for_template(
-        &mut self,
-        spawner: Option<&str>,
-        spawn: Option<ObjectID>,
-    ) -> crate::modules::ExitDoorType {
-        if let Some(name) = spawner {
-            if crate::helpers::TheThingFactory::find_template(name).is_some_and(|template| {
-                template.is_kind_of(crate::common::KindOf::ProducedAtHelipad)
-            }) {
-                return crate::modules::ExitDoorType::None;
-            }
-        }
-        let spawn_obj = match spawn {
-            Some(id) => {
-                let Some(obj) = crate::helpers::TheGameLogic::find_object_by_id(id)
-                    .or_else(|| crate::object::registry::OBJECT_REGISTRY.get_object(id))
-                else {
-                    return crate::modules::ExitDoorType::NoneAvailable;
-                };
-                Some(obj)
-            }
-            None => None,
-        };
-        match spawn_obj.as_ref() {
-            Some(obj) => {
-                let Ok(spawn_guard) = obj.read() else {
-                    return crate::modules::ExitDoorType::NoneAvailable;
-                };
-                self.reserve_door_for_exit(None, Some(&*spawn_guard))
-            }
-            None => self.reserve_door_for_exit(None, None),
-        }
-    }
 }
 
 impl ExitInterface for ExitInterfaceHandle {

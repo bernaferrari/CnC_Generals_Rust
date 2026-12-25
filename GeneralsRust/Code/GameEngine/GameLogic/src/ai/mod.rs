@@ -29,7 +29,6 @@ pub type ObjectId = ObjectID;
 pub type PlayerId = u32;
 pub type FormationId = u32;
 pub type TeamName = String;
-pub type HackerAttackMode = u32;
 pub use game_engine::common::rts::ScienceType;
 
 pub mod integration;
@@ -40,15 +39,6 @@ pub(crate) mod target_acquisition;
 // Constants
 pub const MAX_AI_UPGRADES: usize = 20;
 pub const NO_FORMATION_ID: FormationId = 0xFFFFFFFF;
-
-pub(super) fn elevated_eye(obj: &Object, pos: &Coord3D) -> Coord3D {
-    let z = pos.z + obj.get_geometry_info().get_max_height_above_position();
-    Coord3D::new(pos.x, pos.y, z)
-}
-
-pub(super) fn to_collide_coord(pos: &Coord3D) -> crate::object::collide::Coord3D {
-    crate::object::collide::Coord3D::new(pos.x, pos.y, pos.z)
-}
 
 // Vision factor flags
 pub mod vision_factors {
@@ -66,8 +56,6 @@ pub mod search_qualifiers {
     pub const WITHIN_ATTACK_RANGE: u32 = 1 << 4;
     pub const UNFOGGED: u32 = 1 << 5;
 }
-
-pub use target_acquisition::resolve_attack_priority_info_for_object;
 
 // AI attitude behavior modifiers
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -91,20 +79,7 @@ pub enum MoodMatrixAction {
 
 /// Mood matrix bitflags (matches C++ MoodMatrixParameters).
 pub mod mood_matrix_parameters {
-    pub const CONTROLLER_PLAYER: u32 = 0x0000_0001;
-    pub const CONTROLLER_AI: u32 = 0x0000_0002;
 
-    pub const UNITTYPE_NON_TURRETED: u32 = 0x0000_0010;
-    pub const UNITTYPE_TURRETED: u32 = 0x0000_0020;
-    pub const UNITTYPE_AIR: u32 = 0x0000_0040;
-
-    pub const MOOD_SLEEP: u32 = 0x0000_0100;
-    pub const MOOD_PASSIVE: u32 = 0x0000_0200;
-    pub const MOOD_NORMAL: u32 = 0x0000_0400;
-    pub const MOOD_ALERT: u32 = 0x0000_0800;
-    pub const MOOD_AGGRESSIVE: u32 = 0x0000_1000;
-    pub const MOOD_BITMASK: u32 =
-        MOOD_SLEEP | MOOD_PASSIVE | MOOD_NORMAL | MOOD_ALERT | MOOD_AGGRESSIVE;
 }
 
 /// Mood matrix action adjustment flags (matches C++ MAA_Action_*).
@@ -310,7 +285,7 @@ pub use ai_system::AI;
 // Classic pathfinder facade
 mod pathfinder;
 pub use pathfinder::Pathfinder;
-pub(crate) use pathfinder::{object_footprint_positions, object_footprint_positions_with_height};
+pub(crate) use pathfinder::object_footprint_positions_with_height;
 
 pub trait PartitionFilter {
     fn allow(&self, obj: ObjectId) -> bool;

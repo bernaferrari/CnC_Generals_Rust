@@ -54,37 +54,6 @@ struct SuperweaponEntry {
 pub struct TheInGameUI;
 
 impl TheInGameUI {
-    /// Apply only the visual selection transition used by `InGameUI::selectDrawable`
-    /// / `deselectDrawable`: update the Drawable and the world-local selection-change
-    /// frame. Unlike the legacy compatibility methods below, this does not mutate a
-    /// player's logical selection. Replay playback uses this to mirror the observed
-    /// player's UI selection without making it the viewer's own selection.
-    pub(crate) fn set_drawable_visual_selected(
-        world: Option<&crate::system::engine_stores::WorldServices>,
-        drawable: &Arc<RwLock<crate::object::drawable::Drawable>>,
-        selected: bool,
-    ) {
-        let changed = if let Ok(mut guard) = drawable.write() {
-            if guard.is_selected() == selected {
-                false
-            } else {
-                guard.set_selected(selected);
-                if selected {
-                    // C++ Drawable::onSelected() calls flashAsSelected().
-                    guard.flash_as_selected();
-                }
-                true
-            }
-        } else {
-            false
-        };
-        if changed {
-            if let Some(w) = world {
-                let frame = TheGameLogic::get_frame();
-                w.in_game_ui().write().last_selection_frame = frame;
-            }
-        }
-    }
 
     /// Select drawable object.
     pub fn select_drawable(world: Option<&crate::system::engine_stores::WorldServices>, drawable: &Arc<RwLock<crate::object::drawable::Drawable>>) {
@@ -149,41 +118,6 @@ impl TheInGameUI {
         }
     }
 
-    /// Set displayed maximum warning.
-    pub fn set_displayed_max_warning(world: Option<&crate::system::engine_stores::WorldServices>, show: bool) {
-        if let Some(w) = world {
-            w.in_game_ui().write().displayed_max_warning = show;
-        }
-    }
-
-    pub fn add_world_animation(
-        world: Option<&crate::system::engine_stores::WorldServices>,
-        animation_name: &str,
-        position: &Coord3D,
-        fade_on_expire: bool,
-        duration_seconds: Real,
-        z_rise_per_second: Real,
-    ) {
-        if let Some(w) = world {
-            let created_frame = TheGameLogic::get_frame();
-            w.in_game_ui().write().world_animations.push(WorldAnimationEntry {
-                animation_name: animation_name.to_string(),
-                position: *position,
-                fade_on_expire,
-                duration_seconds,
-                z_rise_per_second,
-                created_frame,
-            });
-        }
-    }
-
-    pub fn take_world_animations(world: Option<&crate::system::engine_stores::WorldServices>) -> Vec<WorldAnimationEntry> {
-        if let Some(w) = world {
-            return std::mem::take(&mut w.in_game_ui().write().world_animations);
-        }
-        Vec::new()
-    }
-
     /// C++ `TheInGameUI->message` of `world`'s engine.
     pub fn display_message_in(world: &crate::system::engine_stores::WorldServices, message: &str) {
         world.in_game_ui().write().messages.push(message.to_string());
@@ -202,43 +136,6 @@ impl TheInGameUI {
     ) {
         if let Some(world) = world {
             Self::display_message_in(world, message);
-        }
-    }
-
-    /// C++ `TheInGameUI->addFloatingText` of `world`'s engine.
-    pub fn add_floating_text_in(
-        world: &crate::system::engine_stores::WorldServices,
-        text: &str,
-        position: &Coord3D,
-        color: crate::common::Color,
-    ) {
-        let created_frame = TheGameLogic::get_frame();
-        world.in_game_ui().write().floating_texts.push(FloatingTextEntry {
-            text: text.to_string(),
-            position: *position,
-            color,
-            created_frame,
-        });
-    }
-
-    /// `addFloatingText` of the engine that owns `object`.
-    pub fn add_floating_text_for(
-        object: &crate::object::Object,
-        text: &str,
-        position: &Coord3D,
-        color: crate::common::Color,
-    ) {
-        Self::add_floating_text_from(object.owning_world_services().as_ref(), text, position, color);
-    }
-
-    pub fn add_floating_text_from(
-        world: Option<&Arc<crate::system::engine_stores::WorldServices>>,
-        text: &str,
-        position: &Coord3D,
-        color: crate::common::Color,
-    ) {
-        if let Some(world) = world {
-            Self::add_floating_text_in(world, text, position, color);
         }
     }
 
@@ -379,31 +276,6 @@ impl TheInGameUI {
         Vec::new()
     }
 
-    /// C++ parity: InGameUI::clearPopupMessageData().
-    /// Sets a flag consumed by GameClient's popup handler.
-    pub fn request_popup_message_clear(world: Option<&crate::system::engine_stores::WorldServices>) {
-        if let Some(w) = world {
-            w.in_game_ui().write().popup_clear_requested = true;
-        }
-    }
-
-    /// Consume and return whether a popup clear was requested.
-    /// Called by GameClient's popup handler each frame.
-    pub fn consume_popup_clear_request(world: Option<&crate::system::engine_stores::WorldServices>) -> bool {
-        if let Some(w) = world {
-            return std::mem::take(&mut w.in_game_ui().write().popup_clear_requested);
-        }
-        false
-    }
-
-    /// C++ ScriptActions::doDisableInput / doEnableInput.
-    /// `true` = disable (teardown), `false` = enable (restore mouse).
-    pub fn request_cinematic_input_lock(world: Option<&crate::system::engine_stores::WorldServices>, disable: bool) {
-        if let Some(w) = world {
-            w.in_game_ui().write().cinematic_input_lock = Some(disable);
-        }
-    }
-
     /// Consume a pending cinematic input-lock request.
     pub fn take_cinematic_input_lock(world: Option<&crate::system::engine_stores::WorldServices>) -> Option<bool> {
         if let Some(w) = world {
@@ -512,20 +384,6 @@ impl TheRadar {
         // C++ Radar.cpp:1252 TheInGameUI->message of the victim's engine.
         TheInGameUI::display_message_for(target, "RADAR:Infiltration");
         Ok(())
-    }
-
-    /// Borrow-first ID variant.
-    pub fn try_infiltration_event_id(target_id: ObjectID) -> Result<(), GameError> {
-        // Wave 281: empty dual-world → Ok(()).
-        if dual_world_registry_unavailable() {
-            return Ok(());
-        }
-
-        crate::object::registry::OBJECT_REGISTRY
-            .with_object(target_id, |target| {
-                Self::try_infiltration_event_for_object(target)
-            })
-            .unwrap_or(Ok(()))
     }
 
     /// C++ `Radar::tryUnderAttackEvent` — ping + glow + per-kind UI/audio/EVA.
@@ -703,13 +561,6 @@ fn radar_eva_event(eva_name: &str) -> Option<EvaEvent> {
 
 /// C++ `TheTacticalView` camera constraint hook used by SWITCH_BORDER.
 pub struct TheTacticalView;
-
-impl TheTacticalView {
-    pub fn set_force_camera_constraint_recalc(hook: fn()) {
-        let world = crate::system::engine_stores::active_services();
-        let _ = world.client_visuals().recalc_camera_constraints.set(hook);
-    }
-}
 
 /// Terrain visual effects bridge (matching C++ TheTerrainVisual).
 pub struct TheTerrainVisual;
@@ -993,14 +844,6 @@ impl TheScriptEngine {
         });
     }
 
-    /// The driving GameLogic already owns the frame; do not discover and
-    /// lock an ambient GameLogic while that owner's destruction borrow is live.
-    pub(crate) fn notify_of_object_count_changed_at_frame(frame: u32) {
-        let _ = crate::scripting::engine::with_script_engine_mut(|engine| {
-            engine.set_frame_object_count_changed(frame);
-        });
-    }
-
     pub fn notify_of_completed_video(video_name: &str) {
         let _ = crate::scripting::engine::with_script_engine_mut(|engine| {
             engine.notify_of_completed_video(video_name);
@@ -1042,20 +885,8 @@ impl TheVictoryConditions {
         load_local_allied_victory()
     }
 
-    pub fn set_local_allied_defeat(defeat: Bool) {
-        store_local_allied_defeat(defeat);
-    }
-
-    pub fn set_single_alliance_remaining(remaining: Bool) {
-        store_single_alliance_remaining(remaining);
-    }
-
     pub fn is_single_alliance_remaining() -> Bool {
         load_single_alliance_remaining()
-    }
-
-    pub fn set_victory_flags_from_live(from_live: Bool) {
-        store_victory_flags_from_live(from_live);
     }
 
     pub fn set_local_player_defeated(defeated: Bool) {

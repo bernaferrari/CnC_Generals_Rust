@@ -99,43 +99,6 @@ pub trait DestroyModuleInterface: Send + Sync {
 
 pub use game_engine::common::thing::module::{DockUpdateInterface, SupplyTruckDockControl};
 
-/// Adapter from the gameplay supply-truck interface to the narrow dock-control
-/// capability. It exists only at GameLogic call/implementation edges; stored
-/// modules never expose the AI runtime across the Common seam.
-pub struct SupplyTruckAiDockControlAdapter<'a> {
-    truck: &'a mut dyn crate::modules::SupplyTruckAIInterface,
-}
-
-impl<'a> SupplyTruckAiDockControlAdapter<'a> {
-    pub fn new(truck: &'a mut dyn crate::modules::SupplyTruckAIInterface) -> Self {
-        Self { truck }
-    }
-}
-
-pub(crate) struct NoSupplyTruckDockControl;
-
-impl SupplyTruckDockControl for NoSupplyTruckDockControl {
-    fn lose_one_box(&mut self) -> bool { false }
-
-    fn gain_one_box(&mut self, _remaining_stock: i32) -> bool { false }
-
-    fn upgraded_supply_boost(&self) -> u32 { 0 }
-}
-
-impl SupplyTruckDockControl for SupplyTruckAiDockControlAdapter<'_> {
-    fn lose_one_box(&mut self) -> bool {
-        self.truck.lose_one_box()
-    }
-
-    fn gain_one_box(&mut self, remaining_stock: i32) -> bool {
-        self.truck.gain_one_box(remaining_stock)
-    }
-
-    fn upgraded_supply_boost(&self) -> u32 {
-        self.truck.get_upgraded_supply_boost()
-    }
-}
-
 /// Production update interface for building units
 pub trait ProductionUpdateInterface: Send + Sync {
     /// Check if can produce a specific unit/upgrade

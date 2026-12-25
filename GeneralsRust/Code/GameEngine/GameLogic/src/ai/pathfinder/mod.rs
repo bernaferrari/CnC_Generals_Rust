@@ -4,7 +4,7 @@ mod occupancy;
 mod queries;
 mod routing;
 
-pub(crate) use occupancy::{object_footprint_positions, object_footprint_positions_with_height};
+pub(crate) use occupancy::object_footprint_positions_with_height;
 
 use std::sync::{Arc, RwLock};
 
@@ -44,20 +44,6 @@ impl Pathfinder {
 
     pub fn rebuild_from_terrain(&mut self, _terrain: &TerrainLogic) {}
 
-    pub(crate) fn rebuild_from_terrain_after_load<'a>(
-        &mut self,
-        _terrain: &TerrainLogic,
-        _objects: impl Iterator<Item = &'a Arc<RwLock<Object>>>,
-        _lookup: impl FnMut(
-            ObjectID,
-        ) -> Result<
-            Option<crate::path::pathfind_layer_classify::WallFootprint>,
-            String,
-        >,
-    ) -> Result<(), String> {
-        Ok(())
-    }
-
     pub(crate) fn add_terrain_bridge(
         &mut self,
         _bridge: &crate::terrain::Bridge,
@@ -81,31 +67,6 @@ impl Pathfinder {
         crate::path::PathfindLayerEnum::Invalid
     }
 
-    pub fn add_bridge_ex(
-        &mut self,
-        _bounds: (pathfind_complete::GridCoord, pathfind_complete::GridCoord),
-        _bridge_object_id: ObjectID,
-        _start_cell: pathfind_complete::GridCoord,
-        _end_cell: pathfind_complete::GridCoord,
-    ) -> crate::path::PathfindLayerEnum {
-        crate::path::PathfindLayerEnum::Invalid
-    }
-
-    pub fn change_bridge_state(
-        &mut self,
-        _layer: crate::path::PathfindLayerEnum,
-        _repaired: bool,
-    ) {
-    }
-
-    pub fn bridge_is_destroyed(&self, _layer: crate::path::PathfindLayerEnum) -> Option<bool> {
-        None
-    }
-
-    pub(crate) fn pathfinding_system_mut(&mut self) -> &mut pathfind_complete::PathfindingSystem {
-        &mut self.inner
-    }
-
     pub(crate) fn pathfinding_system(&self) -> &pathfind_complete::PathfindingSystem {
         &self.inner
     }
@@ -122,27 +83,7 @@ impl Pathfinder {
 
     pub fn remove_wall_piece(&mut self, _wall_piece_id: ObjectID) {}
 
-    pub(crate) fn reclassify_allocated_wall_with_lookup(
-        &mut self,
-        _lookup: impl FnMut(
-            ObjectID,
-        ) -> Result<
-            Option<crate::path::pathfind_layer_classify::WallFootprint>,
-            String,
-        >,
-    ) -> Result<(), String> {
-        Ok(())
-    }
-
-    pub fn clean_open_and_closed_lists(&mut self) {}
-
-    pub fn crc_pathfinder(&self, _crc: &mut game_engine::common::crc::WordCrc) {}
-
-    pub fn force_map_recalculation(&mut self) {}
-
     pub fn set_debug_path_position(&mut self, _position: Coord3D) {}
-
-    pub fn set_debug_path(&mut self, _path: Option<pathfind_complete::PathResult>) {}
 
     pub fn is_map_ready(&self) -> bool {
         false

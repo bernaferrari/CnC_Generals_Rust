@@ -29,14 +29,7 @@ mod entity;
 pub use entity::Object;
 mod motion_helpers;
 pub(crate) use motion_helpers::actual_speed_is_zero;
-pub use motion_helpers::{
-    BOUNCE_NORMAL_MASS, BOUNCE_NORMAL_VEL_Z, BOUNCE_SOUND_DEFAULT,
-    DEFAULT_AERO_FRICTION_RESIDUAL, DEFAULT_FORWARD_FRICTION_RESIDUAL,
-    DEFAULT_LATERAL_FRICTION_RESIDUAL, DEFAULT_Z_FRICTION_RESIDUAL, MAX_FRICTION_RESIDUAL,
-    MIN_AERO_FRICTION_RESIDUAL, MIN_NON_AERO_FRICTION_RESIDUAL, MIN_RECOMPUTE_TIME_RESIDUAL,
-    MOTIVE_FRAMES_RESIDUAL, VERY_SMALL_VEL, bounce_mulaw, bounce_normalize_to_range,
-    bounce_sound_volume_residual, calc_slow_down_dist, is_same_position_residual,
-};
+pub use motion_helpers::{BOUNCE_NORMAL_MASS, BOUNCE_NORMAL_VEL_Z, BOUNCE_SOUND_DEFAULT, DEFAULT_FORWARD_FRICTION_RESIDUAL, DEFAULT_LATERAL_FRICTION_RESIDUAL, DEFAULT_Z_FRICTION_RESIDUAL, MIN_NON_AERO_FRICTION_RESIDUAL, MIN_RECOMPUTE_TIME_RESIDUAL, MOTIVE_FRAMES_RESIDUAL, VERY_SMALL_VEL, bounce_mulaw, bounce_normalize_to_range, bounce_sound_volume_residual, calc_slow_down_dist, is_same_position_residual};
 mod types;
 pub(crate) use types::{GaitSample, PendingWeaponFireCommit};
 pub use types::{

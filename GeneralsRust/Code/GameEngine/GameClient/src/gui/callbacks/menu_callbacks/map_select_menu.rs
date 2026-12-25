@@ -568,22 +568,6 @@ pub enum ResidualMapSelectMenuAction {
     DifficultyHard = 10,
 }
 
-pub fn residual_map_select_menu_last_action(
-    effects: &mut WindowEventEffects<'_>,
-) -> ResidualMapSelectMenuAction {
-    effects.with_map_select_menu(|menu, _effects| menu.residual_action)
-}
-
-pub fn residual_map_select_menu_difficulty(effects: &mut WindowEventEffects<'_>) -> i32 {
-    effects.with_map_select_menu(|menu, _effects| menu.difficulty)
-}
-
-pub fn residual_map_select_menu_selected_map(
-    effects: &mut WindowEventEffects<'_>,
-) -> Option<String> {
-    effects.with_map_select_menu(|menu, _effects| menu.selected_map.clone())
-}
-
 pub(super) fn ensure_map_select_control_ids(menu: &mut MapSelectMenu) {
     if menu.parent_id == 0 {
         menu.parent_id =

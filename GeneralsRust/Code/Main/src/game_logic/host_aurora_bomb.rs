@@ -75,7 +75,6 @@ pub const AURORA_FUEL_AIR_FLAME_RADIUS: f32 = 100.0;
 #[cfg(test)]
 pub const AURORA_BOMB_ATTACK_RANGE: f32 = 300.0;
 
-
 /// Retail AuroraBombWeapon ClipSize residual.
 #[cfg(test)]
 pub const AURORA_BOMB_CLIP_SIZE: u32 = 1;
@@ -99,7 +98,6 @@ pub const SUPW_FUEL_BOMB_DETONATION_WEAPON: &str = "SupW_FuelBombDetonationWeapo
 /// Retail AirF detonation weapon name residual.
 pub const AIRF_AURORA_BOMB_DETONATION_WEAPON: &str = "AirF_AuroraBombDetonationWeapon";
 
-
 /// Retail AuroraBomb projectile MaxHealth residual.
 pub const AURORA_BOMB_PROJECTILE_MAX_HEALTH: f32 = 100.0;
 /// Retail AuroraBombLocomotor Speed residual.
@@ -108,7 +106,6 @@ pub const AURORA_BOMB_LOCO_SPEED: f32 = 480.0;
 pub const AURORA_BOMB_HEIGHT_DIE_TARGET: f32 = 5.0;
 /// Retail AuroraBombLocomotor MinSpeed residual.
 pub const AURORA_BOMB_LOCO_MIN_SPEED: f32 = 240.0;
-
 
 /// ReturnToBaseIdleTime 10000ms → 300 frames @ 30 FPS.
 pub const AURORA_JET_RETURN_TO_BASE_IDLE_FRAMES: u32 = 300;

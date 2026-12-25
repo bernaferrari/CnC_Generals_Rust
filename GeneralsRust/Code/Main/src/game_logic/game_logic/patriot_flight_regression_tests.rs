@@ -472,7 +472,6 @@ fn unlimited_attack_schedules_distinct_missiles_during_flight() {
     assert!(ids.len() > 1, "an unlimited attack continues firing separate missiles");
 }
 
-
 #[test]
 fn retail_patriot_continues_in_flight_after_encoded_world_save() {
     let (mut original, source, target) = world();

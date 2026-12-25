@@ -31,8 +31,6 @@ use serde::{Deserialize, Serialize};
 pub const SCUD_GUN_EXPLOSIVE: &str = "SCUDLauncherGunExplosive";
 /// Retail secondary toxin weapon.
 pub const SCUD_GUN_TOXIN: &str = "SCUDLauncherGunToxin";
-/// Retail secondary after Anthrax Beta.
-pub const SCUD_GUN_ANTHRAX: &str = "SCUDLauncherGunAnthrax";
 /// Retail Upgrade_GLAAnthraxBeta.
 pub const UPGRADE_GLA_ANTHRAX_BETA: &str = "Upgrade_GLAAnthraxBeta";
 /// Retail Chem_Upgrade_GLAAnthraxGamma.

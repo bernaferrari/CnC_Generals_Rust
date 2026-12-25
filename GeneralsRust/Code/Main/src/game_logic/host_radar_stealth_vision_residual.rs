@@ -36,17 +36,10 @@ pub const RADAR_AUDIO_STRUCTURE_UNDER_ATTACK: &str = "RadarNotifyStructureUnderA
 /// C++ MiscAudio m_radarHarvesterUnderAttackSound (MiscAudio.ini:4).
 pub const RADAR_AUDIO_HARVESTER_UNDER_ATTACK: &str = "RadarNotifyHarvesterUnderAttack";
 
-pub const RADAR_STEALTH_VISION_LOGIC_FPS: f32 = 30.0;
-
 /// Convert msec residual → logic frames @ 30 FPS (exact for multiples of 100/1000).
 #[inline]
 pub fn residual_ms_to_frames(ms: u32) -> u32 {
     crate::game_logic::host_types::host_ms_to_frames_round_mul(ms)
-}
-
-/// Lookup residual name index (exact match).
-pub fn residual_name_index(table: &[&str], name: &str) -> Option<usize> {
-    table.iter().position(|&n| n == name)
 }
 
 // ---------------------------------------------------------------------------
@@ -54,7 +47,6 @@ pub fn residual_name_index(table: &[&str], name: &str) -> Option<usize> {
 
 /// C++ `createEvent` default `secondsToLive` residual.
 pub const RADAR_EVENT_DEFAULT_SECONDS_TO_LIVE_RESIDUAL: f32 = 4.0;
-
 
 // ---------------------------------------------------------------------------
 // 2. Spotter residual peels (stealth discovery feedback path)
@@ -85,7 +77,6 @@ pub fn spotter_mark_detected_garrison_rider_frames_residual(update_rate_frames: 
     update_rate_frames.saturating_add(2)
 }
 
-
 /// C++ mine / demo-trap StealthDelay residual (immediate cloak).
 #[cfg(test)]
 pub const MINE_STEALTH_DELAY_FRAMES_RESIDUAL: u32 = 0;
@@ -105,7 +96,6 @@ pub fn is_mine_stealth_kind_residual(
 // ---------------------------------------------------------------------------
 // 3. Stealth residual deepen (StealthUpdate ctor + level bits + samples)
 // ---------------------------------------------------------------------------
-
 
 // ---------------------------------------------------------------------------
 // 4. Detector residual deepen (StealthDetectorUpdate defaults + samples)
@@ -360,7 +350,6 @@ pub fn kind_of_set_cpp_mask(kinds: &crate::game_logic::KindOfSet) -> u128 {
 pub const VISION_GUARD_OUTER_MODIFIER_AI_RESIDUAL: f32 = 1.333;
 /// Retail AIData.ini GuardChaseUnitsDuration residual (4s × 30 fps).
 pub const GUARD_CHASE_UNIT_FRAMES_RESIDUAL: u32 = 120;
-
 
 #[cfg(test)]
 mod tests {

@@ -157,7 +157,6 @@ fn receiving_expiration_retires_actual_cu_before_next_installed_cu_callback() {
     assert_eq!(lives(&mut client, next), [1]);
 }
 
-
 #[derive(Debug)]
 struct ConditionProbe(Arc<AtomicU32>);
 impl ClientDrawModule for ConditionProbe {

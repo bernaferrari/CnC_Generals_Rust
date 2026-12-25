@@ -44,7 +44,6 @@ use parking_lot::RwLock as ParkingRwLock;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::{Arc, Mutex, RwLock};
 
-
 /// GameEngine client overlay / init callbacks.
 ///
 /// Stored as `Arc` so callers clone the handle and drop the lock before
@@ -238,7 +237,6 @@ impl SystemStores {
             thing_bridge: Arc::new(ThingBridgeSlots::default()),
         }
     }
-
 
 }
 

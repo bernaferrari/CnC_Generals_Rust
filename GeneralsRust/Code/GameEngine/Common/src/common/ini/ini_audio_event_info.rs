@@ -663,24 +663,6 @@ impl AudioEventInfo {
         self.control.loop_audio || self.loop_count != 1
     }
 
-    /// Get random pitch shift value
-    pub fn get_random_pitch_shift(&self, audio_random: &mut crate::common::random_value::RandomState) -> f32 {
-        if self.pitch_shift_min == self.pitch_shift_max {
-            self.pitch_shift_min
-        } else {
-            audio_random.next_real(self.pitch_shift_min, self.pitch_shift_max)
-        }
-    }
-
-    /// Get random delay value
-    pub fn get_random_delay(&self, audio_random: &mut crate::common::random_value::RandomState) -> i32 {
-        if self.delay_min == self.delay_max {
-            self.delay_min
-        } else {
-            audio_random.next_int(self.delay_min, self.delay_max)
-        }
-    }
-
     fn to_engine_info(&self) -> EngineAudioEventInfo {
         EngineAudioEventInfo {
             sound_type: map_audio_type(self.sound_type),

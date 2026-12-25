@@ -867,30 +867,6 @@ impl ClientControlBarRosterPort {
         })
     }
 
-    /// Pause/resume the first production interface on exactly this world's object.
-    pub fn control_bar_set_production_paused(&self, id: ObjectID, paused: bool) -> bool {
-        self.stores
-            .object_registry()
-            .with_object(id, |object| {
-                for mut module in object.get_behavior_modules() {
-                    let Ok(mut guard) = module.access() else {
-                        continue;
-                    };
-                    let Some(production) = guard.get_production_update_interface() else {
-                        continue;
-                    };
-                    if paused {
-                        production.pause_production();
-                    } else {
-                        production.resume_production();
-                    }
-                    return true;
-                }
-                false
-            })
-            .unwrap_or(false)
-    }
-
     /// Cancel one production queue index on exactly this world's object.
     pub fn control_bar_cancel_production(&self, id: ObjectID, production_id: UnsignedInt) -> bool {
         self.stores
@@ -929,7 +905,6 @@ impl ClientControlBarRosterPort {
         template.friend_set_upgrade_mask(crate::upgrade::UpgradeMask::from_bits_retain(input.mask_bits));
         template
     }
-
 
     fn control_bar_resolved_upgrade_template(
         &self,
@@ -1116,7 +1091,6 @@ impl ClientControlBarRosterPort {
             .map(|hack| hack.is_hacking_packing_or_unpacking())
             .unwrap_or(false)
     }
-
 
     fn control_bar_dozer_ai_present(object: &crate::object::Object) -> bool {
         let Some(ai) = object.get_ai_update_interface() else {

@@ -531,112 +531,9 @@ impl ParticleBuffer {
         self.is_emitter_dead = true;
     }
 
-    /// Reset colors property
-    pub fn reset_colors(&mut self, new_colors: ParticleColorProperty) {
-        self.color_property = new_colors;
-    }
-
-    /// Reset opacity property
-    pub fn reset_opacity(&mut self, new_opacity: ParticleOpacityProperty) {
-        self.opacity_property = new_opacity;
-    }
-
-    /// Reset size property
-    pub fn reset_sizes(&mut self, new_sizes: ParticleSizeProperty) {
-        self.size_property = new_sizes;
-    }
-
-    /// Reset rotation property
-    pub fn reset_rotations(
-        &mut self,
-        mut new_rotations: ParticleRotationProperty,
-        orient_random: f32,
-    ) {
-        new_rotations.set_orient_random(orient_random);
-        self.rotation_property = new_rotations;
-    }
-
-    /// Reset frame property
-    pub fn reset_frames(&mut self, new_frames: ParticleFrameProperty) {
-        self.frame_property = new_frames;
-    }
-
-    /// Reset blur time property
-    pub fn reset_blur_times(&mut self, new_blur_times: ParticleBlurTimeProperty) {
-        self.blur_time_property = new_blur_times;
-    }
-
-    /// Set acceleration
-    pub fn set_acceleration(&mut self, acceleration: Vec3) {
-        self.acceleration = acceleration;
-    }
-
     /// Get acceleration
     pub fn get_acceleration(&self) -> Vec3 {
         self.acceleration
-    }
-
-    /// Get lifetime in seconds
-    pub fn get_lifetime(&self) -> f32 {
-        self.max_age_ms as f32 / 1000.0
-    }
-
-    /// Get future start time in seconds
-    pub fn get_future_start_time(&self) -> f32 {
-        self.future_start_time_ms as f32 / 1000.0
-    }
-
-    /// Get start color
-    pub fn get_start_color(&self) -> Vec3 {
-        self.color_property.sample(0.0, &Vec3::ZERO)
-    }
-
-    /// Get start opacity
-    pub fn get_start_opacity(&self) -> f32 {
-        self.opacity_property.sample(0.0, &0.0_f32)
-    }
-
-    /// Get end color
-    pub fn get_end_color(&self) -> Vec3 {
-        if self.color_property.num_keyframes > 1 {
-            self.color_property
-                .values
-                .as_ref()
-                .and_then(|values| values.last())
-                .copied()
-                .unwrap_or(self.color_property.start)
-        } else {
-            self.color_property.start
-        }
-    }
-
-    /// Get end opacity
-    pub fn get_end_opacity(&self) -> f32 {
-        if self.opacity_property.num_keyframes > 1 {
-            self.opacity_property
-                .values
-                .as_ref()
-                .and_then(|values| values.last())
-                .copied()
-                .unwrap_or(self.opacity_property.start)
-        } else {
-            self.opacity_property.start
-        }
-    }
-
-    /// Get particle size
-    pub fn get_particle_size(&self) -> f32 {
-        self.size_property.sample(0.0, &0.0_f32)
-    }
-
-    /// Get render mode
-    pub fn get_render_mode(&self) -> RenderMode {
-        self.render_mode
-    }
-
-    /// Get frame mode
-    pub fn get_frame_mode(&self) -> FrameMode {
-        self.frame_mode
     }
 
     fn max_frame_index(frame_mode: FrameMode) -> u8 {
@@ -661,16 +558,6 @@ impl ParticleBuffer {
     fn clamp_orientation_value(value: f32) -> u8 {
         let wrapped = (value * 256.0).rem_euclid(256.0);
         wrapped.round() as u8
-    }
-
-    /// Set LOD bias
-    pub fn set_lod_bias(&mut self, bias: f32) {
-        self.lod_bias = bias.max(0.0);
-    }
-
-    /// Get LOD bias
-    pub fn get_lod_bias(&self) -> f32 {
-        self.lod_bias
     }
 
     /// Render the particle buffer
@@ -918,92 +805,9 @@ impl ParticleBuffer {
         (min, max)
     }
 
-    /// Sort particles by depth for proper alpha blending
-    pub fn sort_particles_by_depth(&mut self, camera_position: Vec3) {
-        if self.active_count <= 1 {
-            return;
-        }
-
-        // Calculate distances from camera
-        let mut indices: Vec<usize> = (0..self.active_count).collect();
-
-        indices.sort_by(|&a, &b| {
-            let dist_a = (self.particles[a].position - camera_position).length_squared();
-            let dist_b = (self.particles[b].position - camera_position).length_squared();
-            dist_b
-                .partial_cmp(&dist_a)
-                .unwrap_or(std::cmp::Ordering::Equal)
-        });
-
-        // Reorder particles based on sorted indices
-        let mut sorted_particles = vec![Particle::default(); self.active_count];
-        for (new_index, &old_index) in indices.iter().enumerate() {
-            sorted_particles[new_index] = self.particles[old_index].clone();
-        }
-
-        for (i, particle) in sorted_particles.into_iter().enumerate() {
-            self.particles[i] = particle;
-        }
-    }
-
-    /// Enable/disable soft particles (depth-based fade)
-    pub fn set_soft_particles(&mut self, enabled: bool, fade_distance: f32) {
-        self.soft_particles_enabled = enabled;
-        self.soft_particles_fade_distance = fade_distance;
-    }
-
     // ============================================================================
     // Ping-Pong Position Buffers (for collision detection and effects)
     // ============================================================================
-
-    /// Enable/disable ping-pong position buffers
-    /// When enabled, particles track both current and previous positions
-    /// This is useful for collision detection and motion blur effects
-    pub fn set_ping_pong_enabled(&mut self, enabled: bool) {
-        self.ping_pong_enabled = enabled;
-        if enabled {
-            // Initialize previous positions with current positions
-            for i in 0..self.active_count {
-                self.particles[i].previous_position = self.particles[i].position;
-            }
-        }
-    }
-
-    /// Check if ping-pong buffers are enabled
-    pub fn is_ping_pong_enabled(&self) -> bool {
-        self.ping_pong_enabled
-    }
-
-    /// Get current position buffer index (0 or 1)
-    pub fn get_current_position_buffer(&self) -> usize {
-        self.current_position_buffer
-    }
-
-    /// Swap position buffers (advance to next frame)
-    pub fn swap_position_buffers(&mut self) {
-        if self.ping_pong_enabled {
-            self.current_position_buffer = 1 - self.current_position_buffer;
-        }
-    }
-
-    /// Get particle's previous position (for collision/trail effects)
-    pub fn get_particle_previous_position(&self, index: usize) -> Option<Vec3> {
-        if self.ping_pong_enabled && index < self.active_count {
-            Some(self.particles[index].previous_position)
-        } else {
-            None
-        }
-    }
-
-    /// Get motion vector for a particle (current - previous position)
-    pub fn get_particle_motion_vector(&self, index: usize) -> Option<Vec3> {
-        if self.ping_pong_enabled && index < self.active_count {
-            let particle = &self.particles[index];
-            Some(particle.position - particle.previous_position)
-        } else {
-            None
-        }
-    }
 
     // ============================================================================
     // LOD (Level of Detail) System
@@ -1148,12 +952,6 @@ impl ParticleBuffer {
         self.value[index]
     }
 
-    /// Get value after incrementing LOD
-    pub fn get_post_increment_value(&self) -> f32 {
-        let index = self.lod_count.saturating_sub(self.decimation_threshold);
-        self.value[index]
-    }
-
     /// Set LOD level (0 = lowest quality, lod_count-1 = highest quality)
     pub fn set_lod_level(&mut self, lod: usize) {
         let lod = lod.min(self.lod_count);
@@ -1168,30 +966,6 @@ impl ParticleBuffer {
     /// Get total LOD count
     pub fn get_lod_count(&self) -> usize {
         self.lod_count
-    }
-
-    /// Set global LOD max screen size for a specific level
-    pub fn set_lod_max_screen_size(
-        runtime: &crate::process_state::ParticlesState,
-        lod_level: usize,
-        max_screen_size: f32,
-    ) {
-        if lod_level < 17 {
-            let mut sizes = lock_or_recover(&runtime.lod_max_screen_sizes);
-            sizes[lod_level] = max_screen_size;
-        }
-    }
-
-    /// Get global LOD max screen size for a specific level
-    pub fn get_lod_max_screen_size(
-        runtime: &crate::process_state::ParticlesState,
-        lod_level: usize,
-    ) -> f32 {
-        if lod_level < 17 {
-            lock_or_recover(&runtime.lod_max_screen_sizes)[lod_level]
-        } else {
-            NO_MAX_SCREEN_SIZE
-        }
     }
 
     /// Check if particle should be rendered based on LOD decimation
@@ -1215,41 +989,6 @@ impl ParticleBuffer {
         active_indices
     }
 
-    /// Update GPU instancing data for large particle counts
-    pub fn update_instance_data(&mut self, device: &wgpu::Device, queue: &wgpu::Queue) {
-        if self.active_count == 0 {
-            return;
-        }
-
-        // Prepare instance data for GPU
-        let mut instance_data = Vec::with_capacity(self.active_count);
-
-        for i in 0..self.active_count {
-            let particle = &self.particles[i];
-
-            // Pack instance data: position, color, size, rotation, frame
-            instance_data.push(ParticleInstanceData {
-                position: [
-                    particle.position.x,
-                    particle.position.y,
-                    particle.position.z,
-                    particle.size,
-                ],
-                color: [
-                    particle.color.x,
-                    particle.color.y,
-                    particle.color.z,
-                    particle.alpha,
-                ],
-                rotation_frame: [particle.rotation, particle.frame, 0.0, 0.0],
-            });
-        }
-
-        // Update instance buffer
-        if let Some(ref mut point_group) = self.point_group {
-            point_group.update_instance_buffer(device, queue, &instance_data);
-        }
-    }
 }
 
 fn default_additive_line_group_tail_diffuse() -> Vec4 {

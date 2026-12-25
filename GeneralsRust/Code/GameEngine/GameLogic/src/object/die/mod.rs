@@ -229,12 +229,6 @@ impl DieModuleWrapper {
         }
     }
 
-    pub(crate) fn owned_instant_death(
-        &mut self,
-    ) -> Option<&mut crate::object::behavior::instant_death_behavior::InstantDeathBehavior> {
-        self.die_module.as_mut().as_any_mut().downcast_mut()
-    }
-
     pub(crate) fn destroy_die_applicable(
         &self,
         _owner: &Object,

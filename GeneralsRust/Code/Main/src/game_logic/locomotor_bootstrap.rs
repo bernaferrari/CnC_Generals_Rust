@@ -1294,7 +1294,6 @@ fn seed_aurora_flight_locomotors(store: &mut LocomotorStore) -> usize {
     added
 }
 
-
 fn seed_exact_spy_drone_locomotor(store: &mut LocomotorStore) -> usize {
     if store.find_template(SPY_DRONE_LOCOMOTOR).is_some() {
         return 0;
@@ -1617,7 +1616,6 @@ mod tests {
         assert_eq!(object.wander_offset_increasing, expected_increasing);
         assert_eq!(stream.seed_words(), expected_words);
     }
-
 
     #[test]
     fn authored_wander_width_preserves_cpp_zero_default_and_explicit_value() {

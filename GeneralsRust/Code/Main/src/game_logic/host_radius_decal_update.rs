@@ -45,8 +45,6 @@ impl crate::game_logic::GameLogic {
     }
 }
 
-pub const RADIUS_DECAL_LOGIC_FPS: f32 = 30.0;
-
 /// Retail SCUD storm OCL delivery decal radius.
 pub const SCUD_STORM_DELIVERY_DECAL_RADIUS: f32 = 200.0;
 /// Retail nuclear missile DeliveryDecalRadius residual.

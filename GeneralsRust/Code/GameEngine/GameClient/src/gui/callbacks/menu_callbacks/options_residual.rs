@@ -21,10 +21,6 @@ pub fn residual_options_menu_last_action(
     effects.with_options_menu(|menu, _effects| menu.residual_action)
 }
 
-pub fn residual_options_menu_is_bound(effects: &mut WindowEventEffects<'_>) -> bool {
-    effects.with_options_menu(|menu, _effects| menu.initialized)
-}
-
 /// In-game / host snapshot applied through C++ `saveOptions` (OptionsMenu.cpp:1047-1264).
 #[derive(Debug, Clone)]
 pub struct HostOptionsApply {
@@ -92,15 +88,6 @@ pub fn apply_options_from_host(
         menu.pending_host_apply = Some(apply);
     });
     apply_options_menu_like_cpp(effects)
-}
-
-/// Actual host Options Apply; the same kernel mutates this application's store.
-pub fn apply_options_from_host_with_preferences(
-    apply: HostOptionsApply,
-    preferences: &mut UserPreferences,
-    effects: &mut WindowEventEffects<'_>,
-) -> bool {
-    apply_options_from_host_with_preferences_and_terrain(apply, preferences, None, effects)
 }
 
 /// Receiving fallback UI operation; applies synchronously through the same kernel.

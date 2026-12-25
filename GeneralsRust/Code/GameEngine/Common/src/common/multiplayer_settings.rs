@@ -118,10 +118,6 @@ impl MultiplayerSettings {
         Self::default()
     }
 
-    pub fn set_max_players(&mut self, max_players: u32) {
-        self.max_players = max_players;
-    }
-
     pub fn set_password(&mut self, password: Option<String>) {
         self.password = password;
     }
@@ -167,11 +163,6 @@ impl MultiplayerSettings {
         let index = self.colors.len();
         self.colors.push(MultiplayerColorDefinition::default());
         &mut self.colors[index]
-    }
-
-    /// Matches C++ MultiplayerSettings::addColor (append a prepared definition).
-    pub fn add_color(&mut self, def: MultiplayerColorDefinition) {
-        self.colors.push(def);
     }
 
     /// C++ MultiplayerSettings::addStartingMoneyChoice. A second default still

@@ -78,97 +78,6 @@ impl WindowManager {
         self.root_windows.len()
     }
 
-    pub fn debug_collect_window_texts_by_prefix(
-        &self,
-        prefix: &str,
-    ) -> Vec<(String, String, String, bool, Option<String>)> {
-        fn collect(
-            out: &mut Vec<(String, String, String, bool, Option<String>)>,
-            prefix: &str,
-            window: &Rc<RefCell<GameWindow>>,
-        ) {
-            let guard = window.borrow();
-            if guard.get_name().starts_with(prefix) {
-                let parent_name = guard
-                    .get_parent()
-                    .map(|parent| parent.borrow().get_name().to_string());
-                out.push((
-                    guard.get_name().to_string(),
-                    guard.get_text().to_string(),
-                    guard.get_text_label().to_string(),
-                    guard.is_hidden(),
-                    parent_name,
-                ));
-            }
-            let children = guard.children().to_vec();
-            drop(guard);
-            for child in &children {
-                collect(out, prefix, child);
-            }
-        }
-
-        let mut out = Vec::new();
-        for root in &self.root_windows {
-            collect(&mut out, prefix, root);
-        }
-        out
-    }
-
-    pub fn debug_collect_window_draws_by_prefix(
-        &self,
-        prefix: &str,
-    ) -> Vec<(
-        String,
-        bool,
-        (i32, i32),
-        (i32, i32),
-        Option<String>,
-        Option<String>,
-    )> {
-        fn collect(
-            out: &mut Vec<(
-                String,
-                bool,
-                (i32, i32),
-                (i32, i32),
-                Option<String>,
-                Option<String>,
-            )>,
-            prefix: &str,
-            window: &Rc<RefCell<GameWindow>>,
-        ) {
-            let guard = window.borrow();
-            if guard.get_name().starts_with(prefix) {
-                let parent_name = guard
-                    .get_parent()
-                    .map(|parent| parent.borrow().get_name().to_string());
-                let image = guard
-                    .get_enabled_draw_data(0)
-                    .and_then(|entry| entry.image)
-                    .map(|image| image.name);
-                out.push((
-                    guard.get_name().to_string(),
-                    guard.is_hidden(),
-                    guard.get_screen_position(),
-                    guard.get_size(),
-                    parent_name,
-                    image,
-                ));
-            }
-            let children = guard.children().to_vec();
-            drop(guard);
-            for child in &children {
-                collect(out, prefix, child);
-            }
-        }
-
-        let mut out = Vec::new();
-        for root in &self.root_windows {
-            collect(&mut out, prefix, root);
-        }
-        out
-    }
-
     pub fn find_window_by_name(&self, name: &str) -> Option<Rc<RefCell<GameWindow>>> {
         self.find_window_by_name_with_selected(name, None)
     }
@@ -424,31 +333,6 @@ impl WindowManager {
         }
     }
 
-    /// Check if window and all parents are enabled
-    pub fn is_window_enabled(&self, window: &Rc<RefCell<GameWindow>>) -> bool {
-        let mut current = Some(window.clone());
-        while let Some(win) = current {
-            let win_borrow = win.borrow();
-            if !win_borrow.is_enabled() {
-                return false;
-            }
-            current = win_borrow.get_parent();
-        }
-        true
-    }
-
-    /// Check if window or any parent is hidden
-    pub fn is_window_hidden(&self, window: &Rc<RefCell<GameWindow>>) -> bool {
-        let mut current = Some(window.clone());
-        while let Some(win) = current {
-            let win_borrow = win.borrow();
-            if win_borrow.is_hidden() {
-                return true;
-            }
-            current = win_borrow.get_parent();
-        }
-        false
-    }
 }
 
 #[cfg(test)]

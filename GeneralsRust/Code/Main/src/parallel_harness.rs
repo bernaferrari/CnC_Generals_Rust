@@ -669,33 +669,6 @@ impl HeadlessSkirmish {
         hash
     }
 
-    /// Dozer approach inputs: position, the build task's ACTION dock point
-    /// (C++ `m_dockPoint[DOZER_TASK_BUILD][DOZER_DOCK_POINT_ACTION]`), the
-    /// locomotor's pristine max speed in units per second and the ground
-    /// length still to drive along its current path (None without a path).
-    pub fn dozer_approach(
-        &self,
-        id: crate::game_logic::ObjectId,
-    ) -> Option<(glam::Vec3, Option<glam::Vec3>, f32, Option<f32>)> {
-        let object = self.logic.host_objects().lookup(&id)?;
-        let action = &object.dozer_tasks.docks[0][1];
-        let dock = action.valid.then(|| glam::Vec3::new(action.location.x, action.location.y, action.location.z));
-        let position = object.get_position();
-        let path = &object.movement.path;
-        let remaining = object.movement.path_cursor.current().map(|current| {
-            let ground = |a: glam::Vec3, b: glam::Vec3| glam::Vec2::new(b.x - a.x, b.z - a.z).length();
-            let mut at = position;
-            let mut length = 0.0;
-            for (_, node) in path.iter_from_raw(Some(current)) {
-                let node = node.position;
-                length += ground(at, node);
-                at = node;
-            }
-            length
-        });
-        Some((position, dock, object.movement.max_speed, remaining))
-    }
-
     /// `true` when `point` (ground plane x/z) lies inside `id`'s footprint.
     pub fn footprint_contains(&self, id: crate::game_logic::ObjectId, point: glam::Vec3) -> Option<bool> {
         let object = self.logic.host_objects().lookup(&id)?;

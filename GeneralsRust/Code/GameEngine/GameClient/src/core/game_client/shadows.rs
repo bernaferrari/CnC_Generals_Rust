@@ -43,17 +43,6 @@ pub struct Shadow {
 }
 
 impl Shadow {
-    /// Create a new blob shadow at the given position with default radius and full opacity.
-    pub fn new_blob(position: crate::system::Coord3D, radius: f32) -> Self {
-        Self {
-            position,
-            radius: radius.max(0.0),
-            opacity: 1.0,
-            shadow_type: ShadowType::Blob,
-            angle: 0.0,
-            visible: true,
-        }
-    }
 
     /// Create a new volumetric shadow at the given position.
     pub fn new_volume(position: crate::system::Coord3D) -> Self {

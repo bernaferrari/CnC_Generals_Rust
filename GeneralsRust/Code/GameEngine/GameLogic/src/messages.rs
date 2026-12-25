@@ -103,14 +103,12 @@ impl GameMessage {
 pub const MSG_CREATE_SELECTED_GROUP: u32 = CommandType::CreateSelectedGroup as u32;
 pub const MSG_CREATE_SELECTED_GROUP_NO_SOUND: u32 = CommandType::CreateSelectedGroupNoSound as u32;
 pub const MSG_REMOVE_FROM_SELECTED_GROUP: u32 = CommandType::RemoveFromSelectedGroup as u32;
-pub const MSG_AREA_SELECTION: u32 = CommandType::AreaSelection as u32;
 pub const MSG_DO_MOVETO: u32 = CommandType::DoMoveTo as u32;
 pub const MSG_DO_FORCE_ATTACK_GROUND: u32 = CommandType::DoForceAttackGround as u32;
 pub const MSG_DO_ATTACK_OBJECT: u32 = CommandType::DoAttackObject as u32;
 pub const MSG_DO_STOP: u32 = CommandType::DoStop as u32;
 pub const MSG_QUEUE_UNIT_CREATE: u32 = CommandType::QueueUnitCreate as u32;
 pub const MSG_DOZER_CONSTRUCT: u32 = CommandType::DozerConstruct as u32;
-pub const MSG_SELL: u32 = CommandType::Sell as u32;
 pub const MSG_LOGIC_CRC: u32 = 0xFFFF_FF01;
 
 /// Instance-owned message queue. Construct one per game world / session.

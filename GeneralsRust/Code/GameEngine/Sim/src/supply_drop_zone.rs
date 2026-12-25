@@ -61,9 +61,6 @@ pub const SUPPLY_DROP_ZONE_DROP_CASH: u32 =
 pub const SUPPLY_DROP_ZONE_DROP_CASH_WITH_SUPPLY_LINES: u32 = SUPPLY_DROP_ZONE_CRATE_COUNT
     * (SUPPLY_DROP_ZONE_MONEY_PER_CRATE + SUPPLY_DROP_ZONE_SUPPLY_LINES_BOOST_PER_CRATE);
 
-/// Audio residual when supply drop zone credits cash (fail-closed host cue).
-pub const SUPPLY_DROP_ZONE_DROP_AUDIO: &str = "SupplyDropZoneDrop";
-
 /// Convert delay milliseconds to logic frames (30 FPS residual).
 pub fn drop_interval_frames_from_ms(ms: u32) -> u32 {
     if ms == 0 {

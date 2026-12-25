@@ -1,4 +1,4 @@
-pub use game_engine::common::model_condition::{ModelConditionFlag, ModelConditionFlags};
+pub use game_engine::common::model_condition::ModelConditionFlags;
 
 // Individual ObjectStatus constants for easier use (matching C++ enum values)
 pub const OBJECT_STATUS_NONE: ObjectStatusTypes = ObjectStatusTypes::None;

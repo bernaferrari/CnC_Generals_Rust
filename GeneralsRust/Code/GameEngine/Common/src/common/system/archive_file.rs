@@ -56,12 +56,6 @@ impl DetailedArchivedDirectoryInfo {
 
 use crate::common::system::file_system::FilenameList;
 
-/// Map of archived file information
-pub type ArchivedFileInfoMap = HashMap<AsciiString, ArchivedFileInfo>;
-
-/// Map of directory information
-pub type DetailedArchivedDirectoryInfoMap = HashMap<AsciiString, DetailedArchivedDirectoryInfo>;
-
 /// FileInfo structure for basic file information
 #[derive(Debug, Clone)]
 pub struct FileInfo {
@@ -311,11 +305,6 @@ impl ArchiveFile {
                 filename_list.insert(temp_filename);
             }
         }
-    }
-
-    /// Attach a file to this archive
-    pub fn attach_file(&mut self, file: File) {
-        self.file = Some(file);
     }
 
     /// Get archived file info for a specific file

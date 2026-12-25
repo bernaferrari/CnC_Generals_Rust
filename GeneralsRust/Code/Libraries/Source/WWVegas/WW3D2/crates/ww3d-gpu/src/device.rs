@@ -444,24 +444,6 @@ impl ResourceTracker {
         }
     }
 
-    /// Track a buffer for memory management
-    pub fn track_buffer(&mut self, buffer: wgpu::Buffer, size: u64) {
-        self.memory_stats.buffer_count += 1;
-        self.memory_stats.used_memory += size;
-        self.buffers.push(Arc::new(buffer));
-    }
-
-    /// Track a texture for memory management
-    pub fn track_texture(&mut self, texture: wgpu::Texture, size: wgpu::Extent3d) {
-        // Estimate texture memory usage
-        let texel_size = 4; // Assume 4 bytes per texel (RGBA8)
-        let memory_size =
-            (size.width * size.height * size.depth_or_array_layers) as u64 * texel_size as u64;
-
-        self.memory_stats.texture_count += 1;
-        self.memory_stats.used_memory += memory_size;
-        self.textures.push(Arc::new(texture));
-    }
 }
 
 /// Memory statistics
@@ -492,10 +474,6 @@ impl DeviceBuffer {
         self.size
     }
 
-    /// Check if buffer has a specific usage
-    pub fn has_usage(&self, usage: wgpu::BufferUsages) -> bool {
-        self.usage.contains(usage)
-    }
 }
 
 /// GPU texture wrapper

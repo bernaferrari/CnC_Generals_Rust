@@ -22,7 +22,7 @@ mod machine;
 mod targeting;
 
 pub use aggressor_state::AIGuardAttackAggressorState;
-pub use idle_return_states::{AIGuardIdleState, AIGuardPickUpCrateState, AIGuardReturnState};
+pub use idle_return_states::{AIGuardIdleState, AIGuardReturnState};
 pub use inner_outer_states::{AIGuardInnerState, AIGuardOuterState};
 pub use machine::AIGuardMachine;
 
@@ -58,9 +58,6 @@ pub struct ExitConditions {
 
 /// Exit condition flags
 pub mod exit_conditions {
-    pub const ATTACK_EXIT_IF_OUTSIDE_RADIUS: u32 = 0x01;
-    pub const ATTACK_EXIT_IF_EXPIRED_DURATION: u32 = 0x02;
-    pub const ATTACK_EXIT_IF_NO_UNIT_FOUND: u32 = 0x04;
 }
 
 /// Shared helper for guard state implementations
@@ -84,11 +81,4 @@ impl GuardState {
         &mut self.base
     }
 
-    fn owner_arc(&self) -> Option<Arc<RwLock<Object>>> {
-        self.base.get_machine_owner()
-    }
-
-    fn downcast_machine(owner: &mut dyn std::any::Any) -> Option<&mut AIGuardMachine> {
-        owner.downcast_mut::<AIGuardMachine>()
-    }
 }

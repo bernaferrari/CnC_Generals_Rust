@@ -1,25 +1,6 @@
 // Included by `game_client/impl_update.rs`: presentation shroud, pose, drawable sync, binding lifecycle, and residual stamping.
 
 impl GameClient {
-    /// Apply presentation-owned FOW shroud to bound drawables (no OBJECT_REGISTRY).
-    ///
-    /// C++ GameClient::update shroud residual (Fogged|Shrouded → fully obscured)
-    /// driven by frozen `PresentationFrame` unit FOW instead of live object locks.
-    pub fn apply_presentation_shroud_to_drawables<I>(&mut self, entries: I)
-    where
-        I: IntoIterator<Item = (u32, bool)>,
-    {
-        for (object_id, fully_obscured) in entries {
-            let Some(drawable_id) = self.drawables.drawable_object_map.get(&object_id).copied()
-            else {
-                continue;
-            };
-            let Some(drawable) = self.drawables.drawable_map.get_mut(&drawable_id) else {
-                continue;
-            };
-            drawable.set_fully_obscured_by_shroud(fully_obscured);
-        }
-    }
 
     /// Apply C++ `GameClient::update` direct-object shroud visibility from a
     /// frozen presentation frame.
@@ -156,15 +137,6 @@ impl GameClient {
     ) -> Option<PresentationDirectDrawableState> {
         self.drawables
             .presentation_direct_drawable_state(host_epoch, object_id)
-    }
-
-    /// Compatibility reader for callers that do not yet retain a host epoch.
-    ///
-    /// New presentation code should use
-    /// [`Self::presentation_direct_drawable_state`] and retain its full key.
-    #[must_use]
-    pub fn presentation_direct_fully_obscured(&self, object_id: ObjectID) -> Option<bool> {
-        self.drawables.presentation_direct_fully_obscured(object_id)
     }
 
     /// Apply a frozen direct visual pose only when its full runtime binding

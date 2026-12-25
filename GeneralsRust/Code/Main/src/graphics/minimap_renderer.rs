@@ -62,16 +62,6 @@ fn letterboxed_local_pixel_to_radar(
     Some((radar_x, radar_y))
 }
 
-pub trait UiTextureRegistrar {
-    fn free_texture(&mut self, texture_id: UiTextureId);
-    fn register_native_texture(
-        &mut self,
-        device: &Device,
-        texture_view: &TextureView,
-        filter_mode: wgpu::FilterMode,
-    ) -> UiTextureId;
-}
-
 // --- Wave 79 minimap residual honesty (host-testable; no GPU claim) ---
 
 /// Retail / host standard minimap texture resolution residual (square).
@@ -608,11 +598,6 @@ impl MinimapTextureRenderer {
         Ok(())
     }
 
-    /// Update texture from FOW manager data (live shroud path).
-    pub fn update_texture_from_fow(&mut self, player_id: usize, frame_number: u64) -> Result<()> {
-        self.update_texture_from_fow_with_grid(player_id, frame_number, None)
-    }
-
     /// Update minimap FOW texture, preferring a presentation-owned grid when active.
     ///
     /// When `fow_grid` is active, regenerates from the snapshot only (no mid-render
@@ -703,33 +688,6 @@ impl MinimapTextureRenderer {
         Ok(())
     }
 
-    /// Bind texture to the active UI renderer.
-    pub fn bind_to_ui_renderer<T: UiTextureRegistrar>(
-        &mut self,
-        renderer: &mut T,
-    ) -> Result<UiTextureId> {
-        if let Some(texture_view) = &self.texture_view {
-            if let Some(prev) = self.ui_texture_id.take() {
-                renderer.free_texture(prev);
-            }
-
-            let ui_texture_id = renderer.register_native_texture(
-                self.device.as_ref(),
-                texture_view,
-                wgpu::FilterMode::Linear,
-            );
-
-            self.ui_texture_id = Some(ui_texture_id);
-            trace!(
-                "Bound minimap texture to UI renderer with ID {:?}",
-                ui_texture_id
-            );
-            Ok(ui_texture_id)
-        } else {
-            Err(anyhow!("No texture view available for binding"))
-        }
-    }
-
     /// Get current framework-neutral texture ID.
     pub fn get_texture_id(&self) -> Option<UiTextureId> {
         self.ui_texture_id
@@ -802,49 +760,6 @@ impl MinimapTextureRenderer {
         ))
     }
 
-    /// Check if a world position is currently visible (not just explored)
-    pub fn is_position_currently_visible(&self, world_pos: Vec3) -> Result<bool> {
-        // Convert world position to minimap pixel
-        let minimap_pos = self.world_to_screen(world_pos);
-        let pixel_x = (minimap_pos.x - self.coordinates.screen_pos.x) as u32;
-        let pixel_y = (minimap_pos.y - self.coordinates.screen_pos.y) as u32;
-
-        // Check bounds
-        if pixel_x >= self.dimensions.width || pixel_y >= self.dimensions.height {
-            return Ok(false);
-        }
-
-        // Query FOW state
-        let state = self
-            .fow
-            .get_pixel_state(self.current_player_id, pixel_x, pixel_y);
-
-        // Position is currently visible only if fully visible
-        Ok(matches!(state, MinimapFowState::Visible))
-    }
-}
-
-/// Performance metrics for minimap rendering
-#[derive(Debug, Default)]
-pub struct MinimapRenderMetrics {
-    /// Time taken for texture update (microseconds)
-    pub texture_update_us: u64,
-
-    /// Time taken for GPU upload (microseconds)
-    pub gpu_upload_us: u64,
-
-    /// Total minimap update time (microseconds)
-    pub total_update_us: u64,
-
-    /// Number of texture updates this second
-    pub updates_per_second: u32,
-}
-
-impl MinimapRenderMetrics {
-    /// Check if performance is within target (<1ms texture, <2ms total)
-    pub fn is_within_target(&self) -> bool {
-        self.texture_update_us < 1000 && self.total_update_us < 2000
-    }
 }
 
 #[cfg(test)]

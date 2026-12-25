@@ -42,9 +42,6 @@ use glam::Vec3;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 
-/// Logic frames per second (host fixed step).
-pub const HERO_ABILITY_LOGIC_FPS: f32 = 30.0;
-
 /// Retail StartAbilityRange for all three Black Lotus specials
 /// (CaptureBuilding / DisableVehicleHack / StealCashHack).
 pub const BLACK_LOTUS_START_ABILITY_RANGE: f32 = 150.0;
@@ -69,7 +66,6 @@ pub const SNIPE_VEHICLE_AUDIO: &str = "UnitSniped";
 
 // --- Special power template names residual ---
 
-
 /// Retail SuperweaponCashHack special power name.
 pub const SUPERWEAPON_CASH_HACK: &str = "SuperweaponCashHack";
 /// Retail RequiredScience residual.
@@ -88,7 +84,6 @@ pub const CASH_HACK_RELOAD_MS: u32 = 240_000;
 pub const CASH_HACK_RELOAD_FRAMES: u32 = 7_200;
 /// Retail InitiateAtLocationSound residual.
 pub const CASH_HACK_ACTIVATE_AUDIO: &str = "CashHackActivate";
-
 
 /// Residual: steal cash from black market is legal emergency cash residual.
 #[cfg(test)]

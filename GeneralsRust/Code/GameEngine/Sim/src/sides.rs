@@ -92,10 +92,6 @@ impl SidesInfo {
         self.build_list.as_deref()
     }
 
-    pub fn get_build_list_mut(&mut self) -> Option<&mut BuildListInfo> {
-        self.build_list.as_deref_mut()
-    }
-
     pub fn take_build_list(&mut self) -> Option<Box<BuildListInfo>> {
         self.build_list.take()
     }
@@ -164,10 +160,6 @@ impl TeamsInfoRec {
 
     pub fn get_team_info(&self, index: usize) -> Option<&TeamsInfo> {
         self.teams.get(index)
-    }
-
-    pub fn get_team_info_mut(&mut self, index: usize) -> Option<&mut TeamsInfo> {
-        self.teams.get_mut(index)
     }
 
     pub fn find_team_info(
@@ -295,10 +287,6 @@ impl SidesList {
 
     pub fn get_team_info(&self, index: usize) -> Option<&TeamsInfo> {
         self.teamrec.get_team_info(index)
-    }
-
-    pub fn get_team_info_mut(&mut self, index: usize) -> Option<&mut TeamsInfo> {
-        self.teamrec.get_team_info_mut(index)
     }
 
     pub fn get_skirmish_team_info(&self, index: usize) -> Option<&TeamsInfo> {

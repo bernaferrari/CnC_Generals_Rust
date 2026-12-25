@@ -391,55 +391,6 @@ impl ReplayManager {
         Ok(())
     }
 
-    /// Start playback of a replay file
-    pub fn start_playback(&mut self, filename: &str) -> SaveLoadResult<ReplayHeader> {
-        if self.mode != RecorderMode::None {
-            return Err(SaveLoadError::InvalidFormat);
-        }
-
-        let filepath = self.get_replay_path(filename);
-        if !filepath.exists() {
-            return Err(SaveLoadError::FileNotFound(filename.to_string()));
-        }
-
-        // Open replay file
-        let file = File::open(&filepath)?;
-        let mut reader = BufReader::new(file);
-
-        // Read and validate header
-        let header = self.read_replay_header(&mut reader)?;
-        if header.magic != REPLAY_MAGIC {
-            return Err(SaveLoadError::InvalidFormat);
-        }
-
-        if header.version > SAVE_FILE_VERSION {
-            return Err(SaveLoadError::VersionMismatch {
-                expected: SAVE_FILE_VERSION,
-                actual: header.version,
-            });
-        }
-
-        // Read all events
-        let events = self.read_replay_events(&mut reader)?;
-
-        self.playback_file = Some(reader);
-        self.playback_header = header.clone();
-        self.event_queue = events;
-        self.next_event_index = 0;
-        self.current_frame = 0;
-        self.playback_speed = 1.0;
-        self.mode = RecorderMode::Playback;
-
-        log::info!(
-            "Started playback of replay: {} ({} frames, {} events)",
-            filepath.display(),
-            header.total_frames,
-            self.event_queue.len()
-        );
-
-        Ok(header)
-    }
-
     /// Stop replay playback
     pub fn stop_playback(&mut self) -> SaveLoadResult<()> {
         if self.mode != RecorderMode::Playback {
@@ -497,108 +448,6 @@ impl ReplayManager {
         Ok(())
     }
 
-    /// Record a special power activation
-    pub fn record_special_power(
-        &mut self,
-        player_id: u32,
-        power_name: &str,
-        target: glam::Vec3,
-    ) -> SaveLoadResult<()> {
-        if self.mode != RecorderMode::Recording {
-            return Ok(());
-        }
-
-        self.record_event_with_player(
-            ReplayEventType::SpecialPower,
-            player_id,
-            ReplayEventPayload::SpecialPower {
-                power_name: power_name.to_string(),
-                target,
-            },
-        )?;
-
-        Ok(())
-    }
-
-    /// Record player disconnect
-    pub fn record_player_disconnect(
-        &mut self,
-        player_id: u32,
-        player_name: &str,
-        reason: &str,
-    ) -> SaveLoadResult<()> {
-        if self.mode != RecorderMode::Recording {
-            return Ok(());
-        }
-
-        let disconnect = DisconnectInfo {
-            player_id,
-            player_name: player_name.to_string(),
-            disconnect_frame: self.current_frame,
-            reason: reason.to_string(),
-        };
-
-        self.recording_header
-            .disconnect_info
-            .push(disconnect.clone());
-
-        self.record_event_with_player(
-            ReplayEventType::PlayerDisconnect,
-            player_id,
-            ReplayEventPayload::PlayerDisconnect(disconnect),
-        )?;
-
-        Ok(())
-    }
-
-    /// Record CRC mismatch (desync detection)
-    pub fn record_crc_mismatch(
-        &mut self,
-        expected: u32,
-        actual: u32,
-        frame: u64,
-    ) -> SaveLoadResult<()> {
-        if self.mode != RecorderMode::Recording {
-            return Ok(());
-        }
-
-        self.recording_header.desync_occurred = true;
-        self.desync_detected = true;
-
-        self.record_event(
-            ReplayEventType::CrcMismatch,
-            ReplayEventPayload::CrcMismatch {
-                expected,
-                actual,
-                frame,
-            },
-        )?;
-
-        log::error!(
-            "CRC mismatch recorded at frame {}: expected 0x{:08X}, got 0x{:08X}",
-            frame,
-            expected,
-            actual
-        );
-
-        Ok(())
-    }
-
-    /// Set playback speed (1.0 = normal, 2.0 = 2x, etc.)
-    pub fn set_playback_speed(&mut self, speed: f32) {
-        self.playback_speed = speed.max(0.1).min(10.0);
-        log::debug!("Playback speed set to {}x", self.playback_speed);
-    }
-
-    /// Get current playback position as percentage
-    pub fn get_playback_progress(&self) -> f32 {
-        if self.mode != RecorderMode::Playback || self.playback_header.total_frames == 0 {
-            return 0.0;
-        }
-
-        self.current_frame as f32 / self.playback_header.total_frames as f32
-    }
-
     /// Seek to specific frame in playback (limited support)
     pub fn seek_to_frame(&mut self, target_frame: u64) -> SaveLoadResult<()> {
         if self.mode != RecorderMode::Playback {
@@ -621,46 +470,6 @@ impl ReplayManager {
         }
 
         Ok(())
-    }
-
-    /// Get replay information without starting playback
-    pub fn get_replay_info(&self, filename: &str) -> SaveLoadResult<ReplayHeader> {
-        let filepath = self.get_replay_path(filename);
-        Self::read_replay_header_from_path(&filepath)
-    }
-
-    /// Read a replay file's header from an explicit path.
-    pub fn read_replay_header_from_path(filepath: &std::path::Path) -> SaveLoadResult<ReplayHeader> {
-        let file = File::open(filepath)?;
-        let mut reader = BufReader::new(file);
-        Self::read_replay_header_from_reader(&mut reader)
-    }
-
-    /// List available replay files
-    pub fn list_replays(&self) -> SaveLoadResult<Vec<String>> {
-        let mut replays = Vec::new();
-
-        if !self.replay_directory.exists() {
-            return Ok(replays);
-        }
-
-        let entries = std::fs::read_dir(&self.replay_directory)?;
-
-        for entry in entries {
-            let entry = entry?;
-            let path = entry.path();
-
-            if let Some(extension) = path.extension() {
-                if extension == REPLAY_EXTENSION {
-                    if let Some(filename) = path.file_stem().and_then(|s| s.to_str()) {
-                        replays.push(filename.to_string());
-                    }
-                }
-            }
-        }
-
-        replays.sort();
-        Ok(replays)
     }
 
     /// Get current mode
@@ -909,16 +718,6 @@ impl ReplayManager {
         }
 
         Ok(events)
-    }
-
-    fn get_replay_path(&self, filename: &str) -> PathBuf {
-        let mut path = self.replay_directory.clone();
-        if filename.ends_with(&format!(".{}", REPLAY_EXTENSION)) {
-            path.push(filename);
-        } else {
-            path.push(format!("{}.{}", filename, REPLAY_EXTENSION));
-        }
-        path
     }
 
     fn cleanup_incomplete_replays(&self) -> SaveLoadResult<()> {

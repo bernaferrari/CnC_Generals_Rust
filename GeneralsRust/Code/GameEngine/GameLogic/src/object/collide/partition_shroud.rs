@@ -88,10 +88,6 @@ impl PartitionShroudGrid {
         self.pending_undo_reveals.clear();
     }
 
-    pub fn iter_known_cells(&self) -> impl Iterator<Item = (i32, i32)> + '_ {
-        self.levels.keys().copied()
-    }
-
     /// C++ `worldToCell` (PartitionManager.h:1506-1510):
     /// `REAL_TO_INT_FLOOR(w * m_cellSizeInv)` with `m_cellSizeInv =
     /// (Real)(1.0 / m_cellSize)` (PartitionManager.cpp:2571). Extents origin
@@ -137,40 +133,9 @@ impl PartitionShroudGrid {
         PartitionCellShroudCounts::sample(cells, |x, y| self.cell_status(player_index, x, y))
     }
 
-    pub(crate) fn count_cells_with_fallback(
-        &self,
-        player_index: i32,
-        cells: impl IntoIterator<Item = (i32, i32)>,
-        mut fallback: impl FnMut(i32, i32) -> CellShroudStatus,
-    ) -> PartitionCellShroudCounts {
-        PartitionCellShroudCounts::sample(cells, |x, y| {
-            self.known_cell_status(player_index, x, y)
-                .unwrap_or_else(|| fallback(x, y))
-        })
-    }
-
     pub fn status_at_world(&self, player_index: i32, loc: &Coord3D) -> CellShroudStatus {
         let (x, y) = self.world_to_cell(loc.x, loc.y);
         self.cell_status(player_index, x, y)
-    }
-
-    /// C++ `PartitionManager::getPropShroudStatusForPlayer`.
-    /// Samples four cells around `loc - halfCell`.
-    pub fn prop_status(&self, player_index: i32, loc: &Coord3D) -> ObjectShroudStatus {
-        let half = self.cell_size * 0.5;
-        let (x, y) = self.world_to_cell(loc.x - half, loc.y - half);
-        let a = self.cell_status(player_index, x, y);
-        if a != self.cell_status(player_index, x + 1, y)
-            || a != self.cell_status(player_index, x + 1, y + 1)
-            || a != self.cell_status(player_index, x, y + 1)
-        {
-            return ObjectShroudStatus::PartialClear;
-        }
-        match a {
-            CellShroudStatus::Shrouded => ObjectShroudStatus::Shrouded,
-            CellShroudStatus::Clear => ObjectShroudStatus::Clear,
-            CellShroudStatus::Fogged => ObjectShroudStatus::Fogged,
-        }
     }
 
     /// C++ `addLooker` current-shroud algorithm: `min(current - 1, -1)`.
@@ -391,11 +356,6 @@ impl PartitionManager {
 
     pub fn do_shroud_reveal_cells(&mut self, center: &Coord3D, radius: f32, player_mask: u32) {
         self.shroud.reveal_circle(center, radius, player_mask);
-        self.mark_updated_since_last_reset();
-    }
-
-    pub fn undo_shroud_reveal_cells(&mut self, center: &Coord3D, radius: f32, player_mask: u32) {
-        self.shroud.undo_reveal_circle(center, radius, player_mask);
         self.mark_updated_since_last_reset();
     }
 

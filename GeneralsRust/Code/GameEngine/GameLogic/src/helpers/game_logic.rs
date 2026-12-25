@@ -22,20 +22,11 @@ pub(crate) fn store_local_allied_victory(v: bool) {
 pub(crate) fn load_local_allied_victory() -> bool {
     session().session_flags().local_allied_victory.load(Ordering::Relaxed)
 }
-pub(crate) fn store_local_allied_defeat(v: bool) {
-    session().session_flags().local_allied_defeat.store(v, Ordering::Relaxed);
-}
 pub(crate) fn load_local_allied_defeat() -> bool {
     session().session_flags().local_allied_defeat.load(Ordering::Relaxed)
 }
-pub(crate) fn store_victory_flags_from_live(v: bool) {
-    session().session_flags().victory_flags_from_live.store(v, Ordering::Relaxed);
-}
 pub(crate) fn load_victory_flags_from_live() -> bool {
     session().session_flags().victory_flags_from_live.load(Ordering::Relaxed)
-}
-pub(crate) fn store_single_alliance_remaining(v: bool) {
-    session().session_flags().single_alliance_remaining.store(v, Ordering::Relaxed);
 }
 pub(crate) fn load_single_alliance_remaining() -> bool {
     session().session_flags().single_alliance_remaining.load(Ordering::Relaxed)
@@ -101,14 +92,6 @@ impl TheGameLogic {
         if let Ok(mut logic) = crate::system::game_logic::get_game_logic().lock() {
             logic.update_objects_changed_trigger_areas();
         }
-    }
-
-    /// C++ `TheGameLogic::getFrameObjectsChangedTriggerAreas()`.
-    pub fn get_frame_objects_changed_trigger_areas() -> UnsignedInt {
-        crate::system::game_logic::try_get_game_logic()
-            .and_then(|m| m.lock().ok())
-            .map(|logic| logic.get_frame_objects_changed_trigger_areas())
-            .unwrap_or(0)
     }
 
     /// Get current frame number (mirrors C++ TheGameLogic::Get_Frame)
@@ -432,11 +415,6 @@ impl TheGameLogic {
         session().session_flags().start_new_game_requested.store(true, Ordering::Relaxed);
     }
 
-    /// Check whether a staged new-game start is waiting to be completed.
-    pub fn is_start_new_game_requested() -> Bool {
-        session().session_flags().start_new_game_requested.load(Ordering::Relaxed)
-    }
-
     /// Clear any staged new-game start request.
     pub fn clear_start_new_game_request() {
         session().session_flags().start_new_game_requested.store(false, Ordering::Relaxed);
@@ -532,11 +510,6 @@ impl TheGameLogic {
             .lock()
             .ok()
             .map(|logic| logic.get_global_weapon_bonus_set().clone())
-    }
-
-    /// Try to get current frame but propagate locking errors.
-    pub fn try_get_frame() -> Result<UnsignedInt, String> {
-        crate::system::game_logic::try_current_frame()
     }
 
     /// Find object by ID using the global registry (mirrors C++ TheGameLogic::findObjectByID).
@@ -757,13 +730,6 @@ impl TheGameLogic {
         logic.register_sleepy_update_module(object_id, module, wake_frame);
 
         Ok(())
-    }
-    pub fn ai_update_already_due(object_id: ObjectID, now: UnsignedInt) -> bool {
-        let mutex = crate::system::game_logic::get_game_logic();
-        let Ok(logic) = mutex.lock() else {
-            return false;
-        };
-        logic.ai_update_already_due(object_id, now)
     }
 
     /// Remove an update module from the global scheduler.

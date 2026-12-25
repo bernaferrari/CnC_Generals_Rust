@@ -172,24 +172,6 @@ impl ThingTemplate {
         }
     }
 
-    /// Set buildable status.
-    /// C++ Reference: ThingTemplate.h m_buildable
-    pub fn set_buildable(&mut self, status: BuildableStatus) {
-        self.buildable = status;
-    }
-
-    /// Set whether this thing is considered a prerequisite for other things.
-    /// C++ Reference: ThingTemplate.h m_isPrerequisite
-    pub fn set_is_prerequisite(&mut self, value: bool) {
-        self.is_prerequisite = value;
-    }
-
-    /// Set whether this thing is forbidden.
-    /// C++ Reference: ThingTemplate.h m_isForbidden
-    pub fn set_is_forbidden(&mut self, value: bool) {
-        self.is_forbidden = value;
-    }
-
     /// Set build cost.
     /// C++ Reference: ThingTemplate.h m_buildCost
     pub fn set_build_cost(&mut self, cost: UnsignedShort) {
@@ -202,34 +184,10 @@ impl ThingTemplate {
         self.build_time = time;
     }
 
-    /// Set refund value.
-    /// C++ Reference: ThingTemplate.h m_refundValue
-    pub fn set_refund_value(&mut self, value: UnsignedShort) {
-        self.refund_value = value;
-    }
-
-    /// Set default owning side.
-    /// C++ Reference: ThingTemplate.h m_defaultOwningSide
-    pub fn set_default_owning_side(&mut self, side: AsciiString) {
-        self.default_owning_side = side;
-    }
-
-    /// Set command set string.
-    /// C++ Reference: ThingTemplate.h m_commandSetString
-    pub fn set_command_set_string(&mut self, cmd_set: AsciiString) {
-        self.command_set_string = cmd_set;
-    }
-
     /// Set build completion type.
     /// C++ Reference: ThingTemplate.h m_buildCompletion
     pub fn set_build_completion(&mut self, completion: BuildCompletionType) {
         self.build_completion = completion;
-    }
-
-    /// Clear and set all prerequisites.
-    /// C++ Reference: ThingTemplate.h m_prereqInfo
-    pub fn set_prereq_info(&mut self, prereqs: Vec<ProductionPrerequisite>) {
-        self.prereq_info = prereqs;
     }
 
     /// Add a prerequisite entry.
@@ -446,11 +404,6 @@ impl ThingTemplate {
         self.geometry_info = GeometryInfo::new(GeometryType::Sphere, false, 10.0, 10.0, 10.0);
     }
 
-    #[cfg(feature = "load_test_assets")]
-    pub fn get_lta_name(&self) -> &AsciiString {
-        &self.lta_name
-    }
-
     // Override-related methods
     pub fn is_override(&self) -> bool {
         self.is_override
@@ -575,9 +528,6 @@ impl ThingTemplate {
         build_time
     }
 
-    pub fn is_buildable_item(&self) -> bool {
-        self.build_cost != 0
-    }
 }
 
 impl Overridable for ThingTemplate {

@@ -163,25 +163,6 @@ impl fmt::Display for StackFrame {
     }
 }
 
-/// Trigger stack dump with optional message
-pub fn dump_stack(message: Option<&str>) {
-    let stack_dump = StackDump::capture();
-
-    if let Some(msg) = message {
-        eprintln!("Stack dump triggered: {}", msg);
-    }
-
-    eprintln!("{}", stack_dump.to_string());
-}
-
-/// Dump stack on panic (install as panic hook)
-pub fn install_panic_handler() {
-    std::panic::set_hook(Box::new(|panic_info| {
-        eprintln!("Panic occurred: {}", panic_info);
-        dump_stack(Some("Panic triggered"));
-    }));
-}
-
 /// Stack dump builder for custom scenarios
 pub struct StackDumpBuilder {
     include_addresses: bool,

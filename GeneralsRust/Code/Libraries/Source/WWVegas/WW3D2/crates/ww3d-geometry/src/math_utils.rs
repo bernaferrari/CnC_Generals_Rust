@@ -19,35 +19,6 @@ pub fn vec3_lerp(a: Vec3, b: Vec3, t: f32) -> Vec3 {
     a + (b - a) * t
 }
 
-/// Spherical linear interpolation between two 3D vectors.
-///
-/// Provides smooth interpolation along the great circle arc.
-///
-/// # C++ Reference
-/// `quat.cpp`: `Slerp` (adapted for vectors)
-pub fn vec3_slerp(a: Vec3, b: Vec3, t: f32) -> Vec3 {
-    let a_norm = a.normalize();
-    let b_norm = b.normalize();
-
-    let dot = a_norm.dot(b_norm).clamp(-1.0, 1.0);
-    let theta = dot.acos();
-
-    if theta.abs() < 1e-6 {
-        // Vectors are nearly parallel, use linear interpolation
-        return vec3_lerp(a, b, t);
-    }
-
-    let sin_theta = theta.sin();
-    let ratio_a = ((1.0 - t) * theta).sin() / sin_theta;
-    let ratio_b = (t * theta).sin() / sin_theta;
-
-    let a_len = a.length();
-    let b_len = b.length();
-    let len = a_len + (b_len - a_len) * t;
-
-    (a_norm * ratio_a + b_norm * ratio_b) * len
-}
-
 /// Projects vector `v` onto vector `onto`.
 ///
 /// # C++ Reference
@@ -106,38 +77,6 @@ pub fn vec3_quick_length(v: Vec3) -> f32 {
     max + (11.0 / 32.0) * mid + (1.0 / 4.0) * min
 }
 
-/// Quick approximate distance calculation.
-///
-/// # C++ Reference
-/// `vector3.h`: `Vector3::Quick_Distance`
-#[inline]
-pub fn vec3_quick_distance(p1: Vec3, p2: Vec3) -> f32 {
-    vec3_quick_length(p1 - p2)
-}
-
-/// Creates a rotation matrix from Euler angles (pitch, yaw, roll).
-///
-/// Angles are in radians. Rotation order is: Y (yaw) -> X (pitch) -> Z (roll)
-///
-/// # C++ Reference
-/// `matrix3d.cpp`: Rotation combination pattern
-pub fn matrix_from_euler(pitch: f32, yaw: f32, roll: f32) -> Mat4 {
-    Mat4::from_euler(glam::EulerRot::YXZ, yaw, pitch, roll)
-}
-
-/// Creates a "look-at" matrix for camera positioning.
-///
-/// # Arguments
-/// * `eye` - Camera position
-/// * `target` - Point to look at
-/// * `up` - Up direction (usually Vec3::Y)
-///
-/// # C++ Reference
-/// `matrix3d.cpp`: `Matrix3D::Look_At`
-pub fn matrix_look_at(eye: Vec3, target: Vec3, up: Vec3) -> Mat4 {
-    glam::camera::rh::view::look_at_mat4(eye, target, up)
-}
-
 /// Decomposes a transformation matrix into translation, rotation, and scale components.
 ///
 /// Returns (translation, rotation_quat, scale)
@@ -164,43 +103,6 @@ pub fn matrix_decompose(m: Mat4) -> (Vec3, Quat, Vec3) {
     let rotation = Quat::from_mat4(&rotation_mat);
 
     (translation, rotation, scale)
-}
-
-/// Linear interpolation between two matrices.
-///
-/// # C++ Reference
-/// `matrix3d.cpp`: `Matrix3D::Lerp`
-pub fn matrix_lerp(a: Mat4, b: Mat4, t: f32) -> Mat4 {
-    let (a_trans, a_rot, a_scale) = matrix_decompose(a);
-    let (b_trans, b_rot, b_scale) = matrix_decompose(b);
-
-    let trans = vec3_lerp(a_trans, b_trans, t);
-    let rot = a_rot.slerp(b_rot, t);
-    let scale = vec3_lerp(a_scale, b_scale, t);
-
-    Mat4::from_scale_rotation_translation(scale, rot, trans)
-}
-
-/// Fast quaternion spherical linear interpolation.
-///
-/// Less accurate but faster than standard slerp for small angles.
-///
-/// # C++ Reference
-/// `quat.cpp`: `Fast_Slerp`
-pub fn quat_fast_slerp(a: Quat, b: Quat, t: f32) -> Quat {
-    // For small angles, use normalized lerp (nlerp)
-    let dot = a.dot(b);
-
-    let b_adjusted = if dot < 0.0 {
-        // Take shorter path
-        -b
-    } else {
-        b
-    };
-
-    // Normalized linear interpolation
-    let result = a * (1.0 - t) + b_adjusted * t;
-    result.normalize()
 }
 
 /// Rotates a vector around the X axis.
@@ -257,34 +159,6 @@ pub fn quat_equal_within_epsilon(a: Quat, b: Quat, epsilon: f32) -> bool {
         && (a.w - b.w).abs() < epsilon
 }
 
-/// Clamps each component of a vector to a given range.
-#[inline]
-pub fn vec3_clamp(v: Vec3, min: Vec3, max: Vec3) -> Vec3 {
-    Vec3::new(
-        v.x.clamp(min.x, max.x),
-        v.y.clamp(min.y, max.y),
-        v.z.clamp(min.z, max.z),
-    )
-}
-
-/// Component-wise minimum of two vectors.
-///
-/// # C++ Reference
-/// `vector3.h`: `Vector3::Update_Min`
-#[inline]
-pub fn vec3_min(a: Vec3, b: Vec3) -> Vec3 {
-    Vec3::new(a.x.min(b.x), a.y.min(b.y), a.z.min(b.z))
-}
-
-/// Component-wise maximum of two vectors.
-///
-/// # C++ Reference
-/// `vector3.h`: `Vector3::Update_Max`
-#[inline]
-pub fn vec3_max(a: Vec3, b: Vec3) -> Vec3 {
-    Vec3::new(a.x.max(b.x), a.y.max(b.y), a.z.max(b.z))
-}
-
 /// Computes a vector from an angle (2D, in X-Y plane).
 ///
 /// # C++ Reference
@@ -292,15 +166,6 @@ pub fn vec3_max(a: Vec3, b: Vec3) -> Vec3 {
 #[inline]
 pub fn angle_to_vector_2d(angle: f32) -> Vec2 {
     Vec2::new(angle.cos(), angle.sin())
-}
-
-/// Computes an angle from a 2D vector.
-///
-/// # C++ Reference
-/// `mathutil.cpp`: `cMathUtil::Vector_To_Angle`
-#[inline]
-pub fn vector_to_angle_2d(v: Vec2) -> f32 {
-    v.y.atan2(v.x)
 }
 
 /// Rotates a 2D vector by an angle.

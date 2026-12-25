@@ -88,9 +88,6 @@ pub const FIRE_BASE_HOWITZER_WEAPON: &str = "FireBaseHowitzerGun";
 /// Retail Sentry Drone gun residual weapon (PLAYER_UPGRADE primary).
 pub const SENTRY_DRONE_GUN_WEAPON: &str = "SentryDroneGun";
 
-/// Retail Pathfinder sniper residual weapon.
-pub const PATHFINDER_SNIPER_WEAPON: &str = "USAPathfinderSniperRifle";
-
 /// Retail Hellfire drone residual weapon.
 pub const HELLFIRE_MISSILE_WEAPON: &str = "HellfireMissileWeapon";
 
@@ -123,7 +120,6 @@ pub const TOXIN_TRUCK_SPRAYER_UPGRADED: &str = "ToxinTruckSprayerUpgraded";
 /// Retail GLA SCUD launcher residual weapons.
 pub const SCUD_GUN_EXPLOSIVE: &str = "SCUDLauncherGunExplosive";
 pub const SCUD_GUN_TOXIN: &str = "SCUDLauncherGunToxin";
-pub const SCUD_GUN_ANTHRAX: &str = "SCUDLauncherGunAnthrax";
 
 /// Retail GLA Marauder salvage fire-rate residual weapons.
 pub const MARAUDER_TANK_GUN: &str = "MarauderTankGun";

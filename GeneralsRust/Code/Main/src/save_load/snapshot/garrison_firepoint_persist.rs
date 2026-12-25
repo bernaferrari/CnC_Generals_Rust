@@ -12,7 +12,6 @@ use glam::Vec3;
 use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
 
-
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct GarrisonFirepointRecordSnapshot {
     pub object_id: ObjectId,

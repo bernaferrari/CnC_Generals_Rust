@@ -243,14 +243,6 @@ impl UnifiedSpatialIndex {
         Some(body)
     }
 
-    /// Iterates live body IDs in slot order (deterministic for a given insertion history).
-    pub fn body_ids(&self) -> impl Iterator<Item = u32> + '_ {
-        self.entries
-            .iter()
-            .filter(|entry| entry.alive)
-            .map(|entry| entry.body.id)
-    }
-
     /// Retains only live bodies matching `keep`, removing rejected entries
     /// from their exact cell spans without rebuilding unaffected bodies.
     pub fn retain(&mut self, mut keep: impl FnMut(&SpatialBody) -> bool) {

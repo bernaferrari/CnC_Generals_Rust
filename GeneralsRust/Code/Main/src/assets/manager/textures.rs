@@ -79,17 +79,6 @@ impl AssetManager {
         )
     }
 
-    /// Load texture synchronously - blocks until loaded, returns texture name for cache lookup
-    pub fn load_texture_blocking(
-        &mut self,
-        device: &wgpu::Device,
-        queue: &wgpu::Queue,
-        texture_name: &str,
-    ) -> String {
-        let _ = self.load_texture_sync(device, queue, texture_name);
-        texture_name.to_string()
-    }
-
     /// Prime only raw texture data synchronously (no GPU texture upload).
     pub fn prime_texture_raw_blocking(&mut self, texture_name: &str) -> String {
         let _ = self
@@ -180,48 +169,4 @@ impl AssetManager {
         self.texture_manager.is_known_missing_texture(texture_name)
     }
 
-    /// Get colored default texture (for indicating different states)
-    pub fn get_colored_default_texture(&self, color_name: &str) -> &GPUTexture {
-        self.texture_manager.get_colored_default_texture(color_name)
-    }
-
-    /// Get all texture filenames from WW3D Asset Manager for preloading
-    pub fn get_all_texture_filenames(&self) -> Vec<String> {
-        self.ww3d_manager.get_all_texture_filenames()
-    }
-
-    /// Load a texture (returns a reference to the GPU texture)
-    /// This is the actual async method that loads from archives
-    pub async fn load_texture_async(
-        &mut self,
-        device: &wgpu::Device,
-        queue: &wgpu::Queue,
-        texture_name: &str,
-    ) -> Result<&GPUTexture> {
-        if !self.initialized {
-            return Err(anyhow!("AssetManager not initialized"));
-        }
-
-        // This calls the low-level texture manager load_texture with archive system access
-        self.texture_manager
-            .load_texture(&mut self.archive_system, device, queue, texture_name)
-            .await
-    }
-
-    /// List available textures
-    pub fn list_available_textures(&self) -> Vec<String> {
-        if !self.initialized {
-            return Vec::new();
-        }
-        self.texture_manager
-            .list_available_textures(&self.archive_system)
-    }
-
-    /// Check if a texture is already loaded in cache
-    pub fn get_cached_texture(&self, texture_name: &str) -> Option<&GPUTexture> {
-        if !self.initialized {
-            return None;
-        }
-        self.texture_manager.get_cached_texture(texture_name)
-    }
 }

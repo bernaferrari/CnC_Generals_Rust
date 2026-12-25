@@ -79,14 +79,8 @@ impl DamageTypeFlags {
         *self = Self::empty();
     }
 
-    /// Set the specified damage type flag (C++-style convenience helper).
-    pub fn set_damage_type(&mut self, damage_type: DamageType) {
-        self.insert(DamageTypeFlags::from_bits_truncate(1 << damage_type as u64));
-    }
 }
 
-/// Empty damage mask (`DAMAGE_TYPE_FLAGS_NONE`).
-pub const DAMAGE_TYPE_FLAGS_NONE: DamageTypeFlags = DamageTypeFlags::empty();
 /// Full damage mask (`DAMAGE_TYPE_FLAGS_ALL`).
 pub const DAMAGE_TYPE_FLAGS_ALL: DamageTypeFlags = DamageTypeFlags::all_flags();
 
@@ -96,24 +90,6 @@ pub fn get_damage_type_flag(flags: DamageTypeFlags, damage_type: DamageType) -> 
         &flags,
         DamageTypeFlags::from_bits_truncate(1 << damage_type as u64),
     )
-}
-
-/// Set the specified damage flag.
-pub fn set_damage_type_flag(
-    mut flags: DamageTypeFlags,
-    damage_type: DamageType,
-) -> DamageTypeFlags {
-    flags.insert(DamageTypeFlags::from_bits_truncate(1 << damage_type as u64));
-    flags
-}
-
-/// Clear the specified damage flag.
-pub fn clear_damage_type_flag(
-    mut flags: DamageTypeFlags,
-    damage_type: DamageType,
-) -> DamageTypeFlags {
-    flags.remove(DamageTypeFlags::from_bits_truncate(1 << damage_type as u64));
-    flags
 }
 
 /// Return `true` when this is one of the special subdual damage types.
@@ -141,11 +117,6 @@ pub fn is_health_damaging_damage(damage_type: DamageType) -> bool {
     )
 }
 
-/// Reset a damage flag mask to contain every bit.
-pub fn set_all_damage_type_bits(mask: &mut DamageTypeFlags) {
-    *mask = DAMAGE_TYPE_FLAGS_ALL;
-}
-
 /// Death type mask (`DeathTypeFlags`).
 pub type DeathTypeFlags = u32;
 
@@ -165,12 +136,6 @@ pub fn get_death_type_flag(flags: DeathTypeFlags, death_type: DeathType) -> bool
 pub fn set_death_type_flag(flags: DeathTypeFlags, death_type: DeathType) -> DeathTypeFlags {
     let bit = 1u32 << ((death_type as u32).wrapping_sub(1) & 31);
     flags | bit
-}
-
-/// Clear a particular death flag.
-pub fn clear_death_type_flag(flags: DeathTypeFlags, death_type: DeathType) -> DeathTypeFlags {
-    let bit = 1u32 << ((death_type as u32).wrapping_sub(1) & 31);
-    flags & !bit
 }
 
 /// Sentinel used by legacy scripts to request very large damage.

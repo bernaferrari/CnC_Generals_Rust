@@ -46,7 +46,6 @@ impl<T> AssetService<T> {
     }
 }
 
-
 #[derive(Default)]
 pub(super) struct AssetWorkers {
     #[cfg(not(target_arch = "wasm32"))]

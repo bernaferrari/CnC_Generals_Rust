@@ -115,17 +115,6 @@ impl RankThresholdStore {
 // purchase points. This is the core state machine for the Generals Points system.
 // =========================================================================
 
-/// Result of a rank level change, returned by `GeneralsExperience::set_rank_level`.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum RankChangeResult {
-    /// Rank did not change (same level requested).
-    Unchanged,
-    /// Rank increased from old to new.
-    Increased { old_level: i32, new_level: i32 },
-    /// Rank decreased: player was reset to rank 1 then leveled up.
-    Decreased { old_level: i32, new_level: i32 },
-}
-
 /// Tracks a player's Generals Points (experience, rank, science purchase points).
 ///
 /// This is the portable state extracted from C++ `Player` that relates to
@@ -428,13 +417,6 @@ impl GeneralsExperience {
         Some(cost)
     }
 
-    /// Calculate what rank the given skill points would yield.
-    ///
-    /// Utility for external callers that need to know the rank without
-    /// modifying state.
-    pub fn calculate_rank_for_points(skill_points: i32, rank_store: &RankThresholdStore) -> i32 {
-        rank_store.get_rank_level_for_skill_points(skill_points)
-    }
 }
 
 impl Default for GeneralsExperience {

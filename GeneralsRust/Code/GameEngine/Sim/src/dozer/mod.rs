@@ -39,8 +39,6 @@ impl DozerDockPoint {
     }
 }
 
-pub const DOZER_NUM_DOCK_POINTS: usize = 3;
-
 /// Build subtask (matches C++ DozerBuildSubTask).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum DozerBuildSubTask {

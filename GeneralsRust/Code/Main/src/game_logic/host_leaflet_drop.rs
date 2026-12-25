@@ -23,9 +23,6 @@ use glam::Vec3;
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
 
-/// Logic frames per second (host fixed step).
-pub const LEAFLET_LOGIC_FPS: f32 = 30.0;
-
 /// Retail SuperweaponLeafletDrop RadiusCursorRadius residual (= 110).
 /// Also matches LeafletContainer LeafletDropBehavior AffectRadius = 110.0.
 pub const HOST_LEAFLET_RADIUS: f32 = 110.0;

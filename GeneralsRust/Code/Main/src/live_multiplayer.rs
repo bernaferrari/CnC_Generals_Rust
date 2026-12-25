@@ -563,14 +563,6 @@ mod enabled {
             })
         }
 
-        /// Report loading progress percentage (0..=100) to peers.
-        pub fn update_load_progress(&self, percent: u8) {
-            let network = Arc::clone(&self.network);
-            self.runtime.block_on(async {
-                network.update_load_progress(percent).await;
-            });
-        }
-
         /// Notify all peers that local map loading is complete.
         pub fn mark_load_complete(&self) {
             self.loaded_players.lock().insert(self.local_player_id);
@@ -666,19 +658,6 @@ mod enabled {
                 self.loading = Some((deadline, now, timeout));
             }
             Ok(false)
-        }
-
-        pub fn wait_for_all_players_loaded(&mut self, timeout: std::time::Duration) -> bool {
-            if self.begin_loading_wait(timeout).is_err() {
-                return false;
-            }
-            loop {
-                match self.poll_loading() {
-                    Ok(true) => return true,
-                    Err(_) => return false,
-                    Ok(false) => std::thread::sleep(std::time::Duration::from_millis(10)),
-                }
-            }
         }
 
         /// Broadcast our local command count (`FrameInfo`) for every unsealed
@@ -891,9 +870,6 @@ mod disabled {
             None
         }
         pub fn is_all_players_loaded(&self) -> bool {
-            true
-        }
-        pub fn wait_for_all_players_loaded(&mut self, _timeout: std::time::Duration) -> bool {
             true
         }
         pub fn quit_and_shutdown(

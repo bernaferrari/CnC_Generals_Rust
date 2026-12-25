@@ -101,14 +101,6 @@ impl TextureDimensions {
         }
     }
 
-    pub fn new_3d(width: u32, height: u32, depth: u32) -> Self {
-        Self {
-            width,
-            height,
-            depth,
-        }
-    }
-
     pub fn is_power_of_two(&self) -> bool {
         self.width.is_power_of_two()
             && self.height.is_power_of_two()
@@ -378,27 +370,16 @@ impl Texture {
         self.animation.as_ref()
     }
 
-    pub fn animation_mut(&mut self) -> Option<&mut TextureAnimation> {
-        self.animation.as_mut()
-    }
-
     pub fn update(&mut self, delta_time: f32) {
         if let Some(ref mut anim) = self.animation {
             anim.update(delta_time);
         }
     }
 
-    pub fn set_attributes(&mut self, attributes: u32) {
-        self.attributes = attributes;
-    }
-
     pub fn attributes(&self) -> u32 {
         self.attributes
     }
 }
-
-/// Reference-counted texture
-pub type TextureRef = Arc<Texture>;
 
 /// Texture loader trait
 pub trait TextureLoader: Send + Sync {
@@ -445,10 +426,6 @@ impl TextureManager {
             .map(Arc::clone)
     }
 
-    pub fn get_texture_by_index(&self, index: usize) -> Option<Arc<Texture>> {
-        self.textures.get(index).map(Arc::clone)
-    }
-
     pub fn texture_count(&self) -> usize {
         self.textures.len()
     }
@@ -458,16 +435,6 @@ impl TextureManager {
         self.texture_map.clear();
     }
 
-    pub fn remove_texture(&mut self, name: &str) -> Option<Arc<Texture>> {
-        if let Some(&index) = self.texture_map.get(name) {
-            self.texture_map.remove(name);
-            // Note: We don't remove from the vector to preserve indices
-            // The slot will be reused if a new texture is added
-            Some(Arc::clone(&self.textures[index]))
-        } else {
-            None
-        }
-    }
 }
 
 impl Default for TextureManager {

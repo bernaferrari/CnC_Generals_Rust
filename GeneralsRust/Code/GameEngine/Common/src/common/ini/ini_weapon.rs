@@ -950,17 +950,6 @@ impl WeaponStore {
         }
     }
 
-    /// Get or create a template
-    pub fn get_or_create_template(&mut self, name: &AsciiString) -> &mut WeaponTemplate {
-        match self.templates.entry(name.as_str().to_string()) {
-            std::collections::hash_map::Entry::Occupied(entry) => entry.into_mut(),
-            std::collections::hash_map::Entry::Vacant(entry) => {
-                self.template_order.push(entry.key().clone());
-                entry.insert(WeaponTemplate::new(name.clone()))
-            }
-        }
-    }
-
     /// Register a template
     pub fn register_template(&mut self, template: WeaponTemplate) {
         let name = template.name.as_str().to_string();
@@ -1022,16 +1011,6 @@ impl WeaponStore {
             .collect()
     }
 
-    /// Remove a template
-    pub fn remove_template(&mut self, name: &AsciiString) -> bool {
-        let removed = self.templates.remove(name.as_str()).is_some();
-        if removed {
-            self.template_order
-                .retain(|template_name| template_name != name.as_str());
-        }
-        removed
-    }
-
     /// Clear all templates
     pub fn clear(&mut self) {
         self.templates.clear();
@@ -1043,12 +1022,6 @@ impl WeaponStore {
         self.templates.len()
     }
 
-    /// Parse weapon template definition - equivalent to original parseWeaponTemplateDefinition
-    pub fn parse_weapon_template_definition(name: AsciiString) -> WeaponResult<()> {
-        // In the original C++, this would delegate to WeaponStore::parseWeaponTemplateDefinition
-        println!("Parsing weapon template definition for: {}", name.as_str());
-        Ok(())
-    }
 }
 
 impl Default for WeaponStore {
@@ -1570,19 +1543,6 @@ fn weapon_property_order(key: &str) -> (u32, &str) {
 pub struct IniWeapon;
 
 impl IniWeapon {
-    /// Parse weapon template definition - equivalent to INI::parseWeaponTemplateDefinition
-    pub fn parse_weapon_template_definition(name: AsciiString) -> WeaponResult<()> {
-        // Validate name
-        if name.is_empty() {
-            return Err(WeaponError::InvalidName);
-        }
-
-        // Initialize weapon store if needed
-        initialize_weapon_store();
-
-        // Delegate to WeaponStore
-        WeaponStore::parse_weapon_template_definition(name)
-    }
 
     /// Parse a complete weapon template block from INI data
     pub fn parse_weapon_template_block(

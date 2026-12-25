@@ -83,14 +83,6 @@ impl UpgradeTemplate {
         }
     }
 
-    /// Matches C++ UpgradeTemplate::friend_makeVeterancyUpgrade.
-    /// Mask is left as assigned by UpgradeCenter::newUpgrade.
-    pub fn friend_make_veterancy_upgrade(&mut self, level: &str) {
-        self.make_veterancy_upgrade(level, |name| {
-            NameKeyGenerator::name_to_key(name);
-        });
-    }
-
     pub(super) fn make_veterancy_upgrade(&mut self, level: &str, intern: impl FnOnce(&str)) {
         let mut name = AsciiString::from("Upgrade_Veterancy_");
         name.push_str(level);
@@ -225,10 +217,6 @@ impl UpgradeTemplate {
         self.cost = cost;
     }
 
-    pub fn set_button_image_name(&mut self, name: AsciiString) {
-        self.button_image_name = name;
-    }
-
     /// Parse from INI file
     /// Matches C++ UpgradeTemplate field parse table
     pub fn parse_from_ini(&mut self, ini: &mut INI) -> Result<(), INIError> {
@@ -241,7 +229,6 @@ impl Default for UpgradeTemplate {
         Self::new(AsciiString::default())
     }
 }
-
 
 // INI parsing functions
 fn parse_display_name(

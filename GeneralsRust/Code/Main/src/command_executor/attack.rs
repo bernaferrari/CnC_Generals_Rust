@@ -182,7 +182,6 @@ impl<'a> CommandExecutor<'a> {
 
         let any_attacker = self.order_group_attack_object(units, target_id, forced, -1, false)?;
 
-
         if any_attacker {
             // VoiceAttack/VoiceAttackAir is input-translation feedback
             // (`CommandXlat.cpp:1004-1010`); admission emits it.

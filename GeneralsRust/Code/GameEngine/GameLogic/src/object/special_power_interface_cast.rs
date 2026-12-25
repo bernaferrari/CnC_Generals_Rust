@@ -115,7 +115,6 @@ pub(crate) fn module_special_power_interface(
     module_special_power_kind(module).map(SpecialPowerModuleKindMut::into_interface)
 }
 
-
 pub(crate) enum SpecialPowerUpdateKindMut<'a> {
     SpecialPowerUpdate(
         &'a mut crate::object::update::special_power_update::SpecialPowerUpdateModule,

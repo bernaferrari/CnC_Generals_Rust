@@ -314,11 +314,6 @@ impl DrawableVisualOwner {
             .map(|stores| ClientVisualHandle::new(stores).hlod_live_child_port())
     }
 
-    pub(crate) fn note_weapon_recoil(&self, object_id: ObjectID, amount: f32, aim_angle: f32) {
-        if let Some(stores) = self.stores.upgrade() {
-            ClientVisualHandle::new(stores).note_weapon_recoil(object_id, amount, aim_angle);
-        }
-    }
 }
 
 impl ClientVisualHandle {
@@ -414,17 +409,6 @@ impl ClientVisualHandle {
         DrawableVisualOwner {
             stores: Arc::downgrade(&self.stores),
         }
-    }
-
-    pub(crate) fn note_weapon_recoil(&self, object_id: ObjectID, amount: f32, aim_angle: f32) {
-        if amount == 0.0 {
-            return;
-        }
-        self.stores
-            .client_visuals()
-            .weapon_recoils
-            .lock()
-            .push((object_id, amount, aim_angle));
     }
 
     pub fn snapshot_objectless_drawables(&self) -> Vec<(u32, DrawableState)> {

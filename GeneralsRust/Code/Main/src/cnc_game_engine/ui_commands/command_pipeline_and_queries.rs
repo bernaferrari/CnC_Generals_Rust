@@ -326,7 +326,6 @@ impl CnCGameEngine {
         }
     }
 
-
     pub(super) fn host_set_paused(&mut self, paused: bool) {
         self.host_set_paused_with_music(paused, true);
     }

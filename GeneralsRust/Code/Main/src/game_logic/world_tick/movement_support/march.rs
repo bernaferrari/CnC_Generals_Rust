@@ -1095,7 +1095,7 @@ impl GameLogic {
         };
         let footing =
             obj.ground_footing(self.motion_rules, self.ground_surface.as_ref(), goal.ground_y);
-        let pushing = obj.impatient();
+        let pushing = obj.impatient(|| travel_pass.lanes.anyone_moving_near(obj));
         let traffic = if angle_position_goal.is_none() {
             self.traffic_plan(&travel_pass.lanes, obj, direction, rates.braking)
         } else {
@@ -1118,6 +1118,7 @@ impl GameLogic {
         let speed = goal.requested_speed(obj, outcome) * footing * pace;
         if pushing {
             outcome.blocked = false;
+            obj.is_blocked_and_stuck |= obj.wants_way_round();
         }
         if outcome.blocked {
             return self.hold_blocked(id, &goal, flat_target, speed, outcome, effects);

@@ -67,7 +67,7 @@ pub use game_engine::common::dict::{Dict, DictType, DictValue};
 pub use game_engine::common::ini::ini_misc_audio::AudioEventRTS;
 pub use game_engine::common::ini::ini_terrain_bridge::TerrainRoadType;
 pub use game_engine::common::name_key_generator::NameKeyGenerator;
-pub use game_engine::common::thing::module::{ModuleType, NameKeyType, ObjectModule};
+pub use game_engine::common::thing::module::{ModuleType, NameKeyType};
 pub use game_engine::common::well_known_keys;
 
 /// Generate a name key from a string (convenience wrapper for NameKeyGenerator)
@@ -88,7 +88,6 @@ pub use crate::helpers::TheThingFactory as ThingFactory;
 
 pub use crate::helpers::TheGameLogic;
 pub use crate::helpers::{EvaEvent, TheAudio, TheEva, TheGameText, TheRadar};
-pub use crate::system::game_logic::TheObjectFactory;
 
 // Export DamageInfo and DamageTypeFlags from damage module
 pub use crate::damage::DamageInfo;

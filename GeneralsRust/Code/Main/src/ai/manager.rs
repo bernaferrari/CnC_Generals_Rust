@@ -866,41 +866,6 @@ impl AIManager {
             .is_some_and(|ai| ai.build_upgrade(game_logic, upgrade_name))
     }
 
-    pub fn build_upgrade_for_token(
-        &mut self,
-        game_logic: &mut GameLogic,
-        player_token: &str,
-        upgrade_name: &str,
-    ) -> bool {
-        let Some(id) = Self::resolve_player_id(game_logic, player_token) else {
-            return false;
-        };
-        self.build_upgrade(game_logic, id, upgrade_name)
-    }
-
-    /// Clear all pending AI commands
-    pub fn clear_pending_commands(&mut self) {
-        log::info!("AI Manager: Clearing all pending commands...");
-
-        for ai_player in self.ai_players.values_mut() {
-            // Clear building queues
-            ai_player.building_queue.clear();
-
-            // Clear team queues
-            ai_player.team_queue.clear();
-
-            // Reset attack state
-            ai_player.attack_in_progress = false;
-
-            log::debug!(
-                "  Cleared commands for AI player {} ({})",
-                ai_player.player_id,
-                ai_player.team.get_name()
-            );
-        }
-
-        log::info!("AI Manager: All pending commands cleared");
-    }
 }
 
 #[cfg(test)]

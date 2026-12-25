@@ -13,9 +13,6 @@ use crate::common::message_stream::{
 pub(super) const CPP_MSG_CLEAR_GAME_DATA: u32 = 27;
 /// C++ `MSG_NEW_GAME`.
 pub(super) const CPP_MSG_NEW_GAME: u32 = 28;
-/// C++ `MSG_BEGIN_NETWORK_MESSAGES`.
-#[allow(dead_code)]
-const CPP_MSG_BEGIN_NETWORK: u32 = 1000;
 /// C++ `MSG_CREATE_SELECTED_GROUP`.
 const CPP_MSG_CREATE_SELECTED_GROUP: u32 = 1001;
 pub(super) const CPP_MSG_CREATE_TEAM0: u32 = 1006;

@@ -24,20 +24,6 @@ pub fn deserialize<T: DeserializeOwned>(bytes: &[u8]) -> Result<T> {
         .map_err(|e| Error::from(e.to_string()))
 }
 
-pub fn deserialize_exact_with_limit<const LIMIT: usize, T: DeserializeOwned>(
-    bytes: &[u8],
-) -> Result<T> {
-    let (value, consumed) =
-        bincode::serde::decode_from_slice(bytes, bincode::config::legacy().with_limit::<LIMIT>())
-            .map_err(|error| Error::from(error.to_string()))?;
-    if consumed != bytes.len() {
-        return Err(Error::from(
-            "Slice had bytes remaining after deserialization",
-        ));
-    }
-    Ok(value)
-}
-
 pub trait Options: Sized {
     fn deserialize<T: DeserializeOwned>(self, bytes: &[u8]) -> Result<T>;
     fn serialize<T: Serialize + ?Sized>(self, value: &T) -> Result<Vec<u8>>;
@@ -51,10 +37,6 @@ pub struct DefaultOptions {
 impl DefaultOptions {
     pub fn new() -> Self {
         Self::default()
-    }
-
-    pub fn with_fixint_encoding(self) -> Self {
-        self
     }
 
     pub fn allow_trailing_bytes(self) -> Self {

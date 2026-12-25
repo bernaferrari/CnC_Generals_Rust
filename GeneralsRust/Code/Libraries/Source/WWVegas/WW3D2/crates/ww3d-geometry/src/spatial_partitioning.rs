@@ -133,28 +133,6 @@ impl OctreeNode {
         result
     }
 
-    /// Query objects within a frustum
-    pub fn query_frustum(&self, frustum: &Frustum) -> Vec<&SpatialObject> {
-        let mut result = Vec::new();
-
-        if !frustum.intersects_aabox(&self.bounds) {
-            return result;
-        }
-
-        for object in &self.objects {
-            if frustum.contains_point(object.position) {
-                result.push(object);
-            }
-        }
-
-        if let Some(children) = &self.children {
-            for child in children.iter() {
-                result.extend(child.query_frustum(frustum));
-            }
-        }
-
-        result
-    }
 }
 
 /// Octree spatial partitioning system
@@ -186,10 +164,6 @@ impl Octree {
         self.root.query_aabb(aabb)
     }
 
-    /// Query objects within a frustum
-    pub fn query_frustum(&self, frustum: &Frustum) -> Vec<&SpatialObject> {
-        self.root.query_frustum(frustum)
-    }
 }
 
 /// BSP tree node
@@ -235,29 +209,6 @@ impl BSPNode {
         }
     }
 
-    /// Query objects in front of a point
-    pub fn query_front(&self, point: Vec3) -> Vec<&SpatialObject> {
-        let mut result = Vec::new();
-
-        match self.plane.classify_point(point) {
-            PlaneClassification::Front => {
-                result.extend(&self.objects);
-                if let Some(front) = &self.front {
-                    result.extend(front.query_front(point));
-                }
-            }
-            PlaneClassification::Back => {
-                if let Some(front) = &self.front {
-                    result.extend(front.query_front(point));
-                }
-            }
-            PlaneClassification::OnPlane => {
-                result.extend(&self.objects);
-            }
-        }
-
-        result
-    }
 }
 
 /// BSP tree spatial partitioning system
@@ -293,14 +244,6 @@ impl BSPTree {
         self.root = Some(root);
     }
 
-    /// Query objects in front of a point
-    pub fn query_front(&self, point: Vec3) -> Vec<&SpatialObject> {
-        if let Some(root) = &self.root {
-            root.query_front(point)
-        } else {
-            Vec::new()
-        }
-    }
 }
 
 /// Portal system for visibility culling
@@ -445,15 +388,6 @@ impl SpatialObject {
         }
     }
 
-    /// Clone this spatial object (user_data is not cloned)
-    pub fn clone_shallow(&self) -> Self {
-        Self {
-            id: self.id,
-            position: self.position,
-            bounds: self.bounds,
-            user_data: None, // Don't clone user data
-        }
-    }
 }
 
 #[cfg(test)]

@@ -868,7 +868,6 @@ impl PresentationFrame {
             .count()
     }
 
-
     /// Count presentation objects with continuous-fire residual > 0.
     pub fn continuous_fire_object_count(&self) -> usize {
         // Wave 1107: residual counts exclude sold.
@@ -998,10 +997,6 @@ impl PresentationFrame {
 
     pub fn superweapon_timers(&self) -> &[PresentationSuperweaponTimer] {
         &self.superweapon_timers
-    }
-
-    pub fn ready_public_superweapons(&self) -> impl Iterator<Item = &PresentationSuperweaponTimer> {
-        self.superweapon_timers.iter().filter(|t| t.ready)
     }
 
     /// Objects with a ready special power residual (UI / command button feed).

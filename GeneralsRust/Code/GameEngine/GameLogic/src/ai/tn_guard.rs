@@ -18,29 +18,6 @@ pub enum TNGuardStateType {
     AttackAggressor = 5005,
 }
 
-#[derive(Debug, Clone)]
-pub struct TunnelNetworkExitConditions {
-    _unused: (),
-}
-
-impl TunnelNetworkExitConditions {
-    pub fn new() -> Self {
-        Self { _unused: () }
-    }
-
-    pub fn should_exit(&self, _machine: &StateMachine) -> bool {
-        false
-    }
-
-    pub fn set_attack_give_up_frame(&mut self, _frame: u32) {}
-}
-
-impl AttackExitConditionsInterface for TunnelNetworkExitConditions {
-    fn should_exit(&self, machine: &StateMachine) -> bool {
-        TunnelNetworkExitConditions::should_exit(self, machine)
-    }
-}
-
 #[derive(Debug)]
 pub struct AITNGuardMachine {
     position_to_guard: Coord3D,
@@ -55,26 +32,6 @@ impl AITNGuardMachine {
             nemesis_to_attack: INVALID_ID,
             guard_mode: GuardMode::default(),
         }
-    }
-
-    pub fn get_position_to_guard(&self) -> &Coord3D {
-        &self.position_to_guard
-    }
-
-    pub fn set_target_position_to_guard(&mut self, pos: &Coord3D) {
-        self.position_to_guard = *pos;
-    }
-
-    pub fn set_nemesis_id(&mut self, id: ObjectID) {
-        self.nemesis_to_attack = id;
-    }
-
-    pub fn get_nemesis_id(&self) -> ObjectID {
-        self.nemesis_to_attack
-    }
-
-    pub fn get_guard_mode(&self) -> GuardMode {
-        self.guard_mode
     }
 
     pub fn set_guard_mode(&mut self, guard_mode: GuardMode) {

@@ -29,8 +29,6 @@ mod test_process;
 #[cfg(test)]
 pub mod test_support;
 
-
-
 // Simulation time uses logic frames. Client input and rendering use this
 // monotonic clock for real-time UI and presentation intervals.
 #[cfg(not(target_arch = "wasm32"))]

@@ -521,33 +521,6 @@ impl DisconnectMenu {
         // Listbox is updated by chat events; no per-frame list rebuild here.
     }
 
-    /// Check if all players are connected
-    pub fn all_players_connected(&self) -> bool {
-        self.players
-            .values()
-            .all(|p| p.status == PlayerDisconnectStatus::Connected)
-    }
-
-    /// Check if any player has timed out
-    pub fn has_timed_out_players(&self) -> bool {
-        self.players
-            .values()
-            .any(|p| p.status == PlayerDisconnectStatus::TimedOut)
-    }
-
-    /// Get count of disconnected players
-    pub fn get_disconnected_count(&self) -> usize {
-        self.players
-            .values()
-            .filter(|p| p.status == PlayerDisconnectStatus::Disconnected)
-            .count()
-    }
-
-    /// Set maximum reconnection time
-    pub fn set_max_reconnection_time(&mut self, duration: Duration) {
-        self.max_reconnection_time = duration;
-    }
-
     /// Check if menu is visible
     pub fn is_visible(&self) -> bool {
         self.is_visible
@@ -636,56 +609,6 @@ impl DisconnectMenu {
             .and_then(|c| c.as_ref())
         {
             let _ = control.borrow_mut().hide(true, manager);
-        }
-    }
-
-    /// Set a player timeout value.
-    pub fn set_player_timeout_time(&mut self, slot: usize, new_time: i64) {
-        let value = new_time.to_string();
-        if let Some(control) = self
-            .player_timeout_controls
-            .get(slot)
-            .and_then(|c| c.as_ref())
-        {
-            let mut control = control.borrow_mut();
-            if let Some(text) = control.static_text_mut() {
-                text.set_text(value.clone());
-            }
-            let _ = control.set_text(&value);
-        }
-    }
-
-    pub fn show_packet_router_timeout(&mut self, manager: &mut WindowManager) {
-        if let Some(control) = &self.packet_router_label {
-            let _ = control.borrow_mut().hide(false, manager);
-        }
-        if let Some(control) = &self.packet_router_timeout {
-            let mut control = control.borrow_mut();
-            if let Some(text) = control.static_text_mut() {
-                text.set_text(String::new());
-            }
-            let _ = control.set_text("");
-            let _ = control.hide(false, manager);
-        }
-    }
-
-    pub fn hide_packet_router_timeout(&mut self, manager: &mut WindowManager) {
-        if let Some(control) = &self.packet_router_label {
-            let _ = control.borrow_mut().hide(true, manager);
-        }
-        if let Some(control) = &self.packet_router_timeout {
-            let _ = control.borrow_mut().hide(true, manager);
-        }
-    }
-
-    pub fn set_packet_router_timeout_time(&mut self, new_time: i64) {
-        let value = new_time.to_string();
-        if let Some(control) = &self.packet_router_timeout {
-            let mut control = control.borrow_mut();
-            if let Some(text) = control.static_text_mut() {
-                text.set_text(value.clone());
-            }
-            let _ = control.set_text(&value);
         }
     }
 
@@ -793,21 +716,6 @@ impl DisconnectMenu {
         tokio::spawn(operation);
         #[cfg(not(feature = "network"))]
         pollster::block_on(operation);
-    }
-
-    pub fn update_votes(&mut self, slot: usize, votes: i32) {
-        let value = votes.to_string();
-        if let Some(control) = self
-            .player_vote_count_controls
-            .get(slot)
-            .and_then(|c| c.as_ref())
-        {
-            let mut control = control.borrow_mut();
-            if let Some(text) = control.static_text_mut() {
-                text.set_text(value.clone());
-            }
-            let _ = control.set_text(&value);
-        }
     }
 
     /// Reset the disconnect menu

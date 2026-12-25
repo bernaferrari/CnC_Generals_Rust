@@ -116,40 +116,6 @@ impl FoundationValidator {
         }
     }
 
-    /// Create a validator based on BuildAssistant option flags.
-    pub fn from_build_options(
-        options: game_engine::common::system::build_assistant::LocalLegalToBuildOptions,
-    ) -> Self {
-        let check_terrain = options
-            .contains(game_engine::common::system::build_assistant::LocalLegalToBuildOptions::TERRAIN_RESTRICTIONS);
-        let check_clear_path = options.contains(
-            game_engine::common::system::build_assistant::LocalLegalToBuildOptions::CLEAR_PATH,
-        );
-        let overlap_enemy_only = options
-            .contains(game_engine::common::system::build_assistant::LocalLegalToBuildOptions::NO_ENEMY_OBJECT_OVERLAP)
-            && !options.contains(game_engine::common::system::build_assistant::LocalLegalToBuildOptions::NO_OBJECT_OVERLAP);
-        let check_object_overlap = options
-            .contains(game_engine::common::system::build_assistant::LocalLegalToBuildOptions::NO_OBJECT_OVERLAP)
-            || options.contains(game_engine::common::system::build_assistant::LocalLegalToBuildOptions::NO_ENEMY_OBJECT_OVERLAP);
-        let ignore_stealthed = options
-            .contains(game_engine::common::system::build_assistant::LocalLegalToBuildOptions::IGNORE_STEALTHED);
-        let fail_stealthed_without_feedback = options
-            .contains(game_engine::common::system::build_assistant::LocalLegalToBuildOptions::FAIL_STEALTHED_WITHOUT_FEEDBACK);
-        let check_shroud_revealed = options.contains(
-            game_engine::common::system::build_assistant::LocalLegalToBuildOptions::SHROUD_REVEALED,
-        );
-
-        Self {
-            check_terrain,
-            check_clear_path,
-            check_object_overlap,
-            overlap_enemy_only,
-            ignore_stealthed,
-            fail_stealthed_without_feedback,
-            check_shroud_revealed,
-        }
-    }
-
     /// Validate a foundation placement through the currently published world.
     ///
     /// This is the compatibility entry retained for GameLogic callers that are
@@ -1052,20 +1018,8 @@ impl DozerConstructionTask {
         }
     }
 
-    /// Update construction by one frame
-    /// Returns true if construction is now complete
-    /// C++ recalculates calcTimeToBuild every dock frame.
-    pub fn set_total_build_frames(&mut self, frames: u32) {
-        self.total_build_frames = frames.max(1);
-    }
-
     pub fn update_construction_frame(&mut self) -> bool {
         self.progress.update_frame(self.total_build_frames)
-    }
-
-    /// Get the dock point
-    pub fn get_dock_point(&self) -> Option<&Coord3D> {
-        self.dock_point.as_ref()
     }
 
     /// Check if construction is complete
@@ -1073,30 +1027,6 @@ impl DozerConstructionTask {
         self.progress.is_complete()
     }
 
-    /// Get construction percent (0.0 to 100.0)
-    pub fn get_percent_complete(&self) -> f32 {
-        self.progress.percent_complete
-    }
-}
-
-/// Construction interruption reasons
-/// Tracks why construction was halted
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum ConstructionInterruption {
-    /// Dozer was killed or destroyed
-    DozerDestroyed,
-    /// Dozer received new orders
-    DozerReassigned,
-    /// Building was sold
-    BuildingSold,
-    /// Building was destroyed
-    BuildingDestroyed,
-    /// Construction cancelled by player
-    Cancelled,
-    /// Lost prerequisite during construction
-    PrerequisiteLost,
-    /// Insufficient power
-    InsufficientPower,
 }
 
 /// Construction manager for tracking all ongoing construction
@@ -1188,117 +1118,9 @@ impl ConstructionManager {
         completed_buildings
     }
 
-    /// Refresh the build duration from the structure's current build rules.
-    pub fn set_build_frames(&mut self, building_id: ObjectID, frames: u32) {
-        if let Some(task) = self
-            .active_tasks
-            .iter_mut()
-            .find(|task| task.building_id == building_id)
-        {
-            task.set_total_build_frames(frames);
-        }
-    }
-
-    /// Advance the single task owned by this dozer and return its building if
-    /// it completed. A dozer can own at most one task.
-    pub fn update_for_dozer(&mut self, dozer_id: ObjectID) -> Option<ObjectID> {
-        let index = self
-            .active_tasks
-            .iter()
-            .position(|task| task.dozer_id == dozer_id)?;
-        if !self.active_tasks[index].update_construction_frame() {
-            return None;
-        }
-        let task = self.active_tasks.remove(index);
-        self.buildings_under_construction.remove(&task.building_id);
-        self.dozers_busy.remove(&task.dozer_id);
-        Some(task.building_id)
-    }
-
-    /// Cancel construction on a building
-    /// Matches C++ cancelTask and related cleanup
-    pub fn cancel_construction(
-        &mut self,
-        building_id: ObjectID,
-        _reason: ConstructionInterruption,
-    ) {
-        // Find and remove task
-        if let Some(pos) = self
-            .active_tasks
-            .iter()
-            .position(|t| t.building_id == building_id)
-        {
-            let task = self.active_tasks.remove(pos);
-            self.buildings_under_construction.remove(&building_id);
-            self.dozers_busy.remove(&task.dozer_id);
-        }
-    }
-
-    /// Cancel all construction by a specific dozer
-    /// Used when dozer is destroyed or reassigned
-    pub fn cancel_dozer_construction(&mut self, dozer_id: ObjectID) -> Vec<ObjectID> {
-        let mut cancelled_buildings = Vec::new();
-
-        // Find all tasks by this dozer
-        let mut i = 0;
-        while i < self.active_tasks.len() {
-            if self.active_tasks[i].dozer_id == dozer_id {
-                let task = self.active_tasks.remove(i);
-                self.buildings_under_construction.remove(&task.building_id);
-                cancelled_buildings.push(task.building_id);
-            } else {
-                i += 1;
-            }
-        }
-
-        self.dozers_busy.remove(&dozer_id);
-        cancelled_buildings
-    }
-
-    /// Get construction progress for a building
-    pub fn get_progress(&self, building_id: ObjectID) -> Option<f32> {
-        self.active_tasks
-            .iter()
-            .find(|t| t.building_id == building_id)
-            .map(|t| t.get_percent_complete())
-    }
-
-    /// Get current construction health for a building.
-    pub fn get_current_health(&self, building_id: ObjectID) -> Option<f32> {
-        self.active_tasks
-            .iter()
-            .find(|t| t.building_id == building_id)
-            .map(|t| t.progress.current_health)
-    }
-
-    /// A resume already has percent and body health. C++ only zeros those at the
-    /// start of a new `construct`. Do not overwrite them with the fresh 0% / 1 HP.
-    pub fn seed_from_structure(&mut self, building_id: ObjectID, percent: f32, health: f32) {
-        let Some(task) = self
-            .active_tasks
-            .iter_mut()
-            .find(|task| task.building_id == building_id)
-        else {
-            return;
-        };
-        if percent > 0.0 && percent < 100.0 {
-            task.progress.percent_complete = percent;
-            let frames = task.total_build_frames.max(1) as f32;
-            task.progress.frames_under_construction = ((percent / 100.0) * frames) as u32;
-            if health > 1.0 {
-                task.progress.current_health = health.min(task.progress.max_health);
-            }
-        }
-    }
-
     /// Check if a building is under construction
     pub fn is_under_construction(&self, building_id: ObjectID) -> bool {
         self.buildings_under_construction.contains(&building_id)
-    }
-
-    /// Check if a dozer is busy constructing
-    pub fn is_dozer_busy(&self, dozer_id: ObjectID) -> bool {
-        self.dozers_busy.contains(&dozer_id)
     }
 
     /// Get all active construction tasks

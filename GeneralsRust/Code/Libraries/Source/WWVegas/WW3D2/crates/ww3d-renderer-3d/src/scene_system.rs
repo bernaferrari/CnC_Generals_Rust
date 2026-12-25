@@ -105,19 +105,6 @@ impl SceneManagerClass {
         }
     }
 
-    /// Add a render object to the scene
-    pub fn add_render_object(&mut self, mut object: Box<dyn RenderObjClass>) -> usize {
-        let id = self.next_object_id;
-        self.next_object_id += 1;
-        {
-            let mut binding = SceneRegistrationContext::new(self, id);
-            object.notify_added(&mut binding, id);
-        }
-        self.render_order.push(id);
-        self.render_objects.insert(id, object);
-        id
-    }
-
     /// Remove a render object from the scene
     pub fn remove_render_object(&mut self, id: usize) -> bool {
         if let Some(mut object) = self.render_objects.remove(&id) {
@@ -131,16 +118,6 @@ impl SceneManagerClass {
         } else {
             false
         }
-    }
-
-    /// Get a render object by ID
-    pub fn get_render_object(&self, id: usize) -> Option<&Box<dyn RenderObjClass>> {
-        self.render_objects.get(&id)
-    }
-
-    /// Get a mutable render object by ID
-    pub fn get_render_object_mut(&mut self, id: usize) -> Option<&mut Box<dyn RenderObjClass>> {
-        self.render_objects.get_mut(&id)
     }
 
     /// C++ `SceneClass::Render` + `SimpleSceneClass::Customized_Render`.
@@ -271,11 +248,6 @@ impl SceneManagerClass {
         Ok(())
     }
 
-    /// Get the number of render objects
-    pub fn get_num_render_objects(&self) -> usize {
-        self.render_objects.len()
-    }
-
     /// Clear all render objects
     pub fn clear(&mut self) {
         self.render_objects.clear();
@@ -292,11 +264,6 @@ impl SceneManagerClass {
         self.light_environment.set_ambient(color);
     }
 
-    /// Get ambient light color
-    pub fn get_ambient_light(&self) -> Vec3 {
-        self.ambient_light
-    }
-
     /// Replace the scene lighting environment wholesale
     pub fn set_light_environment(&mut self, environment: LightEnvironmentClass) {
         self.ambient_light = environment.ambient;
@@ -306,42 +273,6 @@ impl SceneManagerClass {
     /// Borrow the lighting environment for read-only inspection
     pub fn light_environment(&self) -> &LightEnvironmentClass {
         &self.light_environment
-    }
-
-    /// Borrow the lighting environment for editing lights in-place
-    pub fn light_environment_mut(&mut self) -> &mut LightEnvironmentClass {
-        &mut self.light_environment
-    }
-
-    /// Enable/disable fog
-    pub fn set_fog_enabled(&mut self, enabled: bool) {
-        self.fog_enabled = enabled;
-    }
-
-    /// Check if fog is enabled
-    pub fn is_fog_enabled(&self) -> bool {
-        self.fog_enabled
-    }
-
-    /// Set fog color
-    pub fn set_fog_color(&mut self, color: Vec4) {
-        self.fog_color = color;
-    }
-
-    /// Get fog color
-    pub fn get_fog_color(&self) -> Vec4 {
-        self.fog_color
-    }
-
-    /// Set fog range
-    pub fn set_fog_range(&mut self, start: f32, end: f32) {
-        self.fog_start = start;
-        self.fog_end = end;
-    }
-
-    /// Get fog range
-    pub fn get_fog_range(&self) -> (f32, f32) {
-        (self.fog_start, self.fog_end)
     }
 
     /// Apply the scene's lighting and fog state to a render info payload
@@ -360,40 +291,9 @@ impl SceneManagerClass {
         }
     }
 
-    /// Enable/disable depth cue
-    pub fn set_depth_cue_enabled(&mut self, enabled: bool) {
-        self.depth_cue_enabled = enabled;
-    }
-
-    /// Check if depth cue is enabled
-    pub fn is_depth_cue_enabled(&self) -> bool {
-        self.depth_cue_enabled
-    }
-
-    /// Set depth cue range
-    pub fn set_depth_cue_range(&mut self, start: f32, end: f32) {
-        self.depth_cue_start = start;
-        self.depth_cue_end = end;
-    }
-
-    /// Get depth cue range
-    pub fn get_depth_cue_range(&self) -> (f32, f32) {
-        (self.depth_cue_start, self.depth_cue_end)
-    }
-
     /// Get all render objects (for iteration)
     pub fn render_objects(&self) -> &HashMap<usize, Box<dyn RenderObjClass>> {
         &self.render_objects
-    }
-
-    /// Get mutable access to render objects
-    pub fn render_objects_mut(&mut self) -> &mut HashMap<usize, Box<dyn RenderObjClass>> {
-        &mut self.render_objects
-    }
-
-    /// Set the polygon rendering mode for subsequent draws
-    pub fn set_polygon_mode(&mut self, mode: PolyRenderType) {
-        self.polygon_mode = mode;
     }
 
     /// Current polygon rendering mode
@@ -401,17 +301,8 @@ impl SceneManagerClass {
         self.polygon_mode
     }
 
-    pub fn set_extra_pass(&mut self, extra_pass: ExtraPassPolyRenderType) {
-        self.extra_pass = extra_pass;
-    }
-
     pub fn extra_pass(&self) -> ExtraPassPolyRenderType {
         self.extra_pass
-    }
-
-    /// Assign a scene identifier so higher-level systems can distinguish scene types
-    pub fn set_scene_id(&mut self, scene_id: SceneId) {
-        self.scene_id = scene_id;
     }
 
     /// Retrieve the scene identifier associated with this manager
@@ -515,11 +406,6 @@ impl SimpleSceneClass {
         }
     }
 
-    /// Add a render object to the scene
-    pub fn add_render_object(&mut self, object: Box<dyn RenderObjClass>) -> usize {
-        self.base_scene.add_render_object(object)
-    }
-
     /// Remove a render object from the scene
     pub fn remove_render_object(&mut self, id: usize) -> bool {
         self.base_scene.remove_render_object(id)
@@ -533,16 +419,6 @@ impl SimpleSceneClass {
     /// Run per-frame update callbacks for registered objects.
     pub fn update(&mut self, delta_time: f32) -> RendererResult<()> {
         self.base_scene.update(delta_time)
-    }
-
-    /// Get the underlying scene manager
-    pub fn scene_manager(&self) -> &SceneManagerClass {
-        &self.base_scene
-    }
-
-    /// Get mutable access to the scene manager
-    pub fn scene_manager_mut(&mut self) -> &mut SceneManagerClass {
-        &mut self.base_scene
     }
 
     /// Register a light object with the underlying scene.

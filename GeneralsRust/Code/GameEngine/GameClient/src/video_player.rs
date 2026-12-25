@@ -484,7 +484,6 @@ fn video_player_handle() -> Option<Arc<Mutex<Option<VideoPlayer>>>> {
     }
 }
 
-
 pub fn init_video_player_slot(
     slot: &VideoPlayerHandle,
     paths: &VideoSearchPaths,
@@ -536,7 +535,6 @@ pub fn get_video_player() -> Option<Arc<Mutex<Option<VideoPlayer>>>> {
     }
 }
 
-
 pub fn shutdown_video_player() {
     if let Some(player) = get_video_player() {
         let mut guard = match player.lock() {
@@ -553,7 +551,6 @@ impl Drop for VideoPlayer {
         self.deinit();
     }
 }
-
 
 struct ManagedVideoStreamState {
     inner: Option<Box<dyn VideoStreamInterface>>,
@@ -746,7 +743,6 @@ impl VideoStreamInterface for ManagedVideoStreamHandle {
             .map_or(PlaybackState::Stopped, |inner| inner.playback_state())
     }
 }
-
 
 fn resolve_case_insensitive_dir(root: &Path, components: &[&str]) -> Option<PathBuf> {
     let mut current = if root.as_os_str().is_empty() { PathBuf::from(".") } else { root.to_path_buf() };
@@ -1095,7 +1091,6 @@ mod tests {
         assert!(guard.is_some());
     }
 
-
     #[test]
     fn player_open_rejects_unregistered_raw_names() {
         crate::test_support::ensure_ambient_host();
@@ -1137,7 +1132,6 @@ mod tests {
         fs::write(&path, b"fixture for custom provider").expect("write movie fixture");
         path
     }
-
 
     #[test]
     fn registered_title_tries_mod_then_language_then_shared_until_provider_accepts() {

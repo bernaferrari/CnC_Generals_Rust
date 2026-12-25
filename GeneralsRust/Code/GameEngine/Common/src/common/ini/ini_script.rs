@@ -137,16 +137,6 @@ pub fn parse_script_condition_definition(ini: &mut INI) -> INIResult<()> {
     Ok(())
 }
 
-/// Register these parsers with the INI system
-pub fn register_script_parsers() {
-    let _ =
-        crate::common::ini::register_block_parser("ScriptAction", parse_script_action_definition);
-    let _ = crate::common::ini::register_block_parser(
-        "ScriptCondition",
-        parse_script_condition_definition,
-    );
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;

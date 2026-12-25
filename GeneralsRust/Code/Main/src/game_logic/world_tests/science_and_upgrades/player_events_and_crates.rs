@@ -25,7 +25,6 @@ fn run_rank_script(world: &mut GameLogic, action: generals_sim::scripting::progr
         .unwrap();
 }
 
-
 /// Admit authored Rank.ini rows into one world's own CommonServices.
 fn admit_rank_rows(world: &GameLogic, skill_points: &[i32]) {
     let mut gameplay = world.world_services.common().ini.gameplay_defs.write();
@@ -3247,7 +3246,6 @@ fn set_min_veterancy_level_matches_cpp_noop_and_assignment() {
         "C++ assigns getExperienceRequired(newLevel)"
     );
 }
-
 
 #[test]
 fn death_start_loss_notification_is_not_replayed_at_physical_retirement() {

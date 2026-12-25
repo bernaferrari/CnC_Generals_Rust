@@ -160,15 +160,6 @@ impl CullCollection {
         self.objects.first().cloned()
     }
 
-    /// Peek at next object without advancing iterator
-    pub fn peek_next(&self) -> Option<Arc<dyn Cullable>> {
-        if self.current_index < self.objects.len() {
-            Some(self.objects[self.current_index].clone())
-        } else {
-            None
-        }
-    }
-
     /// Get iterator over all objects
     pub fn iter(&self) -> impl Iterator<Item = &Arc<dyn Cullable>> {
         self.objects.iter()

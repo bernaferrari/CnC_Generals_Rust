@@ -31,9 +31,6 @@ use super::ObjectId;
 use glam::Vec3;
 use serde::{Deserialize, Serialize};
 
-/// Logic frames per second (host fixed step).
-pub const FRENZY_LOGIC_FPS: f32 = 30.0;
-
 /// Retail SuperweaponFrenzy RadiusCursorRadius residual (= 200).
 /// Also matches Frenzy_InvisibleMarker WeaponBonusUpdate BonusRange = 200.
 pub const HOST_FRENZY_RADIUS: f32 = 200.0;

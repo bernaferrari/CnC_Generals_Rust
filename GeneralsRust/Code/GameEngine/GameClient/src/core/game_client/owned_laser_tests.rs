@@ -69,7 +69,6 @@ fn owned_tracer_lifetime_uses_cpp_rounding_per_client() {
     assert!(peer.owned_tracer_geometry(24).is_empty());
 }
 
-
 #[test]
 fn fx_drawable_execution_spawns_authored_tracer_in_receiving_client() {
     crate::test_support::ensure_ambient_host();

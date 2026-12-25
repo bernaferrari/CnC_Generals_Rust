@@ -56,7 +56,6 @@ mod tests {
         }
     }
 
-
     #[test]
     fn low_stage_truncates_complete_subtraction_for_odd_heights() {
         // ControlBar.cpp:3041: y = height - 0.1*height, then (Int). For 481:
@@ -1872,6 +1871,5 @@ if let Ok(mut list) = __arc_bind.write() {
         assert!(text.borrow().is_hidden());
         assert_ne!(text.borrow().get_text(), "ForeignObserver");
     }
-
 
 }

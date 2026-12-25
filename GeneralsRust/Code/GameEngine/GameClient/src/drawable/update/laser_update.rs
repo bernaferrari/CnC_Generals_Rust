@@ -147,7 +147,6 @@ impl LaserUpdateModule {
         }
     }
 
-
     pub fn new_owned_with_module_data(
         module_name_key: NameKeyType,
         module_data: ModuleDataHandle,
@@ -377,12 +376,6 @@ impl LaserUpdate {
         Coord3D::from_array(self.state.end_pos)
     }
 
-    pub fn set_loaded_segment(&mut self, start: Coord3D, end: Coord3D, dirty: bool) {
-        self.state.start_pos = start.to_array();
-        self.state.end_pos = end.to_array();
-        self.state.dirty = dirty;
-    }
-
     pub fn get_width_scale(&self) -> Real {
         self.state.current_width_scalar
     }
@@ -397,23 +390,6 @@ impl LaserUpdate {
         self.set_decay_frames_at(decay_frames, TheGameLogic::get_frame());
     }
 
-    pub fn get_current_laser_radius(&self) -> f32 {
-        let Some(object) = TheGameLogic::find_object_by_id(self.thing) else {
-            return 0.0;
-        };
-
-        if let Ok(object_guard) = object.read() {
-            let Some(drawable) = object_guard.get_drawable() else {
-                return 0.0;
-            };
-
-            if let Some(width) = drawable.get_laser_template_width() {
-                return width * self.state.current_width_scalar;
-            }
-        }
-
-        0.0
-    }
 }
 
 impl Drop for LaserUpdate {

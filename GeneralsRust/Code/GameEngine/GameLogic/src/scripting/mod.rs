@@ -14,12 +14,7 @@ pub mod executor;
 pub mod host_script_garrison;
 
 pub use conditions::*;
-pub use conditions::{
-    HostObjectTriggerPersist, HostScriptPlayerCensus, HostScriptQueryObject,
-    HostScriptQuerySnapshot, HostTechBuildingCensus, HostTriggerSlotPersist,
-    host_object_did_enter, host_object_did_exit,
-    host_object_has_kind, host_script_lookup_polygon_trigger,
-};
+pub use conditions::{HostObjectTriggerPersist, HostScriptPlayerCensus, HostScriptQueryObject, HostScriptQuerySnapshot, HostTechBuildingCensus, HostTriggerSlotPersist, host_object_did_enter, host_object_did_exit};
 pub use core::*;
 pub use engine::*;
 pub use events::*;

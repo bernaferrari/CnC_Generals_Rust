@@ -420,18 +420,6 @@ impl EnhancedGameWindow {
         self.status.get()
     }
 
-    pub fn set_window_type(&self, window_type: &str) {
-        *self.window_type.borrow_mut() = window_type.to_string();
-    }
-
-    pub fn get_window_type(&self) -> String {
-        self.window_type.borrow().clone()
-    }
-
-    pub fn set_style(&self, style: u32) {
-        self.style.set(style);
-    }
-
     pub fn get_style(&self) -> u32 {
         self.style.get()
     }
@@ -464,10 +452,6 @@ impl EnhancedGameWindow {
         let pos = self.get_position();
         let size = self.get_size();
         UIRect::new(pos.0 as f32, pos.1 as f32, size.0 as f32, size.1 as f32)
-    }
-
-    pub fn get_enabled_image_name(&self) -> Option<String> {
-        self.draw_data.borrow().enabled.clone()
     }
 
     pub fn get_text(&self) -> String {
@@ -552,92 +536,9 @@ impl EnhancedGameWindow {
         *self.text.borrow_mut() = text.to_string();
     }
 
-    pub fn set_progress_value(&self, value: f32) {
-        if let Some(widget) = self.widget.borrow_mut().as_mut() {
-            if let WindowWidget::ProgressBar(bar) = widget {
-                bar.set_value(value);
-            }
-        }
-    }
-
-    pub fn set_progress_percent(&self, percent: f32) {
-        if let Some(widget) = self.widget.borrow_mut().as_mut() {
-            if let WindowWidget::ProgressBar(bar) = widget {
-                bar.set_percentage(percent);
-            }
-        }
-    }
-
     pub fn set_font(&self, name: &str, size: i32) {
         *self.font_name.borrow_mut() = name.to_string();
         self.font_size.set(size);
-    }
-
-    pub fn set_draw_images(
-        &self,
-        enabled: Option<&str>,
-        disabled: Option<&str>,
-        hilited: Option<&str>,
-        pushed: Option<&str>,
-    ) {
-        let mut draw_data = self.draw_data.borrow_mut();
-        draw_data.enabled = enabled.map(|s| s.to_string());
-        draw_data.disabled = disabled.map(|s| s.to_string());
-        draw_data.hilited = hilited.map(|s| s.to_string());
-        draw_data.pushed = pushed.map(|s| s.to_string());
-    }
-
-    pub fn set_draw_data(
-        &self,
-        enabled: Option<String>,
-        disabled: Option<String>,
-        hilited: Option<String>,
-        pushed: Option<String>,
-        enabled_color: [f32; 4],
-        enabled_border: [f32; 4],
-        disabled_color: [f32; 4],
-        disabled_border: [f32; 4],
-        hilited_color: [f32; 4],
-        hilited_border: [f32; 4],
-        pushed_color: [f32; 4],
-        pushed_border: [f32; 4],
-    ) {
-        let mut draw_data = self.draw_data.borrow_mut();
-        draw_data.enabled = enabled;
-        draw_data.disabled = disabled;
-        draw_data.hilited = hilited;
-        draw_data.pushed = pushed;
-        draw_data.enabled_color = enabled_color;
-        draw_data.enabled_border = enabled_border;
-        draw_data.disabled_color = disabled_color;
-        draw_data.disabled_border = disabled_border;
-        draw_data.hilited_color = hilited_color;
-        draw_data.hilited_border = hilited_border;
-        draw_data.pushed_color = pushed_color;
-        draw_data.pushed_border = pushed_border;
-    }
-
-    pub fn set_text_colors(
-        &self,
-        enabled: [f32; 4],
-        disabled: [f32; 4],
-        hilited: [f32; 4],
-        pushed: [f32; 4],
-        enabled_border: [f32; 4],
-        disabled_border: [f32; 4],
-        hilited_border: [f32; 4],
-        pushed_border: [f32; 4],
-    ) {
-        self.text_colors.set(WindowTextColors {
-            enabled,
-            disabled,
-            hilited,
-            pushed,
-            enabled_border,
-            disabled_border,
-            hilited_border,
-            pushed_border,
-        });
     }
 
     pub fn set_callbacks(&self, callbacks: Box<dyn WindowCallbacks>) {
@@ -696,11 +597,6 @@ impl EnhancedGameWindow {
         self.is_enabled() && !status.contains(WindowStatus::NO_INPUT)
     }
 
-    fn widget_pressed_state(&self) -> Option<bool> {
-        let widget = self.widget.borrow();
-        Some(matches!(widget_state(widget.as_ref()?), GadgetState::Pressed))
-    }
-
     pub fn get_press_scale(&self) -> f32 {
         if self.is_press_anim_enabled() {
             self.press_scale.get()
@@ -730,43 +626,6 @@ impl EnhancedGameWindow {
             });
             self.press_was_down.set(pressed);
         }
-    }
-
-    pub fn update_press_animation(&self, delta_time: f32) {
-        if !self.is_press_anim_enabled() {
-            self.press_scale.set(1.0);
-            self.press_scale_target.set(1.0);
-            self.press_scale_velocity.set(0.0);
-            self.press_was_down.set(false);
-            return;
-        }
-
-        if let Some(pressed) = self.widget_pressed_state() {
-            self.update_press_state(pressed);
-        }
-
-        let dt = delta_time.max(0.0);
-        if dt == 0.0 {
-            return;
-        }
-
-        let target = self.press_scale_target.get();
-        let mut scale = self.press_scale.get();
-        let mut velocity = self.press_scale_velocity.get();
-
-        let displacement = scale - target;
-        let accel = -self.press_spring_strength * displacement
-            - self.press_spring_damping * velocity;
-        velocity += accel * dt;
-        scale += velocity * dt;
-
-        if (scale - target).abs() < 0.0005 && velocity.abs() < 0.0005 {
-            scale = target;
-            velocity = 0.0;
-        }
-
-        self.press_scale.set(scale);
-        self.press_scale_velocity.set(velocity);
     }
 
     pub fn is_focused(&self) -> bool {
@@ -837,24 +696,6 @@ impl EnhancedGameWindow {
 
     pub fn get_children(&self) -> Vec<Arc<EnhancedGameWindow>> {
         self.children.borrow().clone()
-    }
-
-    pub fn get_child_count(&self) -> usize {
-        self.children.borrow().len()
-    }
-
-    pub fn find_child_by_name(&self, name: &str) -> Option<Arc<EnhancedGameWindow>> {
-        let children = self.children.borrow();
-        for child in children.iter() {
-            if child.get_name() == name {
-                return Some(child.clone());
-            }
-            // Recursively search in children
-            if let Some(found) = child.find_child_by_name(name) {
-                return Some(found);
-            }
-        }
-        None
     }
 
     pub fn find_child_by_id(&self, id: WindowId) -> Option<Arc<EnhancedGameWindow>> {

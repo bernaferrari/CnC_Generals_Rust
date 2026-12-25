@@ -36,14 +36,6 @@ pub fn create_replay_control(
     }
 }
 
-/// C++ RecorderClass::initControls — `winHide(getMode() != PLAYBACK)`.
-pub fn apply_replay_control_visibility(
-    hide: bool,
-    receiving_manager: &mut crate::gui::window_manager::WindowManager,
-) {
-    apply_replay_control_visibility_owned(receiving_manager, hide);
-}
-
 /// Recorder.cpp1552: lookup/hide only; InGameUI initialization creates the window.
 pub fn apply_replay_control_visibility_owned(
     manager: &mut crate::gui::window_manager::WindowManager,

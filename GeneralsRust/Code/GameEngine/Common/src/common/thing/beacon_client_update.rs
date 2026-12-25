@@ -30,7 +30,6 @@ impl BeaconClientUpdateModuleData {
     }
 }
 
-
 impl ModuleData for BeaconClientUpdateModuleData {
     fn set_module_tag_name_key(&mut self, key: NameKeyType) {
         self.module_tag_name_key = key;

@@ -14,7 +14,6 @@ pub const TREE_TILE_DATA_LEN: usize =
     TILE_PIXEL_EXTENT as usize * TILE_PIXEL_EXTENT as usize * TILE_BYTES_PER_PIXEL;
 /// C++ `W3DTreeBuffer::updateTexture` `MAX_TEX_WIDTH`.
 pub const MAX_TEX_WIDTH: i32 = 2048;
-pub const SORT_ITERATIONS_PER_FRAME: usize = 10;
 pub const PARTITION_WIDTH_HEIGHT: usize = 100;
 pub const END_OF_PARTITION: i16 = -1;
 pub const DELETED_TREE_TYPE: i32 = -2;

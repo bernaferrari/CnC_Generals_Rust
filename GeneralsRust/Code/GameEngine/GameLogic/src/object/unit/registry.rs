@@ -56,26 +56,3 @@ pub fn new_unit_registry() -> Arc<StdRwLock<UnitRegistry>> {
     }))
 }
 
-pub fn register_unit(id: ObjectID, unit: &Arc<RwLock<Unit>>) {
-    if let Ok(mut g) = unit_registry().write() {
-        g.register(id, unit);
-    }
-}
-
-pub fn unregister_unit(id: ObjectID) {
-    if let Ok(mut g) = unit_registry().write() {
-        g.unregister(id);
-    }
-}
-
-pub(super) fn get_unit_arc(id: ObjectID) -> Option<Arc<RwLock<Unit>>> {
-    unit_registry().write().ok().and_then(|mut g| g.get(id))
-}
-
-/// `AIUpdate::getCurrentVictim` reads the unit, not the AI mutex.
-pub fn unit_attack_target(id: ObjectID) -> Option<ObjectID> {
-    let unit = get_unit_arc(id)?;
-    let guard = unit.read().ok()?;
-    guard.attack_target.filter(|target| *target != INVALID_ID)
-}
-

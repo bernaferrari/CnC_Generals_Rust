@@ -81,14 +81,6 @@ impl W3DRenderer {
         self.camera.as_ref()
     }
 
-    /// Set the frame clear color
-    ///
-    /// # Arguments
-    /// * `color` - RGBA clear color
-    pub fn set_clear_color(&mut self, color: Color) {
-        self.clear_color = color;
-    }
-
     /// Begin a new rendering frame
     ///
     /// Must be called before any draw calls. Resets rendering state and prepares
@@ -209,99 +201,6 @@ impl W3DRenderer {
         Ok(())
     }
 
-    /// Add a mesh to the static batch renderer
-    ///
-    /// Static batches combine multiple meshes with the same material into
-    /// a single draw call for improved performance. Use this for objects
-    /// that don't move (buildings, terrain, etc.).
-    ///
-    /// # Arguments
-    /// * `material` - Material identifier for batching
-    /// * `vertices` - Vertex data
-    /// * `indices` - Index buffer
-    /// * `transform` - World transform (baked into vertex positions)
-    pub fn add_to_static_batch(
-        &mut self,
-        material: MaterialKey,
-        vertices: &[BatchVertex],
-        indices: &[u32],
-        transform: Mat4,
-    ) {
-        self.batch_renderer
-            .add_static_object(material, vertices, indices, transform);
-    }
-
-    /// Add a mesh to the dynamic batch renderer
-    ///
-    /// Dynamic batches allow objects to be moved/hidden while still being
-    /// batched. Use this for objects that move occasionally.
-    ///
-    /// # Returns
-    /// Handle (material_key, object_id) for updating the object later
-    pub fn add_to_dynamic_batch(
-        &mut self,
-        material: MaterialKey,
-        vertices: Vec<BatchVertex>,
-        indices: Vec<u32>,
-        transform: Mat4,
-    ) -> (MaterialKey, usize) {
-        self.batch_renderer
-            .add_dynamic_object(material, vertices, indices, transform)
-    }
-
-    /// Add a mesh to the instanced renderer
-    ///
-    /// Instanced rendering is used for many copies of the same mesh (trees,
-    /// rocks, units in formation, etc.). Each instance has its own transform.
-    ///
-    /// # Returns
-    /// Handle (batch_id, instance_id) for updating the instance later
-    pub fn add_to_instanced_batch(
-        &mut self,
-        material: MaterialKey,
-        vertices: Vec<BatchVertex>,
-        indices: Vec<u32>,
-        transform: Mat4,
-        color: glam::Vec4,
-    ) -> Option<(usize, usize)> {
-        self.batch_renderer
-            .add_instanced_object(material, vertices, indices, transform, color)
-    }
-
-    /// Execute a render pass with the given render targets
-    ///
-    /// This is the internal method that performs actual GPU draw calls.
-    /// It renders all queued meshes, batches, and instances.
-    ///
-    /// # Arguments
-    /// * `render_pass` - WGPU render pass to draw into
-    /// * `opaque_meshes` - Opaque mesh list (front-to-back sorted)
-    /// * `blended_meshes` - Transparent mesh list (back-to-front sorted)
-    /// * `render_info` - Rendering context (camera, lighting, etc.)
-    /// * `arena` - Frame uniform buffer arena
-    #[doc(hidden)]
-    pub fn internal_render_pass(
-        &mut self,
-        render_pass: &mut wgpu::RenderPass<'_>,
-        opaque_meshes: &[Arc<MeshClass>],
-        blended_meshes: &[Arc<MeshClass>],
-        render_info: &RenderInfoClass,
-        arena: &mut FrameUniformArena,
-    ) -> W3DResult<()> {
-        self.mesh_manager.render_pass(
-            render_pass,
-            opaque_meshes,
-            blended_meshes,
-            render_info,
-            arena,
-        )
-    }
-
-    /// Get batch rendering statistics
-    pub fn batch_stats(&self) -> crate::rendering::batching::batch_renderer::BatchStats {
-        self.batch_renderer.stats()
-    }
-
     /// Get mesh rendering statistics
     pub fn mesh_stats(&self) -> &crate::rendering::mesh_system::MeshRenderStats {
         self.mesh_manager.get_stats()
@@ -320,51 +219,11 @@ impl W3DRenderer {
         &self.mesh_manager
     }
 
-    /// Access the internal mesh manager (mutable)
-    pub fn mesh_manager_mut(&mut self) -> &mut MeshRenderManager {
-        &mut self.mesh_manager
-    }
-
     /// Access the batch renderer
     pub fn batch_renderer(&self) -> &BatchRenderer {
         &self.batch_renderer
     }
 
-    /// Access the batch renderer (mutable)
-    pub fn batch_renderer_mut(&mut self) -> &mut BatchRenderer {
-        &mut self.batch_renderer
-    }
-}
-
-/// Convenience methods for integrating with GameClient drawable system
-impl W3DRenderer {
-    /// Render all drawables from the update_for_rendering callback
-    ///
-    /// This method is called by the GameClient to render all visible drawables
-    /// in the scene. It handles sorting, culling, and batching automatically.
-    ///
-    /// C++ equivalent: GameClient::Update_For_Rendering() -> drawable->Render()
-    pub fn render_drawables(
-        &mut self,
-        _drawables: &[Arc<dyn std::any::Any>], // In real impl, would be Arc<dyn Drawable>
-    ) -> RendererResult<()> {
-        if !self.frame_active {
-            return Err(crate::core::error::Error::InvalidOperation(
-                "No frame active - call begin_frame() first".to_string(),
-            ));
-        }
-
-        // In a full implementation:
-        // 1. Iterate through all drawables
-        // 2. For each W3DModelDraw drawable:
-        //    - Extract mesh/model
-        //    - Extract transform
-        //    - Call render_mesh() or render_model()
-        // 3. Sort by material/distance
-        // 4. Execute batched draw calls
-
-        Ok(())
-    }
 }
 
 #[cfg(test)]

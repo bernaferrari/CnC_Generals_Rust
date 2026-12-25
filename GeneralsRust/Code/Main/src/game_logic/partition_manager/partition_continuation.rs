@@ -39,7 +39,6 @@ impl PartitionContinuation {
         }
     }
 
-
     pub(crate) fn from_save_record(
         modules: Vec<(u32, Vec<(i32, i32)>)>,
         cells: Vec<((i32, i32), Vec<u32>)>,

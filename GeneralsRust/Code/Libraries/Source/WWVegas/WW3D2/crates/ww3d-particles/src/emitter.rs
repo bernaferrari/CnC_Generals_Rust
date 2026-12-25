@@ -433,89 +433,14 @@ impl ParticleEmitter {
         }
     }
 
-    /// Set position randomizer
-    pub fn set_position_randomizer(&mut self, randomizer: Option<Vec3Randomizer>) {
-        self.position_randomizer = randomizer;
-    }
-
-    /// Set velocity randomizer
-    pub fn set_velocity_randomizer(&mut self, randomizer: Option<Vec3Randomizer>) {
-        self.velocity_randomizer = randomizer;
-    }
-
-    /// Set base velocity
-    pub fn set_base_velocity(&mut self, velocity: Vec3) {
-        self.base_velocity = velocity;
-    }
-
-    /// Set outward velocity
-    pub fn set_outwards_velocity(&mut self, velocity: f32) {
-        self.outward_velocity = velocity;
-    }
-
-    /// Set velocity inheritance factor
-    pub fn set_velocity_inheritance_factor(&mut self, factor: f32) {
-        self.velocity_inherit_factor = factor;
-    }
-
-    /// Set emission rate in particles per second
-    pub fn set_emission_rate(&mut self, rate: f32) {
-        self.emit_rate_ms = if rate > 0.0 {
-            (1000.0 / rate) as u32
-        } else {
-            1000
-        };
-    }
-
-    /// Set burst size
-    pub fn set_burst_size(&mut self, size: usize) {
-        self.burst_size = size.max(1);
-    }
-
-    /// Set one-time burst
-    pub fn set_one_time_burst(&mut self, size: usize) {
-        self.one_time_burst_size = size.max(1);
-        self.one_time_burst = true;
-    }
-
-    /// Get emission rate in particles per second
-    pub fn get_emission_rate(&self) -> f32 {
-        1000.0 / self.emit_rate_ms as f32
-    }
-
-    /// Get burst size
-    pub fn get_burst_size(&self) -> usize {
-        self.burst_size
-    }
-
     /// Get max particles
     pub fn get_max_particles(&self) -> usize {
         self.max_particles
     }
 
-    /// Get start velocity
-    pub fn get_start_velocity(&self) -> Vec3 {
-        self.base_velocity * 1000.0 // Convert to units per second
-    }
-
-    /// Get outward velocity
-    pub fn get_outwards_velocity(&self) -> f32 {
-        self.outward_velocity * 1000.0 // Convert to units per second
-    }
-
-    /// Get velocity inheritance factor
-    pub fn get_velocity_inheritance_factor(&self) -> f32 {
-        self.velocity_inherit_factor
-    }
-
     /// Check if emitter is complete
     pub fn is_complete(&self) -> bool {
         self.is_complete
-    }
-
-    /// Enable/disable auto removal on complete
-    pub fn enable_remove_on_complete(&mut self, enable: bool) {
-        self.remove_on_complete = enable;
     }
 
     /// Check if remove on complete is enabled
@@ -533,17 +458,6 @@ impl ParticleEmitter {
         self.buffer.as_mut()
     }
 
-    /// Buffer scene needed flag
-    pub fn buffer_scene_needed(&mut self, needed: bool) {
-        // This would be used in the scene management system
-        self.first_time = !needed;
-    }
-
-    /// Remove buffer from scene
-    pub fn remove_buffer_from_scene(&mut self) {
-        self.first_time = true;
-        // Scene management would handle the actual removal
-    }
 }
 
 /// Default remove on complete setting - thread-safe using AtomicBool
@@ -563,8 +477,4 @@ impl ParticleEmitter {
         runtime.default_remove_on_complete.load(Ordering::Relaxed)
     }
 
-    /// Set default remove on complete setting
-    pub fn set_default_remove_on_complete(runtime: &crate::process_state::ParticlesState, onoff: bool) {
-        runtime.default_remove_on_complete.store(onoff, Ordering::Relaxed);
-    }
 }

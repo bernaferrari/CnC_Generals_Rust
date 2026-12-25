@@ -240,11 +240,6 @@ impl WgpuPipelineManager {
         self.compiled_count
     }
 
-    /// Number of live entries in the pipeline cache.
-    pub fn cached_count(&self) -> usize {
-        self.cache.len()
-    }
-
     /// Pre-compile the canonical combat pipeline set so no material variant
     /// first visible mid-combat pays a synchronous driver compile. Shader
     /// modules and pipeline layouts are shared across all of these, so the
@@ -1991,7 +1986,6 @@ fn to_compare_func(cmp: DepthCompareType) -> wgpu::CompareFunction {
         _ => wgpu::CompareFunction::LessEqual,
     }
 }
-
 
 fn create_depth_stencil_state_from_shader(
     shader: &ShaderClass,

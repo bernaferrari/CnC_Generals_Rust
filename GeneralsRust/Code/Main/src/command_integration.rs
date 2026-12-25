@@ -72,11 +72,6 @@ impl InputCommandProcessor {
         }
     }
 
-    /// Wave 531: install/clear presentation freeze used by mouse command classification.
-    pub fn install_presentation_frame(&mut self, frame: Option<PresentationFrame>) {
-        self.presentation_frame = frame;
-    }
-
     /// Wave 531: presentation freeze currently installed (if any).
     pub fn presentation_frame(&self) -> Option<&PresentationFrame> {
         self.presentation_frame.as_ref()
@@ -830,10 +825,6 @@ impl InputCommandProcessor {
         self.current_player_id = player_id;
     }
 
-    /// Get current player ID
-    pub fn get_current_player(&self) -> u32 {
-        self.current_player_id
-    }
 }
 
 #[cfg(test)]

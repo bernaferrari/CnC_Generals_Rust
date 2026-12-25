@@ -385,14 +385,6 @@ impl IniStores {
         )
     }
 
-    pub fn eva_handle(&self) -> ProjectedRwLock<GameplayIniDefs, EvaEventStore> {
-        ProjectedRwLock::new(
-            Arc::clone(&self.gameplay_defs),
-            |g| &g.eva,
-            |g| &mut g.eva,
-        )
-    }
-
     pub fn multiplayer_handle(&self) -> ProjectedRwLock<GameplayIniDefs, MultiplayerSettings> {
         ProjectedRwLock::new(
             Arc::clone(&self.gameplay_defs),

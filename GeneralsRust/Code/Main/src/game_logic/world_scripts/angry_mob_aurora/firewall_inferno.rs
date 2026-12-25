@@ -12,11 +12,6 @@ impl GameLogic {
         &self.fire_walls
     }
 
-
-
-
-
-
     #[cfg(test)]
     /// Activate China FireWall residual: line of fire damage zones from caster
     /// toward `target_position` (retail DragonTankFireWallWeapon → OCL_FireWallSegment).
@@ -239,11 +234,6 @@ impl GameLogic {
         &self.inferno_fire_zones
     }
 
-
-
-
-
-
     #[cfg(test)]
     pub fn spawn_inferno_fire_zone(
         &mut self,
@@ -397,7 +387,6 @@ impl GameLogic {
         self.inferno_fire_zones.record_fire_field_object(1);
         Some(pid)
     }
-
 
     #[cfg(test)]
     /// Advance Inferno fire zones: apply periodic flame damage in residual radius.

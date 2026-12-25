@@ -190,43 +190,6 @@ impl<'a, T> std::ops::DerefMut for WriteLockGuard<'a, T> {
     }
 }
 
-/// Scoped critical section lock for RAII-style locking
-pub struct ScopedCriticalSection {
-    section: Arc<FastCriticalSection>,
-}
-
-impl ScopedCriticalSection {
-    /// Create a new scoped critical section
-    pub fn new() -> Self {
-        Self {
-            section: Arc::new(FastCriticalSection::new()),
-        }
-    }
-
-    /// Create a scoped lock
-    pub fn lock(&self) -> ScopedLock<'_> {
-        ScopedLock {
-            _guard: self.section.enter(),
-        }
-    }
-
-    /// Try to create a scoped lock
-    pub fn try_lock(&self) -> Option<ScopedLock<'_>> {
-        self.section.try_enter().map(|_guard| ScopedLock { _guard })
-    }
-}
-
-impl Default for ScopedCriticalSection {
-    fn default() -> Self {
-        Self::new()
-    }
-}
-
-/// Scoped lock guard
-pub struct ScopedLock<'a> {
-    _guard: CriticalSectionGuard<'a>,
-}
-
 /// Timeout-aware critical section
 pub struct TimeoutCriticalSection {
     section: FastCriticalSection,

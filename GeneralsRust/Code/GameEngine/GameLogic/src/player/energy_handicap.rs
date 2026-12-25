@@ -27,10 +27,6 @@ impl PlayerEnergy {
         self.production() - self.consumption
     }
 
-    pub fn is_low_power(&self) -> bool {
-        !self.has_sufficient_power()
-    }
-
     pub fn production(&self) -> Int {
         if TheGameLogic::get_frame() < self.power_sabotaged_till_frame {
             0
@@ -96,51 +92,6 @@ impl PlayerEnergy {
             self.add_power_consumption(-power_delta);
         } else {
             self.add_power_consumption(power_delta);
-        }
-    }
-
-    /// Register a newly influenced object to adjust production/consumption (matches C++ Energy::objectEnteringInfluence).
-    pub fn object_entering_influence(&mut self, obj: &Object) {
-        self.adjust_power(obj.get_template().get_energy_production(), true);
-    }
-
-    /// Remove influence from an object (matches C++ Energy::objectLeavingInfluence).
-    pub fn object_leaving_influence(&mut self, obj: &Object) {
-        self.adjust_power(obj.get_template().get_energy_production(), false);
-    }
-
-    pub fn add_power_bonus(&mut self, obj: ObjectID) {
-        // Wave 268: empty dual-world → no factory object walks.
-        if dual_world_registry_unavailable() {
-            return;
-        }
-
-        if let Some(bonus) = crate::object::registry::OBJECT_REGISTRY
-            .with_object(obj, |object_guard| {
-                object_guard.get_template().get_energy_bonus()
-            })
-        {
-            if bonus != 0 {
-                self.add_power_production(bonus);
-            }
-        }
-        self.touch();
-    }
-
-    pub fn remove_power_bonus(&mut self, obj: ObjectID) {
-        // Wave 268: empty dual-world → no factory object walks.
-        if dual_world_registry_unavailable() {
-            return;
-        }
-
-        if let Some(bonus) = crate::object::registry::OBJECT_REGISTRY
-            .with_object(obj, |object_guard| {
-                object_guard.get_template().get_energy_bonus()
-            })
-        {
-            if bonus != 0 {
-                self.add_power_production(-bonus);
-            }
         }
     }
 

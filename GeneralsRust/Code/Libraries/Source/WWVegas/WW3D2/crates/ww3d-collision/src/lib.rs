@@ -84,19 +84,6 @@ pub fn aabb_aabb_intersect(a: &AABox, b: &AABox) -> bool {
         && a_max.z >= b_min.z
 }
 
-/// Point-AABB containment test
-pub fn point_in_aabb(point: Vec3, aabb: &AABox) -> bool {
-    let min = aabb.center - aabb.extent;
-    let max = aabb.center + aabb.extent;
-
-    point.x >= min.x
-        && point.x <= max.x
-        && point.y >= min.y
-        && point.y <= max.y
-        && point.z >= min.z
-        && point.z <= max.z
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;

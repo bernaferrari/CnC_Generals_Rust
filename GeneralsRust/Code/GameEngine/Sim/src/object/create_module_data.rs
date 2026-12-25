@@ -1,7 +1,6 @@
 //! Base and pure-data create-module configuration types moved from
 //! `GameLogic/src/object/create/{create_module,grant_upgrade_create,lock_weapon_create,veterancy_gain_create}.rs`.
 
-
 use crate::object::{ObjectStatusMaskType, VeterancyLevel};
 use game_engine::common::ini::{FieldParse, INI, INIError};
 use game_engine::common::rts::{AsciiString, SCIENCE_INVALID, ScienceType, get_science_store};

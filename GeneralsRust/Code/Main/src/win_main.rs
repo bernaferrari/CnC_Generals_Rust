@@ -26,7 +26,6 @@ const DEFAULT_XRESOLUTION: i32 = 800;
 const DEFAULT_YRESOLUTION: i32 = 600;
 const STARTUP_WINDOW_TITLE: &str = "Command and Conquer Generals";
 
-
 /// Build the host EventLoop. Windowed macOS must be Regular (not Accessory)
 /// so `set_visible(true)` actually shows an OS window for CGEvent clicks.
 /// Headless stays the default policy so the process can remain hidden.
@@ -48,7 +47,6 @@ pub fn create_host_event_loop(headless: bool) -> Result<EventLoop<()>> {
         EventLoop::new().context("Failed to create event loop")
     }
 }
-
 
 /// Compute a centered physical startup position for a logical window size on
 /// `monitor`, converting logical dimensions using `monitor.scale_factor()`.
@@ -141,7 +139,6 @@ pub(crate) fn centered_startup_position_from_monitor(
     )
 }
 
-
 #[cfg(test)]
 mod tests {
     use super::{
@@ -166,7 +163,6 @@ mod tests {
         assert_eq!(capped.len(), command_line::MAX_STARTUP_ARGS);
         assert_eq!(capped.last().map(String::as_str), Some("arg19"));
     }
-
 
     #[test]
     fn centered_startup_position_matches_cpp_centering_math() {

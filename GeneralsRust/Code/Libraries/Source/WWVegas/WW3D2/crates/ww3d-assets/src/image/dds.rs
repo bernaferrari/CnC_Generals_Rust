@@ -14,22 +14,17 @@ const DDS_MAGIC: u32 = 0x20534444; // "DDS "
 /// DDS pixel format flags
 #[allow(dead_code)] // C++ parity
 mod ddpf {
-    pub const ALPHAPIXELS: u32 = 0x1;
     pub const ALPHA: u32 = 0x2;
     pub const FOURCC: u32 = 0x4;
     pub const RGB: u32 = 0x40;
     pub const YUV: u32 = 0x200;
-    pub const LUMINANCE: u32 = 0x20000;
 }
 
 /// DDS surface flags
 #[allow(dead_code)] // C++ parity
 mod ddsd {
-    pub const CAPS: u32 = 0x1;
     pub const HEIGHT: u32 = 0x2;
     pub const WIDTH: u32 = 0x4;
-    pub const PITCH: u32 = 0x8;
-    pub const PIXELFORMAT: u32 = 0x1000;
     pub const MIPMAPCOUNT: u32 = 0x20000;
     pub const LINEARSIZE: u32 = 0x80000;
     pub const DEPTH: u32 = 0x800000;
@@ -38,8 +33,6 @@ mod ddsd {
 /// DDS capabilities flags
 #[allow(dead_code)] // C++ parity
 mod ddscaps {
-    pub const COMPLEX: u32 = 0x8;
-    pub const MIPMAP: u32 = 0x400000;
     pub const TEXTURE: u32 = 0x1000;
 }
 
@@ -47,12 +40,6 @@ mod ddscaps {
 #[allow(dead_code)] // C++ parity
 mod ddscaps2 {
     pub const CUBEMAP: u32 = 0x200;
-    pub const CUBEMAP_POSITIVEX: u32 = 0x400;
-    pub const CUBEMAP_NEGATIVEX: u32 = 0x800;
-    pub const CUBEMAP_POSITIVEY: u32 = 0x1000;
-    pub const CUBEMAP_NEGATIVEY: u32 = 0x2000;
-    pub const CUBEMAP_POSITIVEZ: u32 = 0x4000;
-    pub const CUBEMAP_NEGATIVEZ: u32 = 0x8000;
     pub const VOLUME: u32 = 0x200000;
 }
 
@@ -63,9 +50,6 @@ const DDS_FOURCC_DX10: u32 = 0x30315844; // "DX10"
 #[allow(dead_code)] // C++ parity
 mod d3d10_resource_dimension {
     pub const UNKNOWN: u32 = 0;
-    pub const BUFFER: u32 = 1;
-    pub const TEXTURE1D: u32 = 2;
-    pub const TEXTURE2D: u32 = 3;
     pub const TEXTURE3D: u32 = 4;
 }
 
@@ -85,7 +69,6 @@ mod dxgi_format {
     pub const R8G8B8A8_UNORM: u32 = 28;
     pub const R8G8B8A8_UNORM_SRGB: u32 = 29;
     pub const R8_UNORM: u32 = 61;
-    pub const R8G8_UNORM: u32 = 67;
     pub const BC1_UNORM: u32 = 70;
     pub const BC1_UNORM_SRGB: u32 = 71;
     pub const BC2_UNORM: u32 = 73;

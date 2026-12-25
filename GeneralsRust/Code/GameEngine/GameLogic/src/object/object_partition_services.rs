@@ -302,19 +302,6 @@ impl Object {
         self.with_deferred_world_vision(&world, VisionClock::Compatibility, f);
     }
 
-    pub(super) fn maintain_partition_for_owning_world(&mut self) {
-        if let Some(world) = self.owning_world_services() {
-            self.with_deferred_world_vision(&world, VisionClock::OwningWorld, Self::partition_maintenance);
-        } else {
-            self.handle_partition_cell_maintenance();
-        }
-    }
-
-    /// The caller already holds the driving GameLogic during onDestroy.
-    pub(crate) fn maintain_partition_for_world_at_frame(&mut self, world: &WorldServices, frame: u32) {
-        self.with_deferred_world_vision(world, VisionClock::DrivingFrame(frame), Self::partition_maintenance);
-    }
-
     fn with_deferred_world_vision(
         &mut self,
         world: &WorldServices,
@@ -366,50 +353,6 @@ impl Object {
                 contain.try_lock().ok().map(|contain| contain.is_garrisonable())
             })
             .unwrap_or(true)
-    }
-
-    /// `Object::onPartitionCellChange` with explicitly borrowed owners (the
-    /// `GameLogic::update` drain of `PartitionManager::take_cell_changed_events`).
-    /// Unconditional: the caller has already locked this world's partition
-    /// manager, shroud, object index and player list, and the phases run inline
-    /// in the same frame. No admission branch decides between routes (C++ has
-    /// one route); only game state does: `look` is disabled while the object
-    /// registry is empty, exactly as the ambient route.
-    pub fn handle_partition_cell_maintenance_borrowed(
-        &mut self,
-        partition: &mut PartitionManager,
-        shroud: &mut ShroudManager,
-        objects: &mut ObjectManager,
-        players: &crate::player::PlayerList,
-        frame: u32,
-        unlook_persist_frames: u32,
-    ) {
-        let controller = self.get_controlling_player();
-        let controller_guard = controller.as_ref().map(|player| crate::read_or_recover(player));
-        let admitted_controller = match (&controller, &controller_guard) {
-            (Some(identity), Some(guard)) => Some((identity, &**guard)),
-            _ => None,
-        };
-        let world = self.owning_world_services();
-        let garrisonable = self.partition_container_garrisonable(|id| match &world {
-            Some(world) => world.object_registry().get_object(id),
-            None => crate::object::registry::OBJECT_REGISTRY.get_object(id),
-        });
-        let mut services = ObjectPartitionServices::new(
-            partition,
-            shroud,
-            objects,
-            players,
-            admitted_controller,
-            garrisonable,
-            frame,
-            unlook_persist_frames,
-        );
-        services.look_enabled = world.as_ref().map_or_else(
-            || !dual_world_registry_unavailable(),
-            |world| !world.object_registry().is_empty(),
-        );
-        self.partition_maintenance(&mut services);
     }
 
     pub fn handle_partition_cell_maintenance_with_services(

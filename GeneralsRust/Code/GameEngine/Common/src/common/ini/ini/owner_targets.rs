@@ -51,13 +51,6 @@ impl INI {
         ini
     }
 
-    pub fn set_receiving_common(
-        &mut self,
-        common: Option<Arc<crate::common::common_services::CommonServices>>,
-    ) {
-        self.receiving_common = common;
-    }
-
     /// The CommonServices this parse fills, if any.
     pub fn receiving_common(&self) -> Option<&Arc<crate::common::common_services::CommonServices>> {
         self.receiving_common.as_ref()

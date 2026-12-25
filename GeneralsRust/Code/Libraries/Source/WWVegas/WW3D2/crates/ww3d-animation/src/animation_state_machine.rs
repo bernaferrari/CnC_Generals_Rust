@@ -361,10 +361,6 @@ impl AnimationStateMachine {
         self.model.get_skinning_matrices()
     }
 
-    /// Get skinning matrices as flat array
-    pub fn get_skinning_matrices_flat(&self) -> Vec<f32> {
-        self.model.get_skinning_matrices_flat()
-    }
 }
 
 /// Builder pattern for creating animation state machines
@@ -388,12 +384,6 @@ impl AnimationStateMachineBuilder {
         animation: HAnimClass,
     ) -> Self {
         self.machine.register_animation(state, name, animation);
-        self
-    }
-
-    /// Add a transition
-    pub fn with_transition(mut self, transition: StateTransition) -> Self {
-        self.machine.register_transition(transition);
         self
     }
 

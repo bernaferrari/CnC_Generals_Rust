@@ -153,26 +153,11 @@ impl<'a> AIStateMachineDriver<'a> {
 impl AIStateMachineDriver<'_> {
     pub(crate) fn clear(&mut self) {}
 
-    pub(crate) fn clear_with_ai(
-        &mut self,
-        _ai: &mut dyn crate::modules::ai_state_runtime::AiStateRuntime,
-    ) -> Result<(), String> {
-        Ok(())
-    }
-
     pub(crate) fn reset_to_default_state(&mut self) -> StateReturnType {
         StateReturnType::Continue
     }
 
     pub(crate) fn set_state(&mut self, _new_state_id: u32) -> StateReturnType {
-        StateReturnType::Continue
-    }
-
-    pub(crate) fn set_state_with_ai(
-        &mut self,
-        _new_state_id: u32,
-        _ai: &mut dyn crate::modules::ai_state_runtime::AiStateRuntime,
-    ) -> StateReturnType {
         StateReturnType::Continue
     }
 
@@ -184,20 +169,6 @@ impl AIStateMachineDriver<'_> {
         self.base.set_goal_position(pos);
     }
 
-    pub(crate) fn set_goal_path(&mut self, _path: &[Coord3D]) {}
-
-    pub(crate) fn install_follow_exit_path(&mut self, _path: &[Coord3D]) {}
-
-    pub(crate) fn add_to_goal_path(&mut self, _path_point: &Coord3D) {}
-
-    pub(crate) fn set_goal_waypoint(&mut self, _waypoint: Option<Arc<Waypoint>>) {}
-
-    pub(crate) fn set_goal_team(&mut self, _team: &Arc<RwLock<Team>>) {}
-
-    pub(crate) fn set_goal_squad(&mut self, _squad: Option<Arc<Squad>>) {}
-
-    pub(crate) fn set_goal_polygon(&mut self, _polygon: Option<Arc<PolygonTrigger>>) {}
-
     pub(crate) fn set_temporary_state(
         &mut self,
         _new_state_id: u32,
@@ -206,33 +177,12 @@ impl AIStateMachineDriver<'_> {
         StateReturnType::Continue
     }
 
-    pub(crate) fn enter_temporary_with_ai(
-        &mut self,
-        _new_state_id: u32,
-        _frame_limit: u32,
-        _ai: &mut dyn crate::modules::ai_state_runtime::AiStateRuntime,
-    ) -> StateReturnType {
-        StateReturnType::Continue
-    }
-
     pub(crate) fn ai_do_command(&mut self, _params: &AiCommandParams) -> Result<(), crate::ai::AiError> {
-        Ok(())
-    }
-
-    pub(crate) fn ai_do_command_with_ai(
-        &mut self,
-        _params: &AiCommandParams,
-        _ai: &mut dyn crate::modules::ai_state_runtime::AiStateRuntime,
-    ) -> Result<(), crate::ai::AiError> {
         Ok(())
     }
 
     pub(crate) fn get_current_state_id(&self) -> Option<u32> {
         self.base.get_current_state_id()
-    }
-
-    pub(crate) fn get_current_state_name(&self) -> String {
-        String::new()
     }
 
     pub(crate) fn get_goal_object(&self) -> Option<Arc<RwLock<Object>>> {
@@ -243,20 +193,8 @@ impl AIStateMachineDriver<'_> {
         self.base.get_goal_object_id()
     }
 
-    pub(crate) fn get_goal_path_size(&self) -> usize {
-        self.data.goal_path.len()
-    }
-
     pub(crate) fn get_goal_position(&self) -> Option<Coord3D> {
         Some(self.base.get_goal_position())
-    }
-
-    pub(crate) fn get_temporary_state(&self) -> Option<u32> {
-        self.data.temporary_state_id
-    }
-
-    pub(crate) fn is_attack_state(&self) -> bool {
-        self.base.is_in_attack_state()
     }
 
     pub(crate) fn is_busy(&self) -> bool {
@@ -287,10 +225,6 @@ impl AIStateMachineDriver<'_> {
         self.base.unlock();
     }
 
-    pub(crate) fn get_goal_path_position(&self, i: usize) -> Option<&Coord3D> {
-        self.data.goal_path.get(i)
-    }
-
     pub(crate) fn get_goal_squad(&self) -> Option<&Arc<Squad>> {
         self.data.goal_squad.as_ref()
     }
@@ -319,18 +253,7 @@ impl AIStateMachine {
         }
     }
 
-    pub(crate) fn define_ai_states(&mut self) {}
-
-    pub(crate) fn notify_state_machine_changed(&self) {}
-
     pub fn clear(&mut self) {}
-
-    pub(crate) fn clear_with_ai(
-        &mut self,
-        _ai: &mut dyn crate::modules::ai_state_runtime::AiStateRuntime,
-    ) -> Result<(), String> {
-        Ok(())
-    }
 
     pub fn reset_to_default_state(&mut self) -> StateReturnType {
         StateReturnType::Continue
@@ -345,14 +268,6 @@ impl AIStateMachine {
     }
 
     pub fn set_state(&mut self, _new_state_id: u32) -> StateReturnType {
-        StateReturnType::Continue
-    }
-
-    pub(crate) fn set_state_with_ai(
-        &mut self,
-        _new_state_id: u32,
-        _ai: &mut dyn crate::modules::ai_state_runtime::AiStateRuntime,
-    ) -> StateReturnType {
         StateReturnType::Continue
     }
 
@@ -388,16 +303,8 @@ impl AIStateMachine {
         false
     }
 
-    pub(crate) fn updates_idle_state(&mut self) -> bool {
-        false
-    }
-
     pub fn is_busy(&self) -> bool {
         false
-    }
-
-    pub fn is_attack_state(&self) -> bool {
-        self.base.is_in_attack_state()
     }
 
     pub fn is_in_attack_state(&self) -> bool {
@@ -408,40 +315,9 @@ impl AIStateMachine {
         self.base.is_in_guard_idle_state()
     }
 
-    pub fn set_goal_path(&mut self, _path: &[Coord3D]) {}
-
-    pub fn install_follow_exit_path(&mut self, _path: &[Coord3D]) {}
-
-    pub fn add_to_goal_path(&mut self, _path_point: &Coord3D) {}
-
-    pub fn get_goal_path_position(&self, i: usize) -> Option<&Coord3D> {
-        self.data.goal_path.get(i)
-    }
-
-    pub fn get_goal_path_size(&self) -> usize {
-        self.data.goal_path.len()
-    }
-
-    pub(crate) fn stage_loaded_goal_waypoint(
-        &self,
-        _world: &dyn crate::modules::ai_world::AiWorld,
-    ) -> Result<Option<Option<Arc<Waypoint>>>, String> {
-        Ok(None)
-    }
-
-    pub(crate) fn commit_loaded_goal_waypoint(&mut self, _staged: Option<Option<Arc<Waypoint>>>) {}
-
-    pub fn set_goal_waypoint(&mut self, _waypoint: Option<Arc<Waypoint>>) {}
-
     pub fn get_goal_waypoint(&self) -> Option<&Arc<Waypoint>> {
         self.data.goal_waypoint.as_ref()
     }
-
-    pub fn set_goal_team(&mut self, _team: &Arc<RwLock<Team>>) {}
-
-    pub fn set_goal_squad(&mut self, _squad: Option<Arc<Squad>>) {}
-
-    pub fn set_goal_polygon(&mut self, _polygon: Option<Arc<PolygonTrigger>>) {}
 
     pub fn get_goal_squad(&self) -> Option<&Arc<Squad>> {
         self.data.goal_squad.as_ref()
@@ -455,10 +331,6 @@ impl AIStateMachine {
         StateReturnType::Continue
     }
 
-    pub fn get_temporary_state(&self) -> Option<u32> {
-        self.data.temporary_state_id
-    }
-
     pub(crate) fn update_state_machine<A: StateMachineAI + ?Sized>(
         &mut self,
         _ai: &mut A,
@@ -467,17 +339,6 @@ impl AIStateMachine {
         StateReturnType::Continue
     }
 
-    pub fn get_current_state_name(&self) -> String {
-        String::new()
-    }
-
-    pub(crate) fn ai_do_command_with_ai(
-        &mut self,
-        _params: &AiCommandParams,
-        _ai: &mut dyn crate::modules::ai_state_runtime::AiStateRuntime,
-    ) -> Result<(), crate::ai::AiError> {
-        Ok(())
-    }
 }
 
 impl AiCommandInterface for AIStateMachine {
@@ -697,33 +558,11 @@ pub mod attack_machine {
             StateReturnType::Continue
         }
 
-        pub(crate) fn init_default_state_with_ai(
-            &mut self,
-            _ai: &mut dyn crate::modules::ai_state_runtime::AiStateRuntime,
-        ) -> StateReturnType {
-            StateReturnType::Continue
-        }
-
         pub fn set_state(&mut self, _state: AttackSubStateId) -> StateReturnType {
             StateReturnType::Continue
         }
 
         pub fn update(&mut self) -> StateReturnType {
-            StateReturnType::Continue
-        }
-
-        pub(crate) fn update_with_exit_conditions(
-            &mut self,
-            _conditions: &dyn AttackExitConditionsInterface,
-        ) -> StateReturnType {
-            StateReturnType::Continue
-        }
-
-        pub(crate) fn update_with_exit_conditions_and_ai(
-            &mut self,
-            _conditions: &dyn AttackExitConditionsInterface,
-            _ai: &mut dyn crate::modules::ai_state_runtime::AiStateRuntime,
-        ) -> StateReturnType {
             StateReturnType::Continue
         }
 
@@ -765,11 +604,6 @@ pub mod follow_path {
             self.path = path;
         }
 
-        pub fn append_path(&mut self, pos: Coord3D) {
-            self.path.push(pos);
-        }
-
-        pub fn set_ignore_object_id(&mut self, _object_id: Option<ObjectID>) {}
     }
 
     impl_noop_state!(AIFollowPathState, base.base);

@@ -103,34 +103,6 @@ impl DebugHandler for ConsoleHandler {
     }
 }
 
-/// File debug handler
-pub struct FileHandler {
-    min_level: DebugLevel,
-    file_path: String,
-}
-
-impl FileHandler {
-    pub fn new(min_level: DebugLevel, file_path: String) -> Self {
-        Self {
-            min_level,
-            file_path,
-        }
-    }
-}
-
-impl DebugHandler for FileHandler {
-    fn handle_message(&self, message: &DebugMessage) {
-        if message.level >= self.min_level {
-            // Mock file writing - in real implementation would write to file
-            eprintln!("FILE[{}]: {}", self.file_path, message.format());
-        }
-    }
-
-    fn flush(&self) {
-        // Mock file flush
-    }
-}
-
 /// Memory debug handler (keeps messages in memory)
 pub struct MemoryHandler {
     messages: Arc<RwLock<VecDeque<DebugMessage>>>,
@@ -199,20 +171,12 @@ impl DebugSystem {
         self.handlers.push(handler);
     }
 
-    pub fn remove_all_handlers(&mut self) {
-        self.handlers.clear();
-    }
-
     pub fn set_enabled(&mut self, enabled: bool) {
         self.enabled = enabled;
     }
 
     pub fn is_enabled(&self) -> bool {
         self.enabled
-    }
-
-    pub fn set_min_level(&mut self, level: DebugLevel) {
-        self.min_level = level;
     }
 
     pub fn log(&self, level: DebugLevel, message: String, file: String, line: u32) {
@@ -227,11 +191,6 @@ impl DebugSystem {
         }
     }
 
-    pub fn flush_all(&self) {
-        for handler in &self.handlers {
-            handler.flush();
-        }
-    }
 }
 
 impl Default for DebugSystem {
@@ -271,15 +230,6 @@ impl Profiler {
         None
     }
 
-    pub fn get_total_time(&self, name: &str) -> Option<Duration> {
-        if let Ok(timings) = self.timings.lock() {
-            if let Some(times) = timings.get(name) {
-                return Some(times.iter().sum());
-            }
-        }
-        None
-    }
-
     pub fn get_call_count(&self, name: &str) -> usize {
         if let Ok(timings) = self.timings.lock() {
             if let Some(times) = timings.get(name) {
@@ -289,19 +239,6 @@ impl Profiler {
         0
     }
 
-    pub fn clear_timings(&self) {
-        if let Ok(mut timings) = self.timings.lock() {
-            timings.clear();
-        }
-    }
-
-    pub fn get_all_timings(&self) -> std::collections::HashMap<String, Vec<Duration>> {
-        if let Ok(timings) = self.timings.lock() {
-            timings.clone()
-        } else {
-            std::collections::HashMap::new()
-        }
-    }
 }
 
 impl Default for Profiler {
@@ -358,36 +295,12 @@ pub fn debug_assert_impl(condition: bool, message: &str, file: &str, line: u32) 
     }
 }
 
-/// Global debug system instance
-pub fn init_debug_system() {
-    let services = crate::common::common_services::common_services();
-    let mut slot = services.system.debug_system.lock();
-    if slot.is_none() {
-        *slot = Some(Arc::new(Mutex::new(DebugSystem::default())));
-    } else if let Some(system) = slot.as_ref() {
-        if let Ok(mut guard) = system.lock() {
-            *guard = DebugSystem::default();
-        }
-    }
-}
-
 pub fn get_debug_system() -> Option<Arc<Mutex<DebugSystem>>> {
     crate::common::common_services::common_services()
         .system
         .debug_system
         .lock()
         .clone()
-}
-
-pub fn init_profiler() {
-    let services = crate::common::common_services::common_services();
-    let mut slot = services.system.profiler.lock();
-    if slot.is_none() {
-        *slot = Some(Arc::new(Profiler::new()));
-    } else if let Some(profiler) = slot.as_ref() {
-        // reset not available — leave existing
-        let _ = profiler;
-    }
 }
 
 pub fn get_profiler() -> Option<Arc<Profiler>> {

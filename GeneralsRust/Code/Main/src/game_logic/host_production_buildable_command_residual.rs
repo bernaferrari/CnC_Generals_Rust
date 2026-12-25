@@ -16,14 +16,6 @@
 // Shared residual helpers
 // ---------------------------------------------------------------------------
 
-/// Logic frames per second residual (host fixed step).
-
-/// Lookup residual name index (exact match).
-pub fn residual_name_index(table: &[&str], name: &str) -> Option<usize> {
-    table.iter().position(|&n| n == name)
-}
-
-
 /// C++ ProductionUpdateModuleData default MaxQueueEntries residual.
 pub const PRODUCTION_MAX_QUEUE_ENTRIES_DEEPEN: usize = 9;
 
@@ -89,9 +81,6 @@ pub const PRODUCTION_DOOR_OPENING_TIME_DEFAULT: u32 = 0;
 pub const PRODUCTION_DOOR_WAIT_OPEN_TIME_DEFAULT: u32 = 0;
 pub const PRODUCTION_DOOR_CLOSING_TIME_DEFAULT: u32 = 0;
 pub const PRODUCTION_CONSTRUCTION_COMPLETE_DURATION_DEFAULT: u32 = 0;
-
-/// Ordered ExitDoor residual names (for door indices 0..3).
-pub const EXIT_DOOR_NAME_TABLE_RESIDUAL: &[&str] = &["DOOR_1", "DOOR_2", "DOOR_3", "DOOR_4"];
 
 pub const QUANTITY_MODIFIER_SAMPLE_COUNT: i32 = 2;
 /// QuantityModifier parse default count residual when count token absent.
@@ -616,7 +605,6 @@ pub fn production_door_allows_spawn(num_door_animations: i32, door_phase: u8) ->
     num_door_animations <= 0 || door_phase == 2
 }
 
-
 // ---------------------------------------------------------------------------
 // 2. Buildable residual peels (BuildableStatus / CanMakeType / LegalBuildCode)
 // ---------------------------------------------------------------------------
@@ -860,7 +848,6 @@ pub fn footprint_height_delta_residual(samples: &[f32]) -> f32 {
 pub fn cell_shroud_blocks_build_residual(is_clear: bool) -> bool {
     !is_clear
 }
-
 
 // ---------------------------------------------------------------------------
 // 3. Prerequisite residual peels (ProductionPrerequisite)

@@ -40,29 +40,6 @@ impl WeaponSet {
         CanAttackResult::NotPossible
     }
 
-    pub(crate) fn get_able_to_attack_specific_object_for_objects(
-        &self,
-        _attack_type: AbleToAttackType,
-        _source: &crate::object::Object,
-        _target: &crate::object::Object,
-        _command_source: CommandSourceType,
-        _specific_slot: Option<WeaponSlotType>,
-    ) -> CanAttackResult {
-        CanAttackResult::NotPossible
-    }
-
-    pub(crate) fn get_able_to_attack_specific_object_with_world(
-        &self,
-        _attack_type: AbleToAttackType,
-        _source: &crate::object::Object,
-        _target: &crate::object::Object,
-        _command_source: CommandSourceType,
-        _specific_slot: Option<WeaponSlotType>,
-        _world: &dyn AiWorld,
-    ) -> Result<CanAttackResult, String> {
-        Ok(CanAttackResult::NotPossible)
-    }
-
     pub fn get_able_to_use_weapon_against_target(
         &self,
         _attack_type: AbleToAttackType,

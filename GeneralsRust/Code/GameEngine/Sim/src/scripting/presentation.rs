@@ -74,10 +74,6 @@ impl ScriptPresentation {
         self.state.borrow().win_lose_window_layout.clone()
     }
 
-    pub fn suppresses_new_windows(&self) -> bool {
-        self.state.borrow().suppress_new_windows
-    }
-
     pub fn set_campaign_victorious(&self, victorious: bool) {
         self.state.borrow_mut().campaign_victorious = victorious;
         if let Some(handler) = &self.handler {

@@ -180,11 +180,3 @@ pub enum ArmorType {
     Flame,
 }
 
-/// Damage calculation result
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct DamageResult {
-    pub final_damage: f32,
-    pub damage_type: CombatDamage,
-    pub was_critical: bool,
-    pub armor_reduction: f32,
-}

@@ -221,7 +221,6 @@ pub struct TextureFileCache {
     current_texture: Option<String>,
 }
 
-
 impl TextureFileCache {
     /// Create a cache with default configuration.
     pub fn new(file_prefix: &str) -> Self {
@@ -357,11 +356,6 @@ impl TextureFileCache {
         Ok(())
     }
 
-    fn reopen_file(&mut self) -> RendererResult<()> {
-        self.file = None;
-        self.ensure_file_open()
-    }
-
     fn find_source_path(&self, texturename: &str) -> Option<PathBuf> {
         let requested = Path::new(texturename);
         if requested.exists() {
@@ -490,28 +484,6 @@ impl TextureFileCache {
             .is_ok()
     }
 
-    /// C++ parity: reset cache file and rewrite version header.
-    pub fn reset_file(&mut self) {
-        if self.ensure_file_open().is_err() {
-            return;
-        }
-        if let Some(file) = self.file.as_mut() {
-            if Self::reset_file_internal(file).is_ok() {
-                self.entries.clear();
-                self.total_memory_usage = 0;
-                self.current_texture = None;
-            }
-        }
-    }
-
-    /// C++ parity: check if texture tag exists in cache.
-    pub fn texture_exists(&mut self, fname: &str) -> bool {
-        if self.ensure_file_open().is_err() {
-            return false;
-        }
-        self.entries.contains_key(&Self::key_for(fname))
-    }
-
     fn open_texture_handle(&mut self, fname: &str) -> bool {
         if let Some(current) = &self.current_texture {
             if current.eq_ignore_ascii_case(fname) {
@@ -532,122 +504,6 @@ impl TextureFileCache {
 
     fn close_texture_handle(&mut self) {
         self.current_texture = None;
-    }
-
-    /// C++ parity: create source-sized surface shell using original dimensions.
-    pub fn load_original_texture_surface(
-        &mut self,
-        texturename: &str,
-    ) -> Option<SrColorSurfaceIFace> {
-        if !self.open_texture_handle(texturename) {
-            return None;
-        }
-        let key = Self::key_for(texturename);
-        let entry = self.entries.get(&key)?;
-        let bytes_per_pixel = approximate_bpp(entry.header.source_format).ceil().max(1.0) as usize;
-        let size = (entry.header.source_width.max(1) as usize)
-            * (entry.header.source_height.max(1) as usize)
-            * bytes_per_pixel;
-        Some(SrColorSurfaceIFace::new(
-            entry.header.source_width.max(1),
-            entry.header.source_height.max(1),
-            entry.header.source_format,
-            vec![0u8; size.max(1)],
-        ))
-    }
-
-    /// C++ parity: save an explicit mip chain into cache.
-    pub fn save_texture(
-        &mut self,
-        texturename: &str,
-        mreq: &TextureMultiRequest,
-        origsurface: &SrColorSurfaceIFace,
-    ) -> bool {
-        if self.ensure_file_open().is_err() {
-            return false;
-        }
-        if mreq.small_lod < mreq.large_lod {
-            return false;
-        }
-
-        let mut levels = Vec::new();
-        for lod in mreq.large_lod..=mreq.small_lod {
-            let Some(surface) = mreq.levels.get(lod as usize).and_then(|s| s.clone()) else {
-                return false;
-            };
-            levels.push(surface);
-        }
-        if levels.is_empty() {
-            return false;
-        }
-
-        let source_path = self.find_source_path(texturename);
-        let file_time = source_path
-            .as_deref()
-            .and_then(file_time_seconds)
-            .unwrap_or(0);
-
-        let largest = &levels[0];
-        let header = TextureBlockHeader {
-            file_time,
-            num_mipmaps: levels.len() as u32,
-            largest_width: largest.width.max(1),
-            largest_height: largest.height.max(1),
-            source_width: origsurface.width.max(1),
-            source_height: origsurface.height.max(1),
-            source_format: origsurface.format,
-            stored_format: largest.format,
-            asset_type: TexAssetType::Regular,
-        };
-
-        let mut serialized = Vec::new();
-        let mut offsets = Vec::with_capacity(levels.len());
-        for level in &levels {
-            let relative_offset = serialized.len() as u64;
-            let compressed = level.bytes.clone(); // C++ parity: compressor is identity.
-            serialized.extend_from_slice(&compressed);
-            offsets.push(MipOffset {
-                relative_offset,
-                size: compressed.len() as u64,
-            });
-        }
-
-        let mut texture = TextureBaseClass::new(
-            header.largest_width,
-            header.largest_height,
-            header.num_mipmaps,
-            PoolType::Managed,
-            header.asset_type,
-        );
-        texture.set_name(texturename);
-        texture.set_format(header.stored_format);
-        texture.set_dimensions(
-            header.largest_width,
-            header.largest_height,
-            1,
-            header.num_mipmaps,
-        );
-        texture.set_system_memory(serialized.clone());
-        let mut mip_layout = Vec::with_capacity(levels.len());
-        let mut cursor = 0usize;
-        for level in &levels {
-            let size = level.bytes.len();
-            mip_layout.push(
-                crate::rendering::texture_system::texture_base::SystemMipLevel {
-                    offset: cursor,
-                    size,
-                    width: level.width.max(1),
-                    height: level.height.max(1),
-                    depth_or_layers: 1,
-                    slice_stride: size,
-                },
-            );
-            cursor += size;
-        }
-        texture.set_system_mip_levels(mip_layout);
-
-        self.add_entry(texturename, texture, header.clone(), offsets, serialized)
-            .is_ok()
     }
 
     /// C++ parity: load texture data into requested mip surfaces.
@@ -866,20 +722,6 @@ impl TextureFileCache {
         self.add_entry(fname, texture, header, offsets, data)
     }
 
-    /// Release a texture reference. When the reference count hits zero the resident copy is dropped.
-    pub fn release_texture(&mut self, fname: &str) {
-        let key = Self::key_for(fname);
-        if let Some(entry) = self.entries.get_mut(&key) {
-            if entry.release_ref() == 0 {
-                if let Some(texture) = entry.drop_texture() {
-                    self.total_memory_usage = self
-                        .total_memory_usage
-                        .saturating_sub(Self::estimate_texture_memory(texture.as_ref()));
-                }
-            }
-        }
-    }
-
     /// Retrieve a mip-map surface from the cache.
     pub fn get_surface(
         &mut self,
@@ -1008,11 +850,6 @@ impl TextureFileCache {
         }
     }
 
-    /// Re-open the cache file for direct access.
-    pub fn open_cache_file(&mut self) -> bool {
-        self.ensure_file_open().is_ok()
-    }
-
     /// Close the cache file handle.
     pub fn close_cache_file(&mut self) {
         if let Some(file) = &mut self.file {
@@ -1020,28 +857,6 @@ impl TextureFileCache {
         }
         self.file = None;
         self.current_texture = None;
-    }
-
-    /// Persisted cache path.
-    pub fn get_cache_file_path(&self) -> String {
-        self.cache_path().to_string_lossy().into_owned()
-    }
-
-    /// Number of entries recorded in the cache.
-    pub fn get_num_cached_textures(&self) -> usize {
-        self.entries.len()
-    }
-
-    /// Total on-disk cache size.
-    pub fn get_cache_file_size(&self) -> u64 {
-        std::fs::metadata(self.cache_path())
-            .map(|meta| meta.len())
-            .unwrap_or(0)
-    }
-
-    /// Whether the cache is open.
-    pub fn is_cache_valid(&self) -> bool {
-        self.file.is_some()
     }
 
     fn read_bytes(&self, offset: u64, size: u64) -> RendererResult<Vec<u8>> {
@@ -1337,26 +1152,3 @@ fn file_time_seconds(path: &Path) -> Option<u64> {
         .map(|duration| duration.as_secs())
 }
 
-
-/// Run `f` with mutable access to the global texture file cache, if initialised.
-pub fn with_global_texture_cache<R>(
-    r3d: &crate::process_state::Renderer3dState,
-    f: impl FnOnce(&mut TextureFileCache) -> R,
-) -> Option<R> {
-    let mut cache = lock_or_recover(&r3d.texture_cache);
-    let cache = cache.as_mut()?;
-    Some(f(cache))
-}
-
-/// Initialise the global texture cache.
-pub fn init_global_texture_cache(
-    r3d: &crate::process_state::Renderer3dState,
-    file_prefix: &str,
-) {
-    *lock_or_recover(&r3d.texture_cache) = Some(TextureFileCache::new(file_prefix));
-}
-
-/// Tear down the global cache.
-pub fn shutdown_global_texture_cache(r3d: &crate::process_state::Renderer3dState) {
-    *lock_or_recover(&r3d.texture_cache) = None;
-}

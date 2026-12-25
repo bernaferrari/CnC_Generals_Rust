@@ -46,7 +46,6 @@ impl SelectionTranslator {
         }
     }
 
-
     /// C++ `Squad::getLiveObjects` → `Object::isSelectable`. Not `CanSelectDrawable`
     /// (no contained / MASKED peel). Missing leftover objects stay live so the
     /// host registry can own garrisoned/transported riders.

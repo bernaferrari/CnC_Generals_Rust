@@ -90,7 +90,6 @@ impl Drop for ScratchGuard<'_> {
 /// search subtracts the sentinel when tunneling admits the cell.
 pub const OCCUPANCY_REJECT_COST: u32 = u32::MAX / 8;
 
-
 /// A cell on the accepted A* parent chain, before Path node construction.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct SearchPathNode {

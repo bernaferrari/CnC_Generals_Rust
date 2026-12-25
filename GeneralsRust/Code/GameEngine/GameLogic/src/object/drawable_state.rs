@@ -40,14 +40,6 @@ impl Drawable {
         }
     }
 
-    pub fn get_terrain_decal(&self) -> TerrainDecalType {
-        self.terrain_decal
-    }
-
-    pub fn get_drawable_status_bits(&self) -> u32 {
-        self.drawable_status_bits
-    }
-
     pub fn test_drawable_status(&self, flag: u32) -> bool {
         (self.drawable_status_bits & flag) != 0
     }
@@ -170,35 +162,6 @@ impl Drawable {
         }
     }
 
-    pub fn enable_ambient_sound(&mut self, enabled: Bool) {
-        if self.ambient_sound_enabled == enabled {
-            return;
-        }
-        self.ambient_sound_enabled = enabled;
-        if enabled {
-            if self.ambient_sound_enabled_from_script {
-                if let Some(object) = self.object_ref.as_ref().and_then(|weak| weak.upgrade()) {
-                    if let Ok(obj_guard) = object.read() {
-                        let time_of_day = TheGlobalData::get()
-                            .map(|data| data.get_time_of_day())
-                            .unwrap_or(TimeOfDay::Day);
-                        self.start_ambient_sound(&obj_guard, time_of_day);
-                    }
-                }
-            }
-        } else {
-            self.stop_ambient_sound();
-        }
-    }
-
-    pub fn is_ambient_sound_enabled(&self) -> Bool {
-        self.ambient_sound_enabled
-    }
-
-    pub fn is_ambient_sound_enabled_from_script(&self) -> Bool {
-        self.ambient_sound_enabled_from_script
-    }
-
     pub fn is_ambient_sound_enabled_effective(&self) -> Bool {
         self.ambient_sound_enabled && self.ambient_sound_enabled_from_script
     }
@@ -266,29 +229,8 @@ impl Drawable {
         self.custom_sound_ambient_off = true;
     }
 
-    pub fn get_custom_sound_ambient_dynamic_info(&self) -> Option<&DynamicAudioEventInfo> {
-        self.custom_sound_ambient_dynamic_info.as_ref()
-    }
-
     pub fn is_custom_sound_ambient_off(&self) -> Bool {
         self.custom_sound_ambient_off
-    }
-
-    pub fn set_custom_sound_ambient_info(&mut self, info: Arc<AudioEventInfo>) {
-        self.clear_custom_sound_ambient(false);
-        self.custom_sound_ambient_off = false;
-        self.custom_sound_ambient_info = Some(info);
-        self.custom_sound_ambient_dynamic_info = None;
-        if self.is_ambient_sound_enabled_effective() {
-            if let Some(object) = self.object_ref.as_ref().and_then(|weak| weak.upgrade()) {
-                if let Ok(obj_guard) = object.read() {
-                    let time_of_day = TheGlobalData::get()
-                        .map(|data| data.get_time_of_day())
-                        .unwrap_or(TimeOfDay::Day);
-                    self.start_ambient_sound(&obj_guard, time_of_day);
-                }
-            }
-        }
     }
 
     fn is_permanent_ambient_sound(info: &AudioEventInfo) -> bool {
@@ -523,11 +465,6 @@ impl Drawable {
         self.propagate_model_condition_state_to_draw_modules();
     }
 
-    /// Current model-condition bitset (C++ `getModelConditionFlags` / condition query path).
-    pub fn get_model_conditions(&self) -> ModelConditionFlags {
-        self.model_conditions
-    }
-
     /// C++ parity: `Drawable::reactToBodyDamageStateChange` (Drawable.cpp:1077-1101).
     ///
     /// Maps body damage state onto model condition bits used by W3D draw modules
@@ -543,44 +480,6 @@ impl Drawable {
                     self.restart_ambient_sound_for_damage(&owner, new_state);
                 }
             }
-        }
-    }
-
-    /// Body evaluation already borrows the owner and the body. Reuse that
-    /// owner and state instead of rediscovering either through shared handles.
-    pub(crate) fn react_to_body_damage_state_change_with_owner(
-        &mut self,
-        new_state: BodyDamageType,
-        owner: &crate::object::Object,
-        loading_map: Option<Bool>,
-    ) {
-        self.set_body_damage_model_conditions(new_state);
-        if !loading_map.unwrap_or_else(TheGameLogic::is_loading_map) {
-            self.restart_ambient_sound_for_damage(owner, new_state);
-        }
-    }
-
-    pub(crate) fn react_to_body_damage_state_change_on_drawable(
-        drawable: &Arc<RwLock<Self>>,
-        new_state: BodyDamageType,
-        owner: &crate::object::Object,
-        loading_map: Option<Bool>,
-    ) {
-        let (modules, conditions, facts) = {
-            let mut draw = drawable.write().expect("health Drawable poisoned");
-            draw.update_body_damage_model_conditions(new_state);
-            (
-                draw.get_draw_modules_with_interface(ModuleInterfaceType::DRAW),
-                draw.model_conditions,
-                draw.model_draw_context(),
-            )
-        };
-        Self::dispatch_model_condition_state(modules, conditions, &facts);
-        if !loading_map.unwrap_or_else(TheGameLogic::is_loading_map) {
-            drawable
-                .write()
-                .expect("ambient Drawable poisoned")
-                .restart_ambient_sound_for_damage(owner, new_state);
         }
     }
 

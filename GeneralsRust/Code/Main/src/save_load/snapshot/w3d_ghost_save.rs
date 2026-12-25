@@ -13,8 +13,6 @@ use generals_sim::w3d_ghost::{
 use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
 
-pub const CHUNK_GHOST_OBJECT: &str = "CHUNK_GhostObject";
-
 /// Typed form of the exact state persisted by the legacy GhostObject xfer.
 /// Derived render flags are normalized during admission instead of trusted.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

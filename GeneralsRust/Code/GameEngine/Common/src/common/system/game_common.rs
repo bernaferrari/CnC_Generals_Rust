@@ -3,16 +3,7 @@
 //! This module provides common game-related constants, enums, and utility functions
 //! that are shared across the game engine.
 
-pub use crate::common::game_common::{
-    CellShroudStatus, GLOBAL_GENERAL_BEGIN, GLOBAL_GENERAL_END, GameDifficulty, GuardMode,
-    MAX_GLOBAL_GENERAL_TYPES, MAX_PLAYER_COUNT, ObjectShroudStatus, PLAYERMASK_ALL,
-    PLAYERMASK_NONE, PlayerMaskType, PlayerType, Relationship, VETERANCY_LEVEL_FLAGS_ALL,
-    VETERANCY_LEVEL_FLAGS_NONE, VeterancyLevelFlags, WhichTurretType,
-    convert_acceleration_in_secs_to_frames,
-    convert_angular_velocity_in_degrees_per_sec_to_rads_per_frame,
-    convert_duration_from_msecs_to_frames, convert_velocity_in_secs_to_frames, normalize_angle,
-    std_angle_diff,
-};
+pub use crate::common::game_common::{CellShroudStatus, GameDifficulty, GuardMode, MAX_GLOBAL_GENERAL_TYPES, MAX_PLAYER_COUNT, ObjectShroudStatus, PLAYERMASK_ALL, PLAYERMASK_NONE, PlayerMaskType, PlayerType, Relationship, VETERANCY_LEVEL_FLAGS_ALL, VETERANCY_LEVEL_FLAGS_NONE, VeterancyLevelFlags, WhichTurretType, convert_acceleration_in_secs_to_frames, convert_angular_velocity_in_degrees_per_sec_to_rads_per_frame, convert_duration_from_msecs_to_frames, convert_velocity_in_secs_to_frames, normalize_angle, std_angle_diff};
 
 /// Veterancy level names corresponding to VeterancyLevel enum
 pub const VETERANCY_NAMES: [&str; 5] = [
@@ -27,14 +18,6 @@ pub const RELATIONSHIP_NAMES: [&str; 4] = [
 /// Game logic frame rate constants
 pub const LOGIC_FRAMES_PER_SECOND: i32 = 30;
 pub const MSEC_PER_SECOND: i32 = 1000;
-
-/// Conversion constants for frame/time calculations
-pub const LOGIC_FRAMES_PER_MSEC_REAL: f32 =
-    (LOGIC_FRAMES_PER_SECOND as f32) / (MSEC_PER_SECOND as f32);
-pub const MSEC_PER_LOGIC_FRAME_REAL: f32 =
-    (MSEC_PER_SECOND as f32) / (LOGIC_FRAMES_PER_SECOND as f32);
-pub const LOGIC_FRAMES_PER_SECONDS_REAL: f32 = LOGIC_FRAMES_PER_SECOND as f32;
-pub const SECONDS_PER_LOGIC_FRAME_REAL: f32 = 1.0 / LOGIC_FRAMES_PER_SECONDS_REAL;
 
 /// Time constants
 pub const NEVER: i32 = 0;
@@ -74,16 +57,6 @@ pub enum CommandSourceType {
     FromAI,
     FromDozer, // Special rare command when dozer originates command to attack a mine
     DefaultSwitchWeapon, // Special case: weapon that can be chosen - default case
-}
-
-/// Attack type flags
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct AttackFlags(u32);
-
-impl AttackFlags {
-    pub const FORCED: AttackFlags = AttackFlags(0x01);
-    pub const CONTINUED: AttackFlags = AttackFlags(0x02);
-    pub const TUNNEL_NETWORK_GUARD: AttackFlags = AttackFlags(0x04);
 }
 
 /// Able to attack types
@@ -133,13 +106,6 @@ pub fn clear_veterancy_level_flag(
     level: VeterancyLevel,
 ) -> VeterancyLevelFlags {
     flags & !(1u32 << (level as u32))
-}
-
-/// Check if a pointer is "bogus" (has low bit set)
-///
-/// This is used for debugging in the original C++ code.
-pub fn bogus_ptr<T>(ptr: *const T) -> bool {
-    (ptr as usize) & 1 != 0
 }
 
 #[cfg(test)]

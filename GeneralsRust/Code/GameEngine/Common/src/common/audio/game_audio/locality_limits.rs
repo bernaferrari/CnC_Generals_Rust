@@ -144,7 +144,6 @@ impl AudioManager {
         true
     }
 
-
     /// C++ `MilesAudioManager::isPlayingLowerPriority` (1993-2024).
     /// Uses INI `AudioEventInfo.m_priority`, not the per-event field (always Normal).
     pub fn is_playing_lower_priority(&self, event: &AudioEventRts) -> Bool {
@@ -254,12 +253,6 @@ impl AudioManager {
                 && playing.get_event_name() == event_name
                 && playing.is_positional_audio() == positional
         })
-    }
-
-    /// Check if a specific object is currently playing a voice sound.
-    /// Used to prevent multiple voice sounds from the same object.
-    pub fn is_object_playing_voice(&self, object_id: ObjectId) -> Bool {
-        self.object_voice_is_playing(object_id, None)
     }
 
     pub(super) fn is_object_playing_voice_for(&self, event: &AudioEventRts) -> Bool {

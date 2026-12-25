@@ -23,7 +23,6 @@ impl<T: Clone + Send + Sync + std::fmt::Debug + 'static> ContainModuleDataAdapte
     }
 }
 
-
 impl<T: Clone + Send + Sync + std::fmt::Debug + 'static> ModuleData
     for ContainModuleDataAdapter<T>
 {
@@ -109,34 +108,6 @@ impl<'a> ContainModuleDataKind<'a> {
 
         None
     }
-}
-
-pub(crate) fn open_contain_data_view(
-    handle: ModuleDataHandle,
-) -> game_engine::common::thing::module::ModuleDataView<OpenContainModuleData> {
-    game_engine::common::thing::module::ModuleDataView::new(handle, |data| {
-        ContainModuleDataKind::from_module_data(data)
-            .expect("OpenContain-derived module data expected")
-            .open_data()
-    })
-}
-
-pub(crate) fn transport_contain_data_view(
-    handle: ModuleDataHandle,
-) -> game_engine::common::thing::module::ModuleDataView<TransportContainModuleData> {
-    game_engine::common::thing::module::ModuleDataView::new(handle, |data| {
-        match ContainModuleDataKind::from_module_data(data)
-            .expect("TransportContain-derived module data expected")
-        {
-            ContainModuleDataKind::Transport(data) => data,
-            ContainModuleDataKind::Overlord(data) => &data.base,
-            ContainModuleDataKind::Helix(data) => &data.base,
-            ContainModuleDataKind::RailedTransport(data) => &data.base,
-            ContainModuleDataKind::RiderChange(data) => &data.base,
-            ContainModuleDataKind::InternetHack(data) => &data.base,
-            _ => panic!("TransportContain-derived module data expected"),
-        }
-    })
 }
 
 #[derive(Debug)]
@@ -250,7 +221,6 @@ impl CreateInterface for ContainBindingModule {
             .unwrap_or(false)
     }
 }
-
 
 pub(super) fn build_contain_module(
     module_name: &str,

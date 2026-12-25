@@ -1033,58 +1033,6 @@ impl WanderAIUpdateModuleData {
 
 impl_module_data!(WanderAIUpdateModuleData, ai: base);
 
-/// POWTruckAIUpdate configuration fields.
-#[derive(Debug, Clone)]
-pub struct POWTruckAIUpdateData {
-    /// After this long we seek out targets in AUTOMATIC mode.
-    pub bored_time_in_frames: UnsignedInt,
-    /// This close is considered "at the prison" for purposes of waiting.
-    pub hang_around_prison_distance: Real,
-}
-
-impl Default for POWTruckAIUpdateData {
-    fn default() -> Self {
-        Self {
-            bored_time_in_frames: 0,
-            hang_around_prison_distance: 0.0,
-        }
-    }
-}
-
-/// Module data for POWTruckAIUpdate.
-#[derive(Debug, Clone)]
-pub struct POWTruckAIUpdateModuleData {
-    module_tag_name_key: NameKeyType,
-    pub base: POWTruckAIUpdateData,
-}
-
-impl Default for POWTruckAIUpdateModuleData {
-    fn default() -> Self {
-        Self {
-            module_tag_name_key: 0,
-            base: POWTruckAIUpdateData::default(),
-        }
-    }
-}
-
-impl ModuleData for POWTruckAIUpdateModuleData {
-    fn as_any(&self) -> &dyn Any {
-        self
-    }
-
-    fn set_module_tag_name_key(&mut self, key: NameKeyType) {
-        self.module_tag_name_key = key;
-    }
-
-    fn get_module_tag_name_key(&self) -> NameKeyType {
-        self.module_tag_name_key
-    }
-
-    fn is_ai_module_data(&self) -> bool {
-        true
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;

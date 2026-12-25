@@ -111,14 +111,6 @@ impl ModuleDescriptorSet {
         }
     }
 
-    /// Returns a mutable descriptor list for the requested module type.
-    pub fn for_type_mut(&mut self, module_type: ModuleType) -> &mut Vec<ModuleDescriptor> {
-        match module_type {
-            ModuleType::Behavior => &mut self.behavior,
-            ModuleType::Draw => &mut self.draw,
-            ModuleType::ClientUpdate => &mut self.client_update,
-        }
-    }
 }
 
 impl<'a> ModuleInfoEntry<'a> {
@@ -198,14 +190,6 @@ impl ModuleInfo {
 
     pub fn get_count(&self) -> usize {
         self.info.len()
-    }
-
-    pub fn get_nth_name(&self, index: usize) -> Option<&AsciiString> {
-        self.info.get(index).map(|nugget| &nugget.name)
-    }
-
-    pub fn get_nth_tag(&self, index: usize) -> Option<&AsciiString> {
-        self.info.get(index).map(|nugget| &nugget.module_tag)
     }
 
     pub fn get_nth_data(&self, index: usize) -> Option<&ModuleDataHandle> {

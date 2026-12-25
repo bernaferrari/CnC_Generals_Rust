@@ -23,23 +23,14 @@ use crate::common::audio::{
     AudioFormat, AudioHandle, AudioLoadError, AudioMetadata, Bool, Real, UnsignedInt,
 };
 
-/// Default streaming buffer size (64KB)
-pub const DEFAULT_STREAM_BUFFER_SIZE: usize = 65536;
-
 /// Number of streaming buffers (triple buffering)
 pub const STREAM_BUFFER_COUNT: usize = 3;
 
 /// Minimum buffer fill level before requesting more data
 pub const MIN_BUFFER_FILL_LEVEL: f32 = 0.25;
 
-/// Maximum buffer fill level (to prevent excessive memory usage)
-pub const MAX_BUFFER_FILL_LEVEL: f32 = 0.85;
-
 /// Crossfade duration in seconds
 pub const DEFAULT_CROSSFADE_DURATION: f32 = 3.0;
-
-/// Network streaming chunk size
-pub const NETWORK_CHUNK_SIZE: usize = 8192;
 
 /// Streaming quality levels
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -351,11 +342,6 @@ impl AudioStreamer {
         self.position.load(Ordering::Relaxed)
     }
 
-    /// Get playback position in seconds
-    pub fn position_seconds(&self) -> f64 {
-        self.position() as f64 / self.metadata.sample_rate as f64
-    }
-
     /// Get stream duration in seconds
     pub fn duration_seconds(&self) -> Option<f64> {
         self.metadata.duration
@@ -389,78 +375,6 @@ impl AudioStreamer {
                 .map_err(|_| AudioLoadError::InvalidData)?;
         }
         Ok(())
-    }
-
-    /// Seek to position in seconds
-    pub fn seek_seconds(&self, seconds: f64) -> Result<(), AudioLoadError> {
-        let samples = (seconds * self.metadata.sample_rate as f64) as u64;
-        self.seek_samples(samples)
-    }
-
-    /// Seek to position in samples
-    pub fn seek_samples(&self, samples: u64) -> Result<(), AudioLoadError> {
-        if let Some(sender) = &self.command_sender {
-            sender
-                .send(StreamCommand::Seek(samples))
-                .map_err(|_| AudioLoadError::InvalidData)?;
-        }
-        Ok(())
-    }
-
-    /// Set loop parameters
-    pub fn set_loop(
-        &self,
-        looping: bool,
-        start_samples: Option<u64>,
-        end_samples: Option<u64>,
-    ) -> Result<(), AudioLoadError> {
-        if let Some(sender) = &self.command_sender {
-            sender
-                .send(StreamCommand::SetLoop(looping, start_samples, end_samples))
-                .map_err(|_| AudioLoadError::InvalidData)?;
-        }
-        Ok(())
-    }
-
-    /// Set stream quality
-    pub fn set_quality(&self, quality: StreamQuality) -> Result<(), AudioLoadError> {
-        if let Some(sender) = &self.command_sender {
-            sender
-                .send(StreamCommand::SetQuality(quality))
-                .map_err(|_| AudioLoadError::InvalidData)?;
-        }
-        Ok(())
-    }
-
-    /// Read samples from the stream
-    pub fn read_samples(&self, buffer: &mut [f32]) -> usize {
-        let mut read_count = 0;
-        if let Some((_, consumer)) = &self.ring_buffer {
-            for slot in buffer.iter_mut() {
-                match consumer.try_recv() {
-                    Ok(sample) => {
-                        *slot = sample;
-                        read_count += 1;
-                    }
-                    Err(_) => break,
-                }
-            }
-        }
-        read_count
-    }
-
-    /// Get buffer level (0.0 - 1.0)
-    pub fn buffer_level(&self) -> f32 {
-        if let Some((_, consumer)) = &self.ring_buffer {
-            consumer.len() as f32 / 65536.0
-        } else {
-            0.0
-        }
-    }
-
-    /// Check if stream needs more data
-    pub fn needs_data(&self) -> bool {
-        self.buffer_level() < MIN_BUFFER_FILL_LEVEL
     }
 
     /// Process status updates
@@ -836,48 +750,9 @@ impl StreamManager {
         }
     }
 
-    /// Create a new stream
-    pub fn create_stream(
-        &mut self,
-        source: StreamSource,
-        metadata: AudioMetadata,
-    ) -> Result<Arc<AudioStreamer>, AudioLoadError> {
-        let streams_count = self.streams.len();
-        if streams_count >= self.max_streams {
-            return Err(AudioLoadError::InvalidData);
-        }
-
-        let handle = self.next_handle;
-        self.next_handle += 1;
-
-        let quality = self.quality;
-        let streamer = Arc::new(AudioStreamer::new(
-            handle, source, metadata, quality, 44100, // Target sample rate
-            2,     // Target channels
-        )?);
-
-        self.streams.insert(handle, streamer.clone());
-        Ok(streamer)
-    }
-
     /// Remove a stream
     pub fn remove_stream(&mut self, handle: AudioHandle) {
         self.streams.remove(&handle);
-    }
-
-    /// Get a stream by handle
-    pub fn get_stream(&self, handle: AudioHandle) -> Option<Arc<AudioStreamer>> {
-        self.streams.get(&handle).cloned()
-    }
-
-    /// Set global stream quality
-    pub fn set_quality(&mut self, quality: StreamQuality) {
-        self.quality = quality;
-
-        // Update existing streams
-        for stream in self.streams.values() {
-            let _ = stream.set_quality(quality);
-        }
     }
 
     /// Update all streams

@@ -4,21 +4,6 @@
 // Observable behavior is unchanged.
 
 impl Team {
-    /// Count buildings in team
-    pub fn count_buildings(&self) -> Int {
-        if OBJECT_REGISTRY.is_empty() {
-            return 0;
-        }
-        let mut count = 0;
-        for &object_id in &self.members {
-            let _ = OBJECT_REGISTRY.with_object(object_id, |object_guard| {
-                if object_guard.is_kind_of(KindOf::Structure) {
-                    count += 1;
-                }
-            });
-        }
-        count
-    }
 
     /// Count team members matching each template entry.
     /// Matches C++ Team::countObjectsByThingTemplate.
@@ -58,19 +43,6 @@ impl Team {
                     counts[i] += 1;
                     break;
                 }
-            });
-        }
-    }
-
-    /// Heal all team members completely.
-    /// Matches C++ Team::healAllObjects.
-    pub fn heal_all_objects(&mut self) {
-        if OBJECT_REGISTRY.is_empty() {
-            return;
-        }
-        for &object_id in &self.members {
-            let _ = OBJECT_REGISTRY.with_object_mut(object_id, |object_guard| {
-                let _ = object_guard.heal_completely();
             });
         }
     }
@@ -243,33 +215,6 @@ impl Team {
         }
 
         count
-    }
-
-    /// Check if team has any units
-    pub fn has_any_units(&self) -> Bool {
-        if OBJECT_REGISTRY.is_empty() {
-            return false;
-        }
-        for &object_id in &self.members {
-            if OBJECT_REGISTRY
-                .with_object(object_id, |object_guard| {
-                    if object_guard.is_effectively_dead() || object_guard.is_destroyed() {
-                        return false;
-                    }
-                    if object_guard.is_kind_of(KindOf::Structure)
-                        || object_guard.is_kind_of(KindOf::Projectile)
-                        || object_guard.is_kind_of(KindOf::Mine)
-                    {
-                        return false;
-                    }
-                    true
-                })
-                .unwrap_or(false)
-            {
-                return true;
-            }
-        }
-        false
     }
 
     /// Check if team has any objects

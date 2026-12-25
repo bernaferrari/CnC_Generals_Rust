@@ -312,7 +312,6 @@ fn unauthored_swath_defaults_match_cpp_constructor() {
     assert_eq!(ParticleSwathSettings::default().swath_of_death_amplitude, 0.0);
 }
 
-
 #[test]
 fn production_strike_carries_authored_swath_settings_per_source() {
     // CPP ParticleUplinkCannonUpdate.cpp:112-113 reads SwathOfDeathDistance /

@@ -435,7 +435,6 @@ impl AIPlayer {
             &assigned,
         )
 
-    
     }
 
     pub(in super::super) fn dest_team_production_priority(&self, dest_team_name: &str) -> i32 {
@@ -556,7 +555,6 @@ impl AIPlayer {
         select_recruit_candidate(home.x, home.z, max_dist, dest_priority, candidates)
             .map(ObjectId)
 
-    
     }
 
     pub(in super::super) fn recruit_waiting_work_orders_with_ai_data(

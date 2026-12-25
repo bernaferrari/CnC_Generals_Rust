@@ -304,16 +304,6 @@ pub struct SpecialRenderInfo {
     pub render_info: RenderInfo,
 }
 
-/// Render hook interface for pre/post render callbacks
-pub trait RenderHook: Debug {
-    /// Called before rendering the object
-    /// Returns false to skip rendering
-    fn pre_render(&mut self, render_obj: &dyn RenderObject, info: &RenderInfo) -> bool;
-
-    /// Called after rendering the object
-    fn post_render(&mut self, render_obj: &dyn RenderObject, info: &RenderInfo);
-}
-
 /// Core render object trait
 ///
 /// All renderable objects in WW3D must implement this trait.
@@ -404,18 +394,6 @@ pub trait RenderObject: Debug + Send + Sync {
     fn as_any_mut(&mut self) -> &mut dyn Any;
 }
 
-/// Reference-counted render object
-pub type RenderObjectRef = Arc<dyn RenderObject>;
-
-/// Render object builder trait for creating objects from W3D files
-pub trait RenderObjectBuilder: Debug {
-    /// Build a render object from W3D data
-    fn build(&self, data: &[u8]) -> W3DResult<Box<dyn RenderObject>>;
-
-    /// Get the class ID this builder creates
-    fn class_id(&self) -> RenderObjClassId;
-}
-
 /// Collection of render objects that can be rendered as a group
 #[derive(Debug)]
 pub struct RenderObjectCollection {
@@ -469,10 +447,6 @@ impl RenderObjectCollection {
 
     pub fn objects_slice(&self) -> &[Box<dyn RenderObject>] {
         &self.objects
-    }
-
-    pub fn objects_slice_mut(&mut self) -> &mut [Box<dyn RenderObject>] {
-        &mut self.objects
     }
 
     pub fn set_transform(&mut self, transform: Mat4) {

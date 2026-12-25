@@ -22,7 +22,6 @@ fn lock_test_mouse() -> MutexGuard<'static, ()> {
         .unwrap_or_else(|e| e.into_inner())
 }
 
-
 fn with_effects<R>(f: impl FnOnce(&mut WindowManager, &mut WindowEventEffects<'_>) -> R) -> R {
     let mut messages = Vec::new();
     let mut manager = WindowManager::new();

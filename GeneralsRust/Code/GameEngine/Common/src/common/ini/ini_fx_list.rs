@@ -209,7 +209,6 @@ impl Default for FXListStore {
     }
 }
 
-
 #[cfg(test)]
 mod tests {
     use super::*;

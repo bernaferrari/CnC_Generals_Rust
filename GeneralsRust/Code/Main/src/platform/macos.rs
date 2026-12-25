@@ -39,16 +39,3 @@ pub fn shutdown() {
     }
 }
 
-/// Get macOS-specific system information
-pub fn get_system_info() -> String {
-    #[cfg(target_os = "macos")]
-    {
-        // Get macOS version using system_profiler or similar
-        "macOS".to_string()
-    }
-
-    #[cfg(not(target_os = "macos"))]
-    {
-        "Unknown".to_string()
-    }
-}

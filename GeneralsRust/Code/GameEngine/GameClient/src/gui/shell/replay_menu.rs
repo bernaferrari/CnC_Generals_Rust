@@ -948,24 +948,6 @@ impl ReplayMenu {
         }
     }
 
-    /// Handle double-click on listbox entry
-    ///
-    /// Matches C++ ReplayMenu.cpp:459-483
-    pub fn handle_listbox_double_click(&mut self, row_selected: i32) -> Result<(), String> {
-        if row_selected < 0 {
-            return Ok(());
-        }
-
-        let filename = self.get_replay_filename_from_listbox(row_selected);
-        if filename.is_empty() {
-            return Err("Invalid replay file".to_string());
-        }
-
-        self.playback_file(&filename)?;
-
-        Ok(())
-    }
-
     /// Apply the file action to the exact directory entry shown at confirmation.
     pub fn apply_file_action(&mut self, filename: &str, delete: bool) -> std::io::Result<()> {
         if filename.is_empty() || !self.replay_list.iter().any(|entry| entry.filename == filename) {
@@ -1079,27 +1061,6 @@ impl ReplayMenu {
         }
 
         Ok(())
-    }
-
-    /// Handle keyboard input
-    ///
-    /// Matches C++ ReplayMenu.cpp:349-394
-    pub fn handle_key_input(
-        &mut self,
-        key: KeyCode,
-        state: KeyState,
-        manager: &mut WindowManager,
-    ) -> bool {
-        match key {
-            KeyCode::Escape => {
-                if state == KeyState::Up {
-                    // Simulate back button press
-                    let _ = self.handle_button_selected(self.button_back_id, manager);
-                }
-                true
-            }
-            _ => false,
-        }
     }
 
     /// Get listbox entries for display

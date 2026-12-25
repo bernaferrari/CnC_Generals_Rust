@@ -204,16 +204,6 @@ impl SpeechSystem {
     // Registry
     // -----------------------------------------------------------------------
 
-    /// Register a speech line (from INI).
-    pub fn register_line(&mut self, line: SpeechLine) {
-        self.registry.insert(line.name.clone(), line);
-    }
-
-    /// Look up a registered speech line.
-    pub fn find_line(&self, name: &str) -> Option<&SpeechLine> {
-        self.registry.get(name)
-    }
-
     // -----------------------------------------------------------------------
     // Queueing
     // -----------------------------------------------------------------------
@@ -328,14 +318,6 @@ impl SpeechSystem {
         self.current_handle != 0
     }
 
-    /// Check if a specific object is currently playing voice.
-    /// `object_id` is the game object whose voice we want to check.
-    pub fn is_object_playing_voice(&self, _object_id: u32) -> bool {
-        // In the full implementation we would track which object
-        // triggered the currently playing speech.
-        self.current_source == SpeechSource::Unit
-    }
-
     // -----------------------------------------------------------------------
     // Settings
     // -----------------------------------------------------------------------
@@ -371,11 +353,6 @@ impl SpeechSystem {
     /// Get the number of queued unit responses.
     pub fn unit_queue_len(&self) -> usize {
         self.unit_queue.len()
-    }
-
-    /// Clear all cooldowns.
-    pub fn clear_cooldowns(&mut self) {
-        self.cooldowns.clear();
     }
 
     /// Reset the speech system (between missions).

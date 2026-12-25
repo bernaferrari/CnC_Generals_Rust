@@ -6,7 +6,6 @@
 //! unchanged and `NONE` is stored as an ordinary name); runtime `TheAudio`
 //! playback helpers remain in `GameLogic`.
 
-
 use crate::containment_door::{
     DEFAULT_DOOR_OPEN_TIME, parse_door_open_time as parse_authored_door_open_time,
 };

@@ -28,7 +28,6 @@ pub const REPAIR_LOGIC_FPS: f32 = 30.0;
 #[cfg(test)]
 pub const HOST_REPAIR_RATE_HP_PER_SEC: f32 = 35.0;
 
-
 /// Interact range residual for **pad / vehicle** repair (world units).
 /// Dozer *structure* repair uses [`repair_action_range`] (C++ MIN_ACTION_TOLERANCE).
 pub const HOST_REPAIR_INTERACT_RANGE: f32 = 14.0;

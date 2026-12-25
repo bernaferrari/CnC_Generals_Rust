@@ -13,15 +13,6 @@ use std::cell::RefCell;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU32, Ordering};
 
-/// C++ ThePlayerList local/neutral academy counters used by advice #31/#32.
-pub fn set_academy_peer_counts(local_mines: u32, neutral_vehicles_sniped: u32) {
-    let system = &crate::common::common_services::common_services().system;
-    system.academy_local_player_mines.store(local_mines, Ordering::Relaxed);
-    system
-        .academy_neutral_vehicles_sniped
-        .store(neutral_vehicles_sniped, Ordering::Relaxed);
-}
-
 /// Immutable observations from the match whose advice is being displayed.
 /// C++ advice #31/#32 reads that match's local and reserved-neutral players.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -409,15 +400,6 @@ impl AcademyStats {
                 && self.base_side.eq_ignore_ascii_case("America"))
     }
 
-    pub fn set_base_side_context(&mut self, base_side: &str) {
-        self.base_side = base_side.to_string();
-        self.unknown_side = !Self::is_known_base_side(&self.base_side);
-    }
-
-    pub fn set_player_handle(&mut self, player: PlayerHandle) {
-        self.player = player;
-    }
-
     /// Update statistics (called periodically)
     /// Based on C++ AcademyStats.cpp:279-339
     pub fn update(&mut self) {
@@ -722,11 +704,6 @@ impl AcademyStats {
         self.firestorms_created += 1;
     }
 
-    pub fn record_guard_ability_used(&mut self) {
-        self.mark_event();
-        self.guard_ability_used_count += 1;
-    }
-
     pub fn record_salvage_collected(&mut self) {
         self.mark_event();
         self.salvage_collected += 1;
@@ -770,10 +747,6 @@ impl AcademyStats {
 
     pub fn had_a_supply_center(&self) -> bool {
         self.supply_centers_built > 0
-    }
-
-    pub fn get_command_center_template(&self) -> ThingTemplateHandle {
-        self.command_center_template
     }
 
     /// Calculate and provide academy advice based on player statistics

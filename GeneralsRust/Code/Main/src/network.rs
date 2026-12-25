@@ -398,16 +398,6 @@ impl NetworkInterface {
         mask
     }
 
-    /// Set lobby callbacks
-    pub async fn set_lobby_callbacks(&self, callbacks: LobbyCallbacks) -> NetworkResult<()> {
-        log::info!("Setting lobby callbacks");
-        {
-            let mut state = self.state.write().await;
-            state.callbacks = callbacks;
-        }
-        Ok(())
-    }
-
     /// Start the network interface
     pub async fn start(&self) -> NetworkResult<()> {
         let port = {
@@ -423,61 +413,6 @@ impl NetworkInterface {
     pub async fn update(&self) -> NetworkResult<()> {
         let guard = self.inner.read().await;
         guard.update_concurrent().await.map_err(NetworkError::from)
-    }
-
-    /// Host a new game
-    pub async fn host_game(
-        &self,
-        name: String,
-        map: String,
-        max_players: u8,
-        _password: Option<String>,
-    ) -> NetworkResult<()> {
-        log::info!(
-            "Hosting game: '{}' on map '{}' with {} max players",
-            name,
-            map,
-            max_players
-        );
-        // Advertise self as host on LAN and refresh player list (single-player host for now).
-        let port = self.port().await;
-        {
-            let guard = self.inner.read().await;
-            guard.set_player_name(0, name.clone()).await;
-            guard.start_game().await.map_err(NetworkError::from)?;
-            guard
-                .parse_user_list(&[real_net::PlayerEndpoint {
-                    player_id: 0,
-                    address: SocketAddr::from(([127, 0, 0, 1], port)),
-                    display_name: Some(name.clone()),
-                    protocol: TransportProtocol::Udp,
-                }])
-                .await
-                .map_err(NetworkError::from)?;
-        }
-
-        // Broadcast lobby via LAN API for discovery.
-        {
-            let mut lan_guard = self.ensure_lan_api().await?;
-            if let Some(api) = lan_guard.as_mut() {
-                api.request_set_name(name.clone())
-                    .await
-                    .map_err(NetworkError::from)?;
-                api.request_game_create(name.clone(), false)
-                    .await
-                    .map_err(NetworkError::from)?;
-                let mut opts = GameOptions::default();
-                opts.map_name = map.clone();
-                api.request_game_options(opts, true, None)
-                    .await
-                    .map_err(NetworkError::from)?;
-                api.request_game_announce()
-                    .await
-                    .map_err(NetworkError::from)?;
-            }
-        }
-
-        Ok(())
     }
 
     /// Join an existing game
@@ -522,69 +457,6 @@ impl NetworkInterface {
         log::info!("Starting game (resetting network sync)");
         let guard = self.inner.read().await;
         guard.start_game().await.map_err(NetworkError::from)
-    }
-
-    /// Refresh available games list
-    pub async fn refresh_games(&self) -> NetworkResult<()> {
-        log::info!("Refreshing available games");
-        let mut discovered = Vec::new();
-        {
-            let mut lan_guard = self.ensure_lan_api().await?;
-            if let Some(api) = lan_guard.as_mut() {
-                api.update().await.map_err(NetworkError::from)?;
-                while let Some(event) = api.poll_event().await {
-                    if let LanEvent::GameList(list) = event {
-                        discovered = list;
-                    }
-                }
-                if discovered.is_empty() {
-                    discovered = api.get_game_list().await;
-                }
-            }
-        }
-
-        let mut state = self.state.write().await;
-        state.available_games.clear();
-        if discovered.is_empty() {
-            // Fallback to local entry to keep UI populated when no LAN games are present.
-            let max_players = state.config.max_players;
-            let port = state.config.port;
-            state.available_games.push(GameInfo {
-                name: "LocalHost".to_string(),
-                map_name: "DemoMap".to_string(),
-                current_players: 1,
-                max_players,
-                host_address: SocketAddr::from(([127, 0, 0, 1], port)),
-            });
-        } else {
-            for info in discovered {
-                state.available_games.push(Self::convert_lan_game(info));
-            }
-        }
-        Ok(())
-    }
-
-    fn convert_lan_game(info: LanGameInfo) -> GameInfo {
-        let endpoint = info
-            .public_endpoint()
-            .unwrap_or(SocketAddr::new(info.host_ip, info.port));
-        GameInfo {
-            name: info.name,
-            map_name: if info.options.map_name.is_empty() {
-                "Unknown".to_string()
-            } else {
-                info.options.map_name
-            },
-            current_players: info.player_count,
-            max_players: info.max_players,
-            host_address: endpoint,
-        }
-    }
-
-    /// Get available games
-    pub async fn get_available_games(&self) -> Vec<GameInfo> {
-        let state = self.state.read().await;
-        state.available_games.clone()
     }
 
     /// Send chat message
@@ -644,21 +516,6 @@ impl NetworkInterface {
             .map_err(NetworkError::from)
     }
 
-    /// Send unit command
-    pub async fn send_unit_command(&self, command: UnitCommand) -> NetworkResult<()> {
-        log::info!(
-            "Sending unit command: {:?} for {} units",
-            command.command_type,
-            command.unit_ids.len()
-        );
-        let net_command = NetCommand::game_command(0, 0, to_game_command_data(&command));
-        let guard = self.inner.read().await;
-        guard
-            .send_command(net_command)
-            .await
-            .map_err(NetworkError::from)
-    }
-
     /// Check if ready for commands
     pub async fn is_ready_for_commands(&self) -> bool {
         let guard = self.inner.read().await;
@@ -699,21 +556,6 @@ impl NetworkInterface {
         clear_active_network_interface();
     }
 
-    /// Flush disconnected player receipts into the replay header
-    /// (C++ DisconnectManager.cpp:521-545 -> `Recorder::logPlayerDisconnect`).
-    pub async fn flush_disconnects_to_recorder(
-        &self,
-        recorder: &mut game_engine::common::recorder::Recorder,
-    ) {
-        let dropped = {
-            let guard = self.inner.read().await;
-            guard.take_disconnected_players().await
-        };
-        for (slot, name) in dropped {
-            recorder.log_player_disconnect(&name, i32::from(slot));
-        }
-    }
-
     async fn port(&self) -> u16 {
         let state = self.state.read().await;
         state.config.port
@@ -730,48 +572,3 @@ pub fn init_network() -> NetworkResult<Arc<StdRwLock<NetworkInterface>>> {
     Ok(interface)
 }
 
-/// Helper function to create network interface with proper async initialization
-pub fn create_network_interface(
-    config: NetworkConfig,
-) -> NetworkResult<Arc<StdRwLock<NetworkInterface>>> {
-    let interface = NetworkInterface::new(config)?;
-    let interface = Arc::new(StdRwLock::new(interface));
-    set_active_network_interface(interface.clone());
-    Ok(interface)
-}
-
-fn to_game_command_data(command: &UnitCommand) -> GameCommandData {
-    let mut params: HashMap<String, CommandParameter> = HashMap::new();
-    params.insert(
-        "unit_count".to_string(),
-        CommandParameter::Int(command.unit_ids.len() as i32),
-    );
-    for (idx, unit_id) in command.unit_ids.iter().enumerate() {
-        params.insert(
-            format!("unit_{}", idx),
-            CommandParameter::ObjectId(*unit_id),
-        );
-    }
-
-    let command_type = match command.command_type {
-        UnitCommandType::Move => CommandType::DoMoveTo as u32,
-        UnitCommandType::Attack => CommandType::DoAttackObject as u32,
-        UnitCommandType::Stop => CommandType::DoStop as u32,
-        UnitCommandType::Guard => CommandType::DoGuardPosition as u32,
-        UnitCommandType::Build => CommandType::DozerConstruct as u32,
-    };
-
-    GameCommandData {
-        command_type,
-        target_id: match &command.target {
-            Some(CommandTarget::Unit(id)) => Some(*id),
-            _ => None,
-        },
-        position: match &command.target {
-            Some(CommandTarget::Position(pos)) => Some((pos.x, 0.0, pos.y)),
-            _ => None,
-        },
-        parameters: params,
-        checksum: 0,
-    }
-}

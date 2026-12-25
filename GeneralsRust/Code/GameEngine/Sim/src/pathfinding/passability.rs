@@ -275,13 +275,6 @@ impl AStarPathfinder {
         )
     }
 
-    pub fn is_impassable_cell(&self, coord: GridCoord) -> bool {
-        let Some(cell) = self.get_cell(coord) else {
-            return true;
-        };
-        cell.is_impassable()
-    }
-
     /// Calculate movement cost between adjacent cells
     /// Matches C++ PathfindCell::costSoFar() at AIPathfind.cpp:1691-1711
     #[cfg(test)]

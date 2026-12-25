@@ -104,68 +104,6 @@ impl ControlBar {
         name.to_ascii_uppercase().contains("BEACON")
     }
 
-    fn get_object_production_info(&self, obj_id: u32) -> (usize, bool) {
-        // Presentation residual first (host path has no dual-world registry modules).
-        if !self.build_queue_data.is_empty() {
-            return (self.build_queue_data.len(), true);
-        }
-        if self.portrait_state.production_progress.is_some()
-            || self.portrait_state.production_template.is_some()
-        {
-            return (self.displayed_queue_count.max(1), true);
-        }
-        // Exact owner world first: resolve the production interface in the
-        // world bound to this control bar, never in a process-active foreign
-        // world. Ownerless harnesses retain the compatibility scans below.
-        if let Some(port) = self.control_bar_roster_port() {
-            if let Some(scan) = port.control_bar_production_scan(obj_id) {
-                return (0, scan.has_production_interface);
-            }
-            return (0, false);
-        }
-        // Wave 1029: dual-world peels catalog production residual when registry empty.
-        if OBJECT_REGISTRY.get_object(obj_id).is_none() {
-            if let Some(entry) =
-                crate::presentation_translator_residual::translator_catalog_entry(obj_id)
-            {
-                if entry.production_template.is_some() || entry.production_progress.is_some() {
-                    return (self.displayed_queue_count.max(1), true);
-                }
-                if !entry.command_set_name.is_empty() {
-                    const FACTORY_KINDS: &[&str] = &[
-                        "FSBarracks",
-                        "FSWarFactory",
-                        "FSAirfield",
-                        "CommandCenter",
-                        "Structure",
-                    ];
-                    if entry.kind_names.iter().any(|k| {
-                        FACTORY_KINDS
-                            .iter()
-                            .any(|f| k == f || k.eq_ignore_ascii_case(f))
-                    }) {
-                        return (0, true);
-                    }
-                }
-            }
-            return (0, false);
-        }
-        let Some(obj_arc) = OBJECT_REGISTRY.get_object(obj_id) else {
-            return (0, false);
-        };
-        let Ok(obj) = obj_arc.read() else {
-            return (0, false);
-        };
-        for mut module in obj.get_behavior_modules() {
-            if let Ok(mut guard) = module.access() {
-                if guard.get_production_update_interface().is_some() {
-                    return (0, true);
-                }
-            }
-        }
-        (0, false)
-    }
-
     fn get_first_production_progress(&self, obj_id: u32) -> Option<f32> {
         // Presentation residual owns host InGame queue progress display.
         if let Some(p) = self.portrait_state.production_progress {
@@ -350,36 +288,6 @@ impl ControlBar {
             }
         }
         false
-    }
-
-    fn set_object_production_paused(&self, obj_id: u32, paused: bool) {
-        if let Some(port) = self.control_bar_roster_port() {
-            if port.control_bar_object_exists(obj_id) {
-                let _ = port.control_bar_set_production_paused(obj_id, paused);
-                return;
-            }
-        }
-        let Some(obj_arc) = OBJECT_REGISTRY.get_object(obj_id) else {
-            return;
-        };
-        let Ok(obj) = obj_arc.read() else {
-            return;
-        };
-
-        for mut module in obj.get_behavior_modules() {
-            let Ok(mut guard) = module.access() else {
-                continue;
-            };
-            let Some(production) = guard.get_production_update_interface() else {
-                continue;
-            };
-            if paused {
-                production.pause_production();
-            } else {
-                production.resume_production();
-            }
-            break;
-        }
     }
 
     fn cancel_production_by_id(&self, obj_id: u32, production_id: u32) {

@@ -379,11 +379,6 @@ impl PlayerTemplate {
         &self.score_screen_music
     }
 
-    /// C++ `getLoadScreen()`
-    pub fn get_load_screen(&self) -> &str {
-        &self.load_screen_image
-    }
-
     /// C++ `getLoadScreenMusic()`
     pub fn get_load_screen_music(&self) -> &str {
         &self.load_screen_music
@@ -399,32 +394,8 @@ impl PlayerTemplate {
         &self.army_tooltip
     }
 
-    /// C++ `getGeneralFeatures()`
-    pub fn get_general_features(&self) -> &str {
-        &self.features
-    }
-
-    /// C++ `getMedallionNormal()`
-    pub fn get_medallion_normal(&self) -> &str {
-        &self.medallion_regular
-    }
-
-    /// C++ `getMedallionHilite()`
-    pub fn get_medallion_hilite(&self) -> &str {
-        &self.medallion_hilite
-    }
-
-    /// C++ `getMedallionSelected()`
-    pub fn get_medallion_selected(&self) -> &str {
-        &self.medallion_select
-    }
-
     pub fn get_side_icon_image(&self) -> &str {
         &self.side_icon_image
-    }
-
-    pub fn get_head_water_mark(&self) -> &str {
-        &self.head_water_mark
     }
 
     pub fn get_flag_water_mark(&self) -> &str {
@@ -433,10 +404,6 @@ impl PlayerTemplate {
 
     pub fn get_enabled_image(&self) -> &str {
         &self.enabled_image
-    }
-
-    pub fn get_general_image(&self) -> &str {
-        &self.general_image
     }
 
     /// C++ `getProductionCostChanges()`

@@ -112,22 +112,6 @@ impl StreakLine {
         self.points.len()
     }
 
-    /// Set point location
-    pub fn set_point_location(&mut self, point_idx: usize, location: Vec3) {
-        if point_idx < self.points.len() {
-            self.points[point_idx] = location;
-        }
-    }
-
-    /// Get point location
-    pub fn get_point_location(&mut self, point_idx: usize) -> Vec3 {
-        if point_idx < self.points.len() {
-            self.points[point_idx]
-        } else {
-            Vec3::ZERO
-        }
-    }
-
     /// Add a point to the line
     pub fn add_point(&mut self, location: Vec3) {
         self.points.push(location);
@@ -138,15 +122,6 @@ impl StreakLine {
             self.opacity,
         ));
         self.widths.push(self.width);
-    }
-
-    /// Delete a point from the line
-    pub fn delete_point(&mut self, point_idx: usize) {
-        if point_idx < self.points.len() {
-            self.points.remove(point_idx);
-            self.colors.remove(point_idx);
-            self.widths.remove(point_idx);
-        }
     }
 
     /// Set line width
@@ -189,34 +164,9 @@ impl StreakLine {
         self.noise_amplitude
     }
 
-    /// Set merge abort factor
-    pub fn set_merge_abort_factor(&mut self, factor: f32) {
-        self.merge_abort_factor = factor;
-    }
-
     /// Get merge abort factor
     pub fn get_merge_abort_factor(&self) -> f32 {
         self.merge_abort_factor
-    }
-
-    /// Set subdivision levels
-    pub fn set_subdivision_levels(&mut self, levels: u32) {
-        self.subdivision_levels = levels;
-    }
-
-    /// Get subdivision levels
-    pub fn get_subdivision_levels(&self) -> u32 {
-        self.subdivision_levels
-    }
-
-    /// Set texture mapping mode
-    pub fn set_texture_mapping_mode(&mut self, mode: TextureMappingMode) {
-        self.texture_mapping_mode = mode;
-    }
-
-    /// Get texture mapping mode
-    pub fn get_texture_mapping_mode(&self) -> TextureMappingMode {
-        self.texture_mapping_mode
     }
 
     /// Set texture tile factor
@@ -240,24 +190,9 @@ impl StreakLine {
         self.uv_offset_rate
     }
 
-    /// Set merge intersections
-    pub fn set_merge_intersections(&mut self, onoff: bool) {
-        self.merge_intersections = onoff;
-    }
-
-    /// Get merge intersections
-    pub fn get_merge_intersections(&self) -> bool {
-        self.merge_intersections
-    }
-
     /// Set freeze random
     pub fn set_freeze_random(&mut self, onoff: bool) {
         self.freeze_random = onoff;
-    }
-
-    /// Get freeze random
-    pub fn get_freeze_random(&self) -> bool {
-        self.freeze_random
     }
 
     /// Set disable sorting
@@ -265,19 +200,9 @@ impl StreakLine {
         self.sorting_disabled = onoff;
     }
 
-    /// Get sorting disabled
-    pub fn get_sorting_disabled(&self) -> bool {
-        self.sorting_disabled
-    }
-
     /// Set end caps enabled
     pub fn set_end_caps(&mut self, onoff: bool) {
         self.end_caps_enabled = onoff;
-    }
-
-    /// Get end caps enabled
-    pub fn get_end_caps_enabled(&self) -> bool {
-        self.end_caps_enabled
     }
 
     /// Set texture
@@ -776,10 +701,6 @@ impl SegmentedLineRenderer {
             self.device.clone(),
             self.queue.clone(),
         );
-        self.lines.push(line);
-    }
-
-    pub fn add_streak_line(&mut self, line: StreakLine) {
         self.lines.push(line);
     }
 

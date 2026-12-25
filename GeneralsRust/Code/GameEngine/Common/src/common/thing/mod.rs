@@ -93,11 +93,7 @@ pub use draw_module::{
 #[cfg(any(debug_assertions, feature = "internal"))]
 pub use draw_module::RenderCost;
 
-pub use module::{
-    BaseDrawableModule, BaseModule, BaseModuleData, BaseObjectModule, DrawModuleData, Drawable,
-    DrawableModule, Module, ModuleData, ModuleInterfaceType, Object, ObjectModule, Player,
-    StaticGameLodLevel, Thing as ThingTrait, TimeOfDay,
-};
+pub use module::{BaseDrawableModule, BaseModule, BaseModuleData, DrawModuleData, Drawable, DrawableModule, Module, ModuleData, ModuleInterfaceType, Object, Player, StaticGameLodLevel, Thing as ThingTrait, TimeOfDay};
 
 pub use update_module::{
     DisabledMask, DisabledMaskType, DisabledType, SleepyUpdatePhase, UpdateModuleInterface,
@@ -155,15 +151,6 @@ pub fn init_thing_system() -> Result<(), String> {
     init_module_factory()?;
     init_thing_factory()?;
     Ok(())
-}
-
-/// Startup content may borrow a native catalog without publishing it as the
-/// compatibility ModuleFactory. Typed immutable data remains on each template.
-pub fn init_thing_system_with_module_factory(
-    module_factory: &mut module_factory::ModuleFactory,
-) -> Result<(), String> {
-    init_module_factory()?;
-    thing_factory::init_thing_factory_with_module_factory(module_factory)
 }
 
 /// Shutdown the entire Thing subsystem

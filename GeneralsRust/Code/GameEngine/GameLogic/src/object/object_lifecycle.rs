@@ -123,35 +123,6 @@ impl Object {
         Self::new_with_id_preparing_ai(thing_template, object_id, object_status_mask, team, false, None, None)
     }
 
-    /// Compatibility construction against an explicit harness module catalog.
-    /// Tests use this when their probe constructor is not part of the standard
-    /// GameLogic registration set; the catalog remains call-local ownership.
-    #[cfg(any(test, feature = "test-ambient-services"))]
-    pub fn new_with_id_and_module_catalog(
-        thing_template: Arc<dyn ThingTemplate>,
-        object_id: ObjectID,
-        object_status_mask: ObjectStatusMaskType,
-        team: Option<Arc<RwLock<Team>>>,
-        module_factory: &game_engine::common::thing::module_factory::ModuleFactory,
-    ) -> Result<Arc<RwLock<Self>>, Box<dyn std::error::Error + Send + Sync>> {
-        Self::new_with_id_admission(
-            thing_template,
-            object_id,
-            object_status_mask,
-            team,
-            false,
-            ObjectAssembly::Compatibility,
-            None,
-            None,
-            Some(module_factory),
-            None,
-            None,
-            None,
-            None,
-            None,
-        )
-    }
-
     /// Factory units prepare their exact AI after module installation and before
     /// onObjectCreated. Direct Object construction keeps its existing policy.
     pub(super) fn new_with_id_preparing_ai(
@@ -550,7 +521,6 @@ impl Object {
         self.init_object_cpp_sequence(None);
     }
 
-
     fn install_template_weapons(&mut self) {
         if self.weapon_set.has_weapon_template_sets() {
             return;
@@ -688,35 +658,6 @@ impl Object {
                 object.handle_partition_cell_maintenance();
             }
         });
-    }
-
-    /// Bind this object's admitted world before lifecycle callbacks can run.
-    pub(crate) fn bind_pathfinding_owner(
-        &mut self,
-        owner: &Arc<crate::system::engine_stores::EngineStores>,
-    ) -> Result<(), String> {
-        if let Some(existing) = self.pathfinding_owner.as_ref() {
-            if !Arc::ptr_eq(existing, owner) {
-                return Err("object already belongs to another pathfinding owner".into());
-            }
-            return Ok(());
-        }
-        self.pathfinding_owner = Some(Arc::clone(owner));
-        Ok(())
-    }
-
-    pub(crate) fn bind_scaffold_pathfinding_owner(
-        &mut self,
-        owner: &Arc<crate::system::engine_stores::EngineStores>,
-    ) -> Result<(), String> {
-        self.bind_pathfinding_owner(owner)?;
-        self.mark_classified_pathfinding_footprint();
-        Ok(())
-    }
-
-    pub(crate) fn mark_classified_pathfinding_footprint(&mut self) {
-        debug_assert!(self.pathfinding_owner.is_some());
-        self.uses_classified_pathfinding_footprint = true;
     }
 
     pub(crate) fn classified_pathfinding_owner(
@@ -948,80 +889,17 @@ impl Object {
         self.is_receiving_difficulty_bonus
     }
 
-    // Linked list navigation
-    pub fn get_next_object_id(&self) -> Option<ObjectID> {
-        self.next_object_id
-    }
-
-    pub fn get_prev_object_id(&self) -> Option<ObjectID> {
-        self.prev_object_id
-    }
-
-    pub(crate) fn set_next_object_id(&mut self, next_object_id: Option<ObjectID>) {
-        self.next_object_id = next_object_id.filter(|id| *id != INVALID_ID);
-    }
-
-    pub(crate) fn set_prev_object_id(&mut self, prev_object_id: Option<ObjectID>) {
-        self.prev_object_id = prev_object_id.filter(|id| *id != INVALID_ID);
-    }
-
-    pub fn get_next_object(&self) -> Option<Arc<RwLock<Object>>> {
-        // C++ Object::getNextObject (Object.h:155) returns m_next with no
-        // dual-world gate. Registry lookup already falls back to GameLogic.
-        self.next_object_id
-            .and_then(|object_id| OBJECT_REGISTRY.get_object(object_id))
-    }
-
-    pub fn get_prev_object(&self) -> Option<Arc<RwLock<Object>>> {
-        // C++ Object::getNextObject sibling: m_prev, no empty-world skip.
-        self.prev_object_id
-            .and_then(|object_id| OBJECT_REGISTRY.get_object(object_id))
-    }
-
     // Producer/Builder relationships
     pub fn get_producer_id(&self) -> ObjectID {
         self.producer_id
-    }
-
-    pub fn set_producer(&mut self, obj: Option<&Object>) {
-        self.producer_id = obj.map(|o| o.get_id()).unwrap_or(INVALID_ID);
     }
 
     pub fn set_producer_id(&mut self, producer_id: ObjectID) {
         self.producer_id = producer_id;
     }
 
-    pub fn get_builder_id(&self) -> ObjectID {
-        self.builder_id
-    }
-
-    pub fn set_builder(&mut self, obj: Option<&Object>) {
-        self.builder_id = obj.map(|o| o.get_id()).unwrap_or(INVALID_ID);
-    }
-
-    pub fn set_builder_id(&mut self, builder_id: ObjectID) {
-        self.builder_id = builder_id;
-    }
-
     // Team management
 
-    pub(crate) fn admitted_team(&self) -> Result<Option<Arc<RwLock<Team>>>, String> {
-        match (&self.team_pin, self.team_id) {
-            (Some(team), Some(id)) => {
-                if team
-                    .try_read()
-                    .map_err(|_| "admitted team borrowed")?
-                    .get_id()
-                    != id
-                {
-                    return Err("admitted team identity mismatch".into());
-                }
-                Ok(Some(Arc::clone(team)))
-            }
-            (None, None) => Ok(None),
-            _ => Err("object team has no admitted owner".into()),
-        }
-    }
     pub fn get_team(&self) -> Option<Arc<RwLock<Team>>> {
         // An admitted team is an identity, not a request to find another
         // session's team with the same serialized id.
@@ -1089,71 +967,6 @@ impl Object {
         Ok(())
     }
 
-    pub fn set_temporary_team(
-        &mut self,
-        team: Option<Arc<RwLock<Team>>>,
-    ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
-        self.set_or_restore_team(team, false)
-    }
-
-    pub fn restore_original_team(
-        &mut self,
-    ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
-        use crate::team::get_team_factory;
-
-        if (self.get_team_id().is_none() && self.team_pin.is_none())
-            || self.original_team_name.is_empty()
-        {
-            return Ok(());
-        }
-
-        let original_name = self.original_team_name.to_string();
-        let published_team_factory = get_team_factory();
-        let restored_team = published_team_factory
-            .lock()
-            .ok()
-            .and_then(|mut factory| factory.find_team(&original_name));
-
-        let Some(restored_team) = restored_team else {
-            log::warn!(
-                "Object::restore_original_team failed to resolve original team '{}'",
-                original_name
-            );
-            return Ok(());
-        };
-
-        let current_team_id = self.get_team_id();
-        let restored_team_id = restored_team
-            .read()
-            .ok()
-            .map(|team_guard| team_guard.get_id());
-        if current_team_id.is_some() && current_team_id == restored_team_id {
-            return Ok(());
-        }
-
-        self.set_team(Some(restored_team))?;
-
-        Ok(())
-    }
-
-    /// Get relationship to another object (mirrors C++ Object::getRelationshipTo).
-    pub fn get_relationship_to(
-        &self,
-        other: &Object,
-    ) -> crate::object::contain::open_contain::ObjectRelationship {
-        use crate::common::Relationship;
-        use crate::object::contain::open_contain::ObjectRelationship;
-        // C++ Object::getRelationship has no ObjectID shortcut: an object is
-        // an ally of itself through its own team.
-        let relationship = self.relationship_to(other);
-
-        match relationship {
-            Relationship::Enemies => ObjectRelationship::Enemy,
-            Relationship::Allies => ObjectRelationship::Ally,
-            _ => ObjectRelationship::Neutral,
-        }
-    }
-
     // Status management
     pub fn is_destroyed(&self) -> bool {
         self.test_status(ObjectStatusTypes::Destroyed)
@@ -1191,9 +1004,6 @@ impl Object {
         }
         self.set_or_restore_team_with_radar_services(team, restoring, None, None, None)
     }
-
-
-
 
     fn set_team_with_player_list_and_owner_services(
         &mut self,
@@ -1513,7 +1323,6 @@ impl Object {
         self.id = id;
     }
 
-
     /// Handle object death - called when health reaches zero
     /// This is the entry point for death - it sets up the death state and then calls on_die()
     pub fn handle_death(&mut self, damage_info: Option<&DamageInfo>) {
@@ -1820,27 +1629,6 @@ impl Object {
         log::debug!("Object {} on_die processing complete", self.id);
     }
 
-    /// Kill the object instantly without going through normal damage sequence
-    /// This is an overload of the kill() method that calls on_die() explicitly
-    /// C++ Reference: Object.cpp lines 1930-1944
-    ///
-    /// # Arguments
-    /// * `damage_type` - Optional damage type (defaults to Unresistable)
-    /// * `death_type` - Optional death type (defaults to Normal)
-    ///
-    /// # Notes
-    /// - This creates a DamageInfo with kill flag set
-    /// - Calls attemptDamage() which will trigger on_die() internally
-    /// - The existing kill_with_type() already handles this correctly
-    pub fn kill_instant(
-        &mut self,
-        damage_type: Option<DamageType>,
-        death_type: Option<DeathType>,
-    ) -> Result<(), ObjectError> {
-        // Delegate to existing implementation
-        self.kill_with_type(damage_type, death_type)
-    }
-
     /// Create an object for save/load when ThingFactory cannot rebuild the template yet.
     pub fn new_for_xfer_load(id: ObjectID, max_health: f32) -> Self {
         let template = Arc::new(DefaultThingTemplate::new("XferLoadObject".to_string()));
@@ -1883,37 +1671,6 @@ impl Object {
         obj
     }
 
-    /// Swap the thing template on a test object (KINDOF flags, trainable, etc.).
-    #[cfg(any(test, feature = "internal"))]
-    pub fn set_template_for_test(&mut self, template: Arc<dyn ThingTemplate>) {
-        self.thing_template = template;
-    }
-
-    /// Attach a behavior module for unit tests / internal harnesses.
-    #[cfg(any(test, feature = "internal"))]
-    pub fn push_behavior_module_for_test(
-        &mut self,
-        behavior: Arc<Mutex<dyn crate::modules::BehaviorModuleInterface>>,
-    ) {
-        self.behaviors
-            .push(BehaviorInterfaceHandle::injected(behavior));
-    }
-
-    /// Attach radar-object data so Object::attemptDamage can fire
-    /// TheRadar->tryUnderAttackEvent (C++ Object.cpp:1852 m_radarData != NULL).
-    #[cfg(any(test, feature = "internal"))]
-    pub fn set_radar_data_for_test(&mut self, data: Option<Box<RadarObject>>) {
-        self.radar_data = data;
-    }
-
-    /// C++ Object ctor always owns an ExperienceTracker. Test objects skip
-    /// module install, so inherit-veterancy OCL tests attach one explicitly.
-    #[cfg(any(test, feature = "internal"))]
-    pub fn attach_experience_tracker_for_test(&mut self, trainable: bool) {
-        let mut tracker = crate::experience::ExperienceTracker::new(self.id);
-        tracker.set_trainable_override(trainable);
-        self.experience_tracker = Some(Box::new(tracker));
-    }
 }
 
 impl Drop for Object {

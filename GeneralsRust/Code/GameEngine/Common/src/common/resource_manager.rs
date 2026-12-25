@@ -255,36 +255,6 @@ impl ResourceManager {
         Ok(resource_data)
     }
 
-    /// Preload a list of resources
-    pub fn preload_resources(&self, resource_names: &[&str]) -> ResourceResult<()> {
-        info!("Preloading {} resources", resource_names.len());
-        let start_time = std::time::Instant::now();
-
-        let mut failed = Vec::new();
-
-        for &resource_name in resource_names {
-            if let Err(err) = self.load_resource(resource_name) {
-                error!("Failed to preload resource {}: {}", resource_name, err);
-                failed.push(resource_name);
-
-                self.stats.borrow_mut().load_failures += 1;
-            }
-        }
-
-        let total_time = start_time.elapsed();
-        info!(
-            "Preloading completed in {:.2}ms ({} failed)",
-            total_time.as_secs_f64() * 1000.0,
-            failed.len()
-        );
-
-        if !failed.is_empty() {
-            warn!("Some resources failed to preload: {:?}", failed);
-        }
-
-        Ok(())
-    }
-
     /// Check if a resource is already loaded
     pub fn is_loaded(&self, resource_name: &str) -> bool {
         let key = NameKeyGenerator::name_to_key_lowercase(resource_name);
@@ -388,13 +358,6 @@ pub fn load_resource(resource_name: &str) -> ResourceResult<Arc<ResourceData>> {
     let manager = get_resource_manager();
     let manager = lock_or_recover(&manager);
     manager.load_resource(resource_name)
-}
-
-/// Convenience function to check if a resource is loaded
-pub fn is_resource_loaded(resource_name: &str) -> bool {
-    let manager = get_resource_manager();
-    let manager = lock_or_recover(&manager);
-    manager.is_loaded(resource_name)
 }
 
 #[cfg(test)]

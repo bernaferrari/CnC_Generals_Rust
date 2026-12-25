@@ -57,12 +57,7 @@ mod prelude {
         PushButton, RadioButton, SelectionMode, StaticText, TabControl, TabControlData, TextEntry,
         ValidationMode, VerticalSlider,
     };
-    pub(super) use super::super::{
-        MAX_DRAW_DATA, TOOLTIP_DELAY, TOOLTIP_MAX_LEN, UIRect, WindowLayout,
-        display_string::DisplayStringHandle,
-        font::{FontDesc, get_font_library},
-        get_display_string_manager,
-    };
+    pub(super) use super::super::{MAX_DRAW_DATA, TOOLTIP_MAX_LEN, UIRect, WindowLayout, display_string::DisplayStringHandle, font::{FontDesc, get_font_library}, get_display_string_manager};
 }
 
 pub use callbacks::*;

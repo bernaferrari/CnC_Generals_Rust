@@ -842,65 +842,6 @@ impl MeshRenderManager {
         }
     }
 
-    pub fn render_polygon_renderer<'rp>(
-        &mut self,
-        polygon_renderer: &'rp Arc<DX8PolygonRendererClass>,
-        render_pass: &mut wgpu::RenderPass<'rp>,
-    ) -> W3dResult<()> {
-        if let Some(ref vertex_buffer) = polygon_renderer.vertex_buffer {
-            render_pass.set_vertex_buffer(0, vertex_buffer.slice(..));
-        }
-
-        if let Some(ref index_buffer) = polygon_renderer.index_buffer {
-            render_pass.set_index_buffer(index_buffer.slice(..), wgpu::IndexFormat::Uint32);
-            render_pass.draw_indexed(0..polygon_renderer.index_count, 0, 0..1);
-            self.stats.draw_calls += 1;
-            self.stats.triangles_rendered += polygon_renderer.index_count / 3;
-        } else {
-            render_pass.draw(0..polygon_renderer.vertex_count, 0..1);
-            self.stats.draw_calls += 1;
-            self.stats.triangles_rendered += polygon_renderer.vertex_count / 3;
-        }
-
-        Ok(())
-    }
-
-    fn render_texture_category(
-        &mut self,
-        category: &Arc<DX8TextureCategoryClass>,
-        render_info: &RenderInfoClass,
-        render_pass: &mut wgpu::RenderPass<'_>,
-        arena: &mut FrameUniformArena,
-        resources: &mut RenderPassResources,
-    ) -> W3dResult<()> {
-        let tasks = {
-            let mut guard = lock_or_recover(&category.render_tasks);
-            if guard.is_empty() {
-                return Ok(());
-            }
-            std::mem::take(&mut *guard)
-        };
-
-        for task in tasks {
-            self.render_mesh(&task.mesh, render_info, render_pass, arena, resources)?;
-        }
-        Ok(())
-    }
-
-    fn render_fvf_category_container(
-        &mut self,
-        container: &DX8FVFCategoryContainer,
-        render_info: &RenderInfoClass,
-        render_pass: &mut wgpu::RenderPass<'_>,
-        arena: &mut FrameUniformArena,
-        resources: &mut RenderPassResources,
-    ) -> W3dResult<()> {
-        for category in container.texture_categories.values() {
-            self.render_texture_category(category, render_info, render_pass, arena, resources)?;
-        }
-        Ok(())
-    }
-
     fn render_delayed_passes(
         &mut self,
         render_info: &RenderInfoClass,
@@ -947,14 +888,6 @@ impl MeshRenderManager {
         Ok(())
     }
 
-    pub fn add_decal_to_queue(&mut self, decal: Arc<MeshClass>) {
-        self.decal_queue.push(decal);
-    }
-
-    pub fn register_fvf_container(&mut self, container: Arc<DX8FVFCategoryContainer>) {
-        self.fvf_containers.push(container);
-    }
-
     /// One rigid/skin container per sorting bit. C++ reuses a container with
     /// the same `Is_Sorting`.
     pub fn ensure_sorting_container(&mut self, sorting: bool) {
@@ -969,55 +902,4 @@ impl MeshRenderManager {
             .push(Arc::new(DX8FVFCategoryContainer::with_sorting(sorting)));
     }
 
-    pub fn render_decal_queue(
-        &mut self,
-        render_info: &RenderInfoClass,
-        render_pass: &mut wgpu::RenderPass<'_>,
-        arena: &mut FrameUniformArena,
-    ) -> W3dResult<()> {
-        if self.decal_queue.is_empty() {
-            return Ok(());
-        }
-
-        let camera_pos = render_info.camera.get_position();
-        self.decal_queue.sort_by(|a, b| {
-            let dist_a = a.get_bounding_sphere().center.distance_squared(camera_pos);
-            let dist_b = b.get_bounding_sphere().center.distance_squared(camera_pos);
-            dist_b
-                .partial_cmp(&dist_a)
-                .unwrap_or(std::cmp::Ordering::Equal)
-        });
-
-        let decals = std::mem::take(&mut self.decal_queue);
-        let mut resources = RenderPassResources::default();
-        for decal in decals {
-            self.render_mesh(&decal, render_info, render_pass, arena, &mut resources)?;
-        }
-        Ok(())
-    }
-
-    pub fn render_all_fvf_containers(
-        &mut self,
-        render_info: &RenderInfoClass,
-        render_pass: &mut wgpu::RenderPass<'_>,
-        arena: &mut FrameUniformArena,
-    ) -> W3dResult<()> {
-        let mut resources = RenderPassResources::default();
-        let containers = self.fvf_containers.clone();
-        for container in &containers {
-            self.render_fvf_category_container(
-                container,
-                render_info,
-                render_pass,
-                arena,
-                &mut resources,
-            )?;
-        }
-        Ok(())
-    }
-
-    pub fn clear_frame_data(&mut self) {
-        self.decal_queue.clear();
-        self.fvf_containers.clear();
-    }
 }

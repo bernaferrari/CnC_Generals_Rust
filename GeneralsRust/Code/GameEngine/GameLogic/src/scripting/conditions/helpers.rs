@@ -212,50 +212,9 @@ impl HostScriptQuery {
     }
 }
 
-fn host_kind_token(name: &str) -> String {
-    name.trim()
-        .trim_start_matches("KINDOF_")
-        .trim_start_matches("KindOf_")
-        .replace('_', "")
-        .to_ascii_lowercase()
-}
-
-/// Match a leftover KindOf against host KindOf Debug names.
-pub fn host_object_has_kind(obj: &HostScriptQueryObject, kind: crate::common::KindOf) -> bool {
-    let want = host_kind_token(&format!("{kind:?}"));
-    obj.kind_names.iter().any(|n| host_kind_token(n) == want)
-        || match kind {
-            crate::common::KindOf::Structure => obj.kind_structure,
-            crate::common::KindOf::Projectile => obj.kind_projectile,
-            crate::common::KindOf::Inert => obj.kind_inert,
-            crate::common::KindOf::Mine => obj.kind_mine,
-            crate::common::KindOf::Crate => {
-                obj.kind_names.iter().any(|n| host_kind_token(n) == "crate")
-            }
-            _ => false,
-        }
-}
-
 /// Host XZ → C++ trigger XY (`Object.cpp:2572-2574`, host Y-up).
 pub fn host_xz_to_trigger_point(x: f32, z: f32) -> crate::common::ICoord3D {
     crate::common::ICoord3D::new(x as i32, z as i32, 0)
-}
-
-/// Leftover `TerrainLogic` polygon by qualified name.
-pub fn host_script_lookup_polygon_trigger(
-    area_name: &str,
-) -> Option<crate::polygon_trigger::PolygonTrigger> {
-    if area_name.is_empty() {
-        return None;
-    }
-    let resolved = crate::scripting::engine::qualify_trigger_area_name(area_name, None)
-        .unwrap_or_else(|| area_name.to_string());
-    let terrain_owner_handle = crate::terrain::get_terrain_logic();
-    let terrain = terrain_owner_handle.read().ok()?;
-    terrain
-        .get_trigger_area_by_name(&resolved)
-        .or_else(|| terrain.get_trigger_area_by_name(area_name))
-        .cloned()
 }
 
 pub use generals_sim::scripting::{HostObjectTriggerPersist, HostTriggerSlotPersist};

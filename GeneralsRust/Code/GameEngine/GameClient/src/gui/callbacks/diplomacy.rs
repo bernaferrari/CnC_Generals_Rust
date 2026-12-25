@@ -672,9 +672,6 @@ pub enum ResidualDiplomacyAction {
 pub fn residual_diplomacy_last_action(owner: &DiplomacyCallbacks) -> ResidualDiplomacyAction {
     owner.last_action
 }
-pub fn residual_diplomacy_is_active(owner: &DiplomacyCallbacks) -> bool {
-    owner.active
-}
 pub fn residual_diplomacy_mute_slot(owner: &DiplomacyCallbacks) -> Option<i32> {
     owner.mute_slot
 }

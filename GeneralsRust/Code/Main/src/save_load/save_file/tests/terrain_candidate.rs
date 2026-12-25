@@ -288,7 +288,6 @@ fn archive_map_intent_is_owned_and_missing_authored_map_preserves_same_id_worlds
     );
 }
 
-
 #[test]
 fn direct_archive_load_stages_actual_saved_map_for_fresh_and_foreign_receivers() {
     crate::game_logic::game_logic::pose_owner_tests::isolated_at(

@@ -179,32 +179,6 @@ impl MeshGeometry {
         AABox::from_points(&positions)
     }
 
-    pub fn calculate_normals(&mut self) {
-        // Calculate face normals and accumulate to vertices
-        let mut vertex_normals = vec![Vec3::ZERO; self.vertices.len()];
-
-        for tri in &self.triangles {
-            let v0 = self.vertices[tri.indices[0] as usize].position;
-            let v1 = self.vertices[tri.indices[1] as usize].position;
-            let v2 = self.vertices[tri.indices[2] as usize].position;
-
-            let edge1 = v1 - v0;
-            let edge2 = v2 - v0;
-            let normal = edge1.cross(edge2).normalize();
-
-            for &idx in &tri.indices {
-                vertex_normals[idx as usize] += normal;
-            }
-        }
-
-        // Normalize accumulated normals
-        for (vertex, normal) in self.vertices.iter_mut().zip(vertex_normals.iter()) {
-            if normal.length_squared() > 0.0001 {
-                vertex.normal = normal.normalize();
-            }
-        }
-    }
-
     pub fn transform(&mut self, transform: &Mat4) {
         let normal_transform = transform.inverse().transpose();
 
@@ -276,11 +250,6 @@ impl Mesh {
         &self.geometry
     }
 
-    pub fn geometry_mut(&mut self) -> &mut MeshGeometry {
-        self.cached_bounding_volumes_valid = false;
-        &mut self.geometry
-    }
-
     pub fn is_visible(&self) -> bool {
         self.visible
     }
@@ -298,21 +267,6 @@ impl Mesh {
     /// Used for fading effects, death animations, etc.
     pub fn set_alpha_override(&mut self, alpha: f32) {
         self.alpha_override = alpha.clamp(0.0, 1.0);
-    }
-
-    /// Get material pass alpha override value
-    pub fn get_material_pass_alpha_override(&self) -> f32 {
-        self.material_pass_alpha_override
-    }
-
-    /// Set material pass alpha override (overrides material's alpha channel)
-    pub fn set_material_pass_alpha_override(&mut self, alpha: f32) {
-        self.material_pass_alpha_override = alpha.clamp(0.0, 1.0);
-    }
-
-    /// Get material pass emissive override value
-    pub fn get_material_pass_emissive_override(&self) -> f32 {
-        self.material_pass_emissive_override
     }
 
     /// Set material pass emissive override (controls self-illumination)
@@ -525,17 +479,6 @@ impl MeshBuilder {
 
     pub fn add_triangle(&mut self, triangle: Triangle) {
         self.geometry.triangles.push(triangle);
-    }
-
-    pub fn add_vertex_influence(&mut self, vertex_index: usize, bone_index: u32, weight: f32) {
-        while self.geometry.vertex_influences.len() <= vertex_index {
-            self.geometry.vertex_influences.push(Vec::new());
-        }
-        self.geometry.vertex_influences[vertex_index].push(VertexInfluence { bone_index, weight });
-    }
-
-    pub fn calculate_normals(&mut self) {
-        self.geometry.calculate_normals();
     }
 
     pub fn build(self, name: String) -> Mesh {

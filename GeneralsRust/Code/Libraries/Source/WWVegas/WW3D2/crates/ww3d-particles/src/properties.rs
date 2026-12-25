@@ -72,23 +72,6 @@ where
         Self::with_seed(start, T::default(), 0, None, None, default_seed::<T>())
     }
 
-    /// Create a particle property with keyframes
-    pub fn with_keyframes(start: T, rand: T, key_times: Vec<f32>, values: Vec<T>) -> Self {
-        assert_eq!(
-            key_times.len(),
-            values.len(),
-            "Key times and values must have the same length"
-        );
-        Self::with_seed(
-            start,
-            rand,
-            key_times.len() as u32,
-            Some(key_times),
-            Some(values),
-            default_seed::<T>(),
-        )
-    }
-
     fn with_seed(
         start: T,
         rand: T,
@@ -269,16 +252,6 @@ impl ParticlePropertyRandom for Vec4 {
     }
 }
 
-/// Copy particle property contents from one to another
-pub fn copy_particle_property<T: Clone>(dest: &mut ParticleProperty<T>, src: &ParticleProperty<T>) {
-    dest.start = src.start.clone();
-    dest.rand = src.rand.clone();
-    dest.num_keyframes = src.num_keyframes;
-    dest.key_times = src.key_times.clone();
-    dest.values = src.values.clone();
-    dest.rng_state = src.rng_state;
-}
-
 fn default_seed<T: 'static>() -> u64 {
     let mut hasher = DefaultHasher::new();
     TypeId::of::<T>().hash(&mut hasher);
@@ -307,33 +280,6 @@ impl ParticleRotationProperty {
         Self {
             base: ParticleProperty::with_start(start),
             orient_random: 0.0,
-            orientation_rng_state: default_seed::<(f32, u8)>(),
-        }
-    }
-
-    pub fn with_start_and_orientation(start: f32, orient_random: f32) -> Self {
-        let mut prop = Self::with_start(start);
-        prop.orient_random = orient_random;
-        prop
-    }
-
-    pub fn with_keyframes(
-        start: f32,
-        rand: f32,
-        orient_random: f32,
-        key_times: Vec<f32>,
-        values: Vec<f32>,
-    ) -> Self {
-        Self {
-            base: ParticleProperty::with_seed(
-                start,
-                rand,
-                key_times.len() as u32,
-                Some(key_times),
-                Some(values),
-                default_seed::<f32>(),
-            ),
-            orient_random,
             orientation_rng_state: default_seed::<(f32, u8)>(),
         }
     }

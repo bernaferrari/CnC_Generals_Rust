@@ -107,10 +107,6 @@ impl ThumbnailClass {
         self.date_time
     }
 
-    /// Check if bitmap is allocated
-    pub fn is_allocated(&self) -> bool {
-        self.allocated
-    }
 }
 
 /// Thumbnail manager class
@@ -145,89 +141,6 @@ impl ThumbnailManagerClass {
                 date_time: thumbnail.date_time,
             }),
         );
-    }
-
-    /// Get thumbnail by name
-    pub fn get_thumbnail(&self, name: &str) -> Option<&Arc<ThumbnailClass>> {
-        self.thumbnails.get(name)
-    }
-
-    /// Create thumbnail from texture
-    pub fn create_thumbnail(&mut self, texture: &TextureClass) -> Option<Arc<ThumbnailClass>> {
-        let name = texture.name().to_string();
-
-        // Generate thumbnail bitmap (simplified - just take top-left corner)
-        let thumbnail_bitmap = self.generate_thumbnail_bitmap(texture)?;
-
-        let thumbnail_arc = Arc::new(ThumbnailClass {
-            name: name.clone(),
-            bitmap: Some(thumbnail_bitmap),
-            allocated: true,
-            width: THUMBNAIL_SIZE as u32,
-            height: THUMBNAIL_SIZE as u32,
-            original_texture_width: texture.width(),
-            original_texture_height: texture.height(),
-            original_texture_mip_level_count: texture.mip_level_count(),
-            original_texture_format: texture.ww3d_format as u32,
-            date_time: self.get_current_time(),
-        });
-        self.thumbnails.insert(name, thumbnail_arc.clone());
-
-        Some(thumbnail_arc)
-    }
-
-    /// Generate thumbnail bitmap from texture
-    fn generate_thumbnail_bitmap(&self, texture: &TextureClass) -> Option<Vec<u8>> {
-        let surface = texture.get_surface_level(0)?;
-        let source = surface.lock();
-        let src_width = texture.width().max(1) as usize;
-        let src_height = texture.height().max(1) as usize;
-        if source.pixels().is_empty() || source.pitch() == 0 {
-            return None;
-        }
-
-        let bytes_per_pixel = (texture.ww3d_format.bytes_per_pixel().max(1)) as usize;
-        if bytes_per_pixel < 3 {
-            return None;
-        }
-
-        let mut output = vec![0u8; THUMBNAIL_SIZE * THUMBNAIL_SIZE * 4];
-        for ty in 0..THUMBNAIL_SIZE {
-            let sy = (ty * src_height) / THUMBNAIL_SIZE;
-            for tx in 0..THUMBNAIL_SIZE {
-                let sx = (tx * src_width) / THUMBNAIL_SIZE;
-                let src_offset = sy
-                    .checked_mul(source.pitch())?
-                    .checked_add(sx.checked_mul(bytes_per_pixel)?)?;
-                if src_offset + bytes_per_pixel > source.pixels().len() {
-                    continue;
-                }
-
-                let pixel = &source.pixels()[src_offset..src_offset + bytes_per_pixel];
-                let (r, g, b, a) = match bytes_per_pixel {
-                    4 => (pixel[0], pixel[1], pixel[2], pixel[3]),
-                    3 => (pixel[0], pixel[1], pixel[2], 255),
-                    2 => {
-                        let value = u16::from_le_bytes([pixel[0], pixel[1]]);
-                        let r = ((value >> 11) & 0x1F) as u8;
-                        let g = ((value >> 5) & 0x3F) as u8;
-                        let b = (value & 0x1F) as u8;
-                        (
-                            (r << 3) | (r >> 2),
-                            (g << 2) | (g >> 4),
-                            (b << 3) | (b >> 2),
-                            255,
-                        )
-                    }
-                    _ => continue,
-                };
-
-                let dst_offset = (ty * THUMBNAIL_SIZE + tx) * 4;
-                output[dst_offset..dst_offset + 4].copy_from_slice(&[r, g, b, a]);
-            }
-        }
-
-        Some(output)
     }
 
     /// Load thumbnail from file
@@ -335,16 +248,6 @@ impl ThumbnailManagerClass {
             .as_secs() as u32
     }
 
-    /// Set create thumbnail if not found flag
-    pub fn set_create_thumbnail_if_not_found(&mut self, create: bool) {
-        self.create_thumbnail_if_not_found = create;
-    }
-
-    /// Get create thumbnail if not found flag
-    pub fn get_create_thumbnail_if_not_found(&self) -> bool {
-        self.create_thumbnail_if_not_found
-    }
-
     /// Clear all thumbnails
     pub fn clear(&mut self) {
         self.thumbnails.clear();
@@ -363,133 +266,6 @@ impl Clone for ThumbnailManagerClass {
             create_thumbnail_if_not_found: self.create_thumbnail_if_not_found,
         }
     }
-}
-
-
-/// Initialise the global thumbnail manager. Subsequent calls refresh the internal state instead of
-/// allocating an additional singleton, keeping legacy entry points working with safe Rust semantics.
-pub fn init_global_thumbnail_manager(r3d: &crate::process_state::Renderer3dState) {
-    let mut manager = lock_or_recover(&r3d.thumbnail_manager);
-    let refreshed = ThumbnailManagerClass {
-        thumbnails: manager.thumbnails.clone(),
-        create_thumbnail_if_not_found: manager.create_thumbnail_if_not_found,
-    };
-    *manager = refreshed;
-}
-
-/// Run `f` with mutable access to the global thumbnail manager.
-pub fn with_global_thumbnail_manager<R>(
-    r3d: &crate::process_state::Renderer3dState,
-    f: impl FnOnce(&mut ThumbnailManagerClass) -> R,
-) -> R {
-    let mut manager = lock_or_recover(&r3d.thumbnail_manager);
-    f(&mut manager)
-}
-
-/// Clear the global thumbnail manager’s contents without tearing down the singleton. This avoids
-/// `static mut` lifetime issues while still providing the semantic “shutdown” hook expected by the
-/// legacy API.
-pub fn shutdown_global_thumbnail_manager(r3d: &crate::process_state::Renderer3dState) {
-    lock_or_recover(&r3d.thumbnail_manager).clear();
-}
-
-/// Create hash name from thumbnail name
-pub fn create_hash_name(thumb_name: &str) -> String {
-    let mut name = thumb_name.to_string();
-    if name.to_lowercase().ends_with(".tga") || name.to_lowercase().ends_with(".dds") {
-        let len = name.len();
-        name.truncate(len - 4);
-    }
-    name.to_lowercase()
-}
-
-/// Utility functions for thumbnail management
-
-/// Check if thumbnail file exists
-pub fn thumbnail_file_exists(filename: &str) -> bool {
-    let path = get_thumbnail_file_path(filename);
-    Path::new(&path).exists()
-}
-
-/// Get thumbnail file path
-pub fn get_thumbnail_file_path(texture_name: &str) -> String {
-    format!("{}.thu", create_hash_name(texture_name))
-}
-
-/// Validate thumbnail cache
-pub fn validate_thumbnail_cache() -> bool {
-    let entries = match fs::read_dir(".") {
-        Ok(entries) => entries,
-        Err(_) => return true,
-    };
-
-    for entry in entries.flatten() {
-        let path = entry.path();
-        if path.extension().and_then(|e| e.to_str()) != Some("thu") {
-            continue;
-        }
-        let mut file = match File::open(&path) {
-            Ok(file) => file,
-            Err(_) => return false,
-        };
-        let mut header = [0u8; 4];
-        if file.read_exact(&mut header).is_err() || &header != THUMB_FILE_HEADER {
-            return false;
-        }
-    }
-
-    true
-}
-
-/// Clean up old thumbnails
-pub fn cleanup_old_thumbnails(max_age_days: u32) {
-    let max_age_secs = (max_age_days as u64) * 24 * 60 * 60;
-    let now = std::time::SystemTime::now();
-
-    let entries = match fs::read_dir(".") {
-        Ok(entries) => entries,
-        Err(_) => return,
-    };
-
-    for entry in entries.flatten() {
-        let path = entry.path();
-        if path.extension().and_then(|e| e.to_str()) != Some("thu") {
-            continue;
-        }
-
-        let Ok(metadata) = entry.metadata() else {
-            continue;
-        };
-        let Ok(modified) = metadata.modified() else {
-            continue;
-        };
-        let Ok(age) = now.duration_since(modified) else {
-            continue;
-        };
-        if age.as_secs() > max_age_secs {
-            let _ = fs::remove_file(path);
-        }
-    }
-}
-
-/// Get thumbnail cache size
-pub fn get_thumbnail_cache_size() -> u64 {
-    let entries = match fs::read_dir(".") {
-        Ok(entries) => entries,
-        Err(_) => return 0,
-    };
-
-    entries
-        .flatten()
-        .filter_map(|entry| {
-            let path = entry.path();
-            if path.extension().and_then(|e| e.to_str()) == Some("thu") {
-                entry.metadata().ok().map(|meta| meta.len())
-            } else {
-                None
-            }
-        })
-        .sum()
 }
 
 /// Compress thumbnail data

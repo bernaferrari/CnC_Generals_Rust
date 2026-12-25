@@ -110,44 +110,6 @@ impl ScreenRay {
     }
 }
 
-/// Pick result for screen-space selection
-#[derive(Debug, Clone)]
-pub struct PickResult {
-    pub hit: bool,
-    pub distance: f32,
-    pub position: Vec3,
-    pub normal: Vec3,
-    pub object_id: Option<u32>,
-}
-
-impl PickResult {
-    pub fn new() -> Self {
-        Self {
-            hit: false,
-            distance: f32::MAX,
-            position: Vec3::ZERO,
-            normal: Vec3::ZERO,
-            object_id: None,
-        }
-    }
-
-    pub fn with_hit(distance: f32, position: Vec3, normal: Vec3) -> Self {
-        Self {
-            hit: true,
-            distance,
-            position,
-            normal,
-            object_id: None,
-        }
-    }
-}
-
-impl Default for PickResult {
-    fn default() -> Self {
-        Self::new()
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;

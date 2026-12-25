@@ -721,21 +721,6 @@ impl GameClient {
     }
 }
 
-impl GameClient {
-    pub fn split_render_bridge_and_drawables(
-        &mut self,
-    ) -> (
-        &mut crate::render_bridge::RenderBridge,
-        NativeDrawableOwner<'_>,
-    ) {
-        let drawables = self.drawables.borrow_native_with_audio(
-            self.native_audio_device.as_ref(),
-            Some(&self.native_audio_instance),
-        );
-        (&mut self.render_bridge, drawables)
-    }
-}
-
 impl drawable_world::DrawableState {
     pub fn evaluate_frozen_direct_scene_candidate(
         &mut self,
@@ -938,22 +923,6 @@ impl GameClient {
         context.receiving_power = Some(power);
         self.window_manager_owner
             .with_manager(|manager| manager.draw_all(&mut context));
-    }
-    pub fn draw_receiving_ui_with_radar(
-        &mut self,
-        radar: &mut crate::gui::w3d_gadget_draw::RadarDrawContext<'_>,
-        facts: crate::display::display_fx::DisplayDrawFacts,
-        power: Option<crate::gui::window_draw_context::ReceivingPowerObservation>,
-    ) {
-        let mut context = crate::gui::window_draw_context::WindowDrawContext::new(
-            self.ui_renderer.as_mut(),
-            facts,
-        );
-        context.ime = Some(&self.ime);
-        context.receiving_images = self.receiving_ui_images.as_mut();
-        context.receiving_power = Some(power);
-        self.window_manager_owner
-            .with_manager(|manager| manager.draw_all_with_radar(radar, &mut context));
     }
 }
 

@@ -6,7 +6,6 @@ use crate::object::Object;
 use slotmap::SlotMap;
 
 pub use generals_sim::pathfinding::PATHFIND_CLOSE_ENOUGH;
-pub const PATH_MAX_PRIORITY: i32 = i32::MAX;
 pub const MAX_WALL_PIECES: usize = 128;
 
 slotmap::new_key_type! { pub struct PathNodeKey; }
@@ -52,20 +51,10 @@ impl PathNode {
         self.next.and_then(|key| nodes.get(key))
     }
 
-    pub fn set_next_optimized(
-        &mut self,
-        _next_key: Option<PathNodeKey>,
-        _next_pos: Option<&Coord3D>,
-    ) {
-    }
-
     pub fn can_optimize(&self) -> bool {
         self.can_optimize
     }
 
-    pub fn set_can_optimize(&mut self, can_opt: bool) {
-        self.can_optimize = can_opt;
-    }
 }
 
 #[derive(Copy, Clone, Debug)]
@@ -92,33 +81,9 @@ impl Path {
         }
     }
 
-    pub(crate) fn is_finite_single_layer(&self, _layer: PathfindLayerEnum) -> bool {
-        false
-    }
-
-    pub fn get_first_node(&self) -> Option<&PathNode> {
-        None
-    }
-
-    pub fn get_last_node_position(&self) -> Option<&Coord3D> {
-        None
-    }
-
-    pub(crate) fn get_last_node(&self) -> Option<&PathNode> {
-        None
-    }
-
-    pub fn update_last_node(&mut self, _pos: &Coord3D) {}
-
-    pub fn prepend_node(&mut self, _pos: &Coord3D, _layer: PathfindLayerEnum) {}
-
-    pub fn append_node(&mut self, _pos: &Coord3D, _layer: PathfindLayerEnum) {}
-
     pub fn is_blocked_by_ally(&self) -> bool {
         self.blocked_by_ally
     }
-
-    pub(crate) fn connect_waypoints_as_optimized(&mut self) {}
 
     pub fn optimize(
         &mut self,
@@ -127,8 +92,6 @@ impl Path {
         _blocked: bool,
     ) {
     }
-
-    pub fn mark_optimized(&mut self) {}
 
     pub fn compute_point_on_path(
         &mut self,
@@ -208,23 +171,6 @@ impl PathfindCell {
         false
     }
 
-    pub fn set_type_as_obstacle_for_object(
-        &mut self,
-        _obstacle: &Object,
-        _is_fence: bool,
-        _pos: &ICoord2D,
-    ) -> bool {
-        false
-    }
-
-    pub fn remove_obstacle_by_id(&mut self, _obj_id: ObjectID) -> bool {
-        false
-    }
-
-    pub fn allocate_info(&mut self, _pos: &ICoord2D) -> bool {
-        false
-    }
-
     pub fn is_pinched(&self) -> bool {
         self.pinched
     }
@@ -280,16 +226,6 @@ impl Pathfinder {
         None
     }
 
-    pub fn is_attack_view_blocked_by_obstacle(
-        &self,
-        _attacker: &Object,
-        _attacker_pos: &Coord3D,
-        _victim: Option<&Object>,
-        _victim_pos: &Coord3D,
-    ) -> bool {
-        false
-    }
-
     pub fn find_path(&self, _start: &Coord3D, _goal: &Coord3D) -> Option<Path> {
         None
     }
@@ -299,14 +235,6 @@ pub fn adjust_destination_for_object(
     _obj_id: ObjectID,
     _goal: &mut Coord3D,
     _group_dest: Option<&Coord3D>,
-) -> Result<(), String> {
-    Ok(())
-}
-
-pub fn update_goal_for_object(
-    _obj_id: ObjectID,
-    _goal: &Coord3D,
-    _layer: PathfindLayerEnum,
 ) -> Result<(), String> {
     Ok(())
 }

@@ -958,7 +958,6 @@ End
     assert_eq!(game.logic_random.seed_words(), expected.seed_words());
 }
 
-
 #[test]
 fn cpp_unsigned_duration_scanner_accepts_signed_numeric_prefix() {
     let (game, _, _) = world();
@@ -990,7 +989,6 @@ fn repair_ready_transition_consumes_logic_rng_when_min_equals_max() {
     assert_eq!(state.repair_state, Repair::Ready);
     assert_eq!(state.frames_to_wait, 2);
 }
-
 
 #[test]
 fn enslavement_angle_uses_cpp_integer_lattice_not_continuous_real() {

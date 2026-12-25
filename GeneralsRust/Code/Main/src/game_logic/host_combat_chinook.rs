@@ -372,7 +372,6 @@ pub fn listening_outpost_upgraded_dummy_weapon() -> Weapon {
     }
 }
 
-
 /// True when weapon looks like a residual passenger dummy
 /// (BattleBusPassengerDummyWeapon damage 0.001 or ListeningOutpost 0.1).
 pub fn is_passenger_dummy_weapon(weapon: &Weapon) -> bool {
@@ -813,7 +812,6 @@ mod tests {
             "combat drop must dump crate visuals"
         );
     }
-
 
     #[test]
     fn combat_chinook_install_keys_on_authored_contain_not_template_name() {

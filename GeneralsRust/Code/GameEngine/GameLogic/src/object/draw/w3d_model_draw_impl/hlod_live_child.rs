@@ -55,17 +55,6 @@ pub fn publish_hlod_live_child_states_in(
     }
 }
 
-pub fn take_hlod_live_child_states_in(
-    services: &crate::system::engine_stores::WorldServices,
-    object_id: ObjectID,
-) -> Option<Vec<HlodLiveChildState>> {
-    services
-        .committed_live_states()
-        .lock()
-        .ok()
-        .and_then(|mut store| store.remove(&object_id))
-}
-
 pub fn peek_hlod_live_child_states_in(
     services: &crate::system::engine_stores::WorldServices,
     object_id: ObjectID,

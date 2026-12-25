@@ -21,10 +21,6 @@ pub type GameLogicContext<'a> = UpdateContext<'a>;
 
 pub use generals_game_domain::weapon::TurretType;
 
-/// Model Condition State - represents a snapshot of model conditions
-/// Alias to ModelConditionFlags for convenience
-pub type ModelConditionState = ModelConditionFlags;
-
 // Command Options - bitflags for command execution options
 bitflags! {
     #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -42,45 +38,6 @@ bitflags! {
     }
 }
 
-/// Random Variable - for randomized values in game logic
-#[derive(Debug, Clone, Copy)]
-pub struct RandomVariable {
-    pub min: f32,
-    pub max: f32,
-}
-
-impl RandomVariable {
-    pub fn new(min: f32, max: f32) -> Self {
-        Self { min, max }
-    }
-
-    pub fn constant(value: f32) -> Self {
-        Self {
-            min: value,
-            max: value,
-        }
-    }
-
-    pub fn get_random_value(&self) -> f32 {
-        if self.min == self.max {
-            self.min
-        } else {
-            get_game_logic_random_value_real(self.min, self.max)
-        }
-    }
-
-    /// Alias for get_random_value (matches C++ GetValue())
-    pub fn get_value(&self) -> f32 {
-        self.get_random_value()
-    }
-}
-
-impl Default for RandomVariable {
-    fn default() -> Self {
-        Self { min: 0.0, max: 0.0 }
-    }
-}
-
 /// AI Update trait - marker for AI update modules
 pub trait AIUpdate: Send + Sync {
     fn update(
@@ -89,22 +46,3 @@ pub trait AIUpdate: Send + Sync {
     ) -> Result<(), Box<dyn std::error::Error + Send + Sync>>;
 }
 
-/// Extended Radius Decal Template - template for radius-based decals with texture
-#[derive(Debug, Clone)]
-pub struct RadiusDecalTemplateExt {
-    pub texture: String,
-    pub radius: f32,
-    pub opacity_min: f32,
-    pub opacity_max: f32,
-}
-
-impl Default for RadiusDecalTemplateExt {
-    fn default() -> Self {
-        Self {
-            texture: String::new(),
-            radius: 0.0,
-            opacity_min: 1.0,
-            opacity_max: 1.0,
-        }
-    }
-}

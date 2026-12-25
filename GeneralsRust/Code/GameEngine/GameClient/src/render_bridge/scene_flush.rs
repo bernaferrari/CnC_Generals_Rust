@@ -435,26 +435,6 @@ impl RenderBridge {
         }
     }
 
-    pub fn mark_models_loaded<I, S>(&mut self, model_names: I)
-    where
-        I: IntoIterator<Item = S>,
-        S: AsRef<str>,
-    {
-        let mut seen = HashSet::new();
-        for model_name in model_names {
-            let model_name = model_name.as_ref().trim();
-            if model_name.is_empty() {
-                continue;
-            }
-            let key = model_name.to_lowercase();
-            if seen.insert(key.clone()) && !self.model_cache.contains_key(&key) {
-                if let Some((render_obj, resolution)) = self.resolve_model_for_owner(&key) {
-                    self.model_cache.insert(key.clone(), render_obj);
-                    self.model_resolution.insert(key, resolution);
-                }
-            }
-        }
-    }
 }
 
 fn cached_prototype_mesh_registrations(

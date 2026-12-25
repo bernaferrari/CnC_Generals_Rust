@@ -39,23 +39,6 @@ impl Prerequisite {
     }
 }
 
-#[derive(Debug, Clone, Default)]
-pub struct UpgradePrerequisites;
-
-impl UpgradePrerequisites {
-    pub fn new() -> Self {
-        Self
-    }
-
-    pub fn add(&mut self, _prereq: Prerequisite) {}
-
-    pub fn add_building(&mut self, _name: AsciiString, _required: bool) {}
-
-    pub fn add_upgrade(&mut self, _key: NameKeyType, _required: bool) {}
-
-    pub fn add_science(&mut self, _name: AsciiString, _required: bool) {}
-}
-
 pub trait PrerequisiteChecker {
     fn check(&self, prereq: &Prerequisite) -> bool;
     fn has_building(&self, building_name: &str) -> bool;

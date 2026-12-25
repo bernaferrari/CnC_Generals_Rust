@@ -392,14 +392,6 @@ impl RadiusDecal {
         Self::instantiate(template, position, template.radius)
     }
 
-    /// Create a radius decal using an explicit radius (matches C++ createRadiusDecal parameter).
-    pub fn from_template_with_radius(template: &RadiusDecalTemplate, position: Coord3D, radius: f32) -> Self {
-        if template.texture_name.is_empty() || radius <= 0.0 {
-            return Self::new(Coord3D::origin(), 0.0);
-        }
-        Self::instantiate(template, position, radius)
-    }
-
     fn release_projected(&mut self) {
         if let Some(id) = self.projected_id.take() {
             if let Some(hooks) = projected_radius_decal_hooks() {

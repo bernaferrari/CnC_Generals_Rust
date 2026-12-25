@@ -35,10 +35,6 @@ impl LocomotorSet {
         self.locomotors.insert(name, locomotor);
     }
 
-    pub fn find_locomotor(&self, surface_mask: LocomotorSurfaceTypeMask) -> Option<&Locomotor> {
-        self.locomotor_order.iter().filter_map(|n| self.locomotors.get(n)).find(|l| (l.get_legal_surfaces() & surface_mask) != 0)
-    }
-
     pub fn set_active(&mut self, name: &str) -> bool {
         if self.locomotors.contains_key(name) {
             self.active_locomotor = Some(name.to_string());
@@ -55,13 +51,7 @@ impl LocomotorSet {
     pub fn get_active(&self) -> Option<&Locomotor> {
         self.active_locomotor.as_ref().and_then(|n| self.locomotors.get(n))
     }
-    pub fn get_locomotor(&self, name: &str) -> Option<&Locomotor> { self.locomotors.get(name) }
     pub fn active_name(&self) -> Option<&str> { self.active_locomotor.as_deref() }
-    pub fn get_valid_surfaces(&self) -> LocomotorSurfaceTypeMask { self.valid_surfaces }
-    pub fn is_downhill_only(&self) -> bool { self.downhill_only }
-    pub fn get_default_locomotor(&self) -> Option<&Locomotor> {
-        self.get_active().or_else(|| self.locomotor_order.first().and_then(|n| self.locomotors.get(n)))
-    }
     pub fn len(&self) -> usize { self.locomotors.len() }
     pub fn is_empty(&self) -> bool { self.locomotors.is_empty() }
 }
@@ -112,9 +102,6 @@ impl LocomotorStore {
         crate::locomotor::ini_bridge::sync_common_store_into(&definitions, self);
     }
 
-    pub fn create_locomotor(&self, template_name: &str) -> Option<Locomotor> {
-        self.get_template(template_name).map(Locomotor::new)
-    }
 }
 
 pub fn new_locomotor_store(definitions: LocomotorDefinitions) -> Arc<LocomotorStore> {

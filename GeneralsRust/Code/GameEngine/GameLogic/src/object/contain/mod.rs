@@ -34,25 +34,6 @@ pub mod open_contain {
     #[derive(Debug, Clone)]
     pub struct ObjectTemplate {}
 
-    pub fn leftover_do_load_sound(
-        _audio: Option<&TheAudio>,
-        _enter_sound: Option<&str>,
-        _object_id: ObjectID,
-        _load_sounds_enabled: bool,
-        _now: UnsignedInt,
-        _last_load_sound_frame: &mut UnsignedInt,
-    ) {
-    }
-
-    pub fn leftover_do_unload_sound(
-        _audio: Option<&TheAudio>,
-        _exit_sound: Option<&str>,
-        _object_id: ObjectID,
-        _now: UnsignedInt,
-        _last_unload_sound_frame: &mut UnsignedInt,
-    ) {
-    }
-
     #[derive(Debug, Default)]
     pub struct OpenContain {}
 
@@ -147,13 +128,6 @@ pub mod garrison_contain {
 
     pub use generals_sim::object::contain_data::GarrisonContainModuleData;
 
-    #[derive(Debug, Clone, Copy)]
-    pub enum GarrisonPointCondition {
-        Pristine = 0,
-        Damaged = 1,
-        ReallyDamaged = 2,
-    }
-
     #[derive(Debug)]
     pub struct GarrisonPointData {
         pub object_id: ObjectID,
@@ -174,31 +148,6 @@ pub mod garrison_contain {
                 effect: None,
                 effect_id: None,
             }
-        }
-    }
-
-    #[derive(Debug, Clone)]
-    pub struct StationPointData {
-        pub occupant_id: Option<ObjectId>,
-        pub position: Coord3D,
-    }
-
-    #[derive(Debug, Clone, Copy)]
-    pub enum EvacDisposition {
-        Invalid,
-        ToLeft,
-        ToRight,
-        BurstFromCenter,
-    }
-
-    /// C++ ScriptActions SET_EVAC_LEFT_OR_RIGHT store on the driving world's map.
-    pub fn record_named_evac_disposition(
-        owner: &Mutex<HashMap<String, u32>>,
-        name: &str,
-        disposition: u32,
-    ) {
-        if let Ok(mut map) = owner.lock() {
-            map.insert(name.to_ascii_lowercase(), disposition);
         }
     }
 
@@ -252,9 +201,6 @@ pub mod cave_contain {
             Ok(Self::default())
         }
 
-        pub fn on_build_complete_in(&mut self, _system: &mut CaveSystem) -> GameResult<()> {
-            Ok(())
-        }
     }
 }
 
@@ -376,9 +322,6 @@ pub mod overlord_contain {
             Ok(Self::default())
         }
 
-        pub(crate) fn activate_redirected_contain(&mut self) -> GameResult<()> {
-            Ok(())
-        }
     }
 }
 
@@ -489,18 +432,12 @@ pub mod tunnel_contain {
 
 // Re-export main types for easy access.
 pub use cave_contain::{CaveContain, CaveContainModuleData};
-pub use garrison_contain::{
-    EvacDisposition, GarrisonContain, GarrisonContainModuleData, GarrisonPointCondition,
-    GarrisonPointData, StationPointData, named_evac_disposition, record_named_evac_disposition,
-};
+pub use garrison_contain::{GarrisonContain, GarrisonContainModuleData, GarrisonPointData, named_evac_disposition};
 pub use heal_contain::{HealContain, HealContainModuleData};
 pub use helix_contain::{HelixContain, HelixContainModuleData};
 pub use internet_hack_contain::{InternetHackContain, InternetHackContainModuleData};
 pub use mob_nexus_contain::{MobNexusContain, MobNexusContainModuleData};
-pub use open_contain::{
-    CONTAIN_MAX_UNKNOWN, ObjectTemplate, OpenContain, OpenContainModuleData,
-    leftover_do_load_sound, leftover_do_unload_sound,
-};
+pub use open_contain::{CONTAIN_MAX_UNKNOWN, ObjectTemplate, OpenContain, OpenContainModuleData};
 pub use overlord_contain::{OverlordContain, OverlordContainModuleData};
 pub use parachute_contain::{ParachuteContain, ParachuteContainModuleData};
 pub use railed_transport_contain::{RailedTransportContain, RailedTransportContainModuleData};
@@ -525,54 +462,8 @@ pub trait ContainerInterface {
     }
 }
 
-pub struct ContainerFactory;
-
 pub trait ContainerIniParse {
     fn parse_from_config(&mut self, config: &str) -> Result<(), INIError>;
-}
-
-pub struct ContainerManager {
-    containers: HashMap<ObjectId, Box<dyn ContainerInterface>>,
-}
-
-impl ContainerManager {
-    pub fn new() -> Self {
-        Self {
-            containers: HashMap::new(),
-        }
-    }
-
-    pub fn get_container(&self, object_id: &ObjectId) -> Option<&dyn ContainerInterface> {
-        self.containers.get(object_id).map(|c| c.as_ref())
-    }
-
-    pub fn update_all(&mut self) -> GameResult<()> {
-        Ok(())
-    }
-
-    pub fn get_statistics(&self) -> ContainerStatistics {
-        let mut stats = ContainerStatistics::default();
-        for container in self.containers.values() {
-            let (current, _max) = container.get_usage();
-            stats.total_containers += 1;
-            stats.total_contained_objects += current;
-            if container.is_full() {
-                stats.full_containers += 1;
-            }
-            if container.is_empty() {
-                stats.empty_containers += 1;
-            }
-        }
-        stats
-    }
-}
-
-#[derive(Debug, Default)]
-pub struct ContainerStatistics {
-    pub total_containers: u32,
-    pub total_contained_objects: u32,
-    pub full_containers: u32,
-    pub empty_containers: u32,
 }
 
 macro_rules! impl_noop_contain {

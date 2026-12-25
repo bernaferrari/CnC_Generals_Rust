@@ -419,7 +419,6 @@ fn tree_shader_applies_cutout_shroud_darken_and_sway() {
     );
 }
 
-
 #[test]
 #[ignore = "requires native WGPU validation of reused tree geometry buffers"]
 fn tree_mesh_refresh_reuses_buffers_and_accepts_odd_index_counts() {

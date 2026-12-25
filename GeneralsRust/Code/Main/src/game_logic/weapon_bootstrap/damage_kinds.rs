@@ -49,7 +49,6 @@ pub(super) fn seed_weapon_is_status_damage(name: &str) -> bool {
         || n.contains("statusweapon")
 }
 
-
 /// C++ Weapon.ini DamageType=DISARM residual (Dozer/Worker mine clear).
 pub fn host_weapon_is_disarm_damage(name: &str) -> bool {
     let n = name.to_ascii_lowercase();

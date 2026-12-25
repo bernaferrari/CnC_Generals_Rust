@@ -635,21 +635,6 @@ impl CommandLineParser {
         &self.global_data
     }
 
-    /// Get mutable reference to global data
-    pub fn get_global_data_mut(&mut self) -> &mut WritableGlobalData {
-        &mut self.global_data
-    }
-
-    /// Get debug settings
-    pub fn get_debug_settings(&self) -> &DebugSettings {
-        &self.debug_settings
-    }
-
-    /// Get CRC debug settings
-    #[cfg(feature = "debug_crc")]
-    pub fn get_crc_debug_settings(&self) -> &CrcDebugSettings {
-        &self.crc_debug_settings
-    }
 }
 
 /// Parse command-line parameters

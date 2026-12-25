@@ -38,34 +38,6 @@ impl ListBox {
         self.row_height(index).saturating_add(1)
     }
 
-    fn wrapped_text_height(&self, text: &str, wrap_width: u32) -> u32 {
-        let line_height = self.wrap_font_height.max(1);
-        if self.one_line || wrap_width == 0 {
-            return line_height;
-        }
-        let char_w = self.wrap_char_width.max(1);
-        let max_chars = (wrap_width / char_w).max(1) as usize;
-        let mut lines = 1u32;
-        let mut current = 0usize;
-        for word in text.split_whitespace() {
-            let word_len = word.chars().count().max(1);
-            if current == 0 {
-                current = word_len;
-                continue;
-            }
-            if current + 1 + word_len > max_chars {
-                lines += 1;
-                current = word_len;
-            } else {
-                current += 1 + word_len;
-            }
-        }
-        if text.contains('\n') {
-            lines = lines.max(text.lines().count() as u32);
-        }
-        (lines * line_height).max(line_height)
-    }
-
     pub(super) fn recompute_row_heights(&mut self) {
         let widths = self.column_widths_for_width(self.content_width());
         let first_width = widths.first().copied().unwrap_or(self.content_width());

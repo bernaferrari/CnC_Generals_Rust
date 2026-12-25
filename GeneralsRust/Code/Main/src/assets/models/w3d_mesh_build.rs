@@ -18,34 +18,6 @@ pub(super) struct MeshHeader {
     pub container_name: String,
 }
 
-/// Get common C&C unit models - updated with actual units found in archives
-pub fn get_common_cnc_units() -> Vec<&'static str> {
-    vec![
-        // USA Units
-        "humvee",   // avhummer - Confirmed exists
-        "crusader", // avcrusader - Confirmed exists
-        "chinook",  // avchinook - Confirmed exists
-        "comanche", // avcomanche - Attack helicopter
-        "abrams",   // Maps to crusader (main US tank)
-        // China Units
-        "mig",          // nvmign - Confirmed exists
-        "helix",        // nvhelix - Confirmed exists
-        "gattling",     // nvgatttank - Confirmed exists
-        "battlemaster", // Chinese main battle tank
-        "dragon",       // Dragon tank
-        // GLA Units
-        "scorpion",  // uvscorpion - Confirmed exists
-        "toxin",     // uvtoxintrk - Confirmed exists
-        "scud",      // SCUD launcher
-        "technical", // Technical truck
-        "marauder",  // GLA tank
-        // Test units with confirmed models
-        "test_tank",    // Uses uvscorpion
-        "test_vehicle", // Uses avhummer
-        "test_air",     // Uses nvhelix
-    ]
-}
-
 pub(super) fn deduplicate_stage_uv_layers(
     layers: Vec<Vec<[f32; 2]>>,
 ) -> (Vec<Vec<[f32; 2]>>, Vec<u8>) {

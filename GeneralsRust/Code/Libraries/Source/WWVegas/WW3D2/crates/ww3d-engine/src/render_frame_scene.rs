@@ -44,10 +44,6 @@ impl RenderFrame {
             .get(&mut self.encoder, &targets, Some(clear))
     }
 
-    /// End the shared scene pass, if open.
-    pub fn end_scene_pass(&mut self) {
-        self.scene_pass.end();
-    }
 }
 
 impl SceneRecorder for RenderFrame {

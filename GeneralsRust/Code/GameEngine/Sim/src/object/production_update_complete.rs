@@ -3,7 +3,6 @@
 //! Moved from `GameLogic/src/object/production/production_update_complete.rs`.
 //! Kept separate from `Sim/src/object/production_update.rs`.
 
-
 use game_engine::common::ini::{FieldParse, INI, INIError};
 use game_engine::common::thing::module::NameKeyType;
 use game_engine::common::thing::update_module::DisabledMaskType;

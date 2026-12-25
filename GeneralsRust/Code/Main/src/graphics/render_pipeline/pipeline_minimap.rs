@@ -60,10 +60,6 @@ impl RenderPipeline {
         }
     }
 
-    pub fn skybox_hint(&self) -> Option<&[String; 5]> {
-        self.skybox_textures_hint.as_ref()
-    }
-
     pub(super) fn resolved_skybox_hint(&self) -> [String; 5] {
         self.skybox_textures_hint
             .clone()
@@ -89,28 +85,6 @@ impl RenderPipeline {
         wgpu::Color::BLACK
     }
 
-    /// Cache map lighting for terrain/sky consumers and push to terrain if ready.
-    pub fn set_environment_lighting(
-        &mut self,
-        sun_direction: Option<[f32; 3]>,
-        sun_color: Option<[f32; 3]>,
-        ambient_color: Option<[f32; 3]>,
-        fog_color: Option<[f32; 3]>,
-        fog_range: Option<(f32, f32)>,
-    ) {
-        let lighting = CachedLighting {
-            #[cfg(feature = "game_client")]
-            dynamic_lights: Vec::new(),
-            sun_direction,
-            sun_color,
-            ambient_color,
-            fog_color,
-            fog_range,
-            fogged_light_fraction: None,
-        };
-        self.set_environment_lighting_with_terrain(Some(lighting.clone()), Some(lighting));
-    }
-
     /// Install separately authored object-scene and terrain lighting.
     ///
     /// C++ `W3DDisplay::setTimeOfDay` reads `TerrainObjectsLighting[tod][0]`
@@ -129,12 +103,6 @@ impl RenderPipeline {
             self.cached_terrain_lighting = Some(terrain_lighting.clone());
             self.apply_cached_lighting_to_terrain(&terrain_lighting);
         }
-    }
-
-    /// Clear any cached lighting state.
-    pub fn clear_environment_lighting(&mut self) {
-        self.cached_lighting = None;
-        self.cached_terrain_lighting = None;
     }
 
     #[cfg(feature = "game_client")]
@@ -271,15 +239,6 @@ impl RenderPipeline {
             debug!("Terrain visual bridge disabled; skipping heightmap hint load.");
         }
         Ok(())
-    }
-
-    /// Load terrain visual data from already-parsed runtime terrain (C++ parity fallback when no hint path exists).
-    pub fn load_heightmap_from_runtime_terrain(
-        &mut self,
-        device: &Arc<wgpu::Device>,
-        queue: &Arc<wgpu::Queue>,
-    ) -> Result<bool> {
-        self.load_heightmap_from_runtime_terrain_inner(device, queue, None)
     }
 
     pub(crate) fn load_heightmap_from_runtime_terrain_with_source_reader(
@@ -674,39 +633,6 @@ impl RenderPipeline {
     pub fn handle_minimap_click(&self, screen_pos: Vec2) -> Option<Vec3> {
         let minimap_renderer = self.minimap_renderer.as_ref()?;
         minimap_renderer.screen_to_world(screen_pos)
-    }
-
-    /// Bind minimap texture to the active UI renderer.
-    ///
-    /// Makes the minimap texture available for UI rendering.
-    ///
-    /// # Arguments
-    ///
-    /// * `renderer` - UI texture registrar/renderer
-    pub fn bind_minimap_texture_to_ui<T: UiTextureRegistrar>(
-        &mut self,
-        renderer: &mut T,
-    ) -> Result<UiTextureId> {
-        if let Some(ref mut minimap_renderer) = self.minimap_renderer {
-            minimap_renderer.bind_to_ui_renderer(renderer)
-        } else {
-            Err(anyhow::anyhow!("Minimap renderer not initialized"))
-        }
-    }
-
-    /// Ensure the minimap texture is registered with the active UI renderer.
-    pub fn ensure_minimap_texture_bound<T: UiTextureRegistrar>(
-        &mut self,
-        renderer: &mut T,
-    ) -> Result<()> {
-        if let Some(ref mut minimap_renderer) = self.minimap_renderer {
-            if minimap_renderer.get_texture_id().is_none() {
-                minimap_renderer.bind_to_ui_renderer(renderer)?;
-            }
-            Ok(())
-        } else {
-            Err(anyhow::anyhow!("Minimap renderer not initialized"))
-        }
     }
 
     /// Queue frame work for `phase` of the next WW3D frame

@@ -404,11 +404,6 @@ impl KeyState {
         matches!(self, KeyState::Pressed | KeyState::JustPressed)
     }
 
-    /// Check if the key is currently up (released or just released)
-    pub fn is_up(self) -> bool {
-        matches!(self, KeyState::Released | KeyState::JustReleased)
-    }
-
     /// Check if the key was just pressed this frame
     pub fn just_pressed(self) -> bool {
         matches!(self, KeyState::JustPressed)
@@ -577,11 +572,6 @@ impl KeyboardState {
         self.last_key_pressed
     }
 
-    /// Clear the last key pressed tracking (call after processing)
-    pub fn clear_last_key_pressed(&mut self) {
-        self.last_key_pressed = None;
-    }
-
     /// Check if CTRL key is currently pressed
     pub fn is_ctrl_pressed(&self) -> bool {
         self.modifiers.contains(KeyModifiers::CTRL)
@@ -590,11 +580,6 @@ impl KeyboardState {
     /// Check if SHIFT key is currently pressed
     pub fn is_shift_pressed(&self) -> bool {
         self.modifiers.contains(KeyModifiers::SHIFT)
-    }
-
-    /// Check if ALT key is currently pressed
-    pub fn is_alt_pressed(&self) -> bool {
-        self.modifiers.contains(KeyModifiers::ALT)
     }
 
     /// Update key repeat handling.

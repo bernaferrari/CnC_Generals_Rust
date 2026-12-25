@@ -266,17 +266,6 @@ impl AssetManager {
         self.prototypes.contains_key(&prototype_key(name))
     }
 
-    /// Get the number of loaded assets
-    pub fn num_assets(&self) -> usize {
-        self.prototypes.len()
-            + self.material_infos.len()
-            + self.shaders.len()
-            + self.vertex_materials.len()
-            + self.textures.len()
-            + self.dazzle_library.len()
-            + self.sound_objects.len()
-    }
-
     /// Add a prototype to the asset manager
     pub fn add_prototype(&mut self, name: String, prototype: Box<dyn Prototype>) {
         let key = prototype_key(&name);
@@ -374,49 +363,9 @@ impl AssetManager {
         stats
     }
 
-    /// Add material info
-    pub fn add_material_info(&mut self, material_info: ww3d_core::W3dMaterialInfoStruct) {
-        self.material_infos.push(material_info);
-    }
-
-    /// Add shader
-    pub fn add_shader(&mut self, shader: ww3d_core::W3dShaderStruct) {
-        self.shaders.push(shader);
-    }
-
-    /// Add vertex material
-    pub fn add_vertex_material(&mut self, vertex_material: ww3d_core::W3dVertexMaterialStruct) {
-        self.vertex_materials.push(vertex_material);
-    }
-
     /// Add texture
     pub fn add_texture(&mut self, texture: ww3d_core::W3dTextureStruct) {
         self.textures.push(texture);
-    }
-
-    /// Register a dazzle entry discovered in a W3D file.
-    pub fn add_dazzle_entry(&mut self, entry: DazzleEntry) {
-        self.dazzle_library.insert(entry);
-    }
-
-    /// Retrieve a dazzle entry by name.
-    pub fn get_dazzle_entry(&self, name: &str) -> Option<&DazzleEntry> {
-        self.dazzle_library.get(name)
-    }
-
-    /// Iterate over all loaded dazzle entries.
-    pub fn dazzle_entries(&self) -> impl Iterator<Item = &DazzleEntry> {
-        self.dazzle_library.iter()
-    }
-
-    /// Register a sound render object definition.
-    pub fn add_sound_object(&mut self, sound: SoundRenderObject) {
-        self.sound_objects.insert(sound.name.clone(), sound);
-    }
-
-    /// Retrieve a sound render object definition by name.
-    pub fn get_sound_object(&self, name: &str) -> Option<&SoundRenderObject> {
-        self.sound_objects.get(name)
     }
 
     /// Iterate over all sound objects.

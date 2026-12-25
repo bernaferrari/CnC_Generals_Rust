@@ -68,16 +68,6 @@ impl TerrainVertex {
         self.normal = [normal.x, normal.y, normal.z];
     }
 
-    /// Update the base UV coordinates.
-    pub fn set_tex_coords(&mut self, u: f32, v: f32) {
-        self.tex_coords = [u, v];
-    }
-
-    /// Update the blend indices for texture array sampling.
-    pub fn set_blend_indices(&mut self, indices: [u16; 4]) {
-        self.blend_indices = indices;
-    }
-
     /// GPU vertex buffer layout descriptor for the live terrain shader.
     pub fn desc<'a>() -> wgpu::VertexBufferLayout<'a> {
         use std::mem::size_of;

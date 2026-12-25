@@ -129,7 +129,6 @@ pub struct GameObjectInstance {
     /// Object template used for creation
     pub template: Option<Arc<dyn ThingTemplate>>,
 
-
     /// Object status bits
     pub status_bits: ObjectStatusMaskType,
 
@@ -228,7 +227,6 @@ impl GameObjectInstance {
                 0.0,
                 0.0,
             ));
-
 
         Self {
             base_object: base,
@@ -429,60 +427,6 @@ impl GameObjectInstance {
         }
     }
 
-    /// Add experience and check for veterancy promotion
-    pub fn add_experience(&mut self, exp: Real) {
-        self.experience += exp;
-
-        // Check for veterancy level increase
-        let new_level = self.calculate_veterancy_level(self.experience);
-        if new_level > self.veterancy_level {
-            self.veterancy_level = new_level;
-            self.on_veterancy_promotion();
-        }
-    }
-
-    /// Calculate veterancy level from experience
-    fn calculate_veterancy_level(&self, experience: Real) -> u32 {
-        // Standard veterancy thresholds
-        if experience >= 300.0 {
-            3 // Elite
-        } else if experience >= 150.0 {
-            2 // Veteran
-        } else if experience >= 75.0 {
-            1 // Experienced
-        } else {
-            0 // Rookie
-        }
-    }
-
-    /// Handle veterancy promotion
-    fn on_veterancy_promotion(&mut self) {
-        // Veterancy bonuses would be applied here:
-        // - Increased health
-        // - Faster reload
-        // - Better accuracy
-        // - Special abilities
-
-        match self.veterancy_level {
-            1 => {
-                // Experienced: +25% health, +10% damage
-                self.max_health *= 1.25;
-                self.current_health = self.max_health; // Full heal on promotion
-            }
-            2 => {
-                // Veteran: +50% health, +25% damage, +15% speed
-                self.max_health *= 1.5;
-                self.current_health = self.max_health;
-            }
-            3 => {
-                // Elite: +75% health, +50% damage, +25% speed, special abilities
-                self.max_health *= 1.75;
-                self.current_health = self.max_health;
-            }
-            _ => {}
-        }
-    }
-
     /// Update object for one frame - matches C++ Object::Update()
     pub fn update(&mut self, current_frame: UnsignedInt) -> GameLogicResult<()> {
         self.last_update_frame = current_frame;
@@ -506,17 +450,6 @@ impl GameObjectInstance {
     ) {
         if let Ok(mut base) = self.base().write() {
             base.wake_update_modules_after(current_frame, sleep);
-        }
-    }
-
-    /// Wake only update modules that are currently sleeping forever.
-    ///
-    /// This is used for cases where a newly satisfied prerequisite (e.g. science) should
-    /// re-activate modules that were dormant, without disturbing modules that are intentionally
-    /// sleeping for timing/performance reasons.
-    pub fn wake_update_modules_sleeping_forever(&mut self, current_frame: UnsignedInt) {
-        if let Ok(mut base) = self.base().write() {
-            base.wake_update_modules_after(current_frame, UPDATE_SLEEP_NONE);
         }
     }
 
@@ -571,18 +504,6 @@ impl GameObjectInstance {
             .as_ref()
             .map(|t| t.get_name().to_string())
             .unwrap_or_else(|| "Unknown".to_string())
-    }
-
-    /// Add custom data to object
-    pub fn set_custom_data<T: Any + Send + Sync>(&mut self, key: AsciiString, value: T) {
-        self.custom_data.insert(key, Box::new(value));
-    }
-
-    /// Get custom data from object
-    pub fn get_custom_data<T: Any>(&self, key: &str) -> Option<&T> {
-        self.custom_data
-            .get(key)
-            .and_then(|boxed| boxed.downcast_ref::<T>())
     }
 
     // ============================================================================
@@ -727,15 +648,6 @@ impl ObjectFactory {
         crate::common::ThingFactory::find_template(&key)
     }
 
-    /// Get creation statistics
-    pub fn get_creation_stats(&self) -> &HashMap<AsciiString, u64> {
-        &self.objects_created
-    }
-
-    /// Get total objects created
-    pub fn get_total_created(&self) -> u64 {
-        self.total_created
-    }
 }
 
 impl Default for ObjectFactory {
@@ -922,24 +834,6 @@ pub struct ObjectManager {
 }
 
 impl ObjectManager {
-    pub(crate) fn record_core_restored_object(
-        &mut self,
-        id: ObjectID,
-        actor: Arc<RwLock<Object>>,
-    ) -> Result<(), String> {
-        if self.objects.contains_key(&id) {
-            return Err(format!("manager already contains Object {id}"));
-        }
-        let (position, template) = {
-            let actor = actor.read().map_err(|_| "restored Object lock poisoned")?;
-            (*actor.get_position(), actor.get_template().clone())
-        };
-        let instance = GameObjectInstance::from_existing(actor, Some(template));
-        self.spatial_partition.add_object(id, position);
-        self.objects.insert(id, ObjectEntry::new(instance));
-        self.update_order.push(id);
-        Ok(())
-    }
 
     fn map_creation_flags(
         flags: ObjectCreationFlags,
@@ -995,42 +889,6 @@ impl ObjectManager {
         self.update_order.clear();
         crate::write_or_recover(&self.factory).reset_runtime();
         self.enabled = true;
-    }
-
-    /// Register a pre-constructed object instance with this manager.
-    pub fn register_object_instance(
-        &mut self,
-        mut object: GameObjectInstance,
-        position: Coord3D,
-    ) -> GameLogicResult<ObjectID> {
-        let object_id = object.get_id();
-        object.set_position(position);
-
-        self.spatial_partition.add_object(object_id, position);
-
-        if self
-            .objects
-            .insert(object_id, ObjectEntry::new(object))
-            .is_some()
-        {
-            OBJECT_REGISTRY.unregister_object(object_id);
-            unregister_legacy_object(object_id);
-        }
-
-        if let Some(slot) = self.objects.get(&object_id) {
-            if let Ok(obj) = slot.read() {
-                let base = obj.base();
-                bind_crate_object(object_id, &base);
-                register_legacy_object(&base);
-                self.register_player_ownership(&obj);
-            }
-        }
-
-        if !self.update_order.contains(&object_id) {
-            self.update_order.push(object_id);
-        }
-
-        Ok(object_id)
     }
 
     /// Create new object from template
@@ -1151,11 +1009,6 @@ impl ObjectManager {
         self.objects.get(&object_id)
     }
 
-    /// Alias for transitional call sites.
-    pub fn get_object_ref(&self, object_id: ObjectID) -> Option<&ObjectEntry> {
-        self.get_object(object_id)
-    }
-
     /// Borrow-first object access (locks object slot only).
     pub fn with_object<R>(
         &self,
@@ -1190,35 +1043,6 @@ impl ObjectManager {
                 }
             }
         }
-    }
-
-    pub(crate) fn validate_native_retirement(
-        &self,
-        id: ObjectID,
-        owner: &Arc<RwLock<Object>>,
-    ) -> Result<(), String> {
-        if let Some(slot) = self.objects.get(&id) {
-            let slot = slot
-                .read()
-                .map_err(|_| "native spatial object unavailable")?;
-            if !Arc::ptr_eq(&slot.base(), owner) {
-                return Err("foreign native spatial object".into());
-            }
-        }
-        Ok(())
-    }
-
-    pub(crate) fn retire_native_object(
-        &mut self,
-        id: ObjectID,
-        owner: &Arc<RwLock<Object>>,
-    ) -> Result<(), String> {
-        self.validate_native_retirement(id, owner)?;
-        self.spatial_partition.remove_object(id);
-        self.objects.remove(&id);
-        self.update_order.retain(|value| *value != id);
-        self.destroy_queue.retain(|value| *value != id);
-        Ok(())
     }
 
     /// Destroy object
@@ -1288,15 +1112,6 @@ impl ObjectManager {
         }
     }
 
-    /// Bound a source-only native operation by the complete spatial index,
-    /// not center-distance culling (large target geometry may overlap a query).
-    pub(crate) fn has_only_spatial_object(&self, id: ObjectID) -> bool {
-        self.spatial_partition.object_positions.len() == 1
-            && self.spatial_partition.object_positions.contains_key(&id)
-            && self.spatial_partition.object_cells.len() == 1
-            && self.spatial_partition.object_cells.contains_key(&id)
-    }
-
     /// Find objects within radius
     pub fn find_objects_in_radius(&self, center: Coord3D, radius: Real) -> Vec<ObjectID> {
         self.spatial_partition
@@ -1339,39 +1154,6 @@ impl ObjectManager {
         self.objects.keys().copied().collect()
     }
 
-    /// Iterate over all objects with their IDs
-    ///
-    /// Provides a closure-based iteration interface that's safe and efficient.
-    /// The callback receives object ID and the Arc reference without holding the manager lock.
-    ///
-    /// # Arguments
-    ///
-    /// * `f` - Closure to call for each object: `|id: ObjectID, obj: &ObjectEntry|`
-    ///
-    /// # Example
-    ///
-    /// ```rust
-    /// use gamelogic::object_manager::get_object_manager;
-    ///
-    /// let manager = get_object_manager();
-    /// let obj_mgr = manager.read().expect("object manager lock");
-    /// obj_mgr.for_each_object(|id, obj_arc| {
-    ///     if let Ok(obj) = obj_arc.read() {
-    ///         let _ = (id, obj.get_id());
-    ///     }
-    /// });
-    /// ```
-    pub fn for_each_object<F>(&self, mut f: F)
-    where
-        F: FnMut(ObjectID, &ObjectEntry),
-    {
-        for &id in &self.update_order {
-            if let Some(slot) = self.objects.get(&id) {
-                f(id, slot);
-            }
-        }
-    }
-
     /// Find objects owned by a specific player
     ///
     /// Filters objects based on team ownership and returns object IDs owned by the player.
@@ -1409,41 +1191,11 @@ impl ObjectManager {
         owned_objects
     }
 
-    /// Check if an object belongs to a specific player
-    ///
-    /// Convenience method to check ownership without collecting all objects.
-    ///
-    /// # Arguments
-    ///
-    /// * `object_id` - Object to check
-    /// * `player_id` - Player index
-    ///
-    /// # Returns
-    ///
-    /// true if object's team is controlled by player, false otherwise
-    pub fn object_is_owned_by(&self, object_id: ObjectID, player_id: UnsignedInt) -> bool {
-        self.with_object(object_id, |obj_guard| {
-            if let Some(team_arc) = obj_guard.get_team() {
-                if let Ok(team_guard) = team_arc.read() {
-                    if let Some(controlling_player) = team_guard.get_controlling_player_id() {
-                        return controlling_player == player_id;
-                    }
-                }
-            }
-            false
-        })
-        .unwrap_or(false)
-    }
-
     /// Enable/disable manager
     pub fn set_enabled(&mut self, enabled: Bool) {
         self.enabled = enabled;
     }
 
-    /// Refresh spatial partition data from the current world state.
-    pub fn refresh_spatial_partition(&mut self) {
-        self.spatial_partition.rebuild(&self.objects);
-    }
 }
 
 impl Default for ObjectManager {
@@ -1470,12 +1222,6 @@ impl Drop for ObjectManagerResetGuard {
         .session_flags()
         .object_manager_reset_count.fetch_sub(1, Ordering::SeqCst);
     }
-}
-
-pub(crate) fn is_resetting() -> bool {
-    crate::system::engine_stores::active_services()
-        .session_flags()
-        .object_manager_reset_count.load(Ordering::Acquire) > 0
 }
 
 /// Get reference to global object manager

@@ -128,14 +128,6 @@ impl VersionInfo {
         matches!(self.build_type, BuildType::Release | BuildType::Final)
     }
 
-    /// Get the game window title
-    pub fn get_window_title(&self) -> String {
-        if self.is_debug() {
-            format!("{} - {} Build", self.get_display_name(), self.build_type)
-        } else {
-            self.get_display_name()
-        }
-    }
 }
 
 /// Get the current build number (incremental)

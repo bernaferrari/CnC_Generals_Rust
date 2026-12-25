@@ -26,9 +26,7 @@ use crate::lock_or_recover;
 use std::time::Duration;
 
 use super::graphics_system::GraphicsSystem;
-use super::minimap_renderer::{
-    MinimapCoordinates, MinimapDimensions, MinimapTextureRenderer, UiTextureRegistrar,
-};
+use super::minimap_renderer::{MinimapCoordinates, MinimapDimensions, MinimapTextureRenderer};
 use super::render_item::{
     DrawableSceneLightTint, FrozenDirectSceneShroudRenderState,
     FrozenObjectlessDrawableShroudRenderState, GhostLightingRoute, RenderItem,

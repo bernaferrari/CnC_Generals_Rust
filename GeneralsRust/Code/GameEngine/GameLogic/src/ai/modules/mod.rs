@@ -26,30 +26,6 @@ pub use worker_ai::WorkerAIUpdate;
 use crate::ai::AiError;
 use crate::common::{Coord3D, ObjectID, Real, SECONDS_PER_LOGICFRAME_REAL};
 
-/// AI Update module types
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum AIModuleType {
-    Base,
-    Dozer,
-    SupplyTruck,
-    Worker,
-    Transport,
-    Chinook,
-    Jet,
-    Turret,
-    Wander,
-    DeployStyle,
-}
-
-/// AI Update module priority for execution order
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
-pub enum AIModulePriority {
-    Critical = 0, // Must execute first (combat, survival)
-    High = 1,     // Important behaviors (resource gathering, construction)
-    Normal = 2,   // Standard behaviors (movement, idle)
-    Low = 3,      // Optional behaviors (exploration, patrol)
-}
-
 /// Common AI update context shared by all modules
 #[derive(Debug, Clone)]
 pub struct AIUpdateContext {

@@ -177,13 +177,6 @@ impl TerrainVisualImpl {
         let camera = || snow_camera::SnowCamera::native_y_up(*view, *projection, min_height);
         self.render_with_snow_camera(view, projection, camera, Some(snow), Some(motion), true, None)
     }
-    pub fn update_native_after_tree_cpu(
-        &mut self,
-        motion: TerrainVisualMotion,
-        receipt: Option<&crate::terrain::TreeCpuDrawReceipt>,
-    ) -> Result<(), Box<dyn std::error::Error>> {
-        self.update_native_after_tree_cpu_with_water_tracks(motion, receipt, None)
-    }
 
     pub fn update_native_after_tree_cpu_with_water_tracks(
         &mut self,

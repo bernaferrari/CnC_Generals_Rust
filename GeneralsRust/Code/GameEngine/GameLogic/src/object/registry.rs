@@ -153,65 +153,6 @@ impl ObjectRegistry {
         self.clear_owned_attack_priority(id);
     }
 
-    /// Retire only the handle owned by the caller. Numeric IDs can repeat in
-    /// separate GameLogic instances; their compatibility index is shared until
-    /// remaining callers receive an explicit owner.
-    pub(crate) fn unregister_object_if_same(
-        &self,
-        id: ObjectID,
-        object: &SharedObjectHandle,
-    ) -> bool {
-        let removed = if let Ok(mut guard) = self.store.write() {
-            if !guard
-                .objects
-                .get(&id)
-                .is_some_and(|stored| Arc::ptr_eq(stored, object))
-            {
-                return false;
-            }
-            let removed = guard.unregister(id);
-            self.set_live_count(guard.objects.len());
-            removed
-        } else {
-            return false;
-        };
-        // Destructors can re-enter the registry. Preserve unregister's callback
-        // order and do not clear a different handle's script entry on mismatch.
-        drop(removed);
-        self.clear_owned_attack_priority(id);
-        true
-    }
-
-    pub(crate) fn rekey_restored_birth(
-        &self,
-        provisional: ObjectID,
-        saved: ObjectID,
-        actor: &SharedObjectHandle,
-    ) -> Result<(), &'static str> {
-        if provisional == saved {
-            return Ok(());
-        }
-        let mut store = self.store.write().map_err(|_| "Object registry poisoned")?;
-        if store.contains(saved)
-            || !store
-                .objects
-                .get(&provisional)
-                .is_some_and(|object| Arc::ptr_eq(object, actor))
-        {
-            return Err("Object registry cannot replace provisional identity");
-        }
-        let actor = store
-            .unregister(provisional)
-            .expect("validated provisional actor");
-        store.objects.insert(saved, actor);
-        Ok(())
-    }
-
-    pub(crate) fn has_indexed_identity(&self, id: ObjectID) -> Result<bool, &'static str> {
-        let store = self.store.read().map_err(|_| "Object registry poisoned")?;
-        Ok(store.contains(id))
-    }
-
     /// Retrieve a strong reference to an object by identifier.
     pub fn get_object(&self, id: ObjectID) -> Option<Arc<RwLock<Object>>> {
         // Wave 247: host path (empty registry) skips RwLock entirely.
@@ -387,18 +328,6 @@ impl ObjectRegistry {
         drop(removed);
     }
 
-    /// Remove dead weak references from the registry.
-    ///
-    /// The registry already drops stale entries opportunistically when `get()`
-    /// or `get_all_objects()` is called.  This method allows the game loop to
-    /// periodically sweep the table so that objects which are looked up
-    /// infrequently (or never) do not accumulate as dead entries.
-    ///
-    /// Returns the number of entries that were removed.
-    /// No-op with strong registry storage (kept for call-site compatibility).
-    pub fn cleanup_dead_references(&self) -> usize {
-        0
-    }
 }
 
 /// Object lookup for a module: its owning world's registry (C++
@@ -463,14 +392,6 @@ impl ObjectRegistryGlobal {
         self.get().unregister_object(id)
     }
 
-    pub(crate) fn unregister_object_if_same(
-        self,
-        id: ObjectID,
-        object: &SharedObjectHandle,
-    ) -> bool {
-        self.get().unregister_object_if_same(id, object)
-    }
-
     pub fn get_object(self, id: ObjectID) -> Option<Arc<RwLock<Object>>> {
         self.try_get()?.get_object(id)
     }
@@ -510,9 +431,6 @@ impl ObjectRegistryGlobal {
         self.get().clear()
     }
 
-    pub fn cleanup_dead_references(self) -> usize {
-        self.get().cleanup_dead_references()
-    }
 }
 
 /// Process-wide mutex for tests that clear/register objects on the shared

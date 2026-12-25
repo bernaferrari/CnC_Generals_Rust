@@ -415,7 +415,6 @@ fn shoreline_uses_authored_water_areas_and_leaves_dry_ground_unchanged() {
     water.min_water_opacity = 1.0;
     visual.admit_water_presentation(&water).unwrap();
 
-
     let texture = TerrainVisualImpl::create_solid_rgba_texture(
         &device, &queue, [255, 0, 0, 255], "shoreline contamination control",
     );
@@ -1052,7 +1051,6 @@ mod enhanced_relief;
 #[cfg(not(target_arch = "wasm32"))]
 #[path = "terrain_blend_pixel_tests/rotor_turf.rs"]
 mod rotor_turf;
-
 
 #[cfg(not(target_arch = "wasm32"))]
 #[test]

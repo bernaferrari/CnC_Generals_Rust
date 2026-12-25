@@ -317,10 +317,6 @@ impl<'a> DataChunkInput<'a> {
         })
     }
 
-    pub fn get_chunk_version(&self) -> DataChunkVersionType {
-        self.chunk_stack.last().map(|c| c.version).unwrap_or(0)
-    }
-
     pub fn get_chunk_data_size(&self) -> u32 {
         self.chunk_stack
             .last()

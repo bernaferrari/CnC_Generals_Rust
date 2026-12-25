@@ -396,10 +396,6 @@ impl AnimationPlayback {
         !self.is_playing && self.current_frame >= self.animation.frame_count as f32 - 1.0
     }
 
-    /// Get playback progress (0.0 = start, 1.0 = end)
-    pub fn get_progress(&self) -> f32 {
-        (self.current_frame / self.animation.frame_count as f32).clamp(0.0, 1.0)
-    }
 }
 
 /// Cache for loaded animations to avoid reloading
@@ -413,26 +409,6 @@ impl AnimationCache {
         Self {
             animations: std::collections::HashMap::new(),
         }
-    }
-
-    /// Load animation, caching for future requests
-    pub fn load_or_cache(
-        &mut self,
-        file_path: &str,
-        hierarchy: &HTreeClass,
-    ) -> AnimationLoaderResult<Arc<LoadedAnimation>> {
-        // Check if already cached
-        if let Some(anim) = self.animations.get(file_path) {
-            if anim.hierarchy_name.eq_ignore_ascii_case(&hierarchy.name)
-                && anim.bone_count as usize == hierarchy.num_pivots() {
-                return Ok(Arc::clone(anim));
-            }
-        }
-
-        // Load from file
-        let anim = Arc::new(W3DAnimationLoader::load_animation(file_path, hierarchy)?);
-        self.animations.insert(file_path.to_string(), Arc::clone(&anim));
-        Ok(anim)
     }
 
     /// Get cached animation if available

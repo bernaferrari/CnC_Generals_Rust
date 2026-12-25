@@ -10,7 +10,6 @@ use icu_datetime::options::YearStyle;
 use icu_datetime::{DateTimeFormatter, NoCalendarFormatter};
 use icu_locale::{Locale, locale};
 
-
 // ------------------------------------------------------------------------------------------------
 // Constants
 // ------------------------------------------------------------------------------------------------
@@ -89,15 +88,6 @@ fn format_time_in_locale(locale: &Locale, hour: u16, minute: u16) -> Option<Stri
     // Win32 TIME_NOSECONDS, never emits seconds.
     let formatter = NoCalendarFormatter::try_new(locale.clone().into(), fieldsets::T::hm()).ok()?;
     Some(win32_time_string(formatter.format(&time).to_string()))
-}
-
-/// C++ `getUnicodeDateBuffer` (GameState.cpp:189-219): short date in the
-/// system locale. `sys-locale` supplies the platform locale as a BCP-47 tag and
-/// ICU4X applies that locale's short-date ordering/separators cross-platform.
-pub fn format_system_locale_date(year: i32, month: u16, day: u16) -> String {
-    let locale = system_locale();
-    format_date_in_locale(&locale, year, month, day)
-        .unwrap_or_else(|| format!("{year:04}-{month:02}-{day:02}"))
 }
 
 /// C++ `getUnicodeTimeBuffer` (GameState.cpp:221-252): hour/minute time in the

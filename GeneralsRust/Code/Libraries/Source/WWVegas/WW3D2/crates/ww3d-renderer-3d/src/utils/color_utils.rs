@@ -34,26 +34,6 @@ pub fn rgba_to_argb(rgba: ColorRGBA) -> u32 {
     ((rgba[3] as u32) << 24) | ((rgba[0] as u32) << 16) | ((rgba[1] as u32) << 8) | (rgba[2] as u32)
 }
 
-/// Converts ABGR format (0xAABBGGRR) to RGBA bytes.
-///
-/// # C++ Reference
-/// `vector3.h`: `Vector3::Convert_To_ABGR`
-#[inline]
-pub fn abgr_to_rgba(abgr: u32) -> ColorRGBA {
-    [
-        (abgr & 0xFF) as u8,         // R
-        ((abgr >> 8) & 0xFF) as u8,  // G
-        ((abgr >> 16) & 0xFF) as u8, // B
-        ((abgr >> 24) & 0xFF) as u8, // A
-    ]
-}
-
-/// Converts RGBA bytes to ABGR format (0xAABBGGRR).
-#[inline]
-pub fn rgba_to_abgr(rgba: ColorRGBA) -> u32 {
-    ((rgba[3] as u32) << 24) | ((rgba[2] as u32) << 16) | ((rgba[1] as u32) << 8) | (rgba[0] as u32)
-}
-
 /// Converts floating point RGBA (0.0-1.0) to packed u32 ARGB.
 ///
 /// # C++ Reference
@@ -110,23 +90,6 @@ pub fn multiply_colors(c1: u32, c2: u32) -> u32 {
     let f2 = u32_to_float_color(c2);
 
     float_color_to_u32(f1[0] * f2[0], f1[1] * f2[1], f1[2] * f2[2], f1[3] * f2[3])
-}
-
-/// Adds two colors component-wise (clamped to 1.0).
-///
-/// # C++ Reference
-/// Additive blending
-#[inline]
-pub fn add_colors(c1: u32, c2: u32) -> u32 {
-    let f1 = u32_to_float_color(c1);
-    let f2 = u32_to_float_color(c2);
-
-    float_color_to_u32(
-        (f1[0] + f2[0]).min(1.0),
-        (f1[1] + f2[1]).min(1.0),
-        (f1[2] + f2[2]).min(1.0),
-        (f1[3] + f2[3]).min(1.0),
-    )
 }
 
 /// Converts RGB to HSV color space.
@@ -241,18 +204,6 @@ pub fn recolor(rgb: Vec3, hsv_shift: Vec3) -> Vec3 {
     hsv_to_rgb(hsv)
 }
 
-/// Recolors a packed ARGB color by shifting HSV components.
-///
-/// # C++ Reference
-/// `colorspace.h`: `Recolor` (u32 overload)
-pub fn recolor_u32(argb: u32, hsv_shift: Vec3) -> u32 {
-    let rgba_f = u32_to_float_color(argb);
-    let rgb = Vec3::new(rgba_f[0], rgba_f[1], rgba_f[2]);
-    let recolored = recolor(rgb, hsv_shift);
-
-    float_color_to_u32(recolored.x, recolored.y, recolored.z, rgba_f[3])
-}
-
 /// Premultiplies RGB by alpha.
 ///
 /// Used for alpha blending optimization.
@@ -263,23 +214,6 @@ pub fn premultiply_alpha(color: u32) -> u32 {
         rgba[0] * rgba[3],
         rgba[1] * rgba[3],
         rgba[2] * rgba[3],
-        rgba[3],
-    )
-}
-
-/// Un-premultiplies RGB by alpha.
-#[inline]
-pub fn unpremultiply_alpha(color: u32) -> u32 {
-    let rgba = u32_to_float_color(color);
-    if rgba[3] == 0.0 {
-        return 0;
-    }
-
-    let inv_alpha = 1.0 / rgba[3];
-    float_color_to_u32(
-        rgba[0] * inv_alpha,
-        rgba[1] * inv_alpha,
-        rgba[2] * inv_alpha,
         rgba[3],
     )
 }
@@ -302,24 +236,6 @@ pub fn srgb_to_linear(srgb: f32) -> f32 {
     } else {
         ((srgb + 0.055) / 1.055).powf(2.4)
     }
-}
-
-/// Converts linear RGB color to sRGB.
-pub fn vec3_linear_to_srgb(linear: Vec3) -> Vec3 {
-    Vec3::new(
-        linear_to_srgb(linear.x),
-        linear_to_srgb(linear.y),
-        linear_to_srgb(linear.z),
-    )
-}
-
-/// Converts sRGB color to linear RGB.
-pub fn vec3_srgb_to_linear(srgb: Vec3) -> Vec3 {
-    Vec3::new(
-        srgb_to_linear(srgb.x),
-        srgb_to_linear(srgb.y),
-        srgb_to_linear(srgb.z),
-    )
 }
 
 #[cfg(test)]

@@ -232,12 +232,6 @@ impl DamageFXStore {
         self.dfx_map.get(&name_key)
     }
 
-    /// Find a mutable DamageFX by name
-    pub fn find_damage_fx_mut(&mut self, name: &str) -> Option<&mut DamageFX> {
-        let name_key = self.name_to_key(name);
-        self.dfx_map.get_mut(&name_key)
-    }
-
     /// Add or update a DamageFX
     pub fn add_damage_fx(&mut self, name: &str, damage_fx: DamageFX) {
         let name_key = self.name_to_key(name);
@@ -254,16 +248,6 @@ impl DamageFXStore {
 pub fn initialize_damage_fx_store() {
     let services = crate::common::common_services::common_services();
     *services.damage_fx_store.lock() = DamageFXStore::new();
-}
-
-pub fn with_damage_fx_store<R>(f: impl FnOnce(&DamageFXStore) -> R) -> R {
-    let services = crate::common::common_services::common_services();
-    f(&services.damage_fx_store.lock())
-}
-
-pub fn with_damage_fx_store_mut<R>(f: impl FnOnce(&mut DamageFXStore) -> R) -> R {
-    let services = crate::common::common_services::common_services();
-    f(&mut services.damage_fx_store.lock())
 }
 
 /// C++ parity: Initialize global damage type flags.

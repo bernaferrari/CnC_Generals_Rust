@@ -965,19 +965,6 @@ impl PresentationWorldEnv {
         self.infantry_light_scale.unwrap_or(1.5)
     }
 
-    /// Object-scene lights scaled for infantry drawables.
-    #[inline]
-    pub fn infantry_scaled_object_lights(
-        &self,
-    ) -> [Option<PresentationPrimaryGlobalLight>; MAX_GLOBAL_LIGHTS] {
-        let scale = self.infantry_scale();
-        let mut out = [None; MAX_GLOBAL_LIGHTS];
-        for (i, light) in self.object_global_lights.iter().enumerate() {
-            out[i] = light.map(|l| l.scaled_for_infantry(scale));
-        }
-        out
-    }
-
     #[inline]
     pub fn world_bounds_vec3(&self) -> (glam::Vec3, glam::Vec3) {
         (

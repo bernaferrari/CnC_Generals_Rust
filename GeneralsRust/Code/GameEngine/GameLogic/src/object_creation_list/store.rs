@@ -500,17 +500,6 @@ fn bind_legacy_lists(
     })
 }
 
-/// Legacy publisher keeps its original global store adapter; private receivers
-/// consume the exact same typed parser without publishing any active catalog.
-pub fn load_object_creation_lists_from_str(content: &str) -> Result<usize, String> {
-    let parsed = parse_object_creation_lists_from_str(content)?;
-    if parsed.is_empty() {
-        return Ok(0);
-    }
-    let services = crate::system::engine_stores::active_services();
-    Ok(admit_object_creation_lists(&services, parsed, false))
-}
-
 fn load_object_creation_lists_into(
     services: &crate::system::engine_stores::WorldServices,
     content: &str,

@@ -1,2 +1,0 @@
-pub const AUDIOHANDLE_INVALID: i32 = -1;
-pub const AUDIOHANDLE_ALL_PENDING: i32 = -2;

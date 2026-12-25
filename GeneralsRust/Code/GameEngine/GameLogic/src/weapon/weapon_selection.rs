@@ -12,26 +12,6 @@ use generals_sim::weapon::{
 };
 
 impl WeaponSet {
-    /// Select against Objects the caller already owns. The result is separate
-    /// from mutation so an Object can release its immutable WeaponSet borrow
-    /// before applying the selected slot.
-    pub(crate) fn select_weapon_for_objects(
-        &self,
-        source: &Object,
-        target: &Object,
-        criteria: WeaponChoiceCriteria,
-        command_source: CommandSourceType,
-        ai: Option<&dyn crate::modules::ai_state_runtime::AiStateRuntime>,
-    ) -> Result<(WeaponSlotType, bool), String> {
-        self.select_weapon_inner(
-            source.get_id(),
-            target.get_id(),
-            criteria,
-            command_source,
-            Some((source, target)),
-            ai,
-        )
-    }
 
     /// Apply the sim decision after the caller's immutable borrow ends.
     pub(crate) fn apply_weapon_selection(&mut self, selection: (WeaponSlotType, bool)) -> bool {
@@ -63,16 +43,6 @@ impl WeaponSet {
                 weapon.observe_status_at(current_frame);
             }
         }
-    }
-
-    /// Pure status read for the `&self` selector.
-    pub(crate) fn peek_selection_status_at(
-        &self,
-        slot: WeaponSlotType,
-        current_frame: u32,
-    ) -> Option<WeaponStatus> {
-        self.get_weapon_in_slot(slot)
-            .map(|weapon| weapon.peek_status_at(current_frame))
     }
 
     fn slot_passes_auto_choose(

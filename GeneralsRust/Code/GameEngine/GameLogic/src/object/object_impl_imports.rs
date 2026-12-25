@@ -5,18 +5,7 @@
 
 #![allow(unused_imports)]
 
-pub(super) use super::{
-    ArmorSetFlag, ArmorSetFlagBits, BehaviorModuleHandle, BehaviorModuleProxy, CrushSquishTestType,
-    ModuleEntry, ModuleUpdateProxy, ObjectPrivateStatusBits, ObjectScriptStatusBit, PartitionData,
-    RadarObject, SightingInfo, TriggerInfo, armor_set_type_for_flag, behavior_downcast_mut,
-    behavior_with_downcast, disabled_type_from_index, dual_world_registry_unavailable,
-    armor_upgrade_mut, compat_upgrade_interface_mut, cost_modifier_upgrade_mut, die_module_wrapper_mut,
-    experience_scalar_upgrade_mut, initial_update_wake_frame, max_health_upgrade_mut,
-    minefield_behavior_module_mut, module_with_downcast, ownerless_die_interface_mut,
-    passengers_fire_upgrade_mut, power_plant_upgrade_mut, radar_upgrade_mut,
-    remove_upgrade_module, status_bits_upgrade_mut, subobjects_upgrade_mut,
-    upgrade_module_can_upgrade, weapon_bonus_upgrade_mut, weapon_set_model_condition,
-};
+pub(super) use super::{ArmorSetFlag, ArmorSetFlagBits, BehaviorModuleHandle, BehaviorModuleProxy, CrushSquishTestType, ModuleEntry, ModuleUpdateProxy, ObjectPrivateStatusBits, ObjectScriptStatusBit, PartitionData, RadarObject, SightingInfo, TriggerInfo, disabled_type_from_index, dual_world_registry_unavailable, armor_upgrade_mut, compat_upgrade_interface_mut, cost_modifier_upgrade_mut, die_module_wrapper_mut, experience_scalar_upgrade_mut, initial_update_wake_frame, max_health_upgrade_mut, minefield_behavior_module_mut, module_with_downcast, ownerless_die_interface_mut, passengers_fire_upgrade_mut, power_plant_upgrade_mut, radar_upgrade_mut, remove_upgrade_module, status_bits_upgrade_mut, subobjects_upgrade_mut, upgrade_module_can_upgrade, weapon_bonus_upgrade_mut};
 
 pub(super) use parking_lot::Mutex as ParkingMutex;
 pub(super) use std::any::Any;
@@ -32,26 +21,23 @@ pub(super) use log::warn;
 
 pub(super) use crate::ai::object_registry::{register_legacy_object, unregister_legacy_object};
 pub(super) use crate::common::types::ControlBarInterface;
-pub(super) use crate::common::{AsciiString, Bool, Byte, Color, CommandSourceType, Coord2D, Coord3D, DefaultThingTemplate, Dict, DictType, DisabledMaskType, DisabledType, FormationID, GeometryInfo, ICoord3D, Int, KindOf, KindOfMask, KindOfMaskType, LOGICFRAMES_PER_SECOND, Matrix3D, ModelConditionFlags, NameKeyType, ObjectID, ObjectShroudStatus, ObjectStatusMaskType, PathfindLayerEnum, PlayerId, PlayerMaskType, Real, Relationship, TeamMemberList, Thing, ThingTemplate, TurretType, UnsignedByte, UnsignedInt, UpgradeMaskType, VeterancyLevel, WeaponBonusConditionFlags};
+pub(super) use crate::common::{AsciiString, Bool, Byte, Color, CommandSourceType, Coord2D, Coord3D, DefaultThingTemplate, Dict, DictType, DisabledMaskType, DisabledType, FormationID, GeometryInfo, ICoord3D, Int, KindOf, KindOfMask, KindOfMaskType, LOGICFRAMES_PER_SECOND, Matrix3D, ModelConditionFlags, NameKeyType, ObjectID, ObjectShroudStatus, ObjectStatusMaskType, PathfindLayerEnum, PlayerId, PlayerMaskType, Real, Relationship, Thing, ThingTemplate, TurretType, UnsignedByte, UnsignedInt, UpgradeMaskType, VeterancyLevel, WeaponBonusConditionFlags};
 pub(super) use game_engine::common::game_common::FOREVER;
 pub(super) use glam::{EulerRot, Mat4};
 
-pub(super) use crate::ai::HackerAttackMode;
 pub(super) use crate::contain_module_overrides::ContainModuleDataKind;
 
 pub(super) use super::CommandSource;
 pub(super) use crate::GameLogicResult;
 pub(super) use crate::ai::AIGroup;
-pub(super) use crate::attack::{ATTACKRESULT_POSSIBLE, AbleToAttackType, CanAttackResult};
+pub(super) use crate::attack::{AbleToAttackType, CanAttackResult};
 pub(super) use crate::common::ArmorSetType;
 pub(super) use crate::common::types::WeaponBonusConditionType;
 pub(super) use crate::damage::{
     DamageInfo, DamageInfoInput, DamageType, DeathType, HUGE_DAMAGE_AMOUNT,
 };
 pub(super) use crate::experience::ExperienceTracker;
-pub(super) use crate::helpers::{
-    FiringTracker, ObjectDisabledHelper, ObjectHeldHelper, TheGameLogic, ThePartitionManager,
-};
+pub(super) use crate::helpers::{FiringTracker, ObjectHeldHelper, TheGameLogic, ThePartitionManager};
 pub(super) use crate::modules::{
     AIAttitudeType, AIUpdateInterface, AIUpdateInterfaceExt, BehaviorModuleInterface,
     BodyModuleInterface, BodyModuleInterfaceExt, CollideModuleInterface, ContainModuleInterface,
@@ -71,10 +57,7 @@ pub(super) use crate::object::die::DieModuleWrapper;
 pub(super) use crate::object::drawable::{
     Drawable, DrawableExt, DrawableModuleHandle, DrawableThingHandle,
 };
-pub(super) use crate::object::helper::{
-    ObjectDefectionHelper, ObjectHelperInterface, ObjectRepulsorHelper, ObjectSMCHelper,
-    ObjectWeaponStatusHelper, StatusDamageHelper, SubdualDamageHelper, TempWeaponBonusHelper,
-};
+pub(super) use crate::object::helper::{ObjectDefectionHelper, ObjectRepulsorHelper, ObjectSMCHelper, ObjectWeaponStatusHelper, StatusDamageHelper, SubdualDamageHelper, TempWeaponBonusHelper};
 pub(super) use crate::object::registry::OBJECT_REGISTRY;
 pub(super) use crate::object::special_power_types::{SpecialPowerMask, SpecialPowerType};
 pub(super) use crate::object_creation_list::nuggets::INVALID_ANGLE;
@@ -86,7 +69,6 @@ pub(super) use crate::stealth_update::StealthUpdateHandle;
 pub(super) use crate::team::{Team, TeamID};
 pub(super) use crate::upgrade::UpgradeTemplate;
 pub(super) use crate::upgrade::center::get_upgrade_center;
-pub(super) use crate::upgrade::upgrade_mask_for_ascii;
 pub(super) use crate::weapon::{
     Weapon, WeaponAntiMask, WeaponBonusConditionType as WeaponModuleBonusConditionType,
     WeaponChoiceCriteria, WeaponLockType, WeaponSet, WeaponSetFlags, WeaponSetType, WeaponSlotType,

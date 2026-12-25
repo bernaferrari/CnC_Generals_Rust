@@ -36,11 +36,6 @@ mod w3d_model;
 mod w3d_primitive_protos;
 mod w3d_proto_registry;
 
-pub use hlod_bounding_box::{
-    hlod_bounding_box_child_index, hlod_bounding_box_proto, should_skip_obbox_child,
-};
-pub use hlod_dazzle_child::hlod_child_is_dazzle;
-pub use hlod_emitter_child::hlod_child_is_emitter;
 pub use w3d_collection_aggregate::{
     W3dAggregateProto, W3dAggregateSubobject, W3dCollectionProto, W3dDistLodEntry, W3dDistLodProto,
 };
@@ -65,7 +60,6 @@ pub use w3d_mesh::{
     BlendMode, TextureAddressMode, TextureBlendMode, TextureFilter, TextureStageMapping, UVSource,
     W3DMaterial, W3DMesh, W3DModel, W3DVertex,
 };
-pub use w3d_mesh_build::get_common_cnc_units;
 pub use w3d_primitive_protos::{W3dBoxProto, W3dNullProto, W3dRingProto, W3dSphereProto};
 pub use w3d_proto_registry::{W3dExtraPrototypeKind, extra_prototypes};
 

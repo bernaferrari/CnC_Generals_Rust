@@ -62,48 +62,6 @@ impl Matrix3 {
         ],
     };
 
-    /// 180 degree X-axis rotation matrix
-    pub const ROTATE_X180: Matrix3 = Matrix3 {
-        row: [
-            Vector3 {
-                x: 1.0,
-                y: 0.0,
-                z: 0.0,
-            },
-            Vector3 {
-                x: 0.0,
-                y: -1.0,
-                z: 0.0,
-            },
-            Vector3 {
-                x: 0.0,
-                y: 0.0,
-                z: -1.0,
-            },
-        ],
-    };
-
-    /// 270 degree X-axis rotation matrix
-    pub const ROTATE_X270: Matrix3 = Matrix3 {
-        row: [
-            Vector3 {
-                x: 1.0,
-                y: 0.0,
-                z: 0.0,
-            },
-            Vector3 {
-                x: 0.0,
-                y: 0.0,
-                z: 1.0,
-            },
-            Vector3 {
-                x: 0.0,
-                y: -1.0,
-                z: 0.0,
-            },
-        ],
-    };
-
     /// 90 degree Y-axis rotation matrix
     pub const ROTATE_Y90: Matrix3 = Matrix3 {
         row: [
@@ -125,48 +83,6 @@ impl Matrix3 {
         ],
     };
 
-    /// 180 degree Y-axis rotation matrix
-    pub const ROTATE_Y180: Matrix3 = Matrix3 {
-        row: [
-            Vector3 {
-                x: -1.0,
-                y: 0.0,
-                z: 0.0,
-            },
-            Vector3 {
-                x: 0.0,
-                y: 1.0,
-                z: 0.0,
-            },
-            Vector3 {
-                x: 0.0,
-                y: 0.0,
-                z: -1.0,
-            },
-        ],
-    };
-
-    /// 270 degree Y-axis rotation matrix
-    pub const ROTATE_Y270: Matrix3 = Matrix3 {
-        row: [
-            Vector3 {
-                x: 0.0,
-                y: 0.0,
-                z: -1.0,
-            },
-            Vector3 {
-                x: 0.0,
-                y: 1.0,
-                z: 0.0,
-            },
-            Vector3 {
-                x: 1.0,
-                y: 0.0,
-                z: 0.0,
-            },
-        ],
-    };
-
     /// 90 degree Z-axis rotation matrix
     pub const ROTATE_Z90: Matrix3 = Matrix3 {
         row: [
@@ -177,48 +93,6 @@ impl Matrix3 {
             },
             Vector3 {
                 x: 1.0,
-                y: 0.0,
-                z: 0.0,
-            },
-            Vector3 {
-                x: 0.0,
-                y: 0.0,
-                z: 1.0,
-            },
-        ],
-    };
-
-    /// 180 degree Z-axis rotation matrix
-    pub const ROTATE_Z180: Matrix3 = Matrix3 {
-        row: [
-            Vector3 {
-                x: -1.0,
-                y: 0.0,
-                z: 0.0,
-            },
-            Vector3 {
-                x: 0.0,
-                y: -1.0,
-                z: 0.0,
-            },
-            Vector3 {
-                x: 0.0,
-                y: 0.0,
-                z: 1.0,
-            },
-        ],
-    };
-
-    /// 270 degree Z-axis rotation matrix
-    pub const ROTATE_Z270: Matrix3 = Matrix3 {
-        row: [
-            Vector3 {
-                x: 0.0,
-                y: 1.0,
-                z: 0.0,
-            },
-            Vector3 {
-                x: -1.0,
                 y: 0.0,
                 z: 0.0,
             },
@@ -269,13 +143,6 @@ impl Matrix3 {
         matrix
     }
 
-    /// Create a Matrix3 from an axis and precomputed sin/cos
-    pub fn from_axis_angle_with_sin_cos(axis: Vector3, sin_theta: f32, cos_theta: f32) -> Self {
-        let mut matrix = Self::new();
-        matrix.set_from_axis_angle_with_sin_cos(axis, sin_theta, cos_theta);
-        matrix
-    }
-
     /// Create a Matrix3 from a Matrix3D (extract rotation part)
     pub fn from_matrix3d(m: &crate::matrix3d::Matrix3D) -> Self {
         Self {
@@ -310,32 +177,6 @@ impl Matrix3 {
         *self = Self::IDENTITY;
     }
 
-    /// Set from three row vectors
-    pub fn set_from_rows(&mut self, r0: Vector3, r1: Vector3, r2: Vector3) {
-        self.row[0] = r0;
-        self.row[1] = r1;
-        self.row[2] = r2;
-    }
-
-    /// Set from individual values
-    #[allow(clippy::too_many_arguments)]
-    pub fn set_from_values(
-        &mut self,
-        m11: f32,
-        m12: f32,
-        m13: f32,
-        m21: f32,
-        m22: f32,
-        m23: f32,
-        m31: f32,
-        m32: f32,
-        m33: f32,
-    ) {
-        self.row[0] = Vector3::new(m11, m12, m13);
-        self.row[1] = Vector3::new(m21, m22, m23);
-        self.row[2] = Vector3::new(m31, m32, m33);
-    }
-
     /// Set from axis and angle
     pub fn set_from_axis_angle(&mut self, axis: Vector3, angle: f32) {
         let sin_theta = angle.sin();
@@ -364,20 +205,6 @@ impl Matrix3 {
         self.row[2].x = axis.z * axis.x * one_minus_cos - axis.y * sin_theta;
         self.row[2].y = axis.y * axis.z * one_minus_cos + axis.x * sin_theta;
         self.row[2].z = axis.z * axis.z * one_minus_cos + cos_theta;
-    }
-
-    /// Set from a Matrix3D (extract rotation part)
-    pub fn set_from_matrix3d(&mut self, m: &crate::matrix3d::Matrix3D) {
-        self.row[0] = Vector3::new(m.row[0].x, m.row[0].y, m.row[0].z);
-        self.row[1] = Vector3::new(m.row[1].x, m.row[1].y, m.row[1].z);
-        self.row[2] = Vector3::new(m.row[2].x, m.row[2].y, m.row[2].z);
-    }
-
-    /// Set from a Matrix4 (extract rotation part)
-    pub fn set_from_matrix4(&mut self, m: &crate::matrix4::Matrix4) {
-        self.row[0] = Vector3::new(m.row[0].x, m.row[0].y, m.row[0].z);
-        self.row[1] = Vector3::new(m.row[1].x, m.row[1].y, m.row[1].z);
-        self.row[2] = Vector3::new(m.row[2].x, m.row[2].y, m.row[2].z);
     }
 
     /// Set from a Quaternion  
@@ -548,18 +375,6 @@ impl Matrix3 {
         Vector3::new(self.row[0].z, self.row[1].z, self.row[2].z)
     }
 
-    /// Get X rotation approximation
-    pub fn get_x_rotation(&self) -> f32 {
-        let v = *self * Vector3::new(0.0, 1.0, 0.0);
-        WWMath::atan2f(v.z, v.y)
-    }
-
-    /// Get Y rotation approximation
-    pub fn get_y_rotation(&self) -> f32 {
-        let v = *self * Vector3::new(0.0, 0.0, 1.0);
-        WWMath::atan2f(v.x, v.z)
-    }
-
     /// Get Z rotation approximation
     pub fn get_z_rotation(&self) -> f32 {
         let v = *self * Vector3::new(1.0, 0.0, 0.0);
@@ -648,31 +463,6 @@ impl Matrix3 {
     /// Multiply Matrix3D with Matrix3 into a result matrix
     pub fn multiply_matrix3d_matrix3(a: &crate::matrix3d::Matrix3D, b: &Self, result: &mut Self) {
         // Extract 3x3 rotation part from Matrix3D and multiply with Matrix3
-        result.row[0].x =
-            a.row[0].x * b.row[0].x + a.row[0].y * b.row[1].x + a.row[0].z * b.row[2].x;
-        result.row[0].y =
-            a.row[0].x * b.row[0].y + a.row[0].y * b.row[1].y + a.row[0].z * b.row[2].y;
-        result.row[0].z =
-            a.row[0].x * b.row[0].z + a.row[0].y * b.row[1].z + a.row[0].z * b.row[2].z;
-
-        result.row[1].x =
-            a.row[1].x * b.row[0].x + a.row[1].y * b.row[1].x + a.row[1].z * b.row[2].x;
-        result.row[1].y =
-            a.row[1].x * b.row[0].y + a.row[1].y * b.row[1].y + a.row[1].z * b.row[2].y;
-        result.row[1].z =
-            a.row[1].x * b.row[0].z + a.row[1].y * b.row[1].z + a.row[1].z * b.row[2].z;
-
-        result.row[2].x =
-            a.row[2].x * b.row[0].x + a.row[2].y * b.row[1].x + a.row[2].z * b.row[2].x;
-        result.row[2].y =
-            a.row[2].x * b.row[0].y + a.row[2].y * b.row[1].y + a.row[2].z * b.row[2].y;
-        result.row[2].z =
-            a.row[2].x * b.row[0].z + a.row[2].y * b.row[1].z + a.row[2].z * b.row[2].z;
-    }
-
-    /// Multiply Matrix3 with Matrix3D into a result matrix
-    pub fn multiply_matrix3_matrix3d(a: &Self, b: &crate::matrix3d::Matrix3D, result: &mut Self) {
-        // Multiply Matrix3 with 3x3 rotation part of Matrix3D
         result.row[0].x =
             a.row[0].x * b.row[0].x + a.row[0].y * b.row[1].x + a.row[0].z * b.row[2].x;
         result.row[0].y =

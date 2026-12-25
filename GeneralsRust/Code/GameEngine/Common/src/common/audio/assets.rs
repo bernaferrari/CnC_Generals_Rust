@@ -40,9 +40,6 @@ pub const DEFAULT_MAX_CACHE_SIZE: usize = 256 * 1024 * 1024;
 /// Minimum file size for streaming (files larger than this will be streamed)
 pub const STREAMING_THRESHOLD: usize = 10 * 1024 * 1024; // 10MB
 
-/// Audio asset cache entry time-to-live (5 minutes)
-pub const CACHE_TTL: Duration = Duration::from_secs(300);
-
 /// Number of background loading threads
 pub const BACKGROUND_LOADER_THREADS: usize = 2;
 
@@ -146,27 +143,6 @@ pub struct AudioMetadata {
     pub artist: Option<String>,
     /// Album (from metadata)
     pub album: Option<String>,
-}
-
-impl AudioMetadata {
-    pub fn calculate_memory_size(&self) -> usize {
-        if let Some(frame_count) = self.frame_count {
-            (frame_count as usize)
-                * (self.channels as usize)
-                * self.sample_format.bytes_per_sample()
-        } else {
-            0
-        }
-    }
-
-    pub fn estimate_memory_size(&self) -> usize {
-        if let Some(duration) = self.duration {
-            let estimated_frames = (duration * self.sample_rate as f64) as usize;
-            estimated_frames * (self.channels as usize) * self.sample_format.bytes_per_sample()
-        } else {
-            (self.file_size as usize) * 2 // Conservative estimate
-        }
-    }
 }
 
 /// Audio data storage
@@ -292,56 +268,6 @@ pub enum AudioLoadError {
     CacheFull,
     #[error("Invalid audio data")]
     InvalidData,
-}
-
-/// Audio streaming reader
-pub struct StreamingReader {
-    file: File,
-    metadata: AudioMetadata,
-    current_position: u64,
-    buffer_size: usize,
-    #[cfg(feature = "audio")]
-    decoder: Option<Box<dyn AudioDecoder>>,
-    #[cfg(feature = "audio")]
-    format_reader: Option<Box<dyn FormatReader>>,
-}
-
-impl StreamingReader {
-    pub fn new(file_path: &Path, buffer_size: usize) -> Result<Self, AudioLoadError> {
-        let file = File::open(file_path)?;
-        let metadata = AudioAssetManager::extract_metadata(file_path)?;
-
-        Ok(Self {
-            file,
-            metadata,
-            current_position: 0,
-            buffer_size,
-            #[cfg(feature = "audio")]
-            decoder: None,
-            #[cfg(feature = "audio")]
-            format_reader: None,
-        })
-    }
-
-    pub fn read_samples(&mut self, buffer: &mut [f32]) -> Result<usize, AudioLoadError> {
-        // Implementation would depend on the specific audio format
-        // This is a simplified version
-        Ok(0)
-    }
-
-    pub fn seek(&mut self, position: u64) -> Result<(), AudioLoadError> {
-        self.current_position = position;
-        self.file.seek(SeekFrom::Start(position))?;
-        Ok(())
-    }
-
-    pub fn position(&self) -> u64 {
-        self.current_position
-    }
-
-    pub fn metadata(&self) -> &AudioMetadata {
-        &self.metadata
-    }
 }
 
 /// Background loading task
@@ -486,15 +412,6 @@ impl AudioAssetManager {
         }
     }
 
-    /// Create a streaming reader for large audio files
-    pub fn create_stream_reader(
-        &self,
-        asset_name: &str,
-    ) -> Result<StreamingReader, AudioLoadError> {
-        let file_path = self.resolve_asset_path(asset_name)?;
-        StreamingReader::new(&file_path, 4096)
-    }
-
     /// Get asset metadata without loading the full file
     pub fn get_metadata(&self, asset_name: &str) -> Result<AudioMetadata, AudioLoadError> {
         let file_path = self.resolve_asset_path(asset_name)?;
@@ -511,15 +428,6 @@ impl AudioAssetManager {
                 };
                 self.load_audio_async(asset_name, options, |_| {});
             }
-        }
-    }
-
-    /// Remove an asset from the cache
-    pub fn unload_asset(&self, asset_name: &str) {
-        if let Some((_, entry)) = self.cache.remove(asset_name) {
-            let size = entry.data.memory_usage();
-            self.current_cache_size
-                .fetch_sub(size, std::sync::atomic::Ordering::Relaxed);
         }
     }
 
@@ -542,35 +450,6 @@ impl AudioAssetManager {
     /// Check if an asset is currently cached
     pub fn is_cached(&self, asset_name: &str) -> bool {
         self.cache.contains_key(asset_name)
-    }
-
-    /// Force garbage collection of unused cache entries
-    pub fn gc_cache(&self) {
-        let mut to_remove = Vec::new();
-        let now = Instant::now();
-
-        for entry in self.cache.iter() {
-            let cache_entry = entry.value();
-
-            // Check if entry has expired and has no references
-            if now.duration_since(cache_entry.last_accessed) > CACHE_TTL
-                && cache_entry
-                    .reference_count
-                    .load(std::sync::atomic::Ordering::Relaxed)
-                    <= 1
-                && cache_entry.priority != CachePriority::Critical
-            {
-                to_remove.push(entry.key().clone());
-            }
-        }
-
-        for key in to_remove {
-            if let Some((_, entry)) = self.cache.remove(&key) {
-                let size = entry.data.memory_usage();
-                self.current_cache_size
-                    .fetch_sub(size, std::sync::atomic::Ordering::Relaxed);
-            }
-        }
     }
 
     /// Internal method to resolve asset file path

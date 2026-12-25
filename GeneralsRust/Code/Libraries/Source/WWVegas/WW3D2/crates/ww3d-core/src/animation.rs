@@ -76,14 +76,6 @@ impl AnimationChannel {
         self.position_keys.push(PositionKeyframe { time, position });
     }
 
-    pub fn add_rotation_key(&mut self, time: f32, rotation: Quat) {
-        self.rotation_keys.push(RotationKeyframe { time, rotation });
-    }
-
-    pub fn add_scale_key(&mut self, time: f32, scale: Vec3) {
-        self.scale_keys.push(ScaleKeyframe { time, scale });
-    }
-
     pub fn evaluate_position(&self, time: f32) -> Vec3 {
         if self.position_keys.is_empty() {
             return Vec3::ZERO;
@@ -260,12 +252,6 @@ impl HierarchyAnimation {
 
     pub fn get_channel(&self, pivot_index: u32) -> Option<&AnimationChannel> {
         self.channels.iter().find(|c| c.pivot_index == pivot_index)
-    }
-
-    pub fn get_channel_mut(&mut self, pivot_index: u32) -> Option<&mut AnimationChannel> {
-        self.channels
-            .iter_mut()
-            .find(|c| c.pivot_index == pivot_index)
     }
 
     pub fn duration(&self) -> f32 {
@@ -458,10 +444,6 @@ impl Hierarchy {
         self.pivots.get(index)
     }
 
-    pub fn get_pivot_mut(&mut self, index: usize) -> Option<&mut Pivot> {
-        self.pivots.get_mut(index)
-    }
-
     pub fn pivot_count(&self) -> usize {
         self.pivots.len()
     }
@@ -511,9 +493,6 @@ impl Pivot {
         Mat4::from_scale_rotation_translation(self.scale, self.rotation, self.position)
     }
 
-    pub fn has_parent(&self) -> bool {
-        self.parent_index >= 0
-    }
 }
 
 /// Animation controller for managing multiple animations and blending
@@ -546,10 +525,6 @@ impl AnimationController {
 
     pub fn get_instance(&self, index: usize) -> Option<&AnimationInstance> {
         self.instances.get(index)
-    }
-
-    pub fn get_instance_mut(&mut self, index: usize) -> Option<&mut AnimationInstance> {
-        self.instances.get_mut(index)
     }
 
     pub fn update(&mut self, delta_time: f32) {

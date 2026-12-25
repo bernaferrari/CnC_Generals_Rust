@@ -7,10 +7,3 @@
 
 pub use generals_sim::kind_of::classic::kind_of_indices;
 
-fn engine_geometry_to_logic(info: &EngineGeometryInfo) -> GeometryInfo {
-    GeometryInfo {
-        shape: *info,
-        height_above_terrain: info.get_max_height_above_position(),
-        ..GeometryInfo::default()
-    }
-}

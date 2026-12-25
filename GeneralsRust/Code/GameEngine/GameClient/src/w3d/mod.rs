@@ -77,15 +77,11 @@ pub mod shader;
 pub mod texture;
 
 // Re-export core types for convenience
-pub use animation::{W3DAnimatedModel, W3DAnimationController, W3DSkeletonState};
-pub use bone::W3DHTree;
-pub use format::{W3DChunk, W3DFileFormat, W3DLoader};
-pub use material::{W3DMaterial, W3DMaterialManager, W3DMaterialType};
-pub use math::{W3DMatrix, W3DQuaternion, W3DTransform, W3DVector};
+pub use format::{W3DChunk, W3DLoader};
+pub use material::{W3DMaterial, W3DMaterialType};
 pub use mesh::{W3DMesh, W3DMeshBuilder, W3DMeshError};
 pub use particles::W3DParticleSystemBridge;
-pub use shader::W3DShaderManager;
-pub use texture::{W3DTexture, W3DTextureManager, W3DTextureSettings};
+pub use texture::W3DTexture;
 
 /// W3D System-wide error types
 #[derive(Error, Debug)]
@@ -296,54 +292,10 @@ impl W3DProfiler {
         &self.stats
     }
 
-    /// Get smoothed FPS over last N frames
-    pub fn smoothed_fps(&self) -> f32 {
-        if self.frame_times.is_empty() {
-            return 0.0;
-        }
-
-        let avg_time: f32 = self.frame_times.iter().sum::<f32>() / self.frame_times.len() as f32;
-        if avg_time > 0.0 { 1.0 / avg_time } else { 0.0 }
-    }
-
     /// Reset statistics
     pub fn reset(&mut self) {
         self.stats = W3DStats::default();
     }
-}
-
-/// Version information
-pub const W3D_VERSION_MAJOR: u32 = 4;
-pub const W3D_VERSION_MINOR: u32 = 0;
-pub const W3D_VERSION_PATCH: u32 = 0;
-pub const W3D_VERSION_STRING: &str = concat!(
-    env!("CARGO_PKG_VERSION"),
-    " (Revolutionary W3D v4.0 - The Most Advanced 3D Engine Ever Built)"
-);
-
-/// Get W3D system information
-pub fn get_system_info() -> String {
-    format!(
-        "W3D Revolutionary Engine v{}.{}.{}\n\
-         - PBR Rendering: ✓\n\
-         - Deferred Pipeline: ✓\n\
-         - Compute Shaders: ✓\n\
-         - GPU Culling: ✓\n\
-         - Temporal Effects: ✓\n\
-         - Multi-threading: ✓\n\
-         - SIMD Optimizations: {}\n\
-         - Built with Rust {}\n\
-         - Powered by wgpu",
-        W3D_VERSION_MAJOR,
-        W3D_VERSION_MINOR,
-        W3D_VERSION_PATCH,
-        if cfg!(feature = "simd_optimizations") {
-            "✓"
-        } else {
-            "✗"
-        },
-        "1.70+" // Minimum supported Rust version
-    )
 }
 
 #[cfg(test)]

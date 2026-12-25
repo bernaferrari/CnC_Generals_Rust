@@ -94,13 +94,6 @@ impl DecodedRgbaTexture {
     }
 }
 
-/// Resolved texture entry for a single W3D texture slot.
-pub struct ResolvedFaceTexture<'a> {
-    pub name: &'a str,
-    pub pixels: &'a DecodedRgbaTexture,
-    pub uses_house_color: bool,
-}
-
 /// Metadata stored alongside each cached 2D slice-strip PNG.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct SpriteStripMeta {

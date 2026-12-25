@@ -152,7 +152,6 @@ pub struct TintStatus(u32);
 impl TintStatus {
     pub const NONE: Self = Self(0x00000000);
     pub const DISABLED: Self = Self(0x00000001);
-    pub const IRRADIATED: Self = Self(0x00000002);
     pub const POISONED: Self = Self(0x00000004);
     pub const GAINING_SUBDUAL_DAMAGE: Self = Self(0x00000008);
     pub const FRENZY: Self = Self(0x00000010);
@@ -385,9 +384,6 @@ impl Default for LegacyDrawableLocoInfo {
     }
 }
 
-impl LegacyDrawableLocoInfo {
-}
-
 #[derive(Debug, Clone, Default)]
 struct LegacyAnim2DState {
     current_frame: u16,
@@ -399,27 +395,12 @@ struct LegacyAnim2DState {
     alpha: Real,
 }
 
-impl LegacyAnim2DState {
-}
-
 #[derive(Debug, Clone, Default)]
 struct LegacyDrawableIcon {
     icon_index_name: String,
     keep_till_frame: u32,
     icon_template_name: String,
     icon_state: LegacyAnim2DState,
-}
-
-/// Complete original unbound creation callbacks, then bind receiving Object identity.
-pub fn create_native_draw_module_for_owner(
-    module: &mut dyn Module,
-    owner_id: ObjectID,
-    indicator_rgb: [u8; 3],
-    landing_sound: Option<&str>,
-    powerslide_sound: Option<&str>,
-) {
-    create_native_draw_module_unbound(module, landing_sound, powerslide_sound);
-    bind_native_draw_module_owner(module, owner_id, indicator_rgb);
 }
 
 /// Original Drawable constructor callbacks execute before Object association.
@@ -575,64 +556,6 @@ where
     });
 }
 
-fn with_debris_draw_interface_mut<F>(module: &mut dyn Module, func: F)
-where
-    F: FnOnce(&mut dyn DebrisDrawInterface),
-{
-    with_draw_module_mut(module, |draw| {
-        if let Some(interface) = draw.get_debris_draw_interface_mut() {
-            func(interface);
-        }
-    });
-}
-
-/// Animation names applied by OCL `doStuffToObj` via `DebrisDrawInterface::setAnimNames`.
-#[derive(Clone, Copy, Debug)]
-pub struct DebrisDrawAnims<'a> {
-    pub initial: &'a str,
-    pub flying: &'a str,
-    pub final_anim: &'a str,
-    pub final_fx: Option<&'a FXList>,
-}
-
-fn packed_color_from_i32(value: i32) -> Color {
-    let packed = value as u32;
-    Color::new(
-        (packed & 0xFF) as u8,
-        ((packed >> 8) & 0xFF) as u8,
-        ((packed >> 16) & 0xFF) as u8,
-        ((packed >> 24) & 0xFF) as u8,
-    )
-}
-
-fn shadow_type_from_bits(bits: u32) -> ShadowType {
-    if bits == 0 {
-        ShadowType::None
-    } else if (bits & SHADOW_VOLUME) != 0 {
-        ShadowType::Volume
-    } else if (bits & SHADOW_DECAL) != 0 {
-        ShadowType::Decal
-    } else {
-        // Projection / alpha / additive still request a shadow; Decal is the closest GameLogic type.
-        ShadowType::Decal
-    }
-}
-
-/// Apply OCL debris model/anim configuration to a drawable.
-///
-/// Mirrors C++ `doStuffToObj` walking `obj->getDrawable()->getDrawModules()` and calling
-/// `getDebrisDrawInterface()->setModelName` / `setAnimNames`. An empty draw-module list is a
-/// no-op, matching C++ iterating a possibly empty NULL-terminated module array.
-pub fn apply_debris_draw(
-    drawable: &mut Drawable,
-    model: &str,
-    color: i32,
-    shadow: u32,
-    anims: Option<DebrisDrawAnims<'_>>,
-) -> usize {
-    drawable.apply_debris_draw(model, color, shadow, anims)
-}
-
 const AC_LOOP: u32 = 0x00000001;
 const VERY_TRANSPARENT_MATERIAL_PASS_OPACITY: Real = 0.001;
 const MATERIAL_PASS_OPACITY_FADE_SCALAR: Real = 0.8;
@@ -689,22 +612,6 @@ impl DrawableModuleHandle {
         })
     }
 
-    pub fn with_debris_draw_interface<F, R>(&self, func: F) -> Option<R>
-    where
-        F: FnOnce(&mut dyn DebrisDrawInterface) -> R,
-    {
-        self.entry.with_module(|module| {
-            let mut result = None;
-            let mut func = Some(func);
-            with_debris_draw_interface_mut(module, |draw| {
-                if let Some(func) = func.take() {
-                    result = Some(func(draw));
-                }
-            });
-            result
-        })
-    }
-
     pub fn module_name_key(&self) -> NameKeyType {
         self.entry
             .with_module(|module| module.get_module_name_key())
@@ -715,10 +622,6 @@ impl DrawableModuleHandle {
             .with_module(|module| module.get_module_tag_name_key())
     }
 
-    pub fn module_data_arc(&self) -> ModuleDataHandle {
-        self.entry.data().clone()
-    }
-
     pub fn with_module_downcast<T: 'static, F, R>(&self, func: F) -> Option<R>
     where
         F: FnOnce(&mut T) -> R,
@@ -727,7 +630,6 @@ impl DrawableModuleHandle {
             .with_module(|module| (module as &mut dyn Any).downcast_mut::<T>().map(func))
     }
 }
-
 
 fn normalize_drawable_id(id: DrawableID) -> DrawableID {
     if id == 0 { 1 } else { id }
@@ -749,77 +651,6 @@ fn allocate_local_drawable_id(counter: &std::sync::atomic::AtomicU32) -> Drawabl
         {
             return current;
         }
-    }
-}
-
-
-
-
-
-
-fn color_from_argb_u32(packed: u32) -> Color {
-    Color::new(
-        (packed & 0xFF) as u8,
-        ((packed >> 8) & 0xFF) as u8,
-        ((packed >> 16) & 0xFF) as u8,
-        ((packed >> 24) & 0xFF) as u8,
-    )
-}
-
-fn terrain_decal_type_to_u32(decal: TerrainDecalType) -> u32 {
-    match decal {
-        TerrainDecalType::Demoralized => 0,
-        TerrainDecalType::Horde => 1,
-        TerrainDecalType::HordeWithNationalismUpgrade => 2,
-        TerrainDecalType::HordeVehicle => 3,
-        TerrainDecalType::HordeWithNationalismUpgradeVehicle => 4,
-        TerrainDecalType::Crate => 5,
-        TerrainDecalType::HordeWithFanaticismUpgrade => 6,
-        TerrainDecalType::ChemSuit => 7,
-        TerrainDecalType::None => 8,
-        TerrainDecalType::ShadowTexture => 9,
-    }
-}
-
-fn terrain_decal_type_from_u32(value: u32) -> TerrainDecalType {
-    match value {
-        0 => TerrainDecalType::Demoralized,
-        1 => TerrainDecalType::Horde,
-        2 => TerrainDecalType::HordeWithNationalismUpgrade,
-        3 => TerrainDecalType::HordeVehicle,
-        4 => TerrainDecalType::HordeWithNationalismUpgradeVehicle,
-        5 => TerrainDecalType::Crate,
-        6 => TerrainDecalType::HordeWithFanaticismUpgrade,
-        7 => TerrainDecalType::ChemSuit,
-        9 => TerrainDecalType::ShadowTexture,
-        _ => TerrainDecalType::None,
-    }
-}
-
-fn stealth_look_to_u32(look: StealthLookType) -> u32 {
-    // C++ Drawable.h ordering:
-    // 0 None, 1 VisibleFriendly, 2 DisguisedEnemy, 3 VisibleDetected,
-    // 4 VisibleFriendlyDetected, 5 Invisible.
-    match look {
-        StealthLookType::None => 0u32,
-        StealthLookType::VisibleFriendly => 1u32,
-        StealthLookType::DisguisedEnemy
-        | StealthLookType::DisguisedFriendly
-        | StealthLookType::DisguisedNeutral => 2u32,
-        StealthLookType::VisibleDetected => 3u32,
-        StealthLookType::VisibleFriendlyDetected => 4u32,
-        StealthLookType::Invisible => 5u32,
-    }
-}
-
-fn stealth_look_from_u32(value: u32) -> StealthLookType {
-    match value {
-        1 => StealthLookType::VisibleFriendly,
-        2 => StealthLookType::DisguisedEnemy,
-        3 => StealthLookType::VisibleDetected,
-        4 => StealthLookType::VisibleFriendlyDetected,
-        5 => StealthLookType::Invisible,
-        _ => StealthLookType::None,
     }
 }
 

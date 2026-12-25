@@ -129,27 +129,6 @@ impl InGameUI {
         self.radius_cursor.radius = 0.0;
     }
 
-    pub fn is_radius_cursor_active(&self) -> bool {
-        self.radius_cursor.active && !self.cur_radius_decal.is_empty()
-    }
-
-    pub fn get_radius_cursor_type(&self) -> RadiusCursorType {
-        self.radius_cursor.cursor_type
-    }
-
-    pub fn update_radius_cursor(
-        &mut self,
-        mouse_pos: Coord3D,
-        input: &InGameUiInputContext<'_>,
-        ui: &mut crate::message_stream::ReceivingUi<'_>,
-    ) {
-        if !self.radius_cursor.active {
-            return;
-        }
-        self.radius_cursor.position = mouse_pos;
-        self.handle_radius_cursor(input, ui);
-    }
-
     /// C++ `InGameUI::handleRadiusCursor` (InGameUI.cpp:1275-1310).
     pub fn handle_radius_cursor(
         &mut self,

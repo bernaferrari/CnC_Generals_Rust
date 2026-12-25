@@ -105,8 +105,6 @@ pub const MY_INNER_PERIMETER: &str = "[Skirmish]MyInnerPerimeter";
 pub const MY_OUTER_PERIMETER: &str = "[Skirmish]MyOuterPerimeter";
 pub const ENEMY_INNER_PERIMETER: &str = "[Skirmish]EnemyInnerPerimeter";
 pub const ENEMY_OUTER_PERIMETER: &str = "[Skirmish]EnemyOuterPerimeter";
-pub const INNER_PERIMETER: &str = "InnerPerimeter";
-pub const OUTER_PERIMETER: &str = "OuterPerimeter";
 
 /// C++ ScriptEngine::getQualifiedTriggerAreaByName with no current player.
 /// An enemy perimeter with no resolved enemy uses the original -1 fallback.
@@ -228,9 +226,6 @@ impl<A: TriggerArea> TriggerWorld<A> {
     pub fn admit_campaign_context(&mut self, is_challenge: bool) {
         self.campaign_is_challenge = is_challenge;
     }
-    pub fn is_generals_challenge_campaign(&self) -> bool {
-        self.campaign_is_challenge
-    }
 
     /// Install map-authored trigger geometry for this world. The caller owns
     /// map-load ordering; no terrain singleton lookup is performed here.
@@ -243,10 +238,6 @@ impl<A: TriggerArea> TriggerWorld<A> {
         }
         self.trigger_grid = TriggerGrid::build(&self.triggers);
         self.geometry_installed = true;
-    }
-
-    pub fn has_authored_trigger_geometry(&self) -> bool {
-        self.geometry_installed
     }
 
     /// Resolve a raw or already-qualified name within this world's geometry.

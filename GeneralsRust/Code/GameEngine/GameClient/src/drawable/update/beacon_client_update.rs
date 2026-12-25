@@ -15,7 +15,6 @@ use game_engine::common::thing::module::{
 };
 use std::sync::Arc;
 
-
 pub struct BeaconClientUpdateModule {
     module_name_key: NameKeyType,
     module_data: ModuleDataHandle,
@@ -57,7 +56,6 @@ impl BeaconClientUpdateModule {
             last_radar_pulse: logic_frame,
         }
     }
-
 
     pub fn hide_beacon(&mut self) {
         let Some(object) = TheGameLogic::find_object_by_id(self.owner_id) else {

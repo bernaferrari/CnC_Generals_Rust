@@ -70,16 +70,6 @@ pub fn init_terrain_visual() -> TerrainResult<()> {
     Ok(())
 }
 
-/// C++ `GameClient::~GameClient` deletes `TheTerrainVisual` after Drawables.
-/// Called only by the published owner during GameClient teardown.
-/// Compatibility export for older direct `THE_TERRAIN_VISUAL.lock()` call sites.
-/// Prefer [`with_terrain_visual_mut`].
-#[deprecated(note = "use with_terrain_visual_mut / GameClient.terrain_visual_gpu")]
-pub fn the_terrain_visual_published(
-) -> Option<std::sync::Arc<parking_lot::Mutex<Option<TerrainVisualImpl>>>> {
-    published_terrain_visual()
-}
-
 /// Bind C++ `TheTerrainVisual::setRawMapHeight` / `staticLightingChanged` to
 /// the live GameClient visual. Safe to call more than once.
 pub fn init_terrain_visual_hooks() {

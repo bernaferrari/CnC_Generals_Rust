@@ -149,7 +149,6 @@ impl MaterialTextureBinding {
 /// Material pass class - defines a rendering pass
 const MAX_TEXTURE_STAGES: usize = 8;
 
-
 #[derive(Debug, Clone)]
 pub struct MaterialPassClass {
     pub vertex_material: Option<Arc<VertexMaterialClass>>,
@@ -193,12 +192,6 @@ impl MaterialPassClass {
         }
     }
 
-    pub fn add_texture_binding(&mut self, binding: MaterialTextureBinding) {
-        self.texture_bindings
-            .retain(|existing| existing.stage != binding.stage);
-        self.texture_bindings.push(binding);
-    }
-
     pub fn get_shader(&self) -> &ShaderClass {
         &self.shader
     }
@@ -210,10 +203,6 @@ impl MaterialPassClass {
 
     pub fn get_vertex_material(&self) -> Option<&VertexMaterialClass> {
         self.vertex_material.as_ref().map(|arc| arc.as_ref())
-    }
-
-    pub fn get_textures(&self) -> &[Option<Arc<TextureClass>>] {
-        &self.textures
     }
 
     pub fn set_texture(&mut self, stage: usize, texture: Arc<TextureClass>) {
@@ -239,10 +228,6 @@ impl MaterialPassClass {
             .unwrap_or(stage as u8)
     }
 
-    pub fn set_cull_volume(&mut self, volume: Option<OBBoxClass>) {
-        self.cull_volume = volume;
-    }
-
     pub fn cull_volume(&self) -> Option<&OBBoxClass> {
         self.cull_volume.as_ref()
     }
@@ -257,10 +242,6 @@ impl MaterialPassClass {
 
     pub fn enable_per_polygon_culling(r3d: &crate::process_state::Renderer3dState, onoff: bool) {
         r3d.enable_per_polygon_culling.store(onoff, Ordering::Relaxed);
-    }
-
-    pub fn is_per_polygon_culling_enabled(r3d: &crate::process_state::Renderer3dState) -> bool {
-        r3d.enable_per_polygon_culling.load(Ordering::Relaxed)
     }
 
     /// Get the pass index for multi-pass rendering
@@ -299,22 +280,6 @@ impl MaterialPassClass {
         }
     }
 
-    /// Set mapper float argument
-    pub fn set_mapper_float_arg(&mut self, index: usize, value: f32) {
-        if index < 4 {
-            self.mapper_float_args[index] = value;
-        }
-    }
-
-    /// Get mapper float argument
-    pub fn get_mapper_float_arg(&self, index: usize) -> f32 {
-        if index < 4 {
-            self.mapper_float_args[index]
-        } else {
-            0.0
-        }
-    }
-
     pub fn set_mapper_float_args(&mut self, args: [f32; 4]) {
         self.mapper_float_args = args;
     }
@@ -323,12 +288,6 @@ impl MaterialPassClass {
         self.mapper_float_args
     }
 
-    /// Apply shadow-specific overrides for this pass (C++ parity)
-    pub fn apply_shadow_settings(&self) -> crate::core::error::Result<()> {
-        // In DX8 this would tweak render states; with WGPU those are in pipeline defs.
-        // Keep as no-op for now to satisfy call sites while we complete pipeline mapping.
-        Ok(())
-    }
 }
 
 /// Material pass structure (equivalent to MaterialPass in C++)
@@ -383,10 +342,6 @@ impl MaterialPass {
         self.vertex_material.as_ref().map(|arc| arc.as_ref())
     }
 
-    pub fn get_textures(&self) -> &[Option<Arc<TextureClass>>] {
-        &self.textures
-    }
-
     pub fn set_texture(&mut self, stage: usize, texture: Arc<TextureClass>) {
         if stage < self.textures.len() {
             self.textures[stage] = Some(texture);
@@ -414,141 +369,24 @@ impl MaterialManager {
         }
     }
 
-    /// Set the current material pass
-    pub fn set_material_pass(&mut self, pass: MaterialPass) {
-        self.current_pass = Some(pass);
-    }
-
-    /// Get the current material pass
-    pub fn get_current_pass(&self) -> Option<&MaterialPass> {
-        self.current_pass.as_ref()
-    }
-
-    /// Push current material onto stack
-    pub fn push_material(&mut self) {
-        if let Some(ref pass) = self.current_pass {
-            self.material_stack.push(pass.clone());
-        }
-    }
-
-    /// Pop material from stack
-    pub fn pop_material(&mut self) {
-        if let Some(pass) = self.material_stack.pop() {
-            self.current_pass = Some(pass);
-        }
-    }
-
     /// Reset material state
     pub fn reset(&mut self) {
         self.current_pass = None;
         self.material_stack.clear();
     }
 
-    /// Check if materials are compatible for batching
-    pub fn are_materials_compatible(&self, other: &MaterialPass) -> bool {
-        if let Some(ref current) = self.current_pass {
-            // Check shader compatibility
-            if current.shader.get_bits() != other.shader.get_bits() {
-                return false;
-            }
-
-            // Check vertex material compatibility
-            match (&current.vertex_material, &other.vertex_material) {
-                (Some(curr_mat), Some(other_mat)) => {
-                    if curr_mat.get_sort_level() != other_mat.get_sort_level() {
-                        return false;
-                    }
-                }
-                (None, None) => {}
-                _ => return false,
-            }
-
-            // Check texture compatibility
-            for (curr_tex, other_tex) in current.textures.iter().zip(other.textures.iter()) {
-                match (curr_tex, other_tex) {
-                    (Some(curr_tex), Some(other_tex)) => {
-                        if curr_tex.get_sort_level() != other_tex.get_sort_level() {
-                            return false;
-                        }
-                    }
-                    (None, None) => {}
-                    _ => return false,
-                }
-            }
-
-            true
-        } else {
-            true // No current material, so compatible
-        }
-    }
 }
 
 /// Material factory for creating materials from W3D data
 pub struct MaterialFactory;
 
 impl MaterialFactory {
-    /// Create vertex material from W3D data
-    pub fn create_vertex_material_from_w3d(
-        w3d_material: &ww3d_core::W3dVertexMaterialStruct,
-    ) -> VertexMaterialClass {
-        VertexMaterialClass {
-            name: "UnnamedVertexMaterial".to_string(),
-            ambient: Vec3::new(
-                w3d_material.ambient.r as f32 / 255.0,
-                w3d_material.ambient.g as f32 / 255.0,
-                w3d_material.ambient.b as f32 / 255.0,
-            ),
-            diffuse: Vec3::new(
-                w3d_material.diffuse.r as f32 / 255.0,
-                w3d_material.diffuse.g as f32 / 255.0,
-                w3d_material.diffuse.b as f32 / 255.0,
-            ),
-            specular: Vec3::new(
-                w3d_material.specular.r as f32 / 255.0,
-                w3d_material.specular.g as f32 / 255.0,
-                w3d_material.specular.b as f32 / 255.0,
-            ),
-            emissive: Vec3::new(
-                w3d_material.emissive.r as f32 / 255.0,
-                w3d_material.emissive.g as f32 / 255.0,
-                w3d_material.emissive.b as f32 / 255.0,
-            ),
-            shininess: w3d_material.shininess,
-            opacity: w3d_material.opacity,
-            translucency: w3d_material.translucency,
-            // C++ Load_W3D defaults (vermaterial.cpp:42-45); pass builders
-            // apply the Configure_Material per-pass overrides.
-            use_lighting: false,
-            ambient_color_source: ColorSourceType::Material,
-            diffuse_color_source: ColorSourceType::Material,
-            emissive_color_source: ColorSourceType::Material,
-        }
-    }
 
     /// Create shader from W3D data
     pub fn create_shader_from_w3d(w3d_shader: &ww3d_core::W3dShaderStruct) -> ShaderClass {
         ShaderClass::from_w3d_shader(w3d_shader)
     }
 
-    /// Create material pass from W3D material info
-    pub fn create_material_pass_from_w3d(
-        vertex_material: Option<Arc<VertexMaterialClass>>,
-        shader: ShaderClass,
-        textures: Vec<Arc<TextureClass>>,
-    ) -> MaterialPass {
-        let mut material_pass = MaterialPass::new();
-        material_pass.vertex_material = vertex_material;
-        material_pass.shader = shader;
-
-        // Assign textures to stages
-        for (i, texture) in textures.into_iter().enumerate() {
-            if i < material_pass.textures.len() {
-                material_pass.textures[i] = Some(texture);
-            }
-        }
-
-        material_pass
-    }
 }
 
 /// Texture stage classification used to translate legacy pipeline state
@@ -719,58 +557,3 @@ impl TextureStageSettings {
     }
 }
 
-/// Material state tracker for render state management
-#[derive(Debug, Clone)]
-pub struct MaterialState {
-    pub depth_test: bool,
-    pub depth_write: bool,
-    pub alpha_blend: bool,
-    pub src_blend: u32,
-    pub dst_blend: u32,
-    pub cull_mode: u32,
-    pub alpha_test: bool,
-    pub alpha_test_value: f32,
-}
-
-impl MaterialState {
-    /// Create default material state
-    pub fn new() -> Self {
-        Self {
-            depth_test: true,
-            depth_write: true,
-            alpha_blend: false,
-            src_blend: 2, // ONE
-            dst_blend: 1, // ZERO
-            cull_mode: 1, // CCW
-            alpha_test: false,
-            alpha_test_value: 0.0,
-        }
-    }
-
-    /// Apply material state to rendering
-    pub fn apply(&self) {
-        // This would set the actual render state
-        // In WGPU, this is handled by the pipeline and bind groups
-        println!(
-            "Applying material state: depth_test={}, alpha_blend={}",
-            self.depth_test, self.alpha_blend
-        );
-    }
-
-    /// Check if states are compatible for batching
-    pub fn is_compatible(&self, other: &MaterialState) -> bool {
-        self.depth_test == other.depth_test
-            && self.depth_write == other.depth_write
-            && self.alpha_blend == other.alpha_blend
-            && self.src_blend == other.src_blend
-            && self.dst_blend == other.dst_blend
-            && self.cull_mode == other.cull_mode
-    }
-}
-
-/// Default implementation
-impl Default for MaterialState {
-    fn default() -> Self {
-        Self::new()
-    }
-}

@@ -43,13 +43,3 @@ pub trait DestroyModule: Send + Sync + Debug {
     fn get_destroy_interface_mut(&mut self) -> Option<&mut dyn DestroyModuleInterface>;
 }
 
-/// Represents the result of a destroy operation
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum DestroyResult {
-    /// Object successfully destroyed
-    Success,
-    /// Object destruction failed
-    Failed,
-    /// Object destruction deferred
-    Deferred,
-}

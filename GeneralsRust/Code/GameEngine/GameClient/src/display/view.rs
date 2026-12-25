@@ -33,7 +33,6 @@ mod camera_script;
 mod camera_math;
 #[cfg(test)]
 mod tests;
-pub use command_markers::draw_live_command_markers;
 use camera_math::{ease_ratios, frames_to_ms, ms_to_frames, normalize_angle, travel_camera_angle};
 use command_markers::draw_move_hint_and_locater_models_with_owner;
 
@@ -64,7 +63,6 @@ const MAX_GROUND_LEVEL: f32 = 120.0;
 const TERRAIN_SAMPLE_SIZE: f32 = 40.0;
 const SCROLL_RESOLUTION: f32 = 250.0;
 const PATHFIND_CELL_SIZE_F: f32 = 10.0;
-const MAX_REQUEST_CACHE_SIZE: usize = 50;
 const DEFAULT_CAMERA_HEIGHT: f32 = 200.0;
 const DEFAULT_CAMERA_PITCH_DEG: f32 = 37.5;
 pub const LETTER_BOX_FADE_TIME_MS: f32 = 1000.0;
@@ -287,23 +285,6 @@ fn named_object_transform(object_name: &str, bone_name: &str) -> Option<(Vec3, V
         }
     }
     Some((eye, target))
-}
-
-/// Basic 2D point
-#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
-pub struct Point2 {
-    pub x: f32,
-    pub y: f32,
-}
-
-impl Point2 {
-    pub fn new(x: f32, y: f32) -> Self {
-        Self { x, y }
-    }
-
-    pub fn zero() -> Self {
-        Self { x: 0.0, y: 0.0 }
-    }
 }
 
 /// C++ `View` stores and passes `Coord3D` (`BaseType.h`).
@@ -1007,13 +988,6 @@ impl View {
         self.cancel_scripted_camera_from_player_scroll();
     }
 
-    /// Stamp C++ `W3DView::m_scrollAmount` without moving leftover pose.
-    /// Live pan (`camera_scroll_world_delta`) writes the same-frame screen
-    /// delta so `filter_composite` can feed `ScreenMotionBlurFilter`.
-    pub fn record_scroll_amount(&mut self, delta: Vector2) {
-        self.scroll_amount = delta;
-    }
-
     pub fn scroll_amount(&self) -> Vector2 {
         self.scroll_amount
     }
@@ -1393,11 +1367,6 @@ impl View {
     }
     pub fn is_mouse_locked(&self) -> bool {
         self.mouse_locked
-    }
-
-    // Height adjustment
-    pub fn set_ok_to_adjust_height(&mut self, ok: bool) {
-        self.ok_to_adjust_height = ok;
     }
 
     /// Get the actual 3D camera position in world space.
@@ -1982,14 +1951,6 @@ impl View {
         }
     }
 
-    /// Check if point is within view frustum (simplified)
-    pub fn is_point_in_frustum(&self, point: &Point3) -> bool {
-        matches!(
-            self.world_to_screen_tri_return(point).0,
-            WorldToScreenReturn::InsideFrustum
-        )
-    }
-
     /// Calculate distance from camera to point
     pub fn distance_to_point(&self, point: &Point3) -> f32 {
         let camera_pos = self.get_3d_camera_position();
@@ -2000,14 +1961,8 @@ impl View {
     pub fn terrain_height_under_camera(&self) -> f32 {
         self.terrain_height_under_camera
     }
-    pub fn set_terrain_height_under_camera(&mut self, height: f32) {
-        self.terrain_height_under_camera = height;
-    }
     pub fn current_height_above_ground(&self) -> f32 {
         self.current_height_above_ground
-    }
-    pub fn set_current_height_above_ground(&mut self, height: f32) {
-        self.current_height_above_ground = height;
     }
 
     /// Update the view state (called once per frame)
@@ -2170,9 +2125,6 @@ impl Default for View {
         Self::new()
     }
 }
-
-
-
 
 /// Trait for objects that can be rendered by the Display system
 /// This allows the concrete View struct to work with the Display's generic view management

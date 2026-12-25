@@ -1733,8 +1733,6 @@ fn run_map_world_skirmish(
     let retail_gather_ok = gathered && retail_supply_target && carried_income > 0;
     log::debug!("retail supply collector {gatherer:?} deposited {carried_income} in cash");
 
-
-
     Ok(VerticalSliceOutcome {
         frames_advanced,
         moved_units,

@@ -472,22 +472,6 @@ impl ThingTemplate {
         result
     }
 
-    /// C++ `getReskinFieldParse()`: Draw, Geometry*, Fence*, MaxSimultaneous*.
-    pub fn parse_reskin_fields_from_ini(
-        &mut self,
-        properties: &std::collections::HashMap<String, String>,
-    ) -> Result<(), String> {
-        self.parse_reskin_fields_for_load(properties, crate::common::ini::INILoadType::Overwrite)
-    }
-
-    pub(in super::super) fn parse_reskin_fields_for_load(
-        &mut self,
-        properties: &HashMap<String, String>,
-        load_type: crate::common::ini::INILoadType,
-    ) -> Result<(), String> {
-        self.parse_reskin_fields_for_load_with_factory(properties, load_type, None)
-    }
-
     pub(in super::super) fn parse_reskin_fields_for_load_with_factory(
         &mut self,
         properties: &HashMap<String, String>,

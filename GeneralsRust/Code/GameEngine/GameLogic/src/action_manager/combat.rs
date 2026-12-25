@@ -33,31 +33,4 @@ impl TheActionManager {
         ATTACKRESULT_NOT_POSSIBLE
     }
 
-    pub(crate) fn get_can_attack_object_with_world(
-        _obj: &Object,
-        _object_to_attack: &Object,
-        _command_source: CommandSourceType,
-        _attack_type: AbleToAttackType,
-        _world: &dyn crate::modules::ai_world::AiWorld,
-    ) -> Result<CanAttackResult, String> {
-        Ok(ATTACKRESULT_NOT_POSSIBLE)
-    }
-
-    pub(super) fn get_can_attack_object_inner(
-        obj: &Object,
-        object_to_attack: &Object,
-        _command_source: CommandSourceType,
-        _attack_type: AbleToAttackType,
-        _world: Option<&dyn crate::modules::ai_world::AiWorld>,
-        ability: impl FnOnce() -> Result<bool, String>,
-    ) -> Result<CanAttackResult, String> {
-        if obj.is_effectively_dead()
-            || object_to_attack.is_effectively_dead()
-            || obj.get_id() == object_to_attack.get_id()
-        {
-            return Ok(ATTACKRESULT_NOT_POSSIBLE);
-        }
-        let _ = ability()?;
-        Ok(ATTACKRESULT_NOT_POSSIBLE)
-    }
 }

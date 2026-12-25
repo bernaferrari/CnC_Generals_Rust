@@ -30,14 +30,8 @@ impl NetworkBridgeHandle {
         None
     }
 
-    pub fn uninstall_hooks(_runtime: &mut crate::gui::load_screen::LoadScreenRuntime) {}
-
     pub fn new() -> Option<Self> {
         None
-    }
-
-    pub fn has_peer_subscriptions(&self) -> bool {
-        false
     }
 
     pub fn poll(&self) {}

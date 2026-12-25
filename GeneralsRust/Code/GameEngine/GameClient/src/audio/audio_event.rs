@@ -146,15 +146,6 @@ impl AudioEvent {
         }
     }
 
-    /// Create an event attached to a drawable.
-    pub fn with_drawable(name: impl Into<String>, drawable_id: u32) -> Self {
-        Self {
-            event_name: name.into(),
-            drawable_id: Some(drawable_id),
-            ..Default::default()
-        }
-    }
-
     // ---- Setters (fluent API) ----
 
     pub fn set_event_name(&mut self, name: impl Into<String>) {

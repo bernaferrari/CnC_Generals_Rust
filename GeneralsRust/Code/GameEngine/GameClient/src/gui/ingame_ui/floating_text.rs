@@ -37,38 +37,6 @@ impl InGameUI {
         alpha as u8
     }
 
-    pub fn add_floating_text(&mut self, text: String, position: Coord3D, color: (u8, u8, u8)) {
-        // C++: gated on TheGameLogic->getDrawIconUI() (InGameUI.cpp:4957).
-        if !TheGameLogic::get_draw_icon_ui() {
-            return;
-        }
-        let timeout = if self.floating_text_timeout_frames == 0 {
-            DEFAULT_FLOATING_TEXT_TIMEOUT
-        } else {
-            self.floating_text_timeout_frames
-        };
-        // C++ `m_floatingTextList.push_front` (InGameUI.cpp:4974) — the list
-        // is unbounded; entries expire only by their own timeout/fade.
-        self.floating_texts.insert(
-            0,
-            FloatingTextData {
-                text,
-                position,
-                color,
-                creation_frame: self.current_frame,
-                timeout,
-                move_up_speed: self.floating_text_move_up_speed,
-                frame_count: 0,
-                frame_timeout: self.current_frame + timeout,
-                alpha: 255,
-            },
-        );
-    }
-
-    pub fn clear_floating_texts(&mut self) {
-        self.floating_texts.clear();
-    }
-
     /// Wave 1060: replace floating texts from presentation freeze residual.
     /// Reconstruct rise/fade from spawn so restamps cannot revive expired text.
     pub fn replace_floating_texts_from_presentation(

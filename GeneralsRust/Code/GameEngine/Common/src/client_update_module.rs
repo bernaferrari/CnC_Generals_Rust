@@ -8,6 +8,3 @@ pub trait ClientUpdateModuleData: ModuleData {}
 
 impl<T: ModuleData + ?Sized> ClientUpdateModuleData for T {}
 
-pub trait ClientUpdateModule: DrawableModuleTrait {
-    fn client_update(&mut self);
-}

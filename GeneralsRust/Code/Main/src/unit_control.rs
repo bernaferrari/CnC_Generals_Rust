@@ -903,11 +903,6 @@ impl UnitControlSystem {
         self.control_groups.get(&group_num)
     }
 
-    /// Get all active control groups
-    pub fn get_all_control_groups(&self) -> &HashMap<u8, ControlGroup> {
-        &self.control_groups
-    }
-
     /// Check if a unit belongs to any control group
     pub fn get_unit_control_groups(&self, object_id: ObjectId) -> Vec<u8> {
         let mut groups = Vec::new();
@@ -1113,40 +1108,6 @@ impl UnitControlSystem {
                 command.command_id,
                 command.selected_units.len()
             );
-        }
-    }
-
-    /// Create a build command
-    pub fn create_build_command(&mut self, template_name: String, location: Vec3) -> GameCommand {
-        GameCommand {
-            command_type: CommandType::Build {
-                template_name,
-                location,
-            },
-            player_id: self.player_id,
-            command_id: self.get_next_command_id(),
-            timestamp: crate::platform::wall_time_now(),
-            selected_units: self.selected_objects.clone(),
-            modifier_keys: ModifierKeys::default(),
-        }
-    }
-
-    /// Create a queue unit production command
-    pub fn create_queue_unit_command(
-        &mut self,
-        template_name: String,
-        quantity: u32,
-    ) -> GameCommand {
-        GameCommand {
-            command_type: CommandType::QueueUnitCreate {
-                template_name,
-                quantity,
-            },
-            player_id: self.player_id,
-            command_id: self.get_next_command_id(),
-            timestamp: crate::platform::wall_time_now(),
-            selected_units: self.selected_objects.clone(),
-            modifier_keys: ModifierKeys::default(),
         }
     }
 

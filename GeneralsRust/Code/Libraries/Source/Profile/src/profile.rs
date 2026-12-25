@@ -10,10 +10,6 @@ use std::{
     ptr,
 };
 
-
-/// Constants for profile
-pub const DEFAULT_VALUE: u32 = 0;
-
 /// Profile structure
 #[derive(Debug, Clone, Default)]
 pub struct Profile {
@@ -29,17 +25,6 @@ impl Profile {
         }
     }
 }
-
-/// Enumeration for profile types
-#[repr(u32)]
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum ProfileType {
-    /// Default type
-    Default = 0,
-    /// Custom type
-    Custom = 1,
-}
-
 
 #[cfg(test)]
 mod tests {

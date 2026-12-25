@@ -156,14 +156,6 @@ impl Drop for ApplicationRunState {
     }
 }
 
-pub async fn run_cnc_game(
-    event_loop: EventLoop<()>,
-    window_attributes: WindowAttributes,
-    cmd_args: Arc<CommandLineArgs>,
-) -> Result<()> {
-    run_cnc_game_with_archive_images(event_loop, window_attributes, cmd_args, Vec::new()).await
-}
-
 pub async fn run_cnc_game_with_archive_images(
     event_loop: EventLoop<()>,
     window_attributes: WindowAttributes,
@@ -217,7 +209,6 @@ pub async fn run_cnc_game_with_archive_images(
     }
     let mut runtime_window_minimized = false;
     let mut next_headless_present_at = Instant::now();
-
 
     // Winit's callback cannot return the application's error. Keep only the
     // terminal outcome here, stop dispatch immediately on failure, then return

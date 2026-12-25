@@ -70,12 +70,6 @@ impl FormationTemplate {
             min_units,
         }
     }
-    pub fn create_line_formation(unit_count: usize, _spacing: Real) -> Self { Self::empty("Line", FormationType::Line, unit_count, 2) }
-    pub fn create_column_formation(unit_count: usize, _spacing: Real) -> Self { Self::empty("Column", FormationType::Column, unit_count, 2) }
-    pub fn create_box_formation(width: usize, height: usize, _spacing: Real) -> Self { Self::empty("Box", FormationType::Box, width * height, 4) }
-    pub fn create_wedge_formation(unit_count: usize, _spacing: Real) -> Self { Self::empty("Wedge", FormationType::Wedge, unit_count, 3) }
-    pub fn create_circle_formation(unit_count: usize, _radius: Real) -> Self { Self::empty("Circle", FormationType::Circle, unit_count, 3) }
-    pub fn scale_for_unit_count(&self, _unit_count: usize) -> FormationTemplate { self.clone() }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -118,25 +112,13 @@ impl Formation {
             owner_player: owner,
         }
     }
-    pub fn assign_positions(&mut self, _object_lookup: &dyn FormationObjectLookup) {}
     pub fn update_center(&mut self, _object_lookup: &dyn FormationObjectLookup) {}
     pub fn set_movement_target(&mut self, target: Coord3D) {
         self.movement_target = Some(target);
         self.state = FormationState::Moving;
     }
-    pub fn has_reached_target(&self) -> bool { true }
     pub fn remove_object(&mut self, _object_id: ObjectID) -> bool { false }
     pub fn add_object(&mut self, _object_id: ObjectID) -> bool { false }
-    pub fn is_viable(&self) -> bool { false }
-}
-
-#[derive(Debug, Clone)]
-pub struct FormationMovementOrder {
-    pub object_id: ObjectID,
-    pub target_position: Coord3D,
-    pub target_facing: Real,
-    pub priority: u32,
-    pub formation_speed: Real,
 }
 
 pub trait FormationObjectLookup: Send + Sync {
@@ -154,7 +136,6 @@ impl FormationManager {
     pub fn set_object_lookup(&mut self, _lookup: Arc<RwLock<dyn FormationObjectLookup>>) {}
     pub fn create_formation(&mut self, _template_name: &str, _objects: Vec<ObjectID>, _owner: Int) -> Option<UnsignedInt> { None }
     pub fn update(&mut self, _frame: UnsignedInt) {}
-    pub fn get_formation_mut(&mut self, _formation_id: UnsignedInt) -> Option<&mut Formation> { None }
     pub fn register_template(&mut self, _name: AsciiString, _template: FormationTemplate) {}
     pub fn get_template_names(&self) -> Vec<&str> { Vec::new() }
 }

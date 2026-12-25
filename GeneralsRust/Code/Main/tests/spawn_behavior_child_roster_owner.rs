@@ -3,7 +3,6 @@ use generals_main::save_load::SnapshotBuilder;
 use generals_main::save_load::snapshot::WorldSnapshot;
 use glam::Vec3;
 
-
 fn world(child_template: &str) -> GameLogic {
     let mut world = GameLogic::new();
     world
@@ -23,7 +22,6 @@ fn advance_spawn_updates(world: &mut GameLogic) {
         world.update();
     }
 }
-
 
 fn roster(world: &GameLogic, producer: ObjectId) -> Vec<u32> {
     SnapshotBuilder::new().create_world_snapshot(world)
@@ -395,7 +393,6 @@ fn no_spawner_world() -> GameLogic {
     world
 }
 
-
 #[test]
 fn snapshot_without_spawners_restores_an_empty_roster() {
     let source = no_spawner_world();
@@ -449,7 +446,6 @@ fn missing_spawner_roster_fails_before_replacing_live_objects() {
         "preflight must fail before replacing receiving children"
     );
 }
-
 
 #[test]
 fn hive_body_without_spawn_behavior_forwards_to_closest_contained_rider() {

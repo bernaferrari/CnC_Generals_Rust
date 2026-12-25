@@ -20,25 +20,6 @@ impl HAnimManager {
         self.animations.insert(anim.get_name().to_string(), anim);
     }
 
-    /// Retrieve an animation by name, cloning the shared reference.
-    pub fn get_anim(&self, name: &str) -> Option<Arc<HAnimClass>> {
-        self.animations.get(name).cloned()
-    }
-
-    /// Peek an animation without cloning the underlying data.
-    pub fn peek_anim(&self, name: &str) -> Option<&Arc<HAnimClass>> {
-        self.animations.get(name)
-    }
-
-    /// Remove all animations from the manager.
-    pub fn free_all_anims(&mut self) {
-        self.animations.clear();
-    }
-
-    pub fn remove_anim(&mut self, name: &str) {
-        self.animations.remove(name);
-    }
-
     pub fn contains(&self, name: &str) -> bool {
         self.animations.contains_key(name)
     }
@@ -51,17 +32,8 @@ impl HAnimManager {
         self.animations.is_empty()
     }
 
-    /// Register a missing animation so repeated lookups can be short-circuited.
-    pub fn register_missing(&mut self, name: &str) {
-        self.missing.insert(name.to_string());
-    }
-
     pub fn is_missing(&self, name: &str) -> bool {
         self.missing.contains(name)
-    }
-
-    pub fn reset_missing(&mut self) {
-        self.missing.clear();
     }
 
     /// Iterate over loaded animation names.

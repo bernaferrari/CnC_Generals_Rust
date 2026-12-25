@@ -443,11 +443,6 @@ impl Shell {
         self.animate_window_manager.reverse_animate_window();
     }
 
-    /// Check if animations are reversed
-    pub fn is_anim_reversed(&self) -> bool {
-        self.animate_window_manager.is_reversed()
-    }
-
     /// Load a menu scheme
     pub fn load_scheme(&mut self, name: &str) {
         self.scheme_manager.set_shell_menu_scheme(name);
@@ -456,10 +451,6 @@ impl Shell {
     /// Get the shell menu scheme manager
     pub fn shell_menu_scheme_manager(&self) -> &ShellMenuSchemeManager {
         &self.scheme_manager
-    }
-
-    pub fn get_shell_menu_scheme_manager(&mut self) -> &mut ShellMenuSchemeManager {
-        &mut self.scheme_manager
     }
 
     /// Get or create the save/load menu layout
@@ -753,7 +744,6 @@ impl Shell {
         Ok(())
     }
 }
-
 
 impl Shell {
     #[cfg(test)]

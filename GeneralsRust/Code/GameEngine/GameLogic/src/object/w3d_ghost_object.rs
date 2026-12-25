@@ -55,7 +55,6 @@ pub fn register_w3d_ghost_snapshot_capture_source_hook(
     services.set_w3d_ghost_snapshot_capture_source_hook(hook);
 }
 
-
 /// Active non-network W3D ghost scene owner used by the runtime hooks and Main
 /// render ingress. Keeping its scene queue separate from the generic
 /// Snapshotable manager preserves the C++ render payload without downcasts.

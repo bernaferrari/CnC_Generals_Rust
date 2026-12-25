@@ -64,7 +64,4 @@ pub use w3d_model_loader::{
 };
 
 #[cfg(feature = "wgpu-renderer")]
-pub use wgpu_skinned_renderer::{
-    BoneMatricesUniform, SKINNED_MESH_SHADER, SkinnedMeshBuffer, SkinnedMeshRenderer,
-    SkinnedVertex, prepare_model_for_rendering,
-};
+pub use wgpu_skinned_renderer::{BoneMatricesUniform, SkinnedVertex};

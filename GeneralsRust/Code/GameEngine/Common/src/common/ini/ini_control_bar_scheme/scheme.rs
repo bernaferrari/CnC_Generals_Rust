@@ -591,26 +591,6 @@ impl ControlBarScheme {
         )
     }
 
-    /// Get border color as RGBA tuple
-    pub fn get_border_color(&self) -> (f32, f32, f32, f32) {
-        (
-            self.border_color_r,
-            self.border_color_g,
-            self.border_color_b,
-            self.border_color_a,
-        )
-    }
-
-    /// Get highlight color as RGBA tuple
-    pub fn get_highlight_color(&self) -> (f32, f32, f32, f32) {
-        (
-            self.highlight_color_r,
-            self.highlight_color_g,
-            self.highlight_color_b,
-            self.highlight_color_a,
-        )
-    }
-
     /// Set text color from RGBA tuple
     pub fn set_text_color(&mut self, r: f32, g: f32, b: f32, a: f32) {
         self.text_color_r = r;

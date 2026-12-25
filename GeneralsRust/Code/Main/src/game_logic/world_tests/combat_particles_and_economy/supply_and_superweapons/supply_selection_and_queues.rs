@@ -307,7 +307,6 @@ fn authored_number_approach_positions_limits_supply_dock_queue() {
     assert!(queue.index_of(second).is_none());
 }
 
-
 const CENTER_QUEUE_TRUCK: &str = "CenterQueueTruck";
 const CENTER_QUEUE_CENTER: &str = "CenterQueueCenter";
 

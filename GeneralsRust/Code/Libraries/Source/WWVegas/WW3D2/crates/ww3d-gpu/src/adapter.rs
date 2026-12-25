@@ -64,31 +64,6 @@ impl GpuAdapter {
         self.limits.clone()
     }
 
-    /// Check if the adapter is a discrete GPU
-    pub fn is_discrete_gpu(&self) -> bool {
-        matches!(self.info.device_type, DeviceType::DiscreteGpu)
-    }
-
-    /// Check if the adapter is an integrated GPU
-    pub fn is_integrated_gpu(&self) -> bool {
-        matches!(self.info.device_type, DeviceType::IntegratedGpu)
-    }
-
-    /// Check if the adapter is a CPU device
-    pub fn is_cpu(&self) -> bool {
-        matches!(self.info.device_type, DeviceType::Cpu)
-    }
-
-    /// Check if the adapter is a virtual GPU
-    pub fn is_virtual_gpu(&self) -> bool {
-        matches!(self.info.device_type, DeviceType::VirtualGpu)
-    }
-
-    /// Check if the adapter is an other type
-    pub fn is_other(&self) -> bool {
-        matches!(self.info.device_type, DeviceType::Other)
-    }
-
     /// Get adapter name
     pub fn name(&self) -> &str {
         &self.info.name
@@ -99,43 +74,9 @@ impl GpuAdapter {
         self.info.vendor
     }
 
-    /// Get adapter score for automatic selection
-    pub fn selection_score(&self) -> u32 {
-        let mut score = 0;
-
-        // Prefer discrete GPUs
-        if self.is_discrete_gpu() {
-            score += 1000;
-        } else if self.is_integrated_gpu() {
-            score += 100;
-        }
-
-        // Prefer higher memory limits
-        score += (self.limits.max_buffer_size / 1_000_000) as u32;
-
-        // Prefer more features
-        let feature_bits = self.features.bits().0;
-        let feature_count: u32 = feature_bits.iter().map(|bits| bits.count_ones()).sum();
-        score += feature_count * 10;
-
-        score
-    }
-
     /// Check if adapter supports a specific feature
     pub fn supports_feature(&self, feature: wgpu::Features) -> bool {
         self.features.contains(feature)
-    }
-
-    /// Check if adapter supports required limits
-    pub fn supports_limits(&self, required_limits: &wgpu::Limits) -> bool {
-        self.limits.max_texture_dimension_2d >= required_limits.max_texture_dimension_2d
-            && self.limits.max_bind_groups >= required_limits.max_bind_groups
-            && self.limits.max_bindings_per_bind_group
-                >= required_limits.max_bindings_per_bind_group
-            && self.limits.max_uniform_buffer_binding_size
-                >= required_limits.max_uniform_buffer_binding_size
-            && self.limits.max_storage_buffer_binding_size
-                >= required_limits.max_storage_buffer_binding_size
     }
 
     /// Create a device from this adapter
@@ -414,86 +355,6 @@ pub enum ShaderModel {
     Sm50,
     /// Shader Model 6.0
     Sm60,
-}
-
-/// GPU adapter manager for enumeration and selection
-#[derive(Debug)]
-pub struct AdapterManager {
-    adapters: Vec<GpuAdapter>,
-}
-
-impl AdapterManager {
-    /// Create a new adapter manager and enumerate adapters
-    pub async fn new() -> Result<Self, GpuError> {
-        let instance = wgpu::Instance::new(wgpu::InstanceDescriptor { backends: wgpu::Backends::all(), ..wgpu::InstanceDescriptor::new_without_display_handle() });
-
-        let adapters = instance
-            .enumerate_adapters(wgpu::Backends::all())
-            .await
-            .into_iter()
-            .map(GpuAdapter::new)
-            .collect();
-
-        Ok(Self { adapters })
-    }
-
-    /// Get all available adapters
-    pub fn adapters(&self) -> &[GpuAdapter] {
-        &self.adapters
-    }
-
-    /// Find the best adapter for rendering
-    pub fn select_best_adapter(&self) -> Option<&GpuAdapter> {
-        self.adapters
-            .iter()
-            .max_by_key(|adapter| adapter.selection_score())
-    }
-
-    /// Find adapter by name
-    pub fn find_adapter_by_name(&self, name: &str) -> Option<&GpuAdapter> {
-        self.adapters
-            .iter()
-            .find(|adapter| adapter.name().contains(name))
-    }
-
-    /// Find discrete GPU adapters
-    pub fn discrete_gpus(&self) -> Vec<&GpuAdapter> {
-        self.adapters
-            .iter()
-            .filter(|adapter| adapter.is_discrete_gpu())
-            .collect()
-    }
-
-    /// Find integrated GPU adapters
-    pub fn integrated_gpus(&self) -> Vec<&GpuAdapter> {
-        self.adapters
-            .iter()
-            .filter(|adapter| adapter.is_integrated_gpu())
-            .collect()
-    }
-
-    /// Get adapter count
-    pub fn adapter_count(&self) -> usize {
-        self.adapters.len()
-    }
-
-    /// Print adapter information
-    pub fn print_adapter_info(&self) {
-        println!("Available GPU Adapters:");
-        println!("========================");
-
-        for (i, adapter) in self.adapters.iter().enumerate() {
-            println!("Adapter {}: {}", i, adapter);
-            println!("  Vendor: {}", adapter.vendor().name());
-            println!("  Backend: {}", adapter.capabilities().backend);
-            println!("  Score: {}", adapter.selection_score());
-            println!();
-        }
-
-        if let Some(best) = self.select_best_adapter() {
-            println!("Recommended adapter: {}", best);
-        }
-    }
 }
 
 #[cfg(test)]

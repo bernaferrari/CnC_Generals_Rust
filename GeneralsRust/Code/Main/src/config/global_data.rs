@@ -334,23 +334,11 @@ impl GlobalData {
         &self.user_data_path
     }
 
-    /// Get game data path  
-    pub fn get_path_game_data(&self) -> &Path {
-        &self.game_data_path
-    }
-
     /// Set initial file to load (from command line)
     pub fn set_initial_file<S: Into<String>>(&mut self, file: S) {
         self.initial_file = normalize_startup_map_path(file.into());
         self.sync_runtime_view();
         info!("Initial file set to: {}", self.initial_file);
-    }
-
-    /// Set pending startup file and immediately mirror runtime authority.
-    pub fn set_pending_file<S: Into<String>>(&mut self, file: S) {
-        self.pending_file = normalize_startup_map_path(file.into());
-        self.sync_runtime_view();
-        info!("Pending file set to: {}", self.pending_file);
     }
 
     /// Apply quick start behavior (skip intros/shell map).
@@ -392,68 +380,9 @@ impl GlobalData {
         &self.language
     }
 
-    /// Set the currently active mod (matches -mod).
-    pub fn set_active_mod<S: Into<String>>(&mut self, mod_name: S) {
-        let name = mod_name.into();
-        if name.is_empty() {
-            self.active_mod = None;
-        } else {
-            self.active_mod = Some(name);
-        }
-        if let Ok(mut runtime) = runtime_global_data::write_safe() {
-            if let Some(active_mod) = &self.active_mod {
-                runtime.set_override(
-                    "active_mod",
-                    runtime_global_data::GlobalValue::String(active_mod.clone()),
-                );
-            } else {
-                runtime.clear_override("active_mod");
-            }
-        }
-        match &self.active_mod {
-            Some(name) => info!("Mod override enabled: {}", name),
-            None => info!("Mod override cleared"),
-        }
-    }
-
     /// Get the active mod, if any.
     pub fn active_mod(&self) -> Option<&str> {
         self.active_mod.as_deref()
-    }
-
-    /// Get INI parser (read-only)
-    pub fn get_ini_parser(&self) -> &IniParser {
-        &self.ini_parser
-    }
-
-    /// Get INI parser (mutable)
-    pub fn get_ini_parser_mut(&mut self) -> &mut IniParser {
-        &mut self.ini_parser
-    }
-
-    /// Get custom setting value
-    pub fn get_setting(&self, section: &str, key: &str) -> Option<&ConfigValue> {
-        self.ini_parser.get_value(section, key)
-    }
-
-    /// Get string setting with default
-    pub fn get_string_setting(&self, section: &str, key: &str, default: &str) -> String {
-        self.ini_parser.get_string(section, key, Some(default))
-    }
-
-    /// Get integer setting with default
-    pub fn get_int_setting(&self, section: &str, key: &str, default: i32) -> i32 {
-        self.ini_parser.get_int(section, key, default)
-    }
-
-    /// Get float setting with default
-    pub fn get_float_setting(&self, section: &str, key: &str, default: f32) -> f32 {
-        self.ini_parser.get_float(section, key, default)
-    }
-
-    /// Get boolean setting with default
-    pub fn get_bool_setting(&self, section: &str, key: &str, default: bool) -> bool {
-        self.ini_parser.get_bool(section, key, default)
     }
 
     /// Process command line arguments (matches C++ parseCommandLine)
@@ -768,76 +697,6 @@ pub struct GlobalDataStats {
     pub settings_count: usize,
     pub user_data_path: PathBuf,
     pub game_data_path: PathBuf,
-}
-
-/// Configuration system wrapper
-pub struct ConfigurationSystem {
-    global_data: GlobalData,
-}
-
-impl ConfigurationSystem {
-    /// Create new configuration system
-    pub fn new() -> Self {
-        Self {
-            global_data: GlobalData::new(),
-        }
-    }
-
-    /// Initialize with default INI files
-    pub fn initialize(&mut self) -> Result<()> {
-        info!("Initializing configuration system");
-
-        // Load default game configuration
-        self.global_data
-            .load_ini("Data/INI/Default/GameData.ini")
-            .ok();
-        self.global_data.load_ini("Data/INI/GameData.ini").ok();
-
-        #[cfg(any(debug_assertions, feature = "internal"))]
-        {
-            // Load debug configuration in debug builds
-            self.global_data.load_ini("Data/INI/GameDataDebug.ini").ok();
-        }
-
-        // C++ parity: GameEngine.cpp lines 314-530 — XferCRC wraps all INI loading,
-        // accumulating CRC over every line read, then stores in TheWritableGlobalData->m_iniCRC.
-        self.global_data.ini_crc = self.calculate_boot_ini_crc();
-        self.global_data.sync_runtime_view();
-
-        // Validate configuration
-        let issues = self.global_data.validate();
-        if !issues.is_empty() {
-            warn!("Configuration validation issues: {:?}", issues);
-        }
-
-        info!(
-            "Configuration system initialized (CRC: {:08X})",
-            self.global_data.ini_crc
-        );
-        Ok(())
-    }
-
-    /// C++ parity: GameEngine.cpp lines 314-530
-    fn calculate_boot_ini_crc(&self) -> u32 {
-        crate::cnc_game_engine::ini_crc_boot::calculate_game_engine_ini_crc(|path| {
-            crate::cnc_game_engine::CnCGameEngine::read_startup_ini_from_disk(path)
-        })
-    }
-
-    /// Get global data
-    pub fn get_global_data(&self) -> &GlobalData {
-        &self.global_data
-    }
-
-    /// Get mutable global data
-    pub fn get_global_data_mut(&mut self) -> &mut GlobalData {
-        &mut self.global_data
-    }
-
-    /// Process command line arguments
-    pub fn parse_command_line(&mut self, args: &[String]) -> Result<()> {
-        self.global_data.parse_command_line(args)
-    }
 }
 
 #[cfg(test)]

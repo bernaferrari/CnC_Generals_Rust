@@ -250,19 +250,6 @@ impl WW3DAssetManager {
         self.catalog.model_name_for_object(object_name).map(str::to_owned)
     }
 
-    /// Select an exact source-authored model for the supplied C++
-    /// ModelConditionFlags bit bank.  `None` means this Object identity is not
-    /// present in the loaded catalogue; callers may then keep their separately
-    /// authored template model, but must never synthesize a suffix variant.
-    pub fn select_model_for_object_conditions(
-        &self,
-        object_name: &str,
-        condition_bits: u128,
-    ) -> Option<AuthoredConditionModelSelection> {
-        self.resolve_object_definition(object_name, None)
-            .map(|definition| definition.select_primary_model_for_conditions(condition_bits))
-    }
-
     /// Select all exact W3D models contributed by source-authored Draw modules.
     ///
     /// `None` means the Object has no retained selectable Draw state (or is
@@ -411,23 +398,6 @@ impl WW3DAssetManager {
         self.initialized
     }
 
-    /// Get all texture filenames that should be preloaded
-    /// Returns a Vec of unique texture filenames defined in INI object definitions
-    pub fn get_all_texture_filenames(&self) -> Vec<String> {
-        let mut textures = std::collections::HashSet::new();
-
-        // Collect all texture filenames from all object definitions
-        for (_, def) in self.catalog.object_definitions.iter() {
-            if let Some(texture) = def.get_primary_texture() {
-                textures.insert(texture.to_string());
-            }
-        }
-
-        // Convert to Vec and sort for consistent ordering
-        let mut texture_vec: Vec<String> = textures.into_iter().collect();
-        texture_vec.sort();
-        texture_vec
-    }
 }
 
 impl Default for WW3DAssetManager {

@@ -2,7 +2,6 @@
 use serde::{Deserialize, Serialize};
 use game_engine::common::random_value::RandomState;
 
-
 mod phases;
 
 /// C++ TOPPLE_ACCELERATION_FACTOR

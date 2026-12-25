@@ -244,25 +244,6 @@ impl BasicAudioManager {
         handle
     }
 
-    /// Play a 3D positioned sound
-    pub fn play_sound_3d(
-        &mut self,
-        resource_name: &str,
-        position: [f32; 3],
-        volume: f32,
-    ) -> AudioHandle {
-        let handle = self.play_sound(resource_name, volume, false);
-
-        if handle.is_valid() {
-            if let Some(source) = self.playing_sources.get_mut(&handle) {
-                source.position = Some(position);
-                debug!("Playing 3D audio at position: {:?}", position);
-            }
-        }
-
-        handle
-    }
-
     /// Stop a playing sound
     pub fn stop_sound(&mut self, handle: AudioHandle) {
         if let Some(source) = self.playing_sources.get_mut(&handle) {
@@ -376,14 +357,6 @@ impl BasicAudioManager {
         self.state
     }
 
-    /// Get list of currently playing audio resources
-    pub fn get_playing_resources(&self) -> Vec<String> {
-        self.playing_sources
-            .values()
-            .filter(|source| source.state == AudioState::Playing)
-            .map(|source| source.resource_name.clone())
-            .collect()
-    }
 }
 
 impl Default for BasicAudioManager {

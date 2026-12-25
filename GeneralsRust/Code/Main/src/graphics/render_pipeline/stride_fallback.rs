@@ -9,7 +9,6 @@
 use super::pipeline_drawable_state::movement_synced_animation_multiplier;
 use crate::presentation_frame::RenderableObject;
 
-
 /// Walk and run clip suffixes in retail infantry and vehicle models.
 pub(super) fn is_walk_clip(name: &str) -> bool {
     let upper = name.to_ascii_uppercase();

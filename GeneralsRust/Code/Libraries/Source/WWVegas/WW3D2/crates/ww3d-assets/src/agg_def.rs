@@ -135,43 +135,9 @@ impl AggregateInstance {
         self.base_object.as_deref()
     }
 
-    /// Borrow the instantiated base render object mutably.
-    pub fn base_object_mut(&mut self) -> Option<&mut Box<dyn RenderObj>> {
-        self.base_object.as_mut()
-    }
-
     /// Slice accessor for aggregate attachments.
     pub fn attachments(&self) -> &[AggregateAttachment] {
         &self.attachments
-    }
-
-    /// Mutable slice accessor for aggregate attachments.
-    pub fn attachments_mut(&mut self) -> &mut [AggregateAttachment] {
-        &mut self.attachments
-    }
-
-    /// Find an attachment by its logical name.
-    pub fn attachment_by_name(&self, name: &str) -> Option<&AggregateAttachment> {
-        self.attachments.iter().find(|att| att.name == name)
-    }
-
-    /// Find an attachment by its bound bone name.
-    pub fn attachment_by_bone(&self, bone_name: &str) -> Option<&AggregateAttachment> {
-        self.attachments
-            .iter()
-            .find(|att| att.bone_name == bone_name)
-    }
-
-    /// Mutable lookup by logical name.
-    pub fn attachment_by_name_mut(&mut self, name: &str) -> Option<&mut AggregateAttachment> {
-        self.attachments.iter_mut().find(|att| att.name == name)
-    }
-
-    /// Mutable lookup by bone name.
-    pub fn attachment_by_bone_mut(&mut self, bone_name: &str) -> Option<&mut AggregateAttachment> {
-        self.attachments
-            .iter_mut()
-            .find(|att| att.bone_name == bone_name)
     }
 
     /// Number of attachments carried by this instance.

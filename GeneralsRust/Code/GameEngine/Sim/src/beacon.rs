@@ -98,15 +98,6 @@ impl BeaconManager {
         }
     }
 
-    /// Drain accumulated updates since the last call. Consumers (UI/audio) call
-    /// this each frame to react to beacon changes without scanning the entire
-    /// list.
-    pub fn drain_updates(&mut self) -> Vec<BeaconUpdate> {
-        let mut drained = Vec::new();
-        std::mem::swap(&mut self.pending_updates, &mut drained);
-        drained
-    }
-
     /// Snapshot current beacons for UI display/debug.
     pub fn snapshot(&self) -> Vec<BeaconEntry> {
         self.beacons.clone()

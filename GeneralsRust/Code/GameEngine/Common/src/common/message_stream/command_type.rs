@@ -336,29 +336,6 @@ pub enum CommandType {
 }
 
 impl CommandType {
-    /// Convert command type to string for debugging - matches C++ getCommandTypeAsAsciiString
-    pub fn as_ascii_string(&self) -> AsciiString {
-        match self {
-            CommandType::Invalid => AsciiString::from("MSG_INVALID"),
-            CommandType::FrameTick => AsciiString::from("MSG_FRAME_TICK"),
-            CommandType::RawMousePosition => AsciiString::from("MSG_RAW_MOUSE_POSITION"),
-            CommandType::RawMouseLeftButtonDown => {
-                AsciiString::from("MSG_RAW_MOUSE_LEFT_BUTTON_DOWN")
-            }
-            CommandType::RawMouseLeftClick => AsciiString::from("MSG_RAW_MOUSE_LEFT_CLICK"),
-            CommandType::RawKeyDown => AsciiString::from("MSG_RAW_KEY_DOWN"),
-            CommandType::RawKeyUp => AsciiString::from("MSG_RAW_KEY_UP"),
-            CommandType::DoMoveTo => AsciiString::from("MSG_DO_MOVETO"),
-            CommandType::DoAttackObject => AsciiString::from("MSG_DO_ATTACK_OBJECT"),
-            CommandType::DoStop => AsciiString::from("MSG_DO_STOP"),
-            CommandType::CreateSelectedGroup => AsciiString::from("MSG_CREATE_SELECTED_GROUP"),
-            CommandType::AreaSelection => AsciiString::from("MSG_AREA_SELECTION"),
-            CommandType::QueueUnitCreate => AsciiString::from("MSG_QUEUE_UNIT_CREATE"),
-            CommandType::DozerConstruct => AsciiString::from("MSG_DOZER_CONSTRUCT"),
-            CommandType::Sell => AsciiString::from("MSG_SELL"),
-            _ => AsciiString::from(&format!("COMMAND_TYPE_{:?}", *self as u16)),
-        }
-    }
 
     /// Check if this is a network message that gets sent over multiplayer
     pub fn is_network_message(&self) -> bool {
@@ -367,21 +344,8 @@ impl CommandType {
             && value < CommandType::EndNetworkMessages as u16
     }
 
-    /// Check if this is a meta message (virtual keystroke)
-    pub fn is_meta_message(&self) -> bool {
-        let value = *self as u16;
-        value > CommandType::BeginMetaMessages as u16 && value < CommandType::EndMetaMessages as u16
-    }
-
-    /// Check if this is a raw mouse message
-    pub fn is_raw_mouse_message(&self) -> bool {
-        let value = *self as u16;
-        value > CommandType::RawMouseBegin as u16 && value < CommandType::RawMouseEnd as u16
-    }
-
     // Const aliases for backward compatibility with different naming conventions
     pub const SpecialPower: CommandType = CommandType::DoSpecialPower;
-    pub const SwitchWeapon: CommandType = CommandType::SwitchWeapons;
     pub const FireWeapon: CommandType = CommandType::DoAttackObject;
     pub const HijackVehicle: CommandType = CommandType::Enter;
     pub const ConvertToCarBomb: CommandType = CommandType::ConvertToCarbomb;

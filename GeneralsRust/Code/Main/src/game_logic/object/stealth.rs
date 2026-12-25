@@ -234,7 +234,6 @@ impl Object {
         )
     }
 
-
     /// C++ StealthUpdate innate mine cloak + `setEffectiveOpacity(0,0)` residual.
     /// Land mines / demo traps / charges start stealthed and stay fully invisible.
     /// C++ MinefieldBehavior.cpp:105-106 ctor: `OBJECT_STATUS_NO_ATTACK_FROM_AI`
@@ -356,7 +355,6 @@ impl Object {
             self.status.disabled_held,
         )
     }
-
 
     /// C++ `FROM_CENTER_2D` horizontal XZ distance (StealthDetectorUpdate.cpp:179).
     pub fn stealth_detector_distance_2d(a: Vec3, b: Vec3) -> f32 {
@@ -1219,7 +1217,6 @@ mod stealth_grant_tests {
         assert!((hero.camo_friendly_opacity - 1.0).abs() < 1e-4);
         assert!(hero.stealth_update.pulse_phase > phase_after);
     }
-
 
     #[test]
     fn temp_grant_revoke_clears_innate_latch_and_cannot_recloak() {

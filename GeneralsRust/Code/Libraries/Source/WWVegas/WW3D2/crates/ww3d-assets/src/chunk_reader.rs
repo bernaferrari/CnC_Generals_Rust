@@ -533,16 +533,6 @@ impl<R: Read + Seek> ChunkReader<R> {
         Ok(Vec3::new(x, y, z))
     }
 
-    /// Read a Vec4 (four f32s)
-    /// C++ Reference: chunkio.cpp, line 772 (Read IOVector4Struct)
-    pub fn read_vec4(&mut self) -> ChunkResult<Vec4> {
-        let x = self.read_f32()?;
-        let y = self.read_f32()?;
-        let z = self.read_f32()?;
-        let w = self.read_f32()?;
-        Ok(Vec4::new(x, y, z, w))
-    }
-
     /// Read a quaternion (w, x, y, z order)
     /// C++ Reference: chunkio.cpp, line 791 (Read IOQuaternionStruct)
     pub fn read_quaternion(&mut self) -> ChunkResult<Quat> {
@@ -584,11 +574,6 @@ impl<R: Read + Seek> ChunkReader<R> {
     /// Get access to the underlying reader
     pub fn inner(&self) -> &R {
         &self.reader
-    }
-
-    /// Get mutable access to the underlying reader
-    pub fn inner_mut(&mut self) -> &mut R {
-        &mut self.reader
     }
 
     /// Consume the ChunkReader and return the underlying reader

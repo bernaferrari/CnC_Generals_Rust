@@ -236,12 +236,6 @@ impl EventFilter {
         }
     }
 
-    /// Filter by event type
-    pub fn with_event_type(mut self, event_type: GameEventType) -> Self {
-        self.event_types.push(event_type);
-        self
-    }
-
     /// Filter by player
     pub fn with_player(mut self, player_id: u32) -> Self {
         self.player_id = Some(player_id);
@@ -439,29 +433,6 @@ impl EventManager {
         Ok(())
     }
 
-    /// Get events from history matching criteria
-    pub fn query_history(
-        &self,
-        filter: &EventFilter,
-        max_results: usize,
-    ) -> GameLogicResult<Vec<GameEvent>> {
-        let state = self
-            .state
-            .read()
-            .map_err(|e| GameLogicError::Threading(format!("Failed to read event state: {}", e)))?;
-
-        let matching_events: Vec<_> = state
-            .event_history
-            .iter()
-            .rev() // Most recent first
-            .filter(|entry| filter.matches(&entry.event))
-            .take(max_results)
-            .map(|entry| entry.event.clone())
-            .collect();
-
-        Ok(matching_events)
-    }
-
     /// Get current statistics
     pub fn get_statistics(&self) -> GameLogicResult<EventStatistics> {
         let state = self
@@ -526,32 +497,6 @@ impl EventManager {
         }
 
         Ok(())
-    }
-}
-
-/// Built-in event creation helpers
-impl EventManager {
-    /// Fire unit created event
-    pub fn fire_unit_created(
-        &self,
-        unit_id: u32,
-        unit_type: String,
-        player_id: u32,
-        position: [f32; 3],
-    ) -> GameLogicResult<()> {
-        let event = GameEvent::new(
-            GameEventType::UnitCreated,
-            format!(
-                "Unit {} ({}) created for player {}",
-                unit_id, unit_type, player_id
-            ),
-        )
-        .with_source_object(unit_id)
-        .with_player(player_id)
-        .with_parameter("unit_type".to_string(), ScriptValue::String(unit_type))
-        .with_parameter("position".to_string(), ScriptValue::Coord3D(position));
-
-        self.fire_event(event)
     }
 }
 
@@ -734,16 +679,6 @@ impl NamedObjectTracker {
         Ok(())
     }
 
-    /// Check whether a named object has ever been registered.
-    pub fn did_object_exist(&self, name: &str) -> GameLogicResult<bool> {
-        let state = self.state.read().map_err(|e| {
-            GameLogicError::Threading(format!(
-                "Failed to acquire named object tracker lock: {}",
-                e
-            ))
-        })?;
-        Ok(state.name_history.contains(name))
-    }
 }
 
 /// Area definition for trigger regions
@@ -766,18 +701,6 @@ pub struct TriggerArea {
 }
 
 impl TriggerArea {
-    /// Create a new circular trigger area
-    pub fn new_circular(name: String, center: [f32; 3], radius: f32) -> Self {
-        Self {
-            name,
-            center,
-            radius: Some(radius),
-            bounds: None,
-            active: true,
-            player_filter: None,
-            polygon_name: None,
-        }
-    }
 
     /// Create a new rectangular trigger area
     pub fn new_rectangular(
@@ -895,19 +818,6 @@ impl AreaTracker {
             polygon_name: Some(area_name.to_string()),
         };
         self.register_area(area)
-    }
-
-    /// Unregister a trigger area
-    pub fn unregister_area(&self, area_name: &str) -> GameLogicResult<()> {
-        let mut state = self.state.write().map_err(|e| {
-            GameLogicError::Threading(format!("Failed to acquire area tracker lock: {}", e))
-        })?;
-
-        state.areas.remove(area_name);
-        state.objects_in_areas.remove(area_name);
-
-        log::debug!("Unregistered trigger area: {}", area_name);
-        Ok(())
     }
 
     fn collect_area_events(
@@ -1069,19 +979,6 @@ impl AreaTracker {
         Ok(())
     }
 
-    /// Get all objects in an area
-    pub fn get_objects_in_area(&self, area_name: &str) -> GameLogicResult<Vec<u32>> {
-        let state = self.state.read().map_err(|e| {
-            GameLogicError::Threading(format!("Failed to acquire area tracker lock: {}", e))
-        })?;
-
-        Ok(state
-            .objects_in_areas
-            .get(area_name)
-            .map(|set| set.iter().copied().collect())
-            .unwrap_or_default())
-    }
-
     /// Host-path AABB for a named area: `(min_x, min_z, max_x, max_z)`.
     /// Circular areas become a conservative AABB. Unresolved polygon-only
     /// areas (no radius/bounds) return `None`.
@@ -1103,18 +1000,6 @@ impl AreaTracker {
             .collect()
     }
 
-    /// Check if object is in area
-    pub fn is_object_in_area(&self, object_id: u32, area_name: &str) -> GameLogicResult<bool> {
-        let state = self.state.read().map_err(|e| {
-            GameLogicError::Threading(format!("Failed to acquire area tracker lock: {}", e))
-        })?;
-
-        Ok(state
-            .objects_in_areas
-            .get(area_name)
-            .map(|set| set.contains(&object_id))
-            .unwrap_or(false))
-    }
 }
 
 impl Default for NamedObjectTracker {

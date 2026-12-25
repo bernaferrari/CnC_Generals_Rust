@@ -186,46 +186,6 @@ pub fn simulate_main_menu_single_player_button_gadget_selected(
     )
 }
 
-/// Physical OS click hit a live MainMenu gadget. Deliver C++ GBM_SELECTED
-/// into MainMenuSystem even when the WND [None] system callback did not
-/// bubble PassSelectedButtonsToParentSystem (live HQ sit-through).
-pub fn notify_physical_main_menu_gadget_gbm_selected(
-    name: &str,
-    effects: &mut WindowEventEffects<'_>,
-) {
-    effects.with_main_menu(|menu, effects| {
-        if !name.starts_with("MainMenu.wnd:Button") {
-            return;
-        }
-        let ids = build_window_ids();
-        let control_id = NameKeyGenerator::name_to_key(name);
-        let main_menu_id = if ids.main_menu_id != 0 {
-            ids.main_menu_id
-        } else {
-            NameKeyGenerator::name_to_key("MainMenu.wnd:MainMenuParent")
-        };
-
-        {
-            let mut state = &mut menu.state;
-            if state.window_ids.button_single_player_id == 0 {
-                state.window_ids = ids;
-            }
-            // Stalled transition groups must not swallow Solo Play / Skirmish.
-            if state.dont_allow_transitions {
-                state.dont_allow_transitions = false;
-            }
-        }
-        log::info!("physical GBM_SELECTED notify name={name} id={control_id}");
-        let _ = menu.system(
-            main_menu_id,
-            GBM_SELECTED,
-            control_id as WindowMsgData,
-            0,
-            effects,
-        );
-    })
-}
-
 /// Residual: fire retail `MainMenu.wnd:ButtonMultiplayer` via `GBM_SELECTED`.
 pub fn simulate_main_menu_multiplayer_button_gadget_selected(
     effects: &mut WindowEventEffects<'_>,
@@ -281,17 +241,6 @@ pub fn simulate_main_menu_replay_button_gadget_selected(
         |state| state.button_pushed,
         effects,
     )
-}
-
-/// Last difficulty belongs to the receiving menu's residual input history.
-pub fn residual_last_campaign_difficulty(
-    effects: &WindowEventEffects<'_>,
-) -> Option<GameDifficulty> {
-    effects
-        .main_menu
-        .as_deref()
-        .expect("menu observation requires receiving Menu")
-        .residual_last_campaign_difficulty()
 }
 
 /// Residual: fire retail campaign side button (USA/GLA/China) via state latches.

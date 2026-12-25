@@ -412,11 +412,6 @@ impl PresentationFrame {
         })
     }
 
-    /// Frozen VictorySummary residual when match_over.
-    pub fn victory_summary_residual(&self) -> Option<&crate::game_logic::VictorySummary> {
-        self.victory_summary.as_ref()
-    }
-
     /// Drive VictoryScreen visibility/type from snapshot residual (no live GameLogic).
     ///
     /// Fail-closed: does not rebuild full VictorySummary statistics tables.
@@ -1089,19 +1084,6 @@ impl PresentationFrame {
             }
         }
         panel
-    }
-
-    /// Apply selection health/name to GameClient ControlBar without OBJECT_REGISTRY.
-    ///
-    /// Apply frozen skybox residual to the render pipeline without live GameLogic.
-    pub fn apply_skybox_to_pipeline(
-        &self,
-        pipeline: &mut crate::graphics::render_pipeline::RenderPipeline,
-    ) {
-        pipeline.set_skybox_enabled(self.world_env.skybox_enabled);
-        if let Some(textures) = self.world_env.skybox_textures.clone() {
-            pipeline.set_skybox_hint(textures);
-        }
     }
 
     /// Feed ConstructionPanel CanMake residual from presentation.

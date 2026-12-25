@@ -713,12 +713,6 @@ impl RadiusDecalTemplate {
         }
     }
 
-    pub fn parse_radius_decal_template(
-        ini: &mut INI,
-        template: &mut RadiusDecalTemplate,
-    ) -> INIResult<()> {
-        ini.init_from_ini_with_fields(template, RADIUS_DECAL_FIELD_PARSE_TABLE)
-    }
 }
 
 fn legacy_owner_facts(
@@ -753,15 +747,6 @@ fn parse_texture(
 ) -> INIResult<()> {
     let token = tokens.first().ok_or(INIError::InvalidData)?;
     template.name = AsciiString::from(&INI::parse_ascii_string(token)?);
-    Ok(())
-}
-
-fn parse_style(
-    _ini: &mut INI,
-    template: &mut RadiusDecalTemplate,
-    tokens: &[&str],
-) -> INIResult<()> {
-    template.shadow_type = INI::parse_bit_string_32(tokens, &SHADOW_NAMES)?;
     Ok(())
 }
 
@@ -855,47 +840,6 @@ fn parse_color_int_tokens(tokens: &[&str]) -> INIResult<u32> {
     let a = a.unwrap_or(255);
     Ok(((a as u32) << 24) | ((r as u32) << 16) | ((g as u32) << 8) | (b as u32))
 }
-
-fn parse_only_visible_to_owner(
-    _ini: &mut INI,
-    template: &mut RadiusDecalTemplate,
-    tokens: &[&str],
-) -> INIResult<()> {
-    let token = tokens.first().ok_or(INIError::InvalidData)?;
-    template.only_visible_to_owning_player = INI::parse_bool(token)?;
-    Ok(())
-}
-
-const RADIUS_DECAL_FIELD_PARSE_TABLE: &[FieldParse<RadiusDecalTemplate>] = &[
-    FieldParse {
-        token: "Texture",
-        parse: parse_texture,
-    },
-    FieldParse {
-        token: "Style",
-        parse: parse_style,
-    },
-    FieldParse {
-        token: "OpacityMin",
-        parse: parse_opacity_min,
-    },
-    FieldParse {
-        token: "OpacityMax",
-        parse: parse_opacity_max,
-    },
-    FieldParse {
-        token: "OpacityThrobTime",
-        parse: parse_opacity_throb_time,
-    },
-    FieldParse {
-        token: "Color",
-        parse: parse_color,
-    },
-    FieldParse {
-        token: "OnlyVisibleToOwningPlayer",
-        parse: parse_only_visible_to_owner,
-    },
-];
 
 #[derive(Debug, Default, Clone)]
 pub struct RadiusDecal {

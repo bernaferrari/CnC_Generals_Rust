@@ -340,11 +340,6 @@ impl TerrainTypes {
         self.terrain_types.get(name.as_str())
     }
 
-    /// Find a mutable terrain type by name
-    pub fn find_terrain_mut(&mut self, name: &AsciiString) -> Option<&mut TerrainType> {
-        self.terrain_types.get_mut(name.as_str())
-    }
-
     /// Create a new terrain type
     pub fn new_terrain(&mut self, name: AsciiString) -> &mut TerrainType {
         let key = name.as_str().to_string();
@@ -415,16 +410,6 @@ impl TerrainTypes {
             .filter_map(|name| self.terrain_types.get(name))
             .filter(|t| &t.surface_type == surface)
             .collect()
-    }
-
-    /// Remove a terrain type
-    pub fn remove_terrain(&mut self, name: &AsciiString) -> bool {
-        let removed = self.terrain_types.remove(name.as_str()).is_some();
-        if removed {
-            self.terrain_order
-                .retain(|terrain_name| terrain_name != name.as_str());
-        }
-        removed
     }
 
     /// Clear all terrain types
@@ -554,39 +539,6 @@ pub fn parse_color_rgb(value: &str) -> Result<(u8, u8, u8), String> {
 pub struct IniTerrain;
 
 impl IniTerrain {
-    /// Parse terrain definition - equivalent to INI::parseTerrainDefinition
-    pub fn parse_terrain_definition(name: AsciiString) -> TerrainResult<()> {
-        // Validate name
-        if name.is_empty() {
-            return Err(TerrainError::InvalidName);
-        }
-
-        // Fetch terrain registry (lazily creates it on first use)
-        let terrain_types = initialize_terrain_types();
-        let mut terrain_types = terrain_types.write();
-
-        // Find existing terrain type or create new one
-        let terrain_type = if terrain_types.find_terrain(&name).is_some() {
-            terrain_types
-                .find_terrain_mut(&name)
-                .expect("Terrain should exist after lookup")
-        } else {
-            terrain_types.new_terrain(name.clone())
-        };
-
-        // Sanity check
-        debug_assert_crash!(
-            terrain_type.is_valid(),
-            "Unable to allocate terrain type '{}'",
-            name.as_str()
-        );
-
-        // In the original C++, this would call:
-        // ini->initFromINI(terrainType, terrainType->getFieldParse());
-        println!("Parsing terrain definition for: {}", name.as_str());
-
-        Ok(())
-    }
 
     /// Parse a complete terrain block from INI data
     pub fn parse_terrain_block(
@@ -626,12 +578,6 @@ impl IniTerrain {
                 .register_terrain_properties(name, &terrain_type.properties)?;
         }
         Ok(())
-    }
-
-    /// Find a terrain type by name
-    pub fn find_terrain_type_by_name(name: &AsciiString) -> Option<TerrainType> {
-        get_terrain_types()
-            .and_then(|terrain_types| terrain_types.read().find_terrain(name).cloned())
     }
 
     /// Validate terrain name format

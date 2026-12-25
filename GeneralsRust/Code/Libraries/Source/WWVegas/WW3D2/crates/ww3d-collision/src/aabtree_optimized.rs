@@ -354,26 +354,6 @@ fn test_aabox_against_polys(
     hit
 }
 
-/// Performance-optimized tree construction hints
-pub struct AABTreeBuildHints {
-    /// Maximum polygons per leaf
-    pub max_polys_per_leaf: usize,
-    /// Maximum tree depth
-    pub max_depth: usize,
-    /// Use SAH (Surface Area Heuristic) for better quality
-    pub use_sah: bool,
-}
-
-impl Default for AABTreeBuildHints {
-    fn default() -> Self {
-        Self {
-            max_polys_per_leaf: 8,
-            max_depth: 32,
-            use_sah: true,
-        }
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;

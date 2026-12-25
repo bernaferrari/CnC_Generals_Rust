@@ -61,7 +61,6 @@ pub const JARMEN_PILOT_SNIPE_CLIP_SIZE: u32 = 1;
 #[cfg(test)]
 pub const JARMEN_PILOT_SNIPE_CLIP_RELOAD_FRAMES: u32 = 900;
 
-
 // --- Body / vision residual ---
 
 // --- StealthUpdate residual ---

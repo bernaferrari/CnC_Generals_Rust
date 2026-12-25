@@ -665,21 +665,6 @@ impl ReceivingModuleContent {
         }
         Ok(loaded)
     }
-    /// Map/Solo callers with already-captured properties admit just that actual
-    /// declaration. Parents come from this catalog, never replayed source history.
-    pub fn admit_source_definition(
-        &mut self,
-        name: &str,
-        parent: Option<&str>,
-        kind: ReceivingDefinitionKind,
-        properties: &HashMap<String, String>,
-        load_type: INILoadType,
-    ) -> Result<Arc<AdmittedReceivingTemplate>, ReceivingModuleError> {
-        let (mut candidate, data_remap, templates, admissions) = self.clone_for_transaction();
-        candidate.admit_source_in_place(name, parent, kind, properties, load_type)?;
-        self.commit_transaction(candidate, data_remap, templates, admissions);
-        Ok(self.admitted_template(name).expect("committed admission"))
-    }
     fn admit_source_in_place(
         &mut self,
         name: &str,

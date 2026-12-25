@@ -469,37 +469,6 @@ impl MeshRenderManager {
         pass
     }
 
-    pub(super) fn vertex_color_buffers(&mut self, pass: &MaterialPassClass) -> [Arc<wgpu::Buffer>; 2] {
-        let device = self.gpu_device.wgpu_device();
-        let mut storage = |colors: &Option<Vec<Vec4>>, label, empty| {
-            colors
-                .as_ref()
-                .filter(|colors| !colors.is_empty())
-                .map_or(empty, |colors| {
-                    let bytes = bytemuck::cast_slice::<Vec4, u8>(colors);
-                    self.bind_cache.color_buffer(bytes, || {
-                        device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-                            label: Some(label),
-                            contents: bytes,
-                            usage: wgpu::BufferUsages::STORAGE,
-                        })
-                    })
-                })
-        };
-        [
-            storage(
-                &pass.diffuse_vertex_colors,
-                "MeshManager Diffuse Vertex Colors",
-                Arc::clone(&self.empty_vertex_color_buffer),
-            ),
-            storage(
-                &pass.illumination_vertex_colors,
-                "MeshManager Illumination Vertex Colors",
-                Arc::clone(&self.empty_illumination_buffer),
-            ),
-        ]
-    }
-
     pub(super) fn create_material_bind_group(
         &mut self,
         pipeline: &Arc<wgpu::RenderPipeline>,

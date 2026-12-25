@@ -194,7 +194,6 @@ impl SmokeRunState {
     }
 }
 
-
 fn run_executable_smoke_once(
     timeout: Duration,
     started: Instant,

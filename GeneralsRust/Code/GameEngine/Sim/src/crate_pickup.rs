@@ -108,7 +108,6 @@ impl<T: Clone + Send + Sync + std::fmt::Debug + 'static> ModuleData for CrateCol
     }
 }
 
-
 /// Upgrade pair structure for bonus calculations
 #[derive(Debug, Clone, PartialEq)]
 pub struct UpgradePair {
@@ -153,16 +152,6 @@ impl MoneyCrateCollideModuleData {
             money_provided: 0,
             upgrade_boosts: Vec::new(),
         }
-    }
-
-    pub fn with_money_amount(mut self, amount: u32) -> Self {
-        self.money_provided = amount;
-        self
-    }
-
-    pub fn with_upgrade_boosts(mut self, boosts: Vec<UpgradePair>) -> Self {
-        self.upgrade_boosts = boosts;
-        self
     }
 
     pub fn parse_from_ini(&mut self, ini: &mut INI) -> Result<(), INIError> {

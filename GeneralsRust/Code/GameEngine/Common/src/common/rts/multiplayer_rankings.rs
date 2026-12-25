@@ -116,10 +116,6 @@ impl PlayerRanking {
         days_since < 30
     }
 
-    /// Get player tier based on ELO
-    pub fn get_tier(&self) -> PlayerTier {
-        PlayerTier::from_elo(self.elo_rating)
-    }
 }
 
 /// Player skill tiers based on ELO ranges
@@ -159,17 +155,6 @@ impl PlayerTier {
         }
     }
 
-    pub fn min_elo(&self) -> i32 {
-        match self {
-            Self::Bronze => 0,
-            Self::Silver => 1000,
-            Self::Gold => 1200,
-            Self::Platinum => 1500,
-            Self::Diamond => 1800,
-            Self::Master => 2100,
-            Self::Grandmaster => 2400,
-        }
-    }
 }
 
 /// ELO calculator for ranking updates
@@ -181,10 +166,6 @@ pub struct ELOCalculator {
 impl ELOCalculator {
     pub fn new() -> Self {
         Self { k_factor: K_FACTOR }
-    }
-
-    pub fn with_k_factor(k_factor: f64) -> Self {
-        Self { k_factor }
     }
 
     /// Calculate expected win probability for player A vs player B
@@ -209,34 +190,6 @@ impl ELOCalculator {
         new_rating.max(MIN_ELO).min(MAX_ELO)
     }
 
-    /// Calculate rating changes for a team game
-    /// Returns (team1_new_avg, team2_new_avg)
-    pub fn calculate_team_ratings(
-        &self,
-        team1_ratings: &[i32],
-        team2_ratings: &[i32],
-        team1_won: bool,
-    ) -> (Vec<i32>, Vec<i32>) {
-        // Calculate average team ratings
-        let team1_avg = team1_ratings.iter().sum::<i32>() / team1_ratings.len() as i32;
-        let team2_avg = team2_ratings.iter().sum::<i32>() / team2_ratings.len() as i32;
-
-        // Determine actual score
-        let actual_score = if team1_won { 1.0 } else { 0.0 };
-
-        // Calculate new ratings for each player
-        let team1_new: Vec<i32> = team1_ratings
-            .iter()
-            .map(|&rating| self.calculate_new_rating(rating, team2_avg, actual_score))
-            .collect();
-
-        let team2_new: Vec<i32> = team2_ratings
-            .iter()
-            .map(|&rating| self.calculate_new_rating(rating, team1_avg, 1.0 - actual_score))
-            .collect();
-
-        (team1_new, team2_new)
-    }
 }
 
 impl Default for ELOCalculator {
@@ -363,13 +316,6 @@ impl RankingSystem {
             .iter()
             .position(|r| r.player_id == player_id)
             .map(|pos| (pos + 1) as i32)
-    }
-
-    /// Get top N players for a game mode
-    pub fn get_top_players(&self, mode: GameMode, n: usize) -> Vec<PlayerRanking> {
-        let mut leaderboard = self.get_leaderboard(mode);
-        leaderboard.truncate(n);
-        leaderboard
     }
 
     /// Get player statistics

@@ -27,11 +27,9 @@ pub(in crate::gui::w3d_gadget_draw) use crate::map_util::{
 pub(in crate::gui::w3d_gadget_draw) use crate::message_stream::game_message::IRegion2D;
 pub(in crate::gui::w3d_gadget_draw) use chrono::Local;
 pub(in crate::gui::w3d_gadget_draw) use game_engine::common::ini::ICoord2D;
-pub(in crate::gui::w3d_gadget_draw) use game_engine::common::ini::SchemeDrawFunc;
 pub(in crate::gui::w3d_gadget_draw) use game_engine::common::ini::get_control_bar_scheme_manager;
 pub(in crate::gui::w3d_gadget_draw) use game_engine::common::ini::get_global_data;
 pub(in crate::gui::w3d_gadget_draw) use game_engine::common::ini::ini_map_cache::MapMetaData;
-pub(in crate::gui::w3d_gadget_draw) use game_engine::common::ini::set_scheme_draw_func;
 pub(in crate::gui::w3d_gadget_draw) use game_engine::common::system::radar::{
     Coord3D, RGBAColorInt, RadarEventMarkerKind, RadarEventType, Region3D, clip_line_to_rect,
     radar_draw_positions, radar_event_marker, should_refresh_w3d_object_overlay,

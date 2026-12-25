@@ -100,68 +100,6 @@ impl BoundingVolumeUtils {
         AABox::new(center, extent)
     }
 
-    /// Compute oriented bounding box using principal component analysis
-    pub fn compute_obb_pca(points: &[Vec3]) -> OBBox {
-        if points.is_empty() {
-            return OBBox::new(Vec3::ZERO, Vec3::ZERO, Mat4::IDENTITY);
-        }
-
-        // Compute centroid
-        let centroid = points.iter().fold(Vec3::ZERO, |acc, &p| acc + p) / points.len() as f32;
-
-        // Compute covariance matrix
-        let mut covariance = [[0.0; 3]; 3];
-        for &point in points {
-            let diff = point - centroid;
-            covariance[0][0] += diff.x * diff.x;
-            covariance[0][1] += diff.x * diff.y;
-            covariance[0][2] += diff.x * diff.z;
-            covariance[1][0] += diff.y * diff.x;
-            covariance[1][1] += diff.y * diff.y;
-            covariance[1][2] += diff.y * diff.z;
-            covariance[2][0] += diff.z * diff.x;
-            covariance[2][1] += diff.z * diff.y;
-            covariance[2][2] += diff.z * diff.z;
-        }
-
-        // Normalize covariance
-        let n = points.len() as f32;
-        #[allow(clippy::needless_range_loop)]
-        for i in 0..3 {
-            for j in 0..3 {
-                covariance[i][j] /= n;
-            }
-        }
-
-        // Find eigenvectors (simplified - using power iteration)
-        let basis = Self::compute_basis_from_covariance(covariance);
-
-        // Transform points to local space
-        let mut local_points = Vec::new();
-        for &point in points {
-            let local = basis.inverse().transform_point3(point - centroid);
-            local_points.push(local);
-        }
-
-        // Compute AABB in local space
-        let local_aabb = Self::compute_optimal_aabb(&local_points);
-
-        OBBox::new(centroid, local_aabb.extent, basis)
-    }
-
-    /// Simplified eigenvector computation using power iteration
-    fn compute_basis_from_covariance(_covariance: [[f32; 3]; 3]) -> Mat4 {
-        // This is a simplified implementation
-        // In practice, you'd use a proper eigenvalue solver
-
-        // Start with identity basis
-        let basis = Mat4::IDENTITY;
-
-        // For now, just return identity (simplified)
-        // A full implementation would compute eigenvectors
-        basis
-    }
-
     /// Merge two AABBs
     pub fn merge_aabbs(aabb1: &AABox, aabb2: &AABox) -> AABox {
         let min1 = aabb1.center - aabb1.extent;
@@ -197,29 +135,6 @@ impl BoundingVolumeUtils {
 
             Sphere::new(center, radius)
         }
-    }
-
-    /// Transform AABB by matrix
-    pub fn transform_aabb(aabb: &AABox, transform: &Mat4) -> AABox {
-        // Transform all 8 corners and find new AABB
-        let corners = [
-            aabb.center + Vec3::new(-aabb.extent.x, -aabb.extent.y, -aabb.extent.z),
-            aabb.center + Vec3::new(aabb.extent.x, -aabb.extent.y, -aabb.extent.z),
-            aabb.center + Vec3::new(-aabb.extent.x, aabb.extent.y, -aabb.extent.z),
-            aabb.center + Vec3::new(aabb.extent.x, aabb.extent.y, -aabb.extent.z),
-            aabb.center + Vec3::new(-aabb.extent.x, -aabb.extent.y, aabb.extent.z),
-            aabb.center + Vec3::new(aabb.extent.x, -aabb.extent.y, aabb.extent.z),
-            aabb.center + Vec3::new(-aabb.extent.x, aabb.extent.y, aabb.extent.z),
-            aabb.center + Vec3::new(aabb.extent.x, aabb.extent.y, aabb.extent.z),
-        ];
-
-        let mut transformed_corners = Vec::new();
-        for corner in &corners {
-            let transformed = transform.transform_point3(*corner);
-            transformed_corners.push(transformed);
-        }
-
-        Self::compute_optimal_aabb(&transformed_corners)
     }
 
     /// Transform sphere by matrix
@@ -279,23 +194,6 @@ impl BoundingVolumeUtils {
         let bounds = Self::merge_aabbs(left_child.bounds(), right_child.bounds());
 
         BVHNode::internal(bounds, Box::new(left_child), Box::new(right_child))
-    }
-
-    /// Compute surface area of AABB
-    pub fn aabb_surface_area(aabb: &AABox) -> f32 {
-        let e = aabb.extent;
-        8.0 * (e.x * e.y + e.y * e.z + e.z * e.x)
-    }
-
-    /// Compute volume of AABB
-    pub fn aabb_volume(aabb: &AABox) -> f32 {
-        let e = aabb.extent;
-        8.0 * e.x * e.y * e.z
-    }
-
-    /// Compute surface area of sphere
-    pub fn sphere_surface_area(sphere: &Sphere) -> f32 {
-        4.0 * PI * sphere.radius * sphere.radius
     }
 
     /// Compute volume of sphere

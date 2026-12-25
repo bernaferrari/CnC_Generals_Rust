@@ -387,26 +387,6 @@ impl WindowVideoManager {
         Some((frame.width, frame.height, frame.data))
     }
 
-    pub fn pause_movie(&mut self, window: &Rc<RefCell<GameWindow>>) {
-        if let Some(win_video) = self.playing_videos.get_mut(&window_key(window)) {
-            win_video.set_window_state(WindowVideoState::Pause);
-        }
-    }
-
-    pub fn hide_movie(&mut self, window: &Rc<RefCell<GameWindow>>) {
-        if let Some(win_video) = self.playing_videos.get_mut(&window_key(window)) {
-            win_video.set_window_state(WindowVideoState::Hidden);
-        }
-    }
-
-    pub fn resume_movie(&mut self, window: &Rc<RefCell<GameWindow>>) {
-        if let Some(win_video) = self.playing_videos.get_mut(&window_key(window)) {
-            win_video.set_window_state(WindowVideoState::Play);
-        }
-        self.pause_all_movies = false;
-        self.stop_all_movies = false;
-    }
-
     pub fn stop_movie(&mut self, window: &Rc<RefCell<GameWindow>>) {
         if let Some(win_video) = self.playing_videos.get_mut(&window_key(window)) {
             win_video.set_window_state(WindowVideoState::Stop);
@@ -596,12 +576,6 @@ pub fn simulate_window_video_update(manager: &mut WindowVideoManager) -> bool {
         true
     })
 }
-
-/// Window video play-type names.
-pub const WINDOW_VIDEO_PLAY_TYPE_NAMES: &[&str] = &["Once", "Loop", "ShowLastFrame"];
-
-/// Window video state names.
-pub const WINDOW_VIDEO_STATE_NAMES: &[&str] = &["Start", "Stop", "Pause", "Play", "Hidden"];
 
 /// Init + pause + resume + stop composite.
 pub fn simulate_window_video_prepare_control_cycle(manager: &mut WindowVideoManager) -> bool {

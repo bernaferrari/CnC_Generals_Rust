@@ -54,11 +54,6 @@ impl PlaneClass {
         }
     }
 
-    /// Create plane from normal and a point on the plane
-    pub fn from_normal_point(normal: Vec3, point: Vec3) -> Self {
-        Self::from_point_normal(point, normal)
-    }
-
     /// Get the normal vector
     pub fn normal(&self) -> Vec3 {
         self.normal
@@ -74,20 +69,10 @@ impl PlaneClass {
         self.normal = normal;
     }
 
-    /// Set the raw D coefficient.
-    pub fn set_distance(&mut self, distance: f32) {
-        self.distance = distance;
-    }
-
     /// Initialize plane
     pub fn init(&mut self, normal: Vec3, distance: f32) {
         self.normal = normal;
         self.distance = distance;
-    }
-
-    /// Initialize from point and normal
-    pub fn init_from_point_normal(&mut self, point: Vec3, normal: Vec3) {
-        *self = Self::from_point_normal(point, normal);
     }
 
     /// Initialize from three points
@@ -128,19 +113,9 @@ impl PlaneClass {
         self.distance_to_point(point) > 0.0
     }
 
-    /// Check if point is behind plane
-    pub fn is_behind(&self, point: Vec3) -> bool {
-        self.distance_to_point(point) < 0.0
-    }
-
     /// Whether the point is ON under the source coincidence tolerance.
     pub fn is_on_plane(&self, point: Vec3) -> bool {
         self.classify_point(point) == PlaneClassification::OnPlane
-    }
-
-    /// Rust extension: inclusive coefficient-space tolerance, epsilon >= 0.
-    pub fn is_on_plane_epsilon(&self, point: Vec3, epsilon: f32) -> bool {
-        self.distance_to_point(point).abs() <= epsilon
     }
 
     /// C++ `Compute_Intersection`: exact parallel rejection and closed [0, 1].

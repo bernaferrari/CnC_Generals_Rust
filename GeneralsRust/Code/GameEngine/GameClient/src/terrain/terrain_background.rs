@@ -2,8 +2,6 @@
 
 use game_engine::map_object::{MAP_HEIGHT_SCALE, MAP_XY_FACTOR};
 
-/// C++ default flat texture resolution per terrain grid.
-pub const PIXELS_PER_GRID: i32 = 8;
 /// C++ `TEX1X` terrain-background texture multiplier.
 pub const TEX_1X: i32 = 1;
 /// C++ `TEX2X` terrain-background texture multiplier.

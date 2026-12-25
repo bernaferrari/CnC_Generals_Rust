@@ -455,40 +455,4 @@ impl SelectionTranslator {
         matching
     }
 
-    fn find_drawables_in_region(
-        &self,
-        region: &IRegion2D,
-        drag_selecting: bool,
-        window_query: &mut dyn FnMut(i32, i32, &mut crate::message_stream::ReceivingUi<'_>) -> bool,
-        ui: &mut crate::message_stream::ReceivingUi<'_>,
-    ) -> Vec<SelectableDrawable> {
-        let min_x = region.x.min(region.x + region.width);
-        let min_y = region.y.min(region.y + region.height);
-        let max_x = region.x.max(region.x + region.width);
-        let max_y = region.y.max(region.y + region.height);
-        let receiving_camera = ui.pick_object_view().map(|view| view.camera);
-
-        let out: Vec<SelectableDrawable> = self
-            .collect_drawables(ui)
-            .into_iter()
-            .filter(|d| d.can_select(drag_selecting, window_query, ui))
-            .filter(|d| {
-                let point = Point3::new(d.position.x, d.position.y, d.position.z);
-                let screen = match receiving_camera {
-                    Some(Some(camera)) => crate::display::view::world_to_screen_from_pick_camera(&point, &camera),
-                    Some(None) => None,
-                    None => with_tactical_view_ref(|view| view.world_to_screen(&point)),
-                };
-                screen.map(|screen| {
-                        let x = screen.x;
-                        let y = screen.y;
-                        x >= min_x && x <= max_x && y >= min_y && y <= max_y
-                    })
-                    .unwrap_or(false)
-            })
-            .collect();
-
-        // The receiving native drawable roster supplies the source visitation order.
-        out
-    }
 }

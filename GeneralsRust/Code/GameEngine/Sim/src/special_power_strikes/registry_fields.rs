@@ -24,7 +24,6 @@ impl HostSpecialPowerStrikeRegistry {
         ) < radius * radius
     }
 
-
     pub fn spawn_neutron_slow_death_field_with_dispatch(
         &mut self,
         source_object: ObjectId,
@@ -1447,7 +1446,6 @@ impl HostSpecialPowerStrikeRegistry {
         }
         applied
     }
-
 
     pub fn bind_beam_source_axes_with_dispatch(
         &mut self,

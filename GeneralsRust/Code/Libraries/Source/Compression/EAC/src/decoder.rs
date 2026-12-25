@@ -398,13 +398,6 @@ impl BatchDecoder {
             .collect()
     }
 
-    /// Get information about multiple compressed data
-    pub fn probe_batch(&self, data_list: &[&[u8]]) -> Vec<Result<CompressionInfo>> {
-        data_list
-            .par_iter()
-            .map(|data| self.decoder.probe(data))
-            .collect()
-    }
 }
 
 #[cfg(test)]

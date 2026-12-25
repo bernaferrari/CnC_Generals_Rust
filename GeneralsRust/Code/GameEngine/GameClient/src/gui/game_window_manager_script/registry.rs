@@ -322,15 +322,6 @@ impl ScriptCallbackRegistry {
         self.win_input.get(&normalized)
     }
 
-    /// Look up a window tooltip callback by name.
-    pub fn get_win_tooltip(&self, name: &str) -> Option<&WinTooltipFn> {
-        let normalized = normalize_callback_name(name);
-        if normalized.is_empty() {
-            return None;
-        }
-        self.win_tooltip.get(&normalized)
-    }
-
     /// Look up a window draw callback by name.
     pub fn get_win_draw(&self, name: &str) -> Option<&WinDrawFn> {
         let normalized = normalize_callback_name(name);

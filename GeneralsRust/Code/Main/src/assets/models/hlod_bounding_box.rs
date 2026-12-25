@@ -10,44 +10,6 @@ pub fn hlod_child_leaf_name(name: &str) -> &str {
     name.split_once('.').map(|(_, leaf)| leaf).unwrap_or(name)
 }
 
-pub fn box_matches_child(box_proto: &W3dBoxProto, child_name: &str) -> bool {
-    let leaf = hlod_child_leaf_name(child_name);
-    box_proto.name.eq_ignore_ascii_case(child_name)
-        || box_proto.name.eq_ignore_ascii_case(leaf)
-        || hlod_child_leaf_name(&box_proto.name).eq_ignore_ascii_case(leaf)
-}
-
-/// Highest-LOD child index whose name is BOUNDINGBOX and whose proto is OBBOX.
-pub fn hlod_bounding_box_child_index(hlod: &W3dHlod, boxes: &[W3dBoxProto]) -> Option<usize> {
-    let high = hlod.lods.last()?;
-    for (index, child) in high.subobjects.iter().enumerate().rev() {
-        if !hlod_child_leaf_name(&child.name).eq_ignore_ascii_case("BOUNDINGBOX") {
-            continue;
-        }
-        if boxes
-            .iter()
-            .any(|box_proto| box_proto.is_oriented() && box_matches_child(box_proto, &child.name))
-        {
-            return Some(index);
-        }
-    }
-    None
-}
-
-pub fn hlod_bounding_box_proto<'a>(
-    model: &'a W3DModel,
-    hlod_index: usize,
-) -> Option<(usize, &'a W3dBoxProto, u32)> {
-    let hlod = model.hlods.get(hlod_index)?;
-    let child_index = hlod_bounding_box_child_index(hlod, &model.boxes)?;
-    let child = hlod.lods.last()?.subobjects.get(child_index)?;
-    let box_proto = model
-        .boxes
-        .iter()
-        .find(|box_proto| box_proto.is_oriented() && box_matches_child(box_proto, &child.name))?;
-    Some((child_index, box_proto, child.bone_index))
-}
-
 /// Object-space AABox from the posed OBBOX (`hlod.cpp:1318-1332`).
 pub fn posed_obbox_obj_space(
     hlod_world: Mat4,
@@ -166,10 +128,3 @@ fn source_mesh_size(mesh: &W3DMesh) -> Option<Vec3> {
     (size.is_finite() && size.min_element() >= 0.0).then_some(size)
 }
 
-pub fn should_skip_obbox_child(model: &W3DModel, child_name: &str) -> bool {
-    model
-        .boxes
-        .iter()
-        .any(|box_proto| box_proto.is_oriented() && box_matches_child(box_proto, child_name))
-        && hlod_child_leaf_name(child_name).eq_ignore_ascii_case("BOUNDINGBOX")
-}

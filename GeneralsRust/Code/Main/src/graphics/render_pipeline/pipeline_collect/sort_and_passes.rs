@@ -225,10 +225,6 @@ impl RenderPipeline {
         trace!("RenderPipeline: Set current player to {}", player_id);
     }
 
-    /// Get the current viewing player
-    pub fn get_current_player(&self) -> u32 {
-        self.current_player_id
-    }
 }
 
 #[derive(Clone, Copy)]

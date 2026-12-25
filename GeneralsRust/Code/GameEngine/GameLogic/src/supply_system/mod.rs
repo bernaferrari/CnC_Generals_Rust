@@ -22,9 +22,6 @@ pub type ObjectID = u32;
 pub type PlayerIndex = u32;
 pub type Real = f32;
 
-/// Matches C++ `GlobalData::m_baseValuePerSupplyBox`.
-pub const BASE_VALUE_PER_SUPPLY_BOX: i32 = 100;
-
 /// C++ `TheGameText->fetch("GUI:AddCash")` of `world`'s engine, formatted
 /// with the deposit value.
 pub fn format_gui_add_cash(
@@ -119,19 +116,11 @@ impl SupplyTruckAIUpdate {
         StateReturnType::Continue
     }
     pub fn private_idle(&mut self, _cmd_source: CommandSourceType) {}
-    pub fn private_dock(&mut self, _dock_id: Option<ObjectID>, _cmd_source: CommandSourceType) {}
     pub fn lose_one_box(&mut self) -> bool { false }
-    pub(crate) fn lose_one_box_with_drawable(
-        &mut self,
-        _drawable: Option<&RwLock<crate::object::drawable::Drawable>>,
-    ) -> bool {
-        false
-    }
     pub fn gain_one_box(&mut self, _remaining_stock: i32) -> bool { false }
     pub fn get_upgraded_supply_boost(&self) -> u32 { 0 }
     pub fn is_currently_ferrying_supplies(&self) -> bool { false }
     pub fn is_available_for_supplying(&self) -> bool { true }
-    pub fn get_preferred_dock(&self) -> Option<ObjectID> { None }
     pub fn set_force_wanting_state(&mut self, _force: bool) {}
     pub fn set_force_busy_state(&mut self, _force: bool) {}
     pub fn get_warehouse_scan_distance(&self, is_ai_player: bool) -> Real {
@@ -199,10 +188,6 @@ impl WorkerAIUpdate {
         StateReturnType::Continue
     }
     pub fn private_idle(&mut self, _cmd_source: CommandSourceType) {}
-    pub fn private_dock(&mut self, _dock_id: Option<ObjectID>, _cmd_source: CommandSourceType) {}
-    pub fn set_repair_target(&mut self, _target_id: ObjectID, _cmd_source: CommandSourceType, _owner_airborne: bool) {}
-    pub fn set_resume_construction_target(&mut self, _target_id: ObjectID, _cmd_source: CommandSourceType, _owner_airborne: bool) {}
-    pub fn drop_all_boxes_if_carrying(&mut self) {}
 }
 
 impl SupplyTruckAIInterface for WorkerAIUpdate {

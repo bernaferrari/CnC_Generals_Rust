@@ -18,9 +18,6 @@ use crate::common::system::archive_file::{ArchiveFileTrait, FileInfo};
 use crate::common::system::big_file_system::{BigArchiveReadSnapshot, BigFileSystem};
 use crate::common::system::file_system::FilenameList;
 
-/// Canonical music archive filename used by the original engine.
-pub const MUSIC_BIG: &str = "Music.big";
-
 /// Archive file system for managing multiple archive backends.
 pub struct ArchiveFileSystem {
     big_system: BigFileSystem,
@@ -73,40 +70,9 @@ impl ArchiveFileSystem {
     /// Hook retained for parity with the C++ implementation (currently a no-op).
     pub fn post_process_load(&mut self) {}
 
-    /// Mirror of the C++ method – forwards to `open_archive_file` when possible.
-    pub fn load_into_directory_tree(
-        &mut self,
-        archive_file: &dyn ArchiveFileTrait,
-        _archive_filename: &AsciiString,
-        _overwrite: bool,
-    ) -> io::Result<()> {
-        let path = archive_file.get_path();
-        if path.is_empty() {
-            return Ok(());
-        }
-        let path_buf = PathBuf::from(path.as_str());
-        // Ignore errors – the path might already be registered.
-        let _ = self.big_system.open_archive_file(&path_buf);
-        Ok(())
-    }
-
     /// Mount only the selected BIG or pack, after the base archives.
     pub fn mount_user_mod(&mut self, path: &Path) -> io::Result<()> {
         self.big_system.mount_user_mod(path)
-    }
-
-    /// Load mod archives from configured search paths.
-    pub fn load_mods(&mut self) -> io::Result<()> {
-        for path in self.search_paths.clone() {
-            if path.exists() {
-                self.big_system.load_big_files_from_directory(
-                    path.to_string_lossy().as_ref(),
-                    "*.big",
-                    true,
-                )?;
-            }
-        }
-        Ok(())
     }
 
     /// Check if a virtual file exists within any registered archive.

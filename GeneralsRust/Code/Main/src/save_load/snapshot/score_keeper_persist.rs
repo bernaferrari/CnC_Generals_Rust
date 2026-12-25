@@ -5,7 +5,6 @@ use crate::save_load::{SaveLoadError, SaveLoadResult};
 use game_engine::common::rts::score_keeper::{ScoreKeeper, ScoreKeeperSnapshot};
 use serde::{Deserialize, Serialize};
 
-
 /// Score history owned by the saved players.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
 pub struct ScoreKeeperRecordSnapshot {

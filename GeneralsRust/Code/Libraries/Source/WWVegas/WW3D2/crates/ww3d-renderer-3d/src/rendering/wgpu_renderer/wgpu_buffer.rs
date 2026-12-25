@@ -16,12 +16,6 @@ pub struct BufferLock {
     pub data: Vec<u8>,
 }
 
-impl BufferLock {
-    pub fn bytes_mut(&mut self) -> &mut [u8] {
-        &mut self.data
-    }
-}
-
 /// Reference counting for engine resources
 pub trait EngineRef {
     fn add_engine_ref(&self);
@@ -141,12 +135,6 @@ impl WgpuVertexBuffer {
 
         queue.write_buffer(&self.buffer, offset, data);
         Ok(())
-    }
-
-    /// Update vertex data
-    pub fn update_vertices<T: Pod>(&self, queue: &wgpu::Queue, vertices: &[T]) -> Result<()> {
-        let data = bytemuck::cast_slice(vertices);
-        self.update_data(queue, 0, data)
     }
 
     /// DX8 `VertexBuffer::Lock`. Returns a zeroed writable byte view of `size`
@@ -287,18 +275,6 @@ impl WgpuIndexBuffer {
         })
     }
 
-    /// Create an index buffer with u16 indices
-    pub fn with_u16_indices(device: &Device, indices: &[u16], usage: BufferUsages) -> Result<Self> {
-        let data = bytemuck::cast_slice(indices);
-        Self::new(device, data, wgpu::IndexFormat::Uint16, usage)
-    }
-
-    /// Create an index buffer with u32 indices
-    pub fn with_u32_indices(device: &Device, indices: &[u32], usage: BufferUsages) -> Result<Self> {
-        let data = bytemuck::cast_slice(indices);
-        Self::new(device, data, wgpu::IndexFormat::Uint32, usage)
-    }
-
     /// Create an empty index buffer
     pub fn empty(
         device: &Device,
@@ -354,11 +330,6 @@ impl WgpuIndexBuffer {
         self.buffer_type
     }
 
-    /// Mark this buffer sorting (1) or dynamic-sorting (3) before bind.
-    pub fn set_buffer_type(&mut self, buffer_type: u32) {
-        self.buffer_type = buffer_type;
-    }
-
     /// Update buffer data
     pub fn update_data(&self, queue: &wgpu::Queue, offset: u64, data: &[u8]) -> Result<()> {
         if offset + data.len() as u64 > self.size {
@@ -367,18 +338,6 @@ impl WgpuIndexBuffer {
 
         queue.write_buffer(&self.buffer, offset, data);
         Ok(())
-    }
-
-    /// Update u16 indices
-    pub fn update_u16_indices(&self, queue: &wgpu::Queue, indices: &[u16]) -> Result<()> {
-        let data = bytemuck::cast_slice(indices);
-        self.update_data(queue, 0, data)
-    }
-
-    /// Update u32 indices
-    pub fn update_u32_indices(&self, queue: &wgpu::Queue, indices: &[u32]) -> Result<()> {
-        let data = bytemuck::cast_slice(indices);
-        self.update_data(queue, 0, data)
     }
 
     /// DX8 `IndexBuffer::Lock`. Writable byte view uploaded by [`unlock`](Self::unlock).
@@ -484,230 +443,6 @@ impl EngineRef for Arc<WgpuIndexBuffer> {
     }
 }
 
-/// Dynamic vertex buffer access class (equivalent to DynamicVBAccessClass)
-pub struct DynamicVertexBufferAccess {
-    /// Current vertex buffer
-    buffer: Option<WgpuVertexBuffer>,
-    /// Current offset in vertices
-    offset: u32,
-    /// Current count of vertices
-    count: u32,
-}
-
-impl DynamicVertexBufferAccess {
-    /// Create new dynamic vertex buffer access
-    pub fn new() -> Self {
-        Self {
-            buffer: None,
-            offset: 0,
-            count: 0,
-        }
-    }
-
-    /// Set vertex buffer
-    pub fn set_buffer(&mut self, buffer: WgpuVertexBuffer, offset: u32, count: u32) {
-        self.buffer = Some(buffer);
-        self.offset = offset;
-        self.count = count;
-    }
-
-    /// Get vertex buffer
-    pub fn buffer(&self) -> Option<&WgpuVertexBuffer> {
-        self.buffer.as_ref()
-    }
-
-    /// Get offset
-    pub fn offset(&self) -> u32 {
-        self.offset
-    }
-
-    /// Get count
-    pub fn count(&self) -> u32 {
-        self.count
-    }
-
-    /// Reset access
-    pub fn reset(&mut self) {
-        self.buffer = None;
-        self.offset = 0;
-        self.count = 0;
-    }
-
-    /// Lock `count` vertices at `offset`, using the buffer FVF stride.
-    pub fn lock(&self, discard: bool) -> Result<BufferLock> {
-        let buffer = self
-            .buffer
-            .as_ref()
-            .ok_or_else(|| Error::BufferOverflow("No dynamic vertex buffer".to_string()))?;
-        let stride = buffer.vertex_stride() as u64;
-        buffer.lock(self.offset as u64 * stride, self.count as u64 * stride, discard)
-    }
-
-    /// Upload a dynamic vertex lock into the existing buffer.
-    pub fn unlock(&self, queue: &wgpu::Queue, view: BufferLock) -> Result<()> {
-        let buffer = self
-            .buffer
-            .as_ref()
-            .ok_or_else(|| Error::BufferOverflow("No dynamic vertex buffer".to_string()))?;
-        buffer.unlock(queue, view)
-    }
-}
-
-impl Default for DynamicVertexBufferAccess {
-    fn default() -> Self {
-        Self::new()
-    }
-}
-
-/// Dynamic index buffer access class (equivalent to DynamicIBAccessClass)
-pub struct DynamicIndexBufferAccess {
-    /// Current index buffer
-    buffer: Option<WgpuIndexBuffer>,
-    /// Current offset in indices
-    offset: u32,
-    /// C++ `DynamicIBAccessClass::Get_Type`. `4` is invalid until a buffer is set.
-    buffer_type: u32,
-}
-
-impl DynamicIndexBufferAccess {
-    /// Create new dynamic index buffer access
-    pub fn new() -> Self {
-        Self {
-            buffer: None,
-            offset: 0,
-            buffer_type: 4,
-        }
-    }
-
-    /// Set index buffer
-    pub fn set_buffer(&mut self, buffer: WgpuIndexBuffer, offset: u32) {
-        self.buffer_type = buffer.buffer_type();
-        self.buffer = Some(buffer);
-        self.offset = offset;
-    }
-
-    /// C++ `DynamicIBAccessClass::Get_Type`.
-    pub fn get_type(&self) -> u32 {
-        self.buffer_type
-    }
-
-    /// Get index buffer
-    pub fn buffer(&self) -> Option<&WgpuIndexBuffer> {
-        self.buffer.as_ref()
-    }
-
-    /// Get offset
-    pub fn offset(&self) -> u32 {
-        self.offset
-    }
-
-    /// Reset access
-    pub fn reset(&mut self) {
-        self.buffer = None;
-        self.offset = 0;
-        self.buffer_type = 4;
-    }
-
-    /// Lock indices from `offset` through the end of the buffer.
-    pub fn lock(&self, discard: bool) -> Result<BufferLock> {
-        let buffer = self
-            .buffer
-            .as_ref()
-            .ok_or_else(|| Error::BufferOverflow("No dynamic index buffer".to_string()))?;
-        let stride = match buffer.index_format() {
-            wgpu::IndexFormat::Uint16 => 2u64,
-            wgpu::IndexFormat::Uint32 => 4u64,
-        };
-        let start = self.offset as u64 * stride;
-        buffer.lock(start, buffer.size().saturating_sub(start), discard)
-    }
-
-    /// Upload a dynamic index lock into the existing buffer.
-    pub fn unlock(&self, queue: &wgpu::Queue, view: BufferLock) -> Result<()> {
-        let buffer = self
-            .buffer
-            .as_ref()
-            .ok_or_else(|| Error::BufferOverflow("No dynamic index buffer".to_string()))?;
-        buffer.unlock(queue, view)
-    }
-}
-
-impl Default for DynamicIndexBufferAccess {
-    fn default() -> Self {
-        Self::new()
-    }
-}
-
-/// Buffer usage flags (equivalent to original buffer type system)
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub enum BufferUsage {
-    Static,
-    Dynamic,
-    Stream,
-}
-
-/// Vertex buffer creation utilities
-pub struct VertexBufferUtils;
-
-impl VertexBufferUtils {
-    /// Calculate vertex stride for common vertex formats
-    pub fn calculate_stride(vertex_format: &VertexFormat) -> u32 {
-        match vertex_format {
-            VertexFormat::Position => 12,                    // 3 * f32
-            VertexFormat::PositionNormal => 24,              // 3 * f32 + 3 * f32
-            VertexFormat::PositionColor => 16,               // 3 * f32 + 4 * u8
-            VertexFormat::PositionTexCoord => 20,            // 3 * f32 + 2 * f32
-            VertexFormat::PositionNormalTexCoord => 32,      // 3 * f32 + 3 * f32 + 2 * f32
-            VertexFormat::PositionNormalColorTexCoord => 36, // 3 * f32 + 3 * f32 + 4 * u8 + 2 * f32
-        }
-    }
-
-    /// Create vertex buffer with common format
-    pub fn create_with_format<T: Pod>(
-        device: &Device,
-        vertices: &[T],
-        format: VertexFormat,
-        usage: BufferUsage,
-    ) -> Result<WgpuVertexBuffer> {
-        let data = bytemuck::cast_slice(vertices);
-        let stride = Self::calculate_stride(&format);
-
-        let buffer_usage = match usage {
-            BufferUsage::Static => BufferUsages::VERTEX,
-            BufferUsage::Dynamic => BufferUsages::VERTEX | BufferUsages::COPY_DST,
-            BufferUsage::Stream => BufferUsages::VERTEX | BufferUsages::COPY_DST,
-        };
-
-        WgpuVertexBuffer::new(device, data, stride, buffer_usage)
-    }
-}
-
-/// Index buffer creation utilities
-pub struct IndexBufferUtils;
-
-impl IndexBufferUtils {
-    /// Create index buffer with optimal format
-    pub fn create_optimized(
-        device: &Device,
-        indices: &[u32],
-        usage: BufferUsage,
-    ) -> Result<WgpuIndexBuffer> {
-        let buffer_usage = match usage {
-            BufferUsage::Static => BufferUsages::INDEX,
-            BufferUsage::Dynamic => BufferUsages::INDEX | BufferUsages::COPY_DST,
-            BufferUsage::Stream => BufferUsages::INDEX | BufferUsages::COPY_DST,
-        };
-
-        // Use u16 if possible for better performance
-        if indices.iter().all(|&i| i <= u16::MAX as u32) {
-            let indices_u16: Vec<u16> = indices.iter().map(|&i| i as u16).collect();
-            WgpuIndexBuffer::with_u16_indices(device, &indices_u16, buffer_usage)
-        } else {
-            WgpuIndexBuffer::with_u32_indices(device, indices, buffer_usage)
-        }
-    }
-}
-
 /// Common vertex format enumeration
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum VertexFormat {
@@ -719,47 +454,3 @@ pub enum VertexFormat {
     PositionNormalColorTexCoord,
 }
 
-/// Standard vertex structures
-#[repr(C)]
-#[derive(Debug, Clone, Copy, Pod, Zeroable)]
-pub struct VertexPosition {
-    pub position: [f32; 3],
-}
-
-#[repr(C)]
-#[derive(Debug, Clone, Copy, Pod, Zeroable)]
-pub struct VertexPositionNormal {
-    pub position: [f32; 3],
-    pub normal: [f32; 3],
-}
-
-#[repr(C)]
-#[derive(Debug, Clone, Copy, Pod, Zeroable)]
-pub struct VertexPositionColor {
-    pub position: [f32; 3],
-    pub color: u32,
-}
-
-#[repr(C)]
-#[derive(Debug, Clone, Copy, Pod, Zeroable)]
-pub struct VertexPositionTexCoord {
-    pub position: [f32; 3],
-    pub tex_coord: [f32; 2],
-}
-
-#[repr(C)]
-#[derive(Debug, Clone, Copy, Pod, Zeroable)]
-pub struct VertexPositionNormalTexCoord {
-    pub position: [f32; 3],
-    pub normal: [f32; 3],
-    pub tex_coord: [f32; 2],
-}
-
-#[repr(C)]
-#[derive(Debug, Clone, Copy, Pod, Zeroable)]
-pub struct VertexPositionNormalColorTexCoord {
-    pub position: [f32; 3],
-    pub normal: [f32; 3],
-    pub color: u32,
-    pub tex_coord: [f32; 2],
-}

@@ -436,11 +436,6 @@ impl Road {
         }
     }
 
-    /// Remove segment from road
-    pub fn remove_segment(&mut self, segment_id: RoadSegmentId) {
-        self.segments.retain(|&id| id != segment_id);
-    }
-
     /// Get total road length
     pub fn get_length(&self, segments: &HashMap<RoadSegmentId, RoadSegment>) -> f32 {
         self.segments

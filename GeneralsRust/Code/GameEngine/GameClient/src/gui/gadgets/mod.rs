@@ -207,12 +207,6 @@ impl Color {
         b: 255,
         a: 255,
     };
-    pub const GRAY: Color = Color {
-        r: 128,
-        g: 128,
-        b: 128,
-        a: 255,
-    };
     pub const TRANSPARENT: Color = Color {
         r: 0,
         g: 0,
@@ -574,22 +568,9 @@ impl GadgetManager {
         self.gadgets.insert(id, gadget);
     }
 
-    /// Remove a gadget from the manager
-    pub fn remove_gadget(&mut self, id: GadgetId) -> Option<Box<dyn Gadget>> {
-        if self.focused_gadget == Some(id) {
-            self.focused_gadget = None;
-        }
-        self.gadgets.remove(&id)
-    }
-
     /// Get a reference to a gadget
     pub fn get_gadget(&self, id: GadgetId) -> Option<&dyn Gadget> {
         self.gadgets.get(&id).map(|g| g.as_ref())
-    }
-
-    /// Get a mutable reference to a gadget
-    pub fn get_gadget_mut(&mut self, id: GadgetId) -> Option<&mut (dyn Gadget + 'static)> {
-        self.gadgets.get_mut(&id).map(move |g| g.as_mut())
     }
 
     /// Handle input for all gadgets

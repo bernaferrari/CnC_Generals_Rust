@@ -37,7 +37,7 @@ pub mod weapon;
 // pub mod update_modules;
 // pub mod concrete_update_modules;
 pub mod drawable;
-pub use drawable::{DebrisDrawAnims, DrawableArcExt, apply_debris_draw};
+pub use drawable::DrawableArcExt;
 pub mod crate_registry_bind;
 pub mod firing_tracker;
 pub mod ghost_object;
@@ -48,11 +48,7 @@ pub mod object_factory;
 pub mod object_types;
 mod partition_data;
 pub mod partition_manager;
-pub use partition_data::{
-    PartitionData,
-    partition_cell_shroud_counts,
-    partition_cell_shroud_status,
-};
+pub use partition_data::PartitionData;
 
 pub mod registry;
 pub mod simple_object;
@@ -85,24 +81,21 @@ use log::warn;
 // Forward declarations - assume these exist in other modules
 use crate::ai::object_registry::{register_legacy_object, unregister_legacy_object};
 use crate::common::types::ControlBarInterface;
-use crate::common::{AsciiString, Bool, Byte, Color, CommandSourceType, Coord2D, Coord3D, DefaultThingTemplate, Dict, DictType, DisabledMaskType, DisabledType, FormationID, GeometryInfo, ICoord3D, Int, KindOf, KindOfMask, KindOfMaskType, LOGICFRAMES_PER_SECOND, Matrix3D, ModelConditionFlags, NameKeyType, ObjectID, ObjectShroudStatus, ObjectStatusMaskType, PathfindLayerEnum, PlayerId, PlayerMaskType, Real, Relationship, TeamMemberList, Thing, ThingTemplate, TurretType, UnsignedByte, UnsignedInt, UpgradeMaskType, VeterancyLevel, WeaponBonusConditionFlags};
+use crate::common::{AsciiString, Bool, Byte, Color, CommandSourceType, Coord2D, Coord3D, DefaultThingTemplate, Dict, DictType, DisabledMaskType, DisabledType, FormationID, GeometryInfo, ICoord3D, Int, KindOf, KindOfMask, KindOfMaskType, LOGICFRAMES_PER_SECOND, Matrix3D, ModelConditionFlags, NameKeyType, ObjectID, ObjectShroudStatus, ObjectStatusMaskType, PathfindLayerEnum, PlayerId, PlayerMaskType, Real, Relationship, Thing, ThingTemplate, TurretType, UnsignedByte, UnsignedInt, UpgradeMaskType, VeterancyLevel, WeaponBonusConditionFlags};
 use game_engine::common::game_common::FOREVER;
 use glam::{EulerRot, Mat4};
 
 // Type alias for CommandSource
 pub type CommandSource = CommandSourceType;
-use crate::ai::HackerAttackMode;
 use crate::contain_module_overrides::ContainModuleDataKind;
 
 use crate::ai::AIGroup;
-use crate::attack::{ATTACKRESULT_POSSIBLE, AbleToAttackType, CanAttackResult};
+use crate::attack::{AbleToAttackType, CanAttackResult};
 use crate::common::ArmorSetType;
 use crate::common::types::WeaponBonusConditionType;
 use crate::damage::{DamageInfo, DamageInfoInput, DamageType, DeathType, HUGE_DAMAGE_AMOUNT};
 use crate::experience::ExperienceTracker;
-use crate::helpers::{
-    FiringTracker, ObjectDisabledHelper, ObjectHeldHelper, TheGameLogic, ThePartitionManager,
-};
+use crate::helpers::{FiringTracker, ObjectHeldHelper, TheGameLogic, ThePartitionManager};
 use crate::modules::{
     AIAttitudeType, AIUpdateInterface, AIUpdateInterfaceExt, BehaviorModuleInterface,
     BodyModuleInterface, BodyModuleInterfaceExt, CollideModuleInterface, ContainModuleInterface,
@@ -120,10 +113,7 @@ use crate::object::behavior::special_ability_update::SpecialAbilityUpdate as Spe
 use crate::object::body::body_module::MaxHealthChangeType;
 use crate::object::die::DieModuleWrapper;
 use crate::object::drawable::{Drawable, DrawableExt, DrawableModuleHandle, DrawableThingHandle};
-use crate::object::helper::{
-    ObjectDefectionHelper, ObjectHelperInterface, ObjectRepulsorHelper, ObjectSMCHelper,
-    ObjectWeaponStatusHelper, StatusDamageHelper, SubdualDamageHelper, TempWeaponBonusHelper,
-};
+use crate::object::helper::{ObjectDefectionHelper, ObjectRepulsorHelper, ObjectSMCHelper, ObjectWeaponStatusHelper, StatusDamageHelper, SubdualDamageHelper, TempWeaponBonusHelper};
 use crate::object::registry::OBJECT_REGISTRY;
 
 /// Wave 264: host-only path has no dual-world factory objects.
@@ -143,7 +133,6 @@ use crate::stealth_update::StealthUpdateHandle;
 use crate::team::{Team, TeamID};
 use crate::upgrade::UpgradeTemplate;
 use crate::upgrade::center::get_upgrade_center;
-use crate::upgrade::upgrade_mask_for_ascii;
 use crate::weapon::{
     Weapon, WeaponAntiMask, WeaponBonusConditionType as WeaponModuleBonusConditionType,
     WeaponChoiceCriteria, WeaponLockType, WeaponSet, WeaponSetFlags, WeaponSetType, WeaponSlotType,
@@ -155,11 +144,6 @@ pub trait ObjectLockExt {
     fn try_lock(&self) -> std::sync::TryLockResult<std::sync::RwLockWriteGuard<'_, Object>>;
 }
 
-struct SpecialAbilityUpdateProxy {
-    behavior: BehaviorInterfaceHandle,
-}
-
-
 fn module_spawn_behavior_full_interface(
     module: &mut dyn Module,
 ) -> Option<&mut dyn crate::object::behavior::spawn_behavior::SpawnBehaviorInterface> {
@@ -169,14 +153,6 @@ fn module_spawn_behavior_full_interface(
             module.behavior_mut()
                 as &mut dyn crate::object::behavior::spawn_behavior::SpawnBehaviorInterface
         })
-}
-
-fn module_slaved_update_interface(
-    module: &mut dyn Module,
-) -> Option<&mut dyn SlavedUpdateInterface> {
-    (module as &mut dyn Any)
-        .downcast_mut::<crate::object::update::slaved_update::SlavedUpdateModule>()
-        .map(|module| module.behavior_mut() as &mut dyn SlavedUpdateInterface)
 }
 
 fn notify_behavior_utility_capture(
@@ -432,31 +408,6 @@ fn ownerless_die_interface_mut(module: &mut dyn Module) -> Option<&mut dyn DieMo
     None
 }
 
-impl SpecialAbilityUpdate for SpecialAbilityUpdateProxy {
-    fn update_ability(
-        &mut self,
-        frame_time: f32,
-    ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
-        if let Ok(mut guard) = self.behavior.access() {
-            if let Some(update) = guard.get_special_power_update_interface() {
-                return update.update_special_power(frame_time);
-            }
-        }
-        Ok(())
-    }
-
-    fn is_ability_active(&self) -> bool {
-        let mut behavior = self.behavior.clone();
-        if let Ok(mut guard) = behavior.access() {
-            if let Some(update) = guard.get_special_power_update_interface() {
-                return update.is_active();
-            }
-        }
-        false
-    }
-}
-
-
 impl ObjectLockExt for Arc<RwLock<Object>> {
     fn lock(&self) -> std::sync::LockResult<std::sync::RwLockWriteGuard<'_, Object>> {
         self.write()
@@ -557,15 +508,6 @@ impl ModuleEntry {
             .map(|mut guard| func(guard.as_mut()))
     }
 
-    /// Mutable module access - same as with_module but explicitly named for clarity
-    #[allow(dead_code)]
-    fn with_module_mut<F, R>(&self, func: F) -> R
-    where
-        F: FnOnce(&mut dyn Module) -> R,
-    {
-        self.with_module(func)
-    }
-
     /// Get the module name key by querying the module instance
     fn module_name_key(&self) -> NameKeyType {
         self.with_module(|module| module.get_module_name_key())
@@ -603,20 +545,6 @@ where
     F: FnOnce(&mut T) -> R,
 {
     (module as &mut dyn Any).downcast_mut::<T>().map(func)
-}
-
-fn behavior_downcast_mut<T: 'static>(behavior: &mut dyn BehaviorModuleInterface) -> Option<&mut T> {
-    (behavior as &mut dyn Any).downcast_mut::<T>()
-}
-
-fn behavior_with_downcast<T: 'static, F, R>(
-    behavior: &mut dyn BehaviorModuleInterface,
-    func: F,
-) -> Option<R>
-where
-    F: FnOnce(&mut T) -> R,
-{
-    behavior_downcast_mut::<T>(behavior).map(func)
 }
 
 impl ModuleUpdateProxy {
@@ -862,10 +790,6 @@ impl BehaviorModuleHandle {
         F: FnOnce(&dyn ModuleData) -> R,
     {
         func(&*self.entry.data().read())
-    }
-
-    pub fn module_data_arc(&self) -> ModuleDataHandle {
-        self.entry.data().clone()
     }
 
     pub fn module_name_key(&self) -> NameKeyType {
@@ -1460,29 +1384,6 @@ pub enum ArmorSetFlag {
     CrateUpgradeTwo = 1,
 }
 
-fn armor_set_type_for_flag(flag: ArmorSetFlag) -> crate::object::body::body_module::ArmorSetType {
-    match flag {
-        ArmorSetFlag::CrateUpgradeOne => {
-            crate::object::body::body_module::ArmorSetType::CrateUpgradeOne
-        }
-        ArmorSetFlag::CrateUpgradeTwo => {
-            crate::object::body::body_module::ArmorSetType::CrateUpgradeTwo
-        }
-    }
-}
-
-fn weapon_set_model_condition(flag: WeaponSetType) -> Option<ModelConditionFlags> {
-    match flag {
-        WeaponSetType::Veteran => Some(ModelConditionFlags::WEAPONSET_VETERAN),
-        WeaponSetType::Elite => Some(ModelConditionFlags::WEAPONSET_ELITE),
-        WeaponSetType::Hero => Some(ModelConditionFlags::WEAPONSET_HERO),
-        WeaponSetType::PlayerUpgrade => Some(ModelConditionFlags::WEAPONSET_PLAYER_UPGRADE),
-        WeaponSetType::CrateUpgradeOne => Some(ModelConditionFlags::WEAPONSET_CRATEUPGRADE_ONE),
-        WeaponSetType::CrateUpgradeTwo => Some(ModelConditionFlags::WEAPONSET_CRATEUPGRADE_TWO),
-        _ => None,
-    }
-}
-
 // Inherent Object methods and later trait impls live in sibling files.
 mod physics_interfaces;
 pub use physics_interfaces::{PhysicsInterfaceHandle, PhysicsInterfaceLease};
@@ -1504,7 +1405,6 @@ mod object_modules;
 mod object_owned_death;
 mod object_partition_services;
 mod object_power;
-pub(crate) use object_power::PowerDisabledEdge;
 mod object_queries;
 mod object_special_power;
 mod object_status;
@@ -1512,7 +1412,6 @@ mod object_status;
 mod object_tests;
 mod object_thing;
 mod object_triggers;
-pub(crate) use object_triggers::OwnedObjectTransform;
 mod object_update;
 mod object_upgrade;
 pub use object_partition_services::ObjectPartitionServices;

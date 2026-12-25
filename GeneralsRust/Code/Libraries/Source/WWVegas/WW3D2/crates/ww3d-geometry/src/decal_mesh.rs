@@ -3,7 +3,6 @@
 //! This module provides decal functionality for applying textures/decals
 //! to surfaces, similar to the C++ DecalMeshClass.
 
-use crate::mesh_geometry::MaterialRun as MeshMaterialRun;
 use crate::mesh_mat_desc::Texture;
 use crate::render_info::RenderInfoClass;
 use crate::*;
@@ -184,118 +183,6 @@ impl RigidDecalMesh {
         self.base_mesh.render(render_info);
     }
 
-    /// Process material run for rendering optimization
-    pub fn process_material_run(&self) -> Vec<DecalMaterialRun> {
-        let mut runs = Vec::new();
-
-        if self.base_mesh.decals.is_empty() {
-            return runs;
-        }
-
-        // Group decals by material/texture for efficient rendering
-        let mut current_run = DecalMaterialRun {
-            start_decal: 0,
-            decal_count: 1,
-            texture: self.base_mesh.decals[0].texture.clone(),
-        };
-
-        for i in 1..self.base_mesh.decals.len() {
-            if self.base_mesh.decals[i].texture.name == current_run.texture.name {
-                current_run.decal_count += 1;
-            } else {
-                runs.push(current_run);
-                current_run = DecalMaterialRun {
-                    start_decal: i,
-                    decal_count: 1,
-                    texture: self.base_mesh.decals[i].texture.clone(),
-                };
-            }
-        }
-
-        runs.push(current_run);
-        runs
-    }
-}
-
-/// Skin decal mesh for animated/skinned geometry
-#[derive(Debug)]
-pub struct SkinDecalMesh {
-    pub base_mesh: DecalMesh,
-    pub bone_transforms: Vec<Mat4>,
-}
-
-impl SkinDecalMesh {
-    /// Create a new skin decal mesh
-    pub fn new(
-        parent_mesh: Rc<MeshGeometry>,
-        decal_system: Rc<DecalSystem>,
-        bone_count: usize,
-    ) -> Self {
-        Self {
-            base_mesh: DecalMesh::new(Some(parent_mesh), Some(decal_system)),
-            bone_transforms: vec![Mat4::IDENTITY; bone_count],
-        }
-    }
-
-    /// Create a decal on the skinned mesh
-    pub fn create_decal(
-        &mut self,
-        position: Vec3,
-        normal: Vec3,
-        size: f32,
-        texture: Rc<Texture>,
-    ) -> Option<usize> {
-        self.base_mesh.create_decal(position, normal, size, texture)
-    }
-
-    /// Delete a decal
-    pub fn delete_decal(&mut self, decal_id: usize) -> bool {
-        self.base_mesh.delete_decal(decal_id)
-    }
-
-    /// Update bone transforms
-    pub fn update_bone_transforms(&mut self, transforms: &[Mat4]) {
-        for (i, transform) in transforms.iter().enumerate() {
-            if i < self.bone_transforms.len() {
-                self.bone_transforms[i] = *transform;
-            }
-        }
-    }
-
-    /// Render the decals with skinning
-    pub fn render(&self, render_info: &RenderInfoClass) {
-        // Apply bone transforms before rendering
-        for decal in &self.base_mesh.decals {
-            self.render_skinned_decal(decal, render_info);
-        }
-    }
-
-    /// Render a single skinned decal
-    fn render_skinned_decal(&self, decal: &Decal, render_info: &RenderInfoClass) {
-        let Some(parent) = self.base_mesh.parent_mesh.as_ref() else {
-            return;
-        };
-
-        // In a real implementation, this would transform decal vertices
-        // by the appropriate bone matrices before rendering
-        for &triangle_idx in &decal.triangles {
-            if triangle_idx < parent.triangles.len() {
-                let triangle = &parent.triangles[triangle_idx];
-                // Apply skinning transform and render
-                let _ = triangle;
-                let _ = render_info;
-            }
-        }
-    }
-
-    /// Process material run for skinned rendering
-    pub fn process_material_run(&self) -> Vec<MeshMaterialRun> {
-        if let Some(mesh) = &self.base_mesh.parent_mesh {
-            mesh.process_material_run()
-        } else {
-            Vec::new()
-        }
-    }
 }
 
 /// Individual decal data
@@ -309,14 +196,6 @@ pub struct Decal {
     pub triangles: Vec<usize>, // Indices of triangles affected by this decal
     pub vertices: Vec<Vec3>,
     pub tex_coords: Vec<Vec2>,
-}
-
-/// Material run for rendering optimization
-#[derive(Debug, Clone)]
-pub struct DecalMaterialRun {
-    pub start_decal: usize,
-    pub decal_count: usize,
-    pub texture: Rc<Texture>,
 }
 
 /// Decal system for managing decal creation and lifetime

@@ -2,17 +2,6 @@
 
 use super::*;
 
-/// Speaker types for audio configuration
-pub static SPEAKER_TYPES: &[&str] = &[
-    "2 Speakers",
-    "Headphones",
-    "Surround Sound",
-    "4 Speaker",
-    "5.1 Surround",
-    "7.1 Surround",
-];
-
-
 /// Audio settings configuration
 #[derive(Debug, Clone)]
 pub struct AudioSettings {
@@ -332,17 +321,6 @@ impl AudioManager {
 
     pub fn get_audio_event_info(&self, event_name: &str) -> Option<Arc<AudioEventInfo>> {
         self.find_audio_event_info(event_name)
-    }
-
-    pub fn is_valid_audio_event(&self, event_to_check: &AudioEventRts) -> bool {
-        if event_to_check.get_event_name().is_empty() {
-            return false;
-        }
-
-        event_to_check.get_audio_event_info().is_some()
-            || self
-                .find_audio_event_info(event_to_check.get_event_name())
-                .is_some()
     }
 
     pub fn new_audio_event_info(&mut self, audio_name: String) -> Option<Arc<AudioEventInfo>> {

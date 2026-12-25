@@ -161,7 +161,6 @@ pub(super) fn png_terrain_view_has_retail_tile_variance(path: &Path) -> bool {
     buckets.len() >= 120 && max_var >= 250.0
 }
 
-
 /// Reject clear-color / sky-only frames: lower half must show edge/texture variance.
 pub(super) fn is_procedural_runtime_fallback_png(path: &Path) -> bool {
     // Matches RuntimeHostBridge::build_procedural_fallback_png (1280x720 smooth

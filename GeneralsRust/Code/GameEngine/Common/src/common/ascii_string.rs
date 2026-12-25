@@ -24,12 +24,6 @@ use std::hash::{Hash, Hasher};
 use std::str::FromStr;
 use std::sync::Arc;
 
-/// Maximum length for formatted strings (matches C++ MAX_FORMAT_BUF_LEN)
-pub const MAX_FORMAT_BUF_LEN: usize = 2048;
-
-/// Maximum total length of any AsciiString (matches C++ MAX_LEN)
-pub const MAX_LEN: usize = 32767;
-
 /// Internal string data with reference counting via Arc.
 ///
 /// This mirrors the C++ AsciiStringData structure:
@@ -129,14 +123,6 @@ impl AsciiString {
     /// Clear the string, making it empty (releases reference)
     pub fn clear(&mut self) {
         self.inner = None;
-    }
-
-    /// Get the character at the given index
-    pub fn get_char_at(&self, index: usize) -> Option<char> {
-        match &self.inner {
-            Some(data) => data.data.chars().nth(index),
-            None => None,
-        }
     }
 
     /// Get the string as a &str
@@ -288,21 +274,6 @@ impl AsciiString {
         }
     }
 
-    /// Remove the last character
-    pub fn remove_last_char(&mut self) {
-        if let Some(ref arc) = self.inner {
-            if !arc.data.is_empty() {
-                let mut new_string = arc.data.clone();
-                new_string.pop();
-                if new_string.is_empty() {
-                    self.inner = None;
-                } else {
-                    self.inner = Some(Arc::new(AsciiStringData::new(new_string)));
-                }
-            }
-        }
-    }
-
     /// Format the string using format! style formatting
     pub fn format(&mut self, args: fmt::Arguments<'_>) {
         let formatted = format!("{}", args);
@@ -316,18 +287,6 @@ impl AsciiString {
     /// Compare with another AsciiString (case sensitive)
     pub fn compare(&self, other: &AsciiString) -> Ordering {
         self.as_str().cmp(other.as_str())
-    }
-
-    /// Compare with a string slice (case sensitive)
-    pub fn compare_str(&self, s: &str) -> Ordering {
-        self.as_str().cmp(s)
-    }
-
-    /// Compare with another AsciiString (case insensitive)
-    pub fn compare_no_case(&self, other: &AsciiString) -> Ordering {
-        self.as_str()
-            .to_lowercase()
-            .cmp(&other.as_str().to_lowercase())
     }
 
     /// Compare with a string slice (case insensitive)
@@ -425,22 +384,6 @@ impl AsciiString {
         !self.is_none()
     }
 
-    /// Get a mutable buffer for reading data (for compatibility with C++ API)
-    /// This ensures the buffer is NOT shared.
-    pub fn get_buffer_for_read(&mut self, len: usize) -> &mut String {
-        // Always create a new unique buffer for reading
-        self.inner = Some(Arc::new(AsciiStringData::new(String::with_capacity(len))));
-
-        // Get mutable reference - we know it's unique
-        if let Some(ref mut arc) = self.inner {
-            if let Some(data) = Arc::get_mut(arc) {
-                return &mut data.data;
-            }
-        }
-        // This should never happen since we just created a unique Arc
-        unreachable!("get_buffer_for_read should always have unique access");
-    }
-
     /// Get the reference count of the underlying data (for debugging)
     pub fn ref_count(&self) -> usize {
         match &self.inner {
@@ -457,60 +400,6 @@ impl AsciiString {
         }
     }
 
-    /// Get mutable access to the internal string data.
-    /// This ensures the buffer is unique (copy-on-write semantics).
-    /// Returns an empty string if the AsciiString is empty.
-    pub fn as_mut_string(&mut self) -> &mut str {
-        if self.inner.is_none() {
-            self.inner = Some(Arc::new(AsciiStringData::new(String::new())));
-        }
-
-        if let Some(ref mut arc) = self.inner {
-            // If shared, create a unique copy
-            if Arc::strong_count(arc) > 1 {
-                let data = arc.data.clone();
-                self.inner = Some(Arc::new(AsciiStringData::new(data)));
-            }
-
-            // Now get mutable access - safe because we ensured uniqueness above
-            if let Some(ref mut arc) = self.inner {
-                if let Some(data) = Arc::get_mut(arc) {
-                    return &mut data.data;
-                }
-            }
-        }
-
-        // Fallback - should never reach here. Arc::get_mut always succeeds after
-        // the strong_count check above.
-        unreachable!("as_mut_string: should always have unique access after copy-on-write")
-    }
-
-    /// Get mutable access to the internal String buffer for xfer operations.
-    /// This ensures the buffer is unique (copy-on-write semantics).
-    /// Returns a mutable reference to the internal String.
-    pub fn as_mut_string_buffer(&mut self) -> &mut String {
-        if self.inner.is_none() {
-            self.inner = Some(Arc::new(AsciiStringData::new(String::new())));
-        }
-
-        if let Some(ref mut arc) = self.inner {
-            // If shared, create a unique copy
-            if Arc::strong_count(arc) > 1 {
-                let data = arc.data.clone();
-                self.inner = Some(Arc::new(AsciiStringData::new(data)));
-            }
-
-            // Now get mutable access - safe because we ensured uniqueness above
-            if let Some(ref mut arc) = self.inner {
-                if let Some(data) = Arc::get_mut(arc) {
-                    return &mut data.data;
-                }
-            }
-        }
-
-        // Fallback - should never reach here
-        unreachable!("as_mut_string_buffer should always have unique access");
-    }
 }
 
 impl fmt::Display for AsciiString {

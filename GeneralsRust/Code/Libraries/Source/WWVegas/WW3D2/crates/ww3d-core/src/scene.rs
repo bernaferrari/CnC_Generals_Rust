@@ -250,96 +250,6 @@ impl Camera {
         true
     }
 
-    pub fn is_box_visible(&mut self, bbox: &AABox) -> bool {
-        self.update_matrices();
-        // Proper frustum culling for AABB
-        // Extract planes from view-projection matrix
-        let vp = self.view_projection_matrix;
-        let min = bbox.min;
-        let max = bbox.max;
-
-        // Helper to test all 8 corners against a plane
-        let test_plane = |normal: Vec3, d: f32| -> bool {
-            // Find the positive vertex (furthest along plane normal)
-            let p_vertex = Vec3::new(
-                if normal.x >= 0.0 { max.x } else { min.x },
-                if normal.y >= 0.0 { max.y } else { min.y },
-                if normal.z >= 0.0 { max.z } else { min.z },
-            );
-
-            // If positive vertex is outside, box is outside
-            normal.dot(p_vertex) + d >= 0.0
-        };
-
-        // Test against all 6 frustum planes
-        // Left plane
-        let left = Vec3::new(
-            vp.w_axis.x + vp.x_axis.x,
-            vp.w_axis.y + vp.x_axis.y,
-            vp.w_axis.z + vp.x_axis.z,
-        );
-        let left_d = vp.w_axis.w + vp.x_axis.w;
-        if !test_plane(left, left_d) {
-            return false;
-        }
-
-        // Right plane
-        let right = Vec3::new(
-            vp.w_axis.x - vp.x_axis.x,
-            vp.w_axis.y - vp.x_axis.y,
-            vp.w_axis.z - vp.x_axis.z,
-        );
-        let right_d = vp.w_axis.w - vp.x_axis.w;
-        if !test_plane(right, right_d) {
-            return false;
-        }
-
-        // Bottom plane
-        let bottom = Vec3::new(
-            vp.w_axis.x + vp.y_axis.x,
-            vp.w_axis.y + vp.y_axis.y,
-            vp.w_axis.z + vp.y_axis.z,
-        );
-        let bottom_d = vp.w_axis.w + vp.y_axis.w;
-        if !test_plane(bottom, bottom_d) {
-            return false;
-        }
-
-        // Top plane
-        let top = Vec3::new(
-            vp.w_axis.x - vp.y_axis.x,
-            vp.w_axis.y - vp.y_axis.y,
-            vp.w_axis.z - vp.y_axis.z,
-        );
-        let top_d = vp.w_axis.w - vp.y_axis.w;
-        if !test_plane(top, top_d) {
-            return false;
-        }
-
-        // Near plane
-        let near = Vec3::new(
-            vp.w_axis.x + vp.z_axis.x,
-            vp.w_axis.y + vp.z_axis.y,
-            vp.w_axis.z + vp.z_axis.z,
-        );
-        let near_d = vp.w_axis.w + vp.z_axis.w;
-        if !test_plane(near, near_d) {
-            return false;
-        }
-
-        // Far plane
-        let far = Vec3::new(
-            vp.w_axis.x - vp.z_axis.x,
-            vp.w_axis.y - vp.z_axis.y,
-            vp.w_axis.z - vp.z_axis.z,
-        );
-        let far_d = vp.w_axis.w - vp.z_axis.w;
-        if !test_plane(far, far_d) {
-            return false;
-        }
-
-        true
-    }
 }
 
 /// Rendering layer for organizing objects
@@ -417,9 +327,6 @@ impl Layer {
         &self.objects
     }
 
-    pub fn objects_slice_mut(&mut self) -> &mut [Box<dyn RenderObject>] {
-        &mut self.objects
-    }
 }
 
 /// Scene class for managing the scene graph
@@ -461,10 +368,6 @@ impl Scene {
         self.layers.get_mut(index)
     }
 
-    pub fn find_layer(&self, name: &str) -> Option<usize> {
-        self.layers.iter().position(|l| l.name == name)
-    }
-
     pub fn layer_count(&self) -> usize {
         self.layers.len()
     }
@@ -482,22 +385,8 @@ impl Scene {
         self.cameras.get(index)
     }
 
-    pub fn get_camera_mut(&mut self, index: usize) -> Option<&mut Camera> {
-        self.cameras.get_mut(index)
-    }
-
-    pub fn find_camera(&self, name: &str) -> Option<usize> {
-        self.cameras.iter().position(|c| c.name == name)
-    }
-
     pub fn camera_count(&self) -> usize {
         self.cameras.len()
-    }
-
-    pub fn set_active_camera(&mut self, index: usize) {
-        if index < self.cameras.len() {
-            self.active_camera = Some(index);
-        }
     }
 
     pub fn active_camera(&self) -> Option<&Camera> {
@@ -549,9 +438,6 @@ impl Scene {
         self.active_camera = None;
     }
 
-    pub fn total_object_count(&self) -> usize {
-        self.layers.iter().map(|l| l.object_count()).sum()
-    }
 }
 
 /// Scene builder for constructing scenes
@@ -676,25 +562,6 @@ impl Frustum {
         true
     }
 
-    pub fn is_box_visible(&self, bbox: &AABox) -> bool {
-        for plane in &self.planes {
-            let mut p = bbox.min;
-            if plane.normal.x >= 0.0 {
-                p.x = bbox.max.x;
-            }
-            if plane.normal.y >= 0.0 {
-                p.y = bbox.max.y;
-            }
-            if plane.normal.z >= 0.0 {
-                p.z = bbox.max.z;
-            }
-
-            if plane.normal.dot(p) + plane.distance < 0.0 {
-                return false;
-            }
-        }
-        true
-    }
 }
 
 #[cfg(test)]

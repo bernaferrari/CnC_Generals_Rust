@@ -3,12 +3,6 @@
 use super::*;
 
 impl AudioManager {
-    pub fn allocate_audio_request(&self, use_audio_event: Bool) -> AudioRequest {
-        let mut request = AudioRequest::default();
-        request.use_pending_event = use_audio_event;
-        request.requires_check_for_sample = false;
-        request
-    }
 
     pub fn append_audio_request(&mut self, request: AudioRequest) {
         self.audio_requests.push(request);
@@ -118,18 +112,6 @@ impl AudioManager {
             event.decrement_delay(MSEC_PER_LOGICFRAME_REAL);
         }
         request.set_requires_check_for_sample(true);
-    }
-
-    /// C++ `MilesAudioManager::checkForSample` (2502-2519) + `canPlayNow` limit check.
-    fn check_for_sample(&self, request: &AudioRequest) -> bool {
-        if !request.use_pending_event {
-            return true;
-        }
-        let Some(event) = request.get_pending_event() else {
-            return true;
-        };
-        let mut probe = event.clone();
-        self.check_event_can_play_now(&mut probe, None)
     }
 
     fn check_event_can_play_now(

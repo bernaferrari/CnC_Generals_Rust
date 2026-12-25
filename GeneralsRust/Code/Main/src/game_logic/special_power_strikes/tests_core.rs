@@ -1879,7 +1879,6 @@ fn scud_storm_multi_missile_scatter_and_poison_residual() {
     assert!(reg.toxin_fields_spawned_total() >= 2);
 }
 
-
 #[test]
 fn toxin_tick_uses_bound_field_object_as_damage_source() {
     // FireWeaponUpdate.cpp:83 fires from the poison-field object. Retail OCL

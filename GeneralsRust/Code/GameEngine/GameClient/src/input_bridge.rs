@@ -435,19 +435,6 @@ impl GameInputHandler {
         commands
     }
 
-    /// Convenience: process a batch of events.
-    pub fn process_input_events(
-        &mut self,
-        events: &[InputEvent],
-        modifiers: KeyModifiers,
-    ) -> Vec<GameCommand> {
-        let mut all_commands = Vec::new();
-        for event in events {
-            all_commands.extend(self.process_input_event(event, modifiers));
-        }
-        all_commands
-    }
-
     /// Retrieve a control group (0-9).
     pub fn get_control_group(&self, index: usize) -> &[u32] {
         if index < 10 {

@@ -1765,7 +1765,6 @@ End
     );
 }
 
-
 #[test]
 fn conditional_weapon_barrel_cursor_roundtrips_with_the_selected_row() {
     let content = r#"

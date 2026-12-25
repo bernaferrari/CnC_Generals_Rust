@@ -12,9 +12,6 @@ pub const SUPPLY_DROP_CRATE_MONEY_PROVIDED: u32 = 250;
 /// Retail UpgradedBoost for Upgrade_AmericaSupplyLines.
 pub const SUPPLY_DROP_CRATE_SUPPLY_LINES_BOOST: u32 = 25;
 
-/// Residual unit pickup radius (crate GeometryMajorRadius 12 + unit reach).
-pub const MONEY_CRATE_UNIT_PICKUP_RADIUS: f32 = 20.0;
-
 /// Residual BuildingPickup radius (zone / structure collect residual).
 /// Large enough to cover supply-drop line formation (±50 at spacing 20).
 pub const MONEY_CRATE_BUILDING_PICKUP_RADIUS: f32 = 80.0;
@@ -139,17 +136,6 @@ pub struct HostMoneyCrateEntry {
 
 fn default_forbidden_kind_of() -> u128 {
     KindOfMask::PROJECTILE.bits()
-}
-
-/// Result of a residual crate pickup.
-#[derive(Debug, Clone, PartialEq)]
-pub struct HostMoneyCratePickup {
-    pub crate_id: ObjectId,
-    pub picker_id: ObjectId,
-    pub team: Team,
-    pub amount: u32,
-    pub supply_lines_boost: u32,
-    pub via_building_pickup: bool,
 }
 
 /// Host residual ExecuteAnimation MoneyPickUp presentation descriptor.

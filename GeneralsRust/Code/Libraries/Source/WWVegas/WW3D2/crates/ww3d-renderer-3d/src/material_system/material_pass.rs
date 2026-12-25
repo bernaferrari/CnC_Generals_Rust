@@ -99,24 +99,6 @@ impl MaterialPassClass {
         self.pass_index = 0;
     }
 
-    /// Install material pass to rendering pipeline
-    /// This applies the shader state, binds textures, and sets material properties
-    /// C++ Reference: matpass.h line 86
-    pub fn install_materials(&self) -> Result<(), String> {
-        // In the original C++, this would:
-        // 1. Install shader (DX8Wrapper::Set_Shader)
-        // 2. Install vertex material (DX8Wrapper::Set_Material)
-        // 3. Bind textures to stages (DX8Wrapper::Set_Texture for each stage)
-
-        // For modern Rust/WGPU implementation, this is handled by:
-        // - Creating render pipelines with shader state
-        // - Setting up bind groups for textures
-        // - Uploading material uniforms
-
-        // This method serves as the coordination point for these operations
-        Ok(())
-    }
-
     /// Set texture for a specific stage
     /// C++ Reference: matpass.h line 89
     pub fn set_texture(&mut self, stage: usize, texture: Arc<TextureClass>) {
@@ -137,11 +119,6 @@ impl MaterialPassClass {
         }
     }
 
-    /// Get all textures
-    pub fn get_textures(&self) -> &[Option<Arc<TextureClass>>] {
-        &self.textures
-    }
-
     /// Get number of active texture stages
     pub fn get_stage_count(&self) -> u32 {
         self.stage_count
@@ -159,26 +136,10 @@ impl MaterialPassClass {
         &self.shader
     }
 
-    /// Get mutable shader reference
-    pub fn get_shader_mut(&mut self) -> &mut ShaderClass {
-        &mut self.shader
-    }
-
-    /// Set the vertex material
-    /// C++ Reference: matpass.h line 92
-    pub fn set_material(&mut self, material: Arc<VertexMaterialClass>) {
-        self.vertex_material = Some(material);
-    }
-
     /// Get the vertex material
     /// C++ Reference: matpass.h line 94
     pub fn get_vertex_material(&self) -> Option<&VertexMaterialClass> {
         self.vertex_material.as_ref().map(|m| m.as_ref())
-    }
-
-    /// Get the vertex material as Arc
-    pub fn get_vertex_material_arc(&self) -> Option<&Arc<VertexMaterialClass>> {
-        self.vertex_material.as_ref()
     }
 
     /// Set the mapper ID
@@ -211,40 +172,12 @@ impl MaterialPassClass {
         }
     }
 
-    /// Set mapper float argument
-    pub fn set_mapper_float_arg(&mut self, index: usize, value: f32) {
-        if index < 4 {
-            self.mapper_float_args[index] = value;
-        }
-    }
-
-    /// Get mapper float argument
-    pub fn get_mapper_float_arg(&self, index: usize) -> f32 {
-        if index < 4 {
-            self.mapper_float_args[index]
-        } else {
-            0.0
-        }
-    }
-
     pub fn set_mapper_float_args(&mut self, args: [f32; 4]) {
         self.mapper_float_args = args;
     }
 
     pub fn mapper_float_args(&self) -> [f32; 4] {
         self.mapper_float_args
-    }
-
-    /// Set cull volume for visibility testing
-    /// C++ Reference: matpass.h line 101
-    pub fn set_cull_volume(&mut self, volume: Option<OBBoxClass>) {
-        self.cull_volume = volume;
-    }
-
-    /// Get cull volume
-    /// C++ Reference: matpass.h line 102
-    pub fn get_cull_volume(&self) -> Option<&OBBoxClass> {
-        self.cull_volume.as_ref()
     }
 
     /// Check if cull volume is set
@@ -402,157 +335,6 @@ impl MaterialPassOrchestrator {
 impl Default for MaterialPassOrchestrator {
     fn default() -> Self {
         Self::new()
-    }
-}
-
-/// Builder for creating multi-pass materials
-pub struct MultiPassMaterialBuilder {
-    passes: Vec<PassConfiguration>,
-}
-
-impl MultiPassMaterialBuilder {
-    /// Create a new builder
-    pub fn new() -> Self {
-        Self { passes: Vec::new() }
-    }
-
-    /// Add a base pass with color and lighting
-    pub fn with_base_pass(
-        mut self,
-        shader: ShaderClass,
-        texture: Arc<TextureClass>,
-        vertex_material: Arc<VertexMaterialClass>,
-    ) -> Self {
-        let mut material_pass = MaterialPassClass::new();
-        material_pass.set_shader(shader);
-        material_pass.set_texture(0, texture);
-        material_pass.set_material(vertex_material);
-
-        self.passes.push(PassConfiguration::new(
-            PassOrder::Base,
-            Arc::new(material_pass),
-        ));
-        self
-    }
-
-    /// Add a detail pass with detail textures
-    pub fn with_detail_pass(
-        mut self,
-        shader: ShaderClass,
-        detail_texture: Arc<TextureClass>,
-    ) -> Self {
-        let mut material_pass = MaterialPassClass::new();
-        material_pass.set_shader(shader);
-        material_pass.set_texture(0, detail_texture);
-
-        self.passes.push(PassConfiguration::new(
-            PassOrder::Detail,
-            Arc::new(material_pass),
-        ));
-        self
-    }
-
-    /// Add an emissive pass for glow effects
-    pub fn with_emissive_pass(
-        mut self,
-        shader: ShaderClass,
-        emissive_texture: Arc<TextureClass>,
-    ) -> Self {
-        let mut material_pass = MaterialPassClass::new();
-        material_pass.set_shader(shader);
-        material_pass.set_texture(0, emissive_texture);
-
-        self.passes.push(PassConfiguration::new(
-            PassOrder::Emissive,
-            Arc::new(material_pass),
-        ));
-        self
-    }
-
-    /// Add a specular pass for glossy highlights
-    pub fn with_specular_pass(
-        mut self,
-        shader: ShaderClass,
-        specular_texture: Arc<TextureClass>,
-    ) -> Self {
-        let mut material_pass = MaterialPassClass::new();
-        material_pass.set_shader(shader);
-        material_pass.set_texture(0, specular_texture);
-
-        self.passes.push(PassConfiguration::new(
-            PassOrder::Specular,
-            Arc::new(material_pass),
-        ));
-        self
-    }
-
-    /// Build the orchestrator
-    pub fn build(self) -> MaterialPassOrchestrator {
-        let mut orchestrator = MaterialPassOrchestrator::new();
-        for pass in self.passes {
-            orchestrator.add_pass(pass);
-        }
-        orchestrator
-    }
-}
-
-impl Default for MultiPassMaterialBuilder {
-    fn default() -> Self {
-        Self::new()
-    }
-}
-
-/// Common material pass configurations
-pub struct StandardMaterialPasses;
-
-impl StandardMaterialPasses {
-    /// Create a simple opaque material with one pass
-    pub fn opaque(
-        texture: Arc<TextureClass>,
-        vertex_material: Arc<VertexMaterialClass>,
-    ) -> MaterialPassOrchestrator {
-        let shader = ShaderClass::get_opaque_shader();
-
-        MultiPassMaterialBuilder::new()
-            .with_base_pass(shader, texture, vertex_material)
-            .build()
-    }
-
-    /// Create a transparent material with alpha blending
-    pub fn transparent(
-        texture: Arc<TextureClass>,
-        vertex_material: Arc<VertexMaterialClass>,
-    ) -> MaterialPassOrchestrator {
-        let shader = ShaderClass::get_alpha_shader();
-
-        MultiPassMaterialBuilder::new()
-            .with_base_pass(shader, texture, vertex_material)
-            .build()
-    }
-
-    /// Create an additive material for effects
-    pub fn additive(texture: Arc<TextureClass>) -> MaterialPassOrchestrator {
-        let shader = ShaderClass::get_additive_shader();
-        let vertex_material = Arc::new(VertexMaterialClass::new("Additive"));
-
-        MultiPassMaterialBuilder::new()
-            .with_base_pass(shader, texture, vertex_material)
-            .build()
-    }
-
-    /// Create a two-pass material with base and detail textures
-    pub fn detailed(
-        base_texture: Arc<TextureClass>,
-        detail_texture: Arc<TextureClass>,
-        vertex_material: Arc<VertexMaterialClass>,
-    ) -> MaterialPassOrchestrator {
-        let base_shader = ShaderClass::get_opaque_shader();
-        let detail_shader = ShaderClass::get_detail_shader();
-
-        MultiPassMaterialBuilder::new()
-            .with_base_pass(base_shader, base_texture, vertex_material)
-            .with_detail_pass(detail_shader, detail_texture)
-            .build()
     }
 }
 

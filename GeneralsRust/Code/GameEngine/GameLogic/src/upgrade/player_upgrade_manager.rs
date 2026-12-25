@@ -20,33 +20,8 @@ impl PlayerUpgradeManager {
         }
     }
 
-    pub fn get_active_upgrades(&self) -> UpgradeMask {
-        self.active_upgrades
-    }
-
     pub fn has_upgrade(&self, upgrade_key: NameKeyType) -> bool {
         self.completed_upgrades.contains(&upgrade_key)
-    }
-
-    pub fn has_upgrade_by_key(&self, upgrade_key: NameKeyType) -> bool {
-        self.has_upgrade(upgrade_key)
-    }
-
-    pub fn has_upgrade_mask(&self, mask: UpgradeMask) -> bool {
-        self.active_upgrades.test_for_all(mask)
-    }
-
-    pub fn is_upgrade_in_progress(&self, _upgrade_key: NameKeyType) -> bool {
-        false
-    }
-
-    pub fn begin_upgrade(
-        &mut self,
-        _template: Arc<UpgradeTemplate>,
-        _player: &mut Player,
-        _current_frame: u32,
-    ) -> UpgradeResult<()> {
-        Ok(())
     }
 
     pub fn cancel_upgrade(
@@ -73,10 +48,6 @@ impl PlayerUpgradeManager {
     pub fn add_completed_upgrade(&mut self, upgrade_key: NameKeyType, upgrade_mask: UpgradeMask) {
         self.completed_upgrades.insert(upgrade_key);
         self.active_upgrades |= upgrade_mask;
-    }
-
-    pub fn get_total_upgrade_cost(&self) -> Int {
-        0
     }
 
     pub fn reset(&mut self) {

@@ -84,11 +84,6 @@ mod replay_fast_forward_probe;
 #[cfg(all(feature = "internal", feature = "game_client", not(target_arch = "wasm32")))]
 mod native_rank_science_probe;
 
-#[cfg(all(feature = "internal", feature = "game_client", not(target_arch = "wasm32")))]
-pub(super) fn run_native_rank_science_probe() -> anyhow::Result<()> {
-    native_rank_science_probe::run()
-}
-
 #[cfg(test)]
 mod superweapon_countdown_tests {
     use super::superweapon_countdown_text;
@@ -103,19 +98,9 @@ mod superweapon_countdown_tests {
     }
 }
 
-#[cfg(feature = "internal")]
-pub(super) fn run_replay_fast_forward_engine_probe() -> anyhow::Result<()> {
-    replay_fast_forward_probe::run_replay_fast_forward_engine_probe()
-}
-
 #[cfg(all(feature = "internal", not(target_arch = "wasm32")))]
 #[path = "snow_anim2d_owner_probe.rs"]
 mod snow_anim2d_owner_probe;
-
-#[cfg(all(feature = "internal", not(target_arch = "wasm32")))]
-pub(super) fn run_snow_anim2d_owner_probe() -> anyhow::Result<()> {
-    snow_anim2d_owner_probe::run()
-}
 
 #[cfg(all(test, feature = "game_client"))]
 #[path = "receiving_draw_module_name_tests.rs"]

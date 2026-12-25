@@ -74,28 +74,6 @@ impl RenderPipeline {
         })
     }
 
-    /// Create a basic render pipeline
-    pub fn create_basic(
-        device: &crate::device::GpuDevice,
-        compiled_shader: Arc<crate::shader::CompiledShader>,
-        label: Option<&str>,
-    ) -> Result<Self, GpuError> {
-        let layout_desc = wgpu::PipelineLayoutDescriptor {
-            label,
-            bind_group_layouts: &[],
-            immediate_size: 0,
-        };
-
-        Self::new(
-            device,
-            &layout_desc,
-            compiled_shader,
-            wgpu::PrimitiveState::default(),
-            wgpu::MultisampleState::default(),
-            label,
-        )
-    }
-
     /// Get the WGPU render pipeline
     pub fn pipeline(&self) -> &wgpu::RenderPipeline {
         &self.pipeline
@@ -121,10 +99,6 @@ impl RenderPipeline {
         self.compiled_shader.depth_stencil.is_some()
     }
 
-    /// Check if pipeline has fragment shader
-    pub fn has_fragment_shader(&self) -> bool {
-        true // Always has fragment shader in our design
-    }
 }
 
 /// Compute pipeline abstraction - stub for future implementation
@@ -264,16 +238,6 @@ impl PipelineManager {
         ))
     }
 
-    /// Get cached pipeline
-    pub fn get_cached(&self, name: &str) -> Option<&PipelineCacheEntry> {
-        self.cache.get(name)
-    }
-
-    /// Remove pipeline from cache
-    pub fn remove_cached(&mut self, name: &str) -> bool {
-        self.cache.remove(name).is_some()
-    }
-
     /// Clear pipeline cache
     pub fn clear_cache(&mut self) {
         self.cache.clear();
@@ -318,57 +282,6 @@ pub struct PipelineStats {
 pub struct PipelineConfig;
 
 impl PipelineConfig {
-    /// Create a default render pipeline configuration
-    #[allow(unreachable_code)]
-    pub fn default_render() -> wgpu::RenderPipelineDescriptor<'static> {
-        wgpu::RenderPipelineDescriptor {
-            label: Some("Default Render Pipeline"),
-            layout: None,
-            vertex: wgpu::VertexState {
-                module: panic!("Vertex shader required"), // This would be set by caller
-                entry_point: Some("main"),
-                buffers: &[],
-                compilation_options: wgpu::PipelineCompilationOptions::default(),
-            },
-            primitive: wgpu::PrimitiveState {
-                topology: wgpu::PrimitiveTopology::TriangleList,
-                strip_index_format: None,
-                front_face: wgpu::FrontFace::Ccw,
-                cull_mode: Some(wgpu::Face::Back),
-                unclipped_depth: false,
-                polygon_mode: wgpu::PolygonMode::Fill,
-                conservative: false,
-            },
-            depth_stencil: Some(wgpu::DepthStencilState {
-                format: wgpu::TextureFormat::Depth32Float,
-                depth_write_enabled: Some(true),
-                depth_compare: Some(wgpu::CompareFunction::Less),
-                stencil: wgpu::StencilState::default(),
-                bias: wgpu::DepthBiasState::default(),
-            }),
-            multisample: wgpu::MultisampleState {
-                count: 1,
-                mask: !0,
-                alpha_to_coverage_enabled: false,
-            },
-            fragment: None,
-            multiview_mask: None,
-            cache: None,
-        }
-    }
-
-    /// Create a compute pipeline configuration
-    #[allow(unreachable_code)]
-    pub fn default_compute() -> wgpu::ComputePipelineDescriptor<'static> {
-        wgpu::ComputePipelineDescriptor {
-            label: Some("Default Compute Pipeline"),
-            layout: None,
-            module: panic!("Compute shader required"), // This would be set by caller
-            entry_point: Some("main"),
-            compilation_options: wgpu::PipelineCompilationOptions::default(),
-            cache: None,
-        }
-    }
 
     /// Create a wireframe render pipeline configuration
     pub fn wireframe() -> wgpu::PrimitiveState {

@@ -266,21 +266,6 @@ pub struct BoneData {
 }
 
 impl BoneData {
-    /// Create empty bone data with specified barrel counts.
-    pub fn with_barrel_counts(primary: i32, secondary: i32, tertiary: i32) -> Self {
-        Self {
-            barrel_counts: [primary, secondary, tertiary],
-            ..Default::default()
-        }
-    }
-
-    /// Add a pristine bone entry.
-    pub fn add_pristine_bone(&mut self, name: &str, position: Vector3, transform: Matrix4) {
-        self.pristine_bones
-            .entry(name.to_string())
-            .or_default()
-            .push((position, transform));
-    }
 
     /// Add a current (animated) bone entry.
     pub fn add_current_bone(&mut self, name: &str, position: Vector3, transform: Matrix4) {
@@ -288,11 +273,6 @@ impl BoneData {
             .entry(name.to_string())
             .or_default()
             .push((position, transform));
-    }
-
-    /// Set a world-space bone transform.
-    pub fn set_worldspace_bone(&mut self, name: &str, transform: Matrix4) {
-        self.worldspace_bones.insert(name.to_string(), transform);
     }
 
     /// Query pristine bone positions matching `bone_name_prefix` starting at `start_index`.

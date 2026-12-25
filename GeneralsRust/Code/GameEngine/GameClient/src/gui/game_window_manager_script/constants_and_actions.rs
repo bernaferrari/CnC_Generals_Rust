@@ -2,9 +2,6 @@
 // Constants matching C++ GameWindowManagerScript.cpp
 // ---------------------------------------------------------------------------
 
-pub const WIN_BUFFER_LENGTH: usize = 2048;
-pub const WIN_STACK_DEPTH: usize = 10;
-
 /// Window status flag names — same order as `WindowStatus` bit flags in C++.
 /// PARITY_NOTE: C++ `WindowStatusNames[]` array, used by `parseBitString()`.
 pub const WINDOW_STATUS_NAMES: &[&str] = &[
@@ -34,27 +31,6 @@ pub const WINDOW_STATUS_NAMES: &[&str] = &[
     "FLASHING",
     "ALWAYS_COLOR",
     "ON_MOUSE_DOWN",
-];
-
-/// Window style flag names — same order as `GWS_*` bit flags in C++.
-/// PARITY_NOTE: C++ `WindowStyleNames[]` array.
-pub const WINDOW_STYLE_NAMES: &[&str] = &[
-    "PUSHBUTTON",
-    "RADIOBUTTON",
-    "CHECKBOX",
-    "VERTSLIDER",
-    "HORZSLIDER",
-    "SCROLLLISTBOX",
-    "ENTRYFIELD",
-    "STATICTEXT",
-    "PROGRESSBAR",
-    "USER",
-    "MOUSETRACK",
-    "ANIMATED",
-    "TABSTOP",
-    "TABCONTROL",
-    "TABPANE",
-    "COMBOBOX",
 ];
 
 // ---------------------------------------------------------------------------

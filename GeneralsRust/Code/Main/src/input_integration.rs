@@ -636,28 +636,10 @@ impl InputProcessor {
         self.window_size = (width, height);
     }
 
-    /// Get debug mode status
-    pub fn is_debug_mode(&self) -> bool {
-        self.debug_mode
-    }
-
-    /// Get music enabled status
-    pub fn is_music_enabled(&self) -> bool {
-        self.music_enabled
-    }
 }
 
 /// Helper functions for coordinate conversion and object detection
 impl InputProcessor {
-    /// Convert normalized device coordinates to world space
-    pub fn ndc_to_world(&self, ndc: Vec2, input: &RtsInputSystem) -> Vec3 {
-        let camera = input.get_camera();
-        Vec3::new(
-            ndc.x * camera.zoom + camera.position.x,
-            0.0,
-            ndc.y * camera.zoom + camera.position.z,
-        )
-    }
 
     /// Convert world coordinates to screen space
     pub fn world_to_screen(&self, world_pos: Vec3, input: &RtsInputSystem) -> Vec2 {

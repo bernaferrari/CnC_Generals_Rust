@@ -47,24 +47,6 @@ impl Matrix3D {
         ],
     };
 
-    /// 180 degree X-axis rotation matrix
-    pub const ROTATE_X180: Matrix3D = Matrix3D {
-        row: [
-            Vector4::new(1.0, 0.0, 0.0, 0.0),
-            Vector4::new(0.0, -1.0, 0.0, 0.0),
-            Vector4::new(0.0, 0.0, -1.0, 0.0),
-        ],
-    };
-
-    /// 270 degree X-axis rotation matrix
-    pub const ROTATE_X270: Matrix3D = Matrix3D {
-        row: [
-            Vector4::new(1.0, 0.0, 0.0, 0.0),
-            Vector4::new(0.0, 0.0, 1.0, 0.0),
-            Vector4::new(0.0, -1.0, 0.0, 0.0),
-        ],
-    };
-
     /// 90 degree Y-axis rotation matrix
     pub const ROTATE_Y90: Matrix3D = Matrix3D {
         row: [
@@ -74,47 +56,11 @@ impl Matrix3D {
         ],
     };
 
-    /// 180 degree Y-axis rotation matrix
-    pub const ROTATE_Y180: Matrix3D = Matrix3D {
-        row: [
-            Vector4::new(-1.0, 0.0, 0.0, 0.0),
-            Vector4::new(0.0, 1.0, 0.0, 0.0),
-            Vector4::new(0.0, 0.0, -1.0, 0.0),
-        ],
-    };
-
-    /// 270 degree Y-axis rotation matrix
-    pub const ROTATE_Y270: Matrix3D = Matrix3D {
-        row: [
-            Vector4::new(0.0, 0.0, -1.0, 0.0),
-            Vector4::new(0.0, 1.0, 0.0, 0.0),
-            Vector4::new(1.0, 0.0, 0.0, 0.0),
-        ],
-    };
-
     /// 90 degree Z-axis rotation matrix
     pub const ROTATE_Z90: Matrix3D = Matrix3D {
         row: [
             Vector4::new(0.0, -1.0, 0.0, 0.0),
             Vector4::new(1.0, 0.0, 0.0, 0.0),
-            Vector4::new(0.0, 0.0, 1.0, 0.0),
-        ],
-    };
-
-    /// 180 degree Z-axis rotation matrix
-    pub const ROTATE_Z180: Matrix3D = Matrix3D {
-        row: [
-            Vector4::new(-1.0, 0.0, 0.0, 0.0),
-            Vector4::new(0.0, -1.0, 0.0, 0.0),
-            Vector4::new(0.0, 0.0, 1.0, 0.0),
-        ],
-    };
-
-    /// 270 degree Z-axis rotation matrix
-    pub const ROTATE_Z270: Matrix3D = Matrix3D {
-        row: [
-            Vector4::new(0.0, 1.0, 0.0, 0.0),
-            Vector4::new(-1.0, 0.0, 0.0, 0.0),
             Vector4::new(0.0, 0.0, 1.0, 0.0),
         ],
     };
@@ -176,43 +122,10 @@ impl Matrix3D {
         }
     }
 
-    /// Create a Matrix3D from a Matrix3 rotation and translation vector
-    pub fn from_matrix3_and_translation(rotation: Matrix3, translation: Vector3) -> Self {
-        Self {
-            row: [
-                Vector4::new(
-                    rotation.row[0].x,
-                    rotation.row[0].y,
-                    rotation.row[0].z,
-                    translation.x,
-                ),
-                Vector4::new(
-                    rotation.row[1].x,
-                    rotation.row[1].y,
-                    rotation.row[1].z,
-                    translation.y,
-                ),
-                Vector4::new(
-                    rotation.row[2].x,
-                    rotation.row[2].y,
-                    rotation.row[2].z,
-                    translation.z,
-                ),
-            ],
-        }
-    }
-
     /// Create a Matrix3D from an axis-angle rotation
     pub fn from_axis_angle(axis: Vector3, angle: f32) -> Self {
         let mut matrix = Self::new();
         matrix.set_rotation_from_axis_angle(axis, angle);
-        matrix
-    }
-
-    /// Create a Matrix3D from an axis-angle rotation with precomputed sin/cos
-    pub fn from_axis_angle_with_sin_cos(axis: Vector3, sin_theta: f32, cos_theta: f32) -> Self {
-        let mut matrix = Self::new();
-        matrix.set_rotation_from_axis_angle_with_sin_cos(axis, sin_theta, cos_theta);
         matrix
     }
 
@@ -238,62 +151,9 @@ impl Matrix3D {
         }
     }
 
-    /// Create a translation matrix
-    pub fn create_translation(translation: Vector3) -> Self {
-        Self {
-            row: [
-                Vector4::new(1.0, 0.0, 0.0, translation.x),
-                Vector4::new(0.0, 1.0, 0.0, translation.y),
-                Vector4::new(0.0, 0.0, 1.0, translation.z),
-            ],
-        }
-    }
-
     /// Set matrix to identity
     pub fn make_identity(&mut self) {
         *self = Self::IDENTITY;
-    }
-
-    /// Set from individual values
-    #[allow(clippy::too_many_arguments)]
-    pub fn set_from_values(
-        &mut self,
-        m11: f32,
-        m12: f32,
-        m13: f32,
-        m14: f32,
-        m21: f32,
-        m22: f32,
-        m23: f32,
-        m24: f32,
-        m31: f32,
-        m32: f32,
-        m33: f32,
-        m34: f32,
-    ) {
-        self.row[0] = Vector4::new(m11, m12, m13, m14);
-        self.row[1] = Vector4::new(m21, m22, m23, m24);
-        self.row[2] = Vector4::new(m31, m32, m33, m34);
-    }
-
-    /// Set from an array of 12 floats
-    pub fn set_from_array(&mut self, arr: &[f32; 12]) {
-        self.row[0] = Vector4::new(arr[0], arr[1], arr[2], arr[3]);
-        self.row[1] = Vector4::new(arr[4], arr[5], arr[6], arr[7]);
-        self.row[2] = Vector4::new(arr[8], arr[9], arr[10], arr[11]);
-    }
-
-    /// Set from three row vectors and translation
-    pub fn set_from_rows_and_translation(
-        &mut self,
-        r0: Vector3,
-        r1: Vector3,
-        r2: Vector3,
-        translation: Vector3,
-    ) {
-        self.row[0] = Vector4::new(r0.x, r0.y, r0.z, translation.x);
-        self.row[1] = Vector4::new(r1.x, r1.y, r1.z, translation.y);
-        self.row[2] = Vector4::new(r2.x, r2.y, r2.z, translation.z);
     }
 
     /// Set rotation from axis-angle
@@ -353,41 +213,9 @@ impl Matrix3D {
         self.row[2].w
     }
 
-    /// Set X translation
-    pub fn set_x_translation(&mut self, x: f32) {
-        self.row[0].w = x;
-    }
-
-    /// Set Y translation
-    pub fn set_y_translation(&mut self, y: f32) {
-        self.row[1].w = y;
-    }
-
     /// Set Z translation
     pub fn set_z_translation(&mut self, z: f32) {
         self.row[2].w = z;
-    }
-
-    /// Adjust translation by a vector
-    pub fn adjust_translation(&mut self, adjustment: Vector3) {
-        self.row[0].w += adjustment.x;
-        self.row[1].w += adjustment.y;
-        self.row[2].w += adjustment.z;
-    }
-
-    /// Adjust X translation
-    pub fn adjust_x_translation(&mut self, x: f32) {
-        self.row[0].w += x;
-    }
-
-    /// Adjust Y translation
-    pub fn adjust_y_translation(&mut self, y: f32) {
-        self.row[1].w += y;
-    }
-
-    /// Adjust Z translation
-    pub fn adjust_z_translation(&mut self, z: f32) {
-        self.row[2].w += z;
     }
 
     /// Translate by individual components
@@ -395,21 +223,6 @@ impl Matrix3D {
         self.row[0].w += x;
         self.row[1].w += y;
         self.row[2].w += z;
-    }
-
-    /// Translate by a vector
-    pub fn translate_by_vector(&mut self, translation: Vector3) {
-        self.adjust_translation(translation);
-    }
-
-    /// Translate X only
-    pub fn translate_x(&mut self, x: f32) {
-        self.row[0].w += x;
-    }
-
-    /// Translate Y only
-    pub fn translate_y(&mut self, y: f32) {
-        self.row[1].w += y;
     }
 
     /// Translate Z only
@@ -523,117 +336,6 @@ impl Matrix3D {
         self.scale_xyz(scale.x, scale.y, scale.z);
     }
 
-    /// Pre-rotate around X axis
-    pub fn pre_rotate_x(&mut self, theta: f32) {
-        let cos_theta = theta.cos();
-        let sin_theta = theta.sin();
-        self.pre_rotate_x_with_sin_cos(sin_theta, cos_theta);
-    }
-
-    /// Pre-rotate around X axis with precomputed sin/cos
-    pub fn pre_rotate_x_with_sin_cos(&mut self, sin_theta: f32, cos_theta: f32) {
-        // This is a simplified version - full implementation would require more complex math
-        // For now, we'll delegate to the regular rotation
-        let _rotation = Matrix3D::from_axis_angle(Vector3::new(1.0, 0.0, 0.0), 0.0);
-        let mut temp = *self;
-        temp.rotate_x_with_sin_cos(sin_theta, cos_theta);
-        *self = temp;
-    }
-
-    /// Pre-rotate around Y axis
-    pub fn pre_rotate_y(&mut self, theta: f32) {
-        let cos_theta = theta.cos();
-        let sin_theta = theta.sin();
-        self.pre_rotate_y_with_sin_cos(sin_theta, cos_theta);
-    }
-
-    /// Pre-rotate around Y axis with precomputed sin/cos
-    pub fn pre_rotate_y_with_sin_cos(&mut self, sin_theta: f32, cos_theta: f32) {
-        let _rotation = Matrix3D::from_axis_angle(Vector3::new(0.0, 1.0, 0.0), 0.0);
-        let mut temp = *self;
-        temp.rotate_y_with_sin_cos(sin_theta, cos_theta);
-        *self = temp;
-    }
-
-    /// Pre-rotate around Z axis
-    pub fn pre_rotate_z(&mut self, theta: f32) {
-        let cos_theta = theta.cos();
-        let sin_theta = theta.sin();
-        self.pre_rotate_z_with_sin_cos(sin_theta, cos_theta);
-    }
-
-    /// Pre-rotate around Z axis with precomputed sin/cos
-    pub fn pre_rotate_z_with_sin_cos(&mut self, sin_theta: f32, cos_theta: f32) {
-        let _rotation = Matrix3D::from_axis_angle(Vector3::new(0.0, 0.0, 1.0), 0.0);
-        let mut temp = *self;
-        temp.rotate_z_with_sin_cos(sin_theta, cos_theta);
-        *self = temp;
-    }
-
-    /// In-place pre-rotate around X axis
-    pub fn in_place_pre_rotate_x(&mut self, theta: f32) {
-        // For in-place operations, we modify the rotation part only
-        let cos_theta = theta.cos();
-        let sin_theta = theta.sin();
-
-        let tmp1 = self.row[1].x;
-        let tmp2 = self.row[2].x;
-        self.row[1].x = cos_theta * tmp1 - sin_theta * tmp2;
-        self.row[2].x = sin_theta * tmp1 + cos_theta * tmp2;
-
-        let tmp1 = self.row[1].y;
-        let tmp2 = self.row[2].y;
-        self.row[1].y = cos_theta * tmp1 - sin_theta * tmp2;
-        self.row[2].y = sin_theta * tmp1 + cos_theta * tmp2;
-
-        let tmp1 = self.row[1].z;
-        let tmp2 = self.row[2].z;
-        self.row[1].z = cos_theta * tmp1 - sin_theta * tmp2;
-        self.row[2].z = sin_theta * tmp1 + cos_theta * tmp2;
-    }
-
-    /// In-place pre-rotate around Y axis
-    pub fn in_place_pre_rotate_y(&mut self, theta: f32) {
-        let cos_theta = theta.cos();
-        let sin_theta = theta.sin();
-
-        let tmp1 = self.row[0].x;
-        let tmp2 = self.row[2].x;
-        self.row[0].x = cos_theta * tmp1 + sin_theta * tmp2;
-        self.row[2].x = -sin_theta * tmp1 + cos_theta * tmp2;
-
-        let tmp1 = self.row[0].y;
-        let tmp2 = self.row[2].y;
-        self.row[0].y = cos_theta * tmp1 + sin_theta * tmp2;
-        self.row[2].y = -sin_theta * tmp1 + cos_theta * tmp2;
-
-        let tmp1 = self.row[0].z;
-        let tmp2 = self.row[2].z;
-        self.row[0].z = cos_theta * tmp1 + sin_theta * tmp2;
-        self.row[2].z = -sin_theta * tmp1 + cos_theta * tmp2;
-    }
-
-    /// In-place pre-rotate around Z axis
-    pub fn in_place_pre_rotate_z(&mut self, theta: f32) {
-        let cos_theta = theta.cos();
-        let sin_theta = theta.sin();
-
-        let tmp1 = self.row[0].x;
-        let tmp2 = self.row[0].y;
-        self.row[0].x = cos_theta * tmp1 + sin_theta * tmp2;
-        self.row[0].y = -sin_theta * tmp1 + cos_theta * tmp2;
-
-        let tmp1 = self.row[1].x;
-        let tmp2 = self.row[1].y;
-        self.row[1].x = cos_theta * tmp1 + sin_theta * tmp2;
-        self.row[1].y = -sin_theta * tmp1 + cos_theta * tmp2;
-
-        let tmp1 = self.row[2].x;
-        let tmp2 = self.row[2].y;
-        self.row[2].x = cos_theta * tmp1 + sin_theta * tmp2;
-        self.row[2].y = -sin_theta * tmp1 + cos_theta * tmp2;
-    }
-
     /// Get X vector (first column as row vector)
     pub fn get_x_vector(&self) -> Vector3 {
         Vector3::new(self.row[0].x, self.row[1].x, self.row[2].x)
@@ -647,18 +349,6 @@ impl Matrix3D {
     /// Get Z vector (third column as row vector)
     pub fn get_z_vector(&self) -> Vector3 {
         Vector3::new(self.row[0].z, self.row[1].z, self.row[2].z)
-    }
-
-    /// Get X rotation approximation
-    pub fn get_x_rotation(&self) -> f32 {
-        let v = *self * Vector3::new(0.0, 1.0, 0.0);
-        WWMath::atan2f(v.z, v.y)
-    }
-
-    /// Get Y rotation approximation
-    pub fn get_y_rotation(&self) -> f32 {
-        let v = *self * Vector3::new(0.0, 0.0, 1.0);
-        WWMath::atan2f(v.x, v.z)
     }
 
     /// Get Z rotation approximation
@@ -683,13 +373,6 @@ impl Matrix3D {
             self.row[1].x * v.x + self.row[1].y * v.y + self.row[1].z * v.z,
             self.row[2].x * v.x + self.row[2].y * v.y + self.row[2].z * v.z,
         )
-    }
-
-    /// Rotate a vector by the inverse of this matrix
-    pub fn inverse_rotate_vector(&self, v: Vector3) -> Vector3 {
-        // For orthogonal matrices, inverse is transpose
-        let inv = self.inverse();
-        inv.rotate_vector(v)
     }
 
     /// Get the inverse of this matrix

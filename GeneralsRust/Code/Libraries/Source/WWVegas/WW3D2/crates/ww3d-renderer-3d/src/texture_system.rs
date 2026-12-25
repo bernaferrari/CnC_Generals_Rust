@@ -148,7 +148,6 @@ impl TextureClass {
         self.dds.as_ref()
     }
 
-
     /// Create a placeholder texture from W3D metadata, deferring actual image
     /// loading until the texture manager resolves the resource.
     pub fn from_w3d_descriptor(descriptor: &W3dTextureStruct) -> Self {
@@ -347,11 +346,6 @@ impl TextureClass {
     /// Access the inferred sampler settings for this texture.
     pub fn stage_settings(&self) -> TextureStageSettings {
         self.stage_settings
-    }
-
-    /// Override the sampler settings for this texture.
-    pub fn set_stage_settings(&mut self, settings: TextureStageSettings) {
-        self.stage_settings = settings;
     }
 
     /// Previously created default view, when supplied by the texture owner.
@@ -762,22 +756,6 @@ impl DDSLoader {
         Ok(_data.to_vec())
     }
 
-    /// Calculate compressed texture size
-    pub fn calculate_compressed_size(width: u32, height: u32, format: TextureFormat) -> u32 {
-        let block_size = match format {
-            TextureFormat::Bc1RgbaUnorm => 8,  // DXT1: 64 bits per 4x4 block
-            TextureFormat::Bc2RgbaUnorm => 16, // DXT3: 128 bits per 4x4 block
-            TextureFormat::Bc3RgbaUnorm => 16, // DXT5: 128 bits per 4x4 block
-            TextureFormat::Bc4RUnorm => 8,     // ATI1: 64 bits per 4x4 block
-            TextureFormat::Bc5RgUnorm => 16,   // ATI2: 128 bits per 4x4 block
-            _ => return width * height * 4,    // Uncompressed fallback
-        };
-
-        let blocks_wide = width.div_ceil(4);
-        let blocks_high = height.div_ceil(4);
-
-        blocks_wide * blocks_high * block_size
-    }
 }
 
 #[cfg(test)]

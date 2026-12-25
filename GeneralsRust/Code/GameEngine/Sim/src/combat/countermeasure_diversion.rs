@@ -224,7 +224,6 @@ mod tests {
         assert_eq!(world.selection_queries, 1);
     }
 
-
     #[test]
     fn selector_failed_distance_on_newest_flare_does_not_expose_older_flare() {
         let old = ObjectId(1);

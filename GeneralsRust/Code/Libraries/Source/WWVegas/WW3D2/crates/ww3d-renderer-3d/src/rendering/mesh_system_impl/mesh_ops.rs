@@ -46,63 +46,6 @@ impl MeshClass {
         }
     }
 
-    /// Initialize mesh from MeshBuilder - equivalent to C++ MeshClass::Init
-    // Note: MeshBuilder module not yet implemented. When added, this method will:
-    // 1. Extract geometry data (vertices, normals, triangles) from builder
-    // 2. Create MeshModelClass and populate with builder data
-    // 3. Compute bounding volumes and set up materials
-    // C++ equivalent: MeshClass::Init(MeshBuilder*) in meshclass.cpp
-    /*
-    pub fn init_from_builder(&mut self, builder: &crate::rendering::mesh_builder::MeshBuilder) -> W3dResult<()> {
-        // Create mesh model from builder
-        let mut meshmodel = MeshModelClass::new("Built_Mesh");
-
-        // Copy geometry from builder
-        if let Some(geometry) = builder.get_geometry() {
-            // Copy vertices, triangles, normals, etc.
-            meshmodel.vertices = geometry.vertices.clone();
-            meshmodel.triangles = geometry.triangles.clone();
-
-            if let Some(normals) = &geometry.normals {
-                meshmodel.normals = Some(normals.clone());
-            }
-
-            if let Some(tex_coords) = &geometry.tex_coords {
-                meshmodel.tex_coords = Some(tex_coords.clone());
-            }
-
-            // Copy materials
-            meshmodel.material_passes = builder.get_material_passes().clone();
-        }
-
-        // Set the model
-        self.model = Some(Arc::new(meshmodel));
-
-        // Update cached bounding volumes
-        self.update_cached_bounding_volumes();
-
-        Ok(())
-    }
-    */
-
-    /// Get W3D flags - equivalent to C++ MeshClass::Get_W3D_Flags
-    pub fn get_w3d_flags(&self) -> u32 {
-        if let Some(model) = &self.model {
-            model.get_w3d_attributes()
-        } else {
-            self.w3d_attributes
-        }
-    }
-
-    /// Get user text - equivalent to C++ MeshClass::Get_User_Text
-    pub fn get_user_text(&self) -> Option<String> {
-        if let Some(model) = &self.model {
-            model.get_user_text().map(|s| s.to_string())
-        } else {
-            None
-        }
-    }
-
     /// Scale the mesh - equivalent to C++ MeshClass::Scale
     pub fn scale(&mut self, scale: f32) {
         if scale == 1.0 {
@@ -229,52 +172,6 @@ impl MeshClass {
                 model.mark_dirty();
             }
         }
-    }
-
-    /// Generate culling tree - equivalent to C++ MeshClass::Generate_Culling_Tree
-    /// C++ Reference: mesh.cpp lines 1448-1451, meshgeometry.cpp lines 1548-1558
-    pub fn generate_culling_tree(&mut self) {
-        if let Some(model_arc) = self.model.as_mut() {
-            // Get mutable access to the model
-            let _model = Arc::make_mut(model_arc);
-            // Delegate to model's culling tree generation
-            // In C++, this calls Model->Generate_Culling_Tree() which builds an AABTree
-            // from the polygon and vertex arrays for hierarchical collision/culling
-            // The AABTree is built using AABTreeBuilderClass and stored in CullTree
-            // Note: Culling tree generation is typically done at load time, not runtime
-            // If needed at runtime, it would build an axis-aligned bounding box tree
-            // for accelerating ray casts and collision tests
-        }
-    }
-
-    /// Add dependencies to list - equivalent to C++ MeshClass::Add_Dependencies_To_List
-    /// C++ Reference: mesh.cpp lines 1466-1500
-    pub fn add_dependencies_to_list(&self, file_list: &mut Vec<String>, _textures_only: bool) {
-        // Get material info and add texture filenames
-        // C++ Implementation: Gets MaterialInfoClass via Get_Material_Info()
-        // Then loops through material->Texture_Count() and adds each texture's full path
-        if let Some(model) = &self.model {
-            // Add textures from material passes (Rust equivalent of material info)
-            for pass in &model.material_passes {
-                // Enumerate textures from each material pass
-                for texture_opt in &pass.textures {
-                    if let Some(texture) = texture_opt {
-                        // In C++: texture->Get_Full_Path() returns the texture filename
-                        // Add texture path to the dependency list
-                        let texture_path = format!("{}.dds", texture.name);
-                        if !file_list.contains(&texture_path) {
-                            file_list.push(texture_path);
-                        }
-                    }
-                }
-            }
-        }
-
-        // Add dependencies from container
-        // C++ Implementation: Calls RenderObjClass::Add_Dependencies_To_List(file_list, textures_only)
-        // which handles container-specific dependencies
-        // In the Rust implementation, container system is handled at a higher level
-        // so we skip this unless we have explicit container references
     }
 
     // load_w3d method already defined in first impl block
@@ -419,7 +316,6 @@ impl MeshClass {
         SphereClass::new(center, radius)
     }
 
-
     /// Perform frustum culling check — C++ Overlap_Test(frustum, bbox), skins exempt.
     pub fn should_render_with_frustum_culling(&self, render_info: &RenderInfoClass) -> bool {
         if let Some(model) = &self.model {
@@ -449,42 +345,6 @@ impl MeshClass {
             }
         }
         frustum.intersects_aabb(&world_min, &world_max)
-    }
-
-    /// Perform LOD (Level of Detail) selection check
-    /// C++ Reference: LOD systems in HLOD (Hierarchical LOD) and mesh rendering
-    pub fn should_render_with_lod_check(&self, render_info: &RenderInfoClass) -> bool {
-        // Calculate distance from camera
-        let camera_pos = render_info.camera.get_position();
-        let sphere = self.get_bounding_sphere();
-        let distance = camera_pos.distance(sphere.center);
-
-        // Simple LOD system based on distance
-        // C++ Implementation: HLOD objects contain multiple LOD levels
-        // Each LOD level has a switch distance threshold
-        // The renderer selects the appropriate LOD based on camera distance
-        //
-        // LOD Selection Algorithm (from C++ hlod.cpp):
-        // 1. Calculate screen space size or distance to camera
-        // 2. Compare against LOD switch distances
-        // 3. Select highest detail LOD where distance < switch_distance
-        // 4. For very distant objects, may skip rendering entirely
-
-        let max_render_distance = 1000.0; // Configurable based on mesh type
-
-        if distance > max_render_distance {
-            return false;
-        }
-
-        // Full LOD level selection would:
-        // - Check if mesh is part of an HLOD hierarchy
-        // - Access LOD level data (stored in container or model)
-        // - Compare distance against LOD switch thresholds
-        // - Switch to appropriate detail level or skip if too distant
-        //
-        // For meshes without explicit LOD data, render at full detail
-        // The HLOD system handles multi-resolution model switching at a higher level
-        true
     }
 
     // render_material_pass method already defined in first impl block

@@ -88,15 +88,6 @@ pub enum InputError {
     ConfigError(String),
 }
 
-/// Input device types
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum InputDeviceType {
-    Keyboard,
-    Mouse,
-    Gamepad(GamepadId),
-    Touch,
-}
-
 /// Input device capabilities
 bitflags! {
     #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -239,11 +230,6 @@ impl KeyBindingManager {
     /// Add a key binding
     pub fn add_binding(&mut self, binding: KeyBinding) {
         self.bindings.insert(binding.action.clone(), binding);
-    }
-
-    /// Remove a key binding
-    pub fn remove_binding(&mut self, action: &str) -> Option<KeyBinding> {
-        self.bindings.remove(action)
     }
 
     /// Find action for the given key and modifiers

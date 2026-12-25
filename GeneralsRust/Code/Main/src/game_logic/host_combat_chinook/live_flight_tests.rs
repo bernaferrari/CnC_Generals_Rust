@@ -494,7 +494,6 @@ fn live_host_chinooks_unstack_landing_dest() {
     });
 }
 
-
 #[cfg(all(feature = "game_client", not(target_arch = "wasm32")))]
 #[test]
 fn near_ground_chinook_resolves_occupied_pad_after_ordered_cargo_loss() {

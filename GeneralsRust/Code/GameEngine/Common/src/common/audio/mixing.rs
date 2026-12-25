@@ -18,17 +18,11 @@ use realfft::{ComplexToReal, RealFftPlanner, RealToComplex};
 use crate::common::audio::{AudioHandle, Bool, Real, UnsignedInt};
 use generals_game_domain::audio::AudioAffect;
 
-/// Maximum number of audio buses
-pub const MAX_AUDIO_BUSES: usize = 32;
-
 /// Maximum number of effects per bus
 pub const MAX_EFFECTS_PER_BUS: usize = 16;
 
 /// Audio buffer size for effect processing
 pub const EFFECT_BUFFER_SIZE: usize = 512;
-
-/// Default sample rate for processing
-pub const PROCESSING_SAMPLE_RATE: u32 = 44100;
 
 /// Audio quality levels
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -129,11 +123,6 @@ impl AudioBus {
         if self.effects.len() < MAX_EFFECTS_PER_BUS {
             self.effects.push(effect);
         }
-    }
-
-    /// Remove an effect from the bus
-    pub fn remove_effect(&mut self, effect_id: UnsignedInt) {
-        self.effects.retain(|effect| effect.get_id() != effect_id);
     }
 
     /// Process audio through the bus effects chain
@@ -828,34 +817,6 @@ impl AudioMixer {
         }
     }
 
-    /// Set bus volume
-    pub fn set_bus_volume(&self, bus_id: UnsignedInt, volume: f32) {
-        if let Some(bus) = self.state.write().buses.get_mut(&bus_id) {
-            bus.volume = volume.clamp(0.0, 2.0);
-        }
-    }
-
-    /// Set bus pan
-    pub fn set_bus_pan(&self, bus_id: UnsignedInt, pan: f32) {
-        if let Some(bus) = self.state.write().buses.get_mut(&bus_id) {
-            bus.pan = pan.clamp(-1.0, 1.0);
-        }
-    }
-
-    /// Mute/unmute a bus
-    pub fn set_bus_mute(&self, bus_id: UnsignedInt, muted: bool) {
-        if let Some(bus) = self.state.write().buses.get_mut(&bus_id) {
-            bus.muted = muted;
-        }
-    }
-
-    /// Solo/unsolo a bus
-    pub fn set_bus_solo(&self, bus_id: UnsignedInt, solo: bool) {
-        if let Some(bus) = self.state.write().buses.get_mut(&bus_id) {
-            bus.solo = solo;
-        }
-    }
-
     /// Get bus by audio affect type
     pub fn get_bus_for_affect(&self, affect: AudioAffect) -> Option<UnsignedInt> {
         let state = self.state.read();
@@ -956,16 +917,6 @@ impl AudioMixer {
         (master_left, master_right)
     }
 
-    /// Set audio quality
-    pub fn set_quality(&mut self, quality: AudioQuality) {
-        self.state.write().quality = quality;
-        self.buffer_size = quality.get_buffer_size();
-    }
-
-    /// Get current audio quality
-    pub fn get_quality(&self) -> AudioQuality {
-        self.state.read().quality
-    }
 }
 
 #[cfg(test)]

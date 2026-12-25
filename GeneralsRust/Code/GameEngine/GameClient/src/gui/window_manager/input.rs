@@ -479,18 +479,6 @@ impl WindowManager {
         false
     }
 
-    pub(crate) fn send_mouse_message_up_chain(
-        &mut self,
-        start: &Rc<RefCell<GameWindow>>,
-        msg: WindowMessage,
-        data: WindowMsgData,
-        x: i32,
-        y: i32,
-        stop_at: Option<&Rc<RefCell<GameWindow>>>,
-        effects: &mut crate::gui::game_window::WindowEventEffects<'_>,
-    ) -> Option<Rc<RefCell<GameWindow>>> {
-        self.send_mouse_message_up_chain_phase(start, msg, data, x, y, stop_at, None, Some(effects))
-    }
     fn send_mouse_message_up_chain_phase(
         &mut self,
         start: &Rc<RefCell<GameWindow>>,
@@ -947,43 +935,6 @@ impl WindowManager {
         ignore_enabled: bool,
     ) -> Rc<RefCell<GameWindow>> {
         GameWindow::point_in_child(window, x, y, ignore_enabled)
-    }
-
-    /// Find window at specific point (recursive)
-    pub(crate) fn find_window_at_point(
-        &self,
-        window: &Rc<RefCell<GameWindow>>,
-        x: i32,
-        y: i32,
-        ignore_enabled: bool,
-    ) -> Option<Rc<RefCell<GameWindow>>> {
-        let window_borrow = window.borrow();
-
-        // Skip if hidden or no-input
-        if window_borrow.is_hidden() || window_borrow.get_status().contains(WindowStatus::NO_INPUT)
-        {
-            return None;
-        }
-
-        // Skip if disabled (unless ignoring enabled state)
-        if !ignore_enabled && !window_borrow.is_enabled() {
-            return None;
-        }
-
-        // Check if point is in this window
-        if window_borrow.point_in_window(x, y) {
-            // Check children first (they're on top)
-            for child in window_borrow.children() {
-                if let Some(found) = self.find_window_at_point(child, x, y, ignore_enabled) {
-                    return Some(found);
-                }
-            }
-
-            // Return this window if no child found
-            return Some(window.clone());
-        }
-
-        None
     }
 
     pub(crate) fn find_window_at_point_raw(

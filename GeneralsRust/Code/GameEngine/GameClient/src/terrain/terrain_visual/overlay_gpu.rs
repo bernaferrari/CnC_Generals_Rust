@@ -11,7 +11,6 @@ use ww3d_core::trig::fast_sin;
 
 const NUM_BUMP_FRAMES: i32 = 32;
 const WATER_GRID_DAMP: f32 = 0.93;
-const FEATHER_THICKNESS: f32 = 4.0;
 
 impl TerrainVisualImpl {
     fn apply_tree_world_bounds(&mut self) {
@@ -153,29 +152,6 @@ impl TerrainVisualImpl {
             }
             self.overlay.overlays_dirty = true;
         }
-    }
-
-    pub fn init_shroud_overlay(
-        &mut self,
-        width: i32,
-        height: i32,
-        cell_size: f32,
-        origin: [f32; 2],
-    ) {
-        let width = width.max(0);
-        let height = height.max(0);
-        self.overlay.shroud_width = width;
-        self.overlay.shroud_height = height;
-        self.overlay.shroud_cell_size = cell_size.max(1.0);
-        self.overlay.shroud_origin = origin;
-        self.overlay.shroud_tint = None;
-        self.overlay.shroud_cells =
-            vec![255u8; (width as usize).saturating_mul(height as usize)].into();
-        self.shroud_gpu.dirty = true;
-        self.shroud_gpu.changed_cells = Some(ShroudRect {
-            min: [0, 0],
-            end: if width == 0 || height == 0 { [1, 1] } else { [width as u32, height as u32] },
-        });
     }
 
     /// Remove the previous world's projected shroud. An inactive presentation
@@ -344,16 +320,6 @@ impl TerrainVisualImpl {
     /// Count GPU polygon-water meshes after a map handoff (not per-frame telemetry).
     pub fn polygon_water_mesh_count(&self) -> usize {
         self.polygon_water_meshes.len()
-    }
-
-    pub fn add_heat_smudge(&mut self, smudge: TerrainSmudge) {
-        self.overlay.smudges.push(smudge);
-        self.overlay.overlays_dirty = true;
-    }
-
-    pub fn clear_heat_smudges(&mut self) {
-        self.overlay.smudges.clear();
-        self.smudge_mesh = None;
     }
 
     fn load_water_tracks_from_map(&mut self) {
@@ -1906,7 +1872,6 @@ fn shoreline_cell_window(
         boundary(min[axis], false)..boundary(max[axis], true).saturating_sub(1)
     })
 }
-
 
 impl SnowMesh {
     fn upload(&mut self, device: &wgpu::Device, queue: Option<&wgpu::Queue>) {

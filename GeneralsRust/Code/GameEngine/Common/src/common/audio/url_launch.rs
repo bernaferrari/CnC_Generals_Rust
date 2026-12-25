@@ -33,7 +33,6 @@ pub type HResult = i32;
 const S_OK: HResult = 0;
 const E_FAIL: HResult = -1;
 const E_INVALIDARG: HResult = -2;
-const E_OUTOFMEMORY: HResult = -3;
 
 const FILE_PREFIX: &str = "file://";
 
@@ -438,36 +437,6 @@ fn hresult_from_win32(code: DWORD) -> HResult {
 /// Utility function to check if a URL launching capability exists on the system
 pub fn can_launch_urls() -> bool {
     get_default_browser_command().is_some()
-}
-
-/// Launch a URL and wait for the process to complete (blocking)
-pub fn launch_url_blocking(url: &str) -> HResult {
-    if url.is_empty() {
-        return E_INVALIDARG;
-    }
-
-    let result = if cfg!(target_os = "windows") {
-        Command::new("cmd")
-            .args(["/C", "start", "/wait", "", url])
-            .status()
-    } else if cfg!(target_os = "macos") {
-        Command::new("open").args(["-W", url]).status()
-    } else if cfg!(target_os = "linux") {
-        Command::new("xdg-open").arg(url).status()
-    } else {
-        return E_FAIL;
-    };
-
-    match result {
-        Ok(status) => {
-            if status.success() {
-                S_OK
-            } else {
-                E_FAIL
-            }
-        }
-        Err(_) => E_FAIL,
-    }
 }
 
 #[cfg(test)]

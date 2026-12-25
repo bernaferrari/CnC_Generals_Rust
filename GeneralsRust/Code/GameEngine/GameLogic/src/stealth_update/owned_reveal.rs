@@ -45,83 +45,11 @@ impl StealthUpdateModule {
         }
         Arc::clone(&self.controller)
     }
-    pub(crate) fn admit_native(
-        &mut self,
-        owner: &Arc<RwLock<Object>>,
-        frame: u32,
-        pulse: f32,
-    ) -> Result<(bool, u32), String> {
-        let mut controller = self
-            .controller
-            .lock()
-            .map_err(|_| "stealth admission controller poisoned")?;
-        controller.validate_native_owner(owner, false)?;
-        if controller.native_ready {
-            return Err("stealth already admitted or restored".into());
-        }
-        controller.initialize_at(frame, pulse);
-        self.next_call_frame_and_phase = if self.data.read().tuning.granted_by_special_power {
-            crate::modules::UpdateSleepTime::Forever.to_u32()
-        } else {
-            frame.wrapping_add(1)
-        };
-        Ok((self.data.read().tuning.innate_stealth, self.next_call_frame_and_phase))
-    }
 }
 impl StealthController {
     fn initialize_at(&mut self, frame: u32, pulse: f32) {
         self.runtime.allowed_frame = frame.wrapping_add(self.data.read().tuning.stealth_delay_frames);
         self.runtime.pulse_phase = pulse;
         self.native_ready = true;
-    }
-    pub(crate) fn validate_native_owner(
-        &self,
-        owner: &Arc<RwLock<Object>>,
-        require_ready: bool,
-    ) -> Result<(), String> {
-        let exact = self
-            .owner
-            .as_ref()
-            .and_then(Weak::upgrade)
-            .ok_or("stealth construction owner retired or unbound")?;
-        if !Arc::ptr_eq(&exact, owner) {
-            return Err("stealth belongs to another factory owner".into());
-        }
-        if require_ready && !self.native_ready {
-            return Err("stealth needs explicit birth admission".into());
-        }
-        Ok(())
-    }
-    pub(crate) fn uses_rider_stealth(&self) -> bool {
-        self.data.read().tuning.use_rider_stealth
-    }
-    pub(crate) fn birth_deadline(&self) -> u32 {
-        self.runtime.allowed_frame
-    }
-    pub(crate) fn is_native_ready(&self) -> bool {
-        self.native_ready
-    }
-    pub(crate) fn detection_orders_idle_enemies(&self) -> bool {
-        self.data.read().tuning.order_idle_enemies_to_attack_me_upon_reveal
-    }
-    pub(crate) fn mark_as_detected_at_owned(&mut self, frame: u32, frames: u32) -> bool {
-        assert!(self.native_ready, "stealth must be admitted before reveal");
-        let disguise = self.is_disguised();
-        // CPP disguiseAsObject(NULL) changes the reveal transition only once
-        // the visual disguise is installed. A pending template alone is not it.
-        if disguise && self.disguised {
-            self.begin_disguise_reveal();
-        }
-        if frames == 0 {
-            self.runtime.detection_expires_frame = frame.wrapping_add(self.data.read().tuning.stealth_delay_frames);
-        } else if self.runtime.detection_expires_frame < frame.wrapping_add(frames) {
-            self.runtime.detection_expires_frame = frame.wrapping_add(frames);
-        }
-        // CPP markAsDetected changes the deadline; update observes it later.
-        // It does not set DETECTED/STEALTHED immediately as the old adapter does.
-        disguise
-    }
-    pub(crate) fn detection_deadline(&self) -> u32 {
-        self.runtime.detection_expires_frame
     }
 }

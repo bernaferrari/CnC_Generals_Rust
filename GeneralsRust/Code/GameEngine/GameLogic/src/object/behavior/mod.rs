@@ -323,10 +323,7 @@ pub mod spy_vision_update {
     pub use crate::object::update::spy_vision_update::*;
 }
 pub mod special_power_update_module {
-    pub use crate::object::update::special_power_update::{
-        SpecialPowerCommandOption, SpecialPowerUpdateModule, SpecialPowerUpdateModuleData,
-        SpecialPowerUpdateModuleFactory,
-    };
+    pub use crate::object::update::special_power_update::{SpecialPowerCommandOption, SpecialPowerUpdateModule, SpecialPowerUpdateModuleData};
 }
 pub mod update_module {
     pub use crate::modules::{
@@ -359,13 +356,6 @@ pub mod auto_heal_behavior {
             Self
         }
 
-        pub fn new_from_object_handle(
-            _object: Arc<RwLock<Object>>,
-            _module_data: ModuleDataHandle,
-        ) -> Self {
-            Self
-        }
-
         pub(crate) fn construct_inert_with_object_id(
             _object_id: ObjectID,
             _module_data: ModuleDataHandle,
@@ -377,49 +367,8 @@ pub mod auto_heal_behavior {
             self
         }
 
-        pub(crate) fn validate_owned_damage_callback(&self) -> Result<(), String> {
-            Ok(())
-        }
-
-        pub(crate) fn admit_owned_birth(
-            &mut self,
-            _frame: u32,
-            _random: &mut dyn game_engine::common::common_services::LogicRandom,
-        ) -> Result<u32, String> {
-            Ok(0x3fff_ffff)
-        }
-
-        pub(crate) fn is_owned_birth_admitted(&self) -> bool {
-            false
-        }
-
-        pub(crate) fn damage_wake_at(&self, _frame: u32) -> Option<UpdateSleepTime> {
-            None
-        }
-
-        pub(crate) fn on_damage_at_owned(&mut self, _frame: u32) -> Option<u32> {
-            None
-        }
-
-        pub(crate) fn validate_delete_owned(&self) -> Result<(), String> {
-            Ok(())
-        }
-
-        pub(crate) fn stop_healing_owned(&mut self) {}
-
-        pub(crate) fn delete_owned(&mut self) -> Result<(), String> {
-            Ok(())
-        }
-
         pub fn undo_upgrade(&mut self) {}
-        pub fn stop_healing(&mut self) {}
         pub fn give_self_upgrade(&mut self) {}
-        pub fn is_upgrade_active(&self) -> Bool {
-            false
-        }
-        pub fn last_wake_sleep(&self) -> Option<UpdateSleepTime> {
-            None
-        }
     }
 
     impl BehaviorModuleInterface for AutoHealBehavior {}
@@ -538,18 +487,6 @@ pub mod dumb_projectile_behavior {
     pub use generals_sim::object::dumb_projectile_behavior::DumbProjectileBehaviorModuleData;
 
     stub_behavior!(DumbProjectileBehavior);
-    impl DumbProjectileBehavior {
-        pub fn projectile_launch_at_object_or_position(
-            &mut self,
-            _victim: Option<ObjectID>,
-            _victim_pos: &Coord3D,
-            _launcher: ObjectID,
-            _weapon_slot: crate::weapon::WeaponSlotType,
-            _specific_barrel_to_use: i32,
-            _detonation_weapon: Option<Arc<crate::weapon::WeaponTemplate>>,
-        ) {
-        }
-    }
     impl crate::modules::ProjectileUpdateInterface for DumbProjectileBehavior {
         fn projectile_update(&mut self, _object_id: ObjectID, _delta_time: Real) {}
     }
@@ -621,12 +558,6 @@ pub mod slow_death_behavior {
         fn is_die_applicable(&self, damage_info: &DamageInfo) -> bool;
     }
 
-    pub(crate) enum OwnedSlowBegin {
-        AlreadyActive,
-        Destroy,
-        Wake(UpdateSleepTime),
-    }
-
     #[derive(Debug)]
     pub struct SlowDeathBehavior {
         module_name_key: NameKeyType,
@@ -641,38 +572,7 @@ pub mod slow_death_behavior {
             })
         }
 
-        pub(crate) fn new_with_object_id(
-            _object_id: ObjectID,
-            module_data: ModuleDataHandle,
-        ) -> Result<Self, BoxErr> {
-            Ok(Self {
-                module_name_key: NameKeyGenerator::name_to_key("SlowDeathBehavior"),
-                module_data,
-            })
-        }
-
         pub(crate) fn bind_update_proxy(&mut self, _proxy: crate::modules::UpdateModulePtr) {}
-
-        pub(crate) fn validate_owned_die(&self, _owner: &Object, _scale: f32) -> Result<(), String> {
-            Ok(())
-        }
-
-        pub(crate) fn is_applicable_owned(&self, _owner: &Object, _damage: &DamageInfo) -> bool {
-            false
-        }
-
-        pub(crate) fn probability_owned(&self, _damage: &DamageInfo, _max_health: f32) -> Int {
-            1
-        }
-
-        pub(crate) fn begin_owned(
-            &mut self,
-            _now: u32,
-            _scale: f32,
-            _random: &mut dyn game_engine::common::common_services::LogicRandom,
-        ) -> OwnedSlowBegin {
-            OwnedSlowBegin::Destroy
-        }
 
         pub(crate) fn update_owned(&mut self, _now: u32, _scale: f32) -> bool {
             true
@@ -1048,13 +948,6 @@ pub mod production_update {
             Ok(Self)
         }
 
-        pub fn queue_production(&mut self, _entry: ProductionQueueEntry) -> Bool {
-            true
-        }
-
-        pub fn cancel_production_entry(&mut self, _index: usize) -> Bool {
-            false
-        }
     }
 
     impl BehaviorModuleInterface for ProductionUpdate {}
@@ -1093,8 +986,6 @@ pub mod production_update_behavior {
         Other,
     }
 
-    #[derive(Debug, Default, Clone, Copy)]
-    pub struct ProductionUpdateBehavior;
 }
 
 pub mod queue_production_exit_behavior {
@@ -1104,19 +995,6 @@ pub mod queue_production_exit_behavior {
     pub type ExitDoorType = i32;
     pub const DOOR_1: ExitDoorType = 0;
     pub const DOOR_NONE_AVAILABLE: ExitDoorType = -1;
-
-    #[derive(Debug, Clone)]
-    pub struct ExitResult {
-        pub exit_position: Coord3D,
-        pub exit_orientation: f32,
-        pub rally_point: Coord3D,
-        pub creation_in_air: bool,
-    }
-
-    #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-    pub enum UpdateResult {
-        Continue,
-    }
 
     stub_behavior!(QueueProductionExitBehavior);
     impl game_engine::common::thing::module::ProductionRallyPointBehavior
@@ -1149,10 +1027,6 @@ pub mod radar_update {
             _module_data: ModuleDataHandle,
         ) -> Result<Self, BoxErr> {
             Ok(Self)
-        }
-
-        pub fn from_config(_config: RadarUpdateConfig) -> Self {
-            Self
         }
 
         pub(crate) fn extended_at(&mut self, _frame: UnsignedInt) {}
@@ -1264,8 +1138,6 @@ pub mod generate_minefield_behavior {
 
     pub type ObjectId = u32;
     pub const INVALID_OBJECT_ID: ObjectId = 0;
-    pub type MineTemplateId = String;
-    pub type FXTemplateId = String;
     pub type BehaviorResult<T> = Result<T, BehaviorError>;
 
     #[derive(Debug, Clone)]
@@ -1286,32 +1158,7 @@ pub mod generate_minefield_behavior {
 
     impl std::error::Error for BehaviorError {}
 
-    pub(crate) fn mine_structure_query_geometry(
-        template_geometry: &crate::common::GeometryInfo,
-        skip: f32,
-    ) -> crate::object::collide::collision_geometry::GeometryInfo {
-        let mut shape = template_geometry.shape;
-        let mine_radius = template_geometry.get_bounding_circle_radius();
-        shape.expand_footprint(mine_radius * -(1.0 - skip));
-        crate::object::collide::collision_geometry::GeometryInfo::from_engine_geometry(&shape)
-    }
-
-    pub(crate) fn mine_would_collide(
-        _position: &Coord3D,
-        _query: &crate::object::collide::collision_geometry::GeometryInfo,
-        _angle: f32,
-        _other_position: &Coord3D,
-        _other_geometry: &crate::common::GeometryInfo,
-        _other_angle: f32,
-    ) -> bool {
-        false
-    }
-
     pub(crate) trait MinefieldPlacement {}
-
-    pub(crate) struct ScheduledMinefield<'a>(pub(crate) &'a mut dyn OwnedMinefieldServices);
-
-    impl MinefieldPlacement for ScheduledMinefield<'_> {}
 
     #[derive(Debug, Default, Clone, Copy)]
     pub struct GenerateMinefieldBehavior;
@@ -1322,24 +1169,6 @@ pub mod generate_minefield_behavior {
             _module_data: ModuleDataHandle,
         ) -> Result<Self, BoxErr> {
             Ok(Self)
-        }
-
-        pub fn new_from_config(
-            _object_id: ObjectID,
-            _config: GenerateMinefieldBehaviorModuleData,
-        ) -> Self {
-            Self
-        }
-
-        pub fn new_from_handle(_object_id: ObjectID, _module_data: ModuleDataHandle) -> Self {
-            Self
-        }
-
-        pub(crate) fn place_mines_owned(
-            &mut self,
-            _services: &mut dyn MinefieldPlacement,
-        ) -> BehaviorResult<()> {
-            Ok(())
         }
 
         pub(crate) fn update_upgrade_owned(
@@ -1357,9 +1186,6 @@ pub mod generate_minefield_behavior {
             Ok(UpdateSleepTime::Forever)
         }
 
-        pub fn get_mine_list(&self) -> Vec<ObjectId> {
-            Vec::new()
-        }
     }
 
     impl BehaviorModuleInterface for GenerateMinefieldBehavior {}
@@ -1392,7 +1218,6 @@ pub mod minefield_behavior {
             Ok(Self)
         }
 
-        pub(crate) fn apply_drain_damage(&mut self, _owner: &mut Object) {}
     }
 
     impl BehaviorModuleInterface for MinefieldBehavior {}
@@ -1411,14 +1236,6 @@ pub mod minefield_behavior {
     stub_factory!(MinefieldBehaviorFactory, MinefieldBehavior);
     stub_module_wrapper!(MinefieldBehaviorModule, MinefieldBehavior);
 
-    impl MinefieldBehaviorModule {
-        pub(crate) fn disarm_installed(
-            _entry: &crate::object::BehaviorModuleHandle,
-            _owner: &Arc<RwLock<Object>>,
-            _on_damage: Option<&mut crate::weapon::DisarmDamageReaction<'_>>,
-        ) {
-        }
-    }
 }
 
 pub mod rebuild_hole_behavior {
@@ -1612,58 +1429,10 @@ pub mod physics_update {
     use glam::{Mat4, Vec3};
     pub use generals_sim::physics_definition::{PhysicsBehaviorModuleData, physics_ini_gravity};
 
-    #[derive(Clone, Copy, Debug)]
-    pub struct PhysicsRules {
-        pub ground_stiffness: f32,
-        pub structure_stiffness: f32,
-        pub default_structure_rubble_height: f32,
-    }
-
-    impl PhysicsRules {
-        pub fn from_global_data(data: &game_engine::common::global_data::GlobalData) -> Self {
-            Self {
-                ground_stiffness: data.ground_stiffness,
-                structure_stiffness: data.structure_stiffness,
-                default_structure_rubble_height: data.default_structure_rubble_height,
-            }
-        }
-
-        pub(crate) fn validate(self) -> Result<(), String> {
-            Ok(())
-        }
-    }
-
     pub(in crate::object) struct PhysicsResetWake;
 
     impl PhysicsResetWake {
         pub(in crate::object) fn apply(self) {}
-    }
-
-    pub(crate) struct OwnedBounce {
-        pub(crate) first_transform: Option<Mat4>,
-        pub(crate) force: Option<Coord3D>,
-    }
-
-    pub(crate) struct OwnedPhysicsStep {
-        pub(crate) transform: Option<Mat4>,
-        pub(crate) height_above_terrain: Option<Real>,
-        pub(crate) enable_freefall: bool,
-        pub(crate) previous_position: Coord3D,
-        pub(crate) active_velocity_z: Real,
-        pub(crate) bounce: Option<OwnedBounce>,
-    }
-
-    pub(crate) struct PreparedOwnedPhysicsStep {
-        pub(crate) landing_expected: bool,
-        pub(crate) resting_kill_expected: bool,
-        pub(crate) landing_damage: Option<DamageInfo>,
-        pub(crate) bounce_expected: bool,
-        pub(crate) bounce_stun_expected: bool,
-        pub(crate) bounce_first_transform: Option<Mat4>,
-    }
-
-    pub(crate) struct OwnedLanding {
-        pub(crate) sound: Option<AudioEventRts>,
     }
 
     #[derive(Debug, Default, Clone, Copy)]
@@ -1723,42 +1492,6 @@ pub mod physics_update {
             None
         }
 
-        pub(in crate::object) fn prepare_motive_force_at(
-            &mut self,
-            _force: &Vec3,
-            _owner: &Object,
-            _frame: u32,
-        ) -> bool {
-            false
-        }
-
-        pub(in crate::object) fn finish_motive_force_at(&mut self, _frame: u32) {}
-
-        pub(in crate::object) fn validate_shock_at(&self, _owner: &Object) -> Result<(), String> {
-            Ok(())
-        }
-
-        pub(in crate::object) fn prepare_shock_at(
-            &mut self,
-            _force: &Coord3D,
-            _owner: &Object,
-            _frame: u32,
-        ) -> Result<bool, String> {
-            Ok(false)
-        }
-
-        pub(in crate::object) fn prepare_random_rotation_at(
-            &mut self,
-            _owner: &Object,
-            _random: &mut dyn game_engine::common::common_services::LogicRandom,
-        ) -> Result<bool, String> {
-            Ok(false)
-        }
-
-        pub(in crate::object) fn finish_stunned_at(&mut self, _owner: &mut Object) -> Result<(), String> {
-            Ok(())
-        }
-
         pub(crate) fn ground_obstacle_contact(
             &mut self,
             _owner: &Object,
@@ -1769,111 +1502,11 @@ pub mod physics_update {
             false
         }
 
-        pub(crate) fn owned_base_mass(&self) -> Real {
-            1.0
-        }
-
         #[cfg(test)]
         pub(in crate::object) fn set_freefall_for_test(&mut self) {}
 
         #[cfg(test)]
         pub(in crate::object) fn set_immune_freefall_for_test(&mut self) {}
-
-        pub(in crate::object) fn complete_owned_bounce_at(
-            &mut self,
-            _owner: &mut Object,
-            _step: &mut OwnedPhysicsStep,
-        ) -> Result<(), String> {
-            Ok(())
-        }
-
-        pub(in crate::object) fn bounce_stun_destruction_active(&self) -> bool {
-            false
-        }
-
-        pub(in crate::object) fn apply_owned_bounce_force_at(&mut self, _force: &Coord3D, _mass: Real) {}
-
-        pub(in crate::object) fn prepare_owned_at(
-            &self,
-            _owner: &Object,
-            _frame: u32,
-            _gravity: Real,
-            _start_ground: Real,
-            _rules: PhysicsRules,
-            _cargo_mass: Real,
-            _ground_height: impl FnMut(Real, Real) -> Real,
-        ) -> Result<PreparedOwnedPhysicsStep, String> {
-            Ok(PreparedOwnedPhysicsStep {
-                landing_expected: false,
-                resting_kill_expected: false,
-                landing_damage: None,
-                bounce_expected: false,
-                bounce_stun_expected: false,
-                bounce_first_transform: None,
-            })
-        }
-
-        pub(in crate::object) fn commit_owned_at(
-            &mut self,
-            _owner: &mut Object,
-            _prepared: PreparedOwnedPhysicsStep,
-        ) -> Result<OwnedPhysicsStep, String> {
-            Ok(OwnedPhysicsStep {
-                transform: None,
-                height_above_terrain: None,
-                enable_freefall: false,
-                previous_position: Coord3D::ZERO,
-                active_velocity_z: 0.0,
-                bounce: None,
-            })
-        }
-
-        pub(in crate::object) fn begin_owned_landing_at(
-            &mut self,
-            _owner: &Object,
-            _airborne_at_end: bool,
-        ) -> Option<OwnedLanding> {
-            None
-        }
-
-        pub(in crate::object) fn ground_collision_owned_at(
-            &self,
-            _owner: &Object,
-        ) -> Result<Option<ObjectID>, String> {
-            Ok(None)
-        }
-
-        pub(in crate::object) fn falling_damage_owned_at(
-            &self,
-            _owner: &Object,
-            _active_velocity_z: Real,
-            _cargo_mass: Real,
-        ) -> Option<DamageInfo> {
-            None
-        }
-
-        pub(in crate::object) fn should_kill_resting_owned(
-            &self,
-            _owner: &Object,
-            _airborne: bool,
-        ) -> bool {
-            false
-        }
-
-        pub(in crate::object) fn prepare_freefall_cleanup_at(&mut self) {}
-
-        pub(in crate::object) fn finish_owned_at(
-            &mut self,
-            _owner: &mut Object,
-            _frame: u32,
-            _airborne_at_end: bool,
-        ) -> UpdateSleepTime {
-            UpdateSleepTime::Forever
-        }
-
-        pub(in crate::object) fn is_stunned(&self) -> bool {
-            false
-        }
 
         #[cfg(test)]
         pub(in crate::object) fn accumulated_force_acceleration(&self) -> Vec3 {
@@ -1943,13 +1576,6 @@ pub mod special_ability_update {
             None
         }
 
-        pub fn get_special_object_count(&self) -> UnsignedInt {
-            0
-        }
-
-        pub fn get_special_object_max(&self) -> UnsignedInt {
-            0
-        }
     }
 
     impl BehaviorModuleInterface for SpecialAbilityUpdate {}
@@ -2132,18 +1758,6 @@ pub mod instant_death_behavior {
             Self
         }
 
-        pub(crate) fn validate_owned_die(&self, _owner: &Object) -> Result<(), String> {
-            Ok(())
-        }
-
-        pub(crate) fn destroy_on_die_owned(
-            &mut self,
-            _owner: &Object,
-            _damage: &DamageInfo,
-            _ai_already_dead: bool,
-        ) -> Result<bool, String> {
-            Ok(false)
-        }
     }
 
     impl crate::object::die::DieModuleInterface for InstantDeathBehavior {
@@ -2184,18 +1798,6 @@ pub mod lifetime_update {
 
     #[derive(Debug, Default, Clone, Copy)]
     pub struct LifetimeUpdate;
-
-    impl LifetimeUpdate {
-        pub(crate) fn set_lifetime_range_at(
-            &mut self,
-            now: u32,
-            _min: u32,
-            _max: u32,
-            _draw: impl FnOnce(i32, i32) -> i32,
-        ) -> u32 {
-            now
-        }
-    }
 
     impl BehaviorModuleInterface for LifetimeUpdate {}
     impl UpdateModuleInterface for LifetimeUpdate {
@@ -2683,51 +2285,6 @@ pub mod wave_guide_update {
     use super::*;
     pub use generals_sim::object::wave_guide_update::WaveGuideUpdateModuleData;
 
-    pub const WAVE_GUIDE_LOOPING_SOUND: &str = "DamBreakWaveLoop";
-    pub const WAVE_GUIDE_RANDOM_SPLASH_SOUND: &str = "WaveRandomSplash";
-    pub const WAVE_GUIDE_RANDOM_SPLASH_FREQUENCY: i32 = 50;
-
-    #[derive(Clone, Debug, PartialEq, Eq)]
-    pub struct LeftoverWaveGuideAudio {
-        pub looping_sound: String,
-        pub random_splash_sound: String,
-        pub random_splash_sound_frequency: i32,
-    }
-
-    impl Default for LeftoverWaveGuideAudio {
-        fn default() -> Self {
-            Self {
-                looping_sound: WAVE_GUIDE_LOOPING_SOUND.to_string(),
-                random_splash_sound: WAVE_GUIDE_RANDOM_SPLASH_SOUND.to_string(),
-                random_splash_sound_frequency: WAVE_GUIDE_RANDOM_SPLASH_FREQUENCY,
-            }
-        }
-    }
-
-    pub fn leftover_play_wave_guide_audio_event(
-        _event: AudioEventRts,
-        _waveguide: &Object,
-    ) -> bool {
-        false
-    }
-
-    pub fn leftover_wave_guide_splash_due(
-        _now: UnsignedInt,
-        _splash_sound_frame: &mut UnsignedInt,
-    ) -> bool {
-        false
-    }
-
-    pub fn leftover_wave_guide_splash_roll(_frequency: i32) -> bool {
-        false
-    }
-
-    pub fn leftover_wave_guide_audio_from_template(
-        _template_name: &str,
-    ) -> LeftoverWaveGuideAudio {
-        LeftoverWaveGuideAudio::default()
-    }
-
     stub_behavior!(WaveGuideUpdate);
     stub_factory!(WaveGuideUpdateFactory, WaveGuideUpdate);
 }
@@ -2803,13 +2360,8 @@ pub use power_plant_update::{
 pub use production_update::{
     ProductionUpdate, ProductionUpdateFactory, ProductionUpdateModuleData,
 };
-pub use production_update_behavior::{
-    CanMakeType, ProductionEntry, ProductionID, ProductionType, ProductionUpdateBehavior,
-    ProductionUpdateModuleData as ProductionUpdateBehaviorData, QuantityModifier,
-};
-pub use queue_production_exit_behavior::{
-    ExitResult, QueueProductionExitBehavior, QueueProductionExitModuleData,
-};
+pub use production_update_behavior::{CanMakeType, ProductionEntry, ProductionID, ProductionType, ProductionUpdateModuleData as ProductionUpdateBehaviorData, QuantityModifier};
+pub use queue_production_exit_behavior::{QueueProductionExitBehavior, QueueProductionExitModuleData};
 pub use radar_update::{RadarUpdate, RadarUpdateFactory, RadarUpdateModuleData};
 pub use spawn_point_production_exit_behavior::{
     SpawnPointProductionExitBehavior, SpawnPointProductionExitBehaviorModule,
@@ -2907,9 +2459,7 @@ pub use structure_collapse_update::{
     StructureCollapseUpdateModuleData,
 };
 pub use topple_update::{ToppleUpdate, ToppleUpdateFactory, ToppleUpdateModuleData};
-pub use crate::object::update::missile_ai_update::{
-    MissileAIUpdateBehavior, MissileAIUpdateFactory, MissileAIUpdateModuleData,
-};
+pub use crate::object::update::missile_ai_update::{MissileAIUpdateBehavior, MissileAIUpdateModuleData};
 pub use checkpoint_update::{
     CheckpointUpdate, CheckpointUpdateFactory, CheckpointUpdateModuleData,
 };
@@ -2978,13 +2528,7 @@ pub use sticky_bomb_update::{
 pub use structure_topple_update::{
     StructureToppleUpdate, StructureToppleUpdateFactory, StructureToppleUpdateModuleData,
 };
-pub use wave_guide_update::{
-    LeftoverWaveGuideAudio, WAVE_GUIDE_LOOPING_SOUND, WAVE_GUIDE_RANDOM_SPLASH_FREQUENCY,
-    WAVE_GUIDE_RANDOM_SPLASH_SOUND, WaveGuideUpdate, WaveGuideUpdateFactory,
-    WaveGuideUpdateModuleData, leftover_play_wave_guide_audio_event,
-    leftover_wave_guide_audio_from_template, leftover_wave_guide_splash_due,
-    leftover_wave_guide_splash_roll,
-};
+pub use wave_guide_update::{WaveGuideUpdate, WaveGuideUpdateFactory, WaveGuideUpdateModuleData};
 pub use weapon_bonus_update::{
     WeaponBonusUpdate, WeaponBonusUpdateFactory, WeaponBonusUpdateModule,
     WeaponBonusUpdateModuleData,

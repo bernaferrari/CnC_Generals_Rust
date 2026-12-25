@@ -47,25 +47,3 @@ pub(crate) fn seed_primary_damage_radius_for(name: &str) -> f32 {
     0.0
 }
 
-pub(crate) fn seed_secondary_damage_radius_for(name: &str) -> f32 {
-    let n = name.to_ascii_lowercase();
-    if n.contains("scudstorm") || (n.contains("scud") && n.contains("damage")) {
-        return 200.0;
-    }
-    if n.contains("demotrap") || n.contains("terrorist") || n.contains("suicide") {
-        return 25.0;
-    }
-    if n.contains("napalm") && n.contains("bomb") {
-        return 30.0;
-    }
-    if n.contains("inferno") {
-        return 20.0;
-    }
-    if n.contains("scorpion") {
-        return 20.0;
-    }
-    if n.contains("strategycenter") {
-        return 15.0;
-    }
-    0.0
-}

@@ -286,20 +286,6 @@ impl AABTree {
         apt
     }
 
-    /// Generate APT with backface culling
-    pub fn generate_apt_with_view(
-        &self,
-        obbox: &OBBoxClass,
-        view_dir: Vec3,
-        mesh: &dyn MeshGeometry,
-    ) -> Vec<u32> {
-        let mut apt = Vec::new();
-        if !self.nodes.is_empty() {
-            self.generate_apt_recursive(&self.nodes[0], obbox, mesh, &mut apt, Some(view_dir));
-        }
-        apt
-    }
-
     fn generate_apt_recursive(
         &self,
         node: &CullNode,

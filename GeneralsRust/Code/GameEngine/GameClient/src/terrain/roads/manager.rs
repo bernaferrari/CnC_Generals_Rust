@@ -176,23 +176,6 @@ impl RoadManager {
         self.segments.get_mut(&segment_id)
     }
 
-    /// Find roads near a world position
-    pub fn find_roads_near(&self, position: Vec3, radius: f32) -> Vec<RoadId> {
-        self.roads
-            .values()
-            .filter(|road| {
-                road.segments
-                    .iter()
-                    .filter_map(|&id| self.segments.get(&id))
-                    .any(|segment| {
-                        let center = (segment.start + segment.end) * 0.5;
-                        (center - position).length() <= radius
-                    })
-            })
-            .map(|road| road.id)
-            .collect()
-    }
-
     /// Update road system statistics
     fn update_statistics(&mut self) {
         let mut total_vertices = 0;
@@ -216,45 +199,6 @@ impl RoadManager {
     /// Get performance statistics
     pub fn get_stats(&self) -> &RoadStats {
         &self.stats
-    }
-
-    /// Iterate visible road surface geometries for renderer submission.
-    pub fn for_each_visible_surface_geometry<F>(&self, mut visitor: F)
-    where
-        F: FnMut(f32, &[RoadVertex], &[u32]),
-    {
-        let mut ordered: Vec<(u8, RoadSegmentId)> = Vec::new();
-        for segment in self.segments.values() {
-            let Some(road) = self.roads.get(&segment.road_id) else {
-                continue;
-            };
-            if !road.visible {
-                continue;
-            }
-            let Some(geometry) = segment.geometry.as_ref() else {
-                continue;
-            };
-            if geometry.vertices.is_empty() || geometry.indices.is_empty() {
-                continue;
-            }
-
-            ordered.push((road.priority, segment.id));
-        }
-
-        ordered.sort_by(|a, b| a.0.cmp(&b.0).then_with(|| a.1.cmp(&b.1)));
-
-        for (_, segment_id) in ordered {
-            let Some(segment) = self.segments.get(&segment_id) else {
-                continue;
-            };
-            let Some(geometry) = segment.geometry.as_ref() else {
-                continue;
-            };
-            if geometry.vertices.is_empty() || geometry.indices.is_empty() {
-                continue;
-            }
-            visitor(segment.width, &geometry.vertices, &geometry.indices);
-        }
     }
 
     /// Iterate visible roads/segments in stacking order for W3D GPU overlay bake.

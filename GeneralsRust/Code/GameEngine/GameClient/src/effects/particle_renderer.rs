@@ -192,24 +192,6 @@ impl ParticleBatch {
         }
     }
 
-    /// Add particle to batch.
-    pub fn add_particle(&mut self, particle: &Particle, system: &ParticleSystem) {
-        if self.vertices.len() >= MAX_PARTICLES_PER_BATCH {
-            return; // Batch full
-        }
-
-        let vertex = particle_billboard_vertex(particle, system);
-
-        self.vertices.push(vertex);
-        self.dirty = true;
-    }
-
-    /// C++ `StreakLineClass`: one ribbon through all live particles.
-    pub fn add_streak_polyline(&mut self, system: &ParticleSystem) {
-        append_streak_polyline(&mut self.vertices, system, false);
-        self.dirty = true;
-    }
-
     /// Compatibility adapter for a single point through the same volume group algorithm.
     pub fn add_volume_particle(
         &mut self,
@@ -218,17 +200,6 @@ impl ParticleBatch {
         camera_position: [f32; 3],
     ) {
         self.append_volume_group(&[particle], system, camera_position);
-    }
-
-    /// W3DParticleSys.cpp:224 caps SOURCE points before PointGroup expands layers.
-    fn add_volume_system(&mut self, system: &ParticleSystem, camera_position: [f32; 3]) {
-        let particles: Vec<_> = system
-            .particles()
-            .iter()
-            .filter(|particle| particle.is_draw_alive())
-            .take(MAX_PARTICLES_PER_BATCH)
-            .collect();
-        self.append_volume_group(&particles, system, camera_position);
     }
 
     fn append_volume_group(

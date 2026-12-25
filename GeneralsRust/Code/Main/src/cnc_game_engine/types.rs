@@ -201,7 +201,6 @@ unsafe fn macos_nsapp_key_window(ns_view: *mut std::ffi::c_void) {
     log::info!("macos key-window: orderFrontRegardless + makeKeyAndOrderFront + activate");
 }
 
-
 pub(super) fn update_iconic_state_and_wake_audio(
     window: &HostWindow,
     minimized: &mut bool,
@@ -1417,31 +1416,6 @@ impl VertexXYZNDUV2 {
             ],
         }
     }
-}
-
-/// C++ SAGE engine equivalent uniforms - matches GlobalUniforms structure
-#[repr(C)]
-#[derive(Copy, Clone, Debug, bytemuck::Pod, bytemuck::Zeroable)]
-pub(super) struct SAGEUniforms {
-    pub(crate) view_projection: [[f32; 4]; 4],
-    pub(crate) time: f32,
-    pub(crate) ambient_light: [f32; 3],
-    pub(crate) sun_direction: [f32; 3],
-    pub(crate) sun_color: [f32; 3],
-    pub(crate) _padding: f32,
-}
-
-/// C++ SAGE VertexMaterialClass equivalent - matches original material properties
-#[repr(C)]
-#[derive(Copy, Clone, Debug, bytemuck::Pod, bytemuck::Zeroable)]
-pub(super) struct MaterialProperties {
-    pub(crate) diffuse_color: [f32; 4], // Base color reflected by lighting
-    pub(crate) specular_color: [f32; 4], // Sharp reflective highlights
-    pub(crate) emissive_color: [f32; 4], // Self-illumination color
-    pub(crate) opacity: f32,            // Transparency (1.0 = opaque, 0.0 = transparent)
-    pub(crate) shininess: f32,          // Specular power
-    pub(crate) stage0_uv_scale: [f32; 2], // UV scaling for stage 0
-    pub(crate) stage1_uv_scale: [f32; 2], // UV scaling for stage 1
 }
 
 #[derive(Debug, Clone, Copy)]

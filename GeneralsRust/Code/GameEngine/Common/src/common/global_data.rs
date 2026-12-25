@@ -10,7 +10,6 @@
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, OnceLock, RwLock, RwLockReadGuard, RwLockWriteGuard};
 
-
 use crate::common::command_line::{DebugSettings, WritableGlobalData};
 
 /// Runtime value container mirroring the union-style usage in the C++ engine.

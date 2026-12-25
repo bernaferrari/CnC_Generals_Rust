@@ -264,31 +264,6 @@ impl GameClient {
         &mut self.campaign_manager
     }
 
-    /// Borrow the two receiving client owners needed by synchronous menu callbacks.
-    pub fn campaign_and_menu_mut(
-        &mut self,
-    ) -> (
-        &mut crate::gui::campaign_manager::CampaignManager,
-        &mut crate::gui::shell::main_menu::MainMenu,
-    ) {
-        (&mut self.campaign_manager, &mut self.main_menu)
-    }
-
-    /// Borrow the receiver identity and the two disjoint menu recipients together.
-    pub fn window_owner_campaign_and_menu_mut(
-        &mut self,
-    ) -> (
-        &WindowManagerOwner,
-        &mut crate::gui::campaign_manager::CampaignManager,
-        &mut crate::gui::shell::main_menu::MainMenu,
-    ) {
-        (
-            &self.window_manager_owner,
-            &mut self.campaign_manager,
-            &mut self.main_menu,
-        )
-    }
-
     /// Initialize a load screen using this client's persistent first-load state.
     /// Run a synchronous GameLogic operation with this client's load-screen recipient.
     /// The callback borrows both the adapter and client for the operation duration.
@@ -299,30 +274,6 @@ impl GameClient {
     ) -> Result<R, String> {
         let mut hooks = crate::helpers::GameClientLoadScreenHooks::new(self, menu_audio)?;
         Ok(operation(&mut hooks))
-    }
-
-    /// Paired Core UI launch. The receiver remains borrowed through original
-    /// preparation, map load and completion, never installed globally.
-    pub fn prepare_and_start_core_game(
-        &mut self,
-        game_mode: i32,
-        difficulty: i32,
-        rank_points: i32,
-        is_load: bool,
-        menu_audio: &mut dyn crate::gui::menu_audio::MenuAudioEffects,
-    ) -> Result<(), String> {
-        self.with_load_screen_hooks(menu_audio, |hooks| {
-            gamelogic::helpers::TheGameLogic::prepare_new_game_with_load_screen_hooks(
-                game_mode,
-                difficulty,
-                rank_points,
-                Some(&mut *hooks),
-            )?;
-            gamelogic::helpers::TheGameLogic::start_new_game_with_load_screen_hooks(
-                is_load,
-                Some(&mut *hooks),
-            )
-        })?
     }
 
     /// Set once before display initialization. The original client and a WND
@@ -1073,10 +1024,6 @@ impl GameClient {
         &self.drawable_manager
     }
 
-    pub(crate) fn drawable_manager_mut(&mut self) -> &mut crate::drawable::DrawableManager {
-        &mut self.drawable_manager
-    }
-
     /// The UI owns the live value (meta-event player switches write it through
     /// `ReceivingUi`); the field covers a client with no UI installed yet.
     pub(crate) fn local_player_id(&self) -> i32 {
@@ -1085,7 +1032,6 @@ impl GameClient {
             .as_ref()
             .map_or(self.local_player_id, |ui| ui.local_player_id())
     }
-
 
     /// This presentation instance's client random stream.
     pub fn client_random_mut(&mut self) -> &mut game_engine::common::random_value::RandomState {
@@ -1123,7 +1069,6 @@ impl GameClient {
     pub fn meta_map_mut(&mut self) -> &mut crate::message_stream::meta_event::MetaMap {
         &mut self.menu_manager.command_map
     }
-
 
     pub fn init_audio_subsystems(&mut self) -> GameClientResult<()> {
         if self.subsystem_manager.audio.is_none() {
@@ -1265,7 +1210,6 @@ impl GameClient {
         // persona table, which also serves headless Skirmish validation.
         self.menu_manager.init_challenge_generals();
 
-
         // Observer-locality and tactical-view audio hooks are installed by
         // bind_visual_world into the exact admitted world; installing them
         // here would select whatever world happened to be active during
@@ -1317,16 +1261,6 @@ impl GameClient {
             })?;
         }
         Ok(())
-    }
-
-    /// Prime group strings on this client's receiving display-string manager.
-    pub fn prime_group_display_strings(&mut self) {
-        let info = self.ensure_draw_group_info();
-        let info = read_or_recover(&info);
-        self.window_manager_owner.with_display_string_manager_mut(|manager| {
-            let _ = manager.get_group_numeral_string(0, &info);
-            let _ = manager.get_formation_letter_string(&info);
-        });
     }
 
     fn install_core_nonwindow_script_services(&self) {
@@ -2407,14 +2341,6 @@ impl GameClient {
     }
     pub fn ui_renderer_mut(&mut self) -> Option<&mut crate::gui::UIRenderer> {
         self.ui_renderer.as_mut()
-    }
-    pub fn split_script_display_and_ui_renderer(
-        &mut self,
-    ) -> (
-        &mut crate::core::script_action_handler::ScriptDisplayReceiver,
-        Option<&mut crate::gui::UIRenderer>,
-    ) {
-        (&mut self.script_display, self.ui_renderer.as_mut())
     }
 }
 

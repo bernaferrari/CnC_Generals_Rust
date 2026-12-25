@@ -536,7 +536,6 @@ impl GameLogic {
                 }
             }
 
-
             // C++ Object::fireCurrentWeapon fires the selected WeaponTemplate;
             // every authored weapon shares the one shot delivery operation.
             if self.slot_fires_authored_weapon(attacker_id, slot) {

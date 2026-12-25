@@ -98,12 +98,6 @@ impl HostCommandButtonHuntData {
         }
     }
 
-    pub fn with_button(mut self, button: &str) -> Self {
-        self.button_name = button.to_string();
-        self.weapon_slot = weapon_slot_from_button_name(button);
-        self
-    }
-
     pub fn clear(&mut self) {
         self.active = false;
     }

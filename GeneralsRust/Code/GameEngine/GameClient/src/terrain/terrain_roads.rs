@@ -15,10 +15,3 @@ pub fn terrain_roads() -> game_engine::common::owned_lock::ProjectedReadGuard<
     common_roads::get_terrain_roads()
 }
 
-/// Mutable access to the global terrain road collection.
-pub fn terrain_roads_mut() -> game_engine::common::owned_lock::ProjectedWriteGuard<
-    game_engine::common::ini_stores::WorldIniDefs,
-    TerrainRoadCollection,
-> {
-    common_roads::get_terrain_roads_mut()
-}

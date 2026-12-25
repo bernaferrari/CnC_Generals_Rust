@@ -100,42 +100,11 @@ impl Object {
             .or_else(|| self.pathfinding_owner.as_ref().map(|owner| Arc::clone(owner.services())))
     }
 
-    pub(crate) fn bind_lifecycle_world(
-        &mut self,
-        world: &Arc<crate::system::engine_stores::WorldServices>,
-        core: Option<&Arc<crate::system::engine_stores::EngineStores>>,
-    ) -> Result<(), String> {
-        let handle = Arc::downgrade(world);
-        if self
-            .owner_world
-            .as_ref()
-            .is_some_and(|owner| !owner.ptr_eq(&handle))
-            || self.pathfinding_owner.as_ref().is_some_and(|owner| {
-                !Arc::ptr_eq(owner.services(), world)
-                    || core.is_some_and(|core| !Arc::ptr_eq(owner, core))
-            })
-        {
-            return Err("object already belongs to another world".into());
-        }
-        self.bind_rank_roster(world.players())?;
-        self.owner_world = Some(handle);
-        if let Some(core) = core {
-            self.pathfinding_owner = Some(Arc::clone(core));
-        }
-        Ok(())
-    }
-
     /// Core runtime that admitted this object, if it is a Core-owned object.
     pub(crate) fn owning_pathfinding_runtime(
         &self,
     ) -> Option<Arc<crate::system::engine_stores::EngineStores>> {
         self.pathfinding_owner.clone()
-    }
-
-    /// C++ `TheLocomotorStore` of the engine that owns this Object.
-    pub(crate) fn owning_locomotor_store(&self) -> Option<Arc<crate::locomotor::LocomotorStore>> {
-        self.owning_world_services()
-            .map(|world| Arc::clone(world.locomotor_store()))
     }
 
     /// Fixture Objects built outside assembly join `world` as if assembled there.
@@ -366,15 +335,6 @@ impl fmt::Display for Object {
             write!(f, "Object {} [Team: {}]", self.id, team_name)
         }
     }
-}
-
-// Object has no raw pointers / UnsafeCell. `Send`/`Sync` come from field types
-// (`Arc<Mutex<dyn Trait + Send + Sync>>`, IDs, plain data). This is never
-// called; rustc still checks the bound so a non-auto field cannot sneak back
-// in behind a blanket `unsafe impl`.
-fn _object_is_send_sync() {
-    fn assert_ss<T: Send + Sync>() {}
-    assert_ss::<Object>();
 }
 
 /// Extension trait for Arc<rhai::Locked<Object>> to provide helper methods

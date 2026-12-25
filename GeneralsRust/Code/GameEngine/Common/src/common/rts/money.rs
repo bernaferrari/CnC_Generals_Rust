@@ -9,8 +9,6 @@
 
 use std::cell::RefCell;
 
-
-
 fn play_money_sound(player_index: i32, withdraw: bool) {
     use crate::common::audio::audio_event_rts::AudioEventRts;
     use crate::common::audio::game_audio::get_global_audio_manager;
@@ -47,12 +45,6 @@ fn play_money_sound(player_index: i32, withdraw: bool) {
 fn notify_income(player_index: i32) {
     let services = crate::common::common_services::common_services();
     services.pending_income.lock().insert(player_index);
-}
-
-/// Consume a pending C++ `recordIncome` mark for this player.
-pub fn take_pending_income(player_index: i32) -> bool {
-    let services = crate::common::common_services::common_services();
-    services.pending_income.lock().remove(&player_index)
 }
 
 ///
@@ -210,23 +202,6 @@ impl Money {
     /// Force set the money amount (for cheats, loading save games, etc.)
     pub fn set_money(&mut self, amount: u32) {
         self.money = amount;
-    }
-
-    /// Add money without sound effects (for internal use)
-    pub fn add_money_silent(&mut self, amount: u32) {
-        self.money += amount;
-    }
-
-    /// Subtract money without sound effects (for internal use)
-    /// Returns the actual amount subtracted
-    pub fn subtract_money_silent(&mut self, amount: u32) -> u32 {
-        let actual_subtraction = if amount > self.money {
-            self.money
-        } else {
-            amount
-        };
-        self.money -= actual_subtraction;
-        actual_subtraction
     }
 
     /// Compare money amounts (excluding player index)

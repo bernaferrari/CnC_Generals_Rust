@@ -1263,7 +1263,6 @@ fn restored_same_named_teams_keep_distinct_relationship_owners() {
     );
 }
 
-
 #[test]
 fn capture_nearest_uses_each_candidate_exact_team_identity() {
     fn prepare(

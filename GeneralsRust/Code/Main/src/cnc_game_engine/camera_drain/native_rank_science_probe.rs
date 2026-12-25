@@ -150,7 +150,6 @@ fn on_create_rank_down(engine: &mut CnCGameEngine, base_science: i32) -> anyhow:
     Ok(())
 }
 
-
 pub(super) fn run() -> anyhow::Result<()> {
     // Engine startup needs a real Main bootstrap owner before each match
     // installs its independently owned Main/World services.

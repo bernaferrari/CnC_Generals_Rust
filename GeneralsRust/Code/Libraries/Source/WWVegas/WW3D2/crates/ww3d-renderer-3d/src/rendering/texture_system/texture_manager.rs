@@ -61,10 +61,6 @@ impl TextureManager {
         })
     }
 
-    pub fn set_archive_reader(&mut self, reader: Arc<dyn ArchiveFileReader>) {
-        self.asset_loader.set_archive_reader(reader);
-    }
-
     /// Load a texture with automatic format detection and caching
     pub fn load_texture(
         &mut self,
@@ -89,41 +85,10 @@ impl TextureManager {
         Ok(texture)
     }
 
-    /// Get appropriate sampler for texture usage
-    pub fn get_sampler_for_usage(&mut self, usage: TextureUsage) -> Arc<Sampler> {
-        let filter_quality = TextureFilteringUtils::get_recommended_filter_quality(usage);
-
-        let config = match usage {
-            TextureUsage::UI | TextureUsage::HUD | TextureUsage::Font => {
-                TextureSamplingConfig::ui_optimized()
-            }
-            TextureUsage::Terrain => TextureSamplingConfig::terrain_optimized(),
-            TextureUsage::Shadow => TextureSamplingConfig::shadow_mapping(),
-            _ => {
-                let mut config = TextureSamplingConfig::default();
-                config.filter_quality = filter_quality;
-                config
-            }
-        };
-
-        self.sampler_manager.get_or_create_sampler(&config)
-    }
-
     /// Bind texture to a specific binding slot
     pub fn bind_texture(&mut self, slot: u32, texture: Arc<TextureBaseClass>) {
         self.active_textures.insert(slot, texture);
         self.update_binding_stats();
-    }
-
-    /// Unbind texture from a specific slot
-    pub fn unbind_texture(&mut self, slot: u32) {
-        self.active_textures.remove(&slot);
-        self.update_binding_stats();
-    }
-
-    /// Get bound texture at slot
-    pub fn get_bound_texture(&self, slot: u32) -> Option<&Arc<TextureBaseClass>> {
-        self.active_textures.get(&slot)
     }
 
     /// Preload common textures for better performance
@@ -169,31 +134,6 @@ impl TextureManager {
             memory_usage_mb: cache_stats.total_memory_mb,
             active_bindings: self.active_textures.len(),
         }
-    }
-
-    /// Set texture quality settings globally
-    pub fn set_quality_settings(&mut self, settings: TextureQualitySettings) {
-        // Update cache configuration
-        let mut cache_config = TextureCacheConfig::default();
-        cache_config.max_memory_mb = settings.max_cache_memory_mb;
-
-        // In a full implementation, we would recreate the cache with new settings
-        // For now, keep the configuration value accessible for debugging.
-        let _cache_config = cache_config;
-    }
-
-    /// Create optimized sampler configuration for specific scenarios
-    pub fn create_custom_sampler(&mut self, config: TextureSamplingConfig) -> Arc<Sampler> {
-        self.sampler_manager.get_or_create_sampler(&config)
-    }
-
-    /// Hot-reload texture (useful for development)
-    pub fn hot_reload_texture(&mut self, filename: &str) -> RendererResult<Arc<TextureBaseClass>> {
-        // Remove from cache to force reload
-        self.file_cache.release_texture(filename);
-
-        // Reload the texture
-        self.load_texture(filename, TextureUsage::Diffuse)
     }
 
     /// Update internal statistics

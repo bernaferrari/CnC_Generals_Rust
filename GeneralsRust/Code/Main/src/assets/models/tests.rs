@@ -2849,7 +2849,6 @@ fn canonical_compressed_main_rejects_malformed_loads() {
     }
 }
 
-
 #[test]
 fn canonical_compressed_main_single_frame_needs_no_delta_packet() {
     let animation = W3DLoader::new().load_companion_animation_from_bytes(

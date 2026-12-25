@@ -108,11 +108,6 @@ impl EffectsManager {
         self.enabled
     }
 
-    /// Set view position for LOD calculations
-    pub fn set_view_position(&mut self, position: Vec3) {
-        self.view_position = position;
-    }
-
     /// Spawn a particle system
     pub fn spawn_particle_system(
         &mut self,
@@ -147,28 +142,12 @@ impl EffectsManager {
         Some(id)
     }
 
-    /// Remove a particle system
-    pub fn remove_particle_system(
-        &mut self,
-        id: GenericParticleSystemId,
-    ) -> Option<GenericParticleSystem> {
-        self.particle_systems.remove(&id)
-    }
-
     /// Get particle system by ID
     pub fn get_particle_system(
         &self,
         id: GenericParticleSystemId,
     ) -> Option<&GenericParticleSystem> {
         self.particle_systems.get(&id)
-    }
-
-    /// Get mutable particle system by ID
-    pub fn get_particle_system_mut(
-        &mut self,
-        id: GenericParticleSystemId,
-    ) -> Option<&mut GenericParticleSystem> {
-        self.particle_systems.get_mut(&id)
     }
 
     /// Set weather
@@ -357,17 +336,6 @@ impl EffectsManager {
         position: Vec3,
     ) -> Option<GenericParticleSystemId> {
         let desc = ParticleSystemDesc::fire().at_position(position.x, position.y, position.z);
-        self.spawn_particle_system(desc)
-    }
-
-    pub fn create_smoke(
-        &mut self,
-        position: Vec3,
-        duration: f32,
-    ) -> Option<GenericParticleSystemId> {
-        let desc = ParticleSystemDesc::smoke()
-            .at_position(position.x, position.y, position.z)
-            .with_duration(duration);
         self.spawn_particle_system(desc)
     }
 

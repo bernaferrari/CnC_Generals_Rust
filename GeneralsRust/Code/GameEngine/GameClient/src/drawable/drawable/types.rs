@@ -399,7 +399,6 @@ pub struct DrawableStatus {
 
 impl DrawableStatus {
     pub const NONE: Self = Self { bits: 0x00000000 };
-    pub const DRAWS_IN_MIRROR: Self = Self { bits: 0x00000001 };
     pub const SHADOWS: Self = Self { bits: 0x00000002 };
     pub const TINT_COLOR_LOCKED: Self = Self { bits: 0x00000004 };
     pub const NO_STATE_PARTICLES: Self = Self { bits: 0x00000008 };
@@ -438,7 +437,6 @@ pub struct TintStatus {
 impl TintStatus {
     pub const NONE: Self = Self { bits: 0x00000000 };
     pub const DISABLED: Self = Self { bits: 0x00000001 };
-    pub const IRRADIATED: Self = Self { bits: 0x00000002 };
     pub const POISONED: Self = Self { bits: 0x00000004 };
     pub const GAINING_SUBDUAL_DAMAGE: Self = Self { bits: 0x00000008 };
     pub const FRENZY: Self = Self { bits: 0x00000010 };
@@ -456,20 +454,10 @@ impl TintStatus {
     }
 }
 
-pub const SICKLY_GREEN_POISONED_COLOR: Vector3 = Vector3 {
-    x: -1.0,
-    y: 1.0,
-    z: -1.0,
-};
 pub const DARK_GRAY_DISABLED_COLOR: Vector3 = Vector3 {
     x: -0.5,
     y: -0.5,
     z: -0.5,
-};
-pub const RED_IRRADIATED_COLOR: Vector3 = Vector3 {
-    x: 1.0,
-    y: -1.0,
-    z: -1.0,
 };
 pub const SUBDUAL_DAMAGE_COLOR: Vector3 = Vector3 {
     x: -0.2,

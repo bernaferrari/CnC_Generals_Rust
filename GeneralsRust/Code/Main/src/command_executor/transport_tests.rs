@@ -38,7 +38,6 @@ fn contain_pair(logic: &mut GameLogic, transport: ObjectId, pax: ObjectId) {
     }
 }
 
-
 /// Retail AutoFerry modules (RailedTransportContain, RailedTransportAIUpdate,
 /// RailedTransportDockUpdate) and an infantry rider, admitted before NewGame.
 fn admit_railed_ferry(logic: &mut GameLogic, ferry: &str, rider: &str) {

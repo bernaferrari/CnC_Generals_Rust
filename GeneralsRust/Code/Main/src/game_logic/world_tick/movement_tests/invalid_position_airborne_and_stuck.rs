@@ -688,7 +688,6 @@ fn wings_maintain_does_not_rearm_an_expired_motive_deadline() {
     assert!(expired.physics_accel.x > 0.0, "expired motive must not filter forward force");
 }
 
-
 /// FACE leftover handleBehaviorZ is leftover-terrain, not pose-Y.
 /// Hover at preferred must not climb via preferredHeight+currentY.
 #[test]

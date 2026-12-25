@@ -310,19 +310,6 @@ impl StaticText {
         self.cache_dirty = true;
     }
 
-    /// Set line spacing multiplier
-    pub fn with_line_spacing(mut self, spacing: f32) -> Self {
-        self.config.line_spacing = spacing;
-        self.cache_dirty = true;
-        self
-    }
-
-    /// Set line spacing (mutable)
-    pub fn set_line_spacing(&mut self, spacing: f32) {
-        self.config.line_spacing = spacing;
-        self.cache_dirty = true;
-    }
-
     /// Set text color
     pub fn with_text_color(mut self, color: Color) -> Self {
         self.text_color = Some(color);
@@ -338,11 +325,6 @@ impl StaticText {
     pub fn with_background_color(mut self, color: Color) -> Self {
         self.background_color = Some(color);
         self
-    }
-
-    /// Set background color (mutable)
-    pub fn set_background_color(&mut self, color: Option<Color>) {
-        self.background_color = color;
     }
 
     fn layout_lines_for(text: &str, config: &TextConfig, bounds: Rect) -> Vec<String> {
@@ -654,11 +636,6 @@ impl TextEntry {
         self
     }
 
-    /// Set placeholder text (mutable)
-    pub fn set_placeholder<S: Into<String>>(&mut self, placeholder: S) {
-        self.placeholder = placeholder.into();
-    }
-
     /// Get placeholder text
     pub fn placeholder(&self) -> &str {
         &self.placeholder
@@ -722,11 +699,6 @@ impl TextEntry {
     pub fn with_multiline(mut self, multiline: bool) -> Self {
         self.is_multiline = multiline;
         self
-    }
-
-    /// Set multiline mode (mutable)
-    pub fn set_multiline(&mut self, multiline: bool) {
-        self.is_multiline = multiline;
     }
 
     /// Check if multiline mode is enabled
@@ -819,11 +791,6 @@ impl TextEntry {
     pub fn with_submit_callback(mut self, callback: TextEntryCallback) -> Self {
         self.submit_callback = Some(callback);
         self
-    }
-
-    /// Set submit callback (mutable)
-    pub fn set_submit_callback(&mut self, callback: TextEntryCallback) {
-        self.submit_callback = Some(callback);
     }
 
     /// Set cursor and selection colors
@@ -1033,16 +1000,6 @@ impl TextEntry {
         }
     }
 
-    /// Delete character after cursor (delete)
-    fn delete_after_cursor(&mut self) {
-        if self.cursor_position < self.text.len() {
-            self.text.remove(self.cursor_position);
-            self.update_displayed_text();
-            self.add_to_history();
-            self.trigger_change_callback();
-        }
-    }
-
     /// Delete selected text
     fn delete_selection(&mut self) {
         if let (Some(start), Some(end)) = (self.selection_start, self.selection_end) {
@@ -1057,23 +1014,6 @@ impl TextEntry {
             self.update_displayed_text();
             self.add_to_history();
             self.trigger_change_callback();
-        }
-    }
-
-    /// Move cursor left
-    fn move_cursor_left(&mut self, select: bool) {
-        if select && !self.has_selection() {
-            self.selection_start = Some(self.cursor_position);
-        }
-
-        if self.cursor_position > 0 {
-            self.cursor_position -= 1;
-        }
-
-        if select {
-            self.selection_end = Some(self.cursor_position);
-        } else {
-            self.clear_selection();
         }
     }
 

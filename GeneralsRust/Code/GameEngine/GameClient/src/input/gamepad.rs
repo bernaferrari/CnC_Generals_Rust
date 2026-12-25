@@ -264,11 +264,6 @@ impl GamepadManager {
         self.gamepads.get(&id)
     }
 
-    /// Get all connected gamepad IDs
-    pub fn connected_gamepads(&self) -> Vec<GamepadId> {
-        self.gamepads.keys().copied().collect()
-    }
-
     /// Get number of connected gamepads
     pub fn gamepad_count(&self) -> usize {
         self.gamepads.len()

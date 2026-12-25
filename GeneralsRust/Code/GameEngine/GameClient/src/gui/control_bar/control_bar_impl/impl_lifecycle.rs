@@ -387,21 +387,6 @@ impl ControlBar {
         ui.clear_pending_special_power();
     }
 
-    /// Called when a drawable is deselected.
-    /// C++: ControlBar::onDrawableDeselected()
-    pub fn on_drawable_deselected(
-        &mut self,
-        select_count: usize,
-        ui: &mut crate::core::subsystems::InGameUISubsystem,
-    ) {
-        self.mark_ui_dirty();
-        if select_count == 0 {
-            ui.clear_pending_command();
-            ui.clear_pending_special_power();
-        }
-        ui.place_build_available(None, None);
-    }
-
     /// C++ InGameUI::areSelectedObjectsControllable residual from live host.
     pub fn sync_selection_controllable_from_presentation(&mut self, controllable: bool) {
         self.presentation_selection_controllable = controllable;

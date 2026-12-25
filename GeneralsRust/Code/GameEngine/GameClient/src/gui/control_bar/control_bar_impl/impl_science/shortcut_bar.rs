@@ -1070,14 +1070,6 @@ impl ControlBar {
             })
     }
 
-    pub fn get_arrow_image(&self) -> Option<crate::gui::game_window::Image> {
-        self.gen_arrow.clone()
-    }
-
-    pub fn set_arrow_image(&mut self, image: Option<crate::gui::game_window::Image>) {
-        self.gen_arrow = image;
-    }
-
     /// Feed radar and queued upgrades from PresentationFrame.
     ///
     /// Special-power shortcut buttons are not seeded here: C++

@@ -198,14 +198,6 @@ impl WindowMessageProcessor {
         self.owned_window_id.is_none_or(|owned| owned == window_id)
     }
 
-    /// Request that the next AboutToWait tick delivers a session-ending message.
-    /// This bridges the gap between platform-specific shutdown signals (e.g. macOS
-    /// `NSApplicationShouldTerminate`, Windows `WM_QUERYENDSESSION`) and the winit
-    /// event loop.
-    pub fn request_session_ending(&mut self) {
-        self.pending_session_ending = true;
-    }
-
     fn process_window_event(&mut self, event: &WindowEvent) -> Result<bool> {
         match event {
             WindowEvent::Focused(focused) => {
@@ -456,28 +448,3 @@ fn startup_windowed_mode(cmd_args: &command_line::CommandLineArgs) -> bool {
     cmd_args.last_window_mode_override().unwrap_or(false)
 }
 
-/// Initialize platform-specific subsystems
-pub fn initialize_platform() -> Result<()> {
-    #[cfg(target_os = "windows")]
-    windows::initialize()?;
-
-    #[cfg(target_os = "macos")]
-    macos::initialize()?;
-
-    #[cfg(target_os = "linux")]
-    linux::initialize()?;
-
-    Ok(())
-}
-
-/// Shutdown platform-specific subsystems
-pub fn shutdown_platform() {
-    #[cfg(target_os = "windows")]
-    windows::shutdown();
-
-    #[cfg(target_os = "macos")]
-    macos::shutdown();
-
-    #[cfg(target_os = "linux")]
-    linux::shutdown();
-}

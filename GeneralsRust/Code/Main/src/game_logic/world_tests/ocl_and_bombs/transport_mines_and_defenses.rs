@@ -2471,7 +2471,6 @@ fn patriot_residual_aa_secondary_auto_fires() {
         assert!(!sec.can_target_ground);
     }
 
-
     let air_hp_before = game_logic
         .host_object(air_id)
         .map(|e| e.health.current)

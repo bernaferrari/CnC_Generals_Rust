@@ -541,7 +541,6 @@ impl VideoStreamProvider for BuiltInBinkVideoProvider {
     }
 }
 
-
 fn read_u32(bytes: &[u8], offset: usize) -> Result<u32, String> {
     let slice = bytes
         .get(offset..offset + 4)

@@ -322,18 +322,6 @@ impl Thing {
         (self.transform * point.extend(1.0)).truncate()
     }
 
-    pub fn get_distance_to(&self, other: &Thing) -> f32 {
-        self.cached_position.distance(other.cached_position)
-    }
-
-    pub fn get_distance_to_position(&self, position: Vec3) -> f32 {
-        self.cached_position.distance(position)
-    }
-
-    pub fn is_within_range(&self, other: &Thing, range: f32) -> bool {
-        self.get_distance_to(other) <= range
-    }
-
     pub fn get_bounds(&self) -> (Vec3, Vec3) {
         let half_size = Vec3::splat(self.geometry.radius);
         (
@@ -342,17 +330,6 @@ impl Thing {
         )
     }
 
-    pub fn intersects_bounds(&self, other: &Thing) -> bool {
-        let (min_a, max_a) = self.get_bounds();
-        let (min_b, max_b) = other.get_bounds();
-
-        max_a.x >= min_b.x
-            && min_a.x <= max_b.x
-            && max_a.y >= min_b.y
-            && min_a.y <= max_b.y
-            && max_a.z >= min_b.z
-            && min_a.z <= max_b.z
-    }
 }
 
 impl Clone for Thing {

@@ -92,11 +92,6 @@ impl RadarUpgradeRules {
     }
 }
 
-/// Retail GrantUpgradeCreate / RadarUpgrade trigger residual.
-pub const UPGRADE_GLA_RADAR: &str = "Upgrade_GLARadar";
-/// Retail Radar Van Scan unlock residual.
-pub const UPGRADE_GLA_RADAR_VAN_SCAN: &str = "Upgrade_GLARadarVanScan";
-
 // --- Radar Van body residual (GLAVehicleRadarVan) ---
 
 // --- Scan special power residual ---

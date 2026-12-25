@@ -134,10 +134,6 @@ impl Point3D {
         self.distance(other)
     }
 
-    pub fn distance_to_2d(&self, other: &Point3D) -> f32 {
-        ((self.x - other.x).powi(2) + (self.y - other.y).powi(2)).sqrt()
-    }
-
     /// Check if this point is null (all components are zero)
     pub fn is_null(&self) -> bool {
         self.x == 0.0 && self.y == 0.0 && self.z == 0.0
@@ -468,31 +464,6 @@ impl IRegion2D {
     }
 }
 
-/// C++ `IRegion3D`.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
-pub struct IRegion3D {
-    pub lo: ICoord3D,
-    pub hi: ICoord3D,
-}
-
-impl IRegion3D {
-    pub fn new(lo: ICoord3D, hi: ICoord3D) -> Self {
-        Self { lo, hi }
-    }
-
-    pub fn width(&self) -> i32 {
-        self.hi.x - self.lo.x
-    }
-
-    pub fn height(&self) -> i32 {
-        self.hi.y - self.lo.y
-    }
-
-    pub fn depth(&self) -> i32 {
-        self.hi.z - self.lo.z
-    }
-}
-
 /// C++ `RGBColor` (`red`/`green`/`blue` in 0..1).
 #[derive(Debug, Clone, Copy, PartialEq, Default, Serialize, Deserialize)]
 pub struct RGBColor {
@@ -779,22 +750,6 @@ impl GeometryInfo {
         self.calc_bounding_stuff();
     }
 
-    /// Validate a detached receiving candidate without normalizing its saved caches.
-    pub fn validate_saved_shape(&self) -> Result<(), String> {
-        for (name, value) in [
-            ("height", self.height),
-            ("major radius", self.width),
-            ("minor radius", self.depth),
-            ("bounding circle", self.bounding_circle_radius),
-            ("bounding sphere", self.bounding_sphere_radius),
-        ] {
-            if !value.is_finite() || value < 0.0 {
-                return Err(format!("invalid saved geometry {name}: {value}"));
-            }
-        }
-        Ok(())
-    }
-
     pub fn major_radius(&self) -> f32 {
         self.width
     }
@@ -849,34 +804,6 @@ impl GeometryInfo {
         self.bounding_circle_radius
     }
 
-    /// C++ `GeometryInfo::isIntersectedByLineSegment` (sphere approximation).
-    pub fn is_intersected_by_line_segment(
-        &self,
-        loc: &Coord3D,
-        from: &Coord3D,
-        to: &Coord3D,
-    ) -> bool {
-        let dist_sq = point_to_line_dist_squared(loc, from, to);
-        let r = self.bounding_sphere_radius;
-        dist_sq <= r * r
-    }
-
-    /// C++ `GeometryInfo::calcPitches`.
-    pub fn calc_pitches(
-        &self,
-        this_pos: &Coord3D,
-        that: &GeometryInfo,
-        that_pos: &Coord3D,
-    ) -> (f32, f32) {
-        let this_center = self.get_center_position(this_pos);
-        let dx = that_pos.x - this_center.x;
-        let dy = that_pos.y - this_center.y;
-        let dxy = (dx * dx + dy * dy).sqrt();
-        let max_dz = (that_pos.z + that.get_max_height_above_position()) - this_center.z;
-        let min_dz = (that_pos.z - that.get_max_height_below_position()) - this_center.z;
-        (min_dz.atan2(dxy), max_dz.atan2(dxy))
-    }
-
     /// C++ `GeometryInfo::setMaxHeightAbovePosition`.
     pub fn set_max_height_above_position(&mut self, z: f32) {
         match self.geometry_type {
@@ -911,136 +838,11 @@ impl GeometryInfo {
         }
     }
 
-    /// C++ `GeometryInfo::getCenterPosition`.
-    pub fn get_center_position(&self, pos: &Coord3D) -> Coord3D {
-        Coord3D {
-            x: pos.x,
-            y: pos.y,
-            z: pos.z + self.get_z_delta_to_center_position(),
-        }
-    }
-
     /// C++ `GeometryInfo::expandFootprint`.
     pub fn expand_footprint(&mut self, radius: f32) {
         self.width += radius;
         self.depth += radius;
         self.calc_bounding_stuff();
-    }
-
-    /// C++ `GeometryInfo::get2DBounds`.
-    pub fn get_2d_bounds(&self, geom_center: &Coord3D, angle: f32) -> GeometryRegion2D {
-        match self.geometry_type {
-            GeometryType::Sphere | GeometryType::Cylinder => GeometryRegion2D {
-                lo: Point2D::new(geom_center.x - self.width, geom_center.y - self.width),
-                hi: Point2D::new(geom_center.x + self.width, geom_center.y + self.width),
-            },
-            GeometryType::Box => {
-                let c = angle.cos();
-                let s = angle.sin();
-                let exc = self.width * c;
-                let eyc = self.depth * c;
-                let exs = self.width * s;
-                let eys = self.depth * s;
-                let corners = [
-                    (geom_center.x - exc - eys, geom_center.y + eyc - exs),
-                    (geom_center.x + exc - eys, geom_center.y + eyc + exs),
-                    (geom_center.x + exc + eys, geom_center.y - eyc + exs),
-                    (geom_center.x - exc + eys, geom_center.y - eyc - exs),
-                ];
-                let mut lo_x = corners[0].0;
-                let mut lo_y = corners[0].1;
-                let mut hi_x = corners[0].0;
-                let mut hi_y = corners[0].1;
-                for &(x, y) in &corners[1..] {
-                    if lo_x > x {
-                        lo_x = x;
-                    }
-                    if lo_y > y {
-                        lo_y = y;
-                    }
-                    if hi_x < x {
-                        hi_x = x;
-                    }
-                    if hi_y < y {
-                        hi_y = y;
-                    }
-                }
-                GeometryRegion2D {
-                    lo: Point2D::new(lo_x, lo_y),
-                    hi: Point2D::new(hi_x, hi_y),
-                }
-            }
-        }
-    }
-
-    /// C++ `GeometryInfo::clipPointToFootprint`.
-    pub fn clip_point_to_footprint(&self, geom_center: &Coord3D, pt: &mut Coord3D) {
-        match self.geometry_type {
-            GeometryType::Sphere | GeometryType::Cylinder => {
-                let dx = pt.x - geom_center.x;
-                let dy = pt.y - geom_center.y;
-                let radius = (dx * dx + dy * dy).sqrt();
-                if radius > self.width {
-                    let ratio = self.width / radius;
-                    pt.x = geom_center.x + dx * ratio;
-                    pt.y = geom_center.y + dy * ratio;
-                }
-            }
-            GeometryType::Box => {
-                pt.x =
-                    pt.x.clamp(geom_center.x - self.width, geom_center.x + self.width);
-                pt.y =
-                    pt.y.clamp(geom_center.y - self.depth, geom_center.y + self.depth);
-            }
-        }
-    }
-
-    /// C++ `GeometryInfo::isPointInFootprint`.
-    pub fn is_point_in_footprint(&self, geom_center: &Coord3D, pt: &Coord3D) -> bool {
-        match self.geometry_type {
-            GeometryType::Sphere | GeometryType::Cylinder => {
-                let dx = pt.x - geom_center.x;
-                let dy = pt.y - geom_center.y;
-                (dx * dx + dy * dy).sqrt() <= self.width
-            }
-            GeometryType::Box => {
-                is_within(geom_center.x - self.width, pt.x, geom_center.x + self.width)
-                    && is_within(geom_center.y - self.depth, pt.y, geom_center.y + self.depth)
-            }
-        }
-    }
-
-    /// C++ `GeometryInfo::makeRandomOffsetWithinFootprint`.
-    pub fn make_random_offset_within_footprint(&self) -> Coord3D {
-        match self.geometry_type {
-            GeometryType::Sphere | GeometryType::Cylinder => {
-                let max_dist_sq = self.width * self.width;
-                loop {
-                    let x = crate::common::random_value::get_game_logic_random_value_real(
-                        -self.width,
-                        self.width,
-                    );
-                    let y = crate::common::random_value::get_game_logic_random_value_real(
-                        -self.width,
-                        self.width,
-                    );
-                    if x * x + y * y <= max_dist_sq {
-                        return Coord3D { x, y, z: 0.0 };
-                    }
-                }
-            }
-            GeometryType::Box => Coord3D {
-                x: crate::common::random_value::get_game_logic_random_value_real(
-                    -self.width,
-                    self.width,
-                ),
-                y: crate::common::random_value::get_game_logic_random_value_real(
-                    -self.depth,
-                    self.depth,
-                ),
-                z: 0.0,
-            },
-        }
     }
 
     /// C++ `GeometryInfo::makeRandomOffsetOnPerimeter`.
@@ -1089,58 +891,6 @@ impl GeometryInfo {
         }
     }
 
-    /// C++ `GeometryInfo::getFootprintArea`.
-    pub fn get_footprint_area(&self) -> f32 {
-        match self.geometry_type {
-            GeometryType::Sphere | GeometryType::Cylinder => {
-                std::f32::consts::PI * self.bounding_circle_radius * self.bounding_circle_radius
-            }
-            GeometryType::Box => 4.0 * self.width * self.depth,
-        }
-    }
-}
-
-fn is_within(a: f32, b: f32, c: f32) -> bool {
-    a <= b && b <= c
-}
-
-fn calc_dot(a: &Coord3D, b: &Coord3D) -> f32 {
-    a.x * b.x + a.y * b.y + a.z * b.z
-}
-
-fn calc_dist_squared(a: &Coord3D, b: &Coord3D) -> f32 {
-    let dx = a.x - b.x;
-    let dy = a.y - b.y;
-    let dz = a.z - b.z;
-    dx * dx + dy * dy + dz * dz
-}
-
-fn point_to_line_dist_squared(pt: &Coord3D, line_start: &Coord3D, line_end: &Coord3D) -> f32 {
-    let line = Coord3D {
-        x: line_end.x - line_start.x,
-        y: line_end.y - line_start.y,
-        z: line_end.z - line_start.z,
-    };
-    let line_to_pt = Coord3D {
-        x: pt.x - line_start.x,
-        y: pt.y - line_start.y,
-        z: pt.z - line_start.z,
-    };
-    let dot = calc_dot(&line_to_pt, &line);
-    if dot <= 0.0 {
-        return calc_dist_squared(pt, line_start);
-    }
-    let line_len_sq = calc_dist_squared(line_start, line_end);
-    if line_len_sq <= dot {
-        return calc_dist_squared(pt, line_end);
-    }
-    let tmp = dot / line_len_sq;
-    let closest = Coord3D {
-        x: line_start.x + tmp * line.x,
-        y: line_start.y + tmp * line.y,
-        z: line_start.z + tmp * line.z,
-    };
-    calc_dist_squared(pt, &closest)
 }
 
 impl Default for GeometryInfo {
@@ -1161,7 +911,6 @@ impl Default for GeometryInfo {
 // Snapshotable implementation for GeometryInfo
 // C++ Reference: Geometry.cpp lines 534-581
 // ------------------------------------------------------------------------------------------------
-
 
 #[cfg(test)]
 mod coord3d_cpp_parity {

@@ -79,21 +79,6 @@ fn archive_virtual_ini_name(path: &Path) -> String {
 }
 
 impl INI {
-    /// Check if a filename is a valid INI filename
-    pub fn is_valid_ini_filename(filename: &str) -> bool {
-        if filename.len() < 3 {
-            return false;
-        }
-
-        let chars: Vec<char> = filename.chars().collect();
-        let len = chars.len();
-
-        // Check for .ini extension (case insensitive)
-        chars[len - 1].to_ascii_lowercase() == 'i'
-            && chars[len - 2].to_ascii_lowercase() == 'n'
-            && chars[len - 3].to_ascii_lowercase() == 'i'
-            && (len == 3 || chars[len - 4] == '.')
-    }
 
     /// Load all INI files in the specified directory.
     ///
@@ -396,30 +381,6 @@ impl INI {
             None,
             None,
             None,
-        );
-        self.un_prep_file();
-        result
-    }
-
-    /// Parse a file and deliver MapCache blocks using the receiving owner's
-    /// localized-text lookup rather than any compatibility provider.
-    pub fn load_with_map_cache_sink_and_lookup<P: AsRef<Path>>(
-        &mut self,
-        filename: P,
-        load_type: INILoadType,
-        sink: &mut dyn FnMut(String, super::super::ini_map_cache::MapMetaData),
-        text_lookup: &dyn Fn(&str) -> Option<String>,
-    ) -> INIResult<()> {
-        self.prep_file(&filename, load_type)?;
-        let result = self.parse_file_with_owned_definitions(
-            None,
-            None,
-            None,
-            Some(sink),
-            None,
-            None,
-            None,
-            Some(text_lookup),
         );
         self.un_prep_file();
         result

@@ -15,7 +15,6 @@ use crate::drawable::StealthLook;
 use crate::terrain::TerrainVisual;
 use crate::terrain::terrain_visual::get_terrain_visual;
 
-
 /// Detected-stealth marker colour.
 const HEAT_VISION_COLOR: [f32; 4] = [1.0, 0.35, 0.05, 0.85];
 /// Floats per overlay vertex: position xyz + colour rgba.

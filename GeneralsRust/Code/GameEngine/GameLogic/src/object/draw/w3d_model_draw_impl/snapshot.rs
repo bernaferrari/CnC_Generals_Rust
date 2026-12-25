@@ -100,4 +100,3 @@ impl DrawableContinuation for W3DModelDraw {
     }
 }
 
-

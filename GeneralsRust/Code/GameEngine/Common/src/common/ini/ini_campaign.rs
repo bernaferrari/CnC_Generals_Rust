@@ -347,7 +347,6 @@ const MISSION_FIELD_PARSE_TABLE: &[FieldParse<Mission>] = &[
 // Campaign field parsing functions
 // ============================================================================
 
-
 fn ini_campaign_cell() -> crate::common::owned_lock::ProjectedRwLock<
     crate::common::ini_stores::UiIniDefs,
     CampaignStore,
@@ -355,20 +354,17 @@ fn ini_campaign_cell() -> crate::common::owned_lock::ProjectedRwLock<
     crate::common::common_services::common_services().ini.campaign_handle()
 }
 
-
 pub fn get_campaign_store()
 -> ProjectedReadGuard<crate::common::ini_stores::UiIniDefs, CampaignStore> {
     let cell = ini_campaign_cell();
     cell.read_arc()
 }
 
-
 pub fn get_campaign_store_mut()
 -> ProjectedWriteGuard<crate::common::ini_stores::UiIniDefs, CampaignStore> {
     let cell = ini_campaign_cell();
     cell.write_arc()
 }
-
 
 pub fn init_campaign_store() {
     let _ = ini_campaign_cell();
@@ -558,7 +554,6 @@ impl CampaignStore {
         Ok(store)
     }
 }
-
 
 // ============================================================================
 // INI Block Parser

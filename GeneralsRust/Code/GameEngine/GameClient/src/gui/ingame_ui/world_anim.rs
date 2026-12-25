@@ -23,45 +23,6 @@ impl InGameUI {
         }
     }
 
-    pub fn add_world_animation(
-        &mut self,
-        animation_name: &str,
-        pos: Coord3D,
-        options: WorldAnimationOptions,
-        duration_seconds: f32,
-        z_rise_per_second: f32,
-        client_random: &mut game_engine::common::random_value::RandomState,
-    ) {
-        if duration_seconds <= 0.0 || animation_name.is_empty() {
-            return;
-        }
-
-        let Some(collection) = get_anim2d_collection() else {
-            return;
-        };
-        let collection_guard = collection.read();
-        let template = collection_guard.find_template(&AsciiString::from(animation_name));
-        let Some(template) = template else {
-            return;
-        };
-        drop(collection_guard);
-
-        let anim = crate::system::Anim2D::new(template, None, client_random);
-
-        let expire_frame = self.current_frame + (duration_seconds * 30.0) as u32;
-        self.world_animations.push(WorldAnimationData {
-            anim,
-            world_pos: pos,
-            expire_frame,
-            options,
-            z_rise_per_second,
-        });
-    }
-
-    pub fn clear_world_animations(&mut self) {
-        self.world_animations.clear();
-    }
-
     pub fn update_and_draw_world_animations(
         &mut self,
         renderer: &mut crate::gui::UIRenderer,

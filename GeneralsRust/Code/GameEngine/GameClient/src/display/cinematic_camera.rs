@@ -1037,16 +1037,6 @@ impl CameraFollowSystem {
         self.settings.snap_immediate = false;
     }
 
-    /// Set follow settings
-    pub fn set_settings(&mut self, settings: CameraFollowSettings) {
-        self.settings = settings;
-    }
-
-    /// Snap camera immediately to target
-    pub fn snap_to_target(&mut self) {
-        self.settings.snap_immediate = true;
-    }
-
     /// Update camera position based on follow settings
     /// Returns the desired camera look-at position
     pub fn update(&mut self, current_position: Vec3, target_position: Vec3) -> Vec3 {

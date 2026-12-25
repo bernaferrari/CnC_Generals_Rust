@@ -320,7 +320,6 @@ fn owned_laser_native_cu_restore_keeps_identity_and_future_geometry() {
     restored.destroy();
 }
 
-
 #[test]
 fn map_attempt_clear_retires_owned_laser_without_draw_flush_or_peer_mutation() {
     crate::test_support::ensure_ambient_host();

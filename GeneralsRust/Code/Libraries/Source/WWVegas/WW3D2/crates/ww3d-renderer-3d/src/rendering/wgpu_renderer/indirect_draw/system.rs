@@ -292,12 +292,6 @@ impl IndirectDrawSystem {
         report
     }
 
-    /// Override the active logical instance count without reallocating storage.
-    /// Clamped to the current GPU instance buffer capacity.
-    pub fn set_instance_count(&mut self, count: u32) {
-        self.instance_count = count.min(self.instance_capacity as u32);
-    }
-
     /// Upload per-frame culling uniforms into the fixed 128-byte uniform buffer.
     pub fn update_uniforms(&self, queue: &wgpu::Queue, uniforms: &CullUniforms) {
         queue.write_buffer(&self.cull_uniforms, 0, bytemuck::bytes_of(uniforms));
@@ -371,11 +365,6 @@ impl IndirectDrawSystem {
         prototype_id as u64 * size_of::<DrawIndexedIndirectArgs>() as u64
     }
 
-    /// Store the latest visible instance count obtained from an explicit readback or CPU mirror.
-    pub fn set_last_visible_instances(&mut self, count: u32) {
-        self.last_visible_instances = count;
-    }
-
     /// Current runtime statistics without stalling the GPU queue.
     pub fn stats(&self) -> CullStats {
         CullStats {
@@ -402,10 +391,6 @@ impl IndirectDrawSystem {
         self.supports_multi_draw_indirect = supported;
     }
 
-    pub fn prototypes_buffer(&self) -> &wgpu::Buffer {
-        &self.prototypes
-    }
-
     pub fn input_instances_buffer(&self) -> &wgpu::Buffer {
         &self.input_instances
     }
@@ -416,10 +401,6 @@ impl IndirectDrawSystem {
 
     pub fn indirect_args_buffer(&self) -> &wgpu::Buffer {
         &self.indirect_args
-    }
-
-    pub fn cull_uniforms_buffer(&self) -> &wgpu::Buffer {
-        &self.cull_uniforms
     }
 
     pub fn bind_group(&self) -> &wgpu::BindGroup {

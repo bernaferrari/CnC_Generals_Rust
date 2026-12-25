@@ -400,25 +400,6 @@ impl SubsystemManager {
         SubsystemHandle::new(index)
     }
 
-    pub fn get_interface_by_name(&self, name: &'static str) -> Option<&dyn SubsystemInterface> {
-        self.indices_by_name
-            .get(name)
-            .and_then(|&idx| self.subsystems.get(idx).map(|slot| slot.interface()))
-    }
-
-    pub fn get_interface_by_name_mut(
-        &mut self,
-        name: &'static str,
-    ) -> Option<&mut dyn SubsystemInterface> {
-        if let Some(&idx) = self.indices_by_name.get(name) {
-            return self
-                .subsystems
-                .get_mut(idx)
-                .map(|slot| slot.interface_mut());
-        }
-        None
-    }
-
     /// Initialize all subsystems in the correct order
     pub fn initialize_all(&mut self) -> Result<()> {
         self.initialize_all_with_application_services(None)
@@ -1011,14 +992,6 @@ impl SubsystemManager {
             }
         }
         Ok(ReceivingClientUpdateProgress::Complete(cursor.messages))
-    }
-
-    /// Obtain a typed handle to a subsystem, if registered.
-    pub fn handle_for<T: SubsystemInterface + 'static>(&self) -> Option<SubsystemHandle<T>> {
-        self.indices_by_type
-            .get(&TypeId::of::<T>())
-            .copied()
-            .map(SubsystemHandle::new)
     }
 
     /// Borrow a subsystem immutably by type.

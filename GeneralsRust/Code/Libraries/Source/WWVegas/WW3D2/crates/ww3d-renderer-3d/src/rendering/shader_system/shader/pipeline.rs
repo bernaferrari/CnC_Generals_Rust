@@ -163,49 +163,6 @@ pub struct ShaderApplyResources {
     pub texture_stage_mask: u32,
 }
 
-impl ShaderApplyResources {
-    /// Update UV transform buffer with mapper data
-    /// Call before apply_to_render_pass when a material with mappers is used
-    pub fn update_uv_transform(
-        &self,
-        queue: &wgpu::Queue,
-        mapper_type: u32,
-        mapper_args: &[i32; 4],
-        mapper_float_args: &[f32; 4],
-        animation_time: f32,
-    ) {
-        let uv_transform = UVTransformUniform {
-            mapper_type,
-            mapper_args: *mapper_args,
-            mapper_float_args: *mapper_float_args,
-            animation_time,
-            _pad: [0.0, 0.0, 0.0],
-        };
-        queue.write_buffer(
-            &self.uv_transform_buffer,
-            0,
-            bytemuck::cast_slice(&[uv_transform]),
-        );
-    }
-
-    pub fn apply_to_render_pass<'a>(&'a self, render_pass: &mut wgpu::RenderPass<'a>) {
-        render_pass.set_pipeline(&self.pipeline);
-        render_pass.set_bind_group(0, &*self.camera_bind_group, &[]);
-        render_pass.set_bind_group(1, &*self.model_bind_group, &[]);
-        // skinned.wgsl @group(2) is BoneUniform (4096) + UV. Non-skinned @group(2) is UV only.
-        if let Some(ref bone_bind_group) = self.bone_bind_group {
-            render_pass.set_bind_group(2, &**bone_bind_group, &[]);
-        } else {
-            render_pass.set_bind_group(2, &*self.uv_transform_bind_group, &[]);
-        }
-        let mut bind_group_index = 3;
-        for texture_bind_group in &self.texture_bind_groups {
-            render_pass.set_bind_group(bind_group_index, &**texture_bind_group, &[]);
-            bind_group_index += 1;
-        }
-    }
-}
-
 impl ShaderClass {
     /// Prepare shader resources
     pub fn apply(
@@ -223,57 +180,6 @@ impl ShaderClass {
             config,
             VertexLayoutKind::Rigid,
             1,
-            wgpu::PrimitiveTopology::TriangleList,
-            camera_matrix,
-            model_matrix,
-            bone_matrices,
-            texture,
-            sampler,
-        )
-    }
-
-    pub fn apply_with_topology(
-        &self,
-        device: &wgpu::Device,
-        config: &wgpu::SurfaceConfiguration,
-        camera_matrix: &Mat4,
-        model_matrix: &Mat4,
-        bone_matrices: Option<&[Mat4]>,
-        texture: Option<&wgpu::TextureView>,
-        sampler: Option<&wgpu::Sampler>,
-        primitive_topology: wgpu::PrimitiveTopology,
-    ) -> ShaderApplyResources {
-        self.prepare_resources_with_topology(
-            device,
-            config,
-            VertexLayoutKind::Rigid,
-            1,
-            primitive_topology,
-            camera_matrix,
-            model_matrix,
-            bone_matrices,
-            texture,
-            sampler,
-        )
-    }
-
-    pub fn prepare_resources(
-        &self,
-        device: &wgpu::Device,
-        config: &wgpu::SurfaceConfiguration,
-        vertex_layout: VertexLayoutKind,
-        sample_count: u32,
-        camera_matrix: &Mat4,
-        model_matrix: &Mat4,
-        bone_matrices: Option<&[Mat4]>,
-        texture: Option<&wgpu::TextureView>,
-        sampler: Option<&wgpu::Sampler>,
-    ) -> ShaderApplyResources {
-        self.prepare_resources_with_topology(
-            device,
-            config,
-            vertex_layout,
-            sample_count,
             wgpu::PrimitiveTopology::TriangleList,
             camera_matrix,
             model_matrix,

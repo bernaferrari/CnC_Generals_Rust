@@ -4,7 +4,6 @@
 #[path = "common/physics_friction.rs"]
 mod physics_friction;
 
-
 use game_engine::common::ini::ini_locomotor::LocomotorStore;
 use generals_main::game_logic::locomotor_bootstrap::resolve_host_locomotor_binding_from_store;
 use generals_main::game_logic::{

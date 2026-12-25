@@ -181,18 +181,6 @@ impl AnimationEvaluator {
         self.is_dirty = true;
     }
 
-    /// Attach a compressed animation source.
-    pub fn set_compressed_animation(&mut self, animation: HCompressedAnimClass) {
-        self.animation = Some(AnimationSource::Compressed(animation));
-        self.is_dirty = true;
-    }
-
-    /// Clear animation source.
-    pub fn clear_animation(&mut self) {
-        self.animation = None;
-        self.is_dirty = true;
-    }
-
     /// Attach skeleton hierarchy and rebuild bind pose data.
     pub fn set_hierarchy(&mut self, mut hierarchy: HTreeClass) {
         hierarchy.base_update(self.root_transform);
@@ -387,58 +375,9 @@ impl AnimationBlender {
         }
     }
 
-    /// Set primary animation
-    pub fn set_primary(&mut self, evaluator: AnimationEvaluator) {
-        self.primary_animation = Some(evaluator);
-    }
-
-    /// Set secondary animation for blending
-    pub fn set_secondary(&mut self, evaluator: AnimationEvaluator) {
-        self.secondary_animation = Some(evaluator);
-    }
-
     /// Set blend factor (0.0 - 1.0)
     pub fn set_blend_factor(&mut self, factor: f32) {
         self.blend_factor = factor.clamp(0.0, 1.0);
-    }
-
-    /// Set blend mode
-    pub fn set_blend_mode(&mut self, mode: BlendMode) {
-        self.blend_mode = mode;
-    }
-
-    /// Get blended result
-    pub fn get_blended_transforms(&self) -> AnimationEvaluatorResult<Vec<BoneTransformData>> {
-        let primary = self
-            .primary_animation
-            .as_ref()
-            .ok_or(AnimationEvaluatorError::AnimationNotLoaded)?;
-
-        let primary_transforms = primary.get_all_transforms();
-
-        match (&self.secondary_animation, self.blend_factor) {
-            (None, _) | (_, 0.0) => {
-                // No blending, use primary only
-                Ok(primary_transforms.to_vec())
-            }
-            (Some(secondary), factor) => {
-                let secondary_transforms = secondary.get_all_transforms();
-
-                if primary_transforms.len() != secondary_transforms.len() {
-                    return Err(AnimationEvaluatorError::EvaluationError(
-                        "Primary and secondary animations have different bone counts".to_string(),
-                    ));
-                }
-
-                let blended: Vec<BoneTransformData> = primary_transforms
-                    .iter()
-                    .zip(secondary_transforms.iter())
-                    .map(|(p, s)| Self::blend_transforms(p, s, factor, self.blend_mode))
-                    .collect();
-
-                Ok(blended)
-            }
-        }
     }
 
     /// Blend two transforms

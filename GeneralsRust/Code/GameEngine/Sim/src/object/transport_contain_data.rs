@@ -6,7 +6,6 @@
 //! overlord,railed_transport,rider_change}_contain.rs`. `ContainerIniParse`
 //! adapters remain in `GameLogic`.
 
-
 use crate::kind_of::classic::KindOf;
 use crate::object::ObjectStatusMaskType;
 use crate::object::open_contain::{OPEN_CONTAIN_FIELDS, OpenContainModuleData};

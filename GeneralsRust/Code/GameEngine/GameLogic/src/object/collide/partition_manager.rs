@@ -107,25 +107,9 @@ pub use generals_sim::shroud::ValueOrThreat;
 // Cell value data for threat/cash queries (C++ CellValueProcParms analogue)
 // ---------------------------------------------------------------------------
 
-/// Parameters used internally by `get_nearest_group_with_value`.
-struct CellValueQuery {
-    value_required: i32,
-    greater_than: bool,
-    value_type: ValueOrThreat,
-    allowed_player_mask: u32,
-}
-
 // ---------------------------------------------------------------------------
 // Terrain extreme data for `estimate_terrain_extremes_along_line`
 // ---------------------------------------------------------------------------
-
-struct TerrainExtremeAccum {
-    min_z: Option<f32>,
-    max_z: Option<f32>,
-    min_z_pos: Option<(f32, f32)>,
-    max_z_pos: Option<(f32, f32)>,
-    is_valid: bool,
-}
 
 /// Size of each partition cell in world units.
 /// Matches C++ `TheGlobalData->m_partitionCellSize` from GameData.ini (`PartitionCellSize = 40.0`).
@@ -353,19 +337,6 @@ impl PartitionManager {
         self.updated_since_last_reset = true;
     }
 
-    pub(crate) fn reset_updated_since_last_reset(&mut self) {
-        self.updated_since_last_reset = false;
-    }
-
-    /// Count an object's COI footprint from this world's shroud grid.
-    pub(crate) fn count_shroud_cells(
-        &self,
-        player_index: i32,
-        cells: impl IntoIterator<Item = (i32, i32)>,
-    ) -> super::partition_shroud::PartitionCellShroudCounts {
-        self.shroud.count_cells(player_index, cells)
-    }
-
     pub fn add_looker(&mut self, player_index: i32, x: i32, y: i32) {
         self.shroud.add_looker(player_index, x, y);
     }
@@ -450,50 +421,6 @@ impl PartitionManager {
         Some(self.dirty_geometry.remove(index))
     }
 
-    pub(crate) fn rekey_restored_birth(
-        &mut self,
-        provisional: ObjectId,
-        saved: ObjectId,
-        ghosts: &mut crate::object::W3DGhostObjectManager,
-    ) -> Result<(), &'static str> {
-        self.check_restored_birth_identity(saved)?;
-        self.host.rekey_restored_birth(provisional, saved, ghosts);
-        if let Some(mut object) = self.objects.remove(&provisional) {
-            for cell in &object.cells {
-                if let Some(bucket) = self.cells.get_mut(cell) {
-                    if let Some(id) = bucket.objects.iter_mut().find(|id| **id == provisional) {
-                        *id = saved;
-                    }
-                }
-            }
-            object.id = saved;
-            self.objects.insert(saved, object);
-        }
-        if let Some(object) = self
-            .dirty_geometry
-            .iter_mut()
-            .find(|object| object.id == provisional)
-        {
-            object.id = saved;
-        }
-        for event in &mut self.cell_changed_events {
-            if *event == provisional {
-                *event = saved;
-            }
-        }
-        Ok(())
-    }
-
-    pub(crate) fn check_restored_birth_identity(&self, saved: ObjectId) -> Result<(), &'static str> {
-        if self.objects.contains_key(&saved)
-            || self.dirty_geometry.iter().any(|object| object.id == saved)
-            || self.host.contains_object(saved)
-        {
-            return Err("saved identity already exists in the receiving partition");
-        }
-        Ok(())
-    }
-
     /// Object.cpp:746–760 replaces the registration, then
     /// PartitionManager.cpp:2204–2237 puts the new footprint on the dirty list.
     pub(crate) fn replace_object_geometry(
@@ -516,23 +443,6 @@ impl PartitionManager {
         object.shroud_last_cell = None;
         self.dirty_geometry.push(object);
         true
-    }
-
-    /// PartitionManager.cpp:2703–2725 drains the newest dirty registration
-    /// first. Contact callbacks can queue more work for the next update.
-    pub(crate) fn update_dirty_geometry(&mut self) {
-        while let Some(mut object) = self.dirty_geometry.pop() {
-            object.cell = CellCoord::from_world_pos(&object.position);
-            object.cells = super::partition_coi::cells_touched_for_geometry(
-                object.position.x,
-                object.position.y,
-                &object.geometry,
-                object.angle,
-            );
-            object.shroud_last_cell = Some(object.cell);
-            self.cell_changed_events.push(object.id);
-            self.insert_partition_object(object);
-        }
     }
 
     pub fn unregister_object(&mut self, id: ObjectId) -> Result<(), CollisionError> {
@@ -597,13 +507,6 @@ impl PartitionManager {
         }
         Ok(())
     }
-    /// Drain the ids whose center partition cell changed since the last
-    /// drain. The caller runs `Object::handle_partition_cell_maintenance`
-    /// (C++ `Object::onPartitionCellChange`) for each — deferred so no
-    /// object read guard is held while the object is mutably borrowed.
-    pub fn take_cell_changed_events(&mut self) -> Vec<ObjectId> {
-        std::mem::take(&mut self.cell_changed_events)
-    }
     pub fn find_objects_in_radius(
         &self,
         center: &Coord3D,
@@ -616,19 +519,6 @@ impl PartitionManager {
             filters,
             super::partition_distance::DistanceCalculationType::FromCenter2D,
         )
-    }
-
-    /// IDs in the footprint of a nearby query before distance and shape
-    /// filtering. An object that touches several cells may occur repeatedly.
-    pub(crate) fn collision_candidates_near(
-        &self,
-        center: &Coord3D,
-        radius: f32,
-    ) -> impl Iterator<Item = ObjectId> + '_ {
-        CellCoord::from_world_pos(center)
-            .iter_cells_in_radius(radius)
-            .filter_map(|cell| self.cells.get(&cell))
-            .flat_map(|cell| cell.objects.iter().copied())
     }
 
     pub fn find_objects_in_radius_dc(
@@ -675,68 +565,6 @@ impl PartitionManager {
         results
     }
 
-    pub fn find_closest_objects(
-        &self,
-        center: &Coord3D,
-        max_count: usize,
-        max_radius: f32,
-        filters: &[Box<dyn PartitionFilter>],
-    ) -> Vec<(ObjectId, f32)> {
-        let dc = super::partition_distance::DistanceCalculationType::FromCenter2D;
-        let mut candidates: Vec<(ObjectId, f32)> = self
-            .find_objects_in_radius_dc(center, max_radius, filters, dc)
-            .into_iter()
-            .filter_map(|id| {
-                self.objects.get(&id).map(|obj| {
-                    let dist = super::partition_distance::distance_from_position(
-                        center,
-                        &obj.position,
-                        &obj.geometry,
-                        dc,
-                    );
-                    (id, dist)
-                })
-            })
-            .collect();
-        candidates.sort_by(|a, b| a.1.partial_cmp(&b.1).unwrap_or(std::cmp::Ordering::Equal));
-        candidates.truncate(max_count);
-        candidates
-    }
-
-    /// Iterate objects in a rectangular region
-    pub fn iterate_objects_in_rect(
-        &self,
-        min_corner: &Coord3D,
-        max_corner: &Coord3D,
-    ) -> Vec<ObjectId> {
-        let min_cell = CellCoord::from_world_pos(min_corner);
-        let max_cell = CellCoord::from_world_pos(max_corner);
-
-        let mut results = Vec::new();
-
-        for x in min_cell.x..=max_cell.x {
-            for y in min_cell.y..=max_cell.y {
-                let cell_coord = CellCoord { x, y };
-                if let Some(cell) = self.cells.get(&cell_coord) {
-                    for &obj_id in &cell.objects {
-                        if let Some(partition_obj) = self.objects.get(&obj_id) {
-                            // Check if actually in bounds
-                            if partition_obj.position.x >= min_corner.x
-                                && partition_obj.position.x <= max_corner.x
-                                && partition_obj.position.y >= min_corner.y
-                                && partition_obj.position.y <= max_corner.y
-                            {
-                                results.push(obj_id);
-                            }
-                        }
-                    }
-                }
-            }
-        }
-
-        results
-    }
-
     pub fn get_object_info(&self, id: ObjectId) -> Option<(Coord3D, GeometryInfo)> {
         self.objects
             .get(&id)
@@ -747,45 +575,6 @@ impl PartitionManager {
         self.objects
             .get(&id)
             .map(|obj| (obj.position, obj.geometry, obj.angle))
-    }
-
-    /// Build contact list of potentially colliding objects
-    /// Matches C++ PartitionManager collision detection
-    pub fn build_contact_list(&mut self) {
-        self.update_dirty_geometry();
-        self.contact_list.clear();
-        self.contact_pairs_seen.clear();
-        for cell in self.cells.values() {
-            for (i, &id_a) in cell.objects.iter().enumerate() {
-                for &id_b in &cell.objects[i + 1..] {
-                    let (Some(obj_a), Some(obj_b)) =
-                        (self.objects.get(&id_a), self.objects.get(&id_b))
-                    else {
-                        continue;
-                    };
-                    // PartitionManager.cpp:2354–2361 deduplicates both sides
-                    // without changing the first encounter's orientation.
-                    if obj_a.cells.len() > 1 && obj_b.cells.len() > 1 {
-                        let pair = (id_a.min(id_b), id_a.max(id_b));
-                        if !self.contact_pairs_seen.insert(pair) {
-                            continue;
-                        }
-                    }
-                    let max_radius = obj_a.geometry.get_bounding_circle_radius()
-                        + obj_b.geometry.get_bounding_circle_radius();
-                    let dx = obj_a.position.x - obj_b.position.x;
-                    let dy = obj_a.position.y - obj_b.position.y;
-                    if dx * dx + dy * dy <= max_radius * max_radius {
-                        self.contact_list.push((id_a, id_b));
-                    }
-                }
-            }
-        }
-    }
-
-    /// Get the contact list
-    pub fn get_contact_list(&self) -> &[(ObjectId, ObjectId)] {
-        &self.contact_list
     }
 
     /// Get object count
@@ -1225,387 +1014,25 @@ impl PartitionManager {
     //     (C++ PartitionManager::iterateCellsAlongLine)
     // ------------------------------------------------------------------
 
-    /// Walk partition cells from `pos` to `other_pos` using a Bresenham
-    /// line algorithm.  Calls `callback` for each cell along the way.
-    /// Returns the number of cells visited, or the first non-zero return
-    /// value from `callback` (which signals early exit).
-    ///
-    /// Matches C++ `PartitionManager::iterateCellsAlongLine`.
-    pub fn iterate_cells_along_line<F>(
-        &self,
-        pos: &Coord3D,
-        other_pos: &Coord3D,
-        mut callback: F,
-    ) -> i32
-    where
-        F: FnMut(CellCoord) -> i32,
-    {
-        let start = CellCoord::from_world_pos(pos);
-        let end = CellCoord::from_world_pos(other_pos);
-
-        let delta_x = (end.x - start.x).abs();
-        let delta_y = (end.y - start.y).abs();
-
-        let mut x = start.x;
-        let mut y = start.y;
-
-        let (xinc1, xinc2) = if end.x >= start.x { (1, 1) } else { (-1, -1) };
-        let (yinc1, yinc2) = if end.y >= start.y { (1, 1) } else { (-1, -1) };
-
-        let (den, numadd, numpixels, xinc1, yinc1, xinc2, yinc2) = if delta_x >= delta_y {
-            let den = delta_x;
-            let _num = delta_x / 2;
-            let numadd = delta_y;
-            // xinc1 stays 0 (don't change x when numerator >= denominator)
-            let yinc2_new = 0; // don't change y every iteration
-            (den, numadd, delta_x, 0, yinc1, xinc2, yinc2_new)
-        } else {
-            let den = delta_y;
-            let _num = delta_y / 2;
-            let numadd = delta_x;
-            let xinc2_new = 0; // don't change x every iteration
-            let yinc1_new = 0; // don't change y when numerator >= denominator
-            (den, numadd, delta_y, xinc1, yinc1_new, xinc2_new, yinc2)
-        };
-
-        let mut num = den / 2;
-
-        for _curpixel in 0..=numpixels {
-            let cell_coord = CellCoord { x, y };
-            let ret = callback(cell_coord);
-            if ret != 0 {
-                return ret;
-            }
-
-            num += numadd;
-            if num >= den {
-                num -= den;
-                x += xinc1;
-                y += yinc1;
-            }
-            x += xinc2;
-            y += yinc2;
-        }
-
-        0
-    }
-
     // ------------------------------------------------------------------
     // 5. iterate_cells_breadth_first
     //     (C++ PartitionManager::iterateCellsBreadthFirst)
     // ------------------------------------------------------------------
-
-    /// Fixed map-grid extent used to terminate BFS at the map edge.
-    /// Matches C++ `m_cellCountX` / `m_cellCountY` plus `curX-1>=0` /
-    /// `curX+1<m_cellCountX` checks. Returns `(min_x, min_y, max_x_excl, max_y_excl)`.
-    fn cell_grid_limits(&self) -> (i32, i32, i32, i32) {
-        if let Ok(terrain) = get_terrain_logic().try_read() {
-            let extent = terrain.get_extent();
-            if extent.hi.x > extent.lo.x && extent.hi.y > extent.lo.y {
-                let min_x = (extent.lo.x / PARTITION_CELL_SIZE).floor() as i32;
-                let min_y = (extent.lo.y / PARTITION_CELL_SIZE).floor() as i32;
-                let max_x = (extent.hi.x / PARTITION_CELL_SIZE).ceil() as i32;
-                let max_y = (extent.hi.y / PARTITION_CELL_SIZE).ceil() as i32;
-                if max_x > min_x && max_y > min_y {
-                    return (min_x, min_y, max_x, max_y);
-                }
-            }
-        }
-        if self.cells.is_empty() {
-            return (0, 0, 1, 1);
-        }
-        let mut min_x = i32::MAX;
-        let mut min_y = i32::MAX;
-        let mut max_x = i32::MIN;
-        let mut max_y = i32::MIN;
-        for c in self.cells.keys() {
-            min_x = min_x.min(c.x);
-            min_y = min_y.min(c.y);
-            max_x = max_x.max(c.x + 1);
-            max_y = max_y.max(c.y + 1);
-        }
-        (min_x, min_y, max_x, max_y)
-    }
-
-    fn cell_in_grid(coord: CellCoord, min_x: i32, min_y: i32, max_x: i32, max_y: i32) -> bool {
-        coord.x >= min_x && coord.x < max_x && coord.y >= min_y && coord.y < max_y
-    }
-
-    /// C++ `getCellX() * m_partitionCellSize` — cell corner, not center.
-    fn cell_corner_world(coord: CellCoord) -> Coord3D {
-        Coord3D::new(
-            coord.x as f32 * PARTITION_CELL_SIZE,
-            coord.y as f32 * PARTITION_CELL_SIZE,
-            0.0,
-        )
-    }
-
-    /// Walk cells outward from `pos` in expanding rings using a breadth-
-    /// first search (left, up, right, down).  Calls `callback` for each
-    /// cell.  Returns the linear cell index of the first cell whose
-    /// callback returns non-zero, or -1 if none match.
-    ///
-    /// Matches C++ `PartitionManager::iterateCellsBreadthFirst`.
-    pub fn iterate_cells_breadth_first<F>(&self, pos: &Coord3D, mut callback: F) -> i32
-    where
-        F: FnMut(CellCoord) -> i32,
-    {
-        let (min_x, min_y, max_x, max_y) = self.cell_grid_limits();
-        let count_x = (max_x - min_x).max(1);
-
-        let mut start = CellCoord::from_world_pos(pos);
-        start.x = start.x.clamp(min_x, max_x - 1);
-        start.y = start.y.clamp(min_y, max_y - 1);
-
-        let mut visited: HashSet<CellCoord> = HashSet::new();
-        let mut queue: VecDeque<CellCoord> = VecDeque::new();
-
-        visited.insert(start);
-        queue.push_back(start);
-
-        while let Some(cur) = queue.pop_front() {
-            // Enqueue unvisited in-grid neighbors (left, up, right, down)
-            let neighbors = [
-                CellCoord {
-                    x: cur.x - 1,
-                    y: cur.y,
-                },
-                CellCoord {
-                    x: cur.x,
-                    y: cur.y - 1,
-                },
-                CellCoord {
-                    x: cur.x + 1,
-                    y: cur.y,
-                },
-                CellCoord {
-                    x: cur.x,
-                    y: cur.y + 1,
-                },
-            ];
-            for n in &neighbors {
-                if Self::cell_in_grid(*n, min_x, min_y, max_x, max_y) && !visited.contains(n) {
-                    visited.insert(*n);
-                    queue.push_back(*n);
-                }
-            }
-
-            if callback(cur) != 0 {
-                // C++ `cellY * m_cellCountX + cellX`
-                return (cur.y - min_y) * count_x + (cur.x - min_x);
-            }
-        }
-
-        -1
-    }
 
     // ------------------------------------------------------------------
     // 6. get_most_valuable_location
     //     (C++ PartitionManager::getMostValuableLocation)
     // ------------------------------------------------------------------
 
-    /// Scan all partition cells and return the corner of the cell with the
-    /// highest aggregate threat or cash value belonging to
-    /// `allowed_player_mask`.  Returns `None` if no cells carry value.
-    ///
-    /// Matches C++ `PartitionManager::getMostValuableLocation`.
-    pub fn get_most_valuable_location(
-        &self,
-        _player_index: i32,
-        allowed_player_mask: u32,
-        val_type: ValueOrThreat,
-    ) -> Option<Coord3D> {
-        if allowed_player_mask == 0 {
-            return None;
-        }
-        let mut best_cell: Option<CellCoord> = None;
-        let mut best_value: i32 = -1;
-
-        for (&cell_coord, cell) in &self.cells {
-            let mut cell_value: i32 = 0;
-
-            for player_idx in 0..MAX_PLAYER_COUNT {
-                let mask = 1u32 << player_idx;
-                if (mask & allowed_player_mask) == 0 {
-                    continue;
-                }
-                let contribution = match val_type {
-                    ValueOrThreat::CashValue => cell.get_cash_value(player_idx) as i32,
-                    ValueOrThreat::ThreatValue => cell.get_threat_value(player_idx) as i32,
-                };
-                cell_value += contribution;
-            }
-
-            let better = cell_value > best_value
-                || best_cell.is_some_and(|best| {
-                    cell_value == best_value && (cell_coord.y, cell_coord.x) < (best.y, best.x)
-                });
-            if better {
-                best_value = cell_value;
-                best_cell = Some(cell_coord);
-            }
-        }
-
-        best_cell.map(Self::cell_corner_world)
-    }
-
     // ------------------------------------------------------------------
     // 7. get_nearest_group_with_value
     //     (C++ PartitionManager::getNearestGroupWithValue)
     // ------------------------------------------------------------------
 
-    /// Starting from `source_pos`, search outward using breadth-first cell
-    /// iteration and return the corner of the first cell whose aggregate
-    /// value exceeds (or is below) `value_required`.
-    ///
-    /// Retail aliases `greaterThan = valueRequired` (nonzero Int → true),
-    /// discarding the script's greaterThan argument. Matches C++
-    /// `PartitionManager::getNearestGroupWithValue`.
-    pub fn get_nearest_group_with_value(
-        &self,
-        _player_index: i32,
-        allowed_player_mask: u32,
-        val_type: ValueOrThreat,
-        source_pos: &Coord3D,
-        value_required: i32,
-        _greater_than: bool,
-    ) -> Option<Coord3D> {
-        if allowed_player_mask == 0 {
-            return None;
-        }
-        // C++: parms.greaterThan = valueRequired; (Bool from Int)
-        let query = CellValueQuery {
-            value_required,
-            greater_than: value_required != 0,
-            value_type: val_type,
-            allowed_player_mask,
-        };
-
-        let mut result_coord: Option<CellCoord> = None;
-        let result_index = self.iterate_cells_breadth_first(source_pos, |cell_coord| {
-            let mut value: i32 = 0;
-
-            if let Some(cell) = self.cells.get(&cell_coord) {
-                for player_idx in 0..MAX_PLAYER_COUNT {
-                    let mask = 1u32 << player_idx;
-                    if (mask & query.allowed_player_mask) != 0 {
-                        let contrib = match query.value_type {
-                            ValueOrThreat::CashValue => cell.get_cash_value(player_idx) as i32,
-                            ValueOrThreat::ThreatValue => cell.get_threat_value(player_idx) as i32,
-                        };
-                        value += contrib;
-                    }
-                }
-            }
-
-            // C++ promotes Int valueRequired to UnsignedInt. A negative
-            // requirement becomes a huge threshold, so 0 is not a hit.
-            let val_u = value as u32;
-            let required_u = query.value_required as u32;
-            let passes = if query.greater_than {
-                val_u > required_u
-            } else {
-                val_u < required_u
-            };
-
-            if passes {
-                result_coord = Some(cell_coord);
-                1
-            } else {
-                0
-            }
-        });
-
-        if result_index < 0 {
-            return None;
-        }
-
-        result_coord.map(Self::cell_corner_world)
-    }
-
     // ------------------------------------------------------------------
     // 8. estimate_terrain_extremes_along_line
     //     (C++ PartitionManager::estimateTerrainExtremesAlongLine)
     // ------------------------------------------------------------------
-
-    /// Walk the cells along the line from `pos` to `other_pos` and
-    /// estimate the minimum and maximum terrain heights encountered,
-    /// together with their positions.  Returns `Some((min_z, max_z,
-    /// min_z_pos, max_z_pos))` or `None` if no cells were visited.
-    ///
-    /// Matches C++ `PartitionManager::estimateTerrainExtremesAlongLine`.
-    pub fn estimate_terrain_extremes_along_line(
-        &self,
-        pos: &Coord3D,
-        other_pos: &Coord3D,
-    ) -> Option<(f32, f32, (f32, f32), (f32, f32))> {
-        let terrain_owner_handle = get_terrain_logic();
-        let terrain = terrain_owner_handle.read().ok()?;
-
-        let mut accum = TerrainExtremeAccum {
-            min_z: Some(HUGE_DIST),
-            max_z: Some(-HUGE_DIST),
-            min_z_pos: None,
-            max_z_pos: None,
-            is_valid: false,
-        };
-
-        let (min_x, min_y, max_x, max_y) = self.cell_grid_limits();
-        self.iterate_cells_along_line(pos, other_pos, |cell_coord| {
-            if !Self::cell_in_grid(cell_coord, min_x, min_y, max_x, max_y) {
-                return 0;
-            }
-            accum.is_valid = true;
-            let xbase = cell_coord.x as f32 * PARTITION_CELL_SIZE;
-            let ybase = cell_coord.y as f32 * PARTITION_CELL_SIZE;
-            let rough = crate::common::MAP_XY_FACTOR.max(1.0);
-            let num_steps = (PARTITION_CELL_SIZE / rough).ceil().max(1.0);
-            let step = PARTITION_CELL_SIZE / num_steps;
-            let mut lo_z = HUGE_DIST;
-            let mut hi_z = -HUGE_DIST;
-            let mut yy = 0.0;
-            while yy <= PARTITION_CELL_SIZE {
-                let mut xx = 0.0;
-                while xx <= PARTITION_CELL_SIZE {
-                    let h = terrain.get_ground_height(xbase + xx, ybase + yy, None);
-                    if h < lo_z {
-                        lo_z = h;
-                    }
-                    if h > hi_z {
-                        hi_z = h;
-                    }
-                    xx += step;
-                }
-                yy += step;
-            }
-            let cx = xbase + PARTITION_CELL_SIZE * 0.5;
-            let cy = ybase + PARTITION_CELL_SIZE * 0.5;
-            if let Some(ref mut min_z) = accum.min_z {
-                if lo_z < *min_z {
-                    *min_z = lo_z;
-                    accum.min_z_pos = Some((cx, cy));
-                }
-            }
-            if let Some(ref mut max_z) = accum.max_z {
-                if hi_z > *max_z {
-                    *max_z = hi_z;
-                    accum.max_z_pos = Some((cx, cy));
-                }
-            }
-            0
-        });
-
-        if !accum.is_valid {
-            return None;
-        }
-
-        Some((
-            accum.min_z.unwrap_or(0.0),
-            accum.max_z.unwrap_or(0.0),
-            accum.min_z_pos.unwrap_or((0.0, 0.0)),
-            accum.max_z_pos.unwrap_or((0.0, 0.0)),
-        ))
-    }
 
     // ------------------------------------------------------------------
     // do_threat_affect / do_value_affect
@@ -1765,53 +1192,6 @@ impl PartitionManager {
     //     (C++ PartitionManager::getGroundOrStructureHeight)
     // ------------------------------------------------------------------
 
-    /// Get ground height plus tallest structure height at a position.
-    /// Matches C++ PartitionManager::getGroundOrStructureHeight (PartitionManager.cpp:4674)
-    pub fn get_ground_or_structure_height(&self, posx: f32, posy: f32) -> f32 {
-        let terrain_height = if let Ok(terrain) = get_terrain_logic().read() {
-            terrain.get_ground_height(posx, posy, None)
-        } else {
-            0.0
-        };
-
-        const RANGE: f32 = 1.0;
-        let pos = Coord3D::new(posx, posy, terrain_height);
-
-        let mut tallest_height: f32 = 0.0;
-
-        let center_cell = CellCoord::from_world_pos(&pos);
-        for cell_coord in center_cell.neighbors() {
-            if let Some(cell) = self.cells.get(&cell_coord) {
-                for &obj_id in &cell.objects {
-                    let is_structure = OBJECT_REGISTRY
-                        .with_object(obj_id, |g| g.is_kind_of(crate::common::KindOf::Structure))
-                        .unwrap_or(false);
-                    if !is_structure {
-                        continue;
-                    }
-
-                    if let Some(pobj) = self.objects.get(&obj_id) {
-                        let dx = pobj.position.x - pos.x;
-                        let dy = pobj.position.y - pos.y;
-                        let dist_2d = (dx * dx + dy * dy).sqrt();
-                        // C++ FROM_BOUNDINGSPHERE_2D / BoundaryAndBoundary_2D
-                        // subtracts bounding-circle, not major radius.
-                        let bounding_r = pobj.geometry.get_bounding_circle_radius();
-
-                        if dist_2d - bounding_r <= RANGE {
-                            let this_height = pobj.geometry.get_max_height_above_position();
-                            if this_height > tallest_height {
-                                tallest_height = this_height;
-                            }
-                        }
-                    }
-                }
-            }
-        }
-
-        terrain_height + tallest_height
-    }
-
     pub fn refresh_shroud_for_local_player(&self) {
         use crate::system::shroud_manager::ShroudManagerHostExt;
         if let Ok(mut shroud) = crate::system::shroud_manager::get_shroud_manager().lock() {
@@ -1837,46 +1217,6 @@ impl PartitionManager {
         if let Ok(mut shroud) = crate::system::shroud_manager::get_shroud_manager().lock() {
             let c = glam::Vec3::new(center.x, center.y, center.z);
             shroud.undo_shroud_cover(&c, radius, player_mask.bits());
-        }
-    }
-
-    pub(crate) fn capture_boundary_shroud(
-        &self,
-        width: f32,
-        height: f32,
-        status: game_engine::common::system::radar::CellShroudStatus,
-    ) -> Vec<(i32, i32, i32)> {
-        let width = (width / self.shroud.cell_size()).ceil() as i32;
-        let height = (height / self.shroud.cell_size()).ceil() as i32;
-        let mut cells = Vec::new();
-        for (x, y) in self.shroud.iter_known_cells() {
-            if x >= 0 && x < width && y >= 0 && y < height {
-                for player in 0..crate::common::MAX_PLAYER_COUNT as i32 {
-                    if self.shroud.cell_status(player, x, y) == status {
-                        cells.push((player, x, y));
-                    }
-                }
-            }
-        }
-        cells
-    }
-
-    pub(crate) fn restore_boundary_shroud(
-        &mut self,
-        cells: Vec<(i32, i32, i32)>,
-        width: f32,
-        height: f32,
-        fogged: bool,
-    ) {
-        let width = (width / self.shroud.cell_size()).ceil() as i32;
-        let height = (height / self.shroud.cell_size()).ceil() as i32;
-        for (player, x, y) in cells {
-            if x < width && y < height {
-                self.shroud.add_looker(player, x, y);
-                if fogged {
-                    self.shroud.remove_looker(player, x, y);
-                }
-            }
         }
     }
 

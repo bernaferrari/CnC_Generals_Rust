@@ -28,26 +28,6 @@ pub struct W3DVertex {
     pub color: [f32; 4],
 }
 
-impl W3DVertex {
-    /// Convert to C++ SAGE VertexFormatXYZNDUV2 format for rendering
-    pub fn to_sage_vertex(&self, material_color: Vec3) -> crate::cnc_game_engine::VertexXYZNDUV2 {
-        // Pack diffuse color as RGBA bytes (D3D8 style)
-        let r = ((self.color[0] * material_color.x * 255.0) as u32).min(255);
-        let g = ((self.color[1] * material_color.y * 255.0) as u32).min(255);
-        let b = ((self.color[2] * material_color.z * 255.0) as u32).min(255);
-        let a = ((self.color[3] * 255.0) as u32).min(255);
-        let diffuse_packed = (a << 24) | (r << 16) | (g << 8) | b;
-
-        crate::cnc_game_engine::VertexXYZNDUV2 {
-            position: self.position,
-            normal: self.normal,
-            diffuse: diffuse_packed,
-            tex_coords0: self.uv,    // Primary texture coordinates
-            tex_coords1: [0.0, 0.0], // Secondary UV for multi-texturing
-        }
-    }
-}
-
 /// Map W3D shader blend factors to BlendMode — matches C++ W3DSHADER_SRCBLENDFUNC_*
 /// and W3DSHADER_DESTBLENDFUNC_* constants from w3d_file.h.
 ///

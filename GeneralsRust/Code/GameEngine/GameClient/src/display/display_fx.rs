@@ -12,7 +12,6 @@ use glam::Vec2;
 use std::path::PathBuf;
 use crate::ClientInstant as Instant;
 
-const SHADOW_COLOR_ARGB: u32 = 0x7f_a0_a0_a0;
 const MIN_DISPLAY_RESOLUTION_X: u32 = 800;
 
 /// C++ `Display::DrawImageMode` (`Display.h` 38-44).
@@ -127,11 +126,6 @@ impl DisplayFxState {
             bright: bright.clamp(-0.5, 0.5),
             contrast: contrast.clamp(0.5, 2.0),
         };
-    }
-    /// C++ `TheDisplay->setGamma(gamma, bright, contrast, calibrate)` hook body.
-    /// wgpu has no DX8 gamma ramp; this stores the LUT used by draw/present.
-    pub fn display_set_gamma(&mut self, gamma: f32, bright: f32, contrast: f32, _calibrate: bool) {
-        self.set_gamma_state(gamma, bright, contrast);
     }
     pub fn gamma_state(&self) -> GammaState {
         self.gamma.clone()
@@ -280,10 +274,6 @@ impl DisplayFxState {
             apply_gamma_to_rgba_with_settings(&gamma, rgba);
         }
     }
-    pub fn gamma_uniform(&self) -> [f32; 4] {
-        let s = self.gamma_state();
-        [s.gamma, s.bright, s.contrast, SHADOW_COLOR_ARGB as f32]
-    }
     pub fn store_movie_frame(&mut self, width: u32, height: u32, rgba: Vec<u8>) {
         self.last_movie_frame = Some((width, height, rgba));
     }
@@ -310,37 +300,6 @@ impl DisplayFxState {
         let frame = self.current_movie_frame()?;
         self.note_presented_frame(frame.0, frame.1, frame.2.clone());
         Some(frame)
-    }
-    /// C++ W3DDisplay::draw movie + copyright + letterbox + capture flush.
-    pub fn present_host_overlays(
-        &mut self,
-        renderer: &mut crate::gui::ui_renderer::UIRenderer,
-        screen_w: u32,
-        screen_h: u32,
-        letterbox_fade: f32,
-        letterbox_enabled: bool,
-    ) {
-        if self.present_movie_overlay(renderer, screen_w, screen_h) {
-            let _ = self.present_copyright_overlay(renderer, screen_w, screen_h);
-        }
-        queue_letterbox_bars(
-            renderer,
-            screen_w as f32,
-            screen_h as f32,
-            letterbox_fade,
-            letterbox_enabled,
-        );
-        self.flush_pending_captures();
-    }
-    pub fn flush_pending_captures(&mut self) {
-        if self.is_movie_capture_enabled() {
-            let _ = self.write_backbuffer_movie_frame();
-        }
-        if let Some(path) = self.take_pending_screenshot() {
-            if !self.write_backbuffer_screenshot(&path) {
-                self.queue_screenshot(path);
-            }
-        }
     }
     pub fn queue_screenshot(&mut self, path: PathBuf) {
         self.pending_screenshot = Some(path);
@@ -382,9 +341,6 @@ impl DisplayFxState {
     }
     pub fn take_pending_device_mode(&mut self) -> Option<PendingDeviceMode> {
         self.pending_device_mode.take()
-    }
-    pub fn peek_pending_device_mode(&self) -> Option<PendingDeviceMode> {
-        self.pending_device_mode
     }
     pub fn set_letterbox_enabled(&mut self, enabled: bool) {
         if self.letterbox_enabled != enabled {
@@ -525,21 +481,6 @@ pub fn rgba_to_bgr(rgba: &[u8], width: u32, height: u32) -> Vec<u8> {
     bgr
 }
 
-pub fn video_buffer_rgba(buffer: &dyn VideoBuffer) -> Option<(u32, u32, Vec<u8>)> {
-    if !buffer.valid() {
-        return None;
-    }
-    let width = buffer.width();
-    let height = buffer.height();
-    let pitch = buffer.pitch();
-    if width == 0 || height == 0 || pitch == 0 {
-        return None;
-    }
-    let byte_len = (pitch as usize).saturating_mul(height as usize);
-    let _ = (width, height, byte_len);
-    None
-}
-
 pub fn video_buffer_rgba_mut(buffer: &mut dyn VideoBuffer) -> Option<(u32, u32, Vec<u8>)> {
     if !buffer.valid() {
         return None;
@@ -632,14 +573,6 @@ pub fn draw_copyright_hint(
             text_h.max(12.0),
             [0.0, 0.0, 0.0, 1.0],
         );
-    }
-}
-
-pub fn copyright_text(handle: &Option<DisplayStringHandle>) -> String {
-    if handle.is_some() {
-        crate::game_text::GameText::fetch("GUI:EACopyright")
-    } else {
-        String::new()
     }
 }
 

@@ -24,19 +24,10 @@ impl GeometryFlags {
     pub const DIRTY_PLANES: u32 = 0x00000002;
     pub const DIRTY_VNORMALS: u32 = 0x00000004;
     pub const SORT: u32 = 0x00000010;
-    pub const DISABLE_BOUNDING_BOX: u32 = 0x00000020;
-    pub const DISABLE_BOUNDING_SPHERE: u32 = 0x00000040;
-    pub const DISABLE_PLANE_EQ: u32 = 0x00000080;
-    pub const TWO_SIDED: u32 = 0x00000100;
     pub const ALIGNED: u32 = 0x00000200;
     pub const SKIN: u32 = 0x00000400;
     pub const ORIENTED: u32 = 0x00000800;
     pub const CAST_SHADOW: u32 = 0x00001000;
-    pub const PRELIT_MASK: u32 = 0x0000E000;
-    pub const PRELIT_VERTEX: u32 = 0x00002000;
-    pub const PRELIT_LIGHTMAP_MULTI_PASS: u32 = 0x00004000;
-    pub const PRELIT_LIGHTMAP_MULTI_TEXTURE: u32 = 0x00008000;
-    pub const ALLOW_NPATCHES: u32 = 0x00010000;
 
     pub fn new(flags: u32) -> Self {
         Self(flags)
@@ -203,18 +194,6 @@ impl MeshGeometry {
         self.mesh_name = Some(name);
     }
 
-    /// Get user text
-    /// C++: Get_User_Text (meshgeometry.h line 130)
-    pub fn get_user_text(&self) -> Option<&str> {
-        self.user_text.as_deref()
-    }
-
-    /// Set user text
-    /// C++: Set_User_Text (meshgeometry.h line 131)
-    pub fn set_user_text(&mut self, text: String) {
-        self.user_text = Some(text);
-    }
-
     /// Set a flag
     /// C++: Set_Flag (meshgeometry.h line 133)
     pub fn set_flag(&mut self, flag: u32, value: bool) {
@@ -261,40 +240,6 @@ impl MeshGeometry {
     /// C++: Get_Vertex_Array (meshgeometry.h line 143)
     pub fn get_vertex_array(&self) -> Option<&[Vec3]> {
         self.vertex.as_ref().map(|v| v.get_array())
-    }
-
-    /// Get vertex normal array
-    /// C++: Get_Vertex_Normal_Array (meshgeometry.h line 144)
-    pub fn get_vertex_normal_array(&self) -> Option<&[Vec3]> {
-        self.vertex_norm.as_ref().map(|vn| vn.get_array())
-    }
-
-    /// Get plane equation array
-    /// C++: Get_Plane_Array (meshgeometry.h line 145)
-    pub fn get_plane_array(&self, create: bool) -> Option<&[Vec4]> {
-        if create && self.plane_eq.is_none() {
-            // Would need to compute planes here
-            // For now just return None if not present
-        }
-        self.plane_eq.as_ref().map(|pe| pe.get_array())
-    }
-
-    /// Get vertex shade index array
-    /// C++: Get_Vertex_Shade_Index_Array (meshgeometry.h line 147)
-    pub fn get_vertex_shade_index_array(&self) -> Option<&[u32]> {
-        self.vertex_shade_idx.as_ref().map(|vsi| vsi.get_array())
-    }
-
-    /// Get vertex bone links
-    /// C++: Get_Vertex_Bone_Links (meshgeometry.h line 148)
-    pub fn get_vertex_bone_links(&self) -> Option<&[u16]> {
-        self.vertex_bone_link.as_ref().map(|vbl| vbl.get_array())
-    }
-
-    /// Get polygon surface type array
-    /// C++: Get_Poly_Surface_Type_Array (meshgeometry.h line 149)
-    pub fn get_poly_surface_type_array(&self) -> Option<&[u8]> {
-        self.poly_surface_type.as_ref().map(|pst| pst.get_array())
     }
 
     /// Get polygon surface type for a specific polygon
@@ -350,33 +295,6 @@ impl MeshGeometry {
         self.vertex_count = vertices.len();
         self.vertex = Some(ShareBuffer::new(vertices));
         self.flags.set(GeometryFlags::DIRTY_BOUNDS, true);
-    }
-
-    /// Install vertex normal array
-    pub fn install_vertex_normal_array(&mut self, normals: Vec<Vec3>) {
-        self.vertex_norm = Some(ShareBuffer::new(normals));
-        self.flags.set(GeometryFlags::DIRTY_VNORMALS, false);
-    }
-
-    /// Install plane equation array
-    pub fn install_plane_array(&mut self, planes: Vec<Vec4>) {
-        self.plane_eq = Some(ShareBuffer::new(planes));
-        self.flags.set(GeometryFlags::DIRTY_PLANES, false);
-    }
-
-    /// Install vertex shade indices
-    pub fn install_vertex_shade_indices(&mut self, indices: Vec<u32>) {
-        self.vertex_shade_idx = Some(ShareBuffer::new(indices));
-    }
-
-    /// Install vertex bone links
-    pub fn install_vertex_bone_links(&mut self, links: Vec<u16>) {
-        self.vertex_bone_link = Some(ShareBuffer::new(links));
-    }
-
-    /// Install polygon surface types
-    pub fn install_poly_surface_types(&mut self, types: Vec<u8>) {
-        self.poly_surface_type = Some(ShareBuffer::new(types));
     }
 
     /// Make vertex array unique (copy-on-write)

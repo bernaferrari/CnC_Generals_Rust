@@ -117,28 +117,6 @@ pub const SPECIAL_POWER_MODULE_FIELDS: &[FieldParse<SpecialPowerModuleData>] = &
     },
 ];
 
-/// Parses `SpecialPowerModuleData` using a caller-supplied template loader.
-pub fn parse_special_power_module_with_loader(
-    data: &mut SpecialPowerModuleData,
-    ini: &mut INI,
-    mut load_template: impl FnMut(&INI, &AsciiString) -> Option<Arc<SpecialPowerTemplate>>,
-) -> Result<(), INIError> {
-    ini.init_from_ini_with_fields_intercept(
-        data,
-        SPECIAL_POWER_MODULE_FIELDS,
-        |ini, data, key, tokens| {
-            if key.eq_ignore_ascii_case("SpecialPowerTemplate") {
-                let token = tokens.first().ok_or(INIError::InvalidData)?;
-                let name = AsciiString::from(*token);
-                data.special_power_template = load_template(ini, &name);
-                Ok(true)
-            } else {
-                Ok(false)
-            }
-        },
-    )
-}
-
 fn parse_science_token(ini: &INI, science_name: &str) -> ScienceType {
     if science_name.is_empty() {
         SCIENCE_INVALID

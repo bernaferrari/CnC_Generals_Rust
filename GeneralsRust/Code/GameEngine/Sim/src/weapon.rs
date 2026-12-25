@@ -129,9 +129,6 @@ pub enum WeaponReloadType {
     ReturnToBaseToReload,
 }
 
-/// INI names for weapon reload types (C++ TheWeaponReloadNames).
-pub const WEAPON_RELOAD_NAMES: [&str; 3] = ["YES", "NO", "RETURN_TO_BASE"];
-
 impl WeaponReloadType {
     pub fn from_ini(value: &str) -> Option<Self> {
         match value.to_ascii_uppercase().as_str() {
@@ -142,13 +139,6 @@ impl WeaponReloadType {
         }
     }
 
-    pub fn as_ini_str(&self) -> &'static str {
-        match self {
-            Self::AutoReload => "YES",
-            Self::NoReload => "NO",
-            Self::ReturnToBaseToReload => "RETURN_TO_BASE",
-        }
-    }
 }
 
 /// Prefire delay behavior types
@@ -163,10 +153,6 @@ pub enum WeaponPrefireType {
     PrefirePerClip,
 }
 
-/// INI names for weapon prefire types (C++ TheWeaponPrefireNames).
-pub const WEAPON_PREFIRE_NAMES: [&str; 3] = ["PER_SHOT", "PER_ATTACK", "PER_CLIP"];
-pub const WEAPON_PREFIRE_COUNT: usize = WEAPON_PREFIRE_NAMES.len();
-
 impl WeaponPrefireType {
     pub fn from_ini(value: &str) -> Option<Self> {
         match value.to_ascii_uppercase().as_str() {
@@ -177,13 +163,6 @@ impl WeaponPrefireType {
         }
     }
 
-    pub fn as_ini_str(&self) -> &'static str {
-        match self {
-            Self::PrefirePerShot => "PER_SHOT",
-            Self::PrefirePerAttack => "PER_ATTACK",
-            Self::PrefirePerClip => "PER_CLIP",
-        }
-    }
 }
 
 /// INI names for weapon affects mask flags (C++ TheWeaponAffectsMaskNames).
@@ -240,10 +219,6 @@ pub const WEAPON_BONUS_NAMES: [&str; 27] = [
     "FRENZY_TWO",
     "FRENZY_THREE",
 ];
-
-/// INI names for weapon bonus fields (C++ TheWeaponBonusFieldNames).
-pub const WEAPON_BONUS_FIELD_NAMES: [&str; 5] =
-    ["DAMAGE", "RADIUS", "RANGE", "RATE_OF_FIRE", "PRE_ATTACK"];
 
 /// Weapon targeting anti-mask flags
 #[derive(Debug, Clone, Copy)]
@@ -490,8 +465,6 @@ impl WeaponBonusField {
         }
     }
 }
-
-pub const WEAPON_BONUS_FIELD_COUNT: usize = WEAPON_BONUS_FIELD_NAMES.len();
 
 /// Weapon bonus multipliers
 #[derive(Debug, Clone)]

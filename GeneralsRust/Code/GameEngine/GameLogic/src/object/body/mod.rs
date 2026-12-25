@@ -217,12 +217,6 @@ pub mod active_body {
         pub start_second_life: bool,
     }
 
-    pub(crate) fn retaliate_nearby_friends(
-        _victim: &Object,
-        _target: crate::modules::AiCommandTarget<'_>,
-    ) {
-    }
-
     #[derive(Debug, Default, Clone, Copy)]
     pub struct ActiveBody;
 
@@ -232,13 +226,6 @@ pub mod active_body {
         }
 
         pub fn new_with_owner(_module_data: ActiveBodyModuleData, _owner_id: ObjectId) -> Self {
-            Self
-        }
-
-        pub(crate) fn new_inert_with_owner(
-            _module_data: ActiveBodyModuleData,
-            _owner_id: ObjectId,
-        ) -> Self {
             Self
         }
 
@@ -258,14 +245,6 @@ pub mod active_body {
             _definitions: Arc<BodyDefinitionCatalog>,
         ) -> BodyResult<()> {
             Ok(())
-        }
-
-        pub fn current_armor_template_name(&self) -> Option<AsciiString> {
-            None
-        }
-
-        pub fn current_damage_fx_name(&self) -> Option<AsciiString> {
-            None
         }
 
         #[cfg(test)]

@@ -10,7 +10,6 @@ impl PathfindingGrid {
         self.ground_connect.fill(0);
     }
 
-
     /// Bounds changes rebuild cell storage, not original bridge identities.
     pub(crate) fn inherit_bridge_admission(&mut self, previous: &mut Self) {
         self.bridge_layers = std::mem::take(&mut previous.bridge_layers);

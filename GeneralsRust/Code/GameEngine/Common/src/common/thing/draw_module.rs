@@ -85,42 +85,6 @@ impl RenderCost {
         self.shadow_draw_count = 0;
     }
 
-    pub fn add_draw_calls(&mut self, count: i32) {
-        self.draw_call_count += count;
-    }
-
-    pub fn add_sorted_meshes(&mut self, count: i32) {
-        self.sorted_mesh_count += count;
-    }
-
-    pub fn add_skin_meshes(&mut self, count: i32) {
-        self.skin_mesh_count += count;
-    }
-
-    pub fn add_bones(&mut self, count: i32) {
-        self.bone_count += count;
-    }
-
-    pub fn add_shadow_draw_calls(&mut self, count: i32) {
-        self.shadow_draw_count += count;
-    }
-
-    // Getters
-    pub fn get_draw_call_count(&self) -> i32 {
-        self.draw_call_count
-    }
-    pub fn get_sorted_mesh_count(&self) -> i32 {
-        self.sorted_mesh_count
-    }
-    pub fn get_skin_mesh_count(&self) -> i32 {
-        self.skin_mesh_count
-    }
-    pub fn get_bone_count(&self) -> i32 {
-        self.bone_count
-    }
-    pub fn get_shadow_draw_count(&self) -> i32 {
-        self.shadow_draw_count
-    }
 }
 
 /// Draw interface for debris rendering
@@ -316,7 +280,6 @@ impl Default for DrawModule {
         Self::new()
     }
 }
-
 
 impl Module for DrawModule {
     fn get_module_name_key(&self) -> NameKeyType {

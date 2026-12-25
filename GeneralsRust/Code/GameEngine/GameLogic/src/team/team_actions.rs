@@ -4,33 +4,6 @@
 // Observable behavior is unchanged.
 
 impl Team {
-    /// Transfer all units to another team
-    pub fn transfer_units_to(&mut self, new_team: &mut Team) {
-        if self.id == new_team.id {
-            return;
-        }
-
-        let published_team_factory = get_team_factory();
-        let new_team_arc = published_team_factory
-            .lock()
-            .ok()
-            .and_then(|factory| factory.instances().find_by_id(new_team.id));
-
-        let members = self.members.clone();
-        for object_id in members {
-            // C++ obj->setTeam(newTeam) updates team pointer, player membership,
-            // and becomingTeamMember. Member lists are still patched here because
-            // set_or_restore_team uses try_write and this caller already holds
-            // both team write locks.
-            if let Some(team_arc) = &new_team_arc {
-                let _ = OBJECT_REGISTRY.with_object_mut(object_id, |object| {
-                    let _ = object.set_team(Some(Arc::clone(team_arc)));
-                });
-            }
-            new_team.add_member(object_id);
-            self.remove_member(object_id);
-        }
-    }
 
     /// Kill all team members
     pub fn kill_team(&mut self) {
@@ -198,16 +171,6 @@ impl Team {
     pub fn remove_member(&mut self, object_id: ObjectID) {
         self.members.retain(|&id| id != object_id);
         // C++ DLINK unlink does not touch m_curUnits; Team::updateState recounts.
-    }
-
-    pub(crate) fn rekey_restored_member(&mut self, provisional: ObjectID, saved: ObjectID) {
-        if let Some(member) = self
-            .members
-            .iter_mut()
-            .find(|member| **member == provisional)
-        {
-            *member = saved;
-        }
     }
 
     pub fn get_members(&self) -> &[ObjectID] {

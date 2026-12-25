@@ -47,9 +47,6 @@ impl<K: Copy + Eq + Hash, V> IndexedHeap<K, V> {
     pub fn get(&self, key: K) -> Option<&IndexedHeapEntry<K, V>> {
         self.index_of(key).map(|i| &self.entries[i])
     }
-    pub fn value_mut(&mut self, key: K) -> Option<&mut V> {
-        self.index_of(key).map(|i| &mut self.entries[i].value)
-    }
     pub fn push(&mut self, entry: IndexedHeapEntry<K, V>) {
         let index = self.append_unbalanced(entry);
         self.rebalance_parent(index);

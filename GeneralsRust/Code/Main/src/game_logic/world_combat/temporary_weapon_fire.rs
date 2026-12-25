@@ -149,7 +149,6 @@ impl GameLogic {
         Ok(hits)
     }
 
-
     pub(in super::super) fn execute_temporary_weapon_die_slot_with_effects(
         &mut self,
         source: ObjectId,

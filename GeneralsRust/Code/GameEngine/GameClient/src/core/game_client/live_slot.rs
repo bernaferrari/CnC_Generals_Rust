@@ -218,7 +218,6 @@ pub fn adjust_lod_texture_reduction(
     apply_lod_texture_reduction_to_session(r3d, current.saturating_add(delta), terrain)
 }
 
-
 #[cfg(test)]
 #[path = "fx_client_bone_tests.rs"]
 mod fx_client_bone_tests;
@@ -300,50 +299,6 @@ impl GameClient {
             drawable_owner,
         )
     }
-    pub fn split_frame_snow_drawable_and_campaign(
-        &mut self,
-    ) -> (
-        ClientFrameWriter<'_>,
-        &mut crate::snow::SnowManager,
-        NativeDrawableOwner<'_>,
-        &mut crate::gui::campaign_manager::CampaignManager,
-    ) {
-        let drawable_owner = self.drawables.borrow_native_with_audio(
-            self.native_audio_device.as_ref(),
-            Some(&self.native_audio_instance),
-        );
-        (
-            ClientFrameWriter {
-                frame: &mut self.frame,
-            },
-            &mut self.snow,
-            drawable_owner,
-            &mut self.campaign_manager,
-        )
-    }
-    pub fn split_frame_snow_drawable_campaign_and_hints(
-        &mut self,
-    ) -> (
-        ClientFrameWriter<'_>,
-        &mut crate::snow::SnowManager,
-        NativeDrawableOwner<'_>,
-        &mut crate::gui::campaign_manager::CampaignManager,
-        &mut crate::gui::command_hints::CommandHintState,
-    ) {
-        let drawable_owner = self.drawables.borrow_native_with_audio(
-            self.native_audio_device.as_ref(),
-            Some(&self.native_audio_instance),
-        );
-        (
-            ClientFrameWriter {
-                frame: &mut self.frame,
-            },
-            &mut self.snow,
-            drawable_owner,
-            &mut self.campaign_manager,
-            &mut self.command_hints,
-        )
-    }
     /// Split the same Client's runtime fields for one script-bearing host phase.
     /// The caller owns the transient message vector; callbacks drain into this
     /// exact Client's stream before another authored action is examined.
@@ -419,17 +374,6 @@ impl GameClient {
     }
     pub fn finish_drawable_tick(&mut self, tick: crate::core::scene_access::TickAccess<NativeDrawableWorld>) {
         self.drawables.finish_tick(tick);
-    }
-    pub fn native_audio_device_and_instance(
-        &self,
-    ) -> (
-        Option<std::sync::Arc<std::sync::Mutex<game_engine::common::audio::AudioManager>>>,
-        game_engine::common::audio::AudioInstance,
-    ) {
-        (
-            self.native_audio_device.clone(),
-            self.native_audio_instance.clone(),
-        )
     }
     pub fn game_text_arc(&self) -> std::sync::Arc<std::sync::RwLock<crate::game_text::GameText>> {
         std::sync::Arc::clone(&self.game_text_store)

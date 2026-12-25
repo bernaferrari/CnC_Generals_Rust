@@ -301,40 +301,6 @@ impl GridCullSystem {
         *k = (*k).max(0).min(self.cell_count[2] as i32 - 1);
     }
 
-    #[cfg_attr(not(test), allow(dead_code))]
-    fn compute_box_for_cell(&self, i: i32, j: i32, k: i32) -> AABox {
-        let min = Vector3::new(
-            self.origin.x + i as f32 * self.cell_dim.x - self.max_obj_extent,
-            self.origin.y + j as f32 * self.cell_dim.y - self.max_obj_extent,
-            self.origin.z + k as f32 * self.cell_dim.z - self.max_obj_extent,
-        );
-
-        let max = Vector3::new(
-            min.x + self.cell_dim.x + 2.0 * self.max_obj_extent,
-            min.y + self.cell_dim.y + 2.0 * self.max_obj_extent,
-            min.z + self.cell_dim.z + 2.0 * self.max_obj_extent,
-        );
-
-        AABox::from_min_max(min, max)
-    }
-
-    #[cfg_attr(not(test), allow(dead_code))]
-    fn compute_box_for_volume(&self, vol: &GridVolume) -> AABox {
-        let min = Vector3::new(
-            self.origin.x + vol.min[0] as f32 * self.cell_dim.x - self.max_obj_extent,
-            self.origin.y + vol.min[1] as f32 * self.cell_dim.y - self.max_obj_extent,
-            self.origin.z + vol.min[2] as f32 * self.cell_dim.z - self.max_obj_extent,
-        );
-
-        let max = Vector3::new(
-            self.origin.x + vol.max[0] as f32 * self.cell_dim.x + self.max_obj_extent,
-            self.origin.y + vol.max[1] as f32 * self.cell_dim.y + self.max_obj_extent,
-            self.origin.z + vol.max[2] as f32 * self.cell_dim.z + self.max_obj_extent,
-        );
-
-        AABox::from_min_max(min, max)
-    }
-
     fn init_volume_from_bounds(&self, bound_min: Vector3, bound_max: Vector3) -> GridVolume {
         // Expand the box by the maximum size of any object
         let grid_min = bound_min

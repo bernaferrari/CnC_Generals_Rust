@@ -43,14 +43,6 @@ pub enum WaterTrackType {
 }
 
 impl WaterTrackType {
-    /// C++ editor cycles only through `WaveTypeFirst..WaveTypeLast`.
-    pub const EDITOR_TYPES: [Self; 5] = [
-        Self::Pond,
-        Self::Ocean,
-        Self::CloseOcean,
-        Self::CloseOceanDouble,
-        Self::Radial,
-    ];
 
     /// Decode the C++ enum integer stored in `.wak` records.
     pub fn from_i32(value: i32) -> Option<Self> {
@@ -394,33 +386,6 @@ impl WaterTracksObj {
             self.fade_ms = 1000;
         }
 
-        self.texture_name = texture_name.into();
-    }
-
-    /// C++ alternate `WaterTracksObj::init(width, start, end, texture)`.
-    pub fn init_from_segment(
-        &mut self,
-        width: f32,
-        start: Vec2,
-        end: Vec2,
-        texture_name: impl Into<String>,
-        map_xy_factor: f32,
-    ) {
-        self.free_water_tracks_resources();
-        self.perp_dir = end - start;
-        self.start_pos = start + self.perp_dir * 0.5;
-        let length = self.perp_dir.length();
-        self.perp_dir *= 1.0 / length;
-        self.wave_dir = rotate(self.perp_dir, std::f32::consts::FRAC_PI_2);
-        self.start_pos -= self.wave_dir * width;
-        self.wave_dir *= 1.3 * map_xy_factor;
-        self.start_pos -= self.wave_dir;
-        self.elapsed_ms = 0.0;
-        self.initial_velocity = 0.001 * map_xy_factor;
-        self.total_ms = cpp_int_ms(self.wave_dir.length() / self.initial_velocity);
-        self.fade_ms = 3000;
-        self.wave_final_width = length;
-        self.wave_final_height = width;
         self.texture_name = texture_name.into();
     }
 

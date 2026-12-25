@@ -538,11 +538,6 @@ impl WaterBody {
         }
     }
 
-    /// Remove segment from water body
-    pub fn remove_segment(&mut self, segment_id: WaterSegmentId) {
-        self.segments.retain(|&id| id != segment_id);
-    }
-
     /// Update water animation
     pub fn update_animation(&mut self, delta_time: f32) {
         if self.animation.enabled {
@@ -1626,11 +1621,6 @@ impl WaterManager {
         self.water_bodies.get(&id)
     }
 
-    /// Get mutable water body by ID
-    pub fn get_water_body_mut(&mut self, id: WaterBodyId) -> Option<&mut WaterBody> {
-        self.water_bodies.get_mut(&id)
-    }
-
     /// Get water segment by ID
     pub fn get_segment(&self, id: WaterSegmentId) -> Option<&WaterSegment> {
         self.segments.get(&id)
@@ -1639,25 +1629,6 @@ impl WaterManager {
     /// Get mutable water segment by ID
     pub fn get_segment_mut(&mut self, id: WaterSegmentId) -> Option<&mut WaterSegment> {
         self.segments.get_mut(&id)
-    }
-
-    /// Find water bodies near a position
-    pub fn find_water_near(&self, position: Vec3, radius: f32) -> Vec<WaterBodyId> {
-        self.water_bodies
-            .values()
-            .filter(|body| {
-                body.segments
-                    .iter()
-                    .filter_map(|&id| self.segments.get(&id))
-                    .any(|segment| {
-                        let center_x = (segment.bounds.min.x + segment.bounds.max.x) / 2.0;
-                        let center_z = (segment.bounds.min.z + segment.bounds.max.z) / 2.0;
-                        let center = Vec3::new(center_x, position.y, center_z);
-                        (center - position).length() <= radius
-                    })
-            })
-            .map(|body| body.id)
-            .collect()
     }
 
     /// Get performance statistics

@@ -232,7 +232,6 @@ impl ParticleBindingAccess for crate::game_logic::host_fx_list_dispatch::ObjectF
     }
 }
 
-
 /// Short-lived adapter pairing the host receipt store with the exact particle
 /// owner already borrowed by the caller. The adapter never stores registry
 /// state; it exists only for one Sim `_core` operation so client operations

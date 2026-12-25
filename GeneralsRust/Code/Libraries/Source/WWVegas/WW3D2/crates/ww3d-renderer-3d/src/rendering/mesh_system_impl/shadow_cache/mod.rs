@@ -44,15 +44,6 @@ const MAX_DIRTY_REGIONS: usize = 64;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct ShadowCasterId(pub u64);
 
-/// Mobility classification controlling cache retention and update tracking.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum CasterMobility {
-    /// Buildings, walls, and props keyed by `(mesh_id, transform_revision, light_dir_quantized)`.
-    Static,
-    /// Moving/rotating units and collapsing structures updated incrementally.
-    Dynamic,
-}
-
 /// Deterministic quantized light direction key paired with angular-epsilon gating.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct QuantizedLightDir(pub [i32; 3]);
@@ -434,18 +425,6 @@ impl ShadowVolumeCache {
         })
     }
 
-    /// Insert or reuse a static caster directly from a `MeshClass`, honoring
-    /// visibility flags and skinned-mesh exclusion from `shadow_volume.rs`.
-    pub(super) fn upsert_static_mesh(
-        &mut self,
-        id: ShadowCasterId,
-        mesh: &MeshClass,
-        transform_revision: u64,
-    ) -> Option<StaticShadowHandle> {
-        let model = eligible_model(mesh)?;
-        self.upsert_static_caster(id, model, mesh.transform, transform_revision, mesh.shadow_length_scale)
-    }
-
     /// Insert or incrementally update a dynamic shadow caster.
     ///
     /// Re-extrudes only when the caster's transform, mesh asset/revision,
@@ -544,17 +523,6 @@ impl ShadowVolumeCache {
         self.stats.dynamic_updates = self.stats.dynamic_updates.saturating_add(1);
         self.recompute_resident_bytes();
         Some(handle)
-    }
-
-    /// Insert or incrementally update a dynamic caster directly from a `MeshClass`.
-    pub(super) fn upsert_dynamic_mesh(
-        &mut self,
-        id: ShadowCasterId,
-        mesh: &MeshClass,
-        local_light_dir: Option<Vec3>,
-    ) -> Option<DynamicShadowHandle> {
-        let model = eligible_model(mesh)?;
-        self.upsert_dynamic_caster(id, model, mesh.transform, local_light_dir, mesh.shadow_length_scale)
     }
 
     /// Mark a world-space region dirty, invalidating only casters whose
@@ -776,13 +744,6 @@ fn angle_exceeds_epsilon(a: Vec3, b: Vec3, epsilon_rad: f32) -> bool {
         return ad != bd;
     }
     ad.dot(bd).clamp(-1.0, 1.0).acos() > f64::from(epsilon_rad.max(0.0))
-}
-
-fn eligible_model(mesh: &MeshClass) -> Option<&Arc<MeshModelClass>> {
-    if mesh.is_hidden || mesh.is_animation_hidden {
-        return None;
-    }
-    mesh.model.as_ref().filter(|m| m.vertex_influences.is_empty())
 }
 
 fn edge_mesh_for<'a>(

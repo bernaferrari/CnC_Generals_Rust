@@ -441,10 +441,6 @@ impl WindowManagerOwner {
         let _ = self.with_button_audio_mut(|hook| hook(name));
     }
 
-    pub(crate) fn take_button_audio_hook(&self) -> Option<crate::gui::gadgets::ButtonAudioHook> {
-        self.state.button_audio.borrow_mut().take()
-    }
-
     pub(crate) fn with_button_audio_mut<R>(
         &self,
         f: impl FnOnce(&mut crate::gui::gadgets::ButtonAudioHook) -> R,
@@ -565,19 +561,8 @@ impl WindowManagerOwner {
         Rc::clone(&self.state.wol_ladder_state)
     }
     #[cfg(feature = "online_ui")]
-    pub(crate) fn with_wol_ladder_browser_mut<R>(
-        &self,
-        f: impl FnOnce(&mut crate::w3d_web_browser::W3DWebBrowser) -> R,
-    ) -> R {
-        f(&mut self.state.wol_ladder_browser.borrow_mut())
-    }
-    #[cfg(feature = "online_ui")]
     pub(crate) fn wol_ladder_webpages_loaded(&self) -> bool {
         self.state.wol_ladder_webpages_loaded.get()
-    }
-    #[cfg(feature = "online_ui")]
-    pub(crate) fn set_wol_ladder_webpages_loaded(&self, loaded: bool) {
-        self.state.wol_ladder_webpages_loaded.set(loaded);
     }
     #[cfg(feature = "online_ui")]
     pub(crate) fn wol_buddy_overlay_state_handle(
@@ -598,24 +583,10 @@ impl WindowManagerOwner {
         Rc::clone(&self.state.wol_welcome_state)
     }
     #[cfg(feature = "online_ui")]
-    pub(crate) fn with_wol_welcome_look_at_player_mut<R>(
-        &self,
-        f: impl FnOnce(&mut (i32, String)) -> R,
-    ) -> R {
-        f(&mut self.state.wol_welcome_look_at_player.borrow_mut())
-    }
-    #[cfg(feature = "online_ui")]
     pub(crate) fn wol_login_state_handle(
         &self,
     ) -> Rc<RefCell<crate::gui::callbacks::wol_login_menu::WolLoginState>> {
         Rc::clone(&self.state.wol_login_state)
-    }
-    #[cfg(feature = "online_ui")]
-    pub(crate) fn with_wol_login_tos_browser_mut<R>(
-        &self,
-        f: impl FnOnce(&mut crate::w3d_web_browser::W3DWebBrowser) -> R,
-    ) -> R {
-        f(&mut self.state.wol_login_tos_browser.borrow_mut())
     }
 
     #[cfg(feature = "online_ui")]
@@ -769,22 +740,6 @@ impl WindowManagerOwner {
         &self,
     ) -> Rc<RefCell<crate::gui::callbacks::download_menu::DownloadMenuState>> {
         Rc::clone(&self.state.download_menu_state)
-    }
-
-    #[cfg(feature = "online_ui")]
-    pub(crate) fn lan_lobby_state_handle(
-        &self,
-    ) -> Rc<RefCell<crate::gui::callbacks::lan_lobby_menu::LanLobbyState>> {
-        Rc::clone(&self.state.lan_lobby_state)
-    }
-
-    #[cfg(feature = "online_ui")]
-    pub(crate) fn lan_events_handle(
-        &self,
-    ) -> std::sync::Arc<
-        std::sync::Mutex<std::collections::VecDeque<game_network::lan_api::LanEvent>>,
-    > {
-        std::sync::Arc::clone(&self.state.lan_events)
     }
 
     /// Network state owned by this client.
@@ -1380,25 +1335,6 @@ fn dispatch_mouse_with_facts(
 #[cfg(test)]
 #[path = "mouse_facts_tests.rs"]
 mod mouse_facts_tests;
-
-/// OS key → focused window `GWM_CHAR` (C++ `WindowXlat` RAW_KEY_DOWN/UP).
-///
-/// `state` is the C++ key-state byte (`KEY_STATE_DOWN=0x02`, `KEY_STATE_UP=0x01`).
-/// Shell active consumes the key so world hotkeys do not also fire.
-
-/// Dispatch a native keyboard event to the explicitly receiving client's WND
-/// tree. Focus and callback order belong to that owner.
-pub fn dispatch_os_key_to_window_manager_for_owner(
-    owner: &WindowManagerOwner,
-    key: u8,
-    state: u8,
-    effects: &mut crate::gui::game_window::WindowEventEffects<'_>,
-) -> WindowInputReturnCode {
-    // C++ WindowXlat.cpp RAW_KEY_DOWN/UP consumes only the focused WND result
-    // (plus its separate Escape fallbacks); unlike mouse input, Shell-active
-    // alone does not consume an otherwise-unhandled key.
-    owner.with_manager(|manager| manager.process_key_event(key, state, effects))
-}
 
 /// Native keyboard dispatch with Main's receiving ControlBar context.
 pub fn dispatch_os_key_to_window_manager_with_control_bar_for_owner(

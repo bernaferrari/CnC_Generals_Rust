@@ -322,25 +322,6 @@ impl ProductionUpdateComplete {
         )
     }
 
-    /// Check if can queue an upgrade
-    /// Matches C++ canQueueUpgrade lines 204-210
-    pub fn can_queue_upgrade(
-        &self,
-        upgrade_name: &str,
-        cost: i32,
-        prerequisites: &[Prerequisite],
-        player_state: &PlayerBuildState,
-    ) -> CanMakeType {
-        // Check queue size
-        if !self.has_queue_capacity() {
-            return CanMakeType::QueueFull;
-        }
-
-        // Check prerequisites
-        self.prerequisite_checker
-            .can_make_upgrade(upgrade_name, cost, prerequisites, player_state)
-    }
-
     /// Check if any upgrade is queued or currently producing.
     pub fn has_any_upgrade_in_queue(&self) -> bool {
         if self
@@ -1232,11 +1213,6 @@ impl ProductionUpdateComplete {
             .as_ref()
             .map(|p| (p.percent_complete / 100.0).clamp(0.0, 1.0))
             .unwrap_or(0.0)
-    }
-
-    /// Enable/disable prerequisite checking (cheat mode)
-    pub fn set_ignore_prerequisites(&mut self, ignore: bool) {
-        self.prerequisite_checker.set_ignore_prerequisites(ignore);
     }
 
     /// C++ ProductionUpdate.cpp:874-956 PRODUCTION_UPGRADE complete path.

@@ -43,27 +43,6 @@ pub struct DrawableState {
     pub expiration_frame: Option<UnsignedInt>,
 }
 
-fn laser_width_scalar(growth_frames: Option<i32>, growth_start: Option<UnsignedInt>) -> Real {
-    let Some(frames) = growth_frames else {
-        return 1.0;
-    };
-    if frames == 0 {
-        return 1.0;
-    }
-    let start = growth_start.unwrap_or(0);
-    let now = TheGameLogic::get_frame();
-    let elapsed = now.saturating_sub(start) as Real;
-    let span = frames.unsigned_abs() as Real;
-    if span <= 0.0 {
-        return 1.0;
-    }
-    if frames > 0 {
-        (elapsed / span).clamp(0.0, 1.0)
-    } else {
-        (1.0 - (elapsed / span)).clamp(0.0, 1.0)
-    }
-}
-
 /// Per-object bridge state for one logic drawable frame.
 ///
 /// This is intentionally separate from `DRAWABLE_STATE`, which is keyed by a

@@ -60,23 +60,6 @@ pub struct ScienceRequirementStatus {
     pub cost: i32,
 }
 
-impl ScienceRequirementStatus {
-    /// Returns true when the science should be completely hidden from the player.
-    pub fn should_be_hidden(&self) -> bool {
-        self.hidden || !self.root_prereqs_met
-    }
-
-    /// Returns true when the player is eligible to purchase this science right now.
-    pub fn can_purchase(&self) -> bool {
-        !self.should_be_hidden()
-            && !self.disabled
-            && !self.owned
-            && self.prereqs_met
-            && self.cost > 0
-            && self.cost <= self.purchase_points
-    }
-}
-
 /// Maximum commands per command set
 // Moved to generals_game_domain::primitives under hq-z1ahpj.1; re-exported so
 // `gamelogic::command_button::MAX_COMMANDS_PER_SET` keeps resolving.
@@ -224,15 +207,6 @@ impl CommandButton {
         button
     }
 
-    /// Override the mapped GUI command type (tests and synthetic buttons).
-    pub fn with_command_type(
-        mut self,
-        command_type: crate::commands::command::CommandType,
-    ) -> Self {
-        self.command_type = command_type;
-        self
-    }
-
     pub fn from_common(button: &common_buttons::CommandButton) -> Self {
         let upgrade_template = if button.upgrade.is_empty() {
             None
@@ -300,13 +274,6 @@ impl CommandButton {
         out
     }
 
-    /// Adds a science requirement to this command button.
-    pub fn add_science_requirement(&mut self, science: ScienceType) {
-        if science != SCIENCE_INVALID && !self.required_sciences.contains(&science) {
-            self.required_sciences.push(science);
-        }
-    }
-
     /// Returns an immutable view of the sciences attached to this button.
     pub fn science_vec(&self) -> &[ScienceType] {
         &self.required_sciences
@@ -364,97 +331,6 @@ impl CommandButton {
     /// Get raw command option bits parsed from INI.
     pub fn get_options_bits(&self) -> u32 {
         self.options_bits
-    }
-
-    /// Determines whether this command button is a context-sensitive command.
-    pub fn is_context_command(&self) -> bool {
-        SpecialPowerCommandOption::from_bits_truncate(self.options_bits)
-            .contains(SpecialPowerCommandOption::CONTEXTMODE_COMMAND)
-    }
-
-    /// Validates whether the command can be used on a target object/location.
-    /// Mirrors C++ CommandButton::isValidToUseOn.
-    pub fn is_valid_to_use_on(
-        &self,
-        source_obj: &crate::object::Object,
-        target_obj: Option<&crate::object::Object>,
-        target_location: Option<&Coord3D>,
-        command_source: crate::common::CommandSourceType,
-    ) -> bool {
-        if let Some(upgrade) = self.upgrade_template.as_ref() {
-            if !source_obj.can_produce_upgrade(upgrade) {
-                return false;
-            }
-            if has_upgrade_in_production_queue(source_obj, upgrade.get_name().as_str()) {
-                return false;
-            }
-            return source_obj.affected_by_upgrade(upgrade) && !source_obj.has_upgrade(upgrade);
-        }
-
-        let options = SpecialPowerCommandOption::from_bits_truncate(self.options_bits);
-        let needs_object_target = options.intersects(
-            SpecialPowerCommandOption::NEED_TARGET_ENEMY_OBJECT
-                | SpecialPowerCommandOption::NEED_TARGET_NEUTRAL_OBJECT
-                | SpecialPowerCommandOption::NEED_TARGET_ALLY_OBJECT
-                | SpecialPowerCommandOption::NEED_TARGET_PRISONER,
-        );
-        if needs_object_target && target_obj.is_none() {
-            return false;
-        }
-
-        let mut pos = Coord3D::new(0.0, 0.0, 0.0);
-        let mut has_pos = false;
-        if let Some(loc) = target_location {
-            pos = *loc;
-            has_pos = true;
-        }
-
-        if options.contains(SpecialPowerCommandOption::NEED_TARGET_POS) && !has_pos {
-            if let Some(obj) = target_obj {
-                pos = *obj.get_position();
-                has_pos = true;
-            } else {
-                return false;
-            }
-        }
-
-        let Some(sp_template) = self.special_power_template.as_ref() else {
-            return false;
-        };
-
-        if needs_object_target {
-            let Some(target) = target_obj else {
-                return false;
-            };
-            return TheActionManager::can_do_special_power_at_object(
-                source_obj,
-                target,
-                command_source,
-                sp_template,
-                self.options_bits,
-                false,
-            );
-        }
-
-        if options.contains(SpecialPowerCommandOption::NEED_TARGET_POS) && has_pos {
-            return TheActionManager::can_do_special_power_at_location(
-                source_obj,
-                &pos,
-                command_source,
-                sp_template,
-                None,
-                self.options_bits,
-                false,
-            );
-        }
-
-        TheActionManager::can_do_special_power(
-            source_obj,
-            sp_template,
-            command_source,
-            self.options_bits,
-            false,
-        )
     }
 
     /// Returns true when a command button is ready for use.

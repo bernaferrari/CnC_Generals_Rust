@@ -34,7 +34,7 @@ pub struct TheActionManager;
 /// Legacy-compatible alias (matches C++ ActionManager usage sites).
 pub type ActionManager = TheActionManager;
 
-pub use self::executor::{GameLogicActionExecutor, get_rts_action_manager};
+pub use self::executor::GameLogicActionExecutor;
 
 mod combat;
 mod entry_garrison;

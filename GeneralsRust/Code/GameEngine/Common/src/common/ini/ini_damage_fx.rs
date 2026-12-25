@@ -85,12 +85,6 @@ fn lock_or_recover<T: ?Sized>(mutex: &std::sync::Mutex<T>) -> std::sync::MutexGu
         .unwrap_or_else(std::sync::PoisonError::into_inner)
 }
 
-/// Register the live client bone-point query (C++ FXList.cpp:711-728).
-pub fn register_fx_bone_pos_runtime(query: FxBonePosQuery) {
-    let services = crate::common::common_services::common_services();
-    *lock_or_recover(&services.system.fx_bone_pos_runtime) = Some(query);
-}
-
 pub fn clear_fx_bone_pos_runtime() {
     let services = crate::common::common_services::common_services();
     *lock_or_recover(&services.system.fx_bone_pos_runtime) = None;
@@ -790,11 +784,6 @@ impl DamageFXStore {
     /// Add or update a DamageFX in the store
     pub fn add_damage_fx(&mut self, name: String, damage_fx: DamageFX) {
         self.damage_fx_map.insert(name, damage_fx);
-    }
-
-    /// Remove a DamageFX from the store
-    pub fn remove_damage_fx(&mut self, name: &str) -> Option<DamageFX> {
-        self.damage_fx_map.remove(name)
     }
 
     /// Get all DamageFX names

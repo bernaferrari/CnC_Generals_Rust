@@ -156,7 +156,6 @@ impl Module for NoopCrateCollideModule {
     }
 }
 
-
 pub(super) fn convert_to_car_bomb_crate_collide_data_factory(
     ini: Option<&mut INI>,
 ) -> Box<dyn ModuleData> {
@@ -655,7 +654,6 @@ impl Module for FireWeaponCollideModule {
     }
 }
 
-
 pub(super) fn fire_weapon_collide_data_factory(ini: Option<&mut INI>) -> Box<dyn ModuleData> {
     let mut data = FireWeaponCollideModuleData::default();
     if let Some(ini) = ini {
@@ -739,7 +737,6 @@ impl Module for SquishCollideModule {
         let _ = world_collision_manager().unregister_object(self.object_id);
     }
 }
-
 
 pub(super) fn squish_collide_data_factory(_ini: Option<&mut INI>) -> Box<dyn ModuleData> {
     Box::new(SquishCollideModuleData::default())

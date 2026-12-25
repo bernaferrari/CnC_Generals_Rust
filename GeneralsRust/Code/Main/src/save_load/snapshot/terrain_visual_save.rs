@@ -6,7 +6,6 @@
 //! state, trees, and the client scorch overlay.
 
 use crate::save_load::{SaveLoadError, SaveLoadResult};
-pub const CHUNK_TERRAIN_VISUAL: &str = "CHUNK_TerrainVisual";
 pub use generals_game_domain::terrain::TerrainVisualArchive;
 use generals_game_domain::terrain::{ScorchMark, TreeSaveRecord};
 pub use generals_sim::terrain::PreparedTerrainVisual;

@@ -162,7 +162,6 @@ pub(crate) fn install_body_for_module_with_definitions(
     Ok(false)
 }
 
-
 pub(super) fn inactive_body_instance(
     data: BodyModuleData,
     owner_id: ObjectID,
@@ -175,36 +174,6 @@ pub(super) fn active_body_instance(
     owner_id: ObjectID,
 ) -> Arc<Mutex<ActiveBody>> {
     Arc::new(Mutex::new(ActiveBody::new_with_owner(data, owner_id)))
-}
-
-fn active_body_instance_inert(
-    data: ActiveBodyModuleData,
-    owner_id: ObjectID,
-) -> Arc<Mutex<ActiveBody>> {
-    Arc::new(Mutex::new(ActiveBody::new_inert_with_owner(data, owner_id)))
-}
-
-fn active_body_module_factory_inert(
-    thing: Arc<dyn ModuleThing>,
-    module_data: ModuleDataHandle,
-) -> Box<dyn Module> {
-    Box::new(BodyBindingModule::new(
-        "ActiveBody",
-        resolve_owner_id(&thing),
-        module_data,
-        active_body_instance_inert,
-    ))
-}
-
-pub(crate) fn register_inert_active_body(
-    factory: &mut game_engine::common::thing::module_factory::ModuleFactory,
-) -> Result<(), String> {
-    factory.register_override(
-        "ActiveBody",
-        ModuleType::Behavior,
-        active_body_module_factory_inert,
-        active_body_module_data_factory,
-    )
 }
 
 pub(super) fn structure_body_instance(
@@ -389,13 +358,3 @@ pub(crate) use armor_binding_probe::with_active;
 #[cfg(test)]
 pub(crate) use armor_binding_probe::with_active_mut;
 
-/// These actual bindings inherit Module's empty onDelete implementation.
-/// Classification uses concrete types, not authored display names.
-pub(crate) fn has_owned_empty_body_delete(module: &dyn Module) -> bool {
-    module
-        .as_any()
-        .is::<BodyBindingModule<ActiveBodyModuleData, ActiveBody>>()
-        || module
-            .as_any()
-            .is::<BodyBindingModule<BodyModuleData, InactiveBody>>()
-}

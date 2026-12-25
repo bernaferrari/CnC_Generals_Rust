@@ -47,8 +47,6 @@ pub const NUKE_NUKE_MISSILE_WEAPON: &str = "Nuke_NukeMissileWeapon";
 pub const UPGRADE_CHINA_BLACK_NAPALM: &str = "Upgrade_ChinaBlackNapalm";
 /// Retail Upgrade_ChinaTacticalNukeMig.
 pub const UPGRADE_CHINA_TACTICAL_NUKE_MIG: &str = "Upgrade_ChinaTacticalNukeMig";
-/// Retail Upgrade_ChinaAircraftArmor.
-pub const UPGRADE_CHINA_AIRCRAFT_ARMOR: &str = "Upgrade_ChinaAircraftArmor";
 
 /// Standard NapalmMissileWeapon PrimaryDamage.
 pub const MIG_PRIMARY_DAMAGE: f32 = 75.0;

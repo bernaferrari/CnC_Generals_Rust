@@ -5,12 +5,6 @@ use super::*;
 impl Object {
     pub fn apply_structure_rubble_pose(&mut self) {}
 
-    pub(crate) fn apply_structure_rubble_pose_for_state(
-        &mut self,
-        _state: crate::common::BodyDamageType,
-    ) {
-    }
-
     pub fn attempt_damage(
         &mut self,
         _damage_info: &mut DamageInfo,
@@ -28,23 +22,6 @@ impl Object {
 
     pub(crate) fn set_body_initial_health_with_owner(&mut self, _initial_health: i32) -> bool {
         false
-    }
-
-    pub(crate) fn attempt_damage_with_attacker(
-        &mut self,
-        _damage_info: &mut DamageInfo,
-        _attacker: Option<&mut Object>,
-    ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
-        Ok(())
-    }
-
-    pub(crate) fn attempt_damage_with_attacker_targeter(
-        &mut self,
-        _damage_info: &mut DamageInfo,
-        _attacker: Option<&mut Object>,
-        _base_targeter: Option<crate::object::unit::BaseAimTargeter<'_>>,
-    ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
-        Ok(())
     }
 
     pub fn attempt_healing(
@@ -74,8 +51,6 @@ impl Object {
 
     pub fn kill(&mut self, _damage_type: Option<DamageType>, _death_type: Option<DeathType>) {}
 
-    pub fn notify_subdual_damage(&mut self, _amount: Real) {}
-
     pub fn do_status_damage(&mut self, _status: ObjectStatusTypes, _duration: Real) {}
 
     pub fn do_temp_weapon_bonus(
@@ -97,10 +72,6 @@ impl Object {
         None
     }
 
-    pub fn get_last_death_type(&self) -> Option<DeathType> {
-        None
-    }
-
     pub fn get_max_health(&self) -> f32 {
         0.0
     }
@@ -117,27 +88,4 @@ impl Object {
         Ok(())
     }
 
-    pub fn attempt_damage_with_return(
-        &mut self,
-        _damage_info: &mut DamageInfo,
-    ) -> Result<f32, ObjectError> {
-        Ok(0.0)
-    }
-
-    pub(crate) fn attempt_minefield_drain(
-        &mut self,
-        _amount: Real,
-        _current: &UpdateModulePtr,
-        _destroy: &mut dyn FnMut(&mut Object),
-    ) -> Result<f32, ObjectError> {
-        Ok(0.0)
-    }
-
-    pub fn kill_with_type(
-        &mut self,
-        _damage_type: Option<DamageType>,
-        _death_type: Option<DeathType>,
-    ) -> Result<(), ObjectError> {
-        Ok(())
-    }
 }

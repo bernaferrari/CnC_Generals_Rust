@@ -516,45 +516,6 @@ impl ControlBar {
         Ok(true)
     }
 
-    /// Pause/resume the build queue for the selected producer.
-    pub fn set_build_queue_paused(
-        &mut self,
-        paused: bool,
-        context: &ControlBarContext,
-        ui: &mut crate::core::subsystems::InGameUISubsystem,
-        input_provenance: super::HostControlBarInputProvenance,
-    ) -> Result<(), Box<dyn std::error::Error>> {
-        let Some(&producer_id) = context.selected_objects.first() else {
-            return Ok(());
-        };
-
-        // A host bridge is a single-authority boundary. Do not update the
-        // legacy module, its compatibility pause queue, or the portrait as
-        // optimistic state after publishing; the next presentation frame owns
-        // the authoritative paused display.
-        if super::publish_host_production_pause(input_provenance, context, producer_id, paused, ui)
-        {
-            return Ok(());
-        }
-
-        // Exact owner world first; only ownerless harnesses consult the
-        // compatibility registry.
-        let exact_producer_exists = self
-            .control_bar_roster_port()
-            .is_some_and(|port| port.control_bar_object_exists(producer_id));
-        let legacy_producer_exists = self.control_bar_roster_port().is_none()
-            && OBJECT_REGISTRY.get_object(producer_id).is_some();
-        if exact_producer_exists || legacy_producer_exists {
-            self.set_object_production_paused(producer_id, paused);
-        } else {
-            // Wave 985: host empty dual-world → queue residual for Main BuildingData.
-            queue_host_production_pause(producer_id, paused, ui);
-            // Wave 986: portrait residual reflects pause immediately.
-            self.portrait_state.production_paused = paused;
-        }
-        Ok(())
-    }
-
     // ---------------------------------------------------------------------------
     // Command button rebuild helpers
     // ---------------------------------------------------------------------------

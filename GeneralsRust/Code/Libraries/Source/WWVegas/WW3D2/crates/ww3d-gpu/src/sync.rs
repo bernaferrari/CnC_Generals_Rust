@@ -181,64 +181,6 @@ impl MemoryBarrier {
     }
 }
 
-/// Buffer memory barrier
-#[derive(Debug, Clone)]
-pub struct BufferMemoryBarrier {
-    /// Base memory barrier
-    pub barrier: MemoryBarrier,
-    /// Buffer reference
-    pub buffer: Option<Arc<crate::buffer::GpuBuffer>>,
-    /// Offset in buffer
-    pub offset: u64,
-    /// Size of the barrier
-    pub size: u64,
-}
-
-impl BufferMemoryBarrier {
-    /// Create a new buffer memory barrier
-    pub fn new(buffer: Arc<crate::buffer::GpuBuffer>, barrier: MemoryBarrier) -> Self {
-        Self {
-            barrier,
-            buffer: Some(buffer),
-            offset: 0,
-            size: u64::MAX,
-        }
-    }
-}
-
-/// Image memory barrier
-#[derive(Debug, Clone)]
-pub struct ImageMemoryBarrier {
-    /// Base memory barrier
-    pub barrier: MemoryBarrier,
-    /// Texture reference
-    pub texture: Option<Arc<crate::texture::GpuTexture>>,
-    /// Old layout
-    pub old_layout: ImageLayout,
-    /// New layout
-    pub new_layout: ImageLayout,
-    /// Subresource range
-    pub subresource_range: ImageSubresourceRange,
-}
-
-impl ImageMemoryBarrier {
-    /// Create a new image memory barrier
-    pub fn new(
-        texture: Arc<crate::texture::GpuTexture>,
-        old_layout: ImageLayout,
-        new_layout: ImageLayout,
-        barrier: MemoryBarrier,
-    ) -> Self {
-        Self {
-            barrier,
-            texture: Some(texture),
-            old_layout,
-            new_layout,
-            subresource_range: ImageSubresourceRange::default(),
-        }
-    }
-}
-
 /// Image subresource range
 #[derive(Debug, Clone, Default)]
 pub struct ImageSubresourceRange {
@@ -269,38 +211,14 @@ pub struct AccessFlags(u32);
 impl AccessFlags {
     /// No access
     pub const NONE: Self = Self(0);
-    /// Indirect command read
-    pub const INDIRECT_COMMAND_READ: Self = Self(1 << 0);
-    /// Index read
-    pub const INDEX_READ: Self = Self(1 << 1);
     /// Vertex attribute read
     pub const VERTEX_ATTRIBUTE_READ: Self = Self(1 << 2);
     /// Uniform read
     pub const UNIFORM_READ: Self = Self(1 << 3);
-    /// Input attachment read
-    pub const INPUT_ATTACHMENT_READ: Self = Self(1 << 4);
     /// Shader read
     pub const SHADER_READ: Self = Self(1 << 5);
     /// Shader write
     pub const SHADER_WRITE: Self = Self(1 << 6);
-    /// Color attachment read
-    pub const COLOR_ATTACHMENT_READ: Self = Self(1 << 7);
-    /// Color attachment write
-    pub const COLOR_ATTACHMENT_WRITE: Self = Self(1 << 8);
-    /// Depth stencil attachment read
-    pub const DEPTH_STENCIL_ATTACHMENT_READ: Self = Self(1 << 9);
-    /// Depth stencil attachment write
-    pub const DEPTH_STENCIL_ATTACHMENT_WRITE: Self = Self(1 << 10);
-    /// Transfer read
-    pub const TRANSFER_READ: Self = Self(1 << 11);
-    /// Transfer write
-    pub const TRANSFER_WRITE: Self = Self(1 << 12);
-    /// Host read
-    pub const HOST_READ: Self = Self(1 << 13);
-    /// Host write
-    pub const HOST_WRITE: Self = Self(1 << 14);
-    /// Memory read
-    pub const MEMORY_READ: Self = Self(1 << 15);
     /// Memory write
     pub const MEMORY_WRITE: Self = Self(1 << 16);
 
@@ -359,31 +277,6 @@ pub enum PipelineStage {
     AllGraphics,
 }
 
-/// Image layouts
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum ImageLayout {
-    /// Undefined layout
-    Undefined,
-    /// General layout
-    General,
-    /// Color attachment optimal
-    ColorAttachmentOptimal,
-    /// Depth stencil attachment optimal
-    DepthStencilAttachmentOptimal,
-    /// Depth stencil read only optimal
-    DepthStencilReadOnlyOptimal,
-    /// Shader read only optimal
-    ShaderReadOnlyOptimal,
-    /// Transfer src optimal
-    TransferSrcOptimal,
-    /// Transfer dst optimal
-    TransferDstOptimal,
-    /// Preinitialized
-    Preinitialized,
-    /// Present src
-    PresentSrc,
-}
-
 /// Image aspects
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum ImageAspect {
@@ -396,86 +289,6 @@ pub enum ImageAspect {
     Stencil,
     /// Depth and stencil aspects
     DepthStencil,
-}
-
-/// Synchronization manager
-#[derive(Debug)]
-pub struct SynchronizationManager {
-    /// Fences
-    fences: Vec<Arc<Fence>>,
-    /// Semaphores
-    semaphores: Vec<Arc<Semaphore>>,
-    /// Events
-    events: Vec<Arc<Event>>,
-    /// Synchronization statistics
-    stats: SyncStats,
-}
-
-impl Default for SynchronizationManager {
-    fn default() -> Self {
-        Self::new()
-    }
-}
-
-impl SynchronizationManager {
-    /// Create a new synchronization manager
-    pub fn new() -> Self {
-        Self {
-            fences: Vec::new(),
-            semaphores: Vec::new(),
-            events: Vec::new(),
-            stats: SyncStats::default(),
-        }
-    }
-
-    /// Create a fence
-    pub fn create_fence(
-        &mut self,
-        device: &crate::device::GpuDevice,
-        label: Option<&str>,
-    ) -> Result<Arc<Fence>, GpuError> {
-        let fence = Fence::new(device, label)?;
-        let fence_arc = Arc::new(fence);
-        self.fences.push(fence_arc.clone());
-        self.update_stats();
-        Ok(fence_arc)
-    }
-
-    /// Create a semaphore
-    pub fn create_semaphore(&mut self, initial_value: u64, label: Option<&str>) -> Arc<Semaphore> {
-        let semaphore = Semaphore::new(initial_value, label);
-        let semaphore_arc = Arc::new(semaphore);
-        self.semaphores.push(semaphore_arc.clone());
-        self.update_stats();
-        semaphore_arc
-    }
-
-    /// Create an event
-    pub fn create_event(&mut self, label: Option<&str>) -> Arc<Event> {
-        let event = Event::new(label);
-        let event_arc = Arc::new(event);
-        self.events.push(event_arc.clone());
-        self.update_stats();
-        event_arc
-    }
-
-    /// Get synchronization statistics
-    pub fn stats(&self) -> &SyncStats {
-        &self.stats
-    }
-
-    /// Update statistics
-    fn update_stats(&mut self) {
-        self.stats.fence_count = self.fences.len();
-        self.stats.semaphore_count = self.semaphores.len();
-        self.stats.event_count = self.events.len();
-    }
-
-    /// Cleanup unused synchronization objects
-    pub fn cleanup(&mut self) {
-        // In a real implementation, you'd track usage and remove unused objects
-        self.update_stats();
-    }
 }
 
 /// Synchronization statistics

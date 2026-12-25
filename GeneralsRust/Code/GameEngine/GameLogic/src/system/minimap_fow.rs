@@ -41,15 +41,6 @@ impl MinimapFowState {
         }
     }
 
-    /// Get alpha blending factor for minimap display
-    pub fn to_alpha(&self) -> f32 {
-        match self {
-            MinimapFowState::Hidden => 0.0,   // Fully transparent (hidden)
-            MinimapFowState::Explored => 0.3, // Very transparent (darkened)
-            MinimapFowState::Partial => 0.7,  // Semi-transparent (gradient)
-            MinimapFowState::Visible => 1.0,  // Fully opaque (bright)
-        }
-    }
 }
 
 /// Minimap dimensions (configurable)
@@ -105,32 +96,6 @@ impl MinimapFowManager {
             player_fow_texture: std::array::from_fn(|_| vec![0; pixel_count * 4]),
             last_update_frame: 0,
         }
-    }
-
-    /// Update minimap FOW state for a specific pixel
-    pub fn set_pixel_state(
-        &mut self,
-        player_id: usize,
-        pixel_x: u32,
-        pixel_y: u32,
-        state: MinimapFowState,
-    ) -> Result<(), String> {
-        if player_id >= MAX_PLAYER_COUNT {
-            return Err(format!("Invalid player_id: {}", player_id));
-        }
-
-        if pixel_x >= self.dimensions.width || pixel_y >= self.dimensions.height {
-            return Err(format!(
-                "Pixel ({}, {}) out of bounds (max: {}x{})",
-                pixel_x, pixel_y, self.dimensions.width, self.dimensions.height
-            ));
-        }
-
-        let pixel_idx = (pixel_y * self.dimensions.width + pixel_x) as usize;
-        self.player_fow_state[player_id][pixel_idx] = state;
-
-        // Mark texture as dirty for regeneration
-        Ok(())
     }
 
     /// Get minimap FOW state for a specific pixel
@@ -190,11 +155,6 @@ impl MinimapFowManager {
         Ok(&self.player_fow_texture[player_id])
     }
 
-    /// Get minimap dimensions
-    pub fn get_dimensions(&self) -> MinimapDimensions {
-        self.dimensions
-    }
-
     /// Clear all FOW state (map reveal for debugging)
     pub fn reveal_all(&mut self, player_id: usize) -> Result<(), String> {
         if player_id >= MAX_PLAYER_COUNT {
@@ -207,21 +167,6 @@ impl MinimapFowManager {
         }
 
         trace!("Revealed all for player {}", player_id);
-        Ok(())
-    }
-
-    /// Fog entire map (reset to hidden)
-    pub fn fog_all(&mut self, player_id: usize) -> Result<(), String> {
-        if player_id >= MAX_PLAYER_COUNT {
-            return Err(format!("Invalid player_id: {}", player_id));
-        }
-
-        let pixel_count = (self.dimensions.width * self.dimensions.height) as usize;
-        for state in &mut self.player_fow_state[player_id][0..pixel_count] {
-            *state = MinimapFowState::Hidden;
-        }
-
-        trace!("Fogged all for player {}", player_id);
         Ok(())
     }
 

@@ -110,11 +110,6 @@ impl WeatherSetting {
         self.next_override.as_ref().map(|b| b.as_ref())
     }
 
-    /// Get mutable access to the next override in the chain
-    pub fn get_next_override_mut(&mut self) -> Option<&mut WeatherSetting> {
-        self.next_override.as_mut().map(|b| b.as_mut())
-    }
-
     /// Set the next override in the chain
     pub fn set_next_override(&mut self, next: WeatherSetting) {
         self.next_override = Some(Box::new(next));
@@ -143,17 +138,6 @@ impl WeatherSetting {
         copy.next_override = None;
         copy.is_override = false;
         copy
-    }
-
-    /// Get the non-overridden base setting
-    pub fn get_non_overridden_pointer(&self) -> &WeatherSetting {
-        if self.is_override {
-            // This is an override, so the base is stored elsewhere
-            // For now, just return self since we don't track the base separately
-            self
-        } else {
-            self
-        }
     }
 
     /// Get the field parse table for INI parsing
@@ -352,7 +336,6 @@ fn parse_cpp_bool(value: &str) -> INIResult<bool> {
 // Global weather setting singleton storage with override support
 /// Get the live weather setting (C++ `TheWeatherSetting->`, the final override).
 
-
 fn ini_weather_cell() -> crate::common::owned_lock::ProjectedRwLock<
     crate::common::ini_stores::WorldIniDefs,
     Option<WeatherSetting>,
@@ -378,22 +361,10 @@ pub fn get_base_weather_setting() -> Option<WeatherSetting> {
         .map(WeatherSetting::clone_without_chain)
 }
 
-fn with_weather_setting_mut<R>(f: impl FnOnce(&mut Option<WeatherSetting>) -> R) -> R {
-    let cell = ini_weather_cell();
-    let mut guard = cell.write();
-    f(&mut guard)
-}
-
 fn get_weather_setting_mut()
 -> ProjectedWriteGuard<crate::common::ini_stores::WorldIniDefs, Option<WeatherSetting>> {
     let cell = ini_weather_cell();
     cell.write_arc()
-}
-
-pub fn get_weather_setting_lock()
--> Option<ProjectedReadGuard<crate::common::ini_stores::WorldIniDefs, Option<WeatherSetting>>> {
-    let cell = ini_weather_cell();
-    Some(cell.read_arc())
 }
 
 pub fn clear_weather_setting_overrides() {
@@ -401,10 +372,6 @@ pub fn clear_weather_setting_overrides() {
     if let Some(setting) = guard.as_mut() {
         setting.next_override = None;
     }
-}
-
-pub fn init_weather_setting() {
-    let _ = ini_weather_cell();
 }
 
 pub fn parse_weather_definition(ini: &mut INI) -> INIResult<()> {
@@ -442,27 +409,11 @@ pub(crate) fn parse_weather_definition_into(
     Ok(())
 }
 
-/// Update weather settings from the global store (for SnowManager)
-///
-/// This would be called by SnowManager when settings change.
-/// For now, just ensures the setting is initialized.
-pub fn update_weather_settings() -> INIResult<()> {
-    let _ = get_weather_setting();
-    Ok(())
-}
-
 /// Check if snow is enabled
 pub fn is_snow_enabled() -> bool {
     get_weather_setting()
         .map(|s| s.snow_enabled)
         .unwrap_or(false)
-}
-
-/// Get snow texture name
-pub fn get_snow_texture() -> String {
-    get_weather_setting()
-        .map(|s| s.snow_texture.clone())
-        .unwrap_or_else(|| "EXSnowFlake.tga".to_string())
 }
 
 #[cfg(test)]

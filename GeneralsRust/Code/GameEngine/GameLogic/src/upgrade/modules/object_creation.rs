@@ -24,7 +24,6 @@ fn dual_world_registry_unavailable() -> bool {
     crate::object::registry::OBJECT_REGISTRY.is_empty()
 }
 
-
 /// Object creation upgrade module
 /// Matches C++ ObjectCreationUpgrade from ObjectCreationUpgrade.cpp
 pub struct ObjectCreationUpgrade {

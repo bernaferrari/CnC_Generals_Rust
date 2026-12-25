@@ -36,21 +36,6 @@ impl Pathfinder {
         None
     }
 
-    pub fn get_move_away_from_path_result(
-        &mut self,
-        _from: &Coord3D,
-        _path_to_avoid: &[Coord3D],
-        _path_to_avoid2: Option<&[Coord3D]>,
-        _surfaces: u32,
-        _is_crusher: bool,
-        _unit_radius: f32,
-        _other_radius: f32,
-        _obj_id: ObjectID,
-        _is_human: bool,
-    ) -> ClassicPathResult {
-        ClassicPathResult::none()
-    }
-
     pub fn move_allies(
         &mut self,
         _obj_id: ObjectID,
@@ -60,10 +45,6 @@ impl Pathfinder {
         _unit_radius: f32,
     ) -> bool {
         false
-    }
-
-    pub fn queue_for_path_request(&mut self, _request: ClassicPathRequest) -> Result<(), String> {
-        Ok(())
     }
 
     pub fn queue_for_path(&mut self, _object_id: ObjectID) -> bool {
@@ -78,33 +59,6 @@ impl Pathfinder {
         _is_crusher: bool,
     ) -> Option<Vec<Coord3D>> {
         None
-    }
-
-    pub fn find_path_result(&mut self, _request: ClassicPathRequest) -> ClassicPathResult {
-        ClassicPathResult::none()
-    }
-
-    pub fn find_closest_path_result(&mut self, _request: ClassicPathRequest) -> ClassicPathResult {
-        ClassicPathResult::none()
-    }
-
-    pub fn build_ground_path(
-        &mut self,
-        _from: &Coord3D,
-        _grid_path: &[generals_sim::pathfinding::GridCoord],
-        _is_crusher: bool,
-        _center: bool,
-        _path_diameter: i32,
-    ) -> ClassicPathResult {
-        ClassicPathResult::none()
-    }
-
-    pub fn build_hierarchical_path(
-        &mut self,
-        _from: &Coord3D,
-        _grid_path: &[generals_sim::pathfinding::GridCoord],
-    ) -> ClassicPathResult {
-        ClassicPathResult::none()
     }
 
     pub fn get_aircraft_path(
@@ -133,43 +87,6 @@ impl Pathfinder {
         false
     }
 
-    pub fn find_attack_path_range(
-        &mut self,
-        _from: &Coord3D,
-        _victim_pos: &Coord3D,
-        _surfaces: u32,
-        _is_crusher: bool,
-        _unit_radius: f32,
-        _attack_range: f32,
-        _obj_id: ObjectID,
-        _check_los: bool,
-    ) -> ClassicPathResult {
-        ClassicPathResult::none()
-    }
-
-    pub fn find_safe_path_result(
-        &mut self,
-        _request: ClassicPathRequest,
-        _repulsor_pos1: &Coord3D,
-        _repulsor_pos2: &Coord3D,
-        _repulsor_radius: f32,
-    ) -> ClassicPathResult {
-        ClassicPathResult::none()
-    }
-
-    pub(crate) fn adjust_destination_with_observations(
-        &self,
-        _obj: &Object,
-        _locomotor_set: &LocomotorSet,
-        _dest: &mut Coord3D,
-        _ignore_obstacle_id: ObjectID,
-        _aircraft_goal_only: bool,
-        _is_human: bool,
-        _observations: Option<&pathfind_complete::PathfindObservations<'_>>,
-    ) -> bool {
-        false
-    }
-
     pub fn adjust_target_destination(
         &self,
         _surfaces: u32,
@@ -181,43 +98,7 @@ impl Pathfinder {
         false
     }
 
-    pub fn adjust_target_destination_for(
-        &self,
-        _surfaces: u32,
-        _is_crusher: bool,
-        _unit_radius: f32,
-        _ignore_id: Option<ObjectID>,
-        _dest: &mut Coord3D,
-        _in_range: impl Fn(&Coord3D) -> bool,
-    ) -> bool {
-        false
-    }
-
     pub fn adjust_to_landing_destination(&self, _obj: &Object, _dest: &mut Coord3D) -> bool {
-        false
-    }
-
-    pub(crate) fn adjust_exit_destination_with_observations(
-        &self,
-        _object: &Object,
-        _locomotors: &LocomotorSet,
-        _ignored_obstacle: ObjectID,
-        _aircraft_goal_only: bool,
-        _destination: &mut Coord3D,
-        _observations: &pathfind_complete::PathfindObservations<'_>,
-    ) -> bool {
-        false
-    }
-
-    pub(crate) fn adjust_possible_destination_for_object(
-        &self,
-        _object: &Object,
-        _locomotors: &LocomotorSet,
-        _ignored_obstacle: ObjectID,
-        _aircraft_goal_only: bool,
-        _destination: &mut Coord3D,
-        _observations: Option<&pathfind_complete::PathfindObservations<'_>>,
-    ) -> bool {
         false
     }
 
@@ -233,15 +114,6 @@ impl Pathfinder {
     pub fn move_allies_away_from_destination(
         &self,
         _obj: &Object,
-        _destination: &Coord3D,
-    ) -> Vec<ObjectID> {
-        Vec::new()
-    }
-
-    pub fn move_allies_away_from_destination_for(
-        &self,
-        _obj_id: ObjectID,
-        _from: &Coord3D,
         _destination: &Coord3D,
     ) -> Vec<ObjectID> {
         Vec::new()

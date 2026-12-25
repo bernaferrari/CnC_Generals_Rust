@@ -63,7 +63,6 @@ fn world_with_prefire(damage: f32, damage_type: &str, delay: u32, prefire: &str)
     (world, source, target)
 }
 
-
 fn legacy_fallback_world() -> (GameLogic, ObjectId, ObjectId) {
     let mut world = GameLogic::new();
     for (id, team, name) in [(1, Team::USA, "Owner"), (2, Team::GLA, "Victim")] {

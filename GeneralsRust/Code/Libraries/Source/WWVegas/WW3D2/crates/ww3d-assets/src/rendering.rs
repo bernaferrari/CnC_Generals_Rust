@@ -121,26 +121,6 @@ impl Default for MeshData {
     }
 }
 
-/// Skinned mesh data for GPU upload
-#[derive(Debug, Clone)]
-pub struct SkinnedMeshData {
-    pub vertices: Vec<SkinnedVertex>,
-    pub indices: Vec<u32>,
-    pub material_name: Option<String>,
-    pub bone_count: usize,
-}
-
-impl SkinnedMeshData {
-    pub fn new(bone_count: usize) -> Self {
-        Self {
-            vertices: Vec::new(),
-            indices: Vec::new(),
-            material_name: None,
-            bone_count,
-        }
-    }
-}
-
 /// GPU mesh resource
 #[derive(Debug)]
 pub struct GpuMesh {
@@ -276,49 +256,6 @@ impl<'a, B: RenderBackend + ?Sized> Renderer<'a, B> {
         Ok(())
     }
 
-    /// Upload skinned mesh to GPU
-    ///
-    /// # Safety
-    ///
-    /// This function uses `bytemuck::cast_slice` to safely convert typed slices to bytes.
-    /// This is sound because SkinnedVertex and u32 are both `Pod` types with well-defined layouts.
-    pub fn upload_skinned_mesh(
-        &mut self,
-        name: String,
-        mesh_data: &SkinnedMeshData,
-        material: Option<Arc<Material>>,
-    ) -> W3DResult<()> {
-        // Convert vertices to bytes safely using bytemuck
-        let vertex_data: &[u8] = bytemuck::cast_slice(&mesh_data.vertices);
-
-        let vertex_buffer = self
-            .backend
-            .create_vertex_buffer(vertex_data, vertex_data.len() as u64)?;
-
-        // Convert indices to bytes safely using bytemuck
-        let index_data: &[u8] = bytemuck::cast_slice(&mesh_data.indices);
-
-        let index_buffer = self
-            .backend
-            .create_index_buffer(index_data, index_data.len() as u64)?;
-
-        // Create bone buffer
-        let bone_buffer_size = (mesh_data.bone_count * std::mem::size_of::<Mat4>()) as u64;
-        let bone_buffer = self.backend.create_uniform_buffer(bone_buffer_size)?;
-
-        let gpu_mesh = GpuSkinnedMesh {
-            vertex_buffer,
-            index_buffer,
-            bone_buffer,
-            index_count: mesh_data.indices.len() as u32,
-            bone_count: mesh_data.bone_count,
-            material,
-        };
-
-        self.skinned_meshes.insert(name, gpu_mesh);
-        Ok(())
-    }
-
     /// Update bone transforms for skinned mesh
     ///
     /// # Safety
@@ -341,17 +278,6 @@ impl<'a, B: RenderBackend + ?Sized> Renderer<'a, B> {
         }
 
         Ok(())
-    }
-
-    /// Upload texture to GPU
-    pub fn upload_texture(
-        &mut self,
-        name: String,
-        texture: &TextureBase,
-    ) -> W3DResult<TextureHandle> {
-        let handle = self.backend.create_texture(texture)?;
-        self.textures.insert(name, handle);
-        Ok(handle)
     }
 
     /// Get or create pipeline for shader
@@ -435,79 +361,6 @@ impl<'a, B: RenderBackend + ?Sized> Renderer<'a, B> {
         Ok(())
     }
 
-    /// Draw skinned mesh
-    pub fn draw_skinned_mesh(&mut self, name: &str, _world_transform: Mat4) -> W3DResult<()> {
-        // Extract data we need before borrowing self mutably
-        let mesh_data = if let Some(mesh) = self.skinned_meshes.get(name) {
-            let pipeline_shader = mesh
-                .material
-                .as_ref()
-                .and_then(|m| m.primary_pass())
-                .map(|p| p.shader);
-            let textures: Vec<(usize, String)> = mesh
-                .material
-                .as_ref()
-                .and_then(|m| m.primary_pass())
-                .map(|p| {
-                    p.textures
-                        .iter()
-                        .enumerate()
-                        .filter_map(|(i, t)| t.as_ref().map(|tex| (i, tex.name.clone())))
-                        .collect()
-                })
-                .unwrap_or_default();
-            Some((
-                mesh.vertex_buffer,
-                mesh.index_buffer,
-                mesh.bone_buffer,
-                mesh.index_count,
-                pipeline_shader,
-                textures,
-            ))
-        } else {
-            None
-        };
-
-        if let Some((vb, ib, bb, index_count, pipeline_shader, textures)) = mesh_data {
-            let mut commands = Vec::new();
-
-            // Set up pipeline
-            if let Some(shader) = pipeline_shader {
-                let pipeline = self.get_or_create_pipeline(&shader)?;
-                commands.push(RenderCommand::SetPipeline(pipeline));
-            }
-
-            // Bind textures
-            for (i, tex_name) in textures {
-                if let Some(&handle) = self.textures.get(&tex_name) {
-                    commands.push(RenderCommand::SetTexture {
-                        stage: i as u32,
-                        handle,
-                    });
-                }
-            }
-
-            // Set buffers
-            commands.push(RenderCommand::SetVertexBuffer(vb));
-            commands.push(RenderCommand::SetIndexBuffer(ib));
-            commands.push(RenderCommand::SetUniformBuffer {
-                binding: 1,
-                handle: bb,
-            });
-
-            // Draw
-            commands.push(RenderCommand::DrawIndexed {
-                index_count,
-                instance_count: 1,
-                first_index: 0,
-            });
-
-            self.backend.submit_commands(&commands)?;
-        }
-
-        Ok(())
-    }
-
     /// Begin rendering frame
     pub fn begin_frame(&mut self) {
         self.backend.begin_frame();
@@ -523,15 +376,6 @@ impl<'a, B: RenderBackend + ?Sized> Renderer<'a, B> {
         if let Some(mesh) = self.meshes.remove(name) {
             self.backend.destroy_buffer(mesh.vertex_buffer);
             self.backend.destroy_buffer(mesh.index_buffer);
-        }
-    }
-
-    /// Remove skinned mesh
-    pub fn remove_skinned_mesh(&mut self, name: &str) {
-        if let Some(mesh) = self.skinned_meshes.remove(name) {
-            self.backend.destroy_buffer(mesh.vertex_buffer);
-            self.backend.destroy_buffer(mesh.index_buffer);
-            self.backend.destroy_buffer(mesh.bone_buffer);
         }
     }
 
@@ -566,55 +410,6 @@ impl<'a, B: RenderBackend + ?Sized> Renderer<'a, B> {
     pub fn texture_count(&self) -> usize {
         self.textures.len()
     }
-}
-
-/// Null rendering backend for testing
-pub struct NullRenderBackend;
-
-impl RenderBackend for NullRenderBackend {
-    fn create_vertex_buffer(&mut self, _data: &[u8], _size: u64) -> W3DResult<BufferHandle> {
-        Ok(BufferHandle(1))
-    }
-
-    fn create_index_buffer(&mut self, _data: &[u8], _size: u64) -> W3DResult<BufferHandle> {
-        Ok(BufferHandle(2))
-    }
-
-    fn create_uniform_buffer(&mut self, _size: u64) -> W3DResult<BufferHandle> {
-        Ok(BufferHandle(3))
-    }
-
-    fn update_buffer(
-        &mut self,
-        _handle: BufferHandle,
-        _data: &[u8],
-        _offset: u64,
-    ) -> W3DResult<()> {
-        Ok(())
-    }
-
-    fn create_texture(&mut self, _texture: &TextureBase) -> W3DResult<TextureHandle> {
-        Ok(TextureHandle(1))
-    }
-
-    fn create_pipeline(
-        &mut self,
-        _shader: &Shader,
-        _vertex_layout: &str,
-    ) -> W3DResult<PipelineHandle> {
-        Ok(PipelineHandle(1))
-    }
-
-    fn destroy_buffer(&mut self, _handle: BufferHandle) {}
-    fn destroy_texture(&mut self, _handle: TextureHandle) {}
-    fn destroy_pipeline(&mut self, _handle: PipelineHandle) {}
-
-    fn submit_commands(&mut self, _commands: &[RenderCommand]) -> W3DResult<()> {
-        Ok(())
-    }
-
-    fn begin_frame(&mut self) {}
-    fn end_frame(&mut self) {}
 }
 
 /// WGPU rendering backend for real GPU upload

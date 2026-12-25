@@ -52,14 +52,6 @@ impl CollisionShape {
         }
     }
 
-    pub(super) fn capsule_world_endpoints(self, center: Vec3) -> Option<(Vec3, Vec3, f32)> {
-        match self {
-            Self::Capsule { p0, p1, radius } => {
-                Some((center + p0, center + p1, sanitize_non_neg(radius)))
-            }
-            Self::Circle { .. } | Self::Obb { .. } => None,
-        }
-    }
 }
 
 /// Orthonormal XZ basis for an OBB rotated by `yaw` radians around world Y:

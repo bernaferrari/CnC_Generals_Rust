@@ -575,7 +575,3 @@ pub struct MinimapInteraction {
     pub kind: MinimapActionKind,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum VictoryOverlayAction {
-    ExitToMenu,
-}

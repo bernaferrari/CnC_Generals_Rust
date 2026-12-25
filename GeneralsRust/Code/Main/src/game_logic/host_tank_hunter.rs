@@ -25,7 +25,6 @@
 //! - ScatterRadiusVsInfantry **10** residual miss cone closed (deterministic aim offset)
 //! - Fanaticism weapon-bonus nests under Nationalism (C++ evaluateMoraleBonus)
 
-
 use super::Weapon;
 use crate::game_logic::host_battlemaster::has_nationalism_upgrade;
 use crate::game_logic::host_red_guard::{

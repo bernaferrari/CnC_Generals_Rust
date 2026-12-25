@@ -36,13 +36,6 @@ impl AudioPathSettings {
         self
     }
 
-    pub(super) fn uses_browser_content(&self) -> bool {
-        #[cfg(all(target_arch = "wasm32", target_os = "unknown", feature = "browser-audio"))]
-        return self.browser_content.is_some();
-        #[cfg(not(all(target_arch = "wasm32", target_os = "unknown", feature = "browser-audio")))]
-        false
-    }
-
     pub(super) fn prefix(&self, sound_type: AudioType, language: Option<&str>) -> String {
         let mut prefix = self.audio_root.clone();
         prefix.push('\\');

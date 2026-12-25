@@ -43,7 +43,6 @@ impl Object {
         self.vision_spies.update(idx, on)
     }
 
-
     /// Returns true if this object's vision is currently spied by `player_index`.
     pub fn is_vision_spied_by_player(&self, player_index: UnsignedInt) -> bool {
         self.vision_spies.contains(player_index as usize)
@@ -57,27 +56,6 @@ impl Object {
         }
         self.visibility_flags[player_id as usize]
     }
-
-    /// Get visibility alpha for a specific player (for rendering fade-in/out)
-    /// Returns 0.0 (fully invisible) to 1.0 (fully visible)
-    pub fn get_visibility_alpha(&self, player_id: UnsignedInt) -> f32 {
-        if player_id >= MAX_PLAYER_COUNT as UnsignedInt {
-            return 0.0;
-        }
-        self.visibility_alpha[player_id as usize]
-    }
-
-
-    /// Set safe occlusion frame
-    /// Sets the frame number when this object can be safely occluded
-    /// Used by contain modules when showing/hiding contained objects
-    pub fn set_safe_occlusion_frame(&mut self, frame: UnsignedInt) {
-        self.safe_occlusion_frame = frame;
-    }
-
-
-
-
 
     pub(super) fn look(&mut self) {
         if dual_world_registry_unavailable() {
@@ -104,13 +82,11 @@ impl Object {
         });
     }
 
-
     pub(super) fn add_threat(&mut self) {
         self.with_active_world_vision(|object, services| {
             object.partition_add_threat(services)
         });
     }
-
 
     /// Handle partition cell maintenance
     /// Called when object position/visibility changes to refresh shroud and influence maps.
@@ -118,30 +94,6 @@ impl Object {
         self.with_active_world_vision(|object, services| {
             object.partition_maintenance(services)
         });
-    }
-
-    /// Set visibility flag for a specific player
-    /// Called by rendering system to update visibility based on ShroudManager
-    pub fn set_visibility_for_player(&mut self, player_id: UnsignedInt, visible: bool) {
-        if player_id < MAX_PLAYER_COUNT as UnsignedInt {
-            self.visibility_flags[player_id as usize] = visible;
-        }
-    }
-
-    /// Set visibility alpha for a specific player (for smooth transitions)
-    /// Called by rendering system for fading effects
-    pub fn set_visibility_alpha_for_player(&mut self, player_id: UnsignedInt, alpha: f32) {
-        if player_id < MAX_PLAYER_COUNT as UnsignedInt {
-            // Clamp alpha to 0.0-1.0 range
-            let idx = player_id as usize;
-            let clamped = alpha.max(0.0).min(1.0);
-            self.visibility_alpha[idx] = clamped;
-            if clamped <= 0.0 {
-                self.visibility_flags[idx] = false;
-            } else if clamped >= 1.0 {
-                self.visibility_flags[idx] = true;
-            }
-        }
     }
 
     /// Update visibility flags for all players based on current ShroudManager state
@@ -172,83 +124,4 @@ impl Object {
         Ok(())
     }
 
-    /// Smoothly interpolate visibility alpha for fade-in/out effects
-    /// Used for gradient fog-of-war transitions between visibility states
-    ///
-    /// # Arguments
-    /// * `player_id` - Which player's visibility to update
-    /// * `target_alpha` - Target alpha value (0.0-1.0)
-    /// * `transition_speed` - Speed of transition (0.0-1.0), higher = faster
-    pub fn interpolate_visibility_alpha(
-        &mut self,
-        player_id: UnsignedInt,
-        target_alpha: f32,
-        transition_speed: f32,
-    ) {
-        if player_id >= MAX_PLAYER_COUNT as UnsignedInt {
-            return;
-        }
-
-        let idx = player_id as usize;
-        let target = target_alpha.max(0.0).min(1.0);
-        let speed = transition_speed.max(0.0).min(1.0);
-
-        let current = self.visibility_alpha[idx];
-        let delta = target - current;
-        if delta.abs() <= speed {
-            self.visibility_alpha[idx] = target;
-        } else {
-            self.visibility_alpha[idx] = current + delta.signum() * speed;
-        }
-
-        let alpha = self.visibility_alpha[idx];
-        if alpha <= 0.0 {
-            self.visibility_flags[idx] = false;
-        } else if alpha >= 1.0 {
-            self.visibility_flags[idx] = true;
-        }
-    }
-
-    /// Set gradient falloff strength for this object
-    /// Higher values create sharper visibility transitions (like distance-based fade)
-    /// Lower values create smoother transitions (like gradual fog-of-war)
-    pub fn set_visibility_falloff(&mut self, falloff: f32) {
-        // Falloff clamped to reasonable range [0.5 - 3.0]
-        // 0.5 = very smooth gradient
-        // 1.0 = linear gradient (default)
-        // 3.0 = very sharp edge
-        // Stored for shader use
-        let falloff_clamped = falloff.max(0.5).min(3.0);
-        // Would be stored in shader uniform if we had object-specific uniform tracking
-        // For now, documented for future shader integration
-        let _ = falloff_clamped;
-    }
-
-    /// Check if object is in transition between visibility states
-    /// Used for rendering to determine if fade effects should be applied
-    pub fn is_visibility_transitioning(&self, player_id: UnsignedInt) -> bool {
-        if player_id >= MAX_PLAYER_COUNT as UnsignedInt {
-            return false;
-        }
-        let idx = player_id as usize;
-        let alpha = self.visibility_alpha[idx];
-        // Transitioning if not fully visible (1.0) and not fully hidden (0.0)
-        alpha > 0.0 && alpha < 1.0
-    }
-
-    /// Register this object in the partition manager for spatial queries
-    /// C++ Reference: Object.cpp - Partition manager registration
-    ///
-    /// # Returns
-    /// * `Ok(())` - Registered successfully
-    /// * `Err(ObjectError)` - Failed to register
-    pub fn register_in_partition_manager(&mut self) -> Result<(), ObjectError> {
-        // Register in the object manager's spatial partition.
-        let manager = crate::object_manager::get_object_manager();
-        if let Ok(mut guard) = manager.write() {
-            guard.update_object_position(self.id, self.geometry_info.position);
-        }
-
-        Ok(())
-    }
 }

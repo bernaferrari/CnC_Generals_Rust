@@ -109,13 +109,6 @@ impl BehaviorInterfaceHandle {
         }
     }
 
-    pub(super) fn has_owned_spy_disabled_callback(&self) -> bool {
-        match &self.kind {
-            BehaviorInterfaceKind::Template(value) => value.entry.has_spy_vision,
-            _ => false,
-        }
-    }
-
     pub(super) fn has_owned_default_disabled_callback(&self) -> bool {
         match &self.kind {
             // Both implementations inherit BehaviorModuleInterface's actual
@@ -241,31 +234,6 @@ impl BehaviorInterfaceHandle {
             (physics.awaken)(id, &proxy);
         }
         true
-    }
-
-    /// ActiveBody runs onHealing without retaining the body's guard here.
-    pub(crate) fn on_healing_after_body(
-        &mut self,
-        info: &mut DamageInfo,
-    ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
-        use crate::modules::DamageModuleInterface;
-        use crate::object::behavior::minefield_behavior::MinefieldBehaviorModule;
-
-        if let BehaviorInterfaceKind::Template(behavior) = &self.kind
-            && behavior.entry.name().as_str().eq_ignore_ascii_case("MinefieldBehavior")
-            && let Some(result) = behavior.entry.with_module(|module| {
-                module.as_any_mut().downcast_mut::<MinefieldBehaviorModule>()
-                    .map(|mine| mine.behavior_mut().on_healing(info))
-            })
-        {
-            return result;
-        }
-        if let Ok(mut behavior) = self.access()
-            && let Some(damage) = behavior.get_damage()
-        {
-            damage.on_healing(info)?;
-        }
-        Ok(())
     }
 
     /// Test/internal shared behavior retains its nonblocking access policy.

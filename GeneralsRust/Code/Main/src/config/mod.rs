@@ -3,8 +3,8 @@ pub mod global_data;
 pub mod ini_parser;
 pub(crate) mod startup_paths;
 
-pub use global_data::{ConfigurationSystem, GlobalData};
-pub use ini_parser::{IniParser, IniSection, IniValue};
+pub use global_data::GlobalData;
+pub use ini_parser::IniParser;
 
 use log::error;
 use std::collections::HashMap;
@@ -54,29 +54,6 @@ impl ConfigValue {
         }
     }
 
-    /// Get as color
-    pub fn as_color(&self) -> Option<(u8, u8, u8, u8)> {
-        match self {
-            ConfigValue::Color(r, g, b, a) => Some((*r, *g, *b, *a)),
-            _ => None,
-        }
-    }
-
-    /// Get as vector3
-    pub fn as_vector3(&self) -> Option<(f32, f32, f32)> {
-        match self {
-            ConfigValue::Vector3(x, y, z) => Some((*x, *y, *z)),
-            _ => None,
-        }
-    }
-
-    /// Get as list
-    pub fn as_list(&self) -> Option<&Vec<String>> {
-        match self {
-            ConfigValue::List(list) => Some(list),
-            _ => None,
-        }
-    }
 }
 
 /// Configuration section

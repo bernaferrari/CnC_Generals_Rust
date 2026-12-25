@@ -32,9 +32,6 @@ pub enum CommandPanelError {
 
 type Result<T> = std::result::Result<T, CommandPanelError>;
 
-/// Maximum number of command buttons visible at once
-const MAX_VISIBLE_BUTTONS: usize = 18;
-
 /// Command button grid layout (3 rows x 6 columns)
 const BUTTON_ROWS: usize = 3;
 const BUTTON_COLS: usize = 6;
@@ -42,11 +39,6 @@ const BUTTON_COLS: usize = 6;
 /// Command button size
 const BUTTON_SIZE: f32 = 60.0;
 const BUTTON_SPACING: f32 = 4.0;
-
-/// Hotkey codes
-const HOTKEY_CODES: [char; 18] = [
-    'Q', 'W', 'E', 'R', 'T', 'Y', 'A', 'S', 'D', 'F', 'G', 'H', 'Z', 'X', 'C', 'V', 'B', 'N',
-];
 
 /// Command button state
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

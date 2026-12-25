@@ -759,22 +759,6 @@ impl CnCGameEngine {
         self.game_logic.camera_follow_object_id().is_some()
     }
 
-    /// Wave 583: boot residual EVA counter bundle (no presentation freeze).
-    #[inline]
-    pub(in crate::cnc_game_engine) fn boot_eva_counter_bundle_from_host(&self) -> (u32, u32, u32, u32) {
-        // Wave 583/898: prefer presentation EVA residual when freeze installed.
-        if let Some(pres) = self.last_presentation_frame.as_ref() {
-            return (
-                pres.eva_low_power_count,
-                pres.eva_insufficient_funds_count,
-                pres.eva_base_under_attack_count,
-                pres.eva_ally_under_attack_count,
-            );
-        }
-        // Wave 898: fail-closed boot default (no dual-read).
-        (0, 0, 0, 0)
-    }
-
     /// Wave 582: host production enqueue residual (train honesty path boundary).
     #[inline]
     pub(in crate::cnc_game_engine) fn host_enqueue_production(

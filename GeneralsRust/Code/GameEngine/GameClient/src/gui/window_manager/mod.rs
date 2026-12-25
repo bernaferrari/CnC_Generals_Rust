@@ -137,13 +137,7 @@ mod wnd_parse;
 pub use control_bar_dispatch::{CameraOptionsInputContext, ControlBarInputContext};
 pub use layout::{WindowLayout, WindowLayoutInfo};
 pub use menu_shell_flags::MenuShellFlags;
-pub use reentry::{
-    WindowManagerOwner, WindowManagerReceipt, WindowMouseFacts,
-    dispatch_os_key_to_window_manager_for_owner,
-    dispatch_os_key_to_window_manager_with_control_bar_for_owner,
-    dispatch_os_mouse_to_window_manager_for_owner,
-    dispatch_os_mouse_to_window_manager_with_control_bar_for_owner,
-};
+pub use reentry::{WindowManagerOwner, WindowManagerReceipt, WindowMouseFacts, dispatch_os_key_to_window_manager_with_control_bar_for_owner, dispatch_os_mouse_to_window_manager_for_owner, dispatch_os_mouse_to_window_manager_with_control_bar_for_owner};
 pub use types::{CaptureFlags, ModalWindow, TabDirection};
 
 pub(crate) use reentry::apply_w3d_main_menu_runtime_draw_overrides;
@@ -151,17 +145,6 @@ pub(crate) use wnd_parse::{
     apply_window_status_to_widget, apply_window_widget_data, create_widget_for_style, is_none_callback_name,
     map_window_message_to_main_menu, resolve_window_script_path, style_for_window_type,
 };
-
-pub(crate) fn with_arc_write<T, R>(
-    lock: &Arc<std::sync::RwLock<T>>,
-    f: impl FnOnce(&mut T) -> R,
-) -> R {
-    let mut guard = match lock.write() {
-        Ok(guard) => guard,
-        Err(poisoned) => poisoned.into_inner(),
-    };
-    f(&mut *guard)
-}
 
 pub(crate) fn as_any_ref(user_data: Option<&mut dyn std::any::Any>) -> Option<&dyn std::any::Any> {
     user_data.map(|data| data as &dyn std::any::Any)
@@ -606,8 +589,6 @@ impl WindowManager {
         crate::gui::game_window::WindowEventEffects::with_standalone(|effects| self.set_focus(window, effects))
     }
 
-
-
     pub(crate) fn test_create_window_from_definition(
         &mut self,
         window_def: &crate::gui::window_script::WindowDefinition,
@@ -632,7 +613,6 @@ impl WindowManager {
             self.create_slider_thumb_child(slider, layout, effects)
         })
     }
-
 
     pub fn test_flush_destroy_queue(&mut self) {
         crate::gui::game_window::WindowEventEffects::with_standalone(|effects| {

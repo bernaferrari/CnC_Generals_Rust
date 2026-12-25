@@ -106,13 +106,9 @@ impl From<generals_save::SaveError> for SaveLoadError {
 /// Save file version for compatibility checking
 pub const SAVE_FILE_VERSION: u32 = 1;
 
-/// Maximum save file slots
-pub const MAX_SAVE_SLOTS: usize = 10;
-
 /// Extension for the versioned GeneralsRust save archive.
 pub const SAVE_EXTENSION: &str = "sav";
 pub const REPLAY_EXTENSION: &str = "rep";
-pub const CAMPAIGN_EXTENSION: &str = "cam";
 
 /// Save file metadata
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -430,25 +426,6 @@ impl SaveLoadManager {
         &self.available_saves
     }
 
-    /// Set current save info
-    pub fn set_current_save_info(&mut self, info: SaveGameInfo) {
-        self.current_save_info = Some(info);
-    }
-
-    /// Get current save info
-    pub fn get_current_save_info(&self) -> Option<&SaveGameInfo> {
-        self.current_save_info.as_ref()
-    }
-
-    /// Check if currently in load operation
-    pub fn is_in_load(&self) -> bool {
-        self.in_load_operation
-    }
-
-    /// Set load operation state
-    pub fn set_load_state(&mut self, loading: bool) {
-        self.in_load_operation = loading;
-    }
 }
 
 /// Global save/load manager instance
@@ -474,8 +451,6 @@ pub fn get_save_load_manager() -> Option<Arc<Mutex<SaveLoadManager>>> {
         .lock()
         .clone()
 }
-
-
 
 #[cfg(test)]
 mod tests {

@@ -176,36 +176,3 @@ pub trait SceneRecorder {
     fn encoder(&mut self) -> &mut wgpu::CommandEncoder;
 }
 
-/// [`SceneRecorder`] over a borrowed encoder, for callers outside a
-/// `ww3d_engine::RenderFrame`.
-pub struct EncoderScene<'a> {
-    encoder: &'a mut wgpu::CommandEncoder,
-    targets: ScenePassTargets,
-    pass: ScenePass,
-}
-
-impl<'a> EncoderScene<'a> {
-    pub fn new(encoder: &'a mut wgpu::CommandEncoder, targets: ScenePassTargets) -> Self {
-        Self {
-            encoder,
-            targets,
-            pass: ScenePass::default(),
-        }
-    }
-
-    /// Passes opened so far.
-    pub fn opened(&self) -> u32 {
-        self.pass.opened()
-    }
-}
-
-impl SceneRecorder for EncoderScene<'_> {
-    fn scene_pass(&mut self) -> &mut wgpu::RenderPass<'static> {
-        self.pass.get(self.encoder, &self.targets, None)
-    }
-
-    fn encoder(&mut self) -> &mut wgpu::CommandEncoder {
-        self.pass.end();
-        self.encoder
-    }
-}

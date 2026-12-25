@@ -26,10 +26,6 @@ pub enum Disk {
     Disk1 = 0,
 }
 
-impl Disk {
-    pub const NUM_DISKS: i32 = 1;
-}
-
 /// Trait for CD drive interface
 pub trait CDDriveInterface {
     /// Update drive information

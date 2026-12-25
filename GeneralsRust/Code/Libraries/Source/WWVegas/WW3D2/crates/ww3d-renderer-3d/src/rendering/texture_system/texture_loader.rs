@@ -90,29 +90,14 @@ impl TextureLoader {
             })
     }
 
-    /// Unload texture
-    pub fn unload_texture(&mut self, filename: &str) -> bool {
-        self.loaded_textures.remove(filename).is_some()
-    }
-
     /// Get loaded texture
     pub fn get_texture(&self, filename: &str) -> Option<&TextureBaseClass> {
         self.loaded_textures.get(filename).map(|t| t.as_ref())
     }
 
-    /// Check if texture is loaded
-    pub fn is_texture_loaded(&self, filename: &str) -> bool {
-        self.loaded_textures.contains_key(filename)
-    }
-
     /// Get memory usage
     pub fn memory_usage(&self) -> usize {
         self.loaded_textures.len() * 512 * 512 * 4 // Rough estimate
-    }
-
-    /// Flush pending loads
-    pub fn flush_pending_loads(&mut self) {
-        self.pending_loads.clear();
     }
 
     /// Get device reference
@@ -123,35 +108,6 @@ impl TextureLoader {
     /// Get queue reference
     pub fn queue(&self) -> &Arc<Queue> {
         &self.queue
-    }
-
-    /// Add to pending loads
-    pub fn add_pending_load(&mut self, filename: &str, priority: TextureLoadPriority) {
-        Self::upsert_pending_load(&mut self.pending_loads, filename, priority);
-    }
-
-    /// Process pending loads
-    pub fn process_pending_loads(&mut self) {
-        Self::sort_pending_loads(&mut self.pending_loads);
-
-        let pending = std::mem::take(&mut self.pending_loads);
-        for entry in pending {
-            if self.loaded_textures.contains_key(&entry.filename) {
-                continue;
-            }
-
-            match self.load_texture_from_file_internal(&entry.filename, PoolType::Managed) {
-                Ok(mut texture) => {
-                    texture.set_name(&entry.filename);
-                    texture.set_full_path(&entry.filename);
-                    self.loaded_textures
-                        .insert(entry.filename.clone(), Box::new(texture));
-                }
-                Err(err) => {
-                    warn!("Failed pending texture load '{}': {}", entry.filename, err);
-                }
-            }
-        }
     }
 
     fn upsert_pending_load(
@@ -199,41 +155,6 @@ impl TextureLoader {
 
         let result = texture.clone();
         self.loaded_textures.insert(filename, Box::new(texture));
-        Ok(result)
-    }
-
-    /// Load a texture referenced by a W3D texture descriptor.
-    ///
-    /// C++ `Load_Texture` reads the texture filename, derives mip count and
-    /// format from `W3DTEXTURE_*`, loads through the asset manager, then applies
-    /// U/V address modes from the same flags.
-    pub fn load_w3d_descriptor(
-        &mut self,
-        descriptor: &W3dTextureStruct,
-        pool: PoolType,
-    ) -> RendererResult<TextureBaseClass> {
-        let name = w3d_texture_name(descriptor)?;
-        let request = texture_request_from_w3d_descriptor(descriptor);
-        let cache_key = w3d_texture_cache_key(&name, &request);
-
-        if let Some(texture) = self.loaded_textures.get(&cache_key) {
-            return Ok((**texture).clone());
-        }
-
-        let mut texture =
-            self.load_texture_from_file_internal_with_request(&name, pool, &request)?;
-        texture.set_name(&name);
-        texture.set_full_path(&name);
-        texture.set_u_address_mode(request.address_u);
-        texture.set_v_address_mode(request.address_v);
-        texture.set_usage_policy(TextureUsagePolicy::new(
-            true,
-            request.allow_reduction,
-            request.requested_mip_levels,
-        ));
-
-        let result = texture.clone();
-        self.loaded_textures.insert(cache_key, Box::new(texture));
         Ok(result)
     }
 

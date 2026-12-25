@@ -88,47 +88,14 @@ impl ObjectTriggerObservation<'_> {
     }
 }
 
-/// A program frame supplied by the caller, with its map's trigger history
-/// when the dispatch belongs to a receiving match.
+/// A program frame supplied by the caller.
 #[derive(Clone)]
 pub struct ScriptContext {
     pub current_frame: u32,
-    trigger_world: Option<Arc<Mutex<ScriptTriggerWorld>>>,
 }
 
 impl ScriptContext {
     pub fn at_frame(current_frame: u32) -> Self {
-        Self {
-            current_frame,
-            trigger_world: None,
-        }
-    }
-
-    pub fn for_session_at_frame(
-        current_frame: u32,
-        trigger_world: Arc<Mutex<ScriptTriggerWorld>>,
-    ) -> Self {
-        Self {
-            current_frame,
-            trigger_world: Some(trigger_world),
-        }
-    }
-
-    /// Read the trigger state lent for this dispatch, or an empty standalone
-    /// view when the caller supplied only a frame.
-    pub fn with_trigger_world<R>(&self, read: impl FnOnce(&ScriptTriggerWorld) -> R) -> R {
-        match &self.trigger_world {
-            Some(world) => read(&lock_or_recover(world)),
-            None => read(&ScriptTriggerWorld::default()),
-        }
-    }
-
-    /// Installed empty maps are authoritative, just like maps with triggers.
-    pub fn owned_trigger_area(&self, area_name: &str) -> Option<Option<PolygonTrigger>> {
-        self.with_trigger_world(|world| {
-            world
-                .has_authored_trigger_geometry()
-                .then(|| world.trigger_area_by_name(area_name))
-        })
+        Self { current_frame }
     }
 }

@@ -267,10 +267,6 @@ impl Player {
         self.build_list.as_deref()
     }
 
-    pub fn get_build_list_mut(&mut self) -> Option<&mut BuildListInfo> {
-        self.build_list.as_deref_mut()
-    }
-
     pub fn set_build_list(&mut self, build_list: Option<BuildListInfo>) {
         self.build_list = build_list.map(Box::new);
     }
@@ -293,23 +289,6 @@ impl Player {
         self.build_list = Some(Box::new(info));
     }
 
-    /// C++ `Player::addToPriorityBuildList` (Player.cpp).
-    pub fn add_to_priority_build_list(
-        &mut self,
-        template_name: AsciiString,
-        location: Coord3D,
-        angle: Real,
-    ) {
-        let mut info = BuildListInfo::new();
-        info.set_template_name(template_name);
-        info.set_location(location);
-        info.set_angle(angle);
-        info.mark_priority_build();
-        info.set_num_rebuilds(1); // build once
-        info.set_next_build_list_boxed(self.build_list.take());
-        self.build_list = Some(Box::new(info));
-    }
-
     pub fn is_skirmish_ai(&self) -> Bool {
         self.is_skirmish_ai
     }
@@ -319,26 +298,10 @@ impl Player {
         self.is_skirmish_ai()
     }
 
-    pub fn set_is_skirmish_ai(&mut self, value: Bool) {
-        self.is_skirmish_ai = value;
-    }
-
-    pub fn get_current_enemy_player_index(&self) -> Option<PlayerIndex> {
-        self.current_enemy_player_index
-    }
-
-    pub fn set_current_enemy_player_index(&mut self, index: Option<PlayerIndex>) {
-        self.current_enemy_player_index = index;
-    }
-
     /// Get all objects owned by this player
     /// Matches C++ Player::getObjectList
     pub fn get_all_objects(&self) -> Vec<crate::common::ObjectID> {
         self.owned_objects.clone()
-    }
-
-    pub(crate) fn owned_object_ids(&self) -> &[ObjectID] {
-        &self.owned_objects
     }
 
     /// Count objects by thing template, matching C++ Player::countObjectsByThingTemplate.
@@ -363,23 +326,6 @@ impl Player {
         }
     }
 
-    /// Count player-owned structures, matching C++ Player::countBuildings.
-    pub fn count_buildings(&self) -> Int {
-        if crate::object::registry::OBJECT_REGISTRY.is_empty() {
-            return 0;
-        }
-        let mut count = 0;
-        for &object_id in &self.owned_objects {
-            let _ =
-                crate::object::registry::OBJECT_REGISTRY.with_object(object_id, |object_guard| {
-                    if object_guard.get_template().is_kind_of(KindOf::Structure) {
-                        count += 1;
-                    }
-                });
-        }
-        count
-    }
-
     /// Count player-owned objects by KindOf masks, matching C++ Player::countObjects.
     pub fn count_objects_by_kindof(
         &self,
@@ -399,22 +345,6 @@ impl Player {
                 });
         }
         count
-    }
-
-    /// Add an object to this player's ownership
-    /// Matches C++ Player::addObject
-    pub fn add_owned_object(&mut self, object_id: ObjectID) {
-        // Wave 268: empty dual-world → no factory object walks.
-        if dual_world_registry_unavailable() {
-            return;
-        }
-
-        let found = crate::object::registry::OBJECT_REGISTRY.with_object(object_id, |object| {
-            self.add_owned_object_for_object_inner(object_id, object);
-        });
-        if found.is_none() {
-            self.add_owned_object_id(object_id);
-        }
     }
 
     /// Add an object whose caller already owns or borrowed its Object value.
@@ -446,16 +376,6 @@ impl Player {
         }
     }
 
-    pub(crate) fn rekey_restored_owned_object(&mut self, provisional: ObjectID, saved: ObjectID) {
-        if let Some(object) = self
-            .owned_objects
-            .iter_mut()
-            .find(|object| **object == provisional)
-        {
-            *object = saved;
-        }
-    }
-
     fn add_owned_object_for_object_inner(&mut self, object_id: ObjectID, object: &Object) {
         self.add_owned_object_id(object_id);
 
@@ -476,27 +396,6 @@ impl Player {
         if is_dozer && idle_dozer {
             crate::helpers::TheInGameUI::add_idle_worker(object, self.player_index);
         }
-    }
-
-    /// Find a drone owned by this player that was produced by the given object ID.
-    pub fn find_drone_id_by_producer_id(&self, producer_id: ObjectID) -> Option<ObjectID> {
-        // Wave 268: empty dual-world → None.
-        if dual_world_registry_unavailable() {
-            return None;
-        }
-
-        for object_id in &self.owned_objects {
-            let matches = crate::object::registry::OBJECT_REGISTRY
-                .with_object(*object_id, |obj_ref| {
-                    obj_ref.get_producer_id() == producer_id
-                        && obj_ref.is_kind_of(crate::common::KindOf::Drone)
-                })
-                .unwrap_or(false);
-            if matches {
-                return Some(*object_id);
-            }
-        }
-        None
     }
 
     /// Remove an object whose caller already owns or borrowed its Object value.
@@ -559,12 +458,6 @@ impl Player {
         }
         self.energy.adjust_power(power, adding);
         Some(!self.energy.has_sufficient_power_at(frame()))
-    }
-
-    /// Get the upgrade manager for this player
-    /// Matches C++ Player::getUpgradeManager
-    pub fn get_upgrade_manager(&self) -> Option<&PlayerUpgradeManager> {
-        Some(&self.upgrade_manager)
     }
 
     /// Get mutable upgrade manager for this player
@@ -824,20 +717,6 @@ impl Player {
             .and_then(|team| team.read().ok().map(|t| t.get_id()))
     }
 
-    /// Heal all objects owned by this player.
-    /// Matches C++ Player::healAllObjects.
-    pub fn heal_all_objects(&mut self) {
-        if let Ok(factory) = get_team_factory().lock() {
-            for prototype in &self.player_team_prototypes {
-                for team in factory.instances().snapshot_for_prototype(prototype.get_name().as_str()) {
-                    if let Ok(mut team_guard) = team.write() {
-                        team_guard.heal_all_objects();
-                    }
-                }
-            }
-        }
-    }
-
     // Getters for core properties
     pub fn get_player_display_name(&self) -> &String {
         &self.player_display_name
@@ -845,10 +724,6 @@ impl Player {
 
     pub fn get_player_name_key(&self) -> NameKeyType {
         self.player_name_key
-    }
-
-    pub fn get_mp_start_index(&self) -> Int {
-        self.mp_start_index
     }
 
     pub fn set_mp_start_index(&mut self, index: Int) {

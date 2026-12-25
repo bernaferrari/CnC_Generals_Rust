@@ -98,27 +98,6 @@ impl TerrainLogic {
         Ok(())
     }
 
-    /// C++ `TerrainLogic::flattenTerrain` GEOMETRY_BOX (TerrainLogic.cpp:2620-2746).
-    /// `x`/`y` are C++ ground-plane coords (live host XZ → leftover XY).
-    pub fn flatten_terrain_box_at(
-        &mut self,
-        x: f32,
-        y: f32,
-        angle: f32,
-        halfsize_x: f32,
-        halfsize_y: f32,
-    ) {
-        if let Err(error) = self.flatten_terrain_box_at_with_effects(
-            x,
-            y,
-            angle,
-            halfsize_x,
-            halfsize_y,
-            &mut compatibility_height_change,
-        ) {
-            log::error!("standalone terrain flatten: {error}");
-        }
-    }
     pub fn flatten_terrain_box_at_with_effects(
         &mut self,
         x: f32,

@@ -1159,30 +1159,6 @@ impl AIPlayer {
         })
     }
 
-    pub(super) fn named_team_member_ids(
-        &self,
-        game_logic: &(impl AiReadSource + ?Sized),
-        team_name: &str,
-    ) -> Vec<ObjectId> {
-        let game_logic = &AiWorldView::new(game_logic);
-        let needle = team_name.trim();
-        game_logic
-            .host_objects()
-            .registered()
-            .filter_map(|(&id, obj)| {
-                if !obj.is_alive() || !game_logic.object_owned_by_player(obj, self.player_id) {
-                    return None;
-                }
-                if needle.is_empty() {
-                    return obj.is_mobile().then_some(id);
-                }
-                (!obj.team_instance_name.is_empty()
-                    && obj.team_instance_name.eq_ignore_ascii_case(needle))
-                .then_some(id)
-            })
-            .collect()
-    }
-
     /// C++ `AIPlayer::guardSupplyCenter`.
     ///
     /// Force attack check; prefer attacked warehouse else `findSupplyCenter`;
@@ -1245,7 +1221,6 @@ impl AIPlayer {
             Team::Neutral => 0,
         }
     }
-
 
     /// Completed allied SupplyCenterDockUpdate owners, in stable object-id
     /// order.  C++ discovers these through its BuildListInfo records; Main's

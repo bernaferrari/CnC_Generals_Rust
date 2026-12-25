@@ -588,16 +588,6 @@ impl InGameUI {
         eva.set_should_play(message);
     }
 
-    pub fn get_superweapon_timers(&self) -> &[SuperweaponTimerData] {
-        &self.superweapon_timers
-    }
-
-    /// Visible SW rows after script/science/construction filters.
-    pub fn visible_superweapon_draw_entries(&self) -> Vec<&SuperweaponTimerData> {
-        Self::visible_strip_entries(&self.superweapon_timers, self.superweapon_hidden_by_script)
-            .collect()
-    }
-
     /// Drawn-row filter shared by the instance path and the live host strip.
     fn visible_strip_entries<'a>(
         timers: &'a [SuperweaponTimerData],
@@ -1376,7 +1366,3 @@ pub fn live_superweapon_draw_entries(
         .collect()
 }
 
-/// Clear the live strip (test/reset hook matching C++ InGameUI::reset).
-pub fn live_superweapon_strip_clear(strip: &mut LiveSuperweaponStrip) {
-    strip.timers.clear();
-}

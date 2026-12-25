@@ -565,10 +565,6 @@ impl TerrainVisualImpl {
             && self.terrain_camera_bind_group.is_some()
     }
 
-    pub fn debug_heightmap_loaded(&self) -> bool {
-        self.height_map.is_some()
-    }
-
     /// C++ `W3DTerrainVisual::getRawMapHeight`.
     pub fn get_raw_map_height(&self, grid_x: i32, grid_y: i32) -> i32 {
         let Some(height_map) = self.height_map.as_ref() else {
@@ -1042,10 +1038,6 @@ impl TerrainVisualImpl {
 
     pub fn debug_visible_chunk_count(&self) -> usize {
         self.chunk_manager.get_visible_chunks().len()
-    }
-
-    pub fn debug_renderable_visible_chunk_count(&self) -> usize {
-        self.chunk_manager.renderable_chunk_count()
     }
 
     /// Any source tile pixel data hydrated? C++ `WorldHeightMap` always has

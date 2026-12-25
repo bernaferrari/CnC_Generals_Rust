@@ -59,7 +59,6 @@ pub const EPSILON: f32 = 0.0001;
 pub const INFINITY: f32 = f32::INFINITY;
 pub const PI: f32 = std::f32::consts::PI;
 pub const TWO_PI: f32 = 2.0 * PI;
-pub const HALF_PI: f32 = PI / 2.0;
 
 /// Axis-aligned bounding box expressed with centre and half extent,
 /// matching the original `AABoxClass`.
@@ -125,11 +124,6 @@ impl AABox {
         let min = self.min().min(other.min());
         let max = self.max().max(other.max());
         AABox::from_min_max(min, max)
-    }
-
-    #[must_use]
-    pub fn union_cost(&self, other: &AABox) -> f32 {
-        self.merge_aabbs(other).volume()
     }
 
     pub fn get_min(&self) -> Vector3 {

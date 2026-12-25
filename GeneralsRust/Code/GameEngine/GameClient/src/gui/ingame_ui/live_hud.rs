@@ -22,8 +22,6 @@ const INI_CAPTION_COLOR: u32 = 0xFFFF_FFFF;
 const DEFAULT_NAMED_TIMER_NORMAL: u32 = 0xFFFF_FF00; // yellow
 const DEFAULT_NAMED_TIMER_READY: u32 = 0xFFFF_00FF; // magenta
 const DEFAULT_NAMED_TIMER_FLASH: u32 = 0xFF00_FFFF; // cyan
-/// C++ drawName/drawTime color 0 → default white.
-const DEFAULT_SUPERWEAPON_NORMAL: u32 = 0xFFFF_FFFF;
 /// C++ `InGameUI.cpp:990`: `m_superweaponFlashColor = GameMakeColor(255, 255, 255, 255)`.
 const DEFAULT_SUPERWEAPON_FLASH: u32 = 0xFFFF_FFFF;
 /// C++ `InGameUI.cpp:982`: `m_superweaponFlashDuration = 1.0f`.
@@ -492,7 +490,6 @@ pub fn live_superweapon_draw_style(hud: &mut LiveHud, frame: u32, ready: bool) -
 pub fn step_live_hud(hud: &mut LiveHud, frame: u32) {
     (|hud: &mut LiveHud| step_to_frame(hud, frame))(hud);
 }
-
 
 #[cfg(test)]
 pub(super) fn caption_manager(label: &str, text: &str) -> crate::gui::window_manager::WindowManager {

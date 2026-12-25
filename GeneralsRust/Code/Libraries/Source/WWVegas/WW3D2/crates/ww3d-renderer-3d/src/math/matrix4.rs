@@ -165,10 +165,6 @@ impl Vector4 {
         Self { x, y, z, w }
     }
 
-    /// Create a 3D vector with w=1
-    pub fn from_vector3(v: Vec3, w: f32) -> Self {
-        Self::new(v.x, v.y, v.z, w)
-    }
 }
 
 impl std::ops::Index<usize> for Vector4 {

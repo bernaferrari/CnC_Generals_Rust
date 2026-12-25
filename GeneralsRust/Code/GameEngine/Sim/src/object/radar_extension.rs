@@ -40,12 +40,6 @@ impl RadarUpdateModuleData {
         }
     }
 
-    pub fn from_config(config: RadarUpdateConfig, module_tag_name_key: NameKeyType) -> Self {
-        Self {
-            module_tag_name_key,
-            radar_extend_time: config.radar_extend_time,
-        }
-    }
 }
 
 pub const RADAR_UPDATE_FIELDS: &[FieldParse<RadarUpdateModuleData>] = &[FieldParse {

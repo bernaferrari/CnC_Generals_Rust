@@ -104,9 +104,6 @@ impl GameplayLayoutStatus {
         matches!(self, Self::Ready { .. })
     }
 
-    pub fn is_assets_unavailable(&self) -> bool {
-        matches!(self, Self::AssetsUnavailable { .. })
-    }
 }
 
 /// Resolve the first existing ControlBar.wnd on disk.
@@ -547,9 +544,6 @@ pub const MAIN_MENU_WND_CANDIDATES: &[&str] = &[
     "MainMenu.wnd",
 ];
 
-/// Retail MainMenu.wnd WINDOW node count residual (WindowManager parse tokens).
-pub const MAIN_MENU_WND_WINDOW_TOKEN_COUNT_RESIDUAL: usize = 126;
-
 /// Retail MainMenu.wnd named `MainMenu.wnd:…` residual count.
 pub const MAIN_MENU_WND_NAMED_COUNT_RESIDUAL: usize = 63;
 
@@ -806,9 +800,6 @@ pub const SKIRMISH_OPTIONS_WND_CANDIDATES: &[&str] = &[
 
 /// Retail SkirmishGameOptionsMenu.wnd WINDOWTYPE token residual count.
 pub const SKIRMISH_OPTIONS_WND_WINDOW_TOKEN_COUNT_RESIDUAL: usize = 73;
-
-/// Retail named `SkirmishGameOptionsMenu.wnd:…` residual count (non-empty suffixes).
-pub const SKIRMISH_OPTIONS_WND_NAMED_COUNT_RESIDUAL: usize = 70;
 
 /// Key SkirmishGameOptionsMenu.wnd named-child residual table (shell start path).
 pub const SKIRMISH_OPTIONS_WND_KEY_NAMES_RESIDUAL: &[&str] = &[

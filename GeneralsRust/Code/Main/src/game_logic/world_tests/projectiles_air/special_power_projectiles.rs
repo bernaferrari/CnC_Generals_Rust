@@ -733,8 +733,6 @@ fn nuclear_missile_spawns_radiation_field_object() {
     );
 }
 
-
-
 #[test]
 fn live_toxin_tick_damages_landed_aircraft() {
     // Weapon.cpp:1351 excludes only victims that are significantly above

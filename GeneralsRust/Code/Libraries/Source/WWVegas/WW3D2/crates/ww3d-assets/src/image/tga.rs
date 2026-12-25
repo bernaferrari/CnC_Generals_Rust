@@ -11,7 +11,6 @@ use std::path::Path;
 /// TGA image type constants
 #[allow(dead_code)] // C++ parity
 mod tga_type {
-    pub const NO_IMAGE: u8 = 0;
     pub const UNCOMPRESSED_COLOR_MAPPED: u8 = 1;
     pub const UNCOMPRESSED_TRUE_COLOR: u8 = 2;
     pub const UNCOMPRESSED_BLACK_WHITE: u8 = 3;

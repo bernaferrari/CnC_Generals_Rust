@@ -347,7 +347,6 @@ impl GameLogic {
         }
     }
 
-
     /// Rebind serialized object IDs only after every object in this world has
     /// been admitted. Runtime references never bind to a later replacement.
     pub(crate) fn railed_dock_rebind_after_load(&mut self, ferry: ObjectId) {

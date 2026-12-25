@@ -264,21 +264,6 @@ pub fn lone_eagle_map_path() -> Option<String> {
     None
 }
 
-/// Run one Lone Eagle skirmish for `frames` ticks.
-///
-/// `seed` is the logic RNG seed (same seed ⇒ same CRC when orders match).
-/// `orders_token` is the owned order-stream id: it sets world-local command id /
-/// map-string overlay and a CRC-visible player supply offset so different
-/// orders diverge in both overlay and [`GameLogic::logic_crc`].
-pub fn run_lone_eagle_skirmish(
-    frames: u32,
-    seed: u32,
-    orders_token: u32,
-) -> Option<LoneEagleSkirmishFingerprint> {
-    let assets = SharedSkirmishAssets::load_retail().ok()?;
-    run_lone_eagle_skirmish_with_assets(&assets, frames, seed, orders_token)
-}
-
 fn run_lone_eagle_skirmish_with_assets(
     assets: &SharedSkirmishAssets,
     frames: u32,

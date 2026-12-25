@@ -83,7 +83,6 @@ End
     assert!(world.host_object(owner).unwrap().spawn_behavior.child_births().is_empty());
 }
 
-
 #[test]
 fn pending_authored_spawn_survives_snapshot_and_stays_session_owned() {
     let (mut source, owner) = fixture();

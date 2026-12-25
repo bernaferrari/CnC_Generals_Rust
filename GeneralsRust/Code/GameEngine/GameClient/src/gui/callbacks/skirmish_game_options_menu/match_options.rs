@@ -135,28 +135,6 @@ pub fn drive_os_wnd_skirmish_start_like_cpp(effects: &mut WindowEventEffects<'_>
     simulate_skirmish_start_button_gadget_selected(effects)
 }
 
-/// Retail skirmish player-combo AI labels residual (ComboBoxPlayer entries).
-pub const SKIRMISH_SLOT_AI_LABELS: &[&str] = &[
-    "GUI:Open",
-    "GUI:Closed",
-    "GUI:EasyAI",
-    "GUI:MediumAI",
-    "GUI:HardAI",
-];
-
-/// Map residual AI label / SlotState ordinal for ComboBoxPlayer (C++ entry order).
-/// Open=0, Closed=1, EasyAI=2, MedAI=3, BrutalAI=4 (HardAI label).
-pub fn skirmish_slot_state_from_ai_label(label: &str) -> Option<SlotState> {
-    match label {
-        "GUI:Open" | "Open" => Some(SlotState::Open),
-        "GUI:Closed" | "Closed" => Some(SlotState::Closed),
-        "GUI:EasyAI" | "EasyAI" | "Easy" => Some(SlotState::EasyAI),
-        "GUI:MediumAI" | "MediumAI" | "Medium" | "MedAI" => Some(SlotState::MedAI),
-        "GUI:HardAI" | "HardAI" | "Hard" | "BrutalAI" | "Brutal" => Some(SlotState::BrutalAI),
-        _ => None,
-    }
-}
-
 /// Residual: configure one skirmish setup slot as AI (ComboBoxPlayer residual).
 /// Does not require live combo widgets — commits into `get_skirmish_setup` GameInfo.
 /// `player_template` / `color` / `team_number` use C++ sentinel -1 for random/default.
@@ -243,14 +221,6 @@ pub const SKIRMISH_DEFAULT_STARTING_CASH: u32 = 10000;
 /// Retail game-speed slider residual bounds.
 pub const SKIRMISH_GAME_SPEED_SLIDER_MAX: i32 = 60;
 pub const SKIRMISH_GAME_SPEED_NO_LIMIT: i32 = 61;
-
-/// Retail rules control name residual table.
-pub const SKIRMISH_RULES_CONTROL_NAMES: &[&str] = &[
-    "SkirmishGameOptionsMenu.wnd:ComboBoxStartingCash",
-    "SkirmishGameOptionsMenu.wnd:CheckboxLimitSuperweapons",
-    "SkirmishGameOptionsMenu.wnd:SliderGameSpeed",
-    "SkirmishGameOptionsMenu.wnd:StaticTextGameSpeed",
-];
 
 /// Residual: set starting cash on skirmish setup (ComboBoxStartingCash path).
 /// Amount must be one of the authored INI choices (or the retail fallback when

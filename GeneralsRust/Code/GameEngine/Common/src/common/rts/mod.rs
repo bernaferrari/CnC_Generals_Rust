@@ -68,9 +68,7 @@ pub use handles::{
 };
 pub use money::Money;
 pub use multiplayer_rankings::{ELOCalculator, GameMode, PlayerRanking, PlayerTier, RankingSystem};
-pub use player::{
-    PlayerObjectSnapshot, PlayerObjectWorld, get_player_object_world, set_player_object_world,
-};
+pub use player::{PlayerObjectSnapshot, PlayerObjectWorld, get_player_object_world};
 pub use player_template::{PlayerTemplate, PlayerTemplateStore};
 pub use post_game_stats::{GameResult, PlayerPostGameStats, PlayerSide, PostGameStatistics};
 pub use production_prerequisite::{PrereqUnitFlags, PrereqUnitRec, ProductionPrerequisite};

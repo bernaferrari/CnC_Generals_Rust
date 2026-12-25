@@ -130,7 +130,6 @@ impl Object {
             || self.weapon_bonus_battle_plan_search_and_destroy
     }
 
-
     /// Retail BATTLEPLAN_BOMBARDMENT DAMAGE multiplier (1.0 when clear).
     pub fn battle_plan_damage_multiplier(&self) -> f32 {
         if self.weapon_bonus_battle_plan_bombardment {

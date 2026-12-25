@@ -212,24 +212,9 @@ impl MapMetaData {
         self.waypoints.insert(name, position);
     }
 
-    /// Get number of supply positions
-    pub fn get_supply_position_count(&self) -> usize {
-        self.supply_positions.len()
-    }
-
-    /// Get number of tech positions
-    pub fn get_tech_position_count(&self) -> usize {
-        self.tech_positions.len()
-    }
-
-    /// Check if this is a skirmish map
-    pub fn is_skirmish_map(&self) -> bool {
-        self.is_multiplayer && self.num_players >= 2
-    }
 }
 
 /// Field parsing functions for MapMetaDataReader
-
 
 fn ini_map_cache_cell() -> crate::common::owned_lock::ProjectedRwLock<
     crate::common::ini_stores::WorldIniDefs,
@@ -238,18 +223,15 @@ fn ini_map_cache_cell() -> crate::common::owned_lock::ProjectedRwLock<
     crate::common::common_services::common_services().ini.map_cache_handle()
 }
 
-
 pub fn init_global_map_cache() {
     let _ = ini_map_cache_cell();
 }
-
 
 pub fn get_map_cache()
 -> Option<ProjectedReadGuard<crate::common::ini_stores::WorldIniDefs, MapCache>> {
     let cell = ini_map_cache_cell();
     Some(cell.read_arc())
 }
-
 
 pub fn get_map_cache_mut()
 -> Option<ProjectedWriteGuard<crate::common::ini_stores::WorldIniDefs, MapCache>> {

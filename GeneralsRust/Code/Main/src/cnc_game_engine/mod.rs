@@ -11,10 +11,7 @@ use crate::assets::{W3DModel, get_asset_manager};
 use crate::command_line::CommandLineArgs;
 use crate::game_logic::victory_conditions::AllianceState;
 use crate::game_logic::*;
-use crate::graphics::{
-    GraphicsSystem, RenderPipeline, graphics_system::MAX_STAGE_TEXTURES,
-    render_pipeline::gameplay_to_render_transform,
-};
+use crate::graphics::{GraphicsSystem, RenderPipeline, render_pipeline::gameplay_to_render_transform};
 use crate::localization;
 use crate::platform::{WindowMessageProcessor, create_platform_message_handler};
 use crate::save_load::{GameDifficulty, SaveFileManager, SaveFileType, SaveGameInfo};
@@ -132,10 +129,7 @@ mod native_view_effects;
 #[cfg(feature = "game_client")]
 mod native_visual_time;
 pub(crate) mod object_ini_boot;
-pub use object_ini_boot::{
-    StandaloneStartupSources, load_standalone_startup_content, load_standalone_startup_sources,
-    start_standalone_game,
-};
+pub use object_ini_boot::{StandaloneStartupSources, load_standalone_startup_sources, start_standalone_game};
 mod options_bridge;
 #[cfg(feature = "game_client")]
 mod presentation_materials;
@@ -169,19 +163,7 @@ mod ui_commands;
 
 #[cfg(gpui_menu_native)]
 pub use gpui_single_host::run_cnc_game_in_gpui;
-pub use run_loop::{run_cnc_game, run_cnc_game_with_archive_images};
-#[cfg(all(feature = "internal", not(target_arch = "wasm32")))]
-pub fn run_snow_anim2d_owner_probe() -> anyhow::Result<()> {
-    camera_drain::run_snow_anim2d_owner_probe()
-}
-#[cfg(all(feature = "internal", feature = "game_client", not(target_arch = "wasm32")))]
-pub fn run_native_rank_science_probe() -> anyhow::Result<()> {
-    camera_drain::run_native_rank_science_probe()
-}
-#[cfg(feature = "internal")]
-pub fn run_replay_fast_forward_engine_probe() -> anyhow::Result<()> {
-    camera_drain::run_replay_fast_forward_engine_probe()
-}
+pub use run_loop::run_cnc_game_with_archive_images;
 use presentation_terrain_cache::PresentationTerrainCache;
 use run_loop::{SoundType, resolve_ui_structure_template_name};
 use runtime::{RuntimeHostBridge, RuntimeHostSnapshot};
@@ -227,29 +209,9 @@ mod replay_window;
 
 #[cfg(all(feature = "internal", not(target_arch = "wasm32")))]
 mod replay_probe_paths;
-#[cfg(all(feature = "internal", not(target_arch = "wasm32")))]
-pub use replay_probe_paths::prepare_replay_probe_private_paths;
 
 mod map_native_admission;
 pub(crate) mod native_audio_effects;
-
-#[cfg(all(
-    feature = "internal",
-    feature = "game_client",
-    not(target_arch = "wasm32")
-))]
-pub fn run_terminal_load_owner_probe() -> anyhow::Result<()> {
-    host_authority::terminal_load_owner_probe::run()
-}
-
-#[cfg(all(
-    feature = "internal",
-    feature = "game_client",
-    not(target_arch = "wasm32")
-))]
-pub fn run_reset_drawable_owner_probe() -> anyhow::Result<()> {
-    host_authority::reset_drawable_owner_probe::run()
-}
 
 mod diplomacy_owner;
 

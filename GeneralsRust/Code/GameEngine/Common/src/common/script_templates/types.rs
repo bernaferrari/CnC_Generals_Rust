@@ -43,10 +43,6 @@ impl Template {
         &self.ui_name
     }
 
-    pub fn get_name2(&self) -> &str {
-        &self.ui_name2
-    }
-
     pub fn get_num_parameters(&self) -> usize {
         self.num_parameters
     }

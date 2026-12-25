@@ -544,34 +544,6 @@ impl BuildAssistant {
         None
     }
 
-    /// Build a line of objects from start to end
-    pub fn build_object_line_now(
-        &self,
-        constructor_object: Option<&Object>,
-        what: &ThingTemplate,
-        start: &Coord3D,
-        end: &Coord3D,
-        angle: f32,
-        owning_player: &Player,
-    ) {
-        let object_size = what.get_template_geometry_info().major_radius * 2.0;
-        let max_objects = self.build_position_size as i32;
-
-        if let Some(tile_info) = self.build_tiled_locations(
-            what,
-            angle,
-            start,
-            end,
-            object_size,
-            max_objects,
-            constructor_object,
-        ) {
-            for position in &tile_info.positions {
-                self.build_object_now(constructor_object, what, position, angle, owning_player);
-            }
-        }
-    }
-
     /// Check if a location is legal to build at
     pub fn is_location_legal_to_build(
         &self,
@@ -689,13 +661,6 @@ impl BuildAssistant {
         })
     }
 
-    /// C++ `BuildAssistant::addBibs` — highlight nearby immobile structures.
-    /// Live host bibs blockers from `legal_build_code_at_for_builder`; this leftover
-    /// path is unused on the live tick (empty registry / skipped update).
-    pub fn add_bibs(&self, _world_pos: &Coord3D, _build: &ThingTemplate) {
-        // Backend hook: live host paints object bibs via TerrainVisual.
-    }
-
     /// Check if a template is for line building (walls, etc.)
     pub fn is_line_build_template(&self, template: &ThingTemplate) -> bool {
         template.is_line_build()
@@ -796,83 +761,6 @@ impl BuildAssistant {
             }
         }
         false
-    }
-
-    /// C++ BuildAssistant::clearRemovableForConstruction
-    pub fn clear_removable_for_construction(
-        &self,
-        what_to_build: &ThingTemplate,
-        pos: &Coord3D,
-        angle: f32,
-    ) {
-        let Some(backend) = get_build_assistant_backend() else {
-            return;
-        };
-        for id in backend.objects_in_footprint(pos, what_to_build.get_name().as_str(), angle) {
-            let kind = KindOfMask::from_bits_truncate(backend.object_kind_of(id));
-            if kind.contains(KindOfMask::ALWAYS_SELECTABLE) {
-                continue;
-            }
-            let probe = Object {
-                id,
-                position: *pos,
-                orientation: angle,
-                command_set: None,
-            };
-            if self.is_removable_for_construction(&probe) {
-                backend.destroy_object(id);
-            }
-        }
-        backend.remove_trees_and_props(pos, what_to_build.get_name().as_str(), angle);
-    }
-
-    /// C++ BuildAssistant::moveObjectsForConstruction
-    pub fn move_objects_for_construction(
-        &self,
-        what_to_build: &ThingTemplate,
-        pos: &Coord3D,
-        angle: f32,
-        player: Option<&Player>,
-    ) -> bool {
-        let Some(backend) = get_build_assistant_backend() else {
-            return true;
-        };
-        let geom = what_to_build.get_template_geometry_info();
-        let mut radius =
-            (geom.major_radius * geom.major_radius + geom.minor_radius * geom.minor_radius).sqrt();
-        radius *= 1.4;
-        let player_id = player.map(|p| p.player_index);
-        let mut any_unmovables = false;
-        for id in backend.objects_in_footprint(pos, what_to_build.get_name().as_str(), angle) {
-            let kind = KindOfMask::from_bits_truncate(backend.object_kind_of(id));
-            if kind.contains(KindOfMask::MINE) || kind.contains(KindOfMask::INERT) {
-                continue;
-            }
-            let probe = Object {
-                id,
-                position: *pos,
-                orientation: angle,
-                command_set: None,
-            };
-            if kind.contains(KindOfMask::ALWAYS_SELECTABLE)
-                || self.is_removable_for_construction(&probe)
-            {
-                continue;
-            }
-            if backend.object_relationship_enemy(id, player_id) {
-                any_unmovables = true;
-                continue;
-            }
-            if !backend.move_object_aside(id, pos, radius) {
-                any_unmovables = true;
-            }
-        }
-        !any_unmovables
-    }
-
-    /// Get the build positions array
-    pub fn get_build_locations(&self) -> &[Coord3D] {
-        &self.build_positions
     }
 
 }

@@ -466,7 +466,6 @@ fn selling_cave_leaves_passengers_without_ai_in_the_shared_tracker() {
     assert_eq!(owner.host_object(passenger).unwrap().get_position(), position);
 }
 
-
 #[test]
 fn cave_name_without_authored_module_is_not_a_cave() {
     let (mut owner, container, _) = parsed_world("TransportContain", "", 0);

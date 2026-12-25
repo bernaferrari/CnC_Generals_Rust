@@ -203,20 +203,11 @@ pub(crate) use player_team_chunks::{
 pub use player_team_persist::{PlayersChunkPersist, TeamFactoryChunkPersist};
 pub use special_powers::*;
 pub use terrain::*;
-pub use terrain_visual_save::{
-    CHUNK_TERRAIN_VISUAL, PreparedTerrainVisual, TerrainVisualArchive,
-    admit_receiving_terrain_visual, capture_receiving_terrain_visual_archive,
-    prepare_receiving_terrain_visual,
-};
+pub use terrain_visual_save::{PreparedTerrainVisual, TerrainVisualArchive, admit_receiving_terrain_visual, capture_receiving_terrain_visual_archive, prepare_receiving_terrain_visual};
 pub use types::*;
-pub use w3d_ghost_save::{
-    CHUNK_GHOST_OBJECT, W3DGhostObjectArchive, W3DGhostObjectManagerArchive,
-    W3DRenderObjectSnapshotArchive, capture_w3d_ghost_archive, decode_w3d_ghost_archive,
-};
+pub use w3d_ghost_save::{W3DGhostObjectArchive, W3DGhostObjectManagerArchive, W3DRenderObjectSnapshotArchive, capture_w3d_ghost_archive, decode_w3d_ghost_archive};
 pub use warehouse_crippling_persist::WarehouseCripplingRecordSnapshot;
 pub(crate) use world_codec::{decode_bincode_world_snapshot, validate_decoded_world_snapshot};
-
-
 
 #[cfg(test)]
 mod team_prototype_order_tests;

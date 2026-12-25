@@ -333,10 +333,6 @@ impl BezierSegment {
         &self.control_points
     }
 
-    /// Get a mutable reference to the control points array
-    pub fn control_points_mut(&mut self) -> &mut [Coord3D; 4] {
-        &mut self.control_points
-    }
 }
 
 impl Default for BezierSegment {

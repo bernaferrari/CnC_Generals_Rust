@@ -255,7 +255,6 @@ mod tests {
         assert_eq!(reg.expirations, 1);
     }
 
-
     #[test]
     fn helix_napalm_timing_matrix() {
         assert_eq!(helix_napalm_ms_to_frames(10_000), 300);

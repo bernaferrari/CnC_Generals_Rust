@@ -62,21 +62,6 @@ pub struct RawTexture {
     pub dds_levels: Vec<(u32, u32)>,
 }
 
-#[derive(Debug, Clone)]
-pub struct WaterTextureAssetPayload {
-    pub name: String,
-    pub width: u32,
-    pub height: u32,
-    pub rgba: Vec<u8>,
-}
-
-#[derive(Debug, Clone)]
-pub struct WaterTextureAssetSet {
-    pub water: WaterTextureAssetPayload,
-    pub normal_map: WaterTextureAssetPayload,
-    pub caustics: WaterTextureAssetPayload,
-}
-
 impl RawTexture {
     /// Borrow one authored compressed mip level.
     pub fn dds_level(&self, level: u32) -> Option<&[u8]> {
@@ -434,15 +419,6 @@ impl TextureManager {
             .expect("Just inserted texture should be in cache"))
     }
 
-    /// Prime and cache only raw texture payload (no GPU upload).
-    pub async fn prime_raw_texture(
-        &mut self,
-        archive_system: &mut ArchiveFileSystem,
-        texture_name: &str,
-    ) -> Result<()> {
-        self.prime_raw_texture_sync(archive_system, texture_name)
-    }
-
     pub fn prime_raw_texture_sync(
         &mut self,
         archive_system: &mut ArchiveFileSystem,
@@ -632,24 +608,6 @@ impl TextureManager {
         texture_candidate_paths(requested_name)
     }
 
-    /// C++ parity: texture lookup is resolved per request using exact candidate paths.
-    /// This method remains as a compatibility hook and does not prebuild an archive index.
-    pub fn warmup_texture_path_index(&mut self, archive_system: &ArchiveFileSystem) -> usize {
-        let _ = archive_system;
-        0
-    }
-
-    /// Get texture by name (loads if not cached), returns default on error
-    pub async fn get_texture_or_default(
-        &mut self,
-        archive_system: &mut ArchiveFileSystem,
-        device: &wgpu::Device,
-        queue: &wgpu::Queue,
-        texture_name: &str,
-    ) -> &GPUTexture {
-        self.get_texture_or_default_sync(archive_system, device, queue, texture_name)
-    }
-
     pub fn get_texture_or_default_sync(
         &mut self,
         archive_system: &mut ArchiveFileSystem,
@@ -715,48 +673,10 @@ impl TextureManager {
             .expect("Default texture not initialized")
     }
 
-    /// Get a colored default texture (for indicating different states)
-    pub fn get_colored_default_texture(&self, color_name: &str) -> &GPUTexture {
-        // Try to get the requested colored texture
-        if let Some(texture) = self.gpu_cache.get(color_name) {
-            texture
-        } else {
-            // Fall back to white default if color not found
-            self.get_default_texture()
-        }
-    }
-
-    /// Get a cached texture if it exists
-    pub fn get_cached_texture(&self, texture_name: &str) -> Option<&GPUTexture> {
-        let texture_key = self.resolved_cache_key_for_lookup(texture_name);
-        self.gpu_cache.get(&texture_key)
-    }
-
     /// Get cached raw texture data if available.
     pub fn get_raw_texture(&self, texture_name: &str) -> Option<&RawTexture> {
         let texture_key = self.resolved_cache_key_for_lookup(texture_name);
         self.raw_cache.get(&texture_key).map(|raw| &**raw)
-    }
-
-    pub async fn load_water_texture_assets(
-        &mut self,
-        archive_system: &mut ArchiveFileSystem,
-    ) -> Result<WaterTextureAssetSet> {
-        let water_name = self
-            .load_first_available_raw_texture(archive_system, ["TWWater01.tga"])
-            .await?;
-        let normal_map_name = self
-            .load_first_available_raw_texture(archive_system, Self::water_normal_map_candidates())
-            .await?;
-        let caustics_name = self
-            .load_first_available_raw_texture(archive_system, Self::water_caustics_candidates())
-            .await?;
-
-        Ok(WaterTextureAssetSet {
-            water: self.clone_water_texture_asset_payload(&water_name)?,
-            normal_map: self.clone_water_texture_asset_payload(&normal_map_name)?,
-            caustics: self.clone_water_texture_asset_payload(&caustics_name)?,
-        })
     }
 
     /// The cached raw texture handle (shared across engines when adopted).
@@ -783,74 +703,6 @@ impl TextureManager {
     pub fn record_missing_texture_for_verification(&mut self, requested_name: &str) {
         let key = requested_name.to_ascii_lowercase();
         self.cache_missing_fallback(&key, requested_name);
-    }
-
-    fn clone_water_texture_asset_payload(
-        &self,
-        texture_name: &str,
-    ) -> Result<WaterTextureAssetPayload> {
-        let raw = self
-            .get_raw_texture(texture_name)
-            .ok_or_else(|| anyhow!("Water texture '{}' was not cached", texture_name))?;
-        let rgba = match raw.dds_compression {
-            Some(DdsCompression::Dxt1) => decode_dxt1(&raw.data, raw.width, raw.height),
-            Some(DdsCompression::Dxt3) => decode_dxt3(&raw.data, raw.width, raw.height),
-            Some(DdsCompression::Dxt5) => decode_dxt5(&raw.data, raw.width, raw.height),
-            None => Ok(raw.data.clone()),
-        }.map_err(|err| anyhow!("Water texture '{}' decode: {err}", texture_name))?;
-
-        Ok(WaterTextureAssetPayload {
-            name: texture_name.to_string(),
-            width: raw.width,
-            height: raw.height,
-            rgba,
-        })
-    }
-
-    async fn load_first_available_raw_texture<I, S>(
-        &mut self,
-        archive_system: &mut ArchiveFileSystem,
-        candidates: I,
-    ) -> Result<String>
-    where
-        I: IntoIterator<Item = S>,
-        S: AsRef<str>,
-    {
-        for candidate in candidates {
-            let candidate = candidate.as_ref();
-            self.prime_raw_texture(archive_system, candidate).await?;
-            if self.get_raw_texture(candidate).is_some()
-                && !self.is_known_missing_texture(candidate)
-            {
-                return Ok(candidate.to_string());
-            }
-        }
-
-        Err(anyhow!(
-            "Failed to load required water texture assets from BIG archives"
-        ))
-    }
-
-    fn water_normal_map_candidates() -> Vec<String> {
-        let mut candidates = vec!["Noise0000.tga".to_string()];
-        for i in 0..32 {
-            candidates.push(format!("caustS{:02}.tga", i));
-        }
-        for i in 0..32 {
-            candidates.push(format!("caust{:02}.tga", i));
-        }
-        candidates
-    }
-
-    fn water_caustics_candidates() -> Vec<String> {
-        let mut candidates = Vec::with_capacity(64);
-        for i in 0..32 {
-            candidates.push(format!("caust{:02}.tga", i));
-        }
-        for i in 0..32 {
-            candidates.push(format!("caustS{:02}.tga", i));
-        }
-        candidates
     }
 
     /// Create GPU texture from raw data
@@ -1205,58 +1057,6 @@ impl TextureManager {
             dds_compression: None,
             dds_levels: Vec::new(),
         })
-    }
-
-    /// List available textures in archives
-    pub fn list_available_textures(&self, archive_system: &ArchiveFileSystem) -> Vec<String> {
-        let mut textures = Vec::new();
-        let all_files = archive_system.list_all_files();
-
-        for file in all_files {
-            let file_lower = file.to_lowercase();
-            if file_lower.ends_with(".tga")
-                || file_lower.ends_with(".dds")
-                || file_lower.ends_with(".bmp")
-                || file_lower.ends_with(".jpg")
-                || file_lower.ends_with(".jpeg")
-                || file_lower.ends_with(".png")
-            {
-                textures.push(file);
-            }
-        }
-
-        textures.sort();
-        textures
-    }
-
-    /// Load caustic animation textures for water effects
-    pub async fn load_caustic_textures(
-        &mut self,
-        archive_system: &mut ArchiveFileSystem,
-        device: &wgpu::Device,
-        queue: &wgpu::Queue,
-    ) -> Result<Vec<String>> {
-        info!("Loading caustic animation textures for water effects");
-
-        let mut caustic_names = Vec::new();
-        let mut all_names: Vec<String> = Vec::with_capacity(64);
-
-        for i in 0..32 {
-            all_names.push(format!("caust{:02}.tga", i));
-            all_names.push(format!("caustS{:02}.tga", i));
-        }
-
-        for caustic_name in all_names {
-            self.load_texture(archive_system, device, queue, &caustic_name)
-                .await?;
-
-            if !self.is_known_missing_texture(&caustic_name) {
-                caustic_names.push(caustic_name);
-            }
-        }
-
-        info!("Loaded {} caustic animation frames", caustic_names.len());
-        Ok(caustic_names)
     }
 
     /// Clear texture cache

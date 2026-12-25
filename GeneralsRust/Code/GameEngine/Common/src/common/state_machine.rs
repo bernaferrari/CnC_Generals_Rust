@@ -14,7 +14,6 @@ pub const MACHINE_DONE_STATE_ID: StateId = 999_998;
 pub const INVALID_STATE_ID: StateId = 999_999;
 pub const EXIT_MACHINE_WITH_SUCCESS: StateId = 9_998;
 pub const EXIT_MACHINE_WITH_FAILURE: StateId = 9_999;
-pub const STATE_SLEEP_FOREVER_FRAMES: u32 = 0x3fff_ffff;
 const MAX_STATE_TRANSITIONS: u32 = 20;
 
 /// C++ `StateReturnType`. Positive values are sleep-frame counts.
@@ -27,28 +26,15 @@ pub enum StateReturnType {
 }
 
 impl StateReturnType {
-    pub fn continue_state() -> Self {
-        Self::Continue
-    }
 
     pub fn sleep(frames: u32) -> Self {
         Self::Sleep(frames.max(1))
-    }
-
-    pub fn sleep_forever() -> Self {
-        Self::Sleep(STATE_SLEEP_FOREVER_FRAMES)
     }
 
     pub fn is_sleep(self) -> bool {
         matches!(self, Self::Sleep(_))
     }
 
-    pub fn sleep_frames(self) -> u32 {
-        match self {
-            Self::Sleep(n) => n,
-            _ => 0,
-        }
-    }
 }
 
 /// C++ `StateExitType`.
@@ -235,10 +221,6 @@ impl StateMachine {
         self.locked
     }
 
-    pub fn set_owner_id(&mut self, owner_id: u32) {
-        self.owner_id = owner_id;
-    }
-
     pub fn get_owner_id(&self) -> u32 {
         self.owner_id
     }
@@ -351,12 +333,6 @@ impl StateMachine {
         } else {
             self.friend_check_for_transitions(enter_status)
         }
-    }
-
-    /// C++ `StateMachine::updateStateMachine` driven with an explicit live logic frame.
-    pub fn update_state_machine_at(&mut self, current_frame: u32) -> StateReturnType {
-        self.current_frame = current_frame;
-        self.update_state_machine()
     }
 
     /// C++ `StateMachine::updateStateMachine`.
@@ -541,22 +517,6 @@ impl StateMachine {
 
     pub fn get_current_state_id(&self) -> StateId {
         self.current_state_id
-    }
-
-    pub fn internal_get_state(&mut self, id: StateId) -> Option<StateId> {
-        if self.states.contains_key(&id) {
-            Some(id)
-        } else {
-            None
-        }
-    }
-
-    pub fn set_sleep_till(&mut self, frame: u32) {
-        self.sleep_till = frame;
-    }
-
-    pub fn get_sleep_till(&self) -> u32 {
-        self.sleep_till
     }
 
     pub fn is_sleeping(&self, current_frame: u32) -> bool {

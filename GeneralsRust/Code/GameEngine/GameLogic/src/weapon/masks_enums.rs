@@ -4,28 +4,7 @@ use crate::common::Coord3D;
 
 pub use generals_sim::weapon::WeaponDamageStatus as ObjectStatusTypes;
 
-pub use generals_sim::weapon::{
-    Coord2D,
-    WEAPON_AFFECTS_MASK_NAMES,
-    WEAPON_BONUS_CONDITION_COUNT,
-    WEAPON_BONUS_FIELD_COUNT,
-    WEAPON_BONUS_FIELD_NAMES,
-    WEAPON_BONUS_NAMES,
-    WEAPON_COLLIDE_MASK_NAMES,
-    WEAPON_PREFIRE_COUNT,
-    WEAPON_PREFIRE_NAMES,
-    WEAPON_RELOAD_NAMES,
-    WeaponAffectsMask,
-    WeaponAntiMask,
-    WeaponBonus,
-    WeaponBonusConditionFlags,
-    WeaponBonusConditionType,
-    WeaponBonusField,
-    WeaponBonusSet,
-    WeaponCollideMask,
-    WeaponPrefireType,
-    WeaponReloadType,
-};
+pub use generals_sim::weapon::{Coord2D, WEAPON_AFFECTS_MASK_NAMES, WEAPON_BONUS_CONDITION_COUNT, WEAPON_BONUS_NAMES, WEAPON_COLLIDE_MASK_NAMES, WeaponAffectsMask, WeaponAntiMask, WeaponBonus, WeaponBonusConditionFlags, WeaponBonusConditionType, WeaponBonusField, WeaponBonusSet, WeaponCollideMask, WeaponPrefireType, WeaponReloadType};
 
 /// Historic weapon damage tracking
 #[derive(Debug, Clone)]
@@ -56,20 +35,6 @@ pub enum VeterancyLevel {
 
 pub use generals_sim::error::WeaponError;
 pub use generals_sim::weapon::WeaponFireStatus as WeaponStatus;
-
-/// Fire mode for different weapon types
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub enum FireMode {
-    /// Projectile weapon (creates physical projectile object)
-    Projectile { speed: f32, lifetime: f32 },
-    /// Instant impact weapon (no travel time)
-    InstantImpact { splash_radius: f32 },
-    /// Continuous beam weapon (sustained damage over time)
-    ContinuousBeam {
-        duration: f32,
-        damage_per_frame: f32,
-    },
-}
 
 /// Object type for scatter calculations
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

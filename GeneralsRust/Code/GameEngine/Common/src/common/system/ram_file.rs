@@ -135,18 +135,6 @@ impl RAMFile {
         }
     }
 
-    /// Copy data to another file
-    pub fn copy_data_to_file<F: File>(&self, local_file: &mut F) -> bool {
-        if let Some(ref data) = self.data {
-            match local_file.write(data) {
-                Ok(written) => written == data.len(),
-                Err(_) => false,
-            }
-        } else {
-            false
-        }
-    }
-
     /// Read entire file and close, transferring ownership of data to caller.
     ///
     /// This avoids copying the data buffer. After this call, the RAMFile

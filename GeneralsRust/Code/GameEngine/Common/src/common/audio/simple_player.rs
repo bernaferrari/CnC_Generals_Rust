@@ -160,9 +160,7 @@ pub struct SimplePlayer {
 // Constants for HRESULT values (simplified)
 const S_OK: HResult = 0;
 const E_FAIL: HResult = -1;
-const E_OUTOFMEMORY: HResult = -2;
 const E_INVALIDARG: HResult = -3;
-const E_UNEXPECTED: HResult = -4;
 
 impl SimplePlayer {
     /// Create a new SimplePlayer instance
@@ -278,11 +276,6 @@ impl SimplePlayer {
     /// Get current playback status
     pub fn get_status(&self) -> PlayerStatus {
         *self.status.lock()
-    }
-
-    /// Get last error
-    pub fn get_last_error(&self) -> HResult {
-        *self.last_error.lock()
     }
 
     /// Start the playback thread
@@ -402,11 +395,6 @@ impl SimplePlayer {
         }
     }
 
-    /// Get the number of buffers currently being processed
-    pub fn get_buffers_outstanding(&self) -> usize {
-        self.buffers_outstanding.load(Ordering::Relaxed)
-    }
-
     /// Check if the player is currently playing
     pub fn is_playing(&self) -> bool {
         matches!(self.get_status(), PlayerStatus::Playing)
@@ -459,27 +447,6 @@ impl Drop for SimplePlayer {
 }
 
 // Utility functions to match the original C++ interface
-
-/// Create a new simple player instance
-pub fn create_simple_player() -> Result<SimplePlayer, HResult> {
-    SimplePlayer::new()
-}
-
-/// Play an audio file with a simple interface
-pub fn play_audio_file(
-    file_path: &str,
-    duration_seconds: u32,
-    completion_callback: Option<Box<dyn Fn(HResult) + Send + Sync>>,
-) -> Result<SimplePlayer, HResult> {
-    let mut player = SimplePlayer::new()?;
-    let result = player.play(file_path, duration_seconds, completion_callback);
-
-    if result == S_OK {
-        Ok(player)
-    } else {
-        Err(result)
-    }
-}
 
 #[cfg(test)]
 mod tests {

@@ -17,7 +17,6 @@ use std::sync::Arc;
 
 pub const BODYDAMAGETYPE_COUNT: usize = 5;
 pub const MAX_BRIDGE_BODY_FX: usize = 3;
-const BODY_PRISTINE_INDEX: usize = 0;
 const BODY_DAMAGED_INDEX: usize = 1;
 const CPP_TERRAIN_BRIDGE_FIELDS: &[&str] = &[
     "BridgeScale",
@@ -197,38 +196,6 @@ fn parse_repaired_to_sound_field(
     tokens: &[&str],
 ) -> Result<(), INIError> {
     ctx.bridge.parse_repaired_to_sound_tokens(tokens)
-}
-
-fn parse_transition_to_ocl(
-    _: &mut INI,
-    road: &mut TerrainRoadType,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    road.parse_bridge_effect_tokens(tokens, false)
-}
-
-fn parse_transition_to_fx(
-    _: &mut INI,
-    road: &mut TerrainRoadType,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    road.parse_bridge_effect_tokens(tokens, true)
-}
-
-fn parse_damage_to_sound(
-    _: &mut INI,
-    road: &mut TerrainRoadType,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    road.parse_damage_to_sound_tokens(tokens)
-}
-
-fn parse_repaired_to_sound(
-    _: &mut INI,
-    road: &mut TerrainRoadType,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    road.parse_repaired_to_sound_tokens(tokens)
 }
 
 const BRIDGE_PARSE_TABLE: &[FieldParse<BridgeParseContext>] = &[
@@ -414,10 +381,6 @@ fn parse_rgb_color_field(field_name: &str, value: &str) -> Result<(), String> {
     Ok(())
 }
 
-fn parse_cpp_bridge_field_for_table(value: &str) -> Result<Box<dyn std::any::Any>, String> {
-    Ok(Box::new(AsciiString::from(value)) as Box<dyn std::any::Any>)
-}
-
 /// Bridge connection points
 #[derive(Debug, Clone)]
 pub struct BridgeConnectionPoint {
@@ -599,50 +562,6 @@ impl TerrainRoadType {
             damage_to_sound_string: empty_ascii_array(),
             repair_to_sound_string: empty_ascii_array(),
         }
-    }
-
-    /// Get the bridge field parse table
-    pub fn get_bridge_field_parse(
-        &self,
-    ) -> Vec<(
-        &'static str,
-        fn(&str) -> Result<Box<dyn std::any::Any>, String>,
-    )> {
-        CPP_TERRAIN_BRIDGE_FIELDS
-            .iter()
-            .map(|field| {
-                (
-                    *field,
-                    parse_cpp_bridge_field_for_table
-                        as fn(&str) -> Result<Box<dyn std::any::Any>, String>,
-                )
-            })
-            .collect()
-    }
-
-    /// Get the road field parse table
-    pub fn get_road_field_parse(
-        &self,
-    ) -> Vec<(
-        &'static str,
-        fn(&str) -> Result<Box<dyn std::any::Any>, String>,
-    )> {
-        // Roads share most properties with bridges but have some differences
-        self.get_bridge_field_parse()
-    }
-
-    pub fn get_bridge_effect_field_parse(
-        &self,
-    ) -> Vec<(
-        &'static str,
-        fn(&mut INI, &mut TerrainRoadType, &[&str]) -> Result<(), INIError>,
-    )> {
-        vec![
-            ("TransitionToOCL", parse_transition_to_ocl),
-            ("TransitionToFX", parse_transition_to_fx),
-            ("DamagedToSound", parse_damage_to_sound),
-            ("RepairedToSound", parse_repaired_to_sound),
-        ]
     }
 
     pub fn parse_bridge_effect_tokens(
@@ -1161,11 +1080,6 @@ impl TerrainRoads {
         self.road_types.insert(name, road_type);
     }
 
-    /// Get all road/bridge names
-    pub fn get_road_names(&self) -> Vec<&String> {
-        self.road_types.keys().collect()
-    }
-
     /// Get all bridges
     pub fn get_bridges(&self) -> Vec<&TerrainRoadType> {
         self.road_types
@@ -1180,11 +1094,6 @@ impl TerrainRoads {
             .values()
             .filter(|road| !road.is_bridge)
             .collect()
-    }
-
-    /// Remove a road/bridge
-    pub fn remove_road_type(&mut self, name: &AsciiString) -> bool {
-        self.road_types.remove(name.as_str()).is_some()
     }
 
     /// Clear all road types
@@ -1400,17 +1309,6 @@ impl IniTerrainBridge {
         Ok(bridge)
     }
 
-    /// Register a terrain bridge
-    pub fn register_terrain_bridge(bridge: TerrainRoadType) -> TerrainBridgeResult<()> {
-        if !bridge.is_bridge {
-            return Err(TerrainBridgeError::ConflictingType);
-        }
-
-        let terrain_roads = initialize_terrain_roads();
-        terrain_roads.write().register_road_type(bridge);
-        Ok(())
-    }
-
     /// Find a terrain bridge by name
     pub fn find_terrain_bridge_by_name(name: &AsciiString) -> Option<TerrainRoadType> {
         get_terrain_roads()
@@ -1422,12 +1320,6 @@ impl IniTerrainBridge {
         !name.is_empty() && name.len() < 128 // Reasonable length limit
     }
 
-    /// Check if a name conflicts with existing roads
-    pub fn check_name_conflict(name: &AsciiString) -> bool {
-        get_terrain_roads()
-            .map(|terrain_roads| terrain_roads.read().find_road(name).is_some())
-            .unwrap_or(false)
-    }
 }
 
 #[cfg(test)]

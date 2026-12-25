@@ -243,11 +243,6 @@ pub mod rally_point {
 }
 
 pub mod production_update {
-    #[derive(Debug, Clone, Default)]
-    pub struct ProductionUpdateData {
-        pub max_queue_size: usize,
-        pub production_modifier: f32,
-    }
 
     #[derive(Debug, Default)]
     pub struct ProductionUpdate;
@@ -290,16 +285,6 @@ pub mod production_update_complete {
 
         pub fn owner_id(&self) -> ObjectID {
             self.owner_id
-        }
-
-        pub(crate) fn queue_upgrade_owned(
-            &mut self,
-            _name: String,
-            _cost: i32,
-            _frames: u32,
-            _player_id: ObjectID,
-        ) -> Result<(), String> {
-            Ok(())
         }
 
         pub(crate) fn update_upgrade_owned(
@@ -671,16 +656,13 @@ pub(crate) mod upgrade_completion {
 }
 
 // Re-export main types
-pub use construction::{
-    ConstructionInterruption, ConstructionManager, ConstructionProgress, ConstructionState,
-    DozerConstructionTask, FoundationValidator,
-};
+pub use construction::{ConstructionManager, ConstructionProgress, ConstructionState, DozerConstructionTask, FoundationValidator};
 pub use dock_update::{
     DockUpdate, DockUpdateData, RepairDockUpdate, RepairDockUpdateData, RepairDockUpdateModule,
     SupplyCenterDockUpdate, SupplyCenterDockUpdateData, SupplyCenterDockUpdateModule,
 };
 pub use prerequisite_checker::{CanMakeType, PlayerBuildState, Prerequisite, PrerequisiteChecker};
-pub use production_update::{ProductionUpdate, ProductionUpdateData};
+pub use production_update::ProductionUpdate;
 pub use production_update_complete::{
     ProductionUpdateComplete, ProductionUpdateModuleData, QuantityModifier,
 };

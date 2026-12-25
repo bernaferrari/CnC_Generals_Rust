@@ -79,21 +79,6 @@ impl Default for Difficulty {
     }
 }
 
-/// Map size preference
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-pub enum MapSize {
-    Small,
-    Medium,
-    Large,
-    Huge,
-}
-
-impl Default for MapSize {
-    fn default() -> Self {
-        MapSize::Medium
-    }
-}
-
 /// Starting resources setting
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum StartingResources {
@@ -430,28 +415,12 @@ impl QuickmatchPreferences {
         self.prefs.get_int_or("MaxDisconnects", 0)
     }
 
-    pub fn set_max_points(&mut self, val: i32) {
-        self.prefs.set_int("MaxPoints", val);
-    }
-
     pub fn get_max_points(&self) -> i32 {
         self.prefs.get_int_or("MaxPoints", 1000)
     }
 
-    pub fn set_min_points(&mut self, val: i32) {
-        self.prefs.set_int("MinPoints", val);
-    }
-
     pub fn get_min_points(&self) -> i32 {
         self.prefs.get_int_or("MinPoints", 0)
-    }
-
-    pub fn set_wait_time(&mut self, val: i32) {
-        self.prefs.set_int("WaitTime", val);
-    }
-
-    pub fn get_wait_time(&self) -> i32 {
-        self.prefs.get_int_or("WaitTime", 0)
     }
 
     pub fn set_num_players(&mut self, val: i32) {
@@ -542,18 +511,6 @@ impl CustomMatchPreferences {
 
     pub fn set_preferred_color(&mut self, val: i32) {
         self.prefs.set_int("Color", val);
-    }
-
-    pub fn get_chat_size_slider(&self) -> i32 {
-        let mut ret = self.prefs.get_int_or("ChatSlider", 45);
-        if ret < 0 || ret > 100 {
-            ret = 45;
-        }
-        ret
-    }
-
-    pub fn set_chat_size_slider(&mut self, val: i32) {
-        self.prefs.set_int("ChatSlider", val);
     }
 
     pub fn get_preferred_faction(&self) -> i32 {
@@ -898,10 +855,6 @@ impl GameSpyMiscPreferences {
             .get_string("CachedStats")
             .cloned()
             .unwrap_or_default()
-    }
-
-    pub fn set_cached_stats(&mut self, value: String) {
-        self.prefs.set_string("CachedStats", value);
     }
 
     pub fn get_quick_match_res_locked(&self) -> bool {

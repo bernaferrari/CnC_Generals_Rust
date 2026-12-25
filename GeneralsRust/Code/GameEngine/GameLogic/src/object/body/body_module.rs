@@ -574,10 +574,6 @@ pub fn is_condition_worse(a: BodyDamageType, b: BodyDamageType) -> bool {
     a > b
 }
 
-pub fn is_condition_better(a: BodyDamageType, b: BodyDamageType) -> bool {
-    a < b
-}
-
 /// Check if damage type is subdual
 pub fn is_subdual_damage(_damage_type: DamageType) -> bool {
     crate::damage::is_subdual_damage(_damage_type)

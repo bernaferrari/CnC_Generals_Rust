@@ -5,17 +5,6 @@ use crate::object::special_power_template::SpecialPowerTemplate;
 use crate::object::special_power_types::SpecialPowerType;
 
 impl TheActionManager {
-    pub fn can_do_special_power_at_location(
-        _obj: &Object,
-        _loc: &crate::common::Coord3D,
-        _command_source: CommandSourceType,
-        _sp_template: &SpecialPowerTemplate,
-        _object_in_way: Option<&Object>,
-        _command_options: u32,
-        _check_source_requirements: bool,
-    ) -> bool {
-        false
-    }
 
     pub fn can_do_special_power_at_location_for_player(
         _power_type: SpecialPowerType,

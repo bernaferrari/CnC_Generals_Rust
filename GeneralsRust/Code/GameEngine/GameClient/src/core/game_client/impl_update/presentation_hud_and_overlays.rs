@@ -26,29 +26,8 @@ impl GameClient {
         }
     }
 
-    /// Whether letterbox bars should be drawn (enabled or still fading out).
-    pub fn letterbox_overlay_visible(&self) -> bool {
-        self.letterbox_overlay_fade() > 0.0
-    }
-
     pub fn letterbox_overlay_enabled(&self) -> bool {
         self.script_display.fx().letterbox_enabled()
-    }
-
-    /// C++ W3DDisplay::draw movie blit + copyright + letterbox on the live present path.
-    pub fn queue_host_display_overlays(&mut self, width: f32, height: f32) {
-        let fade = self.letterbox_overlay_fade();
-        let enabled = self.letterbox_overlay_enabled();
-        let (display, renderer) = self.split_script_display_and_ui_renderer();
-        if let Some(renderer) = renderer {
-            display.fx_mut().present_host_overlays(
-                renderer,
-                width.max(1.0) as u32,
-                height.max(1.0) as u32,
-                fade,
-                enabled,
-            );
-        }
     }
 
     /// Apply presentation military caption residual to InGameUI subsystem.
@@ -464,19 +443,6 @@ impl GameClient {
             .read()
             .map(|data| data.adjust_font_size(parsed))
             .unwrap_or(parsed)
-    }
-
-    /// Live cinematic caption (text, optional font, remaining rendered frames).
-    pub fn cinematic_overlay(&self) -> Option<(&str, Option<&str>, u32)> {
-        let text = self.last_applied_cinematic_text.as_deref()?;
-        if self.cinematic_overlay_frames == 0 {
-            return None;
-        }
-        Some((
-            text,
-            self.cinematic_overlay_font.as_deref(),
-            self.cinematic_overlay_frames,
-        ))
     }
 
     /// C++ `m_cinematicTextFrames--` once per rendered frame.

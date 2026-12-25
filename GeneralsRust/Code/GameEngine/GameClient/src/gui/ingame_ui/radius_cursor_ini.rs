@@ -1,44 +1,6 @@
 // C++ InGameUI::s_fieldParseTable *RadiusCursor keys (InGameUI.cpp:820-853).
 // Included by ingame_ui/mod.rs.
 
-impl RadiusCursorType {
-    /// INI token for this cursor's RadiusDecalTemplate block.
-    pub fn ini_token(self) -> Option<&'static str> {
-        Some(match self {
-            Self::None | Self::Count => return None,
-            Self::AttackDamageArea => "AttackDamageAreaRadiusCursor",
-            Self::AttackScatterArea => "AttackScatterAreaRadiusCursor",
-            Self::AttackContinueArea => "AttackContinueAreaRadiusCursor",
-            Self::FriendlySpecialPower => "FriendlySpecialPowerRadiusCursor",
-            Self::OffensiveSpecialPower => "OffensiveSpecialPowerRadiusCursor",
-            Self::SuperweaponScatterArea => "SuperweaponScatterAreaRadiusCursor",
-            Self::GuardArea => "GuardAreaRadiusCursor",
-            Self::EmergencyRepair => "EmergencyRepairRadiusCursor",
-            Self::ParticleCannon => "ParticleCannonRadiusCursor",
-            Self::A10Strike => "A10StrikeRadiusCursor",
-            Self::CarpetBomb => "CarpetBombRadiusCursor",
-            Self::DaisyCutter => "DaisyCutterRadiusCursor",
-            Self::Paradrop => "ParadropRadiusCursor",
-            Self::SpySatellite => "SpySatelliteRadiusCursor",
-            Self::SpectreGunship => "SpectreGunshipRadiusCursor",
-            Self::HelixNapalmBomb => "HelixNapalmBombRadiusCursor",
-            Self::NuclearMissile => "NuclearMissileRadiusCursor",
-            Self::EmpPulse => "EMPPulseRadiusCursor",
-            Self::ArtilleryBarrage => "ArtilleryRadiusCursor",
-            Self::Frenzy => "FrenzyRadiusCursor",
-            Self::NapalmStrike => "NapalmStrikeRadiusCursor",
-            Self::ClusterMines => "ClusterMinesRadiusCursor",
-            Self::ScudStorm => "ScudStormRadiusCursor",
-            Self::AnthraxBomb => "AnthraxBombRadiusCursor",
-            Self::Ambush => "AmbushRadiusCursor",
-            Self::Radar => "RadarRadiusCursor",
-            Self::SpyDrone => "SpyDroneRadiusCursor",
-            Self::ClearMines => "ClearMinesRadiusCursor",
-            Self::Ambulance => "AmbulanceRadiusCursor",
-        })
-    }
-}
-
 impl InGameUI {
     /// Authored InGameUI.ini textures (C++ m_radiusCursors[RADIUSCURSOR_*]).
     /// Distinct from the generic SCCAttackDamageArea fallback.

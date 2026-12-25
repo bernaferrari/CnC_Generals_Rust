@@ -33,19 +33,9 @@ impl CollisionSystem {
         self.aaboxes.insert(id, aabox);
     }
 
-    /// Add an OBBox to the system
-    pub fn add_obbox(&mut self, id: String, obbox: OBBoxClass) {
-        self.obboxes.insert(id, obbox);
-    }
-
     /// Add a sphere to the system
     pub fn add_sphere(&mut self, id: String, sphere: SphereClass) {
         self.spheres.insert(id, sphere);
-    }
-
-    /// Add a plane to the system
-    pub fn add_plane(&mut self, id: String, plane: PlaneClass) {
-        self.planes.insert(id, plane);
     }
 
     /// Remove a collision object by ID
@@ -171,36 +161,6 @@ impl CollisionSystem {
         false // No intersection or unsupported types
     }
 
-    /// Get all objects within a frustum
-    pub fn frustum_cull(&self, frustum_planes: &[PlaneClass]) -> Vec<String> {
-        let mut visible_objects = Vec::new();
-
-        // Test AABoxes
-        for (id, aabox) in &self.aaboxes {
-            if test_frustum_culling(frustum_planes, aabox) {
-                visible_objects.push(id.clone());
-            }
-        }
-
-        // Test OBBoxes (convert to AABox for culling)
-        for (id, obbox) in &self.obboxes {
-            let aabox = obbox.bounding_aabox();
-            if test_frustum_culling(frustum_planes, &aabox) {
-                visible_objects.push(id.clone());
-            }
-        }
-
-        // Test spheres (convert to AABox for culling)
-        for (id, sphere) in &self.spheres {
-            let aabox = sphere.bounding_aabox();
-            if test_frustum_culling(frustum_planes, &aabox) {
-                visible_objects.push(id.clone());
-            }
-        }
-
-        visible_objects
-    }
-
     /// Get statistics about the collision system
     pub fn get_stats(&self) -> CollisionStats {
         CollisionStats {
@@ -249,40 +209,6 @@ impl CollisionMath {
         query.test_aabox(aabox)
     }
 
-    /// Test ray intersection with OBBox
-    pub fn ray_obbox_test(
-        ray_origin: Vec3,
-        ray_dir: Vec3,
-        obbox: &OBBoxClass,
-    ) -> Option<CollisionResult> {
-        let query = RayCollisionQuery::new(ray_origin, ray_dir, f32::INFINITY);
-        query.test_obbox(obbox)
-    }
-
-    /// Test ray intersection with Sphere
-    pub fn ray_sphere_test(
-        ray_origin: Vec3,
-        ray_dir: Vec3,
-        sphere: &SphereClass,
-    ) -> Option<CollisionResult> {
-        let query = RayCollisionQuery::new(ray_origin, ray_dir, f32::INFINITY);
-        query.test_sphere(sphere)
-    }
-
-    /// Test point in AABox
-    pub fn point_in_aabox(point: Vec3, aabox: &AABoxClass) -> bool {
-        aabox.contains_point(&point)
-    }
-
-    /// Test point in OBBox
-    pub fn point_in_obbox(point: Vec3, obbox: &OBBoxClass) -> bool {
-        obbox.contains_point(point)
-    }
-
-    /// Test point in sphere
-    pub fn point_in_sphere(point: Vec3, sphere: &SphereClass) -> bool {
-        sphere.contains_point(point)
-    }
 }
 
 #[cfg(test)]

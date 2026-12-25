@@ -67,7 +67,6 @@ pub(super) fn live_audio_file_cache() -> Arc<AudioFileCache> {
         .expect("live_audio_file_cache type")
 }
 
-
 /// C++ `AudioFileCache::openFile` stereo-positional reject (MilesAudioManager.cpp:3147-3152).
 pub(super) fn wav_channel_count(data: &[u8]) -> Option<u16> {
     if data.len() < 24 || &data[0..4] != b"RIFF" {

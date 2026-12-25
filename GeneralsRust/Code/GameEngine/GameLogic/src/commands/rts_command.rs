@@ -51,8 +51,6 @@ pub struct ModifierKeys {
 
 impl ModifierKeys {
     pub fn new() -> Self { Self::default() }
-    pub fn with_ctrl(mut self, pressed: bool) -> Self { self.ctrl = pressed; self }
-    pub fn with_shift(mut self, pressed: bool) -> Self { self.shift = pressed; self }
     pub fn has_any(&self) -> bool { self.ctrl || self.shift || self.alt }
 }
 
@@ -103,48 +101,6 @@ impl RtsCommand {
         }
     }
     pub fn get_command_type(&self) -> CommandType { self.base_command.get_type() }
-    pub fn get_category(&self) -> RtsCommandCategory { self.category }
-    pub fn get_affected_objects(&self) -> Vec<ObjectID> { Vec::new() }
-    pub fn set_resource_cost(&mut self, cost: ResourceCost) { self.resource_cost = Some(cost); }
-    pub fn set_estimated_duration(&mut self, frames: UnsignedInt) { self.estimated_duration = Some(frames); }
-}
-
-pub struct RtsCommandFactory {
-    default_context: RtsCommandContext,
-}
-
-impl RtsCommandFactory {
-    pub fn new() -> Self {
-        Self {
-            default_context: RtsCommandContext {
-                current_frame: 0,
-                player_id: 0,
-                selected_objects: Vec::new(),
-                cursor_mode: CursorMode::Normal,
-                modifier_keys: ModifierKeys::new(),
-                waypoint_mode: false,
-                rally_point: None,
-                formation_settings: FormationSettings::default(),
-            },
-        }
-    }
-    pub fn update_context(&mut self, context: RtsCommandContext) { self.default_context = context; }
-    pub fn create_move_command(&self, _position: Coord3D, _objects: Option<Vec<ObjectID>>) -> RtsCommand {
-        RtsCommand::new(Command::new(CommandType::DoMoveTo), RtsCommandCategory::Movement, self.default_context.clone())
-    }
-    pub fn create_attack_command(&self, _target: ObjectID, _attackers: Option<Vec<ObjectID>>) -> RtsCommand {
-        RtsCommand::new(Command::new(CommandType::DoAttackObject), RtsCommandCategory::Combat, self.default_context.clone())
-    }
-    pub fn create_build_command(&self, _builder: ObjectID, _building_type: AsciiString, _position: Coord3D) -> RtsCommand {
-        RtsCommand::new(Command::new(CommandType::DozerConstruct), RtsCommandCategory::Construction, self.default_context.clone())
-    }
-    pub fn create_stop_command(&self, _objects: Option<Vec<ObjectID>>) -> RtsCommand {
-        RtsCommand::new(Command::new(CommandType::DoStop), RtsCommandCategory::Movement, self.default_context.clone())
-    }
-}
-
-impl Default for RtsCommandFactory {
-    fn default() -> Self { Self::new() }
 }
 
 #[derive(Debug, Clone)]
@@ -156,24 +112,3 @@ pub struct PlayerResources {
     pub command_points_used: Int,
 }
 
-#[derive(Debug, Clone)]
-pub struct ObjectCapabilities {
-    pub can_move: bool,
-    pub can_attack: bool,
-    pub can_build: bool,
-    pub can_produce: bool,
-    pub can_repair: bool,
-    pub is_alive: bool,
-    pub is_controllable: bool,
-}
-
-#[derive(Default)]
-pub struct RtsCommandValidator;
-
-impl RtsCommandValidator {
-    pub fn new() -> Self { Self }
-    pub fn validate_rts_command(&self, _command: &RtsCommand) -> CommandValidation { CommandValidation::Valid }
-    pub fn update_object_owner(&mut self, _object_id: ObjectID, _owner: Int) {}
-    pub fn update_player_resources(&mut self, _player_id: Int, _resources: PlayerResources) {}
-    pub fn update_object_capabilities(&mut self, _object_id: ObjectID, _capabilities: ObjectCapabilities) {}
-}

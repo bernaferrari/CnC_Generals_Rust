@@ -16,7 +16,6 @@ use game_engine::common::thing::module::{Module, ModuleData, NameKeyType};
 
 pub use generals_sim::object::upgrade_module_data::ArmorUpgradeModuleData;
 
-
 /// Armor upgrade module
 /// Matches C++ ArmorUpgrade
 pub struct ArmorUpgrade {

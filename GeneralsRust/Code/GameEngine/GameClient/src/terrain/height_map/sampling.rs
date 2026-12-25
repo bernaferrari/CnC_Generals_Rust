@@ -270,15 +270,6 @@ impl HeightMap {
         hm_x >= 0.0 && hm_y >= 0.0 && hm_x < self.width as f32 && hm_y < self.height as f32
     }
 
-    pub fn get_display_height(&self, x: i32, y: i32) -> u8 {
-        let ndx = (x + self.draw_origin_x) + (self.width as i32) * (y + self.draw_origin_y);
-        if ndx >= 0 && (ndx as usize) < self.heights.len() {
-            (self.heights[ndx as usize] * (K_MAX_HEIGHT as f32)).round() as u8
-        } else {
-            0
-        }
-    }
-
     /// C++ `getClipHeight` — clamp indices then read the 8-bit sample.
     pub fn get_raw_height(&self, x_index: i32, y_index: i32) -> u8 {
         if self.width == 0 || self.height == 0 || self.heights.is_empty() {

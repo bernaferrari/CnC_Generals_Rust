@@ -864,26 +864,6 @@ impl crate::core::subsystems::InGameUISubsystem {
             CursorType::ParticleUplinkCannon => "PARTICLE_UPLINK_CANNON",
         }
     }
-    pub fn select_area(&mut self, upper_left: ICoord2D, lower_right: ICoord2D) {
-        self.record_selection(upper_left, lower_right);
-    }
-    pub fn issue_move_command(&mut self, position: Coord3D, queue: bool) {
-        self.record_command(crate::core::subsystems::CommandLogEntry::Move {
-            position,
-            queued: queue,
-        });
-    }
-    pub fn issue_force_attack_ground(&mut self, position: Coord3D) {
-        self.record_command(
-            crate::core::subsystems::CommandLogEntry::ForceAttackGround { position },
-        );
-    }
-    pub fn issue_attack_command(&mut self, target: u32, queue: bool) {
-        self.record_command(crate::core::subsystems::CommandLogEntry::Attack {
-            target_id: target,
-            queued: queue,
-        });
-    }
     pub fn issue_stop_command(&mut self) {
         self.record_command(crate::core::subsystems::CommandLogEntry::Stop);
     }
@@ -961,9 +941,6 @@ impl crate::core::subsystems::InGameUISubsystem {
             self.status.scroll_amount_y = y;
         };
     }
-    pub fn get_scroll_amount(&self) -> (f32, f32) {
-        (self.status.scroll_amount_x, self.status.scroll_amount_y)
-    }
     pub fn set_client_quiet(&mut self, quiet: bool) {
         self.status.client_quiet = quiet;
     }
@@ -984,9 +961,6 @@ impl crate::core::subsystems::InGameUISubsystem {
     }
     pub fn set_cursor_by_name(&mut self, cursor: &str) {
         self.set_cursor(Self::cursor_from_name(cursor));
-    }
-    pub fn get_cursor_name(&self) -> &'static str {
-        Self::cursor_name(self.status.cursor)
     }
     pub fn set_radius_cursor_active(&mut self) {
         self.set_radius_cursor_active_state(None);
@@ -1122,11 +1096,6 @@ impl crate::core::subsystems::InGameUISubsystem {
         );
         self.push_military_subtitle(label, duration_ms, frame, manager);
     }
-    pub fn toggle_attack_move_to_mode(&mut self) -> bool {
-        let enabled = !self.is_in_attack_move_to_mode();
-        self.set_attack_move_to_mode(enabled);
-        enabled
-    }
     pub fn set_mouse_cursor(&mut self, cursor: MouseCursor) {
         self.status.mouse_cursor = cursor;
     }
@@ -1143,9 +1112,6 @@ impl crate::core::subsystems::InGameUISubsystem {
     }
     pub fn get_mouse_mode(&self) -> MouseMode {
         self.status.mouse_mode
-    }
-    pub fn get_mouse_mode_cursor(&self) -> MouseCursor {
-        self.status.mouse_mode_cursor
     }
     pub fn set_moused_over_drawable_id(&mut self, id: u32) {
         self.status.moused_over_drawable_id = id;
@@ -1185,66 +1151,11 @@ impl crate::core::subsystems::InGameUISubsystem {
             self.hints.push(hint);
         };
     }
-    pub fn create_attack_hint(
-        &mut self,
-        start: crate::message_stream::game_message::Coord3D,
-        end: crate::message_stream::game_message::Coord3D,
-        source_id: u32,
-        client_frame: u32,
-    ) {
-        let hint = HintData {
-            hint_type: HintType::Attack,
-            start: glam::Vec3::new(start.x, start.y, start.z),
-            end: glam::Vec3::new(end.x, end.y, end.z),
-            // C++ InGameUI.cpp:2163 — hints stamp TheGameClient->getFrame();
-            // frame 0 would expire before mid-match attacks ever render.
-            creation_frame: client_frame,
-            source_id,
-            lifetime_frames: 41,
-        };
-        {
-            if self.hints.len() >= 256 {
-                if let Some(pos) = self
-                    .hints
-                    .iter()
-                    .position(|h| h.hint_type == HintType::Attack)
-                {
-                    self.hints.remove(pos);
-                }
-            }
-            self.hints.push(hint);
-        };
-    }
-    pub fn begin_area_select_hint(&mut self) {
-        let hint = HintData {
-            hint_type: HintType::AreaSelect,
-            start: glam::Vec3::new(0.0, 0.0, 0.0),
-            end: glam::Vec3::new(0.0, 0.0, 0.0),
-            creation_frame: 0,
-            source_id: 0,
-            lifetime_frames: 300,
-        };
-        self.hints.push(hint);
-    }
-    pub fn end_area_select_hint(&mut self) {
-        {
-            if let Some(pos) = self
-                .hints
-                .iter()
-                .rposition(|h| h.hint_type == HintType::AreaSelect)
-            {
-                self.hints.remove(pos);
-            }
-        };
-    }
     pub fn expire_hints(&mut self, current_frame: u32) {
         {
             self.hints
                 .retain(|h| current_frame < h.creation_frame + h.lifetime_frames)
         };
-    }
-    pub fn clear_hints(&mut self) {
-        self.hints.clear();
     }
     pub fn get_hints(&self) -> &[HintData] {
         &self.hints
@@ -1320,38 +1231,6 @@ pub(crate) fn popup_message_with_host_generation(
         generation,
         effects,
     );
-}
-pub fn popup_message_with_color(
-    identifier: &str,
-    x: i32,
-    y: i32,
-    width: i32,
-    color: u32,
-    pause: bool,
-    pause_music: bool,
-    effects: &mut crate::gui::game_window::WindowEventEffects<'_>,
-) {
-    crate::gui::callbacks::in_game_popup_message::show_receiving_popup_message(
-        identifier,
-        x,
-        y,
-        width,
-        color,
-        pause,
-        pause_music,
-        None,
-        effects,
-    );
-}
-pub fn get_popup_message_data(
-    effects: &mut crate::gui::game_window::WindowEventEffects<'_>,
-) -> Option<PopupMessageData> {
-    crate::gui::callbacks::in_game_popup_message::receiving_popup_message(effects)
-}
-pub fn clear_popup_message_data(
-    effects: &mut crate::gui::game_window::WindowEventEffects<'_>,
-) -> Option<PopupMessageData> {
-    crate::gui::callbacks::in_game_popup_message::clear_receiving_popup_message(effects)
 }
 
 /// Minimal stand-in for classic `TheControlBar` singleton.
@@ -1564,7 +1443,6 @@ mod receiving_control_bar_events_tests {
             assert_eq!(resolver.get_observer_look_at_player_index(), Some(4));
         });
     }
-
 
     #[test]
     fn observer_audio_view_reads_bound_world_pose_while_foreign_active() {

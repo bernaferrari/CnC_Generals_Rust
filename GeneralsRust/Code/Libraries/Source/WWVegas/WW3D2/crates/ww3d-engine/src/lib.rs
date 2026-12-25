@@ -47,17 +47,10 @@ use surface::{
 };
 
 pub use config::{EngineConfig, EngineError, EngineResult};
-pub use engine::{
-    HostGpu, enumerate_adapters, init_headless, init_headless_blocking, init_headless_on,
-    init_with_window, init_with_window_blocking,
-};
+pub use engine::{HostGpu, enumerate_adapters, init_headless, init_headless_blocking, init_headless_on, init_with_window};
 pub use frame_stats::{GpuObjectCounts, RenderFrameStats};
 /// Shared handle for explicit frame-submit ownership.
 pub type FrameSubmitHandle = Arc<Mutex<frame_submit::FrameSubmitState>>;
-
-pub fn new_frame_submit_handle() -> FrameSubmitHandle {
-    Arc::new(Mutex::new(frame_submit::FrameSubmitState::new()))
-}
 
 pub use frame_submit::{
     FrameCommandPhase, FrameSubmitState, OutOfFrameReason, SUBMIT_DEBUG_ENV, frame_is_active,

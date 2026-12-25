@@ -54,7 +54,6 @@ impl Module for MissingOwnerModule {
     }
 }
 
-
 pub(super) fn failed_initialization_module(
     module_name: &str,
     module_data: ModuleDataHandle,
@@ -244,7 +243,6 @@ impl<T: CreateInterface + Send + Sync + 'static> Module for ActiveCreateModule<T
         Some(&self.create)
     }
 }
-
 
 #[derive(Debug)]
 struct NoopCreateModule;

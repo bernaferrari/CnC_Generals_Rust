@@ -36,10 +36,6 @@ impl UnpauseSpecialPowerUpgradeModuleData {
         self.special_power_template.as_ref()
     }
 
-    pub fn set_special_power_template(&mut self, template: Option<Arc<SpecialPowerTemplate>>) {
-        self.special_power_template = template;
-    }
-
     /// Parses all `UpgradeMux` fields (including `FXListUpgrade`) and delegates
     /// `SpecialPowerTemplate` resolution to `load_template` so `GameLogic` can
     /// preserve canonical `Arc<SpecialPowerTemplate>` identity.

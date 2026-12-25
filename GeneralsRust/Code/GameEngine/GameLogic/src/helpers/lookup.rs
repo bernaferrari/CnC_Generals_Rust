@@ -603,12 +603,6 @@ impl TheThingFactory {
         Ok(Self)
     }
 
-    /// C++ `System.ini` `Object GenericTracer` / `GenericRope` (DRAWABLE_ONLY).
-    /// Does not run full `init_thing_factory` (all Object INI).
-    pub fn ensure_system_ini_drawable_only_templates() -> bool {
-        game_engine::common::thing::thing_factory::ensure_system_ini_drawable_only_templates()
-    }
-
     fn resolve_build_variation_name(
         template: &std::sync::Arc<dyn crate::common::ThingTemplate>,
     ) -> String {
@@ -846,20 +840,6 @@ impl TheThingFactory {
         )
     }
 
-    pub(crate) fn new_construction_scaffold(
-        &self,
-        template: Arc<dyn crate::common::ThingTemplate>,
-        team: Arc<RwLock<crate::team::Team>>,
-    ) -> Result<Arc<RwLock<crate::object::Object>>, Box<dyn std::error::Error + Send + Sync>> {
-        self.new_object_with_team_handle_and_factory_flags(
-            template,
-            Some(team),
-            crate::common::ObjectStatusTypes::UnderConstruction.into(),
-            crate::object::object_factory::ObjectCreationFlags::DEFER_CONSTRUCTION_FOOTPRINT,
-            None,
-        )
-    }
-
     pub(crate) fn new_object_with_borrowed_head(
         &self,
         template: Arc<dyn crate::common::ThingTemplate>,
@@ -914,63 +894,6 @@ impl TheThingFactory {
         Ok(base)
     }
 
-    /// Create new object from template with an optional team (matches C++ NULL-team usage).
-    pub fn new_object_optional_team(
-        &self,
-        template: std::sync::Arc<dyn crate::common::ThingTemplate>,
-        team: Option<&crate::team::Team>,
-    ) -> Result<
-        std::sync::Arc<std::sync::RwLock<crate::object::Object>>,
-        Box<dyn std::error::Error + Send + Sync>,
-    > {
-        self.new_object_optional_team_with_status(
-            template,
-            team,
-            crate::common::ObjectStatusMaskType::NONE,
-        )
-    }
-
-    /// C++ `ThingFactory::newObject(tmplate, team, statusBits)` with optional team.
-    pub fn new_object_optional_team_with_status(
-        &self,
-        template: std::sync::Arc<dyn crate::common::ThingTemplate>,
-        team: Option<&crate::team::Team>,
-        status_bits: crate::common::ObjectStatusMaskType,
-    ) -> Result<
-        std::sync::Arc<std::sync::RwLock<crate::object::Object>>,
-        Box<dyn std::error::Error + Send + Sync>,
-    > {
-        use crate::object_manager::ObjectCreationFlags;
-        use crate::object_manager::get_object_manager;
-        use crate::team::get_team_factory;
-
-        let template_name = Self::resolve_build_variation_name(&template);
-
-        let team_arc = team.and_then(|team| {
-            get_team_factory()
-                .lock()
-                .ok()
-                .and_then(|factory| factory.instances().find_by_id(team.get_id()))
-        });
-
-        let mut flags = ObjectCreationFlags::from_template();
-        flags.status_mask = status_bits;
-
-        let object_id = get_object_manager()
-            .write()
-            .map_err(|_| "ObjectManager lock poisoned")?
-            .create_object(&template_name, Coord3D::new(0.0, 0.0, 0.0), team_arc, flags)
-            .map_err(|e| e.to_string())?;
-
-        let base = get_object_manager()
-            .read()
-            .map_err(|_| "ObjectManager lock poisoned")?
-            .with_object(object_id, |instance| instance.base())
-            .ok_or_else(|| "Created object not found in ObjectManager".to_string())?;
-
-        register_created_object_with_partition(&base);
-        Ok(base)
-    }
 }
 
 /// C++ `ThingFactory::newObject` — `ThePartitionManager->registerObject`.
@@ -1000,24 +923,6 @@ impl TheFXListStore {
         Self::lookup_fx_list(name)
     }
 
-    /// Startup/test admission preserves any already parsed authored definition.
-    pub fn ensure_fx_list(name: &str) -> FXList {
-        assert!(
-            !name.eq_ignore_ascii_case("None"),
-            "FXList name must be valid"
-        );
-        use game_engine::common::ini::ini_fx_list::{FXList as Definition, get_fx_list_store_mut};
-        let mut store = get_fx_list_store_mut();
-        if store.find_fx_list(name).is_none() {
-            store.add_fx_list(Definition::new(name.into()));
-        }
-        FXList::from_authored_name(
-            &store
-                .find_fx_list(name)
-                .expect("admitted FX definition")
-                .name,
-        )
-    }
 }
 
 /// TheObjectCreationListStore singleton - object creation list storage (matching C++ TheObjectCreationListStore)
@@ -1060,15 +965,6 @@ impl TheObjectCreationListStore {
             .as_mut()
             .expect("ObjectCreationListStore not initialized")
             .register_ocl(key, ocl)
-    }
-
-    /// Ensure an object creation list exists (lookup-only).
-    ///
-    /// This intentionally does not fabricate placeholder OCL entries.
-    pub fn ensure_object_creation_list(
-        name: &str,
-    ) -> Option<Arc<crate::object_creation_list::store::ObjectCreationList>> {
-        Self::find_object_creation_list(name)
     }
 
 }
@@ -1134,10 +1030,6 @@ fn unescape_map_string_value(value: &str) -> String {
 }
 
 impl TheGameText {
-    /// C++ `TheGameText->fetch` of the GameEngine that owns `object`.
-    pub fn fetch_for(object: &crate::object::Object, key: &str) -> String {
-        Self::fetch_from(object.owning_world_services().as_ref(), key)
-    }
 
     /// `TheGameText` of `world`; with no owning world there is no catalog,
     /// so the label stays as its own text (GameText.cpp missing-label rule).
@@ -1201,8 +1093,4 @@ impl crate::system::engine_stores::WorldServices {
         Ok(())
     }
 
-    /// C++ `GameTextManager::reset` (GameText.cpp:395) of the map-string table for this world.
-    pub fn clear_map_string_file(&self) {
-        self.map_string_overlay().write().clear();
-    }
 }

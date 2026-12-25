@@ -328,18 +328,6 @@ pub fn queue_shell_hide(effects: &mut crate::gui::game_window::WindowEventEffect
     });
 }
 
-/// Queue the C++ `TheShell->showShell()` side effect.
-pub fn queue_shell_show(
-    effects: &mut crate::gui::game_window::WindowEventEffects<'_>,
-    run_init: bool,
-) {
-    queue_shell_operation_with_effects(effects, move |shell, effects| {
-        if let Err(error) = shell.show_shell(run_init, effects) {
-            log::warn!("deferred Shell::show_shell failed: {error}");
-        }
-    });
-}
-
 /// Queue registration of a window transition from a layout-init callback.
 pub fn queue_shell_window_animation(
     effects: &mut crate::gui::game_window::WindowEventEffects<'_>,
@@ -353,10 +341,3 @@ pub fn queue_shell_window_animation(
     });
 }
 
-pub fn request_shell_menu_scheme(
-    effects: &mut crate::gui::game_window::WindowEventEffects<'_>,
-    name: &str,
-) {
-    let name = name.to_string();
-    queue_shell_operation(effects, move |shell| shell.load_scheme(&name));
-}

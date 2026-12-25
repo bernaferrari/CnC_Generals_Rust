@@ -3,7 +3,6 @@ use super::*;
 use crate::game_logic::game_logic::StickyBombInitPosition;
 use crate::fixture_content::admit_retail_remote_c4;
 
-
 fn admit_test_sticky_bomb_charge(game: &mut GameLogic) {
     game.admit_receiving_module_content(
         crate::assets::ReceivingObjectContent::from_sources([(
@@ -361,7 +360,6 @@ fn sticky_bomb_init_uses_receiving_offset_sound_and_world_owned_participants() {
         admit_test_sticky_bomb_charge_with(&mut logic, offset_z, sound);
         logic.add_player(Player::new(1, Team::GLA, "planter", true));
         logic.add_player(Player::new(2, Team::USA, "victim", true));
-
 
         let planter_id = logic
             .create_object_for_player_with_effects_checked(

@@ -83,10 +83,6 @@ impl Color {
         Vec3::new(self.r, self.g, self.b)
     }
 
-    pub fn to_vec4(&self) -> Vec4 {
-        Vec4::new(self.r, self.g, self.b, self.a)
-    }
-
     pub fn lerp(&self, other: &Color, t: f32) -> Color {
         Color {
             r: self.r + (other.r - self.r) * t,
@@ -521,10 +517,6 @@ impl MaterialInfo {
         self.passes.get(index)
     }
 
-    pub fn get_pass_mut(&mut self, index: usize) -> Option<&mut MaterialPass> {
-        self.passes.get_mut(index)
-    }
-
     pub fn pass_count(&self) -> usize {
         self.passes.len()
     }
@@ -533,11 +525,6 @@ impl MaterialInfo {
         self.passes.iter().any(|pass| pass.is_transparent())
     }
 
-    pub fn is_two_sided(&self) -> bool {
-        self.passes
-            .iter()
-            .any(|pass| pass.shader.cull_mode == CullMode::None)
-    }
 }
 
 /// Material library for managing materials
@@ -561,10 +548,6 @@ impl MaterialLibrary {
 
     pub fn get_material(&self, index: usize) -> Option<&MaterialInfo> {
         self.materials.get(index)
-    }
-
-    pub fn get_material_mut(&mut self, index: usize) -> Option<&mut MaterialInfo> {
-        self.materials.get_mut(index)
     }
 
     pub fn find_material_by_name(&self, name: &str) -> Option<usize> {

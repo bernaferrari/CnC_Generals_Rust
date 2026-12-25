@@ -20,25 +20,6 @@ impl Object {
         self.status.test(bit)
     }
 
-    /// Check for a booby trap attached to this object and detonate it if needed.
-    /// Mirrors C++ Object::checkAndDetonateBoobyTrap.
-    /// ID-based victim check; prefer over Arc-resolved `&Object` at call sites.
-    pub fn check_and_detonate_booby_trap_for_victim_id(&self, victim_id: Option<ObjectID>) -> bool {
-        // Wave 264: empty dual-world → fail-closed.
-        if dual_world_registry_unavailable() {
-            return false;
-        }
-
-        match victim_id {
-            Some(id) if id != INVALID_ID => crate::object::registry::OBJECT_REGISTRY
-                .with_object(id, |victim| {
-                    self.check_and_detonate_booby_trap(Some(victim))
-                })
-                .unwrap_or_else(|| self.check_and_detonate_booby_trap(None)),
-            _ => self.check_and_detonate_booby_trap(None),
-        }
-    }
-
     pub fn check_and_detonate_booby_trap(&self, victim: Option<&Object>) -> bool {
         const BOOBY_TRAP_SCAN_RANGE: Real = 25.0;
 
@@ -138,24 +119,6 @@ impl Object {
             set,
             Self::handle_partition_cell_maintenance,
         );
-    }
-
-    pub(super) fn clear_construction_completion_status(&mut self) {
-        // DozerAIUpdate.cpp:540–541 processes mines before clearing the
-        // separate RECONSTRUCTING flag.
-        self.set_status_with_construction_refresh(
-            ObjectStatusTypes::UnderConstruction.into(),
-            false,
-            Self::maintain_partition_for_owning_world,
-        );
-        self.clear_status(ObjectStatusTypes::Reconstructing.into());
-    }
-
-    /// Clear the bit before the driving construction phase visits its mines.
-    pub(crate) fn begin_owned_construction_completion(&mut self) -> bool {
-        let was_under_construction = self.test_status(ObjectStatusTypes::UnderConstruction);
-        self.status.remove(ObjectStatusMaskType::UNDER_CONSTRUCTION);
-        was_under_construction
     }
 
     fn set_status_with_construction_refresh(
@@ -330,24 +293,6 @@ impl Object {
         self.set_status(object_status, false);
     }
 
-    /// Mask/unmask an object (C++ Object::maskObject).
-    ///
-    /// Masking hides the object from selection/targeting and forces a deselect
-    /// from currently selected groups.
-    pub fn mask_object(&mut self, mask: bool) {
-        self.set_status(ObjectStatusMaskType::MASKED, mask);
-
-        if mask {
-            let deselect_mask = self
-                .get_controlling_player()
-                .and_then(|player| player.read().ok().map(|guard| guard.get_player_mask()))
-                .map(|mask| PlayerMaskType::from_bits_truncate(!mask.bits()))
-                .unwrap_or(crate::common::PLAYERMASK_ALL);
-
-            let _ = crate::helpers::TheGameLogic::deselect_object(self, deselect_mask, true);
-        }
-    }
-
     // Script status management
     pub fn test_script_status_bit(&self, bit: ObjectScriptStatusBit) -> bool {
         (self.script_status & (bit as u8)) != 0
@@ -425,22 +370,6 @@ impl Object {
             DisabledType::DisabledUnmanned,
             game_engine::common::game_common::FOREVER,
         );
-    }
-
-    /// Set team to neutral if available.
-    pub fn set_team_to_neutral(&mut self) {
-        if let Some(neutral_player) = player_list()
-            .read()
-            .ok()
-            .and_then(|list| list.get_neutral_player())
-        {
-            // Release the neutral Player read guard before setTeam, which
-            // writes Player rosters (else RwLock self-deadlock).
-            let team = neutral_player.read().ok().and_then(|p| p.get_default_team());
-            if team.is_some() {
-                let _ = self.set_team(team);
-            }
-        }
     }
 
     /// Clear selection for all players.

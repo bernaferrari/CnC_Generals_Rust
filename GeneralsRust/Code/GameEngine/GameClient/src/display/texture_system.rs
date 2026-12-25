@@ -86,11 +86,6 @@ impl TextureManager {
         TextureHandle(self.next_handle.fetch_add(1, Ordering::Relaxed))
     }
 
-    pub fn initialize_defaults(&mut self) -> Result<(), TextureError> {
-        // No default textures yet – future work will upload them here.
-        Ok(())
-    }
-
     pub fn create_solid_texture(
         &self,
         label: &str,
@@ -166,13 +161,6 @@ impl TextureManager {
             .fetch_add((width as u64) * (height as u64) * 4, Ordering::Relaxed);
 
         Ok(handle)
-    }
-
-    pub fn get_handle_by_label(&self, label: &str) -> Option<TextureHandle> {
-        self.label_index
-            .lock()
-            .get(&label.to_ascii_lowercase())
-            .copied()
     }
 
     pub fn get_view(&self, handle: TextureHandle) -> Option<Arc<wgpu::TextureView>> {

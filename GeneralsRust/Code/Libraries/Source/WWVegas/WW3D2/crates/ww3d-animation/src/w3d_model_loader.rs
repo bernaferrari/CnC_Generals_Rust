@@ -455,11 +455,6 @@ impl W3DModel {
         self.animations.get(name)
     }
 
-    /// Get all animation names
-    pub fn animation_names(&self) -> Vec<&str> {
-        self.animations.keys().map(|s| s.as_str()).collect()
-    }
-
     /// Check if model has skeletal animation support
     pub fn is_animated(&self) -> bool {
         self.hierarchy.is_some() && !self.animations.is_empty()

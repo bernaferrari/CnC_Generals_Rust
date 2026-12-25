@@ -61,18 +61,6 @@ impl CameraClass {
         self.update_view();
     }
 
-    /// Set camera up vector
-    pub fn set_up(&mut self, up: Vec3) {
-        self.up = up;
-        self.update_view();
-    }
-
-    /// Set field of view in radians
-    pub fn set_fov(&mut self, fov: f32) {
-        self.fov = fov;
-        self.update_projection();
-    }
-
     /// Set aspect ratio
     pub fn set_aspect_ratio(&mut self, aspect: f32) {
         self.aspect_ratio = aspect;
@@ -147,11 +135,6 @@ impl CameraClass {
     /// Get camera target
     pub fn get_target(&self) -> &Vec3 {
         &self.target
-    }
-
-    /// Get camera up vector
-    pub fn get_up(&self) -> &Vec3 {
-        &self.up
     }
 
     /// Check if an AABox intersects with the camera frustum

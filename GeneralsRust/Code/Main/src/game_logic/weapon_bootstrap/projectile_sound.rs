@@ -104,7 +104,6 @@ pub fn host_fire_sound_loop_frames_for_weapon_name(name: &str) -> u32 {
 /// play FX. When true, FX plays even while stealthed.
 pub fn host_play_fx_when_stealthed_for_weapon_name(name: &str) -> bool {
 
-
     read_legacy_weapon_definition(name, |rule| {
         rule
             .map(|weapon| weapon.play_fx_when_stealthed)

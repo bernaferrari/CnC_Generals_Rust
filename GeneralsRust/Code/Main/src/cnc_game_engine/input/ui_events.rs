@@ -205,22 +205,6 @@ impl CnCGameEngine {
         Ok(())
     }
 
-    /// C++ ControlBar production cameo → QueueUnitCreate residual.
-    /// Route the frozen presentation snapshot to the sole host gameplay HUD.
-
-    /// C++ TheEva residual → chat EVA lines when honesty counters advance.
-    pub(super) fn sync_eva_messages_from_logic(&mut self) {
-        // Prefer presentation-frozen EVA counters when a frame is installed
-        // (no live GameLogic dual-read mid-HUD apply).
-        if let Some(pres) = self.last_presentation_frame.clone() {
-            self.sync_eva_messages_from_presentation(&pres);
-            return;
-        }
-        // Wave 583: boot residual EVA counters via helper bundle.
-        let (lp, funds, base, ally) = self.boot_eva_counter_bundle_from_host();
-        self.sync_eva_messages_from_host_counts(lp, funds, base, ally);
-    }
-
     pub(super) fn sync_eva_messages_from_presentation(
         &mut self,
         pres: &crate::presentation_frame::PresentationFrame,

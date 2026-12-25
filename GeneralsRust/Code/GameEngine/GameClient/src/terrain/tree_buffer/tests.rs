@@ -186,7 +186,6 @@ mod tests {
         assert_eq!(updates[1].first_vertex + 17, b.cpu_vertices.len());
     }
 
-
     #[test]
     fn fallen_boughs_have_ground_clearance_and_longitudinal_span() {
         let root = Vec3::new(70., 50., 10.);

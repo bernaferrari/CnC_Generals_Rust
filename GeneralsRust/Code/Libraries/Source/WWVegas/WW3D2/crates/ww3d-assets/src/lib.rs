@@ -78,14 +78,7 @@ pub use animation::{
 };
 pub use asset_manager::{AssetManagerExt, AssetManagerStats};
 pub use assets::AssetManager;
-pub use dazzle::{
-    BlendFunc, CullMode as DazzleCullMode, DazzleEntry, DazzleInitClass, DazzleLayerClass,
-    DazzleLibrary, DazzleRenderObjClass, DazzleTypeClass, DazzleVertex,
-    DepthCompare as DazzleDepthCompare, LensflareInitClass, LensflareTypeClass, Matrix3D, Matrix4,
-    DazzleState, ShaderState, Vector3, Vector4, clear_dazzle_types, get_dazzle_type, get_dazzle_type_names,
-    get_lensflare_type, init_dazzle_system, is_dazzle_rendering_enabled, register_dazzle_type,
-    register_lensflare_type, set_dazzle_rendering_enabled,
-};
+pub use dazzle::{BlendFunc, CullMode as DazzleCullMode, DazzleEntry, DazzleInitClass, DazzleLayerClass, DazzleLibrary, DazzleRenderObjClass, DazzleTypeClass, DazzleVertex, DepthCompare as DazzleDepthCompare, LensflareInitClass, LensflareTypeClass, Matrix3D, Matrix4, DazzleState, ShaderState, Vector3, Vector4, clear_dazzle_types, get_dazzle_type, get_dazzle_type_names, is_dazzle_rendering_enabled, register_dazzle_type, set_dazzle_rendering_enabled};
 pub use hlod_anim_pose::{
     child_world_from_anim_bones, evaluate_htree_anim_worlds, fraction_to_hanim_frame,
     resolve_hlod_anim_applied_bones,
@@ -104,11 +97,7 @@ pub use prototype_loader::{
     DefaultLoaders, HAnimLoader, HModelLoader, HTreeLoader, MeshLoader, PrototypeLoader,
 };
 
-pub use rendering::{
-    BufferHandle, GpuMesh, GpuSkinnedMesh, MeshData, NullRenderBackend, PipelineHandle,
-    RenderBackend, RenderCommand, Renderer, SkinnedMeshData, SkinnedVertex, TextureHandle, Vertex,
-    WgpuRenderBackend,
-};
+pub use rendering::{BufferHandle, GpuMesh, GpuSkinnedMesh, MeshData, PipelineHandle, RenderBackend, RenderCommand, Renderer, SkinnedVertex, TextureHandle, Vertex, WgpuRenderBackend};
 pub use shatter::{
     BSP, MeshFragment, MeshMtlParams, MeshVertex, Plane as ShatterPlane, Polygon, ShatterSystem,
     Vertex as ShatterVertex,

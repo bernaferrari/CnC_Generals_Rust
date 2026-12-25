@@ -165,14 +165,6 @@ impl ControlBar {
         }
     }
 
-    /// C++ ControlBar.cpp:1410-1433: refresh observer info window every half-second.
-    /// C++ ControlBarObserver.cpp:271 populateObserverInfoWindow: units, buildings, kills, losses.
-    fn update_context_observer(
-        &mut self,
-        receiving_manager: &mut crate::gui::window_manager::WindowManager,
-    ) -> Result<(), Box<dyn std::error::Error>> {
-        self.update_context_observer_preserving_target(None, receiving_manager)
-    }
     fn update_context_observer_preserving_target(
         &mut self,
         native_roster: Option<&super::control_bar_observer::NativeObserverRoster>,

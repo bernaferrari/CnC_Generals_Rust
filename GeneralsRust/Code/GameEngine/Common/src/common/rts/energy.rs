@@ -161,113 +161,6 @@ impl Energy {
         }
     }
 
-    /// New 'obj' will now add/subtract from this energy construct
-    ///
-    /// # C++ Reference
-    /// Energy.cpp lines 104-125
-    pub fn object_entering_influence(&mut self, obj: ObjectHandle) {
-        // C++ Energy.cpp lines 108-109: Sanity check
-        if !obj.is_valid() {
-            return;
-        }
-
-        // C++ Energy.cpp line 112: Get energy from template
-        // Template energy lookup is delegated via `EnergyObjectLookup` to keep
-        // the Common RTS layer decoupled from concrete object/template storage.
-        let energy = get_object_energy_production(obj);
-
-        // C++ Energy.cpp lines 115-118: Adjust energy based on sign
-        if energy < 0 {
-            self.add_consumption(-energy);
-        } else if energy > 0 {
-            self.add_production(energy);
-        }
-
-        // C++ Energy.cpp lines 121-123: Sanity check
-        debug_assert!(
-            self.energy_production >= 0 && self.energy_consumption >= 0,
-            "Energy - Negative Energy numbers, Produce={} Consume={}",
-            self.energy_production,
-            self.energy_consumption
-        );
-    }
-
-    /// 'obj' will now no longer add/subtract from this energy construct
-    ///
-    /// # C++ Reference
-    /// Energy.cpp lines 130-151
-    pub fn object_leaving_influence(&mut self, obj: ObjectHandle) {
-        // C++ Energy.cpp lines 134-135: Sanity check
-        if !obj.is_valid() {
-            return;
-        }
-
-        // C++ Energy.cpp line 138: Get energy from template
-        let energy = get_object_energy_production(obj);
-
-        // C++ Energy.cpp lines 141-144: Adjust energy (note reversed signs from entering)
-        if energy < 0 {
-            self.add_consumption(energy);
-        } else if energy > 0 {
-            self.add_production(-energy);
-        }
-
-        // C++ Energy.cpp lines 147-149: Sanity check
-        debug_assert!(
-            self.energy_production >= 0 && self.energy_consumption >= 0,
-            "Energy - Negative Energy numbers, Produce={} Consume={}",
-            self.energy_production,
-            self.energy_consumption
-        );
-    }
-
-    /// Adds an energy bonus to the player's pool of energy when the "Control Rods" upgrade
-    /// is made to the American Cold Fusion Plant
-    ///
-    /// # C++ Reference
-    /// Energy.cpp lines 157-171
-    pub fn add_power_bonus(&mut self, obj: ObjectHandle) {
-        // C++ Energy.cpp lines 161-162: Sanity check
-        if !obj.is_valid() {
-            return;
-        }
-
-        // C++ Energy.cpp line 164: Get energy bonus from template
-        let bonus = get_object_energy_bonus(obj);
-        self.add_production(bonus);
-
-        // C++ Energy.cpp lines 167-169: Sanity check
-        debug_assert!(
-            self.energy_production >= 0 && self.energy_consumption >= 0,
-            "Energy - Negative Energy numbers, Produce={} Consume={}",
-            self.energy_production,
-            self.energy_consumption
-        );
-    }
-
-    /// Removes an energy bonus
-    ///
-    /// # C++ Reference
-    /// Energy.cpp lines 176-190
-    pub fn remove_power_bonus(&mut self, obj: ObjectHandle) {
-        // C++ Energy.cpp lines 180-181: Sanity check
-        if !obj.is_valid() {
-            return;
-        }
-
-        // C++ Energy.cpp line 183: Remove energy bonus from template
-        let bonus = get_object_energy_bonus(obj);
-        self.add_production(-bonus);
-
-        // C++ Energy.cpp lines 186-188: Sanity check
-        debug_assert!(
-            self.energy_production >= 0 && self.energy_consumption >= 0,
-            "Energy - Negative Energy numbers, Produce={} Consume={}",
-            self.energy_production,
-            self.energy_consumption
-        );
-    }
-
     /// Set the frame until which power is sabotaged (GLA power sabotage special ability)
     ///
     /// # C++ Reference
@@ -332,13 +225,6 @@ impl Default for Energy {
 // Serialization Support
 // ================================================================================================
 
-/// Serialization support for Energy system
-///
-/// # C++ Reference
-/// Energy.cpp lines 220-272 (crc, xfer, loadPostProcess methods)
-impl Energy {
-}
-
 // ================================================================================================
 // Object Template Registry Integration
 // ================================================================================================
@@ -353,49 +239,6 @@ pub trait EnergyObjectLookup: Send + Sync {
     fn energy_bonus(&self, obj: ObjectHandle) -> i32;
 }
 
-pub fn set_energy_object_lookup(
-    lookup: Arc<dyn EnergyObjectLookup>,
-) -> Result<(), Arc<dyn EnergyObjectLookup>> {
-    let services = crate::common::common_services::common_services();
-    let mut slot = services.energy_object_lookup.lock();
-    *slot = Some(lookup);
-    Ok(())
-}
-
-/// Get energy production/consumption from an object's template.
-///
-/// # C++ Reference
-/// Energy.cpp line 112: `obj->getTemplate()->getEnergyProduction()`
-///
-/// The energy production value can be:
-/// - Positive: Building produces power (e.g., power plant = +5)
-/// - Negative: Building consumes power (e.g., barracks = -1)
-/// - Zero: Building is power-neutral
-fn get_object_energy_production(obj: ObjectHandle) -> i32 {
-    let services = crate::common::common_services::common_services();
-    let slot = services.energy_object_lookup.lock();
-    let lookup = slot
-        .as_ref()
-        .expect("EnergyObjectLookup must be registered before energy queries");
-    lookup.energy_production(obj)
-}
-
-/// Get energy bonus from an object's template.
-///
-/// # C++ Reference
-/// Energy.cpp line 164: `obj->getTemplate()->getEnergyBonus()`
-///
-/// The energy bonus is used for upgrades like the American "Control Rods" upgrade
-/// to the Cold Fusion Reactor, which grants +3 bonus energy production.
-fn get_object_energy_bonus(obj: ObjectHandle) -> i32 {
-    let services = crate::common::common_services::common_services();
-    let slot = services.energy_object_lookup.lock();
-    let lookup = slot
-        .as_ref()
-        .expect("EnergyObjectLookup must be registered before energy queries");
-    lookup.energy_bonus(obj)
-}
-
 // ================================================================================================
 // Power Brownout Notification System
 // ================================================================================================
@@ -403,15 +246,6 @@ fn get_object_energy_bonus(obj: ObjectHandle) -> i32 {
 /// Receives power brownout notifications for a `PlayerHandle`.
 pub trait EnergyOwnerCallbacks: Send + Sync {
     fn on_power_brown_out_change(&self, player: PlayerHandle, brown_out: bool);
-}
-
-pub fn set_energy_owner_callbacks(
-    callbacks: Arc<dyn EnergyOwnerCallbacks>,
-) -> Result<(), Arc<dyn EnergyOwnerCallbacks>> {
-    let services = crate::common::common_services::common_services();
-    let mut slot = services.energy_owner_callbacks.lock();
-    *slot = Some(callbacks);
-    Ok(())
 }
 
 /// Notify player of power brownout state change

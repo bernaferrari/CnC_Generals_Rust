@@ -5,13 +5,7 @@
 
 use crate::common::{AsciiString, Bool, Coord3D, ObjectID, ObjectStatusTypes, Real, ThingTemplate};
 pub use crate::common::{BodyDamageType, PlayerMaskType};
-pub use generals_sim::damage::{
-    DAMAGE_TYPE_COUNT, DAMAGE_TYPE_FLAG_NAMES, DAMAGE_TYPE_FLAGS_ALL, DAMAGE_TYPE_FLAGS_NONE,
-    DEATH_TYPE_FLAGS_ALL, DEATH_TYPE_FLAGS_NONE, DamageType, DamageTypeFlags, DeathType,
-    DeathTypeFlags, HUGE_DAMAGE_AMOUNT, clear_damage_type_flag, clear_death_type_flag,
-    flag_parsing, get_damage_type_flag, get_death_type_flag, is_health_damaging_damage,
-    is_subdual_damage, set_all_damage_type_bits, set_damage_type_flag, set_death_type_flag,
-};
+pub use generals_sim::damage::{DAMAGE_TYPE_COUNT, DAMAGE_TYPE_FLAG_NAMES, DAMAGE_TYPE_FLAGS_ALL, DEATH_TYPE_FLAGS_ALL, DEATH_TYPE_FLAGS_NONE, DamageType, DamageTypeFlags, DeathType, DeathTypeFlags, HUGE_DAMAGE_AMOUNT, flag_parsing, get_damage_type_flag, get_death_type_flag, is_health_damaging_damage, is_subdual_damage, set_death_type_flag};
 use std::sync::Arc;
 
 /// Convenience aliases for body damage states used throughout legacy modules.
@@ -58,7 +52,6 @@ impl Default for DamageInfoInput {
     }
 }
 
-
 /// Outputs populated once damage processing completes (`DamageInfoOutput`).
 #[derive(Debug, Clone)]
 pub struct DamageInfoOutput {
@@ -83,7 +76,6 @@ impl Default for DamageInfoOutput {
     }
 }
 
-
 /// Combined snapshot describing both the requested damage and the resolved results.
 #[derive(Debug, Clone, Default)]
 pub struct DamageInfo {
@@ -98,7 +90,6 @@ pub struct DamageInfo {
     /// Compatibility field - direct access to source_id (same as input.source_id)
     pub source_id: ObjectID,
 }
-
 
 impl DamageInfo {
     /// Create an empty damage packet (matching the old `DamageInfo::DamageInfo` ctor).
@@ -134,11 +125,4 @@ impl DamageInfo {
         self.source_id = self.input.source_id;
     }
 
-    /// Synchronize input from compatibility fields
-    pub fn sync_to_input(&mut self) {
-        self.input.amount = self.amount;
-        self.input.damage_type = self.damage_type;
-        self.input.death_type = self.death_type;
-        self.input.source_id = self.source_id;
-    }
 }

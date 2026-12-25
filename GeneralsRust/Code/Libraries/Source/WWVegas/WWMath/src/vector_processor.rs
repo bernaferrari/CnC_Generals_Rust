@@ -57,14 +57,6 @@ impl VectorProcessor {
         }
     }
 
-    /// Copy a single `Vector3` into each element of `dst` with varying alpha values.
-    pub fn copy_single_vector3_to_vector4_array(dst: &mut [Vector4], src: &Vector3, alpha: &[f32]) {
-        assert_eq!(dst.len(), alpha.len(), "destination and alpha must match");
-        for (d, &a) in dst.iter_mut().zip(alpha.iter()) {
-            *d = Vector4::new(src.x, src.y, src.z, a);
-        }
-    }
-
     /// Copy indexed elements from `src` into `dst`.
     pub fn copy_indexed<T: Copy>(dst: &mut [T], src: &[T], indices: &[usize]) {
         assert!(

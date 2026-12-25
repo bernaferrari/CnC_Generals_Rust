@@ -660,7 +660,6 @@ impl CommandLineArgs {
         self.display_debug_overlay || self.is_developer_mode()
     }
 
-
     /// Whether the early DX bootstrap path should run.
     pub fn wants_dx_stack_dump(&self) -> bool {
         self.dx_stack_dump
@@ -668,11 +667,6 @@ impl CommandLineArgs {
 
     pub fn wants_smoke_test(&self) -> bool {
         self.smoke_test
-    }
-
-    /// Emit the C++-style DX stack dump and return immediately.
-    pub fn emit_dx_stack_dump(&self) {
-        Self::emit_dx_stack_dump_from_args(&self.raw_args);
     }
 
     /// Emit the C++-style DX stack dump from a raw argv slice.
@@ -774,29 +768,6 @@ pub fn initialize_command_line() -> Result<CommandLineArgs> {
 
     info!("Command line system initialized");
     Ok(args)
-}
-
-/// Get the global command line arguments
-pub fn get_command_line_args() -> Option<CommandLineArgs> {
-    lock_or_recover(&crate::main_services::main_services().command_line_args).clone()
-}
-
-/// Check if a specific command line option was provided
-pub fn has_command_line_option(option: &str) -> bool {
-    if let Some(args) = get_command_line_args() {
-        args.has_option(option)
-    } else {
-        false
-    }
-}
-
-/// Get a command line option value
-pub fn get_command_line_option(option: &str) -> Option<String> {
-    if let Some(args) = get_command_line_args() {
-        args.get_option_value(option).cloned()
-    } else {
-        None
-    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

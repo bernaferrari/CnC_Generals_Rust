@@ -147,7 +147,6 @@ fn campaign_difficulty(state: &game_engine::System::CampaignManagerXferState) ->
     }
 }
 
-
 #[cfg(test)]
 pub(crate) fn rewrite_versioned_save_archive(
     path: &Path,
@@ -438,13 +437,6 @@ impl<'a> SaveRequest<'a> {
         self
     }
 
-    pub fn with_scorches(
-        mut self,
-        scorches: Option<&'a [generals_game_domain::terrain::ScorchMark]>,
-    ) -> Self {
-        self.scorches = scorches;
-        self
-    }
 }
 
 /// Save file manager
@@ -835,18 +827,6 @@ impl SaveFileManager {
         };
 
         self.save_game("quicksave", game_logic, &save_info)
-    }
-
-    /// Auto save if enough time has passed
-    pub fn try_auto_save(&mut self, game_logic: &GameLogic) -> SaveLoadResult<bool> {
-        let now = save_wall_time();
-        if now.duration_since(self.last_auto_save).unwrap_or_default() >= self.auto_save_interval {
-            self.auto_save(game_logic)?;
-            self.last_auto_save = now;
-            Ok(true)
-        } else {
-            Ok(false)
-        }
     }
 
     /// Auto save

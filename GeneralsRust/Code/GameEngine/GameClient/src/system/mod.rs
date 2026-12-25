@@ -22,7 +22,6 @@ pub use beacon_display::{
     simulate_beacon_prepare_place_with_text, simulate_beacon_remove, simulate_beacon_set_text,
 };
 pub use debug_display::{DebugDisplay, DebugTextSink};
-pub use debug_displayers::audio_debug_display;
 pub use particle_sys::{
     Particle, ParticleRenderer, ParticleSystem, ParticleSystemId, ParticleSystemManager,
     ParticleSystemTemplate,

@@ -250,14 +250,6 @@ fn main_menu_input(
     }
 }
 
-fn with_arc_write<T, R>(lock: &Arc<RwLock<T>>, f: impl FnOnce(&mut T) -> R) -> R {
-    let mut guard = match lock.write() {
-        Ok(guard) => guard,
-        Err(poisoned) => poisoned.into_inner(),
-    };
-    f(&mut *guard)
-}
-
 fn control_bar_system(
     window: &mut GameWindow,
     msg: WindowMessage,
@@ -540,17 +532,6 @@ fn lan_lobby_menu_input(
     })
 }
 
-fn single_player_menu_init(
-    layout: &WindowLayout,
-    effects: &mut crate::gui::game_window::WindowEventEffects<'_>,
-) {
-    if let Err(error) = effects
-        .with_single_player_menu(|menu, effects| menu.init_with_effects(layout, None, effects))
-    {
-        log::warn!("single_player_menu_init failed: {}", error);
-    }
-}
-
 fn options_menu_init(
     layout: &WindowLayout,
     effects: &mut crate::gui::game_window::WindowEventEffects<'_>,
@@ -562,50 +543,6 @@ fn options_menu_init(
     }
 }
 
-fn map_select_menu_init(
-    layout: &WindowLayout,
-    effects: &mut crate::gui::game_window::WindowEventEffects<'_>,
-) {
-    if let Err(error) =
-        effects.with_map_select_menu(|menu, effects| menu.init_with_effects(layout, None, effects))
-    {
-        log::warn!("map_select_menu_init failed: {}", error);
-    }
-}
-
-fn credits_menu_init(
-    layout: &WindowLayout,
-    effects: &mut crate::gui::game_window::WindowEventEffects<'_>,
-) {
-    if let Err(error) =
-        effects.with_credits_menu(|menu, effects| menu.init_with_effects(layout, None, effects))
-    {
-        log::warn!("credits_menu_init failed: {}", error);
-    }
-}
-
-fn lan_lobby_menu_init(
-    layout: &WindowLayout,
-    effects: &mut crate::gui::game_window::WindowEventEffects<'_>,
-) {
-    if let Err(error) =
-        effects.with_lan_lobby_menu(|menu, effects| menu.init_with_effects(layout, None, effects))
-    {
-        log::warn!("lan_lobby_menu_init failed: {}", error);
-    }
-}
-
-fn single_player_menu_update(
-    layout: &WindowLayout,
-    effects: &mut crate::gui::game_window::WindowEventEffects<'_>,
-) {
-    if let Err(error) = effects
-        .with_single_player_menu(|menu, effects| menu.update_with_effects(layout, None, effects))
-    {
-        log::warn!("single_player_menu_update failed: {}", error);
-    }
-}
-
 fn options_menu_update(
     layout: &WindowLayout,
     effects: &mut crate::gui::game_window::WindowEventEffects<'_>,
@@ -614,17 +551,6 @@ fn options_menu_update(
         effects.with_options_menu(|menu, effects| menu.update_with_effects(layout, None, effects))
     {
         log::warn!("options_menu_update failed: {}", error);
-    }
-}
-
-fn map_select_menu_update(
-    layout: &WindowLayout,
-    effects: &mut crate::gui::game_window::WindowEventEffects<'_>,
-) {
-    if let Err(error) = effects
-        .with_map_select_menu(|menu, effects| menu.update_with_effects(layout, None, effects))
-    {
-        log::warn!("map_select_menu_update failed: {}", error);
     }
 }
 
@@ -680,17 +606,6 @@ fn map_select_menu_shutdown(
         .with_map_select_menu(|menu, effects| menu.shutdown_with_effects(layout, None, effects))
     {
         log::warn!("map_select_menu_shutdown failed: {}", error);
-    }
-}
-
-fn credits_menu_shutdown(
-    layout: &WindowLayout,
-    effects: &mut crate::gui::game_window::WindowEventEffects<'_>,
-) {
-    if let Err(error) =
-        effects.with_credits_menu(|menu, effects| menu.shutdown_with_effects(layout, None, effects))
-    {
-        log::warn!("credits_menu_shutdown failed: {}", error);
     }
 }
 

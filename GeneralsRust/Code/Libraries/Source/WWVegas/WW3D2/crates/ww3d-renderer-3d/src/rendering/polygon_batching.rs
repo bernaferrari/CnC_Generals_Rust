@@ -267,25 +267,9 @@ impl PolygonBatcher {
         self.original_draw_calls += 1;
     }
 
-    /// Add multiple polygons at once
-    pub fn add_polygons(
-        &mut self,
-        material: MaterialKey,
-        triangles: &[(BatchVertex, BatchVertex, BatchVertex)],
-    ) {
-        for &(v0, v1, v2) in triangles {
-            self.add_polygon(material, v0, v1, v2);
-        }
-    }
-
     /// Get batch for material (if exists)
     pub fn get_batch(&self, material: &MaterialKey) -> Option<&PolygonBatch> {
         self.batches.get(material)
-    }
-
-    /// Get mutable batch for material (if exists)
-    pub fn get_batch_mut(&mut self, material: &MaterialKey) -> Option<&mut PolygonBatch> {
-        self.batches.get_mut(material)
     }
 
     /// Get all batches

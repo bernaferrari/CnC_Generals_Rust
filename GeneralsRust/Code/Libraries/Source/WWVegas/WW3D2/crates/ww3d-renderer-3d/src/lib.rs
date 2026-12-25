@@ -76,9 +76,7 @@ use crate::rendering::frame_graph::{
 use crate::rendering::frame_uniform_arena::FrameUniformArena;
 use crate::rendering::lighting_system::LightEnvironmentClass;
 use crate::rendering::shadow_system::shadow_map::ShadowCasterSubmission;
-use crate::rendering::swapchain_state::{
-    RendererSwapchainState, SwapchainFormatSet, make_surface_config,
-};
+use crate::rendering::swapchain_state::{RendererSwapchainState, SwapchainFormatSet};
 use bytemuck::{Pod, Zeroable};
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
@@ -93,9 +91,7 @@ const FRAME_IN_FLIGHT: usize = 3;
 
 // Re-export commonly used types
 pub use rendering::camera_system::Camera;
-pub use rendering::camera_system::camera::{
-    CameraClass, CameraUtils, ProjectionResType, ProjectionType,
-};
+pub use rendering::camera_system::camera::{CameraClass, ProjectionResType, ProjectionType};
 pub use rendering::camera_system::frustum::{
     Frustum as CameraFrustum, FrustumClass as CameraFrustumClass, Plane3 as CameraPlane,
 };
@@ -166,69 +162,6 @@ pub struct Vertex {
     pub position: [f32; 3],
 }
 
-// Guard for managing render pass lifetime
-pub struct RenderPassGuard<'a> {
-    render_pass: ww3d_gpu::command::RenderPass<'a>,
-}
-
-impl<'a> RenderPassGuard<'a> {
-    /// Borrow the underlying command pass wrapper
-    pub fn command_pass(&mut self) -> &mut ww3d_gpu::command::RenderPass<'a> {
-        &mut self.render_pass
-    }
-
-    /// Consume the guard and return the underlying command pass.
-    pub fn into_command_pass(self) -> ww3d_gpu::command::RenderPass<'a> {
-        self.render_pass
-    }
-
-    /// Borrow the underlying wgpu render pass for advanced operations
-    pub fn wgpu_pass(&mut self) -> &mut wgpu::RenderPass<'a> {
-        self.render_pass.inner()
-    }
-
-    /// Set the current render pipeline
-    pub fn set_pipeline(&mut self, pipeline: &'a ww3d_gpu::pipeline::RenderPipeline) {
-        self.render_pass.set_pipeline(pipeline);
-    }
-
-    /// Set vertex buffer
-    pub fn set_vertex_buffer(&mut self, slot: u32, buffer: &'a ww3d_gpu::Buffer, offset: u64) {
-        self.render_pass.set_vertex_buffer(slot, buffer, offset);
-    }
-
-    /// Set index buffer
-    pub fn set_index_buffer(
-        &mut self,
-        buffer: &'a ww3d_gpu::Buffer,
-        offset: u64,
-        format: wgpu::IndexFormat,
-    ) {
-        self.render_pass.set_index_buffer(buffer, offset, format);
-    }
-
-    /// Set bind group
-    pub fn set_bind_group(&mut self, index: u32, bind_group: &'a wgpu::BindGroup) {
-        self.render_pass.set_bind_group(index, bind_group, &[]);
-    }
-
-    /// Draw primitives
-    pub fn draw(&mut self, vertices: std::ops::Range<u32>, instances: std::ops::Range<u32>) {
-        self.render_pass.draw(vertices, instances);
-    }
-
-    /// Draw indexed primitives
-    pub fn draw_indexed(
-        &mut self,
-        indices: std::ops::Range<u32>,
-        base_vertex: i32,
-        instances: std::ops::Range<u32>,
-    ) {
-        self.render_pass
-            .draw_indexed(indices, base_vertex, instances);
-    }
-}
-
 // Modern renderer integrated with GPU layer
 pub struct Renderer {
     gpu_device: std::sync::Arc<ww3d_gpu::device::GpuDevice>,
@@ -263,7 +196,6 @@ pub struct Renderer {
     /// Session renderer-3d runtime (config/sort/texture/id state).
     renderer_3d: Option<std::sync::Arc<crate::process_state::Renderer3dState>>,
 }
-
 
 impl Renderer {
     pub fn set_ww3d(&mut self, ww3d: std::sync::Arc<Ww3dContext>) {
@@ -381,11 +313,6 @@ impl Renderer {
         self.animation_coordinator.clock_mut().pause();
     }
 
-    /// Resume animation playback
-    pub fn resume_animation(&mut self) {
-        self.animation_coordinator.clock_mut().resume();
-    }
-
     /// Set animation playback speed (1.0 = normal, 2.0 = 2x speed)
     pub fn set_animation_speed(&mut self, speed: f32) {
         self.animation_coordinator.clock_mut().set_speed(speed);
@@ -399,35 +326,6 @@ impl Renderer {
     /// Get current animation elapsed time in seconds
     pub fn get_animation_time(&self) -> f32 {
         self.animation_coordinator.clock().elapsed_seconds()
-    }
-
-    /// Check if animation is playing
-    pub fn is_animation_playing(&self) -> bool {
-        self.animation_coordinator.clock().is_playing()
-    }
-
-    /// Load a shader from WGSL source code
-    ///
-    /// This creates a basic wgpu shader module from the provided WGSL source.
-    /// For more advanced shader management with caching, use the pipeline_manager directly.
-    pub fn load_shader(
-        &mut self,
-        source: &str,
-        label: Option<&str>,
-    ) -> Result<std::sync::Arc<ww3d_gpu::shader::Shader>, ww3d_gpu::GpuError> {
-        // Create a wgpu shader module directly
-        let _shader_module =
-            self.gpu_device
-                .device_arc()
-                .create_shader_module(wgpu::ShaderModuleDescriptor {
-                    label,
-                    source: wgpu::ShaderSource::Wgsl(source.into()),
-                });
-
-        // Return a default WW3D shader instance
-        // Note: This returns the WW3D fixed-function shader representation
-        // For WGSL shaders, users should use the pipeline_manager directly
-        Ok(std::sync::Arc::new(ww3d_gpu::shader::Shader::new()))
     }
 
     /// Create a render pipeline
@@ -496,61 +394,6 @@ impl Renderer {
     /// Access swapchain state if the renderer has been wired to a surface.
     pub fn swapchain_state(&self) -> Option<&RendererSwapchainState> {
         self.swapchain_state.as_ref()
-    }
-
-    /// Mutably access swapchain state if one has been initialised.
-    pub fn swapchain_state_mut(&mut self) -> Option<&mut RendererSwapchainState> {
-        self.swapchain_state.as_mut()
-    }
-
-    /// Configure render targets for a surface-backed frame flow.
-    pub fn configure_render_targets(
-        &mut self,
-        surface_format: wgpu::TextureFormat,
-        depth_format: Option<wgpu::TextureFormat>,
-        size: (u32, u32),
-    ) -> RendererResult<()> {
-        let surface_config = make_surface_config(size, surface_format, wgpu::PresentMode::Fifo);
-        self.synchronize_swapchain(None, &surface_config, depth_format, 1, false)
-    }
-
-    /// Ensure swapchain state matches the latest surface configuration.
-    pub fn synchronize_swapchain(
-        &mut self,
-        surface: Option<Arc<wgpu::Surface<'static>>>,
-        surface_config: &wgpu::SurfaceConfiguration,
-        depth_format: Option<wgpu::TextureFormat>,
-        msaa_samples: u32,
-        hdr_enabled: bool,
-    ) -> RendererResult<()> {
-        let msaa_samples = msaa_samples.max(1);
-
-        if let Some(state) = self.swapchain_state.as_mut() {
-            let current_format = state.surface_config().format;
-            if current_format == surface_config.format {
-                state.set_surface(surface.as_ref().map(Arc::clone))?;
-                state.set_msaa_samples(msaa_samples)?;
-                state.set_depth_format(depth_format)?;
-                state.resize((surface_config.width, surface_config.height))?;
-                if state.hdr_enabled() != hdr_enabled {
-                    state.set_hdr_enabled(hdr_enabled)?;
-                }
-                return Ok(());
-            }
-        }
-
-        let formats = SwapchainFormatSet::new(surface_config.format);
-        let new_state = RendererSwapchainState::new(
-            self.gpu_device.clone(),
-            surface,
-            surface_config.clone(),
-            formats,
-            depth_format,
-            msaa_samples,
-            hdr_enabled,
-        )?;
-        self.swapchain_state = Some(new_state);
-        Ok(())
     }
 
     /// Apply the camera's (tactical) viewport and matching scissor to `pass`.
@@ -947,7 +790,6 @@ impl Renderer {
             FrameGraphQueue::Opaque
         };
 
-
         let deferred = self.renderer_3d.as_ref().is_some_and(|runtime| {
             rendering::mesh_system::StaticSortManager::try_add_mesh(runtime, &mesh)
         });
@@ -1027,15 +869,6 @@ impl Renderer {
         &self,
     ) -> Option<rendering::projected_shroud::ProjectedShroudProjection> {
         self.mesh_render_manager.projected_shroud_projection()
-    }
-
-    /// Add a decal mesh to the render list
-    /// Equivalent to C++ Add_To_Render_List for decals
-    pub fn add_decal_mesh_to_render_list(
-        &mut self,
-        decal_mesh: std::sync::Arc<rendering::mesh_system::MeshClass>,
-    ) -> RendererResult<()> {
-        self.queue_decal_mesh(decal_mesh)
     }
 
     /// Retrieve the current frame mesh rendering statistics

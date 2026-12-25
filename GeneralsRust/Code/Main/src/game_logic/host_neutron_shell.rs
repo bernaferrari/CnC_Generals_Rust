@@ -260,32 +260,6 @@ pub fn should_apply_neutron_blast(
     has_neutron_upgrade && fired_slot == 1 && is_nuke_cannon
 }
 
-#[derive(Debug, Clone, Default, Serialize, Deserialize)]
-pub struct HostNeutronShellRegistry {
-    /// Residual neutron secondary blasts applied.
-    pub blasts: u32,
-    /// Infantry killed by residual blast.
-    pub infantry_kills: u32,
-    /// Vehicles unmanned by residual blast.
-    pub vehicles_unmanned: u32,
-    /// Combat-bike / kill-vehicle residual destructions.
-    pub vehicles_killed: u32,
-    /// Passengers residual killed on unman path.
-    pub passengers_killed: u32,
-    /// Ally targets skipped when AffectAllies residual false path.
-    pub ally_skips: u32,
-}
-
-impl HostNeutronShellRegistry {
-    pub fn new() -> Self {
-        Self::default()
-    }
-
-    pub fn clear(&mut self) {
-        *self = Self::default();
-    }
-}
-
 /// Apply NukeCannonNeutronWeapon ScatterRadiusVsInfantry residual to aim.
 #[cfg(test)]
 pub fn neutron_shell_scatter_aim(aim: Vec3, target_is_infantry: bool, seed: u32) -> (Vec3, bool) {

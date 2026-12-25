@@ -150,10 +150,6 @@ impl Achievement {
         self
     }
 
-    pub fn with_game_id(mut self, game_id: String) -> Self {
-        self.game_id = Some(game_id);
-        self
-    }
 }
 
 /// Achievement calculator for post-game analysis

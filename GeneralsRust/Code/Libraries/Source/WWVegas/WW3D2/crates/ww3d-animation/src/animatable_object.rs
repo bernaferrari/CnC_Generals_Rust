@@ -160,12 +160,6 @@ impl Animatable3DObjClass {
         self.htree.num_pivots()
     }
 
-    /// Get bone name by index
-    /// Reference: animobj.cpp:347-354 (Animatable3DObjClass::Get_Bone_Name)
-    pub fn get_bone_name(&self, bone_index: usize) -> Option<&str> {
-        self.htree.get_bone_name(bone_index)
-    }
-
     /// Get bone index by name
     /// Reference: animobj.cpp:369-376 (Animatable3DObjClass::Get_Bone_Index)
     pub fn get_bone_index(&self, bone_name: &str) -> usize {
@@ -594,32 +588,6 @@ impl Animatable3DObjClass {
         } else {
             false
         }
-    }
-
-    /// Peek at animation and info
-    /// Reference: animobj.cpp:1047-1058 (Animatable3DObjClass::Peek_Animation_And_Info)
-    pub fn peek_animation_and_info(
-        &self,
-    ) -> Option<(Arc<HAnimClass>, f32, u32, AnimationMode, f32)> {
-        if self.cur_motion_mode == MotionMode::SingleAnim {
-            self.mode_anim.motion.as_ref().map(|motion| {
-                (
-                    motion.clone(),
-                    self.mode_anim.frame,
-                    motion.num_frames,
-                    self.mode_anim.anim_mode,
-                    self.mode_anim.frame_rate_multiplier,
-                )
-            })
-        } else {
-            None
-        }
-    }
-
-    /// Set animation frame rate multiplier
-    /// Reference: animobj.cpp:1063-1067 (Animatable3DObjClass::Set_Animation_Frame_Rate_Multiplier)
-    pub fn set_animation_frame_rate_multiplier(&mut self, multiplier: f32) {
-        self.mode_anim.frame_rate_multiplier = multiplier;
     }
 
     /// Update animation (call this every frame)

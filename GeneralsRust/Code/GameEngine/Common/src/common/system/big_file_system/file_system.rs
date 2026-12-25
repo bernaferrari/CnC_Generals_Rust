@@ -697,15 +697,6 @@ impl BigFileSystem {
         }
     }
 
-    /// Get a mutable reference to a BIG file by archive name
-    pub fn get_big_file(&mut self, filename: &str) -> Option<&mut BigFile> {
-        let key = filename.replace('\\', "/").to_lowercase();
-        self.archive_lookup
-            .get(&key)
-            .and_then(|&idx| self.archives.get_mut(idx))
-            .map(|entry| &mut entry.big_file)
-    }
-
     /// Retrieve archived file metadata for the given filename.
     pub fn get_archived_file_info(&self, filename: &AsciiString) -> Option<ArchivedFileInfo> {
         let canonical = member_key(filename.as_str());

@@ -11,7 +11,6 @@
 
 pub use generals_game_domain::primitives::*;
 
-
 #[derive(Clone)]
 pub struct TemplateModuleInfo {
     pub name: AsciiString,

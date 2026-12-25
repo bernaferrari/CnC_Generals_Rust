@@ -219,21 +219,6 @@ impl UnitCommandPanel {
     }
 }
 
-/// Building interface for construction
-pub struct BuildingInterface {}
-
-impl Default for BuildingInterface {
-    fn default() -> Self {
-        Self::new()
-    }
-}
-
-impl BuildingInterface {
-    pub fn new() -> Self {
-        Self {}
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;

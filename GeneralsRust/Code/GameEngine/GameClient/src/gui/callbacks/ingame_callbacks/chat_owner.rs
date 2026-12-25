@@ -230,12 +230,6 @@ pub(crate) fn chat_type_label(chat_type: &InGameChatType, active: bool) -> Strin
         InGameChatType::Players => "Chat:Players",
     })
 }
-pub fn set_in_game_chat_type(
-    chat_type: InGameChatType,
-    effects: &mut WindowEventEffects<'_>,
-) -> Result<(), Box<dyn std::error::Error>> {
-    set_type_selected(chat_type, effects, None)
-}
 fn set_type_selected(
     chat_type: InGameChatType,
     effects: &mut WindowEventEffects<'_>,
@@ -253,16 +247,6 @@ fn set_type_selected(
 }
 pub fn get_in_game_chat_type(effects: &mut WindowEventEffects<'_>) -> InGameChatType {
     effects.with_ingame_ui(|owner| owner.chat.chat_type.clone())
-}
-pub fn is_in_game_chat_active(effects: &mut WindowEventEffects<'_>) -> bool {
-    windows(effects).is_some_and(|windows| !windows.parent.borrow().is_hidden())
-}
-pub fn show_in_game_chat(
-    immediate: bool,
-    manager: &mut WindowManager,
-    effects: &mut WindowEventEffects<'_>,
-) -> Result<(), Box<dyn std::error::Error>> {
-    show_selected(immediate, manager, effects, None)
 }
 fn show_selected(
     _immediate: bool,

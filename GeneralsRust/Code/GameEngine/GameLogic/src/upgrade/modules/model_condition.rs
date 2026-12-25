@@ -8,7 +8,6 @@ use game_engine::common::thing::module::{Module, ModuleData, NameKeyType};
 pub use generals_sim::object::upgrade_module_data::ModelConditionUpgradeModuleData;
 pub(crate) use generals_sim::object::upgrade_module_data::parse_model_condition_flag;
 
-
 pub struct ModelConditionUpgrade {
     module_name_key: NameKeyType,
     data: game_engine::common::thing::module::ModuleDataView<ModelConditionUpgradeModuleData>,

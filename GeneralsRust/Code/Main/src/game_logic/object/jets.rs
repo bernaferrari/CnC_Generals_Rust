@@ -555,7 +555,6 @@ impl Object {
             .unwrap_or("SET_NORMAL")
     }
 
-
     fn jet_ai_data(
         &self,
     ) -> Option<parking_lot::MappedRwLockReadGuard<'_, game_engine::common::thing::jet_ai_data::JetAIUpdateModuleData>> {

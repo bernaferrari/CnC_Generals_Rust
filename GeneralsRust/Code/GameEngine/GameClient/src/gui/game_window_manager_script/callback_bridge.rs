@@ -91,60 +91,6 @@ impl ScriptCallbackRegistry {
         }))
     }
 
-    /// Create a complete `GwCallbacks` instance by resolving all four
-    /// callback names (system, input, tooltip, draw). Each field is set
-    /// only if the name resolves to a registered callback.
-    pub fn create_window_callbacks(
-        &self,
-        system_name: &str,
-        input_name: &str,
-        tooltip_name: &str,
-        draw_name: &str,
-    ) -> GwCallbacks {
-        let mut callbacks = GwCallbacks::default();
-        if let Some(callback) = self
-            .win_system_legacy
-            .get(&normalize_callback_name(system_name))
-        {
-            let callback = Arc::clone(callback);
-            callbacks.system = Some(Rc::new(move |win, msg, d1, d2| callback(win, msg, d1, d2)));
-        } else if let Some(cb) = self.create_system_callback(system_name) {
-            callbacks.system_with_message_sink = Some(cb);
-        }
-        if let Some(callback) = self
-            .win_input_legacy
-            .get(&normalize_callback_name(input_name))
-        {
-            let callback = Arc::clone(callback);
-            callbacks.input = Some(Rc::new(move |win, msg, d1, d2| callback(win, msg, d1, d2)));
-        } else if let Some(cb) = self.create_input_callback(input_name) {
-            callbacks.input_with_message_sink = Some(cb);
-        }
-        if let Some(cb) = self.create_tooltip_callback(tooltip_name) {
-            // Adapt from Fn(&GameWindow, u32, &mut crate::input::Mouse) to Fn(&GameWindow, &WindowInstanceData, u32)
-            callbacks.tooltip = Some(Box::new(
-                move |win: &GameWindow,
-                      _inst: &WindowInstanceData,
-                      time: u32,
-                      mouse: &mut crate::input::Mouse| {
-                    cb(win, time, mouse);
-                },
-            ));
-        }
-        if let Some(cb) = self.create_draw_callback(draw_name) {
-            callbacks.draw =
-                Some(Box::new(
-                    move |win: &GameWindow,
-                          inst: &WindowInstanceData,
-                          draw_context: &mut crate::gui::window_draw_context::WindowDrawContext<
-                        '_,
-                    >| {
-                        cb(win, inst, draw_context);
-                    },
-                ));
-        }
-        callbacks
-    }
 }
 
 /// Normalize a callback name: strip brackets/quotes, convert "None"/empty to "".

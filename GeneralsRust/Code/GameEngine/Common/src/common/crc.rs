@@ -118,11 +118,6 @@ impl WordCrc {
         self.update(s.as_bytes());
     }
 
-    pub fn write_unicode(&mut self, s: &str) {
-        let bytes: Vec<u8> = s.encode_utf16().flat_map(u16::to_le_bytes).collect();
-        self.update(&bytes);
-    }
-
     /// C++ `xferUser((Matrix3D *)getTransformMatrix(), sizeof(Matrix3D))`:
     /// WWMath `Matrix3D` is 3x4 `Real`s (48 bytes), row-major.
     pub fn write_matrix3d_from_cols(&mut self, cols: [f32; 16]) {
@@ -244,12 +239,6 @@ impl Crc {
         self.crc = value;
     }
 
-    /// Add another CRC value to this one
-    pub fn add_crc_value(&mut self, other_crc: u32) {
-        // Simple addition - in real implementation might be more sophisticated
-        self.crc = self.crc.wrapping_add(other_crc);
-    }
-
     /// Compute CRC of a single explicitly encoded value (see [`CrcValue`]).
     pub fn compute_single<T: CrcValue>(&mut self, value: &T) {
         value.update_crc(self);
@@ -274,10 +263,6 @@ impl Crc {
         Self::from_buffer(s.as_bytes())
     }
 
-    /// Update CRC with a string
-    pub fn update_with_string(&mut self, s: &str) {
-        self.compute_crc(s.as_bytes());
-    }
 }
 
 /// Implement common traits for CRC

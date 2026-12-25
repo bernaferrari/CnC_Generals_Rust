@@ -136,10 +136,7 @@ pub mod special_ability_update {
 }
 
 pub mod special_power_update_module {
-    pub use super::special_power_update::{
-        SpecialPowerCommandOption, SpecialPowerUpdateModule, SpecialPowerUpdateModuleData,
-        SpecialPowerUpdateModuleFactory,
-    };
+    pub use super::special_power_update::{SpecialPowerCommandOption, SpecialPowerUpdateModule, SpecialPowerUpdateModuleData};
 }
 
 pub mod spectre_gunship_deployment_update {
@@ -195,10 +192,7 @@ pub mod production_exit_update {
     }
 
     pub mod queue_production_exit_update {
-        pub use crate::object::behavior::queue_production_exit_behavior::{
-            ExitResult, QueueProductionExitBehavior as QueueProductionExitUpdate,
-            QueueProductionExitModuleData as QueueProductionExitUpdateModuleData,
-        };
+        pub use crate::object::behavior::queue_production_exit_behavior::{QueueProductionExitBehavior as QueueProductionExitUpdate, QueueProductionExitModuleData as QueueProductionExitUpdateModuleData};
     }
 
     pub mod spawn_point_production_exit_update {
@@ -237,7 +231,6 @@ pub mod ai_update_interface {
 
     use crate::common::Real;
 
-    pub const AI_FAST_AS_POSSIBLE: Real = 999_999.0;
     pub const MAX_WAYPOINTS: usize = 16;
     pub const MAX_TURRETS: usize = 2;
 
@@ -284,11 +277,6 @@ pub mod ai_update_interface {
     }
 
     impl AIUpdateInterfaceModule {
-        pub(crate) fn runtime_ai_owned(
-            &self,
-        ) -> Option<Arc<Mutex<dyn crate::modules::AIUpdateInterface>>> {
-            self.runtime_ai.clone()
-        }
 
         pub fn new(module_name_key: NameKeyType, data: ModuleDataHandle) -> Self {
             Self {
@@ -378,14 +366,6 @@ pub mod bone_fx_update {
         ) {
         }
 
-        pub fn change_body_damage_state_simple(
-            &mut self,
-            _old_state: BodyDamageType,
-            _new_state: BodyDamageType,
-        ) {
-        }
-
-        pub fn stop_all_bone_fx_simple(&mut self) {}
     }
 
     impl UpdateModuleInterface for BoneFXUpdate {
@@ -789,34 +769,12 @@ pub mod missile_ai_update {
 
     pub use generals_sim::object::missile_ai_update::MissileAIUpdateModuleData;
 
-    #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-    pub enum MissileState {
-        #[default]
-        PreLaunch,
-        Launch,
-        Ignition,
-        Attacking,
-        Kill,
-        KillSelf,
-    }
-
     #[derive(Debug, Clone, Default)]
     pub struct MissileAIUpdate;
 
     impl MissileAIUpdate {
         pub fn new(_data: ModuleDataHandle, _current_frame: UnsignedInt) -> Self {
             Self
-        }
-
-        pub fn projectile_launch_at_object_or_position(
-            &mut self,
-            _victim: Option<ObjectID>,
-            _victim_pos: &Coord3D,
-            _launch_pos: &Coord3D,
-            _launcher: Option<ObjectID>,
-            _detonation_weapon: Option<Weak<WeaponTemplate>>,
-            _exhaust_sys_override: Option<Arc<ParticleSystemTemplate>>,
-        ) {
         }
 
         pub fn projectile_handle_collision(&mut self, _other: Option<ObjectID>) -> bool {
@@ -839,10 +797,6 @@ pub mod missile_ai_update {
         }
 
         pub fn projectile_now_jammed(&mut self) {}
-
-        pub fn projectile_is_armed(&self) -> bool {
-            false
-        }
 
         pub fn projectile_get_launcher_id(&self) -> ObjectID {
             INVALID_ID
@@ -877,17 +831,6 @@ pub mod missile_ai_update {
         ) {
         }
 
-        pub fn projectile_launch_at_object_or_position(
-            &mut self,
-            _victim: Option<ObjectID>,
-            _victim_pos: &Coord3D,
-            _launcher: Option<ObjectID>,
-            _weapon_slot: WeaponSlotType,
-            _specific_barrel_to_use: i32,
-            _detonation_weapon: Option<Weak<WeaponTemplate>>,
-            _exhaust_sys_override: Option<Arc<ParticleSystemTemplate>>,
-        ) {
-        }
     }
 
     impl UpdateModuleInterface for MissileAIUpdateBehavior {
@@ -927,16 +870,6 @@ pub mod missile_ai_update {
         }
     }
 
-    pub struct MissileAIUpdateFactory;
-
-    impl MissileAIUpdateFactory {
-        pub fn create_behavior(
-            thing: Arc<RwLock<Object>>,
-            module_data: ModuleDataHandle,
-        ) -> Result<Box<dyn BehaviorModuleInterface>, Box<dyn std::error::Error + Send + Sync>> {
-            Ok(Box::new(MissileAIUpdateBehavior::new(thing, module_data)?))
-        }
-    }
 }
 
 pub mod neutron_missile_update {
@@ -970,18 +903,6 @@ pub mod neutron_missile_update {
                 module_data,
                 module_name_key: NameKeyGenerator::name_to_key(module_name.as_str()),
             }
-        }
-
-        pub fn projectile_launch_at_object_or_position(
-            &mut self,
-            _victim: Option<&Object>,
-            _victim_pos: Option<&Coord3D>,
-            _launcher: Option<&Object>,
-            _wslot: WeaponSlotType,
-            _specific_barrel_to_use: i32,
-            _det_weap: Option<&WeaponTemplate>,
-            _exhaust_sys_override: Option<AsciiString>,
-        ) {
         }
 
         pub fn projectile_handle_collision(
@@ -1307,10 +1228,6 @@ pub mod production_update {
             }
         }
 
-        pub fn get_production_quantity_remaining(&self) -> i32 {
-            self.production_quantity_total - self.production_quantity_produced
-        }
-
         pub fn one_production_successful(&mut self) {
             self.production_quantity_produced += 1;
         }
@@ -1322,10 +1239,6 @@ pub mod production_update {
     impl ProductionUpdate {
         pub fn new(_thing: ThingId, _module_data: ProductionUpdateModuleData) -> Self {
             Self
-        }
-
-        pub fn can_queue_upgrade(&self, _upgrade: &UpgradeTemplate) -> CanMakeType {
-            CanMakeType::Ok
         }
 
         pub fn can_queue_create_unit(
@@ -1355,19 +1268,8 @@ pub mod production_update {
             false
         }
 
-        pub fn cancel_unit_create(
-            &mut self,
-            _production_id: ProductionID,
-            _ctx: &mut UpdateContext<'_>,
-        ) {
-        }
-
         pub fn update(&mut self, _ctx: &mut UpdateContext<'_>) -> UpdateSleepTime {
             UpdateSleepTime::Forever
-        }
-
-        pub fn count_unit_type_in_queue(&self, _unit_type: &dyn ThingTemplate) -> u32 {
-            0
         }
 
         pub fn on_die(&mut self, _damage_info: &DamageInfo, _ctx: &mut UpdateContext<'_>) {}
@@ -1552,10 +1454,6 @@ pub mod special_power_update {
             }
         }
 
-        pub fn get_owner_object_id(&self) -> u32 {
-            self.owner_object_id
-        }
-
         pub fn does_special_power_update_pass_science_test(&self) -> bool {
             true
         }
@@ -1563,8 +1461,6 @@ pub mod special_power_update {
         pub fn get_extra_required_science(&self) -> ScienceType {
             SCIENCE_INVALID
         }
-
-        pub fn set_extra_required_science(&mut self, _science: ScienceType) {}
 
         pub fn load_post_process(&mut self) {}
     }
@@ -1623,29 +1519,6 @@ pub mod special_power_update {
         }
     }
 
-    pub struct SpecialPowerUpdateModuleFactory;
-
-    impl SpecialPowerUpdateModuleFactory {
-        pub fn create_module(
-            &self,
-            object: Weak<RwLock<GameObject>>,
-            module_data: ModuleDataHandle,
-        ) -> Box<dyn BehaviorModuleInterface> {
-            let object_id = object
-                .upgrade()
-                .and_then(|obj| obj.read().ok().map(|guard| guard.get_id()))
-                .unwrap_or(crate::common::types::INVALID_ID);
-            assert!(
-                module_data.is::<SpecialPowerUpdateModuleData>(),
-                "invalid SpecialPowerUpdate data"
-            );
-            Box::new(SpecialPowerUpdateModule {
-                owner_object_id: object_id,
-                module_data,
-            })
-        }
-    }
-
     impl UpdateModuleInterface for SpecialPowerUpdateModule {
         fn update(
             &mut self,
@@ -1692,12 +1565,6 @@ pub mod special_power_update {
         }
     }
 
-    pub fn does_special_power_update_pass_science_test_for_object(
-        _object: &GameObject,
-        extra_required_science: ScienceType,
-    ) -> bool {
-        extra_required_science == SCIENCE_INVALID
-    }
 }
 
 pub mod spy_vision_update {
@@ -1761,16 +1628,6 @@ pub mod spy_vision_update {
         pub(crate) fn bind_update_proxy(&mut self, _proxy: crate::object::UpdateModulePtr) {}
 
         pub fn upgrade_implementation(&mut self) {}
-
-        pub(crate) fn owned_observation(
-            &self,
-        ) -> Result<(crate::object::UpdateModulePtr, bool, KindOfMaskType), String> {
-            Err("SpyVisionUpdate stubbed".into())
-        }
-
-        pub(crate) fn finish_disabled_at(&mut self, _frame: UnsignedInt, _now: UnsignedInt) {}
-
-        pub(crate) fn finish_activation_at(&mut self, _duration: UnsignedInt, _now: UnsignedInt) {}
 
         pub fn set_disabled_until_frame(&mut self, _frame: UnsignedInt) {}
 
@@ -1999,14 +1856,6 @@ pub mod ai_update {
 
         pub use generals_sim::object::ai_subclass_data::ChinookAIUpdateModuleData;
 
-        pub fn chinook_evac_pipeline() -> [&'static str; 4] {
-            ["", "", "", ""]
-        }
-
-        pub fn chinook_evac_and_exit_pipeline() -> [&'static str; 6] {
-            ["", "", "", "", "", ""]
-        }
-
         #[derive(Debug, Default)]
         pub struct ChinookAIUpdate;
 
@@ -2021,34 +1870,6 @@ pub mod ai_update {
                 false
             }
 
-            pub fn private_get_repaired_for_owner(
-                &mut self,
-                _owner: &Arc<RwLock<Object>>,
-                _repair_depot_id: ObjectID,
-                _cmd_source: CommandSourceType,
-                _ai: &mut dyn AiStateRuntime,
-            ) {
-            }
-
-            pub fn private_combat_drop_for_owner(
-                &mut self,
-                _owner: &Arc<RwLock<Object>>,
-                _target_id: Option<ObjectID>,
-                _pos: Coord3D,
-                _cmd_source: CommandSourceType,
-                _ai: &mut dyn AiStateRuntime,
-            ) {
-            }
-
-            pub fn handle_command_with_runtime(
-                &mut self,
-                _params: &AiCommandParams,
-                _runtime: &mut UnitAiStateLoan<'_, '_>,
-                _driver: &mut AIStateMachineDriver<'_>,
-            ) -> bool {
-                false
-            }
-
             pub fn handle_command(
                 &mut self,
                 _params: &AiCommandParams,
@@ -2059,51 +1880,11 @@ pub mod ai_update {
 
             pub fn private_idle(&mut self, _cmd_source: CommandSourceType) {}
 
-            pub fn private_dock(
-                &mut self,
-                _dock_id: Option<ObjectID>,
-                _cmd_source: CommandSourceType,
-            ) {
-            }
-
             pub fn private_attack_object(
                 &self,
                 _victim_id: ObjectID,
                 _max_shots_to_fire: i32,
                 _cmd_source: CommandSourceType,
-            ) {
-            }
-
-            pub fn private_force_attack_object(
-                &self,
-                _victim_id: ObjectID,
-                _max_shots_to_fire: i32,
-                _cmd_source: CommandSourceType,
-            ) {
-            }
-
-            pub fn private_attack_position(
-                &self,
-                _pos: &Coord3D,
-                _max_shots_to_fire: i32,
-                _cmd_source: CommandSourceType,
-            ) {
-            }
-
-            pub fn private_get_repaired(
-                &mut self,
-                _repair_depot_id: ObjectID,
-                _cmd_source: CommandSourceType,
-                _ai: &mut dyn AiStateRuntime,
-            ) {
-            }
-
-            pub fn private_combat_drop(
-                &mut self,
-                _target_id: Option<ObjectID>,
-                _pos: Coord3D,
-                _cmd_source: CommandSourceType,
-                _ai: &mut dyn AiStateRuntime,
             ) {
             }
 
@@ -2123,10 +1904,6 @@ pub mod ai_update {
                 true
             }
 
-            pub fn is_landed(&self) -> bool {
-                false
-            }
-
             pub fn get_ai_free_to_exit(&self, _exiter: &Object) -> AIFreeToExitType {
                 AIFreeToExitType::FreeToExit
             }
@@ -2134,8 +1911,6 @@ pub mod ai_update {
             pub fn get_upgraded_supply_boost(&self) -> u32 {
                 0
             }
-
-            pub fn set_airfield_for_healing(&mut self, _id: ObjectID) {}
 
             pub fn update(
                 &mut self,
@@ -2311,21 +2086,6 @@ pub mod ai_update {
                 true
             }
 
-            pub(crate) fn deliver_payload_with_ai(
-                &mut self,
-                _ai: &mut dyn AIUpdateInterface,
-                _move_to_pos: &Coord3D,
-                _target_pos: &Coord3D,
-                _data: &super::deliver_payload_data::DeliverPayloadData,
-            ) {
-            }
-
-            pub(crate) fn deliver_payload_via_module_data_with_ai(
-                &mut self,
-                _ai: &mut dyn AIUpdateInterface,
-                _move_to_pos: &Coord3D,
-            ) {
-            }
         }
 
         impl DeliverPayloadAIUpdateInterface for DeliverPayloadAIUpdate {
@@ -2427,22 +2187,6 @@ pub mod ai_update {
         pub mod owned_state {
             use super::{Coord3D, DozerTask, ObjectID};
 
-            #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
-            pub(crate) enum DozerStep {
-                Continue,
-                CancelTask {
-                    task: DozerTask,
-                },
-                MoveToPosition {
-                    task: DozerTask,
-                    target: ObjectID,
-                    position: Coord3D,
-                    ignore_obstacle_count: u8,
-                    action_dock: bool,
-                },
-                BuildComplete,
-            }
-
             #[cfg(test)]
             #[derive(Debug, Clone, Copy, PartialEq)]
             pub(crate) struct DozerOwnedObservation {
@@ -2480,22 +2224,8 @@ pub mod ai_update {
                 Self
             }
 
-            pub fn get_repair_health_per_second(&self) -> Real {
-                0.0
-            }
-
-            pub fn get_bored_time(&self) -> Real {
-                0.0
-            }
-
             pub fn get_current_task(&self) -> DozerTask {
                 DozerTask::Invalid
-            }
-
-            pub fn set_current_task(&mut self, _task: DozerTask) {}
-
-            pub fn get_build_sub_task(&self) -> DozerBuildSubTask {
-                DozerBuildSubTask::SelectBuildDockLocation
             }
 
             pub fn is_task_pending(&self, _task: DozerTask) -> bool {
@@ -2506,27 +2236,7 @@ pub mod ai_update {
                 false
             }
 
-            pub fn get_task_target(&self, _task: DozerTask) -> ObjectID {
-                INVALID_ID
-            }
-
-            pub fn get_most_recent_command(&self) -> DozerTask {
-                DozerTask::Invalid
-            }
-
-            pub fn get_dock_point(
-                &self,
-                _task: DozerTask,
-                _point: DozerDockPoint,
-            ) -> Option<Coord3D> {
-                None
-            }
-
-            pub fn new_task(&mut self, _task: DozerTask, _target_id: ObjectID) {}
-
             pub fn cancel_task(&mut self, _task: DozerTask) {}
-
-            pub fn internal_task_complete(&mut self, _task: DozerTask) {}
 
             pub(crate) fn cancel_task_bookkeeping_owned(
                 &mut self,
@@ -2542,23 +2252,7 @@ pub mod ai_update {
                 Ok(())
             }
 
-            pub fn internal_cancel_task(&mut self, _task: DozerTask) {}
-
             pub fn on_delete(&mut self) {}
-
-            pub fn set_repair_target(
-                &mut self,
-                _target_id: ObjectID,
-                _cmd_source: CommandSourceType,
-            ) {
-            }
-
-            pub fn set_resume_construction_target(
-                &mut self,
-                _target_id: ObjectID,
-                _cmd_source: CommandSourceType,
-            ) {
-            }
 
             pub fn set_build_task(
                 &mut self,
@@ -2577,21 +2271,7 @@ pub mod ai_update {
             ) {
             }
 
-            pub(crate) fn start_building_sound_with_world(
-                &mut self,
-                _sound: &AudioEventRts,
-                _construction_site_id: ObjectID,
-                _world: &mut dyn crate::modules::ai_world::AiWorld,
-            ) {
-            }
-
             pub fn finish_building_sound(&mut self) {}
-
-            pub(crate) fn finish_building_sound_with_world(
-                &mut self,
-                _world: &mut dyn crate::modules::ai_world::AiWorld,
-            ) {
-            }
 
             pub fn update(&mut self) -> StateReturnType {
                 StateReturnType::Continue
@@ -2613,91 +2293,6 @@ pub mod ai_update {
                 false
             }
 
-            pub(crate) fn build_or_repair_position_query(
-                _owner_id: ObjectID,
-                _owner_position: &Coord3D,
-                _target_id: ObjectID,
-                _target_position: &Coord3D,
-                _target_major_radius: Real,
-                _owner_airborne: bool,
-            ) -> (Coord3D, FindPositionOptions) {
-                (Coord3D::ZERO, FindPositionOptions::default())
-            }
-
-            pub(crate) fn validate_owned_delete(&self) -> Result<(), String> {
-                Ok(())
-            }
-
-            pub(crate) fn validate_owned_delete_idle(
-                &self,
-                _task: DozerTask,
-            ) -> Result<(), String> {
-                Ok(())
-            }
-
-            pub(crate) fn delete_cleanup_targets_owned(&self) -> [ObjectID; DOZER_NUM_TASKS] {
-                [INVALID_ID; DOZER_NUM_TASKS]
-            }
-
-            pub(crate) fn prepare_primary_step_with_world(
-                &mut self,
-                _regular_idle: bool,
-                _world: &mut dyn crate::modules::ai_world::AiWorld,
-            ) -> Result<owned_state::DozerStep, String> {
-                Ok(owned_state::DozerStep::Continue)
-            }
-
-            pub(crate) fn finish_primary_step_with_world(
-                &mut self,
-                _step: &owned_state::DozerStep,
-                _world: &mut dyn crate::modules::ai_world::AiWorld,
-            ) -> Result<(), String> {
-                Ok(())
-            }
-
-            pub(crate) fn owned_build_is_admitted(&self) -> bool {
-                false
-            }
-
-            pub(crate) fn owned_primary_is_admitted(&self) -> bool {
-                false
-            }
-
-            pub(crate) fn pending_owned_completion(
-                &self,
-            ) -> Option<crate::modules::OwnedDozerBuildCompletion> {
-                None
-            }
-
-            pub(crate) fn validate_owned_completion(
-                &self,
-                _receipt: &crate::modules::OwnedDozerBuildCompletion,
-            ) -> Result<(), String> {
-                Ok(())
-            }
-
-            pub(crate) fn finish_owned_completion_bookkeeping(
-                &mut self,
-                _world: &mut dyn crate::modules::ai_world::AiWorld,
-            ) -> Result<(), String> {
-                Ok(())
-            }
-
-            pub(crate) fn owned_fortify_is_admitted(&self) -> bool {
-                false
-            }
-
-            pub(crate) fn validate_owned_action_move(
-                &self,
-                _task: DozerTask,
-                _target: ObjectID,
-                _position: Coord3D,
-                _ignore_obstacle_count: u8,
-                _action_dock: bool,
-            ) -> Result<(), String> {
-                Ok(())
-            }
-
             #[cfg(test)]
             pub(crate) fn owned_state_observation_for_test(
                 &self,
@@ -2711,29 +2306,6 @@ pub mod ai_update {
                     idle_marked: false,
                     enter_frame: None,
                 }
-            }
-
-            pub(crate) fn validate_owned_action_idle(
-                &self,
-                _task: DozerTask,
-            ) -> Result<(), String> {
-                Ok(())
-            }
-
-            pub(crate) fn request_fortify_with_world(
-                &mut self,
-                _target: ObjectID,
-                _world: &mut dyn crate::modules::ai_world::AiWorld,
-            ) -> Result<(), String> {
-                Ok(())
-            }
-
-            pub(crate) fn update_primary_with_world(
-                &mut self,
-                _regular_idle: bool,
-                _world: &mut dyn crate::modules::ai_world::AiWorld,
-            ) -> Result<(), String> {
-                Ok(())
             }
 
             pub(crate) fn finish_cancelled_task_with_world(
@@ -2866,11 +2438,6 @@ pub mod ai_update {
                 self.inherited.set_runtime_ai(runtime);
             }
 
-            pub(crate) fn runtime_ai_owned(
-                &self,
-            ) -> Option<Arc<Mutex<dyn AIUpdateInterface>>> {
-                self.inherited.runtime_ai_owned()
-            }
         }
 
         impl Module for DozerAIUpdateModule {
@@ -2963,23 +2530,6 @@ pub mod ai_update {
                 false
             }
 
-            pub fn is_hacking_state(&self) -> bool {
-                false
-            }
-
-            pub fn is_hacking_packing_or_unpacking_state(&self) -> bool {
-                false
-            }
-
-            pub fn handle_command_with_runtime(
-                &mut self,
-                _params: &AiCommandParams,
-                _runtime: &mut UnitAiStateLoan<'_, '_>,
-                _driver: &mut AIStateMachineDriver<'_>,
-            ) -> bool {
-                false
-            }
-
             pub fn handle_command(
                 &mut self,
                 _params: &AiCommandParams,
@@ -3034,41 +2584,13 @@ pub mod ai_update {
 
             pub fn on_object_created(&mut self, _ai: &mut UnitAiStateLoan<'_, '_>) {}
 
-            pub fn set_takeoff_in_progress(&mut self, _value: bool) {}
-
-            pub fn set_landing_in_progress(&mut self, _value: bool) {}
-
-            pub fn set_taxi_in_progress(&mut self, _value: bool) {}
-
-            pub fn set_allow_air_loco(&mut self, _value: bool) {}
-
             pub fn allow_air_loco(&self) -> bool {
                 false
             }
 
-            pub fn allow_circling(&self) -> bool {
-                false
-            }
-
-            pub fn set_suppress_command_store(&mut self, _value: bool) {}
-
-            pub fn suppress_command_store(&self) -> bool {
-                false
-            }
-
-            pub fn set_has_pending_command(&mut self, _value: bool) {}
-
             pub fn has_pending_command(&self) -> bool {
                 false
             }
-
-            pub fn pending_command_type(&self) -> Option<AiCommandType> {
-                None
-            }
-
-            pub fn set_allow_circling(&mut self, _value: bool) {}
-
-            pub fn set_use_special_return_loco(&mut self, _value: bool) {}
 
             pub fn is_takeoff_or_landing_in_progress(&self) -> bool {
                 false
@@ -3087,10 +2609,6 @@ pub mod ai_update {
             }
 
             pub fn keeps_parking_space_when_airborne(&self) -> Bool {
-                false
-            }
-
-            pub fn should_block_idle(&self, _pending_command: Option<AiCommandType>) -> bool {
                 false
             }
 
@@ -3127,17 +2645,9 @@ pub mod ai_update {
                 false
             }
 
-            pub fn store_most_recent_command(&mut self, _params: &AiCommandParams) {}
-
-            pub fn reconstitute_command_params(&self) -> AiCommandParams {
-                AiCommandParams::new(AiCommandType::Idle, CommandSourceType::FromAi)
-            }
-
             pub fn get_sneaky_targeting_offset(&self, _offset: &mut Coord3D) -> bool {
                 false
             }
-
-            pub fn prune_dead_targeters(&mut self) {}
 
             pub fn add_targeter(&mut self, _id: ObjectID, _add: bool) {}
 
@@ -3250,41 +2760,6 @@ pub mod ai_update {
                 Ok(())
             }
 
-            pub fn handle_execute_railed_transport(
-                &mut self,
-                _cmd_source: CommandSourceType,
-                _ai: &mut dyn AIUpdateInterface,
-            ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
-                Ok(())
-            }
-
-            pub fn handle_evacuate(
-                &mut self,
-                _expose_stealth_units: Int,
-                _cmd_source: CommandSourceType,
-                _ai: &mut dyn AIUpdateInterface,
-            ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
-                Ok(())
-            }
-
-            pub fn handle_execute_railed_transport_with_runtime(
-                &mut self,
-                _cmd_source: CommandSourceType,
-                _owner: &Arc<RwLock<Object>>,
-                _runtime: &mut UnitAiStateLoan<'_, '_>,
-                _driver: &mut AIStateMachineDriver<'_>,
-            ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
-                Ok(())
-            }
-
-            pub fn handle_evacuate_with_runtime(
-                &mut self,
-                _expose_stealth_units: Int,
-                _cmd_source: CommandSourceType,
-                _owner: &Arc<RwLock<Object>>,
-            ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
-                Ok(())
-            }
         }
     }
 
@@ -3522,21 +2997,6 @@ pub mod ai_update {
             ) {
             }
 
-            pub fn private_force_attack_object(
-                &self,
-                _victim_id: ObjectID,
-                _max_shots_to_fire: i32,
-                _cmd_source: CommandSourceType,
-            ) {
-            }
-
-            pub fn private_attack_position(
-                &self,
-                _pos: &Coord3D,
-                _max_shots_to_fire: i32,
-                _cmd_source: CommandSourceType,
-            ) {
-            }
         }
     }
 

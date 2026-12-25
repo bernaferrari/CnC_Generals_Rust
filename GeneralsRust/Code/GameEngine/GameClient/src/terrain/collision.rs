@@ -120,39 +120,6 @@ pub struct Ray {
     pub max_distance: f32,
 }
 
-/// Sphere for collision testing
-#[derive(Debug, Clone)]
-pub struct CollisionSphere {
-    /// Sphere center
-    pub center: Vec3,
-
-    /// Sphere radius
-    pub radius: f32,
-}
-
-/// Axis-aligned bounding box for collision testing
-#[derive(Debug, Clone)]
-pub struct CollisionAABB {
-    /// Minimum bounds
-    pub min: Vec3,
-
-    /// Maximum bounds
-    pub max: Vec3,
-}
-
-/// Oriented bounding box for collision testing
-#[derive(Debug, Clone)]
-pub struct CollisionOBB {
-    /// Box center
-    pub center: Vec3,
-
-    /// Box extents (half-sizes)
-    pub extents: Vec3,
-
-    /// Box orientation axes
-    pub axes: [Vec3; 3],
-}
-
 /// Spatial acceleration structure for fast collision queries
 #[derive(Debug)]
 pub struct CollisionGrid {
@@ -738,63 +705,6 @@ impl TerrainCollision {
         properties.slope = (dx * dx + dy * dy).sqrt().atan();
 
         properties
-    }
-
-    /// Test sphere collision with terrain
-    pub fn sphere_test(&mut self, sphere: CollisionSphere) -> Vec<CollisionResult> {
-        self.stats.sphere_tests += 1;
-
-        let mut results = Vec::new();
-
-        // Sample grid cells around sphere
-        let grid_radius = (sphere.radius / self.config.grid_cell_size).ceil() as i32;
-        let center_grid = self
-            .grid
-            .world_to_grid(Vec2::new(sphere.center.x, sphere.center.z));
-
-        for grid_y in (center_grid.1 - grid_radius)..=(center_grid.1 + grid_radius) {
-            for grid_x in (center_grid.0 - grid_radius)..=(center_grid.0 + grid_radius) {
-                if let Some(cell) = self.grid.get_cell((grid_x, grid_y)) {
-                    for triangle in &cell.triangles {
-                        if let Some(result) = self.sphere_triangle_test(&sphere, triangle) {
-                            results.push(result);
-                        }
-                    }
-                }
-            }
-        }
-
-        results
-    }
-
-    /// Test sphere-triangle intersection
-    fn sphere_triangle_test(
-        &self,
-        sphere: &CollisionSphere,
-        triangle: &CollisionTriangle,
-    ) -> Option<CollisionResult> {
-        // Find closest point on triangle to sphere center
-        let closest_point = self.closest_point_on_triangle(sphere.center, triangle);
-        let distance_to_closest = (closest_point - sphere.center).length();
-
-        if distance_to_closest <= sphere.radius {
-            let normal = if distance_to_closest > 0.0 {
-                (sphere.center - closest_point).normalize()
-            } else {
-                triangle.normal
-            };
-
-            Some(CollisionResult {
-                hit: true,
-                position: closest_point,
-                normal,
-                distance: distance_to_closest,
-                material: triangle.material.clone(),
-                surface_properties: triangle.properties.clone(),
-            })
-        } else {
-            None
-        }
     }
 
     /// Find closest point on triangle to given point

@@ -234,14 +234,6 @@ pub(crate) fn config_from_client_lan_setup_with_definitions(
 }
 
 #[cfg(feature = "game_client")]
-pub fn config_from_skirmish_launch(
-    descriptor: &game_engine::common::message_stream::ClientSkirmishLaunch,
-    multiplayer: &game_engine::common::ini::ini_multiplayer::MultiplayerSettings,
-) -> Option<SkirmishMatchConfig> {
-    config_from_skirmish_launch_with_definitions(descriptor, None, multiplayer)
-}
-
-#[cfg(feature = "game_client")]
 pub(crate) fn config_from_skirmish_launch_with_definitions(
     descriptor: &game_engine::common::message_stream::ClientSkirmishLaunch,
     definitions: Option<&game_engine::common::rts::player_template::PlayerTemplateStore>,

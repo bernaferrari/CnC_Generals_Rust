@@ -20,7 +20,6 @@ impl Module for MarkerModule {
     }
 }
 
-
 fn create_module(_: Arc<dyn Thing>, data: ModuleDataHandle) -> Box<dyn Module> {
     Box::new(MarkerModule { data, marker: 1 })
 }
@@ -347,7 +346,6 @@ impl ModuleData for PostLoadErrorData {
         self.tag_key
     }
 }
-
 
 fn create_post_load_error_data(_: Option<&mut INI>) -> Box<dyn ModuleData> {
     Box::new(PostLoadErrorData {

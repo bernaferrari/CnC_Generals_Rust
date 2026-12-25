@@ -75,8 +75,6 @@ pub const BURTON_MAX_REMOTE_CHARGES: u32 = 8;
 pub const BURTON_MAX_TIMED_CHARGES: u32 = 10;
 /// Retail UniqueSpecialObjectTargets residual.
 pub const BURTON_UNIQUE_CHARGE_TARGETS: bool = true;
-/// Retail UnpackTime residual for plant charge (msec).
-pub const BURTON_CHARGE_UNPACK_TIME_MS: u32 = 5_500;
 /// UnpackTime 5500ms → 165 frames @ 30 FPS.
 pub const BURTON_CHARGE_UNPACK_TIME_FRAMES: u32 = 165;
 /// Retail FleeRangeAfterCompletion residual.

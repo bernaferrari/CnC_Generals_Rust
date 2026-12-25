@@ -26,12 +26,6 @@ use crate::common::time;
 #[cfg(feature = "perf_timers")]
 use tracing::{Level, event};
 
-/// Performance timer configuration
-#[cfg(any(feature = "debug", feature = "internal"))]
-pub const PERF_TIMERS_ENABLED: bool = !cfg!(feature = "no_perf_timers");
-#[cfg(not(any(feature = "debug", feature = "internal")))]
-pub const PERF_TIMERS_ENABLED: bool = false;
-
 pub const PERFMETRICS_BETWEEN_METRICS: u32 = 150; // C++ PerfMetrics.h
 
 /// High precision timer type
@@ -56,20 +50,6 @@ impl PrecisionTimer {
             .as_nanos() as PrecisionTime
     }
 
-    /// Get ticks per second (nanoseconds)
-    pub fn get_ticks_per_sec() -> PrecisionTime {
-        1_000_000_000 // 1 billion nanoseconds per second
-    }
-
-    /// Get ticks per millisecond
-    pub fn get_ticks_per_msec() -> f64 {
-        1_000_000.0 // 1 million nanoseconds per millisecond
-    }
-
-    /// Get ticks per microsecond
-    pub fn get_ticks_per_usec() -> f64 {
-        1_000.0 // 1 thousand nanoseconds per microsecond
-    }
 }
 
 #[cfg(feature = "perf_timers")]
@@ -136,9 +116,6 @@ pub struct PerfGather {
 
 #[cfg(feature = "perf_timers")]
 impl PerfGather {
-    pub const PERF_GROSSTIME: u32 = 0x01;
-    pub const PERF_NETTIME: u32 = 0x02;
-    pub const PERF_CALLCOUNT: u32 = 0x04;
 
     /// Create a new performance gatherer backed by an `Arc`
     pub fn new(identifier: &str, net_only: bool) -> Arc<Self> {
@@ -205,15 +182,6 @@ impl PerfGather {
         with_perf_registry(|registry| registry.reset_all());
     }
 
-    /// Dump all performance data into the tracing pipeline (and stdout for legacy parity)
-    pub fn dump_all(frame: u32) {
-        with_perf_registry(|registry| registry.export_to_tracing(Some(frame)));
-    }
-
-    /// Display the current performance graph snapshot via tracing events
-    pub fn display_graph(frame: u32) {
-        with_perf_registry(|registry| registry.export_to_tracing(Some(frame)));
-    }
 }
 
 #[cfg(feature = "perf_timers")]
@@ -284,42 +252,6 @@ impl PerfGatherRegistry {
         self.timers.borrow().clone()
     }
 
-    fn export_to_tracing(&self, frame: Option<u32>) {
-        let timers = self.snapshot();
-        if let Some(frame) = frame {
-            println!("PerfGather::dump_all frame {}", frame);
-            for timer in timers {
-                let snapshot = timer.snapshot();
-                let total_ms = snapshot.running_time_net as f64 / 1_000_000.0;
-                event!(
-                    target: "perf_timers",
-                    Level::DEBUG,
-                    frame,
-                    timer = %snapshot.identifier,
-                    total_gross_ns = snapshot.running_time_gross,
-                    total_net_ns = snapshot.running_time_net,
-                    total_net_ms = total_ms,
-                    call_count = snapshot.call_count,
-                    "perf_timer_totals"
-                );
-            }
-        } else {
-            for timer in timers {
-                let snapshot = timer.snapshot();
-                let total_ms = snapshot.running_time_net as f64 / 1_000_000.0;
-                event!(
-                    target: "perf_timers",
-                    Level::DEBUG,
-                    timer = %snapshot.identifier,
-                    total_gross_ns = snapshot.running_time_gross,
-                    total_net_ns = snapshot.running_time_net,
-                    total_net_ms = total_ms,
-                    call_count = snapshot.call_count,
-                    "perf_timer_totals"
-                );
-            }
-        }
-    }
 }
 
 #[cfg(feature = "perf_timers")]
@@ -466,11 +398,6 @@ impl PerfTimer {
         time::frame()
     }
 
-    /// Get identifier
-    pub fn get_identifier(&self) -> &str {
-        &self.identifier
-    }
-
     /// Get total running time
     pub fn get_running_time(&self) -> Duration {
         self.running_time
@@ -508,20 +435,10 @@ impl PerfMetricsOutput {
             .or_insert_with(String::new)
     }
 
-    pub fn clear_stats_string(&mut self, id: &str) {
-        self.output_stats.remove(id);
-    }
-
     pub fn get_all_stats(&self) -> &HashMap<String, String> {
         &self.output_stats
     }
 
-    pub fn display_metrics(&self) {
-        println!("Performance Metrics:");
-        for (id, stats) in &self.output_stats {
-            println!("{}: {}", id, stats);
-        }
-    }
 }
 
 impl Default for PerfMetricsOutput {
@@ -598,8 +515,6 @@ impl PerfGather {
     pub fn stop_timer(&mut self) {}
     pub fn reset(&mut self) {}
     pub fn reset_all() {}
-    pub fn dump_all(_frame: u32) {}
-    pub fn display_graph(_frame: u32) {}
 }
 
 #[cfg(not(feature = "perf_timers"))]

@@ -13,7 +13,6 @@ use crate::save_load::{SaveLoadError, SaveLoadResult};
 pub use generals_sim::combat::booby_trap::BoobyTrapRecordSnapshot;
 use std::collections::HashSet;
 
-
 pub(super) fn capture_record(
     game_logic: &GameLogic,
 ) -> SaveLoadResult<Option<BoobyTrapRecordSnapshot>> {

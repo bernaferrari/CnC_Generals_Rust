@@ -164,10 +164,6 @@ impl ControlBar {
         self.native_position == NativeHudPosition::Left
     }
 
-    pub fn native_right(&self) -> bool {
-        self.native_position == NativeHudPosition::Right
-    }
-
     pub fn native_side(&self) -> bool {
         self.native_position != NativeHudPosition::Bottom
     }
@@ -636,22 +632,6 @@ impl ControlBar {
             });
         }
         buttons
-    }
-
-    /// First enabled purchase-science button (C++ populatePurchaseScience order).
-    pub fn first_capable_purchase_science_name(&self) -> Option<String> {
-        for buttons in [
-            &self.science_state.rank1_buttons,
-            &self.science_state.rank3_buttons,
-            &self.science_state.rank8_buttons,
-        ] {
-            for btn in buttons {
-                if btn.is_enabled && !btn.is_purchased && !btn.command_name.is_empty() {
-                    return Some(btn.command_name.clone());
-                }
-            }
-        }
-        None
     }
 
     fn leftover_experience_progress_percent(&self, player: &gamelogic::player::Player) -> i32 {

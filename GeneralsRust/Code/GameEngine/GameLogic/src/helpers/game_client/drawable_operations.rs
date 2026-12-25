@@ -412,42 +412,6 @@ impl TheGameClient {
         }
     }
 
-    /// C++ `LaserUpdate::getCurrentLaserRadius`.
-    pub fn get_current_laser_radius(&self, id: u32) -> Option<Real> {
-        let stores = crate::system::engine_stores::active_services();
-        let visuals = stores.client_visuals();
-        let (template_width, growth_frames, growth_start) = {
-            let map = visuals.drawables.lock();
-            let state = map.get(&id)?;
-            (
-                state.beam_width.unwrap_or(1.0),
-                state.laser_growth_frames,
-                state.laser_growth_start_frame,
-            )
-        };
-
-        if let Some(drawable) = self.get_drawable_arc(id) {
-            if let Ok(guard) = drawable.read() {
-                for module in guard.modules() {
-                    let mut scale = None;
-                    module.with_module(|module| {
-                        if let Some(client_update) = module.get_client_update_interface() {
-                            client_update.client_update();
-                        }
-                        if let Some(laser) = module.get_laser_update_interface() {
-                            scale = Some(laser.get_width_scale());
-                        }
-                    });
-                    if let Some(scale) = scale {
-                        return Some(template_width * scale);
-                    }
-                }
-            }
-        }
-
-        Some(template_width * laser_width_scalar(growth_frames, growth_start))
-    }
-
     pub fn set_drawable_projectile_stream(
         &self,
         id: u32,
@@ -984,10 +948,4 @@ impl TheGameClient {
         }
     }
 
-    pub fn get_registered_tree(&self, drawable_id: u32) -> Option<TerrainTreeRegistration> {
-        let stores = crate::system::engine_stores::active_services();
-        let visuals = stores.client_visuals();
-        let tree_map = visuals.terrain_trees.lock();
-        tree_map.get(&drawable_id).cloned()
-    }
 }

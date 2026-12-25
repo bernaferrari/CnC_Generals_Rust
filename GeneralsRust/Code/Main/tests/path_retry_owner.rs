@@ -238,7 +238,6 @@ fn collision_unstack_uses_each_worlds_receiver_ignore_after_snapshot() {
     }
 }
 
-
 #[test]
 fn idle_victim_reserves_its_cell_before_queued_attack_fallback() {
     // AIStates.cpp:1311-1356 updates an idle unit's goal during object

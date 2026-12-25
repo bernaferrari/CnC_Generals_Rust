@@ -474,20 +474,6 @@ fn lookup_model_obj_bounds(model: &str) -> Option<([f32; 3], [f32; 3])> {
 type ReceivingAssetsSlot =
     std::sync::RwLock<Option<Arc<std::sync::RwLock<ww3d_assets::AssetManager>>>>;
 
-/// Bind a receiving `ww3d_assets::AssetManager` into this application's
-/// `CommonServices` so `lookup_sub_object_names` (including HLOD aggregates)
-/// and `lookup_model_obj_bounds` resolve live models without process globals.
-pub fn register_receiving_assets(assets: Arc<std::sync::RwLock<ww3d_assets::AssetManager>>) {
-    if let Some(services) = game_engine::common::common_services::try_common_services() {
-        let slot = services
-            .application
-            .extension::<ReceivingAssetsSlot>(|| std::sync::RwLock::new(None));
-        if let Ok(mut guard) = slot.write() {
-            *guard = Some(assets);
-        }
-    }
-}
-
 /// The receiving GameClient's render-bridge assets (the C++ asset manager the
 /// W3D render objects were created from). Resolves from the per-application
 /// `CommonServices` extension slot when registered.
@@ -609,7 +595,6 @@ mod tests {
         assert_eq!(items.len(), 1);
         items.into_iter().next().unwrap()
     }
-
 
     #[test]
     fn owner_aware_logic_draw_hook_installer_targets_explicit_world_while_foreign_active() {

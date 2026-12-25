@@ -564,7 +564,6 @@ mod tests {
 
         impl ScriptConditionQueries for UnusedQueries {
 
-
             fn receiving_world(&mut self) -> &mut dyn ScriptExecutionDriver {
                 panic!("variable condition queried the receiving world")
             }
@@ -603,7 +602,6 @@ mod tests {
         }
 
         impl ScriptProgramDriver for World<'_> {
-
 
             fn difficulty(&self) -> ScriptDifficulty {
                 ScriptDifficulty::Normal

@@ -222,12 +222,6 @@ impl MeshClass {
         self.clear_deformed_world_vertices();
     }
 
-    /// Remove any cached palette information.
-    pub fn clear_bone_palette(&mut self) {
-        self.bone_palette = None;
-        self.refresh_bone_palette();
-    }
-
     pub(super) fn palette_matrices(&self) -> &[Mat4] {
         self.bone_palette.as_deref().map_or(&[], Vec::as_slice)
     }
@@ -789,21 +783,6 @@ impl MeshClass {
         }
     }
 
-    /// Cache world-space deformed vertices so skin decals can project onto the animated surface.
-    pub fn set_deformed_world_vertices(&mut self, vertices: Vec<Vec3>) {
-        if let Some(model) = &self.model {
-            if vertices.len() != model.vertices.len() {
-                warn!(
-                    "set_deformed_world_vertices mismatch for mesh '{}': received {} vertices, expected {}",
-                    self.get_name(),
-                    vertices.len(),
-                    model.vertices.len()
-                );
-            }
-        }
-        self.deformed_world_vertices = Some(vertices);
-    }
-
     /// Clear any cached deformed vertex data. Call when animation data is invalidated.
     pub fn clear_deformed_world_vertices(&mut self) {
         self.deformed_world_vertices = None;
@@ -920,62 +899,6 @@ impl MeshClass {
             // Update any cached data that might reference shared geometry
             self.update_cached_bounding_volumes();
         }
-    }
-
-    /// Replace vertex material - equivalent to C++ MeshClass::Replace_VertexMaterial
-    pub fn replace_vertex_material(
-        &mut self,
-        old_material: &VertexMaterialClass,
-        new_material: &VertexMaterialClass,
-    ) {
-        if let Some(model_arc) = self.model.as_mut() {
-            let model = Arc::make_mut(model_arc);
-            // Replace all instances of old_material with new_material in all material passes
-            for pass in &mut model.material_passes {
-                if let Some(vertex_material) = &mut pass.vertex_material {
-                    if vertex_material.name == old_material.name {
-                        *vertex_material = Arc::new(new_material.clone());
-                    }
-                }
-            }
-            model.mark_dirty();
-            let _ = self.material_info_cache.take();
-        }
-    }
-
-    /// Render specific material pass - equivalent to C++ MeshClass::Render_Material_Pass
-    pub fn render_material_pass<'a>(
-        &'a self,
-        pass: &MaterialPassClass,
-        index_buffer: Option<&'a wgpu::Buffer>,
-        _device: &wgpu::Device,
-        _queue: &wgpu::Queue,
-        render_pass: &mut wgpu::RenderPass<'a>,
-    ) -> W3dResult<()> {
-        if let Some(model) = &self.model {
-            if let Some(vertex_buffer) = &model.vertex_buffer {
-                render_pass.set_vertex_buffer(0, vertex_buffer.slice(..));
-                if let Some(index_buf) = index_buffer {
-                    render_pass.set_index_buffer(index_buf.slice(..), wgpu::IndexFormat::Uint32);
-                    let pass_ranges = compute_pass_index_ranges(model, &[]);
-                    let pass_index = pass.get_pass_index();
-                    let (start_index, index_count) = if pass_index < pass_ranges.len() {
-                        pass_ranges[pass_index]
-                    } else if !pass_ranges.is_empty() {
-                        pass_ranges[0]
-                    } else {
-                        (0, model.index_count)
-                    };
-                    if index_count > 0 {
-                        render_pass.draw_indexed(start_index..start_index + index_count, 0, 0..1);
-                    }
-                } else {
-                    render_pass.draw(0..model.vertex_count, 0..1);
-                }
-            }
-        }
-
-        Ok(())
     }
 
     /// Get collision type - equivalent to C++ Get_Collision_Type

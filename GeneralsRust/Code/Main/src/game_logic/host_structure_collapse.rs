@@ -69,12 +69,6 @@ impl HostStructureCollapseIni {
             || !self.fx_final_names.is_empty()
     }
 
-    pub fn has_authored_phase_ocl(&self) -> bool {
-        !self.ocl_initial_names.is_empty()
-            || !self.ocl_delay_names.is_empty()
-            || !self.ocl_burst_names.is_empty()
-            || !self.ocl_final_names.is_empty()
-    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
@@ -493,13 +487,6 @@ impl HostStructureCollapseData {
             || !self.fx_delay_names.is_empty()
             || !self.fx_burst_names.is_empty()
             || !self.fx_final_names.is_empty()
-    }
-
-    pub fn has_authored_phase_ocl(&self) -> bool {
-        !self.ocl_initial_names.is_empty()
-            || !self.ocl_delay_names.is_empty()
-            || !self.ocl_burst_names.is_empty()
-            || !self.ocl_final_names.is_empty()
     }
 
     /// One logic frame. Returns true when collapse completes. `gravity` is

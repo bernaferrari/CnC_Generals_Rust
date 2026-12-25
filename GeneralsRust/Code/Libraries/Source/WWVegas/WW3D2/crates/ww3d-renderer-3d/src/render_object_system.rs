@@ -13,9 +13,6 @@ use std::sync::Arc;
 pub use ww3d_core::RenderObjClassId;
 use ww3d_geometry::LineSegment;
 
-const MAX_ADDITIONAL_MATERIAL_PASSES: usize = 32;
-const MAX_OVERRIDE_FLAG_LEVEL: usize = 32;
-
 /// Registration types used when a render object needs to hook into additional
 /// scene processing paths.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -239,10 +236,6 @@ impl StaticSortRenderObject {
         Arc::new(Self { inner })
     }
 
-    pub fn from_dyn(object: Arc<dyn RenderObjClass>) -> Arc<Self> {
-        Arc::new(Self { inner: object })
-    }
-
     pub fn render_obj(&self) -> Arc<dyn RenderObjClass> {
         Arc::clone(&self.inner)
     }
@@ -329,42 +322,6 @@ impl RenderInfoClass {
         self.fog.as_ref()
     }
 
-    pub fn push_material_pass(&mut self, pass: crate::material_system::MaterialPassClass) {
-        if self.additional_material_passes.len() < MAX_ADDITIONAL_MATERIAL_PASSES {
-            self.additional_material_passes.push(pass);
-        }
-    }
-
-    pub fn pop_material_pass(&mut self) -> Option<crate::material_system::MaterialPassClass> {
-        self.additional_material_passes.pop()
-    }
-
-    pub fn additional_pass_count(&self) -> usize {
-        self.additional_material_passes.len()
-    }
-
-    pub fn peek_additional_pass(
-        &self,
-        index: usize,
-    ) -> Option<&crate::material_system::MaterialPassClass> {
-        self.additional_material_passes.get(index)
-    }
-
-    pub fn push_override_flags(&mut self, flags: RenderInfoOverrideFlags) {
-        if self.override_stack.len() < MAX_OVERRIDE_FLAG_LEVEL {
-            self.override_stack.push(self.override_flags);
-        }
-        self.override_flags = flags;
-    }
-
-    pub fn pop_override_flags(&mut self) {
-        if let Some(previous) = self.override_stack.pop() {
-            self.override_flags = previous;
-        } else {
-            self.override_flags = RenderInfoOverrideFlags::empty();
-        }
-    }
-
     pub fn current_override_flags(&self) -> RenderInfoOverrideFlags {
         self.override_flags
     }
@@ -440,22 +397,6 @@ impl RayCollisionTestClass {
         }
     }
 
-    pub fn with_flags(
-        line: LineSegment,
-        collision_type: u32,
-        check_translucent: bool,
-        check_hidden: bool,
-    ) -> Self {
-        Self {
-            line,
-            collision_type,
-            check_translucent,
-            check_hidden,
-            collided_render_obj: None,
-            result: RayCollisionResult::default(),
-        }
-    }
-
     pub fn transformed_by_matrix(&self, matrix: Mat4) -> Self {
         let start = matrix.transform_point3(self.line.start);
         let end = matrix.transform_point3(self.line.end);
@@ -502,26 +443,6 @@ impl AABoxCollisionTestClass {
             move_vector,
             collision_type,
             check_translucent: false,
-            collided_render_obj: None,
-            sweep_min: Vec3::ZERO,
-            sweep_max: Vec3::ZERO,
-            result: None,
-        };
-        instance.update_sweep_bounds();
-        instance
-    }
-
-    pub fn with_flags(
-        box_obj: AABoxClass,
-        move_vector: Vec3,
-        collision_type: u32,
-        check_translucent: bool,
-    ) -> Self {
-        let mut instance = Self {
-            box_obj,
-            move_vector,
-            collision_type,
-            check_translucent,
             collided_render_obj: None,
             sweep_min: Vec3::ZERO,
             sweep_max: Vec3::ZERO,
@@ -692,11 +613,6 @@ fn aabox_corners(box_obj: &AABoxClass) -> [Vec3; 8] {
     ]
 }
 
-#[allow(dead_code)] // C++ parity
-fn obbox_corners(box_obj: &OBBoxClass) -> [Vec3; 8] {
-    box_obj.get_corners()
-}
-
 /// Material info class
 #[derive(Debug, Clone, Default)]
 pub struct MaterialInfoClass {
@@ -770,34 +686,6 @@ impl<'a> DecalGeneratorClass<'a> {
         }
     }
 
-    /// Override the projector transform (world space). Accepts any affine Mat4; non-uniform
-    /// scaling is supported and reflected in the returned bounding volume and UV mapping.
-    pub fn with_transform(mut self, transform: Mat4) -> Self {
-        self.set_transform(transform);
-        self
-    }
-
-    /// Enable or disable translucent meshes for this generator, matching the legacy
-    /// `Apply_To_Translucent_Meshes` behaviour.
-    pub fn with_translucent_support(mut self, allow: bool) -> Self {
-        self.apply_to_translucent_meshes = allow;
-        self
-    }
-
-    /// Adjust the backface threshold used to cull polygons whose normals diverge from the
-    /// projector direction. Values range [-1, 1] with 0 matching the C++ default.
-    pub fn with_backface_threshold(mut self, threshold: f32) -> Self {
-        self.backface_threshold = threshold.clamp(-1.0, 1.0);
-        self
-    }
-
-    /// Configure how far decal vertices should be nudged along the projector direction to avoid
-    /// z-fighting. The value is specified in world units and defaults to 2mm.
-    pub fn with_surface_bias(mut self, bias: f32) -> Self {
-        self.surface_bias = bias.max(0.0);
-        self
-    }
-
     /// Manually set the projector transform after construction.
     pub fn set_transform(&mut self, transform: Mat4) {
         self.projector_world = transform;
@@ -841,10 +729,6 @@ impl<'a> DecalGeneratorClass<'a> {
         }
     }
 
-    pub fn get_lifetime(&self) -> f32 {
-        self.lifetime
-    }
-
     pub fn material_pass(&self) -> Arc<MaterialPassClass> {
         Arc::clone(&self.material_pass)
     }
@@ -877,17 +761,6 @@ impl<'a> DecalGeneratorClass<'a> {
         local_box.transformed(self.projector_world)
     }
 
-    /// Compute UVW coordinates for a world-space position using the current projector settings.
-    /// Returns (u, v, q) where q is a depth factor in [0, 1].
-    pub fn compute_texture_coordinate(&self, world_position: Vec3) -> Vec3 {
-        let local = self.world_to_projector.transform_point3(world_position);
-
-        let u = 0.5 + (local.x / (self.half_extents.x * 2.0));
-        let v = 0.5 - (local.y / (self.half_extents.y * 2.0));
-        let q = 0.5 + (local.z / (self.half_extents.z * 2.0));
-
-        Vec3::new(u, v, q)
-    }
 }
 
 impl Drop for DecalGeneratorClass<'_> {

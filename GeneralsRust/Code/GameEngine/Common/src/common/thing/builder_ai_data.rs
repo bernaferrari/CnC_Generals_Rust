@@ -65,7 +65,6 @@ impl ModuleData for DozerAIUpdateModuleData {
     }
 }
 
-
 const DOZER_AI_UPDATE_FIELDS: &[FieldParse<DozerAIUpdateModuleData>] = &[
     FieldParse {
         token: "RepairHealthPercentPerSecond",
@@ -158,7 +157,6 @@ impl ModuleData for WorkerAIUpdateModuleData {
         Some(&mut self.base)
     }
 }
-
 
 const WORKER_AI_UPDATE_FIELDS: &[FieldParse<WorkerAIUpdateModuleData>] = &[
     FieldParse {

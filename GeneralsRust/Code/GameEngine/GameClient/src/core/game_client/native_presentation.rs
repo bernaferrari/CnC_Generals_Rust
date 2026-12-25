@@ -54,28 +54,6 @@ impl GameClient {
         self.presentation_shell_generation = 0;
     }
 
-    pub fn draw_native_views_with_frames(
-        &mut self,
-        frames: NativeParticleFrames,
-        materials: &[NativeMaterialObservation],
-        views: &[NativeDrawView],
-        phase: NativeDrawPhase,
-    ) -> GameClientResult<()> {
-        self.draw_native_views_with_object_lifecycle(frames, materials, views, phase, None)
-    }
-    pub fn draw_native_views_with_object_lifecycle(
-        &mut self,
-        frames: NativeParticleFrames,
-        materials: &[NativeMaterialObservation],
-        views: &[NativeDrawView],
-        phase: NativeDrawPhase,
-        lifecycle: Option<&mut crate::effects::particle_manager::NativeParticleObjectLifecycle<'_>>,
-    ) -> GameClientResult<()> {
-        self.draw_native_views_with_receiving_state(
-            frames, materials, views, phase, lifecycle, None, None,
-        )
-    }
-
     pub fn draw_native_views_with_receiving_state(
         &mut self,
         frames: NativeParticleFrames,

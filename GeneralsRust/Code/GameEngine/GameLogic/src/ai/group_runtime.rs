@@ -35,9 +35,4 @@ impl AiGroup {
         crc.write_u32(self.id);
     }
 
-    #[inline]
-    pub(super) fn observe_speed_member(&mut self, _member: ObjectId) {}
-
-    #[inline]
-    pub(super) fn observe_borrowed_speed_hit(&mut self) {}
 }

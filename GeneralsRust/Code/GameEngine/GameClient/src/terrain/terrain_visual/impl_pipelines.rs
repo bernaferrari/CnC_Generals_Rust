@@ -660,7 +660,6 @@ impl TerrainVisualImpl {
             }),
         );
 
-
         Ok(())
     }
 

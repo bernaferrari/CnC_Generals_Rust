@@ -42,7 +42,6 @@ impl ExperienceScalarUpgrade {
         }
     }
 
-
     /// Apply the experience scalar upgrade to the object
     /// Matches C++ ExperienceScalarUpgrade::upgradeImplementation
     fn upgrade_implementation(&mut self, object: &mut Object) {

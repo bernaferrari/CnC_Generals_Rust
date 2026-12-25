@@ -1399,10 +1399,6 @@ pub fn init_big_archive_file_reader() -> Result<()> {
     Ok(())
 }
 
-pub fn get_big_archive_file_reader() -> Option<Arc<BigArchiveFileReader>> {
-    lock_or_recover(&crate::main_services::main_services().big_archive_reader).clone()
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;

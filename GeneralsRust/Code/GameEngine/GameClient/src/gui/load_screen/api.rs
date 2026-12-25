@@ -161,15 +161,6 @@ pub fn begin_nonblocking_load_screen_prelude(
     with_window_video_manager(runtime.videos(), |manager| manager.hold_load_movie(&movie));
 }
 
-pub fn advance_load_screen_prelude(
-    kind: LoadScreenKind,
-    focused: bool,
-    runtime: &mut LoadScreenOperation<'_>,
-) -> LoadScreenPreludeStepResult {
-    advance_load_screen_prelude_with_pump(kind, focused, None, runtime)
-        .expect("no presentation recipient in non-pump adapter")
-}
-
 pub fn advance_load_screen_prelude_with_pump(
     kind: LoadScreenKind,
     focused: bool,
@@ -351,14 +342,6 @@ fn update_movie_prelude_progress(
     });
 }
 
-pub fn pump_load_screen_prelude_presentation(
-    kind: LoadScreenKind,
-    runtime: &mut LoadScreenOperation<'_>,
-) {
-    pump_load_screen_prelude_presentation_with_pump(kind, None, runtime)
-        .expect("no presentation recipient in non-pump adapter");
-}
-
 pub fn pump_load_screen_prelude_presentation_with_pump(
     kind: LoadScreenKind,
     mut presentation_pump: Option<&mut LoadScreenPresentationPump<'_>>,
@@ -370,19 +353,6 @@ pub fn pump_load_screen_prelude_presentation_with_pump(
     }
 
     Ok(())
-}
-
-/// Run the C++ campaign/Challenge `LoadScreen::init` prelude before the map
-/// initializer starts.  This deliberately pumps only the already-installed
-/// WindowManager/display callback and FP mode; it never re-enters winit or the
-/// platform event loop from a synchronous map-start call.
-
-pub fn run_load_screen_prelude(
-    kind: LoadScreenKind,
-    runtime: &mut LoadScreenOperation<'_>,
-) -> LoadScreenPreludeOutcome {
-    run_load_screen_prelude_with_pump(kind, LOAD_SCREEN_PRELUDE_MAX_PUMPS, None, runtime)
-        .expect("no presentation recipient in non-pump adapter")
 }
 
 pub fn run_load_screen_prelude_with_pump(
@@ -448,15 +418,6 @@ pub fn run_load_screen_prelude_with_pump(
         // retain a fail-closed terminal result if the loop is ever refactored.
         LoadScreenPreludeOutcome::Skipped
     })
-}
-
-fn run_load_screen_prelude_with_limit(
-    kind: LoadScreenKind,
-    max_pumps: usize,
-    runtime: &mut LoadScreenOperation<'_>,
-) -> LoadScreenPreludeOutcome {
-    run_load_screen_prelude_with_pump(kind, max_pumps, None, runtime)
-        .expect("no presentation recipient in non-pump adapter")
 }
 
 pub fn load_screen_init_context_from_lobby(

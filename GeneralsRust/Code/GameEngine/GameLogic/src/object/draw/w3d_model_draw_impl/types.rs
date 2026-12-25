@@ -43,11 +43,6 @@ pub fn register_pristine_bone_lookup_hook_in(
     services.set_pristine_bone_lookup_hook(hook);
 }
 
-pub fn register_pristine_bone_lookup_hook(hook: Option<PristineBoneLookupHook>) {
-    let services = crate::system::engine_stores::active_services();
-    register_pristine_bone_lookup_hook_in(&services, hook);
-}
-
 pub type SubObjectNameHook = std::sync::Arc<dyn Fn(&str) -> Vec<String> + Send + Sync>;
 
 /// Register a W3D backend that lists HLOD child mesh names for a model.
@@ -63,11 +58,6 @@ pub fn has_sub_object_name_hook_in(
     services: &crate::system::engine_stores::WorldServices,
 ) -> bool {
     services.has_sub_object_name_hook()
-}
-
-pub fn register_sub_object_name_hook(hook: Option<SubObjectNameHook>) {
-    let services = crate::system::engine_stores::active_services();
-    register_sub_object_name_hook_in(&services, hook);
 }
 
 pub(crate) fn lookup_sub_object_names(model: &str) -> Vec<String> {

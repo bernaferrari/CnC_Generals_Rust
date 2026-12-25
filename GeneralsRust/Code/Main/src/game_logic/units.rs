@@ -1,53 +1,11 @@
 use super::*;
 use serde::{Deserialize, Serialize};
 
-/// Unit-specific data and behaviors
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct UnitData {
-    pub unit_type: UnitType,
-    pub squad_size: usize,
-    pub formation_offset: Vec2,
-    pub resource_gatherer: Option<ResourceGatherer>,
-}
-
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum UnitType {
     Infantry,
     Vehicle,
     Aircraft,
-}
-
-impl UnitData {
-    pub fn new_infantry() -> Self {
-        Self {
-            unit_type: UnitType::Infantry,
-            squad_size: 1,
-            formation_offset: Vec2::ZERO,
-            resource_gatherer: None,
-        }
-    }
-
-    pub fn new_vehicle() -> Self {
-        Self {
-            unit_type: UnitType::Vehicle,
-            squad_size: 1,
-            formation_offset: Vec2::ZERO,
-            resource_gatherer: None,
-        }
-    }
-
-    pub fn new_worker() -> Self {
-        Self {
-            unit_type: UnitType::Infantry,
-            squad_size: 1,
-            formation_offset: Vec2::ZERO,
-            resource_gatherer: Some(ResourceGatherer::default()),
-        }
-    }
-
-    pub fn can_gather_resources(&self) -> bool {
-        self.resource_gatherer.is_some()
-    }
 }
 
 /// Unit factory functions

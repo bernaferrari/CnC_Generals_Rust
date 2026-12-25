@@ -51,13 +51,6 @@ impl TreadObjectInfo {
         }
     }
 
-    fn with_mesh(tread_type: TreadType, mesh_name: String) -> Self {
-        Self {
-            tread_type,
-            uv_offset: 0.0,
-            mesh_name,
-        }
-    }
 }
 
 fn tread_leaf_name(full_name: &str) -> Option<&str> {

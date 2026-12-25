@@ -93,38 +93,6 @@ impl CollisionMath {
         self.stats.reset();
     }
 
-    /// Evaluate overlap mask from multiple point tests
-    fn eval_overlap_mask(mask: i32) -> OverlapType {
-        // Check if all vertices are "ON"
-        if mask == OverlapType::On as i32 {
-            return OverlapType::On;
-        }
-
-        // Check if all vertices are either "ON" or "POS"
-        if (mask & !((OverlapType::Positive as i32) | (OverlapType::On as i32))) == 0 {
-            return OverlapType::Positive;
-        }
-
-        // Check if all vertices are either "ON" or "NEG"
-        if (mask & !((OverlapType::Negative as i32) | (OverlapType::On as i32))) == 0 {
-            return OverlapType::Negative;
-        }
-
-        // Otherwise, object spans the boundary
-        OverlapType::Both
-    }
-
-    /// Evaluate overlap from collision result
-    #[allow(dead_code)] // C++ parity
-    fn eval_overlap_collision(res: &CastResult) -> OverlapType {
-        if res.fraction < 1.0 {
-            OverlapType::Both
-        } else if res.start_bad {
-            OverlapType::Negative
-        } else {
-            OverlapType::Positive
-        }
-    }
 }
 
 // ========================================================================================
@@ -149,15 +117,6 @@ pub use sweep::*;
 // ========================================================================================
 // Helper Functions
 // ========================================================================================
-
-// Helper function to get far extent of a box along an axis
-fn get_far_extent(normal: &Vector3, extent: &Vector3) -> Vector3 {
-    Vector3::new(
-        if normal.x >= 0.0 { extent.x } else { -extent.x },
-        if normal.y >= 0.0 { extent.y } else { -extent.y },
-        if normal.z >= 0.0 { extent.z } else { -extent.z },
-    )
-}
 
 #[cfg(test)]
 #[path = "collision/source_line_tests.rs"]

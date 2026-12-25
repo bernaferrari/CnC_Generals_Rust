@@ -56,30 +56,3 @@ pub fn test_flag_bit(flags: u32, bit: u32) -> bool {
     (flags & (1u32 << bit)) != 0
 }
 
-pub fn model_condition_valid_stuff(state: &ModelConditionInfo) -> u8 {
-    let mut valid = state.valid_stuff;
-    if !state.pristine_bones.is_empty() {
-        valid |= MODEL_CONDITION_PRISTINE_BONES_VALID;
-    }
-    if !state.turrets.is_empty() {
-        valid |= MODEL_CONDITION_TURRETS_VALID;
-    }
-    if state
-        .weapon_projectile_launch_bone
-        .iter()
-        .any(|name| !name.is_empty())
-    {
-        valid |= MODEL_CONDITION_HAS_PROJECTILE_BONES;
-    }
-    if state
-        .weapon_barrels
-        .iter()
-        .any(|barrels| !barrels.is_empty())
-    {
-        valid |= MODEL_CONDITION_BARRELS_VALID;
-    }
-    if !state.public_bones.is_empty() {
-        valid |= MODEL_CONDITION_PUBLIC_BONES_VALID;
-    }
-    valid
-}

@@ -6,7 +6,6 @@
 use crate::*;
 use std::sync::Arc;
 
-
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum MemoryType {
     /// Device local memory (fast GPU access)
@@ -103,24 +102,6 @@ impl GpuBuffer {
         Self::new(device, &desc)
     }
 
-    /// Create a storage buffer
-    pub fn storage_buffer(
-        device: &crate::device::GpuDevice,
-        size: u64,
-        label: Option<&str>,
-    ) -> Result<Self, GpuError> {
-        let desc = wgpu::BufferDescriptor {
-            label,
-            size,
-            usage: wgpu::BufferUsages::STORAGE
-                | wgpu::BufferUsages::COPY_DST
-                | wgpu::BufferUsages::COPY_SRC,
-            mapped_at_creation: false,
-        };
-
-        Self::new(device, &desc)
-    }
-
     /// Create a buffer with initial data
     pub fn with_data(
         device: &crate::device::GpuDevice,
@@ -147,21 +128,6 @@ impl GpuBuffer {
         }
 
         device.queue().write_buffer(&self.buffer, 0, data);
-        self.last_update = std::time::Instant::now();
-    }
-
-    /// Write data to a specific offset in the buffer
-    pub fn write_data_offset(
-        &mut self,
-        device: &crate::device::GpuDevice,
-        data: &[u8],
-        offset: u64,
-    ) {
-        if offset + data.len() as u64 > self.size {
-            panic!("Data write exceeds buffer bounds");
-        }
-
-        device.queue().write_buffer(&self.buffer, offset, data);
         self.last_update = std::time::Instant::now();
     }
 
@@ -349,130 +315,6 @@ impl BufferManager {
         Ok(buffer_arc)
     }
 
-    /// Create a storage buffer
-    pub fn create_storage_buffer(
-        &mut self,
-        size: u64,
-        label: Option<&str>,
-    ) -> Result<Arc<GpuBuffer>, GpuError> {
-        let buffer = GpuBuffer::storage_buffer(&self.device, size, label)?;
-        let buffer_arc = Arc::new(buffer);
-        self.buffers.push(buffer_arc.clone());
-        self.update_stats();
-        Ok(buffer_arc)
-    }
-
-    /// Create a buffer with data
-    pub fn create_buffer_with_data(
-        &mut self,
-        data: &[u8],
-        usage: wgpu::BufferUsages,
-        label: Option<&str>,
-    ) -> Result<Arc<GpuBuffer>, GpuError> {
-        let buffer = GpuBuffer::with_data(&self.device, data, usage, label)?;
-        let buffer_arc = Arc::new(buffer);
-        self.buffers.push(buffer_arc.clone());
-        self.update_stats();
-        Ok(buffer_arc)
-    }
-
-    /// Get a staging buffer for data transfer
-    pub fn get_staging_buffer(&mut self, size: u64) -> Result<&mut GpuBuffer, GpuError> {
-        // Find an existing staging buffer that fits
-        let existing_index = self
-            .staging_buffers
-            .iter()
-            .position(|staging| staging.size >= size);
-
-        if let Some(index) = existing_index {
-            return Ok(&mut self.staging_buffers[index]);
-        }
-
-        // Create a new staging buffer
-        let buffer = GpuBuffer::with_data(
-            &self.device,
-            &vec![0u8; size as usize],
-            wgpu::BufferUsages::COPY_SRC
-                | wgpu::BufferUsages::COPY_DST
-                | wgpu::BufferUsages::MAP_READ
-                | wgpu::BufferUsages::MAP_WRITE,
-            Some("Staging Buffer"),
-        )?;
-
-        self.staging_buffers.push(buffer);
-        self.staging_buffers
-            .last_mut()
-            .ok_or_else(|| GpuError::InvalidOperation("Failed to retrieve staging buffer".to_string()))
-    }
-
-    /// Update buffer data using staging buffer
-    pub async fn update_buffer_data(
-        &mut self,
-        buffer: &GpuBuffer,
-        data: &[u8],
-        offset: u64,
-    ) -> Result<(), GpuError> {
-        if offset + data.len() as u64 > buffer.size {
-            return Err(GpuError::InvalidOperation(
-                "Data exceeds buffer bounds".to_string(),
-            ));
-        }
-
-        // Get staging buffer index first
-        let staging_size = data.len() as u64;
-        let staging_index = {
-            // Find existing staging buffer
-            let mut found = None;
-            for (i, staging) in self.staging_buffers.iter().enumerate() {
-                if staging.size >= staging_size {
-                    found = Some(i);
-                    break;
-                }
-            }
-            found
-        };
-
-        let staging = if let Some(index) = staging_index {
-            &mut self.staging_buffers[index]
-        } else {
-            // Create new staging buffer
-            let staging_desc = wgpu::BufferDescriptor {
-                label: Some("Staging Buffer"),
-                size: staging_size.max(65536),
-                usage: wgpu::BufferUsages::MAP_WRITE | wgpu::BufferUsages::COPY_SRC,
-                mapped_at_creation: false,
-            };
-            let wgpu_staging_buffer = self.device.create_buffer(&staging_desc)?;
-            let new_staging = GpuBuffer {
-                buffer: wgpu_staging_buffer.buffer,
-                size: staging_desc.size,
-                usage: staging_desc.usage,
-                memory_type: MemoryType::HostVisible,
-                label: staging_desc.label.map(|s| s.to_string()),
-                last_update: std::time::Instant::now(),
-            };
-            self.staging_buffers.push(new_staging);
-            self.staging_buffers
-                .last_mut()
-                .ok_or_else(|| GpuError::InvalidOperation("Failed to retrieve staging buffer".to_string()))?
-        };
-
-        staging.write_data_offset(&self.device, data, 0);
-
-        // Create encoder and submit
-        let mut encoder = self.device.create_command_encoder(Some("Update Buffer"));
-        encoder.copy_buffer_to_buffer(
-            &staging.buffer,
-            0,
-            &buffer.buffer,
-            offset,
-            data.len() as u64,
-        );
-        self.device.submit(vec![encoder.finish()]);
-
-        Ok(())
-    }
-
     /// Get buffer statistics
     pub fn stats(&self) -> &BufferStats {
         &self.stats
@@ -516,36 +358,6 @@ pub struct BufferStats {
     pub index_buffer_count: usize,
     pub uniform_buffer_count: usize,
     pub storage_buffer_count: usize,
-}
-
-/// Buffer usage utilities
-pub struct BufferUsage;
-
-impl BufferUsage {
-    /// Vertex buffer usage
-    pub const fn vertex() -> wgpu::BufferUsages {
-        VERTEX
-    }
-
-    /// Index buffer usage
-    pub const fn index() -> wgpu::BufferUsages {
-        INDEX
-    }
-
-    /// Uniform buffer usage
-    pub const fn uniform() -> wgpu::BufferUsages {
-        UNIFORM
-    }
-
-    /// Storage buffer usage
-    pub const fn storage() -> wgpu::BufferUsages {
-        STORAGE
-    }
-
-    /// Staging buffer usage
-    pub const fn staging() -> wgpu::BufferUsages {
-        STAGING
-    }
 }
 
 /// Vertex buffer usage constant

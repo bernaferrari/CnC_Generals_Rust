@@ -39,29 +39,8 @@ impl Object {
         self.thing_template.get_name().as_str()
     }
 
-    pub fn set_health_box_offset(&mut self, offset: Coord3D) {
-        self.health_box_offset = offset;
-    }
-
     pub fn enter_group(&mut self, group: &AIGroup) {
         self.group_id = Some(group.get_id());
-    }
-
-    /// Admit a member already inserted into this session's runtime group.
-    /// Transfers require the previous group owner to remove membership first.
-    pub(crate) fn enter_runtime_group(&mut self, group: &crate::ai::AiGroup) -> Result<(), String> {
-        if self.group_id.is_some() {
-            return Err("runtime group transfer requires explicit previous owner".into());
-        }
-        if !group.is_member(self.get_id()) {
-            return Err("runtime group has not admitted this member".into());
-        }
-        self.group_id = Some(group.get_id());
-        Ok(())
-    }
-
-    pub fn leave_group(&mut self) {
-        self.group_id = None;
     }
 
     pub fn get_group_id(&self) -> Option<u32> {
@@ -105,36 +84,6 @@ impl Object {
         let player = self.get_controlling_player()?;
         let mut player = player.write().ok()?;
         Some(f(&mut player))
-    }
-
-    /// Bind this object's rank awards to its receiving roster at admission.
-    pub(crate) fn bind_rank_roster(
-        &mut self,
-        roster: &Arc<RwLock<crate::player::PlayerList>>,
-    ) -> Result<(), String> {
-        if let Some(existing) = &self.owner_roster {
-            let existing = existing.upgrade().ok_or("object rank owner has expired")?;
-            if !Arc::ptr_eq(&existing, roster) {
-                return Err("object belongs to a different player roster".into());
-            }
-        } else {
-            self.owner_roster = Some(Arc::downgrade(roster));
-        }
-        Ok(())
-    }
-
-    /// Lend the controlling Player with the rank cap of the roster it was
-    /// resolved from (C++ `TheGameLogic->getRankLevelLimit()`).
-    pub fn with_controlling_player_rank_capped_mut<R>(
-        &self,
-        f: impl FnOnce(&mut Player, Int) -> R,
-    ) -> Option<R> {
-        let index = Int::try_from(self.get_controlling_player_id()?).ok()?;
-        let players = match self.owner_roster.as_ref() {
-            Some(owner) => owner.upgrade()?,
-            None => crate::player::try_player_list()?,
-        };
-        crate::player::with_listed_player_mut(&players, index, f)
     }
 
     pub fn get_player_id(&self) -> Option<PlayerId> {
@@ -200,15 +149,6 @@ impl Object {
     pub fn get_formation_id(&self) -> FormationID {
         self.formation_id
     }
-
-    pub fn set_formation_id(&mut self, id: FormationID) {
-        self.formation_id = id;
-    }
-
-    pub fn get_formation_offset(&self) -> Coord2D {
-        self.formation_offset
-    }
-
 
     /// Update this object instance with properties from a map object dict.
     /// Mirrors C++ Object::updateObjValuesFromMapProperties.
@@ -567,9 +507,6 @@ impl Object {
         }
     }
 
-
-
-
     pub fn is_locally_controlled(&self) -> bool {
         self.with_controlling_player(|guard| guard.is_local_player())
             .unwrap_or(false)
@@ -622,7 +559,6 @@ impl Object {
         self.contained_by_frame
     }
 
-
     /// Get the object ID of the container this object is inside, if any
     /// Returns None if the object is not contained
     /// C++ Reference: Object.cpp - getContainedBy()
@@ -640,18 +576,6 @@ impl Object {
     /// Matches C++ Object::isContained() from Object.h line 421
     pub fn is_contained(&self) -> bool {
         self.contained_by_id != INVALID_ID
-    }
-
-    /// Borrow the current locomotor, if any.
-    /// C++ Reference: Object.cpp - getLocomotor()
-    pub fn with_locomotor(&self, f: &mut dyn FnMut(&mut crate::locomotor::Locomotor)) {
-        let Some(ai) = self.ai.as_ref() else {
-            return;
-        };
-        let Ok(mut guard) = ai.lock() else {
-            return;
-        };
-        guard.with_cur_locomotor_mut(f);
     }
 
     /// C++ ControlBarCommand.cpp:1140 `dozerAI->isTaskPending(DOZER_TASK_BUILD)`.
@@ -689,8 +613,6 @@ impl Object {
         ((pos1.x - pos2.x).powi(2) + (pos1.y - pos2.y).powi(2) + (pos1.z - pos2.z).powi(2)).sqrt()
     }
 
-
-
     /// Check if the controlling player's power grid can cover an additional demand.
     ///
     /// C++ callers ultimately query `Player::getEnergy()->hasSufficientPower()`.
@@ -709,48 +631,6 @@ impl Object {
         .unwrap_or(false)
     }
 
-    /// Drain power
-    pub fn drain_power(&mut self, amount: i32) -> bool {
-        if amount <= 0 {
-            return true;
-        }
-        if !self.has_sufficient_power(amount as f32) {
-            return false;
-        }
-
-        self.with_controlling_player_mut(|player_guard| player_guard.adjust_power(-amount, true))
-            .is_some()
-    }
-
-    /// Enable/disable stealth capability.
-    pub fn enable_stealth_capability(&mut self, enabled: bool) {
-        if let Some(stealth) = &self.stealth {
-            if let Ok(mut guard) = stealth.controller.lock() {
-                let _ = guard.receive_grant(enabled, 0, TheGameLogic::get_frame());
-                return;
-            }
-        }
-
-        self.set_status(ObjectStatusMaskType::CAN_STEALTH, enabled);
-        if !enabled {
-            self.set_status(ObjectStatusMaskType::STEALTHED, false);
-            self.set_status(ObjectStatusMaskType::DETECTED, false);
-        }
-    }
-
-
-    /// Set radar visibility
-    pub fn set_radar_visibility(&mut self, visible: bool) -> Result<(), String> {
-        self.with_controlling_player_mut(|guard| {
-            if visible {
-                guard.add_radar(false);
-            } else {
-                guard.remove_radar(false);
-            }
-        });
-        Ok(())
-    }
-
     /// Play visual effect
     pub fn play_fx(&self, fx_name: &str) -> Result<(), String> {
         // Implementation would create particle effects
@@ -765,20 +645,9 @@ impl Object {
         Ok(())
     }
 
-
-
     /// Check if can detect stealth
     pub fn can_detect_stealth(&self) -> bool {
         self.find_update_module("StealthDetectorUpdate").is_some()
-    }
-
-    /// Get stealth detection range
-    pub fn get_stealth_detection_range(&self) -> f32 {
-        if self.can_detect_stealth() {
-            self.get_vision_range().max(1.0)
-        } else {
-            0.0
-        }
     }
 
     /// Get drawable reference
@@ -799,11 +668,6 @@ impl Object {
         }
 
         self.thing_template.get_command_set_string().as_str()
-    }
-
-    pub fn set_command_set_string_override(&mut self, command_set: &AsciiString) {
-        self.command_set_string_override = command_set.clone();
-        crate::control_bar::mark_ui_dirty_for(self);
     }
 
     //=========================================================================
@@ -835,107 +699,6 @@ impl Object {
         Ok(())
     }
 
-    /// Called when this object is added to a container
-    /// C++ Reference: Object.cpp lines 671-683
-    ///
-    /// This method handles all object-level containment processing:
-    /// - Sets UNSELECTABLE status bit (contained objects can't be selected)
-    /// - Sets MASKED status if container is enclosing (hides object from players/AI)
-    /// - Updates contained_by reference
-    /// - Updates contained_by_frame for tracking
-    /// - Handles partition cell maintenance (removes from spatial queries)
-    ///
-    /// # Arguments
-    /// * `container` - Reference to the container object
-    ///
-    /// # Returns
-    /// * `Ok(())` - Containment handled successfully
-    /// * `Err(ObjectError)` - Failed to handle containment
-    pub fn on_contained_by(&mut self, container_id: ObjectID) -> Result<(), ObjectError> {
-        // Wave 264: empty dual-world → Ok(()).
-        if dual_world_registry_unavailable() {
-            return Ok(());
-        }
-
-        use crate::common::types::ObjectStatusMaskType;
-        use crate::modules::ContainModuleInterfaceExt;
-
-        self.set_status(ObjectStatusMaskType::UNSELECTABLE, true);
-        let is_enclosing = if container_id != INVALID_ID {
-            if let Some(container) =
-                crate::object::registry::OBJECT_REGISTRY.get_object(container_id)
-            {
-                if let Ok(guard) = container.try_read() {
-                    if let Some(contain) = guard.get_contain() {
-                        if let Ok(contain_guard) = contain.try_lock() {
-                            contain_guard.is_enclosing_container_for(self)
-                        } else {
-                            true
-                        }
-                    } else {
-                        true
-                    }
-                } else {
-                    true
-                }
-            } else {
-                true
-            }
-        } else {
-            true
-        };
-        self.finish_on_contained_by(container_id, is_enclosing)
-    }
-
-    /// Same as [`Self::on_contained_by`] when the caller already holds the contain mutex.
-    pub fn on_contained_by_enclosing(
-        &mut self,
-        container_id: ObjectID,
-        is_enclosing: bool,
-    ) -> Result<(), ObjectError> {
-        use crate::common::types::ObjectStatusMaskType;
-        self.set_status(ObjectStatusMaskType::UNSELECTABLE, true);
-        self.finish_on_contained_by(container_id, is_enclosing)
-    }
-
-    /// Object.cpp:671-679; spatial effects follow through the driving service.
-    pub(crate) fn admit_contained_by_at(
-        &mut self,
-        container_id: ObjectID,
-        is_enclosing: bool,
-        frame: UnsignedInt,
-    ) {
-        self.set_status(ObjectStatusMaskType::UNSELECTABLE, true);
-        self.set_status(ObjectStatusMaskType::MASKED, is_enclosing);
-        self.contained_by_id = container_id;
-        self.contained_by_frame = frame;
-    }
-
-    fn finish_on_contained_by(
-        &mut self,
-        container_id: ObjectID,
-        is_enclosing: bool,
-    ) -> Result<(), ObjectError> {
-        use crate::common::types::ObjectStatusMaskType;
-        if is_enclosing {
-            self.set_status(ObjectStatusMaskType::MASKED, true);
-        } else {
-            self.clear_status(ObjectStatusMaskType::MASKED);
-        }
-
-        // Update contained_by reference (C++ line 678)
-        self.contained_by_id = container_id;
-
-        // Update contained_by_frame (C++ line 679)
-        self.contained_by_frame = crate::helpers::TheGameLogic::get_frame();
-
-        // Handle partition cell maintenance (C++ line 681)
-        // This removes the object from spatial queries now that it's contained
-        self.handle_partition_cell_maintenance();
-
-        Ok(())
-    }
-
     /// Called when this object is removed from a container
     /// C++ Reference: Object.cpp lines 688-696
     ///
@@ -961,61 +724,11 @@ impl Object {
         Ok(())
     }
 
-    /// CPP OpenContain loadPostProcess friend_setContainedBy repairs only the
-    /// owner reference; saved status and contained-by frame remain unchanged.
-    pub(crate) fn restore_contained_owner(&mut self, owner: ObjectID) {
-        self.contained_by_id = owner;
-    }
-
     /// Local portion shared by compatibility and supplied Object::onRemovedFrom.
     pub(crate) fn finish_removed_from_local(&mut self) {
         self.clear_status(ObjectStatusMaskType::MASKED | ObjectStatusMaskType::UNSELECTABLE);
         self.contained_by_id = INVALID_ID;
         self.contained_by_frame = 0;
-    }
-
-    /// Get the number of transport slots this object has
-    /// C++ Reference: Object::getTransportSlotCount (Object.cpp:700-717)
-    ///
-    /// Returns the template's raw TransportSlotCount, except for special
-    /// zero-slot containers (parachutes), which report the sum of their
-    /// riders' transport slot counts instead.
-    pub fn get_transport_slot_count(&self) -> usize {
-        let mut count = self.thing_template.get_raw_transport_slot_count() as usize;
-
-        enum SlotLook {
-            Normal,
-            Busy,
-            Riders(Vec<ObjectID>),
-        }
-        let look = self
-            .contain
-            .as_ref()
-            .map(|contain| match contain.try_lock() {
-                Ok(guard) if guard.is_special_zero_slot_container() => {
-                    SlotLook::Riders(guard.get_contained_objects().into_owned())
-                }
-                Ok(_) => SlotLook::Normal,
-                Err(_) => SlotLook::Busy,
-            })
-            .unwrap_or(SlotLook::Normal);
-        match look {
-            SlotLook::Riders(rider_ids) => {
-                count = 0;
-                for rider_id in rider_ids {
-                    if let Some(rider) =
-                        crate::object::registry::OBJECT_REGISTRY.get_object(rider_id)
-                    {
-                        if let Ok(rider_guard) = rider.try_read() {
-                            count += rider_guard.get_transport_slot_count();
-                        }
-                    }
-                }
-            }
-            SlotLook::Busy | SlotLook::Normal => {}
-        }
-
-        count
     }
 
     /// Get the container this object is inside
@@ -1029,16 +742,6 @@ impl Object {
         } else {
             Some(self.contained_by_id)
         }
-    }
-
-    pub fn get_container(&self) -> Option<Arc<RwLock<Object>>> {
-        // Wave 264: empty dual-world → None.
-        if dual_world_registry_unavailable() {
-            return None;
-        }
-
-        let container_id = self.get_container_id()?;
-        crate::object::registry::OBJECT_REGISTRY.get_object(container_id)
     }
 
     pub fn get_indicator_color(&self) -> Color {
@@ -1058,14 +761,6 @@ impl Object {
         self.with_controlling_player(|guard| guard.get_player_night_color())
             .unwrap_or(Color::black())
     }
-
-    pub fn set_custom_indicator_color(&mut self, color: Color) {
-        if self.indicator_color != color {
-            self.indicator_color = color;
-            self.update_drawable_team_visuals();
-        }
-    }
-
 
     pub(super) fn update_drawable_team_visuals(&self) {
         let Some(drawable) = &self.drawable else {

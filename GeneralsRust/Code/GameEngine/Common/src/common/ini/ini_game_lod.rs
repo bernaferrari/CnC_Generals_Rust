@@ -351,13 +351,6 @@ impl GameLODManager {
         self.dynamic_debris_skip_mask
     }
 
-    /// Set the runtime debris skip mask and reset the generation counter.
-    /// Tests / OCL skip paths use this to force `isDebrisSkipped` without a full LOD apply.
-    pub fn set_dynamic_debris_skip_mask(&mut self, mask: i32) {
-        self.dynamic_debris_skip_mask = mask;
-        self.num_debris_generations = 0;
-    }
-
     /// Matches C++ `GameLODManager::getSlowDeathScale`.
     pub fn get_slow_death_scale(&self) -> f32 {
         self.slow_death_scale
@@ -604,11 +597,6 @@ pub fn is_debris_skipped() -> bool {
     get_game_lod_manager_mut().is_debris_skipped()
 }
 
-/// Set the runtime debris skip mask (and reset the generation counter).
-pub fn set_dynamic_debris_skip_mask(mask: i32) {
-    get_game_lod_manager_mut().set_dynamic_debris_skip_mask(mask);
-}
-
 /// C++ `TheGameLODManager->setDynamicLODLevel(level)`.
 pub fn set_dynamic_lod_level(level: DynamicGameLODLevel) -> bool {
     get_game_lod_manager_mut().set_dynamic_lod_level(level)
@@ -623,23 +611,19 @@ pub fn get_dynamic_lod_level() -> DynamicGameLODLevel {
 // INI Parser Functions
 // ============================================================================
 
-
 fn ini_game_lod_cell() -> std::sync::Arc<parking_lot::RwLock<GameLODManager>> {
     std::sync::Arc::clone(&crate::common::common_services::common_services().ini.game_lod)
 }
-
 
 pub fn get_game_lod_manager() -> OwnedReadGuard<GameLODManager> {
     let cell = ini_game_lod_cell();
     cell.read_arc()
 }
 
-
 pub fn get_game_lod_manager_mut() -> OwnedWriteGuard<GameLODManager> {
     let cell = ini_game_lod_cell();
     cell.write_arc()
 }
-
 
 pub fn init_game_lod_manager() {
     ini_game_lod_cell().write().init();

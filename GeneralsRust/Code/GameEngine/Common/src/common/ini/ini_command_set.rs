@@ -510,7 +510,6 @@ fn ini_command_set_cell() -> crate::common::owned_lock::ProjectedRwLock<
     crate::common::common_services::common_services().ini.command_set_handle()
 }
 
-
 /// INI loader setup for the CommonServices being loaded.
 pub fn initialize_command_set_manager() {
     let _ = ini_command_set_cell();

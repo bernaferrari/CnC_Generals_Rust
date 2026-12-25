@@ -314,32 +314,9 @@ impl IniTerrainRoad {
         Ok(config)
     }
 
-    /// Register a terrain road
-    pub fn register_terrain_road(road: TerrainRoadType) -> TerrainRoadResult<()> {
-        if road.is_bridge {
-            return Err(TerrainRoadError::ConflictingType);
-        }
-
-        let terrain_roads = initialize_terrain_roads();
-        terrain_roads.write().register_road_type(road);
-        Ok(())
-    }
-
-    /// Find a terrain road by name
-    pub fn find_terrain_road_by_name(name: &AsciiString) -> Option<TerrainRoadType> {
-        get_terrain_roads().and_then(|terrain_roads| terrain_roads.read().find_road(name).cloned())
-    }
-
     /// Validate road name format
     pub fn validate_name(name: &AsciiString) -> bool {
         !name.is_empty() && name.len() < 128 // Reasonable length limit
-    }
-
-    /// Check if a name conflicts with existing bridges
-    pub fn check_name_conflict(name: &AsciiString) -> bool {
-        get_terrain_roads()
-            .map(|terrain_roads| terrain_roads.read().find_bridge(name).is_some())
-            .unwrap_or(false)
     }
 
     /// Create a road with specific configuration

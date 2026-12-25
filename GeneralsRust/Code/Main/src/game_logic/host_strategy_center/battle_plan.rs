@@ -64,7 +64,6 @@ pub const BATTLE_PLAN_SEARCH_AND_DESTROY_PACK_AUDIO: &str =
 pub const BATTLE_PLAN_SEARCH_AND_DESTROY_IDLE_AUDIO: &str =
     "StrategyCenter_SearchAndDestroyPlanIdleLoop";
 
-
 /// Retail BattlePlanUpdate message labels.
 pub const BATTLE_PLAN_BOMBARDMENT_MESSAGE: &str = "MESSAGE:BattlePlanBombardmentInitiated";
 pub const BATTLE_PLAN_HOLD_THE_LINE_MESSAGE: &str = "MESSAGE:BattlePlanHoldTheLineInitiated";

@@ -675,7 +675,6 @@ impl GameLogic {
         }
     }
 
-
     pub(super) fn apply_owned_named_script_command(
         &mut self,
         request: ScriptNamedCommand<'_>,

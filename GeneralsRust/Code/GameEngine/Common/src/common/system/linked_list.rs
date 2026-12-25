@@ -157,11 +157,6 @@ impl<T> LList<T> {
         let current = self.first;
         LListCursor { list: self, current }
     }
-    /// A cursor starting at the last node, or at the end if empty.
-    pub fn cursor_back_mut(&mut self) -> LListCursor<'_, T> {
-        let current = self.last;
-        LListCursor { list: self, current }
-    }
 }
 impl<T> Default for LList<T> { fn default() -> Self { Self::new() } }
 impl<T> Drop for LList<T> { fn drop(&mut self) { self.clear(); } }
@@ -176,9 +171,6 @@ impl<T: std::fmt::Debug> std::fmt::Debug for LList<T> {
 pub struct LListCursor<'a, T> { list: &'a mut LList<T>, current: Option<usize> }
 impl<T> LListCursor<'_, T> {
     pub fn current(&self) -> Option<&LListNode<T>> { self.current.map(|i| self.list.entry(i).node.as_ref()) }
-    pub fn current_mut(&mut self) -> Option<&mut LListNode<T>> {
-        self.current.map(|i| self.list.entry_mut(i).node.as_mut())
-    }
     pub fn move_next(&mut self) { self.current = match self.current { Some(i) => self.list.entry(i).next, None => self.list.first }; }
     pub fn move_prev(&mut self) { self.current = match self.current { Some(i) => self.list.entry(i).prev, None => self.list.last }; }
     pub fn loop_next(&mut self) { self.current = self.current.and_then(|i| self.list.entry(i).next).or(self.list.first); }

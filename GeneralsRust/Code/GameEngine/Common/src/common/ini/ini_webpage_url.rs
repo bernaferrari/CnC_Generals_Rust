@@ -177,14 +177,6 @@ impl WebBrowserURL {
         Ok(())
     }
 
-    pub fn get_tag(&self) -> &AsciiString {
-        &self.tag
-    }
-
-    pub fn get_url(&self) -> &AsciiString {
-        &self.url
-    }
-
     pub fn is_valid(&self) -> bool {
         !self.tag.is_empty() && !self.url.is_empty()
     }
@@ -198,14 +190,6 @@ impl WebBrowserURL {
             self.access_count += 1;
             // In a real implementation, you'd set the timestamp
             // self.last_accessed = current_timestamp();
-        }
-    }
-
-    pub fn get_full_display_name(&self) -> String {
-        if !self.display_name.is_empty() {
-            self.display_name.as_str().to_string()
-        } else {
-            self.tag.as_str().to_string()
         }
     }
 
@@ -286,29 +270,6 @@ impl WebBrowser {
         Ok(())
     }
 
-    /// Get all URL tags
-    pub fn get_url_tags(&self) -> Vec<&String> {
-        self.urls.keys().collect()
-    }
-
-    /// Get URLs by category
-    pub fn get_urls_by_category(&self, category: &UrlCategory) -> Vec<&WebBrowserURL> {
-        self.urls
-            .values()
-            .filter(|url| &url.category == category)
-            .collect()
-    }
-
-    /// Get enabled URLs only
-    pub fn get_enabled_urls(&self) -> Vec<&WebBrowserURL> {
-        self.urls.values().filter(|url| url.is_enabled).collect()
-    }
-
-    /// Remove a URL
-    pub fn remove_url(&mut self, tag: &AsciiString) -> bool {
-        self.urls.remove(tag.as_str()).is_some()
-    }
-
     /// Clear all URLs
     pub fn clear(&mut self) {
         self.urls.clear();
@@ -319,20 +280,6 @@ impl WebBrowser {
         self.urls.len()
     }
 
-    /// Set default language for language-specific URLs
-    pub fn set_default_language(&mut self, language: AsciiString) {
-        self.default_language = language;
-    }
-
-    /// Get language-specific URL path
-    pub fn get_language_path(&self, base_path: &str) -> String {
-        format!(
-            "{}/{}/{}",
-            self.base_data_path.as_str(),
-            self.default_language.as_str(),
-            base_path
-        )
-    }
 }
 
 impl Default for WebBrowser {
@@ -578,25 +525,6 @@ impl IniWebpageUrl {
         Ok(())
     }
 
-    /// Find a webpage URL by tag
-    pub fn find_webpage_url_by_tag(tag: &AsciiString) -> Option<WebBrowserURL> {
-        if let Some(browser) = get_web_browser() {
-            browser.find_url(tag).cloned()
-        } else {
-            None
-        }
-    }
-
-    /// Open a webpage URL
-    pub fn open_webpage_url(tag: &AsciiString) -> WebpageUrlResult<()> {
-        initialize_web_browser();
-
-        let mut browser = get_web_browser_mut()
-            .ok_or_else(|| WebpageUrlError::BrowserError("Browser not initialized".to_string()))?;
-
-        browser.open_url(tag)
-    }
-
     pub fn load_webpage_urls_from_file(path: &Path) -> WebpageUrlResult<usize> {
         let contents = fs::read_to_string(path).map_err(|err| {
             WebpageUrlError::ParseError(format!("Failed to read {}: {}", path.display(), err))
@@ -648,21 +576,6 @@ impl IniWebpageUrl {
         }
 
         Ok(loaded)
-    }
-
-    pub fn open_webpage_url_external(tag: &AsciiString) -> WebpageUrlResult<()> {
-        let url = IniWebpageUrl::find_webpage_url_by_tag(tag).ok_or(WebpageUrlError::NotFound)?;
-        let url_str = url.url.as_str();
-        if url_str.is_empty() {
-            return Err(WebpageUrlError::InvalidUrl);
-        }
-        launch_url_safe(url_str).map_err(|err| WebpageUrlError::BrowserError(err))?;
-        if let Some(mut browser) = get_web_browser_mut() {
-            if let Some(entry) = browser.find_url_mut(tag) {
-                entry.access();
-            }
-        }
-        Ok(())
     }
 
     /// Validate URL tag format

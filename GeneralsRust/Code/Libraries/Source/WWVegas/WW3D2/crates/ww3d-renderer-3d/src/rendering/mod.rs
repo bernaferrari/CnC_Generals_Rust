@@ -59,7 +59,6 @@ pub mod modern_texture_manager;
 pub use crate::scene_system::{
     ExtraPassPolyRenderType, PolyRenderType, SceneClass, SceneId, SceneManagerClass,
 };
-pub use shader_core::ShaderManager;
 
 // Re-export mesh model types for convenience
 pub use mesh_geometry::{GeometryFlags, MeshGeometry, ShareBuffer, TriIndex};
@@ -71,8 +70,4 @@ pub use mesh_model::{GapFiller, MaterialInfo, MeshModel};
 
 // Re-export procedural render objects
 pub use ring_render_obj::RingRenderObj;
-pub use segment_line_renderer::{
-    MAX_SEGLINE_POINT_BUFFER_SIZE, MAX_SEGLINE_POLY_BUFFER_SIZE, MAX_SEGLINE_SUBDIV_LEVELS,
-    SEGLINE_CHUNK_SIZE, SegLineRenderer, SegLineVertex, TextureMapMode,
-    TriIndex as SegLineTriIndex,
-};
+pub use segment_line_renderer::{MAX_SEGLINE_SUBDIV_LEVELS, SEGLINE_CHUNK_SIZE, SegLineRenderer, SegLineVertex, TextureMapMode, TriIndex as SegLineTriIndex};

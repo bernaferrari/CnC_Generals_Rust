@@ -16,19 +16,6 @@ impl CnCGameEngine {
         Ok(())
     }
 
-    /// Allows external orchestrators (e.g., integration diagnostics pipeline) to push
-    /// the latest subsystem health snapshot for the in-game debug overlay.
-    pub fn set_diagnostics_overlay(&mut self, stats: DiagnosticsOverlayStats) {
-        self.diagnostics_overlay = Some(stats);
-    }
-
-
-    /// Clears any externally provided diagnostics snapshot, falling back to
-    /// locally-derived estimates.
-    pub fn clear_diagnostics_overlay(&mut self) {
-        self.diagnostics_overlay = None;
-    }
-
     /// Advance simulation using the internal fallback clock (no WW3D timing).
     pub fn update_with_frame_clock(&mut self) -> Result<(), String> {
         const SHELL_MENU_STEP: Duration = Duration::from_nanos(33_333_333);

@@ -15,7 +15,6 @@ const DEFAULT_RUNTIME_ROAD_UNIQUE_ID: u32 = 1;
 const CORNER_RADIUS: f32 = 1.5;
 const TIGHT_CORNER_RADIUS: f32 = 0.5;
 
-
 /// NameKeys for ObjectsList property lookups, resolved once per walk.
 /// C++ caches these on the game thread; locking once per object was the Lone Eagle
 /// settings/sync bottleneck (dict_to_string_map → key_to_name per pair).
@@ -127,7 +126,6 @@ pub fn parse_runtime_waypoints_from_chunky(
 
     Ok((waypoints, links))
 }
-
 
 /// One ObjectsList walk for bridge endpoints + road stubs.
 fn roads_from_object_stubs(

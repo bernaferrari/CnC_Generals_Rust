@@ -2,7 +2,6 @@
 //!
 //! Scrollable list control with single or multi-selection support.
 
-
 use super::{
     Gadget, GadgetId, GadgetMessage, GadgetState, GadgetTheme, GadgetValue, InputEvent, KeyCode,
     KeyModifiers, MouseButton, Rect, os_double_click_time_ms,
@@ -301,13 +300,6 @@ impl ListBox {
     {
         self.callback = Some(Box::new(callback));
         self
-    }
-
-    pub fn set_callback<F>(&mut self, callback: F)
-    where
-        F: Fn(i32) + Send + Sync + 'static,
-    {
-        self.callback = Some(Box::new(callback));
     }
 
     pub fn set_tooltip(&mut self, tooltip: impl Into<String>) {

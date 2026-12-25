@@ -12,7 +12,6 @@ use super::VeterancyLevel;
 use super::Weapon;
 use super::combat;
 
-
 #[path = "host_anthrax_bomb_flight.rs"]
 pub mod host_anthrax_bomb_flight;
 
@@ -122,7 +121,6 @@ pub mod host_radar_scan;
 
 #[path = "host_science_rank.rs"]
 pub mod host_science_rank;
-
 
 #[path = "host_special_power_completion_die.rs"]
 pub(super) mod host_special_power_completion_die;

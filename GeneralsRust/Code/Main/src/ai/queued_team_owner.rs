@@ -1072,7 +1072,6 @@ mod tests {
         );
     }
 
-
     use crate::game_logic::{Player, ThingTemplate};
     use generals_sim::scripting::program::{
         Parameter, ParameterType, Script, ScriptAction, ScriptActionType, ScriptList,

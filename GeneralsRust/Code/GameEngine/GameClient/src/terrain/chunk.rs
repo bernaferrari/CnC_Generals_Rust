@@ -82,9 +82,6 @@ pub const CHUNK_SIZE: f32 = 128.0;
 /// (HeightMap.h), the 32x32-cell block each heightmap vertex buffer covers.
 pub const CHUNK_CELLS: u32 = 32;
 
-/// Maximum LOD level (0 = highest detail)
-pub const MAX_LOD_LEVEL: u8 = 4;
-
 /// Terrain chunk containing geometry and rendering data
 #[derive(Debug, Clone)]
 pub struct TerrainChunk {

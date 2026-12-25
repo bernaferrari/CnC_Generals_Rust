@@ -369,18 +369,11 @@ mod update_modules;
 
 #[cfg(test)]
 pub(crate) use body::with_active as with_active_body_binding_for_test;
-pub(crate) use body::{install_body_for_module_with_definitions, register_inert_active_body};
+pub(crate) use body::install_body_for_module_with_definitions;
 pub(crate) use contain::contain_handle_for_module;
-pub(crate) use contain::{open_contain_data_view, transport_contain_data_view};
 pub use contain::{ContainModuleDataAdapter, ContainModuleDataKind};
 pub(crate) use helpers::ActiveBehaviorModule;
-pub use install::{
-    ensure_module_overrides_installed, register_module_overrides,
-    register_native_module_data_catalog, register_native_module_overrides,
-};
+pub use install::{ensure_module_overrides_installed, register_module_overrides, register_native_module_data_catalog};
 
 pub(crate) use update_modules::register_inert_auto_heal;
 
-pub(crate) use death::register_owned_death_constructors;
-
-pub(crate) use body::has_owned_empty_body_delete;

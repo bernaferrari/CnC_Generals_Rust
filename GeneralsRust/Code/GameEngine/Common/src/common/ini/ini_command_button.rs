@@ -296,11 +296,6 @@ impl CommandButton {
         self.special_power_template.as_ref()
     }
 
-    /// Get the options flags
-    pub fn get_options(&self) -> CommandButtonOptions {
-        self.options
-    }
-
     /// Parse command button from INI
     pub fn parse_from_ini(ini: &mut INI, name: String) -> INIResult<Self> {
         let mut button = Self::new(name);
@@ -397,10 +392,6 @@ impl CommandButton {
         self.science_disabled.iter().any(|s| s == science)
     }
 
-    /// Check if button is disabled in a specific mode
-    pub fn disabled_in_mode(&self, mode: &str) -> bool {
-        self.disable_on_modes.iter().any(|m| m == mode)
-    }
 }
 
 /// Control bar manager for handling command buttons
@@ -502,15 +493,6 @@ impl ControlBar {
     /// Get the number of command buttons
     pub fn count(&self) -> usize {
         self.command_buttons.len()
-    }
-
-    /// Remove a single command button (test isolation / dynamic relist).
-    /// C++ CommandButton text lists are process-global; mutating tests must
-    /// restore the shared store instead of leaving entries behind.
-    pub fn remove_command_button(&mut self, name: &str) -> bool {
-        let removed = self.command_buttons.remove(name).is_some();
-        self.button_order.retain(|order| order != name);
-        removed
     }
 
     /// Clear all command buttons
@@ -625,12 +607,6 @@ pub fn initialize_control_bar() {
 pub fn get_control_bar()
 -> Option<ProjectedReadGuard<crate::common::ini_stores::UiIniDefs, ControlBar>> {
     Some(loading_control_bar_read())
-}
-
-/// Test-fixture write of the published catalog. Scheduled for deletion.
-pub fn get_control_bar_mut()
--> Option<ProjectedWriteGuard<crate::common::ini_stores::UiIniDefs, ControlBar>> {
-    Some(control_bar_write())
 }
 
 pub fn parse_command_button_definition(ini: &mut INI) -> INIResult<()> {
@@ -993,7 +969,6 @@ mod tests {
         assert!(actions.apply_source("CommandButton InvalidBeforeNone\n Science = SCIENCE_Typo None\nEnd\n", &first).is_err());
         assert!(actions.apply_source("CommandButton Repeated\n Science = SCIENCE_Typo\n Science = SCIENCE_First\nEnd\n", &first).is_err());
     }
-
 
     #[test]
     fn test_command_button_creation() {

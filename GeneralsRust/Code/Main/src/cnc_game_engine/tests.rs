@@ -1099,7 +1099,6 @@ fn game_logic_gate_with_network_uses_frame_ready_only() {
     ));
 }
 
-
 #[test]
 fn iconic_minimized_mode_keeps_network_sessions_running() {
     assert!(should_keep_logic_running_while_iconic(

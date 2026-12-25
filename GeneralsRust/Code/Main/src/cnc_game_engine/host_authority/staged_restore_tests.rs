@@ -1428,7 +1428,6 @@ End
             let client_before_load = source.session_view.client_random.clone();
             let audio_before_load = source.session_view.audio_random.clone();
 
-
             // Branch A: the live match continues from the save point.
             let branch_a_draws = draw_through_instance(&mut source, 6);
             let branch_a_words = source.logic_random.seed_words();

@@ -617,7 +617,6 @@ fn paired_particle_sav_companion_adopts_actual_loaded_ids_without_replaying_omis
     );
 }
 
-
 #[test]
 fn receiving_particle_native_companion_adopts_exact_loaded_namespace_and_omissions() {
     let mut source = manager("OwnedNativeCompanion");

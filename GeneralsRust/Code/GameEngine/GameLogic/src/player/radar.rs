@@ -41,15 +41,4 @@ impl Player {
         self.finish_radar_edge(had_radar, services);
     }
 
-    pub fn disable_radar_owned(&mut self, services: &mut dyn RadarEdgeServices) {
-        let had_radar = self.has_radar();
-        self.disable_radar();
-        self.finish_radar_edge(had_radar, services);
-    }
-
-    pub fn enable_radar_owned(&mut self, services: &mut dyn RadarEdgeServices) {
-        let had_radar = self.has_radar();
-        self.enable_radar();
-        self.finish_radar_edge(had_radar, services);
-    }
 }

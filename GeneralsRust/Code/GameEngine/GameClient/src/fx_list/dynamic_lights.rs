@@ -39,12 +39,6 @@ pub fn light_pulse_too_small(inner_radius: f32, outer_radius: f32) -> bool {
     inner_radius + outer_radius < 2.0 * PATHFIND_CELL_SIZE_F + 1.0
 }
 
-/// C++ `TheDisplay->createLightPulse(pos, color, innerRadius, outerRadius, increase, decay)`.
-/// Prefer [`FxClientState::create_display_light_pulse`] on the receiving client.
-pub fn create_display_light_pulse_on(fx: &mut FxClientState, pulse: DisplayLightPulse) -> bool {
-    fx.create_display_light_pulse(pulse)
-}
-
 /// Scene-local light pulse admission (tests / owned DisplayLightScene).
 pub fn create_display_light_pulse(scene: &mut DisplayLightScene, pulse: DisplayLightPulse) -> bool {
     scene.create_pulse(pulse)
@@ -169,25 +163,7 @@ pub fn drain_display_light_pulses(scene: &mut DisplayLightScene) -> Vec<DisplayL
     scene.drain_pulses()
 }
 
-pub fn register_light_pulse_hook(fx: &mut FxClientState, hook: LightPulseHook) {
-    fx.register_light_pulse_hook(hook);
-}
-
-pub fn register_fx_audio(fx: &mut FxClientState, hook: AudioHook) {
-    fx.register_audio(hook);
-}
-
 pub fn register_decal_manager(fx: &mut FxClientState, manager: Arc<Mutex<DecalManager>>) {
     fx.register_decal_manager(manager);
 }
 
-pub fn get_decal_manager(fx: &FxClientState) -> Option<Arc<Mutex<DecalManager>>> {
-    fx.decal_manager()
-}
-
-pub fn register_camera_shake_system(
-    fx: &mut FxClientState,
-    system: Arc<Mutex<CameraShakeSystem>>,
-) {
-    fx.register_camera_shake_system(system);
-}

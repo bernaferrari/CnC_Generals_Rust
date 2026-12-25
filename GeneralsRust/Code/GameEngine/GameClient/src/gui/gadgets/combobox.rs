@@ -320,10 +320,6 @@ impl ComboBox {
         self.dropdown_open
     }
 
-    pub fn dropdown_bounds(&self) -> Rect {
-        self.dropdown_bounds_internal()
-    }
-
     pub fn item_height(&self) -> u32 {
         self.item_height
     }
@@ -384,7 +380,6 @@ impl ComboBox {
             None
         }
     }
-
 
     /// C++ `GadgetComboBoxInput` `GWM_LEFT_UP` (`GadgetComboBox.cpp:115-181`):
     /// `dontHide = FALSE`, play `GUIClick`, `winSetLoneWindow(window)`, then

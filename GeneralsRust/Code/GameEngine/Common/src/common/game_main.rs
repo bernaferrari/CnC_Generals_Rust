@@ -87,23 +87,6 @@ pub async fn game_main(
     Ok(())
 }
 
-/// Run the game with owned arguments and return a process-style exit code.
-pub async fn game_main_with_exit_code(args: Vec<String>) -> i32 {
-    match game_main(args).await {
-        Ok(()) => 0,
-        Err(e) => {
-            error!("Fatal error in game_main: {}", e);
-            1
-        }
-    }
-}
-
-/// Convenience function to run game main from regular environment args
-pub async fn run_from_env() -> i32 {
-    let args: Vec<String> = env::args().collect();
-    game_main_with_exit_code(args).await
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;

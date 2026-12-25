@@ -40,10 +40,6 @@ fn speech_registry() -> Arc<parking_lot::RwLock<HashMap<String, Speech>>> {
         .expect("speech_registry type")
 }
 
-fn speech_registry_read() -> OwnedReadGuard<HashMap<String, Speech>> {
-    speech_registry().read_arc()
-}
-
 fn speech_registry_write() -> OwnedWriteGuard<HashMap<String, Speech>> {
     speech_registry().write_arc()
 }
@@ -299,14 +295,6 @@ impl Speaker {
         }
     }
 
-    /// Submit speech by name
-    pub fn say_name(&mut self, speech_name: &str, priority: Int, timeout: Int, interrupt: Int) {
-        let resolved = speech_registry_read().get(speech_name).cloned();
-        if let Some(speech) = resolved {
-            self.say_speech(speech, priority, timeout, interrupt);
-        }
-    }
-
     pub fn set_priority(&mut self, priority: Int) {
         self.priority = priority;
     }
@@ -321,14 +309,6 @@ impl Speaker {
 
     pub fn get_delay(&self) -> Int {
         self.delay as Int
-    }
-
-    pub fn set_buffering(&mut self, buffer_time: Int) {
-        self.buffer_time = buffer_time;
-    }
-
-    pub fn get_buffering(&self) -> Int {
-        self.buffer_time
     }
 
     pub fn pause(&mut self) {
@@ -387,10 +367,6 @@ impl Speaker {
         });
     }
 
-    pub fn has_said(&self, speech: &Speech) -> Bool {
-        !self.is_going_to_say(speech) && !self.is_saying(speech)
-    }
-
     pub fn is_going_to_say(&self, speech: &Speech) -> Bool {
         self.pending.iter().any(|item| {
             if let Some(item_speech) = &item.speech {
@@ -399,14 +375,6 @@ impl Speaker {
                 false
             }
         })
-    }
-
-    pub fn is_talking(&self) -> Bool {
-        self.current_speech.is_some()
-    }
-
-    pub fn saying(&self) -> Option<&Speech> {
-        self.current_speech.as_ref()?.speech.as_ref()
     }
 
     pub fn update(&mut self, client_random: &mut crate::common::random_value::RandomState) {
@@ -552,37 +520,8 @@ impl SpeechManager {
         self.count
     }
 
-    pub fn get_speech_info<'a>(&self, speech: &'a Speech) -> Option<&'a SpeechInfo> {
-        Some(&speech.info)
-    }
-
-    pub fn get_speech_index(&self, speech: &Speech) -> Int {
-        speech.index
-    }
-
-    pub fn get_speech_id(&self, speech: &Speech) -> u32 {
-        speech.id
-    }
-
     pub fn get_speech_by_name(&self, name: &str) -> Option<&Speech> {
         self.speeches.get(name)
-    }
-
-    pub fn get_speech_by_id(&self, id: u32) -> Option<&Speech> {
-        self.speeches.values().find(|speech| speech.id == id)
-    }
-
-    pub fn get_speech_by_index(&self, index: Int) -> Option<&Speech> {
-        if index >= 0 && (index as usize) < self.speech_names.len() {
-            let name = &self.speech_names[index as usize];
-            self.speeches.get(name)
-        } else {
-            None
-        }
-    }
-
-    pub fn get_speech_name<'a>(&self, speech: &'a Speech) -> &'a str {
-        &speech.name
     }
 
     pub fn fade_in(&mut self) {
@@ -602,30 +541,12 @@ impl SpeechManager {
         false
     }
 
-    pub fn wait_for_fade(&mut self) {
-        // Wait for all fading to finish
-    }
-
     pub fn set_volume(&mut self, new_volume: Real) {
         self.volume = new_volume.clamp(0.0, 1.0);
     }
 
     pub fn get_volume(&self) -> Real {
         self.volume
-    }
-
-    /// Create a new speaker
-    pub fn create_speaker(
-        &mut self,
-        name: &str,
-        priority: Int,
-        buffer_time: Int,
-        delay: Int,
-    ) -> usize {
-        let mut speaker = Speaker::new();
-        speaker.init(name, priority, buffer_time, delay);
-        self.speakers.push(speaker);
-        self.speakers.len() - 1 // Return index
     }
 
     pub fn add_new_speech(&mut self, speech_to_add: &SpeechInfo) -> Option<&Speech> {
@@ -647,14 +568,6 @@ impl SpeechManager {
         self.speeches.get(&entry_key)
     }
 
-    pub fn add_temporary_dialog(&mut self, temporary_speech: Speech) -> Option<&Speech> {
-        self.temporary_speeches.push(temporary_speech);
-        if let Some(speech) = self.temporary_speeches.last().cloned() {
-            speech_registry_write().insert(speech.name.clone(), speech);
-        }
-        self.temporary_speeches.last()
-    }
-
     /// Stop all speech
     pub fn stop(&mut self) {
         for speaker in &mut self.speakers {
@@ -674,18 +587,8 @@ impl SpeechManager {
         }
     }
 
-    pub fn turn_off(&mut self) {
-        self.stop();
-        self.on = false;
-    }
-
     pub fn turn_on(&mut self) {
         self.on = true;
-    }
-
-    pub fn wait_to_stop(&mut self, _milliseconds: Int) -> Bool {
-        // Return when all speech has completely stopped playing
-        true
     }
 
     /// Attempt to add a speech to the speech queue
@@ -708,78 +611,8 @@ impl SpeechManager {
         false
     }
 
-    /// Attempt to find and add a speech to the speech queue
-    pub fn say_by_name(&mut self, speech_name: &str) -> Bool {
-        if let Some(speech) = self.get_speech_by_name(speech_name).cloned() {
-            self.say(&speech)
-        } else {
-            false
-        }
-    }
-
     pub fn is_on(&self) -> Bool {
         self.on
-    }
-
-    /// Add a dialog event
-    pub fn add_dialog_event(
-        &mut self,
-        event_rts: &AudioEventRts,
-        speech: Option<&Speech>,
-        return_event: Option<&mut AudioEventRts>,
-    ) {
-        let use_speech = if let Some(s) = speech {
-            s.clone()
-        } else if let Some(s) = self.get_speech_by_name(event_rts.get_event_name()) {
-            s.clone()
-        } else {
-            return;
-        };
-
-        self.say(&use_speech);
-
-        if let Some(ret_event) = return_event {
-            *ret_event = event_rts.clone();
-        }
-    }
-
-    /// Remove a dialog event
-    pub fn remove_dialog_event(
-        &mut self,
-        event_rts: &AudioEventRts,
-        event_to_use: Option<&mut AudioEventRts>,
-    ) {
-        let use_speech = if let Some(s) = self.get_speech_by_name(event_rts.get_event_name()) {
-            s.clone()
-        } else {
-            return;
-        };
-
-        if let Some(event) = event_to_use {
-            *event = event_rts.clone();
-        }
-
-        // Cancel the speech from all speakers
-        for speaker in &mut self.speakers {
-            speaker.cancel(&use_speech);
-        }
-    }
-
-    /// Get filename for playing from an audio event
-    pub fn get_filename_for_play_from_audio_event(
-        &self,
-        event_to_get_from: &AudioEventRts,
-        client_random: &mut crate::common::random_value::RandomState,
-    ) -> AsciiString {
-        if event_to_get_from.get_event_name().is_empty() {
-            return String::new();
-        }
-
-        if let Some(speech) = self.get_speech_by_name(event_to_get_from.get_event_name()) {
-            self.get_filename_for_play(speech, client_random)
-        } else {
-            String::new()
-        }
     }
 
     /// Get filename for playing a specific speech
@@ -858,11 +691,6 @@ impl Default for SpeechManager {
     fn default() -> Self {
         Self::new()
     }
-}
-
-/// Factory function to create a speech interface
-pub fn create_speech_interface() -> Box<SpeechManager> {
-    Box::new(SpeechManager::new())
 }
 
 #[cfg(test)]

@@ -157,8 +157,6 @@ impl NameKeyNamespace {
     }
 }
 
-
-
 /// Name key generator mirroring the original C++ behaviour.
 pub struct NameKeyGenerator;
 
@@ -214,13 +212,6 @@ impl NameKeyGenerator {
         services.name_key_namespace.lock().expect("NameKeyNamespace mutex poisoned").name_to_key(name)
     }
 
-    /// Convert a name string to a key with case sensitivity explicitly requested.
-    ///
-    /// This is an alias for [`name_to_key`] preserved for legacy call-sites.
-    pub fn name_to_key_case_sensitive(name: &str) -> NameKeyType {
-        Self::name_to_key(name)
-    }
-
     /// Convert a name to a key using case-insensitive comparison
     /// (matches `nameToLowercaseKey`).
     pub fn name_to_key_lowercase(name: &str) -> NameKeyType {
@@ -248,7 +239,6 @@ impl NameKeyGenerator {
         Self::init();
     }
 }
-
 
 /// C++ `calcHashForString` (`lowercase == false`) / `calcHashForLowercaseString`
 /// (`lowercase == true`) from NameKeyGenerator.cpp: `result = (result << 5) +

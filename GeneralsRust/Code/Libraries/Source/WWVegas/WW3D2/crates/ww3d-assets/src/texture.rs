@@ -204,14 +204,6 @@ impl TextureBase {
         total
     }
 
-    /// Apply HSV color shift
-    /// References: C++ texture.cpp:370-374
-    pub fn set_hsv_shift(&mut self, shift: Vec3) {
-        self.hsv_shift = shift;
-        // Note: In C++, this invalidates the texture to trigger reload
-        // HSV shifting is done during background loading thread
-    }
-
     /// Invalidate texture to free memory (matches C++ texture.cpp:153-211)
     pub fn invalidate(&mut self) {
         // Don't invalidate procedural textures (C++ texture.cpp:163)
@@ -228,28 +220,6 @@ impl TextureBase {
         // In real impl, GPU texture would be released here
     }
 
-    /// Check if texture should be invalidated based on inactivation time
-    /// References: C++ texture.cpp:101-143
-    pub fn should_invalidate(
-        &self,
-        _current_time: Instant,
-        inactive_time_override: Option<u32>,
-    ) -> bool {
-        if self.inactivation_time_ms == 0 {
-            return false; // Infinite lifetime
-        }
-
-        if self.is_procedural {
-            return false; // Never invalidate procedural textures
-        }
-
-        // Use override time if provided, otherwise use texture's inactivation time
-        let _threshold = inactive_time_override.unwrap_or(self.inactivation_time_ms);
-
-        // Calculate age (in real implementation, would use last_accessed timestamp)
-        // For now, return false as we don't track access time yet
-        false
-    }
 }
 
 /// Regular 2D texture class

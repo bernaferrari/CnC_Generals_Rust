@@ -4,7 +4,7 @@
 //! equivalent to the original WW3D Font3D subsystem while targeting the
 //! modern wgpu-based renderer.
 
-use crate::rendering::render2d::{Rect, Render2D, Render2DGpuContext, frgba_to_u32};
+use crate::rendering::render2d::{Rect, Render2D, Render2DGpuContext};
 use crate::texture_system::{SurfaceClass, TextureClass};
 use glam::{Vec2, Vec3};
 use std::collections::HashMap;
@@ -106,10 +106,6 @@ impl Font3DData {
         )
     }
 
-    /// Provide a clone of the backing texture if available.
-    pub fn texture_clone(&self) -> Option<TextureClass> {
-        self.texture.clone()
-    }
 }
 
 /// Runtime font instance that caches scaling and spacing state.
@@ -156,11 +152,6 @@ impl Font3DInstance {
         self.color = color;
     }
 
-    /// Convenience for specifying colour via linear RGB with implicit alpha.
-    pub fn set_color_rgb(&mut self, color: Vec3, alpha: f32) {
-        self.color = frgba_to_u32(color.x, color.y, color.z, alpha);
-    }
-
     /// Position the text cursor (used mainly by higher level helpers).
     pub fn set_position(&mut self, x: f32, y: f32) {
         self.position = Vec2::new(x, y);
@@ -173,27 +164,6 @@ impl Font3DInstance {
 
     pub fn scale(&self) -> f32 {
         self.scale
-    }
-
-    /// Toggle monospace mode. When `Some(width)` is supplied the width is measured in
-    /// source texels before scaling. `None` restores proportional layout.
-    pub fn set_mono_spaced(&mut self, spacing: Option<f32>) {
-        self.mono_spacing = spacing;
-    }
-
-    /// Reset to proportional spacing (identical to `set_mono_spaced(None)`).
-    pub fn set_proportional(&mut self) {
-        self.mono_spacing = None;
-    }
-
-    /// Specify inter-character spacing in texels (unscaled).
-    pub fn set_inter_char_spacing(&mut self, spacing: f32) {
-        self.inter_char_spacing = spacing.max(0.0);
-    }
-
-    /// Specify custom space character width in texels (unscaled).
-    pub fn set_space_spacing(&mut self, spacing: f32) {
-        self.space_spacing = spacing.max(0.0);
     }
 
     /// Width of the glyph advance in screen units (includes inter-character spacing).
@@ -226,11 +196,6 @@ impl Font3DInstance {
     /// Atlas rectangle for a glyph.
     pub fn char_uv(&self, ch: char) -> Rect {
         self.font_data.char_uv(ch)
-    }
-
-    /// Clone of the backing texture, if available.
-    pub fn texture_clone(&self) -> Option<TextureClass> {
-        self.font_data.texture.clone()
     }
 
     /// Draw an individual character into the internal Render2D batch.
@@ -274,29 +239,6 @@ impl Font3DInstance {
             self.draw_char(ch, pen.x, pen.y);
             pen.x += self.char_spacing(ch);
         }
-    }
-
-    /// Draw the string centred around `center_x`.
-    pub fn draw_centered_text(&mut self, text: &str, center_x: f32, y: f32) {
-        let width = self.calculate_text_width(text);
-        self.draw_text(text, center_x - width * 0.5, y);
-    }
-
-    /// Estimate the width of a string using the current spacing rules.
-    pub fn calculate_text_width(&self, text: &str) -> f32 {
-        let mut width = 0.0f32;
-        let mut line_width = 0.0f32;
-
-        for ch in text.chars() {
-            if ch == '\n' {
-                width = width.max(line_width);
-                line_width = 0.0;
-                continue;
-            }
-            line_width += self.char_spacing(ch);
-        }
-
-        width.max(line_width)
     }
 
     /// Submit the internal Render2D geometry.
@@ -343,39 +285,4 @@ impl TextDraw {
         font.flush_render2d(gpu, render_pass);
     }
 
-    /// Draw text centred around `center_x`.
-    pub fn draw_centered_text<'pass>(
-        gpu: &'pass mut Render2DGpuContext,
-        render_pass: &mut wgpu::RenderPass<'pass>,
-        font: &'pass mut Font3DInstance,
-        text: &str,
-        center_x: f32,
-        y: f32,
-        color: u32,
-    ) {
-        font.render2d.reset();
-        font.set_color(color);
-        font.draw_centered_text(text, center_x, y);
-        font.flush_render2d(gpu, render_pass);
-    }
-
-    /// Draw text with a drop shadow.
-    pub fn draw_text_with_shadow<'pass>(
-        gpu: &'pass mut Render2DGpuContext,
-        render_pass: &mut wgpu::RenderPass<'pass>,
-        font: &'pass mut Font3DInstance,
-        text: &str,
-        x: f32,
-        y: f32,
-        color: u32,
-        shadow_color: u32,
-        shadow_offset: Vec2,
-    ) {
-        font.render2d.reset();
-        font.set_color(shadow_color);
-        font.draw_text(text, x + shadow_offset.x, y + shadow_offset.y);
-        font.set_color(color);
-        font.draw_text(text, x, y);
-        font.flush_render2d(gpu, render_pass);
-    }
 }

@@ -235,21 +235,6 @@ impl SurfaceClass {
         Ok(())
     }
 
-    /// Copy raw bytes into the surface.
-    pub fn copy_from_bytes(&self, bytes: &[u8]) -> Result<()> {
-        let expected_size =
-            self.inner.row_pitch * effective_rows(self.inner.desc.format, self.inner.desc.height);
-        if bytes.len() != expected_size {
-            return Err(Error::InvalidData(format!(
-                "copy_from_bytes expected {expected_size} bytes but received {}",
-                bytes.len()
-            )));
-        }
-        let mut lock = self.lock_mut();
-        lock.pixels_mut().copy_from_slice(bytes);
-        Ok(())
-    }
-
     /// Draw a single pixel (RGBA order).
     pub fn draw_pixel(&self, x: u32, y: u32, color: [u8; 4]) -> Result<()> {
         let bytes_per_pixel = uncompressed_pixel_stride(self.inner.desc.format)?;
@@ -264,43 +249,6 @@ impl SurfaceClass {
             color,
         );
         Ok(())
-    }
-
-    /// Draw a horizontal line.
-    pub fn draw_hline(&self, y: u32, x1: u32, x2: u32, color: [u8; 4]) -> Result<()> {
-        if y >= self.inner.desc.height {
-            return Ok(());
-        }
-        let start = x1.min(x2);
-        let mut end = x1.max(x2);
-        if start >= self.inner.desc.width {
-            return Ok(());
-        }
-        end = end.min(self.inner.desc.width.saturating_sub(1));
-        for x in start..=end {
-            self.draw_pixel(x, y, color)?;
-        }
-        Ok(())
-    }
-
-    /// Determine whether an entire column is transparent (alpha == 0).
-    pub fn is_transparent_column(&self, column: u32) -> Result<bool> {
-        let bytes_per_pixel = uncompressed_pixel_stride(self.inner.desc.format)?;
-        if column >= self.inner.desc.width {
-            return Ok(true);
-        }
-        let lock = self.lock();
-        for y in 0..self.inner.desc.height {
-            let offset = y as usize * lock.pitch() + column as usize * bytes_per_pixel;
-            let pixel = read_rgba_pixel(
-                &lock.pixels()[offset..offset + bytes_per_pixel],
-                self.inner.desc.format,
-            );
-            if pixel[3] != 0 {
-                return Ok(false);
-            }
-        }
-        Ok(true)
     }
 
     /// Compute the bounding box of all pixels with non-zero alpha.
@@ -343,55 +291,6 @@ impl SurfaceClass {
         }
     }
 
-    /// Return a copy of the surface bytes.
-    pub fn create_copy(&self) -> Vec<u8> {
-        self.lock().pixels().to_vec()
-    }
-
-    /// Apply an HSV hue shift (legacy behaviour approximation).
-    pub fn hue_shift(&self, hsv_shift: Vector3) -> Result<()> {
-        let bytes_per_pixel = uncompressed_pixel_stride(self.inner.desc.format)?;
-        let mut lock = self.lock_mut();
-        let pitch = lock.pitch();
-
-        for y in 0..self.inner.desc.height {
-            for x in 0..self.inner.desc.width {
-                let offset = y as usize * pitch + x as usize * bytes_per_pixel;
-                let pixel_slice = &mut lock.pixels_mut()[offset..offset + bytes_per_pixel];
-                let mut rgba =
-                    read_rgba_pixel(pixel_slice, self.inner.desc.format).map(|v| v as f32 / 255.0);
-                let mut hsv = rgb_to_hsv(Vec3::new(rgba[0], rgba[1], rgba[2]));
-                hsv.x = (hsv.x + hsv_shift.x).fract();
-                hsv.y = (hsv.y + hsv_shift.y).clamp(0.0, 1.0);
-                hsv.z = (hsv.z + hsv_shift.z).clamp(0.0, 1.0);
-                let rgb = hsv_to_rgb(hsv);
-                rgba[0] = rgb.x;
-                rgba[1] = rgb.y;
-                rgba[2] = rgb.z;
-                let packed = [
-                    (rgba[0] * 255.0).round() as u8,
-                    (rgba[1] * 255.0).round() as u8,
-                    (rgba[2] * 255.0).round() as u8,
-                    pixel_slice_alpha(pixel_slice, self.inner.desc.format),
-                ];
-                write_rgba_pixel(pixel_slice, self.inner.desc.format, packed);
-            }
-        }
-        Ok(())
-    }
-
-    /// Check if all colour channels are identical for every pixel.
-    pub fn is_monochrome(&self) -> Result<bool> {
-        let bytes_per_pixel = uncompressed_pixel_stride(self.inner.desc.format)?;
-        let lock = self.lock();
-        for chunk in lock.pixels().chunks_exact(bytes_per_pixel) {
-            let rgba = read_rgba_pixel(chunk, self.inner.desc.format);
-            if !(rgba[0] == rgba[1] && rgba[1] == rgba[2]) {
-                return Ok(false);
-            }
-        }
-        Ok(true)
-    }
 }
 
 fn row_pitch_for(format: TextureFormat, width: u32) -> Option<usize> {
@@ -522,25 +421,6 @@ fn write_rgba_pixel(dest: &mut [u8], format: TextureFormat, rgba: [u8; 4]) {
             dest[..2].copy_from_slice(&packed.to_le_bytes());
         }
         _ => {}
-    }
-}
-
-fn pixel_slice_alpha(pixel: &[u8], format: TextureFormat) -> u8 {
-    match format {
-        TextureFormat::Rgba8Unorm
-        | TextureFormat::Rgba8UnormSrgb
-        | TextureFormat::Bgra8Unorm
-        | TextureFormat::Bgra8UnormSrgb => pixel[3],
-        TextureFormat::R5G6B5 => 255,
-        TextureFormat::A1R5G5B5 => {
-            let value = u16::from_le_bytes([pixel[0], pixel[1]]);
-            if (value & 0x8000) != 0 { 255 } else { 0 }
-        }
-        TextureFormat::A4R4G4B4 => {
-            let value = u16::from_le_bytes([pixel[0], pixel[1]]);
-            expand_4_to_8(((value >> 12) & 0x0F) as u8)
-        }
-        _ => 255,
     }
 }
 

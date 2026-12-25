@@ -20,12 +20,6 @@ use std::collections::HashMap;
 // Constants
 // ============================================================================
 
-/// Maximum number of cursor animation frames
-pub const MAX_2D_CURSOR_ANIM_FRAMES: usize = 21;
-
-/// Maximum number of cursor directions (for directional cursors)
-pub const MAX_2D_CURSOR_DIRECTIONS: usize = 8;
-
 // ============================================================================
 // Types
 // ============================================================================

@@ -186,18 +186,6 @@ impl GeometryInfo {
         }
     }
 
-    /// C++ `GeometryInfo::isIntersectedByLineSegment` (Geometry.cpp:139).
-    /// Every type is a bounding sphere. There is no box or cylinder test.
-    pub fn is_intersected_by_line_segment(
-        &self,
-        loc: &Coord3D,
-        from: &Coord3D,
-        to: &Coord3D,
-    ) -> bool {
-        let r = self.get_bounding_sphere_radius();
-        point_to_line_dist_squared(loc, from, to) <= r * r
-    }
-
     /// C++ enum index for dispatch table: Sphere=0, Cylinder=1, Box=2
     pub fn to_cpp_index(&self) -> usize {
         match self.geom_type {
@@ -206,30 +194,6 @@ impl GeometryInfo {
             GeometryType::Box => 2,
         }
     }
-}
-
-fn point_to_line_dist_squared(pt: &Coord3D, line_start: &Coord3D, line_end: &Coord3D) -> f32 {
-    let line_x = line_end.x - line_start.x;
-    let line_y = line_end.y - line_start.y;
-    let line_z = line_end.z - line_start.z;
-    let to_x = pt.x - line_start.x;
-    let to_y = pt.y - line_start.y;
-    let to_z = pt.z - line_start.z;
-    let dot = to_x * line_x + to_y * line_y + to_z * line_z;
-    let dist_sq = |x: f32, y: f32, z: f32| x * x + y * y + z * z;
-    if dot <= 0.0 {
-        return dist_sq(to_x, to_y, to_z);
-    }
-    let line_len_sq = dist_sq(line_x, line_y, line_z);
-    if line_len_sq <= dot {
-        return dist_sq(pt.x - line_end.x, pt.y - line_end.y, pt.z - line_end.z);
-    }
-    let tmp = dot / line_len_sq;
-    dist_sq(
-        pt.x - (line_start.x + tmp * line_x),
-        pt.y - (line_start.y + tmp * line_y),
-        pt.z - (line_start.z + tmp * line_z),
-    )
 }
 
 /// Collision information structure

@@ -212,27 +212,6 @@ impl TerrainTile {
         Ok(())
     }
 
-    /// Render depth-only version of the tile for pre-pass.
-    pub fn render_depth<'pass>(&self, render_pass: &mut RenderPass<'pass>) -> TerrainResult<()> {
-        if !self.visible {
-            return Ok(());
-        }
-
-        let lod_idx = self.lod_level as usize;
-
-        if let (Some(vertex_buffer), Some(index_buffer)) =
-            (&self.vertex_buffers[lod_idx], &self.index_buffers[lod_idx])
-        {
-            if let Some(indices) = &self.index_data[lod_idx] {
-                render_pass.set_vertex_buffer(0, vertex_buffer.slice(..));
-                render_pass.set_index_buffer(index_buffer.slice(..), wgpu::IndexFormat::Uint32);
-                render_pass.draw_indexed(0..indices.len() as u32, 0, 0..1);
-            }
-        }
-
-        Ok(())
-    }
-
     /// Check if tile is within view frustum
     pub fn is_visible(&self, view_matrix: &Mat4, projection_matrix: &Mat4) -> bool {
         // Simple bounding box frustum culling
@@ -404,20 +383,6 @@ impl TerrainMeshManager {
         Ok(())
     }
 
-    /// Render visible tiles depth-only.
-    pub fn render_depth_only<'pass>(
-        &self,
-        render_pass: &mut RenderPass<'pass>,
-    ) -> TerrainResult<()> {
-        let mut rendered_tiles = 0;
-        for tile in self.tiles.values().filter(|tile| tile.visible) {
-            tile.render_depth(render_pass)?;
-            rendered_tiles += 1;
-        }
-        log::trace!("Rendered {} terrain tiles (depth)", rendered_tiles);
-        Ok(())
-    }
-
     /// Mark region as dirty (needs regeneration)
     pub fn mark_region_dirty(
         &mut self,
@@ -436,32 +401,6 @@ impl TerrainMeshManager {
                 tile.dirty = true;
             }
         }
-    }
-
-    /// Regenerate dirty tiles
-    pub fn regenerate_dirty_tiles(&mut self, heightmap: &HeightMap) -> TerrainResult<()> {
-        let mut regenerated_count = 0;
-
-        for tile in self.tiles.values_mut() {
-            if tile.dirty {
-                // Regenerate mesh data
-                tile.generate_mesh_data(heightmap)?;
-
-                // Recreate GPU buffers
-                if let Some(ref device) = self.device {
-                    tile.create_gpu_buffers(device)?;
-                }
-
-                tile.dirty = false;
-                regenerated_count += 1;
-            }
-        }
-
-        if regenerated_count > 0 {
-            log::info!("Regenerated {} terrain tiles", regenerated_count);
-        }
-
-        Ok(())
     }
 
     /// Get terrain statistics

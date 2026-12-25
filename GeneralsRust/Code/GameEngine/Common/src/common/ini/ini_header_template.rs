@@ -8,7 +8,6 @@ use crate::common::ini::{FieldParse, INI, INIError, INIResult, ini};
 use std::collections::HashMap;
 use std::sync::{OnceLock, RwLock};
 
-
 fn ini_header_template_cell() -> crate::common::owned_lock::ProjectedRwLock<
     crate::common::ini_stores::UiIniDefs,
     HeaderTemplateManager,
@@ -74,26 +73,6 @@ impl HeaderTemplateManager {
         self.templates.get(name)
     }
 
-    /// Create a new header template with the given name
-    pub fn new_header_template(&mut self, name: String) -> &mut HeaderTemplate {
-        let template = HeaderTemplate {
-            name: name.clone(),
-            font_name: String::new(),
-            point: 0,
-            bold: false,
-        };
-        match self.templates.entry(name) {
-            std::collections::hash_map::Entry::Occupied(mut entry) => {
-                entry.insert(template);
-                entry.into_mut()
-            }
-            std::collections::hash_map::Entry::Vacant(entry) => {
-                self.template_order.insert(0, entry.key().clone());
-                entry.insert(template)
-            }
-        }
-    }
-
     /// Add or update a header template
     pub fn add_template(&mut self, template: HeaderTemplate) {
         let name = template.name.clone();
@@ -155,7 +134,6 @@ fn parse_bold(ini: &mut INI, target: &mut HeaderTemplate, _tokens: &[&str]) -> I
 /// Get a read reference to the HeaderTemplateManager
 /// Get a write reference to the HeaderTemplateManager
 
-
 /// Parse a HeaderTemplate definition block
 /// C++ equivalent: INI::parseHeaderTemplateDefinition
 pub fn parse_header_template_definition(ini: &mut INI) -> INIResult<()> {
@@ -201,11 +179,6 @@ pub fn parse_header_template_definition(ini: &mut INI) -> INIResult<()> {
     }
 
     Ok(())
-}
-
-/// Register this parser with the INI system
-pub fn register_header_template_parser() -> bool {
-    crate::common::ini::register_block_parser("HeaderTemplate", parse_header_template_definition)
 }
 
 #[cfg(test)]

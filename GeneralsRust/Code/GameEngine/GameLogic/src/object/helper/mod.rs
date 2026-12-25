@@ -11,15 +11,6 @@ pub use status_damage_helper::StatusDamageHelper;
 pub use subdual_damage_helper::SubdualDamageHelper;
 pub use temp_weapon_bonus_helper::TempWeaponBonusHelper;
 
-pub trait ObjectHelperInterface: Send + Sync + std::fmt::Debug {
-    fn update(&mut self, current_frame: u32) -> UpdateSleepTime;
-    fn get_module_name(&self) -> &str;
-    fn sleep_until(&mut self, wake_frame: u32);
-    fn get_disabled_types_to_process(&self) -> DisabledMaskType {
-        DisabledMaskType::None
-    }
-}
-
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum DisabledMaskType {
     None,

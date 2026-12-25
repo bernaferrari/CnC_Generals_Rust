@@ -86,27 +86,6 @@ fn add_tree_to_buffer(buffer: &mut W3DTreeBuffer, tree: &TerrainTreeRegistration
     }
 }
 
-fn registration_to_tree_save_record(tree: &TerrainTreeRegistration) -> TreeSaveRecord {
-    TreeSaveRecord {
-        model_name: tree.module_data.model_name.to_string(),
-        model_texture: tree.module_data.texture_name.to_string(),
-        location: tree.location,
-        scale: tree.scale,
-        sin: tree.angle.sin(),
-        cos: tree.angle.cos(),
-        drawable_id: tree.drawable_id,
-        angular_velocity: 0.0,
-        angular_acceleration: 0.0,
-        topple_direction: Vec3::ZERO,
-        topple_state: W3DToppleState::Upright,
-        angular_accumulation: 0.0,
-        options: 0,
-        matrix: Mat4::from_translation(tree.location),
-        sink_frames_left: 0,
-        foliage: Default::default(),
-    }
-}
-
 impl InGameUISubsystem {
     pub fn local_player_id(&self) -> i32 {
         self.local_player_id
@@ -395,20 +374,6 @@ impl InGameUISubsystem {
     /// Snapshot the current beacon markers for HUD/radar rendering.
     pub fn snapshot_beacons(&self) -> Vec<BeaconMarker> {
         self.beacon_markers.clone()
-    }
-
-    /// Drain notifications that higher-level UI components may transform into
-    /// actual HUD messages.
-    pub fn drain_beacon_events(&mut self) -> Vec<BeaconNotification> {
-        self.pending_beacon_events.drain(..).collect()
-    }
-
-    pub fn drain_selection_events(&mut self) -> Vec<SelectionEvent> {
-        self.selection_events.drain(..).collect()
-    }
-
-    pub fn drain_command_log(&mut self) -> Vec<CommandLogEntry> {
-        self.command_log.drain(..).collect()
     }
 
     pub fn drain_hud_messages(&mut self) -> Vec<String> {
@@ -945,10 +910,6 @@ impl InGameUISubsystem {
 
     pub fn set_camera_tracking_drawable(&mut self, set: bool) {
         self.camera_tracking_drawable = set;
-    }
-
-    pub fn get_frame_selection_changed(&self) -> u32 {
-        0
     }
 
     pub fn set_prevent_left_click_deselection_in_alternate_mouse_mode_for_one_click(
@@ -1521,23 +1482,6 @@ impl TerrainVisualStub {
         self.registered_trees.remove(&drawable_id);
         self.tree_buffer.remove_tree(drawable_id);
         with_live_tree_buffer(|live| live.remove_tree(drawable_id));
-    }
-
-    pub fn tree_registrations(&self) -> Vec<TerrainTreeRegistration> {
-        self.registered_trees.values().cloned().collect()
-    }
-
-    pub fn tree_save_records(&self) -> Vec<TreeSaveRecord> {
-        let records = self.tree_buffer.save_records();
-        if !records.is_empty() || self.registered_trees.is_empty() {
-            return records;
-        }
-        let mut registrations = self.tree_registrations();
-        registrations.sort_by_key(|tree| tree.drawable_id);
-        registrations
-            .iter()
-            .map(registration_to_tree_save_record)
-            .collect()
     }
 
     pub fn tree_buffer_mut(&mut self) -> &mut W3DTreeBuffer {

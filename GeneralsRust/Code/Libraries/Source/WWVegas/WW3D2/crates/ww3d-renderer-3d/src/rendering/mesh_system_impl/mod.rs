@@ -115,25 +115,6 @@ pub const SORT_LEVEL_BIN1: u32 = 20; // Close transparent objects
 pub const SORT_LEVEL_BIN2: u32 = 15; // Medium distance transparent
 pub const SORT_LEVEL_BIN3: u32 = 10; // Far transparent objects
 
-// Camera trait methods for frustum culling and LOD
-pub trait CameraExt {
-    fn get_frustum(&self) -> FrustumClass;
-    fn get_position(&self) -> Vec3;
-    fn get_view_matrix(&self) -> Mat4;
-    fn get_near_plane(&self) -> f32;
-    fn get_far_plane(&self) -> f32;
-}
-
-// Render types for special rendering modes
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub enum RenderType {
-    Normal,
-    Shadow,
-    Visibility,
-    Wireframe,
-    DepthOnly,
-}
-
 // Blend modes for materials
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum BlendMode {
@@ -213,17 +194,6 @@ impl MaterialPassClass {
         )
     }
 
-    pub fn get_blend_mode(&self) -> BlendMode {
-        // Determine blend mode from material properties
-        match self.shader.blend_mode() {
-            MaterialBlendMode::Opaque => BlendMode::Opaque,
-            MaterialBlendMode::Alpha => BlendMode::Alpha,
-            MaterialBlendMode::Additive => BlendMode::Additive,
-            MaterialBlendMode::Decal => BlendMode::Alpha,
-            MaterialBlendMode::Multiply => BlendMode::Opaque, // Darken blend
-            MaterialBlendMode::Screen => BlendMode::Additive, // Lighten blend
-        }
-    }
 }
 
 // Using centralized RenderInfoClass and flags from render_object_system
@@ -410,7 +380,6 @@ pub struct MeshClass {
     bone_palette_version: u64,
     uv_offset_override: Option<[f32; 2]>,
 }
-
 
 /// Concatenated live sources for residual `include_str!` scans.
 pub const MESH_SYSTEM_SRC: &str = concat!(

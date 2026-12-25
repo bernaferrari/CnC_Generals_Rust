@@ -109,17 +109,6 @@ impl CommandList {
         self.base.message_count()
     }
 
-    /// Get the maximum commands per frame limit
-    pub fn get_max_commands_per_frame(&self) -> usize {
-        self.max_commands_per_frame
-    }
-
-    /// Set the maximum commands per frame limit
-    pub fn set_max_commands_per_frame(&mut self, limit: usize) {
-        debug!("Setting command limit to {} per frame", limit);
-        self.max_commands_per_frame = limit;
-    }
-
     /// Get the number of commands processed this frame
     pub fn get_commands_processed_this_frame(&self) -> usize {
         self.commands_processed_this_frame

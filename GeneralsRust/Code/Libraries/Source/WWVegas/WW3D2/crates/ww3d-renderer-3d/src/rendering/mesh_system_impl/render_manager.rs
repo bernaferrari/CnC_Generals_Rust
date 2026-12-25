@@ -216,10 +216,6 @@ impl MeshRenderManager {
         self.prepare_model(model).map(|_| ())
     }
 
-    pub fn ensuremodel(&mut self, model: &Arc<MeshModelClass>) -> W3dResult<()> {
-        self.prepare_model(model).map(|_| ())
-    }
-
     /// Install the host's archive-backed pass-texture resolver (C++
     /// `WW3DAssetManager::Get_Texture` parity).
     pub fn set_pass_texture_provider(&mut self, provider: MeshPassTextureProvider) {

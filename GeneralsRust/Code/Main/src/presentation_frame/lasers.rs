@@ -95,17 +95,6 @@ pub struct PresentationLaserSegment {
 /// when `GameLogic::terrain_height_at` returns a sample.
 pub const PRESENTATION_DEFAULT_GROUND_HEIGHT: f32 = 0.0;
 
-/// Sample residual ground height for laser Line3D skim.
-///
-/// Prefer map terrain height when available; else default-0 (honest residual).
-/// Fail-closed: not full HeightMap bilinear / bridge-aware sample.
-pub fn sample_presentation_ground_height(logic: &GameLogic, world_pos: Vec3) -> (f32, bool) {
-    match logic.terrain_height_at(world_pos) {
-        Some(h) if h.is_finite() => (h, true),
-        _ => (PRESENTATION_DEFAULT_GROUND_HEIGHT, false),
-    }
-}
-
 /// Optional multi-beam fields in serialized presentation snapshots.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 pub struct PresentationLaserSoftEdge {

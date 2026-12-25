@@ -346,27 +346,6 @@ impl GameHUD {
         Ok(())
     }
 
-    /// Select units
-    pub fn select_units(&mut self, unit_ids: Vec<ObjectId>) {
-        self.selected_units = unit_ids;
-        self.selected_unit_infos.clear();
-        self.selection_panel = ControlBarSelectionPanelState::default();
-        self.update_command_buttons();
-
-        if self.selected_units.len() == 1 {
-            let message = localization::localize("hud.message.unit_selected", "Unit selected");
-            self.add_message(&message, MessageType::Info);
-        } else if self.selected_units.len() > 1 {
-            let count = self.selected_units.len().to_string();
-            let message = localization::localize_with_args(
-                "hud.message.units_selected",
-                "{count} units selected",
-                &[("count", count.as_str())],
-            );
-            self.add_message(&message, MessageType::Info);
-        }
-    }
-
     /// Quiet presentation-driven selection sync (no toast spam each frame).
     ///
     /// Production path: `PresentationFrame::apply_to_game_hud` overwrites IDs +
@@ -432,24 +411,6 @@ impl GameHUD {
         &self.selection_panel
     }
 
-    /// Select building
-    pub fn select_building(&mut self, building_name: &str) {
-        self.select_building_with_command_set(building_name, None);
-    }
-
-    /// Select building with optional presentation command_set_override residual.
-    pub fn select_building_with_command_set(
-        &mut self,
-        building_name: &str,
-        command_set_override: Option<&str>,
-    ) {
-        self.construction_panel
-            .show_for_building_with_command_set(building_name, command_set_override);
-        let display_name = localized_entry(building_name);
-        let suffix = localization::localize("hud.message.selected_suffix", "selected");
-        self.add_message(&format!("{display_name} {suffix}"), MessageType::Info);
-    }
-
     /// Update resources
     pub fn update_resources(&mut self, credits: i32, power: i32, max_power: i32) {
         self.resource_display
@@ -470,29 +431,6 @@ impl GameHUD {
         units: impl IntoIterator<Item = impl Borrow<(ObjectId, f32, f32, u8)>>,
     ) {
         self.minimap.update_units(units);
-    }
-
-    /// Update minimap beacons (normalized world coords + color index)
-    pub fn update_beacons(&mut self, beacons: &[(f32, f32, u8)]) {
-        self.beacon_markers.clear();
-        self.beacon_markers.extend_from_slice(beacons);
-        self.minimap.update_beacons(beacons);
-
-        // Forward to the minimap panel with mapped colors.
-        let beacon_dots: Vec<BeaconDot> = beacons
-            .iter()
-            .map(|(x, z, color_index)| BeaconDot {
-                world_pos: Vec3::new(*x, 0.0, *z),
-                color: color_for_player(*color_index),
-            })
-            .collect();
-        self.minimap_panel.update_beacons(beacon_dots);
-
-        // Trigger a brief minimap bloom for newly-placed beacons.
-        if let Some(last) = beacons.last() {
-            self.minimap_panel
-                .set_beacon_highlight(Vec3::new(last.0, 0.0, last.1));
-        }
     }
 
     /// Update radar ping overlays on the minimap (world coordinates)
@@ -570,14 +508,6 @@ impl GameHUD {
 
     pub fn push_info_message(&mut self, text: &str) {
         self.add_message(text, MessageType::Info);
-    }
-
-    pub fn push_radar_message(&mut self, text: &str) {
-        self.add_radar_message(text, None, RadarPingKind::Generic);
-    }
-
-    pub fn push_beacon_event(&mut self, text: &str) {
-        self.add_radar_message(text, None, RadarPingKind::Generic);
     }
 
     /// Push a radar/beacon event with optional world position and kind for display/focus.

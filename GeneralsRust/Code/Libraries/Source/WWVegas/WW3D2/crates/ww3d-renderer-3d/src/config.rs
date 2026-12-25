@@ -27,39 +27,6 @@ impl Default for RendererConfig {
     }
 }
 
-
-pub fn init_from_env(r3d: &crate::process_state::Renderer3dState) {
-    *lock_or_recover(&r3d.config) = RendererConfig::default();
-    let prefer_16 =
-        env::var("WW3D_PREFER_16BIT_TEXTURES").map(|v| v == "1" || v.eq_ignore_ascii_case("true"));
-    let srgb =
-        env::var("WW3D_FORCE_SRGB_TEXTURES").map(|v| v == "1" || v.eq_ignore_ascii_case("true"));
-    let filter = env::var("WW3D_TEXTURE_FILTER").ok();
-    let max_aniso = env::var("WW3D_MAX_ANISOTROPY")
-        .ok()
-        .and_then(|v| v.parse::<u16>().ok())
-        .filter(|&v| v >= 1);
-
-    let mut cfg = lock_or_recover(&r3d.config);
-    if let Ok(v) = prefer_16 {
-        cfg.prefer_16bit_textures = v;
-    }
-    if let Ok(v) = srgb {
-        cfg.force_srgb_textures = v;
-    }
-    if let Some(value) = filter {
-        cfg.filter_quality = match value.to_ascii_lowercase().as_str() {
-            "bilinear" => TextureFilterQuality::Bilinear,
-            "trilinear" => TextureFilterQuality::Trilinear,
-            "anisotropic" => TextureFilterQuality::Anisotropic,
-            _ => cfg.filter_quality,
-        };
-    }
-    if let Some(aniso) = max_aniso {
-        cfg.max_anisotropy = aniso.clamp(1, 16);
-    }
-}
-
 pub fn get(r3d: &crate::process_state::Renderer3dState) -> RendererConfig {
     lock_or_recover(&r3d.config).clone()
 }

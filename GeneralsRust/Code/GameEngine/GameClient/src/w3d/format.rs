@@ -8,13 +8,6 @@ pub struct W3DLoader {
     // Implementation for loading original W3D files
 }
 
-/// W3D File Format Types
-pub enum W3DFileFormat {
-    Mesh,      // .w3d mesh files
-    Hierarchy, // .w3d hierarchy files
-    Animation, // .w3d animation files
-}
-
 /// W3D Chunk Types (from original format specification)
 pub struct W3DChunk {
     pub chunk_type: u32,

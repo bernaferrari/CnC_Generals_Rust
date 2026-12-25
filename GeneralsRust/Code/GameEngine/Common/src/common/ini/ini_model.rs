@@ -484,15 +484,6 @@ impl Model {
         self.lod_levels.len() > 1
     }
 
-    /// Get estimated loading time (placeholder)
-    pub fn get_estimated_load_time(&self) -> f32 {
-        // Basic estimation based on polygon count and texture usage
-        let base_time = 0.1; // Base load time in seconds
-        let poly_factor = self.polygon_count as f32 * 0.00001;
-        let texture_factor = self.texture_memory_usage as f32 * 0.000001;
-        base_time + poly_factor + texture_factor
-    }
-
     /// Load the model using the resource manager.
     pub fn load(&mut self) -> Result<(), String> {
         if self.is_loaded {
@@ -743,11 +734,6 @@ impl ModelManager {
         self.models.get(name)
     }
 
-    /// Get a mutable model by name
-    pub fn get_model_mut(&mut self, name: &str) -> Option<&mut Model> {
-        self.models.get_mut(name)
-    }
-
     /// Load a model (add to loading queue if not immediate)
     pub fn load_model(&mut self, name: &str, immediate: bool) -> Result<(), String> {
         if let Some(model) = self.models.get_mut(name) {
@@ -769,11 +755,6 @@ impl ModelManager {
         if let Some(model) = self.models.get_mut(name) {
             model.unload();
         }
-    }
-
-    /// Remove a model from the manager
-    pub fn remove_model(&mut self, name: &str) -> Option<Model> {
-        self.models.remove(name)
     }
 
     /// Get all model names
@@ -840,39 +821,6 @@ pub fn ensure_model_manager() -> crate::common::owned_lock::ProjectedRwLock<
 pub fn init_global_model_manager() {
     let manager = ensure_model_manager();
     manager.write().init();
-}
-
-/// Get a handle to the model manager if it has been initialized
-pub fn get_model_manager() -> Option<
-    crate::common::owned_lock::ProjectedRwLock<
-        crate::common::ini_stores::AssetIniDefs,
-        ModelManager,
-    >,
-> {
-    Some(crate::common::common_services::common_services().ini.model_manager_handle())
-}
-
-/// INI parsing function for Model definition (matches C++ interface)
-///
-/// This is the main entry point for parsing Model definitions from INI files.
-pub fn parse_model_definition(ini: &mut INI) -> Result<(), String> {
-    let tokens = ini.get_line_tokens();
-    let model_name = tokens
-        .iter()
-        .skip(1)
-        .find(|token| **token != "=")
-        .map(|token| token.to_string())
-        .unwrap_or_default();
-
-    let mut model = Model::new();
-    if !model_name.is_empty() {
-        model.set_name(model_name);
-    }
-    model.parse_from_ini(ini)?;
-
-    let manager = ensure_model_manager();
-    manager.write().add_model(model);
-    Ok(())
 }
 
 #[cfg(test)]

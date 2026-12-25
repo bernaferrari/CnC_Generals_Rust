@@ -184,13 +184,6 @@ impl Default for GameState {
 pub struct GameInitializer;
 
 impl GameInitializer {
-    /// Initialize a complete game from parameters
-    /// This is the main entry point that orchestrates the entire initialization flow
-    ///
-    /// Matches C++ flow from GameLogic.cpp startNewGame()
-    pub fn initialize_game(params: GameInitParams) -> io::Result<GameState> {
-        Self::initialize_game_with_load_screen_hooks(params, None)
-    }
 
     pub(crate) fn initialize_game_with_load_screen_hooks(
         params: GameInitParams,
@@ -497,14 +490,6 @@ impl GameInitializer {
         sides.add_team(&team);
     }
 
-    /// C++ `GameLogic::loadMapINI` (GameLogic.cpp:2367).
-    pub fn load_map_ini(world: &crate::system::engine_stores::WorldServices, map_name: &str) {
-        if map_name.is_empty() || map_name.len() < 4 {
-            return;
-        }
-        Self::load_map_sidecar_resources(world, map_name);
-    }
-
     fn load_map_sidecar_resources(world: &crate::system::engine_stores::WorldServices, map_path: &str) {
         let map_for_sidecars = Self::resolve_sidecar_map_path(map_path);
         let Some(map_dir) = Self::map_directory_for_sidecars(&map_for_sidecars) else {
@@ -668,11 +653,6 @@ impl GameInitializer {
     }
 }
 
-/// C++ GameLogic.cpp:2407-2408 `ini.load(..., INI_LOAD_CREATE_OVERRIDES)`.
-pub fn load_map_ini_create_overrides_from_contents(contents: &str) -> Result<(), String> {
-    load_map_ini_create_overrides_with_target(contents, None)
-}
-
 fn load_map_ini_create_overrides_with_target(
     contents: &str,
     target: Option<
@@ -701,104 +681,6 @@ fn load_map_ini_create_overrides_with_target(
 /// aborts the file, still apply CommandSet/CommandButton/Upgrade overrides.
 pub fn load_map_ini_ui_overrides_from_contents(contents: &str) -> Result<usize, String> {
     load_map_ini_ui_overrides_with_target(contents, None)
-}
-
-/// Explicit owner-local AIData target, including fallback UI dispatches.
-/// The parser retains no handle after this synchronous call.
-pub fn load_map_ini_ui_overrides_with_ai_data(
-    contents: &str,
-    target: std::sync::Arc<std::sync::RwLock<game_engine::common::ini::ini_ai_data::AIDataStore>>,
-) -> Result<usize, String> {
-    load_map_ini_ui_overrides_with_target(contents, Some(target))
-}
-
-/// Complete CREATE_OVERRIDES dispatch into a detached Terrain catalogue and
-/// the actual receiving AI draft, using the ordinary INI block parser once.
-/// Failure drops this operation's catalogue; callers retain their prior owner.
-pub fn load_map_ini_ui_overrides_with_definition_targets(
-    contents: &str,
-    target: Option<
-        std::sync::Arc<std::sync::RwLock<game_engine::common::ini::ini_ai_data::AIDataStore>>,
-    >,
-    terrain: game_engine::common::ini::ini_terrain::TerrainTypes,
-) -> Result<(usize, game_engine::common::ini::ini_terrain::TerrainTypes), String> {
-    let mut ini = INI::new();
-    if let Some(target) = target {
-        ini.set_ai_data_store_target(target);
-    }
-    ini.set_terrain_types_target(terrain);
-    ini.with_inline_source_and_load_type(contents, INILoadType::CreateOverrides, |ini| {
-        ini.parse_current_file()
-    })
-    .map_err(|error| error.to_string())?;
-    let terrain = ini
-        .take_terrain_types_target()
-        .expect("operation owns terrain definition target");
-    Ok((
-        count_map_ini_blocks(contents, &["CommandButton", "CommandSet", "Upgrade"]),
-        terrain,
-    ))
-}
-
-pub fn load_map_ini_ui_overrides_with_armor_definition_targets(
-    contents: &str,
-    target: Option<
-        std::sync::Arc<std::sync::RwLock<game_engine::common::ini::ini_ai_data::AIDataStore>>,
-    >,
-    terrain: game_engine::common::ini::ini_terrain::TerrainTypes,
-    armor: game_engine::common::ini::ini::armor_definitions::ArmorDefinitions,
-) -> Result<
-    (
-        usize,
-        game_engine::common::ini::ini_terrain::TerrainTypes,
-        game_engine::common::ini::ini::armor_definitions::ArmorDefinitions,
-    ),
-    String,
-> {
-    load_map_ini_ui_overrides_with_receiving_definitions(contents, target, terrain, armor, false)
-}
-
-pub fn load_map_ini_ui_overrides_with_receiving_definitions(
-    contents: &str,
-    target: Option<
-        std::sync::Arc<std::sync::RwLock<game_engine::common::ini::ini_ai_data::AIDataStore>>,
-    >,
-    terrain: game_engine::common::ini::ini_terrain::TerrainTypes,
-    armor: game_engine::common::ini::ini::armor_definitions::ArmorDefinitions,
-    object_definitions_admitted: bool,
-) -> Result<
-    (
-        usize,
-        game_engine::common::ini::ini_terrain::TerrainTypes,
-        game_engine::common::ini::ini::armor_definitions::ArmorDefinitions,
-    ),
-    String,
-> {
-    let mut ini = INI::new();
-    ini.set_particle_definitions_admitted();
-    if object_definitions_admitted {
-        ini.set_object_definitions_admitted();
-    }
-    if let Some(target) = target {
-        ini.set_ai_data_store_target(target);
-    }
-    ini.set_terrain_types_target(terrain);
-    ini.set_armor_definitions_target(armor);
-    ini.with_inline_source_and_load_type(contents, INILoadType::CreateOverrides, |ini| {
-        ini.parse_current_file()
-    })
-    .map_err(|error| error.to_string())?;
-    let terrain = ini
-        .take_terrain_types_target()
-        .expect("operation owns terrain definition target");
-    let armor = ini
-        .take_armor_definitions_target()
-        .expect("operation owns armor target");
-    Ok((
-        count_map_ini_blocks(contents, &["CommandButton", "CommandSet", "Upgrade"]),
-        terrain,
-        armor,
-    ))
 }
 
 pub fn load_map_ini_ui_overrides_with_owned_upgrade_definitions(
@@ -1855,31 +1737,3 @@ impl GameInitializer {
     }
 }
 
-/// Map cache loader for browsing available maps
-pub struct MapCacheManager {
-    cache: MapCache,
-}
-
-impl MapCacheManager {
-    pub fn new() -> Self {
-        Self {
-            cache: MapCache::new(),
-        }
-    }
-
-    /// Update cache with available maps
-    pub fn update_cache(&mut self) -> io::Result<()> {
-        self.cache.update_cache()
-    }
-
-    /// Find map by name
-    pub fn find_map(&self, name: &str) -> Option<&super::map_loader::MapMetaData> {
-        self.cache.find_map(name)
-    }
-}
-
-impl Default for MapCacheManager {
-    fn default() -> Self {
-        Self::new()
-    }
-}

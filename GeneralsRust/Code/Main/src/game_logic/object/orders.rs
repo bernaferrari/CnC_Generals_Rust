@@ -453,7 +453,6 @@ impl Object {
         self.terrain_decal.tick_fade();
     }
 
-
     /// C++ CreateCrateDie.cpp:219-223 crate glow.
     pub fn apply_crate_terrain_decal(&mut self) {
         use crate::game_logic::host_battlemaster::{
@@ -1186,50 +1185,6 @@ impl Object {
         true
     }
 
-    /// C++ GarrisonContain::onContaining setTeam + hide-from-nonallies seed.
-    /// Hide uses `KINDOF_STEALTH_GARRISON`, not the current STEALTHED bit.
-    pub fn note_garrison_occupant_entered(
-        &mut self,
-        occupant_team: Team,
-        occupant_owner: Option<u32>,
-        occupant_stealth_garrison: bool,
-        occupant_detected: bool,
-        ownership_events: &mut crate::game_logic::host_owner_log::OwnershipEvents,
-    ) {
-        self.note_garrison_occupant_entered_with_partition_context(
-            occupant_team,
-            occupant_owner,
-            occupant_stealth_garrison,
-            occupant_detected,
-            ownership_events,
-            None,
-        )
-    }
-    fn note_garrison_occupant_entered_with_partition_context(
-        &mut self,
-        occupant_team: Team,
-        occupant_owner: Option<u32>,
-        occupant_stealth_garrison: bool,
-        occupant_detected: bool,
-        ownership_events: &mut crate::game_logic::host_owner_log::OwnershipEvents,
-        mut partition: Option<&mut crate::game_logic::partition_manager::PartitionManager>,
-    ) {
-        self.require_partition_owner(partition.as_deref());
-        if let Some(bd) = self.building_data.as_mut() {
-            if bd.original_team.is_none() {
-                bd.original_team = Some(self.team);
-                bd.original_garrison_player_id = self.owner_player_id;
-            }
-            bd.hide_garrisoned_state = occupant_stealth_garrison && !occupant_detected;
-        }
-        self.set_team_and_owner_with_partition_context(
-            occupant_team,
-            occupant_owner,
-            ownership_events,
-            partition.as_deref_mut(),
-        );
-    }
-
     pub(crate) fn restore_garrison_original_team_if_empty_with_partition_owner(
         &mut self,
         ownership_events: &mut crate::game_logic::host_owner_log::OwnershipEvents,
@@ -1651,7 +1606,6 @@ impl Object {
                 .has_supported_rider_change_roster()
     }
 
-
     /// Install residual America Humvee transport:
     /// C++ TransportContain Slots=5, PassengersAllowedToFire=Yes,
     /// AllowInsideKindOf=INFANTRY.
@@ -2048,7 +2002,6 @@ impl Object {
         }
         true
     }
-
 
     /// Stage a mirror entry only when the caller will commit or roll back the
     /// session-owned CaveSystem/TunnelTracker admission in the same operation.

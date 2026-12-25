@@ -125,11 +125,6 @@ impl ScriptEvents {
         *history = saved;
     }
 
-    /// Legacy Xfer visits these lists in their original wire order.
-    pub fn legacy_history_mut(&mut self) -> &mut ScriptEventHistory {
-        self.history.get_mut()
-    }
-
     pub fn record_player_event(
         &self,
         kind: PlayerEventKind,

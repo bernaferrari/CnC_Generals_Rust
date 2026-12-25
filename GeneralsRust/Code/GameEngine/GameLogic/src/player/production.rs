@@ -164,70 +164,6 @@ impl Player {
         true
     }
 
-    /// Hunting behavior
-    pub fn get_units_should_hunt(&self) -> Bool {
-        self.units_should_hunt
-    }
-
-    pub fn set_units_should_hunt(&mut self, should_hunt: Bool, source: CommandSourceType) {
-        self.units_should_hunt = should_hunt;
-
-        // C++ Player::setUnitsShouldHunt queries getMostValuableLocation first
-        // so hunt mood seeds the richest enemy cluster (Player.cpp:1983-1984).
-        let _hunt_seed = crate::helpers::ThePartitionManager::get().and_then(|pm| {
-            pm.get_most_valuable_location(
-                self.player_index,
-                !0u32,
-                crate::object::collide::partition_manager::ValueOrThreat::CashValue,
-            )
-        });
-
-        // C++ Player::setUnitsShouldHunt: team prototypes → instances → members.
-        let mut member_ids: Vec<ObjectID> = Vec::new();
-        if let Ok(factory) = get_team_factory().lock() {
-            for prototype in &self.player_team_prototypes {
-                for team in factory.instances().snapshot_for_prototype(prototype.get_name().as_str()) {
-                    if let Ok(team_guard) = team.read() {
-                        member_ids.extend_from_slice(team_guard.get_members());
-                    }
-                }
-            }
-        }
-        if member_ids.is_empty() {
-            if let Some(team) = &self.default_team {
-                if let Ok(team_guard) = team.read() {
-                    member_ids.extend_from_slice(team_guard.get_members());
-                }
-            }
-        }
-        if member_ids.is_empty() {
-            member_ids.extend_from_slice(&self.owned_objects);
-        }
-
-        for object_id in member_ids {
-            let _ = crate::object::registry::OBJECT_REGISTRY.with_object_mut(
-                object_id,
-                |object_guard| {
-                    if object_guard.is_any_kind_of(&[
-                        KindOf::Dozer,
-                        KindOf::Harvester,
-                        KindOf::IgnoresSelectAll,
-                    ]) {
-                        return;
-                    }
-                    object_guard.leave_group();
-                    if let Some(ai) = object_guard.get_ai_update_interface() {
-                        if should_hunt {
-                            ai.ai_hunt(source);
-                        } else {
-                            ai.ai_idle(source);
-                        }
-                    }
-                },
-            );
-        }
-    }
-
     /// Kill this player: evacuate, mark dead, kill with death FX, SP-AI resurrect.
     /// C++ Reference: Player::killPlayer() (Player.cpp:2023-2071)
     pub fn kill_player(&mut self) {
@@ -332,17 +268,6 @@ impl Player {
         });
     }
 
-    /// Set the current AI skillset selector for this player.
-    /// Matches C++ Player::friend_setSkillset.
-    pub fn friend_set_skillset(&mut self, skill_set: Int) {
-        let player_id = self.player_index as u32;
-        let _ = crate::ai::integration::with_ai_integration_mut(|manager| {
-            manager.with_ai_player_mut(player_id, |ai_player| {
-                ai_player.select_skillset(skill_set);
-            })
-        });
-    }
-
     /// Set AI team build delay in seconds for this player.
     /// Matches C++ Player::setTeamDelaySeconds.
     pub fn set_team_delay_seconds(&mut self, delay: Int) {
@@ -352,43 +277,6 @@ impl Player {
                 ai_player.set_team_delay_seconds(delay as Real);
             })
         });
-    }
-
-    /// Force units to idle in place or resume supply trucking.
-    /// Matches C++ Player::setUnitsShouldIdleOrResume.
-    pub fn set_units_should_idle_or_resume(&mut self, idle: Bool, source: CommandSourceType) {
-        // Walk owned ids even when OBJECT_REGISTRY is empty (C++ Player list).
-        // An empty registry is not a skip-close: the loop simply finds nothing.
-        let _registry_empty = crate::object::registry::OBJECT_REGISTRY.is_empty();
-        for object_id in &self.owned_objects {
-            let Some((is_structure, ai, pos)) = crate::object::registry::OBJECT_REGISTRY
-                .with_object(*object_id, |object_guard| {
-                    (
-                        object_guard.is_kind_of(crate::common::KindOf::Structure),
-                        object_guard.get_ai_update_interface(),
-                        *object_guard.get_position(),
-                    )
-                })
-            else {
-                continue;
-            };
-            if is_structure {
-                continue;
-            }
-            let Some(ai) = ai else {
-                continue;
-            };
-
-            if idle {
-                ai.ai_move_to_position(&pos, false, source);
-            } else if let Ok(mut ai_guard) = ai.lock() {
-                if ai_guard.is_idle() {
-                    if let Some(truck) = ai_guard.get_supply_truck_ai_interface_mut() {
-                        truck.set_force_wanting_state(true);
-                    }
-                }
-            }
-        }
     }
 
     /// Attack tracking
@@ -409,11 +297,6 @@ impl Player {
 
     pub fn get_attacked_frame(&self) -> UnsignedInt {
         self.attacked_frame
-    }
-
-    /// Cash bounty system
-    pub fn get_cash_bounty(&self) -> Real {
-        self.cash_bounty_percent
     }
 
     pub fn set_cash_bounty(&mut self, percentage: Real) {
@@ -440,78 +323,6 @@ impl Player {
         }
 
         bounty
-    }
-
-    /// Do bounty for kill using object references.
-    /// C++ Reference: Player::doBountyForKill() with object parameters
-    ///
-    /// # Arguments
-    /// * `_killer` - The object that made the kill (unused in basic implementation)
-    /// * `victim` - The object that was killed
-    ///
-    /// Returns the bounty amount awarded.
-    pub fn do_bounty_for_kill_obj(
-        &mut self,
-        killer: &dyn game_engine::common::rts::player::BountyObject,
-        victim: &dyn game_engine::common::rts::player::BountyObject,
-    ) -> Int {
-        // C++ Player.cpp:2406-2407: no bounty for under-construction victims.
-        if victim.is_under_construction() {
-            return 0;
-        }
-
-        let killer_cost = victim.calc_cost_to_build();
-        let bounty = self.do_bounty_for_kill(killer_cost);
-        if bounty > 0 {
-            let (x, y, z) = killer.bounty_anchor();
-            let mut pos = crate::common::Coord3D::new(x, y, z);
-            pos.z += 10.0;
-            // C++ TheGameText / TheInGameUI of the engine that owns this Player.
-            let world = self.owning_world_services();
-            let text = crate::supply_system::format_gui_add_cash(world.as_ref(), bounty as u32);
-            crate::helpers::TheInGameUI::add_floating_text_from(
-                world.as_ref(),
-                &text,
-                &pos,
-                crate::common::Color {
-                    r: 255,
-                    g: 255,
-                    b: 0,
-                    a: 255,
-                },
-            );
-        }
-        bounty
-    }
-
-    /// Add skill points for kill using object references.
-    /// C++ Reference: Player::addSkillPointsForKill() with object parameters
-    ///
-    /// # Arguments
-    /// * `killer` - The object that made the kill
-    /// * `victim` - The object that was killed
-    ///
-    /// Returns true if player gained/lost levels.
-    pub fn add_skill_points_for_kill_obj(
-        &mut self,
-        killer: &dyn game_engine::common::rts::player::SkillPointObject,
-        victim: &dyn game_engine::common::rts::player::SkillPointObject,
-        rank_level_limit: Int,
-    ) -> Bool {
-        let skill_value = victim.get_skill_point_value(killer);
-        if victim.is_under_construction() {
-            return false;
-        }
-        self.add_skill_points(skill_value, rank_level_limit)
-    }
-
-    /// Retaliation mode
-    pub fn is_logical_retaliation_mode_enabled(&self) -> Bool {
-        self.logical_retaliation_mode_enabled
-    }
-
-    pub fn set_logical_retaliation_mode_enabled(&mut self, enabled: Bool) {
-        self.logical_retaliation_mode_enabled = enabled;
     }
 
     /// Hotkey squad management
@@ -597,15 +408,6 @@ impl Player {
         if let Some(selection) = &mut self.current_selection {
             let _ = selection.ai_group_from_squad(group);
         }
-    }
-
-    /// Return the current selection as a list of object IDs.
-    /// Matches C++ selection iteration that operates on selected object IDs.
-    pub fn get_current_selection_ids(&self) -> Vec<ObjectID> {
-        self.current_selection
-            .as_ref()
-            .map(|selection| selection.get_object_ids().clone())
-            .unwrap_or_default()
     }
 
     /// Set the current selection from an AIGroup (matches C++ Player::setCurrentlySelectedAIGroup).

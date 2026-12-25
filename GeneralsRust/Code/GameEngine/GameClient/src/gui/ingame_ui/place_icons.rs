@@ -59,10 +59,6 @@ impl InGameUI {
         ui.set_placement_angle(angle);
     }
 
-    pub fn destroy_placement_icons(&mut self) {
-        self.destroy_placement_icons_inner(None);
-    }
-
     pub fn destroy_placement_icons_with_ui(
         &mut self,
         ui: &mut crate::message_stream::ReceivingUi<'_>,

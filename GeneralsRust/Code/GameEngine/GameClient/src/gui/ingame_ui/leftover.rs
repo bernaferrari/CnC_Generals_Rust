@@ -88,38 +88,9 @@ impl InGameUI {
         ui.create_move_hint(start_msg, end_msg, source_id);
     }
 
-    /// C++ InGameUI.cpp:2176-2179 — intentionally empty.
-    pub fn create_attack_hint(&mut self, _start: Coord3D, _end: Coord3D, _source_id: u32) {}
-
-    /// C++ InGameUI.cpp:2184-2187 — intentionally empty.
-    pub fn create_force_attack_hint(&mut self, _start: Coord3D, _end: Coord3D, _source_id: u32) {}
-
-    /// C++ beginAreaSelectHint — drag-select flag only, no invented hint.
-    pub fn begin_area_select_hint(&mut self) {
-        self.is_selecting = true;
-    }
-
-    pub fn end_area_select_hint(&mut self) {
-        self.is_selecting = false;
-    }
-
-    /// C++: InGameUI::expireHint() (InGameUI.cpp:3812) — expire a specific hint by type and index.
-    pub fn expire_hint(&mut self, hint_type: HintType, hint_index: usize) {
-        if hint_index >= self.hints.len() {
-            return;
-        }
-        if self.hints[hint_index].hint_type == hint_type {
-            self.hints.remove(hint_index);
-        }
-    }
-
     pub fn expire_hints(&mut self) {
         let current_frame = self.current_frame;
         self.hints.retain(|h| Self::hint_is_alive(h, current_frame));
-    }
-
-    pub fn clear_hints(&mut self) {
-        self.hints.clear();
     }
 
     pub fn get_hints(&self) -> &[HintData] {
@@ -166,20 +137,8 @@ impl InGameUI {
         self.show_named_timers = show;
     }
 
-    pub fn get_named_timers(&self) -> &[NamedTimerData] {
-        &self.named_timers
-    }
-
     pub fn named_timer_display_shown(&self) -> bool {
         self.show_named_timers
-    }
-
-    /// Seed remaining frames when ScriptEngine has not allocated the counter yet.
-    pub fn set_named_timer_remaining_frames(&mut self, name: &str, frames: i32) {
-        if let Some(timer) = self.named_timers.iter_mut().find(|t| t.name == name) {
-            timer.remaining_frames = frames;
-            timer.timestamp = -1;
-        }
     }
 
     /// C++ postDraw named-timer block (InGameUI.cpp:3699-3784).
@@ -411,67 +370,6 @@ impl InGameUI {
         }
     }
 
-    pub fn set_gui_command(
-        &mut self,
-        command: Option<String>,
-        input: &InGameUiInputContext<'_>,
-        ui: &mut crate::message_stream::ReceivingUi<'_>,
-    ) {
-        // C++ InGameUI::setGUICommand (InGameUI.cpp:2865-2918)
-        if Self::should_skip_gui_command_during_playback(
-            self.recorder_playback_active
-                || with_recorder(|recorder| recorder.is_playback()).unwrap_or(false),
-        ) {
-            return;
-        }
-
-        let pending = ui.get_pending_command();
-        // String-only leftover API: no pending options means the caller already
-        // chose a targeting command. Default to NEED_TARGET_POS (non-context).
-        let options = pending
-            .as_ref()
-            .map(|cmd| cmd.options)
-            .unwrap_or(if command.is_some() { 0x0000_0020 } else { 0 });
-        let needs_target = Self::command_option_need_target(options);
-
-        if command.is_some() && !needs_target {
-            self.gui_command = None;
-            self.set_mouse_mode(MouseMode::Default);
-            ui.set_mouse_mode(MouseMode::Default);
-            return;
-        }
-
-        let mode = Self::mouse_mode_for_gui_command(command.is_some(), needs_target);
-        self.set_mouse_mode(mode);
-        ui.set_mouse_mode(mode);
-        self.gui_command = command;
-
-        let is_context = options & CMD_CONTEXTMODE_COMMAND != 0;
-        self.set_mouse_cursor(MouseCursor::Arrow);
-        ui.set_mouse_cursor(MouseCursor::Arrow);
-        if self.gui_command.is_some() && needs_target && !is_context {
-            if let Some(pending) = pending {
-                if let Some(cursor_type) = RadiusCursorType::from_name(&pending.radius_cursor_type)
-                {
-                    if cursor_type != RadiusCursorType::None {
-                        ui.set_radius_cursor_active_with_type(&pending.radius_cursor_type);
-                        self.set_radius_cursor(
-                            cursor_type,
-                            Coord3D::new(0.0, 0.0, 0.0),
-                            1.0,
-                            input,
-                            ui,
-                        );
-                    }
-                }
-            }
-        } else {
-            self.clear_radius_cursor();
-            ui.set_radius_cursor_none();
-        }
-        self.mouse_mode_cursor = self.current_cursor;
-    }
-
     pub fn get_gui_command(&self) -> Option<&String> {
         self.gui_command.as_ref()
     }
@@ -491,18 +389,6 @@ impl InGameUI {
     // ── Window layout registration ─────────────────────────────────────
     // C++: InGameUI::registerWindowLayout() (InGameUI.cpp)
     // C++: InGameUI::unregisterWindowLayout() (InGameUI.cpp)
-
-    pub fn register_window_layout(&mut self, name: &str) {
-        self.window_layouts.insert(name.to_string(), true);
-    }
-
-    pub fn unregister_window_layout(&mut self, name: &str) {
-        self.window_layouts.remove(name);
-    }
-
-    pub fn is_window_layout_registered(&self, name: &str) -> bool {
-        self.window_layouts.get(name).copied().unwrap_or(false)
-    }
 
     // ── Region builder helper ──────────────────────────────────────────
 
@@ -530,41 +416,6 @@ impl InGameUI {
     // ── Draw pipeline: main render entry ─────────────────────────────
     // C++: InGameUI::draw() (pure virtual in C++, implemented in subclasses)
     // C++ calls drawSelectionAnims(), drawPlacementCursor(), drawRadarBall(), etc.
-
-    /// Main draw pipeline. Renders selection indicators, placement cursor,
-    /// team/waypoint overlay lines, and minimap ping animations.
-    /// C++: InGameUI::draw() — pure virtual, subclass calls sub-draw methods.
-    pub fn set_placement_template(
-        &mut self,
-        template: Option<String>,
-        input: &InGameUiInputContext<'_>,
-        ui: &mut crate::message_stream::ReceivingUi<'_>,
-    ) {
-        match template {
-            Some(name) => {
-                let footprint = TheThingFactory::find_template(&name)
-                    .map(|t| {
-                        let info = t.get_template_geometry_info();
-                        let bounds = info.bounds();
-                        let half_w = (bounds.max.x - bounds.min.x) / 2.0;
-                        let half_h = (bounds.max.y - bounds.min.y) / 2.0;
-                        Vec2::new(half_w.abs().max(1.0), half_h.abs().max(1.0))
-                    })
-                    .unwrap_or(Vec2::new(1.0, 1.0));
-                self.start_building_placement(name, footprint, input, ui);
-            }
-            None => {
-                self.cancel_building_placement(ui);
-            }
-        }
-    }
-
-    /// Get the current placement template name. C++: getPendingPlaceType()
-    pub fn get_placement_template(&self) -> Option<&str> {
-        self.placement_preview
-            .as_ref()
-            .map(|p| p.template_name.as_str())
-    }
 
     /// Check if placement is legal at the given position.
     /// C++: BuildAssistant::isLocationLegalToBuild() with quick checks.
@@ -603,18 +454,8 @@ impl InGameUI {
             .is_ok()
     }
 
-    /// Set/get superweapon display hidden by script.
-    /// C++: setSuperweaponDisplayEnabledByScript() / getSuperweaponDisplayEnabledByScript()
-    pub fn set_superweapon_hidden_by_script(&mut self, hidden: bool) {
-        self.superweapon_hidden_by_script = hidden;
-    }
-
     pub fn set_superweapon_display_enabled_by_script(&mut self, enabled: bool) {
         self.superweapon_hidden_by_script = !enabled;
-    }
-
-    pub fn is_superweapon_hidden_by_script(&self) -> bool {
-        self.superweapon_hidden_by_script
     }
 
     pub fn hide_object_superweapon_display_by_script(&mut self, object_id: ObjectID) {
@@ -648,11 +489,6 @@ impl InGameUI {
 
     pub fn is_in_force_move_to_mode(&self) -> bool {
         self.force_move_to_mode
-    }
-
-    pub fn toggle_attack_move_to_mode(&mut self) -> bool {
-        self.attack_move_to_mode = !self.attack_move_to_mode;
-        self.attack_move_to_mode
     }
 
     pub fn is_in_attack_move_to_mode(&self) -> bool {

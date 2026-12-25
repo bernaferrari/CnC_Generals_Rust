@@ -364,11 +364,6 @@ impl UIRenderer {
         );
     }
 
-    #[allow(dead_code)]
-    fn push_draw_command(&mut self, command: UIDrawCommand) {
-        let _ = self.frame_buffers.try_push_draw_command(command);
-    }
-
     /// Add a rectangle draw command
     pub fn draw_rect(&mut self, rect: UIRect, color: [f32; 4], z_order: f32) {
         let vertices = quad_vertices(rect, UIRect::new(0.0, 0.0, 1.0, 1.0), color, z_order);

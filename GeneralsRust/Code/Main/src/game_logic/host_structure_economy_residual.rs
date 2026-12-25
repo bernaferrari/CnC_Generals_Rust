@@ -21,9 +21,6 @@
 
 use crate::game_logic::buildings::DEFAULT_PRODUCTION_QUEUE_LIMIT;
 
-/// Logic frames per second residual.
-pub const STRUCTURE_ECONOMY_LOGIC_FPS: f32 = 30.0;
-
 // ---------------------------------------------------------------------------
 // 1. Production queue residual (ProductionUpdate + GameData energy/refund)
 // ---------------------------------------------------------------------------
@@ -294,7 +291,6 @@ pub fn dozer_construction_progress_delta(
 pub fn is_legal_build_distance_from_map_edge(dist_from_edge: f32) -> bool {
     dist_from_edge >= MIN_DIST_FROM_EDGE_OF_MAP_FOR_BUILD
 }
-
 
 /// Whether residual footprint height variation is buildable.
 #[cfg(test)]

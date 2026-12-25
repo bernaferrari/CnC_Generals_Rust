@@ -151,14 +151,6 @@ impl DefaultThingTemplate {
         self.build_time = build_time.max(0.0);
     }
 
-    pub fn set_energy_production(&mut self, energy: Int) {
-        self.energy_production = energy;
-    }
-
-    pub fn set_energy_bonus(&mut self, bonus: Int) {
-        self.energy_bonus = bonus;
-    }
-
     pub fn add_armor_template_set(&mut self, set: ArmorTemplateSet) {
         self.armor_template_sets.push(set);
     }
@@ -168,14 +160,6 @@ impl DefaultThingTemplate {
         if !self.kind_of_flags.contains(&kind) {
             self.kind_of_flags.push(kind);
         }
-    }
-
-    pub fn set_per_unit_sound(
-        &mut self,
-        name: impl Into<String>,
-        sound: game_engine::common::audio::AudioEventRts,
-    ) {
-        self.per_unit_sounds.insert(name.into(), sound);
     }
 
     /// Helper: set a voice field from an INI string value.

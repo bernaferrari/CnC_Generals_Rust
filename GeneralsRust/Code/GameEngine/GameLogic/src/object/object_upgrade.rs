@@ -40,7 +40,6 @@ impl PreparedUpgrade {
     }
 }
 
-
 fn prepare_upgrade_module(
     module: &mut dyn Module,
     mask: UpgradeMaskType,
@@ -133,57 +132,6 @@ fn finish_prepared_upgrade(module: &mut dyn Module, prepared: &PreparedUpgrade, 
 }
 
 impl Object {
-    /// Bounded installed ProductionUpdate operation; its entry stays private.
-    pub(crate) fn queue_upgrade_on_installed_producer_owned(
-        &mut self,
-        name: String,
-        cost: i32,
-        frames: u32,
-        player_id: ObjectID,
-    ) -> Result<(), String> {
-        if self.get_controlling_player_id() != Some(player_id) {
-            return Err("foreign production player".into());
-        }
-        let entry = self
-            .find_module_by_name("ProductionUpdate")
-            .ok_or("missing ProductionUpdate")?;
-        entry.with_module(|module| {
-            module.as_any_mut().downcast_mut::<crate::object::production::production_update_complete::ProductionUpdateCompleteModule>()
-                .map(|production| production.behavior_mut().queue_upgrade_owned(name, cost, frames, player_id))
-        }).ok_or("wrong ProductionUpdate module")??;
-        self.set_model_condition_state(crate::common::MODELCONDITION_ACTIVELY_CONSTRUCTING);
-        Ok(())
-    }
-
-    /// Set the disabled/held state for this object
-    /// Used by containment modules to disable contained units
-    pub fn set_disabled_held(
-        &mut self,
-        held: bool,
-    ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
-        let holder_id = self.contained_by_id;
-
-        if self.held_helper.is_none() {
-            self.held_helper = Some(Box::new(ObjectHeldHelper::new()));
-        }
-
-        if let Some(helper) = &mut self.held_helper {
-            helper.set_held(held, holder_id);
-        }
-
-        if held {
-            self.set_disabled(DisabledType::Held);
-        } else {
-            self.clear_disabled(DisabledType::Held);
-        }
-
-        if held {
-            self.set_status(ObjectStatusMaskType::UNSELECTABLE, true);
-        } else {
-            self.clear_status(ObjectStatusMaskType::UNSELECTABLE);
-        }
-        Ok(())
-    }
 
     // Disabled state management
     pub fn get_disabled_flags(&self) -> DisabledMaskType {
@@ -204,7 +152,6 @@ impl Object {
         // spawn-slave propagation, the deadline slot, and the edge callback.
         self.set_disabled_until(disabled_type, FOREVER);
     }
-
 
     pub fn clear_disabled(&mut self, disabled_type: DisabledType) -> bool {
         // C++ Object.cpp:2217-2221: reject DISABLED_ANY rather than clearing all bits.
@@ -466,40 +413,6 @@ impl Object {
         Ok(())
     }
 
-    pub(crate) fn set_held_for_owned_leaf(&mut self) {
-        self.set_disabled_for_owned_leaf(DisabledType::Held);
-    }
-    pub(crate) fn set_freefall_for_owned_leaf(&mut self) {
-        self.set_disabled_for_owned_leaf(DisabledType::DisabledFreefall);
-    }
-    fn set_disabled_for_owned_leaf(&mut self, disabled: DisabledType) {
-        self.validate_owned_leaf_held()
-            .expect("admitted leaf HELD callbacks");
-        let was_disabled = self.is_disabled();
-        self.disabled_mask.set_disabled(disabled);
-        if !was_disabled && self.is_disabled() {
-            self.dispatch_disabled_behavior_callbacks(true);
-        }
-    }
-
-    /// CPP TransportContain::onRemoving clears DISABLED_HELD alone; status
-    /// visibility remains unchanged until Object::onRemovedFrom afterward.
-    pub(crate) fn clear_held_for_owned_leaf(&mut self) {
-        self.clear_disabled_for_owned_leaf(DisabledType::Held);
-    }
-    pub(crate) fn clear_freefall_for_owned_leaf(&mut self) {
-        self.clear_disabled_for_owned_leaf(DisabledType::DisabledFreefall);
-    }
-    fn clear_disabled_for_owned_leaf(&mut self, disabled: DisabledType) {
-        self.validate_owned_leaf_held()
-            .expect("admitted leaf HELD callbacks");
-        let was_disabled = self.is_disabled();
-        self.disabled_mask.clear(disabled);
-        if was_disabled && !self.is_disabled() {
-            self.dispatch_disabled_behavior_callbacks(false);
-        }
-    }
-
     pub(super) fn dispatch_disabled_behavior_callbacks(&mut self, becoming_disabled: bool) {
         for behavior in &mut self.behaviors {
             if let Ok(mut guard) = behavior.access() {
@@ -586,8 +499,6 @@ impl Object {
         }
     }
 
-
-
     pub fn check_disabled_status(&mut self) {
         // Check timers and clear expired disabled states
         let current_frame = crate::helpers::TheGameLogic::get_frame();
@@ -673,7 +584,6 @@ impl Object {
         self.update_upgrade_modules_from_player();
     }
 
-
     pub(crate) fn give_upgrade_with_loading_state(
         &mut self,
         upgrade: &UpgradeTemplate,
@@ -726,19 +636,6 @@ impl Object {
         self.apply_upgrade_modules(combined_bits);
     }
 
-    pub(crate) fn apply_completed_construction_upgrades(
-        &mut self,
-        player_mask: UpgradeMaskType,
-        loading_map: bool,
-        radar_grant: &mut dyn FnMut(&mut Object, bool),
-    ) {
-        if !self.is_destroyed() && !self.test_status(ObjectStatusTypes::UnderConstruction) {
-            self.apply_upgrade_modules_with_loading_state(
-                player_mask | self.object_upgrades_completed, Some(loading_map), radar_grant,
-            );
-        }
-    }
-
     pub fn remove_upgrade(&mut self, upgrade_template: &UpgradeTemplate) {
         let mask = upgrade_template.mask();
         // Convert UpgradeMask to UpgradeMaskType
@@ -764,7 +661,6 @@ impl Object {
     pub(super) fn apply_upgrade_modules(&mut self, mask: UpgradeMaskType) {
         self.apply_upgrade_modules_with_optional_radar_frame(mask, None);
     }
-
 
     fn apply_upgrade_modules_with_optional_radar_frame(
         &mut self,
@@ -1176,7 +1072,6 @@ impl Object {
         false
     }
 
-
     pub fn queue_upgrade(&self, upgrade: &Arc<UpgradeTemplate>) -> bool {
         self.queue_upgrade_via_production(upgrade)
     }
@@ -1196,36 +1091,9 @@ impl Object {
         self.queue_unit_via_production_id(template, production_id)
     }
 
-    pub fn request_unique_unit_production_id(&mut self) -> Option<u32> {
-        for entry in &mut self.modules {
-            let id = entry.with_module_mut(|module| {
-                module.get_production_queue_behavior().and_then(|kind| kind.request_unique_unit_id())
-            });
-
-            if id.is_some() {
-                return id;
-            }
-        }
-
-        for behavior in &mut self.behaviors {
-            let Ok(mut behavior_guard) = behavior.access() else {
-                continue;
-            };
-
-            if let Some(kind) = behavior_guard.as_production_queue_kind() {
-                if let Some(id) = kind.request_unique_unit_id() {
-                    return Some(id);
-                }
-            }
-        }
-
-        None
-    }
-
     pub fn cancel_upgrade(&self, upgrade: &Arc<UpgradeTemplate>) -> bool {
         self.cancel_upgrade_via_production(upgrade)
     }
-
 
     pub fn cancel_unit_by_production_id(&self, production_id: u32) -> bool {
         self.cancel_unit_via_production_id(production_id)
@@ -1293,41 +1161,6 @@ impl Object {
             }
         }
         false
-    }
-
-    /// Enable or disable production for this object (matches C++ ProductionUpdate::setEnabled).
-    pub fn set_production_enabled(&mut self, enabled: bool) {
-        for entry in &self.modules {
-            let handled = entry.with_module(|module| {
-                module.get_production_queue_behavior().map(|kind| {
-                    kind.apply_production_enabled(enabled);
-                })
-            });
-            if handled.is_some() {
-                return;
-            }
-        }
-
-        for behavior in &mut self.behaviors {
-            let Ok(mut behavior_guard) = behavior.access() else {
-                continue;
-            };
-
-            if let Some(kind) = behavior_guard.as_production_queue_kind() {
-                if kind.apply_production_enabled(enabled) {
-                    continue;
-                }
-            }
-
-            if let Some(prod) = behavior_guard.get_production_update_interface() {
-                if enabled {
-                    prod.resume_production();
-                } else {
-                    prod.pause_production();
-                }
-                continue;
-            }
-        }
     }
 
 }

@@ -200,21 +200,6 @@ impl CollisionMath {
         }
     }
 
-    /// AABox-AABox intersection test
-    pub fn aabox_aabox_intersect(a: &AABoxClass, b: &AABoxClass) -> bool {
-        let a_min = a.center - a.extent;
-        let a_max = a.center + a.extent;
-        let b_min = b.center - b.extent;
-        let b_max = b.center + b.extent;
-
-        a_min.x <= b_max.x
-            && a_max.x >= b_min.x
-            && a_min.y <= b_max.y
-            && a_max.y >= b_min.y
-            && a_min.z <= b_max.z
-            && a_max.z >= b_min.z
-    }
-
     /// AABox-Triangle static intersection test
     pub fn aabox_triangle_intersect(aabox: &AABoxClass, triangle: &Triangle) -> bool {
         // Use SAT with box in local space

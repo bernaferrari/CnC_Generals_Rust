@@ -246,20 +246,6 @@ pub mod presets {
     /// No blending (opaque)
     pub const OPAQUE: Option<BlendState> = None;
 
-    /// Standard alpha blending
-    pub const ALPHA_BLEND: BlendState = BlendState {
-        color: BlendComponent {
-            src_factor: BlendFactor::SrcAlpha,
-            dst_factor: BlendFactor::OneMinusSrcAlpha,
-            operation: BlendOperation::Add,
-        },
-        alpha: BlendComponent {
-            src_factor: BlendFactor::One,
-            dst_factor: BlendFactor::OneMinusSrcAlpha,
-            operation: BlendOperation::Add,
-        },
-    };
-
     /// Additive blending
     pub const ADDITIVE: BlendState = BlendState {
         color: BlendComponent {
@@ -274,19 +260,6 @@ pub mod presets {
         },
     };
 
-    /// Pre-multiplied alpha
-    pub const PREMULTIPLIED_ALPHA: BlendState = BlendState {
-        color: BlendComponent {
-            src_factor: BlendFactor::One,
-            dst_factor: BlendFactor::OneMinusSrcAlpha,
-            operation: BlendOperation::Add,
-        },
-        alpha: BlendComponent {
-            src_factor: BlendFactor::One,
-            dst_factor: BlendFactor::OneMinusSrcAlpha,
-            operation: BlendOperation::Add,
-        },
-    };
 }
 
 #[cfg(test)]

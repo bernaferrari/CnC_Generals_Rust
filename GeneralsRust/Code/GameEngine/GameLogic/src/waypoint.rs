@@ -25,20 +25,6 @@ impl Waypoint {
         }
     }
 
-    pub fn with_links(
-        id: WaypointId,
-        position: Coord3D,
-        name: String,
-        links: Vec<WaypointId>,
-    ) -> Self {
-        Self {
-            id,
-            position,
-            name,
-            links,
-        }
-    }
-
     pub fn from_terrain(waypoint: &TerrainWaypoint) -> Self {
         let links: Vec<_> = (0..waypoint.get_num_links())
             .filter_map(|i| waypoint.get_link(i))

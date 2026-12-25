@@ -252,7 +252,6 @@ mod tests {
         assert_eq!(receiver.host_object(sentinel).unwrap().get_position(), before);
     }
 
-
     #[test]
     fn restored_fallback_emp_spheroid_expires_at_its_saved_frame() {
         use crate::game_logic::{Team, ThingTemplate};

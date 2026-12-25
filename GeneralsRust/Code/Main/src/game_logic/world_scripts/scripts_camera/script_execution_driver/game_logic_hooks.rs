@@ -128,7 +128,7 @@ impl GameLogic {
 
 impl GameLogic {
     pub(in crate::game_logic) fn script_context(&self) -> ScriptContext {
-        ScriptContext::for_session_at_frame(self.frame, Arc::clone(&self.host_trigger_world))
+        ScriptContext::at_frame(self.frame)
     }
 
     pub(crate) fn evaluate_owned_script_conditions(

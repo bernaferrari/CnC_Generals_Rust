@@ -81,55 +81,6 @@ impl Weapon {
         )
     }
 
-    /// C++ `Weapon::isWithinAttackRange(source, target)` with both Objects
-    /// already borrowed by the synchronous caller.
-    pub(crate) fn is_within_attack_range_for_objects(
-        &self,
-        source: &crate::object::Object,
-        target: Option<&crate::object::Object>,
-        target_pos: Option<&Coord3D>,
-    ) -> bool {
-        let source_pos = *source.get_position();
-        let source_geom = *source.get_geometry_info();
-        let bonus = self.compute_bonus_for_object(source);
-        if target_pos.is_some() {
-            return self.is_within_attack_range_from_source(
-                &source_pos,
-                source_geom.get_bounding_circle_radius(),
-                &source_geom,
-                &bonus,
-                None,
-                target_pos,
-            );
-        }
-        if let Some(target) = target {
-            self.is_within_attack_range_from_target_data(
-                &source_pos,
-                source_geom.get_bounding_circle_radius(),
-                &source_geom,
-                &bonus,
-                target.get_id(),
-                *target.get_position(),
-                target.get_geometry_info().get_bounding_circle_radius(),
-                target.is_kind_of(KindOf::Bridge),
-                target.is_kind_of(KindOf::Structure),
-                &[
-                    (source.get_id(), source_pos),
-                    (target.get_id(), *target.get_position()),
-                ],
-            )
-        } else {
-            self.is_within_attack_range_from_source(
-                &source_pos,
-                source_geom.get_bounding_circle_radius(),
-                &source_geom,
-                &bonus,
-                None,
-                target_pos,
-            )
-        }
-    }
-
     #[allow(clippy::too_many_arguments)]
     fn is_within_attack_range_from_target_data(
         &self,
@@ -222,54 +173,6 @@ impl Weapon {
         }
 
         true
-    }
-
-    /// C++ Weapon.cpp:2211–2238: no minimum range means no distance query.
-    pub fn is_too_close(
-        &self,
-        source_obj: ObjectId,
-        target_obj: Option<ObjectId>,
-        target_pos: Option<&Coord3D>,
-    ) -> bool {
-        let min_range = self.template.get_minimum_attack_range();
-        if min_range == 0.0 {
-            return false;
-        }
-        let Some((source_pos, source_geom)) = self.range_source(source_obj) else {
-            return false;
-        };
-        let (target_pos, target_radius) = if let Some(target_id) = target_obj {
-            let Some((position, radius, _, _)) = self.range_target(target_id) else {
-                return false;
-            };
-            (position, radius)
-        } else if let Some(pos) = target_pos {
-            (*pos, 0.0)
-        } else {
-            return false;
-        };
-        boundary_dist_sqr(
-            &source_pos,
-            source_geom.get_bounding_circle_radius(),
-            &target_pos,
-            target_radius,
-        ) < min_range * min_range
-    }
-
-    /// Weapon.cpp:2211–2238 with the actual actors already borrowed by Pursue.
-    pub(crate) fn is_too_close_for_objects(
-        &self,
-        source: &crate::object::Object,
-        target: &crate::object::Object,
-    ) -> bool {
-        let min_range = self.template.get_minimum_attack_range();
-        min_range != 0.0
-            && boundary_dist_sqr(
-                source.get_position(),
-                source.get_geometry_info().get_bounding_circle_radius(),
-                target.get_position(),
-                target.get_geometry_info().get_bounding_circle_radius(),
-            ) < min_range * min_range
     }
 
     fn range_source(&self, id: ObjectId) -> Option<(Coord3D, GeometryInfo)> {

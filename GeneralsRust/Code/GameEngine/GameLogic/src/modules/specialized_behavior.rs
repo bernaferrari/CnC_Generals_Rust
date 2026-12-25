@@ -64,9 +64,6 @@ pub trait DeliverPayloadAIUpdateInterface: Send + Sync {
     fn is_allowed_to_respond_to_ai_commands(&self) -> Bool;
 }
 
-/// Module interface base trait
-pub trait ModuleInterface {}
-
 /// Slaved update interface
 pub trait SlavedUpdateInterface {
     fn slaved_update(&mut self, object_id: ObjectID, delta_time: Real);

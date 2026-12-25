@@ -241,10 +241,6 @@ impl ScriptVariables {
         Ok(())
     }
 
-    pub fn set_timer_seconds(&mut self, name: &str, seconds: f32) -> GameLogicResult<()> {
-        self.set_timer(name, (seconds * LOGIC_FRAMES_PER_SECOND) as i32)
-    }
-
     pub fn set_timer_millisecond_script_seconds(
         &mut self,
         name: &str,
@@ -286,22 +282,6 @@ impl ScriptVariables {
         let counter = self.counter_mut(name)?;
         counter.value = counter.value.wrapping_add(frames);
         Ok(())
-    }
-
-    pub fn adjust_timer(
-        &mut self,
-        name: &str,
-        value: i32,
-        millisecond_timer: bool,
-        add: bool,
-    ) -> GameLogicResult<()> {
-        if millisecond_timer {
-            let seconds = value as f32;
-            let seconds = if add { seconds } else { -seconds };
-            self.add_timer_frames(name, millisecond_script_frames(seconds))
-        } else {
-            self.add_timer_frames(name, if add { value } else { value.wrapping_neg() })
-        }
     }
 
     /// C++ ScriptEngine::update (ScriptEngine.cpp:5545-5552) counts down live

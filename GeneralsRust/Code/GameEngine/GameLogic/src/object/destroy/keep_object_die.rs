@@ -8,7 +8,7 @@
 //! Original C++ Author: Kris Morness, November 2002
 //! Rust conversion: 2025
 
-use super::{DestroyModule, DestroyModuleData, DestroyResult};
+use super::{DestroyModule, DestroyModuleData};
 use crate::common::ObjectID;
 use crate::modules::DestroyModuleInterface;
 use crate::object::Object;

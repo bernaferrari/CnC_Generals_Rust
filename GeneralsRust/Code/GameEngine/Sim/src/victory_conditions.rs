@@ -629,7 +629,6 @@ impl VictoryConditions {
     }
 }
 
-
 #[cfg(test)]
 mod tests {
     use super::*;

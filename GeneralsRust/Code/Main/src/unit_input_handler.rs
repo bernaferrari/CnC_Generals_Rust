@@ -298,16 +298,6 @@ impl UnitInputHandler {
         self.unit_control.is_object_selected(object_id)
     }
 
-    /// Get unit control system for direct access
-    pub fn get_unit_control(&self) -> &UnitControlSystem {
-        &self.unit_control
-    }
-
-    /// Get mutable unit control system
-    pub fn get_unit_control_mut(&mut self) -> &mut UnitControlSystem {
-        &mut self.unit_control
-    }
-
     /// Install presentation snapshot into the unit control pick path.
     pub fn set_presentation_frame(
         &mut self,

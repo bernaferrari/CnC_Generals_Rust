@@ -397,11 +397,6 @@ impl BitFlags {
             .all(|(i, bit)| !bit || self.test(i))
     }
 
-    /// Test if none of the bits in other are set in self
-    pub fn test_for_none(&self, other: &Self) -> bool {
-        !self.test_for_any(other)
-    }
-
     /// Get the size (number of possible bits)
     pub fn size(&self) -> usize {
         self.bits.len()
@@ -448,11 +443,6 @@ impl BitFlags {
             .zip(other.bits.iter())
             .filter(|(a, b)| !*a && *b)
             .count()
-    }
-
-    /// Check if there is any intersection with another BitFlags
-    pub fn any_intersection_with(&self, other: &Self) -> bool {
-        self.test_for_any(other)
     }
 
     /// Clear bits that are set in the clr BitFlags
@@ -550,11 +540,6 @@ impl BitFlags {
         self.test_for_all(must_be_set)
     }
 
-    /// Get bit names array
-    pub fn get_bit_names(&self) -> &'static [&'static str] {
-        self.bit_names
-    }
-
     /// Get name from single bit index
     pub fn get_name_from_single_bit(&self, i: usize) -> Option<&'static str> {
         if i < self.bit_names.len() {
@@ -590,21 +575,6 @@ impl BitFlags {
         }
     }
 
-    /// Build description string of set bits
-    pub fn build_description(&self) -> String {
-        let mut result = String::new();
-
-        for i in 0..self.size() {
-            if let Some(bit_name) = self.get_bit_name_if_set(i) {
-                if !result.is_empty() {
-                    result.push_str(",\n");
-                }
-                result.push_str(bit_name);
-            }
-        }
-
-        result
-    }
 }
 
 impl PartialEq for BitFlags {

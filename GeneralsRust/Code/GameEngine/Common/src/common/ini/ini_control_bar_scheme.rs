@@ -27,18 +27,6 @@ use field_parse::{CONTROL_BAR_SCHEME_FIELDS, cpp_add_image_layer, parse_icoord2d
 pub use parts::*;
 pub use scheme::ControlBarScheme;
 
-/// Draw function callback type: (image_name, start_x, start_y, end_x, end_y) -> ()
-pub type SchemeDrawFunc = fn(&str, i32, i32, i32, i32);
-
-/// Global draw function for scheme images (set once from the rendering layer)
-static SCHEME_DRAW_FUNC: OnceLock<SchemeDrawFunc> = OnceLock::new();
-
-/// Set the global draw callback for scheme image rendering.
-/// Must be called once before any scheme drawing occurs.
-pub fn set_scheme_draw_func(func: SchemeDrawFunc) {
-    let _ = SCHEME_DRAW_FUNC.set(func);
-}
-
 /// Control bar scheme manager for handling collections of control bar schemes
 #[derive(Debug, Clone)]
 pub struct ControlBarSchemeManager {
@@ -95,37 +83,6 @@ impl ControlBarSchemeManager {
         self.marker_base_captured = true;
     }
 
-    /// Draw the background layers at the given offset
-    /// Layers 3-5 are background (matches C++ ControlBarScheme::drawBackground)
-    pub fn draw_background(&self, offset: ICoord2D) {
-        let Some(scheme) = self.get_active_scheme() else {
-            return;
-        };
-        let Some(draw) = SCHEME_DRAW_FUNC.get() else {
-            return;
-        };
-        // Background layers: iterate layers 5 down to 3 (matches C++ loop)
-        for layer_idx in (CONTROL_BAR_SCHEME_FOREGROUND_IMAGE_LAYERS as i32
-            ..MAX_CONTROL_BAR_SCHEME_IMAGE_LAYERS as i32)
-            .rev()
-        {
-            for image in &scheme.scheme_images {
-                if image.layer != layer_idx {
-                    continue;
-                }
-                if image.image_name.is_empty() {
-                    continue;
-                }
-                let sx = (image.position.x as f32 * self.multiplier_x) as i32 + offset.x;
-                let sy = (image.position.y as f32 * self.multiplier_y) as i32 + offset.y;
-                let ex = ((image.position.x + image.size.x) as f32 * self.multiplier_x) as i32
-                    + offset.x;
-                let ey = ((image.position.y + image.size.y) as f32 * self.multiplier_y) as i32
-                    + offset.y;
-                (draw)(&image.image_name, sx, sy, ex, ey);
-            }
-        }
-    }
     pub fn draw_background_with(
         &self,
         offset: ICoord2D,
@@ -157,34 +114,6 @@ impl ControlBarSchemeManager {
         }
     }
 
-    /// Draw the foreground layers at the given offset
-    /// Layers 0-2 are foreground (matches C++ ControlBarScheme::drawForeground)
-    pub fn draw_foreground(&self, offset: ICoord2D) {
-        let Some(scheme) = self.get_active_scheme() else {
-            return;
-        };
-        let Some(draw) = SCHEME_DRAW_FUNC.get() else {
-            return;
-        };
-        // Foreground layers: iterate layers 2 down to 0 (matches C++ loop)
-        for layer_idx in (0..CONTROL_BAR_SCHEME_FOREGROUND_IMAGE_LAYERS as i32).rev() {
-            for image in &scheme.scheme_images {
-                if image.layer != layer_idx {
-                    continue;
-                }
-                if image.image_name.is_empty() {
-                    continue;
-                }
-                let sx = (image.position.x as f32 * self.multiplier_x) as i32 + offset.x;
-                let sy = (image.position.y as f32 * self.multiplier_y) as i32 + offset.y;
-                let ex = ((image.position.x + image.size.x) as f32 * self.multiplier_x) as i32
-                    + offset.x;
-                let ey = ((image.position.y + image.size.y) as f32 * self.multiplier_y) as i32
-                    + offset.y;
-                (draw)(&image.image_name, sx, sy, ex, ey);
-            }
-        }
-    }
     pub fn draw_foreground_with(
         &self,
         offset: ICoord2D,
@@ -246,11 +175,6 @@ impl ControlBarSchemeManager {
     /// Find a control bar scheme by name
     pub fn find_scheme(&self, name: &str) -> Option<&ControlBarScheme> {
         self.schemes.get(&name.trim().to_lowercase())
-    }
-
-    /// Find a mutable control bar scheme by name
-    pub fn find_scheme_mut(&mut self, name: &str) -> Option<&mut ControlBarScheme> {
-        self.schemes.get_mut(&name.trim().to_lowercase())
     }
 
     /// Create a new control bar scheme (or return existing cleared one)

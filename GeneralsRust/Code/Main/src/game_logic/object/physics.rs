@@ -320,14 +320,17 @@ impl Object {
             return;
         }
         self.standstill.1 = self.standstill.1.saturating_add(1);
-        let waited = self.standstill.1;
-        if waited >= Self::REROUTE && (waited - Self::REROUTE) % 90 == 0 {
-            self.is_blocked_and_stuck = true;
-        }
     }
 
-    pub(crate) fn impatient(&self) -> bool {
-        self.standstill.1 > Self::IMPATIENT
+    /// Waiting for traffic that moves is good manners. Waiting among others
+    /// who all stand still too is a jam, and somebody has to go first.
+    pub(crate) fn impatient(&self, others_moving: impl FnOnce() -> bool) -> bool {
+        self.standstill.1 > Self::IMPATIENT && !others_moving()
+    }
+
+    /// Time to look for another way round the jam.
+    pub(crate) fn wants_way_round(&self) -> bool {
+        self.standstill.1 >= Self::REROUTE && (self.standstill.1 - Self::REROUTE) % 90 == 0
     }
 
     /// One of two friends on foot is running for his life. Neither stops the other.

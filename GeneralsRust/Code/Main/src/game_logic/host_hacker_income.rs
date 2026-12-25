@@ -610,7 +610,6 @@ impl HostHackerIncomeRegistry {
 
 }
 
-
 #[cfg(test)]
 pub const HACKER_UNPACK_TIME_MS: u32 = 7_300;
 /// Retail pack residual (msec).

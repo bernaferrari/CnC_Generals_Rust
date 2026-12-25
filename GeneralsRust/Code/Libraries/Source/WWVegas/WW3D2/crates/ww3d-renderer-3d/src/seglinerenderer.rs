@@ -71,24 +71,8 @@ impl SegLineRenderer {
         self.noise_amplitude = amplitude.max(0.0);
     }
 
-    pub fn set_merge_abort_factor(&mut self, factor: f32) {
-        self.merge_abort_factor = factor.max(0.0);
-    }
-
     pub fn set_texture_tile_factor(&mut self, factor: f32) {
         self.texture_tile_factor = factor.clamp(0.01, 128.0);
-    }
-
-    pub fn set_uv_offset(&mut self, offset: Vec2) {
-        self.uv_offset = offset;
-    }
-
-    pub fn set_uv_scroll_rate(&mut self, rate: Vec2) {
-        self.uv_scroll_rate = rate;
-    }
-
-    pub fn set_end_caps_enabled(&mut self, enabled: bool) {
-        self.end_caps_enabled = enabled;
     }
 
     pub fn set_shader(&mut self, shader: ShaderClass) {

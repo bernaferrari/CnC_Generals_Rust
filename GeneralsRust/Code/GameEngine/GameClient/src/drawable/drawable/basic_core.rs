@@ -57,15 +57,6 @@ impl BasicDrawable {
         self.icon_info.as_ref()
     }
 
-    /// Get mutable reference to locomotor info, creating if necessary
-    pub fn get_loco_info_mut(&mut self) -> &mut LocoInfo {
-        if self.loco_info.is_none() {
-            self.loco_info = Some(LocoInfo::default());
-        }
-        self.publish_wheel_info_to_logic();
-        self.loco_info.get_or_insert_with(LocoInfo::default)
-    }
-
     /// Get reference to locomotor info if it exists
     pub fn get_loco_info(&self) -> Option<&LocoInfo> {
         self.loco_info.as_ref()
@@ -154,21 +145,6 @@ impl BasicDrawable {
             instance,
             locality,
         )
-    }
-
-    pub(crate) fn on_level_start_at(&mut self, tod: TimeOfDay) {
-        if self.receiving_template.is_some() {
-            self.admit_receiving_time_of_day(Some(tod));
-        }
-        if self.ambient_sound_enabled
-            && self.ambient_sound_enabled_from_script
-            && (self.ambient_sound_event.is_none()
-                || self.ambient_sound_event.as_ref().is_some_and(|event| {
-                    !event.get_event_name().is_empty() && !event.is_currently_playing()
-                }))
-        {
-            self.start_ambient_sound_at(false, tod);
-        }
     }
 
     /// Start this drawable using its receiving application's audio service.
@@ -911,11 +887,6 @@ impl BasicDrawable {
         &self.drawable_info
     }
 
-    /// C++ `Drawable::getDrawableInfo()` mutable.
-    pub fn drawable_info_mut(&mut self) -> &mut DrawableInfo {
-        &mut self.drawable_info
-    }
-
     /// Flash contained objects when this drawable is selected.
     /// Matches C++ Drawable::onSelected() -> contain->clientVisibleContainedFlashAsSelected()
     pub(super) fn flash_contained_objects(&self, object_id: u32) {
@@ -1181,16 +1152,6 @@ impl BasicDrawable {
         let pulse_margin = 1.0 - self.stealth_opacity;
         let pulse_amount = pulse_margin * pf;
         self.effective_stealth_opacity = self.stealth_opacity + pulse_amount;
-    }
-
-    pub fn imitate_stealth_look(&mut self, other: &BasicDrawable) {
-        self.stealth_opacity = other.stealth_opacity;
-        self.explicit_opacity = other.explicit_opacity;
-        self.effective_stealth_opacity = other.effective_stealth_opacity;
-        self.visible = other.visible;
-        self.hidden_by_stealth = other.hidden_by_stealth;
-        self.stealth_look = other.stealth_look;
-        self.second_material_pass_opacity = other.second_material_pass_opacity;
     }
 
     pub fn color_flash(&mut self, color: Vector3, flashes: u32) {

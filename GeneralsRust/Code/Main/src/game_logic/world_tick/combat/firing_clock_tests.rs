@@ -2,7 +2,6 @@
 use super::*;
 use crate::game_logic::object::WeaponFireStatus;
 
-
 fn authored_clock_world(
     min_delay: i32, max_delay: i32, clip_size: i32, shared: bool,
 ) -> (GameLogic, ObjectId, ObjectId) {

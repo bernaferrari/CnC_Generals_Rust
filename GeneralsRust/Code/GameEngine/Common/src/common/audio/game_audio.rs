@@ -31,7 +31,7 @@ use hooks::{
 };
 #[cfg(test)]
 use hooks::{play_failure_report_reason_for_tests, reset_play_failure_reports_for_tests};
-pub use registry::{AudioSettings, MiscAudio, SPEAKER_TYPES};
+pub use registry::{AudioSettings, MiscAudio};
 #[cfg(any(not(target_arch = "wasm32"), all(target_os = "unknown", feature = "browser-audio")))]
 mod movie_pcm;
 #[cfg(all(target_arch = "wasm32", not(all(target_os = "unknown", feature = "browser-audio"))))]
@@ -444,7 +444,6 @@ impl Default for AudioManager {
     }
 }
 
-
 pub const AHSV_NO_SOUND: AudioHandle = 0x0000_0000;
 pub const AHSV_ERROR: AudioHandle = 0xFFFF_FFFF;
 pub const AHSV_NOT_FOR_LOCAL: AudioHandle = 0xFFFF_FFFE;
@@ -452,7 +451,6 @@ pub const AHSV_MUTED: AudioHandle = 0xFFFF_FFFD;
 pub const AHSV_STOP_THE_MUSIC: AudioHandle = 0xFFFF_FFF0;
 pub const AHSV_STOP_THE_MUSIC_FADE: AudioHandle = 0xFFFF_FFF1;
 const AHSV_FIRST_HANDLE: AudioHandle = 1000;
-
 
 #[cfg(test)]
 mod audio_settings_archive_tests {

@@ -11,18 +11,6 @@ use std::ops::{
     Add, AddAssign, Div, DivAssign, Index, IndexMut, Mul, MulAssign, Neg, Sub, SubAssign,
 };
 
-/// SLERP epsilon constant for comparison
-const SLERP_EPSILON: f32 = 0.001;
-
-/// Cached SLERP information structure
-#[derive(Debug, Copy, Clone)]
-pub struct SlerpInfo {
-    pub sin_t: f32,
-    pub theta: f32,
-    pub flip: bool,
-    pub linear: bool,
-}
-
 #[derive(Debug, Copy, Clone, PartialEq)]
 pub struct Quaternion {
     /// X component (imaginary part)
@@ -232,11 +220,6 @@ impl Quaternion {
         )
     }
 
-    /// Transform (rotate) a vector using this quaternion (in-place)
-    pub fn rotate_vector_in_place(&self, v: &mut Vector3) {
-        *v = self.rotate_vector(*v);
-    }
-
     /// Check if the quaternion contains valid float values
     pub fn is_valid(&self) -> bool {
         WWMath::is_valid_float(self.x)
@@ -301,60 +284,6 @@ impl Quaternion {
         matrix.row[2].z = 1.0 - 2.0 * (xx + yy);
 
         matrix
-    }
-
-    /// Convert quaternion to Matrix3D
-    pub fn to_matrix3d(&self) -> Matrix3D {
-        let mut matrix = Matrix3D::IDENTITY;
-
-        // Use array indexing like C++ version for exact match
-        matrix.row[0].x = 1.0 - 2.0 * (self.y * self.y + self.z * self.z);
-        matrix.row[0].y = 2.0 * (self.x * self.y - self.z * self.w);
-        matrix.row[0].z = 2.0 * (self.z * self.x + self.y * self.w);
-
-        matrix.row[1].x = 2.0 * (self.x * self.y + self.z * self.w);
-        matrix.row[1].y = 1.0 - 2.0 * (self.z * self.z + self.x * self.x);
-        matrix.row[1].z = 2.0 * (self.y * self.z - self.x * self.w);
-
-        matrix.row[2].x = 2.0 * (self.z * self.x - self.y * self.w);
-        matrix.row[2].y = 2.0 * (self.y * self.z + self.x * self.w);
-        matrix.row[2].z = 1.0 - 2.0 * (self.y * self.y + self.x * self.x);
-
-        // No translation
-        matrix.row[0].w = 0.0;
-        matrix.row[1].w = 0.0;
-        matrix.row[2].w = 0.0;
-
-        matrix
-    }
-
-    /// Convert quaternion to Matrix4
-    pub fn to_matrix4(&self) -> Matrix4 {
-        use crate::Vector4;
-
-        Matrix4 {
-            row: [
-                Vector4::new(
-                    1.0 - 2.0 * (self.y * self.y + self.z * self.z),
-                    2.0 * (self.x * self.y - self.z * self.w),
-                    2.0 * (self.z * self.x + self.y * self.w),
-                    0.0,
-                ),
-                Vector4::new(
-                    2.0 * (self.x * self.y + self.z * self.w),
-                    1.0 - 2.0 * (self.z * self.z + self.x * self.x),
-                    2.0 * (self.y * self.z - self.x * self.w),
-                    0.0,
-                ),
-                Vector4::new(
-                    2.0 * (self.z * self.x - self.y * self.w),
-                    2.0 * (self.y * self.z + self.x * self.w),
-                    1.0 - 2.0 * (self.y * self.y + self.x * self.x),
-                    0.0,
-                ),
-                Vector4::new(0.0, 0.0, 0.0, 1.0),
-            ],
-        }
     }
 
     /// Create quaternion from Matrix3 (matches C++ Build_Quaternion exactly)
@@ -580,69 +509,11 @@ impl Quaternion {
         result
     }
 
-    /// In-place SLERP
-    pub fn slerp_inplace(result: &mut Self, p: Self, q: Self, alpha: f32) {
-        slerp_impl(result, p, q, alpha);
-    }
-
     /// Fast spherical linear interpolation (approximate)
     pub fn fast_slerp(p: Self, q: Self, alpha: f32) -> Self {
         let mut result = Self::IDENTITY;
         fast_slerp_impl(&mut result, p, q, alpha);
         result
-    }
-
-    /// Setup cached SLERP information
-    pub fn slerp_setup(p: Self, q: Self) -> SlerpInfo {
-        let cos_t = p.x * q.x + p.y * q.y + p.z * q.z + p.w * q.w;
-
-        let mut info = SlerpInfo {
-            sin_t: 0.0,
-            theta: 0.0,
-            flip: false,
-            linear: false,
-        };
-
-        let cos_t = if cos_t < 0.0 {
-            info.flip = true;
-            -cos_t
-        } else {
-            info.flip = false;
-            cos_t
-        };
-
-        if 1.0 - cos_t < SLERP_EPSILON {
-            info.linear = true;
-            info.theta = 0.0;
-            info.sin_t = 0.0;
-        } else {
-            info.linear = false;
-            info.theta = WWMath::acos(cos_t);
-            info.sin_t = WWMath::sin(info.theta);
-        }
-
-        info
-    }
-
-    /// Cached SLERP using pre-computed SlerpInfo
-    pub fn cached_slerp(p: Self, q: Self, alpha: f32, info: &SlerpInfo) -> Self {
-        let (beta, alpha) = if info.linear {
-            (1.0 - alpha, alpha)
-        } else {
-            let oo_sin_t = 1.0 / info.sin_t;
-            let beta = WWMath::sin(info.theta - alpha * info.theta) * oo_sin_t;
-            let alpha = WWMath::sin(alpha * info.theta) * oo_sin_t;
-            (beta, alpha)
-        };
-
-        let alpha = if info.flip { -alpha } else { alpha };
-
-        Self {
-            x: beta * p.x + alpha * q.x,
-            y: beta * p.y + alpha * q.y,
-            z: beta * p.z + alpha * q.z,
-            w: beta * p.w + alpha * q.w,
-        }
     }
 
     /// Linear interpolation between two quaternions (not normalized)
@@ -830,11 +701,6 @@ pub fn normalize(q: Quaternion) -> Quaternion {
     q
 }
 
-/// Create a quaternion from an axis and angle
-pub fn axis_to_quat(axis: Vector3, angle: f32) -> Quaternion {
-    Quaternion::from_axis_angle(axis, angle)
-}
-
 /// Spherical linear interpolation between two quaternions
 pub fn slerp(p: Quaternion, q: Quaternion, t: f32) -> Quaternion {
     Quaternion::slerp(p, q, t)
@@ -845,102 +711,9 @@ pub fn fast_slerp(p: Quaternion, q: Quaternion, t: f32) -> Quaternion {
     Quaternion::fast_slerp(p, q, t)
 }
 
-/// Create a quaternion from a Matrix3
-pub fn build_quaternion(matrix: &Matrix3) -> Quaternion {
-    Quaternion::from_matrix3(matrix)
-}
-
-/// Create a quaternion from a Matrix3D
-pub fn build_quaternion_from_matrix3d(matrix: &Matrix3D) -> Quaternion {
-    Quaternion::from_matrix3d(matrix)
-}
-
-/// Create a Matrix3 from a quaternion
-pub fn build_matrix3(q: &Quaternion) -> Matrix3 {
-    q.to_matrix3()
-}
-
-/// Create a Matrix3D from a quaternion
-pub fn build_matrix3d(q: &Quaternion) -> Matrix3D {
-    q.to_matrix3d()
-}
-
-/// Create a Matrix4 from a quaternion
-pub fn build_matrix4(q: &Quaternion) -> Matrix4 {
-    q.to_matrix4()
-}
-
-/// Create quaternion from Matrix4
-pub fn build_quaternion_from_matrix4(matrix: &Matrix4) -> Quaternion {
-    Quaternion::from_matrix4(matrix)
-}
-
-/// Setup SLERP info for cached interpolation
-pub fn slerp_setup(p: Quaternion, q: Quaternion) -> SlerpInfo {
-    Quaternion::slerp_setup(p, q)
-}
-
-/// Cached SLERP using pre-computed info
-pub fn cached_slerp(p: Quaternion, q: Quaternion, alpha: f32, info: &SlerpInfo) -> Quaternion {
-    Quaternion::cached_slerp(p, q, alpha, info)
-}
-
-/// In-place cached SLERP
-pub fn cached_slerp_inplace(
-    result: &mut Quaternion,
-    p: Quaternion,
-    q: Quaternion,
-    alpha: f32,
-    info: &SlerpInfo,
-) {
-    *result = Quaternion::cached_slerp(p, q, alpha, info);
-}
-
 /// Check if two quaternions are equal within epsilon
 pub fn equal_within_epsilon(a: Quaternion, b: Quaternion, epsilon: f32) -> bool {
     Quaternion::equal_within_epsilon(a, b, epsilon)
-}
-
-/// Trackball quaternion computation from 2D mouse coordinates
-/// This creates an intuitive viewing control system by projecting mouse movement onto a sphere
-pub fn trackball(x0: f32, y0: f32, x1: f32, y1: f32, sph_size: f32) -> Quaternion {
-    // If no movement, return identity
-    if (x0 == x1) && (y0 == y1) {
-        return Quaternion::from_components(0.0, 0.0, 0.0, 1.0);
-    }
-
-    // Project coordinates to sphere
-    let p1 = Vector3::new(x0, y0, project_to_sphere(sph_size, x0, y0));
-
-    let p2 = Vector3::new(x1, y1, project_to_sphere(sph_size, x1, y1));
-
-    // Find cross product (axis of rotation)
-    let axis = p2.cross(p1);
-
-    // Compute angle
-    let d = p1 - p2;
-    let mut t = d.length() / (2.0 * sph_size);
-
-    // Avoid problems with out of control values
-    t = t.clamp(-1.0, 1.0);
-    let phi = 2.0 * WWMath::asin(t);
-
-    axis_to_quat(axis, phi)
-}
-
-/// Helper function for trackball - projects a point to sphere surface
-fn project_to_sphere(r: f32, x: f32, y: f32) -> f32 {
-    let sqrt2 = SQRT2;
-    let d = WWMath::sqrt(x * x + y * y);
-
-    if d < r * (sqrt2 / 2.0) {
-        // Inside sphere
-        WWMath::sqrt(r * r - d * d)
-    } else {
-        // On hyperbola
-        let t = r / sqrt2;
-        t * t / d
-    }
 }
 
 /// SLERP implementation matching the C++ version exactly

@@ -284,7 +284,6 @@ impl BigArchive {
         Ok(data)
     }
 
-
     /// Extract file using file I/O
     fn extract_from_file(&self, file_info: &BigFileInfo) -> Result<Vec<u8>, BigError> {
         let file_handle = self
@@ -372,11 +371,6 @@ impl BigArchive {
         self.get_file_info(path).map(|info| info.size)
     }
 
-    /// Check if file exists in archive
-    pub fn contains_file<P: AsRef<Path>>(&self, path: P) -> bool {
-        self.get_file_info(path).is_some()
-    }
-
     /// List all files in archive
     pub fn list_files(&self) -> Vec<String> {
         self.files.keys().cloned().collect()
@@ -399,32 +393,6 @@ impl BigArchive {
         }
 
         Ok(matches)
-    }
-
-    /// List files in directory
-    pub fn list_directory<P: AsRef<Path>>(&self, dir_path: P) -> Vec<String> {
-        let dir_str = self.normalize_path(&dir_path.as_ref().to_string_lossy());
-        let dir_prefix = if dir_str.is_empty() {
-            String::new()
-        } else {
-            format!("{}/", dir_str.trim_end_matches('/'))
-        };
-
-        let mut entries = Vec::new();
-
-        for file_name in self.files.keys() {
-            if file_name.starts_with(&dir_prefix) {
-                let relative_path = &file_name[dir_prefix.len()..];
-
-                // Only include direct children (no sub-directories)
-                if !relative_path.contains('/') && !relative_path.is_empty() {
-                    entries.push(relative_path.to_string());
-                }
-            }
-        }
-
-        entries.sort();
-        entries
     }
 
     /// Normalize path for consistent lookup

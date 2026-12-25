@@ -101,22 +101,6 @@ impl ExperienceTracker {
         self.experience_sink = sink;
     }
 
-    /// Override template `IsTrainable` (tests / host wiring). C++ reads the
-    /// owner ThingTemplate; default when lookup fails is FALSE.
-    pub fn set_trainable_override(&mut self, trainable: bool) {
-        self.trainable_override = Some(trainable);
-    }
-
-    /// Get the experience sink ID
-    pub fn get_experience_sink(&self) -> ObjectID {
-        self.experience_sink
-    }
-
-    /// Check if we're redirecting experience to another object
-    pub fn has_experience_sink(&self) -> bool {
-        self.experience_sink != Self::INVALID_ID
-    }
-
     fn level_from_index(level_index: usize) -> VeterancyLevel {
         match level_index {
             1 => VeterancyLevel::Veteran,
@@ -227,77 +211,6 @@ impl ExperienceTracker {
         }
     }
 
-    /// Add experience points (matches C++ addExperiencePoints)
-    ///
-    /// # Parameters
-    /// - `experience_gain`: Base experience to add
-    /// - `can_scale_for_bonus`: If true, apply experience scalar multiplier
-    /// - `experience_required`: Array of XP required for each level [Regular, Veteran, Elite, Heroic]
-    ///
-    /// # Returns
-    /// Returns the old level if promotion occurred, None otherwise
-    pub fn add_experience_points(
-        &mut self,
-        experience_gain: i32,
-        can_scale_for_bonus: bool,
-        experience_required: &[i32],
-    ) -> Option<VeterancyLevel> {
-        if self.forward_experience_points(experience_gain, can_scale_for_bonus) {
-            return None;
-        }
-
-        if !self.is_trainable() {
-            return None;
-        }
-        self.add_experience_points_after_trainable_check(
-            experience_gain,
-            can_scale_for_bonus,
-            experience_required,
-        )
-    }
-
-    /// Standalone adapter: forwarding runs on the borrowed sink Object, so its
-    /// own template and promotion effects are used without re-locking it.
-    fn forward_experience_points(&self, experience_gain: i32, can_scale_for_bonus: bool) -> bool {
-        if self.experience_sink == Self::INVALID_ID {
-            return false;
-        }
-        let Some(sink) = TheGameLogic::find_object_by_id(self.experience_sink) else {
-            return false; // C++ falls back to the source if the sink died.
-        };
-        if let Ok(mut sink) = sink.write() {
-            sink.add_experience_points_with_side_effects(
-                (experience_gain as f32 * self.experience_scalar) as i32,
-                can_scale_for_bonus,
-            );
-        }
-        true
-    }
-
-    /// Local arithmetic phase. The borrowed Object supplies its template and
-    /// handles sink routing, trainability, and promotion effects before/after
-    /// this call. There is no ambient owner lookup or sink callback here.
-    pub(crate) fn add_experience_points_after_trainable_check(
-        &mut self,
-        experience_gain: i32,
-        can_scale_for_bonus: bool,
-        experience_required: &[i32],
-    ) -> Option<VeterancyLevel> {
-        let old_level = self.current_level;
-        let amount_to_gain = if can_scale_for_bonus {
-            (experience_gain as f32 * self.experience_scalar) as i32
-        } else {
-            experience_gain
-        };
-        self.current_experience += amount_to_gain;
-        self.update_level_from_experience(experience_required);
-        if old_level != self.current_level {
-            Some(old_level)
-        } else {
-            None
-        }
-    }
-
     /// Check if we can gain levels without actually doing it (matches C++ canGainExpForLevel)
     pub fn can_gain_exp_for_level(&self, levels_to_gain: i32) -> bool {
         if levels_to_gain <= 0 {
@@ -324,69 +237,6 @@ impl ExperienceTracker {
         self.owner_is_trainable().unwrap_or(false)
     }
 
-    /// Set experience and recalculate level (matches C++ setExperienceAndLevel)
-    ///
-    /// This is used when loading from save or explicitly setting experience.
-    /// Returns the old level if it changed.
-    pub fn set_experience_and_level(
-        &mut self,
-        experience: i32,
-        experience_required: &[i32],
-    ) -> Option<VeterancyLevel> {
-        if self.experience_sink != Self::INVALID_ID {
-            if let Some(sink) = TheGameLogic::find_object_by_id(self.experience_sink) {
-                if let Ok(mut sink_guard) = sink.write() {
-                    sink_guard.set_experience_and_level_with_side_effects(experience, true);
-                }
-                return None;
-            }
-        }
-        if !self.is_trainable() {
-            return None;
-        }
-
-        let old_level = self.current_level;
-        self.current_experience = experience;
-
-        self.update_level_from_experience(experience_required);
-
-        if old_level != self.current_level {
-            Some(old_level)
-        } else {
-            None
-        }
-    }
-
-    /// Set local tracker state after the owning Object checked its template.
-    ///
-    /// The Object uses this while it already holds its write lock, so resolving
-    /// `owner_id` here would try to read-lock that same object. Sink forwarding
-    /// and the trainability check remain with the caller.
-    pub(crate) fn set_experience_and_level_already_accepted(
-        &mut self,
-        experience: i32,
-        experience_required: &[i32],
-    ) -> Option<VeterancyLevel> {
-        let old_level = self.current_level;
-        self.current_experience = experience;
-        self.update_level_from_experience(experience_required);
-        (old_level != self.current_level).then_some(old_level)
-    }
-
-    /// Update level based on current experience (internal helper)
-    fn update_level_from_experience(&mut self, experience_required: &[i32]) {
-        let mut level_index: usize = 0;
-        let max_level = VeterancyLevel::Heroic as usize;
-
-        while (level_index + 1) <= max_level
-            && self.current_experience
-                >= self.experience_required_for_level(level_index + 1, experience_required)
-        {
-            level_index += 1;
-        }
-
-        self.current_level = Self::level_from_index(level_index);
-    }
 }
 
 impl Default for ExperienceTracker {

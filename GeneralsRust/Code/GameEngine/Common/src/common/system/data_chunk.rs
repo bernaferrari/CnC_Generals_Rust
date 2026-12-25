@@ -88,25 +88,9 @@ impl DataChunk {
         }
     }
 
-    /// Get the chunk header
-    pub fn get_header(&self) -> &DataChunkHeader {
-        &self.header
-    }
-
-    /// Get mutable access to the chunk header
-    pub fn get_header_mut(&mut self) -> &mut DataChunkHeader {
-        &mut self.header
-    }
-
     /// Get the chunk data
     pub fn get_data(&self) -> &[u8] {
         &self.data
-    }
-
-    /// Get mutable access to the chunk data
-    pub fn get_data_mut(&mut self) -> &mut Vec<u8> {
-        self.mark_dirty();
-        &mut self.data
     }
 
     /// Set the chunk data
@@ -247,10 +231,6 @@ impl DataChunk {
         self.data.is_empty()
     }
 
-    /// Clone the chunk data
-    pub fn clone_data(&self) -> Vec<u8> {
-        self.data.clone()
-    }
 }
 
 /// Data chunk manager for handling multiple chunks
@@ -290,21 +270,6 @@ impl DataChunkManager {
         self.chunks.get(&chunk_id)
     }
 
-    /// Get mutable access to a chunk by ID
-    pub fn get_chunk_mut(&mut self, chunk_id: u32) -> Option<&mut DataChunk> {
-        self.chunks.get_mut(&chunk_id)
-    }
-
-    /// Remove a chunk by ID
-    pub fn remove_chunk(&mut self, chunk_id: u32) -> Option<DataChunk> {
-        if let Some(chunk) = self.chunks.remove(&chunk_id) {
-            self.current_memory_usage -= chunk.size();
-            Some(chunk)
-        } else {
-            None
-        }
-    }
-
     /// Get the number of chunks
     pub fn chunk_count(&self) -> usize {
         self.chunks.len()
@@ -318,11 +283,6 @@ impl DataChunkManager {
     /// Get memory limit
     pub fn memory_limit(&self) -> usize {
         self.memory_limit
-    }
-
-    /// Set memory limit
-    pub fn set_memory_limit(&mut self, limit: usize) {
-        self.memory_limit = limit;
     }
 
     /// Free memory by unloading least recently used chunks
@@ -361,54 +321,12 @@ impl DataChunkManager {
         Ok(())
     }
 
-    /// Validate all chunks
-    pub fn validate_all(&self) -> Vec<u32> {
-        let mut invalid_chunks = Vec::new();
-
-        for (chunk_id, chunk) in &self.chunks {
-            if !chunk.validate() {
-                invalid_chunks.push(*chunk_id);
-            }
-        }
-
-        invalid_chunks
-    }
-
     /// Get chunks by type
     pub fn get_chunks_by_type(&self, chunk_type: u32) -> Vec<&DataChunk> {
         self.chunks
             .values()
             .filter(|chunk| chunk.header.chunk_type == chunk_type)
             .collect()
-    }
-
-    /// Compress all compressible chunks
-    pub fn compress_all(&mut self) -> Result<usize, Box<dyn std::error::Error>> {
-        let mut compressed_count = 0;
-
-        for chunk in self.chunks.values_mut() {
-            if !chunk.has_flag(ChunkFlags::COMPRESSED) && !chunk.has_flag(ChunkFlags::READ_ONLY) {
-                chunk.compress()?;
-                compressed_count += 1;
-            }
-        }
-
-        Ok(compressed_count)
-    }
-
-    /// Save dirty chunks (mock implementation)
-    pub fn save_dirty_chunks(&mut self) -> Result<usize, Box<dyn std::error::Error>> {
-        let mut saved_count = 0;
-
-        for chunk in self.chunks.values_mut() {
-            if chunk.is_dirty() && !chunk.has_flag(ChunkFlags::READ_ONLY) {
-                // Mock save operation
-                chunk.mark_clean();
-                saved_count += 1;
-            }
-        }
-
-        Ok(saved_count)
     }
 
     /// Clear all chunks

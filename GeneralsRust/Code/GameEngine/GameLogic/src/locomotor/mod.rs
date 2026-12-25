@@ -11,4 +11,3 @@ pub mod path_following;
 
 // Re-export main types
 pub use core::*;
-pub use path_following::PathFollowingState;

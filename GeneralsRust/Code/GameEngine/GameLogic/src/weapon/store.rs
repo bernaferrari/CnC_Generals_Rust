@@ -57,32 +57,6 @@ impl WeaponStore {
         }
     }
 
-    pub(crate) fn trim_historic_damage_at(
-        &mut self,
-        template: &WeaponTemplate,
-        frame: u32,
-        limit: u32,
-    ) {
-        self.histories.trim(template, frame, limit);
-    }
-    pub(crate) fn observe_historic_damage_at(
-        &mut self,
-        template: &WeaponTemplate,
-        position: &Coord3D,
-        frame: u32,
-        limit: u32,
-        bonus_is_self: bool,
-    ) -> bool {
-        self.histories
-            .observe(template, position, frame, limit, bonus_is_self)
-    }
-    pub(crate) fn clear_historic_damage(&mut self, template: &WeaponTemplate) {
-        self.histories.clear(template);
-    }
-    pub fn historic_damage_len(&self, template: &WeaponTemplate) -> usize {
-        self.histories.len(template)
-    }
-
     /// Initialize the weapon store
     pub fn init(&mut self) -> GameLogicResult<()> {
         self.import_common_weapon_templates();
@@ -332,11 +306,6 @@ impl WeaponStore {
             .map(|(_, template)| template)
     }
 
-    /// Find weapon template by name key
-    pub fn find_weapon_template_by_name_key(&self, key: u32) -> Option<&Arc<WeaponTemplate>> {
-        self.weapon_templates_by_key.get(&key)
-    }
-
     /// Create a new weapon instance
     pub fn allocate_new_weapon(
         &self,
@@ -344,70 +313,6 @@ impl WeaponStore {
         weapon_slot: WeaponSlotType,
     ) -> Weapon {
         Weapon::new(Arc::clone(template), weapon_slot)
-    }
-
-    /// Create and fire a temporary weapon
-    pub fn create_and_fire_temp_weapon(
-        template: &Arc<WeaponTemplate>,
-        source: ObjectId,
-        target: Option<ObjectId>,
-        position: Option<&Coord3D>,
-    ) -> GameLogicResult<()> {
-        Self::fire_temporary_weapon(template, source, target, position, None)
-    }
-
-    fn fire_temporary_weapon(
-        template: &Arc<WeaponTemplate>,
-        source: ObjectId,
-        target: Option<ObjectId>,
-        position: Option<&Coord3D>,
-        on_disarm_damage: Option<&mut super::DisarmDamageReaction<'_>>,
-    ) -> GameLogicResult<()> {
-        let mut temp_weapon = Weapon::new(Arc::clone(template), WeaponSlotType::Primary);
-        temp_weapon.load_ammo_now(source)?;
-
-        match (target, position) {
-            (Some(target_id), None) => {
-                temp_weapon
-                    .fire_with_disarm_damage(source, target_id, on_disarm_damage)
-                    .map_err(|err| GameLogicError::ModuleError(err.to_string()))?;
-            }
-            (None, Some(pos)) => {
-                temp_weapon
-                    .fire_weapon_at_position(source, pos)
-                    .map_err(|err| GameLogicError::ModuleError(err.to_string()))?;
-            }
-            _ => {
-                return Err(GameLogicError::Configuration(
-                    "Invalid target specification".to_string(),
-                ));
-            }
-        }
-
-        Ok(())
-    }
-
-    /// Handle projectile detonation
-    pub fn handle_projectile_detonation(
-        template: &Arc<WeaponTemplate>,
-        source: ObjectId,
-        position: &Coord3D,
-        extra_bonus_flags: crate::common::types::WeaponBonusConditionFlags,
-        inflict_damage: bool,
-    ) -> GameLogicResult<()> {
-        let mut temp_weapon = Weapon::new(Arc::clone(template), WeaponSlotType::Primary);
-        temp_weapon.load_ammo_now(source)?;
-        temp_weapon
-            .fire_projectile_detonation_weapon(
-                source,
-                None,
-                Some(position),
-                extra_bonus_flags,
-                inflict_damage,
-            )
-            .map_err(|err| GameLogicError::ModuleError(err.to_string()))?;
-
-        Ok(())
     }
 
     /// Add a new weapon template. Assigns a NameKey when the leftover key is 0.
@@ -441,46 +346,6 @@ impl WeaponStore {
         arc_template
     }
 
-    pub fn create_weapon_override(
-        &mut self,
-        base_template: &Arc<WeaponTemplate>,
-        override_name: String,
-    ) -> GameLogicResult<Arc<WeaponTemplate>> {
-        let mut override_template = (**base_template).clone();
-        override_template.name = override_name;
-        override_template.renew_history_identity();
-        override_template.name_key = 0;
-        override_template.set_next_template((**base_template).clone());
-        Ok(self.add_weapon_template(override_template))
-    }
-
-    pub fn create_and_fire_temp_weapon_at_pos(
-        template: &Arc<WeaponTemplate>,
-        source: ObjectId,
-        position: &Coord3D,
-    ) -> GameLogicResult<()> {
-        Self::create_and_fire_temp_weapon(template, source, None, Some(position))
-    }
-
-    pub fn create_and_fire_temp_weapon_at_target(
-        template: &Arc<WeaponTemplate>,
-        source: ObjectId,
-        target: ObjectId,
-    ) -> GameLogicResult<()> {
-        // This target entry runs as its own firing operation. Lend the
-        // receiving GameLogic after Body and Actor callbacks have returned.
-        let mut on_disarm_damage = |victim: &Arc<std::sync::RwLock<crate::object::Object>>| {
-            let world = victim.read().ok().and_then(|victim| victim.owning_world_services());
-            if let Some(world) = world
-                && let Some(logic) = world.object_registry().owning_logic()
-                && let Ok(mut logic) = logic.lock()
-            {
-                logic.wake_auto_heal_after_disarm(victim);
-            }
-        };
-        Self::fire_temporary_weapon(template, source, Some(target), None, Some(&mut on_disarm_damage))
-    }
-
     pub fn get_template_count(&self) -> usize {
         self.weapon_templates.len()
     }
@@ -491,30 +356,6 @@ impl WeaponStore {
 
     pub fn get_template_names(&self) -> Vec<String> {
         self.weapon_templates.keys().cloned().collect()
-    }
-
-    pub fn validate_templates(&self) -> GameLogicResult<()> {
-        for (name, template) in &self.weapon_templates {
-            if template.name != *name {
-                return Err(GameLogicError::Configuration(format!(
-                    "Template name mismatch: '{}' vs '{}'",
-                    template.name, name
-                )));
-            }
-            if template.attack_range < template.minimum_attack_range {
-                return Err(GameLogicError::Configuration(format!(
-                    "Template '{}': attack range ({}) < minimum range ({})",
-                    template.name, template.attack_range, template.minimum_attack_range
-                )));
-            }
-            if template.clip_size < 0 {
-                return Err(GameLogicError::Configuration(format!(
-                    "Template '{}': invalid clip size ({})",
-                    template.name, template.clip_size
-                )));
-            }
-        }
-        Ok(())
     }
 
     /// Set delayed damage

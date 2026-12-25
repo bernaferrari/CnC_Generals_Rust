@@ -175,26 +175,6 @@ impl PolygonTriggerList {
         }
     }
 
-    pub fn write_polygon_triggers_data_chunk(&self, output: &mut DataChunkOutput) {
-        output.open_data_chunk("PolygonTriggers", VERSION_WITH_LAYER);
-        output.write_int(self.triggers.len() as i32);
-        for trigger in &self.triggers {
-            output.write_ascii_string(trigger.get_trigger_name().str());
-            output.write_ascii_string(trigger.get_layer_name().str());
-            output.write_int(trigger.get_id());
-            output.write_byte(u8::from(trigger.is_water_area()));
-            output.write_byte(u8::from(trigger.is_river()));
-            output.write_int(trigger.get_river_start());
-            output.write_int(trigger.get_num_points());
-            for point in &trigger.points {
-                output.write_int(point.x);
-                output.write_int(point.y);
-                output.write_int(point.z);
-            }
-        }
-        output.close_data_chunk();
-    }
-
     pub fn add(&mut self, trigger: PolygonTrigger) {
         let index = self.triggers.len();
         self.id_index.entry(trigger.get_id()).or_insert(index);

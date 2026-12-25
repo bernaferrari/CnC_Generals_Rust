@@ -789,46 +789,6 @@ impl ActionManager {
         true
     }
 
-    /// Can `obj` pick up the surrendered `prisoner` (C++ ActionManager::canPickUpPrisoner).
-    pub fn can_pick_up_prisoner(
-        &self,
-        obj: &Object,
-        prisoner: &Object,
-        _command_source: CommandSourceType,
-    ) -> bool {
-        if obj.is_null() || prisoner.is_null() {
-            return false;
-        }
-
-        if !obj.is_kind_of_pow_truck() {
-            return false;
-        }
-
-        if !prisoner.is_kind_of_infantry() {
-            return false;
-        }
-
-        if prisoner.is_contained() {
-            return false;
-        }
-
-        if !prisoner.is_surrendered() {
-            return false;
-        }
-
-        if let Some(surrendered_to_player) = prisoner.get_surrendered_player_index() {
-            if obj.get_controlling_player_id() != surrendered_to_player {
-                return false;
-            }
-        }
-
-        if obj.get_relationship(prisoner) != Relationship::Enemies {
-            return false;
-        }
-
-        true
-    }
-
     /// Can `obj` bribe `object_to_bribe` (C++ ActionManager::canBribeUnit).
     ///
     /// C++ always returns FALSE — the ability was never implemented.
@@ -963,26 +923,6 @@ fn is_object_shrouded_for_action(
     }
 
     // Line 101: Not shrouded
-    false
-}
-
-/// Check if object appears to contain friendlies (stealth trick)
-/// Reference: C++ ActionManager.cpp lines 56-72
-#[allow(dead_code)] // C++ parity: duplicated in GameLogic/src/action_manager.rs which is the active copy
-fn appears_to_contain_friendlies(obj: &Object, other_object: &Object) -> bool {
-    // Line 60-70: Check if container has stealth units tricking player
-    if other_object.has_contain_module() {
-        if let Some(apparent_player) =
-            other_object.get_apparent_controlling_player(obj.get_controlling_player_id())
-        {
-            let relationship = obj.get_team_relationship(apparent_player);
-            if relationship != Relationship::Enemies {
-                return true;
-            }
-        }
-    }
-
-    // Line 71: Does not appear to contain friendlies
     false
 }
 

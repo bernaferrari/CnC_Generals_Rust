@@ -58,70 +58,6 @@ impl PartitionData {
         )
     }
 
-    /// Live-parent query from the exact driving match. The compatibility
-    /// method above remains for callers that have not received their owner.
-    pub(crate) fn get_shrouded_status_with_partition(
-        &self,
-        player_index: i32,
-        object: &Object,
-        partition: &crate::system::game_logic::PartitionManager,
-    ) -> ObjectShroudStatus {
-        if player_index < 0 || player_index as usize >= MAX_PLAYER_COUNT {
-            return ObjectShroudStatus::Clear;
-        }
-        if !partition.updated_since_last_reset() {
-            return ObjectShroudStatus::Invalid;
-        }
-        let cells = geometry_cells_for_object(object);
-        let counts =
-            partition.count_shroud_cells(player_index, cells.iter().map(|cell| (cell.x, cell.y)));
-        self.status_from_counts(
-            player_index as usize,
-            counts,
-            object.is_kind_of(KindOf::Immobile),
-            object.is_kind_of(KindOf::Mine),
-            || viewer_relationship_to_object(player_index, object),
-        )
-    }
-
-    pub(crate) fn get_shrouded_status_with_native_partition(
-        &self,
-        player_index: i32,
-        object: &Object,
-        partition: &crate::object::collide::PartitionManager,
-        players: &crate::player::PlayerList,
-    ) -> ObjectShroudStatus {
-        if player_index < 0 || player_index as usize >= MAX_PLAYER_COUNT {
-            return ObjectShroudStatus::Clear;
-        }
-        if !partition.updated_since_last_reset() {
-            return ObjectShroudStatus::Invalid;
-        }
-        let generated;
-        let cells = match partition.object_coi_cells(object.get_id()) {
-            Some(cells) => cells,
-            None => {
-                generated = geometry_cells_for_object(object);
-                &generated
-            }
-        };
-        let counts = partition
-            .shroud
-            .count_cells(player_index, cells.iter().map(|cell| (cell.x, cell.y)));
-        self.status_from_counts(
-            player_index as usize,
-            counts,
-            object.is_kind_of(KindOf::Immobile),
-            object.is_kind_of(KindOf::Mine),
-            || {
-                let player = players.get_player(player_index)?.read().ok()?;
-                let team = object.get_team()?;
-                let team = team.read().ok()?;
-                Some(player.get_relationship_with_team(&team))
-            },
-        )
-    }
-
     fn status_from_counts(
         &self,
         idx: usize,
@@ -224,36 +160,6 @@ fn geometry_cells_for_object(object: &Object) -> Vec<CellCoord> {
     } else {
         do_circle_fill(pos.x, pos.y, geom.get_major_radius())
     }
-}
-
-fn cell_shroud_status(player_index: i32, x: i32, y: i32) -> CellShroudStatus {
-    if let Ok(pm) = world_partition_manager().read() {
-        if let Some(status) = pm.shroud.known_cell_status(player_index, x, y) {
-            return status;
-        }
-    }
-    CellShroudStatus::Shrouded
-}
-
-/// Host FOW: cell shroud on the 40wu partition grid stamped by lookers.
-pub fn partition_cell_shroud_status(player_index: i32, x: i32, y: i32) -> CellShroudStatus {
-    cell_shroud_status(player_index, x, y)
-}
-
-/// Compatibility adapter for a whole footprint. Prefer
-/// `PartitionShroudGrid::count_cells` when the driving instance is available.
-/// Acquires the primary guard once and lazily tries the fallback at most once.
-pub fn partition_cell_shroud_counts(
-    player_index: i32,
-    cells: &[(i32, i32)],
-) -> PartitionCellShroudCounts {
-    let partition = world_partition_manager();
-    let primary = partition.read().ok();
-    sample_partition_cells(
-        primary.as_deref(),
-        player_index,
-        cells.iter().copied(),
-    )
 }
 
 fn viewer_relationship_to_object(player_index: i32, object: &Object) -> Option<Relationship> {

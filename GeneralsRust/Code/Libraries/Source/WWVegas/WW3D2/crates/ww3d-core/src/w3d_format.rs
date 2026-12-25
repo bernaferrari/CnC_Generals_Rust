@@ -104,9 +104,6 @@ pub struct W3dTextureStruct {
     pub texture_info: W3dTextureInfoStruct,
 }
 
-// Texture attribute flags (mirrors original WW3D definitions)
-pub const W3D_TEXTURE_PUBLISH: u16 = 0x0001;
-pub const W3D_TEXTURE_RESIZE_OBSOLETE: u16 = 0x0002;
 pub const W3D_TEXTURE_NO_LOD: u16 = 0x0004;
 pub const W3D_TEXTURE_CLAMP_U: u16 = 0x0008;
 pub const W3D_TEXTURE_CLAMP_V: u16 = 0x0010;
@@ -126,24 +123,10 @@ pub const W3D_TEXTURE_TYPE_MASK: u16 = 0x1000;
 pub const W3D_TEXTURE_TYPE_COLORMAP: u16 = 0x0000;
 pub const W3D_TEXTURE_TYPE_BUMPMAP: u16 = 0x1000;
 
-pub const W3D_TEXTURE_ANIM_LOOP: u16 = 0x0000;
-pub const W3D_TEXTURE_ANIM_PINGPONG: u16 = 0x0001;
-pub const W3D_TEXTURE_ANIM_ONCE: u16 = 0x0002;
-pub const W3D_TEXTURE_ANIM_MANUAL: u16 = 0x0003;
-
-pub const W3D_MESH_FLAG_COLLISION_TYPE_MASK: u32 = 0x00000FF0;
-pub const W3D_MESH_FLAG_COLLISION_TYPE_PHYSICAL: u32 = 0x00000010;
-pub const W3D_MESH_FLAG_COLLISION_TYPE_PROJECTILE: u32 = 0x00000020;
-pub const W3D_MESH_FLAG_COLLISION_TYPE_VIS: u32 = 0x00000040;
-pub const W3D_MESH_FLAG_COLLISION_TYPE_CAMERA: u32 = 0x00000080;
-pub const W3D_MESH_FLAG_COLLISION_TYPE_VEHICLE: u32 = 0x00000100;
-
 pub const W3D_MESH_FLAG_HIDDEN: u32 = 0x00001000;
 pub const W3D_MESH_FLAG_TWO_SIDED: u32 = 0x00002000;
-pub const W3D_MESH_FLAG_CAST_SHADOW: u32 = 0x00008000;
 
 pub const W3D_MESH_FLAG_GEOMETRY_TYPE_MASK: u32 = 0x00FF0000;
-pub const W3D_MESH_FLAG_GEOMETRY_TYPE_NORMAL: u32 = 0x00000000;
 pub const W3D_MESH_FLAG_GEOMETRY_TYPE_CAMERA_ALIGNED: u32 = 0x00010000;
 pub const W3D_MESH_FLAG_GEOMETRY_TYPE_SKIN: u32 = 0x00020000;
 pub const W3D_MESH_FLAG_GEOMETRY_TYPE_CAMERA_ORIENTED: u32 = 0x00060000;
@@ -154,17 +137,6 @@ pub const W3D_MESH_FLAG_PRELIT_VERTEX: u32 = 0x02000000;
 pub const W3D_MESH_FLAG_PRELIT_LIGHTMAP_MULTI_PASS: u32 = 0x04000000;
 pub const W3D_MESH_FLAG_PRELIT_LIGHTMAP_MULTI_TEXTURE: u32 = 0x08000000;
 
-pub const W3D_MESH_FLAG_SHATTERABLE: u32 = 0x10000000;
-pub const W3D_MESH_FLAG_NPATCHABLE: u32 = 0x20000000;
-
-pub const W3D_VERTEX_CHANNEL_LOCATION: u32 = 0x00000001;
-pub const W3D_VERTEX_CHANNEL_NORMAL: u32 = 0x00000002;
-pub const W3D_VERTEX_CHANNEL_TEXCOORD: u32 = 0x00000004;
-pub const W3D_VERTEX_CHANNEL_COLOR: u32 = 0x00000008;
-pub const W3D_VERTEX_CHANNEL_BONEID: u32 = 0x00000010;
-
-pub const W3D_FACE_CHANNEL_FACE: u32 = 0x00000001;
-
 // Texture info structure
 #[derive(Debug, Clone, Copy, BinRead, BinWrite)]
 #[brw(little)]
@@ -174,16 +146,6 @@ pub struct W3dTextureInfoStruct {
     pub animation_type: u16,
     pub frame_count: u32,
     pub frame_rate: f32,
-}
-
-// RGB color structure (legacy format)
-#[derive(Debug, Clone, Copy, Default, BinRead, BinWrite)]
-#[brw(little)]
-#[repr(C)]
-pub struct W3dRGBStruct {
-    pub r: u8,
-    pub g: u8,
-    pub b: u8,
 }
 
 // RGBA color structure
@@ -408,19 +370,6 @@ pub struct W3dAnimChannelStruct {
     pub data: Option<Vec<f32>>, // Animation data (added for runtime use)
 }
 
-// Compressed animation header structure
-#[derive(Debug, Clone, BinRead, BinWrite)]
-#[brw(little)]
-#[repr(C)]
-pub struct W3dCompressedAnimationStruct {
-    pub version: u32,
-    pub name: [u8; 16],
-    pub hiera_name: [u8; 16],
-    pub num_frames: u32,
-    pub frame_rate: u16,
-    pub flavor: u16,
-}
-
 // HModel header structure
 #[derive(Debug, Clone, BinRead, BinWrite)]
 #[brw(little)]
@@ -453,25 +402,6 @@ pub struct W3dLightStruct {
     pub intensity: f32,
 }
 
-// Light info structure
-#[derive(Debug, Clone, BinRead, BinWrite)]
-#[brw(little)]
-#[repr(C)]
-pub struct W3dLightInfoStruct {
-    pub spot_direction: W3dVectorStruct,
-    pub spot_angle: f32,
-    pub spot_exponent: f32,
-}
-
-// Emitter structure
-#[derive(Debug, Clone, BinRead, BinWrite)]
-#[brw(little)]
-#[repr(C)]
-pub struct W3dEmitterStruct {
-    pub version: u32,
-    pub name: [u8; 16],
-}
-
 // Emitter info structure
 #[derive(Debug, Clone, BinRead, BinWrite)]
 #[brw(little)]
@@ -494,20 +424,6 @@ pub struct W3dEmitterInfoStruct {
 }
 
 // Extended emitter structures from W3D format
-
-// Emitter render mode constants
-pub const W3D_EMITTER_RENDER_MODE_TRI_PARTICLES: u32 = 0;
-pub const W3D_EMITTER_RENDER_MODE_QUAD_PARTICLES: u32 = 1;
-pub const W3D_EMITTER_RENDER_MODE_LINE: u32 = 2;
-pub const W3D_EMITTER_RENDER_MODE_LINEGRP_TETRA: u32 = 3;
-pub const W3D_EMITTER_RENDER_MODE_LINEGRP_PRISM: u32 = 4;
-
-// Emitter frame mode constants
-pub const W3D_EMITTER_FRAME_MODE_1X1: u32 = 0;
-pub const W3D_EMITTER_FRAME_MODE_2X2: u32 = 1;
-pub const W3D_EMITTER_FRAME_MODE_4X4: u32 = 2;
-pub const W3D_EMITTER_FRAME_MODE_8X8: u32 = 3;
-pub const W3D_EMITTER_FRAME_MODE_16X16: u32 = 4;
 
 // Emitter header structure (W3D_CHUNK_EMITTER_HEADER)
 #[derive(Debug, Clone, BinRead, BinWrite)]
@@ -554,31 +470,6 @@ pub struct W3dEmitterPropertyStruct {
     pub opacity_keyframes: u32,
     pub size_keyframes: u32,
     pub reserved: [u32; 5],
-}
-
-// Emitter keyframe structures
-#[derive(Debug, Clone, BinRead, BinWrite)]
-#[brw(little)]
-#[repr(C)]
-pub struct W3dEmitterColorKeyframeStruct {
-    pub time: f32,
-    pub color: W3dRGBAStruct,
-}
-
-#[derive(Debug, Clone, BinRead, BinWrite)]
-#[brw(little)]
-#[repr(C)]
-pub struct W3dEmitterOpacityKeyframeStruct {
-    pub time: f32,
-    pub opacity: f32,
-}
-
-#[derive(Debug, Clone, BinRead, BinWrite)]
-#[brw(little)]
-#[repr(C)]
-pub struct W3dEmitterSizeKeyframeStruct {
-    pub time: f32,
-    pub size: f32,
 }
 
 // Line properties structure (W3D_CHUNK_EMITTER_LINE_PROPERTIES)
@@ -674,13 +565,6 @@ pub struct W3dAggregateMiscInfo {
 #[derive(Debug, Clone, Copy, BinRead, BinWrite)]
 #[brw(little)]
 #[repr(C)]
-pub struct W3dTextureReplacerHeaderStruct {
-    pub replaced_textures_count: u32,
-}
-
-#[derive(Debug, Clone, Copy, BinRead, BinWrite)]
-#[brw(little)]
-#[repr(C)]
 pub struct W3dTextureReplacerStruct {
     pub mesh_path: [[u8; MESH_PATH_ENTRY_LEN]; MESH_PATH_ENTRIES],
     pub bone_path: [[u8; MESH_PATH_ENTRY_LEN]; MESH_PATH_ENTRIES],
@@ -707,35 +591,6 @@ pub struct W3dLodStruct {
     pub render_obj_name: [u8; 32],
     pub lod_min: f32,
     pub lod_max: f32,
-}
-
-// Collection structure
-#[derive(Debug, Clone, BinRead, BinWrite)]
-#[brw(little)]
-#[repr(C)]
-pub struct W3dCollectionHeaderStruct {
-    pub version: u32,
-    pub name: [u8; 16],
-    pub render_object_count: u32,
-    pub pad: [u32; 2],
-}
-
-#[derive(Debug, Clone, BinRead, BinWrite)]
-#[brw(little)]
-#[repr(C)]
-pub struct W3dPlaceholderStruct {
-    pub version: u32,
-    pub transform: [[f32; 4]; 3],
-    pub name_len: u32,
-}
-
-#[derive(Debug, Clone, BinRead, BinWrite)]
-#[brw(little)]
-#[repr(C)]
-pub struct W3dTransformNodeStruct {
-    pub version: u32,
-    pub transform: [[f32; 4]; 3],
-    pub name_len: u32,
 }
 
 // Box object structure
@@ -787,15 +642,6 @@ pub struct W3dNullObjectStruct {
     pub name: [u8; 32],
 }
 
-// Dazzle structure
-#[derive(Debug, Clone, BinRead, BinWrite)]
-#[brw(little)]
-#[repr(C)]
-pub struct W3dDazzleStruct {
-    pub name: [u8; 32],
-    pub type_name: [u8; 32],
-}
-
 // Sound render object header
 #[derive(Debug, Clone, BinRead, BinWrite)]
 #[brw(little)]
@@ -805,44 +651,6 @@ pub struct W3dSoundRObjHeaderStruct {
     pub name: [u8; 16],
     pub flags: u32,
     pub padding: [u32; 8],
-}
-
-// Sound object structure
-#[derive(Debug, Clone, BinRead, BinWrite)]
-#[brw(little)]
-#[repr(C)]
-pub struct W3dSoundObjStruct {
-    pub name: [u8; 16],
-    pub filename: [u8; 16],
-    pub volume: f32,
-    pub dropoff_radius: f32,
-    pub priority: u32,
-}
-
-// Morph animation structures
-#[derive(Debug, Clone, BinRead, BinWrite)]
-#[brw(little)]
-#[repr(C)]
-pub struct W3dMorphAnimStruct {
-    pub name: [u8; 16],
-    pub hiera_name: [u8; 16],
-    pub frame_count: u32,
-    pub morph_count: u32,
-}
-
-#[derive(Debug, Clone, BinRead, BinWrite)]
-#[brw(little)]
-#[repr(C)]
-pub struct W3dMorphAnimChannelStruct {
-    pub morph_name: [u8; 32],
-    pub pivot_idx: u32,
-}
-
-#[derive(Debug, Clone, BinRead, BinWrite)]
-#[brw(little)]
-#[repr(C)]
-pub struct W3dMorphAnimKeyframeStruct {
-    pub morph_pos: W3dVectorStruct,
 }
 
 // HLOD structures
@@ -876,31 +684,6 @@ pub struct W3dHlodSubObjectStruct {
 pub fn w3d_string_from_bytes(bytes: &[u8]) -> String {
     let end = bytes.iter().position(|&b| b == 0).unwrap_or(bytes.len());
     String::from_utf8_lossy(&bytes[..end]).to_string()
-}
-
-pub fn w3d_string_to_bytes(s: &str, len: usize) -> Vec<u8> {
-    let mut bytes = s.as_bytes().to_vec();
-    bytes.resize(len, 0);
-    bytes
-}
-
-// Helper for matrix conversion
-pub fn matrix3x4_to_mat4(m: [[f32; 4]; 3]) -> Mat4 {
-    Mat4::from_cols(
-        Vec3::new(m[0][0], m[1][0], m[2][0]).extend(0.0),
-        Vec3::new(m[0][1], m[1][1], m[2][1]).extend(0.0),
-        Vec3::new(m[0][2], m[1][2], m[2][2]).extend(0.0),
-        Vec3::new(m[0][3], m[1][3], m[2][3]).extend(1.0),
-    )
-}
-
-pub fn mat4_to_matrix3x4(m: Mat4) -> [[f32; 4]; 3] {
-    let cols = m.to_cols_array_2d();
-    [
-        [cols[0][0], cols[1][0], cols[2][0], cols[3][0]],
-        [cols[0][1], cols[1][1], cols[2][1], cols[3][1]],
-        [cols[0][2], cols[1][2], cols[2][2], cols[3][2]],
-    ]
 }
 
 // Vertex material structure
@@ -1079,11 +862,6 @@ impl W3dHModelHeaderStruct {
             .to_string()
     }
 
-    pub fn hierarchy_name_str(&self) -> String {
-        String::from_utf8_lossy(&self.hierarchy_name)
-            .trim_end_matches('\0')
-            .to_string()
-    }
 }
 
 impl W3dHModelNodeStruct {
@@ -1312,26 +1090,10 @@ pub const ANIM_FLAVOR_ADAPTIVE_DELTA: u32 = 1;
 pub const ANIM_CHANNEL_X: u16 = 0;
 pub const ANIM_CHANNEL_Y: u16 = 1;
 pub const ANIM_CHANNEL_Z: u16 = 2;
-pub const ANIM_CHANNEL_XR: u16 = 3; // X rotation (Euler)
-pub const ANIM_CHANNEL_YR: u16 = 4; // Y rotation (Euler)
-pub const ANIM_CHANNEL_ZR: u16 = 5; // Z rotation (Euler)
 pub const ANIM_CHANNEL_Q: u16 = 6; // Quaternion rotation
-
-// Time-coded channel variants
-pub const ANIM_CHANNEL_TIMECODED_X: u16 = 7;
-pub const ANIM_CHANNEL_TIMECODED_Y: u16 = 8;
-pub const ANIM_CHANNEL_TIMECODED_Z: u16 = 9;
-pub const ANIM_CHANNEL_TIMECODED_Q: u16 = 10;
-
-// Adaptive delta channel variants
-pub const ANIM_CHANNEL_ADAPTIVE_DELTA_X: u16 = 11;
-pub const ANIM_CHANNEL_ADAPTIVE_DELTA_Y: u16 = 12;
-pub const ANIM_CHANNEL_ADAPTIVE_DELTA_Z: u16 = 13;
-pub const ANIM_CHANNEL_ADAPTIVE_DELTA_Q: u16 = 14;
 
 // Bit channel types for visibility
 pub const BIT_CHANNEL_VIS: u16 = 0;
-pub const BIT_CHANNEL_TIMECODED_VIS: u16 = 1;
 
 // Time-coded binary movement flag (MSB of timecode)
 // When set, indicates no interpolation should occur - use nearest keyframe

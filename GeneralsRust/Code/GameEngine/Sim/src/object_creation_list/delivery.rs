@@ -70,25 +70,6 @@ impl<Fx, Weapon> DeliverPayloadData<Fx, Weapon> {
         }
     }
 
-    /// C++ drop world pose: current item pos + variance sample + dropOffset.
-    /// `variance_sample` is already in [-drop_variance, +drop_variance] per axis
-    /// (or zero when that axis has no variance).
-    pub fn drop_world_pos(&self, base: Vec3, variance_sample: Vec3) -> Vec3 {
-        let mut pos = base;
-        if self.drop_variance.x > 0.0 {
-            pos.x += variance_sample.x;
-        }
-        if self.drop_variance.y > 0.0 {
-            pos.y += variance_sample.y;
-        }
-        if self.drop_variance.z > 0.0 {
-            pos.z += variance_sample.z;
-        }
-        pos.x += self.drop_offset.x;
-        pos.y += self.drop_offset.y;
-        pos.z += self.drop_offset.z;
-        pos
-    }
 }
 
 impl<Fx, Weapon> Default for DeliverPayloadData<Fx, Weapon> {

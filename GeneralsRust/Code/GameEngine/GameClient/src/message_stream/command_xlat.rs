@@ -61,7 +61,6 @@ pub use generals_sim::weapon::WeaponSlotType;
 
 /// KINDOF flags from the legacy command-xlat surface.
 pub const KINDOF_IMMOBILE: u32 = 0x0000_0100;
-pub const KINDOF_SALVAGE_CRATE: u32 = 0x0000_0200;
 pub const KINDOF_HEAL_PAD: u32 = 0x0000_0400;
 pub const KINDOF_SPAWNS_ARE_THE_WEAPONS: u32 = 0x0000_0800;
 

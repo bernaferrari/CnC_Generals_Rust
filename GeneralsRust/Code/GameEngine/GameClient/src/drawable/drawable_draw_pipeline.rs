@@ -507,7 +507,6 @@ impl DrawableDrawPipeline {
             .write_buffer(&self.camera_buffer, 0, bytemuck::cast_slice(&[uniforms]));
     }
 
-
     /// Flush and draw submissions from the receiving client's bridge.
     pub fn record_draw_with_bridge(
         &mut self,
@@ -714,11 +713,6 @@ impl DrawableDrawPipeline {
             self.texture_bind_groups.insert(key.to_lowercase(), bind_group.clone());
         }
         true
-    }
-
-    /// Insert a mesh into the cache. Call during asset loading.
-    pub fn insert_mesh(&mut self, model_name: &str, vertices: Vec<MeshVertex>, indices: Vec<u32>) {
-        self.insert_mesh_with_texture(model_name, vertices, indices, None);
     }
 
     pub fn insert_mesh_with_texture(

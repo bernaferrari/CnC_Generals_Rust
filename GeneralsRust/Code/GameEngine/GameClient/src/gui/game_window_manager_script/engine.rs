@@ -131,21 +131,9 @@ impl WindowScriptEngine {
         &self.registry
     }
 
-    /// Get a mutable reference to the callback registry for registration.
-    pub fn registry_mut(&mut self) -> &mut ScriptCallbackRegistry {
-        &mut self.registry
-    }
-
     /// Get the current per-file defaults.
     pub fn defaults(&self) -> &WindowDefaults {
         &self.defaults
-    }
-
-    /// Reset per-file defaults for a new layout load.
-    /// PARITY_NOTE: mirrors C++ `resetWindowDefaults()` called at the
-    /// start of `winCreateFromScript()`.
-    pub fn reset_defaults(&mut self) {
-        self.defaults = WindowDefaults::reset();
     }
 
     // -- Parsing --
@@ -162,58 +150,11 @@ impl WindowScriptEngine {
 
     // -- Callback resolution --
 
-    /// Resolve layout init callback name to a callable.
-    /// PARITY_NOTE: mirrors C++ `parseInit()` which does:
-    /// `info->init = TheFunctionLexicon->winLayoutInitFunc(key)`.
-    pub fn resolve_layout_init(&self, callback_name: &str) -> Option<&LayoutInitFn> {
-        self.registry.get_layout_init(callback_name)
-    }
-
-    /// Resolve layout update callback name to a callable.
-    pub fn resolve_layout_update(&self, callback_name: &str) -> Option<&LayoutUpdateFn> {
-        self.registry.get_layout_update(callback_name)
-    }
-
-    /// Resolve layout shutdown callback name to a callable.
-    pub fn resolve_layout_shutdown(&self, callback_name: &str) -> Option<&LayoutShutdownFn> {
-        self.registry.get_layout_shutdown(callback_name)
-    }
-
-    /// Resolve a window system callback name.
-    /// PARITY_NOTE: mirrors C++ `parseSystemCallback()` which does:
-    /// `systemFunc = TheFunctionLexicon->gameWinSystemFunc(key)`.
-    pub fn resolve_win_system(&self, callback_name: &str) -> Option<&WinSystemFn> {
-        self.registry.get_win_system(callback_name)
-    }
-
-    /// Resolve a window input callback name.
-    /// PARITY_NOTE: mirrors C++ `parseInputCallback()`.
-    pub fn resolve_win_input(&self, callback_name: &str) -> Option<&WinInputFn> {
-        self.registry.get_win_input(callback_name)
-    }
-
-    /// Resolve a window tooltip callback name.
-    /// PARITY_NOTE: mirrors C++ `parseTooltipCallback()`.
-    pub fn resolve_win_tooltip(&self, callback_name: &str) -> Option<&WinTooltipFn> {
-        self.registry.get_win_tooltip(callback_name)
-    }
-
-    /// Resolve a window draw callback name.
-    /// PARITY_NOTE: mirrors C++ `parseDrawCallback()`.
-    pub fn resolve_win_draw(&self, callback_name: &str) -> Option<&WinDrawFn> {
-        self.registry.get_win_draw(callback_name)
-    }
-
     // -- Script block management --
 
     /// Register a script block parsed from INI.
     pub fn register_script_block(&mut self, block: ScriptBlock) {
         self.script_blocks.insert(block.name.clone(), block);
-    }
-
-    /// Look up a script block by name.
-    pub fn get_script_block(&self, name: &str) -> Option<&ScriptBlock> {
-        self.script_blocks.get(name)
     }
 
     /// Execute all actions in a named script block.

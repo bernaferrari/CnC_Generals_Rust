@@ -20,35 +20,3 @@ use crate::player::PlayerList;
 use crate::system::shroud_manager::ShroudManager;
 use std::sync::{Mutex, RwLock};
 
-/// Borrowed services of the world running the current operation.
-#[derive(Clone, Copy)]
-pub struct ModuleCtx<'a> {
-    pub partition: &'a RwLock<PartitionManager>,
-    pub shroud: &'a Mutex<ShroudManager>,
-    pub objects: &'a RwLock<ObjectManager>,
-    pub players: &'a RwLock<PlayerList>,
-    pub frame: u32,
-    pub unlook_persist_frames: u32,
-}
-
-impl ModuleCtx<'_> {
-    /// `Object::onPartitionCellChange` for `object` against this ctx's world.
-    ///
-    /// Locks (blocking, never try-locked; partition, shroud, object index,
-    /// players, in that order) are taken per object, so timing never depends on
-    /// lock contention, then the unconditional borrowed route runs inline.
-    pub fn maintain_partition_cell(&self, object: &mut Object) {
-        let mut partition = crate::write_or_recover(self.partition);
-        let mut shroud = crate::lock_or_recover(self.shroud);
-        let mut objects = crate::write_or_recover(self.objects);
-        let players = crate::read_or_recover(self.players);
-        object.handle_partition_cell_maintenance_borrowed(
-            &mut partition,
-            &mut shroud,
-            &mut objects,
-            &players,
-            self.frame,
-            self.unlook_persist_frames,
-        );
-    }
-}

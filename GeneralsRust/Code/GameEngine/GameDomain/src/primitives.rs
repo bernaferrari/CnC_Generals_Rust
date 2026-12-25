@@ -80,9 +80,6 @@ impl CoordOrigin for ICoord3D {
 /// 3D transformation matrix (SAGE Matrix3D is 4x4 with translation terms)
 pub type Matrix3D = Mat4;
 
-/// 4x4 transformation matrix
-pub type Matrix4D = Mat4;
-
 /// Real number type (matching C++ Real)
 pub type Real = f32;
 
@@ -134,9 +131,6 @@ pub type ThingId = ObjectID;
 /// Maximum number of players/sides in a game
 pub const MAX_PLAYER_COUNT: usize = 16;
 
-/// Maximum number of objects that can exist simultaneously
-pub const MAX_OBJECT_COUNT: u32 = 65536;
-
 /// Maximum number of weapon slots
 pub const WEAPONSLOT_COUNT: usize = 3;
 
@@ -169,9 +163,6 @@ pub const MSG_CREATE_SELECTED_GROUP: MessageType = 1001;
 
 /// Frame counter type - represents game simulation frames
 pub type FrameNumber = u32;
-
-/// Time in milliseconds
-pub type TimeMs = u32;
 
 // Color and rendering types
 /// RGBA color type (matching C++ Color)
@@ -228,9 +219,6 @@ impl Color {
 // ---------------------------------------------------------------------------
 // Geometry primitives (from `common/types/geometry.rs`)
 // ---------------------------------------------------------------------------
-
-/// Team member list type (matching C++ MAKE_DLINK)
-pub type TeamMemberList = Vec<ObjectID>;
 
 // Map and terrain related types
 
@@ -343,12 +331,6 @@ impl TeamId {
     /// Neutral/observer team
     pub const NEUTRAL: TeamId = TeamId(0);
 
-    /// Team 1 (first player team)
-    pub const TEAM_1: TeamId = TeamId(1);
-
-    /// Team 2 (second player team)  
-    pub const TEAM_2: TeamId = TeamId(2);
-
     /// Creates a new team ID, ensuring it's within valid range
     pub fn new(id: u8) -> Option<TeamId> {
         if id <= MAX_PLAYER_COUNT as u8 {
@@ -440,9 +422,6 @@ impl Default for AABox {
 /// Money/resource amount type
 pub type Money = i32;
 
-/// Health points type
-pub type HealthPoints = f32;
-
 /// Angle in radians
 pub type Angle = f32;
 
@@ -462,13 +441,6 @@ impl Percentage {
         self.0
     }
 
-    pub fn from_percent(percent: f32) -> Self {
-        Self::new(percent / 100.0)
-    }
-
-    pub fn to_percent(self) -> f32 {
-        self.0 * 100.0
-    }
 }
 
 /// Formation ID (matching C++ `FormationID`).
@@ -530,12 +502,6 @@ pub type DrawableId = u32;
 
 /// Audio Handle (matches C++ AudioHandle)
 pub type AudioHandle = u32;
-
-/// Special Power Template ID (matches C++ SpecialPowerTemplateId)
-pub type SpecialPowerTemplateId = u32;
-
-/// Special Power Module ID (matches C++ SpecialPowerModuleId)
-pub type SpecialPowerModuleId = u32;
 
 // ---------------------------------------------------------------------------
 // Particle emission (from `common/types/update_context.rs`)

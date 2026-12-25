@@ -652,13 +652,6 @@ impl OptionsMenu {
         }
     }
 
-    pub(super) fn populate_controls(
-        &mut self,
-        receiving_manager: &mut crate::gui::window_manager::WindowManager,
-        effects: &mut crate::gui::game_window::WindowEventEffects<'_>,
-    ) {
-        self.populate_controls_with_camera_input(None, receiving_manager, effects);
-    }
     // OptionsMenu.cpp reads the same installed preferences and live defaults
     // for the two presentations. No window is required for this observation.
     fn read_options(

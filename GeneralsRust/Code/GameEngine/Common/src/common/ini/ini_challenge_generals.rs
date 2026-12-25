@@ -88,149 +88,11 @@ impl GeneralPersona {
         self.starts_enabled
     }
 
-    /// Get bio name string key
-    pub fn get_bio_name(&self) -> &str {
-        &self.bio_name
-    }
-
-    /// Get date of birth string key
-    pub fn get_bio_dob(&self) -> &str {
-        &self.bio_dob
-    }
-
-    /// Get birthplace string key
-    pub fn get_bio_birthplace(&self) -> &str {
-        &self.bio_birthplace
-    }
-
-    /// Get strategy string key
-    pub fn get_bio_strategy(&self) -> &str {
-        &self.bio_strategy
-    }
-
-    /// Get rank string key
-    pub fn get_bio_rank(&self) -> &str {
-        &self.bio_rank
-    }
-
-    /// Get branch string key
-    pub fn get_bio_branch(&self) -> &str {
-        &self.bio_branch
-    }
-
-    /// Get class number string key
-    pub fn get_bio_class_number(&self) -> &str {
-        &self.bio_class_number
-    }
-
-    /// Get small portrait image name
-    pub fn get_bio_portrait_small(&self) -> &str {
-        &self.bio_portrait_small
-    }
-
-    /// Get large portrait image name
-    pub fn get_bio_portrait_large(&self) -> &str {
-        &self.bio_portrait_large
-    }
-
     /// Get campaign name
     pub fn get_campaign(&self) -> &str {
         &self.campaign
     }
 
-    /// Get player template name
-    pub fn get_player_template_name(&self) -> &str {
-        &self.player_template_name
-    }
-
-    /// Get left portrait movie name
-    pub fn get_portrait_movie_left_name(&self) -> &str {
-        &self.portrait_movie_left_name
-    }
-
-    /// Get right portrait movie name
-    pub fn get_portrait_movie_right_name(&self) -> &str {
-        &self.portrait_movie_right_name
-    }
-
-    /// Get defeated image name
-    pub fn get_image_defeated(&self) -> &str {
-        &self.image_defeated
-    }
-
-    /// Get victorious image name
-    pub fn get_image_victorious(&self) -> &str {
-        &self.image_victorious
-    }
-
-    /// Get defeated string key
-    pub fn get_string_defeated(&self) -> &str {
-        &self.string_defeated
-    }
-
-    /// Get victorious string key
-    pub fn get_string_victorious(&self) -> &str {
-        &self.string_victorious
-    }
-
-    /// Get selection sound name
-    pub fn get_selection_sound(&self) -> &str {
-        &self.selection_sound
-    }
-
-    /// Get a random taunt sound name
-    /// Matches C++ getRandomTauntSound behavior
-    pub fn get_random_taunt_sound(&self) -> &str {
-        // Use simple deterministic rotation instead of rand()
-        // The C++ implementation uses rand()%3 which is meant to be simple
-        // In practice, callers should handle actual randomization
-        let index = (std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .map(|d| d.as_nanos() as usize)
-            .unwrap_or(0))
-            % 3;
-
-        match index {
-            0 => &self.taunt_sound1,
-            1 => &self.taunt_sound2,
-            _ => &self.taunt_sound3,
-        }
-    }
-
-    /// Get taunt sound 1
-    pub fn get_taunt_sound1(&self) -> &str {
-        &self.taunt_sound1
-    }
-
-    /// Get taunt sound 2
-    pub fn get_taunt_sound2(&self) -> &str {
-        &self.taunt_sound2
-    }
-
-    /// Get taunt sound 3
-    pub fn get_taunt_sound3(&self) -> &str {
-        &self.taunt_sound3
-    }
-
-    /// Get win sound name
-    pub fn get_win_sound(&self) -> &str {
-        &self.win_sound
-    }
-
-    /// Get loss sound name
-    pub fn get_loss_sound(&self) -> &str {
-        &self.loss_sound
-    }
-
-    /// Get preview sound name
-    pub fn get_preview_sound(&self) -> &str {
-        &self.preview_sound
-    }
-
-    /// Get name sound
-    pub fn get_name_sound(&self) -> &str {
-        &self.name_sound
-    }
 }
 
 // ============================================================================
@@ -613,16 +475,6 @@ impl ChallengeGenerals {
     /// Get the array of general personas
     pub fn get_challenge_generals(&self) -> &[GeneralPersona] {
         &self.positions
-    }
-
-    /// Get a specific general by index
-    pub fn get_general(&self, index: usize) -> Option<&GeneralPersona> {
-        self.positions.get(index)
-    }
-
-    /// Get a mutable general by index
-    pub fn get_general_mut(&mut self, index: usize) -> Option<&mut GeneralPersona> {
-        self.positions.get_mut(index)
     }
 
     /// Find a general by campaign name (case-insensitive)

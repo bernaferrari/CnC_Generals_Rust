@@ -150,7 +150,7 @@ mod economy;
 mod power;
 mod radar;
 pub use economy::*;
-pub use power::{OwnedPowerBrownout, PowerBrownoutServices, PowerObjectOwner};
+pub use power::PowerBrownoutServices;
 pub use radar::RadarEdgeServices;
 mod production;
 pub use production::*;
@@ -166,8 +166,6 @@ pub mod science_management;
 pub mod science_ui;
 
 // Re-export UI types for convenience (was at the bottom of player.rs).
-pub use science_ui::{
-    LevelUpNotification, PurchasableScienceInfo, RankProgressInfo, ScienceTreeUIData,
-};
+pub use science_ui::RankProgressInfo;
 
 mod object_counts;

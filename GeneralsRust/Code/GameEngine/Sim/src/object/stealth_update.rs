@@ -63,7 +63,6 @@ impl StealthUpdateRuntime {
     }
 }
 
-
 /// C++ PartitionManager.cpp:5469–5535. Resolve the exceptional facts only for
 /// the branch that reads them. A disguiser without a proven apparent player
 /// does not count as hidden for enemy acquisition.

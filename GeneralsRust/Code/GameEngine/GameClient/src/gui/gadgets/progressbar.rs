@@ -182,13 +182,6 @@ impl ProgressBar {
         self
     }
 
-    /// Set colors
-    pub fn with_colors(mut self, fill: Color, background: Color) -> Self {
-        self.config.fill_color = fill;
-        self.config.background_color = background;
-        self
-    }
-
     pub fn set_fill_color(&mut self, color: Color) {
         self.config.fill_color = color;
     }

@@ -48,7 +48,6 @@ pub fn park_live_game_client() -> crate::core::game_client::GameClient {
     client
 }
 
-
 #[cfg(test)]
 mod ambient_host {
     use game_engine::common::common_services::{self, CommonServices};

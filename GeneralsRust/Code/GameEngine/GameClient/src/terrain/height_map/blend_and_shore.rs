@@ -235,10 +235,6 @@ impl HeightMap {
         self.blended_tiles = tiles;
     }
 
-    pub fn assign_extra_blended_tiles(&mut self, tiles: Vec<BlendTileInfo>) {
-        self.extra_blended_tiles = tiles;
-    }
-
     /// C++ `WorldHeightMap::getExtraAlphaUVData`.
     /// Returns `Some` when the extra-blend ndx is non-zero. Missing blend-tile
     /// records still produce unit UVs so the GPU second pass can emit geometry.

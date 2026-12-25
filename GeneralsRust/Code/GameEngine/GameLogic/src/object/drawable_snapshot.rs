@@ -5,7 +5,6 @@
 
 use super::*;
 
-
 impl Drawable {
     /// Object restoration already borrows its owner; do not discover and lock
     /// that owner again through the bound weak reference.

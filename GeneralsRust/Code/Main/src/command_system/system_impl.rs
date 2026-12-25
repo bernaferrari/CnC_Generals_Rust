@@ -36,20 +36,6 @@ impl CommandSystem {
         settings.auto_attack
     }
 
-    /// Toggle whether moves should preserve formation and return the new value.
-    pub fn toggle_formation_move(&mut self, player_id: u32) -> bool {
-        let settings = self.player_settings_mut(player_id);
-        settings.formation_move = !settings.formation_move;
-        settings.formation_move
-    }
-
-    /// Toggle whether selection should attempt smart grouping and return the new value.
-    pub fn toggle_smart_select(&mut self, player_id: u32) -> bool {
-        let settings = self.player_settings_mut(player_id);
-        settings.smart_select = !settings.smart_select;
-        settings.smart_select
-    }
-
     /// Select units matching predicate for the player and queue the selection command.
     pub fn select_units_by_predicate<F>(
         &mut self,
@@ -1483,10 +1469,6 @@ impl CommandSystem {
         self.command_queue.clear();
     }
 
-    /// Get command history
-    pub fn get_command_history(&self) -> &[GameCommand] {
-        &self.command_history
-    }
 }
 
 fn selected_unit_template_names(

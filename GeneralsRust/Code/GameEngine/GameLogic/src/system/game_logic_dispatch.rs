@@ -618,23 +618,6 @@ impl GameLogicDispatch {
         Ok(())
     }
 
-    /// Cancel all commands queued for a player
-    ///
-    /// ## C++ Reference: GameLogicDispatch::cancelPlayerCommands()
-    pub fn cancel_player_commands(&mut self, player_id: Int) -> Result<(), AsciiString> {
-        let count_before = self.queue.len();
-        self.queue
-            .retain(|queued| queued.command.player_index != player_id);
-        let count_after = self.queue.len();
-
-        debug!(
-            "Cancelled {} commands for player {}",
-            count_before - count_after,
-            player_id
-        );
-        Ok(())
-    }
-
     /// Get command statistics for a player
     pub fn get_player_stats(&self, player_id: Int) -> Option<&PlayerCommandStats> {
         if player_id >= 0 && (player_id as usize) < self.player_stats.len() {
@@ -654,67 +637,4 @@ impl GameLogicDispatch {
         self.queue.len()
     }
 
-    /// Queue a network command for execution at the correct frame
-    ///
-    /// ## C++ Reference
-    ///
-    /// Matches GameLogic.cpp network command queuing
-    ///
-    /// ## Implementation Details
-    ///
-    /// This method validates frame synchronization before queuing:
-    /// 1. Check execution_frame is valid (not in past)
-    /// 2. Check execution_frame is not too far in future (< MAX_FRAMES_AHEAD)
-    /// 3. Queue command with Network priority
-    ///
-    /// ## Arguments
-    ///
-    /// * `command` - Network command to queue
-    /// * `execution_frame` - Frame at which to execute
-    ///
-    /// ## Returns
-    ///
-    /// Returns `Ok(())` on success, `Err(AsciiString)` on failure
-    pub fn queue_network_command(
-        &mut self,
-        mut command: Command,
-        execution_frame: UnsignedInt,
-    ) -> Result<(), AsciiString> {
-        // Validate execution frame is not in the past
-        if execution_frame < self.current_frame {
-            warn!(
-                "Network command execution frame {} is in past (current: {})",
-                execution_frame, self.current_frame
-            );
-            return Err(AsciiString::from("Execution frame is in the past"));
-        }
-
-        // Validate execution frame is not too far in the future
-        // Matches C++ MAX_FRAMES_AHEAD = 300
-        const MAX_FRAMES_AHEAD: UnsignedInt = 300;
-        if execution_frame > self.current_frame + MAX_FRAMES_AHEAD {
-            warn!(
-                "Network command execution frame {} is too far in future (current: {}, max: {})",
-                execution_frame,
-                self.current_frame,
-                self.current_frame + MAX_FRAMES_AHEAD
-            );
-            return Err(AsciiString::from(
-                "Execution frame exceeds maximum lookahead",
-            ));
-        }
-
-        // Set the execution frame
-        command.set_execution_frame(execution_frame);
-
-        // Queue with high priority (network commands are critical for sync)
-        let queued = QueuedCommand::new(command, CommandPriority::High);
-        self.queue.push_back(queued);
-
-        trace!(
-            "Queued network command for frame {} (current: {})",
-            execution_frame, self.current_frame
-        );
-        Ok(())
-    }
 }

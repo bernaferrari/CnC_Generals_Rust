@@ -30,27 +30,6 @@ pub enum WeatherType {
     Sandstorm,
 }
 
-/// Weather intensity levels
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub enum WeatherIntensity {
-    Light,  // 0.0 - 0.33
-    Medium, // 0.34 - 0.66
-    Heavy,  // 0.67 - 1.0
-}
-
-impl WeatherIntensity {
-    pub fn from_value(intensity: f32) -> Self {
-        let clamped = intensity.clamp(0.0, 1.0);
-        if clamped < 0.34 {
-            WeatherIntensity::Light
-        } else if clamped < 0.67 {
-            WeatherIntensity::Medium
-        } else {
-            WeatherIntensity::Heavy
-        }
-    }
-}
-
 /// Weather system settings
 #[derive(Debug, Clone)]
 pub struct WeatherSettings {
@@ -665,38 +644,6 @@ impl WeatherSystem {
             }
             _ => {}
         }
-    }
-
-    /// Get total active particles across all weather systems
-    pub fn total_particle_count(&self) -> usize {
-        let mut count = 0;
-        if let Some(rain) = &self.rain_system {
-            count += rain.particle_count();
-        }
-        if let Some(snow) = &self.snow_system {
-            count += snow.particle_count();
-        }
-        if let Some(dust) = &self.dust_system {
-            count += dust.particle_count();
-        }
-        count
-    }
-
-    /// Get all active weather particles for rendering
-    pub fn get_all_particles(&self) -> Vec<WeatherParticle> {
-        let mut particles = Vec::new();
-
-        if let Some(rain) = &self.rain_system {
-            particles.extend(rain.particles().iter().cloned());
-        }
-        if let Some(snow) = &self.snow_system {
-            particles.extend(snow.particles().iter().cloned());
-        }
-        if let Some(dust) = &self.dust_system {
-            particles.extend(dust.particles().iter().cloned());
-        }
-
-        particles
     }
 
     pub fn set_enabled(&mut self, enabled: bool) {

@@ -105,31 +105,12 @@ impl Player {
         )
     }
 
-    /// Get tunnel system for this player (GLA faction tunnels)
-    /// Returns reference to the tunnel network for this player
-    pub fn get_tunnel_system(&self) -> Option<&TunnelTracker> {
-        self.tunnel_tracker.as_ref()
-    }
-
-    /// Get mutable reference to tunnel system for this player
-    pub fn get_tunnel_system_mut(&mut self) -> Option<&mut TunnelTracker> {
-        self.tunnel_tracker.as_mut()
-    }
-
     pub fn get_resource_manager(&self) -> Option<&ResourceGatheringManager> {
         self.resource_manager.as_ref()
     }
 
     pub fn get_resource_manager_mut(&mut self) -> Option<&mut ResourceGatheringManager> {
         self.resource_manager.as_mut()
-    }
-
-    /// Initialize tunnel tracker for this player
-    /// Should be called when a player builds their first tunnel entrance
-    pub fn init_tunnel_tracker(&mut self) {
-        if self.tunnel_tracker.is_none() {
-            self.tunnel_tracker = Some(TunnelTracker::new());
-        }
     }
 
     /// Change battle plan count for this player
@@ -141,18 +122,6 @@ impl Player {
         bonus: &BattlePlanBonuses,
     ) {
         self.change_battle_plan_internal(plan_type, delta, bonus, None);
-    }
-
-    /// A module deletion can update its army while Object already lends its
-    /// owner mutably. Use that borrow for the matching ID in the same walk.
-    pub(crate) fn change_battle_plan_with_owner(
-        &mut self,
-        plan_type: BattlePlanType,
-        delta: Int,
-        bonus: &BattlePlanBonuses,
-        owner: &mut Object,
-    ) {
-        self.change_battle_plan_internal(plan_type, delta, bonus, Some(owner));
     }
 
     fn change_battle_plan_internal(
@@ -197,15 +166,6 @@ impl Player {
         } else if remove_bonus {
             let inverted = bonus.inverted_for_removal();
             self.apply_battle_plan_bonuses_for_player_objects_internal(&inverted, owner);
-        }
-    }
-
-    /// Get battle plan count
-    pub fn get_battle_plan_count(&self, plan_type: BattlePlanType) -> Int {
-        match plan_type {
-            BattlePlanType::Bombard => self.bombard_battle_plans,
-            BattlePlanType::HoldTheLine => self.hold_the_line_battle_plans,
-            BattlePlanType::SearchAndDestroy => self.search_and_destroy_battle_plans,
         }
     }
 

@@ -588,7 +588,6 @@ impl PathfindingSystem {
         (points, layers)
     }
 
-
     /// Ensure `self.bridge_jumps_cache` matches the current bridge layout.
     /// Returns `false` when there are no bridge layers (skipping `RefCell` access).
     fn refresh_bridge_jumps_cache(&self) -> bool {
@@ -1511,11 +1510,6 @@ impl PathfindingSystem {
         // C++ classifyObjectFootprint marks zones dirty; processPathfindQueue
         // recalculates them (rubble keeps its old zone until then).
         self.mark_zones_dirty();
-    }
-
-    pub fn block_structure_at_world(&mut self, pos: Vec3, radius_cells: i32) {
-        let center = self.grid.world_to_grid(pos);
-        self.grid.block_structure_footprint(center, radius_cells);
     }
 
     pub fn is_attack_view_blocked(

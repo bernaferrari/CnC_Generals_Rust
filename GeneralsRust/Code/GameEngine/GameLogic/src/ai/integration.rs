@@ -68,22 +68,6 @@ impl AIPlayer {
         self.team_seconds = delay.max(0.0);
     }
 
-    pub fn get_build_delay(&self) -> u32 {
-        self.build_delay
-    }
-
-    pub fn get_team_delay(&self) -> u32 {
-        self.team_delay
-    }
-
-    pub fn set_build_delay_frames(&mut self, frames: u32) {
-        self.build_delay = frames;
-    }
-
-    pub fn set_team_delay_frames(&mut self, frames: u32) {
-        self.team_delay = frames;
-    }
-
     pub fn get_base_center(&self) -> Option<Coord3D> {
         None
     }
@@ -129,14 +113,6 @@ impl AIPlayer {
     }
 
     pub fn build_upgrade(&mut self, _upgrade_name: &str) -> Result<(), AiError> {
-        Ok(())
-    }
-
-    pub fn build_specific_building_near_location(
-        &mut self,
-        _building_name: &str,
-        _location: Coord3D,
-    ) -> Result<(), AiError> {
         Ok(())
     }
 
@@ -312,14 +288,6 @@ impl AISkirmishPlayer {
         Ok(())
     }
 
-    pub fn build_specific_building_near_location(
-        &mut self,
-        _building_name: &str,
-        _location: Coord3D,
-    ) -> Result<(), AiError> {
-        Ok(())
-    }
-
     pub fn build_specific_building_nearest_team(
         &mut self,
         _thing_name: &str,
@@ -405,28 +373,6 @@ fn dual_world_registry_unavailable() -> bool {
 pub enum IntegratedAiPlayer {
     Standard(AIPlayer),
     Skirmish(AISkirmishPlayer),
-}
-
-/// Register an obstacle through the receiving world's AI runtime. Unlike the
-/// compatibility manager method below, this never resolves `the_ai()` or an
-/// active EngineStores scope.
-pub(crate) fn notify_object_created_for_owner(
-    owner: &crate::system::engine_stores::EngineStores,
-    object: &crate::object::Object,
-    is_obstacle: bool,
-) -> Result<(), AiError> {
-    // The receiving GameLogic has already admitted this exact object. Do not
-    // validate it by ID through the process-wide compatibility registry: a
-    // peer world may own another object with the same ID there.
-    if !is_obstacle {
-        return Ok(());
-    }
-
-    let ai = owner.ai().read().map_err(|_| AiError::NoPathfinder)?;
-    let pathfinder = ai.pathfinder().ok_or(AiError::NoPathfinder)?;
-    let mut pathfinder = pathfinder.write().map_err(|_| AiError::NoPathfinder)?;
-    pathfinder.create_wall_from_object(object);
-    Ok(())
 }
 
 impl IntegratedAiPlayer {
@@ -546,21 +492,6 @@ impl IntegratedAiPlayer {
         }
     }
 
-    pub fn build_specific_building_near_location(
-        &mut self,
-        building_name: &str,
-        location: Coord3D,
-    ) -> Result<(), AiError> {
-        match self {
-            IntegratedAiPlayer::Standard(player) => {
-                player.build_specific_building_near_location(building_name, location)
-            }
-            IntegratedAiPlayer::Skirmish(player) => {
-                player.build_specific_building_near_location(building_name, location)
-            }
-        }
-    }
-
     pub fn repair_structure(&mut self, structure_id: ObjectID) -> Result<(), AiError> {
         match self {
             IntegratedAiPlayer::Standard(player) => player.repair_structure(structure_id),
@@ -668,22 +599,6 @@ impl IntegratedAiPlayer {
         }
     }
 
-    /// C++ `AIPlayer::buildSpecificBuildingNearestTeam` by team instance name.
-    pub fn build_specific_building_nearest_team_by_name(
-        &mut self,
-        thing_name: &str,
-        team_name: &str,
-    ) -> Result<(), AiError> {
-        match self {
-            IntegratedAiPlayer::Standard(player) => {
-                player.build_specific_building_nearest_team(thing_name, team_name)
-            }
-            IntegratedAiPlayer::Skirmish(player) => {
-                player.build_specific_building_nearest_team(thing_name, team_name)
-            }
-        }
-    }
-
     pub fn calc_closest_construction_zone(&self, template_name: &str) -> Option<Coord3D> {
         match self {
             IntegratedAiPlayer::Standard(player) => player
@@ -697,23 +612,6 @@ impl IntegratedAiPlayer {
         }
     }
 
-    /// C++ `Player::calcClosestConstructionZoneLocation(template, &location)`.
-    pub fn calc_closest_construction_zone_at(
-        &self,
-        template_name: &str,
-        location: &Coord3D,
-    ) -> Option<Coord3D> {
-        match self {
-            IntegratedAiPlayer::Standard(player) => player
-                .calc_closest_construction_zone_location(template_name, location)
-                .ok()
-                .flatten(),
-            IntegratedAiPlayer::Skirmish(player) => player
-                .calc_closest_construction_zone_location(template_name, location)
-                .ok()
-                .flatten(),
-        }
-    }
 }
 
 /// Per-player AI controllers (C++ `Player::m_ai`) plus the Common
@@ -832,14 +730,6 @@ impl AiIntegrationManager {
         Some(f(ai_player))
     }
 
-    pub fn with_ai_player<F, R>(&self, player_id: u32, f: F) -> Option<R>
-    where
-        F: FnOnce(&IntegratedAiPlayer) -> R,
-    {
-        let ai_player = self.ai_players.get(&player_id)?;
-        Some(f(ai_player))
-    }
-
     /// Notify AI players about a new map load.
     pub fn new_map(&mut self) -> Result<(), AiError> {
         for ai_player in self.ai_players.values_mut() {
@@ -883,111 +773,7 @@ impl AiIntegrationManager {
         Ok(())
     }
 
-    /// Add object to pathfinding map as obstacle
-    pub fn add_pathfinding_obstacle(
-        &self,
-        object_id: ObjectID,
-        positions: &[Coord3D],
-        is_fence: bool,
-    ) -> Result<(), AiError> {
-        let ai_store = the_ai();
-        let Some(ai) = ai_store.read().ok() else {
-            return Err(AiError::NoPathfinder);
-        };
-        let Some(pathfinder) = ai.pathfinder() else {
-            return Err(AiError::NoPathfinder);
-        };
-        let pathfinder_lock = pathfinder.write();
-        if let Ok(mut pf) = pathfinder_lock {
-            pf.add_object_to_map(object_id, positions, is_fence);
-            Ok(())
-        } else {
-            Err(AiError::NoPathfinder)
-        }
-    }
-
-    /// Remove object from pathfinding map
-    pub fn remove_pathfinding_obstacle(
-        &self,
-        object_id: ObjectID,
-        positions: &[Coord3D],
-    ) -> Result<(), AiError> {
-        let ai_store = the_ai();
-        let Some(ai) = ai_store.read().ok() else {
-            return Err(AiError::NoPathfinder);
-        };
-        let Some(pathfinder) = ai.pathfinder() else {
-            return Err(AiError::NoPathfinder);
-        };
-        let pathfinder_lock = pathfinder.write();
-        if let Ok(mut pf) = pathfinder_lock {
-            pf.remove_object_from_map(object_id, positions);
-            Ok(())
-        } else {
-            Err(AiError::NoPathfinder)
-        }
-    }
-
-    /// Register a newly created obstacle with the pathfinder.
-    ///
-    /// Preserves the former adapter's admission check: an AI-controlled
-    /// object that is not in the shared object registry is rejected before
-    /// any pathfinder work (that check used to be a side effect of building
-    /// a per-object state machine nothing ever ran or read).
-    pub fn notify_object_created(
-        &mut self,
-        object_id: ObjectID,
-        position: Coord3D,
-        is_ai_controlled: bool,
-        is_obstacle: bool,
-    ) -> Result<(), AiError> {
-        if is_ai_controlled
-            && (dual_world_registry_unavailable()
-                || OBJECT_REGISTRY.get_object(object_id).is_none())
-        {
-            return Err(AiError::InvalidObject);
-        }
-
-        if is_obstacle {
-            let ai_store = the_ai();
-            if let Ok(ai_guard) = ai_store.read() {
-                if let Some(pathfinder) = ai_guard.pathfinder() {
-                    if let Ok(mut pf) = pathfinder.write() {
-                        if OBJECT_REGISTRY
-                            .with_object(object_id, |obj_guard| {
-                                pf.create_wall_from_object(obj_guard);
-                            })
-                            .is_some()
-                        {
-                            return Ok(());
-                        }
-                    }
-                }
-            }
-            let positions = vec![position];
-            self.add_pathfinding_obstacle(object_id, &positions, false)?;
-        }
-
-        Ok(())
-    }
-
     // Internal helper methods
-
-    /// Update all AI players in player-index order (C++ `PlayerList::update`
-    /// walks `m_players[0..count]`, each `Player::update` driving its `m_ai`).
-    fn update_ai_players(&mut self) -> Result<(), AiError> {
-        for (player_id, ai_player) in &mut self.ai_players {
-            if let Err(e) = ai_player.update() {
-                log::warn!("Failed to update AI player {}: {:?}", player_id, e);
-            }
-        }
-        Ok(())
-    }
-
-    /// Update AI players without running sensing/decision pipelines.
-    pub fn update_ai_players_only(&mut self) -> Result<(), AiError> {
-        self.update_ai_players()
-    }
 
     // Helper methods removed - functionality moved to public interface
 

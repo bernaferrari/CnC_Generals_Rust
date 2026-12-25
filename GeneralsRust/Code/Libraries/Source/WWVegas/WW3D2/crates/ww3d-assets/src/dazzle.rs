@@ -378,24 +378,6 @@ impl DazzleTypeClass {
         }
     }
 
-    /// Get primary dazzle texture (lazy load).
-    /// Matches C++ DazzleTypeClass::Get_Dazzle_Texture.
-    pub fn get_dazzle_texture(&mut self) -> Option<Arc<TextureBase>> {
-        if self.primary_texture.is_none() {
-            // Texture fill is host-driven via DazzleState::fetch_texture.
-        }
-        self.primary_texture.as_ref().map(Arc::clone)
-    }
-
-    /// Get secondary/halo texture (lazy load).
-    /// Matches C++ DazzleTypeClass::Get_Halo_Texture.
-    pub fn get_halo_texture(&mut self) -> Option<Arc<TextureBase>> {
-        if self.secondary_texture.is_none() {
-            // Texture fill is host-driven via DazzleState::fetch_texture.
-        }
-        self.secondary_texture.as_ref().map(Arc::clone)
-    }
-
     /// Calculate intensities based on view angle and distance.
     /// Matches C++ DazzleTypeClass::Calculate_Intensities exactly (lines 501-561).
     ///
@@ -874,15 +856,6 @@ impl DazzleLayerClass {
         }
     }
 
-    /// Get visible dazzle indices for a type.
-    pub fn get_visible(&self, type_id: usize) -> &[usize] {
-        if type_id < self.visible_lists.len() {
-            &self.visible_lists[type_id]
-        } else {
-            &[]
-        }
-    }
-
     /// Clear all visible lists.
     /// Matches C++ Clear_Visible_List (lines 1629-1645).
     pub fn clear_all(&mut self) {
@@ -973,23 +946,8 @@ impl DazzleState {
         self.visibility_handler.lock().clone()
     }
 
-    pub fn install_visibility_handler(&self, handler: Arc<dyn DazzleVisibilityHandler>) {
-        *self.visibility_handler.lock() = handler;
-    }
-
     pub fn texture_provider(&self) -> Arc<dyn DazzleTextureProvider> {
         self.texture_provider.lock().clone()
-    }
-
-    pub fn install_texture_provider(&self, provider: Arc<dyn DazzleTextureProvider>) {
-        *self.texture_provider.lock() = provider;
-    }
-
-    pub fn fetch_texture(&self, name: &str) -> Option<Arc<TextureBase>> {
-        if name.is_empty() {
-            return None;
-        }
-        self.texture_provider().get_texture(name)
     }
 
     pub fn register_dazzle_type(&self, name: String, config: DazzleInitClass) {
@@ -999,19 +957,8 @@ impl DazzleState {
             .insert(name.clone(), DazzleTypeClass::new(name, config));
     }
 
-    pub fn register_lensflare_type(&self, name: String, config: LensflareInitClass) {
-        self.types
-            .write()
-            .lensflare_types
-            .insert(name.clone(), LensflareTypeClass::new(name, config));
-    }
-
     pub fn get_dazzle_type(&self, name: &str) -> Option<DazzleTypeClass> {
         self.types.read().dazzle_types.get(name).cloned()
-    }
-
-    pub fn get_lensflare_type(&self, name: &str) -> Option<LensflareTypeClass> {
-        self.types.read().lensflare_types.get(name).cloned()
     }
 
     pub fn get_dazzle_type_names(&self) -> Vec<String> {
@@ -1033,11 +980,6 @@ impl DazzleState {
     }
 }
 
-/// Install a custom visibility handler.
-pub fn install_dazzle_visibility_handler(runtime: &DazzleState, handler: Arc<dyn DazzleVisibilityHandler>) {
-    runtime.install_visibility_handler(handler);
-}
-
 /// Dazzle texture provider interface (C++: WW3DAssetManager::Get_Texture).
 pub trait DazzleTextureProvider: Send + Sync {
     fn get_texture(&self, name: &str) -> Option<Arc<TextureBase>>;
@@ -1053,29 +995,13 @@ impl DazzleTextureProvider for DefaultDazzleTextureProvider {
     }
 }
 
-/// Install a custom texture provider for dazzle/lensflare assets.
-pub fn install_dazzle_texture_provider(runtime: &DazzleState, provider: Arc<dyn DazzleTextureProvider>) {
-    runtime.install_texture_provider(provider);
-}
-
-/// Initialize is a no-op; construct [`DazzleState::default`] on the host.
-pub fn init_dazzle_system() {}
-
 /// Register a dazzle type on an owned runtime.
 pub fn register_dazzle_type(runtime: &DazzleState, name: String, config: DazzleInitClass) {
     runtime.register_dazzle_type(name, config);
 }
 
-pub fn register_lensflare_type(runtime: &DazzleState, name: String, config: LensflareInitClass) {
-    runtime.register_lensflare_type(name, config);
-}
-
 pub fn get_dazzle_type(runtime: &DazzleState, name: &str) -> Option<DazzleTypeClass> {
     runtime.get_dazzle_type(name)
-}
-
-pub fn get_lensflare_type(runtime: &DazzleState, name: &str) -> Option<LensflareTypeClass> {
-    runtime.get_lensflare_type(name)
 }
 
 pub fn get_dazzle_type_names(runtime: &DazzleState) -> Vec<String> {
@@ -1113,7 +1039,6 @@ mod tests {
         assert!(a.get_dazzle_type("A").is_some());
         assert!(b.get_dazzle_type("A").is_none());
     }
-
 
     #[test]
     fn test_vector3_dot_product() {

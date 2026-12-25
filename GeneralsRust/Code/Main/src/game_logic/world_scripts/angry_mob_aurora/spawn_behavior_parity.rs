@@ -356,7 +356,6 @@ fn same_id_replacement_resets_only_receiving_world_combat_cadence() {
     assert_eq!(state.total_damage_applied, 7.0);
 }
 
-
 #[test]
 fn last_member_death_destroys_nexus() {
     // C++ SpawnBehavior::onSpawnDeath (SpawnBehavior.cpp:749-757).

@@ -53,19 +53,6 @@ impl BlendMode {
         }
     }
 
-    /// Create from shader settings
-    pub fn from_shader(shader: &ShaderClass) -> Self {
-        let src_blend = shader.get_src_blend_func();
-        let dst_blend = shader.get_dst_blend_func();
-        let enabled = !(matches!(src_blend, SrcBlendFuncType::One)
-            && matches!(dst_blend, DstBlendFuncType::Zero));
-
-        Self {
-            src_blend,
-            dst_blend,
-            enabled,
-        }
-    }
 }
 
 /// Depth state
@@ -84,13 +71,6 @@ impl DepthMode {
         }
     }
 
-    /// Create from shader settings
-    pub fn from_shader(shader: &ShaderClass) -> Self {
-        Self {
-            compare: shader.get_depth_compare(),
-            write_enabled: shader.get_depth_mask() == DepthMaskType::Enable,
-        }
-    }
 }
 
 /// Culling state
@@ -109,13 +89,6 @@ impl CullMode {
         }
     }
 
-    /// Create from shader settings
-    pub fn from_shader(shader: &ShaderClass) -> Self {
-        Self {
-            enabled: shader.get_cull_mode() == CullModeType::Enable,
-            cull_backface: true, // WW3D always culls backfaces when enabled
-        }
-    }
 }
 
 /// Alpha test state
@@ -134,28 +107,12 @@ impl AlphaTest {
         }
     }
 
-    /// Create from shader settings
-    pub fn from_shader(shader: &ShaderClass) -> Self {
-        Self {
-            enabled: shader.get_alpha_test() == AlphaTestType::Enable,
-            reference: 0.5, // Standard reference value
-        }
-    }
 }
 
 /// Fog state
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct FogMode {
     pub enabled: bool,
-}
-
-impl FogMode {
-    /// Create from shader settings
-    pub fn from_shader(shader: &ShaderClass) -> Self {
-        Self {
-            enabled: shader.get_fog_func() == FogFuncType::Enable,
-        }
-    }
 }
 
 /// Complete render state
@@ -243,46 +200,6 @@ impl RenderState {
         }
     }
 
-    /// Clear texture for a specific stage
-    pub fn clear_texture(&mut self, stage: usize) -> bool {
-        if stage >= self.current_textures.len() {
-            return false;
-        }
-
-        if self.current_textures[stage].is_some() {
-            self.current_textures[stage] = None;
-            self.texture_changes += 1;
-            self.total_state_changes += 1;
-            true
-        } else {
-            false
-        }
-    }
-
-    /// Set blend mode (only applies if different)
-    pub fn set_blend_mode(&mut self, blend_mode: BlendMode) -> bool {
-        if self.current_blend_mode != Some(blend_mode) {
-            self.current_blend_mode = Some(blend_mode);
-            self.blend_changes += 1;
-            self.total_state_changes += 1;
-            true
-        } else {
-            false
-        }
-    }
-
-    /// Set depth mode (only applies if different)
-    pub fn set_depth_mode(&mut self, depth_mode: DepthMode) -> bool {
-        if self.current_depth_mode != Some(depth_mode) {
-            self.current_depth_mode = Some(depth_mode);
-            self.depth_changes += 1;
-            self.total_state_changes += 1;
-            true
-        } else {
-            false
-        }
-    }
-
     /// Set cull mode (only applies if different)
     pub fn set_cull_mode(&mut self, cull_mode: CullMode) -> bool {
         if self.current_cull_mode != Some(cull_mode) {
@@ -313,57 +230,6 @@ impl RenderState {
         } else {
             false
         }
-    }
-
-    /// Set fog mode (only applies if different)
-    pub fn set_fog_mode(&mut self, fog_mode: FogMode) -> bool {
-        if self.current_fog_mode != Some(fog_mode) {
-            self.current_fog_mode = Some(fog_mode);
-            self.total_state_changes += 1;
-            true
-        } else {
-            false
-        }
-    }
-
-    /// Apply complete shader state (convenience method)
-    ///
-    /// This examines the shader and applies all relevant state changes.
-    /// Returns the number of state changes made.
-    pub fn apply_shader_state(&mut self, shader: &ShaderClass) -> usize {
-        let mut changes = 0;
-
-        let shader_handle = ShaderHandle(shader.get_bits());
-        if self.set_shader(shader_handle) {
-            changes += 1;
-        }
-
-        let blend_mode = BlendMode::from_shader(shader);
-        if self.set_blend_mode(blend_mode) {
-            changes += 1;
-        }
-
-        let depth_mode = DepthMode::from_shader(shader);
-        if self.set_depth_mode(depth_mode) {
-            changes += 1;
-        }
-
-        let cull_mode = CullMode::from_shader(shader);
-        if self.set_cull_mode(cull_mode) {
-            changes += 1;
-        }
-
-        let alpha_test = AlphaTest::from_shader(shader);
-        if self.set_alpha_test(alpha_test) {
-            changes += 1;
-        }
-
-        let fog_mode = FogMode::from_shader(shader);
-        if self.set_fog_mode(fog_mode) {
-            changes += 1;
-        }
-
-        changes
     }
 
     /// Invalidate all state (forces reapplication next time)
@@ -402,78 +268,6 @@ impl RenderState {
 }
 
 impl Default for RenderState {
-    fn default() -> Self {
-        Self::new()
-    }
-}
-
-/// Render state manager with batching support
-///
-/// This manager groups objects by state to minimize state changes.
-/// It sorts objects by their render state hash before rendering.
-pub struct RenderStateBatcher {
-    state: RenderState,
-    batches: Vec<StateBatch>,
-}
-
-/// A batch of objects with the same render state
-struct StateBatch {
-    shader_bits: u32,
-    texture_handles: Vec<TextureHandle>,
-    object_count: usize,
-}
-
-impl RenderStateBatcher {
-    /// Create a new render state batcher
-    pub fn new() -> Self {
-        Self {
-            state: RenderState::new(),
-            batches: Vec::new(),
-        }
-    }
-
-    /// Get the current render state
-    pub fn state(&self) -> &RenderState {
-        &self.state
-    }
-
-    /// Get mutable render state
-    pub fn state_mut(&mut self) -> &mut RenderState {
-        &mut self.state
-    }
-
-    /// Begin a new frame (clears batches, keeps state cache)
-    pub fn begin_frame(&mut self) {
-        self.batches.clear();
-        self.state.reset_stats();
-    }
-
-    /// Sort and batch objects by render state
-    ///
-    /// In a full implementation, this would:
-    /// 1. Collect all objects to render
-    /// 2. Sort by render state hash
-    /// 3. Group into batches with same state
-    /// 4. Render batches in order
-    pub fn batch_and_render(&mut self) {
-        // Sort batches by shader bits to minimize state changes
-        self.batches.sort_by_key(|b| b.shader_bits);
-
-        // Render each batch
-        for batch in &self.batches {
-            // Apply state for this batch
-            // (In actual implementation, would render objects here)
-            println!("Rendering batch with {} objects", batch.object_count);
-        }
-    }
-
-    /// Get state change statistics
-    pub fn stats(&self) -> String {
-        self.state.stats_string()
-    }
-}
-
-impl Default for RenderStateBatcher {
     fn default() -> Self {
         Self::new()
     }

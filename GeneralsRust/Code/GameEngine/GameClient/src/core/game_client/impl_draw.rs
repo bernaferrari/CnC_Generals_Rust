@@ -189,11 +189,6 @@ client_random: &mut self.client_random,
     ) -> &mut crate::gui::window_video_manager::WindowVideoManager {
         &mut self.window_videos.in_game
     }
-    pub fn control_bar_window_videos_mut(
-        &mut self,
-    ) -> &mut crate::gui::window_video_manager::WindowVideoManager {
-        &mut self.window_videos.control_bar
-    }
     pub fn play_radar_movie(&mut self, name: &str) -> bool {
         crate::gui::window_video_manager::play_radar_movie_for_owner(
             &self.window_manager_owner,

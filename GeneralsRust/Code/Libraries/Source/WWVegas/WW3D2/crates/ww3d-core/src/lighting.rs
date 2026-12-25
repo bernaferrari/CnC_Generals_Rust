@@ -227,10 +227,6 @@ impl Light {
         self.cast_shadows
     }
 
-    pub fn set_cast_shadows(&mut self, cast_shadows: bool) {
-        self.cast_shadows = cast_shadows;
-    }
-
     /// Calculate light contribution for a point
     pub fn calculate_contribution(&self, point: Vec3, normal: Vec3) -> Color {
         if !self.enabled {
@@ -335,10 +331,6 @@ impl LightEnvironment {
         self.lights.get(index)
     }
 
-    pub fn get_light_mut(&mut self, index: usize) -> Option<&mut Light> {
-        self.lights.get_mut(index)
-    }
-
     pub fn light_count(&self) -> usize {
         self.lights.len()
     }
@@ -378,71 +370,6 @@ impl LightEnvironment {
 impl Default for LightEnvironment {
     fn default() -> Self {
         Self::new()
-    }
-}
-
-/// Light render object for debug visualization
-#[derive(Debug, Clone)]
-pub struct LightRenderObject {
-    light: Light,
-    transform: Mat4,
-}
-
-impl LightRenderObject {
-    pub fn new(light: Light) -> Self {
-        Self {
-            light,
-            transform: Mat4::IDENTITY,
-        }
-    }
-
-    pub fn light(&self) -> &Light {
-        &self.light
-    }
-
-    pub fn light_mut(&mut self) -> &mut Light {
-        &mut self.light
-    }
-}
-
-impl RenderObject for LightRenderObject {
-    fn class_id(&self) -> RenderObjClassId {
-        RenderObjClassId::Light
-    }
-
-    fn name(&self) -> &str {
-        self.light.name()
-    }
-
-    fn set_name(&mut self, name: String) {
-        self.light.set_name(name);
-    }
-
-    fn clone_object(&self) -> Box<dyn RenderObject> {
-        Box::new(self.clone())
-    }
-
-    fn render(&mut self, _info: &RenderInfo) -> crate::errors::W3DResult<()> {
-        // Lights don't render themselves (unless debug visualization is enabled)
-        Ok(())
-    }
-
-    fn get_transform(&self) -> Mat4 {
-        self.transform
-    }
-
-    fn set_transform(&mut self, transform: Mat4) {
-        self.transform = transform;
-        // Update light position from transform
-        self.light.position = transform.transform_point3(Vec3::ZERO);
-    }
-
-    fn as_any(&self) -> &dyn Any {
-        self
-    }
-
-    fn as_any_mut(&mut self) -> &mut dyn Any {
-        self
     }
 }
 

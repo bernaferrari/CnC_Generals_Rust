@@ -32,10 +32,6 @@ impl PlayerMoney {
         self.amount >= cost
     }
 
-    pub fn get_income_rate(&self) -> Real {
-        self.income_rate
-    }
-
     /// Returns the currently available cash (non-negative) as an unsigned amount.
     pub fn count_money(&self) -> u32 {
         self.amount.max(0) as u32
@@ -93,17 +89,6 @@ impl<'a> PlayerMoneyMut<'a> {
         } else {
             let _ = self.withdraw(amount.unsigned_abs());
         }
-    }
-
-    pub fn subtract_money(&mut self, amount: Int) -> bool {
-        if amount <= 0 {
-            return true;
-        }
-        if self.player.money.amount < amount {
-            return false;
-        }
-        let _ = self.withdraw(amount as u32);
-        true
     }
 
     fn submit_sound(&self, deposit: bool) {
@@ -170,16 +155,6 @@ impl<'a> PlayerMoneyMut<'a> {
     /// C++ Money.cpp: zero return, submit sound, credit, then record income.
     pub fn deposit_with_sound(&mut self, amount: u32, play_sound: bool) -> Result<(), GameError> {
         self.deposit_with_submission(amount, play_sound, |money| money.submit_sound(true))
-    }
-
-    /// Supply the receiving session's synchronous sound admission; arithmetic
-    /// and academy accounting retain the same Money.cpp ordering.
-    pub(crate) fn deposit_with_admission(
-        &mut self,
-        amount: u32,
-        submit: impl FnOnce(&Self),
-    ) -> Result<(), GameError> {
-        self.deposit_with_submission(amount, true, submit)
     }
 
     fn deposit_with_submission(

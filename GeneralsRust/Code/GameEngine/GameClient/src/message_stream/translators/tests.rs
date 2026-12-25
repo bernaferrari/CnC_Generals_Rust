@@ -1432,7 +1432,6 @@ fn force_attack_object_without_receiving_world_fails_closed() {
     );
 }
 
-
 #[test]
 fn evaluate_context_action_checks_hijack_before_enter_and_attack() {
     crate::test_support::ensure_ambient_host();

@@ -689,28 +689,6 @@ pub enum ResidualPopupReplayAction {
     SetName = 4,
 }
 
-pub fn residual_popup_replay_last_action(
-    effects: &crate::gui::game_window::WindowEventEffects<'_>,
-) -> ResidualPopupReplayAction {
-    match effects.popup_replay().residual_action {
-        1 => ResidualPopupReplayAction::SelectSlot,
-        2 => ResidualPopupReplayAction::Save,
-        3 => ResidualPopupReplayAction::Back,
-        4 => ResidualPopupReplayAction::SetName,
-        _ => ResidualPopupReplayAction::None,
-    }
-}
-pub fn residual_popup_replay_selected_slot(
-    effects: &crate::gui::game_window::WindowEventEffects<'_>,
-) -> Option<i32> {
-    effects.popup_replay().residual_slot
-}
-pub fn residual_popup_replay_name(
-    effects: &crate::gui::game_window::WindowEventEffects<'_>,
-) -> String {
-    effects.popup_replay().residual_name.clone()
-}
-
 fn ensure_popup_replay_control_ids(state: &mut PopupReplayState) {
     if state.button_back == 0 {
         state.button_back = NameKeyGenerator::name_to_key("PopupReplay.wnd:ButtonBack") as i32;

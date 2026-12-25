@@ -213,33 +213,12 @@ impl BroadPhase {
         &self.collision_pairs
     }
 
-    /// Query objects near a specific AABB
-    pub fn query_near(&self, query_aabb: &AABox) -> Vec<usize> {
-        self.spatial_hash.query(query_aabb)
-    }
 }
 
 /// Narrow-phase collision detection
 pub struct NarrowPhase;
 
 impl NarrowPhase {
-    /// Perform exact collision tests on potential pairs
-    pub fn test_collision_pairs(
-        pairs: &[(usize, usize)],
-        get_aabb: impl Fn(usize) -> Option<AABox>,
-    ) -> Vec<(usize, usize)> {
-        let mut actual_collisions = Vec::new();
-
-        for &(id1, id2) in pairs {
-            if let (Some(aabb1), Some(aabb2)) = (get_aabb(id1), get_aabb(id2))
-                && Self::aabb_intersect(&aabb1, &aabb2)
-            {
-                actual_collisions.push((id1, id2));
-            }
-        }
-
-        actual_collisions
-    }
 
     /// AABB intersection test
     fn aabb_intersect(a: &AABox, b: &AABox) -> bool {

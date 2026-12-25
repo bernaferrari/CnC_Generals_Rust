@@ -206,10 +206,6 @@ impl Video {
         Ok(())
     }
 
-    pub fn get_internal_name(&self) -> &AsciiString {
-        &self.internal_name
-    }
-
     pub fn is_valid(&self) -> bool {
         !self.internal_name.is_empty() && !self.file_path.is_empty()
     }
@@ -220,14 +216,6 @@ impl Video {
         } else {
             4.0 / 3.0 // Default aspect ratio
         }
-    }
-
-    pub fn has_audio(&self) -> bool {
-        self.volume > 0.0
-    }
-
-    pub fn has_subtitles(&self) -> bool {
-        !self.subtitle_file.is_empty()
     }
 
     pub fn should_trigger_event(&self, event: &AsciiString) -> bool {
@@ -288,11 +276,6 @@ impl VideoPlayer {
     /// Find a video by name
     pub fn find_video(&self, name: &AsciiString) -> Option<&Video> {
         self.videos.get(name.as_str())
-    }
-
-    /// Find a mutable video by name
-    pub fn find_video_mut(&mut self, name: &AsciiString) -> Option<&mut Video> {
-        self.videos.get_mut(name.as_str())
     }
 
     /// Play a video
@@ -466,35 +449,6 @@ pub fn parse_bool(value: &str) -> Result<bool, String> {
 pub struct IniVideo;
 
 impl IniVideo {
-    /// Parse video definition - equivalent to INI::parseVideoDefinition
-    pub fn parse_video_definition(internal_name: AsciiString) -> VideoResult<()> {
-        // Validate name
-        if internal_name.is_empty() {
-            return Err(VideoError::InvalidName);
-        }
-
-        // Initialize video player if needed
-        initialize_video_player();
-
-        // Create video
-        let video = Video::new(internal_name.clone());
-
-        // Add to player
-        if let Some(mut player) = get_video_player() {
-            player.add_video(video);
-            println!("Parsing video definition for: {}", internal_name.as_str());
-        } else {
-            return Err(VideoError::PlayerError(
-                "Video player not initialized".to_string(),
-            ));
-        }
-
-        // In the original C++, this would call:
-        // ini->initFromINI(&video, TheVideoPlayer->getFieldParse());
-        // TheVideoPlayer->addVideo(&video);
-
-        Ok(())
-    }
 
     /// Parse a complete video block from INI data
     pub fn parse_video_block(
@@ -531,15 +485,6 @@ impl IniVideo {
 
         player.add_video(video);
         Ok(())
-    }
-
-    /// Find a video by name
-    pub fn find_video_by_name(name: &AsciiString) -> Option<Video> {
-        if let Some(player) = get_video_player() {
-            player.find_video(name).cloned()
-        } else {
-            None
-        }
     }
 
     /// Play a video

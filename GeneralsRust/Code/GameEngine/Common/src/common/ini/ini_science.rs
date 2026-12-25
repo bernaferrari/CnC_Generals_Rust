@@ -244,16 +244,6 @@ impl ScienceStore {
         Ok(science)
     }
 
-    /// Get all science names (for WorldBuilder only)
-    /// Matches C++ ScienceStore::friend_getScienceNames from Science.cpp lines 88-99
-    pub fn friend_get_science_names(&self) -> Vec<AsciiString> {
-        let mut names = Vec::new();
-        for (name, _) in &self.name_to_science {
-            names.push(name.clone());
-        }
-        names
-    }
-
     pub fn is_empty(&self) -> bool {
         self.sciences.is_empty()
     }

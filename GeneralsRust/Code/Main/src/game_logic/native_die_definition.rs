@@ -35,7 +35,6 @@ pub(crate) struct NativeHelicopterFlight {
     pub(crate) retired: bool,
 }
 
-
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub(crate) enum SlowDeathFlight {
     #[default]

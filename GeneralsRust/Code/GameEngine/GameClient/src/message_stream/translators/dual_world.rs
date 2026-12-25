@@ -259,7 +259,6 @@ where
     })
 }
 
-
 pub(super) fn selection_can_enter_target(
     local_player: Option<u32>,
     selection: &HashSet<ObjectID>,
@@ -306,7 +305,6 @@ pub(super) fn selection_can_enter_target(
     })
 }
 
-
 pub(super) fn selection_can_repair_target(
     local_player: Option<u32>,
     selection: &HashSet<ObjectID>,
@@ -351,7 +349,6 @@ pub(super) fn selection_can_repair_target(
         })
     })
 }
-
 
 pub(super) fn selection_can_get_repaired_target(
     local_player: Option<u32>,
@@ -486,7 +483,6 @@ pub(super) fn selection_can_pickup_crate_target(
     has_local_source.then(|| Coord3D::new(target.position[0], target.position[1], target.position[2]))
 }
 
-
 pub(super) fn selection_can_salvage_target(
     local_player: Option<u32>,
     selection: &HashSet<ObjectID>,
@@ -497,7 +493,6 @@ pub(super) fn selection_can_salvage_target(
     // receiving world, fail closed rather than consult active objects.
     None
 }
-
 
 pub(super) fn selection_can_resume_construction_target(
     local_player: Option<u32>,
@@ -535,7 +530,6 @@ pub(super) fn selection_can_resume_construction_target(
         })
     })
 }
-
 
 pub(super) fn selection_can_dock_at_target(
     local_player: Option<u32>,

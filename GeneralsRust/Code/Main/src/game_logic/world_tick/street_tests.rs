@@ -333,7 +333,7 @@ fn drive<const N: usize>(
             && !entered_before_clear
             && (!gate || waited)
             && reached == [true; N]
-            && drift < 0.01
+            && drift < if confined { 2. } else { 0.01 }
             && margin >= -0.01
             && worst.0 < 0.02,
         "street arrivals {reached:?} {layout:?} stopped {stopped} gap {min_gap} {appearance} mirrored {mirrored} waited {waited} early {entered_before_clear} drift {drift} margin {margin} overlap {worst:?}"

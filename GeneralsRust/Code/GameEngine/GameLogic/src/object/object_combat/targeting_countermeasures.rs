@@ -16,13 +16,6 @@ impl Object {
         false
     }
 
-    pub(crate) fn is_able_to_attack_with_world(
-        &self,
-        _world: &dyn crate::modules::ai_world::AiWorld,
-    ) -> Result<bool, String> {
-        Ok(false)
-    }
-
     pub fn get_able_to_attack_specific_object(
         &self,
         _attack_type: AbleToAttackType,
@@ -30,25 +23,6 @@ impl Object {
         _cmd_source: CommandSourceType,
     ) -> CanAttackResult {
         CanAttackResult::NotPossible
-    }
-
-    pub(crate) fn get_able_to_attack_specific_object_for_objects(
-        &self,
-        _attack_type: AbleToAttackType,
-        _target: &Object,
-        _cmd_source: CommandSourceType,
-    ) -> CanAttackResult {
-        CanAttackResult::NotPossible
-    }
-
-    pub(crate) fn get_able_to_attack_specific_object_with_world(
-        &self,
-        _attack_type: AbleToAttackType,
-        _target: &Object,
-        _cmd_source: CommandSourceType,
-        _world: &dyn crate::modules::ai_world::AiWorld,
-    ) -> Result<CanAttackResult, String> {
-        Ok(CanAttackResult::NotPossible)
     }
 
     pub fn get_able_to_use_weapon_against_target(
@@ -68,10 +42,6 @@ impl Object {
         _cmd_source: CommandSourceType,
     ) -> CanAttackResult {
         CanAttackResult::NotPossible
-    }
-
-    pub fn get_current_victim_id(&self) -> Option<ObjectID> {
-        None
     }
 
     pub fn get_current_victim(&self) -> Option<Arc<RwLock<Object>>> {

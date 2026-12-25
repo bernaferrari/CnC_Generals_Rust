@@ -1123,52 +1123,6 @@ fn compute_letterbox_viewport(
     }
 }
 
-/// Manages multiple concurrent video textures.
-pub struct VideoTextureManager {
-    videos: Vec<Arc<std::sync::Mutex<VideoTexture>>>,
-}
-
-impl VideoTextureManager {
-    /// Create a new video texture manager
-    pub fn new() -> Self {
-        Self { videos: Vec::new() }
-    }
-
-    /// Load a video and return a shared handle.
-    pub fn load_video(
-        &mut self,
-        path: PathBuf,
-        decoder: Box<dyn VideoDecoder>,
-        config: VideoConfig,
-    ) -> Arc<std::sync::Mutex<VideoTexture>> {
-        let video = Arc::new(std::sync::Mutex::new(VideoTexture::new(
-            path, decoder, config,
-        )));
-        self.videos.push(video.clone());
-        video
-    }
-
-    /// Update all active videos
-    pub fn update_all(&mut self, queue: &wgpu::Queue) {
-        for video in &self.videos {
-            if let Ok(mut video) = video.lock() {
-                let _ = video.update(queue);
-            }
-        }
-    }
-
-    /// Clear all managed videos
-    pub fn clear(&mut self) {
-        self.videos.clear();
-    }
-}
-
-impl Default for VideoTextureManager {
-    fn default() -> Self {
-        Self::new()
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;

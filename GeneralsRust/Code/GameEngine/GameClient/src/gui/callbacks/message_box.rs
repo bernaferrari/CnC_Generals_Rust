@@ -268,20 +268,11 @@ impl MessageBoxCallbacks {
         self.visible
     }
 
-    /// Get current message
-    pub fn get_message(&self) -> &str {
-        &self.message
-    }
-
     /// Get current title
     pub fn get_title(&self) -> &str {
         &self.title
     }
 
-    /// Get message box type
-    pub fn get_message_type(&self) -> &MessageBoxType {
-        &self.message_type
-    }
 }
 
 impl Default for MessageBoxCallbacks {
@@ -308,25 +299,6 @@ impl ExtendedMessageBoxCallbacks {
         }
     }
 
-    /// Handle extended message box system messages
-
-    /// Show extended message box with timeout and default button
-
-    /// Get timeout value
-    pub fn get_timeout(&self) -> Option<u32> {
-        self.timeout
-    }
-
-    /// Get default button
-    pub fn get_default_button(&self) -> Option<&MessageBoxButton> {
-        self.default_button.as_ref()
-    }
-
-    /// Get icon type
-    pub fn get_icon_type(&self) -> &str {
-        &self.icon_type
-    }
-
     /// Delegate methods to base implementation
 
     pub fn get_result(&self) -> Option<MessageBoxResult> {
@@ -337,17 +309,10 @@ impl ExtendedMessageBoxCallbacks {
         self.base.is_visible()
     }
 
-    pub fn get_message(&self) -> &str {
-        self.base.get_message()
-    }
-
     pub fn get_title(&self) -> &str {
         self.base.get_title()
     }
 
-    pub fn get_message_type(&self) -> &MessageBoxType {
-        self.base.get_message_type()
-    }
 }
 
 impl Default for ExtendedMessageBoxCallbacks {
@@ -368,37 +333,6 @@ impl QuitMessageBoxCallbacks {
             base: MessageBoxCallbacks::new(),
             force_quit: false,
         }
-    }
-
-    /// Handle quit message box system messages
-
-    /// Show quit confirmation dialog
-
-    /// Process quit result
-    pub fn process_quit_result(&mut self) -> Result<Option<bool>, Box<dyn std::error::Error>> {
-        match self.base.get_result() {
-            Some(MessageBoxResult::Yes) => {
-                info!("User confirmed quit");
-                Ok(Some(true))
-            }
-            Some(MessageBoxResult::No) => {
-                info!("User cancelled quit");
-                Ok(Some(false))
-            }
-            Some(_) => {
-                warn!("Unexpected result from quit dialog");
-                Ok(Some(false))
-            }
-            None => {
-                // No result yet
-                Ok(None)
-            }
-        }
-    }
-
-    /// Check if this is a force quit
-    pub fn is_force_quit(&self) -> bool {
-        self.force_quit
     }
 
     /// Delegate methods to base implementation
@@ -856,33 +790,6 @@ pub fn quit_message_box_yes_no(
     )
 }
 
-pub fn message_box_yes_no_cancel(
-    title: &str,
-    body: &str,
-    yes_callback: Option<MessageBoxFunc>,
-    no_callback: Option<MessageBoxFunc>,
-    cancel_callback: Option<MessageBoxFunc>,
-    receiving_manager: &mut crate::gui::window_manager::WindowManager,
-    effects: &mut crate::gui::game_window::WindowEventEffects<'_>,
-) -> Option<Rc<RefCell<GameWindow>>> {
-    gogo_message_box(
-        -1,
-        -1,
-        -1,
-        -1,
-        MSG_BOX_YES | MSG_BOX_NO | MSG_BOX_CANCEL,
-        title,
-        body,
-        yes_callback,
-        no_callback,
-        None,
-        cancel_callback,
-        false,
-        receiving_manager,
-        effects,
-    )
-}
-
 pub(crate) fn replay_no_selection_in(
     manager: &mut crate::gui::window_manager::WindowManager,
     effects: &mut crate::gui::game_window::WindowEventEffects<'_>,
@@ -1083,61 +990,6 @@ pub fn message_box_cancel(
     )
 }
 
-pub fn ex_message_box_yes_no(
-    title: &str,
-    body: &str,
-    user_data: Option<Box<dyn Any>>,
-    yes_callback: Option<ExtendedMessageBoxFunc>,
-    no_callback: Option<ExtendedMessageBoxFunc>,
-    receiving_manager: &mut crate::gui::window_manager::WindowManager,
-    effects: &mut crate::gui::game_window::WindowEventEffects<'_>,
-) -> Option<Rc<RefCell<GameWindow>>> {
-    gogo_ex_message_box(
-        -1,
-        -1,
-        -1,
-        -1,
-        MSG_BOX_YES | MSG_BOX_NO,
-        title,
-        body,
-        yes_callback,
-        no_callback,
-        None,
-        None,
-        user_data,
-        receiving_manager,
-        effects,
-    )
-}
-
-pub fn ex_message_box_yes_no_cancel(
-    title: &str,
-    body: &str,
-    user_data: Option<Box<dyn Any>>,
-    yes_callback: Option<ExtendedMessageBoxFunc>,
-    no_callback: Option<ExtendedMessageBoxFunc>,
-    cancel_callback: Option<ExtendedMessageBoxFunc>,
-    receiving_manager: &mut crate::gui::window_manager::WindowManager,
-    effects: &mut crate::gui::game_window::WindowEventEffects<'_>,
-) -> Option<Rc<RefCell<GameWindow>>> {
-    gogo_ex_message_box(
-        -1,
-        -1,
-        -1,
-        -1,
-        MSG_BOX_YES | MSG_BOX_NO | MSG_BOX_CANCEL,
-        title,
-        body,
-        yes_callback,
-        no_callback,
-        None,
-        cancel_callback,
-        user_data,
-        receiving_manager,
-        effects,
-    )
-}
-
 pub fn ex_message_box_ok_cancel(
     title: &str,
     body: &str,
@@ -1191,32 +1043,6 @@ pub fn ex_message_box_ok(
     )
 }
 
-pub fn ex_message_box_cancel(
-    title: &str,
-    body: &str,
-    user_data: Option<Box<dyn Any>>,
-    cancel_callback: Option<ExtendedMessageBoxFunc>,
-    receiving_manager: &mut crate::gui::window_manager::WindowManager,
-    effects: &mut crate::gui::game_window::WindowEventEffects<'_>,
-) -> Option<Rc<RefCell<GameWindow>>> {
-    gogo_ex_message_box(
-        -1,
-        -1,
-        -1,
-        -1,
-        MSG_BOX_CANCEL,
-        title,
-        body,
-        None,
-        None,
-        None,
-        cancel_callback,
-        user_data,
-        receiving_manager,
-        effects,
-    )
-}
-
 /// Combined message box system
 /// Plain callback metadata belonging to one receiving client.
 #[derive(Default)]
@@ -1236,9 +1062,6 @@ impl MessageBoxSystem {
     pub fn get_extended(&self) -> &ExtendedMessageBoxCallbacks {
         &self.extended
     }
-    pub fn get_quit(&self) -> &QuitMessageBoxCallbacks {
-        &self.quit
-    }
 }
 mod owner;
 pub(crate) use owner::PendingMessageBox;
@@ -1252,9 +1075,6 @@ pub use owner::{
 mod tests {
     use super::*;
 use crate::gui::game_window::WindowEventEffects;
-
-
-
 
     // Exercise the original construction algorithm with its receiving manager.
     // The removed System/global show wrappers held the callback writer while
@@ -1355,7 +1175,6 @@ use crate::gui::game_window::WindowEventEffects;
         );
     }
 
-
 }
 
 /// Last MessageBox action recorded on this system.
@@ -1379,16 +1198,6 @@ pub fn message_box_last_action(owner: &MessageBoxSystem) -> ResidualMessageBoxAc
 }
 pub fn message_box_is_visible(owner: &MessageBoxSystem) -> bool {
     owner.standard.visible
-}
-
-/// Bind MessageBox control name keys (no layout load).
-pub fn simulate_message_box_bind_controls() -> bool {
-    let button_ok = NameKeyGenerator::name_to_key("MessageBox.wnd:ButtonOk");
-    let button_yes = NameKeyGenerator::name_to_key("MessageBox.wnd:ButtonYes");
-    let button_no = NameKeyGenerator::name_to_key("MessageBox.wnd:ButtonNo");
-    let button_cancel = NameKeyGenerator::name_to_key("MessageBox.wnd:ButtonCancel");
-    let _ = (button_ok, button_yes, button_no, button_cancel);
-    true
 }
 
 fn apply_message_box_show(

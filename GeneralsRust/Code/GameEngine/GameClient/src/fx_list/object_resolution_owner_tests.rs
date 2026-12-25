@@ -274,7 +274,6 @@ fn receiving_world_resolves_live_objects_instead_of_foreign_active_world() {
     );
 }
 
-
 struct PositionalNugget(mpsc::Sender<()>);
 
 impl FXNugget for PositionalNugget {

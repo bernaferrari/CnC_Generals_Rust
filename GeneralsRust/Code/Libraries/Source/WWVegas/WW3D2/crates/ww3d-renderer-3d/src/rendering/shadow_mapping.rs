@@ -249,11 +249,6 @@ impl ShadowMapRenderer {
         self.config.size.as_u32()
     }
 
-    /// Set shadow texture ID
-    pub fn set_shadow_texture(&mut self, texture_id: u64) {
-        self.shadow_texture_id = Some(texture_id);
-    }
-
     /// Get shadow texture ID
     pub fn get_shadow_texture(&self) -> Option<u64> {
         self.shadow_texture_id

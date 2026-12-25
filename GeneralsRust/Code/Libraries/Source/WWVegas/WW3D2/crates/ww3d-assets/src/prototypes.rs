@@ -176,10 +176,6 @@ impl CollectionInstance {
         &self.members
     }
 
-    pub fn members_mut(&mut self) -> &mut [CollectionMember] {
-        &mut self.members
-    }
-
     pub fn member(&self, name: &str) -> Option<&CollectionMember> {
         self.members.iter().find(|member| member.name == name)
     }
@@ -385,10 +381,6 @@ impl HlodLodLevel {
         &self.models
     }
 
-    pub fn models_mut(&mut self) -> &mut [HlodModelInstance] {
-        &mut self.models
-    }
-
     pub fn is_visible(&self, screen_size: f32) -> bool {
         hlod_threshold_visible(self.max_screen_size, screen_size)
     }
@@ -434,10 +426,6 @@ impl HlodAggregateGroup {
         &self.models
     }
 
-    pub fn models_mut(&mut self) -> &mut [HlodModelInstance] {
-        &mut self.models
-    }
-
     pub fn is_visible(&self, screen_size: f32) -> bool {
         hlod_threshold_visible(self.max_screen_size, screen_size)
     }
@@ -450,18 +438,6 @@ impl fmt::Debug for HlodAggregateGroup {
             .field("model_count", &self.models.len())
             .finish()
     }
-}
-
-/// Immutable child state exposed to an exact renderer snapshot adapter.
-///
-/// The current asset instance has no animation or child-visibility mutator;
-/// callers must therefore only use this bind/current-pose view after proving
-/// that no dynamic child controls were requested for the source frame.
-#[derive(Debug, Clone, PartialEq)]
-pub struct HlodSubObjectState {
-    pub name: String,
-    pub visible: bool,
-    pub transform: Mat4,
 }
 
 pub struct HlodInstance {
@@ -556,15 +532,6 @@ impl HlodInstance {
         self.lods.get(self.current_lod_index())
     }
 
-    pub fn current_lod_mut(&mut self) -> Option<&mut HlodLodLevel> {
-        if self.lods.is_empty() {
-            None
-        } else {
-            let index = self.current_lod_index();
-            self.lods.get_mut(index)
-        }
-    }
-
     pub fn lods(&self) -> &[HlodLodLevel] {
         &self.lods
     }
@@ -583,48 +550,8 @@ impl HlodInstance {
         }
     }
 
-    pub fn visible_aggregates<'a>(
-        &'a self,
-        screen_size: f32,
-    ) -> impl Iterator<Item = &'a HlodAggregateGroup> + 'a {
-        self.aggregates
-            .iter()
-            .filter(move |group| group.is_visible(screen_size))
-    }
-
     pub fn transform(&self) -> &Mat4 {
         &self.transform
-    }
-
-    /// Return the selected-LOD children followed by additional models in the
-    /// same order used by `render`.  Missing or malformed child instances
-    /// reject the view instead of synthesizing static/default state.
-    pub fn bind_pose_sub_object_states(&self) -> Option<Vec<HlodSubObjectState>> {
-        let lod = self.current_lod()?;
-        let total = lod.models.len()
-            + self
-                .aggregates
-                .iter()
-                .map(|aggregate| aggregate.models.len())
-                .sum::<usize>();
-        let mut states = Vec::with_capacity(total);
-        for model in lod.models.iter().chain(
-            self.aggregates
-                .iter()
-                .flat_map(|aggregate| aggregate.models.iter()),
-        ) {
-            let object = model.object.as_deref()?;
-            let transform = *object.get_transform();
-            if model.name.trim().is_empty() || !transform.is_finite() {
-                return None;
-            }
-            states.push(HlodSubObjectState {
-                name: model.name.clone(),
-                visible: true,
-                transform,
-            });
-        }
-        Some(states)
     }
 
     fn propagate_transform(&mut self) {
@@ -1407,9 +1334,6 @@ impl AnimationChannelData {
         }
     }
 
-    pub fn component_count(&self) -> usize {
-        self.frame_count() * self.vector_len as usize
-    }
 }
 
 /// Animation prototype containing animation data
@@ -1523,182 +1447,6 @@ impl RenderObj for HModelInstance {
 
     fn set_transform(&mut self, transform: Mat4) {
         self.transform = transform;
-    }
-
-    fn get_transform(&self) -> &Mat4 {
-        &self.transform
-    }
-    fn as_any(&self) -> &dyn Any {
-        self
-    }
-
-    fn as_any_mut(&mut self) -> &mut dyn Any {
-        self
-    }
-
-    fn clone_box(&self) -> Box<dyn RenderObj> {
-        Box::new(Self {
-            name: self.name.clone(),
-            transform: self.transform,
-            sub_objects: self.sub_objects.iter().map(|obj| obj.clone_box()).collect(),
-        })
-    }
-}
-
-/// Material prototype containing material definitions
-#[derive(Debug)]
-pub struct MaterialPrototype {
-    pub name: String,
-    pub vertex_materials: Vec<W3dVertexMaterialStruct>,
-    pub shaders: Vec<W3dShaderStruct>,
-}
-
-impl MaterialPrototype {
-    pub fn new(name: String) -> Self {
-        Self {
-            name,
-            vertex_materials: Vec::new(),
-            shaders: Vec::new(),
-        }
-    }
-}
-
-impl Prototype for MaterialPrototype {
-    fn create_instance(&self, _assets: &AssetManager) -> Option<Box<dyn RenderObj>> {
-        // Materials don't create render objects directly
-        None
-    }
-
-    fn name(&self) -> &str {
-        &self.name
-    }
-
-    fn as_any(&self) -> &dyn Any {
-        self
-    }
-}
-
-/// Texture prototype containing texture data
-#[derive(Debug)]
-pub struct TexturePrototype {
-    pub name: String,
-    pub texture_info: W3dTextureInfoStruct,
-    pub texture_data: Vec<u8>,
-}
-
-impl TexturePrototype {
-    pub fn new(name: String) -> Self {
-        Self {
-            name,
-            texture_info: W3dTextureInfoStruct {
-                attributes: 0,
-                animation_type: 0,
-                frame_count: 1,
-                frame_rate: 30.0,
-            },
-            texture_data: Vec::new(),
-        }
-    }
-}
-
-impl Prototype for TexturePrototype {
-    fn create_instance(&self, _assets: &AssetManager) -> Option<Box<dyn RenderObj>> {
-        // Textures don't create render objects directly
-        None
-    }
-
-    fn name(&self) -> &str {
-        &self.name
-    }
-
-    fn as_any(&self) -> &dyn Any {
-        self
-    }
-}
-
-/// Composite prototype for complex objects with multiple components
-#[derive(Debug)]
-pub struct CompositePrototype {
-    pub name: String,
-    pub sub_objects: Vec<String>, // Names of sub-prototypes
-}
-
-impl CompositePrototype {
-    pub fn new(name: String) -> Self {
-        Self {
-            name,
-            sub_objects: Vec::new(),
-        }
-    }
-
-    pub fn add_sub_object(&mut self, sub_object_name: String) {
-        self.sub_objects.push(sub_object_name);
-    }
-}
-
-impl Prototype for CompositePrototype {
-    fn create_instance(&self, assets: &AssetManager) -> Option<Box<dyn RenderObj>> {
-        Some(Box::new(CompositeInstance::new(self, assets)))
-    }
-
-    fn name(&self) -> &str {
-        &self.name
-    }
-
-    fn as_any(&self) -> &dyn Any {
-        self
-    }
-}
-
-/// Composite instance managing multiple sub-objects
-#[derive(Debug)]
-pub struct CompositeInstance {
-    name: String,
-    transform: Mat4,
-    sub_objects: Vec<Box<dyn RenderObj>>,
-}
-
-impl CompositeInstance {
-    pub fn new(prototype: &CompositePrototype, assets: &AssetManager) -> Self {
-        let mut instance = Self {
-            name: prototype.name.clone(),
-            transform: Mat4::IDENTITY,
-            sub_objects: Vec::new(),
-        };
-
-        for name in &prototype.sub_objects {
-            if let Some(obj) = assets.create_render_obj(name) {
-                instance.sub_objects.push(obj);
-            }
-        }
-
-        instance
-    }
-
-    pub fn add_sub_object(&mut self, obj: Box<dyn RenderObj>) {
-        self.sub_objects.push(obj);
-    }
-}
-
-impl RenderObj for CompositeInstance {
-    fn render(&self) {
-        println!("Rendering composite: {}", self.name);
-        for obj in &self.sub_objects {
-            obj.render();
-        }
-    }
-
-    fn get_name(&self) -> &str {
-        &self.name
-    }
-
-    fn set_transform(&mut self, transform: Mat4) {
-        self.transform = transform;
-        // Update all sub-objects with the relative transform
-        for obj in &mut self.sub_objects {
-            // Note: In a real implementation, you'd need to handle relative transforms
-            obj.set_transform(transform);
-        }
     }
 
     fn get_transform(&self) -> &Mat4 {

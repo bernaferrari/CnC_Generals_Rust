@@ -508,38 +508,6 @@ fn parse_morph_channel_chunk<R: Read + Seek>(
     })
 }
 
-/// Parse an HModel chunk (Hierarchical Model)
-/// Reference: w3d_file.cpp HModel loading
-pub fn load_w3d_hmodel_from_file(path: &str) -> Result<W3DHModelData, W3DAnimationError> {
-    let mut file = std::fs::File::open(path)?;
-    load_w3d_hmodel(&mut file)
-}
-
-/// Load HModel from reader
-pub fn load_w3d_hmodel<R: Read + Seek>(reader: &mut R) -> Result<W3DHModelData, W3DAnimationError> {
-    let file_len = reader.seek(SeekFrom::End(0))?;
-    reader.seek(SeekFrom::Start(0))?;
-
-    while reader.stream_position()? + 8 <= file_len {
-        let header: W3dChunkHeader = BinReaderExt::read_le(reader)?;
-        let chunk_start = reader.stream_position()?;
-        let chunk_end = chunk_start + header.actual_size() as u64;
-
-        match header.chunk_type() {
-            Some(W3DChunkType::Hmodel) => {
-                return parse_hmodel_chunk(reader, header.actual_size());
-            }
-            _ => {
-                reader.seek(SeekFrom::Start(chunk_end))?;
-            }
-        }
-    }
-
-    Err(W3DAnimationError::MissingChunk(
-        "HModel chunk not found in file".to_string(),
-    ))
-}
-
 /// Parse an HModel chunk
 fn parse_hmodel_chunk<R: Read + Seek>(
     reader: &mut R,
@@ -699,16 +667,6 @@ pub struct W3CContainerData {
     pub morph_animations: Vec<W3DMorphAnimationData>,
 }
 
-/// Load a W3C container file (can contain multiple W3D assets)
-/// Reference: w3d_file.cpp W3C loading
-pub fn load_w3c_from_file(
-    path: &str,
-    hierarchy_pivots: &dyn Fn(&str) -> Option<usize>,
-) -> Result<W3CContainerData, W3DAnimationError> {
-    let mut file = std::fs::File::open(path)?;
-    load_w3c_from_reader(&mut file, hierarchy_pivots)
-}
-
 /// Load W3C container from reader
 /// W3C files contain multiple W3D chunks (meshes, animations, hierarchies)
 pub fn load_w3c_from_reader<R: Read + Seek>(
@@ -826,13 +784,6 @@ fn parse_morph_animation_data<R: Read + Seek>(
         channels,
         pivot_channels,
     })
-}
-
-/// Load a W3X hierarchy file (simplified hierarchy format)
-/// W3X files are essentially the same as W3D files but specifically for hierarchies
-pub fn load_w3x_from_file(path: &str) -> Result<HTreeClass, W3DAnimationError> {
-    // W3X files use the same format as W3D hierarchy chunks
-    load_w3d_hierarchy_from_file(path)
 }
 
 #[cfg(test)]

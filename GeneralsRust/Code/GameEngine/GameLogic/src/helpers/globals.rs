@@ -12,45 +12,6 @@ impl TheWeaponStore {
         Some(Self)
     }
 
-    /// Create and fire a temporary weapon at a position
-    pub fn create_and_fire_temp_weapon_at_pos(
-        &self,
-        weapon_template: &Arc<crate::weapon::WeaponTemplate>,
-        source_id: ObjectID,
-        position: &Coord3D,
-    ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
-        crate::weapon::WeaponStore::create_and_fire_temp_weapon(
-            weapon_template,
-            source_id,
-            None,
-            Some(position),
-        )
-        .map_err(|error| format!("{error:?}").into())
-    }
-
-    /// Create and fire a temporary weapon
-    pub fn create_and_fire_temp_weapon(
-        weapon_name: &str,
-        source: &crate::object::Object,
-        position: &Coord3D,
-    ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
-        let template = crate::weapon::with_weapon_store(|store| {
-            store.find_weapon_template(weapon_name).cloned()
-        })
-        .map_err(|err| format!("{:?}", err))?;
-
-        let Some(template) = template else {
-            return Err(format!("Weapon template '{}' not found", weapon_name).into());
-        };
-
-        crate::weapon::WeaponStore::create_and_fire_temp_weapon(
-            &template,
-            source.get_id(),
-            None,
-            Some(position),
-        )
-        .map_err(|error| format!("{error:?}").into())
-    }
 }
 
 /// TheGameLODManager singleton - level of detail management (matching C++ TheGameLODManager)
@@ -67,10 +28,6 @@ impl TheGameLODManager {
         game_engine::common::ini::is_debris_skipped()
     }
 
-    /// Set the runtime debris skip mask used by `isDebrisSkipped`.
-    pub fn set_dynamic_debris_skip_mask(mask: i32) {
-        game_engine::common::ini::set_dynamic_debris_skip_mask(mask);
-    }
 }
 
 /// Hooks for GameClient integration during prepareNewGame.
@@ -129,12 +86,6 @@ pub(crate) fn active_scene_submission() -> Option<Arc<dyn SceneSubmission>> {
     lock_or_recover(services.scene_submission()).clone()
 }
 
-pub fn submit_scene_model(desc: SceneModelDesc) {
-    if let Some(s) = active_scene_submission() {
-        s.submit_model(desc);
-    }
-}
-
 /// Global data singleton (matches C++ TheGlobalData)
 pub struct TheGlobalData;
 
@@ -143,18 +94,6 @@ impl TheGlobalData {
         let _ = get_engine_global_data().unwrap_or_else(ensure_engine_global_data);
         static GLOBAL: TheGlobalData = TheGlobalData;
         Some(&GLOBAL)
-    }
-
-    pub fn get_base_regen_health_percent_per_second(&self) -> Real {
-        let data = get_engine_global_data().unwrap_or_else(ensure_engine_global_data);
-        let guard = data.read();
-        guard.base_regen_health_percent_per_second
-    }
-
-    pub fn get_base_regen_delay(&self) -> UnsignedInt {
-        let data = get_engine_global_data().unwrap_or_else(ensure_engine_global_data);
-        let guard = data.read();
-        guard.base_regen_delay
     }
 
     pub fn get_special_power_view_object_name(&self) -> String {
@@ -169,27 +108,6 @@ impl TheGlobalData {
         let data = get_engine_global_data().unwrap_or_else(ensure_engine_global_data);
         let guard = data.read();
         guard.special_power_uses_delay
-    }
-
-    /// Prison bounty multiplier (matches GlobalData::m_prisonBountyMultiplier).
-    pub fn get_prison_bounty_multiplier(&self) -> Real {
-        let data = get_engine_global_data().unwrap_or_else(ensure_engine_global_data);
-        let guard = data.read();
-        guard.prison_bounty_multiplier
-    }
-
-    /// Prison bounty floating text color (matches GlobalData::m_prisonBountyTextColor).
-    pub fn get_prison_bounty_text_color(&self) -> crate::common::Color {
-        let data = get_engine_global_data().unwrap_or_else(ensure_engine_global_data);
-        let guard = data.read();
-        let (color, alpha) = (guard.prison_bounty_text_color, guard.prison_bounty_text_alpha);
-        // GameMakeColor(r, g, b, a): the authored alpha is part of the value.
-        crate::common::Color::new(
-            (color.r.clamp(0.0, 1.0) * 255.0) as u8,
-            (color.g.clamp(0.0, 1.0) * 255.0) as u8,
-            (color.b.clamp(0.0, 1.0) * 255.0) as u8,
-            alpha,
-        )
     }
 
     pub fn solo_player_health_bonus(&self, player_type: usize, difficulty: usize) -> f32 {

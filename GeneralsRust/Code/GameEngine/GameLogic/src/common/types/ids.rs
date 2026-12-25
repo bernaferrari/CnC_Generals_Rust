@@ -17,15 +17,6 @@ pub(crate) fn geometry_type_to_u32(geometry_type: EngineGeometryType) -> u32 {
     }
 }
 
-pub(crate) fn geometry_type_from_u32(value: u32) -> EngineGeometryType {
-    match value {
-        0 => EngineGeometryType::Sphere,
-        1 => EngineGeometryType::Cylinder,
-        2 => EngineGeometryType::Box,
-        _ => EngineGeometryType::Box,
-    }
-}
-
 /// Original shape state is stored once, using Common's C++ GeometryInfo.
 /// Position and angle are observations of the owning Thing, not shape dimensions.
 #[derive(Debug, Clone, Copy)]
@@ -99,9 +90,6 @@ impl GeometryInfo {
     pub fn get_minor_radius(&self) -> Real {
         self.shape.depth
     }
-    pub fn get_footprint_area(&self) -> Real {
-        self.shape.get_footprint_area()
-    }
     pub fn get_max_height_above_position(&self) -> Real {
         self.shape.get_max_height_above_position()
     }
@@ -110,27 +98,6 @@ impl GeometryInfo {
     }
     pub fn get_max_height_below_position(&self) -> Real {
         self.shape.get_max_height_below_position()
-    }
-    pub fn get_center_position(&self, pos: &Coord3D) -> Coord3D {
-        Coord3D::new(
-            pos.x,
-            pos.y,
-            pos.z + self.shape.get_z_delta_to_center_position(),
-        )
-    }
-    pub fn calc_pitches(
-        &self,
-        this_pos: &Coord3D,
-        that: &GeometryInfo,
-        that_pos: &Coord3D,
-    ) -> (Real, Real) {
-        generals_sim::weapon::calc_target_pitches(
-            generals_sim::weapon::WeaponPitchPoint::new(this_pos.x, this_pos.y, this_pos.z),
-            self.shape.get_z_delta_to_center_position(),
-            generals_sim::weapon::WeaponPitchPoint::new(that_pos.x, that_pos.y, that_pos.z),
-            that.get_max_height_above_position(),
-            that.get_max_height_below_position(),
-        )
     }
     pub fn tweak_extents(&mut self, kind: GeometryExtentModType, amount: Real) {
         match kind {

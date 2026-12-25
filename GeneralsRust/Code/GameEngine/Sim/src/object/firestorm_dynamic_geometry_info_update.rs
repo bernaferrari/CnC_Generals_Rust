@@ -33,10 +33,6 @@ impl Default for FirestormDynamicGeometryInfoUpdateModuleData {
 impl_module_data!(FirestormDynamicGeometryInfoUpdateModuleData, base: base);
 
 impl FirestormDynamicGeometryInfoUpdateModuleData {
-    // Original update uses an unsigned frame difference promoted to Real.
-    pub fn damage_due_since(&self, frame: u32, previous: u32) -> bool {
-        frame.wrapping_sub(previous) as f32 >= self.delay_between_damage_frames
-    }
 
     pub fn parse_from_ini(&mut self, ini: &mut INI) -> Result<(), INIError> {
         ini.init_from_ini_with_inherited_fields(

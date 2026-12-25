@@ -520,21 +520,6 @@ impl AudioEngine {
         Ok(())
     }
 
-    /// Stop an audio source with fade out
-    pub fn stop_with_fade(
-        &self,
-        handle: AudioHandle,
-        fade_duration: Duration,
-    ) -> Result<(), Box<dyn std::error::Error>> {
-        if let Some(sender) = &self.command_sender {
-            sender.send(AudioCommand::Stop {
-                handle,
-                fade_out: Some(fade_duration),
-            })?;
-        }
-        Ok(())
-    }
-
     /// Pause an audio source
     pub fn pause(&self, handle: AudioHandle) -> Result<(), Box<dyn std::error::Error>> {
         if let Some(sender) = &self.command_sender {
@@ -594,11 +579,6 @@ impl AudioEngine {
         } else {
             false
         }
-    }
-
-    /// Get the number of active audio sources
-    pub fn active_source_count(&self) -> usize {
-        self.shared.read().sources.len()
     }
 
     /// Process audio responses

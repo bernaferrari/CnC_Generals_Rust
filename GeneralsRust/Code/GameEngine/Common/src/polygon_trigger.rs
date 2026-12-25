@@ -32,9 +32,6 @@ impl WaterHandle {
         Self { polygon_id }
     }
 
-    pub fn get_polygon_id(&self) -> PolygonTriggerId {
-        self.polygon_id
-    }
 }
 
 /// Polygon trigger structure
@@ -118,14 +115,6 @@ impl PolygonTrigger {
         }
     }
 
-    pub fn set_trigger_name(&mut self, name: AsciiString) {
-        self.trigger_name = name;
-    }
-
-    pub fn get_layer_name(&self) -> &AsciiString {
-        &self.layer_name
-    }
-
     pub fn set_layer_name(&mut self, name: AsciiString) {
         self.layer_name = name;
     }
@@ -134,24 +123,12 @@ impl PolygonTrigger {
         self.should_render = toggle;
     }
 
-    pub fn get_should_render(&self) -> bool {
-        self.should_render
-    }
-
     pub fn set_selected(&mut self, toggle: bool) {
         self.selected = toggle;
     }
 
     pub fn get_selected(&self) -> bool {
         self.selected
-    }
-
-    pub fn do_export_with_scripts(&self) -> bool {
-        self.export_with_scripts
-    }
-
-    pub fn set_do_export_with_scripts(&mut self, val: bool) {
-        self.export_with_scripts = val;
     }
 
     pub fn is_water_area(&self) -> bool {
@@ -215,42 +192,6 @@ impl PolygonTrigger {
         }
         self.points[ndx] = point;
         self.update_bounds();
-    }
-
-    pub fn insert_point(&mut self, point: ICoord3D, ndx: i32) {
-        if ndx < 0 {
-            return;
-        }
-        let ndx = ndx as usize;
-        if ndx == self.points.len() {
-            self.add_point(point);
-            return;
-        }
-        if ndx > self.points.len() {
-            return;
-        }
-        self.points.insert(ndx, point);
-        self.update_bounds();
-    }
-
-    pub fn delete_point(&mut self, ndx: i32) {
-        if ndx < 0 {
-            return;
-        }
-        let ndx = ndx as usize;
-        if ndx >= self.points.len() {
-            return;
-        }
-        self.points.remove(ndx);
-        self.update_bounds();
-    }
-
-    /// Return the center with its height sampled from the receiving terrain.
-    pub fn get_center_point(&self, ground_height: impl FnOnce(f32, f32) -> f32) -> Coord3D {
-        let bounds = self.get_bounds();
-        let center_x = (bounds.lo.x + bounds.hi.x) as f32 / 2.0;
-        let center_y = (bounds.lo.y + bounds.hi.y) as f32 / 2.0;
-        Coord3D::new(center_x, center_y, ground_height(center_x, center_y))
     }
 
     pub fn get_radius(&self) -> f32 {

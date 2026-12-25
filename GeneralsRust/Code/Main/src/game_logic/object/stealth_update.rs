@@ -94,7 +94,6 @@ pub(crate) fn stealth_update_from_module(module: &BehaviorModuleDefinition) -> S
     data
 }
 
-
 /// Inputs to C++ `StealthUpdate::allowedToStealth` that live outside the
 /// stealthing Object (StealthUpdate.cpp:234-401).
 #[derive(Clone, Copy, Debug, Default)]

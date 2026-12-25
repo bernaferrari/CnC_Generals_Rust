@@ -21,16 +21,6 @@ pub fn apply_if_gated(base: Matrix3D) -> Matrix3D {
     base
 }
 
-/// Post-multiply C++ `TranslateZ * Ry(pitch) * Rx(-roll) * Rz(yaw)` in the
-/// GameLogic glam Z-up convention. Used by tests and future frozen-calc wiring.
-#[must_use]
-pub fn post_multiply_zup(base: Matrix3D, pitch: f32, roll: f32, yaw: f32, z: f32) -> Matrix3D {
-    base * Mat4::from_translation(Vec3::new(0.0, 0.0, z))
-        * Mat4::from_rotation_y(pitch)
-        * Mat4::from_rotation_x(-roll)
-        * Mat4::from_rotation_z(yaw)
-}
-
 fn show_client_physics() -> bool {
     get_global_data()
         .map(|data| data.read().show_client_physics)

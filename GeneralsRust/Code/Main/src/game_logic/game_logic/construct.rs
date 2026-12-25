@@ -333,7 +333,6 @@ impl GameLogic {
             heli_takeoff_or_landing: Default::default(),
             airfield_healing: Default::default(),
 
-
             flight_decks: std::collections::HashMap::new(),
             emp_pulses: crate::game_logic::host_emp_pulse::HostEmpPulseRegistry::new(),
             baikonur_launches:

@@ -139,86 +139,12 @@ impl MinimapUIState {
         )
     }
 
-    pub fn update_beacons(&mut self, beacons: Vec<BeaconDot>) {
-        self.beacon_positions = beacons;
-    }
-
-    pub fn set_beacon_highlight(&mut self, world_pos: Vec3) {
-        self.beacon_highlight = Some(BeaconHighlight {
-            world_pos,
-            timer: 1.0,
-        });
-    }
-
     /// Check if a position is within minimap bounds
     pub fn contains(&self, pos: UiPos2) -> bool {
         pos.x >= self.screen_pos.x
             && pos.x <= self.screen_pos.x + self.width
             && pos.y >= self.screen_pos.y
             && pos.y <= self.screen_pos.y + self.height
-    }
-}
-
-/// Minimap click event
-#[derive(Debug, Clone)]
-pub struct MinimapClickEvent {
-    /// World position clicked
-    pub world_position: Vec3,
-
-    /// Screen position of click
-    pub screen_position: UiPos2,
-
-    /// Was this a right-click (for move commands)
-    pub is_right_click: bool,
-}
-
-/// Update minimap with game state
-pub fn update_minimap_state(
-    ui_state: &mut MinimapUIState,
-    camera_pos: Vec3,
-    camera_size: f32,
-    units: &[(Vec3, UiColor, bool)], // (position, color, selected)
-    radar_pings: &[RadarPing],
-    delta_time: f32,
-    new_beacons: &[Vec3],
-) {
-    // Update camera bounds
-    ui_state.camera_bounds = (
-        Vec3::new(camera_pos.x - camera_size, 0.0, camera_pos.z - camera_size),
-        Vec3::new(camera_pos.x + camera_size, 0.0, camera_pos.z + camera_size),
-    );
-
-    // Update unit positions
-    ui_state.unit_positions.clear();
-    for (pos, color, selected) in units {
-        ui_state.unit_positions.push(UnitDot {
-            world_pos: *pos,
-            color: *color,
-            size: if *selected { 3.0 } else { 2.0 },
-            is_selected: *selected,
-        });
-    }
-
-    ui_state.radar_pings.clear();
-    ui_state.radar_pings.extend_from_slice(radar_pings);
-
-    if let Some(highlight) = &mut ui_state.beacon_highlight {
-        let new_timer = (highlight.timer - delta_time).max(0.0);
-        if new_timer <= 0.0 {
-            ui_state.beacon_highlight = None;
-        } else {
-            highlight.timer = new_timer;
-        }
-    }
-
-    if !new_beacons.is_empty() {
-        // Start a highlight on the most recent beacon location
-        if let Some(last) = new_beacons.last().copied() {
-            ui_state.beacon_highlight = Some(BeaconHighlight {
-                world_pos: last,
-                timer: 1.0,
-            });
-        }
     }
 }
 

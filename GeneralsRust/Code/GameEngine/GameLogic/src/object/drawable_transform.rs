@@ -95,10 +95,6 @@ impl Drawable {
         self.second_material_pass_opacity = opacity.clamp(0.0, 1.0);
     }
 
-    pub fn get_second_material_pass_opacity(&self) -> Real {
-        self.second_material_pass_opacity
-    }
-
     /// Set stealth appearance mode and hidden state (C++ Drawable::setStealthLook parity).
     pub fn set_stealth_look(&mut self, look: StealthLookType) {
         if look == self.stealth_look {
@@ -534,24 +530,6 @@ impl Drawable {
             module_handle.with_module(|module| {
                 with_object_draw_interface_mut(module, |draw| {
                     draw.update_supply_status(max_supply, current_supply);
-                });
-            });
-        }
-    }
-
-    /// Update projectile clip status for draw modules.
-    /// Mirrors C++ Drawable::updateDrawableClipStatus.
-    pub fn update_drawable_clip_status(
-        &mut self,
-        shots_remaining: u32,
-        max_shots: u32,
-        weapon_slot: WeaponSlotType,
-    ) {
-        let slot_index = weapon_slot as usize;
-        for module_handle in self.get_draw_modules_with_interface(ModuleInterfaceType::DRAW) {
-            module_handle.with_module(|module| {
-                with_object_draw_interface_mut(module, |draw| {
-                    draw.update_projectile_clip_status(shots_remaining, max_shots, slot_index);
                 });
             });
         }

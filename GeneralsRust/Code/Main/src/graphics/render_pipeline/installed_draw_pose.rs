@@ -257,7 +257,6 @@ impl FramePoses {
         Some(sample.skin.insert(AdmittedSkin::Pose(Arc::new(matrices))).clone())
     }
 
-
     fn sample(
         &mut self,
         pose: &mut InstalledDrawPose,

@@ -113,7 +113,6 @@ impl GameLogic {
             return Ok(());
         };
 
-
         for occupant_id in occupants {
             self.remove_owned_occupant_with_bonus_callback(structure_id, occupant_id, effects);
             let expose_stealth = self

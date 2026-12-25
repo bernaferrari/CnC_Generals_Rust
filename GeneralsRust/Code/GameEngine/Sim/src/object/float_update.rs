@@ -15,7 +15,6 @@ pub struct FloatUpdateModuleData {
 
 impl_module_data!(FloatUpdateModuleData);
 
-
 impl FloatUpdateModuleData {
     pub fn parse_from_ini(&mut self, ini: &mut INI) -> Result<(), INIError> {
         ini.init_from_ini_with_fields(self, FLOAT_UPDATE_FIELDS)

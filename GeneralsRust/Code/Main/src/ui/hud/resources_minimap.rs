@@ -83,22 +83,6 @@ impl MiniMap {
         }
     }
 
-    pub fn update_beacons(&mut self, beacons: &[(f32, f32, u8)]) {
-        self.beacon_positions.clear();
-        for &(world_x, world_y, color_index) in beacons {
-            let minimap_x = (world_x * self.size.0 as f32) as i32;
-            let minimap_y = (world_y * self.size.1 as f32) as i32;
-            if minimap_x >= 0
-                && minimap_x < self.size.0 as i32
-                && minimap_y >= 0
-                && minimap_y < self.size.1 as i32
-            {
-                self.beacon_positions
-                    .push((minimap_x, minimap_y, color_index));
-            }
-        }
-    }
-
     pub fn set_viewport(&mut self, x: f32, y: f32, width: f32, height: f32) {
         self.viewport_rect = (x, y, width, height);
     }

@@ -191,20 +191,6 @@ impl RadioButton {
         self
     }
 
-    /// Set tooltip
-    pub fn with_tooltip(mut self, tooltip: impl Into<String>) -> Self {
-        self.tooltip = Some(tooltip.into());
-        self
-    }
-
-    /// Set colors
-    pub fn with_colors(mut self, selected: Color, unselected: Color, dot: Color) -> Self {
-        self.selected_color = selected;
-        self.unselected_color = unselected;
-        self.dot_color = dot;
-        self
-    }
-
     /// Check if selected
     pub fn is_selected(&self) -> bool {
         self.selected

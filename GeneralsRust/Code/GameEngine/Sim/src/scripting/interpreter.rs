@@ -352,27 +352,6 @@ impl ScriptInterpreter {
         self.transport_observations.borrow_mut().clear();
     }
 
-    /// Direct field loans for the positional Xfer codec.
-    pub fn legacy_xfer_fields(
-        &mut self,
-    ) -> (
-        &mut ScriptFrame,
-        &mut AttackPriorityTable,
-        &mut ScriptEventHistory,
-        &mut String,
-        &mut NamedReveals,
-        &mut Vec<(String, glam::Vec3)>,
-    ) {
-        (
-            self.frame.get_mut(),
-            self.attack_priorities.get_mut(),
-            self.events.legacy_history_mut(),
-            self.current_track_name.get_mut(),
-            self.named_reveals.get_mut(),
-            self.topple_directions.get_mut(),
-        )
-    }
-
     pub fn current_player(&self) -> Option<String> {
         self.invocation.current_player.borrow().clone()
     }

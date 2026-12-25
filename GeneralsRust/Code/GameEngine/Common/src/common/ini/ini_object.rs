@@ -290,20 +290,6 @@ impl IniObject {
         Ok(())
     }
 
-    /// Parse Object reskin entry - equivalent to INI::parseObjectReskinDefinition
-    pub fn parse_object_reskin_definition(
-        name: AsciiString,
-        reskin_from: AsciiString,
-    ) -> ObjectParseResult<()> {
-        if reskin_from.is_empty() {
-            return Err(ObjectParseError::MissingReskinSource);
-        }
-
-        let object_def = ThingFactory::parse_object_definition(name, Some(reskin_from))?;
-        ThingFactory::register_object_definition(object_def)?;
-        Ok(())
-    }
-
     /// Parse a complete object block from INI data
     pub fn parse_object_block(
         name: AsciiString,

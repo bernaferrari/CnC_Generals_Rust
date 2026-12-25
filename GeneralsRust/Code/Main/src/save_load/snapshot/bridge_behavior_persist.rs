@@ -27,7 +27,6 @@ use generals_sim::bridge_behavior::{
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashMap, HashSet};
 
-
 /// Typed bridge state and the map's stable source identities.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
 pub struct BridgeBehaviorRecordSnapshot {

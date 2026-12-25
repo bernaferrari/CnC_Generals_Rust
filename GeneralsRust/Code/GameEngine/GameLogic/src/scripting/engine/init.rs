@@ -22,16 +22,6 @@ impl ScriptEngine {
         self.control_bar_bridge.read().clone()
     }
 
-    /// This world's ControlBar slot itself (script button overrides write it).
-    pub(crate) fn control_bar_bridge_slot(
-        &self,
-    ) -> game_engine::common::owned_lock::ProjectedRwLock<
-        crate::system::engine_stores::PresentationBridgeStores,
-        Option<Arc<crate::control_bar::ControlBarBridge>>,
-    > {
-        self.control_bar_bridge.clone()
-    }
-
     /// This world's ControlBar UI hooks (C++ TheControlBar->markUIDirty).
     pub(crate) fn control_bar_ui_hooks(
         &self,
@@ -59,52 +49,8 @@ impl ScriptEngine {
         crate::scripting::HostScriptQuery::from_world(self.owning_world_services())
     }
 
-    /// The Eva of the world that built this engine.
-    pub(crate) fn eva_owner(&self) -> &Mutex<crate::helpers::EvaState> {
-        &self.eva
-    }
-
-    /// The named evac disposition map of the world that built this engine.
-    pub(crate) fn named_evac_owner(&self) -> &Mutex<std::collections::HashMap<String, u32>> {
-        &self.named_evac
-    }
-
-    pub(crate) fn authored_waypoint_position(&self, name: &str) -> Option<Coord3D> {
-        self.terrain
-            .read()
-            .ok()?
-            .waypoints()
-            .by_name(name)
-            .map(|waypoint| *waypoint.get_location())
-    }
-
-    pub(crate) fn standalone_camera_named_object(&self, name: &str) -> Option<ObjectID> {
-        self.cached_named_object_id(name)
-            .or_else(|| {
-                self.object_registry.get_all_objects().into_iter().find_map(|object| {
-                    let object = object.read().ok()?;
-                    object.get_name().as_str().eq_ignore_ascii_case(name).then(|| object.get_id())
-                })
-            })
-    }
-
-    pub(crate) fn cached_named_object_id(&self, name: &str) -> Option<ObjectID> {
-        self.named_objects.get_object_id(name).ok().flatten()
-    }
-
-    pub(crate) fn standalone_radar_object_position(&self, id: ObjectID) -> Option<Coord3D> {
-        self.object_registry.with_object(id, |object| *object.get_position())
-    }
-
     pub(crate) fn standalone_object(&self, id: ObjectID) -> Option<Arc<RwLock<crate::object::Object>>> {
         self.object_registry.get_object(id)
-    }
-
-    pub(crate) fn standalone_object_drawable(
-        &self,
-        id: ObjectID,
-    ) -> Option<Arc<RwLock<crate::object::drawable::Drawable>>> {
-        self.object_registry.get_object(id)?.read().ok()?.get_drawable()
     }
 
     pub(crate) fn military_caption_disabled(&self) -> bool {
@@ -183,10 +129,6 @@ impl ScriptEngine {
         self.runtime
     }
 
-    pub fn get_frame_object_count_changed(&self) -> u32 {
-        self.runtime.object_count_changed_frame()
-    }
-
     /// Owned snapshot — never a borrow into `UnsafeCell`.
     pub fn get_current_player_name(&self) -> Option<String> {
         self.runtime.current_player()
@@ -198,12 +140,6 @@ impl ScriptEngine {
 
     pub fn get_condition_team_id(&self) -> Option<TeamID> {
         self.runtime.condition_team()
-    }
-
-    /// Name projection for standalone Core token adapters. Production drivers
-    /// receive IDs directly; names never become mutable context authority.
-    pub fn get_calling_team_name(&self) -> Option<String> {
-        self.standalone_team_name(self.get_calling_team_id())
     }
 
     pub fn get_condition_team_name(&self) -> Option<String> {
@@ -218,33 +154,6 @@ impl ScriptEngine {
     fn standalone_team_by_id(&self, id: TeamID) -> Option<Arc<RwLock<crate::team::Team>>> {
         self.team_factory.with_read_without_flushing(|factory| factory.instances().find_by_id(id))
             .ok().flatten()
-    }
-
-    pub(crate) fn standalone_context_team(
-        &self,
-        raw: &str,
-    ) -> Option<Arc<RwLock<crate::team::Team>>> {
-        let (calling, condition) = (self.get_calling_team_id(), self.get_condition_team_id());
-        self.team_factory.with_read_without_flushing(|factory| {
-            if raw == crate::scripting::core::THIS_TEAM {
-                return factory.instances().find_by_id(calling.or(condition)?);
-            }
-            for id in [calling, condition].into_iter().flatten() {
-                if let Some(team) = factory.instances().find_by_id(id) {
-                    let matches = team.read().ok().is_some_and(|team| team.get_name() == raw);
-                    if matches {
-                        return Some(team);
-                    }
-                }
-            }
-            let team = factory.instances().first_for_prototype(raw)?;
-            if factory.find_team_prototype(raw).is_some_and(|proto| proto.is_singleton())
-                && !team.read().ok().is_some_and(|team| team.is_active())
-            {
-                return None;
-            }
-            Some(team)
-        }).ok().flatten()
     }
 
     fn standalone_team_player(&self, id: TeamID) -> Option<String> {

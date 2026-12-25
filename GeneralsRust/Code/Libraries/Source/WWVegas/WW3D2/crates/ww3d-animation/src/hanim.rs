@@ -116,38 +116,12 @@ impl HAnimClass {
         self.frame_rate
     }
 
-    pub fn get_total_time(&self) -> f32 {
-        self.total_time
-    }
-
-    pub fn set_embedded_sound_bone_index(&mut self, index: Option<usize>) {
-        self.embedded_sound_bone_index = index;
-    }
-
     pub fn embedded_sound_bone_index(&self) -> Option<usize> {
         self.embedded_sound_bone_index
     }
 
     pub fn num_pivots(&self) -> usize {
         self.raw.get_num_pivots()
-    }
-
-    pub fn has_translation_x(&self, pivot_idx: usize) -> bool {
-        self.raw.has_x_translation(pivot_idx)
-    }
-
-    pub fn has_translation_y(&self, pivot_idx: usize) -> bool {
-        self.raw.has_y_translation(pivot_idx)
-    }
-
-    pub fn has_translation_z(&self, pivot_idx: usize) -> bool {
-        self.raw.has_z_translation(pivot_idx)
-    }
-
-    pub fn has_translation(&self, pivot_idx: usize) -> bool {
-        self.has_translation_x(pivot_idx)
-            || self.has_translation_y(pivot_idx)
-            || self.has_translation_z(pivot_idx)
     }
 
     /// Whether the pivot has a `Q` channel (the only orientation source).

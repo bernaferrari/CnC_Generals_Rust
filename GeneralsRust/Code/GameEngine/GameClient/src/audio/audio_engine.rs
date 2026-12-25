@@ -464,22 +464,6 @@ impl AudioEngine {
         self.play_event_internal(info, position, None, None, None)
     }
 
-    /// Play an audio event by name attached to an object ID (position will
-    /// be resolved each frame from the game-logic resolver).
-    pub fn play_event_for_object(
-        &mut self,
-        event_name: &str,
-        object_id: u32,
-        player_index: Option<u32>,
-    ) -> AudioHandle {
-        let info = match self.find_event(event_name) {
-            Some(i) => i.clone(),
-            None => return 0,
-        };
-
-        self.play_event_internal(info, None, Some(object_id), player_index, None)
-    }
-
     /// Stop a playing audio event.
     pub fn stop_event(&mut self, handle: AudioHandle) {
         if handle == 0 {
@@ -488,11 +472,6 @@ impl AudioEngine {
         if let Some(instance) = self.instances.remove(&handle) {
             instance.voice.stop();
         }
-    }
-
-    /// Immediately kill a playing event (no fade-out).
-    pub fn kill_event(&mut self, handle: AudioHandle) {
-        self.stop_event(handle);
     }
 
     /// Check if an audio event handle is currently playing.
@@ -512,11 +491,6 @@ impl AudioEngine {
         self.listener_up = up;
     }
 
-    /// Set the listener position only (convenience overload matching C++ API).
-    pub fn set_listener_pos(&mut self, pos: AudioPosition) {
-        self.listener_position = pos;
-    }
-
     /// Get the current listener position.
     pub fn listener_pos(&self) -> AudioPosition {
         self.listener_position
@@ -528,52 +502,9 @@ impl AudioEngine {
     // Standalone playback applies distance attenuation when an event begins.
     // Native-hosted playback owns continuous positional updates in Common.
 
-    /// Update the 3-D world position of a playing audio instance.
-    ///
-    /// Returns `false` if the handle is not currently playing.
-    pub fn set_audio_position(&mut self, handle: AudioHandle, pos: AudioPosition) -> bool {
-        if let Some(inst) = self.instances.get_mut(&handle) {
-            inst.position = Some(pos);
-            true
-        } else {
-            false
-        }
-    }
-
-    /// Override the volume of a playing audio instance.
-    ///
-    /// `volume` is clamped to 0.0–1.0. Returns `false` if the handle is
-    /// not currently playing.
-    pub fn set_audio_volume(&mut self, handle: AudioHandle, volume: f32) -> bool {
-        if let Some(inst) = self.instances.get_mut(&handle) {
-            inst.volume = volume.clamp(0.0, 1.0);
-            inst.fade = None;
-            inst.voice.set_volume(inst.volume);
-            true
-        } else {
-            false
-        }
-    }
-
     // -----------------------------------------------------------------------
     // Music convenience API (matches C++ TheAudio->playMusic / stopMusic)
     // -----------------------------------------------------------------------
-
-    /// Play a music track by name with an optional fade-in duration.
-    ///
-    /// Registers a temporary `AudioEventInfo` in the `Music` category and
-    /// plays it.  Returns the handle of the playing track, or `0` on failure.
-    pub fn play_music_track(&mut self, track_name: &str, fade_in: f32) -> AudioHandle {
-        let info = AudioEventInfo {
-            name: track_name.to_string(),
-            filename: track_name.to_string(),
-            category: AudioCategory::Music,
-            loop_count: 0, // music loops indefinitely
-            volume: self.effective_music_volume(),
-            ..AudioEventInfo::default()
-        };
-        self.play_event_internal(info, None, None, None, Some(fade_in.max(0.0)))
-    }
 
     /// Stop the currently playing music track with an optional fade-out.
     ///
@@ -613,22 +544,6 @@ impl AudioEngine {
     // -----------------------------------------------------------------------
     // EVA voice convenience API (matches C++ speech/EVA play paths)
     // -----------------------------------------------------------------------
-
-    /// Play an EVA voice announcement by event name.
-    ///
-    /// Creates a temporary `Streaming` (speech) event and plays it at normal
-    /// priority.  Returns the handle, or `0` if the event could not be played.
-    pub fn play_eva_voice(&mut self, event: &str) -> AudioHandle {
-        let info = AudioEventInfo {
-            name: event.to_string(),
-            filename: event.to_string(),
-            category: AudioCategory::Streaming,
-            volume: self.effective_speech_volume(),
-            priority: AudioPriority::High,
-            ..AudioEventInfo::default()
-        };
-        self.play_event_internal(info, None, None, None, None)
-    }
 
     // -----------------------------------------------------------------------
     // Volume controls (matches C++ setVolume / getVolume)
@@ -732,10 +647,6 @@ impl AudioEngine {
     // Audio paths
     // -----------------------------------------------------------------------
 
-    pub fn set_audio_root(&mut self, root: impl Into<PathBuf>) {
-        self.audio_root = root.into();
-    }
-
     pub fn sounds_path(&self) -> PathBuf {
         self.audio_root.join(&self.sounds_folder)
     }
@@ -752,16 +663,6 @@ impl AudioEngine {
     pub fn add_track_name(&mut self, track: &str) {
         // The music system maintains its own list; this is kept for API compat.
         let _ = track;
-    }
-
-    /// Get the number of currently playing instances.
-    pub fn playing_count(&self) -> usize {
-        self.instances.len()
-    }
-
-    /// Get all event names in the registry (for debug / worldbuilder).
-    pub fn all_event_names(&self) -> Vec<&str> {
-        self.event_registry.keys().map(|s| s.as_str()).collect()
     }
 
     // -----------------------------------------------------------------------

@@ -67,21 +67,6 @@ impl MessageFilter {
         }
     }
 
-    /// Create a filter for specific message types
-    pub fn from_types(types: Vec<GameMessageType>) -> Self {
-        Self {
-            player_filter: None,
-            type_filter: Some(
-                types
-                    .into_iter()
-                    .map(|t| std::mem::discriminant(&t))
-                    .collect(),
-            ),
-            min_priority: MessagePriority::Background,
-            custom_filter: None,
-        }
-    }
-
     /// Create a filter for minimum priority
     pub fn from_priority(min_priority: MessagePriority) -> Self {
         Self {
@@ -142,17 +127,6 @@ impl MessageFilter {
         }
     }
 
-    /// Add a message type to the filter
-    pub fn add_message_type(&mut self, msg_type: GameMessageType) {
-        let discriminant = std::mem::discriminant(&msg_type);
-        if let Some(ref mut types) = self.type_filter {
-            types.insert(discriminant);
-        } else {
-            let mut set = HashSet::new();
-            set.insert(discriminant);
-            self.type_filter = Some(set);
-        }
-    }
 }
 
 impl Default for MessageFilter {
@@ -337,16 +311,6 @@ impl MessageRouter {
             .unwrap_or(MessagePriority::Normal)
     }
 
-    /// Set priority for a message type
-    pub fn set_message_type_priority(
-        &mut self,
-        msg_type: GameMessageType,
-        priority: MessagePriority,
-    ) {
-        let discriminant = std::mem::discriminant(&msg_type);
-        self.priority_map.insert(discriminant, priority);
-    }
-
     /// Create default priority mappings
     fn create_default_priority_map()
     -> HashMap<std::mem::Discriminant<GameMessageType>, MessagePriority> {
@@ -495,10 +459,6 @@ impl BroadcastManager {
         self.outgoing_queue.len()
     }
 
-    /// Get the number of queued incoming messages
-    pub fn incoming_count(&self) -> usize {
-        self.incoming_queue.len()
-    }
 }
 
 #[cfg(test)]

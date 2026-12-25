@@ -273,118 +273,11 @@ impl DirectoryUtils {
         fs::create_dir_all(path)
     }
 
-    /// Remove directory and all contents
-    pub fn remove_directory(path: &str) -> io::Result<()> {
-        fs::remove_dir_all(path)
-    }
-
     /// Get current working directory
     pub fn get_current_directory() -> io::Result<PathBuf> {
         std::env::current_dir()
     }
 
-    /// Set current working directory
-    pub fn set_current_directory(path: &str) -> io::Result<()> {
-        std::env::set_current_dir(path)
-    }
-
-    /// Get directory size (recursive)
-    pub fn get_directory_size(path: &str) -> io::Result<u64> {
-        let mut total_size = 0;
-        let iterator = DirectoryIterator::new(Path::new(path), true)?;
-
-        for entry in iterator.get_all_entries() {
-            if !entry.is_directory {
-                total_size += entry.size;
-            }
-        }
-
-        Ok(total_size)
-    }
-
-    /// Copy directory and all contents
-    pub fn copy_directory(source: &str, destination: &str) -> io::Result<()> {
-        let src_path = Path::new(source);
-        let dst_path = Path::new(destination);
-
-        if !src_path.exists() || !src_path.is_dir() {
-            return Err(io::Error::new(
-                io::ErrorKind::NotFound,
-                "Source directory not found",
-            ));
-        }
-
-        fs::create_dir_all(dst_path)?;
-
-        let iterator = DirectoryIterator::new(src_path, true)?;
-        for entry in iterator.get_all_entries() {
-            let relative_path = entry
-                .path
-                .strip_prefix(src_path)
-                .map_err(|_| io::Error::new(io::ErrorKind::Other, "Failed to get relative path"))?;
-            let dest_path = dst_path.join(relative_path);
-
-            if entry.is_directory {
-                fs::create_dir_all(&dest_path)?;
-            } else {
-                if let Some(parent) = dest_path.parent() {
-                    fs::create_dir_all(parent)?;
-                }
-                fs::copy(&entry.path, &dest_path)?;
-            }
-        }
-
-        Ok(())
-    }
-
-    /// Find files matching pattern
-    pub fn find_files(
-        directory: &str,
-        pattern: &str,
-        recursive: bool,
-    ) -> io::Result<Vec<FileInfo>> {
-        let iterator =
-            DirectoryIterator::new_with_pattern(Path::new(directory), pattern, recursive)?;
-        Ok(iterator
-            .get_all_entries()
-            .iter()
-            .filter(|entry| !entry.is_directory)
-            .cloned()
-            .collect())
-    }
-
-    /// Get subdirectories
-    pub fn get_subdirectories(directory: &str) -> io::Result<Vec<FileInfo>> {
-        let iterator = DirectoryIterator::new(Path::new(directory), false)?;
-        Ok(iterator
-            .get_all_entries()
-            .iter()
-            .filter(|entry| entry.is_directory)
-            .cloned()
-            .collect())
-    }
-
-    /// Clean up temporary files
-    pub fn cleanup_temp_files(directory: &str, max_age_seconds: u64) -> io::Result<usize> {
-        let now = SystemTime::now();
-        let max_age = std::time::Duration::from_secs(max_age_seconds);
-        let mut removed_count = 0;
-
-        let iterator = DirectoryIterator::new(Path::new(directory), true)?;
-        for entry in iterator.get_all_entries() {
-            if !entry.is_directory {
-                if let Ok(age) = now.duration_since(entry.modified_time) {
-                    if age > max_age {
-                        if fs::remove_file(&entry.path).is_ok() {
-                            removed_count += 1;
-                        }
-                    }
-                }
-            }
-        }
-
-        Ok(removed_count)
-    }
 }
 
 /// Path utility functions
@@ -432,17 +325,6 @@ impl PathUtils {
         Path::new(path).is_absolute()
     }
 
-    /// Convert to absolute path
-    pub fn to_absolute(path: &str) -> io::Result<AsciiString> {
-        let abs_path = fs::canonicalize(path)?;
-        Ok(AsciiString::from(abs_path.to_string_lossy().as_ref()))
-    }
-
-    /// Normalize path separators
-    pub fn normalize_separators(path: &str) -> AsciiString {
-        let normalized = path.replace('\\', "/");
-        AsciiString::from(&normalized)
-    }
 }
 
 /// Simple wildcard pattern matching
@@ -521,10 +403,6 @@ impl DirectoryWatcher {
         let modified_time = metadata.modified().unwrap_or(SystemTime::UNIX_EPOCH);
         self.watched_paths.insert(path.to_path_buf(), modified_time);
         Ok(())
-    }
-
-    pub fn remove_watch(&mut self, path: &Path) {
-        self.watched_paths.remove(path);
     }
 
     pub fn check_changes(&mut self) -> io::Result<Vec<PathBuf>> {

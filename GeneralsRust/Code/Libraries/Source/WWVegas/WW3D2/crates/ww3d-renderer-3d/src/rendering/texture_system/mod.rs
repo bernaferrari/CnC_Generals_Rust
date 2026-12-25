@@ -19,9 +19,7 @@ pub mod tga_loader;
 
 // Re-export texture types (avoid ambiguity by being specific)
 pub use texture::TextureClass;
-pub use texture_base::{
-    CubeTextureClass, PoolType, TexAssetType, TextureBaseClass, VolumeTextureClass,
-};
+pub use texture_base::{PoolType, TexAssetType, TextureBaseClass, VolumeTextureClass};
 pub use texture_filter::*;
 pub use texture_loader::*;
 

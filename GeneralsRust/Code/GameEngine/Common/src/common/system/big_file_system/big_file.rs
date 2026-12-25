@@ -155,7 +155,6 @@ fn read_positional_exact(_file: &File, _offset: u64, _buf: &mut [u8]) -> io::Res
     ))
 }
 
-
 /// Extract one archive entry through positional reads only, then decompress
 /// exactly as the seek-based extraction does, including the legacy fallback
 /// that returns the raw bytes when decompression fails.
@@ -245,28 +244,6 @@ impl BigFile {
         }
 
         None
-    }
-
-    /// Sort internal entry list using case-insensitive ordering for deterministic iteration.
-    pub fn sort_entries(&mut self) {
-        self.entries
-            .sort_by(|a, b| a.filename.to_lowercase().cmp(&b.filename.to_lowercase()));
-        self.build_directory_tree();
-    }
-
-    /// Clone the underlying disk handle. Memory archives have no OS handle.
-    pub fn clone_underlying_file(&self) -> io::Result<File> {
-        match &self.file {
-            Some(BigFileReader::Disk(file)) => file.try_clone(),
-            Some(BigFileReader::Memory(_)) => Err(io::Error::new(
-                io::ErrorKind::Unsupported,
-                "BIG file is backed by memory",
-            )),
-            None => Err(io::Error::new(
-                io::ErrorKind::NotConnected,
-                "BIG file not open",
-            )),
-        }
     }
 
     pub(super) fn clone_reader(&self) -> io::Result<BigFileReader> {

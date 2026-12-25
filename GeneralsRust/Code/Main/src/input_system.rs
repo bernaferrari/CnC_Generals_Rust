@@ -758,29 +758,14 @@ impl RtsInputSystem {
         self.keys_pressed.contains(&Key::Named(NamedKey::Shift))
     }
 
-    /// Check if Alt is pressed
-    pub fn is_alt_pressed(&self) -> bool {
-        self.keys_pressed.contains(&Key::Named(NamedKey::Alt))
-    }
-
     /// Get current mouse position
     pub fn get_mouse_position(&self) -> Vec2 {
         self.mouse_state.position
     }
 
-    /// Get mouse delta this frame
-    pub fn get_mouse_delta(&self) -> Vec2 {
-        self.mouse_state.delta
-    }
-
     /// Get current camera state
     pub fn get_camera(&self) -> &CameraController {
         &self.camera_controller
-    }
-
-    /// Get mutable camera reference
-    pub fn get_camera_mut(&mut self) -> &mut CameraController {
-        &mut self.camera_controller
     }
 
     /// Get current selection state
@@ -803,11 +788,6 @@ impl RtsInputSystem {
         self.mouse_state.right_button
     }
 
-    /// Get middle mouse button state
-    pub fn get_middle_button_state(&self) -> ButtonState {
-        self.mouse_state.middle_button
-    }
-
     /// Convert screen coordinates to world coordinates
     pub fn screen_to_world(&self, screen_pos: Vec2, window_size: (f32, f32)) -> Vec3 {
         // Simple orthographic projection.
@@ -823,16 +803,6 @@ impl RtsInputSystem {
             0.0,
             ndc_y * self.camera_controller.zoom + self.camera_controller.position.z,
         )
-    }
-
-    /// Set key binding
-    pub fn set_key_binding(&mut self, key: Key, command: RtsCommand) {
-        self.key_bindings.insert(key, command);
-    }
-
-    /// Remove key binding
-    pub fn remove_key_binding(&mut self, key: &Key) {
-        self.key_bindings.remove(key);
     }
 
     /// Get selection box for rendering
@@ -858,32 +828,3 @@ impl RtsInputSystem {
     }
 }
 
-/// Utility functions for input conversion
-impl RtsInputSystem {
-    /// Convert winit mouse button to our internal representation
-    pub fn convert_mouse_button(button: MouseButton) -> Option<RtsCommand> {
-        match button {
-            MouseButton::Left => Some(RtsCommand::LeftClick),
-            MouseButton::Right => Some(RtsCommand::RightClick),
-            MouseButton::Middle => Some(RtsCommand::MiddleClick),
-            _ => None,
-        }
-    }
-
-    /// Convert physical key code to logical key for compatibility
-    pub fn physical_to_logical(physical: PhysicalKey) -> Option<Key> {
-        match physical {
-            PhysicalKey::Code(KeyCode::KeyW) => Some(Key::Character("w".into())),
-            PhysicalKey::Code(KeyCode::KeyA) => Some(Key::Character("a".into())),
-            PhysicalKey::Code(KeyCode::KeyS) => Some(Key::Character("s".into())),
-            PhysicalKey::Code(KeyCode::KeyD) => Some(Key::Character("d".into())),
-            PhysicalKey::Code(KeyCode::Space) => Some(Key::Named(NamedKey::Space)),
-            PhysicalKey::Code(KeyCode::Escape) => Some(Key::Named(NamedKey::Escape)),
-            PhysicalKey::Code(KeyCode::Tab) => Some(Key::Named(NamedKey::Tab)),
-            PhysicalKey::Code(KeyCode::Delete) => Some(Key::Named(NamedKey::Delete)),
-            PhysicalKey::Code(KeyCode::Enter) => Some(Key::Named(NamedKey::Enter)),
-            PhysicalKey::Code(KeyCode::F1) => Some(Key::Named(NamedKey::F1)),
-            _ => None,
-        }
-    }
-}

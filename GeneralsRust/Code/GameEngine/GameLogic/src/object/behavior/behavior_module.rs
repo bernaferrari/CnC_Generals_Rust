@@ -12,59 +12,6 @@ use std::sync::{Arc, Mutex, RwLock};
 pub use crate::modules::BehaviorModuleInterface;
 pub use crate::modules::CountermeasuresBehaviorInterface;
 
-/// Return the first INI value token after skipping any leading `"="`.
-#[inline]
-pub(crate) fn first_ini_value_token<'a>(tokens: &'a [&'a str]) -> Option<&'a str> {
-    tokens.iter().copied().find(|token| *token != "=")
-}
-
-/// Return the first INI value token or `INIError::InvalidData` when absent.
-#[inline]
-pub(crate) fn required_ini_value<'a>(
-    tokens: &'a [&'a str],
-) -> Result<&'a str, game_engine::common::ini::INIError> {
-    first_ini_value_token(tokens).ok_or(game_engine::common::ini::INIError::InvalidData)
-}
-
-/// Parse an unsigned-integer INI duration (milliseconds) into logic frames.
-#[inline]
-pub(crate) fn parse_ini_duration_frames(
-    tokens: &[&str],
-) -> Result<UnsignedInt, game_engine::common::ini::INIError> {
-    game_engine::common::ini::INI::parse_duration_unsigned_int(required_ini_value(tokens)?)
-}
-
-/// Parse a required C++ `Yes`/`No` INI boolean into `setter`.
-#[inline]
-pub(crate) fn parse_ini_bool_field(
-    _ini: &mut game_engine::common::ini::INI,
-    setter: &mut impl FnMut(bool),
-    tokens: &[&str],
-) -> Result<(), game_engine::common::ini::INIError> {
-    setter(game_engine::common::ini::INI::parse_bool(required_ini_value(tokens)?)?);
-    Ok(())
-}
-
-/// C++ UpdateModule packs the absolute wake into the high 30 bits and
-/// the fixed phase into the low two bits of its Xfer clock.
-#[derive(Default)]
-pub(crate) struct UpdateModuleClock(UnsignedInt);
-
-impl UpdateModuleClock {
-    pub(crate) fn wake_frame(&self) -> UnsignedInt {
-        self.0 >> 2
-    }
-
-    pub(crate) fn set_wake(
-        &mut self,
-        frame: UnsignedInt,
-        phase: crate::modules::SleepyUpdatePhase,
-    ) {
-        self.0 = (frame.min(UnsignedInt::MAX >> 2) << 2) | phase as UnsignedInt;
-    }
-
-}
-
 pub trait SpyVisionUpdate: Send + Sync {
     fn activate_spy_vision(&mut self, _duration: UnsignedInt) {}
 

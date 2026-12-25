@@ -32,25 +32,6 @@ impl CnCGameEngine {
         self.last_ui_state.as_ref()
     }
 
-    /// Production HUD consumer: apply last presentation to GameHUD without re-reading live objects.
-    pub fn apply_presentation_to_hud(&mut self) -> bool {
-        let Some(pres) = self.last_presentation_frame.clone() else {
-            return false;
-        };
-        let selection = pres.selected_unit_display_infos();
-        self.apply_presentation_to_huds(&pres, selection.clone());
-        self.sync_eva_messages_from_logic();
-        #[cfg(feature = "game_client")]
-        self.host_apply_presentation_control_bar(&pres, &selection);
-        true
-    }
-
-    /// ControlBar selection panel health from last presentation (headless-safe).
-    #[cfg(feature = "game_client")]
-    pub fn control_bar_selection_health(&self) -> Option<(f32, f32)> {
-        self.control_bar.selection_panel_health()
-    }
-
     /// After map load / load-game / skirmish StartGame: seed PresentationFrame + HUD so
     /// the first InGame frame has units/minimap/selection identity without waiting for
     /// the next dual-tick. Does not advance logic frames.

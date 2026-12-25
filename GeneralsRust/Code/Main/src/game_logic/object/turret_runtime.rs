@@ -87,7 +87,6 @@ impl HostTurretExtra {
     }
 }
 
-
 impl Default for HostTurretExtra {
     fn default() -> Self {
         Self {

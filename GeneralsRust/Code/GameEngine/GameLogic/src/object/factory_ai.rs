@@ -122,7 +122,6 @@ fn prepare_unit_ai_impl(
         .find(|entry| entry.name.as_str() == "WorkerAIUpdate")
         .and_then(|entry| entry.data.read().downcast_ref::<WorkerAIUpdateModuleData>().cloned());
 
-
     let needs_worker_ai = template
         .get_behavior_module_info()
         .iter()

@@ -492,7 +492,6 @@ fn create_inherits_authored_team_attack_priority_profile() {
     );
 }
 
-
 #[test]
 fn set_unit_attitude_affects_mood_matrix() {
     use crate::game_logic::{KindOf, Object, ObjectId, Team, ThingTemplate, Weapon};

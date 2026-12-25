@@ -30,12 +30,6 @@ impl MeshBuilder {
         builder
     }
 
-    /// Set the current material for subsequent operations
-    pub fn set_material(&mut self, material_index: u32) {
-        self.ensure_material_slot(material_index as usize);
-        self.current_material_index = material_index;
-    }
-
     /// Add a vertex
     pub fn add_vertex(&mut self, position: Vec3, normal: Vec3, tex_coords: Vec2) -> u32 {
         let vertex = MeshVertex::new(position, normal, tex_coords);
@@ -84,12 +78,6 @@ impl MeshBuilder {
         let index = self.current_material_index as usize;
         self.ensure_material_slot(index);
         &mut self.materials[index]
-    }
-
-    /// Borrow a specific material mutably, expanding the list if required.
-    pub fn material_mut(&mut self, index: u32) -> Option<&mut MeshMaterial> {
-        self.ensure_material_slot(index as usize);
-        self.materials.get_mut(index as usize)
     }
 
     fn ensure_material_slot(&mut self, index: usize) {
@@ -227,80 +215,6 @@ impl MeshBuilder {
         builder.build()
     }
 
-    /// Create a cylinder mesh
-    pub fn create_cylinder(radius: f32, height: f32, slices: usize) -> MeshGeometry {
-        let mut builder = Self::new();
-        {
-            let material = builder.current_material_mut();
-            material.name = "cylinder".to_string();
-            material.diffuse_color = Vec3::new(0.75, 0.7, 0.65);
-            material.specular_color = Vec3::splat(0.35);
-            material.shininess = 24.0;
-        }
-        let half_height = height / 2.0;
-
-        // Generate side vertices
-        for i in 0..=slices {
-            let angle = 2.0 * PI * i as f32 / slices as f32;
-            let x = radius * angle.cos();
-            let z = radius * angle.sin();
-
-            // Bottom vertex
-            let bottom_pos = Vec3::new(x, -half_height, z);
-            let side_normal = Vec3::new(x, 0.0, z).normalize();
-            builder.add_vertex(
-                bottom_pos,
-                side_normal,
-                Vec2::new(i as f32 / slices as f32, 0.0),
-            );
-
-            // Top vertex
-            let top_pos = Vec3::new(x, half_height, z);
-            builder.add_vertex(
-                top_pos,
-                side_normal,
-                Vec2::new(i as f32 / slices as f32, 1.0),
-            );
-        }
-
-        // Generate center vertices for caps
-        let bottom_center = builder.add_vertex(
-            Vec3::new(0.0, -half_height, 0.0),
-            Vec3::new(0.0, -1.0, 0.0),
-            Vec2::new(0.5, 0.5),
-        );
-        let top_center = builder.add_vertex(
-            Vec3::new(0.0, half_height, 0.0),
-            Vec3::new(0.0, 1.0, 0.0),
-            Vec2::new(0.5, 0.5),
-        );
-
-        // Generate side triangles
-        for i in 0..slices {
-            let bottom1 = (i * 2) as u32;
-            let top1 = bottom1 + 1;
-            let bottom2 = ((i + 1) % slices * 2) as u32;
-            let top2 = bottom2 + 1;
-
-            builder.add_quad(bottom1, bottom2, top2, top1);
-        }
-
-        // Generate cap triangles
-        for i in 0..slices {
-            let bottom1 = (i * 2) as u32;
-            let bottom2 = ((i + 1) % slices * 2) as u32;
-
-            builder.add_triangle(bottom_center, bottom1, bottom2);
-
-            let top1 = bottom1 + 1;
-            let top2 = bottom2 + 1;
-
-            builder.add_triangle(top_center, top2, top1);
-        }
-
-        builder.build()
-    }
-
     /// Create a plane mesh
     pub fn create_plane(width: f32, height: f32, subdivisions: usize) -> MeshGeometry {
         let mut builder = Self::new();
@@ -348,168 +262,6 @@ impl MeshBuilder {
         builder.build()
     }
 
-    /// Create a torus (donut) mesh
-    pub fn create_torus(
-        outer_radius: f32,
-        inner_radius: f32,
-        outer_segments: usize,
-        inner_segments: usize,
-    ) -> MeshGeometry {
-        let mut builder = Self::new();
-        {
-            let material = builder.current_material_mut();
-            material.name = "torus".to_string();
-            material.diffuse_color = Vec3::new(0.85, 0.6, 0.4);
-            material.specular_color = Vec3::splat(0.3);
-            material.shininess = 40.0;
-        }
-
-        // Generate vertices
-        for i in 0..outer_segments {
-            let outer_angle = 2.0 * PI * i as f32 / outer_segments as f32;
-            let cos_outer = outer_angle.cos();
-            let sin_outer = outer_angle.sin();
-
-            for j in 0..inner_segments {
-                let inner_angle = 2.0 * PI * j as f32 / inner_segments as f32;
-                let cos_inner = inner_angle.cos();
-                let sin_inner = inner_angle.sin();
-
-                let x = (outer_radius + inner_radius * cos_inner) * cos_outer;
-                let y = inner_radius * sin_inner;
-                let z = (outer_radius + inner_radius * cos_inner) * sin_outer;
-
-                let position = Vec3::new(x, y, z);
-
-                // Calculate normal
-                let center_x = outer_radius * cos_outer;
-                let center_z = outer_radius * sin_outer;
-                let normal = Vec3::new(x - center_x, y, z - center_z).normalize();
-
-                let tex_coords = Vec2::new(
-                    i as f32 / outer_segments as f32,
-                    j as f32 / inner_segments as f32,
-                );
-
-                builder.add_vertex(position, normal, tex_coords);
-            }
-        }
-
-        // Generate triangles
-        for i in 0..outer_segments {
-            for j in 0..inner_segments {
-                let current = (i * inner_segments + j) as u32;
-                let next_i = ((i + 1) % outer_segments * inner_segments + j) as u32;
-                let next_j = (i * inner_segments + (j + 1) % inner_segments) as u32;
-                let next_both =
-                    ((i + 1) % outer_segments * inner_segments + (j + 1) % inner_segments) as u32;
-
-                builder.add_triangle(current, next_i, next_j);
-                builder.add_triangle(next_j, next_i, next_both);
-            }
-        }
-
-        builder.build()
-    }
-
-    /// Extrude a 2D shape along a path
-    pub fn extrude_along_path(shape: &[Vec2], path: &[Vec3], up_vector: Vec3) -> MeshGeometry {
-        let mut builder = Self::new();
-        {
-            let material = builder.current_material_mut();
-            material.name = "extrusion".to_string();
-            material.diffuse_color = Vec3::splat(0.9);
-            material.specular_color = Vec3::splat(0.2);
-        }
-        let shape_len = shape.len();
-        let path_len = path.len();
-
-        // Generate vertices
-        for i in 0..path_len {
-            let position = path[i];
-            let direction = if i < path_len - 1 {
-                (path[i + 1] - position).normalize()
-            } else if i > 0 {
-                (position - path[i - 1]).normalize()
-            } else {
-                Vec3::new(0.0, 1.0, 0.0)
-            };
-
-            let right = direction.cross(up_vector).normalize();
-            let up = right.cross(direction).normalize();
-
-            for (j, &local_pos) in shape.iter().enumerate().take(shape_len) {
-                let world_pos = position + right * local_pos.x + up * local_pos.y;
-
-                // Calculate normal (simplified)
-                let normal = up;
-
-                let tex_coords = Vec2::new(j as f32 / shape_len as f32, i as f32 / path_len as f32);
-
-                builder.add_vertex(world_pos, normal, tex_coords);
-            }
-        }
-
-        // Generate triangles
-        for i in 0..path_len - 1 {
-            for j in 0..shape_len {
-                let current = (i * shape_len + j) as u32;
-                let next_j = (i * shape_len + (j + 1) % shape_len) as u32;
-                let next_i = ((i + 1) * shape_len + j) as u32;
-                let next_both = ((i + 1) * shape_len + (j + 1) % shape_len) as u32;
-
-                builder.add_triangle(current, next_i, next_j);
-                builder.add_triangle(next_j, next_i, next_both);
-            }
-        }
-
-        builder.build()
-    }
-
-    /// Create a procedural terrain mesh
-    pub fn create_terrain(
-        width: f32,
-        height: f32,
-        resolution: usize,
-        height_function: impl Fn(f32, f32) -> f32,
-    ) -> MeshGeometry {
-        let mut builder = Self::new();
-        let half_width = width / 2.0;
-        let half_height = height / 2.0;
-
-        // Generate vertices
-        for i in 0..=resolution {
-            for j in 0..=resolution {
-                let x = -half_width + width * i as f32 / resolution as f32;
-                let z = -half_height + height * j as f32 / resolution as f32;
-                let y = height_function(x, z);
-
-                let position = Vec3::new(x, y, z);
-                let normal = Vec3::new(0.0, 1.0, 0.0); // Simplified normal
-                let tex_coords =
-                    Vec2::new(i as f32 / resolution as f32, j as f32 / resolution as f32);
-
-                builder.add_vertex(position, normal, tex_coords);
-            }
-        }
-
-        // Generate triangles
-        for i in 0..resolution {
-            for j in 0..resolution {
-                let top_left = (i * (resolution + 1) + j) as u32;
-                let top_right = top_left + 1;
-                let bottom_left = ((i + 1) * (resolution + 1) + j) as u32;
-                let bottom_right = bottom_left + 1;
-
-                builder.add_triangle(top_left, bottom_left, top_right);
-                builder.add_triangle(top_right, bottom_left, bottom_right);
-            }
-        }
-
-        let mut mesh = builder.build();
-        mesh.compute_normals(); // Compute proper normals for terrain
-        mesh
-    }
 }
 
 #[cfg(test)]

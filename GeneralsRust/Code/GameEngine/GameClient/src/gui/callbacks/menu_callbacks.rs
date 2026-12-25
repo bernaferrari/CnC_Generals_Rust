@@ -854,7 +854,6 @@ impl MenuManager {
         }
     }
 
-
     pub(crate) fn native_popup_message(&self) -> Option<(usize, &str)> {
         self.popup.native_message()
     }
@@ -899,8 +898,6 @@ impl Default for MenuManager {
         Self::new()
     }
 }
-
-
 
 /// Last CreditsMenu action recorded on this menu.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

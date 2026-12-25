@@ -103,23 +103,3 @@ impl Default for CollisionResponseHandler {
     }
 }
 
-/// Minimal no-op terrain collision handler matching the external surface.
-pub struct TerrainCollisionHandler;
-
-impl TerrainCollisionHandler {
-    pub fn new() -> Self {
-        Self
-    }
-
-    pub fn set_world_bounds(&mut self, _min_corner: Coord3D, _max_corner: Coord3D) {}
-
-    pub fn is_in_bounds(&self, _position: &Coord3D) -> bool {
-        true
-    }
-}
-
-impl Default for TerrainCollisionHandler {
-    fn default() -> Self {
-        Self::new()
-    }
-}

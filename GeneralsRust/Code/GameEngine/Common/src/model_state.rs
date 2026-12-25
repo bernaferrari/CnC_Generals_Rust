@@ -7,8 +7,6 @@
 // common::bit_flags::ModelConditionFlags struct provides the same indices
 // as constants.  We define the enum here for type-safe usage.
 
-pub const NUM_MODELCONDITION_DOOR_STATES: i32 = 4;
-
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 #[repr(i32)]
 pub enum ModelConditionFlagType {

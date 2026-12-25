@@ -9,11 +9,6 @@ impl InGameUI {
         self.add_message_text(text, None);
     }
 
-    pub fn message_color(&mut self, text: &str, color: u32) {
-        // C++ messageColor ORs GameMakeColor(0,0,0,255) (InGameUI.cpp:2069).
-        self.add_message_text(text, Some(color | 0xFF00_0000));
-    }
-
     /// C++ InGameUI.cpp:1633 — `m_messageDelayMS / LOGICFRAMES_PER_SECOND / 1000`.
     pub fn message_timeout_frames(message_delay_ms: i32) -> u32 {
         (message_delay_ms / 30 / 1000).max(0) as u32
@@ -97,18 +92,6 @@ impl InGameUI {
         self.messages_enabled
     }
 
-    pub fn are_messages_enabled(&self) -> bool {
-        self.messages_enabled
-    }
-
-    pub fn get_message_color(&self, index: i32) -> u32 {
-        if index % 2 == 0 {
-            self.message_color1
-        } else {
-            self.message_color2
-        }
-    }
-
     /// C++ InGameUI::update message fade (InGameUI.cpp:1636-1661).
     pub fn expire_messages(&mut self) {
         let message_timeout = Self::message_timeout_frames(self.message_delay_ms);
@@ -140,12 +123,6 @@ impl InGameUI {
         ((a as u32) << 24) | ((r as u32) << 16) | ((g as u32) << 8) | (b as u32)
     }
 
-    pub fn remove_message_at_index(&mut self, index: usize) {
-        if index < self.messages.len() {
-            self.messages.remove(index);
-        }
-    }
-
     pub fn get_messages(&self) -> &[MessageText] {
         &self.messages
     }
@@ -153,30 +130,6 @@ impl InGameUI {
     /// C++ InGameUI::freeMessageResources — ScoreScreen finishSinglePlayerInit.
     pub fn free_message_resources(&mut self) {
         self.messages.clear();
-    }
-
-    pub fn get_message_color1(&self) -> u32 {
-        self.message_color1
-    }
-
-    pub fn get_message_color2(&self) -> u32 {
-        self.message_color2
-    }
-
-    pub fn get_message_position(&self) -> (i32, i32) {
-        self.message_position
-    }
-
-    pub fn get_message_font_name(&self) -> &str {
-        &self.message_font_name
-    }
-
-    pub fn get_message_point_size(&self) -> i32 {
-        self.message_point_size
-    }
-
-    pub fn is_message_bold(&self) -> bool {
-        self.message_bold
     }
 
     // ── Military subtitle system ─────────────────────────────────────────
@@ -247,10 +200,6 @@ impl InGameUI {
             return None;
         }
         Some(tooltip)
-    }
-
-    fn mouseover_tooltip_for_template(template_name: &str) -> Option<String> {
-        Self::mouseover_tooltip_for_templates(template_name, template_name)
     }
 
     fn mouseover_tooltip_for_templates(
@@ -420,25 +369,6 @@ impl InGameUI {
         self.clear_tooltips_disabled();
     }
 
-    pub fn get_military_subtitle(&self) -> Option<&MilitarySubtitle> {
-        self.current_military_subtitle.as_ref()
-    }
-
-    /// Typed prefix only. Empty until the first post-delay character.
-    pub fn military_subtitle_visible_text(&self) -> Option<String> {
-        self.current_military_subtitle
-            .as_ref()
-            .map(MilitarySubtitle::visible_text)
-    }
-
-    pub fn expire_military_subtitle(&mut self) {
-        if let Some(sub) = &self.current_military_subtitle {
-            if self.current_frame >= sub.lifetime_frame {
-                self.remove_military_subtitle();
-            }
-        }
-    }
-
     pub fn disable_tooltips_until(&mut self, frame_num: u32) {
         if frame_num > self.tooltips_disabled_until {
             self.tooltips_disabled_until = frame_num;
@@ -588,40 +518,6 @@ impl InGameUI {
         self.military_caption_point_size.max(1) as f32 * 0.6
     }
 
-    /// C++ InGameUI.cpp:3461-3483 postDraw — typed lines + blinking block.
-    pub fn draw_military_subtitle(&self, renderer: &mut UIRenderer) {
-        let Some(subtitle) = self.current_military_subtitle.as_ref() else {
-            return;
-        };
-        let (r, g, b, a) = Self::unpack_argb(subtitle.color);
-        let color = [
-            r as f32 / 255.0,
-            g as f32 / 255.0,
-            b as f32 / 255.0,
-            a as f32 / 255.0,
-        ];
-        let drop = [0.0, 0.0, 0.0, a as f32 / 255.0];
-        let font_size = self.military_caption_point_size.max(1) as f32;
-        // C++ stacks lines by the measured font height, not the point size.
-        let line_pitch = self.military_caption_line_height().max(1) as f32;
-        let mut y = subtitle.position.1;
-        for line in subtitle.visible_lines() {
-            let pos = Vec2::new(subtitle.position.0, y);
-            let _ = renderer.draw_text_simple(line, pos + Vec2::new(1.0, 1.0), font_size, drop);
-            let _ = renderer.draw_text_simple(line, pos, font_size, color);
-            y += line_pitch;
-        }
-        if subtitle.block_drawn {
-            let height = font_size;
-            let width = height * 0.8;
-            renderer.draw_rect(
-                UIRect::new(subtitle.block_pos.0, subtitle.block_pos.1, width, height),
-                color,
-                0.0,
-            );
-        }
-    }
-
     fn military_caption_speed_frames(&self) -> u32 {
         get_global_language_read()
             .map(|language| language.military_caption_speed.max(0) as u32)
@@ -630,10 +526,6 @@ impl InGameUI {
 
     // ── Popup message system ─────────────────────────────────────────────
     // C++: InGameUI::popupMessage() (InGameUI.cpp:5137)
-
-    pub fn get_popup_message_color(&self) -> u32 {
-        self.popup_message_color
-    }
 
     // ── INI settings loading ─────────────────────────────────────────────
     // C++: InGameUI::init() loads Data\INI\InGameUI.ini via TheINIParser

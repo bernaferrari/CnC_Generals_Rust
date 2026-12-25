@@ -13,9 +13,9 @@ use crate::common::{DefaultThingTemplate, ThingTemplate};
 use crate::error::GameLogicError as GameError;
 use crate::helpers::{TheGameLogic, TheThingFactory, get_game_logic_random_value};
 use crate::object::drawable::{Drawable, DrawableExt, DrawableType};
-use crate::object::simple_object::{SimpleObject, SimpleObjectExt};
-use crate::object::structure::{Structure, StructureExt};
-use crate::object::unit::{Unit, UnitAIUpdate, UnitExt};
+use crate::object::simple_object::SimpleObject;
+use crate::object::structure::Structure;
+use crate::object::unit::{Unit, UnitAIUpdate};
 use crate::object::update::{
     AIUpdateModuleData, AssaultTransportAIUpdate,
     AssaultTransportAIUpdateModuleData, ChinookAIUpdate,
@@ -236,16 +236,6 @@ impl ObjectFactory {
         }
     }
 
-    /// Mutate this factory's explicit module catalog. This is the harness
-    /// replacement for ambient module-factory registration: custom test
-    /// constructors are installed on the exact factory that will use them.
-    pub fn with_module_catalog_mut<R>(
-        &self,
-        operation: impl FnOnce(&mut ModuleFactory) -> R,
-    ) -> Option<R> {
-        self.module_factory_slot.lock().as_mut().map(operation)
-    }
-
     /// Clear runtime construction state while retaining this factory as the
     /// same receiving owner. ObjectManager::reset replaces factory contents;
     /// it must not sever a world-shared factory handle.
@@ -373,94 +363,6 @@ impl ObjectFactory {
             .ok_or("prepared Object absent during identity admission")?;
         game_logic.track_object_in_update_list(owner)?;
         Ok(id)
-    }
-
-    /// Ordinary native birth consumes the driving GameLogic identity once.
-    /// Construction only pins the supplied team; membership callbacks are an
-    /// explicit admission phase after every installed interface exists.
-    pub(crate) fn prepare_object_owned(
-        &mut self,
-        game_logic: &mut crate::system::game_logic::GameLogic,
-        template: Arc<dyn ThingTemplate>,
-        position: Coord3D,
-        team: Option<Arc<RwLock<Team>>>,
-        flags: ObjectCreationFlags,
-        lookup: &mut crate::locomotor::LocomotorTemplateLookup<'_>,
-        body_definitions: Arc<crate::object::body::active_body::BodyDefinitionCatalog>,
-        module_factory: &ModuleFactory,
-        repulsors_enabled: Option<bool>,
-    ) -> Result<ObjectID, Box<dyn std::error::Error + Send + Sync>> {
-        let name = template.get_name().to_string();
-        self.template_cache.insert(name.clone(), template);
-        let object_id = game_logic.allocate_object_id();
-        let birth_frame = game_logic.get_frame();
-        let object_world = game_logic.owned_object_world();
-        let player_list = game_logic.owned_player_list();
-        let id = self.create_object_inner(
-            &name,
-            position,
-            team,
-            flags | ObjectCreationFlags::NO_DRAWABLE,
-            ObjectStatusMaskType::NONE,
-            false,
-            Some(object_id),
-            Some(birth_frame),
-            Some(lookup),
-            Some(body_definitions),
-            Some(module_factory),
-            object_world,
-            player_list,
-            repulsors_enabled,
-            Some(game_logic.cave_system_mut()),
-            None,
-        )?;
-        let owner = self
-            .get_object(id)
-            .and_then(|slot| slot.get_base_object())
-            .ok_or("prepared Object absent during identity admission")?;
-        game_logic.track_object_in_update_list(owner)?;
-        Ok(id)
-    }
-
-    /// Restore construction uses the saved identity from the start: cached
-    /// module owners must never be assembled under a temporary allocated id.
-    /// This factory is the detached receiving candidate, not a live overlay.
-    pub(crate) fn prepare_saved_object(
-        &mut self,
-        template: Arc<dyn ThingTemplate>,
-        object_id: ObjectID,
-        lookup: &mut crate::locomotor::LocomotorTemplateLookup<'_>,
-        body_definitions: Arc<crate::object::body::active_body::BodyDefinitionCatalog>,
-        module_factory: &ModuleFactory,
-        repulsors_enabled: Option<bool>,
-    ) -> Result<ObjectID, Box<dyn std::error::Error + Send + Sync>> {
-        if object_id == crate::common::INVALID_ID
-            || object_id == ObjectID::MAX
-            || self.object_registry.contains_key(&object_id)
-        {
-            return Err(format!("invalid or duplicate saved Object id {object_id}").into());
-        }
-        let name = template.get_name().to_string();
-        self.template_cache.insert(name.clone(), template);
-        self.create_object_inner(
-            &name,
-            Coord3D::ZERO,
-            None,
-            ObjectCreationFlags::NO_DRAWABLE,
-            ObjectStatusMaskType::NONE,
-            false,
-            Some(object_id),
-            // The original saved update wake is applied by Xfer.
-            Some(0),
-            Some(lookup),
-            Some(body_definitions),
-            Some(module_factory),
-            None,
-            None,
-            repulsors_enabled,
-            None,
-            None,
-        )
     }
 
     fn create_object_inner(
@@ -691,89 +593,9 @@ impl ObjectFactory {
         self.update_pool_stats(&object_type);
     }
 
-    /// C++ ThingFactory::newObject creates under the driving GameLogic's
-    /// provisional ID. The Rust factory wrapper is built once setID has run.
-    pub(crate) fn assemble_core_restore(
-        template: Arc<dyn ThingTemplate>,
-        object_id: ObjectID,
-        team: Arc<RwLock<Team>>,
-        frame: u32,
-        world: &Arc<crate::system::engine_stores::WorldServices>,
-        caves: &mut crate::system::cave_system::CaveSystem,
-    ) -> Result<Arc<RwLock<Object>>, Box<dyn std::error::Error + Send + Sync>> {
-        let prepare_ai = Self::determine_object_type(template.as_ref()) == ObjectType::Unit
-            || template
-                .get_behavior_module_info()
-                .iter()
-                .any(|entry| matches!(entry.name.as_str(), "AIUpdateInterface" | "DozerAIUpdate"));
-        let status = template.get_initial_object_status();
-        let catalog = world.common().module_factory.lock();
-        let actor = Object::new_with_id_admission(
-            template,
-            object_id,
-            status,
-            Some(team),
-            prepare_ai,
-            ObjectAssembly::CoreRestore,
-            None,
-            None,
-            catalog.as_ref(),
-            Some(crate::object::ObjectWorld::of(world)),
-            Some(Arc::clone(world.players())),
-            Some(frame),
-            None,
-            Some(caves),
-        )?;
-        actor
-            .write()
-            .map_err(|_| "restored Object lock poisoned")?
-            .set_prepared_position(&Coord3D::ZERO);
-        Ok(actor)
-    }
-
-    pub(crate) fn record_core_restored_object(
-        &mut self,
-        object_id: ObjectID,
-        actor: &Arc<RwLock<Object>>,
-    ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
-        if self.object_registry.contains_key(&object_id) {
-            return Err(format!("factory already contains Object {object_id}").into());
-        }
-        let template = actor
-            .read()
-            .map_err(|_| "restored Object lock poisoned")?
-            .get_template()
-            .clone();
-        let object_type = Self::determine_object_type(template.as_ref());
-        let instance = Self::wrap_object(object_type, object_id, actor, template.as_ref())?;
-        self.record_constructed_object(object_id, object_type, instance);
-        Ok(())
-    }
-
     /// Get object by ID
     pub fn get_object(&self, object_id: ObjectID) -> Option<&GameObjectInstance> {
         self.object_registry.get(&object_id)
-    }
-
-    /// Check entry using this factory's canonical objects, including a redirected
-    /// Overlord payload. The compatibility registry never selects the child.
-    pub fn can_enter_object(
-        &self,
-        passenger: &Object,
-        target: &Object,
-        source: crate::ai::CommandSourceType,
-        mode: crate::action_manager::CanEnterType,
-    ) -> bool {
-        crate::action_manager::TheActionManager::can_enter_object_with_lookup(
-            passenger,
-            target,
-            source,
-            mode,
-            &|id| {
-                self.get_object(id)
-                    .and_then(GameObjectInstance::get_base_object)
-            },
-        )
     }
 
     /// Get mutable object by ID
@@ -804,31 +626,6 @@ impl ObjectFactory {
         }
     }
 
-    /// Update all objects for one frame
-
-    pub(crate) fn take_native_retiring_object(
-        &mut self,
-        object_id: ObjectID,
-        owner: &Arc<RwLock<Object>>,
-    ) -> Result<GameObjectInstance, String> {
-        let actual = self
-            .object_registry
-            .get(&object_id)
-            .and_then(|slot| slot.get_base_object())
-            .ok_or("retiring factory object absent")?;
-        if !Arc::ptr_eq(&actual, owner) {
-            return Err("foreign retiring factory object".into());
-        }
-        let instance = self
-            .object_registry
-            .remove(&object_id)
-            .expect("validated retiring entry");
-        self.destruction_queue.retain(|id| *id != object_id);
-        self.update_pool_stats_destroyed(&instance.object_type());
-        self.total_objects_destroyed = self.total_objects_destroyed.wrapping_add(1);
-        Ok(instance)
-    }
-
     /// Retire factory wrappers only after the driving owner retires admission.
     /// The factory never unregisters lookup or finalizes gameplay objects.
     fn process_destruction_queue(&mut self, game_logic: &crate::system::game_logic::GameLogic) {
@@ -847,33 +644,6 @@ impl ObjectFactory {
 
     pub(crate) fn instances(&self) -> impl Iterator<Item = &GameObjectInstance> {
         self.object_registry.values()
-    }
-
-    /// Get all objects of a specific type
-    pub fn get_objects_by_type<F>(&self, type_check: F) -> Vec<ObjectID>
-    where
-        F: Fn(&GameObjectInstance) -> bool,
-    {
-        self.object_registry
-            .iter()
-            .filter(|(_, obj)| type_check(obj))
-            .map(|(id, _)| *id)
-            .collect()
-    }
-
-    /// Get all units
-    pub fn get_all_units(&self) -> Vec<ObjectID> {
-        self.get_objects_by_type(|obj| obj.is_unit())
-    }
-
-    /// Get all structures
-    pub fn get_all_structures(&self) -> Vec<ObjectID> {
-        self.get_objects_by_type(|obj| obj.is_structure())
-    }
-
-    /// Get all projectiles
-    pub fn get_all_projectiles(&self) -> Vec<ObjectID> {
-        self.get_objects_by_type(|obj| obj.is_projectile())
     }
 
     /// Get statistics

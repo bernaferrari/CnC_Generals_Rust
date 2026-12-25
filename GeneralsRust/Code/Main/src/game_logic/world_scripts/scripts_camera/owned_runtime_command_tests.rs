@@ -1052,9 +1052,6 @@ fn borrowed_script_topple_override_reaches_immediate_named_and_negative_team_dea
     }
 }
 
-
-
-
 #[test]
 fn team_move_admits_roster_order_before_waypoint_and_keeps_membership_when_missing() {
     // C++ ScriptActions::doMoveToWaypoint:
@@ -1161,7 +1158,6 @@ fn team_move_admits_roster_order_before_waypoint_and_keeps_membership_when_missi
         );
     }
 }
-
 
 #[test]
 fn two_worlds_taking_turns_on_one_thread_read_only_their_own_control_bar() {

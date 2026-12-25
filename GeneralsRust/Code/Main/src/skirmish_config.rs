@@ -32,10 +32,7 @@ use admission::resolve_skirmish_slots_for_owner;
 pub use builders::{config_from_skirmish_menu, golden_skirmish_config};
 pub(crate) use builders::golden_skirmish_config_in;
 #[cfg(feature = "game_client")]
-pub use builders::{
-    config_from_client_skirmish_setup, config_from_skirmish_launch,
-    config_from_skirmish_launch_in,
-};
+pub use builders::{config_from_client_skirmish_setup, config_from_skirmish_launch_in};
 #[cfg(feature = "game_client")]
 pub(crate) use builders::{
     config_from_client_lan_setup_with_definitions,

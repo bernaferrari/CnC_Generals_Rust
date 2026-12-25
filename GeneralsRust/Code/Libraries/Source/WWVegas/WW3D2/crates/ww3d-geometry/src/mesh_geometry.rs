@@ -45,14 +45,6 @@ impl MeshTriangle {
     }
 }
 
-/// Material run for efficient rendering
-#[derive(Debug, Clone)]
-pub struct MaterialRun {
-    pub material: MeshMaterial,
-    pub start_triangle: usize,
-    pub triangle_count: usize,
-}
-
 /// Mesh geometry structure
 #[derive(Debug, Clone)]
 pub struct MeshGeometry {
@@ -119,15 +111,6 @@ impl MeshGeometry {
         self.cull_tree.insert(tree)
     }
 
-    /// Ensure a cull tree exists and return a mutable reference to it.
-    pub fn ensure_cull_tree_mut(&mut self) -> &mut AABTree {
-        let tree = match self.cull_tree.take() {
-            Some(existing) => existing,
-            None => self.build_cull_tree(),
-        };
-        self.cull_tree.insert(tree)
-    }
-
     /// Add a vertex to the mesh
     pub fn add_vertex(&mut self, vertex: MeshVertex) {
         self.vertices.push(vertex);
@@ -150,37 +133,14 @@ impl MeshGeometry {
         self.materials.push(material);
     }
 
-    /// Set mesh name (matches C++ MeshGeometryClass::Set_Name semantics)
-    pub fn set_mesh_name<S: Into<String>>(&mut self, name: S) {
-        self.mesh_name = Some(name.into());
-    }
-
     /// Get mesh name
     pub fn mesh_name(&self) -> Option<&str> {
         self.mesh_name.as_deref()
     }
 
-    /// Set user text blob
-    pub fn set_user_text<S: Into<String>>(&mut self, text: S) {
-        self.user_text = Some(text.into());
-    }
-
     /// Get user text
     pub fn user_text(&self) -> Option<&str> {
         self.user_text.as_deref()
-    }
-
-    /// Assign surface type metadata for a polygon
-    pub fn set_polygon_surface_type(&mut self, index: usize, surface_type: u32) {
-        if index < self.poly_surface_types.len() {
-            self.poly_surface_types[index] = surface_type;
-            self.invalidate_cull_tree();
-        }
-    }
-
-    /// Read surface type metadata for a polygon
-    pub fn polygon_surface_type(&self, index: usize) -> Option<u32> {
-        self.poly_surface_types.get(index).copied()
     }
 
     /// Compute plane equations (Vec4 form) for every polygon
@@ -301,123 +261,6 @@ impl MeshGeometry {
             if vertex.normal.length_squared() > EPSILON {
                 vertex.normal = vertex.normal.normalize();
             }
-        }
-    }
-
-    /// Optimize mesh for rendering (vertex cache optimization)
-    pub fn optimize_for_rendering(&mut self) {
-        // Implement vertex cache optimization algorithm
-        // This is a simplified version - real implementation would use more sophisticated algorithms
-
-        let mut new_triangles = Vec::new();
-        let mut new_plane_equations = Vec::new();
-        let mut new_surface_types = Vec::new();
-        let _used_vertices = vec![false; self.vertices.len()];
-        let mut vertex_scores = vec![0.0; self.vertices.len()];
-
-        // Calculate vertex scores based on connectivity
-        for triangle in &self.triangles {
-            for &vertex_index in &triangle.indices {
-                vertex_scores[vertex_index as usize] += 1.0;
-            }
-        }
-
-        // Sort triangles by vertex scores (highest first)
-        let mut triangle_indices: Vec<usize> = (0..self.triangles.len()).collect();
-        let triangle_indices_clone = triangle_indices.clone();
-        triangle_indices.sort_by(|&a, &b| {
-            let score_a = triangle_indices_clone[a..]
-                .iter()
-                .map(|&i| {
-                    vertex_scores[self.triangles[i].indices[0] as usize]
-                        + vertex_scores[self.triangles[i].indices[1] as usize]
-                        + vertex_scores[self.triangles[i].indices[2] as usize]
-                })
-                .sum::<f32>();
-            let score_b = triangle_indices_clone[b..]
-                .iter()
-                .map(|&i| {
-                    vertex_scores[self.triangles[i].indices[0] as usize]
-                        + vertex_scores[self.triangles[i].indices[1] as usize]
-                        + vertex_scores[self.triangles[i].indices[2] as usize]
-                })
-                .sum::<f32>();
-            score_b.total_cmp(&score_a)
-        });
-
-        // Reorder triangles
-        for &index in &triangle_indices {
-            new_triangles.push(self.triangles[index]);
-            new_plane_equations.push(
-                self.plane_equations
-                    .get(index)
-                    .copied()
-                    .unwrap_or(Vec4::ZERO),
-            );
-            new_surface_types.push(self.poly_surface_types.get(index).copied().unwrap_or(0));
-        }
-
-        self.triangles = new_triangles;
-        self.plane_equations = new_plane_equations;
-        self.poly_surface_types = new_surface_types;
-        self.poly_count = self.triangles.len();
-        self.invalidate_cull_tree();
-    }
-
-    /// Generate tangent space for normal mapping
-    pub fn generate_tangents(&mut self) {
-        // Initialize tangents and bitangents
-        let mut tangents = vec![Vec3::ZERO; self.vertices.len()];
-        let mut bitangents = vec![Vec3::ZERO; self.vertices.len()];
-
-        for triangle in &self.triangles {
-            let i0 = triangle.indices[0] as usize;
-            let i1 = triangle.indices[1] as usize;
-            let i2 = triangle.indices[2] as usize;
-
-            let v0 = self.vertices[i0];
-            let v1 = self.vertices[i1];
-            let v2 = self.vertices[i2];
-
-            let edge1 = v1.position - v0.position;
-            let edge2 = v2.position - v0.position;
-
-            let delta_uv1 = v1.tex_coords - v0.tex_coords;
-            let delta_uv2 = v2.tex_coords - v0.tex_coords;
-
-            let f = 1.0 / (delta_uv1.x * delta_uv2.y - delta_uv2.x * delta_uv1.y);
-
-            let tangent = Vec3::new(
-                f * (delta_uv2.y * edge1.x - delta_uv1.y * edge2.x),
-                f * (delta_uv2.y * edge1.y - delta_uv1.y * edge2.y),
-                f * (delta_uv2.y * edge1.z - delta_uv1.y * edge2.z),
-            );
-
-            let bitangent = Vec3::new(
-                f * (-delta_uv2.x * edge1.x + delta_uv1.x * edge2.x),
-                f * (-delta_uv2.x * edge1.y + delta_uv1.x * edge2.y),
-                f * (-delta_uv2.x * edge1.z + delta_uv1.x * edge2.z),
-            );
-
-            tangents[i0] += tangent;
-            tangents[i1] += tangent;
-            tangents[i2] += tangent;
-
-            bitangents[i0] += bitangent;
-            bitangents[i1] += bitangent;
-            bitangents[i2] += bitangent;
-        }
-
-        // Orthogonalize tangents with normals and normalize
-        for (i, vertex) in self.vertices.iter().enumerate() {
-            let normal = vertex.normal;
-            let tangent = tangents[i];
-
-            // Gram-Schmidt orthogonalization
-            let _ortho_tangent = (tangent - normal * normal.dot(tangent)).normalize();
-
-            // Store tangent in vertex (we could extend MeshVertex to include tangent/bitangent)
-            // For now, we'll skip storing them as the original WW3D might not have had this
         }
     }
 
@@ -592,37 +435,6 @@ impl MeshGeometry {
         self.invalidate_cull_tree();
     }
 
-    /// Remove degenerate triangles
-    pub fn remove_degenerate_triangles(&mut self) {
-        let mut new_triangles = Vec::new();
-        let mut new_surface_types = Vec::new();
-        let mut new_plane_equations = Vec::new();
-
-        for (i, triangle) in self.triangles.iter().enumerate() {
-            let v0 = self.vertices[triangle.indices[0] as usize];
-            let v1 = self.vertices[triangle.indices[1] as usize];
-            let v2 = self.vertices[triangle.indices[2] as usize];
-
-            let edge1 = v1.position - v0.position;
-            let edge2 = v2.position - v0.position;
-            let cross = edge1.cross(edge2);
-
-            if cross.length_squared() > EPSILON * EPSILON {
-                new_triangles.push(*triangle);
-                new_surface_types.push(self.poly_surface_types.get(i).copied().unwrap_or(0));
-                new_plane_equations
-                    .push(self.plane_equations.get(i).copied().unwrap_or(Vec4::ZERO));
-            }
-        }
-
-        self.triangles = new_triangles;
-        self.poly_surface_types = new_surface_types;
-        self.plane_equations = new_plane_equations;
-        self.poly_count = self.triangles.len();
-        self.compute_plane_equations();
-        self.invalidate_cull_tree();
-    }
-
     /// Flip triangle winding order
     pub fn flip_winding(&mut self) {
         for triangle in &mut self.triangles {
@@ -631,31 +443,6 @@ impl MeshGeometry {
         self.compute_plane_equations();
     }
 
-    /// Generate wireframe representation
-    pub fn generate_wireframe(&self) -> Vec<LineSegment> {
-        let mut lines = Vec::new();
-        let mut edge_set = std::collections::HashSet::new();
-
-        for triangle in &self.triangles {
-            let edges = [
-                (triangle.indices[0], triangle.indices[1]),
-                (triangle.indices[1], triangle.indices[2]),
-                (triangle.indices[2], triangle.indices[0]),
-            ];
-
-            for (i0, i1) in edges {
-                let edge_key = if i0 < i1 { (i0, i1) } else { (i1, i0) };
-
-                if edge_set.insert(edge_key) {
-                    let v0 = self.vertices[i0 as usize].position;
-                    let v1 = self.vertices[i1 as usize].position;
-                    lines.push(LineSegment::new(v0, v1));
-                }
-            }
-        }
-
-        lines
-    }
 }
 
 /// Mesh material structure
@@ -724,48 +511,6 @@ impl MeshGeometry {
         }
     }
 
-    /// Process material run for rendering optimization
-    pub fn process_material_run(&self) -> Vec<MaterialRun> {
-        // Group triangles by material for efficient rendering
-        let mut material_runs = Vec::new();
-        let mut current_material = None;
-        let mut run_start = 0;
-
-        for (i, triangle) in self.triangles.iter().enumerate() {
-            let material_index = triangle.material_index as usize;
-            let material = if material_index < self.materials.len() {
-                Some(&self.materials[material_index])
-            } else {
-                None
-            };
-
-            if current_material != material {
-                // End previous run
-                if let Some(mat) = current_material {
-                    material_runs.push(MaterialRun {
-                        material: mat.clone(),
-                        start_triangle: run_start,
-                        triangle_count: i - run_start,
-                    });
-                }
-
-                // Start new run
-                current_material = material;
-                run_start = i;
-            }
-        }
-
-        // End final run
-        if let Some(mat) = current_material {
-            material_runs.push(MaterialRun {
-                material: mat.clone(),
-                start_triangle: run_start,
-                triangle_count: self.triangles.len() - run_start,
-            });
-        }
-
-        material_runs
-    }
 }
 
 #[cfg(test)]

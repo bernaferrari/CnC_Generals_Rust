@@ -458,7 +458,6 @@ impl<'a> NativeMapAttempt<'a> {
         self
     }
 
-
     pub(super) fn with_pristine_bones(
         mut self,
         assets: &'a dyn crate::assets::pristine_bones::PristineBoneAssets,

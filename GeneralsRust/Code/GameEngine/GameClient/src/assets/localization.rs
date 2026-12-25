@@ -859,43 +859,9 @@ impl LocalizationManager {
         self.get_current_language().is_some_and(|lang| lang.is_rtl)
     }
 
-    /// Get language completion percentage
-    pub fn get_completion_percentage(&self, language_code: &str) -> f32 {
-        self.state
-            .read()
-            .language_packs
-            .get(language_code)
-            .map_or(0.0, |pack| pack.language.completion)
-    }
-
     /// Get localization statistics
     pub fn get_stats(&self) -> LocalizationStats {
         self.state.read().stats.clone()
-    }
-
-    /// Preload commonly used translations into cache
-    pub fn preload_common_translations(&self) {
-        let common_keys = [
-            "menu.main.title",
-            "menu.main.new_game",
-            "menu.main.load_game",
-            "menu.main.options",
-            "menu.main.exit",
-            "game.loading",
-            "game.paused",
-            "game.victory",
-            "game.defeat",
-            "ui.ok",
-            "ui.cancel",
-            "ui.yes",
-            "ui.no",
-        ];
-
-        for &key in &common_keys {
-            let _ = self.get_text(key);
-        }
-
-        log::debug!("Preloaded {} common translations", common_keys.len());
     }
 
     /// Clear translation cache
@@ -904,60 +870,6 @@ impl LocalizationManager {
         log::debug!("Translation cache cleared");
     }
 
-    /// Export translations to file (for translators)
-    pub fn export_translations(
-        &self,
-        language_code: &str,
-        output_path: &Path,
-    ) -> Result<(), LocalizationError> {
-        // Serialize while holding the read lock; perform disk I/O after dropping it.
-        let json = {
-            let state = self.state.read();
-            let pack = state.language_packs.get(language_code).ok_or_else(|| {
-                LocalizationError::LanguagePackNotFound {
-                    language: language_code.to_string(),
-                }
-            })?;
-            serde_json::to_string_pretty(pack)
-                .map_err(|e| LocalizationError::EncodingError(e.to_string()))?
-        };
-
-        std::fs::write(output_path, json)?;
-        log::info!(
-            "Exported translations for {} to {}",
-            language_code,
-            output_path.display()
-        );
-        Ok(())
-    }
-
-    /// Validate all loaded language packs
-    pub fn validate_all_languages(&self) -> HashMap<String, Vec<String>> {
-        let mut validation_results = HashMap::new();
-        let state = self.state.read();
-
-        for (lang_code, pack) in state.language_packs.iter() {
-            let mut issues = Vec::new();
-
-            // Check translation coverage
-            if pack.language.completion < 90.0 {
-                issues.push(format!("Low completion: {:.1}%", pack.language.completion));
-            }
-
-            // Check for format string issues
-            for (key, translation) in &pack.translations {
-                if let Err(error) = self.validate_format_string(&translation.text) {
-                    issues.push(format!("Format error in '{}': {}", key, error));
-                }
-            }
-
-            if !issues.is_empty() {
-                validation_results.insert(lang_code.clone(), issues);
-            }
-        }
-
-        validation_results
-    }
 }
 
 impl From<LocalizationError> for AssetError {

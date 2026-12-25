@@ -73,7 +73,6 @@ pub(crate) fn read_owned_definition_companions(
     Ok(sources)
 }
 
-
 /// C++ loadMapINI resolves map.str beside the selected map through TheFileSystem.
 pub(crate) fn read_map_text_companion(
     source: &str,

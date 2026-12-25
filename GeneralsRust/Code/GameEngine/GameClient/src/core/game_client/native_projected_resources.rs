@@ -12,27 +12,6 @@ pub(crate) struct NativeProjectedDecals {
 }
 
 impl NativeProjectedDecals {
-    pub(crate) fn leftover_add(
-        &mut self,
-        texture: &str,
-        radius: f32,
-        x: f32,
-        y: f32,
-        z: f32,
-        color_argb: u32,
-        opacity: f32,
-    ) -> Option<u64> {
-        self.leftover_add_with_shadow_type(
-            texture,
-            radius,
-            x,
-            y,
-            z,
-            color_argb,
-            opacity,
-            game_engine::common::thing::radius_decal_data::SHADOW_ALPHA_DECAL,
-        )
-    }
 
     pub(crate) fn leftover_add_with_shadow_type(
         &mut self,

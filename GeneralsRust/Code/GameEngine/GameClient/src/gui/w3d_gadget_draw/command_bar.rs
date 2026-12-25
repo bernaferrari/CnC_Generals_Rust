@@ -1,12 +1,5 @@
 use super::*;
 
-/// Wire WND-named ControlBar chrome to the shipped W3D draw callbacks.
-/// Called from ControlBar::update (not from inside draw_all — that holds WM mut).
-pub fn ensure_control_bar_wnd_draw_callbacks(
-    receiving_manager: &mut crate::gui::window_manager::WindowManager,
-) {
-    ensure_control_bar_wnd_draw_callbacks_receiving(receiving_manager);
-}
 pub fn ensure_control_bar_wnd_draw_callbacks_receiving(
     receiving_manager: &mut crate::gui::window_manager::WindowManager,
 ) {

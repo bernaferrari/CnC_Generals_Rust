@@ -2398,7 +2398,6 @@ mod map_side_dict_tests {
     }
 }
 
-
 /// One world's authored Rank.ini rows (C++ `TheRankInfoStore`), each granted
 /// science named through that world's receiving science catalog.
 #[derive(Debug, Clone, Default, PartialEq)]

@@ -154,22 +154,6 @@ impl TabControl {
         }
     }
 
-    /// Remove a tab
-    pub fn remove_tab(&mut self, tab_id: u32) -> bool {
-        if let Some(pos) = self.tabs.iter().position(|t| t.id == tab_id) {
-            self.tabs.remove(pos);
-
-            if self.selected_tab == Some(tab_id) {
-                self.selected_tab = self.tabs.first().map(|t| t.id);
-                self.active_index = 0;
-            }
-
-            true
-        } else {
-            false
-        }
-    }
-
     /// Select tab
     pub fn select_tab(&mut self, tab_id: u32) -> bool {
         if self.tabs.is_empty() {

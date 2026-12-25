@@ -169,27 +169,8 @@ impl ScriptConditionFallback for ScriptEngine {
     }
 }
 
-fn script_priority_template_name(driver: &dyn ScriptExecutionDriver, name: &str) -> Option<String> {
-    match driver.literal_template_exists(name) {
-        ScriptOwnerQuery::Present(true) => Some(name.to_owned()),
-        ScriptOwnerQuery::Present(false) | ScriptOwnerQuery::Missing => None,
-        ScriptOwnerQuery::Unavailable => legacy_priority_template_name(name),
-    }
-}
-
 fn legacy_priority_template_name(name: &str) -> Option<String> {
     TheThingFactory::find_template(name).map(|template| template.get_name().to_string())
-}
-
-fn script_priority_templates_with_kind(
-    driver: &dyn ScriptExecutionDriver,
-    kind: KindOfMask,
-) -> Option<Vec<String>> {
-    match driver.priority_templates_with_kind(kind) {
-        ScriptOwnerQuery::Present(names) => Some(names),
-        ScriptOwnerQuery::Missing => None,
-        ScriptOwnerQuery::Unavailable => legacy_priority_template_names_of_kind(kind),
-    }
 }
 
 fn legacy_priority_template_names_of_kind(kind: KindOfMask) -> Option<Vec<String>> {
@@ -209,32 +190,6 @@ fn legacy_priority_template_names(
         current = template.get_next_template().as_ref().cloned();
     }
     Some(names)
-}
-
-pub(crate) fn script_timer_random_int(
-    driver: &dyn ScriptExecutionDriver,
-    low: i32,
-    high: i32,
-) -> i32 {
-    use game_engine::common::random_value::get_game_logic_random_value;
-
-    match driver.logic_random() {
-        Some(random) => random.next_int(low, high),
-        None => get_game_logic_random_value(low, high),
-    }
-}
-
-pub(crate) fn script_timer_random_real(
-    driver: &dyn ScriptExecutionDriver,
-    low: f32,
-    high: f32,
-) -> f32 {
-    use game_engine::common::random_value::get_game_logic_random_value_real;
-
-    match driver.logic_random() {
-        Some(random) => random.next_real(low, high),
-        None => get_game_logic_random_value_real(low, high),
-    }
 }
 
 impl ScriptEngine {
@@ -266,54 +221,6 @@ impl ScriptEngine {
         let fallback = (!driver.uses_receiving_script_bindings())
             .then_some(self as &dyn ScriptConditionFallback);
         ScriptDriverQueries::new(driver, fallback)
-    }
-
-    pub(crate) fn execute_local_control_action(
-        &self,
-        action: &ScriptAction,
-        driver: &dyn ScriptExecutionDriver,
-    ) -> Result<ScriptActionResult, ScriptError> {
-        let handled = self.runtime.try_execute_control_action(
-            action,
-            |name, active| self.notify_script_activation(name, active),
-            |name| script_priority_template_name(driver, name),
-            |kind| script_priority_templates_with_kind(driver, kind),
-        )?;
-        if handled {
-            Ok(ScriptActionResult::Success)
-        } else {
-            Err(ScriptError::ExecutionFailed(format!(
-                "Expected interpreter control, got {:?}",
-                action.action_type,
-            )))
-        }
-    }
-
-    pub(crate) fn apply_standalone_render_policy(
-        &self,
-        policy: generals_sim::scripting::world::ScriptRenderPolicy,
-    ) {
-        use generals_sim::scripting::world::ScriptRenderPolicy;
-
-        match policy {
-            ScriptRenderPolicy::InfantryLightScale(scale) => {
-                self.common
-                    .system
-                    .runtime_global_data
-                    .write()
-                    .script_override_infantry_light_scale = scale;
-            }
-            ScriptRenderPolicy::DynamicLod(enabled) => {
-                let logic = self.object_registry.owning_logic().or_else(|| {
-                    self.owner_world
-                        .upgrade()
-                        .map(|owner| owner.game_logic_mutex())
-                });
-                if let Some(Ok(mut logic)) = logic.map(|logic| logic.lock()) {
-                    logic.set_show_dynamic_lod(enabled);
-                }
-            }
-        }
     }
 
     /// The standalone side walk releases its roster loans before running actions.

@@ -157,30 +157,6 @@ impl CollisionSystem {
         Ok(())
     }
 
-    pub(crate) fn rekey_restored_birth(
-        &mut self,
-        provisional: ObjectId,
-        saved: ObjectId,
-        ghosts: &mut crate::object::W3DGhostObjectManager,
-    ) -> Result<(), &'static str> {
-        if self.object_configs.contains_key(&saved) {
-            return Err("saved identity already has collision settings");
-        }
-        self.pm_mut()
-            .rekey_restored_birth(provisional, saved, ghosts)?;
-        if let Some(config) = self.object_configs.remove(&provisional) {
-            self.object_configs.insert(saved, config);
-        }
-        Ok(())
-    }
-
-    pub(crate) fn check_restored_birth_identity(&self, saved: ObjectId) -> Result<(), &'static str> {
-        if self.object_configs.contains_key(&saved) {
-            return Err("saved identity already has collision settings");
-        }
-        self.pm().check_restored_birth_identity(saved)
-    }
-
     /// Update an object's position
     pub fn update_object_position(
         &mut self,
@@ -208,52 +184,6 @@ impl CollisionSystem {
                 from_birth: false,
             },
         );
-    }
-
-    pub(crate) fn set_birth_collision_config(
-        &mut self,
-        id: ObjectId,
-        config: CollisionResponseConfig,
-    ) {
-        self.object_configs.insert(
-            id,
-            ConfiguredResponse {
-                config,
-                from_birth: true,
-            },
-        );
-    }
-
-    pub(crate) fn process_collisions_with(
-        &mut self,
-        callbacks: Option<&CollisionManager>,
-        mut physics: Option<&mut super::AuthoredContactPhysics<'_>>,
-        find_object: impl Fn(ObjectId) -> Option<Arc<RwLock<Object>>>,
-    ) -> Result<usize, CollisionError> {
-        self.frame_number += 1;
-        self.collision_count = 0;
-
-        // Build list of potentially colliding object pairs
-        self.pm_mut().build_contact_list();
-        let Some(callbacks) = callbacks else {
-            return Ok(0);
-        };
-        let contacts = self.pm().get_contact_list().to_vec();
-
-        // Test each pair and apply responses
-        for (id_a, id_b) in contacts {
-            if self.test_and_respond_collision_with(
-                id_a,
-                id_b,
-                callbacks,
-                physics.as_deref_mut(),
-                &find_object,
-            )? {
-                self.collision_count += 1;
-            }
-        }
-
-        Ok(self.collision_count)
     }
 
     /// Test collision between two objects and apply response if colliding
@@ -895,27 +825,6 @@ impl CollisionSystem {
             .unwrap_or(false)
     }
 
-    /// Find all objects within a radius of a position
-    pub fn query_objects_in_radius(&self, center: &Coord3D, radius: f32) -> Vec<ObjectId> {
-        self.pm().find_objects_in_radius(center, radius, &[])
-    }
-
-    /// Find closest N objects to a position
-    pub fn query_closest_objects(
-        &self,
-        center: &Coord3D,
-        max_count: usize,
-        max_radius: f32,
-    ) -> Vec<(ObjectId, f32)> {
-        self.pm().find_closest_objects(center, max_count, max_radius, &[])
-    }
-
-    /// Check if a specific position would collide with anything
-    pub fn test_position(&self, position: &Coord3D, test_radius: f32) -> bool {
-        let nearby = self.pm().find_objects_in_radius(position, test_radius, &[]);
-        !nearby.is_empty()
-    }
-
     /// Get collision statistics
     pub fn get_statistics(&self) -> CollisionSystemStatistics {
         let partition_stats = self.pm().get_statistics();
@@ -970,29 +879,3 @@ pub struct CollisionSystemStatistics {
     pub avg_objects_per_cell: f32,
 }
 
-
-/// Helper function to get the global collision system
-pub fn with_collision_system<F, R>(f: F) -> Result<R, CollisionError>
-where
-    F: FnOnce(&CollisionSystem) -> R,
-{
-    Arc::clone(&crate::system::engine_stores::active_services().logic_managers().collision)
-        .read()
-        .map(|system| f(&system))
-        .map_err(|e| {
-            CollisionError::PartitionManagerError(format!("Failed to lock collision system: {}", e))
-        })
-}
-
-/// Helper function to modify the global collision system
-pub fn with_collision_system_mut<F, R>(f: F) -> Result<R, CollisionError>
-where
-    F: FnOnce(&mut CollisionSystem) -> R,
-{
-    Arc::clone(&crate::system::engine_stores::active_services().logic_managers().collision)
-        .write()
-        .map(|mut system| f(&mut system))
-        .map_err(|e| {
-            CollisionError::PartitionManagerError(format!("Failed to lock collision system: {}", e))
-        })
-}

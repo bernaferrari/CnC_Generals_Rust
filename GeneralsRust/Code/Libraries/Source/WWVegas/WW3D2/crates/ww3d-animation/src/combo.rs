@@ -117,10 +117,6 @@ impl HAnimComboData {
         }
     }
 
-    pub fn is_shared(&self) -> bool {
-        self.shared
-    }
-
     pub fn set_motion(&mut self, motion: Option<Arc<HAnimClass>>) {
         self.motion = motion;
     }
@@ -153,10 +149,6 @@ impl HAnimComboData {
 
     pub fn weight(&self) -> f32 {
         self.weight
-    }
-
-    pub fn set_pivot_map(&mut self, map: PivotMap) {
-        self.pivot_map = Some(map);
     }
 
     pub fn pivot_map(&self) -> Option<&PivotMap> {
@@ -206,13 +198,6 @@ impl HAnimCombo {
         self.ensure_entry(index).set_motion(motion);
     }
 
-    pub fn get_motion(&self, index: usize) -> Option<Arc<HAnimClass>> {
-        self.entries
-            .get(index)
-            .and_then(|entry| entry.motion())
-            .cloned()
-    }
-
     pub fn peek_motion(&self, index: usize) -> Option<&Arc<HAnimClass>> {
         self.entries.get(index).and_then(|entry| entry.motion())
     }
@@ -237,39 +222,12 @@ impl HAnimCombo {
         self.ensure_entry(index).set_weight(weight);
     }
 
-    pub fn get_weight(&self, index: usize) -> Option<f32> {
-        self.entries.get(index).map(|entry| entry.weight())
-    }
-
-    pub fn set_pivot_weight_map(&mut self, index: usize, map: PivotWeightMap) {
-        self.ensure_entry(index)
-            .set_pivot_map(PivotMap::Direct(map));
-    }
-
-    pub fn set_named_pivot_weight_map(&mut self, index: usize, map: NamedPivotMap) {
-        self.ensure_entry(index).set_pivot_map(PivotMap::Named(map));
-    }
-
-    pub fn pivot_weight_map(
-        &self,
-        index: usize,
-        tree: Option<&HTreeClass>,
-    ) -> Option<PivotWeightMap> {
-        self.entries
-            .get(index)
-            .and_then(|entry| entry.resolved_pivot_map(tree))
-    }
-
     pub fn append_entry(&mut self, entry: HAnimComboData) {
         self.entries.push(entry);
     }
 
     pub fn entries(&self) -> &[HAnimComboData] {
         &self.entries
-    }
-
-    pub fn entries_mut(&mut self) -> &mut [HAnimComboData] {
-        &mut self.entries
     }
 
     pub fn remove_entry(&mut self, index: usize) {

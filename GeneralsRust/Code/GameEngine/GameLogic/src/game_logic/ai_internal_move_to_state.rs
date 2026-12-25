@@ -485,7 +485,6 @@ impl AIInternalMoveToState {
         diff_x * diff_x + diff_y * diff_y <= tolerance_sqr
     }
 
-
     pub fn load_post_process(&mut self) -> Result<(), String> {
         if let Ok(owner) = self.get_machine_owner() {
             if let Ok(owner_guard) = owner.read() {
@@ -516,24 +515,9 @@ impl AIInternalMoveToState {
             .or_else(|| crate::object::registry::OBJECT_REGISTRY.get_object(id))
             .ok_or_else(|| "state machine owner not set".to_string())
     }
-    pub fn note_goal_object_id(&mut self, id: crate::common::ObjectID) {
-        self.goal_object_id = id;
-    }
-
-    pub fn note_owner_id(&mut self, id: crate::common::ObjectID) {
-        if self.owner_id != id {
-            self.owner = None;
-        }
-        self.owner_id = id;
-    }
 
     pub(crate) fn bind_owner(&mut self, owner: &Arc<RwLock<Object>>) {
         self.owner = Some(Arc::downgrade(owner));
-    }
-
-    pub(crate) fn bind_machine_owner(&mut self, machine: &StateMachine) {
-        self.owner_id = machine.get_owner_id();
-        self.owner = machine.owner_reference();
     }
 
     pub fn get_machine_goal_object_id(&self) -> Result<Option<crate::common::ObjectID>, String> {
@@ -571,23 +555,6 @@ impl AIInternalMoveToState {
             }
         }
         true
-    }
-
-    fn get_adjusts_destination_with_ai(
-        &self,
-        ai: &dyn crate::modules::ai_state_runtime::AiStateRuntime,
-    ) -> bool {
-        if !self.adjusts_destination {
-            return false;
-        }
-        if let Ok(owner) = self.get_machine_owner() {
-            if let Ok(guard) = owner.read() {
-                if guard.test_status(ObjectStatusTypes::Parachuting) {
-                    return false;
-                }
-            }
-        }
-        ai.is_allowed_to_adjust_destination()
     }
 
     /// Configure whether the helper adjusts its destination dynamically.

@@ -187,10 +187,6 @@ impl RenderPipeline {
         self.reuse_collected_items = reuse;
     }
 
-    pub(crate) fn has_cached_render_items(&self) -> bool {
-        !self.render_items.is_empty()
-    }
-
     pub(crate) fn animation_sync_ms(&self) -> u32 {
         self.animation_sync_ms
     }

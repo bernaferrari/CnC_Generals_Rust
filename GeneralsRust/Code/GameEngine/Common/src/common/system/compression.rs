@@ -17,7 +17,6 @@ use generals_compression::compression_manager::{
     CompressionManager as LegacyCompressionManager, CompressionType as LegacyCompressionType,
 };
 
-
 /// Compression types supported by the engine
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum CompressionType {
@@ -338,7 +337,6 @@ impl CompressionInterface for CompressionEngine {
         )
     }
 }
-
 
 #[cfg(test)]
 mod tests {

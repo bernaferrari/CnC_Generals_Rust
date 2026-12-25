@@ -509,7 +509,6 @@ impl ContainModuleMetadata {
             })
     }
 
-
     /// Leftover `OpenContain::is_valid_container_for` KindOf mask algebra.
     /// C++ `isAnyKindOf(allow) == FALSE || isAnyKindOf(forbid) == TRUE`.
     #[inline]

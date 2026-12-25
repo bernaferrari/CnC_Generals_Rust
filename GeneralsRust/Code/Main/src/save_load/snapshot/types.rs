@@ -197,10 +197,6 @@ pub struct SellListEntrySnapshot {
     pub sell_frame: u32,
 }
 
-pub const fn default_scoring_enabled() -> bool {
-    true
-}
-
 /// C++ `FlightDeckBehavior` stall occupancy (poses rebuild after load).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
 pub struct FlightDeckSpaceSnapshot {

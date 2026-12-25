@@ -129,10 +129,7 @@ fn set_main_menu_cursor_visibility(visible: bool, effects: &mut WindowEventEffec
 // CONSTANTS
 // ================================================================================================
 
-/// Time constants - match C++ MainMenu.cpp
-const SHOW_FRAMES_LIMIT: i32 = 20;
 const INITIAL_GADGET_DELAY_DEFAULT: i32 = 210;
-const CORNER: i32 = 10;
 
 // ================================================================================================
 // MESSAGE CONSTANTS (C++ COMPAT)
@@ -468,7 +465,6 @@ fn network_compat<'a>(
         .network_compat()
 }
 
-
 /// A native confirmation already closed its own UI. Preserve the script
 /// hook and clear messages without popping an unrelated shell layout.
 pub fn quit_native_shell(effects: &mut WindowEventEffects<'_>) {
@@ -595,27 +591,6 @@ impl MainMenu {
         let mut lent_for_hide: Vec<&mut crate::gui::game_window::GameWindow> =
             lent.iter_mut().map(|window| &mut **window).collect();
         let _ = manager.hide_window_with_lent(&window, hide, selected, &mut lent_for_hide);
-    }
-
-    fn hide_window_by_id(
-        state: &MainMenuState,
-        id: u32,
-        fallback_name: Option<&str>,
-        hide: bool,
-        effects: &mut WindowEventEffects<'_>,
-        selected: Option<&mut crate::gui::game_window::GameWindow>,
-    ) {
-        effects.with_manager(|manager, effects| {
-            Self::hide_receiving_window_with_lent(
-                manager,
-                Some(state.window_ids.main_menu_id),
-                Some(id),
-                fallback_name,
-                hide,
-                selected,
-                &mut effects.lent_windows,
-            );
-        });
     }
 
     fn hide_window_by_name(
@@ -794,12 +769,6 @@ impl MainMenu {
         Self::queue_action(state, PendingMainMenuAction::SignalUiInteract(hook));
     }
 
-    fn sync_cpp_startup_visibility(state: &MainMenuState) {
-        // The C++ init block that hid these controls is commented out, so keep the
-        // runtime visibility untouched here as well.
-        let _ = state;
-    }
-
     pub fn complete_source_campaign_shutdown(&mut self) {
         self.state.is_shutting_down = false;
     }
@@ -817,9 +786,6 @@ impl MainMenu {
         self.state.button_pushed
             && self.state.campaign_selected
             && !self.state.launch_challenge_menu
-    }
-    pub fn residual_last_campaign_difficulty(&self) -> Option<GameDifficulty> {
-        self.state.residual_campaign_difficulty
     }
 
     pub fn complete_source_campaign_start(&mut self) {
@@ -1962,92 +1928,6 @@ impl MainMenu {
         }
     }
 
-
-    /// Initial hide of faction windows
-    /// Port of initialHide() - C++ lines 360-425
-    fn initial_hide(state: &MainMenuState, effects: &mut WindowEventEffects<'_>) {
-        for name in [
-            "MainMenu.wnd:WinFactionGLA",
-            "MainMenu.wnd:WinFactionChina",
-            "MainMenu.wnd:WinFactionUS",
-            "MainMenu.wnd:WinGrowMarker",
-            "MainMenu.wnd:WinFactionTraining",
-            "MainMenu.wnd:WinFactionTrainingSmall",
-            "MainMenu.wnd:WinFactionTrainingMedium",
-            "MainMenu.wnd:WinFactionSkirmish",
-            "MainMenu.wnd:WinFactionSkirmishSmall",
-            "MainMenu.wnd:WinFactionSkirmishMedium",
-            "MainMenu.wnd:WinFactionUS",
-            "MainMenu.wnd:WinFactionUSSmall",
-            "MainMenu.wnd:WinFactionUSMedium",
-            "MainMenu.wnd:WinFactionGLA",
-            "MainMenu.wnd:WinFactionGLASmall",
-            "MainMenu.wnd:WinFactionGLAMedium",
-            "MainMenu.wnd:WinFactionChina",
-            "MainMenu.wnd:WinFactionChinaSmall",
-            "MainMenu.wnd:WinFactionChinaMedium",
-        ] {
-            Self::hide_window_by_name(state, name, true, effects, None);
-        }
-    }
-
-    /// Show selective buttons based on faction
-    /// Port of showSelectiveButtons() - C++ lines 217-225
-    fn show_selective_buttons(
-        state: &MainMenuState,
-        show: ShowSide,
-        effects: &mut WindowEventEffects<'_>,
-    ) {
-        Self::hide_window_by_id(
-            state,
-            state.window_ids.button_usa_recent_save_id,
-            Some("MainMenu.wnd:ButtonUSARecentSave"),
-            show != ShowSide::USA,
-            effects,
-            None,
-        );
-        Self::hide_window_by_id(
-            state,
-            state.window_ids.button_usa_load_game_id,
-            Some("MainMenu.wnd:ButtonUSALoadGame"),
-            show != ShowSide::USA,
-            effects,
-            None,
-        );
-        Self::hide_window_by_id(
-            state,
-            state.window_ids.button_gla_recent_save_id,
-            Some("MainMenu.wnd:ButtonGLARecentSave"),
-            show != ShowSide::GLA,
-            effects,
-            None,
-        );
-        Self::hide_window_by_id(
-            state,
-            state.window_ids.button_gla_load_game_id,
-            Some("MainMenu.wnd:ButtonGLALoadGame"),
-            show != ShowSide::GLA,
-            effects,
-            None,
-        );
-        Self::hide_window_by_id(
-            state,
-            state.window_ids.button_china_recent_save_id,
-            Some("MainMenu.wnd:ButtonChinaRecentSave"),
-            show != ShowSide::China,
-            effects,
-            None,
-        );
-        Self::hide_window_by_id(
-            state,
-            state.window_ids.button_china_load_game_id,
-            Some("MainMenu.wnd:ButtonChinaLoadGame"),
-            show != ShowSide::China,
-            effects,
-            None,
-        );
-    }
-
     fn request_quit(state: &mut MainMenuState) {
         Self::queue_action(state, PendingMainMenuAction::QuitRequest);
         log::info!("Quit requested from main menu");
@@ -2402,8 +2282,6 @@ impl Default for MainMenu {
         Self::new()
     }
 }
-
-
 
 // ================================================================================================
 // TESTS

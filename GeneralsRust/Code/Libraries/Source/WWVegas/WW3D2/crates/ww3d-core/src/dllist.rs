@@ -25,9 +25,6 @@ impl DLListLink {
         Self { _private: () }
     }
 
-    pub fn is_attached(&self) -> bool {
-        false
-    }
 }
 
 #[derive(Debug)]
@@ -84,24 +81,6 @@ impl<T> DLListClass<T> {
 
     pub fn prev_of(&self, key: NodeKey) -> Option<NodeKey> {
         self.nodes.get(key).and_then(|n| n.prev)
-    }
-
-    pub fn add_head(&mut self, value: T) -> NodeKey {
-        let old_head = self.head;
-        let key = self.nodes.insert(Node {
-            value,
-            prev: None,
-            next: old_head,
-        });
-        if let Some(head) = old_head {
-            if let Some(node) = self.nodes.get_mut(head) {
-                node.prev = Some(key);
-            }
-        } else {
-            self.tail = Some(key);
-        }
-        self.head = Some(key);
-        key
     }
 
     pub fn add_tail(&mut self, value: T) -> NodeKey {

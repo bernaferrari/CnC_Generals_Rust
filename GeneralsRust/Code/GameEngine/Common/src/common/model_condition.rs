@@ -341,6 +341,3 @@ impl ModelConditionFlags {
     }
 }
 
-/// Type alias for singular ModelConditionFlag usage (matches C++ API)
-/// This allows code to use ModelConditionFlag::CenterToRight, etc.
-pub type ModelConditionFlag = ModelConditionFlags;

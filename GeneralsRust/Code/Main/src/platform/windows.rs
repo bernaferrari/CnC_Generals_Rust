@@ -35,7 +35,3 @@ pub fn shutdown() {
     }
 }
 
-/// Get Windows-specific system information
-pub fn get_system_info() -> String {
-    "Windows".to_string()
-}

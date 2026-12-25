@@ -348,179 +348,6 @@ pub fn apply_command_line_settings(settings: &CrcDebugSettings) {
     }));
 }
 
-#[cfg(feature = "debug_crc")]
-#[derive(Default, Clone)]
-struct CrcDebugConfigUpdate {
-    enabled: Option<bool>,
-    debug_ignore_sync_errors: Option<bool>,
-    first_frame_to_log: Option<i32>,
-    last_frame_to_log: Option<u32>,
-    keep_crc_saves: Option<bool>,
-    crc_module_data_from_logic: Option<bool>,
-    crc_module_data_from_client: Option<bool>,
-    verify_client_crc: Option<bool>,
-    client_deep_crc: Option<bool>,
-    log_object_crcs: Option<bool>,
-    net_crc_interval: Option<i32>,
-    replay_crc_interval: Option<i32>,
-}
-
-#[cfg(feature = "debug_crc")]
-impl CrcDebugConfigUpdate {
-    fn apply(&self, config: &mut CrcDebugConfig) {
-        if let Some(value) = self.enabled {
-            config.enabled = value;
-        }
-        if let Some(value) = self.debug_ignore_sync_errors {
-            config.debug_ignore_sync_errors = value;
-        }
-        if let Some(value) = self.first_frame_to_log {
-            config.first_frame_to_log = value;
-        }
-        if let Some(value) = self.last_frame_to_log {
-            config.last_frame_to_log = value;
-        }
-        if let Some(value) = self.keep_crc_saves {
-            config.keep_crc_saves = value;
-        }
-        if let Some(value) = self.crc_module_data_from_logic {
-            config.crc_module_data_from_logic = value;
-        }
-        if let Some(value) = self.crc_module_data_from_client {
-            config.crc_module_data_from_client = value;
-        }
-        if let Some(value) = self.verify_client_crc {
-            config.verify_client_crc = value;
-        }
-        if let Some(value) = self.client_deep_crc {
-            config.client_deep_crc = value;
-        }
-        if let Some(value) = self.log_object_crcs {
-            config.log_object_crcs = value;
-        }
-        if let Some(value) = self.net_crc_interval {
-            config.net_crc_interval = value;
-        }
-        if let Some(value) = self.replay_crc_interval {
-            config.replay_crc_interval = value;
-        }
-    }
-
-    fn is_empty(&self) -> bool {
-        self.enabled.is_none()
-            && self.debug_ignore_sync_errors.is_none()
-            && self.first_frame_to_log.is_none()
-            && self.last_frame_to_log.is_none()
-            && self.keep_crc_saves.is_none()
-            && self.crc_module_data_from_logic.is_none()
-            && self.crc_module_data_from_client.is_none()
-            && self.verify_client_crc.is_none()
-            && self.client_deep_crc.is_none()
-            && self.log_object_crcs.is_none()
-            && self.net_crc_interval.is_none()
-            && self.replay_crc_interval.is_none()
-    }
-}
-
-#[cfg(feature = "debug_crc")]
-#[derive(Default)]
-struct ConfigVisitor {
-    update: CrcDebugConfigUpdate,
-}
-
-#[cfg(feature = "debug_crc")]
-impl Visit for ConfigVisitor {
-    fn record_bool(&mut self, field: &Field, value: bool) {
-        match field.name() {
-            "enabled" => self.update.enabled = Some(value),
-            "ignore_sync_errors" => self.update.debug_ignore_sync_errors = Some(value),
-            "keep_crc_saves" => self.update.keep_crc_saves = Some(value),
-            "crc_module_data_from_logic" => self.update.crc_module_data_from_logic = Some(value),
-            "crc_module_data_from_client" => self.update.crc_module_data_from_client = Some(value),
-            "verify_client_crc" => self.update.verify_client_crc = Some(value),
-            "client_deep_crc" => self.update.client_deep_crc = Some(value),
-            "log_object_crcs" => self.update.log_object_crcs = Some(value),
-            _ => {}
-        }
-    }
-
-    fn record_i64(&mut self, field: &Field, value: i64) {
-        match field.name() {
-            "first_frame_to_log" | "first_frame" => {
-                self.update.first_frame_to_log = Some(value as i32)
-            }
-            "last_frame_to_log" | "last_frame" => {
-                self.update.last_frame_to_log = Some(value as u32)
-            }
-            "net_crc_interval" | "net_interval" => {
-                self.update.net_crc_interval = Some(value as i32)
-            }
-            "replay_crc_interval" | "replay_interval" => {
-                self.update.replay_crc_interval = Some(value as i32)
-            }
-            _ => {}
-        }
-    }
-
-    fn record_u64(&mut self, field: &Field, value: u64) {
-        match field.name() {
-            "last_frame_to_log" | "last_frame" => {
-                self.update.last_frame_to_log = Some(value as u32)
-            }
-            _ => {}
-        }
-    }
-
-    fn record_str(&mut self, field: &Field, value: &str) {
-        if let Some(bool_value) = parse_bool(value) {
-            self.record_bool(field, bool_value);
-        }
-    }
-
-    fn record_debug(&mut self, field: &Field, value: &dyn std::fmt::Debug) {
-        let rendered = format!("{value:?}");
-        self.record_str(field, &rendered);
-    }
-}
-
-#[cfg(feature = "debug_crc")]
-#[derive(Default)]
-pub struct CrcDebugLayer;
-
-#[cfg(feature = "debug_crc")]
-impl<S> Layer<S> for CrcDebugLayer
-where
-    S: Subscriber + for<'lookup> LookupSpan<'lookup>,
-{
-    fn on_event(&self, event: &tracing::Event<'_>, _ctx: Context<'_, S>) {
-        if event.metadata().target() != "crc_debug::config" {
-            return;
-        }
-
-        let mut visitor = ConfigVisitor::default();
-        event.record(&mut visitor);
-        let update = visitor.update;
-        if update.is_empty() {
-            return;
-        }
-
-        let update_to_apply = update.clone();
-        let _ = with_crc_state(|state| {
-            state.update_config(move |config| {
-                update_to_apply.apply(config);
-                if config.first_frame_to_log >= 0 {
-                    config.enabled = true;
-                }
-            });
-        });
-    }
-}
-
-#[cfg(feature = "debug_crc")]
-pub fn crc_debug_layer() -> CrcDebugLayer {
-    CrcDebugLayer::default()
-}
-
 /// 3D Vector structure
 #[derive(Debug, Clone, Copy)]
 pub struct Vector3 {
@@ -640,55 +467,6 @@ fn get_game_logic_crc(_deep: bool) -> u32 {
 fn get_machine_name() -> String {
     // Would get machine name from IP enumeration
     "localhost".to_string()
-}
-
-/// Output CRC debug lines to file
-#[cfg(feature = "debug_crc")]
-pub fn output_crc_debug_lines() {
-    let _ = with_crc_state(|state| {
-        let mut buffer = state.buffer().borrow_mut();
-
-        if buffer.dumped {
-            return;
-        }
-        buffer.dumped = true;
-
-        let machine_name = get_machine_name();
-        let filename = format!("crcDebug{}.txt", machine_name);
-
-        if let Ok(mut file) = File::create(&filename) {
-            for line in ordered_crc_lines(
-                &buffer.debug_strings,
-                buffer.next_debug_string,
-                buffer.num_debug_strings,
-            ) {
-                println!("{}", line);
-                writeln!(file, "{}", line).ok();
-            }
-        }
-    });
-}
-
-/// Output CRC dump lines — iterates the dump buffer and logs each entry.
-/// Mirrors the commented-out C++ `outputCRCDumpLines()` body.
-#[cfg(feature = "debug_crc")]
-pub fn output_crc_dump_lines() {
-    let _ = with_crc_state(|state| {
-        let buffer = state.buffer().borrow();
-
-        for line in ordered_crc_lines(
-            &buffer.dump_strings,
-            buffer.next_dump_string,
-            buffer.num_dump_strings,
-        ) {
-            event!(
-                target: "crc_debug",
-                Level::DEBUG,
-                line = line,
-                "crc_dump"
-            );
-        }
-    });
 }
 
 /// Get filename from full path
@@ -852,13 +630,6 @@ pub fn dump_real(r: f32, name: &str, fname: &str, line: i32) {
     add_crc_debug_line(&message);
 }
 
-/// No-op versions for when debug_crc feature is disabled
-#[cfg(not(feature = "debug_crc"))]
-pub fn output_crc_debug_lines() {}
-
-#[cfg(not(feature = "debug_crc"))]
-pub fn output_crc_dump_lines() {}
-
 #[cfg(not(feature = "debug_crc"))]
 pub fn add_crc_debug_line(_message: &str) {}
 
@@ -985,27 +756,6 @@ macro_rules! dump_real_named {
         #[cfg(feature = "debug_crc")]
         crate::common::crc_debug::dump_real($r, $name, file!(), line!() as i32);
     };
-}
-
-/// CRC runtime flags live on [`crate::common::common_services::CommonServices::crc_flags`];
-/// under `debug_crc` the config/ring live on `CommonServices::crc_debug` instead.
-
-#[cfg(feature = "debug_crc")]
-pub fn set_debug_ignore_sync_errors(enabled: bool) {
-    let _ = with_crc_state(|state| {
-        state.update_config(|config| {
-            config.debug_ignore_sync_errors = enabled;
-        });
-    });
-}
-
-#[cfg(not(feature = "debug_crc"))]
-#[allow(dead_code)] // Conditional compilation: only compiled when debug_crc feature is OFF
-pub fn set_debug_ignore_sync_errors(enabled: bool) {
-    crate::common::common_services::common_services()
-        .crc_flags
-        .debug_ignore_sync_errors
-        .store(enabled, Ordering::Relaxed);
 }
 
 #[cfg(feature = "debug_crc")]

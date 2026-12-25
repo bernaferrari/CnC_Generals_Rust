@@ -43,19 +43,6 @@ fn take_team_script_events(
         .unwrap_or_default()
 }
 
-/// The end-of-frame adapter can deliver only when this world's slot is free.
-pub(crate) fn flush_pending_team_script_events(
-    world: &Arc<crate::system::engine_stores::WorldServices>,
-    frame: u32,
-) {
-    let Ok(engine) = world.scripts().engine().try_write() else {
-        return;
-    };
-    if let Some(engine) = engine.as_ref() {
-        dispatch_pending_team_script_events(world, engine, frame);
-    }
-}
-
 /// The script-phase adapter already has its interpreter, even during a slot loan.
 pub(crate) fn dispatch_pending_team_script_events(
     world: &Arc<crate::system::engine_stores::WorldServices>,

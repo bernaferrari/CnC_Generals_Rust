@@ -294,13 +294,6 @@ impl MapData {
             .find(|script| script.script_name == script_name)
     }
 
-    /// Get a mutable script by name
-    pub fn get_script_mut(&mut self, script_name: &str) -> Option<&mut MapScript> {
-        self.scripts
-            .iter_mut()
-            .find(|script| script.script_name == script_name)
-    }
-
     /// Set a custom property
     pub fn set_custom_property(&mut self, key: String, value: String) {
         self.custom_properties.insert(key, value);
@@ -502,18 +495,15 @@ fn ini_map_data_cell() -> crate::common::owned_lock::ProjectedRwLock<
     crate::common::common_services::common_services().ini.map_data_handle()
 }
 
-
 pub fn init_global_map_data() {
     let _ = ini_map_data_cell();
 }
-
 
 pub fn get_map_data()
 -> Option<ProjectedReadGuard<crate::common::ini_stores::WorldIniDefs, MapData>> {
     let cell = ini_map_data_cell();
     Some(cell.read_arc())
 }
-
 
 pub fn get_map_data_mut()
 -> Option<ProjectedWriteGuard<crate::common::ini_stores::WorldIniDefs, MapData>> {

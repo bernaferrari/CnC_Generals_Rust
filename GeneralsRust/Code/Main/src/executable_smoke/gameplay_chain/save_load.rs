@@ -113,7 +113,6 @@ pub(super) fn smoke_drive_save_load_chain(
         return;
     }
 
-
     if st.saw_select_ok
         && st.saw_move_ok
         && st.saw_save_ok

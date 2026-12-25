@@ -19,8 +19,6 @@ const TRIG_RES: usize = 4096;
 // Fixed point constants with 12 fractional bits
 const INT_ONE: i32 = 4096;
 const INT_TWOPI: i32 = 25736;
-const _INT_THREEPIOVERTWO: i32 = 19302;
-const _INT_PI: i32 = 12868;
 const INT_HALFPI: i32 = 6434;
 
 static SIN_LOOKUP: LazyLock<[f32; TRIG_RES]> = LazyLock::new(|| {
@@ -43,21 +41,6 @@ pub fn fast_cos(angle: f32) -> f32 {
 /// C++ `Tan` under `DEFAULT_TRIG`: `tanf`.
 pub fn fast_tan(angle: f32) -> f32 {
     angle.tan()
-}
-
-/// C++ `ACos` under `DEFAULT_TRIG`: `acosf`.
-pub fn fast_arccos(x: f32) -> f32 {
-    x.acos()
-}
-
-/// C++ `ASin` under `DEFAULT_TRIG`: `asinf`.
-pub fn fast_arcsin(x: f32) -> f32 {
-    x.asin()
-}
-
-/// Fast arc tangent using built-in atan2 (for simplicity)
-pub fn fast_arctan2(y: f32, x: f32) -> f32 {
-    y.atan2(x)
 }
 
 /// Convert degrees to radians

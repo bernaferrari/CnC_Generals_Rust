@@ -116,24 +116,9 @@ impl SegLineRendererClass {
         self.noise_amplitude
     }
 
-    /// Set merge abort factor
-    pub fn set_merge_abort_factor(&mut self, factor: f32) {
-        self.merge_abort_factor = factor;
-    }
-
     /// Get merge abort factor
     pub fn get_merge_abort_factor(&self) -> f32 {
         self.merge_abort_factor
-    }
-
-    /// Set texture mapping mode
-    pub fn set_texture_mapping_mode(&mut self, mode: TextureMappingMode) {
-        self.texture_mapping_mode = mode;
-    }
-
-    /// Get texture mapping mode
-    pub fn get_texture_mapping_mode(&self) -> TextureMappingMode {
-        self.texture_mapping_mode
     }
 
     /// Set texture tile factor
@@ -156,54 +141,9 @@ impl SegLineRendererClass {
         self.uv_offset_rate
     }
 
-    /// Set subdivision levels
-    pub fn set_subdivision_levels(&mut self, levels: u32) {
-        self.subdivision_levels = levels;
-    }
-
-    /// Get subdivision levels
-    pub fn get_subdivision_levels(&self) -> u32 {
-        self.subdivision_levels
-    }
-
-    /// Set merge intersections
-    pub fn set_merge_intersections(&mut self, onoff: bool) {
-        self.merge_intersections = onoff;
-    }
-
-    /// Get merge intersections
-    pub fn get_merge_intersections(&self) -> bool {
-        self.merge_intersections
-    }
-
     /// Set freeze random
     pub fn set_freeze_random(&mut self, onoff: bool) {
         self.freeze_random = onoff;
-    }
-
-    /// Get freeze random
-    pub fn get_freeze_random(&self) -> bool {
-        self.freeze_random
-    }
-
-    /// Set sorting disabled
-    pub fn set_sorting_disabled(&mut self, onoff: bool) {
-        self.sorting_disabled = onoff;
-    }
-
-    /// Get sorting disabled
-    pub fn get_sorting_disabled(&self) -> bool {
-        self.sorting_disabled
-    }
-
-    /// Set end caps enabled
-    pub fn set_end_caps_enabled(&mut self, onoff: bool) {
-        self.end_caps_enabled = onoff;
-    }
-
-    /// Get end caps enabled
-    pub fn get_end_caps_enabled(&self) -> bool {
-        self.end_caps_enabled
     }
 
     /// Set texture
@@ -647,56 +587,6 @@ impl LineGroupRenderer {
             device,
             _queue: queue,
         }
-    }
-
-    /// Set line mode (Tetrahedron or Prism)
-    pub fn set_line_mode(&mut self, mode: LineMode) {
-        self.line_mode = mode;
-    }
-
-    /// Get line mode
-    pub fn get_line_mode(&self) -> LineMode {
-        self.line_mode
-    }
-
-    /// Set default line size
-    pub fn set_line_size(&mut self, size: f32) {
-        self.default_line_size = size;
-    }
-
-    /// Get default line size
-    pub fn get_line_size(&self) -> f32 {
-        self.default_line_size
-    }
-
-    /// Set default line color
-    pub fn set_line_color(&mut self, color: Vec3) {
-        self.default_line_color = color;
-    }
-
-    /// Get default line color
-    pub fn get_line_color(&self) -> Vec3 {
-        self.default_line_color
-    }
-
-    /// Set default line alpha
-    pub fn set_line_alpha(&mut self, alpha: f32) {
-        self.default_line_alpha = alpha;
-    }
-
-    /// Get default line alpha
-    pub fn get_line_alpha(&self) -> f32 {
-        self.default_line_alpha
-    }
-
-    /// Set default tail diffuse color
-    pub fn set_tail_diffuse(&mut self, diffuse: Vec4) {
-        self.default_tail_diffuse = diffuse;
-    }
-
-    /// Get default tail diffuse color
-    pub fn get_tail_diffuse(&self) -> Vec4 {
-        self.default_tail_diffuse
     }
 
     /// Set texture

@@ -36,13 +36,6 @@ impl KeyEvent {
         }
     }
 
-    pub fn with_repeat(key: KeyCode, pressed: bool, repeat: bool) -> Self {
-        Self {
-            key,
-            pressed,
-            repeat,
-        }
-    }
 }
 
 /// Mouse event data
@@ -72,17 +65,6 @@ impl MouseEvent {
         Self::Move { x, y }
     }
 
-    pub fn button_down_event(x: f32, y: f32, button: winit::event::MouseButton) -> Self {
-        Self::ButtonDown { button, x, y }
-    }
-
-    pub fn button_up_event(x: f32, y: f32, button: winit::event::MouseButton) -> Self {
-        Self::ButtonUp { button, x, y }
-    }
-
-    pub fn scroll_event(delta: f32) -> Self {
-        Self::Scroll { delta }
-    }
 }
 
 /// Trait for handling UI events

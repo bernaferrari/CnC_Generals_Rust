@@ -631,23 +631,6 @@ pub fn run_golden_campaign_ex(
     })
 }
 
-/// First USA campaign / Training map identity for the offline sit-through path.
-pub const OFFLINE_USA_CAMPAIGN_MAP: &str = "MD_USA01";
-
-/// Documented SinglePlayer menu → first USA mission commands.
-///
-/// Production host: `open_single_player_menu` / `click_campaign_start` /
-/// `start_game_from_ui(SinglePlayer, USA, MD_USA01)`. Does not set
-/// `playable_claim`.
-pub fn campaign_start_from_ui_commands() -> &'static [&'static str] {
-    &[
-        "open_single_player_menu",
-        "click_single_player_menu|action=new",
-        "click_campaign_start|campaign=usa|difficulty=normal",
-        "start_game|mode=singleplayer|faction=USA|map=MD_USA01",
-    ]
-}
-
 pub fn format_campaign_report(r: &GoldenCampaignResult) -> String {
     format!(
         "status={} mission={} briefing_objective_lines={} campaign_started={} single_player={} frames_advanced={} scripts_tick={} script_counter={} campaign_scripts={} script_count={} scripts_installed_count={} host_map_loaded={} host_map={} campaign_map={} victory_rule={} victory_eval={} local_victory_observed={} first_caption_frame={:?} first_caption_label={:?} objectives_loaded={} objective_count={} objectives_from_campaign={} retail_campaign_map_loaded={} campaign_startup_ok={} campaign_sit_through_ok={} named_units_visible={} mesh_asset={} mesh_scale={} client_campaign_catalog_ok={} usa_missions={} challenge_map={} challenge_campaigns={} challenge_generals={}",

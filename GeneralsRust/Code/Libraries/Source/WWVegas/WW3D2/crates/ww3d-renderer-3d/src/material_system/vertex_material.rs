@@ -421,13 +421,6 @@ impl VertexMaterialClass {
         self.emissive = color;
     }
 
-    /// Set emissive color from RGB components
-    ///
-    /// C++ Reference: vertmaterial.h line 168
-    pub fn set_emissive_rgb(&mut self, r: f32, g: f32, b: f32) {
-        self.set_emissive(Vec3::new(r, g, b));
-    }
-
     // ========================================================================
     // Lighting Control
     // C++ Reference: vertmaterial.h lines 170-171
@@ -676,14 +669,6 @@ pub fn init_presets() {
     });
 }
 
-/// Shutdown preset materials
-///
-/// C++ Reference: vertmaterial.h line 239
-pub fn shutdown_presets() {
-    // In Rust, we don't need explicit cleanup
-    // The OnceLock will be dropped when the program exits
-}
-
 /// Get a preset material
 ///
 /// C++ Reference: vertmaterial.h line 241
@@ -733,35 +718,9 @@ impl TextureMapperClass {
         }
     }
 
-    /// Create mapper with custom parameters
-    pub fn with_params(
-        mapper_type: TextureMapperType,
-        params: super::texture_mapper::TextureMapperParams,
-    ) -> Self {
-        let needs_normals = mapper_type.requires_transforms();
-        let is_time_variant = mapper_type.is_animated();
-
-        Self {
-            mapper_type,
-            params,
-            needs_normals,
-            is_time_variant,
-        }
-    }
-
     /// Get mapper type
     pub fn get_mapper_type(&self) -> TextureMapperType {
         self.mapper_type
-    }
-
-    /// Get mapper parameters
-    pub fn get_params(&self) -> &super::texture_mapper::TextureMapperParams {
-        &self.params
-    }
-
-    /// Get mutable mapper parameters
-    pub fn get_params_mut(&mut self) -> &mut super::texture_mapper::TextureMapperParams {
-        &mut self.params
     }
 
     /// Check if this mapper needs vertex normals

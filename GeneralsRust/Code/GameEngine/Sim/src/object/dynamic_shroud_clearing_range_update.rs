@@ -55,17 +55,6 @@ impl Default for DynamicShroudClearingRangeUpdateModuleData {
 }
 
 impl DynamicShroudClearingRangeUpdateModuleData {
-    pub fn sim_config(&self) -> DynamicShroudConfig {
-        DynamicShroudConfig {
-            shrink_delay: self.shrink_delay,
-            shrink_time: self.shrink_time,
-            grow_delay: self.grow_delay,
-            grow_time: self.grow_time,
-            final_vision: self.final_vision,
-            change_interval: self.change_interval,
-            grow_interval: self.grow_interval,
-        }
-    }
 
     pub fn parse_from_ini(&mut self, ini: &mut INI) -> Result<(), INIError> {
         ini.init_from_ini_with_fields(self, DYNAMIC_SHROUD_UPDATE_FIELDS)
@@ -97,35 +86,6 @@ impl DynamicShroudClearingRangeUpdateModuleData {
         }
     }
 
-    pub fn from_config(
-        config: DynamicShroudClearingRangeUpdateConfig,
-        module_tag_name_key: NameKeyType,
-    ) -> Self {
-        Self {
-            module_tag_name_key,
-            shrink_delay: config.shrink_delay,
-            shrink_time: config.shrink_time,
-            grow_delay: config.grow_delay,
-            grow_time: config.grow_time,
-            final_vision: config.final_vision,
-            change_interval: config.change_interval,
-            grow_interval: config.grow_interval,
-            do_spy_sat_fx: config.do_spy_sat_fx,
-            grid_decal_template: RadiusDecalTemplate {
-                radius: config.grid_decal_template.radius,
-                opacity: config.grid_decal_template.opacity,
-                color: config.grid_decal_template.color,
-                texture_name: AsciiString::from(&config.grid_decal_template.texture_name),
-                shadow_type: config.grid_decal_template.shadow_type,
-                min_opacity: config.grid_decal_template.min_opacity,
-                max_opacity: config.grid_decal_template.max_opacity,
-                opacity_throb_time: config.grid_decal_template.opacity_throb_time,
-                only_visible_to_owning_player: config
-                    .grid_decal_template
-                    .only_visible_to_owning_player,
-            },
-        }
-    }
 }
 
 impl ModuleData for DynamicShroudClearingRangeUpdateModuleData {

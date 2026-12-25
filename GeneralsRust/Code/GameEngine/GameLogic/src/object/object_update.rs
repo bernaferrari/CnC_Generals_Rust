@@ -54,8 +54,6 @@ impl Object {
         }
     }
 
-
-
     /// Primary per-frame update hook (ports C++ Object::Update).
     ///
     /// Runs per-frame object maintenance and module-facing update hooks that are currently
@@ -239,33 +237,6 @@ impl Object {
             );
         }
     }
-    /// Change this owner's canonical detector and return its existing schedule
-    /// registrations. The caller applies the wake after releasing the Object
-    /// borrow; no lookup by ObjectID or new scheduling authority is involved.
-    /// C++ BattlePlanUpdate.cpp:752–767 / 824–833, StealthDetectorUpdate.cpp:82–85.
-    pub(crate) fn set_stealth_detector_enabled(
-        &self,
-        enabled: bool,
-        current_frame: UnsignedInt,
-    ) -> Option<(UnsignedInt, Vec<UpdateModulePtr>)> {
-        let (module_index, detector) = self.modules.iter().enumerate().find(|(_, entry)| {
-            entry.name() == "StealthDetectorUpdate"
-                && (entry.mask().0 & ModuleInterfaceType::UPDATE.0) != 0
-        })?;
-        let wake = detector.with_module(|module| {
-            module
-                .get_stealth_detector_control_interface()
-                .map(|control| control.set_sd_enabled(enabled, current_frame))
-        })?;
-        // The setter's module guard is already gone before querying proxies.
-        let registrations = self
-            .update_module_registrations
-            .iter()
-            .filter(|registration| registration.module_index == Some(module_index))
-            .map(|registration| registration.module.clone())
-            .collect();
-        Some((wake, registrations))
-    }
 
     /// Re-register only the update entry installed for this exact module
     /// data handle.
@@ -286,53 +257,6 @@ impl Object {
                 crate::helpers::TheGameLogic::register_update_module(self.id, module, wake_frame);
         }
     }
-    /// C++ `AIUpdateInterface::wakeUpNow` wakes that AI module, including subclasses.
-    pub fn reschedule_ai_update(&self, wake_frame: UnsignedInt) {
-        let now = wake_frame.saturating_sub(1);
-        if crate::helpers::TheGameLogic::ai_update_already_due(self.id, now) {
-            return;
-        }
-        for registration in &self.update_module_registrations {
-            if registration.module_name.contains("AIUpdate") {
-                let _ = crate::helpers::TheGameLogic::register_update_module(
-                    self.id,
-                    registration.module.clone(),
-                    wake_frame,
-                );
-            }
-        }
-    }
-
-    /// Exact installed update proxies for a supplied scheduling owner.
-    pub(crate) fn named_update_registrations(&self, name: &str) -> Vec<UpdateModulePtr> {
-        self.update_module_registrations
-            .iter()
-            .filter(|registration| registration.module_name == name)
-            .map(|registration| registration.module.clone())
-            .collect()
-    }
-
-    /// Loan the mounted AutoHeal entry and its own wake proxy in registration order.
-    pub(crate) fn auto_heal_update_registrations(
-        &self,
-    ) -> impl Iterator<Item = (BehaviorModuleHandle, UpdateModulePtr)> + '_ {
-        self.update_module_registrations
-            .iter()
-            .filter_map(|registration| {
-                if !registration
-                    .module_name
-                    .as_str()
-                    .eq_ignore_ascii_case("AutoHealBehavior")
-                {
-                    return None;
-                }
-                let entry = self.modules.get(registration.module_index?)?;
-                Some((
-                    BehaviorModuleHandle::new(Arc::clone(entry)),
-                    Arc::clone(&registration.module),
-                ))
-            })
-    }
 
     /// Live update-module proxies registered at object create (C++ behavior modules).
     pub fn update_module_registrations(
@@ -341,20 +265,6 @@ impl Object {
         self.update_module_registrations
             .iter()
             .map(|registration| &registration.module)
-    }
-
-    /// Read the clock from the installed module, including after its Xfer load.
-    pub(crate) fn update_registrations_with_wakes(
-        &self,
-    ) -> impl ExactSizeIterator<Item = (UpdateModulePtr, UnsignedInt)> + '_ {
-        self.update_module_registrations.iter().map(|registration| {
-            let wake = registration
-                .module_index
-                .and_then(|index| self.modules.get(index))
-                .map(|entry| entry.with_module(initial_update_wake_frame))
-                .unwrap_or(0);
-            (Arc::clone(&registration.module), wake)
-        })
     }
 
     /// Check if object is moving
@@ -376,7 +286,6 @@ impl Object {
         }
         !self.is_moving()
     }
-
 
     /// Get object type string
     pub fn get_type(&self) -> String {
@@ -577,7 +486,6 @@ impl Object {
         (self.private_status & ObjectPrivateStatusBits::Captured as u8) != 0
     }
 
-
     /// Trigger an event on this object
     pub fn trigger_event(&mut self, event: &str, _data: &[u8]) -> Result<(), String> {
         // Implementation would route to behavior system and update modules
@@ -647,7 +555,6 @@ impl Object {
         }
     }
 
-
     /// Fire object destroyed event
     pub fn fire_destroyed_event(&self, killer_id: Option<ObjectID>) {
         let template_name = self.get_template_name().to_string();
@@ -683,72 +590,6 @@ impl Object {
             event = event
                 .with_target_object(killer)
                 .with_parameter("killer_id".to_string(), ScriptValue::ObjectId(killer));
-        }
-
-        self.fire_object_event(event);
-    }
-
-    /// Fire object damaged event
-    pub fn fire_damaged_event(&self, damage: Real, attacker_id: Option<ObjectID>) {
-        let health_percentage = (self.get_health() / self.get_max_health()) * 100.0;
-
-        let mut event = GameEvent::new(
-            GameEventType::UnitDamaged,
-            format!(
-                "Object {} damaged ({}% health remaining)",
-                self.id, health_percentage as i32
-            ),
-        )
-        .with_source_object(self.id)
-        .with_parameter("damage".to_string(), ScriptValue::Float(damage as f64))
-        .with_parameter(
-            "health".to_string(),
-            ScriptValue::Float(self.get_health() as f64),
-        )
-        .with_parameter(
-            "health_percentage".to_string(),
-            ScriptValue::Float(health_percentage as f64),
-        );
-
-        if let Some(attacker) = attacker_id {
-            event = event
-                .with_target_object(attacker)
-                .with_parameter("attacker_id".to_string(), ScriptValue::ObjectId(attacker));
-        }
-
-        self.fire_object_event(event);
-    }
-
-    /// Fire veterancy gained event
-    pub fn fire_veterancy_event(&self, old_level: VeterancyLevel, new_level: VeterancyLevel) {
-        let event = GameEvent::new(
-            GameEventType::UnitPromoted,
-            format!("Object {} promoted to level {:?}", self.id, new_level),
-        )
-        .with_source_object(self.id)
-        .with_priority(ScriptPriority::High)
-        .with_parameter("old_level".to_string(), ScriptValue::Int(old_level as i64))
-        .with_parameter("new_level".to_string(), ScriptValue::Int(new_level as i64));
-
-        self.fire_object_event(event);
-    }
-
-    /// Fire weapon fired event
-    pub fn fire_weapon_fired_event(&self, weapon_name: &str, target_id: Option<ObjectID>) {
-        let mut event = GameEvent::new(
-            GameEventType::WeaponFired,
-            format!("Object {} fired weapon {}", self.id, weapon_name),
-        )
-        .with_source_object(self.id)
-        .with_parameter(
-            "weapon_name".to_string(),
-            ScriptValue::String(weapon_name.to_string()),
-        );
-
-        if let Some(target) = target_id {
-            event = event
-                .with_target_object(target)
-                .with_parameter("target_id".to_string(), ScriptValue::ObjectId(target));
         }
 
         self.fire_object_event(event);

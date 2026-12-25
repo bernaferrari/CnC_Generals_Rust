@@ -66,13 +66,6 @@ impl MissionDifficulty {
         }
     }
 
-    pub fn get_score_multiplier(&self) -> f32 {
-        match self {
-            MissionDifficulty::Easy => 0.8,
-            MissionDifficulty::Normal => 1.0,
-            MissionDifficulty::Hard => 1.2,
-        }
-    }
 }
 
 /// Individual mission information
@@ -556,31 +549,6 @@ impl CampaignManager {
         Ok(())
     }
 
-    /// Save mission state for between-mission saves
-    pub fn save_mission_state(&mut self, save_state: MissionSaveState) -> SaveLoadResult<()> {
-        let save_path = self.campaign_directory.join("mission_state.dat");
-        let encoded = generals_save::encode(&save_state)?;
-        super::replace_save_file(&save_path, &encoded)?;
-        self.mission_save_state = Some(save_state);
-
-        Ok(())
-    }
-
-    /// Load mission state for continuing campaign
-    pub fn load_mission_state(&mut self) -> SaveLoadResult<Option<MissionSaveState>> {
-        let save_path = self.campaign_directory.join("mission_state.dat");
-
-        if !save_path.exists() {
-            return Ok(None);
-        }
-
-        let bytes = std::fs::read(&save_path)?;
-        let save_state: MissionSaveState = generals_save::decode(&bytes)?;
-
-        self.mission_save_state = Some(save_state.clone());
-        Ok(Some(save_state))
-    }
-
     /// Get mission information
     pub fn get_mission_info(&self, mission_id: &str) -> Option<&MissionInfo> {
         self.mission_definitions.get(mission_id)
@@ -631,40 +599,6 @@ impl CampaignManager {
         true
     }
 
-    /// Get list of available missions for campaign
-    pub fn get_available_missions(&self, campaign_id: CampaignId) -> Vec<&MissionInfo> {
-        self.mission_definitions
-            .values()
-            .filter(|mission| {
-                mission.campaign_id == campaign_id && self.is_mission_available(&mission.id)
-            })
-            .collect()
-    }
-
-    /// Get campaign completion percentage
-    pub fn get_campaign_completion(&self, campaign_id: CampaignId) -> f32 {
-        let total_missions: Vec<_> = self
-            .mission_definitions
-            .values()
-            .filter(|mission| mission.campaign_id == campaign_id)
-            .collect();
-
-        if total_missions.is_empty() {
-            return 0.0;
-        }
-
-        let completed = total_missions
-            .iter()
-            .filter(|mission| {
-                self.player_progress
-                    .completed_missions
-                    .contains_key(&mission.id)
-            })
-            .count();
-
-        completed as f32 / total_missions.len() as f32
-    }
-
     /// Return the currently active campaign id, if any.
     pub fn current_campaign_id(&self) -> Option<CampaignId> {
         self.player_progress.current_campaign
@@ -711,31 +645,9 @@ impl CampaignManager {
         }
     }
 
-    /// Get rank name
-    pub fn get_rank_name(rank: u32) -> &'static str {
-        match rank {
-            1 => "Private",
-            2 => "Corporal",
-            3 => "Sergeant",
-            4 => "Lieutenant",
-            5 => "Captain",
-            6 => "Major",
-            7 => "Colonel",
-            8 => "General",
-            _ => "Recruit",
-        }
-    }
-
     /// Export campaign progress for sharing/backup
     pub fn export_progress(&self) -> SaveLoadResult<Vec<u8>> {
         generals_save::encode(&self.player_progress).map_err(SaveLoadError::from)
-    }
-
-    /// Import campaign progress from backup
-    pub fn import_progress(&mut self, data: &[u8]) -> SaveLoadResult<()> {
-        let progress: CampaignProgress = generals_save::decode(data)?;
-
-        self.commit_progress(progress)
     }
 
     // Private implementation methods

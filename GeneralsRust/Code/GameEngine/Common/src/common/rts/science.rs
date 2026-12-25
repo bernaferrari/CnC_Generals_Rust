@@ -207,9 +207,7 @@ pub use generals_game_domain::primitives::{SCIENCE_INVALID, ScienceType};
 /// Used throughout the codebase for lists of sciences (prerequisites, granted, owned).
 pub type ScienceVec = Vec<ScienceType>;
 
-pub use self::experience::{
-    GeneralsExperience, LEVEL_CAP, RankChangeResult, RankThreshold, RankThresholdStore,
-};
+pub use self::experience::{GeneralsExperience, LEVEL_CAP, RankThreshold, RankThresholdStore};
 pub use self::ini::parse_science_definition_block;
 pub use self::store::{
     ScienceAccess, ScienceDefinition, ScienceInfo, ScienceLoadError, ScienceNameFacts,

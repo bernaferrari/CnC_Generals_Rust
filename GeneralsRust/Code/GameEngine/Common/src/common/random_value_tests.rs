@@ -25,7 +25,6 @@ impl Drop for RngTestGuard {
     }
 }
 
-
 #[test]
 fn random_variable_getters_match_set_range() {
     let mut var = GameLogicRandomVariable::new();

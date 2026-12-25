@@ -62,39 +62,6 @@ fn miles_slider_volume_impl(
     volume
 }
 
-/// One Miles falloff from listener to the event's current (object-followed) position.
-#[must_use]
-pub fn miles_distance_gain(
-    event: &AudioEventRts,
-    listener: &Coord3D,
-    sliders: &MilesVolumeSliders,
-) -> f32 {
-    if !event.is_positional_audio() {
-        return 1.0;
-    }
-    let pos = miles_event_world_position(event);
-    let dx = listener.x - pos.x;
-    let dy = listener.y - pos.y;
-    let dz = listener.z - pos.z;
-    let distance = (dx * dx + dy * dy + dz * dz).sqrt();
-    let (min_distance, max_distance) = miles_positional_ranges(
-        event.get_audio_event_info().as_deref(),
-        sliders.global_min_range,
-        sliders.global_max_range,
-    );
-    miles_positional_gain(distance, min_distance, max_distance)
-}
-
-/// Full Miles effective volume using the live object/drawable position.
-#[must_use]
-pub fn miles_effective_volume_now(
-    event: &AudioEventRts,
-    listener: &Coord3D,
-    sliders: &MilesVolumeSliders,
-) -> f32 {
-    miles_get_effective_volume(event, listener, sliders)
-}
-
 /// Equal-power pan in [-1, 1] from listener heading (xy) to the source.
 #[must_use]
 pub fn stereo_pan(listener: &Coord3D, heading_x: f32, heading_y: f32, source: &Coord3D) -> Real {

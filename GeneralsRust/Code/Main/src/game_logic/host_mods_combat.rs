@@ -43,7 +43,6 @@ pub mod host_smart_bomb_target_homing;
 #[path = "host_aurora_bomb.rs"]
 pub mod host_aurora_bomb;
 
-
 #[path = "host_bomb_truck_disguise.rs"]
 pub mod host_bomb_truck_disguise;
 
@@ -71,7 +70,6 @@ pub mod host_combat_cycle;
 #[path = "host_command_button_hunt.rs"]
 pub mod host_command_button_hunt;
 
-
 #[path = "host_create_object_die.rs"]
 pub(super) mod host_create_object_die;
 
@@ -95,7 +93,6 @@ pub mod host_fire_spread;
 
 #[path = "host_fire_weapon_power.rs"]
 pub(super) mod host_fire_weapon_power;
-
 
 #[path = "host_fire_weapon_when_dead.rs"]
 pub(super) mod host_fire_weapon_when_dead;

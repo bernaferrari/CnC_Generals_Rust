@@ -96,12 +96,6 @@ pub mod network {
         Err(NetworkError::Disabled)
     }
 
-    pub fn create_network_interface(
-        _config: NetworkConfig,
-    ) -> NetworkResult<Arc<RwLock<NetworkInterface>>> {
-        Err(NetworkError::Disabled)
-    }
-
     pub fn has_active_network_interface() -> bool {
         false
     }

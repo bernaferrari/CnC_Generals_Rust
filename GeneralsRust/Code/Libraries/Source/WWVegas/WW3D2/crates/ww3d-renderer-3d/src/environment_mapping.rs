@@ -165,90 +165,9 @@ impl CubeMap {
         Ok(())
     }
 
-    /// Get a cube face
-    pub fn get_face(&self, face: CubeFace) -> Option<&Vec<u8>> {
-        self.faces[face.as_index() as usize].as_ref()
-    }
-
     /// Calculate mipmap levels (log2 of resolution)
     pub fn calculate_mip_levels(&mut self) {
         self.mip_levels = (self.resolution as f32).log2().ceil() as u32 + 1;
-    }
-
-    /// Upload cube map to GPU
-    /// Matches C++ TextureClass::Init() for cube textures
-    pub fn upload_to_gpu(
-        &mut self,
-        device: &Device,
-        queue: &wgpu::Queue,
-    ) -> EnvironmentMappingResult<()> {
-        if !self.is_complete() {
-            return Err(EnvironmentMappingError::CubeMapNotLoaded(
-                "Not all faces loaded".to_string(),
-            ));
-        }
-
-        // Create GPU cube texture
-        let texture = device.create_texture(&TextureDescriptor {
-            label: Some(&format!("CubeMap_{}", self.name)),
-            size: Extent3d {
-                width: self.resolution,
-                height: self.resolution,
-                depth_or_array_layers: 6, // 6 faces for cube map
-            },
-            mip_level_count: self.mip_levels,
-            sample_count: 1,
-            dimension: TextureDimension::D2,
-            format: TextureFormat::Rgba8Unorm,
-            usage: TextureUsages::TEXTURE_BINDING | TextureUsages::COPY_DST,
-            view_formats: &[],
-        });
-
-        // Upload each face
-        for (face_idx, face_data) in self.faces.iter().enumerate() {
-            if let Some(data) = face_data {
-                queue.write_texture(
-                    wgpu::TexelCopyTextureInfo {
-                        texture: &texture,
-                        mip_level: 0,
-                        origin: wgpu::Origin3d {
-                            x: 0,
-                            y: 0,
-                            z: face_idx as u32,
-                        },
-                        aspect: wgpu::TextureAspect::All,
-                    },
-                    data,
-                    wgpu::TexelCopyBufferLayout {
-                        offset: 0,
-                        bytes_per_row: Some(4 * self.resolution),
-                        rows_per_image: Some(self.resolution),
-                    },
-                    Extent3d {
-                        width: self.resolution,
-                        height: self.resolution,
-                        depth_or_array_layers: 1,
-                    },
-                );
-            }
-        }
-
-        // Create texture view for cube sampling
-        let view = texture.create_view(&TextureViewDescriptor {
-            label: Some(&format!("CubeMapView_{}", self.name)),
-            dimension: Some(TextureViewDimension::Cube),
-            ..Default::default()
-        });
-
-        self.gpu_texture = Some(Arc::new(texture));
-        self.gpu_view = Some(Arc::new(view));
-
-        Ok(())
-    }
-
-    /// Get GPU texture view for binding
-    pub fn get_gpu_view(&self) -> Option<&Arc<TextureView>> {
-        self.gpu_view.as_ref()
     }
 
     /// Get GPU texture
@@ -463,38 +382,6 @@ impl ChromeMaterial {
         }
     }
 
-    /// Calculate chrome shading
-    /// Matches C++ chrome material rendering
-    ///
-    /// Chrome = reflection + lighting + self-illumination
-    pub fn calculate_chrome_shading(
-        &self,
-        reflection_color: Vec3,
-        light_color: Vec3,
-        normal: Vec3,
-        light_direction: Vec3,
-    ) -> EnvironmentMappingResult<Vec3> {
-        // Calculate diffuse lighting (N · L)
-        let n_dot_l = normal.dot(light_direction).max(0.0);
-        let diffuse = light_color * n_dot_l;
-
-        // Blend reflection with diffuse lighting based on specularity
-        // Higher specularity = more reflection, less diffuse
-        let base_color = reflection_color * self.specularity + diffuse * (1.0 - self.specularity);
-
-        // Apply chrome color tint
-        let tinted = Vec3::new(
-            base_color.x * self.color.x,
-            base_color.y * self.color.y,
-            base_color.z * self.color.z,
-        );
-
-        // Add self-illumination (emissive)
-        let final_color = tinted + self.color * self.self_illumination;
-
-        Ok(final_color)
-    }
-
     /// Set specularity
     pub fn set_specularity(&mut self, specularity: f32) {
         self.specularity = specularity.clamp(0.0, 1.0);
@@ -503,56 +390,6 @@ impl ChromeMaterial {
     /// Set self-illumination
     pub fn set_self_illumination(&mut self, self_illum: f32) {
         self.self_illumination = self_illum.clamp(0.0, 1.0);
-    }
-}
-
-/// Reflected shroud material (special effect for shroud revealing)
-pub struct ReflectedShroudMaterial {
-    /// Cube map for environment
-    pub cube_map: Arc<CubeMap>,
-    /// Opacity of shroud (0.0 = invisible, 1.0 = opaque)
-    pub opacity: f32,
-    /// Shroud color
-    pub shroud_color: Vec3,
-}
-
-impl ReflectedShroudMaterial {
-    /// Create new reflected shroud material
-    pub fn new(cube_map: Arc<CubeMap>) -> Self {
-        Self {
-            cube_map,
-            opacity: 0.5,
-            shroud_color: Vec3::new(0.3, 0.3, 0.3),
-        }
-    }
-
-    /// Calculate shroud effect
-    /// Implements fog-of-war blending for reflections
-    ///
-    /// Blends environment reflection with shroud color based on opacity
-    /// Higher opacity = more shroud (darker), lower opacity = more reflection (visible)
-    pub fn calculate_shroud_effect(
-        &self,
-        reflection_color: Vec3,
-        view_direction: Vec3,
-    ) -> EnvironmentMappingResult<Vec3> {
-        // Sample cube map for base reflection
-        let env_reflection = self.cube_map.sample(view_direction)?;
-
-        // Blend environment reflection with reflection_color (world reflection)
-        let combined_reflection = env_reflection * 0.5 + reflection_color * 0.5;
-
-        // Blend with shroud color based on opacity
-        // opacity = 0: full reflection visible
-        // opacity = 1: full shroud (dark/fog)
-        let result = combined_reflection * (1.0 - self.opacity) + self.shroud_color * self.opacity;
-
-        Ok(result)
-    }
-
-    /// Set opacity
-    pub fn set_opacity(&mut self, opacity: f32) {
-        self.opacity = opacity.clamp(0.0, 1.0);
     }
 }
 
@@ -583,11 +420,6 @@ impl EnvironmentMapCache {
     /// Check if cube map exists
     pub fn has_cube_map(&self, name: &str) -> bool {
         self.cube_maps.contains_key(name)
-    }
-
-    /// Remove cube map from cache
-    pub fn remove_cube_map(&mut self, name: &str) -> Option<Arc<CubeMap>> {
-        self.cube_maps.remove(name)
     }
 
     /// Clear all cube maps
@@ -730,24 +562,10 @@ impl EnvironmentProbeSystem {
         }
     }
 
-    /// Set default fallback cube map
-    pub fn set_default_cube_map(&mut self, cube_map: Arc<CubeMap>) {
-        self.default_cube_map = Some(cube_map);
-    }
-
     /// Add a probe to the system
     pub fn add_probe(&mut self, probe: EnvironmentProbe) -> usize {
         self.probes.push(probe);
         self.probes.len() - 1
-    }
-
-    /// Remove a probe
-    pub fn remove_probe(&mut self, index: usize) -> Option<EnvironmentProbe> {
-        if index < self.probes.len() {
-            Some(self.probes.remove(index))
-        } else {
-            None
-        }
     }
 
     /// Get the best probe for a given position
@@ -771,35 +589,11 @@ impl EnvironmentProbeSystem {
         best_probe
     }
 
-    /// Get cube map for a position (best probe or default)
-    pub fn get_cube_map_for_position(&self, position: Vec3) -> Option<Arc<CubeMap>> {
-        if let Some(probe) = self.get_best_probe(position) {
-            Some(Arc::clone(&probe.cube_map))
-        } else {
-            self.default_cube_map.as_ref().map(Arc::clone)
-        }
-    }
-
     /// Update all dynamic probes
     pub fn update(&mut self) {
         for probe in &mut self.probes {
             probe.needs_update();
         }
-    }
-
-    /// Get probes that need updating this frame
-    pub fn get_probes_needing_update(&mut self) -> Vec<usize> {
-        self.probes
-            .iter_mut()
-            .enumerate()
-            .filter_map(|(idx, probe)| {
-                if probe.needs_update() {
-                    Some(idx)
-                } else {
-                    None
-                }
-            })
-            .collect()
     }
 
     /// Get statistics

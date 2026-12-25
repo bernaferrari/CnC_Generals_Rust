@@ -20,27 +20,6 @@ pub(super) fn load_option_preferences() -> UserPreferences {
     preferences
 }
 
-#[allow(dead_code)]
-fn load_alternate_mouse_preference() -> Option<bool> {
-    let preferences = load_option_preferences();
-    alternate_mouse_preference_value(
-        preferences
-            .get_string("UseAlternateMouse")
-            .map(|value| value.as_str()),
-    )
-}
-
-/// C++ OptionsMenu.cpp:361-382 missing SaveCameraInReplays / UseCameraInReplays → TRUE.
-/// GlobalData.cpp:1210-1211 copies those into TheWritableGlobalData at init.
-#[allow(dead_code)]
-fn load_replay_camera_preferences() -> (bool, bool) {
-    let preferences = load_option_preferences();
-    (
-        preferences.get_bool_or("SaveCameraInReplays", true),
-        preferences.get_bool_or("UseCameraInReplays", true),
-    )
-}
-
 fn apply_replay_camera_preferences(data: &mut GlobalData, (save_camera, use_camera): (bool, bool)) {
     data.save_camera_in_replay = save_camera;
     data.use_camera_in_replay = use_camera;

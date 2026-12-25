@@ -134,9 +134,6 @@ impl InGameChatCallbacks {
     pub fn get_history(&self) -> Vec<ChatEntry> {
         self.history.iter().cloned().collect()
     }
-    pub fn get_disconnect_history(&self) -> Vec<ChatEntry> {
-        self.disconnect_history.iter().cloned().collect()
-    }
 
     /// C++ ConnectionManager.cpp:614-653: filter incoming chat by target mask,
     /// mute, and observer rules; format `[name] text`; route disconnect chat
@@ -323,10 +320,6 @@ impl ReplayControlCallbacks {
         self.paused
     }
 
-    pub fn is_fast_forward(&self) -> bool {
-        self.fast_forward
-    }
-
     pub fn get_position(&self) -> f64 {
         self.position
     }
@@ -383,19 +376,6 @@ impl IdleWorkerCallbacks {
         self.worker_count
     }
 
-    /// Update idle worker count
-    pub fn set_idle_worker_count(
-        &mut self,
-        count: i32,
-        receiving_manager: &mut crate::gui::window_manager::WindowManager,
-        ui: &crate::core::subsystems::InGameUISubsystem,
-    ) -> Result<(), Box<dyn std::error::Error>> {
-        debug!("Setting idle worker count to: {}", count);
-        self.worker_count = count;
-        self.update_idle_worker_button(receiving_manager, ui.get_input_enabled());
-        Ok(())
-    }
-
     /// C++ InGameUI.cpp5444-5480 performs each list mutation immediately.
     /// Consume the completed callbacks in that same order for this receiver.
     pub fn apply_idle_worker_events(
@@ -420,31 +400,6 @@ impl IdleWorkerCallbacks {
         self.worker_count = self.idle_workers.len() as i32;
     }
 
-    fn next_idle_worker(&mut self) -> Option<generals_game_domain::primitives::ObjectID> {
-        if self.idle_workers.is_empty() {
-            return None;
-        }
-        if self.next_index >= self.idle_workers.len() {
-            self.next_index = 0;
-        }
-        let id = self.idle_workers[self.next_index];
-        self.next_index = (self.next_index + 1) % self.idle_workers.len();
-        Some(id)
-    }
-
-    fn update_idle_worker_button(
-        &self,
-        receiving_manager: &mut crate::gui::window_manager::WindowManager,
-        input_enabled: bool,
-    ) {
-        let button_id = NameKeyGenerator::name_to_key("ControlBar.wnd:ButtonIdleWorker") as i32;
-        (|manager: &mut crate::gui::window_manager::WindowManager| {
-            if let Some(button) = manager.get_window_by_id(button_id) {
-                let enabled = self.worker_count > 0 && input_enabled;
-                let _ = button.borrow_mut().enable(enabled);
-            }
-        })(receiving_manager);
-    }
 }
 
 impl Default for IdleWorkerCallbacks {
@@ -475,9 +430,6 @@ impl InGameUISystem {
     }
     pub fn idle_worker(&self) -> &IdleWorkerCallbacks {
         &self.idle_worker
-    }
-    pub fn idle_worker_mut(&mut self) -> &mut IdleWorkerCallbacks {
-        &mut self.idle_worker
     }
     pub(crate) fn assign_chat_type(
         &mut self,

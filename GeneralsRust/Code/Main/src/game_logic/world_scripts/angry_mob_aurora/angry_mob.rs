@@ -191,7 +191,6 @@ impl GameLogic {
         parent.status.masked = true;
     }
 
-
     #[cfg(test)]
     /// MobMemberSlavedUpdate residual: members follow nexus position.
     pub fn update_angry_mob_member_follow(&mut self) {
@@ -286,7 +285,6 @@ impl GameLogic {
         self.angry_mobs.sync_mobs(&living, frame);
 
         self.update_angry_mob_member_follow_with_effects(effects);
-
 
         if self.angry_mobs.active_count() == 0 {
             return Ok(());

@@ -50,9 +50,7 @@ pub enum ModuleType {
 
 impl ModuleType {
     pub const FIRST_DRAWABLE_MODULE_TYPE: ModuleType = ModuleType::Draw;
-    pub const LAST_DRAWABLE_MODULE_TYPE: ModuleType = ModuleType::ClientUpdate;
     pub const NUM_MODULE_TYPES: usize = 3;
-    pub const NUM_DRAWABLE_MODULE_TYPES: usize = 2;
 }
 
 /// Module interface type flags
@@ -579,7 +577,6 @@ impl ModuleData for BaseModuleData {
     }
 }
 
-
 /// Fail-closed capture of a module INI body when the factory has no data_proc.
 ///
 /// Stores `key=value` fields so MaxHealth / NumDoorAnimations remain readable
@@ -638,7 +635,6 @@ impl ModuleData for CapturedModuleData {
         self.field(key)
     }
 }
-
 
 /// Common interface for thing modules
 /// Create interface for modules that need initialization
@@ -1616,7 +1612,6 @@ impl Module for BaseModule {
     }
 }
 
-
 /// Forward declarations for game object types
 pub trait Object: Send + Sync {
     /// Get the unique identifier for this object.
@@ -1703,54 +1698,6 @@ pub trait Player: Send + Sync {
     // Player-specific methods would be defined here
 }
 
-/// Module interface specific for Objects
-pub trait ObjectModule: Module {
-    fn on_capture(&mut self, _old_owner: Option<&dyn Player>, _new_owner: Option<&dyn Player>) {}
-    fn on_disabled_edge(&mut self, _now_disabled: bool) {}
-
-    fn get_object(&self) -> Option<&dyn Object>;
-}
-
-/// Object module implementation
-pub struct BaseObjectModule {
-    base: BaseModule,
-    object: Option<Arc<dyn Object>>,
-}
-
-impl BaseObjectModule {
-    pub fn new(
-        module_data: ModuleDataHandle,
-        module_name_key: NameKeyType,
-        object: Option<Arc<dyn Object>>,
-    ) -> Self {
-        Self {
-            base: BaseModule::new(module_data, module_name_key),
-            object,
-        }
-    }
-}
-
-impl Module for BaseObjectModule {
-    fn get_module_name_key(&self) -> NameKeyType {
-        self.base.get_module_name_key()
-    }
-
-    fn get_module_tag_name_key(&self) -> NameKeyType {
-        self.base.get_module_tag_name_key()
-    }
-
-    fn get_module_data(&self) -> ModuleDataRead<'_> {
-        self.base.get_module_data()
-    }
-}
-
-impl ObjectModule for BaseObjectModule {
-    fn get_object(&self) -> Option<&dyn Object> {
-        self.object.as_ref().map(|o| &**o)
-    }
-}
-
-
 /// Module interface specific for Drawables
 pub trait DrawableModule: Module {
     fn get_drawable(&self) -> Option<&dyn Drawable>;
@@ -1794,7 +1741,6 @@ impl DrawableModule for BaseDrawableModule {
         self.drawable.as_ref().map(|d| &**d)
     }
 }
-
 
 #[cfg(test)]
 mod tests {
@@ -1856,7 +1802,6 @@ mod tests {
 
     #[derive(Default)]
     struct DefaultAnyModule;
-
 
     impl Module for DefaultAnyModule {}
 

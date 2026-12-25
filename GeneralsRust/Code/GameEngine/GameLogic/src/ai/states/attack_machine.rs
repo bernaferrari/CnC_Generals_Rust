@@ -30,11 +30,7 @@ use crate::ai::object_registry::get_legacy_object;
 use crate::ai::pathfind::Path;
 use crate::ai::squad::Squad;
 use crate::ai::tn_guard::{AITNGuardMachine, TNGuardStateType};
-use crate::ai::{
-    AiCommandInterface, AiCommandParams, GuardMode, MoodMatrixAction, PartitionFilter,
-    mood_matrix_adjustment, mood_matrix_parameters, resolve_attack_priority_info_for_object,
-    search_qualifiers, the_ai,
-};
+use crate::ai::{AiCommandInterface, AiCommandParams, GuardMode, MoodMatrixAction, PartitionFilter, mood_matrix_adjustment, mood_matrix_parameters, search_qualifiers, the_ai};
 use crate::attack::{AbleToAttackType, CanAttackResult};
 use crate::command_button::CommandButton;
 use crate::common::coord::*;
@@ -54,9 +50,7 @@ use crate::physics::GRAVITY;
 use crate::player::PlayerType;
 use crate::polygon_trigger::PolygonTrigger;
 use crate::scripting::engine::get_script_engine;
-use crate::state_machine::cpp_state::{
-    CppState, cpp_transition, cpp_transition_with_ai, cpp_transition_with_ai_target, register_cpp_state,
-};
+use crate::state_machine::cpp_state::{CppState, cpp_transition_with_ai, cpp_transition_with_ai_target, register_cpp_state};
 use crate::state_machine::*;
 use crate::team::{Team, TeamID, TheTeamFactory};
 use crate::terrain::get_terrain_logic;
@@ -420,13 +414,6 @@ impl AttackStateMachine {
         self.base.init_default_state()
     }
 
-    pub(crate) fn init_default_state_with_ai(
-        &mut self,
-        ai: &mut dyn crate::modules::ai_state_runtime::AiStateRuntime,
-    ) -> StateReturnType {
-        self.base.init_default_state_with_ai_and_owner(ai, &mut ())
-    }
-
     pub fn set_state(&mut self, state: AttackSubStateId) -> StateReturnType {
         self.base.set_current_state(state as u32)
     }
@@ -436,29 +423,6 @@ impl AttackStateMachine {
             return StateReturnType::Success;
         }
         self.base.update()
-    }
-
-    /// Guard states own their conditions alongside this child. Borrow them
-    /// only for this step so parent tuning is visible before child effects.
-    pub(crate) fn update_with_exit_conditions(
-        &mut self,
-        conditions: &dyn AttackExitConditionsInterface,
-    ) -> StateReturnType {
-        if conditions.should_exit(&self.base) {
-            return StateReturnType::Success;
-        }
-        self.update()
-    }
-
-    pub(crate) fn update_with_exit_conditions_and_ai(
-        &mut self,
-        conditions: &dyn AttackExitConditionsInterface,
-        ai: &mut dyn crate::modules::ai_state_runtime::AiStateRuntime,
-    ) -> StateReturnType {
-        if conditions.should_exit(&self.base) {
-            return StateReturnType::Success;
-        }
-        self.update_with_ai(ai)
     }
 
     pub fn update_with_ai(
@@ -813,88 +777,3 @@ impl AIAttackFireWeaponState {
     }
 }
 
-#[derive(Debug)]
-pub struct AIAttackMoveStateMachine {
-    pub(crate) base: StateMachine,
-}
-
-impl AIAttackMoveStateMachine {
-    pub fn new(owner: Weak<RwLock<Object>>, name: &str) -> Self {
-        let mut base = StateMachine::new(Some(owner), name);
-        let idle_state = AIIdleState::new(&base, false);
-        register_cpp_state(
-            &mut base,
-            AIStateType::Idle as u32,
-            idle_state,
-            None,
-            None,
-            &[],
-        );
-        let pickup_state = AIPickUpCrateState::new(&base);
-        register_cpp_state(
-            &mut base,
-            AIStateType::PickUpCrate as u32,
-            pickup_state,
-            None,
-            None,
-            &[],
-        );
-        let attack_state = AIAttackObjectState::new(&base, false, true);
-        register_cpp_state(
-            &mut base,
-            AIStateType::AttackObject as u32,
-            attack_state,
-            None,
-            None,
-            &[],
-        );
-        Self { base }
-    }
-
-    pub fn clear(&mut self) {
-        self.base.clear();
-    }
-
-    pub fn init_default_state(&mut self) -> StateReturnType {
-        self.base.init_default_state()
-    }
-
-    pub fn set_state(&mut self, state: AIStateType) -> StateReturnType {
-        self.base.set_current_state(state as u32)
-    }
-
-    pub fn set_goal_object(&mut self, obj: Option<Weak<RwLock<Object>>>) {
-        self.base.set_goal_object(obj);
-    }
-
-    pub fn set_goal_object_by_id(&mut self, object_id: Option<ObjectID>) {
-        self.base.set_goal_object_by_id(object_id);
-    }
-
-    pub fn update(&mut self) -> StateReturnType {
-        self.base.update()
-    }
-
-    pub fn update_with_ai(
-        &mut self,
-        ai: &mut dyn crate::modules::ai_state_runtime::AiStateRuntime,
-    ) -> StateReturnType {
-        self.base.update_with_ai_and_owner(ai, &mut ())
-    }
-
-    pub fn is_in_idle_state(&self) -> bool {
-        self.base.is_in_idle_state()
-    }
-
-    pub fn is_in_attack_state(&self) -> bool {
-        self.base.is_in_attack_state()
-    }
-
-    pub fn is_in_guard_idle_state(&self) -> bool {
-        self.base.is_in_guard_idle_state()
-    }
-
-    pub fn halt(&mut self) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
-        self.base.halt()
-    }
-}

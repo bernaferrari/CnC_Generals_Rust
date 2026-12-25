@@ -207,45 +207,6 @@ pub fn os_wnd_widget_under_cursor_name_for_owner(
     })
 }
 
-pub fn os_wnd_widget_under_cursor_name(
-    x: i32,
-    y: i32,
-    effects: &mut WindowEventEffects<'_>,
-) -> Option<String> {
-    // The driving OS operation completes its window mutations before this query.
-    effects.with_manager_ref(|manager| {
-        let window = manager.get_window_under_cursor(x, y, false)?;
-        let guard = window.try_borrow().ok()?;
-        if guard.is_hidden() || !guard.is_enabled() {
-            return None;
-        }
-        if let Some(layout) = guard.get_layout() {
-            if layout.borrow().is_hidden() {
-                return None;
-            }
-        }
-        let name = guard.get_name().to_string();
-        if name.is_empty() { None } else { Some(name) }
-    })
-}
-
-/// Debug: screen rect + hidden of a named live WM window.
-pub fn log_named_window_screen_rect(name: &str, effects: &mut WindowEventEffects<'_>) {
-    effects.with_manager_ref(|manager| match manager.find_window_by_name(name) {
-        Some(window) => {
-            let g = window.borrow();
-            let (sx, sy) = g.get_screen_position();
-            let (w, h) = g.get_size();
-            log::info!(
-                "wnd {name} screen=({sx},{sy}) size={w}x{h} hidden={} enabled={}",
-                g.is_hidden(),
-                g.is_enabled()
-            );
-        }
-        None => log::info!("wnd {name} missing"),
-    });
-}
-
 #[cfg(test)]
 pub fn reset_os_wnd_widget_tree_nav_for_tests(
     owner: &crate::gui::window_manager::WindowManagerOwner,
@@ -510,16 +471,6 @@ pub fn drive_os_wnd_start_campaign_like_cpp(
 /// Human USA campaign start (retail Medium / Normal).
 pub fn drive_os_wnd_start_usa_campaign_like_cpp(effects: &mut WindowEventEffects<'_>) -> bool {
     drive_os_wnd_start_campaign_like_cpp(ShowSide::USA, GameDifficulty::Normal, effects)
-}
-
-/// Human GLA campaign start (retail Medium / Normal).
-pub fn drive_os_wnd_start_gla_campaign_like_cpp(effects: &mut WindowEventEffects<'_>) -> bool {
-    drive_os_wnd_start_campaign_like_cpp(ShowSide::GLA, GameDifficulty::Normal, effects)
-}
-
-/// Human China campaign start (retail Medium / Normal).
-pub fn drive_os_wnd_start_china_campaign_like_cpp(effects: &mut WindowEventEffects<'_>) -> bool {
-    drive_os_wnd_start_campaign_like_cpp(ShowSide::China, GameDifficulty::Normal, effects)
 }
 
 /// Human click-through: CHAR reveal → Single Player → Challenge → Medium

@@ -139,22 +139,6 @@ impl Drop for SingleInstanceGuard {
     }
 }
 
-/// Check if another instance of the application is running
-/// Returns true if another instance exists, false otherwise
-pub fn check_for_existing_instance(application_name: &str) -> bool {
-    match SingleInstanceGuard::new(application_name) {
-        Ok(_guard) => {
-            // We successfully acquired the lock, so no other instance is running
-            // The guard will be dropped immediately, releasing the lock
-            false
-        }
-        Err(_) => {
-            // Failed to acquire lock, another instance is running
-            true
-        }
-    }
-}
-
 /// Create a single instance guard for the application
 /// This should be called early in main() and the guard should be kept alive
 pub fn acquire_single_instance_lock(application_name: &str) -> Result<SingleInstanceGuard> {

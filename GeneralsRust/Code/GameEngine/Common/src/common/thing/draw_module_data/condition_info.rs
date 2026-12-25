@@ -577,10 +577,6 @@ impl ModelConditionInfo {
         (self.valid_stuff & MODEL_CONDITION_TURRETS_VALID) != 0
     }
 
-    pub fn mark_barrels_validated(&mut self) {
-        self.valid_stuff |= MODEL_CONDITION_BARRELS_VALID;
-    }
-
     pub fn validate_public_bones(&mut self, extra_public_bones: &[AsciiString]) {
         if (self.valid_stuff & MODEL_CONDITION_PUBLIC_BONES_VALID) != 0 {
             return;

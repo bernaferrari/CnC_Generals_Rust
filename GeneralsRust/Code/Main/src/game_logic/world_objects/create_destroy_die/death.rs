@@ -187,7 +187,6 @@ impl GameLogic {
         Ok(())
     }
 
-
     pub(crate) fn mark_object_for_destruction(
         &mut self,
         id: ObjectId,
@@ -1361,7 +1360,6 @@ impl GameLogic {
             presentation_effects,
         )
     }
-
 
     fn execute_create_object_die_spawns_with_effects(
         &mut self,

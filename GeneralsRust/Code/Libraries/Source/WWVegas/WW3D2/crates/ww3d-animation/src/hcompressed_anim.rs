@@ -59,18 +59,6 @@ impl NodeCompressedMotion {
         }
     }
 
-    /// Check if this node has any motion data
-    /// Reference: hcanim.cpp:666-677
-    fn has_motion(&self) -> bool {
-        match self {
-            NodeCompressedMotion::TimeCoded { x, y, z, q, vis } => {
-                x.is_some() || y.is_some() || z.is_some() || q.is_some() || vis.is_some()
-            }
-            NodeCompressedMotion::AdaptiveDelta { x, y, z, q, vis } => {
-                x.is_some() || y.is_some() || z.is_some() || q.is_some() || vis.is_some()
-            }
-        }
-    }
 }
 
 /// Compressed Hierarchical Animation
@@ -150,29 +138,12 @@ impl HCompressedAnimClass {
         self.frame_rate
     }
 
-    pub fn get_total_time(&self) -> f32 {
-        if self.frame_rate > 0.0 {
-            self.num_frames as f32 / self.frame_rate
-        } else {
-            0.0
-        }
-    }
-
     pub fn get_flavor(&self) -> u32 {
         self.flavor
     }
 
     pub fn get_num_pivots(&self) -> usize {
         self.num_nodes
-    }
-
-    /// Check if a node has motion data
-    /// Reference: hcanim.cpp:666-677
-    pub fn is_node_motion_present(&self, pividx: usize) -> bool {
-        if pividx >= self.num_nodes {
-            return false;
-        }
-        self.node_motion[pividx].has_motion()
     }
 
     /// Add a timecoded motion channel to the animation
@@ -396,30 +367,6 @@ impl HCompressedAnimClass {
         }
     }
 
-    /// Check if a pivot has Y translation channel
-    /// Reference: hcanim.cpp:685-689
-    pub fn has_y_translation(&self, pividx: usize) -> bool {
-        if pividx >= self.num_nodes {
-            return false;
-        }
-        match &self.node_motion[pividx] {
-            NodeCompressedMotion::TimeCoded { y, .. } => y.is_some(),
-            NodeCompressedMotion::AdaptiveDelta { y, .. } => y.is_some(),
-        }
-    }
-
-    /// Check if a pivot has Z translation channel
-    /// Reference: hcanim.cpp:691-695
-    pub fn has_z_translation(&self, pividx: usize) -> bool {
-        if pividx >= self.num_nodes {
-            return false;
-        }
-        match &self.node_motion[pividx] {
-            NodeCompressedMotion::TimeCoded { z, .. } => z.is_some(),
-            NodeCompressedMotion::AdaptiveDelta { z, .. } => z.is_some(),
-        }
-    }
-
     /// Check if a pivot has rotation channel
     /// Reference: hcanim.cpp:697-701
     pub fn has_rotation(&self, pividx: usize) -> bool {
@@ -442,14 +389,6 @@ impl HCompressedAnimClass {
             NodeCompressedMotion::TimeCoded { vis, .. } => vis.is_some(),
             NodeCompressedMotion::AdaptiveDelta { vis, .. } => vis.is_some(),
         }
-    }
-
-    pub fn set_embedded_sound_bone_index(&mut self, index: Option<usize>) {
-        self.embedded_sound_bone_index = index;
-    }
-
-    pub fn get_embedded_sound_bone_index(&self) -> Option<usize> {
-        self.embedded_sound_bone_index
     }
 
     pub fn has_embedded_sounds(&self) -> bool {

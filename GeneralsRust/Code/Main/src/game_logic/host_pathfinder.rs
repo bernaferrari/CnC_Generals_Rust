@@ -22,9 +22,6 @@
 #[cfg(test)]
 pub const PATHFINDER_LOGIC_FPS: f32 = 30.0;
 
-/// Retail primary weapon template name.
-pub const PATHFINDER_SNIPER_WEAPON: &str = "USAPathfinderSniperRifle";
-
 /// Retail sniper PrimaryDamage.
 #[cfg(test)]
 pub const PATHFINDER_SNIPER_DAMAGE: f32 = 100.0;
@@ -39,7 +36,6 @@ pub const PATHFINDER_AP_DAMAGE_MULT: f32 = 1.25;
 /// Residual: Pathfinder has no SpecialAbility pack/unpack residual.
 #[cfg(test)]
 pub const PATHFINDER_HAS_PACK_UNPACK: bool = false;
-
 
 // AutoFindHealingUpdate residual (ModuleTag_04)
 

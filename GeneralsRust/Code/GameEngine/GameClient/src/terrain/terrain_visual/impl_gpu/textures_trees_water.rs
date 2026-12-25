@@ -1266,10 +1266,6 @@ impl TerrainVisualImpl {
         &self.extra_blend_tile_positions
     }
 
-    pub fn extra_blend_tile_count(&self) -> usize {
-        self.extra_blend_tile_positions.len()
-    }
-
     /// C++ `HeightMapRenderObjClass::doTheDynamicLight` on Y-up wgpu verts.
     /// Map coords are C++ Z-up: `(x, y, z) = (wgpu.x, wgpu.z, wgpu.y)`.
     pub(crate) fn bake_terrain_vertex_dynamic_light(
@@ -1301,11 +1297,4 @@ impl TerrainVisualImpl {
         Self::wanted_scorch_texture_name()
     }
 
-    pub(crate) fn scorch_bind_group_ready(&self) -> bool {
-        self.scorch_texture_bind_group.is_some()
-    }
-
-    pub(crate) fn last_scorch_texture_name(&self) -> &str {
-        &self.scorch_texture_name
-    }
 }

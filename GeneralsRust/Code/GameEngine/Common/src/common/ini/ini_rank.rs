@@ -234,16 +234,6 @@ impl RankInfoStore {
         Ok(())
     }
 
-    /// Update an existing rank info (for overrides)
-    fn update_rank(&mut self, level: i32, info: RankInfo) -> RankResult<()> {
-        if level < 1 || level as usize > self.rank_infos.len() {
-            return Err(RankError::NotFound);
-        }
-
-        self.rank_infos[(level - 1) as usize] = info;
-        Ok(())
-    }
-
     /// Parse a rank definition from INI
     /// Matches C++ RankInfoStore::friend_parseRankDefinition() from RankInfo.cpp lines 104-148
     pub fn parse_rank_definition(&mut self, ini: &mut INI, is_override: bool) -> INIResult<()> {
@@ -386,22 +376,6 @@ impl RankInfoStore {
         total
     }
 
-    /// Get all sciences granted up to a given rank level
-    pub fn get_sciences_granted_up_to_level(&self, level: i32) -> Vec<ScienceType> {
-        let mut sciences = Vec::new();
-
-        for i in 0..level.min(self.rank_infos.len() as i32) {
-            sciences.extend(
-                self.rank_infos[i as usize]
-                    .get_final_override()
-                    .sciences_granted
-                    .iter()
-                    .copied(),
-            );
-        }
-
-        sciences
-    }
 }
 
 impl Default for RankInfoStore {
@@ -419,13 +393,11 @@ fn ini_rank_cell() -> crate::common::owned_lock::ProjectedRwLock<
     crate::common::common_services::common_services().ini.rank_handle()
 }
 
-
 pub fn get_rank_info_store_mut()
 -> ProjectedWriteGuard<crate::common::ini_stores::GameplayIniDefs, RankInfoStore> {
     let cell = ini_rank_cell();
     cell.write_arc()
 }
-
 
 pub fn init_rank_info_store() {
     ini_rank_cell().write().init();

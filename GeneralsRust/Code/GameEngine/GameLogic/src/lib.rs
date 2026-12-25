@@ -109,15 +109,6 @@ pub(crate) fn unwrap_lock_result<T>(result: std::sync::LockResult<T>) -> T {
     result.unwrap_or_else(std::sync::PoisonError::into_inner)
 }
 
-#[inline]
-pub(crate) fn try_lock_result_or_recover<T>(result: std::sync::TryLockResult<T>) -> Option<T> {
-    match result {
-        Ok(guard) => Some(guard),
-        Err(std::sync::TryLockError::Poisoned(poisoned)) => Some(poisoned.into_inner()),
-        Err(std::sync::TryLockError::WouldBlock) => None,
-    }
-}
-
 #[cfg(test)]
 pub mod test_sync {
     use std::sync::{Mutex, MutexGuard};
@@ -141,7 +132,7 @@ pub use ai::{
 pub use common::GeometryInfo;
 pub use object::{Object, ObjectId, ObjectTemplate};
 
-pub use modules::{ModuleInterface, UpdateModule, UpdateModulePtr};
+pub use modules::{UpdateModule, UpdateModulePtr};
 
 pub use weapon::{
     DamageType, DeathType, VeterancyLevel, Weapon, WeaponAffectsMask, WeaponAntiMask, WeaponBonus,
@@ -154,10 +145,6 @@ pub use system::game_logic::{BuildableStatus, CrcMode, GameLogic, GameMode, MAX_
 
 pub use common::INVALID_ID;
 pub use player::{GameDifficulty, player_list};
-#[cfg(feature = "network")]
-pub use system::network_bridge::{BridgeStatistics, NetworkCommandBridge};
-#[cfg(not(feature = "network"))]
-pub use system::network_bridge_stub::{BridgeStatistics, NetworkCommandBridge};
 
 pub use scripting::{
     EventFilter, EventManager, GameEvent, GameEventType,
@@ -268,15 +255,6 @@ pub fn update(
     observe_camera: impl FnOnce() -> Option<crate::helpers::CameraTimeObservation>,
 ) -> GameLogicResult<()> {
     update_with_optional_load_screen_hooks(None, observe_camera)
-}
-
-/// Update with the receiving client's load-screen callback borrowed for the
-/// synchronous deferred-start/map-load path.
-pub fn update_with_load_screen_hooks(
-    hooks: &mut dyn helpers::LoadScreenHooks,
-    observe_camera: impl FnOnce() -> Option<crate::helpers::CameraTimeObservation>,
-) -> GameLogicResult<()> {
-    update_with_optional_load_screen_hooks(Some(hooks), observe_camera)
 }
 
 fn update_with_optional_load_screen_hooks(

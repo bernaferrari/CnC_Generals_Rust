@@ -242,9 +242,4 @@ impl RadarSystem {
         self.try_event(RadarEventType::StealthDiscovered, world_loc)
     }
 
-    /// Try to create stealth neutralized event (our stealth was revealed)
-    /// Matches C++ pattern for stealth events (referenced in Radar.h line 51)
-    pub fn try_stealth_neutralized_event(&mut self, world_loc: &Coord3D) -> bool {
-        self.try_event(RadarEventType::StealthNeutralized, world_loc)
-    }
 }

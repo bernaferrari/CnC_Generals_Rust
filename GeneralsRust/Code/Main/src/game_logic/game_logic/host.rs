@@ -1331,7 +1331,6 @@ impl GameLogic {
         self.application_assets = Some(assets);
     }
 
-
     pub(crate) fn rank_points_to_add_at_game_start(&self) -> i32 {
         self.rank_points_to_add_at_game_start
     }
@@ -1352,7 +1351,6 @@ impl GameLogic {
     > {
         self.world_services.rank_info_store()
     }
-
 
     /// C++ GameLogic::m_rankLevelLimit of this match.
     pub fn rank_level_limit(&self) -> i32 {

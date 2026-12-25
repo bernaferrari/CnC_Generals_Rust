@@ -235,7 +235,6 @@ impl GlobalLanguage {
 // Global Language Instance Management
 // ============================================================================
 
-
 /// Initialize the global language settings
 pub fn init_global_language() {
     let _ = crate::common::common_services::common_services().ini.global_language_handle();
@@ -336,20 +335,6 @@ fn parse_military_caption_delay_ms(
 ) -> INIResult<()> {
     target.military_caption_delay_ms = parse_required_i32_token(tokens)?;
     Ok(())
-}
-
-/// Generic FontDesc parser factory
-fn make_font_parser<F>(
-    field_setter: F,
-) -> impl Fn(&mut INI, &mut GlobalLanguage, &[&str]) -> INIResult<()>
-where
-    F: Fn(&mut GlobalLanguage, FontDesc) + 'static,
-{
-    move |ini: &mut INI, target: &mut GlobalLanguage, tokens: &[&str]| {
-        let font_desc = FontDesc::parse_from_tokens(ini, tokens)?;
-        field_setter(target, font_desc);
-        Ok(())
-    }
 }
 
 /// Parse CopyrightFont field

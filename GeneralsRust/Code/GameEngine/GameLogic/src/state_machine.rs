@@ -98,15 +98,6 @@ impl<A: StateMachineAI + ?Sized> StateUpdate<'_, A> {
 }
 
 impl<A: StateMachineAI + ?Sized> StateStep<'_, A> {
-    /// Loan the original context for synchronous terminal driver operations.
-    /// The state-table body borrow has ended; these short reborrows cannot
-    /// escape the operation or replace the context used by completion.
-    pub(crate) fn with_driver<R>(
-        &mut self,
-        operation: impl FnOnce(&mut StateMachine, &mut A, &mut dyn Any) -> R,
-    ) -> R {
-        operation(&mut *self.machine, &mut *self.ai, &mut *self.owner)
-    }
 
     fn finish(self) -> StateReturnType {
         let Self {
@@ -136,14 +127,6 @@ impl StateReturnType {
     /// Check if this is a sleep return
     pub fn is_sleep(&self) -> bool {
         matches!(self, StateReturnType::Sleep(_))
-    }
-
-    /// Convert sleep to continue (for enclosing states)
-    pub fn convert_sleep_to_continue(self) -> Self {
-        match self {
-            StateReturnType::Sleep(_) => StateReturnType::Continue,
-            other => other,
-        }
     }
 
     /// Check if this represents a successful completion
@@ -260,14 +243,6 @@ impl StateConditionInfo {
             user_data,
             description: description.to_string(),
         }
-    }
-    /// Conditional transition reading the owner loaned to this same step.
-    pub(crate) fn with_owner_test(
-        mut self,
-        test: fn(&dyn StateImplementation, &StateTransitionUserData, &mut dyn Any) -> bool,
-    ) -> Self {
-        self.owner_test = Some(test);
-        self
     }
 
     /// Evaluate against the same runtime loan used by this state step.
@@ -786,36 +761,6 @@ impl State {
         }
     }
 
-    /// Get the machine goal squad
-    pub fn get_machine_goal_squad(&self) -> Option<Arc<Squad>> {
-        if let Some(squad) = self
-            .machine
-            .as_ref()
-            .and_then(|weak| weak.upgrade())
-            .and_then(|arc| arc.try_lock().ok().and_then(|guard| guard.get_goal_squad()))
-        {
-            return Some(squad);
-        }
-        self.goal_squad_copied.clone()
-    }
-
-    /// Get the machine goal polygon trigger
-    pub fn get_machine_goal_polygon(&self) -> Option<Arc<PolygonTrigger>> {
-        if let Some(polygon) = self
-            .machine
-            .as_ref()
-            .and_then(|weak| weak.upgrade())
-            .and_then(|arc| {
-                arc.try_lock()
-                    .ok()
-                    .and_then(|guard| guard.get_goal_polygon())
-            })
-        {
-            return Some(polygon);
-        }
-        self.goal_polygon_copied.clone()
-    }
-
     /// Get the machine goal position
     pub fn get_machine_goal_position(&self) -> Option<Coord3D> {
         if let Some(pos) = self
@@ -1117,20 +1062,6 @@ impl StateMachine {
         StateUpdate::Complete(StateReturnType::Failure)
     }
 
-    /// Complete the same step after the driver has released any command loan.
-    /// C++ StateMachine.cpp:413-435 checks changed state before using Sleep.
-    /// Resume one original-point callback after its handle driver released AI.
-    pub(crate) fn complete_owned_exit_body(
-        &mut self,
-        expected: StateId,
-        now: u32,
-        ai: &mut dyn crate::modules::ai_state_runtime::AiStateRuntime,
-    ) {
-        if self.control.current_state_id == Some(expected) {
-            self.finish_state_body(now, expected, StateReturnType::Success, ai, &mut ());
-        }
-    }
-
     fn finish_state_body(
         &mut self,
         now: UnsignedInt,
@@ -1203,13 +1134,6 @@ impl StateMachine {
         self.clear_impl(None);
     }
 
-    pub(crate) fn clear_with_ai(
-        &mut self,
-        ai: &mut dyn crate::modules::ai_state_runtime::AiStateRuntime,
-    ) {
-        self.clear_impl(Some(ai));
-    }
-
     fn clear_impl(
         &mut self,
         ai: Option<&mut dyn crate::modules::ai_state_runtime::AiStateRuntime>,
@@ -1268,37 +1192,6 @@ impl StateMachine {
 
         self.control.default_state_inited = true;
         self.internal_set_state(self.control.default_state_id)
-    }
-
-    /// [`init_default_state`](Self::init_default_state) with the owner AI loaned
-    /// to the entering default state (see
-    /// [`StateImplementation::on_enter_with_owner`]).
-    pub fn init_default_state_with_owner(
-        &mut self,
-        owner: &mut dyn std::any::Any,
-    ) -> StateReturnType {
-        if self.control.default_state_inited {
-            return StateReturnType::Failure;
-        }
-
-        if self.control.default_state_id == INVALID_STATE_ID {
-            return StateReturnType::Failure;
-        }
-
-        self.control.default_state_inited = true;
-        self.set_state_entering_with_owner(self.control.default_state_id, owner)
-    }
-
-    pub(crate) fn init_default_state_with_ai_and_owner(
-        &mut self,
-        ai: &mut dyn crate::modules::ai_state_runtime::AiStateRuntime,
-        owner: &mut dyn Any,
-    ) -> StateReturnType {
-        if self.control.default_state_inited || self.control.default_state_id == INVALID_STATE_ID {
-            return StateReturnType::Failure;
-        }
-        self.control.default_state_inited = true;
-        self.set_state_entering_impl(self.control.default_state_id, Some(ai), owner)
     }
 
     /// Change the current state of the machine
@@ -1695,16 +1588,6 @@ impl StateMachine {
         self.control.current_state_id
     }
 
-    /// Check if in idle state
-    pub fn is_in_idle_state(&self) -> bool {
-        if let Some(state_id) = self.control.current_state_id {
-            if let Some(state) = self.state_map.get(&state_id) {
-                return state.is_idle();
-            }
-        }
-        true // stateless things are considered idle
-    }
-
     /// Check if in attack state
     pub fn is_in_attack_state(&self) -> bool {
         if let Some(state_id) = self.control.current_state_id {
@@ -1720,16 +1603,6 @@ impl StateMachine {
         if let Some(state_id) = self.control.current_state_id {
             if let Some(state) = self.state_map.get(&state_id) {
                 return state.is_guard_idle();
-            }
-        }
-        false
-    }
-
-    /// Check if in busy state
-    pub fn is_in_busy_state(&self) -> bool {
-        if let Some(state_id) = self.control.current_state_id {
-            if let Some(state) = self.state_map.get(&state_id) {
-                return state.is_busy();
             }
         }
         false
@@ -1771,17 +1644,6 @@ impl StateMachine {
         self.control.set_goal_object_by_id(object_id)
     }
 
-    pub(crate) fn set_goal_from_object(&mut self, object: &Object) {
-        if self.control.is_locked() {
-            return;
-        }
-        let id = object.get_id();
-        self.control.goal_object_id = id;
-        if id != crate::common::INVALID_ID {
-            self.control.internal_set_goal_position(*object.get_position());
-        }
-    }
-
     /// Get goal object
     pub fn get_goal_object(&self) -> Option<Arc<RwLock<Object>>> {
         self.control.get_goal_object()
@@ -1791,24 +1653,9 @@ impl StateMachine {
         self.control.get_goal_object_id()
     }
 
-    /// Set goal squad
-    pub fn set_goal_squad(&mut self, squad: Option<Weak<Squad>>) {
-        self.control.set_goal_squad(squad)
-    }
-
     /// Get goal squad
     pub fn get_goal_squad(&self) -> Option<Arc<Squad>> {
         self.control.get_goal_squad()
-    }
-
-    /// Set goal polygon trigger
-    pub fn set_goal_polygon(&mut self, polygon: Option<Weak<PolygonTrigger>>) {
-        self.control.set_goal_polygon(polygon)
-    }
-
-    /// Set guard mode (raw int value).
-    pub fn set_guard_mode_raw(&mut self, guard_mode: i32) {
-        self.control.set_guard_mode_raw(guard_mode)
     }
 
     /// Get guard mode (raw int value).
@@ -1819,10 +1666,6 @@ impl StateMachine {
     /// Get goal polygon trigger
     pub fn get_goal_polygon(&self) -> Option<Arc<PolygonTrigger>> {
         self.control.get_goal_polygon()
-    }
-
-    pub fn set_goal_waypoint(&mut self, waypoint: Option<WaypointId>) {
-        self.control.set_goal_waypoint(waypoint)
     }
 
     pub fn get_goal_waypoint(&self) -> Option<WaypointId> {
@@ -1839,60 +1682,12 @@ impl StateMachine {
         self.control.get_goal_position()
     }
 
-    /// Check if goal object is destroyed.
-    /// C++ StateMachine.cpp:721-728: false when no goal object was ever set,
-    /// otherwise resolve the stored ID through the game logic — a destroyed
-    /// object no longer resolves, so `getGoalObject() == NULL` is true.
-    pub fn is_goal_object_destroyed(&self) -> bool {
-        if self.control.goal_object_id == crate::common::INVALID_ID {
-            return false;
-        }
-
-        crate::helpers::TheGameLogic::find_object_by_id(self.control.goal_object_id).is_none()
-    }
-
-    /// Run the current state's C++ destructor exit while its owner and AI
-    /// are still available (StateMachine.cpp:263-268). Unlike halt, destruction
-    /// exits even a locked state, before the state map is released.
-    pub(crate) fn finish_with_ai_and_owner(
-        &mut self,
-        ai: &mut dyn crate::modules::ai_state_runtime::AiStateRuntime,
-        owner: &mut dyn Any,
-    ) {
-        if let Some(current_id) = self.control.current_state_id {
-            if let Some(state) = self.state_map.get_mut(&current_id) {
-                state.on_exit_with_control(
-                    &mut self.control,
-                    StateExitType::Reset,
-                    Some(ai),
-                    owner,
-                );
-            }
-        }
-        self.control.current_state_id = None;
-    }
-
     /// Halt the state machine
     pub fn halt(&mut self) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
         self.control.locked = true;
         // Don't call on_exit when halting; this mirrors C++ halt semantics.
         self.control.current_state_id = None;
         Ok(())
-    }
-
-    /// Get current state name for debugging
-    pub fn get_current_state_name(&self) -> String {
-        if let Some(state_id) = self.control.current_state_id {
-            if let Some(state) = self.state_map.get(&state_id) {
-                return state.get_name().to_string();
-            }
-        }
-        "NO_STATE".to_string()
-    }
-
-    /// Get state name by ID (for debugging)
-    pub fn get_state_name_by_id(&self, id: StateId) -> Option<&str> {
-        self.state_map.get(&id).map(|state| state.get_name())
     }
 
     /// Define a state in this machine
@@ -1919,24 +1714,6 @@ impl StateMachine {
         if self.control.default_state_id == INVALID_STATE_ID {
             self.control.default_state_id = id;
         }
-    }
-
-    /// Get state by ID (internal)
-    /// Drive one registered temporary body with its disjoint live control.
-    pub(crate) fn update_registered_with_control(
-        &mut self,
-        id: StateId,
-        ai: &mut dyn crate::modules::ai_state_runtime::AiStateRuntime,
-        owner: &mut dyn Any,
-    ) -> Option<StateReturnType> {
-        let locked = self.control.is_locked();
-        self.state_map
-            .get_mut(&id)
-            .map(|state| state.update_with_control(&mut self.control, Some(ai), locked, owner))
-    }
-
-    pub fn get_state_mut(&mut self, id: StateId) -> Option<&mut Box<dyn StateImplementation>> {
-        self.state_map.get_mut(&id)
     }
 
     /// Reset the state machine

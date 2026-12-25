@@ -133,17 +133,6 @@ impl ThePartitionManager {
         })
     }
 
-    /// C++ `PartitionManager::iteratePotentialCollisions`.
-    /// Uses the query geometry's 2D bounding circle (not the 3D sphere).
-    pub fn iterate_potential_collisions(
-        &self,
-        pos: &Coord3D,
-        geometry: &GeometryInfo,
-        _orientation: Real,
-    ) -> Vec<crate::common::ObjectID> {
-        self.iterate_potential_collisions_with_borrowed_positions(pos, geometry, _orientation, &[])
-    }
-
     /// Same ordered candidate/filter query for Objects the caller already
     /// borrows. Positions apply only to IDs admitted by the partition; this
     /// operation-local input neither adds candidates nor changes their order.
@@ -457,133 +446,6 @@ impl ThePartitionManager {
         false
     }
 
-    /// Get objects in range using boundary-to-boundary distance in 2D.
-    ///
-    /// Mirrors C++ `FROM_BOUNDINGSPHERE_2D` distance calculation when the query
-    /// is a position (no source object).
-    pub fn get_objects_in_range_boundary_2d(
-        &self,
-        pos: &Coord3D,
-        radius: Real,
-    ) -> Vec<crate::common::ObjectID> {
-        // Wave 281: empty dual-world → no objects.
-        if dual_world_registry_unavailable() {
-            return Vec::new();
-        }
-
-        let radius_sqr = radius * radius;
-        OBJECT_REGISTRY
-            .get_all_objects()
-            .into_iter()
-            .filter_map(|obj_arc| {
-                let obj = obj_arc.read().ok()?;
-                let obj_pos = obj.get_position();
-                let dx = obj_pos.x - pos.x;
-                let dy = obj_pos.y - pos.y;
-                let center_dist = (dx * dx + dy * dy).sqrt();
-                let obj_radius = obj.get_geometry_info().get_bounding_circle_radius();
-                let boundary_dist = if center_dist <= obj_radius {
-                    0.0
-                } else {
-                    center_dist - obj_radius
-                };
-                if boundary_dist * boundary_dist <= radius_sqr {
-                    Some(obj.get_id())
-                } else {
-                    None
-                }
-            })
-            .collect()
-    }
-
-    /// Get objects in range using boundary-to-boundary distance in 3D.
-    ///
-    /// Mirrors C++ `FROM_BOUNDINGSPHERE_3D` distance calculation when the query
-    /// is a position (no source object).
-    pub fn get_objects_in_range_boundary_3d(
-        &self,
-        pos: &Coord3D,
-        radius: Real,
-    ) -> Vec<crate::common::ObjectID> {
-        // Wave 281: empty dual-world → no objects.
-        if dual_world_registry_unavailable() {
-            return Vec::new();
-        }
-
-        let radius_sqr = radius * radius;
-        OBJECT_REGISTRY
-            .get_all_objects()
-            .into_iter()
-            .filter_map(|obj_arc| {
-                let obj = obj_arc.read().ok()?;
-                let obj_pos = obj.get_position();
-                let geom = obj.get_geometry_info();
-                let center_z_delta = (geom.bounds().min.z + geom.bounds().max.z) * 0.5;
-                let dx = obj_pos.x - pos.x;
-                let dy = obj_pos.y - pos.y;
-                let dz = (obj_pos.z + center_z_delta) - pos.z;
-                let center_dist = (dx * dx + dy * dy + dz * dz).sqrt();
-                let obj_radius = geom.get_bounding_sphere_radius();
-                let boundary_dist = if center_dist <= obj_radius {
-                    0.0
-                } else {
-                    center_dist - obj_radius
-                };
-                if boundary_dist * boundary_dist <= radius_sqr {
-                    Some(obj.get_id())
-                } else {
-                    None
-                }
-            })
-            .collect()
-    }
-
-    /// Get objects in range using boundary-to-boundary distance in 3D from a source object.
-    ///
-    /// Mirrors C++ `iterateObjectsInRange(source, radius, FROM_BOUNDINGSPHERE_3D, ...)`.
-    pub fn get_objects_in_range_boundary_3d_from_object(
-        &self,
-        source: &crate::object::Object,
-        radius: Real,
-    ) -> Vec<crate::common::ObjectID> {
-        // Wave 281: empty dual-world → no objects.
-        if dual_world_registry_unavailable() {
-            return Vec::new();
-        }
-
-        let radius_sqr = radius * radius;
-        let source_pos = source.get_position();
-        let source_geom = source.get_geometry_info();
-        let source_center_z = (source_geom.bounds().min.z + source_geom.bounds().max.z) * 0.5;
-        let source_radius = source_geom.get_bounding_sphere_radius();
-
-        OBJECT_REGISTRY
-            .get_all_objects()
-            .into_iter()
-            .filter_map(|obj_arc| {
-                let obj = obj_arc.read().ok()?;
-                let obj_pos = obj.get_position();
-                let geom = obj.get_geometry_info();
-                let center_z_delta = (geom.bounds().min.z + geom.bounds().max.z) * 0.5;
-                let dx = obj_pos.x - source_pos.x;
-                let dy = obj_pos.y - source_pos.y;
-                let dz = (obj_pos.z + center_z_delta) - (source_pos.z + source_center_z);
-                let center_dist = (dx * dx + dy * dy + dz * dz).sqrt();
-                let obj_radius = geom.get_bounding_sphere_radius();
-                let combined_radius = source_radius + obj_radius;
-                let boundary_dist = if center_dist <= combined_radius {
-                    0.0
-                } else {
-                    center_dist - combined_radius
-                };
-                if boundary_dist * boundary_dist <= radius_sqr {
-                    Some(obj.get_id())
-                } else {
-                    None
-                }
-            })
-            .collect()
-    }
     /// Get the closest object in range that satisfies a filter
     /// C++ Reference: PartitionManager::getClosestObject
     pub fn get_closest_object<F>(
@@ -712,47 +574,6 @@ impl ThePartitionManager {
         }
     }
 
-    /// Estimate terrain extremes along a line (matching C++ PartitionManager::estimateTerrainExtremesAlongLine).
-    /// Returns false if the line travels off-map.
-    pub fn estimate_terrain_extremes_along_line(
-        &self,
-        start: Coord3D,
-        end: Coord3D,
-        highest: &mut Real,
-    ) -> bool {
-        let Some(terrain) = TheTerrainLogic::get() else {
-            return true;
-        };
-
-        let extent = terrain.get_maximum_pathfind_extent();
-        let dx = end.x - start.x;
-        let dy = end.y - start.y;
-        let dist = (dx * dx + dy * dy).sqrt();
-        let step = crate::common::MAP_XY_FACTOR.max(1.0);
-        let steps = ((dist / step).ceil() as i32).max(1);
-        let mut max_height = f32::MIN;
-
-        for i in 0..=steps {
-            let t = (i as f32) / (steps as f32);
-            let x = start.x + dx * t;
-            let y = start.y + dy * t;
-            if x < extent.lo.x || x > extent.hi.x || y < extent.lo.y || y > extent.hi.y {
-                return false;
-            }
-            let z = terrain.get_ground_height(x, y, None);
-            if z > max_height {
-                max_height = z;
-            }
-        }
-
-        *highest = if max_height.is_finite() {
-            max_height
-        } else {
-            0.0
-        };
-        true
-    }
-
     /// Mirrors C++ PartitionManager::getShroudStatusForPlayer(playerIndex, loc).
     /// Returns `CELLSHROUD_SHROUDED` for invalid players or unknown cells.
     pub fn get_shroud_status_for_player(
@@ -777,50 +598,6 @@ impl ThePartitionManager {
             ShroudState::Explored => CellShroudStatus::Fogged,
             ShroudState::Hidden => CellShroudStatus::Shrouded,
         }
-    }
-
-    /// C++ `ThePartitionManager->getNearestGroupWithValue`.
-    pub fn get_nearest_group_with_value(
-        &self,
-        player_index: i32,
-        allowed_player_mask: u32,
-        val_type: crate::object::collide::partition_manager::ValueOrThreat,
-        source_pos: &Coord3D,
-        value_required: i32,
-        greater_than: bool,
-    ) -> Option<Coord3D> {
-        let collide_pos =
-            crate::object::collide::Coord3D::new(source_pos.x, source_pos.y, source_pos.z);
-        crate::object::collide::partition_manager::world_partition_manager()
-            .read()
-            .ok()
-            .and_then(|pm| {
-                pm.get_nearest_group_with_value(
-                    player_index,
-                    allowed_player_mask,
-                    val_type,
-                    &collide_pos,
-                    value_required,
-                    greater_than,
-                )
-            })
-            .map(|p| Coord3D::new(p.x, p.y, p.z))
-    }
-
-    /// C++ `ThePartitionManager->getMostValuableLocation`.
-    pub fn get_most_valuable_location(
-        &self,
-        player_index: i32,
-        allowed_player_mask: u32,
-        val_type: crate::object::collide::partition_manager::ValueOrThreat,
-    ) -> Option<Coord3D> {
-        crate::object::collide::partition_manager::world_partition_manager()
-            .read()
-            .ok()
-            .and_then(|pm| {
-                pm.get_most_valuable_location(player_index, allowed_player_mask, val_type)
-            })
-            .map(|p| Coord3D::new(p.x, p.y, p.z))
     }
 
     /// C++ `ThePartitionManager->unRegisterObject`.

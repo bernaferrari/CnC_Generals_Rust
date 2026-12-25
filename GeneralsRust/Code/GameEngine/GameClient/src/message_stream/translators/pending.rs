@@ -52,7 +52,6 @@ pub(super) fn relationship_to_target(
     })
 }
 
-
 pub(super) fn is_prisoner_target(
     target_id: ObjectID,
     exact_selection_port: Option<&gamelogic::helpers::ClientSelectionPort>,
@@ -77,7 +76,6 @@ pub(super) fn is_prisoner_target(
         || translator_entry_has_kind(&e, "Prison")
         || translator_entry_has_kind(&e, "PowTruck")
 }
-
 
 pub(super) fn pending_command_target_allowed(
     options: u32,
@@ -130,18 +128,6 @@ pub(super) fn pending_weapon_slot(pending: &PendingCommand) -> WeaponSlotType {
     weapon_slot_from_u32(pending.source_object_id)
 }
 
-pub(super) fn pending_special_power_payload(
-    ui: &mut crate::message_stream::ReceivingUi<'_>,
-) -> Option<(crate::helpers::PendingSpecialPower, SpecialPowerTemplate)> {
-    let power = ui.get_pending_special_power()?;
-    let __sp = get_special_power_store()?;
-    let store = __sp.read();
-    let template = store
-        .find_special_power_template_by_id(power.power_id)?
-        .clone();
-    Some((power, template))
-}
-
 pub(super) fn pending_fire_weapon_can_target_object(
     pending: &PendingCommand,
     local_player: Option<u32>,
@@ -155,7 +141,6 @@ pub(super) fn pending_fire_weapon_can_target_object(
     };
     port.pending_fire_weapon_can_target_object(local_player, selection, target_id, slot)
 }
-
 
 pub(super) fn pending_fire_weapon_can_target_position(
     pending: &PendingCommand,
@@ -178,7 +163,6 @@ pub(super) fn pending_fire_weapon_can_target_position(
         slot,
     )
 }
-
 
 pub(super) fn pending_special_power_can_target_object(
     _pending: &PendingCommand,
@@ -203,7 +187,6 @@ pub(super) fn pending_special_power_can_target_object(
     )
     .unwrap_or(true)
 }
-
 
 pub(super) fn pending_special_power_can_target_position(
     local_player: Option<u32>,
@@ -230,7 +213,6 @@ pub(super) fn pending_special_power_can_target_position(
     )
     .unwrap_or(true)
 }
-
 
 pub(super) fn pending_command_for_object(
     pending: &PendingCommand,
@@ -294,50 +276,6 @@ pub(super) fn pending_command_for_object(
         CommandType::ResumeConstruction => Some(GameMessageType::ResumeConstruction(target)),
         CommandType::Dock => Some(GameMessageType::Dock(target)),
         _ => None,
-    }
-}
-
-pub(super) fn pending_command_hint_for_object(
-    pending: &PendingCommand,
-    _local_player: i32,
-    local_player_u32: Option<u32>,
-    selection: &HashSet<ObjectID>,
-    target: ObjectID,
-) -> Option<GameMessageType> {
-    match pending.command_type {
-        CommandType::ConvertToCarbomb => Some(GameMessageType::ConvertToCarbombHint(target)),
-        CommandType::CaptureBuilding => Some(GameMessageType::CaptureBuildingHint(target)),
-        CommandType::DisableVehicleHack
-        | CommandType::StealCashHack
-        | CommandType::DisableBuildingHack => Some(GameMessageType::HackHint(target)),
-        CommandType::Enter => {
-            if selection_can_hijack_target(local_player_u32, selection, target) {
-                Some(GameMessageType::HijackHint(target))
-            } else if selection_can_sabotage_target(local_player_u32, selection, target) {
-                Some(GameMessageType::SabotageHint(target))
-            } else {
-                Some(GameMessageType::EnterHint(target))
-            }
-        }
-        CommandType::DoRepair => Some(GameMessageType::DoRepairHint(target)),
-        CommandType::GetRepaired => Some(GameMessageType::GetRepairedHint(target)),
-        CommandType::GetHealed => Some(GameMessageType::GetHealedHint(target)),
-        CommandType::ResumeConstruction => Some(GameMessageType::ResumeConstructionHint(target)),
-        CommandType::Dock => Some(GameMessageType::DockHint(target)),
-        CommandType::DoAttackMoveTo => None,
-        CommandType::DoGuardPosition | CommandType::DoGuardObject => None,
-        _ => {
-            if selection_can_capture_building_target(local_player_u32, selection, target) {
-                Some(GameMessageType::CaptureBuildingHint(target))
-            } else if selection_can_disable_vehicle_hack_target(local_player_u32, selection, target)
-                || selection_can_steal_cash_hack_target(local_player_u32, selection, target)
-                || selection_can_disable_building_hack_target(local_player_u32, selection, target)
-            {
-                Some(GameMessageType::HackHint(target))
-            } else {
-                None
-            }
-        }
     }
 }
 

@@ -221,12 +221,6 @@ impl GpuAnimLibrary {
         self.runtime.buffer_reallocations
     }
 
-    /// Current capacity of `output_bones_buffer` in `mat4x4<f32>` elements.
-    #[inline]
-    pub fn output_bones_capacity(&self) -> u64 {
-        self.runtime.output_bones.capacity
-    }
-
     /// Current persistent output bone storage buffer, if allocated.
     #[inline]
     pub fn output_bones_buffer(&self) -> Option<&Arc<wgpu::Buffer>> {

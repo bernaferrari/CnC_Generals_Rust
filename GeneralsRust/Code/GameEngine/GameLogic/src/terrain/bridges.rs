@@ -61,32 +61,6 @@ impl TerrainLogic {
         self.map.geometry.bridges.find_at(location)
     }
 
-    /// Find bridge at location (mutable)
-    pub fn find_bridge_at_mut(&mut self, location: &Coord3D) -> Option<&mut Bridge> {
-        self.map.geometry.bridges
-            .find_mut(|bridge| bridge.is_point_on_bridge(location))
-    }
-
-    /// Delete the first bridge that contains the given location.
-    pub fn delete_bridge_at(&mut self, location: &Coord3D) -> bool {
-        let Some(bridge) = self.detach_bridge_at(location) else {
-            return false;
-        };
-        let id = bridge.get_bridge_info().bridge_object_id;
-        let ai_store = the_ai();
-        if let Ok(ai) = ai_store.read() {
-            if let Some(pathfinder) = ai.pathfinder() {
-                if let Ok(mut pathfinder) = pathfinder.write() {
-                    pathfinder.change_terrain_bridge_state(&bridge, self, false);
-                }
-            }
-        }
-        if id != crate::common::INVALID_ID {
-            let _ = crate::helpers::TheGameLogic::destroy_object_by_id(id);
-        }
-        true
-    }
-
     /// Unlink first, before the caller disables its layer and destroys its
     /// object (CPP TerrainLogic.cpp:1981-2031). No registry or AI selection.
     pub fn detach_bridge_at(&mut self, location: &Coord3D) -> Option<Box<Bridge>> {
@@ -248,36 +222,6 @@ impl TerrainLogic {
             .prepend(Box::new(Bridge::new(info, template, layer)), layer);
     }
 
-    /// Add a landmark bridge from object geometry (live host + leftover Object).
-    ///
-    /// C++ `TerrainLogic::addLandmarkBridgeToLogic` + `Bridge::Bridge(Object*)`
-    /// derive the four deck corners from position / orientation / major+minor
-    /// radius, then register the span with the pathfinder.
-    pub fn add_landmark_bridge_from_geometry(
-        &mut self,
-        position: Coord3D,
-        angle: Real,
-        halfsize_x: Real,
-        halfsize_y: Real,
-        bridge_object_id: ObjectID,
-        template_name: AsciiString,
-    ) {
-        if bridge_object_id != crate::common::INVALID_ID {
-            let mut exists = false;
-            self.for_each_bridge(|bridge| {
-                if bridge.get_bridge_info().bridge_object_id == bridge_object_id {
-                    exists = true;
-                }
-            });
-            if exists {
-                return;
-            }
-        }
-        let bridge_info =
-            BridgeInfo::from_landmark(position, angle, halfsize_x, halfsize_y, bridge_object_id);
-        self.add_bridge_to_logic(bridge_info, template_name);
-    }
-
     /// Update bridge damage states
     pub fn update_bridge_damage_states(&mut self) {
         self.map.geometry.bridges.begin_damage_frame();
@@ -290,19 +234,6 @@ impl TerrainLogic {
         {
             crate::terrain_bridge::apply_legacy_damage(damage, &bridge, self);
         }
-    }
-
-    /// Walk in terrain list order, pausing at each effect so it can run before
-    /// the next bridge is observed. An unchanged scan needs one terrain borrow.
-    pub(crate) fn next_owned_bridge_damage<'a>(
-        &mut self,
-        visited: &mut usize,
-        mut actor: impl FnMut(ObjectID) -> Option<&'a Arc<RwLock<crate::object::Object>>>,
-    ) -> Option<(crate::terrain_bridge::BridgeDamage, Bridge)> {
-        self.next_bridge_damage(visited, |bridge| {
-            let id = bridge.get_bridge_info().bridge_object_id;
-            crate::terrain_bridge::observe_damage(bridge, actor(id))
-        })
     }
 
     fn next_bridge_damage(

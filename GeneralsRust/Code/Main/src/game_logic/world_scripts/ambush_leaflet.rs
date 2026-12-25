@@ -1323,14 +1323,6 @@ impl GameLogic {
         self.ai_manager.ai_players.contains_key(&player_id)
     }
 
-    /// Check if the game is currently in battle
-    pub fn is_in_battle(&self) -> bool {
-        // Check if any objects are currently in combat
-        self.objects
-            .registered_values()
-            .any(|obj| obj.status.attacking || obj.ai_state() == AIState::Attacking)
-    }
-
     // Command system compatibility methods
 
     /// Legacy alias — prefer [`Self::host_object`] at authority boundaries.
@@ -1376,12 +1368,6 @@ impl GameLogic {
         self.objects
             .get(&id)
             .is_some_and(|o| o.contained_by.is_some())
-    }
-
-    /// Worker probe without exposing `&Object`.
-    #[inline]
-    pub fn unit_is_worker(&self, id: ObjectId) -> bool {
-        self.objects.get(&id).is_some_and(|o| o.is_worker())
     }
 
     /// C++ construction/structure-repair authority is `KINDOF_DOZER`, not
@@ -1623,17 +1609,4 @@ impl GameLogic {
             .collect()
     }
 
-    /// Exact-player unit query for hotkey/cycle selection.
-    pub fn unit_ids_for_player_where(
-        &self,
-        player_id: u32,
-        mut predicate: impl FnMut(ObjectId) -> bool,
-    ) -> Vec<ObjectId> {
-        self.objects
-            .registered()
-            .filter_map(|(&id, obj)| {
-                (obj.owner_player_id == Some(player_id) && predicate(id)).then_some(id)
-            })
-            .collect()
-    }
 }

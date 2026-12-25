@@ -624,27 +624,6 @@ impl AudioManager {
         }
     }
 
-    pub fn translate_speaker_type_to_unsigned_int(&self, speaker_type: &str) -> UnsignedInt {
-        for (i, &speaker) in SPEAKER_TYPES.iter().enumerate() {
-            if speaker == speaker_type {
-                return i as UnsignedInt;
-            }
-        }
-        0
-    }
-
-    pub fn translate_unsigned_int_to_speaker_type(
-        &self,
-        speaker_type: UnsignedInt,
-    ) -> &'static str {
-        let index = speaker_type as usize;
-        if index < SPEAKER_TYPES.len() {
-            SPEAKER_TYPES[index]
-        } else {
-            SPEAKER_TYPES[0]
-        }
-    }
-
     /// Get the number of 2D samples configured
     pub fn get_num_2d_samples(&self) -> Int {
         self.audio_settings.sample_count_2d

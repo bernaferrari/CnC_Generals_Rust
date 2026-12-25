@@ -29,8 +29,6 @@ pub use generals_sim::pathfinding::{
     PathfindLayerEnum, SURFACE_AIR, SURFACE_CLIFF, SURFACE_GROUND, SURFACE_RUBBLE, SURFACE_WATER,
 };
 
-pub const PATH_MAX_PRIORITY: i32 = 0x7FFFFFFF;
-
 /// Path identifier
 pub type PathId = u32;
 
@@ -54,10 +52,6 @@ impl LocomotorSet {
         }
     }
 
-    pub fn get_valid_surfaces(&self) -> LocomotorSurfaceTypeMask {
-        self.valid_surfaces
-    }
-
     pub fn is_crusher(&self) -> bool {
         self.is_crusher
     }
@@ -66,9 +60,6 @@ impl LocomotorSet {
         self.radius
     }
 
-    pub fn can_move_on_surface(&self, surface: LocomotorSurfaceTypeMask) -> bool {
-        (self.valid_surfaces & surface) != 0
-    }
 }
 
 /// Inline helper functions matching C++ implementation
@@ -135,34 +126,3 @@ pub fn valid_locomotor_surfaces_for_cell_type(
 
 // Additional types referenced in other modules
 
-/// Pathfinding map structure
-#[derive(Debug, Clone)]
-pub struct PathfindMap {
-    width: u32,
-    height: u32,
-    cells: Vec<Vec<PathfindCellType>>,
-}
-
-impl PathfindMap {
-    pub fn new(width: u32, height: u32) -> Self {
-        Self {
-            width,
-            height,
-            cells: vec![vec![PathfindCellType::Clear; height as usize]; width as usize],
-        }
-    }
-
-    pub fn get_cell_type(&self, x: u32, y: u32) -> Option<PathfindCellType> {
-        if x < self.width && y < self.height {
-            Some(self.cells[x as usize][y as usize])
-        } else {
-            None
-        }
-    }
-
-    pub fn set_cell_type(&mut self, x: u32, y: u32, cell_type: PathfindCellType) {
-        if x < self.width && y < self.height {
-            self.cells[x as usize][y as usize] = cell_type;
-        }
-    }
-}

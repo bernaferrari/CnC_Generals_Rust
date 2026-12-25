@@ -349,7 +349,6 @@ fn nested_attack_acceptance_delivers_fire_effects_before_body_and_never_requeues
     );
 }
 
-
 #[test]
 fn no_drawable_skips_muzzle_fx_but_still_runs_fire_ocl() {
     // C++ Weapon.cpp:889 — muzzle/FireFX require sourceObj->getDrawable();

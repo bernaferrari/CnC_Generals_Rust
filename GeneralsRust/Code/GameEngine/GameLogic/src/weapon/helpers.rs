@@ -9,23 +9,10 @@ pub(crate) fn dual_world_registry_unavailable() -> bool {
 }
 
 pub use generals_sim::weapon::NO_MAX_SHOTS_LIMIT;
-pub(crate) const EFFECTIVELY_UNLIMITED_CLIP_AMMO: u32 = 0x7fffffff;
 
 /// Object ID type
 pub type ObjectId = u32;
 pub const INVALID_OBJECT_ID: ObjectId = 0;
-
-pub(crate) fn ammo_count_for_clip_size(clip_size: i32) -> u32 {
-    if clip_size <= 0 {
-        EFFECTIVELY_UNLIMITED_CLIP_AMMO
-    } else {
-        clip_size as u32
-    }
-}
-
-pub(crate) fn map_weapon_slot_to_common(slot: WeaponSlotType) -> crate::common::WeaponSlotType {
-    slot.into()
-}
 
 pub(crate) fn map_common_bonus_flags(
     flags: crate::common::types::WeaponBonusConditionFlags,

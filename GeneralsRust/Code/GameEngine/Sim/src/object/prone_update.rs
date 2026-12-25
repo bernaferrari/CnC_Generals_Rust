@@ -24,7 +24,6 @@ impl Default for ProneUpdateModuleData {
 
 impl_module_data!(ProneUpdateModuleData);
 
-
 impl ProneUpdateModuleData {
     pub fn parse_from_ini(&mut self, ini: &mut INI) -> Result<(), INIError> {
         ini.init_from_ini_with_fields(self, PRONE_UPDATE_FIELDS)

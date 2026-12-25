@@ -576,9 +576,6 @@ impl UnitAiState {
             self.machine.tighten_check_for_path = false;
         }
     }
-    pub fn set_wander_width(&mut self, value: f32) {
-        self.machine.wander_width = value;
-    }
 }
 
 impl BaseAiContinuation {

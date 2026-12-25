@@ -118,15 +118,6 @@ impl W3DParticleSystemBridge {
         self.on_screen_particle_count = renderer.stats.source_particle_count as i32;
     }
 
-    /// Get the number of particles rendered last frame (matches C++ getOnScreenParticleCount)
-    pub fn get_on_screen_particle_count(&self) -> i32 {
-        self.on_screen_particle_count
-    }
-
-    /// Check if ready to render (matches C++ m_readyToRender)
-    pub fn is_ready_to_render(&self) -> bool {
-        self.ready_to_render
-    }
 }
 
 impl Default for W3DParticleSystemBridge {

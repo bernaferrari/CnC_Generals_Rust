@@ -56,9 +56,6 @@ pub const DRAWABLE_HASH_SIZE: usize = 8192;
 /// Invalid drawable ID constant
 pub const INVALID_DRAWABLE_ID: DrawableId = DrawableId(0);
 
-/// Function pointer type for drawable iteration callbacks
-pub type GameClientFuncPtr = fn(&dyn Drawable, *mut std::ffi::c_void);
-
 /// Region type for spatial queries
 #[derive(Debug, Clone)]
 pub struct Region3D {
@@ -103,15 +100,6 @@ pub enum TimeOfDayType {
     Afternoon,
     Evening,
     Night,
-}
-
-/// Scorches type for terrain effects
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum ScorchesType {
-    Small,
-    Medium,
-    Large,
-    Crater,
 }
 
 #[cfg(test)]

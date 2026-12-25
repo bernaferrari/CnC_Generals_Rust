@@ -449,7 +449,6 @@ pub fn uninstall_common_services_if_current(services: &Arc<CommonServices>) -> b
     })
 }
 
-
 /// RAII publish of a fresh [`CommonServices`] for unit tests / local scopes.
 pub struct CommonServicesScope {
     services: Arc<CommonServices>,

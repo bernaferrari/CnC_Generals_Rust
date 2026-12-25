@@ -283,12 +283,6 @@ impl InputManager {
         }
     }
 
-    /// Process a winit device event
-    pub fn handle_device_event(&mut self, _event: &DeviceEvent) {
-        // Device events can be used for raw mouse input, etc.
-        // For now, we'll stick with window events for simplicity
-    }
-
     /// Update input systems and process events
     pub fn update(&mut self) {
         if !self.enabled {
@@ -384,20 +378,6 @@ impl InputManager {
         self.event_queue.drain(..).collect()
     }
 
-    /// Get filtered events
-    pub fn poll_events_filtered(&mut self, filter: &InputEventFilter) -> Vec<InputEvent> {
-        let all_events: Vec<InputEvent> = self.event_queue.drain(..).collect();
-        all_events
-            .into_iter()
-            .filter(|event| filter.passes(event))
-            .collect()
-    }
-
-    /// Peek at events without consuming them
-    pub fn peek_events(&self) -> &VecDeque<InputEvent> {
-        &self.event_queue
-    }
-
     /// Clear all pending events
     pub fn clear_events(&mut self) {
         let dropped_count = self.event_queue.len();
@@ -430,19 +410,9 @@ impl InputManager {
         &self.gamepad_manager
     }
 
-    /// Get mutable gamepad manager
-    pub fn gamepad_manager_mut(&mut self) -> &mut GamepadManager {
-        &mut self.gamepad_manager
-    }
-
     /// Get key bindings manager
     pub fn key_bindings(&self) -> &KeyBindingManager {
         &self.key_bindings
-    }
-
-    /// Get mutable key bindings manager
-    pub fn key_bindings_mut(&mut self) -> &mut KeyBindingManager {
-        &mut self.key_bindings
     }
 
     /// Register an action callback
@@ -479,11 +449,6 @@ impl InputManager {
     /// Get gamepad state by ID
     pub fn gamepad_state(&self, gamepad_id: GamepadId) -> Option<&super::gamepad::GamepadState> {
         self.gamepad_manager.gamepad_state(gamepad_id)
-    }
-
-    /// Get all connected gamepad IDs
-    pub fn connected_gamepads(&self) -> Vec<GamepadId> {
-        self.gamepad_manager.connected_gamepads()
     }
 
     /// Get combined input statistics

@@ -68,11 +68,6 @@ impl Matrix4 {
         }
     }
 
-    /// Create from identity flag
-    pub fn with_identity(identity: bool) -> Self {
-        if identity { Self::IDENTITY } else { Self::ZERO }
-    }
-
     /// Create from Matrix3D
     pub fn from_matrix3d(m: Matrix3D) -> Self {
         Self {
@@ -109,72 +104,9 @@ impl Matrix4 {
         }
     }
 
-    /// Create a translation matrix
-    pub fn create_translation(translation: Vector3) -> Self {
-        Self {
-            row: [
-                Vector4::new(1.0, 0.0, 0.0, translation.x),
-                Vector4::new(0.0, 1.0, 0.0, translation.y),
-                Vector4::new(0.0, 0.0, 1.0, translation.z),
-                Vector4::new(0.0, 0.0, 0.0, 1.0),
-            ],
-        }
-    }
-
     /// Set matrix to identity
     pub fn make_identity(&mut self) {
         *self = Self::IDENTITY;
-    }
-
-    /// Initialize from Matrix3D
-    pub fn init_from_matrix3d(&mut self, m: Matrix3D) {
-        self.row[0] = m.row[0];
-        self.row[1] = m.row[1];
-        self.row[2] = m.row[2];
-        self.row[3] = Vector4::new(0.0, 0.0, 0.0, 1.0);
-    }
-
-    /// Initialize from Matrix3
-    pub fn init_from_matrix3(&mut self, m: Matrix3) {
-        self.row[0] = Vector4::new(m.row[0].x, m.row[0].y, m.row[0].z, 0.0);
-        self.row[1] = Vector4::new(m.row[1].x, m.row[1].y, m.row[1].z, 0.0);
-        self.row[2] = Vector4::new(m.row[2].x, m.row[2].y, m.row[2].z, 0.0);
-        self.row[3] = Vector4::new(0.0, 0.0, 0.0, 1.0);
-    }
-
-    /// Initialize from four row vectors
-    pub fn init_from_rows(&mut self, r0: Vector4, r1: Vector4, r2: Vector4, r3: Vector4) {
-        self.row[0] = r0;
-        self.row[1] = r1;
-        self.row[2] = r2;
-        self.row[3] = r3;
-    }
-
-    /// Initialize from individual values
-    #[allow(clippy::too_many_arguments)]
-    pub fn init_from_values(
-        &mut self,
-        m11: f32,
-        m12: f32,
-        m13: f32,
-        m14: f32,
-        m21: f32,
-        m22: f32,
-        m23: f32,
-        m24: f32,
-        m31: f32,
-        m32: f32,
-        m33: f32,
-        m34: f32,
-        m41: f32,
-        m42: f32,
-        m43: f32,
-        m44: f32,
-    ) {
-        self.row[0] = Vector4::new(m11, m12, m13, m14);
-        self.row[1] = Vector4::new(m21, m22, m23, m24);
-        self.row[2] = Vector4::new(m31, m32, m33, m34);
-        self.row[3] = Vector4::new(m41, m42, m43, m44);
     }
 
     /// Initialize orthographic projection matrix
@@ -207,30 +139,6 @@ impl Matrix4 {
         self.make_identity();
         self.row[0][0] = 1.0 / (hfov * 0.5).tan();
         self.row[1][1] = 1.0 / (vfov * 0.5).tan();
-        self.row[2][2] = -(zfar + znear) / (zfar - znear);
-        self.row[2][3] = -(2.0 * zfar * znear) / (zfar - znear);
-        self.row[3][2] = -1.0;
-        self.row[3][3] = 0.0;
-    }
-
-    /// Initialize perspective projection matrix from frustum
-    pub fn init_perspective_frustum(
-        &mut self,
-        left: f32,
-        right: f32,
-        bottom: f32,
-        top: f32,
-        znear: f32,
-        zfar: f32,
-    ) {
-        assert!(znear > 0.0);
-        assert!(zfar > 0.0);
-
-        self.make_identity();
-        self.row[0][0] = 2.0 * znear / (right - left);
-        self.row[0][2] = (right + left) / (right - left);
-        self.row[1][1] = 2.0 * znear / (top - bottom);
-        self.row[1][2] = (top + bottom) / (top - bottom);
         self.row[2][2] = -(zfar + znear) / (zfar - znear);
         self.row[2][3] = -(2.0 * zfar * znear) / (zfar - znear);
         self.row[3][2] = -1.0;
@@ -326,69 +234,6 @@ impl Matrix4 {
                 + self.row[3][1] * v.y
                 + self.row[3][2] * v.z
                 + self.row[3][3] * 1.0,
-        )
-    }
-
-    /// Transform a Vector4 by this matrix
-    pub fn transform_vector4(&self, v: Vector4) -> Vector4 {
-        Vector4::new(
-            self.row[0][0] * v.x
-                + self.row[0][1] * v.y
-                + self.row[0][2] * v.z
-                + self.row[0][3] * v.w,
-            self.row[1][0] * v.x
-                + self.row[1][1] * v.y
-                + self.row[1][2] * v.z
-                + self.row[1][3] * v.w,
-            self.row[2][0] * v.x
-                + self.row[2][1] * v.y
-                + self.row[2][2] * v.z
-                + self.row[2][3] * v.w,
-            self.row[3][0] * v.x
-                + self.row[3][1] * v.y
-                + self.row[3][2] * v.z
-                + self.row[3][3] * v.w,
-        )
-    }
-
-    /// Static transformation function for Vector3
-    pub fn transform_vector3_static(tm: Self, input: Vector3) -> Vector3 {
-        Vector3::new(
-            tm.row[0][0] * input.x + tm.row[0][1] * input.y + tm.row[0][2] * input.z + tm.row[0][3],
-            tm.row[1][0] * input.x + tm.row[1][1] * input.y + tm.row[1][2] * input.z + tm.row[1][3],
-            tm.row[2][0] * input.x + tm.row[2][1] * input.y + tm.row[2][2] * input.z + tm.row[2][3],
-        )
-    }
-
-    /// Static transformation function for Vector3 to Vector4
-    pub fn transform_vector3_to_vector4_static(tm: Self, input: Vector3) -> Vector4 {
-        Vector4::new(
-            tm.row[0][0] * input.x + tm.row[0][1] * input.y + tm.row[0][2] * input.z + tm.row[0][3],
-            tm.row[1][0] * input.x + tm.row[1][1] * input.y + tm.row[1][2] * input.z + tm.row[1][3],
-            tm.row[2][0] * input.x + tm.row[2][1] * input.y + tm.row[2][2] * input.z + tm.row[2][3],
-            1.0,
-        )
-    }
-
-    /// Static transformation function for Vector4
-    pub fn transform_vector4_static(tm: Self, input: Vector4) -> Vector4 {
-        Vector4::new(
-            tm.row[0][0] * input.x
-                + tm.row[0][1] * input.y
-                + tm.row[0][2] * input.z
-                + tm.row[0][3] * input.w,
-            tm.row[1][0] * input.x
-                + tm.row[1][1] * input.y
-                + tm.row[1][2] * input.z
-                + tm.row[1][3] * input.w,
-            tm.row[2][0] * input.x
-                + tm.row[2][1] * input.y
-                + tm.row[2][2] * input.z
-                + tm.row[2][3] * input.w,
-            tm.row[3][0] * input.x
-                + tm.row[3][1] * input.y
-                + tm.row[3][2] * input.z
-                + tm.row[3][3] * input.w,
         )
     }
 

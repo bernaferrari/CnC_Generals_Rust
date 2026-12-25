@@ -16,14 +16,6 @@ fn geometry_type_to_u32(geo: GeometryType) -> u32 {
     }
 }
 
-fn geometry_type_from_u32(value: u32) -> GeometryType {
-    match value {
-        1 => GeometryType::Sphere,
-        2 => GeometryType::Cylinder,
-        _ => GeometryType::Box,
-    }
-}
-
 /// Lightweight proxy that mirrors a parent object's partition state.
 #[derive(Debug)]
 pub struct GhostObject {
@@ -58,8 +50,6 @@ impl GhostObject {
             .unwrap_or(INVALID_ID);
     }
 
-
-
     pub fn get_parent(&self) -> Option<Arc<RwLock<Object>>> {
         if self.parent_object_id == INVALID_ID {
             return None;
@@ -68,7 +58,6 @@ impl GhostObject {
     }
 
 }
-
 
 impl Default for GhostObject {
     fn default() -> Self {
@@ -177,5 +166,4 @@ impl GhostObjectManager {
         self.save_lock_ghost_objects = enable;
     }
 }
-
 

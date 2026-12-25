@@ -694,7 +694,6 @@ impl PathfindingGrid {
         true
     }
 
-
     /// C++ `PathfindCell::removeObstacle` (AIPathfind.cpp:1473-1483).
     pub fn clear_cell_obstacle_owned(&mut self, pos: GridPos, object_id: u32) -> bool {
         if self.cell_type(pos) == PathfindCellType::Rubble {
@@ -864,36 +863,6 @@ impl PathfindingGrid {
             self.set_cell_type(pos, PathfindCellType::Obstacle);
         } else {
             self.set_cell_type(pos, PathfindCellType::Clear);
-        }
-    }
-
-    /// Mark a structure footprint as static-blocked (C++ pathfind obstacle residual).
-    /// `radius_cells` is half-extent in grid cells (1 => 3×3).
-    pub fn block_structure_footprint(&mut self, center: GridPos, radius_cells: i32) {
-        self.block_structure_footprint_ex(center, radius_cells, false, false);
-    }
-
-    /// Block a structure footprint from a world position (cell radius).
-    pub fn block_structure_at_world(&mut self, pos: Vec3, radius_cells: i32) {
-        let center = self.world_to_grid(pos);
-        self.block_structure_footprint(center, radius_cells);
-    }
-
-    pub fn block_structure_footprint_ex(
-        &mut self,
-        center: GridPos,
-        radius_cells: i32,
-        is_fence: bool,
-        is_transparent: bool,
-    ) {
-        let r = radius_cells.max(0);
-        for dy in -r..=r {
-            for dx in -r..=r {
-                let p = GridPos::new(center.x + dx, center.y + dy);
-                if self.is_valid_pos(p) {
-                    self.set_cell_obstacle(p, is_fence, is_transparent);
-                }
-            }
         }
     }
 

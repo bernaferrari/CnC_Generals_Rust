@@ -567,14 +567,6 @@ impl CommandQueueManager {
         stats
     }
 
-    /// Update the maximum number of supported players. Existing queues with IDs
-    /// greater than the new limit are removed.
-    pub fn set_max_players(&mut self, max_players: Int) {
-        self.max_players = max_players;
-        self.player_queues
-            .retain(|player_id, _| *player_id >= 0 && *player_id < max_players);
-    }
-
     /// Clear all queued commands for every player and the system queue.
     pub fn clear_all(&mut self) {
         self.system_queue.clear_all();
@@ -598,9 +590,6 @@ impl CommandQueueManager {
         self.current_frame
     }
 }
-
-// Type alias for compatibility
-pub type CommandQueue = PlayerCommandQueue;
 
 /// Active-world command queue manager.
 pub fn get_command_queue_manager() -> Arc<Mutex<CommandQueueManager>> {

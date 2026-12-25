@@ -60,25 +60,6 @@ impl<'engine> ScriptActionDispatcher<'engine> {
         Self { engine, state }
     }
 
-    /// Script command-bar override on the dispatching engine's own world.
-    pub(crate) fn set_owning_command_set_slot_override(
-        &self,
-        command_set_name: &str,
-        slot: usize,
-        button_name: Option<&str>,
-    ) -> Result<(), String> {
-        let bridge_slot = self
-            .engine
-            .with_execution_read(|engine| engine.control_bar_bridge_slot())
-            .ok_or_else(|| "script command-bar override has no dispatching engine".to_string())?;
-        crate::control_bar::set_command_set_slot_override_in(
-            &bridge_slot,
-            command_set_name,
-            slot,
-            button_name,
-        )
-    }
-
     /// Execute a script action.
     pub fn execute_action(
         &mut self,
@@ -154,14 +135,6 @@ impl<'engine> ScriptConditionEvaluator<'engine> {
         Self { engine, state }
     }
 
-    pub(crate) fn with_host_trigger_world<R>(
-        &self,
-        f: impl FnOnce(&crate::scripting::HostTriggerWorld, u32) -> R,
-    ) -> R {
-        let context = self.state.borrow();
-        context.with_trigger_world(|world| f(world, context.current_frame))
-    }
-
     /// Evaluate a script condition.
     pub fn evaluate_condition(
         &mut self,
@@ -191,20 +164,6 @@ impl<'engine> ScriptConditionEvaluator<'engine> {
             "legacy script condition executor removed: {:?}",
             condition.get_condition_type()
         )))
-    }
-
-    /// Evaluate an OR condition (disjunction of AND conditions).
-    pub fn evaluate_or_condition(
-        &mut self,
-        or_condition: &mut OrCondition,
-    ) -> Result<bool, ScriptError> {
-        let engine = self.engine;
-        engine.with_active(|| {
-            self.evaluate_or_condition_with_driver(
-                or_condition,
-                &mut CanonicalScriptExecutionDriver,
-            )
-        })
     }
 
     pub(crate) fn evaluate_or_condition_with_driver(

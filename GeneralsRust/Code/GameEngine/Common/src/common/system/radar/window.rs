@@ -20,16 +20,6 @@ pub trait RadarWindowSource: Send + Sync {
     fn find_left_hud(&self) -> Option<RadarWindowGeom>;
 }
 
-pub fn register_radar_window_source(source: Arc<dyn RadarWindowSource>) -> bool {
-    let services = crate::common::common_services::common_services();
-    let mut hooks = services.system.radar_hooks.lock();
-    if hooks.window_source.is_some() {
-        return false;
-    }
-    hooks.window_source = Some(source);
-    true
-}
-
 fn window_source() -> Option<Arc<dyn RadarWindowSource>> {
     crate::common::common_services::common_services()
         .system
@@ -50,10 +40,6 @@ impl RadarSystem {
         if let Some(source) = window_source() {
             self.radar_window = source.find_left_hud();
         }
-    }
-
-    pub fn set_radar_window(&mut self, geom: Option<RadarWindowGeom>) {
-        self.radar_window = geom;
     }
 
     #[must_use]
@@ -89,15 +75,4 @@ impl RadarSystem {
         }
     }
 
-    /// C++ `Radar::screenPixelToWorld` — false when `m_radarWindow == NULL`.
-    #[must_use]
-    pub fn screen_pixel_to_world(&self, pixel: &ICoord2D) -> Option<Coord3D> {
-        let window = self.radar_window?;
-        let local = ICoord2D {
-            x: pixel.x - window.screen_x,
-            y: pixel.y - window.screen_y,
-        };
-        let radar = self.local_pixel_to_radar(&local)?;
-        self.radar_to_world(&radar)
-    }
 }

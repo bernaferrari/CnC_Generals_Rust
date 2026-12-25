@@ -99,24 +99,6 @@ impl Squad {
         live
     }
 
-    /// Check if an object ID is on this squad
-    pub fn is_on_squad_by_id(&self, object_id: ObjectID) -> bool {
-        self.object_ids.iter().any(|&id| id == object_id)
-    }
-
-    /// Fill this squad with members of a team
-    ///
-    /// Note: There should NOT be a team_from_squad function as Teams are entirely
-    /// a construct to work with the AI. Since things can only be on one Team at a time,
-    /// creating a Team from an arbitrary Squad will cause weird, difficult to reproduce bugs.
-    pub fn squad_from_team(&mut self, team: &Team, clear_squad_first: bool) {
-        if clear_squad_first {
-            self.clear_squad();
-        }
-
-        self.object_ids = team.get_members().iter().copied().collect();
-    }
-
     /// Fill this squad with members of an AIGroup
     pub fn squad_from_ai_group(&mut self, ai_group: &AIGroup, clear_squad_first: bool) {
         if clear_squad_first {
@@ -144,38 +126,6 @@ impl Squad {
     /// Check if squad is empty
     pub fn is_empty(&self) -> bool {
         self.object_ids.is_empty()
-    }
-
-    /// Get the center position of all objects in the squad
-    pub fn get_center_position(&mut self) -> Option<Coord3D> {
-        let ids = self.get_live_object_ids();
-        if ids.is_empty() {
-            return None;
-        }
-
-        let mut center = Coord3D::new(0.0, 0.0, 0.0);
-        let mut count = 0;
-
-        for object_id in ids {
-            if let Some(obj) = self.find_object_by_id(object_id) {
-                if let Ok(obj_ref) = obj.try_read() {
-                    let pos = obj_ref.get_position();
-                    center.x += pos.x;
-                    center.y += pos.y;
-                    center.z += pos.z;
-                    count += 1;
-                }
-            }
-        }
-
-        if count > 0 {
-            center.x /= count as f32;
-            center.y /= count as f32;
-            center.z /= count as f32;
-            Some(center)
-        } else {
-            None
-        }
     }
 
     fn find_object_by_id(&self, obj_id: ObjectID) -> Option<Arc<RwLock<Object>>> {

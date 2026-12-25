@@ -47,8 +47,6 @@ pub struct GlobalUniforms {
     pub _sun_color_padding: f32,
 }
 
-pub const MAX_STAGE_TEXTURES: usize = 4;
-
 impl GraphicsSystem {
     /// Initialize graphics system - equivalent to C++ GraphicsSystem::Initialize()
     pub fn new(
@@ -203,38 +201,6 @@ impl GraphicsSystem {
     /// Get all cached models - used for texture preloading
     pub fn get_all_models(&self) -> impl Iterator<Item = (&String, &Arc<W3DModel>)> {
         self.loaded_models.iter()
-    }
-
-    pub fn debug_model_summary(&self, model_name: &str) -> Option<String> {
-        let model = self.loaded_models.get(model_name)?;
-        let mesh_count = model.meshes.len();
-        let first_mesh = model.meshes.first();
-        let first_mesh_name = first_mesh.map(|mesh| mesh.name.as_str()).unwrap_or("none");
-        let first_mesh_texture = first_mesh
-            .and_then(|mesh| mesh.material.texture_name.as_deref())
-            .unwrap_or("none");
-        let first_mesh_transform = first_mesh
-            .map(|mesh| {
-                let t = mesh.transform.w_axis.truncate();
-                format!("({:.1},{:.1},{:.1})", t.x, t.y, t.z)
-            })
-            .unwrap_or_else(|| "(none)".to_string());
-        let prototype_mesh_model_count = model.ww3d_mesh_models.len();
-        Some(format!(
-            "{} meshes={} proto_meshes={} bbox_min=({:.1},{:.1},{:.1}) bbox_max=({:.1},{:.1},{:.1}) first_mesh={} first_tex={} first_mesh_t={}",
-            model_name,
-            mesh_count,
-            prototype_mesh_model_count,
-            model.bounding_box_min.x,
-            model.bounding_box_min.y,
-            model.bounding_box_min.z,
-            model.bounding_box_max.x,
-            model.bounding_box_max.y,
-            model.bounding_box_max.z,
-            first_mesh_name,
-            first_mesh_texture,
-            first_mesh_transform,
-        ))
     }
 
     /// Begin frame - equivalent to C++ GraphicsSystem::BeginFrame()

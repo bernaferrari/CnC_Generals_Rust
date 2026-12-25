@@ -63,10 +63,6 @@ impl AssetTextureLoader {
         })
     }
 
-    pub fn set_archive_reader(&mut self, reader: Arc<dyn ArchiveFileReader>) {
-        self.archive_reader = Some(reader);
-    }
-
     /// Add search path for textures
     pub fn add_search_path(&mut self, path: &str) {
         self.search_paths.push(path.to_string());

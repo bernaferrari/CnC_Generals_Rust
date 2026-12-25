@@ -27,16 +27,6 @@ impl RoadSegment {
         }
     }
 
-    fn horizontal_direction(&self) -> Vec3 {
-        let mut direction = self.end - self.start;
-        direction.y = 0.0;
-        if direction.length_squared() <= 1.0e-6 {
-            Vec3::new(1.0, 0.0, 0.0)
-        } else {
-            direction.normalize()
-        }
-    }
-
     /// Create new road segment
     pub fn new(id: RoadSegmentId, road_id: RoadId, start: Vec3, end: Vec3, width: f32) -> Self {
         Self {

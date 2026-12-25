@@ -175,33 +175,6 @@ impl SelectionTranslator {
         self.displayed_max_warning = false;
     }
 
-    /// Select a single drawable without sound
-    /// Port of C++ selectSingleDrawableWithoutSound() from SelectionXlat.cpp:217-235
-    fn select_single_drawable_without_sound(
-        &mut self,
-        drawable_id: DrawableID,
-        window_query: &mut dyn FnMut(i32, i32, &mut crate::message_stream::ReceivingUi<'_>) -> bool,
-        ui: &mut crate::message_stream::ReceivingUi<'_>,
-    ) -> bool {
-        // Deselect everything else
-        self.deselect_all();
-
-        // Select the drawable
-        if let Some(drawable) = self
-            .collect_drawables(ui)
-            .into_iter()
-            .find(|drawable| drawable.id == drawable_id)
-        {
-            if drawable.can_select(false, window_query, ui) {
-                self.current_selection.insert(drawable.object_id);
-                debug!("Selected single drawable: {}", drawable_id);
-                return true;
-            }
-        }
-
-        false
-    }
-
     /// Public accessors for control bar integration
     /// Matches C++ SelectionXlat.h:48-51
     pub fn set_drag_selecting(&mut self, drag_select: bool) {
@@ -212,11 +185,6 @@ impl SelectionTranslator {
         self.left_mouse_button_is_down = state;
     }
 
-    pub fn is_hand_of_god_selection_mode(&self) -> bool {
-        // Debug mode for instantly killing units by clicking
-        // Matches C++ SelectionXlat.h:54-55
-        false
-    }
 }
 
 impl Default for SelectionTranslator {

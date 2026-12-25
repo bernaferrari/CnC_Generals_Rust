@@ -26,10 +26,6 @@ impl GameLogic {
         &self.helix_napalm
     }
 
-
-
-
-
     pub(crate) fn spawn_helix_napalm_bomb_projectile_with_effects(
         &mut self,
         source_id: ObjectId,

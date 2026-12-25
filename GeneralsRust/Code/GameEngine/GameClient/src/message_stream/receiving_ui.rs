@@ -137,15 +137,6 @@ impl<'a> ReceivingUi<'a> {
         self.state
             .create_move_hint(start, end, source_id, self.client_frame);
     }
-    pub fn create_attack_hint(
-        &mut self,
-        start: crate::message_stream::Coord3D,
-        end: crate::message_stream::Coord3D,
-        source_id: u32,
-    ) {
-        self.state
-            .create_attack_hint(start, end, source_id, self.client_frame);
-    }
     pub fn recorder_playback_active(&self) -> bool {
         self.state.recorder_playback_active
     }

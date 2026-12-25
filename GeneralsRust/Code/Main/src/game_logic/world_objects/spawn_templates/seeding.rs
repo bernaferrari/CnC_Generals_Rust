@@ -245,7 +245,6 @@ impl GameLogic {
         }
     }
 
-
     /// Admit a resolved weapon catalog for this world's already admitted Object
     /// definitions. This is an application boundary: weapons cannot be replaced
     /// after live objects have captured their immutable rows.

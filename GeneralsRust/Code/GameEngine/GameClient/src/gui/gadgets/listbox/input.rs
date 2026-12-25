@@ -36,17 +36,6 @@ impl ListBox {
         }
     }
 
-    pub fn cpp_selection_out_value(&mut self) -> usize {
-        match self.get_selection() {
-            ListBoxSelection::Single(index) => index as isize as usize,
-            ListBoxSelection::Multiple(indices) => {
-                self.selection_out_cache = indices;
-                self.selection_out_cache.push(-1);
-                self.selection_out_cache.as_ptr() as usize
-            }
-        }
-    }
-
     pub fn toggle_multi_selection(&mut self, index: i32) -> bool {
         if self.selection_mode != SelectionMode::Multiple {
             return false;
@@ -113,14 +102,6 @@ impl ListBox {
         self.ensure_visible(index);
         self.notify_selection();
         true
-    }
-
-    pub fn select_item_id(&mut self, id: i32, modifiers: KeyModifiers) -> bool {
-        if let Some(index) = self.items.iter().position(|item| item.id == id) {
-            self.select_index(index, modifiers)
-        } else {
-            false
-        }
     }
 
     fn notify_selection(&self) {

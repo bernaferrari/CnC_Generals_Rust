@@ -417,7 +417,6 @@ impl TerrainVisualImpl {
         self.create_tree_pipeline(device.as_ref())?;
         self.bind_tree_atlas_group();
 
-
         // Create uniform buffer
         self.terrain_uniforms_uploaded = None;
         self.uniform_buffer = Some(device.create_buffer(&wgpu::BufferDescriptor {
@@ -1378,11 +1377,6 @@ impl TerrainVisualImpl {
         self.record_chunk_draws_impl(pass, true, true, self.visible_ground());
     }
 
-    /// Main completes the waypoint overlay after shroud and before the bibs.
-    pub fn record_chunk_draws_before_bibs(&self, pass: &mut RenderPass<'_>) {
-        self.record_chunk_draws_impl(pass, false, true, self.visible_ground());
-    }
-
     pub fn record_native_terrain_ground(&self, pass: &mut RenderPass<'_>, inline_bibs: bool, ground: PreparedGround) {
         self.record_chunk_draws_impl(pass, inline_bibs, false, ground);
     }
@@ -1454,35 +1448,6 @@ impl TerrainVisualImpl {
         self.record_extra_water_draws(pass);
         self.record_shroud_water_pass(pass);
         self.record_water_tracks(pass, true);
-    }
-
-    pub fn record_chunk_depth_draws(&self, pass: &mut RenderPass<'_>) {
-        if !self.enabled {
-            return;
-        }
-
-        if let Some(pipeline) = &self.terrain_depth_pipeline {
-            pass.set_pipeline(pipeline);
-            if let Some(camera_bg) = &self.terrain_camera_bind_group { pass.set_bind_group(0, camera_bg, &[]); }
-            // vs_main sinks Enhanced craters; group 2 carries the relief.
-            if let Some(memory) = self.ground_memory_binding() { pass.set_bind_group(2, memory, &[]); }
-
-            let chunk_meshes = &self.chunk_meshes;
-            // render_pass_draw already visits only frustum-visible geometry.
-
-            let _ = self.chunk_manager.render_pass_draw(
-                pass,
-                |_| None,
-                |chunk_id| {
-                    let mesh = chunk_meshes.get(&chunk_id)?;
-                    Some((
-                        mesh.vertex_buffer.slice(..),
-                        mesh.index_buffer.slice(..),
-                        mesh.index_count,
-                    ))
-                },
-            );
-        }
     }
 
     fn record_skybox_background_draw<'pass>(&self, pass: &mut RenderPass<'pass>) {

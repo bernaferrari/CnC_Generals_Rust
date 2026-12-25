@@ -10,10 +10,6 @@ use std::{
     ptr,
 };
 
-/// Constants for Resource
-pub const DEFAULT_VALUE: u32 = 0;
-pub const MAX_VALUE: u32 = 1000;
-
 /// Resource structure
 #[derive(Debug, Clone, Default)]
 pub struct Resource {

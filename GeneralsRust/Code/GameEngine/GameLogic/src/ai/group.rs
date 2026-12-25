@@ -26,10 +26,6 @@ impl AIGroup {
         self.id
     }
 
-    pub fn get_all_ids(&mut self) -> &Vec<ObjectID> {
-        &self.member_list
-    }
-
     pub fn get_all_ids_snapshot(&self) -> Vec<ObjectID> {
         Vec::new()
     }
@@ -39,10 +35,6 @@ impl AIGroup {
     }
 
     pub fn is_member(&self, _obj: &Arc<RwLock<Object>>) -> bool {
-        false
-    }
-
-    pub fn is_member_id(&self, _object_id: ObjectID) -> bool {
         false
     }
 
@@ -58,15 +50,7 @@ impl AIGroup {
         Ok(false)
     }
 
-    pub fn remove_by_id(&mut self, _object_id: ObjectID) -> Result<bool, String> {
-        Ok(false)
-    }
-
     pub fn get_center(&self) -> Option<Coord3D> {
-        None
-    }
-
-    pub fn get_min_max_and_center(&self) -> Option<(Coord2D, Coord2D, Coord3D, bool)> {
         None
     }
 
@@ -90,39 +74,9 @@ impl AIGroup {
 
     pub fn recompute_group_speed(&mut self) {}
 
-    pub fn group_move_to_position(
-        &self,
-        _pos: &Coord3D,
-        _add_waypoint: bool,
-        _cmd_source: CommandSourceType,
-    ) {
-    }
-
-    pub fn group_tighten_to_position(
-        &self,
-        _pos: &Coord3D,
-        _add_waypoint: bool,
-        _cmd_source: CommandSourceType,
-    ) {
-    }
-
     pub fn set_weapon_set_flag(&self, _wst: WeaponSetType) {}
 
     pub fn queue_upgrade(&self, _upgrade: &Arc<UpgradeTemplate>) {}
-
-    pub fn get_special_power_source_object(
-        &self,
-        _special_power_id: UnsignedInt,
-    ) -> Option<Arc<RwLock<Object>>> {
-        None
-    }
-
-    pub fn get_command_button_source_object(
-        &self,
-        _command_type: crate::commands::command::CommandType,
-    ) -> Option<Arc<RwLock<Object>>> {
-        None
-    }
 
     pub fn is_idle(&self) -> bool {
         true
@@ -137,8 +91,6 @@ impl AIGroup {
     pub fn get_attitude(&self) -> AttitudeType {
         AttitudeType::Normal
     }
-
-    pub fn group_attack_move_to_position(&self, _pos: &Coord3D, _cmd_source: CommandSourceType) {}
 
     pub fn load_post_process(&mut self) {}
 }

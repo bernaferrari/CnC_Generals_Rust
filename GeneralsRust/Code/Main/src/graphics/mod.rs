@@ -33,6 +33,6 @@ pub use graphics_system::{GlobalUniforms, GraphicsStatistics, GraphicsSystem};
 pub use laser_segment_upload::{
     LASER_BYTES_PER_SEGMENT, LASER_VERTEX_FLOATS, LASER_VERTS_PER_SEGMENT, LaserSegmentUpload,
 };
-pub use minimap_renderer::{MinimapCoordinates, MinimapTextureRenderer, UiTextureRegistrar};
+pub use minimap_renderer::{MinimapCoordinates, MinimapTextureRenderer};
 pub use render_item::RenderItem;
 pub use render_pipeline::{RenderPass, RenderPipeline};

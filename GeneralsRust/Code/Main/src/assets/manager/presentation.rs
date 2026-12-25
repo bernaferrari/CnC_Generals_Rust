@@ -11,43 +11,6 @@ use crate::assets::ini_parser::{AuthoredConditionModelSelection, AuthoredDrawMod
 use std::collections::HashMap;
 use std::sync::Mutex;
 
-/// Resolve the source-authored W3D model key for a frozen presentation object.
-///
-/// A separately authored fallback is valid only when no catalogue is active or
-/// the exact Object identity has no retained ConditionState table.  Once an
-/// Object INI state table was found, `Model = None` and an unsupported source
-/// token fail closed rather than rendering a pristine/suffix-guessed mesh.
-pub fn resolve_presentation_model_key_for_conditions(
-    asset_manager: Option<&Mutex<AssetManager>>,
-    object_name: &str,
-    fallback_model_key: &str,
-    condition_bits: u128,
-) -> Option<String> {
-    let fallback = || {
-        let value = fallback_model_key.trim();
-        (!value.is_empty()).then(|| value.to_string())
-    };
-
-    let Some(asset_manager) = asset_manager else {
-        return fallback();
-    };
-    let Ok(asset_manager) = asset_manager.lock() else {
-        // The catalogue exists but cannot be queried reliably.  Rendering a
-        // potentially pristine fallback here would be a condition-model
-        // substitution, so leave this object without a mesh for this frame.
-        return None;
-    };
-
-    match asset_manager.select_model_for_object_conditions(object_name, condition_bits) {
-        Some(AuthoredConditionModelSelection::Model(model)) => Some(model),
-        Some(
-            AuthoredConditionModelSelection::Suppressed
-            | AuthoredConditionModelSelection::Unresolved,
-        ) => None,
-        Some(AuthoredConditionModelSelection::NoAuthoredState) | None => fallback(),
-    }
-}
-
 /// Resolve all source-authored W3D Draw modules for a frozen presentation
 /// object. The returned vector is intentionally not deduplicated: two C++
 /// Draw modules may use the same basename but own separate animation state.

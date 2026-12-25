@@ -118,7 +118,6 @@ pub struct PipelineCache {
     stats: PipelineCacheStats,
 }
 
-
 impl PipelineCache {
     /// Create a new pipeline cache
     pub fn new() -> Self {

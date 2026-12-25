@@ -471,32 +471,6 @@ impl<'effects> WindowEventEffects<'effects> {
             .is_visible()
     }
 
-    pub(crate) fn with_basic_main_menu<R>(
-        &mut self,
-        operation: impl FnOnce(
-            &mut crate::gui::callbacks::menu_callbacks::MainMenu,
-            &mut WindowEventEffects<'_>,
-        ) -> R,
-    ) -> R {
-        let menu = self
-            .menus
-            .as_mut()
-            .expect("menu callback requires its receiving client")
-            .basic_main
-            .take()
-            .expect("same-menu reentry must resume after the current borrowed phase");
-        let result =
-            std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| operation(menu, self)));
-        self.menus
-            .as_mut()
-            .expect("menu recipient remains installed")
-            .basic_main = Some(menu);
-        match result {
-            Ok(value) => value,
-            Err(payload) => std::panic::resume_unwind(payload),
-        }
-    }
-
     pub(crate) fn with_single_player_menu<R>(
         &mut self,
         operation: impl FnOnce(

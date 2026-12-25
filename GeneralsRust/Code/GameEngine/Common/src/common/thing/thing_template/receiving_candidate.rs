@@ -92,25 +92,6 @@ impl ThingTemplate {
         Ok(template)
     }
 
-    /// Validate module grammar, typed module bodies, and KindOf/IsTrainable
-    /// context. Other Object scalar domains are intentionally not parsed here:
-    /// their compatibility readers may depend on ambient content services.
-    pub fn prepare_receiving_candidate(
-        &self,
-        properties: &HashMap<String, String>,
-        load_type: crate::common::ini::INILoadType,
-        kind: ReceivingTemplateKind,
-        module_factory: &ModuleFactory,
-    ) -> Result<ReceivingTemplateCandidate, ReceivingModuleError> {
-        self.prepare_named_receiving_candidate(
-            self.get_name().as_str(),
-            properties,
-            load_type,
-            kind,
-            module_factory,
-        )
-    }
-
     /// Child/default copies retain receiving identity before declaration parsing.
     pub fn prepare_named_receiving_candidate(
         &self,

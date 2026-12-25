@@ -120,7 +120,6 @@ fn same_id_worlds_begin_collapse_from_their_admitted_definitions() {
     );
 }
 
-
 fn collapse_debris_owner_world() -> (GameLogic, ObjectId) {
     let source = r#"Object CollapseDebrisProbe
   KindOf = STRUCTURE IMMOBILE
@@ -388,7 +387,6 @@ fn collapse_phase_ocls_emit_staged_building_debris() {
         "the object's own admitted StructureCollapse module must retain every phase OCL"
     );
 }
-
 
 /// Retail-backed gradual-transition proof: incremental damage moves the
 /// licensed `CivilianHighrise01` presentation through its authored DAMAGED

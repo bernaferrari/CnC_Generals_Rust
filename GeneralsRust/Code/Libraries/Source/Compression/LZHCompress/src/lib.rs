@@ -46,7 +46,6 @@ pub mod compress;
 pub mod decompress;
 pub mod dictionary;
 
-
 /// LZH compression error types
 #[derive(Error, Debug)]
 pub enum LzhError {
@@ -284,11 +283,6 @@ impl CompressionStats {
         1.0 - self.compression_ratio
     }
 
-    pub fn throughput_mb_s(&self) -> f64 {
-        let mb = self.original_size as f64 / (1024.0 * 1024.0);
-        let seconds = self.compression_time.as_secs_f64();
-        if seconds > 0.0 { mb / seconds } else { 0.0 }
-    }
 }
 
 /// High-level compression function
@@ -317,28 +311,6 @@ pub fn decompress_raw(data: &[u8], output_size: usize) -> Result<Vec<u8>> {
 /// Calculate maximum compressed size for raw buffers (no LZH header)
 pub fn calc_max_compressed_size_raw(uncompressed_size: usize) -> usize {
     compress::LzhCompressor::calc_max_compressed_size_raw(uncompressed_size)
-}
-
-/// Compress with detailed statistics
-pub fn compress_with_stats(
-    data: &[u8],
-    level: CompressionLevel,
-) -> Result<(Vec<u8>, CompressionStats)> {
-    let start_time = std::time::Instant::now();
-    let mut compressor = compress::LzhCompressor::new(level);
-    let compressed = compressor.compress(data)?;
-    let compression_time = start_time.elapsed();
-
-    let stats = CompressionStats {
-        original_size: data.len(),
-        compressed_size: compressed.len(),
-        compression_ratio: compressed.len() as f64 / data.len() as f64,
-        compression_time,
-        matches_found: compressor.matches_found(),
-        literals_encoded: compressor.literals_encoded(),
-    };
-
-    Ok((compressed, stats))
 }
 
 /// Parallel compression for large data

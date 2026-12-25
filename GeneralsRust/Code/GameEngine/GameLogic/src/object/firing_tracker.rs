@@ -16,33 +16,4 @@ impl Object {
         self.firing_tracker = Some(tracker);
     }
 
-
-    pub(super) fn stretch_preattack_animation_at(
-        &mut self,
-        condition: crate::weapon::WeaponSetConditionType,
-        slot: crate::weapon::WeaponSlotType,
-        now: u32,
-    ) {
-        if condition != crate::weapon::WeaponSetConditionType::PreAttack {
-            return;
-        }
-        let done = self
-            .weapon_set
-            .get_weapon_in_slot(slot)
-            .map(|weapon| weapon.get_pre_attack_finished_frame())
-            .unwrap_or(0);
-        if done > now {
-            self.set_animation_loop_duration(done - now);
-        }
-    }
-
-    /// C++ shockwave eligibility: physics, not airborne, not projectile.
-    pub(super) fn shockwave_applies(&self) -> bool {
-        self.physics.is_some() && !self.is_airborne_target() && !self.is_kind_of(KindOf::Projectile)
-    }
-
-    /// C++ `setModelConditionState(MODELCONDITION_STUNNED_FLAILING)`.
-    pub(super) fn set_shockwave_stunned_flailing(&mut self) {
-        self.set_model_condition_state(ModelConditionFlags::STUNNED_FLAILING);
-    }
 }

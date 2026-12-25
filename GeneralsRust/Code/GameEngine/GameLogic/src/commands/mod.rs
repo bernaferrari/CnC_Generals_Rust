@@ -10,84 +10,18 @@ pub mod rts_command;
 pub mod selection;
 pub mod unit_command_queue;
 
-pub use command::{
-    Command, CommandArgumentDataType, CommandArgumentType, CommandType, CommandValidation,
-    CommandValidator, DefaultCommandValidator, MAX_COMMAND_ARGUMENTS, command_builder,
-};
-pub use rts_command::{
-    CursorMode, ModifierKeys, ObjectCapabilities, PlayerResources, ResourceCost, RtsCommand,
-    RtsCommandCategory, RtsCommandContext, RtsCommandFactory, RtsCommandValidator,
-};
-pub use command_queue::{
-    CommandExecutionState, CommandPriority, CommandQueue, CommandQueueManager,
-    MAX_COMMANDS_PER_FRAME, MAX_COMMANDS_PER_PLAYER, PlayerCommandQueue, PlayerCommandQueueStats,
-    QueuedCommand, get_command_queue_manager,
-};
+pub use command::{Command, CommandArgumentDataType, CommandArgumentType, CommandType, CommandValidation, CommandValidator, MAX_COMMAND_ARGUMENTS, command_builder};
+pub use rts_command::{CursorMode, ModifierKeys, PlayerResources, ResourceCost, RtsCommand, RtsCommandCategory, RtsCommandContext};
+pub use command_queue::{CommandExecutionState, CommandPriority, CommandQueueManager, MAX_COMMANDS_PER_FRAME, MAX_COMMANDS_PER_PLAYER, PlayerCommandQueue, PlayerCommandQueueStats, QueuedCommand, get_command_queue_manager};
 pub use command_processor::{AIManager, GameObject, ObjectManager, PlayerManager};
 pub use selection::{
     ControlGroup, MAX_CONTROL_GROUPS, MAX_SELECTION_SIZE, ObjectInfo, ObjectKind, ObjectLookup,
     PlayerSelection, SelectedObject, SelectionCriteria, SelectionInfo, SelectionManager,
     SelectionType, get_selection_manager,
 };
-pub use formation::{
-    Formation, FormationManager, FormationMovementOrder, FormationObjectLookup, FormationPosition,
-    FormationSettings, FormationState, FormationTemplate, FormationType,
-};
+pub use formation::{Formation, FormationManager, FormationObjectLookup, FormationPosition, FormationSettings, FormationState, FormationTemplate, FormationType};
 
 use std::sync::Arc;
-
-/// Initialize the command system at game startup.
-pub fn initialize_command_system(max_players: i32) -> Result<(), String> {
-    {
-        let queue_manager = get_command_queue_manager();
-        let mut manager = queue_manager
-            .lock()
-            .map_err(|_| "Failed to lock command queue manager")?;
-        for player_id in 0..max_players {
-            if let Err(e) = manager.initialize_player(player_id) {
-                let message = e.to_string();
-                if message.contains("already initialized") {
-                    continue;
-                }
-                return Err(format!("Failed to initialize player {}: {}", player_id, message));
-            }
-        }
-    }
-
-    {
-        let selection_manager = get_selection_manager();
-        let mut manager = selection_manager
-            .write()
-            .map_err(|_| "Failed to lock selection manager")?;
-        let services = crate::system::engine_stores::active_services();
-        manager.set_object_lookup(Arc::new(selection::ExactWorldObjectLookup::new(
-            Arc::clone(services.object_registry()),
-            Arc::clone(services.players()),
-            services.team_factory().clone(),
-        )));
-        for player_id in 0..max_players {
-            manager.initialize_player(player_id);
-        }
-    }
-
-    Ok(())
-}
-
-/// Update the command system each frame.
-pub fn update_command_system(
-    current_frame: u32,
-    formations: &mut FormationManager,
-) -> Result<(), String> {
-    {
-        let selection_manager = get_selection_manager();
-        let mut manager = selection_manager
-            .write()
-            .map_err(|_| "Failed to lock selection manager")?;
-        manager.update(current_frame);
-    }
-    formations.update(current_frame);
-    Ok(())
-}
 
 /// Convenience functions for common command operations.
 pub mod commands {

@@ -37,31 +37,6 @@ impl SortEntry {
         }
     }
 
-    /// Compare by distance (back to front for transparency)
-    pub fn cmp_back_to_front(&self, other: &Self) -> Ordering {
-        // Reverse comparison for back-to-front (farthest first)
-        other
-            .distance_squared
-            .partial_cmp(&self.distance_squared)
-            .unwrap_or(Ordering::Equal)
-            .then_with(|| self.sort_key.cmp(&other.sort_key))
-    }
-
-    /// Compare by distance (front to back for opaque)
-    pub fn cmp_front_to_back(&self, other: &Self) -> Ordering {
-        // Normal comparison for front-to-back (nearest first)
-        self.distance_squared
-            .partial_cmp(&other.distance_squared)
-            .unwrap_or(Ordering::Equal)
-            .then_with(|| self.sort_key.cmp(&other.sort_key))
-    }
-
-    /// Compare by material/shader for state batching
-    pub fn cmp_by_material(&self, other: &Self) -> Ordering {
-        // Would compare material IDs, shader bits, texture handles, etc.
-        // For now, use sort key as proxy
-        self.sort_key.cmp(&other.sort_key)
-    }
 }
 
 /// Static sort list for a single sort level
@@ -90,21 +65,6 @@ impl StaticSortList {
         let sort_key = data_ptr as usize as u64;
         let entry = SortEntry::new(render_obj, camera_position, sort_key);
         self.entries.push(entry);
-    }
-
-    /// Sort entries back-to-front (for transparency)
-    pub fn sort_back_to_front(&mut self) {
-        self.entries.sort_by(|a, b| a.cmp_back_to_front(b));
-    }
-
-    /// Sort entries front-to-back (for opaque with early-Z)
-    pub fn sort_front_to_back(&mut self) {
-        self.entries.sort_by(|a, b| a.cmp_front_to_back(b));
-    }
-
-    /// Sort entries by material for batching
-    pub fn sort_by_material(&mut self) {
-        self.entries.sort_by(|a, b| a.cmp_by_material(b));
     }
 
     /// Remove and return the first entry (matches C++ Remove_Head)
@@ -161,59 +121,6 @@ impl DefaultStaticSortListClass {
         }
     }
 
-    /// Add a render object to a specific sort level
-    /// Matches C++ Add_To_List
-    pub fn add_to_list(
-        &mut self,
-        render_obj: Arc<dyn RenderObjClass>,
-        sort_level: usize,
-        camera_position: Vec3,
-    ) {
-        if !(1..=MAX_SORT_LEVEL).contains(&sort_level) {
-            eprintln!(
-                "Sort level {} out of range [1, {}]",
-                sort_level, MAX_SORT_LEVEL
-            );
-            return;
-        }
-
-        self.sort_lists[sort_level].add_tail(render_obj, camera_position);
-    }
-
-    /// Render all objects and clear lists (matches C++ Render_And_Clear)
-    ///
-    /// Renders from higher sort level to lower (lower sort level = higher priority = front)
-    /// This matches the C++ behavior where we go from MaxSort down to MinSort
-    pub fn render_and_clear(
-        &mut self,
-        render_info: &RenderInfoClass,
-    ) -> Result<(), Box<dyn std::error::Error>> {
-        // Render from high sort level to low (back to front)
-        for sort_level in (self.min_sort..=self.max_sort).rev() {
-            let list = &mut self.sort_lists[sort_level];
-
-            if list.is_empty() {
-                continue;
-            }
-
-            // Sort the list back-to-front for correct transparency
-            list.sort_back_to_front();
-
-            // Render each object in the list
-            while let Some(render_obj) = list.remove_head() {
-                // Call pre_render, render if it returns true, then post_render
-                if render_obj.pre_render(render_info)? {
-                    render_obj.render(render_info)?;
-                }
-                render_obj.post_render(render_info)?;
-            }
-
-            // List is automatically cleared by remove_head loop
-        }
-
-        Ok(())
-    }
-
     /// Get minimum sort level
     pub fn get_min_sort(&self) -> usize {
         self.min_sort
@@ -222,16 +129,6 @@ impl DefaultStaticSortListClass {
     /// Get maximum sort level
     pub fn get_max_sort(&self) -> usize {
         self.max_sort
-    }
-
-    /// Set minimum sort level (clamped to MAX_SORT_LEVEL)
-    pub fn set_min_sort(&mut self, value: usize) {
-        self.min_sort = value.min(MAX_SORT_LEVEL);
-    }
-
-    /// Set maximum sort level (clamped to MAX_SORT_LEVEL)
-    pub fn set_max_sort(&mut self, value: usize) {
-        self.max_sort = value.min(MAX_SORT_LEVEL);
     }
 
     /// Clear all sort lists
@@ -273,43 +170,6 @@ impl SortLevelCategory {
         self as usize
     }
 
-    /// Determine sort level from shader properties
-    pub fn from_shader(shader: &crate::rendering::shader_system::shader::ShaderClass) -> Self {
-        use crate::rendering::shader_system::shader::{
-            AlphaTestType, DepthMaskType, DstBlendFuncType, SrcBlendFuncType,
-        };
-
-        // Check alpha test
-        if shader.get_alpha_test() == AlphaTestType::Enable {
-            return Self::AlphaTested;
-        }
-
-        // Check blend mode
-        let src = shader.get_src_blend_func();
-        let dst = shader.get_dst_blend_func();
-
-        match (src, dst) {
-            // Additive blending
-            (SrcBlendFuncType::One, DstBlendFuncType::One)
-            | (SrcBlendFuncType::SrcAlpha, DstBlendFuncType::One) => Self::Additive,
-
-            // Alpha blending
-            (SrcBlendFuncType::SrcAlpha, DstBlendFuncType::InvSrcAlpha) => Self::Transparent,
-
-            // Opaque
-            (SrcBlendFuncType::One, DstBlendFuncType::Zero) => {
-                // Check depth write - decals don't write depth
-                if shader.get_depth_mask() == DepthMaskType::Disable {
-                    Self::OpaqueDecal
-                } else {
-                    Self::Opaque
-                }
-            }
-
-            // Default to transparent if unsure
-            _ => Self::Transparent,
-        }
-    }
 }
 
 #[cfg(test)]

@@ -400,13 +400,6 @@ impl SpawnBehaviorSchedule {
         };
     }
 
-    /// Legacy ticking consumes the exact list entry it visited.
-    pub fn remove_replacement_at(&mut self, index: usize) {
-        if index < self.replacement_times.len() {
-            self.replacement_times.remove(index);
-        }
-    }
-
     pub fn enqueue_replacement(&mut self, due_frame: u32) {
         self.replacement_times.push(due_frame);
     }

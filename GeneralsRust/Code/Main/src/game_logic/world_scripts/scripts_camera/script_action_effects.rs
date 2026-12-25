@@ -93,7 +93,6 @@ impl GameLogic {
         }
         self.apply_host_loco_set_script_requests_with_effects(&mut ui)?;
 
-
         self.drain_warehouse_script_set_values_with_effects(&mut ui);
 
         for label in self.mission_scripts.drain_messages() {

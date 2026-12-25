@@ -116,27 +116,6 @@ impl Drawable {
         applied
     }
 
-    /// Compatibility form of `apply_tracer_input` for the original C++ argument list.
-    pub fn apply_tracer_parms(
-        &mut self,
-        speed: Real,
-        length: Real,
-        width: Real,
-        color: &RGBColor,
-        initial_opacity: Real,
-        expiration_date: u32,
-    ) -> usize {
-        let input = generals_presentation::draw::TracerVisualInput::new(
-            speed,
-            length,
-            width,
-            *color,
-            initial_opacity,
-            expiration_date,
-        );
-        self.apply_tracer_input(&input)
-    }
-
     /// Set the world transform
     pub fn set_transform(&mut self, transform: Matrix3D) {
         let old_mtx = self.transform;
@@ -216,40 +195,10 @@ impl Drawable {
         Ok(())
     }
 
-    /// Stop current animation
-    pub fn stop_animation(&mut self) {
-        self.current_animation = None;
-        self.animation_time = 0.0;
-        self.blend_animations.clear();
-    }
-
-    /// Set model condition flags (for conditional model switching)
-    pub fn set_model_conditions(&mut self, conditions: ModelConditionFlags) {
-        self.model_conditions = conditions;
-
-        // Check if we need to switch models based on conditions
-        for (flags, model_name) in &self.conditional_models {
-            if self.model_conditions.intersects(*flags) {
-                self.model_name = model_name.clone();
-                break;
-            }
-        }
-    }
-
     /// Set visibility
     pub fn set_visible(&mut self, visible: bool) {
         self.is_visible = visible;
         self.update_hidden_status();
-    }
-
-    /// Check if currently visible (not culled)
-    pub fn is_currently_visible(&self) -> bool {
-        self.is_visible
-            && !self.hidden
-            && !self.hidden_by_stealth
-            && !self.frustum_culled
-            && !self.occlusion_culled
-            && !self.distance_culled
     }
 
     /// Set selection state
@@ -292,32 +241,6 @@ impl Drawable {
         self.add_effect(effect, Some(duration_seconds.max(0.1)));
     }
 
-    /// Set a script-controlled emoticon above this drawable.
-    /// C++ parity path: ScriptActions::doNamedEmoticon/doTeamEmoticon.
-    pub fn script_set_emoticon(&mut self, emoticon_name: &str, duration_frames: i32) {
-        if emoticon_name.is_empty() || duration_frames <= 0 {
-            return;
-        }
-
-        // Keep only one script emoticon active at a time, matching set/replace behavior.
-        self.active_effects
-            .retain(|e| !e.effect_type.starts_with("ScriptEmoticon:"));
-        self.timed_effects
-            .retain(|e| !e.effect.effect_type.starts_with("ScriptEmoticon:"));
-
-        let effect = VisualEffect {
-            effect_type: format!("ScriptEmoticon:{}", emoticon_name),
-            bone_attachment: None,
-            offset: Coord3D::new(0.0, 0.0, 0.0),
-            scale: 1.0,
-            color: Color::white(),
-            parameters: HashMap::new(),
-        };
-        let seconds = (duration_frames as Real / LOGICFRAMES_PER_SECOND as Real)
-            .max(1.0 / LOGICFRAMES_PER_SECOND as Real);
-        self.add_effect(effect, Some(seconds));
-    }
-
     pub fn set_selected(&mut self, selected: bool) {
         self.is_selected = selected;
 
@@ -354,58 +277,6 @@ impl Drawable {
         } else {
             self.active_effects.push(effect);
         }
-    }
-
-    /// Remove visual effect
-    pub fn remove_effect(&mut self, effect_type: &str) {
-        self.active_effects.retain(|e| e.effect_type != effect_type);
-        self.timed_effects
-            .retain(|e| e.effect.effect_type != effect_type);
-    }
-
-    /// Set stealth minimum opacity floor (C++ m_stealthOpacity).
-    pub fn set_stealth_factor(&mut self, factor: Real) {
-        self.stealth_factor = factor.clamp(0.0, 1.0);
-        self.effective_stealth_opacity = self.stealth_factor;
-
-        // Enable distortion effect when partially stealthed
-        let stealth_blend = (1.0 - self.effective_stealth_opacity).clamp(0.0, 1.0);
-        if stealth_blend > 0.0 && !self.hidden_by_stealth {
-            self.distortion_amount = stealth_blend * 0.5;
-            self.render_flags |= RenderFlags::DISTORTION;
-        } else {
-            self.distortion_amount = 0.0;
-            self.render_flags &= !RenderFlags::DISTORTION;
-        }
-    }
-
-    /// Update the stealth-opacity floor without changing pulse output.
-    pub fn set_stealth_min_opacity(&mut self, min_opacity: Real) {
-        self.stealth_factor = min_opacity.clamp(0.0, 1.0);
-    }
-
-    /// Attach another drawable (for weapons, effects, etc.)
-    pub fn attach_drawable(
-        &mut self,
-        name: String,
-        drawable: Arc<RwLock<Drawable>>,
-        bone_name: String,
-        offset: Coord3D,
-    ) {
-        let attachment = Attachment {
-            drawable,
-            bone_name,
-            offset,
-            rotation: Coord3D::new(0.0, 0.0, 0.0),
-            scale: Coord3D::new(1.0, 1.0, 1.0),
-        };
-
-        self.attachments.insert(name, attachment);
-    }
-
-    /// Detach drawable
-    pub fn detach_drawable(&mut self, name: &str) -> Option<Attachment> {
-        self.attachments.remove(name)
     }
 
     /// Get bone world transform by name
@@ -521,37 +392,6 @@ impl Drawable {
         positions.truncate(total);
         transforms.truncate(total);
         (positions, transforms)
-    }
-
-    /// Update damage state based on health percentage
-    pub fn update_damage_state_for_health(&mut self, health_percentage: Real) {
-        let mut new_state = 0;
-
-        for (index, damage_state) in self.damage_states.iter().enumerate() {
-            if health_percentage <= damage_state.health_threshold {
-                new_state = index;
-                break;
-            }
-        }
-
-        if new_state != self.current_damage_state {
-            self.current_damage_state = new_state;
-
-            if let Some(damage_state) = self.damage_states.get(new_state) {
-                // Apply damage state effects
-                self.color_tint = damage_state.color_tint;
-
-                if let Some(alpha) = damage_state.alpha_override {
-                    self.alpha = alpha;
-                }
-
-                // Start damage particles
-                let particle_effects = damage_state.particle_effects.clone();
-                for particle_name in &particle_effects {
-                    self.start_particle_system(particle_name);
-                }
-            }
-        }
     }
 
     // Private helper methods

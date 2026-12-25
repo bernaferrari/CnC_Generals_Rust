@@ -445,20 +445,9 @@ impl CampaignManager {
         &mut self.campaign_list[index]
     }
 
-    /// Current session classification used when Main admits Challenge starts or restarts.
-    pub fn is_current_challenge(&self) -> bool {
-        self.get_current_campaign()
-            .is_some_and(Campaign::is_challenge_campaign)
-    }
-
     pub fn get_current_campaign(&self) -> Option<&Campaign> {
         self.current_campaign
             .and_then(|idx| self.campaign_list.get(idx))
-    }
-
-    pub fn get_current_campaign_mut(&mut self) -> Option<&mut Campaign> {
-        self.current_campaign
-            .and_then(move |idx| self.campaign_list.get_mut(idx))
     }
 
     pub fn get_current_mission(&self) -> Option<&Mission> {
@@ -468,18 +457,6 @@ impl CampaignManager {
                     .campaign_list
                     .get(campaign_idx)
                     .and_then(|campaign| campaign.missions.get(mission_idx));
-            }
-        }
-        None
-    }
-
-    pub fn get_current_mission_mut(&mut self) -> Option<&mut Mission> {
-        if let Some(campaign_idx) = self.current_campaign {
-            if let Some(mission_idx) = self.current_mission {
-                return self
-                    .campaign_list
-                    .get_mut(campaign_idx)
-                    .and_then(move |campaign| campaign.missions.get_mut(mission_idx));
             }
         }
         None
@@ -501,19 +478,6 @@ impl CampaignManager {
 
         let name_lower = campaign_name.to_lowercase();
         self.campaign_list.iter_mut().find(|c| c.name == name_lower)
-    }
-
-    pub fn set_current_mission(&mut self, mission_name: &str) {
-        if let Some(campaign_idx) = self.current_campaign {
-            if let Some(mission_idx) = self.campaign_list.get(campaign_idx).and_then(|campaign| {
-                campaign
-                    .missions
-                    .iter()
-                    .position(|m| m.name == mission_name.to_lowercase())
-            }) {
-                self.current_mission = Some(mission_idx);
-            }
-        }
     }
 
     pub fn get_current_map(&self) -> Option<String> {
@@ -844,7 +808,6 @@ pub trait XferHelper {
         Ok(())
     }
 }
-
 
 fn ensure_campaign_filesystem_backends() {
     use game_engine::common::system::big_file_system::BigArchiveBackend;

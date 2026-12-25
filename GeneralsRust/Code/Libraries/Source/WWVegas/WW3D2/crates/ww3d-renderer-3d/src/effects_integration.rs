@@ -302,17 +302,6 @@ impl EffectPresets {
         }
     }
 
-    /// Explosion ring effect
-    pub fn explosion_ring() -> EffectRenderConfig {
-        EffectRenderConfig {
-            effect_type: EffectType::Ring,
-            blend_mode: BlendMode::Additive,
-            depth_write: false,
-            depth_test: true,
-            sort_order: 150,
-            alpha_threshold: 0.01,
-        }
-    }
 }
 
 #[cfg(test)]

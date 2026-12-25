@@ -85,7 +85,6 @@ pub const PARADROP_APPROACH_DELAY_FRAMES: u32 = 90;
 /// Retail MaxAttempts residual.
 pub const PARADROP_MAX_ATTEMPTS: u32 = 4;
 
-
 /// Retail SCIENCE_Paradrop1 residual.
 pub const SCIENCE_PARADROP1: &str = "SCIENCE_Paradrop1";
 /// Retail SCIENCE_Paradrop2 residual.

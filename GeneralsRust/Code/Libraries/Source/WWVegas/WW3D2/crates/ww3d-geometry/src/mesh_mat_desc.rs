@@ -38,21 +38,6 @@ impl MeshMatDesc {
         }
     }
 
-    /// Set polygon count
-    pub fn set_polygon_count(&mut self, count: usize) {
-        self.max_polygons = count;
-        self.polygon_materials.resize(count, None);
-        self.polygon_textures.resize(count, vec![None; 8]);
-        self.shader_overrides.resize(count, None);
-    }
-
-    /// Set vertex count
-    pub fn set_vertex_count(&mut self, count: usize) {
-        self.max_vertices = count;
-        self.vertex_materials.resize(count, None);
-        self.vertex_textures.resize(count, vec![None; 8]);
-    }
-
     /// Set single material for all polygons
     pub fn set_single_material(&mut self, material: &VertexMaterial, _pass: usize) {
         let material_rc = Rc::new(material.clone());
@@ -72,67 +57,6 @@ impl MeshMatDesc {
             if stage < poly_textures.len() {
                 poly_textures[stage] = Some(texture_rc.clone());
             }
-        }
-    }
-
-    /// Set material for specific polygon
-    pub fn set_polygon_material(
-        &mut self,
-        polygon_index: usize,
-        material: &VertexMaterial,
-        _pass: usize,
-    ) {
-        if polygon_index < self.polygon_materials.len() {
-            self.polygon_materials[polygon_index] = Some(Rc::new(material.clone()));
-        }
-    }
-
-    /// Set texture for specific polygon
-    pub fn set_polygon_texture(
-        &mut self,
-        polygon_index: usize,
-        texture: &Texture,
-        _pass: usize,
-        stage: usize,
-    ) {
-        if polygon_index < self.polygon_textures.len()
-            && stage < self.polygon_textures[polygon_index].len()
-        {
-            self.polygon_textures[polygon_index][stage] = Some(Rc::new(texture.clone()));
-        }
-    }
-
-    /// Set shader for specific polygon
-    pub fn set_polygon_shader(&mut self, polygon_index: usize, shader: Shader, _pass: usize) {
-        if polygon_index < self.shader_overrides.len() {
-            self.shader_overrides[polygon_index] = Some(shader);
-        }
-    }
-
-    /// Set material for specific vertex
-    pub fn set_vertex_material(
-        &mut self,
-        vertex_index: usize,
-        material: &VertexMaterial,
-        _pass: usize,
-    ) {
-        if vertex_index < self.vertex_materials.len() {
-            self.vertex_materials[vertex_index] = Some(Rc::new(material.clone()));
-        }
-    }
-
-    /// Set texture for specific vertex
-    pub fn set_vertex_texture(
-        &mut self,
-        vertex_index: usize,
-        texture: &Texture,
-        _pass: usize,
-        stage: usize,
-    ) {
-        if vertex_index < self.vertex_textures.len()
-            && stage < self.vertex_textures[vertex_index].len()
-        {
-            self.vertex_textures[vertex_index][stage] = Some(Rc::new(texture.clone()));
         }
     }
 
@@ -170,18 +94,6 @@ impl MeshMatDesc {
             .and_then(|m| m.clone())
     }
 
-    /// Get texture for vertex
-    pub fn get_vertex_texture(
-        &self,
-        vertex_index: usize,
-        _pass: usize,
-        stage: usize,
-    ) -> Option<Rc<Texture>> {
-        self.vertex_textures
-            .get(vertex_index)
-            .and_then(|textures| textures.get(stage).and_then(|t| t.clone()))
-    }
-
     /// Set pass count
     pub fn set_pass_count(&mut self, passes: usize) {
         self.pass_count = passes;
@@ -190,49 +102,6 @@ impl MeshMatDesc {
     /// Get pass count
     pub fn get_pass_count(&self) -> usize {
         self.pass_count
-    }
-
-    /// Add UV buffer
-    pub fn add_uv_buffer(&mut self, buffer: UVBuffer) {
-        self.uv_buffers.push(buffer);
-    }
-
-    /// Get UV buffer
-    pub fn get_uv_buffer(&self, index: usize) -> Option<&UVBuffer> {
-        self.uv_buffers.get(index)
-    }
-
-    /// Initialize texture array for a pass and stage
-    pub fn initialize_texture_array(
-        &mut self,
-        _pass: usize,
-        stage: usize,
-        texture: Option<&Texture>,
-    ) {
-        if stage >= 8 {
-            return;
-        }
-
-        let texture_rc = texture.map(|t| Rc::new(t.clone()));
-        for poly_textures in &mut self.polygon_textures {
-            if stage < poly_textures.len() {
-                poly_textures[stage] = texture_rc.clone();
-            }
-        }
-    }
-
-    /// Initialize material array for a pass
-    pub fn initialize_material_array(&mut self, _pass: usize, material: Option<&VertexMaterial>) {
-        let material_rc = material.map(|m| Rc::new(m.clone()));
-        for mat in &mut self.polygon_materials {
-            *mat = material_rc.clone();
-        }
-    }
-
-    /// Get color array for a color array index (placeholder for now)
-    pub fn get_color_array(&self, _color_array_index: usize) -> Option<&[Vec3]> {
-        // In a real implementation, this would return actual color arrays
-        None
     }
 
     /// Get UV array by index
@@ -370,15 +239,6 @@ impl VertexMaterial {
         self.diffuse_texture = Some(texture);
     }
 
-    /// Set normal texture
-    pub fn set_normal_texture(&mut self, texture: Rc<Texture>) {
-        self.normal_texture = Some(texture);
-    }
-
-    /// Set specular texture
-    pub fn set_specular_texture(&mut self, texture: Rc<Texture>) {
-        self.specular_texture = Some(texture);
-    }
 }
 
 // Hash implementation for Vec3 - using a wrapper to avoid orphan rule

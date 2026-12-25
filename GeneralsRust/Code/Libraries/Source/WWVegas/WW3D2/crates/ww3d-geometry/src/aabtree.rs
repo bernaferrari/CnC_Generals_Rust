@@ -146,29 +146,6 @@ impl AABTree {
         self.generate_obbox_apt_recursive(0, &mut context);
     }
 
-    /// Generate APT with view direction culling
-    pub fn generate_apt_with_view(
-        &self,
-        obbox: &OBBox,
-        view_dir: Vec3,
-        mesh: &MeshGeometry,
-        apt: &mut Vec<u32>,
-    ) {
-        apt.clear();
-        if self.nodes.is_empty() {
-            return;
-        }
-
-        let mut context = OBBoxRayAPTContext {
-            obbox: *obbox,
-            view_vector: view_dir,
-            apt,
-            mesh,
-        };
-
-        self.generate_obbox_ray_apt_recursive(0, &mut context);
-    }
-
     /// Cast ray against the AABTree
     pub fn cast_ray(&self, ray_test: &mut RayCollisionTest) -> bool {
         if self.nodes.is_empty() {
@@ -231,62 +208,6 @@ impl AABTree {
 
             self.generate_obbox_apt_recursive(front_child, context);
             self.generate_obbox_apt_recursive(back_child, context);
-        }
-    }
-
-    fn generate_obbox_ray_apt_recursive(
-        &self,
-        node_index: usize,
-        context: &mut OBBoxRayAPTContext,
-    ) {
-        if node_index >= self.nodes.len() {
-            return;
-        }
-
-        let node = &self.nodes[node_index];
-
-        // Test if this node's AABB intersects with the OBBox
-        if !self.node_intersects_obbox(node, &context.obbox) {
-            return;
-        }
-
-        if node.is_leaf() {
-            // Add polygons that are front-facing to the view direction
-            let poly0 = node.get_poly0() as usize;
-            let poly_count = node.get_poly_count() as usize;
-
-            for i in 0..poly_count {
-                if poly0 + i < self.poly_indices.len() {
-                    let poly_index = self.poly_indices[poly0 + i] as usize;
-                    // Implement backface culling based on view direction
-                    if let Some(triangle) = context.mesh.triangles.get(poly_index) {
-                        let v0 = context.mesh.vertices[triangle.indices[0] as usize].position;
-                        let v1 = context.mesh.vertices[triangle.indices[1] as usize].position;
-                        let v2 = context.mesh.vertices[triangle.indices[2] as usize].position;
-
-                        // Compute triangle normal; skip degenerate tris to match C++ guard
-                        let edge1 = v1 - v0;
-                        let edge2 = v2 - v0;
-                        let normal = edge1.cross(edge2);
-                        let normal_len_sq = normal.length_squared();
-                        if normal_len_sq <= EPSILON * EPSILON {
-                            continue;
-                        }
-
-                        // Backface cull against the supplied view vector (same sign test as C++)
-                        if normal.dot(context.view_vector) < 0.0 {
-                            context.apt.push(self.poly_indices[poly0 + i]);
-                        }
-                    }
-                }
-            }
-        } else {
-            // Recurse to children
-            let front_child = node.get_front_child() as usize;
-            let back_child = node.get_back_child() as usize;
-
-            self.generate_obbox_ray_apt_recursive(front_child, context);
-            self.generate_obbox_ray_apt_recursive(back_child, context);
         }
     }
 
@@ -759,14 +680,6 @@ impl AABTree {
 struct OBBoxAPTContext<'a> {
     obbox: OBBox,
     apt: &'a mut Vec<u32>,
-}
-
-/// Context for OBBox+Ray APT generation
-struct OBBoxRayAPTContext<'a> {
-    obbox: OBBox,
-    view_vector: Vec3,
-    apt: &'a mut Vec<u32>,
-    mesh: &'a MeshGeometry,
 }
 
 #[derive(Clone, Debug)]

@@ -53,17 +53,6 @@ impl GameWindow {
         }
     }
 
-    pub fn win_get_window_id(&self) -> u32 {
-        self.id
-    }
-
-    pub fn win_hide(&mut self, hide: bool) {
-        self.visible = !hide;
-    }
-
-    pub fn win_set_enabled(&mut self, enabled: bool) {
-        self.enabled = enabled;
-    }
 }
 
 /// Replay playback controls state
@@ -149,20 +138,6 @@ impl ReplayControls {
     pub fn seek_to_frame(&mut self, frame: u32) {
         if frame <= self.total_frames {
             self.current_frame = frame;
-        }
-    }
-
-    /// Set total number of frames in the replay
-    pub fn set_total_frames(&mut self, total: u32) {
-        self.total_frames = total;
-    }
-
-    /// Get playback progress as a 0.0..1.0 ratio
-    pub fn get_progress(&self) -> f32 {
-        if self.total_frames == 0 {
-            0.0
-        } else {
-            self.current_frame as f32 / self.total_frames as f32
         }
     }
 

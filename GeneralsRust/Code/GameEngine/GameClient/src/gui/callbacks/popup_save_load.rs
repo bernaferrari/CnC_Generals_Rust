@@ -8,11 +8,7 @@ use crate::gui::menu_flags::{
     get_dont_show_main_menu, get_replay_was_pressed, set_replay_was_pressed,
 };
 use crate::gui::shell::Color as WindowColor;
-use crate::gui::{
-    GLM_DOUBLE_CLICKED, GLM_SELECTED, GameWindow, KeyModifiers, WindowLayout, WindowMessage, WindowMsgData,
-    WindowMsgHandled, queue_shell_hide, queue_shell_pop, queue_shell_show,
-    queue_shell_shutdown_complete, show_shell_map_if_available, write_input_focus_response,
-};
+use crate::gui::{GLM_DOUBLE_CLICKED, GLM_SELECTED, GameWindow, KeyModifiers, WindowLayout, WindowMessage, WindowMsgData, WindowMsgHandled, queue_shell_hide, queue_shell_pop, queue_shell_shutdown_complete, show_shell_map_if_available, write_input_focus_response};
 use game_engine::common::ini::get_global_data;
 use game_engine::common::name_key_generator::NameKeyGenerator;
 use game_engine::{SaveFileType, SaveLoadLayoutType};
@@ -1589,20 +1585,6 @@ fn residual_action_store(
     effects.save_load_mut().residual_action = action as u8;
 }
 
-/// Residual: last SaveLoad residual action.
-pub fn residual_save_load_last_action(
-    effects: &mut crate::gui::game_window::WindowEventEffects<'_>,
-) -> ResidualSaveLoadAction {
-    match effects.save_load().residual_action {
-        1 => ResidualSaveLoadAction::SelectSlot,
-        2 => ResidualSaveLoadAction::Load,
-        3 => ResidualSaveLoadAction::Save,
-        4 => ResidualSaveLoadAction::Delete,
-        5 => ResidualSaveLoadAction::Back,
-        _ => ResidualSaveLoadAction::None,
-    }
-}
-
 /// Residual: last selected slot index (-1 if none).
 pub fn residual_save_load_selected_slot(
     effects: &mut crate::gui::game_window::WindowEventEffects<'_>,
@@ -1963,16 +1945,6 @@ fn select_live_popup_save_game_matching_like_cpp(
     handled
 }
 
-/// Select the first genuine save-game entry in the retail listbox.
-///
-/// The popup always places its `New Save Game` pseudo-row first, whose item
-/// data is `-1`; it must never be used for a Load action.
-pub fn select_first_live_popup_save_game_like_cpp(
-    effects: &mut crate::gui::game_window::WindowEventEffects<'_>,
-) -> bool {
-    select_live_popup_save_game_matching_like_cpp(|_| true, effects)
-}
-
 /// Select the exact filename published in the current PopupSaveLoad list.
 /// This is required for a host round-trip: loading the first row could select
 /// an unrelated pre-existing user save.
@@ -2026,36 +1998,6 @@ pub fn drive_os_wnd_popup_save_load_save_and_confirm_like_cpp(
         );
     }
     false
-}
-
-/// OS click on live `PopupSaveLoad.wnd:ButtonLoad` (not `simulate_*`).
-pub fn drive_os_wnd_popup_save_load_load_like_cpp(
-    effects: &mut crate::gui::game_window::WindowEventEffects<'_>,
-) -> bool {
-    let _ = prepare_live_popup_save_load_for_click(effects);
-    crate::gui::dispatch_os_click_named_window("PopupSaveLoad.wnd:ButtonLoad", effects)
-}
-
-/// Complete the retail load interaction: re-open, select a real save row,
-/// click Load, then accept LoadConfirm. It intentionally returns false when
-/// no real save exists rather than enabling ButtonLoad or inventing a row.
-pub fn drive_os_wnd_popup_save_load_load_and_confirm_like_cpp(
-    effects: &mut crate::gui::game_window::WindowEventEffects<'_>,
-) -> bool {
-    if !select_first_live_popup_save_game_like_cpp(effects)
-        || !crate::gui::dispatch_os_click_named_window("PopupSaveLoad.wnd:ButtonLoad", effects)
-    {
-        return false;
-    }
-    if !effects.with_manager(|receiving_manager, effects| {
-        live_popup_save_load_window_visible(
-            "PopupSaveLoad.wnd:LoadConfirmParent",
-            receiving_manager,
-        )
-    }) {
-        return false;
-    }
-    crate::gui::dispatch_os_click_named_window("PopupSaveLoad.wnd:ButtonLoadConfirm", effects)
 }
 
 /// Complete the retail load interaction for one exact filename: re-open,

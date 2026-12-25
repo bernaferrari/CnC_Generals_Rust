@@ -27,14 +27,8 @@ pub use collision_geometry::{
     CollideInfo, CollideLocAndNormal, GeometryInfo, GeometryType, collide_test_dispatch,
     collision_test,
 };
-pub use collision_response::{
-    CollisionResponseConfig, CollisionResponseHandler, CollisionResponseType,
-    TerrainCollisionHandler,
-};
-pub use collision_system::{
-    CollisionSystem, CollisionSystemStatistics, with_collision_system,
-    with_collision_system_mut,
-};
+pub use collision_response::{CollisionResponseConfig, CollisionResponseHandler, CollisionResponseType};
+pub use collision_system::{CollisionSystem, CollisionSystemStatistics};
 pub use partition_manager::{
     CellCoord, FindPositionFlags, FindPositionOptions, PARTITION_CELL_SIZE, world_partition_manager,
     PartitionFilter, PartitionManager, PartitionStatistics, RANDOM_START_ANGLE, ValueOrThreat,
@@ -603,31 +597,6 @@ impl CollisionManager {
         if let Some(object_modules) = modules.get(&object_id) {
             for module in object_modules.iter() {
                 if module.would_like_to_collide_with(other) {
-                    return Ok(true);
-                }
-            }
-        }
-
-        Ok(false)
-    }
-
-    pub fn would_like_to_collide_with_matching<F>(
-        &self,
-        object_id: ObjectId,
-        other: &dyn GameObject,
-        matcher: F,
-    ) -> Result<bool, CollisionError>
-    where
-        F: Fn(&dyn CollideModule) -> bool,
-    {
-        let modules = self
-            .modules
-            .lock()
-            .map_err(|e| CollisionError::InvalidObject(format!("Failed to acquire lock: {}", e)))?;
-
-        if let Some(object_modules) = modules.get(&object_id) {
-            for module in object_modules.iter() {
-                if matcher(module.as_ref()) && module.would_like_to_collide_with(other) {
                     return Ok(true);
                 }
             }

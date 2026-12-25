@@ -106,25 +106,3 @@ impl QuatExtensions for Quat {
     }
 }
 
-/// Compute and cache SLERP parameters for repeated interpolation
-pub fn compute_slerp_cache(q1: Quat, q2: Quat, cache: &mut SlerpCache) {
-    const SLERP_EPSILON: f32 = 0.001;
-
-    let mut dot = q1.dot(q2);
-    cache.flip = dot < 0.0;
-    if cache.flip {
-        dot = -dot;
-    }
-
-    if dot > 1.0 - SLERP_EPSILON {
-        // Quats are very close, use linear interpolation
-        cache.linear = true;
-        cache.sin_omega = 1.0;
-        cache.omega = 0.0;
-    } else {
-        // Use spherical linear interpolation
-        cache.linear = false;
-        cache.omega = dot.acos();
-        cache.sin_omega = cache.omega.sin();
-    }
-}

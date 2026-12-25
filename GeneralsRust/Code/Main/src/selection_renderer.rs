@@ -90,9 +90,6 @@ impl Default for SelectionRenderer {
 }
 
 impl SelectionRenderer {
-    pub fn set_show_health_bars(&mut self, enabled: bool) {
-        self.show_health_bars = enabled;
-    }
 
     pub fn new() -> Self {
         Self {
@@ -703,19 +700,6 @@ impl SelectionRenderer {
             }
         }
         commands
-    }
-
-    /// Presentation-only control-group badges (no live GameLogic dual-read).
-
-    pub fn render_control_group_numbers(
-        &self,
-        unit_control: &UnitControlSystem,
-        presentation: Option<&PresentationFrame>,
-    ) -> Vec<UIRenderCommand> {
-        let Some(frame) = presentation else {
-            return Vec::new();
-        };
-        self.render_control_group_numbers_from_presentation(unit_control, frame)
     }
 
     /// Get color for control group indicator (matching C++ Generals group colors)

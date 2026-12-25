@@ -180,12 +180,6 @@ impl RayEffectConfig {
         self
     }
 
-    /// Set width
-    pub fn with_width(mut self, width: f32) -> Self {
-        self.width = width;
-        self
-    }
-
     /// Set lifetime
     pub fn with_lifetime(mut self, lifetime: Duration) -> Self {
         self.lifetime = Some(lifetime);
@@ -290,12 +284,6 @@ impl RayEffect {
     /// Get configuration
     pub fn config(&self) -> &RayEffectConfig {
         &self.config
-    }
-
-    /// Update positions (for tracking moving targets)
-    pub fn update_positions(&mut self, start: Vec3, end: Vec3) {
-        self.config.start = start;
-        self.config.end = end;
     }
 
     /// Calculate points along the beam for rendering
@@ -434,70 +422,11 @@ impl RayEffectManager {
         self.effects.clear();
     }
 
-    /// Apply LOD (Level of Detail) to effects based on distance
-    pub fn apply_lod(
-        &self,
-        camera_position: Vec3,
-        lod_config: &super::EffectsConfig,
-    ) -> Vec<(RayEffectId, EffectsLOD)> {
-        self.effects
-            .values()
-            .map(|effect| {
-                let mid_point = effect.start() + (effect.end() - effect.start()) * 0.5;
-                let distance = (mid_point - camera_position).length();
-                let lod = super::calculate_effects_lod(distance, lod_config);
-                (effect.id(), lod)
-            })
-            .collect()
-    }
 }
 
 impl Default for RayEffectManager {
     fn default() -> Self {
         Self::new()
-    }
-}
-
-/// Ray effect rendering data for GPU
-#[repr(C)]
-#[derive(Debug, Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
-pub struct RayRenderData {
-    pub start: [f32; 3],
-    pub width: f32,
-    pub end: [f32; 3],
-    pub intensity: f32,
-    pub color: [f32; 4],
-    pub glow: f32,
-    pub pulse: f32,
-    pub alpha: f32,
-    pub _padding: f32,
-}
-
-impl RayRenderData {
-    /// Create render data from ray effect
-    pub fn from_effect(effect: &RayEffect, time: f32) -> Self {
-        let color = effect.current_color();
-        let pulse = effect.pulse_intensity(time);
-
-        Self {
-            start: [
-                effect.config.start.x,
-                effect.config.start.y,
-                effect.config.start.z,
-            ],
-            width: effect.config.width,
-            end: [
-                effect.config.end.x,
-                effect.config.end.y,
-                effect.config.end.z,
-            ],
-            intensity: effect.config.intensity * pulse,
-            color,
-            glow: effect.config.glow,
-            pulse,
-            alpha: effect.alpha(),
-            _padding: 0.0,
-        }
     }
 }
 

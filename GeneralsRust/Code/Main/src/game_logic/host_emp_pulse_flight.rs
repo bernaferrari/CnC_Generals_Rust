@@ -9,7 +9,6 @@
 //! - Drop EMPPulseBomb near DeliveryDistance
 //! - Bomb falls; on ground impact triggers host EMP disable field
 
-
 /// Retail SUPERWEAPON_EMPPulse does not set PreOpenDistance → 0 residual
 /// (C++ DeliverPayloadData::m_preOpenDistance; inbound-only band expansion).
 pub const EMP_PULSE_PRE_OPEN_DISTANCE: f32 = 0.0;

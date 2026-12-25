@@ -110,15 +110,6 @@ impl SpecialPowerStore {
         self.templates_by_id.get(&id).map(|arc| arc.as_ref())
     }
 
-    /// Get a special power template by index (for tools/WorldBuilder)
-    pub fn get_special_power_template_by_index(
-        &self,
-        index: usize,
-    ) -> Option<&SpecialPowerTemplate> {
-        let id = self.template_order.get(index)?;
-        self.templates_by_id.get(id).map(|arc| arc.as_ref())
-    }
-
     /// Get the number of special powers
     pub fn get_num_special_powers(&self) -> usize {
         self.template_order.len()
@@ -197,19 +188,6 @@ pub fn get_special_power_store_mut() -> Option<
     >,
 > {
     Some(get_special_power_store_arc())
-}
-
-/// Lock the active world's special-power store for reading.
-pub fn with_special_power_store<R>(f: impl FnOnce(&SpecialPowerStore) -> R) -> Option<R> {
-    let arc = get_special_power_store_arc();
-    let guard = arc.read();
-    Some(f(&*guard))
-}
-
-pub fn with_special_power_store_mut<R>(f: impl FnOnce(&mut SpecialPowerStore) -> R) -> Option<R> {
-    let arc = get_special_power_store_arc();
-    let mut guard = arc.write();
-    Some(f(&mut *guard))
 }
 
 /// INI.cpp1330-1349 stores NULL for None or an unresolved definition in release.

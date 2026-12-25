@@ -58,7 +58,6 @@ impl TerrainVisualImpl {
             }
         }
 
-
         self.filename = source_hint
             .map(|p| p.display().to_string())
             .unwrap_or_else(|| "<runtime_heightmap>".to_string());
@@ -264,11 +263,6 @@ impl TerrainVisualImpl {
             simulation.region.1.z,
         );
         chunk_manager.refresh_dirty_chunks(heightmap);
-    }
-
-    /// Add seismic simulation
-    pub fn add_seismic_simulation(&mut self, simulation: SeismicSimulationNode) {
-        self.seismic_simulations.push(simulation);
     }
 
     /// Get terrain color at position
@@ -943,11 +937,6 @@ impl TerrainVisualImpl {
         }
     }
 
-    /// Pick N/E/S/W/T from a native Y-up view matrix.
-    pub fn skybox_face_from_view_matrix(view: &Mat4) -> usize {
-        Self::skybox_faces_from_view_matrix(view, Vec3::Y).0
-    }
-
     fn skybox_faces_from_view_matrix(view: &Mat4, up: Vec3) -> (usize, usize) {
         let inv = view.inverse();
         if !inv.is_finite() {
@@ -1037,10 +1026,6 @@ impl TerrainVisualImpl {
         [0usize, 1, 2, 3, 4]
             .into_iter()
             .find(|&idx| self.is_loaded_skybox_face(idx))
-    }
-
-    pub fn has_skybox_background_bind_group(&self) -> bool {
-        self.skybox_background_bind_group.is_some()
     }
 
     /// C++ `W3DFileSystem` + `DDSFileClass` search list (tga↔dds, Art/Textures, map dir).

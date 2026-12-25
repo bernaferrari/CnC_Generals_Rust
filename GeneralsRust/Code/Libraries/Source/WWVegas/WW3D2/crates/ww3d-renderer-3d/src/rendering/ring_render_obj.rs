@@ -77,11 +77,6 @@ impl RingFlags {
         Self(0)
     }
 
-    pub fn with_flag(mut self, flag: u32) -> Self {
-        self.0 |= flag;
-        self
-    }
-
     pub fn has_flag(&self, flag: u32) -> bool {
         (self.0 & flag) != 0
     }
@@ -549,17 +544,6 @@ impl RingRenderObj {
         self.inner_scale
     }
 
-    /// Get the default inner scale (first keyframe or current)
-    /// C++ Reference: ringobj.cpp lines 804-815 (Get_Default_Inner_Scale)
-    pub fn get_default_inner_scale(&self) -> Vec2 {
-        if self.inner_scale_channel.get_key_count() > 0 {
-            if let Some(key) = self.inner_scale_channel.get_key(0) {
-                return *key.get_value();
-            }
-        }
-        self.inner_scale
-    }
-
     /// Set the outer scale (ring outer radius)
     /// C++ Reference: ringobj.h line 176 (Set_Outer_Scale)
     pub fn set_outer_scale(&mut self, scale: Vec2) {
@@ -569,17 +553,6 @@ impl RingRenderObj {
     /// Get the outer scale
     /// C++ Reference: ringobj.h line 181 (Get_Outer_Scale)
     pub fn get_outer_scale(&self) -> Vec2 {
-        self.outer_scale
-    }
-
-    /// Get the default outer scale (first keyframe or current)
-    /// C++ Reference: ringobj.cpp lines 830-841 (Get_Default_Outer_Scale)
-    pub fn get_default_outer_scale(&self) -> Vec2 {
-        if self.outer_scale_channel.get_key_count() > 0 {
-            if let Some(key) = self.outer_scale_channel.get_key(0) {
-                return *key.get_value();
-            }
-        }
         self.outer_scale
     }
 
@@ -618,14 +591,6 @@ impl RingRenderObj {
     pub fn set_local_center_extent(&mut self, center: Vec3, extent: Vec3) {
         self.obj_space_center = center;
         self.obj_space_extent = extent;
-        self.update_cached_box();
-    }
-
-    /// Set local min/max bounds
-    /// C++ Reference: ringobj.h lines 305-310 (Set_Local_Min_Max)
-    pub fn set_local_min_max(&mut self, min: Vec3, max: Vec3) {
-        self.obj_space_center = (max + min) / 2.0;
-        self.obj_space_extent = (max - min) / 2.0;
         self.update_cached_box();
     }
 
@@ -718,12 +683,6 @@ impl RingRenderObj {
         &self.color_channel
     }
 
-    /// Set color channel
-    /// C++ Reference: ringobj.h line 220 (Set_Color_Channel)
-    pub fn set_color_channel(&mut self, channel: LERPAnimationChannel<Vec3>) {
-        self.color_channel = channel;
-    }
-
     /// Get mutable reference to alpha channel
     /// C++ Reference: ringobj.h line 211 (Get_Alpha_Channel)
     pub fn get_alpha_channel_mut(&mut self) -> &mut LERPAnimationChannel<f32> {
@@ -734,48 +693,6 @@ impl RingRenderObj {
     /// C++ Reference: ringobj.h line 212 (Peek_Alpha_Channel)
     pub fn get_alpha_channel(&self) -> &LERPAnimationChannel<f32> {
         &self.alpha_channel
-    }
-
-    /// Set alpha channel
-    /// C++ Reference: ringobj.h line 221 (Set_Alpha_Channel)
-    pub fn set_alpha_channel(&mut self, channel: LERPAnimationChannel<f32>) {
-        self.alpha_channel = channel;
-    }
-
-    /// Get mutable reference to inner scale channel
-    /// C++ Reference: ringobj.h line 214 (Get_Inner_Scale_Channel)
-    pub fn get_inner_scale_channel_mut(&mut self) -> &mut LERPAnimationChannel<Vec2> {
-        &mut self.inner_scale_channel
-    }
-
-    /// Get reference to inner scale channel
-    /// C++ Reference: ringobj.h line 215 (Peek_Inner_Scale_Channel)
-    pub fn get_inner_scale_channel(&self) -> &LERPAnimationChannel<Vec2> {
-        &self.inner_scale_channel
-    }
-
-    /// Set inner scale channel
-    /// C++ Reference: ringobj.h line 222 (Set_Inner_Scale_Channel)
-    pub fn set_inner_scale_channel(&mut self, channel: LERPAnimationChannel<Vec2>) {
-        self.inner_scale_channel = channel;
-    }
-
-    /// Get mutable reference to outer scale channel
-    /// C++ Reference: ringobj.h line 217 (Get_Outer_Scale_Channel)
-    pub fn get_outer_scale_channel_mut(&mut self) -> &mut LERPAnimationChannel<Vec2> {
-        &mut self.outer_scale_channel
-    }
-
-    /// Get reference to outer scale channel
-    /// C++ Reference: ringobj.h line 218 (Peek_Outer_Scale_Channel)
-    pub fn get_outer_scale_channel(&self) -> &LERPAnimationChannel<Vec2> {
-        &self.outer_scale_channel
-    }
-
-    /// Set outer scale channel
-    /// C++ Reference: ringobj.h line 223 (Set_Outer_Scale_Channel)
-    pub fn set_outer_scale_channel(&mut self, channel: LERPAnimationChannel<Vec2>) {
-        self.outer_scale_channel = channel;
     }
 
     // === Transform ===
@@ -805,12 +722,6 @@ impl RingRenderObj {
     }
 
     // === Bounding Volumes ===
-
-    /// Get the world-space bounding box
-    /// C++ Reference: ringobj.h lines 312-317 (Get_Box)
-    pub fn get_box(&self) -> &AABoxClass {
-        &self.cached_box
-    }
 
     /// Get object-space bounding sphere
     /// C++ Reference: ringobj.cpp lines 938-942 (Get_Obj_Space_Bounding_Sphere)
@@ -857,12 +768,6 @@ impl RingRenderObj {
         RING_NUM_LOD + 1
     }
 
-    /// Set LOD bias multiplier
-    /// C++ Reference: ringobj.h line 142 (Set_LOD_Bias)
-    pub fn set_lod_bias(&mut self, bias: f32) {
-        self.lod_bias = bias.max(0.0);
-    }
-
     /// Increment LOD (lower detail)
     /// C++ Reference: ringobj.cpp lines 975-978 (Increment_LOD)
     pub fn increment_lod(&mut self) {
@@ -889,12 +794,6 @@ impl RingRenderObj {
     /// C++ Reference: ringobj.cpp lines 990-993 (Get_Value)
     pub fn get_value(&self) -> f32 {
         self.value.get(self.current_lod).copied().unwrap_or(0.0)
-    }
-
-    /// Get LOD value after incrementing
-    /// C++ Reference: ringobj.cpp lines 995-998 (Get_Post_Increment_Value)
-    pub fn get_post_increment_value(&self) -> f32 {
-        self.value.get(self.current_lod + 1).copied().unwrap_or(0.0)
     }
 
     /// Calculate LOD value array for a given screen area

@@ -131,12 +131,6 @@ impl CheckBox {
         self
     }
 
-    /// Set tooltip
-    pub fn with_tooltip(mut self, tooltip: impl Into<String>) -> Self {
-        self.tooltip = Some(tooltip.into());
-        self
-    }
-
     /// Set style
     pub fn with_style(mut self, style: CheckBoxStyle) -> Self {
         self.config.style = style;

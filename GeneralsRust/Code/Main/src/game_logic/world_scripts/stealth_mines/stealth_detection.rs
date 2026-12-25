@@ -240,7 +240,6 @@ impl GameLogic {
             return Ok(());
         }
 
-
         // Collect active detectors (alive, not under construction) that are due
         // for a StealthDetectorUpdate DetectionRate scan.
         use generals_sim::stealth_detector::{detector_can_scan_while_contained, detection_hold_frames};
@@ -463,7 +462,6 @@ impl GameLogic {
                 }
             }
         }
-
 
         // C++ PartitionFilterStealthedOrStealthGarrisoned + occupant
         // markAsDetected(updateRate+2) (StealthDetectorUpdate.cpp:105-117, :311-333).

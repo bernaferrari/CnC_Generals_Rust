@@ -118,8 +118,6 @@ fn create_registered_game_client() -> Option<SubsystemResult<Box<dyn GameClientI
 // use the same factory/registration pattern as the game-client bridge.
 // ---------------------------------------------------------------------------
 
-type CommandListInitFn = dyn Fn() + Send + Sync + 'static;
-
 /// Register a closure that initialises the global CommandList.
 ///
 /// Call this *before* `GameEngine::init()`.  The closure typically touches
@@ -146,19 +144,6 @@ pub fn init_command_list() {
     } else {
         debug!("No CommandList init callback registered — skipping explicit init");
     }
-}
-
-// C++ GameEngine::reset creates Menus/BlankWindow.wnd, unhides it, then
-// resetAll(), then destroys the layout. Client registers the overlay.
-type BlankWindowFn = dyn Fn() + Send + Sync + 'static;
-pub fn register_blank_window_overlay(
-    show: impl Fn() + Send + Sync + 'static,
-    hide: impl Fn() + Send + Sync + 'static,
-) {
-    let services = crate::common::common_services::common_services();
-    let mut callbacks = services.system.client_callbacks.lock();
-    callbacks.show_blank_window = Some(Arc::new(show));
-    callbacks.hide_blank_window = Some(Arc::new(hide));
 }
 
 fn show_blank_window_overlay() {
@@ -811,13 +796,6 @@ impl GameEngine {
         self.is_active
     }
 
-    pub fn set_is_active(&mut self, is_active: bool) {
-        self.is_active = is_active;
-        if let Some(client) = &mut self.game_client {
-            client.set_active(is_active);
-        }
-    }
-
     pub fn set_frames_per_second_limit(&mut self, fps: u32) {
         self.config.max_fps = fps;
         info!("Frame rate limit set to: {} FPS", fps);
@@ -870,10 +848,6 @@ impl GameEngine {
             DynamicGameLODLevel::VeryHigh
         };
         manager.set_dynamic_lod_level(level);
-    }
-
-    pub fn get_performance_metrics(&self) -> &PerformanceMetrics {
-        &self.performance_metrics
     }
 
     // Game state management

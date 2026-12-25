@@ -58,8 +58,6 @@ pub const PLAYERMASK_NONE: PlayerMaskType = 0x0;
 
 /// Global general types
 pub const MAX_GLOBAL_GENERAL_TYPES: usize = 9; // number of playable General Types, not including the boss
-pub const GLOBAL_GENERAL_BEGIN: usize = 5; // The start of the playable global generals playertemplates
-pub const GLOBAL_GENERAL_END: usize = GLOBAL_GENERAL_BEGIN + MAX_GLOBAL_GENERAL_TYPES - 1; // The end of the playable global generals
 
 /// Game difficulty levels
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -375,11 +373,6 @@ pub fn normalize_angle(mut angle: f32) -> f32 {
 /// Return the difference between two angles, normalized
 pub fn std_angle_diff(a1: f32, a2: f32) -> f32 {
     normalize_angle(a1 - a2)
-}
-
-/// Check if a pointer appears bogus (ported from C++ macro)
-pub fn is_bogus_ptr<T>(ptr: *const T) -> bool {
-    (ptr as usize & 1) != 0
 }
 
 #[cfg(test)]

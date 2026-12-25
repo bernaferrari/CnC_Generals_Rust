@@ -143,16 +143,6 @@ impl SkeletonState {
             .collect()
     }
 
-    /// Get skinning matrices as flat f32 array for GPU
-    pub fn get_skinning_matrices_flat(&self) -> Vec<f32> {
-        let matrices = self.get_skinning_matrices();
-        let mut flat = Vec::with_capacity(matrices.len() * 16);
-        for matrix in matrices {
-            flat.extend_from_slice(&matrix.to_cols_array());
-        }
-        flat
-    }
-
     /// Get number of bones
     pub fn bone_count(&self) -> usize {
         self.htree.num_pivots()
@@ -400,11 +390,6 @@ impl AnimatedModel {
     /// Get skinning matrices for rendering
     pub fn get_skinning_matrices(&self) -> Vec<Mat4> {
         self.skeleton.get_skinning_matrices()
-    }
-
-    /// Get skinning matrices as flat array for GPU
-    pub fn get_skinning_matrices_flat(&self) -> Vec<f32> {
-        self.skeleton.get_skinning_matrices_flat()
     }
 
     /// Set animation mode

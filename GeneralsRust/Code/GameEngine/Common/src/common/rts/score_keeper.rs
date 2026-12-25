@@ -539,40 +539,6 @@ impl ScoreKeeper {
     // the necessary information internally, matching the C++ API.
     // =========================================================
 
-    /// Add an object that was destroyed by this player.
-    /// Convenience method that extracts information from the object.
-    /// Matches C++ ScoreKeeper::addObjectDestroyed(const Object* o)
-    ///
-    /// # Arguments
-    /// * `object` - The object that was destroyed
-    pub fn add_object_destroyed_obj(&mut self, object: &dyn ScoreableObject) {
-        let template_name = object.get_score_template_name();
-        let kind_of_mask = object.get_score_kindof_mask();
-        let owner_player_index = object.get_score_controlling_player_index().unwrap_or(0) as usize;
-        let under_construction = object.is_score_under_construction();
-
-        self.add_object_destroyed(
-            template_name,
-            &kind_of_mask,
-            owner_player_index,
-            under_construction,
-        );
-    }
-
-    /// Add an object that was lost by this player.
-    /// Convenience method that extracts information from the object.
-    /// Matches C++ ScoreKeeper::addObjectLost(const Object* o)
-    ///
-    /// # Arguments
-    /// * `object` - The object that was lost
-    pub fn add_object_lost_obj(&mut self, object: &dyn ScoreableObject) {
-        let template_name = object.get_score_template_name();
-        let kind_of_mask = object.get_score_kindof_mask();
-        let under_construction = object.is_score_under_construction();
-
-        self.add_object_lost(template_name, &kind_of_mask, under_construction);
-    }
-
     /// Add an object that was built by this player.
     /// Convenience method that extracts information from the object.
     /// Matches C++ ScoreKeeper::addObjectBuilt(const Object* o)
@@ -598,19 +564,6 @@ impl ScoreKeeper {
         let kind_of_mask = object.get_score_kindof_mask();
 
         self.add_object_captured(template_name, &kind_of_mask);
-    }
-
-    /// Remove an object from the built count (for cancelled/destroyed during construction).
-    /// Convenience method that extracts information from the object.
-    /// Matches C++ ScoreKeeper::removeObjectBuilt(const Object* o)
-    ///
-    /// # Arguments
-    /// * `object` - The object to remove from built count
-    pub fn remove_object_built_obj(&mut self, object: &dyn ScoreableObject) {
-        let template_name = object.get_score_template_name();
-        let kind_of_mask = object.get_score_kindof_mask();
-
-        self.remove_object_built(template_name, &kind_of_mask);
     }
 
     /// Add money to earned total
@@ -788,13 +741,6 @@ impl ScoreKeeper {
             .unwrap_or(0)
     }
 
-    pub fn own_buildings_destroyed(&self) -> i32 {
-        self.total_buildings_destroyed
-            .get(self.player_index as usize)
-            .copied()
-            .unwrap_or(0)
-    }
-
     /// Import the four counts available in an older native Player snapshot.
     /// That schema has no template/victim history; never invent such records.
     pub fn with_legacy_counts(
@@ -855,12 +801,6 @@ impl ScoreKeeper {
     /// Returns detailed map of what objects this player lost
     pub fn get_objects_lost_map(&self) -> &HashMap<String, i32> {
         &self.objects_lost
-    }
-
-    /// Get objects captured map
-    /// Returns detailed map of what buildings this player captured
-    pub fn get_objects_captured_map(&self) -> &HashMap<String, i32> {
-        &self.objects_captured
     }
 
     /// Get objects built map

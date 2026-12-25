@@ -637,7 +637,6 @@ fn attitude_is_isolated_across_publication_restore_and_peer_reset() {
     assert_eq!(actor(&foreign, peer_id).ai_attitude, -2);
 }
 
-
 fn admit_mood_rate_actor(world: &mut GameLogic, name: &str, ai_body: &str) -> ObjectId {
     world.add_player(crate::game_logic::Player::new(0, Team::USA, "AI owner", true));
     let ini = format!(

@@ -71,11 +71,6 @@ pub fn cells_touched_for_footprint_at_origin(
     }
 }
 
-/// Default when no geometry has been cached yet: C++ `doSmallFill` at half-cell.
-pub fn cells_touched_default(x: f32, z: f32) -> Vec<(i32, i32)> {
-    do_small_fill(x, z, PARTITION_CELL_SIZE_RESIDUAL * 0.5)
-}
-
 pub fn do_small_fill(center_x: f32, center_z: f32, radius: f32) -> Vec<(i32, i32)> {
     do_small_fill_at_origin([0.0, 0.0], center_x, center_z, radius)
 }

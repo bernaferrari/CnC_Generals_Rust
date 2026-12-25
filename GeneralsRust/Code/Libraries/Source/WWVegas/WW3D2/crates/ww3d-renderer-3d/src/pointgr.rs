@@ -73,67 +73,6 @@ impl PointGroupClass {
         self.mesh_dirty = true;
     }
 
-    pub fn set_point_mode(&mut self, mode: PointMode) {
-        if self.point_mode != mode {
-            self.point_mode = mode;
-            self.mesh_dirty = true;
-        }
-    }
-
-    pub fn set_point_size(&mut self, size: f32) {
-        if (self.default_point_size - size).abs() > f32::EPSILON {
-            self.default_point_size = size.max(0.0);
-            self.mesh_dirty = true;
-        }
-    }
-
-    pub fn set_point_color(&mut self, color: Vec3) {
-        if self.default_point_color != color {
-            self.default_point_color = color;
-            self.mesh_dirty = true;
-        }
-    }
-
-    pub fn set_point_alpha(&mut self, alpha: f32) {
-        if (self.default_point_alpha - alpha).abs() > f32::EPSILON {
-            self.default_point_alpha = alpha.clamp(0.0, 1.0);
-            self.mesh_dirty = true;
-        }
-    }
-
-    pub fn set_point_orientation(&mut self, orientation: u8) {
-        if self.default_point_orientation != orientation {
-            self.default_point_orientation = orientation;
-            self.mesh_dirty = true;
-        }
-    }
-
-    pub fn set_point_frame(&mut self, frame: u8) {
-        if self.default_point_frame != frame {
-            self.default_point_frame = frame;
-            self.mesh_dirty = true;
-        }
-    }
-
-    /// Set core arrays; any slice may be empty to indicate "use defaults".
-    pub fn set_arrays(
-        &mut self,
-        positions: Vec<Vec3>,
-        diffuse: Option<Vec<Vec4>>,
-        active: Option<Vec<bool>>,
-        sizes: Option<Vec<f32>>,
-        orientations: Option<Vec<u8>>,
-        frames: Option<Vec<u8>>,
-    ) {
-        self.positions = positions;
-        self.diffuse_overrides = diffuse.unwrap_or_default();
-        self.active_points = active.unwrap_or_default();
-        self.size_overrides = sizes.unwrap_or_default();
-        self.orientation_overrides = orientations.unwrap_or_default();
-        self.frame_overrides = frames.unwrap_or_default();
-        self.mesh_dirty = true;
-    }
-
     pub fn clear(&mut self) {
         self.positions.clear();
         self.diffuse_overrides.clear();
@@ -375,36 +314,6 @@ fn rotate_offset(offset: Vec2, rotation: Mat2, scale: f32) -> Vec3 {
 fn frame_to_uv(_frame: u8, uv: Vec2) -> W3dTexCoordStruct {
     // Legacy implementation supported texture atlases – for now treat frames as direct UVs.
     W3dTexCoordStruct { u: uv.x, v: uv.y }
-}
-
-/// Simple sphere object retained for compatibility with existing effect code paths.
-#[derive(Debug, Clone)]
-pub struct SphereObjClass {
-    pub center: Vec3,
-    pub radius: f32,
-    pub color: Vec4,
-}
-
-impl SphereObjClass {
-    pub fn new(center: Vec3, radius: f32) -> Self {
-        Self {
-            center,
-            radius,
-            color: Vec4::new(1.0, 1.0, 1.0, 1.0),
-        }
-    }
-
-    pub fn set_color(&mut self, color: Vec4) {
-        self.color = color;
-    }
-
-    pub fn render(&self, _rinfo: &RenderInfoClass) -> RendererResult<()> {
-        // Note: GPU sphere rendering implementation is in the WGPU renderer backend.
-        // SphereClass renders as a point sprite or billboard quad with sphere impostor.
-        // C++ equivalent: SphereClass::Render uses DX8 point sprites (pointgr.cpp)
-        // WGPU implementation: Geometry shader emulation via vertex expansion
-        Ok(())
-    }
 }
 
 /// Compatibility alias for callers expecting the legacy enum name.

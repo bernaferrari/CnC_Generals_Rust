@@ -842,18 +842,15 @@ fn ini_in_game_ui_cell() -> crate::common::owned_lock::ProjectedRwLock<
     crate::common::common_services::common_services().ini.in_game_ui_handle()
 }
 
-
 pub fn init_in_game_ui_settings() {
     let _ = ini_in_game_ui_cell();
 }
-
 
 pub fn get_in_game_ui_settings()
 -> Option<ProjectedReadGuard<crate::common::ini_stores::UiIniDefs, InGameUISettings>> {
     let cell = ini_in_game_ui_cell();
     Some(cell.read_arc())
 }
-
 
 pub fn get_in_game_ui_settings_mut()
 -> Option<ProjectedWriteGuard<crate::common::ini_stores::UiIniDefs, InGameUISettings>> {
