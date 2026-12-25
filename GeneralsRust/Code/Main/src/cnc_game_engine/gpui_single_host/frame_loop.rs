@@ -1,6 +1,18 @@
 //! Per-frame host orchestration, menu event draining, and restore gating.
 use super::*;
 
+// A menu transition or a failed update can cancel a draw after acquisition.
+// Normal begin_render takes the reservation and leaves nothing to release.
+#[cfg(target_os = "macos")]
+struct ReservedDrawable(ww3d_engine::SharedEngine);
+
+#[cfg(target_os = "macos")]
+impl Drop for ReservedDrawable {
+    fn drop(&mut self) {
+        self.0.lock().release_window_drawable();
+    }
+}
+
 impl GeneralsGpuiHostView {
     fn drain_and_apply_menu_events(&mut self, cx: &mut Context<Self>) -> Result<(), String> {
         let mut pending_actions: Vec<(MenuAction, Vec<crate::gpui_menu::MenuTextEdit>)> =
@@ -278,6 +290,9 @@ impl GeneralsGpuiHostView {
         if let Some(position) = self.pending_pan.take() {
             self.forward_motion(position);
         }
+        #[cfg(target_os = "macos")]
+        let _reservation;
+        let drawable_wait;
         let mut update_ms = 0.;
         let projection = if let Some(engine) = self.engine.as_mut() {
             engine.with_build_plans(|plans, engine| plans.run_schedule(engine));
@@ -425,6 +440,24 @@ impl GeneralsGpuiHostView {
             }
             let mut before_logic =
                 |_: &mut CnCGameEngine, _: &super::super::FrameTiming| -> Result<(), String> { Ok(()) };
+            // A surface can take an entire simulation tick to become writable.
+            // Leave the live world on the worker during that wait. Polling it
+            // first strands the world on this thread and repeats the endpoint.
+            #[cfg(target_os = "macos")]
+            {
+                let before = Instant::now();
+                _reservation = (engine.sim_worker_owns_scene
+                    && engine.render_limit.draw_due(started)
+                    && engine.should_present_w3d_frame())
+                    .then(|| {
+                        engine.ww3d.lock().reserve_window_drawable();
+                        ReservedDrawable(engine.ww3d.clone())
+                    });
+                drawable_wait = if _reservation.is_some() { before.elapsed() }
+                    else { std::time::Duration::ZERO };
+            }
+            #[cfg(not(target_os = "macos"))]
+            { drawable_wait = std::time::Duration::ZERO; }
             if (engine.begin_window_frame(started, true) || engine.sim_worker_owns_scene)
                 && let Err(err) = engine.drive_frame_update(&mut self.last_frame_start, &mut before_logic)
             {
@@ -440,7 +473,7 @@ impl GeneralsGpuiHostView {
                 return true;
             }
             if let Some(bridge) = self.runtime_bridge.as_mut() {
-                let elapsed = started.elapsed();
+                let elapsed = started.elapsed().saturating_sub(drawable_wait);
                 update_ms = elapsed.as_secs_f32() * 1000.;
                 bridge.note_update_cpu(elapsed);
             }
@@ -578,6 +611,8 @@ impl GeneralsGpuiHostView {
                     }
                 } else {
                     presented = true;
+                    #[cfg(target_os = "macos")]
+                    engine.render_pipeline.include_drawable_wait(drawable_wait);
                     self.inspector.observe(engine);
                     let present_ms = engine.render_pipeline.debug_last_present_ms();
                     if present_ms.is_finite() && present_ms > 0.0 {
@@ -592,7 +627,7 @@ impl GeneralsGpuiHostView {
                     }
                 }
             }
-            let render_elapsed_ms = render_start.map(|s| s.elapsed().as_secs_f32() * 1000.);
+            let render_elapsed_ms = render_start.map(|s| (s.elapsed() + drawable_wait).as_secs_f32() * 1000.);
             if let (Some(bridge), Some(render_ms)) = (self.runtime_bridge.as_mut(), render_elapsed_ms) {
                 if presented && let Some(output) = engine.render_pipeline.last_window_frame_output() {
                     bridge.note_windowed_gpu_frame(output);

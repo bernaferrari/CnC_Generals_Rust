@@ -74,6 +74,7 @@ type ShadowPose = [[f32; 4]; 4];
 
 #[derive(Default)]
 struct ShadowPoses {
+    previous: Vec<ShadowPose>,
     rows: Vec<ShadowPose>,
     buffer: Option<Buffer>,
     binding: Option<BindGroup>,
@@ -81,6 +82,7 @@ struct ShadowPoses {
 
 impl ShadowPoses {
     fn begin(&mut self) {
+        std::mem::swap(&mut self.previous, &mut self.rows);
         self.rows.clear();
         self.rows.push([[0.; 4]; 4]);
     }
@@ -115,16 +117,13 @@ impl ShadowPoses {
             .max_buffer_size
             .min(u64::from(limits.max_storage_buffer_binding_size));
         if size > limit {
+            self.rows.clear();
             return None;
         }
         let grow = self.buffer.as_ref().is_none_or(|b| b.size() < size);
-        ProjectedShadowGpu::upload_buffer(
-            device,
-            queue,
-            &mut self.buffer,
-            wgpu::BufferUsages::STORAGE,
-            bytes,
-            limit,
+        let written = upload_geometry(
+            device, queue, &mut self.buffer, wgpu::BufferUsages::STORAGE,
+            cast_slice(&self.previous), bytes, limit,
         );
         if grow {
             self.binding = Some(device.create_bind_group(&wgpu::BindGroupDescriptor {
@@ -136,7 +135,7 @@ impl ShadowPoses {
                 }],
             }));
         }
-        Some(bytes.len())
+        Some(written)
     }
 }
 
@@ -595,27 +594,7 @@ impl ProjectedShadowGpu {
         })
     }
 
-    fn upload_buffer(
-        device: &wgpu::Device,
-        queue: &wgpu::Queue,
-        buffer: &mut Option<Buffer>,
-        usage: wgpu::BufferUsages,
-        bytes: &[u8],
-        limit: u64,
-    ) {
-        let size = bytes.len() as u64;
-        if buffer.as_ref().is_none_or(|buffer| buffer.size() < size) {
-            *buffer = Some(device.create_buffer(&wgpu::BufferDescriptor {
-                label: Some("Projected shadow geometry"),
-                size: size.next_power_of_two().min(limit),
-                usage: usage | wgpu::BufferUsages::COPY_DST,
-                mapped_at_creation: false,
-            }));
-        }
-        if let Some(buffer) = buffer.as_ref() {
-            queue.write_buffer(buffer, 0, bytes);
-        }
-    }
+
 }
 
 impl TerrainVisualImpl {
@@ -841,6 +820,10 @@ impl TerrainVisualImpl {
             surfaces: &self.source_surfaces,
         };
         for shadow in &gpu.inputs {
+            // Retained snapshots may hide a caster before the next full
+            // collection. Keep its descriptor for reappearance, but do not
+            // reveal movement or bridge its footprint trail through fog.
+            if shadow.opacity <= 0. { continue; }
             let before = gpu.indices.len() as u32;
             let start = gpu.vertices.len();
             let mut projection = shadow.projection();
@@ -925,36 +908,35 @@ impl TerrainVisualImpl {
         }
         gpu.mesh_cache.finish();
         if gpu.indices.is_empty() {
+            gpu.poses.rows.clear();
             return 0;
         }
         let limit = device.limits().max_buffer_size;
         let Some(pose_bytes) = gpu.poses.upload(device, queue, &gpu.pose_layout) else {
             gpu.batches.clear();
+            gpu.mesh_cache.invalidate();
+            gpu.vertices.clear();
+            gpu.indices.clear();
             return 0;
         };
         let vertices = cast_slice(&gpu.vertices);
         let indices = cast_slice(&gpu.indices);
         if vertices.len() as u64 > limit || indices.len() as u64 > limit {
             gpu.batches.clear();
+            gpu.mesh_cache.invalidate();
+            gpu.vertices.clear();
+            gpu.indices.clear();
             return 0;
         }
-        ProjectedShadowGpu::upload_buffer(
-            device,
-            queue,
-            &mut gpu.vertex_buffer,
-            wgpu::BufferUsages::VERTEX,
-            vertices,
-            limit,
+        let vertices_written = upload_geometry(
+            device, queue, &mut gpu.vertex_buffer, wgpu::BufferUsages::VERTEX,
+            cast_slice(&gpu.mesh_cache.previous_vertices), vertices, limit,
         );
-        ProjectedShadowGpu::upload_buffer(
-            device,
-            queue,
-            &mut gpu.index_buffer,
-            wgpu::BufferUsages::INDEX,
-            indices,
-            limit,
+        let indices_written = upload_geometry(
+            device, queue, &mut gpu.index_buffer, wgpu::BufferUsages::INDEX,
+            cast_slice(&gpu.mesh_cache.previous_indices), indices, limit,
         );
-        pose_bytes + vertices.len() + indices.len()
+        pose_bytes + vertices_written + indices_written
     }
 
     fn update_projected_tree_decal_mesh(&mut self) -> usize {
@@ -978,6 +960,7 @@ impl TerrainVisualImpl {
         tree.mesh_cache.begin(&mut tree.vertices, &mut tree.indices);
         if tree.casters.is_empty() {
             tree.mesh_cache.invalidate();
+            tree.poses.rows.clear();
             return 0;
         }
         let ground = TerrainReceiverHeight { map, classes: &self.source_tile_classes, surfaces: &self.source_surfaces };
@@ -1013,26 +996,33 @@ impl TerrainVisualImpl {
         }
         tree.mesh_cache.finish();
         if tree.indices.is_empty() {
+            tree.poses.rows.clear();
             return 0;
         }
         let limit = device.limits().max_buffer_size;
         let Some(pose_bytes) = tree.poses.upload(device, queue, &gpu.pose_layout) else {
             tree.indices.clear();
+            tree.mesh_cache.invalidate();
+            tree.vertices.clear();
             return 0;
         };
         let vertices = cast_slice(&tree.vertices);
         let indices = cast_slice(&tree.indices);
         if vertices.len() as u64 > limit || indices.len() as u64 > limit {
             tree.indices.clear();
+            tree.mesh_cache.invalidate();
+            tree.vertices.clear();
             return 0;
         }
-        ProjectedShadowGpu::upload_buffer(
-            device, queue, &mut tree.vertex_buffer, wgpu::BufferUsages::VERTEX, vertices, limit,
+        let vertices_written = upload_geometry(
+            device, queue, &mut tree.vertex_buffer, wgpu::BufferUsages::VERTEX,
+            cast_slice(&tree.mesh_cache.previous_vertices), vertices, limit,
         );
-        ProjectedShadowGpu::upload_buffer(
-            device, queue, &mut tree.index_buffer, wgpu::BufferUsages::INDEX, indices, limit,
+        let indices_written = upload_geometry(
+            device, queue, &mut tree.index_buffer, wgpu::BufferUsages::INDEX,
+            cast_slice(&tree.mesh_cache.previous_indices), indices, limit,
         );
-        pose_bytes + vertices.len() + indices.len()
+        pose_bytes + vertices_written + indices_written
     }
 
     fn has_projected_tree_decals(&self) -> bool {

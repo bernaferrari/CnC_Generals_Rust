@@ -227,7 +227,16 @@ impl RenderLimit {
                 let age = |start| sampled_at.saturating_duration_since(start).as_secs_f32()
                     / tick.as_secs_f32();
                 match previous {
+                    // Keep the instant we first exhausted the segment. Repeated
+                    // draws while waiting must not turn a long stall into a
+                    // series of apparently on-time handoffs.
+                    Some((last, 1., _)) if last == frame => return Some(1.),
                     Some((last, blend, at)) if last == frame => (blend + age(at)).min(1.),
+                    // The previous endpoint and the next origin are identical.
+                    // Spend one display interval on the new segment even when
+                    // the worker finished at the exact instant of this draw.
+                    Some((last, 1., at)) if last.checked_add(1) == Some(frame)
+                        && age(at) < 1.5 => age(at).min(0.5),
                     Some((last, blend, at)) if last.checked_add(1) == Some(frame)
                         && age(at) <= 1.5 && blend < 1. =>
                         (blend + age(at) - 1.).clamp(0., 1.),
@@ -245,14 +254,16 @@ impl RenderLimit {
         self.draw_delta
     }
 
+    pub(super) fn draw_due(&self, now: Instant) -> bool {
+        self.next.is_none_or(|deadline| now + Duration::from_micros(20) >= deadline)
+    }
+
     pub(super) fn due(&mut self, now: Instant) -> bool {
+        if !self.draw_due(now) { return false; }
         let period = self.period();
         let mut sample = now;
         if let Some(period) = period {
             let deadline = self.next.unwrap_or(now);
-            if now + Duration::from_micros(20) < deadline {
-                return false;
-            }
             // A late wake followed by an on-time wake should still sample
             // two evenly spaced poses. After a missed frame advance() rebases
             // the schedule to now. Input and elapsed clocks keep real time.
@@ -475,6 +486,23 @@ mod tests {
         assert!(limit.begin(now, Some((8, tick))));
         assert!(limit.due(now));
         assert_eq!(limit.published_alpha(18, Some(now), now), Some(0.));
+    }
+
+    #[test]
+    fn late_publication_does_not_repeat_an_already_displayed_endpoint() {
+        let mut limit = RenderLimit::load(Path::new("."));
+        limit.rate = 120;
+        let start = Instant::now();
+        let tick = Duration::from_secs_f64(1. / 30.);
+        for n in 0..=5 {
+            let now = start + tick * n / 4;
+            limit.begin(now, Some((7, tick)));
+            assert!(limit.due(now));
+            let (id, done) = if n < 5 { (1, start) } else { (2, now) };
+            let phase = limit.published_alpha(id, Some(done), now).unwrap();
+            if n == 4 { assert_eq!(phase, 1.); }
+            if n == 5 { assert!((phase - 0.25).abs() < 0.001, "stalled at {phase}"); }
+        }
     }
 
     #[test]

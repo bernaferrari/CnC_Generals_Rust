@@ -217,8 +217,10 @@ pub struct TerrainVisualImpl {
     fog_end: f32,
     /// Accumulated time for simple day/night effects
     time: f32,
-    /// Last logic frame that advanced `time` (C++ syncTime freeze rule).
-    last_animation_frame: Option<u32>,
+    /// Interpolated tick supplied for the next native draw.
+    display_tick: Option<f64>,
+    /// Last displayed tick and elapsed unpaused ticks. Keep subframes precise.
+    animation_clock: Option<(f64, f64)>,
     /// Last logic frame the water update ran for (one client frame each).
     last_water_frame: Option<u32>,
 
@@ -556,6 +558,7 @@ impl LightRun {
 }
 
 struct GpuChunkMesh {
+    indices: Vec<u32>,
     meadow: Option<MeadowPatches>,
     vertex_buffer: Buffer,
     index_buffer: Buffer,

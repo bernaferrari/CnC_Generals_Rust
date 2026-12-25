@@ -107,7 +107,15 @@ pub(super) fn crowd_battle_digest_from_engine(engine: &CnCGameEngine) -> CrowdDi
             object.is_alive(),
         ));
     }
-    compute_crowd_digest(logic_frame, rng_words, &mut units)
+    let digest = compute_crowd_digest(logic_frame, rng_words, &mut units);
+    // Opt-in checkpoint detail for locating the first divergent object
+    // across frame rates. No formatting or additional sorting in play.
+    if log::log_enabled!(target: "crowd_state", log::Level::Trace) {
+        for unit in &units {
+            log::trace!(target: "crowd_state", "tick={logic_frame} {unit:?}");
+        }
+    }
+    digest
 }
 
 fn crowd_probe_next_checkpoint(frame: u32) -> u32 {

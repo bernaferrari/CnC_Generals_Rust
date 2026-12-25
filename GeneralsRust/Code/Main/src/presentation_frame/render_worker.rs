@@ -63,7 +63,13 @@ impl WorldStep {
         let shell = logic.isInShellGame();
         let shroud = logic.world_services.shroud().lock().ok();
         let visibility = ObjectShroudFrame::new(shroud.as_deref(), base.local_player_id).keeping_fallen(logic.motion_rules.enhanced());
-        for (&id, obj) in logic.host_objects().awake() {
+        // An intermediate frame is relative to the original collection.
+        // Keep the last stopped pose even if its first delivery was skipped.
+        // Woken rows already appear in awake(), exactly once.
+        let stopped = logic.worker_pose_changes.iter().flat_map(|c| &c.settled)
+            .filter(|id| logic.host_objects().is_resting(id))
+            .filter_map(|id| logic.host_object(*id).map(|obj| (id, obj)));
+        for (&id, obj) in logic.host_objects().awake().chain(stopped) {
             let Some(row) = base.objects.by_id(id) else { continue };
             if row.drawable_hidden || row.contained_by.is_some() { continue; }
             // A tank at a sight boundary may be PartialClear for many ticks.
@@ -98,8 +104,8 @@ impl WorldStep {
         drop(shroud);
         // A retired object is absent from awake(), so its old drawable
         // otherwise pops back at its collection position during a burst.
-        if let Some(retired) = &logic.retired_since_collection {
-            effects.hidden.extend(retired.iter().copied().map(InterpKey::Object));
+        if let Some(changes) = &logic.worker_pose_changes {
+            effects.hidden.extend(changes.retired.iter().copied().map(InterpKey::Object));
         }
         let flights = logic.combat_system().get_projectiles();
         for old in &base.projectiles {
@@ -484,7 +490,29 @@ mod tests {
         assert_eq!(captured.frame, base.frame.0 + 1);
         assert!(WorldStep::capture(&peer, &base, Vec::new()).changes.is_empty());
         assert_eq!(base.objects[0].position, Vec3::ZERO);
-        logic.retired_since_collection = Some(Vec::new());
+        // Beyond the spawn ticks the AI no longer snaps units to cell centers.
+        logic.frame = 10;
+        logic.worker_pose_changes = Some(Default::default());
+        let actor = logic.host_object_mut(id).unwrap();
+        actor.pathfind_layer = generals_sim::pathfinding::PathfindLayerEnum::Ground as u8;
+        crate::fixture_content::arm_with_stats(actor, crate::game_logic::Weapon {
+            range: 120., can_target_ground: true, damage: 5., ..Default::default()
+        });
+        logic.apply_pending_idle_mood_reset(id);
+        logic.settle_ground_units();
+        assert!(logic.host_objects().is_resting(&id));
+        assert!(!logic.can_reuse_resting_draw(&id));
+        // A skipped step must never snap a stopped actor back to the base.
+        for x in [3., 3., 5.] {
+            if x == 5. {
+                logic.set_fixture_object_position(id, Vec3::X * x);
+            }
+            logic.frame += 1;
+            let step = WorldStep::capture(&logic, &base, Vec::new());
+            let mut poses = step.changes.iter().filter(|(k, _)| *k == InterpKey::Object(id));
+            assert_eq!(poses.next().unwrap().1.w_axis.x, x);
+            assert!(poses.next().is_none(), "a woken actor must only be drawn once");
+        }
         logic.destroy_all_objects_immediate_with_effects_checked(&mut Default::default()).unwrap();
         for _ in 0..2 {
             logic.frame += 1;

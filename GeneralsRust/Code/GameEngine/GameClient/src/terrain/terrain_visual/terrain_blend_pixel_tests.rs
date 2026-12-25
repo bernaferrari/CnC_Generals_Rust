@@ -929,6 +929,19 @@ fn footprints_outlive_the_visible_pose_without_recording_hidden_steps() {
         v.admit_projected_unit_shadows(Vec::new(), |_| unreachable!());
     };
     let bare = draw(&mut visual);
+    // A retained step can hide a live owner without removing the descriptor.
+    // It must leave neither a new mark nor a trail across the unseen path.
+    pose(&mut visual, 28.);
+    visual.time += 0.1;
+    visual.resolve_posed_shadow_casters(|s, _| {
+        s.opacity = 0.;
+        let delta = 2.5 * Vec3::X;
+        Some((Mat4::from_translation(delta) * s.transform, s.size,
+            s.joints.map(|j| j.map(|p| p + delta))))
+    });
+    assert_eq!(draw(&mut visual), bare, "hidden caster left a footprint");
+    assert!(visual.projected_shadow_gpu.as_ref().unwrap().footprints.walkers.is_empty());
+    visual.time += 0.1;
     pose(&mut visual, 28.);
     visual.time += 0.1;
     pose(&mut visual, 30.5);

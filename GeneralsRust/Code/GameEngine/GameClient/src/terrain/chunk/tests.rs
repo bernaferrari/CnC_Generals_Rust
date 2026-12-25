@@ -301,3 +301,24 @@ fn load_heightmap_preserves_exact_edge_samples_for_render_chunks() {
     assert!((bottom_left - 50.0).abs() < 0.001);
     assert!((bottom_right - 75.0).abs() < 0.001);
 }
+
+#[test]
+fn unchanged_view_skips_work_until_the_ground_or_camera_changes() {
+    let mut manager = ChunkManager::new();
+    let map = HeightMap::new(8, 8, 255., 10.);
+    manager.load_heightmap(&map, &TerrainConfig::default()).unwrap();
+    assert!(manager.refresh_with_dynamic_lights(&[]).unwrap());
+    let first = manager.get_stats().geometry_updates;
+    assert!(first > 0);
+    assert!(!manager.refresh_with_dynamic_lights(&[]).unwrap());
+    manager.mark_region_dirty(0., 0., 80., 80.);
+    manager.refresh_dirty_chunks(&map);
+    assert!(manager.refresh_with_dynamic_lights(&[]).unwrap());
+    assert!(manager.get_stats().geometry_updates > first);
+    assert!(!manager.refresh_with_dynamic_lights(&[]).unwrap());
+    manager.set_camera(Vec3::new(10., 30., 10.));
+    assert!(manager.refresh_with_dynamic_lights(&[]).unwrap());
+    manager.clear();
+    assert!(manager.refresh_with_dynamic_lights(&[]).unwrap());
+    assert_eq!(manager.get_stats().visible_chunks, 0);
+}

@@ -272,35 +272,52 @@ fn upload_chunk_vertex_buffer_localized(
     (buffer, next_bytes.len())
 }
 
-fn upload_chunk_index_buffer_localized(
+/// One contiguous transfer for a changed region. The previous slices are
+/// already retained for CPU terrain edits or shadow tessellation. Compare
+/// cache-sized blocks so static tails cost no staging allocation or GPU copy.
+fn changed_geometry(previous: &[u8], next: &[u8]) -> std::ops::Range<usize> {
+    const BLOCK: usize = 1024;
+    let common = previous.len().min(next.len());
+    let mut start = 0;
+    while start < common {
+        let end = (start + BLOCK).min(common);
+        if previous[start..end] != next[start..end] { break; }
+        start = end;
+    }
+    let mut end = next.len();
+    if end <= previous.len() {
+        while end > start + BLOCK && previous[end - BLOCK..end] == next[end - BLOCK..end] {
+            end -= BLOCK;
+        }
+    }
+    start..end
+}
+
+fn upload_geometry(
     device: &wgpu::Device,
     queue: &wgpu::Queue,
-    existing: Option<Buffer>,
-    label: &str,
-    next_indices: &[u32],
-) -> (Buffer, usize) {
-    let next_bytes = cast_slice(next_indices);
-    let needed_bytes = next_bytes.len() as u64;
-    if let Some(buffer) = existing
-        && !needs_buffer_resize(buffer.size(), needed_bytes)
-        && buffer.usage().contains(wgpu::BufferUsages::COPY_DST)
-    {
-        if !next_bytes.is_empty() {
-            queue.write_buffer(&buffer, 0, next_bytes);
-        }
-        return (buffer, next_bytes.len());
+    buffer: &mut Option<Buffer>,
+    usage: wgpu::BufferUsages,
+    previous: &[u8],
+    next: &[u8],
+    limit: u64,
+) -> usize {
+    let size = next.len() as u64;
+    let range = if buffer.as_ref().is_none_or(|b| b.size() < size) {
+        *buffer = Some(device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("Terrain and shadow geometry"),
+            size: chunk_buffer_capacity(size, limit),
+            usage: usage | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        }));
+        0..next.len()
+    } else {
+        changed_geometry(previous, next)
+    };
+    if !range.is_empty() {
+        queue.write_buffer(buffer.as_ref().unwrap(), range.start as u64, &next[range.clone()]);
     }
-    let capacity = chunk_buffer_capacity(needed_bytes, device.limits().max_buffer_size);
-    let buffer = device.create_buffer(&wgpu::BufferDescriptor {
-        label: Some(label),
-        size: capacity,
-        usage: wgpu::BufferUsages::INDEX | wgpu::BufferUsages::COPY_DST,
-        mapped_at_creation: false,
-    });
-    if !next_bytes.is_empty() {
-        queue.write_buffer(&buffer, 0, next_bytes);
-    }
-    (buffer, next_bytes.len())
+    range.len()
 }
 
 impl TerrainVisualImpl {
@@ -489,6 +506,12 @@ impl TerrainVisualImpl {
                 None => continue,
             };
 
+            // A revision can remove the last triangle. Do not draw the
+            // previous mesh or its meadow over a newly opened gap.
+            if !has_chunk_geometry {
+                self.chunk_meshes.remove(&chunk_id);
+                continue;
+            }
             let needs_mesh_upload = match self.chunk_meshes.get_mut(&chunk_id) {
                 Some(mesh) if mesh.revision == chunk_revision => {
                     // Only the lighting changed: refill the existing vertex
@@ -511,9 +534,6 @@ impl TerrainVisualImpl {
             };
 
             if needs_mesh_upload {
-                if !has_chunk_geometry {
-                    continue;
-                }
                 let upload_started = crate::ClientInstant::now();
 
                 let (chunk_vertices, chunk_indices, chunk_base_colors) =
@@ -538,7 +558,6 @@ impl TerrainVisualImpl {
                         chunk_indices,
                         chunk_base_colors,
                     );
-                let mut chunk_indices = chunk_indices;
                 if let Some(map) = self.height_map.as_ref() {
                     let ground = TerrainReceiverHeight {
                         map,
@@ -583,13 +602,14 @@ impl TerrainVisualImpl {
                 let batches = [(true, 0..level), (false, level..chunk_indices.len() as u32)]
                     .into_iter().filter(|(_, indices)| !indices.is_empty())
                     .map(|(single_top, indices)| GpuTerrainBatch { indices, single_top }).collect();
-                let (prev_vb, prev_ib, prev_vertices) = match self.chunk_meshes.remove(&chunk_id) {
+                let (prev_vb, mut prev_ib, prev_vertices, prev_indices) = match self.chunk_meshes.remove(&chunk_id) {
                     Some(existing) => (
                         Some(existing.vertex_buffer),
                         Some(existing.index_buffer),
                         existing.vertices,
+                        existing.indices,
                     ),
-                    None => (None, None, Vec::new()),
+                    None => (None, None, Vec::new(), Vec::new()),
                 };
                 let (vertex_buffer, vertex_bytes_written) = upload_chunk_vertex_buffer_localized(
                     device.as_ref(),
@@ -598,13 +618,11 @@ impl TerrainVisualImpl {
                     &format!("Terrain Chunk {} Vertex Buffer", chunk_id),
                     &gpu_vertices,
                 );
-                let (index_buffer, index_bytes_written) = upload_chunk_index_buffer_localized(
-                    device.as_ref(),
-                    queue.as_ref(),
-                    prev_ib,
-                    &format!("Terrain Chunk {} Index Buffer", chunk_id),
-                    &chunk_indices,
+                let index_bytes_written = upload_geometry(
+                    &device, &queue, &mut prev_ib, wgpu::BufferUsages::INDEX,
+                    cast_slice(&prev_indices), cast_slice(&chunk_indices), device.limits().max_buffer_size,
                 );
+                let index_buffer = prev_ib.expect("uploaded terrain indices");
                 vertices_uploaded += vertex_bytes_written / std::mem::size_of::<TerrainVertex>();
 
                 self.chunk_meshes.insert(
@@ -614,6 +632,7 @@ impl TerrainVisualImpl {
                         vertex_buffer,
                         index_buffer,
                         index_count: chunk_indices.len() as u32,
+                        indices: chunk_indices,
                         batches,
                         revision: chunk_revision,
                         uploaded_with_dynamic_lights: lights_active,

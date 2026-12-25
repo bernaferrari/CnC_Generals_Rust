@@ -509,6 +509,9 @@ impl RenderPipeline {
                 .and_then(|(tick, _)| self.retained_effects(scene.frame.0, tick))
                 .map_or(scene.world_env.terrain_motion, |fx| fx.motion)
                 .native().map_err(anyhow::Error::msg)?;
+            if let Some(terrain) = self.native_terrain.as_mut() {
+                terrain.set_display_tick(self.interpolation.shown_tick(scene.frame.0));
+            }
             if reuse_scene {
                 let min_height = self.presentation_frame.as_ref()
                     .and_then(|frame| frame.world_env.runtime_heightmap.as_ref())

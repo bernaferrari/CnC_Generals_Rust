@@ -25,6 +25,10 @@ impl SubsystemInterface for TerrainVisualImpl {
     fn reset(&mut self) -> Result<(), Box<dyn std::error::Error>> {
         log::info!("Resetting TerrainVisual subsystem");
 
+        self.time = 0.;
+        self.display_tick = None;
+        self.animation_clock = None;
+        self.last_water_frame = None;
         self.filename.clear();
         self.skybox_enabled = false;
         self.missing_skybox_textures.clear();
@@ -274,22 +278,31 @@ impl TerrainVisualImpl {
                 None => self.update_tree_meshes(client_random),
             }
         }
-        // C++ W3DDisplay::draw: syncTime += TheW3DFrameLengthInMsec only when
-        // the client frame advanced and time is not frozen/paused. Without a
-        // frame observation (standalone client views) every draw is a frame.
-        match motion {
-            Some(motion) => {
-                if !motion.paused && self.last_animation_frame != Some(motion.frame) {
-                    if self.last_animation_frame.is_some() {
-                        self.time += 1.0 / 30.0;
-                    }
-                    self.last_animation_frame = Some(motion.frame);
-                }
-            }
-            None => self.time += 1.0 / 30.0,
-        }
-
+        self.advance_terrain_clock(motion);
         self.refresh_terrain_view(view_matrix, projection_matrix, snow_camera, snow, motion)
+            .map(|_| ())
+    }
+
+    /// Use the same interpolation sample as object roots, including draws
+    /// between worker publications. Standalone callers use the logic frame.
+    pub fn set_display_tick(&mut self, tick: f64) {
+        self.display_tick = tick.is_finite().then_some(tick);
+    }
+
+    fn advance_terrain_clock(&mut self, motion: Option<TerrainVisualMotion>) {
+        let sample = self.display_tick.take();
+        let Some(motion) = motion else {
+            self.time += 1. / 30.;
+            self.animation_clock = None;
+            return;
+        };
+        let tick = sample.unwrap_or(f64::from(motion.frame));
+        let (last, elapsed) = self.animation_clock.get_or_insert((tick, f64::from(self.time) * 30.));
+        if !motion.paused {
+            *elapsed += (tick - *last).max(0.);
+        }
+        *last = tick;
+        self.time = (*elapsed / 30.) as f32;
     }
 
     /// Present an already admitted draw with a new camera. The worker may
@@ -307,11 +320,16 @@ impl TerrainVisualImpl {
             return Ok(());
         }
         self.set_skybox_view(view);
+        self.advance_terrain_clock(Some(motion));
         // Unit poses move on retained draws even when the simulation owns
         // the trees. Upload only the changed receiver geometry and joints.
         self.update_projected_unit_shadow_meshes();
         let camera = || snow_camera::SnowCamera::native_y_up(*view, *projection, min_height);
-        self.refresh_terrain_view(view, projection, camera, Some(snow), Some(motion))
+        if self.refresh_terrain_view(view, projection, camera, Some(snow), Some(motion))? {
+            // Moving the camera can reveal chunks before the next full draw.
+            self.update_chunk_meshes()?;
+        }
+        Ok(())
     }
 
     fn refresh_terrain_view(
@@ -321,7 +339,7 @@ impl TerrainVisualImpl {
         snow_camera: impl FnOnce() -> Option<snow_camera::SnowCamera>,
         snow: Option<&crate::snow::SnowRenderState>,
         motion: Option<TerrainVisualMotion>,
-    ) -> Result<(), TerrainError> {
+    ) -> Result<bool, TerrainError> {
         // The visibility target belongs to the tick, but its transition
         // runs on every draw, including retained views between ticks.
         self.advance_shroud_fade();
@@ -349,9 +367,7 @@ impl TerrainVisualImpl {
         });
         // Visibility must see this frame's view/proj. Subsystem update() ran
         // earlier with a stale/identity frustum and left visible_chunks=0.
-        let _ = self
-            .chunk_manager
-            .update_with_dynamic_lights(&self.dynamic_lights);
+        let changed = self.chunk_manager.refresh_with_dynamic_lights(&self.dynamic_lights)?;
 
         // Update uniforms
         if let (Some(queue), Some(uniform_buffer)) = (self.queue.as_ref(), &self.uniform_buffer) {
@@ -407,7 +423,7 @@ impl TerrainVisualImpl {
         // Render water
         self.water_system.render(view_matrix, projection_matrix)?;
 
-        Ok(())
+        Ok(changed)
     }
 }
 

@@ -125,6 +125,10 @@ impl NativeDisplayState {
             || paused;
         Ok(self.admit(inputs(frozen)))
     }
+    pub(super) fn animation_clock(&self) -> super::display_clock::AnimationClock {
+        self.clock.animation()
+    }
+
     pub(super) fn should_present(&self) -> bool {
         self.completed.is_some_and(|completed| completed.draw_gpu)
     }
@@ -135,7 +139,9 @@ impl NativeDisplayState {
                 "World replacement explicitly cancels the preceding world's pending Client display continuation"
             );
         }
-        // W3DView::reset clears guardband, while W3DDisplay's static clock lives on.
+        // Preserve elapsed display time, but never charge one world's
+        // client frame numbers to the next world.
+        self.clock.begin_world();
         self.epoch = epoch;
         self.guardband = [0.; 2];
         self.camera_scroll_amount = 0.;

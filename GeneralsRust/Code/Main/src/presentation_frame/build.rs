@@ -864,7 +864,7 @@ impl PresentationFrame {
         for ((obj, fow_visibility, drawable_shroud, remembers_ghost), (ground_height, ground_height_from_terrain)) in
             frozen_object_shrouds.into_iter().zip(ground_heights)
         {
-            if logic.host_objects().is_resting(&obj.id)
+            if logic.can_reuse_resting_draw(&obj.id)
                 && let Some(prev) = previous
                 && let Some(direct) = prev.direct_host_drawables.get(direct_host_drawables.len())
                 && direct.object.id == obj.id

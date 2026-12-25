@@ -187,10 +187,6 @@ impl RenderPipeline {
         self.reuse_collected_items = reuse;
     }
 
-    pub(crate) fn animation_sync_ms(&self) -> u32 {
-        self.animation_sync_ms
-    }
-
     pub(crate) fn model_misses(&self) -> FailedModelResolutions {
         self.failed_model_resolutions.clone()
     }

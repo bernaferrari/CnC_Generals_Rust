@@ -150,6 +150,10 @@ impl NativeInstalledPoseLoan<'_> {
         native_draw_world::matches_actor_binding(self.native_drawable_lifetimes, identity, key)
     }
 
+    pub(crate) fn set_animation_sync_ms(&mut self, millis: u32) {
+        self.animation_sync_ms = millis;
+    }
+
     pub(crate) fn current_animation_sync_ms(&self) -> u32 {
         self.animation_sync_ms
     }

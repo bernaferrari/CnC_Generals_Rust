@@ -40,12 +40,21 @@ pub(crate) struct TickWork {
     pub busiest_contact: Option<(u32, usize)>,
 }
 
+/// Changes relative to the host's last complete draw. A stopped actor
+/// still needs its final transform until that collection is replaced.
+#[cfg(feature = "game_client")]
+#[derive(Default)]
+pub(crate) struct WorkerPoseChanges {
+    pub(crate) retired: Vec<ObjectId>,
+    pub(crate) settled: std::collections::BTreeSet<ObjectId>,
+}
+
 pub struct GameLogic {
     pub(crate) tick_work: TickWork,
     /// Only active during one worker batch. Every intermediate step uses
     /// the same collection, even if the renderer skipped an earlier step.
     #[cfg(feature = "game_client")]
-    pub(crate) retired_since_collection: Option<Vec<ObjectId>>,
+    pub(crate) worker_pose_changes: Option<WorkerPoseChanges>,
     /// Single logical camera target and native impulse, shared by client input
     /// and synchronous FX. Construction never publishes this session state.
     pub(crate) session_view: crate::presentation_frame::SessionView,

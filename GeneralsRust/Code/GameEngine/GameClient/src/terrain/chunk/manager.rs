@@ -49,6 +49,7 @@ impl ChunkManager {
             return false;
         }
         self.static_lighting = lighting;
+        self.last_chunk_view = None;
         for chunk in self.chunks.values_mut() {
             chunk.dirty = true;
         }
@@ -131,6 +132,7 @@ impl ChunkManager {
             let intersects_z = chunk_min_z <= max_z && chunk_max_z >= min_z;
 
             if intersects_x && intersects_z {
+                self.last_chunk_view = None;
                 chunk.dirty = true;
             }
         }
@@ -139,6 +141,7 @@ impl ChunkManager {
     /// Resample all chunks flagged as dirty from the authoritative heightmap data.
     pub fn refresh_dirty_chunks(&mut self, heightmap: &HeightMap) {
         for chunk in self.chunks.values_mut().filter(|chunk| chunk.dirty) {
+            self.last_chunk_view = None;
             Self::populate_chunk_from_heightmap(chunk, heightmap);
         }
     }
@@ -246,6 +249,7 @@ impl ChunkManager {
         max_pos: Vec3,
         chunk_size: f32,
     ) -> TerrainResult<()> {
+        self.last_chunk_view = None;
         self.grid_origin = Vec2::new(min_pos.x, min_pos.z);
         self.chunk_world_size = chunk_size.max(f32::EPSILON);
         let extent_x = (max_pos.x - min_pos.x).max(chunk_size);
@@ -283,6 +287,15 @@ impl ChunkManager {
         &mut self,
         scene_lights: &[DisplayDynamicLight],
     ) -> TerrainResult<()> {
+        self.refresh_with_dynamic_lights(scene_lights).map(|_| ())
+    }
+
+    /// True when a retained draw needs to reconcile the resident meshes.
+    /// All changes to chunk contents invalidate last_chunk_view.
+    pub(crate) fn refresh_with_dynamic_lights(
+        &mut self,
+        scene_lights: &[DisplayDynamicLight],
+    ) -> TerrainResult<bool> {
         let start_time = Instant::now();
 
         let camera_position = self.camera_position;
@@ -294,10 +307,15 @@ impl ChunkManager {
             projection: projection.to_cols_array().map(f32::to_bits),
         };
         let view_changed = self.last_chunk_view.as_ref() != Some(&inputs);
+        let lights_changed = !same_terrain_lights(&self.dynamic_lights, scene_lights);
+        if !view_changed && !lights_changed {
+            self.stats.update_time = start_time.elapsed();
+            return Ok(false);
+        }
         self.last_chunk_view = Some(inputs);
         // Fade counters and targets are consumed by the light scene. A bake
         // only observes the ordered lights' current values (HeightMap.cpp).
-        if !same_terrain_lights(&self.dynamic_lights, scene_lights) {
+        if lights_changed {
             self.dynamic_lights.clear();
             self.dynamic_lights.extend_from_slice(scene_lights);
             self.dynamic_light_revision = self.dynamic_light_revision.wrapping_add(1);
@@ -356,7 +374,10 @@ impl ChunkManager {
         };
         let mut record = |(id, result): (ChunkId, TerrainResult<()>)| match result {
             Ok(()) => self.stats.geometry_updates += 1,
-            Err(error) => log::warn!("Failed to generate geometry for chunk {}: {}", id, error),
+            Err(error) => {
+                self.last_chunk_view = None;
+                log::warn!("Failed to generate geometry for chunk {}: {}", id, error);
+            }
         };
         rebuild.sort_unstable_by_key(|chunk| chunk.id);
         if rebuild.len() >= 4 {
@@ -371,7 +392,7 @@ impl ChunkManager {
 
         self.stats.rendered_chunks = self.stats.visible_chunks;
         self.stats.update_time = start_time.elapsed();
-        Ok(())
+        Ok(true)
     }
 
     /// Get all visible chunks for rendering
@@ -396,6 +417,7 @@ impl ChunkManager {
 
     /// Clear all chunks
     pub fn clear(&mut self) {
+        self.last_chunk_view = None;
         self.chunks.clear();
         self.spatial_grid.clear();
         self.dynamic_lights.clear();

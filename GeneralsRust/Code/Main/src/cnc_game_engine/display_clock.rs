@@ -1,7 +1,20 @@
 //! Instance-owned W3DDisplay::draw admission, independent of wall-clock pacing.
 //! Source: W3DDisplay.cpp:1730-1855 and W3DView.cpp:1344-1368.
 
-const FRAME_LENGTH_MS: u32 = 33;
+/// One tick is exactly 100 thirds of a millisecond. Carry the fraction
+/// across worker handoffs, drawing and save/load. WW3D reads wrapped ms.
+#[derive(Clone, Copy, Debug, Default, serde::Serialize, serde::Deserialize)]
+pub(super) struct AnimationClock(u64);
+
+impl AnimationClock {
+    pub(super) fn advance(&mut self, ticks: u32) {
+        self.0 = self.0.wrapping_add(u64::from(ticks) * 100);
+    }
+
+    pub(super) fn millis(self) -> u32 {
+        (self.0 / 3) as u32
+    }
+}
 
 #[derive(Debug, Clone, Copy)]
 pub(super) struct DisplayInputs {
@@ -31,14 +44,14 @@ pub(super) struct DisplayAdmission {
 
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub(super) struct VisualClockContinuation {
-    sync_ms: u32,
+    animation: AnimationClock,
     previous_sync_ms: u32,
     last_client_frame: u32,
     time_multiplier_counter: i32,
 }
 
 pub(super) struct VisualClock {
-    sync_ms: u32,
+    animation: AnimationClock,
     previous_sync_ms: u32,
     last_client_frame: u32,
     time_multiplier_counter: i32,
@@ -47,7 +60,7 @@ pub(super) struct VisualClock {
 impl VisualClock {
     pub(super) const fn new() -> Self {
         Self {
-            sync_ms: 0,
+            animation: AnimationClock(0),
             previous_sync_ms: 0,
             last_client_frame: u32::MAX,
             time_multiplier_counter: 1,
@@ -56,7 +69,7 @@ impl VisualClock {
 
     pub(super) fn capture_continuation(&self) -> VisualClockContinuation {
         VisualClockContinuation {
-            sync_ms: self.sync_ms,
+            animation: self.animation,
             previous_sync_ms: self.previous_sync_ms,
             last_client_frame: self.last_client_frame,
             time_multiplier_counter: self.time_multiplier_counter,
@@ -76,21 +89,32 @@ impl VisualClock {
         saved_client_frame: u32,
         restored_client_frame: u32,
     ) {
-        self.sync_ms = state.sync_ms;
+        self.animation = state.animation;
         self.previous_sync_ms = state.previous_sync_ms;
         self.last_client_frame = restored_client_frame
             .wrapping_add(state.last_client_frame.wrapping_sub(saved_client_frame));
         self.time_multiplier_counter = state.time_multiplier_counter;
     }
 
+    pub(super) fn animation(&self) -> AnimationClock {
+        self.animation
+    }
+
+    pub(super) fn begin_world(&mut self) {
+        self.last_client_frame = u32::MAX;
+    }
+
     pub(super) fn admit(&mut self, input: DisplayInputs) -> DisplayAdmission {
         let frozen = input.frozen || self.last_client_frame == input.client_frame;
-        self.last_client_frame = input.client_frame;
         if !frozen {
-            self.sync_ms = self.sync_ms.wrapping_add(FRAME_LENGTH_MS);
+            // A single collection may complete several worker steps. A new
+            // world or a rebased client counter starts with one observation.
+            let frames = input.client_frame.saturating_sub(self.last_client_frame).max(1);
+            self.animation.advance(frames);
         }
+        self.last_client_frame = input.client_frame;
         let mut admission = DisplayAdmission {
-            sync_time_ms: self.sync_ms,
+            sync_time_ms: self.animation.millis(),
             sync: false,
             frame_time_ms: 0,
             update_views: false,
@@ -105,8 +129,8 @@ impl VisualClock {
             return admission;
         }
         admission.sync = true;
-        admission.frame_time_ms = self.sync_ms.wrapping_sub(self.previous_sync_ms);
-        self.previous_sync_ms = self.sync_ms;
+        admission.frame_time_ms = admission.sync_time_ms.wrapping_sub(self.previous_sync_ms);
+        self.previous_sync_ms = admission.sync_time_ms;
         if input.multiplier > 1 {
             self.time_multiplier_counter -= 1;
             if self.time_multiplier_counter > 1 {
@@ -140,6 +164,24 @@ mod tests {
             tivo_replay: false,
             replay_frame: frame,
         }
+    }
+
+    #[test]
+    fn batched_and_individual_publications_show_the_same_animation_time() {
+        let mut regular = VisualClock::new();
+        let mut batched = VisualClock::new();
+        regular.admit(input(31));
+        batched.admit(input(31));
+        for frame in 32..=60 {
+            let sample = regular.admit(input(frame));
+            if [34, 38, 49, 60].contains(&frame) {
+                assert_eq!(batched.admit(input(frame)).sync_time_ms, sample.sync_time_ms);
+                assert_eq!(batched.admit(input(frame)).frame_time_ms, 0);
+            }
+        }
+        assert_eq!(batched.admit(input(60)).sync_time_ms, 1000);
+        assert_eq!(batched.admit(DisplayInputs { frozen: true, ..input(66) }).frame_time_ms, 0);
+        assert_eq!(batched.admit(input(67)).sync_time_ms, 1033);
     }
 
     #[test]
@@ -225,7 +267,7 @@ mod tests {
             multiplier: 4,
             ..input(4)
         });
-        assert_eq!(next.frame_time_ms, 33);
+        assert_eq!(next.frame_time_ms, 34, "the third advancing frame carries the fractional millisecond");
         assert!(!next.update_views);
     }
 
@@ -275,7 +317,7 @@ mod tests {
                         ..input(frame)
                     });
                     assert!(offered.sync);
-                    assert_eq!(offered.frame_time_ms, 33);
+                    assert_eq!(offered.frame_time_ms, 33 + u32::from(frame % 3 == 0));
                     offered.draw_drawables
                 })
                 .collect();
@@ -428,8 +470,8 @@ mod tests {
     fn virtual_sync_wraps_and_independent_instances_do_not_interfere() {
         let mut first = VisualClock::new();
         let mut peer = VisualClock::new();
-        first.sync_ms = u32::MAX - 10;
-        first.previous_sync_ms = first.sync_ms;
+        first.animation = AnimationClock(3 * u64::from(u32::MAX - 10));
+        first.previous_sync_ms = first.animation.millis();
         let wrapped = first.admit(input(1));
         assert_eq!((wrapped.sync_time_ms, wrapped.frame_time_ms), (22, 33));
         peer.admit(DisplayInputs {

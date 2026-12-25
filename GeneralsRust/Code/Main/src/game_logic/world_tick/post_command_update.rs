@@ -186,9 +186,9 @@ impl FrameWorld for LiveFrame<'_, '_> {
 }
 
 impl GameLogic {
-    /// Settle only at a completed publication. Newly changed poses and
-    /// HUD facts must be frozen once before they can be reused. Registration,
-    /// targeting and spatial membership remain live while an actor rests.
+    /// Settle after each completed simulation tick. Rendering a batch as
+    /// one scene must never change which bodies participate in contacts.
+    /// Registration, targeting and spatial membership stay live at rest.
     pub(crate) fn settle_ground_units(&mut self) {
         let frame = self.frame;
         self.objects.settle(|o| {
@@ -356,8 +356,22 @@ impl GameLogic {
             {
                 return false;
             }
+            #[cfg(feature = "game_client")]
+            if let Some(changes) = self.worker_pose_changes.as_mut() {
+                changes.settled.insert(o.id);
+            }
             true
         });
+    }
+
+    /// A previously sleeping row can be shared. A row that just stopped
+    /// may have new orders, facing or health even at an identical position.
+    pub(crate) fn can_reuse_resting_draw(&self, id: &ObjectId) -> bool {
+        #[cfg(feature = "game_client")]
+        if self.worker_pose_changes.as_ref().is_some_and(|c| c.settled.contains(id)) {
+            return false;
+        }
+        self.objects.is_resting(id)
     }
 
     fn run_frame_recurring_update(

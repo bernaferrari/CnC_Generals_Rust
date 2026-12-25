@@ -5,6 +5,54 @@ mod tests {
     use super::*;
 
     #[test]
+    fn retained_terrain_uses_elapsed_ticks_and_freezes_on_pause() {
+        crate::test_support::ensure_ambient_host();
+        let mut visual = TerrainVisualImpl::new();
+        let snow = crate::snow::SnowRenderState {
+            manager: Default::default(),
+            definition: Default::default(),
+        };
+        for (frame, subframe, paused, elapsed) in [
+            (30, None, false, 0.), (33, None, false, 3.), (33, None, false, 3.),
+            (34, Some(33.25), false, 3.25), (34, Some(33.5), false, 3.5),
+            (34, None, true, 3.5), (35, None, true, 3.5), (36, None, false, 4.5),
+        ] {
+            if let Some(tick) = subframe {
+                visual.set_display_tick(tick);
+            }
+            let motion = TerrainVisualMotion {
+                sky: Default::default(), bolt: [0.; 4], frame, paused,
+                gravity: -1., breeze: Default::default(),
+            };
+            visual.render_retained_native_view(
+                &Mat4::IDENTITY, &Mat4::IDENTITY, 0., &snow, motion,
+            ).unwrap();
+            assert!((visual.time * 30. - elapsed).abs() < 1e-5, "frame {frame}: {}", visual.time);
+        }
+    }
+
+    #[test]
+    fn resident_geometry_transfers_only_changed_blocks_and_repopulates_after_clear() {
+        let original = vec![4u8; 16384];
+        let mut gpu = original.clone();
+        let mut previous = original.clone();
+        for (len, edit) in [(16384, None), (16384, Some(6100)), (4036, None),
+            (4420, Some(4364)), (0, None), (16384, Some(24)), (16384, Some(16383))]
+        {
+            let mut bytes = original[..len].to_vec();
+            if let Some(i) = edit { bytes[i] = 11; }
+            let dirty = changed_geometry(&previous, &bytes);
+            assert_eq!(dirty.start % 4, 0);
+            assert_eq!(dirty.end % 4, 0);
+            if previous == bytes { assert!(dirty.is_empty()); }
+            if edit == Some(6100) { assert!(dirty.len() <= 1024); }
+            gpu[dirty.clone()].copy_from_slice(&bytes[dirty]);
+            assert_eq!(gpu[..len], bytes);
+            previous = bytes;
+        }
+    }
+
+    #[test]
     fn wheel_support_uses_the_same_diagonal_as_the_drawn_ridge() {
         use crate::terrain::textures::BlendTileInfo;
         let mut visual = TerrainVisualImpl::new();

@@ -147,7 +147,7 @@ pub(in crate::cnc_game_engine) struct SimTickAndPublishJob {
     deferred: TickBacklog,
     pub payload: SimPublishPayload,
     scene: SceneTick,
-    pub animation_sync_ms: u32,
+    animation: super::display_clock::AnimationClock,
     pub application_assets: Arc<Mutex<crate::assets::manager::AssetManager>>,
     pub pipeline_assets: Option<Arc<Mutex<crate::assets::AssetManager>>>,
     pub audio_adapter: Option<SimAudioAdapter>,
@@ -328,7 +328,7 @@ fn execute_tick_and_publish_job(
         mut advanced,
         deferred,
         mut scene,
-        mut animation_sync_ms,
+        mut animation,
         application_assets,
         pipeline_assets,
         mut audio_adapter,
@@ -377,7 +377,7 @@ fn execute_tick_and_publish_job(
             let mut drawables = scene.drawables.borrow();
             let poses = draw_world.borrow_installed_poses(
                 &mut scene.failed_model_resolutions,
-                animation_sync_ms,
+                animation.millis(),
                 pipeline_assets.clone(),
             );
             let drawable_owner = drawables
@@ -392,19 +392,7 @@ fn execute_tick_and_publish_job(
                 &mut retirement,
             );
             view.with_deferred_track_retirements();
-            let mut effects = crate::game_logic::ScriptPresentationEffects {
-                pristine_bones: Some(application_assets.as_ref()),
-                script_events: None,
-                partition: None,
-                pose_triggers: None,
-                audio: audio_adapter
-                    .as_mut()
-                    .map(|a| a as &mut dyn crate::game_logic::NativeAudioEffects),
-                terrain: Some(&mut terrain_recorder),
-                ui: Some(&mut ui_recorder),
-                headless_particles: None,
-                view: Some(&mut view),
-            };
+            view.set_motion_rules(payload.game_logic.motion_rules);
             let mut observe = |logic: &mut GameLogic| {
                 crate::presentation_frame::WorldEnvironment::collect_impacts(
                     logic, local_player_id, &mut surface_impacts,
@@ -429,17 +417,30 @@ fn execute_tick_and_publish_job(
             let mut batch_steps = 0;
             // A resumed job still draws against the original collection.
             if advanced == 0 {
-                logic.retired_since_collection = displayed.map(|_| Vec::new());
+                logic.worker_pose_changes = displayed.map(|_| Default::default());
             }
             let progress = loop {
                 let started = Instant::now();
                 let frame = logic.frame;
                 let letterbox = logic.cinematic_letterbox();
+                let effects = crate::game_logic::ScriptPresentationEffects {
+                    pristine_bones: Some(application_assets.as_ref()),
+                    script_events: None,
+                    partition: None,
+                    pose_triggers: None,
+                    audio: audio_adapter
+                        .as_mut()
+                        .map(|a| a as &mut dyn crate::game_logic::NativeAudioEffects),
+                    terrain: Some(&mut terrain_recorder),
+                    ui: Some(&mut ui_recorder),
+                    headless_particles: None,
+                    view: Some(&mut view),
+                };
                 let result = logic.begin_native_logic_tick(
                     dt,
                     None,
                     budget,
-                    effects.reborrow(),
+                    effects,
                     |frame| {
                         client_frame = frame;
                         Some(client_frame)
@@ -507,7 +508,9 @@ fn execute_tick_and_publish_job(
                     break result;
                 }
                 logic.advance_world_animations_for_presentation();
-                animation_sync_ms = animation_sync_ms.wrapping_add(step_millis(advanced));
+                logic.settle_ground_units();
+                animation.advance(1);
+                view.set_animation_sync_ms(animation.millis());
                 next_tick = next_tick.map(|t| t + wall_period);
             };
             let retire_tracks = view.take_deferred_track_retirements();
@@ -611,6 +614,9 @@ fn execute_tick_and_publish_job(
                 }
             }
         };
+        if matches!(status, SimTickStatus::Completed { .. }) {
+            payload.game_logic.settle_ground_units();
+        }
         (recorded_effects, status)
     });
 
@@ -623,7 +629,7 @@ fn execute_tick_and_publish_job(
             observe_frame,
             advanced,
             deferred,
-            animation_sync_ms,
+            animation,
             application_assets,
             pipeline_assets,
             audio_adapter,
@@ -782,8 +788,7 @@ impl SimTickAndPublishOutcome {
             &job.payload.game_logic,
         );
         // 30 fixed steps are exactly one second, even across long stalls.
-        let ms = step_millis(job.advanced);
-        job.animation_sync_ms = job.animation_sync_ms.wrapping_add(ms);
+        job.animation.advance(1);
         job.next_tick = job.next_tick.map(|t| t + job.wall_period);
         self.job
     }
@@ -1130,7 +1135,7 @@ impl super::CnCGameEngine {
                     worker.borrowed_view = None;
                     worker.completed_ticks += u64::from(job.advanced);
                 }
-                self.game_logic.retired_since_collection = None;
+                self.game_logic.worker_pose_changes = None;
                 self.sim_worker_owns_scene = false;
                 self.needs_scene_recollect = true;
                 self.game_client.set_client_frame_number(job.client_frame);
@@ -1158,10 +1163,6 @@ impl super::CnCGameEngine {
                         snapshot,
                         mut published,
                     } => {
-                        // A superseded full frame is not a new scene anchor.
-                        // A mover must keep emitting its final pose until the
-                        // host actually owns the scene in which it stopped.
-                        self.game_logic.settle_ground_units();
                         if published.predecessor.is_some() {
                             job.deferred
                                 .presentation
@@ -1413,7 +1414,7 @@ impl super::CnCGameEngine {
         let game_paused = self.game_paused;
         let drawable_policy =
             super::native_view_effects::receiving_native_drawable_policy_for(&self.game_logic);
-        let animation_sync_ms = self.render_pipeline.animation_sync_ms();
+        let animation = self.native_display.animation_clock();
         let pipeline_assets = self.render_pipeline.application_assets_handle();
         let application_assets = Arc::clone(&self.application_assets);
         let gather_eligible = self.host_physical_gather_evidence_eligible();
@@ -1495,7 +1496,7 @@ impl super::CnCGameEngine {
             deferred: TickBacklog::default(),
             payload,
             scene,
-            animation_sync_ms,
+            animation,
             application_assets,
             pipeline_assets,
             audio_adapter,
@@ -1529,10 +1530,6 @@ impl super::CnCGameEngine {
         self.sim_worker_owns_scene = true;
         Ok(())
     }
-}
-
-fn step_millis(advanced: u32) -> u32 {
-    33 + u32::from(advanced % 3 == 0)
 }
 
 const MAX_BATCH: u32 = 4;
@@ -1663,7 +1660,7 @@ mod tests {
                 graphics_system: graphics.retained_view(),
                 failed_model_resolutions: Default::default(),
             },
-            animation_sync_ms: 0,
+            animation: Default::default(),
             application_assets: Arc::new(Mutex::new(
                 crate::assets::manager::AssetManager::new().unwrap(),
             )),
@@ -1743,7 +1740,7 @@ mod tests {
             assert!(tick.recorded_effects.surface_impacts.is_empty());
         }
         assert!(!backlog.effects[0].1.audio.events.is_empty());
-        assert_eq!(tick.job.animation_sync_ms, 366);
+        assert_eq!(tick.job.animation.millis(), 366);
         backlog
             .presentation
             .attach(Arc::make_mut(&mut published.presentation));
@@ -1956,7 +1953,9 @@ mod tests {
         assert_eq!(next, Some(now - STEP * MAX_BATCH));
         assert!(another_step_due(now, next, 1, 1, None));
         assert!(!another_step_due(now, next, MAX_BATCH, MAX_BATCH, None));
-        assert_eq!((1..=30).map(step_millis).sum::<u32>(), 1000);
+        let mut clock = crate::cnc_game_engine::display_clock::AnimationClock::default();
+        for _ in 0..30 { clock.advance(1); }
+        assert_eq!(clock.millis(), 1000);
     }
 
     #[test]

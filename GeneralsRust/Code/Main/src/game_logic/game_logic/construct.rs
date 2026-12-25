@@ -166,7 +166,7 @@ impl GameLogic {
             movement_mobile_ids_scratch: Vec::new(),
             tick_work: Default::default(),
             #[cfg(feature = "game_client")]
-            retired_since_collection: None,
+            worker_pose_changes: None,
             combat_armed_ids_scratch: Vec::new(),
             physics_ground_cache_terrain_gen: 0,
             physics_ground_cache: Default::default(),

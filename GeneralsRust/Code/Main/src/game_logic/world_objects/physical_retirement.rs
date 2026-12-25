@@ -77,8 +77,9 @@ impl GameLogic {
             return Ok(None);
         };
         #[cfg(feature = "game_client")]
-        if let Some(retired) = &mut self.retired_since_collection {
-            retired.push(id);
+        if let Some(changes) = &mut self.worker_pose_changes {
+            changes.settled.remove(&id);
+            changes.retired.push(id);
         }
         // MissileAIUpdate dies with its Object. InstantDeathBehavior can
         // remove the actor before KILL_SELF reaches its flight deadline.

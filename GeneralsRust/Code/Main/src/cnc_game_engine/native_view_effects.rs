@@ -73,6 +73,11 @@ impl<'a> NativeRendererViewEffects<'a> {
             .unwrap_or_default()
     }
 
+    /// A catch-up step still holds the same pose loan.
+    pub(super) fn set_animation_sync_ms(&mut self, millis: u32) {
+        self.poses.set_animation_sync_ms(millis);
+    }
+
     /// Bind the driving world's motion rules (Classic keeps authored tracks).
     pub(super) fn set_motion_rules(&mut self, rules: generals_sim::world_rules::MotionRules) {
         self.enhanced_motion = rules.enhanced();
