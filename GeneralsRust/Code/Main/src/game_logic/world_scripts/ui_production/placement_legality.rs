@@ -267,7 +267,7 @@ impl GameLogic {
             // bulldozed at construction — they never block placement even
             // though they carry IMMOBILE. (Effectively-dead objects were
             // already skipped by the is_alive gate above.)
-            if obj.is_kind_of(KindOf::Shrubbery) || obj.is_kind_of(KindOf::ClearedByBuild) {
+            if obj.is_kind_of(KindOf::Shrubbery) || obj.is_kind_of(KindOf::ClearedByBuild) || obj.cleared_by_builders() {
                 continue;
             }
             // C++ BuildAssistant.cpp:689-691: inert things (radiation

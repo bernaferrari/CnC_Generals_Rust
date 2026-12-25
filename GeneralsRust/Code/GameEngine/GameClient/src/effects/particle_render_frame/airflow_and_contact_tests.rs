@@ -35,7 +35,7 @@ fn rotor_dust_tracks_clearance_material_shoreline_and_paused_time() {
     assert!(render(60, 25., Stone, 100.).is_empty());
     assert!(render(60, 25., Concrete, 100.).is_empty());
     assert!(render(60, 25., Sand, -100.).is_empty());
-    assert!(render(60, 150., Sand, 100.).is_empty());
+    assert!(render(60, 230., Sand, 100.).is_empty());
     let high = render(60, 95., Sand, 100.);
     let snow = render(60, 25., Snow, 100.);
     assert!(low[0].vertices[0].alpha > high[0].vertices[0].alpha);

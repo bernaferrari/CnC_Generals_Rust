@@ -64,7 +64,13 @@ fn danger_at(ground: vec2f) -> vec2f {
         }
     }
     let slope = sqrt(along * along + across * across);
-    return clamp((dose - vec2f(0.083, 0.17)) * 16. / max(slope, vec2f(0.02)), vec2f(-60.), vec2f(60.));
+    var inside = (dose - vec2f(0.083, 0.17)) * 16. / max(slope, vec2f(0.02));
+    // A small puddle covers three or four cells and would show their corners.
+    // Liquid runs out in lobes, a few paces either way.
+    if inside.y > -14. && inside.y < 14. {
+        inside.y += 9. * surface_noise(ground * 0.058 + 17.) + 5. * surface_noise(ground * 0.15 - 31.);
+    }
+    return clamp(inside, vec2f(-60.), vec2f(60.));
 }
 
 // The burning rim of a dead zone: a hard outer side and a glow that leans in.

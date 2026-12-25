@@ -307,7 +307,10 @@ impl RenderPipeline {
         };
         // C++ constructor-prepended Drawable visitation; render depth sorting
         // remains a later stage and never chooses callback execution priority.
+        let enhanced = presentation.as_deref().is_some_and(|f| f.host_physics_visuals.enhanced);
+        let mut taking: Option<(ObjectID, usize, super::super::ruins::remains::Kind, usize)> = None;
         for candidate in candidates {
+            if let Some(dead) = taking.take() { self.take_remains(dead, &unit_inputs); }
             #[cfg(feature = "game_client")]
             let mut actor = None;
             let index = match candidate {
@@ -357,6 +360,13 @@ impl RenderPipeline {
                 continue;
             }
             let object_id = u.id;
+            use super::super::ruins::remains::Care;
+            let care = if enhanced { self.remains.care(u, u.logic_frame, || self.soldiers.at_rest(object_id)) } else { Care::Living };
+            match care {
+                Care::Kept => continue,
+                Care::Take(kind) => taking = Some((object_id, index, kind, self.render_items.len())),
+                Care::Watch | Care::Living => {}
+            }
             // What killed a man shows on him: soot after fire, a sick pallor after gas.
             let death_tint = if u.object_type != crate::presentation_frame::PresentationObjectType::Infantry { u.status_tint }
                 else if u.death_type_name.contains("BURNED") { [-0.6; 3] }
@@ -460,6 +470,7 @@ impl RenderPipeline {
                         .and_then(|receiver| receiver.ground_conditions()),
                 ),
             );
+            let drawable_world_matrix = self.climb(u, drawable_world_matrix);
             #[cfg(feature = "game_client")]
             let specialized_draw = u.specialized_draw.as_deref();
             // Presentation froze the exact destination model for each
@@ -619,8 +630,9 @@ impl RenderPipeline {
                     camera_position,
                     sea_level,
                 );
-                let in_frustum = admission != SceneVisibility::Culled;
-                let mirror_only = admission == SceneVisibility::MirrorOnly;
+                // The dead finish their fall off screen too.
+                let in_frustum = admission != SceneVisibility::Culled || care != Care::Living;
+                let mirror_only = admission == SceneVisibility::MirrorOnly && care == Care::Living;
                 if !in_frustum {
                     frustum_culled += 1;
                 }
@@ -1195,6 +1207,7 @@ impl RenderPipeline {
                                         (object_id, draw_module_index), outfit, u, animation_object,
                                         presentation.as_deref(), shots.get(&object_id).map_or(&[], Vec::as_slice),
                                         self.interpolation.shown_tick(u.logic_frame), self.interpolation.projected_shadow_world(object_id, world_matrix),
+                                        &|x, z| self.ruins.thick(x, z),
                                         #[cfg(feature = "game_client")]
                                         self.native_terrain.as_ref(),
                                         #[cfg(feature = "game_client")]
@@ -1490,6 +1503,8 @@ impl RenderPipeline {
                 }
             }
         }
+        #[cfg(feature = "game_client")]
+        if let Some(dead) = taking { self.take_remains(dead, &unit_inputs); }
         #[cfg(feature = "game_client")]
         self.sinking_hulls.finish_draw(self.native_terrain.as_mut());
 

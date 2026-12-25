@@ -32,6 +32,9 @@ pub use sky_beam::{SCAR_SECONDS, SkyBeam};
 #[path = "particle_zone.rs"]
 mod zone;
 pub use zone::{Zone, ZoneKind};
+#[path = "particle_spout.rs"]
+mod spout;
+pub use spout::{Liquid, Spout};
 #[path = "particle_nuclear.rs"]
 mod nuclear;
 pub use nuclear::{CLOUD_TICKS, GroundBlast, NuclearBurst};
@@ -165,6 +168,11 @@ impl ParticleRenderFrame {
         self.push_glow(glows);
         self.push_sparks(sparks);
         self.push_streaks(streaks);
+    }
+
+    /// Flame throwers, poison sprayers and hoses.
+    pub fn add_spouts(&mut self, spouts: &[Spout], time: f32) {
+        if let Some(gas) = self.gas.as_mut() { spout::spray(gas, spouts, time); }
     }
 
     /// Trails of everything that flies on a rocket motor. They replace the

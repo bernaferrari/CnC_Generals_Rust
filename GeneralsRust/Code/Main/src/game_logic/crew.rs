@@ -1,11 +1,12 @@
 //! The people inside a building. When it is badly hit they run for the nearest
-//! friendly roof. Those still in there when it comes down are thrown clear,
-//! buried, or dig themselves out of the rubble a while later.
+//! friendly roof. When it comes down the last ones sprint out from under it,
+//! and some dig themselves out of the rubble a while later. The rest stay
+//! buried: nobody is ever shown who was not seen alive first. What burns or is
+//! stored in there goes off one room after another.
 //!
 //! They belong to nobody, so they change no score and no unit count, but they
 //! are ordinary men to everything else: blasts throw them, tanks scare them
 //! and fire burns them. Enhanced rules only, never saved.
-use super::combat::DamageType;
 use super::gunnery::noise;
 use super::{GameLogic, KindOf, Object, ObjectId, ScriptPresentationEffects, Team};
 use generals_sim::GameLogicResult;
@@ -14,18 +15,31 @@ use std::collections::BTreeMap;
 
 /// Share of its health below which people leave a building.
 const ALARM: f32 = 0.6;
+/// Below this nobody stays who can still get out.
+const HOPELESS: f32 = 0.25;
 /// Staff out in the open at once, over the whole field.
-const MOST: usize = 48;
+const MOST: usize = 72;
 
 #[derive(Clone, Copy, Debug)]
-struct Home { inside: u8, leaving: u8, next: u32, from: Vec2 }
+struct Home { inside: u8, leaving: u8, next: u32, from: Vec2, lost: bool }
 
 /// Someone about to appear where a building was.
 #[derive(Clone, Debug)]
 struct Find { tick: u32, at: Vec3, away: Vec2, who: &'static str, side: Option<u32>, fate: Fate }
 
+/// A store of fuel or ammunition about to go up inside a dying building.
+#[derive(Clone, Copy, Debug)]
+struct Store { tick: u32, at: Vec3, power: f32 }
+
 #[derive(Clone, Copy, Debug, PartialEq)]
-enum Fate { Thrown(f32), Survived }
+enum Fate {
+    /// Out of the door while it is still coming down.
+    Runs,
+    /// Out of the rubble, hurt.
+    Digs,
+    /// The same, and still under orders of the player who lost the building.
+    Serves,
+}
 
 #[derive(Clone, Copy, Debug)]
 struct Runner { id: ObjectId, until: u32, roof: Option<ObjectId> }
@@ -34,6 +48,9 @@ struct Runner { id: ObjectId, until: u32, roof: Option<ObjectId> }
 pub(crate) struct Crews {
     homes: BTreeMap<ObjectId, Home>,
     finds: Vec<Find>,
+    stores: Vec<Store>,
+    /// Buildings whose walls are on their way down.
+    masonry: Vec<(u32, ObjectId)>,
     out: Vec<Runner>,
 }
 
@@ -41,53 +58,159 @@ impl Crews {
     pub(super) fn clear(&mut self) { *self = Self::default(); }
 }
 
-/// Who works in it, and how many.
-fn staff(o: &Object) -> Option<(&'static str, u8)> {
+/// Side it was built by, and how many work in it.
+fn staff(o: &Object) -> Option<u8> {
     if !o.is_kind_of(KindOf::Structure) || o.is_kind_of(KindOf::FSBaseDefense) || o.is_kind_of(KindOf::Bridge)
         || o.is_kind_of(KindOf::BridgeTower) || o.status.under_construction || o.mine_data.is_some() { return None; }
     let radius = o.geometry_info().bounding_circle_radius();
     if radius < 16. || o.health.maximum < 300. { return None; }
+    let count = ((radius / 11.) as u8).clamp(2, 7);
+    Some(if o.is_kind_of(KindOf::CommandCenter) { 12 } else { count })
+}
+
+/// A headquarters has officers and crews in it, a workshop has mechanics.
+fn worker(o: &Object, i: u32) -> &'static str {
     let name = o.template_name.as_str();
-    let lane = (noise(o.id.0, 71) * 3.) as usize;
-    let who = if name.contains("America") { "AmericanFarmer01" }
-        else if name.contains("China") { "AsianFarmer01" }
-        else if name.contains("GLA") { ["MogadishuMaleCivilian01", "MogadishuMaleCivilian02", "MogadishuMaleCivilian03"][lane.min(2)] }
-        else { ["AmericanFarmer01", "MogadishuMaleCivilian02", "MogadishuFemaleCivilian01"][lane.min(2)] };
-    Some((who, ((radius / 11.) as u8).clamp(2, 7)))
+    let r = noise(o.id.0 ^ i.wrapping_mul(0x9E37_79B9), 71);
+    let pick = |from: &[&'static str]| from[((r * from.len() as f32) as usize).min(from.len() - 1)];
+    let head = o.is_kind_of(KindOf::CommandCenter);
+    if name.contains("America") {
+        pick(if head { &["AmericaInfantryOfficer", "AmericaInfantryPilot", "AmericaInfantryPilot", "AmericanFarmer01"] } else { &["AmericanFarmer01", "AmericanFarmer01", "AmericaInfantryPilot"] })
+    } else if name.contains("China") {
+        pick(if head { &["ChinaInfantryOfficer", "ChinaInfantryHacker", "AsianFarmer01", "AsianFarmer01"] } else { &["AsianFarmer01"] })
+    } else if name.contains("GLA") {
+        pick(&["GLAInfantryWorker", "MogadishuMaleCivilian01", "MogadishuMaleCivilian02", "MogadishuMaleCivilian03"])
+    } else {
+        pick(&["AmericanFarmer01", "MogadishuMaleCivilian02", "MogadishuFemaleCivilian01"])
+    }
 }
 
 impl GameLogic {
     /// `left` is the share of health after a hit that came from `from`.
     pub(super) fn alarm_crew(&mut self, id: ObjectId, from: Vec3, left: f32) {
-        if left > ALARM || left <= 0. || self.crews.homes.contains_key(&id) { return; }
+        if left > ALARM || left <= 0. { return; }
+        if let Some(home) = self.crews.homes.get_mut(&id) {
+            // Now it is hopeless, and all but the last two go.
+            if left < HOPELESS && !home.lost {
+                home.lost = true;
+                home.leaving = home.leaving.max(home.inside.saturating_sub(2));
+            }
+            return;
+        }
         let Some(o) = self.objects.get(&id) else { return };
-        let Some((_, count)) = staff(o) else { return };
+        let Some(count) = staff(o) else { return };
         let from = (from - o.get_position()).xz().normalize_or(Vec2::X);
-        self.crews.homes.insert(id, Home { inside: count, leaving: count.div_ceil(2), next: self.frame + 6, from });
+        self.crews.homes.insert(id, Home { inside: count, leaving: count.div_ceil(2), next: self.frame + 6, from, lost: false });
     }
 
     /// The building is dead. Decide what became of everyone in it.
     pub(super) fn bury_crew(&mut self, id: ObjectId) {
-        let Some((who, count)) = self.objects.get(&id).and_then(staff) else { return };
-        let home = self.crews.homes.remove(&id).unwrap_or(Home { inside: count, leaving: 0, next: 0, from: Vec2::X });
+        let Some(count) = self.objects.get(&id).and_then(staff) else { return };
+        let home = self.crews.homes.remove(&id).unwrap_or(Home { inside: count, leaving: 0, next: 0, from: Vec2::X, lost: true });
         let Some(o) = self.objects.get(&id) else { return };
-        let (root, radius) = (o.get_position(), o.geometry_info().bounding_circle_radius());
-        let (now, side) = (self.frame, o.owner_player_id);
+        let (root, info, side, now) = (o.get_position(), o.geometry_info(), o.owner_player_id, self.frame);
+        let radius = info.bounding_circle_radius();
+        let army = ["America", "China", "GLA"].iter().any(|n| o.template_name.contains(n));
+        let whole = o.construction_percent <= 0. || o.construction_percent >= 1. || !o.status.under_construction;
+        let mut finds = Vec::new();
         for i in 0..u32::from(home.inside) {
             let r = |lane| noise(id.0 ^ i.wrapping_mul(0x9E37_79B9), lane);
-            let away = Vec2::from_angle(r(72) * std::f32::consts::TAU);
             let fate = r(73);
-            let (tick, out, fate) = if fate < 0.45 { (now + 2 + (6. * r(74)) as u32, 0.35 + 0.4 * r(75), Fate::Thrown(4. + 14. * r(76))) }
-                else if fate < 0.8 { (now + 130 + (420. * r(74)) as u32, 0.55 + 0.4 * r(75), Fate::Survived) }
-                else { continue };
+            // Whoever is near a door makes it, away from what hit the place.
+            let (tick, away, out, fate) = if fate < 0.5 {
+                (now + 3 + (34. * r(74)) as u32, Vec2::from_angle(2.6 * (r(72) - 0.5)).rotate(-home.from), 0.95, Fate::Runs)
+            } else if fate < 0.8 {
+                (now + 150 + (420. * r(74)) as u32, Vec2::from_angle(r(72) * std::f32::consts::TAU), 0.55 + 0.4 * r(75), Fate::Digs)
+            } else { continue };
             let flat = root.xz() + away * radius * out;
-            self.crews.finds.push(Find { tick, at: Vec3::new(flat.x, root.y, flat.y), away, who, side, fate });
+            finds.push(Find { tick, at: Vec3::new(flat.x, root.y, flat.y), away, who: worker(o, i), side, fate });
+        }
+        // The fire finds the stores, starting where the building was hit.
+        let stores = if !army || !whole { 0 } else if o.is_kind_of(KindOf::CommandCenter) { 6 } else { ((radius / 15.) as u32).clamp(1, 4) };
+        let mut when = now + 9;
+        for i in 0..stores {
+            let r = |lane| noise(id.0 ^ i.wrapping_mul(0x85EB_CA6B), lane);
+            let along = home.from * (0.55 - 1.1 * (i as f32 + 0.5) / stores as f32);
+            let flat = root.xz() + (along + home.from.perp() * (1.1 * r(81) - 0.55)) * radius * 0.8;
+            self.crews.stores.push(Store { tick: when, at: Vec3::new(flat.x, root.y + 0.3 * info.height.min(50.) * (0.4 + r(82)), flat.y), power: 0.55 + 0.45 * r(83) + if i + 1 == stores { 0.35 } else { 0. } });
+            when += 7 + (11. * r(84)) as u32;
+        }
+        self.crews.finds.extend(finds);
+    }
+
+    /// Soldiers who were in the building and are still fit for duty.
+    pub(super) fn dig_out(&mut self, id: ObjectId, who: &'static str, count: u32) {
+        let Some(o) = self.objects.get(&id) else { return };
+        let (root, radius, side) = (o.get_position(), o.geometry_info().bounding_circle_radius(), o.owner_player_id);
+        let Some(side) = side.filter(|id| self.get_player(*id).is_some_and(|p| p.is_alive)) else { return };
+        let turn = noise(id.0, 85) * std::f32::consts::TAU;
+        for i in 0..count.min(12) {
+            let r = |lane| noise(id.0 ^ i.wrapping_mul(0xC2B2_AE35), lane);
+            // In twos and threes, wherever there is a way through.
+            let away = Vec2::from_angle(turn + (i % 3) as f32 * 2.1 + 0.5 * r(86));
+            let flat = root.xz() + away * radius * 0.92;
+            self.crews.finds.push(Find {
+                tick: self.frame + 80 + i * 13 + (20. * r(87)) as u32, at: Vec3::new(flat.x, root.y, flat.y), away, who, side: Some(side), fate: Fate::Serves,
+            });
         }
     }
 
-    fn place_staff(&mut self, who: &str, mut at: Vec3, up: f32, effects: &mut ScriptPresentationEffects<'_>) -> Option<ObjectId> {
-        at.y = self.terrain_ground_height_at(at).unwrap_or(at.y) + up;
-        self.create_object_for_owner_or_team_with_effects(who, Team::Neutral, None, at, None, effects)
+    fn place_staff(&mut self, who: &str, mut at: Vec3, side: Option<u32>, effects: &mut ScriptPresentationEffects<'_>) -> Option<ObjectId> {
+        at.y = self.terrain_ground_height_at(at).unwrap_or(at.y);
+        let team = side.and_then(|id| self.get_player(id)).map_or(Team::Neutral, |p| p.team);
+        self.create_object_for_owner_or_team_with_effects(who, team, side, at, None, effects)
+    }
+
+    /// Walls come down on whoever stands under them, whichever side he is on.
+    pub(super) fn drop_masonry(&mut self, id: ObjectId) { self.crews.masonry.push((self.frame + 13, id)); }
+
+    fn land_masonry(&mut self, effects: &mut ScriptPresentationEffects<'_>) -> GameLogicResult<()> {
+        let now = self.frame;
+        if self.crews.masonry.iter().all(|m| m.0 > now) { return Ok(()); }
+        let (due, later) = std::mem::take(&mut self.crews.masonry).into_iter().partition::<Vec<_>, _>(|m| m.0 <= now);
+        self.crews.masonry = later;
+        for (_, id) in due {
+            let Some(house) = self.objects.get(&id) else { continue };
+            let info = house.geometry_info();
+            let (at, high) = (house.get_position(), info.height.clamp(0., 60.));
+            // A tall wall reaches further out when it goes.
+            let reach = info.bounding_circle_radius() * 0.8 + 0.3 * high;
+            if high < 8. || reach < 12. { continue; }
+            let mut near = Vec::new();
+            self.partition_manager.visit_radius_coi_order(at.x, at.z, reach, |raw| near.push(ObjectId(raw)));
+            near.sort_unstable_by_key(|id| id.0);
+            near.dedup();
+            let hits: Vec<_> = near.into_iter().filter_map(|other| {
+                let o = self.objects.get(&other)?;
+                let hurt = if o.is_kind_of(KindOf::Infantry) { 1.9 } else if o.is_kind_of(KindOf::Vehicle) { 3.4 } else { return None };
+                let away = (o.get_position() - at).xz().length();
+                if other == id || !o.is_alive() || o.status.destroyed || o.contained_by.is_some() || o.status.airborne_target
+                    || away > reach || self.crews.out.iter().any(|r| r.id == other) { return None; }
+                // Not every spot gets a slab.
+                let luck = 0.35 + 0.95 * noise(other.0 ^ id.0, 91);
+                Some((other, (o.get_position() - at), hurt * high * luck * (1. - 0.6 * away / reach)))
+            }).collect();
+            for (victim, away, amount) in hits {
+                let kind = crate::game_logic::combat::DamageType::Crush;
+                let context = super::object::DamageHitContext::new(None, None, kind).with_blast_offset(away, reach);
+                self.apply_owned_damage_with_effects(victim, amount, None, kind,
+                    super::host_usa_pilot::HostDeathType::from_host_damage_type(kind), None, &context, effects)?;
+            }
+        }
+        Ok(())
+    }
+
+    fn blow_stores(&mut self, effects: &mut ScriptPresentationEffects<'_>) -> GameLogicResult<()> {
+        let now = self.frame;
+        if self.crews.stores.iter().all(|s| s.tick > now) { return Ok(()); }
+        let (due, later) = std::mem::take(&mut self.crews.stores).into_iter().partition::<Vec<_>, _>(|s| s.tick <= now);
+        self.crews.stores = later;
+        for Store { at, power, .. } in due {
+            self.note_charge(super::gunnery::ChargeKind::Blast, at, 260. * power, 34. * power);
+            self.dispatch_fx_list_at_host_position_with_effects(if power > 0.9 { "FX_GenericTankDeathExplosion" } else { "FX_BarrelDeathExplosion" }, at, effects);
+            self.fire_burst(at, 34. * power, 16. * power, ObjectId(0), effects)?;
+        }
+        Ok(())
     }
 
     /// The nearest sound building of his own side, or just away from here.
@@ -113,6 +236,8 @@ impl GameLogic {
 
     pub(super) fn tick_crews(&mut self, effects: &mut ScriptPresentationEffects<'_>) -> GameLogicResult<()> {
         if !self.motion_rules.enhanced() { return Ok(()); }
+        self.blow_stores(effects)?;
+        self.land_masonry(effects)?;
         let now = self.frame;
         // Out of the door, one after another.
         if !self.crews.homes.is_empty() {
@@ -120,13 +245,14 @@ impl GameLogic {
                 .filter(|(_, h)| h.leaving > 0 && now >= h.next).map(|(&id, &h)| (id, h)).collect();
             for (id, home) in due {
                 let Some(o) = self.objects.get(&id).filter(|o| o.is_alive()) else { self.crews.homes.remove(&id); continue };
-                let Some((who, _)) = staff(o) else { continue };
+                if staff(o).is_none() { continue; }
+                let who = worker(o, u32::from(home.inside));
                 let (root, radius, side) = (o.get_position(), o.geometry_info().bounding_circle_radius(), o.owner_player_id);
                 // Away from whoever is shooting.
                 let turn = 1.5 * (noise(id.0 ^ u32::from(home.leaving), 79) - 0.5) + 0.35;
                 let away = Vec2::from_angle(turn).rotate(-home.from);
                 let door = root.xz() + away * radius * 0.92;
-                if self.crews.out.len() < MOST && let Some(man) = self.place_staff(who, Vec3::new(door.x, root.y, door.y), 0., effects) {
+                if self.crews.out.len() < MOST && let Some(man) = self.place_staff(who, Vec3::new(door.x, root.y, door.y), None, effects) {
                     self.send_to_safety(man, side, away, Some(id));
                 }
                 if let Some(h) = self.crews.homes.get_mut(&id) {
@@ -144,23 +270,20 @@ impl GameLogic {
         let (due, later) = std::mem::take(&mut self.crews.finds).into_iter().partition::<Vec<_>, _>(|f| f.tick <= now);
         self.crews.finds = later;
         for find in due {
-            if self.crews.out.len() >= MOST { continue; }
-            match find.fate {
-                Fate::Thrown(up) => {
-                    let Some(man) = self.place_staff(find.who, find.at, up, effects) else { continue };
-                    let kind = DamageType::Explosive;
-                    let back = Vec3::new(find.away.x, 0.4, find.away.y) * 14.;
-                    let context = super::object::DamageHitContext::new(None, None, kind).with_blast_offset(back, 60.);
-                    self.apply_owned_damage_with_effects(
-                        man, 400., None, kind, super::host_usa_pilot::HostDeathType::from_host_damage_type(kind),
-                        None, &context, effects,
-                    )?;
-                }
-                Fate::Survived => {
-                    let Some(man) = self.place_staff(find.who, find.at, 0., effects) else { continue };
-                    if let Some(o) = self.objects.get_mut(&man) { o.health.current *= 0.4; }
-                    self.send_to_safety(man, find.side, find.away, None);
-                }
+            let serves = find.fate == Fate::Serves;
+            if !serves && self.crews.out.len() >= MOST { continue; }
+            let Some(man) = self.place_staff(find.who, find.at, find.side.filter(|_| serves), effects) else { continue };
+            if find.fate != Fate::Runs && let Some(o) = self.objects.get_mut(&man) {
+                o.health.current *= if serves { 0.7 } else { 0.4 };
+            }
+            if serves {
+                // Clear of the rubble, and ready for orders.
+                let to = find.at.xz() + find.away * (22. + 16. * noise(man.0, 88));
+                let mut goal = Vec3::new(to.x, find.at.y, to.y);
+                goal.y = self.terrain_ground_height_at(goal).unwrap_or(goal.y);
+                let _ = self.unit_command_script_move_to(man, goal);
+            } else {
+                self.send_to_safety(man, find.side, find.away, None);
             }
         }
         if now.is_multiple_of(10) && !self.crews.out.is_empty() {

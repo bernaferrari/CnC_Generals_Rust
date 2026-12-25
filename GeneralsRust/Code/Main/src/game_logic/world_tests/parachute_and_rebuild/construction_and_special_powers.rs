@@ -553,6 +553,25 @@ fn illegal_placement_lbc_message_residual_nonempty() {
     }
 }
 
+/// An enemy wreck neither forbids a building nor survives it.
+#[test]
+fn a_wreck_does_not_stand_in_the_way_of_a_building() {
+    use crate::game_logic::host_production_buildable_command_residual::LBC_OK;
+    use crate::game_logic::KindOf;
+    let mut logic = GameLogic::new();
+    let mut pad = crate::game_logic::ThingTemplate::new("WreckPad");
+    pad.add_kind_of(KindOf::Structure).add_kind_of(KindOf::Immobile).set_health(500.0);
+    logic.templates.insert("WreckPad".into(), pad);
+    let mut wreck = crate::game_logic::ThingTemplate::new("LyingWreck");
+    wreck.add_kind_of(KindOf::Hulk).add_kind_of(KindOf::Immobile).set_health(1.0);
+    logic.templates.insert("LyingWreck".into(), wreck);
+    logic.create_object("LyingWreck", Team::GLA, glam::Vec3::ZERO).expect("wreck");
+    assert_eq!(logic.legal_build_code_at(Team::USA, glam::Vec3::ZERO, "WreckPad"), LBC_OK);
+    assert!(logic.move_objects_for_construction_with_candidates_with_effects(
+        "WreckPad", glam::Vec3::ZERO, 0., None, None, &mut Default::default(),
+    ));
+}
+
 #[test]
 fn structure_placement_rejects_no_clear_path_residual() {
     use crate::game_logic::host_production_buildable_command_residual::{

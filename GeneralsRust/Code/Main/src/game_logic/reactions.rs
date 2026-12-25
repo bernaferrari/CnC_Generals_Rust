@@ -42,7 +42,7 @@ impl Object {
 impl GameLogic {
     /// Burning fuel or vapour in the open. It scorches, shoves and spreads
     /// fire but digs no crater, and walls shelter what is behind them.
-    fn fire_burst(
+    pub(super) fn fire_burst(
         &mut self,
         at: Vec3,
         radius: f32,

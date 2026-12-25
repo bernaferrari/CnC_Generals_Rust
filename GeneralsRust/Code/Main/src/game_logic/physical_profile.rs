@@ -146,6 +146,12 @@ impl Object {
         }
     }
 
+    /// Wrecks and torn off parts never stand in the way of a building. The
+    /// builders clear them off the site.
+    pub(crate) fn cleared_by_builders(&self) -> bool {
+        self.is_kind_of(KindOf::Hulk) || self.debris_draw.is_some()
+    }
+
     pub(crate) fn fallen_trunk(&self) -> bool {
         self.topple_data.as_ref().is_some_and(|t| {
             !t.kill_when_toppled && t.state == super::host_topple::HostToppleState::Down

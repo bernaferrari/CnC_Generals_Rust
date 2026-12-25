@@ -55,7 +55,7 @@ fn pressure_at(p: vec3f, receiver: vec3f, src: vec4f, age: f32, ceiling: f32, sl
     let gap = src.y - p.y;
     let offset = (p.xz - src.xz) / (radius * (1.0 + 0.62 * age));
     let envelope = saturate(1.0 - dot(offset, offset));
-    let rotor = saturate(gap / 8.0) * saturate(1.0 - 0.30 * gap / radius);
+    let rotor = saturate(gap / 8.0) * saturate(1.0 - 0.20 * gap / radius);
     let hull = saturate(1.0 - 1.8 * abs(gap) / radius);
     let power = select(hull, rotor, src.w > 0.0) * envelope * envelope;
     if (power <= 0. || sheltered(src.xyz, receiver, slot)) { return vec3f(0.); }

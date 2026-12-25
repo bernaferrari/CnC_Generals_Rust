@@ -751,6 +751,7 @@ impl CnCGameEngine {
                         scene.world_env.terrain_motion.wind(),
                         |pos| contact(pos).pickup(|| map.map_or_else(Default::default, |m| m.impact_surface_at(pos.x, pos.y))).1,
                     );
+                    frame.add_spouts(self.gunfire.hoses(), (scene.frame.0 as f32 - lag) * generals_sim::time::LOGIC_FRAME_TIMESTEP);
                     frame.add_zones(
                         &self.gunfire.zones(scene.frame.0, lag),
                         (scene.frame.0 as f32 - lag) * generals_sim::time::LOGIC_FRAME_TIMESTEP,
@@ -829,8 +830,18 @@ impl CnCGameEngine {
                             &surface_fx.attached_fires,
                             &surface_fx.ground_effects,
                         );
+                        let fronts = step_fx.as_deref().map_or(&scene.airborne, |s| &s.airborne).as_ref()
+                            .filter(|field| !field.fronts().is_empty());
+                        frame.stir_gas(&air, |pos| {
+                            use glam::Vec3Swizzles;
+                            fronts.map_or(glam::Vec2::ZERO, |field| field.pressure_at(pos.xzy(), |_| 1.).xz())
+                        });
                         frame.apply_airflow(&air, clear, thermal, |pos| {
                             if wall(pos.x, pos.y) { return None; }
+                            // Broken masonry is a bed of loose dust.
+                            if let Some(top) = self.render_pipeline.rubble_at(pos.x, pos.y) {
+                                return Some((top, game_client::effects::particle_renderer::RotorSurface::Ground(game_client::terrain::scorch_mesh::ImpactSurface::Sand)));
+                            }
                             contact(pos).rotor_pickup(|| surface(pos))
                         });
                         if let Some(rain) = surfaces.rain {

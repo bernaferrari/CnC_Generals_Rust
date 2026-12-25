@@ -377,6 +377,11 @@ pub struct UnitRenderInput {
     pub sub_object_visibility: crate::game_logic::host_sub_objects_upgrade::HostSubObjectVisibility,
 }
 
+impl UnitRenderInput {
+    /// A dead machine, given to the shared body physics.
+    pub(crate) fn is_wreck(&self) -> bool { matches!(self.object_pose, Some(FrozenObjectPose::Wreck(_))) }
+}
+
 /// Frozen transform before per-draw instance and physics adjustments.
 pub(super) struct MeshPose {
     position: glam::Vec3,

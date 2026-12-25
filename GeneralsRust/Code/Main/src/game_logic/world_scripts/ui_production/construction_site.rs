@@ -176,7 +176,7 @@ impl GameLogic {
         if leftover & KindOfMask::INERT.bits() != 0 {
             return false;
         }
-        if obj.is_kind_of(KindOf::Shrubbery) || obj.is_kind_of(KindOf::ClearedByBuild) {
+        if obj.is_kind_of(KindOf::Shrubbery) || obj.is_kind_of(KindOf::ClearedByBuild) || obj.cleared_by_builders() {
             return true;
         }
         if leftover & (KindOfMask::SHRUBBERY.bits() | KindOfMask::CLEARED_BY_BUILD.bits()) != 0 {

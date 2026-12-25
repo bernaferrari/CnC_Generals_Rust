@@ -1418,40 +1418,22 @@ End";
 }
 
 #[test]
-fn enhanced_slow_death_leaves_a_grounded_body_before_gradual_retirement() {
+fn enhanced_slow_death_leaves_a_body_that_never_sinks_or_fades() {
     let (mut world, id) = sinking_decal_world("INFANTRY", SINKING_VISUAL_DEATH);
     world.motion_rules = generals_sim::world_rules::MotionRules::Enhanced;
     kill(&mut world, id);
-    let body = &world.objects[&id];
-    let start = body.get_position();
-    let timer = body.slow_death.as_ref().unwrap();
-    let sink = timer.sink_at_frame;
-    let end = timer.destroy_at_frame;
-    assert!((150..=240).contains(&(sink - world.frame)));
-    assert!(end >= sink + 90);
-    assert_eq!(body.sinking_body_opacity(sink), 1.0);
-    assert_eq!(body.sinking_body_opacity(end - 30), 0.5);
-    assert_eq!(body.sinking_body_opacity(end), 0.0);
-    let check_caster = |world: &mut GameLogic, expected: f32| {
-        let frame = crate::presentation_frame::PresentationFrame::try_build_from_logic(world, 0).unwrap();
-        let actor = frame.objects.iter().find(|o| o.id == id).unwrap();
-        assert!(actor.shadows_enabled);
-        assert_eq!(actor.shadow_type_bits, crate::game_logic::host_enum_table_residual::SHADOW_DECAL);
-        assert_eq!(actor.drawable_opacity(frame.frame.0), expected);
-    };
-    check_caster(&mut world, 1.);
-    while world.frame < sink {
-        world.update();
-    }
-    assert_eq!(world.objects[&id].get_position(), start);
-    force_slow_death_lod_scale(&mut world, 0.);
+    let start = world.objects[&id].get_position();
+    let end = world.objects[&id].slow_death.as_ref().unwrap().destroy_at_frame;
+    // Long enough for the fall to end and the scenery to take him over.
+    assert!((240..=330).contains(&(end - world.frame)));
     while world.frame < end - 1 {
         world.update();
-        assert_eq!(world.objects[&id].get_position(), start, "fade must not bury the skeleton");
-        if world.frame == end - 30 {
-            check_caster(&mut world, 0.5);
-        }
+        let body = &world.objects[&id];
+        assert_eq!(body.get_position(), start);
+        assert_eq!(body.sinking_body_opacity(world.frame), 1.0);
     }
+    let frame = crate::presentation_frame::PresentationFrame::try_build_from_logic(&mut world, 0).unwrap();
+    assert!(frame.objects.iter().find(|o| o.id == id).unwrap().shadows_enabled);
     while world.frame <= end + 1 {
         world.update();
     }

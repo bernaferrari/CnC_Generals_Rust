@@ -335,8 +335,10 @@ fn fire_color(heat: f32) -> Vec3 {
 /// lost and a spreading blaze brightens without popping.
 fn fires(bodies: &[GasBody], night: bool) -> Vec<Fire> {
     let power = |b: &GasBody| {
-        let bound = b.bound();
-        b.heat * b.heat * smooth(0.10, 0.22, b.heat) * (b.density * b.radius).min(1.) * bound * bound
+        // A jet shines from its skin, not from the ball around its length.
+        // Its pieces overlap, so each counts for less.
+        let face = if b.is_tube() { 0.4 * b.radius * (b.radius + b.axis[3]) } else { b.bound() * b.bound() };
+        b.heat * b.heat * smooth(0.10, 0.22, b.heat) * (b.density * b.radius).min(1.) * face
     };
     let mut hot: Vec<(f32, &GasBody)> = bodies.iter().map(|b| (power(b), b)).filter(|(p, _)| *p > 0.05).collect();
     hot.sort_by(|a, b| b.0.total_cmp(&a.0));

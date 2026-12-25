@@ -134,10 +134,11 @@ impl GameLogic {
         {
             // Flight already advances both deadlines until ground contact.
             // Stagger a volley without touching the simulation RNG.
-            let rest = 150 + id.0.wrapping_mul(2654435761) % 91;
-            timer.sink_at_frame = timer.sink_at_frame.max(self.frame.saturating_add(rest));
-            timer.destroy_at_frame = timer.destroy_at_frame.max(timer.sink_at_frame.saturating_add(90));
-            timer.sink_rate_per_frame = timer.sink_rate_per_frame.min(0.045 * timer.accelerated_time_scale);
+            // He does not sink. The body stays on the field as scenery long
+            // after the rules have let go of him.
+            let rest = 240 + id.0.wrapping_mul(2654435761) % 91;
+            timer.destroy_at_frame = timer.destroy_at_frame.max(self.frame.saturating_add(rest));
+            timer.sink_rate_per_frame = 0.;
         }
         let hulk = object.is_kind_of(KindOf::Hulk);
         // A machine that dies on the move rolls to a stop and burns.
@@ -151,20 +152,21 @@ impl GameLogic {
             body.fuel = 1.;
         }
         // Wrecks and pieces stay on the field as cover and as things to throw
-        // about, then settle away slowly. Small scrap leaves first.
+        // about. Later they stay as scenery that forces can still move.
+        // Small scrap is handed over first.
         if self.motion_rules.enhanced() && object.loose.is_some() && !scripted_hulk && !deletion_queued
             && (hulk || object.debris_draw.is_some())
             && let Some(timer) = object.slow_death.as_mut()
         {
             let spread = id.0.wrapping_mul(2654435761) % 300;
             let rest = match object.physics_mass {
-                _ if hulk => 1500 + 2 * spread,
+                _ if hulk => 5400 + 2 * spread,
                 m if m >= 15. => 900 + spread,
                 _ => 150 + spread,
             };
             timer.sink_at_frame = self.frame.saturating_add(rest);
-            timer.destroy_at_frame = timer.sink_at_frame.saturating_add(150);
-            timer.sink_rate_per_frame = 0.035;
+            timer.destroy_at_frame = timer.sink_at_frame;
+            timer.sink_rate_per_frame = 0.;
         }
         object.native_die_runtime.slow_death = Some(NativeSlowDeath {
             source_index,

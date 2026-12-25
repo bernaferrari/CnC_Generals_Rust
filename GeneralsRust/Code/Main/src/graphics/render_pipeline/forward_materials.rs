@@ -515,14 +515,9 @@ impl ForwardPass {
             )?
         };
         if !has_bound_texture {
-            // C++ Get_Texture miss binds MissingTexture (magenta), never disables
-            // texturing and never falls back to unmodulated white output.
-            // W3DAssetManager.cpp:127-225; dx8wrapper.cpp:2875-2889. This includes
-            // the 13 in-match passes whose stages resolve empty (`stages=[]`):
-            // they previously rendered unmodulated white; they now carry the
-            // shared `w3d_missing_texture.tga` identity so missing texture data
-            // is visible exactly as retail renders an unresolvable texture.
-            pass.set_texture(0, self.ensure_fallback_texture()?);
+            // Masts and rails that never name a texture are painted by their
+            // material alone. A name that cannot be found still shows magenta.
+            pass.set_texture(0, self.ensure_plain_texture()?);
         }
         Self::assign_vertex_colors_for_pass(&mut pass, mesh, pass_index);
         Self::configure_vertex_material_for_pass(&mut pass, mesh);
@@ -971,6 +966,14 @@ impl ForwardPass {
     pub(super) fn create_fallback_texture(&self, texture_name: &str) -> Result<Arc<TextureClass>> {
         let raw = RawTexture::solid_color(texture_name.to_string(), 4, 4, [255, 0, 255, 255]);
         Self::build_texture(&raw.name, &raw)
+    }
+
+    fn ensure_plain_texture(&mut self) -> Result<Arc<TextureClass>> {
+        const NAME: &str = "@plain";
+        if let Some(texture) = self.texture_cache.get(NAME) { return Ok(texture.clone()); }
+        let texture = Self::build_texture(NAME, &RawTexture::solid_color(NAME.into(), 4, 4, [255; 4]))?;
+        self.texture_cache.insert(NAME.into(), texture.clone());
+        Ok(texture)
     }
 
     pub(super) fn ensure_fallback_texture(&mut self) -> Result<Arc<TextureClass>> {

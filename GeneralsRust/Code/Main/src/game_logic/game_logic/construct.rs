@@ -197,6 +197,7 @@ impl GameLogic {
             fieldcraft: Default::default(),
             hazard_hum: Default::default(),
             rounds: Vec::new(),
+            falling: Vec::new(),
             charges: Vec::new(),
             wakes: Vec::new(),
             knocks: Vec::new(),
@@ -1006,6 +1007,7 @@ impl GameLogic {
         self.fieldcraft.clear();
         self.hazard_hum.clear();
         self.rounds.clear();
+        self.falling.clear();
         self.charges.clear();
         self.wakes.clear();
         self.knocks.clear();

@@ -315,6 +315,7 @@ impl GameLogic {
         {
             self.update_spectre_orbit_fields_with_effects(effects)?;
         }
+        self.land_howitzer_shells(effects)?;
         let before_spectre_id = self.object_ids.next();
         self.spawn_spectre_howitzer_shell_objects_for_new_spawns_with_effects(effects);
         if self.object_ids.next() != before_spectre_id {

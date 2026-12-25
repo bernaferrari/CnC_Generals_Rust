@@ -485,7 +485,7 @@ mod tests {
         let point = Vec2::new(22., 20.);
         let live = map.surface_airflow(wind);
         assert_eq!(live.velocity(point, 35.), wind);
-        assert_eq!(live.velocity(point, -70.), wind);
+        assert_eq!(live.velocity(point, -150.), wind);
         assert_eq!(live.velocity(point + Vec2::X * 50., 4.), wind);
         let initial = live.velocity(point, 4.);
         assert!(initial.x > 0.);

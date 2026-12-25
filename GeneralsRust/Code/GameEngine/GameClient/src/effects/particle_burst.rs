@@ -240,7 +240,13 @@ pub(super) fn replaces(system: &ParticleSystem) -> bool {
     // Smoke of a warhead outlives the spark that dragged it.
     let low = name.to_ascii_lowercase();
     if (low.contains("smoke") || low.contains("trail")) && ["scudmissle", "bombtruck", "anthraxbomb", "toxicexplosion"].iter().any(|w| low.contains(w)) { return true; }
-    if napalm_part(&low) || sky_beam::Node::owns(&low) || zone::replaces(&low) { return true; }
+    if napalm_part(&low) || sky_beam::Node::owns(&low) || zone::replaces(&low) || spout::replaces(&low) { return true; }
+    // Dust of a falling building is worked out from its fall.
+    if low.starts_with("structurecollapse") && low.ends_with("shockwave") { return true; }
+    if low.starts_with("structuretransition") && low.ends_with("smoke") { return true; }
+    if low == "largestructureexplosionshockwave" { return true; }
+    // The engines of a gunship draw their own flame.
+    if matches!(low.as_str(), "spectreafterburnertrail" | "spectreengineflare") { return true; }
     if system.is_system_forever() { return false; }
     // Hulls burn as long as their fuel lasts, wherever they come to rest.
     if name.eq_ignore_ascii_case("TankFire") || name.eq_ignore_ascii_case("BuggyFire") { return true; }

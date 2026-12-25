@@ -24,9 +24,9 @@ fn harm(c: &Cell) -> f32 {
     (c.heat - 0.34).max(0.) + c.gas + c.concentration() + c.fallout
 }
 
-pub(crate) fn whirls(o: &Object) -> bool {
-    o.template_name.contains("Firestorm") && !o.template_name.contains("Test")
-}
+pub(crate) fn whirls(o: &Object) -> bool { is_whirl(&o.template_name) }
+
+pub(crate) fn is_whirl(name: &str) -> bool { name.contains("Firestorm") && !name.contains("Test") }
 
 impl GameLogic {
     /// Standing grass at a point, 0 bare to 1 waist high.

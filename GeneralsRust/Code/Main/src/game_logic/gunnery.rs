@@ -223,6 +223,7 @@ impl GameLogic {
         self.falls.retain(|f| now < f.tick + SMOULDER);
         self.falls.push(fall);
         self.bury_crew(id);
+        self.drop_masonry(id);
     }
 
     /// Note where every burning motor is, once per tick.
@@ -384,6 +385,16 @@ impl GameLogic {
             }
         }
         true
+    }
+
+    /// Shells of an aircraft that circles overhead, straight down its line of fire.
+    pub(in crate::game_logic) fn rain_rounds(&mut self, side: Option<u32>, from: Vec3, to: Vec3, calibre: f32) {
+        let now = self.frame;
+        self.frighten(side, to, 18., 0.24);
+        self.rounds.retain(|r| now < r.tick + ROUND_TICKS);
+        if self.rounds.len() >= MOST { self.rounds.drain(..MOST / 4); }
+        let seed = side.unwrap_or(0) ^ now.wrapping_mul(0x85EB_CA6B);
+        self.rounds.push(Round { from, to, tick: now, seed, calibre, struck: None });
     }
 
     /// Men do not reload in step. Longer or shorter by up to a third, evenly.

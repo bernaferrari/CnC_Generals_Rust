@@ -15,16 +15,20 @@ use crate::graphics::render_item::{AdmittedSkin, RenderItem};
 use game_engine::common::fast_hash::FxHashMap;
 use glam::{Mat4, Quat, Vec2, Vec3, Vec3Swizzles};
 use std::sync::Arc;
+mod contact;
 pub(in crate::graphics) mod shatter;
+pub(super) mod remains;
+use contact::{Block, Surface};
 use shatter::{Piece, Shape};
 
 const STEP: f32 = 1. / 60.;
 const GRAVITY: f32 = 74.;
 const GRID: usize = 20;
-/// Heaps kept, and how long one lies before the ground takes it.
-const MOST: usize = 24;
-const LASTS: f32 = 240.;
+/// Heaps kept. Beyond that the oldest goes, out of sight if there is one.
+const MOST: usize = 44;
 const SINKS: f32 = 14.;
+/// A piece that reaches this far up from its middle stands rather than lies.
+const TIPS: f32 = 4.6;
 
 /// Energy released near a heap, Y up.
 #[derive(Clone, Copy, Debug)]
@@ -34,6 +38,25 @@ pub(crate) struct Blow {
     pub damage: f32,
     pub reach: f32,
 }
+
+/// The shock of a nuclear warhead, where it has got to by now.
+#[derive(Clone, Copy, Debug)]
+pub(super) struct Wave {
+    pub at: Vec3,
+    pub id: u32,
+    pub front: f32,
+}
+
+impl Wave {
+    /// Whether it is going over `p` just now, and not some time ago.
+    fn hits(&self, p: Vec3, slack: f32) -> bool {
+        let far = self.at.distance(p);
+        far < self.front.min(WAVE_REACH) && self.front - far < slack
+    }
+}
+
+/// Farthest that wave still moves what lies about.
+const WAVE_REACH: f32 = 240.;
 
 /// A hit on a building that still stands: where, and the health it left.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -52,12 +75,49 @@ pub(super) struct Mover {
     pub radius: f32,
 }
 
+/// Air on the move: pressed down by a rotor, torn along behind a low jet, or
+/// drawn into a fire whirl.
+#[derive(Clone, Copy, Debug)]
+pub(super) enum Rotor {
+    Disc { at: Vec3, radius: f32 },
+    Wing(generals_sim::airflow::WingWake),
+    Whirl(Vec3),
+}
+
+impl Rotor {
+    /// Speed of the air along the ground at `p`, and how hard it presses.
+    fn at(&self, p: Vec3) -> (Vec3, f32) {
+        let (out, press) = match self {
+            Self::Disc { at, radius } => generals_sim::airflow::rotor((p - *at).xz() / *radius, (at.y - p.y).max(0.), *radius),
+            Self::Whirl(eye) => {
+                let arm = (p - *eye).with_y(0.);
+                let far = arm.length().max(4.);
+                let k = (1. - far / 80.).max(0.) * f32::from(p.y - eye.y < 90.);
+                let inward = -arm / far;
+                let v = (0.7 * inward + inward.cross(Vec3::Y)) * k;
+                (Vec2::new(v.x, v.z), 1.2 * k)
+            }
+            Self::Wing(wake) => { let out = wake.sample(p); (1.4 * out, out.length()) }
+        };
+        (Vec3::new(out.x, 0., out.y), press)
+    }
+
+    fn reaches(&self, p: Vec3, wide: f32) -> bool {
+        match self {
+            Self::Disc { at, radius } => at.xz().distance(p.xz()) < radius + wide,
+            Self::Whirl(eye) => eye.xz().distance(p.xz()) < 80. + wide,
+            Self::Wing(wake) => wake.origin.xz().distance(p.xz()) < generals_sim::airflow::MAX_REACH + wide,
+        }
+    }
+}
+
 /// How a building looked while it stood.
 #[derive(Clone)]
 pub(super) struct Standing {
-    /// Plain walls all the way: no turret, no second model on top.
+    /// Finished, and nothing on it that has to aim.
     pub breaks: bool,
-    pub model: String,
+    /// Tower, dish and doors are often models of their own.
+    pub models: Vec<String>,
     pub world: Mat4,
     pub team: [f32; 4],
     pub seen: u32,
@@ -113,14 +173,22 @@ pub(super) struct Ruin {
     built: Vec<(f32, u16)>,
     pub(super) upright: bool,
     heap: Vec<f32>,
+    /// The top of what lies here, once anyone needs to stand on it.
+    surface: Option<Surface>,
     awake: bool,
+    /// Moved by a load since it was last drawn.
+    pressed: bool,
     /// Seconds spent sinking.
     gone: f32,
     /// The tick of the newest blast it has felt.
     felt: u32,
+    /// The last nuclear wave that went over it.
+    swept: u32,
     /// The simulation still keeps the dead building.
     pub kept: bool,
     seen: bool,
+    /// Drawn in the last frame.
+    pub(super) shows: bool,
     palette: Arc<Vec<Mat4>>,
     /// The same for bare insides, which stay out of sight behind a sound wall.
     inside: Arc<Vec<Mat4>>,
@@ -141,6 +209,15 @@ impl Ruin {
             .max_by(|a, b| a.damage.total_cmp(&b.damage)).copied();
         let (from, force) = blow.map_or((root, 14.), |b| (b.at.with_y(b.at.y.min(root.y + 3.)), speed(b.damage)));
         let spread = blow.map_or(1., |b| b.reach.max(shape.radius * size * 0.7)).max(18.);
+        // A large building does not go at once. The failure walks through it.
+        let wide = shape.radius * size;
+        let pace = 150. / (1. + ((wide - 28.) / 14.).clamp(0., 2.4));
+        // Here and there a stretch of outer wall is left standing.
+        let stump = |place: Vec3, half: Vec3| wide > 30. && {
+            let out = (place - root).xz();
+            let part = (out.to_angle() * 1.6 + 9.) as u32;
+            out.length() > 0.55 * wide && place.y - half.y < root.y + 4. && noise(id.0 as u32 ^ part.wrapping_mul(0x51_7CC1), 31) < 0.42
+        };
         let mut bodies: Vec<Body> = shape.pieces.iter().enumerate().map(|(i, Piece { at, half, solid, crumb, floor, room })| {
             let r = |lane| noise(id.0 as u32 ^ (i as u32).wrapping_mul(0x9E37_79B9), lane);
             let place = world.transform_point3(*at);
@@ -156,7 +233,8 @@ impl Ruin {
                 at: place, turn, v,
                 spin: (Vec3::Y.cross(v) * 0.05 + Vec3::new(r(7) - 0.5, r(8) - 0.5, r(9) - 0.5) * 2.4) * light.min(1.3) * if *floor { 0.1 } else { 1. },
                 half: *half * size, rest: *at,
-                lets_go: 0.03 + away.xz().length() / 150. + 0.24 * r(10) * (1. - near) + 0.10 * (1. - (place.y - root.y) / 60.).clamp(0., 1.),
+                lets_go: if !floor && !crumb && !room && near < 0.4 && stump(place, *half * size) { f32::INFINITY }
+                    else { 0.03 + away.xz().length() / pace } + 0.24 * r(10) * (1. - near) + 0.10 * (1. - (place.y - root.y) / 60.).clamp(0., 1.),
                 still: 0., lies: None, solid: *solid, crumb: *crumb, floor: *floor, room: *room, mend: None,
             }
         }).collect();
@@ -164,7 +242,7 @@ impl Ruin {
         let mut ruin = Self {
             id, items, world, scale: size, reach, born: f64::from(tick), shown: f64::from(tick), owed: 0., bodies,
             joints: Vec::new(), built: Vec::new(), upright: false,
-            heap: vec![0.; GRID * GRID], awake: true, gone: 0., felt: tick, kept: false, seen: false,
+            heap: vec![0.; GRID * GRID], surface: None, pressed: false, awake: true, gone: 0., felt: tick, swept: 0, kept: false, seen: false, shows: true,
             palette: Arc::default(), inside: Arc::default(),
         };
         ruin.skin();
@@ -358,8 +436,100 @@ impl Ruin {
         k(z, self.world.w_axis.z) * GRID + k(x, self.world.w_axis.x)
     }
 
-    /// Feel new blasts and passing vehicles.
-    fn stir(&mut self, blows: &[Blow], movers: &[Mover]) {
+    /// Lies flat enough to stand on. Anything else is an obstacle to push over.
+    fn carries(b: &Body) -> bool { b.lies.is_some() && contact::rise(b.turn, b.half) < TIPS }
+
+    /// Bring the surface up to date with the pieces.
+    fn shape_up(&mut self) {
+        if self.surface.is_some() || self.upright { return; }
+        let root = self.world.w_axis.truncate();
+        self.surface = Some(Surface::new(root, self.reach, self.bodies.iter().skip(1).filter(|b| Self::carries(b)).map(|b| (b.at, b.turn, b.half))));
+    }
+
+    /// Height of the heap at a point: the slabs themselves, or a walkable slope over them.
+    fn high(&self, x: f32, z: f32, walk: bool) -> Option<(f32, f32)> {
+        let root = self.world.w_axis;
+        if (x - root.x).abs().max((z - root.z).abs()) >= self.reach { return None; }
+        let s = self.surface.as_ref()?;
+        let high = if walk { s.walk(x, z) } else { s.top(x, z) } - 0.9 * self.gone;
+        (high > 0.05).then_some((root.y, high))
+    }
+
+    /// A hull that drives over the heap presses down what it stands on, and
+    /// shoves aside or topples what it cannot get over. Nobody walks through a
+    /// slab that is still on end either.
+    fn press(&mut self, c: &Climb, push: Vec3) {
+        let root = self.world.w_axis.truncate();
+        if c.at.xz().distance(root.xz()) > self.reach + c.half.length() + 8. { return; }
+        let (ahead, side, up) = (c.turn * Vec3::X, c.turn * Vec3::Z, c.turn * Vec3::Y);
+        let floor = |p: Vec3| c.at.y - (up.x * (p.x - c.at.x) + up.z * (p.z - c.at.z)) / up.y.max(0.4);
+        let man = c.half.x < 3.;
+        let room = if man { 4. } else { 5.5 };
+        let mut thrown = Vec::new();
+        for i in 1..self.bodies.len() {
+            let b = &mut self.bodies[i];
+            let wide = b.half.length();
+            let gap = (b.at - c.at).with_y(0.);
+            if b.lies.is_none() && !b.lets_go.is_infinite() || gap.length() > wide + c.half.length() || b.at.y - wide > c.at.y + 12. { continue; }
+            let look = |b: &Body| {
+                let mut deep = 0_f32;
+                let count = if man { 1 } else { 4 };
+                for u in -count..=count {
+                    for w in -count..=count {
+                        let p = c.at + ahead * (c.half.x * u as f32 / count as f32) + side * (c.half.y * w as f32 / count as f32);
+                        if let Some(h) = contact::over(b.at, b.turn, b.half, p.x, p.z) { deep = deep.max(h - floor(p)); }
+                    }
+                }
+                for k in 0..8 {
+                    let sign = Vec3::new([1., -1.][k & 1], [1., -1.][k >> 1 & 1], [1., -1.][k >> 2]);
+                    let p = b.at + b.turn * (b.half * sign);
+                    let d = p - c.at;
+                    if d.dot(ahead).abs() < c.half.x && d.dot(side).abs() < c.half.y { deep = deep.max(p.y - floor(p)); }
+                }
+                deep
+            };
+            let deep = look(b);
+            if deep <= 0.05 { continue; }
+            // A man steps over what lies. Only what stands on end tips over.
+            if man && b.lies.is_some() && Self::carries(b) { continue; }
+            if deep > room || b.lies.is_none() {
+                thrown.push(i as u32);
+                continue;
+            }
+            if man { continue; }
+            // Crushed flat first, then into what lies below.
+            let flat = Vec3::AXES.map(|a| b.turn * a).into_iter().max_by(|a, b| a.y.abs().total_cmp(&b.y.abs())).unwrap_or(Vec3::Y);
+            let goal = Quat::from_rotation_arc(flat * flat.y.signum(), up) * b.turn;
+            b.turn = b.turn.slerp(goal, 0.3).normalize();
+            b.at.y -= look(b).max(0.);
+            self.surface = None;
+        }
+        if thrown.is_empty() { self.pressed |= self.surface.is_none(); return; }
+        let hard = if man { 3. } else { push.length().max(9.) };
+        for i in &thrown {
+            // A stretch of wall that was left standing goes over now.
+            let b = &mut self.bodies[*i as usize];
+            if b.lets_go.is_infinite() { b.lets_go = 0.; }
+        }
+        self.kick(|i, at, _| thrown.contains(&i).then(|| {
+            let away = (at - c.at).with_y(0.);
+            let along = push.normalize_or_zero();
+            (away.normalize_or(Vec3::X) * 0.7 + along * 0.6).normalize_or(Vec3::X) * (0.9 * hard) + Vec3::Y * if man { 0. } else { 3. + 3. * noise(i, 77) }
+        }));
+        self.pressed = true;
+    }
+
+    /// Downhill on the heap where it is steeper than rubble lies by itself.
+    fn slope(&self, cell: usize) -> Vec3 {
+        let step = 2. * self.reach / GRID as f32;
+        let (x, z) = (cell % GRID, cell / GRID);
+        let high = |x: usize, z: usize| self.heap[z.min(GRID - 1) * GRID + x.min(GRID - 1)];
+        let fall = Vec3::new(high(x.saturating_sub(1), z) - high(x + 1, z), 0., high(x, z.saturating_sub(1)) - high(x, z + 1)) / (2. * step);
+        fall * ((fall.length() - 0.45) * 8.).clamp(0., 1.) * 10.
+    }
+
+    /// Feel new blasts and moving air.
+    fn stir(&mut self, blows: &[Blow], rotors: &[Rotor]) {
         let root = self.world.w_axis.truncate();
         let felt = self.felt;
         for blow in blows.iter().filter(|b| b.tick > felt) {
@@ -374,17 +544,29 @@ impl Ruin {
                 (near > 0.08).then(|| (away.normalize_or(Vec3::Y) + Vec3::Y * (0.5 + 0.7 * noise(i, blow.tick))) * force * near * light)
             });
         }
-        for m in movers {
-            if m.at.distance(root) > m.radius + self.reach { continue; }
-            let push = m.velocity.with_y(0.);
+        for r in rotors {
+            if !r.reaches(root, self.reach) { continue; }
+            // Gravel and light panels go with the wash. Slabs do not care.
             self.kick(|i, at, half| {
-                let away = (at - m.at).with_y(0.);
-                let inside = away.length() < m.radius * 0.8 + 0.4 * half.max_element();
-                // Only what stands in the way, and only when it is not moving off already.
-                (inside && away.dot(push) > 0. && at.y - m.at.y < 14.)
-                    .then(|| (push * 0.5 + away.normalize_or_zero() * push.length() * 0.35) + Vec3::Y * (3. + 5. * noise(i, 77)))
+                let size = half.max_element();
+                if size > 3.4 { return None; }
+                let (out, press) = r.at(at);
+                let light = (1.6 / size.max(0.5)).clamp(0.35, 1.6);
+                (press * light > 0.10 && out.length_squared() > 0.01)
+                    .then(|| out * (15. * light) * (0.6 + 0.8 * noise(i, 78)) + Vec3::Y * (7. * press * light * noise(i, 79)))
             });
         }
+    }
+
+    /// Nothing that lies loose stays put under a nuclear shockwave.
+    fn sweep(&mut self, w: &Wave) {
+        self.kick(|i, at, half| {
+            let away = at - w.at;
+            let near = (1. - away.length() / WAVE_REACH).max(0.);
+            let light = (5. / half.max_element().max(1.)).powf(0.45).clamp(0.5, 1.5);
+            let r = |lane| noise(i ^ w.id, lane);
+            (near > 0.03).then(|| (away.with_y(0.).normalize_or(Vec3::X) + Vec3::Y * (0.35 + 0.5 * r(41))) * (235. * near.powf(1.5) * light * (0.55 + 0.7 * r(42))))
+        });
     }
 
     fn kick(&mut self, force: impl Fn(u32, Vec3, Vec3) -> Option<Vec3>) {
@@ -393,30 +575,41 @@ impl Ruin {
             // A standing wall answers to `knock`.
             if self.upright && b.lies.is_none() { continue; }
             let Some(v) = force(i as u32, b.at, b.half) else { continue };
+            // What a steady push already carries along needs no more of it.
+            if b.lies.is_none() && b.v.dot(v) > 0.6 * v.length_squared() { continue; }
             b.lets_go = 0.;
-            b.v = (b.v + v).clamp_length_max(120.);
+            // Four blasts at once still do not make a slab fly like a pebble.
+            b.v = (b.v + v).clamp_length_max(130. * (4. / b.half.max_element().max(1.)).clamp(0.62, 1.));
             b.spin = (b.spin + Vec3::Y.cross(v) * 0.09).clamp_length_max(14.);
             b.still = 0.;
             if let Some((cell, high)) = b.lies.take() { self.heap[cell] -= high; }
-            self.awake = true;
+            (self.awake, self.surface) = (true, None);
         }
     }
 
-    fn advance(&mut self, tick: f64, ground: &dyn Fn(f32, f32) -> Option<f32>) {
+    fn advance(&mut self, tick: f64, ground: &dyn Fn(f32, f32) -> Option<f32>, blocks: &[Block]) {
         let dt = ((tick - self.shown) / f64::from(generals_sim::time::LOGIC_HZ)) as f32;
         if dt <= 0. { return; }
         self.shown = tick;
-        if !self.awake { return; }
+        if !self.awake {
+            if std::mem::take(&mut self.pressed) { self.skin(); }
+            return;
+        }
+        // Only what stands close enough to be hit.
+        let root = self.world.w_axis.truncate();
+        let far = if self.swept == 0 { 2. * self.reach + 40. } else { 320. };
+        let blocks: Vec<Block> = blocks.iter().filter(|b| b.id != self.id && b.near(root, far)).copied().collect();
+        self.surface = None;
         self.owed += dt.min(6.);
         while self.owed >= STEP && self.awake {
             self.owed -= STEP;
-            self.step(ground);
+            self.step(ground, &blocks);
         }
         if !self.awake { self.owed = 0.; }
         self.skin();
     }
 
-    fn step(&mut self, ground: &dyn Fn(f32, f32) -> Option<f32>) {
+    fn step(&mut self, ground: &dyn Fn(f32, f32) -> Option<f32>, blocks: &[Block]) {
         let age = self.age() - self.owed;
         let base = self.world.w_axis.y;
         let cell_area = (2. * self.reach / GRID as f32).powi(2);
@@ -440,12 +633,18 @@ impl Ruin {
             awake = true;
             if age < self.bodies[i].lets_go { continue; }
             let cell = self.cell(at.x, at.z);
-            let heap = self.heap[cell];
+            // Thrown clear of the heap, it lies on the bare ground.
+            let clear = (at.x - self.world.w_axis.x).abs().max((at.z - self.world.w_axis.z).abs()) > self.reach;
+            let heap = if clear { 0. } else { self.heap[cell] };
             let floor = ground(at.x, at.z).unwrap_or(base) + heap;
+            let fall = if clear { Vec3::ZERO } else { self.slope(cell) };
             let b = &mut self.bodies[i];
             b.v.y -= GRAVITY * STEP;
             b.v *= 1. - 0.25 * STEP;
             b.at += b.v * STEP;
+            let mut held = false;
+            for block in blocks { held |= block.stop(&mut b.at, &mut b.v, b.turn, half); }
+            if held { b.still = 0.; }
             b.turn = (Quat::from_scaled_axis(b.spin * STEP) * b.turn).normalize();
             // Height of the box above its centre, whichever way it lies.
             let axes = Vec3::AXES.map(|a| b.turn * a);
@@ -459,18 +658,20 @@ impl Ruin {
             let grip = (-10. * STEP).exp();
             b.v.x *= grip;
             b.v.z *= grip;
+            // A pile this steep does not hold. What lands on it slides off.
+            if !b.floor { b.v += (fall * 2.4).with_y(0.).clamp_length_max(6.) * (1. - grip); }
             // Topple onto the widest face that is already nearly down.
             let (flat, _) = axes.iter().zip(half.to_array())
                 .map(|(a, h)| (*a * a.y.signum(), a.y.abs() * (1. + 1.2 * (1. - h / half.max_element()))))
                 .max_by(|a, b| a.1.total_cmp(&b.1)).unwrap_or((Vec3::Y, 1.));
             // Rubble leans. The amount differs from piece to piece.
-            let lean = if heap > 0. { 0.55 } else { 0.10 };
+            let lean = if heap > 0. { 0.95 } else { 0.10 };
             let goal = Vec3::new((noise(i as u32, 5) - 0.5) * lean, 1., (noise(i as u32, 6) - 0.5) * lean).normalize();
             b.spin = b.spin * (-8. * STEP).exp() + flat.cross(goal) * (52. * STEP);
             if b.v.length_squared() < 6. && b.spin.length_squared() < 0.25 { b.still += STEP } else { b.still = 0. }
             if b.still > 0.25 || age > b.lets_go + 9. && b.v.length_squared() < 60. {
                 let volume = 8. * half.x * half.y * half.z * if b.solid { 0.34 } else if b.crumb { 0.5 } else { 0.10 };
-                let high = (volume / cell_area).min(tall * 0.8);
+                let high = if clear { 0. } else { (volume / cell_area).min(tall * 0.8) };
                 b.v = Vec3::ZERO;
                 b.spin = Vec3::ZERO;
                 b.lies = Some((cell, high));
@@ -491,6 +692,10 @@ impl Ruin {
             if b.crumb && age < b.lets_go { return back * Mat4::from_translation(b.at) * Mat4::from_scale(Vec3::splat(1e-6)); }
             back * Mat4::from_scale_rotation_translation(size, b.turn, b.at + sunk) * Mat4::from_translation(-b.rest)
         }));
+        // Gravel swells up under the slabs once most of them are down.
+        let up = if self.upright { 0. } else if self.awake { ((age - 0.5) / 3.).clamp(0., 1.) } else { 1. };
+        let up = (up * up * (3. - 2. * up)).max(1e-4);
+        palette.push(back * Mat4::from_translation(sunk - Vec3::Y * (1. - up)) * self.world * Mat4::from_scale(Vec3::new(0.7 + 0.3 * up, up, 0.7 + 0.3 * up)));
         self.palette = Arc::new(palette);
         self.inside = if self.bodies[1..].iter().any(Body::stands) {
             let mut inside = Vec::clone(&self.palette);
@@ -515,9 +720,78 @@ pub(super) struct Ruins {
     heard: u32,
     shapes: FxHashMap<String, Option<Arc<Shape>>>,
     heaps: Vec<Ruin>,
+    /// Who is on top of a heap right now, and how high it carries them.
+    climbers: FxHashMap<ObjectId, Climb>,
+}
+
+/// How a heap lifts and tilts whoever crosses it.
+#[derive(Clone, Copy, Default)]
+struct Climb {
+    lift: f32, pitch: f32, roll: f32, tick: f64,
+    /// Where the underside ended up, and how long and wide it is.
+    at: Vec3, turn: Quat, half: Vec2,
 }
 
 impl Ruins {
+    /// Ground level and height of the rubble at a point.
+    fn lying(&self, x: f32, z: f32, walk: bool) -> Option<(f32, f32)> {
+        self.heaps.iter().filter(|r| !r.upright).filter_map(|r| r.high(x, z, walk)).max_by(|a, b| a.1.total_cmp(&b.1))
+    }
+
+    /// Height of the rubble at a point, none where the ground is bare.
+    pub(super) fn thick(&self, x: f32, z: f32) -> f32 { self.lying(x, z, false).map_or(0., |r| r.1) }
+
+    /// `extra` is the height of other things lying about, for whoever is on foot.
+    fn climb(&mut self, id: ObjectId, matrix: Mat4, size: f32, tick: f64, extra: f32) -> Mat4 {
+        let at = matrix.w_axis.truncate();
+        for r in &mut self.heaps {
+            let root = r.world.w_axis;
+            if (at.x - root.x).abs().max((at.z - root.z).abs()) < r.reach + size { r.shape_up(); }
+        }
+        let ahead = matrix.x_axis.truncate().with_y(0.).normalize_or(Vec3::X);
+        let side = ahead.cross(Vec3::Y);
+        let half = if size == 0. { Vec2::splat(1.3) } else { Vec2::new(0.85, 0.54) * size };
+        let was = self.climbers.get(&id).copied().unwrap_or(Climb { tick, ..Default::default() });
+        let goal = if size == 0. {
+            Climb { lift: self.lying(at.x, at.z, true).map_or(0., |r| r.1).max(extra), ..Default::default() }
+        } else {
+            // Tracks bridge the dips: each quarter of the hull bears on what is below it.
+            let quarter = |u: f32, w: f32| {
+                let mut sum = 0.;
+                for a in [0.12, 0.5, 0.95] {
+                    for b in [0.2, 0.9] {
+                        let p = at + ahead * (a * u * half.x) + side * (b * w * half.y);
+                        sum += self.thick(p.x, p.z);
+                    }
+                }
+                sum / 6.
+            };
+            let [fl, fr, bl, br] = [quarter(1., -1.), quarter(1., 1.), quarter(-1., -1.), quarter(-1., 1.)];
+            let pitch = ((fl + fr - bl - br) / (2. * half.x)).atan().clamp(-0.5, 0.5);
+            let roll = ((fr + br - fl - bl) / (2. * half.y)).atan().clamp(-0.4, 0.4);
+            // Leaning never puts an edge into the ground.
+            let mean = (fl + fr + bl + br) / 4.;
+            Climb { lift: mean.max(if mean > 0.02 { pitch.abs().tan() * half.x + roll.abs().tan() * half.y - 0.4 } else { 0. }), pitch, roll, ..Default::default() }
+        };
+        // It works its way up and settles down, it does not jump.
+        let k = 1. - (-((tick - was.tick).clamp(0., 30.) as f32) / if size == 0. { 1.6 } else { 3. }).exp();
+        let mix = |a: f32, b: f32| a + (b - a) * k;
+        let mut now = Climb { lift: mix(was.lift, goal.lift), pitch: mix(was.pitch, goal.pitch), roll: mix(was.roll, goal.roll), tick, half, ..Default::default() };
+        let beside = self.heaps.iter().any(|r| !r.upright && (at - r.world.w_axis.truncate()).with_y(0.).length() < 1.5 * r.reach + size);
+        if now.lift < 0.02 && goal.lift <= 0. && now.pitch.abs() + now.roll.abs() < 0.01 {
+            // Nothing below it and nothing under way. It may still run into something.
+            if beside { (now.at, now.turn) = (at, matrix.to_scale_rotation_translation().1); self.climbers.insert(id, now); }
+            else { self.climbers.remove(&id); }
+            return matrix;
+        }
+        let lean = Quat::from_axis_angle(side, now.pitch) * Quat::from_axis_angle(ahead, -now.roll);
+        let mut out = Mat4::from_quat(lean) * Mat4 { w_axis: glam::Vec4::W, ..matrix };
+        out.w_axis = (at + Vec3::Y * now.lift).extend(matrix.w_axis.w);
+        (now.at, now.turn) = (out.w_axis.truncate(), out.to_scale_rotation_translation().1);
+        self.climbers.insert(id, now);
+        out
+    }
+
     /// Deaths and blasts of the ticks since the last call.
     pub(super) fn hear(&mut self, falls: impl Iterator<Item = (ObjectId, u32)>, blows: impl Iterator<Item = Blow>, knocks: &[Knock], now: u32) {
         if now + 30 < self.newest { *self = Self::default(); }
@@ -563,7 +837,8 @@ impl Ruins {
 
     pub(super) fn raise(&mut self, id: ObjectId, items: Vec<RenderItem>, shape: &Shape, world: Mat4, tick: u32) {
         if self.heaps.len() >= MOST {
-            if let Some(oldest) = self.heaps.iter().position(|r| !r.kept) { self.heaps.remove(oldest); }
+            let old = |r: &Ruin| !r.kept && !r.upright;
+            if let Some(oldest) = self.heaps.iter().position(|r| old(r) && !r.shows).or_else(|| self.heaps.iter().position(old)) { self.heaps.remove(oldest); }
         }
         self.heaps.push(Ruin::new(id, items, shape, world, tick, &self.blows));
     }
@@ -578,7 +853,7 @@ impl Ruins {
 
     /// Move everything on to `tick` and hand out what the player may see.
     pub(super) fn draw(
-        &mut self, tick: f64, movers: &[Mover], sites: &[(Vec3, f32)], health: impl Fn(ObjectId) -> Option<f32>,
+        &mut self, tick: f64, loads: &[(Climb, Vec3)], blocks: &[Block], rotors: &[Rotor], waves: &[Wave], sites: &[(Vec3, f32)], health: impl Fn(ObjectId) -> Option<f32>, in_view: impl Fn(Vec3, f32) -> bool,
         fog: Option<&PresentationFowGrid>, ground: &dyn Fn(f32, f32) -> Option<f32>, mut show: impl FnMut(RenderItem),
     ) {
         let blows = std::mem::take(&mut self.blows);
@@ -594,14 +869,21 @@ impl Ruins {
                 r.repair(left);
                 if left > 0.97 && !r.awake && r.lost() <= 0. { return false; }
             }
-            r.stir(&blows, movers);
+            let foot = r.world.w_axis.truncate();
+            let wave = waves.iter().find(|w| w.id != r.swept && w.hits(foot, 110.));
+            if let Some(w) = wave.filter(|_| !r.upright) {
+                r.swept = w.id;
+                r.sweep(w);
+            }
+            r.stir(&blows, rotors);
+            for (climb, push) in loads { r.press(climb, *push); }
             let before = r.shown;
-            r.advance(tick, ground);
-            // The ground takes old rubble, and builders clear what is in the way.
+            r.advance(tick, ground, blocks);
+            // It stays for good, unless builders clear what is in the way.
             let root = r.world.w_axis.truncate();
             let cleared = sites.iter().any(|(at, radius)| at.distance(root) < radius + 0.35 * r.reach);
-            if !r.kept && !r.upright && (r.age() > LASTS || cleared || r.gone > 0.) && !r.awake {
-                r.gone += ((r.shown - before) / f64::from(generals_sim::time::LOGIC_HZ)) as f32 * if cleared { 5. } else { 1. };
+            if !r.kept && !r.upright && (cleared || r.gone > 0.) && !r.awake {
+                r.gone += ((r.shown - before) / f64::from(generals_sim::time::LOGIC_HZ)) as f32 * 5.;
                 r.skin();
             }
             r.gone < SINKS
@@ -610,7 +892,9 @@ impl Ruins {
             let at = r.world.w_axis;
             let state = fog.map_or(PresentationFowGrid::CELL_VISIBLE, |f| f.state_at_world_xy(at.x, at.z));
             r.seen |= state == PresentationFowGrid::CELL_VISIBLE;
-            if !r.seen || state == PresentationFowGrid::CELL_HIDDEN { continue; }
+            // Pieces of it may lie a long way off.
+            r.shows = in_view(at.truncate(), if r.swept == 0 { 90. } else { 260. });
+            if !r.shows || !r.seen || state == PresentationFowGrid::CELL_HIDDEN { continue; }
             for item in &r.items {
                 let mut item = item.clone();
                 item.fow_visibility = if state == PresentationFowGrid::CELL_VISIBLE { ObjectVisibility::VISIBLE } else { ObjectVisibility::FOGGED };
@@ -624,6 +908,34 @@ impl Ruins {
 }
 
 impl super::RenderPipeline {
+    /// Top of the rubble at a point on the ground, where any lies.
+    pub(crate) fn rubble_at(&self, x: f32, z: f32) -> Option<f32> {
+        self.ruins.lying(x, z, false).map(|(base, high)| base + high)
+    }
+
+    /// Rubble carries what drives or walks over it. `matrix` is lifted onto the
+    /// heap below it, and a hull leans the way the heap slopes.
+    pub(super) fn climb(&mut self, u: &crate::presentation_frame::UnitRenderInput, matrix: Mat4) -> Mat4 {
+        if self.ruins.heaps.is_empty() && self.ruins.climbers.is_empty() && self.remains.idle() { return matrix; }
+        if !u.rests_on_ground || u.is_structure { self.ruins.climbers.remove(&u.id); return matrix; }
+        let tick = self.interpolation.shown_tick(u.logic_frame);
+        let size = if u.object_type == crate::presentation_frame::PresentationObjectType::Infantry { 0. } else { u.selection_radius.clamp(4., 26.) };
+        // Men step over wrecks and scrap. Tracks shove them.
+        let extra = if size == 0. && !u.destroyed { self.remains.slope(matrix.w_axis.truncate()) } else { 0. };
+        self.ruins.climb(u.id, matrix, size, tick, extra)
+    }
+
+    /// Keep what the unit at `index` just drew as its remains.
+    pub(super) fn take_remains(&mut self, (id, index, kind, from): (ObjectId, usize, remains::Kind, usize), units: &[crate::presentation_frame::UnitRenderInput]) {
+        let u = &units[index];
+        let mine = |i: &RenderItem| i.owner == crate::graphics::render_item::RenderItemOwner::Object(id);
+        if from >= self.render_items.len() || !self.render_items[from..].iter().all(mine) { return; }
+        let items = self.render_items.split_off(from);
+        let hips = self.soldiers.contacts((id, 0)).map(|c| c[2]).filter(|_| kind == remains::Kind::Body);
+        let middle = hips.map(|h| h.with_y(items[0].world_position.y));
+        self.remains.take(u, kind, middle, items, u.logic_frame);
+    }
+
     #[allow(clippy::too_many_arguments)]
     pub(super) fn collect_ruins(
         &mut self, graphics: &crate::graphics::graphics_system::GraphicsSystem,
@@ -633,64 +945,88 @@ impl super::RenderPipeline {
     ) {
         let Some(frame) = frame.filter(|f| f.host_physics_visuals.enhanced) else { return };
         let now = frame.frame.0;
-        let (mut movers, mut sites) = (Vec::new(), Vec::new());
-        let quiet = self.ruins.idle();
+        let (mut movers, mut sites, mut loads, mut blocks) = (Vec::new(), Vec::new(), Vec::new(), Vec::new());
+        let quiet = self.ruins.idle() && self.remains.idle();
         for u in units {
             if u.is_structure {
                 if u.under_construction && !quiet { sites.push((u.position, u.selection_radius)); }
+                if !quiet && !u.destroyed && !u.under_construction
+                    && let Some(o) = frame.objects.by_id(u.id) && o.max_height_above_position > 3.
+                {
+                    let half = o.pick_box_half_extents.map_or(Vec2::splat(0.7 * u.selection_radius), Vec2::from);
+                    let turn = u.world_matrix_with_drawable_instance(None).to_scale_rotation_translation().1;
+                    blocks.push(Block { id: u.id, at: u.position, turn, half, tall: o.max_height_above_position, velocity: Vec3::ZERO });
+                }
                 if u.destroyed || self.ruins.holds(u.id) { continue; }
-                let Some(model) = u.draw_models.iter().find(|m| !m.model_key.trim().is_empty()) else { continue };
-                let breaks = !u.under_construction && u.draw_models.iter().filter(|m| !m.model_key.trim().is_empty()).count() == 1
-                    && frame.objects.by_id(u.id).is_some_and(|o| !o.has_weapon);
+                let models = || u.draw_models.iter().map(|m| &m.model_key).filter(|m| !m.trim().is_empty());
+                if models().next().is_none() { continue; }
+                let breaks = !u.under_construction && frame.objects.by_id(u.id).is_some_and(|o| !o.has_weapon);
                 match self.ruins.standing.get_mut(&u.id) {
                     Some(s) => {
                         s.breaks = breaks;
                         s.seen = now;
-                        if s.model != model.model_key { s.model.clone_from(&model.model_key); }
+                        if !s.models.iter().eq(models()) { s.models = models().cloned().collect(); }
                         s.team = u.team_color;
                     }
                     None => {
                         let world = super::gameplay_to_render_transform(u.world_matrix_with_drawable_instance(None));
-                        self.ruins.standing.insert(u.id, Standing { breaks, model: model.model_key.clone(), world, team: u.team_color, seen: now });
+                        self.ruins.standing.insert(u.id, Standing { breaks, models: models().cloned().collect(), world, team: u.team_color, seen: now });
                     }
                 }
-            } else if !quiet && u.object_type == crate::presentation_frame::PresentationObjectType::Vehicle
-                && u.velocity.length_squared() > 36. {
-                movers.push(Mover { at: u.position, velocity: u.velocity, radius: u.selection_radius });
+            } else if !quiet {
+                let vehicle = u.object_type == crate::presentation_frame::PresentationObjectType::Vehicle;
+                let climb = self.ruins.climbers.get(&u.id).copied();
+                if let Some(c) = climb.filter(|_| !u.destroyed && (vehicle || u.velocity.length_squared() > 4.)) { loads.push((c, u.velocity.with_y(0.))); }
+                if !vehicle || u.destroyed || !u.rests_on_ground { continue; }
+                let at = u.position + Vec3::Y * climb.map_or(0., |c| c.lift);
+                let mut hull = Block::hull(u.id, &u.world_matrix_with_drawable_instance(None), u.selection_radius, u.velocity);
+                hull.at = at;
+                blocks.push(hull);
+                if u.velocity.length_squared() > 36. { movers.push(Mover { at, velocity: u.velocity, radius: u.selection_radius }); }
             }
         }
         let mut work: Vec<_> = self.ruins.take_cracks().into_iter().map(|c| (c, false)).collect();
         work.extend(self.ruins.take_falls().into_iter().map(|f| (f, true)));
         for ((id, tick, was), dead) in work {
             if dead && self.ruins.fell(id, tick) { continue; }
-            let Some(model) = graphics.get_model(&was.model).cloned() else { continue };
-            let shape = self.ruins.shape(&was.model, || {
+            let models: Vec<_> = was.models.iter().filter_map(|m| graphics.get_model(m).cloned()).collect();
+            let name = was.models.join("+");
+            let parts: Vec<_> = models.iter().flat_map(|m| (0..m.meshes.len()).map(move |i| (m, i))).collect();
+            let meshes: Vec<_> = parts.iter().map(|(m, i)| &m.meshes[*i]).collect();
+            let shape = self.ruins.shape(&name, || {
                 let axis = super::gameplay_to_render_axis_matrix();
-                shatter::shatter(&model, axis, |i| {
-                    let name = &model.meshes[i].name;
-                    if ["MUZZLEFX", "BARRELFX", "HEADLIGHT"].iter().any(|k| name.contains(k)) { return None; }
+                shatter::shatter(&name, &meshes, axis, |at| {
+                    let (model, i) = parts[at];
+                    if ["MUZZLEFX", "BARRELFX", "HEADLIGHT"].iter().any(|k| meshes[at].name.contains(k)) { return None; }
                     model.mesh_local_transform_for_animation(i, 0, 0.)
                 })
             });
             let Some(shape) = shape else { continue };
             let at = was.world.w_axis.truncate();
             let mut items: Vec<RenderItem> = shape.skins.iter().map(|(i, _)| {
-                let mesh = &model.meshes[*i];
-                let mut item = RenderItem::new(id, format!("{}{}", shatter::MODEL, was.model), *i, at, was.world, &mesh.material,
+                let mesh = meshes[*i];
+                let mut item = RenderItem::new(id, format!("{}{name}", shatter::MODEL), *i, at, was.world, &mesh.material,
                     Self::render_pass_for_material(&mesh.material));
                 item.apply_frozen_presentation_visuals(ObjectVisibility::VISIBLE, 0., was.team, false, [0.; 4]);
                 item.apply_house_color_livery(&mesh.name);
                 item
             }).collect();
             if !shape.core.indices.is_empty() {
-                items.push(RenderItem::new(id, format!("{}{}", shatter::MODEL, was.model), usize::MAX, at, was.world,
+                items.push(RenderItem::new(id, format!("{}{name}", shatter::MODEL), usize::MAX, at, was.world,
                     &Default::default(), super::RenderPass::ForwardOpaque));
             }
             for item in &mut items { item.ruin = Some(shape.clone()); }
             if dead { self.ruins.raise(id, items, &shape, was.world, tick); }
             else { self.ruins.heaps.push(Ruin::cracked(id, items, &shape, was.world, tick.saturating_sub(1))); }
         }
-        if self.ruins.idle() { return; }
+        if self.ruins.idle() && self.remains.idle() { return; }
+        #[cfg(feature = "game_client")]
+        let rotors: Vec<Rotor> = frame.surface_motion.live.iter().filter(|(_, r)| r[3] > 0.)
+            .map(|(_, [x, y, z, radius])| Rotor::Disc { at: Vec3::new(*x, *y, *z), radius: *radius })
+            .chain(frame.surface_motion.wings.iter().map(|w| Rotor::Wing(*w)))
+            .chain(frame.objects.iter().filter(|u| !u.destroyed && crate::game_logic::elements::is_whirl(&u.template_name)).map(|u| Rotor::Whirl(u.position))).collect();
+        #[cfg(not(feature = "game_client"))]
+        let rotors: Vec<Rotor> = Vec::new();
         #[cfg(feature = "game_client")]
         let terrain = self.native_terrain.as_ref();
         let ground = |x: f32, z: f32| -> Option<f32> {
@@ -698,17 +1034,30 @@ impl super::RenderPipeline {
             if let Some(h) = terrain.and_then(|t| t.rendered_ground_height(x, z, relief)) { return Some(h); }
             frame.world_env.sample_gameplay_terrain_height(x, z)
         };
+        let tick = self.interpolation.shown_tick(now);
+        let fog = (!bypass).then_some(&frame.fow_grid);
+        let in_view = |at: Vec3, wide: f32| !frustum.iter().any(|p| p.normal.dot(at) + p.distance < -wide);
         let items = &mut self.render_items;
+        let waves: Vec<Wave> = frame.nuclear_bursts.iter().map(|b| Wave {
+            at: b.center.xzy(), id: b.id, front: generals_sim::special_power_strikes::neutron_front(b.elapsed_ticks as f32).0,
+        }).collect();
+        let forces = remains::Forces { waves: &waves, blows: &self.ruins.blows, movers: &movers, blocks: &blocks, rotors: &rotors, sites: &sites };
+        // Bodies and hulls thrown onto a heap stay on top of it.
+        let lying = &self.ruins;
+        let top = |x: f32, z: f32| ground(x, z).map(|h| h + lying.thick(x, z));
+        self.remains.draw(tick, now, &forces, |id| frame.objects.by_id(id).is_some(), fog, &top, &mut self.soldiers.scattered, |at| in_view(at, 40.), |mut item| {
+            item.distance = item.world_position.distance(camera);
+            items.push(item);
+        });
         self.ruins.draw(
-            self.interpolation.shown_tick(now), &movers, &sites, |id| frame.objects.by_id(id).map(|o| if o.health_max > 0. { o.health_current / o.health_max } else { 1. }),
-            (!bypass).then_some(&frame.fow_grid), &ground,
+            tick, &loads, &blocks, &rotors, &waves, &sites, |id| frame.objects.by_id(id).map(|o| if o.health_max > 0. { o.health_current / o.health_max } else { 1. }), in_view,
+            fog, &ground,
             |mut item| {
-                let at = item.world_position;
-                if frustum.iter().any(|p| p.normal.dot(at) + p.distance < -90.) { return; }
-                item.distance = at.distance(camera);
+                item.distance = item.world_position.distance(camera);
                 items.push(item);
             },
         );
+        self.ruins.climbers.retain(|_, c| tick - c.tick < 60. && c.tick <= tick);
         // One that is coming apart is watched through its pieces instead.
         let heaps = &self.ruins.heaps;
         self.ruins.standing.retain(|id, s| now <= s.seen + 90 || heaps.iter().any(|r| r.upright && r.id == *id));
@@ -733,7 +1082,7 @@ mod tests {
         while r.awake {
             tick += 1.;
             assert!(tick < from + 600., "never came to rest");
-            r.advance(tick, &|_, _| Some(0.));
+            r.advance(tick, &|_, _| Some(0.), &[]);
         }
         tick
     }
@@ -753,12 +1102,47 @@ mod tests {
             assert!(lean[i] <= (r.built[i].0 * 1.2).max(r.built[i].0 + SLACK), "{i} at {} leans {}", b.at, lean[i]);
         }
         let mut tick = settle(&mut r, 110.);
-        for _ in 0..4000 { tick += 1.; r.repair(1.); r.advance(tick, &|_, _| Some(0.)); }
+        for _ in 0..4000 { tick += 1.; r.repair(1.); r.advance(tick, &|_, _| Some(0.), &[]); }
         assert!(r.lost() == 0. && !r.awake, "mended: {}", r.lost());
         r.fell(tick as u32, &shape, &[]);
         assert!(r.awake && !r.upright);
         settle(&mut r, tick);
         assert!(r.lost() > 0.99);
+    }
+
+    #[test]
+    fn a_hull_climbs_over_a_heap_and_comes_down_again() {
+        let shape = tower();
+        let mut r = Ruin::cracked(ObjectId(7), Vec::new(), &shape, Mat4::IDENTITY, 100);
+        r.shown = 110.;
+        r.fell(110, &shape, &[]);
+        let tick = settle(&mut r, 110.);
+        r.shape_up();
+        let top = (0..60).flat_map(|i| (0..60).map(move |k| (i, k))).filter_map(|(i, k)| r.high(i as f32 - 30., k as f32 - 30., false)).map(|h| h.1).fold(0., f32::max);
+        let mut all = Ruins { heaps: vec![r], ..Default::default() };
+        let (mut most, mut nose, mut last) = (0_f32, 0_f32, 0_f32);
+        for i in 0..200 {
+            let x = -100. + i as f32;
+            let m = all.climb(ObjectId(9), Mat4::from_translation(Vec3::X * x), 12., f64::from(i), 0.);
+            // What is below the hull is below it, whatever it was before.
+            if let Some(c) = all.climbers.get(&ObjectId(9)).copied() {
+                all.heaps[0].press(&c, Vec3::X * 20.);
+                let up = c.turn * Vec3::Y;
+                for b in all.heaps[0].bodies.iter().skip(1).filter(|b| Ruin::carries(b)) {
+                    if let Some(h) = contact::over(b.at, b.turn, b.half, c.at.x, c.at.z) { assert!(h < c.at.y + 0.3, "cuts at {x}: {h} over {}", c.at.y); }
+                }
+                assert!(up.y > 0.6);
+            }
+            assert!((m.w_axis.y - last).abs() < 2., "jumps at {x}");
+            all.heaps[0].advance(tick + f64::from(i), &|_, _| Some(0.), &[]);
+            all.heaps[0].shape_up();
+            last = m.w_axis.y;
+            most = most.max(last);
+            if x < -10. { nose = nose.max(m.x_axis.y); }
+        }
+        assert!(most > 0.8 && most <= top + 0.1, "{most} of {top}");
+        assert!(nose > 0.03, "noses up on the way: {nose}");
+        assert!(last < 0.05);
     }
 
     /// Four walls and a wide roof of tiles: whole, the middle holds; with a wall
@@ -784,6 +1168,21 @@ mod tests {
         let roof = |x: f32| r.bodies.iter().skip(1).filter(|b| b.at.y > 12. && (b.at.x - x).abs() < 1. && b.stands()).count();
         assert!(roof(-25.) <= 2, "{} tiles hang over the gap", roof(-25.));
         assert_eq!(roof(25.), 6);
+    }
+
+    #[test]
+    fn a_nuclear_wave_sweeps_a_heap_away_and_leaves_the_far_one() {
+        let sweep = |far: f32| {
+            let mut r = Ruin::new(ObjectId(7), Vec::new(), &tower(), Mat4::IDENTITY, 100, &[]);
+            let done = settle(&mut r, 100.);
+            let before: Vec<Vec3> = r.bodies.iter().map(|b| b.at).collect();
+            r.sweep(&Wave { at: Vec3::X * -far, id: 9, front: far });
+            if r.awake { settle(&mut r, done); }
+            assert!(r.bodies[1..].iter().all(|b| b.at.y > 0.2 && b.at.y < 24.), "nothing hangs in the air");
+            r.bodies.iter().zip(&before).skip(1).map(|(b, p)| b.at.x - p.x).sum::<f32>() / 64.
+        };
+        let (near, mid, far) = (sweep(80.), sweep(150.), sweep(400.));
+        assert!(near > 40. && mid > 5. && near > mid && far == 0., "{near} {mid} {far}");
     }
 
     #[test]

@@ -619,6 +619,8 @@ pub struct RenderItem {
     /// Frozen Drawable StealthLook opacity, kept separate from FOW alpha.
     /// Values below one force the renderer onto its alpha-blended path.
     pub presentation_opacity: f32,
+    /// Left behind by the dead. It casts its own shadow.
+    pub(super) relic: bool,
     /// The broken building this item is a part of.
     pub(super) ruin: Option<Arc<super::render_pipeline::ruins::shatter::Shape>>,
     /// Render-space elevation shared by every piece of a building.
@@ -739,6 +741,7 @@ impl RenderItem {
             presentation_opacity: 1.0,
             construction_front: None,
             ruin: None,
+            relic: false,
             frozen_direct_scene_shroud: None,
             frozen_objectless_drawable_shroud: None,
             terrain_prop_projected_shroud: false,

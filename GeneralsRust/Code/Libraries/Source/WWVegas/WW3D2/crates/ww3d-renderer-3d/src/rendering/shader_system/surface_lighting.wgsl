@@ -270,13 +270,33 @@ fn shade_surface(position: vec3f, normal: vec3f, view_dir: vec3f,
         // Rubble: plaster dust on what faces up, soot in patches, and embers
         // in the deepest of them that go out within half a minute.
         let heat = bitcast<f32>(model.texture_stage_uv_map.y);
-        let uv = position.xz + position.y * vec2f(0.63, -1.17);
+        // Lay the pattern flat on each face, never dragged down its side.
+        let facing = abs(normal);
+        var uv = position.xz;
+        if facing.y < max(facing.x, facing.z) {
+            uv = select(position.xy, position.zy, facing.x > facing.z) + 31.7;
+        }
         let broad = stone_grain(uv * 0.13);
         let fine = stone_grain(uv * 0.71);
-        let dust = smoothstep(-0.35, 0.75, normal.y + 0.7 * fine + 0.4 * broad);
-        let soot = smoothstep(0.02, 0.40, broad + 0.35 * fine);
-        paint = mix(paint * 0.88, vec3f(0.47, 0.44, 0.39) * (0.85 + 0.5 * fine), 0.08 + 0.32 * dust);
-        paint *= 1. - 0.62 * soot;
+        let grit = stone_grain(uv * 2.6) + 0.6 * stone_grain(uv * 6.1);
+        let dust = smoothstep(-0.35, 0.75, normal.y + 0.7 * fine + 0.4 * broad + 0.3 * grit);
+        let soot = smoothstep(-0.08, 0.34, broad + 0.35 * fine + 0.12 * grit);
+        // Slabs keep a hint of their paint under dust, grit and stains.
+        // Every slab broke from another place, so no two faces match.
+        let face = floor(normal * 5. + 0.5);
+        let own = fract(sin(dot(face, vec3f(12.99, 78.23, 37.72))) * 43758.5);
+        let specks = stone_grain(uv * 11.) + stone_grain(uv * 19.);
+        let bare = vec3f(0.47, 0.42, 0.355) * (0.70 + 0.46 * own) * (0.94 + 0.22 * fine + 0.34 * grit + 0.26 * specks);
+        paint = mix(paint * (0.80 + 0.3 * fine + 0.3 * grit), bare, 0.22 + 0.44 * dust);
+        paint *= 1. - 0.52 * soot * (0.6 + 0.4 * own);
+        // Hairline cracks run across the larger faces.
+        paint *= 1. - 0.55 * (1. - smoothstep(0.0, 0.035, abs(stone_grain(uv * 0.34 + 7.) + 0.35 * fine)));
+        // Little light gets in between the slabs or down to the ground.
+        let high = saturate((position.y - model.model[3].y) * 0.09);
+        paint *= mix(0.62, 1., high) * mix(0.50, 1., smoothstep(-0.7, 0.3, normal.y));
+        // Soil thrown up by the fall lies over the foot of the heap.
+        let foot = 1. - smoothstep(0.6, 5.5, position.y - model.model[3].y + 2.4 * fine);
+        paint = mix(paint, vec3f(0.215, 0.175, 0.115) * (0.9 + 0.5 * grit), 0.72 * foot * smoothstep(-0.2, 0.6, normal.y + 0.5 * grit));
         let ember = smoothstep(0.26, 0.48, broad + 0.3 * fine) * smoothstep(-0.1, 0.4, fine);
         emissive = emissive * 0.1 + ember * heat * heat * vec3f(2.3, 0.62, 0.11);
     }

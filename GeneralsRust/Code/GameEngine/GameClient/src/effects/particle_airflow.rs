@@ -347,6 +347,33 @@ impl ParticleRenderFrame {
         }
     }
 
+    /// The volumetric clouds live in the same air as the sprites: rotor wash
+    /// and jet wakes part them and press them down, a shockwave shoves them.
+    /// The breeze is already in how they were made. `air` is Y-up.
+    pub fn stir_gas(&mut self, air: &SurfaceAirflow, pressure: impl Fn(Vec3) -> glam::Vec2) {
+        let Some(gas) = self.gas.as_mut() else { return };
+        for b in &mut gas.bodies {
+            let at = Vec3::from(b.center);
+            let flow = air.sample_exposed(at.truncate(), at.z, |_| true);
+            // Flames hold on to what feeds them. Cold smoke just goes.
+            let loose = 1. - 0.7 * b.heat.clamp(0., 1.);
+            let size = (b.radius + b.ring).min(40.);
+            let push = (flow.lateral - air.wind) * (loose * (14. + 1.1 * size))
+                + (pressure(at) * 0.28).clamp_length_max(0.8 * size) * loose;
+            let down = flow.downwash * loose;
+            if push.length_squared() < 0.04 && down < 0.02 { continue; }
+            b.center[0] += push.x;
+            b.center[1] += push.y;
+            b.center[2] -= down * 0.35 * b.height.min(24.);
+            // Spread along the ground, and thinner for it.
+            let (wide, flat) = (1. + 0.7 * down, 1. - 0.45 * down);
+            b.radius *= wide;
+            b.height *= flat;
+            b.density /= wide * wide * flat * (1. + 0.8 * down);
+            b.torn = (b.torn + 0.35 * down).min(0.95);
+        }
+    }
+
     /// Evaluate a staggered stream of low puffs from the frozen simulation
     /// clock. Probe each pickup point separately so a coastline can split
     /// one rotor disc between spray and dry dust.

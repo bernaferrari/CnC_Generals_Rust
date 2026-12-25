@@ -267,6 +267,7 @@ fn campaign_removable_for_construction(object: &Object) -> bool {
     !object.is_kind_of(KindOf::Inert)
         && (object.is_kind_of(KindOf::Shrubbery)
             || object.is_kind_of(KindOf::ClearedByBuild)
+            || object.cleared_by_builders()
             || object.status.effectively_dead)
 }
 

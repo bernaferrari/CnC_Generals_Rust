@@ -130,6 +130,16 @@ impl GameLogic {
             );
             point.with_y(self.raw_terrain_ground_height_at(point))
         });
+        // Guns that never show themselves need not fire from the far end of the
+        // map. The first shells answer the call within seconds.
+        const NEAREST: f32 = 700.;
+        let out = (edge - target).with_y(0.);
+        let edge = if self.motion_rules.enhanced() && out.length() > NEAREST {
+            let near = target + out.normalize() * NEAREST;
+            near.with_y(self.raw_terrain_ground_height_at(near))
+        } else {
+            edge
+        };
         let edge = edge
             + Vec3::Y * crate::game_logic::host_ocl_special_power::OCL_CREATE_ABOVE_LOCATION_HEIGHT;
         let primary = original_axes(edge);

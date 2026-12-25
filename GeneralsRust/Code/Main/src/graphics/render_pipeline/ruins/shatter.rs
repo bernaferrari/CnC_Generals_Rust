@@ -2,16 +2,16 @@
 //! stands in until every part is small enough to be one piece, and its walls
 //! are clipped along those cuts, so nothing shows until the pieces move.
 //! Each piece is one bone of an ordinary skinned mesh.
-use crate::assets::models::{W3DMesh, W3DModel, W3DVertex};
+use crate::assets::models::{W3DMesh, W3DVertex};
 use crate::game_logic::gunnery::noise;
-use glam::{Mat4, Vec2, Vec3, Vec3Swizzles};
+use glam::{Mat4, Quat, Vec2, Vec3, Vec3Swizzles};
 use ww3d_core::w3d_format::{W3dRGBAStruct, W3dVertInfStruct};
 
 pub(in crate::graphics::render_pipeline) const MODEL: &str = "@ruin:";
 const WALL: f32 = 1.3;
 const MOST: usize = 190;
 /// Loose crumbs of concrete that cover the floor.
-const CRUMBS: usize = 260;
+const CRUMBS: usize = 340;
 /// Colours of the insides: three of concrete with steel, then boards, tiles,
 /// plaster in three rooms' worth of paint, linen, red cloth, blue cloth, dark wood.
 const COLORS: [[u8; 4]; 12] = [
@@ -228,6 +228,57 @@ fn lump(mesh: &mut W3DMesh, bones: &mut Vec<W3dVertInfStruct>, piece: &Piece, bo
     }
 }
 
+/// Broken plaster and gravel under the slabs. It swells up as they come down
+/// and closes the gaps between them.
+fn mound(mesh: &mut W3DMesh, bones: &mut Vec<W3dVertInfStruct>, bone: u16, span: Vec3, mid: Vec3, seed: u32) {
+    const ROUND: u32 = 26;
+    const RINGS: u32 = 7;
+    let high = (span.y * 0.16).clamp(1.5, 7.).min(span.x.min(span.z) * 0.12);
+    let bump = |i: u32, k: u32, lane| noise(seed ^ (i % ROUND * 131 + k * 977), lane);
+    let base = mesh.vertices.len() as u32;
+    let at = |i: u32, k: u32| {
+        let t = k as f32 / RINGS as f32;
+        let turn = Vec2::from_angle((i % ROUND) as f32 / ROUND as f32 * std::f32::consts::TAU);
+        // A footprint between a circle and the rectangle of the walls.
+        let edge = turn / (turn.x.abs().powi(4) + turn.y.abs().powi(4)).powf(0.25);
+        let out = edge * t * (1.04 + 0.22 * (bump(i, 0, 61) - 0.5));
+        let y = high * (1. - t * t) * (0.62 + 0.76 * bump(i, k, 62)) - 0.7 * t;
+        Vec3::new(mid.x + out.x * span.x * 0.5, y, mid.z + out.y * span.z * 0.5)
+    };
+    for k in 0..=RINGS {
+        for i in 0..ROUND {
+            let (a, b) = (at(i + 1, k) - at(i + ROUND - 1, k), at(i, (k + 1).min(RINGS)) - at(i, k.saturating_sub(1)));
+            let n = a.cross(b).normalize_or(Vec3::Y);
+            mesh.vertices.push(W3DVertex {
+                position: at(i, k).to_array(), normal: if k == 0 { Vec3::Y } else { n * n.y.signum() }.to_array(),
+                uv: [1.5 / COLORS.len() as f32, 0.5], color: [1.; 4],
+            });
+            bones.push(W3dVertInfStruct { bone_idx: bone, pad: [0; 6] });
+        }
+    }
+    for (k, i) in (0..RINGS).flat_map(|k| (0..ROUND).map(move |i| (k, i))) {
+        let v = |i: u32, k: u32| base + k * ROUND + i % ROUND;
+        mesh.indices.extend([v(i, k), v(i + 1, k + 1), v(i, k + 1), v(i, k), v(i + 1, k), v(i + 1, k + 1)]);
+    }
+    // Chunks stick out of it all over, so it never looks like a blanket when
+    // a blast has swept the slabs away.
+    let stones = (span.x * span.z / 26.).clamp(50., 230.) as u32;
+    for i in 0..stones {
+        let r = |lane| noise(seed ^ i.wrapping_mul(0x9E37_79B9), lane);
+        let (ring, turn) = (r(70).sqrt() * RINGS as f32 * 1.02, r(71) * ROUND as f32);
+        let spot = at(turn as u32, ring as u32).lerp(at(turn as u32 + 1, ring as u32 + 1), turn.fract() * 0.5 + ring.fract() * 0.5);
+        let size = 0.8 + 3.4 * r(72).powi(2);
+        let half = Vec3::new(size * (0.7 + 0.9 * r(73)), size * (0.3 + 0.5 * r(74)), size * (0.6 + 0.6 * r(75)));
+        let first = mesh.vertices.len();
+        block(mesh, bones, &Piece { at: Vec3::ZERO, half, solid: false, crumb: true, floor: false, room: false }, 1., bone, seed ^ i.wrapping_mul(0x85EB_CA6B));
+        let lie = Quat::from_euler(glam::EulerRot::YXZ, r(76) * 6.28, 1.1 * (r(77) - 0.5), 1.1 * (r(78) - 0.5));
+        for v in &mut mesh.vertices[first..] {
+            v.position = (spot + lie * Vec3::from(v.position)).to_array();
+            v.normal = (lie * Vec3::from(v.normal)).to_array();
+        }
+    }
+}
+
 /// Distance along `way` to the nearest wall, if there is one.
 fn sight(walls: &[Panel], from: Vec3, way: Vec3) -> Option<f32> {
     let mut near = f32::INFINITY;
@@ -312,11 +363,12 @@ fn furnish(walls: &[Panel], low: Vec3, high: Vec3, seed: u32, mesh: &mut W3DMesh
 
 pub(in crate::graphics::render_pipeline) fn colors() -> Vec<u8> { COLORS.concat() }
 
-/// `pose` gives each mesh its place in the standing building.
-pub(super) fn shatter(model: &W3DModel, axis: Mat4, pose: impl Fn(usize) -> Option<Mat4>) -> Option<Shape> {
+/// `meshes` are those of every model the building is made of, and `pose` gives
+/// each one its place in the standing building.
+pub(super) fn shatter(name: &str, meshes: &[&W3DMesh], axis: Mat4, pose: impl Fn(usize) -> Option<Mat4>) -> Option<Shape> {
     let (mut walls, mut slab) = (Vec::new(), Vec::new());
-    let mut turns = vec![Mat4::IDENTITY; model.meshes.len()];
-    for (index, mesh) in model.meshes.iter().enumerate() {
+    let mut turns = vec![Mat4::IDENTITY; meshes.len()];
+    for (index, mesh) in meshes.iter().enumerate() {
         if mesh.vertex_influences.is_some() || mesh.vertices.is_empty() { continue; }
         let Some(local) = pose(index) else { continue };
         let place = if mesh.vertices_in_render_space { local } else { local * axis };
@@ -336,7 +388,7 @@ pub(super) fn shatter(model: &W3DModel, axis: Mat4, pose: impl Fn(usize) -> Opti
     let (low, high) = bounds(&walls);
     let span = high - low;
     if span.max_element() > 900. || span.max_element() < 6. { return None; }
-    let seed = crc32fast::hash(model.name.as_bytes());
+    let seed = crc32fast::hash(name.as_bytes());
     let mut size = (span.x * span.y.max(8.) * span.z / 150.).cbrt().clamp(6.5, 30.) * 1.35;
     let mut parts = Vec::new();
     // Roofs come in slabs of their own, small enough to go where their wall went.
@@ -359,7 +411,7 @@ pub(super) fn shatter(model: &W3DModel, axis: Mat4, pose: impl Fn(usize) -> Opti
     let mut core = W3DMesh::new("RUIN".into());
     core.vertices_in_render_space = true;
     let mut bones = Vec::new();
-    let mut skins: Vec<Option<Skin>> = model.meshes.iter().map(|_| None).collect();
+    let mut skins: Vec<Option<Skin>> = meshes.iter().map(|_| None).collect();
     for (index, part) in parts.iter().enumerate() {
         let floor = index >= first_tile;
         let (low, high) = bounds(part);
@@ -370,7 +422,7 @@ pub(super) fn shatter(model: &W3DModel, axis: Mat4, pose: impl Fn(usize) -> Opti
             let cross = (1..c.len() - 1).map(|k| (c[k].at - c[0].at).cross(c[k + 1].at - c[0].at)).sum::<Vec3>();
             area += cross.length() * 0.5;
             let Some(normal) = cross.try_normalize() else { continue };
-            let skin = skins[panel.mesh].get_or_insert_with(|| Skin::new(&model.meshes[panel.mesh]));
+            let skin = skins[panel.mesh].get_or_insert_with(|| Skin::new(meshes[panel.mesh]));
             let turn = turns[panel.mesh];
             skin.polygon(panel.face, c, None, |n| turn.transform_vector3(n), bone);
             // Give the skin a body: an inside and broken edges.
@@ -402,6 +454,7 @@ pub(super) fn shatter(model: &W3DModel, axis: Mat4, pose: impl Fn(usize) -> Opti
         block(&mut core, &mut bones, &piece, 1., pieces.len() as u16, seed);
         pieces.push(piece);
     }
+    mound(&mut core, &mut bones, pieces.len() as u16, span, (low + high) * 0.5, seed);
     core.vertex_influences = Some(bones);
     let skins = skins.into_iter().enumerate()
         .filter_map(|(i, s)| s.filter(|s| !s.mesh.indices.is_empty()).map(|s| (i, s.finish()))).collect();

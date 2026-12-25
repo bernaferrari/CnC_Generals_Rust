@@ -301,6 +301,8 @@ pub struct GameLogic {
     pub(in crate::game_logic) hazard_hum: crate::game_logic::hazard_hum::HazardHum,
     /// Bullets still in the air or in the dust. Shown, never saved.
     pub(crate) rounds: Vec<crate::game_logic::gunnery::Round>,
+    /// Heavy shells on their way down: when, whose and where. Less than half a second, never saved.
+    pub(in crate::game_logic) falling: Vec<(u32, ObjectId, Vec3)>,
     /// Recent muzzle and warhead energy, for the renderer.
     pub(crate) charges: Vec<crate::game_logic::gunnery::Charge>,
     /// Paths of rocket motors. Presentation only, never saved.

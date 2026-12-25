@@ -6,7 +6,7 @@ use crate::game_logic::{GameLogic, KindOf};
 use crate::game_logic::rocket::Rocket;
 use crate::game_logic::gunnery::{self, ROUND_TICKS, Round, noise};
 use crate::presentation_frame::PresentationFrame;
-use game_client::effects::particle_renderer::{Charge, ChargeKind, GunRound, Motor, SCAR_SECONDS, SkyBeam, SmokingHull, Wake, Worksite, Zone, ZoneKind};
+use game_client::effects::particle_renderer::{Charge, ChargeKind, GunRound, Motor, SCAR_SECONDS, SkyBeam, SmokingHull, Wake, Worksite, Zone, ZoneKind, Liquid, Spout};
 use glam::Vec3Swizzles;
 
 /// Share of health at which the first wisp shows.
@@ -23,6 +23,7 @@ pub(crate) struct GunfireTracker {
     sites: Vec<Worksite>,
     beams: Vec<(u32, SkyBeam)>,
     zones: Vec<Standing>,
+    hoses: Vec<Spout>,
     pub(crate) falls: Vec<gunnery::Fall>,
     pub(crate) knocks: Vec<gunnery::Knock>,
 }
@@ -72,6 +73,45 @@ impl GunfireTracker {
         self.zones.retain(|z| z.born <= world.frame && world.frame - z.last < ticks);
     }
 
+    /// A sprayer fires dozens of small shots a second. Together they are one
+    /// jet, which opens and shuts over a few ticks.
+    fn watch_hoses(&mut self, world: &GameLogic, seen: &impl Fn(glam::Vec3) -> bool) {
+        for hose in &mut self.hoses { hose.power -= 0.2; }
+        for (id, name, points, _) in world.projectile_stream_snapshot() {
+            let Some(shooter) = world.host_object(id).filter(|o| o.is_alive() && seen(o.get_position())) else { continue };
+            let name = name.to_ascii_lowercase();
+            let liquid = match (name.contains("flame"), name.contains("toxin")) {
+                (true, _) => if name.contains("upgraded") { Liquid::BlackNapalm } else { Liquid::Fuel },
+                (_, true) if name.starts_with("gc_chem") => Liquid::Gamma,
+                (_, true) => if name.contains("upgraded") { Liquid::Anthrax } else { Liquid::Toxin },
+                _ => Liquid::Water,
+            };
+            let home = shooter.get_position();
+            let flat = |p: glam::Vec3| (p - home).xz().length();
+            let shots = || points.iter().copied().filter(|p| *p != glam::Vec3::ZERO && p.is_finite());
+            let (Some(near), Some(far)) = (shots().min_by(|a, b| flat(*a).total_cmp(&flat(*b))), shots().max_by(|a, b| flat(*a).total_cmp(&flat(*b)))) else { continue };
+            let seed = id.0.wrapping_mul(0x9E37_79B9) ^ liquid as u32;
+            let slot = self.hoses.iter().position(|h| h.seed == seed);
+            // The nozzle sits at the front of the hull, in line with the shots.
+            let reach = 0.8 * shooter.geometry_info().major_radius.min(16.);
+            let ahead = (far - home).with_y(0.).normalize_or(glam::Vec3::X);
+            let height = near.y.max(home.y + 0.45 * shooter.geometry_info().height.min(18.));
+            let from = (home + ahead * reach).with_y(height).xzy();
+            // A shot in mid air says little about where they land.
+            let to = match slot.map(|i| self.hoses[i]) {
+                Some(old) if old.power > 0. && (old.to - from).truncate().normalize_or_zero().dot(ahead.xz()) > 0.96
+                    && far.xzy().distance(from) < old.to.distance(from) => old.to.lerp(far.xzy(), 0.06),
+                _ => far.xzy(),
+            };
+            let power = slot.map_or(0.35, |i| (self.hoses[i].power + 0.45).min(1.));
+            let hose = Spout { from, to, liquid, power, seed };
+            match slot { Some(i) => self.hoses[i] = hose, None => self.hoses.push(hose) }
+        }
+        self.hoses.retain(|h| h.power > 0.);
+    }
+
+    pub(crate) fn hoses(&self) -> &[Spout] { &self.hoses }
+
     pub(crate) fn zones(&self, now: u32, lag: f32) -> Vec<Zone> {
         let step = generals_sim::time::LOGIC_FRAME_TIMESTEP;
         self.zones.iter().map(|z| {
@@ -109,8 +149,9 @@ impl GunfireTracker {
         self.motors.clear();
         self.wakes.clear();
         let before = std::mem::take(&mut self.sites);
-        if !world.motion_rules.enhanced() { self.beams.clear(); self.zones.clear(); return; }
+        if !world.motion_rules.enhanced() { self.beams.clear(); self.zones.clear(); self.hoses.clear(); return; }
         self.watch_zones(world, &seen);
+        self.watch_hoses(world, &seen);
         let now = world.frame as f32 * generals_sim::time::LOGIC_FRAME_TIMESTEP;
         for (_, beam) in &mut self.beams {
             beam.power = 0.;
@@ -155,6 +196,20 @@ impl GunfireTracker {
                 at: at.xzy(), velocity: ((at - from) * generals_sim::time::LOGIC_FRAMES_PER_SECOND as f32).xzy(), damage: 200., flame: Rocket::plume(w.kind).flame.into(), seed,
             })
         }));
+        // A gunship runs in and out on its afterburners.
+        for ship in world.get_objects().registered_values().filter(|o| o.is_alive() && seen(o.get_position())) {
+            let Some(flight) = ship.spectre_gunship_update.as_ref() else { continue };
+            use crate::game_logic::host_spectre_gunship_update::HostGunshipStatus as Leg;
+            if !matches!(flight.status, Leg::Inserting | Leg::Departing) { continue; }
+            let (ahead, across) = (ship.get_transform_matrix().x_axis.truncate(), ship.get_transform_matrix().z_axis.truncate());
+            let size = ship.geometry_info().major_radius;
+            for side in [-1., 1.] {
+                self.motors.push(Motor {
+                    at: (ship.get_position() + ahead * (-0.62 * size) + across * (0.10 * size * side) + glam::Vec3::Y * 3.).xzy(),
+                    velocity: (ahead * 320.).xzy(), damage: 420., flame: glam::Vec3::new(0.45, 0.8, 1.9), seed: ship.id.0 ^ side.to_bits(),
+                });
+            }
+        }
         self.wakes.extend(world.wakes.iter().filter_map(|w| {
             let points: Vec<_> = w.points.iter().filter(|(at, _)| seen(*at)).map(|(at, tick)| (at.xzy(), *tick as f32)).collect();
             let plume = Rocket::plume(w.kind);
@@ -192,7 +247,7 @@ impl GunfireTracker {
     }
 
     pub(crate) fn active(&self) -> bool {
-        !self.rounds.is_empty() || !self.hulls.is_empty() || !self.motors.is_empty() || !self.wakes.is_empty() || !self.sites.is_empty() || !self.beams.is_empty() || !self.zones.is_empty()
+        !self.rounds.is_empty() || !self.hulls.is_empty() || !self.motors.is_empty() || !self.wakes.is_empty() || !self.sites.is_empty() || !self.beams.is_empty() || !self.zones.is_empty() || !self.hoses.is_empty()
     }
 
     /// Trails up to where each missile is shown, `lag` ticks behind the world.

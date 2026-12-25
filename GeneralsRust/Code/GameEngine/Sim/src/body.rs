@@ -161,6 +161,9 @@ pub mod loose {
                 && self.half.min_element() > 0. && (0. ..=4.).contains(&self.fuel)
         }
 
+        /// It lies where it is until something pushes it.
+        pub fn rest(&mut self) { (self.velocity, self.spin, self.quiet) = (Vec3::ZERO, Vec3::ZERO, REST); }
+
         pub fn asleep(&self) -> bool {
             self.quiet >= REST
         }

@@ -81,10 +81,10 @@ pub fn collapse_jets(
     // Interior pressure builds as the fall accelerates; the first
     // third of the sink reaches full venting.
     let pressure = (source.depth / (0.35 * source.height)).min(1.);
-    let jet_load = 0.55 * dust_scale(ground) * (1. - 0.6 * rain) * washout(rain, t);
+    let jet_load = 0.36 * dust_scale(ground) * (1. - 0.6 * rain) * washout(rain, t);
     // Powdered interior material reads pale against the falling structure,
     // unlike the soil-tinted ground skirt.
-    let jet_tint = Vec3::new(0.74, 0.72, 0.68).lerp(Vec3::from(ground.material.props().albedo), 0.2);
+    let jet_tint = Vec3::new(0.52, 0.475, 0.41).lerp(Vec3::from(ground.material.props().albedo), 0.2);
     for band in 1..bands {
         let storey = source.height * band as f32 / bands as f32;
         let clearance = storey - source.depth;
@@ -98,7 +98,7 @@ pub fn collapse_jets(
         for point in 0..points {
             let seed = ((point * bands + band) as f32 * 0.618034 + phase).rem_euclid(1.);
             let ray = Vec2::from_angle(
-                (point as f32 + seed * 0.4) * std::f32::consts::TAU / points as f32,
+                (point as f32 + seed * 0.7 + band as f32 * 0.618) * std::f32::consts::TAU / points as f32,
             );
             // Expelled dust keeps the height it was vented at and
             // billows outward a bounded distance as it disperses.
@@ -142,7 +142,15 @@ fn grass_flames(
     burnt: &std::collections::HashMap<(i32, i32), f32>, time: f32,
 ) {
     use generals_sim::environment::landscape::SPAN;
-    const TONGUES: u32 = 7;
+    const TONGUES: u32 = 5;
+    // Fire feeds where it already burns well: tongues gather in crowns that
+    // wander over the field and leave dark, smoking gaps between them.
+    let drift = Vec2::new(time * 0.55, time * -0.42);
+    let q = (p + drift * 6.) * 0.052;
+    let crown = (q.x + 1.7 * (q.y * 0.71).sin()).sin() * (q.y * 1.13 + 1.3 * (q.x * 0.63).cos()).cos()
+        + 0.45 * (q.x * 2.3 - q.y * 1.9).sin();
+    let crown = ((crown + 0.25) / 0.85).clamp(0., 1.);
+    if crown <= 0.02 { return; }
     let (x, z) = tile(p);
     let ash = |dx: i32, dz: i32| burnt.get(&(x + dx, z + dz)).copied().unwrap_or(0.);
     let ahead = Vec2::new(ash(-1, 0) - ash(1, 0), ash(0, -1) - ash(0, 1)).normalize_or_zero();
@@ -159,14 +167,14 @@ fn grass_flames(
         let phase = hash(4.) * std::f32::consts::TAU;
         let flicker = (time * (8. + 3. * hash(5.)) + phase).sin();
         let lick = (time * 4.1 + 2. * phase).sin();
-        let height = (9. + 15. * hash(6.)) * vigor * here.sqrt() * (1. + 0.24 * flicker + 0.14 * lick);
+        let height = (9. + 9. * hash(6.) + 17. * crown * crown) * crown.sqrt() * vigor * here.sqrt() * (1. + 0.24 * flicker + 0.14 * lick);
         let at = p + place * SPAN * 1.08;
         let lean = (c.wind + c.gust + ahead * 5.).clamp_length_max(12.) * (0.022 * height);
         fire.push(ParticleVertex {
             position: [at.x + lean.x, at.y + lean.y, c.height + 0.36 * height],
-            size: [(8. + 6. * hash(7.)) * (0.6 + 0.4 * here), height],
+            size: [(7. + 3.4 * hash(7.)) * (0.6 + 0.4 * here), height],
             color: [2.4, 1.10 + 0.3 * here + 0.16 * flicker, 0.42, 1.],
-            alpha: (here * 1.3).min(0.8) * vigor,
+            alpha: (here * 1.3).min(0.8) * vigor * crown.sqrt(),
             rotation: 0.16 * lick,
             uv_rect: [phase * 0.16, 0.4, time * 2.3 + phase, 1.],
             billboard: 1.,
@@ -694,8 +702,8 @@ impl ParticleRenderFrame {
             let ground = sample(source.center.extend(source.ground));
             // Rubble is mostly masonry; the ground under it tints the skirt.
             let albedo = Vec3::from(ground.material.props().albedo);
-            let tint = Vec3::new(0.62, 0.60, 0.56).lerp(albedo, 0.35);
-            let load = 0.62 * dust_scale(&ground) * (1. - 0.6 * rain) * washout(rain, t);
+            let tint = Vec3::new(0.46, 0.415, 0.35).lerp(albedo, 0.35);
+            let load = 0.52 * dust_scale(&ground) * (1. - 0.6 * rain) * washout(rain, t);
             // Fast billow, long settle: onset in a second, gone by the end.
             let presence = (1. - (-12. * t).exp()) * (1. - t).powi(2);
             // A passing shockfront blows the skirt outward on top of its

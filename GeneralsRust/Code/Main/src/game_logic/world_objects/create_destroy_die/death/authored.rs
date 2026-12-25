@@ -142,6 +142,12 @@ impl GameLogic {
         if config.ocl_name.contains("StructureDebris") && self.falls.iter().any(|f| f.id == id) {
             return Ok(());
         }
+        // Nor soldiers who appear in the middle of the fire. They walk out of the ruins.
+        if config.ocl_name.contains("RangerDebris") && self.falls.iter().any(|f| f.id == id) {
+            let digits = config.ocl_name.trim_start_matches(|c: char| !c.is_ascii_digit());
+            self.dig_out(id, "AmericaInfantryRanger", digits.parse().unwrap_or(1));
+            return Ok(());
+        }
         // C++ CreateObjectDie.cpp:76-78 passes findObjectByID(damageInfo->in.m_sourceID)
         // directly from the killing DamageInfo (NULL on scripted kill()), not stale last_damage_source.
         let outcome = self.execute_receiving_object_ocl_with_secondary(

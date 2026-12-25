@@ -745,6 +745,7 @@ pub struct RenderPipeline {
     wheels: wheel_motion::Wheels,
     soldiers: soldier::Soldiers,
     ruins: ruins::Ruins,
+    remains: ruins::remains::Remains,
 
     /// Immutable native W3D observations from the completed model collection.
     committed_host_ghost_draws:

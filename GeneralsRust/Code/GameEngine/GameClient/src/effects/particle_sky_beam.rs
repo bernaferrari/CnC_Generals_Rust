@@ -33,7 +33,7 @@ pub(super) struct Node {
 }
 
 impl Node {
-    pub(super) fn owns(name: &str) -> bool { name.starts_with("particleuplinkcannon_") }
+    pub(super) fn owns(name: &str) -> bool { name.starts_with("particleuplinkcannon_") || name.starts_with("particlecannonuplink_") }
 
     pub(super) fn of(system: &ParticleSystem) -> Option<Self> {
         let name = system.template().name().to_ascii_lowercase();

@@ -410,6 +410,8 @@ impl GameLogic {
             let mut destroy_ids: Vec<(ObjectId, Team)> = Vec::new();
 
             for hit in &plan.hits {
+                // A shell hurts when it lands, not when it is fired.
+                if self.motion_rules.enhanced() && hit.stream == HostSpectreOrbitDamageStream::Howitzer { continue; }
                 // Gattling acquire keeps the full C++ filter chain at apply
                 // time; the howitzer blast damages everything it planned —
                 // friendlies / neutrals / stealthed / fogged included
@@ -570,6 +572,13 @@ impl GameLogic {
                 },
                 |lo, hi| random.next_real(lo, hi),
             );
+            if self.motion_rules.enhanced()
+                && let Some(ship) = self.spectre_orbit_bound_gunship_id(source).and_then(|id| self.objects.get(&id))
+            {
+                let (from, side) = (ship.get_position() - Vec3::Y * 4., ship.owner_player_id);
+                self.rain_rounds(side, from, impact, 2.6);
+                continue;
+            }
             let _ = self.combat_particles.spawn_named(
                 CombatParticleKind::WeaponImpact,
                 SPECTRE_GATTLING_STRAFE_FX,
@@ -650,6 +659,14 @@ impl GameLogic {
                 None,
                 effects,
             );
+            if self.motion_rules.enhanced() {
+                // Rounds are drawn at 1000 units a second. The shell keeps their pace.
+                let side = self.objects.get(&gunship_id).and_then(|o| o.owner_player_id);
+                self.rain_rounds(side, gunship_pos - Vec3::Y * 5., pos, 4.6);
+                let ticks = (gunship_pos.distance(pos) * 0.03).ceil() as u32;
+                self.falling.push((frame + ticks, source, pos));
+                continue;
+            }
             if let Some(oid) = self.create_object_with_script_effects(
                 SPECTRE_HOWITZER_SHELL_OBJECT,
                 team,
@@ -674,6 +691,37 @@ impl GameLogic {
                     .record_howitzer_shell_object_spawn();
             }
         }
+    }
+
+    /// Shells of the gunship that reach the ground this tick.
+    pub(crate) fn land_howitzer_shells(
+        &mut self,
+        effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
+    ) -> generals_sim::GameLogicResult<()> {
+        use crate::game_logic::special_power_strikes::{
+            SPECTRE_HOWITZER_DETONATION_FX, SPECTRE_HOWITZER_RADIUS, SPECTRE_ORBIT_DAMAGE_PER_TICK,
+        };
+        let now = self.frame;
+        let mut landed = Vec::new();
+        self.falling.retain(|&(tick, source, at)| { if tick <= now { landed.push((source, at)); } tick > now });
+        for (source, at) in landed {
+            let _ = self.dispatch_fx_list_at_host_position_with_effects(SPECTRE_HOWITZER_DETONATION_FX, at, effects);
+            let team = self.objects.get(&source).map(|o| o.team);
+            for (id, spot, _, _) in self.spectre_orbit_blast_positions() {
+                if id == source || Vec3::new(spot.x - at.x, 0., spot.z - at.z).length() > SPECTRE_HOWITZER_RADIUS { continue; }
+                let killed = self.apply_residual_damage_owned_with_effects(
+                    id,
+                    SPECTRE_ORBIT_DAMAGE_PER_TICK,
+                    Some(source),
+                    crate::game_logic::combat::DamageType::Explosive,
+                    crate::game_logic::host_usa_pilot::HostDeathType::Exploded,
+                    None,
+                    effects,
+                )?;
+                if killed { self.mark_object_for_destruction_with_effects(id, team, effects)?; }
+            }
+        }
+        Ok(())
     }
 
     #[cfg(test)]

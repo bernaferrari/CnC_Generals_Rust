@@ -284,6 +284,8 @@ fn spectre_orbit_spawns_howitzer_shell_objects() {
         SPECTRE_HOWITZER_FIRE_SOUND,
     );
     let mut logic = GameLogic::new();
+    // Enhanced rules draw the shells as rounds in flight instead.
+    logic.motion_rules = generals_sim::world_rules::MotionRules::Classic;
     ensure_test_tank_template(&mut logic);
     let mut sc = crate::game_logic::ThingTemplate::new("AmericaCommandCenter");
     sc.add_kind_of(KindOf::Structure).set_health(5000.0);
@@ -408,7 +410,6 @@ fn spectre_howitzer_blast_hits_allies_and_dies_typed_explosion() {
     // gate on team.
     let friendly = logic.create_object("TestTank", Team::USA, aim).unwrap();
     let enemy = logic.create_object("TestTank", Team::GLA, aim).unwrap();
-    logic.objects.get_mut(&enemy).unwrap().health.current = 1.0;
     let friendly_hp_before = logic.objects.get(&friendly).unwrap().health.current;
 
     // Wind the gattling strafe (C++ :609-623) past HowitzerFollowLag so the
@@ -427,6 +428,15 @@ fn spectre_howitzer_blast_hits_allies_and_dies_typed_explosion() {
         f.next_tick_frame = logic.frame;
     }
     let _ = logic.update_spectre_orbit_fields();
+    assert_eq!(logic.objects[&friendly].health.current, friendly_hp_before, "nothing is hit before the shell lands");
+    // The guns alone did not finish it. The next hit will.
+    logic.objects.get_mut(&enemy).unwrap().health.current = 1.0;
+    // No gunship is up in this world, so put its shell on the way by hand.
+    logic.falling.push((logic.frame + 10, caster, aim));
+    for _ in 0..240 {
+        logic.frame += 1;
+        logic.land_howitzer_shells(&mut Default::default()).unwrap();
+    }
 
     let friendly_hp_after = logic.objects.get(&friendly).unwrap().health.current;
     assert!(

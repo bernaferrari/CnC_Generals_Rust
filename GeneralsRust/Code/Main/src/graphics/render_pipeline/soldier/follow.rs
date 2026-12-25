@@ -12,6 +12,8 @@ impl Soldiers {
         &mut self, key: (ObjectID, u32), outfit: &Outfit, unit: &UnitRenderInput,
         object: Option<&RenderableObject>, frame: Option<&PresentationFrame>,
         shots: &[&FrozenWeaponVisualDispatchPlan], tick: f64, world: Mat4,
+        // Rubble lying on the ground at a point.
+        rubble: &dyn Fn(f32, f32) -> f32,
         #[cfg(feature = "game_client")]
         terrain: Option<&game_client::terrain::terrain_visual::TerrainVisualImpl>,
         #[cfg(feature = "game_client")]
@@ -28,9 +30,9 @@ impl Soldiers {
             }
             #[cfg(feature = "game_client")]
             if let Some(h) = terrain.and_then(|t| t.rendered_ground_height(x, y, relief)) {
-                return Some(h);
+                return Some(h + rubble(x, y));
             }
-            frame.and_then(|f| f.world_env.sample_gameplay_terrain_height(x, y))
+            frame.and_then(|f| f.world_env.sample_gameplay_terrain_height(x, y)).map(|h| h + rubble(x, y))
         };
         let below = ground(root.x, root.y).unwrap_or(root.z);
         let scale = world.y_axis.truncate().length();
@@ -56,7 +58,8 @@ impl Soldiers {
             dead,
             ash: unit.ash,
             scatter: Vec2::new(unit.topple_dir_x, unit.topple_dir_y),
-            airborne: root.z - below > 1.4 * scale,
+            // On his way up or down a heap he keeps his feet.
+            airborne: root.z - below > 1.4 * scale && !unit.rests_on_ground,
             prone: unit.prone,
             panic: unit.is_panicking,
             loaded: unit.stored_supplies > 0,

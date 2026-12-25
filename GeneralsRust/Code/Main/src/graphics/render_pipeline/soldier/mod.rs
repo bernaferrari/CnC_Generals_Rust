@@ -235,6 +235,11 @@ impl Soldiers {
         Some(Arc::new(palette))
     }
 
+    /// He has fallen and nothing about him moves any more.
+    pub(super) fn at_rest(&self, id: ObjectID) -> bool {
+        self.bodies.iter().find(|(key, _)| key.0 == id).is_none_or(|(_, b)| b.fall.as_ref().is_some_and(|f| f.still >= 0.5))
+    }
+
     /// Feet, hips and head for the soft contact shadow, in render space.
     pub(super) fn contacts(&self, key: (ObjectID, u32)) -> Option<[Vec3; 4]> {
         let body = self.bodies.get(&key)?;

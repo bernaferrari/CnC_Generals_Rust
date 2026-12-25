@@ -3066,6 +3066,8 @@ impl PresentationFrame {
         let projectile_streams: Vec<PresentationProjectileStream> = logic
             .projectile_stream_snapshot()
             .into_iter()
+            // Enhanced rules draw a whole jet instead (`GunfireTracker::hoses`).
+            .filter(|_| !logic.motion_rules.enhanced())
             .map(|(shooter_id, stream_name, points, target_id)| {
                 let authored = logic
                     .receiving_module_content

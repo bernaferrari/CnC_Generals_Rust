@@ -113,6 +113,10 @@ impl NativeParticleFrame {
         self.scene.lift_surface_particles(self.mirror.as_mut(), air, clear, sample);
     }
 
+    pub(crate) fn stir_gas(&mut self, air: &game_client::terrain::terrain_visual::SurfaceAirflow, pressure: impl Fn(Vec3) -> glam::Vec2) {
+        self.scene.stir_gas(air, pressure);
+    }
+
     pub(crate) fn soften_surface_contacts(
         &mut self,
         sample: impl Fn(Vec3) -> game_client::effects::particle_manager::ParticleSurface,
@@ -193,6 +197,11 @@ impl NativeParticleFrame {
         time: f32, wind: glam::Vec2, floor: impl Fn(glam::Vec3) -> f32,
     ) {
         if self.enhance_scene { self.scene.add_zones(zones, time, wind, floor); }
+    }
+
+    /// Enhanced only: burning fuel, poison and water from a nozzle.
+    pub(crate) fn add_spouts(&mut self, spouts: &[game_client::effects::particle_renderer::Spout], time: f32) {
+        if self.enhance_scene { self.scene.add_spouts(spouts, time); }
     }
 
     /// Enhanced only: beams from orbit.

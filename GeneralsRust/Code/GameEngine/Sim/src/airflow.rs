@@ -19,7 +19,7 @@ pub fn rotor_radius(radius: f32) -> f32 {
 }
 
 pub fn rotor_clearance(gap: f32, radius: f32) -> f32 {
-    (gap / 8.).clamp(0., 1.) * (1. - 0.30 * gap / radius).max(0.)
+    (gap / 8.).clamp(0., 1.) * (1. - 0.20 * gap / radius).max(0.)
 }
 
 /// Normalized disc offset. The center pushes down and the skirt carries

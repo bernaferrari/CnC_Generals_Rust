@@ -1,0 +1,390 @@
+//! What the dead leave behind. A body, a hull or a torn off part that has come
+//! to rest is taken over from the rules as it lies: its last pose is kept, no
+//! joint is solved again and no rule visits it. It stays until something in
+//! the world moves it. Blasts throw it, tracks shove it, rotors sweep small
+//! scrap away, the heart of a nuclear flash turns men to ash and builders push
+//! everything off their site. Only when the field is crowded does the oldest
+//! one go, and then out of sight.
+use super::contact::{over, Block};
+use super::{Blow, Mover, Rotor, Wave, WAVE_REACH};
+use crate::fow_rendering::{ObjectVisibility, PresentationFowGrid};
+use crate::game_logic::ObjectId;
+use crate::graphics::render_item::RenderItem;
+use crate::presentation_frame::{PresentationObjectType, UnitRenderInput};
+use game_engine::common::fast_hash::FxHashMap;
+use generals_sim::body::{blast_speed, loose::{Ground, Loose}};
+use glam::{Mat4, Quat, Vec2, Vec3, Vec3Swizzles};
+
+const GRAVITY: f32 = 64.;
+/// Ticks a dead thing has to lie still before it is taken over.
+const SETTLED: u32 = 24;
+/// Blast that leaves nothing of a man near its heart.
+const VAPORIZES: f32 = 1500.;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(in super::super) enum Kind { Body, Hull, Scrap }
+
+impl Kind {
+    fn of(u: &UnitRenderInput) -> Option<Self> {
+        if u.is_structure || u.contained_by.is_some() || u.cell_is_underwater || u.float_enabled || u.ash > 0. { return None; }
+        if u.object_type == PresentationObjectType::Infantry {
+            return (u.destroyed && !u.airborne_target && !u.parachuting).then_some(Self::Body);
+        }
+        if u.is_wreck() { return Some(Self::Hull); }
+        #[cfg(feature = "game_client")]
+        if u.specialized_draw.as_deref().is_some_and(|s| s.is_debris()) { return Some(Self::Scrap); }
+        None
+    }
+
+    fn mass(self) -> f32 { match self { Self::Body => 5., Self::Hull => 50., Self::Scrap => 9. } }
+
+    /// How many may lie about.
+    fn room(self) -> usize { match self { Self::Body => 180, Self::Hull => 56, Self::Scrap => 90 } }
+}
+
+/// What the collector does with a unit this frame.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(in super::super) enum Care {
+    /// Nothing to do with the dead.
+    Living,
+    /// Draw it even off screen, so that it is found lying when seen again.
+    Watch,
+    /// Draw it once more and hand over what was drawn.
+    Take(Kind),
+    /// Drawn from here.
+    Kept,
+}
+
+#[derive(Clone, Copy)]
+struct Watched { pose: Mat4, since: u32, seen: u32 }
+
+#[derive(Clone, Copy)]
+struct Pose { at: Vec3, turn: Quat }
+
+struct Relic {
+    id: ObjectId,
+    kind: Kind,
+    items: Vec<RenderItem>,
+    /// As the rules had it when it was taken over. Gone once they let go of it.
+    bound: Option<Mat4>,
+    taken: Pose,
+    was: Pose,
+    now: Pose,
+    body: Loose,
+    felt: u32,
+    swept: u32,
+    /// Share that has turned to ash, once it is burning.
+    ash: Option<f32>,
+    /// Depth it has sunk to, when even the field in view is too crowded.
+    sunk: f32,
+    shown: bool,
+}
+
+#[derive(Default)]
+pub(in super::super) struct Remains {
+    watched: FxHashMap<ObjectId, Watched>,
+    relics: Vec<Relic>,
+    /// Burnt to nothing while the rules still count them.
+    gone: Vec<ObjectId>,
+    tick: u32,
+}
+
+/// Everything that can move a relic during one draw.
+pub(super) struct Forces<'a> {
+    pub waves: &'a [Wave],
+    pub blows: &'a [Blow],
+    pub movers: &'a [Mover],
+    pub blocks: &'a [Block],
+    pub rotors: &'a [Rotor],
+    pub sites: &'a [(Vec3, f32)],
+}
+
+fn lies(a: &Mat4, b: &Mat4) -> bool {
+    a.w_axis.distance_squared(b.w_axis) < 0.01 && a.x_axis.distance_squared(b.x_axis) < 1e-4 && a.y_axis.distance_squared(b.y_axis) < 1e-4
+}
+
+impl Remains {
+    pub(super) fn idle(&self) -> bool { self.relics.is_empty() }
+
+    /// How high a man has to step where he is, with a slope up to every edge.
+    pub(super) fn slope(&self, p: Vec3) -> f32 {
+        self.relics.iter().filter(|r| r.kind != Kind::Body && r.bound.is_none() && r.ash.is_none()).filter_map(|r| {
+            let half = r.body.half;
+            let away = p.xz() - r.now.at.xz();
+            let far = away.length();
+            if far > half.length() + 6. { return None; }
+            let middle = r.now.at + r.now.turn * (Vec3::Y * half.y);
+            // The first point towards its middle that it covers.
+            (0..6).find_map(|i| {
+                let back = i as f32 * 1.2;
+                let q = p.xz() - away.normalize_or_zero() * back.min(far);
+                over(middle, r.now.turn, half, q.x, q.y).map(|h| h - p.y - 1.6 * back)
+            })
+        }).fold(0., f32::max).min(14.)
+    }
+
+    pub(in super::super) fn care(&mut self, u: &UnitRenderInput, now: u32, at_rest: impl FnOnce() -> bool) -> Care {
+        if self.gone.contains(&u.id) { return Care::Kept; }
+        let held = self.relics.iter().position(|r| r.id == u.id && r.bound.is_some());
+        let Some(kind) = Kind::of(u) else {
+            // Burnt to ash, picked up or washed away. The rules have it back.
+            if let Some(i) = held { self.relics.remove(i); }
+            return Care::Living;
+        };
+        let pose = u.world_matrix_with_drawable_instance(None);
+        if let Some(i) = held {
+            if self.relics[i].bound.is_some_and(|b| lies(&b, &pose)) { return Care::Kept; }
+            self.relics.remove(i);
+        }
+        let watched = self.watched.entry(u.id).or_insert(Watched { pose, since: now, seen: now });
+        if !lies(&watched.pose, &pose) || now < watched.since { (watched.pose, watched.since) = (pose, now); }
+        watched.seen = now;
+        if now < watched.since + SETTLED || !at_rest() { Care::Watch } else { Care::Take(kind) }
+    }
+
+    pub(in super::super) fn take(&mut self, u: &UnitRenderInput, kind: Kind, middle: Option<Vec3>, mut items: Vec<RenderItem>, now: u32) {
+        if items.is_empty() { return; }
+        let pose = u.world_matrix_with_drawable_instance(None);
+        let turn = super::super::gameplay_to_render_transform(pose).to_scale_rotation_translation().1;
+        let size = u.selection_radius.clamp(3., 26.);
+        let (half, turn) = match kind {
+            // Arms and legs spread out in all directions.
+            Kind::Body => (Vec3::new(4.2, 0.9, 3.4), Quat::IDENTITY),
+            Kind::Hull => (Vec3::new(0.92, 0.32, 0.56) * size, turn),
+            Kind::Scrap => (Vec3::new(1., 0.36, 0.7) * (0.45 * size).clamp(1., 6.), turn),
+        };
+        let taken = Pose { at: middle.unwrap_or(items[0].world_position), turn };
+        for item in &mut items {
+            (item.relic, item.sea_mirror_only) = (true, false);
+            (item.interpolation_source, item.rigid_motion) = (None, None);
+            item.selection_flash_intensity = 0.;
+        }
+        self.watched.remove(&u.id);
+        let mut body = Loose::new(half);
+        // It already lies where it fell.
+        body.rest();
+        self.relics.push(Relic {
+            id: u.id, kind, items, bound: Some(pose), taken, was: taken, now: taken, body, felt: now, swept: 0, ash: None, sunk: 0., shown: true,
+        });
+    }
+
+    /// A tick of the shared body physics for whatever is awake.
+    fn step(&mut self, f: &Forces<'_>, ground: &dyn Fn(f32, f32) -> Option<f32>) {
+        for r in &mut self.relics {
+            r.was = r.now;
+            if let Some(ash) = &mut r.ash { *ash += 1. / 26.; }
+            // The rules still move a hull they hold.
+            let held = r.bound.is_some() && r.kind != Kind::Body;
+            if !held {
+                r.stir(f);
+                if !r.body.asleep() {
+                    let base = r.now.at.y;
+                    r.body.step(&mut r.now.at, &mut r.now.turn, GRAVITY, |p| Ground {
+                        height: ground(p.x, p.y).unwrap_or(base), grip: if r.kind == Kind::Body { 0.9 } else { 0.55 }, spring: 0.12, water: None,
+                    });
+                    // Walls and hulls stop it. It keeps what it had along them.
+                    let up = Vec3::Y * r.body.half.y;
+                    let mut middle = r.now.at + up;
+                    let before = r.body.velocity;
+                    for block in f.blocks.iter().filter(|b| b.id != r.id) { block.stop(&mut middle, &mut r.body.velocity, r.now.turn, r.body.half); }
+                    r.now.at = middle - up;
+                    if r.body.velocity.distance_squared(before) > 100. { r.body.push(Vec3::ZERO, Vec3::ZERO); }
+                    if !r.now.at.is_finite() || !r.now.turn.is_finite() { (r.now, r.ash) = (r.was, Some(1.)); }
+                }
+            }
+        }
+        // Hulls and large scrap do not lie inside each other.
+        for i in 1..self.relics.len() {
+            let (before, rest) = self.relics.split_at_mut(i);
+            let b = &mut rest[0];
+            if b.kind == Kind::Body { continue; }
+            for a in before.iter_mut().filter(|a| a.kind != Kind::Body) {
+                if a.body.asleep() && b.body.asleep() { continue; }
+                let gap = (b.now.at - a.now.at).with_y(0.);
+                let lack = 0.62 * (a.body.half.x + b.body.half.x) - gap.length();
+                if lack <= 0. || (b.now.at.y - a.now.at.y).abs() > a.body.half.y + b.body.half.y { continue; }
+                let out = gap.normalize_or(Vec3::X) * (lack * 3.).min(12.);
+                let share = a.kind.mass() / (a.kind.mass() + b.kind.mass());
+                if a.bound.is_none() { a.body.push(-out * (1. - share), Vec3::ZERO); }
+                if b.bound.is_none() { b.body.push(out * share, Vec3::ZERO); }
+            }
+        }
+    }
+
+    pub(super) fn draw(
+        &mut self, tick: f64, now: u32, f: &Forces<'_>, alive: impl Fn(ObjectId) -> bool, fog: Option<&PresentationFowGrid>,
+        ground: &dyn Fn(f32, f32) -> Option<f32>, scattered: &mut Vec<(Vec3, Vec2, f32)>, in_view: impl Fn(Vec3) -> bool, mut show: impl FnMut(RenderItem),
+    ) {
+        self.gone.retain(|id| alive(*id));
+        self.watched.retain(|_, w| now <= w.seen + 30);
+        for r in &mut self.relics { if r.bound.is_some() && !alive(r.id) { r.bound = None; } }
+        if self.tick == 0 || self.tick + 90 < now || self.tick > now + 2 { self.tick = now; }
+        while f64::from(self.tick) < tick {
+            self.tick += 1;
+            self.step(f, ground);
+        }
+        self.crowd();
+        let gone = &mut self.gone;
+        let share = (tick - f64::from(self.tick) + 1.).clamp(0., 1.) as f32;
+        self.relics.retain_mut(|r| {
+            let at = r.was.at.lerp(r.now.at, share);
+            if r.ash.is_some_and(|a| a > 0.85) {
+                let away = f.blows.iter().map(|b| (at - b.at).xz()).min_by(|a, b| a.length_squared().total_cmp(&b.length_squared()));
+                scattered.push((at.xzy(), away.unwrap_or(Vec2::X).normalize_or(Vec2::X), 4.));
+                if r.bound.is_some() { gone.push(r.id); }
+                return false;
+            }
+            let state = fog.map_or(PresentationFowGrid::CELL_VISIBLE, |g| g.state_at_world_xy(at.x, at.z));
+            r.shown = state != PresentationFowGrid::CELL_HIDDEN && in_view(at);
+            if r.sunk > 0. { r.sunk += 0.02; }
+            if r.sunk > 5. { return false; }
+            if !r.shown { return true; }
+            let turn = r.was.turn.slerp(r.now.turn, share);
+            let still = r.body.asleep() && r.sunk == 0. && r.now.at == r.taken.at;
+            let moved = Mat4::from_translation(at - Vec3::Y * r.sunk) * Mat4::from_quat(turn * r.taken.turn.inverse()) * Mat4::from_translation(-r.taken.at);
+            for item in &r.items {
+                let mut item = item.clone();
+                if !still {
+                    item.world_matrix = moved * item.world_matrix;
+                    item.world_position = item.world_matrix.w_axis.truncate();
+                }
+                item.fow_visibility = if state == PresentationFowGrid::CELL_VISIBLE { ObjectVisibility::VISIBLE } else { ObjectVisibility::FOGGED };
+                if let Some(ash) = r.ash { item.construction_front = Some((ash, 3)); }
+                show(item);
+            }
+            true
+        });
+    }
+
+    /// Past the limit the oldest goes, out of sight if there is one.
+    fn crowd(&mut self) {
+        for kind in [Kind::Body, Kind::Hull, Kind::Scrap] {
+            let mut count = self.relics.iter().filter(|r| r.kind == kind).count();
+            while count > kind.room() {
+                let Some(i) = self.relics.iter().position(|r| r.kind == kind && !r.shown && r.bound.is_none()) else { break };
+                self.relics.remove(i);
+                count -= 1;
+            }
+            // Twice as many as that, all in one view: the earth takes a few.
+            let sinking = self.relics.iter().filter(|r| r.kind == kind && r.sunk > 0.).count();
+            for r in self.relics.iter_mut().filter(|r| r.kind == kind && r.sunk == 0. && r.bound.is_none()).take((count - sinking).saturating_sub(2 * kind.room())) { r.sunk = 0.02; }
+        }
+    }
+}
+
+impl Relic {
+    fn throw(&mut self, away: Vec3, speed: f32) {
+        let out = away.with_y(0.).normalize_or_zero();
+        let side = (self.id.0 as f32 * 2.399).sin();
+        let half = self.body.half;
+        self.body.push(out * (0.52 * speed) + Vec3::Y * (0.8 * speed), -out * (0.45 * half.x) - Vec3::Y * (0.6 * half.y) + Vec3::Y.cross(out) * (0.5 * side * half.z));
+    }
+
+    fn stir(&mut self, f: &Forces<'_>) {
+        let at = self.now.at;
+        for w in f.waves {
+            let away = at - w.at;
+            let far = away.length();
+            if w.id == self.swept || !w.hits(at, 60.) { continue; }
+            self.swept = w.id;
+            // Men are gone where the flash reached, metal only at its heart.
+            if far < match self.kind { Kind::Body => 130., Kind::Scrap => 90., Kind::Hull => 62. } { self.ash.get_or_insert(0.01); }
+            else { self.throw(away, blast_speed(700. * (1. - far / WAVE_REACH), self.kind.mass())); }
+        }
+        let felt = self.felt;
+        for blow in f.blows.iter().filter(|b| b.tick > felt) {
+            self.felt = self.felt.max(blow.tick);
+            let away = at - blow.at;
+            let near = 1. - away.length() / (1.25 * blow.reach.max(4.));
+            if near <= 0. { continue; }
+            if self.kind == Kind::Body && blow.damage * near > VAPORIZES * 0.4 && blow.damage > VAPORIZES && self.ash.is_none() {
+                self.ash = Some(0.01);
+                continue;
+            }
+            let speed = blast_speed(blow.damage * near, self.kind.mass()) * if self.kind == Kind::Body { 0.75 } else { 1. };
+            if speed < 7. { continue; }
+            self.throw(away, speed);
+        }
+        // Tracks go over a man. Metal they push along or knock aside.
+        if self.kind != Kind::Body {
+            for m in f.movers {
+                let away = (at - m.at).with_y(0.);
+                if away.length() > 0.75 * m.radius + 0.6 * self.body.half.x || (at.y - m.at.y).abs() > 14. { continue; }
+                let push = m.velocity.with_y(0.);
+                if away.dot(push) <= 0. { continue; }
+                let give = if self.kind == Kind::Hull { 0.75 } else { 1.05 };
+                let want = push * give + away.normalize_or_zero() * (0.3 * push.length());
+                let lack = want - self.body.velocity.with_y(0.);
+                if lack.dot(want) > 0. { self.body.push(lack * 0.6 + Vec3::Y * if self.kind == Kind::Scrap { 1.5 } else { 0.3 }, -away.normalize_or_zero() * 0.4 * self.body.half.x); }
+            }
+        }
+        if self.kind == Kind::Scrap {
+            for r in f.rotors {
+                let (out, press) = r.at(at);
+                let want = out * 17.;
+                if press > 0.08 && self.body.velocity.dot(want) < want.length_squared() * 0.8 {
+                    self.body.push(want * 0.35 + Vec3::Y * (1.8 * press), Vec3::Y * self.body.half.y);
+                }
+            }
+        }
+        // Builders push it off their ground.
+        for &(site, radius) in f.sites {
+            let away = (at - site).with_y(0.);
+            if away.length() < radius + 0.6 * self.body.half.x && self.body.velocity.length() < 9. {
+                self.body.push(away.normalize_or(Vec3::X) * 12. + Vec3::Y * 2., Vec3::ZERO);
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn relic(kind: Kind) -> Relic {
+        let pose = Pose { at: Vec3::new(10., 0., 0.), turn: Quat::IDENTITY };
+        let mut body = Loose::new(Vec3::new(3., 1., 2.));
+        body.rest();
+        Relic { id: ObjectId(4), kind, items: Vec::new(), bound: None, taken: pose, was: pose, now: pose, body, felt: 0, swept: 0, ash: None, sunk: 0., shown: true }
+    }
+
+    fn run(kind: Kind, f: &Forces<'_>, ticks: u32) -> Relic {
+        let mut all = Remains { relics: vec![relic(kind)], ..Default::default() };
+        for _ in 0..ticks { all.step(f, &|_, _| Some(0.)); }
+        all.relics.remove(0)
+    }
+
+    const NONE: Forces<'static> = Forces { waves: &[], blows: &[], movers: &[], blocks: &[], rotors: &[], sites: &[] };
+
+    #[test]
+    fn the_dead_lie_where_they_are_until_something_moves_them() {
+        for kind in [Kind::Body, Kind::Hull, Kind::Scrap] {
+            let r = run(kind, &NONE, 300);
+            assert!(r.now.at == r.taken.at && r.body.asleep());
+            let blow = [Blow { at: Vec3::ZERO, tick: 5, damage: 400., reach: 40. }];
+            let r = run(kind, &Forces { blows: &blow, ..NONE }, 400);
+            assert!(r.now.at.x > 13. && r.body.asleep(), "{kind:?} {:?}", r.now.at);
+        }
+    }
+
+    #[test]
+    fn a_low_rotor_sweeps_scrap_away_but_not_a_hull() {
+        let rotors = [Rotor::Disc { at: Vec3::new(0., 14., 0.), radius: 34. }];
+        assert!(run(Kind::Scrap, &Forces { rotors: &rotors, ..NONE }, 200).now.at.x > 14.);
+        assert_eq!(run(Kind::Hull, &Forces { rotors: &rotors, ..NONE }, 200).now.at.x, 10.);
+        let high = [Rotor::Disc { at: Vec3::new(0., 160., 0.), radius: 34. }];
+        assert_eq!(run(Kind::Scrap, &Forces { rotors: &high, ..NONE }, 200).now.at.x, 10.);
+    }
+
+    #[test]
+    fn a_site_is_cleared_and_a_flash_leaves_no_body() {
+        let sites = [(Vec3::ZERO, 30.)];
+        assert!(run(Kind::Hull, &Forces { sites: &sites, ..NONE }, 300).now.at.length() > 28.);
+        let blow = [Blow { at: Vec3::ZERO, tick: 5, damage: 3000., reach: 80. }];
+        let wave = [Wave { at: Vec3::new(10., 0., 40.), id: 3, front: 60. }];
+        for kind in [Kind::Body, Kind::Hull] { assert!(run(kind, &Forces { waves: &wave, ..NONE }, 40).ash.is_some_and(|a| a > 0.85)); }
+        let far = [Wave { at: Vec3::new(10., 0., 160.), id: 3, front: 200. }];
+        assert!(run(Kind::Body, &Forces { waves: &far, ..NONE }, 200).now.at.z < -3.);
+        assert!(run(Kind::Body, &Forces { blows: &blow, ..NONE }, 40).ash.is_some_and(|a| a > 0.85));
+    }
+}
