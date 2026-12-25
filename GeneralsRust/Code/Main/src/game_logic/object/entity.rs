@@ -246,6 +246,10 @@ pub struct Object {
     /// C++ AIUpdate getNumFramesBlocked residual.
     #[serde(default)]
     pub num_frames_blocked: u32,
+    /// Where this unit last got somewhere, and for how many frames it has
+    /// wanted to move on since. See [`Object::standstill`].
+    #[serde(default)]
+    pub(crate) standstill: (Vec3, u16),
     /// C++ AIUpdate m_bumpSpeedLimit residual (FAST_AS_POSSIBLE = 999999).
     #[serde(default = "default_fast_as_possible")]
     pub bump_speed_limit: f32,

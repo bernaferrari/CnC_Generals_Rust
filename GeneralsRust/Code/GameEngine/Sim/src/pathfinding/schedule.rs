@@ -83,6 +83,10 @@ impl Default for PathSchedule {
 }
 
 impl PathSchedule {
+    pub fn logic_frame(&self) -> u64 {
+        self.logic_frame
+    }
+
     pub fn note_logic_frame(&mut self, frame: u64) {
         self.logic_frame = frame;
     }

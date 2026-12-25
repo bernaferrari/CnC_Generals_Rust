@@ -300,9 +300,41 @@ impl Object {
         generals_sim::object::collision_avoidance::evaluate_blocked_by(&actor, &obstacle, &mut host)
     }
 
+    /// Courtesy ends here: stop braking for others who may be waiting for us.
+    pub(crate) const IMPATIENT: u16 = 40;
+    /// And here: look for another way round, now and every so often after.
+    const REROUTE: u16 = 70;
+    /// Men on foot then turn sideways and squeeze between their friends.
+    const SQUEEZE: u16 = 130;
+
+    /// Watch real progress along a route. Every other jam counter resets as
+    /// soon as a driver politely stops, so a ring of them could wait forever.
+    pub(crate) fn note_progress(&mut self) {
+        let here = self.get_position();
+        let going = self.status.moving
+            && self.movement.path.len() >= 2
+            && self.locomotor_goal_type == super::LocoGoalType::PositionOnPath
+            && crate::game_logic::PathfindingGrid::is_doing_ground_movement_full(self);
+        if !going || (here - self.standstill.0).with_y(0.).length_squared() > 36. {
+            self.standstill = (here, 0);
+            return;
+        }
+        self.standstill.1 = self.standstill.1.saturating_add(1);
+        let waited = self.standstill.1;
+        if waited >= Self::REROUTE && (waited - Self::REROUTE) % 90 == 0 {
+            self.is_blocked_and_stuck = true;
+        }
+    }
+
+    pub(crate) fn impatient(&self) -> bool {
+        self.standstill.1 > Self::IMPATIENT
+    }
+
     /// One of two friends on foot is running for his life. Neither stops the other.
     pub(in crate::game_logic) fn slips_past(&self, other: &Object) -> bool {
-        (self.slipping || other.slipping) && self.owner_player_id == other.owner_player_id
+        (self.slipping || other.slipping
+            || self.standstill.1 > Self::SQUEEZE || other.standstill.1 > Self::SQUEEZE)
+            && self.owner_player_id == other.owner_player_id
             && self.is_kind_of(KindOf::Infantry) && other.is_kind_of(KindOf::Infantry)
     }
 

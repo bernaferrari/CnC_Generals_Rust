@@ -486,6 +486,7 @@ impl Object {
             try_one_more_repath: false,
             cur_max_blocked_speed: 0.0,
             num_frames_blocked: 0,
+            standstill: (glam::Vec3::ZERO, 0),
             bump_speed_limit: 999_999.0,
             locomotor_set_names,
             cur_locomotor_name,

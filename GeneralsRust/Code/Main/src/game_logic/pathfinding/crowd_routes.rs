@@ -1,0 +1,315 @@
+//! One search shared by everyone heading for the same place.
+//!
+//! The first few units of an order search for themselves. Once several want
+//! the same neighbourhood, a single search grows outward from it, only as far
+//! as the units that ask, and each later unit just walks downhill along it.
+//! A hundred soldiers then cost about as much as one, and set off together.
+use super::*;
+use std::cmp::Reverse;
+use std::collections::{BinaryHeap, VecDeque};
+
+/// Requests for one neighbourhood before a shared search is worth it.
+const CROWD: usize = 4;
+/// Cells between a goal and the search centre that still share the search.
+const REACH: i32 = 18;
+/// Frames that requests count as the same crowd.
+const TOGETHER: u64 = 45;
+/// Frames before danger and wreckage are looked at afresh.
+const FRESH: u64 = 150;
+const KEPT: usize = 6;
+const FAR: u32 = u32::MAX;
+const STEPS: [(i32, i32); 8] = [
+    (1, 0), (0, 1), (-1, 0), (0, -1), (1, 1), (-1, 1), (-1, -1), (1, -1),
+];
+
+/// What makes two travellers see the same ground.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) struct Traveller {
+    pub surfaces: u32,
+    pub crusher: bool,
+    pub foot: bool,
+    pub human: bool,
+}
+
+impl Traveller {
+    fn passes(self, grid: &PathfindingGrid, at: GridPos) -> bool {
+        grid.is_valid_pos(at)
+            && (!self.human || grid.in_logical_extent(at))
+            && grid.cell_type(at) != PathfindCellType::Cliff
+            && grid.cell_passable_for_layer(at, PathfindLayerEnum::Ground, self.surfaces, self.crusher)
+    }
+
+    /// Cost of standing here: danger, squeezes, and scraping along walls.
+    fn toll(self, grid: &PathfindingGrid, at: GridPos) -> u32 {
+        let mut toll = grid.hazard_cost(at, PathfindLayerEnum::Ground, self.foot).max(0) as u32;
+        if grid.is_pinched(at) {
+            toll += 24;
+        }
+        if STEPS[..4].iter().any(|&(x, y)| !self.passes(grid, GridPos::new(at.x + x, at.y + y))) {
+            toll += 5;
+        }
+        toll
+    }
+
+    fn open(self, grid: &PathfindingGrid, from: GridPos, to: GridPos) -> bool {
+        let mut open = true;
+        generals_sim::pathfinding::visit_cell_line((from.x, from.y), (to.x, to.y), |_, c| {
+            let at = GridPos::new(c.0, c.1);
+            open = self.passes(grid, at)
+                && !grid.is_pinched(at)
+                && grid.hazard_cost(at, PathfindLayerEnum::Ground, self.foot) == 0;
+            open
+        });
+        open
+    }
+}
+
+/// A search growing outward from where the crowd is going.
+#[derive(Debug)]
+struct Shared {
+    centre: GridPos,
+    by: Traveller,
+    terrain: u64,
+    born: u64,
+    cost: Vec<u32>,
+    settled: Vec<bool>,
+    toward: Vec<u8>,
+    edge: BinaryHeap<Reverse<(u32, u32)>>,
+}
+
+impl Shared {
+    fn index(grid: &PathfindingGrid, at: GridPos) -> usize {
+        at.y as usize * grid.width as usize + at.x as usize
+    }
+
+    fn new(grid: &PathfindingGrid, centre: GridPos, by: Traveller, born: u64) -> Self {
+        let cells = grid.width as usize * grid.height as usize;
+        let mut cost = vec![FAR; cells];
+        let start = Self::index(grid, centre);
+        cost[start] = 0;
+        Self {
+            centre,
+            by,
+            terrain: grid.terrain_gen,
+            born,
+            cost,
+            settled: vec![false; cells],
+            toward: vec![0; cells],
+            edge: BinaryHeap::from([Reverse((0, start as u32))]),
+        }
+    }
+
+    /// Grow until `start` is reached. Returns the number of cells looked at.
+    fn grow(&mut self, grid: &PathfindingGrid, start: usize) -> usize {
+        let mut looked = 0;
+        while !self.settled[start] {
+            let Some(Reverse((cost, cell))) = self.edge.pop() else { break };
+            let i = cell as usize;
+            if self.settled[i] {
+                continue;
+            }
+            self.settled[i] = true;
+            looked += 1;
+            let at = GridPos::new(cell as i32 % grid.width, cell as i32 / grid.width);
+            let toll = self.by.toll(grid, at);
+            for (n, &(dx, dy)) in STEPS.iter().enumerate() {
+                let from = GridPos::new(at.x + dx, at.y + dy);
+                if !self.by.passes(grid, from) {
+                    continue;
+                }
+                let slant = dx != 0 && dy != 0;
+                if slant
+                    && (!self.by.passes(grid, GridPos::new(at.x + dx, at.y))
+                        || !self.by.passes(grid, GridPos::new(at.x, at.y + dy)))
+                {
+                    continue;
+                }
+                let j = Self::index(grid, from);
+                let next = cost + toll + if slant { 14 } else { 10 };
+                if next < self.cost[j] {
+                    self.cost[j] = next;
+                    self.toward[j] = n as u8;
+                    self.edge.push(Reverse((next, j as u32)));
+                }
+            }
+        }
+        looked
+    }
+
+    /// Walk downhill, then peel off to this unit's own spot once it is in view.
+    fn walk(&self, grid: &PathfindingGrid, start: GridPos, goal: GridPos) -> Option<Vec<GridPos>> {
+        let mut at = start;
+        let mut cells = vec![at];
+        loop {
+            if (at.x - goal.x).abs().max((at.y - goal.y).abs()) <= REACH + 4
+                && self.by.open(grid, at, goal)
+            {
+                generals_sim::pathfinding::visit_cell_line((at.x, at.y), (goal.x, goal.y), |_, c| {
+                    let next = GridPos::new(c.0, c.1);
+                    if next != at {
+                        cells.push(next);
+                    }
+                    next != goal
+                });
+                return (cells.last() == Some(&goal)).then_some(cells);
+            }
+            let i = Self::index(grid, at);
+            if at == self.centre || !self.settled[i] {
+                return None;
+            }
+            let (dx, dy) = STEPS[self.toward[i] as usize];
+            at = GridPos::new(at.x - dx, at.y - dy);
+            cells.push(at);
+        }
+    }
+}
+
+#[derive(Debug, Default)]
+pub(super) struct CrowdRoutes {
+    asked: VecDeque<(GridPos, Traveller, u64, u32)>,
+    shared: Vec<Shared>,
+}
+
+fn near(a: GridPos, b: GridPos) -> bool {
+    (a.x - b.x).abs().max((a.y - b.y).abs()) <= REACH
+}
+
+impl CrowdRoutes {
+    pub(super) fn len(&self) -> usize {
+        self.shared.len()
+    }
+
+    pub(super) fn clear(&mut self) {
+        self.asked.clear();
+        self.shared.clear();
+    }
+
+    /// Cells from `start` to `goal` along the crowd's search, if there is a
+    /// crowd going there, and the number of cells looked at to find them.
+    pub(super) fn route(
+        &mut self,
+        grid: &PathfindingGrid,
+        by: Traveller,
+        unit: u32,
+        start: GridPos,
+        goal: GridPos,
+        now: u64,
+    ) -> (Option<Vec<GridPos>>, usize) {
+        if !by.passes(grid, start) || !by.passes(grid, goal) {
+            return (None, 0);
+        }
+        self.shared
+            .retain(|s| s.terrain == grid.terrain_gen && now.wrapping_sub(s.born) < FRESH);
+        let found = self.shared.iter().position(|s| s.by == by && near(s.centre, goal));
+        let which = match found {
+            Some(i) => i,
+            None => {
+                self.asked.retain(|a| now.wrapping_sub(a.2) < TOGETHER && a.3 != unit);
+                self.asked.push_back((goal, by, now, unit));
+                if self.asked.len() > 256 {
+                    self.asked.pop_front();
+                }
+                let crowd = self.asked.iter().filter(|a| a.1 == by && near(a.0, goal)).count();
+                if crowd < CROWD {
+                    return (None, 0);
+                }
+                if self.shared.len() == KEPT {
+                    self.shared.remove(0);
+                }
+                self.shared.push(Shared::new(grid, goal, by, now));
+                self.shared.len() - 1
+            }
+        };
+        let shared = &mut self.shared[which];
+        let looked = shared.grow(grid, Shared::index(grid, start));
+        let i = Shared::index(grid, start);
+        // A long way round on the ground may mean a bridge is the real road.
+        let (dx, dy) = ((start.x - goal.x).unsigned_abs(), (start.y - goal.y).unsigned_abs());
+        let straight = 10 * dx.max(dy) + 4 * dx.min(dy);
+        if !shared.settled[i]
+            || (!grid.bridge_layers.is_empty() && shared.cost[i] > straight + straight / 3 + 100)
+        {
+            return (None, looked);
+        }
+        (shared.walk(grid, start, goal), looked)
+    }
+}
+
+/// Fan a crowd out round a corner instead of letting everyone clip its tip.
+/// `lane` is how far from the inside this unit passes; the ends stay put.
+pub(super) fn take_lane(
+    points: &mut [Vec3],
+    lane: f32,
+    mut clear: impl FnMut(Vec3, Vec3) -> bool,
+) {
+    for i in 1..points.len().saturating_sub(1) {
+        let (before, at, after) = (points[i - 1], points[i], points[i + 1]);
+        let back = (before - at).with_y(0.).normalize_or_zero();
+        let on = (after - at).with_y(0.).normalize_or_zero();
+        // Both legs lean toward the inside of the turn.
+        let out = -(back + on);
+        if out.length_squared() < 0.01 {
+            continue;
+        }
+        let room = lane
+            .min((before - at).with_y(0.).length() * 0.4)
+            .min((after - at).with_y(0.).length() * 0.4);
+        for share in [1.0, 0.5] {
+            let moved = at + out.normalize() * (room * share);
+            if clear(before, moved) && clear(moved, after) {
+                points[i] = moved;
+                break;
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const FOOT: Traveller = Traveller {
+        surfaces: generals_sim::pathfinding::SURFACE_GROUND,
+        crusher: false,
+        foot: true,
+        human: false,
+    };
+
+    #[test]
+    fn a_crowd_shares_one_search_round_a_wall() {
+        let mut system = PathfindingSystem::new(600., 600.);
+        for y in 0..50 {
+            system.grid.set_cell_type(GridPos::new(30, y), PathfindCellType::Impassable);
+        }
+        let mut crowd = CrowdRoutes::default();
+        let mut later = 0;
+        for n in 0..20 {
+            let start = GridPos::new(10, 5 + n);
+            let goal = GridPos::new(48 + n % 5, 10 + n / 5);
+            let (cells, looked) = crowd.route(&system.grid, FOOT, n as u32 + 1, start, goal, 10);
+            assert_eq!(cells.is_some(), n as usize >= CROWD - 1, "unit {n}");
+            if n as usize >= CROWD {
+                later += looked;
+            }
+            if let Some(cells) = cells {
+                assert_eq!((cells[0], *cells.last().unwrap()), (start, goal));
+                assert!(cells.iter().all(|&c| FOOT.passes(&system.grid, c)));
+                assert!(cells.windows(2).all(|w| (w[0].x - w[1].x).abs().max((w[0].y - w[1].y).abs()) == 1));
+            }
+        }
+        assert!(later < 1200, "later units nearly ride free: {later}");
+        assert_eq!(crowd.len(), 1);
+    }
+
+    #[test]
+    fn lanes_swing_wide_of_the_corner_and_keep_the_ends() {
+        let ends = [Vec3::ZERO, Vec3::new(100., 0., 0.), Vec3::new(100., 0., 100.)];
+        let mut wide = ends;
+        take_lane(&mut wide, 20., |_, _| true);
+        assert_eq!((wide[0], wide[2]), (ends[0], ends[2]));
+        assert!(wide[1].x > 110. && wide[1].z < -10.);
+        let mut walled = ends;
+        take_lane(&mut walled, 20., |_, _| false);
+        assert_eq!(walled, ends);
+    }
+}

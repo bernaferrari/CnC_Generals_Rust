@@ -80,7 +80,7 @@ impl PathfindingSystem {
             attack_path_scratch: Default::default(),
             bridge_jumps_cache: std::cell::RefCell::new(None),
             path_schedule: Default::default(),
-            crowd_flow: Default::default(),
+            crowd: Default::default(),
             seeker_player: None,
             seeker_is_infantry: false,
             seeker_wings: false,
@@ -303,7 +303,7 @@ impl PathfindingSystem {
     pub fn clear_static_blocks(&mut self) {
         self.grid.clear_static_blocks();
         self.crate_astar = None;
-        self.reset_crowd_flow();
+        self.crowd.clear();
     }
 
     /// Mark the active host logic frame for scheduled zone recalculations.
@@ -837,6 +837,78 @@ impl PathfindingSystem {
         Some(route)
     }
 
+    /// Turn the crowd's cells into this unit's own walk, or `None` when
+    /// something hostile stands in the way and it must look for itself.
+    #[allow(clippy::too_many_arguments)]
+    fn crowd_route_to_world(
+        &self,
+        cells: &[GridPos],
+        id: ObjectId,
+        from_pos: Vec3,
+        surfaces: u32,
+        is_crusher: bool,
+        crusher_level: u8,
+        ground_source: &PathfindingGround<'_>,
+        footprint: Option<&MovementFootprint>,
+        samples: &FootprintSampleCache,
+    ) -> Option<PathRoute> {
+        let ground = PathfindLayerEnum::Ground;
+        let mut blocked = false;
+        for cell in cells.iter().skip(1) {
+            if let Some((_, ally, invalid)) =
+                samples.sample(footprint, &self.grid, GridCoord::new(cell.x, cell.y), ground)
+            {
+                if invalid {
+                    return None;
+                }
+                blocked |= ally && !self.seeker_can_path_through_units;
+            }
+        }
+        let mut world = vec![from_pos];
+        let mut flags = vec![false];
+        for &cell in cells {
+            let at = self.grid.adjust_coord_to_cell_on_layer(
+                cell, self.seeker_center_in_cell, ground, ground_source,
+            );
+            if at.x != from_pos.x || at.z != from_pos.z {
+                world.push(at);
+                flags.push(true);
+            }
+        }
+        let layers = vec![ground as u8; world.len()];
+        let mut route = self.grid.optimize_path_with_flags(
+            &world, &layers, &flags, surfaces, is_crusher,
+            self.seeker_player, crusher_level, ground_source,
+        );
+        if route.len() > 2 {
+            let mut points = route.coords();
+            // Neighbouring ids take different lanes, so a squad rounds a
+            // corner abreast. Wide vehicles need more room between lanes.
+            let gap = if self.seeker_is_infantry { 7.0 } else { 14.0 };
+            let lane = (id.0.wrapping_mul(0x9E37_79B1) >> 29) as f32 * gap * 0.6;
+            crowd_routes::take_lane(&mut points, lane, |a, b| {
+                !self.grid.cuts_hazard(a, b, ground)
+                    && self.grid.line_passable_on_layer(
+                        self.grid.world_to_grid(a), self.grid.world_to_grid(b),
+                        surfaces, is_crusher, false, self.seeker_player,
+                        crusher_level, false, ground,
+                    )
+            });
+            for point in &mut points[1..] {
+                point.y = self.sample_terrain_height(point.x, point.z, ground_source);
+            }
+            let layers = vec![ground as u8; points.len()];
+            route = PathRoute::from_layered(points, layers);
+        }
+        route.blocked_by_ally = blocked;
+        Some(route)
+    }
+
+    /// Searches currently shared by crowds.
+    pub fn crowd_routes(&self) -> usize {
+        self.crowd.len()
+    }
+
     /// C++ `Pathfinder::findPath` via crate A* after hierarchical zone-block prune.
     /// Falls back to the host grid A* if crate types cannot run (empty grid).
     pub(super) fn find_path_via_crate(
@@ -1099,6 +1171,36 @@ impl PathfindingSystem {
             self.note_cells_allocated(2);
             return Some(route);
         }
+        if seed_line
+            && start_resolved_layer == PathfindLayerEnum::Ground
+            && goal_resolved_layer == PathfindLayerEnum::Ground
+            && start_layer == PathfindLayerEnum::Ground
+            && dest_layer == PathfindLayerEnum::Ground
+            && ignore_id.is_none()
+            && !self.seeker_is_dozer
+            // Someone stuck needs their own way round whatever is in it.
+            && let Some(id) = seeker_id
+            && objects.lookup(&id).is_some_and(|unit| !unit.is_blocked_and_stuck)
+        {
+            let by = crowd_routes::Traveller {
+                surfaces,
+                crusher: is_crusher,
+                foot: self.seeker_is_infantry,
+                human: self.seeker_is_human,
+            };
+            let now = self.path_schedule.logic_frame();
+            let (cells, looked) = self.crowd.route(&self.grid, by, id.0, start, goal, now);
+            // These cells are far cheaper to visit than a footprint search's.
+            self.note_cells_allocated(looked / 4);
+            if let Some(cells) = cells
+                && let Some(route) = self.crowd_route_to_world(
+                    &cells, id, from_pos, surfaces, is_crusher, crusher_level,
+                    ground_source, footprint, &samples,
+                )
+            {
+                return Some(route);
+            }
+        }
         let start_is_obstacle = self.crate_astar.as_ref().is_some_and(|crate_pf| {
             crate_pf.finder.get_cell_type_on_layer(start_c, start_layer)
                 == Some(PathfindCellType::Obstacle)
@@ -1346,7 +1448,7 @@ impl PathfindingSystem {
         self.path_schedule.clear_requests();
         self.ignore_obstacle_id = None;
         self.grid.clear_dynamic_blocks();
-        self.reset_crowd_flow();
+        self.crowd.clear();
     }
 
     pub fn pending_path_count(&self) -> usize {

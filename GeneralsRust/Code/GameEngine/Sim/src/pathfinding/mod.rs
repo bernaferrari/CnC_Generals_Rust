@@ -38,7 +38,6 @@
 mod astar;
 mod cell;
 mod find_position_sampling;
-pub mod flow_field;
 mod grid_edit;
 pub mod group;
 mod hierarchical;
@@ -59,14 +58,6 @@ pub use cell::{
     SURFACE_WATER, ZONE_IMPASSABLE_COST,
 };
 pub use find_position_sampling::find_position_around_candidates;
-pub use flow_field::{
-    CLEAR_TRAVERSAL_COST, CostField, CrowdUnitState, FlowField, FlowFieldCache, FlowFieldKey,
-    FlowGridView, FormationLayout, FormationSlot, GridRect, IMPASSABLE_COST, LocalRecomputeStats,
-    MUD_TRAVERSAL_COST, PassageId, PassageReservation, PassageReservationTable, PassageSpan,
-    ROAD_TRAVERSAL_COST, SlotAssignment, SteeringConfig, SteeringOutput, TurnLookahead,
-    UNREACHABLE_COST, UnitRequest, WalkabilityMap, assign_formation_slots,
-    generate_formation_slots, steer_crowd_batch, steer_crowd_unit,
-};
 pub use line_traversal::visit_cell_line;
 pub use route::{PathCursor, PathRoute, PathRouteNode, off_map_quick_path, quick_path_points};
 pub use schedule::{

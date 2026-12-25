@@ -58,6 +58,10 @@ impl GameLogic {
 
             return true;
         }
+        // Out of a friend's way. Now back to where he was told to go.
+        if !thrust && obj.resume_after_yield() {
+            return true;
+        }
         obj.note_waypoint_path_arrival();
         if arrival != Arrival::Coincident && obj.needs_internal_move_arrival_observation() {
             if !thrust {

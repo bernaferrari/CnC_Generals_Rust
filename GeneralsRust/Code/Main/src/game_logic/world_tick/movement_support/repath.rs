@@ -15,6 +15,13 @@ impl GameLogic {
         let mut quick_miss: Vec<ObjectId> = Vec::new();
         let mut quick_retry: Vec<(ObjectId, bool)> = Vec::new();
         let mut closest_paths: Vec<ObjectId> = Vec::new();
+        if self.motion_rules.enhanced() {
+            for &id in object_ids {
+                if let Some(obj) = self.objects.get_mut(&id) {
+                    obj.note_progress();
+                }
+            }
+        }
         for &id in object_ids {
             let Some(obj) = self.objects.get(&id) else {
                 continue;

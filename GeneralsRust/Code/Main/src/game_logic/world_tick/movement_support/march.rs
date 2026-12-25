@@ -1095,6 +1095,7 @@ impl GameLogic {
         };
         let footing =
             obj.ground_footing(self.motion_rules, self.ground_surface.as_ref(), goal.ground_y);
+        let pushing = obj.impatient();
         let traffic = if angle_position_goal.is_none() {
             self.traffic_plan(&travel_pass.lanes, obj, direction, rates.braking)
         } else {
@@ -1115,10 +1116,16 @@ impl GameLogic {
             dash * (0.95 + 0.1 * crate::game_logic::gunnery::noise(id.0, 32))
         } else { 1. };
         let speed = goal.requested_speed(obj, outcome) * footing * pace;
+        if pushing {
+            outcome.blocked = false;
+        }
         if outcome.blocked {
             return self.hold_blocked(id, &goal, flat_target, speed, outcome, effects);
         }
-        let speed = traffic.as_ref().map_or(speed, |plan| speed.min(plan.speed_limit));
+        // The contact sweep still keeps hulls apart, however pushy the driver.
+        let speed = traffic.as_ref().map_or(speed, |plan| {
+            speed.min(if pushing { plan.speed_limit.max(speed * 0.4) } else { plan.speed_limit })
+        });
         let approach = goal.approach(obj, speed, angle, dist, departure, rates);
         // C++ moveTowardsPositionLegs returns without scrubbing
         // velocity. Wheels, treads, and other do not check this.

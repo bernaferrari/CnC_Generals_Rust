@@ -100,6 +100,28 @@ impl Object {
         true
     }
 
+    /// Still under an order to be somewhere else than the spot he stepped to.
+    fn has_errand(&self) -> bool {
+        matches!(self.ai_state(), super::AIState::Moving | super::AIState::AttackMoving)
+            && self.requested_destination.is_some_and(|goal| {
+                (goal - self.get_position()).with_y(0.).length_squared() > 400.
+            })
+    }
+
+    /// Having stepped aside for someone, take up the order again. Leaving the
+    /// unit moving without a path makes the next tick look for a new one.
+    pub(crate) fn resume_after_yield(&mut self) -> bool {
+        if !self.movement_yield.is_moving_away() || !self.has_errand() {
+            return false;
+        }
+        self.movement_yield.finish_move_away();
+        self.can_path_through_units = false;
+        self.movement.clear_path();
+        self.movement.target_position = None;
+        self.set_status_moving(true);
+        true
+    }
+
     /// Tick move-away temporary state residual.
     pub(crate) fn tick_move_away_state(
         &mut self,
@@ -131,7 +153,10 @@ impl Object {
                 }
                 self.movement_yield.finish_move_away();
                 self.can_path_through_units = false;
-                if still_on_yield {
+                if still_on_yield && self.has_errand() {
+                    self.movement.clear_path();
+                    self.movement.target_position = None;
+                } else if still_on_yield {
                     self.movement.clear_path();
                     self.movement.target_position = None;
                     self.waiting_for_path = false;

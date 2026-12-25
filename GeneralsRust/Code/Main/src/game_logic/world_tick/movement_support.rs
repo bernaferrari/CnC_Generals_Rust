@@ -700,6 +700,9 @@ impl GameLogic {
                                 horiz(current_pos, last),
                                 z_motive,
                             ) {
+                                if obj.resume_after_yield() {
+                                    break 'unit;
+                                }
                                 obj.movement.path_cursor.advance(&obj.movement.path);
                                 advanced_index_this_frame = true;
                                 obj.note_waypoint_path_arrival();

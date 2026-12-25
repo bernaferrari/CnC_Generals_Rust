@@ -466,7 +466,7 @@ fn execute_tick_and_publish_job(
                         awake: logic.objects.awake_count(),
                         sight, cells,
                         paths: logic.pathfinding_system.pending_path_count(),
-                        fields: logic.pathfinding_system.crowd_flow_cache_stats().cached_fields,
+                        fields: logic.pathfinding_system.crowd_routes(),
                         fronts: logic.atmosphere.fronts().len(),
                         parcels: logic.atmosphere.parcels().len(),
                     };
