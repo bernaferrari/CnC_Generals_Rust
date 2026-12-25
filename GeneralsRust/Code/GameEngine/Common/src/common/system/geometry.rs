@@ -3,6 +3,7 @@
 //! C++ Reference: /GeneralsMD/Code/GameEngine/Source/Common/System/Geometry.cpp
 //! C++ Header:   /GeneralsMD/Code/GameEngine/Include/Common/Geometry.h
 
+use generals_game_domain::math::PortableMath as _;
 use serde::{Deserialize, Serialize};
 
 /// 2D Point structure (`Coord2D` in C++ `BaseType.h`).
@@ -66,7 +67,7 @@ pub fn coord2d_to_angle(x: f32, y: f32) -> f32 {
     } else if c > 1.0 {
         c = 1.0;
     }
-    if y < 0.0 { -c.acos() } else { c.acos() }
+    if y < 0.0 { -c.p_acos() } else { c.p_acos() }
 }
 
 /// Axis-aligned 2D region (`lo`/`hi`), matching C++ `Region2D`.
@@ -510,7 +511,7 @@ impl Matrix3D {
     /// Get Z rotation angle from the matrix
     pub fn get_z_rotation(&self) -> f32 {
         // C++ Matrix3D::Get_Z_Rotation: atan2(Row[1][0], Row[0][0]).
-        self.m[1][0].atan2(self.m[0][0])
+        self.m[1][0].p_atan2(self.m[0][0])
     }
 
     /// Transform a vector by this matrix
@@ -540,8 +541,8 @@ impl Matrix3D {
 
     /// Rotate around X axis
     pub fn rotate_x(&mut self, angle: f32) {
-        let s = angle.sin();
-        let c = angle.cos();
+        let s = angle.p_sin();
+        let c = angle.p_cos();
         let m11 = self.m[1][1];
         let m12 = self.m[1][2];
         let m21 = self.m[2][1];
@@ -555,8 +556,8 @@ impl Matrix3D {
 
     /// Rotate around Y axis
     pub fn rotate_y(&mut self, angle: f32) {
-        let s = angle.sin();
-        let c = angle.cos();
+        let s = angle.p_sin();
+        let c = angle.p_cos();
         let m00 = self.m[0][0];
         let m02 = self.m[0][2];
         let m20 = self.m[2][0];
@@ -570,8 +571,8 @@ impl Matrix3D {
 
     /// Rotate around Z axis
     pub fn rotate_z(&mut self, angle: f32) {
-        let s = angle.sin();
-        let c = angle.cos();
+        let s = angle.p_sin();
+        let c = angle.p_cos();
         let m00 = self.m[0][0];
         let m01 = self.m[0][1];
         let m10 = self.m[1][0];

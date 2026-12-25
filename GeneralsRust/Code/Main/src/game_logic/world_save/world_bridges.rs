@@ -1,4 +1,5 @@
 //! Original bridge admission/deletion order with Main-owned objects and slots.
+use generals_game_domain::math::PortableMath as _;
 use super::*;
 use crate::game_logic::host_bridge_behavior::bridge_deck_corners;
 use generals_sim::bridge_behavior::MapBridgeSource;
@@ -133,7 +134,7 @@ impl GameLogic {
                         return Err(GameLogicError::InvalidObject(id.0));
                     }
                     let angle = (info.to_left.y - info.from_left.y)
-                        .atan2(info.to_left.x - info.from_left.x);
+                        .p_atan2(info.to_left.x - info.from_left.x);
                     self.objects
                         .get_mut(&id)
                         .ok_or(GameLogicError::InvalidObject(id.0))?

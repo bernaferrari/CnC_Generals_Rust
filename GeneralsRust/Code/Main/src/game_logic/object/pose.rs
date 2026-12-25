@@ -1,3 +1,4 @@
+use generals_game_domain::math::PortableMath as _;
 mod publication;
 
 enum TreeReaction {
@@ -471,7 +472,7 @@ impl Object {
             start: Vec3::new(pos.x, pos.z, pos.y),
             object_id: self.id.0,
             position: Vec3::new(pos.x, pos.z, pos.y),
-            direction_2d: glam::Vec2::new(angle.cos(), -angle.sin()),
+            direction_2d: glam::Vec2::new(angle.p_cos(), -angle.p_sin()),
             major_radius: if geometry.authored { geometry.major_radius } else { radius },
             minor_radius: if geometry.authored { geometry.minor_radius } else { radius },
             is_box: geometry.authored && geometry.geom_type == HostGeometryType::Box,
@@ -560,17 +561,7 @@ impl Object {
         };
         let mut y = pos.y + max_h + 10.0 + self.health_box_offset[1];
         let mut offset = max_h + 10.0 + self.health_box_offset[1];
-        if self
-            .get_template()
-            .legacy_traits_for_name(&self.template_name)
-            .map_or_else(
-                || {
-                    crate::game_logic::host_angry_mob::is_angry_mob_nexus_template(
-                        &self.template_name,
-                    )
-                },
-                |traits| traits.angry_mob_nexus,
-            )
+        if self.plays(crate::game_logic::Role::AngryMob)
         {
             y += 20.0;
             offset += 20.0;

@@ -10,6 +10,7 @@
 //! - Science tier Ambush1/2/3 payload counts via leftover UpgradeOCL
 //! - DiesOnBadLand residual: underwater/cliff spawn cells kill rebels (drown)
 
+use generals_game_domain::math::PortableMath as _;
 use super::ObjectId;
 use crate::command_system::SpecialPowerType;
 use glam::Vec3;
@@ -312,9 +313,9 @@ impl HostAmbushRegistry {
                 radius
             };
             positions.push(Vec3::new(
-                center.x + angle.cos() * dist,
+                center.x + angle.p_cos() * dist,
                 center.y,
-                center.z + angle.sin() * dist,
+                center.z + angle.p_sin() * dist,
             ));
         }
         positions

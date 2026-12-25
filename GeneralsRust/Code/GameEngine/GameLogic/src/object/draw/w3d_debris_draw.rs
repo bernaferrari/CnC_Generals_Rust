@@ -5,6 +5,7 @@
 //!
 //! Renders flying debris from explosions and destruction
 
+use generals_game_domain::math::PortableMath as _;
 use super::draw_module::{
     DebrisDrawInterface, DrawModule, DrawModuleBindingContext, DrawModuleData, ModelDrawContext,
     ShadowType,
@@ -221,7 +222,7 @@ impl W3DDebrisDraw {
             transform_mtx.w_axis.y,
             transform_mtx.w_axis.z,
         );
-        let angle = transform_mtx.x_axis.y.atan2(transform_mtx.x_axis.x);
+        let angle = transform_mtx.x_axis.y.p_atan2(transform_mtx.x_axis.x);
         visual_hooks.set_terrain_decal_pose(owner_id, position, angle);
     }
 

@@ -3,6 +3,7 @@
 //! The driving GameLogic owns movement and path delivery. Presentation only
 //! observes the completed pose; it does not select or step another world.
 #![allow(unused_imports, non_snake_case)]
+use generals_game_domain::math::PortableMath as _;
 use super::super::*;
 use crate::game_logic::host_artillery_barrage_flight::HostArtilleryBarrageFlightData;
 use generals_sim::object::locomotor::FinalPosition;
@@ -317,7 +318,7 @@ impl GameLogic {
                             let distance = 2.0 * (obj.min_speed / 30.0);
                             let angle = obj.locomotor_goal_angle;
                             let position = obj.get_position()
-                                + Vec3::new(angle.cos() * distance, 0.0, -angle.sin() * distance);
+                                + Vec3::new(angle.p_cos() * distance, 0.0, -angle.p_sin() * distance);
                             angle_position_goal = Some(AnglePositionGoal {
                                 position,
                                 speed: obj.min_speed,
@@ -327,7 +328,7 @@ impl GameLogic {
                             let pos = obj.get_position();
                             let angle = obj.locomotor_goal_angle;
                             let goal =
-                                pos + Vec3::new(angle.cos() * 1000.0, 0.0, -angle.sin() * 1000.0);
+                                pos + Vec3::new(angle.p_cos() * 1000.0, 0.0, -angle.p_sin() * 1000.0);
                             // Source rotateTowardsPosition uses full maxTurnRate,
                             // not moveTowardsPositionWheels' speed turn factor.
                             let max_turn = obj.effective_turn_rate() * dt;

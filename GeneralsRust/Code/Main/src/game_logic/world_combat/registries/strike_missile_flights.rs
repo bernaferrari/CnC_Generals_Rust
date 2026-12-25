@@ -1,5 +1,6 @@
 //! Neutron, Scud, carpet bomb, artillery and A-10 strike flights.
 
+use generals_game_domain::math::PortableMath as _;
 use crate::game_logic::host_deliver_payload::{CargoDelivery, CargoPayload};
 use super::*;
 use crate::game_logic::special_power_strikes::HostSpecialPowerStrikeRegistryMainExt;
@@ -459,7 +460,7 @@ impl GameLogic {
                 o.movement.velocity = vel;
                 if vel.length_squared() > 1e-6 {
                     o.set_orientation_with_partition_owner(
-                        vel.z.atan2(vel.x),
+                        vel.z.p_atan2(vel.x),
                         &mut self.partition_manager,
                     );
                 }
@@ -725,7 +726,7 @@ impl GameLogic {
             o.cargo_delivery = Some(CargoDelivery::start(
                 edge, target, self.world_min, self.world_max, CargoPayload::CarpetBombs,
             ));
-            o.set_orientation_with_partition_owner(dz.atan2(dx), &mut self.partition_manager);
+            o.set_orientation_with_partition_owner(dz.p_atan2(dx), &mut self.partition_manager);
         }
         self.carpet_bomb_flight_reg.record_transport();
         // C++ ObjectCreationList.cpp:374-437: the DeliverPayload nugget
@@ -821,7 +822,7 @@ impl GameLogic {
             o.movement.velocity = vel;
             if vel.length_squared() > 1e-6 {
                 o.set_orientation_with_partition_owner(
-                    vel.z.atan2(vel.x),
+                    vel.z.p_atan2(vel.x),
                     &mut self.partition_manager,
                 );
             }
@@ -1126,9 +1127,9 @@ impl GameLogic {
                 // Direct, template-only callers retain their existing layout.
                 let lateral = (index as f32 - (jets as f32 - 1.0) * 0.5) * A10_FORMATIONION_SPACING;
                 let offset = Vec3::new(-dir.z, 0.0, dir.x) * lateral;
-                (edge + offset, target, target, dir.z.atan2(dir.x))
+                (edge + offset, target, target, dir.z.p_atan2(dir.x))
             };
-            let heading = Vec3::new(yaw.cos(), 0.0, yaw.sin());
+            let heading = Vec3::new(yaw.p_cos(), 0.0, yaw.p_sin());
             let exit = crate::game_logic::host_deliver_payload::head_off_map_exit_point_residual(
                 launch, heading.x, heading.z,
                 self.world_min.x, self.world_min.z, self.world_max.x, self.world_max.z,

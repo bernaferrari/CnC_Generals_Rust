@@ -37,6 +37,7 @@
 //! - Leftover steal/disable/plant run C++ unpack/prep/pack + NeedToFace + flee-after-plant
 //! - RemoteC4Charge/TimedC4Charge SpecialObject + MaxSpecialObjects residual closed
 
+use generals_game_domain::math::PortableMath as _;
 use super::ObjectId;
 use glam::Vec3;
 use serde::{Deserialize, Serialize};
@@ -478,8 +479,8 @@ pub fn leftover_sa_is_facing_target(pos: Vec3, yaw: f32, target: Vec3) -> bool {
     if dx * dx + dz * dz < 1.0e-6 {
         return true;
     }
-    // Orientation 0 faces +X; desired heading uses (-dz).atan2(dx).
-    let desired = (-dz).atan2(dx);
+    // Orientation 0 faces +X; desired heading uses (-dz).p_atan2(dx).
+    let desired = (-dz).p_atan2(dx);
     let mut rel = desired - yaw;
     const PI: f32 = std::f32::consts::PI;
     while rel > PI {

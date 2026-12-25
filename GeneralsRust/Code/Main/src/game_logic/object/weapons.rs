@@ -1068,9 +1068,7 @@ impl Object {
         // even though secondary primary-damage is lower than explosive.
         let scud_prefer_toxin =
             crate::game_logic::host_scud_launcher::scud_prefer_secondary_vs_infantry(
-                crate::game_logic::host_scud_launcher::is_scud_launcher_template(
-                    &self.template_name,
-                ),
+                self.plays(crate::game_logic::Role::ScudLauncher),
                 target_is_infantry,
             );
 

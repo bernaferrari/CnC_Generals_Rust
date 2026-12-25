@@ -1,5 +1,6 @@
 //! Leaflet, paradrop, daisy cutter and anthrax bomb flights.
 
+use generals_game_domain::math::PortableMath as _;
 use crate::game_logic::host_deliver_payload::{CargoDelivery, CargoPayload};
 use super::*;
 
@@ -71,7 +72,7 @@ impl GameLogic {
         if let Some(o) = self.objects.get_mut(&tid) {
             o.note_producer(source_id);
             o.leaflet_transport_target = Some(target);
-            o.set_orientation_with_partition_owner(dz.atan2(dx), &mut self.partition_manager);
+            o.set_orientation_with_partition_owner(dz.p_atan2(dx), &mut self.partition_manager);
         }
         self.host_leaflet_drops.transports_spawned =
             self.host_leaflet_drops.transports_spawned.saturating_add(1);
@@ -138,7 +139,7 @@ impl GameLogic {
                 }
                 let Some(o) = self.objects.get_mut(&id) else { continue };
                 o.movement.velocity = new_pos - pos;
-                o.set_orientation_with_partition_owner(dz.atan2(dx), &mut self.partition_manager);
+                o.set_orientation_with_partition_owner(dz.p_atan2(dx), &mut self.partition_manager);
             }
             let Some(o) = self.objects.get_mut(&id) else { continue };
             // C++ DeliverPayloadAIUpdate.cpp:354-365 releases within the full
@@ -343,7 +344,7 @@ impl GameLogic {
             o.note_producer(source_id);
             o.status.airborne_target = true;
             o.paradrop_transport_target = Some(target);
-            o.set_orientation_with_partition_owner(dz.atan2(dx), &mut self.partition_manager);
+            o.set_orientation_with_partition_owner(dz.p_atan2(dx), &mut self.partition_manager);
         }
         if start_at_preferred_height
             && let Some(plane) = self.objects.get(&tid)
@@ -413,7 +414,7 @@ impl GameLogic {
                 if plane.paradrop_transport_target.is_none_or(|dest| dest == target) {
                     let yaw = plane.get_orientation();
                     plane.paradrop_transport_target = Some(head_off_map_exit_point_residual(
-                        plane.get_position(), yaw.cos(), yaw.sin(),
+                        plane.get_position(), yaw.p_cos(), yaw.p_sin(),
                         self.world_min.x, self.world_min.z, self.world_max.x, self.world_max.z,
                     ));
                     plane.kill_delivery_radius_decal();
@@ -465,8 +466,8 @@ impl GameLogic {
                 // C++ DeliveringState leaves the ApproachState flight command active.
                 // Keep flying through the drop zone while the doors open and each chute exits.
                 let heading = o.get_orientation();
-                new_pos.x += heading.cos() * speed;
-                new_pos.z += heading.sin() * speed;
+                new_pos.x += heading.p_cos() * speed;
+                new_pos.z += heading.p_sin() * speed;
             } else if dist > 1.0 || (dist > 0.0 && owns_delivery.is_some()) {
                 let step = speed.min(dist);
                 new_pos.x += dx / dist * step;
@@ -480,7 +481,7 @@ impl GameLogic {
                 let Some(o) = self.objects.get_mut(&id) else { continue };
                 o.movement.velocity = new_pos - pos;
                 if !delivering {
-                    o.set_orientation_with_partition_owner(dz.atan2(dx), &mut self.partition_manager);
+                    o.set_orientation_with_partition_owner(dz.p_atan2(dx), &mut self.partition_manager);
                 }
             }
             let Some(o) = self.objects.get_mut(&id) else { continue };
@@ -706,7 +707,7 @@ impl GameLogic {
             o.cargo_delivery = Some(CargoDelivery::start(
                 edge, target, self.world_min, self.world_max, CargoPayload::DaisyCutter(tier),
             ));
-            o.set_orientation_with_partition_owner(dz.atan2(dx), &mut self.partition_manager);
+            o.set_orientation_with_partition_owner(dz.p_atan2(dx), &mut self.partition_manager);
         }
         self.daisy_cutter_flight_reg.record_transport(tier);
         let _ = self.create_delivery_radius_decal_with_effects(
@@ -770,7 +771,7 @@ impl GameLogic {
             o.movement.velocity = vel;
             if vel.length_squared() > 1e-6 {
                 o.set_orientation_with_partition_owner(
-                    vel.z.atan2(vel.x),
+                    vel.z.p_atan2(vel.x),
                     &mut self.partition_manager,
                 );
             }
@@ -1043,7 +1044,7 @@ impl GameLogic {
                 edge, target, self.world_min, self.world_max, CargoPayload::Anthrax(tier),
             ));
             o.movement.target_position = None;
-            o.set_orientation_with_partition_owner(dz.atan2(dx), &mut self.partition_manager);
+            o.set_orientation_with_partition_owner(dz.p_atan2(dx), &mut self.partition_manager);
         }
         self.anthrax_bomb_flight_reg.record_transport();
         let _ = self.create_delivery_radius_decal_with_effects(

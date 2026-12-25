@@ -1,3 +1,4 @@
+use generals_game_domain::math::PortableMath as _;
 use super::super::super::*;
 use crate::assets::pristine_bones::PristineBoneAssets;
 use crate::game_logic::host_enum_table_residual::{
@@ -115,7 +116,7 @@ impl GameLogic {
         } else {
             20.0
         };
-        let (sin, cos) = container.get_orientation().sin_cos();
+        let (sin, cos) = container.get_orientation().p_sin_cos();
         let fallback_end = origin + Vec3::new(major * cos, 0.0, major * sin);
         let (start_bone, end_bone) = path.bone_names();
         let start = self.optional_pristine_world_bone_position(container, assets, &start_bone)

@@ -1,3 +1,4 @@
+use generals_game_domain::math::PortableMath as _;
 use super::*;
 #[cfg(any(not(target_arch = "wasm32"), all(target_arch = "wasm32", target_os = "unknown", feature = "browser-audio")))]
 use parking_lot::Mutex;
@@ -217,8 +218,8 @@ impl MilesLowPassSource {
         let nyquist = sample_rate * 0.5;
         let cutoff = (nyquist * cutoff_fraction.clamp(0.0, 1.0)).clamp(1.0, nyquist * 0.99);
         let omega = 2.0 * std::f32::consts::PI * cutoff / sample_rate;
-        let sin_omega = omega.sin();
-        let cos_omega = omega.cos();
+        let sin_omega = omega.p_sin();
+        let cos_omega = omega.p_cos();
         // Q = 1/sqrt(2) gives a maximally flat second-order Butterworth response.
         let alpha = sin_omega / (2.0 * std::f32::consts::FRAC_1_SQRT_2);
         let a0 = 1.0 + alpha;
@@ -873,7 +874,7 @@ fn lite_cue(event: &str) -> Option<Vec<f32>> {
         low += 0.31 * ((seed as i32 as f32 / 2147483648.) - low);
         phase += std::f32::consts::TAU / 22050. * (end + (start - end) * (1. - u).powi(3));
         let envelope = (i as f32 / 42.).min(1.) * (1. - u).powi(3);
-        gain * envelope * (phase.sin() * (1. - noise_mix) + low * noise_mix)
+        gain * envelope * (phase.p_sin() * (1. - noise_mix) + low * noise_mix)
     }).collect())
 }
 

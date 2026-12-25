@@ -270,7 +270,7 @@ impl GameLogic {
                 | PendingSpecialAbility::PlantRemoteDemoCharge { .. }
         ) {
             let is_tank_hunter = self.objects.get(&object_id).is_some_and(|o| {
-                crate::game_logic::host_tank_hunter::is_tank_hunter_template(&o.template_name)
+                o.plays(crate::game_logic::Role::TankHunter)
             });
             let plant_ok = if is_tank_hunter {
                 crate::game_logic::host_hero_abilities::leftover_tank_hunter_tnt_target_ok(
@@ -539,9 +539,7 @@ impl GameLogic {
                         t.is_kind_of(KindOf::FSInternetCenter),
                         t.is_kind_of(KindOf::FSFake),
                         t.is_kind_of(KindOf::FSSupplyDropzone),
-                        crate::game_logic::host_saboteur::is_aircraft_carrier_template(
-                            &t.template_name,
-                        ),
+                        t.plays(crate::game_logic::Role::AircraftCarrier),
                     )
                 });
                 let power_durations: Vec<_> = match effect {
@@ -556,7 +554,7 @@ impl GameLogic {
                 let saboteur_ok = match effect {
                     Some(SaboteurEffectKind::PowerPlant) => !power_durations.is_empty(),
                     Some(kind) => source.is_some_and(|object| self.saboteur_supports_effect(object, kind)),
-                    None => source.is_some_and(|object| is_saboteur_template(&object.template_name)),
+                    None => source.is_some_and(|object| object.plays(crate::game_logic::Role::Saboteur)),
                 };
                 if saboteur_ok {
                     if let Some(kind) = effect {
@@ -810,9 +808,7 @@ impl GameLogic {
                     .objects
                     .get(&object_id)
                     .map(|o| {
-                        crate::game_logic::host_tank_hunter::is_tank_hunter_template(
-                            &o.template_name,
-                        )
+                        o.plays(crate::game_logic::Role::TankHunter)
                     })
                     .unwrap_or(false);
                 let charge_id = self.place_timed_demo_charge_with_effects(
@@ -939,7 +935,7 @@ impl GameLogic {
             }
             PendingSpecialAbility::CarBomb { .. } => {
                 let is_terrorist = self.objects.get(&object_id).is_some_and(|unit| {
-                    crate::game_logic::is_terrorist_template(&unit.template_name)
+                    unit.plays(crate::game_logic::Role::Terrorist)
                 });
                 if !is_terrorist {
                     self.pending_special_abilities.remove(&object_id);

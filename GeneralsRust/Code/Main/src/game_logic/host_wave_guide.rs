@@ -6,6 +6,7 @@
 //! skips towers / z>PreferredHeight, swaps hit bridges to WaterWaveBridge,
 //! then destroys itself at the last waypoint.
 
+use generals_game_domain::math::PortableMath as _;
 use serde::{Deserialize, Serialize};
 
 pub const WAVE_GUIDE_LOGIC_FPS: f32 = 30.0;
@@ -51,8 +52,8 @@ pub fn wave_shape_world_points(pos_x: f32, pos_z: f32, facing: f32) -> Vec<(f32,
         return vec![(pos_x, pos_z)];
     }
     let half_y = (WAVE_Y_SIZE * 0.5) as i32;
-    let cos = facing.cos();
-    let sin = facing.sin();
+    let cos = facing.p_cos();
+    let sin = facing.p_sin();
     let mut points = Vec::new();
     let mut y = -half_y;
     while y < half_y && points.len() < MAX_WAVEGUIDE_SHAPE_POINTS {
@@ -163,8 +164,8 @@ impl HostWaveGuideData {
             self.initialized = true;
         }
         let speed = wave_speed_per_frame();
-        let dx = self.facing.cos() * speed;
-        let dz = self.facing.sin() * speed;
+        let dx = self.facing.p_cos() * speed;
+        let dz = self.facing.p_sin() * speed;
         Some((dx, dz))
     }
 }

@@ -83,6 +83,7 @@
 //! - Patriot ScatterRadiusVsInfantry **10** residual miss cone closed (deterministic aim offset)
 //! - Stinger ScatterRadiusVsInfantry **10** runs through authored weapon scatter, not hull fire
 
+use generals_game_domain::math::PortableMath as _;
 use super::{ObjectId, Weapon};
 use crate::game_logic::host_gattling_tank::{GATTLING_CHAIN_GUN_DAMAGE_MULT, GattlingFireLevel};
 use glam::Vec3;
@@ -242,7 +243,7 @@ pub fn patriot_laser_arc_z_boost(t: f32, arc_height: f32) -> f32 {
     let t = t.clamp(0.0, 1.0);
     let dist_ratio = (t - 0.5).abs() * 2.0; // 0 at mid → 1 at ends
     let scaled = dist_ratio * std::f32::consts::FRAC_PI_2; // 0 → π/2
-    arc_height * scaled.cos()
+    arc_height * scaled.p_cos()
 }
 
 /// Sample a residual W3DLaserDraw arc point at segment start ratio.

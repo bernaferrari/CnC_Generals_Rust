@@ -4,6 +4,7 @@
 
 #![allow(unused_imports)]
 
+use generals_game_domain::math::PortableMath as _;
 use super::object_impl_imports::*;
 use super::*;
 
@@ -11,7 +12,7 @@ use super::*;
 // double libm call and casts its result back to float. atan2f can differ by
 // one ULP even at the signed -PI boundary.
 pub(super) fn cpp_matrix_z_rotation(matrix: &Matrix3D) -> Real {
-    (matrix.x_axis.y as f64).atan2(matrix.x_axis.x as f64) as Real
+    (matrix.x_axis.y as f64).p_atan2(matrix.x_axis.x as f64) as Real
 }
 
 // Common/System/GameCommon.cpp27-42: -PI belongs to the +PI boundary.
@@ -76,7 +77,7 @@ impl Object {
     /// C++ Reference: Object::getUnitDirectionVector2D
     pub fn get_unit_direction_vector_2d(&self) -> (f32, f32) {
         let angle = self.geometry_info.angle;
-        (angle.cos(), angle.sin())
+        (angle.p_cos(), angle.p_sin())
     }
 
     /// Convert bone local position to world position/transform

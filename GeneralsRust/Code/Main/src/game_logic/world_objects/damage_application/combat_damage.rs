@@ -189,9 +189,7 @@ impl GameLogic {
                 && victim.contained_by.is_none()
                 && victim.is_alive()
                 && (victim.topple_data.is_some()
-                    || crate::game_logic::host_topple::is_topple_capable_template(
-                        &victim.template_name,
-                    ))
+                    || victim.plays(crate::game_logic::Role::Topples))
             {
                 // A passive tree breaks at the roots instead of disappearing
                 // on an HP kill. A second hit cannot reset an ongoing fall.

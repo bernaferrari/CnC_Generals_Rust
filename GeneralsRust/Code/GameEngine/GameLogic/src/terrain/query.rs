@@ -1,5 +1,6 @@
 //! TerrainQuery integration for the logical terrain system.
 
+use generals_game_domain::math::PortableMath as _;
 use super::*;
 
 impl TerrainLogic {
@@ -91,7 +92,7 @@ impl TerrainLogic {
 
         // Convert to degrees
         // C++ TerrainLogic.cpp line 206
-        let slope_radians = gradient_magnitude.atan();
+        let slope_radians = gradient_magnitude.p_atan();
         let slope_degrees = slope_radians.to_degrees();
 
         slope_degrees

@@ -1,5 +1,6 @@
 //! Host airfield geometry, stall/runway bone poses, and aircraft predicates.
 
+use generals_game_domain::math::PortableMath as _;
 use super::*;
 
 #[derive(Clone, Copy, Debug)]
@@ -29,7 +30,7 @@ fn std_angle_diff(a: f32, b: f32) -> f32 {
 /// C++ `JetAIUpdate.cpp:499-508` taxi corner (host Y-up: XZ ground).
 pub(super) fn taxi_intermediate_point(info: &HostAirfieldPPInfo) -> Option<glam::Vec3> {
     let heading = (info.runway_prep.z - info.parking_space.z)
-        .atan2(info.runway_prep.x - info.parking_space.x);
+        .p_atan2(info.runway_prep.x - info.parking_space.x);
     if std_angle_diff(heading, info.parking_orientation).abs() <= std::f32::consts::PI / 128.0 {
         return None;
     }
@@ -39,10 +40,10 @@ pub(super) fn taxi_intermediate_point(info: &HostAirfieldPPInfo) -> Option<glam:
     let cx = info.runway_prep.x;
     let cz = info.runway_prep.z;
     let co = info.parking_orientation + std::f32::consts::FRAC_PI_2;
-    let bx = ax + ao.cos();
-    let bz = az + ao.sin();
-    let dx = cx + co.cos();
-    let dz = cz + co.sin();
+    let bx = ax + ao.p_cos();
+    let bz = az + ao.p_sin();
+    let dx = cx + co.p_cos();
+    let dz = cz + co.p_sin();
     let denom = (bx - ax) * (dz - cz) - (bz - az) * (dx - cx);
     if denom.abs() < 1.0e-6 {
         return None;
@@ -108,7 +109,7 @@ impl GameLogic {
             + forward * (along + row_center * PARKING_PLACE_RUNWAY_PREP_SPACING * across_scale);
         (
             glam::Vec3::new(pos.x, origin.y + deck, pos.z),
-            forward.x.atan2(forward.z),
+            forward.x.p_atan2(forward.z),
         )
     }
 

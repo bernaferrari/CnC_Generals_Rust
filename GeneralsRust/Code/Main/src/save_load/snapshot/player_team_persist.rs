@@ -201,6 +201,7 @@ pub struct TeamPrototypePersist {
     pub production_priority: i32,
     pub prototype_id: u32,
     /// None uses the map definition, Some(None) records an explicitly unowned prototype.
+    #[serde(default, with = "generals_save::nested_option")]
     pub controller: Option<Option<u32>>,
     /// Index in the controlling Player's team list, present for an admitted owner.
     pub owner_order: Option<u32>,

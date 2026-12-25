@@ -1,5 +1,6 @@
 //! Authored OpenContain exit configuration and the owning container's cursor.
 
+use generals_game_domain::math::PortableMath as _;
 use glam::Vec3;
 use serde::{Deserialize, Serialize};
 
@@ -71,9 +72,9 @@ pub fn scatter_from_container(
     let max_radius = min_radius + min_radius / 2.0;
     let distance = random_real(min_radius, max_radius);
     let destination = Vec3::new(
-        distance * angle.cos() + center.x,
+        distance * angle.p_cos() + center.x,
         center.y,
-        distance * angle.sin() + center.z,
+        distance * angle.p_sin() + center.z,
     );
     (destination, angle)
 }

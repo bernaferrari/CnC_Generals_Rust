@@ -1,5 +1,6 @@
 //! Object creation debris plans, disposition flags, and per-world LOD state.
 
+use generals_game_domain::math::PortableMath as _;
 use glam::Vec3;
 use serde::{Deserialize, Serialize};
 
@@ -164,10 +165,10 @@ pub fn debris_initial_velocity(
             | DebrisDisposition::SEND_IT_OUT)
         != 0
     {
-        let horiz = mag * pitch.cos();
-        let vert = mag * pitch.sin();
-        vel.x += horiz * yaw.cos();
-        vel.z += horiz * yaw.sin();
+        let horiz = mag * pitch.p_cos();
+        let vert = mag * pitch.p_sin();
+        vel.x += horiz * yaw.p_cos();
+        vel.z += horiz * yaw.p_sin();
         vel.y += vert;
     } else if disposition & DebrisDisposition::FLOATING != 0 {
         vel.y += mag * 0.15;

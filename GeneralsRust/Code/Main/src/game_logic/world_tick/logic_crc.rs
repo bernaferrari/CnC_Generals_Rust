@@ -26,6 +26,30 @@ impl GameLogic {
         self.logic_crc_in_order(self.objects.ordered_ids())
     }
 
+    /// The checksum taken apart: one line per object, in roster order.
+    pub(crate) fn mismatch_report(&self) -> String {
+        use std::fmt::Write as _;
+        let mut out = format!("frame {} world {:08x}\n", self.frame, self.logic_crc());
+        for id in self.objects.ordered_ids() {
+            let object = &self.objects[id];
+            let mut crc = WordCrc::new();
+            write_object_crc(&mut crc, object);
+            let at = object.get_position();
+            let _ = writeln!(
+                out,
+                "{} {} {:08x} at {:08x} {:08x} {:08x} health {:08x}",
+                id.0,
+                object.template_name,
+                crc.digest(),
+                at.x.to_bits(),
+                at.y.to_bits(),
+                at.z.to_bits(),
+                object.health.current.to_bits(),
+            );
+        }
+        out
+    }
+
     // Save/load prepends each admitted object (GameLogic.cpp:3867).
     // Compare the same fields in ID order only in differential tests.
     #[cfg(test)]

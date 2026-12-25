@@ -1,5 +1,6 @@
 //! Receiving world's logical height samples and derived cliff data.
 
+use generals_game_domain::math::PortableMath as _;
 use glam::Vec3;
 use serde::{Deserialize, Serialize};
 use ww3d_collision::intersection::CastResult;
@@ -470,8 +471,8 @@ impl TerrainHeightMap {
         if halfsize_x <= 0.0 && halfsize_y <= 0.0 {
             return Ok(());
         }
-        let c = angle.cos();
-        let s = angle.sin();
+        let c = angle.p_cos();
+        let s = angle.p_sin();
 
         let top_left_x = x - halfsize_x * c - halfsize_y * s;
         let top_left_y = y + halfsize_y * c - halfsize_x * s;

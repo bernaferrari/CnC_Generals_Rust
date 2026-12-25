@@ -343,11 +343,11 @@ impl CnCGameEngine {
     }
 
     #[cfg(all(feature = "network", feature = "game_client"))]
-    pub(in crate::cnc_game_engine) fn abort_lan_start(
+    pub(in crate::cnc_game_engine) fn leave_lan_game(
         &mut self,
         reason: String,
     ) -> Result<(), String> {
-        warn!("Cannot start LAN game: {reason}");
+        warn!("Leaving the LAN game: {reason}");
         self.return_to_main_menu_after_match()?;
         #[cfg(gpui_menu_native)]
         if self.gpui_menu.is_some() {
@@ -491,7 +491,7 @@ impl CnCGameEngine {
             }) {
                 #[cfg(all(feature = "network", feature = "game_client"))]
                 {
-                    self.abort_lan_start(error)?;
+                    self.leave_lan_game(error)?;
                     return Ok(RosterAdmission::Aborted);
                 }
                 #[cfg(not(all(feature = "network", feature = "game_client")))]

@@ -1,4 +1,5 @@
 //! StructureToppleUpdate fall continuation and ordered crush sweep.
+use generals_game_domain::math::PortableMath as _;
 use serde::{Deserialize, Serialize};
 use game_engine::common::random_value::RandomState;
 
@@ -317,7 +318,7 @@ impl StructureToppleRuntime {
         if self.major_radius > 1e-6 || self.minor_radius > 1e-6 {
             facing_width(
                 self.orientation,
-                self.dir_y.atan2(self.dir_x),
+                self.dir_y.p_atan2(self.dir_x),
                 self.major_radius,
                 self.minor_radius,
             )
@@ -529,7 +530,7 @@ impl StructureToppleRuntime {
         }
 
         let max_distance = max_crush_distance(self.building_height, theta);
-        let topple_angle = self.dir_y.atan2(self.dir_x);
+        let topple_angle = self.dir_y.p_atan2(self.dir_x);
         let facing = self.crush_facing_width();
         let (pts, new_last) = crush_points(
             building_x,
@@ -559,14 +560,14 @@ pub fn facing_width(
     minor_radius: f32,
 ) -> f32 {
     let angle = orientation_angle - topple_angle;
-    let minor_component = minor_radius * angle.cos();
-    let major_component = major_radius * angle.sin();
+    let minor_component = minor_radius * angle.p_cos();
+    let major_component = major_radius * angle.p_sin();
     (major_component * major_component + minor_component * minor_component).sqrt() * 0.5
 }
 
 /// C++ StructureToppleUpdate.cpp:373 `maxDistance = height * (1 - sin(theta))`.
 pub fn max_crush_distance(building_height: f32, theta: f32) -> f32 {
-    building_height * (1.0 - theta.sin())
+    building_height * (1.0 - theta.p_sin())
 }
 
 /// C++ applyCrushingDamage j-loop (not including the final maxDistance line).
@@ -583,8 +584,8 @@ pub fn crushing_distances(last_crushed: f32, max_distance: f32) -> (Vec<f32>, f3
 
 /// C++ doDamageLine i-loop + edge offsets (StructureToppleUpdate.cpp:409-427).
 pub fn damage_line_offsets(facing_width: f32, topple_angle: f32) -> Vec<(f32, f32)> {
-    let sin_t = topple_angle.sin();
-    let cos_t = topple_angle.cos();
+    let sin_t = topple_angle.p_sin();
+    let cos_t = topple_angle.p_cos();
     let mut out = Vec::new();
     let mut i = -facing_width;
     while i < facing_width {
@@ -606,8 +607,8 @@ pub fn crush_points(
 ) -> (Vec<(f32, f32)>, f32) {
     let (js, new_last) = crushing_distances(last_crushed, max_distance);
     let offsets = damage_line_offsets(facing_width, topple_angle);
-    let cos_t = topple_angle.cos();
-    let sin_t = topple_angle.sin();
+    let cos_t = topple_angle.p_cos();
+    let sin_t = topple_angle.p_sin();
     let mut pts = Vec::with_capacity((js.len() + 1) * offsets.len());
     for j in js {
         let jcos = j * cos_t;

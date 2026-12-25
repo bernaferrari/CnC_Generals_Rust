@@ -1,5 +1,6 @@
 //! Presentation-only callbacks borrow their actual current Object; no ambient
 //! world selection or list-wide ObjectStore loan is needed by these nuggets.
+use generals_game_domain::math::PortableMath as _;
 use super::*;
 use game_client::fx_list::{
     FxObservation, FxRayRequest, FxSource, FxTracerRequest, GameClientFxRuntime,
@@ -353,7 +354,7 @@ impl crate::game_logic::GameLogic {
             id: projectile.id.0,
             position: glam::Vec3::new(p.x, p.z, p.y),
             transform: glam::Mat4::from_translation(Vec3::new(p.x, p.z, p.y))
-                * glam::Mat4::from_rotation_z(projectile.velocity.z.atan2(projectile.velocity.x)),
+                * glam::Mat4::from_rotation_z(projectile.velocity.z.p_atan2(projectile.velocity.x)),
             player_index: projectile.source_owner_player_id.map_or(-1, |id| id as i32),
             bounding_circle_radius: 0.,
             is_shrouded,

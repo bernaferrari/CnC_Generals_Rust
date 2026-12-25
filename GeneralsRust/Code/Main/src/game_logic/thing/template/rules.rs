@@ -118,21 +118,11 @@ pub struct SubObjectsUpgradeRule {
 #[derive(Debug, Clone)]
 pub(crate) struct LegacyTemplateTraits {
     pub(super) source_name: String,
-    pub(crate) wave_guide: bool,
-    pub(crate) ambulance_healer: bool,
-    pub(crate) microwave_tank: bool,
-    pub(crate) black_market: bool,
-    pub(crate) fake_black_market: bool,
-    pub(crate) oil_derrick: bool,
-    pub(crate) supply_drop_zone: bool,
     pub(crate) missile_launcher: Option<crate::command_system::SpecialPowerType>,
     pub(crate) bridge_span: bool,
     pub(crate) height_die: Option<crate::game_logic::host_height_die::HeightDieIni>,
     pub(crate) lifetime_msec_range: Option<(u32, u32)>,
-    pub(crate) gla_worker: bool,
-    pub(crate) auto_find_healing: bool,
     pub(crate) mobile_name_fallback: bool,
-    pub(crate) angry_mob_nexus: bool,
 }
 
 fn contains_ascii_icase(haystack: &str, needle: &[u8]) -> bool {
@@ -153,23 +143,13 @@ impl LegacyTemplateTraits {
 
         Self {
             source_name: name.to_owned(),
-            wave_guide: host_wave_guide::is_wave_guide_template(name),
-            ambulance_healer: host_heal::is_ambulance_healer(name),
-            microwave_tank: host_microwave::is_microwave_tank(name),
-            black_market: host_black_market::is_black_market_template(name),
-            fake_black_market: host_black_market::is_fake_black_market_template(name),
-            oil_derrick: host_oil_derrick::is_oil_derrick_template(name),
-            supply_drop_zone: host_supply_drop_zone::is_supply_drop_zone_template(name),
             missile_launcher: host_missile_launcher_building_update::special_power_from_object_template(name),
             bridge_span: generals_sim::bridge_behavior::is_bridge_span_template(name),
             height_die: host_height_die::height_die_ini_for_template(name),
             lifetime_msec_range: crate::game_logic::object::lifetime_msec_range_for_template(name),
-            gla_worker: host_gla_worker::is_gla_worker_template(name),
-            auto_find_healing: host_usa_pilot::is_auto_find_healing_template(name),
             mobile_name_fallback: contains_ascii_icase(name, b"dozer")
                 || contains_ascii_icase(name, b"worker")
                 || contains_ascii_icase(name, b"construction"),
-            angry_mob_nexus: crate::game_logic::host_angry_mob::is_angry_mob_nexus_template(name),
         }
     }
 }

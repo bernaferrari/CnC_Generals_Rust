@@ -540,15 +540,13 @@ impl SnapshotBuilder {
         // Live host identity is spawn-only `install_listening_outpost_transport`;
         // restore must reinstall before overlaying saved status/weapons so
         // stealth delay, dummy weapon, and occupants survive.
-        if crate::game_logic::host_listening_outpost::is_listening_outpost_template(
-            &snapshot.template_name,
-        ) {
+        if object.plays(crate::game_logic::Role::ListeningOutpost) {
             object.install_listening_outpost_transport(game_logic.get_current_frame() as u32);
         }
 
         // TransportContain exists before runtime overlays, including a saved
         // pending InitialPayload latch. Reinstall capacity before passengers.
-        if crate::game_logic::host_troop_crawler::is_troop_crawler_template(&snapshot.template_name)
+        if object.plays(crate::game_logic::Role::TroopCrawler)
         {
             object.install_troop_crawler_transport();
         }
@@ -602,9 +600,7 @@ impl SnapshotBuilder {
             &object.thing().template,
         ) {
             object.install_combat_chinook_transport(game_logic.get_current_frame() as u32);
-        } else if crate::game_logic::host_combat_chinook::is_chinook_hull_template(
-            &snapshot.template_name,
-        ) {
+        } else if object.plays(crate::game_logic::Role::Chinook) {
             object.install_chinook_transport();
         }
 

@@ -1,5 +1,6 @@
 //! Pristine source-local and world-space bone queries for `GameLogic`.
 
+use generals_game_domain::math::PortableMath as _;
 use super::*;
 
 /// Resolve pristine source-local C++ Z-up bone transforms from this world's
@@ -138,7 +139,7 @@ impl GameLogic {
                 let axis = local.x_axis;
                 let position = world.transform_point3(Vec3::new(point.x, point.z, point.y));
                 let x_axis = world.transform_vector3(Vec3::new(axis.x, axis.z, axis.y));
-                (position, x_axis.z.atan2(x_axis.x))
+                (position, x_axis.z.p_atan2(x_axis.x))
             })
             .collect())
     }

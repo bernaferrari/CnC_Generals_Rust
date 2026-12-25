@@ -28,6 +28,7 @@
 //! add ~6,700 lines of speculative audio infrastructure behind an optional
 //! feature flag. Do NOT use Rust-only modules for C++ behavioral parity.
 
+use generals_game_domain::math::PortableMath as _;
 use std::sync::Arc;
 use generals_game_domain::audio::AudioAffect;
 
@@ -124,7 +125,7 @@ pub fn db_to_linear(db: Real) -> Real {
     if db <= -60.0 {
         0.0
     } else {
-        10.0_f32.powf(db / 20.0)
+        10.0_f32.p_powf(db / 20.0)
     }
 }
 
@@ -133,7 +134,7 @@ pub fn linear_to_db(linear: Real) -> Real {
     if linear <= 0.0 {
         -60.0
     } else {
-        20.0 * linear.log10()
+        20.0 * linear.p_log10()
     }
 }
 

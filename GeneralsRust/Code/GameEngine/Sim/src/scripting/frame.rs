@@ -1,5 +1,6 @@
 //! Per-interpreter frame state and update order (ScriptEngine.cpp:5480–5582).
 
+use generals_game_domain::math::PortableMath as _;
 use super::{
     interpreter::ScriptInterpreter,
     object_types::ObjectTypes,
@@ -130,7 +131,7 @@ impl Default for BreezeInfo {
         let amplitude = 0.07 * std::f32::consts::PI / 4.0;
         Self {
             direction,
-            direction_vec: [direction.sin(), direction.cos()],
+            direction_vec: [direction.p_sin(), direction.p_cos()],
             intensity: amplitude,
             lean: amplitude,
             randomness: 0.2,
@@ -155,7 +156,7 @@ impl BreezeInfo {
     ) {
         self.breeze_version = self.breeze_version.wrapping_add(1);
         self.direction = direction;
-        self.direction_vec = [direction.sin(), direction.cos()];
+        self.direction_vec = [direction.p_sin(), direction.p_cos()];
         self.intensity = intensity;
         self.lean = lean;
         self.breeze_period = period.clamp(1, i16::MAX as i32) as i16;

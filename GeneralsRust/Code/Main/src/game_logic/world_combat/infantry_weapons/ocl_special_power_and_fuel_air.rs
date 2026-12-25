@@ -1,4 +1,5 @@
 //! OCL special-power planning/execution, Fuel Air slow-death blasts, and smart-bomb homing.
+use generals_game_domain::math::PortableMath as _;
 use super::*;
 
 impl GameLogic {
@@ -109,7 +110,7 @@ impl GameLogic {
             // C++ ObjectCreationList.cpp:386-393 setCreator on DeliverPayload transport.
             t.bind_special_power_completion_creator(caster_id.0);
             let p = t.get_position();
-            let yaw = (plan.target_coord.z - p.z).atan2(plan.target_coord.x - p.x);
+            let yaw = (plan.target_coord.z - p.z).p_atan2(plan.target_coord.x - p.x);
             t.set_orientation_with_partition_owner(yaw, &mut self.partition_manager);
             if deliver.start_at_preferred_height {
                 let mut pos = p;
@@ -193,7 +194,7 @@ impl GameLogic {
                     edge,
                     plan.target_coord,
                 );
-            let yaw = flight.dir_z.atan2(flight.dir_x);
+            let yaw = flight.dir_z.p_atan2(flight.dir_x);
             let _ = flight;
             if !self.set_owned_object_position_with_effects(transport_id, edge, self.frame, presentation_effects) {
                 return None;

@@ -14,6 +14,7 @@
 //! - DelayBetweenVolleys **1000** ms → 30f; ReactionLaunchLatency **0**.
 //! - VolleyArcAngle **90°**, VolleyVelocityFactor **2.0**.
 
+use generals_game_domain::math::PortableMath as _;
 use generals_game_domain::ObjectId;
 use game_engine::common::random_value::SessionRandom;
 use serde::{Deserialize, Serialize};
@@ -468,7 +469,7 @@ pub fn flare_volley_motive_force(
         0.0
     };
     let angle = ratio * VOLLEY_ARC_ANGLE_DEG.to_radians();
-    let (sin_a, cos_a) = angle.sin_cos();
+    let (sin_a, cos_a) = angle.p_sin_cos();
     let (dx, dz) = facing_xz;
     let len = (dx * dx + dz * dz).sqrt();
     let (dx, dz) = if len > 1.0e-6 {

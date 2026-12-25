@@ -5,6 +5,7 @@
 //!
 //! Enhanced rules only. Average damage per second stays as authored: a miss
 //! costs what the hits that land give back.
+use generals_game_domain::math::PortableMath as _;
 use super::combat::PendingProjectile;
 use super::game_logic::world_combat::weapon_visual_capture::PendingWeaponVisualDispatchCapture as Capture;
 use super::{GameLogic, KindOf, Object, ObjectId};
@@ -54,7 +55,7 @@ pub(crate) fn motor_size(exhaust: &str, damage: f32) -> Option<f32> {
     let name = exhaust.to_ascii_lowercase();
     // Strategic missiles carry their damage in what they turn into.
     let damage = if name.contains("neutron") { 2200. } else if name.contains("scud") { damage.max(600.) } else { damage };
-    Some((damage.max(1.).cbrt() / 3.4).clamp(0.75, 3.8))
+    Some((damage.max(1.).p_cbrt() / 3.4).clamp(0.75, 3.8))
 }
 
 /// Where the nozzle is. Cruise and ballistic missiles are long, and their

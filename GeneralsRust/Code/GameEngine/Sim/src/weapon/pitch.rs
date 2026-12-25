@@ -9,6 +9,7 @@
 //! `height` is the host vertical axis. Main supplies `(x, z, y)`; legacy C++
 //! would supply `(x, y, z)`.
 
+use generals_game_domain::math::PortableMath as _;
 use glam::Vec2;
 
 /// C++ `ACCCEPTABLE_DZ` in `Weapon::isWithinTargetPitch` (Weapon.cpp:2764).
@@ -74,7 +75,7 @@ pub fn calc_target_pitches(
     let source_center = source_position.height + source_center_height;
     let maximum_dz = (target_position.height + target_height_above) - source_center;
     let minimum_dz = (target_position.height - target_height_below) - source_center;
-    (minimum_dz.atan2(horizontal), maximum_dz.atan2(horizontal))
+    (minimum_dz.p_atan2(horizontal), maximum_dz.p_atan2(horizontal))
 }
 
 /// Exact C++ interval-intersection test from Weapon.cpp:2771-2774.
@@ -172,8 +173,8 @@ mod tests {
             30.0,
             10.0,
         );
-        assert_eq!(minimum, (-5.0f32).atan2(100.0));
-        assert_eq!(maximum, 35.0f32.atan2(100.0));
+        assert_eq!(minimum, (-5.0f32).p_atan2(100.0));
+        assert_eq!(maximum, 35.0f32.p_atan2(100.0));
     }
 
     #[test]

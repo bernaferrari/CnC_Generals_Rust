@@ -5,6 +5,7 @@
 //! `UnifiedSpatialIndex`); this module introduces no statics, TLS, or `unsafe`,
 //! and never mutates gameplay state, RNG, or snapshots.
 
+use generals_game_domain::math::PortableMath as _;
 #[cfg(test)]
 use super::game_logic::host_object_footprint;
 #[cfg(test)]
@@ -1152,7 +1153,7 @@ mod tests {
                 let mover = SpatialBody {
                     id: 100_000 + q as u32,
                     center: Vec3::new(start_x, if q % 8 == 0 { 38.0 } else { 1.5 }, start_z),
-                    velocity: Vec3::new(angle.cos() * speed, 0.0, angle.sin() * speed),
+                    velocity: Vec3::new(angle.p_cos() * speed, 0.0, angle.p_sin() * speed),
                     shape: CollisionShape::Circle {
                         radius: 0.75 + (q % 3) as f32 * 0.5,
                         half_height: 1.0,

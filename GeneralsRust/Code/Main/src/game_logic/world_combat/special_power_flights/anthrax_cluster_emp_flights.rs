@@ -1,5 +1,6 @@
 //! Anthrax, cluster mine and EMP flights plus frenzy markers.
 
+use generals_game_domain::math::PortableMath as _;
 use crate::game_logic::host_deliver_payload::{CargoDelivery, CargoPayload};
 use super::*;
 
@@ -66,7 +67,7 @@ impl GameLogic {
             o.movement.target_position = None;
             if vel.length_squared() > 1e-6 {
                 o.set_orientation_with_partition_owner(
-                    vel.z.atan2(vel.x),
+                    vel.z.p_atan2(vel.x),
                     &mut self.partition_manager,
                 );
             }
@@ -342,7 +343,7 @@ impl GameLogic {
             o.cargo_delivery = Some(CargoDelivery::start(
                 edge, target, self.world_min, self.world_max, CargoPayload::ClusterMines,
             ));
-            o.set_orientation_with_partition_owner(dz.atan2(dx), &mut self.partition_manager);
+            o.set_orientation_with_partition_owner(dz.p_atan2(dx), &mut self.partition_manager);
         }
         self.cluster_mines_flight_reg.record_transport();
         // C++ OCLSpecialPower::doSpecialPowerAtLocation → base createViewObject.
@@ -408,7 +409,7 @@ impl GameLogic {
             o.movement.velocity = step.velocity;
             if step.velocity.length_squared() > 1e-6 {
                 o.set_orientation_with_partition_owner(
-                    step.velocity.z.atan2(step.velocity.x),
+                    step.velocity.z.p_atan2(step.velocity.x),
                     &mut self.partition_manager,
                 );
             }
@@ -808,7 +809,7 @@ impl GameLogic {
             o.cargo_delivery = Some(CargoDelivery::start(
                 edge, target, self.world_min, self.world_max, CargoPayload::EmpPulse { player_id, caster_id: source_id.0 },
             ));
-            o.set_orientation_with_partition_owner(dz.atan2(dx), &mut self.partition_manager);
+            o.set_orientation_with_partition_owner(dz.p_atan2(dx), &mut self.partition_manager);
         }
         self.emp_pulse_flight_reg.record_transport();
         let _ = self.create_delivery_radius_decal_with_effects(
@@ -871,7 +872,7 @@ impl GameLogic {
             o.movement.velocity = vel;
             if vel.length_squared() > 1e-6 {
                 o.set_orientation_with_partition_owner(
-                    vel.z.atan2(vel.x),
+                    vel.z.p_atan2(vel.x),
                     &mut self.partition_manager,
                 );
             }

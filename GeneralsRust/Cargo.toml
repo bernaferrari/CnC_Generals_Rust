@@ -125,7 +125,9 @@ scoped-tls = "1.0.1"
 
 # Math & random
 rand = { version = "0.10.2", features = ["std", "std_rng"] }
-glam = { version = "0.33.7", features = ["serde", "bytemuck"] }
+# `libm`: the same trigonometry on every platform, for lockstep play.
+glam = { version = "0.33.7", features = ["serde", "bytemuck", "libm"] }
+libm = "0.2.16"
 wide = "1.7.0"
 
 # UI & graphics

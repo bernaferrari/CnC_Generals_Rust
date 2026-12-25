@@ -1,3 +1,4 @@
+use generals_game_domain::math::PortableMath as _;
 use crate::weapon::WeaponSlotType;
 use game_engine::common::ascii_string::AsciiString;
 use game_engine::common::thing::radius_decal_data::RadiusDecalTemplate;
@@ -188,14 +189,14 @@ impl<Data> DeliveryNugget<Data> {
 
         // Rotate 90 degrees CCW
         let radians = 90.0 * PI / 180.0;
-        let s = radians.sin();
-        let c = radians.cos();
+        let s = radians.p_sin();
+        let c = radians.p_cos();
         let ccw_x = dx_norm * c + dy_norm * -s + dx_norm;
         let ccw_y = dx_norm * s + dy_norm * c + dy_norm;
 
         // Rotate 90 degrees CW
-        let s = (-radians).sin();
-        let c = (-radians).cos();
+        let s = (-radians).p_sin();
+        let c = (-radians).p_cos();
         let cw_x = dx_norm * c + dy_norm * -s + dx_norm;
         let cw_y = dx_norm * s + dy_norm * c + dy_norm;
 
@@ -275,15 +276,15 @@ impl<Data> DeliveryNugget<Data> {
         if formation_index > 0
             && let Some((random_radius, random_angle)) = error_sample
         {
-            target_pos.x += random_radius * random_angle.cos();
-            target_pos.y += random_radius * random_angle.sin();
+            target_pos.x += random_radius * random_angle.p_cos();
+            target_pos.y += random_radius * random_angle.p_sin();
         }
 
-        let orient = (move_to_pos.y - start_pos.y).atan2(move_to_pos.x - start_pos.x);
+        let orient = (move_to_pos.y - start_pos.y).p_atan2(move_to_pos.x - start_pos.x);
         if dist_to_target > 0.0 {
             const SLOP: f32 = 1.5;
-            start_pos.x -= orient.cos() * dist_to_target * SLOP;
-            start_pos.y -= orient.sin() * dist_to_target * SLOP;
+            start_pos.x -= orient.p_cos() * dist_to_target * SLOP;
+            start_pos.y -= orient.p_sin() * dist_to_target * SLOP;
         }
 
         DeliverPayloadFormationPose {

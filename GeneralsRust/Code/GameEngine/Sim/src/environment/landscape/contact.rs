@@ -1,5 +1,6 @@
 //! Surface exchange at one supported contact on the six-frame body clock.
 //! No independent timers or damage handlers. Loads travel with the body's ID.
+use generals_game_domain::math::PortableMath as _;
 use super::*;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -479,7 +480,7 @@ pub fn flash_foliage(
         tree.scorch_from = toward;
         return;
     }
-    let scorched = 0.9 * dose.powf(0.7);
+    let scorched = 0.9 * dose.p_powf(0.7);
     if scorched > tree.charred {
         tree.scorch_from = toward.lerp(tree.scorch_from, tree.charred / scorched);
         tree.charred = scorched;

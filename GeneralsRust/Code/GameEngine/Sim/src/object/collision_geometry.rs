@@ -5,6 +5,7 @@
 //!
 //! Matches C++ PartitionManager.cpp collision geometry handling
 
+use generals_game_domain::math::PortableMath as _;
 pub use generals_game_domain::primitives::Coord3D;
 use serde::{Deserialize, Serialize};
 
@@ -307,8 +308,8 @@ pub fn normalize_coord_3d(coord: &Coord3D) -> Coord3D {
 /// Convert a rectangle to four corner points in 2D
 /// Matches C++ rectToFourPoints in PartitionManager.cpp:400
 pub fn rect_to_four_points(collide_info: &CollideInfo) -> [Coord2D; 4] {
-    let c = collide_info.angle.cos();
-    let s = collide_info.angle.sin();
+    let c = collide_info.angle.p_cos();
+    let s = collide_info.angle.p_sin();
 
     let exc = collide_info.geom.get_major_radius() * c;
     let eyc = collide_info.geom.get_minor_radius() * c;
@@ -349,8 +350,8 @@ pub fn test_rotated_points_against_rect(pts: &[Coord2D; 4], rect: &CollideInfo) 
         rect.geom.get_minor_radius()
     };
 
-    let c = (-rect.angle).cos();
-    let s = (-rect.angle).sin();
+    let c = (-rect.angle).p_cos();
+    let s = (-rect.angle).p_sin();
 
     let mut avg = Coord2D::zero();
     let mut avg_tot = 0;

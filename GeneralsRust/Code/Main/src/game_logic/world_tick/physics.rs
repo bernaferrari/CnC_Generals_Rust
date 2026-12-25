@@ -695,7 +695,7 @@ impl GameLogic {
         let away = prop.get_position() - origin;
         // A collision with no ToppleUpdate has no stump or callback to dispatch.
         if prop.topple_data.is_none()
-            && !crate::game_logic::host_topple::is_topple_capable_template(&prop.template_name)
+            && !prop.plays(crate::game_logic::Role::Topples)
         {
             return Ok(false);
         }

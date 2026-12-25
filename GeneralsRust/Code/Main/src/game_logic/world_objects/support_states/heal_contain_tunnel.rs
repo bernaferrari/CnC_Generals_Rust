@@ -548,7 +548,7 @@ impl GameLogic {
                 .is_some_and(|g| self.is_living_tunnel_network(g))
         });
         let is_defender =
-            crate::game_logic::host_rpg_trooper::is_rpg_trooper_template(&unit.template_name);
+            unit.plays(crate::game_logic::Role::TunnelDefender);
         guard_is_tunnel || is_defender
     }
 
@@ -591,7 +591,7 @@ impl GameLogic {
             return false;
         };
         let is_chinook =
-            crate::game_logic::host_supply_gather::is_chinook_supply_collector(&obj.template_name)
+            obj.plays(crate::game_logic::Role::ChinookCollector)
                 || obj.chinook_ai.is_some()
                 || obj.is_combat_chinook_style_container();
         let wanting = obj
@@ -611,13 +611,7 @@ impl GameLogic {
         let Some(obj) = self.objects.get_mut(&object_id) else {
             return;
         };
-        let is_worker = obj
-            .get_template()
-            .legacy_traits_for_name(&obj.template_name)
-            .map_or_else(
-                || crate::game_logic::host_gla_worker::is_gla_worker_template(&obj.template_name),
-                |traits| traits.gla_worker,
-            );
+        let is_worker = obj.plays(crate::game_logic::Role::Worker);
         if !is_worker {
             return;
         }

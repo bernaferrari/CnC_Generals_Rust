@@ -764,7 +764,7 @@ impl GameLogic {
             let charge = cell.charge.max(coating.charge);
             let electric = if charge > 0.
                 && (o.is_kind_of(KindOf::Vehicle) || o.is_kind_of(KindOf::Structure))
-                && !super::host_emp_pulse::is_emp_hardened_name(&o.template_name)
+                && !o.plays(crate::game_logic::Role::EmpHardened)
             {
                 charge * o.body_material().conductance(wet)
             } else {

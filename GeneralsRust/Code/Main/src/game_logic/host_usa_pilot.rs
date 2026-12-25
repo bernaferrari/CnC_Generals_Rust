@@ -72,6 +72,7 @@
 //!   C++** (`return UPDATE_SLEEP_NONE` before AlwaysHeal check) — host residual
 //!   intentionally matches idle-only (AlwaysHeal constant retained for honesty).
 
+use generals_game_domain::math::PortableMath as _;
 use super::VeterancyLevel;
 use serde::{Deserialize, Serialize};
 
@@ -340,7 +341,7 @@ pub fn parachute_sway_point_delta(
     let py = local_point.1 - offset.1;
     let pz = local_point.2 - offset.2;
     // Roll about X (host X axis): affects Y/Z.
-    let (sr, cr) = roll.sin_cos();
+    let (sr, cr) = roll.p_sin_cos();
     let y1 = py * cr - pz * sr;
     let z1 = py * sr + pz * cr;
     let x1 = px;
@@ -349,7 +350,7 @@ pub fn parachute_sway_point_delta(
     // C++ Y→host Z and C++ Z→host Y, so C++ Pre_Rotate_Y ≈ host rotate about Z.
     // Keep C++ axis names on host-mapped coords: pitch about "lateral" axis.
     // Practical residual: pitch tilts X/Y in host Y-up (forward/up plane).
-    let (sp, cp) = pitch.sin_cos();
+    let (sp, cp) = pitch.p_sin_cos();
     let x2 = x1 * cp + y1 * sp;
     let y2 = -x1 * sp + y1 * cp;
     let z2 = z1;

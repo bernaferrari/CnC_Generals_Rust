@@ -52,33 +52,16 @@ game_engine = { path = "../Common", features = ["test-ambient-services"] }
 [features]
 # Test-only: per-thread owned worlds for tests that never publish one (see engine_stores).
 test-ambient-services = ["game_engine/test-ambient-services"]
-default = ["ai", "scripting", "legacy_port"]
+default = ["legacy_port"]
 # Compatibility flags mirroring legacy build defines for conditional code paths.
 internal = ["generals-sim/internal"]
 count_script_usage = ["game_engine/count_script_usage"]
 script_profiling = ["generals-sim/script_profiling"]
 allow_debug_cheats = []
-allow_surrender = []
-scripting = []
 network = ["dep:game_network"]
-ai = []
-debug = []
-ai_dock = []
-
-# AI features
-ai-debug = ["ai"]
-pathfinding-debug = []
-
-# Module features
-behaviors = []
-updates = []
-weapons = []
-damage = []
 
 # Performance and debugging features
-dump_perf_stats = []
 simd = []
 
 # Transitional feature gate for the unfinished direct C++ port.
 legacy_port = []
-engine_tests = []

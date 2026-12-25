@@ -1,3 +1,4 @@
+use generals_game_domain::math::PortableMath as _;
 use super::*;
 
 impl Object {
@@ -416,17 +417,7 @@ impl Object {
             || !self.is_attackable()
             || self.is_kind_of(KindOf::Unattackable)
             || self.status.masked
-            || self
-                .get_template()
-                .legacy_traits_for_name(&self.template_name)
-                .map_or_else(
-                    || {
-                        crate::game_logic::host_angry_mob::is_angry_mob_nexus_template(
-                            &self.template_name,
-                        )
-                    },
-                    |traits| traits.angry_mob_nexus,
-                )
+            || self.plays(crate::game_logic::Role::AngryMob)
         {
             return false;
         }
@@ -464,17 +455,7 @@ impl Object {
         // UNATTACKABLE / Angry Mob nexus object cannot slip through.
         if target.is_kind_of(KindOf::Unattackable)
             || target.status.masked
-            || target
-                .get_template()
-                .legacy_traits_for_name(&target.template_name)
-                .map_or_else(
-                    || {
-                        crate::game_logic::host_angry_mob::is_angry_mob_nexus_template(
-                            &target.template_name,
-                        )
-                    },
-                    |traits| traits.angry_mob_nexus,
-                )
+            || target.plays(crate::game_logic::Role::AngryMob)
         {
             return false;
         }
@@ -659,7 +640,7 @@ pub use generals_sim::object::stealth_update::STEALTH_UPDATE_PULSE_PHASE_RATE;
 /// `floor + (1-floor)*pulse` so friendly cloak shimmers between min and 1.0.
 /// Returns `(effective_opacity, next_phase)`.
 pub fn stealth_update_pulse_opacity(phase: f32, floor: f32) -> (f32, f32) {
-    let pulse = (0.5 + phase.sin() * 0.5).clamp(0.0, 1.0);
+    let pulse = (0.5 + phase.p_sin() * 0.5).clamp(0.0, 1.0);
     let floor = floor.clamp(0.0, 1.0);
     let opacity = (floor + (1.0 - floor) * pulse).clamp(0.0, 1.0);
     (opacity, phase + STEALTH_UPDATE_PULSE_PHASE_RATE)

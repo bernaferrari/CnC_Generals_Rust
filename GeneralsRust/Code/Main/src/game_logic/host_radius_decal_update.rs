@@ -16,6 +16,7 @@
 //! `ProjectedShadowManager::collect_render_items` / `forward_render`
 //! draws strike rings (C++ `RadiusDecal.cpp:61` addDecal).
 
+use generals_game_domain::math::PortableMath as _;
 use glam::Vec3;
 use serde::{Deserialize, Serialize};
 
@@ -403,7 +404,7 @@ impl HostRadiusDecal {
         let now = frame;
         let period = tmpl.throb_frames.max(1);
         let theta = 2.0 * std::f32::consts::PI * ((now % period) as f32) / (period as f32);
-        let percent = 0.5 * (theta.sin() + 1.0);
+        let percent = 0.5 * (theta.p_sin() + 1.0);
         self.opacity = if draw_icon_ui {
             tmpl.opacity_min + percent * (tmpl.opacity_max - tmpl.opacity_min)
         } else {
@@ -740,7 +741,7 @@ mod tests {
         decal.update(0, true);
         let period = DELIVERY_DECAL_THROB_FRAMES.max(1);
         let theta = 2.0 * std::f32::consts::PI * (0.0 / period as f32);
-        let percent = 0.5 * (theta.sin() + 1.0);
+        let percent = 0.5 * (theta.p_sin() + 1.0);
         let expected = DELIVERY_DECAL_OPACITY_MIN
             + percent * (DELIVERY_DECAL_OPACITY_MAX - DELIVERY_DECAL_OPACITY_MIN);
         assert!((decal.opacity - expected).abs() < 0.02);

@@ -8,6 +8,7 @@
 //! before pulling, and containment callbacks share source-ordered removal and
 //! FIREPOINT redeployment with generic entry, death and forced-exit paths.
 
+use generals_game_domain::math::PortableMath as _;
 use super::ObjectId;
 use crate::game_logic::host_railroad::HostWaypointSnap;
 use crate::game_logic::{AIState, DockKind, GameLogic};
@@ -768,7 +769,7 @@ impl GameLogic {
             dock.railed_dock.pull_per_frame =
                 config.pull_per_frame(distance);
             let Some(docker_obj) = self.objects.get_mut(&docker) else { return true };
-            docker_obj.set_orientation_with_partition_owner(delta.z.atan2(delta.x), &mut self.partition_manager);
+            docker_obj.set_orientation_with_partition_owner(delta.z.p_atan2(delta.x), &mut self.partition_manager);
         }
         true
     }

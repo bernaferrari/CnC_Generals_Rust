@@ -1,5 +1,6 @@
 //! CPP StructureToppleUpdate.cpp194–296. Each returned effect phase is
 //! executed immediately by the driving GameLogic after releasing its Object.
+use generals_game_domain::math::PortableMath as _;
 use super::*;
 
 impl StructureToppleRuntime {
@@ -40,7 +41,7 @@ impl StructureToppleRuntime {
             // Original 0.001 constructor angle supplies the initial nudge;
             // there is no velocity kick or minimum acceleration.
             self.topple_velocity += STRUCTURE_TOPPLE_ACCEL_FACTOR
-                * self.accumulated_angle.sin()
+                * self.accumulated_angle.p_sin()
                 * (1.0 - self.structural_integrity);
             if self.structural_integrity > 0.0 {
                 self.structural_integrity *= self.structural_decay;

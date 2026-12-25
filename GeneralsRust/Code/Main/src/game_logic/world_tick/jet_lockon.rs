@@ -1,4 +1,5 @@
 //! JetAIUpdate's genuine auxiliary Drawable at immediate receiving source phases.
+use generals_game_domain::math::PortableMath as _;
 use super::super::*;
 
 impl GameLogic {
@@ -223,7 +224,7 @@ impl GameLogic {
             };
             let dx = owner.x - position[0];
             let dz = owner.z - position[2];
-            let orientation = (dx != 0.0 || dz != 0.0).then(|| dz.atan2(dx));
+            let orientation = (dx != 0.0 || dz != 0.0).then(|| dz.p_atan2(dx));
             view.position_jet_lockon(&runtime.source, &runtime.receipt, position, orientation)
                 .map_err(Configuration)?;
             if tick_sound {
@@ -354,7 +355,7 @@ impl GameLogic {
                         &runtime.source,
                         &runtime.receipt,
                         position,
-                        (dx != 0.0 || dz != 0.0).then(|| dz.atan2(dx)),
+                        (dx != 0.0 || dz != 0.0).then(|| dz.p_atan2(dx)),
                     )
                     .map_err(Configuration)?;
                     view.set_jet_lockon_scene_flags(&runtime.source, &runtime.receipt, hidden, None)

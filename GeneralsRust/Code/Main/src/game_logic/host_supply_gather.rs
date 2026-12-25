@@ -2,6 +2,7 @@
 //!
 //! C++: `SupplyTruckAIUpdate`, `SupplyWarehouseDockUpdate`, `SupplyCenterDockUpdate`.
 
+use generals_game_domain::math::PortableMath as _;
 use crate::game_logic::{DockKind, ObjectId};
 use generals_sim::docking::DYNAMIC_APPROACH_VECTOR_FLAG;
 use generals_sim::resource_gathering::{WarehouseCripplingState, WarehouseHealingRules};
@@ -195,9 +196,9 @@ pub fn find_position_around_xz(
         for step in 0..steps {
             let ang = start_ang + (step as f32) * (std::f32::consts::TAU / steps as f32);
             let candidate = Vec3::new(
-                origin.x + ang.cos() * radius,
+                origin.x + ang.p_cos() * radius,
                 origin.y,
-                origin.z + ang.sin() * radius,
+                origin.z + ang.p_sin() * radius,
             );
             let blocked = occupied.iter().any(|(pos, r)| {
                 let dx = pos.x - candidate.x;

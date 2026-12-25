@@ -24,6 +24,7 @@
 //!
 //! AttachParticle is created and attached on begin (C++ :215-250).
 
+use generals_game_domain::math::PortableMath as _;
 use serde::{Deserialize, Serialize};
 
 pub const HELI_SLOW_DEATH_LOGIC_FPS: f32 = 30.0;
@@ -356,8 +357,8 @@ impl HostHelicopterSlowDeathData {
             self.orbit_angle += HELI_SPIRAL_TURN_RATE;
             let d_orient = self.self_spin + HELI_SPIRAL_TURN_RATE;
             self.orientation_delta += d_orient;
-            let dx = self.orbit_angle.cos() * self.forward_speed;
-            let dz = self.orbit_angle.sin() * self.forward_speed;
+            let dx = self.orbit_angle.p_cos() * self.forward_speed;
+            let dz = self.orbit_angle.p_sin() * self.forward_speed;
             self.forward_speed *= HELI_SPIRAL_FORWARD_SPEED_DAMPING;
             self.vertical_velocity += HELI_CRASH_GRAVITY;
             let dy = self.vertical_velocity;

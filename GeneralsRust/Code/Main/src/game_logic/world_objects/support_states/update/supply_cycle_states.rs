@@ -450,9 +450,7 @@ impl GameLogic {
                             )
                         });
                     let is_chinook =
-                        crate::game_logic::host_supply_gather::is_chinook_supply_collector(
-                            &o.template_name,
-                        ) || o.chinook_ai.is_some()
+                        o.plays(crate::game_logic::Role::ChinookCollector) || o.chinook_ai.is_some()
                             || o.is_combat_chinook_style_container();
                     let authored = o
                         .thing()

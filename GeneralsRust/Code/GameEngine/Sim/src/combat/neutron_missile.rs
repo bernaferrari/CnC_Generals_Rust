@@ -30,6 +30,7 @@
 //! than the partition-cell contact list, and projectile exhaust/experience-sink
 //! behavior belongs to adjoining weapon/presentation systems.
 
+use generals_game_domain::math::PortableMath as _;
 use glam::{Mat4, Vec3};
 use serde::{Deserialize, Serialize};
 
@@ -154,7 +155,7 @@ fn calc_transform_host(
     let other_dir = (other_pos - obj_pos).normalize_or(Vec3::X);
 
     let c = obj_dir.dot(other_dir).clamp(-1.0, 1.0);
-    let mut angle = c.acos();
+    let mut angle = c.p_acos();
     let new_dir = if angle.abs() < max_turn_rate {
         other_dir
     } else {

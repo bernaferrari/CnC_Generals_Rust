@@ -1,4 +1,5 @@
 //! The ordinary AI's angle-aware BuildAssistant and Dozer site operations.
+use generals_game_domain::math::PortableMath as _;
 use super::*;
 use crate::game_logic::host_production_buildable_command_residual::{
     LBC_OK, LOCAL_LEGAL_CLEAR_PATH, LOCAL_LEGAL_NO_ENEMY_OBJECT_OVERLAP,
@@ -229,7 +230,7 @@ impl GameLogic {
                 .logic_random
                 .next_real(-std::f32::consts::PI, std::f32::consts::PI);
             let target =
-                position + Vec3::new(distance * direction.cos(), 0.0, distance * direction.sin());
+                position + Vec3::new(distance * direction.p_cos(), 0.0, distance * direction.p_sin());
             // This owned entry issues CMD_FROM_AI directly without a mood gate.
             self.unit_command_ai_move_to(id, target);
         }
@@ -484,7 +485,7 @@ mod partition_tests {
             let angle = expected_rng.next_real(-std::f32::consts::PI, std::f32::consts::PI);
             (
                 id,
-                site + Vec3::new(distance * angle.cos(), 0.0, distance * angle.sin()),
+                site + Vec3::new(distance * angle.p_cos(), 0.0, distance * angle.p_sin()),
             )
         });
         world

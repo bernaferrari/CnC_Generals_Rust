@@ -121,14 +121,10 @@ criterion = {workspace = true, features = ["html_reports"]}
 
 [features]
 # Multiplayer/network remains deferred. Keep the ordinary client build native,
-# while requiring an explicit `online_ui`, `network`, or `multiplayer` opt-in.
+# while requiring an explicit `online_ui` or `network` opt-in.
 default = ["platform-native"]
-video = []  # Video features temporarily disabled
 network = ["dep:game_network_crate", "dep:reqwest", "dep:tokio"]
-multiplayer = ["network"]
 online_ui = ["network"]
-debug_graphics = []
-benchmark = []
 internal = ["gamelogic/internal"]
 allow_surrender = []
 # Ownerless per-thread projected-decal manager for tests of callers (Main) that
@@ -136,40 +132,9 @@ allow_surrender = []
 test-ambient-services = []
 
 # Platform-specific feature flags
-platform-native = ["platform-windows", "platform-linux", "platform-macos"]
+platform-native = ["cocoa"]
 
-# Windows platform features
-platform-windows = []
-
-# Linux platform features  
-platform-linux = []
-x11 = []
-wayland = []
-# Audio is handled cross-platform by cpal/rodio 
-evdev = []
-udev = []
-dbus = []
-
-# macOS platform features
-platform-macos = ["cocoa"]
 cocoa = ["dep:cocoa", "dep:objc"]
-metal = []
-# Audio handled cross-platform by cpal/rodio
-iokit = []
-
-# Advanced W3D rendering features
-w3d_support = []
-advanced_rendering = []
-pbr_rendering = []
-deferred_rendering = []
-shadow_mapping = []
-post_processing = []
-compute_shaders = []
-tessellation = []
-gpu_culling = []
-temporal_effects = []
-mesh_optimization = []
-lod_system = []
 
 [lib]
 name = "game_client_rust"

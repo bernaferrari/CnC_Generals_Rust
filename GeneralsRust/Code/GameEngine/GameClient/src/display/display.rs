@@ -29,8 +29,6 @@ use crate::video_player::{VideoPlayerHandle, VideoPlayerInterface};
 #[cfg(test)]
 use crate::video_player::get_video_player;
 use crate::video_stream::VideoStreamInterface;
-#[cfg(feature = "w3d_support")]
-use crate::w3d::W3DParticleSystemBridge;
 use game_engine::common::ini::ini_game_data::{
     LightingContentRules, MAX_GLOBAL_LIGHTS, TIME_OF_DAY_COUNT, TimeOfDay,
 };
@@ -150,8 +148,6 @@ pub struct Display {
     drawable_pipeline:
         Option<Arc<Mutex<crate::drawable::drawable_draw_pipeline::DrawableDrawPipeline>>>,
     particle_renderer: Option<GpuParticleRenderer>,
-    #[cfg(feature = "w3d_support")]
-    particle_bridge: W3DParticleSystemBridge,
     depth_texture: wgpu::Texture,
     depth_view: wgpu::TextureView,
     start_time: Instant,
@@ -233,8 +229,6 @@ impl Display {
             graphics,
             drawable_pipeline,
             particle_renderer,
-            #[cfg(feature = "w3d_support")]
-            particle_bridge: W3DParticleSystemBridge::new(),
             depth_texture,
             depth_view,
             start_time: Instant::now(),
@@ -981,32 +975,7 @@ impl Display {
         }
 
         // Particle rendering via W3DParticleSystemBridge
-        #[cfg(feature = "w3d_support")]
-        if let Some(renderer) = self.particle_renderer.as_mut() {
-            if let Some(manager) = particle_manager.as_deref() {
-                let mut uniforms = Self::build_particle_uniforms(&self.graphics, self.start_time);
-                let particle_count: usize = manager
-                    .all_particle_systems()
-                    .map(|s| s.particle_count())
-                    .sum();
-                uniforms.particle_count = particle_count as u32;
-                renderer.preload_authored_textures(manager.preloaded_texture_assets());
-                self.particle_bridge.do_particles(
-                    manager,
-                    renderer,
-                    &mut encoder,
-                    scene_view,
-                    &self.depth_view,
-                    &uniforms,
-                    client_random,
-                    smudge_manager,
-                    tracer_ray_input,
-                    particle_ground_height,
-                );
-            }
-        }
 
-        #[cfg(not(feature = "w3d_support"))]
         if let Some(renderer) = self.particle_renderer.as_mut() {
             if let Some(manager) = particle_manager.as_deref() {
                 let systems: Vec<_> = manager.all_particle_systems().collect();
@@ -1308,10 +1277,6 @@ impl Display {
         fx.letterbox_fade_start_time = None;
         self.stop_movie(fx);
         self.reset_views();
-        #[cfg(feature = "w3d_support")]
-        {
-            self.particle_bridge = W3DParticleSystemBridge::new();
-        }
         self.set_time_of_day(lighting.time_of_day, lighting);
         Ok(())
     }
@@ -1324,8 +1289,6 @@ impl Display {
     ) -> Result<(), Box<dyn std::error::Error>> {
         self.update_views();
         self.update_movie_playback(fx);
-        #[cfg(feature = "w3d_support")]
-        self.particle_bridge.queue_particle_render();
         Ok(())
     }
 }

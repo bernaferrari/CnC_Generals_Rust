@@ -5,6 +5,7 @@
 //! Client resources enter core behavior only through the
 //! foreign-type-free [`CombatParticleReceiptSink`] seam.
 
+use generals_game_domain::math::PortableMath as _;
 use crate::damage::DeathOutcome;
 use game_engine::common::fast_hash::FxHashMap;
 use generals_game_domain::{CombatParticleKind, ObjectId, Team};
@@ -1415,7 +1416,7 @@ pub fn host_local_to_cpp(local: Vec3) -> glam::Vec3 {
 }
 
 pub fn rotate_yaw_host(origin: Vec3, yaw: f32, local: Vec3) -> Vec3 {
-    let (sin, cos) = yaw.sin_cos();
+    let (sin, cos) = yaw.p_sin_cos();
     Vec3::new(
         origin.x + local.x * cos - local.z * sin,
         origin.y + local.y,

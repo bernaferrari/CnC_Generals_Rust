@@ -1,5 +1,6 @@
 //! A10 missile/pylon geometry used by receiving Main callbacks.
 
+use generals_game_domain::math::PortableMath as _;
 use glam::Vec3;
 
 /// Residual A10ThunderboltMissileWeapon flight speed (wu / logic frame).
@@ -16,7 +17,7 @@ pub fn a10_weapon_a_local(slot_1based: u32) -> Vec3 {
 /// World position of VisibleDropBone `WeaponA` slot (1-based).
 pub fn a10_weapon_a_world_pos(jet_pos: Vec3, yaw: f32, slot_1based: u32) -> Vec3 {
     let local = a10_weapon_a_local(slot_1based);
-    let (sin, cos) = yaw.sin_cos();
+    let (sin, cos) = yaw.p_sin_cos();
     Vec3::new(
         jet_pos.x + local.x * cos - local.z * sin,
         jet_pos.y + local.y,

@@ -1,5 +1,6 @@
 //! Collision shapes, XZ OBB basis transforms, slab clipping, and overlap helpers.
 
+use generals_game_domain::math::PortableMath as _;
 use glam::{Vec2, Vec3};
 
 use super::SpatialBody;
@@ -36,7 +37,7 @@ impl CollisionShape {
                 let hx = sanitize_non_neg(half_extents.x);
                 let hy = sanitize_non_neg(half_extents.y);
                 let hz = sanitize_non_neg(half_extents.z);
-                let (s, c) = yaw.sin_cos();
+                let (s, c) = yaw.p_sin_cos();
                 let ac = c.abs();
                 let as_ = s.abs();
                 let ext = Vec3::new(hx * ac + hz * as_, hy, hx * as_ + hz * ac);
@@ -65,7 +66,7 @@ pub(super) struct ObbBasis2d {
 impl ObbBasis2d {
     #[inline]
     pub(super) fn from_yaw(yaw: f32) -> Self {
-        let (sin, cos) = (yaw as f64).sin_cos();
+        let (sin, cos) = (yaw as f64).p_sin_cos();
         Self { cos, sin }
     }
 
@@ -162,7 +163,7 @@ pub(super) fn capsule_xz_obb(w0: Vec3, w1: Vec3) -> (Vec3, f64, f64) {
     let dx = w1.x as f64 - w0.x as f64;
     let dz = w1.z as f64 - w0.z as f64;
     let len = (dx * dx + dz * dz).sqrt();
-    let yaw = if len > NORMAL_EPS { dz.atan2(dx) } else { 0.0 };
+    let yaw = if len > NORMAL_EPS { dz.p_atan2(dx) } else { 0.0 };
     (mid, 0.5 * len, yaw)
 }
 

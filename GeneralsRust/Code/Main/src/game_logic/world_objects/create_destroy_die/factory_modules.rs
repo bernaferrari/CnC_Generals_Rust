@@ -228,7 +228,7 @@ impl GameLogic {
         // Missing-INI fallback: hand-built FS_STRATEGY_CENTER fixtures
         // still strip the kind-default so Bombardment can re-equip.
         if !primary_auto_choose_none
-            && (crate::game_logic::host_strategy_center::is_strategy_center_template(template_name)
+            && (object.plays(crate::game_logic::Role::StrategyCenter)
                 || object.is_kind_of(KindOf::FSStrategyCenter))
         {
             use crate::game_logic::host_strategy_center::STRATEGY_CENTER_GUN_DAMAGE;
@@ -320,7 +320,7 @@ impl GameLogic {
         template_name: &str,
         player_template_veterancy: Option<crate::game_logic::VeterancyLevel>,
     ) {
-        if crate::game_logic::host_angry_mob::is_angry_mob_nexus_template(template_name) {
+        if object.plays(crate::game_logic::Role::AngryMob) {
             object.template_mut().add_kind_of(KindOf::Selectable);
             object.template_mut().add_kind_of(KindOf::Infantry);
             object.template_mut().add_kind_of(KindOf::Attackable);
@@ -360,7 +360,7 @@ impl GameLogic {
             });
 
         // Host residual: GLA Battle Bus TransportContain Slots=8 + passenger fire.
-        if crate::game_logic::host_battle_bus::is_battle_bus_template(template_name) {
+        if object.plays(crate::game_logic::Role::BattleBus) {
             object.install_battle_bus_transport();
         }
         // C++ HighlanderBody.cpp:33-34 is the authored Body module only;
@@ -447,7 +447,7 @@ impl GameLogic {
         // PRIMARY binds from the authored WeaponSet above (C++
         // WeaponSet::updateWeaponSet), not a template-name peel.
         // Fail-closed: not chassis reskin / PassengersAllowedToFire.
-        if crate::game_logic::host_technical::is_technical_template(template_name) {
+        if object.plays(crate::game_logic::Role::Technical) {
             object.install_technical_transport();
         }
 
@@ -496,14 +496,14 @@ impl GameLogic {
             &object.thing().template,
         ) {
             object.install_combat_chinook_transport(self.frame);
-        } else if crate::game_logic::host_combat_chinook::is_chinook_hull_template(template_name) {
+        } else if object.plays(crate::game_logic::Role::Chinook) {
             object.install_chinook_transport();
         }
 
         // Host residual: China Listening Outpost detect 300 + transport Slots=2 +
         // InnateStealth + ArmedRiders dummy. Fail-closed: not IR FX / multi-door.
         let is_listening_outpost_spawn =
-            crate::game_logic::host_listening_outpost::is_listening_outpost_template(template_name);
+            object.plays(crate::game_logic::Role::ListeningOutpost);
         if is_listening_outpost_spawn {
             object.install_listening_outpost_transport(self.frame);
         }
@@ -512,7 +512,7 @@ impl GameLogic {
         // StealthDetector (VisionRange 175) + TroopCrawlerAssault DEPLOY.
         // Fail-closed: not multi-exit-path / HealthRegen / wounded retrieve.
         let is_troop_crawler_spawn =
-            crate::game_logic::host_troop_crawler::is_troop_crawler_template(template_name);
+            object.plays(crate::game_logic::Role::TroopCrawler);
         if is_troop_crawler_spawn {
             object.install_troop_crawler_transport();
             // PRIMARY binds from the authored WeaponSet above (C++
@@ -531,6 +531,7 @@ impl GameLogic {
         if crate::game_logic::host_humvee::is_humvee_template(template_name) {
             object.install_humvee_transport();
         }
+        object.adopt_authored_transport();
         // Humvee PRIMARY binds from the authored WeaponSet above (C++
         // WeaponSet::updateWeaponSet); no create-time name peel.
 
@@ -590,7 +591,7 @@ impl GameLogic {
             self.apply_object_min_veterancy(object, target);
         }
 
-        if crate::game_logic::host_gla_worker::is_gla_worker_template(template_name)
+        if object.plays(crate::game_logic::Role::Worker)
             && object
                 .thing()
                 .template
@@ -603,7 +604,7 @@ impl GameLogic {
 
         // Host residual: USA Missile Defender PRIMARY missile + SECONDARY laser guided.
         // Laser is AutoChooseSources SECONDARY NONE (special-only).
-        if crate::game_logic::host_missile_defender::is_missile_defender_template(template_name) {
+        if object.plays(crate::game_logic::Role::MissileDefender) {
             // PRIMARY binds from the authored WeaponSet above (C++
             // WeaponSet::updateWeaponSet), not a template-name peel.
             use crate::game_logic::host_missile_defender::missile_defender_laser_guided_weapon;

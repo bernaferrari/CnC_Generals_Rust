@@ -13,6 +13,7 @@
 //! plane and z is up. Hosts using Y-up presentation coordinates must convert at
 //! their boundary.
 
+use generals_game_domain::math::PortableMath as _;
 use game_engine::common::game_common::Relationship;
 use glam::Vec3;
 
@@ -165,7 +166,7 @@ pub fn radius_damage_cone_allows(
     };
     let source_n = source_x_axis.normalize_or_zero();
     let damage_n = (victim_position - source_position).normalize_or_zero();
-    source_n.dot(damage_n) >= allowed_angle.cos()
+    source_n.dot(damage_n) >= allowed_angle.p_cos()
 }
 
 /// Live source facts used to construct each victim's DamageInfo. IDs are

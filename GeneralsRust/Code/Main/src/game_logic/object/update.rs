@@ -1,3 +1,4 @@
+use generals_game_domain::math::PortableMath as _;
 use super::*;
 
 fn weapon_set_lock_share_from_definition(
@@ -592,11 +593,11 @@ impl Object {
                 let actual = self.forward_speed_2d().abs();
                 let wobble = self.tick_wander_angle_offset(actual);
                 let us = self.get_position();
-                let base = (-dz).atan2(dx) + wobble;
+                let base = (-dz).p_atan2(dx) + wobble;
                 rotate_goal = glam::Vec3::new(
-                    us.x + base.cos() * 100.0,
+                    us.x + base.p_cos() * 100.0,
                     us.y,
-                    us.z + (-base.sin()) * 100.0,
+                    us.z + (-base.p_sin()) * 100.0,
                 );
             }
 
@@ -611,7 +612,7 @@ impl Object {
                 LocomotorAppearance::WheelsFour | LocomotorAppearance::Motorcycle
             ) {
                 let current_angle = self.get_orientation();
-                let desired_angle = (-dz).atan2(dx);
+                let desired_angle = (-dz).p_atan2(dx);
                 let mut delta = desired_angle - current_angle;
                 while delta > std::f32::consts::PI {
                     delta -= std::f32::consts::TAU;

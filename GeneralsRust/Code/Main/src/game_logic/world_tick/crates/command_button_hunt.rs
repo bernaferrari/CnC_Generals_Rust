@@ -126,7 +126,7 @@ impl GameLogic {
             Some(false) => return false,
             Some(true) => {}
             None => {
-                if !is_command_button_hunt_template(&unit.template_name) {
+                if !unit.plays(crate::game_logic::Role::ButtonHunter) {
                     return false;
                 }
             }

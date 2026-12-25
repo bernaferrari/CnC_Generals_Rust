@@ -1,6 +1,7 @@
 //! WWMath matrix3d.h1198–1285: in-place pre-rotation changes the three
 //! world-axis basis rows and leaves translation unchanged. Host Y/Z are
 //! swapped from CPP, so preserve the mapped row operations, not local yaw.
+use generals_game_domain::math::PortableMath as _;
 use glam::Mat4;
 
 #[derive(Clone, Copy)]
@@ -11,8 +12,8 @@ enum CppAxis {
 }
 
 fn in_place_pre_rotate(matrix: &mut Mat4, axis: CppAxis, angle: f32) {
-    let c = angle.cos();
-    let s = angle.sin();
+    let c = angle.p_cos();
+    let s = angle.p_sin();
     // CPP has three basis columns. Its row X/Y/Z map to Host X/Z/Y.
     // Copy only the basis: never rotate the separate translation column or
     // normalize/decompose a saved scale, shear or singular matrix.

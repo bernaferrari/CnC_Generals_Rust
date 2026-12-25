@@ -1,3 +1,4 @@
+use generals_game_domain::math::PortableMath as _;
 use super::*;
 
 impl AIPlayer {
@@ -761,8 +762,8 @@ impl AIPlayer {
             0.0
         };
         angle += 3.0 * std::f32::consts::PI / 4.0;
-        let s = angle.sin();
-        let c = angle.cos();
+        let s = angle.p_sin();
+        let c = angle.p_cos();
 
         self.building_queue.clear();
         // C++ AISkirmishPlayer.cpp:1051-1091: newMap preserves base defense fan angles.
@@ -1306,8 +1307,8 @@ impl AIPlayer {
                 return None;
             }
 
-            let s = angle.sin();
-            let c = angle.cos();
+            let s = angle.p_sin();
+            let c = angle.p_cos();
             let mut build_pos = self.base_center;
             build_pos.x += offset_x * c - offset_z * s;
             build_pos.z += offset_z * c + offset_x * s;

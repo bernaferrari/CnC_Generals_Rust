@@ -3,6 +3,7 @@
 //! *loose* body is held by nothing (soldiers, hulls, turrets, wreckage).
 //! Size and material decide the response, so a shrub whips and an oak creaks
 //! without either having its own code. Pure functions on the 30 Hz clock.
+use generals_game_domain::math::PortableMath as _;
 use glam::{Quat, Vec2, Vec3};
 
 const HZ: f32 = crate::time::LOGIC_HZ as f32;
@@ -15,8 +16,8 @@ pub const GRAVITY: f32 = 64.;
 /// blast did there after distance and cover. A soldier hit by one shell flies
 /// a man's height or two, a tank barely hops, a bomb throws either.
 pub fn blast_speed(damage: f32, mass: f32) -> f32 {
-    let light = (5. / mass.max(1.)).powf(0.15);
-    (8. * damage.max(0.).powf(0.31) * light).min(loose::FASTEST)
+    let light = (5. / mass.max(1.)).p_powf(0.15);
+    (8. * damage.max(0.).p_powf(0.31) * light).min(loose::FASTEST)
 }
 
 pub mod column {
@@ -77,7 +78,7 @@ pub mod column {
         let height = height.max(4.);
         let speed = rate * HZ;
         let held = 0.72 * (1. - angle / FIBRES).max(0.);
-        let torque = 1.5 * GRAVITY / height * angle.max(0.06).sin() * (1. - held);
+        let torque = 1.5 * GRAVITY / height * angle.max(0.06).p_sin() * (1. - held);
         let drag = 0.55 * speed * speed.abs();
         let next = speed + (torque - drag) * TICK;
         // Only the way down is guaranteed. A rebound is free to stall.

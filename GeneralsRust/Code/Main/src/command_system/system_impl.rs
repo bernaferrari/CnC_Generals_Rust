@@ -1625,9 +1625,7 @@ fn selection_can_steal_cash_hack_target(
         || !hint.is_enemy_of_local
         || !hint.is_structure
         || hint.under_construction
-        || !crate::game_logic::host_hero_abilities::is_cash_hack_target_template(
-            &hint.template_name,
-        )
+        || !crate::game_logic::host_hero_abilities::is_cash_hack_target_template(&hint.template_name)
     {
         return false;
     }

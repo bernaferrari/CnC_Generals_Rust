@@ -12,6 +12,7 @@
 //! - GameLogic-stream collapse delay, phase-list selection, burst selection,
 //!   and burst delay draws
 
+use generals_game_domain::math::PortableMath as _;
 use game_engine::common::random_value::SessionRandom;
 
 use serde::{Deserialize, Serialize};
@@ -448,8 +449,8 @@ impl HostStructureCollapseData {
         }
         // Cheap deterministic oscillation residual.
         let t = frame as f32 * 0.37;
-        self.shudder_x = (t.sin()) * self.max_shudder;
-        self.shudder_z = ((t * 1.3).cos()) * self.max_shudder;
+        self.shudder_x = (t.p_sin()) * self.max_shudder;
+        self.shudder_z = ((t * 1.3).p_cos()) * self.max_shudder;
     }
 
     /// C++ `update` INITIAL already played; BURST at sink start, DELAY/BURST on

@@ -1,5 +1,6 @@
 //! Crossing reservations for ground traffic and steering for road vehicles. Keep the route and its arrival
 //! distance intact, and let the locomotor own acceleration and turning.
+use generals_game_domain::math::PortableMath as _;
 use super::super::*;
 use super::contact_geometry::Hull;
 use super::contact_policy::{GroundRole, collidable, separate_traffic, solid_pair, walker_radius};
@@ -132,7 +133,7 @@ impl TrafficFrame {
             let axis = course(o).unwrap_or(Vec3::ZERO);
             let hull = Hull::of(o);
             if role == GroundRole::Vehicle && axis == Vec3::ZERO {
-                parked_reach = parked_reach.max(hull.half.x.hypot(hull.half.z));
+                parked_reach = parked_reach.max(hull.half.x.p_hypot(hull.half.z));
             }
             lanes.push(Lane {
                 approach: Approach::new(o, hull, axis),

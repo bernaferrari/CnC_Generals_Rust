@@ -1,5 +1,6 @@
 //! Container evacuation, rappel and garrison eject flows.
 
+use generals_game_domain::math::PortableMath as _;
 use super::*;
 
 impl GameLogic {
@@ -1121,8 +1122,8 @@ impl GameLogic {
         let offset = pax_r.min(bldg_r).max(1.0);
         let angle = std::f32::consts::PI + garrison_evac_rand(pid.0, 0.0, std::f32::consts::PI);
         let mut start = bldg_pos;
-        start.x += offset * angle.cos();
-        start.z += offset * angle.sin();
+        start.x += offset * angle.p_cos();
+        start.z += offset * angle.p_sin();
         start.y = self.terrain_height_at(start).unwrap_or(0.0);
         let mut end = start;
         end.z -= 20.0;

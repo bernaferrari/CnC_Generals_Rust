@@ -4,6 +4,7 @@
 //!
 //! No FlightDeckBehavior module on the template means no deck.
 
+use generals_game_domain::math::PortableMath as _;
 use crate::game_logic::{AIState, GameLogic, ObjectId};
 use glam::Vec3;
 use serde::{Deserialize, Serialize};
@@ -300,7 +301,7 @@ impl GameLogic {
             let Some(first_bone) = definition.creation_bone_names.first() else { return };
             let Some(first_transform) = self.flight_deck_world_creation_transform(carrier, first_bone, effects.pristine_bones) else { return };
             let first_pos = first_transform.w_axis.truncate();
-            let start_orient = first_transform.x_axis.y.atan2(first_transform.x_axis.x);
+            let start_orient = first_transform.x_axis.y.p_atan2(first_transform.x_axis.x);
             let mut creation = Vec::with_capacity(definition.creation_bone_names.len());
             creation.push(Vec3::new(first_pos.x, first_pos.z, first_pos.y));
             for bone in &definition.creation_bone_names[1..] {

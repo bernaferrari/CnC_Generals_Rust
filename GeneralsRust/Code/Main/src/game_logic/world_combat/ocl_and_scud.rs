@@ -1,6 +1,7 @@
 //! Host combat `impl GameLogic` — `ocl_and_scud`.
 //! Child of `world_combat` (itself a child of `game_logic.rs`).
 #![allow(unused_imports, non_snake_case)]
+use generals_game_domain::math::PortableMath as _;
 use super::super::*;
 use generals_sim::object_creation_list::{GenericObjectCreationNugget, ObjectCreationNugget};
 
@@ -1525,7 +1526,7 @@ impl GameLogic {
                     let fy = self.logic_random.next_real(-horiz, horiz);
                     object.apply_physics_force(Vec3::new(fx, 0.0, fy), self.frame);
                     if generic.orient_in_force_direction {
-                        effective_orientation = fy.atan2(fx);
+                        effective_orientation = fy.p_atan2(fx);
                     }
                 }
             }
@@ -1559,7 +1560,7 @@ impl GameLogic {
                         generic.draw_flight(|lo, hi| self.logic_random.next_real(lo, hi));
                     object.apply_physics_force(Vec3::new(force.x, force.z, force.y), self.frame);
                     let final_orient = if generic.orient_in_force_direction {
-                        force.y.atan2(force.x)
+                        force.y.p_atan2(force.x)
                     } else {
                         effective_orientation
                     };
@@ -1847,7 +1848,7 @@ impl GameLogic {
             },
             if projectile.controller.is_some() { projectile.team } else { Team::Neutral },
             projectile.veterancy,
-            projectile.velocity.z.atan2(projectile.velocity.x),
+            projectile.velocity.z.p_atan2(projectile.velocity.x),
             projectile.velocity,
             projectile.pose.w_axis.truncate(),
             None,
@@ -1904,7 +1905,7 @@ impl GameLogic {
                 {
                     let recoil = rule.map_or(0.0, |rule| rule.weapon_recoil);
                     let delta = impact.position - source_pose.w_axis.truncate();
-                    let direction = if recoil == 0.0 { 0.0 } else { delta.z.atan2(delta.x) };
+                    let direction = if recoil == 0.0 { 0.0 } else { delta.z.p_atan2(delta.x) };
                     if let Some(fx) = view.begin_detonation_draw(
                         &source, *pre_physics_pose, has_fx, recoil, direction, actor.get_orientation(),
                     ) && let Some(name) = name.filter(|_| has_fx)

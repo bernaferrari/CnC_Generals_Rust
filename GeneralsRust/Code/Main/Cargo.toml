@@ -16,17 +16,8 @@ game_client = ["dep:game_client"]
 gpui-menu = ["game_client", "dep:gpui-kit", "gpui-kit/component", "gpui-kit/assets"]
 network = ["dep:game_network", "dep:tokio", "game_client?/network"]
 
-# Platform-specific features
-windows = []
-macos = []
-linux = []
-
 # Development tools and debugging
 dev-tools = []
-debug-ui = ["dev-tools"]
-debug-rendering = ["dev-tools"]
-debug-physics = ["dev-tools"]
-profiling = []
 
 # Internal development flags
 internal = [
@@ -34,34 +25,11 @@ internal = [
     "game_client?/internal",
     "generals-sim/internal",
 ]
-allow_anim_inquiries = []
-load_test_assets = []
 allow_surrender = []
 
 # Integration and testing
 integration-tests = []
 native-dialog = ["dep:native-dialog"]
-
-# Graphics backends
-vulkan = []
-metal = []
-dx12 = []
-opengl = []
-
-# Optional components
-multiplayer = ["network"]
-single-player = []
-map-editor = ["dev-tools"]
-mod-support = []
-
-# Performance options
-simd = []
-parallel = []
-lto = []
-
-# Asset loading
-hot-reload = []
-compressed-assets = []
 
 [dependencies]
 base64.workspace = true

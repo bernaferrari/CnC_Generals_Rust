@@ -602,7 +602,7 @@ impl GameLogic {
             LeftoverSaKind::DisableVehicle => Some(SpecialPowerType::BlackLotusDisableVehicle),
             LeftoverSaKind::PlantTimed
                 if self.objects.get(&object_id).is_some_and(|object| {
-                    crate::game_logic::host_tank_hunter::is_tank_hunter_template(&object.template_name)
+                    object.plays(crate::game_logic::Role::TankHunter)
                 }) =>
             {
                 Some(SpecialPowerType::TankHunterTnt)

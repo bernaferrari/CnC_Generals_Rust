@@ -5,11 +5,13 @@ use std::sync::Arc;
 mod core_methods;
 mod draw_models;
 mod receiving_client;
+mod roles;
 mod rules;
 mod weapons;
 
 pub(crate) use draw_models::ReceivingDrawModels;
 pub(crate) use receiving_client::ReceivingClientTemplate;
+pub(crate) use roles::Role;
 pub(crate) use rules::{BodyKind, LegacyTemplateTraits};
 pub use rules::{
     HordeUpdateRules, ModelConditionUpgradeRule, SubObjectsUpgradeRule, UpgradeMuxTriggers,
@@ -20,6 +22,8 @@ pub struct ThingTemplate {
     pub name: String,
     #[serde(skip)]
     legacy_traits: std::sync::OnceLock<LegacyTemplateTraits>,
+    #[serde(skip)]
+    roles: roles::Roles,
     /// Material and size classified once from the template name. Contacts,
     /// debris and surface responses read properties, never names.
     #[serde(skip)]

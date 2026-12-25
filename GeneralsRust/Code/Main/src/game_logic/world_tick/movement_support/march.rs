@@ -1,3 +1,4 @@
+use generals_game_domain::math::PortableMath as _;
 use super::*;
 
 impl MarchGoal {
@@ -597,9 +598,9 @@ impl GameLogic {
                     reverse_aim.unwrap_or(flat_target)
                 } else {
                     glam::Vec3::new(
-                        current_pos.x + desired_angle.cos() * 1000.0,
+                        current_pos.x + desired_angle.p_cos() * 1000.0,
                         current_pos.y,
-                        current_pos.z + (-desired_angle.sin()) * 1000.0,
+                        current_pos.z + (-desired_angle.p_sin()) * 1000.0,
                     )
                 };
                 let rotate_goal = side_drag_aim(obj, rotate_goal, current_pos, pull, move_backwards);
@@ -615,7 +616,7 @@ impl GameLogic {
                     let reach = obj.geometry_info().major_radius.max(1.);
                     dt * (dist / reach).clamp(0.25, 1.)
                 } else {
-                    let bearing = (-(rotate_goal.z - current_pos.z)).atan2(rotate_goal.x - current_pos.x);
+                    let bearing = (-(rotate_goal.z - current_pos.z)).p_atan2(rotate_goal.x - current_pos.x);
                     let left = (bearing - current_angle + std::f32::consts::PI).rem_euclid(std::f32::consts::TAU) - std::f32::consts::PI;
                     dt * obj.swing(self.motion_rules, left)
                 };
@@ -668,7 +669,7 @@ impl GameLogic {
                 let heading = if sliding {
                     glam::Vec3::new(direction.x, 0.0, direction.z)
                 } else {
-                    glam::Vec3::new(new_angle.cos(), 0.0, -new_angle.sin())
+                    glam::Vec3::new(new_angle.p_cos(), 0.0, -new_angle.p_sin())
                 };
                 // Resolve acceleration and braking along travel, keeping
                 // the hull and its turret frame facing forwards.
@@ -678,7 +679,7 @@ impl GameLogic {
                 {
                     // Turn the rolling component with the tyres. Leave collision
                     // impulses and gravity in world space. Loose ground permits slip.
-                    let old = Vec3::new(current_angle.cos(), 0., -current_angle.sin());
+                    let old = Vec3::new(current_angle.p_cos(), 0., -current_angle.p_sin());
                     let v = obj.movement.velocity;
                     let rolling = v.dot(old);
                     let turned = (heading - old) * (rolling * grip.clamp(0., 1.));
@@ -830,7 +831,7 @@ impl MarchAim {
                 // A residual drift that can stop in one tick should not
                 // force a U-turn when the next parking goal is behind us.
                 let stop_speed = if rules.enhanced() { (braking * dt).max(0.01) } else { 0.01 };
-                if obj.movement.velocity.x.hypot(obj.movement.velocity.z) < stop_speed {
+                if obj.movement.velocity.x.p_hypot(obj.movement.velocity.z) < stop_speed {
                     delta.abs() > 2.0 * std::f32::consts::FRAC_PI_3
                 } else {
                     obj.forward_speed_2d() < 0.0 && delta.abs() > std::f32::consts::FRAC_PI_2
@@ -1021,7 +1022,7 @@ fn side_drag_aim(obj: &Object, aim: Vec3, from: Vec3, pull: f32, reverse: bool) 
         return aim;
     }
     // Orientation angle a faces (cos a, -sin a); raise it by `bias`.
-    let (sin, cos) = bias.sin_cos();
+    let (sin, cos) = bias.p_sin_cos();
     let (x, z) = (aim.x - from.x, aim.z - from.z);
     Vec3::new(from.x + x * cos + z * sin, aim.y, from.z - x * sin + z * cos)
 }
@@ -1102,7 +1103,7 @@ impl GameLogic {
             None
         };
         let (direction, angle) = traffic.as_ref().map_or((direction, angle), |plan| {
-            (plan.heading, (-plan.heading.z).atan2(plan.heading.x))
+            (plan.heading, (-plan.heading.z).p_atan2(plan.heading.x))
         });
         // Under fire a man runs from one spot to the next.
         let dash = if self.fieldcraft.dashing(id) { 1.35 } else { 1. };

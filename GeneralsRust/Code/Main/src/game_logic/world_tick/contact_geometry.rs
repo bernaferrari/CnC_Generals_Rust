@@ -1,5 +1,6 @@
 //! Shared Y-up geometry for continuous travel and passive separation.
 //! Uses the host footprint admitted by PartitionData::collidesWith.
+use generals_game_domain::math::PortableMath as _;
 use super::super::{Object, Vec3};
 
 /// Fraction of a collapsed structure's authored height that survives as
@@ -124,13 +125,13 @@ impl TrafficShape {
         // in Z-up, so positive local yaw maps X toward host +Z, as in
         // turret_capture_controls and the projectile launch transform.
         let art = measured.map_or((0., 0.), |g| g.art_angles);
-        let (sin, cos) = (yaw.to_radians() + art.0).sin_cos();
+        let (sin, cos) = (yaw.to_radians() + art.0).p_sin_cos();
         let [x, z] = body.axes;
         let axis = x * cos + z * sin;
         let side = z * cos - x * sin;
         if let Some(g) = measured {
             let origin = position + x * g.pivot.x + z * g.pivot.y + Vec3::Y * g.pivot.z;
-            let (s, c) = if g.pitches { (pitch.to_radians() + art.1).sin_cos() } else { (0., 1.) };
+            let (s, c) = if g.pitches { (pitch.to_radians() + art.1).p_sin_cos() } else { (0., 1.) };
             let d = g.center - g.hinge;
             let mid = g.hinge - g.pivot + Vec3::new(c*d.x - s*d.z, d.y, s*d.x + c*d.z);
             let h = g.half;
@@ -149,7 +150,7 @@ impl TrafficShape {
         // Legacy models without a separately articulated barrel.
         let width = (0.14 * body.half.z).min(1.2);
         let length = (body.half.x * 1.85).min(body.half.z + Self::EXTRA_REACH - width)
-            * pitch.to_radians().cos();
+            * pitch.to_radians().p_cos();
         (length > body.span(axis)).then(|| Hull {
             center: body.center + axis * (length * 0.5) + Vec3::Y * (body.half.y * 0.52),
             axes: [axis, side],
@@ -707,7 +708,7 @@ impl crate::game_logic::GameLogic {
         // Heading can change between choosing a pad and lifting off again.
         // Reserve the turning circle plus the controller's arrival tolerance.
         let radius = |h: Hull| {
-            let r = if h.round { h.half.x } else { h.half.x.hypot(h.half.z) };
+            let r = if h.round { h.half.x } else { h.half.x.p_hypot(h.half.z) };
             r + generals_sim::chinook::ARRIVAL_DISTANCE
         };
         let body = Hull::of(actor);
@@ -799,7 +800,7 @@ impl crate::game_logic::GameLogic {
         let travel = direction * length;
         // The partition is horizontal. Only query cells reached so far,
         // while keeping the full length for the exact near-face intersection.
-        let tip = root + travel * end.sin();
+        let tip = root + travel * end.p_sin();
         // Retail stamps a box from one corner in half-cell steps. Its near
         // face may be in a neighbouring cell, especially on the short axis.
         let search = Vec3::splat(radius + self.partition_manager.sweep_cell_margin());
@@ -817,7 +818,7 @@ impl crate::game_logic::GameLogic {
                 let reach = t * length;
                 let height = (length * length - reach * reach).max(0.).sqrt().min(top);
                 if root.y + height + radius < hull.center.y - hull.half.y { return; }
-                let angle = reach.atan2(height);
+                let angle = reach.p_atan2(height);
                 if angle <= end && first.is_none_or(|a| angle < a) {
                     first = Some(angle);
                 }
@@ -1150,7 +1151,7 @@ mod tests {
         let mut disc = probe(Vec3::new(-4., 0., 1.6), true);
         let wall = probe(Vec3::ZERO, false);
         for i in 0..32 {
-            let (s, c) = (i as f32 * 0.27).sin_cos();
+            let (s, c) = (i as f32 * 0.27).p_sin_cos();
             disc.axes = [Vec3::new(c, 0., s), Vec3::new(-s, 0., c)];
             let step = Vec3::X * 8.;
             let (t, n) = disc.hit(wall, step).unwrap();

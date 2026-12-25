@@ -17,7 +17,7 @@ impl GameLogic {
         let Some(center) = self.objects.get(&center_id) else {
             return false;
         };
-        let strategy = is_strategy_center_template(&center.template_name)
+        let strategy = center.plays(crate::game_logic::Role::StrategyCenter)
             || center.is_kind_of(KindOf::FSStrategyCenter);
         let player = self.player_id_for_team(center.team).unwrap_or(0);
         strategy

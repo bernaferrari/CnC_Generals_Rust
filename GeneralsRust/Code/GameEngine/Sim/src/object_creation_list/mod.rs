@@ -1,5 +1,6 @@
 //! Authored object creation lists for the simulation (C++ ObjectCreationList.cpp).
 
+use generals_game_domain::math::PortableMath as _;
 mod catalog;
 mod delivery;
 mod generic;
@@ -49,9 +50,9 @@ impl ObjectCreationList {
 /// Matrix result of C++ `calcRandomForce`:
 /// `Scale(mag) * Rotate_Z(angle) * Rotate_Y(-pitch)` then `Get_X_Vector()`.
 pub fn calc_random_force_xyz(angle: f32, pitch: f32, mag: f32) -> Vec3 {
-    let horiz = mag * pitch.cos();
-    let vert = mag * pitch.sin();
-    Vec3::new(horiz * angle.cos(), horiz * angle.sin(), vert)
+    let horiz = mag * pitch.p_cos();
+    let vert = mag * pitch.p_sin();
+    Vec3::new(horiz * angle.p_cos(), horiz * angle.p_sin(), vert)
 }
 
 /// C++ ObjectCreationList.cpp:575-591 draws angle, pitch, and magnitude.

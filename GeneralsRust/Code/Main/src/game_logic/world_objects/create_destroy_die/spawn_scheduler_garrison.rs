@@ -1,3 +1,4 @@
+use generals_game_domain::math::PortableMath as _;
 use super::*;
 
 #[cfg(test)]
@@ -39,7 +40,7 @@ impl GameLogic {
         let has_ai = unit.has_ai_update_interface();
         let surfaces = unit.locomotor_surfaces;
         let has_locomotor = unit.cur_locomotor_name.is_some();
-        let (sin, cos) = yaw.sin_cos();
+        let (sin, cos) = yaw.p_sin_cos();
         let mut start = origin;
         if has_ai && has_locomotor {
             use generals_sim::pathfinding::PathfindCellType;

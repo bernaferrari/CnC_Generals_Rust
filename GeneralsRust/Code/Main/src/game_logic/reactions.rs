@@ -2,6 +2,7 @@
 //! flashes, wrecks that cook off, and slopes that come down. Every cause goes
 //! through the same burst, so one can set off the next without either knowing
 //! about it. Nothing here asks which weapon, faction or unit was involved.
+use generals_game_domain::math::PortableMath as _;
 use super::{GameLogic, KindOf, Object, ObjectId, ScriptPresentationEffects, combat::DamageType};
 use generals_sim::GameLogicResult;
 use generals_sim::environment::landscape::Deposit;
@@ -210,12 +211,12 @@ impl GameLogic {
             // Two pieces a cell, scattered by place and time, not by the RNG.
             for side in [-1., 1.] {
                 let phase = (self.frame / EXCHANGE) as f32 * 1.7 + i as f32 * 2.399 + side;
-                let spot = dir.perp() * (side * (4. + 3. * phase.sin())) + dir * (6. * phase.cos());
+                let spot = dir.perp() * (side * (4. + 3. * phase.p_sin())) + dir * (6. * phase.p_cos());
                 self.landscape.transport.tumble(
                     at + Vec3::new(spot.x, 0.5, spot.y),
-                    dir * (22. + 6. * phase.cos()) + dir.perp() * (5. * phase.sin()),
+                    dir * (22. + 6. * phase.p_cos()) + dir.perp() * (5. * phase.p_sin()),
                     material,
-                    0.7 + 0.5 * mass.min(4.) * (0.6 + 0.4 * phase.sin().abs()),
+                    0.7 + 0.5 * mass.min(4.) * (0.6 + 0.4 * phase.p_sin().abs()),
                 );
             }
             let behind = at - Vec3::new(dir.x, 0., dir.y) * 12.;

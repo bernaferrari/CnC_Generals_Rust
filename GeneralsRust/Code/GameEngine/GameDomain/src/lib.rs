@@ -4,6 +4,7 @@
 
 use serde::{Deserialize, Serialize};
 
+pub mod math;
 pub mod audio;
 pub mod armor_ini;
 pub mod body;

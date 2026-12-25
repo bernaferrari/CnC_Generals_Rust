@@ -1,4 +1,5 @@
 //! Receiving Main SlavedUpdate: one original ordered callback and saved owner.
+use generals_game_domain::math::PortableMath as _;
 use super::super::*;
 use crate::game_logic::host_slave_drones::{
     BattleDroneRepairState as Repair, SlavedUpdateMetadata as Data, SlavedUpdateState as State,
@@ -95,9 +96,9 @@ impl GameLogic {
         let state = object.slaved_update.get_or_insert_with(State::default);
         state.master = Some(master);
         state.guard_offset = Vec3::new(
-            data.guard_max_range * angle.cos(),
+            data.guard_max_range * angle.p_cos(),
             0.0,
-            data.guard_max_range * angle.sin(),
+            data.guard_max_range * angle.p_sin(),
         );
         object.status.unselectable = true;
         if master_stealthed && object.innate_stealth {
@@ -341,7 +342,7 @@ impl GameLogic {
             return;
         }
         let angle = self.slave_random_direction();
-        state.guard_offset = Vec3::new(range * angle.cos(), 0.0, range * angle.sin());
+        state.guard_offset = Vec3::new(range * angle.p_cos(), 0.0, range * angle.p_sin());
         goal.x += state.guard_offset.x;
         goal.z += state.guard_offset.z;
         state.guard_offset.y = self.terrain_height_at(*goal).unwrap_or(0.0);
@@ -516,8 +517,8 @@ impl GameLogic {
         if move_spot && data.repair_range != 0.0 {
             let angle = self.slave_random_direction();
             if let Some(mut goal) = self.objects.get(&master).map(|o| o.get_position()) {
-                goal.x += data.repair_range * angle.cos();
-                goal.z += data.repair_range * angle.sin();
+                goal.x += data.repair_range * angle.p_cos();
+                goal.z += data.repair_range * angle.p_sin();
                 goal.y = self.terrain_height_at(goal).unwrap_or(0.0)
                     + self.slave_random_real(data.repair_min_altitude, data.repair_max_altitude);
                 state.guard_offset = goal;

@@ -9,6 +9,7 @@
 //! count of who stands where instead of asking every other man.
 //!
 //! Enhanced rules only. Passing state, never saved.
+use generals_game_domain::math::PortableMath as _;
 use super::{AIState, GameLogic, KindOf, Object, ObjectId, ScriptPresentationEffects};
 use super::gunnery::noise;
 use game_engine::common::fast_hash::FxHashMap;
@@ -56,7 +57,7 @@ struct Man {
 
 impl Man {
     fn fear(&self, now: u32) -> f32 {
-        self.fear * (-(now.saturating_sub(self.felt) as f32) / COOLS).exp()
+        self.fear * (-(now.saturating_sub(self.felt) as f32) / COOLS).p_exp()
     }
 
     fn scare(&mut self, now: u32, by: f32) {

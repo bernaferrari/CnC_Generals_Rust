@@ -1,3 +1,4 @@
+use generals_game_domain::math::PortableMath as _;
 use super::*;
 use glam::{Mat4, Vec3};
 use serde::{Deserialize, Serialize};
@@ -22,7 +23,7 @@ pub use template_metadata::{
 
 mod authored_modules;
 mod template;
-pub(crate) use template::BodyKind;
+pub(crate) use template::{BodyKind, Role};
 pub use template::{
     HordeUpdateRules, ModelConditionUpgradeRule, SubObjectsUpgradeRule, ThingTemplate,
     UpgradeMuxTriggers,
@@ -299,14 +300,14 @@ impl Thing {
         if self.cached_yaw_facing == Some(facing) {
             self.refresh_position_cache();
         } else {
-            self.refresh_cache_given_angle((-forward.z).atan2(forward.x));
+            self.refresh_cache_given_angle((-forward.z).p_atan2(forward.x));
             self.cached_yaw_facing = Some(facing);
         }
     }
 
     fn refresh_cache_given_angle(&mut self, angle: f32) {
         self.cached_angle = angle;
-        self.cached_dir_vector = Vec3::new(angle.cos(), 0.0, -angle.sin());
+        self.cached_dir_vector = Vec3::new(angle.p_cos(), 0.0, -angle.p_sin());
         self.cached_yaw_facing = None;
         self.refresh_position_cache();
     }

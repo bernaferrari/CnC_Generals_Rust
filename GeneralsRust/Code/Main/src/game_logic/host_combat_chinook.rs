@@ -240,7 +240,7 @@ pub fn is_combat_chinook_template(template_name: &str) -> bool {
 /// parsed contain module, not the template name.
 pub fn is_authored_combat_chinook(template: &crate::game_logic::ThingTemplate) -> bool {
     let contain = &template.contain_module;
-    is_chinook_hull_template(&template.name)
+    template.plays(crate::game_logic::Role::Chinook)
         && contain.kind == crate::game_logic::ContainModuleKind::Transport
         && contain.passengers_allowed_to_fire
 }

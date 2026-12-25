@@ -1,4 +1,5 @@
 //! Crate creation on death, AI crate notification, pickup behaviors, and script name transfer.
+use generals_game_domain::math::PortableMath as _;
 use super::*;
 
 impl GameLogic {
@@ -434,9 +435,9 @@ impl GameLogic {
             // Spawn offset residual (fail-closed vs findPositionAround).
             let ang = (victim_id.0.wrapping_add(i as u32) as f32) * 0.7;
             let pos = glam::Vec3::new(
-                victim_pos.x + ang.cos() * 5.0,
+                victim_pos.x + ang.p_cos() * 5.0,
                 victim_pos.y,
-                victim_pos.z + ang.sin() * 5.0,
+                victim_pos.z + ang.p_sin() * 5.0,
             );
             // Ensure template exists.
             if !self.templates.contains_key(&req.object_name) {

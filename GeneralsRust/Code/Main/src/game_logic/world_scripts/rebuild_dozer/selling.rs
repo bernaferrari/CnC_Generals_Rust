@@ -1,4 +1,5 @@
 //! Structure selling lifecycle, container selling ejection, refunds, and snapshot list.
+use generals_game_domain::math::PortableMath as _;
 use super::*;
 
 impl GameLogic {
@@ -61,7 +62,7 @@ impl GameLogic {
             // Eject residual.
             if let Some(unit) = self.objects.get_mut(&uid) {
                 let angle = (uid.0 as f32 + i as f32 * 1.11) * 0.7;
-                let offset = glam::Vec3::new(angle.cos(), 0.0, angle.sin()) * 10.0;
+                let offset = glam::Vec3::new(angle.p_cos(), 0.0, angle.p_sin()) * 10.0;
                 unit.stop_moving(&mut crate::game_logic::ObjectAudio::queue(
                     &mut self.queued_audio_events,
                 ));
@@ -151,7 +152,7 @@ impl GameLogic {
 
                         if let Some(unit) = self.objects.get_mut(&uid) {
                             let angle = (uid.0 as f32 + i as f32 * 1.11) * 0.7;
-                            let offset = glam::Vec3::new(angle.cos(), 0.0, angle.sin()) * 10.0;
+                            let offset = glam::Vec3::new(angle.p_cos(), 0.0, angle.p_sin()) * 10.0;
                             unit.stop_moving(&mut crate::game_logic::ObjectAudio::queue(
                                 &mut self.queued_audio_events,
                             ));

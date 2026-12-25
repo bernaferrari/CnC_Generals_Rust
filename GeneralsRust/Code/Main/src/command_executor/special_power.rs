@@ -1287,7 +1287,7 @@ impl<'a> CommandExecutor<'a> {
         let Some(unit) = self.game_logic.host_object(unit_id) else {
             return Ok(false);
         };
-        if !unit.is_alive() || !is_tank_hunter_template(&unit.template_name) {
+        if !unit.is_alive() || !unit.plays(crate::game_logic::Role::TankHunter) {
             return Ok(false);
         }
         let Some(target) = self.game_logic.host_object(target_id) else {

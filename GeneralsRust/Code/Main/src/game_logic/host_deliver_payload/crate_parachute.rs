@@ -1,5 +1,6 @@
 //! Residual `AmericaCrateParachute` bone attach presentation and fall physics.
 
+use generals_game_domain::math::PortableMath as _;
 use super::*;
 
 /// Host residual spawn height for cargo crate (plane PreferredHeight + DropOffset Y).
@@ -66,11 +67,11 @@ pub fn crate_parachute_presentation_position(
     let px = crate_attach.0 - crate_sway.0;
     let py = crate_attach.1 - crate_sway.1;
     let pz = crate_attach.2 - crate_sway.2;
-    let (sr, cr) = roll.sin_cos();
+    let (sr, cr) = roll.p_sin_cos();
     let y1 = py * cr - pz * sr;
     let z1 = py * sr + pz * cr;
     let x1 = px;
-    let (sp, cp) = pitch.sin_cos();
+    let (sp, cp) = pitch.p_sin_cos();
     let x2 = x1 * cp + y1 * sp;
     let y2 = -x1 * sp + y1 * cp;
     let z2 = z1;

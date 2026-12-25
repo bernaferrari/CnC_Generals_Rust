@@ -1,4 +1,5 @@
 //! Cleanup Area hazard-clearing orders and CleanupStreamProjectile flight.
+use generals_game_domain::math::PortableMath as _;
 use super::*;
 
 impl GameLogic {
@@ -23,7 +24,7 @@ impl GameLogic {
         };
         if !caster.is_alive()
             || caster.is_disabled()
-            || !is_cleanup_area_caster(&caster.template_name)
+            || !caster.plays(crate::game_logic::Role::CleanupCaster)
         {
             return false;
         }
@@ -465,7 +466,7 @@ impl GameLogic {
                 active.travelled += step;
                 let Some(o) = self.objects.get_mut(&id) else { continue };
                 o.set_orientation_with_partition_owner(
-                    vel.z.atan2(vel.x),
+                    vel.z.p_atan2(vel.x),
                     &mut self.partition_manager,
                 );
             }

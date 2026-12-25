@@ -3,6 +3,7 @@
 //! `PartitionData::updateCellsTouched` (`PartitionManager.cpp:1997`) puts an object
 //! into every overlapping partition cell, not just the cell that contains its center.
 
+use generals_game_domain::math::PortableMath as _;
 use super::collision_geometry::{GeometryInfo, GeometryType};
 use super::partition_manager::{CellCoord, PARTITION_CELL_SIZE};
 
@@ -111,8 +112,8 @@ pub fn do_rect_fill(
     halfsize_y: f32,
     angle: f32,
 ) -> Vec<CellCoord> {
-    let c = angle.cos();
-    let s = angle.sin();
+    let c = angle.p_cos();
+    let s = angle.p_sin();
     let step_size = PARTITION_CELL_SIZE * 0.5;
     let ydx = s * step_size;
     let ydy = -c * step_size;

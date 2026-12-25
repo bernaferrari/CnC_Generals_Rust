@@ -1,3 +1,4 @@
+use generals_game_domain::math::PortableMath as _;
 fn project_model_data(data: &dyn ModuleData) -> &W3DModelDrawModuleData {
     let any = data as &dyn Any;
     macro_rules! project {
@@ -691,7 +692,7 @@ impl W3DModelDraw {
 
     fn matrix_z_rotation(matrix: &Matrix3D) -> Real {
         let cols = matrix.to_cols_array();
-        cols[1].atan2(cols[0])
+        cols[1].p_atan2(cols[0])
     }
 
     /// C++ `Get_Bone_Index` / `Get_Bone_Transform` then `preMul(inverse)`

@@ -3,6 +3,7 @@
 //! SimpleObjects are basic game entities with minimal behavior, such as
 //! props, decorations, resource nodes, crates, barriers, and other static elements.
 
+use generals_game_domain::math::PortableMath as _;
 use crate::common::ObjectID;
 use crate::common::*;
 use crate::damage::{DamageInfo, DamageType};
@@ -500,7 +501,7 @@ impl SimpleObject {
             light_data.flicker_phase += delta_time * light_data.flicker_rate;
 
             // Calculate flicker factor (sine wave +/- 20%)
-            let flicker = (light_data.flicker_phase).sin() * 0.2;
+            let flicker = (light_data.flicker_phase).p_sin() * 0.2;
 
             // Apply to base intensity
             light_data.intensity = light_data.base_intensity * (1.0 + flicker);

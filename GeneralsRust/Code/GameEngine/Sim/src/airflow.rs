@@ -1,5 +1,6 @@
 //! Local air transport from a single aircraft. All coordinates are Y-up.
 //! Derived from the current pose so a restored world needs no extra clock.
+use generals_game_domain::math::PortableMath as _;
 use glam::{Vec2, Vec3, Vec3Swizzles};
 
 /// World-space obstruction projected from the live collision hull.
@@ -62,7 +63,7 @@ impl WingWake {
     /// A conservative square for indexing the trailing footprint.
     pub fn bounds(self) -> (Vec2, f32) {
         let half = self.length * 0.5;
-        (self.origin.xz() - self.direction * half, half.hypot(self.width))
+        (self.origin.xz() - self.direction * half, half.p_hypot(self.width))
     }
 
     /// Smooth trailing footprint. A pass briefly draws smoke along with it,

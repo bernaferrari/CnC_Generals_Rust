@@ -4,7 +4,7 @@ version = "0.1.0"
 edition.workspace = true
 rust-version.workspace = true
 
-description = "Versioned binary save archive envelope (zstd + bincode 2) for GeneralsRust"
+description = "Versioned binary save archive envelope (zstd + named MessagePack fields) for GeneralsRust"
 publish = false
 
 [lints]
@@ -12,5 +12,6 @@ workspace = true
 
 [dependencies]
 bincode = { workspace = true, features = ["serde"] }
+rmp-serde = { workspace = true }
 serde = { workspace = true }
 zstd = { workspace = true }

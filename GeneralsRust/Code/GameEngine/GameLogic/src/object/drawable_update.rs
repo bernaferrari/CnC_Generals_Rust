@@ -3,6 +3,7 @@
 //! This is the GameLogic-side update loop corresponding to the C++ drawable
 //! update path; it deliberately keeps frame ordering and fail-open behavior.
 
+use generals_game_domain::math::PortableMath as _;
 use super::*;
 
 impl Drawable {
@@ -524,7 +525,7 @@ impl Drawable {
         let stealth_blend = (1.0 - self.effective_stealth_opacity).clamp(0.0, 1.0);
         if stealth_blend > 0.0 && !self.hidden_by_stealth {
             // Add subtle animation to distortion
-            self.distortion_amount += (delta_time * 2.0).sin() * 0.01;
+            self.distortion_amount += (delta_time * 2.0).p_sin() * 0.01;
         }
 
         Ok(())

@@ -13,6 +13,7 @@
 //! Colin Day, February 2002
 //! Rust conversion: 2025
 
+use generals_game_domain::math::PortableMath as _;
 use crate::common::ascii_string::AsciiString;
 use crate::common::global_data;
 use crate::common::system::kind_of::KindOfMask;
@@ -40,8 +41,8 @@ pub fn visit_footprint_samples<E>(
     {
         return Ok(());
     }
-    let cos = angle.cos();
-    let sin = angle.sin();
+    let cos = angle.p_cos();
+    let sin = angle.p_sin();
     let mut y = -height;
     loop {
         let mut x = -width;

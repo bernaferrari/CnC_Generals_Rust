@@ -303,7 +303,7 @@ impl GameLogic {
                 let is_spawns = obj.is_spawns_are_the_weapons();
                 let under_construction =
                     obj.status.under_construction || obj.construction_percent + 0.001 < 1.0;
-                let emp_hardened = is_emp_hardened_name(&obj.template_name);
+                let emp_hardened = obj.plays(crate::game_logic::Role::EmpHardened);
                 Some((
                     *id,
                     is_vehicle,
@@ -652,7 +652,7 @@ impl GameLogic {
         // after the existing registered-center order above.
         for (&cid, obj) in self.objects.registered() {
             if obj.turret_ai.turret_mood_target
-                && (is_strategy_center_template(&obj.template_name)
+                && (obj.plays(crate::game_logic::Role::StrategyCenter)
                     || obj.is_kind_of(KindOf::FSStrategyCenter))
                 && self.battle_plans.door_state_for_center(cid).is_none()
                 && self
@@ -670,7 +670,7 @@ impl GameLogic {
                 continue;
             };
             if !obj.is_alive()
-                || !(is_strategy_center_template(&obj.template_name)
+                || !(obj.plays(crate::game_logic::Role::StrategyCenter)
                     || obj.is_kind_of(KindOf::FSStrategyCenter))
             {
                 continue;

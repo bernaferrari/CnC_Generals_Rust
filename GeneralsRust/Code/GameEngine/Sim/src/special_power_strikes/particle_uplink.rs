@@ -1,4 +1,5 @@
 //! Particle Uplink status, intensity, beam, remnant, and client residual helpers.
+use generals_game_domain::math::PortableMath as _;
 use super::types::*;
 use crate::damage::{CombatDamage, DeathOutcome};
 // --- Particle Uplink continuous beam residual (ParticleUplinkCannonUpdate) ---
@@ -648,7 +649,7 @@ pub fn particle_swath_position(
     let radians = (factor * std::f32::consts::TAU) - std::f32::consts::PI;
     let cx_distance = factor * swath_distance - swath_distance * 0.5;
     // C++ calls double sin, then assigns its result to Real before scaling.
-    let height = (radians as f64).sin() as f32;
+    let height = (radians as f64).p_sin() as f32;
     let cx_height = height * swath_amplitude;
     let dx = initial_target.x - building.x;
     let dz = initial_target.z - building.z;
@@ -672,12 +673,12 @@ pub fn particle_swath_position(
         cartesian.y *= inverse;
     }
     let dot = (axis.x * cartesian.x + axis.y * cartesian.y).clamp(-0.99999, 0.99999);
-    let mut angle = dot.acos();
+    let mut angle = dot.p_acos();
     if axis.y >= 0.0 {
         angle = -angle;
     }
-    let c = (-angle).cos();
-    let sine = (-angle).sin();
+    let c = (-angle).p_cos();
+    let sine = (-angle).p_sin();
     // Matrix3D::Scale multiplies all four basis entries before Rotate_Z.
     let row00 = 1.0 * target_distance;
     let row01 = 0.0 * target_distance;
@@ -944,9 +945,9 @@ pub fn particle_outer_node_bone_position(building_origin: Vec3, index: u32) -> V
     let i = (index % PARTICLE_OUTER_EFFECT_NUM_BONES) as f32;
     let angle = (i / n) * std::f32::consts::TAU;
     Vec3::new(
-        building_origin.x + angle.cos() * PARTICLE_OUTER_NODE_RING_RADIUS,
+        building_origin.x + angle.p_cos() * PARTICLE_OUTER_NODE_RING_RADIUS,
         building_origin.y + PARTICLE_OUTER_NODE_RING_HEIGHT,
-        building_origin.z + angle.sin() * PARTICLE_OUTER_NODE_RING_RADIUS,
+        building_origin.z + angle.p_sin() * PARTICLE_OUTER_NODE_RING_RADIUS,
     )
 }
 

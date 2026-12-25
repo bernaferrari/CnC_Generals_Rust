@@ -1,3 +1,4 @@
+use generals_game_domain::math::PortableMath as _;
 use super::*;
 
 pub(crate) fn actual_speed_is_zero(o: &Object) -> bool {
@@ -58,7 +59,7 @@ pub fn bounce_mulaw(x: f32, max_x: f32, mu: f32) -> f32 {
     let max_x = max_x.max(1e-6);
     let ax = (x.abs() / max_x).min(1.0);
     let s = if x >= 0.0 { 1.0 } else { -1.0 };
-    s * (1.0 + mu * ax).ln() / (1.0 + mu).ln()
+    s * (1.0 + mu * ax).p_ln() / (1.0 + mu).p_ln()
 }
 
 /// C++ NormalizeToRange residual.

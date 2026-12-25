@@ -15,6 +15,7 @@
 //! existing Main API and persistence call sites. Their authoritative owner is
 //! this simulation crate; no implementation in this module depends on Main.
 
+use generals_game_domain::math::PortableMath as _;
 use serde::{Deserialize, Serialize};
 
 /// Logic FPS residual.
@@ -401,7 +402,7 @@ impl HostSlowDeathData {
             // Deterministic angle residual (object id supplied by caller via apply_fling).
             s.fling_vx = ini.fling_force * 0.15;
             s.fling_vy =
-                ini.fling_force * 0.08 * (ini.fling_pitch_deg.to_radians().sin().max(0.15));
+                ini.fling_force * 0.08 * (ini.fling_pitch_deg.to_radians().p_sin().max(0.15));
         }
         // C++ SlowDeathBehavior.cpp:308 doPhaseStuff(SDPHASE_INITIAL).
         s.queue_phase_fx_initial();
@@ -434,8 +435,8 @@ impl HostSlowDeathData {
         }
         let mag = (self.fling_vx * self.fling_vx + self.fling_vz * self.fling_vz).sqrt();
         let mag = if mag > 0.0 { mag } else { self.fling_vx.abs() };
-        self.fling_vx = angle.cos() * mag;
-        self.fling_vz = angle.sin() * mag;
+        self.fling_vx = angle.p_cos() * mag;
+        self.fling_vz = angle.p_sin() * mag;
     }
 
     /// Midpoint frame (C++ `BEGIN_MIDPOINT_RATIO * m_destructionFrame` residual).

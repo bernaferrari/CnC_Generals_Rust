@@ -211,9 +211,7 @@ impl GameLogic {
                 // independent mood turret. They do not admit a body attack
                 // machine; an actual attack_state_enter clears this flag.
                 if u.turret_ai.turret_mood_target
-                    && (crate::game_logic::host_strategy_center::is_strategy_center_template(
-                        &u.template_name,
-                    ) || u.is_kind_of(KindOf::FSStrategyCenter))
+                    && (u.plays(crate::game_logic::Role::StrategyCenter) || u.is_kind_of(KindOf::FSStrategyCenter))
                 {
                     continue;
                 }

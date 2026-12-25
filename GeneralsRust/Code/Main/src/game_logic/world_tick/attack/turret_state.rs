@@ -1,5 +1,6 @@
 //! Host tick `impl GameLogic` — TurretAI state machine and aiming.
 #![allow(unused_imports, non_snake_case)]
+use generals_game_domain::math::PortableMath as _;
 use super::super::super::*;
 use super::{
     HostTurretExtra, HostTurretTargetKind, TURRET_REL_THRESH_RAD, host_template_is_bridge,
@@ -71,9 +72,7 @@ impl GameLogic {
                     // window expired; keep stored until next notifyFired
                 }
                 let strategy_center = sub == TurretSubState::Idle
-                    && crate::game_logic::host_strategy_center::is_strategy_center_template(
-                        &owner.template_name,
-                    );
+                    && owner.plays(crate::game_logic::Role::StrategyCenter);
                 let idle_scan_authored = sub == TurretSubState::Idle
                     && !strategy_center
                     && (owner.turret_runtime.min_idle_scan_angle != 0.0
@@ -308,9 +307,7 @@ impl GameLogic {
                         // bookkeeping is set.
                         let strategy_mood = self.objects.get(&unit_id).is_some_and(|u| {
                             u.turret_ai.turret_mood_target
-                                && (crate::game_logic::host_strategy_center::is_strategy_center_template(
-                                    &u.template_name,
-                                ) || u.is_kind_of(KindOf::FSStrategyCenter))
+                                && (u.plays(crate::game_logic::Role::StrategyCenter) || u.is_kind_of(KindOf::FSStrategyCenter))
                         });
                         let fire = self.attack_fire_weapon_update_checked_with_effects(
                             unit_id,
@@ -774,7 +771,7 @@ impl GameLogic {
                     let mut v = victim_pos - unit_pos;
                     v.y -= geom_h * 0.5;
                     let len = v.length();
-                    let actual = if len > 0.0 { (v.y / len).asin() } else { 0.0 };
+                    let actual = if len > 0.0 { (v.y / len).p_asin() } else { 0.0 };
                     let mut desired = actual.max(min_pitch);
                     if ground_pitch > 0.0 && (!has_object || victim_immobile || victim_ground) {
                         let range = u

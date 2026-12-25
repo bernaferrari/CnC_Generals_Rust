@@ -1,4 +1,5 @@
 //! ScudStorm loft, anthrax-tier, and multi-missile residual helpers.
+use generals_game_domain::math::PortableMath as _;
 use super::types::*;
 /// Scud thrust wobble residual at frame index (sinusoidal host residual).
 ///
@@ -9,7 +10,7 @@ pub fn scud_missile_thrust_wobble(frame: u32) -> f32 {
     let mid = (SCUD_STORM_MISSILE_THRUST_MIN_WOBBLE + SCUD_STORM_MISSILE_THRUST_MAX_WOBBLE) * 0.5;
     let amp = (SCUD_STORM_MISSILE_THRUST_MAX_WOBBLE - SCUD_STORM_MISSILE_THRUST_MIN_WOBBLE) * 0.5;
     let phase = frame as f32 * SCUD_STORM_MISSILE_THRUST_WOBBLE_RATE;
-    mid + amp * phase.sin()
+    mid + amp * phase.p_sin()
 }
 
 // --- ScudStorm multi-missile residual (retail ScudStormWeapon / ScudStormDamageWeapon) ---

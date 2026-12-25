@@ -41,9 +41,7 @@ impl GameLogic {
             .registered()
             .filter_map(|(id, obj)| {
                 if !obj.is_alive()
-                    || !obj.get_template()
-                        .legacy_traits_for_name(&obj.template_name)
-                        .map_or_else(|| is_ambulance_healer(&obj.template_name), |traits| traits.ambulance_healer)
+                    || !obj.plays(crate::game_logic::Role::Ambulance)
                 {
                     return None;
                 }

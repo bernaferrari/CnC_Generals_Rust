@@ -949,9 +949,7 @@ impl Object {
 
     pub(in crate::game_logic) fn airfield_lift_target(&self) -> Option<glam::Vec3> {
         let helipad =
-            crate::game_logic::host_helicopter_slow_death::is_helicopter_slow_death_template(
-                &self.template_name,
-            );
+            self.plays(crate::game_logic::Role::HelicopterSlowDeath);
         if !helipad {
             // Retail AmericaAirfield ApproachHeight residual (jets only).
             use crate::game_logic::host_dock_contain_exit_heal_residual::PARKING_PLACE_AIRFIELD_APPROACH_HEIGHT;

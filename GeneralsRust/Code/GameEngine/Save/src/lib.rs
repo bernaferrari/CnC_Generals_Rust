@@ -68,14 +68,77 @@ pub mod codec {
     }
 }
 
+/// Self-describing payload codec: every struct field and enum variant is stored
+/// under its name (MessagePack maps). A field added later loads from an older
+/// save as its `#[serde(default)]` (or `None` for an `Option`), and a field
+/// removed later is skipped, so ordinary schema growth needs no migration.
+///
+/// `Option<Option<T>>` cannot be told apart in this format; wrap such a field
+/// with [`nested_option`].
+pub mod named {
+    use crate::{SaveError, SaveResult};
+    use serde::{Serialize, de::DeserializeOwned};
+
+    pub fn encode<T: Serialize + ?Sized>(value: &T) -> SaveResult<Vec<u8>> {
+        rmp_serde::to_vec_named(value).map_err(|e| SaveError::Serialization(e.to_string()))
+    }
+
+    /// Decode `T`, rejecting trailing bytes.
+    pub fn decode_exact<T: DeserializeOwned>(bytes: &[u8]) -> SaveResult<T> {
+        let mut rest = std::io::Cursor::new(bytes);
+        let value = T::deserialize(&mut rmp_serde::Deserializer::new(&mut rest))
+            .map_err(|e| SaveError::Serialization(e.to_string()))?;
+        if rest.position() != bytes.len() as u64 {
+            return Err(SaveError::Serialization(format!(
+                "trailing bytes in payload: consumed {} of {} bytes",
+                rest.position(),
+                bytes.len()
+            )));
+        }
+        Ok(value)
+    }
+}
+
+/// Keeps `Some(None)` distinct from `None` in the self-describing format, for
+/// `#[serde(default, with = "generals_save::nested_option")]`.
+pub mod nested_option {
+    use serde::{Deserialize, Deserializer, Serialize, Serializer};
+
+    pub fn serialize<T: Serialize, S: Serializer>(
+        value: &Option<Option<T>>,
+        out: S,
+    ) -> Result<S::Ok, S::Error> {
+        value.as_ref().map(|inner| (inner,)).serialize(out)
+    }
+
+    pub fn deserialize<'de, T: Deserialize<'de>, D: Deserializer<'de>>(
+        input: D,
+    ) -> Result<Option<Option<T>>, D::Error> {
+        Ok(Option::<(Option<T>,)>::deserialize(input)?.map(|(inner,)| inner))
+    }
+}
+
+/// Decode a payload written by any supported format version.
+fn decode_payload<T: DeserializeOwned>(version: u32, plain: &[u8]) -> SaveResult<T> {
+    if version < NAMED_FIELDS_VERSION {
+        codec::decode_exact(plain)
+    } else {
+        named::decode_exact(plain)
+    }
+}
+
 /// File-family magic. First 8 bytes of every archive; identifies the framing.
 pub const SAVE_MAGIC: &[u8; 8] = b"GZHRSAV\0";
 
 /// Single archive format & schema version written in the outer frame header.
-pub const FORMAT_VERSION: u32 = 8;
+pub const FORMAT_VERSION: u32 = 9;
 
-/// Oldest archive format version accepted by [`decode_versioned`].
-pub const MIN_SUPPORTED_FORMAT_VERSION: u32 = FORMAT_VERSION;
+/// First version whose payload stores fields by name. Older payloads are
+/// positional and load only while their struct layouts are unchanged.
+const NAMED_FIELDS_VERSION: u32 = 9;
+
+/// Oldest archive format version accepted by [`decode`] and [`decode_reader`].
+pub const MIN_SUPPORTED_FORMAT_VERSION: u32 = 8;
 
 /// Parsed outer header of a `GZHRSAV\0` archive.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -103,7 +166,7 @@ const MAX_METADATA_BYTES: usize = 64 * 1024;
 pub enum SaveError {
     /// Bytes are not a `SAVE_MAGIC` archive (too short, or wrong magic).
     InvalidFormat,
-    /// Outer header version disagrees with [`FORMAT_VERSION`].
+    /// Outer header version is outside the supported range.
     VersionMismatch { expected: u32, actual: u32 },
     /// The frame authenticated but is malformed: size overflow, size cap
     /// exceeded, or declared vs. actual decompressed length mismatch.
@@ -149,7 +212,7 @@ pub fn encode<T: Serialize + ?Sized>(value: &T) -> SaveResult<Vec<u8>> {
 }
 
 fn encode_frame<T: Serialize + ?Sized>(value: &T, metadata: Option<&[u8]>) -> SaveResult<Vec<u8>> {
-    let plain = codec::encode(value)?;
+    let plain = named::encode(value)?;
     check_payload_size(plain.len())?;
     let compressed = zstd::bulk::compress(&plain, ZSTD_LEVEL)
         .map_err(|e| SaveError::Compression(e.to_string()))?;
@@ -173,7 +236,7 @@ pub fn encode_with_metadata<T: Serialize, M: Serialize>(
     value: &T,
     metadata: &M,
 ) -> SaveResult<Vec<u8>> {
-    let metadata = codec::encode(metadata)?;
+    let metadata = named::encode(metadata)?;
     if metadata.len() > MAX_METADATA_BYTES {
         return Err(SaveError::Serialization(format!(
             "save metadata exceeds {MAX_METADATA_BYTES} bytes"
@@ -194,7 +257,7 @@ pub fn read_metadata<M: DeserializeOwned>(mut reader: impl Read) -> SaveResult<M
     reader
         .read_exact(&mut header)
         .map_err(|_| SaveError::InvalidFormat)?;
-    parse_header(&header)?;
+    let version = inspect_header(&header)?.format_version;
     let mut field = [0; 4];
     read(&mut reader, &mut field)?;
     if field != METADATA_FRAME_MAGIC {
@@ -215,23 +278,16 @@ pub fn read_metadata<M: DeserializeOwned>(mut reader: impl Read) -> SaveResult<M
             "missing compressed save payload".into(),
         ));
     }
-    codec::decode_exact_with_limit::<MAX_METADATA_BYTES, M>(&bytes)
+    if version < NAMED_FIELDS_VERSION {
+        codec::decode_exact_with_limit::<MAX_METADATA_BYTES, M>(&bytes)
+    } else {
+        named::decode_exact(&bytes)
+    }
 }
 
 /// Decompress and deserialize one archive payload from bytes.
 pub fn decode<T: DeserializeOwned>(data: &[u8]) -> SaveResult<T> {
-    codec::decode_exact(&decompress_payload(data)?)
-}
-
-/// Decompress and deserialize one archive payload using a version-aware
-/// migration callback across `MIN_SUPPORTED_FORMAT_VERSION..=FORMAT_VERSION`.
-pub fn decode_versioned<T, F>(data: &[u8], decode_payload: F) -> SaveResult<T>
-where
-    F: FnOnce(u32, &[u8]) -> SaveResult<T>,
-{
-    let header = inspect_header(data)?;
-    let plain = decompress_frame(&data[HEADER_BYTES..], header.plain_len)?;
-    decode_payload(header.format_version, &plain)
+    decode_payload(inspect_header(data)?.format_version, &decompress_payload(data)?)
 }
 
 /// Validate and return the outer header of a `GZHRSAV\0` archive without
@@ -263,7 +319,8 @@ pub fn inspect_header(data: &[u8]) -> SaveResult<ArchiveHeader> {
 
 /// Read, decompress, and deserialize one archive payload from a reader.
 pub fn decode_reader<T: DeserializeOwned>(reader: impl Read) -> SaveResult<T> {
-    codec::decode_exact(&read_payload(reader)?)
+    let (version, plain) = read_payload(reader)?;
+    decode_payload(version, &plain)
 }
 
 /// Authenticate the frame and return the decompressed payload bytes.
@@ -274,7 +331,7 @@ pub fn decompress_payload(data: &[u8]) -> SaveResult<Vec<u8>> {
 
 /// Read and decompress an archive. Checks the header before buffering input
 /// and bounds the compressed bytes by what the encoder can write for that size.
-pub fn read_payload(mut reader: impl Read) -> SaveResult<Vec<u8>> {
+fn read_payload(mut reader: impl Read) -> SaveResult<(u32, Vec<u8>)> {
     let mut header = [0; HEADER_BYTES];
     reader.read_exact(&mut header).map_err(|error| {
         if error.kind() == io::ErrorKind::UnexpectedEof {
@@ -283,14 +340,14 @@ pub fn read_payload(mut reader: impl Read) -> SaveResult<Vec<u8>> {
             SaveError::Io(error)
         }
     })?;
-    let plain_len = parse_header(&header)?;
+    let ArchiveHeader { format_version, plain_len } = inspect_header(&header)?;
     let limit = compressed_size_limit(plain_len);
     let mut compressed = Vec::new();
     reader
         .take(limit as u64 + 1)
         .read_to_end(&mut compressed)
         .map_err(SaveError::Io)?;
-    decompress_frame(&compressed, plain_len)
+    Ok((format_version, decompress_frame(&compressed, plain_len)?))
 }
 
 fn compressed_size_limit(plain_len: usize) -> usize {
@@ -379,7 +436,7 @@ mod tests {
 
     #[test]
     fn rejects_unsupported_format_version_before_decompressing() {
-        for bad_version in [0_u32, FORMAT_VERSION - 1, FORMAT_VERSION + 1, u32::MAX] {
+        for bad_version in [0_u32, MIN_SUPPORTED_FORMAT_VERSION - 1, FORMAT_VERSION + 1, u32::MAX] {
             let framed = frame_compressed_with_version(bad_version, 4, b"junk");
             assert!(matches!(
                 decode::<Fixture>(&framed),
@@ -510,24 +567,43 @@ mod tests {
     }
 
     #[test]
-    fn inspect_header_and_decode_versioned_expose_format_version() {
-        let value = fixture();
-        let bytes = encode(&value).unwrap();
-        let header = inspect_header(&bytes).unwrap();
-        assert_eq!(header.format_version, FORMAT_VERSION);
-        assert!(header.plain_len > 0);
+    fn positional_archives_from_version_8_still_load() {
+        let plain = codec::encode(&fixture()).unwrap();
+        let old = frame_compressed_with_version(
+            8,
+            plain.len(),
+            &zstd::bulk::compress(&plain, ZSTD_LEVEL).unwrap(),
+        );
+        assert_eq!(decode::<Fixture>(&old).unwrap(), fixture());
+        assert_eq!(decode_reader::<Fixture>(old.as_slice()).unwrap(), fixture());
+    }
 
-        let decoded = decode_versioned(&bytes, |ver, plain| {
-            assert_eq!(ver, FORMAT_VERSION);
-            codec::decode_exact::<Fixture>(plain)
-        })
-        .unwrap();
-        assert_eq!(decoded, value);
+    #[test]
+    fn older_saves_survive_added_removed_and_reordered_fields() {
+        #[derive(Debug, PartialEq, Serialize, Deserialize)]
+        struct Grown {
+            #[serde(default)]
+            morale: u32,
+            maybe: Option<(i64, f64)>,
+            crew: Option<String>,
+            name: String,
+        }
+        assert_eq!(
+            decode::<Grown>(&encode(&fixture()).unwrap()).unwrap(),
+            Grown { morale: 0, maybe: Some((-7, 0.5)), crew: None, name: "dune".into() }
+        );
+    }
 
-        // Foreign / retail legacy bytes fail cleanly as InvalidFormat.
-        assert!(matches!(
-            inspect_header(b"\x0fCHUNK_GameState..."),
-            Err(SaveError::InvalidFormat)
-        ));
+    #[test]
+    fn nested_options_keep_all_three_states() {
+        #[derive(Debug, PartialEq, Serialize, Deserialize)]
+        struct Owner {
+            #[serde(default, with = "crate::nested_option")]
+            id: Option<Option<u32>>,
+        }
+        for id in [None, Some(None), Some(Some(4))] {
+            let bytes = encode(&Owner { id }).unwrap();
+            assert_eq!(decode::<Owner>(&bytes).unwrap(), Owner { id });
+        }
     }
 }

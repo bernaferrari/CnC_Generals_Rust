@@ -5,6 +5,7 @@
 //!
 //! C++ parity note: rope segment state is runtime-only and is rebuilt after load.
 
+use generals_game_domain::math::PortableMath as _;
 use super::draw_module::*;
 use crate::common::*;
 use game_engine::common::system::{SceneLineDesc, SceneLineId, SceneSubmission};
@@ -100,8 +101,8 @@ impl W3DRopeDraw {
             let seg = RopeSegment {
                 start: Coord3D::new(0.0, 0.0, z),
                 end: Coord3D::new(0.0, 0.0, z + each_len),
-                wobble_axis_x: axis.cos(),
-                wobble_axis_y: axis.sin(),
+                wobble_axis_x: axis.p_cos(),
+                wobble_axis_y: axis.p_sin(),
             };
             self.segments.push(seg);
             z += each_len;
@@ -155,7 +156,7 @@ fn draw_rope_with_scene_submission(
 
     if !draw.segments.is_empty() {
         let (_, _, translation) = transform_mtx.to_scale_rotation_translation();
-        let deflection = draw.cur_wobble_phase.sin() * draw.wobble_amp;
+        let deflection = draw.cur_wobble_phase.p_sin() * draw.wobble_amp;
         let mut start = Coord3D::new(
             translation.x,
             translation.y,

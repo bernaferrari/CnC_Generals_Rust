@@ -1,3 +1,4 @@
+use generals_game_domain::math::PortableMath as _;
 use super::*;
 use game_engine::common::ini::ini_locomotor::LocomotorStore;
 use generals_sim::aircraft_producer::AircraftProducerLocation;
@@ -135,7 +136,7 @@ impl Object {
         &mut self,
         _audio: &mut crate::game_logic::ObjectAudio<'_>,
     ) -> SlowDeathStart {
-        if !crate::game_logic::host_jet_slow_death::is_jet_slow_death_template(&self.template_name)
+        if !self.plays(crate::game_logic::Role::JetSlowDeath)
         {
             return SlowDeathStart::default();
         }
@@ -202,9 +203,7 @@ impl Object {
         &mut self,
         _audio: &mut crate::game_logic::ObjectAudio<'_>,
     ) -> SlowDeathStart {
-        if !crate::game_logic::host_helicopter_slow_death::is_helicopter_slow_death_template(
-            &self.template_name,
-        ) {
+        if !self.plays(crate::game_logic::Role::HelicopterSlowDeath) {
             return SlowDeathStart::default();
         }
         let fx = crate::game_logic::host_helicopter_slow_death::heli_slow_death_fx_for_template(
@@ -383,9 +382,7 @@ impl Object {
 
     pub fn is_runway_jet(&self) -> bool {
         (self.is_kind_of(KindOf::Aircraft) || self.object_type == ObjectType::Aircraft)
-            && !crate::game_logic::host_helicopter_slow_death::is_helicopter_slow_death_template(
-                &self.template_name,
-            )
+            && !self.plays(crate::game_logic::Role::HelicopterSlowDeath)
     }
 
     /// C++ `JetAIUpdateModuleData::m_returnToBaseIdleTime` (duration frames).
@@ -1054,8 +1051,8 @@ impl Object {
         let dist = final_dist + (initial_dist - final_dist) * frac;
         let angle = angle_spin * frac;
         let mut pos = owner;
-        pos.x += angle.cos() * dist;
-        pos.z += angle.sin() * dist;
+        pos.x += angle.p_cos() * dist;
+        pos.z += angle.p_sin() * dist;
         self.jet_ai.lockon_pos = Some([pos.x, pos.y, pos.z]);
 
         let elapsed_prev = elapsed.wrapping_sub(1);

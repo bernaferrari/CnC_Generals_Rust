@@ -1,3 +1,4 @@
+use generals_game_domain::math::PortableMath as _;
 use super::*;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -300,8 +301,8 @@ pub fn relative_angle_2d(
     if dx * dx + dz * dz < 1e-8 {
         return 0.0;
     }
-    // Match Object movement orientation: (-dz).atan2(dx).
-    let desired = (-dz).atan2(dx);
+    // Match Object movement orientation: (-dz).p_atan2(dx).
+    let desired = (-dz).p_atan2(dx);
     shortest_angle_delta(source_orientation, desired)
 }
 

@@ -1,5 +1,6 @@
 //! DeliverPayloadAIUpdate delivery → dive callbacks → parent movement.
 //! Sim owns flight state. The receiving world dispatches effects and installs movement.
+use generals_game_domain::math::PortableMath as _;
 use super::*;
 use crate::game_logic::special_power_strikes::HostSpecialPowerStrikeRegistryMainExt;
 
@@ -255,7 +256,7 @@ impl GameLogic {
             object.movement.velocity = velocity;
             if velocity.length_squared() > 1e-6 {
                 object.set_orientation_with_partition_owner(
-                    velocity.z.atan2(velocity.x),
+                    velocity.z.p_atan2(velocity.x),
                     &mut self.partition_manager,
                 );
             }

@@ -136,7 +136,7 @@ impl GameLogic {
                         anthrax_tier_from_flags(
                             has_gamma,
                             has_beta,
-                            is_chem_general_template(&a.template_name),
+                            a.plays(crate::game_logic::Role::ToxinGeneral),
                         )
                     })
                 })

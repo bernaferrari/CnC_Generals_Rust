@@ -1,4 +1,5 @@
 //! Dozer/worker dock geometry, clearance, construction resume, supply exit, and bored repair/mine clear.
+use generals_game_domain::math::PortableMath as _;
 use super::*;
 
 /// A builder may turn at the dock. Reserve the entire turning circle even
@@ -21,7 +22,7 @@ fn vehicle_overlaps_wall(
     if wall.geom_type != crate::game_logic::HostGeometryType::Box {
         return true;
     }
-    let (s, c) = yaw.sin_cos();
+    let (s, c) = yaw.p_sin_cos();
     let dx = ((delta.x * c - delta.z * s).abs() - wall.major_radius).max(0.);
     let dz = ((delta.x * s + delta.z * c).abs() - wall.minor_radius).max(0.);
     dx * dx + dz * dz < clearance * clearance
@@ -57,7 +58,7 @@ fn scaffold_vehicle_dock(
         find_position_around_dozer,
     };
     use glam::Vec2;
-    let (s, c) = yaw.sin_cos();
+    let (s, c) = yaw.p_sin_cos();
     let forward = Vec2::new(c, -s);
     let side = Vec2::new(s, c);
     let local = |point: Vec3| {

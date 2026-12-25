@@ -1,5 +1,6 @@
 //! Authored waypoint roster, links and traversal for the receiving simulation.
 
+use generals_game_domain::math::PortableMath as _;
 use glam::Vec3;
 use std::collections::{HashMap, HashSet};
 
@@ -497,7 +498,7 @@ impl<Name: AsRef<str>> WaypointGraph<Name> {
             return WaveGuide1Bind::InvalidPath;
         };
         let angle = (next.get_location().y - waypoint.get_location().y)
-            .atan2(next.get_location().x - waypoint.get_location().x);
+            .p_atan2(next.get_location().x - waypoint.get_location().x);
         WaveGuide1Bind::Follow {
             first: *waypoint.get_location(),
             last,

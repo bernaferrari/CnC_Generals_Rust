@@ -10,12 +10,13 @@
 // Fast trig functions using lookup tables
 ///////////////////////////////////////////////////////////////////////////////
 
+use generals_game_domain::math::PortableMath as _;
 use std::f32::consts::{PI, TAU};
 use std::sync::LazyLock;
 
 /// C++ `Sin` under `DEFAULT_TRIG`: `sinf`.
 pub fn fast_sin(angle: f32) -> f32 {
-    angle.sin()
+    angle.p_sin()
 }
 
 /// Normalize angle to [0, 2π)

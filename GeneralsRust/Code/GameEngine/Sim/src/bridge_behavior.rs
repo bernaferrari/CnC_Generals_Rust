@@ -1,5 +1,6 @@
 //! Live bridge scaffold motion, tower links, damage state and timed effects.
 
+use generals_game_domain::math::PortableMath as _;
 mod snapshot;
 pub use snapshot::{BridgeRegistrySnapshot, BridgeScaffoldAnimSnapshot, BridgeSpanEntrySnapshot, BridgeSpanSnapshot, BridgeTowerLinkSnapshot};
 
@@ -535,7 +536,7 @@ impl HostBridgeBehaviorRegistry {
         let num_iterations = ((num_objects as f32) / 2.0).ceil() as usize;
         left_vector = left_vector.normalize();
         let right_vector = -left_vector;
-        let left_angle = (right_start.z - left_start.z).atan2(right_start.x - left_start.x);
+        let left_angle = (right_start.z - left_start.z).p_atan2(right_start.x - left_start.x);
         let right_angle = left_angle + std::f32::consts::TAU;
         let mut tiles = Vec::with_capacity(num_objects * 2);
         let mut created = 0usize;

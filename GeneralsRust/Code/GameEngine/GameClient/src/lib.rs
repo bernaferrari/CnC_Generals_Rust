@@ -176,8 +176,6 @@ pub mod hlod_live_child_capture;
 pub mod render_bridge;
 
 // Revolutionary W3D Engine
-#[cfg(feature = "w3d_support")]
-pub mod w3d;
 
 // Consumers can import individual modules directly; we intentionally avoid
 // glob re-exports to keep the public API explicit and reduce name clashes.

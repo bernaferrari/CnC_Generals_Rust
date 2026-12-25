@@ -1,4 +1,5 @@
 //! Shared group/formation paths, pending move retries, pathfind queue draining, and waited-path callbacks.
+use generals_game_domain::math::PortableMath as _;
 use super::*;
 
 impl GameLogic {
@@ -98,7 +99,7 @@ impl GameLogic {
                         return None;
                     }
                     let p = o.get_position();
-                    let d = (p.x - cx).hypot(p.z - cz);
+                    let d = (p.x - cx).p_hypot(p.z - cz);
                     Some((*id, p, d))
                 })
             })

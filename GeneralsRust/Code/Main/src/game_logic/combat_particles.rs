@@ -7,6 +7,7 @@
 //! Legacy method syntax is supplied by `CombatParticleRegistryMainExt` on
 //! `CombatParticleHost`, following the special-power-strike migration shape.
 
+use generals_game_domain::math::PortableMath as _;
 use super::ObjectId;
 pub use generals_game_domain::CombatParticleKind;
 pub use generals_sim::combat_particles::{
@@ -1006,7 +1007,7 @@ fn particle_sys_bone_pose_from_receiver(
     };
     let translation = transform.w_axis.truncate();
     let cols = transform.to_cols_array();
-    let z_rotation = cols[1].atan2(cols[0]);
+    let z_rotation = cols[1].p_atan2(cols[0]);
     Ok(Some((
         Vec3::new(translation.x, translation.z, translation.y),
         z_rotation,

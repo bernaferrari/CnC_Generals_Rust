@@ -258,7 +258,7 @@ impl GameLogic {
     /// Leftover `turret.rs` friend_check_for_idle_mood_target: PreferMostDamage FromAi.
     pub(super) fn turret_check_for_idle_mood_target(&mut self, unit_id: ObjectId, current_time: f32) {
         let strategy_center = self.objects.get(&unit_id).is_some_and(|u| {
-            crate::game_logic::host_strategy_center::is_strategy_center_template(&u.template_name)
+            u.plays(crate::game_logic::Role::StrategyCenter)
                 || u.is_kind_of(KindOf::FSStrategyCenter)
         });
         if strategy_center {

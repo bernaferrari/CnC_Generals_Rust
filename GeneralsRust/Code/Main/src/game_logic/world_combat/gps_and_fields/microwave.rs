@@ -36,13 +36,7 @@ impl GameLogic {
             .registered()
             .filter_map(|(id, obj)| {
                 if !obj.is_alive()
-                    || !obj
-                        .get_template()
-                        .legacy_traits_for_name(&obj.template_name)
-                        .map_or_else(
-                            || is_microwave_tank(&obj.template_name),
-                            |traits| traits.microwave_tank,
-                        )
+                    || !obj.plays(crate::game_logic::Role::MicrowaveTank)
                 {
                     return None;
                 }
@@ -294,13 +288,7 @@ impl GameLogic {
             .registered()
             .filter_map(|(id, obj)| {
                 if !obj.is_alive()
-                    || !obj
-                        .get_template()
-                        .legacy_traits_for_name(&obj.template_name)
-                        .map_or_else(
-                            || is_microwave_tank(&obj.template_name),
-                            |traits| traits.microwave_tank,
-                        )
+                    || !obj.plays(crate::game_logic::Role::MicrowaveTank)
                 {
                     return None;
                 }

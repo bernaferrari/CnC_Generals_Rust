@@ -2,6 +2,7 @@
 //!
 //! Real maps supply their admitted origin, dimensions and cell size.
 //! Forty-unit wrappers serve the existing standalone component fixtures.
+use generals_game_domain::math::PortableMath as _;
 use game_engine::base_type::{real_to_int_ceil, real_to_int_floor};
 
 use super::partition_manager::PARTITION_CELL_SIZE_RESIDUAL;
@@ -227,8 +228,8 @@ fn stamp_footprint(
             }
         }
     } else if fp.is_box {
-        let c = fp.angle.cos();
-        let s = fp.angle.sin();
+        let c = fp.angle.p_cos();
+        let s = fp.angle.p_sin();
         let step_size = cell_size * 0.5;
         let ydx = s * step_size;
         let ydy = -c * step_size;

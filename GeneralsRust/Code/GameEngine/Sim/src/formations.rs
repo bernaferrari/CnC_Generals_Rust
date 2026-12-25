@@ -5,6 +5,7 @@
 //!
 //! Author: Converted from C++ original by Michael S. Booth
 
+use generals_game_domain::math::PortableMath as _;
 use glam::{Vec2 as Coord2D, Vec3 as Coord3D};
 
 type Real = f32;
@@ -141,7 +142,7 @@ fn calculate_wedge_offset(
     let distance = config.base_distance + (row as Real * config.row_spacing);
 
     // Apply rotation matrix for leader's facing direction
-    Coord2D::new(angle.cos() * distance, angle.sin() * distance)
+    Coord2D::new(angle.p_cos() * distance, angle.p_sin() * distance)
 }
 
 /// Calculate column formation offset
@@ -172,8 +173,8 @@ fn calculate_column_offset(
     let lateral_offset = (column_delta as Real) * config.base_distance;
 
     // Rotate local offsets by `-leader_facing` (clockwise-positive facing).
-    let cos_facing = leader_facing.cos();
-    let sin_facing = leader_facing.sin();
+    let cos_facing = leader_facing.p_cos();
+    let sin_facing = leader_facing.p_sin();
 
     Coord2D::new(
         forward_offset * cos_facing + lateral_offset * sin_facing,
@@ -210,7 +211,7 @@ fn calculate_cluster_offset(
     let angle = (position_in_ring as Real / units_in_ring as Real) * 2.0 * PI;
     let distance = ring as Real * config.base_distance;
 
-    Coord2D::new(angle.cos() * distance, angle.sin() * distance)
+    Coord2D::new(angle.p_cos() * distance, angle.p_sin() * distance)
 }
 
 /// Helper function to calculate how many units fit in a ring

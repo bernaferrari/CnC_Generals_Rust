@@ -1,5 +1,6 @@
 //! Original PartitionManager.cpp:3855-3934 ring order, with candidate
 //! admission borrowed from the receiving terrain/pathfinder/partition owner.
+use generals_game_domain::math::PortableMath as _;
 use glam::Vec3;
 
 pub fn find_position_around_candidates<T>(
@@ -23,8 +24,8 @@ pub fn find_position_around_candidates<T>(
             let offset = spacing * sample as f32;
             let angle = start_angle + offset;
             let position = Vec3::new(
-                center.x + dist * angle.cos(),
-                center.y + dist * angle.sin(),
+                center.x + dist * angle.p_cos(),
+                center.y + dist * angle.p_sin(),
                 center.z,
             );
             if let Some(position) = admit(position, angle) {
@@ -33,8 +34,8 @@ pub fn find_position_around_candidates<T>(
             if sample != 0 {
                 let angle = start_angle - offset;
                 let position = Vec3::new(
-                    center.x + dist * angle.cos(),
-                    center.y + dist * angle.sin(),
+                    center.x + dist * angle.p_cos(),
+                    center.y + dist * angle.p_sin(),
                     center.z,
                 );
                 if let Some(position) = admit(position, angle) {
@@ -55,7 +56,7 @@ mod tests {
     fn dozer_sphere_ring_admits_exact_approach_candidate_and_receiving_height() {
         let center = Vec3::new(20.0, 40.0, 90.0);
         let source = Vec3::new(20.0, 60.0, 12.0);
-        let start = (source.y - center.y).atan2(source.x - center.x);
+        let start = (source.y - center.y).p_atan2(source.x - center.x);
         let mut checked = Vec::new();
         let found =
             find_position_around_candidates(center, 10.0, 10.0, start, |mut position, angle| {
@@ -104,7 +105,7 @@ mod tests {
         assert_eq!(checked[1].1, 0.7);
         assert!((checked[2].1 - (0.7 + spacing)).abs() < 0.0001);
         assert!((checked[3].1 - (0.7 - spacing)).abs() < 0.0001);
-        assert!((result.x - 5.0 * (0.7 - spacing).cos()).abs() < 0.0001);
+        assert!((result.x - 5.0 * (0.7 - spacing).p_cos()).abs() < 0.0001);
         assert_eq!(result.z, 47.0);
     }
 }

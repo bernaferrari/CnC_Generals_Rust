@@ -1,5 +1,6 @@
 //! Host tick `impl GameLogic` — `production`.
 #![allow(unused_imports, non_snake_case)]
+use generals_game_domain::math::PortableMath as _;
 use super::super::*;
 #[path = "production/construction_action.rs"]
 mod construction_action;
@@ -356,9 +357,7 @@ impl GameLogic {
                     && parking_place.is_some()
                     && building.production_queue.first().is_some_and(|head| {
                         !head.is_upgrade()
-                            && !crate::game_logic::host_helicopter_slow_death::is_helicopter_slow_death_template(
-                                &head.template_name,
-                            )
+                            && !self.templates.get(&head.template_name).is_some_and(|t| t.plays(crate::game_logic::Role::HelicopterSlowDeath))
                     });
                 let parking_free = if airfield_holds_parking {
                     let cap = parking_place.and_then(|m| m.capacity()).unwrap_or(0);
@@ -505,7 +504,7 @@ impl GameLogic {
                                     }
                                     let angle = (hash as f32) * 0.001;
                                     let radius = 3.0 + (hash as f32 % 5.0);
-                                    let jitter = Vec3::new(angle.cos(), 0.0, angle.sin()) * radius;
+                                    let jitter = Vec3::new(angle.p_cos(), 0.0, angle.p_sin()) * radius;
                                     base + jitter
                                 };
                                 unit_completions.push((

@@ -7,6 +7,7 @@
 //! - Environmental occlusion and reverb
 //! - Multi-listener support for split-screen scenarios
 
+use generals_game_domain::math::PortableMath as _;
 use parking_lot::RwLock;
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
@@ -106,7 +107,7 @@ impl Direction3D {
     }
 
     pub fn angle_between(&self, other: &Direction3D) -> f32 {
-        self.dot(other).clamp(-1.0, 1.0).acos()
+        self.dot(other).clamp(-1.0, 1.0).p_acos()
     }
 }
 

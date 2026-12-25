@@ -1,5 +1,6 @@
 //! Enhanced trunk contacts. Both tree representations emit the angular interval
 //! swept this tick. A collision can start another fall, never a recursive tick.
+use generals_game_domain::math::PortableMath as _;
 use super::host_topple::{HostToppleState, TOPPLE_ANGULAR_LIMIT};
 use super::{GameLogic, KindOf, Object, ObjectId, ScriptPresentationEffects};
 use generals_sim::material::PhysicalProfile;
@@ -155,11 +156,11 @@ impl Sweep {
         if height < delta.y {
             return None;
         }
-        let entry = along.atan2(height).min(TOPPLE_ANGULAR_LIMIT);
+        let entry = along.p_atan2(height).min(TOPPLE_ANGULAR_LIMIT);
         if entry <= self.angle || entry > self.end + 1e-6 {
             return None;
         }
-        let arm = along.hypot(height);
+        let arm = along.p_hypot(height);
         let speed = arm * self.step * generals_sim::time::LOGIC_HZ as f32;
         let centered = (1. - (lateral / width).powi(2)).sqrt();
         Some((
@@ -557,9 +558,9 @@ impl GameLogic {
             // The descending outer crown meets the waterline once. A braced
             // tree above a bridge cannot disturb the water underneath.
             let arm = fall.body.height * 0.8;
-            let crown = fall.root + fall.direction * (arm * fall.end.sin());
-            let above = crown + Vec3::Y * (arm * fall.angle.cos());
-            let below = crown.y + arm * fall.end.cos() - fall.trunk_radius();
+            let crown = fall.root + fall.direction * (arm * fall.end.p_sin());
+            let above = crown + Vec3::Y * (arm * fall.angle.p_cos());
+            let below = crown.y + arm * fall.end.p_cos() - fall.trunk_radius();
             let terrain = crate::read_or_recover(self.world_services.terrain());
             let wet = terrain.regions().water_height_at_location(crown.x, crown.z);
             let xy = glam::Vec2::new(crown.x, crown.z);
@@ -591,7 +592,7 @@ impl GameLogic {
                 }
             }
             drop(terrain);
-            let tip = fall.root + fall.direction * (fall.body.height * fall.end.sin());
+            let tip = fall.root + fall.direction * (fall.body.height * fall.end.p_sin());
             let pad = Vec3::splat(self.partition_manager.sweep_cell_margin().max(7.));
             ids.clear();
             self.partition_manager.visit_sweep_candidates(
@@ -648,7 +649,7 @@ impl GameLogic {
             {
                 let branches = terrain.apply_radial_load(
                     swap(fall.root),
-                    fall.body.height * fall.end.sin() + 1.,
+                    fall.body.height * fall.end.p_sin() + 1.,
                     |location, crown| {
                         fall.impact(self, swap(location), &terrain_profile(crown), None)
                     },
@@ -1079,7 +1080,7 @@ mod tests {
         let expected = w
             .trunk_support(CENTER, Vec3::Z, 10., 0.375, TOPPLE_ANGULAR_LIMIT)
             .unwrap_or_else(|| panic!("unreachable shelter {:?}", w.air_obstacle(house)));
-        assert!((expected - (3.625_f32 / 10.).asin()).abs() < 1e-5);
+        assert!((expected - (3.625_f32 / 10.).p_asin()).abs() < 1e-5);
         let mut visual = game_client::terrain::terrain_visual::TerrainVisualImpl::new();
         let trees = visual.tree_buffer_mut();
         trees.set_bounds(TreeRegion2D::new(glam::Vec2::ZERO, glam::Vec2::splat(500.)));
@@ -1115,7 +1116,7 @@ mod tests {
                     pine.location
                 );
                 assert_eq!(pine.angular_velocity, 0.);
-                assert!((pine.matrix.z_axis.y - pine.angular_accumulation.sin()).abs() < 1e-5);
+                assert!((pine.matrix.z_axis.y - pine.angular_accumulation.p_sin()).abs() < 1e-5);
                 assert_eq!(health(&w, target), 100.);
                 w.objects.get_mut(&house).unwrap().status.destroyed = true;
             }

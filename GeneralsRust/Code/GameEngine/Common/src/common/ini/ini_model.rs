@@ -6,6 +6,7 @@
 //! Author: Colin Day, November 2001
 //! Rust port: 2025
 
+use generals_game_domain::math::PortableMath as _;
 use crate::common::ini::ini::INI;
 use crate::common::resource_manager::ResourceManager;
 use parking_lot::RwLock;
@@ -91,12 +92,12 @@ impl Quaternion {
     }
 
     pub fn from_euler(x: f32, y: f32, z: f32) -> Self {
-        let cx = (x * 0.5).cos();
-        let sx = (x * 0.5).sin();
-        let cy = (y * 0.5).cos();
-        let sy = (y * 0.5).sin();
-        let cz = (z * 0.5).cos();
-        let sz = (z * 0.5).sin();
+        let cx = (x * 0.5).p_cos();
+        let sx = (x * 0.5).p_sin();
+        let cy = (y * 0.5).p_cos();
+        let sy = (y * 0.5).p_sin();
+        let cz = (z * 0.5).p_cos();
+        let sz = (z * 0.5).p_sin();
 
         Self {
             w: cx * cy * cz + sx * sy * sz,

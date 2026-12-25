@@ -241,7 +241,7 @@ impl TravelRules {
         if self.overrun {
             let topple = crusher_can_topple(o.crusher_level)
                 && other.topple_data.as_ref().map_or_else(
-                    || is_topple_capable_template(&other.template_name),
+                    || other.plays(crate::game_logic::Role::Topples),
                     |data| data.is_able_to_be_toppled(),
                 );
             if topple {

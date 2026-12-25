@@ -33,6 +33,7 @@
 //!     .unwrap();
 //! ```
 
+use generals_game_domain::math::PortableMath as _;
 use super::collision_geometry::{
     CollideInfo, CollideLocAndNormal, GeometryInfo, collide_test_dispatch,
 };
@@ -198,8 +199,8 @@ impl CollisionSystem {
     }
 
     fn relative_angle(facing: (f32, f32), to_target: (f32, f32)) -> f32 {
-        let facing_angle = facing.1.atan2(facing.0);
-        let target_angle = to_target.1.atan2(to_target.0);
+        let facing_angle = facing.1.p_atan2(facing.0);
+        let target_angle = to_target.1.p_atan2(to_target.0);
         Self::normalize_angle(target_angle - facing_angle)
     }
 

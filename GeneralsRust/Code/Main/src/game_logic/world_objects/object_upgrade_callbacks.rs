@@ -301,9 +301,7 @@ impl GameLogic {
                 if let Some(spec) =
                     crate::game_logic::host_satellite_hack::satellite_hack_spy_spec(upgrade)
                 {
-                    if crate::game_logic::host_satellite_hack::object_authors_spy_vision_update(
-                        &obj.template_name,
-                    ) || obj.is_kind_of(KindOf::FSInternetCenter)
+                    if obj.plays(crate::game_logic::Role::SpyVision) || obj.is_kind_of(KindOf::FSInternetCenter)
                     {
                         satellite_hack_activate = Some(spec);
                     }

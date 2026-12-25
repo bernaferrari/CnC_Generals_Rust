@@ -13,6 +13,7 @@
 //!
 //! - RepairDock drone heal + DockWaiting bones are on the live host path
 
+use generals_game_domain::math::PortableMath as _;
 use crate::game_logic::buildings::BuildingType;
 use glam::Vec3;
 
@@ -129,9 +130,9 @@ fn try_dozer_find_position(
     query: &DozerFindPositionQuery<'_>,
 ) -> Option<Vec3> {
     let mut pos = Vec3::new(
-        center.x + dist * angle.cos(),
+        center.x + dist * angle.p_cos(),
         center.y,
-        center.z + dist * angle.sin(),
+        center.z + dist * angle.p_sin(),
     );
     if let Some(height_at) = query.height_at {
         if let Some(h) = height_at(pos) {

@@ -1,3 +1,4 @@
+use generals_game_domain::math::PortableMath as _;
 #[path = "projectile_step.rs"]
 mod projectile_step;
 pub(in crate::game_logic) use projectile_step::accepts_owned_projectile_contact;
@@ -1189,7 +1190,7 @@ pub(in crate::game_logic) fn radius_damage_cone_allows(
     let damage_dir = victim_pos - source_pos;
     let source_n = source_dir.normalize_or_zero();
     let damage_n = damage_dir.normalize_or_zero();
-    source_n.dot(damage_n) >= allowed_angle.cos()
+    source_n.dot(damage_n) >= allowed_angle.p_cos()
 }
 
 #[cfg(test)]

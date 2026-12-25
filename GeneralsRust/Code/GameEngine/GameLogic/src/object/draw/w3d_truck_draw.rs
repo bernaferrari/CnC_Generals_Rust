@@ -1,3 +1,4 @@
+use generals_game_domain::math::PortableMath as _;
 use super::draw_module::*;
 use super::w3d_model_draw::*;
 use crate::common::*;
@@ -834,7 +835,7 @@ fn relative_angle_2d(from: Coord3D, facing: Real, to: Coord3D) -> Real {
     if dx == 0.0 && dy == 0.0 {
         return 0.0;
     }
-    let mut delta = dy.atan2(dx) - facing;
+    let mut delta = dy.p_atan2(dx) - facing;
     while delta > std::f32::consts::PI {
         delta -= std::f32::consts::TAU;
     }

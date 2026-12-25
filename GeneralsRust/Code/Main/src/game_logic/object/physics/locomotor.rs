@@ -1,3 +1,4 @@
+use generals_game_domain::math::PortableMath as _;
 use super::*;
 use generals_sim::world_rules::MotionRules;
 
@@ -191,7 +192,7 @@ impl Object {
             let dz = goal.z - us.z;
             (dx, dz, None)
         };
-        let desired = (-dz).atan2(dx);
+        let desired = (-dz).p_atan2(dx);
         let mut amount = desired - angle;
         while amount > std::f32::consts::PI {
             amount -= std::f32::consts::TAU;
@@ -708,11 +709,11 @@ impl Object {
         let mut angle = if dx.abs() < 0.001 && dz.abs() < 0.001 {
             -self.get_orientation()
         } else {
-            dz.atan2(dx)
+            dz.p_atan2(dx)
         };
         let aim = std::f32::consts::PI - std::f32::consts::PI / 8.0;
         angle += aim.copysign(radius);
-        let desired = maintain + glam::Vec3::new(angle.cos(), 0.0, angle.sin()) * radius.abs();
+        let desired = maintain + glam::Vec3::new(angle.p_cos(), 0.0, angle.p_sin()) * radius.abs();
         Some((desired, self.min_speed))
     }
 
@@ -1092,7 +1093,7 @@ fn leftover_try_to_rotate_vector3d(
     let start_n = start / start_len;
     let end_n = end / end_len;
     let cosine = start_n.dot(end_n).clamp(-1.0, 1.0);
-    let angle_between = cosine.acos();
+    let angle_between = cosine.p_acos();
     if angle_between.abs() <= max_angle {
         return (end_n, angle_between);
     }
@@ -1102,7 +1103,7 @@ fn leftover_try_to_rotate_vector3d(
         return (end_n, angle_between);
     }
     let axis_n = axis / axis_len;
-    let (sin_a, cos_a) = max_angle.sin_cos();
+    let (sin_a, cos_a) = max_angle.p_sin_cos();
     let rotated = start_n * cos_a
         + axis_n.cross(start_n) * sin_a
         + axis_n * axis_n.dot(start_n) * (1.0 - cos_a);

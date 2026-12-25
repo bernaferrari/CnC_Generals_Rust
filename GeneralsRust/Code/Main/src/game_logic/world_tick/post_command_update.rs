@@ -197,9 +197,7 @@ impl GameLogic {
                 || o.is_kind_of(KindOf::Structure)
                 || o.is_kind_of(KindOf::Immobile)
                 || o.is_kind_of(KindOf::FSInternetCenter)
-                || crate::game_logic::host_satellite_hack::object_authors_spy_vision_update(
-                    &o.template_name,
-                )
+                || o.plays(crate::game_logic::Role::SpyVision)
                 || o.is_kind_of(KindOf::DemoTrap)
                 || o.is_kind_of(KindOf::Mine)
                 || o.mine_data.is_some()
@@ -722,24 +720,13 @@ impl GameLogic {
         }
         let need_wave_guide_traits = !wave_guide_kind;
         if need_ambulance || need_wave_guide_traits {
-            let traits = tmpl.legacy_traits_for_name(&obj.template_name);
             if need_ambulance
-                && traits.map_or_else(
-                    || crate::game_logic::host_heal::is_ambulance_healer(&obj.template_name),
-                    |traits| traits.ambulance_healer,
-                )
+                && obj.plays(crate::game_logic::Role::Ambulance)
             {
                 mask |= 1 << 23;
             }
             if need_wave_guide_traits
-                && traits.map_or_else(
-                    || {
-                        crate::game_logic::host_wave_guide::is_wave_guide_template(
-                            &obj.template_name,
-                        )
-                    },
-                    |traits| traits.wave_guide,
-                )
+                && obj.plays(crate::game_logic::Role::WaveGuide)
             {
                 mask |= 1 << 32;
             }
@@ -763,18 +750,13 @@ impl GameLogic {
             None => {
                 obj.authors_behavior_module("PropagandaTowerBehavior")
                     || (tmpl.receiving_object_definition.is_none()
-                        && crate::game_logic::host_propaganda::is_propaganda_tower(
-                            &obj.template_name,
-                        ))
+                        && obj.plays(crate::game_logic::Role::PropagandaTower))
             }
         };
         if is_propaganda {
             mask |= 1 << 31;
         }
-        if tmpl.legacy_traits_for_name(&obj.template_name).map_or_else(
-            || crate::game_logic::host_microwave::is_microwave_tank(&obj.template_name),
-            |traits| traits.microwave_tank,
-        ) {
+        if obj.plays(crate::game_logic::Role::MicrowaveTank) {
             mask |= 1 << 35;
         }
         if (tmpl
@@ -1706,34 +1688,17 @@ impl GameLogic {
                     }
                 }
             }
-            if let Some(traits) = obj
-                .get_template()
-                .legacy_traits_for_name(&obj.template_name)
+            if !has_black_market {
+                has_black_market =
+                    obj.plays(crate::game_logic::Role::BlackMarket) || obj.plays(crate::game_logic::Role::FakeBlackMarket);
+            }
+            if obj.plays(crate::game_logic::Role::OilDerrick)
             {
-                has_black_market |= traits.black_market || traits.fake_black_market;
-                if traits.oil_derrick {
-                    oil_derrick_ids.push(id);
-                }
-                has_supply_drop_zone |= traits.supply_drop_zone;
-            } else {
-                if !has_black_market {
-                    has_black_market =
-                        crate::game_logic::host_black_market::is_black_market_template(
-                            &obj.template_name,
-                        ) || crate::game_logic::host_black_market::is_fake_black_market_template(
-                            &obj.template_name,
-                        );
-                }
-                if crate::game_logic::host_oil_derrick::is_oil_derrick_template(&obj.template_name)
-                {
-                    oil_derrick_ids.push(id);
-                }
-                if !has_supply_drop_zone {
-                    has_supply_drop_zone =
-                        crate::game_logic::host_supply_drop_zone::is_supply_drop_zone_template(
-                            &obj.template_name,
-                        );
-                }
+                oil_derrick_ids.push(id);
+            }
+            if !has_supply_drop_zone {
+                has_supply_drop_zone =
+                    obj.plays(crate::game_logic::Role::SupplyDropZone);
             }
         }
         // GLA Black Market residual cash (AutoDepositUpdate discrete deposits + floating text).

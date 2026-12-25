@@ -1,4 +1,5 @@
 //! HostSuperweaponKind mapping, damage/audio tables, and multi-strike planners.
+use generals_game_domain::math::PortableMath as _;
 use super::types::*;
 use super::*;
 
@@ -512,7 +513,7 @@ pub fn weapon_error_radius_offset(formation_index: u32, error_radius: f32) -> Ve
     let mut s = HostRandomState::seeded(formation_index.wrapping_add(1));
     let radius = s.next_real(0.0, error_radius);
     let angle = s.next_real(0.0, std::f32::consts::TAU);
-    Vec3::new(radius * angle.cos(), 0.0, radius * angle.sin())
+    Vec3::new(radius * angle.p_cos(), 0.0, radius * angle.p_sin())
 }
 
 /// Residual `DelayDeliveryMax` frames for artillery formation index.

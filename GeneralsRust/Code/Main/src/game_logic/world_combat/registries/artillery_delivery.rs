@@ -1,5 +1,6 @@
 //! Artillery's single visible payload per DeliverPayload carrier.
 
+use generals_game_domain::math::PortableMath as _;
 use super::*;
 
 use crate::read_or_recover;
@@ -517,7 +518,7 @@ impl GameLogic {
                 object.movement.velocity = velocity / SECONDS_PER_LOGICFRAME_REAL;
                 if velocity.length_squared() > 1e-6 {
                     object.set_orientation_with_partition_owner(
-                        velocity.z.atan2(velocity.x),
+                        velocity.z.p_atan2(velocity.x),
                         &mut self.partition_manager,
                     );
                 }
@@ -721,7 +722,7 @@ impl GameLogic {
             .as_ref()
             .expect("recovering carrier");
         let goal = flight.target;
-        let heading = (goal.z - entry.z).atan2(goal.x - entry.x);
+        let heading = (goal.z - entry.z).p_atan2(goal.x - entry.x);
         let orientation = if flight.uses_wing_physics() {
             -heading
         } else {

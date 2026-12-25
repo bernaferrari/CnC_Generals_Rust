@@ -1,4 +1,5 @@
 //! Receiving GenericObjectCreationNugget::reallyCreate for ObjectNames.
+use generals_game_domain::math::PortableMath as _;
 use super::{GameLogic, OclPrimary, usable_ocl_particle_sys_name};
 use crate::game_logic::{ObjectId, ScriptPresentationEffects, Team, VeterancyLevel};
 use crate::game_logic::combat_particles::CombatParticleRegistryMainExt;
@@ -552,7 +553,7 @@ impl GameLogic {
                     let fy = self.logic_random.next_real(-horiz, horiz);
                     object.apply_physics_force(Vec3::new(fx, 0.0, fy), self.frame);
                     if generic.orient_in_force_direction {
-                        effective_orientation = fy.atan2(fx);
+                        effective_orientation = fy.p_atan2(fx);
                     }
                 }
             }
@@ -602,7 +603,7 @@ impl GameLogic {
                     object.shock.roll_rate = roll;
                     object.shock.pitch_rate = pitch;
                     let orientation = if generic.orient_in_force_direction {
-                        force.y.atan2(force.x)
+                        force.y.p_atan2(force.x)
                     } else {
                         effective_orientation
                     };

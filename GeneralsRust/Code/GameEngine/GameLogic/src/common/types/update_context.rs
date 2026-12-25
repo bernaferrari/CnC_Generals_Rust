@@ -5,6 +5,7 @@
 
 // Missing types that are referenced in various modules
 /// Drawable ID for referencing drawable objects
+use generals_game_domain::math::PortableMath as _;
 pub type DrawableID = u32;
 
 /// Wide character type (UTF-16)
@@ -488,7 +489,7 @@ impl RadiusDecal {
             let now = crate::helpers::TheGameLogic::get_frame();
             let theta = (2.0 * std::f32::consts::PI)
                 * ((now % self.opacity_throb_time) as f32 / self.opacity_throb_time as f32);
-            let percent = 0.5 * (theta.sin() + 1.0);
+            let percent = 0.5 * (theta.p_sin() + 1.0);
             let lo = self.min_opacity.min(self.max_opacity);
             let hi = self.min_opacity.max(self.max_opacity);
             self.opacity = lo + percent * (hi - lo);

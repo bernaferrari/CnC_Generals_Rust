@@ -1,5 +1,6 @@
 //! Lagrangian parcels of rising air. Units are Y-up world coordinates and
 //! seconds. Only occupied air travels. No scene, wall clock or visual RNG.
+use generals_game_domain::math::PortableMath as _;
 use glam::{Vec2, Vec3, Vec3Swizzles};
 use serde::{Deserialize, Serialize};
 
@@ -12,7 +13,7 @@ const MAX_RADIUS: f32 = 48.;
 pub fn breeze(frame: u32, direction: Vec2, lean: f32, intensity: f32, period: u32) -> Vec2 {
     let period = period.max(1);
     let phase = (frame % period) as f32 * std::f32::consts::TAU / period as f32;
-    direction.normalize_or_zero() * (lean + intensity * phase.cos()).sin()
+    direction.normalize_or_zero() * (lean + intensity * phase.p_cos()).p_sin()
 }
 
 /// The same breeze as moving air. Leaves sway about a rest pose, but air has
@@ -136,7 +137,7 @@ impl ThermalColumn {
                 continue;
             }
             let open = transmission(self.source, other.source).clamp(0., 1.);
-            let mixed = (1. - (-ENTRAINMENT * overlap * ticks).exp()) * open * other.mass;
+            let mixed = (1. - (-ENTRAINMENT * overlap * ticks).p_exp()) * open * other.mass;
             mass += mixed;
             offset += delta.with_y(0.) * mixed;
         }
@@ -754,10 +755,10 @@ impl Atmosphere {
             }
             let phase = (frame % 120) as f32 * std::f32::consts::TAU / 120.;
             let rel = (point - p.center) / p.radius;
-            let roll = (phase * 9. + point.x * 0.13 + point.z * 0.17).sin();
+            let roll = (phase * 9. + point.x * 0.13 + point.z * 0.17).p_sin();
             let turbulent = (p.vapor + p.smoke * 0.3 + p.heat * 0.5).min(1.);
             let shear = Vec2::new(-rel.z, rel.x) * 0.55
-                + Vec2::new(roll, (phase * 7. + rel.x).cos()) * 0.55;
+                + Vec2::new(roll, (phase * 7. + rel.x).p_cos()) * 0.55;
             let lateral = shear * turbulent + p.velocity.xz() * 0.009;
             result += Vec3::new(
                 lateral.x,

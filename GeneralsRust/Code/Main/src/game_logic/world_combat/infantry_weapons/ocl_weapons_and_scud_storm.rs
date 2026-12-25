@@ -1,4 +1,5 @@
 //! OCL debris/fire-weapon/attack execution, FireWeaponPower, and ScudStorm salvo scheduling.
+use generals_game_domain::math::PortableMath as _;
 use super::*;
 
 impl GameLogic {
@@ -183,7 +184,7 @@ impl GameLogic {
         }));
         if let Some(o) = self.objects.get_mut(&id) {
             o.note_producer(source_id);
-            let yaw = (secondary.z - primary.z).atan2(secondary.x - primary.x);
+            let yaw = (secondary.z - primary.z).p_atan2(secondary.x - primary.x);
             o.set_orientation_with_partition_owner(yaw, &mut self.partition_manager);
             if has_flight {
                 self.neutron_missile_update_reg.record_launch();

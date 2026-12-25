@@ -233,6 +233,7 @@ impl ThingTemplate {
         Self {
             name: name.to_string(),
             legacy_traits: std::sync::OnceLock::new(),
+            roles: Default::default(),
             physical_class: std::sync::OnceLock::new(),
             display_name: name.to_string(),
             kind_of: crate::game_logic::KindOfSet::new(),

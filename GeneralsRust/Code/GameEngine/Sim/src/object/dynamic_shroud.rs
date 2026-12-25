@@ -8,6 +8,7 @@
 //! handles remain host effects.
 
 /// C++ `GRID_FX_DECAL_COUNT`.
+use generals_game_domain::math::PortableMath as _;
 pub const GRID_FX_DECAL_COUNT: usize = 30;
 /// C++ grid snapping modulus used by `animateGridDecals`.
 pub const GRID_FX_DECAL_SPACING: i32 = 23;
@@ -215,8 +216,8 @@ pub fn grid_decal_planar_positions(
     let angle_increment = std::f32::consts::TAU / GRID_FX_DECAL_COUNT as f32;
     let mut angle = 0.0_f32;
     (0..GRID_FX_DECAL_COUNT).map(move |_| {
-        let x = center_x + angle.sin() * radius;
-        let y = center_y + angle.cos() * radius;
+        let x = center_x + angle.p_sin() * radius;
+        let y = center_y + angle.p_cos() * radius;
         angle += angle_increment;
         (
             x - (x as i32 % GRID_FX_DECAL_SPACING) as f32,

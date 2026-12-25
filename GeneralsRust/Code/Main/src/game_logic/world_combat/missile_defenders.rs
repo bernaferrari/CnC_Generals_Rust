@@ -182,7 +182,7 @@ impl GameLogic {
             return false;
         };
         if !can_activate_laser_guided(
-            is_missile_defender_template(&obj.template_name),
+            obj.plays(crate::game_logic::Role::MissileDefender),
             obj.is_alive(),
         ) {
             return false;
@@ -1089,7 +1089,7 @@ impl GameLogic {
             if !master.is_alive() || master.status.under_construction {
                 return Ok(None);
             }
-            if !is_slave_drone_master_template(&master.template_name) {
+            if !master.plays(crate::game_logic::Role::DroneMaster) {
                 return Ok(None);
             }
             (
@@ -1316,7 +1316,7 @@ impl GameLogic {
             } else {
                 target.contained_units()
             };
-            let bunker = is_bunker_structure_name(&target.template_name)
+            let bunker = target.plays(crate::game_logic::Role::Bunker)
                 || target
                     .building_data
                     .as_ref()

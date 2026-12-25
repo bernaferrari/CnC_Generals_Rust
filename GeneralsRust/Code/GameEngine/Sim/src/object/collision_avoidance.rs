@@ -8,6 +8,7 @@
 //! move-away path installation, physics forces, terrain/pathfinding, audio,
 //! and presentation effects.
 
+use generals_game_domain::math::PortableMath as _;
 use crate::pathfinding::PATHFIND_CELL_SIZE_F;
 use game_engine::common::game_common::LOGICFRAMES_PER_SECOND;
 use generals_game_domain::ObjectId;
@@ -56,8 +57,8 @@ pub struct CollisionUnitFacts {
 
 fn unit_direction_xz(orientation: f32) -> Vec2 {
     // Host movement convention: orientation 0 faces +X and desired headings
-    // are (-dz).atan2(dx), so +Z is orientation -PI/2.
-    Vec2::new(orientation.cos(), -orientation.sin())
+    // are (-dz).p_atan2(dx), so +Z is orientation -PI/2.
+    Vec2::new(orientation.p_cos(), -orientation.p_sin())
 }
 
 fn shortest_angle_delta(from: f32, to: f32) -> f32 {
@@ -77,7 +78,7 @@ fn relative_angle_2d(source_pos: Vec3, source_orientation: f32, target_pos: Vec3
     if dx * dx + dz * dz < 1e-8 {
         return 0.0;
     }
-    shortest_angle_delta(source_orientation, (-dz).atan2(dx))
+    shortest_angle_delta(source_orientation, (-dz).p_atan2(dx))
 }
 
 fn blocked_by_goal(facts: &CollisionUnitFacts) -> Option<Vec3> {

@@ -1,5 +1,6 @@
 //! Radar coordinate math, event markers, object overlay texture, hero reticles, and view box.
 
+use generals_game_domain::math::PortableMath as _;
 use super::*;
 
 /// Check whether a radar coordinate lies inside the fixed C++ radar cell grid.
@@ -188,8 +189,8 @@ pub fn radar_event_marker(
     let points = [0.0, THIRD_TURN, -THIRD_TURN].map(|base_angle| {
         let angle = base_angle - add_angle;
         let radar_point = ICoord2D::new(
-            (angle.cos() * size as f32 + event.radar_loc.x as f32).trunc() as i32,
-            (angle.sin() * size as f32 + event.radar_loc.y as f32).trunc() as i32,
+            (angle.p_cos() * size as f32 + event.radar_loc.x as f32).trunc() as i32,
+            (angle.p_sin() * size as f32 + event.radar_loc.y as f32).trunc() as i32,
         );
         radar_to_pixel(&radar_point, pixel_x, pixel_y, width, height)
     });

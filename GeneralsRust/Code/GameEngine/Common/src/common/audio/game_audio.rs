@@ -8,6 +8,7 @@
 //! Westwood Studios Pacific
 //! Converted to Rust
 
+use generals_game_domain::math::PortableMath as _;
 mod admission;
 mod hooks;
 mod mixer_control;
@@ -280,8 +281,8 @@ pub trait AudioViewResolver: Send + Sync {
         let look_len = (look_x * look_x + look_y * look_y + look_z * look_z).sqrt();
         if look_len < 0.001 {
             let angle = self.get_tactical_view_angle();
-            look_x = -angle.sin();
-            look_y = angle.cos();
+            look_x = -angle.p_sin();
+            look_y = angle.p_cos();
             look_z = 0.0;
         } else {
             look_x /= look_len;

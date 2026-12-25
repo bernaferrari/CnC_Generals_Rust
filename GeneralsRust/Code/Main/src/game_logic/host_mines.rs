@@ -36,6 +36,7 @@
 //! - C++ GenerateMinefieldBehavior SmartBorder / EMP swap
 //! - RemoteC4Charge / TimedC4Charge SpecialObject names + MaxSpecialObjects residual closed
 
+use generals_game_domain::math::PortableMath as _;
 use super::ObjectId;
 use crate::game_logic::host_toxin_tractor::{AnthraxResidualTier, is_chem_general_template};
 use glam::Vec3;
@@ -1518,9 +1519,9 @@ pub fn cluster_mine_positions(center: Vec3, count: usize, ring_radius: f32) -> V
     for i in 0..count {
         let angle = (i as f32) * std::f32::consts::TAU / (count as f32);
         out.push(Vec3::new(
-            center.x + ring_radius * angle.cos(),
+            center.x + ring_radius * angle.p_cos(),
             center.y,
-            center.z + ring_radius * angle.sin(),
+            center.z + ring_radius * angle.p_sin(),
         ));
     }
     out

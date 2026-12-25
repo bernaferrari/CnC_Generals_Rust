@@ -275,7 +275,7 @@ impl ThingTemplate {
         if self.auto_choose_masks.get(1).copied() != Some(u32::MAX) {
             return;
         }
-        if crate::game_logic::host_missile_defender::is_missile_defender_template(&self.name) {
+        if self.plays(crate::game_logic::Role::MissileDefender) {
             self.auto_choose_masks[1] = 0;
         }
     }
@@ -296,7 +296,7 @@ impl ThingTemplate {
         // Missing INI still must not auto-pick retail button-only secondaries.
         if slot == 1
             && mask == u32::MAX
-            && crate::game_logic::host_missile_defender::is_missile_defender_template(&self.name)
+            && self.plays(crate::game_logic::Role::MissileDefender)
         {
             return false;
         }

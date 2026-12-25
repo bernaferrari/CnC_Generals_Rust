@@ -1,5 +1,6 @@
 //! Borrowed W3DView impulse state; enqueue and admitted update are separate.
 //! C++ W3DView.cpp:3224-3280 and 1273-1292.
+use generals_game_domain::math::PortableMath as _;
 use crate::common::global_data::GlobalData;
 use crate::common::ini::ini_fx_list::CameraShakeType;
 
@@ -42,8 +43,8 @@ impl ViewImpulse<'_> {
         let angle = random(0.0, 2.0 * std::f32::consts::PI);
         // Retain the Real overloads verified by the extracted C++ component
         // under the supported clang/math.h profile; no speculative promotion.
-        *self.cosine = angle.cos();
-        *self.sine = angle.sin();
+        *self.cosine = angle.p_cos();
+        *self.sine = angle.p_sin();
         let mut intensity = match kind {
             CameraShakeType::Subtle => rules.shake_subtle_intensity,
             CameraShakeType::Normal => rules.shake_normal_intensity,

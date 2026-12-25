@@ -1,4 +1,5 @@
 //! PartitionManager.cpp3677-3941: exact Parachute opening query, receiving owner.
+use generals_game_domain::math::PortableMath as _;
 use super::*;
 use glam::Vec3;
 
@@ -26,9 +27,9 @@ fn find_position_around(
         for i in 0..samples {
             let angle = start + spacing * i as f32;
             let pos = Vec3::new(
-                distance * angle.cos() + center.x,
+                distance * angle.p_cos() + center.x,
                 0.,
-                distance * angle.sin() + center.z,
+                distance * angle.p_sin() + center.z,
             );
             if let Some(found) = try_position(pos, angle) {
                 return Some(found);
@@ -36,9 +37,9 @@ fn find_position_around(
             if i != 0 {
                 let angle = start - spacing * i as f32;
                 let pos = Vec3::new(
-                    distance * angle.cos() + center.x,
+                    distance * angle.p_cos() + center.x,
                     0.,
-                    distance * angle.sin() + center.z,
+                    distance * angle.p_sin() + center.z,
                 );
                 if let Some(found) = try_position(pos, angle) {
                     return Some(found);

@@ -193,7 +193,7 @@ impl GameLogic {
                 {
                     uncond |= 1 << 22;
                 }
-                if crate::game_logic::host_heal::is_ambulance_healer(&template.name) {
+                if template.plays(crate::game_logic::Role::Ambulance) {
                     live |= 1 << 23;
                 }
                 if template.has_point_defense_laser != Some(false) {
@@ -210,11 +210,11 @@ impl GameLogic {
                     uncond |= 1 << 31;
                 }
                 if template.is_kind_of(crate::game_logic::KindOf::WaveGuide)
-                    || crate::game_logic::host_wave_guide::is_wave_guide_template(&template.name)
+                    || template.plays(crate::game_logic::Role::WaveGuide)
                 {
                     uncond |= 1 << 32;
                 }
-                if crate::game_logic::host_microwave::is_microwave_tank(&template.name) {
+                if template.plays(crate::game_logic::Role::MicrowaveTank) {
                     uncond |= 1 << 35;
                 }
                 if template

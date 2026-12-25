@@ -1,4 +1,5 @@
 //! Authored rotorcraft death callbacks from HelicopterSlowDeathUpdate.cpp.
+use generals_game_domain::math::PortableMath as _;
 use super::*;
 use crate::game_logic::ScriptPresentationEffects;
 use crate::game_logic::combat_particles::CombatParticleKind;
@@ -202,7 +203,7 @@ impl GameLogic {
             }
             flight.last_spin_update = self.frame;
         }
-        let (sin, cos) = f64::from(flight.forward_angle).sin_cos();
+        let (sin, cos) = f64::from(flight.forward_angle).p_sin_cos();
         let force = Vec3::new(cos as f32, 0.0, sin as f32) * flight.forward_speed;
         let Some(object) = self.objects.get_mut(&id) else {
             return Ok(false);

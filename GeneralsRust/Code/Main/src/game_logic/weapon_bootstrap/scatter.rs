@@ -1,3 +1,4 @@
+use generals_game_domain::math::PortableMath as _;
 use super::*;
 
 /// C++ Weapon.ini ScatterRadius residual (base).
@@ -252,7 +253,7 @@ pub fn scatter_aim_offset(seed: impl ScatterDrawInput, scatter_radius: f32) -> g
     let r = seed.radius_fraction() * scatter_radius;
     let ang = seed.angle_radians();
     // Gameplay XZ plane residual (Y up).
-    glam::Vec3::new(r * ang.cos(), 0.0, r * ang.sin())
+    glam::Vec3::new(r * ang.p_cos(), 0.0, r * ang.p_sin())
 }
 
 /// C++ `Weapon.cpp:979-989` — each shot rolls radius + angle from the logic RNG.
@@ -265,7 +266,7 @@ pub(crate) fn scatter_aim_offset_logic(
     }
     let r = random.next_real(0.0, scatter_radius);
     let ang = random.next_real(0.0, std::f32::consts::TAU);
-    (r, glam::Vec3::new(r * ang.cos(), 0.0, r * ang.sin()))
+    (r, glam::Vec3::new(r * ang.p_cos(), 0.0, r * ang.p_sin()))
 }
 
 /// C++ `GeometryInfo::getCenterPosition` (Y-up host). Sphere Z-delta is 0.

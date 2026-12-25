@@ -299,7 +299,7 @@ impl GameLogic {
             let Some(obj) = self.objects.get(&cid) else {
                 continue;
             };
-            if !obj.is_alive() || !is_strategy_center_template(&obj.template_name) {
+            if !obj.is_alive() || !obj.plays(crate::game_logic::Role::StrategyCenter) {
                 continue;
             }
             if obj.weapon.is_none() {
@@ -926,7 +926,7 @@ impl GameLogic {
         let mut building_bonus = false;
         let mut enabled_stealth_detector = false;
         if let Some(center) = self.objects.get_mut(&center_id) {
-            let is_center = is_strategy_center_template(&center.template_name)
+            let is_center = center.plays(crate::game_logic::Role::StrategyCenter)
                 || center.is_kind_of(KindOf::FSStrategyCenter);
             if is_center && center.is_alive() {
                 match plan {

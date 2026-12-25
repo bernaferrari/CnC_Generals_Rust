@@ -42,5 +42,4 @@ path = "src/win_main.rs"
 
 [features]
 default = []
-debug_output = []
 ui = ["egui", "eframe", "rfd"]

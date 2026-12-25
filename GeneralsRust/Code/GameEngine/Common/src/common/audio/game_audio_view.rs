@@ -3,6 +3,7 @@
 
 /// Immutable receiving-view facts in original C++ Z-up coordinates.
 /// Supplying an observation never advances or republishes the camera.
+use generals_game_domain::math::PortableMath as _;
 #[derive(Clone, Copy, Debug)]
 pub struct AudioViewObservation {
     pub ground_position: Coord3D,
@@ -112,8 +113,8 @@ impl AudioManager {
             ground_height,
         } = observation;
         let look_to = Coord3D {
-            x: -angle.sin(),
-            y: angle.cos(),
+            x: -angle.p_sin(),
+            y: angle.p_cos(),
             z: 0.0,
         };
 

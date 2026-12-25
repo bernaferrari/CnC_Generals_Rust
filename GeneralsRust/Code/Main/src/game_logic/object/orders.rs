@@ -2,6 +2,10 @@ use super::*;
 
 mod battle_bus;
 
+fn authored_yes(module: &crate::assets::BehaviorModuleDefinition, field: &str) -> bool {
+    module.attribute(field).is_some_and(|v| v.trim().eq_ignore_ascii_case("yes"))
+}
+
 impl Object {
     /// DeliverPayloadAIUpdate.cpp:137–145, 1155–1162. HeadOffMap keeps
     /// driving its own locomotor while refusing newly issued AI orders.
@@ -1723,8 +1727,35 @@ impl Object {
         self.is_listening_outpost_transport
     }
 
+    /// This unit's own TransportContain, when its definition has one.
+    fn authored_transport(&self) -> Option<&crate::assets::BehaviorModuleDefinition> {
+        ["TransportContain", "OverlordContain", "HelixContain", "RiderChangeContain"]
+            .into_iter()
+            .find_map(|class| self.get_template().module(class))
+    }
+
+    /// Seats and firing rules come from the unit's definition, whichever
+    /// built-in transport it resembles.
+    pub(crate) fn adopt_authored_transport(&mut self) {
+        let Some(contain) = self.get_template().module("TransportContain") else { return };
+        let fire = authored_yes(contain, "PassengersAllowedToFire");
+        let armed = authored_yes(contain, "ArmedRidersUpgradeMyWeaponSet");
+        let slots = contain.attribute("Slots").and_then(|v| v.trim().parse().ok());
+        self.passengers_allowed_to_fire = fire;
+        self.armed_riders_upgrade_weapon_set = armed;
+        if let Some(slots) = slots {
+            self.max_transport = slots;
+        }
+    }
+
     /// C++ TransportContain ExitDelay frames for this hull.
     pub fn transport_exit_delay_frames(&self) -> u32 {
+        if let Some(contain) = self.authored_transport() {
+            return contain
+                .attribute("ExitDelay")
+                .and_then(|v| v.trim().parse::<u32>().ok())
+                .map_or(0, |ms| (ms * 30).div_ceil(1000));
+        }
         if self.is_humvee_style_container() {
             crate::game_logic::host_humvee::HUMVEE_EXIT_DELAY_FRAMES
         } else if self.is_battle_bus_style_container() {
@@ -1744,11 +1775,17 @@ impl Object {
 
     /// C++ TransportContain `DelayExitInAir` — Battle Bus only.
     pub fn transport_delay_exit_in_air(&self) -> bool {
+        if let Some(contain) = self.authored_transport() {
+            return authored_yes(contain, "DelayExitInAir");
+        }
         self.is_battle_bus_style_container()
     }
 
     /// C++ TransportContain `GoAggressiveOnExit`.
     pub fn transport_go_aggressive_on_exit(&self) -> bool {
+        if let Some(contain) = self.authored_transport() {
+            return authored_yes(contain, "GoAggressiveOnExit");
+        }
         self.is_humvee_style_container()
             || self.is_battle_bus_style_container()
             || self.is_troop_crawler_style_container()

@@ -7,6 +7,7 @@
 //! rotation, physics forces, position integration, model bits, audio, and
 //! path/storage effects.
 
+use generals_game_domain::math::PortableMath as _;
 use super::locomotor_definition::LocomotorAppearance;
 use crate::pathfinding::PATHFIND_CELL_SIZE_F;
 use game_engine::common::game_common::LOGICFRAMES_PER_SECOND;
@@ -252,8 +253,8 @@ pub fn wheels_look_ahead_blocked(
     } else {
         target_angle += turn_amount;
     }
-    let offset_x = target_angle.cos() * distance;
-    let offset_y = target_angle.sin() * distance;
+    let offset_x = target_angle.p_cos() * distance;
+    let offset_y = target_angle.p_sin() * distance;
     let next_pos = Vec3::new(
         current_pos.x + offset_x,
         current_pos.y + offset_y,

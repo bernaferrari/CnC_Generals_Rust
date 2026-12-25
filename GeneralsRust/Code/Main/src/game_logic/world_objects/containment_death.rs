@@ -40,7 +40,7 @@ fn damage_percent_to_units_from_ini(obj: &Object) -> f32 {
     if obj.is_overlord_style_container() || obj.is_helix_transport {
         return crate::game_logic::host_overlord_addons::OVERLORD_CONTAIN_DAMAGE_PERCENT_TO_UNITS;
     }
-    if crate::game_logic::host_heal::is_ambulance_healer(&obj.template_name) {
+    if obj.plays(crate::game_logic::Role::Ambulance) {
         return crate::game_logic::host_heal::AMBULANCE_TRANSPORT_DAMAGE_PERCENT_TO_UNITS;
     }
     if obj.template_name.to_ascii_lowercase().contains("firebase") {

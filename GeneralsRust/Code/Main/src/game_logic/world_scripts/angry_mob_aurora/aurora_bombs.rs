@@ -1,4 +1,5 @@
 //! America Aurora dive bomb and FuelAir gas object residual methods.
+use generals_game_domain::math::PortableMath as _;
 use super::*;
 
 impl GameLogic {
@@ -82,7 +83,7 @@ impl GameLogic {
                 &mut self.health_events,
             );
             o.movement.velocity = vel;
-            o.set_orientation_with_partition_owner(dir.z.atan2(dir.x), &mut self.partition_manager);
+            o.set_orientation_with_partition_owner(dir.z.p_atan2(dir.x), &mut self.partition_manager);
             if o.native_lifecycle.is_none() {
                 o.height_die = Some(HostHeightDieData::with_target(
                     AURORA_BOMB_HEIGHT_DIE_TARGET,
@@ -181,7 +182,7 @@ impl GameLogic {
                 }
                 let Some(o) = self.objects.get_mut(&id) else { continue };
                 o.set_orientation_with_partition_owner(
-                    vel.z.atan2(vel.x),
+                    vel.z.p_atan2(vel.x),
                     &mut self.partition_manager,
                 );
             }

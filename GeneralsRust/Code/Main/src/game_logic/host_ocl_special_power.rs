@@ -21,6 +21,7 @@
 //! OCLAdjustPositionToPassable snaps via findPositionAround(CLEAR_CELLS_ONLY, r=500);
 //! a failed search keeps the original click (matches C++).
 
+use generals_game_domain::math::PortableMath as _;
 use glam::Vec3;
 use serde::{Deserialize, Serialize};
 
@@ -430,9 +431,9 @@ pub fn find_ocl_passable_around(
             let angle_offset = angle_spacing * i as f32;
             let try_at = |angle: f32| -> Option<Vec3> {
                 let pos = Vec3::new(
-                    target.x + dist * angle.cos(),
+                    target.x + dist * angle.p_cos(),
                     target.y,
-                    target.z + dist * angle.sin(),
+                    target.z + dist * angle.p_sin(),
                 );
                 is_clear_cell(pos).then_some(pos)
             };
@@ -1030,8 +1031,8 @@ mod tests {
         assert_eq!(plan.create_loc, OclCreateLocType::EdgeNearSource);
         assert_eq!(plan.ocl_name, "SUPERWEAPON_LeafletDrop");
         // Creation should be on map edge near source (50,50), not at target.
-        let d_src = (plan.creation_coord.x - 50.0).hypot(plan.creation_coord.z - 50.0);
-        let d_tgt = (plan.creation_coord.x - 400.0).hypot(plan.creation_coord.z - 400.0);
+        let d_src = (plan.creation_coord.x - 50.0).p_hypot(plan.creation_coord.z - 50.0);
+        let d_tgt = (plan.creation_coord.x - 400.0).p_hypot(plan.creation_coord.z - 400.0);
         assert!(d_src < d_tgt);
     }
 

@@ -13,6 +13,7 @@
 //!
 //! Railroad contact callbacks run in the receiving partition collision phase.
 
+use generals_game_domain::math::PortableMath as _;
 use super::ObjectId;
 use crate::game_logic::{AudioEventRequest, GameLogic, KindOf};
 pub use generals_sim::railroad::{
@@ -161,8 +162,8 @@ fn leftover_normalize_to_range(
 
 fn leftover_mu_law(value: f32, max_value: f32, mu: f32) -> f32 {
     let normalized = value / max_value.max(0.0001);
-    let numerator = (1.0 + mu * normalized.abs()).ln();
-    let denominator = (1.0 + mu).ln();
+    let numerator = (1.0 + mu * normalized.abs()).p_ln();
+    let denominator = (1.0 + mu).p_ln();
     normalized.signum() * (numerator / denominator)
 }
 
@@ -494,7 +495,7 @@ impl GameLogic {
             return Some(existing);
         }
         let radius = parent.geometry_info().major_radius * 2.0;
-        let (sin, cos) = parent.get_orientation().sin_cos();
+        let (sin, cos) = parent.get_orientation().p_sin_cos();
         let rear = parent.get_position() - Vec3::new(cos, 0.0, -sin) * radius;
         self.partition_manager
             .closest_in_radius(rear.x, rear.z, radius, |raw| {
@@ -693,7 +694,7 @@ mod tests {
                 "{actual:?} vs {expected:?}"
             );
             let forward = object.get_transform_matrix().x_axis;
-            assert!((forward.z.atan2(forward.x) - 1.01649).abs() < 0.00001);
+            assert!((forward.z.p_atan2(forward.x) - 1.01649).abs() < 0.00001);
         }
     }
 

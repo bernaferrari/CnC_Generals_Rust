@@ -1,5 +1,6 @@
 //! Authored boat flotation and rocking, from FloatUpdate.cpp.
 
+use generals_game_domain::math::PortableMath as _;
 use game_engine::common::ini::{FieldParse, INI, INIError};
 use game_engine::common::thing::module::NameKeyType;
 use generals_game_domain::primitives::Bool;
@@ -60,12 +61,12 @@ impl FloatUpdateState {
 /// FloatUpdate.cpp:102–105 computes sway from the current logic frame.
 pub fn sway_angles(frame: u32) -> (f32, f32) {
     let angle = frame as f32;
-    ((angle * 0.0291).sin() * 0.05, (angle * 0.0515).sin() * 0.05)
+    ((angle * 0.0291).p_sin() * 0.05, (angle * 0.0515).p_sin() * 0.05)
 }
 
 /// FloatUpdate.cpp:107–116 preserves the previous instance's Z rotation.
 pub fn rocked_instance_z_up(previous: Mat4, yaw: f32, pitch: f32) -> Mat4 {
-    let z = previous.x_axis.y.atan2(previous.x_axis.x);
+    let z = previous.x_axis.y.p_atan2(previous.x_axis.x);
     Mat4::from_rotation_z(z) * Mat4::from_rotation_y(yaw) * Mat4::from_rotation_x(pitch)
 }
 

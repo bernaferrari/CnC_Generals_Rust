@@ -5,6 +5,7 @@
 //! simulation (rain on fire, mud, wind, sight) can never disagree with what
 //! is on screen.
 
+use generals_game_domain::math::PortableMath as _;
 use glam::Vec2;
 use serde::{Deserialize, Serialize};
 
@@ -134,7 +135,7 @@ impl Sky {
     /// Colour of the light, relative to the map's own.
     pub fn daylight(&self) -> [f32; 3] {
         // 1 at noon, -1 in the depth of dusk. Long noons, short dusks.
-        let height = (self.day * std::f32::consts::TAU).cos() + 0.45;
+        let height = (self.day * std::f32::consts::TAU).p_cos() + 0.45;
         let mix = |a: [f32; 3], b: [f32; 3], t: f32| {
             let t = t.clamp(0., 1.);
             std::array::from_fn(|i| a[i] + (b[i] - a[i]) * t)

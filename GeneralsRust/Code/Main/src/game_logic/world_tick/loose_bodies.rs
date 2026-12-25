@@ -1,6 +1,7 @@
 //! Dead machines and their pieces as rigid bodies. A hull that dies keeps the
 //! motion of the blow, tumbles, slides, and comes to rest along the ground.
 //! At rest it leaves the tick entirely until another blast reaches it.
+use generals_game_domain::math::PortableMath as _;
 use super::super::*;
 use generals_sim::body::{self, loose::{Ground, Loose}};
 use generals_sim::material::Material;
@@ -47,7 +48,7 @@ impl Object {
     /// Pieces join the shared physics on the first force they receive.
     pub(super) fn admit_loose_body(&mut self) -> bool {
         if self.loose.is_none() {
-            let size = (self.physics_get_mass() / 5.).cbrt().clamp(0.5, 3.);
+            let size = (self.physics_get_mass() / 5.).p_cbrt().clamp(0.5, 3.);
             self.set_loose(Vec3::new(2.3, 0.7, 1.5) * size);
         }
         self.absorb_forces()
@@ -194,7 +195,7 @@ impl Object {
         let seed = self.id.0;
         let Some(body) = self.loose.as_mut() else { return };
         let out = away.with_y(0.).try_normalize().unwrap_or(Vec3::ZERO);
-        let side = (seed as f32 * 2.399).sin();
+        let side = (seed as f32 * 2.399).p_sin();
         let velocity = out * (0.52 * speed) + Vec3::Y * (0.85 * speed);
         let arm = -out * (0.45 * body.half.x) - Vec3::Y * (0.6 * body.half.y)
             + Vec3::Y.cross(out) * (0.5 * side * body.half.z);

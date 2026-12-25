@@ -335,7 +335,7 @@ impl GameLogic {
     ) -> impl Iterator<Item = u32> + 'a {
         let template = source.get_template();
         let legacy_duration = (template.receiving_client_template.is_none()
-            && is_saboteur_template(&source.template_name))
+            && source.plays(crate::game_logic::Role::Saboteur))
         .then_some(SABOTEUR_POWER_DURATION_FRAMES);
         let target_player = target.owner_player_id.and_then(|id| self.get_player(id));
         let eligible = !template.power_plant_sabotage_rules.is_empty()
@@ -381,7 +381,7 @@ impl GameLogic {
                 )
                 .map(|adapter| adapter.data.steal_cash_amount);
         }
-        is_saboteur_template(&source.template_name).then_some(SABOTEUR_STEAL_CASH_AMOUNT)
+        source.plays(crate::game_logic::Role::Saboteur).then_some(SABOTEUR_STEAL_CASH_AMOUNT)
     }
 
     /// Authored `SabotageSupplyDropzoneCrateCollide::m_stealCashAmount` or retail
@@ -401,7 +401,7 @@ impl GameLogic {
                 )
                 .map(|adapter| adapter.data.steal_cash_amount);
         }
-        is_saboteur_template(&source.template_name).then_some(SABOTEUR_STEAL_CASH_AMOUNT)
+        source.plays(crate::game_logic::Role::Saboteur).then_some(SABOTEUR_STEAL_CASH_AMOUNT)
     }
 
     /// Authored `SabotageMilitaryFactoryCrateCollide::m_sabotageFrames` or retail
@@ -418,7 +418,7 @@ impl GameLogic {
                 )
                 .map(|adapter| adapter.data.sabotage_frames);
         }
-        is_saboteur_template(&source.template_name).then_some(SABOTEUR_MILITARY_DURATION_FRAMES)
+        source.plays(crate::game_logic::Role::Saboteur).then_some(SABOTEUR_MILITARY_DURATION_FRAMES)
     }
 
     /// Authored `SabotageInternetCenterCrateCollide::m_sabotageFrames` or retail
@@ -435,7 +435,7 @@ impl GameLogic {
                 )
                 .map(|adapter| adapter.data.sabotage_frames);
         }
-        is_saboteur_template(&source.template_name).then_some(SABOTEUR_INTERNET_DURATION_FRAMES)
+        source.plays(crate::game_logic::Role::Saboteur).then_some(SABOTEUR_INTERNET_DURATION_FRAMES)
     }
 
     /// True when `source` authors the sabotage collide module matching `effect`
@@ -466,7 +466,7 @@ impl GameLogic {
                 }
             };
         }
-        is_saboteur_template(&source.template_name)
+        source.plays(crate::game_logic::Role::Saboteur)
     }
 
     /// True when `source` can issue a sabotage command against `target`.
@@ -497,13 +497,13 @@ impl GameLogic {
                 target.is_kind_of(KindOf::FSInternetCenter),
                 target.is_kind_of(KindOf::FSFake),
                 target.is_kind_of(KindOf::FSSupplyDropzone),
-                is_aircraft_carrier_template(&target.template_name),
+                target.plays(crate::game_logic::Role::AircraftCarrier),
             ) {
                 return self.saboteur_supports_effect(source, effect);
             }
             return false;
         }
-        is_saboteur_template(&source.template_name)
+        source.plays(crate::game_logic::Role::Saboteur)
     }
 }
 

@@ -23,6 +23,7 @@
 //! flight / doors / afterburner / departure). Gattling/howitzer/decals remain
 //! host residual matching leftover SpectreGunshipUpdate.
 
+use generals_game_domain::math::PortableMath as _;
 use glam::Vec3;
 use serde::{Deserialize, Serialize};
 
@@ -199,7 +200,7 @@ impl HostSpectreGunshipDeploymentData {
     }
 
     pub fn orientation_toward_target(spawn: Vec3, target: Vec3) -> f32 {
-        (target.z - spawn.z).atan2(target.x - spawn.x)
+        (target.z - spawn.z).p_atan2(target.x - spawn.x)
     }
 
     /// Record an initiate residual plan (spawn coords + template).
@@ -301,7 +302,7 @@ pub fn find_farthest_edge_point_residual(
     let mut best = candidates[0];
     let mut best_d = -1.0f32;
     for c in candidates {
-        let d = (c.x - target.x).hypot(c.z - target.z);
+        let d = (c.x - target.x).p_hypot(c.z - target.z);
         if d > best_d {
             best_d = d;
             best = c;
@@ -378,8 +379,8 @@ mod tests {
         let edge = find_farthest_edge_point_residual(target, 0.0, 0.0, 500.0, 500.0, 120.0);
         let spawn = d.final_spawn_position(edge, target);
         // Spawn should be further from target than the edge point.
-        let de = (edge.x - target.x).hypot(edge.z - target.z);
-        let ds = (spawn.x - target.x).hypot(spawn.z - target.z);
+        let de = (edge.x - target.x).p_hypot(edge.z - target.z);
+        let ds = (spawn.x - target.x).p_hypot(spawn.z - target.z);
         assert!(ds > de + 200.0);
     }
 

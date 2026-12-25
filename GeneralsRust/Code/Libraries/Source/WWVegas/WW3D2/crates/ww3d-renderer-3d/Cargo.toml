@@ -41,7 +41,6 @@ criterion = {workspace = true, features = ["html_reports"]}
 [features]
 default = []
 serde_support = ["serde"]
-debug_logging = []
 
 [[bench]]
 name = "rendering_effects_bench"

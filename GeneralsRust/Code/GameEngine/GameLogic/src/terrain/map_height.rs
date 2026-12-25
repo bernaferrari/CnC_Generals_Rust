@@ -1,5 +1,6 @@
 //! TerrainLogic map height behavior.
 
+use generals_game_domain::math::PortableMath as _;
 use super::*;
 use crate::system::map_loader::MapData;
 
@@ -505,7 +506,7 @@ impl TerrainLogic {
     /// C++ `makeAlignToNormalMatrix` — X points at `angle`, Z is the terrain normal.
     pub fn make_align_to_normal_matrix(angle: Real, pos: &Coord3D, normal: &Coord3D) -> Matrix3D {
         let z = *normal;
-        let mut x = Coord3D::new(angle.cos(), angle.sin(), 0.0);
+        let mut x = Coord3D::new(angle.p_cos(), angle.p_sin(), 0.0);
         if z.z != 0.0 {
             x.z = -(x.x * z.x + x.y * z.y) / z.z;
             let len = x.length();

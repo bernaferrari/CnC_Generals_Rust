@@ -12,6 +12,7 @@
 //! receives, so two clients that observe the same world agree exactly.
 //! Coordinates are the field's ground plane (world x, z).
 
+use generals_game_domain::math::PortableMath as _;
 use crate::material::Material;
 use glam::Vec2;
 
@@ -48,7 +49,7 @@ pub fn crater_profile(d: f32) -> f32 {
     let bowl = if d < 1. { -(1. - d * d).powi(2) } else { 0. };
     let rim = if d < 1.6 {
         let t = (d - 1.) / 0.27;
-        0.24 * (-t * t).exp() * (1. - (d / 1.6).powi(8))
+        0.24 * (-t * t).p_exp() * (1. - (d / 1.6).powi(8))
     } else {
         0.
     };
@@ -237,7 +238,7 @@ impl GroundRelief {
                 }
                 let groove = |offset: f32| {
                     let t = (c - offset) / width;
-                    (-t * t).exp()
+                    (-t * t).p_exp()
                 };
                 let w = (1. - a * a) * (groove(track) + groove(-track));
                 if w < 1.0e-3 {
@@ -271,7 +272,7 @@ impl GroundRelief {
         if self.relax_clock < RELAX_STEP {
             return;
         }
-        let k = 0.5f32.powf(self.relax_clock / RUT_HALF_LIFE);
+        let k = 0.5f32.p_powf(self.relax_clock / RUT_HALF_LIFE);
         self.relax_clock = 0.;
         self.revision += 1;
         self.active_ruts.retain(|&i| {

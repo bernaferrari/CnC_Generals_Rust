@@ -1,3 +1,4 @@
+use generals_game_domain::math::PortableMath as _;
 use super::*;
 
 impl Object {
@@ -1327,7 +1328,7 @@ impl Object {
         let Some(data) = self.structure_topple_data.as_ref() else {
             return;
         };
-        let angle = data.dir_y.atan2(data.dir_x);
+        let angle = data.dir_y.p_atan2(data.dir_x);
         let original = self.get_orientation();
         self.set_orientation_with_effects(original, effects);
         let matrix = crate::game_logic::host_structure_topple::pose::rotate_done_basis(
@@ -1358,7 +1359,7 @@ impl Object {
     /// Attach residual ToppleUpdate when template is topple-capable.
     pub fn ensure_topple_data(&mut self) {
         if self.topple_data.is_none()
-            && crate::game_logic::host_topple::is_topple_capable_template(&self.template_name)
+            && self.plays(crate::game_logic::Role::Topples)
         {
             let mut td = crate::game_logic::host_topple::HostToppleData::default();
             td.bind_authored_for_template(&self.template_name);

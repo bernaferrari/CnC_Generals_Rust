@@ -276,7 +276,7 @@ impl CnCGameEngine {
         let lan = if matches!(mode, GameMode::Lan | GameMode::Multiplayer) {
             match self.lan_launch_config(skirmish.as_ref()) {
                 Ok(config) => Some(config),
-                Err(error) => return self.abort_lan_start(error),
+                Err(error) => return self.leave_lan_game(error),
             }
         } else {
             None
@@ -467,7 +467,7 @@ impl CnCGameEngine {
         else {
             #[cfg(all(feature = "network", feature = "game_client"))]
             if lan.is_some() {
-                return self.abort_lan_start("Could not load the selected LAN map.".into());
+                return self.leave_lan_game("Could not load the selected LAN map.".into());
             }
             error!(
                 "Cannot start {:?}: neither requested map '{}' nor fallback '{}' loaded",
@@ -478,7 +478,7 @@ impl CnCGameEngine {
         };
         #[cfg(all(feature = "network", feature = "game_client"))]
         if lan.is_some() && loaded_map_name != map_name {
-            return self.abort_lan_start("Could not load the selected LAN map.".into());
+            return self.leave_lan_game("Could not load the selected LAN map.".into());
         }
         let map_load_elapsed = map_load_started.elapsed();
 
@@ -532,7 +532,7 @@ impl CnCGameEngine {
         if let Err(error) = self.seed_presentation_after_match_start() {
             #[cfg(all(feature = "network", feature = "game_client"))]
             if lan.is_some() {
-                return self.abort_lan_start(format!("Cannot display the LAN match: {error}"));
+                return self.leave_lan_game(format!("Cannot display the LAN match: {error}"));
             }
             error!("Match start cannot complete native presentation: {error}");
             return Ok(());
@@ -548,7 +548,7 @@ impl CnCGameEngine {
         if let Some(config) = lan
             && let Err(error) = self.start_lan_loading_wait(config)
         {
-            return self.abort_lan_start(error);
+            return self.leave_lan_game(error);
         }
         if !matches!(mode, GameMode::Lan | GameMode::Multiplayer) || self.live_multiplayer.is_none()
         {

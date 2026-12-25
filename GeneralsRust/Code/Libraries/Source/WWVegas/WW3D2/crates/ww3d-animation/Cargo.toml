@@ -21,4 +21,3 @@ wgpu = { workspace = true, optional = true }
 [features]
 default = []
 wgpu-renderer = ["wgpu"]
-renderer-3d = []

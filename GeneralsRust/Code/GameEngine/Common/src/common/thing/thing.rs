@@ -9,6 +9,7 @@
 //! Common data will be held in the Thing and systems that need to work with
 //! both of them will work with "Things"
 
+use generals_game_domain::math::PortableMath as _;
 use crate::common::ini::get_global_data as get_engine_global_data;
 use crate::common::{
     rts::{AsciiString, Real},
@@ -275,8 +276,8 @@ impl BaseThing {
     /// C++ `getUnitDirectionVector2D`: Cos/Sin of cached angle, then VALID_DIRVECTOR.
     fn refresh_direction_cache(&mut self) {
         let angle = self.cached_angle;
-        self.cached_dir_vector.x = angle.cos();
-        self.cached_dir_vector.y = angle.sin();
+        self.cached_dir_vector.x = angle.p_cos();
+        self.cached_dir_vector.y = angle.p_sin();
         self.cached_dir_vector.z = 0.0;
         self.cache_flags.set(CacheFlags::VALID_DIRVECTOR);
     }
@@ -416,8 +417,8 @@ impl Thing for BaseThing {
             }
             self.transform = mtx;
         } else {
-            let cos_angle = angle.cos();
-            let sin_angle = angle.sin();
+            let cos_angle = angle.p_cos();
+            let sin_angle = angle.p_sin();
             self.transform = Matrix3D::new([
                 [cos_angle, -sin_angle, 0.0, pos.x],
                 [sin_angle, cos_angle, 0.0, pos.y],

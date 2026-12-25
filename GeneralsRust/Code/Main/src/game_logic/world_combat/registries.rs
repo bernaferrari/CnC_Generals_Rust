@@ -1,6 +1,7 @@
 //! Host combat `impl GameLogic` — `registries`.
 //! Child of `world_combat` (itself a child of `game_logic.rs`).
 #![allow(unused_imports, non_snake_case)]
+use generals_game_domain::math::PortableMath as _;
 use super::super::*;
 
 use crate::read_or_recover;
@@ -55,7 +56,7 @@ fn garrison_evac_side_points(
     let door_y = garrison_evac_rand(seed.wrapping_add(1), minor / 2.0, minor * 2.0) * scalar;
     let walk_x = garrison_evac_rand(seed.wrapping_add(2), -major, major);
     let walk_y = minor * 10.0 * scalar;
-    let (sin, cos) = yaw.sin_cos();
+    let (sin, cos) = yaw.p_sin_cos();
     let start = glam::Vec3::new(
         origin.x + door_x * cos - door_y * sin,
         origin.y,
@@ -88,7 +89,7 @@ fn garrison_evac_cliff_start(
     if standable(origin) {
         return origin;
     }
-    let (sin, cos) = yaw.sin_cos();
+    let (sin, cos) = yaw.p_sin_cos();
     let mut front = origin;
     front.x -= major * cos;
     front.z -= major * sin;

@@ -7,6 +7,7 @@
 //! current object/path facts and execute object mutation, physics, audio, path
 //! storage, terrain lookup, and presentation effects.
 
+use generals_game_domain::math::PortableMath as _;
 use crate::pathfinding::PATHFIND_CELL_SIZE_F;
 use game_engine::common::game_common::LOGICFRAMES_PER_SECOND;
 use glam::Vec3;
@@ -275,7 +276,7 @@ pub fn evaluate_need_to_rotate(
     if dx * dx + dz * dz < 1.0e-6 {
         return false;
     }
-    let desired = (-dz).atan2(dx);
+    let desired = (-dz).p_atan2(dx);
     normalized_delta(desired - orientation).abs() > std::f32::consts::PI / 30.0
 }
 

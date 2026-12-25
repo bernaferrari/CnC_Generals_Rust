@@ -834,13 +834,7 @@ impl GameLogic {
                 if obj.is_parachuting() {
                     return;
                 }
-                let has_module = obj
-                    .get_template()
-                    .legacy_traits_for_name(&obj.template_name)
-                    .map_or_else(
-                        || is_auto_find_healing_template(&obj.template_name),
-                        |traits| traits.auto_find_healing,
-                    );
+                let has_module = obj.plays(crate::game_logic::Role::SeeksHealing);
                 let is_idle = matches!(obj.ai_state(), AIState::Idle);
                 let is_ai = self
                     .player_owner_for_host_object(obj)
@@ -857,7 +851,7 @@ impl GameLogic {
                 ) {
                     return;
                 }
-                (obj.get_position(), is_pilot_template(&obj.template_name))
+                (obj.get_position(), obj.plays(crate::game_logic::Role::Pilot))
             }
             _ => return,
         };

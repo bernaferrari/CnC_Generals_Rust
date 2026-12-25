@@ -199,7 +199,7 @@ impl<'a> CommandExecutor<'a> {
                     unit.is_alive()
                         && unit.can_move()
                         && unit_id != target_id
-                        && crate::game_logic::is_terrorist_template(&unit.template_name)
+                        && unit.plays(crate::game_logic::Role::Terrorist)
                 })
                 .unwrap_or(false);
             if !can_issue {
@@ -747,7 +747,7 @@ impl<'a> CommandExecutor<'a> {
                 .host_object(unit_id)
                 .map(|unit| {
                     can_activate_black_lotus_ability(
-                        is_black_lotus_template(&unit.template_name),
+                        unit.plays(crate::game_logic::Role::BlackLotus),
                         unit.is_alive(),
                     ) && unit.can_move()
                         && unit.team != target_team
@@ -837,7 +837,7 @@ impl<'a> CommandExecutor<'a> {
                 .host_object(unit_id)
                 .map(|unit| {
                     can_activate_black_lotus_ability(
-                        is_black_lotus_template(&unit.template_name),
+                        unit.plays(crate::game_logic::Role::BlackLotus),
                         unit.is_alive(),
                     ) && unit.can_move()
                         && unit.team != target_team

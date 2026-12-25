@@ -16,6 +16,7 @@
 //!
 //! Coordinates are Y-up world units (x, z on the ground plane).
 
+use generals_game_domain::math::PortableMath as _;
 use crate::material::Material;
 pub mod blast;
 pub mod relief;
@@ -583,14 +584,14 @@ impl EnvironmentField {
             return;
         }
         self.relief.advance(dt);
-        let heat_k = 0.5f32.powf(dt / HEAT_HALF_LIFE);
-        let settle_k = 0.5f32.powf(dt / DISTURBANCE_HALF_LIFE);
-        let scorch_k = 0.5f32.powf(dt / SCORCH_HALF_LIFE);
-        let taint_k = 0.5f32.powf(dt / TAINT_HALF_LIFE);
-        let dose_k = 0.5f32.powf(0.25 * dt);
-        let pressure_k = 0.5f32.powf(dt / PRESSURE_HALF_LIFE);
-        let recoil_k = 0.5f32.powf(dt / 0.35);
-        let gust_k = 0.5f32.powf(dt / WIND_IMPULSE_HALF_LIFE);
+        let heat_k = 0.5f32.p_powf(dt / HEAT_HALF_LIFE);
+        let settle_k = 0.5f32.p_powf(dt / DISTURBANCE_HALF_LIFE);
+        let scorch_k = 0.5f32.p_powf(dt / SCORCH_HALF_LIFE);
+        let taint_k = 0.5f32.p_powf(dt / TAINT_HALF_LIFE);
+        let dose_k = 0.5f32.p_powf(0.25 * dt);
+        let pressure_k = 0.5f32.p_powf(dt / PRESSURE_HALF_LIFE);
+        let recoil_k = 0.5f32.p_powf(dt / 0.35);
+        let gust_k = 0.5f32.p_powf(dt / WIND_IMPULSE_HALF_LIFE);
         let rain = self.rain;
         // Under rain the field keeps the world's water balance; the map's
         // climate shapes how fast local splashes and soakings dry out.
@@ -631,13 +632,13 @@ impl EnvironmentField {
                 // map is cold and settled: skip the per-cell powers there.
                 if cell.heat != 0. {
                     let inertia = material.thermal_capacity();
-                    cell.heat *= heat_k.powf((1. + 2. * cell.wetness + rain) / inertia);
+                    cell.heat *= heat_k.p_powf((1. + 2. * cell.wetness + rain) / inertia);
                 }
                 cell.wetness = next_wetness(cell.wetness, material, cell.heat, rain, dt, drying)
                     .max(background.get(material));
                 // Damp soil settles quickly; dry sand keeps drifting.
                 if cell.disturbance != 0. {
-                    cell.disturbance *= settle_k.powf(1. + cell.wetness);
+                    cell.disturbance *= settle_k.p_powf(1. + cell.wetness);
                 }
                 cell.scorch *= scorch_k;
                 if cell.taint != Vec2::ZERO {
@@ -722,7 +723,7 @@ impl EnvironmentField {
 
     /// The same for dust and poison lying on a bridge.
     pub fn remember_deck(&mut self, layer: u8, at: Vec2, film: &landscape::Film) {
-        let harm = Vec2::new(1. - (-0.9 * film.fallout).exp(), 1. - (-2. * film.gas).exp());
+        let harm = Vec2::new(1. - (-0.9 * film.fallout).p_exp(), 1. - (-2. * film.gas).p_exp());
         self.splat(Receiver::from_layer(layer), at, landscape::SPAN * 1.42, |cell, _, w, _| {
             cell.taint = cell.taint.max(w * harm);
             if w > 0.5 {
@@ -739,9 +740,9 @@ impl EnvironmentField {
         let film = (c.water * 2. + c.damp * 0.72).min(1.);
         let bare = (c.relief.abs() * 0.35 + c.rubble * 0.16 + c.compaction * 0.6).min(1.);
         // Heavy deposits saturate: ten times the dust is not ten times the stain.
-        let taint = Vec2::new(1. - (-0.9 * c.fallout).exp(), 1. - (-2. * c.concentration()).exp());
+        let taint = Vec2::new(1. - (-0.9 * c.fallout).p_exp(), 1. - (-2. * c.concentration()).p_exp());
         // Vapour harms as much as the puddle it came from.
-        let harm = Vec2::new(taint.x, 1. - (-2. * (c.gas + c.concentration())).exp());
+        let harm = Vec2::new(taint.x, 1. - (-2. * (c.gas + c.concentration())).p_exp());
         self.splat(
             Receiver::Terrain,
             at,

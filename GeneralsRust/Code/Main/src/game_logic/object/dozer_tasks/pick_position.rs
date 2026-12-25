@@ -1,6 +1,7 @@
 //! Receiving adaptation of the accepted native Partition Pick query.
 //! Sampling and collision dispatch are the same source kernels; coordinates
 //! cross the Main XZ / original XY seam only at this boundary.
+use generals_game_domain::math::PortableMath as _;
 use super::*;
 impl GameLogic {
     pub(crate) fn dozer_pick_action_position_owned(
@@ -41,7 +42,7 @@ impl GameLogic {
                 return Err(fail("Dozer Pick receiving partition roster is incomplete"));
             }
         }
-        let start = (source.z - center.z).atan2(source.x - center.x);
+        let start = (source.z - center.z).p_atan2(source.x - center.x);
         let cpp_center = Vec3::new(center.x, center.z, center.y);
         let picked =
             generals_sim::dozer::sample_action_position(

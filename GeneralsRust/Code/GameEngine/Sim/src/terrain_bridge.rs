@@ -1,5 +1,6 @@
 //! Authored terrain bridge geometry, ordered spans, and receiving damage state.
 
+use generals_game_domain::math::PortableMath as _;
 use crate::pathfinding::PATHFIND_CELL_SIZE_F;
 use generals_game_domain::body::BodyDamageType;
 use glam::{Vec2, Vec3};
@@ -109,8 +110,8 @@ impl BridgeInfo {
         halfsize_y: f32,
         bridge_object_id: u32,
     ) -> Self {
-        let c = angle.cos();
-        let s = angle.sin();
+        let c = angle.p_cos();
+        let s = angle.p_sin();
 
         let from_left = Vec3::new(
             position.x - halfsize_x * c - halfsize_y * s,

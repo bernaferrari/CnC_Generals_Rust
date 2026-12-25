@@ -1,5 +1,6 @@
 //! Live RailroadBehavior::onCollide, dispatched by the receiving partition.
 
+use generals_game_domain::math::PortableMath as _;
 use super::*;
 use crate::game_logic::combat::DamageType;
 use crate::game_logic::host_usa_pilot::HostDeathType;
@@ -96,7 +97,7 @@ impl GameLogic {
             || (car.conductor_state == HostConductorState::Coast && speed < garrison_speed);
         let infantry = other.is_kind_of(KindOf::Infantry);
         let train_pos = train.get_position();
-        let (sin, cos) = train.get_orientation().sin_cos();
+        let (sin, cos) = train.get_orientation().p_sin_cos();
         let direction = Vec3::new(cos, 0.0, -sin);
         let other_pos = other.get_position();
         let delta = other_pos - train_pos;

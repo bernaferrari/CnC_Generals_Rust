@@ -1,6 +1,7 @@
 //! Host objects `impl GameLogic` — `crates_radar_power`.
 //! crates, parachute, radar, power. Child of `world_objects` (itself a child of `game_logic.rs`).
 #![allow(unused_imports, non_snake_case)]
+use generals_game_domain::math::PortableMath as _;
 use super::super::*;
 
 impl GameLogic {
@@ -69,7 +70,7 @@ impl GameLogic {
                 continue;
             }
             let pos = flight.current_pos;
-            let yaw = flight.dir_z.atan2(flight.dir_x);
+            let yaw = flight.dir_z.p_atan2(flight.dir_x);
             if !self.set_owned_object_position_with_effects(tid, pos, self.frame, effects) {
                 continue;
             }

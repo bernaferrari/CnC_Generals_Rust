@@ -67,7 +67,7 @@ impl GameLogic {
                 None => {
                     obj.authors_behavior_module("PropagandaTowerBehavior")
                         || (tmpl.receiving_object_definition.is_none()
-                            && is_propaganda_tower(&obj.template_name))
+                            && obj.plays(crate::game_logic::Role::PropagandaTower))
                 }
             };
             if !is_source {

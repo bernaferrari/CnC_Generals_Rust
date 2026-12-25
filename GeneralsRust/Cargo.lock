@@ -3495,6 +3495,7 @@ version = "0.1.0"
 dependencies = [
  "bitflags 2.13.2",
  "glam",
+ "libm",
  "serde",
 ]
 
@@ -3591,6 +3592,7 @@ name = "generals_save"
 version = "0.1.0"
 dependencies = [
  "bincode",
+ "rmp-serde",
  "serde",
  "zstd",
 ]
@@ -3758,6 +3760,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "e762b9b188634fc508d4ec54b62ea3d352c43fd431d18d05d46f559f217f4725"
 dependencies = [
  "bytemuck",
+ "libm",
  "serde_core",
 ]
 

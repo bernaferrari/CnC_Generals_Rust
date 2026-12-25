@@ -1,3 +1,4 @@
+use generals_game_domain::math::PortableMath as _;
 use super::*;
 
 // All surface and bridge connectivity uses the same minimum-ID rule.
@@ -33,7 +34,7 @@ impl HostWallPiece {
             orientation,
             major,
             minor,
-            inverse_rotation: (-orientation).sin_cos(),
+            inverse_rotation: (-orientation).p_sin_cos(),
         }
     }
 }
@@ -947,7 +948,7 @@ impl PathfindingGrid {
     }
 
     pub(super) fn wall_piece_aabb(piece: &HostWallPiece) -> (f32, f32, f32, f32) {
-        let (s, c) = piece.orientation.sin_cos();
+        let (s, c) = piece.orientation.p_sin_cos();
         let mut lo_x = f32::MAX;
         let mut lo_z = f32::MAX;
         let mut hi_x = f32::MIN;

@@ -1,5 +1,6 @@
 //! Per-carrier continuation for the artillery DeliverPayload order.
 
+use generals_game_domain::math::PortableMath as _;
 use game_engine::common::game_common::SECONDS_PER_LOGICFRAME_REAL;
 use generals_game_domain::primitives::Region3D;
 use glam::Vec3 as Coord3D;
@@ -355,7 +356,7 @@ impl HostArtilleryBarrageFlightData {
         if flight.is_off_map() {
             return self.begin_recovery(flight, close_door);
         }
-        let (sin, cos) = flight.heading.sin_cos();
+        let (sin, cos) = flight.heading.p_sin_cos();
         let destination =
             flight.position.with_y(0.0) + Vec3::new(cos, 0.0, sin) * (2.2 * flight.turn_radius());
         self.set_phase(ArtilleryDeliveryPhase::Reapproach { destination });
@@ -375,7 +376,7 @@ impl HostArtilleryBarrageFlightData {
 
     fn depart(&mut self, flight: ArtilleryFlightFrame, close_door: bool) -> ArtilleryDeliveryEvent {
         let (min_x, min_z, max_x, max_z) = self.map_edges(flight.map);
-        let (sin, cos) = flight.heading.sin_cos();
+        let (sin, cos) = flight.heading.p_sin_cos();
         let destination =
             head_off_map_exit_point_residual(flight.position, cos, sin, min_x, min_z, max_x, max_z);
         self.set_phase(ArtilleryDeliveryPhase::HeadOffMap {

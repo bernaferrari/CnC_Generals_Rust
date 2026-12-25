@@ -1,6 +1,7 @@
 //! Combat Chinook counters, armed riders, listening outpost and troop crawler flows.
 //! The per-frame Chinook flight controller lives in `chinook_controller`.
 
+use generals_game_domain::math::PortableMath as _;
 use super::*;
 
 impl GameLogic {
@@ -484,8 +485,8 @@ impl GameLogic {
                 );
             }
             // Drop near crawler and order attack.
-            let angle = (occ_id.0 as f32 + i as f32 * 1.37).sin().atan2(1.0) + i as f32 * 0.7;
-            let offset = Vec3::new(angle.cos(), 0.0, angle.sin()) * 8.0;
+            let angle = (occ_id.0 as f32 + i as f32 * 1.37).p_sin().p_atan2(1.0) + i as f32 * 0.7;
+            let offset = Vec3::new(angle.p_cos(), 0.0, angle.p_sin()) * 8.0;
             if let Some(unit) = self.objects.get_mut(&occ_id) {
                 unit.stop_moving(&mut crate::game_logic::ObjectAudio::queue(
                     &mut self.queued_audio_events,

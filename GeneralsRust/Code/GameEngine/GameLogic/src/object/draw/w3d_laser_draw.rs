@@ -6,6 +6,7 @@
 //! C++ parity note: `LaserUpdate` owns laser position and width lifetime. This
 //! draw module only mirrors that state into beam line geometry.
 
+use generals_game_domain::math::PortableMath as _;
 use super::draw_module::*;
 use crate::common::*;
 use game_engine::common::ini::{FieldParse, INIError, INI};
@@ -243,8 +244,8 @@ impl W3DLaserDraw {
                     let scaled_start = dist_start / half_length * std::f32::consts::PI * 0.5;
                     let scaled_end = dist_end / half_length * std::f32::consts::PI * 0.5;
 
-                    let height_start = scaled_start.cos() * data.arc_height;
-                    let height_end = scaled_end.cos() * data.arc_height;
+                    let height_start = scaled_start.p_cos() * data.arc_height;
+                    let height_end = scaled_end.p_cos() * data.arc_height;
 
                     let mut curved_start = segment_start;
                     let mut curved_end = segment_end;

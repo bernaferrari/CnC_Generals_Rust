@@ -27,6 +27,7 @@
 //! Churned ground, scorch and splash wetness therefore change what players
 //! see, never where units go; anything that must move a unit reads this
 //! file's store.
+use generals_game_domain::math::PortableMath as _;
 use super::script_loader::BlendTileData;
 use crate::presentation_frame::PresentationRoadSegment;
 use game_engine::common::crc::Crc;
@@ -262,7 +263,7 @@ impl super::Object {
         let p = self.get_position();
         let angle = self.get_orientation();
         // Heading is (cos, -sin) in host XZ; left is a quarter turn up.
-        let left = Vec2::new(-angle.sin(), -angle.cos()) * (half_width * 0.75);
+        let left = Vec2::new(-angle.p_sin(), -angle.p_cos()) * (half_width * 0.75);
         let patch = half_width * 0.5;
         SideGrip {
             left: map.contact_grip(p.x + left.x, p.z + left.y, patch),

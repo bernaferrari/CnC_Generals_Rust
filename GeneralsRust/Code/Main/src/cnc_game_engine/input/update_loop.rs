@@ -621,7 +621,7 @@ impl CnCGameEngine {
                     return match session.poll_loading() {
                         Ok(false) => Ok(()),
                         Ok(true) => self.transition_to_state(GameState::InGame),
-                        Err(error) => self.abort_lan_start(error),
+                        Err(error) => self.leave_lan_game(error),
                     }.map(|()| None);
                 }
                 // Wave 604: loading client residual via host helper.
@@ -668,6 +668,22 @@ impl CnCGameEngine {
             #[cfg(not(gpui_menu_native))]
             let planning = false;
         planning
+    }
+
+    /// Write this side's view of the world, one line per object, so that the
+    /// files of two players can be compared to find what differed first.
+    #[cfg(all(feature = "network", feature = "game_client"))]
+    fn record_mismatch(&self, slot: u8) -> String {
+        let mut reason = "The players' games no longer match, so the match was stopped.".to_owned();
+        let path = std::path::Path::new("crashes")
+            .join(format!("mismatch-player{slot}-frame{}.txt", self.game_logic.frame));
+        let written = std::fs::create_dir_all("crashes")
+            .and_then(|()| std::fs::write(&path, self.game_logic.mismatch_report()));
+        match written {
+            Ok(()) => reason.push_str(&format!(" Details: {}", path.display())),
+            Err(error) => warn!("Could not write {}: {error}", path.display()),
+        }
+        reason
     }
 
     fn update_game_tick(&mut self, dt: f32, visual_dt: f32) -> Result<(), String> {
@@ -737,9 +753,12 @@ impl CnCGameEngine {
                     .add_player_message(&sender_name, &line.message, target);
                 self.host_push_info_message(&format!("{sender_name}: {}", line.message));
             }
+            #[cfg(all(feature = "network", feature = "game_client"))]
             if out_of_sync_now {
-                error!("Multiplayer session detected CRC out-of-sync!");
-                self.host_push_info_message("GAME HAS DETECTED A MISMATCH (OUT OF SYNC)");
+                // Two worlds that disagree never agree again: anything played
+                // from here on would be a different match on each computer.
+                let reason = self.record_mismatch(local_slot);
+                return self.leave_lan_game(reason);
             }
             if let Some(exec_frame) = executed_frame {
                 // Inject synchronized peer commands directly into GameLogic's

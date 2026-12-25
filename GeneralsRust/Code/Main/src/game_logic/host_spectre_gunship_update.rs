@@ -16,6 +16,7 @@
 //! Live AttackAreaDecal + TargetingReticleDecal: `HostRadiusDecal` enqueue
 //! (C++ `createRadiusDecal` / `setPosition` / `update` / `cleanUp`).
 
+use generals_game_domain::math::PortableMath as _;
 use glam::Vec3;
 use serde::{Deserialize, Serialize};
 
@@ -274,9 +275,9 @@ impl HostSpectreGunshipUpdateData {
 
     fn facing_exit(pos: Vec3, facing: f32, elevation: f32) -> Vec3 {
         Vec3::new(
-            pos.x + facing.cos() * SPECTRE_DEPART_MAP_SIZE,
+            pos.x + facing.p_cos() * SPECTRE_DEPART_MAP_SIZE,
             elevation,
-            pos.z + facing.sin() * SPECTRE_DEPART_MAP_SIZE,
+            pos.z + facing.p_sin() * SPECTRE_DEPART_MAP_SIZE,
         )
     }
 

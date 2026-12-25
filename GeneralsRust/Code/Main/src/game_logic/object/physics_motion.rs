@@ -1,3 +1,4 @@
+use generals_game_domain::math::PortableMath as _;
 use generals_sim::object::locomotor::FinalPosition;
 use super::*;
 mod overlap_crush;
@@ -272,9 +273,9 @@ impl Object {
     /// Unit direction 2D residual from orientation (host XZ plane).
     pub fn unit_direction_xz(&self) -> (f32, f32) {
         let yaw = self.get_orientation();
-        // Orientation 0 faces +X; desired heading uses (-dz).atan2(dx),
+        // Orientation 0 faces +X; desired heading uses (-dz).p_atan2(dx),
         // so +Z is yaw = -PI/2 → dir (0, +1).
-        (yaw.cos(), -yaw.sin())
+        (yaw.p_cos(), -yaw.p_sin())
     }
 
     /// C++ PhysicsBehavior::checkForOverlapCollision residual.
@@ -529,13 +530,13 @@ impl Object {
         }
         let fwd = self.get_transform_matrix().x_axis;
         let xz = (fwd.x * fwd.x + fwd.z * fwd.z).sqrt();
-        let pitch_angle = fwd.y.atan2(xz);
+        let pitch_angle = fwd.y.p_atan2(xz);
         let remaining = if self.center_of_mass_offset > 0.0 {
             std::f32::consts::FRAC_PI_2 - pitch_angle
         } else {
             -std::f32::consts::FRAC_PI_2 + pitch_angle
         };
-        remaining.sin()
+        remaining.p_sin()
     }
 
     /// C++ HAS_PITCHROLLYAW incremental Rotate_X/Y/Z remapped to host Y-up.

@@ -1,4 +1,5 @@
 //! Delivery radius decals and Spectre Gunship deployment/flight updates.
+use generals_game_domain::math::PortableMath as _;
 use super::*;
 
 impl GameLogic {
@@ -384,7 +385,7 @@ impl GameLogic {
             o.movement.velocity = tick.vel;
             if tick.vel.length_squared() > 1.0e-6 {
                 o.set_orientation_with_partition_owner(
-                    tick.vel.z.atan2(tick.vel.x),
+                    tick.vel.z.p_atan2(tick.vel.x),
                     &mut self.partition_manager,
                 );
             }

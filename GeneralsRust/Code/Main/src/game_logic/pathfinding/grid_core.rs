@@ -1,3 +1,4 @@
+use generals_game_domain::math::PortableMath as _;
 use game_engine::base_type::{real_to_int_ceil, real_to_int_floor};
 use super::*;
 
@@ -910,7 +911,7 @@ impl PathfindingGrid {
         }
         let halfsize_x = fence_width * 0.5;
         let halfsize_y = self.grid_size / 10.0;
-        let (s, c) = orientation.sin_cos();
+        let (s, c) = orientation.p_sin_cos();
         let step = self.grid_size * 0.5;
         let ydx = s * step;
         let ydy = -c * step;
@@ -1076,7 +1077,7 @@ impl PathfindingGrid {
         match geom_type {
             crate::game_logic::HostGeometryType::Box => {
                 let angle = obj.get_orientation();
-                let (s, c) = angle.sin_cos();
+                let (s, c) = angle.p_sin_cos();
                 let step = self.grid_size * 0.5;
                 let ydx = s * step;
                 let ydy = -c * step;
@@ -1188,7 +1189,7 @@ impl PathfindingGrid {
         match geom_type {
             crate::game_logic::HostGeometryType::Box => {
                 let angle = obj.get_orientation();
-                let (s, c) = angle.sin_cos();
+                let (s, c) = angle.p_sin_cos();
                 let step = self.grid_size * 0.5;
                 let ydx = s * step;
                 let ydy = -c * step;

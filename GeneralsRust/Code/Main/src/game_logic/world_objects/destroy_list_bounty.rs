@@ -1,6 +1,7 @@
 //! Host objects `impl GameLogic` — `destroy_list_bounty`.
 //! process_destroy_list and cash bounty. Child of `world_objects` (itself a child of `game_logic.rs`).
 #![allow(unused_imports, non_snake_case)]
+use generals_game_domain::math::PortableMath as _;
 use super::super::*;
 
 #[cfg(test)]
@@ -279,10 +280,10 @@ impl GameLogic {
                     };
                     if !obj.fire_weapon_when_dead_fired
                         && obj.thing().template.native_die_declarations.is_none()
-                        && is_nuclear_tanks_eligible(&obj.template_name)
+                        && obj.plays(crate::game_logic::Role::NuclearTank)
                         && has_nuclear_tanks_upgrade(&obj.applied_upgrades)
                     {
-                        let nuke_gen = is_nuke_general_nuclear_tanks(&obj.template_name);
+                        let nuke_gen = obj.plays(crate::game_logic::Role::NukeGeneral);
                         self.apply_nuclear_tanks_death_detonation_at_with_effects(
                             event.id,
                             obj.team,

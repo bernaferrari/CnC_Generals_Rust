@@ -1,5 +1,6 @@
 //! Main GameLogic death dispatch, retained death phases, and destruction requests.
 //! C++ Object/Die modules: preserve their synchronous ordering on the driving owner.
+use generals_game_domain::math::PortableMath as _;
 use super::*;
 #[path = "death/authored.rs"]
 mod authored;
@@ -920,7 +921,7 @@ impl GameLogic {
         let frame = self.frame;
         // Jet crash residual. Ground/deck explode must not fall through to heli/slow.
         let is_jet = self.objects.get(&id).is_some_and(|obj| {
-            crate::game_logic::host_jet_slow_death::is_jet_slow_death_template(&obj.template_name)
+            obj.plays(crate::game_logic::Role::JetSlowDeath)
                 || obj.jet_slow_death.is_some()
         });
         if is_jet {
@@ -1762,12 +1763,12 @@ impl GameLogic {
         let random_unit = self.logic_random.next_u32() as f32 / u32::MAX as f32;
         let angle = match attacker_pos {
             Some((x, z)) => {
-                (position.z - z).atan2(position.x - x)
+                (position.z - z).p_atan2(position.x - x)
                     + (random_unit * 2.0 - 1.0) * std::f32::consts::PI / 8.0
             }
             None => random_unit * std::f32::consts::TAU,
         };
-        let original_direction = (angle.cos(), angle.sin());
+        let original_direction = (angle.p_cos(), angle.p_sin());
         // The named script override changes the fall direction, but C++ keeps
         // the pre-override angle for the delay-burst position.
         let direction = override_direction.or(Some(original_direction));

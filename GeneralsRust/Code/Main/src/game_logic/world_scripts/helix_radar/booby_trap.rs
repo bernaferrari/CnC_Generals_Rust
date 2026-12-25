@@ -2,6 +2,7 @@
 /// exposes world facts and executes the selected charge's StickyBomb effects;
 /// scan filtering, nearest ordering, module admission, and ally suppression are
 /// owned by `generals_sim::object_death`.
+use generals_game_domain::math::PortableMath as _;
 struct OwnedObjectDeathBoobyTrapHost<'a, 'e, 'x> {
     world: &'a mut GameLogic,
     structure_pos: Vec3,
@@ -72,7 +73,7 @@ impl generals_sim::object_death::ObjectDeathBoobyTrapHost
                         self.world.world_max.x,
                         self.world.world_max.z,
                     ),
-                    distance: (position.x - target_pos.x).hypot(position.z - target_pos.z),
+                    distance: (position.x - target_pos.x).p_hypot(position.z - target_pos.z),
                 })
             })
             .collect()

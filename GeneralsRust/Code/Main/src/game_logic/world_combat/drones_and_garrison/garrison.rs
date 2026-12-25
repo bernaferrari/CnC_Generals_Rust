@@ -1,3 +1,4 @@
+use generals_game_domain::math::PortableMath as _;
 use super::super::super::*;
 use super::firepoints::*;
 
@@ -282,7 +283,7 @@ impl GameLogic {
             // OpenContain.cpp:679,686: angle, then distance, on this session.
             let angle = self.logic_random.next_real(0.0, std::f32::consts::TAU);
             let distance = self.logic_random.next_real(radius, radius + radius / 2.0);
-            let mut destination = position + Vec3::new(distance * angle.cos(), 0.0, distance * angle.sin());
+            let mut destination = position + Vec3::new(distance * angle.p_cos(), 0.0, distance * angle.p_sin());
             if let Some(height) = self.terrain_height_at(destination) { destination.y = height; }
             let Some(object) = self.objects.get_mut(&rider) else {
                 return true;
@@ -1235,7 +1236,7 @@ impl GameLogic {
             let origin = container.get_position();
             let enclosing = container.is_enclosing_garrison_container();
             let disposition = container.garrison_evac_disposition();
-            let (sin, cos) = yaw.sin_cos();
+            let (sin, cos) = yaw.p_sin_cos();
             if disposition == 1 || disposition == 2 {
                 let geom = (*container.geometry_info());
                 let half_length = if geom.authored {
@@ -1640,8 +1641,8 @@ impl GameLogic {
             if let Some(gun) = self.objects.get_mut(&gid) {
                 if let Some(target) = aim_at {
                     // C++ GarrisonContain::trackTargets Coord2D::toAngle();
-                    // leftover dy.atan2(dx). Host Y-up ground plane is XZ.
-                    let yaw = (target.z - pos.z).atan2(target.x - pos.x);
+                    // leftover dy.p_atan2(dx). Host Y-up ground plane is XZ.
+                    let yaw = (target.z - pos.z).p_atan2(target.x - pos.x);
                     gun.set_orientation_with_partition_owner(yaw, &mut self.partition_manager);
                 }
                 // C++ updateEffects: no MODELCONDITION_FIRING_A for DAMAGE_POISON.

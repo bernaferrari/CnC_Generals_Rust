@@ -8,6 +8,7 @@
 //! draws no random numbers.
 //!
 //! [`PhysicalProfile::strike`]: generals_sim::material::PhysicalProfile::strike
+use generals_game_domain::math::PortableMath as _;
 use super::{GameLogic, ObjectId, ScriptPresentationEffects};
 use glam::{Vec2, Vec3};
 
@@ -55,10 +56,10 @@ impl CrashSkid {
         let speed = self.impact_speed * 30.;
         let spin0 = (speed / 60.).min(5.) * self.spin;
         let k = 1.6;
-        let yaw = spin0 / k * (1. - (-k * t).exp());
+        let yaw = spin0 / k * (1. - (-k * t).p_exp());
         let rock = (speed / 500.).min(0.45) * self.spin;
-        let roll = rock * (-2.2 * t).exp() * (7. * t).sin();
-        let pitch = 0.6 * rock.abs() * (-2.6 * t).exp() * (9. * t).sin();
+        let roll = rock * (-2.2 * t).p_exp() * (7. * t).p_sin();
+        let pitch = 0.6 * rock.abs() * (-2.6 * t).p_exp() * (9. * t).p_sin();
         (yaw, pitch, roll)
     }
 }

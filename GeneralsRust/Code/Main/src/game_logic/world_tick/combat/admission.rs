@@ -51,7 +51,7 @@ impl GameLogic {
                     HostBattlePlan, is_strategy_center_template,
                 };
                 if attacker.weapon.is_some()
-                    && (is_strategy_center_template(&attacker.template_name)
+                    && (attacker.plays(crate::game_logic::Role::StrategyCenter)
                         || attacker.is_kind_of(KindOf::FSStrategyCenter))
                 {
                     // Player residual gate: active plan must be Bombardment.
@@ -77,7 +77,7 @@ impl GameLogic {
                 use crate::game_logic::host_sentry_drone::{
                     is_sentry_drone_template, sentry_auto_fire_eligible,
                 };
-                let is_sentry = is_sentry_drone_template(&attacker.template_name);
+                let is_sentry = attacker.plays(crate::game_logic::Role::SentryDrone);
                 if sentry_auto_fire_eligible(is_sentry, true, true, true, true) {
                     return AdmissionOutcome::SentryDrone;
                 }

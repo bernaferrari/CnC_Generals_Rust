@@ -1,5 +1,6 @@
 //! Host UI state snapshot, script/radar messages, and minimap beacon accessors.
 #![allow(unused_imports, non_snake_case)]
+use generals_game_domain::math::PortableMath as _;
 use super::*;
 
 fn receiving_minimap_beacon_entries(logic: &GameLogic) -> Vec<(u32, glam::Vec3)> {
@@ -292,7 +293,7 @@ impl GameLogic {
                 }
                 // Fade out linearly and add a soft pulse to mimic C++ radar blips.
                 let normalized = (1.0 - age / RADAR_PING_LIFETIME).clamp(0.0, 1.0);
-                let pulse = 0.5 * (1.0 + (age * std::f32::consts::TAU).cos());
+                let pulse = 0.5 * (1.0 + (age * std::f32::consts::TAU).p_cos());
                 let intensity = (normalized * 0.6 + pulse * 0.4).clamp(0.0, 1.0);
                 Some(RadarPing {
                     position: entry.position,

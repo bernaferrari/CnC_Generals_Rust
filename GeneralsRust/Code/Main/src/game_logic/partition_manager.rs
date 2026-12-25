@@ -1,3 +1,4 @@
+use generals_game_domain::math::PortableMath as _;
 use super::partition_coi::{HostPartitionFootprint, cells_touched_for_footprint};
 
 #[path = "partition_radius_query.rs"]
@@ -1706,8 +1707,8 @@ mod tests {
             let fz = (t * 53.0) % 700.0 + 40.0;
             let angle = (t * 0.71) % 6.28;
             let length = 30.0 + (t * 17.0) % 350.0;
-            let mut tx = fx + angle.cos() * length;
-            let mut tz = fz + angle.sin() * length;
+            let mut tx = fx + angle.p_cos() * length;
+            let mut tz = fz + angle.p_sin() * length;
             if case % 5 == 4 {
                 // negative / out-of-grid endpoints
                 tx -= 850.0;
@@ -1760,7 +1761,7 @@ mod tests {
             checked += 1;
             // Cost check on long diagonal sweeps: traversal must visit
             // strictly fewer cells than the axis-aligned box walk.
-            if length > 200.0 && (angle.cos().abs() - angle.sin().abs()).abs() < 0.3 {
+            if length > 200.0 && (angle.p_cos().abs() - angle.p_sin().abs()).abs() < 0.3 {
                 let lo = glam::Vec3::new(fx.min(tx) - radius, 0.0, fz.min(tz) - radius);
                 let hi = glam::Vec3::new(fx.max(tx) + radius, 0.0, fz.max(tz) + radius);
                 let (bx0, bz0) = pm.receiving_cell_coords(lo.x, lo.z);

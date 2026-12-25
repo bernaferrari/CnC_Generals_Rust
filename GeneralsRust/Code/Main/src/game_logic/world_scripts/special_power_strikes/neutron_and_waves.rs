@@ -302,9 +302,7 @@ impl GameLogic {
         let frame = self.frame;
         let is_wave_guide = |object: &Object| {
             object.is_kind_of(crate::game_logic::KindOf::WaveGuide)
-                || object.get_template()
-                    .legacy_traits_for_name(&object.template_name)
-                    .map_or_else(|| is_wave_guide_template(&object.template_name), |traits| traits.wave_guide)
+                || object.plays(crate::game_logic::Role::WaveGuide)
         };
         let mut guides = Vec::new();
         let mut waiting = Vec::new();

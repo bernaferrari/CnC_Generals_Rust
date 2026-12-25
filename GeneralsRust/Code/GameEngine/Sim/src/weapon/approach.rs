@@ -10,6 +10,7 @@
 //! the host's own axis order, and `height` is the remaining vertical component.
 //! Main supplies `(x, z, y)`; legacy GameLogic supplies C++ `(x, y, z)`.
 
+use generals_game_domain::math::PortableMath as _;
 use glam::Vec2;
 
 use crate::pathfinding::PATHFIND_CELL_SIZE_F;
@@ -168,7 +169,7 @@ pub fn minimum_range_backup_direction(
     if source_above_terrain {
         // C++ intentionally performs at most one +/- 2π correction, not a
         // fully normalized angle wrap (Weapon.cpp:2024-2028).
-        let angle = (-direction.y).atan2(-direction.x);
+        let angle = (-direction.y).p_atan2(-direction.x);
         let mut relative_angle = source_orientation - angle;
         let two_pi = std::f32::consts::TAU;
         if relative_angle > two_pi {
@@ -187,9 +188,9 @@ pub fn minimum_range_backup_direction(
 
 fn apply_angle_offset(mut direction: Vec2, angle_offset: f32) -> Vec2 {
     if angle_offset != 0.0 {
-        let angle = direction.y.atan2(direction.x) + angle_offset;
-        direction.x = angle.cos();
-        direction.y = angle.sin();
+        let angle = direction.y.p_atan2(direction.x) + angle_offset;
+        direction.x = angle.p_cos();
+        direction.y = angle.p_sin();
     }
     direction
 }
@@ -445,7 +446,7 @@ mod tests {
         );
         let length = (10.0f32 * 10.0 + 1.0).sqrt();
         let outward = Vec2::new(10.0 / length, 1.0 / length);
-        let reverse_angle = (-outward.y).atan2(-outward.x);
+        let reverse_angle = (-outward.y).p_atan2(-outward.x);
         input.source_above_terrain = true;
         input.source_orientation = reverse_angle;
         let flipped = evaluate_weapon_approach(input);

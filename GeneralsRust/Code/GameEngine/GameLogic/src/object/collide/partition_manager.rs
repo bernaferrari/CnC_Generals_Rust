@@ -5,6 +5,7 @@
 //!
 //! Matches C++ PartitionManager.cpp spatial partitioning system
 
+use generals_game_domain::math::PortableMath as _;
 use super::collision_geometry::{
     CollideInfo, CollideLocAndNormal, GeometryInfo, collide_test_dispatch,
 };
@@ -721,8 +722,8 @@ impl PartitionManager {
         angle: f32,
         options: &FindPositionOptions,
     ) -> Option<Coord3D> {
-        let cos_a = angle.cos();
-        let sin_a = angle.sin();
+        let cos_a = angle.p_cos();
+        let sin_a = angle.p_sin();
         let mut pos = Coord3D::new(dist * cos_a + center.x, dist * sin_a + center.y, 0.0);
 
         // Query terrain for height.

@@ -1,4 +1,5 @@
 //! Continuous contact checks before publishing a locomotor or inertial step.
+use generals_game_domain::math::PortableMath as _;
 use super::super::*;
 use super::contact_policy::{
     ContactPhase, GroundRole, Response, TravelRules, collidable, mobile, separate_traffic,
@@ -222,7 +223,7 @@ impl TravelPass {
         }
         let applied = generals_sim::object::locomotor_motion::evaluate_locomotor_force_step(rates);
         let impulse = if applied == 0. { Vec3::ZERO } else {
-            Vec3::new(angle.cos(), 0., -angle.sin()) * applied
+            Vec3::new(angle.p_cos(), 0., -angle.p_sin()) * applied
         };
         *slot = Some(Stride { angle, rates, impulse });
         impulse
@@ -238,7 +239,7 @@ impl TravelPass {
         }
         let direction = offset.normalize_or_zero();
         let distance = (offset.x * offset.x + offset.z * offset.z).sqrt();
-        let angle = (-direction.z).atan2(direction.x);
+        let angle = (-direction.z).p_atan2(direction.x);
         *slot = Some((offset, direction, distance, angle));
         (direction, distance, angle)
     }
@@ -864,7 +865,7 @@ impl GameLogic {
             && o.is_kind_of(KindOf::Aircraft)
             && (to - o.get_position()).with_y(0.).length_squared() > 0.0001
         {
-            steps.entry(id).or_default().push(velocity.x.hypot(velocity.z));
+            steps.entry(id).or_default().push(velocity.x.p_hypot(velocity.z));
         }
         let step = pass.advance(self, o, to, velocity);
         if step.blocked || to != requested || step.velocity != o.movement.velocity {
@@ -1028,7 +1029,7 @@ mod tests {
             (1., base), (1., LocomotorForceFacts { acceleration: 8., ..base }),
             (0.5, base), (0.5, LocomotorForceFacts { forward_speed: 20., ..base }),
         ] {
-            let expected = Vec3::new(angle.cos(), 0., -angle.sin()) * evaluate_locomotor_force_step(facts);
+            let expected = Vec3::new(angle.p_cos(), 0., -angle.p_sin()) * evaluate_locomotor_force_step(facts);
             assert_eq!(pass.walking_impulse(angle, facts), expected);
         }
     }

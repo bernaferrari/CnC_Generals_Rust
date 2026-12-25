@@ -23,6 +23,7 @@
 //! zero-length scatter/relative offsets use the host's deterministic fallback
 //! instead of relying on normalized zero-vector behavior.
 
+use generals_game_domain::math::PortableMath as _;
 use crate::pathfinding::group::{
     is_group_gather_target, GroupColumnConfig,
 };
@@ -391,8 +392,8 @@ pub fn plan_free_move_destinations(
     }
     let mut ordered = members.to_vec();
     ordered.sort_by(|a, b| {
-        let da = (a.position.x - destination.x).hypot(a.position.z - destination.z);
-        let db = (b.position.x - destination.x).hypot(b.position.z - destination.z);
+        let da = (a.position.x - destination.x).p_hypot(a.position.z - destination.z);
+        let db = (b.position.x - destination.x).p_hypot(b.position.z - destination.z);
         da.partial_cmp(&db).unwrap_or(std::cmp::Ordering::Equal)
     });
     let center = ordered[0].position;
@@ -829,9 +830,9 @@ pub fn helicopter_offset(pos: Vec3, idx: i32) -> Vec3 {
         h += 1;
     }
     Vec3::new(
-        pos.x + angle.sin() * radius,
+        pos.x + angle.p_sin() * radius,
         pos.y,
-        pos.z + angle.cos() * radius,
+        pos.z + angle.p_cos() * radius,
     )
 }
 
@@ -891,8 +892,8 @@ pub fn plan_scatter_destinations(members: &[GroupMovementFacts]) -> Option<Vec<(
     }
     center /= center_count as f32;
     movers.sort_by(|a, b| {
-        let da = (a.position.x - center.x).hypot(a.position.z - center.z);
-        let db = (b.position.x - center.x).hypot(b.position.z - center.z);
+        let da = (a.position.x - center.x).p_hypot(a.position.z - center.z);
+        let db = (b.position.x - center.x).p_hypot(b.position.z - center.z);
         db.partial_cmp(&da).unwrap_or(std::cmp::Ordering::Equal)
     });
 
@@ -950,8 +951,8 @@ pub fn plan_follow_waypoint_offsets(
     let use_formation =
         as_team && first_id != 0 && movers.iter().all(|member| member.formation_id == first_id);
     movers.sort_by(|a, b| {
-        let da = (a.position.x - first_waypoint.x).hypot(a.position.z - first_waypoint.z);
-        let db = (b.position.x - first_waypoint.x).hypot(b.position.z - first_waypoint.z);
+        let da = (a.position.x - first_waypoint.x).p_hypot(a.position.z - first_waypoint.z);
+        let db = (b.position.x - first_waypoint.x).p_hypot(b.position.z - first_waypoint.z);
         da.partial_cmp(&db).unwrap_or(std::cmp::Ordering::Equal)
     });
     movers

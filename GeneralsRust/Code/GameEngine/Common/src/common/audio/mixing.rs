@@ -8,6 +8,7 @@
 //! - Crossfading and smooth transitions
 //! - Audio quality scaling based on performance
 
+use generals_game_domain::math::PortableMath as _;
 use parking_lot::{Mutex, RwLock};
 use smallvec::SmallVec;
 use std::collections::HashMap;
@@ -261,11 +262,11 @@ impl Compressor {
     }
 
     fn db_to_linear(&self, db: f32) -> f32 {
-        10.0_f32.powf(db / 20.0)
+        10.0_f32.p_powf(db / 20.0)
     }
 
     fn linear_to_db(&self, linear: f32) -> f32 {
-        20.0 * linear.abs().max(1e-6).log10()
+        20.0 * linear.abs().max(1e-6).p_log10()
     }
 }
 
@@ -284,8 +285,8 @@ impl AudioEffect for Compressor {
     }
 
     fn process(&mut self, left: &mut [f32], right: &mut [f32]) {
-        let attack_coeff = (-1.0 / (self.attack * self.sample_rate)).exp();
-        let release_coeff = (-1.0 / (self.release * self.sample_rate)).exp();
+        let attack_coeff = (-1.0 / (self.attack * self.sample_rate)).p_exp();
+        let release_coeff = (-1.0 / (self.release * self.sample_rate)).p_exp();
         let makeup_linear = self.db_to_linear(self.makeup_gain);
 
         for (l, r) in left.iter_mut().zip(right.iter_mut()) {

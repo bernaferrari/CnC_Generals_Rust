@@ -1,6 +1,7 @@
 //! Host objects `impl GameLogic` — `resources_income`.
 //! player resources, deposits, hacker, supply drop. Child of `world_objects` (itself a child of `game_logic.rs`).
 #![allow(unused_imports, non_snake_case)]
+use generals_game_domain::math::PortableMath as _;
 use super::super::*;
 
 #[derive(Default)]
@@ -248,17 +249,10 @@ impl GameLogic {
             .objects
             .registered()
             .filter_map(|(id, obj)| {
-                let traits = obj.get_template().legacy_traits_for_name(&obj.template_name);
-                let fake = traits.map_or_else(
-                    || is_fake_black_market_template(&obj.template_name),
-                    |traits| traits.fake_black_market,
-                );
+                let fake = obj.plays(crate::game_logic::Role::FakeBlackMarket);
                 let is_bm = fake
                     || obj.is_kind_of(KindOf::FSBlackMarket)
-                    || traits.map_or_else(
-                        || is_black_market_template(&obj.template_name),
-                        |traits| traits.black_market,
-                    );
+                    || obj.plays(crate::game_logic::Role::BlackMarket);
                 if !is_bm {
                     return None;
                 }
@@ -411,12 +405,7 @@ impl GameLogic {
             .objects
             .registered()
             .filter_map(|(&id, obj)| {
-                obj.get_template()
-                    .legacy_traits_for_name(&obj.template_name)
-                    .map_or_else(
-                        || is_oil_derrick_template(&obj.template_name),
-                        |traits| traits.oil_derrick,
-                    )
+                obj.plays(crate::game_logic::Role::OilDerrick)
                     .then_some(id)
             })
             .collect();
@@ -1265,7 +1254,7 @@ impl GameLogic {
         let heading = (flight.target_pos - pos).with_y(0.).try_normalize().unwrap_or(Vec3::Z);
         flight.dir_x = heading.x;
         flight.dir_z = heading.z;
-        object.set_orientation_with_partition_owner(heading.z.atan2(heading.x), &mut self.partition_manager);
+        object.set_orientation_with_partition_owner(heading.z.p_atan2(heading.x), &mut self.partition_manager);
     }
 
     pub(in super::super) fn update_supply_drop_zone_drops_with_effects(
@@ -1284,10 +1273,7 @@ impl GameLogic {
             .objects
             .registered()
             .filter_map(|(id, obj)| {
-                if !obj.get_template().legacy_traits_for_name(&obj.template_name).map_or_else(
-                    || is_supply_drop_zone_template(&obj.template_name),
-                    |traits| traits.supply_drop_zone,
-                ) {
+                if !obj.plays(crate::game_logic::Role::SupplyDropZone) {
                     return None;
                 }
                 let is_neutral = obj.team == Team::Neutral;

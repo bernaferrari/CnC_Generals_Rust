@@ -1,4 +1,5 @@
 //! CPP TransitionDamageFX.cpp:299–394: clear old systems, then FX/OCL/PSys per slot.
+use generals_game_domain::math::PortableMath as _;
 use super::*;
 use crate::game_logic::combat_particles::CombatParticleRegistryMainExt;
 
@@ -592,7 +593,7 @@ impl crate::game_logic::GameLogic {
             .current_native_slave_source(owner, self.local_player_id().unwrap_or(0))
             .ok();
         let frame = self.frame;
-        let (sin, cos) = yaw.sin_cos();
+        let (sin, cos) = yaw.p_sin_cos();
         let mut ids = Vec::new();
         for definition in definitions {
             if definition.name.is_empty() || definition.name.eq_ignore_ascii_case("none") {

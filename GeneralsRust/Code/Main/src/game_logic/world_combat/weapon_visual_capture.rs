@@ -4,6 +4,7 @@
 //! stealth break. Barrel read is non-advancing; advance stays in
 //! `record_accepted_weapon_discharge`.
 
+use generals_game_domain::math::PortableMath as _;
 use super::super::*;
 use crate::presentation_frame::FrozenWeaponVisualSourceGate;
 use generals_sim::weapon::WeaponSlotType;
@@ -76,7 +77,7 @@ pub fn recoil_dir_from_positions(source: Vec3, victim: Vec3, recoil_amount: f32)
     if recoil_amount == 0.0 {
         0.0
     } else {
-        (victim.z - source.z).atan2(victim.x - source.x)
+        (victim.z - source.z).p_atan2(victim.x - source.x)
     }
 }
 

@@ -1,5 +1,6 @@
 //! Camera commands change the receiving view; only admitted views advance it.
 //! W3DView.cpp setupWaypointPath/moveAlongWaypointPath/updateCameraMovements.
+use generals_game_domain::math::PortableMath as _;
 use super::*;
 use crate::presentation_frame::camera::motion::MotionAdmission;
 use crate::presentation_frame::waypoint::{Point, WaypointMotion};
@@ -358,7 +359,7 @@ impl GameLogic {
             let length =
                 f64::from(direction.x * direction.x + direction.z * direction.z).sqrt() as f32;
             if length >= 0.1 {
-                let mut angle = f64::from(direction.x / length).acos() as f32;
+                let mut angle = f64::from(direction.x / length).p_acos() as f32;
                 if direction.z < 0. {
                     angle = -angle;
                 }

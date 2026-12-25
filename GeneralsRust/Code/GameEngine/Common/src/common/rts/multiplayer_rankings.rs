@@ -4,6 +4,7 @@
 //! and leaderboard standings for online multiplayer.
 //! Based on original GameSpy integration with modern extensions.
 
+use generals_game_domain::math::PortableMath as _;
 use std::collections::HashMap;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
@@ -132,7 +133,7 @@ impl ELOCalculator {
     /// Calculate expected win probability for player A vs player B
     /// Uses standard ELO formula: E = 1 / (1 + 10^((Rb - Ra)/400))
     pub fn expected_score(&self, rating_a: i32, rating_b: i32) -> f64 {
-        1.0 / (1.0 + 10.0_f64.powf((rating_b - rating_a) as f64 / 400.0))
+        1.0 / (1.0 + 10.0_f64.p_powf((rating_b - rating_a) as f64 / 400.0))
     }
 
     /// Calculate new ELO rating after a game

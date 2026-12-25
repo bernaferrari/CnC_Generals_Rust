@@ -1,3 +1,4 @@
+use generals_game_domain::math::PortableMath as _;
 use super::*;
 
 // --- StrategyCenterGun Bombardment turret residual ---
@@ -212,7 +213,7 @@ pub fn strategy_center_turret_aim_at(
 ) -> (f32, f32) {
     let dx = target_x - center_x;
     let dz = target_z - center_z;
-    let angle = normalize_angle_deg(dx.atan2(dz).to_degrees());
+    let angle = normalize_angle_deg(dx.p_atan2(dz).to_degrees());
     (angle, STRATEGY_CENTER_FIRE_PITCH_DEG)
 }
 

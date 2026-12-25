@@ -1,5 +1,6 @@
 //! Structure placement footprints, rotated-box collision shapes, and factory exit geometry.
 #![allow(unused_imports, non_snake_case)]
+use generals_game_domain::math::PortableMath as _;
 use super::*;
 
 impl GameLogic {
@@ -173,7 +174,7 @@ impl PlacementShape {
     /// C++ `rectToFourPoints` (PartitionManager.cpp:787-810): the four
     /// corners of the oriented box (y-axis of the C++ code is the port z).
     fn to_four_points(&self) -> [(f32, f32); 4] {
-        let (s, c) = placement_plane_angle(self.angle).sin_cos();
+        let (s, c) = placement_plane_angle(self.angle).p_sin_cos();
         let exc = self.major * c;
         let eyc = self.minor * c;
         let exs = self.major * s;
@@ -195,7 +196,7 @@ impl PlacementShape {
         } else {
             self.minor
         };
-        let (s, c) = (-placement_plane_angle(self.angle)).sin_cos();
+        let (s, c) = (-placement_plane_angle(self.angle)).p_sin_cos();
         let px = x - self.x;
         let pz = z - self.z;
         let nx = (px * c - pz * s).abs();
@@ -303,7 +304,7 @@ pub(super) fn factory_exit_shape(shape: &PlacementShape, width: f32) -> Option<P
     }
     let half = width / 2.0;
     let offset = shape.major + half;
-    let (s, c) = placement_plane_angle(shape.angle).sin_cos();
+    let (s, c) = placement_plane_angle(shape.angle).p_sin_cos();
     Some(PlacementShape {
         x: shape.x + c * offset,
         z: shape.z + s * offset,

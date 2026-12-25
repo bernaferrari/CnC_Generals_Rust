@@ -1,3 +1,4 @@
+use generals_game_domain::math::PortableMath as _;
 use super::*;
 use generals_sim::{time::LOGIC_HZ, weapon::NO_MAX_SHOTS_LIMIT};
 
@@ -1124,7 +1125,7 @@ impl Object {
                 || (self.status.attacking && !stepping);
             let desired = if stepping && !aiming && !self.moving_backwards {
                 let delta = feet - last.feet;
-                (-delta.y).atan2(delta.x)
+                (-delta.y).p_atan2(delta.x)
             } else {
                 yaw
             };

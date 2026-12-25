@@ -2,6 +2,7 @@
 //!
 //! Faithful port of C++ DozerAIUpdate construction logic from DozerAIUpdate.cpp
 
+use generals_game_domain::math::PortableMath as _;
 use crate::ai::the_ai;
 use crate::common::*;
 use crate::helpers::TheThingFactory;
@@ -318,8 +319,8 @@ impl FoundationValidator {
                                     continue;
                                 }
 
-                                let cos_angle = angle.cos();
-                                let sin_angle = angle.sin();
+                                let cos_angle = angle.p_cos();
+                                let sin_angle = angle.p_sin();
                                 let sample_x = position.x + x * cos_angle - y * sin_angle;
                                 let sample_y = position.y + x * sin_angle + y * cos_angle;
                                 sample(sample_x, sample_y, &mut hi_z, &mut lo_z)?;
@@ -675,8 +676,8 @@ impl FoundationValidator {
                     if my_factory_exit_width > 0.0 {
                         check_my_exit = true;
                         let offset = orig_major + my_factory_exit_width / 2.0;
-                        my_exit_pos.x += angle.cos() * offset;
-                        my_exit_pos.y += angle.sin() * offset;
+                        my_exit_pos.x += angle.p_cos() * offset;
+                        my_exit_pos.y += angle.p_sin() * offset;
                     }
 
                     let range = 2.0
@@ -768,8 +769,8 @@ impl FoundationValidator {
                                     check_his_exit = true;
                                     let offset =
                                         his_orig_major + them_factory_exit_width / 2.0;
-                                    his_exit_pos.x += them_angle.cos() * offset;
-                                    his_exit_pos.y += them_angle.sin() * offset;
+                                    his_exit_pos.x += them_angle.p_cos() * offset;
+                                    his_exit_pos.y += them_angle.p_sin() * offset;
                                 }
 
                                 let them_pos = *obj_guard.get_position();

@@ -475,9 +475,7 @@ impl GameLogic {
         for (&id, o) in self.objects.awake() {
             if o.is_alive()
                 && (o.is_kind_of(KindOf::FSInternetCenter)
-                    || crate::game_logic::host_satellite_hack::object_authors_spy_vision_update(
-                        &o.template_name,
-                    ))
+                    || o.plays(crate::game_logic::Role::SpyVision))
             {
                 center_ids.push(id);
             }

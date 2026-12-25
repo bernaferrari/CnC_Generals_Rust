@@ -1,4 +1,5 @@
 //! Dispatch authored SlowDeath base phases while their Object is installed.
+use generals_game_domain::math::PortableMath as _;
 use super::*;
 use crate::game_logic::host_slow_death::{
     HostSlowDeathIni, HostSlowDeathPhase, SlowDeathDeadlines,
@@ -341,7 +342,7 @@ impl GameLogic {
         // SlowDeathBehavior.cpp:284 faces the horizontal force. C++ +Y
         // becomes host +Z, but a positive glam Y rotation turns +X toward -Z.
         let transform = glam::Mat4::from_translation(object.get_position())
-            * glam::Mat4::from_rotation_y((-force.y).atan2(force.x));
+            * glam::Mat4::from_rotation_y((-force.y).p_atan2(force.x));
         if !self.set_owned_object_transform_with_effects(id, transform, self.frame, effects)
             || !self.spawn_identity_matches(id, birth.0, birth.1)
         {

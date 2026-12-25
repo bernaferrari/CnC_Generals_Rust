@@ -20,7 +20,4 @@ glam = {workspace = true, features = ["bytemuck"]}
 
 [features]
 default = []
-winit = []
 gpu-integration-tests = []
-# Opt-in native DirectX loader. Default Windows builds stay WGPU-only.
-d3d = []

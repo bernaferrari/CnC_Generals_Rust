@@ -451,9 +451,7 @@ impl super::super::GameLogic {
                 return Ok(());
             }
             let has_hijacker = template_has_hijacker_update(&victim.thing().template);
-            let tnt_active = crate::game_logic::host_tank_hunter::is_tank_hunter_template(
-                &victim.template_name,
-            ) && victim.ai_state() == crate::game_logic::AIState::SpecialAbility
+            let tnt_active = victim.plays(crate::game_logic::Role::TankHunter) && victim.ai_state() == crate::game_logic::AIState::SpecialAbility
                 && victim.target == Some(crusher_id);
             let victim_gi = *victim.geometry_info();
             let victim_h = if victim_gi.authored {

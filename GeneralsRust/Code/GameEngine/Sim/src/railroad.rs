@@ -1,5 +1,6 @@
 //! RailroadBehavior track traversal, conductor state, and per-world car registry.
 
+use generals_game_domain::math::PortableMath as _;
 use generals_game_domain::ObjectId;
 use glam::{Mat4, Vec3};
 use serde::{Deserialize, Serialize};
@@ -664,11 +665,11 @@ impl RailroadPose {
     pub fn project(&self, previous: Mat4, ground_height: impl FnOnce(Vec3) -> f32) -> Mat4 {
         let center = previous.w_axis.truncate();
         let forward = previous.x_axis.truncate();
-        let yaw = forward.z.atan2(forward.x);
-        let (sin, cos) = yaw.sin_cos();
+        let yaw = forward.z.p_atan2(forward.x);
+        let (sin, cos) = yaw.p_sin_cos();
         let old_rear = center - Vec3::new(cos, 0.0, sin) * self.hitch_radius;
         let toward_puller = self.puller_hitch - old_rear;
-        let desired_yaw = toward_puller.z.atan2(toward_puller.x);
+        let desired_yaw = toward_puller.z.p_atan2(toward_puller.x);
         let delta = desired_yaw - yaw;
         let turn = if delta > std::f32::consts::PI {
             delta - std::f32::consts::TAU
@@ -1067,7 +1068,7 @@ mod pose_tests {
                 rear.x * 0.1 - rear.z * 0.05
             });
             let position = projected.w_axis.truncate();
-            let yaw = projected.x_axis.z.atan2(projected.x_axis.x);
+            let yaw = projected.x_axis.z.p_atan2(projected.x_axis.x);
             assert!(
                 position.abs_diff_eq(expected, 0.001),
                 "{position:?} vs {expected:?}"

@@ -1,5 +1,6 @@
 //! Retained AI machine control. Current child and parent are distinct states;
 //! the effective state is a read-only view, never a second writable FSM.
+use generals_game_domain::math::PortableMath as _;
 use super::*;
 use serde::{Deserialize, Serialize};
 
@@ -277,7 +278,7 @@ impl UnitAiState {
         let extra_distance = path.get(index + 1).map(|next| {
             let delta = *next - position;
             let cell = PATHFIND_CELL_SIZE_F;
-            delta.x.hypot(delta.z)
+            delta.x.p_hypot(delta.z)
                 + if index + 2 < path.len() {
                     4.0 * cell
                 } else {
