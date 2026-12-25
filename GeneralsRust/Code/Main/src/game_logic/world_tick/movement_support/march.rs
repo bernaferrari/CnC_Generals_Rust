@@ -822,7 +822,7 @@ impl MarchAim {
         // A short lead can be an intermediate route sample. Only
         // the local drive direction changes, never the route.
         // Playable orders retain Locomotor.cpp's forward-only treads.
-        let back_into_post = mode == GameMode::Shell
+        let back_into_post = (mode == GameMode::Shell || rules.enhanced())
             && obj.loco_appearance == LocomotorAppearance::Treads
             && obj.turn_pivot_offset == 0.0
             && !obj.ultra_accurate
@@ -1096,12 +1096,19 @@ impl GameLogic {
         };
         let footing =
             obj.ground_footing(self.motion_rules, self.ground_surface.as_ref(), goal.ground_y);
-        let pushing = obj.impatient(|| travel_pass.lanes.anyone_moving_near(obj));
         let traffic = if angle_position_goal.is_none() {
-            self.traffic_plan(&travel_pass.lanes, obj, direction, rates.braking)
+            let left = if obj.movement.has_next_path_node() { f32::INFINITY } else { dist };
+            self.find_way(&mut travel_pass.crowd, obj, direction, left)
         } else {
             None
         };
+        let footing = if obj.road_chassis() && self.motion_rules.enhanced() && !self.landscape.ground.is_empty() {
+            let pace = obj.effective_max_speed();
+            let end = obj.movement.current_path_position().unwrap_or(target_pos);
+            footing.min(super::super::street_traffic::approach_limit(
+                &self.landscape.ground, current_pos, end, pace, rates.braking,
+            ) / pace.max(1.))
+        } else { footing };
         let (direction, angle) = traffic.as_ref().map_or((direction, angle), |plan| {
             (plan.heading, (-plan.heading.z).p_atan2(plan.heading.x))
         });
@@ -1117,17 +1124,10 @@ impl GameLogic {
             dash * (0.95 + 0.1 * crate::game_logic::gunnery::noise(id.0, 32))
         } else { 1. };
         let speed = goal.requested_speed(obj, outcome) * footing * pace;
-        if pushing {
-            outcome.blocked = false;
-            obj.is_blocked_and_stuck |= obj.wants_way_round();
-        }
         if outcome.blocked {
             return self.hold_blocked(id, &goal, flat_target, speed, outcome, effects);
         }
-        // The contact sweep still keeps hulls apart, however pushy the driver.
-        let speed = traffic.as_ref().map_or(speed, |plan| {
-            speed.min(if pushing { plan.speed_limit.max(speed * 0.4) } else { plan.speed_limit })
-        });
+        let speed = traffic.as_ref().map_or(speed, |way| speed.min(way.speed_limit));
         let approach = goal.approach(obj, speed, angle, dist, departure, rates);
         // C++ moveTowardsPositionLegs returns without scrubbing
         // velocity. Wheels, treads, and other do not check this.

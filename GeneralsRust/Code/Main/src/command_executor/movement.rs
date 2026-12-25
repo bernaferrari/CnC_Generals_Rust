@@ -148,7 +148,7 @@ impl<'a> CommandExecutor<'a> {
     /// Ground of his own for every member the player sends somewhere, under
     /// enhanced rules. Aircraft keep their places in the air.
     fn own_ground(&self, units: &[ObjectId], destination: Vec3) -> Option<Vec<(ObjectId, Vec3)>> {
-        if units.len() < 2 || !self.game_logic.motion_rules.enhanced() {
+        if units.is_empty() || !self.game_logic.motion_rules.enhanced() {
             return None;
         }
         let (ground, air): (Vec<_>, Vec<_>) = self
@@ -156,17 +156,38 @@ impl<'a> CommandExecutor<'a> {
             .into_iter()
             .filter(|m| m.alive && !m.held_or_contained && !m.structure && !m.immobile)
             .partition(|m| m.doing_ground_movement && !m.aircraft);
+        if ground.is_empty() {
+            return None;
+        }
+        let reach = 60. + ground.iter().map(|m| m.bounding_radius.powi(2)).sum::<f32>().sqrt() * 2.;
+        let bystanders: Vec<_> = self.game_logic.object_ids_near(destination, reach)
+            .into_iter()
+            .filter(|id| !ground.iter().any(|m| m.id == *id))
+            .filter_map(|id| self.game_logic.host_object(id))
+            .filter_map(|o| {
+                let fact = self.group_movement_fact(o);
+                let hulk = o.is_kind_of(crate::game_logic::KindOf::Hulk);
+                let body = hulk || (fact.alive && (fact.infantry || fact.vehicle) && !fact.held_or_contained);
+                // Where he will be, if he is on his way.
+                let at = o.requested_destination.filter(|_| o.ai_state() == AIState::Moving).unwrap_or(o.get_position());
+                body.then(|| group_movement::Bystander {
+                    at: glam::Vec2::new(at.x, at.z),
+                    radius: if fact.infantry { 4. } else { fact.bounding_radius * 0.9 },
+                    infantry: fact.infantry,
+                })
+            })
+            .collect();
         let grid = &self.game_logic.pathfinding_system.grid;
-        let mut goals = group_movement::plan_own_ground(&ground, destination, |id, at| {
-            let cell = grid.world_to_grid(at);
-            let surfaces = self
-                .game_logic
-                .host_object(id)
-                .map(|unit| unit.locomotor_surfaces)
-                .filter(|&surfaces| surfaces != 0)
-                .unwrap_or(generals_sim::pathfinding::SURFACE_GROUND);
-            grid.is_valid_pos(cell) && grid.cell_passable_for(cell, surfaces, false)
-        });
+        let ways = |id: ObjectId| self.game_logic.host_object(id).map(|unit| unit.locomotor_surfaces)
+            .filter(|&surfaces| surfaces != 0).unwrap_or(generals_sim::pathfinding::SURFACE_GROUND);
+        // What all of them can stand on, or else what any of them can.
+        let common = ground.iter().fold(u32::MAX, |all, m| all & ways(m.id));
+        let common = if common == 0 { ground.iter().fold(0, |any, m| any | ways(m.id)) } else { common };
+        let middle = ground.iter().fold(glam::Vec2::ZERO, |sum, m| sum + glam::Vec2::new(m.position.x, m.position.z)) / ground.len() as f32;
+        let camp = grid.camp(glam::Vec2::new(destination.x, destination.z), middle, reach * 1.3, common);
+        let mut goals = group_movement::plan_own_ground(&ground, destination, &bystanders,
+            |at, hull| camp.as_ref().map_or(at, |camp| camp.settle(at, hull)),
+            |id, at, hull| camp.as_ref().is_none_or(|camp| camp.holds(at, hull) && grid.cell_passable_for(grid.world_to_grid(Vec3::new(at.x, 0., at.y)), ways(id), false)));
         goals.extend(group_movement::plan_free_move_destinations(&air, destination));
         Some(goals)
     }
@@ -196,7 +217,20 @@ impl<'a> CommandExecutor<'a> {
         destination: Vec3,
         from_player: bool,
     ) -> generals_sim::GameLogicResult<CommandResult> {
-        // Wave 232: move last-writes via GameLogic unit_command_move_free.
+        // Everybody in the group leaves at once: none of them is in the way.
+        self.game_logic.pathfinding_system.grid.courtesy = self.game_logic.motion_rules.enhanced();
+        self.game_logic.pathfinding_system.grid.departing = units.iter().map(|id| id.0).collect();
+        let result = self.send_group_to_position(units, destination, from_player);
+        self.game_logic.pathfinding_system.grid.departing.clear();
+        result
+    }
+
+    fn send_group_to_position(
+        &mut self,
+        units: &[ObjectId],
+        destination: Vec3,
+        from_player: bool,
+    ) -> generals_sim::GameLogicResult<CommandResult> {
         // C++ AIGroup::groupMoveToPosition (AIGroup.cpp:1559-1615): click-to-gather
         // only when !isFormation. A stamped formation always takes
         // friend_moveFormationToPos and is never tightened.
@@ -253,7 +287,7 @@ impl<'a> CommandExecutor<'a> {
         // C++ free-move loop: setFormationID(NO_FORMATION_ID) (AIGroup.cpp:1681).
         let free_ids: Vec<ObjectId> = goals.iter().map(|(id, _)| *id).collect();
         self.dissolve_free_move_formation_stamps(&free_ids);
-        if !keep_spacing && units.len() > 1 && self.compute_ground_path_should_group(units, destination) {
+        if !keep_spacing && !self.game_logic.motion_rules.enhanced() && units.len() > 1 && self.compute_ground_path_should_group(units, destination) {
             let assigned_shared_path = if from_player {
                 self.game_logic
                     .assign_shared_group_paths(&goals, destination)
@@ -362,6 +396,7 @@ impl<'a> CommandExecutor<'a> {
         }
         if from_player {
             self.apply_player_stealth_mood_delay(&moved);
+            if self.game_logic.motion_rules.enhanced() { self.game_logic.share_berths(&moved); }
         }
         Ok(CommandResult::Success)
     }

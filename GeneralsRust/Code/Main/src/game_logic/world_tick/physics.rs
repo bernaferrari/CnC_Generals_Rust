@@ -403,6 +403,13 @@ impl GameLogic {
             }
             return Ok(handled);
         }
+        // Friends on the ground settle it by steering, never by waiting.
+        if self.motion_rules.enhanced() && self.fellow_travellers(a_id, b_id) {
+            if let Some(a) = self.objects.get_mut(&a_id) {
+                a.collision_interaction.last_collidee = Some(b_id);
+            }
+            return Ok(true);
+        }
         // Mobile-mobile: AI processCollision residual (usually no bounce force).
         let frame = self.frame;
         let Some((obstacle_geometry, req_away, pending)) =

@@ -323,20 +323,6 @@ impl Object {
         self.standstill.1 = self.standstill.1.saturating_add(1);
     }
 
-    /// Waiting for traffic that moves is good manners. Waiting among others
-    /// who all stand still too is a jam, and somebody has to go first.
-    pub(crate) fn impatient(&self, others_moving: impl FnOnce() -> bool) -> bool {
-        // Push for a while, then rest: a dead end never opens by shoving.
-        (Self::IMPATIENT..5 * Self::IMPATIENT).contains(&(self.standstill.1 % 400))
-            && !others_moving()
-    }
-
-    /// Time to look for another way round the jam. Each failed look doubles the
-    /// wait before the next, so drivers in a dead end settle down.
-    pub(crate) fn wants_way_round(&self) -> bool {
-        self.standstill.1 % Self::REROUTE == 0 && (self.standstill.1 / Self::REROUTE).is_power_of_two()
-    }
-
     /// One of two friends on foot is running for his life. Neither stops the other.
     pub(in crate::game_logic) fn slips_past(&self, other: &Object) -> bool {
         (self.slipping || other.slipping

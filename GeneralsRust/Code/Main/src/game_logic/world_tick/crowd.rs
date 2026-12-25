@@ -1,0 +1,310 @@
+//! How ground units share the ground. Once per tick everybody's place and
+//! speed is written down; every mover then looks a second or two ahead along
+//! a fan of directions, takes the one that brings him closest to where he
+//! wants to be, and goes no faster than the free way in front allows.
+//!
+//! Three manners settle the rest. Whoever reaches a crossing first goes first.
+//! Men get out of the way of hulls. Friends who merely stand about step aside
+//! when somebody wants through, and return to their place afterwards.
+//!
+//! Enhanced rules only. The notes live for one tick; the errands of those
+//! stepping aside are passing state and never saved.
+use super::super::*;
+use super::contact_policy::{GroundRole, collidable, walker_radius, wreck_response};
+use game_engine::common::fast_hash::FxHashMap;
+use generals_game_domain::math::PortableMath as _;
+use glam::{Vec2, Vec3Swizzles};
+use std::collections::BTreeMap;
+
+const CELL: f32 = 40.;
+/// Directions tried, to either side of the wanted one.
+const FAN: [f32; 8] = [0., 0.18, 0.38, 0.62, 0.92, 1.25, 1.65, 2.1];
+
+/// A unit as its neighbours see it: two discs along the hull, one for a man.
+#[derive(Clone, Copy)]
+struct Body {
+    id: ObjectId,
+    at: Vec2,
+    axis: Vec2,
+    going: Vec2,
+    half: f32,
+    radius: f32,
+    layer: u8,
+    owner: Option<u32>,
+    man: bool,
+    moving: bool,
+    /// Stands idle and may be asked to step aside.
+    obliging: bool,
+}
+
+#[derive(Default)]
+pub(super) struct Crowd {
+    bodies: Vec<Body>,
+    cells: FxHashMap<(i32, i32), Vec<u32>>,
+    places: FxHashMap<ObjectId, u32>,
+    widest: f32,
+    /// Who was asked to make way, by whom, and which way he is going.
+    asked: BTreeMap<ObjectId, (ObjectId, Vec2)>,
+}
+
+#[derive(Debug)]
+pub(super) struct Course { pub(super) heading: Vec3, pub(super) speed_limit: f32 }
+
+fn cell(p: Vec2) -> (i32, i32) { let c = (p / CELL).floor(); (c.x as i32, c.y as i32) }
+
+fn facing(o: &Object) -> Vec2 {
+    let turn = o.get_orientation();
+    Vec2::new(turn.p_cos(), -turn.p_sin())
+}
+
+/// Time until a disc of `reach` at `p`, closing in with `v`, is touched.
+fn touch(p: Vec2, v: Vec2, reach: f32) -> f32 {
+    let c = p.length_squared() - reach * reach;
+    let b = p.dot(v);
+    if b <= 0. { return f32::INFINITY; }
+    if c <= 0. { return 0.; }
+    let a = v.length_squared();
+    let d = b * b - a * c;
+    if d <= 0. { f32::INFINITY } else { (b - d.sqrt()) / a }
+}
+
+impl Crowd {
+    pub(super) fn survey(world: &GameLogic) -> Self {
+        let mut crowd = Self::default();
+        for (_, o) in world.objects.registered() {
+            let wreck = o.is_kind_of(KindOf::Hulk);
+            let Some(role) = GroundRole::of(o).or(wreck.then_some(GroundRole::Vehicle)) else { continue };
+            if !collidable(o, world.frame) || o.status.destroyed || (!wreck && !o.is_alive()) { continue; }
+            let man = role == GroundRole::Walker;
+            let shape = o.geometry_info();
+            let radius = if man { walker_radius(o) } else { shape.minor_radius.min(shape.major_radius).max(2.) };
+            let half = if man { 0. } else { (shape.major_radius.max(shape.minor_radius) - radius).max(0.) };
+            let going = o.movement.velocity.xz();
+            let sent = matches!(o.ai_state(), AIState::Moving | AIState::AttackMoving)
+                || (o.movement_yield.is_moving_away() && o.movement.target_position.is_some());
+            let index = crowd.bodies.len() as u32;
+            let body = Body {
+                id: o.id, at: o.get_position().xz(), axis: facing(o), going, half, radius,
+                layer: o.pathfind_layer, owner: o.owner_player_id, man,
+                moving: !wreck && (sent || going.length_squared() > 4.),
+                obliging: !wreck && !sent && o.ai_state() == AIState::Idle && o.can_move() && !o.is_disabled() && !o.status.using_ability,
+            };
+            crowd.widest = crowd.widest.max(half + radius);
+            crowd.cells.entry(cell(body.at)).or_default().push(index);
+            crowd.places.insert(o.id, index);
+            crowd.bodies.push(body);
+        }
+        crowd
+    }
+
+    fn near(&self, at: Vec2, reach: f32) -> impl Iterator<Item = &Body> {
+        let (lo, hi) = (cell(at - reach), cell(at + reach));
+        (lo.1..=hi.1).flat_map(move |y| (lo.0..=hi.0).map(move |x| (x, y)))
+            .filter_map(|key| self.cells.get(&key)).flatten()
+            .map(|&i| &self.bodies[i as usize])
+    }
+
+    /// Standing vehicles and men here, but for one.
+    fn standing(&self, at: Vec2, radius: f32, but: ObjectId) -> bool {
+        self.near(at, radius + self.widest).any(|b| b.id != but && !b.moving && !b.man
+            && [b.half, -b.half].iter().any(|h| (b.at + b.axis * *h).distance(at) < b.radius + radius))
+    }
+}
+
+impl GameLogic {
+    pub(super) fn fellow_travellers(&self, a: ObjectId, b: ObjectId) -> bool {
+        let (Some(a), Some(b)) = (self.objects.get(&a), self.objects.get(&b)) else { return false };
+        a.owner_player_id == b.owner_player_id
+            && GroundRole::active(a).is_some() && GroundRole::active(b).is_some()
+    }
+
+    /// A bend in the road is no place to be reached: once the way beyond it
+    /// is clear, it is left aside. Otherwise all would queue for one spot.
+    pub(super) fn cut_corners(&mut self, ids: &[ObjectId]) {
+        for id in ids {
+            let Some(o) = self.objects.get(id).filter(|o| o.movement.has_next_path_node() && GroundRole::active(o).is_some()
+                && o.pathfind_layer == generals_sim::pathfinding::PathfindLayerEnum::Ground as u8) else { continue };
+            let man = o.is_kind_of(KindOf::Infantry);
+            let at = o.get_position();
+            let m = &o.movement;
+            let (Some(node), Some(next)) = (m.current_path_position(), {
+                let mut ahead = m.path_cursor;
+                ahead.advance(&m.path);
+                ahead.current().and_then(|i| m.path.node(i))
+            }) else { continue };
+            if next.layer.is_some_and(|l| l != o.pathfind_layer) { continue; }
+            let near = node.xz().distance(at.xz());
+            if near > if man { 40. } else { 60. } { continue; }
+            let next = next.position;
+            let grid = &self.pathfinding_system.grid;
+            let clear = if man { grid.solid_contact(at, next, false).is_none() } else {
+                let shape = o.geometry_info();
+                let Some(way) = (next - at).xz().try_normalize() else { continue };
+                grid.steering_contact(at, next, way, Vec2::new(shape.major_radius, shape.minor_radius), o.crusher_level > 0).is_none()
+            };
+            if !clear { continue; }
+            let Some(o) = self.objects.get_mut(id) else { continue };
+            o.movement.path_cursor.advance(&o.movement.path);
+            o.refresh_follow_path_extra_distance();
+            o.movement.target_position = Some(next.with_y(at.y));
+        }
+    }
+
+    /// Where to steer and how fast, on the way `want` towards a point `left` away.
+    pub(super) fn find_way(&self, crowd: &mut Crowd, o: &Object, want: Vec3, left: f32) -> Option<Course> {
+        if !self.motion_rules.enhanced() || o.moving_backwards || GroundRole::active(o).is_none() { return None; }
+        let me = *crowd.bodies.get(*crowd.places.get(&o.id)? as usize)?;
+        let want = want.xz().try_normalize()?;
+        let at = o.get_position().xz();
+        let pace = o.effective_max_speed().min(o.desired_speed.max(1.)).max(4.);
+        let look = if me.man { (pace * 1.6).clamp(14., 45.) } else { (pace * 2.2).clamp(45., 120.) };
+        let look = look.min(left.max(me.half + me.radius));
+        let right = want.perp();
+        let mut free = [look; 2 * FAN.len() - 1];
+        let heading = |i: usize| {
+            let turn = FAN[i.div_ceil(2)] * if i % 2 == 1 { 1. } else { -1. };
+            (want * turn.p_cos() + right * turn.p_sin(), turn)
+        };
+        // Friends in the way who would move if asked.
+        let mut asked: Vec<(f32, ObjectId, bool)> = Vec::new();
+        for peer in crowd.near(at, look + me.half + me.radius + crowd.widest + 20.) {
+            if peer.id == me.id || peer.layer != me.layer { continue; }
+            let to = peer.at - at;
+            let ahead = to.dot(want);
+            let span = me.half + me.radius + peer.half + peer.radius;
+            if ahead < -0.3 * me.half || to.length_squared() > (look + span + 20.).powi(2) { continue; }
+            // Men walk between their own. Nobody needs a wide berth.
+            let reach = me.radius + peer.radius + if me.man && peer.man { 0.5 } else if peer.moving { 2.5 } else { 1.5 };
+            let mut patience = look;
+            let soft = !me.man && peer.man && peer.owner == me.owner;
+            if soft && peer.obliging {
+                // He will have stepped aside by then.
+                patience = 0.35 * pace;
+            } else if peer.moving {
+                let speed = peer.going.length();
+                let along = if speed > 1. { peer.going.dot(want) / speed } else { 1. };
+                if !me.man && peer.man { patience = 0.12 * pace; }
+                else if me.man == peer.man && along.abs() < 0.8 {
+                    // Whoever is closer to the crossing has it.
+                    let across = want.perp_dot(peer.going / speed);
+                    let mine = to.perp_dot(peer.going / speed) / across;
+                    let theirs = to.perp_dot(want) / across;
+                    let first = (mine / pace, me.id.0) < (theirs / speed, peer.id.0);
+                    if first { patience = 0.4 * pace; }
+                }
+            } else if self.objects.get(&peer.id).is_some_and(|other| {
+                wreck_response(o, other).is_some_and(|r| !matches!(r, super::contact_policy::Response::Block))
+                    || (me.owner != peer.owner && o.can_crush_or_squish(other, false))
+            }) {
+                continue;
+            }
+            for i in 0..free.len() {
+                let (dir, _) = heading(i);
+                let v = dir * pace - peer.going;
+                let mut t = f32::INFINITY;
+                for mine in [me.half, -me.half].into_iter().take(if me.man { 1 } else { 2 }) {
+                    for theirs in [peer.half, -peer.half].into_iter().take(if peer.man { 1 } else { 2 }) {
+                        t = t.min(touch(to + peer.axis * theirs - dir * mine, v, reach));
+                    }
+                }
+                // Own men get out from under the bow while the hull creeps on.
+                let way = if soft { (t * pace).max(0.2 * pace) } else { t * pace };
+                if way < patience { free[i] = free[i].min(way); }
+                if i == 0 && way < look && peer.obliging && peer.owner == me.owner && peer.owner.is_some() {
+                    asked.push((way, peer.id, peer.man));
+                }
+            }
+        }
+        let far = |i: usize| {
+            let (_, turn) = heading(i);
+            let f = free[i];
+            // What is left to go from the end of the free stretch. A change of
+            // mind costs a little, and all agree to pass on the same side.
+            let (dir, _) = heading(i);
+            let swing = 1. - dir.dot(if o.movement.velocity.xz().length_squared() > 9. { o.movement.velocity.xz().normalize_or_zero() } else { me.axis });
+            (look * look + f * f - 2. * look * f * turn.p_cos()).max(0.).sqrt()
+                + look * (0.07 * swing + if turn < 0. { 0.02 } else { 0. })
+        };
+        let mut ranked = [0usize; 2 * FAN.len() - 1];
+        for (i, slot) in ranked.iter_mut().enumerate() { *slot = i; }
+        let costs: [f32; 2 * FAN.len() - 1] = std::array::from_fn(far);
+        ranked.sort_unstable_by(|&a, &b| costs[a].total_cmp(&costs[b]).then(a.cmp(&b)));
+        let grid = &self.pathfinding_system.grid;
+        let from = o.get_position();
+        let best = ranked.into_iter().take(6).find(|&i| {
+            if i == 0 { return true; }
+            let (dir, _) = heading(i);
+            let run = free[i].min(look * 0.6).max(me.half + me.radius);
+            let to = from + Vec3::new(dir.x, 0., dir.y) * run;
+            if me.man { grid.solid_contact(from, to, false).is_none() }
+            else { grid.steering_contact(from, to, dir, Vec2::new(me.half + me.radius, me.radius), o.crusher_level > 0).is_none() }
+        }).unwrap_or(0);
+        let (dir, turn) = heading(best);
+        // Hulls are asked only when there is no decent way around them.
+        let boxed = turn.abs() > 0.7 || free[best] < 0.45 * look;
+        // Only those with somewhere to go may ask. Stepping aside and going
+        // back is done around the others, or it would never end.
+        let errand = o.movement_yield.is_moving_away();
+        for (way, id, man) in asked {
+            if errand { break; }
+            if (man && !me.man && way < pace * 1.5) || (boxed && me.man == man && way < look) {
+                crowd.asked.entry(id).or_insert((me.id, want));
+            }
+        }
+        // Hemmed in: stand and wait, without looking about for a way.
+        if free[best] < if me.man { 0.8 } else { 2. } {
+            return Some(Course { heading: Vec3::new(me.axis.x, 0., me.axis.y), speed_limit: 0. });
+        }
+        let headway = if me.man { 0.3 } else { 0.5 };
+        let limit = if free[best] >= look * 0.98 { f32::INFINITY } else { free[best] / headway };
+        (best != 0 || limit.is_finite()).then(|| Course { heading: Vec3::new(dir.x, 0., dir.y), speed_limit: limit })
+    }
+
+    /// Those asked step aside, by as much as it takes and no further.
+    pub(super) fn step_aside(&mut self, crowd: &mut Crowd) {
+        let now = self.frame;
+        for (id, (from, want)) in std::mem::take(&mut crowd.asked) {
+            let (Some(&i), Some(&k)) = (crowd.places.get(&id), crowd.places.get(&from)) else { continue };
+            let (body, mover) = (crowd.bodies[i as usize], crowd.bodies[k as usize]);
+            let errand = self.fieldcraft.room.errand(id);
+            if errand.is_some_and(|e| now < e.since + 12) { continue; }
+            let off = (body.at - mover.at).perp_dot(want);
+            // Width of the lane, and of himself once he has turned to go.
+            let need = mover.radius + body.radius + if body.man { 2. } else { body.half * 0.5 + 4. } - off.abs();
+            if need <= 0. { continue; }
+            let side = if off >= 0. { -1. } else { 1. };
+            let Some(o) = self.objects.get(&id) else { continue };
+            let height = o.get_position().y;
+            let surfaces = if o.locomotor_surfaces == 0 { generals_sim::pathfinding::SURFACE_GROUND } else { o.locomotor_surfaces };
+            let grid = &self.pathfinding_system.grid;
+            let reach = 2. * off.abs() + need;
+            let spot = [(side, need, 0.), (-side, reach, 0.), (side, need, body.radius * 2.), (side, need * 1.8, 0.), (-side, reach * 1.4, 0.)].into_iter()
+                .map(|(side, out, on)| body.at + want.perp() * side * out + want * on)
+                .find(|&p| {
+                    let at = Vec3::new(p.x, height, p.y);
+                    let cell = grid.world_to_grid(at);
+                    grid.is_valid_pos(cell) && grid.cell_passable_for(cell, surfaces, false)
+                        && grid.solid_contact(Vec3::new(body.at.x, height, body.at.y), at, false).is_none()
+                        && !crowd.standing(p, body.radius, id)
+                });
+            let Some(spot) = spot else { continue };
+            self.fieldcraft.room.ask(id, body.at, now);
+            self.stroll(id, from, spot);
+            // He is under way now: the next one asking sees him go.
+            crowd.bodies[i as usize].at = spot;
+        }
+    }
+
+    /// A few steps on his own account, without disturbing what he is there for.
+    pub(in crate::game_logic) fn stroll(&mut self, id: ObjectId, by: ObjectId, to: Vec2) -> bool {
+        let Some(from) = self.objects.get(&id).map(|o| o.get_position()) else { return false };
+        let to = Vec3::new(to.x, from.y, to.y);
+        let to = to.with_y(self.terrain_ground_height_at(to).unwrap_or(from.y));
+        let path = crate::game_logic::pathfinding::PathRoute::from_coords(vec![from, to]);
+        let frame = self.frame;
+        self.objects.get_mut(&id).is_some_and(|o| {
+            o.movement_yield.finish_move_away();
+            o.apply_move_away_path(by, &path, frame)
+        })
+    }
+}

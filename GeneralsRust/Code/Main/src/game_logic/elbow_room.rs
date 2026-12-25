@@ -16,10 +16,38 @@ struct Shuffle { to: Option<Vec2>, since: u32, tries: u32 }
 #[derive(Clone, Copy, Debug)]
 struct Stall { at: Vec2, since: u32, bound: Vec2, tries: u32 }
 
+/// Stepped aside for somebody, and where he came from.
+#[derive(Clone, Copy, Debug)]
+pub(super) struct Errand { post: Vec2, pub(super) since: u32, back: bool, tries: u8 }
+
+/// His place in a group that was sent somewhere together.
+#[derive(Clone, Copy, Debug)]
+struct Berth { order: u32, at: Vec2, slow: u8 }
+
 #[derive(Default)]
 pub(super) struct ElbowRoom {
+    berths: BTreeMap<ObjectId, Berth>,
+    orders: u32,
     shuffles: BTreeMap<ObjectId, Shuffle>,
     stalls: BTreeMap<ObjectId, Stall>,
+    errands: BTreeMap<ObjectId, Errand>,
+}
+
+impl ElbowRoom {
+    /// A group sets out, everyone for his own place.
+    pub(super) fn assign(&mut self, places: impl Iterator<Item = (ObjectId, Vec2)>) {
+        self.orders += 1;
+        let order = self.orders;
+        self.berths.extend(places.map(|(id, at)| (id, Berth { order, at, slow: 0 })));
+    }
+
+    pub(super) fn errand(&self, id: ObjectId) -> Option<Errand> { self.errands.get(&id).copied() }
+
+    /// Remember the place he leaves, unless he is away from it already.
+    pub(super) fn ask(&mut self, id: ObjectId, from: Vec2, now: u32) {
+        let errand = self.errands.entry(id).or_insert(Errand { post: from, since: now, back: false, tries: 0 });
+        (errand.since, errand.back) = (now, false);
+    }
 }
 
 fn surfaces(o: &Object) -> u32 {
@@ -40,7 +68,7 @@ impl GameLogic {
             if shuffle.to.is_none() && o.ai_state() != AIState::Idle { return false; }
             if shuffle.to.is_none() { return true; }
             let on_the_way = o.ai_state() == AIState::Moving
-                && o.last_command_source == super::host_command_button_hunt::HUNT_CMD_FROM_SCRIPT;
+                && o.requested_destination.zip(shuffle.to).is_some_and(|(goal, to)| goal.xz().distance(to) < 12.);
             if on_the_way && now < shuffle.since + 120 { return true; }
             if on_the_way { self.fieldcraft.halt.push(id); }
             *shuffle = Shuffle { to: None, since: now, tries: shuffle.tries };
@@ -104,9 +132,122 @@ impl GameLogic {
         self.fieldcraft.room.shuffles = shuffles;
     }
 
-    /// Anybody on foot or on wheels who has not moved for two seconds tries
-    /// the way around, left and right in turn and wider each time.
-    pub(super) fn step_around(&mut self) {
+    /// These were sent off together, each to his own place.
+    pub(crate) fn share_berths(&mut self, ids: &[ObjectId]) {
+        let places: Vec<_> = ids.iter().filter_map(|&id| {
+            let o = self.objects.get(&id).filter(|o| !o.is_kind_of(KindOf::Aircraft))?;
+            Some((id, o.requested_destination?.xz()))
+        }).collect();
+        self.fieldcraft.room.assign(places.into_iter());
+    }
+
+    /// Two of a kind in the same group trade places when that saves both the
+    /// trouble of getting past each other: whoever already stands moves up,
+    /// and the one behind takes the place that falls free.
+    pub(super) fn trade_places(&mut self) {
+        struct Mate { id: ObjectId, at: Vec2, berth: Berth, size: f32, man: bool, parked: bool }
+        if self.fieldcraft.room.berths.is_empty() { return; }
+        let mut berths = std::mem::take(&mut self.fieldcraft.room.berths);
+        let mut mates: Vec<Mate> = Vec::new();
+        berths.retain(|&id, berth| {
+            let Some(o) = self.objects.get(&id).filter(|o| o.is_alive() && o.contained_by.is_none()) else { return false };
+            let at = o.get_position().xz();
+            let man = o.is_kind_of(KindOf::Infantry);
+            let size = if man { 5. } else { o.geometry_info().bounding_circle_radius() };
+            let parked = match o.ai_state() {
+                AIState::Moving if o.movement_yield.is_moving_away() => return true,
+                AIState::Moving if o.requested_destination.is_some_and(|to| to.xz().distance(berth.at) < 2.) => false,
+                AIState::Idle if at.distance(berth.at) < 2.5 * size => true,
+                _ => return false,
+            };
+            let slow = o.movement.velocity.xz().length() < 0.35 * o.effective_max_speed();
+            berth.slow = if !parked && slow && !o.waiting_for_path { (berth.slow + 1).min(40) } else { 0 };
+            mates.push(Mate { id, at, berth: *berth, size, man, parked });
+            true
+        });
+        mates.sort_unstable_by(|a, b| a.at.x.total_cmp(&b.at.x).then(a.id.0.cmp(&b.id.0)));
+        let mut moves = Vec::new();
+        for i in 0..mates.len() {
+            if mates[i].parked || moves.len() >= 24 { continue; }
+            let me = &mates[i];
+            let left = me.at.distance(me.berth.at);
+            let reach = 3.2 * me.size;
+            let lo = mates.partition_point(|m| m.at.x < me.at.x - reach);
+            let best = (lo..mates.len()).take_while(|&k| mates[k].at.x <= me.at.x + reach).filter(|&k| {
+                let you = &mates[k];
+                k != i && you.berth.order == me.berth.order && you.man == me.man
+                    && (you.size - me.size).abs() < 0.15 * me.size && you.at.distance(me.at) < reach
+            }).filter_map(|k| {
+                let you = &mates[k];
+                let now = left + if you.parked { 0. } else { you.at.distance(you.berth.at) };
+                let then = me.at.distance(you.berth.at) + you.at.distance(me.berth.at);
+                // Behind one who stands it is worth it as soon as the queue
+                // stops, provided he really is nearer to the far place.
+                let blocked = you.parked && me.berth.slow >= 2 && you.at.distance(me.berth.at) + 0.3 * me.size < left
+                    && (you.at - me.at).dot(me.berth.at - me.at) > 0.6 * you.at.distance(me.at) * left;
+                let gain = now - then + if blocked { 0.7 * me.size } else { 0. };
+                let least = if you.parked && !blocked { f32::INFINITY } else if you.parked { 0. } else { 3. * me.size };
+                (gain > least).then_some((gain, k))
+            }).max_by(|a, b| a.0.total_cmp(&b.0).then(b.1.cmp(&a.1)));
+            let Some((_, k)) = best else { continue };
+            let (mine, yours) = (mates[i].berth.at, mates[k].berth.at);
+            (mates[i].berth.at, mates[k].berth.at) = (yours, mine);
+            (mates[i].berth.slow, mates[k].berth.slow) = (0, 0);
+            mates[k].parked = false;
+            moves.extend([i, k]);
+        }
+        moves.sort_unstable();
+        moves.dedup();
+        for m in moves.into_iter().map(|i| &mates[i]) {
+            let Some(height) = self.objects.get(&m.id).map(|o| o.get_position().y) else { continue };
+            berths.insert(m.id, m.berth);
+            let to = Vec3::new(m.berth.at.x, height, m.berth.at.y);
+            let to = to.with_y(self.terrain_ground_height_at(to).unwrap_or(height));
+            if self.assign_player_move_path(m.id, to, &[]) {
+                let now = self.frame;
+                if let Some(o) = self.objects.get_mut(&m.id) {
+                    o.set_ai_state(AIState::Moving, now, &mut crate::game_logic::ObjectAudio::queue(&mut self.queued_audio_events));
+                }
+                self.fieldcraft.room.stalls.remove(&m.id);
+                self.fieldcraft.room.errands.remove(&m.id);
+            }
+        }
+        self.fieldcraft.room.berths = berths;
+    }
+
+    /// Whoever stepped aside goes back once the others are through. A place
+    /// somebody else has taken meanwhile is given up without a fuss.
+    pub(super) fn go_back(&mut self) {
+        let now = self.frame;
+        let mut errands = std::mem::take(&mut self.fieldcraft.room.errands);
+        errands.retain(|&id, errand| {
+            let Some(o) = self.objects.get(&id).filter(|o| o.is_alive() && o.ai_state() == AIState::Idle && o.contained_by.is_none()) else { return false };
+            if o.movement_yield.is_moving_away() || now < errand.since + 50 { return true; }
+            let at = o.get_position().xz();
+            if errand.back || errand.tries > 3 || at.distance(errand.post) < 3. { return false; }
+            let room = if o.is_kind_of(KindOf::Infantry) { 3. } else { o.geometry_info().minor_radius };
+            // Straight back, if the way and the place are free.
+            let taken = |p: Vec2| self.partition_manager.ids_in_radius(p.x, p.y, 24.).into_iter().any(|other| {
+                other != id.0 && self.objects.get(&ObjectId(other)).is_some_and(|b| {
+                    let g = b.geometry_info();
+                    let size = if b.is_kind_of(KindOf::Infantry) { 3. } else { g.major_radius };
+                    (b.is_kind_of(KindOf::Infantry) || b.is_kind_of(KindOf::Vehicle)) && !b.is_kind_of(KindOf::Aircraft)
+                        && b.contained_by.is_none() && b.get_position().xz().distance(p) < size + room
+                })
+            });
+            errand.since = now;
+            errand.tries += 1;
+            if taken(errand.post) || (at.distance(errand.post) > 30. && taken(at.lerp(errand.post, 0.5))) { return true; }
+            errand.back = true;
+            let post = errand.post;
+            self.stroll(id, id, post)
+        });
+        self.fieldcraft.room.errands = errands;
+    }
+
+    /// Someone who has got nowhere for a while: near his goal he is content,
+    /// farther off he looks for another way with the jam before his eyes.
+    pub(super) fn think_again(&mut self) {
         let now = self.frame;
         let last = std::mem::take(&mut self.fieldcraft.room.stalls);
         let mut stalls = BTreeMap::new();
@@ -123,33 +264,20 @@ impl GameLogic {
             let at = o.get_position().xz();
             let mut stall = last.get(&o.id).copied().filter(|s| s.bound == bound)
                 .unwrap_or(Stall { at, since: now, bound, tries: 0 });
-            if stall.at.distance(at) > 6. { (stall.at, stall.since) = (at, now); }
-            if now >= stall.since + 60 { stuck.push((o.id, stall, o.get_position())); }
+            // Progress counts towards the goal, not in circles.
+            if at.distance(bound) + 5. < stall.at.distance(bound) { (stall.at, stall.since) = (at, now); }
+            if now >= stall.since + 75 { stuck.push((o.id, stall, o.get_position())); }
             stalls.insert(o.id, stall);
         }
         stuck.sort_unstable_by_key(|(id, ..)| id.0);
         for (id, stall, at) in stuck.into_iter().take(12) {
-            let ahead = stall.bound - at.xz();
-            if ahead.length() < 30. + 15. * stall.tries as f32 {
+            if at.xz().distance(stall.bound) < 14. + 14. * stall.tries as f32 {
                 stalls.remove(&id);
                 self.fieldcraft.halt.push(id);
                 continue;
             }
-            let Some(o) = self.objects.get(&id) else { continue };
-            let side = ahead.normalize_or_zero().perp() * if (id.0 + stall.tries) % 2 == 0 { 1. } else { -1. };
-            let wide = o.geometry_info().bounding_circle_radius() + 18. + 14. * stall.tries.min(5) as f32;
-            let grid = &self.pathfinding_system.grid;
-            let via = [side * wide, side * wide * 0.5, -side * wide].into_iter()
-                .map(|out| at.xz() + out + ahead.normalize_or_zero() * 4.)
-                .map(|p| Vec3::new(p.x, at.y, p.y))
-                .find(|p| {
-                    let cell = grid.world_to_grid(*p);
-                    grid.is_valid_pos(cell) && grid.cell_passable_for(cell, surfaces(o), false)
-                });
-            let goal = Vec3::new(stall.bound.x, at.y, stall.bound.y);
-            if let Some(via) = via { self.assign_unit_path(id, goal, &[via]); }
-            // Another try only after this one had its time.
-            stalls.insert(id, Stall { at: at.xz(), since: now + 30 * stall.tries.min(8), tries: stall.tries + 1, ..stall });
+            self.assign_unit_path(id, Vec3::new(stall.bound.x, at.y, stall.bound.y), &[]);
+            stalls.insert(id, Stall { at: at.xz(), since: now + 20 * stall.tries.min(8), tries: stall.tries + 1, ..stall });
         }
         self.fieldcraft.room.stalls = stalls;
     }

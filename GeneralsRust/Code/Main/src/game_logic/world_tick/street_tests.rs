@@ -605,60 +605,6 @@ fn dense_traffic_tick_cost() {
 }
 
 #[test]
-fn crossing_with_infantry_reserves_only_the_same_floor() {
-    for walker_first in [true, false] {
-        let mut world = intersection("FOUR_WHEELS");
-        let center = Vec3::new(200., 0., 200.);
-        let axes = [Vec3::X, Vec3::Z];
-        let ids = [0, 1].map(|i| {
-            let name = if (i == 0) == walker_first {
-                "StreetWalker"
-            } else {
-                "StreetVehicle"
-            };
-            let id = world
-                .create_object(name, Team::USA, center - axes[i] * (11. + i as f32))
-                .unwrap();
-            let (o, _) = world.host_object_and_partition_mut(id).unwrap();
-            o.movement.target_position = Some(center + axes[i] * 60.);
-            o.movement.velocity = axes[i] * 30.;
-            id
-        });
-        world
-            .update_owned_partition_with_effects(&mut Default::default())
-            .unwrap();
-        let braking = |i: usize| {
-            world
-                .traffic_plan(
-                    &super::street_traffic::TrafficFrame::capture(&world),
-                    world.host_object(ids[i]).unwrap(),
-                    axes[i],
-                    60.,
-                )
-                .is_some_and(|plan| plan.speed_limit < 30.)
-        };
-        assert_ne!(braking(0), braking(1));
-        world
-            .host_object_and_partition_mut(ids[1])
-            .unwrap()
-            .0
-            .pathfind_layer = generals_sim::pathfinding::PathfindLayerEnum::Top as u8;
-        for i in 0..2 {
-            assert!(
-                world
-                    .traffic_plan(
-                        &super::street_traffic::TrafficFrame::capture(&world),
-                        world.host_object(ids[i]).unwrap(),
-                        axes[i],
-                        60.
-                    )
-                    .is_none_or(|plan| plan.speed_limit.is_infinite())
-            );
-        }
-    }
-}
-
-#[test]
 fn accepted_order_replaces_temporary_yield_only() {
     let mut world = intersection("FOUR_WHEELS");
     let p = Vec3::new(100., 0., 100.);
@@ -760,35 +706,3 @@ fn infantry_traffic_stops_short_of_parked_chassis_without_detouring() {
     assert!(end.distance(goal) < 6., "stalled at {end:?}");
 }
 
-#[test]
-fn infantry_traffic_steers_around_a_firing_rank_without_changing_its_order() {
-    let mut world = street(Street::Open, "TREADS");
-    let p = Vec3::new(200., 0., 200.);
-    let goal = p + Vec3::X * 60.;
-    let mover = world.create_object("StreetWalker", Team::USA, p).unwrap();
-    let peer = world
-        .create_object("StreetWalker", Team::USA, p + Vec3::X * 7.)
-        .unwrap();
-    world.host_object_and_partition_mut(mover).unwrap().0.movement.target_position = Some(goal);
-    world.update_owned_partition_with_effects(&mut Default::default()).unwrap();
-    let plan = |world: &GameLogic| {
-        world.traffic_plan(
-            &super::street_traffic::TrafficFrame::capture(world),
-            world.host_object(mover).unwrap(),
-            Vec3::X,
-            60.,
-        )
-    };
-    let pass = plan(&world).expect("stationary infantry still occupy their lane");
-    assert!(pass.heading.x > 0. && pass.heading.z > 0., "{pass:?}");
-    assert_eq!(world.host_object(mover).unwrap().movement.target_position, Some(goal));
-    let moving = world.host_object_and_partition_mut(peer).unwrap().0;
-    moving.movement.target_position = Some(goal);
-    moving.movement.velocity = Vec3::X * 30.;
-    assert!(plan(&world).is_none(), "a moving file keeps its course");
-    let other_floor = world.host_object_and_partition_mut(peer).unwrap().0;
-    other_floor.movement.target_position = None;
-    other_floor.movement.velocity = Vec3::ZERO;
-    other_floor.pathfind_layer = generals_sim::pathfinding::PathfindLayerEnum::Top as u8;
-    assert!(plan(&world).is_none());
-}

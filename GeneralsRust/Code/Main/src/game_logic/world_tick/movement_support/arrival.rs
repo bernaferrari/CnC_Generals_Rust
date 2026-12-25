@@ -22,6 +22,10 @@ impl GameLogic {
         let Some(obj) = self.objects.get_mut(&id) else {
             return false;
         };
+        // The old way ends here, but a new order is already being looked up.
+        if self.motion_rules.enhanced() && obj.waiting_for_path && !obj.movement_yield.is_moving_away() {
+            return true;
+        }
         let thrust = arrival == Arrival::Thrust;
         if obj.movement.has_next_path_node() && arrival != Arrival::Coincident {
             if thrust {

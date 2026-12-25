@@ -317,6 +317,7 @@ impl LineReceiver<'_> {
             Some(self.mover),
             position,
             &grid.player_ally_masks,
+            grid.courtesy.then_some(&grid.departing[..]),
         )
         .is_some_and(|occupant| {
             !(self.mover.is_kind_of(KindOf::Infantry) && occupant.infantry)
@@ -442,6 +443,13 @@ pub struct PathfindingGrid {
     query_seeker_infantry: bool,
     /// Unit excluded from the current query's occupancy observations.
     query_ignore_unit_id: u32,
+    /// Friends who can move are no obstacle: they are on their way, or step
+    /// aside. Only parked hulls count, unless they are leaving this instant.
+    pub(crate) courtesy: bool,
+    pub(crate) departing: Vec<u32>,
+    /// Ground taken up by parked hulls. Better to drive around them.
+    /// `true` on the hull itself, `false` close by.
+    pub(super) parked: game_engine::common::fast_hash::FxHashMap<GridPos, bool>,
     /// C++ `checkDestination` `checkForAircraft` (HOVER/WINGS).
     query_check_for_aircraft: bool,
     /// C++ `checkForAdjust` unit position and original click.
@@ -474,6 +482,7 @@ pub struct PathfindingGrid {
 
 mod ground;
 pub use ground::PathfindingGround;
+mod camp;
 mod closest_cost;
 mod crowd_routes;
 mod grid_bridge_owner;

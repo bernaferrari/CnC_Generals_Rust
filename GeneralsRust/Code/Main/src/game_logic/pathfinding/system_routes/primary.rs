@@ -83,7 +83,9 @@ impl PathfindingSystem {
                 goal = snapped;
             }
             self.grid.query_check_for_aircraft = false;
-        } else if self.adjust_goal && !aircraft {
+        } else if self.adjust_goal && !aircraft
+            && !(self.grid.courtesy && self.grid.cell_passable_for(self.grid.world_to_grid(goal), surfaces, is_crusher))
+        {
             // C++ AIState::onEnter (AIStates.cpp:1638-1645):
             // adjustDestination first; snapClosestGoalPosition is the
             // FALLBACK when adjustDestination fails — not an unconditional

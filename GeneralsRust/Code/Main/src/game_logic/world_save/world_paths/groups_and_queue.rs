@@ -483,6 +483,16 @@ impl GameLogic {
             Vec3::new(extent.hi.x, extent.hi.z, extent.hi.y),
         );
         self.pathfinding_system.begin_pathfind_queue_frame();
+        if self.motion_rules.enhanced() && self.pathfinding_system.pending_path_count() > 0 {
+            self.pathfinding_system.grid.mark_parked(self.objects.registered().filter(|(_, o)| {
+                o.is_alive() && o.is_kind_of(KindOf::Vehicle) && !o.is_kind_of(KindOf::Aircraft)
+                    && o.contained_by.is_none() && matches!(o.ai_state(), AIState::Idle | AIState::Attacking)
+            }).map(|(_, o)| {
+                use generals_game_domain::math::PortableMath as _;
+                let (p, turn, g) = (o.get_position(), o.get_orientation(), o.geometry_info());
+                (glam::Vec2::new(p.x, p.z), glam::Vec2::new(turn.p_cos(), -turn.p_sin()), glam::Vec2::new(g.major_radius, g.minor_radius))
+            }));
+        }
         while self.pathfinding_system.pathfind_budget_remaining() {
             let Some(mut queued) = self.pathfinding_system.pop_pending_path() else {
                 break;

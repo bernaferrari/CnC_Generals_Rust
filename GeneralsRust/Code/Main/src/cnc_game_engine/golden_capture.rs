@@ -228,12 +228,17 @@ impl super::CnCGameEngine {
                     // `Unit*25` is a loose crowd of them around the spot.
                     let (name, count) = name.split_once('*')
                         .and_then(|(name, n)| Some((name, n.parse::<u32>().ok()?))).unwrap_or((name, 1));
+                    let mut gap = 9f32;
                     for i in 0..count {
-                        let out = glam::Vec2::from_angle(i as f32 * 2.4) * (9. * (i as f32).sqrt());
+                        let out = glam::Vec2::from_angle(i as f32 * 2.4) * (gap * (i as f32).sqrt());
                         let mut at = at + glam::Vec3::new(out.x, 0., out.y);
                         at.y = world.terrain_ground_height_at(at).unwrap_or_default();
-                        world.create_object_for_player_with_effects(name, owner, at, None, effects)
+                        let id = world.create_object_for_player_with_effects(name, owner, at, None, effects)
                             .ok_or("the unit was not created")?;
+                        // Vehicles need more room than men.
+                        if let Some(o) = world.host_object(id).filter(|o| !o.is_kind_of(crate::game_logic::KindOf::Infantry)) {
+                            gap = gap.max(o.geometry_info().bounding_circle_radius() * 1.1);
+                        }
                     }
                     return Ok(());
                 }

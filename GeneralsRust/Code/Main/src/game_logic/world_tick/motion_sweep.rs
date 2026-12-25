@@ -127,7 +127,7 @@ impl TravelStep {
 // the shared partition cell. No persistent state or replay ordering changes.
 #[derive(Default)]
 pub(super) struct TravelPass {
-    pub(super) lanes: super::street_traffic::TrafficFrame,
+    pub(super) crowd: super::crowd::Crowd,
     walker_cells: WalkerCells,
     // Consecutive ranks with identical remaining displacement share the
     // exact leg geometry. No position, collision or arrival is inherited.
@@ -286,7 +286,32 @@ impl TravelPass {
         })
     }
 
+    /// One step, which slips along whatever it grazes instead of sticking to it.
     fn advance(&mut self, world: &GameLogic, o: &Object, to: Vec3, velocity: Vec3) -> TravelStep {
+        let mut step = self.probe(world, o, to, velocity);
+        if step.blocked && world.motion_rules.enhanced() && GroundRole::active(o).is_some() {
+            let start = o.get_position();
+            let (wish, along) = ((to - start).with_y(0.), step.velocity.with_y(0.));
+            let pace = velocity.with_y(0.).length();
+            if pace > 0.1 && along.length() > 0.12 * pace && wish.dot(along) > 0. {
+                let round = to - wish + along * (wish.length() / pace);
+                let other = self.probe(world, o, round, step.velocity);
+                if (other.end - start).dot(wish) > (step.end - start).dot(wish) {
+                    step = other;
+                }
+            }
+        }
+        self.leave_trace(world, o, step.end);
+        step
+    }
+
+    fn traces(world: &GameLogic, o: &Object, end: Vec3) -> bool {
+        let start = o.get_position();
+        world.motion_rules.enhanced() && end != start && end.is_finite() && start.is_finite()
+            && world.sweeps_actor(o) && o.is_alive() && mobile(o)
+    }
+
+    fn probe(&mut self, world: &GameLogic, o: &Object, to: Vec3, velocity: Vec3) -> TravelStep {
         let mut step = world
             .divert_flight(o, to, velocity)
             .unwrap_or_else(|| {
@@ -300,14 +325,7 @@ impl TravelPass {
         let start = o.get_position();
         // Classic movers never see each other's segments (C++ resolves
         // overlaps after the fact in PhysicsBehavior::onCollide).
-        if !world.motion_rules.enhanced()
-            || end == start
-            || !end.is_finite()
-            || !start.is_finite()
-            || !world.sweeps_actor(o)
-            || !o.is_alive()
-            || !mobile(o)
-        {
+        if !Self::traces(world, o, end) {
             return step;
         }
         let hull = Hull::of(o);
@@ -343,6 +361,7 @@ impl TravelPass {
                 ) || other.get_position() != prev.end
                     || !solid_pair(o, other, world.frame)
                     || !separate_traffic(world, o, other)
+                    || super::contact_policy::shoulders_aside(o, other)
                 {
                     continue;
                 }
@@ -363,7 +382,8 @@ impl TravelPass {
                         normal = n;
                     }
                 };
-                if let (Some(a), Some(vehicle)) = (traffic, prev.vehicle) {
+                // Friends lift their guns over each other.
+                if let (Some(a), Some(vehicle), false) = (traffic, prev.vehicle, world.fellow_travellers(o.id, other.id)) {
                     for (left, right) in a.pairs(self.vehicles[vehicle]) {
                         check(left, right);
                     }
@@ -375,9 +395,22 @@ impl TravelPass {
         if first < 1. {
             step.stop(start, first, normal);
         }
-        let end = step.end;
-        let delta = end - start;
-        if delta != Vec3::ZERO {
+        step
+    }
+
+    /// Those who move later this tick must not cross the way just taken.
+    fn leave_trace(&mut self, world: &GameLogic, o: &Object, end: Vec3) {
+        if !Self::traces(world, o, end) { return; }
+        let hull = Hull::of(o);
+        let traffic = (GroundRole::of(o) == Some(GroundRole::Vehicle))
+            .then(|| TrafficShape::new(hull, o));
+        let span = traffic.map_or_else(
+            || Vec3::new(hull.span(Vec3::X), hull.half.y, hull.span(Vec3::Z)),
+            TrafficShape::extent,
+        );
+        let band = |x: f32| (x / 40.).floor() as i32;
+        let delta = end - o.get_position();
+        {
             let midpoint = hull.center + delta * 0.5;
             let extent = span + delta.abs() * 0.5;
             self.widest = self.widest.max(extent.x);
@@ -399,7 +432,6 @@ impl TravelPass {
                 end,
             });
         }
-        step
     }
 }
 
@@ -763,6 +795,7 @@ impl GameLogic {
                     .get_or_insert_with(|| TrafficShape::new(hull, o))
                     .obstacle_hit(peer, travel)
             } else if chassis && GroundRole::of(other) == Some(GroundRole::Vehicle)
+                && !(self.motion_rules.enhanced() && self.fellow_travellers(o.id, id))
                 && separate_traffic(self, o, other)
             {
                 traffic.get_or_insert_with(|| TrafficShape::new(hull, o))

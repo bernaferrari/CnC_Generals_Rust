@@ -45,17 +45,21 @@ impl Traveller {
         if grid.is_pinched(at) {
             toll += 24;
         }
+        if let Some(&inside) = grid.parked.get(&at) {
+            toll += match (inside, self.foot) { (true, true) => 15, (true, false) => 30, (false, true) => 4, (false, false) => 8 };
+        }
         if STEPS[..4].iter().any(|&(x, y)| !self.passes(grid, GridPos::new(at.x + x, at.y + y))) {
             toll += 5;
         }
         toll
     }
 
-    fn open(self, grid: &PathfindingGrid, from: GridPos, to: GridPos) -> bool {
+    fn open(self, grid: &PathfindingGrid, from: GridPos, to: GridPos, close: bool) -> bool {
         let mut open = true;
         generals_sim::pathfinding::visit_cell_line((from.x, from.y), (to.x, to.y), |_, c| {
             let at = GridPos::new(c.0, c.1);
             open = self.passes(grid, at)
+                && (close || at == from || grid.parked.get(&at) != Some(&true))
                 && !grid.is_pinched(at)
                 && grid.hazard_cost(at, PathfindLayerEnum::Ground, self.foot) == 0;
             open
@@ -141,8 +145,9 @@ impl Shared {
         let mut at = start;
         let mut cells = vec![at];
         loop {
-            if (at.x - goal.x).abs().max((at.y - goal.y).abs()) <= REACH + 4
-                && self.by.open(grid, at, goal)
+            let left = (at.x - goal.x).abs().max((at.y - goal.y).abs());
+            if left <= REACH + 4
+                && self.by.open(grid, at, goal, left <= 4 || at == self.centre)
             {
                 generals_sim::pathfinding::visit_cell_line((at.x, at.y), (goal.x, goal.y), |_, c| {
                     let next = GridPos::new(c.0, c.1);
@@ -172,6 +177,26 @@ pub(super) struct CrowdRoutes {
 
 fn near(a: GridPos, b: GridPos) -> bool {
     (a.x - b.x).abs().max((a.y - b.y).abs()) <= REACH
+}
+
+impl PathfindingGrid {
+    /// Look again at who stands where, before a batch of routes.
+    pub(crate) fn mark_parked(&mut self, hulls: impl Iterator<Item = (glam::Vec2, glam::Vec2, glam::Vec2)>) {
+        self.parked.clear();
+        for (at, axis, half) in hulls {
+            let reach = half.length() + 12.;
+            let (lo, hi) = (at - reach, at + reach);
+            let (lo, hi) = (self.world_to_grid(Vec3::new(lo.x, 0., lo.y)), self.world_to_grid(Vec3::new(hi.x, 0., hi.y)));
+            for y in lo.y..=hi.y {
+                for x in lo.x..=hi.x {
+                    let (cx, cy) = self.cell_center_xz(GridPos::new(x, y));
+                    let d = glam::Vec2::new(cx, cy) - at;
+                    let within = |room: f32| d.dot(axis).abs() < half.x + room && d.perp_dot(axis).abs() < half.y + room;
+                    if within(12.) { *self.parked.entry(GridPos::new(x, y)).or_default() |= within(3.); }
+                }
+            }
+        }
+    }
 }
 
 impl CrowdRoutes {

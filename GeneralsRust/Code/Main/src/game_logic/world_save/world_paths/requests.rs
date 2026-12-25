@@ -215,6 +215,11 @@ impl GameLogic {
         destination: Vec3,
         waypoints: &[Vec3],
     ) -> bool {
+        // Whoever was just stepping aside for somebody has better things to do.
+        if self.motion_rules.enhanced() && let Some(unit) = self.objects.get_mut(&id) && unit.movement_yield.is_moving_away() {
+            unit.end_temporary_move_overlay(&mut crate::game_logic::ObjectAudio::queue(&mut self.queued_audio_events));
+            unit.movement_yield.finish_move_away();
+        }
         let Some(unit) = self.objects.lookup(&id) else { return false };
         let redirect = waypoints.is_empty()
             && self.map_loaded

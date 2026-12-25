@@ -213,6 +213,9 @@ impl PathfindingGrid {
             query_occupants_seeker: 0,
             query_seeker_infantry: false,
             query_ignore_unit_id: 0,
+            courtesy: false,
+            parked: Default::default(),
+            departing: Vec::new(),
             query_check_for_aircraft: false,
             query_from: None,
             query_orig_dest: None,
@@ -1938,7 +1941,18 @@ impl PathfindingGrid {
         costs[foot as usize] as i32 - if foot { costs[2].min(3) as i32 } else { 0 }
     }
     pub(super) fn cuts_hazard(&self, a: Vec3, b: Vec3, layer: PathfindLayerEnum) -> bool {
-        if self.exposure.is_empty() || layer != PathfindLayerEnum::Ground {
+        if layer != PathfindLayerEnum::Ground { return false; }
+        if !self.parked.is_empty() {
+            let (from, to) = (self.world_to_grid(a), self.world_to_grid(b));
+            let mut free = true;
+            generals_sim::pathfinding::visit_cell_line((from.x, from.y), (to.x, to.y), |_, c| {
+                let at = GridPos::new(c.0, c.1);
+                free = at == from || at == to || self.parked.get(&at) != Some(&true);
+                free
+            });
+            if !free { return true; }
+        }
+        if self.exposure.is_empty() {
             return false;
         }
         self.trace_exposure(a, b, self.query_seeker_infantry, true) > 0

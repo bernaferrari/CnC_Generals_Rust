@@ -119,6 +119,11 @@ pub(super) fn separate_traffic(world: &GameLogic, a: &Object, b: &Object) -> boo
     a.pathfind_layer == b.pathfind_layer && !can_run_over(world, a, b) && !can_run_over(world, b, a)
 }
 
+/// A hull never waits for a man in its way: he is the one who moves.
+pub(super) fn shoulders_aside(o: &Object, other: &Object) -> bool {
+    GroundRole::of(o) == Some(GroundRole::Vehicle) && GroundRole::of(other) == Some(GroundRole::Walker)
+}
+
 pub(super) enum ContactPhase {
     Approach,
     PastCenter,
@@ -254,6 +259,9 @@ impl TravelRules {
                     ContactPhase::PastCenter
                 });
             }
+        }
+        if world.motion_rules.enhanced() && shoulders_aside(o, other) {
+            return Response::Pass;
         }
         if self.traffic(other) && separate_traffic(world, o, other) {
             Response::Block

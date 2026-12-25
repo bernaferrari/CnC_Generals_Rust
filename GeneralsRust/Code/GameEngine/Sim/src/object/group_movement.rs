@@ -278,110 +278,95 @@ pub fn local_group_goals(
     translation_plan(members, destination, clear, members.len() / 2)
 }
 
-/// Room a foot soldier keeps to the next man of his squad.
-const MAN_ROOM: f32 = 12.;
-/// Men in one squad: two loose ranks of four.
-const SQUAD: usize = 8;
+/// Room a foot soldier keeps to the next man.
+const MAN_ROOM: f32 = 10.;
+
+/// Somebody who already stands near the destination and is not part of the group.
+#[derive(Clone, Copy, Debug)]
+pub struct Bystander {
+    pub at: Vec2,
+    pub radius: f32,
+    pub infantry: bool,
+}
 
 /// Where every ground member of a group ends up when the player sends them
-/// somewhere: a place of his own, never the same one twice. Vehicles come to
-/// rest staggered in front with room to turn, soldiers in loose squads behind
-/// them, everybody facing the way they came. Left stays left and front stays
-/// front, so routes do not cross. `clear` rejects ground nobody can stand on;
-/// those members close in on the middle until they find some.
+/// somewhere. The group keeps the shape it has: whoever was in front or on the
+/// left stays there, so hardly anybody has to cross another's way. A straggling
+/// group closes up on the march, a heap makes room. Nobody shares his place,
+/// neither with the group nor with a vehicle already parked there. Men who
+/// stand about make way for hulls by themselves.
 pub fn plan_own_ground(
     members: &[GroupMovementFacts],
     destination: Vec3,
-    mut clear: impl FnMut(ObjectId, Vec3) -> bool,
+    bystanders: &[Bystander],
+    settle: impl Fn(Vec2, bool) -> Vec2,
+    clear: impl Fn(ObjectId, Vec2, bool) -> bool,
 ) -> Vec<(ObjectId, Vec3)> {
+    let goal = settle(destination.xz(), members.iter().any(|m| !m.infantry));
     let count = members.len().max(1) as f32;
     let center = members.iter().fold(Vec2::ZERO, |sum, m| sum + m.position.xz()) / count;
-    let goal = destination.xz();
-    let ahead = (goal - center).try_normalize().unwrap_or(Vec2::Y);
-    let right = Vec2::new(-ahead.y, ahead.x);
-    let forward = |m: &&GroupMovementFacts| (m.position.xz() - center).dot(ahead);
-    let across = |m: &&GroupMovementFacts| (m.position.xz() - center).dot(right);
-    let front_first = |a: &&GroupMovementFacts, b: &&GroupMovementFacts| {
-        forward(b).total_cmp(&forward(a)).then(a.id.0.cmp(&b.id.0))
-    };
-    let left_first = |a: &&GroupMovementFacts, b: &&GroupMovementFacts| {
-        across(a).total_cmp(&across(b)).then(a.id.0.cmp(&b.id.0))
-    };
-    let (mut men, mut hulls): (Vec<&GroupMovementFacts>, Vec<&GroupMovementFacts>) =
-         members.iter().partition(|m| m.infantry);
-    // Slots as (member, across, behind the front line).
-    let mut slots: Vec<(&GroupMovementFacts, f32, f32)> = Vec::with_capacity(members.len());
-    let mut depth = 0.;
-    if !hulls.is_empty() {
-        // An army closes up and widens its front, or its tail would never
-        // leave the place it came from.
-        let many = hulls.len() as f32;
-        let room = 2. * hulls.iter().map(|m| m.bounding_radius).fold(8., f32::max)
-            + (14. - 0.3 * (many - 12.)).clamp(5., 14.);
-        let abreast = ((many * 1.7).sqrt().ceil() as usize).max(1);
-        hulls.sort_by(front_first);
-        for (rank, row) in hulls.chunks_mut(abreast).enumerate() {
-            row.sort_by(left_first);
-            let mid = (row.len() as f32 - 1.) * 0.5 - if rank % 2 == 1 { 0.5 } else { 0. };
-            for (k, m) in row.iter().enumerate() {
-                let side = (k as f32 - mid) * room;
-                // The flanks hang back a little.
-                slots.push((*m, side, depth + side.abs() * 0.22));
-            }
-            depth += room;
-        }
-    }
-    if !men.is_empty() {
-        let squads = men.len().div_ceil(SQUAD);
-        let abreast = ((squads as f32 * 1.8).sqrt().ceil() as usize).max(1);
-        men.sort_by(front_first);
-        for (rank, row) in men.chunks_mut(abreast * SQUAD).enumerate() {
-            row.sort_by(left_first);
-            let line = row.len().div_ceil(SQUAD);
-            for (k, squad) in row.chunks_mut(SQUAD).enumerate() {
-                squad.sort_by(front_first);
-                let mid = (k as f32 - (line as f32 - 1.) * 0.5
-                    + if rank % 2 == 1 { 0.5 } else { 0. })
-                    * (MAN_ROOM * 5.2);
-                for (r, file) in squad.chunks_mut(SQUAD / 2).enumerate() {
-                    file.sort_by(left_first);
-                    let half = (file.len() as f32 - 1.) * 0.5;
-                    for (n, m) in file.iter().enumerate() {
-                        // No drill square: every man stands a step off his mark.
-                        let off = Vec2::from_angle(m.id.0 as f32 * 2.4) * MAN_ROOM * 0.2;
-                        let side = mid + (n as f32 - half + 0.5 * r as f32) * MAN_ROOM + off.x;
-                        slots.push((*m, side, depth + r as f32 * MAN_ROOM + off.y));
-                    }
+    // Between two parked hulls a third one can still drive through.
+    let size = |m: &GroupMovementFacts| if m.infantry { MAN_ROOM * 0.5 } else { m.bounding_radius * 1.15 + 1. };
+    // Radius of a comfortable crowd of this size, and of the one there is.
+    let snug = members.iter().map(|m| size(m).powi(2)).sum::<f32>().sqrt() * 1.2;
+    let spread = (members.iter().map(|m| m.position.xz().distance_squared(center)).sum::<f32>() * 2. / count).sqrt();
+    let scale = (snug / spread.max(1.)).min(1.);
+    let mut places: Vec<(Vec2, f32, &GroupMovementFacts)> = members.iter()
+        .map(|m| (goal + (m.position.xz() - center) * scale, size(m), m)).collect();
+    places.sort_by(|a, b| a.0.x.total_cmp(&b.0.x).then(a.2.id.0.cmp(&b.2.id.0)));
+    let widest = places.iter().map(|p| p.1).fold(0., f32::max);
+    let minds = |m: &GroupMovementFacts, b: &Bystander| m.infantry || !b.infantry;
+    for round in 0..90 {
+        // Closing up, then only making room.
+        let pull = if round < 30 { 0.04 } else { 0. };
+        for p in &mut places { p.0 += (goal - p.0) * pull; }
+        let mut worst = 0f32;
+        for i in 0..places.len() {
+            for b in bystanders {
+                let apart = places[i].0 - b.at;
+                let room = places[i].1 + b.radius - apart.length();
+                if room > 0. && minds(places[i].2, b) {
+                    places[i].0 += apart.try_normalize().unwrap_or(Vec2::X) * room;
+                    worst = worst.max(room);
                 }
             }
-            depth += MAN_ROOM * 3.4;
+            for j in i + 1..places.len() {
+                let apart = places[i].0 - places[j].0;
+                // Pushed about since they were sorted, hence the margin.
+                if -apart.x > 3. * widest { break; }
+                let room = places[i].1 + places[j].1 - apart.length();
+                if room <= 0. { continue; }
+                worst = worst.max(room);
+                let push = apart.try_normalize().unwrap_or_else(|| Vec2::from_angle(i as f32 * 2.4)) * room;
+                // The bigger one gives way less.
+                let share = places[j].1.powi(2) / (places[i].1.powi(2) + places[j].1.powi(2));
+                places[i].0 += push * share;
+                places[j].0 -= push * (1. - share);
+            }
         }
+        for p in &mut places { p.0 = settle(p.0, !p.2.infantry); }
+        if round >= 30 && worst < 0.5 { break; }
+        places.sort_by(|a, b| a.0.x.total_cmp(&b.0.x).then(a.2.id.0.cmp(&b.2.id.0)));
     }
-    let deepest = slots.iter().map(|s| s.2).fold(0., f32::max);
-    let mut taken: Vec<(Vec2, f32)> = Vec::with_capacity(slots.len());
-    slots
-        .into_iter()
-        .map(|(m, side, behind)| {
-            let mark = right * side + ahead * (deepest * 0.5 - behind);
-            let size = if m.infantry { 3. } else { m.bounding_radius };
-            // His mark, closer to the middle, then any free spot around it.
-            let tries = [1., 0.8, 0.6, 0.4, 0.2]
-                .into_iter()
-                .map(|t| mark * t)
-                .chain((0..90).map(|i| {
-                    Vec2::from_angle(i as f32 * 2.4) * (size + 6.) * (i as f32).sqrt()
-                }));
-            let at = tries
-                .map(|offset| goal + offset)
-                .find(|&at| {
-                    taken.iter().all(|&(other, r)| at.distance(other) > (r + size) * 0.95)
-                        && clear(m.id, Vec3::new(at.x, destination.y, at.y))
-                })
-                .unwrap_or(goal);
-            taken.push((at, size));
-            (m.id, Vec3::new(at.x, destination.y, at.y))
-        })
-        .collect()
+    // Hulls first, from the middle outwards: a man finds a gap anywhere.
+    places.sort_by(|a, b| a.2.infantry.cmp(&b.2.infantry)
+        .then(a.0.distance_squared(goal).total_cmp(&b.0.distance_squared(goal))).then(a.2.id.0.cmp(&b.2.id.0)));
+    let mut taken: Vec<(Vec2, f32)> = Vec::with_capacity(places.len());
+    places.into_iter().map(|(mark, size, m)| {
+        let around = |from: Vec2, step: f32, tries: usize| (0..tries).map(move |i| from + Vec2::from_angle(i as f32 * 2.4) * step * (i as f32).sqrt());
+        // His mark, close by it, half way back to the click, anywhere near it.
+        let at = around(mark, size * 0.7, 40)
+            .chain(around(mark.lerp(goal, 0.5), size * 0.9, 80))
+            .chain(around(goal, size * 0.9, 1200))
+            .find(|&at| {
+                taken.iter().all(|&(other, r)| at.distance(other) > (r + size) * 0.88)
+                    && bystanders.iter().all(|b| !minds(m, b) || at.distance(b.at) > (b.radius + size) * 0.88)
+                    && clear(m.id, at, !m.infantry)
+            })
+            .unwrap_or(mark);
+        taken.push((at, size));
+        (m.id, Vec3::new(at.x, destination.y, at.y))
+    }).collect()
 }
 
 /// Free-move ordering and relative-position preservation from the
@@ -1292,7 +1277,7 @@ mod tests {
                 .collect();
             let click = Vec3::new(700., 0., 300.);
             // Nobody can stand on the far side of a cliff through the middle.
-            let goals = plan_own_ground(&group, click, |_, at| at.x < 712.);
+            let goals = plan_own_ground(&group, click, &[], |at, _| at.min(Vec2::new(711., f32::MAX)), |_, at, _| at.x < 712.);
             assert_eq!(goals.len(), group.len());
             for (i, (id, at)) in goals.iter().enumerate() {
                 assert!(at.x < 712. && at.distance(click) < 420.);

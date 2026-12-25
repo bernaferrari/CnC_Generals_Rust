@@ -1476,8 +1476,18 @@ impl PathfindingGrid {
         mover: Option<&Object>,
         id: u32,
         player_ally_masks: &[u16; 16],
+        courtesy: Option<&[u32]>,
     ) -> Option<OccupantFacts> {
         let unit = objects.lookup(&ObjectId(id))?;
+        if courtesy.is_some_and(|departing| mover.is_some_and(|mover| {
+            mover.owner_player_id.is_some() && mover.owner_player_id == unit.owner_player_id
+                && !unit.is_kind_of(KindOf::Immobile) && !unit.is_kind_of(KindOf::Structure)
+                && (unit.is_kind_of(KindOf::Infantry) || unit.status.moving
+                    || !matches!(unit.ai_state(), crate::game_logic::AIState::Idle | crate::game_logic::AIState::Attacking)
+                    || departing.contains(&id))
+        })) {
+            return None;
+        }
         // Order matters: whether the seeker considers the unit an ally.
         let allied = mover.is_some_and(|mover| match objects.relationship(mover, unit) {
             Some(relationship) => relationship == game_engine::common::game_common::Relationship::Allies,
@@ -1511,7 +1521,9 @@ impl PathfindingGrid {
         // Ground and elevated claims already share one entry per ID.
         // Rebinding changes only what the current seeker observes.
         for (&id, slots) in &mut self.occupant_slots {
-            slots.observed = Self::resolve_occupant(objects, mover, id, &self.player_ally_masks);
+            slots.observed = Self::resolve_occupant(
+                objects, mover, id, &self.player_ally_masks, self.courtesy.then_some(&self.departing[..]),
+            );
         }
     }
 

@@ -462,6 +462,14 @@ impl GameLogic {
                 full_path.append_route(self.route_for_points(vec![destination]));
             }
         }
+        // Everybody has a spot of his own, not a grid cell shared with others.
+        if ground_search && self.motion_rules.enhanced() {
+            if let Some(last) = full_path.nodes().len().checked_sub(1) {
+                if horiz(full_path.nodes()[last].position, destination) < 1.5 * generals_sim::pathfinding::PATHFIND_CELL_SIZE_F {
+                    full_path.set_node_position(last, destination);
+                }
+            }
+        }
         self.pathfinding_system.set_adjust_goal(saved_adjust);
         Some((full_path, ground_search))
     }

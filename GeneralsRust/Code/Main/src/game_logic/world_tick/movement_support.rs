@@ -233,12 +233,12 @@ impl GameLogic {
         let pose_frame = self.frame;
         let enhanced = self.motion_rules.enhanced();
         self.refresh_movement_routes(object_ids);
-        // A parked soldier still blocks an approaching mover. Build the
-        // complete obstacle list only when some mover can consult it.
-        if object_ids.iter().any(|id| self.objects.get(id).is_some_and(|o| {
+        if enhanced && object_ids.iter().any(|id| self.objects.get(id).is_some_and(|o| {
             super::street_traffic::steering_role(o).is_some()
+                && (o.movement.target_position.is_some() || !o.movement.path.is_empty())
         })) {
-            travel_pass.lanes = super::street_traffic::TrafficFrame::capture(self);
+            self.cut_corners(object_ids);
+            travel_pass.crowd = super::crowd::Crowd::survey(self);
         }
 
         let order = super::motion_sweep::TravelPass::traffic_order(self, object_ids, |id| *id);
@@ -777,7 +777,10 @@ impl GameLogic {
                                             }
                                         }
                                     } else {
-                                        outcome.finish_move(obj, &mut self.queued_audio_events);
+                                        // Not if a new order is already being looked up.
+                                        if !(enhanced && obj.waiting_for_path) {
+                                            outcome.finish_move(obj, &mut self.queued_audio_events);
+                                        }
                                     }
                                 }
                                 if do_evac {
@@ -974,6 +977,7 @@ impl GameLogic {
             }
         }
 
+        self.step_aside(&mut travel_pass.crowd);
         self.drain_pending_transport_exits_with_effects(effects)?;
         Ok(())
     }

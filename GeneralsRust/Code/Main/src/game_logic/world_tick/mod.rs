@@ -38,6 +38,7 @@ pub(in crate::game_logic) use contact_geometry::{FrameTravel, StructureAirCache}
 mod contact_policy;
 mod motion_sweep;
 mod street_traffic;
+mod crowd;
 #[cfg(all(test, not(target_arch = "wasm32")))]
 mod street_tests;
 #[cfg(test)]

@@ -256,6 +256,8 @@ impl GameLogic {
 
     /// C++ `Pathfinder::moveAllies` after `computePath` installs a route.
     pub(in super::super::super) fn scoot_allies_off_mover_path(&mut self, object_id: ObjectId) {
+        // Under enhanced rules they step aside when he gets there.
+        if self.motion_rules.enhanced() { return; }
         let Some(path) = self.objects.get(&object_id).and_then(|obj| {
             if obj.is_kind_of(KindOf::NoCollide) {
                 None
@@ -738,7 +740,10 @@ impl GameLogic {
         let dx = pos.x - adjusted.x;
         let dz = pos.z - adjusted.z;
         let beyond_one_cell = dx * dx + dz * dz >= cell * cell;
-        let final_pos = if beyond_one_cell {
+        // Nobody is pulled onto the grid: he stands where he was sent.
+        let final_pos = if self.motion_rules.enhanced() {
+            pos
+        } else if beyond_one_cell {
             ({
                 let ground_owner = self.world_services.terrain();
                 let ground_loan = read_or_recover(ground_owner);

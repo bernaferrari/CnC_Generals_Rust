@@ -1,0 +1,248 @@
+//! Movement lab: real units on a real map, no graphics, faster than real time.
+//!
+//! Every scene gives orders the way a player does and reports what a player
+//! would notice: how long until everybody stands, who stood in a jam, what
+//! drove through what, how much of the way was wasted, and the cost.
+//! `traffic_lab <scene> [picture.png]`; without a scene it lists them.
+
+use crate::command_executor::CommandExecutor;
+use crate::game_logic::{AIState, GameLogic, KindOf, ObjectId};
+use glam::{Vec2, Vec3, Vec3Swizzles};
+use std::time::Instant;
+
+const MAP: &str = "Maps/TournamentA/TournamentA.map";
+const TANK: &str = "AmericaTankCrusader";
+const CAR: &str = "AmericaVehicleHumvee";
+const MAN: &str = "AmericaInfantryRanger";
+
+struct Squad(&'static str, usize, [f32; 2]);
+/// Tick, squads by index, destination.
+struct Order(u32, &'static [usize], [f32; 2]);
+struct Scene { name: &'static str, squads: &'static [Squad], orders: &'static [Order], ticks: u32 }
+
+const SCENES: &[Scene] = &[
+    Scene { name: "one", squads: &[Squad(TANK, 1, [1000., 1000.])], orders: &[Order(30, &[0], [1300., 1140.])], ticks: 700 },
+    Scene { name: "tanks", squads: &[Squad(TANK, 20, [1000., 1000.])], orders: &[Order(30, &[0], [1300., 1140.])], ticks: 1100 },
+    Scene { name: "men", squads: &[Squad(MAN, 60, [1000., 1000.])], orders: &[Order(30, &[0], [1300., 1140.])], ticks: 1300 },
+    Scene { name: "army", squads: &[Squad(TANK, 50, [1000., 1000.]), Squad(CAR, 30, [900., 1250.]), Squad(MAN, 60, [1150., 850.])],
+        orders: &[Order(30, &[0, 1, 2], [1400., 1200.])], ticks: 1700 },
+    // A tank joins soldiers who already stand there, then five more do.
+    Scene { name: "join", squads: &[Squad(MAN, 40, [1300., 1140.]), Squad(TANK, 1, [1100., 1000.]), Squad(TANK, 5, [1000., 1150.])],
+        orders: &[Order(30, &[1], [1300., 1140.]), Order(330, &[2], [1300., 1140.])], ticks: 1300 },
+    Scene { name: "swap", squads: &[Squad(TANK, 12, [1000., 1040.]), Squad(TANK, 12, [1300., 1140.])],
+        orders: &[Order(30, &[0], [1300., 1140.]), Order(30, &[1], [1000., 1040.])], ticks: 1200 },
+    // Through a parked group to the other side.
+    Scene { name: "through", squads: &[Squad(TANK, 25, [1180., 1100.]), Squad(TANK, 8, [980., 1020.]), Squad(MAN, 24, [940., 1080.])],
+        orders: &[Order(30, &[1, 2], [1420., 1200.])], ticks: 1500 },
+    // A short step with a mixed crowd, and a change of mind halfway.
+    Scene { name: "nudge", squads: &[Squad(TANK, 12, [1200., 1100.]), Squad(MAN, 40, [1230., 1130.])],
+        orders: &[Order(30, &[0, 1], [1300., 1140.])], ticks: 1000 },
+    Scene { name: "mind", squads: &[Squad(TANK, 20, [1000., 1000.]), Squad(MAN, 30, [950., 1080.])],
+        orders: &[Order(30, &[0, 1], [1350., 1160.]), Order(150, &[0, 1], [950., 1040.])], ticks: 1300 },
+    // One group after the other to the very same spot.
+    Scene { name: "pile", squads: &[Squad(TANK, 10, [1000., 1000.]), Squad(CAR, 10, [1000., 1250.]), Squad(MAN, 30, [1250., 950.])],
+        orders: &[Order(30, &[0], [1300., 1140.]), Order(200, &[1], [1300., 1140.]), Order(300, &[2], [1300., 1140.])], ticks: 1400 },
+];
+
+struct Actor { id: ObjectId, man: bool, half: Vec2, squad: usize, track: Vec<(Vec2, f32, bool)> }
+
+/// How deep two boxes sit in each other. Zero or less: apart.
+fn sunk(a: (Vec2, f32, Vec2), b: (Vec2, f32, Vec2)) -> f32 {
+    let axes = |turn: f32| { let x = Vec2::new(turn.cos(), -turn.sin()); [x, x.perp()] };
+    let (ax, bx) = (axes(a.1), axes(b.1));
+    ax.into_iter().chain(bx).map(|n| {
+        let span = |axes: [Vec2; 2], half: Vec2| half.x * axes[0].dot(n).abs() + half.y * axes[1].dot(n).abs();
+        span(ax, a.2) + span(bx, b.2) - (a.0 - b.0).dot(n).abs()
+    }).fold(f32::INFINITY, f32::min)
+}
+
+pub fn run(name: &str, picture: Option<&str>) -> Result<String, String> {
+    let scene = SCENES.iter().find(|s| s.name == name)
+        .ok_or_else(|| SCENES.iter().map(|s| s.name).collect::<Vec<_>>().join(" "))?;
+    let definitions = crate::parallel_harness::RetailWorldDefinitions::load().map_err(|e| format!("{e:?}"))?;
+    let mut world = definitions.boot_skirmish_world()?;
+    world.with_own_services_mut(|world| -> Result<(), String> {
+        crate::skirmish_config::apply_skirmish_config(world, &definitions.skirmish_config(MAP))?;
+        if !world.load_map(MAP) { return Err(format!("{MAP} did not load")); }
+        world.motion_rules = generals_sim::world_rules::MotionRules::Enhanced;
+        Ok(())
+    })?;
+    let player = world.local_player_id().ok_or("nobody plays")?;
+    let mut actors = Vec::new();
+    world.with_own_services_mut(|world| -> Result<(), String> {
+        for (squad, &Squad(name, count, at)) in scene.squads.iter().enumerate() {
+            let mut gap = 9f32;
+            for i in 0..count {
+                let at = Vec2::from(at) + Vec2::from_angle(i as f32 * 2.4) * gap * (i as f32).sqrt();
+                let mut at = Vec3::new(at.x, 0., at.y);
+                at.y = world.terrain_ground_height_at(at).unwrap_or_default();
+                let id = world.create_object_for_player_with_effects(name, player, at, None, &mut Default::default())
+                    .ok_or("the unit was not created")?;
+                let o = world.host_object(id).ok_or("gone")?;
+                let g = o.geometry_info();
+                let man = o.is_kind_of(KindOf::Infantry);
+                if !man { gap = g.bounding_circle_radius() * 1.05; }
+                let half = if man { Vec2::splat(2.5) } else { Vec2::new(g.major_radius, g.minor_radius) };
+                actors.push(Actor { id, man, half, squad, track: Vec::new() });
+            }
+        }
+        Ok(())
+    })?;
+    let tail = std::env::var("LAB_TAIL").is_ok();
+    let watch: Option<u32> = std::env::var("LAB_WATCH").ok().and_then(|v| v.parse().ok());
+    let mut goals = Vec::new();
+    let (mut cost, mut worst) = (0f64, 0f64);
+    for tick in 0..scene.ticks {
+        for Order(_, squads, to) in scene.orders.iter().filter(|o| o.0 == tick) {
+            let group: Vec<_> = actors.iter().filter(|a| squads.contains(&a.squad)).map(|a| a.id).collect();
+            world.with_own_services_mut(|world| {
+                let mut to = Vec3::new(to[0], 0., to[1]);
+                to.y = world.terrain_ground_height_at(to).unwrap_or_default();
+                let before = Instant::now();
+                let _ = CommandExecutor::new(world, player).execute_move(&group, to);
+                goals.extend(group.iter().filter_map(|id| { let o = world.host_object(*id)?; Some((o.requested_destination?.xz(), o.is_kind_of(KindOf::Infantry))) }));
+                if tail { for &id in &group {
+                    let Some(o) = world.host_object(id) else { continue };
+                    if o.ai_state() != AIState::Moving || o.movement.path.is_empty() || o.requested_destination.is_some_and(|p| p.distance(o.get_position()) < 20.) {
+                        eprintln!("did not leave: {id:?} {:?} goal {:?} path {} waiting {} queue {} stuck {}", o.ai_state(), o.requested_destination, o.movement.path.len(), o.waiting_for_path, o.queue_for_path_frame, o.is_blocked_and_stuck);
+                    }
+                } }
+                eprintln!("order for {} took {:.2} ms", group.len(), before.elapsed().as_secs_f64() * 1e3);
+            });
+        }
+        let before = Instant::now();
+        world.with_own_services_mut(GameLogic::update);
+        world.settle_ground_units();
+        let spent = before.elapsed().as_secs_f64() * 1e3;
+        cost += spent;
+        worst = worst.max(spent);
+        for a in &mut actors {
+            let Some(o) = world.host_object(a.id) else { continue };
+            if watch == Some(a.id.0) && tick % 4 == 0 {
+                eprintln!("watch {tick} at {:.0?} turn {:.0} speed {:.1} goal {:?} next {:?} of {} away {} {:?}", o.get_position().xz(), o.get_orientation().to_degrees(),
+                    o.movement.velocity.xz().length(), o.requested_destination.map(|p| p.xz().round()), o.movement.target_position.map(|p| p.xz().round()), o.movement.path.len(), o.movement_yield.is_moving_away(), o.ai_state());
+            }
+            if tail && a.track.last().is_some_and(|t| t.2 != (o.ai_state() == AIState::Moving)) {
+                eprintln!("{tick} {:?} {:?} at {} goal {:?} path {} away {} waiting {} queue {} source {:?}", a.id, o.ai_state(), o.get_position().xz(),
+                    o.requested_destination.map(|p| p.xz()), o.movement.path.len(), o.movement_yield.is_moving_away(), o.waiting_for_path, o.queue_for_path_frame, o.last_command_source);
+            }
+            a.track.push((o.get_position().xz(), o.get_orientation(), o.ai_state() == AIState::Moving));
+        }
+    }
+    let report = score(scene, &actors, cost / f64::from(scene.ticks), worst);
+    if tail {
+        for (squad, s) in scene.squads.iter().enumerate() {
+            let of: Vec<_> = actors.iter().filter(|a| a.squad == squad).collect();
+            let turned = |a: &Actor| a.track.windows(2).map(|w| { let d = (w[1].1 - w[0].1).abs() % std::f32::consts::TAU; d.min(std::f32::consts::TAU - d) }).sum::<f32>().to_degrees();
+            let way = |a: &Actor| a.track.windows(2).map(|w| w[0].0.distance(w[1].0)).sum::<f32>() / a.track[0].0.distance(a.track[a.track.len() - 1].0).max(10.);
+            let n = of.len() as f32;
+            eprintln!("squad {squad} {}: turned {:.0} way {:.2}", s.0, of.iter().map(|a| turned(a)).sum::<f32>() / n, of.iter().map(|a| way(a)).sum::<f32>() / n);
+        }
+        for a in &actors {
+            let (Some(&(rest, ..)), Some(o)) = (a.track.last(), world.host_object(a.id)) else { continue };
+            let last = a.track.iter().rposition(|t| t.0.distance(rest) > 2.).unwrap_or(0);
+            eprintln!("{:?} squad {} settled {last} at {rest} state {:?} goal {:?} away {}", a.id, a.squad, o.ai_state(), o.requested_destination, o.movement_yield.is_moving_away());
+        }
+    }
+    if let Some(path) = picture {
+        let grid = &world.pathfinding_system.grid;
+        let blocked = |p: Vec2| !grid.cell_passable_for(grid.world_to_grid(Vec3::new(p.x, 0., p.y)), generals_sim::pathfinding::SURFACE_GROUND, false);
+        draw(scene, &actors, blocked, &goals, path)?;
+    }
+    Ok(report)
+}
+
+fn score(scene: &Scene, actors: &[Actor], cost: f64, worst: f64) -> String {
+    let first = scene.orders[0].0 as usize;
+    let mut settled = Vec::new();
+    let (mut jam, mut detour, mut ways, mut shoved) = (0usize, 0f32, 0f32, 0f32);
+    for a in actors {
+        let Some(&(rest, ..)) = a.track.last() else { continue };
+        let last = a.track.iter().rposition(|t| t.0.distance(rest) > 2.).map_or(0, |i| i + 1);
+        settled.push(last.saturating_sub(first) as f32 / 30.);
+        let orders: Vec<_> = scene.orders.iter().filter(|o| o.1.contains(&a.squad)).map(|o| o.0 as usize).collect();
+        let way = |from: usize, to: usize| a.track[from..to].windows(2).map(|w| w[0].0.distance(w[1].0)).sum::<f32>();
+        if orders.is_empty() { shoved += way(first, a.track.len()); continue; }
+        for (i, &from) in orders.iter().enumerate() {
+            let to = orders.get(i + 1).copied().unwrap_or(a.track.len());
+            detour += way(from, to);
+            ways += a.track[from].0.distance(a.track[to - 1].0);
+        }
+        jam += (first + 45..a.track.len()).filter(|&t| a.track[t].2 && a.track[t].0.distance(a.track[t - 15].0) < 1.).count();
+    }
+    settled.sort_by(f32::total_cmp);
+    // Whoever ended up nowhere near the place he was sent to.
+    let lost = actors.iter().filter(|a| {
+        let Some(order) = scene.orders.iter().rev().find(|o| o.1.contains(&a.squad)) else { return false };
+        let crowd = actors.iter().filter(|b| order.1.contains(&b.squad)).map(|b| (b.half.length() + 1.).powi(2)).sum::<f32>().sqrt();
+        a.track.last().is_some_and(|t| t.0.distance(Vec2::from(order.2)) > 1.6 * crowd + 40.)
+    }).count();
+    let at = |part: f32| settled[((settled.len() - 1) as f32 * part) as usize];
+    let ticks = actors.iter().map(|a| a.track.len()).min().unwrap_or(0);
+    let mut clash = [0usize; 2];
+    let mut rest = [0usize; 2];
+    let mut turned = 0f32;
+    for t in (0..ticks).step_by(3) {
+        for (i, a) in actors.iter().enumerate() {
+            for b in &actors[i + 1..] {
+                let (p, q) = (a.track[t], b.track[t]);
+                if (a.man && b.man) || p.0.distance_squared(q.0) > 2500. { continue; }
+                if sunk((p.0, p.1, a.half), (q.0, q.1, b.half)) > 1.5 {
+                    clash[usize::from(a.man || b.man)] += 3;
+                    if t + 3 >= ticks { rest[usize::from(a.man || b.man)] += 1; }
+                }
+            }
+        }
+    }
+    for a in actors {
+        turned += a.track.windows(2).map(|w| { let d = (w[1].1 - w[0].1).abs() % std::f32::consts::TAU; d.min(std::f32::consts::TAU - d) }).sum::<f32>();
+    }
+    let n = actors.len() as f32;
+    format!("{:8} units {:3} lost {:2} | stand after 50% {:5.1}s 95% {:5.1}s all {:5.1}s | jammed {:5.2}s each | way x{:.2} | shoved {:4.1} | turned {:3.0}° | overlap tank-tank {:5.1}s tank-man {:5.1}s, left {}+{} | tick {:.2} ms, worst {:.1}",
+        scene.name, actors.len(), lost, at(0.5), at(0.95), at(1.), jam as f32 / 30. / n, detour / ways.max(1.), shoved / n,
+        turned.to_degrees() / n, clash[0] as f32 / 30., clash[1] as f32 / 30., rest[0], rest[1], cost, worst)
+}
+
+/// Six moments from above, with the way everyone came.
+fn draw(scene: &Scene, actors: &[Actor], blocked: impl Fn(Vec2) -> bool, goals: &[(Vec2, bool)], path: &str) -> Result<(), String> {
+    const SIDE: usize = 640;
+    let ticks = actors.iter().map(|a| a.track.len()).min().unwrap_or(0);
+    let all = || actors.iter().flat_map(|a| a.track.iter().map(|t| t.0));
+    let (lo, hi) = (all().fold(Vec2::INFINITY, Vec2::min) - 20., all().fold(Vec2::NEG_INFINITY, Vec2::max) + 20.);
+    let scale = SIDE as f32 / (hi - lo).max_element();
+    let mut image = image::RgbImage::from_pixel(3 * SIDE as u32, 2 * SIDE as u32, image::Rgb([34, 40, 34]));
+    for shot in 0..6 {
+        let t = (scene.orders[0].0 as usize + (ticks - scene.orders[0].0 as usize) * [2, 3, 5, 7, 10, 15][shot] / 15).min(ticks) - 1;
+        let origin = Vec2::new((shot % 3 * SIDE) as f32, (shot / 3 * SIDE) as f32);
+        let mut dot = |p: Vec2, color: [u8; 3]| {
+            let p = (p - lo) * scale;
+            if p.min_element() < 0. || p.max_element() >= SIDE as f32 - 1. { return; }
+            let p = origin + p;
+            image.put_pixel(p.x as u32, p.y as u32, image::Rgb(color));
+        };
+        for i in 0..SIDE * SIDE {
+            let p = lo + Vec2::new((i % SIDE) as f32, (i / SIDE) as f32) / scale;
+            if blocked(p) { dot(p, [70, 40, 60]); }
+        }
+        for a in actors {
+            for k in 0..=t { dot(a.track[k].0, [62, 74, 60]); }
+        }
+        for a in actors {
+            let (at, turn, moving) = a.track[t];
+            let x = Vec2::new(turn.cos(), -turn.sin());
+            let hue = [[235, 120, 90], [100, 170, 240], [240, 210, 90]][a.squad % 3];
+            let hue = if moving { hue } else { hue.map(|c| (c as f32 * 0.6) as u8) };
+            let step = 0.8 / scale;
+            let (nx, ny) = ((a.half.x / step).ceil() as i32, (a.half.y / step).ceil() as i32);
+            for i in -nx..=nx {
+                for j in -ny..=ny {
+                    let edge = i.abs() == nx || j.abs() == ny;
+                    let nose = i > nx / 2 && j == 0;
+                    dot(at + x * i as f32 * step + x.perp() * j as f32 * step, if edge || nose { [20, 20, 20] } else { hue });
+                }
+            }
+        }
+        for &(g, man) in goals { for i in 0..9 { dot(g + Vec2::new((i % 3) as f32, (i / 3) as f32) / scale, if man { [90, 255, 120] } else { [255, 255, 255] }); } }
+    }
+    image.save(path).map_err(|e| e.to_string())
+}

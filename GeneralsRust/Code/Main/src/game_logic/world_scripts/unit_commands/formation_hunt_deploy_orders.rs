@@ -881,6 +881,14 @@ impl GameLogic {
         } else {
             generals_sim::pathfinding::SURFACE_GROUND
         };
+        // Enhanced orders name a place that is known to be free.
+        if self.motion_rules.enhanced() {
+            let grid = &self.pathfinding_system.grid;
+            let cell = grid.world_to_grid(dest);
+            if grid.is_valid_pos(cell) && grid.cell_passable_for(cell, surfaces, false) {
+                return dest;
+            }
+        }
 
         let is_crusher = obj.crusher_level > 0;
         let seeker = obj.owner_player_id.or(Some(obj.team as u32));

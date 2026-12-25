@@ -127,6 +127,7 @@ pub mod golden_campaign;
 pub mod golden_skirmish;
 pub mod map_frame_scenario;
 pub mod parallel_harness;
+pub mod traffic_lab;
 #[cfg(test)]
 pub(crate) mod fixture_content;
 pub mod presentation_frame;
