@@ -20,7 +20,7 @@ fn world() -> GameLogic {
 }
 
 #[test]
-fn snapshot_admits_records_in_saved_list_order_like_original_xfer() {
+fn a_loaded_game_visits_its_objects_in_the_saved_order() {
     let source = world();
     let builder = SnapshotBuilder::new();
     let snapshot = builder.create_world_snapshot(&source).unwrap();
@@ -34,12 +34,7 @@ fn snapshot_admits_records_in_saved_list_order_like_original_xfer() {
     builder
         .restore_from_snapshot(&snapshot, &mut restored)
         .unwrap();
-    // C++ writes head→next, then newObject/registerObject prepends every
-    // loaded record. No later loadPostProcess reverses that original list.
-    assert_eq!(
-        restored.objects.ordered_ids(),
-        &[ObjectId(700), ObjectId(9), ObjectId(300)]
-    );
+    assert_eq!(restored.objects.ordered_ids(), source.objects.ordered_ids());
     restored.set_next_object_id_for_restore(ObjectId(80));
     restored
         .create_object_for_player("SavedListUnit", 0, Vec3::ZERO)
@@ -67,7 +62,7 @@ fn snapshot_rewinds_object_cursor_to_max_live_id_after_load() {
 }
 
 #[test]
-fn restored_team_roster_follows_object_admission_even_after_a_member_rejoined() {
+fn a_loaded_team_keeps_its_member_order_even_after_a_member_rejoined() {
     let source = world();
     let team_id = source.host_default_team_id(0).expect("source Team");
     let source_team = source
@@ -79,8 +74,8 @@ fn restored_team_roster_follows_object_admission_even_after_a_member_rejoined() 
         .unwrap();
     {
         let mut team = source_team.write().unwrap();
-        // Leaving and rejoining changes Team order independently of the
-        // global Object list. Reversing the saved Team rows would also fail.
+        // Leaving and rejoining changes the team's order independently of
+        // the world's object list.
         team.remove_member(9);
         team.add_member(9);
         assert_eq!(team.get_members(), &[9, 300, 700]);
@@ -101,9 +96,7 @@ fn restored_team_roster_follows_object_admission_even_after_a_member_rejoined() 
         .instances()
         .find_by_id(team_id)
         .unwrap();
-    // Object.cpp:853 prepends at setOrRestoreTeam. Team.cpp:2679–2724
-    // only checks the incoming IDs and performs no later reorder.
-    assert_eq!(restored_team.read().unwrap().get_members(), &[700, 9, 300]);
+    assert_eq!(restored_team.read().unwrap().get_members(), &[9, 300, 700]);
     assert_eq!(source_team.read().unwrap().get_members(), &[9, 300, 700]);
 }
 

@@ -184,7 +184,9 @@ impl SnapshotBuilder {
         // GameStateMap.cpp:372–383 installs the counter before loading objects.
         game_logic.set_next_object_id_for_restore(ObjectId(next_object_id));
 
-        for id in saved_order {
+        // Each new object goes to the front of the list, so start from the
+        // back. A loaded game then visits its objects as the saved one did.
+        for id in saved_order.iter().rev() {
             let snapshot = &objects[id];
             self.restore_object_with_context(snapshot, pathfinder_ready, game_logic)?;
         }

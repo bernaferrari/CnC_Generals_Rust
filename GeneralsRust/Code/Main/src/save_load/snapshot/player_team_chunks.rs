@@ -555,6 +555,24 @@ pub(super) fn apply_before_objects(
     Ok(())
 }
 
+/// Give every team its saved members in their saved order.
+fn restore_rosters(world: &GameLogic, teams: &super::player_team_persist::TeamFactoryChunkPersist) -> SaveLoadResult<()> {
+    let factory = world
+        .team_factory
+        .lock()
+        .map_err(|e| SaveLoadError::Corrupted(e.to_string()))?;
+    for team in &teams.teams {
+        let live = factory
+            .instances()
+            .find_by_id(team.team_id)
+            .ok_or_else(|| SaveLoadError::Corrupted("Restored team is absent".into()))?;
+        live.write()
+            .map_err(|e| SaveLoadError::Corrupted(e.to_string()))?
+            .restore_owned_members(&team.members);
+    }
+    Ok(())
+}
+
 pub(super) fn apply_members(
     world: &mut GameLogic,
     chunks: &PlayerTeamChunks,
@@ -596,23 +614,11 @@ pub(super) fn apply_members(
         world
             .restore_saved_team_energy(order, |id| bindings.get(&id).map(|team| team.team_id))
             .map_err(SaveLoadError::Corrupted)?;
+        restore_rosters(world, teams)?;
         return Ok(true);
     }
     // A caller applying only this record has no Object admission phase.
-    let factory = world
-        .team_factory
-        .lock()
-        .map_err(|e| SaveLoadError::Corrupted(e.to_string()))?;
-    for team in &teams.teams {
-        let live = factory
-            .instances()
-            .find_by_id(team.team_id)
-            .ok_or_else(|| SaveLoadError::Corrupted("Restored team is absent".into()))?;
-        live.write()
-            .map_err(|e| SaveLoadError::Corrupted(e.to_string()))?
-            .restore_owned_members(&team.members);
-    }
-    drop(factory);
+    restore_rosters(world, teams)?;
     for (id, team) in bindings {
         let object = world.host_object_mut(id).expect("validated owned member");
         object.team_instance_name.clone_from(&team.team_name);

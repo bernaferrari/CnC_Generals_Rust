@@ -1143,11 +1143,19 @@ impl SnapshotBuilder {
             .pathfinding_system
             .grid
             .restore_path_goals(game_logic.objects.read(), pathfinder_ready);
+        let cell_claims = snapshot.lifecycle_records.ai_teams.as_ref()
+            .filter(|_| pathfinder_ready)
+            .map(|record| &record.cell_claims);
         for goal in restored_path_goals {
             let object = game_logic
                 .objects
                 .get_mut(&goal.object_id)
                 .expect("restored AI remains registered");
+            // On the ground the saved cell is the truth; see `CellClaims`.
+            let ground = cell_claims.is_some() && object.pathfind_layer == 1 && object.pathfind_goal_layer == 1;
+            if ground {
+                continue;
+            }
             object.pathfind_goal_cell = goal.cell;
             if let Some(position_cell) = goal.position_cell {
                 object.pathfind_cur_cell = position_cell;
@@ -1155,6 +1163,19 @@ impl SnapshotBuilder {
             if let Some(ground) = goal.ground_layer {
                 object.pathfind_goal_layer = ground.layer;
                 object.pathfind_goal_on_ground = ground.on_ground;
+            }
+        }
+        if let Some(claims) = cell_claims {
+            claims.apply(game_logic);
+            // Whoever stands on a bridge holds the deck, not the ground below.
+            for id in game_logic.objects.ordered_ids().to_vec() {
+                let Some(object) = game_logic.objects.get(&id) else { continue };
+                if object.pathfind_layer == 1 || object.pathfind_cur_cell.0 < 0 {
+                    continue;
+                }
+                let grid = &mut game_logic.pathfinding_system.grid;
+                let footprint = grid.path_position_footprint(object);
+                grid.update_path_position_cell(&footprint, (-1, -1), object.get_position());
             }
         }
         // Player and CaveSystem TunnelTracker postload remove saved passengers

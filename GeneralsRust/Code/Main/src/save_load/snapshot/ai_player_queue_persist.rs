@@ -339,6 +339,11 @@ pub fn apply_from_snapshot(
             // Player::xfer replaces the ordered list. An ordinary missing
             // object still needs its first base-building visit.
             ai.building_queue.clone_from(&owner.buildings);
+            // The receiving AI hands out its own row names from one. An old
+            // name would tie a new building to somebody else's row.
+            for row in &mut ai.building_queue {
+                row.runtime_visit_token = 0;
+            }
             ai.ordinary_timing = owner.ordinary.as_ref().map(|ordinary| {
                 for (pad, fields) in ai.building_queue.iter_mut().zip(&ordinary.rows) {
                     pad.ordinary.clone_from(fields);

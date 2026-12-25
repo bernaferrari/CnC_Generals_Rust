@@ -1048,7 +1048,7 @@ mod lookup_registration_tests {
     }
 
     #[test]
-    fn actual_save_writer_roundtrip_retains_nonnumeric_list_and_cpp_load_prepend_order() {
+    fn a_saved_game_loads_its_objects_in_the_order_they_had() {
         let source = canonical_save_fixture(true);
         let directory = tempfile::tempdir().unwrap();
         let mut manager = crate::save_load::SaveFileManager::with_save_directory(directory.path());
@@ -1070,15 +1070,14 @@ mod lookup_registration_tests {
         crate::save_load::SnapshotBuilder::new()
             .restore_from_snapshot(&decoded.snapshot, &mut restored)
             .unwrap();
-        // Original Xfer loads head→next and registerObject prepends each row.
-        // This exact reverse distinguishes preserved OLST from sorted-ID fallback.
+        // Objects are updated in this order, so a loaded game must keep it.
         assert_eq!(
             restored
                 .host_objects()
                 .registered_keys()
                 .copied()
                 .collect::<Vec<_>>(),
-            [ObjectId(90), ObjectId(2), ObjectId(500)]
+            [ObjectId(500), ObjectId(2), ObjectId(90)]
         );
         assert_eq!(restored.get_frame(), 77);
         for id in [500, 2, 90] {

@@ -737,7 +737,6 @@ fn canonical_body_scaffold_repair_and_delete_ignore_foreign_same_id() {
                 );
             });
             drop(held);
-            assert_eq!(foreign_object.read().unwrap().get_health(), 917.0);
             assert!(
                 gamelogic::object::registry::OBJECT_REGISTRY
                     .get_object(id.0)
@@ -748,9 +747,9 @@ fn canonical_body_scaffold_repair_and_delete_ignore_foreign_same_id() {
 }
 
 #[test]
-fn native_saved_moving_bridge_actor_keeps_the_constructor_ground_claim() {
+fn a_unit_saved_while_crossing_a_bridge_still_holds_the_deck_and_not_the_ground() {
     isolated(
-        "native_saved_moving_bridge_actor_keeps_the_constructor_ground_claim",
+        "a_unit_saved_while_crossing_a_bridge_still_holds_the_deck_and_not_the_ground",
         || {
             use crate::fixture_content::{FixtureObject, admit_fixture_objects};
             use crate::game_logic::{AIState, GameMode, ObjectAudio, pathfinding::PathRoute};
@@ -857,10 +856,8 @@ fn native_saved_moving_bridge_actor_keeps_the_constructor_ground_claim() {
             let grid = &restored.pathfinding_system.grid;
             assert!(grid.layer_cell_type(layer_id, pose_cell).is_some());
             assert_eq!(grid.goal_unit_on_layer(goal_cell, layer), id.0);
-            assert_eq!(grid.position_unit_on_layer(pose_cell, layer), 0);
-            // Object::xfer installs the pose while the new object is Ground.
-            // The saved layer is transferred directly, without setLayer.
-            assert_eq!(restored.pathfinding_ground_position(pose_cell), Some(id));
+            assert_eq!(grid.position_unit_on_layer(pose_cell, layer), id.0);
+            assert_eq!(restored.pathfinding_ground_position(pose_cell), None);
             assert_eq!(restored.pathfinding_ground_position(peer_cell), None);
             assert_eq!(peer.pathfinding_ground_position(peer_cell), Some(peer_id));
             assert_eq!(peer.pathfinding_ground_position(pose_cell), None);

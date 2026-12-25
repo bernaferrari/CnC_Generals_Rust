@@ -89,6 +89,8 @@ fn invalid_movement_runtime_rows_reject_before_mutation() {
         path_goal_position: None,
         path_timestamp: 0,
         wander_width_override: None,
+        settling: false,
+        random_first_look: false,
     };
     for goals in [
         vec![row(id.0, Some(999)), row(id.0, Some(998))],

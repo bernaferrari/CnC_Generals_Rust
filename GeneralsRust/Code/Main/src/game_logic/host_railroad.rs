@@ -1052,23 +1052,12 @@ mod tests {
         assert_eq!(
             receiver
                 .objects
-                .ordered_ids()
-                .iter()
-                .rev()
-                .copied()
-                .collect::<Vec<_>>(),
+                .ordered_ids(),
             source.objects.ordered_ids(),
         );
         for id in ids {
             let original = source.railroad_car(id).unwrap();
-            let mut loaded = receiver.railroad_car(id).unwrap();
-            if [first, second, third].contains(&id) {
-                // C++ reload prepends each saved object. The head now
-                // resets the counter before the carriage's own update.
-                assert_eq!(original.unpulled_updates, 0);
-                assert_eq!(loaded.unpulled_updates, 1);
-                loaded.unpulled_updates = original.unpulled_updates;
-            }
+            let loaded = receiver.railroad_car(id).unwrap();
             assert_eq!(original, loaded);
             assert_eq!(
                 source.host_object(id).unwrap().get_position(),
@@ -1213,7 +1202,9 @@ mod tests {
                 assert_eq!(logic.host_object(rider).unwrap().contained_by, Some(hull));
             }
 
-            let mut track = straight_track(400.0, None);
+            // The car behind the first point stands at the far end of the
+            // loop, which has to be on the map for its rider to step out.
+            let mut track = straight_track(120.0, None);
             for point in &mut track.points {
                 point.position += engine_pos;
             }

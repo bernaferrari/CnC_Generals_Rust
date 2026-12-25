@@ -1,6 +1,5 @@
-//! GameLogic.cpp:4699-4786 transfers Objects in global-list order. Loading
-//! recreates them in that order; registerObject prepends each new Object.
-//! Keep this order independent of the ID lookup table and native map encoding.
+//! The order in which the world visits its objects. It decides who moves,
+//! shoots and claims a cell first, so a loaded game must keep it.
 use super::ObjectSnapshot;
 use crate::game_logic::{GameLogic, ObjectId};
 use crate::save_load::{SaveLoadError, SaveLoadResult};

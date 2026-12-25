@@ -168,11 +168,7 @@ fn snapshot_round_trips_a_pending_physical_removal_and_drains_it_once() {
     builder
         .restore_from_snapshot(&decoded, &mut receiving)
         .expect("pending removals should restore into an empty receiver");
-    assert_eq!(
-        receiving.objects.ordered_ids(),
-        source_order.into_iter().rev().collect::<Vec<_>>(),
-        "C++ Xfer prepends each loaded record"
-    );
+    assert_eq!(receiving.objects.ordered_ids(), source_order);
     let queued = receiving.pending_object_removal_snapshot();
     assert_eq!(queued.len(), 2);
     assert_eq!(

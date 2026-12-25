@@ -109,8 +109,8 @@ fn recreated_mine_is_list_head_and_unrelated_or_removed_mines_do_not_transfer() 
 }
 
 #[test]
-fn loaded_produced_mines_follow_original_recreated_list_before_capture() {
-    let (source, producer, [first, second, third]) = world();
+fn loaded_produced_mines_change_hands_in_the_same_order_as_before_the_save() {
+    let (mut source, producer, [first, second, third]) = world();
     let builder = crate::save_load::SnapshotBuilder::new();
     let saved = builder.create_world_snapshot(&source).unwrap();
     let mut loaded = GameLogic::new();
@@ -118,14 +118,10 @@ fn loaded_produced_mines_follow_original_recreated_list_before_capture() {
     loaded.add_player(Player::new(1, Team::USA, "Capturing", false));
     loaded.templates = source.templates.clone();
     builder.restore_from_snapshot(&saved, &mut loaded).unwrap();
-    // GameLogic::xfer saves traversal order, then newObject prepends records.
-    assert_eq!(
-        loaded.objects.ordered_ids(),
-        &[producer, first, second, third]
-    );
-    assert_eq!(
-        capture_order(&mut loaded, producer),
-        [producer, first, second, third]
-    );
+    assert_eq!(loaded.objects.ordered_ids(), source.objects.ordered_ids());
+    let order = capture_order(&mut loaded, producer);
+    assert_eq!(order.len(), 4);
+    assert!([producer, first, second, third].iter().all(|id| order.contains(id)));
     assert_eq!(source.objects[&first].owner_player_id, Some(0));
+    assert_eq!(capture_order(&mut source, producer), order);
 }
