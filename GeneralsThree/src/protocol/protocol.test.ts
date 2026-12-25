@@ -1,0 +1,183 @@
+import { describe, expect, it } from 'vitest';
+import {
+  decodeFloat32,
+  decodeInt16,
+  decodeUint16,
+  decodeUint8,
+  encodeFloat32,
+  encodeInt16,
+  encodeUint8,
+} from './types.ts';
+import { FrameInterpolator, lerpAngleShortest, wrapAnglePi } from './EngineClient.ts';
+import { HOUSE_COLOR_SCALE, isHouseColorTextureName } from '../assets/TextureCache.ts';
+import { OfflineDemoProvider } from './OfflineDemoProvider.ts';
+import {
+  createSampleFormationTrace,
+  parseFrameTrace,
+  sampleTraceFrame,
+  TimelineController,
+} from './TracePlayer.ts';
+import { PerfMonitor } from '../renderer/PerfMonitor.ts';
+
+describe('protocol binary codecs', () => {
+  it('round-trips Float32Array, Int16Array, and Uint8Array', () => {
+    const f = new Float32Array([0, 12.5, -42.25, 1024]);
+    expect(Array.from(decodeFloat32(encodeFloat32(f)))).toEqual(Array.from(f));
+
+    const i16 = new Int16Array([-5, 0, 123, 32767]);
+    expect(Array.from(decodeInt16(encodeInt16(i16)))).toEqual(Array.from(i16));
+
+    const u8 = new Uint8Array([0, 128, 255, 64]);
+    expect(Array.from(decodeUint8(encodeUint8(u8)))).toEqual(Array.from(u8));
+
+    const u16 = new Uint16Array([0, 1, 14, 65535]);
+    const u16Bytes = new Uint8Array(u16.buffer, u16.byteOffset, u16.byteLength);
+    expect(Array.from(decodeUint16(encodeUint8(u16Bytes)))).toEqual(Array.from(u16));
+  });
+});
+
+describe('frame interpolation', () => {
+  it('interpolates angles across the -PI/+PI seam via shortest path', () => {
+    expect(wrapAnglePi(Math.PI + 0.25)).toBeCloseTo(-Math.PI + 0.25, 5);
+    const mid = lerpAngleShortest(Math.PI - 0.1, -Math.PI + 0.1, 0.5);
+    expect(Math.abs(wrapAnglePi(mid - Math.PI))).toBeLessThan(0.01);
+  });
+
+  it('snaps across teleports larger than threshold', () => {
+    const demo = new OfflineDemoProvider();
+    const interp = new FrameInterpolator();
+    const f1 = demo.nextFrame();
+    interp.pushFrame(f1, 0);
+
+    const f2 = demo.nextFrame();
+    f2.objects[0] = { ...f2.objects[0], position: [f2.objects[0].position[0] + 500, 20, f2.objects[0].position[2]] };
+    interp.pushFrame(f2, 33);
+
+    const sampled = interp.sample(f2.objects[0], 0.5);
+    expect(sampled.x).toBe(f2.objects[0].position[0]);
+  });
+});
+
+describe('house color texture parity', () => {
+  it('matches Generals ZHC* texture detection and 16-step ramp', () => {
+    expect(isHouseColorTextureName('ZHC_Tank.dds')).toBe(true);
+    expect(isHouseColorTextureName('Art/Textures/zhcplane.tga')).toBe(true);
+    expect(isHouseColorTextureName('AVDozer.dds')).toBe(false);
+    expect(HOUSE_COLOR_SCALE.length).toBe(16);
+    expect(HOUSE_COLOR_SCALE[0]).toBe(255);
+    expect(HOUSE_COLOR_SCALE[15]).toBe(35);
+  });
+});
+
+describe('offline demo provider', () => {
+  it('generates valid heightmap and interactive command state', () => {
+    const demo = new OfflineDemoProvider();
+    expect(demo.world.heightmap).not.toBeNull();
+    const f0 = demo.nextFrame();
+    expect(f0.objects.length).toBeGreaterThan(10);
+
+    demo.applyCommand({ type: 'select', ids: [10] });
+    demo.applyCommand({ type: 'move', ids: [10], destination: [450, 20, 450] });
+    const f1 = demo.nextFrame();
+    const unit = f1.objects.find((o) => o.id === 10)!;
+    expect(unit.selected).toBe(true);
+    expect(unit.moveDestination).not.toBeNull();
+  });
+});
+
+describe('generals.frame_trace.v2 parser & interpolation', () => {
+  const validTrace = {
+    schema: 'generals.frame_trace.v2',
+    scenario: 'smoke_attack',
+    final_frame: 2,
+    frames: [
+      {
+        frame: 1,
+        objects: [
+          { id: 1, template: 'TraceHumvee', team: 'USA', position: [0, 0, 0], orientation: Math.PI - 0.1, health: 360, max_health: 360 },
+        ],
+      },
+      {
+        frame: 2,
+        objects: [
+          { id: 1, template: 'TraceHumvee', team: 'USA', position: [10, 4, 0], orientation: -Math.PI + 0.1, health: 350, max_health: 360 },
+        ],
+      },
+    ],
+  };
+
+  it('parses valid traces and interpolates sub-frame position and wrapped yaw', () => {
+    const trace = parseFrameTrace(validTrace);
+    expect(trace.scenario).toBe('smoke_attack');
+    expect(trace.firstFrame).toBe(1);
+    expect(trace.finalFrame).toBe(2);
+
+    const mid = sampleTraceFrame(trace, 1.5);
+    expect(mid.objects).toHaveLength(1);
+    // Z-up [x, y, z] -> Y-up [x, z, -y]
+    expect(mid.objects[0].position[0]).toBeCloseTo(5, 4);
+    expect(mid.objects[0].position[1]).toBeCloseTo(0, 4);
+    expect(mid.objects[0].position[2]).toBeCloseTo(-2, 4);
+    expect(Math.abs(wrapAnglePi(mid.objects[0].orientation - Math.PI))).toBeLessThan(0.01);
+  });
+
+  it('rejects bad schema, duplicate IDs, and non-increasing frames', () => {
+    expect(() => parseFrameTrace({ ...validTrace, schema: 'wrong' })).toThrow();
+    expect(() =>
+      parseFrameTrace({
+        ...validTrace,
+        frames: [{ frame: 1, objects: [validTrace.frames[0].objects[0], validTrace.frames[0].objects[0]] }],
+        final_frame: 1,
+      }),
+    ).toThrow();
+    expect(() =>
+      parseFrameTrace({
+        ...validTrace,
+        frames: [validTrace.frames[1], validTrace.frames[0]],
+        final_frame: 1,
+      }),
+    ).toThrow();
+  });
+
+  it('TimelineController seeks, steps, loops, and advances cleanly', () => {
+    const trace = createSampleFormationTrace();
+    const tl = new TimelineController({ kind: 'trace', label: trace.scenario, trace });
+    expect(tl.firstFrame).toBe(1);
+    expect(tl.finalFrame).toBe(300);
+    tl.seek(150);
+    expect(tl.tick).toBe(150);
+    tl.step(1);
+    expect(tl.playing).toBe(false);
+    expect(tl.tick).toBe(151);
+    tl.playing = true;
+    tl.loop = true;
+    tl.seek(299.5);
+    tl.advance(1 / 30);
+    expect(tl.tick).toBeLessThan(5);
+  });
+});
+
+describe('PerfMonitor', () => {
+  it('computes p50/p95/p99 percentiles and resolves benchmark report', async () => {
+    const monitor = new PerfMonitor(50);
+    const reportPromise = monitor.startBenchmark(20);
+    for (let i = 1; i <= 20; i++) {
+      monitor.record(i, {
+        backend: 'WebGL 2',
+        mode: 'battle',
+        drawCalls: 42,
+        triangles: 12000,
+        entities: 18,
+        geometries: 10,
+        textures: 8,
+      });
+    }
+    const report = await reportPromise;
+    expect(report.schema).toBe('generals.render_benchmark.v1');
+    expect(report.samples).toBe(20);
+    expect(report.p50FrameMs).toBe(10);
+    expect(report.p95FrameMs).toBe(19);
+    expect(report.p99FrameMs).toBe(20);
+    expect(report.backend).toBe('WebGL 2');
+  });
+});

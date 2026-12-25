@@ -3453,6 +3453,36 @@ dependencies = [
 ]
 
 [[package]]
+name = "generals-three-bridge"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "base64 0.23.1",
+ "bytemuck",
+ "clap",
+ "env_logger",
+ "futures-util",
+ "game-client-rust",
+ "game_engine",
+ "generals-sim",
+ "generals_main",
+ "glam",
+ "http-body-util",
+ "hyper 1.11.1",
+ "hyper-util",
+ "image",
+ "log",
+ "parking_lot",
+ "png",
+ "serde",
+ "serde_json",
+ "tokio",
+ "tokio-tungstenite",
+ "ww3d-core",
+ "ww3d-renderer-3d",
+]
+
+[[package]]
 name = "generals_compression"
 version = "2.0.0"
 dependencies = [

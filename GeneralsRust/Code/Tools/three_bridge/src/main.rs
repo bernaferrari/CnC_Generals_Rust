@@ -1,0 +1,247 @@
+//! `generals-three-bridge`: local HTTP + WebSocket bridge serving live
+//! `GeneralsRust` `PresentationFrame` snapshots, terrain/water/lighting world
+//! data, decoded W3D models, and PNG textures to the `GeneralsThree` Three.js
+//! renderer.
+
+mod assets;
+mod pack;
+mod server;
+mod session;
+mod wire;
+
+use crate::assets::BridgeAssets;
+use crate::session::{BridgeConfig, SharedBridgeState, SimSession, load_shared_retail_assets, run_sim_thread};
+use anyhow::{Context, Result};
+use clap::Parser;
+use env_logger::Env;
+use log::info;
+use parking_lot::{Mutex, RwLock};
+use std::net::SocketAddr;
+use std::sync::Arc;
+use tokio::sync::{broadcast, mpsc};
+
+#[derive(Parser, Debug)]
+#[command(name = "generals-three-bridge", about = "HTTP/WS bridge for the GeneralsThree Three.js renderer")]
+struct Args {
+    #[arg(long, default_value_t = 4177)]
+    port: u16,
+    #[arg(long, default_value = "127.0.0.1")]
+    host: String,
+    #[arg(long)]
+    retail_root: Option<String>,
+    #[arg(long)]
+    map: Option<String>,
+    #[arg(long, default_value_t = 1234)]
+    seed: u32,
+    #[arg(long, default_value_t = false)]
+    paused: bool,
+    #[arg(long, default_value_t = true)]
+    demo_orders: bool,
+    #[arg(long, default_value_t = 0)]
+    local_player: u32,
+    /// Export an offline self-contained scene pack (`generals.scene_pack.v1`) and exit.
+    #[arg(long)]
+    export_pack: Option<String>,
+    /// Number of logic frames to record when using `--export-pack`.
+    #[arg(long, default_value_t = 60)]
+    export_frames: u32,
+}
+
+#[tokio::main]
+async fn main() -> Result<()> {
+    env_logger::Builder::from_env(Env::default().default_filter_or("info")).init();
+    let args = Args::parse();
+
+    let config = BridgeConfig {
+        retail_root: args.retail_root.clone(),
+        map_path: args.map.clone(),
+        seed: args.seed,
+        start_paused: args.paused,
+        demo_orders: args.demo_orders,
+        local_player_id: args.local_player,
+    };
+
+    if let Some(export_dir) = args.export_pack.clone() {
+        let export_frames = args.export_frames;
+        let manifest = std::thread::Builder::new()
+            .name("bridge-export".into())
+            .stack_size(64 * 1024 * 1024)
+            .spawn(move || {
+                pack::export_scene_pack(std::path::Path::new(&export_dir), &config, export_frames)
+            })?
+            .join()
+            .map_err(|_| anyhow::anyhow!("bridge export thread panicked"))??;
+        println!(
+            "EXPORT OK: map={} frames={} models={} textures={} bytes={}",
+            manifest.map_name,
+            manifest.frame_count,
+            manifest.models.len(),
+            manifest.textures.len(),
+            manifest.total_bytes
+        );
+        return Ok(());
+    }
+
+    info!("Loading retail assets and starting headless skirmish...");
+    let (session, wire_world, wire_frame, bridge_assets) = std::thread::Builder::new()
+        .name("bridge-boot".into())
+        .stack_size(64 * 1024 * 1024)
+        .spawn(move || -> Result<_> {
+            let shared_assets = load_shared_retail_assets(config.retail_root.as_deref())?;
+            let install_root = shared_assets.install_root().map(|p| p.to_path_buf());
+            let mut bridge_assets = BridgeAssets::mount(install_root.as_deref())?;
+            let (session, world, frame) = SimSession::start(shared_assets, &config, &mut bridge_assets)?;
+            Ok((session, world, frame, bridge_assets))
+        })?
+        .join()
+        .map_err(|_| anyhow::anyhow!("bridge boot thread panicked"))??;
+
+    let status = session.status(&bridge_assets);
+    info!(
+        "Ready: map={} frame={} objects={} models={} textures={} archives={}",
+        status.map_path,
+        status.frame,
+        status.object_count,
+        status.model_count,
+        status.texture_count,
+        status.loaded_archives.len()
+    );
+
+    let (command_tx, command_rx) = mpsc::unbounded_channel();
+    let (event_tx, _) = broadcast::channel(64);
+    let state = Arc::new(SharedBridgeState {
+        assets: Mutex::new(bridge_assets),
+        world: RwLock::new(wire_world),
+        latest_frame: RwLock::new(wire_frame),
+        status: RwLock::new(status),
+        command_tx,
+        event_tx,
+    });
+
+    let sim_state = Arc::clone(&state);
+    std::thread::Builder::new()
+        .name("bridge-sim".into())
+        .stack_size(64 * 1024 * 1024)
+        .spawn(move || run_sim_thread(session, sim_state, command_rx))
+        .context("spawn bridge simulation thread")?;
+
+    let addr: SocketAddr = format!("{}:{}", args.host, args.port).parse()?;
+    server::run_http_server(addr, state).await
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::assets::BridgeAssets;
+    use crate::session::{BridgeConfig, SimSession, load_shared_retail_assets};
+
+    #[test]
+    fn retail_bridge_smoke_test() {
+        let handle = std::thread::Builder::new()
+            .name("bridge-smoke".into())
+            .stack_size(64 * 1024 * 1024)
+            .spawn(|| {
+                let shared = load_shared_retail_assets(None).expect("retail assets load");
+                let install = shared.install_root().map(|p| p.to_path_buf());
+                let mut assets = BridgeAssets::mount(install.as_deref()).expect("mount archives");
+                assert!(!assets.list_models().is_empty(), "expected retail W3D models");
+                assert!(!assets.list_maps().is_empty(), "expected retail maps");
+
+                let config = BridgeConfig {
+                    retail_root: None,
+                    map_path: None,
+                    seed: 42,
+                    start_paused: true,
+                    demo_orders: false,
+                    local_player_id: 0,
+                };
+                let (mut session, world, frame) =
+                    SimSession::start(shared, &config, &mut assets).expect("start skirmish");
+                assert!(world.heightmap.is_some(), "expected Lone Eagle heightmap");
+                let hm = world.heightmap.as_ref().unwrap();
+                assert!(hm.width > 64 && hm.height > 64, "unexpected heightmap size {}x{}", hm.width, hm.height);
+                assert!(!frame.objects.is_empty(), "expected live objects on Lone Eagle");
+
+                let next = session.tick_and_snapshot(true, &mut assets).expect("advance tick");
+                assert_eq!(next.frame, frame.frame + 1);
+
+                // Resolve a real retail W3D model from the mounted archives.
+                let model = assets.load_model("AVDozer")
+                    .or_else(|| assets.load_model("AVCONSTDOZ"))
+                    .or_else(|| {
+                        frame.objects.iter()
+                            .find(|o| !o.model_key.is_empty())
+                            .and_then(|o| assets.load_model(&o.model_key))
+                    })
+                    .expect("expected at least one real W3D model to load");
+                assert!(!model.meshes.is_empty(), "expected visible meshes in model {}", model.name);
+
+                println!(
+                    "SMOKE OK: archives={} models={} maps={} textures={} map={} hm={}x{} objs={} sample_model={}({} meshes)",
+                    assets.loaded_archives().len(),
+                    assets.list_models().len(),
+                    assets.list_maps().len(),
+                    assets.texture_count(),
+                    world.map_path,
+                    hm.width,
+                    hm.height,
+                    frame.objects.len(),
+                    model.name,
+                    model.meshes.len(),
+                );
+
+                // Decode a real texture to valid PNG (try model textures then terrain textures).
+                let candidates: Vec<String> = model.meshes.iter()
+                    .filter_map(|m| m.material.texture_name.clone())
+                    .chain(world.texture_classes.iter().filter_map(|tc| tc.resolved_texture.clone()))
+                    .collect();
+                let (tex_name, png) = candidates.iter()
+                    .find_map(|name| assets.load_texture_png(name).map(|p| (name.clone(), p)))
+                    .unwrap_or_else(|| panic!("failed to decode any texture from candidates: {candidates:?}"));
+                assert!(png.starts_with(&[137, 80, 78, 71, 13, 10, 26, 10]), "invalid PNG header for {tex_name}");
+                println!("SMOKE TEXTURE OK: {tex_name} -> {} bytes PNG", png.len());
+            })
+            .expect("spawn smoke thread");
+        handle.join().expect("smoke thread panicked");
+    }
+
+    #[test]
+    fn export_pack_smoke_test() {
+        let handle = std::thread::Builder::new()
+            .name("bridge-export-smoke".into())
+            .stack_size(64 * 1024 * 1024)
+            .spawn(|| {
+                let out = std::env::temp_dir().join(format!(
+                    "generals-three-pack-smoke-{}",
+                    std::process::id()
+                ));
+                let _ = std::fs::remove_dir_all(&out);
+                let config = BridgeConfig {
+                    retail_root: None,
+                    map_path: None,
+                    seed: 42,
+                    start_paused: true,
+                    demo_orders: false,
+                    local_player_id: 0,
+                };
+                let manifest = crate::pack::export_scene_pack(&out, &config, 4)
+                    .expect("export scene pack");
+                assert_eq!(manifest.schema, "generals.scene_pack.v1");
+                assert_eq!(manifest.frame_count, 4);
+                assert!(!manifest.models.is_empty(), "expected exported W3D models");
+                assert!(!manifest.textures.is_empty(), "expected exported PNG textures");
+                assert!(out.join("manifest.json").is_file());
+                assert!(out.join("world.json").is_file());
+                assert!(out.join("frames.json").is_file());
+                println!(
+                    "EXPORT SMOKE OK: {} frames, {} models, {} textures, {} bytes",
+                    manifest.frame_count,
+                    manifest.models.len(),
+                    manifest.textures.len(),
+                    manifest.total_bytes
+                );
+                let _ = std::fs::remove_dir_all(&out);
+            })
+            .expect("spawn export smoke thread");
+        handle.join().expect("export smoke thread panicked");
+    }
+}

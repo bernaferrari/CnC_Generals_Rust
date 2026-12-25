@@ -1,0 +1,1020 @@
+//! Retail archive reader, W3D model serializer, and texture PNG encoder.
+//!
+//! Zero process globals: every cache and archive reader is owned by `BridgeAssets`.
+
+use crate::wire::{
+    WireW3DAnimation, WireW3DHierarchy, WireW3DHlodSubObject, WireW3DMaterial, WireW3DMesh,
+    WireW3DModel, WireW3DPivot,
+};
+use anyhow::Result;
+use base64::{Engine as _, engine::general_purpose::STANDARD as B64};
+use generals_main::assets::{
+    ArchiveFileSystem, BlendMode, TextureManager, W3DLoader, W3DMesh, W3DModel,
+    hlod_child_is_dazzle, hlod_child_is_emitter, should_skip_obbox_child,
+};
+use generals_main::graphics::render_item::{
+    mesh_uses_house_color_vertex_material, texture_uses_house_color_remap,
+};
+use glam::{Mat4, Quat, Vec3};
+use image::{DynamicImage, ImageFormat, RgbaImage};
+use log::{debug, info, warn};
+use std::collections::{HashMap, HashSet};
+use std::io::Cursor;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use ww3d_renderer_3d::rendering::texture_system::dds_loader::{
+    DdsCompression, decode_dxt1, decode_dxt3, decode_dxt5,
+};
+
+const W3D_MESH_FLAG_HIDDEN: u32 = 0x0000_1000;
+const W3D_MESH_FLAG_TWO_SIDED: u32 = 0x0000_2000;
+const W3D_MESH_FLAG_GEOMETRY_TYPE_MASK: u32 = 0x00FF_0000;
+const W3D_MESH_FLAG_GEOMETRY_TYPE_CAMERA_ALIGNED: u32 = 0x0001_0000;
+const W3D_MESH_FLAG_GEOMETRY_TYPE_SKIN: u32 = 0x0002_0000;
+const W3D_MESH_FLAG_GEOMETRY_TYPE_CAMERA_ORIENTED: u32 = 0x0006_0000;
+
+/// Swap Y and Z to convert between C++ W3D Z-up and Three.js / Rust Y-up.
+/// Symmetric involution (`A * A == I`).
+#[inline]
+pub fn w3d_matrix_to_render_basis(m: Mat4) -> Mat4 {
+    let axis = Mat4::from_cols_array(&[
+        1.0, 0.0, 0.0, 0.0,
+        0.0, 0.0, 1.0, 0.0,
+        0.0, 1.0, 0.0, 0.0,
+        0.0, 0.0, 0.0, 1.0,
+    ]);
+    axis * m * axis
+}
+
+#[inline]
+pub fn f32_slice_b64(values: &[f32]) -> String {
+    B64.encode(bytemuck::cast_slice(values))
+}
+
+#[inline]
+pub fn i16_slice_b64(values: &[i16]) -> String {
+    B64.encode(bytemuck::cast_slice(values))
+}
+
+#[inline]
+pub fn u16_slice_b64(values: &[u16]) -> String {
+    B64.encode(bytemuck::cast_slice(values))
+}
+
+#[inline]
+pub fn u32_slice_b64(values: &[u32]) -> String {
+    B64.encode(bytemuck::cast_slice(values))
+}
+
+#[inline]
+pub fn u8_slice_b64(values: &[u8]) -> String {
+    B64.encode(values)
+}
+
+pub struct BridgeAssets {
+    archive_system: ArchiveFileSystem,
+    w3d_loader: W3DLoader,
+    texture_manager: TextureManager,
+    loaded_archives: Vec<String>,
+    all_models: Vec<String>,
+    model_stems_lower: HashSet<String>,
+    all_maps: Vec<String>,
+    all_textures: Vec<String>,
+    texture_index: HashMap<String, String>,
+    /// Mapping from `Terrain.ini` class name (lowercased) -> texture filename.
+    terrain_texture_map: HashMap<String, String>,
+    model_cache: HashMap<String, Option<Arc<WireW3DModel>>>,
+    png_cache: HashMap<String, Option<Arc<Vec<u8>>>>,
+    /// Fallback model keys extracted from loaded GameLogic templates / INI (template -> model).
+    template_models: HashMap<String, String>,
+    /// Tree texture overrides from `W3DTreeDraw` `TextureName = ...` (template -> texture).
+    template_textures: HashMap<String, String>,
+    /// Exact archive paths for `.map` files (lowercased path -> archive path).
+    map_index: HashMap<String, String>,
+}
+
+impl BridgeAssets {
+    pub fn mount(install_root: Option<&Path>) -> Result<Self> {
+        let mut archive_system = ArchiveFileSystem::new();
+        let mut roots: Vec<PathBuf> = Vec::new();
+        // Zero Hour overrides base Generals (`overwrite: true` in `ArchiveFileSystem`),
+        // so mount the sibling base Generals directory FIRST when present to unlock
+        // shared retail `W3D.big`, `Textures.big`, `Terrain.big`, and `INI.big`.
+        if let Some(root) = install_root {
+            if let Some(parent) = root.parent() {
+                for base_name in [
+                    "Command and Conquer Generals",
+                    "Command & Conquer Generals",
+                    "Generals",
+                ] {
+                    let base = parent.join(base_name);
+                    if base.is_dir() && base != root {
+                        roots.push(base.clone());
+                        let data = base.join("Data");
+                        if data.is_dir() {
+                            roots.push(data.clone());
+                            let eng = data.join("English");
+                            if eng.is_dir() {
+                                roots.push(eng);
+                            }
+                        }
+                        break;
+                    }
+                }
+            }
+            roots.push(root.to_path_buf());
+            let data = root.join("Data");
+            if data.is_dir() {
+                roots.push(data.clone());
+                let eng = data.join("English");
+                if eng.is_dir() {
+                    roots.push(eng);
+                }
+            }
+        }
+        // Fallback probe of workspace `windows_game/` if caller passed None.
+        if roots.is_empty() {
+            for candidate in [
+                PathBuf::from("windows_game"),
+                PathBuf::from("../windows_game"),
+                PathBuf::from("../../windows_game"),
+                PathBuf::from("../../../windows_game"),
+            ] {
+                if candidate.is_dir() {
+                    roots.push(candidate.clone());
+                    let data = candidate.join("Data");
+                    if data.is_dir() {
+                        roots.push(data);
+                    }
+                    break;
+                }
+            }
+        }
+
+        archive_system.set_local_search_roots(roots.clone());
+        for root in &roots {
+            archive_system.add_search_path(root);
+            if let Err(err) = archive_system.load_big_files_from_directory(root, "*.big") {
+                debug!("BIG scan in {} skipped: {err}", root.display());
+            }
+        }
+
+        let loaded_archives = archive_system.get_loaded_archives();
+        let all_files = archive_system.list_all_files();
+
+        let mut models_set = HashSet::new();
+        let mut model_stems_lower = HashSet::new();
+        let mut maps_set = HashSet::new();
+        let mut map_index = HashMap::new();
+        let mut textures_set = HashSet::new();
+        let mut texture_index = HashMap::new();
+        let mut prop_ini_paths = Vec::new();
+
+        for path in all_files {
+            let normalized = path.replace('\\', "/");
+            let lower = normalized.to_ascii_lowercase();
+            let base = normalized.rsplit('/').next().unwrap_or(&normalized);
+            if lower.ends_with(".w3d") {
+                let stem = base.strip_suffix(".w3d")
+                    .or_else(|| base.strip_suffix(".W3D"))
+                    .unwrap_or(base);
+                models_set.insert(stem.to_string());
+                model_stems_lower.insert(stem.to_ascii_lowercase());
+            } else if lower.ends_with(".map") {
+                maps_set.insert(normalized.clone());
+                map_index.entry(lower.clone()).or_insert_with(|| path.clone());
+                let base_lower = base.to_ascii_lowercase();
+                map_index.entry(base_lower).or_insert_with(|| path.clone());
+            } else if lower.ends_with(".ini")
+                && lower.contains("data/ini/object/")
+                && (lower.contains("nature")
+                    || lower.contains("tree")
+                    || lower.contains("shrub")
+                    || lower.contains("prop")
+                    || lower.contains("rock")
+                    || lower.contains("flora")
+                    || lower.contains("civilian"))
+            {
+                prop_ini_paths.push(path);
+            } else if lower.ends_with(".dds") || lower.ends_with(".tga") || lower.ends_with(".bmp") {
+                textures_set.insert(base.to_string());
+                let base_lower = base.to_ascii_lowercase();
+                texture_index.entry(base_lower.clone()).or_insert_with(|| normalized.clone());
+                if let Some(stem) = base_lower
+                    .strip_suffix(".dds")
+                    .or_else(|| base_lower.strip_suffix(".tga"))
+                    .or_else(|| base_lower.strip_suffix(".bmp"))
+                {
+                    texture_index.entry(stem.to_string()).or_insert_with(|| normalized.clone());
+                }
+            }
+        }
+
+        let mut all_models: Vec<String> = models_set.into_iter().collect();
+        all_models.sort_unstable_by_key(|s| s.to_ascii_lowercase());
+        let mut all_maps: Vec<String> = maps_set.into_iter().collect();
+        all_maps.sort_unstable_by_key(|s| s.to_ascii_lowercase());
+        let mut all_textures: Vec<String> = textures_set.into_iter().collect();
+        all_textures.sort_unstable_by_key(|s| s.to_ascii_lowercase());
+
+        info!(
+            "BridgeAssets mounted {} archives ({} models, {} maps, {} textures)",
+            loaded_archives.len(),
+            all_models.len(),
+            all_maps.len(),
+            all_textures.len()
+        );
+
+        let mut texture_manager = TextureManager::new();
+        let _ = texture_manager.warmup_texture_path_index(&archive_system);
+
+        // Parse `Data/INI/Terrain.ini` (and `TerrainZH.ini` if present) so map tile
+        // texture class names like `CliffMediumType6snow` resolve to their exact `.tga`.
+        let mut terrain_texture_map = HashMap::new();
+        for ini_path in [
+            "Data/INI/Terrain.ini",
+            "Data\\INI\\Terrain.ini",
+            "Data/INI/TerrainZH.ini",
+            "Data\\INI\\TerrainZH.ini",
+        ] {
+            if let Ok(bytes) = archive_system.open_file_sync(ini_path) {
+                let text = String::from_utf8_lossy(&bytes);
+                parse_terrain_ini_textures(&text, &mut terrain_texture_map);
+            }
+        }
+        info!("Parsed {} Terrain.ini texture class mappings", terrain_texture_map.len());
+
+        // Parse W3DTreeDraw / W3DModelDraw model names and tree texture overrides from Nature/Tree/Prop object INIs.
+        let mut template_models = HashMap::new();
+        let mut template_textures = HashMap::new();
+        for ini_path in prop_ini_paths {
+            if let Ok(bytes) = archive_system.open_file_sync(&ini_path) {
+                let text = String::from_utf8_lossy(&bytes);
+                parse_object_ini_models(&text, &mut template_models, &mut template_textures);
+            }
+        }
+        info!(
+            "Parsed {} tree/prop Object INI model mappings ({} texture overrides)",
+            template_models.len(),
+            template_textures.len()
+        );
+
+        Ok(Self {
+            archive_system,
+            w3d_loader: W3DLoader::new(),
+            texture_manager,
+            loaded_archives,
+            all_models,
+            model_stems_lower,
+            all_maps,
+            all_textures,
+            texture_index,
+            terrain_texture_map,
+            model_cache: HashMap::new(),
+            png_cache: HashMap::new(),
+            template_models,
+            template_textures,
+            map_index,
+        })
+    }
+
+    pub fn loaded_archives(&self) -> &[String] {
+        &self.loaded_archives
+    }
+
+    pub fn list_models(&self) -> &[String] {
+        &self.all_models
+    }
+
+    pub fn list_maps(&self) -> &[String] {
+        &self.all_maps
+    }
+
+    pub fn texture_count(&self) -> usize {
+        self.all_textures.len()
+    }
+
+    pub fn register_template_model(&mut self, template_name: &str, model_key: &str) {
+        let key = template_name.trim().to_ascii_lowercase();
+        let model = model_key.trim();
+        if !key.is_empty() && !model.is_empty() {
+            self.template_models.entry(key).or_insert_with(|| model.to_string());
+        }
+    }
+
+    pub fn lookup_template_model(&self, template_name: &str) -> Option<String> {
+        let key = template_name.trim().to_ascii_lowercase();
+        self.template_models.get(&key).cloned()
+    }
+
+    pub fn lookup_template_texture(&self, template_name: &str) -> Option<String> {
+        let key = template_name.trim().to_ascii_lowercase();
+        self.template_textures.get(&key).cloned()
+    }
+
+    pub fn has_model_stem(&self, requested: &str) -> bool {
+        let trimmed = requested.trim();
+        if trimmed.is_empty() {
+            return false;
+        }
+        let clean = trimmed
+            .rsplit(['/', '\\'])
+            .next()
+            .unwrap_or(trimmed)
+            .trim_end_matches(".w3d")
+            .trim_end_matches(".W3D");
+        let lower = clean.to_ascii_lowercase();
+        if self.model_stems_lower.contains(&lower) {
+            return true;
+        }
+        if let Some((prefix, _)) = lower.split_once('.') {
+            return self.model_stems_lower.contains(prefix);
+        }
+        false
+    }
+
+    /// Read raw `.map` bytes from disk (if an explicit path exists) or from the
+    /// mounted BIG archives (normalizing slashes and falling back to leaf name).
+    pub fn open_map_bytes(&mut self, map_path: &str) -> Option<Vec<u8>> {
+        let p = Path::new(map_path);
+        if p.is_file() {
+            if let Ok(bytes) = std::fs::read(p) {
+                return Some(bytes);
+            }
+        }
+        let norm = map_path.replace('\\', "/");
+        let norm_lower = norm.to_ascii_lowercase();
+        let leaf_lower = norm_lower.rsplit('/').next().unwrap_or(&norm_lower);
+        let candidates: Vec<String> = [
+            Some(map_path.to_string()),
+            Some(norm.clone()),
+            Some(norm.replace('/', "\\")),
+            self.map_index.get(&norm_lower).cloned(),
+            self.map_index.get(leaf_lower).cloned(),
+        ]
+        .into_iter()
+        .flatten()
+        .collect();
+        for cand in candidates {
+            if let Ok(bytes) = self.archive_system.open_file_sync(&cand) {
+                if !bytes.is_empty() {
+                    return Some(bytes);
+                }
+            }
+        }
+        None
+    }
+
+    /// Resolve a terrain texture class name (e.g. `Grass`, `TLGrass01.tga`) to a
+    /// concrete archive filename that `GET /api/texture/:name` can decode.
+    pub fn resolve_terrain_texture_name(&self, class_name: &str) -> Option<String> {
+        let trimmed = class_name.trim();
+        if trimmed.is_empty() {
+            return None;
+        }
+        let base = trimmed.replace('\\', "/");
+        let leaf = base.rsplit('/').next().unwrap_or(&base);
+        let leaf_lower = leaf.to_ascii_lowercase();
+        if let Some(mapped) = self.terrain_texture_map.get(&leaf_lower) {
+            let mleaf = mapped.replace('\\', "/");
+            let mleaf = mleaf.rsplit('/').next().unwrap_or(&mleaf).to_ascii_lowercase();
+            if let Some(full) = self.texture_index.get(&mleaf) {
+                return Some(full.rsplit('/').next().unwrap_or(full).to_string());
+            }
+            let mstem = mleaf
+                .strip_suffix(".tga")
+                .or_else(|| mleaf.strip_suffix(".dds"))
+                .or_else(|| mleaf.strip_suffix(".bmp"))
+                .unwrap_or(&mleaf);
+            for ext in ["tga", "dds", "bmp"] {
+                if let Some(full) = self.texture_index.get(&format!("{mstem}.{ext}")) {
+                    return Some(full.rsplit('/').next().unwrap_or(full).to_string());
+                }
+            }
+            return Some(mleaf);
+        }
+        if let Some(full) = self.texture_index.get(&leaf_lower) {
+            return Some(full.rsplit('/').next().unwrap_or(full).to_string());
+        }
+        let stem = leaf_lower
+            .strip_suffix(".tga")
+            .or_else(|| leaf_lower.strip_suffix(".dds"))
+            .or_else(|| leaf_lower.strip_suffix(".bmp"))
+            .unwrap_or(&leaf_lower);
+        for candidate in [
+            format!("{stem}.tga"),
+            format!("{stem}.dds"),
+            format!("{stem}01.tga"),
+            format!("{stem}01.dds"),
+            format!("{stem}02.tga"),
+            format!("t{stem}.tga"),
+            format!("t{stem}01.tga"),
+        ] {
+            if let Some(full) = self.texture_index.get(&candidate) {
+                return Some(full.rsplit('/').next().unwrap_or(full).to_string());
+            }
+        }
+        if self.texture_index.contains_key(stem) {
+            return self
+                .texture_index
+                .get(stem)
+                .map(|full| full.rsplit('/').next().unwrap_or(full).to_string());
+        }
+        None
+    }
+
+    pub fn load_model(&mut self, requested: &str) -> Option<Arc<WireW3DModel>> {
+        let trimmed = requested.trim();
+        if trimmed.is_empty() {
+            return None;
+        }
+        let cache_key = trimmed.to_ascii_lowercase();
+        if let Some(cached) = self.model_cache.get(&cache_key) {
+            return cached.clone();
+        }
+
+        let mut candidates = vec![trimmed.to_string()];
+        if let Some(mapped) = self.template_models.get(&cache_key) {
+            candidates.push(mapped.clone());
+        }
+        // Handle dotted HLOD/mesh sub-object requests like `AVDozer.AVDozer`.
+        if let Some((prefix, _)) = trimmed.split_once('.') {
+            candidates.push(prefix.to_string());
+        }
+
+        let mut loaded: Option<(String, W3DModel)> = None;
+        for cand in &candidates {
+            let clean = cand
+                .rsplit(['/', '\\'])
+                .next()
+                .unwrap_or(cand)
+                .trim_end_matches(".w3d")
+                .trim_end_matches(".W3D");
+            if clean.is_empty() {
+                continue;
+            }
+            match self.w3d_loader.load_model_sync(&mut self.archive_system, clean) {
+                Ok(model) => {
+                    loaded = Some((clean.to_string(), model));
+                    break;
+                }
+                Err(err) => {
+                    debug!("W3D load miss for '{clean}' (from '{trimmed}'): {err}");
+                }
+            }
+        }
+
+        let wire = loaded.map(|(resolved, model)| {
+            Arc::new(serialize_w3d_model(&model, trimmed, &resolved))
+        });
+        self.model_cache.insert(cache_key, wire.clone());
+        wire
+    }
+
+    pub fn load_texture_png(&mut self, requested: &str) -> Option<Arc<Vec<u8>>> {
+        let trimmed = requested.trim();
+        if trimmed.is_empty() || trimmed.eq_ignore_ascii_case("none") {
+            return None;
+        }
+        let cache_key = trimmed.to_ascii_lowercase();
+        if let Some(cached) = self.png_cache.get(&cache_key) {
+            return cached.clone();
+        }
+
+        let mut png_bytes = self.decode_texture_via_manager(trimmed);
+        if png_bytes.is_none() {
+            // Try direct archive lookup (handles terrain/road/skybox textures stored under Data/Terrain etc.).
+            if let Some(direct) = self.decode_texture_direct(trimmed) {
+                png_bytes = Some(direct);
+            }
+        }
+        if png_bytes.is_none() {
+            if let Some(resolved) = self.resolve_terrain_texture_name(trimmed) {
+                png_bytes = self
+                    .decode_texture_via_manager(&resolved)
+                    .or_else(|| self.decode_texture_direct(&resolved));
+            }
+        }
+
+        let result = png_bytes.map(Arc::new);
+        self.png_cache.insert(cache_key, result.clone());
+        result
+    }
+
+    fn decode_texture_via_manager(&mut self, name: &str) -> Option<Vec<u8>> {
+        if self.texture_manager.prime_raw_texture_sync(&mut self.archive_system, name).is_err() {
+            return None;
+        }
+        let raw = self.texture_manager.get_raw_texture(name)?;
+        if raw.width == 0 || raw.height == 0 {
+            return None;
+        }
+        let rgba: Vec<u8> = match raw.dds_compression {
+            Some(DdsCompression::Dxt1) => decode_dxt1(&raw.data, raw.width, raw.height).ok()?,
+            Some(DdsCompression::Dxt3) => decode_dxt3(&raw.data, raw.width, raw.height).ok()?,
+            Some(DdsCompression::Dxt5) => decode_dxt5(&raw.data, raw.width, raw.height).ok()?,
+            None => raw.data.clone(),
+        };
+        let expected = (raw.width as usize).checked_mul(raw.height as usize)?.checked_mul(4)?;
+        if rgba.len() != expected {
+            return None;
+        }
+        encode_rgba_to_png(&rgba, raw.width, raw.height)
+    }
+
+    fn decode_texture_direct(&mut self, name: &str) -> Option<Vec<u8>> {
+        let leaf = name.replace('\\', "/");
+        let leaf = leaf.rsplit('/').next().unwrap_or(&leaf).to_ascii_lowercase();
+        let stem = leaf
+            .strip_suffix(".tga")
+            .or_else(|| leaf.strip_suffix(".dds"))
+            .or_else(|| leaf.strip_suffix(".bmp"))
+            .unwrap_or(&leaf);
+        let archive_path = self
+            .texture_index
+            .get(&leaf)
+            .or_else(|| self.texture_index.get(stem))?
+            .clone();
+        let bytes = self.archive_system.open_file_sync(&archive_path).ok()?;
+        let ext = archive_path
+            .rsplit('.')
+            .next()
+            .unwrap_or("")
+            .to_ascii_lowercase();
+        if ext == "dds" {
+            if let Ok(dds) = ww3d_renderer_3d::rendering::texture_system::dds_loader::load_dds_from_memory(&bytes) {
+                let first_len = dds.level_sizes.first().copied().map(|s| s as usize).unwrap_or(dds.data.len());
+                let slice = dds.data.get(..first_len).unwrap_or(&dds.data);
+                let rgba = match dds.compression {
+                    Some(DdsCompression::Dxt1) => decode_dxt1(slice, dds.width, dds.height).ok()?,
+                    Some(DdsCompression::Dxt3) => decode_dxt3(slice, dds.width, dds.height).ok()?,
+                    Some(DdsCompression::Dxt5) => decode_dxt5(slice, dds.width, dds.height).ok()?,
+                    None => slice.to_vec(),
+                };
+                if let Some(png) = encode_rgba_to_png(&rgba, dds.width, dds.height) {
+                    return Some(png);
+                }
+            }
+        }
+        let format = match ext.as_str() {
+            "tga" => Some(ImageFormat::Tga),
+            "bmp" => Some(ImageFormat::Bmp),
+            "png" => Some(ImageFormat::Png),
+            "jpg" | "jpeg" => Some(ImageFormat::Jpeg),
+            "dds" => Some(ImageFormat::Dds),
+            _ => None,
+        };
+        let img = if let Some(fmt) = format {
+            image::load_from_memory_with_format(&bytes, fmt)
+                .or_else(|_| image::load_from_memory(&bytes))
+                .ok()?
+        } else {
+            image::load_from_memory(&bytes).ok()?
+        };
+        let rgba = img.to_rgba8();
+        encode_rgba_to_png(rgba.as_raw(), rgba.width(), rgba.height())
+    }
+}
+
+fn parse_object_ini_models(
+    text: &str,
+    out: &mut HashMap<String, String>,
+    tex_out: &mut HashMap<String, String>,
+) {
+    let mut current_obj: Option<String> = None;
+    let mut depth: i32 = 0;
+    let mut in_tree_draw = false;
+    let mut in_default_state = false;
+    for raw_line in text.lines() {
+        let line = raw_line.split(';').next().unwrap_or("").trim();
+        if line.is_empty() {
+            continue;
+        }
+        let mut parts = line.split_whitespace();
+        let Some(head) = parts.next() else {
+            continue;
+        };
+        if current_obj.is_none() {
+            if head.eq_ignore_ascii_case("Object") {
+                current_obj = parts.next().map(|s| s.to_ascii_lowercase());
+                depth = 1;
+                in_tree_draw = false;
+                in_default_state = false;
+            }
+            continue;
+        }
+        if head.eq_ignore_ascii_case("End") {
+            depth -= 1;
+            if depth <= 0 {
+                current_obj = None;
+                depth = 0;
+                in_tree_draw = false;
+                in_default_state = false;
+            } else if depth == 1 {
+                in_tree_draw = false;
+                in_default_state = false;
+            } else if depth == 2 {
+                in_default_state = false;
+            }
+            continue;
+        }
+        if head.eq_ignore_ascii_case("Draw") && line.contains('=') {
+            if let Some((_, rhs)) = line.split_once('=') {
+                let draw_type = rhs.trim().split_whitespace().next().unwrap_or("");
+                in_tree_draw = draw_type.eq_ignore_ascii_case("W3DTreeDraw");
+                depth += 1;
+            }
+            continue;
+        }
+        if head.eq_ignore_ascii_case("DefaultConditionState")
+            || head.eq_ignore_ascii_case("ConditionState")
+            || head.eq_ignore_ascii_case("Behavior")
+            || head.eq_ignore_ascii_case("Body")
+            || head.eq_ignore_ascii_case("ClientUpdate")
+            || head.eq_ignore_ascii_case("ModelConditionState")
+        {
+            depth += 1;
+            if head.eq_ignore_ascii_case("DefaultConditionState") {
+                in_default_state = true;
+            }
+            continue;
+        }
+        if let Some(obj_key) = current_obj.as_ref() {
+            if in_tree_draw && head.eq_ignore_ascii_case("TextureName") {
+                if let Some((_, rhs)) = line.split_once('=') {
+                    let tex = rhs.trim().split_whitespace().next().unwrap_or("");
+                    if !tex.is_empty() && !tex.eq_ignore_ascii_case("NONE") {
+                        tex_out.insert(obj_key.clone(), tex.to_string());
+                    }
+                }
+            } else if (in_tree_draw && head.eq_ignore_ascii_case("ModelName"))
+                || (in_default_state && head.eq_ignore_ascii_case("Model"))
+            {
+                if let Some((_, rhs)) = line.split_once('=') {
+                    let model = rhs.trim().split_whitespace().next().unwrap_or("");
+                    if !model.is_empty() && !model.eq_ignore_ascii_case("NONE") {
+                        if in_tree_draw {
+                            out.insert(obj_key.clone(), model.to_string());
+                        } else {
+                            out.entry(obj_key.clone()).or_insert_with(|| model.to_string());
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+fn parse_terrain_ini_textures(text: &str, out: &mut HashMap<String, String>) {
+    let mut current_class: Option<String> = None;
+    for raw_line in text.lines() {
+        let line = raw_line.split(';').next().unwrap_or("").trim();
+        if line.is_empty() {
+            continue;
+        }
+        let mut parts = line.split_whitespace();
+        let Some(head) = parts.next() else {
+            continue;
+        };
+        if head.eq_ignore_ascii_case("Terrain") {
+            current_class = parts.next().map(|s| s.to_ascii_lowercase());
+        } else if head.eq_ignore_ascii_case("End") {
+            current_class = None;
+        } else if head.eq_ignore_ascii_case("Texture") {
+            if let Some(class_key) = current_class.as_ref() {
+                if let Some((_, rhs)) = line.split_once('=') {
+                    let tex = rhs.trim().split_whitespace().next().unwrap_or("");
+                    if !tex.is_empty() {
+                        out.insert(class_key.clone(), tex.to_string());
+                    }
+                }
+            }
+        }
+    }
+}
+
+fn encode_rgba_to_png(rgba: &[u8], width: u32, height: u32) -> Option<Vec<u8>> {
+    let img: RgbaImage = RgbaImage::from_raw(width, height, rgba.to_vec())?;
+    let dyn_img = DynamicImage::ImageRgba8(img);
+    let mut out = Vec::new();
+    dyn_img.write_to(&mut Cursor::new(&mut out), ImageFormat::Png).ok()?;
+    Some(out)
+}
+
+fn should_skip_mesh(mesh: &W3DMesh) -> bool {
+    if mesh.is_source_hidden() || (mesh.source_attributes & W3D_MESH_FLAG_HIDDEN) != 0 {
+        return true;
+    }
+    if mesh.vertices.is_empty() || mesh.indices.is_empty() {
+        return true;
+    }
+    let leaf = mesh.name.rsplit('.').next().unwrap_or(&mesh.name).to_ascii_uppercase();
+    if leaf == "BOUNDINGBOX"
+        || leaf.starts_with("OBBOX")
+        || leaf.starts_with("PICKBOX")
+        || leaf.starts_with("COLBOX")
+        || leaf.starts_with("SHADOW") && leaf.contains("VOLUME")
+        || leaf.starts_with("HOUSECOLOR_BOX")
+    {
+        return true;
+    }
+    false
+}
+
+fn blend_mode_label(mode: BlendMode) -> &'static str {
+    match mode {
+        BlendMode::Opaque => "opaque",
+        BlendMode::Alpha => "alpha",
+        BlendMode::Additive => "additive",
+        BlendMode::Modulate => "modulate",
+    }
+}
+
+fn compute_bind_global_render_matrices(model: &W3DModel) -> Option<WireW3DHierarchy> {
+    let hier = model.hierarchy.as_ref()?;
+    let n = hier.pivots.len();
+    let mut source_locals = Vec::with_capacity(n);
+    let mut source_globals = Vec::with_capacity(n);
+    let mut wire_pivots = Vec::with_capacity(n);
+
+    for (i, p) in hier.pivots.iter().enumerate() {
+        let q = Quat::from_xyzw(p.rotation[0], p.rotation[1], p.rotation[2], p.rotation[3]);
+        let q = if q.length_squared() > 1e-8 { q.normalize() } else { Quat::IDENTITY };
+        let t = Vec3::from_array(p.translation);
+        let local_src = Mat4::from_rotation_translation(q, t);
+        let parent_idx = if p.parent_idx == u32::MAX || (p.parent_idx as usize) >= i {
+            -1
+        } else {
+            p.parent_idx as i32
+        };
+        let global_src = if parent_idx >= 0 {
+            source_globals[parent_idx as usize] * local_src
+        } else {
+            local_src
+        };
+        source_locals.push(local_src);
+        source_globals.push(global_src);
+
+        let local_render = w3d_matrix_to_render_basis(local_src);
+        let global_render = w3d_matrix_to_render_basis(global_src);
+        wire_pivots.push(WireW3DPivot {
+            name: p.name.clone(),
+            parent_index: parent_idx,
+            local_matrix: local_render.to_cols_array(),
+            bind_global_matrix: global_render.to_cols_array(),
+        });
+    }
+
+    Some(WireW3DHierarchy {
+        name: hier.name.clone(),
+        pivots: wire_pivots,
+    })
+}
+
+fn serialize_w3d_model(model: &W3DModel, resolved_from: &str, name: &str) -> WireW3DModel {
+    let mut bounds_min = Vec3::splat(f32::INFINITY);
+    let mut bounds_max = Vec3::splat(f32::NEG_INFINITY);
+
+    let hierarchy = compute_bind_global_render_matrices(model);
+
+    // Collect HLOD sub-object mappings (from primary HLOD's highest-detail LOD).
+    let mut hlod_sub_objects = Vec::new();
+    let mut hidden_obbox_children: HashSet<String> = HashSet::new();
+    if let Some(hlod) = model.hlods.first() {
+        if let Some(top_lod) = hlod.lods.last() {
+            for sub in &top_lod.subobjects {
+                if should_skip_obbox_child(model, &sub.name) {
+                    hidden_obbox_children.insert(sub.name.to_ascii_lowercase());
+                    continue;
+                }
+                let is_emitter = hlod_child_is_emitter(model, &sub.name).is_some();
+                let is_dazzle = hlod_child_is_dazzle(model, &sub.name).is_some();
+                hlod_sub_objects.push(WireW3DHlodSubObject {
+                    mesh_name: sub.name.clone(),
+                    bone_index: sub.bone_index,
+                    is_aggregate: false,
+                    is_emitter,
+                    is_dazzle,
+                });
+            }
+        }
+        if let Some(agg) = &hlod.aggregates {
+            for sub in &agg.subobjects {
+                hlod_sub_objects.push(WireW3DHlodSubObject {
+                    mesh_name: sub.name.clone(),
+                    bone_index: sub.bone_index,
+                    is_aggregate: true,
+                    is_emitter: false,
+                    is_dazzle: false,
+                });
+            }
+        }
+    }
+
+    let mut meshes = Vec::new();
+    for mesh in &model.meshes {
+        if should_skip_mesh(mesh) {
+            continue;
+        }
+        if hidden_obbox_children.contains(&mesh.name.to_ascii_lowercase()) {
+            continue;
+        }
+
+        let vcount = mesh.vertices.len();
+        let mut positions = Vec::with_capacity(vcount * 3);
+        let mut normals = Vec::with_capacity(vcount * 3);
+        let mut uvs = Vec::with_capacity(vcount * 2);
+        let mut colors = Vec::with_capacity(vcount * 4);
+
+        let stage0_uvs = mesh
+            .stage_texcoords
+            .first()
+            .filter(|s| s.len() == vcount);
+        let vert_uvs_all_zero = mesh
+            .vertices
+            .iter()
+            .all(|v| v.uv[0] == 0.0 && v.uv[1] == 0.0);
+
+        for (i, v) in mesh.vertices.iter().enumerate() {
+            positions.extend_from_slice(&v.position);
+            normals.extend_from_slice(&v.normal);
+            let uv = if vert_uvs_all_zero {
+                stage0_uvs.map_or(v.uv, |s| s[i])
+            } else {
+                v.uv
+            };
+            uvs.extend_from_slice(&uv);
+            colors.extend_from_slice(&v.color);
+            let p = Vec3::from_array(v.position);
+            if p.is_finite() {
+                bounds_min = bounds_min.min(p);
+                bounds_max = bounds_max.max(p);
+            }
+        }
+
+        let geom_type = mesh.source_attributes & W3D_MESH_FLAG_GEOMETRY_TYPE_MASK;
+        let is_skin = geom_type == W3D_MESH_FLAG_GEOMETRY_TYPE_SKIN
+            || mesh.vertex_influences.as_ref().is_some_and(|v| v.len() == vcount);
+        let is_camera_aligned = geom_type == W3D_MESH_FLAG_GEOMETRY_TYPE_CAMERA_ALIGNED;
+        let is_camera_oriented = geom_type == W3D_MESH_FLAG_GEOMETRY_TYPE_CAMERA_ORIENTED;
+        let is_two_sided = mesh.is_source_two_sided()
+            || (mesh.source_attributes & W3D_MESH_FLAG_TWO_SIDED) != 0;
+
+        let bone_indices_b64 = if is_skin {
+            mesh.vertex_influences.as_ref().and_then(|infs| {
+                if infs.len() == vcount {
+                    let indices: Vec<u16> = infs.iter().map(|i| i.bone_idx).collect();
+                    Some(u16_slice_b64(&indices))
+                } else {
+                    None
+                }
+            })
+        } else {
+            None
+        };
+
+        let is_env_tex = |s: &str| {
+            let lower = s.trim().to_ascii_lowercase();
+            lower.starts_with("lakedusk") || lower.starts_with("envmap") || lower.starts_with("reflect")
+        };
+        let tex_name = mesh
+            .material
+            .texture_name
+            .clone()
+            .filter(|s| !s.trim().is_empty() && !s.eq_ignore_ascii_case("none") && !is_env_tex(s))
+            .or_else(|| {
+                mesh.per_pass_stage_texture_names
+                    .iter()
+                    .flat_map(|stages| stages.iter())
+                    .flat_map(|names| names.iter())
+                    .find(|s| !s.trim().is_empty() && !s.eq_ignore_ascii_case("none") && !is_env_tex(s))
+                    .cloned()
+            })
+            .or_else(|| {
+                mesh.texture_library
+                    .iter()
+                    .find(|s| !s.trim().is_empty() && !s.eq_ignore_ascii_case("none") && !is_env_tex(s))
+                    .cloned()
+            })
+            .or_else(|| {
+                mesh.material
+                    .texture_name
+                    .clone()
+                    .filter(|s| !s.trim().is_empty() && !s.eq_ignore_ascii_case("none"))
+            });
+
+        let uses_zhc_texture = tex_name
+            .as_deref()
+            .is_some_and(texture_uses_house_color_remap);
+        let is_house_color_mesh = mesh_uses_house_color_vertex_material(&mesh.name);
+
+        let local_transform = if mesh.vertices_in_render_space {
+            mesh.transform
+        } else {
+            w3d_matrix_to_render_basis(mesh.transform)
+        };
+
+        meshes.push(WireW3DMesh {
+            name: mesh.name.clone(),
+            container_name: mesh.container_name.clone(),
+            vertex_count: vcount,
+            index_count: mesh.indices.len(),
+            positions_b64: f32_slice_b64(&positions),
+            normals_b64: f32_slice_b64(&normals),
+            uvs_b64: f32_slice_b64(&uvs),
+            colors_b64: f32_slice_b64(&colors),
+            indices_b64: u32_slice_b64(&mesh.indices),
+            bone_indices_b64,
+            is_skin,
+            is_camera_aligned,
+            is_camera_oriented,
+            is_two_sided,
+            is_house_color_mesh,
+            has_explicit_vertex_colors: mesh.has_explicit_vertex_colors,
+            local_transform: local_transform.to_cols_array(),
+            material: WireW3DMaterial {
+                name: mesh.material.name.clone(),
+                diffuse: mesh.material.diffuse_color.to_array(),
+                specular: mesh.material.specular_color.to_array(),
+                emissive: mesh.material.emissive_color.to_array(),
+                shininess: mesh.material.shininess,
+                opacity: mesh.material.opacity,
+                blend_mode: blend_mode_label(mesh.material.blend_mode).to_string(),
+                alpha_test: mesh.material.alpha_test_enabled,
+                alpha_ref: mesh.material.alpha_reference,
+                texture_name: tex_name,
+                uses_zhc_texture,
+                u_per_sec: mesh.material.u_per_sec,
+                v_per_sec: mesh.material.v_per_sec,
+                u_scale: mesh.material.u_scale,
+                v_scale: mesh.material.v_scale,
+            },
+        });
+    }
+
+    if !bounds_min.is_finite() {
+        bounds_min = Vec3::ZERO;
+        bounds_max = Vec3::ZERO;
+    }
+
+    // Sample up to 6 animations (max 24 keyframes each) for live preview/playback.
+    let mut animations = Vec::new();
+    let pivot_count = model.hierarchy.as_ref().map_or(0, |h| h.pivots.len());
+    if pivot_count > 0 {
+        for (anim_idx, anim) in model.animations.iter().take(6).enumerate() {
+            if anim.num_frames == 0 {
+                continue;
+            }
+            let max_samples = anim.num_frames.min(24) as usize;
+            let mut sample_frames = Vec::with_capacity(max_samples);
+            let mut mats: Vec<f32> = Vec::with_capacity(max_samples * pivot_count * 16);
+            let mut ok = true;
+            for s in 0..max_samples {
+                let f = if max_samples <= 1 {
+                    0.0
+                } else {
+                    (s as f32 / (max_samples - 1) as f32) * (anim.num_frames.saturating_sub(1) as f32)
+                };
+                if let Some(bones) = model.sample_animation(anim_idx, f) {
+                    if bones.len() != pivot_count {
+                        ok = false;
+                        break;
+                    }
+                    sample_frames.push(f);
+                    for col in bones {
+                        let m = w3d_matrix_to_render_basis(Mat4::from_cols_array(&col));
+                        mats.extend_from_slice(&m.to_cols_array());
+                    }
+                } else {
+                    ok = false;
+                    break;
+                }
+            }
+            if ok && !sample_frames.is_empty() {
+                animations.push(WireW3DAnimation {
+                    name: anim.name.clone(),
+                    frame_rate: anim.frame_rate.max(1),
+                    num_frames: anim.num_frames,
+                    pivot_count,
+                    sample_frames,
+                    global_matrices_b64: f32_slice_b64(&mats),
+                });
+            }
+        }
+    }
+
+    if meshes.is_empty() {
+        warn!("Model '{name}' (from '{resolved_from}') serialized with 0 visible meshes");
+    }
+
+    WireW3DModel {
+        name: name.to_string(),
+        resolved_from: resolved_from.to_string(),
+        bounds_min: bounds_min.to_array(),
+        bounds_max: bounds_max.to_array(),
+        meshes,
+        hierarchy,
+        hlod_sub_objects,
+        animations,
+    }
+}

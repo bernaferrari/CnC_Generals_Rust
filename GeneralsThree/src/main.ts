@@ -1,0 +1,526 @@
+// GeneralsThree entrypoint: supports live `generals-three-bridge`, offline
+// exported scene packs (`?pack=<url>`), `generals.frame_trace.v2` replay
+// (`?trace=sample` or drag-and-drop JSON), optional `WebGPURenderer`
+// (`?backend=webgpu`), and procedural offline prototype mode (`?demo=1`).
+
+import './styles.css';
+import { InputManager } from './input/InputManager.ts';
+import { EngineClient, FrameInterpolator } from './protocol/EngineClient.ts';
+import { OfflineDemoProvider } from './protocol/OfflineDemoProvider.ts';
+import {
+  loadScenePackFromFiles,
+  loadScenePackFromUrl,
+  type LoadedScenePack,
+} from './protocol/PackLoader.ts';
+import {
+  buildTraceWorld,
+  createSampleFormationTrace,
+  parseFrameTrace,
+  TimelineController,
+  type ParsedTrace,
+} from './protocol/TracePlayer.ts';
+import type { ClientCommand, WireFrame, WireWorld } from './protocol/types.ts';
+import type { GpuBackendPreference } from './renderer/BackendFactory.ts';
+import { GeneralsRenderer } from './renderer/GeneralsRenderer.ts';
+import { Hud } from './ui/Hud.ts';
+import { PrototypeInspector } from './ui/PrototypeInspector.ts';
+import { TimelineBar } from './ui/TimelineBar.ts';
+
+const STRUCTURE_MODEL_MAP: Record<string, string> = {
+  americabarracks: 'ABBarracks',
+  americapowerplant: 'ABPwrPlant',
+  americasupplycenter: 'ABSupplyCt',
+  americapatriotbattery: 'ABPatriot',
+  americafirebase: 'ABFireBase',
+  americawarfactory: 'ABWarFact',
+  americaairfield: 'ABAirfield',
+  americastrategycenter: 'ABStratCtr',
+  americacommandcenter: 'ABBtCmdHQ',
+  americaparticlecannonuplink: 'ABPartCan',
+  americadropzone: 'ABDropZone',
+  chinapowerplant: 'NBPwrPlant',
+  chinabarracks: 'NBBarracks',
+  chinasupplycenter: 'NBSupplyCt',
+  chinawarfactory: 'NBWarFact',
+  chinaairfield: 'NBAirfield',
+  chinapropagandacenter: 'NBPropCntr',
+  chinanuclearmissilelauncher: 'NBNuke',
+  chinaspeakertower: 'NBSpeaker',
+  chinainternetcenter: 'NBInternet',
+  glasupplystash: 'UBSupplySt',
+  glabarracks: 'UBBarracks',
+  glaarmsdealer: 'UBArmDeal',
+  glatunnelnetwork: 'UBTunnel',
+  glastingersite: 'UBStinger',
+  glapalace: 'UBPalace',
+  glascudstorm: 'UBScudStm',
+  glablackmarket: 'UBBlkMkt',
+};
+
+function resolveStructureModelKey(templateName: string): string {
+  return STRUCTURE_MODEL_MAP[templateName.trim().toLowerCase()] ?? templateName;
+}
+
+const webglCanvas = document.getElementById('webgl-canvas') as HTMLCanvasElement;
+const overlayCanvas = document.getElementById('overlay-canvas') as HTMLCanvasElement;
+const hudRoot = document.getElementById('hud-root') as HTMLElement;
+const inspectorRoot = document.getElementById('inspector-root') as HTMLElement;
+const toastRoot = document.getElementById('toast-root') as HTMLElement;
+
+function showToast(text: string, level: 'info' | 'warn' = 'info'): void {
+  const el = document.createElement('div');
+  el.className = `toast${level === 'warn' ? ' warn' : ''}`;
+  el.textContent = text;
+  toastRoot.appendChild(el);
+  window.setTimeout(() => el.remove(), 3500);
+}
+
+type AppMode = 'live' | 'pack' | 'trace' | 'demo';
+
+async function bootstrap(): Promise<void> {
+  const params = new URLSearchParams(window.location.search);
+  const backendPref: GpuBackendPreference =
+    params.get('backend')?.toLowerCase() === 'webgpu' ? 'webgpu' : 'webgl2';
+
+  let appMode: AppMode = 'demo';
+  let bridgeReachable = false;
+  let currentWorld: WireWorld | null = null;
+  let currentFrame: WireFrame | null = null;
+  let availableMaps: string[] = [];
+  let timeline: TimelineController | null = null;
+  const demo = new OfflineDemoProvider();
+  const interpolator = new FrameInterpolator();
+  let demoTickAccum = 0;
+
+  const client = new EngineClient({
+    onFrame: (frame) => {
+      if (appMode !== 'live') return;
+      currentFrame = frame;
+      interpolator.pushFrame(frame);
+    },
+    onWorldChanged: () => {
+      if (appMode !== 'live') return;
+      void reloadLiveWorld();
+    },
+    onConnectionChange: (connected) => {
+      if (appMode === 'pack' || appMode === 'trace') return;
+      if (connected) {
+        appMode = 'live';
+        hud.setModeLabel('live');
+        showToast('Connected to live GeneralsRust bridge');
+      } else if (appMode === 'live') {
+        hud.setModeLabel('demo');
+        showToast('Bridge disconnected — reconnecting…', 'warn');
+      }
+    },
+    onMessage: (msg, level) => showToast(msg, level),
+  });
+
+  const renderer = await GeneralsRenderer.create(webglCanvas, overlayCanvas, client, backendPref);
+
+  const hasRealAssets = (): boolean => bridgeReachable || appMode === 'live' || appMode === 'pack';
+
+  function sendCommand(cmd: ClientCommand): void {
+    if (appMode === 'live') {
+      client.sendCommand(cmd);
+    } else if (appMode === 'demo') {
+      demo.applyCommand(cmd);
+      currentFrame = demo.nextFrame();
+      interpolator.pushFrame(currentFrame);
+    } else if (cmd.type === 'simControl' && timeline) {
+      if (cmd.paused !== undefined) timeline.playing = !cmd.paused;
+      if (cmd.speed !== undefined) timeline.speed = cmd.speed;
+      if (cmd.step !== undefined) timeline.step(cmd.step);
+      timelineBar.sync();
+    }
+  }
+
+  let pendingBuildTemplate: string | null = null;
+  let pendingBuilderIds: number[] = [];
+
+  const startPlacement = (templateName: string): void => {
+    const selected = currentFrame?.objects.filter((o) => o.selected && !o.destroyed) ?? [];
+    const localPlayer = currentFrame?.localPlayerId ?? 0;
+    let builders = selected
+      .filter((o) => /dozer|worker/i.test(o.templateName))
+      .map((o) => o.id);
+    if (builders.length === 0 && currentFrame) {
+      const auto = currentFrame.objects.find(
+        (o) => !o.destroyed && o.ownerPlayerId === localPlayer && /dozer|worker/i.test(o.templateName),
+      );
+      if (auto) {
+        builders = [auto.id];
+        sendCommand({ type: 'select', ids: builders, additive: false });
+      }
+    }
+    if (builders.length === 0) {
+      showToast('Select a Dozer or Worker to build', 'warn');
+      return;
+    }
+    pendingBuildTemplate = templateName;
+    pendingBuilderIds = builders;
+    const modelKey = resolveStructureModelKey(templateName);
+    renderer.setPlacementPreview(templateName, modelKey);
+    renderer.updatePlacementCursor(renderer.cameraCtrl.target.clone());
+    input.setPlacementArmed(true);
+    showToast(`Place ${templateName.replace(/^(America|China|GLA)/, '')} — LMB confirm · RMB/Esc cancel`);
+  };
+
+  const cancelPlacement = (): void => {
+    pendingBuildTemplate = null;
+    pendingBuilderIds = [];
+    renderer.setPlacementPreview(null, null);
+    input.setPlacementArmed(false);
+  };
+
+  const hud = new Hud(hudRoot, renderer.cameraCtrl, {
+    sendCommand,
+    onToggleInspector: () => inspector.toggle(),
+    onToggleLab: () => toggleMode(renderer.mode === 'lab' ? 'battle' : 'lab'),
+    onArmAttackMove: () => {
+      input.armAttackMove();
+      showToast('Attack-Move armed — left-click destination');
+    },
+    onResetCamera: () => {
+      const base = currentFrame?.hud.localTeamBasePosition ?? currentWorld?.initialCameraPosition ?? null;
+      if (base) renderer.cameraCtrl.focusAt(base[0], base[2]);
+    },
+    onStartPlacement: startPlacement,
+    getSelectedIds: () => currentFrame?.objects.filter((o) => o.selected).map((o) => o.id) ?? [],
+    sampleHeight: (x, z) => renderer.terrain.sampleHeight(x, z),
+  });
+  hud.setBackendLabel(renderer.backendLabel);
+
+  // Must be created AFTER `new Hud(...)` because Hud initializes `hudRoot.innerHTML`.
+  const timelineBar = new TimelineBar(hudRoot, () => {
+    void exitReplay();
+  });
+
+  async function applyTrace(trace: ParsedTrace): Promise<void> {
+    client.setActivePack(null);
+    appMode = 'trace';
+    timeline = new TimelineController({ kind: 'trace', label: trace.scenario, trace });
+    const world = buildTraceWorld(trace);
+    currentWorld = world;
+    interpolator.reset();
+    renderer.loadWorld(world, hasRealAssets());
+    hud.minimap.setBounds(renderer.terrain.worldBounds);
+    hud.setMapName(world.mapName);
+    hud.setMaps([], world.mapPath);
+    hud.setModeLabel('trace');
+    hud.setReplayActive(true);
+    timelineBar.attach(timeline);
+    const { frame } = timeline.sample();
+    currentFrame = frame;
+    interpolator.pushFrame(frame);
+    if (world.initialCameraPosition) {
+      renderer.cameraCtrl.focusAt(world.initialCameraPosition[0], world.initialCameraPosition[2]);
+    }
+    showToast(`Loaded trace: ${trace.scenario} (${trace.frames.length} frames)`);
+  }
+
+  async function applyPack(pack: LoadedScenePack): Promise<void> {
+    client.setActivePack(pack);
+    appMode = 'pack';
+    timeline = new TimelineController({
+      kind: 'pack',
+      label: `Pack: ${pack.manifest.mapName}`,
+      frames: pack.frames,
+    });
+    currentWorld = pack.world;
+    interpolator.reset();
+    renderer.loadWorld(pack.world, true);
+    hud.minimap.setBounds(renderer.terrain.worldBounds);
+    hud.setMapName(pack.manifest.mapName);
+    hud.setMaps([], pack.manifest.mapPath);
+    hud.setModeLabel('pack');
+    hud.setReplayActive(true);
+    timelineBar.attach(timeline);
+    const { frame } = timeline.sample();
+    currentFrame = frame;
+    interpolator.pushFrame(frame);
+    const focus = pack.world.initialCameraPosition ?? frame.hud.localTeamBasePosition;
+    if (focus) {
+      renderer.cameraCtrl.focusAt(focus[0], focus[2]);
+    }
+    showToast(
+      `Loaded offline pack: ${pack.manifest.mapName} (${pack.manifest.frameCount}f, ${pack.manifest.models.length} models)`,
+    );
+  }
+
+  async function loadTraceFile(file: File): Promise<void> {
+    try {
+      const json = JSON.parse(await file.text()) as unknown;
+      const parsed = parseFrameTrace(json);
+      await applyTrace(parsed);
+    } catch (err) {
+      showToast(`Invalid trace: ${String(err)}`, 'warn');
+    }
+  }
+
+  async function loadPackUrl(url: string): Promise<void> {
+    try {
+      const pack = await loadScenePackFromUrl(url);
+      await applyPack(pack);
+    } catch (err) {
+      showToast(`Failed loading pack: ${String(err)}`, 'warn');
+    }
+  }
+
+  async function loadPackFolder(files: FileList): Promise<void> {
+    try {
+      const pack = await loadScenePackFromFiles(files);
+      await applyPack(pack);
+    } catch (err) {
+      showToast(`Failed opening pack folder: ${String(err)}`, 'warn');
+    }
+  }
+
+  async function exitReplay(): Promise<void> {
+    timeline = null;
+    timelineBar.attach(null);
+    hud.setReplayActive(false);
+    client.setActivePack(null);
+    const reachable = await client.probe();
+    if (reachable) {
+      appMode = 'live';
+      hud.setModeLabel('live');
+      await reloadLiveWorld();
+      client.connectWs();
+    } else {
+      activateDemo();
+    }
+  }
+
+  const inspector = new PrototypeInspector(
+    inspectorRoot,
+    renderer,
+    client,
+    (mode) => toggleMode(mode),
+    {
+      onLoadTraceFile: (file) => void loadTraceFile(file),
+      onLoadSampleTrace: () => void applyTrace(createSampleFormationTrace()),
+      onLoadPackFolder: (files) => void loadPackFolder(files),
+      onLoadLocalPack: () => void loadPackUrl('/.local/packs/lone-eagle'),
+      onRunBenchmark: async () => {
+        const report = await renderer.perf.startBenchmark(180);
+        return JSON.stringify(report, null, 2);
+      },
+    },
+  );
+
+  function toggleMode(mode: 'battle' | 'lab'): void {
+    renderer.setMode(mode);
+    hud.setLabActive(mode === 'lab');
+    if (mode === 'lab') {
+      inspector.setOpen(true);
+      if (inspector.currentTab !== 'lab') {
+        inspector.selectTab('lab');
+      }
+    }
+  }
+
+  const input = new InputManager(webglCanvas, renderer.cameraCtrl, {
+    getObjects: () => currentFrame?.objects ?? [],
+    getSelectedIds: () => currentFrame?.objects.filter((o) => o.selected).map((o) => o.id) ?? [],
+    getLocalPlayerId: () => currentFrame?.localPlayerId ?? 0,
+    getBasePosition: () => currentFrame?.hud.localTeamBasePosition ?? currentWorld?.initialCameraPosition ?? null,
+    pickTerrain: (nx, ny) => renderer.terrain.pick(nx, ny, renderer.camera),
+    sendCommand,
+    onDragRectChange: (rect) => renderer.overlay.setDragRect(rect),
+    onOrderPing: (pos, kind) => renderer.overlay.addOrderPing(pos, kind),
+    onHoverChange: (id) => {
+      renderer.entities.setHoveredId(id);
+      renderer.overlay.setHoveredId(id);
+    },
+    onToggleInspector: () => inspector.toggle(),
+    onTogglePause: () => {
+      if (timeline) {
+        timeline.playing = !timeline.playing;
+        timelineBar.sync();
+      } else {
+        const paused = currentFrame?.simPaused ?? false;
+        sendCommand({ type: 'simControl', paused: !paused });
+      }
+    },
+    onPlacementMove: (pos) => renderer.updatePlacementCursor(pos),
+    onPlacementConfirm: (pos) => {
+      if (pendingBuildTemplate && pendingBuilderIds.length > 0) {
+        const dest: [number, number, number] = [pos.x, pos.y, pos.z];
+        sendCommand({
+          type: 'buildStructure',
+          builderIds: pendingBuilderIds,
+          templateName: pendingBuildTemplate,
+          location: dest,
+        });
+        renderer.overlay.addOrderPing(dest, 'move');
+        showToast(`Constructing ${pendingBuildTemplate.replace(/^(America|China|GLA)/, '')}`);
+      }
+      cancelPlacement();
+    },
+    onPlacementCancel: () => cancelPlacement(),
+  });
+
+  async function reloadLiveWorld(): Promise<void> {
+    try {
+      const world = await client.fetchWorld();
+      currentWorld = world;
+      interpolator.reset();
+      renderer.loadWorld(world, true);
+      hud.minimap.setBounds(renderer.terrain.worldBounds);
+      hud.setMapName(world.mapName || world.mapPath);
+      if (availableMaps.length === 0) {
+        availableMaps = await client.fetchMaps();
+      }
+      hud.setMaps(availableMaps, world.mapPath);
+      const frame = await client.fetchFrame();
+      currentFrame = frame;
+      interpolator.pushFrame(frame);
+      const focus = world.initialCameraPosition ?? frame.hud.localTeamBasePosition;
+      if (focus) {
+        renderer.cameraCtrl.focusAt(focus[0], focus[2]);
+      }
+    } catch (err) {
+      showToast(`Failed loading world: ${String(err)}`, 'warn');
+    }
+  }
+
+  function activateDemo(): void {
+    appMode = 'demo';
+    hud.setModeLabel('demo');
+    hud.setReplayActive(false);
+    currentWorld = demo.world;
+    renderer.loadWorld(demo.world, false);
+    hud.minimap.setBounds(renderer.terrain.worldBounds);
+    hud.setMapName(demo.world.mapName);
+    hud.setMaps([], demo.world.mapPath);
+    currentFrame = demo.nextFrame();
+    interpolator.pushFrame(currentFrame);
+  }
+
+  // Drag-and-drop `generals.frame_trace.v2` JSON directly onto the viewport.
+  window.addEventListener('dragover', (e) => e.preventDefault());
+  window.addEventListener('drop', (e) => {
+    e.preventDefault();
+    const file = e.dataTransfer?.files?.[0];
+    if (file && file.name.toLowerCase().endsWith('.json')) {
+      void loadTraceFile(file);
+    }
+  });
+
+  window.addEventListener('resize', () => {
+    renderer.resize(window.innerWidth, window.innerHeight);
+  });
+
+  let lastTime = performance.now();
+  let simTime = 0;
+  let perfRefresh = 0;
+
+  function animate(now: number): void {
+    const dt = Math.min(0.05, Math.max(0.001, (now - lastTime) / 1000));
+    lastTime = now;
+    simTime += dt;
+
+    let overrideAlpha: number | undefined;
+    if (timeline && renderer.mode === 'battle') {
+      timeline.advance(dt);
+      const sampled = timeline.sample();
+      currentFrame = sampled.frame;
+      if (appMode === 'pack') {
+        interpolator.pushFrame(sampled.frame);
+        overrideAlpha = sampled.alpha;
+      } else {
+        interpolator.reset();
+        overrideAlpha = 1;
+      }
+      timelineBar.sync();
+    } else if (appMode === 'demo' && renderer.mode === 'battle') {
+      demoTickAccum += dt;
+      if (demoTickAccum >= 1 / 30) {
+        demoTickAccum %= 1 / 30;
+        currentFrame = demo.nextFrame();
+        interpolator.pushFrame(currentFrame);
+      }
+    }
+
+    renderer.renderFrame(dt, simTime, currentFrame, interpolator, hasRealAssets(), overrideAlpha);
+    hud.update(currentFrame, renderer.stats, renderer.terrain.minimapCanvas, {
+      canvas: renderer.fow.shroudCanvas,
+      bounds: renderer.fow.shroudGridBounds,
+      enabled: renderer.fow.enabled,
+    });
+    perfRefresh += dt;
+    if (perfRefresh >= 0.25) {
+      perfRefresh = 0;
+      inspector.updatePerf();
+    }
+
+    window.requestAnimationFrame(animate);
+  }
+
+  // Expose quick debug hook for prototyping & automated browser inspection.
+  (window as unknown as Record<string, unknown>).__generalsThree = {
+    renderer,
+    client,
+    getMode: () => appMode,
+    getBackend: () => renderer.backendLabel,
+    getWorld: () => currentWorld,
+    getFrame: () => currentFrame,
+    isLive: () => appMode === 'live',
+    toggleInspector: () => inspector.toggle(),
+    openLab: () => toggleMode('lab'),
+    openBattle: () => toggleMode('battle'),
+    inspectModel: (name: string) => inspector.inspectModel(name),
+    loadTrace: (json: unknown) => applyTrace(parseFrameTrace(json)),
+    loadSampleTrace: () => applyTrace(createSampleFormationTrace()),
+    loadPackUrl: (url: string) => loadPackUrl(url),
+    exitReplay: () => exitReplay(),
+    runBenchmark: (frames = 180) => renderer.perf.startBenchmark(frames),
+    getPerfSummary: () => renderer.lastPerf,
+    startPlacement: (tpl: string) => startPlacement(tpl),
+    cancelPlacement: () => cancelPlacement(),
+  };
+
+  window.requestAnimationFrame(animate);
+
+  const packParam = params.get('pack');
+  const traceParam = params.get('trace');
+  const forceDemo = params.get('demo') === '1';
+
+  // Always probe the live Rust bridge once so trace/demo modes can also reuse real retail W3D assets.
+  bridgeReachable = await client.probe();
+
+  if (packParam) {
+    await loadPackUrl(packParam);
+  } else if (traceParam === 'sample') {
+    await applyTrace(createSampleFormationTrace());
+  } else if (!forceDemo) {
+    if (bridgeReachable) {
+      appMode = 'live';
+      hud.setModeLabel('live');
+      await reloadLiveWorld();
+      client.connectWs();
+      return;
+    }
+    // Automatically reuse the local exported retail Zero Hour pack when no Rust bridge is running.
+    try {
+      const head = await fetch('/.local/packs/lone-eagle/manifest.json', { cache: 'no-store' });
+      if (head.ok) {
+        await loadPackUrl('/.local/packs/lone-eagle');
+        return;
+      }
+    } catch {
+      // Fall through to procedural demo mode.
+    }
+    activateDemo();
+    showToast('Offline prototype mode — start `npm run bridge` or export a retail pack');
+  } else {
+    activateDemo();
+    if (bridgeReachable) {
+      renderer.loadWorld(demo.world, true);
+    }
+    showToast(`Offline demo mode (${renderer.backendLabel})`);
+  }
+}
+
+void bootstrap();

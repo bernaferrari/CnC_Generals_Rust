@@ -1,0 +1,240 @@
+// GPU-instanced static map trees, shrubs, rocks, and scenery props.
+// Batches hundreds of identical W3D props into one `THREE.InstancedMesh` per
+// visible mesh part so Lone Eagle alpine forests render in ~10-25 draw calls.
+
+import * as THREE from 'three';
+import type { TextureCache } from '../../assets/TextureCache.ts';
+import type { W3DModelCache } from '../../assets/W3DModelCache.ts';
+import {
+  decodeFloat32,
+  decodeUint32,
+  type WireW3DModel,
+  type WireWorldProp,
+} from '../../protocol/types.ts';
+
+function isTransientFxMesh(name: string, texName: string, isAdditive: boolean): boolean {
+  const leaf = (name.trim().split('.').pop() ?? name).trim().toLowerCase();
+  const texLower = texName.toLowerCase();
+  return (
+    /^(turretfx|muzzlefx|muzzleflash|flash|flame|tracer|blast|firefx|smoke)/i.test(leaf) ||
+    (isAdditive && /(mzl|muzzle|flash|flame)/i.test(texLower))
+  );
+}
+
+function deterministicHash(x: number, z: number, idx: number): number {
+  const s = Math.sin(x * 12.9898 + z * 78.233 + idx * 37.719) * 43758.5453;
+  return s - Math.floor(s);
+}
+
+export class PropAndTreeRenderer {
+  readonly group = new THREE.Group();
+  private disposables: { dispose: () => void }[] = [];
+  private buildToken = 0;
+  private _propCount = 0;
+  private _batchCount = 0;
+
+  constructor(
+    private readonly modelCache: W3DModelCache,
+    private readonly textures: TextureCache,
+  ) {
+    this.group.name = 'props-and-trees';
+  }
+
+  get propCount(): number {
+    return this._propCount;
+  }
+
+  get batchCount(): number {
+    return this._batchCount;
+  }
+
+  build(props: WireWorldProp[] | undefined, isLiveAssets: boolean): void {
+    this.clear();
+    if (!isLiveAssets || !props || props.length === 0) return;
+
+    const token = ++this.buildToken;
+    const grouped = new Map<string, WireWorldProp[]>();
+    for (const p of props) {
+      const key = p.modelKey.trim();
+      if (!key) continue;
+      const texKey = (p.textureOverride ?? '').trim().toLowerCase();
+      const groupKey = `${key.toLowerCase()}|${texKey}`;
+      let list = grouped.get(groupKey);
+      if (!list) {
+        list = [];
+        grouped.set(groupKey, list);
+      }
+      list.push(p);
+    }
+
+    this._propCount = props.length;
+
+    for (const list of grouped.values()) {
+      const modelKey = list[0].modelKey;
+      void this.buildModelGroup(token, modelKey, list);
+    }
+  }
+
+  private async buildModelGroup(
+    token: number,
+    modelKey: string,
+    instances: WireWorldProp[],
+  ): Promise<void> {
+    const data = await this.modelCache.loadModelData(modelKey);
+    if (token !== this.buildToken || !data || data.meshes.length === 0) return;
+    this.emitInstancedMeshes(token, data, instances);
+  }
+
+  private emitInstancedMeshes(
+    token: number,
+    data: WireW3DModel,
+    instances: WireWorldProp[],
+  ): void {
+    const pivots = data.hierarchy?.pivots ?? [];
+    const meshBoneMap = new Map<string, number>();
+    for (const sub of data.hlodSubObjects) {
+      if (!sub.isAggregate && !sub.isEmitter && !sub.isDazzle) {
+        meshBoneMap.set(sub.meshName.toLowerCase(), sub.boneIndex);
+        const leaf = sub.meshName.split('.').pop()?.toLowerCase();
+        if (leaf) meshBoneMap.set(leaf, sub.boneIndex);
+      }
+    }
+
+    const dummy = new THREE.Object3D();
+    const bindMat = new THREE.Matrix4();
+    const localMat = new THREE.Matrix4();
+    const instMat = new THREE.Matrix4();
+    const tint = new THREE.Color();
+
+    for (const m of data.meshes) {
+      const isAdditive = m.material.blendMode === 'additive';
+      const rawTexName = m.material.textureName?.trim() ?? '';
+      if (isTransientFxMesh(m.name, rawTexName, isAdditive)) continue;
+      if (m.vertexCount === 0 || m.indexCount === 0) continue;
+
+      const geo = new THREE.BufferGeometry();
+      geo.setAttribute('position', new THREE.BufferAttribute(decodeFloat32(m.positionsB64), 3));
+      geo.setAttribute('normal', new THREE.BufferAttribute(decodeFloat32(m.normalsB64), 3));
+      geo.setAttribute('uv', new THREE.BufferAttribute(decodeFloat32(m.uvsB64), 2));
+      if (m.hasExplicitVertexColors) {
+        geo.setAttribute('color', new THREE.BufferAttribute(decodeFloat32(m.colorsB64), 4));
+      }
+      geo.setIndex(new THREE.BufferAttribute(decodeUint32(m.indicesB64), 1));
+      geo.computeBoundingSphere();
+      geo.computeBoundingBox();
+
+      const hasTree = instances.some((p) => p.isTree);
+      const isAlpha = m.material.blendMode === 'alpha';
+      const useAlphaTest = m.material.alphaTest || (hasTree && isAlpha);
+      const mat = new THREE.MeshStandardMaterial({
+        name: `inst:${m.material.name || m.name}`,
+        color: new THREE.Color(
+          Math.max(0.25, m.material.diffuse[0]),
+          Math.max(0.25, m.material.diffuse[1]),
+          Math.max(0.25, m.material.diffuse[2]),
+        ),
+        roughness: hasTree ? 0.88 : 0.78,
+        metalness: hasTree ? 0.02 : 0.08,
+        side: m.isTwoSided || useAlphaTest || hasTree ? THREE.DoubleSide : THREE.FrontSide,
+        transparent: !useAlphaTest && (isAlpha || isAdditive || m.material.opacity < 0.99),
+        opacity: Math.max(0.1, Math.min(1, m.material.opacity)),
+        alphaTest: useAlphaTest ? Math.max(0.32, Math.min(0.45, m.material.alphaRef || 0.38)) : 0,
+        vertexColors: m.hasExplicitVertexColors,
+      });
+
+      if (isAdditive) {
+        mat.blending = THREE.AdditiveBlending;
+        mat.depthWrite = false;
+      }
+
+      const texOverride = instances[0]?.textureOverride?.trim() ?? '';
+      const isEnvFallback = !texOverride && rawTexName && /^(lakedusk|envmap|reflect)/i.test(rawTexName);
+      const fallbackTexName = isEnvFallback ? `${m.name.trim() || data.name}.tga` : rawTexName;
+      const resolvedTexName = texOverride || fallbackTexName;
+      if (resolvedTexName) {
+        void this.textures
+          .load(resolvedTexName, { repeat: true, srgb: true })
+          .then((tex) => {
+            if (!tex && texOverride && fallbackTexName && fallbackTexName.toLowerCase() !== texOverride.toLowerCase()) {
+              return this.textures.load(fallbackTexName, { repeat: true, srgb: true });
+            }
+            if (!tex && isEnvFallback && data.name && resolvedTexName.toLowerCase() !== `${data.name}.tga`.toLowerCase()) {
+              return this.textures.load(`${data.name}.tga`, { repeat: true, srgb: true });
+            }
+            return tex;
+          })
+          .then((tex) => {
+            if (token !== this.buildToken || !tex) return;
+            mat.map = tex;
+            mat.color.setRGB(1, 1, 1);
+            mat.needsUpdate = true;
+          });
+      }
+
+      const trimmedName = m.name.trim();
+      const leaf = (trimmedName.split('.').pop() ?? trimmedName).trim().toLowerCase();
+      const boneIdx = meshBoneMap.get(trimmedName.toLowerCase()) ?? meshBoneMap.get(leaf);
+      localMat.fromArray(m.localTransform);
+      bindMat.identity();
+      if (!m.isSkin && boneIdx !== undefined && boneIdx >= 0 && boneIdx < pivots.length) {
+        bindMat.fromArray(pivots[boneIdx].bindGlobalMatrix);
+        if (Math.abs(localMat.determinant()) > 1e-6) {
+          bindMat.multiply(localMat);
+        }
+      } else if (Math.abs(localMat.determinant()) > 1e-6) {
+        bindMat.copy(localMat);
+      }
+
+      const instMesh = new THREE.InstancedMesh(geo, mat, instances.length);
+      instMesh.name = `prop:${data.name}:${trimmedName}`;
+      instMesh.castShadow = !isAdditive;
+      instMesh.receiveShadow = true;
+
+      for (let i = 0; i < instances.length; i++) {
+        const p = instances[i];
+        dummy.position.set(p.position[0], p.position[1], p.position[2]);
+        // Slight height/scale jitter for trees avoids robotic clone rows.
+        const jitter = p.isTree ? 0.90 + deterministicHash(p.position[0], p.position[2], i) * 0.22 : 1.0;
+        const s = Math.max(0.05, p.scale * jitter);
+        dummy.rotation.set(0, p.orientation, 0);
+        dummy.scale.setScalar(s);
+        dummy.updateMatrix();
+
+        instMat.multiplyMatrices(dummy.matrix, bindMat);
+        instMesh.setMatrixAt(i, instMat);
+
+        if (p.isTree) {
+          const shade = 0.88 + deterministicHash(p.position[2], p.position[0], i + 17) * 0.2;
+          tint.setRGB(shade, shade * 1.02, shade * 0.96);
+        } else {
+          const shade = 0.93 + deterministicHash(p.position[2], p.position[0], i + 31) * 0.12;
+          tint.setRGB(shade, shade, shade);
+        }
+        instMesh.setColorAt(i, tint);
+      }
+
+      instMesh.instanceMatrix.needsUpdate = true;
+      if (instMesh.instanceColor) instMesh.instanceColor.needsUpdate = true;
+      instMesh.computeBoundingSphere();
+
+      this.group.add(instMesh);
+      this.disposables.push(geo, mat);
+      this._batchCount++;
+    }
+  }
+
+  clear(): void {
+    this.buildToken++;
+    while (this.group.children.length > 0) {
+      this.group.remove(this.group.children[0]);
+    }
+    for (const d of this.disposables) d.dispose();
+    this.disposables = [];
+    this._propCount = 0;
+    this._batchCount = 0;
+  }
+
+  dispose(): void {
+    this.clear();
+  }
+}

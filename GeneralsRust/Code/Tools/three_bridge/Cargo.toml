@@ -1,0 +1,37 @@
+[package]
+name = "generals-three-bridge"
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[[bin]]
+name = "generals-three-bridge"
+path = "src/main.rs"
+
+[dependencies]
+generals_main = { path = "../../Main", features = ["game_client"] }
+game_engine = { path = "../../GameEngine/Common" }
+game_client = { path = "../../GameEngine/GameClient", package = "game-client-rust" }
+generals-sim = { path = "../../GameEngine/Sim" }
+ww3d_renderer_3d = { package = "ww3d-renderer-3d", path = "../../Libraries/Source/WWVegas/WW3D2/crates/ww3d-renderer-3d" }
+ww3d_core = { package = "ww3d-core", path = "../../Libraries/Source/WWVegas/WW3D2/crates/ww3d-core" }
+
+anyhow.workspace = true
+base64.workspace = true
+bytemuck.workspace = true
+clap.workspace = true
+env_logger.workspace = true
+futures-util.workspace = true
+glam.workspace = true
+http-body-util.workspace = true
+hyper = { workspace = true, features = ["http1", "server"] }
+hyper-util = { workspace = true, features = ["tokio", "http1", "server"] }
+image.workspace = true
+log.workspace = true
+parking_lot.workspace = true
+png.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+tokio = { workspace = true, features = ["rt-multi-thread", "macros", "net", "sync", "time", "signal"] }
+tokio-tungstenite.workspace = true

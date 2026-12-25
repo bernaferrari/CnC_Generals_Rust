@@ -272,6 +272,28 @@ impl SharedSkirmishAssets {
         &self.map_path
     }
 
+    /// Root directory of the mounted retail install, if discovered.
+    pub fn install_root(&self) -> Option<&std::path::Path> {
+        self.definitions.install_root.as_deref()
+    }
+
+    /// Start a skirmish on an explicit map path (virtual archive or loose file).
+    pub fn start_map(&self, map_path: &str, seed: u32) -> Result<HeadlessSkirmish, String> {
+        let mut logic = self.definitions.boot_skirmish_world()?;
+        let mut config = self.definitions.skirmish_config(map_path);
+        config.random_seed = seed;
+        logic.with_own_services_mut(|logic| -> Result<(), String> {
+            apply_skirmish_config(logic, &config)?;
+            if !logic.load_map(map_path) {
+                return Err(format!("load_map failed for {map_path}"));
+            }
+            Ok(())
+        })?;
+        let mut game = HeadlessSkirmish { logic };
+        game.advance();
+        Ok(game)
+    }
+
     fn match_config(&self, seed: u32) -> SkirmishMatchConfig {
         let mut config = self.definitions.skirmish_config(&self.map_path.to_string_lossy());
         config.random_seed = seed;
@@ -588,6 +610,30 @@ impl HeadlessSkirmish {
     /// The instance's world, for read-only observation between frames.
     pub fn logic(&self) -> &GameLogic {
         &self.logic
+    }
+
+    /// Mutable access to the instance's world (for building presentation frames
+    /// or issuing host commands in tooling bridges).
+    pub fn logic_mut(&mut self) -> &mut GameLogic {
+        &mut self.logic
+    }
+
+    /// Build a frozen presentation frame on this instance's own services scope.
+    pub fn build_presentation_frame(
+        &mut self,
+        local_player_id: u32,
+    ) -> Result<crate::presentation_frame::PresentationFrame, String> {
+        self.logic.with_own_services_mut(|logic| {
+            crate::presentation_frame::PresentationFrame::try_build_from_logic(
+                logic,
+                local_player_id,
+            )
+        })
+    }
+
+    /// Authored default build placement angle (radians) for a structure template.
+    pub fn placement_orientation(&self, template_name: &str) -> f32 {
+        self.logic.placement_preview_facts(template_name).0
     }
 
     /// Advance one logic frame.

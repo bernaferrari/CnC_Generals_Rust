@@ -1,0 +1,318 @@
+// Frame pose interpolation ported from `GeneralsRust/Code/Main/src/presentation_frame/interpolation.rs`
+// plus HTTP/WebSocket bridge client with deduplicated asset loading.
+
+import type { LoadedScenePack } from './PackLoader.ts';
+import type {
+  ClientCommand,
+  ServerMessage,
+  WireFrame,
+  WireObject,
+  WireW3DModel,
+  WireWorld,
+} from './types.ts';
+
+export const DEFAULT_SIM_DT = 1 / 30;
+export const DEFAULT_TELEPORT_THRESHOLD_SQ = 120 * 120;
+
+export function wrapAnglePi(angle: number): number {
+  let a = (angle + Math.PI) % (Math.PI * 2);
+  if (a < 0) a += Math.PI * 2;
+  return a - Math.PI;
+}
+
+export function lerpAngleShortest(a: number, b: number, t: number): number {
+  const delta = wrapAnglePi(b - a);
+  return a + delta * t;
+}
+
+export function clampAlpha(alpha: number): number {
+  if (!Number.isFinite(alpha)) return 1;
+  return Math.max(0, Math.min(1, alpha));
+}
+
+export interface PoseSample {
+  position: [number, number, number];
+  orientation: number;
+  turretAngleDeg: number;
+  turretPitchDeg: number;
+}
+
+export interface InterpolatedPose {
+  x: number;
+  y: number;
+  z: number;
+  orientation: number;
+  turretAngleDeg: number;
+  turretPitchDeg: number;
+}
+
+export class FrameInterpolator {
+  private prev = new Map<number, PoseSample>();
+  private curr = new Map<number, PoseSample>();
+  private lastTickTimeMs = performance.now();
+  private tickIntervalMs = 1000 / 30;
+  private lastFrameNumber = -1;
+
+  reset(): void {
+    this.prev.clear();
+    this.curr.clear();
+    this.lastFrameNumber = -1;
+    this.lastTickTimeMs = performance.now();
+  }
+
+  pushFrame(frame: WireFrame, nowMs = performance.now()): void {
+    if (frame.frame === this.lastFrameNumber) {
+      return;
+    }
+    const elapsed = nowMs - this.lastTickTimeMs;
+    if (this.lastFrameNumber >= 0 && elapsed > 8 && elapsed < 250) {
+      // Smooth estimate of tick arrival cadence.
+      this.tickIntervalMs = this.tickIntervalMs * 0.7 + elapsed * 0.3;
+    }
+    this.lastTickTimeMs = nowMs;
+    this.lastFrameNumber = frame.frame;
+
+    this.prev = this.curr;
+    const next = new Map<number, PoseSample>();
+    for (const obj of frame.objects) {
+      next.set(obj.id, {
+        position: [obj.position[0], obj.position[1], obj.position[2]],
+        orientation: obj.orientation,
+        turretAngleDeg: obj.turretAngleDeg,
+        turretPitchDeg: obj.turretPitchDeg,
+      });
+    }
+    this.curr = next;
+  }
+
+  alpha(nowMs = performance.now()): number {
+    return clampAlpha((nowMs - this.lastTickTimeMs) / Math.max(16, this.tickIntervalMs));
+  }
+
+  sample(obj: WireObject, alpha: number): InterpolatedPose {
+    const p = this.prev.get(obj.id);
+    const c = this.curr.get(obj.id);
+    const targetX = obj.position[0];
+    const targetY = obj.position[1];
+    const targetZ = obj.position[2];
+
+    if (!p || !c) {
+      return {
+        x: targetX,
+        y: targetY,
+        z: targetZ,
+        orientation: obj.orientation,
+        turretAngleDeg: obj.turretAngleDeg,
+        turretPitchDeg: obj.turretPitchDeg,
+      };
+    }
+
+    const dx = c.position[0] - p.position[0];
+    const dy = c.position[1] - p.position[1];
+    const dz = c.position[2] - p.position[2];
+    if (dx * dx + dy * dy + dz * dz > DEFAULT_TELEPORT_THRESHOLD_SQ) {
+      return {
+        x: c.position[0],
+        y: c.position[1],
+        z: c.position[2],
+        orientation: c.orientation,
+        turretAngleDeg: c.turretAngleDeg,
+        turretPitchDeg: c.turretPitchDeg,
+      };
+    }
+
+    const t = clampAlpha(alpha);
+    return {
+      x: p.position[0] + dx * t,
+      y: p.position[1] + dy * t,
+      z: p.position[2] + dz * t,
+      orientation: lerpAngleShortest(p.orientation, c.orientation, t),
+      turretAngleDeg: p.turretAngleDeg + (c.turretAngleDeg - p.turretAngleDeg) * t,
+      turretPitchDeg: p.turretPitchDeg + (c.turretPitchDeg - p.turretPitchDeg) * t,
+    };
+  }
+}
+
+export interface EngineClientCallbacks {
+  onFrame: (frame: WireFrame) => void;
+  onWorldChanged: (revision: number, mapPath: string) => void;
+  onConnectionChange: (connected: boolean) => void;
+  onMessage?: (msg: string, level: 'info' | 'warn') => void;
+}
+
+export class EngineClient {
+  private ws: WebSocket | null = null;
+  private reconnectTimer: number | null = null;
+  private disposed = false;
+  private inflightModels = new Map<string, Promise<WireW3DModel | null>>();
+  private modelDataCache = new Map<string, WireW3DModel | null>();
+  private pack: LoadedScenePack | null = null;
+  private callbacks: EngineClientCallbacks;
+
+  constructor(callbacks: EngineClientCallbacks) {
+    this.callbacks = callbacks;
+  }
+
+  get activePack(): LoadedScenePack | null {
+    return this.pack;
+  }
+
+  setActivePack(pack: LoadedScenePack | null): void {
+    if (this.pack && this.pack !== pack) {
+      this.pack.dispose();
+    }
+    this.pack = pack;
+    this.modelDataCache.clear();
+    this.inflightModels.clear();
+  }
+
+  async probe(): Promise<boolean> {
+    try {
+      const controller = new AbortController();
+      const timeout = window.setTimeout(() => controller.abort(), 1600);
+      const resp = await fetch('/api/status', { signal: controller.signal });
+      window.clearTimeout(timeout);
+      return resp.ok;
+    } catch {
+      return false;
+    }
+  }
+
+  async fetchWorld(): Promise<WireWorld> {
+    const resp = await fetch('/api/world');
+    if (!resp.ok) throw new Error(`Failed to fetch world: HTTP ${resp.status}`);
+    return (await resp.json()) as WireWorld;
+  }
+
+  async fetchFrame(): Promise<WireFrame> {
+    const resp = await fetch('/api/frame');
+    if (!resp.ok) throw new Error(`Failed to fetch frame: HTTP ${resp.status}`);
+    return (await resp.json()) as WireFrame;
+  }
+
+  async fetchMaps(): Promise<string[]> {
+    const resp = await fetch('/api/maps');
+    if (!resp.ok) return [];
+    return (await resp.json()) as string[];
+  }
+
+  async fetchModelList(query = '', limit = 250): Promise<string[]> {
+    if (this.pack) {
+      return this.pack.listModels(query, limit);
+    }
+    const params = new URLSearchParams({ q: query, limit: String(limit) });
+    const resp = await fetch(`/api/models?${params.toString()}`);
+    if (!resp.ok) return [];
+    return (await resp.json()) as string[];
+  }
+
+  async fetchModel(name: string): Promise<WireW3DModel | null> {
+    if (this.pack) {
+      return this.pack.getModel(name);
+    }
+    const key = name.trim().toLowerCase();
+    if (!key) return null;
+    if (this.modelDataCache.has(key)) {
+      return this.modelDataCache.get(key) ?? null;
+    }
+    const existing = this.inflightModels.get(key);
+    if (existing) return existing;
+
+    const task = (async () => {
+      try {
+        const resp = await fetch(`/api/model/${encodeURIComponent(name.trim())}`, {
+          cache: 'no-store',
+        });
+        if (!resp.ok) {
+          this.modelDataCache.set(key, null);
+          return null;
+        }
+        const data = (await resp.json()) as WireW3DModel;
+        this.modelDataCache.set(key, data);
+        return data;
+      } catch {
+        this.modelDataCache.set(key, null);
+        return null;
+      } finally {
+        this.inflightModels.delete(key);
+      }
+    })();
+
+    this.inflightModels.set(key, task);
+    return task;
+  }
+
+  textureUrl(name: string): string {
+    if (this.pack) {
+      return this.pack.getTextureUrl(name);
+    }
+    return `/api/texture/${encodeURIComponent(name.trim())}`;
+  }
+
+  connectWs(): void {
+    if (this.disposed) return;
+    if (this.ws && (this.ws.readyState === WebSocket.OPEN || this.ws.readyState === WebSocket.CONNECTING)) {
+      return;
+    }
+    const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+    const url = `${proto}//${window.location.host}/ws`;
+    const ws = new WebSocket(url);
+    this.ws = ws;
+
+    ws.onopen = () => {
+      this.callbacks.onConnectionChange(true);
+    };
+
+    ws.onmessage = (ev) => {
+      if (typeof ev.data !== 'string') return;
+      try {
+        const msg = JSON.parse(ev.data) as ServerMessage;
+        if (msg.kind === 'frame') {
+          this.callbacks.onFrame(msg.data);
+        } else if (msg.kind === 'worldChanged') {
+          this.callbacks.onWorldChanged(msg.worldRevision, msg.mapPath);
+        } else if (msg.kind === 'error') {
+          this.callbacks.onMessage?.(msg.message, 'warn');
+        }
+      } catch {
+        // Ignore malformed packets
+      }
+    };
+
+    ws.onclose = () => {
+      this.ws = null;
+      this.callbacks.onConnectionChange(false);
+      if (!this.disposed) {
+        this.reconnectTimer = window.setTimeout(() => this.connectWs(), 2000);
+      }
+    };
+
+    ws.onerror = () => {
+      ws.close();
+    };
+  }
+
+  sendCommand(cmd: ClientCommand): void {
+    if (this.ws && this.ws.readyState === WebSocket.OPEN) {
+      this.ws.send(JSON.stringify(cmd));
+      return;
+    }
+    void fetch('/api/command', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(cmd),
+    }).catch(() => {});
+  }
+
+  dispose(): void {
+    this.disposed = true;
+    if (this.reconnectTimer !== null) {
+      window.clearTimeout(this.reconnectTimer);
+      this.reconnectTimer = null;
+    }
+    if (this.ws) {
+      this.ws.close();
+      this.ws = null;
+    }
+  }
+}
