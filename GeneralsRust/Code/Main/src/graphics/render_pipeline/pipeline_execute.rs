@@ -250,6 +250,14 @@ impl RenderPipeline {
             self.begin_item_collection();
         } else {
             self.interpolation.refresh_retained(&mut self.render_items);
+            #[cfg(feature = "game_client")]
+            {
+                let relief = crate::presentation_frame::relief_grounding::drawn_relief(
+                    self.native_terrain.is_some(), native_receiver.ground_conditions(),
+                );
+                self.refresh_ruins(relief);
+                self.refresh_soldiers(relief);
+            }
             // A retained camera draw can see a new flash or its extinction.
             // Always replace the transient tail, even if no lights remain.
             #[cfg(feature = "game_client")]

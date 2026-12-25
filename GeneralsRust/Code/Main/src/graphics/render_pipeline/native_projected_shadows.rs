@@ -134,7 +134,9 @@ impl RenderPipeline {
                 let anchor = anchors.get(&(shadow.object_id, shadow.module_index))?;
                 let pose = anchor.moved(interpolation.object_correction(id));
                 shadow.opacity = if interpolation.hidden(InterpKey::Object(id)) { 0. } else { pose.opacity };
-                Some((pose.world, shadow.size, pose.joints))
+                let joints = pose.joints.map(|fixed| shadow.module_index
+                    .and_then(|module| self.soldiers.contacts((id, module))).unwrap_or(fixed));
+                Some((pose.world, shadow.size, joints))
             });
             return;
         }

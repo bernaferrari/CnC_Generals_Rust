@@ -381,7 +381,7 @@ impl RenderInterpolation {
         }
         for item in items {
             // The remains solver has taken ownership of the final pose.
-            if item.relic { continue; }
+            if item.is_relic() || item.ruin.is_some() { continue; }
             let key = match item.owner {
                 RenderItemOwner::Object(id) => InterpKey::Object(id),
                 RenderItemOwner::PresentationProjectile(id) => InterpKey::Projectile(id),
@@ -703,7 +703,7 @@ mod tests {
         interp.held = Some((2, std::time::Instant::now()));
         assert_eq!(interp.shown_tick(2), 4.25);
         let mut relic = object_item(1, end);
-        relic.relic = true;
+        relic.pose_source = crate::graphics::render_item::PoseSource::Remains { body: 0, mesh: 0 };
         interp.apply_to_items(std::slice::from_mut(&mut relic));
         assert_eq!(relic.world_matrix, end);
     }

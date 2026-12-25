@@ -41,7 +41,8 @@ pub(super) enum Act {
 }
 
 /// Everything the solver reads, in world space with Z up.
-pub(super) struct Drive<'a> {
+#[derive(Clone, Copy)]
+pub(super) struct Motion {
     pub generation: u64,
     /// Simulation tick on screen (30 per second), with its fraction.
     pub tick: f64,
@@ -66,7 +67,29 @@ pub(super) struct Drive<'a> {
     pub panic: bool,
     pub loaded: bool,
     pub act: Act,
+}
+
+pub(super) struct Drive<'a> {
+    motion: Motion,
     pub ground: &'a dyn Fn(f32, f32) -> Option<f32>,
+}
+
+impl std::ops::Deref for Drive<'_> {
+    type Target = Motion;
+    fn deref(&self) -> &Motion { &self.motion }
+}
+
+#[cfg(test)]
+impl std::ops::DerefMut for Drive<'_> {
+    fn deref_mut(&mut self) -> &mut Motion { &mut self.motion }
+}
+
+#[derive(Clone, Copy)]
+struct RetainedSoldier {
+    key: (ObjectID, u32),
+    outfit: Outfit,
+    motion: Motion,
+    deck: Option<f32>,
 }
 
 #[derive(Clone, Copy, Default)]
@@ -122,6 +145,7 @@ struct Body {
 
 #[derive(Default)]
 pub(super) struct Soldiers {
+    retained: Vec<RetainedSoldier>,
     bodies: FxHashMap<(ObjectID, u32), Body>,
     /// Ash men the wind just took: feet, direction, height.
     pub(super) scattered: Vec<(Vec3, Vec2, f32)>,
@@ -168,6 +192,7 @@ impl Soldiers {
     /// Forget men that left the screen. The fallen are remembered for a while,
     /// or they would collapse again whenever the camera came back.
     pub(super) fn begin_draw(&mut self) {
+        self.retained.clear();
         self.bodies.retain(|_, body| {
             body.unseen += 1;
             body.unseen <= if body.fall.is_some() { 4000 } else { 1 }
@@ -181,7 +206,7 @@ impl Soldiers {
             return None;
         }
         let id = key.0 .0;
-        let drive = &Drive { scale: drive.scale * outfit.figure.tall, ..*drive };
+        let drive = &Drive { motion: Motion { scale: drive.scale * outfit.figure.tall, ..drive.motion }, ground: drive.ground };
         let fresh = |b: &Body| b.generation != drive.generation || b.root.distance_squared(drive.root) > 3600.;
         let stranger = self.bodies.get(&key).is_none_or(fresh);
         if stranger {

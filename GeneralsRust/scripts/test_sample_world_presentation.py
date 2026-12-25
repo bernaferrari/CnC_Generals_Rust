@@ -178,6 +178,19 @@ class PresentationClockTest(unittest.TestCase):
             check_presentation(rows + [rows[0]], 8)
         check_presentation(rows + [rows[0].replace("epoch=3", "epoch=4")], 8)
 
+    def test_monotone_clock_can_hide_a_reversing_camera(self):
+        from sample_world_presentation import check_presentation
+        rows = [
+            f"[TRACE presentation_clock] scene draw={i} epoch=3 tick=8 worker=true "
+            f"scheduled=0 blend={phase} eye={x},0,0"
+            for i, (phase, x) in enumerate([(0., 0.), (0.25, 1.), (0.5, 0.8), (0.5, 0.8)])
+        ]
+        report = check_presentation(rows, 8)
+        self.assertEqual(report["camera_reversals"], 1)
+        self.assertEqual(report["frozen_poses"], 1)
+        rows[2] = rows[2].replace("epoch=3", "epoch=4")
+        self.assertEqual(check_presentation(rows, 8)["camera_reversals"], 0)
+
     def test_visible_owner_and_terrain_holes_in_stationary_views(self):
         from sample_world_presentation import check_presentation
 

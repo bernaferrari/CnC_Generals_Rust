@@ -159,15 +159,19 @@ fn cloud(
             heat: heat * 0.92,
             tint: tint(0.85),
             ..GasBody::ball(head, tube, tube * 0.84)
-        }, 15.));
+        }, 15. * smooth(3., 6., ring)));
     }
     // Hot gas doming up through the middle of the ring.
     let dome = (25. * open + 14. * grow(t, 2.4)) * size;
-    gas.bodies.push(depth(GasBody {
-        heat,
-        tint: tint(1.),
-        ..GasBody::ball(head + Vec3::Z * (13. * grow(t, 1.5)), dome, dome * 0.94)
-    }, 13.));
+    // At the instant of detonation only the flash has volume. A zero
+    // radius here used to produce infinite optical density.
+    if dome > 0. {
+        gas.bodies.push(depth(GasBody {
+            heat,
+            tint: tint(1.),
+            ..GasBody::ball(head + Vec3::Z * (13. * grow(t, 1.5)), dome, dome * 0.94)
+        }, 13. * smooth(0., 3., dome)));
+    }
     // The stem stays rooted where it was born and bends toward the cap.
     let up = smooth(0.15, 1.3, t);
     let length = head.z - foot.z;
@@ -242,9 +246,18 @@ fn skirt(
     let (radius, coverage) = pressure(strike.column.ticks);
     let strength = coverage * smooth(0.06, 0.4, strike.age);
     if strength <= 0.02 || radius < 12. { return; }
-    let count = (radius * 0.24).clamp(18., 44.) as usize;
-    for i in 0..count {
-        let a = i as f32 * std::f32::consts::TAU / count as f32;
+    // Each sector keeps its azimuth for the entire blast. Widen the
+    // footprint continuously, fading in the intermediate rays as gaps
+    // open. Changing the angular divisor made the whole ring jump from
+    // one street or river bank to the next as it grew.
+    const SECTORS: usize = 22;
+    let split = smooth(80., 180., radius);
+    let spacing = std::f32::consts::TAU * radius / (SECTORS as f32 * (1. + split));
+    let width = (spacing * 0.72).clamp(9., 30.);
+    for i in 0..2 * SECTORS {
+        let weight = if i % 2 == 0 { 1. } else { split };
+        if weight == 0. { continue; }
+        let a = i as f32 * std::f32::consts::PI / SECTORS as f32;
         let gust = (5. * a).sin() + 0.6 * (13. * a).cos();
         let mut at = strike.center + (Vec2::from_angle(a) * radius * (1. + 0.02 * gust)).extend(0.);
         let (ground, material) = pickup(at);
@@ -266,15 +279,57 @@ fn skirt(
         }
         let soil = super::ground_blast::Ground::of(material);
         let (tint, amount) = (soil.tint * 0.80 + Vec3::splat(0.13), 0.45 + 0.60 * soil.ring);
-        let spacing = std::f32::consts::TAU * radius / count as f32;
         let height = 9. + 3. * gust + 24. * lift.min(1.6);
-        let width = (spacing * 0.72).clamp(9., 30.);
         gas.bodies.push(GasBody {
-            density: 4.2 * strength * amount * reach * (1. - swept) / (width + height),
+            density: 4.2 * weight * strength * amount * reach * (1. - swept) / (width + height),
             tint: tint.to_array(),
             torn: 0.45,
             carry: 0.15,
             ..GasBody::ball(at + Vec3::Z * height * 0.55, width, height)
         });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::effects::particle_renderer::GasLight;
+
+    fn empty() -> GasFrame {
+        GasFrame {
+            light: GasLight { to_sun: Vec3::Z, night: false, time: 0. },
+            bodies: Vec::new(),
+        }
+    }
+
+    #[test]
+    fn initial_flash_has_finite_density_and_nonzero_volume() {
+        let mut gas = empty();
+        let burst = NuclearBurst { center: Vec3::ZERO, id: 7, elapsed_ticks: 0, lifetime_ticks: 105 };
+        add(&mut gas, &[burst], &[], 0, None, 0., Vec2::ZERO,
+            &|_| (0., PickupSurface::Water), &|_, _| 1.);
+        assert!(!gas.bodies.is_empty());
+        assert!(gas.bodies.iter().all(|b| b.density.is_finite() && b.radius > 0. && b.height > 0.));
+    }
+
+    #[test]
+    fn expanding_front_keeps_its_bearings_at_120_hz() {
+        let mut last = Vec::<Vec2>::new();
+        for n in 15..180 {
+            let ticks = n as f32 * 0.25;
+            let strike = Strike {
+                center: Vec3::ZERO,
+                age: ticks / NEUTRON_LOGIC_FPS,
+                column: ThermalColumn { source: Vec3::ZERO, height: 20., radius: 20., mass: 1., ticks },
+            };
+            let mut gas = empty();
+            skirt(&mut gas, &strike, &[], &|_| (0., PickupSurface::Water), &|_, _| 1.);
+            let now: Vec<_> = gas.bodies.iter().map(|b| Vec3::from(b.center).truncate()).collect();
+            assert!(!now.is_empty() && now.len() <= 44);
+            for p in last {
+                assert!(now.iter().any(|q| p.normalize().dot(q.normalize()) > 0.99999 && q.length() > p.length()));
+            }
+            last = now;
+        }
     }
 }

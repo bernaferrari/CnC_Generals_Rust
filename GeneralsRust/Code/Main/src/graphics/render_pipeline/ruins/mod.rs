@@ -131,6 +131,9 @@ pub(super) struct Standing {
 }
 
 struct Body {
+    // Last fixed-step pose for fractional display samples. Never integrate
+    // from the interpolated result.
+    previous: (Vec3, Quat),
     at: Vec3,
     turn: Quat,
     v: Vec3,
@@ -241,7 +244,7 @@ impl Ruin {
             let jitter = Vec3::new(r(3) - 0.5, -0.35 * r(4), r(5) - 0.5) * 5.;
             let v = (out + slump + jitter) * (0.55 + 0.7 * r(6)) * if *floor { 0.12 } else { 1. };
             Body {
-                at: place, turn, v,
+                previous: (place, turn), at: place, turn, v,
                 spin: (Vec3::Y.cross(v) * 0.05 + Vec3::new(r(7) - 0.5, r(8) - 0.5, r(9) - 0.5) * 2.4) * light.min(1.3) * if *floor { 0.1 } else { 1. },
                 half: *half * size, rest: *at,
                 lets_go: if !floor && !crumb && !room && near < 0.4 && stump(place, *half * size) { f32::INFINITY }
@@ -569,6 +572,15 @@ impl Ruin {
         }
     }
 
+    fn receive_waves(&mut self, waves: &[Wave]) {
+        if self.upright { return; }
+        for wave in waves {
+            if wave.arrives(self.world.w_axis.truncate(), 110., &mut self.swept) {
+                self.sweep(wave);
+            }
+        }
+    }
+
     /// Nothing that lies loose stays put under a nuclear shockwave.
     fn sweep(&mut self, w: &Wave) {
         self.kick(|i, at, half| {
@@ -576,7 +588,12 @@ impl Ruin {
             let near = (1. - away.length() / WAVE_REACH).max(0.);
             let light = (5. / half.max_element().max(1.)).powf(0.45).clamp(0.5, 1.5);
             let r = |lane| noise(i ^ w.id, lane);
-            (near > 0.03).then(|| (away.with_y(0.).normalize_or(Vec3::X) + Vec3::Y * (0.35 + 0.5 * r(41))) * (235. * near.powf(1.5) * light * (0.55 + 0.7 * r(42))))
+            // Heavy slabs keep more of their momentum along the ground.
+            // Small chips can tumble high above the roof line.
+            let lift = (0.30 + 0.43 * r(41)) * light.min(1.15);
+            let outward = away.with_y(0.).normalize_or_zero();
+            let speed = 235. * near.powf(1.5) * light * (0.55 + 0.7 * r(42));
+            (near > 0.03).then(|| (outward + Vec3::Y * lift) * speed)
         });
     }
 
@@ -591,7 +608,11 @@ impl Ruin {
             b.lets_go = 0.;
             // Four blasts at once still do not make a slab fly like a pebble.
             b.v = (b.v + v).clamp_length_max(130. * (4. / b.half.max_element().max(1.)).clamp(0.62, 1.));
-            b.spin = (b.spin + Vec3::Y.cross(v) * 0.09).clamp_length_max(14.);
+            // Angular impulse follows the actual change of momentum.
+            // The same push turns fragments faster than a whole wall.
+            let size = b.half.max_element().max(1.);
+            let lever = (0.30 / size).min(0.09);
+            b.spin = (b.spin + Vec3::Y.cross(v) * lever).clamp_length_max((32. / size).clamp(3., 14.));
             b.still = 0.;
             if let Some((cell, high)) = b.lies.take() { self.heap[cell] -= high; }
             (self.awake, self.surface) = (true, None);
@@ -626,7 +647,9 @@ impl Ruin {
         let cell_area = (2. * self.reach / GRID as f32).powi(2);
         let mut awake = false;
         for i in 1..self.bodies.len() {
-            let (at, half) = (self.bodies[i].at, self.bodies[i].half);
+            let b = &mut self.bodies[i];
+            b.previous = (b.at, b.turn);
+            let (at, half) = (b.at, b.half);
             if self.bodies[i].lies.is_some() || self.bodies[i].stands() { continue; }
             if let Some((from, turn, t)) = self.bodies[i].mend {
                 let home = self.world.transform_point3(self.bodies[i].rest);
@@ -692,6 +715,12 @@ impl Ruin {
         self.awake = awake;
     }
 
+    fn bind(&self, item: &mut RenderItem) {
+        let palette = if item.mesh_index == usize::MAX { &self.inside } else { &self.palette };
+        item.admitted_skin = Some(AdmittedSkin::Pose(palette.clone()));
+        item.construction_front = Some((self.heat(), 2));
+    }
+
     fn skin(&mut self) {
         let back = self.world.inverse();
         let size = Vec3::splat(self.scale);
@@ -699,9 +728,13 @@ impl Ruin {
         let mut palette = Vec::with_capacity(self.bodies.len() + 1);
         palette.push(back * Mat4::from_translation(sunk) * self.world);
         let age = self.age();
+        let fraction = (self.owed / STEP).clamp(0., 1.);
         palette.extend(self.bodies[1..].iter().map(|b| {
             if b.crumb && age < b.lets_go { return back * Mat4::from_translation(b.at) * Mat4::from_scale(Vec3::splat(1e-6)); }
-            back * Mat4::from_scale_rotation_translation(size, b.turn, b.at + sunk) * Mat4::from_translation(-b.rest)
+            let (at, turn) = if self.awake && b.lies.is_none() && !b.stands() {
+                (b.previous.0.lerp(b.at, fraction), b.previous.1.slerp(b.turn, fraction))
+            } else { (b.at, b.turn) };
+            back * Mat4::from_scale_rotation_translation(size, turn, at + sunk) * Mat4::from_translation(-b.rest)
         }));
         // Gravel swells up under the slabs once most of them are down.
         let up = if self.upright { 0. } else if self.awake { ((age - 0.5) / 3.).clamp(0., 1.) } else { 1. };
@@ -731,6 +764,10 @@ pub(super) struct Ruins {
     heard: u32,
     shapes: FxHashMap<String, Option<Arc<Shape>>>,
     heaps: Vec<Ruin>,
+    blocks: Vec<Block>,
+    movers: Vec<Mover>,
+    rotors: Vec<Rotor>,
+    sites: Vec<(Vec3, f32)>,
     /// Who is on top of a heap right now, and how high it carries them.
     climbers: FxHashMap<ObjectId, Climb>,
 }
@@ -880,14 +917,7 @@ impl Ruins {
                 r.repair(left);
                 if left > 0.97 && !r.awake && r.lost() <= 0. { return false; }
             }
-            let foot = r.world.w_axis.truncate();
-            if !r.upright {
-                for wave in waves {
-                    if wave.arrives(foot, 110., &mut r.swept) {
-                        r.sweep(wave);
-                    }
-                }
-            }
+            r.receive_waves(waves);
             r.stir(&blows, rotors);
             for (climb, push) in loads { r.press(climb, *push); }
             let before = r.shown;
@@ -911,8 +941,7 @@ impl Ruins {
             for item in &r.items {
                 let mut item = item.clone();
                 item.fow_visibility = if state == PresentationFowGrid::CELL_VISIBLE { ObjectVisibility::VISIBLE } else { ObjectVisibility::FOGGED };
-                item.admitted_skin = Some(AdmittedSkin::Pose(if item.mesh_index == usize::MAX { r.inside.clone() } else { r.palette.clone() }));
-                item.construction_front = Some((r.heat(), 2));
+                r.bind(&mut item);
                 show(item);
             }
         }
@@ -950,6 +979,60 @@ impl super::RenderPipeline {
     }
 
     #[allow(clippy::too_many_arguments)]
+    // Full and retained draws use the same pressure front as the cloud.
+    fn displayed_waves(&self, frame: &crate::presentation_frame::PresentationFrame) -> Vec<Wave> {
+        #[cfg(feature = "game_client")]
+        {
+            let base = frame.frame.0;
+            let (tick, effects) = self.retained_step(base).map_or((base, None),
+                |(tick, _)| (tick, self.retained_effects(base, tick)));
+            let lag = (f64::from(tick) - self.interpolation.shown_tick(base)) as f32;
+            let bursts = effects.as_deref().map_or(&frame.nuclear_bursts, |s| &s.bursts);
+            bursts.iter().map(|b| Wave {
+                at: b.center.xzy(), id: b.id,
+                front: generals_sim::special_power_strikes::neutron_front((b.elapsed_ticks as f32 - lag).max(0.)).0,
+            }).collect()
+        }
+        #[cfg(not(feature = "game_client"))]
+        { let _ = frame; Vec::new() }
+    }
+
+    // Keep the collected meshes, materials and visibility. Advance only
+    // loose pieces, even while the worker is building the next full scene.
+    #[cfg(feature = "game_client")]
+    pub(super) fn refresh_ruins(&mut self, relief: Option<&generals_sim::environment::relief::GroundRelief>) {
+        let Some(frame) = self.presentation_frame.as_deref() else { return };
+        if self.ruins.idle() && self.remains.idle() { return; }
+        let tick = self.interpolation.shown_tick(frame.frame.0);
+        let waves = self.displayed_waves(frame);
+        let terrain = self.native_terrain.as_ref();
+        let ground = |x, z| terrain.and_then(|t| t.rendered_ground_height(x, z, relief))
+            .or_else(|| frame.world_env.sample_gameplay_terrain_height(x, z));
+        if !self.remains.idle() {
+            let forces = remains::Forces {
+                waves: &waves, blows: &[], movers: &self.ruins.movers, blocks: &self.ruins.blocks,
+                rotors: &self.ruins.rotors, sites: &self.ruins.sites,
+            };
+            let top = |x, z| ground(x, z).map(|h| h + self.ruins.thick(x, z));
+            self.remains.advance(tick, tick.ceil() as u32, &forces, &top);
+            self.remains.refresh(tick, &mut self.render_items);
+        }
+        let mut changed = false;
+        for r in &mut self.ruins.heaps {
+            if tick <= r.shown { continue; }
+            r.receive_waves(&waves);
+            changed |= r.awake || r.pressed;
+            r.advance(tick, &ground, &self.ruins.blocks);
+        }
+        if !changed { return; }
+        for item in &mut self.render_items {
+            if item.ruin.is_none() { continue; }
+            if let Some(r) = self.ruins.heaps.iter().find(|r| r.id == item.object_id) {
+                r.bind(item);
+            }
+        }
+    }
+
     pub(super) fn collect_ruins(
         &mut self, graphics: &crate::graphics::graphics_system::GraphicsSystem,
         frame: Option<&crate::presentation_frame::PresentationFrame>,
@@ -1050,10 +1133,8 @@ impl super::RenderPipeline {
         let tick = self.interpolation.shown_tick(now);
         let fog = (!bypass).then_some(&frame.fow_grid);
         let in_view = |at: Vec3, wide: f32| !frustum.iter().any(|p| p.normal.dot(at) + p.distance < -wide);
+        let waves = self.displayed_waves(frame);
         let items = &mut self.render_items;
-        let waves: Vec<Wave> = frame.nuclear_bursts.iter().map(|b| Wave {
-            at: b.center.xzy(), id: b.id, front: generals_sim::special_power_strikes::neutron_front(b.elapsed_ticks as f32).0,
-        }).collect();
         let forces = remains::Forces { waves: &waves, blows: &self.ruins.blows, movers: &movers, blocks: &blocks, rotors: &rotors, sites: &sites };
         // Bodies and hulls thrown onto a heap stay on top of it.
         let lying = &self.ruins;
@@ -1074,6 +1155,10 @@ impl super::RenderPipeline {
         // One that is coming apart is watched through its pieces instead.
         let heaps = &self.ruins.heaps;
         self.ruins.standing.retain(|id, s| now <= s.seen + 90 || heaps.iter().any(|r| r.upright && r.id == *id));
+        self.ruins.blocks = blocks;
+        self.ruins.movers = movers;
+        self.ruins.rotors = rotors;
+        self.ruins.sites = sites;
     }
 }
 
@@ -1098,6 +1183,29 @@ mod tests {
             r.advance(tick, &|_, _| Some(0.), &[]);
         }
         tick
+    }
+
+    #[test]
+    fn airborne_wall_samples_each_display_frame_without_double_stepping() {
+        let mut r = Ruin::new(ObjectId(7), Vec::new(), &tower(), Mat4::IDENTITY, 100, &[]);
+        let slab = r.bodies.len() - 1;
+        r.bodies[slab].lets_go = 0.;
+        r.bodies[slab].v = Vec3::X * 60.;
+        r.bodies[slab].spin = Vec3::Y * 3.;
+        let center = r.bodies[slab].rest;
+        let mut last = center;
+        for n in 2..=30 {
+            let tick = 100. + n as f64 / 4.;
+            r.advance(tick, &|_, _| Some(0.), &[]);
+            let at = r.palette[slab].transform_point3(center);
+            if n > 2 {
+                assert!((0.44..0.51).contains(&(at.x - last.x)), "draw {n}: {last} -> {at}");
+            }
+            let palette = r.palette.clone();
+            r.advance(tick, &|_, _| Some(0.), &[]);
+            assert!(Arc::ptr_eq(&palette, &r.palette));
+            last = at;
+        }
     }
 
     #[test]

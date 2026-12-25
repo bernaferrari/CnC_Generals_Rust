@@ -530,6 +530,15 @@ pub enum RenderItemBonePaletteSource {
     },
 }
 
+/// Stable for the lifetime of one collected scene, including after sorting.
+#[derive(Debug, Clone, Copy, Default)]
+pub(super) enum PoseSource {
+    #[default]
+    Model,
+    Soldier(u32),
+    Remains { body: u32, mesh: u32 },
+}
+
 /// Render item abstraction - equivalent to C++ SAGE RenderItem
 #[derive(Debug, Clone)]
 pub struct RenderItem {
@@ -619,8 +628,7 @@ pub struct RenderItem {
     /// Frozen Drawable StealthLook opacity, kept separate from FOW alpha.
     /// Values below one force the renderer onto its alpha-blended path.
     pub presentation_opacity: f32,
-    /// Left behind by the dead. It casts its own shadow.
-    pub(super) relic: bool,
+    pub(super) pose_source: PoseSource,
     /// The broken building this item is a part of.
     pub(super) ruin: Option<Arc<super::render_pipeline::ruins::shatter::Shape>>,
     /// Render-space elevation shared by every piece of a building.
@@ -695,6 +703,10 @@ pub struct RenderItem {
 pub(crate) struct DrawableSceneLightTint(pub(crate) [f32; 3]);
 
 impl RenderItem {
+    pub(super) fn is_relic(&self) -> bool {
+        matches!(self.pose_source, PoseSource::Remains { .. })
+    }
+
     /// Create new render item - equivalent to C++ RenderItem constructor
     pub fn new(
         object_id: ObjectId,
@@ -741,7 +753,7 @@ impl RenderItem {
             presentation_opacity: 1.0,
             construction_front: None,
             ruin: None,
-            relic: false,
+            pose_source: PoseSource::Model,
             frozen_direct_scene_shroud: None,
             frozen_objectless_drawable_shroud: None,
             terrain_prop_projected_shroud: false,

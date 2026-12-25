@@ -9,7 +9,7 @@ use super::contact::{over, Block};
 use super::{Blow, Mover, Rotor, Wave, WAVE_REACH};
 use crate::fow_rendering::{ObjectVisibility, PresentationFowGrid};
 use crate::game_logic::ObjectId;
-use crate::graphics::render_item::RenderItem;
+use crate::graphics::render_item::{PoseSource, RenderItem};
 use crate::presentation_frame::{PresentationObjectType, UnitRenderInput};
 use game_engine::common::fast_hash::FxHashMap;
 use generals_sim::body::{blast_speed, loose::{Ground, Loose}};
@@ -155,7 +155,7 @@ impl Remains {
         };
         let taken = Pose { at: middle.unwrap_or(items[0].world_position), turn };
         for item in &mut items {
-            (item.relic, item.sea_mirror_only) = (true, false);
+            item.sea_mirror_only = false;
             (item.interpolation_source, item.rigid_motion) = (None, None);
             item.selection_flash_intensity = 0.;
         }
@@ -212,6 +212,24 @@ impl Remains {
         }
     }
 
+    pub(super) fn advance(&mut self, tick: f64, now: u32, f: &Forces<'_>, ground: &dyn Fn(f32, f32) -> Option<f32>) {
+        if self.tick == 0 || self.tick + 90 < now || self.tick > now + 2 { self.tick = now; }
+        while f64::from(self.tick) < tick {
+            self.tick += 1;
+            self.step(f, ground);
+        }
+    }
+
+    // Full collection alone adds or retires bodies. Intervening draws can
+    // sample the same immutable source meshes directly by index.
+    pub(super) fn refresh(&self, tick: f64, items: &mut [RenderItem]) {
+        let share = (tick - f64::from(self.tick) + 1.).clamp(0., 1.) as f32;
+        for item in items {
+            let PoseSource::Remains { body, mesh } = item.pose_source else { continue };
+            self.relics[body as usize].pose(mesh as usize, share, item);
+        }
+    }
+
     pub(super) fn draw(
         &mut self, tick: f64, now: u32, f: &Forces<'_>, alive: impl Fn(ObjectId) -> bool, fog: Option<&PresentationFowGrid>,
         ground: &dyn Fn(f32, f32) -> Option<f32>, scattered: &mut Vec<(Vec3, Vec2, f32)>, in_view: impl Fn(Vec3) -> bool, mut show: impl FnMut(RenderItem),
@@ -219,14 +237,11 @@ impl Remains {
         self.gone.retain(|id| alive(*id));
         self.watched.retain(|_, w| now <= w.seen + 30);
         for r in &mut self.relics { if r.bound.is_some() && !alive(r.id) { r.bound = None; } }
-        if self.tick == 0 || self.tick + 90 < now || self.tick > now + 2 { self.tick = now; }
-        while f64::from(self.tick) < tick {
-            self.tick += 1;
-            self.step(f, ground);
-        }
+        self.advance(tick, now, f, ground);
         self.crowd();
         let gone = &mut self.gone;
         let share = (tick - f64::from(self.tick) + 1.).clamp(0., 1.) as f32;
+        let mut kept = 0;
         self.relics.retain_mut(|r| {
             let at = r.was.at.lerp(r.now.at, share);
             if r.ash.is_some_and(|a| a > 0.85) {
@@ -238,18 +253,14 @@ impl Remains {
             let state = fog.map_or(PresentationFowGrid::CELL_VISIBLE, |g| g.state_at_world_xy(at.x, at.z));
             r.shown = state != PresentationFowGrid::CELL_HIDDEN && in_view(at);
             if r.sunk > 5. { return false; }
+            let body = kept;
+            kept += 1;
             if !r.shown { return true; }
-            let turn = r.was.turn.slerp(r.now.turn, share);
-            let still = r.body.asleep() && r.sunk == 0. && r.now.at == r.taken.at;
-            let moved = Mat4::from_translation(at - Vec3::Y * r.sunk) * Mat4::from_quat(turn * r.taken.turn.inverse()) * Mat4::from_translation(-r.taken.at);
-            for item in &r.items {
-                let mut item = item.clone();
-                if !still {
-                    item.world_matrix = moved * item.world_matrix;
-                    item.world_position = item.world_matrix.w_axis.truncate();
-                }
+            for (mesh, source) in r.items.iter().enumerate() {
+                let mut item = source.clone();
+                item.pose_source = PoseSource::Remains { body, mesh: mesh as u32 };
+                r.pose(mesh, share, &mut item);
                 item.fow_visibility = if state == PresentationFowGrid::CELL_VISIBLE { ObjectVisibility::VISIBLE } else { ObjectVisibility::FOGGED };
-                if let Some(ash) = r.ash { item.construction_front = Some((ash, 3)); }
                 show(item);
             }
             true
@@ -273,6 +284,21 @@ impl Remains {
 }
 
 impl Relic {
+    fn pose(&self, mesh: usize, share: f32, item: &mut RenderItem) {
+        let at = self.was.at.lerp(self.now.at, share);
+        let turn = self.was.turn.slerp(self.now.turn, share);
+        let source = self.items[mesh].world_matrix;
+        let world = if self.sunk == 0. && at == self.taken.at && turn == self.taken.turn {
+            source
+        } else {
+            Mat4::from_translation(at - Vec3::Y * self.sunk)
+                * Mat4::from_quat(turn * self.taken.turn.inverse())
+                * Mat4::from_translation(-self.taken.at) * source
+        };
+        if world != item.world_matrix { item.set_world_matrix(world); }
+        if let Some(ash) = self.ash { item.construction_front = Some((ash, 3)); }
+    }
+
     fn throw(&mut self, away: Vec3, speed: f32) {
         self.body.blast(self.id.0, away, speed);
     }
@@ -351,6 +377,34 @@ mod tests {
     }
 
     const NONE: Forces<'static> = Forces { waves: &[], blows: &[], movers: &[], blocks: &[], rotors: &[], sites: &[] };
+
+    #[test]
+    fn retained_scrap_keeps_mesh_offsets_after_sort_and_retirement() {
+        let mut scrap = relic(Kind::Scrap);
+        for i in 0..2 {
+            let at = scrap.taken.at + Vec3::Z * i as f32;
+            scrap.items.push(RenderItem::new(
+                scrap.id, "scrap".into(), i, at, Mat4::from_translation(at),
+                &Default::default(), super::super::super::RenderPass::ForwardOpaque,
+            ));
+        }
+        scrap.now.at += Vec3::X * 4.;
+        let mut gone = relic(Kind::Body);
+        gone.ash = Some(1.);
+        let mut remains = Remains { tick: 10, relics: vec![gone, scrap], ..Default::default() };
+        let mut items = Vec::new();
+        remains.draw(9., 10, &NONE, |_| false, None, &|_, _| Some(0.), &mut Vec::new(),
+            |_| true, |item| items.push(item));
+        assert_eq!(items.len(), 2);
+        items.reverse();
+        for n in 1..=4 {
+            for _ in 0..2 {
+                remains.refresh(9. + n as f64 / 4., &mut items);
+                assert_eq!(items[1].world_position, Vec3::X * (10. + n as f32));
+                assert_eq!(items[0].world_position, items[1].world_position + Vec3::Z);
+            }
+        }
+    }
 
     #[test]
     fn overlapping_fronts_push_once_each_even_on_repeated_draws() {

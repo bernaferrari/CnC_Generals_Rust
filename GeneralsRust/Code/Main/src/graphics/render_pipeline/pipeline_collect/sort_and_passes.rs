@@ -153,7 +153,7 @@ impl RenderPipeline {
         for item in &mut self.render_items {
             let scale = if !use_shadow_volumes || item.sea_mirror_only {
                 None
-            } else if item.ruin.is_some() || item.relic {
+            } else if item.ruin.is_some() || item.is_relic() {
                 // The building is dead to the rules, but its pieces still
                 // stand in the sun and lie on each other.
                 Some(0.0)

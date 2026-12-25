@@ -18,7 +18,7 @@ impl Soldiers {
         terrain: Option<&game_client::terrain::terrain_visual::TerrainVisualImpl>,
         #[cfg(feature = "game_client")]
         relief: Option<&generals_sim::environment::relief::GroundRelief>,
-    ) -> Option<Arc<Vec<Mat4>>> {
+    ) -> Option<(Arc<Vec<Mat4>>, u32)> {
         let root = upright_z(world.w_axis.truncate());
         let ahead = world.x_axis.truncate();
         let dead = unit.destroyed || object.is_some_and(|o| o.health_max > 0. && o.health_current <= 0.);
@@ -43,7 +43,7 @@ impl Soldiers {
             else if unit.is_surrendered { Act::Surrender }
             else if !unit.moving && (unit.using_ability || matches!(unit.ai_state_ordinal, 7 | 8 | 14 | 19)) { Act::Work }
             else { Act::None };
-        let drive = Drive {
+        let motion = Motion {
             generation: unit.draw_playback_identity.as_ref().map_or(0, |id| id.object_generation()),
             tick,
             root,
@@ -64,8 +64,44 @@ impl Soldiers {
             panic: unit.is_panicking,
             loaded: unit.stored_supplies > 0,
             act,
-            ground: &ground,
         };
-        self.pose(key, outfit, &drive, world)
+        let palette = self.pose(key, outfit, &Drive { motion, ground: &ground }, world)?;
+        self.retained.push(RetainedSoldier { key, outfit: *outfit, motion, deck: (!resting).then_some(deck) });
+        Some((palette, (self.retained.len() - 1) as u32))
+    }
+}
+
+#[cfg(feature = "game_client")]
+impl super::super::RenderPipeline {
+    pub(in crate::graphics::render_pipeline) fn refresh_soldiers(
+        &mut self, relief: Option<&generals_sim::environment::relief::GroundRelief>,
+    ) {
+        use crate::graphics::render_item::AdmittedSkin;
+        let Some(frame) = self.presentation_frame.as_deref() else { return };
+        if self.soldiers.retained.is_empty() { return; }
+        let tick = self.interpolation.shown_tick(frame.frame.0);
+        let terrain = self.native_terrain.as_ref();
+        for item in &mut self.render_items {
+            let crate::graphics::render_item::PoseSource::Soldier(source) = item.pose_source else { continue };
+            if item.presentation_opacity <= 0. { continue; }
+            let RetainedSoldier { key, outfit, mut motion, deck } =
+                self.soldiers.retained[source as usize];
+            let world = item.world_matrix;
+            let root = upright_z(world.w_axis.truncate());
+            let yaw = world.x_axis.z.atan2(world.x_axis.x);
+            if tick <= motion.tick || (!motion.dead && root == motion.root && yaw == motion.yaw
+                && motion.velocity.length_squared() < 0.01) { continue; }
+            let ground = |x, z| deck.or_else(|| {
+                terrain.and_then(|t| t.rendered_ground_height(x, z, relief))
+                    .or_else(|| frame.world_env.sample_gameplay_terrain_height(x, z))
+                    .map(|h| h + self.ruins.thick(x, z))
+            });
+            motion.tick = tick;
+            motion.root = root;
+            motion.yaw = yaw;
+            if let Some(palette) = self.soldiers.pose(key, &outfit, &Drive { motion, ground: &ground }, world) {
+                item.admitted_skin = Some(AdmittedSkin::Pose(palette));
+            }
+        }
     }
 }

@@ -1203,7 +1203,7 @@ impl RenderPipeline {
                                 render_item.animation_frame = anim_frame;
                                 render_item.animation_binding = animation_binding.clone();
                                 if let Some(outfit) = &outfit {
-                                    let Some(palette) = self.soldiers.follow(
+                                    let Some((palette, source)) = self.soldiers.follow(
                                         (object_id, draw_module_index), outfit, u, animation_object,
                                         presentation.as_deref(), shots.get(&object_id).map_or(&[], Vec::as_slice),
                                         self.interpolation.shown_tick(u.logic_frame), self.interpolation.projected_shadow_world(object_id, world_matrix),
@@ -1216,6 +1216,7 @@ impl RenderPipeline {
                                             native_receiver.as_deref().and_then(|receiver| receiver.ground_conditions()),
                                         ),
                                     ) else { continue };
+                                    render_item.pose_source = crate::graphics::render_item::PoseSource::Soldier(source);
                                     render_item.admitted_skin = Some(crate::graphics::render_item::AdmittedSkin::Pose(palette));
                                     // The pose already says where every joint is.
                                     render_item.set_mesh_local_transform(Mat4::IDENTITY);

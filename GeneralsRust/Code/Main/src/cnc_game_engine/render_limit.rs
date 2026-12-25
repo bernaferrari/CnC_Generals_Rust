@@ -2,7 +2,7 @@
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
-pub(super) const DEFAULT_RATE: u32 = 60;
+pub(super) const DEFAULT_RATE: u32 = 120;
 pub const RATES: &[u32] = &[0, 15, 20, 24, 30, 45, 60, 90, 120, 144, 165, 240];
 
 pub(super) struct RenderLimit {
@@ -18,7 +18,7 @@ pub(super) struct RenderLimit {
     alpha: Option<f32>,
     // A window deadline can pass while the worker is still computing. The
     // displayed pair changes only when another simulation frame is installed.
-    displayed_phase: Option<(u32, f32)>,
+    displayed_phase: Option<(u32, f32, Instant)>,
     tick_eye: Option<glam::Vec3>,
     // Authoritative eye at draw time and its presentation-only counterpart.
     displayed: Option<(glam::Vec3, glam::Vec3)>,
@@ -110,6 +110,14 @@ impl RenderLimit {
             }
             _ => eye,
         };
+        self.displayed = Some((eye, display));
+        display
+    }
+
+    /// LookAt tracks horizontally. Keep the camera altitude and remember
+    /// the offset for selection rays without mutating its simulation pose.
+    pub(super) fn track_drawable(&mut self, eye: glam::Vec3, offset: glam::Vec3) -> glam::Vec3 {
+        let display = eye + offset.with_y(0.);
         self.displayed = Some((eye, display));
         display
     }
@@ -209,18 +217,27 @@ impl RenderLimit {
     ) -> Option<f32> {
         let scheduled = self.alpha()?;
         let (_, tick) = self.cadence?;
-        let mut phase = match completed {
+        // A cheap step and its full scene describe the same instant. Never
+        // restart a segment when the more expensive publication arrives.
+        // Advance by elapsed display time across adjacent segments, bounded
+        // by the two actual poses. After a stall re-anchor to the new pair.
+        let previous = self.displayed_phase;
+        let phase = match completed {
             Some(done) if self.period().is_none_or(|p| p < tick) => {
-                (sampled_at.saturating_duration_since(done).as_secs_f32() / tick.as_secs_f32()).min(1.)
+                let age = |start| sampled_at.saturating_duration_since(start).as_secs_f32()
+                    / tick.as_secs_f32();
+                match previous {
+                    Some((last, blend, at)) if last == frame => (blend + age(at)).min(1.),
+                    Some((last, blend, at)) if last.checked_add(1) == Some(frame)
+                        && age(at) <= 1.5 && blend < 1. =>
+                        (blend + age(at) - 1.).clamp(0., 1.),
+                    _ => age(done).min(1.),
+                }
             }
-            _ => scheduled,
+            _ => previous.filter(|&(last, _, _)| last == frame)
+                .map_or(scheduled, |(_, blend, _)| scheduled.max(blend)),
         };
-        if let Some((shown, previous)) = self.displayed_phase
-            && shown == frame
-        {
-            phase = phase.max(previous);
-        }
-        self.displayed_phase = Some((frame, phase));
+        self.displayed_phase = Some((frame, phase, sampled_at));
         Some(phase)
     }
 
@@ -385,6 +402,41 @@ mod tests {
                 assert!(limit.begin(now, None));
                 assert!(limit.wake().is_none() && limit.alpha().is_none());
             }
+        }
+    }
+
+    #[test]
+    fn tracking_uses_the_same_location_on_either_side_of_a_worker_handoff() {
+        let mut limit = RenderLimit::load(Path::new("."));
+        let eye = glam::Vec3::new(100., 320., 600.);
+        for n in 0..4 {
+            let offset = glam::Vec3::X * (n as f32 / 4.);
+            let shown = limit.track_drawable(eye, offset);
+            let next = eye + glam::Vec3::X;
+            assert_eq!(limit.track_drawable(next, offset - glam::Vec3::X), shown);
+            assert_eq!(limit.displayed_eye(next), shown);
+        }
+    }
+
+    #[test]
+    fn tractor_advances_four_equal_distances_per_tick_despite_variable_collection_cost() {
+        let mut limit = RenderLimit::load(Path::new("."));
+        limit.rate = 120;
+        let start = Instant::now();
+        let tick = Duration::from_secs_f64(1. / 30.);
+        for n in 0..120 {
+            let now = start + tick * n / 4;
+            limit.begin(now, Some((1, tick)));
+            assert!(limit.due(now));
+            // Lightweight poses arrive early. The full scene follows on
+            // the second draw, with a different completion timestamp.
+            let end = start + tick * (n / 4);
+            let done = if n == 0 { end }
+                else if n % 4 == 0 { end - tick / 6 }
+                else { end + tick / 5 };
+            let phase = limit.published_alpha(n / 4, Some(done), now).unwrap();
+            let x = (n / 4) as f32 + phase;
+            assert!((x - n as f32 / 4.).abs() < 0.0001, "draw {n} at {x}");
         }
     }
 

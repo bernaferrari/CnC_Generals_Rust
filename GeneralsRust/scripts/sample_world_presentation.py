@@ -553,6 +553,8 @@ def check_presentation(lines, start_tick, follow=False):
     """Check consecutive draws, including repeats while the worker owns the next tick."""
     previous = None
     draws = repeats = wraps = busy = 0
+    frozen = reversals = 0
+    last_eye = last_move = None
     dock_keys, actions, shortcuts = set(), set(), set()
     history = []
     checked = 0
@@ -581,7 +583,20 @@ def check_presentation(lines, start_tick, follow=False):
                 if tick < old_tick or pose < old_pose:
                     raise RuntimeError(f"Displayed pose moved backward on draw {row['draw']}: {old_pose} -> {pose}")
                 repeats += tick == old_tick
+                frozen += pose == old_pose
                 wraps += deadline < old_deadline
+            else:
+                last_eye = last_move = None
+            # A monotone clock can still drive the wrong camera segment.
+            # Use the actual submitted eye, including retained draws that
+            # arrive too quickly for the status-file sampler to observe.
+            eye = tuple(map(float, row["eye"].split(","))) if "eye" in row else None
+            move = None
+            if eye and last_eye and math.dist(eye, last_eye) > 0.001:
+                move = tuple(b - a for a, b in zip(last_eye, eye))
+                if last_move and sum(a * b for a, b in zip(move, last_move)) < 0:
+                    reversals += 1
+            last_eye, last_move = eye, move
             previous = row["epoch"], tick, pose, deadline
             # Look for an isolated gap at a fixed camera. Requiring eligibility
             # on all three draws excludes deaths, garrisons and fog transitions.
@@ -612,6 +627,7 @@ def check_presentation(lines, start_tick, follow=False):
     if follow and (len(dock_keys) != 1 or not actions or 0 in actions or not shortcuts or 0 in shortcuts):
         raise RuntimeError(f"Unstable follow HUD: keys={dock_keys}, actions={actions}, shortcuts={shortcuts}")
     return dict(draws=draws, stable_unit_checks=checked, worker_draws=busy, repeated_ticks=repeats, deadline_rewinds=wraps,
+                frozen_poses=frozen, camera_reversals=reversals,
                 dock_keys=sorted(dock_keys), group_actions=sorted(actions), shortcuts=sorted(shortcuts))
 
 

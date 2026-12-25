@@ -1,10 +1,10 @@
 use super::*;
 
 fn drive(ground: &dyn Fn(f32, f32) -> Option<f32>) -> Drive<'_> {
-    Drive {
+    Drive { motion: Motion {
         generation: 1, tick: 0., root: Vec3::ZERO, yaw: 0., scale: 1., velocity: Vec3::ZERO,
         engaged: false, target: None, fired: 0, health: 1., shove: [0.; 2], dead: false, ash: 0., scatter: Default::default(),
-        airborne: false, prone: false, panic: false, loaded: false, act: Act::None, ground,
+        airborne: false, prone: false, panic: false, loaded: false, act: Act::None, }, ground,
     }
 }
 

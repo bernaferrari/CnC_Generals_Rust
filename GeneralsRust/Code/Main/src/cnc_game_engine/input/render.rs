@@ -78,10 +78,11 @@ impl CnCGameEngine {
         if let Some(frame) = &previous {
             frame.arm_render_memo();
         }
-        // A submitted Metal frame can hold the next drawable for most of
-        // a tick. Let the simulation populate the pose queue during that wait.
+        // Sample every live pose on the same side of Metal drawable
+        // acquisition. Waiting only on retained draws alternated a long
+        // interval with a near-zero one at the full-scene handoff.
         #[cfg(all(target_os = "macos", feature = "game_client"))]
-        let drawable_wait = self.sim_worker_owns_scene.then(|| {
+        let drawable_wait = (self.sim_worker_owns_scene || self.async_full_tick_eligible()).then(|| {
             let start = Instant::now();
             self.ww3d.lock().reserve_window_drawable();
             start.elapsed()
@@ -360,9 +361,25 @@ impl CnCGameEngine {
             let cam = &self.game_logic.session_view.camera;
             (cam.camera_position, cam.camera_zoom, cam.view_matrix, cam.projection_matrix)
         };
-        let camera_position = self.render_limit.present_camera(
-            camera_base_pos, interpolation_alpha, continuous,
-        );
+        // The worker can advance the selected unit before the host runs
+        // LookAt again. Sample its actual mesh displacement in that case.
+        // Applying the new phase to the old eye pair moves the view backwards.
+        let tracking = self.last_presentation_frame.as_deref()
+            .filter(|_| self.camera_tracking_selection && interpolation_alpha.is_some())
+            .and_then(|frame| {
+                let id = *frame.selected.first()?;
+                let anchor = frame.objects.by_id(id)?.position;
+                let shown = self.render_pipeline.interpolate_object_point(id, anchor);
+                let camera = self.displayed_camera();
+                Some(camera.constrain_target_if_cached(shown) - camera.constrain_target_if_cached(anchor))
+            });
+        let camera_position = if let Some(offset) = tracking {
+            self.render_limit.track_drawable(camera_base_pos, offset)
+        } else {
+            // A borrowed camera is already at the end of the earlier segment.
+            let advanced = self.last_presentation_frame.as_ref().is_some_and(|f| draw_tick > f.frame.0);
+            self.render_limit.present_camera(camera_base_pos, interpolation_alpha, continuous && !advanced)
+        };
         let view_matrix = {
             let offset = camera_base_pos - self.render_limit.displayed_eye(camera_base_pos);
             if offset == glam::Vec3::ZERO {
@@ -736,29 +753,31 @@ impl CnCGameEngine {
                 };
                 if let Some(scene) = self.last_presentation_frame.as_deref().filter(|_| has_air || !replaced.is_empty() || !blasts.is_empty() || frame.has_bursts() || self.gunfire.active()) {
                     let lag = interpolation_alpha.map_or(0., |a| 1. - a);
-                    frame.weigh(&self.gunfire.charges, &self.gunfire.hulls, &self.gunfire.wakes(scene.frame.0, lag), scene, lag);
+                    let seconds = (draw_tick as f32 - lag) * generals_sim::time::LOGIC_FRAME_TIMESTEP;
+                    let wind = step_fx.as_deref().map_or(scene.world_env.terrain_motion, |s| s.motion).wind();
+                    frame.weigh(&self.gunfire.charges, &self.gunfire.hulls, &self.gunfire.wakes(draw_tick, lag), draw_tick, lag, wind);
                     frame.add_worksites(
-                        &self.gunfire.sites(scene.frame.0),
-                        (scene.frame.0 as f32 - lag) * generals_sim::time::LOGIC_FRAME_TIMESTEP,
-                        scene.world_env.terrain_motion.wind(),
+                        &self.gunfire.sites(draw_tick),
+                        seconds,
+                        wind,
                         |pos| contact(pos).pickup(|| map.map_or_else(Default::default, |m| m.impact_surface_at(pos.x, pos.y))).1,
                     );
-                    frame.add_spouts(self.gunfire.hoses(), (scene.frame.0 as f32 - lag) * generals_sim::time::LOGIC_FRAME_TIMESTEP);
+                    frame.add_spouts(self.gunfire.hoses(), seconds);
                     frame.add_zones(
-                        &self.gunfire.zones(scene.frame.0, lag),
-                        (scene.frame.0 as f32 - lag) * generals_sim::time::LOGIC_FRAME_TIMESTEP,
-                        scene.world_env.terrain_motion.wind(),
+                        &self.gunfire.zones(draw_tick, lag),
+                        seconds,
+                        wind,
                         |pos| contact(pos).pickup(|| Default::default()).0,
                     );
                     frame.add_sky_beams(
-                        &self.gunfire.beams(scene.frame.0, lag),
-                        (scene.frame.0 as f32 - lag) * generals_sim::time::LOGIC_FRAME_TIMESTEP,
-                        scene.world_env.terrain_motion.wind(),
+                        &self.gunfire.beams(draw_tick, lag),
+                        seconds,
+                        wind,
                         |pos| contact(pos).pickup(|| map.map_or_else(Default::default, |m| m.impact_surface_at(pos.x, pos.y))).1,
                     );
                     let reach = crate::game_logic::GameLogic::neutron_reach();
                     frame.add_airborne_effects(
-                        scene, step_fx.as_deref(), draw_tick, replaced, blasts, interpolation_alpha.map_or(0., |a| 1. - a), style == 1 || reduced_surface_motion,
+                        scene, step_fx.as_deref(), draw_tick, replaced, blasts, lag, style == 1 || reduced_surface_motion,
                         |pos| contact(pos).pickup(|| surface(pos)),
                         // A blast throws up what was there before it, not its own crater.
                         |pos| contact(pos).pickup(|| map.map_or_else(Default::default, |m| m.impact_surface_at(pos.x, pos.y))),
