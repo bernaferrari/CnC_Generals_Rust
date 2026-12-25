@@ -13121,6 +13121,7 @@ name = "ww3d-engine"
 version = "0.1.0"
 dependencies = [
  "glam",
+ "libc",
  "log",
  "parking_lot",
  "png",

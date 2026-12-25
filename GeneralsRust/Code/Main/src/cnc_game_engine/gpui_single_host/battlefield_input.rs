@@ -15,11 +15,21 @@ pub(super) enum Input {
     Motion(gpui::MouseMoveEvent, bool),
     Wheel(gpui::ScrollEvent),
     Pinch(gpui::PinchEvent),
-    Key(gpui::Keystroke, bool, bool),
+    Key(gpui::Keystroke, bool, bool, Option<KeyCode>),
     Modifiers(gpui::Modifiers),
 }
 
 impl Input {
+    pub(super) fn key(key: &gpui::Keystroke, down: bool, repeat: bool) -> Self {
+        // GPUI presents both rows as the same digit. Capture the physical
+        // source here, before delivery can move past the AppKit event.
+        #[cfg(target_os = "macos")]
+        let keypad = current_keypad_digit(&key.key, down);
+        #[cfg(not(target_os = "macos"))]
+        let keypad = None;
+        Self::Key(key.clone(), down, repeat, keypad)
+    }
+
     fn timing(&self, inspecting: bool, delayed: bool) -> (Option<Instant>, bool) {
         // Only deferred button edges supply a timestamp to the translator.
         // Turning the inspector on must not change click/hold classification.
@@ -27,6 +37,48 @@ impl Input {
             delayed && matches!(self, Self::Down(..) | Self::Up(..) | Self::OverHud(..));
         ((inspecting || timed_click).then(Instant::now), timed_click)
     }
+}
+
+#[cfg(target_os = "macos")]
+fn current_keypad_digit(key: &str, down: bool) -> Option<KeyCode> {
+    use objc::{class, msg_send, runtime::Object, sel, sel_impl};
+    if !matches!(key.as_bytes(), [b'0'..=b'9']) {
+        return None;
+    }
+    // SAFETY: the GPUI key listener runs synchronously on the AppKit
+    // thread. Never retain the event or query keyCode on a non-key event.
+    unsafe {
+        let app: *mut Object = msg_send![class!(NSApplication), sharedApplication];
+        let event: *mut Object = msg_send![app, currentEvent];
+        if event.is_null() {
+            return None;
+        }
+        let kind: usize = msg_send![event, type];
+        if kind != (if down { 10 } else { 11 }) {
+            // NSEventTypeKeyDown / KeyUp
+            return None;
+        }
+        let code: u16 = msg_send![event, keyCode];
+        keypad_digit(key, code)
+    }
+}
+
+#[cfg(any(target_os = "macos", test))]
+fn keypad_digit(key: &str, code: u16) -> Option<KeyCode> {
+    // kVK_ANSI_Keypad0..9. Keycode 90 is F20.
+    Some(match (key, code) {
+        ("0", 82) => KeyCode::Numpad0,
+        ("1", 83) => KeyCode::Numpad1,
+        ("2", 84) => KeyCode::Numpad2,
+        ("3", 85) => KeyCode::Numpad3,
+        ("4", 86) => KeyCode::Numpad4,
+        ("5", 87) => KeyCode::Numpad5,
+        ("6", 88) => KeyCode::Numpad6,
+        ("7", 89) => KeyCode::Numpad7,
+        ("8", 91) => KeyCode::Numpad8,
+        ("9", 92) => KeyCode::Numpad9,
+        _ => return None,
+    })
 }
 
 struct Delivery {
@@ -216,7 +268,9 @@ impl GeneralsGpuiHostView {
                 Input::Motion(event, hovered) => self.battlefield_motion(&event, hovered),
                 Input::Wheel(event) => self.forward_scroll(&event),
                 Input::Pinch(event) => self.forward_pinch(&event),
-                Input::Key(key, down, repeat) => self.forward_key(&key, down, repeat),
+                Input::Key(key, down, repeat, keypad) => {
+                    self.forward_key(&key, down, repeat, keypad)
+                }
                 Input::Modifiers(mods) => self.forward_modifiers(mods),
             }
             if let Some(engine) = self.engine.as_mut() {
@@ -230,6 +284,22 @@ impl GeneralsGpuiHostView {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn mac_keypad_camera_does_not_take_control_group_digits() {
+        for (key, keypad, row, physical) in [
+            ("2", 84, 19, KeyCode::Numpad2),
+            ("4", 86, 21, KeyCode::Numpad4),
+            ("5", 87, 23, KeyCode::Numpad5),
+            ("6", 88, 22, KeyCode::Numpad6),
+            ("8", 91, 28, KeyCode::Numpad8),
+        ] {
+            assert_eq!(keypad_digit(key, keypad), Some(physical));
+            assert_eq!(keypad_digit(key, row), None);
+        }
+        assert_eq!(keypad_digit("8", 90), None);
+        assert_eq!(keypad_digit("4", 91), None);
+    }
 
     fn pos(x: f32) -> Position {
         gpui::point(px(x), px(21.))
@@ -324,18 +394,18 @@ mod tests {
             ..Default::default()
         })));
         input.push(motion(4., true, true));
-        input.push(sample(Input::Key(key.clone(), true, false)));
-        input.push(sample(Input::Key(key.clone(), true, true)));
-        input.push(sample(Input::Key(key, false, false)));
+        input.push(sample(Input::Key(key.clone(), true, false, None)));
+        input.push(sample(Input::Key(key.clone(), true, true, None)));
+        input.push(sample(Input::Key(key, false, false, None)));
         input.push(motion(5., false, false));
         input.push(motion(6., false, false));
         let mut next = || input.next_ready(false).unwrap().input;
         assert!(matches!(next(), Input::Motion(m, true) if m.position == pos(3.)));
         assert!(matches!(next(), Input::Modifiers(m) if m.shift));
         assert!(matches!(next(), Input::Motion(m, true) if m.position == pos(4.)));
-        assert!(matches!(next(), Input::Key(k, true, false) if k.key == "p"));
-        assert!(matches!(next(), Input::Key(_, true, true)));
-        assert!(matches!(next(), Input::Key(_, false, false)));
+        assert!(matches!(next(), Input::Key(k, true, false, None) if k.key == "p"));
+        assert!(matches!(next(), Input::Key(_, true, true, None)));
+        assert!(matches!(next(), Input::Key(_, false, false, None)));
         assert!(matches!(next(), Input::Motion(m, true) if m.position == pos(6.)));
         assert!(input.is_empty());
     }

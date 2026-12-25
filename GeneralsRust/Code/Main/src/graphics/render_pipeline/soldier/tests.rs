@@ -24,6 +24,38 @@ fn flat(_: f32, _: f32) -> Option<f32> {
 }
 
 #[test]
+fn held_shadow_contacts_follow_the_displayed_translation_and_turn() {
+    let outfit = Outfit::of("AIRNGR_SKN").unwrap();
+    let mut men = Soldiers::default();
+    let mut d = drive(&flat);
+    d.root = Vec3::new(38., -19., 0.);
+    d.yaw = 0.4;
+    let solved = world(d.root) * Mat4::from_rotation_y(-d.yaw);
+    let first = men.pose(RANGER, &outfit, &d, solved).unwrap();
+    let held = world(d.root + Vec3::new(3., 5., 0.)) * Mat4::from_rotation_y(-1.2);
+    let original = men.contacts(RANGER).unwrap();
+    for shown in [solved, held, solved] {
+        let contacts = men.displayed_contacts(RANGER, shown).unwrap();
+        let change = shown * solved.inverse();
+        for ((contact, joint), old) in contacts.into_iter().zip([11, 14, 0, 2]).zip(original) {
+            let expected = change.transform_point3(old);
+            assert!(contact.abs_diff_eq(expected, 1e-4), "joint {joint}: {contact} vs {expected}");
+        }
+    }
+    assert_eq!(men.solves, 1);
+    // The earlier draw still owns the first buffer when the next solve arrives.
+    d.tick += 1.;
+    d.root += Vec3::new(3., 5., 0.);
+    d.yaw = 1.2;
+    let next = men.pose(RANGER, &outfit, &d, held).unwrap();
+    assert!(!Arc::ptr_eq(&first, &next));
+    let shown = men.displayed_contacts(RANGER, held).unwrap();
+    for (contact, solved) in shown.into_iter().zip(men.contacts(RANGER).unwrap()) {
+        assert!(contact.abs_diff_eq(solved, 1e-4));
+    }
+}
+
+#[test]
 fn a_running_foot_stays_where_it_was_planted() {
     let outfit = Outfit::of("AIRNGR_SKN").unwrap();
     let mut men = Soldiers::default();

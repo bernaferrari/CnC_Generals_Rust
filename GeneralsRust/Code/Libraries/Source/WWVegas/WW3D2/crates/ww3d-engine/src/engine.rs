@@ -18,7 +18,7 @@ impl Engine {
     {
         ensure_class_registry_initialized();
         let instance = Arc::new(wgpu::Instance::new(config.instance_descriptor()));
-        let surface_target = window.into();
+        let (surface_target, source) = surface::WindowSource::retain(window.into());
         let surface = instance
             .create_surface(surface_target)
             .map_err(|err| EngineError::SurfaceCreation(format!("{err:?}")))?;
@@ -41,7 +41,7 @@ impl Engine {
         let device = gpu_device.device_arc();
         let queue = gpu_device.queue_arc();
 
-        let surface_state = WindowSurfaceState::new(surface, &adapter, &device, &config);
+        let surface_state = WindowSurfaceState::new(surface, source, &adapter, &device, &config);
         let color_format = surface_state.color_format();
         let depth_format = config.enable_depth.then_some(config.depth_format);
 
@@ -292,7 +292,7 @@ impl Engine {
             && window.reserved.is_none()
         {
             let start = Instant::now();
-            window.reserved = Some(ww3d_gpu::acquire_surface_texture(&window.surface));
+            window.reserved = Some(window.acquire(&self._instance, &self.device));
             self.pending_frame_waits.acquire = start.elapsed();
             return self.pending_frame_waits.acquire;
         }
@@ -391,7 +391,7 @@ impl Engine {
             SurfaceMode::Windowed(surface_state) => {
                 let drawable = surface_state.reserved.take().unwrap_or_else(|| {
                     let start = Instant::now();
-                    let result = ww3d_gpu::acquire_surface_texture(&surface_state.surface);
+                    let result = surface_state.acquire(&self._instance, &self.device);
                     stats_probe.waits.acquire = start.elapsed();
                     result
                 });

@@ -1088,6 +1088,15 @@ impl CnCGameEngine {
                 && self.replay_seek_target.is_none()
                 && self.golden_capture.is_none()
                 && self.live_multiplayer.is_none()
+                // A skirmish speed override changes the number of original
+                // steps per second. The fixed-rate worker can only drive a
+                // normal-speed window. Explicit non-window runners own dt.
+                && (self.fixed_logic_step.is_some()
+                    || self.runtime_host_headless
+                    || self.render_limit.worker_matches_window(
+                        self.host_direct_visual_world_epoch,
+                        self.window_tick_period(),
+                    ))
         }
         #[cfg(not(feature = "game_client"))]
         {
@@ -1386,7 +1395,10 @@ impl CnCGameEngine {
     pub(super) fn begin_window_frame(&mut self, now: Instant, visible: bool) -> bool {
         let cadence = visible.then(|| self.window_tick_period()).flatten()
             .map(|period| (self.host_direct_visual_world_epoch, period));
-        let tick = self.render_limit.begin(now, cadence);
+        let planning_frozen = self.planning_frozen();
+        let tick = self.render_limit.begin_window(
+            now, cadence, planning_frozen, &mut self.next_sim_tick_at,
+        );
         // Async tracking captures its eye in finish_worker_frame, when the
         // new pose arrives. A scheduling wake alone has no new camera pose.
         if tick && !self.game_logic.is_simulating() && !self.async_full_tick_eligible() {

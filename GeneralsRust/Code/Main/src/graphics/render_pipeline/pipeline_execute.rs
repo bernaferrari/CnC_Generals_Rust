@@ -578,7 +578,7 @@ impl RenderPipeline {
         } else {
             self.presentation_frame
                 .as_ref()
-                .map(|frame| frame.camera_fade)
+                .map(|frame| self.interpolation.camera_fade(frame))
                 .unwrap_or_default()
         };
         #[cfg(feature = "game_client")]

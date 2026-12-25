@@ -1,9 +1,18 @@
 //! Independent windowed simulation and presentation deadlines.
+use glam::{Mat4, Quat, Vec3};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 pub(super) const DEFAULT_RATE: u32 = 60;
 pub const RATES: &[u32] = &[0, 15, 20, 24, 30, 45, 60, 90, 120, 144, 165, 240];
+
+#[derive(Clone, Copy)]
+pub(super) struct KeyboardView {
+    pub(super) eye: Vec3,
+    pub(super) target: Vec3,
+    pub(super) view: Mat4,
+    pub(super) zoom: f32,
+}
 
 pub(super) struct RenderLimit {
     wheel: Option<WheelZoom>,
@@ -20,6 +29,9 @@ pub(super) struct RenderLimit {
     // displayed pair changes only when another simulation frame is installed.
     displayed_phase: Option<(u32, f32, Instant)>,
     tick_eye: Option<glam::Vec3>,
+    keyboard_from: Option<(KeyboardView, Vec3)>,
+    // Source and displayed views for rays between keyboard-driven draws.
+    keyboard_view: Option<(Mat4, Mat4)>,
     // Authoritative eye at draw time and its presentation-only counterpart.
     displayed: Option<(glam::Vec3, glam::Vec3)>,
 }
@@ -58,6 +70,10 @@ impl RenderLimit {
         self.wheel = None;
     }
 
+    pub(super) fn wheel_pending(&self) -> bool {
+        self.wheel.is_some()
+    }
+
     pub(super) fn load(root: &Path) -> Self {
         // Keep the extension separate from Options.ini, which the WND writer replaces.
         let path = root.join("RenderLimit.txt");
@@ -79,12 +95,54 @@ impl RenderLimit {
             alpha: None,
             displayed_phase: None,
             tick_eye: None,
+            keyboard_from: None,
+            keyboard_view: None,
             displayed: None,
         }
     }
 
     pub(super) fn begin_camera_tick(&mut self, eye: glam::Vec3) {
         self.tick_eye = self.paced().then_some(eye);
+        self.keyboard_from = None;
+    }
+
+    pub(super) fn keyboard_motion(&mut self, from: KeyboardView, target: Vec3) {
+        self.keyboard_from = self.paced().then_some((from, target));
+    }
+
+    /// Orbit the interpolated target. A straight chord between eyes would
+    /// zoom in and out as the camera turns, especially at distant zooms.
+    pub(super) fn present_keyboard(
+        &mut self, to: KeyboardView, alpha: f32,
+    ) -> Option<(Vec3, f32)> {
+        let (from, target) = self.keyboard_from?;
+        // A cursor-centred zoom can move the target a long way. Apply the
+        // normal camera cut guard only to movement *after* the key setters.
+        if alpha >= 1. || from.view == to.view || target.distance_squared(to.target) > 64. * 64. {
+            return None;
+        }
+        if alpha <= 0. {
+            self.displayed = Some((to.eye, from.eye));
+            self.keyboard_view = Some((to.view, from.view));
+            return Some((from.eye, from.zoom));
+        }
+        let start = Quat::from_mat4(&from.view).normalize();
+        let end = Quat::from_mat4(&to.view).normalize();
+        let rotation = start.slerp(end, alpha);
+        let local = (start * (from.eye - from.target)).lerp(end * (to.eye - to.target), alpha);
+        let eye = from.target.lerp(to.target, alpha) + rotation.conjugate() * local;
+        let view = Mat4::from_quat(rotation) * Mat4::from_translation(-eye);
+        self.displayed = Some((to.eye, eye));
+        self.keyboard_view = Some((to.view, view));
+        Some((eye, from.zoom + (to.zoom - from.zoom) * alpha))
+    }
+
+    pub(super) fn displayed_view(&self, eye: Vec3, view: Mat4) -> Mat4 {
+        if let Some((source, shown)) = self.keyboard_view {
+            return if source == view { shown } else { view };
+        }
+        let offset = eye - self.displayed_eye(eye);
+        if offset == Vec3::ZERO { view } else { view * Mat4::from_translation(offset) }
     }
 
     /// Pointer gestures already moved the camera between logic ticks.
@@ -96,6 +154,8 @@ impl RenderLimit {
 
     pub(super) fn snap_camera(&mut self) {
         self.tick_eye = None;
+        self.keyboard_from = None;
+        self.keyboard_view = None;
         self.displayed = None;
     }
 
@@ -104,6 +164,7 @@ impl RenderLimit {
     pub(super) fn present_camera(
         &mut self, eye: glam::Vec3, alpha: Option<f32>, continuous: bool,
     ) -> glam::Vec3 {
+        self.keyboard_view = None;
         let display = match (continuous, self.tick_eye, alpha) {
             (true, Some(from), Some(t)) if from.distance_squared(eye) <= 64. * 64. => {
                 from.lerp(eye, t)
@@ -117,6 +178,7 @@ impl RenderLimit {
     /// LookAt tracks horizontally. Keep the camera altitude and remember
     /// the offset for selection rays without mutating its simulation pose.
     pub(super) fn track_drawable(&mut self, eye: glam::Vec3, offset: glam::Vec3) -> glam::Vec3 {
+        self.keyboard_view = None;
         let display = eye + offset.with_y(0.);
         self.displayed = Some((eye, display));
         display
@@ -158,6 +220,28 @@ impl RenderLimit {
         }
     }
 
+    /// The host and its worker may keep different deadlines, but both
+    /// expire when a match changes, pauses, or switches simulation speed.
+    pub(super) fn begin_window(
+        &mut self,
+        now: Instant,
+        cadence: Option<(u64, Duration)>,
+        planning_frozen: bool,
+        worker_deadline: &mut Option<Instant>,
+    ) -> bool {
+        if self.cadence != cadence || planning_frozen {
+            *worker_deadline = None;
+        }
+        self.begin(now, cadence)
+    }
+
+    pub(super) fn worker_matches_window(&self, epoch: u64, requested: Option<Duration>) -> bool {
+        // NewGame or a scripted speed change can arrive during the update,
+        // before the next call to begin_window installs the new cadence.
+        let step = super::run_loop::HEADLESS_LOGIC_INTERVAL;
+        requested == Some(step) && self.cadence == Some((epoch, step))
+    }
+
     pub(super) fn begin(&mut self, now: Instant, cadence: Option<(u64, Duration)>) -> bool {
         if self.cadence != cadence {
             self.cadence = cadence;
@@ -168,8 +252,7 @@ impl RenderLimit {
             self.draw_delta = None;
             self.alpha = None;
             self.displayed_phase = None;
-            self.tick_eye = None;
-            self.displayed = None;
+            self.snap_camera();
         }
         let Some((_, period)) = cadence else {
             return true;
@@ -289,12 +372,63 @@ impl RenderLimit {
 mod tests {
     use super::*;
 
+    fn orbit(target: Vec3, degrees: f32, zoom: f32) -> KeyboardView {
+        let eye = target + Quat::from_rotation_y(degrees.to_radians()) * Vec3::new(0., 300., 400.) * zoom;
+        KeyboardView { eye, target, view: glam::camera::rh::view::look_at_mat4(eye, target, Vec3::Y), zoom }
+    }
+
+    #[test]
+    fn keyboard_turn_and_zoom_follow_the_short_arc_and_keep_the_pick_ray_on_target() {
+        let mut limit = RenderLimit::load(Path::new("."));
+        limit.begin(Instant::now(), Some((1, Duration::from_nanos(33_333_333))));
+        let from = orbit(Vec3::new(500., 0., 300.), 179., 1.);
+        let to = orbit(Vec3::new(600., 0., 320.), -177., 1.2);
+        limit.keyboard_motion(from, to.target);
+        for alpha in [0., 0.25, 0.5, 0.75] {
+            let (eye, zoom) = limit.present_keyboard(to, alpha).unwrap();
+            let target = from.target.lerp(to.target, alpha);
+            let expected = orbit(target, 179. + alpha * 4., 1. + alpha * 0.2);
+            assert!(eye.abs_diff_eq(expected.eye, 0.001), "{eye:?} vs {:?}", expected.eye);
+            assert!((zoom - expected.zoom).abs() < 1e-5);
+            let pick = limit.displayed_view(to.eye, to.view);
+            assert!(pick.transform_point3(eye).length() < 0.001);
+            assert!(pick.transform_point3(target).truncate().length() < 0.001);
+        }
+        assert!(limit.present_keyboard(to, 1.).is_none());
+        limit.present_camera(to.eye, Some(1.), false);
+        assert_eq!(limit.displayed_view(to.eye, to.view), to.view);
+    }
+
+    #[test]
+    fn keyboard_camera_yields_to_cuts_direct_gestures_and_new_ticks() {
+        let mut limit = RenderLimit::load(Path::new("."));
+        let now = Instant::now();
+        let period = Duration::from_nanos(33_333_333);
+        limit.begin(now, Some((1, period)));
+        let from = orbit(Vec3::ZERO, 0., 1.);
+        let to = orbit(Vec3::ZERO, 4., 1.);
+        limit.keyboard_motion(from, to.target);
+        let cut = orbit(Vec3::X * 900., 4., 1.);
+        assert!(limit.present_keyboard(cut, 0.5).is_none());
+        assert!(limit.present_keyboard(to, 0.5).is_some());
+        limit.direct_camera_input();
+        assert_eq!(limit.displayed_view(to.eye, to.view), to.view);
+        assert!(limit.present_keyboard(to, 0.5).is_none());
+        limit.keyboard_motion(from, to.target);
+        limit.begin_camera_tick(to.eye);
+        assert!(limit.present_keyboard(to, 0.5).is_none());
+        limit.keyboard_motion(from, to.target);
+        limit.begin(now, Some((2, period)));
+        assert!(limit.present_keyboard(to, 0.5).is_none());
+    }
+
     #[test]
     fn wheel_conserves_notches_at_different_rates_and_reverses_immediately() {
         let start = Instant::now();
         for rate in [30, 60, 144] {
             let mut limit = RenderLimit::load(Path::new("."));
             limit.queue_wheel(-1., None, start);
+            assert!(limit.wheel_pending());
             let mut sum = 0.;
             for i in 1..=rate {
                 let now = start + Duration::from_secs_f32(i as f32 / rate as f32);
@@ -308,6 +442,7 @@ mod tests {
             assert!(limit.take_wheel(start + Duration::from_millis(16)).unwrap().0 > 0.);
             limit.direct_camera_input();
             assert!(limit.take_wheel(start).is_none());
+            assert!(!limit.wheel_pending());
         }
     }
 

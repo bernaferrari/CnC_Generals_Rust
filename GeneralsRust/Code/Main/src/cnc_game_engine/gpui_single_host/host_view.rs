@@ -480,10 +480,10 @@ impl GeneralsGpuiHostView {
                     cx.notify();
                     return;
                 }
-                view.accept_input(Input::Key(ev.keystroke.clone(), true, ev.is_held));
+                view.accept_input(Input::key(&ev.keystroke, true, ev.is_held));
             }))
             .on_key_up(cx.listener(|view, ev: &gpui::KeyUpEvent, _, _| {
-                view.accept_input(Input::Key(ev.keystroke.clone(), false, false));
+                view.accept_input(Input::key(&ev.keystroke, false, false));
             }))
             .on_modifiers_changed(cx.listener(|view, ev: &gpui::ModifiersChangedEvent, _, cx| {
                 view.accept_input(Input::Modifiers(ev.modifiers));

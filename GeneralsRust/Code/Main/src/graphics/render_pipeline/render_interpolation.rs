@@ -24,6 +24,8 @@ use crate::game_logic::ObjectId;
 use crate::graphics::render_item::{RenderItem, RenderItemOwner};
 
 use crate::presentation_frame::PresentationFrame;
+#[cfg(feature = "game_client")]
+use crate::presentation_frame::PresentationCameraFade;
 use crate::presentation_frame::render_worker::InterpKey;
 
 /// Root translation jumps beyond this distance are teleports/spawns/load-ins
@@ -72,6 +74,8 @@ pub(super) struct RenderInterpolation {
     /// Presentation logic frame the current roots belong to.
     curr_frame: Option<u32>,
     world_epoch: u64,
+    #[cfg(feature = "game_client")]
+    fade: FadeSegment,
     span_ticks: u32,
     prev_roots: FxHashMap<InterpKey, Mat4>,
     curr_roots: FxHashMap<InterpKey, Mat4>,
@@ -96,7 +100,56 @@ pub(super) struct RenderInterpolation {
     sources: Vec<(InterpKey, Mat4, f32)>,
 }
 
+// ScriptEngine advances fades in logic ticks, including the 33-tick map
+// and save intro. Only the color of the displayed quad is interpolated.
+#[cfg(feature = "game_client")]
+#[derive(Default)]
+struct FadeSegment {
+    last: Option<(u64, u32, PresentationCameraFade)>,
+    from: Option<f32>,
+}
+
+#[cfg(feature = "game_client")]
+impl FadeSegment {
+    fn sample(
+        &mut self,
+        epoch: u64,
+        tick: u32,
+        fade: PresentationCameraFade,
+        alpha: Option<f32>,
+    ) -> PresentationCameraFade {
+        if fade.fade == 0 || alpha.is_none() {
+            *self = Self::default();
+            return fade;
+        }
+        let next = (epoch, tick, fade);
+        if self.last != Some(next) {
+            self.from = self.last.and_then(|(world, frame, previous)| {
+                (world == epoch && tick.checked_sub(frame) == Some(1) && previous.fade == fade.fade)
+                    .then_some(previous.intensity)
+            });
+            self.last = Some(next);
+        }
+        let (Some(from), Some(t)) = (self.from, alpha) else { return fade };
+        if !(0.0..1.0).contains(&t) {
+            return fade;
+        }
+        let intensity = from + (fade.intensity - from) * t;
+        // W3DStatusCircle packs the intensity into all three color channels.
+        let channel = (255. * intensity.clamp(0., 1.)) as u32;
+        PresentationCameraFade { diffuse: 0xff00_0000 | channel * 0x010101, intensity, ..fade }
+    }
+}
+
 impl RenderInterpolation {
+    #[cfg(feature = "game_client")]
+    pub(super) fn camera_fade(&mut self, frame: &PresentationFrame) -> PresentationCameraFade {
+        // A retained motion step can run ahead of the last full observation.
+        // Its alpha belongs to a different tick. Don't replay an old fade.
+        let alpha = self.alpha.filter(|_| self.enabled && self.curr_frame == Some(frame.frame.0));
+        self.fade.sample(frame.host_physics_visuals.world_epoch, frame.frame.0, frame.camera_fade, alpha)
+    }
+
     // If rendering missed one or two ticks, interpolate only the last
     // tick of that interval. Replaying the entire interval would rewind
     // the pose at the next draw. Never bridge a world change or a seek.
@@ -495,6 +548,26 @@ mod tests {
     use super::*;
     use crate::assets::W3DMaterial;
     use glam::Vec3;
+
+    #[cfg(feature = "game_client")]
+    #[test]
+    fn load_fade_uses_render_phase_without_replaying_a_different_world() {
+        let mut segment = FadeSegment::default();
+        let start = PresentationCameraFade { fade: 4, intensity: 0., diffuse: 0xff000000 };
+        let next = PresentationCameraFade { intensity: 1. / 34., diffuse: 0xff070707, ..start };
+        assert_eq!(segment.sample(3, 1, start, Some(0.5)), start);
+        assert_eq!(segment.sample(3, 2, next, Some(0.)), start);
+        let mid = segment.sample(3, 2, next, Some(0.5));
+        assert_eq!(mid.intensity, 0.5 / 34.);
+        assert_eq!(mid.diffuse, 0xff030303);
+        assert_eq!(segment.sample(3, 2, next, Some(1.)), next);
+        assert_eq!(segment.sample(4, 3, start, Some(0.5)), start);
+        assert_eq!(segment.sample(4, 5, next, Some(0.5)), next);
+        let flash = PresentationCameraFade { fade: 2, ..start };
+        assert_eq!(segment.sample(4, 6, flash, Some(0.5)), flash);
+        assert_eq!(segment.sample(4, 7, next, None), next);
+        assert_eq!(segment.sample(4, 8, start, Some(0.5)), start);
+    }
 
     fn object_item(id: u32, matrix: Mat4) -> RenderItem {
         RenderItem::new(

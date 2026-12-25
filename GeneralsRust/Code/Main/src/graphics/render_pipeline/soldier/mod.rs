@@ -25,6 +25,7 @@ const FOREARM: f32 = 1.9;
 const HIP: f32 = 0.72;
 const SHOULDER: f32 = 1.5;
 const ANKLE: f32 = 0.71;
+const CONTACT_JOINTS: [usize; 4] = [11, 14, 0, 2];
 /// Shoulders above the chest joint, the chest above the hips, head above chest.
 const YOKE: f32 = 1.26;
 const SPINE: f32 = 2.37;
@@ -140,6 +141,7 @@ struct Body {
     // A retained render item may still own the last submitted pose. Only
     // recycle a buffer once all of its readers have released it.
     palettes: [Option<Arc<Vec<Mat4>>>; 2],
+    displayed_palette: usize,
     fall: Option<Box<Fall>>,
     ash: f32,
     /// Draws since he was last on screen.
@@ -278,6 +280,7 @@ impl Soldiers {
                 palette[15] = hidden(palette[15]);
             }
         }
+        body.displayed_palette = slot;
         Some(Arc::clone(owned))
     }
 
@@ -286,13 +289,22 @@ impl Soldiers {
         self.bodies.iter().find(|(key, _)| key.0 == id).is_none_or(|(_, b)| b.fall.as_ref().is_some_and(|f| f.still >= 0.5))
     }
 
-    /// Feet, hips and head for the soft contact shadow, in render space.
+    /// Feet, hips and head at the last solve, in render space.
     pub(super) fn contacts(&self, key: (ObjectID, u32)) -> Option<[Vec3; 4]> {
         let body = self.bodies.get(&key)?;
-        Some([11, 14, 0, 2].map(|i| {
+        Some(CONTACT_JOINTS.map(|i| {
             let p = body.frames[i].0;
             Vec3::new(p.x, p.z, p.y)
         }))
+    }
+
+    /// A distant walker's joints can hold while the displayed root moves.
+    /// Use the same local joint origins and transform as the skinned mesh.
+    pub(super) fn displayed_contacts(&self, key: (ObjectID, u32), world: Mat4) -> Option<[Vec3; 4]> {
+        let body = self.bodies.get(&key)?;
+        if body.unseen != 0 { return None; }
+        let palette = body.palettes[body.displayed_palette].as_ref()?;
+        Some(CONTACT_JOINTS.map(|i| (world * palette[i].w_axis).truncate()))
     }
 }
 
@@ -327,6 +339,7 @@ impl Body {
             feet: [0.; 2],
             frames: [(drive.root, Mat3::IDENTITY); JOINTS],
             palettes: [None, None],
+            displayed_palette: 0,
             fall: None,
             ash: 0.,
             unseen: 0,

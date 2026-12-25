@@ -189,6 +189,30 @@ class WorkloadsTest(unittest.TestCase):
 
 
 class PresentationClockTest(unittest.TestCase):
+    def test_follow_checks_subtick_travel_even_when_every_pose_advances(self):
+        from sample_world_presentation import check_presentation
+
+        def trace(positions, start=40):
+            return [
+                f"[TRACE presentation_clock] scene draw={i} epoch=3 tick={start + i // 2} "
+                f"worker=true scheduled=0 blend={(i % 2) / 2} eye={x},0,0"
+                for i, x in enumerate(positions)
+            ]
+
+        rows = trace(range(60))
+        result = check_presentation(rows, 40, check_motion=True)
+        self.assertEqual(result["follow_motion"]["adjacent_frames"], 59)
+        self.assertEqual(result["follow_motion"]["repeated_positions"], 0)
+        for path in ([x // 2 for x in range(60)], [0] * 60,
+                     [*range(40), *([39] * 6), *range(40, 60)]):
+            with self.assertRaisesRegex(RuntimeError, "stalled"):
+                check_presentation(trace(path), 40, check_motion=True)
+        with self.assertRaisesRegex(RuntimeError, "reversed"):
+            check_presentation(trace([*range(20), 16, *range(21, 40)]), 40, check_motion=True)
+        # A fixed view or a dozer that has already reached its destination is valid.
+        check_presentation(trace([0] * 60), 40)
+        check_presentation(trace([0] * 60, 600), 600, check_motion=True)
+
     def test_deadline_wrap_is_allowed_but_reversing_the_same_pose_fails(self):
         from sample_world_presentation import check_presentation
         rows = [
@@ -241,6 +265,9 @@ class PresentationClockTest(unittest.TestCase):
         verify([])
         with self.assertRaisesRegex(RuntimeError, "No follow HUD draws"):
             check_presentation(["[TRACE presentation_clock] " + row for row in rows[:2]], 9, True)
+        with self.assertRaisesRegex(RuntimeError, "Unstable"):
+            check_presentation(["[TRACE presentation_clock] " + row.replace("keys=4", "keys=0")
+                                for row in rows], 9, True)
         for row in ["dock tick=9 keys=3", "groups tick=9 actions=0", "hud tick=9 shortcuts=0"]:
             with self.assertRaisesRegex(RuntimeError, "Unstable"):
                 verify([row])

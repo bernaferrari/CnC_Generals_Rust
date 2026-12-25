@@ -1,5 +1,14 @@
 //! Per-frame host orchestration, menu event draining, and restore gating.
 use super::*;
+use ww3d_renderer_3d::rendering::wgpu_main_renderer::WindowFrameOutput;
+
+fn restore_frame_visible(
+    portable_frame: Option<bool>,
+    rendered: bool,
+    output: Option<WindowFrameOutput>,
+) -> bool {
+    portable_frame.unwrap_or(rendered && output == Some(WindowFrameOutput::Surface))
+}
 
 impl GeneralsGpuiHostView {
     fn drain_and_apply_menu_events(&mut self, cx: &mut Context<Self>) -> Result<(), String> {
@@ -92,17 +101,20 @@ impl GeneralsGpuiHostView {
         } else {
             (phys_w, phys_h)
         };
+        let fullscreen = window.is_fullscreen();
+        let fullscreen_changed = self.gpui_host.as_ref().is_some_and(|host| host.is_fullscreen() != fullscreen);
         let scale_changed = self.gpui_host.as_ref().is_some_and(|host| host.scale_factor() != scale);
         let window_changed = scale_changed || (phys_w, phys_h) != self.last_physical_size;
         // Finish gestures against the old viewport before changing the
         // scale, projection, or native window layout.
-        if (window_changed || surface != self.last_surface_size) && !self.acquire_command_world() {
+        if (window_changed || fullscreen_changed || surface != self.last_surface_size)
+            && !self.acquire_command_world()
+        {
             return self.init_error.is_none();
         }
         let Some(gpui_host) = self.gpui_host.as_ref() else {
             return false;
         };
-        let fullscreen = window.is_fullscreen();
         // GPUI and AppKit size the content view in logical points. The
         // existing resize notification below remains the sole place that
         // changes the WGPU target, HUD layout and input scale.
@@ -111,10 +123,7 @@ impl GeneralsGpuiHostView {
                 f32::from(viewport.width).round() as i32,
                 f32::from(viewport.height).round() as i32,
             );
-            if host.projected_window.is_none() || scale_changed
-                || (phys_w, phys_h) != self.last_physical_size
-                || gpui_host.is_fullscreen() != fullscreen
-            {
+            if host.projected_window.is_none() || window_changed || fullscreen_changed {
                 let limit = window.display(cx).map_or(current, |display| {
                     let visible = display.visible_bounds().size;
                     let title = (f32::from(window.bounds().size.height) - f32::from(viewport.height))
@@ -149,7 +158,7 @@ impl GeneralsGpuiHostView {
                 }
             }
         }
-        if gpui_host.is_fullscreen() != fullscreen && let Some(engine) = self.engine.as_mut() {
+        if fullscreen_changed && let Some(engine) = self.engine.as_mut() {
             // The green AppKit button can change modes without a game command.
             engine.is_windowed = !fullscreen;
             engine.message_processor.set_fullscreen(fullscreen);
@@ -588,7 +597,8 @@ impl GeneralsGpuiHostView {
             if present {
                 #[cfg(target_os = "macos")]
                 engine.ww3d.lock().overlap_window_submit(
-                    !self.menu_visible && engine.current_state == super::super::GameState::InGame,
+                    // Submit the first restored drawable before uncovering the window.
+                    !restoring && !self.menu_visible && engine.current_state == super::super::GameState::InGame,
                 );
                 if let Err(err) = engine.render() {
                     warn!("Engine render failed: {err:#}");
@@ -740,8 +750,11 @@ impl GeneralsGpuiHostView {
             }
             // Keep the restore preview until this world's first frame has
             // actually reached the compositor, including asynchronous copies.
-            let visible = self.portable.as_ref().map_or(presented, |frames| frames.has_frame());
-            if visible && restoring
+            if restoring && restore_frame_visible(
+                self.portable.as_ref().map(|frames| frames.has_frame()),
+                presented,
+                engine.render_pipeline.last_window_frame_output(),
+            )
                 && let Some(restore) = engine.gpui_menu.as_mut().and_then(|host| host.restore.take())
             {
                 restore.retire(window);
@@ -783,5 +796,20 @@ impl GeneralsGpuiHostView {
     fn restore_waiting(&self) -> bool {
         self.engine.as_ref().and_then(|engine| engine.gpui_menu.as_ref())
             .and_then(|host| host.restore.as_ref()).is_some_and(|r| r.waiting())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{WindowFrameOutput::*, restore_frame_visible};
+
+    #[test]
+    fn restore_waits_for_a_current_native_drawable_or_completed_portable_copy() {
+        assert!(!restore_frame_visible(None, false, Some(Surface)));
+        assert!(!restore_frame_visible(None, true, None));
+        assert!(!restore_frame_visible(None, true, Some(OcclusionFallback)));
+        assert!(restore_frame_visible(None, true, Some(Surface)));
+        assert!(!restore_frame_visible(Some(false), true, Some(Surface)));
+        assert!(restore_frame_visible(Some(true), false, None));
     }
 }

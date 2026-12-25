@@ -15,7 +15,8 @@ pub(super) struct WindowSurfaceState {
     // Keep the exact acquisition result, even on timeout. Retrying in
     // begin_render would block twice or bypass the occlusion fallback.
     pub(super) reserved: Option<Result<wgpu::SurfaceTexture, ww3d_gpu::GpuError>>,
-    pub(super) surface: wgpu::Surface<'static>,
+    surface: wgpu::Surface<'static>,
+    source: Option<WindowSource>,
     pub(super) config: wgpu::SurfaceConfiguration,
     depth: Option<DepthTarget>,
     /// COPY_SRC target used when Metal returns Occluded/Timeout so present-frame
@@ -25,9 +26,81 @@ pub(super) struct WindowSurfaceState {
     present_modes: Vec<wgpu::PresentMode>,
 }
 
+/// Keep the safe handle provider alive so a lost surface can be recreated
+/// on the same native view. Never cache the platform's raw pointers.
+pub(super) enum WindowSource {
+    DisplayAndWindow(Arc<dyn wgpu::DisplayAndWindowHandle>),
+    Window(Arc<dyn wgpu::WindowHandle>),
+}
+
+impl std::fmt::Debug for WindowSource {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        self.target().fmt(f)
+    }
+}
+
+impl WindowSource {
+    pub(super) fn retain(
+        target: wgpu::SurfaceTarget<'static>,
+    ) -> (wgpu::SurfaceTarget<'static>, Option<Self>) {
+        let source = match target {
+            wgpu::SurfaceTarget::DisplayAndWindow(handle) => Self::DisplayAndWindow(handle.into()),
+            wgpu::SurfaceTarget::Window(handle) => Self::Window(handle.into()),
+            other => return (other, None),
+        };
+        (source.target(), Some(source))
+    }
+
+    fn target(&self) -> wgpu::SurfaceTarget<'static> {
+        match self {
+            Self::DisplayAndWindow(handle) => handle.clone().into(),
+            Self::Window(handle) => {
+                wgpu::SurfaceTarget::from_window_without_display(handle.clone())
+            }
+        }
+    }
+}
+
+// Like DX8Wrapper::End_Scene, recover a stale swapchain even when the
+// window size hasn't changed. A timeout or occlusion must never wait twice.
+fn acquire_with_recovery<S, T>(
+    surface: &mut S,
+    mut acquire: impl FnMut(&S) -> Result<T, GpuError>,
+    recreate: impl FnOnce() -> Result<S, GpuError>,
+    configure: impl FnOnce(&S),
+) -> Result<T, GpuError> {
+    use ww3d_gpu::GpuError::{SurfaceLost, SurfaceOutdated};
+    match acquire(surface) {
+        Err(SurfaceLost) => *surface = recreate()?,
+        Err(SurfaceOutdated) => {}
+        result => return result,
+    }
+    configure(surface);
+    acquire(surface)
+}
+
 impl WindowSurfaceState {
+    pub(super) fn acquire(
+        &mut self,
+        instance: &wgpu::Instance,
+        device: &wgpu::Device,
+    ) -> Result<wgpu::SurfaceTexture, GpuError> {
+        acquire_with_recovery(
+            &mut self.surface,
+            ww3d_gpu::acquire_surface_texture,
+            || {
+                let source = self.source.as_ref().ok_or(GpuError::SurfaceLost)?;
+                instance.create_surface(source.target()).map_err(|err| {
+                    GpuError::OperationFailed(format!("Could not recreate window surface: {err}"))
+                })
+            },
+            |surface| surface.configure(device, &self.config),
+        )
+    }
+
     pub(super) fn new(
         surface: wgpu::Surface<'static>,
+        source: Option<WindowSource>,
         adapter: &wgpu::Adapter,
         device: &wgpu::Device,
         config: &EngineConfig,
@@ -83,6 +156,7 @@ impl WindowSurfaceState {
         Self {
             reserved: None,
             surface,
+            source,
             config: surface_config,
             depth,
             occlusion_fallback,
@@ -382,4 +456,68 @@ fn select_alpha_mode(supported: &[wgpu::CompositeAlphaMode]) -> wgpu::CompositeA
         .copied()
         .find(|mode| *mode == wgpu::CompositeAlphaMode::Opaque)
         .unwrap_or(supported[0])
+}
+
+#[cfg(test)]
+mod tests {
+    use super::acquire_with_recovery;
+    use ww3d_gpu::GpuError::*;
+
+    #[test]
+    fn stale_surface_reconfigures_before_one_retry() {
+        for (error, expected) in [(SurfaceLost, 2), (SurfaceOutdated, 1)] {
+            let configured = std::cell::Cell::new(0);
+            let mut first = Some(error);
+            let result = acquire_with_recovery(
+                &mut 1,
+                |surface| match first.take() {
+                    Some(error) => Err(error),
+                    None => {
+                        assert_eq!(configured.get(), *surface);
+                        Ok(*surface)
+                    }
+                },
+                || Ok(2),
+                |surface| configured.set(*surface),
+            );
+            assert_eq!(result.unwrap(), expected);
+        }
+        let mut attempts = [Err::<(), _>(SurfaceOutdated), Err(SurfaceLost)].into_iter();
+        let result =
+            acquire_with_recovery(&mut (), |_| attempts.next().unwrap(), || panic!(), |_| {});
+        assert!(matches!(result, Err(SurfaceLost)));
+    }
+
+    #[test]
+    fn failed_recreation_does_not_configure_the_lost_surface() {
+        let mut surface = 1;
+        let result = acquire_with_recovery(
+            &mut surface,
+            |_| Err::<(), _>(SurfaceLost),
+            || Err(DeviceLost),
+            |_| panic!("configured a lost surface"),
+        );
+        assert!(matches!(result, Err(DeviceLost)));
+        assert_eq!(surface, 1);
+    }
+
+    #[test]
+    fn blocked_or_invalid_drawables_skip_recovery() {
+        for error in [
+            SurfaceOccluded,
+            SurfaceTimeout,
+            SurfaceValidation,
+            OutOfMemory,
+            DeviceLost,
+        ] {
+            let mut first = Some(error);
+            let result = acquire_with_recovery(
+                &mut (),
+                |_| Err::<(), _>(first.take().unwrap()),
+                || panic!("unexpected surface recreation"),
+                |_| panic!("unexpected surface reconfiguration"),
+            );
+            assert!(result.is_err());
+        }
+    }
 }

@@ -498,7 +498,9 @@ impl GeneralsGpuiHostView {
         }
     }
 
-    pub(super) fn forward_key(&mut self, keystroke: &gpui::Keystroke, pressed: bool, repeat: bool) {
+    pub(super) fn forward_key(
+        &mut self, keystroke: &gpui::Keystroke, pressed: bool, repeat: bool, keypad: Option<KeyCode>,
+    ) {
         if self.menu_visible {
             return;
         }
@@ -585,7 +587,11 @@ impl GeneralsGpuiHostView {
             }
             return;
         }
-        let mapped = if !pressed {
+        let mapped = if let Some(code) = keypad {
+            // Preserve the character for chat. CommandMap and camera holds
+            // distinguish physical keypad digits from number-row groups.
+            Some((PhysicalKey::Code(code), Key::Character(keystroke.key.as_str().into())))
+        } else if !pressed {
             self.translated
                 .remove(&keystroke.key)
                 .unwrap_or_else(|| map_gpui_keystroke(keystroke))
@@ -690,7 +696,9 @@ impl GeneralsGpuiHostView {
         if let Some((physical, logical)) = mapped {
             // Enter/Escape can dismiss a menu before the physical key
             // comes up. Only gameplay presses own repeats and releases.
-            if (repeat || !pressed) && !engine.keys_pressed.contains(&logical) {
+            // A number-row key can share its logical digit with a held
+            // keypad key. Always let the physical keypad release clear it.
+            if (repeat || (!pressed && keypad.is_none())) && !engine.keys_pressed.contains(&logical) {
                 return;
             }
             // GeneralsExpPoints.cpp consumes Escape. This overlay deliberately

@@ -56,12 +56,7 @@ impl CnCGameEngine {
             return view;
         }
         let camera = self.displayed_camera();
-        let offset = camera.camera_position - self.render_limit.displayed_eye(camera.camera_position);
-        if offset == glam::Vec3::ZERO {
-            camera.view_matrix
-        } else {
-            camera.view_matrix * glam::Mat4::from_translation(offset)
-        }
+        self.render_limit.displayed_view(camera.camera_position, camera.view_matrix)
     }
 
     pub fn render(&mut self) -> Result<()> {
@@ -346,7 +341,7 @@ impl CnCGameEngine {
             || following
             || self.look_at_modes.look_at_host_is_scrolling();
         #[cfg(feature = "game_client")]
-        let (camera_base_pos, camera_zoom, raw_view_matrix, projection_matrix, camera_viewport, camera_target_y) =
+        let (camera_base_pos, camera_zoom, raw_view_matrix, projection_matrix, camera_viewport, camera_target) =
             if let Some(view) = decoupled_view.as_ref() {
                 (
                     view.camera.camera_position,
@@ -354,7 +349,7 @@ impl CnCGameEngine {
                     view.camera.view_matrix,
                     view.camera.projection_matrix,
                     view.camera.viewport,
-                    view.target.y,
+                    view.target,
                 )
             } else {
                 let cam = &self.game_logic.session_view.camera;
@@ -364,13 +359,13 @@ impl CnCGameEngine {
                     cam.view_matrix,
                     cam.projection_matrix,
                     cam.viewport,
-                    self.game_logic.session_view.target.y,
+                    self.game_logic.session_view.target,
                 )
             };
         #[cfg(not(feature = "game_client"))]
-        let (camera_base_pos, camera_zoom, raw_view_matrix, projection_matrix) = {
+        let (camera_base_pos, camera_zoom, raw_view_matrix, projection_matrix, camera_target) = {
             let cam = &self.game_logic.session_view.camera;
-            (cam.camera_position, cam.camera_zoom, cam.view_matrix, cam.projection_matrix)
+            (cam.camera_position, cam.camera_zoom, cam.view_matrix, cam.projection_matrix, self.game_logic.session_view.target)
         };
         // The worker can advance the selected unit before the host runs
         // LookAt again. Sample its actual mesh displacement in that case.
@@ -384,42 +379,43 @@ impl CnCGameEngine {
                 let camera = self.displayed_camera();
                 Some(camera.constrain_target_if_cached(shown) - camera.constrain_target_if_cached(anchor))
             });
-        let camera_position = if let Some(offset) = tracking {
-            self.render_limit.track_drawable(camera_base_pos, offset)
+        // A borrowed camera is already at the end of the earlier segment.
+        let advanced = self.last_presentation_frame.as_ref().is_some_and(|f| draw_tick > f.frame.0);
+        let (camera_position, camera_zoom) = if let Some(offset) = tracking {
+            (self.render_limit.track_drawable(camera_base_pos, offset), camera_zoom)
+        } else if !advanced && let Some(alpha) = interpolation_alpha
+            && let Some(shown) = self.render_limit.present_keyboard(super::render_limit::KeyboardView {
+                eye: camera_base_pos,
+                target: camera_target,
+                view: raw_view_matrix,
+                zoom: camera_zoom,
+            }, alpha)
+        {
+            shown
         } else {
-            // A borrowed camera is already at the end of the earlier segment.
-            let advanced = self.last_presentation_frame.as_ref().is_some_and(|f| draw_tick > f.frame.0);
-            self.render_limit.present_camera(camera_base_pos, interpolation_alpha, continuous && !advanced)
+            (self.render_limit.present_camera(camera_base_pos, interpolation_alpha, continuous && !advanced), camera_zoom)
         };
-        let view_matrix = {
-            let offset = camera_base_pos - self.render_limit.displayed_eye(camera_base_pos);
-            if offset == glam::Vec3::ZERO {
-                raw_view_matrix
-            } else {
-                raw_view_matrix * glam::Mat4::from_translation(offset)
-            }
-        };
+        let view_matrix = self.render_limit.displayed_view(camera_base_pos, raw_view_matrix);
         #[cfg(feature = "game_client")]
         {
             let ui = self.game_client.in_game_ui_subsystem();
+            let camera = crate::graphics::radar_view::RadarCamera::capture_from_parts(
+                camera_viewport,
+                view_matrix,
+                projection_matrix,
+                camera_target.y,
+                decoupled_meta.as_deref().map_or_else(
+                    || self.game_logic.radar().terrain_average_z(),
+                    |meta| meta.radar_terrain_average_z,
+                ),
+            );
             let radar_frame = if let Some(meta) = decoupled_meta.as_deref() {
-                let camera = crate::graphics::radar_view::RadarCamera::capture_from_parts(
-                    camera_viewport,
-                    view_matrix,
-                    projection_matrix,
-                    camera_target_y,
-                    meta.radar_terrain_average_z,
-                );
                 crate::graphics::ui_radar::NativeRadarFrame::capture_with_owner(
                     camera,
                     &meta.radar_owner_identity,
                     ui,
                 )
             } else {
-                let camera = crate::graphics::radar_view::RadarCamera::capture(
-                    &self.game_logic.session_view,
-                    self.game_logic.radar().terrain_average_z(),
-                );
                 crate::graphics::ui_radar::NativeRadarFrame::capture(
                     camera,
                     self.game_logic.radar(),

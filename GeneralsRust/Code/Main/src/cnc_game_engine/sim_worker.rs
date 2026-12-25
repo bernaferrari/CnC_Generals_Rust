@@ -36,7 +36,7 @@ use std::sync::{
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
-const STEP: Duration = Duration::from_nanos(33_333_333);
+const STEP: Duration = super::run_loop::HEADLESS_LOGIC_INTERVAL;
 // The host and the autonomous worker must agree on when to start the same
 // tick. Presentation never changes the gameplay timestep.
 pub(super) const PRESENT_LEAD: Duration = Duration::from_millis(16);
@@ -1144,9 +1144,9 @@ impl super::CnCGameEngine {
         self.render_pipeline.finish_draw_tick(job.scene.native_draw_world);
         self.pending_physical_gather_attempts = job.pending_gather_attempts;
         if action == TickReturn::Publish {
-            if job.next_tick.is_some() {
-                self.next_sim_tick_at = job.next_tick;
-            }
+            // A pause or speed change can retire the clock while this job
+            // is still in flight. Never restore debt from that old clock.
+            self.next_sim_tick_at = self.next_sim_tick_at.and(job.next_tick);
             std::mem::swap(&mut self.collapse_dust, &mut visuals.collapse_dust);
             std::mem::swap(&mut self.crash_breakup, &mut visuals.crash_breakup);
             std::mem::swap(&mut self.gunfire, &mut visuals.gunfire);
@@ -1462,6 +1462,13 @@ impl super::CnCGameEngine {
         let modern_health = self.modern_setting("ModernHealth", 0);
         let modern_contrast = self.modern_setting("ModernContrast", 0) != 0;
         let modern_motion = self.modern_setting("ModernMotion", 0) != 0;
+        // Held camera commands are integrated by the client. An autonomous
+        // catch-up batch would advance units for several ticks with one
+        // stationary view, then jump on the next host handoff.
+        let camera_needs_tick = self.camera_rotate_left_held != self.camera_rotate_right_held
+            || self.camera_zoom_in_held != self.camera_zoom_out_held
+            || self.look_at_modes.look_at_host_is_scrolling()
+            || self.render_limit.wheel_pending();
         let pending_feedback: Vec<SimFeedback> = self.sim_feedback.drain(..).collect();
         let epoch = self.host_direct_visual_world_epoch;
         let local_player_id = self.current_player_id;
@@ -1530,7 +1537,9 @@ impl super::CnCGameEngine {
                 .filter(|_| self.fixed_logic_step.is_none()),
             // Planned orders and repeat purchases are produced on the host,
             // immediately before each logic tick. Never skip their command phase.
-            observe_frame: if self.planned_orders.needs_tick() || self.production_loops.needs_tick()
+            observe_frame: if camera_needs_tick
+                || self.planned_orders.needs_tick()
+                || self.production_loops.needs_tick()
             {
                 Some(0)
             } else {
@@ -2036,6 +2045,60 @@ mod tests {
         let mut clock = crate::cnc_game_engine::display_clock::AnimationClock::default();
         for _ in 0..30 { clock.advance(1); }
         assert_eq!(clock.millis(), 1000);
+    }
+
+    #[test]
+    fn skirmish_speed_selects_the_matching_simulation_clock() {
+        use super::super::{fps_limiter::FpsLimiterState, render_limit::RenderLimit};
+        let mut limiter = FpsLimiterState::new(30, true);
+        let start = Instant::now();
+        let mut host = RenderLimit::load(std::path::Path::new("."));
+        let mut deadline = None;
+        for rate in [30, 60, 45, 15, 1000, 120, 30] {
+            limiter.apply_new_game(rate);
+            let period = limiter.skirmish_interval();
+            let cadence = period.map(|step| (7, step));
+            assert!(host.begin_window(start, cadence, false, &mut deadline));
+            assert_eq!(host.worker_matches_window(7, period), rate == 30);
+            assert!(!host.worker_matches_window(8, period));
+            // A command can arrive between the host wake and worker launch.
+            assert!(!host.worker_matches_window(7, Some(STEP * 2)));
+            if let Some(period) = period {
+                assert!(!host.begin_window(start + period / 2, cadence, false, &mut deadline));
+                assert!(host.begin_window(start + period, cadence, false, &mut deadline));
+            }
+        }
+    }
+
+    #[test]
+    fn resume_and_world_changes_retire_debt_but_normal_draws_keep_the_deadline() {
+        use super::super::render_limit::RenderLimit;
+        let start = Instant::now();
+        let normal = Some((7, STEP));
+        // The opt-in headroom probe runs a faster worker on a normal window.
+        for period in [STEP, Duration::from_nanos(1_000_000_000 / 32)] {
+            for (transition, planning) in [
+                (None, false),
+                (Some((8, STEP)), false),
+                (Some((7, STEP * 2)), false),
+                (normal, true),
+            ] {
+                let mut host = RenderLimit::load(std::path::Path::new("."));
+                let mut next = None;
+                assert!(host.begin_window(start, normal, false, &mut next));
+                assert!(advance_sim_tick_deadline(&mut next, start, PRESENT_LEAD, period));
+                assert!(!host.begin_window(start + STEP / 2, normal, false, &mut next));
+                assert_eq!(next, Some(start + period));
+                host.begin_window(start + STEP, transition, planning, &mut next);
+                assert!(next.is_none());
+                let resumed = start + Duration::from_secs(10);
+                assert!(host.begin_window(resumed, normal, false, &mut next));
+                assert!(advance_sim_tick_deadline(&mut next, resumed, PRESENT_LEAD, period));
+                assert_eq!(next, Some(resumed + period));
+                assert!(!another_step_due(resumed, next, 1, 8, None));
+                assert!(!advance_sim_tick_deadline(&mut next, resumed, PRESENT_LEAD, period));
+            }
+        }
     }
 
     #[test]

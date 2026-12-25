@@ -570,6 +570,7 @@ impl CnCGameEngine {
             log::error!("receiving wheel camera setters: {error}");
         }
         if admitted && matches!(self.current_state, GameState::InGame | GameState::Paused) {
+            self.render_limit.snap_camera();
             self.update_mouse_world_position();
             self.sync_context_mouse_cursor();
         }
@@ -839,6 +840,20 @@ impl CnCGameEngine {
         );
         let zoom_steps = game_engine::common::game_common::LOGICFRAMES_PER_SECOND as f32 * dt;
         let modern_zoom = zoom_in != zoom_out && self.modern_camera_enabled();
+        // The key setters run once per client tick. Capture their actual start
+        // after any direct gestures, before zoom can replace the cursor anchor.
+        let before_keys = ((left != right || zoom_in != zoom_out)
+            && !self.is_mmb_rotating && !self.is_rmb_scrolling
+            && self.game_logic.session_view.camera.camera_slave_mode.is_none())
+            .then(|| {
+                let view = &self.game_logic.session_view;
+                crate::cnc_game_engine::render_limit::KeyboardView {
+                    eye: view.camera.camera_position,
+                    target: view.target,
+                    view: view.camera.view_matrix,
+                    zoom: view.camera.camera_zoom,
+                }
+            });
         if let Err(error) = self.with_native_camera_input_effects(|world, effects, mut input| {
             input.held_keys(
                 left,
@@ -856,6 +871,9 @@ impl CnCGameEngine {
         }
         if modern_zoom {
             self.modern_zoom_at_cursor(if zoom_in { -zoom_steps } else { zoom_steps });
+        }
+        if let Some(from) = before_keys && from.view != self.game_logic.session_view.camera.view_matrix {
+            self.render_limit.keyboard_motion(from, self.game_logic.session_view.target);
         }
 
         self.update_camera_tracking_drawable();
@@ -1573,6 +1591,9 @@ impl CnCGameEngine {
         let position = self.mouse_position;
         let in_match = matches!(self.current_state, GameState::InGame | GameState::Paused);
         let enabled = in_match && self.lookat_input_enabled();
+        if enabled {
+            self.render_limit.snap_camera();
+        }
         if let Err(error) = self.with_native_camera_input_effects(|world, effects, mut input| {
             input
                 .delivered_cursor(Some(position), in_match, enabled, world, effects)

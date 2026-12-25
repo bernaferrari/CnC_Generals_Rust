@@ -579,12 +579,14 @@ def sample(process, directory, seconds, warmup, states=MENU, memory=False, pan=F
     return result
 
 
-def check_presentation(lines, start_tick, follow=False):
+def check_presentation(lines, start_tick, follow=False, *, check_motion=False):
     """Check consecutive draws, including repeats while the worker owns the next tick."""
     previous = None
     draws = repeats = wraps = busy = 0
     frozen = reversals = 0
     last_eye = last_move = None
+    travel = []
+    travel_draws = 0
     dock_keys, actions, shortcuts = set(), set(), set()
     history = []
     checked = 0
@@ -617,15 +619,28 @@ def check_presentation(lines, start_tick, follow=False):
                 wraps += deadline < old_deadline
             else:
                 last_eye = last_move = None
+                if travel:
+                    # Don't compare the end of one world to the start of another.
+                    travel_draws += 1
             # A monotone clock can still drive the wrong camera segment.
             # Use the actual submitted eye, including retained draws that
             # arrive too quickly for the status-file sampler to observe.
             eye = tuple(map(float, row["eye"].split(","))) if "eye" in row else None
+            # The Lone Eagle dozer is moving steadily during this part of
+            # the follow fixture. Exclude order admission and arrival. Use
+            # scene records, as status polling can miss every other draw.
+            driving = check_motion and 40 <= tick <= 240
+            if driving:
+                travel_draws += 1
+                if eye:
+                    travel.append((travel_draws, eye))
             move = None
             if eye and last_eye and math.dist(eye, last_eye) > 0.001:
                 move = tuple(b - a for a, b in zip(last_eye, eye))
                 if last_move and sum(a * b for a, b in zip(move, last_move)) < 0:
                     reversals += 1
+                    if driving and len(travel) >= 3:
+                        raise RuntimeError(f"Follow camera reversed on draw {row['draw']}")
             last_eye, last_move = eye, move
             previous = row["epoch"], tick, pose, deadline
             # Look for an isolated gap at a fixed camera. Requiring eligibility
@@ -654,9 +669,19 @@ def check_presentation(lines, start_tick, follow=False):
     if follow and not (dock_keys or actions or shortcuts):
         raise RuntimeError("No follow HUD draws recorded. Keep the window visible for the HUD check "
                            "or use --check-scene-clock for an unattended scene-only run.")
-    if follow and (len(dock_keys) != 1 or not actions or 0 in actions or not shortcuts or 0 in shortcuts):
+    if follow and (len(dock_keys) != 1 or 0 in dock_keys or not actions or 0 in actions
+                   or not shortcuts or 0 in shortcuts):
         raise RuntimeError(f"Unstable follow HUD: keys={dock_keys}, actions={actions}, shortcuts={shortcuts}")
+    motion = camera_motion(travel)
+    if travel_draws >= 12:
+        if not motion or motion["adjacent_frames"] < 10:
+            raise RuntimeError("Missing consecutive follow camera positions")
+        # Allow isolated stalls and rounding at a deadline. A 30 Hz
+        # camera on a 60 Hz surface would repeat half its positions.
+        if motion["longest_repeat_run"] >= 5 or motion["repeated_positions"] * 4 >= motion["adjacent_frames"]:
+            raise RuntimeError(f"Follow camera stalled during continuous movement: {motion}")
     return dict(draws=draws, stable_unit_checks=checked, worker_draws=busy, repeated_ticks=repeats, deadline_rewinds=wraps,
+                follow_motion=motion,
                 frozen_poses=frozen, camera_reversals=reversals,
                 dock_keys=sorted(dock_keys), group_actions=sorted(actions), shortcuts=sorted(shortcuts))
 
@@ -1157,7 +1182,7 @@ def measure_match(args, process, directory, timing_log, log, sequence):
         if args.check_presentation:
             require_hud = args.drive and args.check_presentation == "full"
             report["presentation"] = check_presentation(
-                lines, args.warmup + args.settle_ticks, require_hud)
+                lines, args.warmup + args.settle_ticks, require_hud, check_motion=args.drive)
             report["presentation"]["follow_hud_checked"] = require_hud
         if args.gpu_timings:
             report["split_gpu_phases"] = args.gpu_phases
@@ -1360,7 +1385,7 @@ def parse_args(argv=None):
                         help="sample game process RSS via ps every five seconds (macOS/Linux)")
     check = parser.add_mutually_exclusive_group()
     check.add_argument("--check-presentation", action="store_const", const="full",
-                       help="Check draw order. With --drive, also verify the modern dock, groups and shortcuts.")
+                       help="Check draw order. With --drive, verify the HUD and camera travel on ticks 40–240.")
     check.add_argument("--check-scene-clock", dest="check_presentation", action="store_const", const="scene",
                        help="Check scene draw order only. An occluded window may never paint the GPUI HUD.")
     parser.add_argument("--require-worker", action="store_true",

@@ -135,7 +135,7 @@ impl RenderPipeline {
                 let pose = anchor.moved(interpolation.object_correction(id));
                 shadow.opacity = if interpolation.hidden(InterpKey::Object(id)) { 0. } else { pose.opacity };
                 let joints = pose.joints.map(|fixed| shadow.module_index
-                    .and_then(|module| self.soldiers.contacts((id, module))).unwrap_or(fixed));
+                    .and_then(|module| self.soldiers.displayed_contacts((id, module), pose.world)).unwrap_or(fixed));
                 Some((pose.world, shadow.size, joints))
             });
             return;
@@ -188,7 +188,7 @@ impl RenderPipeline {
             let contacts = if shadow.infantry_height.is_some()
                 || (retail_infantry && shadow.offset == Vec2::ZERO)
             {
-                soldiers.contacts((ObjectID(shadow.object_id), module_index))
+                soldiers.displayed_contacts((ObjectID(shadow.object_id), module_index), world)
                     .or_else(|| pose.infantry_contacts(world))
             } else {
                 None
