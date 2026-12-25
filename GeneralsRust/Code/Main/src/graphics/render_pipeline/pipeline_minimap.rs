@@ -241,23 +241,33 @@ impl RenderPipeline {
         Ok(())
     }
 
-    pub(crate) fn load_heightmap_from_runtime_terrain_with_source_reader(
+    /// Select the heightmap and hydrate its source tiles from the mounted archive.
+    /// The runtime path already has the receiving CPU map on restore. Decoding
+    /// its classes a second time would also replace the just-frozen radar colors.
+    pub(crate) fn load_map_terrain_with_source_reader(
         &mut self,
         device: &Arc<wgpu::Device>,
         queue: &Arc<wgpu::Queue>,
+        world_bounds: (Vec3, Vec3),
         read_virtual_file: &(dyn Fn(&str) -> Option<Vec<u8>> + Sync),
-    ) -> Result<bool> {
-        self.load_heightmap_from_runtime_terrain_inner(device, queue, Some(read_virtual_file))
-    }
-
-    fn load_heightmap_from_runtime_terrain_inner(
-        &mut self,
-        device: &Arc<wgpu::Device>,
-        queue: &Arc<wgpu::Queue>,
-        read_virtual_file: Option<&(dyn Fn(&str) -> Option<Vec<u8>> + Sync)>,
     ) -> Result<bool> {
         #[cfg(feature = "game_client")]
         {
+            let hydrate = |pipeline: &mut Self| {
+                pipeline.hydrate_native_terrain_gpu_with_source_reader(
+                    device,
+                    queue,
+                    read_virtual_file,
+                )
+            };
+            if self.heightmap_hint().is_some() {
+                match self.load_heightmap_from_hint(device, queue, Some(world_bounds)) {
+                    // Hint loading has no archive reader. Even a successful
+                    // hint needs the receiving mount's tiles and bridge models.
+                    Ok(()) => return hydrate(self),
+                    Err(err) => warn!("Heightmap hint failed, trying runtime terrain: {err}"),
+                }
+            }
             if self.native_terrain.is_none() {
                 let Some(frame) = self.presentation_frame.as_ref() else {
                     return Ok(false);
@@ -265,15 +275,16 @@ impl RenderPipeline {
                 let candidate = Self::prepare_native_terrain_cpu(&frame.world_env)?;
                 self.install_native_terrain_cpu(candidate);
             }
-            if let Some(read_virtual_file) = read_virtual_file {
-                self.hydrate_native_terrain_gpu_with_source_reader(device, queue, read_virtual_file)
-            } else {
-                self.hydrate_native_terrain_gpu(device, queue)
-            }
+
+            // Keep the previous retry on a failed GPU initialization only.
+            hydrate(self).or_else(|err| {
+                warn!("Runtime terrain GPU initialization failed, retrying: {err}");
+                hydrate(self)
+            })
         }
         #[cfg(not(feature = "game_client"))]
         {
-            let _ = (device, queue, read_virtual_file);
+            let _ = (device, queue, world_bounds, read_virtual_file);
             Ok(false)
         }
     }

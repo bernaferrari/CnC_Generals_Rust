@@ -6,10 +6,8 @@ fn visual(raw: u8) -> game_client::terrain::terrain_visual::TerrainVisualImpl {
     visual.load_heightmap_from_data(map, None, None).unwrap();
     visual
 }
-#[test]
-#[ignore = "requires native GPU for actual RenderPipeline construction"]
-fn installed_terrain_water_tracks_completed_frame_changes() {
-    use crate::presentation_frame::{PresentationFrame, PresentationWaterArea};
+
+fn terrain_pipeline() -> (GraphicsSystem, RenderPipeline) {
     let engine = ww3d_engine::init_headless_blocking(ww3d_engine::EngineConfig {
         width: 32,
         height: 32,
@@ -26,7 +24,65 @@ fn installed_terrain_water_tracks_completed_frame_changes() {
         )
         .unwrap()
     };
-    let mut render = RenderPipeline::initialize(engine, &graphics).unwrap();
+    let render = RenderPipeline::initialize(engine, &graphics).unwrap();
+    (graphics, render)
+}
+
+#[test]
+#[ignore = "requires native GPU for actual RenderPipeline construction"]
+fn map_terrain_reads_mounted_tile_once_with_or_without_hint() {
+    use crate::presentation_frame::{PresentationFrame, PresentationTerrainTextureClass};
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    let (graphics, mut render) = terrain_pipeline();
+    let mut logic = crate::game_logic::GameLogic::new();
+    let mut frame = PresentationFrame::try_build_from_logic(&mut logic, 0).unwrap();
+    frame.world_env.terrain_texture_classes = vec![PresentationTerrainTextureClass {
+        first_tile: 0,
+        num_tiles: 1,
+        width: 1,
+        name: "ArchiveTestRock".into(),
+    }];
+    let bounds = frame.world_env.world_bounds_vec3();
+    render.set_presentation_frame(Some(Arc::new(frame)));
+    let mut tga = std::io::Cursor::new(Vec::new());
+    image::RgbaImage::new(64, 64)
+        .write_to(&mut tga, image::ImageFormat::Tga)
+        .unwrap();
+
+    for hint in [None, Some("unused-heightmap.png".to_owned())] {
+        render.install_native_terrain_cpu(Some(visual(40)));
+        render.set_heightmap_hint(hint);
+        let reads = AtomicUsize::new(0);
+        // Force the bare-name fallback after the Art/Terrain candidate misses.
+        let read = |path: &str| {
+            (path == "ArchiveTestRock.tga").then(|| {
+                reads.fetch_add(1, Ordering::Relaxed);
+                tga.get_ref().clone()
+            })
+        };
+        assert!(
+            render
+                .load_map_terrain_with_source_reader(
+                    &graphics.device_arc(),
+                    &graphics.queue_arc(),
+                    bounds,
+                    &read,
+                )
+                .unwrap()
+        );
+        assert_eq!(reads.into_inner(), 1);
+        let terrain = render.native_terrain().unwrap();
+        assert!(terrain.has_real_source_tiles());
+        assert_eq!(terrain.get_raw_map_height(1, 1), 40);
+    }
+}
+
+#[test]
+#[ignore = "requires native GPU for actual RenderPipeline construction"]
+fn installed_terrain_water_tracks_completed_frame_changes() {
+    use crate::presentation_frame::{PresentationFrame, PresentationWaterArea};
+    let (graphics, mut render) = terrain_pipeline();
     render.install_native_terrain_cpu(Some(visual(0)));
     render
         .hydrate_native_terrain_gpu(&graphics.device_arc(), &graphics.queue_arc())

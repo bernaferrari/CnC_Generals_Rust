@@ -370,68 +370,22 @@ impl CnCGameEngine {
             assets.archive_file_system_mut().concurrent_read_snapshot()
         };
 
-        let hint_loaded = if render_pipeline.heightmap_hint().is_some() {
-            match render_pipeline.load_heightmap_from_hint(
-                &graphics_system.device_arc(),
-                &graphics_system.queue_arc(),
-                Some(bounds),
-            ) {
-                Ok(()) => true,
-                Err(err) => {
-                    warn!(
-                        "Failed to load terrain visual from heightmap hint for '{}': {}",
-                        map_name, err
-                    );
-                    false
-                }
-            }
-        } else {
-            false
-        };
-
-        if !hint_loaded {
-            let read_virtual_file = archive_snapshot_reader(archive_snapshot.clone());
-            match render_pipeline.load_heightmap_from_runtime_terrain_with_source_reader(
-                &graphics_system.device_arc(),
-                &graphics_system.queue_arc(),
-                &read_virtual_file,
-            ) {
-                Ok(true) => {}
-                Ok(false) => {
-                    warn!(
-                        "No runtime terrain heightmap available for '{}'; terrain visual may remain empty",
-                        map_name
-                    );
-                }
-                Err(err) => {
-                    warn!(
-                        "Failed to load terrain visual from runtime terrain for '{}': {}",
-                        map_name, err
-                    );
-                }
-            }
-        }
-
-        // Always hydrate source tiles through the mounted archive after either
-        // heightmap route, matching C++ WorldHeightMap tile load.
-        #[cfg(feature = "game_client")]
-        {
-            let read_virtual_file = archive_snapshot_reader(archive_snapshot);
-            match render_pipeline.hydrate_native_terrain_gpu_with_source_reader(
-                &graphics_system.device_arc(),
-                &graphics_system.queue_arc(),
-                &read_virtual_file,
-            ) {
-                Ok(true) => info!(
-                    "Hydrated terrain source tiles from archive for '{}'",
-                    map_name
-                ),
-                Ok(false) => {}
-                Err(err) => warn!(
-                    "Archive terrain source tile hydrate failed for '{}': {}",
-                    map_name, err
-                ),
-            }
+        let read_virtual_file = archive_snapshot_reader(archive_snapshot);
+        match render_pipeline.load_map_terrain_with_source_reader(
+            &graphics_system.device_arc(),
+            &graphics_system.queue_arc(),
+            bounds,
+            &read_virtual_file,
+        ) {
+            Ok(true) => info!(
+                "Hydrated terrain source tiles from archive for '{}'",
+                map_name
+            ),
+            Ok(false) => warn!(
+                "No runtime terrain heightmap available for '{}'; terrain visual may remain empty",
+                map_name
+            ),
+            Err(err) => warn!("Failed to load terrain visual for '{}': {}", map_name, err),
         }
 
         #[cfg(feature = "game_client")]
