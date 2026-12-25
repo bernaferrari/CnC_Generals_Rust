@@ -56,7 +56,7 @@ impl SubsystemInterface for TerrainVisualImpl {
         self.terrain_tracks.reset();
         self.chunk_meshes.clear();
         self.texture_rules.clear();
-        self.ground_materials = None;
+        self.ground_resources = None;
         if let Some(quilt) = &mut self.quilt {
             quilt.bind_group = None;
         }

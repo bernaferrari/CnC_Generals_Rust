@@ -39,19 +39,104 @@ fn ground_material_sources_compare_ordered_content_and_quality() {
     assert!(original != sources(256, &[Some(1), None, Some(3)]));
 }
 
-struct GroundMaterials {
+/// Complete immutable inputs to the corner shader table. Keeping the weaving
+/// code restricted to these fields makes new dependencies part of equality.
+/// Heights and camera state affect the mesh, never the material pattern.
+#[derive(PartialEq)]
+struct GroundLayout {
+    width: u32,
+    height: u32,
+    border_size: i32,
+    scale: f32,
+    tiles: Vec<i16>,
+    blends: Vec<i16>,
+    extra_blends: Vec<i16>,
+    blended_tiles: Vec<crate::terrain::textures::BlendTileInfo>,
+    classes: Vec<TerrainSourceTileClass>,
+    surfaces: Vec<crate::terrain::scorch_mesh::ImpactSurface>,
+}
+
+impl GroundLayout {
+    fn capture(
+        map: &HeightMap,
+        classes: &[TerrainSourceTileClass],
+        surfaces: &[crate::terrain::scorch_mesh::ImpactSurface],
+    ) -> Self {
+        Self {
+            width: map.width,
+            height: map.height,
+            border_size: map.border_size,
+            scale: map.scale,
+            tiles: map.tile_ndxes.clone(),
+            blends: map.blend_tile_ndxes.clone(),
+            extra_blends: map.extra_blend_tile_ndxes.clone(),
+            blended_tiles: map.blended_tiles.clone(),
+            classes: classes.to_vec(),
+            surfaces: surfaces.to_vec(),
+        }
+    }
+
+    fn upload(&self, device: &wgpu::Device) -> wgpu::Buffer {
+        device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+            label: Some("Ground quilt corners"),
+            contents: cast_slice(&weave_quilt(self)),
+            usage: wgpu::BufferUsages::STORAGE,
+        })
+    }
+}
+
+#[test]
+fn ground_layout_tracks_both_blends_but_ignores_heights_and_scroll() {
+    use crate::terrain::scorch_mesh::ImpactSurface;
+    use crate::terrain::textures::BlendTileInfo;
+
+    let mut map = HeightMap::new(3, 3, 1., 10.);
+    map.blended_tiles = vec![BlendTileInfo::default(), BlendTileInfo::default()];
+    map.blend_tile_ndxes = vec![0; 9];
+    map.extra_blend_tile_ndxes = vec![0; 9];
+    let capture = |map: &HeightMap| GroundLayout::capture(map, &[], &[ImpactSurface::Sand]);
+    let original = capture(&map);
+    map.heights.fill(1.);
+    map.draw_origin_x = 1;
+    assert!(original == capture(&map));
+    assert!(original != GroundLayout::capture(&map, &[], &[ImpactSurface::Concrete]));
+    map.extra_blend_tile_ndxes[0] = 1;
+    assert!(original != capture(&map));
+    map.extra_blend_tile_ndxes[0] = 0;
+    map.blend_tile_ndxes[1] = 1;
+    assert!(original != capture(&map));
+    let blended = capture(&map);
+    map.blended_tiles[1].horiz = 1;
+    assert!(blended != capture(&map));
+    map.blended_tiles[1].horiz = 0;
+    map.border_size += 1;
+    assert!(blended != capture(&map));
+    map.border_size -= 1;
+    map.scale *= 2.;
+    assert!(blended != capture(&map));
+}
+
+#[derive(Default)]
+struct GroundReuse {
+    materials: bool,
+    corners: bool,
+}
+
+struct GroundResources {
+    layout: GroundLayout,
+    corners: wgpu::Buffer,
     device: Arc<wgpu::Device>,
     sources: GroundMaterialSources,
     view: wgpu::TextureView,
 }
 
 impl TerrainVisualImpl {
-    /// Carry at most one immutable texture array across a world replacement.
-    /// The first draw checks its device and sources before binding it. All
-    /// geometry, material assignments, samplers and bind groups stay local.
-    pub fn inherit_ground_materials(&mut self, previous: &mut Self) {
-        if self.ground_materials.is_none() {
-            self.ground_materials = previous.ground_materials.take();
+    /// Offer the outgoing visual's immutable resources to the incoming world.
+    /// The next draw validates both independently. Geometry, samplers and
+    /// bind groups stay local to each visual.
+    pub fn inherit_ground_resources(&mut self, previous: &mut Self) {
+        if self.ground_resources.is_none() {
+            self.ground_resources = previous.ground_resources.take();
         }
     }
 }
@@ -61,16 +146,25 @@ impl GroundMaterialSources {
         self,
         device: &Arc<wgpu::Device>,
         queue: &wgpu::Queue,
-        previous: Option<GroundMaterials>,
-    ) -> (GroundMaterials, bool) {
+        layout: GroundLayout,
+        previous: Option<GroundResources>,
+    ) -> (GroundResources, GroundReuse) {
         // Compare only when the quilt goes stale. Retain the current visual's
         // decoded images even on a hit so we can release the outgoing map.
         // Device IDs can repeat across wgpu instances. Compare the owner's Arc.
-        let cached = previous.filter(|old| Arc::ptr_eq(&old.device, device) && old.sources == self);
-        let reused = cached.is_some();
-        let view = if let Some(old) = cached {
-            old.view
-        } else {
+        let (view, corners) = match previous.filter(|old| Arc::ptr_eq(&old.device, device)) {
+            Some(old) => (
+                (old.sources == self).then_some(old.view),
+                (old.layout == layout).then_some(old.corners),
+            ),
+            None => (None, None),
+        };
+        let reused = GroundReuse {
+            materials: view.is_some(),
+            corners: corners.is_some(),
+        };
+        let corners = corners.unwrap_or_else(|| layout.upload(device));
+        let view = view.unwrap_or_else(|| {
             let materials = self
                 .pictures
                 .par_iter()
@@ -90,9 +184,11 @@ impl GroundMaterialSources {
                 })
                 .collect();
             GroundQuilt::upload_materials(device, queue, materials, self.texels)
-        };
+        });
         (
-            GroundMaterials {
+            GroundResources {
+                layout,
+                corners,
                 device: Arc::clone(device),
                 sources: self,
                 view,
@@ -237,15 +333,14 @@ const QUILT_CELL_LAYERS: usize = 3;
 type QuiltCornerLayers = [(u8, f32); 4 * QUILT_CELL_LAYERS];
 
 fn quilt_corner_mix<'a>(
-    map: &HeightMap,
-    classes: &[TerrainSourceTileClass],
+    map: &GroundLayout,
     x: i32,
     y: i32,
     mix: &'a mut QuiltCornerLayers,
 ) -> &'a [(u8, f32)] {
     let mut count = 0;
     let class = |tile: i32| {
-        texture_class_index_from_ndx((tile >> 2).max(0) as u32, classes)
+        texture_class_index_from_ndx((tile >> 2).max(0) as u32, &map.classes)
             .unwrap_or(0)
             .min(QUILT_MATERIALS - 1) as u8
     };
@@ -256,10 +351,13 @@ fn quilt_corner_mix<'a>(
         }
         let corner = cell_corner((-dx) as f32, (-dy) as f32);
         let mut cell = [(0, 0.); QUILT_CELL_LAYERS];
-        cell[0] = (class(i32::from(map.get_tile_index(cx, cy))), 0.25f32);
+        let index = cy as usize * map.width as usize + cx as usize;
+        // Absent layers on sparse maps use the same zero defaults as HeightMap.
+        let tile = |layer: &[i16]| layer.get(index).copied().unwrap_or(0);
+        cell[0] = (class(i32::from(tile(&map.tiles))), 0.25f32);
         let mut layers = 1;
-        let first = map.get_blend_tile_index(cx, cy);
-        let extra = map.get_extra_blend_tile_index(cx, cy);
+        let first = tile(&map.blends);
+        let extra = tile(&map.extra_blends);
         for index in [first, extra] {
             if index <= 0 {
                 continue;
@@ -293,12 +391,9 @@ fn quilt_corner_mix<'a>(
 }
 
 /// Header, material table and corners, as `quilt.wgsl` reads them.
-fn weave_quilt(
-    map: &HeightMap,
-    classes: &[TerrainSourceTileClass],
-    surfaces: &[crate::terrain::scorch_mesh::ImpactSurface],
-) -> Vec<u32> {
+fn weave_quilt(map: &GroundLayout) -> Vec<u32> {
     use crate::terrain::scorch_mesh::ImpactSurface;
+    let (classes, surfaces) = (&map.classes, &map.surfaces);
     let (w, h) = (map.width as usize, map.height as usize);
     let scale = if map.scale.abs() > f32::EPSILON {
         map.scale
@@ -333,7 +428,7 @@ fn weave_quilt(
     let corners: Vec<_> = (0..w * h)
         .into_par_iter()
         .map_init(QuiltCornerLayers::default, |layers, i| {
-            let mix = quilt_corner_mix(map, classes, (i % w) as i32, (i / w) as i32, layers);
+            let mix = quilt_corner_mix(map, (i % w) as i32, (i / w) as i32, layers);
             let paved = mix.iter().any(|(id, _)| {
                 classes
                     .get(*id as usize)
@@ -467,10 +562,7 @@ impl GroundQuilt {
         })
     }
 
-    fn bind(&mut self, device: &wgpu::Device, sampler: &Sampler, view: &wgpu::TextureView, words: &[u32]) {
-        let corners = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-            label: Some("Ground quilt corners"), contents: cast_slice(words), usage: wgpu::BufferUsages::STORAGE,
-        });
+    fn bind(&mut self, device: &wgpu::Device, sampler: &Sampler, view: &wgpu::TextureView, corners: &wgpu::Buffer) {
         self.bind_group = Some(device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("Ground quilt"), layout: &self.layout,
             entries: &[
@@ -487,8 +579,8 @@ impl GroundQuilt {
 fn white_quilt(visual: &TerrainVisualImpl, device: &wgpu::Device, queue: &wgpu::Queue) -> BindGroup {
     let mut quilt = GroundQuilt { layout: visual.quilt.as_ref().unwrap().layout.clone(), bind_group: None };
     let texels = vec![255; (QUILT_TEXELS * QUILT_TEXELS * 4) as usize];
-    let words = weave_quilt(&HeightMap::new(3, 3, 0., 1.), &[], &[]);
+    let corners = GroundLayout::capture(&HeightMap::new(3, 3, 0., 1.), &[], &[]).upload(device);
     let view = GroundQuilt::upload_materials(device, queue, vec![texels], QUILT_TEXELS);
-    quilt.bind(device, &device.create_sampler(&Default::default()), &view, &words);
+    quilt.bind(device, &device.create_sampler(&Default::default()), &view, &corners);
     quilt.bind_group.unwrap()
 }

@@ -24,8 +24,9 @@ def check_terrain(log, restores):
     if len(rows) != restores + 1:
         raise RuntimeError(f"Expected one cold draw and {restores} restored draws, got {len(rows)}")
     for i, row in enumerate(rows):
-        if row.get("material_reused") != ("true" if i else "false"):
-            raise RuntimeError(f"Unexpected material reuse on draw {i}: {row}")
+        for field in ("material_reused", "corners_reused"):
+            if row.get(field) != ("true" if i else "false"):
+                raise RuntimeError(f"Unexpected {field} on draw {i}: {row}")
         if not 0 < int(row["uploaded_vertices"]) <= int(row["visible_vertices"]):
             raise RuntimeError(f"Unexpected terrain vertex count on draw {i}: {row}")
         if int(row["uploaded_indices"]) != 3 * int(row["visible_triangles"]):

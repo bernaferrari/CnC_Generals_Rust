@@ -309,7 +309,7 @@ impl TerrainVisualImpl {
             sky: Default::default(),
             bolt: [0.; 4],
             quilt: None,
-            ground_materials: None,
+            ground_resources: None,
             quilt_stale: true,
             terrain_metrics_enabled: std::env::var_os("GENERALS_TERRAIN_METRICS").is_some(),
             terrain_metrics_frame: 0,

@@ -400,7 +400,7 @@ pub struct TerrainVisualImpl {
     pub sky: generals_sim::sky::Sky,
     pub bolt: [f32; 4],
     quilt: Option<GroundQuilt>,
-    ground_materials: Option<GroundMaterials>,
+    ground_resources: Option<GroundResources>,
     /// Map tiles, classes or their pictures changed since it was woven.
     quilt_stale: bool,
 

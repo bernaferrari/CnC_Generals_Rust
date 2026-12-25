@@ -166,7 +166,7 @@ impl Default for TileData {
 }
 
 /// Blend tile info matching C++ TBlendTileInfo.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct BlendTileInfo {
     pub blend_ndx: i32,
     pub horiz: u8,

@@ -437,7 +437,7 @@ impl TerrainVisualImpl {
         if device_changed && self.device.is_some() {
             self.terrain_sampler = None;
             self.terrain_sampler_mode = None;
-            self.ground_materials = None;
+            self.ground_resources = None;
             self.water_sampler = None;
             self.water_texture = None;
             self.water_texture_bind_group = None;
@@ -577,7 +577,7 @@ impl TerrainVisualImpl {
 
         let visible_chunk_ids = self.chunk_ids_for_gpu_draw();
         let quilt_started = self.terrain_metrics_enabled.then(crate::ClientInstant::now);
-        let material_reused = self.refresh_quilt(&device, &queue);
+        let reused = self.refresh_quilt(&device, &queue);
         let quilt_elapsed = quilt_started.map(|t| t.elapsed()).unwrap_or_default();
         let scene_lights = Arc::clone(&self.dynamic_lights);
         let dynamic_light_revision = self.dynamic_light_revision;
@@ -758,7 +758,7 @@ impl TerrainVisualImpl {
                     as f32
                     * self.map_scale();
                 info!(
-                    "terrain_metrics frame={} origin=({}, {}) draw_samples={}x{} lod_chunks={:?} draw_calls={} visible_vertices={} visible_triangles={} uploaded_vertices={} uploaded_indices={} mesh_uploads={} shroud_grid={}x{} shroud_zero_cells={} shroud_seen_bounds={:?} shrouded_chunk_centers={} shroud_center_alpha={:.3} update_ms={:.3} upload_ms={:.3} quilt_ms={:.3} material_reused={}",
+                    "terrain_metrics frame={} origin=({}, {}) draw_samples={}x{} lod_chunks={:?} draw_calls={} visible_vertices={} visible_triangles={} uploaded_vertices={} uploaded_indices={} mesh_uploads={} shroud_grid={}x{} shroud_zero_cells={} shroud_seen_bounds={:?} shrouded_chunk_centers={} shroud_center_alpha={:.3} update_ms={:.3} upload_ms={:.3} quilt_ms={:.3} material_reused={} corners_reused={}",
                     self.terrain_metrics_frame,
                     self.draw_origin_x,
                     self.draw_origin_y,
@@ -780,7 +780,8 @@ impl TerrainVisualImpl {
                     elapsed.as_secs_f64() * 1000.0,
                     mesh_upload_elapsed.as_secs_f64() * 1000.0,
                     quilt_elapsed.as_secs_f64() * 1000.0,
-                    material_reused,
+                    reused.materials,
+                    reused.corners,
                 );
             }
         }

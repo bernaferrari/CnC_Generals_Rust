@@ -931,9 +931,8 @@ impl TerrainVisualImpl {
         }
     }
 
-    /// Rebuild the map binding when stale. Returns true when a rebuild
-    /// reused the immutable GPU texture array.
-    fn refresh_quilt(&mut self, device: &Arc<wgpu::Device>, queue: &wgpu::Queue) -> bool {
+    /// Revalidate immutable resources only on a stale binding.
+    fn refresh_quilt(&mut self, device: &Arc<wgpu::Device>, queue: &wgpu::Queue) -> GroundReuse {
         let mode = TerrainSamplerMode::current();
         if self.terrain_sampler_mode != Some(mode) || self.terrain_sampler.is_none() {
             self.terrain_sampler = Some(device.create_sampler(&mode.to_descriptor()));
@@ -946,12 +945,12 @@ impl TerrainVisualImpl {
             self.quilt.as_mut(),
             self.terrain_sampler.as_ref(),
         ) else {
-            return false;
+            return GroundReuse::default();
         };
         if !self.quilt_stale && quilt.bind_group.is_some() {
-            return false;
+            return GroundReuse::default();
         }
-        let words = weave_quilt(map, &self.source_tile_classes, &self.source_surfaces);
+        let layout = GroundLayout::capture(map, &self.source_tile_classes, &self.source_surfaces);
         let fallback = self.texture_system.first_texture_id();
         let layers = self
             .source_class_texture_ids
@@ -971,9 +970,10 @@ impl TerrainVisualImpl {
             texels: self.scene_quality.quilt_texels(),
             pictures,
         };
-        let (materials, reused) = sources.prepare(device, queue, self.ground_materials.take());
-        quilt.bind(device, sampler, &materials.view, &words);
-        self.ground_materials = Some(materials);
+        let (materials, reused) =
+            sources.prepare(device, queue, layout, self.ground_resources.take());
+        quilt.bind(device, sampler, &materials.view, &materials.corners);
+        self.ground_resources = Some(materials);
         self.quilt_stale = false;
         reused
     }

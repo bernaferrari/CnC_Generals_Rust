@@ -103,7 +103,7 @@ impl RenderPipeline {
         if let Some(visual) = visual.as_mut() {
             visual.set_native_prop_models(true);
             if let Some(previous) = self.native_terrain.as_mut() {
-                visual.inherit_ground_materials(previous);
+                visual.inherit_ground_resources(previous);
             }
         }
         self.native_terrain = visual;

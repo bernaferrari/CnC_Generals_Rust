@@ -106,7 +106,7 @@ fn extra_terrain_blend_uses_corner_alpha_even_when_class_art_is_fully_transparen
 
     // Verify the authored linear ramp before the shader shapes its edge.
     // Read the actual corner words supplied to the fragment shader.
-    let words = weave_quilt(&map, &metadata, &opaque.source_surfaces);
+    let words = weave_quilt(&GroundLayout::capture(&map, &metadata, &opaque.source_surfaces));
     let corners = &words[4 + 2 * QUILT_MATERIALS..];
     assert_eq!(corners.iter().map(|w| w & 63).collect::<Vec<_>>(), [0, 2, 1, 2]);
     assert!(corners.iter().all(|w| (w >> 16) & 255 == 0));
@@ -376,16 +376,17 @@ fn write_bgra_png(path: &std::path::Path, pixels: &[u8], width: u32, height: u32
 #[cfg(not(target_arch = "wasm32"))]
 #[test]
 #[ignore = "requires a native wgpu device for offscreen readback"]
-fn ground_materials_never_cross_device_owners() {
+fn ground_resources_never_cross_device_owners() {
     let (device, queue) = terrain_pixel_device();
     let (peer, peer_queue) = terrain_pixel_device();
     let sources = || GroundMaterialSources { texels: 64, pictures: vec![None] };
-    let (first, reused) = sources().prepare(&device, &queue, None);
-    assert!(!reused);
-    let (same, reused) = sources().prepare(&Arc::clone(&device), &queue, Some(first));
-    assert!(reused);
-    let (other, reused) = sources().prepare(&peer, &peer_queue, Some(same));
-    assert!(!reused);
+    let layout = || GroundLayout::capture(&HeightMap::new(3, 3, 0., 1.), &[], &[]);
+    let (first, reused) = sources().prepare(&device, &queue, layout(), None);
+    assert!(!reused.materials && !reused.corners);
+    let (same, reused) = sources().prepare(&Arc::clone(&device), &queue, layout(), Some(first));
+    assert!(reused.materials && reused.corners);
+    let (other, reused) = sources().prepare(&peer, &peer_queue, layout(), Some(same));
+    assert!(!reused.materials && !reused.corners);
     assert!(Arc::ptr_eq(&peer, &other.device));
 }
 
@@ -413,27 +414,31 @@ fn replacing_a_map_refreshes_geometry_and_materials_with_the_same_chunk_ids() {
     assert!(matches!(sample(&mut visual, 0.), [190..=255, 0, 0, 255]));
     map.heights.fill(1.);
     map.tile_ndxes.fill(4);
-    let original = visual.ground_materials.as_ref().unwrap().view.clone();
+    let original = visual.ground_resources.as_ref().unwrap().view.clone();
+    let original_corners = visual.ground_resources.as_ref().unwrap().corners.clone();
     visual.load_heightmap_from_data(map.clone(), None, None).unwrap();
     let raised = sample(&mut visual, 1.);
     assert!(matches!(raised, [0, 0, 190..=255, 255]), "replacement surface {raised:?}");
     assert_eq!(sample(&mut visual, 0.), [0, 0, 0, 255]);
-    assert_eq!(visual.ground_materials.as_ref().unwrap().view, original);
+    assert_eq!(visual.ground_resources.as_ref().unwrap().view, original);
+    assert_ne!(visual.ground_resources.as_ref().unwrap().corners, original_corners);
 
     // A newly admitted map has separate decoded images, geometry and corners.
     // Only identical ordered pixels can keep the old GPU texture.
     map.tile_ndxes.fill(0);
     let mut restored = live_terrain_visual(&device, &queue, &classes, map.clone(), 1.);
-    restored.inherit_ground_materials(&mut visual);
+    restored.inherit_ground_resources(&mut visual);
     assert!(matches!(sample(&mut restored, 1.), [190..=255, 0, 0, 255]));
-    assert_eq!(restored.ground_materials.as_ref().unwrap().view, original);
+    assert_eq!(restored.ground_resources.as_ref().unwrap().view, original);
 
+    let restored_corners = restored.ground_resources.as_ref().unwrap().corners.clone();
     let mut changed = classes;
     changed[0].1 = [0, 255, 0];
     let mut replacement = live_terrain_visual(&device, &queue, &changed, map, 1.);
-    replacement.inherit_ground_materials(&mut restored);
+    replacement.inherit_ground_resources(&mut restored);
     assert!(matches!(sample(&mut replacement, 1.), [0, 190..=255, 0, 255]));
-    assert_ne!(replacement.ground_materials.as_ref().unwrap().view, original);
+    assert_ne!(replacement.ground_resources.as_ref().unwrap().view, original);
+    assert_eq!(replacement.ground_resources.as_ref().unwrap().corners, restored_corners);
 }
 
 #[cfg(not(target_arch = "wasm32"))]
