@@ -265,7 +265,7 @@ export class OfflineDemoProvider {
           const y = this.sampleHeight(x, z);
           if (y < 20) continue;
           const bush = y < 24 || rand() < 0.42;
-          const key = bush ? 'PTBush12' : rand() < 0.5 ? 'PTPine01' : 'PTPine04';
+          const key = bush ? 'PTBush06' : rand() < 0.5 ? 'PTPine01' : 'PTPine04';
           props.push({
             templateName: key,
             modelKey: key,

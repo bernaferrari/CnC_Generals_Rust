@@ -14,6 +14,7 @@ export interface ScenePackManifest {
   models: string[];
   textures: string[];
   totalBytes: number;
+  ktx2?: string[];
 }
 
 export interface LoadedScenePack {
@@ -23,6 +24,7 @@ export interface LoadedScenePack {
   getModel: (name: string) => Promise<WireW3DModel | null>;
   listModels: (query?: string, limit?: number) => string[];
   getTextureUrl: (name: string) => string;
+  compressedUrl?: (name: string) => string;
   dispose: () => void;
 }
 
@@ -63,6 +65,7 @@ export async function loadScenePackFromUrl(baseUrl: string): Promise<LoadedScene
   const modelCache = new Map<string, WireW3DModel | null>();
 
   // Build normalized lookup map so requested texture names resolve accurately.
+  const compressed = new Set(manifest.ktx2);
   const textureFileSet = new Set(manifest.textures.map(sanitizeFilename));
   const modelFileSet = new Set(manifest.models.map(sanitizeFilename));
 
@@ -91,6 +94,10 @@ export async function loadScenePackFromUrl(baseUrl: string): Promise<LoadedScene
     listModels(query = '', limit = 250): string[] {
       const q = query.trim().toLowerCase();
       return manifest.models.filter((m) => !q || m.toLowerCase().includes(q)).slice(0, limit);
+    },
+    compressedUrl(name) {
+      const key = sanitizeFilename(name);
+      return compressed.has(key) ? `${root}/textures/${encodeURIComponent(key)}.ktx2` : '';
     },
     getTextureUrl(name: string): string {
       const key = sanitizeFilename(name);
@@ -148,6 +155,15 @@ export async function loadScenePackFromFiles(fileList: FileList | File[]): Promi
     listModels(query = '', limit = 250): string[] {
       const q = query.trim().toLowerCase();
       return manifest.models.filter((m) => !q || m.toLowerCase().includes(q)).slice(0, limit);
+    },
+    compressedUrl(name) {
+      const key = sanitizeFilename(name);
+      if (!manifest.ktx2?.includes(key)) return '';
+      const path = `textures/${key}.ktx2`;
+      const file = byRel.get(path);
+      if (!file) return '';
+      if (!objectUrls.has(path)) objectUrls.set(path, URL.createObjectURL(file));
+      return objectUrls.get(path)!;
     },
     getTextureUrl(name: string): string {
       const key = sanitizeFilename(name);

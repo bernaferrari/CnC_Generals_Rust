@@ -1,3 +1,4 @@
+import { profiles } from '../Quality.ts';
 import * as THREE from 'three';
 import type { WireFrame, WireWorld } from '../../protocol/types.ts';
 import type { FowSystem } from '../fow/FowSystem.ts';
@@ -61,7 +62,8 @@ export class Meadow {
   private readonly patches: THREE.InstancedMesh[] = [];
 
   constructor(world: WireWorld, corners: Uint8Array, wear: GroundWear, private readonly fow: FowSystem,
-    heightAt: (x: number, z: number) => number) {
+    heightAt: (x: number, z: number) => number, native?: VegetationWind['native']) {
+    this.wind.native = native;
     this.group.name = 'meadow';
     const { width, height, scale, borderSize } = world.heightmap!;
     const roads = verge(world);
@@ -121,11 +123,12 @@ export class Meadow {
     }
   }
 
-  update(frame: WireFrame, combat: CombatScene, camera: THREE.Camera): void {
+  update(frame: WireFrame, combat: CombatScene, camera: THREE.Camera, detail = 2): void {
+    this.wind.uniforms.grassRange.value = profiles[detail].grass;
     this.wind.update(frame, combat, this.fow);
     for (const mesh of this.patches) {
       const sphere = mesh.boundingSphere!;
-      mesh.visible = sphere.center.distanceToSquared(camera.position) < (735 + sphere.radius) ** 2;
+      mesh.visible = sphere.center.distanceToSquared(camera.position) < (profiles[detail].grass + sphere.radius) ** 2;
     }
   }
 

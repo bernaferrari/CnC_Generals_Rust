@@ -1,3 +1,4 @@
+import { BuildingSurfaces } from './BuildingSurfaces.ts';
 // W3D model loader & Three.js scene-graph builder with HTree pivots, HLOD
 // sub-object attachments, house-color tinting, UV scrolling, and crisp
 // procedural fallback silhouettes for offline/loading states.
@@ -51,6 +52,7 @@ interface MotionBank {
 }
 
 export class W3DModelCache {
+  readonly surfaces = new BuildingSurfaces();
   private readonly client: EngineClient;
   private readonly textures: TextureCache;
   private readonly rawCache = new Map<string, Promise<WireW3DModel | null>>();
@@ -270,6 +272,7 @@ export class W3DModelCache {
               });
         void loadPromise.then((tex) => {
           if (disposed || !tex) return;
+          if (geo.hasAttribute('uv')) this.surfaces.apply(mat, data.name, resolvedTexName);
           mat.visible = true;
           if (m.material.uPerSec || m.material.vPerSec || m.material.uScale !== 1 || m.material.vScale !== 1) {
             const cloned = tex.clone();
@@ -538,6 +541,7 @@ export class W3DModelCache {
   }
 
   dispose(): void {
+    this.surfaces.dispose();
     for (const geos of this.geometryCache.values()) {
       for (const g of geos) g.dispose();
     }

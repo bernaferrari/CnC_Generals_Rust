@@ -61,7 +61,16 @@ export class PrototypeInspector {
       </div>
       <div class="inspector-body" id="insp-tab-render">
         <div class="insp-section">
-          <div class="insp-section-title">Terrain Shader Mode</div>
+          <div class="insp-section-title">Graphics</div>
+          <div class="insp-row">
+            <label for="insp-quality">Quality</label>
+            <select class="hud-select" id="insp-quality">
+              <option value="auto">Automatic</option>
+              <option value="low">Low</option>
+              <option value="medium">Medium</option>
+              <option value="high">High</option>
+            </select>
+          </div>
           <div class="insp-row">
             <label>Debug View</label>
             <select class="hud-select" id="insp-debug-mode">
@@ -169,7 +178,8 @@ export class PrototypeInspector {
           <div class="model-meta" id="insp-backend-info">Active: ${renderer.backendLabel}</div>
           <div class="insp-btn-row">
             <button class="hud-btn" id="insp-use-webgl2">WebGL 2</button>
-            <button class="hud-btn" id="insp-use-webgpu">WebGPU</button>
+            <button class="hud-btn" id="insp-use-webgpu">Hybrid</button>
+            <button class="hud-btn" id="insp-use-native">Native WebGPU</button>
           </div>
         </div>
 
@@ -267,11 +277,21 @@ export class PrototypeInspector {
       });
     });
 
-    const switchBackend = (target: 'webgl2' | 'webgpu') => {
+    const quality = this.panel.querySelector<HTMLSelectElement>('#insp-quality')!;
+    quality.value = this.renderer.quality.mode;
+    quality.addEventListener('change', () => {
+      this.renderer.setQuality(quality.value);
+      const url = new URL(location.href);
+      if (quality.value === 'auto') url.searchParams.delete('quality');
+      else url.searchParams.set('quality', quality.value);
+      history.replaceState(history.state, '', url);
+    });
+    const switchBackend = (target: 'webgl2' | 'webgpu' | 'webgpu-native') => {
       const url = new URL(window.location.href);
       url.searchParams.set('backend', target);
       window.location.href = url.toString();
     };
+    this.panel.querySelector('#insp-use-native')!.addEventListener('click', () => switchBackend('webgpu-native'));
     this.panel.querySelector('#insp-use-webgl2')!.addEventListener('click', () => switchBackend('webgl2'));
     this.panel.querySelector('#insp-use-webgpu')!.addEventListener('click', () => switchBackend('webgpu'));
     this.panel.querySelector('#insp-sample-trace')!.addEventListener('click', () => this.replayCb.onLoadSampleTrace());
@@ -401,6 +421,7 @@ export class PrototypeInspector {
     if (!p) return;
     this.perfLiveEl.textContent = [
       `Backend:    ${p.backend} (${p.mode})`,
+      `Quality:    ${this.renderer.quality.profile.name}`,
       `FPS / Avg:  ${p.fps} fps · ${p.avgFrameMs.toFixed(2)} ms`,
       `p50/p95/99: ${p.p50FrameMs.toFixed(2)} / ${p.p95FrameMs.toFixed(2)} / ${p.p99FrameMs.toFixed(2)} ms`,
       `Draw Calls: ${p.drawCalls} · Tris: ${p.triangles.toLocaleString()}`,

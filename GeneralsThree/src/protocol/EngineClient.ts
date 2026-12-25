@@ -257,6 +257,10 @@ export class EngineClient {
     return task;
   }
 
+  compressedUrl(name: string): string {
+    return this.pack?.compressedUrl?.(name) ?? '';
+  }
+
   textureUrl(name: string): string {
     if (this.pack) {
       return this.pack.getTextureUrl(name);

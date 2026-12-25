@@ -5,6 +5,7 @@ import type { FowSystem } from '../fow/FowSystem.ts';
 import type { GroundWear } from './GroundWear.ts';
 
 const vertexWind = /* glsl */ `
+  uniform float grassRange;
   uniform vec2 breeze;
   uniform float breezeTime;
   uniform vec4 gusts[8];
@@ -29,8 +30,9 @@ const vertexWind = /* glsl */ `
 // Shared canopy and grass displacement. Trees render the same motion in the
 // depth pass so a moving branch and its leaf cutout cast a single silhouette.
 export class VegetationWind {
+  native?: typeof import('./NativeWind.ts').nativeWind;
   readonly uniforms = {
-    breezeTime: { value: 0 }, breeze: { value: new THREE.Vector2() },
+    grassRange: { value: 735 }, breezeTime: { value: 0 }, breeze: { value: new THREE.Vector2() },
     gusts: { value: Array.from({ length: 8 }, () => new THREE.Vector4()) }, gustCount: { value: 0 },
   };
 
@@ -60,8 +62,10 @@ export class VegetationWind {
   }
 
   attach(mesh: THREE.InstancedMesh<THREE.BufferGeometry, THREE.MeshStandardMaterial>, wear?: GroundWear): void {
+    if (!mesh.geometry.boundingBox) mesh.geometry.computeBoundingBox();
     const bounds = mesh.geometry.boundingBox;
     const range = new THREE.Vector2(bounds?.min.y ?? 0, 1 / Math.max(1, bounds ? bounds.max.y - bounds.min.y : 1));
+    if (this.native) return this.native(mesh.material, range, this.uniforms, wear);
     const apply = (material: THREE.Material) => {
       const previous = material.onBeforeCompile;
       const key = material.customProgramCacheKey();
@@ -84,7 +88,7 @@ export class VegetationWind {
             transformed.y *= 1. - smoothstep(.08, .92, crushed);
             transformed.x += span * crushed * 1.2;
             drift *= .21 * (1. - crushed);
-            transformed *= 1. - smoothstep(425., 735., length(root - cameraPosition));
+            transformed *= 1. - smoothstep(grassRange * .58, grassRange, length(root - cameraPosition));
           ` : `
             // Leave roots fixed, and let wind die as the trunk topples.
             drift *= smoothstep(.14, .92, normalize(instanceMatrix[1].xyz).y)

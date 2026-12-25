@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { describe, expect, it, vi } from 'vitest';
-import { CombatVolumes, fitGasBodies, MAX_BODIES, type GasBody } from './CombatVolumes.ts';
+import { CombatVolumes, volumeMip, fitGasBodies, MAX_BODIES, type GasBody } from './CombatVolumes.ts';
 import { CombatPlumes } from './CombatPlumes.ts';
 
 function plume(x: number, y: number, z: number): GasBody {
@@ -21,6 +21,16 @@ function camera(): THREE.PerspectiveCamera {
 }
 
 describe('combat volume pass', () => {
+  it('packs billows into two channels and filters all three axes for the native mip', () => {
+    const data = new Uint8Array([0, 80, 2, 78, 4, 76, 6, 74, 8, 72, 10, 70, 12, 68, 14, 66]);
+    const volume = new THREE.Data3DTexture(data, 2, 2, 2);
+    const mip = volumeMip(volume);
+    expect(mip.format).toBe(THREE.RGFormat);
+    expect(mip.image.data).toEqual(new Uint8Array([7, 73]));
+    mip.dispose();
+    volume.dispose();
+  });
+
   it('does no GPU work for empty, invisible, expired or out-of-frustum gas', () => {
     const renderer = {} as THREE.WebGLRenderer;
     const depth = new THREE.DepthTexture(600, 400);

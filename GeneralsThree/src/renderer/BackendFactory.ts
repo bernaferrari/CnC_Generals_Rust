@@ -14,6 +14,8 @@ export interface RenderBackend {
   nativeBatches?: NativeBatches;
   gas?: NativeGas;
   gpu?: import('three/webgpu').WebGPURenderer;
+  wind?: typeof import('./terrain/NativeWind.ts').nativeWind;
+  ground?: typeof import('./terrain/NativeGround.ts').nativeGround;
   water?: typeof import('./water/NativeWater.ts').nativeWater;
   label: ResolvedGpuBackend;
   isWebGPU: boolean;
@@ -46,6 +48,8 @@ export async function createRenderBackend(
       return {
         gpu,
         gas,
+        wind: isNativeWebGpu ? (await import('./terrain/NativeWind.ts')).nativeWind : undefined,
+        ground: isNativeWebGpu ? (await import('./terrain/NativeGround.ts')).nativeGround : undefined,
         water: isNativeWebGpu ? (await import('./water/NativeWater.ts')).nativeWater : undefined,
         renderer: gpu as unknown as THREE.WebGLRenderer,
         nativeBatches,

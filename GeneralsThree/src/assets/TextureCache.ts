@@ -53,7 +53,11 @@ export class TextureCache {
   private readonly textureObjects = new Map<string, THREE.Texture>();
   private readonly fallbackTexture: THREE.DataTexture;
 
-  constructor(baseUrl: (name: string) => string, maxAnisotropy = 4) {
+  private ktx?: Promise<ReturnType<typeof import('./CompressedTextures.ts').compressedLoader>>;
+  private disposed = false;
+
+  constructor(baseUrl: (name: string) => string, maxAnisotropy = 4,
+    private readonly compression?: { url(name: string): string; renderer: THREE.WebGLRenderer }) {
     this.baseUrl = baseUrl;
     this.maxAnisotropy = maxAnisotropy;
     const white = new Uint8Array([255, 255, 255, 255]);
@@ -66,42 +70,44 @@ export class TextureCache {
     return this.fallbackTexture;
   }
 
-  async load(name: string, options?: { repeat?: boolean; srgb?: boolean }): Promise<THREE.Texture | null> {
+  async load(name: string, options?: { repeat?: boolean; srgb?: boolean; pixels?: boolean }): Promise<THREE.Texture | null> {
     const trimmed = name.trim();
     if (!trimmed || trimmed.toLowerCase() === 'none') return null;
     const url = this.baseUrl(trimmed.toLowerCase());
     if (!url) return null;
-    const key = `${url}|${options?.repeat === false ? 'c' : 'r'}|${options?.srgb === false ? 'l' : 's'}`;
+    const compressed = !options?.pixels && !isHouseColorTextureName(name) && this.compression?.url(name);
+    const key = `${compressed || url}|${options?.repeat === false ? 'c' : 'r'}|${options?.srgb === false ? 'l' : 's'}`;
     const existing = this.baseCache.get(key);
     if (existing) return existing;
 
-    const promise = new Promise<THREE.Texture | null>((resolve) => {
-      this.loader.load(
-        url,
-        (tex) => {
-          tex.anisotropy = this.maxAnisotropy;
-          tex.colorSpace = options?.srgb === false ? THREE.NoColorSpace : THREE.SRGBColorSpace;
-          const wrap = options?.repeat === false ? THREE.ClampToEdgeWrapping : THREE.RepeatWrapping;
-          tex.wrapS = wrap;
-          tex.wrapT = wrap;
-          tex.flipY = false; // W3D UVs use top-left origin matching decoded PNG rows.
-          tex.needsUpdate = true;
-          this.textureObjects.set(key, tex);
-          resolve(tex);
-        },
-        undefined,
-        () => {
-          resolve(null);
-        },
-      );
-    });
-
+    const promise = (async () => {
+      let tex: THREE.Texture | undefined;
+      if (compressed && this.compression) {
+        const { renderer } = this.compression;
+        this.ktx ??= import('./CompressedTextures.ts').then(m => m.compressedLoader(renderer));
+        try {
+          tex = await (await this.ktx).loadAsync(compressed);
+        } catch {
+          // A partial pack or a blocked transcoder still has its source PNG.
+        }
+      }
+      if (!tex) tex = await this.loader.loadAsync(url).catch(() => undefined);
+      if (!tex) return null;
+      if (this.disposed) { tex.dispose(); return null; }
+      tex.anisotropy = this.maxAnisotropy;
+      tex.colorSpace = options?.srgb === false ? THREE.NoColorSpace : THREE.SRGBColorSpace;
+      tex.wrapS = tex.wrapT = options?.repeat === false ? THREE.ClampToEdgeWrapping : THREE.RepeatWrapping;
+      tex.flipY = false;
+      tex.needsUpdate = true;
+      this.textureObjects.set(key, tex);
+      return tex;
+    })();
     this.baseCache.set(key, promise);
     return promise;
   }
 
   async loadImageData(name: string, targetSize = 256): Promise<Uint8Array | null> {
-    const tex = await this.load(name, { repeat: true, srgb: true });
+    const tex = await this.load(name, { repeat: true, srgb: true, pixels: true });
     if (!tex || !(tex.image instanceof HTMLImageElement || tex.image instanceof ImageBitmap || tex.image instanceof HTMLCanvasElement)) {
       return null;
     }
@@ -163,6 +169,8 @@ export class TextureCache {
   }
 
   dispose(): void {
+    this.disposed = true;
+    void this.ktx?.then(loader => loader.dispose(), () => {});
     for (const tex of this.textureObjects.values()) {
       tex.dispose();
     }

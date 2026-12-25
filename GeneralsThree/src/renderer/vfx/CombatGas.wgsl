@@ -1,8 +1,8 @@
 fn combatGas(uv: vec2f, uSceneDepth: texture_depth_multisampled_2d, uCandidates: texture_2d<f32>,
-  uBodies: texture_2d<f32>, uBillows: texture_3d<f32>, smp: sampler,
+  uBodies: texture_2d<f32>, uBillows: texture_3d<f32>, coarse: texture_3d<f32>, smp: sampler,
   counts: texture_2d<f32>, lights: texture_2d<f32>, uInvProjection: mat4x4f,
   uCameraWorld: mat4x4f, uSun: vec3f, uTime: f32, uNight: f32, uFireCount: i32,
-  grid: vec2f, uSize: vec2f) -> vec4f {
+  steps: i32, grid: vec2f, uSize: vec2f) -> vec4f {
   let ndc = vec2f(uv.x, 1.0 - uv.y);
   let tile = vec2i(ndc * grid);
   let bin = vec2i(tile.y * i32(grid.x) + tile.x, i32(textureLoad(counts, tile, 0).r * 255.0 + 0.5));
@@ -52,7 +52,7 @@ fn combatGas(uv: vec2f, uSceneDepth: texture_depth_multisampled_2d, uCandidates:
       let fill = max(0.0, 1.0 - dot(a, a)) + max(0.0, 1.0 - dot(c, c));
       let radius = min(b.size.x, min(b.size.y, b.size.z));
       var q = grainPoint(uTime, b, surface + uSun * (sunSpan.x + chord * 0.5), radius);
-      let cloud = textureSampleLevel(uBillows, smp, q, 1.0).r;
+      let cloud = textureSampleLevel(coarse, smp, q, 0.0).r;
       let erosion = select(b.tint.a, 0.42, b.tint.a > 1.0);
       shadow += b.size.w * max(0.0, fill - erosion * (1.0 - cloud)) * chord * 0.29;
     }
@@ -77,9 +77,9 @@ fn combatGas(uv: vec2f, uSceneDepth: texture_depth_multisampled_2d, uCandidates:
   let daylight = mix(vec3f(1.12, 1.02, .86), vec3f(.33, .39, .54), uNight);
   let sky = mix(vec3f(.42, .50, .60), vec3f(.17, .20, .29), uNight);
   let ground = mix(vec3f(.30, .26, .20), vec3f(.09, .09, .12), uNight);
-  let stepSize = max(0.125 * finest, min(occupied, finish - start) / 40.0);
+  let stepSize = max(0.125 * finest, min(occupied, finish - start) / f32(steps));
   var t = start;
-  for (var stepIndex = 0; stepIndex < 40; stepIndex++) {
+  for (var stepIndex = 0; stepIndex < steps; stepIndex++) {
     if (t >= finish || clear < 0.018) { break; }
     let stepLength = min(stepSize, finish - t);
     let at = t + stepLength * (0.36 + 0.28 * jitter);
@@ -117,14 +117,14 @@ fn combatGas(uv: vec2f, uSceneDepth: texture_depth_multisampled_2d, uCandidates:
       }
       let coord = grainPoint(uTime, b, p, radius);
       let lod = clamp(log2(stepLength * 2.5 / radius), 0.0, 2.0);
-      var lobe = billow(uBillows, smp, coord, lod);
+      var lobe = billow(uBillows, coarse, smp, coord, lod);
       let erosion = roughness * (1.02 - lobe);
       let matter = smoothstep(0.0, 0.18, fill - erosion)
                    * mix(fill, 0.32 + 1.28 * lobe, roughness);
       if (matter < 0.002) { continue; }
 
       // Short light march through the same turbulent density field.
-      let alongSun = textureSampleLevel(uBillows, smp, coord + uSun * 0.087, lod).r;
+      let alongSun = textureSampleLevel(uBillows, smp, coord + uSun * 0.087, 0.0).r;
       let gradient = clamp(0.52 + (lobe - alongSun) * 1.8, 0.0, 1.0);
       let sunPoint = relativePoint(b, p + uSun * (radius * 0.57));
       let shadowDepth = max(0.0, 1.0 - dot(sunPoint, sunPoint))
@@ -160,12 +160,12 @@ fn combatGas(uv: vec2f, uSceneDepth: texture_depth_multisampled_2d, uCandidates:
       let core = pow(vapour.z / max(0.000001, sigma), 1.0 / 3.0);
       let pos = p - vec3f(0.0, uTime * 4.0, 0.0);
       let broad = textureSampleLevel(uBillows, smp, pos / 104.0, 0.0).rgb;
-      let fine = textureSampleLevel(uBillows, smp, pos / 33.0 + broad.g * 0.10, 1.0).rgb;
+      let fine = textureSampleLevel(coarse, smp, pos / 33.0 + broad.g * 0.10, 0.0).rgb;
       var lobe = smoothstep(0.20, 0.80, dot(broad.rg, vec2f(0.58, 0.24)) + fine.r * 0.18);
-      let bite = (1.0 - lobe) * 0.94 * 0.38 + fine.b * 0.16;
+      let bite = (1.0 - lobe) * 0.94 * 0.38 + fine.g * 0.16;
       let matter = smoothstep(0.0, 0.85, core - bite) * smoothstep(0.0, 0.38, core);
       lobe = mix(lobe, 0.8, 0.7);
-      let toward = textureSampleLevel(uBillows, smp, (pos + uSun * 7.5) / 104.0, 1.0).rg;
+      let toward = textureSampleLevel(coarse, smp, (pos + uSun * 7.5) / 104.0, 0.0).rg;
       let shade = smoothstep(0.2, 0.8, dot(toward, vec2f(0.64, 0.36)));
       let facing = smoothstep(-0.6, 0.6, lobe - shade);
       let rise = clamp(0.62 + 0.5 * vapour.w / vapour.x, 0.0, 1.0);
@@ -287,9 +287,14 @@ fn grainPoint(uTime: f32, b: Body, p: vec3f, radius: f32) -> vec3f {
   return q / (max(0.5, radius) * 1.94) + phase - uTime * vec3f(0.009, 0.075, -0.013);
 }
 
-fn billow(uBillows: texture_3d<f32>, smp: sampler, p: vec3f, lod: f32) -> f32 {
-  let cloud = textureSampleLevel(uBillows, smp, p, lod).rgb;
-  let fold = textureSampleLevel(uBillows, smp, p * 2.18 + 0.17 * cloud.gbr, lod).rgb;
-  let field = dot(cloud, vec3f(0.48, 0.19, 0.08)) + dot(fold, vec3f(0.15, 0.07, 0.03));
+fn billow(uBillows: texture_3d<f32>, coarse: texture_3d<f32>, smp: sampler, p: vec3f, lod: f32) -> f32 {
+  var cloud: vec3f;
+  if (lod > 0.5) {
+    cloud = textureSampleLevel(coarse, smp, p, 0.0).rgb;
+  } else {
+    cloud = textureSampleLevel(uBillows, smp, p, 0.0).rgb;
+  }
+  let fold = textureSampleLevel(uBillows, smp, p * 2.18 + 0.17 * cloud.grr, 0.0).rgb;
+  let field = dot(cloud.rg, vec2f(0.48, 0.27)) + dot(fold.rg, vec2f(0.15, 0.10));
   return clamp(0.5 + (field - 0.5) * 1.4, 0.0, 1.0);
 }

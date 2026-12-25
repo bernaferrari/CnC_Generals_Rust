@@ -33,6 +33,7 @@ export class WaterRenderer {
   private sync?: () => void;
   private readonly reflection = new WaterReflection();
   private waves: THREE.DataTexture | null = null;
+  detail = 2;
   useStandardMaterials = false;
   readonly settings: WaterSettings = {
     caustics: 1.0,
@@ -170,7 +171,7 @@ export class WaterRenderer {
 
   reflect(renderer: THREE.WebGLRenderer, scene: THREE.Scene, camera: THREE.PerspectiveCamera): void {
     if (this.group.visible && this.uniforms) {
-      this.reflection.render(renderer, scene, camera, this.group);
+      this.reflection.render(renderer, scene, camera, this.group, this.detail);
     }
   }
 

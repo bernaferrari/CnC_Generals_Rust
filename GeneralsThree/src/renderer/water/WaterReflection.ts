@@ -1,3 +1,4 @@
+import { profiles } from '../Quality.ts';
 import * as THREE from 'three';
 
 // Reflect the eye, up and aim vectors in a horizontal lake. Replacing the
@@ -53,7 +54,8 @@ export class WaterReflection {
     return this.target;
   }
 
-  render(renderer: THREE.WebGLRenderer, scene: THREE.Scene, camera: THREE.PerspectiveCamera, group: THREE.Group): void {
+  render(renderer: THREE.WebGLRenderer, scene: THREE.Scene, camera: THREE.PerspectiveCamera, group: THREE.Group, detail = 2): void {
+    const profile = profiles[detail];
     const u = this.uniforms;
     this.matrix.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
     this.frustum.setFromProjectionMatrix(this.matrix, camera.coordinateSystem);
@@ -78,10 +80,10 @@ export class WaterReflection {
     // Reprojection follows a moving camera between updates. This caps the
     // second scene draw on high refresh rate displays.
     const now = performance.now();
-    if (u.uMirrorLevel.value === level && now - this.last < 1000 / 24) return;
+    if (u.uMirrorLevel.value === level && now - this.last < 1000 / profile.hz) return;
     this.last = now;
     renderer.getDrawingBufferSize(this.size);
-    const scale = Math.min(0.45, 640 / this.size.x, 400 / this.size.y);
+    const scale = Math.min(0.45, profile.mirror / this.size.x, profile.mirror * 0.625 / this.size.y);
     const w = Math.max(1, Math.round(this.size.x * scale)), h = Math.max(1, Math.round(this.size.y * scale));
     const target = this.bindTexture();
     target.setSize(w, h);

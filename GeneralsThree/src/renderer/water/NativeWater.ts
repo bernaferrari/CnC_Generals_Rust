@@ -2,6 +2,7 @@ import { DataTexture, FloatType, MeshBasicNodeMaterial, RGBAFormat, type Directi
   type ShaderMaterial } from 'three/webgpu';
 import { attribute, cameraPosition, normalWorld, positionWorld, sampler, shadow, texture,
   uniform, wgslFn } from 'three/tsl';
+import shroudLight from '../fow/Shroud.wgsl?raw';
 import river from './Water.wgsl?raw';
 
 // Reuse the water controller's scene bindings. Texture nodes keep their
@@ -16,7 +17,7 @@ export function nativeWater(u: ShaderMaterial['uniforms'], sun: DirectionalLight
   const scalar = (key: string, type = 'float') => uniform(0, type).onRenderUpdate(() => u[key].value);
   const sunlight = shadow(sun);
   const shadows = uniform(1).onRenderUpdate(() => sun.castShadow ? 1 : 0);
-  material.fragmentNode = wgslFn(river)(
+  material.fragmentNode = wgslFn(river + shroudLight)(
     positionWorld, normalWorld, attribute('current', 'vec2'), cameraPosition,
     texture(u.uHeightTex.value ?? u.uWaves.value), uniform(u.uHeightSize.value),
     uniform(u.uHeightOrigin.value), uniform(Number(u.uHasBed.value)),

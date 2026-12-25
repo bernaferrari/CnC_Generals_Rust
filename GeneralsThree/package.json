@@ -9,12 +9,14 @@
     "preview": "vite preview",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
-    "bridge": "cargo run --manifest-path ../GeneralsRust/Cargo.toml -p generals-three-bridge -- --port 4177"
+    "bridge": "cargo run --manifest-path ../GeneralsRust/Cargo.toml -p generals-three-bridge -- --port 4177",
+    "compress": "node scripts/compress-pack.mjs"
   },
   "dependencies": {
     "three": "^0.175.0"
   },
   "devDependencies": {
+    "@gpu-tex-enc/basis": "^1.16.4",
     "@types/node": "^22.10.0",
     "@types/three": "^0.175.0",
     "jsdom": "^26.0.0",

@@ -1,3 +1,4 @@
+import { profiles } from '../Quality.ts';
 // WebGL2 counterpart of GameClient/effects/gas_volume.rs. Bins describe
 // conservative screen coverage, the fragment shader integrates the actual
 // intersections in one shared medium. All coordinates are Three.js Y-up.
@@ -138,7 +139,7 @@ export function fitGasBodies(bodies: readonly GasBody[]): readonly GasBody[] {
 // scales occupy one filtered texture so a single fetch gives several octaves.
 function billows(): THREE.Data3DTexture {
   const size = 64;
-  const voxels = new Uint8Array(size ** 3 * 4);
+  const voxels = new Uint8Array(size ** 3 * 2);
   const nearest = new Float32Array(size ** 3);
   let seed = 27217;
   const rand = () => (seed = (Math.imul(1664525, seed) + 1013904223) >>> 0) / 4294967296;
@@ -162,10 +163,15 @@ function billows(): THREE.Data3DTexture {
       }
     }
     for (let i = 0; i < nearest.length; ++i) {
-      voxels[i * 4 + channel] = THREE.MathUtils.clamp((0.88 - Math.sqrt(nearest[i]) / step) * 336, 0, 255);
+      // Both billow samples weight the two fine octaves about 70:30.
+      // Premix them into G, leaving the broad envelope independent in R.
+      const v = THREE.MathUtils.clamp((0.88 - Math.sqrt(nearest[i]) / step) * 336, 0, 255);
+      if (channel < 2) voxels[i * 2 + channel] = v;
+      else voxels[i * 2 + 1] = Math.round(.7 * voxels[i * 2 + 1] + .3 * v);
     }
   }
   const texture = new THREE.Data3DTexture(voxels, size, size, size);
+  texture.format = THREE.RGFormat;
   texture.wrapS = texture.wrapT = texture.wrapR = THREE.RepeatWrapping;
   texture.magFilter = THREE.LinearFilter;
   texture.minFilter = THREE.LinearMipmapLinearFilter;
@@ -174,7 +180,31 @@ function billows(): THREE.Data3DTexture {
   return texture;
 }
 
+// Three r175 generates mipmaps for 2D slices, not whole WebGPU volumes.
+// Average all eight voxels for the coarser shadow and long-step samples.
+export function volumeMip(source: THREE.Data3DTexture): THREE.Data3DTexture {
+  const size = source.image.width;
+  const half = size / 2;
+  const src = source.image.data as Uint8Array;
+  const dst = new Uint8Array(half ** 3 * 2);
+  let i = 0;
+  for (let z = 0; z < size; z += 2) for (let y = 0; y < size; y += 2) for (let x = 0; x < size; x += 2) {
+    for (let channel = 0; channel < 2; channel++) {
+      const at = ((z * size + y) * size + x) * 2 + channel;
+      const plane = (j: number) => src[j] + src[j + 2] + src[j + size * 2] + src[j + size * 2 + 2];
+      dst[i++] = Math.round((plane(at) + plane(at + size * size * 2)) / 8);
+    }
+  }
+  const mip = new THREE.Data3DTexture(dst, half, half, half);
+  mip.format = THREE.RGFormat;
+  mip.wrapS = mip.wrapT = mip.wrapR = THREE.RepeatWrapping;
+  mip.minFilter = mip.magFilter = THREE.LinearFilter;
+  mip.needsUpdate = true;
+  return mip;
+}
+
 export class CombatVolumes {
+  detail = 2;
   private readonly target = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, depthBuffer: false });
   private readonly scene = new THREE.Scene();
   private readonly shape = new THREE.InstancedBufferGeometry();
@@ -203,7 +233,7 @@ export class CombatVolumes {
       uniforms: {
         uBodies: { value: this.fields }, uCandidates: { value: this.candidates },
         uSceneDepth: { value: null }, uBillows: { value: null },
-        uNight: { value: 0 }, uFireCount: { value: 0 },
+        uSteps: { value: 34 }, uNight: { value: 0 }, uFireCount: { value: 0 },
         uFirePositions: { value: this.fires }, uFireColors: { value: this.colors },
         uSun: { value: this.sun }, uTime: { value: 0 },
         uInvProjection: { value: null }, uCameraWorld: { value: null },
@@ -379,7 +409,9 @@ export class CombatVolumes {
     this.visible.length = 0;
     if (bodies.length === 0) return null;
 
-    const scale = Math.min(native ? 0.625 : 0.5, Math.sqrt((native ? 540000 : 360000) / (width * height)));
+    const profile = profiles[this.detail];
+    const pixels = native ? profile.gas : Math.min(360000, profile.gas);
+    const scale = Math.min(native ? profile.scale : Math.min(.5, profile.scale), Math.sqrt(pixels / (width * height)));
     const w = Math.max(1, Math.round(width * scale)), h = Math.max(1, Math.round(height * scale));
     this.sun.copy(sunDir).normalize();
     for (const body of bodies) this.project(body, camera, w, h);
@@ -392,7 +424,7 @@ export class CombatVolumes {
     this.upload();
 
     this.noise ??= billows();
-    return { w, h, columns: COLUMNS, rows: ROWS, counts: this.tileCounts,
+    return { w, h, steps: profile.steps, columns: COLUMNS, rows: ROWS, counts: this.tileCounts,
       noise: this.noise, fields: this.fields, candidates: this.candidates, sun: this.sun,
       fireCount: this.firelight(night), fires: this.fires, colors: this.colors };
   }
@@ -405,6 +437,7 @@ export class CombatVolumes {
     const { w, h, fireCount } = prepared;
     this.target.setSize(w, h);
     const u = this.shader.uniforms;
+    u.uSteps.value = Math.min(34, prepared.steps);
     u.uNight.value = night ? 1 : 0;
     u.uFireCount.value = fireCount;
     u.uSceneDepth.value = depth;

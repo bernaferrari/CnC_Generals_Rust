@@ -32,6 +32,10 @@ export class TerrainRenderer {
   private standardShroud?: StandardShroud;
   private stdMaterial: THREE.MeshStandardMaterial | null = null;
   useStandardMaterials = false;
+  native?: typeof import('./NativeGround.ts').nativeGround;
+  wind?: typeof import('./NativeWind.ts').nativeWind;
+  detail = 2;
+  private surface?: ReturnType<NonNullable<TerrainRenderer['native']>>;
 
   private wear?: GroundWear;
   private meadow?: Meadow;
@@ -218,13 +222,22 @@ export class TerrainRenderer {
 
     const bounds = this.worldBounds;
     this.wear = new GroundWear(bounds.minX, bounds.minZ, Math.max(bounds.maxX - bounds.minX, bounds.maxZ - bounds.minZ));
-    this.meadow = new Meadow(world, tileMapBytes, this.wear, this.fow, (x, z) => this.sampleHeight(x, z));
+    this.meadow = new Meadow(world, tileMapBytes, this.wear, this.fow, (x, z) => this.sampleHeight(x, z), this.wind);
     this.group.add(this.meadow.group);
     const layerInfo = Array.from({ length: MAX_TERRAIN_LAYERS }, (_, i) => {
       const c = classes[i];
       const repeat = synthetic ? 4 : 2 * Math.max(1, c?.width ?? 1);
       return new THREE.Vector2(1 / (this.scale * repeat), /concrete|pavement|asphalt|urban|tile|brick/i.test(c?.name ?? '') ? 1 : 0);
     });
+    if (this.native) {
+      const origin = new THREE.Vector2(bounds.minX, bounds.minZ);
+      this.surface = this.native(this.tileArrayTex, this.tileMapTex, layerInfo, origin, this.scale,
+        this.wear, this.fow.uniforms, () => this.detail);
+      attach(this.surface.material);
+      this.bakeMinimapCanvas(world);
+      if (isLiveBridge && !synthetic) void this.streamRetailTiles(world);
+      return;
+    }
     const fill = world.lighting.terrainLights.slice(1, 3);
     const fillDirs = [new THREE.Vector3(), new THREE.Vector3()];
     const fillColors = [new THREE.Vector3(), new THREE.Vector3()];
@@ -665,9 +678,10 @@ export class TerrainRenderer {
   }
 
   updateGround(frame: WireFrame, combat: CombatScene, camera: THREE.PerspectiveCamera): void {
+    this.surface?.update();
     this.standardShroud?.update(this.fow.uniforms);
     this.wear?.update(frame, combat, this.fow, (x, z) => this.sampleHeight(x, z));
-    this.meadow?.update(frame, combat, camera);
+    this.meadow?.update(frame, combat, camera, this.detail);
   }
 
   updateDynamicLights(lights: WireDynamicLight[]): void {
@@ -684,6 +698,7 @@ export class TerrainRenderer {
   }
 
   setDebugMode(mode: TerrainDebugMode): void {
+    if (this.surface) this.surface.material.wireframe = mode === 1;
     if (this.stdMaterial) {
       this.stdMaterial.wireframe = mode === 1;
       return;
@@ -695,6 +710,8 @@ export class TerrainRenderer {
   }
 
   clear(): void {
+    this.surface?.material.dispose();
+    this.surface = undefined;
     this.meadow?.dispose();
     this.meadow = undefined;
     this.wear?.dispose();

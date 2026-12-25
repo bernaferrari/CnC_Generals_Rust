@@ -12,6 +12,7 @@ import { createRenderBackend, type GpuBackendPreference, type RenderBackend } fr
 import { EntityRenderer } from './entities/EntityRenderer.ts';
 import { FowSystem } from './fow/FowSystem.ts';
 import { TacticalOverlayCanvas } from './overlays/TacticalOverlayCanvas.ts';
+import { Quality } from './Quality.ts';
 import { PerfMonitor, type PerfSummary } from './PerfMonitor.ts';
 import { PostProcessPipeline } from './post/PostProcessPipeline.ts';
 import { PropAndTreeRenderer } from './props/PropAndTreeRenderer.ts';
@@ -48,6 +49,7 @@ export class GeneralsRenderer {
   readonly webgl: THREE.WebGLRenderer;
   get backendLabel(): string { return this.backend.label; }
   readonly isWebGPU: boolean;
+  readonly quality = new Quality(new URLSearchParams(window.location.search).get('quality'), navigator.hardwareConcurrency || 8);
   readonly perf = new PerfMonitor(180);
   lastPerf: PerfSummary | null = null;
   readonly scene = new THREE.Scene();
@@ -141,13 +143,17 @@ export class GeneralsRenderer {
     }
     this.cameraCtrl = new RtsCameraController(this.camera);
 
-    this.textures = new TextureCache((name) => client.textureUrl(name), this.backend.capabilities.getMaxAnisotropy());
+    this.textures = new TextureCache((name) => client.textureUrl(name), this.backend.capabilities.getMaxAnisotropy(),
+      { url: name => client.compressedUrl(name), renderer: this.webgl });
     this.modelCache = new W3DModelCache(client, this.textures);
     this.fow = new FowSystem();
     this.terrain = new TerrainRenderer(this.textures, this.fow);
-    this.terrain.useStandardMaterials = this.isWebGPU;
+    this.terrain.native = backend.ground;
+    this.terrain.wind = backend.wind;
+    this.terrain.useStandardMaterials = this.isWebGPU && !backend.ground;
     this.roads = new RoadAndBridgeRenderer(this.textures, this.modelCache, this.fow);
     this.props = new PropAndTreeRenderer(this.modelCache, this.textures, this.fow);
+    this.props.wind.native = backend.wind;
     this.water = new WaterRenderer(this.fow);
     this.water.useStandardMaterials = this.isWebGPU && !backend.water;
     if (backend.water) this.water.native = u => backend.water!(u, this.sunLight);
@@ -191,16 +197,25 @@ export class GeneralsRenderer {
     this.resize(window.innerWidth, window.innerHeight);
   }
 
+  setQuality(mode: string): void {
+    this.quality.select(mode);
+    this.resize(this.cssW, this.cssH);
+  }
+
   resize(width: number, height: number): void {
     this.cssW = Math.max(1, width);
     this.cssH = Math.max(1, height);
-    const dpr = Math.min(2, window.devicePixelRatio || 1);
+    const dpr = this.quality.pixelRatio(this.cssW, this.cssH, window.devicePixelRatio || 1);
+    this.terrain.detail = this.quality.level;
+    this.water.detail = this.quality.level;
+    this.post.volumes.detail = this.quality.level;
+    if (this.backend.gas) this.backend.gas.volumes.detail = this.quality.level;
     this.webgl.setPixelRatio(dpr);
     this.webgl.setSize(this.cssW, this.cssH, false);
     this.camera.aspect = this.cssW / this.cssH;
     this.camera.updateProjectionMatrix();
     this.post.resize(Math.round(this.cssW * dpr), Math.round(this.cssH * dpr));
-    this.overlay.resize(this.cssW, this.cssH, dpr);
+    this.overlay.resize(this.cssW, this.cssH, Math.min(2, window.devicePixelRatio || 1));
   }
 
   loadWorld(world: WireWorld, isLiveBridge = true, focus = world.initialCameraPosition): void {
@@ -448,6 +463,9 @@ export class GeneralsRenderer {
     frameMs = dt * 1000,
     combatTick?: number,
   ): void {
+    if (this.mode === 'battle' && frame && !document.hidden && this.quality.observe(frameMs)) {
+      this.resize(this.cssW, this.cssH);
+    }
     this.webgl.info.reset();
     this.cameraCtrl.update(dt);
 

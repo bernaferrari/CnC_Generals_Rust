@@ -53,7 +53,7 @@ export class PropAndTreeRenderer {
   private buildToken = 0;
   private _propCount = 0;
   private _batchCount = 0;
-  private readonly wind = new VegetationWind();
+  readonly wind = new VegetationWind();
   private readonly destruction = new PropDestruction();
 
   constructor(
@@ -248,6 +248,7 @@ export class PropAndTreeRenderer {
             if (token !== this.buildToken || !tex) return;
             mat.visible = true;
             mat.map = tex;
+            if (!hasTree && geo.hasAttribute('uv')) this.modelCache.surfaces.apply(mat, data.name, resolvedTexName);
             mat.color.setRGB(1, 1, 1);
             mat.needsUpdate = true;
           });

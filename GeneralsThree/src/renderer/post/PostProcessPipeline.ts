@@ -59,7 +59,7 @@ export class PostProcessPipeline {
   private readonly fxaa: THREE.ShaderMaterial;
   private readonly quad: THREE.Mesh<THREE.PlaneGeometry, THREE.ShaderMaterial>;
   private readonly texel = new THREE.Vector2();
-  private readonly volumes = new CombatVolumes();
+  readonly volumes = new CombatVolumes();
   private readonly bloom = new CombatBloom();
   private readonly shocks = Array.from({ length: MAX_SHOCKS }, () => new THREE.Vector4());
   private readonly strengths = new Float32Array(MAX_SHOCKS);

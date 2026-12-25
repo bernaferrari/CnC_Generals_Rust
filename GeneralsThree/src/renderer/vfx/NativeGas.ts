@@ -3,7 +3,7 @@ import { DataTexture, DepthTexture, FloatType, HalfFloatType, LinearFilter, Mesh
   type Vector3, type WebGPURenderer } from 'three/webgpu';
 import { sampler, screenUV, texture, texture3D, uniform, vec2, wgslFn } from 'three/tsl';
 import type { CombatScene } from './CombatScene.ts';
-import { CombatVolumes } from './CombatVolumes.ts';
+import { CombatVolumes, volumeMip } from './CombatVolumes.ts';
 import march from './CombatGas.wgsl?raw';
 import composite from './GasComposite.wgsl?raw';
 
@@ -16,7 +16,7 @@ function fullscreen() {
 }
 
 export class NativeGas {
-  private readonly volumes = new CombatVolumes();
+  readonly volumes = new CombatVolumes();
   private readonly size = new Vector2();
   private readonly depth = new DepthTexture(1, 1, FloatType);
   private readonly world = new RenderTarget(1, 1, { type: HalfFloatType, samples: 4 });
@@ -26,8 +26,10 @@ export class NativeGas {
   private readonly quad = new QuadMesh(this.marchMaterial);
   private readonly time = uniform(0);
   private readonly night = uniform(0);
+  private readonly steps = uniform(40, 'int');
   private readonly fireCount = uniform(0, 'int');
   private readonly resolution = uniform(new Vector2());
+  private coarse?: ReturnType<typeof volumeMip>;
   private counts?: DataTexture;
   private lights?: DataTexture;
 
@@ -39,16 +41,15 @@ export class NativeGas {
   private init(frame: Frame, camera: PerspectiveCamera) {
     this.counts = new DataTexture(frame.counts, frame.columns, frame.rows, RedFormat);
     this.lights = new DataTexture(new Float32Array(frame.fires.length * 8), 2, frame.fires.length, RGBAFormat, FloatType);
-    // r175's automatic mip generator only draws 2D slices. Sample the full
-    // repeating volume with trilinear interpolation instead.
+    this.coarse = volumeMip(frame.noise);
     frame.noise.generateMipmaps = false;
     frame.noise.minFilter = LinearFilter;
     const noise = texture3D(frame.noise);
     const depth = texture(this.depth);
     this.marchMaterial.fragmentNode = wgslFn(march)(screenUV, depth, texture(frame.candidates),
-      texture(frame.fields), noise, sampler(noise), texture(this.counts), texture(this.lights),
+      texture(frame.fields), noise, texture3D(this.coarse), sampler(noise), texture(this.counts), texture(this.lights),
       uniform(camera.projectionMatrixInverse), uniform(camera.matrixWorld), uniform(frame.sun),
-      this.time, this.night, this.fireCount, vec2(frame.columns, frame.rows), this.resolution);
+      this.time, this.night, this.fireCount, this.steps, vec2(frame.columns, frame.rows), this.resolution);
     const gas = texture(this.low.texture);
     this.resolveMaterial.fragmentNode = wgslFn(composite)(screenUV, texture(this.world.texture), gas, sampler(gas), depth, this.fireCount);
   }
@@ -71,6 +72,7 @@ export class NativeGas {
     }
     this.lights!.needsUpdate = true;
     this.resolution.value.set(frame.w, frame.h);
+    this.steps.value = frame.steps;
     this.fireCount.value = frame.fireCount;
     this.time.value = combat.time;
     this.night.value = night ? 1 : 0;
@@ -92,6 +94,7 @@ export class NativeGas {
     this.world.dispose();
     this.low.dispose();
     this.volumes.dispose();
+    this.coarse?.dispose();
     this.counts?.dispose();
     this.lights?.dispose();
     this.marchMaterial.dispose();

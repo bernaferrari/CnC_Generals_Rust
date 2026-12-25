@@ -54,6 +54,7 @@ export const gasFragment = /* glsl */ `
   uniform float uTime;
   uniform vec3 uSun;
   uniform float uNight;
+  uniform int uSteps;
   uniform int uFireCount;
   uniform vec4 uFirePositions[MAX_FIRES]; // xyz, squared source radius
   uniform vec4 uFireColors[MAX_FIRES];    // rgb, inverse squared reach
@@ -147,8 +148,8 @@ export const gasFragment = /* glsl */ `
 
   float billow(vec3 p, float lod) {
     vec3 cloud = textureLod(uBillows, p, lod).rgb;
-    vec3 fold = textureLod(uBillows, p * 2.18 + 0.17 * cloud.gbr, lod).rgb;
-    float field = dot(cloud, vec3(0.48, 0.19, 0.08)) + dot(fold, vec3(0.15, 0.07, 0.03));
+    vec3 fold = textureLod(uBillows, p * 2.18 + 0.17 * cloud.grr, lod).rgb;
+    float field = dot(cloud.rg, vec2(0.48, 0.27)) + dot(fold.rg, vec2(0.15, 0.10));
     return clamp(0.5 + (field - 0.5) * 1.4, 0.0, 1.0);
   }
 
@@ -227,10 +228,10 @@ export const gasFragment = /* glsl */ `
     vec3 daylight = mix(vec3(1.12, 1.02, .86), vec3(.33, .39, .54), uNight);
     vec3 sky = mix(vec3(.42, .50, .60), vec3(.17, .20, .29), uNight);
     vec3 ground = mix(vec3(.30, .26, .20), vec3(.09, .09, .12), uNight);
-    float stepSize = max(0.125 * finest, min(occupied, finish - start) / float(MAX_STEPS));
+    float stepSize = max(0.125 * finest, min(occupied, finish - start) / float(uSteps));
     float t = start;
     for (int stepIndex = 0; stepIndex < MAX_STEPS; ++stepIndex) {
-      if (t >= finish || clear < 0.018) break;
+      if (stepIndex >= uSteps || t >= finish || clear < 0.018) break;
       float stepLength = min(stepSize, finish - t);
       float at = t + stepLength * (0.36 + 0.28 * jitter);
       vec3 p = eye + ray * at;
@@ -312,7 +313,7 @@ export const gasFragment = /* glsl */ `
         vec3 broad = textureLod(uBillows, pos / 104.0, 0.0).rgb;
         vec3 fine = textureLod(uBillows, pos / 33.0 + broad.g * 0.10, 1.0).rgb;
         float lobe = smoothstep(0.20, 0.80, dot(broad.rg, vec2(0.58, 0.24)) + fine.r * 0.18);
-        float bite = (1.0 - lobe) * 0.94 * 0.38 + fine.b * 0.16;
+        float bite = (1.0 - lobe) * 0.94 * 0.38 + fine.g * 0.16;
         float matter = smoothstep(0.0, 0.85, core - bite) * smoothstep(0.0, 0.38, core);
         lobe = mix(lobe, 0.8, 0.7);
         vec2 toward = textureLod(uBillows, (pos + uSun * 7.5) / 104.0, 1.0).rg;
