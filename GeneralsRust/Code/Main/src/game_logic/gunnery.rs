@@ -405,8 +405,13 @@ impl GameLogic {
         let Some(object) = self.objects.get(&id).filter(|o| o.is_kind_of(KindOf::Infantry)) else { return };
         let Some(wait) = object.weapon_slot(slot).map(|w| w.next_fire_frame.saturating_sub(frame)).filter(|w| (6..600).contains(w)) else { return };
         let change = (wait as f32 * self.logic_random.next_real(-0.34, 0.34)).round() as i32;
-        if let Some(weapon) = self.objects.get_mut(&id).and_then(|o| o.weapon_slot_mut(slot)) {
-            weapon.next_fire_frame = weapon.next_fire_frame.saturating_add_signed(change);
+        let Some(object) = self.objects.get_mut(&id) else { return };
+        // Weapons that reload together stay together.
+        let shared = object.thing().template.share_weapon_reload_time;
+        for other in 0..3 {
+            if (other == slot || shared) && let Some(weapon) = object.weapon_slot_mut(other) {
+                weapon.next_fire_frame = weapon.next_fire_frame.saturating_add_signed(change);
+            }
         }
     }
 

@@ -12,6 +12,14 @@ fn authored_clock_world_with_setup(
     min_delay: i32, max_delay: i32, clip_size: i32, shared: bool,
     setup: impl FnOnce(&mut GameLogic),
 ) -> (GameLogic, ObjectId, ObjectId) {
+    clock_world_of("INFANTRY", min_delay, max_delay, clip_size, shared, setup)
+}
+
+/// Men vary the wait between shots; machines keep the authored one exactly.
+fn clock_world_of(
+    kind: &str, min_delay: i32, max_delay: i32, clip_size: i32, shared: bool,
+    setup: impl FnOnce(&mut GameLogic),
+) -> (GameLogic, ObjectId, ObjectId) {
     let mut game = GameLogic::new();
     let mut primary = generals_sim::weapon::WeaponDefinition::new("DeadlinePrimary".into());
     primary.primary_damage = 1.0;
@@ -33,7 +41,7 @@ fn authored_clock_world_with_setup(
     game.admit_receiving_module_content(
         crate::assets::ReceivingObjectContent::from_sources([(
             "integer-clock.ini".into(),
-            format!("Object DeadlineActor\nKindOf = INFANTRY CAN_ATTACK\n\
+            format!("Object DeadlineActor\nKindOf = {kind} CAN_ATTACK\n\
                 WeaponSet\nConditions = None\nWeapon = PRIMARY DeadlinePrimary\n\
                 Weapon = SECONDARY DeadlineSecondary\nShareWeaponReloadTime = {}\nEnd\n\
                 Body = ActiveBody BodyTag\nMaxHealth = 1000\nInitialHealth = 1000\nEnd\n\
@@ -86,7 +94,7 @@ fn authored_random_restart_consumes_one_receiving_draw_and_expiry_consumes_none(
 
 #[test]
 fn authored_shared_reload_copies_source_deadline_not_sibling_interval() {
-    let (mut game, shooter, target) = authored_clock_world(30, 90, 1, true);
+    let (mut game, shooter, target) = clock_world_of("VEHICLE", 30, 90, 1, true, |_| {});
     game.frame = 15;
     assert!(game.fire_owned_passive_weapon(shooter, target, 0, Vec3::ZERO));
     let actor = game.host_object(shooter).unwrap();
@@ -110,6 +118,23 @@ fn authored_shared_reload_copies_source_deadline_not_sibling_interval() {
     assert!(!game.fire_owned_passive_weapon(shooter, target, 1, Vec3::ZERO));
     game.frame = 155;
     assert!(game.fire_owned_passive_weapon(shooter, target, 1, Vec3::ZERO));
+}
+
+#[test]
+fn a_man_reloads_all_his_shared_weapons_for_the_same_varied_time() {
+    let mut waits = std::collections::BTreeSet::new();
+    for seed in 0..8 {
+        let (mut game, shooter, target) = authored_clock_world(30, 90, 1, true);
+        game.logic_random.seed_random(seed * 0x1F35_7ABD);
+        game.frame = 15;
+        assert!(game.fire_owned_passive_weapon(shooter, target, 0, Vec3::ZERO));
+        let man = game.host_object(shooter).unwrap();
+        let ready = man.weapon.as_ref().unwrap().next_fire_frame;
+        assert_eq!(man.secondary_weapon.as_ref().unwrap().next_fire_frame, ready);
+        assert!((15 + 39..=15 + 81).contains(&ready), "{ready}");
+        waits.insert(ready);
+    }
+    assert!(waits.len() > 1, "men do not reload in step");
 }
 
 #[test]
@@ -433,7 +458,7 @@ fn solo_normal_toggle_restarts_busy_weapon_without_health_or_rof_change() {
 
 #[test]
 fn authored_fast_transition_emits_fast_then_mean_clear_and_coast_observes_pre_transition_deadline() {
-    let (mut game, shooter, target) = authored_clock_world_with_setup(30, 90, 0, false, |game| {
+    let (mut game, shooter, target) = clock_world_of("VEHICLE", 30, 90, 0, false, |game| {
         game.admit_combat_bonus_ini_sources([
             "GameData\nWeaponBonus = CONTINUOUS_FIRE_MEAN RATE_OF_FIRE 150%\nWeaponBonus = CONTINUOUS_FIRE_FAST RATE_OF_FIRE 200%\nEnd\n",
         ]).unwrap();
@@ -459,7 +484,7 @@ fn authored_fast_transition_emits_fast_then_mean_clear_and_coast_observes_pre_tr
 
 #[test]
 fn authored_target_faerie_is_a_post_shot_condition_and_coast_uses_its_restart() {
-    let (mut game, shooter, target) = authored_clock_world_with_setup(30, 90, 0, false, |game| {
+    let (mut game, shooter, target) = clock_world_of("VEHICLE", 30, 90, 0, false, |game| {
         game.admit_combat_bonus_ini_sources([
             "GameData\nWeaponBonus = TARGET_FAERIE_FIRE RATE_OF_FIRE 150%\nEnd\n",
         ]).unwrap();

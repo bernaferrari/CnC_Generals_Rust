@@ -44,13 +44,16 @@ enum Fate {
 #[derive(Clone, Copy, Debug)]
 struct Runner { id: ObjectId, until: u32, roof: Option<ObjectId> }
 
+/// Walls that come down on a tick. The building itself may be gone by then.
+struct Masonry { tick: u32, id: ObjectId, at: Vec3, high: f32, reach: f32 }
+
 #[derive(Default)]
 pub(crate) struct Crews {
     homes: BTreeMap<ObjectId, Home>,
     finds: Vec<Find>,
     stores: Vec<Store>,
     /// Buildings whose walls are on their way down.
-    masonry: Vec<(u32, ObjectId)>,
+    masonry: Vec<Masonry>,
     out: Vec<Runner>,
 }
 
@@ -162,20 +165,23 @@ impl GameLogic {
     }
 
     /// Walls come down on whoever stands under them, whichever side he is on.
-    pub(super) fn drop_masonry(&mut self, id: ObjectId) { self.crews.masonry.push((self.frame + 13, id)); }
+    pub(super) fn drop_masonry(&mut self, id: ObjectId) {
+        let Some(house) = self.objects.get(&id) else { return };
+        let info = house.geometry_info();
+        let high = info.height.clamp(0., 60.);
+        // A tall wall reaches further out when it goes.
+        let reach = info.bounding_circle_radius() * 0.8 + 0.3 * high;
+        if high < 8. || reach < 12. { return; }
+        let at = house.get_position();
+        self.crews.masonry.push(Masonry { tick: self.frame + 13, id, at, high, reach });
+    }
 
     fn land_masonry(&mut self, effects: &mut ScriptPresentationEffects<'_>) -> GameLogicResult<()> {
         let now = self.frame;
-        if self.crews.masonry.iter().all(|m| m.0 > now) { return Ok(()); }
-        let (due, later) = std::mem::take(&mut self.crews.masonry).into_iter().partition::<Vec<_>, _>(|m| m.0 <= now);
+        if self.crews.masonry.iter().all(|m| m.tick > now) { return Ok(()); }
+        let (due, later) = std::mem::take(&mut self.crews.masonry).into_iter().partition::<Vec<_>, _>(|m| m.tick <= now);
         self.crews.masonry = later;
-        for (_, id) in due {
-            let Some(house) = self.objects.get(&id) else { continue };
-            let info = house.geometry_info();
-            let (at, high) = (house.get_position(), info.height.clamp(0., 60.));
-            // A tall wall reaches further out when it goes.
-            let reach = info.bounding_circle_radius() * 0.8 + 0.3 * high;
-            if high < 8. || reach < 12. { continue; }
+        for Masonry { id, at, high, reach, .. } in due {
             let mut near = Vec::new();
             self.partition_manager.visit_radius_coi_order(at.x, at.z, reach, |raw| near.push(ObjectId(raw)));
             near.sort_unstable_by_key(|id| id.0);
