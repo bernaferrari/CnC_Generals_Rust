@@ -33,6 +33,9 @@ mod config;
 mod engine;
 mod frame_stats;
 mod frame_submit;
+#[cfg(target_os = "macos")]
+#[path = "platform/macos.rs"]
+mod macos;
 mod render_frame_scene;
 mod subsystems;
 mod surface;
@@ -49,6 +52,8 @@ use surface::{
 pub use config::{EngineConfig, EngineError, EngineResult};
 pub use engine::{HostGpu, enumerate_adapters, init_headless, init_headless_blocking, init_headless_on, init_with_window};
 pub use frame_stats::{FrameSubmissionTiming, GpuObjectCounts, RenderFrameStats};
+#[cfg(target_os = "macos")]
+pub use macos::request_interactive_thread_qos;
 /// Shared handle for explicit frame-submit ownership.
 pub type FrameSubmitHandle = Arc<Mutex<frame_submit::FrameSubmitState>>;
 

@@ -41,26 +41,23 @@ impl Input {
 
 #[cfg(target_os = "macos")]
 fn current_keypad_digit(key: &str, down: bool) -> Option<KeyCode> {
-    use objc::{class, msg_send, runtime::Object, sel, sel_impl};
+    use objc2::MainThreadMarker;
+    use objc2_app_kit::{NSApplication, NSEventType};
+
     if !matches!(key.as_bytes(), [b'0'..=b'9']) {
         return None;
     }
-    // SAFETY: the GPUI key listener runs synchronously on the AppKit
-    // thread. Never retain the event or query keyCode on a non-key event.
-    unsafe {
-        let app: *mut Object = msg_send![class!(NSApplication), sharedApplication];
-        let event: *mut Object = msg_send![app, currentEvent];
-        if event.is_null() {
-            return None;
-        }
-        let kind: usize = msg_send![event, type];
-        if kind != (if down { 10 } else { 11 }) {
-            // NSEventTypeKeyDown / KeyUp
-            return None;
-        }
-        let code: u16 = msg_send![event, keyCode];
-        keypad_digit(key, code)
+    let event = NSApplication::sharedApplication(MainThreadMarker::new()?).currentEvent()?;
+    let expected = if down {
+        NSEventType::KeyDown
+    } else {
+        NSEventType::KeyUp
+    };
+    // AppKit only exposes a physical key code on keyboard events.
+    if event.r#type() != expected {
+        return None;
     }
+    keypad_digit(key, event.keyCode())
 }
 
 #[cfg(any(target_os = "macos", test))]
@@ -284,6 +281,13 @@ impl GeneralsGpuiHostView {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn keypad_lookup_skips_appkit_on_background_threads() {
+        let result = std::thread::spawn(|| current_keypad_digit("8", true));
+        assert_eq!(result.join().unwrap(), None);
+    }
 
     #[test]
     fn mac_keypad_camera_does_not_take_control_group_digits() {

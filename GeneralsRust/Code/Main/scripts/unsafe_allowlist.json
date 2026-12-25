@@ -68,6 +68,10 @@
       "constructs": 4,
       "undocumented": 0
     },
+    "Code/Libraries/Source/WWVegas/WW3D2/crates/ww3d-engine/src/platform/macos.rs": {
+      "constructs": 1,
+      "undocumented": 0
+    },
     "Code/Main/src/assets/manager.rs": {
       "constructs": 1,
       "undocumented": 0
@@ -94,10 +98,6 @@
     },
     "Code/Main/src/cnc_game_engine/types.rs": {
       "constructs": 2,
-      "undocumented": 0
-    },
-    "Code/Main/src/platform/macos.rs": {
-      "constructs": 1,
       "undocumented": 0
     },
     "Code/Main/src/platform/windows.rs": {

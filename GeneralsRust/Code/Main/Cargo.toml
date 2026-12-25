@@ -13,7 +13,7 @@ default = ["game_client"]
 
 # Core features
 game_client = ["dep:game_client"]
-gpui-menu = ["game_client", "dep:gpui-kit", "gpui-kit/component", "gpui-kit/assets"]
+gpui-menu = ["game_client", "dep:objc2", "dep:objc2-app-kit", "dep:gpui-kit", "gpui-kit/component", "gpui-kit/assets"]
 network = ["dep:game_network", "dep:tokio", "game_client?/network"]
 
 # Development tools and debugging
@@ -246,6 +246,8 @@ windows-sys = { workspace = true, features = ["Win32_Media", "Win32_UI_WindowsAn
 
 [target.'cfg(target_os = "macos")'.dependencies]
 objc = { workspace = true }
+objc2 = { workspace = true, optional = true }
+objc2-app-kit = { workspace = true, optional = true, features = ["std", "NSApplication", "NSEvent", "NSResponder"] }
 
 [target.'cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))'.dependencies]
 gpui-kit = { workspace = true, optional = true }

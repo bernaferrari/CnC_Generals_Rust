@@ -5,13 +5,8 @@ use anyhow::Result;
 /// The foreground simulation produces the poses needed for the next draw.
 /// Keep its scheduling class independent of the thread that created the game.
 pub(crate) fn configure_simulation_thread() {
-    // SAFETY: this call takes no pointers, affects only the calling thread,
-    // and zero is a valid relative priority for this QoS class.
-    let result = unsafe {
-        libc::pthread_set_qos_class_self_np(libc::qos_class_t::QOS_CLASS_USER_INTERACTIVE, 0)
-    };
-    if result != 0 {
-        log::warn!("Could not set simulation thread QoS ({result})");
+    if let Err(error) = ww3d_engine::request_interactive_thread_qos() {
+        log::warn!("Could not set simulation thread QoS ({error})");
     }
 }
 

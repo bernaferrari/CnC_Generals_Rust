@@ -287,16 +287,8 @@ impl WindowSubmit {
                 // The next frame waits on this thread before reusing its upload
                 // buffers. Match the foreground simulation's scheduling class
                 // even if the window was created from a lower-priority context.
-                // SAFETY: affects only this thread. Zero is a valid relative
-                // priority for the requested class.
-                let result = unsafe {
-                    libc::pthread_set_qos_class_self_np(
-                        libc::qos_class_t::QOS_CLASS_USER_INTERACTIVE,
-                        0,
-                    )
-                };
-                if result != 0 {
-                    log::warn!("Could not set window submission thread QoS ({result})");
+                if let Err(error) = crate::request_interactive_thread_qos() {
+                    log::warn!("Could not set window submission thread QoS ({error})");
                 }
                 while let Ok(WindowFrame {
                     encoder,
