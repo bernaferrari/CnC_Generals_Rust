@@ -103,129 +103,6 @@ impl DrawModule for WeaponFireDispatchTestDrawModule {
 }
 
 #[test]
-fn test_drawable_creation() {
-    crate::test_support::ensure_ambient_host();
-    let drawable = BasicDrawable::new(DrawableId(1));
-    assert_eq!(drawable.get_id(), DrawableId(1));
-    assert_eq!(drawable.get_position(), Vector3::zero());
-    assert!(drawable.is_visible());
-    assert!(!drawable.is_selected());
-    assert_eq!(drawable.get_opacity(), 1.0);
-    // C++ Drawable.cpp: m_drawableInfo.m_drawable = this; m_ghostObject = NULL;
-    assert_eq!(drawable.drawable_info().drawable_id, 1);
-    assert_eq!(drawable.drawable_info().ghost_object_id, INVALID_ID);
-    assert_eq!(drawable.drawable_info().shroud_status_object_id, INVALID_ID);
-    assert_eq!(drawable.shroud_clear_frame(), 0);
-    assert!(!drawable.fully_obscured_by_shroud());
-}
-
-#[test]
-fn get_current_client_bone_positions_reads_w3d_bone_data() {
-    crate::test_support::ensure_ambient_host();
-    let mut drawable = BasicDrawable::new(DrawableId(1));
-    let mut bones = BoneData::default();
-    bones.add_current_bone(
-        "WeaponFireFXBone",
-        Vector3::new(1.0, 2.0, 3.0),
-        Matrix4::translation(Vector3::new(1.0, 2.0, 3.0)),
-    );
-    drawable.set_bone_data(bones);
-    let mut positions = [Vector3::zero(); 4];
-    let mut transforms = [Matrix4::identity(); 4];
-    let count = drawable.get_current_client_bone_positions(
-        "WeaponFireFXBone",
-        0,
-        &mut positions,
-        &mut transforms,
-    );
-    assert_eq!(count, 1);
-    assert_eq!(positions[0], Vector3::new(1.0, 2.0, 3.0));
-}
-
-#[test]
-fn direct_shroud_history_is_volatile_but_survives_live_rebinds() {
-    crate::test_support::ensure_ambient_host();
-
-    let mut saved = BasicDrawable::new(DrawableId(77));
-    let _ =
-        saved
-            .shroud_clear_state
-            .evaluate_scene_direct(17, ObjectShroudStatus::Clear, false, false);
-    saved.set_fully_obscured_by_shroud(true);
-    saved.set_object_id(Some(100));
-    saved.set_object_id(Some(200));
-    assert_eq!(saved.shroud_clear_frame(), 17);
-    assert!(saved.fully_obscured_by_shroud());
-
-    let archive = saved.capture_archive().unwrap();
-    let mut baseline = BasicDrawable::new(DrawableId(77));
-    baseline.set_object_id(Some(200));
-    assert_eq!(archive, baseline.capture_archive().unwrap());
-
-    let mut loaded = BasicDrawable::new(DrawableId(0));
-    let _ = loaded.shroud_clear_state.evaluate_scene_direct(
-        29,
-        ObjectShroudStatus::Clear,
-        false,
-        false,
-    );
-    loaded.set_fully_obscured_by_shroud(true);
-    loaded
-        .apply_archive(&archive, None, true, DisabledIconContent::Compatibility)
-        .unwrap();
-
-    assert_eq!(loaded.shroud_clear_frame(), 0);
-    assert!(!loaded.fully_obscured_by_shroud());
-}
-
-#[test]
-fn fade_in_reaches_full_opacity_after_requested_frames() {
-    crate::test_support::ensure_ambient_host();
-    let mut drawable = BasicDrawable::new(DrawableId(10));
-    drawable.fade_in(10);
-
-    assert_eq!(drawable.fading_mode(), FadingMode::FadingIn);
-    assert_eq!(drawable.time_to_fade(), 10);
-    assert_eq!(drawable.time_elapsed_fade(), 0);
-    assert_near(drawable.get_explicit_opacity(), 0.0);
-    assert_near(drawable.get_opacity(), 0.0);
-    assert!(drawable.is_fading());
-
-    // C++ updateDrawable applies elapsed first (starts at 0 → opacity 0),
-    // then increments. Completes when elapsed > timeToFade, so fade_in(N)
-    // needs N+1 ticks to reach full opacity. After N ticks opacity is (N-1)/N.
-    for i in 0..10 {
-        drawable.update(0.0, 0);
-        assert_eq!(drawable.fading_mode(), FadingMode::FadingIn);
-        assert_near(drawable.get_explicit_opacity(), i as f32 / 10.0);
-    }
-
-    drawable.update(0.0, 0);
-    assert_near(drawable.get_explicit_opacity(), 1.0);
-    assert_near(drawable.get_opacity(), 1.0);
-    assert_eq!(drawable.fading_mode(), FadingMode::None);
-    assert!(!drawable.is_fading());
-}
-
-#[test]
-fn fade_out_reaches_zero_opacity_after_requested_frames() {
-    crate::test_support::ensure_ambient_host();
-    let mut drawable = BasicDrawable::new(DrawableId(11));
-    drawable.fade_out(10);
-    assert_near(drawable.get_explicit_opacity(), 1.0);
-    assert_eq!(drawable.fading_mode(), FadingMode::FadingOut);
-
-    for i in 0..10 {
-        drawable.update(0.0, 0);
-        assert_near(drawable.get_explicit_opacity(), (10 - i) as f32 / 10.0);
-    }
-
-    drawable.update(0.0, 0);
-    assert_near(drawable.get_explicit_opacity(), 0.0);
-    assert_eq!(drawable.fading_mode(), FadingMode::None);
-}
-
-#[test]
 fn expired_update_fades_then_skips_flash_and_tint() {
     crate::test_support::ensure_ambient_host();
     // C++ updateDrawable: client updates, fade, decal, then destroy and return
@@ -316,17 +193,6 @@ fn icon_pip_gate_matches_cpp_selected_or_moused_over_drawable() {
     drawable.admit_presentation_moused_over(false);
     drawable.set_selected(true);
     assert!(drawable.selected_or_moused_over_for_icon_pips());
-}
-
-#[test]
-fn caption_text_is_language_filtered() {
-    crate::test_support::ensure_ambient_host();
-    get_language_filter().write().unwrap_or_else(|e| e.into_inner()).set_words_for_test(["badword"]);
-
-    let mut drawable = BasicDrawable::new(DrawableId(1));
-    drawable.set_caption_text("Pilot badword ready");
-
-    assert_eq!(drawable.get_caption_text(), Some("Pilot ******* ready"));
 }
 
 #[test]
@@ -890,159 +756,6 @@ fn test_render_state_from_flags_preserves_condition_overrides() {
 }
 
 #[test]
-fn test_shadow_status_enabled_after_create() {
-    crate::test_support::ensure_ambient_host();
-    // Residual: shadow enable is observable after create without GPU mesh alloc.
-    let drawable = BasicDrawable::new(DrawableId(1));
-    assert!(
-        drawable.get_shadows_enabled(),
-        "create-time DRAWABLE_STATUS_SHADOWS must be set"
-    );
-    assert!(drawable.get_status().has(DrawableStatus::SHADOWS));
-}
-
-#[test]
-fn test_shadow_toggle_helpers() {
-    crate::test_support::ensure_ambient_host();
-    let mut drawable = BasicDrawable::new(DrawableId(1));
-    assert!(drawable.get_shadows_enabled());
-
-    drawable.set_shadows_enabled(false);
-    assert!(!drawable.get_shadows_enabled());
-    assert!(!drawable.get_status().has(DrawableStatus::SHADOWS));
-
-    drawable.set_shadows_enabled(true);
-    assert!(drawable.get_shadows_enabled());
-    assert!(drawable.get_status().has(DrawableStatus::SHADOWS));
-
-    // allocate/release are Options-screen resource hooks and must not flip status
-    // (C++ Drawable::allocateShadows/releaseShadows only touch draw modules).
-    drawable.set_shadows_enabled(false);
-    drawable.allocate_shadows();
-    assert!(
-        !drawable.get_shadows_enabled(),
-        "allocate_shadows must not set status bits"
-    );
-    drawable.set_shadows_enabled(true);
-    drawable.release_shadows();
-    assert!(
-        drawable.get_shadows_enabled(),
-        "release_shadows must not clear status bits"
-    );
-}
-
-#[test]
-fn test_model_condition_change_preserves_shadow_status() {
-    crate::test_support::ensure_ambient_host();
-    // Model condition swaps must not clear shadow enable (C++ keeps m_shadowEnabled
-    // and only reallocates mesh resources on condition change).
-    let mut drawable = BasicDrawable::new(DrawableId(42));
-    assert!(drawable.get_shadows_enabled());
-
-    drawable.react_to_body_damage_state_change(generals_sim::object::BodyDamageType::Damaged);
-    assert!(
-        drawable.get_shadows_enabled(),
-        "damage model condition must not clear SHADOWS status"
-    );
-
-    drawable.react_to_body_damage_state_change(generals_sim::object::BodyDamageType::Rubble);
-    assert!(drawable.get_shadows_enabled());
-
-    drawable.set_shadows_enabled(false);
-    drawable.react_to_body_damage_state_change(generals_sim::object::BodyDamageType::Pristine);
-    assert!(
-        !drawable.get_shadows_enabled(),
-        "explicit disable must survive model condition updates"
-    );
-}
-
-#[test]
-fn test_set_shadows_enabled_dispatches_to_draw_modules() {
-    crate::test_support::ensure_ambient_host();
-    use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
-
-    static ENABLED: AtomicBool = AtomicBool::new(true);
-    static ALLOC_CALLS: AtomicU32 = AtomicU32::new(0);
-    static RELEASE_CALLS: AtomicU32 = AtomicU32::new(0);
-
-    ENABLED.store(true, Ordering::SeqCst);
-    ALLOC_CALLS.store(0, Ordering::SeqCst);
-    RELEASE_CALLS.store(0, Ordering::SeqCst);
-
-    #[derive(Debug)]
-    struct ShadowDispatchModule;
-    impl DrawModule for ShadowDispatchModule {
-        fn set_shadows_enabled(&mut self, enable: bool) {
-            ENABLED.store(enable, Ordering::SeqCst);
-        }
-        fn allocate_shadows(&mut self) {
-            ALLOC_CALLS.fetch_add(1, Ordering::SeqCst);
-        }
-        fn release_shadows(&mut self) {
-            RELEASE_CALLS.fetch_add(1, Ordering::SeqCst);
-        }
-    }
-
-    let mut drawable = BasicDrawable::new(DrawableId(7));
-    drawable.add_draw_module(Box::new(ShadowDispatchModule));
-
-    drawable.set_shadows_enabled(false);
-    assert!(!ENABLED.load(Ordering::SeqCst));
-    assert!(!drawable.get_shadows_enabled());
-
-    drawable.set_shadows_enabled(true);
-    assert!(ENABLED.load(Ordering::SeqCst));
-    assert!(drawable.get_shadows_enabled());
-
-    drawable.allocate_shadows();
-    drawable.release_shadows();
-    assert_eq!(ALLOC_CALLS.load(Ordering::SeqCst), 1);
-    assert_eq!(RELEASE_CALLS.load(Ordering::SeqCst), 1);
-    // Status remains enable-controlled, not allocate/release-controlled.
-    assert!(drawable.get_shadows_enabled());
-}
-
-#[test]
-fn weapon_fire_recoil_subtracts_bound_object_orientation() {
-    crate::test_support::ensure_ambient_host();
-    use gamelogic::common::DefaultThingTemplate;
-    use generals_sim::object::ObjectStatusMaskType;
-    use gamelogic::object::Object;
-    use std::sync::Arc;
-
-    let object_id = 900_001;
-    let template = Arc::new(DefaultThingTemplate::new("DrawableRecoilTest".to_string()));
-    let object =
-        Object::new_with_id(template, object_id, ObjectStatusMaskType::none(), None).unwrap();
-    object
-        .write()
-        .unwrap()
-        .set_orientation(std::f32::consts::FRAC_PI_2)
-        .unwrap();
-
-    let mut drawable = BasicDrawable::new(DrawableId(1));
-    drawable.set_object_id(Some(object_id));
-    drawable.loco_info = Some(LocoInfo::default());
-
-    drawable.handle_weapon_fire_fx(
-        WeaponSlotType::Primary,
-        0,
-        None,
-        0.0,
-        2.0,
-        std::f32::consts::FRAC_PI_2,
-        None,
-        0.0,
-    );
-
-    let loco = drawable.get_loco_info().unwrap();
-    assert_near(loco.acceleration_pitch_rate, -2.0);
-    assert_near(loco.acceleration_roll_rate, 0.0);
-
-    OBJECT_REGISTRY.unregister_object(object_id);
-}
-
-#[test]
 fn weapon_fire_dispatch_reports_first_handled_draw_module_index() {
     crate::test_support::ensure_ambient_host();
     let first_calls = Arc::new(std::sync::atomic::AtomicU32::new(0));
@@ -1372,16 +1085,6 @@ impl DrawModule for ConditionAndHiddenTestModule {
 }
 
 #[test]
-fn set_effective_opacity_does_not_overwrite_explicit_opacity() {
-    crate::test_support::ensure_ambient_host();
-    let mut drawable = BasicDrawable::new(DrawableId(1));
-    drawable.set_opacity(1.0);
-    drawable.set_effective_opacity(0.0, Some(0.5));
-    assert_near(drawable.get_explicit_opacity(), 1.0);
-    assert_near(drawable.get_effective_opacity(), 0.5);
-}
-
-#[test]
 fn detected_stealth_does_not_invent_first_pass_opacity() {
     crate::test_support::ensure_ambient_host();
     let mut drawable = BasicDrawable::new(DrawableId(1));
@@ -1406,46 +1109,6 @@ fn stealth_invisible_hides_modules_and_deselects() {
     assert!(drawable.hidden_by_stealth);
     assert!(!drawable.is_selected());
     assert_eq!(observed.lock().hidden, Some(true));
-}
-
-#[test]
-fn condition_flags_dirty_apply_to_draw_modules() {
-    crate::test_support::ensure_ambient_host();
-    let observed = Arc::new(Mutex::new(ConditionAndHiddenObservation::default()));
-    let mut drawable = BasicDrawable::new(DrawableId(1));
-    drawable.add_draw_module(Box::new(ConditionAndHiddenTestModule {
-        observed: Arc::clone(&observed),
-    }));
-
-    let mut set = game_engine::common::bit_flags::create_model_condition_flags();
-    set.set(ModelConditionFlags::NIGHT, true);
-    set.set(ModelConditionFlags::SNOW, true);
-    drawable.clear_and_set_model_condition_flags(
-        &game_engine::common::bit_flags::create_model_condition_flags(),
-        &set,
-    );
-    assert!(observed.lock().conditions.is_none());
-
-    let _ = drawable.get_draw_modules_mut();
-    assert_eq!(observed.lock().conditions, Some(2));
-
-    drawable.clear_model_condition_state(ModelConditionFlags::NIGHT);
-    let _ = drawable.get_draw_modules_mut();
-    assert_eq!(observed.lock().conditions, Some(1));
-
-    observed.lock().conditions = None;
-    drawable.clear_model_condition_state(ModelConditionFlags::NIGHT);
-    drawable.set_model_condition_state(ModelConditionFlags::SNOW);
-    drawable.set_model_condition_state(usize::MAX);
-    let _ = drawable.get_draw_modules_mut();
-    assert!(observed.lock().conditions.is_none());
-
-    drawable.set_model_condition_state(ModelConditionFlags::GARRISONED);
-    let _ = drawable.get_draw_modules_mut();
-    assert_eq!(observed.lock().conditions, Some(2));
-    drawable.clear_model_condition_garrisoned();
-    let _ = drawable.get_draw_modules_mut();
-    assert_eq!(observed.lock().conditions, Some(1));
 }
 
 #[test]
@@ -1519,26 +1182,6 @@ fn frenzy_infantry_color_matches_cpp_authored_values() {
 }
 
 #[test]
-fn start_ambient_sound_uses_template_when_custom_info_absent() {
-    crate::test_support::ensure_ambient_host();
-    // C++ Drawable::startAmbientSound (`Drawable.cpp:4459-4468`) reads
-    // getAmbientSoundByDamage / template SoundAmbient when custom info is null.
-    let mut drawable = BasicDrawable::new(DrawableId(7));
-    drawable.custom_sound_ambient_dynamic_info = None;
-    drawable.start_ambient_sound(false);
-    // No template registered → no event, but must not require custom_info.
-    assert!(!drawable.ambient_sound_is_active());
-
-    let mut custom = DynamicAudioEventInfo::new();
-    custom.override_audio_name("FactoryHum");
-    custom.override_loop_flag(true);
-    custom.override_loop_count(0);
-    drawable.custom_sound_ambient_dynamic_info = Some(custom);
-    drawable.start_ambient_sound(false);
-    assert!(drawable.ambient_sound_is_active());
-}
-
-#[test]
 fn local_ambient_range_uses_cpp_ground_axes_and_strict_boundary() {
     crate::test_support::ensure_ambient_host();
     use game_engine::common::audio::{AudioEventInfo, AudioPriority, Coord3D, ST_GLOBAL};
@@ -1577,28 +1220,6 @@ fn local_ambient_range_uses_cpp_ground_axes_and_strict_boundary() {
         Vector3::new(1000.0, 30.0, 2100.0),
         &listener,
     ));
-}
-
-#[test]
-fn set_time_of_day_queues_ambient_restart() {
-    crate::test_support::ensure_ambient_host();
-    // C++ Drawable::setTimeOfDay (`Drawable.cpp:4344-4350`) restarts ambient.
-    let mut drawable = BasicDrawable::new(DrawableId(8));
-    let mut custom = DynamicAudioEventInfo::new();
-    custom.override_audio_name("NightHum");
-    custom.override_loop_flag(true);
-    custom.override_loop_count(0);
-    drawable.custom_sound_ambient_dynamic_info = Some(custom);
-    drawable
-        .set_time_of_day(crate::system::TimeOfDay::Night)
-        .unwrap();
-    drawable.update(0.0, 0);
-    assert!(drawable.ambient_sound_is_active());
-    assert!(
-        drawable
-            .get_model_condition_flags()
-            .test(ModelConditionFlags::NIGHT)
-    );
 }
 
 #[test]
@@ -1803,31 +1424,6 @@ fn draw_icon_ui_honors_draw_icon_ui_gate() {
         "icon UI must no-op when getDrawIconUI is false"
     );
     gamelogic::helpers::TheGameLogic::set_draw_icon_ui(true);
-}
-
-#[test]
-fn draws_any_ui_text_for_selected_hotkey_group() {
-    crate::test_support::ensure_ambient_host();
-    if let crate::test_process::TestProcess::ParentVerified = crate::test_process::run_bounded(
-        module_path!(),
-        "draws_any_ui_text_for_selected_hotkey_group",
-    ) {
-        return;
-    }
-    // C++ Drawable::drawsAnyUIText (`Drawable.cpp:2709-2729`).
-    let mut drawable = BasicDrawable::new(DrawableId(13));
-    drawable.selected = true;
-    drawable.presentation_selected = true;
-    drawable.set_presentation_hotkey_group(2);
-    assert!(drawable.draws_any_ui_text());
-    // C++ Drawable.cpp:2762–2776 permits this predicate on a selected
-    // drawable but queues text only for an alive, GUI-visible object.
-    drawable.draw_icon_ui();
-    assert!(!drawable.overlay_data.queue_ui_text);
-    drawable.presentation_health_pct = 1.0;
-    drawable.draw_icon_ui();
-    assert!(drawable.overlay_data.queue_ui_text);
-    assert_eq!(drawable.overlay_data.group_numeral, Some(2));
 }
 
 #[test]

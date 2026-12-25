@@ -53,10 +53,6 @@ impl AiGroup {
         self.speed
     }
 
-    pub fn get_center(&self) -> Option<Coord3D> {
-        None
-    }
-
 }
 
 impl AiCommandInterface for AiGroup {

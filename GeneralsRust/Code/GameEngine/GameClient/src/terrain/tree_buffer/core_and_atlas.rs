@@ -82,18 +82,6 @@ impl W3DTreeBuffer {
         &self.stand.trees
     }
 
-    pub fn tree_mut(&mut self, index: usize) -> Option<&mut TreeEntry> {
-        let stand = &mut *self.stand;
-        let tree = stand.trees.get_mut(index)?;
-        // A raw edit may change either visibility or motion. Reclassify on
-        // the next walk, including externally restored poses.
-        stand.casters.changed();
-        self.visible_trees = None;
-        self.sampled_relief = None;
-        stand.motion_trees.insert(index);
-        Some(tree)
-    }
-
     pub fn tree_types(&self) -> &[TreeTypeInfo] {
         &self.stand.tree_types
     }
@@ -227,21 +215,6 @@ impl W3DTreeBuffer {
         false
     }
 
-    /// Enhanced: rest each tree on the terrain's relief sink at its root
-    /// (`sink` maps the C++ ground plane to the drop; `None` in Classic).
-    /// Rebuilds the vertices only when some tree visibly moved.
-    pub fn settle_on_relief(&mut self, sink: Option<&dyn Fn(Vec2) -> f32>) {
-        let stand = &mut *self.stand;
-        self.sampled_relief = None;
-        for tree in stand.trees.iter_mut().filter(|t| t.tree_type >= 0) {
-            let next = sink.map_or(0., |sink| sink(tree.location.truncate()));
-            if Self::settle_root(tree, next) {
-                stand.casters.changed();
-                stand.anything_changed = true;
-            }
-        }
-    }
-
     pub(super) fn fit_crowns(&mut self, walls: &[generals_sim::airflow::AirObstacle]) {
         use glam::Vec3Swizzles;
         let mut changed = false;
@@ -314,16 +287,6 @@ impl W3DTreeBuffer {
 
     pub fn take_pending_fx_events(&mut self) -> Vec<TreeFxEvent> {
         std::mem::take(&mut self.stand.pending_fx_events)
-    }
-
-    /// Only events appended by the current bounded terrain operation cross
-    /// its callback boundary. Older Draw/Bounce work is never stolen here.
-    pub fn take_pending_fx_events_since(&mut self, start: usize) -> Vec<TreeFxEvent> {
-        assert!(
-            start <= self.stand.pending_fx_events.len(),
-            "tree FX receipt belongs to current buffer operation"
-        );
-        self.stand.pending_fx_events.split_off(start)
     }
 
     pub fn texture_size(&self) -> (i32, i32) {
@@ -425,21 +388,6 @@ impl W3DTreeBuffer {
         self.stand.anything_changed = true;
     }
 
-    pub fn set_source_tile_bgra(&mut self, ndx: usize, bgra: &[u8]) -> bool {
-        if bgra.len() != TREE_TILE_DATA_LEN {
-            return false;
-        }
-        if ndx >= self.source_tiles.len() {
-            self.source_tiles.resize(ndx + 1, Vec::new());
-        }
-        self.source_tiles[ndx] = bgra.to_vec();
-        true
-    }
-
-    pub fn source_tile_bgra(&self, ndx: usize) -> Option<&[u8]> {
-        self.source_tiles.get(ndx).map(Vec::as_slice)
-    }
-
     /// C++ `W3DTreeTextureClass::update` + `SetLOD(textureReductionFactor)`.
     /// Returns atlas height (C++ `surface_desc.Height`).
     pub fn update_tree_texture_class(&mut self, lod: i32) -> i32 {
@@ -520,19 +468,6 @@ impl W3DTreeBuffer {
         self.geometry.get(index)?.mesh.as_ref()
     }
 
-    pub fn set_tree_type_mesh(&mut self, type_index: usize, mesh: TreeTypeMesh) -> bool {
-        let Some(geometry) = self.geometry.get_mut(type_index) else {
-            return false;
-        };
-        geometry.install_mesh(mesh);
-        self.stand.anything_changed = true;
-        true
-    }
-
-    pub fn tree_type_mut(&mut self, type_index: usize) -> Option<&mut TreeTypeInfo> {
-        self.stand.tree_types.get_mut(type_index)
-    }
-
     pub fn cpu_vertices(&self) -> &[TreeVertexXyznduv1] {
         &self.cpu_vertices
     }
@@ -551,14 +486,6 @@ impl W3DTreeBuffer {
 
     pub fn set_bounds(&mut self, bounds: TreeRegion2D) {
         self.stand.bounds = bounds;
-    }
-
-    pub fn set_is_terrain(&mut self) {
-        self.is_terrain_pass = true;
-    }
-
-    pub fn need_to_draw(&self) -> bool {
-        self.is_terrain_pass
     }
 
     pub fn do_full_update(&mut self) {
@@ -632,11 +559,4 @@ impl W3DTreeBuffer {
         self.update_all_keys = false;
     }
 
-    pub fn cull_trees_from_camera_transform(
-        &mut self,
-        camera_transform: Mat4,
-        is_visible: impl FnMut(&TreeSphere) -> bool,
-    ) {
-        self.cull_trees(-camera_transform.z_axis.truncate(), is_visible);
-    }
 }

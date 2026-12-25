@@ -64,13 +64,6 @@ impl FunctionPtr {
         self.0.is_none()
     }
 
-    /// Convert to a typed unit function pointer (`fn()`).
-    ///
-    /// All GameWin/WindowLayout function types are `fn()`, so this single
-    /// conversion covers every use site without per-site transmute.
-    pub fn as_unit_fn(self) -> Option<fn()> {
-        self.0
-    }
 }
 
 /// Table entry for function lookups
@@ -146,21 +139,6 @@ impl FunctionLexicon {
         }
     }
 
-    /// Load a table of function entries
-    ///
-    /// This processes the table entries, generates keys for names, and stores
-    /// the table for later lookup.
-    pub fn load_table(&mut self, mut table: Vec<TableEntry>, table_index: TableIndex) {
-        for entry in &mut table {
-            if !entry.name.is_empty() {
-                entry.key = NameKeyGenerator::name_to_key(&entry.name);
-            }
-        }
-
-        // Store the table
-        self.tables.insert(table_index, table);
-    }
-
     /// Recompute name keys for all loaded tables.
     ///
     /// C++ `FunctionLexicon::init()` always re-runs `loadTable(...)` over static
@@ -174,55 +152,6 @@ impl FunctionLexicon {
                 }
             }
         }
-    }
-
-    /// Find a function by key in a specific table
-    pub fn key_to_func(&self, key: NameKeyType, table_index: TableIndex) -> Option<FunctionPtr> {
-        if key == INVALID_NAME_KEY {
-            return None;
-        }
-
-        if let Some(table) = self.tables.get(&table_index) {
-            for entry in table {
-                if entry.key == key {
-                    return entry.func;
-                }
-            }
-        }
-
-        None
-    }
-
-    /// Find a function by key, searching all tables if table_index is Any
-    pub fn find_function(&self, key: NameKeyType, table_index: TableIndex) -> Option<FunctionPtr> {
-        if key == INVALID_NAME_KEY {
-            return None;
-        }
-
-        match table_index {
-            TableIndex::Any => {
-                // Search all tables
-                for table in self.tables.values() {
-                    for entry in table {
-                        if entry.key == key {
-                            return entry.func;
-                        }
-                    }
-                }
-                None
-            }
-            _ => self.key_to_func(key, table_index),
-        }
-    }
-
-    /// Find a function by name
-    pub fn find_function_by_name(
-        &self,
-        name: &str,
-        table_index: TableIndex,
-    ) -> Option<FunctionPtr> {
-        let key = NameKeyGenerator::name_to_key(name);
-        self.find_function(key, table_index)
     }
 
     /// Get a table by index
@@ -265,10 +194,6 @@ impl FunctionLexicon {
         self.tables.len()
     }
 
-    /// Get the total number of function entries across all tables
-    pub fn function_count(&self) -> usize {
-        self.tables.values().map(|table| table.len()).sum()
-    }
 }
 
 impl SubsystemInterface for FunctionLexicon {
@@ -344,14 +269,6 @@ macro_rules! function_table_entry {
         TableEntry::new($name, None)
     };
 }
-
-/// Specific function type aliases for different callback types
-///
-/// These correspond to the C++ function pointer typedefs
-pub type GameWinSystemFunc = fn();
-pub type GameWinInputFunc = fn();
-pub type GameWinTooltipFunc = fn();
-pub type GameWinDrawFunc = fn();
 
 #[cfg(test)]
 mod tests {

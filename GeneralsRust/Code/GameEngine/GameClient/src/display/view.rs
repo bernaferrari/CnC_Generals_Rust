@@ -67,17 +67,6 @@ const DEFAULT_CAMERA_HEIGHT: f32 = 200.0;
 const DEFAULT_CAMERA_PITCH_DEG: f32 = 37.5;
 pub const LETTER_BOX_FADE_TIME_MS: f32 = 1000.0;
 
-/// C++ `TheDisplay->isLetterBoxed()` as seen by `W3DView::buildCameraTransform`.
-/// Ownerless free API (W3DDisplay shim); owners call `View::set_display_letter_boxed`.
-pub fn set_display_letter_boxed(enabled: bool) {
-    with_tactical_view(|view| view.set_display_letter_boxed(enabled));
-}
-
-/// C++ `TheDisplay->isLetterBoxed()`.
-pub fn is_display_letter_boxed() -> bool {
-    with_tactical_view_ref(|view| view.is_display_letter_boxed())
-}
-
 fn ground_height_at(x: f32, y: f32) -> f32 {
     TheTerrainLogic::get()
         .map(|terrain| terrain.get_ground_height(x, y, None))
@@ -1136,29 +1125,8 @@ impl View {
         self.is_camera_slaved
     }
 
-    /// C++ `W3DView::cameraEnableRealZoomMode`.
-    pub fn camera_enable_real_zoom_mode(&mut self) {
-        self.use_real_zoom_cam = true;
-        self.fx_pitch = 1.0;
-        self.rebuild_real_zoom_fov();
-    }
-
-    /// C++ `W3DView::cameraDisableRealZoomMode`.
-    pub fn camera_disable_real_zoom_mode(&mut self) {
-        self.use_real_zoom_cam = false;
-        self.fx_pitch = 1.0;
-        self.fov = DEFAULT_FOV_RADIANS;
-    }
-
-    pub fn is_real_zoom_cam(&self) -> bool {
-        self.use_real_zoom_cam
-    }
     pub fn fx_pitch(&self) -> f32 {
         self.fx_pitch
-    }
-
-    pub fn set_fx_pitch(&mut self, pitch: f32) {
-        self.fx_pitch = if pitch.is_finite() { pitch } else { 1.0 };
     }
 
     pub fn ground_level(&self) -> f32 {
@@ -1172,13 +1140,6 @@ impl View {
     // Zoom limits
     pub fn max_zoom(&self) -> f32 {
         self.max_zoom
-    }
-    pub fn set_display_letter_boxed(&mut self, enabled: bool) {
-        self.display_letter_boxed = enabled;
-    }
-
-    pub fn is_display_letter_boxed(&self) -> bool {
-        self.display_letter_boxed
     }
 
     pub fn set_zoom_limited(&mut self, limited: bool) {
@@ -1873,16 +1834,8 @@ impl View {
         self.projection_mode
     }
 
-    /// Set projection mode
-    pub fn set_projection_mode(&mut self, mode: ProjectionMode) {
-        self.projection_mode = mode;
-    }
-
     pub fn get_view_filter_type(&self) -> FilterType {
         self.filter_state.filter()
-    }
-    pub fn get_view_filter_mode(&self) -> FilterMode {
-        self.filter_state.mode()
     }
     pub fn set_view_filter_mode(&mut self, mode: FilterMode) -> bool {
         self.filter_state.set_mode(mode)

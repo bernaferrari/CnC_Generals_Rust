@@ -37,69 +37,6 @@ fn only_weapon_optics_get_a_compact_motor_and_classic_restores_the_atlas() {
 }
 
 #[test]
-fn custom_mist_requires_an_additive_ground_sprite() {
-    let mut template = ParticleSystemTemplate::new("MapCloud".into());
-    let mist = FieldShader::Mist { motion: 0.6, density: 0.85 };
-    template.field_shader = mist;
-    let info = template.info_mut();
-    info.particle_type_name = "MapMask.tga".into();
-    info.particle_type = ParticleType::Particle;
-    info.shader_type = ParticleShaderType::Additive;
-    info.is_ground_aligned = true;
-    let resolve = |template: &ParticleSystemTemplate| {
-        let system = ParticleSystem::new_with_random(
-            Arc::new(template.clone()), 1, false, &mut |lo, _| lo,
-        );
-        sprite_shader(&system)
-    };
-    assert_eq!(resolve(&template), mist);
-    template.info_mut().is_ground_aligned = false;
-    assert_eq!(resolve(&template), FieldShader::Classic);
-    template.info_mut().is_ground_aligned = true;
-    template.info_mut().shader_type = ParticleShaderType::Alpha;
-    assert_eq!(resolve(&template), FieldShader::Classic);
-}
-
-#[test]
-fn excavation_uses_the_cold_contact_mask() {
-    let mut template = ParticleSystemTemplate::new("DozerDirtFall".into());
-    let info = template.info_mut();
-    info.particle_type_name = "EXDirtDebris.tga".into();
-    info.particle_type = ParticleType::Particle;
-    info.shader_type = ParticleShaderType::Alpha;
-    info.gravity = -0.5;
-    let soil = ParticleSystem::new_with_random(Arc::new(template), 1, false, &mut |lo, _| lo);
-    assert!(matches!(sprite_shader(&soil), FieldShader::Grit { .. }));
-    assert!(!soil.is_impact_grit() && !soil.emits_hot_fragments());
-}
-
-#[test]
-fn fragment_material_covers_vehicle_and_structure_debris_without_claiming_soil() {
-    use generals_sim::material::Material;
-    use ParticleShaderType::{Alpha, AlphaTest};
-    for (name, texture, blend, expected) in [
-        ("TankStruckDebris", "EXDrtExp01.tga", Alpha, Some(Material::Metal)),
-        ("JetDebris", "EXDrtExp01.tga", AlphaTest, Some(Material::Metal)),
-        ("OverlordTankExplosionDebris", "EXDirtDebris.tga", AlphaTest, Some(Material::Metal)),
-        ("StructureExplosionDebris", "EXDirtDebris.tga", AlphaTest, Some(Material::Concrete)),
-        ("StructureExplosionSmallDebris", "EXDirtDebris.tga", AlphaTest, Some(Material::Concrete)),
-        ("StructureDamagedDebris", "EXDrtExp01.tga", Alpha, Some(Material::Concrete)),
-        ("MortarDebris", "EXDrtExp01.tga", Alpha, None),
-        ("AvalncheExplosionDebris", "EXDrtExp01.tga", Alpha, None),
-        ("TankStruckDebris", "Replacement.tga", Alpha, None),
-    ] {
-        let system = impact_sprite(name, texture, blend, false);
-        assert_eq!(system.fragment_material(), expected, "{name}");
-    }
-    let jet = impact_sprite("JetDebris", "EXDrtExp01.tga", AlphaTest, false);
-    assert!(matches!(sprite_shader(&jet), FieldShader::Grit { .. }));
-    assert!(impact_sprite("TankStruckDebris", "EXDrtExp01.tga", Alpha, false).emits_hot_fragments());
-    assert!(impact_sprite("StructureExplosionDebris", "EXDirtDebris.tga", AlphaTest, false).emits_hot_fragments());
-    assert!(!impact_sprite("CarCrushDebris", "EXDrtExp01.tga", Alpha, false).emits_hot_fragments());
-    assert!(!impact_sprite("StructureDamagedDebris", "EXDrtExp01.tga", Alpha, false).emits_hot_fragments());
-}
-
-#[test]
 fn tank_struck_sparks_keep_their_brief_directional_highlight_and_classic_is_unchanged() {
     let mut system = impact_sprite_with_artwork(
         "TankStruckSparks", "EXSpark02.tga", ParticleShaderType::Additive, false,
@@ -323,27 +260,6 @@ fn field_shader_scene_accents_obey_artwork_budget_and_existing_lights() {
 }
 
 #[test]
-fn large_cloud_stages_respect_artwork_and_classic_preferences() {
-    use ParticleShaderType::{Additive, Alpha};
-    for (name, image, blend, expected) in [
-        ("NukeMushroomExplosion", "EXexplo03.tga", Additive, FieldShader::Fireball),
-        ("NukeGLAMushroomStem", "EXCloud01.tga", Alpha, FieldShader::Column),
-        ("NukeMushroomCloudRing", "EXCloud01.tga", Alpha, FieldShader::Crown),
-        ("NukeShockwave", "EXCloud01.tga", Alpha, FieldShader::DustFront),
-    ] {
-        let system = impact_sprite(name, image, blend, false);
-        assert_eq!(sprite_shader(&system), expected);
-        assert_eq!(sprite_shader(&impact_sprite(name, "Custom.tga", blend, false)), FieldShader::Classic);
-        assert_eq!(sprite_shader(&impact_sprite(name, image, blend, true)), FieldShader::Classic);
-        let mut frame = ParticleRenderFrame::prepare_owned(
-            &[&system], &ParticleUniforms::default(), false, &mut |_, _| panic!("unexpected RNG"),
-        );
-        frame.apply_sprite_preferences(true, false);
-        assert_eq!(frame.batches[0].field, FieldShader::Classic);
-    }
-}
-
-#[test]
 fn overlapping_impacts_share_coverage_without_relighting_old_or_distant_bursts() {
     use crate::terrain::scorch_mesh::ImpactSurface;
     let render = |name, count, delta: Vec3, age, classic| {
@@ -380,52 +296,3 @@ fn overlapping_impacts_share_coverage_without_relighting_old_or_distant_bursts()
     assert_eq!(render("Explosion", 1, Vec3::ZERO, 0., true), render("Explosion", 5, Vec3::ZERO, 0., true));
 }
 
-#[test]
-fn impact_burst_respects_sprite_artwork_blend_and_preferences() {
-    use ParticleShaderType::{Additive, Alpha};
-    let burst = impact_sprite("Explosion", "EXexplo03.tga", Additive, false);
-    let mut frame = ParticleRenderFrame::prepare_owned(
-        &[&burst], &ParticleUniforms::default(), false, &mut |_, _| panic!("unexpected RNG"),
-    );
-    assert!(matches!(frame.batches[0].field, FieldShader::Burst { .. }));
-    assert!(frame.batches[0].verify_artwork);
-    frame.apply_sprite_preferences(false, true);
-    assert_eq!(frame.batches[0].vertices[0].uv_rect[2..], [0.25, 0.65]);
-    frame.apply_sprite_preferences(true, false);
-    assert_eq!(frame.batches[0].field, FieldShader::Classic);
-    assert_eq!(frame.batches[0].vertices[0].uv_rect, [0., 0., 1., 1.]);
-    for other in [
-        impact_sprite("Custom", "EXexplo03.tga", Additive, false),
-        impact_sprite("Explosion", "Custom.tga", Additive, false),
-        impact_sprite("Explosion", "EXexplo03.tga", Alpha, false),
-    ] {
-        assert_eq!(sprite_shader(&other), FieldShader::Classic);
-    }
-}
-
-#[test]
-fn collapse_stages_keep_dust_separate_from_luminous_bursts() {
-    use ParticleShaderType::{Additive, Alpha};
-    for (name, image) in [
-        ("StructureCollapseDelayExplosion", "EXFireball03.tga"),
-        ("StructureCollapseFinalExplosion", "EXFireball03.tga"),
-        ("StructureCollapseBurstExplosion", "EXFire01.tga"),
-        ("StructureDamagedFlash", "EXFire01.tga"),
-        ("StructureToppleSecondaryExplosion", "EXexplo03.tga"),
-        ("StructureTransitionTinyExplosion", "EXexplo03.tga"),
-    ] {
-        assert!(matches!(sprite_shader(&impact_sprite(name, image, Additive, false)), FieldShader::Burst { .. }));
-        assert_eq!(sprite_shader(&impact_sprite(name, image, Alpha, false)), FieldShader::Classic);
-    }
-    for (name, image) in [
-        ("StructureCollapseInitialExplosion", "EXFireball03.tga"),
-        ("StructureTransitionLargeSmoke", "EXCloud01.tga"),
-        ("StructureExplosionSmoke", "EXSmokePuf07.tga"),
-        ("CrushingBuildingExplosion", "EXSmokNew2.tga"),
-    ] {
-        assert!(matches!(sprite_shader(&impact_sprite(name, image, Alpha, false)), FieldShader::Plume { .. }));
-        assert_eq!(sprite_shader(&impact_sprite(name, image, Additive, false)), FieldShader::Classic);
-    }
-    let cloud = impact_sprite("StructureCollapseFinalShockwave", "EXCloud01.tga", Alpha, false);
-    assert!(matches!(sprite_shader(&cloud), FieldShader::Grit { .. }));
-}

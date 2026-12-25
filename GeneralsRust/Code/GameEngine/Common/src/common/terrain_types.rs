@@ -96,70 +96,6 @@ pub const TERRAIN_TYPE_NAMES: &[&str] = &[
     "URBAN",
 ];
 
-/// Look up a TerrainClass by name string.
-pub fn terrain_class_from_index(i: usize) -> Option<TerrainClass> {
-    // C++ TerrainClass is a dense 0..NumClasses-1 enum. No transmute:
-    // a stale index must not become an invalid discriminant.
-    Some(match i {
-        0 => TerrainClass::None,
-        1 => TerrainClass::Desert1,
-        2 => TerrainClass::Desert2,
-        3 => TerrainClass::Desert3,
-        4 => TerrainClass::EasternEurope1,
-        5 => TerrainClass::EasternEurope2,
-        6 => TerrainClass::EasternEurope3,
-        7 => TerrainClass::Swiss1,
-        8 => TerrainClass::Swiss2,
-        9 => TerrainClass::Swiss3,
-        10 => TerrainClass::Snow1,
-        11 => TerrainClass::Snow2,
-        12 => TerrainClass::Snow3,
-        13 => TerrainClass::Dirt,
-        14 => TerrainClass::Grass,
-        15 => TerrainClass::Transition,
-        16 => TerrainClass::Rock,
-        17 => TerrainClass::Sand,
-        18 => TerrainClass::Cliff,
-        19 => TerrainClass::Wood,
-        20 => TerrainClass::BlendEdges,
-        21 => TerrainClass::LiveDesert,
-        22 => TerrainClass::DryDesert,
-        23 => TerrainClass::AccentSand,
-        24 => TerrainClass::TropicalBeach,
-        25 => TerrainClass::BeachPark,
-        26 => TerrainClass::RuggedMountain,
-        27 => TerrainClass::CobblestoneGrass,
-        28 => TerrainClass::AccentGrass,
-        29 => TerrainClass::Residential,
-        30 => TerrainClass::RuggedSnow,
-        31 => TerrainClass::FlatSnow,
-        32 => TerrainClass::Field,
-        33 => TerrainClass::Asphalt,
-        34 => TerrainClass::Concrete,
-        35 => TerrainClass::China,
-        36 => TerrainClass::AccentRock,
-        37 => TerrainClass::Urban,
-        _ => return None,
-    })
-}
-
-pub fn terrain_class_from_name(name: &str) -> Option<TerrainClass> {
-    TERRAIN_TYPE_NAMES
-        .iter()
-        .position(|&n| name.eq_ignore_ascii_case(n))
-        .and_then(terrain_class_from_index)
-}
-
-/// Get the name string for a TerrainClass.
-pub fn terrain_class_name(class: TerrainClass) -> &'static str {
-    let idx = class as usize;
-    if idx < TERRAIN_TYPE_NAMES.len() {
-        TERRAIN_TYPE_NAMES[idx]
-    } else {
-        "NONE"
-    }
-}
-
 /// A single terrain type definition.
 /// Matches C++ TerrainType from TerrainTypes.h.
 #[derive(Debug, Clone)]
@@ -197,21 +133,6 @@ impl TerrainType {
         &self.texture
     }
 
-    /// Get whether this terrain is blend edge terrain.
-    pub fn is_blend_edge(&self) -> bool {
-        self.blend_edge_texture
-    }
-
-    /// Get the type classification of this terrain.
-    pub fn get_class(&self) -> TerrainClass {
-        self.class
-    }
-
-    /// Get construction restriction flag.
-    pub fn get_restrict_construction(&self) -> bool {
-        self.restrict_construction
-    }
-
     /// Set the name (for terrain collection use).
     pub fn set_name(&mut self, name: AsciiString) {
         self.name = name;
@@ -222,20 +143,6 @@ impl TerrainType {
         self.texture = texture;
     }
 
-    /// Set the blend edge flag (for terrain collection use).
-    pub fn set_blend_edge(&mut self, is_blend: bool) {
-        self.blend_edge_texture = is_blend;
-    }
-
-    /// Set the class (for terrain collection use).
-    pub fn set_class(&mut self, class: TerrainClass) {
-        self.class = class;
-    }
-
-    /// Set the restrict construction flag (for terrain collection use).
-    pub fn set_restrict_construction(&mut self, restrict: bool) {
-        self.restrict_construction = restrict;
-    }
 }
 
 impl Default for TerrainType {
@@ -358,24 +265,6 @@ impl SubsystemInterface for TerrainTypeCollection {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn terrain_class_round_trips() {
-        for (i, &name) in TERRAIN_TYPE_NAMES.iter().enumerate() {
-            if name == "NONE" || name == "BLEND_EDGE" {
-                continue;
-            }
-            let class = terrain_class_from_name(name).expect(name);
-            assert_eq!(class as usize, i);
-            assert_eq!(terrain_class_name(class), name);
-        }
-        assert_eq!(terrain_class_from_name("NONE"), Some(TerrainClass::None));
-        assert_eq!(
-            terrain_class_from_index(TerrainClass::NumClasses as usize),
-            None
-        );
-        assert_eq!(terrain_class_from_index(999), None);
-    }
 
     #[test]
     fn find_terrain_matches_name() {

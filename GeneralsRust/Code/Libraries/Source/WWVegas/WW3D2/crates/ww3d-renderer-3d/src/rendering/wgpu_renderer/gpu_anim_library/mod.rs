@@ -11,12 +11,9 @@
 //! The CPU reference mirror [`GpuAnimLibrary::sample_instance_cpu`] exists
 //! solely for differential verification against GPU compute readback.
 
-mod cpu_ref;
 mod runtime;
 #[cfg(test)]
 mod tests;
-
-pub use cpu_ref::resolve_frame_sample;
 
 use bytemuck::{Pod, Zeroable};
 use glam::{Mat4, Quat, Vec3};
@@ -27,50 +24,11 @@ use ww3d_core::errors::{W3DError, W3DResult};
 /// Sentinel value indicating no bone or no clip.
 pub const NO_INDEX: u32 = u32::MAX;
 
-/// Clamp animation frame to `[0, frame_count - 1]`.
-pub const LOOP_MODE_CLAMP: u32 = 0;
-/// Wrap animation frame continuously across `[0, frame_count)`.
-pub const LOOP_MODE_LOOP: u32 = 1;
-/// Bounce forward and backward across `[0, frame_count - 1]`.
-pub const LOOP_MODE_PING_PONG: u32 = 2;
-
 /// Compute dispatch flag: write `[world, normal_opacity_offset]` headers for `skinned.wgsl`.
 pub const DISPATCH_FLAG_WRITE_HEADERS: u32 = 1;
 
 /// Instance flag: sample `blend_clip_id` with `blend_phase`/`blend_speed` instead of `phase`/`speed`.
 pub const ANIM_FLAG_INDEPENDENT_BLEND_TIME: u32 = 1;
-/// Instance flag: multiply root bone by `world` when headers are disabled.
-pub const ANIM_FLAG_APPLY_WORLD: u32 = 2;
-
-/// Maximum local `-X` recoil kickback translation (must match `gpu_skin_sample.wgsl`).
-pub const RECOIL_MAX_TRANSLATION: f32 = 0.15;
-/// Maximum local `+Y` recoil muzzle-climb pitch in radians (must match `gpu_skin_sample.wgsl`).
-pub const RECOIL_MAX_PITCH: f32 = 0.18;
-
-/// Pack team id, recoil impulse (`0.0..=1.0`), and reaction tag into one `u32`.
-#[inline]
-pub fn pack_team_and_reaction(team_id: u16, recoil: f32, reaction: u8) -> u32 {
-    let recoil_u8 = (recoil.clamp(0.0, 1.0) * 255.0).round() as u32;
-    u32::from(team_id) | (recoil_u8 << 16) | (u32::from(reaction) << 24)
-}
-
-/// Extract normalized recoil impulse `[0.0, 1.0]` from `team_and_reaction`.
-#[inline]
-pub fn unpack_recoil(team_and_reaction: u32) -> f32 {
-    ((team_and_reaction >> 16) & 0xFF) as f32 / 255.0
-}
-
-/// Extract team identifier from `team_and_reaction`.
-#[inline]
-pub fn unpack_team_id(team_and_reaction: u32) -> u16 {
-    (team_and_reaction & 0xFFFF) as u16
-}
-
-/// Extract reaction byte from `team_and_reaction`.
-#[inline]
-pub fn unpack_reaction(team_and_reaction: u32) -> u8 {
-    ((team_and_reaction >> 24) & 0xFF) as u8
-}
 
 /// Uniform parameters for one `gpu_skin_sample.wgsl` dispatch (32 bytes, align 16).
 #[repr(C, align(16))]
@@ -256,23 +214,6 @@ pub struct GpuAnimOutput {
     pub total_output_bones: u32,
     /// Monotonic counter incremented whenever `bones_buffer` is reallocated.
     pub buffer_generation: u64,
-}
-
-/// Draw descriptor for rendering a GPU-sampled instanced skinned batch.
-#[derive(Clone, Debug)]
-pub struct GpuAnimDrawBatch {
-    pub bones_buffer: std::sync::Arc<wgpu::Buffer>,
-    pub header_base: u32,
-    pub instance_count: u32,
-    pub bone_count: u32,
-}
-
-/// Resolved keyframe pair and interpolation factor.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct FrameSample {
-    pub frame0: u32,
-    pub frame1: u32,
-    pub alpha: f32,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]

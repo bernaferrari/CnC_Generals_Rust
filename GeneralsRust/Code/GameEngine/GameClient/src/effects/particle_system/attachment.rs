@@ -2,32 +2,6 @@
 use super::*;
 
 impl ParticleSystem {
-    /// C++ ParticleSys.cpp:1852-1905 — follow drawable/object or self-destroy.
-    #[cfg(test)]
-    pub(super) fn resolve_attached_parent(&mut self, local_player_index: i32) {
-        self.resolve_attached_parent_with_drawable_poses(local_player_index, None);
-    }
-
-    pub(super) fn resolve_attached_parent_with_drawable_poses(
-        &mut self,
-        local_player_index: i32,
-        drawable_pose: Option<&dyn Fn(DrawableId) -> Option<DrawableParticlePose>>,
-    ) {
-        self.resolve_attached_parent_with_object_liveness(local_player_index, drawable_pose, None);
-    }
-    pub(super) fn resolve_attached_parent_with_object_liveness(
-        &mut self,
-        local_player_index: i32,
-        drawable_pose: Option<&dyn Fn(DrawableId) -> Option<DrawableParticlePose>>,
-        object_is_live: Option<&dyn Fn(u32) -> bool>,
-    ) {
-        self.resolve_attached_parent_with_object_observation(
-            local_player_index,
-            drawable_pose,
-            object_is_live,
-            None,
-        );
-    }
     pub(super) fn resolve_attached_parent_with_object_observation(
         &mut self,
         local_player_index: i32,

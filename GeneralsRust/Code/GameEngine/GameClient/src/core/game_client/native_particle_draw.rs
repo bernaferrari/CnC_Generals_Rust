@@ -40,18 +40,6 @@ impl GameClient {
         Ok(())
     }
 
-    fn retire_native_drawable_particles_with_services(
-        &mut self,
-        id: Option<DrawableId>,
-        manager: &mut crate::effects::particle_manager::ParticleSystemManager,
-    ) {
-        // Existing internal test callers use already admitted owned modules.
-        // Production fallible boundaries invoke the same owner kernel directly.
-        self.drawables
-            .retire_native_particles_with_services(id, manager)
-            .expect("receiving native particle retirement must preserve module ownership");
-    }
-
     fn update_native_draw_particle_phase(
         &mut self,
         frozen: bool,
@@ -411,17 +399,6 @@ impl drawable_world::DrawableState {
         self.projected_decals.manager.clear();
         self.next_drawable_id = DrawableId(1);
         first_error.map_or(Ok(()), Err)
-    }
-
-    fn finish_native_retirement(&mut self) {
-        for &known in &self.native_drawable_order {
-            let Some(draw) = self.drawable_map.get_mut(&known) else {
-                continue;
-            };
-            if let Some(basic) = draw.as_any_mut().downcast_mut::<BasicDrawable>() {
-                basic.finish_native_retirement();
-            }
-        }
     }
 
     fn finish_native_retirement_with_device(

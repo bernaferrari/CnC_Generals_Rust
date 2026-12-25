@@ -38,13 +38,7 @@ pub(crate) fn is_significantly_above_terrain_height(
 pub use generals_sim::damage::flag_parsing::{
     parse_death_type_flags_tokens, parse_veterancy_level_flags_tokens,
 };
-pub use generals_sim::object::die_module_data::{
-    DIE_MODULE_DATA_FIELDS, DieModuleData, DieMuxData, ObjectStatusMask,
-    VETERANCY_LEVEL_FLAGS_ALL, VETERANCY_LEVEL_FLAGS_NONE, VeterancyLevelFlags,
-    get_veterancy_level_flag, parse_die_mux_death_types, parse_die_mux_exempt_status,
-    parse_die_mux_required_status, parse_die_mux_veterancy_levels,
-    parse_object_status_mask_tokens,
-};
+pub use generals_sim::object::die_module_data::{DIE_MODULE_DATA_FIELDS, DieModuleData, DieMuxData, ObjectStatusMask, VETERANCY_LEVEL_FLAGS_ALL, VeterancyLevelFlags, parse_die_mux_death_types, parse_die_mux_exempt_status, parse_die_mux_required_status, parse_die_mux_veterancy_levels, parse_object_status_mask_tokens};
 
 /// Extension methods on [`DieMuxData`] that inspect live `Object` and `DamageInfo` state.
 pub trait DieMuxDataExt {

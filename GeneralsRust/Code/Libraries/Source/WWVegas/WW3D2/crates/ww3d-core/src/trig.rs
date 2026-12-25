@@ -54,14 +54,6 @@ pub fn fast_acos(value: f32) -> f32 {
     interpolate_arc_table(value, &ACOS_TABLE)
 }
 
-/// Evaluate the original interpolated arc sine. Use scalar asin near the endpoints.
-pub fn fast_asin(value: f32) -> f32 {
-    if value.abs() > 0.975 {
-        return value.asin();
-    }
-    interpolate_arc_table(value, &ASIN_TABLE)
-}
-
 fn interpolate_arc_table(value: f32, table: &[f32; ARC_TABLE_SIZE]) -> f32 {
     let scaled = value * ARC_MIDPOINT as f32;
     let base = floor_index(scaled);

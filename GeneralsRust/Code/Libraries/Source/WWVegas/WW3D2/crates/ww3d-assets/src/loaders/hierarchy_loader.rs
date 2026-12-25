@@ -76,26 +76,9 @@ impl W3DHierarchy {
         }
     }
 
-    /// Get pivot index by name (case-insensitive)
-    pub fn get_pivot_index(&self, name: &str) -> Option<usize> {
-        self.pivot_name_to_index.get(name).copied().or_else(|| {
-            // Fallback: case-insensitive search
-            let upper = name.to_ascii_uppercase();
-            self.pivots
-                .iter()
-                .position(|p| p.name.to_ascii_uppercase() == upper)
-        })
-    }
-
     /// Get pivot by index
     pub fn get_pivot(&self, index: usize) -> Option<&W3DPivot> {
         self.pivots.get(index)
-    }
-
-    /// Get pivot by name
-    pub fn get_pivot_by_name(&self, name: &str) -> Option<&W3DPivot> {
-        self.get_pivot_index(name)
-            .and_then(|idx| self.pivots.get(idx))
     }
 
     /// Get number of pivots
@@ -392,63 +375,6 @@ mod tests {
     }
 
     #[test]
-    fn test_read_simple_hierarchy() {
-        let mut hierarchy_data = Vec::new();
-
-        // Header chunk
-        let header_data = create_test_hierarchy_header(2);
-        let header_chunk =
-            create_chunk(W3DChunkType::HierarchyHeader.as_u32(), false, &header_data);
-        hierarchy_data.extend_from_slice(&header_chunk);
-
-        // Pivots chunk with 2 bones
-        let mut pivots_data = Vec::new();
-
-        // Bone 0: Root bone at origin
-        pivots_data.extend_from_slice(&create_pivot_data(
-            "Root",
-            -1,
-            [0.0, 0.0, 0.0],
-            [0.0, 0.0, 0.0, 1.0], // Identity quaternion
-        ));
-
-        // Bone 1: Child bone offset on Y axis
-        pivots_data.extend_from_slice(&create_pivot_data(
-            "Bone01",
-            0,
-            [0.0, 1.0, 0.0],
-            [0.0, 0.0, 0.0, 1.0], // Identity quaternion
-        ));
-
-        let pivots_chunk = create_chunk(W3DChunkType::Pivots.as_u32(), false, &pivots_data);
-        hierarchy_data.extend_from_slice(&pivots_chunk);
-
-        // Load hierarchy
-        let mut reader = ChunkReader::new(Cursor::new(&hierarchy_data));
-        let hierarchy = HierarchyLoader::load_hierarchy(&mut reader).unwrap();
-
-        // Verify
-        assert_eq!(hierarchy.header.name, "TestSkeleton");
-        assert_eq!(hierarchy.num_pivots(), 2);
-
-        let root = &hierarchy.pivots[0];
-        assert_eq!(root.name, "Root");
-        assert_eq!(root.parent_idx, -1);
-        assert_eq!(root.translation, Vec3::ZERO);
-
-        let bone1 = &hierarchy.pivots[1];
-        assert_eq!(bone1.name, "Bone01");
-        assert_eq!(bone1.parent_idx, 0);
-        assert_eq!(bone1.translation, Vec3::new(0.0, 1.0, 0.0));
-
-        // Test lookup
-        assert_eq!(hierarchy.get_pivot_index("Root"), Some(0));
-        assert_eq!(hierarchy.get_pivot_index("Bone01"), Some(1));
-        assert_eq!(hierarchy.get_parent_index(1), Some(0));
-        assert_eq!(hierarchy.get_parent_index(0), None);
-    }
-
-    #[test]
     fn test_pre30_root_injection() {
         let mut hierarchy_data = Vec::new();
 
@@ -483,55 +409,6 @@ mod tests {
         let bone = &hierarchy.pivots[1];
         assert_eq!(bone.name, "Bone00");
         assert_eq!(bone.parent_idx, 0); // Adjusted to point to synthetic root
-    }
-
-    #[test]
-    fn test_hierarchy_lookups() {
-        let mut hierarchy = W3DHierarchy::new();
-        hierarchy.header.num_pivots = 3;
-
-        hierarchy.pivots.push(W3DPivot {
-            name: "Root".to_string(),
-            parent_idx: -1,
-            translation: Vec3::ZERO,
-            rotation: Quat::IDENTITY,
-        });
-        hierarchy.pivots.push(W3DPivot {
-            name: "Spine".to_string(),
-            parent_idx: 0,
-            translation: Vec3::new(0.0, 1.0, 0.0),
-            rotation: Quat::IDENTITY,
-        });
-        hierarchy.pivots.push(W3DPivot {
-            name: "Head".to_string(),
-            parent_idx: 1,
-            translation: Vec3::new(0.0, 0.5, 0.0),
-            rotation: Quat::IDENTITY,
-        });
-
-        hierarchy.pivot_name_to_index.insert("Root".to_string(), 0);
-        hierarchy.pivot_name_to_index.insert("Spine".to_string(), 1);
-        hierarchy.pivot_name_to_index.insert("Head".to_string(), 2);
-
-        // Test name lookups
-        assert_eq!(hierarchy.get_pivot_index("Root"), Some(0));
-        assert_eq!(hierarchy.get_pivot_index("Spine"), Some(1));
-        assert_eq!(hierarchy.get_pivot_index("Head"), Some(2));
-        assert_eq!(hierarchy.get_pivot_index("Missing"), None);
-
-        // Test parent lookups
-        assert_eq!(hierarchy.get_parent_index(0), None);
-        assert_eq!(hierarchy.get_parent_index(1), Some(0));
-        assert_eq!(hierarchy.get_parent_index(2), Some(1));
-
-        // Test base transform
-        let spine_transform = hierarchy.get_base_transform(1);
-        let translation = Vec3::new(
-            spine_transform.w_axis.x,
-            spine_transform.w_axis.y,
-            spine_transform.w_axis.z,
-        );
-        assert!((translation - Vec3::new(0.0, 1.0, 0.0)).length() < 0.001);
     }
 
     #[test]

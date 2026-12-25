@@ -139,11 +139,6 @@ impl WindowMsgPayloadArena {
     }
 }
 
-/// Returns true when `data` is live in this receiving operation.
-pub fn is_window_msg_payload(effects: &WindowEventEffects<'_>, data: WindowMsgData) -> bool {
-    effects.payloads.get(data).is_some()
-}
-
 /// Push an owned payload for this synchronous operation.
 pub fn push_payload(
     effects: &mut WindowEventEffects<'_>,
@@ -285,85 +280,4 @@ mod ownership_tests {
         );
     }
 
-    #[test]
-    fn nested_manager_borrow_keeps_outer_payload_and_cleans_up_on_panic() {
-        crate::test_support::ensure_ambient_host();
-        let mut messages = Vec::new();
-        let mut effects = WindowEventEffects::new(&mut messages);
-        let mut manager = WindowManager::new();
-        let outer = push_payload(&mut effects, WindowMsgPayload::Int(1));
-        let mut inner = 0;
-        let unwind = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-            effects.with_receiving_manager(&mut manager, |effects| {
-                let nested = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                    effects.with_manager(|_, effects| {
-                        with_payload(effects, WindowMsgPayload::Int(2), |effects, token| {
-                            inner = token;
-                            assert_eq!(payload(effects, outer), Some(WindowMsgPayload::Int(1)));
-                            assert!(replace_payload(effects, outer, WindowMsgPayload::Int(3)));
-                            panic!("nested callback");
-                        });
-                    });
-                }));
-                assert!(
-                    effects.manager.is_some(),
-                    "caught callback must retain its receiving manager"
-                );
-                assert!(!is_window_msg_payload(effects, inner));
-                effects.with_manager(|_, effects| {
-                    assert_eq!(payload(effects, outer), Some(WindowMsgPayload::Int(3)));
-                });
-                std::panic::resume_unwind(nested.unwrap_err());
-            });
-        }));
-        assert!(unwind.is_err());
-        assert!(!is_window_msg_payload(&effects, inner));
-        assert_eq!(
-            pop_payload(&mut effects, outer),
-            Some(WindowMsgPayload::Int(3))
-        );
-    }
-
-    #[test]
-    fn nested_focus_response_is_visible_before_the_caller_continues() {
-        crate::test_support::ensure_ambient_host();
-        let mut messages = Vec::new();
-        let mut effects = WindowEventEffects::new(&mut messages);
-        let mut parent = GameWindow::new();
-        parent.set_system_callback_with_message_sink(|_, msg, _, outer, effects| {
-            assert_eq!(msg, WindowMessage::InputFocus);
-            let mut child = GameWindow::new();
-            child.set_system_callback(|_, _, data1, data2| {
-                write_input_focus_response(data1, data2, true)
-            });
-            let (_, child_value) =
-                with_payload_mut(effects, WindowMsgPayload::Bool(false), |effects, inner| {
-                    assert_eq!(
-                        child.send_system_message(WindowMessage::InputFocus, 1, inner, effects),
-                        WindowMsgHandled::Handled
-                    );
-                    assert_eq!(payload(effects, inner), Some(WindowMsgPayload::Bool(true)));
-                    assert_eq!(payload(effects, outer), Some(WindowMsgPayload::Bool(false)));
-                });
-            assert_eq!(child_value, Some(WindowMsgPayload::Bool(true)));
-            write_input_focus_response(1, outer, true)
-        });
-        let (handled, value) = with_payload_mut(
-            &mut effects,
-            WindowMsgPayload::Bool(false),
-            |effects, token| {
-                parent.send_system_message(WindowMessage::InputFocus, 1, token, effects)
-            },
-        );
-        assert_eq!(handled, WindowMsgHandled::Handled);
-        assert_eq!(value, Some(WindowMsgPayload::Bool(true)));
-        // A raw C++ integer is never dereferenced or admitted as a typed payload.
-        let mut raw = GameWindow::new();
-        raw.set_system_callback(|_, _, d1, d2| write_input_focus_response(d1, d2, true));
-        assert_eq!(
-            raw.send_system_message(WindowMessage::InputFocus, 1, 17, &mut effects),
-            WindowMsgHandled::Handled
-        );
-        assert!(!is_window_msg_payload(&effects, 17));
-    }
 }

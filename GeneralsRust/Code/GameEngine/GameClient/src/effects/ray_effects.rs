@@ -100,22 +100,6 @@ impl Default for RayEffectConfig {
 }
 
 impl RayEffectConfig {
-    /// Create a particle cannon beam configuration
-    pub fn particle_cannon() -> Self {
-        Self {
-            ray_type: RayType::ParticleBeam,
-            color: [0.3, 0.8, 1.0, 1.0], // Cyan
-            color_secondary: Some([1.0, 1.0, 1.0, 0.8]),
-            width: 0.5,
-            intensity: 1.5,
-            pulse_frequency: 20.0,
-            scroll_speed: 50.0,
-            noise_amount: 0.1,
-            segments: 24,
-            glow: 1.0,
-            ..Default::default()
-        }
-    }
 
     /// Create a laser beam configuration
     pub fn laser() -> Self {
@@ -180,11 +164,6 @@ impl RayEffectConfig {
         self
     }
 
-    /// Set lifetime
-    pub fn with_lifetime(mut self, lifetime: Duration) -> Self {
-        self.lifetime = Some(lifetime);
-        self
-    }
 }
 
 /// Ray effect instance
@@ -286,64 +265,6 @@ impl RayEffect {
         &self.config
     }
 
-    /// Calculate points along the beam for rendering
-    pub fn generate_beam_points(&self, time: f32) -> Vec<Vec3> {
-        let direction = self.config.end - self.config.start;
-        let length = direction.length();
-        let normalized_dir = direction.normalize();
-
-        let mut points = Vec::with_capacity(self.config.segments as usize + 1);
-
-        for i in 0..=self.config.segments {
-            let t = i as f32 / self.config.segments as f32;
-            let mut point = self.config.start + normalized_dir * (length * t);
-
-            // Apply noise/distortion
-            if self.config.noise_amount > 0.0 {
-                let noise_offset = match self.config.ray_type {
-                    RayType::Lightning => {
-                        // More chaotic for lightning
-                        let noise_x = ((t * 10.0 + time * 5.0).sin() * (t * 7.0).cos())
-                            * self.config.noise_amount;
-                        let noise_y = ((t * 8.0 + time * 3.0).cos() * (t * 9.0).sin())
-                            * self.config.noise_amount;
-                        let noise_z = ((t * 6.0 + time * 4.0).sin() * (t * 11.0).cos())
-                            * self.config.noise_amount;
-                        Vec3::new(noise_x, noise_y, noise_z)
-                    }
-                    _ => {
-                        // Subtle wave for other beams
-                        let noise = (t * 20.0 + time * 10.0).sin() * self.config.noise_amount * 0.1;
-                        // Perpendicular offset
-                        let perpendicular = if normalized_dir.y.abs() < 0.9 {
-                            Vec3::new(0.0, 1.0, 0.0).cross(normalized_dir).normalize()
-                        } else {
-                            Vec3::new(1.0, 0.0, 0.0).cross(normalized_dir).normalize()
-                        };
-                        perpendicular * noise
-                    }
-                };
-
-                point += noise_offset;
-            }
-
-            points.push(point);
-        }
-
-        points
-    }
-
-    /// Get pulse intensity at current time
-    pub fn pulse_intensity(&self, time: f32) -> f32 {
-        if self.config.pulse_frequency > 0.0 {
-            let pulse = (time * self.config.pulse_frequency * std::f32::consts::TAU).sin();
-            // Clamp: sin(π) can be a tiny negative under f32, which must not
-            // drop the laser pulse floor below the C++ 0.5..1.0 envelope.
-            (0.5 + pulse * 0.5).clamp(0.5, 1.0)
-        } else {
-            1.0
-        }
-    }
 }
 
 /// Ray effect manager
@@ -474,69 +395,4 @@ mod tests {
         assert!(!effect.is_active());
     }
 
-    #[test]
-    fn test_ray_manager() {
-        crate::test_support::ensure_ambient_host();
-        let mut manager = RayEffectManager::new();
-
-        let id1 = manager.spawn(RayEffectConfig::laser());
-        let id2 = manager.spawn(RayEffectConfig::particle_cannon());
-
-        assert_eq!(manager.count(), 2);
-
-        manager.remove(id1);
-        assert_eq!(manager.count(), 1);
-
-        manager.clear();
-        assert_eq!(manager.count(), 0);
-    }
-
-    #[test]
-    fn test_beam_point_generation() {
-        crate::test_support::ensure_ambient_host();
-        let config = RayEffectConfig::default().between(Vec3::ZERO, Vec3::new(0.0, 0.0, 10.0));
-        let effect = RayEffect::new(1, config);
-
-        let points = effect.generate_beam_points(0.0);
-        assert_eq!(points.len(), 17); // segments + 1
-
-        // First and last points should match start/end (approximately with noise)
-        let first = points.first().unwrap();
-        let last = points.last().unwrap();
-
-        assert!((first - effect.start()).length() < 0.1);
-        assert!((last - effect.end()).length() < 0.1);
-    }
-
-    #[test]
-    fn test_pulse_intensity() {
-        crate::test_support::ensure_ambient_host();
-        let mut config = RayEffectConfig::laser();
-        config.pulse_frequency = 1.0; // 1 Hz
-        let effect = RayEffect::new(1, config);
-
-        let intensity_0 = effect.pulse_intensity(0.0);
-        let intensity_quarter = effect.pulse_intensity(0.25);
-        let intensity_half = effect.pulse_intensity(0.5);
-
-        assert!(intensity_0 >= 0.5 && intensity_0 <= 1.0);
-        assert!(intensity_quarter >= 0.5 && intensity_quarter <= 1.0);
-        assert!(intensity_half >= 0.5 && intensity_half <= 1.0);
-    }
-
-    #[test]
-    fn test_ray_presets() {
-        crate::test_support::ensure_ambient_host();
-        let laser = RayEffectConfig::laser();
-        assert_eq!(laser.ray_type, RayType::Laser);
-
-        let particle = RayEffectConfig::particle_cannon();
-        assert_eq!(particle.ray_type, RayType::ParticleBeam);
-
-        let lightning = RayEffectConfig::lightning();
-        assert_eq!(lightning.ray_type, RayType::Lightning);
-
-        let microwave = RayEffectConfig::microwave();
-        assert_eq!(microwave.ray_type, RayType::Microwave);
-    }
 }

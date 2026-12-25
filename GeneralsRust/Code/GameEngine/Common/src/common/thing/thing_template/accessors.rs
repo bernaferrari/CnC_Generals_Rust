@@ -199,9 +199,6 @@ impl ThingTemplate {
     pub fn get_display_color(&self) -> Color {
         self.display_color
     }
-    pub fn get_editor_sorting(&self) -> EditorSortingType {
-        self.editor_sorting
-    }
     pub fn get_template_geometry_info(&self) -> &GeometryInfo {
         &self.geometry_info
     }
@@ -263,10 +260,6 @@ impl ThingTemplate {
         self.crushable_level
     }
 
-    pub fn get_asset_scale(&self) -> Real {
-        self.asset_scale
-    }
-
     pub fn get_behavior_module_info(&self) -> &ModuleInfo {
         &self.behavior_module_info
     }
@@ -324,11 +317,6 @@ impl ThingTemplate {
             draw: self.draw_module_info.descriptors(),
             client_update: self.client_update_module_info.descriptors(),
         }
-    }
-
-    /// Returns descriptors for the requested module type.
-    pub fn module_descriptors_for_type(&self, module_type: ModuleType) -> Vec<ModuleDescriptor> {
-        self.module_descriptors().for_type(module_type).to_vec()
     }
 
     pub fn get_build_variations(&self) -> &Vec<AsciiString> {
@@ -449,9 +437,6 @@ impl ThingTemplate {
         self.factory_extra_bib_width
     }
 
-    pub fn get_default_owning_side(&self) -> &AsciiString {
-        &self.default_owning_side
-    }
     pub fn get_command_set_string(&self) -> &AsciiString {
         &self.command_set_string
     }

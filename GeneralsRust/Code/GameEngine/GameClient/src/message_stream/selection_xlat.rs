@@ -175,16 +175,6 @@ impl SelectionTranslator {
         self.displayed_max_warning = false;
     }
 
-    /// Public accessors for control bar integration
-    /// Matches C++ SelectionXlat.h:48-51
-    pub fn set_drag_selecting(&mut self, drag_select: bool) {
-        self.drag_selecting = drag_select;
-    }
-
-    pub fn set_left_mouse_button(&mut self, state: bool) {
-        self.left_mouse_button_is_down = state;
-    }
-
 }
 
 impl Default for SelectionTranslator {

@@ -283,11 +283,6 @@ impl WgpuMainRenderer {
         self.last_window_frame_output = None;
     }
 
-    /// True only when this renderer completed a frame with a window surface.
-    pub fn last_surface_presented(&self) -> bool {
-        self.last_window_frame_output == Some(WindowFrameOutput::Surface)
-    }
-
     pub fn last_window_frame_output(&self) -> Option<WindowFrameOutput> {
         self.last_window_frame_output
     }
@@ -347,13 +342,6 @@ impl WgpuMainRenderer {
             self.discard_queued_frame_callbacks();
         }
         result
-    }
-
-    /// Request the pre-overlay filter for this frame only.
-    pub fn request_scene_finish(&mut self) {
-        use super::post_process::{EdgeFilter, SceneEffects};
-        self.request_scene_effects(SceneEffects { aa: EdgeFilter::Fxaa, ..Default::default() },
-            glam::Mat4::IDENTITY, glam::Mat4::IDENTITY, [0., 0., 1., 1.]);
     }
 
     /// Sun, clock and mist floor for the painted pass, set before the request.
@@ -604,16 +592,6 @@ impl WgpuMainRenderer {
     /// Queue a native pass recorded by the frame's borrowed receiver at `phase`.
     pub fn enqueue_scoped_native_pass(&mut self, phase: FramePhase, pass: ScopedNativePass) {
         self.schedule.push(phase, FrameWork::ScopedNative(pass));
-    }
-
-    /// Work items queued for `phase` of the next frame.
-    pub fn queued_frame_work(&self, phase: FramePhase) -> usize {
-        self.schedule.queued(phase)
-    }
-
-    /// Whether any work is queued for the next frame.
-    pub fn has_queued_frame_work(&self) -> bool {
-        !self.schedule.is_empty()
     }
 
     fn run_frame_work(

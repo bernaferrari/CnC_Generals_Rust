@@ -403,11 +403,6 @@ impl BasicDrawable {
             && self.is_local_player_object()
     }
 
-    /// C++ `Drawable::drawsAnyUIText` (`Drawable.cpp:2709-2729`).
-    pub fn draws_any_ui_text(&self) -> bool {
-        self.draws_any_ui_text_with_group(None)
-    }
-
     fn draws_any_ui_text_with_group(&self, group: Option<Option<u8>>) -> bool {
         if !self.selected && !self.presentation_selected {
             return false;

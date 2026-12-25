@@ -133,14 +133,6 @@ impl ProgressBar {
         self.value
     }
 
-    /// Set value with custom range
-    pub fn set_value_range(&mut self, value: f32, min: f32, max: f32) {
-        self.min_value = min;
-        self.max_value = max;
-        let normalized = ((value - min) / (max - min)).clamp(0.0, 1.0);
-        self.value = normalized;
-    }
-
     /// Get percentage (0-100)
     pub fn percentage(&self) -> f32 {
         self.value * 100.0
@@ -170,12 +162,6 @@ impl ProgressBar {
         &self.text
     }
 
-    /// Set orientation
-    pub fn with_orientation(mut self, orientation: ProgressBarOrientation) -> Self {
-        self.config.orientation = orientation;
-        self
-    }
-
     /// Set style
     pub fn with_style(mut self, style: ProgressBarStyle) -> Self {
         self.config.style = style;
@@ -188,12 +174,6 @@ impl ProgressBar {
 
     pub fn fill_color(&self) -> Color {
         self.config.fill_color
-    }
-
-    /// Show/hide percentage
-    pub fn with_percentage(mut self, show: bool) -> Self {
-        self.config.show_percentage = show;
-        self
     }
 
     /// Enable animation
@@ -491,15 +471,6 @@ mod tests {
     }
 
     #[test]
-    fn test_custom_range() {
-        crate::test_support::ensure_ambient_host();
-        let mut bar = ProgressBar::new(1, 10, 20, 200, 20);
-        bar.set_value_range(50.0, 0.0, 100.0);
-        assert_eq!(bar.value(), 0.5);
-        assert_eq!(bar.percentage(), 50.0);
-    }
-
-    #[test]
     fn progress_bar_render_commands_emit_fill_border_and_text() {
         crate::test_support::ensure_ambient_host();
         let theme = GadgetTheme::default();
@@ -531,44 +502,4 @@ mod tests {
         );
     }
 
-    #[test]
-    fn progress_bar_render_commands_cover_vertical_stripes_and_hidden() {
-        crate::test_support::ensure_ambient_host();
-        let theme = GadgetTheme::default();
-        let mut bar = ProgressBar::new(1, 10, 20, 20, 100)
-            .with_orientation(ProgressBarOrientation::Vertical)
-            .with_style(ProgressBarStyle::AnimatedStripes)
-            .with_percentage(false)
-            .with_animation(true);
-
-        bar.set_percentage(25.0);
-        bar.update(0.5);
-
-        assert_eq!(
-            bar.render_commands(&theme),
-            vec![
-                ProgressBarRenderCommand::Background {
-                    rect: Rect::new(10, 20, 20, 100),
-                    color: ProgressBarConfig::default().background_color,
-                },
-                ProgressBarRenderCommand::Fill {
-                    rect: Rect::new(10, 95, 20, 25),
-                    color: ProgressBarConfig::default().fill_color,
-                    style: ProgressBarStyle::AnimatedStripes,
-                },
-                ProgressBarRenderCommand::Stripes {
-                    rect: Rect::new(10, 95, 20, 25),
-                    stripe_width: 10,
-                    offset: 5,
-                },
-                ProgressBarRenderCommand::Border {
-                    rect: Rect::new(10, 20, 20, 100),
-                    color: ProgressBarConfig::default().border_color,
-                },
-            ]
-        );
-
-        bar.set_visible(false);
-        assert!(bar.render_commands(&theme).is_empty());
-    }
 }

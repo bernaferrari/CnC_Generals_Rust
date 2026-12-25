@@ -60,13 +60,6 @@ pub enum MouseEvent {
     },
 }
 
-impl MouseEvent {
-    pub fn move_event(x: f32, y: f32) -> Self {
-        Self::Move { x, y }
-    }
-
-}
-
 /// Trait for handling UI events
 pub trait UIEventHandler {
     fn handle_input_event(&mut self, event: &InputEvent) -> bool;

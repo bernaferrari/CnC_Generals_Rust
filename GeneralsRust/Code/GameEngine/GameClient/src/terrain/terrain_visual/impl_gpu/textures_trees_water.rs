@@ -1036,10 +1036,6 @@ impl TerrainVisualImpl {
         &self.last_tree_gpu_vertices
     }
 
-    pub fn last_tree_atlas_mips(&self) -> &[Vec<u8>] {
-        self.tree_buffer.atlas_upload_levels()
-    }
-
     fn upload_tree_atlas_texture(&mut self) {
         let (Some(device), Some(queue)) = (self.device.as_ref(), self.queue.as_ref()) else {
             self.tree_atlas_texture = None;
@@ -1291,10 +1287,6 @@ impl TerrainVisualImpl {
             return !self.scorch_meshes.is_empty();
         }
         in_buffer == 0 || in_buffer > count as i32 || self.scorch_meshes.is_empty()
-    }
-
-    pub(crate) fn scorch_overlay_texture_name() -> &'static str {
-        Self::wanted_scorch_texture_name()
     }
 
 }

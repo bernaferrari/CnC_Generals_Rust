@@ -31,8 +31,6 @@ use wgpu::{Device, Queue, Texture, TextureDescriptor, TextureFormat, TextureView
 /// Unique identifier for terrain textures
 pub type TextureId = u32;
 
-/// Maximum blend weights tracked per vertex (matches legacy limit)
-pub const MAX_BLEND_WEIGHTS: usize = 4;
 pub const DEFAULT_TEXTURE_DIMENSIONS: (u32, u32) = (256, 256);
 
 pub const TILE_PIXEL_EXTENT: u32 = 64;
@@ -45,19 +43,7 @@ pub const TILE_PIXEL_EXTENT_MIP6: u32 = 1;
 pub const TILE_BYTES_PER_PIXEL: u32 = 4;
 pub const DATA_LEN_BYTES: usize =
     (TILE_PIXEL_EXTENT * TILE_PIXEL_EXTENT * TILE_BYTES_PER_PIXEL) as usize;
-pub const TEXTURE_WIDTH: u32 = 2048;
 pub const NUM_SOURCE_TILES: usize = 1024;
-pub const NUM_BLEND_TILES: usize = 16192;
-
-const TILE_MIP_WIDTHS: [u32; 7] = [
-    TILE_PIXEL_EXTENT,
-    TILE_PIXEL_EXTENT_MIP1,
-    TILE_PIXEL_EXTENT_MIP2,
-    TILE_PIXEL_EXTENT_MIP3,
-    TILE_PIXEL_EXTENT_MIP4,
-    TILE_PIXEL_EXTENT_MIP5,
-    TILE_PIXEL_EXTENT_MIP6,
-];
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum TextureKind {
@@ -109,14 +95,6 @@ impl TileData {
         }
     }
 
-    pub const fn data_len() -> usize {
-        DATA_LEN_BYTES
-    }
-
-    pub fn data_ptr(&mut self) -> &mut [u8] {
-        &mut self.data
-    }
-
     pub fn get_rgb_data_for_width(&self, width: u32) -> &[u8] {
         match width {
             TILE_PIXEL_EXTENT_MIP1 => &self.tile_data_mip32,
@@ -127,10 +105,6 @@ impl TileData {
             TILE_PIXEL_EXTENT_MIP6 => &self.tile_data_mip1,
             _ => &self.data,
         }
-    }
-
-    pub fn has_rgb_data_for_width(&self, width: u32) -> bool {
-        TILE_MIP_WIDTHS.contains(&width)
     }
 
     pub fn update_mips(&mut self) {
@@ -397,16 +371,6 @@ pub enum BlendMode {
     Neutral,
 }
 
-/// Texture blending weights for terrain vertices
-#[derive(Debug, Clone)]
-pub struct TextureWeights {
-    /// Up to 4 texture identifiers
-    pub indices: [TextureId; 4],
-
-    /// Corresponding blend weights (should sum to 1.0)
-    pub weights: [f32; 4],
-}
-
 /// Manages terrain textures and blending
 #[derive(Debug)]
 pub struct TextureManager {
@@ -467,131 +431,6 @@ impl TerrainTexture {
     /// Check if texture has all required maps loaded
     pub fn is_complete(&self) -> bool {
         self.loaded && self.dimensions.is_some()
-    }
-}
-
-impl TextureWeights {
-    /// Create new texture weights (normalized)
-    pub fn new(indices: [TextureId; MAX_BLEND_WEIGHTS], weights: [f32; MAX_BLEND_WEIGHTS]) -> Self {
-        let mut result = Self { indices, weights };
-        result.normalize();
-        result
-    }
-
-    /// Create texture weights for single texture
-    pub fn single(texture_index: TextureId) -> Self {
-        let mut indices = [0; MAX_BLEND_WEIGHTS];
-        let mut weights = [0.0f32; MAX_BLEND_WEIGHTS];
-        indices[0] = texture_index;
-        weights[0] = 1.0;
-        Self { indices, weights }
-    }
-
-    /// Create texture weights for two textures
-    pub fn blend_two(tex1: TextureId, tex2: TextureId, weight1: f32) -> Self {
-        let mut indices = [0; MAX_BLEND_WEIGHTS];
-        let mut weights = [0.0f32; MAX_BLEND_WEIGHTS];
-        indices[0] = tex1;
-        indices[1] = tex2;
-        weights[0] = weight1;
-        weights[1] = (1.0 - weight1).max(0.0);
-        Self { indices, weights }
-    }
-
-    /// Create empty weight set
-    pub fn empty() -> Self {
-        Self {
-            indices: [0; MAX_BLEND_WEIGHTS],
-            weights: [0.0; MAX_BLEND_WEIGHTS],
-        }
-    }
-
-    /// Total accumulated weight
-    pub fn total_weight(&self) -> f32 {
-        self.weights.iter().sum()
-    }
-
-    /// Whether any weight contributions exist
-    pub fn is_empty(&self) -> bool {
-        self.weights.iter().all(|w| *w <= f32::EPSILON)
-    }
-
-    /// Normalize weights to sum to 1.0
-    pub fn normalize(&mut self) {
-        let sum: f32 = self.weights.iter().sum();
-        if sum > 0.0 {
-            for weight in &mut self.weights {
-                *weight /= sum;
-            }
-        }
-    }
-
-    /// Build weights from an arbitrary weighted list (keeps top 4 entries).
-    pub fn from_weight_pairs(mut pairs: Vec<(TextureId, f32)>) -> Self {
-        use std::cmp::Ordering;
-
-        pairs.retain(|(_, weight)| *weight > f32::EPSILON);
-        if pairs.is_empty() {
-            return Self::empty();
-        }
-
-        pairs.sort_by(|a, b| b.1.partial_cmp(&a.1).unwrap_or(Ordering::Equal));
-
-        let mut indices = [0; 4];
-        let mut weights = [0.0; 4];
-        let mut total = 0.0;
-
-        for (slot, (texture, weight)) in pairs.iter().take(MAX_BLEND_WEIGHTS).enumerate() {
-            indices[slot] = *texture;
-            weights[slot] = *weight;
-            total += *weight;
-        }
-
-        if total > f32::EPSILON {
-            for weight in &mut weights {
-                if *weight > 0.0 {
-                    *weight /= total;
-                }
-            }
-            Self { indices, weights }
-        } else {
-            Self::single(pairs[0].0)
-        }
-    }
-
-    /// Iterate over texture-weight pairs with non-zero contribution.
-    pub fn iter_pairs(&self) -> impl Iterator<Item = (TextureId, f32)> + '_ {
-        self.indices
-            .iter()
-            .zip(self.weights.iter())
-            .filter(|(_, weight)| **weight > f32::EPSILON)
-            .map(|(index, weight)| (*index, *weight))
-    }
-
-    /// Add texture blend with given weight
-    pub fn add_texture(&mut self, texture_index: TextureId, weight: f32) {
-        // Find empty slot or existing texture
-        for i in 0..MAX_BLEND_WEIGHTS {
-            if self.weights[i] == 0.0 || self.indices[i] == texture_index {
-                self.indices[i] = texture_index;
-                self.weights[i] += weight;
-                self.normalize();
-                return;
-            }
-        }
-
-        // No empty slot - replace weakest texture
-        let min_index = self
-            .weights
-            .iter()
-            .enumerate()
-            .min_by(|a, b| a.1.total_cmp(b.1))
-            .map(|(i, _)| i)
-            .unwrap_or(MAX_BLEND_WEIGHTS - 1);
-
-        self.indices[min_index] = texture_index;
-        self.weights[min_index] = weight;
-        self.normalize();
     }
 }
 
@@ -1180,67 +1019,6 @@ impl TextureManager {
         Ok(ids)
     }
 
-    pub(crate) fn note_blend_operation(&mut self) {
-        self.stats.blend_operations = self.stats.blend_operations.wrapping_add(1);
-    }
-
-    /// Generate texture weights for terrain vertex based on height and slope
-    pub fn generate_texture_weights(
-        &mut self,
-        height: f32,
-        slope: f32,
-        tex_coords: [f32; 2],
-        texture_rules: &[TextureRule],
-    ) -> TextureWeights {
-        let mut contributions: HashMap<TextureId, f32> = HashMap::new();
-
-        for rule in texture_rules {
-            let base_weight = rule.calculate_weight(height, slope, 0.0, 0.0);
-            self.record_blend_debug(
-                "rule_base",
-                height,
-                slope,
-                tex_coords,
-                rule.texture_id,
-                None,
-                base_weight,
-            );
-            if base_weight <= 0.0 {
-                continue;
-            }
-
-            // Smaller priority value means higher precedence; bias accordingly.
-            let priority_bias = 1.0 / (1.0 + rule.priority as f32);
-            let mut weight = base_weight * priority_bias;
-            self.record_blend_debug(
-                "rule_weight",
-                height,
-                slope,
-                tex_coords,
-                rule.texture_id,
-                None,
-                weight,
-            );
-
-            contributions
-                .entry(rule.texture_id)
-                .and_modify(|existing| *existing += weight)
-                .or_insert(weight);
-        }
-
-        self.note_blend_operation();
-
-        if contributions.is_empty() {
-            if let Some(rule) = texture_rules.first() {
-                return TextureWeights::single(rule.texture_id);
-            }
-
-            return TextureWeights::empty();
-        }
-
-        TextureWeights::from_weight_pairs(contributions.into_iter().collect())
-    }
-
     /// Get texture by ID
     pub fn get_texture(&self, texture_id: TextureId) -> Option<&TerrainTexture> {
         self.textures.get(&texture_id)
@@ -1259,30 +1037,9 @@ impl TextureManager {
         *revision = revision.wrapping_add(1);
     }
 
-    /// Sample representative color for the terrain at a world position.
-    pub fn sample_color_at(&self, _x: f32, _y: f32) -> TerrainResult<[f32; 3]> {
-        Ok([0.5, 0.5, 0.5])
-    }
-
-    /// Determine terrain texture identifier at a world position.
-    pub fn get_terrain_type_at(&self, _x: f32, _y: f32) -> TerrainResult<u32> {
-        if let Some((&texture_id, _)) = self.textures.iter().next() {
-            Ok(texture_id)
-        } else {
-            Ok(0)
-        }
-    }
-
     /// Return the lowest registered texture id, if any.
     pub fn first_texture_id(&self) -> Option<TextureId> {
         self.textures.keys().copied().min()
-    }
-
-    /// Get mutable texture by ID
-    pub fn get_texture_mut(&mut self, texture_id: TextureId) -> Option<&mut TerrainTexture> {
-        // The caller may edit the registered name or source path.
-        self.invalidate_lookup_revision();
-        self.textures.get_mut(&texture_id)
     }
 
     /// Update texture system.
@@ -1291,35 +1048,6 @@ impl TextureManager {
 
         self.stats.last_update_time = start_time.elapsed();
         Ok(())
-    }
-
-    fn record_blend_debug(
-        &self,
-        stage: &str,
-        height: f32,
-        slope: f32,
-        tex_coords: [f32; 2],
-        texture_id: TextureId,
-        gradient: Option<f32>,
-        weight: f32,
-    ) {
-        if let Some(path) = &self.blend_debug_path {
-            if let Ok(mut file) = OpenOptions::new().create(true).append(true).open(path) {
-                let gradient = gradient.unwrap_or(-1.0);
-                let _ = writeln!(
-                    file,
-                    "{stage},{texture_id},{height:.6},{slope:.6},{u:.6},{v:.6},{gradient:.6},{weight:.6}",
-                    stage = stage,
-                    texture_id = texture_id,
-                    height = height,
-                    slope = slope,
-                    u = tex_coords[0],
-                    v = tex_coords[1],
-                    gradient = gradient,
-                    weight = weight
-                );
-            }
-        }
     }
 
     /// Get performance statistics
@@ -1348,48 +1076,6 @@ pub struct TextureRule {
     pub priority: u8,
     pub preferred_gradient: f32,
     pub gradient_tolerance: f32,
-}
-
-impl TextureRule {
-    /// Calculate blend weight for given height, slope, and sampled gradient magnitude
-    pub fn calculate_weight(
-        &self,
-        height: f32,
-        slope: f32,
-        _gradient: f32,
-        _height_strength: f32,
-    ) -> f32 {
-        let height_factor = if height >= self.height_min && height <= self.height_max {
-            let height_span = (self.height_max - self.height_min).abs();
-            if height_span <= f32::EPSILON {
-                1.0
-            } else {
-                1.0 - ((height - (self.height_min + self.height_max) / 2.0).abs()
-                    / (height_span / 2.0))
-                    .min(1.0)
-            }
-        } else {
-            0.0
-        };
-
-        let slope_factor = if slope >= self.slope_min && slope <= self.slope_max {
-            let slope_span = (self.slope_max - self.slope_min).abs();
-            if slope_span <= f32::EPSILON {
-                1.0
-            } else {
-                1.0 - ((slope - (self.slope_min + self.slope_max) / 2.0).abs() / (slope_span / 2.0))
-                    .min(1.0)
-            }
-        } else {
-            0.0
-        };
-
-        if height_factor <= 0.0 || slope_factor <= 0.0 {
-            return 0.0;
-        }
-
-        (height_factor * slope_factor).max(0.0)
-    }
 }
 
 /// Matches C++ CloudMapTerrainTextureClass. Cloud texture with slide parameters.
@@ -1459,32 +1145,6 @@ mod tests {
     }
 
     #[test]
-    fn tile_data_matches_cpp_supported_width_table() {
-        crate::test_support::ensure_ambient_host();
-        let tile = TileData::new();
-
-        for width in [
-            TILE_PIXEL_EXTENT,
-            TILE_PIXEL_EXTENT_MIP1,
-            TILE_PIXEL_EXTENT_MIP2,
-            TILE_PIXEL_EXTENT_MIP3,
-            TILE_PIXEL_EXTENT_MIP4,
-            TILE_PIXEL_EXTENT_MIP5,
-            TILE_PIXEL_EXTENT_MIP6,
-        ] {
-            assert!(tile.has_rgb_data_for_width(width));
-            assert_eq!(
-                tile.get_rgb_data_for_width(width).len(),
-                (width * width * TILE_BYTES_PER_PIXEL) as usize
-            );
-        }
-
-        assert!(!tile.has_rgb_data_for_width(3));
-        assert!(!tile.has_rgb_data_for_width(128));
-        assert_eq!(tile.get_rgb_data_for_width(3).len(), TileData::data_len());
-    }
-
-    #[test]
     fn tile_data_update_mips_averages_2x2_blocks_like_cpp() {
         crate::test_support::ensure_ambient_host();
         let mut tile = TileData::new();
@@ -1531,34 +1191,6 @@ mod tests {
     }
 
     #[test]
-    fn test_texture_weights_normalization() {
-        crate::test_support::ensure_ambient_host();
-        let mut weights = TextureWeights::new([0, 1, 2, 3], [0.5, 0.5, 0.5, 0.5]);
-        let sum: f32 = weights.weights.iter().sum();
-        assert!((sum - 1.0).abs() < 0.001);
-    }
-
-    #[test]
-    fn test_texture_weights_blend() {
-        crate::test_support::ensure_ambient_host();
-        let weights = TextureWeights::blend_two(0, 1, 0.7);
-        assert_eq!(weights.indices[0], 0);
-        assert_eq!(weights.indices[1], 1);
-        assert!((weights.weights[0] - 0.7).abs() < 0.001);
-        assert!((weights.weights[1] - 0.3).abs() < 0.001);
-    }
-
-    #[test]
-    fn test_texture_weights_from_pairs() {
-        crate::test_support::ensure_ambient_host();
-        let weights = TextureWeights::from_weight_pairs(vec![(10, 2.0), (5, 1.0)]);
-        assert_eq!(weights.indices[0], 10);
-        assert_eq!(weights.indices[1], 5);
-        assert!((weights.weights[0] - (2.0 / 3.0)).abs() < 0.001);
-        assert!((weights.weights[1] - (1.0 / 3.0)).abs() < 0.001);
-    }
-
-    #[test]
     fn test_texture_manager() {
         crate::test_support::ensure_ambient_host();
         let mut manager = TextureManager::new();
@@ -1568,155 +1200,6 @@ mod tests {
         assert_eq!(id, 1);
         assert!(manager.get_texture(id).is_some());
         assert_eq!(manager.stats.total_textures, 1);
-    }
-
-    #[test]
-    fn test_texture_rule() {
-        crate::test_support::ensure_ambient_host();
-        let rule = TextureRule {
-            texture_id: 1,
-            height_min: 0.0,
-            height_max: 100.0,
-            slope_min: 0.0,
-            slope_max: 0.5,
-            priority: 1,
-            preferred_gradient: -1.0,
-            gradient_tolerance: 0.4,
-        };
-
-        let weight1 = rule.calculate_weight(50.0, 0.25, 0.0, 0.0);
-        let weight2 = rule.calculate_weight(150.0, 0.25, 0.0, 0.0);
-
-        assert!(weight1 > 0.0);
-        assert_eq!(weight2, 0.0);
-    }
-
-    #[test]
-    fn test_generate_texture_weights_priority_bias() {
-        crate::test_support::ensure_ambient_host();
-        let mut manager = TextureManager::new();
-        let rules = vec![
-            TextureRule {
-                texture_id: 1,
-                height_min: 0.0,
-                height_max: 200.0,
-                slope_min: 0.0,
-                slope_max: std::f32::consts::PI,
-                priority: 0,
-                preferred_gradient: -1.0,
-                gradient_tolerance: 0.4,
-            },
-            TextureRule {
-                texture_id: 2,
-                height_min: 0.0,
-                height_max: 200.0,
-                slope_min: 0.0,
-                slope_max: std::f32::consts::PI,
-                priority: 5,
-                preferred_gradient: -1.0,
-                gradient_tolerance: 0.4,
-            },
-        ];
-
-        let weights = manager.generate_texture_weights(50.0, 0.5, [0.5, 0.5], &rules);
-        assert_eq!(weights.indices[0], 1);
-        assert!(weights.weights[0] > weights.weights[1]);
-    }
-
-    #[test]
-    fn test_generate_texture_weights_fallback() {
-        crate::test_support::ensure_ambient_host();
-        let mut manager = TextureManager::new();
-        let rules = vec![TextureRule {
-            texture_id: 4,
-            height_min: -10.0,
-            height_max: 10.0,
-            slope_min: 0.0,
-            slope_max: 0.2,
-            priority: 1,
-            preferred_gradient: -1.0,
-            gradient_tolerance: 0.4,
-        }];
-
-        let weights = manager.generate_texture_weights(100.0, 0.5, [0.5, 0.5], &rules);
-        assert_eq!(weights.indices[0], 4);
-        assert!((weights.weights[0] - 1.0).abs() < 0.001);
-    }
-
-    #[test]
-    fn test_texture_rule_gradient_preference() {
-        crate::test_support::ensure_ambient_host();
-        let rock_rule = TextureRule {
-            texture_id: 1,
-            height_min: 0.0,
-            height_max: 200.0,
-            slope_min: 0.0,
-            slope_max: std::f32::consts::PI,
-            priority: 0,
-            preferred_gradient: 0.8,
-            gradient_tolerance: 0.2,
-        };
-
-        let dirt_rule = TextureRule {
-            texture_id: 2,
-            height_min: 0.0,
-            height_max: 200.0,
-            slope_min: 0.0,
-            slope_max: std::f32::consts::PI,
-            priority: 0,
-            preferred_gradient: 0.1,
-            gradient_tolerance: 0.2,
-        };
-
-        let height = 100.0;
-        let slope = 0.35;
-        let steep_gradient = 0.9;
-        let shallow_gradient = 0.05;
-
-        let rock_weight_steep = rock_rule.calculate_weight(height, slope, steep_gradient, 0.5);
-        let rock_weight_shallow = rock_rule.calculate_weight(height, slope, shallow_gradient, 0.5);
-        assert!((rock_weight_steep - rock_weight_shallow).abs() < f32::EPSILON);
-
-        let dirt_weight_steep = dirt_rule.calculate_weight(height, slope, steep_gradient, 0.5);
-        let dirt_weight_shallow = dirt_rule.calculate_weight(height, slope, shallow_gradient, 0.5);
-        assert!((dirt_weight_shallow - dirt_weight_steep).abs() < f32::EPSILON);
-    }
-
-    #[test]
-    fn test_generate_texture_weights_height_slope_only() {
-        crate::test_support::ensure_ambient_host();
-        let mut manager = TextureManager::new();
-
-        let rules = vec![
-            TextureRule {
-                texture_id: 1,
-                height_min: 0.0,
-                height_max: 200.0,
-                slope_min: 0.0,
-                slope_max: 0.4,
-                priority: 0,
-                preferred_gradient: 0.0,
-                gradient_tolerance: 0.0,
-            },
-            TextureRule {
-                texture_id: 2,
-                height_min: 0.0,
-                height_max: 200.0,
-                slope_min: 0.6,
-                slope_max: 1.4,
-                priority: 0,
-                preferred_gradient: 0.0,
-                gradient_tolerance: 0.0,
-            },
-        ];
-
-        let low_slope = manager.generate_texture_weights(100.0, 0.2, [0.5, 0.5], &rules);
-        assert_eq!(low_slope.indices[0], 1);
-        assert!((low_slope.weights[0] - 1.0).abs() < 0.001);
-
-        let steep_only = manager.generate_texture_weights(100.0, 0.8, [0.5, 0.5], &rules);
-        assert_eq!(steep_only.indices[0], 2);
-        assert!((steep_only.weights[0] - 1.0).abs() < 0.001);
     }
 
     /// The application-scoped resolution cache must reuse a probe result while

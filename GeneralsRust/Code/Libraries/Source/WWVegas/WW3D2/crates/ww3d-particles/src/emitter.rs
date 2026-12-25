@@ -22,10 +22,6 @@ impl Vec3Randomizer {
         Self { min, max }
     }
 
-    pub fn get_maximum_extent(&self) -> f32 {
-        (self.max - self.min).length()
-    }
-
     pub fn randomize(&self) -> Vec3 {
         Vec3::new(
             rand::random::<f32>() * (self.max.x - self.min.x) + self.min.x,

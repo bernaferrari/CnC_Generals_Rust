@@ -31,84 +31,6 @@ fn airborne_grit_keeps_coverage_until_the_short_expiry_tail() {
 }
 
 #[test]
-fn grit_deposits_only_after_rest_on_a_confirmed_surface() {
-    let mut system = impact_sprite("MortarDebris", "EXDrtExp01.tga", ParticleShaderType::Alpha, false);
-    let sample = |system: &ParticleSystem, height, classic| {
-        let mut frame = ParticleRenderFrame::prepare_owned(
-            &[system], &ParticleUniforms { source_z_up: 1, ..Default::default() },
-            false, &mut |_, _| panic!("unexpected RNG"),
-        );
-        frame.apply_sprite_preferences(classic, false);
-        frame.soften_ground_contacts(|_, _| (height, [-0.6, 0., 0.8]));
-        frame.batches[0].vertices[0]
-    };
-    let p = &mut system.particles_mut()[0];
-    p.size_rate = 0.;
-    p.size = 0.01;
-    assert_eq!(sample(&system, 7., false).billboard, 1., "still moving");
-    let p = &mut system.particles_mut()[0];
-    p.resting_normal = Some(Vec3::new(-0.6, 0., 0.8));
-    assert_eq!(sample(&system, 5., false).billboard, 0., "supported above bare terrain");
-    let classic = sample(&system, 7., true);
-    assert_eq!((classic.billboard, classic.size), (1., [0.01; 2]));
-    let patch = sample(&system, 7., false);
-    assert_eq!(patch.billboard, 0.);
-    assert_eq!(patch.contact_plane, [-0.6, 0., 0.8, 1.]);
-    assert!(patch.size[0] >= 2.2 && patch.uv_rect[3] > 0.3);
-    system.particles_mut()[0].lifetime_left = 1;
-    let end = sample(&system, 7., false);
-    assert_eq!(end.size, patch.size);
-    assert_eq!(end.uv_rect[3], 0.);
-}
-
-#[test]
-fn ground_grit_uses_launch_surface_and_preserves_fire() {
-    use crate::terrain::scorch_mesh::ImpactSurface;
-    use ParticleShaderType::{Additive, Alpha};
-    let grit = impact_sprite("MortarDebris", "EXDrtExp01.tga", Alpha, false);
-    let fire = impact_sprite("Explosion", "EXexplo03.tga", Additive, false);
-    let mut frame = ParticleRenderFrame::prepare_owned(
-        &[&grit, &fire], &ParticleUniforms::default(), false, &mut |_, _| panic!("RNG"),
-    );
-    assert_eq!(frame.batches[0].impact, Some(Impact::Grains { origin: Vec3::ZERO, burst_age: Some(25), energy: impact::burst_energy(grit.info()) }));
-    let mut beach = frame.clone();
-    frame.apply_impact_surfaces(|_, _| ImpactSurface::from_tile("GrassMediumType37a"));
-    beach.apply_impact_surfaces(|_, _| ImpactSurface::from_tile("BeachSand"));
-    assert!(frame.batches[0].vertices[0].size[0] < beach.batches[0].vertices[0].size[0]);
-    assert_eq!(frame.batches[1], beach.batches[1]);
-    let mut large = impact_sprite("MortarDebris", "EXDrtExp01.tga", Alpha, false);
-    large.particles_mut()[0].size = 70.;
-    let mut spray = ParticleRenderFrame::prepare_owned(
-        &[&large], &ParticleUniforms::default(), false, &mut |_, _| panic!("RNG"),
-    );
-    spray.apply_impact_surfaces(|_, _| ImpactSurface::Sand);
-    let clump = spray.batches[0].vertices[0];
-    assert!(clump.size[0] <= 5. && clump.size[1] < clump.size[0]);
-    assert_eq!(clump.size, beach.batches[0].vertices[0].size);
-    let p = &mut large.particles_mut()[0];
-    p.size = 0.01;
-    p.resting_normal = Some(Vec3::new(-0.6, 0., 0.8));
-    let mut landed = ParticleRenderFrame::prepare_owned(
-        &[&large], &ParticleUniforms { source_z_up: 1, ..Default::default() },
-        false, &mut |_, _| panic!("RNG"),
-    );
-    landed.apply_impact_surfaces(|_, _| ImpactSurface::Sand);
-    landed.soften_ground_contacts(|_, _| (7., [0., 0., 1.]));
-    // A resting clump stops at its contact. The airborne fraction
-    // continues to disperse without inheriting the ground decal plane.
-    assert!(landed.batches[1].soil_cloud());
-    let cloud = landed.batches[1].vertices[0];
-    assert!(cloud.position[2] > 7. && cloud.billboard > 0.5 && cloud.alpha > 0.);
-    let patch = landed.batches[0].vertices[0];
-    assert_eq!(patch.size, clump.size);
-    assert_eq!(patch.billboard, 0.);
-    assert_eq!(patch.uv_rect, clump.uv_rect);
-    assert_eq!(patch.rotation, clump.rotation);
-    assert_eq!(clump.position, [3., 5., 7.]);
-    assert_eq!(large.particles()[0].size, 0.01);
-}
-
-#[test]
 fn loose_sediment_follows_live_grains_and_respects_surface_and_preferences() {
     use crate::terrain::scorch_mesh::ImpactSurface::{Concrete, Sand, Snow, Soil, Stone, Turf};
     let draw = |age: u32, surface, water, classic, gentle, count| {
@@ -375,33 +297,5 @@ fn water_quenches_grains_and_drives_spray_from_the_waterline() {
     let prepared = frame.batches.clone();
     frame.apply_impact_contacts(|_| panic!("second surface pass"));
     assert_eq!(frame.batches, prepared);
-}
-
-#[test]
-fn beach_impacts_require_matching_retail_names_images_and_blends() {
-    use ParticleShaderType::{Additive, Alpha};
-    for (name, texture, expected) in [
-        ("MortarDust", "EXSmokePuff.tga", FieldShader::Plume { motion: 0.7, density: 0.94 }),
-        ("MortarDebris", "EXDrtExp01.tga", FieldShader::Grit { motion: 0.8, density: 0.9 }),
-        ("ArtilleryBarrageDebris", "EXDrtExp01.tga", FieldShader::Grit { motion: 0.8, density: 0.9 }),
-        ("StrategyCenterBarrageDebris", "EXDrtExp01.tga", FieldShader::Grit { motion: 0.8, density: 0.9 }),
-    ] {
-        let system = impact_sprite(name, texture, Alpha, false);
-        let mut frame = ParticleRenderFrame::prepare_owned(
-            &[&system], &ParticleUniforms::default(), false, &mut |_, _| panic!("unexpected RNG"),
-        );
-        assert_eq!(frame.batches[0].field, expected);
-        assert!(frame.batches[0].verify_artwork);
-        frame.apply_sprite_preferences(true, false);
-        assert_eq!(frame.batches[0].field, FieldShader::Classic);
-        assert_eq!(frame.batches[0].vertices[0].uv_rect, [0., 0., 1., 1.]);
-        for other in [
-            impact_sprite("Custom", texture, Alpha, false),
-            impact_sprite(name, "Custom.tga", Alpha, false),
-            impact_sprite(name, texture, Additive, false),
-        ] {
-            assert_eq!(sprite_shader(&other), FieldShader::Classic);
-        }
-    }
 }
 

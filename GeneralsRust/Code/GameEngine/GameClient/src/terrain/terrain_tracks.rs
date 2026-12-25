@@ -217,11 +217,6 @@ impl TerrainTracksRenderObjClass {
         self.owner_layer = layer;
     }
 
-    /// Set visibility used by flush.
-    pub fn set_really_visible(&mut self, visible: bool) {
-        self.really_visible = visible;
-    }
-
     /// C++ `addEdgeToTrack`.
     pub fn add_edge_to_track<M: TerrainTrackHeightProvider>(
         &mut self,
@@ -663,16 +658,6 @@ impl TerrainTracksRenderObjClassSystem {
         }
     }
 
-    /// C++ `Render` counter behavior.
-    pub fn submit_render(&mut self, handle: usize) {
-        let Some(track) = self.tracks.get(handle) else {
-            return;
-        };
-        if self.config.make_track_marks && track.active_edge_count >= 2 {
-            self.edges_to_flush += track.active_edge_count;
-        }
-    }
-
     /// C++ `update`.
     pub fn update(&mut self, sync_time: i32) {
         let max_edges = self.config.max_tank_track_edges;
@@ -951,75 +936,6 @@ mod tests {
     }
 
     #[test]
-    fn flush_builds_vertices_indices_and_resets_counter() {
-        crate::test_support::ensure_ambient_host();
-        let terrain = FlatTerrain;
-        let mut system = TerrainTracksRenderObjClassSystem::new(config());
-        let handle = system.bind_track(4.0, 10.0, "tracks.tga").unwrap();
-        system.add_edge_to_track(handle, &terrain, 0.0, 0.0, 0);
-        system.add_edge_to_track(handle, &terrain, 20.0, 0.0, 1);
-        system.add_edge_to_track(handle, &terrain, 40.0, 0.0, 2);
-        system.submit_render(handle);
-
-        let flush = system.flush(0x0012_3456);
-
-        assert_eq!(flush.vertices.len(), 4);
-        assert_eq!(flush.indices, vec![0, 1, 3, 0, 3, 2]);
-        assert_eq!(flush.ranges[0].texture_name, "tracks.tga");
-        assert_eq!(flush.vertices[0].diffuse & 0x00ff_ffff, 0x0012_3456);
-        assert!(system.flush(0x0012_3456).vertices.is_empty());
-    }
-
-    #[test]
-    fn native_track_draw_bands_use_used_order_and_wrap_edges_and_sync_time() {
-        let ground = FlatTerrain;
-        let mut tracks = TerrainTracksRenderObjClassSystem::new(config());
-        let a = tracks.bind_track(4.0, 10.0, "first.tga").unwrap();
-        let b = tracks.bind_track(4.0, 10.0, "second.tga").unwrap();
-        let stamp = i32::MAX - 20;
-        for handle in [a, b] {
-            for x in [0.0, 20.0, 40.0, 60.0, 80.0, 100.0] {
-                tracks.add_edge_to_track(handle, &ground, x, 0.0, stamp);
-            }
-        }
-        let first_bands = tracks
-            .native_draw_bands()
-            .map(|band| band.texture_key().to_owned())
-            .collect::<Vec<_>>();
-        assert_eq!(first_bands, ["second.tga", "first.tga"]);
-
-        let config = tracks.config();
-        let mut vertices = Vec::new();
-        tracks
-            .native_draw_bands()
-            .last()
-            .unwrap()
-            .append_draw_vertices(config, 0x0012_3456, &mut vertices);
-        assert_eq!(vertices.last().unwrap().diffuse, 0xff12_3456);
-        let edges = tracks.track(a).unwrap().active_edges(config.max_tank_track_edges);
-        assert_eq!(edges.len(), 4);
-        assert_eq!(vertices.len(), 8);
-        for (pair, edge) in vertices.chunks_exact(2).zip(edges) {
-            assert_eq!([pair[0].x, pair[1].x], edge.endpoint_pos.map(|pos| pos.x));
-            assert_eq!([pair[0].u1, pair[1].u1], edge.endpoint_uv.map(|uv| uv[0]));
-        }
-
-        tracks.track_mut(b).unwrap().set_really_visible(false);
-        tracks.update(stamp.wrapping_add(50));
-        let mut bands = tracks.native_draw_bands();
-        let band = bands.next().unwrap();
-        assert!(bands.next().is_none());
-        assert_eq!(band.texture_key(), "first.tga");
-        vertices.clear();
-        band.append_draw_vertices(config, 0x0012_3456, &mut vertices);
-        assert_eq!(vertices.last().unwrap().diffuse, 0x7f12_3456);
-
-        drop(bands);
-        tracks.config.make_track_marks = false;
-        assert!(tracks.native_draw_bands().next().is_none());
-    }
-
-    #[test]
     fn bridge_layer_adds_cpp_bridge_offset() {
         crate::test_support::ensure_ambient_host();
         let terrain = FlatTerrain;
@@ -1043,40 +959,6 @@ mod tests {
             edge.endpoint_pos[0].z,
             20.0 + BRIDGE_OFFSET_FACTOR + 0.2 * MAP_XY_FACTOR
         );
-    }
-
-    #[test]
-    fn rebinding_a_faded_track_does_not_inherit_its_retired_drawable_layer() {
-        let mut tracks = TerrainTracksRenderObjClassSystem::new(TerrainTracksConfig {
-            max_terrain_tracks: 1,
-            ..config()
-        });
-        let ground = FlatTerrain;
-        let bridge = tracks.bind_track(4.0, 10.0, "bridge.tga").unwrap();
-        let old = tracks.track_mut(bridge).unwrap();
-        old.set_owner_layer(TerrainTrackLayer::Other);
-        old.set_really_visible(false);
-        for (x, time) in [(0.0, 0), (20.0, 1), (40.0, 2)] {
-            tracks.add_edge_to_track(bridge, &ground, x, 0.0, time);
-        }
-        tracks.unbind_track(bridge);
-        assert_eq!(tracks.track(bridge).unwrap().active_edge_count(), 2);
-        assert!(tracks.bind_track(4.0, 10.0, "ground.tga").is_none());
-
-        tracks.update(200);
-        tracks.update(201);
-        let replacement = tracks.bind_track(4.0, 10.0, "ground.tga").unwrap();
-        assert_eq!(replacement, bridge);
-        for (x, time) in [(0.0, 201), (20.0, 202), (40.0, 203)] {
-            tracks.add_edge_to_track(replacement, &ground, x, 0.0, time);
-        }
-
-        let config = tracks.config();
-        let band = tracks.native_draw_bands().next().unwrap();
-        assert_eq!(band.texture_key(), "ground.tga");
-        let mut vertices = Vec::new();
-        band.append_draw_vertices(config, 0, &mut vertices);
-        assert_eq!(vertices[0].z, 10.0 + 0.2 * MAP_XY_FACTOR);
     }
 
     #[test]

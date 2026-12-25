@@ -124,11 +124,6 @@ impl HAnimClass {
         self.raw.get_num_pivots()
     }
 
-    /// Whether the pivot has a `Q` channel (the only orientation source).
-    pub fn has_rotation(&self, pivot_idx: usize) -> bool {
-        self.raw.has_rotation(pivot_idx)
-    }
-
     pub fn has_visibility(&self, pivot_idx: usize) -> bool {
         self.raw.has_visibility(pivot_idx)
     }
@@ -160,22 +155,6 @@ impl HAnimClass {
     pub fn set_animation_mode(&mut self, mode: AnimationMode) {
         self.mode = mode;
         self.is_complete = false;
-    }
-
-    /// Get current animation mode
-    pub fn get_animation_mode(&self) -> AnimationMode {
-        self.mode
-    }
-
-    /// Set animation playback speed multiplier
-    /// 1.0 = normal speed, 2.0 = double speed, 0.5 = half speed
-    pub fn set_animation_speed(&mut self, speed: f32) {
-        self.speed_multiplier = speed.max(0.0);
-    }
-
-    /// Get current animation speed multiplier
-    pub fn get_animation_speed(&self) -> f32 {
-        self.speed_multiplier
     }
 
     /// Set current frame manually (useful for Manual mode)
@@ -274,45 +253,6 @@ impl HAnimClass {
                 // Already handled above
             }
         }
-    }
-
-    /// Add an animation event at a specific frame
-    pub fn add_event(&mut self, event: AnimationEvent) {
-        self.events.push(event);
-        // Sort events by frame for efficient lookup
-        self.events.sort_by(|a, b| {
-            a.frame
-                .partial_cmp(&b.frame)
-                .unwrap_or(std::cmp::Ordering::Equal)
-        });
-    }
-
-    /// Get events that occurred between last frame and current frame
-    /// Handles wrapping for looping animations
-    pub fn get_events_since_last_frame(&self) -> Vec<&AnimationEvent> {
-        let mut triggered_events = Vec::new();
-
-        let start = self.last_frame.min(self.current_frame);
-        let end = self.last_frame.max(self.current_frame);
-
-        // Check if we wrapped around (for looping animations)
-        let wrapped = self.current_frame < self.last_frame;
-
-        for event in &self.events {
-            if wrapped {
-                // Handle wrap-around case
-                if event.frame >= self.last_frame || event.frame < self.current_frame {
-                    triggered_events.push(event);
-                }
-            } else {
-                // Normal case
-                if event.frame >= start && event.frame < end {
-                    triggered_events.push(event);
-                }
-            }
-        }
-
-        triggered_events
     }
 
     /// Apply animation to a hierarchy tree.
@@ -466,85 +406,6 @@ mod tests {
     }
 
     #[test]
-    fn test_animation_speed_control() {
-        let mut anim = create_test_animation(30, 30.0);
-        anim.set_animation_mode(AnimationMode::Loop);
-
-        // Normal speed
-        anim.set_animation_speed(1.0);
-        anim.update(1.0); // Should advance 30 frames (wrap to 0)
-        assert!(
-            (anim.get_current_frame() - 0.0).abs() < 0.01,
-            "Normal speed for 1 second should complete cycle"
-        );
-
-        // Double speed
-        anim.reset();
-        anim.set_animation_speed(2.0);
-        anim.update(0.5); // Should advance 30 frames at 2x speed
-        assert!(
-            (anim.get_current_frame() - 0.0).abs() < 0.01,
-            "Double speed should advance twice as fast"
-        );
-
-        // Half speed
-        anim.reset();
-        anim.set_animation_speed(0.5);
-        anim.update(1.0); // Should advance 15 frames at 0.5x speed
-        assert!(
-            (anim.get_current_frame() - 15.0).abs() < 0.01,
-            "Half speed should advance half as fast"
-        );
-    }
-
-    #[test]
-    fn test_animation_events() {
-        let mut anim = create_test_animation(30, 30.0);
-
-        // Add some events
-        anim.add_event(AnimationEvent::new(5.0, "footstep", "left"));
-        anim.add_event(AnimationEvent::new(15.0, "footstep", "right"));
-        anim.add_event(AnimationEvent::new(25.0, "jump", ""));
-
-        // Advance to frame 10
-        anim.set_frame(10.0);
-        let events = anim.get_events_since_last_frame();
-        assert_eq!(events.len(), 1, "Should trigger one event between 0 and 10");
-        assert_eq!(events[0].frame, 5.0);
-
-        // Advance to frame 20
-        anim.set_frame(20.0);
-        let events = anim.get_events_since_last_frame();
-        assert_eq!(
-            events.len(),
-            1,
-            "Should trigger one event between 10 and 20"
-        );
-        assert_eq!(events[0].frame, 15.0);
-    }
-
-    #[test]
-    fn test_animation_events_with_wrapping() {
-        let mut anim = create_test_animation(30, 30.0);
-        anim.set_animation_mode(AnimationMode::Loop);
-
-        // Add events
-        anim.add_event(AnimationEvent::new(5.0, "early", ""));
-        anim.add_event(AnimationEvent::new(25.0, "late", ""));
-
-        // Set frame near end
-        anim.set_frame(28.0);
-        anim.update(0.3); // Advance 9 frames, wrapping to ~7.0
-
-        let events = anim.get_events_since_last_frame();
-        // Should trigger the late event (25) and early event (5) due to wrap
-        assert!(
-            !events.is_empty(),
-            "Should trigger events across wrap boundary"
-        );
-    }
-
-    #[test]
     fn test_animation_reset() {
         let mut anim = create_test_animation(10, 30.0);
         anim.set_animation_mode(AnimationMode::Once);
@@ -583,33 +444,4 @@ mod tests {
         assert_eq!(anim.get_current_frame(), 0.0);
     }
 
-    #[test]
-    fn test_negative_speed_clamping() {
-        let mut anim = create_test_animation(10, 30.0);
-
-        // Negative speeds should be clamped to 0
-        anim.set_animation_speed(-1.0);
-        assert_eq!(
-            anim.get_animation_speed(),
-            0.0,
-            "Negative speed should be clamped to 0"
-        );
-    }
-
-    #[test]
-    fn test_animation_mode_switching() {
-        let mut anim = create_test_animation(10, 30.0);
-
-        // Start in loop mode
-        anim.set_animation_mode(AnimationMode::Loop);
-        assert_eq!(anim.get_animation_mode(), AnimationMode::Loop);
-
-        // Switch to once mode
-        anim.set_animation_mode(AnimationMode::Once);
-        assert_eq!(anim.get_animation_mode(), AnimationMode::Once);
-        assert!(
-            !anim.is_complete(),
-            "Changing mode should reset completion flag"
-        );
-    }
 }

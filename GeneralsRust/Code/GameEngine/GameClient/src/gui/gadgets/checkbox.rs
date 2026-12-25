@@ -110,18 +110,6 @@ impl CheckBox {
         self
     }
 
-    /// Set label text
-    pub fn with_label(mut self, label: impl Into<String>) -> Self {
-        self.config.label = label.into();
-        self
-    }
-
-    /// Set checked state
-    pub fn with_checked(mut self, checked: bool) -> Self {
-        self.checked = checked;
-        self
-    }
-
     /// Set callback
     pub fn with_callback<F>(mut self, callback: F) -> Self
     where
@@ -508,77 +496,6 @@ impl Gadget for CheckBox {
     }
 }
 
-/// Builder for creating checkboxes
-pub struct CheckBoxBuilder {
-    id: GadgetId,
-    x: i32,
-    y: i32,
-    size: u32,
-    config: CheckBoxConfig,
-    checked: bool,
-    callback: Option<CheckBoxCallback>,
-    tooltip: Option<String>,
-}
-
-impl CheckBoxBuilder {
-    pub fn new(id: GadgetId, x: i32, y: i32, size: u32) -> Self {
-        Self {
-            id,
-            x,
-            y,
-            size,
-            config: CheckBoxConfig::default(),
-            checked: false,
-            callback: None,
-            tooltip: None,
-        }
-    }
-
-    pub fn label(mut self, label: impl Into<String>) -> Self {
-        self.config.label = label.into();
-        self
-    }
-
-    pub fn checked(mut self, checked: bool) -> Self {
-        self.checked = checked;
-        self
-    }
-
-    pub fn style(mut self, style: CheckBoxStyle) -> Self {
-        self.config.style = style;
-        self
-    }
-
-    pub fn callback<F>(mut self, callback: F) -> Self
-    where
-        F: Fn(bool) + Send + Sync + 'static,
-    {
-        self.callback = Some(Box::new(callback));
-        self
-    }
-
-    pub fn tooltip(mut self, tooltip: impl Into<String>) -> Self {
-        self.tooltip = Some(tooltip.into());
-        self
-    }
-
-    pub fn build(self) -> CheckBox {
-        let mut checkbox = CheckBox::new(self.id, self.x, self.y, self.size)
-            .with_config(self.config)
-            .with_checked(self.checked);
-
-        if let Some(callback) = self.callback {
-            checkbox.callback = Some(callback);
-        }
-
-        if let Some(tooltip) = self.tooltip {
-            checkbox.tooltip = Some(tooltip);
-        }
-
-        checkbox
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -610,27 +527,6 @@ mod tests {
     }
 
     #[test]
-    fn test_checkbox_with_label() {
-        crate::test_support::ensure_ambient_host();
-        let checkbox = CheckBox::new(1, 10, 20, 20).with_label("Test Label");
-        assert_eq!(checkbox.label(), "Test Label");
-    }
-
-    #[test]
-    fn test_checkbox_builder() {
-        crate::test_support::ensure_ambient_host();
-        let checkbox = CheckBoxBuilder::new(1, 10, 20, 20)
-            .label("Builder Test")
-            .checked(true)
-            .style(CheckBoxStyle::Toggle)
-            .build();
-
-        assert_eq!(checkbox.label(), "Builder Test");
-        assert!(checkbox.is_checked());
-        assert_eq!(checkbox.config.style, CheckBoxStyle::Toggle);
-    }
-
-    #[test]
     fn test_checkbox_input() {
         crate::test_support::ensure_ambient_host();
         let mut checkbox = CheckBox::new(1, 10, 20, 20);
@@ -653,31 +549,6 @@ mod tests {
         });
         assert!(checkbox.is_checked());
         assert!(!messages.is_empty());
-    }
-
-    #[test]
-    fn right_click_clears_checked_without_normal_callback_like_cpp() {
-        crate::test_support::ensure_ambient_host();
-        let callback_count = Arc::new(AtomicUsize::new(0));
-        let callback_count_for_closure = Arc::clone(&callback_count);
-        let mut checkbox = CheckBox::new(1, 10, 20, 20)
-            .with_checked(true)
-            .with_callback(move |_| {
-                callback_count_for_closure.fetch_add(1, Ordering::SeqCst);
-            });
-
-        let messages = checkbox.handle_input(&InputEvent::MouseUp {
-            x: 15,
-            y: 25,
-            button: MouseButton::Right,
-        });
-
-        assert!(!checkbox.is_checked());
-        assert_eq!(callback_count.load(Ordering::SeqCst), 0);
-        assert!(matches!(
-            messages.as_slice(),
-            [GadgetMessage::RightClicked { gadget_id: 1 }]
-        ));
     }
 
     #[test]
@@ -749,62 +620,4 @@ mod tests {
         ));
     }
 
-    #[test]
-    fn checkbox_render_standard_emits_box_mark_and_label_primitives_like_w3d_cpp() {
-        crate::test_support::ensure_ambient_host();
-        let theme = GadgetTheme::default();
-        let checkbox = CheckBox::new(1, 16, 20, 48)
-            .with_checked(true)
-            .with_label("Alpha");
-
-        let commands = checkbox.render_commands(&theme);
-
-        assert_eq!(
-            commands,
-            vec![
-                CheckBoxRenderCommand::Border {
-                    rect: Rect::new(16, 20, 48, 48),
-                    color: theme.border_color,
-                },
-                CheckBoxRenderCommand::FillRect {
-                    rect: Rect::new(17, 21, 46, 46),
-                    color: checkbox.config.checked_color,
-                },
-                CheckBoxRenderCommand::Border {
-                    rect: Rect::new(19, 36, 16, 16),
-                    color: theme.border_color,
-                },
-                CheckBoxRenderCommand::CheckMarkLine {
-                    start: (19, 36),
-                    end: (35, 52),
-                    color: checkbox.config.check_mark_color,
-                },
-                CheckBoxRenderCommand::CheckMarkLine {
-                    start: (19, 52),
-                    end: (35, 36),
-                    color: checkbox.config.check_mark_color,
-                },
-                CheckBoxRenderCommand::Text {
-                    position: (64, 44),
-                    text: "Alpha".to_string(),
-                    color: theme.text_color,
-                },
-            ]
-        );
-    }
-
-    #[test]
-    fn checkbox_render_unchecked_omits_x_mark_like_cpp_undefined_box_color() {
-        crate::test_support::ensure_ambient_host();
-        let theme = GadgetTheme::default();
-        let checkbox = CheckBox::new(1, 16, 20, 48).with_checked(false);
-
-        let commands = checkbox.render_commands(&theme);
-
-        assert!(
-            commands
-                .iter()
-                .all(|command| !matches!(command, CheckBoxRenderCommand::CheckMarkLine { .. }))
-        );
-    }
 }

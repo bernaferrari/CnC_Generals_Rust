@@ -18,7 +18,6 @@ pub mod dynamic_mesh;
 pub mod hlod;
 pub mod hlod_bounding_box;
 pub mod math_utils;
-pub mod mesh_builder;
 pub mod mesh_damage;
 pub mod mesh_geometry;
 pub mod mesh_loader;
@@ -36,7 +35,6 @@ pub use decal_mesh::*;
 pub use dynamic_mesh::*;
 pub use hlod::*;
 pub use math_utils::*;
-pub use mesh_builder::*;
 pub use mesh_damage::*;
 pub use mesh_geometry::*;
 pub use mesh_loader::*;
@@ -121,9 +119,7 @@ impl AABox {
 
     #[must_use]
     pub fn merge_aabbs(&self, other: &AABox) -> AABox {
-        let min = self.min().min(other.min());
-        let max = self.max().max(other.max());
-        AABox::from_min_max(min, max)
+        AABox::from_min_max(self.min().min(other.min()), self.max().max(other.max()))
     }
 
     pub fn get_min(&self) -> Vector3 {
@@ -240,25 +236,6 @@ impl Plane {
         self.normal.dot(point) + self.distance
     }
 
-    #[must_use]
-    pub fn classify_point(&self, point: Vector3) -> PlaneClassification {
-        let dist = self.distance_to_point(point);
-        if dist > EPSILON {
-            PlaneClassification::Front
-        } else if dist < -EPSILON {
-            PlaneClassification::Back
-        } else {
-            PlaneClassification::OnPlane
-        }
-    }
-}
-
-/// Classification result relative to a plane.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum PlaneClassification {
-    Front,
-    Back,
-    OnPlane,
 }
 
 /// Bounding sphere primitive.

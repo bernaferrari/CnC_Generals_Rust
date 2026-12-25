@@ -69,111 +69,10 @@ impl ObjectDefinition {
         }
     }
 
-    pub fn is_reskin(&self) -> bool {
-        self.reskin_from.is_some()
-    }
-
-    pub fn get_reskin_source(&self) -> Option<&AsciiString> {
-        self.reskin_from.as_ref()
-    }
-
     pub fn add_property(&mut self, key: String, value: String) {
         self.properties.insert(key, value);
     }
 
-    pub fn get_property(&self, key: &str) -> Option<&String> {
-        self.properties.get(key)
-    }
-
-    pub fn weapon_set_definitions(&self) -> Result<Vec<WeaponSetDefinition>, String> {
-        let mut sets: BTreeMap<usize, WeaponSetDefinition> = BTreeMap::new();
-
-        for (key, value) in &self.properties {
-            if let Some((index, field)) = parse_weapon_set_key(key) {
-                let entry = sets.entry(index).or_insert_with(WeaponSetDefinition::new);
-                let trimmed_value = value.trim();
-
-                match field {
-                    "Conditions" => {
-                        for token in split_weapon_condition_tokens(trimmed_value) {
-                            entry.add_condition(token);
-                        }
-                    }
-                    "PrimaryWeapon" => {
-                        entry.set_weapon_name_str(0, Some(trimmed_value));
-                    }
-                    "SecondaryWeapon" => {
-                        entry.set_weapon_name_str(1, Some(trimmed_value));
-                    }
-                    "TertiaryWeapon" => {
-                        entry.set_weapon_name_str(2, Some(trimmed_value));
-                    }
-                    "AutoChoosePrimary" | "AutoChooseSourcesPrimary" => {
-                        entry.set_auto_choose_mask(0, Some(parse_u32_field(trimmed_value)?));
-                    }
-                    "AutoChooseSecondary" | "AutoChooseSourcesSecondary" => {
-                        entry.set_auto_choose_mask(1, Some(parse_u32_field(trimmed_value)?));
-                    }
-                    "AutoChooseTertiary" | "AutoChooseSourcesTertiary" => {
-                        entry.set_auto_choose_mask(2, Some(parse_u32_field(trimmed_value)?));
-                    }
-                    "PreferredAgainstPrimary" => {
-                        entry.set_preferred_against_mask(
-                            0,
-                            Some(
-                                crate::common::system::kind_of::KindOfMask::from_bits_retain(
-                                    parse_u32_field(trimmed_value)? as u128,
-                                ),
-                            ),
-                        );
-                    }
-                    "PreferredAgainstSecondary" => {
-                        entry.set_preferred_against_mask(
-                            1,
-                            Some(
-                                crate::common::system::kind_of::KindOfMask::from_bits_retain(
-                                    parse_u32_field(trimmed_value)? as u128,
-                                ),
-                            ),
-                        );
-                    }
-                    "PreferredAgainstTertiary" => {
-                        entry.set_preferred_against_mask(
-                            2,
-                            Some(
-                                crate::common::system::kind_of::KindOfMask::from_bits_retain(
-                                    parse_u32_field(trimmed_value)? as u128,
-                                ),
-                            ),
-                        );
-                    }
-                    "ShareWeaponReloadTime" | "ShareReloadTime" => {
-                        entry.set_share_reload_time(Some(parse_bool_field(trimmed_value)?));
-                    }
-                    "WeaponLockSharedAcrossSets" | "ShareWeaponLock" => {
-                        entry.set_share_weapon_lock(Some(parse_bool_field(trimmed_value)?));
-                    }
-                    _ => {
-                        return Err(format!("Unrecognised weapon set field '{}'", field));
-                    }
-                }
-            }
-        }
-
-        Ok(sets.into_iter().map(|(_, set)| set).collect())
-    }
-}
-
-fn parse_weapon_set_key(key: &str) -> Option<(usize, &str)> {
-    let remainder = key.strip_prefix("WeaponSet")?;
-    let mut parts = remainder.splitn(2, '.');
-    let index_str = parts.next()?;
-    let field = parts.next()?;
-    if index_str.is_empty() || field.is_empty() {
-        return None;
-    }
-    let index = index_str.parse().ok()?;
-    Some((index, field))
 }
 
 /// Object-definition helper bridge for parsing and lookup.
@@ -240,17 +139,6 @@ impl ThingFactory {
         Ok(())
     }
 
-    /// Find an existing object template by name
-    pub fn find_object_template(name: &AsciiString) -> Option<ObjectDefinition> {
-        let services = crate::common::common_services::common_services();
-        services
-            .ini
-            .world_defs
-            .read()
-            .object_definitions
-            .get(&name.as_str().to_ascii_lowercase())
-            .cloned()
-    }
 }
 
 /// INI parsing functions for objects
@@ -306,63 +194,6 @@ impl IniObject {
         Ok(object_def)
     }
 
-    /// Validate object name format
-    pub fn validate_object_name(name: &AsciiString) -> bool {
-        !name.is_empty() && name.len() < 256 // Reasonable length limit
-    }
-
-    /// Check if an object can be reskinned from another
-    pub fn can_reskin_from(target: &AsciiString, source: &AsciiString) -> bool {
-        if !Self::validate_object_name(target) || !Self::validate_object_name(source) {
-            return false;
-        }
-
-        if ThingFactory::find_object_template(source).is_some() {
-            return true;
-        }
-
-        with_runtime_factory(|factory| Ok(factory.find_effective_template(source.as_str()).is_some()))
-            .unwrap_or(false)
-    }
-}
-
-/// Token parser for extracting object names from INI tokens
-pub struct ObjectTokenParser;
-
-impl ObjectTokenParser {
-    /// Extract the next object name token
-    pub fn get_next_object_name(token: &str) -> ObjectParseResult<AsciiString> {
-        let trimmed = token.trim();
-        if trimmed.is_empty() {
-            return Err(ObjectParseError::InvalidObjectName);
-        }
-
-        Ok(AsciiString::from(trimmed))
-    }
-
-    /// Extract reskin source name
-    pub fn get_reskin_source(token: &str) -> ObjectParseResult<AsciiString> {
-        let trimmed = token.trim();
-        if trimmed.is_empty() {
-            return Err(ObjectParseError::MissingReskinSource);
-        }
-
-        Ok(AsciiString::from(trimmed))
-    }
-
-    /// Parse a property line (key = value)
-    pub fn parse_property_line(line: &str) -> ObjectParseResult<(String, String)> {
-        if let Some(eq_pos) = line.find('=') {
-            let key = line[..eq_pos].trim().to_string();
-            let value = line[eq_pos + 1..].trim().to_string();
-            Ok((key, value))
-        } else {
-            Err(ObjectParseError::ParsingError(format!(
-                "Invalid property line format: {}",
-                line
-            )))
-        }
-    }
 }
 
 #[cfg(test)]
@@ -448,31 +279,6 @@ mod tests {
             "ValidName"
         )));
         assert!(!IniObject::validate_object_name(&AsciiString::from("")));
-    }
-
-    #[test]
-    fn test_token_parser() {
-        assert!(ObjectTokenParser::get_next_object_name("TestObject").is_ok());
-        assert!(ObjectTokenParser::get_next_object_name("  SpacedName  ").is_ok());
-        assert!(ObjectTokenParser::get_next_object_name("").is_err());
-        assert!(ObjectTokenParser::get_next_object_name("   ").is_err());
-    }
-
-    #[test]
-    fn test_property_line_parsing() {
-        let result = ObjectTokenParser::parse_property_line("Health = 100");
-        assert!(result.is_ok());
-        let (key, value) = result.unwrap();
-        assert_eq!(key, "Health");
-        assert_eq!(value, "100");
-
-        let result = ObjectTokenParser::parse_property_line("Armor=TANK_ARMOR");
-        assert!(result.is_ok());
-        let (key, value) = result.unwrap();
-        assert_eq!(key, "Armor");
-        assert_eq!(value, "TANK_ARMOR");
-
-        assert!(ObjectTokenParser::parse_property_line("InvalidLine").is_err());
     }
 
     #[test]

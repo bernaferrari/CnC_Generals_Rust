@@ -212,14 +212,6 @@ pub fn init_window_transition_store() {
     let _ = ini_window_transition_cell();
 }
 
-pub fn get_window_transition_store() -> ProjectedReadGuard<
-    crate::common::ini_stores::UiIniDefs,
-    WindowTransitionStore,
-> {
-    let cell = ini_window_transition_cell();
-    cell.read_arc()
-}
-
 pub fn get_window_transition_store_mut() -> ProjectedWriteGuard<
     crate::common::ini_stores::UiIniDefs,
     WindowTransitionStore,
@@ -453,38 +445,6 @@ mod tests {
         assert_eq!(parse_bool("true"), Err(INIError::InvalidData));
         assert_eq!(parse_bool("1"), Err(INIError::InvalidData));
         assert_eq!(parse_bool("invalid"), Err(INIError::InvalidData));
-    }
-
-    #[test]
-    fn test_window_transition_block_parses_cpp_fields() {
-        get_window_transition_store_mut().clear();
-
-        let mut ini = INI::new();
-        ini.with_inline_source(
-            "\
-WindowTransition TestTransition
-    FireOnce = Yes
-    Window
-        WinName = MainMenu.wnd:ButtonSinglePlayer
-        Style = FLASH
-        FrameDelay = 7
-    End
-End
-",
-            |ini| ini.parse_current_file(),
-        )
-        .expect("valid C++ WindowTransition block");
-
-        let store = get_window_transition_store();
-        let group = store
-            .find_group("TestTransition")
-            .expect("transition group registered");
-
-        assert!(group.fire_once);
-        assert_eq!(group.windows.len(), 1);
-        assert_eq!(group.windows[0].win_name, "MainMenu.wnd:ButtonSinglePlayer");
-        assert_eq!(group.windows[0].style, TransitionStyle::Flash);
-        assert_eq!(group.windows[0].frame_delay, 7);
     }
 
     #[test]

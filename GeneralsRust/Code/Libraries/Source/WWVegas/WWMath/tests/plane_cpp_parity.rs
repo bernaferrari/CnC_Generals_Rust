@@ -1,4 +1,4 @@
-use math_utilities::{CollisionMath, EPSILON, OverlapType, Plane, Sphere, Vector3};
+use math_utilities::{CollisionMath, EPSILON, Plane, Sphere, Vector3};
 
 #[test]
 fn three_points_only_fall_back_for_an_exactly_zero_cross_product() {
@@ -34,27 +34,6 @@ fn segment_intersection_uses_exact_parallel_and_inclusive_bounds() {
     let (intersects, t) = plane.compute_intersection(Vector3::splat(f32::NAN), p1);
     assert!(intersects);
     assert!(t.is_nan());
-}
-
-#[test]
-fn geometry_and_collision_share_the_original_plane_distance() {
-    let mut plane = Plane::new(Vector3::X, 0.0);
-    let point = Vector3::new(3.0, 0.0, 0.0);
-    assert!(plane.is_point_in_front(point));
-    assert_eq!(
-        CollisionMath::overlap_test_plane_point(&plane, &point),
-        OverlapType::Positive,
-    );
-
-    // Writing PlaneClass::D changes both the point and collision predicates.
-    plane.distance = 5.0;
-    assert!(!plane.is_point_in_front(point));
-    assert_eq!(
-        CollisionMath::overlap_test_plane_point(&plane, &point),
-        OverlapType::Negative,
-    );
-    assert!(plane.is_sphere_in_front(&Sphere::new(Vector3::new(6.0, 0.0, 0.0), 1.0)));
-    assert!(!plane.is_sphere_in_front_or_intersecting(&Sphere::new(Vector3::new(4.0, 0.0, 0.0), 1.0)));
 }
 
 #[test]

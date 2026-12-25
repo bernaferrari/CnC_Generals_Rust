@@ -20,8 +20,6 @@ pub enum WeaponSlotType {
 }
 
 impl WeaponSlotType {
-    /// C++ WeaponSet visits slots in descending ordinal order.
-    pub const DESCENDING: [Self; 3] = [Self::Tertiary, Self::Secondary, Self::Primary];
 
     pub const fn from_u32(value: u32) -> Option<Self> {
         match value {

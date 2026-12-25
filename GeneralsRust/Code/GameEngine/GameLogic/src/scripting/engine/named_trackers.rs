@@ -28,11 +28,6 @@ impl ScriptEngine {
         self.runtime.frame_mut().variables.set_flag(name, value)
     }
 
-    /// C++ `ScriptEngine::xfer` counter/flag tables.
-    pub fn snapshot_named_trackers(&self) -> NamedTrackersSnapshot {
-        self.runtime.frame().variables.snapshot()
-    }
-
     pub fn restore_named_trackers(
         &self,
         counters: &[(String, i32, bool)],

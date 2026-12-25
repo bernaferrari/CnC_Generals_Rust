@@ -60,37 +60,6 @@ impl BezierSegment {
         )
     }
 
-    /// Get tangent vector at parameter t
-    /// Matches C++ derivative calculation
-    ///
-    /// B'(t) = 3(1-t)²(P₁-P₀) + 6(1-t)t(P₂-P₁) + 3t²(P₃-P₂)
-    pub fn get_tangent(&self, t: Real) -> Coord3D {
-        let t = t.clamp(0.0, 1.0);
-        let one_minus_t = 1.0 - t;
-
-        let c0 = 3.0 * one_minus_t * one_minus_t;
-        let c1 = 6.0 * one_minus_t * t;
-        let c2 = 3.0 * t * t;
-
-        let d0x = self.control_points[1].x - self.control_points[0].x;
-        let d0y = self.control_points[1].y - self.control_points[0].y;
-        let d0z = self.control_points[1].z - self.control_points[0].z;
-
-        let d1x = self.control_points[2].x - self.control_points[1].x;
-        let d1y = self.control_points[2].y - self.control_points[1].y;
-        let d1z = self.control_points[2].z - self.control_points[1].z;
-
-        let d2x = self.control_points[3].x - self.control_points[2].x;
-        let d2y = self.control_points[3].y - self.control_points[2].y;
-        let d2z = self.control_points[3].z - self.control_points[2].z;
-
-        Coord3D::new(
-            c0 * d0x + c1 * d1x + c2 * d2x,
-            c0 * d0y + c1 * d1y + c2 * d2y,
-            c0 * d0z + c1 * d1z + c2 * d2z,
-        )
-    }
-
     fn to_common_segment(&self) -> game_engine::common::bezier::BezierSegment {
         use game_engine::common::system::geometry::Coord3D as CommonCoord;
         game_engine::common::bezier::BezierSegment::from_coord_array(&[
@@ -213,30 +182,6 @@ impl BezierSegment {
         Self::new(control_points)
     }
 
-    /// Split curve at parameter t into two curves
-    /// Uses De Casteljau subdivision algorithm
-    pub fn subdivide(&self, t: Real) -> (BezierSegment, BezierSegment) {
-        let t = t.clamp(0.0, 1.0);
-
-        // First level interpolation
-        let p01 = lerp_coord(&self.control_points[0], &self.control_points[1], t);
-        let p12 = lerp_coord(&self.control_points[1], &self.control_points[2], t);
-        let p23 = lerp_coord(&self.control_points[2], &self.control_points[3], t);
-
-        // Second level interpolation
-        let p012 = lerp_coord(&p01, &p12, t);
-        let p123 = lerp_coord(&p12, &p23, t);
-
-        // Third level interpolation - the split point
-        let p0123 = lerp_coord(&p012, &p123, t);
-
-        let first = BezierSegment::new([self.control_points[0], p01, p012, p0123]);
-
-        let second = BezierSegment::new([p0123, p123, p23, self.control_points[3]]);
-
-        (first, second)
-    }
-
     /// Get bounding box of the curve
     pub fn get_bounds(&self) -> (Coord3D, Coord3D) {
         let mut min = self.control_points[0];
@@ -254,16 +199,6 @@ impl BezierSegment {
 
         (min, max)
     }
-}
-
-/// Linear interpolation between two coordinates
-#[inline]
-fn lerp_coord(a: &Coord3D, b: &Coord3D, t: Real) -> Coord3D {
-    Coord3D::new(
-        a.x + (b.x - a.x) * t,
-        a.y + (b.y - a.y) * t,
-        a.z + (b.z - a.z) * t,
-    )
 }
 
 #[cfg(test)]
@@ -322,21 +257,6 @@ mod tests {
         // Midpoint should be near center
         assert!(mid.x > 10.0 && mid.x < 20.0);
         assert!(mid.z >= 0.0);
-    }
-
-    #[test]
-    fn test_bezier_tangent() {
-        let p0 = Coord3D::new(0.0, 0.0, 0.0);
-        let p1 = Coord3D::new(10.0, 0.0, 0.0);
-        let p2 = Coord3D::new(20.0, 0.0, 0.0);
-        let p3 = Coord3D::new(30.0, 0.0, 0.0);
-
-        let bezier = BezierSegment::new([p0, p1, p2, p3]);
-        let tangent = bezier.get_tangent(0.5);
-
-        // For a straight line, tangent should point along X axis
-        assert!(tangent.x > 0.0);
-        assert!(tangent.y.abs() < 0.001);
     }
 
     #[test]
@@ -412,26 +332,6 @@ mod tests {
 
         assert!(bezier.get_approximate_length() > 0.0);
         assert!(bezier.get_approximate_length() >= 30.0); // At least straight-line distance
-    }
-
-    #[test]
-    fn test_subdivision() {
-        let p0 = Coord3D::new(0.0, 0.0, 0.0);
-        let p1 = Coord3D::new(10.0, 0.0, 10.0);
-        let p2 = Coord3D::new(20.0, 0.0, 10.0);
-        let p3 = Coord3D::new(30.0, 0.0, 0.0);
-
-        let bezier = BezierSegment::new([p0, p1, p2, p3]);
-        let (first, second) = bezier.subdivide(0.5);
-
-        // First curve should start at original start
-        assert!((first.control_points[0].x - p0.x).abs() < 0.001);
-
-        // Second curve should end at original end
-        assert!((second.control_points[3].x - p3.x).abs() < 0.001);
-
-        // Curves should connect
-        assert!((first.control_points[3].x - second.control_points[0].x).abs() < 0.001);
     }
 
     #[test]

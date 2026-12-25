@@ -555,32 +555,6 @@ impl ControlBarScheme {
         CONTROL_BAR_SCHEME_FIELDS
     }
 
-    /// Check if this scheme supports the given screen resolution
-    pub fn supports_resolution(&self, width: u32, height: u32) -> bool {
-        self.screen_width == width && self.screen_height == height
-    }
-
-    /// Get the aspect ratio of this scheme
-    pub fn get_aspect_ratio(&self) -> f32 {
-        self.screen_width as f32 / self.screen_height as f32
-    }
-
-    /// Check if coordinates are within the control bar area
-    pub fn is_in_control_bar(&self, x: i32, y: i32) -> bool {
-        x >= self.control_bar_x
-            && x < (self.control_bar_x + self.control_bar_width as i32)
-            && y >= self.control_bar_y
-            && y < (self.control_bar_y + self.control_bar_height as i32)
-    }
-
-    /// Check if coordinates are within the minimap area
-    pub fn is_in_minimap(&self, x: i32, y: i32) -> bool {
-        x >= self.minimap_x
-            && x < (self.minimap_x + self.minimap_width as i32)
-            && y >= self.minimap_y
-            && y < (self.minimap_y + self.minimap_height as i32)
-    }
-
     /// Get text color as RGBA tuple
     pub fn get_text_color(&self) -> (f32, f32, f32, f32) {
         (

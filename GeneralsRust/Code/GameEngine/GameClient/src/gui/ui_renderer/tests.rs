@@ -8,18 +8,6 @@ use cosmic_text::{
 };
 
 #[test]
-fn empty_overlay_diagnostics_do_not_share_a_process_budget() {
-    crate::test_support::ensure_ambient_host();
-    let mut first = UiDiagnosticsState::default();
-    let mut second = UiDiagnosticsState::default();
-    for _ in 0..5 {
-        assert!(first.should_log_empty_overlay());
-    }
-    assert!(!first.should_log_empty_overlay());
-    assert!(second.should_log_empty_overlay());
-}
-
-#[test]
 fn glyph_pixels_fill_the_uploaded_text_canvas() {
     crate::test_support::ensure_ambient_host();
     let mut pixel = [0, 0, 0, 0];
@@ -224,29 +212,6 @@ fn queued_command() -> UIDrawCommand {
         scissor_rect: None,
         z_order: 0.0,
     }
-}
-
-#[test]
-fn ui_draw_and_vertex_budgets_reject_a_flood_at_the_boundary() {
-    crate::test_support::ensure_ambient_host();
-    let mut buffers = UIFrameBuffers::default();
-    let mut command = queued_command();
-    command.vertices.clear();
-    command.indices.clear();
-    buffers
-        .draw_commands
-        .resize(UIRenderer::MAX_DRAW_COMMANDS_PER_FRAME - 1, command.clone());
-    assert!(buffers.try_push_draw_command(command.clone()));
-    assert!(!buffers.try_push_draw_command(command));
-    assert_eq!(
-        buffers.draw_commands.len(),
-        UIRenderer::MAX_DRAW_COMMANDS_PER_FRAME
-    );
-
-    let max = UIRenderer::MAX_UI_VERTICES;
-    assert!(UIRenderer::vertex_budget_allows(max - 1, 1));
-    assert!(!UIRenderer::vertex_budget_allows(max, 1));
-    assert!(!UIRenderer::vertex_budget_allows(usize::MAX, 1));
 }
 
 #[test]

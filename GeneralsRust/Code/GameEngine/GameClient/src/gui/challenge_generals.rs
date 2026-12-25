@@ -153,10 +153,6 @@ impl GeneralPersona {
         &self.bio_branch
     }
 
-    pub fn set_bio_branch(&mut self, branch: String) {
-        self.bio_branch = branch;
-    }
-
     pub fn bio_portrait_small(&self) -> Option<&str> {
         self.bio_portrait_small.as_deref()
     }
@@ -177,16 +173,8 @@ impl GeneralPersona {
         &self.portrait_movie_left_name
     }
 
-    pub fn set_portrait_movie_left_name(&mut self, name: String) {
-        self.portrait_movie_left_name = name;
-    }
-
     pub fn portrait_movie_right_name(&self) -> &str {
         &self.portrait_movie_right_name
-    }
-
-    pub fn set_portrait_movie_right_name(&mut self, name: String) {
-        self.portrait_movie_right_name = name;
     }
 
     pub fn campaign(&self) -> &str {
@@ -229,24 +217,12 @@ impl GeneralPersona {
         &self.taunt_sound_1
     }
 
-    pub fn set_taunt_sound_1(&mut self, sound: String) {
-        self.taunt_sound_1 = sound;
-    }
-
     pub fn taunt_sound_2(&self) -> &str {
         &self.taunt_sound_2
     }
 
-    pub fn set_taunt_sound_2(&mut self, sound: String) {
-        self.taunt_sound_2 = sound;
-    }
-
     pub fn taunt_sound_3(&self) -> &str {
         &self.taunt_sound_3
-    }
-
-    pub fn set_taunt_sound_3(&mut self, sound: String) {
-        self.taunt_sound_3 = sound;
     }
 
     pub fn win_sound(&self) -> &str {
@@ -261,17 +237,10 @@ impl GeneralPersona {
         &self.preview_sound
     }
 
-    pub fn set_preview_sound(&mut self, sound: String) {
-        self.preview_sound = sound;
-    }
-
     pub fn name_sound(&self) -> &str {
         &self.name_sound
     }
 
-    pub fn set_name_sound(&mut self, sound: String) {
-        self.name_sound = sound;
-    }
 }
 
 impl Default for GeneralPersona {
@@ -449,15 +418,6 @@ impl Default for ChallengeGenerals {
     }
 }
 
-pub fn challenge_generals_difficulty(
-    campaign: &crate::gui::campaign_manager::CampaignManager,
-) -> u8 {
-    match campaign.get_game_difficulty() {
-        crate::gui::campaign_manager::GameDifficulty::Easy => 0,
-        crate::gui::campaign_manager::GameDifficulty::Normal => 1,
-        crate::gui::campaign_manager::GameDifficulty::Hard => 2,
-    }
-}
 pub fn simulate_challenge_generals_init(generals: &mut ChallengeGenerals) -> bool {
     generals.init();
     !generals.persona_data_failed
@@ -581,17 +541,6 @@ mod tests {
 
         let found = generals.general_by_template_name("template1");
         assert!(found.is_some());
-    }
-
-    #[test]
-    fn test_difficulty_setting() {
-        crate::test_support::ensure_ambient_host();
-        let mut campaign = crate::gui::campaign_manager::CampaignManager::new();
-        assert_eq!(challenge_generals_difficulty(&campaign), 1);
-        assert!(simulate_challenge_generals_set_difficulty(&mut campaign, 2));
-        assert_eq!(challenge_generals_difficulty(&campaign), 2);
-        assert!(simulate_challenge_generals_set_difficulty(&mut campaign, 0));
-        assert_eq!(challenge_generals_difficulty(&campaign), 0);
     }
 
     #[test]

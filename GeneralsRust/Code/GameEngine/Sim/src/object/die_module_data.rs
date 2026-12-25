@@ -17,13 +17,6 @@ pub type VeterancyLevelFlags = u32;
 
 /// All veterancy levels enabled.
 pub const VETERANCY_LEVEL_FLAGS_ALL: VeterancyLevelFlags = 0xffff_ffff;
-pub const VETERANCY_LEVEL_FLAGS_NONE: VeterancyLevelFlags = 0x0000_0000;
-
-/// Check if a veterancy level flag is set.
-pub fn get_veterancy_level_flag(flags: VeterancyLevelFlags, level: VeterancyLevel) -> bool {
-    let bit = 1u32 << (level as u32);
-    (flags & bit) != 0
-}
 
 bitflags! {
     /// Object status mask for die module filtering.

@@ -57,17 +57,6 @@ pub fn texture_reduction(r3d: &crate::process_state::Renderer3dState) -> u32 {
     settings(r3d).reduction
 }
 
-/// Toggle the "large texture extra reduction" flag from the legacy renderer.
-pub fn enable_large_texture_extra_reduction(
-    r3d: &crate::process_state::Renderer3dState,
-    enabled: bool,
-) {
-    let mut cell = lock_or_recover(&r3d.texture_quality);
-    let mut cfg = *cell;
-    cfg.large_texture_extra_reduction = enabled;
-    *cell = cfg;
-}
-
 /// Compute how many mip levels should be skipped for the given texture.
 pub fn compute_effective_reduction(
     r3d: &crate::process_state::Renderer3dState,
@@ -117,16 +106,6 @@ mod tests {
         set_texture_reduction(&r3d, 3, 64);
         assert_eq!(compute_effective_reduction(&r3d, 128, 128, 5), 2);
         assert_eq!(compute_effective_reduction(&r3d, 32, 64, 5), 0);
-    }
-
-    #[test]
-    fn honours_large_texture_extra_reduction() {
-        let r3d = crate::process_state::Renderer3dState::new();
-        set(&r3d, TextureQualitySettings::default());
-        set_texture_reduction(&r3d, 1, 1);
-        enable_large_texture_extra_reduction(&r3d, true);
-        assert_eq!(compute_effective_reduction(&r3d, 512, 512, 6), 2);
-        enable_large_texture_extra_reduction(&r3d, false);
     }
 
     #[test]

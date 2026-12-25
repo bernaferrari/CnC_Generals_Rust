@@ -122,51 +122,6 @@ fn particle_eviction_leaves_last_rendered_field_observation_unchanged() {
 }
 
 #[test]
-fn particle_eviction_native_restore_admits_in_stream_order_and_failure_is_atomic() {
-    crate::test_support::ensure_ambient_host();
-    let mut source = interleaved();
-    let archive = source.capture_archive();
-    let mut restored = owner();
-    restored.field_particle_count = 37;
-    restored.set_on_screen_particle_count(23);
-    restored.restore_archive(&archive).unwrap();
-    assert_eq!(restored.field_particle_count(), 37);
-    assert_eq!(restored.on_screen_particle_count(), 23);
-    let ordinal = restored.next_particle_ordinal;
-    let before = generals_save::codec::encode(&restored.capture_archive()).unwrap();
-    let mut invalid = archive.clone();
-    invalid.systems.last_mut().unwrap().template_name = "MissingTemplate".into();
-    assert!(restored.restore_archive(&invalid).is_err());
-    assert_eq!(restored.next_particle_ordinal, ordinal);
-    assert_eq!(restored.field_particle_count(), 37);
-    assert_eq!(restored.on_screen_particle_count(), 23);
-    assert_eq!(
-        generals_save::codec::encode(&restored.capture_archive()).unwrap(),
-        before
-    );
-    // C++ re-creates particles grouped by saved system then local FIFO, not by
-    // the former global interleave (which the native archive does not contain).
-    assert_eq!(
-        restored.remove_oldest_particles(2, ParticlePriorityType::AlwaysRender),
-        2
-    );
-    assert_eq!(
-        restored.find_particle_system(77).unwrap().particle_count(),
-        0
-    );
-    assert_eq!(
-        restored.find_particle_system(3).unwrap().particle_count(),
-        1
-    );
-    assert_eq!(
-        source.remove_oldest_particles(2, ParticlePriorityType::AlwaysRender),
-        2
-    );
-    assert_eq!(source.find_particle_system(77).unwrap().particle_count(), 1);
-    assert_eq!(source.find_particle_system(3).unwrap().particle_count(), 0);
-}
-
-#[test]
 fn particle_eviction_priority_precedes_age_and_equal_cap_is_excluded() {
     crate::test_support::ensure_ambient_host();
     let mut manager = ParticleSystemManager::new();

@@ -118,45 +118,6 @@ impl PlayerRanking {
 
 }
 
-/// Player skill tiers based on ELO ranges
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
-pub enum PlayerTier {
-    Bronze,
-    Silver,
-    Gold,
-    Platinum,
-    Diamond,
-    Master,
-    Grandmaster,
-}
-
-impl PlayerTier {
-    pub fn from_elo(elo: i32) -> Self {
-        match elo {
-            0..=999 => Self::Bronze,
-            1000..=1199 => Self::Silver,
-            1200..=1499 => Self::Gold,
-            1500..=1799 => Self::Platinum,
-            1800..=2099 => Self::Diamond,
-            2100..=2399 => Self::Master,
-            _ => Self::Grandmaster,
-        }
-    }
-
-    pub fn name(&self) -> &'static str {
-        match self {
-            Self::Bronze => "Bronze",
-            Self::Silver => "Silver",
-            Self::Gold => "Gold",
-            Self::Platinum => "Platinum",
-            Self::Diamond => "Diamond",
-            Self::Master => "Master",
-            Self::Grandmaster => "Grandmaster",
-        }
-    }
-
-}
-
 /// ELO calculator for ranking updates
 /// Uses standard ELO formula with K-factor adjustment
 pub struct ELOCalculator {
@@ -212,20 +173,6 @@ impl RankingSystem {
             rankings: HashMap::new(),
             elo_calculator: ELOCalculator::new(),
         }
-    }
-
-    /// Get or create a player ranking for a game mode
-    pub fn get_or_create_ranking(
-        &mut self,
-        mode: GameMode,
-        player_id: String,
-        player_name: String,
-    ) -> &mut PlayerRanking {
-        self.rankings
-            .entry(mode)
-            .or_insert_with(HashMap::new)
-            .entry(player_id.clone())
-            .or_insert_with(|| PlayerRanking::new(player_id, player_name))
     }
 
     /// Update rankings after a game
@@ -298,26 +245,6 @@ impl RankingSystem {
         }
     }
 
-    /// Get leaderboard for a game mode (sorted by ELO)
-    pub fn get_leaderboard(&self, mode: GameMode) -> Vec<PlayerRanking> {
-        if let Some(mode_rankings) = self.rankings.get(&mode) {
-            let mut rankings: Vec<PlayerRanking> = mode_rankings.values().cloned().collect();
-            rankings.sort_by(|a, b| b.elo_rating.cmp(&a.elo_rating));
-            rankings
-        } else {
-            Vec::new()
-        }
-    }
-
-    /// Get player's rank in leaderboard
-    pub fn get_player_rank(&self, mode: GameMode, player_id: &str) -> Option<i32> {
-        let leaderboard = self.get_leaderboard(mode);
-        leaderboard
-            .iter()
-            .position(|r| r.player_id == player_id)
-            .map(|pos| (pos + 1) as i32)
-    }
-
     /// Get player statistics
     pub fn get_player_stats(&self, mode: GameMode, player_id: &str) -> Option<&PlayerRanking> {
         self.rankings.get(&mode).and_then(|m| m.get(player_id))
@@ -368,17 +295,6 @@ mod tests {
         // Draw against equal opponent
         let new_rating = calculator.calculate_new_rating(1200, 1200, 0.5);
         assert_eq!(new_rating, 1200); // No change on expected result
-    }
-
-    #[test]
-    fn test_player_tier() {
-        assert_eq!(PlayerTier::from_elo(500), PlayerTier::Bronze);
-        assert_eq!(PlayerTier::from_elo(1100), PlayerTier::Silver);
-        assert_eq!(PlayerTier::from_elo(1300), PlayerTier::Gold);
-        assert_eq!(PlayerTier::from_elo(1600), PlayerTier::Platinum);
-        assert_eq!(PlayerTier::from_elo(1900), PlayerTier::Diamond);
-        assert_eq!(PlayerTier::from_elo(2200), PlayerTier::Master);
-        assert_eq!(PlayerTier::from_elo(2500), PlayerTier::Grandmaster);
     }
 
     #[test]

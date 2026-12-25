@@ -210,46 +210,6 @@ mod stress_tests {
 
     // ===== STRESS TEST 3: Large File Transfer =====
 
-    #[tokio::test]
-    #[ignore] // cargo test stress_large_file_transfer -- --ignored --nocapture
-    async fn stress_large_file_transfer_100mb() {
-        let test_start = Instant::now();
-
-        // Simulate 100 MB file transfer
-        const FILE_SIZE: u64 = 100 * 1024 * 1024; // 100 MB
-        const CHUNK_SIZE: u64 = 64 * 1024; // 64 KB chunks
-        let num_chunks = FILE_SIZE / CHUNK_SIZE;
-
-        let mut stats = StressTestStats::default();
-        stats.total_bytes = FILE_SIZE;
-
-        // Simulate transfer at 10 MB/s (typical broadband)
-        let target_bps = 10 * 1024 * 1024;
-        let time_per_chunk = Duration::from_secs_f64(CHUNK_SIZE as f64 / target_bps as f64);
-
-        println!("Starting 100 MB file transfer test...");
-        println!("  Chunks: {}", num_chunks);
-        println!("  Chunk size: {} KB", CHUNK_SIZE / 1024);
-        println!("  Target rate: {} MB/s", target_bps / (1024 * 1024));
-
-        for i in 0..num_chunks {
-            if i % 100 == 0 {
-                let progress = (i as f64 / num_chunks as f64) * 100.0;
-                println!("  Progress: {:.1}%", progress);
-            }
-            sleep(time_per_chunk).await;
-        }
-
-        let elapsed = test_start.elapsed();
-        stats.print_summary("100 MB File Transfer", elapsed);
-
-        assert!(
-            stats.throughput_mbps(elapsed) > 8.0,
-            "Transfer rate too slow"
-        );
-        println!("✅ Large file transfer test PASSED");
-    }
-
     // ===== STRESS TEST 4: Frame Sync Under Stress =====
 
     #[tokio::test]

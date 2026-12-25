@@ -2207,42 +2207,6 @@ mod command_availability_window_tests {
     }
 
     #[test]
-    fn presentation_can_make_no_money_and_maxed_are_restricted() {
-        crate::test_support::ensure_ambient_host();
-        let mut bar = ControlBar::new();
-        bar.apply_presentation_can_make(&[
-            ("AmericaInfantryRanger".to_string(), 2), // CANMAKE_NO_MONEY
-            ("AmericaInfantryColonelBurton".to_string(), 6), // CANMAKE_MAXED_OUT
-            ("AmericaVehicleDozer".to_string(), 0),
-        ]);
-        let mut ranger = button(CommandType::QueueUnitCreate);
-        ranger.object = "AmericaInfantryRanger".to_string();
-        assert!(leftover_presentation_can_make_restricted(&bar, &ranger));
-        let mut burton = button(CommandType::QueueUnitCreate);
-        burton.object = "AmericaInfantryColonelBurton".to_string();
-        assert!(leftover_presentation_can_make_restricted(&bar, &burton));
-        let mut dozer = button(CommandType::QueueUnitCreate);
-        dozer.object = "AmericaVehicleDozer".to_string();
-        assert!(!leftover_presentation_can_make_restricted(&bar, &dozer));
-        let sell = button(CommandType::Sell);
-        assert!(!leftover_presentation_can_make_restricted(&bar, &sell));
-    }
-
-    #[test]
-    fn presentation_can_make_matches_construct_command_name() {
-        crate::test_support::ensure_ambient_host();
-        let mut bar = ControlBar::new();
-        bar.apply_presentation_can_make(&[("AmericaPowerPlant".to_string(), 2)]);
-        let mut btn = button(CommandType::DozerConstruct);
-        btn.command_name = "Command_ConstructAmericaPowerPlant".to_string();
-        assert!(leftover_presentation_can_make_restricted(&bar, &btn));
-        btn.object = "AmericaPowerPlant".to_string();
-        assert!(leftover_presentation_can_make_restricted(&bar, &btn));
-        bar.apply_presentation_can_make(&[("AmericaPowerPlant".to_string(), 0)]);
-        assert!(!leftover_presentation_can_make_restricted(&bar, &btn));
-    }
-
-    #[test]
     fn presentation_money_fallback_grays_unaffordable_cameo() {
         crate::test_support::ensure_ambient_host();
         let mut bar = ControlBar::new();

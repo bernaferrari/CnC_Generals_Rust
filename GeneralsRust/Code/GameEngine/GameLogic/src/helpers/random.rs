@@ -30,14 +30,6 @@ pub fn get_game_logic_random_value_real(lo: Real, hi: Real) -> Real {
     game_engine::common::random_value::get_game_logic_random_value_real(lo, hi)
 }
 
-/// Gets the CRC of the game logic random seed state (matching C++ GetGameLogicRandomSeedCRC)
-/// CRITICAL for network synchronization - ensures all players have same random state.
-///
-/// Residual: hashes the Common stream 6-word seed via Generals rotate-add CRC.
-pub fn get_game_logic_random_seed_crc() -> UnsignedInt {
-    game_engine::common::random_value::get_game_logic_random_seed_crc()
-}
-
 /// Game logic random value macro (matching C++ GameLogicRandomValue macro)
 #[macro_export]
 macro_rules! GameLogicRandomValue {

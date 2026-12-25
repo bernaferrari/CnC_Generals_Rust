@@ -64,9 +64,7 @@ impl PathfindingSystem {
     pub fn new_map(&mut self) {}
     pub fn new_map_from_classified_cells(&mut self) {}
     pub fn clear_zone_passable_flags(&mut self) {}
-    pub fn set_all_zone_passable(&mut self) {}
     pub fn mark_zones_dirty(&mut self) {}
-    pub fn set_zone_bridge(&mut self, _cell: GridCoord, _bridge: bool) {}
     pub fn zone_interacts_with_bridge(&self, _cell: GridCoord) -> bool {
         false
     }
@@ -284,10 +282,6 @@ impl PathfindingSystem {
     ) {
     }
 
-    pub fn is_cell_obstacle_transparent(&self, _cell: GridCoord) -> bool {
-        false
-    }
-
     pub fn get_cell_obstacle_id(&self, _cell: GridCoord) -> Option<ObjectID> {
         None
     }
@@ -319,18 +313,6 @@ impl PathfindingSystem {
         _surfaces: LocomotorSurfaceTypeMask,
         _layer: PathfindLayerEnum,
         _ignore_obstacle_id: Option<ObjectID>,
-    ) -> bool {
-        false
-    }
-
-    pub fn is_line_passable_ex(
-        &self,
-        _from: &Coord3D,
-        _to: &Coord3D,
-        _surfaces: LocomotorSurfaceTypeMask,
-        _is_crusher: bool,
-        _ignore_obstacle_id: Option<ObjectID>,
-        _allow_pinched: bool,
     ) -> bool {
         false
     }
@@ -375,14 +357,6 @@ impl PathfindingSystem {
     }
 
     pub fn classify_object_footprint(&mut self, _obj: &Object) -> Result<(), String> {
-        Ok(())
-    }
-
-    pub fn classify_object_footprint_ex(
-        &mut self,
-        _obj: &Object,
-        _insert: bool,
-    ) -> Result<(), String> {
         Ok(())
     }
 

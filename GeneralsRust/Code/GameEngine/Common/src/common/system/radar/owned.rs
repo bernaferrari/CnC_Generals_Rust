@@ -46,12 +46,6 @@ impl RadarSystem {
         refresh
     }
 
-    /// Repaint already admitted samples without selecting a map provider.
-    pub fn refresh_owned_terrain(&mut self) {
-        self.queue_terrain_refresh_frame = None;
-        self.build_terrain_texture_with_source(None, self.water_radar_color);
-    }
-
     pub fn refresh_owned_terrain_with_source(
         &mut self,
         source: &dyn RadarTerrainPaintSource,

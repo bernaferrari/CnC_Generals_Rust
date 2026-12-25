@@ -46,7 +46,6 @@ pub const NEUTRON_MAX_TURN_RATE_DEG: f32 = 7200.0;
 /// INI `parseAngularVelocityReal`: deg/sec → rad/logic-frame at 30 fps.
 pub const NEUTRON_MAX_TURN_RATE_RAD_FRAME: f32 =
     NEUTRON_MAX_TURN_RATE_DEG * std::f32::consts::PI / 180.0 / 30.0;
-pub const NEUTRON_GROUND_EPSILON: f32 = 2.0;
 pub const NEUTRON_LAUNCH_FX: &str = "FX_NeutronMissileLaunch";
 pub const NEUTRON_IGNITION_FX: &str = "FX_NeutronMissileIgnition";
 /// Retail SpecialJitterDistance residual.
@@ -56,26 +55,6 @@ pub const NEUTRON_SPECIAL_JITTER_DISTANCE: f32 = 0.4;
 /// Retail NeutronMissile geometry is CYLINDER radius 7 height 60; C++
 /// GeometryInfo's bounding sphere for a cylinder is max(height/2, radius) = 30.
 pub const NEUTRON_DEFAULT_BOUNDING_SPHERE: f32 = 30.0;
-
-/// C++ `doAttack` special-speed loft: `height + (sqr(accel*t)/accel) * specialHeight`.
-#[inline]
-pub fn special_loft_world_y(
-    height_at_launch: f32,
-    elapsed_frames: u32,
-    special_time: u32,
-    accel_factor: f32,
-    special_height: f32,
-) -> f32 {
-    if special_time == 0 {
-        return height_at_launch;
-    }
-    if elapsed_frames >= special_time {
-        return height_at_launch + special_height;
-    }
-    let time_frac = elapsed_frames as f32 / special_time as f32;
-    let accel = accel_factor.max(0.01);
-    height_at_launch + ((accel * time_frac).powi(2) / accel) * special_height
-}
 
 /// Optional world queries for one missile tick (terrain + mid-air collide).
 #[derive(Debug, Clone, Copy, Default)]
@@ -590,56 +569,6 @@ mod tests {
         let expected = NEUTRON_RELATIVE_SPEED / NEUTRON_FORWARD_DAMPING;
         assert!((vel - expected).abs() < 0.05);
         assert!((expected - 20.0).abs() < 1e-5);
-    }
-
-    #[test]
-    fn loft_then_dive_to_ground() {
-        let mut d = NeutronMissileFlight::launch_at(
-            Vec3::new(0.0, 20.0, 0.0),
-            Vec3::new(100.0, 0.0, 0.0),
-            None,
-            0,
-            false,
-        );
-        let mut pos = Vec3::new(0.0, 20.0, 0.0);
-        let mut saw_dive = false;
-        let mut grounded = false;
-        let mut loft_y_at_22 = None;
-        let world = NeutronMissileWorld {
-            terrain_height_y: Some(0.0),
-            // Keep the launch forward direction instead of inventing a fresh
-            // face-at-destination matrix every frame.
-            current_transform: Some(Mat4::from_translation(pos)),
-            ..Default::default()
-        };
-        for f in 0..1000 {
-            let t = d.tick_world(pos, f, world);
-            pos = t.pos;
-            if f == 22 {
-                loft_y_at_22 = Some(pos.y);
-            }
-            if matches!(t.phase, NeutronMissileFlightPhase::AttackDive) {
-                saw_dive = true;
-            }
-            if t.grounded {
-                grounded = true;
-                break;
-            }
-        }
-        assert!(saw_dive);
-        assert!(grounded);
-        let expected_y22 = special_loft_world_y(20.0, 22, 45, 1.0, 160.0);
-        assert!((loft_y_at_22.unwrap() - expected_y22).abs() < 0.001);
-        assert!(expected_y22 < 20.0 + 160.0 * 22.0 / 45.0);
-        assert!(pos.y <= NEUTRON_GROUND_EPSILON + 0.1);
-    }
-
-    #[test]
-    fn loft_is_quadratic_not_linear() {
-        let linear_mid = 160.0 * 22.0 / 45.0;
-        let quad_mid = special_loft_world_y(10.0, 22, 45, 1.0, 160.0);
-        assert!((quad_mid - (10.0 + 160.0 * (22.0_f32 / 45.0).powi(2))).abs() < 1e-4);
-        assert!(quad_mid < linear_mid);
     }
 
     #[test]

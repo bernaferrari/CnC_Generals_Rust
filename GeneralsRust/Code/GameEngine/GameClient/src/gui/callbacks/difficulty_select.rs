@@ -334,11 +334,6 @@ pub fn residual_difficulty_select_last_action(
         _ => ResidualDifficultySelectAction::None,
     }
 }
-pub fn residual_difficulty_select_level(
-    effects: &crate::gui::game_window::WindowEventEffects<'_>,
-) -> u8 {
-    effects.difficulty_select().residual_level
-}
 
 fn difficulty_to_level(diff: GameDifficulty) -> u8 {
     match diff {
@@ -571,25 +566,6 @@ mod os_wnd_tests {
                 .expect(name);
             button.borrow_mut().set_name(name);
             let _ = button.borrow_mut().hide(false, manager);
-        });
-    }
-
-    #[test]
-    fn os_wnd_difficulty_select_hits_radio_and_ok_then_latches() {
-        crate::test_support::ensure_ambient_host();
-        with_test_effects(|effects| {
-            install_named_button("DifficultySelect.wnd:RadioButtonHard", 10, 10, effects);
-            install_named_button("DifficultySelect.wnd:ButtonOk", 10, 40, effects);
-            assert!(
-                drive_os_wnd_difficulty_select_like_cpp(2, effects),
-                "OS WND clicks on Hard + Ok must latch difficulty residual"
-            );
-            assert_eq!(residual_difficulty_select_level(effects), 2);
-            assert_eq!(
-                residual_difficulty_select_last_action(effects),
-                ResidualDifficultySelectAction::Ok
-            );
-            assert!(!drive_os_wnd_difficulty_select_cancel_like_cpp(effects));
         });
     }
 

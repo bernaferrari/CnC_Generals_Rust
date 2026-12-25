@@ -7,128 +7,6 @@
 use crate::*;
 use std::fmt;
 
-/// GPU adapter abstraction
-#[derive(Debug)]
-pub struct GpuAdapter {
-    /// WGPU adapter handle
-    adapter: wgpu::Adapter,
-    /// Adapter information
-    info: AdapterInfo,
-    /// Adapter capabilities
-    capabilities: AdapterCapabilities,
-    /// Adapter features
-    features: wgpu::Features,
-    /// Adapter limits
-    limits: wgpu::Limits,
-}
-
-impl GpuAdapter {
-    /// Create a new GPU adapter wrapper
-    pub fn new(adapter: wgpu::Adapter) -> Self {
-        let info = AdapterInfo::from_adapter(&adapter);
-        let capabilities = AdapterCapabilities::from_adapter(&adapter);
-        let features = adapter.features();
-        let limits = adapter.limits();
-
-        Self {
-            adapter,
-            info,
-            capabilities,
-            features,
-            limits,
-        }
-    }
-
-    /// Get the underlying WGPU adapter
-    pub fn wgpu_adapter(&self) -> &wgpu::Adapter {
-        &self.adapter
-    }
-
-    /// Get adapter information
-    pub fn info(&self) -> &AdapterInfo {
-        &self.info
-    }
-
-    /// Get adapter capabilities
-    pub fn capabilities(&self) -> &AdapterCapabilities {
-        &self.capabilities
-    }
-
-    /// Get adapter features
-    pub fn features(&self) -> wgpu::Features {
-        self.features
-    }
-
-    /// Get adapter limits
-    pub fn limits(&self) -> wgpu::Limits {
-        self.limits.clone()
-    }
-
-    /// Get adapter name
-    pub fn name(&self) -> &str {
-        &self.info.name
-    }
-
-    /// Get adapter vendor
-    pub fn vendor(&self) -> Vendor {
-        self.info.vendor
-    }
-
-    /// Check if adapter supports a specific feature
-    pub fn supports_feature(&self, feature: wgpu::Features) -> bool {
-        self.features.contains(feature)
-    }
-
-    /// Create a device from this adapter
-    pub async fn create_device(
-        &self,
-        features: wgpu::Features,
-        limits: wgpu::Limits,
-        authority: &crate::DeviceAuthority,
-    ) -> Result<crate::device::GpuDevice, GpuError> {
-        let required_features = features & self.features;
-        let required_limits = wgpu::Limits {
-            max_texture_dimension_2d: limits
-                .max_texture_dimension_2d
-                .min(self.limits.max_texture_dimension_2d),
-            max_bind_groups: limits.max_bind_groups.min(self.limits.max_bind_groups),
-            max_bindings_per_bind_group: limits
-                .max_bindings_per_bind_group
-                .min(self.limits.max_bindings_per_bind_group),
-            max_uniform_buffer_binding_size: limits
-                .max_uniform_buffer_binding_size
-                .min(self.limits.max_uniform_buffer_binding_size),
-            max_storage_buffer_binding_size: limits
-                .max_storage_buffer_binding_size
-                .min(self.limits.max_storage_buffer_binding_size),
-            ..limits
-        };
-
-        let (device, queue) = authority.request_device(
-            &self.adapter,
-            &wgpu::DeviceDescriptor {
-                label: Some(&format!("WW3D Device ({})", self.info.name)),
-                required_features,
-                required_limits,
-                ..Default::default()
-            },
-        )
-        .await?;
-
-        let downlevel = self.adapter.get_downlevel_capabilities();
-
-        Ok(crate::device::GpuDevice::new_with_downlevel(
-            device, queue, downlevel,
-        ))
-    }
-}
-
-impl fmt::Display for GpuAdapter {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "{} ({})", self.info.name, self.info.device_type)
-    }
-}
-
 /// Adapter information
 #[derive(Debug, Clone)]
 pub struct AdapterInfo {
@@ -139,23 +17,6 @@ pub struct AdapterInfo {
     pub driver: String,
     pub driver_info: String,
     pub backend: Backend,
-}
-
-impl AdapterInfo {
-    /// Create adapter info from WGPU adapter
-    pub fn from_adapter(adapter: &wgpu::Adapter) -> Self {
-        let info = adapter.get_info();
-
-        Self {
-            name: info.name.clone(),
-            vendor: Vendor::from_id(info.vendor),
-            device: info.device,
-            device_type: DeviceType::from_wgpu(info.device_type),
-            driver: info.driver.clone(),
-            driver_info: info.driver_info.clone(),
-            backend: Backend::from_wgpu(info.backend),
-        }
-    }
 }
 
 /// GPU device types
@@ -171,19 +32,6 @@ pub enum DeviceType {
     VirtualGpu,
     /// CPU device
     Cpu,
-}
-
-impl DeviceType {
-    /// Convert from WGPU device type
-    pub fn from_wgpu(device_type: wgpu::DeviceType) -> Self {
-        match device_type {
-            wgpu::DeviceType::Other => Self::Other,
-            wgpu::DeviceType::IntegratedGpu => Self::IntegratedGpu,
-            wgpu::DeviceType::DiscreteGpu => Self::DiscreteGpu,
-            wgpu::DeviceType::VirtualGpu => Self::VirtualGpu,
-            wgpu::DeviceType::Cpu => Self::Cpu,
-        }
-    }
 }
 
 impl fmt::Display for DeviceType {
@@ -280,22 +128,6 @@ pub enum Backend {
     BrowserWebGpu,
 }
 
-impl Backend {
-    /// Convert from WGPU backend
-    pub fn from_wgpu(backend: wgpu::Backend) -> Self {
-        match backend {
-            wgpu::Backend::Noop => Self::Noop,
-            wgpu::Backend::Vulkan => Self::Vulkan,
-            wgpu::Backend::Dx12 => Self::Dx12,
-            // wgpu::Backend::Dx11 => Self::Dx11, // Dx11 not available in current wgpu
-            wgpu::Backend::Metal => Self::Metal,
-            wgpu::Backend::Gl => Self::Gl,
-            // wgpu::Backend::WebGpu => Self::WebGpu, // WebGpu not available in current wgpu
-            wgpu::Backend::BrowserWebGpu => Self::BrowserWebGpu,
-        }
-    }
-}
-
 impl fmt::Display for Backend {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
@@ -311,52 +143,6 @@ impl fmt::Display for Backend {
     }
 }
 
-/// Adapter capabilities
-#[derive(Debug, Clone)]
-pub struct AdapterCapabilities {
-    pub supports_compute: bool,
-    pub supports_graphics: bool,
-    pub supports_transfer: bool,
-    pub max_texture_size: u32,
-    pub max_buffer_size: u64,
-    pub shader_model: ShaderModel,
-    pub supported_texture_formats: Vec<wgpu::TextureFormat>,
-    pub backend: Backend,
-}
-
-impl AdapterCapabilities {
-    /// Create capabilities from WGPU adapter
-    pub fn from_adapter(adapter: &wgpu::Adapter) -> Self {
-        let features = adapter.features();
-        let limits = adapter.limits();
-        let info = adapter.get_info();
-
-        Self {
-            supports_compute: features.contains(wgpu::Features::IMMEDIATES),
-            supports_graphics: true, // All WGPU adapters support graphics
-            supports_transfer: true, // All WGPU adapters support transfer
-            max_texture_size: limits.max_texture_dimension_2d,
-            max_buffer_size: limits.max_buffer_size,
-            shader_model: ShaderModel::Sm50, // WGPU supports SM 5.0+ equivalent
-            supported_texture_formats: Vec::new(), // Would need to query supported formats
-            backend: Backend::from_wgpu(info.backend),
-        }
-    }
-}
-
-/// Shader model support
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
-pub enum ShaderModel {
-    /// Shader Model 3.0
-    Sm30,
-    /// Shader Model 4.0
-    Sm40,
-    /// Shader Model 5.0
-    Sm50,
-    /// Shader Model 6.0
-    Sm60,
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -368,29 +154,6 @@ mod tests {
         assert_eq!(Vendor::from_id(0x8086), Vendor::Intel);
         assert_eq!(Vendor::from_id(0x106B), Vendor::Apple);
         assert_eq!(Vendor::from_id(0x1234), Vendor::Unknown);
-    }
-
-    #[test]
-    fn test_device_type_from_wgpu() {
-        assert_eq!(
-            DeviceType::from_wgpu(wgpu::DeviceType::DiscreteGpu),
-            DeviceType::DiscreteGpu
-        );
-        assert_eq!(
-            DeviceType::from_wgpu(wgpu::DeviceType::IntegratedGpu),
-            DeviceType::IntegratedGpu
-        );
-        assert_eq!(
-            DeviceType::from_wgpu(wgpu::DeviceType::Cpu),
-            DeviceType::Cpu
-        );
-    }
-
-    #[test]
-    fn test_backend_from_wgpu() {
-        assert_eq!(Backend::from_wgpu(wgpu::Backend::Vulkan), Backend::Vulkan);
-        assert_eq!(Backend::from_wgpu(wgpu::Backend::Dx12), Backend::Dx12);
-        assert_eq!(Backend::from_wgpu(wgpu::Backend::Metal), Backend::Metal);
     }
 
     #[test]
@@ -415,10 +178,4 @@ mod tests {
         assert_eq!(format!("{}", Backend::Metal), "Metal");
     }
 
-    #[test]
-    fn test_shader_model_ordering() {
-        assert!(ShaderModel::Sm30 < ShaderModel::Sm40);
-        assert!(ShaderModel::Sm50 < ShaderModel::Sm60);
-        assert!(ShaderModel::Sm40 < ShaderModel::Sm50);
-    }
 }

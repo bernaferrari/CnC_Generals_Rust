@@ -382,15 +382,6 @@ impl CommandButton {
         ];
         PARSE_TABLE
     }
-    /// Check if button requires a specific science
-    pub fn requires_science(&self, science: &str) -> bool {
-        self.science_required.iter().any(|s| s == science)
-    }
-
-    /// Check if button is disabled by a specific science
-    pub fn disabled_by_science(&self, science: &str) -> bool {
-        self.science_disabled.iter().any(|s| s == science)
-    }
 
 }
 
@@ -469,13 +460,6 @@ impl ControlBar {
     /// Get all command button names
     pub fn get_button_names(&self) -> Vec<&String> {
         self.button_order.iter().collect()
-    }
-
-    /// Iterate over all stored command buttons.
-    pub fn iter_buttons(&self) -> impl Iterator<Item = (&String, &CommandButton)> {
-        self.button_order
-            .iter()
-            .filter_map(|name| self.command_buttons.get(name).map(|button| (name, button)))
     }
 
     /// Iterate over resolved command buttons, returning overrides when present.

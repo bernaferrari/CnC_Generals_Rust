@@ -431,30 +431,6 @@ impl W3DModel {
         })
     }
 
-    /// Select appropriate LOD level based on camera distance
-    /// C++ Reference: lodmdl.cpp::Get_LOD_Level()
-    pub fn select_lod_level(&self, distance: f32) -> Option<usize> {
-        let lod_model = self.lod_model.as_ref()?;
-
-        for (index, lod) in lod_model.lods.iter().enumerate() {
-            if distance >= lod.min_distance && distance < lod.max_distance {
-                return Some(index);
-            }
-        }
-
-        // Return last LOD if distance exceeds all ranges
-        if !lod_model.lods.is_empty() {
-            Some(lod_model.lods.len() - 1)
-        } else {
-            None
-        }
-    }
-
-    /// Get animation by name
-    pub fn get_animation(&self, name: &str) -> Option<&HAnimClass> {
-        self.animations.get(name)
-    }
-
     /// Check if model has skeletal animation support
     pub fn is_animated(&self) -> bool {
         self.hierarchy.is_some() && !self.animations.is_empty()
@@ -503,32 +479,4 @@ mod tests {
         assert_eq!(bbox.max.x, 1.0);
     }
 
-    #[test]
-    fn test_lod_selection() {
-        let mut model = W3DModel::new("TestLOD");
-        model.lod_model = Some(LODModelData {
-            name: "TestLOD".to_string(),
-            lods: vec![
-                LODLevel {
-                    render_obj_name: "LOD0".to_string(),
-                    min_distance: 0.0,
-                    max_distance: 100.0,
-                },
-                LODLevel {
-                    render_obj_name: "LOD1".to_string(),
-                    min_distance: 100.0,
-                    max_distance: 500.0,
-                },
-                LODLevel {
-                    render_obj_name: "LOD2".to_string(),
-                    min_distance: 500.0,
-                    max_distance: 10000.0,
-                },
-            ],
-        });
-
-        assert_eq!(model.select_lod_level(50.0), Some(0));
-        assert_eq!(model.select_lod_level(250.0), Some(1));
-        assert_eq!(model.select_lod_level(5000.0), Some(2));
-    }
 }

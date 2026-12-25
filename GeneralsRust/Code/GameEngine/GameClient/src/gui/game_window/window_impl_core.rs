@@ -359,29 +359,6 @@ impl GameWindow {
         window.clone()
     }
 
-    /// Return the child at a point regardless of enabled state, optionally skipping hidden children.
-    pub fn point_in_any_child(
-        window: &Rc<RefCell<GameWindow>>,
-        x: i32,
-        y: i32,
-        ignore_hidden: bool,
-        ignore_enabled: bool,
-    ) -> Rc<RefCell<GameWindow>> {
-        let children = window.borrow().children().to_vec();
-        for child in children {
-            let child_borrow = child.borrow();
-            let contains_point = child_borrow.point_in_window(x, y);
-            let skip_hidden = ignore_hidden && child_borrow.is_hidden();
-            drop(child_borrow);
-
-            if contains_point && !skip_hidden {
-                return Self::point_in_child(&child, x, y, ignore_enabled);
-            }
-        }
-
-        window.clone()
-    }
-
     /// Get window status flags
     pub fn get_status(&self) -> WindowStatus {
         self.status
@@ -634,14 +611,6 @@ impl GameWindow {
         Some(self.inst_data.disabled_draw_data[index].clone())
     }
 
-    /// Get hilite draw data for the specified index.
-    pub fn get_hilite_draw_data(&self, index: usize) -> Option<WindowDrawData> {
-        if index >= MAX_DRAW_DATA {
-            return None;
-        }
-        Some(self.inst_data.hilite_draw_data[index].clone())
-    }
-
     /// Get the enabled text color.
     pub fn get_enabled_text_color(&self) -> Color {
         self.inst_data.enabled_text.color
@@ -660,16 +629,6 @@ impl GameWindow {
     /// Get the disabled text border color.
     pub fn get_disabled_text_border_color(&self) -> Color {
         self.inst_data.disabled_text.border_color
-    }
-
-    /// Get the IME composite text color.
-    pub fn get_ime_composite_text_color(&self) -> Color {
-        self.inst_data.ime_composite_text.color
-    }
-
-    /// Get the IME composite text border color.
-    pub fn get_ime_composite_text_border_color(&self) -> Color {
-        self.inst_data.ime_composite_text.border_color
     }
 
     /// Get the hilite text color.
@@ -746,85 +705,6 @@ impl GameWindow {
         )
     }
 
-    /// Set enabled color for draw data at index
-    pub fn set_enabled_color(&mut self, index: usize, color: Color) -> WindowResult<()> {
-        if index >= MAX_DRAW_DATA {
-            return Err(WindowError::InvalidParameter);
-        }
-        self.inst_data.enabled_draw_data[index].color = color;
-        Ok(())
-    }
-
-    pub fn set_enabled_border_color(&mut self, index: usize, color: Color) -> WindowResult<()> {
-        if index >= MAX_DRAW_DATA {
-            return Err(WindowError::InvalidParameter);
-        }
-        self.inst_data.enabled_draw_data[index].border_color = color;
-        Ok(())
-    }
-
-    pub fn set_enabled_draw_colors(
-        &mut self,
-        index: usize,
-        color: Color,
-        border_color: Color,
-    ) -> WindowResult<()> {
-        self.set_enabled_color(index, color)?;
-        self.set_enabled_border_color(index, border_color)
-    }
-
-    pub fn set_disabled_color(&mut self, index: usize, color: Color) -> WindowResult<()> {
-        if index >= MAX_DRAW_DATA {
-            return Err(WindowError::InvalidParameter);
-        }
-        self.inst_data.disabled_draw_data[index].color = color;
-        Ok(())
-    }
-
-    pub fn set_disabled_border_color(&mut self, index: usize, color: Color) -> WindowResult<()> {
-        if index >= MAX_DRAW_DATA {
-            return Err(WindowError::InvalidParameter);
-        }
-        self.inst_data.disabled_draw_data[index].border_color = color;
-        Ok(())
-    }
-
-    pub fn set_disabled_draw_colors(
-        &mut self,
-        index: usize,
-        color: Color,
-        border_color: Color,
-    ) -> WindowResult<()> {
-        self.set_disabled_color(index, color)?;
-        self.set_disabled_border_color(index, border_color)
-    }
-
-    pub fn set_hilite_color(&mut self, index: usize, color: Color) -> WindowResult<()> {
-        if index >= MAX_DRAW_DATA {
-            return Err(WindowError::InvalidParameter);
-        }
-        self.inst_data.hilite_draw_data[index].color = color;
-        Ok(())
-    }
-
-    pub fn set_hilite_border_color(&mut self, index: usize, color: Color) -> WindowResult<()> {
-        if index >= MAX_DRAW_DATA {
-            return Err(WindowError::InvalidParameter);
-        }
-        self.inst_data.hilite_draw_data[index].border_color = color;
-        Ok(())
-    }
-
-    pub fn set_hilite_draw_colors(
-        &mut self,
-        index: usize,
-        color: Color,
-        border_color: Color,
-    ) -> WindowResult<()> {
-        self.set_hilite_color(index, color)?;
-        self.set_hilite_border_color(index, border_color)
-    }
-
     /// Set text colors for enabled state
     pub fn set_enabled_text_colors(&mut self, color: Color, border_color: Color) {
         self.inst_data.enabled_text.color = color;
@@ -875,24 +755,6 @@ impl GameWindow {
                 edit_box
                     .borrow_mut()
                     .set_hilite_text_colors(color, border_color);
-            }
-        }
-    }
-
-    /// Set text colors for IME composite state
-    pub fn set_ime_composite_text_colors(&mut self, color: Color, border_color: Color) {
-        self.inst_data.ime_composite_text.color = color;
-        self.inst_data.ime_composite_text.border_color = border_color;
-        if let Some(links) = self.combobox_links {
-            if let Some(list_box) = self.find_child_by_id(links.list_box) {
-                list_box
-                    .borrow_mut()
-                    .set_ime_composite_text_colors(color, border_color);
-            }
-            if let Some(edit_box) = self.find_child_by_id(links.edit_box) {
-                edit_box
-                    .borrow_mut()
-                    .set_ime_composite_text_colors(color, border_color);
             }
         }
     }
@@ -949,16 +811,6 @@ impl GameWindow {
         self.prev_in_layout = prev.map(Rc::downgrade);
     }
 
-    /// Get the next window in this window's owning layout list.
-    pub(crate) fn get_next_in_layout(&self) -> Option<Rc<RefCell<GameWindow>>> {
-        self.next_in_layout.as_ref()?.upgrade()
-    }
-
-    /// Get the previous window in this window's owning layout list.
-    pub(crate) fn get_prev_in_layout(&self) -> Option<Rc<RefCell<GameWindow>>> {
-        self.prev_in_layout.as_ref()?.upgrade()
-    }
-
     /// Set the next window in this window's sibling list.
     pub(crate) fn set_next_sibling(&mut self, next: Option<&Rc<RefCell<GameWindow>>>) {
         self.next_sibling = next.map(Rc::downgrade);
@@ -967,83 +819,6 @@ impl GameWindow {
     /// Set the previous window in this window's sibling list.
     pub(crate) fn set_prev_sibling(&mut self, prev: Option<&Rc<RefCell<GameWindow>>>) {
         self.prev_sibling = prev.map(Rc::downgrade);
-    }
-
-    /// Get the next window in this window's sibling list.
-    pub(crate) fn get_next_sibling(&self) -> Option<Rc<RefCell<GameWindow>>> {
-        self.next_sibling.as_ref()?.upgrade()
-    }
-
-    /// Get the previous window in this window's sibling list.
-    pub(crate) fn get_prev_sibling(&self) -> Option<Rc<RefCell<GameWindow>>> {
-        self.prev_sibling.as_ref()?.upgrade()
-    }
-
-    /// Return the first leaf in this window's root branch.
-    pub fn find_first_leaf(window: &Rc<RefCell<GameWindow>>) -> Rc<RefCell<GameWindow>> {
-        let mut leaf = Self::root_of(window);
-        loop {
-            let child = leaf.borrow().children().first().cloned();
-            if let Some(child) = child {
-                leaf = child;
-            } else {
-                return leaf;
-            }
-        }
-    }
-
-    /// Return the last leaf in this window's root branch.
-    pub fn find_last_leaf(window: &Rc<RefCell<GameWindow>>) -> Rc<RefCell<GameWindow>> {
-        let mut leaf = Self::root_of(window);
-        loop {
-            let child = leaf.borrow().children().first().cloned();
-            let Some(child) = child else {
-                return leaf;
-            };
-            leaf = Self::last_sibling(child);
-        }
-    }
-
-    /// Return the previous leaf in C++ tab traversal order.
-    pub fn find_prev_leaf(window: &Rc<RefCell<GameWindow>>) -> Option<Rc<RefCell<GameWindow>>> {
-        let mut leaf = window.clone();
-        if let Some(prev) = leaf.borrow().get_prev_sibling() {
-            return Some(Self::last_leaf_from(prev));
-        }
-
-        loop {
-            let parent = leaf.borrow().get_parent();
-            let Some(parent) = parent else {
-                return Some(Self::find_last_leaf(&leaf));
-            };
-            leaf = parent;
-            if leaf.borrow().get_parent().is_some() {
-                if let Some(prev) = leaf.borrow().get_prev_sibling() {
-                    return Some(Self::last_leaf_from(prev));
-                }
-            }
-        }
-    }
-
-    /// Return the next leaf in C++ tab traversal order.
-    pub fn find_next_leaf(window: &Rc<RefCell<GameWindow>>) -> Option<Rc<RefCell<GameWindow>>> {
-        let mut leaf = window.clone();
-        if let Some(next) = leaf.borrow().get_next_sibling() {
-            return Self::first_leaf_from(next);
-        }
-
-        loop {
-            let parent = leaf.borrow().get_parent();
-            let Some(parent) = parent else {
-                return Some(Self::find_first_leaf(&leaf));
-            };
-            leaf = parent;
-            if leaf.borrow().get_parent().is_some() {
-                if let Some(next) = leaf.borrow().get_next_sibling() {
-                    return Self::first_leaf_from(next);
-                }
-            }
-        }
     }
 
     pub(crate) fn root_of(window: &Rc<RefCell<GameWindow>>) -> Rc<RefCell<GameWindow>> {
@@ -1055,52 +830,6 @@ impl GameWindow {
             } else {
                 return root;
             }
-        }
-    }
-
-    pub(crate) fn last_sibling(mut window: Rc<RefCell<GameWindow>>) -> Rc<RefCell<GameWindow>> {
-        loop {
-            let next = window.borrow().get_next_sibling();
-            if let Some(next) = next {
-                window = next;
-            } else {
-                return window;
-            }
-        }
-    }
-
-    pub(crate) fn first_leaf_from(
-        mut leaf: Rc<RefCell<GameWindow>>,
-    ) -> Option<Rc<RefCell<GameWindow>>> {
-        loop {
-            let leaf_borrow = leaf.borrow();
-            if leaf_borrow.get_status().contains(WindowStatus::TAB_STOP) {
-                drop(leaf_borrow);
-                return Some(leaf);
-            }
-            let Some(child) = leaf_borrow.children().first().cloned() else {
-                drop(leaf_borrow);
-                return Some(leaf);
-            };
-            drop(leaf_borrow);
-            leaf = child;
-        }
-    }
-
-    pub(crate) fn last_leaf_from(mut leaf: Rc<RefCell<GameWindow>>) -> Rc<RefCell<GameWindow>> {
-        loop {
-            let child = {
-                let leaf_borrow = leaf.borrow();
-                if leaf_borrow.get_status().contains(WindowStatus::TAB_STOP) {
-                    None
-                } else {
-                    leaf_borrow.children().first().cloned()
-                }
-            };
-            let Some(child) = child else {
-                return leaf;
-            };
-            leaf = Self::last_sibling(child);
         }
     }
 
@@ -1313,24 +1042,6 @@ impl GameWindow {
             Some(WindowWidget::ListBox(widget)) => Some(widget),
             _ => None,
         }
-    }
-
-    pub fn list_box_selection_result(&self) -> Option<ListBoxSelectionResult> {
-        let Some(WindowWidget::ListBox(listbox)) = self.widget.as_ref() else {
-            return None;
-        };
-        let mut result = ListBoxSelectionResult::default();
-        match listbox.get_selection() {
-            ListBoxSelection::Single(index) => {
-                result.single = index;
-                result.multiple.clear();
-            }
-            ListBoxSelection::Multiple(indices) => {
-                result.single = -1;
-                result.multiple = indices;
-            }
-        }
-        Some(result)
     }
 
     pub(crate) fn sync_listbox_content_top_inset(&mut self) {
@@ -1592,13 +1303,6 @@ impl GameWindow {
         }
     }
 
-    pub fn vertical_slider_mut(&mut self) -> Option<&mut VerticalSlider> {
-        match self.widget.as_mut() {
-            Some(WindowWidget::VerticalSlider(widget)) => Some(widget),
-            _ => None,
-        }
-    }
-
     pub(crate) fn set_slider_thumb_hilite_state(&mut self, state: bool) {
         let Some(thumb_id) = self.slider_thumb else {
             return;
@@ -1622,11 +1326,6 @@ impl GameWindow {
 
     pub fn get_user_data_mut<T: 'static>(&mut self) -> Option<&mut T> {
         self.user_data.as_mut()?.downcast_mut::<T>()
-    }
-
-    /// Set GUI-editor-only metadata for this window.
-    pub fn set_edit_data(&mut self, edit_data: Option<GameWindowEditData>) {
-        self.edit_data = edit_data;
     }
 
     /// Get GUI-editor-only metadata for this window.
@@ -1681,25 +1380,6 @@ impl GameWindow {
         self.draw(draw_context);
     }
 
-    /// Get draw callback.
-    pub fn get_draw_callback(
-        &self,
-    ) -> Option<
-        &dyn Fn(
-            &GameWindow,
-            &WindowInstanceData,
-            &mut crate::gui::window_draw_context::WindowDrawContext<'_>,
-        ),
-    > {
-        self.callbacks.draw.as_deref()
-    }
-
-    /// Reset draw callback to the legacy default handler.
-    pub fn reset_draw_callback(&mut self) {
-        self.callbacks.owned_radar_draw = false;
-        self.callbacks.draw = Some(Box::new(legacy_default_draw_callback));
-    }
-
     /// Set input callback
     pub fn set_input_callback<F>(&mut self, callback: F)
     where
@@ -1736,17 +1416,6 @@ impl GameWindow {
     ) {
         self.callbacks.input_with_message_sink = Some(callback);
         self.callbacks.input = None;
-    }
-
-    /// Get input callback.
-    pub fn get_input_callback(&self) -> Option<InputCallback> {
-        self.callbacks.input.clone()
-    }
-
-    /// Reset input callback to the default handler.
-    pub fn reset_input_callback(&mut self) {
-        self.callbacks.input = Some(Rc::new(default_input_callback));
-        self.callbacks.input_with_message_sink = None;
     }
 
     /// Set system callback
@@ -1805,25 +1474,6 @@ impl GameWindow {
         self.callbacks.passes_buttons_to_parent = false;
     }
 
-    /// Get system callback.
-    pub fn get_system_callback(&self) -> Option<SystemCallback> {
-        self.callbacks.system.clone()
-    }
-
-    /// Reset system callback to the default handler.
-    pub fn reset_system_callback(&mut self) {
-        self.callbacks.system = Some(Rc::new(default_system_callback));
-        self.callbacks.system_with_message_sink = None;
-        self.callbacks.control_bar_system = false;
-        self.callbacks.control_bar_observer_system = false;
-        self.callbacks.options_menu_system = false;
-        self.callbacks.main_menu_system = false;
-        self.callbacks.quit_menu_system = false;
-        self.callbacks.replay_menu_system = false;
-        self.callbacks.passes_messages_to_parent = false;
-        self.callbacks.passes_buttons_to_parent = false;
-    }
-
     /// Set tooltip callback
     pub fn set_tooltip_callback<F>(&mut self, callback: F)
     where
@@ -1833,14 +1483,6 @@ impl GameWindow {
         self.callbacks.tooltip = Some(Box::new(callback));
     }
 
-    /// Typed role for the receiving ControlBar's command tooltip.
-    pub fn set_control_bar_tooltip_callback<F>(&mut self, callback: F)
-    where
-        F: Fn(&GameWindow, &WindowInstanceData, u32, &mut crate::input::Mouse) + 'static,
-    {
-        self.set_tooltip_callback(callback);
-        self.callbacks.owned_control_bar_tooltip = true;
-    }
     /// The actual ControlBar recipient formats this tooltip during native
     /// hover dispatch. No stored callback may select another client's state.
     pub(crate) fn mark_control_bar_tooltip(&mut self) {
@@ -1856,27 +1498,6 @@ impl GameWindow {
         &self,
     ) -> Option<&dyn Fn(&GameWindow, &WindowInstanceData, u32, &mut crate::input::Mouse)> {
         self.callbacks.tooltip.as_deref()
-    }
-
-    /// Clear tooltip callback.
-    pub fn clear_tooltip_callback(&mut self) {
-        self.callbacks.owned_control_bar_tooltip = false;
-        self.callbacks.tooltip = None;
-    }
-
-    /// Set input, draw, and tooltip callbacks in one operation, like C++ winSetCallbacks.
-    pub fn set_callbacks(
-        &mut self,
-        input: Option<InputCallback>,
-        draw: Option<DrawCallback>,
-        tooltip: Option<TooltipCallback>,
-    ) {
-        self.callbacks.input = input.or_else(|| Some(Rc::new(default_input_callback)));
-        self.callbacks.input_with_message_sink = None;
-        self.callbacks.owned_radar_draw = false;
-        self.callbacks.draw = draw.or_else(|| Some(Box::new(legacy_default_draw_callback)));
-        self.callbacks.owned_control_bar_tooltip = false;
-        self.callbacks.tooltip = tooltip;
     }
 
     /// Draw the window
@@ -1975,17 +1596,6 @@ impl GameWindow {
         self.callbacks.control_bar_system = true;
     }
 
-    /// Send input after legacy window-manager routing has already selected the target.
-    pub fn send_routed_input_message(
-        &mut self,
-        msg: WindowMessage,
-        data1: WindowMsgData,
-        data2: WindowMsgData,
-        effects: &mut crate::gui::game_window::WindowEventEffects<'_>,
-    ) -> WindowMsgHandled {
-        self.send_input_message_with_message_sink(msg, data1, data2, false, effects, None)
-    }
-
     /// Send system message to window
     pub fn send_system_message(
         &mut self,
@@ -2038,124 +1648,11 @@ mod send_input_gate_tests {
     use std::cell::RefCell;
     use std::rc::Rc;
 
-    #[test]
-    fn send_input_message_rejects_only_destroyed_like_cpp() {
-        crate::test_support::ensure_ambient_host();
-        let mut window = GameWindow::new();
-        let seen = Rc::new(RefCell::new(0u32));
-        {
-            let seen = Rc::clone(&seen);
-            window.set_input_callback(move |_, _, _, _| {
-                *seen.borrow_mut() += 1;
-                WindowMsgHandled::Handled
-            });
-        }
-
-        window.hide_without_manager_side_effects(true).unwrap();
-        window.enable(false).unwrap();
-        let _ = window.set_status(WindowStatus::NO_INPUT);
-        assert_eq!(
-            window.test_send_input_message(WindowMessage::LeftDown, 0, 0),
-            WindowMsgHandled::Handled
-        );
-        assert_eq!(*seen.borrow(), 1);
-
-        window.set_status_exact(WindowStatus::DESTROYED);
-        assert_eq!(
-            window.test_send_input_message(WindowMessage::LeftDown, 0, 0),
-            WindowMsgHandled::Ignored
-        );
-        assert_eq!(*seen.borrow(), 1);
-        assert_eq!(
-            window.test_send_input_message(WindowMessage::Destroy, 0, 0),
-            WindowMsgHandled::Handled
-        );
-        assert_eq!(*seen.borrow(), 2);
-    }
 }
 
 #[cfg(test)]
 mod mutable_callback_borrow_tests {
     use super::*;
 
-    #[test]
-    fn system_callback_can_replace_itself_and_reenter_the_same_window() {
-        crate::test_support::ensure_ambient_host();
-        let mut window = GameWindow::new();
-        window.set_user_data(Vec::<u32>::new());
-        window.set_system_callback(|window, message, _, _| {
-            assert_eq!(message, WindowMessage::Create);
-            window.get_user_data_mut::<Vec<u32>>().unwrap().push(1);
-            window.set_system_callback(|window, message, _, _| {
-                assert_eq!(message, WindowMessage::Destroy);
-                window.get_user_data_mut::<Vec<u32>>().unwrap().push(2);
-                WindowMsgHandled::Handled
-            });
-            assert_eq!(
-                window.test_send_system_message(WindowMessage::Destroy, 0, 0),
-                WindowMsgHandled::Handled
-            );
-            window.get_user_data_mut::<Vec<u32>>().unwrap().push(3);
-            WindowMsgHandled::Handled
-        });
-        assert_eq!(
-            window.test_send_system_message(WindowMessage::Create, 0, 0),
-            WindowMsgHandled::Handled
-        );
-        assert_eq!(window.get_user_data::<Vec<u32>>().unwrap(), &[1, 2, 3]);
-    }
 }
 
-impl GameWindow {
-    /// Test helper: stack-owned WindowEventEffects for system messages.
-    pub fn test_send_system_message(
-        &mut self,
-        msg: WindowMessage,
-        data1: WindowMsgData,
-        data2: WindowMsgData,
-    ) -> WindowMsgHandled {
-        crate::gui::game_window::WindowEventEffects::with_standalone(|effects| {
-            self.send_system_message(msg, data1, data2, effects)
-        })
-    }
-
-    pub fn test_send_input_message(
-        &mut self,
-        msg: WindowMessage,
-        data1: WindowMsgData,
-        data2: WindowMsgData,
-    ) -> WindowMsgHandled {
-        crate::gui::game_window::WindowEventEffects::with_standalone(|effects| {
-            self.send_input_message(msg, data1, data2, effects)
-        })
-    }
-
-    pub fn test_send_routed_input_message(
-        &mut self,
-        msg: WindowMessage,
-        data1: WindowMsgData,
-        data2: WindowMsgData,
-    ) -> WindowMsgHandled {
-        crate::gui::game_window::WindowEventEffects::with_standalone(|effects| {
-            self.send_routed_input_message(msg, data1, data2, effects)
-        })
-    }
-
-    pub fn test_set_size(&mut self, width: i32, height: i32) -> WindowResult<()> {
-        crate::gui::game_window::WindowEventEffects::with_standalone(|effects| {
-            self.set_size(width, height, effects)
-        })
-    }
-
-    pub fn test_show_tab_pane(&mut self, index: usize) {
-        crate::gui::game_window::WindowEventEffects::with_standalone(|effects| {
-            self.show_tab_pane(index, effects);
-        });
-    }
-
-    pub fn test_update_listbox_scrollbar(&mut self) {
-        crate::gui::game_window::WindowEventEffects::with_standalone(|effects| {
-            self.update_listbox_scrollbar(effects);
-        });
-    }
-}

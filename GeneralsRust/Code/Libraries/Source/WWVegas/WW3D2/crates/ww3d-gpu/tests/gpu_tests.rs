@@ -208,41 +208,6 @@ fn test_buffer_alignment() {
     assert_eq!(align_buffer_size(17, 4), 20);
 }
 
-/// Test shader constant packing
-/// Reference: shdrcons.h shader constant layout
-#[test]
-fn test_shader_constant_packing() {
-    let mut constants = ShaderConstants::new();
-
-    // Test vec4 constant
-    constants.set_vec4(0, [1.0, 2.0, 3.0, 4.0]);
-    let data = constants.get_vec4(0);
-    assert_eq!(data, [1.0, 2.0, 3.0, 4.0]);
-
-    // Test matrix constant (4x4 = 16 floats)
-    let identity = [
-        1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0,
-    ];
-    constants.set_matrix(1, identity);
-    let retrieved = constants.get_matrix(1);
-    assert_eq!(retrieved, identity);
-}
-
-/// Test shader constant buffer layout
-/// Verifies 16-byte alignment per constant
-#[test]
-fn test_shader_constant_layout() {
-    let constants = ShaderConstants::new();
-
-    // Each constant should be 16 bytes (vec4)
-    assert_eq!(constants.constant_stride(), 16);
-
-    // Verify proper offset calculation
-    assert_eq!(constants.constant_offset(0), 0);
-    assert_eq!(constants.constant_offset(1), 16);
-    assert_eq!(constants.constant_offset(5), 80);
-}
-
 /// Test dynamic buffer ring allocation
 /// Reference: dx8wrapper.h ring buffer system
 #[test]
@@ -291,39 +256,6 @@ fn test_dynamic_buffer_frame_advance() {
     // Should wrap back to 0
     ring.advance_frame();
     assert_eq!(ring.current_frame(), 0);
-}
-
-/// Test pipeline cache key generation
-/// Verifies unique keys for different pipeline configurations
-#[test]
-fn test_pipeline_cache_key() {
-    let key1 = PipelineCacheKey::new("shader_a", &BlendMode::opaque(), FVFFormat::new(0x112));
-    let key2 = PipelineCacheKey::new("shader_a", &BlendMode::opaque(), FVFFormat::new(0x112));
-    let key3 = PipelineCacheKey::new("shader_b", &BlendMode::opaque(), FVFFormat::new(0x112));
-
-    // Same configuration should generate same key
-    assert_eq!(key1, key2);
-
-    // Different shader should generate different key
-    assert_ne!(key1, key3);
-}
-
-/// Test pipeline cache hit/miss tracking
-/// Verifies cache efficiency metrics
-#[test]
-fn test_pipeline_cache_stats() {
-    let mut cache = PipelineCache::new(100);
-
-    assert_eq!(cache.hit_count(), 0);
-    assert_eq!(cache.miss_count(), 0);
-
-    cache.record_hit();
-    cache.record_hit();
-    cache.record_miss();
-
-    assert_eq!(cache.hit_count(), 2);
-    assert_eq!(cache.miss_count(), 1);
-    assert_eq!(cache.hit_rate(), 0.6666667);
 }
 
 /// Test render target dimensions validation

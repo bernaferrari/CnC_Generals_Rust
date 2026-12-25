@@ -10,9 +10,7 @@ use crate::object_manager::get_object_manager;
 use crate::player::player_list;
 use game_engine::common::name_key_generator::NameKeyGenerator;
 use game_engine::common::rts::{CommandSetHandle, PlayerHandle, ThingTemplateHandle};
-use game_engine::rts::academy_stats::{
-    AcademyTemplateContext, set_academy_template_context_provider,
-};
+use game_engine::rts::academy_stats::AcademyTemplateContext;
 use std::sync::Arc;
 
 #[derive(Debug, Clone)]
@@ -322,12 +320,6 @@ pub fn register_control_bar_ui_hooks_in(
     *slot = Some(hooks);
 }
 
-#[cfg(any(test, feature = "internal"))]
-pub fn register_control_bar_ui_hooks(hooks: Arc<dyn ControlBarUiHooks>) -> bool {
-    register_control_bar_ui_hooks_in(&crate::system::engine_stores::active_services(), hooks);
-    true
-}
-
 /// C++ `TheControlBar->markUIDirty()` from code running for `object`: the
 /// ControlBar of the world it was assembled in.
 pub(crate) fn mark_ui_dirty_for(object: &crate::object::Object) {
@@ -341,11 +333,6 @@ pub(crate) fn mark_ui_dirty_from(
     if let Some(world) = world {
         mark_ui_dirty_in(world.control_bar_ui_hooks());
     }
-}
-
-/// C++ `TheControlBar->markUIDirty()` on `world`'s ControlBar.
-pub fn mark_world_ui_dirty(world: &crate::system::engine_stores::WorldServices) {
-    mark_ui_dirty_in(world.control_bar_ui_hooks());
 }
 
 impl ControlBarInterface for ControlBarBridge {

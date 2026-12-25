@@ -141,18 +141,6 @@ impl ObjectHotTable {
         self.alive_mask.get(slot).copied().unwrap_or(false)
     }
 
-    /// Returns the object ID stored in `slot` if occupied.
-    #[inline]
-    pub fn slot_id(&self, slot: usize) -> Option<ObjectId> {
-        self.is_slot_active(slot).then(|| self.ids[slot])
-    }
-
-    /// Returns the slot reuse generation counter for `slot`, if allocated.
-    #[inline]
-    pub fn slot_generation(&self, slot: usize) -> Option<u32> {
-        self.generation.get(slot).copied()
-    }
-
     /// Reconstruct a snapshot from `slot` if occupied.
     #[inline]
     pub fn slot_snapshot(&self, slot: usize) -> Option<ObjectHotSnapshot> {
@@ -369,29 +357,6 @@ impl ObjectHotTable {
         out.sort_unstable();
     }
 
-    /// Linear XZ-plane inclusive point-in-AABB scan (`min.x <= pos.x <= max.x`
-    /// and `min.y <= pos.z <= max.y`).
-    ///
-    /// Clears `out` before writing matching IDs and sorts `out` in ascending
-    /// [`ObjectId`] order for deterministic results without allocating.
-    /// Does not expand bounds by object radius.
-    pub fn query_aabb_xz(&self, min: Vec2, max: Vec2, out: &mut Vec<ObjectId>) {
-        out.clear();
-        if !(min.x <= max.x && min.y <= max.y) {
-            return;
-        }
-        for slot in 0..self.ids.len() {
-            if !self.alive_mask[slot] {
-                continue;
-            }
-            let p = self.positions[slot];
-            if p.x >= min.x && p.x <= max.x && p.z >= min.y && p.z <= max.y {
-                out.push(self.ids[slot]);
-            }
-        }
-        out.sort_unstable();
-    }
-
     /// Find the closest occupied object on a different team within `max_dist`
     /// on the XZ plane (inclusive), matching `required_flags` and `excluded_flags`.
     ///
@@ -430,35 +395,6 @@ impl ObjectHotTable {
         best.map(|(id, dist_sq)| (id, dist_sq.sqrt()))
     }
 
-    /// Integrate `positions[s] += velocities[s] * dt` across the provided slot batch.
-    ///
-    /// Inactive and out-of-bounds slot indices are skipped safely.
-    pub fn integrate_kinematics_batch(&mut self, dt: f32, slots: &[usize]) {
-        let len = self.positions.len();
-        for &slot in slots {
-            if slot < len && self.alive_mask[slot] {
-                self.positions[slot] += self.velocities[slot] * dt;
-            }
-        }
-    }
-
-    /// Aggregate `(count, total_hp, total_max_hp)` across all occupied slots for `team`.
-    ///
-    /// Iterates in slot order so floating-point summation is independent of
-    /// swap-remove ordering in `dense_active_slots`.
-    pub fn health_summary(&self, team: u8) -> (usize, f32, f32) {
-        let mut count = 0usize;
-        let mut total_hp = 0.0f32;
-        let mut total_max_hp = 0.0f32;
-        for slot in 0..self.ids.len() {
-            if self.alive_mask[slot] && self.teams[slot] == team {
-                count += 1;
-                total_hp += self.health[slot];
-                total_max_hp += self.max_health[slot];
-            }
-        }
-        (count, total_hp, total_max_hp)
-    }
 }
 
 #[cfg(test)]

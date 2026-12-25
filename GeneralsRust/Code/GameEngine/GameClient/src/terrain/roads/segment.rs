@@ -42,12 +42,6 @@ impl RoadSegment {
         }
     }
 
-    /// Add control point for curved segment
-    pub fn add_control_point(&mut self, point: Vec3) {
-        self.control_points.push(point);
-        self.dirty = true;
-    }
-
     /// Get segment length
     pub fn get_length(&self) -> f32 {
         if self.control_points.is_empty() {

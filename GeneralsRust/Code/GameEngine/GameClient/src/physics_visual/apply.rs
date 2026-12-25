@@ -69,15 +69,3 @@ pub fn post_multiply_physics_visual_xform(
     base_transform.mul(&local)
 }
 
-/// Apply a frozen C++ physics visual correction, or preserve the base exactly.
-#[must_use]
-pub fn apply_physics_visual_xform(base_transform: Matrix4, input: PhysicsVisualInput) -> Matrix4 {
-    if !input.permits_application() {
-        return base_transform;
-    }
-
-    input
-        .calculated_xform
-        .map(|xform| post_multiply_physics_visual_xform(base_transform, xform.without_denormals()))
-        .unwrap_or(base_transform)
-}

@@ -5,32 +5,7 @@
 //! at least 4.1.
 
 use super::{MeshGeometryClass, MeshModelClass};
-use ww3d_core::w3d_format::{
-    W3D_MESH_FLAG_GEOMETRY_TYPE_CAMERA_ALIGNED, W3D_MESH_FLAG_GEOMETRY_TYPE_CAMERA_ORIENTED,
-    W3D_MESH_FLAG_GEOMETRY_TYPE_MASK, W3dMeshHeader3Struct,
-};
-
-/// C++ `W3D_MAKE_VERSION(4, 1)`.
-const W3D_GEOMETRY_FLAG_VERSION: u32 = (4 << 16) | 1;
-
-pub fn apply_camera_align_flags_from_header(
-    model: &mut MeshModelClass,
-    header: &W3dMeshHeader3Struct,
-) {
-    if header.version < W3D_GEOMETRY_FLAG_VERSION {
-        return;
-    }
-    let geometry_type = header.attrs & W3D_MESH_FLAG_GEOMETRY_TYPE_MASK;
-    match geometry_type {
-        W3D_MESH_FLAG_GEOMETRY_TYPE_CAMERA_ALIGNED => {
-            model.set_flag(MeshGeometryClass::ALIGNED, true);
-        }
-        W3D_MESH_FLAG_GEOMETRY_TYPE_CAMERA_ORIENTED => {
-            model.set_flag(MeshGeometryClass::ORIENTED, true);
-        }
-        _ => {}
-    }
-}
+use ww3d_core::w3d_format::{W3D_MESH_FLAG_GEOMETRY_TYPE_CAMERA_ALIGNED, W3D_MESH_FLAG_GEOMETRY_TYPE_MASK, W3dMeshHeader3Struct};
 
 pub fn mesh_is_camera_aligned(model: &MeshModelClass) -> bool {
     model.get_flag(MeshGeometryClass::ALIGNED)

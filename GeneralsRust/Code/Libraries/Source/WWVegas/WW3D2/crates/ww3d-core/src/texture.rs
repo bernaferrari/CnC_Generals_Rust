@@ -141,10 +141,6 @@ impl TextureData {
         }
     }
 
-    pub fn add_mip_level(&mut self, data: Vec<u8>) {
-        self.mip_levels.push(data);
-    }
-
     pub fn get_mip_level(&self, level: usize) -> Option<&[u8]> {
         self.mip_levels.get(level).map(|v| v.as_slice())
     }
@@ -292,9 +288,6 @@ impl TextureAnimation {
         }
     }
 
-    pub fn get_frame_index(&self) -> u32 {
-        self.current_frame.floor() as u32
-    }
 }
 
 /// Texture class
@@ -331,11 +324,6 @@ impl Texture {
         }
     }
 
-    pub fn with_file_path<P: AsRef<Path>>(mut self, path: P) -> Self {
-        self.file_path = path.as_ref().to_path_buf();
-        self
-    }
-
     pub fn with_data(mut self, data: TextureData) -> Self {
         self.data = Some(data);
         self
@@ -356,10 +344,6 @@ impl Texture {
 
     pub fn data(&self) -> Option<&TextureData> {
         self.data.as_ref()
-    }
-
-    pub fn data_mut(&mut self) -> Option<&mut TextureData> {
-        self.data.as_mut()
     }
 
     pub fn is_loaded(&self) -> bool {
@@ -443,47 +427,6 @@ impl Default for TextureManager {
     }
 }
 
-/// Create a solid color texture
-pub fn create_solid_color_texture(name: String, color: [u8; 4], size: u32) -> Texture {
-    let dimensions = TextureDimensions::new(size, size);
-    let pixel_count = (size * size) as usize;
-    let mut data = Vec::with_capacity(pixel_count * 4);
-
-    for _ in 0..pixel_count {
-        data.extend_from_slice(&color);
-    }
-
-    let texture_data = TextureData::with_data(dimensions, TextureFormat::RGBA8, data);
-
-    Texture::new(name).with_data(texture_data)
-}
-
-/// Create a checkerboard texture for testing
-pub fn create_checkerboard_texture(name: String, size: u32, checker_size: u32) -> Texture {
-    let dimensions = TextureDimensions::new(size, size);
-    let mut data = Vec::with_capacity((size * size * 4) as usize);
-
-    for y in 0..size {
-        for x in 0..size {
-            let checker_x = (x / checker_size) % 2;
-            let checker_y = (y / checker_size) % 2;
-            let is_white = (checker_x + checker_y).is_multiple_of(2);
-
-            let color = if is_white {
-                [255, 255, 255, 255]
-            } else {
-                [0, 0, 0, 255]
-            };
-
-            data.extend_from_slice(&color);
-        }
-    }
-
-    let texture_data = TextureData::with_data(dimensions, TextureFormat::RGBA8, data);
-
-    Texture::new(name).with_data(texture_data)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -509,41 +452,6 @@ mod tests {
     }
 
     #[test]
-    fn test_texture_data() {
-        let dims = TextureDimensions::new(4, 4);
-        let data = vec![0u8; 64]; // 4x4 RGBA
-        let mut tex_data = TextureData::with_data(dims, TextureFormat::RGBA8, data);
-
-        assert_eq!(tex_data.mip_count(), 1);
-        assert!(tex_data.base_data().is_some());
-
-        tex_data.add_mip_level(vec![0u8; 16]); // 2x2
-        assert_eq!(tex_data.mip_count(), 2);
-    }
-
-    #[test]
-    fn test_texture_animation() {
-        let mut anim = TextureAnimation::new(TextureAnimationType::Loop, 10, 10.0);
-
-        assert_eq!(anim.get_frame_index(), 0);
-
-        anim.update(0.1); // Advance 1 frame
-        assert_eq!(anim.get_frame_index(), 1);
-
-        anim.update(0.9); // Advance to end
-        assert_eq!(anim.get_frame_index(), 0); // Should loop
-    }
-
-    #[test]
-    fn test_texture_creation() {
-        let texture = Texture::new("test_texture".to_string()).with_file_path("textures/test.dds");
-
-        assert_eq!(texture.name(), "test_texture");
-        assert_eq!(texture.file_path(), Path::new("textures/test.dds"));
-        assert!(!texture.is_loaded());
-    }
-
-    #[test]
     fn test_texture_manager() {
         let mut manager = TextureManager::new();
 
@@ -557,32 +465,6 @@ mod tests {
         assert!(manager.get_texture("texture1").is_some());
         assert!(manager.get_texture("texture2").is_some());
         assert!(manager.get_texture("texture3").is_none());
-    }
-
-    #[test]
-    fn test_solid_color_texture() {
-        let texture = create_solid_color_texture("red".to_string(), [255, 0, 0, 255], 8);
-
-        assert!(texture.is_loaded());
-        let data = texture.data().unwrap();
-        assert_eq!(data.dimensions.width, 8);
-        assert_eq!(data.dimensions.height, 8);
-
-        let base = data.base_data().unwrap();
-        assert_eq!(base[0], 255); // R
-        assert_eq!(base[1], 0); // G
-        assert_eq!(base[2], 0); // B
-        assert_eq!(base[3], 255); // A
-    }
-
-    #[test]
-    fn test_checkerboard_texture() {
-        let texture = create_checkerboard_texture("checker".to_string(), 8, 4);
-
-        assert!(texture.is_loaded());
-        let data = texture.data().unwrap();
-        assert_eq!(data.dimensions.width, 8);
-        assert_eq!(data.dimensions.height, 8);
     }
 
     #[test]

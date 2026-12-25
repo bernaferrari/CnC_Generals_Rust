@@ -1,10 +1,7 @@
 //! Grow-only frame geometry ring and auxiliary effect passes (weather, tracers/rays, heat haze).
 
 use super::draw::begin_load_pass;
-use super::{
-    FieldShader, ParticleRenderer, ParticleShaderType, ParticleUniforms, ParticleVertex,
-    TracerRayFxRenderInput, WeatherParticle,
-};
+use super::{FieldShader, ParticleRenderer, ParticleShaderType, ParticleUniforms, ParticleVertex, TracerRayFxRenderInput};
 
 /// Grow-only geometry storage for the per-call effect passes (renderer plan
 /// R6): each pass appends its vertices/indices at a rising offset with one

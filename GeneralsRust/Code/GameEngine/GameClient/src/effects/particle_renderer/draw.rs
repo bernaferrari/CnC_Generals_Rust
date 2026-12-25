@@ -446,26 +446,6 @@ impl ParticleRenderer {
         self.render_particle_view(render_pass, prepared, false, None);
     }
 
-    /// Sample the current opaque depth without a full-resolution copy.
-    /// Read-only depth keeps the hardware depth test for hidden fragments.
-    pub fn render_soft_particles(
-        &mut self,
-        encoder: &mut wgpu::CommandEncoder,
-        color: &wgpu::TextureView,
-        depth: &wgpu::TextureView,
-        prepared: &ParticleRenderFrame,
-    ) {
-        let size = color.texture().size();
-        self.render_soft_particles_clipped(
-            encoder,
-            color,
-            depth,
-            prepared,
-            [0, 0, size.width, size.height],
-            None,
-        );
-    }
-
     pub fn render_soft_particles_clipped(
         &mut self,
         encoder: &mut wgpu::CommandEncoder,

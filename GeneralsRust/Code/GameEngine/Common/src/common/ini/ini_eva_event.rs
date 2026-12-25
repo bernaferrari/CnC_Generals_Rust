@@ -413,20 +413,6 @@ impl EvaEventStore {
         self.check_infos.len()
     }
 
-    /// Get an EVA check info by message
-    pub fn get_check_info(&self, message: EvaMessage) -> Option<&EvaCheckInfo> {
-        self.check_infos.get(&message)
-    }
-
-    /// Add or update an EVA check info
-    /// Returns true if added (new), false if updated (existing)
-    /// Matches C++ Eva::newEvaCheckInfo() from Eva.cpp lines 179-196
-    pub fn add_check_info(&mut self, info: EvaCheckInfo) -> bool {
-        let is_new = !self.check_infos.contains_key(&info.message);
-        self.check_infos.insert(info.message, info);
-        is_new
-    }
-
     /// Parse an EvaEvent definition from INI
     /// Matches C++ INI::parseEvaEvent() from Eva.cpp lines 43-57
     pub fn parse_eva_event_definition(&mut self, ini: &mut INI) -> INIResult<()> {

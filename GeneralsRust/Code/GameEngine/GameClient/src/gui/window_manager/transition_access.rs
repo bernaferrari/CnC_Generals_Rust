@@ -248,43 +248,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn transitions_resolve_the_receiving_tree_with_a_different_ambient_namespace() {
-        crate::test_support::ensure_ambient_host();
-        use game_engine::common::common_services::{CommonServices, with_common_services};
-        use game_engine::common::name_key_generator::NameKeyGenerator;
-        use std::sync::Arc;
-
-        let owner_namespace = Arc::new(CommonServices::new());
-        let peer_namespace = Arc::new(CommonServices::new());
-        let name = "MainMenu.wnd:MapBorder2";
-        let owner_id = with_common_services(&owner_namespace, || {
-            NameKeyGenerator::name_to_key("OwnerOnly.wnd:Root");
-            NameKeyGenerator::name_to_key(name) as i32
-        });
-        let mut manager = WindowManager::new();
-        manager.init_with_transition_ini_for_test(
-            concat!(
-                "WindowTransition ExitMain\n",
-                "Window\nWinName = MainMenu.wnd:MapBorder2\nStyle = FLASH\nEND\n",
-                "END",
-            ),
-        );
-        let target = manager.test_create_window_with_id(None, 0, 0, 200, 120, owner_id).unwrap();
-        target.borrow_mut().set_name(name);
-
-        with_common_services(&peer_namespace, || {
-            assert_ne!(NameKeyGenerator::name_to_key(name) as i32, owner_id);
-            let mut target_loan = target.borrow_mut();
-            manager.transition_reverse("ExitMain", Some(&mut target_loan));
-        });
-        for _ in 0..8 {
-            manager.test_update();
-        }
-        assert!(manager.transitions_finished());
-        assert!(target.borrow().is_hidden());
-    }
-
-    #[test]
     fn selected_window_uses_canonical_state_and_clears_only_its_owner() {
         crate::test_support::ensure_ambient_host();
         let window = Rc::new(RefCell::new(GameWindow::new()));

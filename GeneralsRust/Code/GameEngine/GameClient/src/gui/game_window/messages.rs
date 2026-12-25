@@ -253,9 +253,6 @@ impl WindowMsgHandled {
         }
     }
 
-    pub fn value_i32(self) -> Option<i32> {
-        self.value().map(|value| value as i32)
-    }
 }
 
 /// Return the focus out-parameter without discovering mutable thread state.

@@ -8,9 +8,6 @@ use glam::Vec3;
 /// RGBA color represented as 4 bytes.
 pub type ColorRGBA = [u8; 4];
 
-/// RGBA color represented as 4 floats (0.0 - 1.0 range).
-pub type ColorRGBAF = [f32; 4];
-
 /// Converts ARGB format (0xAARRGGBB) to RGBA bytes.
 ///
 /// # C++ Reference
@@ -23,73 +20,6 @@ pub fn argb_to_rgba(argb: u32) -> ColorRGBA {
         (argb & 0xFF) as u8,         // B
         ((argb >> 24) & 0xFF) as u8, // A
     ]
-}
-
-/// Converts RGBA bytes to ARGB format (0xAARRGGBB).
-///
-/// # C++ Reference
-/// DirectX color format conversion
-#[inline]
-pub fn rgba_to_argb(rgba: ColorRGBA) -> u32 {
-    ((rgba[3] as u32) << 24) | ((rgba[0] as u32) << 16) | ((rgba[1] as u32) << 8) | (rgba[2] as u32)
-}
-
-/// Converts floating point RGBA (0.0-1.0) to packed u32 ARGB.
-///
-/// # C++ Reference
-/// DirectX color packing
-#[inline]
-pub fn float_color_to_u32(r: f32, g: f32, b: f32, a: f32) -> u32 {
-    let r_byte = (r.clamp(0.0, 1.0) * 255.0) as u32;
-    let g_byte = (g.clamp(0.0, 1.0) * 255.0) as u32;
-    let b_byte = (b.clamp(0.0, 1.0) * 255.0) as u32;
-    let a_byte = (a.clamp(0.0, 1.0) * 255.0) as u32;
-
-    (a_byte << 24) | (r_byte << 16) | (g_byte << 8) | b_byte
-}
-
-/// Converts packed u32 ARGB to floating point RGBA (0.0-1.0).
-///
-/// # C++ Reference
-/// DirectX color unpacking
-#[inline]
-pub fn u32_to_float_color(color: u32) -> ColorRGBAF {
-    [
-        ((color >> 16) & 0xFF) as f32 / 255.0, // R
-        ((color >> 8) & 0xFF) as f32 / 255.0,  // G
-        (color & 0xFF) as f32 / 255.0,         // B
-        ((color >> 24) & 0xFF) as f32 / 255.0, // A
-    ]
-}
-
-/// Linear interpolation between two colors.
-///
-/// # C++ Reference
-/// Color blending operations
-#[inline]
-pub fn blend_colors(c1: u32, c2: u32, factor: f32) -> u32 {
-    let f1 = u32_to_float_color(c1);
-    let f2 = u32_to_float_color(c2);
-
-    let t = factor.clamp(0.0, 1.0);
-    float_color_to_u32(
-        f1[0] + (f2[0] - f1[0]) * t,
-        f1[1] + (f2[1] - f1[1]) * t,
-        f1[2] + (f2[2] - f1[2]) * t,
-        f1[3] + (f2[3] - f1[3]) * t,
-    )
-}
-
-/// Multiplies two colors component-wise.
-///
-/// # C++ Reference
-/// Texture/lighting multiplication
-#[inline]
-pub fn multiply_colors(c1: u32, c2: u32) -> u32 {
-    let f1 = u32_to_float_color(c1);
-    let f2 = u32_to_float_color(c2);
-
-    float_color_to_u32(f1[0] * f2[0], f1[1] * f2[1], f1[2] * f2[2], f1[3] * f2[3])
 }
 
 /// Converts RGB to HSV color space.
@@ -204,93 +134,11 @@ pub fn recolor(rgb: Vec3, hsv_shift: Vec3) -> Vec3 {
     hsv_to_rgb(hsv)
 }
 
-/// Premultiplies RGB by alpha.
-///
-/// Used for alpha blending optimization.
-#[inline]
-pub fn premultiply_alpha(color: u32) -> u32 {
-    let rgba = u32_to_float_color(color);
-    float_color_to_u32(
-        rgba[0] * rgba[3],
-        rgba[1] * rgba[3],
-        rgba[2] * rgba[3],
-        rgba[3],
-    )
-}
-
-/// Converts linear RGB to sRGB (gamma correction).
-#[inline]
-pub fn linear_to_srgb(linear: f32) -> f32 {
-    if linear <= 0.0031308 {
-        linear * 12.92
-    } else {
-        1.055 * linear.powf(1.0 / 2.4) - 0.055
-    }
-}
-
-/// Converts sRGB to linear RGB.
-#[inline]
-pub fn srgb_to_linear(srgb: f32) -> f32 {
-    if srgb <= 0.04045 {
-        srgb / 12.92
-    } else {
-        ((srgb + 0.055) / 1.055).powf(2.4)
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
 
     const EPSILON: f32 = 1e-4;
-
-    #[test]
-    fn test_argb_rgba_conversion() {
-        let argb: u32 = 0xFF8040C0;
-        let rgba = argb_to_rgba(argb);
-        assert_eq!(rgba, [0x80, 0x40, 0xC0, 0xFF]);
-
-        let converted_back = rgba_to_argb(rgba);
-        assert_eq!(converted_back, argb);
-    }
-
-    #[test]
-    fn test_float_color_conversion() {
-        let color = float_color_to_u32(1.0, 0.5, 0.25, 0.75);
-        let rgba_f = u32_to_float_color(color);
-
-        assert!((rgba_f[0] - 1.0).abs() < EPSILON);
-        assert!((rgba_f[1] - 0.5).abs() < 0.01); // More tolerance due to byte quantization
-        assert!((rgba_f[2] - 0.25).abs() < 0.01);
-        assert!((rgba_f[3] - 0.75).abs() < 0.01);
-    }
-
-    #[test]
-    fn test_blend_colors() {
-        let white = 0xFFFFFFFF;
-        let black = 0xFF000000;
-
-        let gray = blend_colors(white, black, 0.5);
-        let rgba = u32_to_float_color(gray);
-
-        assert!((rgba[0] - 0.5).abs() < 0.01);
-        assert!((rgba[1] - 0.5).abs() < 0.01);
-        assert!((rgba[2] - 0.5).abs() < 0.01);
-    }
-
-    #[test]
-    fn test_multiply_colors() {
-        let full = float_color_to_u32(1.0, 1.0, 1.0, 1.0);
-        let half = float_color_to_u32(0.5, 0.5, 0.5, 0.5);
-
-        let result = multiply_colors(full, half);
-        let rgba = u32_to_float_color(result);
-
-        assert!((rgba[0] - 0.5).abs() < 0.01);
-        assert!((rgba[1] - 0.5).abs() < 0.01);
-        assert!((rgba[2] - 0.5).abs() < 0.01);
-        assert!((rgba[3] - 0.5).abs() < 0.01);
-    }
 
     #[test]
     fn test_rgb_hsv_conversion() {
@@ -331,24 +179,4 @@ mod tests {
         assert!(recolored.z < 0.1);
     }
 
-    #[test]
-    fn test_premultiply_alpha() {
-        let color = float_color_to_u32(1.0, 0.5, 0.25, 0.5);
-        let premul = premultiply_alpha(color);
-        let rgba = u32_to_float_color(premul);
-
-        assert!((rgba[0] - 0.5).abs() < 0.01); // 1.0 * 0.5
-        assert!((rgba[1] - 0.25).abs() < 0.01); // 0.5 * 0.5
-        assert!((rgba[2] - 0.125).abs() < 0.02); // 0.25 * 0.5
-        assert!((rgba[3] - 0.5).abs() < 0.01); // Alpha unchanged
-    }
-
-    #[test]
-    fn test_gamma_correction() {
-        let linear = 0.5f32;
-        let srgb = linear_to_srgb(linear);
-        let back_to_linear = srgb_to_linear(srgb);
-
-        assert!((back_to_linear - linear).abs() < EPSILON);
-    }
 }

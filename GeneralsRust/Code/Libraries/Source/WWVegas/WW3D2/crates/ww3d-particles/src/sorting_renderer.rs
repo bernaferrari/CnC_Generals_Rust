@@ -191,21 +191,6 @@ impl SortingRenderer {
         }
     }
 
-    /// Create a CPU-only sorting renderer for deterministic tests and non-GPU staging.
-    pub fn new_cpu_only() -> Self {
-        Self {
-            enable_triangle_draw: true,
-            min_vertex_buffer_size: 32768,
-            sorted_nodes: Vec::new(),
-            temp_indices: Vec::new(),
-            overlapping_nodes: Vec::new(),
-            overlapping_indices: Vec::new(),
-            draw_commands: Vec::new(),
-            device: None,
-            queue: None,
-        }
-    }
-
     /// Enable or disable triangle drawing
     pub fn enable_triangle_draw(&mut self, enable: bool) {
         self.enable_triangle_draw = enable;
@@ -295,12 +280,6 @@ impl SortingRenderer {
         self.sorted_nodes.clear();
         self.overlapping_nodes.clear();
         self.overlapping_indices.clear();
-    }
-
-    /// Flush sorted geometry and return the CPU draw command list.
-    pub fn flush_to_draw_commands(&mut self) -> Vec<SortingDrawCommand> {
-        self.flush();
-        self.draw_commands.clone()
     }
 
     /// Process sorted nodes and collect overlapping geometry
@@ -495,133 +474,4 @@ fn localize_triangle_indices(
 mod tests {
     use super::*;
 
-    #[test]
-    fn flush_outputs_triangles_sorted_by_transformed_depth() {
-        let mut renderer = SortingRenderer::new_cpu_only();
-        let vertices = vec![
-            Vec3::new(0.0, 0.0, 1.0),
-            Vec3::new(1.0, 0.0, 1.0),
-            Vec3::new(0.0, 1.0, 1.0),
-            Vec3::new(0.0, 0.0, 3.0),
-            Vec3::new(1.0, 0.0, 3.0),
-            Vec3::new(0.0, 1.0, 3.0),
-        ];
-        let indices = vec![
-            TriangleIndices { i: 0, j: 1, k: 2 },
-            TriangleIndices { i: 3, j: 4, k: 5 },
-        ];
-
-        let commands = renderer.flush_to_draw_commands();
-        assert!(commands.is_empty());
-
-        renderer.insert_indexed_triangles(
-            BoundingSphere::new(Vec3::ZERO, 1.0),
-            0,
-            2,
-            0,
-            6,
-            &vertices,
-            &indices,
-            &Mat4::IDENTITY,
-        );
-
-        let commands = renderer.flush_to_draw_commands();
-        assert_eq!(commands.len(), 1);
-        assert_eq!(commands[0].triangle_count, 2);
-        assert_eq!(commands[0].indices[0], TriangleIndices { i: 3, j: 4, k: 5 });
-        assert_eq!(commands[0].indices[1], TriangleIndices { i: 0, j: 1, k: 2 });
-    }
-
-    #[test]
-    fn triangle_depth_uses_average_transformed_vertex_z() {
-        let mut renderer = SortingRenderer::new_cpu_only();
-        let vertices = vec![
-            Vec3::new(0.0, 0.0, 1.0),
-            Vec3::new(1.0, 0.0, 1.0),
-            Vec3::new(0.0, 1.0, 1.0),
-            Vec3::new(0.0, 0.0, 0.0),
-            Vec3::new(1.0, 0.0, 0.0),
-            Vec3::new(0.0, 1.0, 6.0),
-        ];
-        let indices = vec![
-            TriangleIndices { i: 0, j: 1, k: 2 },
-            TriangleIndices { i: 3, j: 4, k: 5 },
-        ];
-
-        renderer.insert_indexed_triangles(
-            BoundingSphere::new(Vec3::ZERO, 1.0),
-            0,
-            2,
-            0,
-            6,
-            &vertices,
-            &indices,
-            &Mat4::IDENTITY,
-        );
-
-        let commands = renderer.flush_to_draw_commands();
-        assert_eq!(commands.len(), 1);
-        assert_eq!(commands[0].indices[0], TriangleIndices { i: 3, j: 4, k: 5 });
-        assert_eq!(commands[0].indices[1], TriangleIndices { i: 0, j: 1, k: 2 });
-    }
-
-    #[test]
-    fn flush_groups_sorted_triangles_by_source_node() {
-        let mut renderer = SortingRenderer::new_cpu_only();
-        let near_vertices = vec![
-            Vec3::new(0.0, 0.0, 1.0),
-            Vec3::new(1.0, 0.0, 1.0),
-            Vec3::new(0.0, 1.0, 1.0),
-        ];
-        let far_vertices = vec![
-            Vec3::new(0.0, 0.0, 5.0),
-            Vec3::new(1.0, 0.0, 5.0),
-            Vec3::new(0.0, 1.0, 5.0),
-        ];
-        let indices = vec![TriangleIndices { i: 0, j: 1, k: 2 }];
-
-        renderer.insert_indexed_triangles(
-            BoundingSphere::new(Vec3::new(0.0, 0.0, 1.0), 1.0),
-            0,
-            1,
-            0,
-            3,
-            &near_vertices,
-            &indices,
-            &Mat4::IDENTITY,
-        );
-        renderer.insert_indexed_triangles(
-            BoundingSphere::new(Vec3::new(0.0, 0.0, 5.0), 1.0),
-            0,
-            1,
-            0,
-            3,
-            &far_vertices,
-            &indices,
-            &Mat4::IDENTITY,
-        );
-
-        let commands = renderer.flush_to_draw_commands();
-        assert_eq!(commands.len(), 2);
-        assert_eq!(commands[0].triangle_count, 1);
-        assert_eq!(commands[1].triangle_count, 1);
-        assert_ne!(commands[0].node_id, commands[1].node_id);
-    }
-
-    #[test]
-    fn disabled_triangle_draw_suppresses_draw_commands() {
-        let mut renderer = SortingRenderer::new_cpu_only();
-        renderer.enable_triangle_draw(false);
-        renderer.insert_triangles(
-            BoundingSphere::new(Vec3::ZERO, 1.0),
-            0,
-            1,
-            0,
-            3,
-            &Mat4::IDENTITY,
-        );
-
-        let commands = renderer.flush_to_draw_commands();
-        assert!(commands.is_empty());
-    }
 }

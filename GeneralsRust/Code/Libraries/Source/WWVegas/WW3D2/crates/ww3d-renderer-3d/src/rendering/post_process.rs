@@ -11,87 +11,6 @@ use glam::Vec3;
 use std::sync::Arc;
 use wgpu::{CommandEncoder, Device, Queue, Texture, TextureView};
 
-/// Bloom effect parameters (from C++)
-#[derive(Debug, Clone)]
-pub struct BloomSettings {
-    /// Enable bloom effect
-    pub enabled: bool,
-    /// Threshold for bright pass (pixels brighter than this value)
-    pub threshold: f32,
-    /// Blur radius (number of blur passes)
-    pub blur_radius: u32,
-    /// Blur kernel size
-    pub blur_kernel_size: u32,
-    /// Bloom intensity multiplier
-    pub intensity: f32,
-}
-
-impl Default for BloomSettings {
-    fn default() -> Self {
-        Self {
-            enabled: true,
-            threshold: 1.0, // HDR values above 1.0 will bloom
-            blur_radius: 2,
-            blur_kernel_size: 5,
-            intensity: 0.8, // From C++
-        }
-    }
-}
-
-/// Color grading parameters (from C++)
-#[derive(Debug, Clone)]
-pub struct ColorGradingSettings {
-    /// Enable color grading
-    pub enabled: bool,
-    /// Exposure adjustment (-inf to +inf, 0 = no change)
-    pub exposure: f32,
-    /// Gamma correction (0.1 to 5.0, 1.0 = no change, 2.2 = standard)
-    pub gamma: f32,
-    /// Saturation (0.0 = grayscale, 1.0 = normal, >1.0 = oversaturated)
-    pub saturation: f32,
-    /// Brightness adjustment
-    pub brightness: f32,
-    /// Contrast adjustment
-    pub contrast: f32,
-}
-
-impl Default for ColorGradingSettings {
-    fn default() -> Self {
-        Self {
-            enabled: true,
-            exposure: 0.0,
-            gamma: 2.2, // Standard sRGB gamma
-            saturation: 1.0,
-            brightness: 0.0,
-            contrast: 1.0,
-        }
-    }
-}
-
-/// FXAA parameters (from C++)
-#[derive(Debug, Clone)]
-pub struct FxaaSettings {
-    /// Enable FXAA
-    pub enabled: bool,
-    /// Edge detection threshold (lower = more AA, but more blur)
-    pub edge_threshold: f32,
-    /// Edge threshold minimum
-    pub edge_threshold_min: f32,
-    /// Sub-pixel quality (0.0 to 1.0)
-    pub subpixel_quality: f32,
-}
-
-impl Default for FxaaSettings {
-    fn default() -> Self {
-        Self {
-            enabled: true,
-            edge_threshold: 0.063, // From C++
-            edge_threshold_min: 0.0312,
-            subpixel_quality: 0.75,
-        }
-    }
-}
-
 /// Gaussian blur utility
 pub struct GaussianBlur {
     kernel_size: usize,
@@ -150,28 +69,6 @@ pub fn tone_map_reinhard(color: Vec3) -> Vec3 {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn test_bloom_defaults() {
-        let bloom = BloomSettings::default();
-        assert_eq!(bloom.threshold, 1.0);
-        assert_eq!(bloom.blur_radius, 2);
-        assert_eq!(bloom.intensity, 0.8);
-    }
-
-    #[test]
-    fn test_color_grading_defaults() {
-        let grading = ColorGradingSettings::default();
-        assert_eq!(grading.gamma, 2.2);
-        assert_eq!(grading.saturation, 1.0);
-    }
-
-    #[test]
-    fn test_fxaa_defaults() {
-        let fxaa = FxaaSettings::default();
-        assert_eq!(fxaa.edge_threshold, 0.063);
-        assert_eq!(fxaa.subpixel_quality, 0.75);
-    }
 
     #[test]
     fn test_gaussian_blur() {

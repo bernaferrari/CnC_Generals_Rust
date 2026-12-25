@@ -778,21 +778,6 @@ impl Object {
         false
     }
 
-    /// Returns whether an object is inside a specific trigger area.
-    /// C++ Reference: Object.cpp lines 2519-2529
-    pub fn is_inside_trigger(&self, trigger: &PolygonTrigger) -> bool {
-        for i in 0..(self.num_trigger_areas_active as usize) {
-            if self.trigger_info[i].is_inside {
-                if let Some(t) = &self.trigger_info[i].trigger {
-                    if t.same_list_node(trigger) {
-                        return true;
-                    }
-                }
-            }
-        }
-        false
-    }
-
     pub(crate) fn collision_geometry_from_bounds(
         info: &crate::common::GeometryInfo,
         template_type: Option<game_engine::system::geometry::GeometryType>,

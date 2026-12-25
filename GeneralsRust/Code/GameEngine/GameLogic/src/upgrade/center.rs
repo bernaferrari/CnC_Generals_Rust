@@ -53,11 +53,3 @@ where
     f(&center)
 }
 
-pub fn with_upgrade_center_mut<F, R>(f: F) -> R
-where
-    F: FnOnce(&mut UpgradeCenter) -> R,
-{
-    let center = get_upgrade_center();
-    let mut center = center.write().expect("UpgradeCenter lock poisoned");
-    f(&mut center)
-}

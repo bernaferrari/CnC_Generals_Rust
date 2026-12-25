@@ -501,24 +501,6 @@ impl ShaderFilterResources {
         }
         self.gpu.is_some()
     }
-    /// Synchronous explicit native render: no TLS, tactical View or CPU advancement.
-    pub fn composite_live_view_filter(
-        &mut self,
-        device: &wgpu::Device,
-        queue: &wgpu::Queue,
-        encoder: &mut wgpu::CommandEncoder,
-        dest: &wgpu::TextureView,
-        texture: &wgpu::Texture,
-        format: wgpu::TextureFormat,
-        width: u32,
-        height: u32,
-        composite: &ViewFilterComposite,
-        post: &FilterPostRender,
-    ) -> bool {
-        self.composite_retained_view_filter(
-            device, queue, encoder, dest, texture, format, width, height, composite, post, true,
-        )
-    }
 
     /// Reuse the successful prior scene for source skipRender offers. A missing
     /// or resized capture always refreshes, never samples uninitialized history.

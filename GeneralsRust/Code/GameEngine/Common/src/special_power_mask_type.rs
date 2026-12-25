@@ -17,16 +17,6 @@ impl SpecialPowerMaskType {
         Self { bits: 0 }
     }
 
-    pub const fn from_power(power_index: usize) -> Self {
-        if power_index < SPECIALPOWER_COUNT {
-            Self {
-                bits: 1u128 << power_index,
-            }
-        } else {
-            Self::new()
-        }
-    }
-
     pub fn set(&mut self, power_index: usize) {
         if power_index < SPECIALPOWER_COUNT {
             self.bits |= 1u128 << power_index;

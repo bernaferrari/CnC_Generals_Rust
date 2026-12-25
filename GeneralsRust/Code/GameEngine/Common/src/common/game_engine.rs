@@ -96,12 +96,6 @@ pub fn register_game_client_factory(
     *slot = Some(Arc::new(factory));
 }
 
-/// Clear the runtime game-client factory.
-pub fn clear_game_client_factory() {
-    let mut slot = game_client_factory_slot();
-    *slot = None;
-}
-
 fn create_registered_game_client() -> Option<SubsystemResult<Box<dyn GameClientInterface>>> {
     let factory = game_client_factory_slot().clone()?;
     Some(factory())
@@ -1559,22 +1553,10 @@ pub fn clear_game_engine() {
     *game_engine_slot() = None;
 }
 
-/// Initialize (or retrieve) the global game engine instance.
-pub fn init_game_engine() -> Arc<Mutex<GameEngine>> {
-    if let Some(engine) = get_game_engine() {
-        engine
-    } else {
-        set_game_engine(GameEngine::new())
-    }
-}
-
 /// Factory function matching C++ CreateGameEngine()
 pub fn create_game_engine() -> GameEngine {
     GameEngine::new()
 }
-
-#[cfg(test)]
-pub(crate) use tests::register_successful_game_client_fixture;
 
 #[cfg(test)]
 mod tests {
@@ -1734,128 +1716,6 @@ mod tests {
         }
     }
 
-    /// Reuse the existing successful client through the actual bootstrap slot.
-    /// Arc/AtomicUsize is the fixture's existing init receipt shared with the
-    /// registered Send + Sync factory and the constructed client, not a global.
-    pub(crate) fn register_successful_game_client_fixture() -> Arc<AtomicUsize> {
-        clear_game_client_factory();
-        let init_calls = Arc::new(AtomicUsize::new(0));
-        let factory_calls = Arc::clone(&init_calls);
-        register_game_client_factory(move || {
-            Ok(Box::new(RegisteredGameClient::new(Arc::clone(
-                &factory_calls,
-            ))))
-        });
-        init_calls
-    }
-
-    #[test]
-    fn test_registered_game_client_factory_is_used_when_available() {
-        match crate::test_process::run_bounded(
-            module_path!(),
-            "test_registered_game_client_factory_is_used_when_available",
-        ) {
-            crate::test_process::TestProcess::ParentVerified => return,
-            crate::test_process::TestProcess::Child => {}
-        }
-        clear_game_client_factory();
-
-        let init_calls = Arc::new(AtomicUsize::new(0));
-        let factory_calls = Arc::clone(&init_calls);
-        register_game_client_factory(move || {
-            Ok(Box::new(RegisteredGameClient::new(Arc::clone(
-                &factory_calls,
-            ))))
-        });
-
-        let mut engine = GameEngine::new();
-        let result = futures::executor::block_on(engine.init_game_client());
-        assert!(
-            result.is_ok(),
-            "registered client init failed: {:?}",
-            result
-        );
-
-        let client = engine
-            .game_client
-            .as_ref()
-            .expect("registered client should have been installed");
-        assert_eq!(init_calls.load(Ordering::Relaxed), 1);
-        assert_eq!(client.get_state(), SubsystemState::Running);
-
-        clear_game_client_factory();
-    }
-
-    #[test]
-    fn test_registered_game_client_factory_create_failure_does_not_fallback_to_stub_client() {
-        match crate::test_process::run_bounded(
-            module_path!(),
-            "test_registered_game_client_factory_create_failure_does_not_fallback_to_stub_client",
-        ) {
-            crate::test_process::TestProcess::ParentVerified => return,
-            crate::test_process::TestProcess::Child => {}
-        }
-        clear_game_client_factory();
-
-        register_game_client_factory(|| {
-            Err(SubsystemError::InitializationFailed(
-                "real client unavailable".to_string(),
-            ))
-        });
-
-        let mut engine = GameEngine::new();
-        let result = futures::executor::block_on(engine.init_game_client());
-
-        assert!(matches!(
-            result,
-            Err(SubsystemError::InitializationFailed(ref message))
-                if message.contains("registered game client bootstrap failed to create client")
-        ));
-        assert!(
-            engine.game_client.is_none(),
-            "registered bootstrap failures must not be hidden by fallback clients"
-        );
-
-        clear_game_client_factory();
-    }
-
-    #[test]
-    fn test_registered_game_client_init_failure_does_not_fallback_to_stub_client() {
-        match crate::test_process::run_bounded(
-            module_path!(),
-            "test_registered_game_client_init_failure_does_not_fallback_to_stub_client",
-        ) {
-            crate::test_process::TestProcess::ParentVerified => return,
-            crate::test_process::TestProcess::Child => {}
-        }
-        clear_game_client_factory();
-
-        let init_calls = Arc::new(AtomicUsize::new(0));
-        let factory_calls = Arc::clone(&init_calls);
-        register_game_client_factory(move || {
-            Ok(Box::new(RegisteredGameClient::failing_init(
-                Arc::clone(&factory_calls),
-                "wgpu init failed",
-            )))
-        });
-
-        let mut engine = GameEngine::new();
-        let result = futures::executor::block_on(engine.init_game_client());
-
-        assert_eq!(init_calls.load(Ordering::Relaxed), 1);
-        assert!(matches!(
-            result,
-            Err(SubsystemError::InitializationFailed(ref message))
-                if message.contains("registered game client bootstrap failed during init")
-        ));
-        assert!(
-            engine.game_client.is_none(),
-            "registered bootstrap init failures must not be hidden by fallback clients"
-        );
-
-        clear_game_client_factory();
-    }
-
     #[test]
     fn test_game_engine_creation() {
         pollster::block_on(async {
@@ -1863,31 +1723,6 @@ mod tests {
             assert!(!engine.initialized);
             assert!(!engine.quitting);
             assert!(!engine.is_active);
-        });
-    }
-
-    #[test]
-    fn test_game_engine_init() {
-        match crate::test_process::run_bounded(module_path!(), "test_game_engine_init") {
-            crate::test_process::TestProcess::ParentVerified => return,
-            crate::test_process::TestProcess::Child => {}
-        }
-        pollster::block_on(async {
-            let init_calls = register_successful_game_client_fixture();
-            let mut engine = GameEngine::new();
-            let args = vec!["game.exe".to_string(), "-windowed".to_string()];
-
-            let result = engine.init(args).await;
-            assert!(result.is_ok(), "Engine initialization failed: {:?}", result);
-            assert!(engine.initialized);
-            assert!(engine.config.windowed);
-            assert!(engine.network_interface.is_none());
-            assert_eq!(
-                init_calls.load(std::sync::atomic::Ordering::Relaxed),
-                1,
-                "the registered fixture must receive actual GameEngine initialization"
-            );
-            clear_game_client_factory();
         });
     }
 

@@ -258,12 +258,6 @@ impl SceneManagerClass {
         self.release_list.clear();
     }
 
-    /// Set ambient light color
-    pub fn set_ambient_light(&mut self, color: Vec3) {
-        self.ambient_light = color;
-        self.light_environment.set_ambient(color);
-    }
-
     /// Replace the scene lighting environment wholesale
     pub fn set_light_environment(&mut self, environment: LightEnvironmentClass) {
         self.ambient_light = environment.ambient;

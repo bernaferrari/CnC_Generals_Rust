@@ -251,3 +251,6 @@ mod host_reexports;
 pub use host_reexports::*;
 
 pub(crate) use generals_sim::scripting::context::ScriptTriggerWorld;
+
+#[cfg(test)]
+mod names_matrix;

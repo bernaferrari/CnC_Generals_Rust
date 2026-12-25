@@ -325,10 +325,6 @@ impl Anim2DCollection {
         }
     }
 
-    pub fn get_template_head(&self) -> Option<Arc<RwLock<Anim2DTemplate>>> {
-        self.template_head.clone()
-    }
-
     pub fn get_next_template(
         &self,
         template: &Arc<RwLock<Anim2DTemplate>>,

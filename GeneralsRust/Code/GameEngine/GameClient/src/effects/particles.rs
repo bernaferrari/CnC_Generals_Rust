@@ -119,15 +119,6 @@ impl Particle {
         self.angular_velocity *= drag_factor;
     }
 
-    /// Get normalized age (0.0 to 1.0)
-    pub fn normalized_age(&self) -> f32 {
-        if self.lifetime <= 0.0 {
-            1.0
-        } else {
-            (self.age / self.lifetime).clamp(0.0, 1.0)
-        }
-    }
-
     /// Check if particle is alive
     pub fn is_alive(&self) -> bool {
         self.active && self.age < self.lifetime
@@ -378,11 +369,6 @@ impl ParticleSystem {
         }
     }
 
-    /// Add an emitter to the system
-    pub fn add_emitter(&mut self, emitter: ParticleEmitter) {
-        self.emitters.push(emitter);
-    }
-
     /// Update the particle system
     pub fn update(
         &mut self,
@@ -465,11 +451,6 @@ impl ParticleSystem {
         self.stats.update_time_ms = update_start.elapsed().as_secs_f64() * 1000.0;
     }
 
-    /// Set LOD level for this system
-    pub fn set_lod(&mut self, lod: EffectsLOD) {
-        self.lod = lod;
-    }
-
     /// Get active particle count
     pub fn active_particle_count(&self) -> usize {
         self.particles.iter().filter(|p| p.is_alive()).count()
@@ -531,196 +512,9 @@ impl Default for ParticleRenderer {
     }
 }
 
-/// Particle system description for easy creation
-#[derive(Debug, Clone)]
-pub struct ParticleSystemDesc {
-    /// Type of particle system
-    pub particle_type: ParticleType,
-    /// Position
-    pub position: Vec3,
-    /// Scale multiplier
-    pub scale: f32,
-    /// Duration (None = infinite)
-    pub duration: Option<f32>,
-    /// Custom emitter settings
-    pub emitter: Option<ParticleEmitter>,
-    /// Custom forces
-    pub forces: Vec<ParticleForce>,
-}
-
-impl ParticleSystemDesc {
-    /// Create explosion particle system
-    pub fn explosion() -> Self {
-        Self {
-            particle_type: ParticleType::Explosion,
-            position: Vec3::new(0.0, 0.0, 0.0),
-            scale: 1.0,
-            duration: Some(5.0),
-            emitter: None,
-            forces: vec![
-                ParticleForce::Gravity {
-                    strength: Vec3::new(0.0, 0.0, -9.8),
-                },
-                ParticleForce::Drag { coefficient: 0.1 },
-            ],
-        }
-    }
-
-    /// Create fire particle system
-    pub fn fire() -> Self {
-        Self {
-            particle_type: ParticleType::Fire,
-            position: Vec3::new(0.0, 0.0, 0.0),
-            scale: 1.0,
-            duration: None, // Infinite
-            emitter: None,
-            forces: vec![
-                ParticleForce::Wind {
-                    direction: Vec3::new(0.0, 0.0, 1.0),
-                    strength: 2.0,
-                    turbulence: 1.0,
-                },
-                ParticleForce::Drag { coefficient: 0.05 },
-            ],
-        }
-    }
-
-    /// Create smoke particle system
-    pub fn smoke() -> Self {
-        Self {
-            particle_type: ParticleType::Smoke,
-            position: Vec3::new(0.0, 0.0, 0.0),
-            scale: 1.0,
-            duration: Some(10.0),
-            emitter: None,
-            forces: vec![
-                ParticleForce::Wind {
-                    direction: Vec3::new(0.0, 0.0, 1.0),
-                    strength: 1.0,
-                    turbulence: 0.5,
-                },
-                ParticleForce::Drag { coefficient: 0.02 },
-            ],
-        }
-    }
-
-    /// Set position
-    pub fn at_position(mut self, x: f32, y: f32, z: f32) -> Self {
-        self.position = Vec3::new(x, y, z);
-        self
-    }
-
-    /// Set scale
-    pub fn with_scale(mut self, scale: f32) -> Self {
-        self.scale = scale;
-        self
-    }
-
-    /// Set duration
-    pub fn with_duration(mut self, duration: f32) -> Self {
-        self.duration = Some(duration);
-        self
-    }
-
-    /// Create the actual particle system
-    pub fn build(self, id: ParticleSystemId) -> ParticleSystem {
-        let mut system = ParticleSystem::new(id, self.particle_type, self.position);
-        system.scale = self.scale;
-        system.lifetime = self.duration;
-
-        // Add forces
-        system.forces = self.forces;
-
-        // Add default emitter if none specified
-        if let Some(emitter) = self.emitter {
-            system.add_emitter(emitter);
-        } else {
-            let mut emitter = ParticleEmitter::new(self.position);
-
-            // Configure emitter based on particle type
-            match self.particle_type {
-                ParticleType::Explosion => {
-                    emitter.emission_rate = 500.0;
-                    emitter.speed_range = (5.0, 15.0);
-                    emitter.size_range = (0.2, 0.8);
-                    emitter.lifetime_range = (1.0, 3.0);
-                    emitter.color = [1.0, 0.5, 0.2, 1.0]; // Orange
-                    emitter.color_variation = 0.3;
-                    emitter.spread_angle = std::f32::consts::PI; // Full sphere
-                    emitter.emitter_lifetime = Some(0.5); // Quick burst
-                }
-
-                ParticleType::Fire => {
-                    emitter.emission_rate = 100.0;
-                    emitter.speed_range = (0.5, 2.0);
-                    emitter.size_range = (0.1, 0.4);
-                    emitter.lifetime_range = (2.0, 5.0);
-                    emitter.color = [1.0, 0.3, 0.1, 0.8]; // Red-orange
-                    emitter.color_variation = 0.2;
-                    emitter.spread_angle = 0.5;
-                    emitter.direction = Vec3::new(0.0, 0.0, 1.0); // Upward
-                }
-
-                ParticleType::Smoke => {
-                    emitter.emission_rate = 50.0;
-                    emitter.speed_range = (0.2, 1.0);
-                    emitter.size_range = (0.3, 1.0);
-                    emitter.lifetime_range = (5.0, 10.0);
-                    emitter.color = [0.3, 0.3, 0.3, 0.6]; // Gray
-                    emitter.color_variation = 0.1;
-                    emitter.spread_angle = 0.3;
-                    emitter.direction = Vec3::new(0.0, 0.0, 1.0); // Upward
-                }
-
-                _ => {} // Use defaults for other types
-            }
-
-            system.add_emitter(emitter);
-        }
-
-        system
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn test_particle_creation() {
-        crate::test_support::ensure_ambient_host();
-        let position = Vec3::new(1.0, 2.0, 3.0);
-        let velocity = Vec3::new(0.5, 1.0, 0.0);
-        let particle = Particle::new(position, velocity, 1.0, [1.0, 1.0, 1.0, 1.0], 5.0);
-
-        assert_eq!(particle.position, position);
-        assert_eq!(particle.velocity, velocity);
-        assert_eq!(particle.lifetime, 5.0);
-        assert!(particle.is_alive());
-        assert_eq!(particle.normalized_age(), 0.0);
-    }
-
-    #[test]
-    fn test_particle_aging() {
-        crate::test_support::ensure_ambient_host();
-        let mut particle = Particle::new(
-            Vec3::new(0.0, 0.0, 0.0),
-            Vec3::new(0.0, 0.0, 0.0),
-            1.0,
-            [1.0, 1.0, 1.0, 1.0],
-            2.0,
-        );
-
-        // Age particle halfway
-        particle.age = 1.0;
-        assert_eq!(particle.normalized_age(), 0.5);
-        assert!(particle.is_alive());
-
-        // Age particle to death
-        particle.age = 2.5;
-        assert!(particle.normalized_age() >= 1.0);
-        assert!(!particle.is_alive());
-    }
 
     #[test]
     fn test_particle_forces() {
@@ -753,46 +547,6 @@ mod tests {
         let particles = emitter.update(&mut Default::default(), 0.1); // 0.1 second
         // Should emit approximately 10 particles (100 * 0.1)
         assert!(particles.len() >= 8 && particles.len() <= 12); // Some variance due to accumulator
-    }
-
-    #[test]
-    fn test_particle_system() {
-        crate::test_support::ensure_ambient_host();
-        let mut system =
-            ParticleSystem::new(1, ParticleType::Explosion, Vec3::new(0.0, 0.0, 0.0));
-
-        let emitter = ParticleEmitter::new(Vec3::new(0.0, 0.0, 0.0));
-        system.add_emitter(emitter);
-
-        let config = EffectsConfig::default();
-
-        // Initially no particles
-        assert_eq!(system.active_particle_count(), 0);
-
-        // Update should create particles
-        system.update(&mut Default::default(), 0.1, &config);
-        assert!(system.active_particle_count() > 0);
-
-        // System should not be finished while emitters are active
-        assert!(!system.is_finished());
-    }
-
-    #[test]
-    fn test_particle_system_desc() {
-        crate::test_support::ensure_ambient_host();
-        let desc = ParticleSystemDesc::explosion()
-            .at_position(10.0, 20.0, 30.0)
-            .with_scale(2.0)
-            .with_duration(3.0);
-
-        let system = desc.build(42);
-
-        assert_eq!(system.id, 42);
-        assert_eq!(system.particle_type, ParticleType::Explosion);
-        assert_eq!(system.position, Vec3::new(10.0, 20.0, 30.0));
-        assert_eq!(system.scale, 2.0);
-        assert_eq!(system.lifetime, Some(3.0));
-        assert!(!system.emitters.is_empty());
     }
 
     #[test]

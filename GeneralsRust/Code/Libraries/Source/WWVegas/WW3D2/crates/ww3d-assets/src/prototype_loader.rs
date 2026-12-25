@@ -1360,10 +1360,6 @@ impl DefaultLoaders {
         loaders
     }
 
-    /// Install all default loaders into an asset manager
-    pub fn install_into(&self, loaders: &mut Vec<Box<dyn PrototypeLoader>>) {
-        Self::push_all(loaders);
-    }
 }
 
 impl Default for DefaultLoaders {
@@ -1435,63 +1431,4 @@ mod tests {
         assert!(unknown_loader.is_none());
     }
 
-    #[test]
-    fn test_default_loaders_installation() {
-        let default_loaders = DefaultLoaders::new();
-        let mut loaders: Vec<Box<dyn PrototypeLoader>> = Vec::new();
-
-        default_loaders.install_into(&mut loaders);
-
-        assert_eq!(loaders.len(), 14);
-        assert!(loaders.iter().any(|l| l.can_load(W3D_CHUNK_MESH)));
-        assert!(loaders.iter().any(|l| l.can_load(W3D_CHUNK_HMODEL)));
-        assert!(loaders.iter().any(|l| l.can_load(W3D_CHUNK_HIERARCHY)));
-        assert!(loaders.iter().any(|l| l.can_load(W3D_CHUNK_ANIMATION)));
-        assert!(
-            loaders
-                .iter()
-                .any(|l| l.can_load(ww3d_core::W3D_CHUNK_COLLECTION))
-        );
-        assert!(loaders.iter().any(|l| l.can_load(ww3d_core::W3D_CHUNK_BOX)));
-        assert!(
-            loaders
-                .iter()
-                .any(|l| l.can_load(ww3d_core::W3D_CHUNK_HLOD))
-        );
-        assert!(
-            loaders
-                .iter()
-                .any(|l| l.can_load(ww3d_core::W3D_CHUNK_LODMODEL))
-        );
-        assert!(
-            loaders
-                .iter()
-                .any(|l| l.can_load(ww3d_core::W3D_CHUNK_AGGREGATE))
-        );
-        assert!(
-            loaders
-                .iter()
-                .any(|l| l.can_load(ww3d_core::W3D_CHUNK_NULL_OBJECT))
-        );
-        assert!(
-            loaders
-                .iter()
-                .any(|l| l.can_load(ww3d_core::W3D_CHUNK_DAZZLE))
-        );
-        assert!(
-            loaders
-                .iter()
-                .any(|l| l.can_load(ww3d_core::W3D_CHUNK_RING))
-        );
-        assert!(
-            loaders
-                .iter()
-                .any(|l| l.can_load(ww3d_core::W3D_CHUNK_SPHERE))
-        );
-        assert!(
-            loaders
-                .iter()
-                .any(|l| l.can_load(ww3d_core::W3D_CHUNK_EMITTER))
-        );
-    }
 }

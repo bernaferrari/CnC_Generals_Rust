@@ -79,11 +79,6 @@ impl PhysicsMotionState {
         self.effective_non_aero_friction(module_friction)
     }
 
-    /// C++ `PhysicsBehavior::getZFriction`.
-    pub fn effective_z_friction(&self, module_friction: f32) -> f32 {
-        self.effective_non_aero_friction(module_friction)
-    }
-
     fn effective_non_aero_friction(&self, module_friction: f32) -> f32 {
         (module_friction + self.extra_friction).clamp(MIN_NON_AERO_FRICTION, MAX_FRICTION)
     }
@@ -103,17 +98,6 @@ impl PhysicsMotionState {
     /// the object reaches the ground (`PhysicsUpdate.cpp:762-763`).
     pub fn clear_allow_to_fall_on_ground(&mut self) {
         self.allow_to_fall = false;
-    }
-
-    /// C++ end-of-update airborne latch. Grounded objects always leave
-    /// freefall (`PhysicsUpdate.cpp:872-879`); the previous-frame airborne
-    /// witness is then overwritten even when the object never left the ground
-    /// (`PhysicsUpdate.cpp:895-896`).
-    pub fn finish_frame_airborne(&mut self, airborne_at_end: bool) {
-        if !airborne_at_end {
-            self.is_in_freefall = false;
-        }
-        self.was_airborne_last_frame = airborne_at_end;
     }
 
     /// Arm the host continuation for C++'s synchronous ground collision.
@@ -164,22 +148,6 @@ mod tests {
     }
 
     #[test]
-    fn non_aero_friction_adds_extra_then_applies_cpp_bounds() {
-        let mut state = PhysicsMotionState::default();
-        assert_eq!(state.effective_forward_friction(0.15), 0.15);
-        assert_eq!(state.effective_lateral_friction(0.15), 0.15);
-        assert_eq!(state.effective_z_friction(0.8), 0.8);
-
-        state.extra_friction = -1.0;
-        assert_eq!(state.effective_forward_friction(0.15), MIN_NON_AERO_FRICTION);
-        assert_eq!(state.effective_lateral_friction(0.0), MIN_NON_AERO_FRICTION);
-        assert_eq!(state.effective_z_friction(0.8), MIN_NON_AERO_FRICTION);
-
-        state.extra_friction = 1.0;
-        assert_eq!(state.effective_forward_friction(0.15), MAX_FRICTION);
-    }
-
-    #[test]
     fn aerodynamic_friction_has_zero_floor_and_same_upper_bound() {
         let mut state = PhysicsMotionState::default();
         state.extra_friction = -0.25;
@@ -218,27 +186,6 @@ mod tests {
         assert!(!state.allow_to_fall);
         assert!(state.stick_to_ground);
         assert!(state.is_in_freefall);
-    }
-
-    #[test]
-    fn finish_frame_ground_clears_freefall_and_latches_not_airborne() {
-        let mut state = PhysicsMotionState::default();
-        state.allow_to_fall = true;
-        state.is_in_freefall = true;
-        state.was_airborne_last_frame = true;
-        state.finish_frame_airborne(false);
-        assert!(!state.is_in_freefall);
-        assert!(!state.was_airborne_last_frame);
-        assert!(state.allow_to_fall, "ALLOW_TO_FALL clears at ground contact earlier in the update");
-    }
-
-    #[test]
-    fn finish_frame_airborne_preserves_freefall_and_latches_airborne() {
-        let mut state = PhysicsMotionState::default();
-        state.is_in_freefall = true;
-        state.finish_frame_airborne(true);
-        assert!(state.is_in_freefall);
-        assert!(state.was_airborne_last_frame);
     }
 
     #[test]

@@ -103,11 +103,6 @@ impl<G, T> ProjectedRwLock<G, T> {
     }
 
     #[inline]
-    pub fn same_group(&self, other: &Self) -> bool {
-        std::sync::Arc::ptr_eq(&self.group, &other.group)
-    }
-
-    #[inline]
     pub fn read(&self) -> parking_lot::MappedRwLockReadGuard<'_, T> {
         parking_lot::RwLockReadGuard::map(self.group.read(), self.project_ref)
     }

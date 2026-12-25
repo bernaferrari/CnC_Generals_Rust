@@ -283,18 +283,3 @@ fn advance_single_player_load_screen_prelude(
     }
 }
 
-fn skip_single_player_load_screen_prelude(
-    wm: &mut WindowManager,
-    runtime: &mut LoadScreenOperation<'_>,
-) -> LoadScreenPreludeOutcome {
-    let state = with_single_player_load_screen_state(|state| state.prelude_state, runtime);
-    if matches!(
-        state,
-        LoadScreenPreludeState::Movie | LoadScreenPreludeState::VoiceDelay
-    ) {
-        complete_single_player_load_screen_prelude(wm, LoadScreenPreludeOutcome::Skipped, runtime);
-        LoadScreenPreludeOutcome::Skipped
-    } else {
-        single_player_prelude_outcome(state)
-    }
-}

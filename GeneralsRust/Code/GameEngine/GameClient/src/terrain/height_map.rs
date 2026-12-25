@@ -25,68 +25,6 @@ mod tests;
 
 pub const K_MAX_HEIGHT: u8 = 255;
 pub const NUM_SOURCE_TILES: usize = 1024;
-pub const NUM_BLEND_TILES: usize = 16192;
-
-const K_HORIZ: usize = 0;
-const K_VERT: usize = 1;
-const K_LDIAG: usize = 2;
-const K_RDIAG: usize = 3;
-const K_LLDIAG: usize = 4;
-const K_LRDIAG: usize = 5;
-const K_INV: usize = 6;
-const NUM_ALPHA_TILES: usize = 12;
-
-/// Result of C++ `WorldHeightMap::getExtraAlphaUVData`.
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub struct ExtraAlphaUvData {
-    pub u: [f32; 4],
-    pub v: [f32; 4],
-    pub alpha: [u8; 4],
-    pub need_flip: bool,
-    pub cliff: bool,
-}
-
-impl Default for ExtraAlphaUvData {
-    fn default() -> Self {
-        Self {
-            u: [0.0, 1.0, 1.0, 0.0],
-            v: [0.0, 0.0, 1.0, 1.0],
-            alpha: [0; 4],
-            need_flip: false,
-            cliff: false,
-        }
-    }
-}
-
-/// One GPU extra-blend vertex (Y-up: x, height, z).
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub struct ExtraBlendDrawVertex {
-    pub position: [f32; 3],
-    pub tex_coords: [f32; 2],
-    pub color: [f32; 4],
-}
-
-/// Two-triangle extra-blend overlay mesh (C++ second 3-way pass).
-#[derive(Debug, Clone, Default, PartialEq)]
-pub struct ExtraBlendDrawMesh {
-    pub vertices: Vec<ExtraBlendDrawVertex>,
-    pub indices: Vec<u32>,
-    pub tile_count: usize,
-}
-
-impl ExtraBlendDrawMesh {
-    pub fn is_empty(&self) -> bool {
-        self.vertices.is_empty() || self.indices.is_empty()
-    }
-
-    pub fn vertex_count(&self) -> usize {
-        self.vertices.len()
-    }
-
-    pub fn index_count(&self) -> usize {
-        self.indices.len()
-    }
-}
 
 /// C++ `TCliffInfo` — per-cell mutant/flip UVs for steep faces.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -196,24 +134,6 @@ pub struct HeightMap {
     pub draw_origin_y: i32,
     pub draw_width: i32,
     pub draw_height: i32,
-}
-
-/// Height modification operation
-#[derive(Debug, Clone, Copy)]
-pub enum HeightModOperation {
-    Raise,
-    Lower,
-    Flatten(f32), // Target height
-    Smooth,
-}
-
-/// Vertex data for heightmap mesh generation
-#[repr(C)]
-#[derive(Debug, Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
-pub struct HeightMapVertex {
-    pub position: [f32; 3],
-    pub normal: [f32; 3],
-    pub tex_coords: [f32; 2],
 }
 
 /// Heightmap statistics

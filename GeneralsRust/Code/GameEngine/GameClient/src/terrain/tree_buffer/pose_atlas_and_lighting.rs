@@ -194,20 +194,6 @@ pub struct TreeTgaHeader {
     pub image_height: i32,
 }
 
-impl TreeTgaHeader {
-    /// Uncompressed truecolor TGA (type 2) 32bpp.
-    #[must_use]
-    pub fn truecolor(image_width: i32, image_height: i32) -> Self {
-        Self {
-            color_map_type: 0,
-            image_type: 0x2,
-            pixel_depth: 32,
-            image_width,
-            image_height,
-        }
-    }
-}
-
 /// Named TGA stand-in for `W3DTreeBuffer::updateTexture` file open.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TreeTileImageSpec {

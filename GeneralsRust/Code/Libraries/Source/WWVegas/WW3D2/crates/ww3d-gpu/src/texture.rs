@@ -94,40 +94,6 @@ impl GpuTexture {
         Self::new(device, &desc)
     }
 
-    /// Create a cube texture
-    pub fn create_cube(
-        device: &crate::device::GpuDevice,
-        size: u32,
-        format: wgpu::TextureFormat,
-        usage: wgpu::TextureUsages,
-        label: Option<&str>,
-    ) -> Result<Self, GpuError> {
-        let desc = wgpu::TextureDescriptor {
-            label,
-            size: wgpu::Extent3d {
-                width: size,
-                height: size,
-                depth_or_array_layers: 6,
-            },
-            mip_level_count: 1,
-            sample_count: 1,
-            dimension: wgpu::TextureDimension::D2,
-            format,
-            usage,
-            view_formats: &[],
-        };
-
-        let mut texture = Self::new(device, &desc)?;
-
-        // Create cube map view
-        texture.view = texture.texture.create_view(&wgpu::TextureViewDescriptor {
-            dimension: Some(wgpu::TextureViewDimension::Cube),
-            ..Default::default()
-        });
-
-        Ok(texture)
-    }
-
     /// Write texture data
     pub fn write_data(
         &mut self,

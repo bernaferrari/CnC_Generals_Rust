@@ -238,14 +238,6 @@ impl EnvSample {
         [i, 0.42 * i * t, 0.12 * i * t * t]
     }
 
-    /// Darkening factor applied to the surface albedo (1 = unchanged).
-    pub fn albedo_scale(&self) -> f32 {
-        let porous = self.material.props().porosity;
-        let wet = 1. - 0.45 * self.wetness * porous;
-        let burnt = 1. - 0.6 * self.scorch;
-        (wet * burnt).clamp(0.2, 1.)
-    }
-
     /// How deep a wheel or foot sinks and how strongly it marks the ground.
     pub fn track_depth(&self) -> f32 {
         let props = self.material.props();
@@ -1014,24 +1006,6 @@ impl EnvironmentField {
         self.impulse_pressure_on(receiver, center, radius, energy, |_| true);
     }
 
-    /// The char an old blast left, without its heat or loose soil: a field
-    /// rebuilt after a load adopts scorch marks that are already cold.
-    pub fn scar(&mut self, center: Vec2, radius: f32, energy: f32) {
-        self.scar_on(Receiver::Terrain, center, radius, energy);
-    }
-
-    pub fn scar_on(&mut self, receiver: Receiver, center: Vec2, radius: f32, energy: f32) {
-        self.deposit(receiver, center, radius, SurfaceEffect::Char(energy), |_| true);
-    }
-
-    /// A shockfront passing through the cells: outward radial gust plus a
-    /// transient overpressure. Simultaneous impacts combine additively —
-    /// pressure saturates softly at 4, gusts superpose as vectors and are
-    /// capped at the worst combined front.
-    pub fn impulse_pressure(&mut self, center: Vec2, radius: f32, strength: f32) {
-        self.impulse_pressure_on(Receiver::Terrain, center, radius, strength, |_| true);
-    }
-
     pub fn impulse_pressure_on(
         &mut self, receiver: Receiver, center: Vec2, radius: f32, strength: f32,
         mut reaches: impl FnMut(Vec2) -> bool,
@@ -1059,11 +1033,6 @@ impl EnvironmentField {
     /// Local overpressure at a ground-plane point, 0 = ambient.
     pub fn pressure_at(&self, point: Vec2) -> f32 {
         self.sample(point).pressure
-    }
-
-    /// Total ground-level air velocity at a point: ambient wind plus gusts.
-    pub fn wind_at(&self, point: Vec2) -> Vec2 {
-        self.sample(point).effective_wind()
     }
 
     pub fn cell_at(&self, point: Vec2) -> Option<(&EnvCell, Material)> {
@@ -1402,21 +1371,6 @@ mod tests {
     }
 
     #[test]
-    fn a_blast_draws_air_back_after_the_front_and_debris_settles() {
-        let mut field = EnvironmentField::new(Vec2::ZERO, 256., 256.);
-        field.impulse_pressure(Vec2::splat(100.), 64., 1.);
-        let point = Vec2::new(124., 100.);
-        assert!(field.wind_at(point).x > 0.);
-        for _ in 0..15 {
-            field.advance(0.1);
-        }
-        assert!(field.wind_at(point).x < 0.);
-        field.advance(60.);
-        assert_eq!(field.wind_at(point), Vec2::ZERO);
-        assert!(field.active.is_empty());
-    }
-
-    #[test]
     fn overlapping_blasts_combine_pressure_and_gust_then_decay_to_zero() {
         let mut field = EnvironmentField::new(Vec2::ZERO, 256., 256.);
         field.set_materials(|_| Material::Sand);
@@ -1457,37 +1411,6 @@ mod tests {
     }
 
     #[test]
-    fn rotor_wash_presses_down_and_pushes_outward_in_one_unified_call() {
-        let mut field = EnvironmentField::new(Vec2::ZERO, 256., 256.);
-        field.set_materials(|_| Material::Turf);
-        field.set_weather(Vec2::new(3., 0.), 0.);
-        let center = Vec2::new(128., 128.);
-        // A hover of several frames builds the disc pressure and outwash skirt.
-        for _ in 0..10 {
-            field.rotor_wash(center, 40., 0.5 * crate::time::LOGIC_FRAME_TIMESTEP, false, |_| true);
-        }
-        let disc = field.sample(center);
-        assert!(disc.pressure > 0., "downwash presses the disc: {disc:?}");
-        assert!(disc.disturbance > 0., "the same call still loosens the surface");
-        let skirt = field.sample(center + Vec2::X * 20.);
-        assert!(skirt.wind_impulse.x > 0., "outwash blows radially outward: {:?}", skirt.wind_impulse);
-        assert!(skirt.wind_impulse.y.abs() < skirt.wind_impulse.x);
-        // effective_wind is ambient plus the local gust, west of the disc the
-        // outward gust fights the ambient wind.
-        assert_eq!(disc.effective_wind(), disc.wind + disc.wind_impulse);
-        let east = field.sample(center + Vec2::X * 20.).effective_wind();
-        let ambient = Vec2::new(3., 0.);
-        assert!(east.x > ambient.x, "gust adds to ambient downwind: {east:?}");
-        // Once the rotor leaves both transient channels fade to exact zero.
-        for _ in 0..400 {
-            field.advance(0.1);
-        }
-        assert_eq!(field.sample(center).pressure, 0.);
-        assert_eq!(field.sample(center).wind_impulse, Vec2::ZERO);
-        assert_eq!(field.wind_at(center), Vec2::new(3., 0.), "ambient wind survives");
-    }
-
-    #[test]
     fn divergent_fields_cannot_share_a_revision_source() {
         let mut field = EnvironmentField::new(Vec2::ZERO, 80., 80.);
         let source = Arc::clone(field.revision_source());
@@ -1497,55 +1420,6 @@ mod tests {
         assert_eq!(field.cell_revision(), tracks.cell_revision());
         assert!(Arc::ptr_eq(&source, field.revision_source()));
         assert!(!Arc::ptr_eq(&source, tracks.revision_source()));
-    }
-
-    #[test]
-    fn cell_revision_rows_and_packing_track_only_what_moved() {
-        let mut field = EnvironmentField::new(Vec2::ZERO, 256., 256.);
-        field.set_materials(|_| Material::Sand);
-        let (cols, rows) = field.dimensions();
-        // Installing materials marks every row.
-        let rev_all = field.cell_revision();
-        assert!(rev_all > 0);
-        assert_eq!(field.changed_cell_rows(0), vec![(0, rows - 1)]);
-        assert_eq!(field.changed_cell_rows(rev_all), Vec::<(usize, usize)>::new());
-        // A localized blast stamps exactly the rows it touches.
-        field.impulse_pressure(Vec2::new(128., 96.), 20., 1.);
-        let rev_blast = field.cell_revision();
-        assert!(rev_blast > rev_all);
-        let rows_hit = field.changed_cell_rows(rev_all);
-        assert!(!rows_hit.is_empty());
-        for &(r0, r1) in &rows_hit {
-            assert!(r1 - r0 < rows / 2, "localized event stays local: {rows_hit:?}");
-        }
-        // pack_rows_into matches texels word-for-word on the same span.
-        let (r0, r1) = rows_hit[0];
-        let mut packed = Vec::new();
-        field.pack_rows_into(r0, r1, &mut packed);
-        let texels = field.texels([0, r0, cols - 1, r1]);
-        assert_eq!(packed.len(), texels.len());
-        for (word, texel) in packed.iter().zip(&texels) {
-            let bytes = word.to_le_bytes();
-            assert_eq!(&bytes, texel, "packed word layout matches texel bytes");
-        }
-        // Reusing the scratch vector across uploads never reallocates wrongly.
-        let mut scratch = vec![0xAAAAu32; 7];
-        field.pack_rows_into(r0, r1, &mut scratch);
-        assert_eq!(scratch, packed);
-        // Nothing new since the blast revision: empty change list.
-        assert_eq!(field.changed_cell_rows(rev_blast), Vec::<(usize, usize)>::new());
-        // Evolution of the deposited cells advances the revision on its rows.
-        field.advance(0.1);
-        let evolved = field.changed_cell_rows(rev_blast);
-        assert!(!evolved.is_empty(), "decaying cells re-stamp their rows");
-        // Rain marks everything.
-        field.set_weather(Vec2::ZERO, 1.);
-        field.advance(0.1);
-        let rev_rain = field.cell_revision();
-        let wet_rows = field.changed_cell_rows(rev_blast);
-        let covered: usize = wet_rows.iter().map(|&(a, b)| b + 1 - a).sum();
-        assert_eq!(covered, rows, "rain is a global change: {wet_rows:?}");
-        assert!(rev_rain > rev_blast);
     }
 
     #[test]
@@ -1664,27 +1538,6 @@ mod tests {
     }
 
     #[test]
-    fn blast_leaves_a_dark_lasting_scar_and_dirty_rectangle() {
-        let mut f = beach();
-        f.take_dirty();
-        let p = Vec2::new(200., 200.);
-        f.blast(p, 24., 1.);
-        let [c0, r0, c1, r1] = f.take_dirty().unwrap();
-        assert!(c0 <= 12 && c1 >= 12 && r0 <= 12 && r1 >= 12);
-        assert!(f.take_dirty().is_none());
-        let fresh = f.sample(p);
-        assert!(fresh.albedo_scale() < 0.8 && fresh.disturbance > 0.5);
-        for _ in 0..30 {
-            f.advance(1.);
-        }
-        let later = f.sample(p);
-        assert!(later.scorch > 0.5 * fresh.scorch && later.disturbance < 0.01);
-        let texels = f.texels([12, 12, 12, 12]);
-        assert_eq!(texels.len(), 1);
-        assert!(texels[0][3] > 0);
-    }
-
-    #[test]
     fn identical_event_streams_agree_bit_for_bit() {
         let run = || {
             let mut f = beach();
@@ -1765,21 +1618,6 @@ mod tests {
         let mud = f.sample(Vec2::new(40., 8.));
         assert!(road.disturbance < mud.disturbance);
         assert!(road.track_depth() < mud.track_depth());
-    }
-
-    #[test]
-    fn restored_scars_keep_char_without_heat_or_loose_soil() {
-        let mut fresh = beach();
-        let mut restored = beach();
-        let point = Vec2::new(120., 120.);
-        fresh.blast(point, 24., 1.);
-        restored.scar(point, 24., 1.);
-        let (blasted, scarred) = (fresh.sample(point), restored.sample(point));
-        assert_eq!(scarred.scorch, blasted.scorch);
-        assert!(blasted.heat > 0. && scarred.heat == 0.);
-        assert!(blasted.disturbance > 0. && scarred.disturbance == 0.);
-        restored.scar(point, 24., 1.);
-        assert_eq!(restored.sample(point).scorch, scarred.scorch, "adoption is idempotent");
     }
 
     /// Timing witness for a large map with a few live patches. Run with

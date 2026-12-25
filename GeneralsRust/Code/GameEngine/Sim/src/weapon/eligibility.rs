@@ -300,26 +300,6 @@ where
     true
 }
 
-/// SpawnBehavior.cpp:424-458 result aggregation. The sim owns the early
-/// Possible/PossibleAfterMoving return and InvalidShot-over-NotPossible priority.
-pub fn aggregate_spawn_weapon_results(
-    results: impl IntoIterator<Item = CanAttackResult>,
-) -> CanAttackResult {
-    let mut invalid_shot = false;
-    for result in results {
-        match result {
-            CanAttackResult::Possible | CanAttackResult::PossibleAfterMoving => return result,
-            CanAttackResult::InvalidShot => invalid_shot = true,
-            CanAttackResult::NotPossible => {}
-        }
-    }
-    if invalid_shot {
-        CanAttackResult::InvalidShot
-    } else {
-        CanAttackResult::NotPossible
-    }
-}
-
 /// Execute C++ `WeaponSet::getAbleToUseWeaponAgainstTarget` (WeaponSet.cpp:581-760).
 pub fn evaluate_weapon_eligibility<H>(
     query: WeaponEligibilityQuery,
@@ -892,21 +872,4 @@ mod tests {
         );
     }
 
-    #[test]
-    fn spawn_aggregation_prioritizes_invalid_after_not_possible() {
-        assert_eq!(
-            aggregate_spawn_weapon_results([
-                CanAttackResult::NotPossible,
-                CanAttackResult::InvalidShot,
-            ]),
-            CanAttackResult::InvalidShot
-        );
-        assert_eq!(
-            aggregate_spawn_weapon_results([
-                CanAttackResult::InvalidShot,
-                CanAttackResult::PossibleAfterMoving,
-            ]),
-            CanAttackResult::PossibleAfterMoving
-        );
-    }
 }

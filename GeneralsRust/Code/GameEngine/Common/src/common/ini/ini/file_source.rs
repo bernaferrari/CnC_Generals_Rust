@@ -17,54 +17,6 @@ use super::{
     get_extra_block_parser,
 };
 
-async fn collect_ini_files_current_then_nested(
-    dir_path: &Path,
-    subdirs: bool,
-) -> INIResult<(Vec<PathBuf>, Vec<PathBuf>)> {
-    let mut current_dir_files = Vec::new();
-    let mut nested_files = Vec::new();
-    let mut pending = vec![dir_path.to_path_buf()];
-    let mut first = true;
-
-    while let Some(current) = pending.pop() {
-        let mut child_dirs = Vec::new();
-        if let Ok(entries) = std::fs::read_dir(&current) {
-            for entry in entries {
-                let Ok(entry) = entry else {
-                    continue;
-                };
-                let path = entry.path();
-                if path.is_file() {
-                    if path
-                        .extension()
-                        .is_some_and(|ext| ext.eq_ignore_ascii_case("ini"))
-                    {
-                        if first {
-                            current_dir_files.push(path);
-                        } else {
-                            nested_files.push(path);
-                        }
-                    }
-                } else if subdirs && path.is_dir() {
-                    child_dirs.push(path);
-                }
-            }
-        }
-        if subdirs {
-            child_dirs.sort();
-            // DFS after sort so nested directories stay machine-consistent.
-            for child in child_dirs.into_iter().rev() {
-                pending.push(child);
-            }
-        }
-        first = false;
-    }
-
-    current_dir_files.sort();
-    nested_files.sort();
-    Ok((current_dir_files, nested_files))
-}
-
 /// Loose extracts keep `Data/INI/...` under a repo folder. Archive members use
 /// that virtual suffix, not the absolute loose path.
 fn archive_virtual_ini_name(path: &Path) -> String {
@@ -79,35 +31,6 @@ fn archive_virtual_ini_name(path: &Path) -> String {
 }
 
 impl INI {
-
-    /// Load all INI files in the specified directory.
-    ///
-    /// C++ `INI::loadDirectory` (INI.cpp:188-237) loads every current-directory
-    /// file first, then subdirectory files, so nested override precedence matches
-    /// retail and stays machine-consistent for network play.
-    pub async fn load_directory<P: AsRef<Path>>(
-        &mut self,
-        dir_name: P,
-        subdirs: bool,
-        load_type: INILoadType,
-    ) -> INIResult<()> {
-        let dir_path = dir_name.as_ref();
-        if !dir_path.exists() || !dir_path.is_dir() {
-            return Err(INIError::InvalidDirectory);
-        }
-
-        let (current_dir_files, nested_files) =
-            collect_ini_files_current_then_nested(dir_path, subdirs).await?;
-
-        for file_path in current_dir_files {
-            self.load(&file_path, load_type)?;
-        }
-        for file_path in nested_files {
-            self.load(&file_path, load_type)?;
-        }
-
-        Ok(())
-    }
 
     /// Load and parse an INI file
     pub fn load<P: AsRef<Path>>(&mut self, filename: P, load_type: INILoadType) -> INIResult<()> {
@@ -386,23 +309,6 @@ impl INI {
         result
     }
 
-    /// Parse the prepared source and deliver each MapCache block to a borrowed sink.
-    pub fn parse_current_file_with_map_cache_sink(
-        &mut self,
-        sink: &mut dyn FnMut(String, super::super::ini_map_cache::MapMetaData),
-    ) -> INIResult<()> {
-        self.parse_file_with_owned_definitions(
-            None,
-            None,
-            None,
-            Some(sink),
-            None,
-            None,
-            None,
-            None,
-        )
-    }
-
     /// Parse the prepared source with the receiving owner's localized-text lookup.
     pub fn parse_current_file_with_map_cache_sink_and_lookup(
         &mut self,
@@ -510,14 +416,6 @@ impl INI {
             None,
             None,
         )
-    }
-
-    /// Parse MiscAudio into a caller-owned object, skipping other block types.
-    pub fn parse_current_file_into_misc_audio(
-        &mut self,
-        audio: &mut super::super::ini_misc_audio::MiscAudio,
-    ) -> INIResult<()> {
-        self.parse_file_with_owned_definitions(None, None, None, None, None, None, Some(audio), None)
     }
 
     fn parse_file_with_owned_definitions(

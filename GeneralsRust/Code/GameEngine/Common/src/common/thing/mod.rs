@@ -100,10 +100,7 @@ pub use update_module::{
     UpdateSleepTime,
 };
 
-pub use module_factory::{
-    ModuleFactory, ModuleTemplate, NewModuleDataProc, NewModuleProc, get_module_factory,
-    init_module_factory, shutdown_module_factory,
-};
+pub use module_factory::{ModuleFactory, ModuleTemplate, NewModuleDataProc, NewModuleProc, get_module_factory, init_module_factory};
 
 pub use thing::{
     BaseThing, KindOfMaskType, KindOfType, register_align_on_terrain,
@@ -127,94 +124,9 @@ pub use thing_template::{
     RadarPriorityType, ThingTemplate, ThingTemplateAudioType, WeaponTemplateSet,
 };
 
-/// Initialize the entire Thing subsystem
-///
-/// This function initializes both the ModuleFactory and ThingFactory singletons
-/// and should be called during engine startup.
-///
-/// # Errors
-///
-/// Returns an error if either factory fails to initialize.
-///
-/// # Examples
-///
-/// ```rust
-/// use rust_game_engine::common::thing;
-///
-/// fn initialize_engine() -> Result<(), String> {
-///     thing::init_thing_system()?;
-///     // ... initialize other subsystems
-///     Ok(())
-/// }
-/// ```
-pub fn init_thing_system() -> Result<(), String> {
-    init_module_factory()?;
-    init_thing_factory()?;
-    Ok(())
-}
-
-/// Shutdown the entire Thing subsystem
-///
-/// This function shuts down both factories and should be called during
-/// engine cleanup to ensure proper resource deallocation.
-///
-/// # Examples
-///
-/// ```rust
-/// use rust_game_engine::common::thing;
-///
-/// fn shutdown_engine() {
-///     thing::shutdown_thing_system();
-///     // ... shutdown other subsystems
-/// }
-/// ```
-pub fn shutdown_thing_system() {
-    shutdown_thing_factory();
-    shutdown_module_factory();
-}
-
-/// Convenience function to check if Thing system is initialized
-///
-/// Returns true if both the ModuleFactory and ThingFactory are initialized
-/// and ready for use.
-///
-/// # Examples
-///
-/// ```rust
-/// use rust_game_engine::common::thing;
-///
-/// if thing::is_thing_system_initialized() {
-///     // Safe to create objects and modules
-/// } else {
-///     // Need to initialize first
-///     thing::init_thing_system()?;
-/// }
-/// ```
-pub fn is_thing_system_initialized() -> bool {
-    let module_factory_ok = get_module_factory()
-        .map(|guard| guard.is_some())
-        .unwrap_or(false);
-
-    let thing_factory_ok = get_thing_factory()
-        .map(|guard| guard.is_some())
-        .unwrap_or(false);
-
-    module_factory_ok && thing_factory_ok
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn test_thing_system_initialization() {
-        // Test system initialization
-        assert!(init_thing_system().is_ok());
-        assert!(is_thing_system_initialized());
-
-        // Test shutdown
-        shutdown_thing_system();
-    }
 
     #[test]
     fn test_thing_template_creation() {

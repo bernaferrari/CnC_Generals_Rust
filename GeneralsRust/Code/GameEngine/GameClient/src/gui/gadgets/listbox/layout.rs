@@ -3,11 +3,6 @@
 use super::*;
 
 impl ListBox {
-    pub fn with_item_height(mut self, height: u32) -> Self {
-        self.item_height = height.max(1);
-        self.wrap_font_height = self.item_height;
-        self
-    }
 
     /// C++ `computeTotalHeight`: ONE_LINE uses font height, else DisplayString wrap.
     pub fn set_wrap_metrics(&mut self, one_line: bool, font_height: u32, average_width: u32) {
@@ -232,20 +227,6 @@ impl ListBox {
             }
         }
         bottom as i32
-    }
-
-    pub fn set_bottom_visible_entry(&mut self, index: i32) {
-        if self.items.is_empty() {
-            self.scroll_offset = 0;
-            return;
-        }
-        let visible = self.visible_rows();
-        let max_offset = self.items.len().saturating_sub(visible);
-        let target = index.max(0) as usize;
-        self.scroll_offset = target
-            .saturating_add(1)
-            .saturating_sub(visible)
-            .min(max_offset);
     }
 
     pub fn is_full(&self) -> bool {

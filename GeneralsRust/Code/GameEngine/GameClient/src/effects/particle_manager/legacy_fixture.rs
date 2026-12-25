@@ -74,18 +74,17 @@ impl gamelogic::common::types::ParticleSystemManagerInterface for ParticleSystem
 
     fn create_attached_particle_system_id(
         &self,
-        template_id: generals_game_domain::primitives::ParticleSystemTemplateId,
-        object_id: generals_game_domain::primitives::ObjectID,
+        _template_id: generals_game_domain::primitives::ParticleSystemTemplateId,
+        _object_id: generals_game_domain::primitives::ObjectID,
     ) -> Option<generals_game_domain::primitives::ParticleSystemId> {
-        let Ok(mut manager_guard) = get_particle_system_manager_mut() else {
-            return None;
-        };
-        let manager = manager_guard.as_mut()?;
-        let name = manager.template_id_map.lock().ok()?.get(&template_id).cloned()?;
-        let template = manager.find_template(&name)?;
-        manager
-            .create_attached_particle_system(&template, object_id, true)
-            .ok()
+        None
+    }
+
+    fn set_particle_system_velocity_multiplier(
+        &self,
+        _system_id: generals_game_domain::primitives::ParticleSystemId,
+        _multiplier: &glam::Vec3,
+    ) {
     }
 
     fn find_particle_system(
@@ -297,24 +296,6 @@ impl gamelogic::common::types::ParticleSystemManagerInterface for ParticleSystem
         }
     }
 
-    fn set_particle_system_velocity_multiplier(
-        &self,
-        system_id: generals_game_domain::primitives::ParticleSystemId,
-        multiplier: &glam::Vec3,
-    ) {
-        if let Ok(mut manager_guard) = get_particle_system_manager_mut() {
-            if let Some(manager) = manager_guard.as_mut() {
-                if let Some(system) = manager.find_particle_system_mut(system_id) {
-                    system.set_velocity_multiplier(Vec3::new(
-                        multiplier.x,
-                        multiplier.y,
-                        multiplier.z,
-                    ));
-                }
-            }
-        }
-    }
-
     fn set_particle_system_burst_count_multiplier(
         &self,
         system_id: generals_game_domain::primitives::ParticleSystemId,
@@ -402,11 +383,6 @@ impl gamelogic::common::types::ParticleSystemManagerInterface for ParticleSystem
             }
         }
     }
-}
-
-pub fn register_particle_system_manager_bridge() {
-    let _ =
-        gamelogic::helpers::register_particle_system_manager(Arc::new(ParticleSystemManagerBridge));
 }
 
 /// Take-guard over the legacy fixture slot.

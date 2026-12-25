@@ -124,36 +124,3 @@ fn explicitly_empty_catalog_skips_invalid_map_directory_definition_io() {
     assert!(visual.loaded_terrain_sources.is_empty());
 }
 
-#[test]
-fn owned_archive_bytes_and_same_basename_files_share_exact_override_kernel() {
-    crate::test_support::ensure_ambient_host();
-    let directory = tempfile::tempdir().unwrap();
-    let a = directory.path().join("default");
-    let b = directory.path().join("override");
-    std::fs::create_dir(&a).unwrap();
-    std::fs::create_dir(&b).unwrap();
-    let default = "Terrain DefaultTerrain\n Class = ROCK\n Texture = inherited.tga\nEnd\nTerrain SharedOwner\n BlendEdges = Yes\nEnd\n";
-    let override_text = "Terrain SharedOwner\n Texture = override.tga\nEnd\n";
-    let paths = [a.join("Terrain.ini"), b.join("Terrain.ini")];
-    std::fs::write(&paths[0], default).unwrap();
-    std::fs::write(&paths[1], override_text).unwrap();
-    let disk = ini_terrain::read_terrain_definition_files(&paths).unwrap();
-    let archive = ini_terrain::read_terrain_definition_sources(&[
-        ("Data/INI/Default/Terrain.ini", default.as_bytes()),
-        ("Data/INI/Terrain.ini", override_text.as_bytes()),
-    ])
-    .unwrap();
-    assert_eq!(disk, archive);
-    let owned = archive
-        .find_terrain(&AsciiString::from("SharedOwner"))
-        .unwrap();
-    assert_eq!(owned.texture_name.as_str(), "override.tga");
-    assert!(owned.blend_edge_texture);
-    assert_eq!(owned.surface_type, TerrainSurface::Rock);
-    let mut first = TerrainVisualImpl::new();
-    let mut second = TerrainVisualImpl::new();
-    first.admit_terrain_definitions(Arc::new(archive));
-    second.admit_terrain_definitions(catalog("Terrain SharedOwner\n Texture = peer.tga\nEnd\n"));
-    assert_eq!(selected(&first), "override.tga");
-    assert_eq!(selected(&second), "peer.tga");
-}

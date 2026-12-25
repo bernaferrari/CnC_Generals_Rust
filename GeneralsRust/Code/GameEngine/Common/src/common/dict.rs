@@ -214,16 +214,6 @@ impl Dict {
         }
     }
 
-    /// Matches C++ Dict::copyPairFrom: copy type+value, or drop the local key
-    /// when `that` has no pair for it.
-    pub fn copy_pair_from(&mut self, that: &Dict, key: u32) {
-        if let Some(value) = that.find_pair_by_key(key) {
-            self.set_prep(key, DictValue::copy_from(value));
-        } else if self.find_pair_by_key(key).is_some() {
-            self.remove(key);
-        }
-    }
-
     fn find_pair_by_key(&self, key: u32) -> Option<&DictValue> {
         self.pairs.get(&key)
     }

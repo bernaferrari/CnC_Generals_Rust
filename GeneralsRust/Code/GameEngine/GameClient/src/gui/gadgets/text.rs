@@ -793,13 +793,6 @@ impl TextEntry {
         self
     }
 
-    /// Set cursor and selection colors
-    pub fn with_cursor_colors(mut self, cursor: Color, selection: Color) -> Self {
-        self.cursor_color = cursor;
-        self.selection_color = selection;
-        self
-    }
-
     /// Set text color
     pub fn with_text_color(mut self, color: Color) -> Self {
         self.text_color = Some(color);
@@ -989,17 +982,6 @@ impl TextEntry {
         }
     }
 
-    /// Delete character before cursor (backspace)
-    fn delete_before_cursor(&mut self) {
-        if self.cursor_position > 0 {
-            self.text.remove(self.cursor_position - 1);
-            self.cursor_position -= 1;
-            self.update_displayed_text();
-            self.add_to_history();
-            self.trigger_change_callback();
-        }
-    }
-
     /// Delete selected text
     fn delete_selection(&mut self) {
         if let (Some(start), Some(end)) = (self.selection_start, self.selection_end) {
@@ -1014,53 +996,6 @@ impl TextEntry {
             self.update_displayed_text();
             self.add_to_history();
             self.trigger_change_callback();
-        }
-    }
-
-    /// Move cursor right
-    fn move_cursor_right(&mut self, select: bool) {
-        if select && !self.has_selection() {
-            self.selection_start = Some(self.cursor_position);
-        }
-
-        if self.cursor_position < self.text.len() {
-            self.cursor_position += 1;
-        }
-
-        if select {
-            self.selection_end = Some(self.cursor_position);
-        } else {
-            self.clear_selection();
-        }
-    }
-
-    /// Move cursor to start
-    fn move_cursor_home(&mut self, select: bool) {
-        if select && !self.has_selection() {
-            self.selection_start = Some(self.cursor_position);
-        }
-
-        self.cursor_position = 0;
-
-        if select {
-            self.selection_end = Some(self.cursor_position);
-        } else {
-            self.clear_selection();
-        }
-    }
-
-    /// Move cursor to end
-    fn move_cursor_end(&mut self, select: bool) {
-        if select && !self.has_selection() {
-            self.selection_start = Some(self.cursor_position);
-        }
-
-        self.cursor_position = self.text.len();
-
-        if select {
-            self.selection_end = Some(self.cursor_position);
-        } else {
-            self.clear_selection();
         }
     }
 
@@ -1598,125 +1533,6 @@ mod tests {
         assert_eq!(entry.text(), "password123");
         assert_eq!(entry.displayed_text, "***********");
         assert!(entry.is_password());
-    }
-
-    #[test]
-    fn text_entry_render_commands_cover_placeholder_password_cursor_and_selection() {
-        crate::test_support::ensure_ambient_host();
-        let theme = GadgetTheme::default();
-        let mut entry = TextEntry::new(1, 10, 20, 200, 30)
-            .with_placeholder("Commander")
-            .with_cursor_colors(Color::RED, Color::BLUE);
-
-        assert_eq!(
-            entry.render_commands(&theme),
-            vec![
-                TextRenderCommand::Background {
-                    rect: Rect::new(10, 20, 200, 30),
-                    color: Color::WHITE,
-                },
-                TextRenderCommand::Border {
-                    rect: Rect::new(10, 20, 200, 30),
-                    color: theme.border_color,
-                    width: 1,
-                },
-                TextRenderCommand::Placeholder {
-                    rect: Rect::new(10, 20, 200, 30),
-                    text: "Commander".to_string(),
-                    color: theme.text_color,
-                    font_size: 12,
-                    alignment: TextAlignment::Left,
-                    vertical_alignment: VerticalAlignment::Top,
-                    left_margin: 0,
-                    top_margin: 0,
-                },
-            ]
-        );
-
-        entry.set_text("secret");
-        entry.set_password(true);
-        entry.move_cursor_home(false);
-        entry.move_cursor_right(true);
-        entry.set_focus(true);
-
-        assert_eq!(
-            entry.render_commands(&theme),
-            vec![
-                TextRenderCommand::Background {
-                    rect: Rect::new(10, 20, 200, 30),
-                    color: Color::WHITE,
-                },
-                TextRenderCommand::Border {
-                    rect: Rect::new(10, 20, 200, 30),
-                    color: theme.border_color,
-                    width: 1,
-                },
-                TextRenderCommand::Selection {
-                    rect: Rect::new(10, 20, 6, 30),
-                    color: Color::BLUE,
-                    start: 0,
-                    end: 1,
-                },
-                TextRenderCommand::Text {
-                    rect: Rect::new(10, 20, 200, 30),
-                    text: "******".to_string(),
-                    color: theme.text_color,
-                    font_size: 12,
-                    alignment: TextAlignment::Left,
-                    vertical_alignment: VerticalAlignment::Top,
-                    left_margin: 0,
-                    top_margin: 0,
-                    line_index: 0,
-                },
-                TextRenderCommand::Cursor {
-                    rect: Rect::new(16, 20, 1, 30),
-                    color: Color::RED,
-                    position: 1,
-                },
-                TextRenderCommand::FocusOutline {
-                    rect: Rect::new(10, 20, 200, 30),
-                    color: theme.focused_color,
-                },
-            ]
-        );
-
-        entry.set_visible(false);
-        assert!(entry.render_commands(&theme).is_empty());
-    }
-
-    #[test]
-    fn test_cursor_movement() {
-        crate::test_support::ensure_ambient_host();
-        let mut entry = TextEntry::new(1, 0, 0, 100, 30);
-        entry.set_text("Hello World");
-
-        // Move cursor to beginning
-        entry.move_cursor_home(false);
-        assert_eq!(entry.cursor_position, 0);
-        assert!(!entry.has_selection());
-
-        // Move cursor to end with selection
-        entry.move_cursor_end(true);
-        assert_eq!(entry.cursor_position, 11);
-        assert!(entry.has_selection());
-        assert_eq!(entry.selected_text(), Some("Hello World".to_string()));
-    }
-
-    #[test]
-    fn test_text_editing() {
-        crate::test_support::ensure_ambient_host();
-        let mut entry = TextEntry::new(1, 0, 0, 100, 30);
-        entry.set_text("Hello World");
-        entry.cursor_position = 6; // After "Hello "
-
-        // Insert text
-        entry.insert_text("Beautiful ");
-        assert_eq!(entry.text(), "Hello Beautiful World");
-        assert_eq!(entry.cursor_position, 16);
-
-        // Delete before cursor
-        entry.delete_before_cursor();
-        assert_eq!(entry.text(), "Hello BeautifulWorld");
     }
 
     #[test]

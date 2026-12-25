@@ -37,7 +37,6 @@ impl Color {
 
 // Real-time strategy game modules
 pub mod academy_stats;
-pub mod achievements;
 pub mod action_manager;
 pub mod energy;
 pub mod handicap;
@@ -56,7 +55,6 @@ pub mod special_power;
 
 // Re-export main types for easier access
 pub use academy_stats::{AcademyAdviceInfo, AcademyClassificationType, AcademyStats};
-pub use achievements::{Achievement, AchievementCalculator, AchievementType};
 pub use action_manager::{
     ActionManager, Object, ObjectDataProvider, WeaponSlotType, set_object_data_provider,
 };
@@ -67,12 +65,12 @@ pub use handles::{
     ThingTemplateHandle, UpgradeHandle,
 };
 pub use money::Money;
-pub use multiplayer_rankings::{ELOCalculator, GameMode, PlayerRanking, PlayerTier, RankingSystem};
+pub use multiplayer_rankings::{ELOCalculator, GameMode, PlayerRanking, RankingSystem};
 pub use player::{PlayerObjectSnapshot, PlayerObjectWorld, get_player_object_world};
 pub use player_template::{PlayerTemplate, PlayerTemplateStore};
-pub use post_game_stats::{GameResult, PlayerPostGameStats, PlayerSide, PostGameStatistics};
+pub use post_game_stats::GameResult;
 pub use production_prerequisite::{PrereqUnitFlags, PrereqUnitRec, ProductionPrerequisite};
-pub use resource_gathering_manager::{ResourceGatheringManager, ResourceWorld};
+pub use resource_gathering_manager::ResourceGatheringManager;
 pub use science::{
     GeneralsExperience, LEVEL_CAP, RankThreshold, RankThresholdStore, SCIENCE_INVALID,
     ScienceAccess, ScienceInfo, ScienceStore, ScienceSubsystem, ScienceType, ScienceVec,

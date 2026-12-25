@@ -639,13 +639,6 @@ impl InGameUI {
         self.idle_workers.retain(|w| w.object_id != object_id);
     }
 
-    pub fn get_idle_worker_count(&self, player_index: u8) -> usize {
-        self.idle_workers
-            .iter()
-            .filter(|w| w.player_index == player_index)
-            .count()
-    }
-
     pub fn select_next_idle_worker(&self, player_index: u8) -> Option<ObjectID> {
         let idle_worker_ids: Vec<ObjectID> = self
             .idle_workers
@@ -688,26 +681,6 @@ impl InGameUI {
                 state.set_control_group_objects(group_idx, updated);
             }
         }
-    }
-
-    /// Get all objects in a control group. Returns empty vec if group is empty.
-    pub fn get_control_group(&self, group: i32) -> Vec<ObjectID> {
-        if !(0..=9).contains(&group) {
-            return Vec::new();
-        }
-        if let Some(port) = self.bound_selection_port() {
-            return port
-                .control_group_objects(self.player_id as i32, group as usize)
-                .unwrap_or_default();
-        }
-        // Ownerless compatibility harness: preserve the legacy active-world lookup.
-        let selection_manager = get_selection_manager();
-        if let Ok(manager) = selection_manager.read() {
-            if let Some(state) = manager.get_player_selection_ref(self.player_id as i32) {
-                return state.get_control_group_objects(group as usize).to_vec();
-            }
-        }
-        Vec::new()
     }
 
     /// Select all objects in a control group. Replaces current selection.

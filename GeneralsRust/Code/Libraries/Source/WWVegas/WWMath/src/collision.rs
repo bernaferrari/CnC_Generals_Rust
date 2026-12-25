@@ -23,27 +23,6 @@ pub const COLLISION_EPSILON: f32 = 0.001;
 /// Very small epsilon for coincidence tests
 pub const COINCIDENCE_EPSILON: f32 = 0.000001;
 
-/// Result of an overlap test between two geometric primitives
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub enum OverlapType {
-    /// Object is in positive space (front/outside)
-    Positive = 0x01,
-    /// Object is in negative space (back/inside)
-    Negative = 0x02,
-    /// Object is on the boundary
-    On = 0x04,
-    /// Object spans both positive and negative space (overlapping)
-    Both = 0x08,
-}
-
-impl OverlapType {
-    pub const OUTSIDE: Self = Self::Positive;
-    pub const INSIDE: Self = Self::Negative;
-    pub const OVERLAPPED: Self = Self::Both;
-    pub const FRONT: Self = Self::Positive;
-    pub const BACK: Self = Self::Negative;
-}
-
 pub use ww3d_collision::intersection::CastResult;
 
 /// Optional statistics tracking for collision detection performance
@@ -99,20 +78,14 @@ impl CollisionMath {
 // Sub-modules
 // ========================================================================================
 
-mod intersection;
-mod overlap;
-mod sweep;
 #[cfg(test)]
 mod test_sweep;
 #[cfg(test)]
 mod tests;
 
 #[allow(unused_imports)]
-pub use intersection::*;
 #[allow(unused_imports)]
-pub use overlap::*;
 #[allow(unused_imports)]
-pub use sweep::*;
 
 // ========================================================================================
 // Helper Functions

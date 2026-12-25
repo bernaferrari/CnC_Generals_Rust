@@ -110,35 +110,6 @@ impl TextureLoader {
         &self.queue
     }
 
-    fn upsert_pending_load(
-        queue: &mut Vec<PendingTextureLoad>,
-        filename: &str,
-        priority: TextureLoadPriority,
-    ) {
-        if let Some(existing) = queue
-            .iter_mut()
-            .find(|entry| entry.filename.eq_ignore_ascii_case(filename))
-        {
-            if priority > existing.priority {
-                existing.priority = priority;
-            }
-            return;
-        }
-
-        queue.push(PendingTextureLoad {
-            filename: filename.to_string(),
-            priority,
-        });
-    }
-
-    fn sort_pending_loads(queue: &mut [PendingTextureLoad]) {
-        queue.sort_by(|a, b| {
-            b.priority
-                .cmp(&a.priority)
-                .then_with(|| a.filename.cmp(&b.filename))
-        });
-    }
-
     /// Load texture from file path (for ModernTextureManager compatibility)
     pub fn load_texture_from_path(&mut self, path: &Path) -> RendererResult<TextureBaseClass> {
         let filename = path.to_string_lossy().to_string();
@@ -412,134 +383,12 @@ impl Default for TextureDescriptorRequest {
     }
 }
 
-fn w3d_texture_name(descriptor: &W3dTextureStruct) -> RendererResult<String> {
-    let len = descriptor
-        .name
-        .iter()
-        .position(|&byte| byte == 0)
-        .unwrap_or(descriptor.name.len());
-    let name = String::from_utf8_lossy(&descriptor.name[..len])
-        .trim()
-        .to_string();
-
-    if name.is_empty() {
-        return Err(Error::InvalidData(
-            "W3D texture descriptor is missing a texture name".to_string(),
-        ));
-    }
-
-    Ok(name)
-}
-
-fn texture_request_from_w3d_descriptor(descriptor: &W3dTextureStruct) -> TextureDescriptorRequest {
-    use crate::rendering::texture_system::texture_base::TextureAddressMode;
-
-    let attrs = descriptor.texture_info.attributes;
-    let no_lod = attrs & ww3d_core::W3D_TEXTURE_NO_LOD != 0;
-    let requested_mip_levels = if no_lod {
-        Some(1)
-    } else {
-        match attrs & ww3d_core::W3D_TEXTURE_MIP_LEVELS_MASK {
-            ww3d_core::W3D_TEXTURE_MIP_LEVELS_ALL => None,
-            ww3d_core::W3D_TEXTURE_MIP_LEVELS_2 => Some(2),
-            ww3d_core::W3D_TEXTURE_MIP_LEVELS_3 => Some(3),
-            ww3d_core::W3D_TEXTURE_MIP_LEVELS_4 => Some(4),
-            _ => None,
-        }
-    };
-
-    let stage = crate::material_system::TextureStageSettings::from_descriptor(descriptor);
-    let desired_format = if matches!(
-        stage.texture_type,
-        crate::material_system::TextureStageType::BumpMap
-    ) {
-        Some(WW3DFormat::U8V8)
-    } else {
-        None
-    };
-
-    TextureDescriptorRequest {
-        requested_mip_levels,
-        generate_mipmaps: !no_lod,
-        allow_reduction: !no_lod,
-        desired_format,
-        address_u: if attrs & ww3d_core::W3D_TEXTURE_CLAMP_U != 0 {
-            TextureAddressMode::Clamp
-        } else {
-            TextureAddressMode::Wrap
-        },
-        address_v: if attrs & ww3d_core::W3D_TEXTURE_CLAMP_V != 0 {
-            TextureAddressMode::Clamp
-        } else {
-            TextureAddressMode::Wrap
-        },
-    }
-}
-
-fn w3d_texture_cache_key(name: &str, request: &TextureDescriptorRequest) -> String {
-    format!(
-        "{}|mips={:?}|fmt={:?}|u={:?}|v={:?}|reduce={}",
-        name,
-        request.requested_mip_levels,
-        request.desired_format,
-        request.address_u,
-        request.address_v,
-        request.allow_reduction
-    )
-}
-
 #[cfg(test)]
 mod tests {
-    use super::{
-        PendingTextureLoad, TextureDescriptorRequest, TextureLoadPriority, TextureLoader,
-        texture_request_from_w3d_descriptor, w3d_texture_cache_key, w3d_texture_name,
-    };
+    use super::{PendingTextureLoad, TextureDescriptorRequest, TextureLoadPriority, TextureLoader};
     use crate::core::WW3DFormat;
     use crate::rendering::texture_system::texture_base::TextureAddressMode;
     use ww3d_core::{W3dTextureInfoStruct, W3dTextureStruct};
-
-    #[test]
-    fn pending_queue_upsert_promotes_priority_without_duplicates() {
-        let mut queue = Vec::new();
-        TextureLoader::upsert_pending_load(&mut queue, "grass", TextureLoadPriority::Low);
-        TextureLoader::upsert_pending_load(&mut queue, "grass", TextureLoadPriority::Critical);
-        TextureLoader::upsert_pending_load(&mut queue, "GRASS", TextureLoadPriority::Medium);
-
-        assert_eq!(queue.len(), 1);
-        assert_eq!(queue[0].filename, "grass");
-        assert_eq!(queue[0].priority, TextureLoadPriority::Critical);
-    }
-
-    #[test]
-    fn pending_queue_sort_orders_high_to_low() {
-        let mut queue = vec![
-            PendingTextureLoad {
-                filename: "c".to_string(),
-                priority: TextureLoadPriority::Low,
-            },
-            PendingTextureLoad {
-                filename: "a".to_string(),
-                priority: TextureLoadPriority::Critical,
-            },
-            PendingTextureLoad {
-                filename: "b".to_string(),
-                priority: TextureLoadPriority::High,
-            },
-        ];
-
-        TextureLoader::sort_pending_loads(&mut queue);
-
-        let priorities: Vec<TextureLoadPriority> =
-            queue.iter().map(|entry| entry.priority).collect();
-        assert_eq!(
-            priorities,
-            vec![
-                TextureLoadPriority::Critical,
-                TextureLoadPriority::High,
-                TextureLoadPriority::Low
-            ]
-        );
-    }
 
     fn descriptor(name: &str, attrs: u16) -> W3dTextureStruct {
         let mut raw = [0u8; 256];
@@ -555,65 +404,4 @@ mod tests {
         }
     }
 
-    #[test]
-    fn w3d_descriptor_name_trims_c_string_like_cpp_chunk_name() {
-        let tex = descriptor("terrain.tga", 0);
-        assert_eq!(w3d_texture_name(&tex).unwrap(), "terrain.tga");
-    }
-
-    #[test]
-    fn w3d_descriptor_flags_match_cpp_load_texture_mip_and_address_rules() {
-        let tex = descriptor(
-            "cliff.dds",
-            ww3d_core::W3D_TEXTURE_MIP_LEVELS_3
-                | ww3d_core::W3D_TEXTURE_CLAMP_U
-                | ww3d_core::W3D_TEXTURE_CLAMP_V,
-        );
-
-        let request = texture_request_from_w3d_descriptor(&tex);
-
-        assert_eq!(request.requested_mip_levels, Some(3));
-        assert!(request.generate_mipmaps);
-        assert!(request.allow_reduction);
-        assert_eq!(request.address_u, TextureAddressMode::Clamp);
-        assert_eq!(request.address_v, TextureAddressMode::Clamp);
-        assert_eq!(request.desired_format, None);
-    }
-
-    #[test]
-    fn w3d_no_lod_disables_mips_and_reduction_like_cpp_filter_none() {
-        let tex = descriptor(
-            "button",
-            ww3d_core::W3D_TEXTURE_NO_LOD | ww3d_core::W3D_TEXTURE_MIP_LEVELS_4,
-        );
-
-        let request = texture_request_from_w3d_descriptor(&tex);
-
-        assert_eq!(request.requested_mip_levels, Some(1));
-        assert!(!request.generate_mipmaps);
-        assert!(!request.allow_reduction);
-    }
-
-    #[test]
-    fn w3d_bump_map_requests_bump_format_preference() {
-        let tex = descriptor("normalmap", ww3d_core::W3D_TEXTURE_TYPE_BUMPMAP);
-
-        let request = texture_request_from_w3d_descriptor(&tex);
-
-        assert_eq!(request.desired_format, Some(WW3DFormat::U8V8));
-    }
-
-    #[test]
-    fn w3d_texture_cache_key_separates_same_file_with_different_sampler_policy() {
-        let base = TextureDescriptorRequest::default();
-        let clamped = TextureDescriptorRequest {
-            address_u: TextureAddressMode::Clamp,
-            ..TextureDescriptorRequest::default()
-        };
-
-        assert_ne!(
-            w3d_texture_cache_key("shared.dds", &base),
-            w3d_texture_cache_key("shared.dds", &clamped)
-        );
-    }
 }

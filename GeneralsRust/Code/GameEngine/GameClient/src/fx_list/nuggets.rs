@@ -1089,24 +1089,6 @@ impl Default for FXListAtBonePosFXNugget {
 impl FXListAtBonePosFXNugget {
     pub(super) const MAX_BONE_POINTS: usize = 40;
 
-    /// C++ `W3DModelDraw::getCurrentBonePositions`: `start==0` is the
-    /// unadorned name only; `start>=1` walks `Name01`… until the first miss.
-    pub(super) fn client_bone_name(prefix: &str, index: i32) -> String {
-        if index <= 0 {
-            prefix.to_string()
-        } else {
-            format!("{prefix}{index:02}")
-        }
-    }
-
-    pub(super) fn client_bone_end_index(start: i32) -> i32 {
-        if start <= 0 {
-            0
-        } else {
-            Self::MAX_BONE_POINTS as i32
-        }
-    }
-
     /// C++ `FXListAtBonePosFXNugget::doFxAtBones` (FXList.cpp:711-728).
     fn do_fx_at_bones_in_world(
         &self,

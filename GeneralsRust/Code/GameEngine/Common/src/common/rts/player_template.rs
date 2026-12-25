@@ -315,11 +315,6 @@ impl PlayerTemplate {
         self.special_power_shortcut_button_count
     }
 
-    /// C++ `getLoadScreenMusic()`
-    pub fn get_load_screen_music(&self) -> &str {
-        &self.load_screen_music
-    }
-
     /// C++ `getScoreScreenMusic()`
     pub fn get_score_screen_music(&self) -> &str {
         &self.score_screen_music
@@ -335,43 +330,6 @@ impl PlayerTemplate {
         &self.enabled_image
     }
 
-}
-
-/// Remap obsolete Choose-A-General / subfaction namekeys to the base ZH factions.
-/// C++ `PlayerTemplateStore::findPlayerTemplate` ("ugly, hokey code to quietly load old maps").
-fn remap_legacy_faction_namekey(namekey: NameKeyType) -> NameKeyType {
-    let america = NameKeyGenerator::name_to_key("FactionAmerica");
-    let china = NameKeyGenerator::name_to_key("FactionChina");
-    let gla = NameKeyGenerator::name_to_key("FactionGLA");
-
-    let america_old = [
-        NameKeyGenerator::name_to_key("FactionAmericaChooseAGeneral"),
-        NameKeyGenerator::name_to_key("FactionAmericaTankCommand"),
-        NameKeyGenerator::name_to_key("FactionAmericaSpecialForces"),
-        NameKeyGenerator::name_to_key("FactionAmericaAirForce"),
-    ];
-    let china_old = [
-        NameKeyGenerator::name_to_key("FactionChinaChooseAGeneral"),
-        NameKeyGenerator::name_to_key("FactionChinaRedArmy"),
-        NameKeyGenerator::name_to_key("FactionChinaSpecialWeapons"),
-        NameKeyGenerator::name_to_key("FactionChinaSecretPolice"),
-    ];
-    let gla_old = [
-        NameKeyGenerator::name_to_key("FactionGLAChooseAGeneral"),
-        NameKeyGenerator::name_to_key("FactionGLATerrorCell"),
-        NameKeyGenerator::name_to_key("FactionGLABiowarCommand"),
-        NameKeyGenerator::name_to_key("FactionGLAWarlordCommand"),
-    ];
-
-    if america_old.contains(&namekey) {
-        america
-    } else if china_old.contains(&namekey) {
-        china
-    } else if gla_old.contains(&namekey) {
-        gla
-    } else {
-        namekey
-    }
 }
 
 /// Player template store (`class PlayerTemplateStore`).
@@ -493,31 +451,6 @@ impl PlayerTemplateStore {
         self.templates.iter().find(|t| t.name == name)
     }
 
-    /// C++ `findPlayerTemplate(NameKeyType)` including old-map faction remapping.
-    pub fn find_player_template(&self, namekey: NameKeyType) -> Option<&PlayerTemplate> {
-        if let Some(names) = &self.owned_names {
-            let name = names.key_to_name(namekey)?;
-            let canonical = match name.as_str() {
-                "FactionAmericaChooseAGeneral"
-                | "FactionAmericaTankCommand"
-                | "FactionAmericaSpecialForces"
-                | "FactionAmericaAirForce" => "FactionAmerica",
-                "FactionChinaChooseAGeneral"
-                | "FactionChinaRedArmy"
-                | "FactionChinaSpecialWeapons"
-                | "FactionChinaSecretPolice" => "FactionChina",
-                "FactionGLAChooseAGeneral"
-                | "FactionGLATerrorCell"
-                | "FactionGLABiowarCommand"
-                | "FactionGLAWarlordCommand" => "FactionGLA",
-                _ => name.as_str(),
-            };
-            return self.find_template(canonical);
-        }
-        let namekey = remap_legacy_faction_namekey(namekey);
-        self.templates.iter().find(|t| t.name_key == namekey)
-    }
-
     /// C++ `getNthPlayerTemplate(Int i)` — `None` when out of range.
     pub fn get_nth_player_template(&self, index: usize) -> Option<&PlayerTemplate> {
         self.templates.get(index)
@@ -571,28 +504,6 @@ impl PlayerTemplateStore {
         self.templates.clear();
     }
 
-    /// C++ `getTemplateNumByName` — case-insensitive, `-1` if missing.
-    pub fn get_template_num_by_name(&self, name: &str) -> i32 {
-        self.templates
-            .iter()
-            .position(|template| template.get_name().eq_ignore_ascii_case(name))
-            .map(|i| i as i32)
-            .unwrap_or(-1)
-    }
-
-    /// C++ `getAllSideStrings`: unique sides in first-seen order, appended to `out`.
-    pub fn get_all_side_strings(&self, out: &mut Vec<String>) {
-        let mut tmp: Vec<String> = Vec::new();
-        for i in 0..self.get_player_template_count() {
-            let Some(pt) = self.get_nth_player_template_signed(i) else {
-                continue;
-            };
-            if !tmp.iter().any(|side| side == pt.get_side()) {
-                tmp.push(pt.get_side().to_string());
-            }
-        }
-        out.extend(tmp);
-    }
 }
 
 impl Default for PlayerTemplateStore {

@@ -261,16 +261,6 @@ impl ResourceManager {
         self.resources.borrow().contains_key(&key)
     }
 
-    /// Unload a specific resource from cache
-    pub fn unload_resource(&self, resource_name: &str) -> bool {
-        let key = NameKeyGenerator::name_to_key_lowercase(resource_name);
-        let removed = self.resources.borrow_mut().remove(&key).is_some();
-        if removed {
-            self.resource_names.borrow_mut().remove(&key);
-        }
-        removed
-    }
-
     /// Clear all loaded resources
     pub fn clear_cache(&self) {
         let mut resources = self.resources.borrow_mut();
@@ -318,12 +308,6 @@ impl ResourceManager {
             cache_hits: stats.cache_hits,
             load_time: stats.load_time,
         }
-    }
-
-    /// Get list of currently loaded resources
-    pub fn get_loaded_resources(&self) -> Vec<String> {
-        let names = self.resource_names.borrow();
-        names.values().cloned().collect()
     }
 
     /// Get total memory usage of loaded resources

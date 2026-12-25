@@ -448,30 +448,6 @@ impl ReplayManager {
         Ok(())
     }
 
-    /// Seek to specific frame in playback (limited support)
-    pub fn seek_to_frame(&mut self, target_frame: u64) -> SaveLoadResult<()> {
-        if self.mode != RecorderMode::Playback {
-            return Err(SaveLoadError::InvalidFormat);
-        }
-
-        // Simple implementation - can only seek forward
-        if target_frame < self.current_frame {
-            return Err(SaveLoadError::InvalidFormat);
-        }
-
-        // Fast-forward to target frame
-        while self.current_frame < target_frame && self.next_event_index < self.event_queue.len() {
-            if self.event_queue[self.next_event_index].frame <= target_frame {
-                self.next_event_index += 1;
-            } else {
-                break;
-            }
-            self.current_frame += 1;
-        }
-
-        Ok(())
-    }
-
     /// Get current mode
     pub fn get_mode(&self) -> RecorderMode {
         self.mode

@@ -126,16 +126,6 @@ impl ParticleRenderFrame {
         }
     }
 
-    /// Heightmap-only callers have no water or elevated support layers.
-    pub fn soften_ground_contacts(&mut self, mut sample: impl FnMut(f32, f32) -> (f32, [f32; 3])) {
-        self.soften_surface_contacts(|p| {
-            let (height, normal) = sample(p.x, p.y);
-            crate::effects::particle_manager::ParticleSurface {
-                height, normal: Vec3::from(normal), water: None,
-            }
-        });
-    }
-
     /// Sample the final Z-up position after wind displacement. Use the same
     /// deck, wall and submerged floor selection as falling particles.
     pub fn soften_surface_contacts(

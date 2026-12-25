@@ -435,14 +435,6 @@ impl TheGameClient {
         }
     }
 
-    pub fn get_drawable_projectile_stream(&self, id: u32) -> Option<ProjectileStreamState> {
-        let stores = crate::system::engine_stores::active_services();
-        let visuals = stores.client_visuals();
-        let map = visuals.drawables.lock();
-        map.get(&id)
-            .and_then(|state| state.projectile_stream.clone())
-    }
-
     /// Begin a new C++ `Drawable::draw()` bridge frame for one bound object.
     ///
     /// This clears the previous committed records before the hidden early-out

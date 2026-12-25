@@ -342,24 +342,6 @@ impl GameClient {
         self.finish_laser_phase(id, phase)
     }
 
-    pub fn update_owned_laser(
-        &mut self,
-        id: DrawableId,
-        services: &mut ClientLaserServices<'_>,
-    ) -> GameClientResult<()> {
-        let observations = self.drawables.laser_observations(id, services, None)?;
-        let mut phase = ClientLaserPhase {
-            services,
-            observations,
-            owner: id.0,
-            final_position: None,
-            destroy: false,
-        };
-        self.with_owned_laser(id, |module| {
-            module.update_mut().client_update_with_services(&mut phase)
-        })?;
-        self.finish_laser_phase(id, phase)
-    }
 }
 
 impl GameClient {
@@ -387,30 +369,6 @@ impl GameClient {
 }
 
 impl GameClient {
-    /// Use the same UI/unlink/module destruction phase as native expiration.
-    /// No global manager can receive a peer's IDs.
-    pub fn destroy_owned_laser(
-        &mut self,
-        id: DrawableId,
-        services: &mut ClientLaserServices<'_>,
-    ) -> GameClientResult<()> {
-        self.with_owned_laser(id, |_| Ok(()))?;
-        self.destroy_drawable_with_particles(id, Some(services.particles))
-    }
-}
-
-impl GameClient {
-    pub fn tick_owned_lasers(
-        &mut self,
-        services: &mut ClientLaserServices<'_>,
-    ) -> GameClientResult<()> {
-        // Real owning Drawable order, including those beyond the bookkeeping capacity.
-        let ids = self.drawables.owned_laser_order.clone();
-        for id in ids {
-            self.update_owned_laser(id, services)?;
-        }
-        Ok(())
-    }
     pub fn owned_ray_geometry(
         &mut self,
         texture_aspect: &dyn Fn(&str) -> Result<f32, String>,
@@ -446,115 +404,6 @@ fn validate_native_tracer_template(template: &ThingTemplate) -> Result<(), Strin
         }
     }
     Ok(())
-}
-
-/// FXList's actual receiving Drawable owner and immutable content definitions.
-pub struct ClientFxDrawables<'a> {
-    pub client: &'a mut GameClient,
-    pub definitions: &'a game_engine::common::thing::ThingFactory,
-}
-impl crate::fx_list::FxDrawableExecution for ClientFxDrawables<'_> {
-    fn validate_tracer(&self, name: &str) -> Result<(), String> {
-        let template = self
-            .definitions
-            .find_template(name, false)
-            .ok_or_else(|| format!("tracer template unavailable: {name}"))?;
-        validate_native_tracer_template(&template)
-    }
-    fn spawn_tracer(
-        &mut self,
-        request: &crate::fx_list::FxTracerRequest<'_>,
-    ) -> Result<(), String> {
-        self.validate_tracer(request.template)?;
-        let template = self
-            .definitions
-            .find_template(request.template, false)
-            .ok_or_else(|| format!("tracer template unavailable: {}", request.template))?;
-        self.client
-            .create_owned_tracer(&template, request)
-            .map(|_| ())
-            .map_err(|error| error.to_string())
-    }
-    fn validate_ray(&self, name: &str) -> Result<(), String> {
-        let template = self
-            .definitions
-            .find_template(name, false)
-            .ok_or_else(|| format!("ray template unavailable: {name}"))?;
-        let updates: Vec<_> = template
-            .get_client_update_module_info()
-            .iter()
-            .filter(|entry| entry.name.as_str() == "LaserUpdate")
-            .collect();
-        if updates.len() != 1 {
-            return Err("ray requires exactly one actual LaserUpdate".into());
-        }
-        if template.get_client_update_module_info().iter().count() != 1 {
-            return Err("ray has additional unsupplied client-update callbacks".into());
-        }
-        for entry in template.get_draw_module_info().iter() {
-            if entry.name.as_str() != "W3DLaserDraw"
-                || !entry
-                    .data
-                    .read()
-                    .as_any()
-                    .is::<game_engine::common::thing::draw_module_data::W3DLaserDrawModuleData>()
-            {
-                return Err("ray has unsupported authored draw callback/data".into());
-            }
-        }
-        let guard = updates[0].data.read();
-        let data = guard.as_any();
-        if !data.is::<LaserUpdateModuleData>() {
-            return Err("ray LaserUpdate data type mismatch".into());
-        }
-        if !template
-            .get_draw_module_info()
-            .iter()
-            .any(|entry| entry.name.as_str() == "W3DLaserDraw")
-        {
-            return Err("ray requires actual W3DLaserDraw".into());
-        }
-        Ok(())
-    }
-    fn create_ray(&mut self, request: &crate::fx_list::FxRayRequest<'_>) -> Result<(), String> {
-        self.validate_ray(request.template)?;
-        let template = self
-            .definitions
-            .find_template(request.template, false)
-            .ok_or_else(|| format!("ray template unavailable: {}", request.template))?;
-        self.client
-            .create_owned_ray(&template, request.primary, request.secondary)
-            .map(|_| ())
-            .map_err(|error| error.to_string())
-    }
-    fn bone_transforms(
-        &mut self,
-        object: u32,
-        name: &str,
-        start: i32,
-        limit: usize,
-    ) -> Result<Vec<glam::Mat4>, String> {
-        Ok(self
-            .client
-            .query_current_client_bone_positions(object, name, start, limit)
-            .into_iter()
-            .map(|(_, matrix)| matrix)
-            .collect())
-    }
-}
-
-impl GameClient {
-    pub fn reset_owned_lasers(
-        &mut self,
-        services: &mut ClientLaserServices<'_>,
-    ) -> GameClientResult<()> {
-        let owners = self.drawables.owned_laser_order.clone();
-        for owner in owners {
-            self.destroy_owned_laser(owner, services)?;
-        }
-        self.drawables.ray_effects.reset();
-        Ok(())
-    }
 }
 
 impl drawable_world::DrawableState {

@@ -21,31 +21,6 @@ impl GameClient {
         self.drawables.validate_material_observations(facts)
     }
 
-    pub fn apply_presentation_material_command(
-        &mut self,
-        key: PresentationDirectDrawableBindingKey,
-        opacity: f32,
-    ) -> GameClientResult<()> {
-        if self
-            .presentation_direct_drawable_state(key.host_epoch, key.object_id)
-            .is_none_or(|state| state.binding_key != key)
-        {
-            return Err(GameClientError::InvalidOperation(
-                "stale native material command".into(),
-            ));
-        }
-        let receiver = self
-            .drawables
-            .drawable_map
-            .get_mut(&key.drawable_id)
-            .and_then(|drawable| drawable.as_any_mut().downcast_mut::<BasicDrawable>())
-            .ok_or_else(|| {
-                GameClientError::InvalidOperation("native material receiver absent".into())
-            })?;
-        receiver.set_second_material_pass_opacity(opacity);
-        Ok(())
-    }
-
     /// Prevalidate before writing any receiver. Main acknowledges commands after
     /// this succeeds, independently of later device/particle failures.
     pub fn prepare_presentation_materials(

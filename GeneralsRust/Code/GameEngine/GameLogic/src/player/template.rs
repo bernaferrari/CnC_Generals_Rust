@@ -379,11 +379,6 @@ impl PlayerTemplate {
         &self.score_screen_music
     }
 
-    /// C++ `getLoadScreenMusic()`
-    pub fn get_load_screen_music(&self) -> &str {
-        &self.load_screen_music
-    }
-
     /// C++ `getBeaconTemplate()`
     pub fn get_beacon_template(&self) -> &str {
         &self.beacon_name

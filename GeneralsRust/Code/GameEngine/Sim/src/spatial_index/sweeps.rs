@@ -10,19 +10,6 @@ use super::shapes::{
 };
 use super::{QueryFilter, SpatialBody, SweepHit};
 
-/// Removes the inward component of `vel` along unit surface `hit_normal`,
-/// preserving tangential velocity for crisp wall and hull sliding.
-///
-/// Returns `vel` unchanged when moving away from or parallel to the surface, or
-/// when `hit_normal` is zero-length or non-finite.
-pub fn slide_velocity(vel: Vec3, hit_normal: Vec3) -> Vec3 {
-    let Some(n) = hit_normal.try_normalize() else {
-        return vel;
-    };
-    let into = vel.dot(n);
-    if into < 0.0 { vel - n * into } else { vel }
-}
-
 /// Exact continuous quadratic TOI solver for two moving circles in the XZ plane
 /// over `[0.0, dt]`.
 ///
@@ -236,108 +223,6 @@ pub fn sweep_circle_obb(
     Some(make_hit(t, hcx, hcz, lnx, lnz, false))
 }
 
-/// Exact 3D slab test of ray `origin + dir * t` (`t in [0.0, max_t]`) against
-/// an oriented bounding box rotated by `obb_yaw` around world Y.
-///
-/// Suitable for line-of-sight checks, blast exposure, airflow sheltering, and
-/// fast projectile hit detection.
-pub fn ray_vs_obb(
-    origin: Vec3,
-    dir: Vec3,
-    max_t: f32,
-    obb_center: Vec3,
-    obb_half: Vec3,
-    obb_yaw: f32,
-) -> Option<SweepHit> {
-    if !origin.is_finite()
-        || !dir.is_finite()
-        || !max_t.is_finite()
-        || max_t < 0.0
-        || !obb_center.is_finite()
-        || !obb_half.is_finite()
-        || !obb_yaw.is_finite()
-    {
-        return None;
-    }
-
-    let hx = obb_half.x.max(0.0) as f64;
-    let hy = obb_half.y.max(0.0) as f64;
-    let hz = obb_half.z.max(0.0) as f64;
-    let basis = ObbBasis2d::from_yaw(obb_yaw);
-    let (lo_x, lo_z) = basis.world_to_local_xz(
-        origin.x as f64 - obb_center.x as f64,
-        origin.z as f64 - obb_center.z as f64,
-    );
-    let lo_y = origin.y as f64 - obb_center.y as f64;
-    let (ld_x, ld_z) = basis.world_to_local_xz(dir.x as f64, dir.z as f64);
-    let ld_y = dir.y as f64;
-
-    if lo_x.abs() <= hx && lo_y.abs() <= hy && lo_z.abs() <= hz {
-        let px = hx - lo_x.abs();
-        let py = hy - lo_y.abs();
-        let pz = hz - lo_z.abs();
-        let (lnx, lny, lnz) = if px <= py && px <= pz {
-            (if lo_x >= 0.0 { 1.0 } else { -1.0 }, 0.0, 0.0)
-        } else if py <= pz {
-            (0.0, if lo_y >= 0.0 { 1.0 } else { -1.0 }, 0.0)
-        } else {
-            (0.0, 0.0, if lo_z >= 0.0 { 1.0 } else { -1.0 })
-        };
-        let (wnx, wnz) = basis.local_to_world_xz(lnx, lnz);
-        return Some(SweepHit {
-            target_id: 0,
-            time: 0.0,
-            point: origin,
-            normal: Vec3::new(wnx as f32, lny as f32, wnz as f32),
-            initial_overlap: true,
-        });
-    }
-
-    let max_t64 = max_t as f64;
-    let mut t_enter = 0.0_f64;
-    let mut t_exit = max_t64;
-    let mut enter_n = (0.0_f64, 0.0_f64, 0.0_f64);
-    for (o, d, h, axis_n) in [
-        (lo_x, ld_x, hx, (1.0, 0.0, 0.0)),
-        (lo_y, ld_y, hy, (0.0, 1.0, 0.0)),
-        (lo_z, ld_z, hz, (0.0, 0.0, 1.0)),
-    ] {
-        if let SlabHit::Entered(sign) = clip_slab_1d(o, d, -h, h, &mut t_enter, &mut t_exit)? {
-            enter_n = (axis_n.0 * sign, axis_n.1 * sign, axis_n.2 * sign);
-        }
-    }
-    if t_enter < 0.0 || t_enter > max_t64 {
-        return None;
-    }
-
-    let (wnx, wnz) = basis.local_to_world_xz(enter_n.0, enter_n.2);
-    Some(SweepHit {
-        target_id: 0,
-        time: t_enter as f32,
-        point: Vec3::new(
-            (origin.x as f64 + dir.x as f64 * t_enter) as f32,
-            (origin.y as f64 + dir.y as f64 * t_enter) as f32,
-            (origin.z as f64 + dir.z as f64 * t_enter) as f32,
-        ),
-        normal: Vec3::new(wnx as f32, enter_n.1 as f32, wnz as f32),
-        initial_overlap: false,
-    })
-}
-
-/// Exact 3D segment intersection test `[p0, p1]` against an oriented bounding
-/// box rotated by `obb_yaw` around world Y.
-///
-/// Returned `SweepHit::time` is the fraction in `[0.0, 1.0]` along `p0 -> p1`.
-pub fn sweep_segment_obb(
-    p0: Vec3,
-    p1: Vec3,
-    obb_center: Vec3,
-    obb_half: Vec3,
-    obb_yaw: f32,
-) -> Option<SweepHit> {
-    ray_vs_obb(p0, p1 - p0, 1.0, obb_center, obb_half, obb_yaw)
-}
-
 /// Queries the earliest continuous collision for `body` over `[0.0, dt]`
 /// against solid bodies on the same layer matching `mask`.
 ///
@@ -435,48 +320,6 @@ pub fn query_first_hit(
         }
     }
     best
-}
-
-/// Exact XZ ray/segment intersection predicate used by `UnifiedSpatialIndex::query_ray_xz`.
-pub(super) fn body_intersects_ray_xz(
-    body: &SpatialBody,
-    ox: f64,
-    oz: f64,
-    dx: f64,
-    dz: f64,
-    max_t: f64,
-) -> bool {
-    match body.shape {
-        CollisionShape::Circle { radius, .. } => {
-            let r = sanitize_non_neg(radius) as f64;
-            let px = ox - body.center.x as f64;
-            let pz = oz - body.center.z as f64;
-            px * px + pz * pz <= r * r || ray_vs_disk_2d(px, pz, dx, dz, r, max_t).is_some()
-        }
-        CollisionShape::Obb { half_extents, yaw } => {
-            let basis = ObbBasis2d::from_yaw(yaw);
-            let (lo_x, lo_z) =
-                basis.world_to_local_xz(ox - body.center.x as f64, oz - body.center.z as f64);
-            let (ld_x, ld_z) = basis.world_to_local_xz(dx, dz);
-            let hx = sanitize_non_neg(half_extents.x) as f64;
-            let hz = sanitize_non_neg(half_extents.z) as f64;
-            sweep_point_aabb_2d(lo_x, lo_z, ld_x, ld_z, -hx, hx, -hz, hz, max_t).is_some()
-        }
-        CollisionShape::Capsule { p0, p1, radius } => {
-            let r = sanitize_non_neg(radius);
-            let (center, half_len, yaw) = capsule_xz_obb(body.center + p0, body.center + p1);
-            sweep_circle_obb(
-                Vec3::new(ox as f32, center.y, oz as f32),
-                Vec3::new(dx as f32, 0.0, dz as f32),
-                r,
-                center,
-                Vec3::new(half_len as f32, 1.0, 0.0),
-                yaw as f32,
-                max_t as f32,
-            )
-            .is_some()
-        }
-    }
 }
 
 /// Solves `a * t^2 + 2 * half_b * t + c = 0` for the smallest entry root in `[0.0, max_t]`

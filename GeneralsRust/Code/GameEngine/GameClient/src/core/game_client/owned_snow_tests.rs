@@ -71,30 +71,6 @@ fn receiving_snow_lifecycle_and_snapshots_do_not_mutate_peer() {
 }
 
 #[test]
-fn frame_writer_targets_its_own_client_not_a_peer() {
-    crate::test_support::ensure_ambient_host();
-    if let crate::test_process::TestProcess::ParentVerified = crate::test_process::run_bounded(
-        module_path!(),
-        "frame_writer_targets_its_own_client_not_a_peer",
-    ) {
-        return;
-    }
-    let mut owner = GameClient::new().unwrap();
-    let mut peer = GameClient::new().unwrap();
-    {
-        let (mut frame, snow) = owner.split_frame_and_snow();
-        frame.set_frame(11);
-        snow.set_visible(false);
-        peer.set_frame(22);
-        frame.set_frame(33);
-    }
-    assert_eq!(owner.frame, 33);
-    assert!(!owner.snow.is_visible());
-    assert!(peer.snow.is_visible());
-    assert_eq!(peer.frame, 22);
-}
-
-#[test]
 fn base_definition_admission_preserves_cached_map_snow_until_next_weather_block() {
     crate::test_support::ensure_ambient_host();
     let mut owner = GameClient::new().unwrap();

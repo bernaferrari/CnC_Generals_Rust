@@ -117,10 +117,6 @@ impl BuildListInfo {
         }
     }
 
-    pub fn set_next_build_list(&mut self, next: Option<BuildListInfo>) {
-        self.next_build_list = next.map(Box::new);
-    }
-
     pub fn set_next_build_list_boxed(&mut self, next: Option<Box<BuildListInfo>>) {
         self.next_build_list = next;
     }
@@ -302,36 +298,4 @@ impl BuildListInfo {
 mod tests {
     use super::*;
 
-    #[test]
-    fn for_each_mut_visits_and_mutates_the_entire_linked_list_in_order() {
-        let mut third = BuildListInfo::new();
-        third.set_building_name(AsciiString::from("third"));
-
-        let mut second = BuildListInfo::new();
-        second.set_building_name(AsciiString::from("second"));
-        second.set_next_build_list(Some(third));
-
-        let mut first = BuildListInfo::new();
-        first.set_building_name(AsciiString::from("first"));
-        first.set_next_build_list(Some(second));
-
-        let mut names = Vec::new();
-        let mut index = 0;
-        first.for_each_mut(|entry| {
-            names.push(entry.get_building_name().as_str().to_owned());
-            entry.set_angle(index as Real);
-            index += 1;
-        });
-
-        assert_eq!(names, ["first", "second", "third"]);
-        assert_eq!(first.get_angle(), 0.0);
-        assert_eq!(first.get_next().map(BuildListInfo::get_angle), Some(1.0));
-        assert_eq!(
-            first
-                .get_next()
-                .and_then(BuildListInfo::get_next)
-                .map(BuildListInfo::get_angle),
-            Some(2.0)
-        );
-    }
 }

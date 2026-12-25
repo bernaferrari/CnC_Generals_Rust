@@ -133,22 +133,6 @@ impl MusicManagerImpl {
         self.tracks.push(track);
     }
 
-    /// Get the current track
-    pub fn get_current_track(&self) -> Option<&MusicTrack> {
-        self.current_track.as_ref()
-    }
-
-    /// Set the current track by index
-    pub fn set_current_track(&mut self, index: usize) -> Result<(), &'static str> {
-        if index >= self.tracks.len() {
-            return Err("Track index out of bounds");
-        }
-
-        self.current_track_index = index;
-        self.current_track = Some(self.tracks[index].clone());
-        Ok(())
-    }
-
     /// Move to the next track
     pub fn next_track(&mut self) -> Option<&MusicTrack> {
         if !self.tracks.is_empty() {
@@ -175,11 +159,6 @@ impl MusicManagerImpl {
         }
     }
 
-    /// Find a track by name
-    pub fn find_track_by_name(&self, name: &str) -> Option<&MusicTrack> {
-        self.tracks.iter().find(|track| track.name == name)
-    }
-
     /// Check if music is currently playing
     pub fn is_playing(&self) -> Bool {
         self.is_playing
@@ -193,11 +172,6 @@ impl MusicManagerImpl {
     /// Get the current volume
     pub fn get_volume(&self) -> Real {
         self.volume
-    }
-
-    /// Get the number of tracks
-    pub fn get_track_count(&self) -> usize {
-        self.tracks.len()
     }
 
     /// Clear all tracks

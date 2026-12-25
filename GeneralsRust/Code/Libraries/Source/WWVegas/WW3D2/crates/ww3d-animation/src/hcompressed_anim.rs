@@ -138,10 +138,6 @@ impl HCompressedAnimClass {
         self.frame_rate
     }
 
-    pub fn get_flavor(&self) -> u32 {
-        self.flavor
-    }
-
     pub fn get_num_pivots(&self) -> usize {
         self.num_nodes
     }
@@ -367,18 +363,6 @@ impl HCompressedAnimClass {
         }
     }
 
-    /// Check if a pivot has rotation channel
-    /// Reference: hcanim.cpp:697-701
-    pub fn has_rotation(&self, pividx: usize) -> bool {
-        if pividx >= self.num_nodes {
-            return false;
-        }
-        match &self.node_motion[pividx] {
-            NodeCompressedMotion::TimeCoded { q, .. } => q.is_some(),
-            NodeCompressedMotion::AdaptiveDelta { q, .. } => q.is_some(),
-        }
-    }
-
     /// Check if a pivot has visibility channel
     /// Reference: hcanim.cpp:703-707
     pub fn has_visibility(&self, pividx: usize) -> bool {
@@ -404,11 +388,6 @@ impl HCompressedAnimClass {
     /// Get current animation mode
     pub fn get_mode(&self) -> AnimationMode {
         self.mode
-    }
-
-    /// Set animation playback speed multiplier
-    pub fn set_speed(&mut self, speed: f32) {
-        self.speed_multiplier = speed.max(0.0);
     }
 
     /// Get current animation speed
@@ -502,75 +481,11 @@ impl HCompressedAnimClass {
         }
     }
 
-    /// Add an animation event
-    pub fn add_event(&mut self, event: AnimationEvent) {
-        self.events.push(event);
-        self.events.sort_by(|a, b| {
-            a.frame
-                .partial_cmp(&b.frame)
-                .unwrap_or(std::cmp::Ordering::Equal)
-        });
-    }
-
-    /// Get events triggered since last frame
-    pub fn get_events_since_last_frame(&self) -> Vec<&AnimationEvent> {
-        let mut triggered_events = Vec::new();
-        let start = self.last_frame.min(self.current_frame);
-        let end = self.last_frame.max(self.current_frame);
-        let wrapped = self.current_frame < self.last_frame;
-
-        for event in &self.events {
-            if wrapped {
-                if event.frame >= self.last_frame || event.frame < self.current_frame {
-                    triggered_events.push(event);
-                }
-            } else {
-                if event.frame >= start && event.frame < end {
-                    triggered_events.push(event);
-                }
-            }
-        }
-
-        triggered_events
-    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn test_compressed_anim_creation() {
-        let anim = HCompressedAnimClass::new(
-            "TestAnim".to_string(),
-            "TestSkeleton".to_string(),
-            30,
-            10,
-            ANIM_FLAVOR_TIMECODED,
-            30.0,
-        );
-
-        assert_eq!(anim.get_name(), "TestAnim");
-        assert_eq!(anim.get_hname(), "TestSkeleton");
-        assert_eq!(anim.get_num_frames(), 30);
-        assert_eq!(anim.get_frame_rate(), 30.0);
-        assert_eq!(anim.get_num_pivots(), 10);
-        assert_eq!(anim.get_flavor(), ANIM_FLAVOR_TIMECODED);
-    }
-
-    #[test]
-    fn test_adaptive_delta_anim_creation() {
-        let anim = HCompressedAnimClass::new(
-            "TestAnim".to_string(),
-            "TestSkeleton".to_string(),
-            60,
-            5,
-            ANIM_FLAVOR_ADAPTIVE_DELTA,
-            30.0,
-        );
-
-        assert_eq!(anim.get_flavor(), ANIM_FLAVOR_ADAPTIVE_DELTA);
-    }
 
     #[test]
     fn test_compressed_anim_mode_loop() {
@@ -608,41 +523,4 @@ mod tests {
         assert!(anim.is_animation_complete());
     }
 
-    #[test]
-    fn test_compressed_anim_speed_control() {
-        let mut anim = HCompressedAnimClass::new(
-            "TestAnim".to_string(),
-            "TestSkeleton".to_string(),
-            30,
-            5,
-            ANIM_FLAVOR_TIMECODED,
-            30.0,
-        );
-        anim.set_mode(AnimationMode::Loop);
-
-        // Double speed
-        anim.set_speed(2.0);
-        anim.update(0.5); // Should advance 30 frames at 2x speed
-        assert!((anim.get_current_frame() - 0.0).abs() < 0.01);
-    }
-
-    #[test]
-    fn test_compressed_anim_events() {
-        let mut anim = HCompressedAnimClass::new(
-            "TestAnim".to_string(),
-            "TestSkeleton".to_string(),
-            30,
-            5,
-            ANIM_FLAVOR_TIMECODED,
-            30.0,
-        );
-
-        anim.add_event(AnimationEvent::new(5.0, "test", "data"));
-        anim.add_event(AnimationEvent::new(15.0, "test2", "data2"));
-
-        anim.set_current_frame(10.0);
-        let events = anim.get_events_since_last_frame();
-        assert_eq!(events.len(), 1);
-        assert_eq!(events[0].frame, 5.0);
-    }
 }

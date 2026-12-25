@@ -80,9 +80,6 @@ impl ReceivingTemplateIdentity {
 }
 
 impl ReceivingTemplateResolution {
-    pub fn base_admission(&self) -> &AdmittedReceivingTemplate {
-        &self.base
-    }
 
     pub fn effective_admission(&self) -> &AdmittedReceivingTemplate {
         &self.effective
@@ -96,9 +93,6 @@ impl ReceivingTemplateResolution {
         ReceivingTemplateIdentity(Arc::clone(&self.effective))
     }
 
-    pub fn base_identity(&self) -> ReceivingTemplateIdentity {
-        ReceivingTemplateIdentity(Arc::clone(&self.base))
-    }
 }
 
 pub struct ReceivingModuleContent {

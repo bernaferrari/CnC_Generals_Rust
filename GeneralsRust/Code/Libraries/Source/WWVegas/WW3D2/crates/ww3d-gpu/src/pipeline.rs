@@ -278,45 +278,6 @@ pub struct PipelineStats {
     pub cached_pipelines: usize,
 }
 
-/// Pipeline configuration helpers
-pub struct PipelineConfig;
-
-impl PipelineConfig {
-
-    /// Create a wireframe render pipeline configuration
-    pub fn wireframe() -> wgpu::PrimitiveState {
-        wgpu::PrimitiveState {
-            topology: wgpu::PrimitiveTopology::LineList,
-            strip_index_format: None,
-            front_face: wgpu::FrontFace::Ccw,
-            cull_mode: None,
-            unclipped_depth: false,
-            polygon_mode: wgpu::PolygonMode::Line,
-            conservative: false,
-        }
-    }
-
-    /// Create a transparent render pipeline configuration
-    pub fn transparent() -> wgpu::ColorTargetState {
-        wgpu::ColorTargetState {
-            format: wgpu::TextureFormat::Bgra8Unorm,
-            blend: Some(wgpu::BlendState {
-                color: wgpu::BlendComponent {
-                    src_factor: wgpu::BlendFactor::SrcAlpha,
-                    dst_factor: wgpu::BlendFactor::OneMinusSrcAlpha,
-                    operation: wgpu::BlendOperation::Add,
-                },
-                alpha: wgpu::BlendComponent {
-                    src_factor: wgpu::BlendFactor::One,
-                    dst_factor: wgpu::BlendFactor::OneMinusSrcAlpha,
-                    operation: wgpu::BlendOperation::Add,
-                },
-            }),
-            write_mask: wgpu::ColorWrites::ALL,
-        }
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -329,24 +290,4 @@ mod tests {
         assert_eq!(stats.cached_pipelines, 0);
     }
 
-    #[test]
-    fn test_pipeline_config_wireframe() {
-        let wireframe = PipelineConfig::wireframe();
-        assert_eq!(wireframe.topology, wgpu::PrimitiveTopology::LineList);
-        assert_eq!(wireframe.polygon_mode, wgpu::PolygonMode::Line);
-        assert_eq!(wireframe.cull_mode, None);
-    }
-
-    #[test]
-    fn test_pipeline_config_transparent() {
-        let transparent = PipelineConfig::transparent();
-        assert_eq!(transparent.format, wgpu::TextureFormat::Bgra8Unorm);
-
-        if let Some(blend) = transparent.blend {
-            assert_eq!(blend.color.src_factor, wgpu::BlendFactor::SrcAlpha);
-            assert_eq!(blend.color.dst_factor, wgpu::BlendFactor::OneMinusSrcAlpha);
-        } else {
-            panic!("Transparent pipeline should have blend state");
-        }
-    }
 }

@@ -547,15 +547,6 @@ impl HostFireSpreadData {
         matches!(self.state, HostFlammableState::Aflame)
     }
 
-    /// Per-frame flammable status progression (`FlammableUpdate.cpp:105-145`).
-    pub fn tick_flammable(&mut self, current_frame: u32) -> FlammableTickResult {
-        let aflame_damage = self.begin_tick_flammable(current_frame);
-        FlammableTickResult {
-            aflame_damage,
-            ..self.finish_tick_flammable(current_frame)
-        }
-    }
-
     /// FlammableUpdate.cpp:113–117 runs damage before the burned/end timers.
     pub fn begin_tick_flammable(&mut self, current_frame: u32) -> f32 {
         if self.is_aflame() && self.damage_end_frame != 0 && current_frame >= self.damage_end_frame
@@ -565,12 +556,6 @@ impl HostFireSpreadData {
         } else {
             0.0
         }
-    }
-
-    /// C++ FlammableUpdate::update burned/end timer phase, after doAflameDamage.
-    pub fn finish_tick_flammable(&mut self, current_frame: u32) -> FlammableTickResult {
-        let object_burned = self.smoldering;
-        self.finish_tick_flammable_with_burned_status(current_frame, object_burned)
     }
 
     /// The C++ expiry branch reads Object::BURNED independently of the
@@ -737,43 +722,6 @@ mod tests {
     }
 
     #[test]
-    fn smoldering_while_aflame_then_burned() {
-        // Trees: BurnedDelay 75f, AflameDuration 105f.
-        let mut d = HostFireSpreadData::tree_default();
-        assert!(d.try_to_ignite(0));
-        assert_eq!(d.burned_end_frame, TREE_BURNED_DELAY_FRAMES);
-        assert_eq!(d.aflame_end_frame, TREE_AFLAME_DURATION_FRAMES);
-        let r75 = d.tick_flammable(TREE_BURNED_DELAY_FRAMES);
-        assert!(r75.became_smoldering);
-        assert!(r75.smoldering);
-        assert!(d.is_aflame());
-        assert!(d.body_aflame);
-        let r105 = d.tick_flammable(TREE_AFLAME_DURATION_FRAMES);
-        assert!(r105.became_burned);
-        assert!(matches!(d.state, HostFlammableState::Burned));
-        assert!(!d.body_aflame);
-        assert!(!d.would_ignite());
-    }
-
-    #[test]
-    fn aflame_without_burned_delay_returns_to_normal() {
-        let mut d = HostFireSpreadData {
-            burned_delay: 0,
-            spread_enabled: false,
-            ..HostFireSpreadData::tree_default()
-        };
-        assert_eq!(d.burned_delay, 0);
-        assert!(d.try_to_ignite(0));
-        assert_eq!(d.burned_end_frame, 0);
-        d.aflame_end_frame = 5;
-        let r = d.tick_flammable(5);
-        assert!(r.returned_to_normal);
-        assert!(!r.became_burned);
-        assert!(matches!(d.state, HostFlammableState::Normal));
-        assert!(d.would_ignite());
-    }
-
-    #[test]
     fn zero_duration_end_sleeps_forever_even_with_other_timer_deadlines() {
         let mut sleeping = HostFireSpreadData::tree_default();
         sleeping.aflame_duration = 0;
@@ -798,31 +746,6 @@ mod tests {
         assert!(r.became_burned);
         assert!(!r.returned_to_normal);
         assert!(matches!(d.state, HostFlammableState::Burned));
-    }
-
-    #[test]
-    fn active_burning_sound_stops_on_extinction() {
-        let mut d = HostFireSpreadData::tree_default();
-        assert!(d.try_to_ignite(0));
-        d.burning_sound_active = true;
-        assert!(!d.tick_flammable(1).stop_burning_sound);
-        d.aflame_end_frame = 5;
-        d.smoldering = true;
-        let r5 = d.tick_flammable(5);
-        assert!(r5.stop_burning_sound);
-        assert!(!d.burning_sound_active);
-    }
-
-    #[test]
-    fn aflame_dot_applies_after_damage_delay() {
-        let mut d = HostFireSpreadData::tree_default();
-        assert!(d.try_to_ignite(0));
-        assert_eq!(d.damage_end_frame, TREE_AFLAME_DAMAGE_DELAY_FRAMES);
-        let r0 = d.tick_flammable(0);
-        assert_eq!(r0.aflame_damage, 0.0);
-        let r = d.tick_flammable(TREE_AFLAME_DAMAGE_DELAY_FRAMES);
-        assert!((r.aflame_damage - TREE_AFLAME_DAMAGE_AMOUNT).abs() < 0.001);
-        assert!(d.is_aflame());
     }
 
     #[test]

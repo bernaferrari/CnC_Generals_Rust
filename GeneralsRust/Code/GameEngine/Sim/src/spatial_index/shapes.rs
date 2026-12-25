@@ -166,17 +166,6 @@ pub(super) fn capsule_xz_obb(w0: Vec3, w1: Vec3) -> (Vec3, f64, f64) {
     (mid, 0.5 * len, yaw)
 }
 
-#[inline]
-fn closest_point_on_segment_3d(p: Vec3, a: Vec3, b: Vec3) -> Vec3 {
-    let ab = b - a;
-    let len_sq = ab.length_squared();
-    if len_sq <= 1e-12 {
-        return a;
-    }
-    let t = ((p - a).dot(ab) / len_sq).clamp(0.0, 1.0);
-    a + ab * t
-}
-
 /// Exact test for whether XZ AABB `a` swept by `delta` over `[0.0, 1.0]` hits XZ AABB `b`.
 pub(super) fn swept_aabb_hits_aabb_xz(
     min_a: Vec2,
@@ -207,46 +196,3 @@ pub(super) fn swept_aabb_hits_aabb_xz(
         .is_some()
 }
 
-/// Exact 3D test for whether `body`'s shape intersects sphere `(center, radius)`.
-pub(super) fn body_intersects_sphere(body: &SpatialBody, center: Vec3, radius: f32) -> bool {
-    let r = radius as f64;
-    match body.shape {
-        CollisionShape::Circle {
-            radius: br,
-            half_height,
-        } => {
-            let br = sanitize_non_neg(br) as f64;
-            let hh = sanitize_non_neg(half_height) as f64;
-            let dx = center.x as f64 - body.center.x as f64;
-            let dz = center.z as f64 - body.center.z as f64;
-            let gap_xz = ((dx * dx + dz * dz).sqrt() - br).max(0.0);
-            let cy = (center.y as f64).clamp(body.center.y as f64 - hh, body.center.y as f64 + hh);
-            let dy = center.y as f64 - cy;
-            gap_xz * gap_xz + dy * dy <= r * r
-        }
-        CollisionShape::Obb { half_extents, yaw } => {
-            let hx = sanitize_non_neg(half_extents.x) as f64;
-            let hy = sanitize_non_neg(half_extents.y) as f64;
-            let hz = sanitize_non_neg(half_extents.z) as f64;
-            let basis = ObbBasis2d::from_yaw(yaw);
-            let (lx, lz) = basis.world_to_local_xz(
-                center.x as f64 - body.center.x as f64,
-                center.z as f64 - body.center.z as f64,
-            );
-            let ly = center.y as f64 - body.center.y as f64;
-            let dx = lx - lx.clamp(-hx, hx);
-            let dy = ly - ly.clamp(-hy, hy);
-            let dz = lz - lz.clamp(-hz, hz);
-            dx * dx + dy * dy + dz * dz <= r * r
-        }
-        CollisionShape::Capsule { p0, p1, radius: br } => {
-            let br = sanitize_non_neg(br) as f64;
-            let closest = closest_point_on_segment_3d(center, body.center + p0, body.center + p1);
-            let dx = center.x as f64 - closest.x as f64;
-            let dy = center.y as f64 - closest.y as f64;
-            let dz = center.z as f64 - closest.z as f64;
-            let r_sum = r + br;
-            dx * dx + dy * dy + dz * dz <= r_sum * r_sum
-        }
-    }
-}

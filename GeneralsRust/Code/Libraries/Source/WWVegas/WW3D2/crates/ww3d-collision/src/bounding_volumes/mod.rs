@@ -12,14 +12,12 @@
 
 pub mod aabox;
 pub mod collision;
-pub mod collision_detection;
 pub mod obbox;
 pub mod plane;
 pub mod sphere;
 
 pub use aabox::*;
 pub use collision::*;
-pub use collision_detection::*;
 pub use obbox::*;
 pub use plane::*;
 pub use sphere::*;

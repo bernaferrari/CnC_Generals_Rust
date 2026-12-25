@@ -107,45 +107,6 @@ impl WindowManager {
         Ok(())
     }
 
-    /// Reparent a managed window using the same unlink/link ordering as C++ winSetParent.
-    pub fn set_window_parent(
-        &mut self,
-        window: &Rc<RefCell<GameWindow>>,
-        parent: Option<&Rc<RefCell<GameWindow>>>,
-    ) -> WindowResult<()> {
-        let old_parent = window.borrow().get_parent();
-        if let Some(old_parent) = old_parent {
-            old_parent.borrow_mut().remove_child(window);
-        } else {
-            self.root_windows.retain(|root| !Rc::ptr_eq(root, window));
-            self.sync_root_sibling_links();
-        }
-
-        if let Some(parent) = parent {
-            window.borrow_mut().set_parent(Some(parent));
-            parent.borrow_mut().add_child(window.clone());
-        } else {
-            window.borrow_mut().set_parent(None);
-            self.add_root_window(window.clone());
-        }
-
-        Ok(())
-    }
-
-    /// Set a window's owner using C++ winSetOwner(NULL) semantics.
-    pub fn set_window_owner(
-        &self,
-        window: &Rc<RefCell<GameWindow>>,
-        owner: Option<&Rc<RefCell<GameWindow>>>,
-    ) -> WindowResult<()> {
-        if let Some(owner) = owner {
-            window.borrow_mut().set_owner(Some(owner));
-        } else {
-            window.borrow_mut().set_owner_self(window);
-        }
-        Ok(())
-    }
-
     /// Destroy all windows
     pub fn destroy_all_windows(
         &mut self,

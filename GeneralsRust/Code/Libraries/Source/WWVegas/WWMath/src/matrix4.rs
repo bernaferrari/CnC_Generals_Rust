@@ -80,69 +80,9 @@ impl Matrix4 {
         }
     }
 
-    /// Create from Matrix3
-    pub fn from_matrix3(m: Matrix3) -> Self {
-        Self {
-            row: [
-                Vector4::new(m.row[0].x, m.row[0].y, m.row[0].z, 0.0),
-                Vector4::new(m.row[1].x, m.row[1].y, m.row[1].z, 0.0),
-                Vector4::new(m.row[2].x, m.row[2].y, m.row[2].z, 0.0),
-                Vector4::new(0.0, 0.0, 0.0, 1.0),
-            ],
-        }
-    }
-
-    /// Create a scale matrix
-    pub fn create_scale(scale: Vector3) -> Self {
-        Self {
-            row: [
-                Vector4::new(scale.x, 0.0, 0.0, 0.0),
-                Vector4::new(0.0, scale.y, 0.0, 0.0),
-                Vector4::new(0.0, 0.0, scale.z, 0.0),
-                Vector4::new(0.0, 0.0, 0.0, 1.0),
-            ],
-        }
-    }
-
     /// Set matrix to identity
     pub fn make_identity(&mut self) {
         *self = Self::IDENTITY;
-    }
-
-    /// Initialize orthographic projection matrix
-    pub fn init_ortho(
-        &mut self,
-        left: f32,
-        right: f32,
-        bottom: f32,
-        top: f32,
-        znear: f32,
-        zfar: f32,
-    ) {
-        assert!(znear >= 0.0);
-        assert!(zfar > znear);
-
-        self.make_identity();
-        self.row[0][0] = 2.0 / (right - left);
-        self.row[0][3] = -(right + left) / (right - left);
-        self.row[1][1] = 2.0 / (top - bottom);
-        self.row[1][3] = -(top + bottom) / (top - bottom);
-        self.row[2][2] = -2.0 / (zfar - znear);
-        self.row[2][3] = -(zfar + znear) / (zfar - znear);
-    }
-
-    /// Initialize perspective projection matrix from field of view
-    pub fn init_perspective(&mut self, hfov: f32, vfov: f32, znear: f32, zfar: f32) {
-        assert!(znear > 0.0);
-        assert!(zfar > znear);
-
-        self.make_identity();
-        self.row[0][0] = 1.0 / (hfov * 0.5).tan();
-        self.row[1][1] = 1.0 / (vfov * 0.5).tan();
-        self.row[2][2] = -(zfar + znear) / (zfar - znear);
-        self.row[2][3] = -(2.0 * zfar * znear) / (zfar - znear);
-        self.row[3][2] = -1.0;
-        self.row[3][3] = 0.0;
     }
 
     /// Get transpose of the matrix

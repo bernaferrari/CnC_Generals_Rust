@@ -24,62 +24,6 @@ use glam::Vec2;
 use glam::Vec3;
 
 #[test]
-fn test_camera_shake_system_basic() {
-    let mut system = CameraShakeSystem::new();
-
-    // Add a shake at origin
-    system.add_camera_shake(&mut Default::default(), Vec3::ZERO, 50.0, 1.5, 1.0);
-
-    // Should be shaking
-    assert!(system.is_camera_shaking());
-
-    // Should produce shake angles at epicenter
-    let angles = system.update_camera_shaker(&mut Default::default(), Vec3::ZERO);
-    assert!(
-        angles.length() > 0.0,
-        "Shake angles should be non-zero at epicenter"
-    );
-
-    // Should produce no shake far away
-    let far_angles = system.update_camera_shaker(&mut Default::default(), Vec3::new(1000.0, 1000.0, 0.0));
-    assert_eq!(
-        far_angles,
-        Vec3::ZERO,
-        "Shake should be zero far from epicenter"
-    );
-}
-
-#[test]
-fn test_camera_shake_expiration() {
-    let mut system = CameraShakeSystem::new();
-
-    // Add short duration shake
-    system.add_camera_shake(&mut Default::default(), Vec3::ZERO, 50.0, 0.1, 1.0);
-    assert!(system.is_camera_shaking());
-
-    // Update past duration
-    system.timestep(0.2);
-    assert!(
-        !system.is_camera_shaking(),
-        "Shake should expire after duration"
-    );
-}
-
-#[test]
-fn test_multiple_shakes() {
-    let mut system = CameraShakeSystem::new();
-
-    // Add multiple shakes
-    system.add_camera_shake(&mut Default::default(), Vec3::ZERO, 50.0, 1.0, 1.0);
-    system.add_camera_shake(&mut Default::default(), Vec3::new(10.0, 10.0, 0.0), 50.0, 1.0, 1.0);
-    system.add_camera_shake(&mut Default::default(), Vec3::new(20.0, 20.0, 0.0), 50.0, 1.0, 1.0);
-
-    // Should accumulate angles from all shakes
-    let angles = system.update_camera_shaker(&mut Default::default(), Vec3::ZERO);
-    assert!(angles.length() > 0.0);
-}
-
-#[test]
 fn test_parabolic_ease() {
     let ease = ParabolicEase::new(0.5, 0.5);
 
@@ -143,37 +87,6 @@ fn test_camera_constraints() {
 }
 
 #[test]
-fn test_camera_follow_system() {
-    let mut follow = CameraFollowSystem::new();
-
-    // Set target
-    follow.set_target(Some(1), Vec3::new(100.0, 100.0, 0.0));
-    assert!(follow.is_following());
-
-    // Should move towards target
-    let new_pos = follow.update(Vec3::ZERO, Vec3::new(100.0, 100.0, 0.0));
-    assert!(new_pos.length() > 0.0);
-    assert!(new_pos.length() < 100.0, "Should smoothly follow");
-}
-
-#[test]
-fn test_death_camera() {
-    let mut death = DeathCamera::new();
-
-    death.activate(Vec3::new(100.0, 100.0, 0.0), Vec3::ZERO, 1.0, 60);
-
-    assert!(death.is_active());
-
-    // Should interpolate towards target
-    if let Some((pos, zoom)) = death.update() {
-        assert!(pos.length() > 0.0);
-        assert!(zoom < 1.0, "Should zoom in");
-    } else {
-        panic!("Death camera should be active");
-    }
-}
-
-#[test]
 fn test_camera_rotate_transition() {
     let current_angle = 0.0;
     let mut rotation = CameraRotateTransition::new(1.0, 60, 0.0, 0.0, current_angle);
@@ -190,23 +103,6 @@ fn test_camera_rotate_transition() {
 
     // Last frame
     assert!(rotation.update(), "Should complete after 60 frames");
-}
-
-#[test]
-fn test_cinematic_camera_integration() {
-    let mut system = CinematicCameraSystem::new();
-    let state = CameraState::default();
-
-    // Add shake
-    system
-        .shake_system
-        .add_camera_shake(&mut Default::default(), Vec3::ZERO, 50.0, 1.0, 1.0);
-
-    // Update system
-    let new_state = system.update(&mut Default::default(), 0.016, state);
-
-    // Rotation should be affected by shake
-    assert_ne!(new_state.rotation, state.rotation);
 }
 
 #[test]

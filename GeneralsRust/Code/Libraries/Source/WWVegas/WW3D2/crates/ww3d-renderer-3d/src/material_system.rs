@@ -192,10 +192,6 @@ impl MaterialPassClass {
         }
     }
 
-    pub fn get_shader(&self) -> &ShaderClass {
-        &self.shader
-    }
-
     pub fn set_shader(&mut self, mut shader: ShaderClass) {
         shader.enable_fog("MaterialPassClass::set_shader");
         self.shader = shader;
@@ -234,10 +230,6 @@ impl MaterialPassClass {
 
     pub fn enable_on_translucent_meshes(&mut self, onoff: bool) {
         self.enable_on_translucent_meshes = onoff;
-    }
-
-    pub fn is_enabled_on_translucent_meshes(&self) -> bool {
-        self.enable_on_translucent_meshes
     }
 
     pub fn enable_per_polygon_culling(r3d: &crate::process_state::Renderer3dState, onoff: bool) {
@@ -334,10 +326,6 @@ impl MaterialPass {
         }
     }
 
-    pub fn get_shader(&self) -> &ShaderClass {
-        &self.shader
-    }
-
     pub fn get_vertex_material(&self) -> Option<&VertexMaterialClass> {
         self.vertex_material.as_ref().map(|arc| arc.as_ref())
     }
@@ -351,42 +339,6 @@ impl MaterialPass {
     pub fn get_texture(&self, stage: usize) -> Option<&Arc<TextureClass>> {
         self.textures.get(stage).and_then(|t| t.as_ref())
     }
-}
-
-/// Material manager for handling material state and batching
-#[derive(Debug)]
-pub struct MaterialManager {
-    pub current_pass: Option<MaterialPass>,
-    pub material_stack: Vec<MaterialPass>,
-}
-
-impl MaterialManager {
-    /// Create a new material manager
-    pub fn new() -> Self {
-        Self {
-            current_pass: None,
-            material_stack: Vec::new(),
-        }
-    }
-
-    /// Reset material state
-    pub fn reset(&mut self) {
-        self.current_pass = None;
-        self.material_stack.clear();
-    }
-
-}
-
-/// Material factory for creating materials from W3D data
-pub struct MaterialFactory;
-
-impl MaterialFactory {
-
-    /// Create shader from W3D data
-    pub fn create_shader_from_w3d(w3d_shader: &ww3d_core::W3dShaderStruct) -> ShaderClass {
-        ShaderClass::from_w3d_shader(w3d_shader)
-    }
-
 }
 
 /// Texture stage classification used to translate legacy pipeline state

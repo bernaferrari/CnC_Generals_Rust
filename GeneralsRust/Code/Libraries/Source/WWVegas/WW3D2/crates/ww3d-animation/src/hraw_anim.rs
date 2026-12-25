@@ -180,10 +180,6 @@ impl HRawAnimClass {
         self.node(pivot).is_some_and(|node| node.translation[0].is_some())
     }
 
-    pub fn has_rotation(&self, pivot: usize) -> bool {
-        self.node(pivot).is_some_and(|node| node.rotation.is_some())
-    }
-
     pub fn has_visibility(&self, pivot: usize) -> bool {
         self.node(pivot).is_some_and(|node| node.visibility.is_some())
     }
@@ -454,19 +450,6 @@ mod tests {
         // Not normalized.
         assert_eq!(anim.raw_pivot_pose(1, 1).rotation, Some(Quat::from_xyzw(0.0, 0.0, 2.0, 2.0)));
         assert_eq!(anim.raw_pivot_pose(1, 1).rotation.map(|q| q.length()), Some(8f32.sqrt()));
-    }
-
-    #[test]
-    fn later_channels_replace_earlier_slots_and_unused_kinds_are_ignored() {
-        let anim = load(V4, 2, &[
-            motion(0, 0, 1, 0, 1, &[1.0]),
-            motion(0, 0, 1, 3, 1, &[9.0]),
-            motion(0, 0, 1, 11, 1, &[9.0]),
-            motion(0, 0, 1, 0, 1, &[2.0]),
-        ])
-        .unwrap();
-        assert_eq!(anim.raw_pivot_pose(1, 0).translation.x, 2.0);
-        assert!(!anim.has_rotation(1));
     }
 
     #[test]

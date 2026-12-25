@@ -22,12 +22,6 @@ impl PivotWeightMap {
         self.weights.get(index).copied().unwrap_or(1.0)
     }
 
-    pub fn element_mut(&mut self, index: usize) -> &mut f32 {
-        if index >= self.weights.len() {
-            self.weights.resize(index + 1, 1.0);
-        }
-        &mut self.weights[index]
-    }
 }
 
 /// Named pivot map resolved lazily against an `HTreeClass`.
@@ -159,9 +153,6 @@ impl HAnimComboData {
         self.pivot_map.as_ref().map(|map| map.resolve_clone(tree))
     }
 
-    pub fn set_resolved_pivot_map(&mut self, map: PivotWeightMap) {
-        self.pivot_map = Some(PivotMap::Direct(map));
-    }
 }
 
 /// Animation combo container matching the legacy `HAnimComboClass` behaviour.
@@ -222,10 +213,6 @@ impl HAnimCombo {
         self.ensure_entry(index).set_weight(weight);
     }
 
-    pub fn append_entry(&mut self, entry: HAnimComboData) {
-        self.entries.push(entry);
-    }
-
     pub fn entries(&self) -> &[HAnimComboData] {
         &self.entries
     }
@@ -238,85 +225,6 @@ impl HAnimCombo {
 
     pub fn clear(&mut self) {
         self.entries.clear();
-    }
-
-    /// Normalise weights either globally (no pivot maps) or per pivot (with pivot maps).
-    pub fn normalize_weights(&mut self, tree: Option<&HTreeClass>) -> bool {
-        if self.entries.is_empty() {
-            return true;
-        }
-
-        let mut all_have_maps = true;
-        let mut none_have_maps = true;
-        let mut min_pivots = usize::MAX;
-
-        for entry in &self.entries {
-            if let Some(motion) = entry.motion() {
-                min_pivots = min_pivots.min(motion.num_pivots());
-            }
-            if entry.pivot_map().is_some() {
-                none_have_maps = false;
-            } else {
-                all_have_maps = false;
-            }
-        }
-
-        if none_have_maps {
-            let total: f32 = self
-                .entries
-                .iter()
-                .filter(|entry| entry.motion().is_some())
-                .map(|entry| entry.weight())
-                .sum();
-            if total.abs() <= f32::EPSILON {
-                return true;
-            }
-            let inv_total = 1.0 / total;
-            for entry in &mut self.entries {
-                if entry.motion().is_some() {
-                    let new_weight = entry.weight() * inv_total;
-                    entry.set_weight(new_weight);
-                }
-            }
-            true
-        } else if all_have_maps {
-            let tree = match tree {
-                Some(tree) => tree,
-                None => return false,
-            };
-
-            let mut resolved_maps: Vec<Option<PivotWeightMap>> = self
-                .entries
-                .iter()
-                .map(|entry| entry.resolved_pivot_map(Some(tree)))
-                .collect();
-
-            for pivot in 1..min_pivots {
-                let mut total = 0.0f32;
-                for (entry, map_opt) in self.entries.iter().zip(resolved_maps.iter()) {
-                    if let (Some(map), Some(_motion)) = (map_opt, entry.motion()) {
-                        total += entry.weight() * map.element(pivot);
-                    }
-                }
-
-                if total.abs() > f32::EPSILON && (total - 1.0).abs() > f32::EPSILON {
-                    let inv_total = 1.0 / total;
-                    for map in resolved_maps.iter_mut().flatten() {
-                        let new_weight = map.element(pivot) * inv_total;
-                        *map.element_mut(pivot) = new_weight;
-                    }
-                }
-            }
-
-            for (entry, map_opt) in self.entries.iter_mut().zip(resolved_maps) {
-                if let Some(map) = map_opt {
-                    entry.set_resolved_pivot_map(map);
-                }
-            }
-            true
-        } else {
-            false
-        }
     }
 
     /// Blend the registered animations into the provided buffers.

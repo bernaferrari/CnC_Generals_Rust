@@ -1330,18 +1330,3 @@ pub fn register_native_module_data_catalog(
     Ok(())
 }
 
-/// Compatibility startup initializes the current factory owner every time.
-/// A process-wide ready flag cannot certify another factory's catalog.
-pub fn ensure_module_overrides_installed() -> Result<(), String> {
-    {
-        let mut guard = game_engine::common::thing::module_factory::get_module_factory()
-            .map_err(|_| "Failed to lock module factory")?;
-        let factory = guard
-            .get_or_insert_with(game_engine::common::thing::module_factory::ModuleFactory::new);
-        register_module_constructors(|name, module_type, proc, data_proc| {
-            factory.register_override_if_absent(name, module_type, proc, data_proc)
-        })?;
-    }
-    apply_stored_locomotors_to_all_templates();
-    Ok(())
-}

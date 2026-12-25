@@ -266,26 +266,6 @@ fn selection_fact_matches_context_pick_profile(
         || (profile.include_shrubbery && fact.shrubbery)
 }
 
-pub(super) fn object_matches_context_pick_profile(
-    obj: &gamelogic::object::Object,
-    profile: ContextPickProfile,
-) -> bool {
-    if obj.is_destroyed() || obj.is_effectively_dead() {
-        return false;
-    }
-    let status = obj.get_status_bits();
-    if status.contains(LogicObjectStatusMaskType::UNSELECTABLE)
-        || status.contains(LogicObjectStatusMaskType::MASKED)
-    {
-        return false;
-    }
-
-    (profile.include_selectable && obj.is_selectable() && obj.is_kind_of(KindOf::Selectable))
-        || (profile.include_force_attackable && obj.is_kind_of(KindOf::ForceAttackable))
-        || (profile.include_mines && obj.is_kind_of(KindOf::Mine))
-        || (profile.include_shrubbery && obj.is_kind_of(KindOf::Shrubbery))
-}
-
 fn pick_fact_matches_profile(
     fact: &game_engine::common::message_stream::TranslatorPickObjectFact,
     profile: ContextPickProfile,

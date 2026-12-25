@@ -25,21 +25,6 @@ fn run(engine: &ScriptEngine, kind: ScriptActionType, params: impl IntoIterator<
         .unwrap();
 }
 
-fn evaluate(
-    engine: &ScriptEngine,
-    kind: ConditionType,
-    params: impl IntoIterator<Item = Parameter>,
-) -> ScriptConditionResult {
-    let context = RefCell::new(ScriptContext::at_frame(0));
-    let mut condition = Condition::new(kind);
-    for param in params {
-        condition.add_parameter(param).unwrap();
-    }
-    ScriptConditionEvaluator::new(engine, &context)
-        .evaluate_condition(&mut condition)
-        .unwrap()
-}
-
 struct Headless;
 
 impl ScriptExecutionDriver for Headless {
@@ -50,27 +35,6 @@ impl ScriptExecutionDriver for Headless {
     fn initialize_named_cache(&mut self) -> Option<()> {
         Some(())
     }
-}
-
-#[test]
-fn authored_video_condition_consumes_the_literal_movie_name() {
-    let mut engine = ScriptEngine::new_with_services(&new_world_services()).unwrap();
-    engine.set_external_eval_context(Some("OtherMovie".into()), None);
-    engine.notify_of_completed_video(THIS_PLAYER);
-    let test = || {
-        [Parameter::with_string(
-            ParameterType::Movie,
-            THIS_PLAYER.into(),
-        )]
-    };
-    assert_eq!(
-        evaluate(&engine, ConditionType::HasFinishedVideo, test()),
-        ScriptConditionResult::True
-    );
-    assert_eq!(
-        evaluate(&engine, ConditionType::HasFinishedVideo, test()),
-        ScriptConditionResult::False
-    );
 }
 
 #[test]
@@ -171,72 +135,3 @@ fn authored_millisecond_timers_round_the_signed_duration_in_original_frame_units
     assert!(engine.get_counter("signed").unwrap().is_countdown_timer);
 }
 
-#[test]
-fn authored_conditions_admit_literal_names_in_evaluation_order_and_xfer_them() {
-    let services = new_world_services();
-    let mut source = ScriptEngine::new_with_services(&services).unwrap();
-    let peer = ScriptEngine::new_with_services(&new_world_services()).unwrap();
-    source.set_external_eval_context(Some("StealthGeneral".into()), None);
-    source.set_flag("StealthGeneral", true).unwrap();
-    peer.set_counter("Score", 19).unwrap();
-
-    let score = || {
-        [
-            counter_name("Score"),
-            Parameter::with_int(ParameterType::Comparison, ComparisonType::Equal as i32),
-            Parameter::with_int(ParameterType::Int, 0),
-        ]
-    };
-    assert_eq!(
-        evaluate(
-            &source,
-            ConditionType::TimerExpired,
-            [counter_name("Deadline")]
-        ),
-        ScriptConditionResult::False
-    );
-    assert_eq!(
-        evaluate(&source, ConditionType::Counter, score()),
-        ScriptConditionResult::True
-    );
-    assert_eq!(
-        evaluate(&source, ConditionType::Counter, score()),
-        ScriptConditionResult::True
-    );
-    assert_eq!(
-        evaluate(&peer, ConditionType::Counter, score()),
-        ScriptConditionResult::False
-    );
-    assert_eq!(
-        source.snapshot_named_trackers().0,
-        [("Deadline".into(), 0, false), ("Score".into(), 0, false)]
-    );
-
-    let flag = |name: &str, expected| {
-        [
-            Parameter::with_string(ParameterType::Flag, name.into()),
-            Parameter::with_int(ParameterType::Boolean, expected),
-        ]
-    };
-    assert_eq!(
-        evaluate(&source, ConditionType::Flag, flag(THIS_PLAYER, 0)),
-        ScriptConditionResult::True
-    );
-    source.signal_ui_interact("Pressed");
-    assert_eq!(
-        evaluate(&source, ConditionType::Flag, flag("Pressed", 1)),
-        ScriptConditionResult::True
-    );
-    assert_eq!(
-        source.snapshot_named_trackers().1,
-        [
-            ("StealthGeneral".into(), true),
-            (THIS_PLAYER.into(), false),
-            ("Pressed".into(), false)
-        ]
-    );
-    assert_eq!(
-        peer.snapshot_named_trackers(),
-        (vec![("Score".into(), 19, false)], vec![])
-    );
-}

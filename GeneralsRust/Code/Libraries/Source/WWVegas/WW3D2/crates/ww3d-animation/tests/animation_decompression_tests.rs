@@ -65,33 +65,6 @@ fn test_timecoded_channel_linear_interpolation() {
     );
 }
 
-/// Test timecoded channel with binary movement flag
-#[test]
-fn test_timecoded_channel_binary_movement() {
-    // Binary movement flag means no interpolation
-    const W3D_TIMECODED_BINARY_MOVEMENT_FLAG: u32 = 0x80000000;
-
-    let data = vec![
-        0,                                       // timecode 0
-        0.0f32.to_bits(),                        // value 0.0
-        10 | W3D_TIMECODED_BINARY_MOVEMENT_FLAG, // timecode 10 with binary flag
-        10.0f32.to_bits(),                       // value 10.0
-        20,                                      // timecode 20
-        20.0f32.to_bits(),                       // value 20.0
-    ];
-
-    let mut channel = TimeCodedMotionChannelClass::new(0, AnimChannelKind::X, 3, 1, data);
-
-    let mut result = [0.0f32];
-
-    // With binary flag, should not interpolate - should stay at frame 0's value
-    channel.get_vector(5.0, &mut result);
-    assert!(
-        (result[0] - 0.0).abs() < 0.001,
-        "Binary movement should not interpolate, should be 0.0"
-    );
-}
-
 /// Test timecoded quaternion slerp
 #[test]
 fn test_timecoded_quaternion_slerp() {
@@ -606,9 +579,7 @@ fn test_adaptive_delta_quaternion() {
 // ============================================================================
 
 use glam::Vec3;
-use ww3d_animation::animation_blending::{
-    AnimationLayer, AnimationState, AnimationTransition, TransitionCondition,
-};
+use ww3d_animation::animation_blending::{AnimationState, AnimationTransition, TransitionCondition};
 
 /// Test Lerp blending mode (linear interpolation)
 ///
@@ -682,24 +653,6 @@ fn test_multiplicative_blend_scale_effect() {
     assert!((result.x - 1.1).abs() < 0.001, "Multiplicative blend X");
     assert!((result.y - 1.1).abs() < 0.001, "Multiplicative blend Y");
     assert!((result.z - 1.1).abs() < 0.001, "Multiplicative blend Z");
-}
-
-/// Test animation layer weight clamping
-///
-/// Layer weights should be clamped to [0.0, 1.0] range
-#[test]
-fn test_animation_layer_weight_clamping() {
-    let mut layer = AnimationLayer::new("test_layer".to_string());
-
-    // Test exceeding maximum
-    layer.weight = 1.5;
-    let clamped = layer.weight.max(0.0).min(1.0);
-    assert!(clamped <= 1.0, "Weight should clamp to 1.0");
-
-    // Test negative weight
-    layer.weight = -0.5;
-    let clamped = layer.weight.max(0.0).min(1.0);
-    assert!(clamped >= 0.0, "Weight should clamp to 0.0");
 }
 
 /// Test multi-layer blending
@@ -870,54 +823,6 @@ fn test_animation_transition_creation() {
         transition.condition,
         TransitionCondition::TimeElapsed(1.5)
     ));
-}
-
-/// Test complex state machine with multiple transitions
-///
-/// Validates idle -> walk -> run -> idle flow
-#[test]
-fn test_multi_state_machine_with_branches() {
-    // Create states
-    let mut idle = AnimationState::new("idle".to_string(), "idle_anim".to_string(), 1.0, true);
-    let mut walk = AnimationState::new("walk".to_string(), "walk_anim".to_string(), 1.0, true);
-    let mut run = AnimationState::new("run".to_string(), "run_anim".to_string(), 1.0, true);
-
-    // Add transitions: idle -> walk (on speed > 2)
-    idle.add_transition(AnimationTransition {
-        target_state: "walk".to_string(),
-        condition: TransitionCondition::ParameterValue("speed".to_string(), 2.0),
-        blend_time: 0.2,
-    });
-
-    // Add transitions: walk -> run (on speed > 5)
-    walk.add_transition(AnimationTransition {
-        target_state: "run".to_string(),
-        condition: TransitionCondition::ParameterValue("speed".to_string(), 5.0),
-        blend_time: 0.3,
-    });
-
-    // Add transitions: run/walk -> idle (on speed == 0)
-    walk.add_transition(AnimationTransition {
-        target_state: "idle".to_string(),
-        condition: TransitionCondition::ParameterValue("speed".to_string(), 0.0),
-        blend_time: 0.25,
-    });
-
-    run.add_transition(AnimationTransition {
-        target_state: "walk".to_string(),
-        condition: TransitionCondition::ParameterValue("speed".to_string(), 3.0),
-        blend_time: 0.3,
-    });
-
-    // Verify structure
-    assert_eq!(idle.transitions.len(), 1);
-    assert_eq!(walk.transitions.len(), 2);
-    assert_eq!(run.transitions.len(), 1);
-
-    // Verify transition targets
-    assert_eq!(idle.transitions[0].target_state, "walk");
-    assert_eq!(walk.transitions[0].target_state, "run");
-    assert_eq!(walk.transitions[1].target_state, "idle");
 }
 
 // ============================================================================

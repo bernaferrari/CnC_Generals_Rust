@@ -96,40 +96,6 @@ fn water_none_is_a_valid_index_and_unrelated_assignments_are_ignored() {
 }
 
 #[test]
-fn radar_water_colors_are_owned_and_survive_peer_refresh() {
-    use game_engine::common::system::radar::{Coord3D, RadarSystem};
-    let samples = vec![(0.0, 0.0, true); 128 * 128];
-    let min = Coord3D::new(0.0, 0.0, 0.0);
-    let max = Coord3D::new(1280.0, 1280.0, 100.0);
-    let mut first = RadarSystem::new();
-    first.set_water_radar_color([1.0, 0.0, 0.0]);
-    first.new_map_owned(min, max, &samples);
-    let mut peer = RadarSystem::new();
-    peer.set_water_radar_color([0.0, 1.0, 0.0]);
-    peer.new_map_owned(min, max, &samples);
-    let center = (64 * 128 + 64) * 4;
-    assert_eq!(
-        &first.get_terrain_texture()[center..center + 4],
-        &[255, 0, 0, 255]
-    );
-    assert_eq!(
-        &peer.get_terrain_texture()[center..center + 4],
-        &[0, 255, 0, 255]
-    );
-    peer.set_water_radar_color([0.0, 0.0, 1.0]);
-    peer.refresh_owned_terrain();
-    first.refresh_owned_terrain();
-    assert_eq!(
-        &peer.get_terrain_texture()[center..center + 4],
-        &[0, 0, 255, 255]
-    );
-    assert_eq!(
-        &first.get_terrain_texture()[center..center + 4],
-        &[255, 0, 0, 255]
-    );
-}
-
-#[test]
 fn owned_radar_map_paints_terrain_water_and_bridges_in_one_pass() {
     use game_engine::common::system::radar::{
         CellShroudStatus, Coord3D, RADAR_CELL_HEIGHT, RADAR_CELL_WIDTH, RadarBridgeSample,

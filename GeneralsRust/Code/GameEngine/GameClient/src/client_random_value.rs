@@ -22,19 +22,6 @@ pub enum DistributionType {
     HighBias = 5,
 }
 
-impl DistributionType {
-    fn to_common(self) -> CommonDistribution {
-        match self {
-            Self::Constant => CommonDistribution::Constant,
-            Self::Uniform => CommonDistribution::Uniform,
-            Self::Gaussian => CommonDistribution::Gaussian,
-            Self::Triangular => CommonDistribution::Triangular,
-            Self::LowBias => CommonDistribution::LowBias,
-            Self::HighBias => CommonDistribution::HighBias,
-        }
-    }
-}
-
 #[derive(Debug, Clone, Copy)]
 pub struct GameClientRandomVariable {
     distribution_type: DistributionType,
@@ -65,24 +52,6 @@ impl GameClientRandomVariable {
         self.distribution_type = distribution_type;
     }
 
-    /// Draw from the receiving presentation owner's client stream.
-    pub fn get_value_with(&self, rng: &mut game_engine::common::random_value::RandomState) -> f32 {
-        let mut var = CommonClientVar::new();
-        var.set_range(self.low, self.high, self.distribution_type.to_common());
-        var.get_value_with(rng)
-    }
-
-    pub fn get_minimum_value(&self) -> f32 {
-        self.low
-    }
-
-    pub fn get_maximum_value(&self) -> f32 {
-        self.high
-    }
-
-    pub fn get_distribution_type(&self) -> DistributionType {
-        self.distribution_type
-    }
 }
 
 /// C++ `GetGameClientRandomValue` — integer client stream residual.

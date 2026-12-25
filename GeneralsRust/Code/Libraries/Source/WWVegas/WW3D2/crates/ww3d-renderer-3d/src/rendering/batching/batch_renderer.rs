@@ -214,17 +214,6 @@ impl InstancedBatch {
         }
     }
 
-    /// Add an instance
-    pub fn add_instance(&mut self, transform: Mat4, color: Vec4) -> Option<usize> {
-        if self.instances.len() >= self.max_instances {
-            return None;
-        }
-
-        let instance_id = self.instances.len();
-        self.instances.push(InstanceData { transform, color });
-        Some(instance_id)
-    }
-
     /// Check if batch is full
     pub fn is_full(&self) -> bool {
         self.instances.len() >= self.max_instances
@@ -256,28 +245,6 @@ impl BatchRenderer {
             max_vertices_per_batch: 65536,
             max_instances_per_batch: 1024,
         }
-    }
-
-    /// Add a static object (baked into batch)
-    pub fn add_static_object(
-        &mut self,
-        material: MaterialKey,
-        vertices: &[BatchVertex],
-        indices: &[u32],
-        transform: Mat4,
-    ) {
-        let batch = self
-            .static_batches
-            .entry(material.clone())
-            .or_insert_with(|| StaticBatch::new(material));
-
-        // Check if batch would exceed limit
-        if batch.vertices.len() + vertices.len() > self.max_vertices_per_batch {
-            // Create a new batch (in production, would need better key)
-            return;
-        }
-
-        batch.add_object(vertices, indices, transform);
     }
 
     /// Get batch statistics
@@ -395,36 +362,4 @@ mod tests {
         assert_eq!(batch.visible_count(), 0);
     }
 
-    #[test]
-    fn test_instanced_batch() {
-        let (vertices, indices) = create_test_cube();
-        let mut batch = InstancedBatch::new(create_test_material(), vertices, indices, 10);
-
-        let id = batch.add_instance(Mat4::IDENTITY, Vec4::ONE);
-        assert!(id.is_some());
-
-        // Fill to capacity
-        for _ in 0..9 {
-            batch.add_instance(Mat4::IDENTITY, Vec4::ONE);
-        }
-
-        assert!(batch.is_full());
-        assert!(batch.add_instance(Mat4::IDENTITY, Vec4::ONE).is_none());
-    }
-
-    #[test]
-    fn test_batch_renderer() {
-        let mut renderer = BatchRenderer::new();
-        let (vertices, indices) = create_test_cube();
-        let material = create_test_material();
-
-        // Add static objects
-        renderer.add_static_object(material.clone(), &vertices, &indices, Mat4::IDENTITY);
-        renderer.add_static_object(material.clone(), &vertices, &indices, Mat4::IDENTITY);
-
-        let stats = renderer.stats();
-        assert_eq!(stats.static_batch_count, 1);
-        assert_eq!(stats.total_static_objects, 2);
-        assert_eq!(stats.draw_calls_saved, 1); // 2 objects in 1 batch = 1 saved draw call
-    }
 }

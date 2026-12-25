@@ -147,10 +147,6 @@ impl DefaultThingTemplate {
         self.max_health = max_health.max(0.0);
     }
 
-    pub fn set_build_time(&mut self, build_time: Real) {
-        self.build_time = build_time.max(0.0);
-    }
-
     pub fn add_armor_template_set(&mut self, set: ArmorTemplateSet) {
         self.armor_template_sets.push(set);
     }

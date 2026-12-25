@@ -46,13 +46,6 @@ impl BasicDrawable {
         &mut self.draw_modules
     }
 
-    /// Set bone data for this drawable.
-    /// PARITY_NOTE: In C++, bone data comes from W3D RenderObjClass → HTreeClass.
-    /// Stored inline as fallback for modules without W3D bone systems.
-    pub fn set_bone_data(&mut self, data: BoneData) {
-        self.bone_data = Some(data);
-    }
-
     // -----------------------------------------------------------------------
     // Weapon fire FX dispatch
     // -----------------------------------------------------------------------

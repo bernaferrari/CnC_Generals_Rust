@@ -564,12 +564,6 @@ impl UIRenderer {
         );
     }
 
-    /// Text pages currently allocated and labels they (or standalone
-    /// textures) hold.
-    pub fn text_cache_stats(&self) -> (usize, usize) {
-        (self.text_atlas.page_count(), self.text_atlas.label_count())
-    }
-
     /// Load a font from file
     pub fn load_font(&mut self, name: &str, font_data: &[u8]) -> Result<()> {
         self.font_runtime.get_mut().load_font(name, font_data)?;

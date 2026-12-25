@@ -105,21 +105,6 @@ impl PositionOffset {
         }
     }
 
-    pub fn get_pixel_value(&self) -> i32 {
-        if self.using_pixel {
-            self.value as i32
-        } else {
-            0 // Would need screen dimensions to convert percentage
-        }
-    }
-
-    pub fn get_percent_value(&self) -> f32 {
-        if !self.using_pixel {
-            self.value
-        } else {
-            0.0 // Would need screen dimensions to convert pixels
-        }
-    }
 }
 
 impl Default for PositionOffset {
@@ -216,24 +201,6 @@ impl DrawGroupInfo {
     /// Set Y position as percentage
     pub fn set_draw_position_y_percent(&mut self, percent: f32) {
         self.offset_y = PositionOffset::new_percent(percent);
-    }
-
-    /// Get effective X position in pixels (requires screen width for percentage conversion)
-    pub fn get_x_pixels(&self, screen_width: i32) -> i32 {
-        if self.offset_x.using_pixel {
-            self.offset_x.value as i32
-        } else {
-            (self.offset_x.value * screen_width as f32) as i32
-        }
-    }
-
-    /// Get effective Y position in pixels (requires screen height for percentage conversion)
-    pub fn get_y_pixels(&self, screen_height: i32) -> i32 {
-        if self.offset_y.using_pixel {
-            self.offset_y.value as i32
-        } else {
-            (self.offset_y.value * screen_height as f32) as i32
-        }
     }
 
     /// Parse from INI file.

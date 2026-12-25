@@ -144,13 +144,6 @@ impl Frustum {
         true
     }
 
-    /// Check if frustum contains a bounding box
-    pub fn contains_box(&self, bbox: &crate::bounding_volumes::aabox::AABoxClass) -> bool {
-        let min = bbox.get_min();
-        let max = bbox.get_max();
-        self.intersects_aabb(&min, &max)
-    }
-
     /// Test if AABB intersects frustum
     pub fn intersects_aabb(&self, min: &Vec3, max: &Vec3) -> bool {
         let min_p = Vec3::new(min.x, min.y, min.z);

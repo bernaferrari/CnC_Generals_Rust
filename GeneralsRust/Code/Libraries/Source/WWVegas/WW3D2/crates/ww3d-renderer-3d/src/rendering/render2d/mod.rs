@@ -223,29 +223,6 @@ impl Render2D {
         self.add_quad_rect(screen, uv, color);
     }
 
-    /// Add a triangle
-    pub fn add_triangle(
-        &mut self,
-        v0: Vec2,
-        v1: Vec2,
-        v2: Vec2,
-        uv0: Vec2,
-        uv1: Vec2,
-        uv2: Vec2,
-        color: u32,
-    ) {
-        let base_index = self.vertices.len() as u16;
-
-        self.vertices.push(Vertex2D::new(v0, uv0, color));
-        self.vertices.push(Vertex2D::new(v1, uv1, color));
-        self.vertices.push(Vertex2D::new(v2, uv2, color));
-
-        self.indices
-            .extend_from_slice(&[base_index, base_index + 1, base_index + 2]);
-
-        self.vertex_buffer = None;
-    }
-
     /// Add a line
     pub fn add_line(&mut self, start: Vec2, end: Vec2, width: f32, color: u32) {
         // Simple line implementation - expand to quad
@@ -421,12 +398,5 @@ impl Render2D {
         self.indices.len()
     }
 
-    /// Get color array for external modification
-    pub fn color_array(&mut self) -> &mut Vec<u32> {
-        self.scratch_colors.clear();
-        self.scratch_colors
-            .extend(self.vertices.iter().map(|vertex| vertex.color));
-        &mut self.scratch_colors
-    }
 }
 

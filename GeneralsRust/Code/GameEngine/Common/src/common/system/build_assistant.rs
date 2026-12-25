@@ -201,16 +201,6 @@ pub struct SellObjectSnapshot {
     pub player_index: u32,
 }
 
-pub fn set_build_assistant_backend(backend: Arc<dyn BuildAssistantBackend>) {
-    let services = crate::common::common_services::common_services();
-    *services.build_assistant_backend.lock() = Some(backend);
-}
-
-pub fn clear_build_assistant_backend() {
-    let services = crate::common::common_services::common_services();
-    *services.build_assistant_backend.lock() = None;
-}
-
 fn get_build_assistant_backend() -> Option<Arc<dyn BuildAssistantBackend>> {
     let services = crate::common::common_services::common_services();
     services.build_assistant_backend.lock().clone()
@@ -288,16 +278,6 @@ bitflags::bitflags! {
     }
 }
 
-/// Function type for iterating over footprint samples
-pub type IterateFootprintFunc = fn(&Coord3D, &mut dyn std::any::Any);
-
-/// Information about tiled building placement
-#[derive(Debug)]
-pub struct TileBuildInfo {
-    pub tiles_used: i32,
-    pub positions: Vec<Coord3D>,
-}
-
 /// 3D region structure
 pub use crate::common::system::geometry::Region3D;
 
@@ -357,11 +337,6 @@ impl ThingTemplate {
             cost_to_build: 0,
             refund_value: 0,
         }
-    }
-
-    pub fn with_line_build(mut self, line_build: bool) -> Self {
-        self.line_build = line_build;
-        self
     }
 
     pub fn get_name(&self) -> &AsciiString {
@@ -568,102 +543,6 @@ impl BuildAssistant {
         }
 
         LegalBuildCode::GenericFailure
-    }
-
-    /// Iterate over the footprint of a building
-    pub fn iterate_footprint(
-        &self,
-        build: &ThingTemplate,
-        build_orientation: f32,
-        world_pos: &Coord3D,
-        sample_resolution: f32,
-        func: IterateFootprintFunc,
-        func_user_data: &mut dyn std::any::Any,
-    ) {
-        let geometry = build.get_template_geometry_info();
-
-        let (half_width, half_height) = match geometry.geom_type {
-            GeometryType::Box => (geometry.major_radius, geometry.minor_radius),
-            GeometryType::Sphere | GeometryType::Cylinder => {
-                let radius = geometry.get_bounding_circle_radius();
-                (radius, radius)
-            }
-        };
-
-        let circular = geometry.geom_type != GeometryType::Box;
-        let _: Result<(), std::convert::Infallible> = visit_footprint_samples(
-            (world_pos.x, world_pos.y),
-            build_orientation,
-            (half_width, half_height),
-            circular,
-            sample_resolution,
-            |x, y| {
-                let sample = Coord3D::new(x, y, self.get_ground_height(x, y));
-                func(&sample, func_user_data);
-                Ok(())
-            },
-        );
-    }
-
-    /// Build tiled locations for line building (like walls)
-    pub fn build_tiled_locations(
-        &self,
-        thing_being_tiled: &ThingTemplate,
-        angle: f32,
-        start: &Coord3D,
-        end: &Coord3D,
-        tiling_size: f32,
-        max_tiles: i32,
-        builder_object: Option<&Object>,
-    ) -> Option<TileBuildInfo> {
-        let mut placement_vector = Coord3D::new(end.x - start.x, end.y - start.y, 0.0);
-
-        let placement_length = placement_vector.length();
-        let mut tiles_needed = (placement_length / tiling_size) as i32 + 1;
-
-        if tiles_needed > max_tiles {
-            tiles_needed = max_tiles;
-        }
-
-        placement_vector.normalize_in_place();
-
-        let mut positions = Vec::with_capacity(tiles_needed as usize);
-        positions.push(*start);
-
-        for i in 1..tiles_needed {
-            let x = placement_vector.x * (tiling_size * i as f32) + start.x;
-            let y = placement_vector.y * (tiling_size * i as f32) + start.y;
-            let pos = Coord3D::new(x, y, self.get_ground_height(x, y));
-
-            // Check if this position is legal to build at
-            if self.is_location_legal_to_build(
-                &pos,
-                thing_being_tiled,
-                angle,
-                LocalLegalToBuildOptions::USE_QUICK_PATHFIND
-                    | LocalLegalToBuildOptions::TERRAIN_RESTRICTIONS
-                    | LocalLegalToBuildOptions::CLEAR_PATH
-                    | LocalLegalToBuildOptions::NO_OBJECT_OVERLAP
-                    | LocalLegalToBuildOptions::SHROUD_REVEALED,
-                builder_object,
-                None,
-            ) != LegalBuildCode::Ok
-            {
-                break;
-            }
-
-            positions.push(pos);
-        }
-
-        Some(TileBuildInfo {
-            tiles_used: positions.len() as i32,
-            positions,
-        })
-    }
-
-    /// Check if a template is for line building (walls, etc.)
-    pub fn is_line_build_template(&self, template: &ThingTemplate) -> bool {
-        template.is_line_build()
     }
 
     /// Check if it's possible to make a unit (ignoring money)

@@ -4,11 +4,7 @@
 //! system components: loading, caching, sampling, and asset management.
 
 use crate::core::error::RendererResult;
-use crate::rendering::texture_system::{
-    AssetTextureLoader, TextureBaseClass, TextureCacheConfig, TextureFileCache,
-    TextureFilteringUtils, TextureSamplerManager, TextureSamplingConfig, TextureUsage,
-    asset_texture_loader::ArchiveFileReader,
-};
+use crate::rendering::texture_system::{AssetTextureLoader, TextureBaseClass, TextureCacheConfig, TextureFileCache, TextureSamplerManager, TextureSamplingConfig, TextureUsage, asset_texture_loader::ArchiveFileReader};
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 use wgpu::{Device, Queue, Sampler};

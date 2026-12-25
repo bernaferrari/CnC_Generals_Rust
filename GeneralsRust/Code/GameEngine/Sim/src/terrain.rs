@@ -82,18 +82,6 @@ impl CliffBitfield {
         self.height = map_dy;
     }
 
-    /// C++ `WorldHeightMap::initCliffFlagsFromHeights`.
-    pub fn from_heights(map_data: &[u8], map_dx: i32, map_dy: i32) -> Self {
-        let mut bits = Self {
-            bits: Vec::new(),
-            flip_state_width: 0,
-            width: 0,
-            height: 0,
-        };
-        bits.rebuild(map_data, map_dx, map_dy);
-        bits
-    }
-
     pub fn clear(&mut self) {
         self.bits.clear();
         self.flip_state_width = 0;
@@ -239,20 +227,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn four_corner_range_uses_9_8_not_5_0() {
-        // MAP_HEIGHT_SCALE = 0.625. Delta of 8 raw steps = 5.0 — not a cliff.
-        // Delta of 16 raw steps = 10.0 — is a cliff.
-        let mut data = vec![0u8; 2 * 2];
-        data[1] = 8;
-        let bits = CliffBitfield::from_heights(&data, 2, 2);
-        assert!(!bits.get_cliff_state(0, 0));
-
-        data[1] = 16;
-        let bits = CliffBitfield::from_heights(&data, 2, 2);
-        assert!(bits.get_cliff_state(0, 0));
-    }
-
-    #[test]
     fn is_cliff_from_raw_heights_uses_world_z_9_8() {
         // C++ PATHFIND_CLIFF_SLOPE_LIMIT_F is 9.8 world Z, not 9.8 raw samples.
         assert!(!is_cliff_from_raw_heights(0, 10, 0, 10)); // 6.25 world
@@ -260,14 +234,4 @@ mod tests {
         assert!(is_cliff_from_raw_heights(0, 16, 0, 16)); // 10.0 world
     }
 
-    #[test]
-    fn world_origin_adds_border() {
-        let mut data = vec![0u8; 4 * 4];
-        data[2 + 1 * 4] = 20;
-        data[2 + 2 * 4] = 20;
-        let bits = CliffBitfield::from_heights(&data, 4, 4);
-        assert!(is_cliff_cell(0.0, 0.0, &bits, 4, 4, 1));
-        // Off-map clamps to [0, extent-2] instead of rejecting.
-        assert!(!is_cliff_cell(-1000.0, -1000.0, &bits, 4, 4, 1));
-    }
 }

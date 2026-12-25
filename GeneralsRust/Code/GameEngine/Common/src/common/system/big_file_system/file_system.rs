@@ -629,22 +629,6 @@ impl BigFileSystem {
         Ok(())
     }
 
-    /// Close a specific archive file
-    pub fn close_archive_file(&mut self, filename: &str) {
-        let key = filename.replace('\\', "/").to_lowercase();
-        if let Some(index) = self.archive_lookup.remove(&key) {
-            self.archives.remove(index);
-
-            // Rebuild lookup since indices shifted.
-            self.archive_lookup.clear();
-            for (idx, archive) in self.archives.iter().enumerate() {
-                self.archive_lookup
-                    .insert(normalize_archive_path_key(&archive.path), idx);
-            }
-            self.rebuild_file_index();
-        }
-    }
-
     /// Close all archive files
     pub fn close_all_archive_files(&mut self) {
         self.archives.clear();

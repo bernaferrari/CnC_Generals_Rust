@@ -153,10 +153,6 @@ impl SkeletonState {
         self.bone_transforms.get(bone_idx).copied()
     }
 
-    /// Get bone visibility
-    pub fn is_bone_visible(&self, bone_idx: usize) -> bool {
-        self.bone_visibility.get(bone_idx).copied().unwrap_or(true)
-    }
 }
 
 /// Animated model instance with playback state
@@ -397,11 +393,6 @@ impl AnimatedModel {
         self.mode = mode;
     }
 
-    /// Set playback speed
-    pub fn set_speed(&mut self, speed: f32) {
-        self.speed = speed.max(0.0);
-    }
-
     /// Pause animation
     pub fn pause(&mut self) {
         self.paused = true;
@@ -457,11 +448,4 @@ mod tests {
         assert_eq!(matrices.len(), 1); // One bone (root)
     }
 
-    #[test]
-    fn test_bone_visibility() {
-        let mut htree = HTreeClass::new();
-        htree.init_default();
-        let skeleton = SkeletonState::new(htree);
-        assert!(skeleton.is_bone_visible(0));
-    }
 }

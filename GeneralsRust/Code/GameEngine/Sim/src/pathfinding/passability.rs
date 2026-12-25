@@ -17,14 +17,11 @@ use super::cell::{
 #[cfg(test)]
 use super::open_set::SearchKey;
 
-// Common/GameType.h: INVALID_ID is zero.
-const INVALID_OBSTACLE_ID: u32 = 0;
 
 /// Distinguish explicit coordinate exclusions from C++ obstacle identity.
 #[derive(Clone, Copy)]
 pub(crate) enum ObstacleIgnore<'a> {
     Cells(Option<&'a HashSet<GridCoord>>),
-    Owner(Option<u32>),
 }
 
 impl AStarPathfinder {
@@ -44,10 +41,6 @@ impl AStarPathfinder {
         match ignore {
             ObstacleIgnore::Cells(Some(cells)) => cells.contains(&coord),
             ObstacleIgnore::Cells(None) => false,
-            ObstacleIgnore::Owner(Some(id)) if id != INVALID_OBSTACLE_ID => {
-                self.obstacle_entry_at(coord, resolved_layer).owner() == Some(id)
-            }
-            ObstacleIgnore::Owner(_) => false,
         }
     }
 
@@ -143,10 +136,7 @@ impl AStarPathfinder {
     pub(super) fn ignore_is_active(&self, ignore: ObstacleIgnore<'_>) -> bool {
         match ignore {
             ObstacleIgnore::Cells(Some(cells)) => !cells.is_empty(),
-            ObstacleIgnore::Owner(Some(id)) => {
-                id != INVALID_OBSTACLE_ID && self.obstacle_cell_count != 0
-            }
-            _ => false,
+            ObstacleIgnore::Cells(None) => false,
         }
     }
 
@@ -202,22 +192,6 @@ impl AStarPathfinder {
     /// Matches C++ validMovementPosition() logic
     pub fn is_passable(&self, coord: GridCoord, surfaces: u32, is_crusher: bool) -> bool {
         self.is_passable_on_layer(coord, PathfindLayerEnum::Ground, surfaces, is_crusher)
-    }
-
-    pub fn is_passable_with_ignore(
-        &self,
-        coord: GridCoord,
-        surfaces: u32,
-        is_crusher: bool,
-        ignore_cells: Option<&HashSet<GridCoord>>,
-    ) -> bool {
-        self.is_passable_on_layer_with_ignore(
-            coord,
-            PathfindLayerEnum::Ground,
-            surfaces,
-            is_crusher,
-            ignore_cells,
-        )
     }
 
     /// Layered passability — C++ `validMovementPosition(..., layer, ...)`.

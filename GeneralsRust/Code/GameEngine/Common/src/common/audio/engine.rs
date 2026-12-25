@@ -509,17 +509,6 @@ impl AudioEngine {
         Ok(handle)
     }
 
-    /// Stop an audio source
-    pub fn stop_source(&self, handle: AudioHandle) -> Result<(), Box<dyn std::error::Error>> {
-        if let Some(sender) = &self.command_sender {
-            sender.send(AudioCommand::Stop {
-                handle,
-                fade_out: None,
-            })?;
-        }
-        Ok(())
-    }
-
     /// Pause an audio source
     pub fn pause(&self, handle: AudioHandle) -> Result<(), Box<dyn std::error::Error>> {
         if let Some(sender) = &self.command_sender {

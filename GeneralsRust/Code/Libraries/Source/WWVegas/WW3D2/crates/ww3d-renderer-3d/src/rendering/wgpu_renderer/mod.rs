@@ -22,7 +22,6 @@ pub mod wgpu_texture;
 pub mod wgpu_texture_manager;
 
 // Shader management (equivalent to DX8 shader system)
-pub mod wgpu_shader;
 
 // Render state management
 pub mod wgpu_render_state;

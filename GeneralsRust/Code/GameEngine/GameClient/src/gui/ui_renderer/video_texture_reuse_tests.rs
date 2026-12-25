@@ -21,61 +21,6 @@ fn test_device_and_queue() -> Option<(Arc<Device>, Arc<Queue>)> {
 }
 
 #[test]
-fn construction_label_snaps_to_native_pixels_on_retained_and_projected_frames() {
-    crate::test_support::ensure_ambient_host();
-    let Some((device, queue)) = test_device_and_queue() else {
-        return;
-    };
-    let mut ui = UIRenderer::new(device, queue, TextureFormat::Bgra8Unorm).unwrap();
-    ui.set_screen_size(2560, 1440);
-    ui.draw_construction_label(Vec2::new(2151., 710.), "Building: 42%");
-    ui.finish_client_presentation();
-    for (scale, projected) in [(1.0_f32, false), (2., true), (1.5, true), (2., false)] {
-        ui.begin_presentation_overlay_frame();
-        if projected {
-            ui.begin_window_projection();
-            ui.project_windows(|_| panic!("world-space label projected as a window"));
-        }
-        ui.prepare_construction_labels(((2560. * scale) as u32, (1440. * scale) as u32));
-        let buffers = &ui.frame_buffers;
-        assert_eq!(buffers.queued_draws.len(), 2);
-        assert!(
-            buffers
-                .queued_draws
-                .iter()
-                .all(|draw| draw.texture.is_some())
-        );
-        for v in &buffers.queued_vertices {
-            for coordinate in &v.position[..2] {
-                let pixel = coordinate * scale;
-                assert!((pixel - pixel.round()).abs() < 0.001);
-            }
-        }
-        for axis in 0..2 {
-            let start = buffers.queued_vertices[0];
-            let end = buffers.queued_vertices[2];
-            let texels =
-                (end.tex_coord[axis] - start.tex_coord[axis]) * text_atlas::PAGE_SIZE as f32;
-            let pixels = (end.position[axis] - start.position[axis]) * scale;
-            assert!(
-                (pixels - texels).abs() < 0.001,
-                "each label texel must map to one display pixel"
-            );
-        }
-        let left = buffers.queued_vertices[0].position[0];
-        let right = buffers.queued_vertices[2].position[0];
-        assert!(((left + right) * 0.5 - 2151.).abs() < 4.);
-        assert!((40.0..160.0).contains(&(right - left)));
-        ui.end_frame();
-    }
-    assert_eq!(
-        ui.text_cache_stats().1,
-        3,
-        "reuse glyphs at matching densities"
-    );
-}
-
-#[test]
 fn client_presentation_survives_render_only_frames_without_replaying_windows() {
     crate::test_support::ensure_ambient_host();
     let Some((device, queue)) = test_device_and_queue() else {

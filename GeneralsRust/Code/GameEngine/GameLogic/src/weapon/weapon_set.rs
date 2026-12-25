@@ -126,13 +126,6 @@ impl WeaponTemplateSet {
         self.weapon_templates.get(slot as usize)?.as_ref()
     }
 
-    /// Set weapon template for specific slot
-    pub fn set_weapon_template(&mut self, slot: WeaponSlotType, template: Arc<WeaponTemplate>) {
-        if let Some(slot_ref) = self.weapon_templates.get_mut(slot as usize) {
-            *slot_ref = Some(template);
-        }
-    }
-
     /// Get auto-choose mask for specific slot
     pub fn get_auto_choose_mask(&self, slot: WeaponSlotType) -> u32 {
         self.auto_choose_mask

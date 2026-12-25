@@ -946,31 +946,6 @@ impl ModuleFactory {
             .unwrap_or(ModuleInterfaceType::NONE)
     }
 
-    /// Look up the registered descriptor metadata for a module.
-    pub fn descriptor_for(
-        &self,
-        module_type: ModuleType,
-        name: &str,
-    ) -> Option<&TemplateModuleDescriptor> {
-        self.descriptor_catalog[module_type as usize].get(name)
-    }
-
-    /// Returns all registered descriptors for the requested module type.
-    pub fn descriptors_for_type(&self, module_type: ModuleType) -> Vec<&TemplateModuleDescriptor> {
-        self.descriptor_order[module_type as usize]
-            .iter()
-            .filter_map(|name| self.descriptor_catalog[module_type as usize].get(name))
-            .collect()
-    }
-
-    /// Returns descriptors sorted by the legacy registration order.
-    pub fn descriptors_in_registration_order(
-        &self,
-        module_type: ModuleType,
-    ) -> Vec<&TemplateModuleDescriptor> {
-        self.descriptors_for_type(module_type)
-    }
-
     /// Add a module template to the factory
     pub fn add_module_internal(
         &mut self,
@@ -1041,21 +1016,6 @@ impl ModuleFactory {
             template.create_data_proc = Some(create_data_proc);
         }
         Ok(())
-    }
-
-    /// Admit a built-in constructor only when this owner has no explicit choice.
-    /// Repeated compatibility startup preserves overrides installed by its caller.
-    pub fn register_override_if_absent(
-        &mut self,
-        name: &str,
-        module_type: ModuleType,
-        create_proc: NewModuleProc,
-        create_data_proc: NewModuleDataProc,
-    ) -> Result<(), String> {
-        if self.module_overrides[module_type as usize].contains_key(name) {
-            return Ok(());
-        }
-        self.register_override(name, module_type, create_proc, create_data_proc)
     }
 
     /// Find a module template by name and type
@@ -1189,13 +1149,6 @@ pub fn init_module_factory() -> Result<(), String> {
         .get_or_insert_with(ModuleFactory::new)
         .init()
         .map_err(|e| format!("Failed to initialize module factory: {:?}", e))
-}
-
-/// Shutdown the module factory on the published CommonServices bag.
-pub fn shutdown_module_factory() {
-    if let Ok(mut factory_guard) = get_module_factory() {
-        *factory_guard = None;
-    }
 }
 
 #[cfg(test)]

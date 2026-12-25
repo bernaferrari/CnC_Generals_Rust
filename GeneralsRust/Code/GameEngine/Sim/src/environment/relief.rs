@@ -305,15 +305,6 @@ impl GroundRelief {
         near * (1. - f.y) + far * f.y
     }
 
-    /// Ground-plane gradient by central differences, matching the shader.
-    pub fn slope_at(&self, p: Vec2) -> Vec2 {
-        let h = RELIEF_STEP;
-        Vec2::new(
-            self.height_at(p + Vec2::X * h) - self.height_at(p - Vec2::X * h),
-            self.height_at(p + Vec2::Y * h) - self.height_at(p - Vec2::Y * h),
-        ) / (2. * h)
-    }
-
     /// Rows changed after revision `since`, as inclusive contiguous ranges.
     pub fn changed_rows(&self, since: u64) -> Vec<(usize, usize)> {
         let mut out: Vec<(usize, usize)> = Vec::new();
@@ -340,8 +331,6 @@ impl GroundRelief {
     }
 }
 
-/// Finite-difference step for relief normals, world units.
-pub const RELIEF_STEP: f32 = 0.75 * RELIEF_CELL;
 /// Deepest the terrain mesh itself sinks into a bowl or rut, world units.
 /// Rims never raise it. Mirrors `RELIEF_MAX_SINK` in `ground_relief.wgsl`.
 pub const RELIEF_MAX_SINK: f32 = 2.;
@@ -406,30 +395,6 @@ mod tests {
         assert_eq!(crater_profile(3.), 0.);
         // Continuous where the bowl ends.
         assert!((crater_profile(0.999) - crater_profile(1.001)).abs() < 0.01);
-    }
-
-    #[test]
-    fn a_blast_digs_a_bowl_and_rim_in_soft_ground_only() {
-        let mut relief = GroundRelief::new(Vec2::ZERO, 200., 200.);
-        assert!(relief.is_empty());
-        assert_eq!(relief.height_at(Vec2::splat(100.)), 0.);
-        let c = Vec2::splat(100.);
-        relief.crater(c, 20., 1., soil);
-        let centre = relief.height_at(c);
-        assert!(centre < -1.0 && centre > -3.5, "centre {centre}");
-        let rim = relief.height_at(c + Vec2::X * 16.);
-        assert!(rim > 0., "rim {rim}");
-        assert_eq!(relief.height_at(c + Vec2::X * 40.), 0.);
-        // Slopes point out of the bowl on its flank.
-        assert!(relief.slope_at(c + Vec2::X * 8.).x > 0.);
-
-        let mut rock = GroundRelief::new(Vec2::ZERO, 200., 200.);
-        rock.crater(c, 20., 1., |_| Material::Stone);
-        assert!(rock.height_at(c) > 0.2 * centre, "stone barely dents");
-        let mut sea = GroundRelief::new(Vec2::ZERO, 200., 200.);
-        sea.crater(c, 20., 1., |_| Material::Water);
-        assert_eq!(sea.height_at(c), 0.);
-        assert_eq!(sea.revision(), 0);
     }
 
     #[test]

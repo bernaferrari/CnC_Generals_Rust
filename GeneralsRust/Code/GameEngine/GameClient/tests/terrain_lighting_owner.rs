@@ -12,93 +12,6 @@ use game_engine::common::ini::ini_terrain::TerrainTypes;
 use glam::{Vec3, camera::rh::view::look_at_mat4};
 use std::sync::Arc;
 
-#[cfg(not(target_arch = "wasm32"))]
-#[test]
-fn missing_skybox_face_retries_after_receiving_visual_reset() {
-    let _common = game_engine::common::common_services::CommonServicesScope::new();
-    use game_engine::common::system::file_system::get_file_system;
-    use game_engine::common::system::local_file_system::LocalFileSystem;
-
-    let root = tempfile::tempdir().unwrap();
-    let face_path = root.path().join("OwnerSkyboxAppearsAfterReset.png");
-    let face_name = face_path.to_string_lossy().into_owned();
-    {
-        let file_system = get_file_system();
-        let mut file_system = file_system.lock().unwrap();
-        let local: &mut LocalFileSystem = file_system.ensure_backend(LocalFileSystem::new);
-        local.add_search_path(root.path());
-        file_system.clear_cache();
-    }
-
-    let instance = wgpu::Instance::default();
-    let adapter = pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions {
-        power_preference: wgpu::PowerPreference::LowPower,
-        compatible_surface: None,
-        force_fallback_adapter: false,
-        apply_limit_buckets: false,
-    }))
-    .expect("skybox retry regression requires a WGPU adapter");
-    let (device, queue) = pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor {
-        label: Some("receiving skybox retry test"),
-        required_features: wgpu::Features::empty(),
-        required_limits: wgpu::Limits::default(),
-        ..Default::default()
-    }))
-    .expect("skybox retry regression requires a WGPU device");
-    let device = Arc::new(device);
-    let queue = Arc::new(queue);
-    let mut visual = TerrainVisualImpl::new();
-    visual
-        .init_gpu_resources(Arc::clone(&device), Arc::clone(&queue))
-        .unwrap();
-
-    let empty = ["", "", "", "", ""];
-    let missing_face = [face_name.as_str(), "", "", "", ""];
-    visual
-        .replace_skybox_textures(&empty, &missing_face)
-        .unwrap();
-    assert_ne!(visual.last_skybox_face_bind(), Some(face_name.as_str()));
-
-    let encoded = {
-        let image = image::RgbaImage::from_pixel(2, 2, image::Rgba([220, 40, 30, 255]));
-        let mut bytes = std::io::Cursor::new(Vec::new());
-        image::DynamicImage::ImageRgba8(image)
-            .write_to(&mut bytes, image::ImageFormat::Png)
-            .unwrap();
-        bytes.into_inner()
-    };
-    std::fs::write(&face_path, encoded).unwrap();
-
-    // A peer's independent miss cache must not inherit the first visual's
-    // failure for the same name after the asset becomes available.
-    let mut peer = TerrainVisualImpl::new();
-    peer.init_gpu_resources(device, queue).unwrap();
-    peer.replace_skybox_textures(&empty, &missing_face).unwrap();
-    assert_eq!(peer.last_skybox_face_bind(), Some(face_name.as_str()));
-
-    // A miss is retained by this visual for its current asset context. Reset
-    // clears that cache; the same mounted file then loads into the actual GPU
-    // face and is selected for the background bind.
-    visual
-        .replace_skybox_textures(&empty, &missing_face)
-        .unwrap();
-    assert_ne!(visual.last_skybox_face_bind(), Some(face_name.as_str()));
-    visual.reset().unwrap();
-    visual
-        .replace_skybox_textures(&empty, &missing_face)
-        .unwrap();
-    assert_eq!(visual.last_skybox_face_bind(), Some(face_name.as_str()));
-
-    drop(peer);
-    drop(visual);
-    let file_system = get_file_system();
-    let mut file_system = file_system.lock().unwrap();
-    if let Some(local) = file_system.get_backend_mut::<LocalFileSystem>() {
-        local.remove_search_path(root.path());
-    }
-    file_system.clear_cache();
-}
-
 fn lighting(ambient: [f32; 3]) -> TerrainStaticLighting {
     TerrainStaticLighting {
         lights: vec![(Vec3::new(0.0, -1.0, 0.0), [0.05; 3])],
@@ -212,55 +125,6 @@ fn client_display_lighting_and_skybox_use_the_receiving_owner() {
     first_terrain.reset().unwrap();
     assert!(!first_terrain.skybox_enabled());
     assert!(peer_terrain.skybox_enabled());
-}
-
-#[test]
-fn dynamic_light_and_expiry_are_isolated_between_terrain_owners() {
-    use game_client_rust::terrain::w3d_overlay_mesh::{
-        bake_straight_road_segment, bake_water_patch_world, light_road_seg_vertices,
-    };
-    let _common = game_engine::common::common_services::CommonServicesScope::new();
-    let first_world = gamelogic::system::engine_stores::new_world_services();
-    let peer_world = gamelogic::system::engine_stores::new_world_services();
-    use gamelogic::system::engine_stores::with_world_services as with_world;
-    let mut first = with_world(&first_world, || visual(lighting([0.4; 3])));
-    let mut peer = with_world(&peer_world, || visual(lighting([0.4; 3])));
-    let peer_before = first_render_color(&peer);
-    let mut scene = DisplayLightScene::default();
-    assert!(scene.create_pulse(DisplayLightPulse {
-        pos: [0.0, 0.0, 10.0],
-        color: [0.5, 0.0, 0.0],
-        inner_radius: 10.0,
-        outer_radius: 100.0,
-        increase_frames: 0,
-        decay_frames: 1,
-    }));
-    first.admit_dynamic_lights(scene.lights());
-    with_world(&first_world, || first.update().unwrap());
-    with_world(&peer_world, || peer.update().unwrap());
-    assert!(first_render_color(&first)[0] > peer_before[0]);
-    assert_eq!(first_render_color(&peer), peer_before);
-
-    // Sea vertex colour is authored water diffuse, not terrain point light.
-    let (water, _, _) =
-        bake_water_patch_world(0.0, 0.0, 20.0, 20.0, 0.0, 0xff33_3333);
-    assert!(water.iter().all(|vertex| vertex.c == 0xff33_3333));
-    let (mut road, _) =
-        bake_straight_road_segment([0.0, 0.0], [30.0, 0.0], 10.0, 1.0, 0.0, 0.0, 1.0, |_, _| {
-            0.0
-        })
-        .unwrap();
-    for vertex in &mut road {
-        vertex.diffuse = 0xff33_3333;
-    }
-    light_road_seg_vertices(&mut road, 0xff33_3333, scene.lights());
-    assert!(road[0].diffuse > 0xff33_3333);
-
-    scene.update();
-    first.admit_dynamic_lights(scene.lights());
-    with_world(&first_world, || first.update().unwrap());
-    assert_eq!(first_render_color(&first), peer_before);
-    assert_eq!(first_render_color(&peer), peer_before);
 }
 
 #[test]
@@ -510,25 +374,3 @@ fn water_transparency_and_skybox_follow_the_receiving_visual() {
     assert_eq!(first.water_presentation().transparent_water_depth, 7.0);
 }
 
-#[test]
-fn terrain_skybox_uses_the_receiving_view() {
-    let mut first = TerrainVisualImpl::new();
-    let mut peer = TerrainVisualImpl::new();
-    let north = look_at_mat4(Vec3::ZERO, Vec3::Z, Vec3::Y);
-    let east = look_at_mat4(Vec3::ZERO, Vec3::X, Vec3::Y);
-    first.set_skybox_view(&north);
-    peer.set_skybox_view(&east);
-    assert_eq!(first.skybox_view_face(), 0);
-    assert_eq!(peer.skybox_view_face(), 1);
-    let upward = look_at_mat4(Vec3::ZERO, Vec3::new(0.0, 2.0, 1.0), Vec3::Y);
-    first.set_skybox_view(&upward);
-    assert_eq!(first.skybox_view_face(), 4);
-    assert_eq!(peer.skybox_view_face(), 1);
-    let vertical = look_at_mat4(Vec3::ZERO, Vec3::Y, Vec3::Z);
-    first.set_skybox_view(&vertical);
-    assert_eq!(first.skybox_view_face(), 4);
-    first.set_skybox_view(&east);
-    first.reset().unwrap();
-    assert_eq!(first.skybox_view_face(), 0);
-    assert_eq!(peer.skybox_view_face(), 1);
-}

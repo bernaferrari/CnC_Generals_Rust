@@ -96,14 +96,6 @@ impl Campaign {
         &mut self.missions[index]
     }
 
-    pub fn get_mission(&self, mission_name: &str) -> Option<&Mission> {
-        if mission_name.is_empty() {
-            return None;
-        }
-        let mission_name_lower = mission_name.to_lowercase();
-        self.missions.iter().find(|m| m.name == mission_name_lower)
-    }
-
     pub fn get_next_mission(&self, current: Option<&Mission>) -> Option<&Mission> {
         let name = match current {
             Some(current_mission) => &current_mission.next_mission,
@@ -496,11 +488,6 @@ impl CampaignStore {
     /// Get a campaign by name
     pub fn get_campaign(&self, name: &str) -> Option<&Campaign> {
         self.campaigns.get(&name.to_lowercase())
-    }
-
-    /// Get a mutable campaign by name
-    pub fn get_campaign_mut(&mut self, name: &str) -> Option<&mut Campaign> {
-        self.campaigns.get_mut(&name.to_lowercase())
     }
 
     /// Get all campaign names

@@ -92,33 +92,6 @@ impl RoadManager {
         }
     }
 
-    fn apply_vertex_diffuse<F>(vertices: &mut [RoadVertex], sample_diffuse: &mut F)
-    where
-        F: FnMut(Vec3) -> [f32; 4],
-    {
-        for vertex in vertices {
-            let pos = Vec3::new(vertex.position[0], vertex.position[1], vertex.position[2]);
-            let mut color = sample_diffuse(pos);
-            for channel in &mut color {
-                if !channel.is_finite() {
-                    *channel = 1.0;
-                } else {
-                    *channel = channel.clamp(0.0, 1.0);
-                }
-            }
-            color[3] = 1.0;
-            vertex.color = color;
-        }
-    }
-
-    fn refresh_geometry_colors(geometry: &mut RoadGeometry) {
-        geometry.colors = geometry
-            .vertices
-            .iter()
-            .map(|vertex| vertex.color)
-            .collect();
-    }
-
     fn rebuild_strip_indices(indices: &mut Vec<u32>, row_count: u32) {
         indices.clear();
         if row_count < 2 {
@@ -197,36 +170,6 @@ impl RoadManager {
         Self::rebuild_strip_indices(indices, (vertices.len() / 2) as u32);
     }
 
-    /// Reproject generated road normals against terrain normals sampled in world space.
-    ///
-    /// This closes the tangent-only fallback and lets roads follow live terrain lighting.
-    pub fn apply_terrain_normals<F>(&mut self, mut sample_normal: F)
-    where
-        F: FnMut(Vec3) -> Vec3,
-    {
-        if !self.terrain_normals_dirty {
-            return;
-        }
-
-        for segment in self.segments.values_mut() {
-            let Some(geometry) = segment.geometry.as_mut() else {
-                continue;
-            };
-
-            Self::reproject_vertex_normals(&mut geometry.vertices, &mut sample_normal);
-
-            if let Some(edge) = geometry.edge_geometry.as_mut() {
-                Self::reproject_vertex_normals(&mut edge.vertices, &mut sample_normal);
-            }
-
-            if let Some(marking) = geometry.marking_geometry.as_mut() {
-                Self::reproject_vertex_normals(&mut marking.vertices, &mut sample_normal);
-            }
-        }
-
-        self.terrain_normals_dirty = false;
-    }
-
     /// Reproject road vertices onto terrain heights and refresh normals.
     ///
     /// This mirrors C++ `loadFloat4PtSection` behavior where road meshes float slightly above
@@ -287,75 +230,6 @@ impl RoadManager {
         }
 
         self.terrain_normals_dirty = false;
-    }
-
-    /// Reproject road vertices and refresh C++-style static diffuse lighting.
-    ///
-    /// C++ `RoadSegment::updateSegLighting` samples `getStaticDiffuse` for each road
-    /// vertex after terrain projection and stores an opaque diffuse color in the vertex
-    /// buffer. This variant lets terrain callers provide that same world-space diffuse
-    /// sample while keeping the existing height/normal-only API intact.
-    pub fn apply_terrain_heights_normals_and_diffuse<FH, FN, FD>(
-        &mut self,
-        mut sample_height: FH,
-        mut sample_normal: FN,
-        mut sample_diffuse: FD,
-    ) where
-        FH: FnMut(Vec3) -> f32,
-        FN: FnMut(Vec3) -> Vec3,
-        FD: FnMut(Vec3) -> [f32; 4],
-    {
-        if !self.terrain_normals_dirty {
-            return;
-        }
-
-        for segment in self.segments.values_mut() {
-            let Some(geometry) = segment.geometry.as_mut() else {
-                continue;
-            };
-
-            Self::project_vertices_to_terrain(
-                &mut geometry.vertices,
-                segment.properties.elevation,
-                true,
-                Some(&geometry.row_height_samples),
-                &mut sample_height,
-            );
-            Self::collapse_strip_rows(&mut geometry.vertices, &mut geometry.indices);
-            Self::reproject_vertex_normals(&mut geometry.vertices, &mut sample_normal);
-            Self::apply_vertex_diffuse(&mut geometry.vertices, &mut sample_diffuse);
-            Self::refresh_geometry_colors(geometry);
-
-            if let Some(edge) = geometry.edge_geometry.as_mut() {
-                Self::project_vertices_to_terrain(
-                    &mut edge.vertices,
-                    segment.properties.elevation,
-                    true,
-                    None,
-                    &mut sample_height,
-                );
-                Self::reproject_vertex_normals(&mut edge.vertices, &mut sample_normal);
-                Self::apply_vertex_diffuse(&mut edge.vertices, &mut sample_diffuse);
-            }
-
-            if let Some(marking) = geometry.marking_geometry.as_mut() {
-                Self::project_vertices_to_terrain(
-                    &mut marking.vertices,
-                    segment.properties.elevation + 0.02,
-                    true,
-                    None,
-                    &mut sample_height,
-                );
-                Self::reproject_vertex_normals(&mut marking.vertices, &mut sample_normal);
-                Self::apply_vertex_diffuse(&mut marking.vertices, &mut sample_diffuse);
-            }
-        }
-
-        self.terrain_normals_dirty = false;
-    }
-
-    pub fn needs_terrain_normal_reprojection(&self) -> bool {
-        self.terrain_normals_dirty
     }
 
     pub(in super::super) fn take_terrain_lighting_invalidation(&mut self) -> bool {

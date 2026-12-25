@@ -649,12 +649,6 @@ impl Engine {
         self.sync_time = sync_time;
     }
 
-    /// Get the current frame count (matches WW3D::Get_Frame_Count())
-    /// Reference: ww3d.h:137
-    pub fn get_frame_count(&self) -> u64 {
-        self.frame_index
-    }
-
     /// Get current FPS
     pub fn fps(&self) -> f32 {
         self.fps_counter.fps()

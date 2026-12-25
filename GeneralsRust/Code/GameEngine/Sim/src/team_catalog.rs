@@ -107,14 +107,6 @@ impl TeamIdAllocator {
         }
     }
 
-    /// C++ `TeamFactory::loadPostProcess`: scan every admitted instance after
-    /// starting the counter at zero.
-    pub fn restore_after_load(&mut self, in_use: impl IntoIterator<Item = TeamID>) {
-        self.next_team_id = 0;
-        for team_id in in_use {
-            self.observe_in_use(team_id);
-        }
-    }
 }
 
 /// Prototype definitions, owner-visitation order, and prototype identity
@@ -530,16 +522,6 @@ impl TeamPrototypeCatalog {
         host.controller_for_prototype_owner(prototype.get_owner_name().as_str())
     }
 
-    /// Adjust production priority for a team prototype at runtime.
-    pub fn adjust_team_prototype_priority(&mut self, prototype_name: &str, delta: Int) -> Option<Int> {
-        let prototype = self.prototypes.get(prototype_name)?.clone();
-        let mut updated = (*prototype).clone();
-        let next = updated.get_production_priority().saturating_add(delta);
-        updated.set_production_priority(next);
-        self.admit_existing_prototype(Arc::new(updated));
-        Some(next)
-    }
-
     pub fn increase_team_prototype_priority_for_success(&mut self, prototype_name: &str) -> Option<Int> {
         let prototype = self.prototypes.get(prototype_name)?.clone();
         let mut updated = (*prototype).clone();
@@ -767,43 +749,6 @@ mod tests {
     }
 
     #[test]
-    fn identity_allocators_mint_observe_and_scan_independent_instances() {
-        let mut team_ids = TeamIdAllocator::new();
-        assert_eq!(team_ids.mint(), 1);
-        assert_eq!(team_ids.mint(), 2);
-        team_ids.observe_in_use(41);
-        assert_eq!(team_ids.mint(), 42);
-        team_ids.restore_after_load([7, 3, 41]);
-        assert_eq!(team_ids.next(), 42);
-
-        let mut first = TeamPrototypeCatalog::new();
-        let mut peer = TeamPrototypeCatalog::new();
-        let first_proto = first.admit_definition(
-            "Shared".into(),
-            "Owner".into(),
-            false,
-            None,
-            Some(Some(7)),
-            &mut NullHost,
-        );
-        let peer_proto = peer.admit_definition(
-            "Shared".into(),
-            "Owner".into(),
-            false,
-            None,
-            Some(Some(7)),
-            &mut NullHost,
-        );
-        assert_eq!(first_proto.get_id(), 1);
-        assert_eq!(peer_proto.get_id(), 1);
-        assert_eq!(first.next_prototype_id(), 2);
-        assert_eq!(peer.next_prototype_id(), 2);
-        first.restore_prototype_ids_after_load();
-        assert_eq!(first.next_prototype_id(), 2);
-        assert_eq!(peer.next_prototype_id(), 2);
-    }
-
-    #[test]
     fn catalog_preserves_admission_owner_order_and_detached_runtime_isolation() {
         let mut catalog = TeamPrototypeCatalog::new();
         catalog.admit_definition("Zulu".into(), "Owner".into(), false, None, Some(Some(7)), &mut NullHost);
@@ -839,28 +784,4 @@ mod tests {
         assert_eq!(detached.next_prototype_id(), catalog.next_prototype_id());
     }
 
-    #[test]
-    fn generic_membership_tracks_transfers_replacements_and_restore() {
-        let mut catalog = TeamPrototypeCatalog::new();
-        let first = catalog.admit_definition(
-            "Scout".into(), "Owner".into(), false, None, Some(Some(7)), &mut NullHost,
-        );
-        assert!(catalog.owns_prototype_for_controller(7, &first));
-        assert!(catalog.transfer_prototype_controller("Scout", 8));
-        assert!(!catalog.owns_prototype_for_controller(7, &first));
-        assert!(catalog.owns_prototype_for_controller(8, &first));
-
-        catalog.adjust_team_prototype_priority("Scout", 1).unwrap();
-        assert!(!catalog.owns_prototype_for_controller(8, &first));
-        let current = catalog.owned_team_prototypes_for_controller(8).pop().unwrap();
-        assert!(catalog.owns_prototype_for_controller(8, &current));
-        assert!(catalog.restore_player_prototype_orders(&[("Scout".into(), 5, 0)]));
-        assert!(!catalog.owns_prototype_for_controller(8, &current));
-        assert!(catalog.owns_prototype_for_controller(5, &current));
-
-        assert!(catalog.restore_prototype_controller("Scout", None));
-        assert!(!catalog.owns_prototype_for_controller(5, &current));
-        catalog.clear_with_host(&mut NullHost);
-        assert!(!catalog.owns_prototype_for_controller(5, &current));
-    }
 }

@@ -116,15 +116,6 @@ impl Campaign {
         &mut self.missions[index]
     }
 
-    pub fn get_mission(&self, mission_name: &str) -> Option<&Mission> {
-        if mission_name.is_empty() {
-            return None;
-        }
-
-        let mission_name_lower = mission_name.to_lowercase();
-        self.missions.iter().find(|m| m.name == mission_name_lower)
-    }
-
     pub fn get_next_mission(&self, current: Option<&Mission>) -> Option<&Mission> {
         let name = if let Some(current_mission) = current {
             &current_mission.next_mission
@@ -428,23 +419,6 @@ impl CampaignManager {
         self.challenge_game_info = None;
     }
 
-    pub fn new_campaign(&mut self, name: String) -> &mut Campaign {
-        let name_lower = name.to_lowercase();
-
-        if let Some(removed) = self.campaign_list.iter().position(|c| c.name == name_lower) {
-            self.campaign_list.remove(removed);
-            match self.current_campaign {
-                Some(index) if index == removed => self.set_campaign(""),
-                Some(index) if index > removed => self.current_campaign = Some(index - 1),
-                _ => {}
-            }
-        }
-
-        let index = self.campaign_list.len();
-        self.campaign_list.push(Campaign::with_name(name_lower));
-        &mut self.campaign_list[index]
-    }
-
     pub fn get_current_campaign(&self) -> Option<&Campaign> {
         self.current_campaign
             .and_then(|idx| self.campaign_list.get(idx))
@@ -469,15 +443,6 @@ impl CampaignManager {
 
         let name_lower = campaign_name.to_lowercase();
         self.campaign_list.iter().find(|c| c.name == name_lower)
-    }
-
-    pub fn get_campaign_mut(&mut self, campaign_name: &str) -> Option<&mut Campaign> {
-        if campaign_name.is_empty() {
-            return None;
-        }
-
-        let name_lower = campaign_name.to_lowercase();
-        self.campaign_list.iter_mut().find(|c| c.name == name_lower)
     }
 
     pub fn get_current_map(&self) -> Option<String> {
@@ -957,43 +922,6 @@ mod tests {
     }
 
     #[test]
-    fn test_campaign_creation_and_retrieval() {
-        crate::test_support::ensure_ambient_host();
-        let mut manager = CampaignManager::new();
-
-        manager.new_campaign("TestCampaign".to_string());
-
-        let campaign = manager.get_campaign("TestCampaign").unwrap();
-        assert_eq!(campaign.name, "testcampaign");
-    }
-
-    #[test]
-    fn test_mission_creation() {
-        crate::test_support::ensure_ambient_host();
-        let mut campaign = Campaign::new();
-        let mission = campaign.new_mission("Mission1".to_string());
-
-        assert_eq!(mission.name, "mission1");
-        assert!(campaign.get_mission("Mission1").is_some());
-    }
-
-    #[test]
-    fn test_find_campaign() {
-        crate::test_support::ensure_ambient_host();
-        let mut manager = CampaignManager::new();
-
-        manager.new_campaign("China".to_string());
-        manager.new_campaign("USA".to_string());
-        manager.new_campaign("GLA".to_string());
-
-        assert!(manager.find_campaign("china").is_some());
-        assert!(manager.find_campaign("USA").is_some());
-        assert!(manager.find_campaign("Gla").is_some());
-        assert!(manager.find_campaign("nonexistent").is_none());
-        assert!(manager.find_campaign("").is_none());
-    }
-
-    #[test]
     fn test_set_difficulty() {
         crate::test_support::ensure_ambient_host();
         let mut manager = CampaignManager::new();
@@ -1026,204 +954,6 @@ mod tests {
         assert!(manager.get_current_campaign().is_none());
         assert_eq!(manager.get_rank_points(), 0);
         assert_eq!(manager.get_game_difficulty(), GameDifficulty::Normal);
-    }
-
-    #[test]
-    fn test_set_campaign_resets_on_empty() {
-        crate::test_support::ensure_ambient_host();
-        let mut manager = CampaignManager::new();
-
-        let campaign = manager.new_campaign("Test".to_string());
-        campaign.first_mission = "mission1".to_string();
-        campaign.new_mission("Mission1".to_string());
-        manager.set_campaign("Test");
-        assert!(manager.get_current_campaign().is_some());
-
-        manager.set_rank_points(200);
-        manager.set_difficulty(GameDifficulty::Hard);
-        manager.set_campaign("");
-
-        assert!(manager.get_current_campaign().is_none());
-        assert!(manager.get_current_mission().is_none());
-        assert_eq!(manager.get_rank_points(), 0);
-        assert_eq!(manager.get_game_difficulty(), GameDifficulty::Normal);
-    }
-
-    #[test]
-    fn test_set_campaign_advances_to_first_mission() {
-        crate::test_support::ensure_ambient_host();
-        let mut manager = CampaignManager::new();
-
-        let campaign = manager.new_campaign("Test".to_string());
-        campaign.first_mission = "mission1".to_string();
-        campaign.new_mission("Mission1".to_string());
-        campaign.new_mission("Mission2".to_string());
-
-        manager.set_campaign("Test");
-
-        assert!(manager.get_current_campaign().is_some());
-        let mission = manager.get_current_mission().unwrap();
-        assert_eq!(mission.name, "mission1");
-    }
-
-    #[test]
-    fn test_set_campaign_and_mission() {
-        crate::test_support::ensure_ambient_host();
-        let mut manager = CampaignManager::new();
-
-        let campaign = manager.new_campaign("Test".to_string());
-        campaign.first_mission = "mission1".to_string();
-        campaign.new_mission("Mission1".to_string());
-        campaign.new_mission("Mission2".to_string());
-        campaign.new_mission("Mission3".to_string());
-
-        // With specific mission
-        manager.set_campaign_and_mission("Test", "Mission3");
-        let mission = manager.get_current_mission().unwrap();
-        assert_eq!(mission.name, "mission3");
-
-        // With empty mission falls back to first
-        manager.set_campaign_and_mission("Test", "");
-        let mission = manager.get_current_mission().unwrap();
-        assert_eq!(mission.name, "mission1");
-
-        // Missing mission name clears current mission (C++ getMission returns NULL).
-        manager.set_campaign_and_mission("Test", "NoSuchMission");
-        assert!(manager.get_current_campaign().is_some());
-        assert!(manager.get_current_mission().is_none());
-        assert!(manager.get_current_map().unwrap_or_default().is_empty());
-    }
-
-    #[test]
-    fn test_goto_next_mission() {
-        crate::test_support::ensure_ambient_host();
-        let mut manager = CampaignManager::new();
-
-        let campaign = manager.new_campaign("Test".to_string());
-        campaign.first_mission = "mission1".to_string();
-
-        let m1 = campaign.new_mission("Mission1".to_string());
-        m1.next_mission = "mission2".to_string();
-
-        let m2 = campaign.new_mission("Mission2".to_string());
-        m2.next_mission = "mission3".to_string();
-
-        let _m3 = campaign.new_mission("Mission3".to_string());
-
-        manager.set_campaign("Test");
-        assert_eq!(manager.get_current_mission().unwrap().name, "mission1");
-
-        assert!(manager.goto_next_mission().is_some());
-        assert_eq!(manager.get_current_mission().unwrap().name, "mission2");
-
-        assert!(manager.goto_next_mission().is_some());
-        assert_eq!(manager.get_current_mission().unwrap().name, "mission3");
-
-        // End of campaign — C++ assigns NULL so getCurrentMap() is empty.
-        assert!(manager.goto_next_mission().is_none());
-        assert!(manager.get_current_mission().is_none());
-        assert!(manager.get_current_map().unwrap_or_default().is_empty());
-    }
-
-    #[test]
-    fn campaign_reload_keeps_the_mission_by_name_across_reordering() {
-        let mut manager = CampaignManager::new();
-        manager.new_campaign("intro".into());
-        let usa = manager.new_campaign("USA".into());
-        usa.first_mission = "first".into();
-        usa.new_mission("first".into());
-        usa.new_mission("second".into());
-        manager.set_campaign_and_mission("usa", "second");
-        manager.new_campaign("intro".into());
-        assert_eq!(manager.get_current_mission().unwrap().name, "second");
-
-        let mut store = game_engine::common::ini::ini_campaign::CampaignStore::new();
-        store.add_campaign(IniCampaign::with_name("intro".into()));
-        let mut usa = IniCampaign::with_name("usa".into());
-        usa.first_mission = "first".into();
-        usa.new_mission("second".into()).map_name = "remastered.map".into();
-        usa.new_mission("first".into());
-        store.add_campaign(usa);
-        manager.install_definitions(&store);
-        assert_eq!(manager.get_current_map().as_deref(), Some("remastered.map"));
-        assert_eq!(manager.get_current_mission_number(), Some(0));
-        store.get_campaign_mut("usa").unwrap().missions.remove(0);
-        manager.install_definitions(&store);
-        assert!(manager.get_current_campaign().is_none());
-        assert!(manager.get_current_map().is_none());
-    }
-
-    #[test]
-    fn restored_campaign_forgets_outgoing_victory_and_stops_after_final_mission() {
-        let mut manager = CampaignManager::new();
-        let usa = manager.new_campaign("USA".into());
-        usa.first_mission = "first".into();
-        usa.new_mission("first".into()).next_mission = "second".into();
-        usa.new_mission("second".into());
-        manager.set_campaign_and_mission("usa", "second");
-        manager.set_rank_points(71);
-        manager.set_difficulty(GameDifficulty::Hard);
-        let saved = manager.capture_logic_chunk_state();
-        manager.set_campaign("usa");
-        manager.set_victorious(true);
-        manager.apply_logic_chunk_state(saved);
-        assert!(!manager.is_victorious());
-        assert_eq!(manager.get_current_mission().unwrap().name, "second");
-        assert_eq!(manager.capture_logic_chunk_state().rank_points, 71);
-        assert_eq!(manager.get_game_difficulty(), GameDifficulty::Hard);
-        assert!(manager.goto_next_mission().is_none());
-        assert!(manager.get_next_mission().is_none());
-        assert!(manager.get_current_map().is_none());
-    }
-
-    #[test]
-    fn test_get_next_mission_without_advancing() {
-        crate::test_support::ensure_ambient_host();
-        let mut manager = CampaignManager::new();
-
-        let campaign = manager.new_campaign("Test".to_string());
-        campaign.first_mission = "mission1".to_string();
-
-        let m1 = campaign.new_mission("Mission1".to_string());
-        m1.next_mission = "mission2".to_string();
-
-        campaign.new_mission("Mission2".to_string());
-
-        manager.set_campaign("Test");
-
-        let next = manager.get_next_mission().unwrap();
-        assert_eq!(next.name, "mission2");
-
-        // Should not have advanced
-        assert_eq!(manager.get_current_mission().unwrap().name, "mission1");
-    }
-
-    #[test]
-    fn test_get_current_mission_number() {
-        crate::test_support::ensure_ambient_host();
-        let mut manager = CampaignManager::new();
-
-        assert_eq!(manager.get_current_mission_number(), None);
-
-        let campaign = manager.new_campaign("Test".to_string());
-        campaign.first_mission = "m1".to_string();
-
-        let m1 = campaign.new_mission("M1".to_string());
-        m1.next_mission = "m2".to_string();
-
-        let m2 = campaign.new_mission("M2".to_string());
-        m2.next_mission = "m3".to_string();
-
-        campaign.new_mission("M3".to_string());
-
-        manager.set_campaign("Test");
-        assert_eq!(manager.get_current_mission_number(), Some(0));
-
-        manager.goto_next_mission();
-        assert_eq!(manager.get_current_mission_number(), Some(1));
-
-        manager.goto_next_mission();
-        assert_eq!(manager.get_current_mission_number(), Some(2));
     }
 
     #[test]

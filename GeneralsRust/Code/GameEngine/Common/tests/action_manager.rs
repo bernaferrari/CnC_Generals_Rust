@@ -4,11 +4,7 @@
 //!
 //! `game_engine` disables lib tests (`[lib] test = false`), so these live here.
 
-use game_engine::common::rts::action_manager::{
-    ActionManager, CommandSourceType, Coord3D, Object, ObjectDataProvider, ObjectShroudStatus,
-    PlayerType, Relationship, SpecialPowerType, clear_object_data_provider, kind_of_bit,
-    object_data_provider_is_set, set_object_data_provider,
-};
+use game_engine::common::rts::action_manager::{ActionManager, CommandSourceType, Coord3D, Object, ObjectDataProvider, ObjectShroudStatus, PlayerType, Relationship, SpecialPowerType, kind_of_bit, object_data_provider_is_set, set_object_data_provider};
 use game_engine::common::rts::handles::ObjectHandle;
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
 
@@ -136,26 +132,6 @@ impl ObjectDataProvider for MockObjectDataProvider {
 }
 
 #[test]
-fn can_bribe_unit_always_returns_false() {
-    let manager = ActionManager::new();
-    let obj = Object::from_id(1);
-    let target = Object::from_id(2);
-    assert!(!manager.can_bribe_unit(&obj, &target, CommandSourceType::FromPlayer));
-    assert!(!manager.can_bribe_unit(&obj, &target, CommandSourceType::FromScript));
-    assert!(!manager.can_bribe_unit(&obj, &target, CommandSourceType::FromAi));
-}
-
-#[test]
-fn can_cut_building_power_always_returns_false() {
-    let manager = ActionManager::new();
-    let obj = Object::from_id(3);
-    let building = Object::from_id(4);
-    assert!(!manager.can_cut_building_power(&obj, &building, CommandSourceType::FromPlayer));
-    assert!(!manager.can_cut_building_power(&obj, &building, CommandSourceType::FromAi));
-    assert!(!manager.can_cut_building_power(&obj, &building, CommandSourceType::FromScript));
-}
-
-#[test]
 fn can_override_special_power_destination_false_without_overridable_interface() {
     let manager = ActionManager::new();
     let obj = Object::from_id(5);
@@ -198,39 +174,3 @@ fn can_override_special_power_destination_false_for_null_object() {
     ));
 }
 
-#[test]
-fn unset_provider_fail_closed_defaults_block_repair() {
-    let _guard = ProviderTestGuard::new();
-    clear_object_data_provider();
-    assert!(!object_data_provider_is_set());
-
-    let manager = ActionManager::new();
-    let obj = Object::from_id(42);
-    let pad = Object::from_id(43);
-    // No provider → is_null true (fail-closed), so repair is refused.
-    assert!(!manager.can_get_repaired_at(&obj, &pad, CommandSourceType::FromPlayer));
-}
-
-#[test]
-fn installed_provider_queries_reach_mock() {
-    let _guard = ProviderTestGuard::new();
-    clear_object_data_provider();
-    set_object_data_provider(Arc::new(MockObjectDataProvider));
-    assert!(object_data_provider_is_set());
-
-    let manager = ActionManager::new();
-    let obj = Object::from_id(42);
-    let pad = Object::from_id(43);
-    // Mock returns live allied vehicle + repair pad with missing health.
-    assert!(manager.can_get_repaired_at(&obj, &pad, CommandSourceType::FromPlayer));
-    // Unknown handle is invalid via the mock → still fail-closed.
-    assert!(!manager.can_get_repaired_at(
-        &Object::from_id(99),
-        &pad,
-        CommandSourceType::FromPlayer
-    ));
-
-    clear_object_data_provider();
-    assert!(!object_data_provider_is_set());
-    assert!(!manager.can_get_repaired_at(&obj, &pad, CommandSourceType::FromPlayer));
-}

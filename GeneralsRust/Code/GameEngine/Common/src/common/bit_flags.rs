@@ -353,17 +353,6 @@ impl BitFlags {
         }
     }
 
-    /// Create a new BitFlags with specified bits set
-    pub fn with_bits(bit_names: &'static [&'static str], indices: &[usize]) -> Self {
-        let mut flags = Self::new(bit_names);
-        for &idx in indices {
-            if idx < flags.bits.len() {
-                flags.bits.set(idx, true);
-            }
-        }
-        flags
-    }
-
     /// Set a bit at the given index
     pub fn set(&mut self, index: usize, value: bool) {
         if index < self.bits.len() {
@@ -527,17 +516,6 @@ impl BitFlags {
             diff &= diff - 1;
         }
         true
-    }
-
-    /// Test that specified bits are set and others are clear
-    pub fn test_set_and_clear(&self, must_be_set: &Self, must_be_clear: &Self) -> bool {
-        // Check that no bits in must_be_clear are set
-        if self.test_for_any(must_be_clear) {
-            return false;
-        }
-
-        // Check that all bits in must_be_set are set
-        self.test_for_all(must_be_set)
     }
 
     /// Get name from single bit index

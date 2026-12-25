@@ -110,15 +110,6 @@ impl W3DModel {
         self.meshes.iter().map(|m| m.triangles.len()).sum()
     }
 
-    /// Find a hierarchy by name
-    pub fn find_hierarchy(&self, name: &str) -> Option<&W3DHierarchy> {
-        self.hierarchies.iter().find(|h| h.header.name == name)
-    }
-
-    /// Check if this model has animations
-    pub fn has_animations(&self) -> bool {
-        !self.animations.is_empty()
-    }
 }
 
 impl Default for W3DModel {

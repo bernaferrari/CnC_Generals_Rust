@@ -116,40 +116,6 @@ pub fn do_the_dynamic_light(
     (shade_b as u32) | ((shade_g as u32) << 8) | ((shade_r as u32) << 16) | (alpha << 24)
 }
 
-/// Light a vertex from the live `createLightPulse` scene list.
-pub fn do_the_dynamic_light_from_scene(
-    scene: &DisplayLightScene,
-    vertex_xyz: [f32; 3],
-    vertex_normal: [f32; 3],
-    vertex_diffuse: u32,
-) -> u32 {
-    gamelogic::helpers::tick_scene_point_lights();
-    let mut lights = scene_dynamic_lights(scene);
-    for light in gamelogic::helpers::scene_point_lights() {
-        lights.push(DisplayDynamicLight {
-            pos: light.pos,
-            color: [
-                light.diffuse[0] + light.ambient[0],
-                light.diffuse[1] + light.ambient[1],
-                light.diffuse[2] + light.ambient[2],
-            ],
-            far_atten_start: light.far_start,
-            far_atten_end: light.far_end,
-            increase_frames: 0,
-            decay_frames: 0,
-            cur_increase_frames: 0,
-            cur_decay_frames: 0,
-            target_color: light.diffuse,
-            target_far_atten_end: light.far_end,
-            decay_range: false,
-            decay_color: false,
-            far_attenuation: true,
-            enabled: light.enabled,
-        });
-    }
-    do_the_dynamic_light(vertex_xyz, vertex_normal, vertex_diffuse, &lights)
-}
-
 /// C++ `W3DDynamicLight::On_Frame_Update` fade (increase then decay range/color).
 pub fn tick_scene_dynamic_lights(scene: &mut DisplayLightScene) {
     scene.update();

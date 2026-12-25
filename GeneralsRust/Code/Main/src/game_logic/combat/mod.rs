@@ -18,7 +18,7 @@ pub use generals_sim::combat::{
 };
 pub(in crate::game_logic) use generals_sim::combat::DelayedDamage as LiveProjectilelessDelayedDamage;
 
-pub use generals_sim::damage::{ArmorType, CombatDamage as DamageType};
+pub use generals_sim::damage::{ CombatDamage as DamageType};
 include!("projectile.rs");
 include!("weapon_fire.rs");
 include!("resolution.rs");

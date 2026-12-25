@@ -185,16 +185,6 @@ impl Team {
         self.members.contains(&object_id)
     }
 
-    /// Check if this team is allied with another team
-    pub fn is_allied_with(&self, that_team: &Team) -> Bool {
-        matches!(self.get_relationship(that_team), Relationship::Allies)
-    }
-
-    /// Check if this team is enemy with another team
-    pub fn is_enemy_with(&self, that_team: &Team) -> Bool {
-        matches!(self.get_relationship(that_team), Relationship::Enemies)
-    }
-
     /// Check if this team is a singleton (only one instance allowed)
     /// Reference: C++ Team::GetIsSingleton()
     pub fn is_singleton(&self) -> Bool {

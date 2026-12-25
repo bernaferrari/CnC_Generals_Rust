@@ -521,70 +521,12 @@ impl ScienceStore {
         }
     }
 
-    /// Get purchasable sciences for a player
-    ///
-    /// Matches C++ Science.cpp lines 299-329: getPurchasableSciences
-    /// Returns two lists:
-    /// - purchasable: Sciences player can buy RIGHT NOW (has prereqs)
-    /// - potentially_purchasable: Sciences player MIGHT buy later (has root prereqs but missing intermediate)
-    pub fn get_purchasable_sciences(
-        &self,
-        player: &impl ScienceAccess,
-    ) -> (Vec<ScienceType>, Vec<ScienceType>) {
-        let mut purchasable = Vec::new();
-        let mut potentially_purchasable = Vec::new();
-
-        // C++ Science.cpp:305-328 - Iterate all sciences
-        for &science in &self.science_order {
-            let Some(info) = self.find_science_info(science) else {
-                continue;
-            };
-
-            // C++ Science.cpp:309-313 - Skip if not purchasable (cost == 0)
-            if info.science_purchase_point_cost == 0 {
-                continue;
-            }
-
-            // C++ Science.cpp:315-318 - Skip if already owned
-            if player.has_science(science) {
-                continue;
-            }
-
-            // C++ Science.cpp:320-327 - Categorize by prereqs
-            if self.player_has_prereqs_for_science(player, science) {
-                purchasable.push(science);
-            } else if self.player_has_root_prereqs_for_science(player, science) {
-                potentially_purchasable.push(science);
-            }
-        }
-
-        (purchasable, potentially_purchasable)
-    }
-
     /// Check if a science type is valid
     ///
     /// Matches C++ Science.cpp lines 348-352: isValidScience
     /// Returns true if this science is defined in the store.
     pub fn is_valid_science(&self, science: ScienceType) -> bool {
         self.sciences.contains_key(&science)
-    }
-
-    /// Get all science names (for WorldBuilder)
-    ///
-    /// Matches C++ Science.cpp lines 89-99: friend_getScienceNames
-    /// Returns list of all known science names. Used by WorldBuilder for editing.
-    /// NOTE: Don't use this in RTS runtime code!
-    pub fn get_science_names(&self) -> Vec<String> {
-        self.science_order
-            .iter()
-            .filter_map(|science| self.find_science_info(*science))
-            .map(|info| info.name.clone())
-            .collect()
-    }
-
-    /// Get number of sciences
-    pub fn get_science_count(&self) -> usize {
-        self.sciences.len()
     }
 
     /// Returns true when no sciences have been registered yet.

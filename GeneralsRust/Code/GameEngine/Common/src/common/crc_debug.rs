@@ -301,14 +301,6 @@ impl CrcDebugBuffer {
     }
 }
 
-/// CRCDebug.cpp walks from next - capacity after the ring has filled.
-#[cfg(feature = "debug_crc")]
-fn ordered_crc_lines(lines: &[String], next: usize, written: usize) -> impl Iterator<Item = &str> {
-    let (before_next, after_next) = lines.split_at(next);
-    let oldest = if written >= lines.len() { after_next } else { &[] };
-    oldest.iter().chain(before_next).map(String::as_str)
-}
-
 /// The debug CRC trace ring and options live on the owning game instance's
 /// [`CommonServices`](crate::common::common_services::CommonServices) bag
 /// (`CommonServices::crc_debug`), beside the non-debug `CrcRuntimeFlags`.
@@ -319,16 +311,6 @@ fn with_crc_state<R>(f: impl FnOnce(&CrcDebugState) -> R) -> Option<R> {
     let services = crate::common::common_services::try_common_services()?;
     let guard = services.crc_debug.lock();
     Some(f(&guard))
-}
-
-#[cfg(feature = "debug_crc")]
-pub fn current_crc_debug_config() -> CrcDebugConfig {
-    with_crc_state(|state| state.config().borrow().clone()).unwrap_or_default()
-}
-
-#[cfg(feature = "debug_crc")]
-pub fn set_crc_debug_config(config: CrcDebugConfig) {
-    let _ = with_crc_state(|state| state.set_config(config));
 }
 
 #[cfg(feature = "debug_crc")]
@@ -774,24 +756,6 @@ pub fn debug_ignore_sync_errors() -> bool {
 }
 
 #[cfg(feature = "debug_crc")]
-pub fn set_net_crc_interval(interval: i32) {
-    let _ = with_crc_state(|state| {
-        state.update_config(|config| {
-            config.net_crc_interval = interval;
-        });
-    });
-}
-
-#[cfg(not(feature = "debug_crc"))]
-#[allow(dead_code)] // Conditional compilation: only compiled when debug_crc feature is OFF
-pub fn set_net_crc_interval(interval: i32) {
-    crate::common::common_services::common_services()
-        .crc_flags
-        .net_crc_interval
-        .store(interval, Ordering::Relaxed);
-}
-
-#[cfg(feature = "debug_crc")]
 pub fn net_crc_interval() -> i32 {
     with_crc_state(|state| state.config().borrow().net_crc_interval).unwrap_or(1)
 }
@@ -839,67 +803,9 @@ pub fn replay_crc_interval() -> i32 {
 
 #[cfg(all(test, feature = "debug_crc"))]
 mod tests {
-    use super::{
-        CrcDebugConfig, add_crc_debug_line, current_crc_debug_config, net_crc_interval,
-        ordered_crc_lines, set_crc_debug_config, set_net_crc_interval,
-    };
+    use super::{CrcDebugConfig, add_crc_debug_line, net_crc_interval};
     use crate::common::common_services::{CommonServices, with_common_services};
     use std::sync::Arc;
-
-    fn recorded_lines(services: &Arc<CommonServices>) -> Vec<String> {
-        let guard = services.crc_debug.lock();
-        let buffer = guard.buffer().borrow();
-        ordered_crc_lines(
-            &buffer.debug_strings,
-            buffer.next_debug_string,
-            buffer.num_debug_strings,
-        )
-        .map(str::to_owned)
-        .collect()
-    }
-
-    #[test]
-    fn two_instances_keep_separate_crc_traces_and_configs() {
-        let a = Arc::new(CommonServices::new());
-        let b = Arc::new(CommonServices::new());
-
-        let enable_all_frames = |services: &Arc<CommonServices>| {
-            with_common_services(services, || {
-                let mut config = current_crc_debug_config();
-                config.enabled = true;
-                config.first_frame_to_log = 0;
-                config.last_frame_to_log = u32::MAX;
-                set_crc_debug_config(config);
-            });
-        };
-        enable_all_frames(&a);
-        enable_all_frames(&b);
-
-        with_common_services(&a, || {
-            set_net_crc_interval(11);
-            add_crc_debug_line("alpha-first");
-        });
-        with_common_services(&b, || {
-            set_net_crc_interval(22);
-            add_crc_debug_line("beta-only");
-        });
-        with_common_services(&a, || {
-            add_crc_debug_line("alpha-second");
-        });
-
-        let a_lines = recorded_lines(&a);
-        let b_lines = recorded_lines(&b);
-        assert_eq!(a_lines.len(), 2);
-        assert_eq!(b_lines.len(), 1);
-        assert!(a_lines.iter().all(|line| line.contains("alpha")));
-        assert!(b_lines.iter().all(|line| line.contains("beta")));
-        // Ring order stays oldest-to-newest within each instance.
-        assert!(a_lines[0].contains("alpha-first"));
-        assert!(a_lines[1].contains("alpha-second"));
-
-        with_common_services(&a, || assert_eq!(net_crc_interval(), 11));
-        with_common_services(&b, || assert_eq!(net_crc_interval(), 22));
-    }
 
     #[test]
     fn crc_logging_uses_inclusive_unsigned_frame_bounds() {
@@ -914,13 +820,4 @@ mod tests {
         assert!(!config.includes_frame(12));
     }
 
-    #[test]
-    fn crc_dump_keeps_the_latest_lines_in_original_write_order() {
-        let lines = ["five", "two", "three", "four"].map(String::from);
-        let ordered = |next, count| ordered_crc_lines(&lines, next, count).collect::<Vec<_>>();
-        assert!(ordered(0, 0).is_empty());
-        assert_eq!(ordered(2, 2), ["five", "two"]);
-        assert_eq!(ordered(0, 4), ["five", "two", "three", "four"]);
-        assert_eq!(ordered(1, 5), ["two", "three", "four", "five"]);
-    }
 }

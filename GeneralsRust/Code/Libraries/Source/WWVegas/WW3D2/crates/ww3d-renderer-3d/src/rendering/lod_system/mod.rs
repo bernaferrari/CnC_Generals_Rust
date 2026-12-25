@@ -17,22 +17,3 @@ pub enum LODLevel {
     Lowest = 4,
 }
 
-/// LOD manager for calculating appropriate detail levels
-pub struct LODManager {
-    /// Distance thresholds for each LOD level
-    distance_thresholds: [f32; 5],
-    /// Screen size thresholds for each LOD level (in pixels)
-    screen_size_thresholds: [f32; 5],
-}
-
-impl LODManager {
-    /// Create a new LOD manager with default thresholds
-    pub fn new() -> Self {
-        Self {
-            distance_thresholds: [10.0, 25.0, 50.0, 100.0, 200.0],
-            screen_size_thresholds: [1000.0, 500.0, 200.0, 50.0, 10.0],
-        }
-    }
-
-}
-

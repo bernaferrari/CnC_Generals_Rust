@@ -743,11 +743,6 @@ impl RtsInputSystem {
         self.keys_this_frame.contains(key)
     }
 
-    /// Check if a key was just released this frame
-    pub fn is_key_just_released(&self, key: &Key) -> bool {
-        self.keys_released_this_frame.contains(key)
-    }
-
     /// Check if Ctrl is pressed
     pub fn is_ctrl_pressed(&self) -> bool {
         self.keys_pressed.contains(&Key::Named(NamedKey::Control))

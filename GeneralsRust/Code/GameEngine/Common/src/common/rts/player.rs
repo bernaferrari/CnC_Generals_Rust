@@ -20,7 +20,7 @@ use std::cell::RefCell;
 use crate::common::system::game_common::Relationship;
 use crate::common::global_data;
 use crate::common::rts::player_template::PlayerTemplate;
-use crate::common::rts::resource_gathering_manager::{ResourceGatheringManager, ResourceWorld};
+use crate::common::rts::resource_gathering_manager::ResourceGatheringManager;
 use crate::common::rts::{
     AcademyStats, Energy, Handicap, Money, NameKeyType, PlayerHandle,
     ProductionPrerequisite, SCIENCE_INVALID, ScienceType, ScoreKeeper,

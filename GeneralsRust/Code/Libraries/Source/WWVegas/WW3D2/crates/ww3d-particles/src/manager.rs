@@ -35,11 +35,6 @@ impl ParticleSystemManager {
         }
     }
 
-    /// Add an emitter to the system
-    pub fn add_emitter(&mut self, emitter: ParticleEmitter) {
-        self.emitters.push(emitter);
-    }
-
     /// Get the number of emitters
     pub fn emitter_count(&self) -> usize {
         self.emitters.len()

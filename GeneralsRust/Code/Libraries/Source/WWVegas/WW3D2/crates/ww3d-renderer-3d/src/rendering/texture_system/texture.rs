@@ -42,21 +42,6 @@ impl TextureClass {
         self.base.apply_texture_data(data);
     }
 
-    /// Create texture from file
-    pub fn new_from_file(
-        filename: &str,
-        mip_level_count: u32,
-        texture_format: WW3DFormat,
-    ) -> RendererResult<Self> {
-        let mut texture = Self::new(1, 1, texture_format, mip_level_count, PoolType::Managed);
-        texture.base.set_name(filename);
-        texture.base.set_full_path(filename);
-
-        // In a full implementation, this would load the texture from file
-        // For now, we just set up the structure
-        Ok(texture)
-    }
-
     /// Get texture format
     pub fn format(&self) -> WW3DFormat {
         self.base.ww3d_format
@@ -78,10 +63,6 @@ impl TextureClass {
 
     pub fn set_usage_policy(&mut self, policy: TextureUsagePolicy) {
         self.base.set_usage_policy(policy);
-    }
-
-    pub fn usage_policy(&self) -> TextureUsagePolicy {
-        self.base.usage_policy()
     }
 
     /// Ensure GPU resources exist for this texture.

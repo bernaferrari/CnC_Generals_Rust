@@ -45,7 +45,6 @@ pub mod recorder;
 pub mod skirmish_battle_honors;
 pub mod state_machine;
 pub mod stats_collector;
-pub mod system_info;
 pub mod terrain_types;
 pub mod threading;
 pub mod time;

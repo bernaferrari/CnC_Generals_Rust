@@ -199,39 +199,3 @@ impl StaticSortManager {
     }
 }
 
-#[cfg(test)]
-mod admission_tests {
-    use super::*;
-
-    #[test]
-    fn static_admission_preserves_identity_and_nested_flush_is_owner_local() {
-        let first = Arc::new(crate::process_state::Renderer3dState::new());
-        let second = Arc::new(crate::process_state::Renderer3dState::new());
-        let mut model = MeshModelClass::new("authored-sort");
-        model.sort_level = SORT_LEVEL_BIN2;
-        let mut mesh = MeshClass::new();
-        mesh.model = Some(Arc::new(model));
-        let mesh = Arc::new(mesh);
-
-        assert!(StaticSortManager::try_add_mesh(&first, &mesh));
-        assert!(StaticSortManager::try_add_mesh(&second, &mesh));
-        let guard = StaticSortManager::begin_flush(Arc::clone(&first));
-        assert!(!StaticSortManager::are_static_sort_lists_enabled(&first));
-        assert!(StaticSortManager::are_static_sort_lists_enabled(&second));
-        assert!(!StaticSortManager::try_add_mesh(&first, &mesh));
-        let nested = StaticSortManager::begin_flush(Arc::clone(&first));
-        let entries = StaticSortManager::take_static_sort_list(&first);
-        assert_eq!(entries.len(), 1);
-        assert_eq!(entries[0].1, SORT_LEVEL_BIN2);
-        assert!(Arc::ptr_eq(&entries[0].0.mesh_arc().unwrap(), &mesh));
-        assert!(StaticSortManager::take_static_sort_list(&first).is_empty());
-        drop(nested);
-        assert!(!StaticSortManager::try_add_mesh(&first, &mesh));
-        drop(guard);
-        assert!(StaticSortManager::try_add_mesh(&first, &mesh));
-        StaticSortManager::set_static_sort_lists_enabled(&first, false);
-        assert!(!StaticSortManager::try_add_mesh(&first, &mesh));
-        assert!(StaticSortManager::snapshot_static_sort_list(&first).is_none());
-        assert_eq!(StaticSortManager::take_static_sort_list(&second).len(), 1);
-    }
-}

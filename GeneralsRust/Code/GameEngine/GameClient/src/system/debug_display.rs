@@ -63,18 +63,6 @@ impl DebugDisplay {
         self.display_string_ready = true;
     }
 
-    pub fn set_font_available(&mut self, has_font: bool) {
-        self.has_font = has_font;
-    }
-
-    pub fn set_font_width(&mut self, width: i32) {
-        self.font_width = width;
-    }
-
-    pub fn set_font_height(&mut self, height: i32) {
-        self.font_height = height;
-    }
-
     pub fn reset(&mut self) {
         self.set_cursor_pos(0, 0);
         self.set_text_color(WHITE);
@@ -90,14 +78,6 @@ impl DebugDisplay {
     pub fn set_cursor_pos(&mut self, x: i32, y: i32) {
         self.x_pos = x;
         self.y_pos = y;
-    }
-
-    pub fn get_cursor_x(&self) -> i32 {
-        self.x_pos
-    }
-
-    pub fn get_cursor_y(&self) -> i32 {
-        self.y_pos
     }
 
     pub fn get_width(&self) -> i32 {
@@ -202,49 +182,4 @@ mod tests {
         }
     }
 
-    #[test]
-    fn w3d_debug_display_requires_font_and_display_string_like_cpp() {
-        crate::test_support::ensure_ambient_host();
-        let sink = Arc::new(CaptureSink::default());
-        let mut display = DebugDisplay::with_sink(sink.clone());
-        display.set_font_width(8);
-        display.set_font_height(12);
-
-        display.write_text("hidden");
-        assert!(sink.draws.lock().unwrap().is_empty());
-
-        display.init();
-        display.write_text("still hidden");
-        assert!(sink.draws.lock().unwrap().is_empty());
-
-        display.set_font_available(true);
-        display.write_text("shown");
-        assert_eq!(sink.draws.lock().unwrap().len(), 1);
-    }
-
-    #[test]
-    fn w3d_debug_display_scales_character_coords_and_uses_cpp_colors() {
-        crate::test_support::ensure_ambient_host();
-        let sink = Arc::new(CaptureSink::default());
-        let mut display = DebugDisplay::with_sink(sink.clone());
-        display.init();
-        display.set_font_available(true);
-        display.set_font_width(9);
-        display.set_font_height(14);
-        display.set_text_color(0xAA00AAFF);
-        display.set_right_margin(2);
-        display.set_cursor_pos(3, 4);
-
-        display.write_text("alpha\nbeta");
-
-        assert_eq!(
-            sink.draws.lock().unwrap().as_slice(),
-            &[
-                (45, 69, "alpha".to_string(), WHITE, BLACK),
-                (18, 83, "beta".to_string(), WHITE, BLACK),
-            ]
-        );
-        assert_eq!(display.get_cursor_x(), 4);
-        assert_eq!(display.get_cursor_y(), 5);
-    }
 }

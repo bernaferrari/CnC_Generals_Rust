@@ -963,11 +963,6 @@ impl ParticleBuffer {
         (self.lod_count - 1).saturating_sub(self.decimation_threshold)
     }
 
-    /// Get total LOD count
-    pub fn get_lod_count(&self) -> usize {
-        self.lod_count
-    }
-
     /// Check if particle should be rendered based on LOD decimation
     #[allow(dead_code)] // C++ parity
     fn should_render_particle(&self, particle_index: usize) -> bool {
@@ -1161,76 +1156,6 @@ use crate::point_group::ParticleInstanceData;
 mod tests {
     use super::*;
 
-    fn test_buffer(render_mode: RenderMode) -> ParticleBuffer {
-        ParticleBuffer::new(
-            8,
-            ParticleColorProperty::with_start(Vec3::ONE),
-            ParticleOpacityProperty::with_start(1.0),
-            ParticleSizeProperty::with_start(2.0),
-            ParticleRotationProperty::with_start(0.0),
-            ParticleFrameProperty::with_start(0.0),
-            ParticleBlurTimeProperty::with_start(0.0),
-            Vec3::ZERO,
-            1000,
-            0,
-            render_mode,
-            FrameMode::Frame1x1,
-            None,
-            None,
-            None,
-        )
-    }
-
-    #[test]
-    fn tri_particle_sort_snapshot_uses_real_particle_geometry() {
-        let mut buffer = test_buffer(RenderMode::TriParticles);
-        buffer.add_new_particle(NewParticle {
-            position: Vec3::new(1.0, 2.0, 3.0),
-            ..Default::default()
-        });
-        buffer.update(0);
-
-        let geometry = buffer
-            .sorting_geometry_snapshot()
-            .expect("active tri particle should produce sort geometry");
-        assert_eq!(geometry.vertices.len(), 3);
-        assert_eq!(geometry.indices, vec![TriangleIndices { i: 0, j: 1, k: 2 }]);
-        assert_eq!(geometry.vertices[0], Vec3::new(0.0, 1.0, 3.0));
-        assert_eq!(geometry.vertices[1], Vec3::new(2.0, 1.0, 3.0));
-        assert_eq!(geometry.vertices[2], Vec3::new(1.0, 3.0, 3.0));
-    }
-
-    #[test]
-    fn quad_particle_sort_snapshot_outputs_two_triangles() {
-        let mut buffer = test_buffer(RenderMode::QuadParticles);
-        buffer.add_new_particle(NewParticle {
-            position: Vec3::new(0.0, 0.0, 5.0),
-            ..Default::default()
-        });
-        buffer.update(0);
-
-        let geometry = buffer
-            .sorting_geometry_snapshot()
-            .expect("active quad particle should produce sort geometry");
-        assert_eq!(geometry.vertices.len(), 4);
-        assert_eq!(
-            geometry.indices,
-            vec![
-                TriangleIndices { i: 0, j: 1, k: 2 },
-                TriangleIndices { i: 2, j: 3, k: 0 },
-            ]
-        );
-    }
-
-    #[test]
-    fn line_particle_sort_snapshot_is_not_triangular_geometry() {
-        let mut buffer = test_buffer(RenderMode::Line);
-        buffer.add_new_particle(NewParticle::default());
-        buffer.update(0);
-
-        assert!(buffer.sorting_geometry_snapshot().is_none());
-    }
-
     #[test]
     fn default_line_group_tail_diffuse_matches_cpp_additive_shader_branch() {
         assert_eq!(default_additive_line_group_tail_diffuse(), Vec4::ZERO);
@@ -1270,81 +1195,4 @@ mod tests {
         assert_eq!(right, Vec3::X);
     }
 
-    #[test]
-    fn line_group_sort_snapshot_outputs_tetrahedron_geometry() {
-        let mut buffer = test_buffer(RenderMode::LineGroup);
-        buffer.add_new_particle(NewParticle {
-            position: Vec3::new(10.0, 0.0, 0.0),
-            velocity: Vec3::new(2.0, 0.0, 0.0),
-            ..Default::default()
-        });
-        buffer.update(0);
-        buffer.particles[0].blur_time = 3.0;
-
-        let geometry = buffer
-            .sorting_geometry_snapshot()
-            .expect("active line group should produce sort geometry");
-
-        assert_eq!(geometry.vertices.len(), 4);
-        assert_eq!(geometry.indices.len(), 4);
-        assert_eq!(geometry.vertices[0], Vec3::new(4.0, 0.0, 0.0));
-        assert_eq!(geometry.indices[0], TriangleIndices { i: 0, j: 2, k: 1 });
-    }
-
-    #[test]
-    fn line_render_runs_preserve_contiguous_group_polylines() {
-        let mut buffer = test_buffer(RenderMode::Line);
-        for (position, group_id) in [
-            (Vec3::new(0.0, 0.0, 0.0), 1),
-            (Vec3::new(1.0, 0.0, 0.0), 1),
-            (Vec3::new(2.0, 0.0, 0.0), 2),
-            (Vec3::new(3.0, 0.0, 0.0), 1),
-            (Vec3::new(4.0, 0.0, 0.0), 1),
-        ] {
-            buffer.add_new_particle(NewParticle {
-                position,
-                group_id,
-                ..Default::default()
-            });
-        }
-        buffer.update(0);
-
-        let runs = buffer.collect_line_render_runs();
-
-        assert_eq!(runs.len(), 2);
-        assert_eq!(
-            runs[0].points,
-            vec![Vec3::new(0.0, 0.0, 0.0), Vec3::new(1.0, 0.0, 0.0)]
-        );
-        assert_eq!(
-            runs[1].points,
-            vec![Vec3::new(3.0, 0.0, 0.0), Vec3::new(4.0, 0.0, 0.0)]
-        );
-    }
-
-    #[test]
-    fn line_render_runs_apply_lod_decimation_before_grouping() {
-        let mut buffer = test_buffer(RenderMode::Line);
-        for i in 0..4 {
-            buffer.add_new_particle(NewParticle {
-                position: Vec3::new(i as f32, 0.0, 0.0),
-                group_id: 7,
-                ..Default::default()
-            });
-        }
-        buffer.update(0);
-        buffer.decimation_threshold = 6;
-
-        let runs = buffer.collect_line_render_runs();
-
-        assert_eq!(runs.len(), 1);
-        assert_eq!(
-            runs[0].points,
-            vec![
-                Vec3::new(0.0, 0.0, 0.0),
-                Vec3::new(2.0, 0.0, 0.0),
-                Vec3::new(3.0, 0.0, 0.0)
-            ]
-        );
-    }
 }

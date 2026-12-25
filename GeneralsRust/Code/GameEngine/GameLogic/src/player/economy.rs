@@ -16,10 +16,6 @@ impl Player {
         self.handicap.read_from_dict(dict);
     }
 
-    pub fn set_handicap(&mut self, value: Real) {
-        self.handicap.set_all(value);
-    }
-
     pub fn get_money(&self) -> &PlayerMoney {
         &self.money
     }
@@ -486,13 +482,6 @@ impl Player {
         self.add_skill_points_impl(delta, rank_level_limit)
     }
 
-    /// Add science purchase points
-    ///
-    /// Delegates to science_management module for full implementation
-    pub fn add_science_purchase_points(&mut self, delta: Int) {
-        self.add_science_purchase_points_impl(delta);
-    }
-
     /// Add a science to the player
     ///
     /// Delegates to science_management module for full implementation
@@ -505,27 +494,6 @@ impl Player {
     /// Delegates to science_management module for full implementation
     pub fn grant_science(&mut self, science: ScienceType) -> Bool {
         self.grant_science_impl(science)
-    }
-
-    /// Check if player can purchase a science
-    ///
-    /// Delegates to science_management module for full implementation
-    pub fn is_capable_of_purchasing_science(&self, science: ScienceType) -> Bool {
-        self.is_capable_of_purchasing_science_impl(science)
-    }
-
-    /// Check if player has prerequisites for a science
-    ///
-    /// Delegates to science_management module for full implementation
-    pub fn has_prereqs_for_science(&self, science: ScienceType) -> Bool {
-        self.has_prereqs_for_science_impl(science)
-    }
-
-    /// Get purchasable sciences
-    ///
-    /// Delegates to science_management module for full implementation
-    pub fn get_purchasable_sciences(&self) -> (ScienceVec, ScienceVec) {
-        self.get_purchasable_sciences_impl()
     }
 
     /// Reset sciences to intrinsic + rank-granted

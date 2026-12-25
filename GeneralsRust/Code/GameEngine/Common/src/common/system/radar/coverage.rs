@@ -177,23 +177,6 @@ impl RadarSystem {
         dx * dx + dy * dy
     }
 
-    /// Check if a position is within radar range of any radar source
-    /// Used for determining if units can be seen on radar
-    pub fn is_position_in_radar_range(&self, position: &Coord3D, _player_id: u32) -> bool {
-        // Check all radar objects belonging to the player
-        for obj in self.get_all_objects() {
-            if obj.radar_range > 0.0 {
-                let range_sq = obj.radar_range * obj.radar_range;
-                let dist_sq = Self::distance_2d_squared(&obj.world_pos, position);
-
-                if dist_sq <= range_sq {
-                    return true;
-                }
-            }
-        }
-        false
-    }
-
     /// Update stealth detection for all objects
     /// Checks which stealth units are revealed by stealth-detection radars
     pub fn update_stealth_detection(&mut self) {
@@ -235,17 +218,6 @@ impl RadarSystem {
         }
     }
 
-    /// Re-examine an object and update its radar data
-    /// Matches C++ Radar::examineObject (line 171)
-    /// Called when object properties change (team, stealth, etc.)
-    pub fn examine_object(&mut self, object_id: u32, updated_obj: RadarObject) {
-        // Remove old entry if exists
-        self.remove_object(object_id);
-
-        // Re-add with updated data
-        self.add_object(updated_obj);
-    }
-
     /// Get visible radar objects (filtering out hidden ones)
     /// Returns only objects that should be displayed on radar
     pub fn get_visible_objects(&self) -> Vec<&RadarObject> {
@@ -255,20 +227,6 @@ impl RadarSystem {
     }
 
     // ===== GPS Satellite Special Power =====
-
-    /// Activate GPS satellite (reveals entire map for duration)
-    /// Typically activated via special power (e.g., USA Superweapon General)
-    /// Duration is typically 30 seconds (900 frames at 30 FPS)
-    pub fn activate_gps_satellite(&mut self, duration_frames: u32) {
-        self.gps_active_until_frame = self.current_frame + duration_frames;
-
-        // GPS clears the grid without touching its texture revision.
-        self.shroud_grid.fill(CellShroudStatus::Clear);
-        if let Some(paint) = &mut self.partition_paint {
-            paint.painted_revision = None;
-        }
-        self.terrain_dirty = true;
-    }
 
     /// Check if GPS satellite is currently active
     pub fn is_gps_active(&self) -> bool {
@@ -313,52 +271,7 @@ impl RadarSystem {
             .retain(|scan| !scan.is_expired(self.current_frame));
     }
 
-    /// Check if a position is revealed by any active radar scan
-    pub fn is_position_in_radar_scan(&self, position: &Coord3D, player_id: u32) -> bool {
-        self.radar_scans
-            .iter()
-            .any(|scan| scan.player_id == player_id && scan.contains_position(position))
-    }
-
-    /// Get all active radar scans for a player
-    pub fn get_active_radar_scans(&self, player_id: u32) -> Vec<&RadarScan> {
-        self.radar_scans
-            .iter()
-            .filter(|scan| scan.player_id == player_id)
-            .collect()
-    }
-
     // ===== Radar Jamming =====
-
-    /// Add a radar jamming source (e.g., GLA Radar Van)
-    /// Jamming prevents enemy radar detection in the jamming radius
-    pub fn add_jamming_source(
-        &mut self,
-        object_id: u32,
-        location: Coord3D,
-        radius: f32,
-        player_id: u32,
-    ) {
-        let jammer = JammingSource::new(object_id, location, radius, player_id);
-        self.jamming_sources.push(jammer);
-    }
-
-    /// Remove a jamming source (when object destroyed or disabled)
-    pub fn remove_jamming_source(&mut self, object_id: u32) {
-        self.jamming_sources
-            .retain(|jammer| jammer.object_id != object_id);
-    }
-
-    /// Enable/disable a jamming source
-    pub fn set_jamming_source_active(&mut self, object_id: u32, active: bool) {
-        if let Some(jammer) = self
-            .jamming_sources
-            .iter_mut()
-            .find(|j| j.object_id == object_id)
-        {
-            jammer.set_active(active);
-        }
-    }
 
     /// Check if a position is jammed by enemy jammers
     /// Position is jammed if it's in range of an enemy jamming source
@@ -400,54 +313,4 @@ impl RadarSystem {
 
     // ===== Power State Management =====
 
-    /// Set power state for a radar provider object
-    /// Called when building loses/regains power
-    pub fn set_radar_powered(&mut self, object_id: u32, powered: bool) {
-        // Update in both lists
-        for obj in self
-            .object_list
-            .iter_mut()
-            .chain(self.local_object_list.iter_mut())
-        {
-            if obj.object_id == object_id && obj.is_radar_provider {
-                obj.set_powered(powered);
-            }
-        }
-
-        // Update shroud based on new power state
-        self.update_shroud_from_radar();
-    }
-
-    /// Disable a radar (e.g., from EMP effect)
-    pub fn disable_radar_object(&mut self, object_id: u32) {
-        for obj in self
-            .object_list
-            .iter_mut()
-            .chain(self.local_object_list.iter_mut())
-        {
-            if obj.object_id == object_id && obj.is_radar_provider {
-                obj.disable_radar();
-            }
-        }
-        self.update_shroud_from_radar();
-    }
-
-    /// Enable a radar (e.g., EMP effect expired)
-    pub fn enable_radar_object(&mut self, object_id: u32) {
-        for obj in self
-            .object_list
-            .iter_mut()
-            .chain(self.local_object_list.iter_mut())
-        {
-            if obj.object_id == object_id && obj.is_radar_provider {
-                obj.enable_radar();
-            }
-        }
-        self.update_shroud_from_radar();
-    }
-
-    /// Check if player has any operational radar
-    pub fn has_operational_radar(&self, _player_id: u32) -> bool {
-        self.get_all_objects().any(|obj| obj.is_radar_operational())
-    }
 }

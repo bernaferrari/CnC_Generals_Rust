@@ -615,64 +615,6 @@ mod tests {
     }
 
     #[test]
-    fn track_callbacks_sample_ground_without_relocking_the_terrain_owner() {
-        crate::test_support::ensure_ambient_host();
-        use crate::terrain::terrain_tracks::{MAX_TRACK_EDGE_COUNT, TerrainTracksConfig};
-        use crate::terrain::terrain_visual::TerrainVisualImpl;
-
-        // This is the actual GameLogic -> GameClient adapter, not a mock height
-        // provider. The old callback locks this owner again and never returns.
-        let mut visual = TerrainVisualImpl::new();
-        visual.set_terrain_tracks_detail_with_config(TerrainTracksConfig::default());
-        let handle = visual
-            .terrain_tracks_mut()
-            .bind_track(4.0, 4.0, "track")
-            .unwrap() as u32;
-        // No live client in a unit test: publish a terrain owner the way
-        // the live client does, then hand it this visual.
-        let published = std::sync::Arc::new(parking_lot::Mutex::new(None));
-        crate::terrain::terrain_visual::publish_terrain_visual(std::sync::Arc::clone(&published));
-        struct Unpublish(std::sync::Arc<parking_lot::Mutex<Option<TerrainVisualImpl>>>);
-        impl Drop for Unpublish {
-            fn drop(&mut self) {
-                crate::terrain::terrain_visual::unpublish_terrain_visual(&self.0);
-            }
-        }
-        let _unpublish = Unpublish(published);
-        let previous = get_terrain_visual().unwrap().replace(visual);
-        struct RestoreTerrain(Option<TerrainVisualImpl>);
-        impl Drop for RestoreTerrain {
-            fn drop(&mut self) {
-                *get_terrain_visual().unwrap() = self.0.take();
-            }
-        }
-        let _restore = RestoreTerrain(previous);
-        let client = TrackClient {
-            by_object: Mutex::new(HashMap::new()),
-        };
-        client.add_edge(handle, 0.0, 0.0, 10);
-        client.add_edge(handle, 20.0, 0.0, 20);
-        client.add_edge(handle, 40.0, 0.0, 30);
-        client.add_cap(handle, 60.0, 0.0, 40);
-        let owner = get_terrain_visual().unwrap();
-        let track = owner
-            .as_ref()
-            .unwrap()
-            .terrain_tracks()
-            .track(handle as usize)
-            .unwrap();
-        let edges = track.active_edges(MAX_TRACK_EDGE_COUNT);
-        assert_eq!(edges.len(), 3);
-        assert_eq!(
-            edges.iter().map(|edge| edge.time_added).collect::<Vec<_>>(),
-            [20, 30, 40]
-        );
-        assert!(track.have_cap());
-        assert!(!track.have_anchor());
-        assert_eq!(edges.last().unwrap().alpha, 0.0);
-    }
-
-    #[test]
     fn decal_state_updates_visibility_pose_and_releases_replaced_handles() {
         crate::test_support::ensure_ambient_host();
         let object_id = 71;

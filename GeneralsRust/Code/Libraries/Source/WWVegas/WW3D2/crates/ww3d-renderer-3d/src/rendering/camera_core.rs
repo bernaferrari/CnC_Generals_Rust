@@ -67,13 +67,6 @@ impl CameraClass {
         self.update_projection();
     }
 
-    /// Set near and far clip planes
-    pub fn set_clip_planes(&mut self, near: f32, far: f32) {
-        self.near_clip = near;
-        self.far_clip = far;
-        self.update_projection();
-    }
-
     /// Update the view matrix
     fn update_view(&mut self) {
         // Create look-at matrix

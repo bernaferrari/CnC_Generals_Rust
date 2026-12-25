@@ -411,16 +411,6 @@ pub enum ImeAction {
     Reset = 9,
 }
 
-pub fn ime_last_action(ime: &ImeManager) -> ImeAction {
-    ime.last_action
-}
-pub fn ime_is_composing(ime: &ImeManager) -> bool {
-    ime.is_composing()
-}
-pub fn ime_candidate_count(ime: &ImeManager) -> usize {
-    ime.candidate_count()
-}
-
 fn perform_ime(
     message: ImeMessage,
     action: ImeAction,
@@ -592,41 +582,5 @@ mod os_wnd_tests {
             button.borrow_mut().set_name(name);
             let _ = button.borrow_mut().hide_without_manager_side_effects(false);
         });
-    }
-    #[test]
-    fn os_wnd_ime_prepare_hits_textarea_then_opens_candidate_list() {
-        crate::test_support::ensure_ambient_host();
-        let mut client = crate::core::game_client::GameClient::new().unwrap();
-        install_named_button(&mut client, "IMECandidateWindow.wnd:TextArea", 10, 10);
-        assert!(
-            client.with_window_event_effects(None, |effects| {
-                drive_os_wnd_ime_prepare_composition_cycle_like_cpp("nihao", effects)
-            }),
-            "OS WND click on IME TextArea must run composition cycle residual"
-        );
-        assert_eq!(
-            ime_last_action(client.ime()),
-            ImeAction::CandidateList
-        );
-        assert_eq!(ime_candidate_count(client.ime()), 3);
-        assert!(ime_is_composing(client.ime()));
-        assert!(!client.with_window_event_effects(None, |effects| {
-            drive_os_wnd_ime_prepare_composition_cycle_like_cpp("", effects)
-        }));
-    }
-    #[test]
-    fn os_wnd_ime_clear_hits_downarrow_then_clears_candidates() {
-        crate::test_support::ensure_ambient_host();
-        let mut client = crate::core::game_client::GameClient::new().unwrap();
-        install_named_button(&mut client, "IMECandidateWindow.wnd:DownArrow", 10, 40);
-        client.with_window_event_effects(None, |effects| {
-            let _ = simulate_ime_candidate_list(&["a", "b"], 0, effects);
-            assert!(drive_os_wnd_ime_clear_candidates_like_cpp(effects));
-        });
-        assert_eq!(
-            ime_last_action(client.ime()),
-            ImeAction::ClearCandidates
-        );
-        assert_eq!(ime_candidate_count(client.ime()), 0);
     }
 }

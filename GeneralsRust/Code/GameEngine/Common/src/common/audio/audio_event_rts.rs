@@ -882,15 +882,6 @@ impl AudioEventRts {
         self.owner_type
     }
 
-    /// Check if the audio event should loop
-    pub fn should_loop(&self) -> bool {
-        if let Some(event_info) = &self.event_info {
-            (event_info.control & AC_LOOP) != 0
-        } else {
-            false
-        }
-    }
-
     /// Get the effective volume (including shifts)
     pub fn get_effective_volume(&self) -> Real {
         let base_volume = if self.volume < 0.0 {
@@ -938,14 +929,6 @@ impl AudioEventRts {
         self.player_index = -1;
         self.portion_to_play_next = PortionToPlay::Attack;
         self.request_stop = false;
-    }
-
-    pub fn get_pitch_shift(&self) -> Real {
-        self.pitch_shift
-    }
-
-    pub fn set_pitch_shift(&mut self, pitch_shift: Real) {
-        self.pitch_shift = pitch_shift;
     }
 
     pub fn get_volume_shift(&self) -> Real {
@@ -1087,23 +1070,6 @@ impl AudioEventRts {
     }
 
     // Note: Methods are already implemented above
-
-    pub fn set_object_id_override(&mut self, obj_id: ObjectId) {
-        if !matches!(self.owner_type, OwnerType::Object | OwnerType::Invalid) {
-            return;
-        }
-        self.receiving_object_identity = None;
-        self.object_id = obj_id;
-        self.owner_type = OwnerType::Object;
-    }
-
-    pub fn get_object_id_override(&self) -> ObjectId {
-        if self.owner_type == OwnerType::Object {
-            self.object_id
-        } else {
-            INVALID_ID
-        }
-    }
 
     pub fn set_drawable_id_override(&mut self, draw_id: DrawableId) {
         if !matches!(self.owner_type, OwnerType::Drawable | OwnerType::Invalid) {

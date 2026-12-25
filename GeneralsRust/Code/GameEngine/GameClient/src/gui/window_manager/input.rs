@@ -701,15 +701,6 @@ impl WindowManager {
         None
     }
 
-    /// Process key event
-    pub fn process_key_event(
-        &mut self,
-        key: u8,
-        state: u8,
-        effects: &mut crate::gui::game_window::WindowEventEffects<'_>,
-    ) -> WindowInputReturnCode {
-        self.process_key_event_with_message_sink(key, state, effects)
-    }
     pub(crate) fn process_key_event_with_message_sink(
         &mut self,
         key: u8,
@@ -744,24 +735,6 @@ impl WindowManager {
                 manager.send_input_selected(window, message, data1, data2, routed, &mut *context)
             },
         )
-    }
-    /// Same focus/ancestor selection, with one short receiver invoked at every
-    /// original delivery point. The receiver finishes synchronous continuation
-    /// before this kernel selects or delivers the next ancestor callback.
-    pub(crate) fn process_key_event_with_receiving_sender(
-        &mut self,
-        key: u8,
-        state: u8,
-        receive: &mut dyn FnMut(
-            &mut Self,
-            &Rc<RefCell<GameWindow>>,
-            WindowMessage,
-            WindowMsgData,
-            WindowMsgData,
-            bool,
-        ) -> WindowMsgHandled,
-    ) -> WindowInputReturnCode {
-        self.process_key_event_phase(key, state, receive)
     }
     fn process_key_event_phase(
         &mut self,

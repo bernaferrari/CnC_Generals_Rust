@@ -230,48 +230,15 @@ impl ObjectStatusMaskType {
         self.contains(Self::from_status(status))
     }
 
-    /// Test set and clear flags
-    pub fn test_set_and_clear(
-        &self,
-        must_be_set: ObjectStatusMaskType,
-        must_be_clear: ObjectStatusMaskType,
-    ) -> bool {
-        self.contains(must_be_set) && !self.intersects(must_be_clear)
-    }
-
     /// Clear all bits
     pub fn clear_all(&mut self) {
         *self = ObjectStatusMaskType::empty();
-    }
-
-    /// Set all bits
-    pub fn set_all(&mut self) {
-        *self = ObjectStatusMaskType::all();
     }
 
 }
 
 /// Object status mask with all bits clear.
 pub const OBJECT_STATUS_MASK_NONE: ObjectStatusMaskType = ObjectStatusMaskType::empty();
-
-/// Helper macros for creating object status masks
-/// Create a mask with one status
-pub fn make_object_status_mask(status: ObjectStatusTypes) -> ObjectStatusMaskType {
-    ObjectStatusMaskType::from_status(status)
-}
-
-/// Create a mask with two statuses
-pub fn make_object_status_mask2(
-    status1: ObjectStatusTypes,
-    status2: ObjectStatusTypes,
-) -> ObjectStatusMaskType {
-    ObjectStatusMaskType::from_status(status1) | ObjectStatusMaskType::from_status(status2)
-}
-
-/// Test if a specific status is set in the mask
-pub fn test_object_status_mask(mask: &ObjectStatusMaskType, status: ObjectStatusTypes) -> bool {
-    mask.test_status(status)
-}
 
 #[cfg(test)]
 mod tests {
@@ -316,30 +283,6 @@ mod tests {
         let mask =
             ObjectStatusMaskType::parse_tokens(["NONE"].iter().copied()).expect("parse succeeds");
         assert!(mask.is_empty());
-    }
-
-    #[test]
-    fn test_object_status_mask_creation() {
-        let mask = make_object_status_mask(ObjectStatusTypes::Destroyed);
-        assert!(mask.contains(ObjectStatusMaskType::DESTROYED));
-
-        let mask2 =
-            make_object_status_mask2(ObjectStatusTypes::Destroyed, ObjectStatusTypes::Aflame);
-        assert!(mask2.contains(ObjectStatusMaskType::DESTROYED));
-        assert!(mask2.contains(ObjectStatusMaskType::AFLAME));
-    }
-
-    #[test]
-    fn test_object_status_mask_operations() {
-        let mut mask = ObjectStatusMaskType::empty();
-        assert!(!object_status_mask_any_set(&mask));
-
-        mask |= ObjectStatusMaskType::DESTROYED;
-        assert!(object_status_mask_any_set(&mask));
-        assert!(test_object_status_mask(&mask, ObjectStatusTypes::Destroyed));
-
-        clear_object_status_mask(&mut mask);
-        assert!(!object_status_mask_any_set(&mask));
     }
 
     #[test]
@@ -462,15 +405,5 @@ mod tests {
             "cannot mix direct object status listings with +/- modifiers"
         );
     }
-}
-
-/// Check if any status bits are set
-pub fn object_status_mask_any_set(mask: &ObjectStatusMaskType) -> bool {
-    !mask.is_empty()
-}
-
-/// Clear all status bits
-pub fn clear_object_status_mask(mask: &mut ObjectStatusMaskType) {
-    mask.clear_all();
 }
 

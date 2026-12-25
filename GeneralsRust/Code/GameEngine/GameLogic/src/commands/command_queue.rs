@@ -554,19 +554,6 @@ impl CommandQueueManager {
         }
     }
 
-    /// Get all player statistics
-    pub fn get_all_stats(&self) -> HashMap<Int, PlayerCommandQueueStats> {
-        let mut stats = HashMap::new();
-
-        stats.insert(-1, self.system_queue.get_stats());
-
-        for (player_id, queue) in &self.player_queues {
-            stats.insert(*player_id, queue.get_stats());
-        }
-
-        stats
-    }
-
     /// Clear all queued commands for every player and the system queue.
     pub fn clear_all(&mut self) {
         self.system_queue.clear_all();

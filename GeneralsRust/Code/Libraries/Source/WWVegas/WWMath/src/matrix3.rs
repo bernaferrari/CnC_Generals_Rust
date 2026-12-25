@@ -41,69 +41,6 @@ impl Matrix3 {
         ],
     };
 
-    /// 90 degree X-axis rotation matrix
-    pub const ROTATE_X90: Matrix3 = Matrix3 {
-        row: [
-            Vector3 {
-                x: 1.0,
-                y: 0.0,
-                z: 0.0,
-            },
-            Vector3 {
-                x: 0.0,
-                y: 0.0,
-                z: -1.0,
-            },
-            Vector3 {
-                x: 0.0,
-                y: 1.0,
-                z: 0.0,
-            },
-        ],
-    };
-
-    /// 90 degree Y-axis rotation matrix
-    pub const ROTATE_Y90: Matrix3 = Matrix3 {
-        row: [
-            Vector3 {
-                x: 0.0,
-                y: 0.0,
-                z: 1.0,
-            },
-            Vector3 {
-                x: 0.0,
-                y: 1.0,
-                z: 0.0,
-            },
-            Vector3 {
-                x: -1.0,
-                y: 0.0,
-                z: 0.0,
-            },
-        ],
-    };
-
-    /// 90 degree Z-axis rotation matrix
-    pub const ROTATE_Z90: Matrix3 = Matrix3 {
-        row: [
-            Vector3 {
-                x: 0.0,
-                y: -1.0,
-                z: 0.0,
-            },
-            Vector3 {
-                x: 1.0,
-                y: 0.0,
-                z: 0.0,
-            },
-            Vector3 {
-                x: 0.0,
-                y: 0.0,
-                z: 1.0,
-            },
-        ],
-    };
-
     /// Create a new Matrix3
     pub fn new() -> Self {
         Self::IDENTITY
@@ -410,50 +347,6 @@ impl Matrix3 {
         true
     }
 
-    /// Re-orthogonalize the matrix
-    pub fn re_orthogonalize(&mut self) {
-        let mut x = Vector3::new(self.row[0].x, self.row[0].y, self.row[0].z);
-        let mut y = Vector3::new(self.row[1].x, self.row[1].y, self.row[1].z);
-        let mut z = x.cross(y);
-        y = z.cross(x);
-
-        let len_x = x.length();
-        if len_x < EPSILON {
-            *self = Self::IDENTITY;
-            return;
-        } else {
-            x /= len_x;
-        }
-
-        let len_y = y.length();
-        if len_y < EPSILON {
-            *self = Self::IDENTITY;
-            return;
-        } else {
-            y /= len_y;
-        }
-
-        let len_z = z.length();
-        if len_z < EPSILON {
-            *self = Self::IDENTITY;
-            return;
-        } else {
-            z /= len_z;
-        }
-
-        self.row[0].x = x.x;
-        self.row[0].y = x.y;
-        self.row[0].z = x.z;
-
-        self.row[1].x = y.x;
-        self.row[1].y = y.y;
-        self.row[1].z = y.z;
-
-        self.row[2].x = z.x;
-        self.row[2].y = z.y;
-        self.row[2].z = z.z;
-    }
-
     /// Multiply two matrices into a result matrix
     pub fn multiply(a: Self, b: Self, result: &mut Self) {
         let tmp = a * b;
@@ -492,11 +385,6 @@ impl Matrix3 {
             self.row[1].x * v.x + self.row[1].y * v.y + self.row[1].z * v.z,
             self.row[2].x * v.x + self.row[2].y * v.y + self.row[2].z * v.z,
         )
-    }
-
-    /// Rotate a vector by the transpose of this matrix
-    pub fn transpose_rotate_vector(&self, v: Vector3) -> Vector3 {
-        self.transpose().rotate_vector(v)
     }
 
     /// Add two matrices into a result matrix

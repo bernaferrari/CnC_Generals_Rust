@@ -419,13 +419,6 @@ impl PhysicalProfile {
         self.material.props()
     }
 
-    /// Effective traction between this body and a ground material.
-    pub fn traction_on(&self, ground: Material, wetness: f32) -> f32 {
-        let g = ground.props().friction;
-        let wet = ground.wet_grip_factor(wetness);
-        (g * self.props().friction).sqrt() * wet
-    }
-
     /// Combined restitution of a contact (geometric mean, symmetric).
     pub fn restitution_with(&self, other: &PhysicalProfile) -> f32 {
         (self.props().restitution * other.props().restitution).sqrt()
@@ -584,36 +577,6 @@ mod tests {
         assert_eq!(scenery_mobility(Material::Stone, SizeClass::Large), Some(Mobility::Fixed));
         assert_eq!(scenery_mobility(Material::Foliage, SizeClass::Small), None);
         assert!(scenery_mass(Material::Stone, SizeClass::Large) > scenery_mass(Material::Stone, SizeClass::Small));
-    }
-
-    #[test]
-    fn contact_rules_are_symmetric_and_bounded() {
-        let body = |material, mobility, mass| PhysicalProfile {
-            material,
-            size: SizeClass::Medium,
-            mobility,
-            support: Support::Terrain,
-            mass,
-            radius: 3.,
-            height: 2.,
-            heat: 0.,
-            velocity: [0.; 3],
-            moisture: 0.,
-            integrity: 1.,
-        };
-        let a = body(Material::Metal, Mobility::Chassis, 3.);
-        let b = body(Material::Metal, Mobility::Chassis, 1.);
-        assert!((a.yield_share(&b) + b.yield_share(&a) - 1.).abs() < 1e-6);
-        assert_eq!(a.restitution_with(&b), b.restitution_with(&a));
-        let wall = body(Material::Concrete, Mobility::Fixed, 1.);
-        assert_eq!(wall.yield_share(&a), 0.);
-        assert_eq!(a.yield_share(&wall), 1.);
-        for ground in Material::ALL {
-            let t = a.traction_on(ground, 0.);
-            assert!((0. ..=1.).contains(&t));
-            assert!(a.traction_on(ground, 1.) <= t);
-        }
-        assert!(a.traction_on(Material::Concrete, 0.) > a.traction_on(Material::Sand, 0.));
     }
 
     fn body(material: Material, mobility: Mobility, mass: f32) -> PhysicalProfile {

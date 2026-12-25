@@ -19,7 +19,6 @@ pub(super) const CPP_MSG_CREATE_TEAM0: u32 = 1006;
 const CPP_MSG_SELECT_TEAM0: u32 = 1016;
 const CPP_MSG_ADD_TEAM0: u32 = 1026;
 const CPP_MSG_DO_ATTACKSQUAD: u32 = 1036;
-pub(super) const CPP_MSG_LOGIC_CRC: u32 = 1095;
 /// Versioned Rust replay-only extension, outside both retail and dense IDs.
 const REPLAY_PRODUCTION_V1: u32 = u32::from_le_bytes(*b"PRD1");
 

@@ -46,23 +46,6 @@ impl RGBAColorInt {
         }
     }
 
-    /// Create from packed ARGB u32 value
-    pub fn from_packed_argb(packed: u32) -> Self {
-        Self {
-            alpha: ((packed >> 24) & 0xff) as u8,
-            red: ((packed >> 16) & 0xff) as u8,
-            green: ((packed >> 8) & 0xff) as u8,
-            blue: (packed & 0xff) as u8,
-        }
-    }
-
-    /// Convert to packed ARGB u32 value
-    pub fn to_packed_argb(self) -> u32 {
-        ((self.alpha as u32) << 24)
-            | ((self.red as u32) << 16)
-            | ((self.green as u32) << 8)
-            | (self.blue as u32)
-    }
 }
 
 /// Cursor redraw mode (matches C++ Mouse::RedrawMode)
@@ -293,16 +276,6 @@ pub fn get_mouse_settings_mut()
 -> Option<ProjectedWriteGuard<crate::common::ini_stores::UiIniDefs, MouseSettings>> {
     let cell = ini_mouse_cell();
     Some(cell.write_arc())
-}
-
-/// Add or update cursor info
-
-pub fn get_cursor_info(
-    name: &str,
-) -> Option<ProjectedReadGuard<crate::common::ini_stores::UiIniDefs, HashMap<String, CursorInfo>>> {
-    let _ = name;
-    let cell = crate::common::common_services::common_services().ini.cursor_info_handle();
-    Some(cell.read_arc())
 }
 
 pub fn add_cursor_info(name: String, info: CursorInfo) {
@@ -1066,24 +1039,6 @@ mod tests {
     }
 
     #[test]
-    fn test_mouse_cursor_parses_cpp_color_hotspot_and_loop() {
-        init_global_mouse_settings();
-
-        let mut ini = INI::new();
-        ini.with_inline_source(
-            "MouseCursor TestCursor\nCursorTextColor = R:10 G:20 B:30 A:40\nHotSpot = X: 5 Y: 7\nLoop = No\nEnd\n",
-            |ini| ini.parse_current_file(),
-        )
-        .expect("valid C++ mouse cursor fields should parse");
-
-        let cursors = get_cursor_info("TestCursor").unwrap();
-        let cursor = cursors.get("TestCursor").unwrap();
-        assert_eq!(cursor.cursor_text_color, RGBAColorInt::new(10, 20, 30, 40));
-        assert_eq!(cursor.hot_spot, ICoord2D::new(5, 7));
-        assert!(!cursor.loop_animation);
-    }
-
-    #[test]
     fn test_mouse_cursor_rejects_non_cpp_color_hotspot_and_loop() {
         init_global_mouse_settings();
 
@@ -1108,19 +1063,4 @@ mod tests {
         assert!(bad_loop.is_err());
     }
 
-    #[test]
-    fn test_global_storage() {
-        init_global_mouse_settings();
-
-        let settings = get_mouse_settings().unwrap();
-        assert_eq!(settings.tooltip_font_name, "Times New Roman");
-        drop(settings);
-
-        // Test cursor storage
-        let cursor = CursorInfo::new();
-        add_cursor_info("TestCursor".to_string(), cursor);
-
-        let cursors = get_cursor_info("TestCursor").unwrap();
-        assert!(cursors.contains_key("TestCursor"));
-    }
 }

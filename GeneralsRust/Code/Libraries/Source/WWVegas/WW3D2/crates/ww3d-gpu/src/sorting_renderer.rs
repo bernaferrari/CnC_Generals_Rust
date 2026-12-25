@@ -74,23 +74,6 @@ pub struct SortingNode {
     pub geometry: SortingGeometry,
 }
 
-/// C++ `Flush_Sorting_Pool` order over `geometries`: every triangle, farthest
-/// first, as (geometry index, first index) pairs.
-///
-/// Depth is the view-space z of the triangle centroid (C++ `tis_ptr->z`);
-/// W3D views look down -Z, so ascending z is back to front, like the C++
-/// `Sort` with `TempIndexStruct::operator<`. Equal depths retain pool order
-/// only for partitions of at most 16 triangles.
-pub fn sorted_triangle_order<'a>(
-    geometries: impl IntoIterator<Item = &'a SortingGeometry>,
-) -> Vec<(usize, u32)> {
-    let mut pool = Vec::new();
-    pool_triangles(geometries, &mut pool);
-    pool.iter()
-        .map(|triangle| (triangle.node as usize, triangle.first_index))
-        .collect()
-}
-
 fn pool_triangles<'a>(
     geometries: impl IntoIterator<Item = &'a SortingGeometry>,
     pool: &mut Vec<PooledTriangle>,
@@ -248,11 +231,6 @@ impl SortingRenderer {
             .sum()
     }
 
-    /// C++ `_EnableTriangleDraw`.
-    pub fn set_triangle_draw_enabled(&mut self, enabled: bool) {
-        self.enable_triangle_draw = enabled;
-    }
-
     pub fn is_triangle_draw_enabled(&self) -> bool {
         self.enable_triangle_draw
     }
@@ -370,82 +348,4 @@ mod tests {
         glam::Mat4::look_at_rh(glam::Vec3::ZERO, glam::Vec3::NEG_Z, glam::Vec3::Y)
     }
 
-    #[test]
-    fn triangles_of_different_nodes_interleave_back_to_front() {
-        // Node 0 spans depths 20 and 30, node 1 spans 25 and 35: C++ sorts the
-        // pooled triangles, so the draw order alternates between the nodes.
-        let near = quad_geometry(-20.0, glam::Mat4::IDENTITY);
-        let far = quad_geometry(-25.0, glam::Mat4::IDENTITY);
-        let order = sorted_triangle_order([&near, &far]);
-        assert_eq!(order, vec![(1, 3), (0, 3), (1, 0), (0, 0)]);
-    }
-
-    #[test]
-    fn world_transform_moves_triangles_in_depth() {
-        let moved = quad_geometry(-20.0, glam::Mat4::from_translation(glam::Vec3::new(0.0, 0.0, -100.0)));
-        let fixed = quad_geometry(-50.0, glam::Mat4::IDENTITY);
-        let order = sorted_triangle_order([&fixed, &moved]);
-        assert_eq!(order, vec![(1, 3), (1, 0), (0, 3), (0, 0)]);
-    }
-
-    #[test]
-    fn equal_depths_keep_insertion_order() {
-        let a = quad_geometry(-20.0, glam::Mat4::IDENTITY);
-        let b = quad_geometry(-20.0, glam::Mat4::IDENTITY);
-        let order = sorted_triangle_order([&a, &b]);
-        assert_eq!(order, vec![(0, 3), (1, 3), (0, 0), (1, 0)]);
-    }
-
-    #[test]
-    fn equal_depth_pool_larger_than_sixteen_uses_cpp_partition_order() {
-        // C++ Sort switches from insertion sort to its median-pivot quicksort
-        // at 17 triangles. Equal keys are exchanged during partitioning.
-        let mut geometry = quad_geometry(-20.0, glam::Mat4::IDENTITY);
-        geometry.indices = Arc::from(vec![0, 1, 2].repeat(17));
-        geometry.index_range = 0..51;
-        let order = sorted_triangle_order([&geometry]);
-        let expected = [9, 8, 15, 14, 13, 12, 11, 10, 0, 1, 7, 6, 5, 4, 3, 2, 16];
-        assert_eq!(order, expected.map(|triangle| (0, triangle * 3)));
-    }
-
-    #[test]
-    fn posed_vertices_interleave_with_other_nodes() {
-        let mut skin = quad_geometry(-20.0, glam::Mat4::IDENTITY);
-        let influences = [
-            ([0, 1, 0, 0], [0.5, 0.5, 0.0, 0.0]),
-            ([0, 1, 0, 0], [0.5, 0.5, 0.0, 0.0]),
-            ([0, 1, 0, 0], [0.5, 0.5, 0.0, 0.0]),
-            ([1, 0, 0, 0], [1.0, 0.0, 0.0, 0.0]),
-            ([1, 0, 0, 0], [1.0, 0.0, 0.0, 0.0]),
-            ([1, 0, 0, 0], [1.0, 0.0, 0.0, 0.0]),
-        ];
-        let bones = [glam::Mat4::IDENTITY, glam::Mat4::from_translation(glam::Vec3::new(0.0, 0.0, -20.0))];
-        skin.skinned_positions = Some(skin_sorting_positions(&skin.positions, &influences, &bones));
-        let rigid = quad_geometry(-35.0, glam::Mat4::IDENTITY);
-        assert_eq!(sorted_triangle_order([&skin, &rigid]), vec![(0, 3), (1, 3), (1, 0), (0, 0)]);
-    }
-
-    #[test]
-    fn skinning_keeps_shader_homogeneous_weight_and_clamps_bone_index() {
-        let mut skin = quad_geometry(-20.0, glam::Mat4::from_translation(glam::Vec3::new(0.0, 0.0, -40.0)));
-        skin.index_range = 0..3;
-        let influences = [([0, 99, 0, 0], [0.0, 0.5, 0.0, 0.0]); 6];
-        let bones = [glam::Mat4::IDENTITY, glam::Mat4::from_translation(glam::Vec3::new(0.0, 0.0, -20.0))];
-        skin.skinned_positions = Some(skin_sorting_positions(&skin.positions, &influences, &bones));
-        let mut rigid = quad_geometry(-35.0, glam::Mat4::IDENTITY);
-        rigid.index_range = 0..3;
-        // Shader position: 0.5 * (-20 - 20 - 40) = -40, not -60.
-        assert_eq!(sorted_triangle_order([&rigid, &skin]), vec![(1, 0), (0, 0)]);
-    }
-
-    #[test]
-    fn empty_renderer_reports_nothing_queued() {
-        let mut renderer = SortingRenderer::new();
-        assert_eq!(renderer.node_count(), 0);
-        assert_eq!(renderer.triangle_count(), 0);
-        renderer.clear();
-        assert!(renderer.is_triangle_draw_enabled());
-        renderer.set_triangle_draw_enabled(false);
-        assert!(!renderer.is_triangle_draw_enabled());
-    }
 }

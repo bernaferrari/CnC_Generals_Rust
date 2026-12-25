@@ -132,27 +132,6 @@ impl BoneAnimation {
         }
     }
 
-    /// Evaluate translation at given frame
-    pub fn evaluate_translation(&self, frame: f32) -> Vec3 {
-        let x = self
-            .x_channel
-            .as_ref()
-            .and_then(|c| c.evaluate_scalar(frame))
-            .unwrap_or(0.0);
-        let y = self
-            .y_channel
-            .as_ref()
-            .and_then(|c| c.evaluate_scalar(frame))
-            .unwrap_or(0.0);
-        let z = self
-            .z_channel
-            .as_ref()
-            .and_then(|c| c.evaluate_scalar(frame))
-            .unwrap_or(0.0);
-
-        Vec3::new(x, y, z)
-    }
-
     /// Evaluate rotation at given frame
     pub fn evaluate_rotation(&self, frame: f32) -> Quat {
         self.rotation_channel
@@ -716,30 +695,6 @@ mod tests {
         assert_eq!(header.num_frames, 60);
         assert_eq!(header.frame_rate, 30);
         assert_eq!(header.flavor, AnimFlavor::TimeCoded);
-    }
-
-    #[test]
-    fn test_animation_evaluation() {
-        let mut bone_anim = BoneAnimation::new();
-
-        // Create simple X translation channel
-        let tc = TimeCodedChannel {
-            pivot_index: 0,
-            channel_type: AnimChannelType::X,
-            vector_len: 1,
-            time_codes: vec![0, 30, 60], // frames 0, 1, 2 at 30fps
-            data: ChannelData::Scalars(vec![0.0, 1.0, 2.0]),
-        };
-
-        bone_anim.x_channel = Some(AnimationChannel::TimeCoded(tc));
-
-        // Evaluate at frame 0.5 (should interpolate between 0 and 1)
-        let translation = bone_anim.evaluate_translation(0.5);
-        assert!((translation.x - 0.5).abs() < 0.1);
-
-        // Evaluate at frame 1.5 (should interpolate between 1 and 2)
-        let translation = bone_anim.evaluate_translation(1.5);
-        assert!((translation.x - 1.5).abs() < 0.1);
     }
 
     #[test]

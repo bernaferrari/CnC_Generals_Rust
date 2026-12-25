@@ -498,20 +498,6 @@ mod ground_memory_gpu_tests {
         assert_eq!(toward_sun(Vec3::ZERO), [0., 1., 0., 0.]);
     }
 
-    #[test]
-    fn relief_shader_shares_the_simulation_ranges() {
-        let relief = include_str!("../../shaders/ground_relief.wgsl");
-        for (name, value) in [
-            ("RELIEF_CELL", generals_sim::environment::relief::RELIEF_CELL),
-            ("RELIEF_STEP", generals_sim::environment::relief::RELIEF_STEP),
-            ("CRATER_RANGE", generals_sim::environment::relief::CRATER_RANGE),
-            ("RUT_RANGE", generals_sim::environment::relief::RUT_RANGE),
-            ("RELIEF_MAX_SINK", generals_sim::environment::relief::RELIEF_MAX_SINK),
-        ] {
-            assert!(relief.contains(&format!("const {name}: f32 = {value:?};")), "{name} = {value}");
-        }
-    }
-
     /// Draw one white terrain triangle through the shipped pipeline and read
     /// back its centre pixel. `mode` is the packed surface-detail word.
     fn centre_pixel(visual: &TerrainVisualImpl, device: &wgpu::Device, queue: &wgpu::Queue, mode: f32) -> [u8; 4] {

@@ -4,8 +4,7 @@
 use glam::{Vec2, Vec3, Vec3Swizzles};
 use rustc_hash::FxHashMap;
 
-use super::shapes::{EPS, body_intersects_sphere, clip_slab_1d, swept_aabb_hits_aabb_xz};
-use super::sweeps::body_intersects_ray_xz;
+use super::shapes::{EPS, clip_slab_1d, swept_aabb_hits_aabb_xz};
 use super::{QueryFilter, SpatialBody};
 
 /// Default maximum number of grid cells a single body may occupy before it is
@@ -49,15 +48,6 @@ struct Entry {
     aabb_max: Vec3,
     span: CellSpan,
     alive: bool,
-}
-
-#[derive(Clone, Copy, Debug)]
-struct Ray2d {
-    ox: f64,
-    oz: f64,
-    dx: f64,
-    dz: f64,
-    max_t: f64,
 }
 
 /// Dense uniform XZ grid with incremental cell-span updates, an oversized
@@ -117,13 +107,6 @@ impl UnifiedSpatialIndex {
         }
     }
 
-    /// Sets the maximum cell footprint before routing bodies to the oversized
-    /// bucket (clamped to at least `1`).
-    pub fn with_max_span_cells(mut self, max_span_cells: usize) -> Self {
-        self.max_span_cells = max_span_cells.max(1);
-        self
-    }
-
     /// Returns the number of live bodies indexed.
     #[inline]
     pub fn len(&self) -> usize {
@@ -134,12 +117,6 @@ impl UnifiedSpatialIndex {
     #[inline]
     pub fn is_empty(&self) -> bool {
         self.active_count == 0
-    }
-
-    /// Returns the number of live bodies currently stored in the oversized bucket.
-    #[inline]
-    pub fn oversized_len(&self) -> usize {
-        self.oversized.len()
     }
 
     /// Returns the configured cell width in world units.
@@ -206,26 +183,6 @@ impl UnifiedSpatialIndex {
         self.active_count += 1;
     }
 
-    /// Updates only `center` and `velocity` for an existing body, leaving its
-    /// shape, layer, mask, and solidity intact. Returns `false` if `id` is not
-    /// currently indexed.
-    pub fn update_pose(&mut self, id: u32, center: Vec3, velocity: Vec3) -> bool {
-        let Some(&slot) = self.id_to_slot.get(&id) else {
-            return false;
-        };
-        let Some(entry) = self.entries.get(slot as usize) else {
-            return false;
-        };
-        if !entry.alive {
-            return false;
-        }
-        let mut updated = entry.body;
-        updated.center = center;
-        updated.velocity = velocity;
-        self.update_existing_slot(slot, updated);
-        true
-    }
-
     /// Removes `id` from the index, returning the removed body if present.
     pub fn remove(&mut self, id: u32) -> Option<SpatialBody> {
         let slot = self.id_to_slot.remove(&id)?;
@@ -273,116 +230,6 @@ impl UnifiedSpatialIndex {
         self.id_to_slot.clear();
         self.query_stamp = 0;
         self.active_count = 0;
-    }
-
-    /// Rebuilds the index completely from `bodies` (intended for save/load
-    /// restoration), reusing existing allocations.
-    pub fn rebuild_from_bodies(&mut self, bodies: impl IntoIterator<Item = SpatialBody>) {
-        self.clear();
-        for body in bodies {
-            self.upsert(body);
-        }
-    }
-
-    /// Queries all bodies whose XZ AABB overlaps `[min, max]`, writing unique
-    /// matching IDs into `out` (cleared first, capacity preserved).
-    pub fn query_aabb_xz(&mut self, min: Vec2, max: Vec2, filter: QueryFilter, out: &mut Vec<u32>) {
-        out.clear();
-        if !min.is_finite() || !max.is_finite() || min.x > max.x || min.y > max.y {
-            return;
-        }
-        let (min_x, min_z, max_x, max_z) = (min.x, min.y, max.x, max.y);
-        self.collect_matching((min_x, min_z, max_x, max_z), filter, out, |entry| {
-            entry.aabb_max.x >= min_x
-                && entry.aabb_min.x <= max_x
-                && entry.aabb_max.z >= min_z
-                && entry.aabb_min.z <= max_z
-        });
-    }
-
-    /// Queries all bodies whose exact 3D shape intersects the sphere
-    /// `(center, radius)`, writing unique matching IDs into `out`.
-    pub fn query_sphere(
-        &mut self,
-        center: Vec3,
-        radius: f32,
-        filter: QueryFilter,
-        out: &mut Vec<u32>,
-    ) {
-        out.clear();
-        if !center.is_finite() || !radius.is_finite() || radius < 0.0 {
-            return;
-        }
-        let bounds = (
-            center.x - radius,
-            center.z - radius,
-            center.x + radius,
-            center.z + radius,
-        );
-        self.collect_matching(bounds, filter, out, |entry| {
-            body_intersects_sphere(&entry.body, center, radius)
-        });
-    }
-
-    /// Queries all bodies whose exact XZ shape intersects the ray segment
-    /// `origin + dir * t` for `t in [0.0, max_dist]`.
-    ///
-    /// Traverses the dense grid with an Amanatides & Woo DDA (checking both
-    /// side-adjacent cells on exact corner crossings so corner-touching bodies
-    /// cannot be missed) plus the oversized bucket.
-    pub fn query_ray_xz(
-        &mut self,
-        origin: Vec2,
-        dir: Vec2,
-        max_dist: f32,
-        filter: QueryFilter,
-        out: &mut Vec<u32>,
-    ) {
-        out.clear();
-        if !origin.is_finite() || !dir.is_finite() || !max_dist.is_finite() || max_dist < 0.0 {
-            return;
-        }
-        let stamp = self.next_stamp();
-        let ray = Ray2d {
-            ox: origin.x as f64,
-            oz: origin.y as f64,
-            dx: dir.x as f64,
-            dz: dir.y as f64,
-            max_t: max_dist as f64,
-        };
-
-        if (ray.dx * ray.dx + ray.dz * ray.dz) <= EPS * EPS || ray.max_t == 0.0 {
-            if let Some((cx, cz)) = self.cell_of_point(origin.x, origin.y)
-                && let Some(cell) = self.cells.get(cz * self.width + cx)
-            {
-                let mut ctx = VisitCtx {
-                    stamps: &mut self.visit_stamps,
-                    entries: &self.entries,
-                    stamp,
-                    filter,
-                    out,
-                };
-                ctx.visit(cell, &mut |entry| {
-                    body_intersects_ray_xz(&entry.body, ray.ox, ray.oz, 0.0, 0.0, 0.0)
-                });
-            }
-        } else if let Some((t_enter, t_exit)) = self.clip_ray_to_grid(ray) {
-            self.traverse_ray_dda(ray, t_enter, t_exit, stamp, filter, out);
-        }
-
-        let mut ctx = VisitCtx {
-            stamps: &mut self.visit_stamps,
-            entries: &self.entries,
-            stamp,
-            filter,
-            out,
-        };
-        ctx.visit(&self.oversized, &mut |entry| {
-            body_intersects_ray_xz(&entry.body, ray.ox, ray.oz, ray.dx, ray.dz, ray.max_t)
-        });
-        if filter.sorted {
-            out.sort_unstable();
-        }
     }
 
     /// Queries all bodies whose XZ AABB intersects the rectangle `[min, max]`
@@ -536,21 +383,6 @@ impl UnifiedSpatialIndex {
         (min_cx <= max_cx && min_cz <= max_cz).then_some((min_cx, min_cz, max_cx, max_cz))
     }
 
-    fn cell_of_point(&self, x: f32, z: f32) -> Option<(usize, usize)> {
-        let fx = self.cell_coord(x, self.origin_x);
-        let fz = self.cell_coord(z, self.origin_z);
-        if !fx.is_finite()
-            || !fz.is_finite()
-            || fx < 0.0
-            || fz < 0.0
-            || fx >= self.width as f32
-            || fz >= self.depth as f32
-        {
-            return None;
-        }
-        Some((fx as usize, fz as usize))
-    }
-
     fn add_slot_to_span(&mut self, slot: u32, span: CellSpan) {
         match span {
             CellSpan::Oversized => self.oversized.push(slot),
@@ -594,94 +426,6 @@ impl UnifiedSpatialIndex {
         }
     }
 
-    fn clip_ray_to_grid(&self, ray: Ray2d) -> Option<(f64, f64)> {
-        let min_x = self.origin_x as f64;
-        let min_z = self.origin_z as f64;
-        let max_x = min_x + self.width as f64 * self.cell_size as f64;
-        let max_z = min_z + self.depth as f64 * self.cell_size as f64;
-        let mut t_enter = 0.0_f64;
-        let mut t_exit = ray.max_t;
-        clip_slab_1d(ray.ox, ray.dx, min_x, max_x, &mut t_enter, &mut t_exit)?;
-        clip_slab_1d(ray.oz, ray.dz, min_z, max_z, &mut t_enter, &mut t_exit)?;
-        Some((t_enter, t_exit))
-    }
-
-    fn traverse_ray_dda(
-        &mut self,
-        ray: Ray2d,
-        t_enter: f64,
-        t_exit: f64,
-        stamp: u32,
-        filter: QueryFilter,
-        out: &mut Vec<u32>,
-    ) {
-        let cs = self.cell_size as f64;
-        let grid_ox = self.origin_x as f64;
-        let grid_oz = self.origin_z as f64;
-        let max_cx = self.width as isize - 1;
-        let max_cz = self.depth as isize - 1;
-        let mut cx =
-            (((ray.ox + ray.dx * t_enter - grid_ox) / cs).floor() as isize).clamp(0, max_cx);
-        let mut cz =
-            (((ray.oz + ray.dz * t_enter - grid_oz) / cs).floor() as isize).clamp(0, max_cz);
-
-        let (step_x, mut t_max_x, t_delta_x) =
-            dda_axis_step(ray.ox, ray.dx, grid_ox, cx, cs, t_enter);
-        let (step_z, mut t_max_z, t_delta_z) =
-            dda_axis_step(ray.oz, ray.dz, grid_oz, cz, cs, t_enter);
-        let max_steps = self.width.saturating_add(self.depth).saturating_add(4);
-        let mut hits_ray = |entry: &Entry| {
-            body_intersects_ray_xz(&entry.body, ray.ox, ray.oz, ray.dx, ray.dz, ray.max_t)
-        };
-        let mut ctx = VisitCtx {
-            stamps: &mut self.visit_stamps,
-            entries: &self.entries,
-            stamp,
-            filter,
-            out,
-        };
-
-        for _ in 0..max_steps {
-            if let Some(cell) = self.cells.get(cz as usize * self.width + cx as usize) {
-                ctx.visit(cell, &mut hits_ray);
-            }
-
-            let t_next = t_max_x.min(t_max_z);
-            if t_next > t_exit + 1e-9 || !t_next.is_finite() {
-                break;
-            }
-
-            if (t_max_x - t_max_z).abs() <= 1e-12 && step_x != 0 && step_z != 0 {
-                // Visit both cells flanking a diagonal vertex crossing.
-                let adj_x = cx + step_x;
-                let adj_z = cz + step_z;
-                if (0..=max_cx).contains(&adj_x)
-                    && let Some(cell) = self.cells.get(cz as usize * self.width + adj_x as usize)
-                {
-                    ctx.visit(cell, &mut hits_ray);
-                }
-                if (0..=max_cz).contains(&adj_z)
-                    && let Some(cell) = self.cells.get(adj_z as usize * self.width + cx as usize)
-                {
-                    ctx.visit(cell, &mut hits_ray);
-                }
-                cx = adj_x;
-                cz = adj_z;
-                t_max_x += t_delta_x;
-                t_max_z += t_delta_z;
-            } else if t_max_x < t_max_z {
-                cx += step_x;
-                t_max_x += t_delta_x;
-            } else {
-                cz += step_z;
-                t_max_z += t_delta_z;
-            }
-
-            if cx < 0 || cx > max_cx || cz < 0 || cz > max_cz {
-                break;
-            }
-        }
-    }
 }
 
 struct VisitCtx<'a> {
@@ -738,30 +482,6 @@ fn for_span_cells(
             }
         }
     }
-}
-
-#[inline]
-fn dda_axis_step(
-    origin: f64,
-    dir: f64,
-    grid_origin: f64,
-    cell: isize,
-    cell_size: f64,
-    t_enter: f64,
-) -> (isize, f64, f64) {
-    let (step, mut t_max, t_delta) = if dir > EPS {
-        let next_edge = grid_origin + (cell + 1) as f64 * cell_size;
-        (1_isize, (next_edge - origin) / dir, cell_size / dir)
-    } else if dir < -EPS {
-        let next_edge = grid_origin + cell as f64 * cell_size;
-        (-1_isize, (next_edge - origin) / dir, cell_size / (-dir))
-    } else {
-        (0_isize, f64::INFINITY, f64::INFINITY)
-    };
-    if t_max < t_enter && step != 0 {
-        t_max += t_delta;
-    }
-    (step, t_max, t_delta)
 }
 
 #[inline]

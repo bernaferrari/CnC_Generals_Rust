@@ -919,11 +919,6 @@ impl ArchiveFileSystem {
             .collect()
     }
 
-    /// Close a single archive and remove its contributions.
-    pub fn close_archive_file(&mut self, filename: &str) {
-        self.core.close_archive_file(filename);
-    }
-
     /// Close all archived BIG files.
     pub fn close_all_archive_files(&mut self) {
         self.core.close_all_archive_files();

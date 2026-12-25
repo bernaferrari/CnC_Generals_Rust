@@ -76,13 +76,6 @@ impl PrereqUnitFlags {
         (self.flags & Self::UNIT_OR_WITH_PREV) != 0
     }
 
-    pub fn set_or_with_prev(&mut self, value: bool) {
-        if value {
-            self.flags |= Self::UNIT_OR_WITH_PREV;
-        } else {
-            self.flags &= !Self::UNIT_OR_WITH_PREV;
-        }
-    }
 }
 
 impl Default for PrereqUnitFlags {
@@ -347,23 +340,6 @@ impl ProductionPrerequisite {
         self.prereq_units.push(info);
     }
 
-    /// Add multiple unit prerequisites with OR relationship
-    ///
-    /// The first unit is required, and subsequent units are alternatives (OR'd)
-    ///
-    /// Matches C++ ProductionPrerequisite.cpp lines 184-193: addUnitPrereq (vector version)
-    pub fn add_unit_prereq_group(&mut self, units: &[String]) {
-        // C++ line 186: First unit is not OR'd
-        let mut or_with_previous = false;
-
-        // C++ lines 187-191: Iterate through units
-        for unit in units {
-            self.add_unit_prereq(unit.clone(), or_with_previous);
-            // C++ line 190: All subsequent units are OR'd with previous
-            or_with_previous = true;
-        }
-    }
-
     /// Add a science prerequisite
     ///
     /// Matches C++ ProductionPrerequisite.h line 40: addSciencePrereq
@@ -381,35 +357,11 @@ impl ProductionPrerequisite {
         &self.prereq_sciences
     }
 
-    /// Check if there are any prerequisites
-    pub fn has_prerequisites(&self) -> bool {
-        !self.prereq_units.is_empty() || !self.prereq_sciences.is_empty()
-    }
-
-    /// Check if there are any unit prerequisites
-    pub fn has_unit_prerequisites(&self) -> bool {
-        !self.prereq_units.is_empty()
-    }
-
-    /// Check if there are any science prerequisites
-    pub fn has_science_prerequisites(&self) -> bool {
-        !self.prereq_sciences.is_empty()
-    }
-
     /// Clear all prerequisites
     pub fn clear(&mut self) {
         self.init();
     }
 
-    /// Remove a specific science prerequisite
-    pub fn remove_science_prereq(&mut self, science: ScienceType) {
-        self.prereq_sciences.retain(|&s| s != science);
-    }
-
-    /// Check if a specific science is required
-    pub fn requires_science(&self, science: ScienceType) -> bool {
-        self.prereq_sciences.contains(&science)
-    }
 }
 
 impl Default for ProductionPrerequisite {

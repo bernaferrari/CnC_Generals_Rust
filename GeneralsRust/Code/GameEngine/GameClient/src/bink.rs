@@ -195,14 +195,6 @@ impl BinkDecoder {
         &self.bytes[packet.offset..packet.offset + packet.size]
     }
 
-    pub fn decode_current_frame_rgba(&mut self) -> Result<Vec<u8>, String> {
-        self.decode_frame_rgba(self.current_frame_index())
-    }
-
-    pub fn decode_frame_rgba(&mut self, frame_index: u32) -> Result<Vec<u8>, String> {
-        self.decode_frame(frame_index, None)
-    }
-
     fn decode_frame(
         &mut self,
         frame_index: u32,
@@ -741,20 +733,6 @@ mod tests {
         bytes[48..52].copy_from_slice(&u32::MAX.to_le_bytes());
         let error = BinkDecoder::from_bytes(bytes).err().expect("reject packet bounds");
         assert!(error.contains("Invalid Bink packet bounds for frame 0"), "{error}");
-    }
-
-    #[test]
-    fn real_binki_decodes_exact_pixels_and_reports_read_errors() {
-        let mut decoder = BinkDecoder::from_bytes(bink_fixture::two_frames()).unwrap();
-        for (index, color) in [(0, 96), (1, 110)] {
-            let rgba = decoder.decode_frame_rgba(index).unwrap();
-            assert_eq!(rgba, [color, color, color, 255].repeat(16));
-        }
-
-        let bytes = bink_fixture::clip(&[vec![0; 4]]);
-        let mut decoder = BinkDecoder::from_bytes(bytes).unwrap();
-        let error = decoder.decode_current_frame_rgba().unwrap_err();
-        assert!(error.contains("Bink frame 0"), "{error}");
     }
 
     #[test]

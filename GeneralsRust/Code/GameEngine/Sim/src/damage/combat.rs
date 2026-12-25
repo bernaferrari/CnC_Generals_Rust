@@ -169,14 +169,3 @@ impl CombatDamage {
     }
 }
 
-/// Armor types
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-pub enum ArmorType {
-    None,
-    Infantry,
-    Vehicle,
-    Aircraft,
-    Structure,
-    Flame,
-}
-

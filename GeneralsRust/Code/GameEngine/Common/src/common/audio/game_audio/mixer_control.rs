@@ -288,14 +288,6 @@ impl AudioManager {
         &self.listener_position
     }
 
-    pub fn get_listener_orientation(&self) -> &Coord3D {
-        &self.listener_orientation
-    }
-
-    pub fn get_disallow_speech(&self) -> Bool {
-        self.disallow_speech
-    }
-
     pub fn set_disallow_speech(&mut self, disallow_speech: Bool) {
         self.disallow_speech = disallow_speech;
     }
@@ -309,12 +301,6 @@ impl AudioManager {
                 && playing.get_uninterruptable()
                 && playing.get_audio_event_info().is_some_and(|info| info.sound_type == AudioType::Streaming)
         })
-    }
-
-    /// C++ `MilesAudioManager::stopAllSpeech` (MilesAudioManager.cpp:1243-1260)
-    /// `releasePlayingAudio` hard-stops AT_Streaming and erases the playing entry.
-    pub fn stop_all_speech(&mut self) {
-        self.stop_selected_speech(|_| true);
     }
 
     fn stop_selected_speech(&mut self, selected: impl Fn(&AudioEventRts) -> bool) {
@@ -436,89 +422,6 @@ impl AudioManager {
         }
 
         self.track_active_event(&event);
-    }
-
-    /// C++ `MilesAudioManager::friend_forcePlayAudioEventRTS` (2971-3017).
-    /// Mission-briefing force-play at the speech slider volume.
-    pub fn friend_force_play_audio_event_rts(&mut self, event_to_play: &AudioEventRts) {
-        #[cfg(all(target_arch = "wasm32", target_os = "unknown", feature = "browser-audio"))]
-        if self.browser_audio_content.is_some()
-            && (event_to_play.get_is_logical_audio() || event_to_play.needs_ambient_audio_owner())
-        {
-            self.report_play_failure(
-                event_to_play.get_event_name(),
-                "browser audio requires a receiving audio owner",
-            );
-            return;
-        }
-        let mut event = event_to_play.clone();
-        if event.get_audio_event_info().is_none() {
-            if let Some(info) = self.find_audio_event_info(event.get_event_name()) {
-                event.set_audio_event_info(info);
-            }
-        }
-        let Some(info) = event.get_audio_event_info() else {
-            self.report_play_failure(
-                event_to_play.get_event_name(),
-                "friend_forcePlayAudioEventRTS: unresolved event info",
-            );
-            return;
-        };
-        match info.sound_type {
-            AudioType::Music if !self.is_on(AudioAffect::Music) => return,
-            AudioType::SoundEffect
-                if !self.is_on(AudioAffect::Sound) || !self.is_on(AudioAffect::Sound3D) =>
-            {
-                return;
-            }
-            AudioType::Streaming if !self.is_on(AudioAffect::Speech) => return,
-            _ => {}
-        }
-
-        let paths = self.audio_paths();
-        event.generate_filename_with_settings(&paths, &mut self.audio_random);
-        event.generate_play_info_with_settings(&paths, &mut self.audio_random);
-        if info.is_authored_silence() {
-            return;
-        }
-        for (name, volume) in &self.adjusted_volumes {
-            if *name == event.get_event_name() {
-                event.set_volume(*volume);
-                break;
-            }
-        }
-
-        // C++ applies event.getVolume() * speech slider once on the raw HAUDIO.
-        // RodioPlaybackHook::play already multiplies via miles_get_effective_volume.
-        let handle = self.allocate_new_handle();
-        event.set_playing_handle(handle);
-
-        event.playback_sliders = Some(self.event_volume_sliders(&event));
-        let hook_result = self.playback_recipient.with_hook(|hook| hook.play(&event));
-        let play_ok = match hook_result {
-            Some(Ok(())) | None => true,
-            Some(Err(msg)) => {
-                self.report_play_failure(event.get_event_name(), &msg);
-                false
-            }
-        };
-        if play_ok {
-            self.audio_force_played.push(event);
-        }
-    }
-
-    pub fn force_played_count(&self) -> usize {
-        self.audio_force_played.len()
-    }
-
-    pub fn force_played_volume(&self) -> Option<Real> {
-        self.audio_force_played
-            .last()
-            .map(AudioEventRts::get_volume)
-    }
-
-    pub fn get_zoom_volume(&self) -> Real {
-        self.zoom_volume
     }
 
     pub fn allocate_new_handle(&mut self) -> AudioHandle {

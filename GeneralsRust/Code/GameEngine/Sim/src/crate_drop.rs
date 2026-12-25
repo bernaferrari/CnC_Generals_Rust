@@ -177,11 +177,6 @@ impl CrateTemplate {
             .push(CrateCreationEntry::new(name, chance));
     }
 
-    /// Get the total chance sum of all possible crates.
-    pub fn get_total_crate_chance(&self) -> f32 {
-        self.possible_crates.iter().map(|e| e.crate_chance).sum()
-    }
-
     /// Select a crate from the possible crates using weighted random selection.
     /// Matches C++ CreateCrateDie::createCrate lines 156-173.
     ///
@@ -372,17 +367,6 @@ mod tests {
         assert!(target.is_owned_by_maker);
         assert_eq!(target.possible_crates.len(), 2);
         assert_eq!(target.name, "Target"); // Name is NOT copied
-    }
-
-    #[test]
-    fn test_crate_template_possible_crates() {
-        let mut template = CrateTemplate::new("TestCrate".to_string());
-        template.add_possible_crate("SmallMoney".to_string(), 0.4);
-        template.add_possible_crate("MediumMoney".to_string(), 0.3);
-        template.add_possible_crate("LargeMoney".to_string(), 0.3);
-
-        assert_eq!(template.possible_crates.len(), 3);
-        assert!((template.get_total_crate_chance() - 1.0).abs() < f32::EPSILON);
     }
 
     #[test]

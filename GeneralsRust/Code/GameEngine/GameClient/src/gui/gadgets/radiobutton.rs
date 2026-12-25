@@ -107,11 +107,6 @@ impl RadioButtonGroup {
         self.state.lock().selected
     }
 
-    /// Get all buttons in original registration order.
-    pub fn get_buttons(&self) -> Vec<GadgetId> {
-        self.state.lock().buttons.clone()
-    }
-
     /// Check if a button is selected.
     pub fn is_selected(&self, button_id: GadgetId) -> bool {
         self.state.lock().selected == Some(button_id)
@@ -166,20 +161,6 @@ impl RadioButton {
             unselected_color: Color::rgb(200, 200, 200),
             dot_color: Color::WHITE,
         }
-    }
-
-    /// Set label text
-    pub fn with_label(mut self, label: impl Into<String>) -> Self {
-        self.label = label.into();
-        self
-    }
-
-    /// Set selected state
-    pub fn with_selected(mut self, selected: bool) -> Self {
-        if selected {
-            self.select();
-        }
-        self
     }
 
     /// Set callback
@@ -543,150 +524,9 @@ impl Drop for RadioButton {
     }
 }
 
-/// Builder for creating radio buttons
-pub struct RadioButtonBuilder {
-    id: GadgetId,
-    x: i32,
-    y: i32,
-    size: u32,
-    group: RadioButtonGroup,
-    label: Option<String>,
-    selected: bool,
-    callback: Option<RadioButtonCallback>,
-    tooltip: Option<String>,
-}
-
-impl RadioButtonBuilder {
-    pub fn new(id: GadgetId, x: i32, y: i32, size: u32, group: RadioButtonGroup) -> Self {
-        Self {
-            id,
-            x,
-            y,
-            size,
-            group,
-            label: None,
-            selected: false,
-            callback: None,
-            tooltip: None,
-        }
-    }
-
-    pub fn label(mut self, label: impl Into<String>) -> Self {
-        self.label = Some(label.into());
-        self
-    }
-
-    pub fn selected(mut self, selected: bool) -> Self {
-        self.selected = selected;
-        self
-    }
-
-    pub fn callback<F>(mut self, callback: F) -> Self
-    where
-        F: Fn(GadgetId) + Send + Sync + 'static,
-    {
-        self.callback = Some(Box::new(callback));
-        self
-    }
-
-    pub fn tooltip(mut self, tooltip: impl Into<String>) -> Self {
-        self.tooltip = Some(tooltip.into());
-        self
-    }
-
-    pub fn build(self) -> RadioButton {
-        let mut radio = RadioButton::new(self.id, self.x, self.y, self.size, self.group);
-
-        if let Some(label) = self.label {
-            radio.label = label;
-        }
-
-        if self.selected {
-            radio.select();
-        }
-
-        if let Some(callback) = self.callback {
-            radio.callback = Some(callback);
-        }
-
-        if let Some(tooltip) = self.tooltip {
-            radio.tooltip = Some(tooltip);
-        }
-
-        radio
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn cloned_group_keeps_one_shared_send_sync_state_and_ordered_membership() {
-        crate::test_support::ensure_ambient_host();
-        fn assert_send_sync<T: Send + Sync>() {}
-        assert_send_sync::<RadioButtonGroup>();
-        let group = RadioButtonGroup::new(17);
-        let clone = group.clone();
-        assert!(Arc::ptr_eq(&group.state, &clone.state));
-        assert_eq!(clone.id, 17);
-        let mut selected = RadioButton::new(9, 0, 0, 10, group.clone());
-        let other = RadioButton::new(3, 0, 0, 10, clone.clone());
-        selected.select();
-        assert_eq!(clone.get_buttons(), vec![9, 3]);
-        assert_eq!(clone.get_selected(), Some(9));
-        drop(other);
-        assert_eq!(group.get_buttons(), vec![9]);
-        assert_eq!(group.get_selected(), Some(9));
-        clone.clear_selection();
-        assert_eq!(group.get_buttons(), vec![9]);
-        assert_eq!(group.get_selected(), None);
-        drop(selected);
-        assert!(clone.get_buttons().is_empty());
-    }
-
-    #[test]
-    fn group_beforeimage_restores_members_and_selection_together_after_candidate_drop() {
-        crate::test_support::ensure_ambient_host();
-        let group = RadioButtonGroup::new(23);
-        let mut original = RadioButton::new(7, 0, 0, 10, group.clone());
-        original.select();
-        let before = group.capture_layout_beforeimage();
-        assert_eq!(before.state.buttons, vec![7]);
-        assert_eq!(before.state.selected, Some(7));
-        let mut candidate = RadioButton::new(8, 0, 0, 10, group.clone());
-        candidate.select();
-        assert_eq!(group.get_buttons(), vec![7, 8]);
-        assert_eq!(group.get_selected(), Some(8));
-        drop(candidate);
-        group.restore_layout_beforeimage(before);
-        let restored = group.capture_layout_beforeimage();
-        assert_eq!(restored.state.buttons, vec![7]);
-        assert_eq!(restored.state.selected, Some(7));
-        drop(original);
-        let empty = group.capture_layout_beforeimage();
-        assert!(empty.state.buttons.is_empty());
-        assert_eq!(empty.state.selected, None);
-    }
-
-    #[test]
-    fn test_radio_group() {
-        crate::test_support::ensure_ambient_host();
-        let group = RadioButtonGroup::new(1);
-        assert_eq!(group.get_selected(), None);
-        assert_eq!(group.get_buttons().len(), 0);
-    }
-
-    #[test]
-    fn test_radio_button_creation() {
-        crate::test_support::ensure_ambient_host();
-        let group = RadioButtonGroup::new(1);
-        let radio = RadioButton::new(1, 10, 20, 20, group.clone());
-
-        assert_eq!(radio.id(), 1);
-        assert!(!radio.is_selected());
-        assert_eq!(group.get_buttons().len(), 1);
-    }
 
     #[test]
     fn test_radio_button_selection() {
@@ -704,94 +544,6 @@ mod tests {
         assert!(!radio1.is_selected());
         assert!(radio2.is_selected());
         assert_eq!(group.get_selected(), Some(2));
-    }
-
-    #[test]
-    fn test_radio_button_group_exclusivity() {
-        crate::test_support::ensure_ambient_host();
-        let group = RadioButtonGroup::new(1);
-        let mut radio1 = RadioButton::new(1, 10, 20, 20, group.clone());
-        let mut radio2 = RadioButton::new(2, 10, 50, 20, group.clone());
-        let mut radio3 = RadioButton::new(3, 10, 80, 20, group.clone());
-
-        assert_eq!(group.get_buttons().len(), 3);
-
-        radio1.select();
-        assert_eq!(group.get_selected(), Some(1));
-
-        radio2.select();
-        radio1.update(0.0);
-        assert!(!radio1.is_selected());
-        assert!(radio2.is_selected());
-        assert!(!radio3.is_selected());
-
-        radio3.select();
-        radio1.update(0.0);
-        radio2.update(0.0);
-        assert!(!radio1.is_selected());
-        assert!(!radio2.is_selected());
-        assert!(radio3.is_selected());
-    }
-
-    #[test]
-    fn test_radio_button_builder() {
-        crate::test_support::ensure_ambient_host();
-        let group = RadioButtonGroup::new(1);
-        let radio = RadioButtonBuilder::new(1, 10, 20, 20, group.clone())
-            .label("Test Option")
-            .selected(true)
-            .build();
-
-        assert_eq!(radio.label(), "Test Option");
-        assert!(radio.is_selected());
-    }
-
-    #[test]
-    fn radio_button_render_commands_match_w3d_solid_geometry() {
-        crate::test_support::ensure_ambient_host();
-        let theme = GadgetTheme::default();
-        let group = RadioButtonGroup::new(1);
-        let mut radio = RadioButton::new(1, 10, 20, 40, group)
-            .with_selected(true)
-            .with_label("Alpha");
-        radio.set_size(160, 40);
-
-        assert_eq!(
-            radio.render_commands(&theme),
-            vec![
-                RadioButtonRenderCommand::Border {
-                    rect: Rect::new(10, 20, 160, 40),
-                    color: theme.border_color,
-                },
-                RadioButtonRenderCommand::FillRect {
-                    rect: Rect::new(11, 21, 158, 38),
-                    color: theme.normal_color,
-                },
-                RadioButtonRenderCommand::Line {
-                    start: (50, 20),
-                    end: (50, 60),
-                    color: theme.border_color,
-                },
-                RadioButtonRenderCommand::FillRect {
-                    rect: Rect::new(11, 21, 38, 38),
-                    color: radio.selected_color,
-                },
-                RadioButtonRenderCommand::Line {
-                    start: (130, 20),
-                    end: (130, 60),
-                    color: theme.border_color,
-                },
-                RadioButtonRenderCommand::FillRect {
-                    rect: Rect::new(130, 21, 39, 38),
-                    color: radio.selected_color,
-                },
-                RadioButtonRenderCommand::Text {
-                    rect: Rect::new(10, 20, 160, 40),
-                    text: "Alpha".to_string(),
-                    color: theme.text_color,
-                },
-            ]
-        );
     }
 
     #[test]

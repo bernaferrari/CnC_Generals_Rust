@@ -6,7 +6,6 @@ pub mod command;
 pub mod coord;
 pub mod coord_ext;
 pub mod option_ext;
-pub mod perf_timer;
 pub mod result_ext;
 pub mod science;
 pub mod types;
@@ -14,7 +13,6 @@ pub mod vector_ext;
 
 pub use crate::error::GameLogicError as GameError;
 pub use crate::error::{GameLogicError, GameLogicResult};
-pub use game_engine::ClientFrameContext;
 
 // Re-export types for convenience
 pub use coord_ext::*;

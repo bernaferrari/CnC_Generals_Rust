@@ -105,16 +105,6 @@ impl AudioEventRTS {
         self.volume = volume.clamp(0.0, 1.0);
     }
 
-    /// Set 3D audio flag
-    pub fn set_3d(&mut self, is_3d: bool) {
-        self.is_3d = is_3d;
-    }
-
-    /// Set loop flag
-    pub fn set_looped(&mut self, is_looped: bool) {
-        self.is_looped = is_looped;
-    }
-
     /// Set priority
     pub fn set_priority(&mut self, priority: i32) {
         self.priority = priority;
@@ -151,16 +141,6 @@ impl AudioEventRTS {
         let _ = manager.add_audio_event(&event);
     }
 
-    /// Parse from INI string value
-    pub fn parse_from_string(&mut self, value: &str) -> INIResult<()> {
-        // Simple parsing - just set the sound file
-        if !value.is_empty() {
-            self.sound_file = value.to_string();
-            Ok(())
-        } else {
-            Err(INIError::InvalidData)
-        }
-    }
 }
 
 /// Miscellaneous audio events structure
@@ -339,53 +319,6 @@ impl MiscAudio {
         }
     }
 
-    /// Get mutable audio event by name (for dynamic modification)
-    pub fn get_audio_event_mut(&mut self, token: &str) -> Option<&mut AudioEventRTS> {
-        match token {
-            "RadarNotifyUnitUnderAttackSound" => Some(&mut self.radar_unit_under_attack_sound),
-            "RadarNotifyHarvesterUnderAttackSound" => {
-                Some(&mut self.radar_harvester_under_attack_sound)
-            }
-            "RadarNotifyStructureUnderAttackSound" => {
-                Some(&mut self.radar_structure_under_attack_sound)
-            }
-            "RadarNotifyUnderAttackSound" => Some(&mut self.radar_under_attack_sound),
-            "RadarNotifyInfiltrationSound" => Some(&mut self.radar_infiltration_sound),
-            "RadarNotifyOnlineSound" => Some(&mut self.radar_online_sound),
-            "RadarNotifyOfflineSound" => Some(&mut self.radar_offline_sound),
-            "DefectorTimerTickSound" => Some(&mut self.defector_timer_tick_sound),
-            "DefectorTimerDingSound" => Some(&mut self.defector_timer_ding_sound),
-            "LockonTickSound" => Some(&mut self.lockon_tick_sound),
-            "AllCheerSound" => Some(&mut self.all_cheer_sound),
-            "BattleCrySound" => Some(&mut self.battle_cry_sound),
-            "GUIClickSound" => Some(&mut self.gui_click_sound),
-            "NoCanDoSound" => Some(&mut self.no_can_do_sound),
-            "StealthDiscoveredSound" => Some(&mut self.stealth_discovered_sound),
-            "StealthNeutralizedSound" => Some(&mut self.stealth_neutralized_sound),
-            "MoneyDepositSound" => Some(&mut self.money_deposit_sound),
-            "MoneyWithdrawSound" => Some(&mut self.money_withdraw_sound),
-            "BuildingDisabled" => Some(&mut self.building_disabled),
-            "BuildingReenabled" => Some(&mut self.building_reenabled),
-            "VehicleDisabled" => Some(&mut self.vehicle_disabled),
-            "VehicleReenabled" => Some(&mut self.vehicle_reenabled),
-            "SplatterVehiclePilotsBrain" => Some(&mut self.splatter_vehicle_pilots_brain),
-            "TerroristInCarMoveVoice" => Some(&mut self.terrorist_in_car_move_voice),
-            "TerroristInCarAttackVoice" => Some(&mut self.terrorist_in_car_attack_voice),
-            "TerroristInCarSelectVoice" => Some(&mut self.terrorist_in_car_select_voice),
-            "CrateHeal" => Some(&mut self.crate_heal),
-            "CrateShroud" => Some(&mut self.crate_shroud),
-            "CrateSalvage" => Some(&mut self.crate_salvage),
-            "CrateFreeUnit" => Some(&mut self.crate_free_unit),
-            "CrateMoney" => Some(&mut self.crate_money),
-            "UnitPromoted" => Some(&mut self.unit_promoted),
-            "RepairSparks" => Some(&mut self.repair_sparks),
-            "SabotageShutDownBuilding" => Some(&mut self.sabotage_shut_down_building),
-            "SabotageResetTimeBuilding" => Some(&mut self.sabotage_reset_timer_building),
-            "AircraftWheelScreech" => Some(&mut self.aircraft_wheel_screech),
-            _ => None,
-        }
-    }
-
     /// Play an audio event by name
     pub fn play_audio_event(&self, token: &str) {
         if let Some(audio_event) = self.get_audio_event(token) {
@@ -395,47 +328,6 @@ impl MiscAudio {
         }
     }
 
-    /// Get list of all audio event names
-    pub fn get_audio_event_names(&self) -> Vec<&'static str> {
-        vec![
-            "RadarNotifyUnitUnderAttackSound",
-            "RadarNotifyHarvesterUnderAttackSound",
-            "RadarNotifyStructureUnderAttackSound",
-            "RadarNotifyUnderAttackSound",
-            "RadarNotifyInfiltrationSound",
-            "RadarNotifyOnlineSound",
-            "RadarNotifyOfflineSound",
-            "DefectorTimerTickSound",
-            "DefectorTimerDingSound",
-            "LockonTickSound",
-            "AllCheerSound",
-            "BattleCrySound",
-            "GUIClickSound",
-            "NoCanDoSound",
-            "StealthDiscoveredSound",
-            "StealthNeutralizedSound",
-            "MoneyDepositSound",
-            "MoneyWithdrawSound",
-            "BuildingDisabled",
-            "BuildingReenabled",
-            "VehicleDisabled",
-            "VehicleReenabled",
-            "SplatterVehiclePilotsBrain",
-            "TerroristInCarMoveVoice",
-            "TerroristInCarAttackVoice",
-            "TerroristInCarSelectVoice",
-            "CrateHeal",
-            "CrateShroud",
-            "CrateSalvage",
-            "CrateFreeUnit",
-            "CrateMoney",
-            "UnitPromoted",
-            "RepairSparks",
-            "SabotageShutDownBuilding",
-            "SabotageResetTimeBuilding",
-            "AircraftWheelScreech",
-        ]
-    }
 }
 
 /// Field parser definition (using FieldParse from ini.rs)

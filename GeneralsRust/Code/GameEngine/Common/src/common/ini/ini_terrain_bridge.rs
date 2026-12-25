@@ -17,31 +17,6 @@ use std::sync::Arc;
 
 pub const BODYDAMAGETYPE_COUNT: usize = 5;
 pub const MAX_BRIDGE_BODY_FX: usize = 3;
-const BODY_DAMAGED_INDEX: usize = 1;
-const CPP_TERRAIN_BRIDGE_FIELDS: &[&str] = &[
-    "BridgeScale",
-    "ScaffoldObjectName",
-    "ScaffoldSupportObjectName",
-    "RadarColor",
-    "TransitionEffectsHeight",
-    "NumFXPerType",
-    "BridgeModelName",
-    "Texture",
-    "BridgeModelNameDamaged",
-    "TextureDamaged",
-    "BridgeModelNameReallyDamaged",
-    "TextureReallyDamaged",
-    "BridgeModelNameBroken",
-    "TextureBroken",
-    "TowerObjectNameFromLeft",
-    "TowerObjectNameFromRight",
-    "TowerObjectNameToLeft",
-    "TowerObjectNameToRight",
-    "DamagedToSound",
-    "RepairedToSound",
-    "TransitionToOCL",
-    "TransitionToFX",
-];
 
 fn parse_body_damage_type(value: &str) -> Result<usize, INIError> {
     match value.trim().to_ascii_lowercase().as_str() {
@@ -165,159 +140,6 @@ bridge_property_parser!(
     "TransitionEffectsHeight"
 );
 bridge_property_parser!(parse_num_fx_per_type_field, "NumFXPerType");
-
-fn parse_transition_to_ocl_field(
-    _: &mut INI,
-    ctx: &mut BridgeParseContext,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    ctx.bridge.parse_bridge_effect_tokens(tokens, false)
-}
-
-fn parse_transition_to_fx_field(
-    _: &mut INI,
-    ctx: &mut BridgeParseContext,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    ctx.bridge.parse_bridge_effect_tokens(tokens, true)
-}
-
-fn parse_damaged_to_sound_field(
-    _: &mut INI,
-    ctx: &mut BridgeParseContext,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    ctx.bridge.parse_damage_to_sound_tokens(tokens)
-}
-
-fn parse_repaired_to_sound_field(
-    _: &mut INI,
-    ctx: &mut BridgeParseContext,
-    tokens: &[&str],
-) -> Result<(), INIError> {
-    ctx.bridge.parse_repaired_to_sound_tokens(tokens)
-}
-
-const BRIDGE_PARSE_TABLE: &[FieldParse<BridgeParseContext>] = &[
-    FieldParse {
-        token: "Texture",
-        parse: parse_texture_field,
-    },
-    FieldParse {
-        token: "BridgeScale",
-        parse: parse_bridge_scale_field,
-    },
-    FieldParse {
-        token: "RadarColor",
-        parse: parse_radar_color_field,
-    },
-    FieldParse {
-        token: "BridgeModelName",
-        parse: parse_bridge_model_name_field,
-    },
-    FieldParse {
-        token: "BridgeModelNameDamaged",
-        parse: parse_bridge_model_name_damaged_field,
-    },
-    FieldParse {
-        token: "BridgeModelNameReallyDamaged",
-        parse: parse_bridge_model_name_really_damaged_field,
-    },
-    FieldParse {
-        token: "BridgeModelNameBroken",
-        parse: parse_bridge_model_name_broken_field,
-    },
-    FieldParse {
-        token: "TextureDamaged",
-        parse: parse_texture_damaged_field,
-    },
-    FieldParse {
-        token: "TextureReallyDamaged",
-        parse: parse_texture_really_damaged_field,
-    },
-    FieldParse {
-        token: "TextureBroken",
-        parse: parse_texture_broken_field,
-    },
-    FieldParse {
-        token: "TowerObjectNameFromLeft",
-        parse: parse_tower_from_left_field,
-    },
-    FieldParse {
-        token: "TowerObjectNameFromRight",
-        parse: parse_tower_from_right_field,
-    },
-    FieldParse {
-        token: "TowerObjectNameToLeft",
-        parse: parse_tower_to_left_field,
-    },
-    FieldParse {
-        token: "TowerObjectNameToRight",
-        parse: parse_tower_to_right_field,
-    },
-    FieldParse {
-        token: "ScaffoldObjectName",
-        parse: parse_scaffold_object_field,
-    },
-    FieldParse {
-        token: "ScaffoldSupportObjectName",
-        parse: parse_scaffold_support_object_field,
-    },
-    FieldParse {
-        token: "TransitionEffectsHeight",
-        parse: parse_transition_effects_height_field,
-    },
-    FieldParse {
-        token: "NumFXPerType",
-        parse: parse_num_fx_per_type_field,
-    },
-    FieldParse {
-        token: "DamagedToSound",
-        parse: parse_damaged_to_sound_field,
-    },
-    FieldParse {
-        token: "RepairedToSound",
-        parse: parse_repaired_to_sound_field,
-    },
-    FieldParse {
-        token: "TransitionToOCL",
-        parse: parse_transition_to_ocl_field,
-    },
-    FieldParse {
-        token: "TransitionToFX",
-        parse: parse_transition_to_fx_field,
-    },
-];
-/// Result type for terrain bridge parsing operations
-pub type TerrainBridgeResult<T> = Result<T, TerrainBridgeError>;
-
-/// Errors that can occur during terrain bridge parsing
-#[derive(Debug, Clone, PartialEq)]
-pub enum TerrainBridgeError {
-    InvalidName,
-    AllocationError,
-    ParseError(String),
-    InvalidData,
-    NotFound,
-    AlreadyExists,
-    ConflictingType,
-}
-
-impl std::fmt::Display for TerrainBridgeError {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        match self {
-            TerrainBridgeError::InvalidName => write!(f, "Invalid bridge name"),
-            TerrainBridgeError::AllocationError => write!(f, "Failed to allocate bridge"),
-            TerrainBridgeError::ParseError(msg) => write!(f, "Parse error: {}", msg),
-            TerrainBridgeError::InvalidData => write!(f, "Invalid bridge data"),
-            TerrainBridgeError::NotFound => write!(f, "Bridge not found"),
-            TerrainBridgeError::AlreadyExists => write!(f, "Bridge already exists"),
-            TerrainBridgeError::ConflictingType => write!(f, "Conflicting bridge/road type"),
-        }
-    }
-}
-
-impl std::error::Error for TerrainBridgeError {}
 
 /// Bridge construction materials
 #[derive(Debug, Clone, PartialEq)]
@@ -564,108 +386,6 @@ impl TerrainRoadType {
         }
     }
 
-    pub fn parse_bridge_effect_tokens(
-        &mut self,
-        tokens: &[&str],
-        store_fx: bool,
-    ) -> Result<(), INIError> {
-        let mut is_damage: Option<bool> = None;
-        let mut state: Option<usize> = None;
-        let mut effect_num: Option<usize> = None;
-        let mut value: Option<AsciiString> = None;
-
-        let mut iter = tokens.iter().copied().filter(|token| *token != "=");
-        while let Some(raw_token) = iter.next() {
-            let token = raw_token.trim();
-            if token.is_empty() {
-                continue;
-            }
-
-            let (key, val) = if let Some((key, val)) = token.split_once(':') {
-                (key, val)
-            } else if let Some((key, val)) = token.split_once('=') {
-                (key, val)
-            } else {
-                let next = iter.next().ok_or(INIError::InvalidData)?;
-                (token, next)
-            };
-
-            let key_normalized = key.trim().to_ascii_lowercase();
-            let value_str = val.trim();
-
-            match key_normalized.as_str() {
-                "transition" => {
-                    is_damage = match value_str.to_ascii_lowercase().as_str() {
-                        "damage" => Some(true),
-                        "repair" => Some(false),
-                        _ => return Err(INIError::InvalidData),
-                    };
-                }
-                "tostate" => {
-                    state = Some(parse_body_damage_type(value_str)?);
-                }
-                "effectnum" => {
-                    let num: usize = value_str.parse().map_err(|_| INIError::InvalidData)?;
-                    if num == 0 || num > MAX_BRIDGE_BODY_FX {
-                        return Err(INIError::InvalidData);
-                    }
-                    effect_num = Some(num - 1);
-                }
-                "fx" if store_fx => {
-                    value = Some(AsciiString::from(value_str));
-                }
-                "ocl" if !store_fx => {
-                    value = Some(AsciiString::from(value_str));
-                }
-                _ => return Err(INIError::InvalidData),
-            }
-        }
-
-        let state = state.ok_or(INIError::InvalidData)?;
-        if state >= BODYDAMAGETYPE_COUNT {
-            return Err(INIError::InvalidData);
-        }
-        let effect = effect_num.ok_or(INIError::InvalidData)?;
-        let is_damage = is_damage.ok_or(INIError::InvalidData)?;
-        let value = value.ok_or(INIError::InvalidData)?;
-
-        if store_fx {
-            if is_damage {
-                self.set_damage_to_fx_string(state, effect, value);
-            } else {
-                self.set_repaired_to_fx_string(state, effect, value);
-            }
-        } else if is_damage {
-            self.set_damage_to_ocl_string(state, effect, value);
-        } else {
-            self.set_repaired_to_ocl_string(state, effect, value);
-        }
-
-        Ok(())
-    }
-
-    pub fn parse_damage_to_sound_tokens(&mut self, tokens: &[&str]) -> Result<(), INIError> {
-        let name = tokens
-            .iter()
-            .copied()
-            .filter(|token| *token != "=")
-            .collect::<Vec<_>>()
-            .join(" ");
-        self.set_damage_to_sound_string(BODY_DAMAGED_INDEX, AsciiString::from(name.as_str()));
-        Ok(())
-    }
-
-    pub fn parse_repaired_to_sound_tokens(&mut self, tokens: &[&str]) -> Result<(), INIError> {
-        let name = tokens
-            .iter()
-            .copied()
-            .filter(|token| *token != "=")
-            .collect::<Vec<_>>()
-            .join(" ");
-        self.set_repaired_to_sound_string(BODY_DAMAGED_INDEX, AsciiString::from(name.as_str()));
-        Ok(())
-    }
-
     /// Update bridge from properties
     pub fn update_from_properties(
         &mut self,
@@ -842,25 +562,6 @@ impl TerrainRoadType {
         !self.name.is_empty() && self.width > 0.0
     }
 
-    pub fn can_support_unit(&self, unit_type: &str) -> bool {
-        match unit_type.to_lowercase().as_str() {
-            "infantry" => self.supports_infantry,
-            "vehicle" => self.supports_vehicles,
-            "tank" => self.supports_tanks,
-            "aircraft" => self.supports_aircraft,
-            _ => false,
-        }
-    }
-
-    pub fn add_connection_point(&mut self, x: f32, y: f32, z: f32, orientation: f32) {
-        self.connection_points.push(BridgeConnectionPoint {
-            x,
-            y,
-            z,
-            orientation,
-        });
-    }
-
     pub fn get_damage_to_fx_string(&self, state: usize, index: usize) -> Option<AsciiString> {
         if state >= BODYDAMAGETYPE_COUNT || index >= MAX_BRIDGE_BODY_FX {
             return None;
@@ -870,12 +571,6 @@ impl TerrainRoadType {
             None
         } else {
             Some(value.clone())
-        }
-    }
-
-    pub fn set_damage_to_fx_string(&mut self, state: usize, index: usize, value: AsciiString) {
-        if state < BODYDAMAGETYPE_COUNT && index < MAX_BRIDGE_BODY_FX {
-            self.damage_to_fx_string[state][index] = value;
         }
     }
 
@@ -891,12 +586,6 @@ impl TerrainRoadType {
         }
     }
 
-    pub fn set_damage_to_ocl_string(&mut self, state: usize, index: usize, value: AsciiString) {
-        if state < BODYDAMAGETYPE_COUNT && index < MAX_BRIDGE_BODY_FX {
-            self.damage_to_ocl_string[state][index] = value;
-        }
-    }
-
     pub fn get_repaired_to_fx_string(&self, state: usize, index: usize) -> Option<AsciiString> {
         if state >= BODYDAMAGETYPE_COUNT || index >= MAX_BRIDGE_BODY_FX {
             return None;
@@ -906,12 +595,6 @@ impl TerrainRoadType {
             None
         } else {
             Some(value.clone())
-        }
-    }
-
-    pub fn set_repaired_to_fx_string(&mut self, state: usize, index: usize, value: AsciiString) {
-        if state < BODYDAMAGETYPE_COUNT && index < MAX_BRIDGE_BODY_FX {
-            self.repair_to_fx_string[state][index] = value;
         }
     }
 
@@ -927,12 +610,6 @@ impl TerrainRoadType {
         }
     }
 
-    pub fn set_repaired_to_ocl_string(&mut self, state: usize, index: usize, value: AsciiString) {
-        if state < BODYDAMAGETYPE_COUNT && index < MAX_BRIDGE_BODY_FX {
-            self.repair_to_ocl_string[state][index] = value;
-        }
-    }
-
     pub fn get_damage_to_sound_string(&self, state: usize) -> Option<AsciiString> {
         if state >= BODYDAMAGETYPE_COUNT {
             return None;
@@ -942,12 +619,6 @@ impl TerrainRoadType {
             None
         } else {
             Some(value.clone())
-        }
-    }
-
-    pub fn set_damage_to_sound_string(&mut self, state: usize, value: AsciiString) {
-        if state < BODYDAMAGETYPE_COUNT {
-            self.damage_to_sound_string[state] = value;
         }
     }
 
@@ -963,11 +634,6 @@ impl TerrainRoadType {
         }
     }
 
-    pub fn set_repaired_to_sound_string(&mut self, state: usize, value: AsciiString) {
-        if state < BODYDAMAGETYPE_COUNT {
-            self.repair_to_sound_string[state] = value;
-        }
-    }
 }
 
 /// Terrain roads manager - manages both roads and bridges
@@ -1074,51 +740,17 @@ impl TerrainRoads {
         }
     }
 
-    /// Register a fully constructed road/bridge type
-    pub fn register_road_type(&mut self, road_type: TerrainRoadType) {
-        let name = road_type.name.as_str().to_string();
-        self.road_types.insert(name, road_type);
-    }
-
-    /// Get all bridges
-    pub fn get_bridges(&self) -> Vec<&TerrainRoadType> {
-        self.road_types
-            .values()
-            .filter(|road| road.is_bridge)
-            .collect()
-    }
-
-    /// Get all roads (non-bridges)
-    pub fn get_roads(&self) -> Vec<&TerrainRoadType> {
-        self.road_types
-            .values()
-            .filter(|road| !road.is_bridge)
-            .collect()
-    }
-
     /// Clear all road types
     pub fn clear(&mut self) {
         self.road_types.clear();
     }
 
-    /// Get road type count
-    pub fn get_road_count(&self) -> usize {
-        self.road_types.len()
-    }
 }
 
 impl Default for TerrainRoads {
     fn default() -> Self {
         Self::new()
     }
-}
-
-/// Ensure the terrain roads registry exists and return a handle to it
-pub fn initialize_terrain_roads() -> crate::common::owned_lock::ProjectedRwLock<
-    crate::common::ini_stores::WorldIniDefs,
-    TerrainRoads,
-> {
-    crate::common::common_services::common_services().ini.terrain_roads_handle()
 }
 
 /// Get the terrain roads registry if it has already been initialized
@@ -1144,170 +776,10 @@ fn empty_ascii_array<const N: usize>() -> [AsciiString; N] {
     std::array::from_fn(|_| AsciiString::default())
 }
 
-fn apply_cpp_bridge_properties(
-    bridge: &mut TerrainRoadType,
-    properties: &HashMap<String, String>,
-) -> Result<(), String> {
-    for (key, value) in properties {
-        if !CPP_TERRAIN_BRIDGE_FIELDS.contains(&key.as_str()) {
-            return Err(format!("Unknown terrain bridge field '{}'", key));
-        }
-
-        match key.as_str() {
-            "BridgeScale" => {
-                bridge.bridge_scale = parse_f32_field(key, value)?;
-            }
-            "ScaffoldObjectName" => {
-                bridge.scaffold_object_name = AsciiString::from(value);
-            }
-            "ScaffoldSupportObjectName" => {
-                bridge.scaffold_support_object_name = AsciiString::from(value);
-            }
-            "RadarColor" => {
-                parse_rgb_color_field(key, value)?;
-                bridge.radar_color = AsciiString::from(value);
-            }
-            "TransitionEffectsHeight" => {
-                bridge.transition_effects_height = parse_f32_field(key, value)?;
-            }
-            "NumFXPerType" => {
-                bridge.num_fx_per_type = parse_usize_field(key, value)?;
-            }
-            "BridgeModelName" => {
-                bridge.model_name = AsciiString::from(value);
-            }
-            "Texture" => {
-                bridge.texture_name = AsciiString::from(value);
-            }
-            "BridgeModelNameDamaged" => {
-                bridge.bridge_model_name_damaged = AsciiString::from(value);
-            }
-            "TextureDamaged" => {
-                bridge.texture_damaged = AsciiString::from(value);
-            }
-            "BridgeModelNameReallyDamaged" => {
-                bridge.bridge_model_name_really_damaged = AsciiString::from(value);
-            }
-            "TextureReallyDamaged" => {
-                bridge.texture_really_damaged = AsciiString::from(value);
-            }
-            "BridgeModelNameBroken" => {
-                bridge.bridge_model_name_broken = AsciiString::from(value);
-            }
-            "TextureBroken" => {
-                bridge.texture_broken = AsciiString::from(value);
-            }
-            "TowerObjectNameFromLeft" => {
-                bridge.tower_object_name_from_left = AsciiString::from(value);
-            }
-            "TowerObjectNameFromRight" => {
-                bridge.tower_object_name_from_right = AsciiString::from(value);
-            }
-            "TowerObjectNameToLeft" => {
-                bridge.tower_object_name_to_left = AsciiString::from(value);
-            }
-            "TowerObjectNameToRight" => {
-                bridge.tower_object_name_to_right = AsciiString::from(value);
-            }
-            "DamagedToSound" => {
-                let tokens: Vec<&str> = value.split_whitespace().collect();
-                bridge
-                    .parse_damage_to_sound_tokens(&tokens)
-                    .map_err(|err| err.to_string())?;
-            }
-            "RepairedToSound" => {
-                let tokens: Vec<&str> = value.split_whitespace().collect();
-                bridge
-                    .parse_repaired_to_sound_tokens(&tokens)
-                    .map_err(|err| err.to_string())?;
-            }
-            "TransitionToOCL" => {
-                let tokens: Vec<&str> = value.split_whitespace().collect();
-                bridge
-                    .parse_bridge_effect_tokens(&tokens, false)
-                    .map_err(|err| err.to_string())?;
-            }
-            "TransitionToFX" => {
-                let tokens: Vec<&str> = value.split_whitespace().collect();
-                bridge
-                    .parse_bridge_effect_tokens(&tokens, true)
-                    .map_err(|err| err.to_string())?;
-            }
-            _ => unreachable!("field was validated against C++ terrain bridge table"),
-        }
-    }
-
-    Ok(())
-}
-
 /// INI parsing functions for terrain bridges
 pub struct IniTerrainBridge;
 
 impl IniTerrainBridge {
-    /// Parse terrain bridge definition - equivalent to INI::parseTerrainBridgeDefinition
-    pub fn parse_terrain_bridge_definition(
-        ini: &mut INI,
-        name: AsciiString,
-    ) -> TerrainBridgeResult<()> {
-        if name.is_empty() {
-            return Err(TerrainBridgeError::InvalidName);
-        }
-
-        let terrain_roads_handle = initialize_terrain_roads();
-        let mut terrain_roads = terrain_roads_handle.write();
-
-        if let Some(existing_road) = terrain_roads.find_road(&name) {
-            if !existing_road.is_bridge {
-                return Err(TerrainBridgeError::ConflictingType);
-            }
-        }
-
-        let mut context = BridgeParseContext::new(name.clone());
-
-        ini.init_from_ini_with_fields(&mut context, BRIDGE_PARSE_TABLE)
-            .map_err(|err| match err {
-                INIError::InvalidData => TerrainBridgeError::InvalidData,
-                INIError::UnknownToken => TerrainBridgeError::ParseError(format!(
-                    "Unknown token while parsing bridge '{}'",
-                    name.as_str()
-                )),
-                other => TerrainBridgeError::ParseError(other.to_string()),
-            })?;
-
-        apply_cpp_bridge_properties(&mut context.bridge, &context.properties)
-            .map_err(TerrainBridgeError::ParseError)?;
-
-        if !context.bridge.is_valid() {
-            return Err(TerrainBridgeError::ParseError(
-                "Invalid bridge configuration".to_string(),
-            ));
-        }
-
-        terrain_roads.register_road_type(context.bridge);
-        Ok(())
-    }
-
-    /// Parse a complete terrain bridge block from pre-collected properties
-    pub fn parse_terrain_bridge_block(
-        name: AsciiString,
-        properties: HashMap<String, String>,
-    ) -> TerrainBridgeResult<TerrainRoadType> {
-        if name.is_empty() {
-            return Err(TerrainBridgeError::InvalidName);
-        }
-
-        let mut bridge = TerrainRoadType::new_bridge(name);
-        apply_cpp_bridge_properties(&mut bridge, &properties)
-            .map_err(TerrainBridgeError::ParseError)?;
-
-        if !bridge.is_valid() {
-            return Err(TerrainBridgeError::ParseError(
-                "Invalid bridge configuration".to_string(),
-            ));
-        }
-
-        Ok(bridge)
-    }
 
     /// Find a terrain bridge by name
     pub fn find_terrain_bridge_by_name(name: &AsciiString) -> Option<TerrainRoadType> {
@@ -1453,130 +925,6 @@ mod tests {
     }
 
     #[test]
-    fn bridge_block_accepts_cpp_field_table_fields() {
-        let mut properties = HashMap::new();
-        properties.insert("BridgeScale".to_string(), "1.25".to_string());
-        properties.insert(
-            "ScaffoldObjectName".to_string(),
-            "BridgeScaffold".to_string(),
-        );
-        properties.insert(
-            "ScaffoldSupportObjectName".to_string(),
-            "BridgeSupport".to_string(),
-        );
-        properties.insert("RadarColor".to_string(), "10 20 30".to_string());
-        properties.insert("TransitionEffectsHeight".to_string(), "18.5".to_string());
-        properties.insert("NumFXPerType".to_string(), "3".to_string());
-        properties.insert("BridgeModelName".to_string(), "BridgeModel".to_string());
-        properties.insert("Texture".to_string(), "BridgeTexture.tga".to_string());
-        properties.insert(
-            "BridgeModelNameDamaged".to_string(),
-            "BridgeModelDamaged".to_string(),
-        );
-        properties.insert(
-            "TextureDamaged".to_string(),
-            "BridgeDamaged.tga".to_string(),
-        );
-        properties.insert(
-            "BridgeModelNameReallyDamaged".to_string(),
-            "BridgeModelReallyDamaged".to_string(),
-        );
-        properties.insert(
-            "TextureReallyDamaged".to_string(),
-            "BridgeReallyDamaged.tga".to_string(),
-        );
-        properties.insert(
-            "BridgeModelNameBroken".to_string(),
-            "BridgeModelBroken".to_string(),
-        );
-        properties.insert("TextureBroken".to_string(), "BridgeBroken.tga".to_string());
-        properties.insert("TowerObjectNameFromLeft".to_string(), "TowerFL".to_string());
-        properties.insert(
-            "TowerObjectNameFromRight".to_string(),
-            "TowerFR".to_string(),
-        );
-        properties.insert("TowerObjectNameToLeft".to_string(), "TowerTL".to_string());
-        properties.insert("TowerObjectNameToRight".to_string(), "TowerTR".to_string());
-        properties.insert(
-            "DamagedToSound".to_string(),
-            "BridgeDamagedSound".to_string(),
-        );
-        properties.insert(
-            "RepairedToSound".to_string(),
-            "BridgeRepairedSound".to_string(),
-        );
-        properties.insert(
-            "TransitionToOCL".to_string(),
-            "Transition:Damage ToState:Medium EffectNum:1 OCL:BridgeOCL".to_string(),
-        );
-        properties.insert(
-            "TransitionToFX".to_string(),
-            "Transition:Repair ToState:Medium EffectNum:2 FX:BridgeFX".to_string(),
-        );
-
-        let bridge =
-            IniTerrainBridge::parse_terrain_bridge_block(AsciiString::from("Bridge"), properties)
-                .unwrap();
-
-        assert_eq!(bridge.bridge_scale, 1.25);
-        assert_eq!(bridge.scaffold_object_name.as_str(), "BridgeScaffold");
-        assert_eq!(
-            bridge.scaffold_support_object_name.as_str(),
-            "BridgeSupport"
-        );
-        assert_eq!(bridge.radar_color.as_str(), "10 20 30");
-        assert_eq!(bridge.transition_effects_height, 18.5);
-        assert_eq!(bridge.num_fx_per_type, 3);
-        assert_eq!(bridge.model_name.as_str(), "BridgeModel");
-        assert_eq!(bridge.texture_name.as_str(), "BridgeTexture.tga");
-        assert_eq!(
-            bridge.bridge_model_name_damaged.as_str(),
-            "BridgeModelDamaged"
-        );
-        assert_eq!(
-            bridge.bridge_model_name_really_damaged.as_str(),
-            "BridgeModelReallyDamaged"
-        );
-        assert_eq!(
-            bridge.bridge_model_name_broken.as_str(),
-            "BridgeModelBroken"
-        );
-        assert_eq!(bridge.texture_damaged.as_str(), "BridgeDamaged.tga");
-        assert_eq!(
-            bridge.texture_really_damaged.as_str(),
-            "BridgeReallyDamaged.tga"
-        );
-        assert_eq!(bridge.texture_broken.as_str(), "BridgeBroken.tga");
-        assert_eq!(bridge.tower_object_name_from_left.as_str(), "TowerFL");
-        assert_eq!(bridge.tower_object_name_from_right.as_str(), "TowerFR");
-        assert_eq!(bridge.tower_object_name_to_left.as_str(), "TowerTL");
-        assert_eq!(bridge.tower_object_name_to_right.as_str(), "TowerTR");
-        assert_eq!(
-            bridge
-                .get_damage_to_sound_string(BODY_DAMAGED_INDEX)
-                .unwrap()
-                .as_str(),
-            "BridgeDamagedSound"
-        );
-        assert_eq!(
-            bridge
-                .get_repaired_to_sound_string(BODY_DAMAGED_INDEX)
-                .unwrap()
-                .as_str(),
-            "BridgeRepairedSound"
-        );
-        assert_eq!(
-            bridge.get_damage_to_ocl_string(2, 0).unwrap().as_str(),
-            "BridgeOCL"
-        );
-        assert_eq!(
-            bridge.get_repaired_to_fx_string(2, 1).unwrap().as_str(),
-            "BridgeFX"
-        );
-        assert!(bridge.properties.is_empty());
-    }
-
-    #[test]
     fn bridge_block_rejects_fields_outside_cpp_parse_table() {
         for field in [
             "Material",
@@ -1640,15 +988,6 @@ mod tests {
             )
             .is_err()
         );
-    }
-
-    #[test]
-    fn test_terrain_roads_registry_singleton() {
-        let handle_a = initialize_terrain_roads();
-        let handle_b = initialize_terrain_roads();
-
-        assert!(handle_a.same_group(&handle_b));
-        assert!(get_terrain_roads().is_some());
     }
 
     #[test]

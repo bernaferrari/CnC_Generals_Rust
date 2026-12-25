@@ -23,11 +23,6 @@ use crate::gui::{Color, GameWindow, WindowMessage, WindowMsgData};
 use game_engine::common::name_key_generator::NameKeyGenerator;
 use game_network::gamespy::peer_defs::{GameSpyInfo, get_gamespy_info};
 
-/// C++ `TheNameKeyGenerator->nameToKey` stored as `WindowId` (`i32`).
-pub fn name_to_window_id(name: &str) -> i32 {
-    NameKeyGenerator::name_to_key(name) as i32
-}
-
 /// Unpack a GameSpy / `GameMakeColor` packed word into the GUI `Color` struct.
 ///
 /// C++ `GameMakeColor` (`Color.h:37-40`) packs
@@ -127,15 +122,6 @@ mod tests {
         assert_eq!(color.b, 0x33);
         assert_eq!(color.a, 0xAA);
         assert_eq!(packed, (0xAAu32 << 24) | (0x11 << 16) | (0x22 << 8) | 0x33);
-    }
-
-    #[test]
-    fn name_to_window_id_is_stable_i32_when_same_name() {
-        crate::test_support::ensure_ambient_host();
-        let first = name_to_window_id("WOLWelcomeMenu.wnd:ButtonBack");
-        let second = name_to_window_id("WOLWelcomeMenu.wnd:ButtonBack");
-        assert_eq!(first, second);
-        assert_ne!(first, 0);
     }
 
     #[test]

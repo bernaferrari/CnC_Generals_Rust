@@ -412,43 +412,6 @@ impl ControlBarCallbacks {
         }
     }
 
-    /// Show the receiving bar. Parent lookup is performed by the caller;
-    /// no process-global control bar or tactical view participates.
-    pub fn show_control_bar_owned(
-        &mut self,
-        bar: &mut ControlBar,
-        viewport: &mut dyn ControlBarViewport,
-        parent: Option<std::rc::Rc<std::cell::RefCell<GameWindow>>>,
-        replay: bool,
-        immediate: bool,
-        receiving_manager: &mut crate::gui::window_manager::WindowManager,
-        effects: &mut crate::gui::game_window::WindowEventEffects<'_>,
-    ) {
-        self.show_control_bar_owned_with_upgrade_source(bar, viewport, parent, replay, immediate, crate::gui::gui_callbacks::control_bar_popup_description::UpgradeTooltipSource::Standalone, receiving_manager, effects);
-    }
-    pub fn show_control_bar_owned_with_upgrade_source(
-        &mut self,
-        bar: &mut ControlBar,
-        viewport: &mut dyn ControlBarViewport,
-        parent: Option<std::rc::Rc<std::cell::RefCell<GameWindow>>>,
-        replay: bool,
-        immediate: bool,
-        upgrade_source: crate::gui::gui_callbacks::control_bar_popup_description::UpgradeTooltipSource<'_>,
-        receiving_manager: &mut crate::gui::window_manager::WindowManager,
-        effects: &mut crate::gui::game_window::WindowEventEffects<'_>,
-    ) {
-        self.show_control_bar_receiving(
-            bar,
-            viewport,
-            parent,
-            replay,
-            immediate,
-            upgrade_source,
-            TheScriptEngine::is_game_ending(),
-            receiving_manager,
-            effects,
-        );
-    }
     pub fn show_control_bar_receiving(
         &mut self,
         bar: &mut ControlBar,
@@ -1487,9 +1450,6 @@ pub fn show_control_bar(
         local_player_side,
     )
 }
-pub fn is_control_bar_visible(effects: &crate::gui::game_window::WindowEventEffects<'_>) -> bool {
-    effects.control_bar_callbacks().is_visible()
-}
 
 #[cfg(test)]
 mod tests {
@@ -1560,24 +1520,6 @@ mod tests {
         fn set_height_px(&mut self, height: i32) {
             self.height = height;
         }
-    }
-
-    #[test]
-    fn test_control_bar_callbacks() {
-        crate::test_support::ensure_ambient_host();
-        with_receiving_observation(test_observation(false, false, false), |effects| {
-            effects.with_manager(|manager, effects| {
-                assert!(is_control_bar_visible(effects));
-                assert!(hide_control_bar(true, manager, effects).is_ok());
-                assert!(!is_control_bar_visible(effects));
-                assert!(show_control_bar(true, manager, effects).is_ok());
-                assert!(is_control_bar_visible(effects));
-                assert!(toggle_control_bar(true, manager, effects).is_ok());
-                assert!(!is_control_bar_visible(effects));
-                assert!(toggle_control_bar(true, manager, effects).is_ok());
-                assert!(is_control_bar_visible(effects));
-            });
-        });
     }
 
     #[test]
@@ -1696,69 +1638,6 @@ mod tests {
     }
 
     #[test]
-    fn client_callback_actions_are_independent() {
-        crate::test_support::ensure_ambient_host();
-        let mut a = crate::core::GameClient::new().unwrap();
-        let mut b = crate::core::GameClient::new().unwrap();
-        let mut bar = ControlBar::new();
-        let mut viewport = OwnedViewport {
-            display: (800, 600),
-            height: 600,
-        };
-        let first_id = a.with_window_event_effects(None, |effects| {
-            effects.with_manager(|manager, effects| {
-                let parent = manager
-                    .create_window(None, 0, 0, 100, 100, effects)
-                    .unwrap();
-                hide_control_bar_owned(
-                    &mut bar,
-                    &mut viewport,
-                    Some(parent.clone()),
-                    true,
-                    true,
-                    manager,
-                    effects,
-                );
-                assert!(parent.borrow().is_hidden());
-                assert!(!residual_control_bar_is_visible(effects));
-                assert_eq!(
-                    residual_control_bar_last_action(effects),
-                    ResidualControlBarAction::Hide
-                );
-                let id = parent.borrow().get_id();
-                id
-            })
-        });
-        let second_id = b.with_window_event_effects(None, |effects| {
-            let id = effects.with_manager(|manager, effects| {
-                let parent = manager
-                    .create_window(None, 0, 0, 100, 100, effects)
-                    .unwrap();
-                parent.borrow_mut().hide(false, manager).unwrap();
-                assert!(!parent.borrow().is_hidden());
-                let id = parent.borrow().get_id();
-                id
-            });
-            assert!(residual_control_bar_is_visible(effects));
-            assert_eq!(
-                residual_control_bar_last_action(effects),
-                ResidualControlBarAction::None
-            );
-            assert!(
-                !simulate_control_bar_options_button_gadget_selected(effects),
-                "missing button cannot report a click"
-            );
-            id
-        });
-        assert_eq!(
-            first_id, second_id,
-            "identity collision does not select the peer callback state"
-        );
-        drop(b);
-        a.with_window_event_effects(None, |effects| assert!(!is_control_bar_visible(effects)));
-    }
-
-    #[test]
     fn native_visibility_and_resize_match_the_logical_grid_without_a_parent() {
         crate::test_support::ensure_ambient_host();
         let owner = crate::gui::window_manager::WindowManagerOwner::new();
@@ -1779,185 +1658,6 @@ mod tests {
             assert_eq!(viewport.height, 2160);
             assert!(callbacks.is_visible());
             assert_eq!(manager.window_count(), 0);
-        });
-    }
-
-    #[test]
-    fn owned_stage_and_visibility_write_receiving_integer_height_only() {
-        crate::test_support::ensure_ambient_host();
-        let owner = crate::gui::window_manager::WindowManagerOwner::new();
-        let mut viewport = OwnedViewport {
-            display: (801, 601),
-            height: 601,
-        };
-        let peer = OwnedViewport {
-            display: (1024, 777),
-            height: 555,
-        };
-        let mut bar = ControlBar::new();
-        let parent = std::rc::Rc::new(std::cell::RefCell::new(GameWindow::new()));
-        let _ = parent.borrow_mut().set_position(17, 31);
-        crate::gui::game_window::WindowEventEffects::with_standalone(|effects| {
-            owner.with_manager(|manager| {
-                bar.switch_control_bar_stage_owned(
-                    ControlBarStage::Default,
-                    &mut viewport,
-                    false,
-                    Some(&mut parent.borrow_mut()),
-                    manager,
-                );
-                assert_eq!(viewport.height, 480);
-                bar.switch_control_bar_stage_owned(
-                    ControlBarStage::Low,
-                    &mut viewport,
-                    false,
-                    Some(&mut parent.borrow_mut()),
-                    manager,
-                );
-                assert_eq!(viewport.height, 601);
-                assert_eq!(parent.borrow().get_position(), (17, 540));
-                bar.switch_control_bar_stage_owned(
-                    ControlBarStage::Hidden,
-                    &mut viewport,
-                    false,
-                    Some(&mut parent.borrow_mut()),
-                    manager,
-                );
-                assert_eq!(viewport.height, 601);
-                assert!(parent.borrow().is_hidden());
-                bar.switch_control_bar_stage_owned(
-                    ControlBarStage::Default,
-                    &mut viewport,
-                    true,
-                    Some(&mut parent.borrow_mut()),
-                    manager,
-                );
-                assert_eq!(bar.get_control_bar_stage(), ControlBarStage::Hidden);
-                bar.switch_control_bar_stage_owned(
-                    ControlBarStage::Squished,
-                    &mut viewport,
-                    false,
-                    Some(&mut parent.borrow_mut()),
-                    manager,
-                );
-                assert_eq!(bar.get_control_bar_stage(), ControlBarStage::Hidden);
-                let mut callbacks = ControlBarCallbacks::new();
-                callbacks.show_control_bar_owned(
-                    &mut bar,
-                    &mut viewport,
-                    Some(parent.clone()),
-                    false,
-                    true,
-                    manager,
-                    effects,
-                );
-                assert_eq!(viewport.height, 480);
-                assert!(!parent.borrow().is_hidden());
-                callbacks.hide_control_bar_owned(
-                    &mut bar,
-                    &mut viewport,
-                    Some(parent.clone()),
-                    true,
-                    true,
-                    manager,
-                );
-                assert_eq!(viewport.height, 601);
-                assert!(parent.borrow().is_hidden());
-                callbacks.show_control_bar_owned(
-                    &mut bar,
-                    &mut viewport,
-                    None,
-                    false,
-                    true,
-                    manager,
-                    effects,
-                );
-                assert_eq!(
-                    viewport.height, 601,
-                    "missing parent cannot resize receiving view"
-                );
-                assert_eq!(peer.height, 555);
-            });
-        });
-    }
-
-    #[test]
-    fn owned_window_animation_advances_only_receiving_manager_and_hides_after_reverse() {
-        crate::test_support::ensure_ambient_host();
-        let owner = crate::gui::window_manager::WindowManagerOwner::new();
-        let peer_owner = crate::gui::window_manager::WindowManagerOwner::new();
-        let mut viewport = OwnedViewport {
-            display: (800, 600),
-            height: 600,
-        };
-        let mut peer_viewport = OwnedViewport {
-            display: (800, 600),
-            height: 600,
-        };
-        let mut bar = ControlBar::new();
-        let mut peer_bar = ControlBar::new();
-        let parent = std::rc::Rc::new(std::cell::RefCell::new(GameWindow::new()));
-        let peer = std::rc::Rc::new(std::cell::RefCell::new(GameWindow::new()));
-        let _ = parent.borrow_mut().set_position(20, 40);
-        let _ = peer.borrow_mut().set_position(20, 40);
-        let mut callbacks = ControlBarCallbacks::new();
-        let mut peer_callbacks = ControlBarCallbacks::new();
-        let initial = crate::gui::game_window::WindowEventEffects::with_standalone(|effects| {
-            owner.with_manager(|manager| {
-                callbacks.show_control_bar_owned(
-                    &mut bar,
-                    &mut viewport,
-                    Some(parent.clone()),
-                    false,
-                    false,
-                    manager,
-                    effects,
-                );
-            });
-            peer_owner.with_manager(|manager| {
-                peer_callbacks.show_control_bar_owned(
-                    &mut peer_bar,
-                    &mut peer_viewport,
-                    Some(peer.clone()),
-                    false,
-                    false,
-                    manager,
-                    effects,
-                );
-            });
-            let initial = parent.borrow().get_position();
-            assert_ne!(initial, (20, 40));
-            assert_eq!(peer.borrow().get_position(), initial);
-            initial
-        });
-        let now = generals_ui::AnimationInstant::now() + std::time::Duration::from_secs(1);
-        owner.with_manager(|manager| {
-            callbacks.update_window_animations_at(Some(parent.clone()), now, manager);
-            assert_ne!(parent.borrow().get_position(), initial);
-            assert_eq!(peer.borrow().get_position(), initial);
-            for _ in 0..100 {
-                callbacks.update_window_animations_at(Some(parent.clone()), now, manager);
-            }
-            assert_eq!(parent.borrow().get_position(), (20, 40));
-            assert!(!parent.borrow().is_hidden());
-            callbacks.hide_control_bar_owned(
-                &mut bar,
-                &mut viewport,
-                Some(parent.clone()),
-                true,
-                false,
-                manager,
-            );
-            assert!(
-                !parent.borrow().is_hidden(),
-                "reverse hides only after completion"
-            );
-            for _ in 0..100 {
-                callbacks.update_window_animations_at(Some(parent.clone()), now, manager);
-            }
-            assert!(parent.borrow().is_hidden());
-            assert_eq!(peer.borrow().get_position(), initial);
-            assert!(!peer.borrow().is_hidden());
         });
     }
 
@@ -2121,16 +1821,6 @@ fn residual_control_bar_action_store(
     effects: &mut crate::gui::game_window::WindowEventEffects<'_>,
 ) {
     effects.control_bar_callbacks_mut().last_action = action;
-}
-pub fn residual_control_bar_last_action(
-    effects: &crate::gui::game_window::WindowEventEffects<'_>,
-) -> ResidualControlBarAction {
-    effects.control_bar_callbacks().last_action
-}
-pub fn residual_control_bar_is_visible(
-    effects: &crate::gui::game_window::WindowEventEffects<'_>,
-) -> bool {
-    effects.control_bar_callbacks().state.visible
 }
 /// Bind only an existing receiving ControlBar; absence is a miss.
 pub fn simulate_control_bar_bind_controls(

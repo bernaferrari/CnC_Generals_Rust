@@ -136,10 +136,6 @@ impl RenderObjClassId {
         self as u32
     }
 
-    /// Indicates whether the ID maps to the unknown sentinel.
-    pub fn is_unknown(self) -> bool {
-        matches!(self, Self::Unknown)
-    }
 }
 
 #[cfg(test)]
@@ -166,10 +162,4 @@ mod tests {
         assert_eq!(RenderObjClassId::from_u32(id.as_u32()), id);
     }
 
-    #[test]
-    fn render_obj_classid_unknown_maps() {
-        let id = RenderObjClassId::from_u32(0xABCD);
-        assert!(id.is_unknown());
-        assert_eq!(id.as_u32(), 0xFFFF_FFFF);
-    }
 }

@@ -9,9 +9,6 @@ pub const TEX_2X: i32 = 2;
 /// C++ `TEX4X` terrain-background texture multiplier.
 pub const TEX_4X: i32 = 4;
 
-const MIP_DISTANCE: f32 = 310.0;
-const MIP_SLOP: f32 = 40.0;
-
 /// CPU mirror of C++ `m_cullStatus`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[repr(i32)]
@@ -115,23 +112,6 @@ impl TerrainBackgroundBounds {
         self.max[2] = self.max[2].max(z);
     }
 
-    fn center_and_extent(&self) -> Option<([f32; 3], [f32; 3])> {
-        if self.is_empty() {
-            return None;
-        }
-        Some((
-            [
-                (self.min[0] + self.max[0]) * 0.5,
-                (self.min[1] + self.max[1]) * 0.5,
-                (self.min[2] + self.max[2]) * 0.5,
-            ],
-            [
-                (self.max[0] - self.min[0]) * 0.5,
-                (self.max[1] - self.min[1]) * 0.5,
-                (self.max[2] - self.min[2]) * 0.5,
-            ],
-        ))
-    }
 }
 
 impl Default for TerrainBackgroundBounds {
@@ -225,16 +205,6 @@ impl W3DTerrainBackground {
         self.set_flip_recursive(map, 0, 0, self.width);
     }
 
-    /// C++ `doPartialUpdate`, which immediately delegates to `doTesselatedUpdate`.
-    pub fn do_partial_update<M: TerrainBackgroundHeightMap>(
-        &mut self,
-        partial_range: IRegion2D,
-        map: &M,
-        do_textures: bool,
-    ) -> &TerrainBackgroundBuffers {
-        self.do_tessellated_update(partial_range, map, do_textures)
-    }
-
     /// C++ `doTesselatedUpdate`.
     pub fn do_tessellated_update<M: TerrainBackgroundHeightMap>(
         &mut self,
@@ -306,65 +276,6 @@ impl W3DTerrainBackground {
         &self.cached_buffers
     }
 
-    /// C++ `updateCenter`, using a caller-provided cull result in place of `CameraClass::Cull_Box`.
-    pub fn update_center(&mut self, camera_pos: [f32; 3], culled: bool) {
-        self.cull_status = if culled {
-            TerrainBackgroundCullStatus::Invisible
-        } else {
-            TerrainBackgroundCullStatus::Visible
-        };
-
-        if self.cull_status == TerrainBackgroundCullStatus::Invisible {
-            self.terrain_texture_2x_requested = false;
-            self.terrain_texture_4x_requested = false;
-            self.tex_multiplier = TEX_1X;
-            return;
-        }
-
-        let Some((center, extent)) = self.cached_buffers.bounds.center_and_extent() else {
-            self.tex_multiplier = TEX_1X;
-            return;
-        };
-
-        let mip_4x_distance_sqr = square(MIP_DISTANCE + MIP_SLOP);
-        let mip_2x_distance_sqr = square(2.0 * MIP_DISTANCE + MIP_SLOP);
-        let mip_lod_distance_sqr = square(4.0 * MIP_DISTANCE + MIP_SLOP);
-        let mut min_dist_sqr = 2.0 * mip_2x_distance_sqr;
-
-        for i in -1..=1 {
-            for j in -1..=1 {
-                for k in -1..=1 {
-                    let corner = [
-                        center[0] + extent[0] * i as f32,
-                        center[1] + extent[1] * j as f32,
-                        center[2] + extent[2] * k as f32,
-                    ];
-                    let dist_sqr = square(camera_pos[0] - corner[0])
-                        + square(camera_pos[1] - corner[1])
-                        + square(camera_pos[2] - corner[2]);
-                    if dist_sqr < min_dist_sqr {
-                        min_dist_sqr = dist_sqr;
-                    }
-                }
-            }
-        }
-
-        self.tex_multiplier = TEX_1X;
-        if min_dist_sqr < mip_4x_distance_sqr {
-            self.tex_multiplier = TEX_4X;
-        } else if min_dist_sqr < mip_2x_distance_sqr {
-            self.tex_multiplier = TEX_2X;
-        } else {
-            self.terrain_texture_4x_requested = false;
-            self.terrain_texture_2x_requested = false;
-            self.terrain_texture_lod = if min_dist_sqr > mip_lod_distance_sqr {
-                1
-            } else {
-                0
-            };
-        }
-    }
-
     /// C++ `updateTexture`, mirrored as CPU texture-request state.
     pub fn update_texture(&mut self) {
         if self.cull_status == TerrainBackgroundCullStatus::Invisible {
@@ -392,13 +303,6 @@ impl W3DTerrainBackground {
     /// Access cached buffers.
     pub fn buffers(&self) -> &TerrainBackgroundBuffers {
         &self.cached_buffers
-    }
-
-    /// Query C++ flip state for a global sample.
-    pub fn get_flip_state(&self, x: i32, y: i32) -> bool {
-        let lx = x - self.x_origin;
-        let ly = y - self.y_origin;
-        self.get_flip_local(lx, ly)
     }
 
     /// Width passed to allocation.
@@ -732,44 +636,6 @@ mod tests {
         fn border_size_inline(&self) -> i32 {
             self.border
         }
-    }
-
-    #[test]
-    fn flat_patch_sets_only_corners_and_emits_two_triangles() {
-        crate::test_support::ensure_ambient_host();
-        let map = TestMap::flat(5, 5, 7);
-        let mut background = W3DTerrainBackground::new();
-        background.allocate_terrain_buffers(&map, 0, 0, 4);
-
-        let buffers = background
-            .do_tessellated_update(IRegion2D::new(0, 0, 4, 4), &map, true)
-            .clone();
-
-        assert_eq!(buffers.vertices.len(), 4);
-        assert_eq!(buffers.indices, vec![0, 1, 2, 2, 1, 3]);
-        assert!(background.get_flip_state(0, 0));
-        assert!(background.get_flip_state(4, 0));
-        assert!(background.get_flip_state(4, 4));
-        assert!(background.get_flip_state(0, 4));
-        assert!(!background.get_flip_state(2, 2));
-    }
-
-    #[test]
-    fn nonflat_patch_recurses_to_required_subpatch_corners() {
-        crate::test_support::ensure_ambient_host();
-        let mut map = TestMap::flat(5, 5, 7);
-        map.set(2, 2, 9);
-        let mut background = W3DTerrainBackground::new();
-        background.allocate_terrain_buffers(&map, 0, 0, 4);
-
-        let buffers = background
-            .do_tessellated_update(IRegion2D::new(0, 0, 4, 4), &map, false)
-            .clone();
-
-        assert_eq!(buffers.vertices.len(), 25);
-        assert_eq!(buffers.indices.len(), 96);
-        assert!(background.get_flip_state(2, 2));
-        assert_eq!(buffers.indices.len() % 3, 0);
     }
 
     #[test]

@@ -113,14 +113,6 @@ impl WindowManager {
         self.win_get_window_from_id_with_selected(None, id, selected)
     }
 
-    pub fn find_window_from_id(
-        &self,
-        base_window: &Rc<RefCell<GameWindow>>,
-        id: WindowId,
-    ) -> Option<Rc<RefCell<GameWindow>>> {
-        self.win_get_window_from_id(Some(base_window), id)
-    }
-
     pub fn win_get_window_from_id(
         &self,
         base_window: Option<&Rc<RefCell<GameWindow>>>,
@@ -243,21 +235,6 @@ impl WindowManager {
         }
     }
 
-    /// Hide windows in ID range
-    pub fn hide_windows_in_range(
-        &mut self,
-        base_window: &Rc<RefCell<GameWindow>>,
-        first: WindowId,
-        last: WindowId,
-        hide: bool,
-    ) {
-        for id in first..=last {
-            if let Some(window) = self.find_window_from_id(base_window, id) {
-                let _ = self.hide_window(&window, hide);
-            }
-        }
-    }
-
     /// C++ winHide: update canonical visibility before focus/modal/capture cleanup.
     pub fn hide_window(
         &mut self,
@@ -316,21 +293,6 @@ impl WindowManager {
         let (_, mut access) = self.transition_parts(selected);
         access.enable_tree(window, enable);
         Ok(())
-    }
-
-    /// Enable windows in ID range
-    pub fn enable_windows_in_range(
-        &mut self,
-        base_window: &Rc<RefCell<GameWindow>>,
-        first: WindowId,
-        last: WindowId,
-        enable: bool,
-    ) {
-        for id in first..=last {
-            if let Some(window) = self.find_window_from_id(base_window, id) {
-                let _ = window.borrow_mut().enable(enable);
-            }
-        }
     }
 
 }

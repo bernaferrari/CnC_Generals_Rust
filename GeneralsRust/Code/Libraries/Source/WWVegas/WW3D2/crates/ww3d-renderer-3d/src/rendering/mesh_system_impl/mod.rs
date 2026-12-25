@@ -23,9 +23,7 @@ use crate::bounding_volumes::sphere::SphereClass;
 use ww3d_core::errors::{W3DError as W3dError, W3DResult as W3dResult};
 
 use crate::core::error::RendererResult;
-use crate::material_system::{
-    MaterialFactory, MaterialPassClass, TextureStageSettings, VertexMaterialClass,
-};
+use crate::material_system::{MaterialPassClass, TextureStageSettings, VertexMaterialClass};
 use crate::render_object_system::{
     AABoxCollisionResult, AABoxCollisionTestClass, AABoxIntersectionTestClass, DecalGeneratorClass,
     OBBoxCollisionResult, OBBoxCollisionTestClass, OBBoxIntersectionTestClass, RayCollisionResult,
@@ -110,10 +108,7 @@ pub use static_sort::{StaticSortEntry, StaticSortFlushGuard, StaticSortManager};
 /// Sort levels for static sort lists (transparency sorting)
 /// CRITICAL: These values MUST match C++ w3d_file.h exactly!
 pub const SORT_LEVEL_NONE: u32 = 0; // No sorting - renders in default order
-pub const MAX_SORT_LEVEL: u32 = 32;
 pub const SORT_LEVEL_BIN1: u32 = 20; // Close transparent objects
-pub const SORT_LEVEL_BIN2: u32 = 15; // Medium distance transparent
-pub const SORT_LEVEL_BIN3: u32 = 10; // Far transparent objects
 
 // Blend modes for materials
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -380,21 +375,6 @@ pub struct MeshClass {
     bone_palette_version: u64,
     uv_offset_override: Option<[f32; 2]>,
 }
-
-/// Concatenated live sources for residual `include_str!` scans.
-pub const MESH_SYSTEM_SRC: &str = concat!(
-    include_str!("mod.rs"),
-    include_str!("helpers.rs"),
-    include_str!("model_collision.rs"),
-    include_str!("model.rs"),
-    include_str!("dx8.rs"),
-    include_str!("mesh.rs"),
-    include_str!("mesh_ops.rs"),
-    include_str!("static_sort.rs"),
-    include_str!("render_manager.rs"),
-    include_str!("materials.rs"),
-    include_str!("render_obj.rs"),
-);
 
 pub(crate) use soft_shadow::soft_shadow_edges;
 pub(crate) use static_sort::{StaticSortState, default_static_sort_state};

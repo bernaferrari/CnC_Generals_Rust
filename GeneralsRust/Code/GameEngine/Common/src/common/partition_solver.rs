@@ -274,15 +274,6 @@ impl PartitionObject {
         }
     }
 
-    pub fn with_team(mut self, team_id: u32) -> Self {
-        self.team_id = Some(team_id);
-        self
-    }
-
-    pub fn with_radius(mut self, radius: f32) -> Self {
-        self.radius = radius;
-        self
-    }
 }
 
 /// Grid cell containing object IDs
@@ -387,11 +378,6 @@ impl PartitionSolver {
         Self::new(10000.0, 10000.0, 100.0)
     }
 
-    /// Enable or disable statistics collection
-    pub fn set_stats_enabled(&mut self, enabled: bool) {
-        self.enable_stats = enabled;
-    }
-
     /// Get current statistics
     pub fn get_stats(&self) -> &PartitionStats {
         &self.stats
@@ -425,13 +411,6 @@ impl PartitionSolver {
         (x, y)
     }
 
-    /// Get cell bounds in world space
-    pub fn get_cell_bounds(&self, cell_x: i32, cell_y: i32) -> Rect {
-        let min_x = cell_x as f32 * self.cell_size;
-        let min_y = cell_y as f32 * self.cell_size;
-        Rect::new(min_x, min_y, min_x + self.cell_size, min_y + self.cell_size)
-    }
-
     /// Get cells within a radius (for circular queries)
     fn get_cells_in_radius(&self, center: Point2D, radius: f32) -> Vec<(i32, i32)> {
         let min_x = center.x - radius;
@@ -441,20 +420,6 @@ impl PartitionSolver {
 
         let min_cell = self.get_cell_index(Point2D::new(min_x, min_y));
         let max_cell = self.get_cell_index(Point2D::new(max_x, max_y));
-
-        let mut cells = Vec::new();
-        for x in min_cell.0..=max_cell.0 {
-            for y in min_cell.1..=max_cell.1 {
-                cells.push((x, y));
-            }
-        }
-        cells
-    }
-
-    /// Get cells intersecting a rectangle
-    fn get_cells_in_rect(&self, rect: &Rect) -> Vec<(i32, i32)> {
-        let min_cell = self.get_cell_index(Point2D::new(rect.min_x, rect.min_y));
-        let max_cell = self.get_cell_index(Point2D::new(rect.max_x, rect.max_y));
 
         let mut cells = Vec::new();
         for x in min_cell.0..=max_cell.0 {
@@ -591,162 +556,6 @@ impl PartitionSolver {
         true
     }
 
-    /// Query: Find all objects within a radius of a position
-    pub fn nearby_objects(&self, position: Point2D, radius: f32) -> Vec<ObjectID> {
-        let radius_squared = radius * radius;
-        let cells = self.get_cells_in_radius(position, radius);
-
-        let mut results = HashSet::new();
-
-        for cell_coord in cells {
-            if let Some(cell) = self.grid.get(&cell_coord) {
-                for &object_id in cell.iter() {
-                    if let Some(object) = self.objects.get(&object_id) {
-                        if object.is_active
-                            && object.position.distance_squared_to(&position) <= radius_squared
-                        {
-                            results.insert(object_id);
-                        }
-                    }
-                }
-            }
-        }
-
-        if self.enable_stats {
-            let _stats = self.stats.clone();
-            // Note: stats tracking disabled
-        }
-
-        results.into_iter().collect()
-    }
-
-    /// Query: Find all objects within a rectangular area
-    pub fn objects_in_area(&self, rect: &Rect) -> Vec<ObjectID> {
-        let cells = self.get_cells_in_rect(rect);
-
-        let mut results = HashSet::new();
-
-        for cell_coord in cells {
-            if let Some(cell) = self.grid.get(&cell_coord) {
-                for &object_id in cell.iter() {
-                    if let Some(object) = self.objects.get(&object_id) {
-                        if object.is_active && rect.contains(object.position) {
-                            results.insert(object_id);
-                        }
-                    }
-                }
-            }
-        }
-
-        if self.enable_stats {
-            let _stats = self.stats.clone();
-            // Note: stats tracking disabled
-        }
-
-        results.into_iter().collect()
-    }
-
-    /// Query: Find the closest object to a position
-    pub fn find_closest(&self, position: Point2D, max_distance: Option<f32>) -> Option<ObjectID> {
-        let search_radius = max_distance.unwrap_or(self.width.max(self.height));
-        let mut closest_id = None;
-        let mut closest_distance_sq = search_radius * search_radius;
-
-        let cells = self.get_cells_in_radius(position, search_radius);
-
-        for cell_coord in cells {
-            if let Some(cell) = self.grid.get(&cell_coord) {
-                for &object_id in cell.iter() {
-                    if let Some(object) = self.objects.get(&object_id) {
-                        if object.is_active {
-                            let distance_sq = object.position.distance_squared_to(&position);
-                            if distance_sq < closest_distance_sq {
-                                closest_distance_sq = distance_sq;
-                                closest_id = Some(object_id);
-                            }
-                        }
-                    }
-                }
-            }
-        }
-
-        if self.enable_stats {
-            let _stats = self.stats.clone();
-            // Note: stats tracking disabled
-        }
-
-        closest_id
-    }
-
-    /// Query: Find objects with type filter
-    pub fn nearby_objects_filtered(
-        &self,
-        position: Point2D,
-        radius: f32,
-        filter: ObjectType,
-    ) -> Vec<ObjectID> {
-        let radius_squared = radius * radius;
-        let cells = self.get_cells_in_radius(position, radius);
-
-        let mut results = HashSet::new();
-
-        for cell_coord in cells {
-            if let Some(cell) = self.grid.get(&cell_coord) {
-                for &object_id in cell.iter() {
-                    if let Some(object) = self.objects.get(&object_id) {
-                        if object.is_active
-                            && self.matches_type(object, filter)
-                            && object.position.distance_squared_to(&position) <= radius_squared
-                        {
-                            results.insert(object_id);
-                        }
-                    }
-                }
-            }
-        }
-
-        results.into_iter().collect()
-    }
-
-    /// Query: Find objects with team filter
-    pub fn nearby_objects_by_team(
-        &self,
-        position: Point2D,
-        radius: f32,
-        team_id: Option<u32>,
-        include_neutral: bool,
-    ) -> Vec<ObjectID> {
-        let radius_squared = radius * radius;
-        let cells = self.get_cells_in_radius(position, radius);
-
-        let mut results = HashSet::new();
-
-        for cell_coord in cells {
-            if let Some(cell) = self.grid.get(&cell_coord) {
-                for &object_id in cell.iter() {
-                    if let Some(object) = self.objects.get(&object_id) {
-                        if object.is_active
-                            && object.position.distance_squared_to(&position) <= radius_squared
-                        {
-                            let matches_team = match (team_id, object.team_id) {
-                                (Some(tid), Some(oid)) => tid == oid,
-                                (None, None) => include_neutral,
-                                (_, None) => include_neutral,
-                                _ => false,
-                            };
-
-                            if matches_team {
-                                results.insert(object_id);
-                            }
-                        }
-                    }
-                }
-            }
-        }
-
-        results.into_iter().collect()
-    }
-
     /// Get object data
     pub fn get_object(&self, object_id: ObjectID) -> Option<&PartitionObject> {
         self.objects.get(&object_id)
@@ -773,14 +582,6 @@ impl PartitionSolver {
         self.objects.clear();
         self.object_cells.clear();
         self.stats = PartitionStats::default();
-    }
-
-    /// Helper: Check if object matches type filter
-    fn matches_type(&self, object: &PartitionObject, filter: ObjectType) -> bool {
-        match filter {
-            ObjectType::All => true,
-            _ => object.object_type == filter,
-        }
     }
 
 }

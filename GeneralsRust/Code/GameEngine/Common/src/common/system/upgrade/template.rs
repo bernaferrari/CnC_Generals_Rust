@@ -209,10 +209,6 @@ impl UpgradeTemplate {
         self.display_name_label = label;
     }
 
-    pub fn set_build_time(&mut self, time: Real) {
-        self.build_time = time;
-    }
-
     pub fn set_cost(&mut self, cost: Int) {
         self.cost = cost;
     }

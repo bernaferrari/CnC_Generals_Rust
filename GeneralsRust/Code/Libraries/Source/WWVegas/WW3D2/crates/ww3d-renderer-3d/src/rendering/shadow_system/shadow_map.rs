@@ -6,40 +6,6 @@ use glam::{Mat4, Vec3, Vec4};
 use std::sync::Arc;
 use wgpu::{BindGroup, BindGroupLayout, Device, Queue, Sampler, Texture, TextureView};
 
-fn smoothstep(edge0: f32, edge1: f32, x: f32) -> f32 {
-    if edge0 >= edge1 {
-        return if x < edge0 { 0.0 } else { 1.0 };
-    }
-
-    let t = ((x - edge0) / (edge1 - edge0)).clamp(0.0, 1.0);
-    t * t * (3.0 - 2.0 * t)
-}
-
-fn approximate_shadow_visibility(
-    receiver_depth: f32,
-    occluder_depth_estimate: f32,
-    filter_mode: ShadowFilterMode,
-) -> f32 {
-    let depth_delta = receiver_depth - occluder_depth_estimate;
-    if depth_delta <= 0.0 {
-        return 1.0;
-    }
-
-    let softness = match filter_mode {
-        ShadowFilterMode::None => 0.0,
-        ShadowFilterMode::Pcf2x2 => 0.03,
-        ShadowFilterMode::Pcf4x4 => 0.06,
-        ShadowFilterMode::Pcf8x8 => 0.10,
-        ShadowFilterMode::Soft => 0.15,
-    };
-
-    if softness <= 0.0 {
-        return 0.0;
-    }
-
-    1.0 - smoothstep(0.0, softness, depth_delta)
-}
-
 /// Shadow map quality levels
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum ShadowQuality {
@@ -232,28 +198,6 @@ pub struct ShadowMapStats {
     pub filter_mode: ShadowFilterMode,
 }
 
-/// PCF (Percentage Closer Filtering) kernel sizes
-pub const PCF_KERNEL_2X2: [(f32, f32); 4] = [(-0.5, -0.5), (0.5, -0.5), (-0.5, 0.5), (0.5, 0.5)];
-
-pub const PCF_KERNEL_4X4: [(f32, f32); 16] = [
-    (-1.5, -1.5),
-    (-0.5, -1.5),
-    (0.5, -1.5),
-    (1.5, -1.5),
-    (-1.5, -0.5),
-    (-0.5, -0.5),
-    (0.5, -0.5),
-    (1.5, -0.5),
-    (-1.5, 0.5),
-    (-0.5, 0.5),
-    (0.5, 0.5),
-    (1.5, 0.5),
-    (-1.5, 1.5),
-    (-0.5, 1.5),
-    (0.5, 1.5),
-    (1.5, 1.5),
-];
-
 /// Primitive description for one shadow caster submission.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ShadowCasterPrimitive {
@@ -311,40 +255,6 @@ impl ShadowCasterSubmission {
     }
 }
 
-/// Counters emitted by shadow-caster submission processing.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub struct ShadowCasterRenderStats {
-    pub casters_rendered: u32,
-    pub draw_calls: u32,
-}
-
-fn count_renderable_submissions(submissions: &[ShadowCasterSubmission]) -> ShadowCasterRenderStats {
-    let mut stats = ShadowCasterRenderStats::default();
-    for submission in submissions {
-        if submission.is_renderable() {
-            stats.casters_rendered = stats.casters_rendered.saturating_add(1);
-            stats.draw_calls = stats.draw_calls.saturating_add(1);
-        }
-    }
-    stats
-}
-
-/// Shadow map rendering utilities
-pub struct ShadowMapRenderer {
-    _device: Arc<Device>,
-    _queue: Arc<Queue>,
-}
-
-impl ShadowMapRenderer {
-    pub fn new(device: Arc<Device>, queue: Arc<Queue>) -> Self {
-        Self {
-            _device: device,
-            _queue: queue,
-        }
-    }
-
-}
-
 #[cfg(test)]
 mod tests {
     #[allow(unused_imports)]
@@ -368,33 +278,6 @@ mod tests {
     }
 
     #[test]
-    fn test_pcf_kernels() {
-        assert_eq!(PCF_KERNEL_2X2.len(), 4);
-        assert_eq!(PCF_KERNEL_4X4.len(), 16);
-    }
-
-    #[test]
-    fn test_approximate_shadow_visibility_hard_mode() {
-        assert_eq!(
-            approximate_shadow_visibility(0.4, 0.5, ShadowFilterMode::None),
-            1.0
-        );
-        assert_eq!(
-            approximate_shadow_visibility(0.7, 0.5, ShadowFilterMode::None),
-            0.0
-        );
-    }
-
-    #[test]
-    fn test_approximate_shadow_visibility_soft_modes_are_smoothed() {
-        let hard = approximate_shadow_visibility(0.56, 0.5, ShadowFilterMode::Pcf2x2);
-        let soft = approximate_shadow_visibility(0.56, 0.5, ShadowFilterMode::Soft);
-        assert!(soft > hard);
-        assert!((0.0..=1.0).contains(&hard));
-        assert!((0.0..=1.0).contains(&soft));
-    }
-
-    #[test]
     fn test_shadow_caster_submission_validation() {
         assert!(ShadowCasterSubmission::triangles(3).is_renderable());
         assert!(ShadowCasterSubmission::indexed_triangles(6).is_renderable());
@@ -410,33 +293,4 @@ mod tests {
         assert!(!invalid.is_renderable());
     }
 
-    #[test]
-    fn test_count_renderable_submissions_ignores_empty_work() {
-        let submissions = vec![
-            ShadowCasterSubmission::triangles(12),
-            ShadowCasterSubmission {
-                primitive: ShadowCasterPrimitive::Indexed {
-                    index_count: 0,
-                    first_index: 0,
-                    base_vertex: 0,
-                },
-                first_instance: 0,
-                instance_count: 1,
-            },
-            ShadowCasterSubmission {
-                primitive: ShadowCasterPrimitive::Indexed {
-                    index_count: 24,
-                    first_index: 0,
-                    base_vertex: 0,
-                },
-                first_instance: 0,
-                instance_count: 0,
-            },
-            ShadowCasterSubmission::indexed_triangles(18),
-        ];
-
-        let stats = count_renderable_submissions(&submissions);
-        assert_eq!(stats.casters_rendered, 2);
-        assert_eq!(stats.draw_calls, 2);
-    }
 }

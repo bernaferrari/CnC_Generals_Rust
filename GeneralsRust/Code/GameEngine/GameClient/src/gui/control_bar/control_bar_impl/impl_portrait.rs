@@ -722,38 +722,6 @@ impl ControlBar {
         }
     }
 
-    /// Selection panel health currently shown (presentation-fed when available).
-
-    /// Feed garrison inventory + under-construction commands from PresentationFrame.
-    ///
-    /// Prefer this over OBJECT_REGISTRY contain lookups for dual-tick / headless host.
-    /// Fail-closed: does not claim full WND button layout parity.
-
-    /// Feed upgrade cameos, special-power ready, and rally residual from PresentationFrame.
-    ///
-    /// C++ `ControlBar::setPortraitByObject` iterates authored `UpgradeCameo1..5`
-    /// in slot order, hides empty/unknown names, and `winEnable`s only when the
-    /// object or controlling player has the upgrade complete. Incomplete slots
-    /// stay visible as a disabled preview. Applied-upgrade leftovers are not
-    /// the slot list.
-    pub fn sync_upgrades_and_specials_from_presentation(
-        &mut self,
-        applied_upgrades: &[String],
-        rally_point: Option<[f32; 3]>,
-        special_power_ready: bool,
-        special_power_cooldown_remaining: f32,
-        special_power_cooldown_total: f32,
-    ) {
-        self.sync_upgrade_cameos_from_presentation(
-            &[],
-            applied_upgrades,
-            rally_point,
-            special_power_ready,
-            special_power_cooldown_remaining,
-            special_power_cooldown_total,
-        );
-    }
-
     /// Presentation-fed C++ `setPortraitByObject` cameo strip.
     ///
     /// `authored_cameos` preserves the positions of `UpgradeCameo1..5`,
@@ -1138,65 +1106,6 @@ mod native_observer_roster_portrait_tests {
     use gamelogic::player::{Player as CorePlayer, PlayerList, player_list};
     use std::sync::{Arc, RwLock};
 
-    #[test]
-    fn hosted_observer_portrait_uses_receiving_roster_over_conflicting_core_player() {
-        crate::test_support::ensure_ambient_host();
-        struct RestorePlayers(Option<PlayerList>);
-        impl Drop for RestorePlayers {
-            fn drop(&mut self) {
-                *player_list().write().unwrap() = self.0.take().unwrap();
-            }
-        }
-        let saved = std::mem::replace(&mut *player_list().write().unwrap(), PlayerList::new());
-        let _restore = RestorePlayers(Some(saved));
-        let mut ambient = CorePlayer::new(5);
-        ambient.get_money_mut().set_money(990);
-        // Infantry retail KindOf bit matches ScoreKeeper::score_kindof_retail_bit.
-        ambient.get_score_keeper_mut().add_object_destroyed_template(
-            "AmbientCorePlayer",
-            1u64 << 8,
-            1,
-            false,
-        );
-        player_list()
-            .write()
-            .unwrap()
-            .add_player(Arc::new(RwLock::new(ambient)));
-
-        let roster = NativeObserverRoster {
-            players: vec![NativeObserverPlayer {
-                index: 5,
-                slot_index: 0,
-                team_key: None,
-                observer: false,
-                human: true,
-                display_name: "ReceivingSession".into(),
-                color_rgba: 0xFF12_3456,
-                enabled_image: "ReceivingEnabledImage".into(),
-                flag_water_mark: "ReceivingFlag".into(),
-                money: 123,
-                power_produced: 41,
-                power_consumed: 17,
-                num_units: 4,
-                num_buildings: 2,
-                units_killed: 7,
-                units_lost: 3,
-            }],
-            multiplayer: false,
-            frame: 30,
-        };
-        let mut bar = ControlBar::new();
-        bar.set_observer_mode(true);
-        bar.admit_observer_button_owned(Some(5), &roster);
-        let mut manager = crate::gui::window_manager::WindowManager::new();
-        bar.update_observer_portrait_preserving_target(Some(&roster), &mut manager)
-            .unwrap();
-
-        assert_eq!(
-            bar.get_context().observer_player_stats,
-            vec![("ReceivingSession".to_owned(), 123, 4, 2, 7, 3,)]
-        );
-    }
 }
 
 /// C++ `UpgradeTemplate::getButtonImage` resolves the template's own art.

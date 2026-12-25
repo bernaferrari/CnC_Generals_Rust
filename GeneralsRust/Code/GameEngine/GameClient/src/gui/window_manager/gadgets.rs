@@ -382,15 +382,6 @@ impl WindowManager {
         Ok(())
     }
 
-    pub(crate) fn create_slider_thumb_child(
-        &mut self,
-        slider: &Rc<RefCell<GameWindow>>,
-        layout: &WindowLayoutDefinition,
-        effects: &mut crate::gui::game_window::WindowEventEffects<'_>,
-    ) -> WindowResult<()> {
-        self.create_slider_thumb_child_with_window(slider, layout, None, effects)
-    }
-
     pub(crate) fn create_slider_thumb_child_with_window(
         &mut self,
         slider: &Rc<RefCell<GameWindow>>,

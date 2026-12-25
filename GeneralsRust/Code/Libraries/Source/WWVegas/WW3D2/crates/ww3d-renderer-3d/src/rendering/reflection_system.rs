@@ -51,11 +51,6 @@ impl ReflectionPlane {
         }
     }
 
-    /// Create a horizontal water plane at given height
-    pub fn new_water_plane(height: f32, resolution: (u32, u32)) -> Self {
-        Self::new(Vec3::new(0.0, 1.0, 0.0), height, resolution)
-    }
-
     /// Get the plane normal
     pub fn get_normal(&self) -> Vec3 {
         Vec3::new(self.plane.x, self.plane.y, self.plane.z)
@@ -174,15 +169,4 @@ mod tests {
         assert!(offset.abs() <= wave_distortion);
     }
 
-    #[test]
-    fn test_multiple_reflection_planes() {
-        // Mock device (won't actually be used)
-        // In real code, this would use a proper device
-        // For now, we'll just test the logic without device creation
-        let plane1 = ReflectionPlane::new_water_plane(0.0, (512, 512));
-        let plane2 = ReflectionPlane::new_water_plane(5.0, (512, 512));
-
-        assert_eq!(plane1.get_distance(), 0.0);
-        assert_eq!(plane2.get_distance(), 5.0);
-    }
 }

@@ -110,16 +110,6 @@ impl CompressionLevel {
         }
     }
 
-    /// Get hash table size
-    pub fn hash_table_size(&self) -> usize {
-        match self {
-            Self::Fast => 4096,
-            Self::Default => 8192,
-            Self::High => 16384,
-            Self::Maximum => 32768,
-        }
-    }
-
     /// Get number of hash chains to search
     pub fn search_depth(&self) -> usize {
         match self {
@@ -275,9 +265,6 @@ pub struct CompressionStats {
 }
 
 impl CompressionStats {
-    pub fn compression_percentage(&self) -> f64 {
-        self.compression_ratio * 100.0
-    }
 
     pub fn space_saving(&self) -> f64 {
         1.0 - self.compression_ratio
@@ -388,36 +375,6 @@ fn combine_compressed_chunks(
     Ok(result)
 }
 
-/// Calculate optimal compression level for data
-pub fn analyze_data(data: &[u8]) -> CompressionLevel {
-    if data.len() < 1024 {
-        return CompressionLevel::Fast;
-    }
-
-    // Analyze data characteristics
-    let entropy = calculate_entropy(data);
-    let repetition_ratio = calculate_repetition_ratio(data);
-    let compressibility = estimate_compressibility(data);
-
-    log::debug!(
-        "Data analysis: entropy={:.3}, repetition={:.3}, compressibility={:.3}",
-        entropy,
-        repetition_ratio,
-        compressibility
-    );
-
-    // Choose level based on analysis
-    if compressibility > 0.8 && repetition_ratio > 0.4 {
-        CompressionLevel::Maximum
-    } else if compressibility > 0.6 {
-        CompressionLevel::High
-    } else if compressibility > 0.3 {
-        CompressionLevel::Default
-    } else {
-        CompressionLevel::Fast
-    }
-}
-
 /// Calculate Shannon entropy
 fn calculate_entropy(data: &[u8]) -> f64 {
     let mut counts = [0u32; 256];
@@ -469,34 +426,6 @@ fn calculate_repetition_ratio(data: &[u8]) -> f64 {
     }
 
     repetitions as f64 / max_search as f64
-}
-
-/// Estimate compressibility based on various factors
-fn estimate_compressibility(data: &[u8]) -> f64 {
-    let entropy = calculate_entropy(data);
-    let repetition = calculate_repetition_ratio(data);
-    let pattern_diversity = calculate_pattern_diversity(data);
-
-    // Combine factors (lower entropy + higher repetition = more compressible)
-    let entropy_score = 1.0 - entropy;
-    let repetition_score = repetition;
-    let diversity_score = 1.0 - pattern_diversity;
-
-    (entropy_score * 0.4 + repetition_score * 0.4 + diversity_score * 0.2).clamp(0.0, 1.0)
-}
-
-/// Calculate pattern diversity (how many unique patterns exist)
-fn calculate_pattern_diversity(data: &[u8]) -> f64 {
-    if data.len() < 4 {
-        return 0.0;
-    }
-
-    let mut patterns = std::collections::HashSet::new();
-    for window in data.windows(4) {
-        patterns.insert([window[0], window[1], window[2], window[3]]);
-    }
-
-    patterns.len() as f64 / (data.len() - 3) as f64
 }
 
 #[cfg(test)]
@@ -597,25 +526,6 @@ mod tests {
         );
 
         assert!(CompressionLevel::try_from(99).is_err());
-    }
-
-    #[test]
-    fn test_analyze_data() {
-        // Highly compressible data
-        let compressible = vec![0u8; 1000];
-        let level = analyze_data(&compressible);
-        assert!(matches!(
-            level,
-            CompressionLevel::Maximum | CompressionLevel::High
-        ));
-
-        // Less compressible data
-        let random: Vec<u8> = (0..1000).map(|i| (i * 17 + 13) as u8).collect();
-        let level = analyze_data(&random);
-        assert!(matches!(
-            level,
-            CompressionLevel::Fast | CompressionLevel::Default
-        ));
     }
 
     proptest! {

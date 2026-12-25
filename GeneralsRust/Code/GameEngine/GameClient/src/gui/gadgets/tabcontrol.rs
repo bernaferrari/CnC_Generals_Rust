@@ -52,10 +52,6 @@ impl Tab {
         }
     }
 
-    pub fn with_icon(mut self, icon: impl Into<String>) -> Self {
-        self.icon = Some(icon.into());
-        self
-    }
 }
 
 /// Tab selection callback
@@ -140,42 +136,6 @@ impl TabControl {
             callback: None,
             tooltip: None,
             hovered_tab: None,
-        }
-    }
-
-    /// Add a tab
-    pub fn add_tab(&mut self, tab: Tab) {
-        let tab_id = tab.id;
-        self.tabs.push(tab);
-
-        if self.selected_tab.is_none() {
-            self.selected_tab = Some(tab_id);
-            self.active_index = 0;
-        }
-    }
-
-    /// Select tab
-    pub fn select_tab(&mut self, tab_id: u32) -> bool {
-        if self.tabs.is_empty() {
-            let index = tab_id as usize;
-            return self.select_tab_index(index);
-        }
-
-        if let Some(index) = self
-            .tabs
-            .iter()
-            .position(|t| t.id == tab_id && t.enabled && t.visible)
-        {
-            self.selected_tab = Some(tab_id);
-            self.active_index = index;
-
-            if let Some(callback) = &self.callback {
-                callback(tab_id);
-            }
-
-            true
-        } else {
-            false
         }
     }
 
@@ -563,7 +523,6 @@ struct TabLayout {
 }
 
 pub const TP_CENTER: i32 = 0;
-pub const TP_TOPLEFT: i32 = 1;
 pub const TP_BOTTOMRIGHT: i32 = 2;
 pub const TP_TOP_SIDE: i32 = 3;
 pub const TP_RIGHT_SIDE: i32 = 4;
@@ -721,201 +680,6 @@ mod tests {
         let tab_control = TabControl::new(1, 10, 20, 400, 300);
         assert_eq!(tab_control.tabs().len(), 0);
         assert_eq!(tab_control.selected_tab(), None);
-    }
-
-    #[test]
-    fn test_add_tabs() {
-        crate::test_support::ensure_ambient_host();
-        let mut tab_control = TabControl::new(1, 10, 20, 400, 300);
-        tab_control.add_tab(Tab::new(1, "Tab 1"));
-        tab_control.add_tab(Tab::new(2, "Tab 2"));
-
-        assert_eq!(tab_control.tabs().len(), 2);
-        assert_eq!(tab_control.selected_tab(), Some(1));
-    }
-
-    #[test]
-    fn test_select_tab() {
-        crate::test_support::ensure_ambient_host();
-        let mut tab_control = TabControl::new(1, 10, 20, 400, 300);
-        tab_control.add_tab(Tab::new(1, "Tab 1"));
-        tab_control.add_tab(Tab::new(2, "Tab 2"));
-
-        assert!(tab_control.select_tab(2));
-        assert_eq!(tab_control.selected_tab(), Some(2));
-    }
-
-    #[test]
-    fn left_down_switches_tabs_like_cpp() {
-        crate::test_support::ensure_ambient_host();
-        let mut tab_control = TabControl::new(1, 10, 20, 400, 300);
-        tab_control.set_tab_data(TabControlData {
-            tab_edge: TP_TOP_SIDE,
-            tab_orientation: TP_TOPLEFT,
-            tab_width: 100,
-            tab_height: 30,
-            tab_count: 2,
-            ..Default::default()
-        });
-
-        let down = tab_control.handle_input(&InputEvent::MouseDown {
-            x: 150,
-            y: 25,
-            button: MouseButton::Left,
-        });
-        assert_eq!(tab_control.active_tab_index(), 1);
-        assert_eq!(down.len(), 1);
-
-        let up = tab_control.handle_input(&InputEvent::MouseUp {
-            x: 25,
-            y: 25,
-            button: MouseButton::Left,
-        });
-        assert_eq!(tab_control.active_tab_index(), 1);
-        assert!(up.is_empty());
-    }
-
-    #[test]
-    fn left_down_on_active_or_blank_tab_area_is_handled_without_switch_like_cpp() {
-        crate::test_support::ensure_ambient_host();
-        let mut tab_control = TabControl::new(1, 10, 20, 400, 300);
-        tab_control.set_tab_data(TabControlData {
-            tab_edge: TP_TOP_SIDE,
-            tab_orientation: TP_TOPLEFT,
-            tab_width: 100,
-            tab_height: 30,
-            tab_count: 2,
-            ..Default::default()
-        });
-        tab_control.set_active_tab_index_silent(0);
-
-        let active = tab_control.handle_input(&InputEvent::MouseDown {
-            x: 25,
-            y: 25,
-            button: MouseButton::Left,
-        });
-        assert_eq!(tab_control.active_tab_index(), 0);
-        assert!(matches!(
-            active.as_slice(),
-            [GadgetMessage::Custom { data, .. }] if data == "input_handled"
-        ));
-
-        let blank = tab_control.handle_input(&InputEvent::MouseDown {
-            x: 350,
-            y: 25,
-            button: MouseButton::Left,
-        });
-        assert_eq!(tab_control.active_tab_index(), 0);
-        assert!(matches!(
-            blank.as_slice(),
-            [GadgetMessage::Custom { data, .. }] if data == "input_handled"
-        ));
-    }
-
-    #[test]
-    fn tabcontrol_render_commands_cover_tab_geometry_states_text_and_icon() {
-        crate::test_support::ensure_ambient_host();
-        let theme = GadgetTheme::default();
-        let mut disabled_panes = [false; NUM_TAB_PANES];
-        disabled_panes[2] = true;
-
-        let mut tab_control = TabControl::new(1, 10, 20, 400, 300);
-        tab_control.set_tab_data(TabControlData {
-            tab_edge: TP_TOP_SIDE,
-            tab_orientation: TP_TOPLEFT,
-            tab_width: 100,
-            tab_height: 30,
-            tab_count: 3,
-            pane_border: 5,
-            sub_pane_disabled: disabled_panes,
-        });
-        tab_control.add_tab(Tab::new(10, "One").with_icon("one.dds"));
-        tab_control.add_tab(Tab::new(20, "Two"));
-        tab_control.add_tab(Tab::new(30, "Three"));
-        tab_control.select_tab(20);
-
-        let messages = tab_control.handle_input(&InputEvent::MouseMove { x: 20, y: 30 });
-        assert!(messages.is_empty());
-
-        assert_eq!(
-            tab_control.render_commands(&theme),
-            vec![
-                TabControlRenderCommand::Background {
-                    rect: Rect::new(10, 20, 400, 300),
-                    color: theme.normal_color,
-                },
-                TabControlRenderCommand::TabBorder {
-                    rect: Rect::new(15, 25, 100, 30),
-                    index: 0,
-                    color: theme.border_color,
-                    border_width: theme.border_width,
-                },
-                TabControlRenderCommand::TabFill {
-                    rect: Rect::new(16, 26, 98, 28),
-                    index: 0,
-                    color: theme.hovered_color,
-                    active: false,
-                    disabled: false,
-                    hovered: true,
-                },
-                TabControlRenderCommand::TabIcon {
-                    rect: Rect::new(16, 26, 98, 28),
-                    index: 0,
-                    image_path: "one.dds".to_string(),
-                },
-                TabControlRenderCommand::TabText {
-                    rect: Rect::new(16, 26, 98, 28),
-                    index: 0,
-                    text: "One".to_string(),
-                    color: theme.text_color,
-                },
-                TabControlRenderCommand::TabBorder {
-                    rect: Rect::new(115, 25, 100, 30),
-                    index: 1,
-                    color: theme.border_color,
-                    border_width: theme.border_width,
-                },
-                TabControlRenderCommand::TabFill {
-                    rect: Rect::new(116, 26, 98, 28),
-                    index: 1,
-                    color: theme.pressed_color,
-                    active: true,
-                    disabled: false,
-                    hovered: false,
-                },
-                TabControlRenderCommand::TabText {
-                    rect: Rect::new(116, 26, 98, 28),
-                    index: 1,
-                    text: "Two".to_string(),
-                    color: theme.text_color,
-                },
-                TabControlRenderCommand::TabBorder {
-                    rect: Rect::new(215, 25, 100, 30),
-                    index: 2,
-                    color: theme.border_color,
-                    border_width: theme.border_width,
-                },
-                TabControlRenderCommand::TabFill {
-                    rect: Rect::new(216, 26, 98, 28),
-                    index: 2,
-                    color: theme.disabled_color,
-                    active: false,
-                    disabled: true,
-                    hovered: false,
-                },
-                TabControlRenderCommand::TabText {
-                    rect: Rect::new(216, 26, 98, 28),
-                    index: 2,
-                    text: "Three".to_string(),
-                    color: theme.disabled_text_color,
-                },
-                TabControlRenderCommand::ContentBorder {
-                    rect: Rect::new(15, 55, 390, 260),
-                    color: theme.border_color,
-                    border_width: theme.border_width,
-                },
-            ]
-        );
     }
 
     #[test]

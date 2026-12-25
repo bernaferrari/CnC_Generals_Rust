@@ -169,11 +169,6 @@ impl SoundManagerImpl {
         self.listener_position = *position;
     }
 
-    /// Set the radius of the view from the center of the screen in world coordinate units
-    pub fn set_view_radius(&mut self, view_radius: Real) {
-        self.view_radius = view_radius;
-    }
-
     /// Notify that a 2D sample has started playing
     pub fn notify_of_2d_sample_start(&mut self) {
         self.num_playing_2d_samples += 1;

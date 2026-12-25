@@ -54,33 +54,6 @@ pub trait MenuAudioEffects {
     fn set_system_volume(&mut self, volume: f32, affect: generals_game_domain::audio::AudioAffect);
 }
 
-/// Deliberate device-less service for actual headless clients and fixtures.
-/// Missing service is a checked admission error, never implicitly Silent.
-#[derive(Debug, Default)]
-pub struct SilentMenuAudio;
-impl SilentMenuAudio {
-    pub fn new() -> Self {
-        Self
-    }
-}
-impl MenuAudioEffects for SilentMenuAudio {
-    fn is_bound(&self) -> bool {
-        true
-    }
-    fn play(&mut self, _: &str) -> Option<MenuAudioHandle> {
-        None
-    }
-    fn play_fading(&mut self, _: &str) -> Option<MenuAudioHandle> {
-        None
-    }
-    fn stop(&mut self, _: MenuAudioHandle) -> MenuAudioStop {
-        MenuAudioStop::NotOwned
-    }
-    fn pump(&mut self) {}
-    fn stop_the_music_fade(&mut self) {}
-    fn set_system_volume(&mut self, _: f32, _: generals_game_domain::audio::AudioAffect) {}
-}
-
 use game_engine::common::audio::audio_event_rts::{AudioEventSelection, Coord3D};
 use game_engine::common::audio::game_audio::AudioViewObservation;
 use game_engine::common::audio::{

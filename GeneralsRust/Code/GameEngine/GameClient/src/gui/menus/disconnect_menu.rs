@@ -348,35 +348,6 @@ impl DisconnectMenu {
         }
     }
 
-    /// Set player disconnect status
-    pub fn set_player_status(
-        &mut self,
-        player_id: u32,
-        status: PlayerDisconnectStatus,
-        manager: &mut WindowManager,
-    ) {
-        if let Some(player) = self.players.get_mut(&player_id) {
-            let old_status = player.status;
-            player.status = status;
-
-            if status == PlayerDisconnectStatus::Disconnected
-                && old_status == PlayerDisconnectStatus::Connected
-            {
-                player.disconnect_time = Some(Instant::now());
-                player.timeout_remaining = self.max_reconnection_time;
-            }
-
-            log::info!(
-                "Player {} status changed from {:?} to {:?}",
-                player.player_name,
-                old_status,
-                status
-            );
-
-            self.update_display(manager);
-        }
-    }
-
     /// Set player name for a slot and update related controls.
     pub fn set_player_name(&mut self, slot: usize, name: &str, manager: &mut WindowManager) {
         let entry = self

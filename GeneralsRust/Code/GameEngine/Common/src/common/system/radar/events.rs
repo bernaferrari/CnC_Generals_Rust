@@ -236,10 +236,4 @@ impl RadarSystem {
         self.drawable_events()
     }
 
-    /// Try to create stealth discovered event
-    /// Matches C++ pattern for stealth events (referenced in Radar.h line 50)
-    pub fn try_stealth_discovered_event(&mut self, world_loc: &Coord3D) -> bool {
-        self.try_event(RadarEventType::StealthDiscovered, world_loc)
-    }
-
 }

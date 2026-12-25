@@ -126,48 +126,6 @@ mod tests {
     }
 
     #[test]
-    fn sound_fx_queues_only_in_the_receiving_players_audio_manager() {
-        crate::test_support::ensure_ambient_host();
-        let mut first = manager();
-        let mut peer = manager();
-        let mut logic = RandomState::default();
-        let mut audio = RandomState::default();
-        let mut selection = AudioSelectionStreams {
-            logic: &mut logic,
-            audio: &mut audio,
-        };
-        let pos = Coord3D::new(1.0, 2.0, 3.0);
-        let local = AudioSubmissionLocality::from_resolver(3, &Players(3));
-        let remote = AudioSubmissionLocality::from_resolver(3, &Players(4));
-        let first_instance = AudioInstance::default();
-        let peer_instance = AudioInstance::default();
-        submit_sound_fx_owned(
-            "OwnedSound",
-            Some(&pos),
-            Some(3),
-            &mut first,
-            &first_instance,
-            &local,
-            &mut selection,
-        )
-        .unwrap();
-        submit_sound_fx_owned(
-            "OwnedSound",
-            Some(&pos),
-            Some(3),
-            &mut peer,
-            &peer_instance,
-            &remote,
-            &mut selection,
-        )
-        .unwrap();
-        assert_eq!(first.pending_play_request_count_for("OwnedSound"), 1);
-        assert_eq!(peer.pending_play_request_count_for("OwnedSound"), 0);
-        peer.remove_all_audio_requests();
-        assert_eq!(first.pending_play_request_count_for("OwnedSound"), 1);
-    }
-
-    #[test]
     fn unavailable_sound_is_an_error_before_request_admission() {
         crate::test_support::ensure_ambient_host();
         let mut manager = manager();

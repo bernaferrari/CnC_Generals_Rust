@@ -22,7 +22,6 @@ impl FileAccess {
     pub const TRUNCATE: FileAccess = FileAccess(0x00000010);
     pub const TEXT: FileAccess = FileAccess(0x00000020);
     pub const BINARY: FileAccess = FileAccess(0x00000040);
-    pub const READWRITE: FileAccess = FileAccess(0x00000003); // READ | WRITE
     pub const ONLY_NEW: FileAccess = FileAccess(0x00000080);
     pub const STREAMING: FileAccess = FileAccess(0x00000100);
 

@@ -25,9 +25,6 @@ pub type Int = i32;
 pub type UnsignedInt = u32;
 pub type TimeStamp = u64;
 
-// Constants
-const BASE_DLG_ID: u32 = 5000;
-const BASE_DLG_DIR: &str = "data\\audio\\sounds";
 const BASE_DLG_EXT: &str = "wav";
 const NUM_DLG_PRIORITIES: usize = 5;
 
@@ -115,18 +112,6 @@ impl Speech {
         }
     }
 
-    pub fn from_speech_info(speech_info: &SpeechInfo) -> Self {
-        let mut speech = Speech::new();
-        speech.name = speech_info.dialog_event.clone();
-        speech.volume = speech_info.volume;
-        speech.timeout = 65000;
-        speech.interrupt = if speech_info.interruptable { 1 } else { 0 };
-        speech.valid = true;
-        speech.priority = speech_info.priority;
-        speech.info = speech_info.clone();
-        speech.info.internal_play_count = 0;
-        speech
-    }
 }
 
 impl Default for Speech {
@@ -516,14 +501,6 @@ impl SpeechManager {
         // Handle application regaining focus
     }
 
-    pub fn num_speeches(&self) -> Int {
-        self.count
-    }
-
-    pub fn get_speech_by_name(&self, name: &str) -> Option<&Speech> {
-        self.speeches.get(name)
-    }
-
     pub fn fade_in(&mut self) {
         // Fade all speech in
     }
@@ -536,36 +513,12 @@ impl SpeechManager {
         // Fade all speech by a specified amount
     }
 
-    pub fn is_fading(&self) -> Bool {
-        // Return whether any speech is in the process of fading
-        false
-    }
-
     pub fn set_volume(&mut self, new_volume: Real) {
         self.volume = new_volume.clamp(0.0, 1.0);
     }
 
     pub fn get_volume(&self) -> Real {
         self.volume
-    }
-
-    pub fn add_new_speech(&mut self, speech_to_add: &SpeechInfo) -> Option<&Speech> {
-        let entry_key = speech_to_add.dialog_event.clone();
-
-        if !self.speeches.contains_key(&entry_key) {
-            self.count += 1;
-            self.speech_names.push(speech_to_add.dialog_event.clone());
-        }
-
-        let mut new_speech = Speech::from_speech_info(speech_to_add);
-        new_speech.id = (self.count as u32) + BASE_DLG_ID;
-        new_speech.index = self.count - 1;
-
-        self.speeches.insert(entry_key.clone(), new_speech);
-        if let Some(speech) = self.speeches.get(&entry_key).cloned() {
-            speech_registry_write().insert(entry_key.clone(), speech);
-        }
-        self.speeches.get(&entry_key)
     }
 
     /// Stop all speech
@@ -613,52 +566,6 @@ impl SpeechManager {
 
     pub fn is_on(&self) -> Bool {
         self.on
-    }
-
-    /// Get filename for playing a specific speech
-    pub fn get_filename_for_play(
-        &self,
-        speech: &Speech,
-        client_random: &mut crate::common::random_value::RandomState,
-    ) -> AsciiString {
-        let speech_info = &speech.info;
-
-        let regular_samples = speech_info.dialog_files.len();
-        let evening_samples = speech_info.dialog_files_evening.len();
-        let morning_samples = speech_info.dialog_files_morning.len();
-        let night_samples = speech_info.dialog_files_night.len();
-        let num_samples = regular_samples + evening_samples + morning_samples + night_samples;
-
-        if num_samples == 0 {
-            return String::new();
-        }
-
-        let sound_to_play = client_random.next_int(0, num_samples as Int - 1) as usize;
-
-        let filename = if sound_to_play < regular_samples {
-            &speech_info.dialog_files[sound_to_play]
-        } else if sound_to_play < regular_samples + evening_samples {
-            &speech_info.dialog_files_evening[sound_to_play - regular_samples]
-        } else if sound_to_play < regular_samples + evening_samples + morning_samples {
-            &speech_info.dialog_files_morning[sound_to_play - regular_samples - evening_samples]
-        } else {
-            &speech_info.dialog_files_night
-                [sound_to_play - regular_samples - evening_samples - morning_samples]
-        };
-
-        // Generate full path
-        let localized = filename.starts_with('$');
-        let clean_filename = if localized { &filename[1..] } else { filename };
-
-        if clean_filename.is_empty() {
-            return String::new();
-        }
-
-        let local_dir = if localized { "english\\" } else { "" };
-        format!(
-            "{}\\{}{}.{}",
-            BASE_DLG_DIR, local_dir, clean_filename, BASE_DLG_EXT
-        )
     }
 
     /// Get the next playback filename using the same helper path as C++ Speaker playback.

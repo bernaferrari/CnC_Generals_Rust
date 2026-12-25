@@ -174,22 +174,10 @@ impl FrameSubmitState {
         self.last_frame_submit_count.load(Ordering::SeqCst)
     }
 
-    pub fn last_out_of_frame_submit_count(&self) -> u64 {
-        self.last_out_of_frame_count.load(Ordering::SeqCst)
-    }
-
     pub fn total_owned_submits(&self) -> u64 {
         self.total_owned_submits.load(Ordering::SeqCst)
     }
 
-    pub fn reset_submit_debug(&self) {
-        self.last_frame_submit_count.store(0, Ordering::SeqCst);
-        self.last_out_of_frame_count.store(0, Ordering::SeqCst);
-        self.total_owned_submits.store(0, Ordering::SeqCst);
-        self.frame_index_at_submit.store(0, Ordering::SeqCst);
-        self.pending.lock().clear();
-        self.frame_active.store(false, Ordering::SeqCst);
-    }
 }
 
 fn submit_debug_enabled() -> bool {
@@ -245,16 +233,8 @@ pub fn last_frame_submit_count(state: &FrameSubmitState) -> u64 {
     state.last_frame_submit_count()
 }
 
-pub fn last_out_of_frame_submit_count(state: &FrameSubmitState) -> u64 {
-    state.last_out_of_frame_submit_count()
-}
-
 pub fn total_owned_submits(state: &FrameSubmitState) -> u64 {
     state.total_owned_submits()
-}
-
-pub fn reset_submit_debug(state: &FrameSubmitState) {
-    state.reset_submit_debug();
 }
 
 #[cfg(test)]
@@ -273,19 +253,6 @@ mod tests {
         assert!(FrameCommandPhase::Overlay < FrameCommandPhase::Post);
     }
 
-    #[test]
-    fn owned_states_on_two_arcs_are_independent() {
-        let a = Arc::new(Mutex::new(FrameSubmitState::new()));
-        let b = Arc::new(Mutex::new(FrameSubmitState::new()));
-        a.lock().on_begin_frame();
-        assert!(a.lock().frame_is_active());
-        assert!(!b.lock().frame_is_active());
-        b.lock().on_begin_frame();
-        assert!(b.lock().frame_is_active());
-        a.lock().reset_submit_debug();
-        assert!(!a.lock().frame_is_active());
-        assert!(b.lock().frame_is_active());
-    }
 }
 
 /// A single native window can overlap CPU simulation with final Metal encoding.

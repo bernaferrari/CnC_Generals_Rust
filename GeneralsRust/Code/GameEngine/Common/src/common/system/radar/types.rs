@@ -484,8 +484,4 @@ impl RadarObject {
         self.is_disabled = false;
     }
 
-    /// Set power state for this radar
-    pub fn set_powered(&mut self, powered: bool) {
-        self.is_powered = powered;
-    }
 }

@@ -222,13 +222,6 @@ impl SidesList {
         self.sides.push(side);
     }
 
-    pub fn remove_side(&mut self, index: usize) {
-        if index >= self.sides.len() || self.sides.len() <= 1 {
-            return;
-        }
-        self.sides.remove(index);
-    }
-
     pub fn get_side_info(&self, index: usize) -> Option<&SidesInfo> {
         self.sides.get(index)
     }
@@ -295,21 +288,6 @@ impl SidesList {
 
     pub fn find_team_info(&self, name: &str, team_name_key: impl FnMut() -> u32) -> Option<usize> {
         self.teamrec.find_team_info(name, team_name_key)
-    }
-
-    pub fn is_player_default_team(
-        &self,
-        team: &TeamsInfo,
-        mut key: impl FnMut(&str) -> u32,
-    ) -> bool {
-        let team_name = team.get_dict().get_ascii_string(key("teamName"));
-        let Some(rest) = team_name.strip_prefix("team") else {
-            return false;
-        };
-        let player_name_key = key("playerName");
-        self.sides
-            .iter()
-            .any(|side| side.get_dict().get_ascii_string(player_name_key) == rest)
     }
 
     /// Prepare sides and decode the fallback archive with the receiving map's name keys.
@@ -829,65 +807,4 @@ mod tests {
         );
     }
 
-    #[test]
-    fn remove_side_keeps_last_side_and_ignores_out_of_range() {
-        let mut names = NameKeyNamespace::new();
-        let player_name_key = names.name_to_key("playerName");
-        let mut sides = SidesList::new();
-
-        sides.remove_side(0);
-        assert_eq!(sides.get_num_sides(), 0);
-
-        sides.add_side(&dict_with_ascii(player_name_key, "PlyrUSA"));
-        sides.add_side(&dict_with_ascii(player_name_key, "PlyrGLA"));
-
-        sides.remove_side(2);
-        assert_eq!(sides.get_num_sides(), 2);
-
-        sides.remove_side(0);
-        assert_eq!(sides.get_num_sides(), 1);
-        assert_eq!(
-            sides
-                .get_side_info(0)
-                .map(|side| side.get_dict().get_ascii_string(player_name_key)),
-            Some(String::from("PlyrGLA"))
-        );
-
-        sides.remove_side(0);
-        assert_eq!(sides.get_num_sides(), 1);
-        assert_eq!(
-            sides
-                .get_side_info(0)
-                .map(|side| side.get_dict().get_ascii_string(player_name_key)),
-            Some(String::from("PlyrGLA"))
-        );
-    }
-
-    #[test]
-    fn is_player_default_team_matches_team_prefix_and_side_name() {
-        let mut names = NameKeyNamespace::new();
-        let player_name_key = names.name_to_key("playerName");
-        let team_name_key = names.name_to_key("teamName");
-        let mut sides = SidesList::new();
-
-        sides.add_side(&dict_with_ascii(player_name_key, ""));
-        sides.add_side(&dict_with_ascii(player_name_key, "PlyrUSA"));
-
-        for (team_name, expected) in [
-            ("team", true),
-            ("teamPlyrUSA", true),
-            ("TeamPlyrUSA", false),
-            ("teamPlyrGLA", false),
-            ("PlyrUSA", false),
-            ("teamPlyrUSAx", false),
-        ] {
-            let mut team = TeamsInfo::default();
-            team.init(Some(&dict_with_ascii(team_name_key, team_name)));
-            assert_eq!(
-                sides.is_player_default_team(&team, |name| names.name_to_key(name)),
-                expected,
-                "unexpected result for team {team_name:?}"
-            );
-        }
-    }
 }

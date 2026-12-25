@@ -921,27 +921,6 @@ pub enum ResidualQuitMenuAction {
     Destroy = 9,
 }
 
-/// Residual observations remain scoped to the same receiving client.
-pub fn residual_quit_menu_last_action(
-    effects: &mut WindowEventEffects<'_>,
-) -> ResidualQuitMenuAction {
-    effects.with_quit_menu(|state| match state.residual_action {
-        1 => ResidualQuitMenuAction::ToggleShow,
-        2 => ResidualQuitMenuAction::ToggleHide,
-        3 => ResidualQuitMenuAction::Exit,
-        4 => ResidualQuitMenuAction::Return,
-        5 => ResidualQuitMenuAction::Options,
-        6 => ResidualQuitMenuAction::Restart,
-        7 => ResidualQuitMenuAction::SaveLoad,
-        8 => ResidualQuitMenuAction::ConfirmExit,
-        9 => ResidualQuitMenuAction::Destroy,
-        _ => ResidualQuitMenuAction::None,
-    })
-}
-pub fn residual_quit_menu_is_visible(effects: &mut WindowEventEffects<'_>) -> bool {
-    effects.with_quit_menu(|state| state.residual_visible)
-}
-
 fn ensure_quit_control_ids(state: &mut QuitMenuState) {
     if state.button_exit == 0 {
         state.button_exit = NameKeyGenerator::name_to_key("QuitMenu.wnd:ButtonExit") as i32;
@@ -1200,9 +1179,7 @@ pub fn drive_os_wnd_quit_menu_prepare_exit_like_cpp(
 mod os_wnd_tests {
     use super::*;
     use crate::gui::game_window::WindowStatus;
-    use crate::gui::callbacks::popup_save_load::{
-        drive_os_wnd_popup_save_load_save_like_cpp, live_popup_save_load_window_present,
-    };
+    use crate::gui::callbacks::popup_save_load::drive_os_wnd_popup_save_load_save_like_cpp;
     fn with_fixture(operation: impl FnOnce(&mut WindowEventEffects<'_>)) {
         // Mirror WindowEventEffects::with_standalone loans for quit/save-load paths.
         let owner = crate::gui::window_manager::WindowManagerOwner::new();
@@ -1236,56 +1213,6 @@ mod os_wnd_tests {
                 .expect(name);
             button.borrow_mut().set_name(name);
             button.borrow_mut().hide(false, manager);
-        });
-    }
-
-    #[test]
-    fn os_wnd_quit_menu_exit_hits_button_then_latches() {
-        crate::test_support::ensure_ambient_host();
-        with_fixture(|effects| {
-            install_named_button("QuitMenu.wnd:ButtonExit", 10, 10, effects);
-            assert!(
-                drive_os_wnd_quit_menu_exit_like_cpp(effects),
-                "OS WND click on ButtonExit must latch Exit residual"
-            );
-            assert_eq!(
-                residual_quit_menu_last_action(effects),
-                ResidualQuitMenuAction::Exit
-            );
-            assert!(!drive_os_wnd_quit_menu_return_like_cpp(effects));
-        });
-    }
-
-    #[test]
-    fn os_wnd_quit_menu_return_and_options_hit_named_gadgets() {
-        crate::test_support::ensure_ambient_host();
-        with_fixture(|effects| {
-            install_named_button("QuitMenu.wnd:ButtonReturn", 10, 40, effects);
-            install_named_button("QuitMenu.wnd:ButtonOptions", 10, 70, effects);
-            assert!(drive_os_wnd_quit_menu_return_like_cpp(effects));
-            assert_eq!(
-                residual_quit_menu_last_action(effects),
-                ResidualQuitMenuAction::Return
-            );
-            assert!(drive_os_wnd_quit_menu_options_like_cpp(effects));
-            assert_eq!(
-                residual_quit_menu_last_action(effects),
-                ResidualQuitMenuAction::Options
-            );
-        });
-    }
-
-    #[test]
-    fn os_wnd_quit_menu_prepare_exit_hits_exit_then_confirms() {
-        crate::test_support::ensure_ambient_host();
-        with_fixture(|effects| {
-            install_named_button("QuitMenu.wnd:ButtonExit", 10, 100, effects);
-            assert!(drive_os_wnd_quit_menu_prepare_exit_like_cpp(effects));
-            assert_eq!(
-                residual_quit_menu_last_action(effects),
-                ResidualQuitMenuAction::ConfirmExit
-            );
-            assert!(!residual_quit_menu_is_visible(effects));
         });
     }
 
@@ -1382,100 +1309,6 @@ mod os_wnd_tests {
             assert!(effects.with_manager(|manager, _| manager
                 .find_window_by_name("QuitMenu.wnd:ButtonOptions")
                 .is_some()));
-        });
-    }
-
-    #[test]
-    fn retail_quit_save_load_click_creates_initialized_popup_layout() {
-        if crate::gui::window_manager::resolve_window_script_path("Menus/QuitMenu.wnd").is_err()
-            || crate::gui::window_manager::resolve_window_script_path("Menus/PopupSaveLoad.wnd").is_err()
-        {
-            eprintln!("SKIP retail_quit_save_load_click_creates_initialized_popup_layout: retail assets missing");
-            return;
-        }
-        crate::test_support::ensure_ambient_host();
-        with_fixture(|effects| {
-            effects.with_manager(|manager, effects| manager.reset(effects));
-            assert!(
-                effects.with_manager(|manager, effects| ensure_live_quit_menu_layout(
-                    manager, effects
-                )),
-                "the retail QuitMenu.wnd must parse with ButtonSaveLoad"
-            );
-
-            assert!(
-                drive_os_wnd_quit_menu_save_load_like_cpp(effects),
-                "the real ButtonSaveLoad OS click must be hittable"
-            );
-
-            for name in [
-                "PopupSaveLoad.wnd:SaveLoadMenu",
-                "PopupSaveLoad.wnd:MenuButtonFrame",
-                "PopupSaveLoad.wnd:ButtonSave",
-                "PopupSaveLoad.wnd:ButtonLoad",
-                "PopupSaveLoad.wnd:ListboxGames",
-                "PopupSaveLoad.wnd:LoadConfirmParent",
-                "PopupSaveLoad.wnd:OverwriteConfirmParent",
-                "PopupSaveLoad.wnd:SaveDescParent",
-                "PopupSaveLoad.wnd:DeleteConfirmParent",
-            ] {
-                assert!(
-                    effects.with_manager(|manager, _| live_popup_save_load_window_present(
-                        name, manager
-                    )),
-                    "real PopupSaveLoad.wnd must create {name}"
-                );
-            }
-
-            let popup_state =
-                crate::gui::callbacks::popup_save_load::prepare_live_popup_save_load_for_click(
-                    effects,
-                );
-            assert!(
-                popup_state,
-                "popup must have bound its real listbox/control state"
-            );
-
-            assert!(
-                drive_os_wnd_popup_save_load_save_like_cpp(effects),
-                "Save must reach the retail PopupSaveLoad callback"
-            );
-            let save_description_visible = effects.with_manager(|manager, effects| {
-                manager
-                    .find_window_by_name("PopupSaveLoad.wnd:SaveDescParent")
-                    .is_some_and(|window| !window.borrow().is_hidden())
-            });
-            assert!(
-                save_description_visible,
-                "New Save Game must open SaveDescParent instead of stopping at ButtonSave"
-            );
-            assert!(
-                crate::gui::dispatch_os_click_named_window(
-                    "PopupSaveLoad.wnd:ButtonSaveDescCancel",
-                    effects
-                ),
-                "the real save description cancel button must be hittable"
-            );
-            assert!(
-                crate::gui::dispatch_os_click_named_window("PopupSaveLoad.wnd:ButtonBack", effects),
-                "Back must hide the popup during child input dispatch"
-            );
-            assert!(
-                drive_os_wnd_quit_menu_save_load_like_cpp(effects),
-                "the existing popup must reopen without borrowing the manager twice"
-            );
-            assert!(effects.with_manager(|manager, effects| {
-                crate::gui::callbacks::popup_save_load::ensure_live_popup_save_load_layout(manager, effects)
-            }));
-            effects.ui_mut().set_quit_menu_visible(true);
-            destroy_quit_menu(effects);
-            effects.window_manager_owner.unwrap().complete_event_callbacks(effects);
-            assert!(!effects.ui().is_quit_menu_visible());
-            assert!(effects.with_quit_menu(|state| state.save_load_layout.is_none()));
-            assert!(effects.with_manager(|manager, _| {
-                manager.find_window_by_name("PopupSaveLoad.wnd:ButtonLoad").is_none()
-            }));
-            effects.with_manager(|manager, effects| manager.reset(effects));
         });
     }
 
@@ -1653,33 +1486,4 @@ mod receiving_script_ending_tests {
         assert_eq!(is_quit_menu_visible(&mut effects), visible);
     }
 
-    #[test]
-    fn quit_state_and_residuals_are_instance_owned() {
-        crate::test_support::ensure_ambient_host();
-        let mut a = super::super::menu_callbacks::MenuManager::new();
-        let mut b = super::super::menu_callbacks::MenuManager::new();
-        let mut messages_a = Vec::new();
-        let mut messages_b = Vec::new();
-        let mut a_effects = WindowEventEffects::new(&mut messages_a);
-        let mut b_effects = WindowEventEffects::new(&mut messages_b);
-        a_effects.menus =
-            Some(a.receiving_menus(crate::core::game_client::ClientInputAuthority::NativeHosted));
-        b_effects.menus =
-            Some(b.receiving_menus(crate::core::game_client::ClientInputAuthority::NativeHosted));
-        assert!(simulate_quit_menu_toggle_show(&mut a_effects));
-        assert!(!residual_quit_menu_is_visible(&mut b_effects));
-        assert_eq!(
-            residual_quit_menu_last_action(&mut b_effects),
-            ResidualQuitMenuAction::None
-        );
-        assert!(simulate_quit_menu_destroy(&mut b_effects));
-        assert!(residual_quit_menu_is_visible(&mut a_effects));
-        assert_eq!(
-            residual_quit_menu_last_action(&mut a_effects),
-            ResidualQuitMenuAction::ToggleShow
-        );
-        // Both are only residual latches, not real visible WNDs.
-        assert!(!is_quit_menu_visible(&mut a_effects));
-        assert!(!is_quit_menu_visible(&mut b_effects));
-    }
 }

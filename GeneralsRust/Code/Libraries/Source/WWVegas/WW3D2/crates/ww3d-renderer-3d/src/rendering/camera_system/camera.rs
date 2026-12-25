@@ -169,14 +169,6 @@ impl CameraClass {
         camera
     }
 
-    /// Set clip planes
-    pub fn set_clip_planes(&mut self, near: f32, far: f32) {
-        self.near_clip = near;
-        self.far_clip = far;
-        self.matrices_dirty = true;
-        self.update_frustum();
-    }
-
     /// Set aspect ratio.
     ///
     /// C++ `Set_Aspect_Ratio` rewrites `ViewPlane.Min.Y/Max.Y = X / AspectRatio`
@@ -191,11 +183,6 @@ impl CameraClass {
         self.update_fov_from_view_plane();
         self.matrices_dirty = true;
         self.update_frustum();
-    }
-
-    /// Get aspect ratio
-    pub fn get_aspect_ratio(&self) -> f32 {
-        self.aspect_ratio
     }
 
     /// Set viewport
@@ -405,11 +392,6 @@ impl CameraClass {
         // later dirty-rebuild cannot replace them with view-plane defaults.
         self.matrices_dirty = false;
         self.update_frustum();
-    }
-
-    /// C++ `CameraClass::Get_Depth` returns `ZFar`, not `ZFar - ZNear`.
-    pub fn get_depth(&self) -> f32 {
-        self.far_clip
     }
 
     /// World transform of the camera (C++ `Get_Transform`).

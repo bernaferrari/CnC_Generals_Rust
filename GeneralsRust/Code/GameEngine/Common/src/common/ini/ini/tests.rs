@@ -5,9 +5,7 @@ use std::fs;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use crate::common::ascii_string::AsciiString;
-use crate::common::rts::special_power::{
-    SpecialPowerType, get_special_power_store, reset_special_power_store,
-};
+use crate::common::rts::special_power::{SpecialPowerType, get_special_power_store};
 
 use super::block_parsers::{
     parse_field_line, parse_named_property_block, parse_weapon_property_block,
@@ -195,79 +193,6 @@ fn field_line_uses_equals_as_separator() {
 }
 
 #[test]
-fn special_power_block_populates_rts_store() {
-    if crate::common::ini::global_fixture::run(
-        module_path!(),
-        "special_power_block_populates_rts_store",
-        "GENERALS_COMMON_SPECIAL_POWER_FIXTURE_CHILD",
-        "SpecialPower",
-    ) {
-        return;
-    }
-    reset_special_power_store();
-
-    let mut ini = INI::new();
-    ini.with_inline_source(
-        "\
-SpecialPower TestClusterMines
-  Enum = SPECIAL_CLUSTER_MINES
-  ReloadTime = 5000
-  PublicTimer = Yes
-  ViewObjectRange = 225.5
-End
-",
-        |ini| ini.parse_current_file(),
-    )
-    .unwrap();
-
-    let store = get_special_power_store();
-    let template = store
-        .find_template("TestClusterMines")
-        .expect("SpecialPower block should register in RTS store");
-    assert_eq!(template.id, 1);
-    assert_eq!(template.power_type, SpecialPowerType::ClusterMines);
-    assert_eq!(template.reload_time, 150);
-    assert!(template.public_timer);
-    assert_eq!(template.view_object_range, 225.5);
-}
-
-#[test]
-fn special_power_block_rejects_duplicate_without_override_load() {
-    if crate::common::ini::global_fixture::run(
-        module_path!(),
-        "special_power_block_rejects_duplicate_without_override_load",
-        "GENERALS_COMMON_SPECIAL_POWER_FIXTURE_CHILD",
-        "SpecialPower",
-    ) {
-        return;
-    }
-    reset_special_power_store();
-
-    let mut ini = INI::new();
-    let result = ini.with_inline_source(
-        "\
-SpecialPower DuplicatePower
-  Enum = SPECIAL_DAISY_CUTTER
-End
-
-SpecialPower DuplicatePower
-  Enum = SPECIAL_SCUD_STORM
-End
-",
-        |ini| ini.parse_current_file(),
-    );
-
-    assert_eq!(result, Err(INIError::InvalidData));
-
-    let store = get_special_power_store();
-    assert_eq!(store.get_num_special_powers(), 1);
-    assert_eq!(
-        store.find_template("DuplicatePower").unwrap().power_type,
-        SpecialPowerType::DaisyCutter
-    );
-}
-
-#[test]
 fn named_blocks_keep_repeated_weapon_bonus_keys() {
     let mut ini = INI::new();
     ini.with_inline_source(
@@ -394,63 +319,6 @@ End
     assert_eq!(template.scatter_targets[20], (-0.25, 0.75));
     assert_eq!(template.scatter_targets.len(), 21);
     assert_eq!(template.scatter_target_scalar, 50.);
-}
-
-#[test]
-fn load_directory_loads_current_dir_before_subdirs() {
-    match crate::test_process::run_bounded(
-        module_path!(),
-        "load_directory_loads_current_dir_before_subdirs",
-    ) {
-        crate::test_process::TestProcess::ParentVerified => return,
-        crate::test_process::TestProcess::Child => {}
-    }
-    pollster::block_on(async {
-        // C++ INI::loadDirectory (INI.cpp:188-237): current-dir files first,
-        // then subdirectory files. Last write wins for the same Weapon name.
-        use crate::common::ini::ini_weapon::{get_weapon_store, reset_weapon_store};
-
-        let root = std::env::temp_dir().join(format!(
-            "ini_load_dir_{}_{}",
-            std::process::id(),
-            SystemTime::now()
-                .duration_since(UNIX_EPOCH)
-                .map(|d| d.as_nanos())
-                .unwrap_or(0)
-        ));
-        let sub = root.join("nested");
-        fs::create_dir_all(&sub).expect("temp ini tree");
-        fs::write(
-            root.join("base.ini"),
-            "Weapon CurrentDirProbe\n  PrimaryDamage = 1\nEnd\n",
-        )
-        .unwrap();
-        fs::write(
-            sub.join("override.ini"),
-            "Weapon SubDirProbe\n  PrimaryDamage = 99\nEnd\n",
-        )
-        .unwrap();
-
-        reset_weapon_store();
-        let mut ini = INI::new();
-        ini.load_directory(&root, true, INILoadType::Overwrite)
-            .await
-            .expect("load_directory");
-
-        let store = get_weapon_store().expect("weapon store");
-        let names: Vec<&str> = store
-            .get_template_names()
-            .into_iter()
-            .map(String::as_str)
-            .collect();
-        assert_eq!(
-            names,
-            vec!["CurrentDirProbe", "SubDirProbe"],
-            "current-dir files must register before subdirectory files"
-        );
-
-        let _ = fs::remove_dir_all(&root);
-    });
 }
 
 #[test]

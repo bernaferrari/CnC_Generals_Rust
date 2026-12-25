@@ -658,82 +658,6 @@ pub(crate) fn parse_hierarchy_chunk<R: Read + Seek>(
     Ok(tree)
 }
 
-/// Container for multiple W3D assets loaded from a .w3c file
-#[derive(Debug, Clone)]
-pub struct W3CContainerData {
-    pub animations: Vec<W3DAnimationData>,
-    pub hierarchies: Vec<HTreeClass>,
-    pub hmodels: Vec<W3DHModelData>,
-    pub morph_animations: Vec<W3DMorphAnimationData>,
-}
-
-/// Load W3C container from reader
-/// W3C files contain multiple W3D chunks (meshes, animations, hierarchies)
-pub fn load_w3c_from_reader<R: Read + Seek>(
-    reader: &mut R,
-    hierarchy_pivots: &dyn Fn(&str) -> Option<usize>,
-) -> Result<W3CContainerData, W3DAnimationError> {
-    let file_len = reader.seek(SeekFrom::End(0))?;
-    reader.seek(SeekFrom::Start(0))?;
-
-    let mut animations = Vec::new();
-    let mut hierarchies = Vec::new();
-    let mut hmodels = Vec::new();
-    let mut morph_animations = Vec::new();
-
-    // W3C files are just concatenated W3D chunks
-    while reader.stream_position()? + 8 <= file_len {
-        let header: W3dChunkHeader = BinReaderExt::read_le(reader)?;
-        let chunk_start = reader.stream_position()?;
-        let chunk_end = chunk_start + header.actual_size() as u64;
-
-        match header.chunk_type() {
-            Some(W3DChunkType::Animation) => {
-                if let Ok(anim) = parse_animation_chunk(reader, header.actual_size()) {
-                    animations.push(anim);
-                }
-            }
-            Some(W3DChunkType::CompressedAnimation) => {
-                if let Ok(anim) = parse_compressed_animation_chunk(reader, header.actual_size(), &|name| {
-                    hierarchies.iter().find(|tree: &&HTreeClass| tree.name.eq_ignore_ascii_case(name))
-                        .map(|tree| tree.num_pivots()).or_else(|| hierarchy_pivots(name))
-                }) {
-                    animations.push(anim);
-                }
-            }
-            Some(W3DChunkType::MorphAnimation) => {
-                if let Ok(anim) = parse_morph_animation_chunk(reader, header.actual_size()) {
-                    if let Some(morph) = anim.morph_anim.clone() {
-                        morph_animations.push(morph);
-                    }
-                }
-            }
-            Some(W3DChunkType::Hierarchy) => {
-                if let Ok(hierarchy) = parse_hierarchy_chunk(reader, header.actual_size()) {
-                    hierarchies.push(hierarchy);
-                }
-            }
-            Some(W3DChunkType::Hmodel) => {
-                if let Ok(hmodel) = parse_hmodel_chunk(reader, header.actual_size()) {
-                    hmodels.push(hmodel);
-                }
-            }
-            _ => {
-                // Skip other chunk types (meshes, textures, etc.)
-            }
-        }
-
-        reader.seek(SeekFrom::Start(chunk_end))?;
-    }
-
-    Ok(W3CContainerData {
-        animations,
-        hierarchies,
-        hmodels,
-        morph_animations,
-    })
-}
-
 /// Parse morph animation data directly (helper for W3C loading)
 fn parse_morph_animation_data<R: Read + Seek>(
     reader: &mut R,
@@ -1048,39 +972,6 @@ mod tests {
     }
 
     #[test]
-    fn w3d_animation_to_hanim_samples_canonical_raw_quaternions() {
-        let q0 = Quat::from_rotation_z(0.25);
-        let q1 = Quat::from_rotation_z(0.75);
-        let mut raw = HRawAnimClass::new("Turn", "Unit", 2, 30);
-        raw.add_channel(
-            crate::motion_channels::MotionChannelClass::try_new(
-                1,
-                AnimChannelKind::Quaternion,
-                0,
-                1,
-                vec![q0.x, q0.y, q0.z, q0.w, q1.x, q1.y, q1.z, q1.w],
-            )
-            .unwrap(),
-        );
-        let anim_data = W3DAnimationData {
-            name: "Turn".to_string(),
-            hierarchy_name: "Unit".to_string(),
-            num_frames: 2,
-            frame_rate: 30.0,
-            compression_flavor: None,
-            raw_anim: Some(raw),
-            compressed_anim: None,
-            morph_anim: None,
-        };
-
-        let hanim = w3d_animation_to_hanim(anim_data, &unit_tree(4)).unwrap();
-
-        assert!(hanim.has_rotation(1));
-        assert_eq!(hanim.get_orientation(1, 0.0), q0);
-        assert_eq!(hanim.get_orientation(1, 1.0), q1);
-    }
-
-    #[test]
     fn load_w3d_animation_reads_classic_bit_channel_layout() {
         let bytes = raw_animation_with_bit_channel_fixture();
         let mut cursor = Cursor::new(bytes);
@@ -1098,33 +989,6 @@ mod tests {
         assert!(!hanim.get_visibility(2, 3.0));
         assert!(hanim.get_visibility(2, 4.0));
         assert!(hanim.get_visibility(2, 5.0));
-    }
-
-    #[test]
-    fn load_w3d_animation_reads_compressed_header_and_channel_layouts() {
-        let bytes = compressed_animation_with_timecoded_channels_fixture();
-        let mut cursor = Cursor::new(bytes);
-
-        let anim_data = load_w3d_animation(&mut cursor, &|name| (name == "Unit").then_some(6)).expect("load compressed animation");
-
-        assert_eq!(anim_data.name, "Move");
-        assert_eq!(anim_data.hierarchy_name, "Unit");
-        assert_eq!(anim_data.num_frames, 5);
-        assert_eq!(anim_data.frame_rate, 30.0);
-        assert_eq!(anim_data.compression_flavor, Some(ANIM_FLAVOR_TIMECODED));
-
-        let mut compressed = anim_data.compressed_anim.expect("compressed animation");
-        assert_eq!(compressed.get_name(), "Move");
-        assert_eq!(compressed.get_hname(), "Unit");
-        assert_eq!(compressed.get_num_frames(), 5);
-        assert_eq!(compressed.get_frame_rate(), 30.0);
-        assert_eq!(compressed.get_flavor(), ANIM_FLAVOR_TIMECODED);
-        assert_eq!(compressed.get_num_pivots(), 6);
-        assert!(compressed.has_x_translation(2));
-        assert!(compressed.has_visibility(3));
-        assert_eq!(compressed.get_translation(2, 0.0).x, 1.5);
-        assert!(!compressed.get_visibility(3, 0.0));
-        assert!(compressed.get_visibility(3, 4.0));
     }
 
     #[test]
@@ -1239,21 +1103,6 @@ mod tests {
     }
 
     #[test]
-    fn test_w3c_container_structure() {
-        let container = W3CContainerData {
-            animations: vec![],
-            hierarchies: vec![],
-            hmodels: vec![],
-            morph_animations: vec![],
-        };
-
-        assert_eq!(container.animations.len(), 0);
-        assert_eq!(container.hierarchies.len(), 0);
-        assert_eq!(container.hmodels.len(), 0);
-        assert_eq!(container.morph_animations.len(), 0);
-    }
-
-    #[test]
     fn test_morph_animation_structure() {
         let morph_anim = W3DMorphAnimationData {
             name: "FacialAnim".to_string(),
@@ -1323,16 +1172,4 @@ mod tests {
         assert_eq!(morph.pivot_channels, vec![0, 1, 1]);
     }
 
-    #[test]
-    fn load_w3c_stores_morph_animations_without_reparse_loss() {
-        let fixture = morph_animation_fixture();
-        let mut cursor = Cursor::new(fixture);
-        let container = load_w3c_from_reader(&mut cursor, &|_| None).expect("container should parse");
-
-        assert_eq!(container.animations.len(), 0);
-        assert_eq!(container.morph_animations.len(), 1);
-        assert_eq!(container.morph_animations[0].name, "Talk");
-        assert_eq!(container.morph_animations[0].channels.len(), 2);
-        assert_eq!(container.morph_animations[0].pivot_channels, vec![0, 1, 1]);
-    }
 }

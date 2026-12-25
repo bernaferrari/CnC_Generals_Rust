@@ -17,7 +17,7 @@ use winit::event::{ElementState, MouseButton as WinitMouseButton, MouseScrollDel
 use game_engine::common::ini::ini_mouse::{MouseSettings, RGBAColorInt, get_mouse_settings};
 use game_engine::common::ini::{INI, INILoadType};
 
-use super::{InputError, InputStats};
+use super::{ InputStats};
 use crate::system::SubsystemInterface;
 
 /// Mouse button identifiers
@@ -1197,7 +1197,6 @@ impl Default for Mouse {
         Self::new()
     }
 }
-
 
 impl SubsystemInterface for Mouse {
     fn init(&mut self) -> Result<(), Box<dyn std::error::Error>> {

@@ -89,67 +89,6 @@ impl RAMFile {
         }
     }
 
-    /// Open from an archive file at a specific offset and size.
-    ///
-    /// This is used when loading files from BIG archives where the file
-    /// data is stored at a known offset.
-    pub fn open_from_archive<F: File>(
-        &mut self,
-        archive_file: &mut F,
-        filename: &str,
-        offset: i32,
-        size: i32,
-    ) -> bool {
-        // Initialize base file
-        if self
-            .base
-            .open_base(filename, FileAccess::READ.combine(FileAccess::BINARY))
-            .is_err()
-        {
-            return false;
-        }
-
-        // Allocate buffer for the file data
-        let mut data = vec![0u8; size as usize];
-        self.size = size;
-
-        // Seek to offset in archive and read the data
-        match archive_file.seek(offset, SeekMode::Start) {
-            Ok(seek_pos) if seek_pos == offset => {}
-            _ => {
-                self.base.close_base();
-                return false;
-            }
-        }
-
-        match archive_file.read(&mut data) {
-            Ok(bytes_read) if bytes_read == size as usize => {
-                self.data = Some(data);
-                self.pos = 0;
-                true
-            }
-            _ => {
-                self.base.close_base();
-                false
-            }
-        }
-    }
-
-    /// Read entire file and close, transferring ownership of data to caller.
-    ///
-    /// This avoids copying the data buffer. After this call, the RAMFile
-    /// is consumed and cannot be used further.
-    pub fn read_entire_and_close_into_vec(mut self) -> Vec<u8> {
-        let data = self.data.take().unwrap_or_else(|| vec![0u8; 1]);
-        self.close();
-        data
-    }
-
-    /// Convert to RAMFile (returns self) - for API compatibility with C++
-    pub fn convert_to_ram_file(self) -> Self {
-        self
-    }
-
     /// Check if file has data loaded
     pub fn has_data(&self) -> bool {
         self.data.is_some()

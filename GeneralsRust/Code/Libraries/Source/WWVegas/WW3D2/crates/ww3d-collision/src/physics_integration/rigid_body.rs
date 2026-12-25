@@ -180,11 +180,6 @@ impl RigidBody {
         }
     }
 
-    pub fn update_world_inertia_tensor(&mut self) {
-        let rot_mat = Mat3::from_quat(self.rotation);
-        self.inv_inertia_world = rot_mat * self.inv_inertia_local * rot_mat.transpose();
-    }
-
     pub fn update_transform(&mut self) {
         self.transform = Mat4::from_translation(self.position) * Mat4::from_quat(self.rotation);
     }

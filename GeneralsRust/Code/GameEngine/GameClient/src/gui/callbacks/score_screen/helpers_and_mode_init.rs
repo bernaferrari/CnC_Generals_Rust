@@ -167,16 +167,6 @@ pub fn score_screen_enable_controls(enable: bool, effects: &mut WindowEventEffec
     };
 }
 
-trait NextCampaignShellActions {
-    fn pop_score_screen_immediate(&mut self);
-    fn hide_shell_for_next_campaign(&mut self);
-}
-
-fn leave_score_screen_for_next_campaign(shell: &mut impl NextCampaignShellActions) {
-    shell.pop_score_screen_immediate();
-    shell.hide_shell_for_next_campaign();
-}
-
 fn start_next_campaign_game(effects: &mut WindowEventEffects<'_>) {
     if effects.campaign_manager.is_none() {
         return;

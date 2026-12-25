@@ -158,16 +158,4 @@ impl TerrainChunk {
         self.light_mode = Some(mode);
     }
 
-    /// C++ HeightMap fragment: texture sample * vb.diffuse (already lit).
-    #[must_use]
-    pub fn modulate_terrain_sample_by_vb_color(
-        sample_rgb: [f32; 3],
-        vb_color: [f32; 4],
-    ) -> [f32; 3] {
-        [
-            (sample_rgb[0] * vb_color[0]).clamp(0.0, 1.0),
-            (sample_rgb[1] * vb_color[1]).clamp(0.0, 1.0),
-            (sample_rgb[2] * vb_color[2]).clamp(0.0, 1.0),
-        ]
-    }
 }

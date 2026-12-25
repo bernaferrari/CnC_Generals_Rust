@@ -1,6 +1,5 @@
 //! W3D Texture Management System
 
-use super::W3DConfig;
 use std::collections::HashMap;
 use std::sync::Arc;
 use wgpu::{Device, Queue, Texture, TextureView};

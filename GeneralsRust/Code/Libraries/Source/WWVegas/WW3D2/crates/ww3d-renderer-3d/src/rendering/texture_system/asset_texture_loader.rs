@@ -559,10 +559,6 @@ impl AssetTextureLoader {
         self.texture_cache.clear();
     }
 
-    /// Check if texture is cached
-    pub fn is_cached(&self, filename: &str) -> bool {
-        self.texture_cache.contains_key(filename)
-    }
 }
 
 /// Cache statistics for asset texture loader

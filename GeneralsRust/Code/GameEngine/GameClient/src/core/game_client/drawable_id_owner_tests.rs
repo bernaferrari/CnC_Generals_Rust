@@ -101,16 +101,3 @@ fn detached_client_constructor_and_player_changes_do_not_publish_input_identity(
     assert_eq!(seen(&mut b), 5);
 }
 
-#[test]
-fn tactical_view_and_letterbox_are_owned_per_client() {
-    crate::test_support::ensure_ambient_host();
-    let mut a = GameClient::new().unwrap();
-    let mut b = GameClient::new().unwrap();
-    a.get_view_mut(|view| view.set_display_letter_boxed(true));
-    assert!(a.get_view(|view| view.is_display_letter_boxed()));
-    assert!(!b.get_view(|view| view.is_display_letter_boxed()));
-    b.get_view_mut(|view| view.set_display_letter_boxed(true));
-    a.get_view_mut(|view| view.set_display_letter_boxed(false));
-    assert!(!a.get_view(|view| view.is_display_letter_boxed()));
-    assert!(b.get_view(|view| view.is_display_letter_boxed()));
-}

@@ -16,7 +16,6 @@ use std::path::Path;
 use std::sync::{RwLock, RwLockReadGuard, RwLockWriteGuard};
 
 use crate::common::ascii_string::AsciiString;
-use crate::common::audio::launch_url_safe;
 use crate::common::ini::ini::{INI, INIError, INIResult};
 use crate::common::language::{Language, LanguageId, get_current_language};
 
@@ -230,11 +229,6 @@ impl WebBrowser {
         self.urls.get(tag.as_str())
     }
 
-    /// Find a mutable URL by tag
-    pub fn find_url_mut(&mut self, tag: &AsciiString) -> Option<&mut WebBrowserURL> {
-        self.urls.get_mut(tag.as_str())
-    }
-
     /// Create a new URL entry
     pub fn make_new_url(&mut self, tag: AsciiString) -> &mut WebBrowserURL {
         let key = tag.as_str().to_string();
@@ -255,29 +249,9 @@ impl WebBrowser {
             .or_insert_with(|| WebBrowserURL::new(tag.clone()))
     }
 
-    /// Open a URL (simulate browser opening)
-    pub fn open_url(&mut self, tag: &AsciiString) -> WebpageUrlResult<()> {
-        let url = self.find_url_mut(tag).ok_or(WebpageUrlError::NotFound)?;
-
-        if !url.is_accessible() {
-            return Err(WebpageUrlError::InvalidUrl);
-        }
-
-        // Access the URL (increment counter)
-        url.access();
-
-        debug!("Opening URL: {} -> {}", tag.as_str(), url.url.as_str());
-        Ok(())
-    }
-
     /// Clear all URLs
     pub fn clear(&mut self) {
         self.urls.clear();
-    }
-
-    /// Get URL count
-    pub fn get_url_count(&self) -> usize {
-        self.urls.len()
     }
 
 }
@@ -578,19 +552,6 @@ impl IniWebpageUrl {
         Ok(loaded)
     }
 
-    /// Validate URL tag format
-    pub fn validate_tag(tag: &AsciiString) -> bool {
-        !tag.is_empty() && tag.len() < 128 // Reasonable length limit
-    }
-
-    /// Validate URL format
-    pub fn validate_url(url: &AsciiString) -> bool {
-        let url_str = url.as_str();
-        url_str.starts_with("http://")
-            || url_str.starts_with("https://")
-            || url_str.starts_with("file://")
-            || url_str.starts_with("ftp://")
-    }
 }
 
 #[cfg(test)]

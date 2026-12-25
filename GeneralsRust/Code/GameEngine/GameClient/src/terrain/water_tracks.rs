@@ -312,10 +312,6 @@ impl WaterTracksObj {
         self.flip_u
     }
 
-    pub fn set_flip_u(&mut self, flip_u: bool) {
-        self.flip_u = flip_u;
-    }
-
     pub fn time_to_reach_beach(&self) -> f32 {
         self.time_to_reach_beach
     }
@@ -614,10 +610,6 @@ impl WaterTracksRenderSystem {
         self.transparent_water_depth = transparent_water_depth;
     }
 
-    pub fn set_backface_culling_inverted(&mut self, inverted: bool) {
-        self.backface_culling_inverted = inverted;
-    }
-
     /// C++ `bindTrack`, including same-type sorted insertion and `SYNC_WAVES`.
     pub fn bind_track(&mut self, wave_type: WaterTrackType) -> Option<usize> {
         let handle = self.free.pop()?;
@@ -817,13 +809,6 @@ impl WaterTracksRenderSystem {
 
         output
     }
-}
-
-/// C++ dynamic triangle-strip index generation from `ReAcquireResources`.
-pub fn water_track_strip_indices(strip_size_x: usize, strip_size_y: usize) -> Vec<u16> {
-    let mut indices = vec![0; water_track_strip_index_count(strip_size_x, strip_size_y)];
-    fill_water_track_strip_indices(strip_size_x, &mut indices);
-    indices
 }
 
 const fn water_track_strip_index_count(strip_size_x: usize, strip_size_y: usize) -> usize {

@@ -101,13 +101,3 @@ std::thread_local! {
         std::cell::RefCell::new(NativeProjectedDecals::default());
 }
 
-#[cfg(any(test, feature = "test-ambient-services"))]
-#[allow(dead_code)]
-pub(crate) fn reset_test_projected_decals() {
-    TEST_PROJECTED_DECALS.with(|slot| {
-        let mut decals = slot.borrow_mut();
-        decals.leftover_handles.clear();
-        decals.leftover_next_id = 0;
-        decals.manager.clear();
-    });
-}

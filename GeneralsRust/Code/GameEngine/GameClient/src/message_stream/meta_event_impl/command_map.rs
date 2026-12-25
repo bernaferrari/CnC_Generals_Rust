@@ -164,42 +164,6 @@ pub fn get_command_map_entries() -> Vec<CommandMapEntry> {
     with_meta_map_ref(MetaMap::entries)
 }
 
-/// C++ `MetaEventTranslator::translateGameMessage` key+modifier lookup.
-/// Returns the CommandMap name bound to this key chord, if any.
-pub fn lookup_command_map_name(key: u32, mod_state: u32) -> Option<String> {
-    lookup_command_map_name_usable(key, mod_state, COMMANDUSABLE_GAME)
-}
-
-/// Same chord lookup with an explicit UseableIn mask (SHELL vs GAME).
-/// C++ MetaEvent.cpp:421-430 skips GAME-only while the shell is active.
-pub fn lookup_command_map_name_usable(
-    key: u32,
-    mod_state: u32,
-    usable_mask: u32,
-) -> Option<String> {
-    lookup_command_map_name_usable_transition(key, mod_state, usable_mask, Transition::Down)
-}
-
-/// C++ MetaEvent walks TheMetaMap for KEY_UP as well as KEY_DOWN so END_* metas fire.
-pub fn lookup_command_map_name_usable_transition(
-    key: u32,
-    mod_state: u32,
-    usable_mask: u32,
-    transition: Transition,
-) -> Option<String> {
-    ensure_meta_map_loaded();
-    with_meta_map_ref(|map| {
-        map.iter()
-            .find(|record| {
-                record.key == key
-                    && record.mod_state == mod_state
-                    && record.transition == transition
-                    && (record.usable_in & usable_mask) != 0
-            })
-            .map(|record| record.name.clone())
-    })
-}
-
 pub const COMMAND_MAP_USABLE_SHELL: u32 = COMMANDUSABLE_SHELL;
 pub const COMMAND_MAP_USABLE_GAME: u32 = COMMANDUSABLE_GAME;
 
@@ -220,11 +184,6 @@ pub fn translate_command_map_label(label: &str) -> String {
     }
     let (text, exists) = crate::game_text::GameText::fetch_with_exists(trimmed);
     if exists { text } else { trimmed.to_string() }
-}
-
-fn command_map_labels_match(stored: &str, query: &str) -> bool {
-    stored.eq_ignore_ascii_case(query)
-        || translate_command_map_label(stored).eq_ignore_ascii_case(query)
 }
 
 const LOWEST_GRAPHICS_DETAIL_NOTICE: &str = "GUI:DetailsSetToLowest";
@@ -296,33 +255,6 @@ fn lower_graphics_detail(
     runtime.use_cloud_map = false;
     runtime.max_particle_count = DROPPED_MAX_PARTICLE_COUNT;
     Some(())
-}
-
-pub fn update_command_map_entry(
-    category: &str,
-    display_name: &str,
-    key: u32,
-    mod_state: u32,
-) -> bool {
-    ensure_meta_map_loaded();
-    with_meta_map(|map| {
-        let Some(record) = map.records.iter_mut().find(|record| {
-            command_map_labels_match(&record.display_name, display_name)
-                && record.category.eq_ignore_ascii_case(category)
-        }) else {
-            return false;
-        };
-
-        record.key = key;
-        record.mod_state = mod_state;
-        true
-    })
-}
-
-pub fn reset_command_map_entries() {
-    let _ = register_block_parser("CommandMap", parse_meta_map_definition);
-    with_meta_map(|map| map.records.clear());
-    load_meta_map_files();
 }
 
 /// Parse one authored source directly into its receiving client's map.
@@ -656,40 +588,4 @@ mod command_map_parity_tests {
         assert!(translate_command_map_label("").is_empty());
     }
 
-    #[test]
-    fn lookup_command_map_name_sees_options_remaps() {
-        crate::test_support::ensure_ambient_host();
-        // An authored debug binding already uses the second chord. Install
-        // an isolated map to exercise remapping without a chord conflict.
-        with_meta_map(|map| {
-            map.records.clear();
-            map.add_record(MetaMapRec {
-                name: "TOGGLE_LOWER_DETAILS".to_string(),
-                meta: None,
-                key: 0x4C,
-                transition: Transition::Down,
-                mod_state: 0,
-                usable_in: COMMANDUSABLE_GAME,
-                category: "CONTROL".to_string(),
-                description: String::new(),
-                display_name: "Lower Details".to_string(),
-            });
-        });
-        assert_eq!(
-            lookup_command_map_name(0x4C, 0).as_deref(),
-            Some("TOGGLE_LOWER_DETAILS")
-        );
-        assert!(update_command_map_entry(
-            "CONTROL",
-            "Lower Details",
-            0x4B,
-            1
-        ));
-        assert_eq!(
-            lookup_command_map_name(0x4B, 1).as_deref(),
-            Some("TOGGLE_LOWER_DETAILS")
-        );
-        assert!(lookup_command_map_name(0x4C, 0).is_none());
-        reset_command_map_entries();
-    }
 }

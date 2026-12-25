@@ -219,34 +219,6 @@ fn launch_url_linux(_url: &str) -> HResult {
     E_FAIL
 }
 
-/// Enhanced URL launching with error handling and validation
-pub fn launch_url_safe(url: &str) -> Result<(), String> {
-    if url.is_empty() {
-        return Err("URL cannot be empty".to_string());
-    }
-
-    // Validate URL format (basic check)
-    if !is_valid_url(url) {
-        return Err("Invalid URL format".to_string());
-    }
-
-    match launch_url(url) {
-        S_OK => Ok(()),
-        E_INVALIDARG => Err("Invalid argument".to_string()),
-        E_FAIL => Err("Failed to launch URL".to_string()),
-        _ => Err("Unknown error".to_string()),
-    }
-}
-
-/// Basic URL validation
-fn is_valid_url(url: &str) -> bool {
-    // Check for common URL schemes or local file paths
-    url.contains("://")
-        || url.starts_with("www.")
-        || url.contains('.') && (url.ends_with(".html") || url.ends_with(".htm"))
-        || Path::new(url).exists()
-}
-
 /// Open a local file in the default application
 pub fn open_local_file(file_path: &str) -> HResult {
     if file_path.is_empty() {
@@ -262,50 +234,6 @@ pub fn open_local_file(file_path: &str) -> HResult {
     match make_escaped_url(file_path) {
         Ok(escaped_url) => launch_url(&escaped_url),
         Err(e) => e,
-    }
-}
-
-/// Launch URL with a specific application (advanced usage)
-pub fn launch_url_with_application(url: &str, application: &str) -> HResult {
-    if url.is_empty() || application.is_empty() {
-        return E_INVALIDARG;
-    }
-
-    match Command::new(application).arg(url).spawn() {
-        Ok(_) => S_OK,
-        Err(_) => E_FAIL,
-    }
-}
-
-/// Get the default browser command for the current platform
-pub fn get_default_browser_command() -> Option<String> {
-    if cfg!(target_os = "windows") {
-        #[cfg(windows)]
-        {
-            if let Ok(cmd) = get_shell_open_command() {
-                return Some(cmd);
-            }
-        }
-        Some("start".to_string())
-    } else if cfg!(target_os = "macos") {
-        // On macOS, we use 'open'
-        Some("open".to_string())
-    } else if cfg!(target_os = "linux") {
-        // On Linux, try to find xdg-open or common browsers
-        if Command::new("which").arg("xdg-open").output().is_ok() {
-            Some("xdg-open".to_string())
-        } else {
-            // Try to find a common browser
-            let browsers = ["firefox", "google-chrome", "chromium-browser"];
-            for browser in &browsers {
-                if Command::new("which").arg(browser).output().is_ok() {
-                    return Some(browser.to_string());
-                }
-            }
-            None
-        }
-    } else {
-        None
     }
 }
 
@@ -434,11 +362,6 @@ fn hresult_from_win32(code: DWORD) -> HResult {
     }
 }
 
-/// Utility function to check if a URL launching capability exists on the system
-pub fn can_launch_urls() -> bool {
-    get_default_browser_command().is_some()
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -478,53 +401,8 @@ mod tests {
     }
 
     #[test]
-    fn test_is_valid_url() {
-        assert!(is_valid_url("https://www.example.com"));
-        assert!(is_valid_url("http://test.com"));
-        assert!(is_valid_url("www.example.com"));
-        assert!(is_valid_url("test.html"));
-        assert!(!is_valid_url("invalid"));
-        assert!(!is_valid_url(""));
-    }
-
-    #[test]
     fn test_launch_url_empty() {
         assert_eq!(launch_url(""), E_INVALIDARG);
-    }
-
-    #[test]
-    fn test_launch_url_safe() {
-        let result = launch_url_safe("");
-        assert!(result.is_err());
-
-        let result = launch_url_safe("invalid");
-        assert!(result.is_err());
-    }
-
-    #[test]
-    fn test_can_launch_urls() {
-        // This should work on most systems
-        let can_launch = can_launch_urls();
-        // We can't assert true/false definitively since it depends on the test environment
-        // but we can at least verify the function doesn't panic
-        println!("Can launch URLs: {}", can_launch);
-    }
-
-    #[test]
-    fn test_get_default_browser_command() {
-        let command = get_default_browser_command();
-        // Similar to above, we can't assert a specific value
-        // but we can verify it doesn't panic
-        println!("Default browser command: {:?}", command);
-    }
-
-    #[test]
-    fn test_launch_url_with_application_empty() {
-        assert_eq!(launch_url_with_application("", "browser"), E_INVALIDARG);
-        assert_eq!(
-            launch_url_with_application("http://example.com", ""),
-            E_INVALIDARG
-        );
     }
 
     #[test]

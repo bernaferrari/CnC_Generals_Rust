@@ -29,11 +29,6 @@ impl ControlBar {
         self.receiving_upgrade_actions = actions;
     }
 
-    /// Bind this bar to its owning instance's CommandButton/CommandSet catalog.
-    pub fn bind_command_definitions(&mut self, definitions: Option<game_engine::common::ini::command_definitions::CommandDefinitions>) {
-        self.command_definitions = definitions;
-    }
-
     /// Bind this bar to its owning world: the CommandButton/CommandSet
     /// catalog and that world's resolved ControlBar bridge.
     pub fn bind_logic_owner(
@@ -880,15 +875,6 @@ impl ControlBar {
     /// Install the decision frozen from this control bar's receiving session.
     pub fn apply_presentation_beacon_limit(&mut self, enabled: Option<bool>) {
         self.presentation_beacon_limit = enabled;
-    }
-
-    /// Stamp host presentation CanMake residual for leftover WND availability.
-    ///
-    /// C++ ControlBarCommand.cpp:1185-1198 — canBuild / canMakeUnit / money
-    /// all become COMMAND_RESTRICTED (gray). Live host has no OBJECT_REGISTRY
-    /// so get_command_availability looks this map up by command.object.
-    pub fn apply_presentation_can_make(&mut self, cameos: &[(String, u32)]) {
-        self.apply_production_quotes(cameos.iter().map(|(name, status)| (name.as_str(), *status, None)));
     }
 
     pub fn apply_production_quotes<'a>(

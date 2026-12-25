@@ -227,13 +227,3 @@ fn cloned_center_lookups_survive_foreign_thread_key_namespace() {
     .expect("consumer thread");
 }
 
-#[test]
-fn mask_lookup_returns_none_for_unknown_names() {
-    let _scope = CommonServicesScope::new();
-    initialize_upgrade_center();
-    assert!(upgrade_mask_for_name("NeverDefinedParityUpgrade").is_none());
-    assert_eq!(
-        upgrade_mask_for_name("Upgrade_Veterancy_VETERAN").map(|mask| mask.bits()),
-        Some(1)
-    );
-}

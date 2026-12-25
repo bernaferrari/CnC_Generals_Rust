@@ -335,14 +335,6 @@ pub struct VisibleBox {
     pub extent: [f32; 3],
 }
 
-impl VisibleBox {
-    pub fn contains_expanded(&self, pos: [f32; 3], size: f32) -> bool {
-        (pos[0] - self.center[0]).abs() <= self.extent[0] + size
-            && (pos[1] - self.center[1]).abs() <= self.extent[1] + size
-            && (pos[2] - self.center[2]).abs() <= self.extent[2] + size
-    }
-}
-
 /// Clip frustum corners to the terrain min-height plane.
 pub fn maximum_visible_box(
     camera: [f32; 3],
@@ -458,21 +450,6 @@ pub fn terrain_min_height() -> f32 {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn visible_box_contains_camera_target() {
-        crate::test_support::ensure_ambient_host();
-        let box_ = maximum_visible_box(
-            [0.0, 0.0, 100.0],
-            [0.0, 100.0, 0.0],
-            1.0,
-            500.0,
-            1.0,
-            1.0,
-            0.0,
-        );
-        assert!(box_.contains_expanded([0.0, 50.0, 20.0], 5.0));
-    }
 
     #[test]
     fn heat_vision_overlays_without_detected_drawables_are_empty() {

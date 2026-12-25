@@ -265,15 +265,6 @@ impl TerrainVisualImpl {
         chunk_manager.refresh_dirty_chunks(heightmap);
     }
 
-    /// Get terrain color at position
-    pub fn get_terrain_color_at(&self, x: f32, y: f32) -> Result<[f32; 3], TerrainError> {
-        if let Some(height_map) = self.height_map.as_ref() {
-            return Ok(height_map.get_terrain_color_at_world(x, y, &self.source_tiles));
-        }
-
-        self.texture_system.sample_color_at(x, y)
-    }
-
     /// `TheTerrainVisual->getTerrainColorAt` restricted to REAL tile art
     /// (C++ `W3DRadar::buildTerrainTexture` → `WorldHeightMap::
     /// getTerrainColorAt`, WorldHeightMap.cpp:2347-2356: a null
@@ -301,15 +292,6 @@ impl TerrainVisualImpl {
             pixel[1] as f32 / 255.0,
             pixel[0] as f32 / 255.0,
         ])
-    }
-
-    /// Get terrain tile type at position
-    pub fn get_terrain_tile(&self, x: f32, y: f32) -> Result<u32, TerrainError> {
-        if let Some(height_map) = self.height_map.as_ref() {
-            Ok(height_map.get_packed_terrain_tile_at_world(x, y))
-        } else {
-            self.texture_system.get_terrain_type_at(x, y)
-        }
     }
 
     /// Ray-terrain intersection
@@ -387,45 +369,6 @@ impl TerrainVisualImpl {
         }
     }
 
-    /// C++ `getWaterGridResolution`.
-    pub fn water_grid_resolution(&self) -> (f32, f32, f32) {
-        self.water_grid.resolution
-    }
-
-    /// C++ `changeWaterHeight`.
-    pub fn change_water_height(&mut self, world_x: f32, world_y: f32, delta: f32) -> bool {
-        let Some((grid_x, grid_y)) = self.water_grid_space(world_x, world_y) else {
-            return false;
-        };
-        let (grid_cells_x, grid_cells_y, cell_size) = self.water_grid.resolution;
-        let (att0, att1, att2, range) = self.water_grid.attenuation;
-        let range = range / cell_size;
-        let min_x = (grid_x - range).floor().max(0.0) as i32;
-        let max_x = (grid_x + range).ceil().min(grid_cells_x) as i32;
-        let min_y = (grid_y - range).floor().max(0.0) as i32;
-        let max_y = (grid_y + range).ceil().min(grid_cells_y) as i32;
-        let (min_height, max_height) = self.water_grid.height_clamps;
-
-        for y in min_y..=max_y {
-            for x in min_x..=max_x {
-                let distance = ((grid_x - x as f32).powi(2) + (grid_y - y as f32).powi(2)).sqrt();
-                let denominator = att0 + att1 * distance + distance * distance * att2;
-                if denominator == 0.0 {
-                    continue;
-                }
-                let old_height = self
-                    .water_grid
-                    .height_deltas
-                    .get(&(x, y))
-                    .copied()
-                    .unwrap_or(0.0);
-                let new_height = (old_height + delta / denominator).clamp(min_height, max_height);
-                self.water_grid.height_deltas.insert((x, y), new_height);
-            }
-        }
-        true
-    }
-
     /// C++ `addWaterVelocity`.
     pub fn add_water_velocity(
         &mut self,
@@ -477,24 +420,6 @@ impl TerrainVisualImpl {
             });
     }
 
-    /// C++ `getWaterGridHeight`.
-    pub fn get_water_grid_height(&self, world_x: f32, world_y: f32) -> Option<f32> {
-        if !self.water_grid_enabled {
-            return None;
-        }
-        let (grid_x, grid_y) = self.water_grid_indices(world_x, world_y)?;
-        let base_height = self.water_grid.transform.w_axis.z;
-        Some(
-            base_height
-                + self
-                    .water_grid
-                    .height_deltas
-                    .get(&(grid_x, grid_y))
-                    .copied()
-                    .unwrap_or(0.0),
-        )
-    }
-
     fn water_grid_space(&self, world_x: f32, world_y: f32) -> Option<(f32, f32)> {
         let (grid_cells_x, grid_cells_y, cell_size) = self.water_grid.resolution;
         if grid_cells_x < 1.0 || grid_cells_y < 1.0 || cell_size <= 0.0 {
@@ -515,11 +440,6 @@ impl TerrainVisualImpl {
             return None;
         }
         Some((grid_x, grid_y))
-    }
-
-    fn water_grid_indices(&self, world_x: f32, world_y: f32) -> Option<(i32, i32)> {
-        let (grid_x, grid_y) = self.water_grid_space(world_x, world_y)?;
-        Some((grid_x as i32, grid_y as i32))
     }
 
     /// Current C++ terrain bib records.
@@ -707,14 +627,6 @@ impl TerrainVisualImpl {
     /// C++ `removeAllBibs`.
     pub fn remove_all_bibs(&mut self) {
         self.terrain_bibs.clear();
-        self.overlay.overlays_dirty = true;
-    }
-
-    /// C++ `removeBibHighlighting`.
-    pub fn remove_bib_highlighting(&mut self) {
-        for bib in &mut self.terrain_bibs {
-            bib.highlight = false;
-        }
         self.overlay.overlays_dirty = true;
     }
 
@@ -979,11 +891,6 @@ impl TerrainVisualImpl {
         self.skybox_view_faces = Self::skybox_faces_from_view_matrix(view, up);
     }
 
-    /// Preferred face before unavailable-face fallback.
-    pub fn skybox_view_face(&self) -> usize {
-        self.skybox_view_faces.0
-    }
-
     /// Rebind the visible skybox face from the live camera. Called every
     /// `TerrainVisual::render` / `update` (via `update_tree_meshes`).
     pub fn rebind_skybox_background_for_camera(&mut self) {
@@ -1026,11 +933,6 @@ impl TerrainVisualImpl {
         [0usize, 1, 2, 3, 4]
             .into_iter()
             .find(|&idx| self.is_loaded_skybox_face(idx))
-    }
-
-    /// C++ `W3DFileSystem` + `DDSFileClass` search list (tga↔dds, Art/Textures, map dir).
-    pub fn skybox_texture_search_candidates(&self, path: &str) -> Vec<PathBuf> {
-        self.runtime_texture_candidates(path)
     }
 
     fn load_skybox_replacement_textures(

@@ -121,17 +121,6 @@ impl HTreeClass {
         self.pivots.get(index)
     }
 
-    /// Find a pivot by name, ignoring ASCII case; returns `None` when absent.
-    pub fn get_pivot_by_name(&self, name: &str) -> Option<&Pivot> {
-        self.find_pivot_index(name)
-            .and_then(|index| self.pivots.get(index))
-    }
-
-    /// Find the first pivot with this name, ignoring ASCII case.
-    pub fn get_pivot_index(&self, name: &str) -> Option<usize> {
-        self.find_pivot_index(name)
-    }
-
     /// Find the first pivot with this name, ignoring ASCII case.
     pub fn find_pivot_index(&self, name: &str) -> Option<usize> {
         self.pivots
@@ -320,47 +309,6 @@ impl HTreeClass {
             pivot.base_transform.w_axis.z = translation.z;
         }
         self.scale_factor *= factor;
-    }
-
-    /// Get scale factor
-    pub fn get_scale_factor(&self) -> f32 {
-        self.scale_factor
-    }
-
-    /// Capture a bone for user control
-    pub fn capture_bone(&mut self, bone_index: usize) {
-        if let Some(pivot) = self.pivots.get_mut(bone_index) {
-            pivot.is_captured = true;
-        }
-    }
-
-    /// Release a captured bone
-    pub fn release_bone(&mut self, bone_index: usize) {
-        if let Some(pivot) = self.pivots.get_mut(bone_index) {
-            pivot.is_captured = false;
-            pivot.capture_transform = None;
-        }
-    }
-
-    /// Check if bone is captured
-    pub fn is_bone_captured(&self, bone_index: usize) -> bool {
-        self.pivots.get(bone_index).is_some_and(|p| p.is_captured)
-    }
-
-    /// Apply a captured control transform after the evaluated pivot transform.
-    /// When `world_space_translation` is true its translation is in world axes.
-    pub fn control_bone(
-        &mut self,
-        bone_index: usize,
-        relative_transform: Mat4,
-        world_space_translation: bool,
-    ) {
-        if let Some(pivot) = self.pivots.get_mut(bone_index) {
-            if pivot.is_captured {
-                pivot.capture_transform = Some(relative_transform);
-                pivot.world_space_translation = world_space_translation;
-            }
-        }
     }
 
     /// Apply the control to the already evaluated base or animated transform.

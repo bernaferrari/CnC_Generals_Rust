@@ -59,12 +59,6 @@ impl BasicDrawable {
 }
 
 impl BasicDrawable {
-    /// Explicit destruction tail; never called by ordinary particle retirement.
-    /// C++ Drawable.cpp525–542 deletes both module arrays before ambient stop.
-    pub(crate) fn finish_native_retirement(&mut self) {
-        self.finish_native_retirement_inner(None, self.receiving_template.is_some())
-            .expect("legacy Drawable retirement has no fallible audio loan");
-    }
 
     /// Explicit native application route. Draw modules are still destroyed
     /// before their ambient handle is stopped; the stop is appended to the

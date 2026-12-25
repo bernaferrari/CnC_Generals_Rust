@@ -36,10 +36,10 @@ use generals_sim::w3d_ghost::{
 use ww3d_assets::AssetManager;
 use ww3d_assets::assets::RenderObj as _;
 use ww3d_assets::prototypes::MeshPrototype;
-use ww3d_core::animation::{AnimationController, AnimationMode, Hierarchy, Pivot};
-use ww3d_core::lighting::{Light, LightEnvironment, LightType};
+use ww3d_core::animation::{ AnimationMode, Hierarchy, Pivot};
+use ww3d_core::lighting::{Light,  LightType};
 use ww3d_core::material::{BlendMode, MaterialInfo, Shader, ShaderType, VertexMaterial};
-use ww3d_core::mesh::{Mesh, MeshBuilder, Vertex};
+use ww3d_core::mesh::{Mesh,  Vertex};
 use ww3d_core::texture::{TextureData, TextureManager};
 use ww3d_core::{
     AABox, BoundingSphere, Camera, Layer, RenderInfo, RenderObject, Scene, SceneBuilder,
@@ -56,8 +56,8 @@ mod submission_types;
 mod tests;
 
 pub use scene_adapters::{
-    LiveClientSceneSubmission,  create_default_game_scene,
-    game_logic_to_wwvegas_transform, game_logic_to_wwvegas_vec3, 
+    LiveClientSceneSubmission,  
+      
     
 };
 pub use submission_types::{

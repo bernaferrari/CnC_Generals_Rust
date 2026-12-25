@@ -1,5 +1,5 @@
 use super::*;
-use super::selectable::{catalog_kind_of_flags, selection_window_chain_blocks_world_input};
+use super::selectable::catalog_kind_of_flags;
 use crate::ClientInstant as Instant;
 use crate::display::view::{Point3, with_tactical_view, with_tactical_view_ref};
 use crate::gui::game_window::{GameWindow, WindowStatus};
@@ -306,47 +306,6 @@ fn test_can_select_drawable() {
     enemy.is_local_controlled = false;
     assert!(with_receiving_ui(|ui| enemy.can_select(false, &mut |_, _, _| false, ui)));
     assert!(!with_receiving_ui(|ui| enemy.can_select(true, &mut |_, _, _| false, ui)));
-    }
-
-#[test]
-fn opaque_window_chain_blocks_selection_like_cpp() {
-    crate::test_support::ensure_ambient_host();
-    let _guard = test_state_lock();
-    let opaque = Rc::new(RefCell::new(GameWindow::new()));
-    opaque
-        .borrow_mut()
-        .set_status_exact(WindowStatus::ENABLED | WindowStatus::ACTIVE);
-
-    assert!(selection_window_chain_blocks_world_input(Some(opaque)));
-    }
-
-#[test]
-fn see_thru_window_chain_allows_selection_like_cpp() {
-    crate::test_support::ensure_ambient_host();
-    let _guard = test_state_lock();
-    let see_thru = Rc::new(RefCell::new(GameWindow::new()));
-    see_thru.borrow_mut().set_status_exact(
-        WindowStatus::ENABLED | WindowStatus::ACTIVE | WindowStatus::SEE_THRU,
-    );
-
-    assert!(!selection_window_chain_blocks_world_input(Some(see_thru)));
-    }
-
-#[test]
-fn see_thru_child_with_opaque_parent_blocks_selection_like_cpp() {
-    crate::test_support::ensure_ambient_host();
-    let _guard = test_state_lock();
-    let parent = Rc::new(RefCell::new(GameWindow::new()));
-    parent
-        .borrow_mut()
-        .set_status_exact(WindowStatus::ENABLED | WindowStatus::ACTIVE);
-    let child = Rc::new(RefCell::new(GameWindow::new()));
-    child.borrow_mut().set_status_exact(
-        WindowStatus::ENABLED | WindowStatus::ACTIVE | WindowStatus::SEE_THRU,
-    );
-    child.borrow_mut().set_parent(Some(&parent));
-
-    assert!(selection_window_chain_blocks_world_input(Some(child)));
     }
 
 #[test]
@@ -983,28 +942,6 @@ fn test_mouse_left_click_quit_menu_guard() {
 
         assert_eq!(disposition, GameMessageDisposition::DestroyMessage);
         ui.set_quit_menu_visible(false);
-        });
-}
-
-#[test]
-fn test_meta_options_clears_left_selection_feedback_state() {
-    crate::test_support::ensure_ambient_host();
-    with_receiving_ui(|ui| {
-
-        let _guard = test_state_lock();
-
-        let mut translator = SelectionTranslator::new();
-        translator.set_left_mouse_button(true);
-        translator.set_drag_selecting(true);
-        ui.set_selecting(true);
-
-        let disposition =
-            translate_for_test(&mut translator, &GameMessage::new(GameMessageType::MetaOptions), ui);
-
-        assert_eq!(disposition, GameMessageDisposition::KeepMessage);
-        assert!(!translator.left_mouse_button_is_down);
-        assert!(!translator.drag_selecting);
-        assert!(!ui.is_selecting());
         });
 }
 

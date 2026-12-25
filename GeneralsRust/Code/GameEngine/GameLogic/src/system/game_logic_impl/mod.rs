@@ -142,13 +142,6 @@ pub enum RadarEventType {
     BeaconRemoved,
 }
 
-#[derive(Debug, Default)]
-pub struct PhysicsWorld;
-
-impl PhysicsWorld {
-    pub fn new() -> Self { Self }
-}
-
 #[derive(Debug)]
 pub struct HostObjectIndex {
     pub(crate) cell_size: Real,
@@ -185,11 +178,6 @@ impl PartitionManager {
     pub fn register_object_at(&mut self, object_id: ObjectID, x: f32, y: f32) { self.host.register_object(object_id, x, y); }
     pub fn find_objects_in_radius_by_center(&self, center: Coord3D, radius: Real) -> Vec<ObjectID> { self.host.find_objects_in_radius(center, radius) }
     pub fn update_orphaned_ghosts(&mut self, player_index: usize, current_status: impl Fn(W3DGhostSceneId) -> ObjectShroudStatus, manager: &mut W3DGhostObjectManager) { self.host.update_orphaned_ghosts(player_index, current_status, manager); }
-}
-
-pub trait UpgradeCompletionServices {
-    fn observation(&self, owner: &Object, frame: u32) -> UpgradeProductionObservation;
-    fn complete(&mut self, logic: &mut GameLogic, object_id: ObjectID, upgrade_name: &str);
 }
 
 pub struct GameLogic {
@@ -310,7 +298,6 @@ impl GameLogic {
     pub fn reset(&mut self) { self.frame = 0; self.game_time = 0.0; self.game_mode = GAME_NONE; self.last_update_was_empty_noop = false; self.empty_world_tick = 0; }
 
     pub fn update(&mut self, _frame: u32, _observe_camera: impl FnOnce() -> Option<CameraTimeObservation>) -> Result<(), GameLogicError> { Ok(()) }
-    pub fn update_with_script_phase(&mut self, _frame: u32, _script_engine: &ScriptEngine, _scripts: &mut dyn FnMut(&mut Self) -> Result<(), GameLogicError>, _observe_camera: impl FnOnce() -> Option<CameraTimeObservation>) -> Result<(), GameLogicError> { Ok(()) }
 
     pub fn clear_frame_events(&mut self) -> Result<(), GameLogicError> { Ok(()) }
     pub fn partition_manager(&self) -> RwLockReadGuard<'_, PartitionManager> { crate::read_or_recover(&self.partition) }
@@ -326,7 +313,6 @@ impl GameLogic {
 
     pub fn cleanup_dead_objects(&mut self) -> Result<(), GameLogicError> { Ok(()) }
     pub fn register_object(&mut self, _object: Arc<RwLock<Object>>) -> Result<ObjectID, GameLogicError> { Ok(0) }
-    pub fn admit_object(&mut self, _object: Arc<RwLock<Object>>) -> Result<ObjectID, GameLogicError> { Ok(0) }
     pub fn register_object_with_partition(&mut self, _object_id: ObjectID, _object: &Arc<RwLock<Object>>) {}
     pub(crate) fn register_scaffold_with_partition(&mut self, _object_id: ObjectID, _object: &Arc<RwLock<Object>>) -> Result<(), String> { Ok(()) }
     pub fn track_object_in_update_list(&mut self, _object: Arc<RwLock<Object>>) -> Result<ObjectID, GameLogicError> { Ok(0) }
@@ -383,8 +369,6 @@ impl GameLogic {
     #[cfg(test)]
     pub(crate) fn admit_radar_owner_for_test(&mut self, _owner: &Arc<RwLock<Object>>) {}
     #[cfg(test)]
-    pub(crate) fn run_owned_production_updates_for_test(&mut self, frame: u32, _services: &mut dyn UpgradeCompletionServices) { self.frame = frame; }
-    #[cfg(test)]
     pub(crate) fn run_normal_updates_for_test(&mut self, frame: u32) { self.frame = frame; }
 }
 
@@ -410,30 +394,6 @@ pub fn get_game_logic() -> &'static Mutex<GameLogic> {
 pub fn try_get_game_logic() -> Option<&'static Mutex<GameLogic>> {
     crate::system::object_data_provider::ensure_object_data_provider();
     try_game_logic_mutex()
-}
-
-pub(crate) struct InUpdateFrameGuard {
-    services: Arc<WorldServices>,
-    previous: u32,
-}
-
-impl Drop for InUpdateFrameGuard {
-    fn drop(&mut self) {
-        self.services
-            .session_flags()
-            .in_update_frame_plus_one
-            .store(self.previous, std::sync::atomic::Ordering::Relaxed);
-    }
-}
-
-#[cfg(test)]
-pub(crate) fn enter_update_frame(frame: UnsignedInt) -> InUpdateFrameGuard {
-    let services = crate::system::engine_stores::active_services();
-    let previous = services.session_flags().in_update_frame_plus_one.swap(
-        frame.saturating_add(1),
-        std::sync::atomic::Ordering::Relaxed,
-    );
-    InUpdateFrameGuard { services, previous }
 }
 
 pub fn try_current_frame() -> Result<UnsignedInt, String> {

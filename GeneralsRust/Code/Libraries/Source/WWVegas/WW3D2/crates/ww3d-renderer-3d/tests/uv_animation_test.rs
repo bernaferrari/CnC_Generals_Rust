@@ -6,10 +6,7 @@
 mod tests {
     use glam::{Mat3, Vec2, Vec3};
 
-    use ww3d_geometry::{
-        GridMapper, LinearOffsetMapper, NoOpMapper, RotateMapper, SineLinearOffsetMapper,
-        TextureMapper, TextureMapperState, TextureMapperType,
-    };
+    use ww3d_geometry::{GridMapper, LinearOffsetMapper, RotateMapper, SineLinearOffsetMapper, TextureMapper, TextureMapperType};
 
     #[test]
     fn test_linear_offset_mapper_basic() {
@@ -74,32 +71,6 @@ mod tests {
     }
 
     #[test]
-    fn test_grid_mapper_looping() {
-        let mapper = GridMapper::new(4, 4, 10.0).with_looping(true);
-
-        // After 16 frames (1.6 seconds), should loop back
-        let before_loop = mapper.compute_transform(1.5);
-        let after_loop = mapper.compute_transform(1.7);
-
-        // Just check that it's valid (not NaN)
-        assert!(!before_loop.z_axis.x.is_nan());
-        assert!(!after_loop.z_axis.x.is_nan());
-    }
-
-    #[test]
-    fn test_grid_mapper_non_looping() {
-        let mapper = GridMapper::new(4, 4, 10.0).with_looping(false);
-
-        // Get the last frame
-        let last_frame_time = 15.0 / 10.0; // Frame 15 at 10 FPS
-        let at_end = mapper.compute_transform(last_frame_time + 0.1);
-
-        // Should stay at last frame (3,3)
-        assert!((at_end.z_axis.x - 0.75).abs() < 0.0001);
-        assert!((at_end.z_axis.y - 0.75).abs() < 0.0001);
-    }
-
-    #[test]
     fn test_rotate_mapper_90_degrees() {
         let mapper = RotateMapper::new(90.0);
         let transform = mapper.compute_transform(1.0); // 1 second = 90 degrees
@@ -107,13 +78,6 @@ mod tests {
         // Approximate check - just verify it's not identity
         let diff = transform.x_axis.x - 1.0;
         assert!(diff.abs() > 0.1); // Should be different from identity
-    }
-
-    #[test]
-    fn test_rotate_mapper_center() {
-        let mapper = RotateMapper::new(90.0).with_center(0.5, 0.5);
-        assert_eq!(mapper.center_u, 0.5);
-        assert_eq!(mapper.center_v, 0.5);
     }
 
     #[test]
@@ -151,14 +115,6 @@ mod tests {
     }
 
     #[test]
-    fn test_noop_mapper() {
-        let mapper = NoOpMapper;
-        let transform = mapper.compute_transform(100.0);
-
-        assert_eq!(transform, Mat3::IDENTITY);
-    }
-
-    #[test]
     fn test_texture_mapper_types() {
         let linear: Box<dyn TextureMapper> = Box::new(LinearOffsetMapper::new(1.0, 1.0));
         let grid: Box<dyn TextureMapper> = Box::new(GridMapper::new(2, 2, 10.0));
@@ -173,19 +129,6 @@ mod tests {
     }
 
     #[test]
-    fn test_mapper_state_enabled() {
-        let mapper = LinearOffsetMapper::new(1.0, 1.0);
-        let mut state = TextureMapperState::new(Box::new(mapper));
-
-        let t_enabled = state.compute_transform(1.0);
-        assert!((t_enabled.z_axis.x - 1.0).abs() < 0.0001);
-
-        state.set_enabled(false);
-        let t_disabled = state.compute_transform(1.0);
-        assert_eq!(t_disabled, Mat3::IDENTITY);
-    }
-
-    #[test]
     fn test_uv_coordinate_transformation() {
         let mapper = LinearOffsetMapper::new(0.1, 0.2);
         let transform = mapper.compute_transform(1.0); // 1 second elapsed
@@ -197,67 +140,6 @@ mod tests {
         // Expected: (0.5 + 0.1, 0.5 + 0.2, 1.0) = (0.6, 0.7, 1.0)
         assert!((transformed.x - 0.6).abs() < 0.0001);
         assert!((transformed.y - 0.7).abs() < 0.0001);
-    }
-
-    #[test]
-    fn test_grid_mapper_sprite_animation() {
-        // Create a 3x3 sprite sheet running at 6 FPS
-        let mapper = GridMapper::sprite_animation(3, 3).with_frame_count(9);
-
-        // Test progression through frames
-        for frame in 0..9 {
-            let time = frame as f32 / 6.0; // 6 FPS
-            let transform = mapper.compute_transform(time);
-
-            // Just verify it's not NaN and is valid
-            assert!(!transform.z_axis.x.is_nan());
-            assert!(!transform.z_axis.y.is_nan());
-            assert!(transform.z_axis.x >= 0.0 && transform.z_axis.x <= 1.0);
-            assert!(transform.z_axis.y >= 0.0 && transform.z_axis.y <= 1.0);
-        }
-    }
-
-    #[test]
-    fn test_water_scroll_preset() {
-        let mapper = LinearOffsetMapper::water_scroll();
-        let t0 = mapper.compute_transform(0.0);
-        let t1 = mapper.compute_transform(1.0);
-        let t10 = mapper.compute_transform(10.0);
-
-        // Verify it scrolls smoothly
-        assert!(t1.z_axis.x > t0.z_axis.x);
-        assert!(t10.z_axis.x > t1.z_axis.x);
-    }
-
-    #[test]
-    fn test_fast_scroll_preset() {
-        let mapper = LinearOffsetMapper::fast_scroll();
-        let _t0 = mapper.compute_transform(0.0);
-        let t1 = mapper.compute_transform(1.0);
-
-        // Fast scroll should have larger offset
-        assert!((t1.z_axis.x - 1.0).abs() < 0.0001);
-        assert!((t1.z_axis.y - 0.0).abs() < 0.0001);
-    }
-
-    #[test]
-    fn test_slow_rotate_preset() {
-        let mapper = RotateMapper::slow_rotate();
-        let transform = mapper.compute_transform(1.0); // 1 second
-
-        // 45 degrees should give specific rotation
-        assert!(transform.x_axis.x > 0.0); // cos(45°) > 0
-        assert!(!transform.x_axis.x.is_nan());
-    }
-
-    #[test]
-    fn test_water_wave_preset() {
-        let mapper = SineLinearOffsetMapper::water_wave();
-        let t0 = mapper.compute_transform(0.0);
-        let t1 = mapper.compute_transform(1.0);
-
-        // Wave should exist and not be static
-        assert!(t1.z_axis.x != t0.z_axis.x || t1.z_axis.y != t0.z_axis.y);
     }
 
     #[test]

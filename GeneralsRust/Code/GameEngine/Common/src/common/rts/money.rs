@@ -176,27 +176,9 @@ impl Money {
         self.player_index
     }
 
-    /// Check if we have at least the specified amount
-    pub fn has_at_least(&self, amount: u32) -> bool {
-        self.money >= amount
-    }
-
     /// Check if we can afford a purchase
     pub fn can_afford(&self, cost: u32) -> bool {
         self.money >= cost
-    }
-
-    /// Try to purchase something (withdraw if possible)
-    ///
-    /// # Returns
-    /// `true` if purchase was successful, `false` if insufficient funds
-    pub fn try_purchase(&mut self, cost: u32, play_sound: bool) -> bool {
-        if self.can_afford(cost) {
-            self.withdraw(cost, play_sound);
-            true
-        } else {
-            false
-        }
     }
 
     /// Force set the money amount (for cheats, loading save games, etc.)
@@ -211,64 +193,7 @@ impl Money {
         self.money == other.money
     }
 
-    /// Get money as a percentage of a target amount
-    pub fn get_percentage_of(&self, target: u32) -> f32 {
-        if target == 0 {
-            0.0
-        } else {
-            (self.money as f32 / target as f32) * 100.0
-        }
-    }
-
-    /// Transfer money from this account to another
-    ///
-    /// # Returns
-    /// The amount actually transferred
-    pub fn transfer_to(&mut self, other: &mut Money, amount: u32, play_sounds: bool) -> u32 {
-        let actual_amount = self.withdraw(amount, play_sounds);
-        if actual_amount > 0 {
-            other.deposit(actual_amount, play_sounds);
-        }
-        actual_amount
-    }
-
     // ========== Bounty System Integration ==========
-
-    /// Award bounty for destroyed enemy unit
-    ///
-    /// This is typically called when an enemy unit is destroyed, awarding
-    /// a percentage of its value to the player who destroyed it.
-    ///
-    /// # Arguments
-    /// * `unit_value` - Base value of the destroyed unit
-    /// * `bounty_percentage` - Percentage of value to award (0.0 to 1.0)
-    /// * `play_sound` - Whether to play deposit sound
-    ///
-    /// # Returns
-    /// The actual bounty amount awarded
-    pub fn award_bounty(
-        &mut self,
-        unit_value: u32,
-        bounty_percentage: f32,
-        play_sound: bool,
-    ) -> u32 {
-        let bounty = (unit_value as f32 * bounty_percentage.clamp(0.0, 1.0)) as u32;
-        if bounty > 0 {
-            self.deposit(bounty, play_sound);
-        }
-        bounty
-    }
-
-    /// Award salvage bonus (money from destroyed buildings/units)
-    ///
-    /// # Arguments
-    /// * `salvage_amount` - Amount of salvage to award
-    /// * `play_sound` - Whether to play deposit sound
-    pub fn award_salvage(&mut self, salvage_amount: u32, play_sound: bool) {
-        if salvage_amount > 0 {
-            self.deposit(salvage_amount, play_sound);
-        }
-    }
 
     // ========== Serialization Methods ==========
 

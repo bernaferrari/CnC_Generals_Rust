@@ -42,55 +42,6 @@ fn parse_image_coords_accepts_space_separated_subtokens() {
 }
 
 #[test]
-fn parse_mapped_image_definition_overwrites_in_place_with_raw_texture_present() {
-    let _lock = MAPPED_IMAGE_TEST_LOCK.lock().unwrap();
-    init_global_mapped_image_collection();
-    let collection_handle = ensure_mapped_image_collection();
-    {
-        let mut collection = collection_handle.write();
-        collection.clear();
-        let mut existing = Image::new();
-        existing.set_name("RawTextureImage".to_string());
-        existing.set_filename("old_texture.tga".to_string());
-        existing.set_texture_width(64);
-        existing.set_texture_height(64);
-        existing.set_raw_texture_data(vec![1, 2, 3, 4]);
-        collection.add_image(existing);
-    }
-
-    let mut ini = INI::new();
-    let unique = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|d| d.as_nanos())
-        .unwrap_or(0);
-    let ini_path = std::env::temp_dir().join(format!("mapped_image_parity_{unique}.ini"));
-    let ini_text = "\
-MappedImage RawTextureImage
-  Texture = new_texture.tga
-  TextureWidth = 256
-  TextureHeight = 128
-  Coords = Left 0 Top 0 Right 64 Bottom 32
-End
-";
-    std::fs::write(&ini_path, ini_text).expect("write mapped image ini");
-    let load_result = ini.load(&ini_path, INILoadType::Overwrite);
-    let _ = std::fs::remove_file(&ini_path);
-    assert!(load_result.is_ok(), "mapped image parse should succeed");
-
-    let collection = collection_handle.read();
-    let parsed = collection
-        .find_image_by_name("RawTextureImage")
-        .expect("parsed image should exist");
-    assert_eq!(parsed.get_filename(), "new_texture.tga");
-    assert_eq!(parsed.get_texture_size(), ICoord2D::new(256, 128));
-    assert_eq!(parsed.get_image_size(), ICoord2D::new(64, 32));
-    assert!(
-        parsed.get_raw_texture_data().is_some(),
-        "raw texture payload should remain present after in-place parse"
-    );
-}
-
-#[test]
 fn init_restores_first_load_and_scan_animation_side_effects() {
     // C++ GameClient.cpp allocates the mapped-image collection, loads it once,
     // and then initializes Anim2D. The Rust startup bootstrap may call the

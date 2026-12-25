@@ -7,7 +7,7 @@ mod death_outcome;
 pub mod flag_parsing;
 mod masks;
 
-pub use combat::{ArmorType, CombatDamage};
+pub use combat::{ CombatDamage};
 pub use death_outcome::DeathOutcome;
 pub use masks::*;
 

@@ -33,13 +33,6 @@ impl BigArchiveReadSnapshot {
         self.generation
     }
 
-    /// Whether the owning file system still has the exact mount state this
-    /// snapshot captured. A false result means precedence may have changed
-    /// and the snapshot must be recaptured before further use.
-    pub fn is_current_for(&self, system: &BigFileSystem) -> bool {
-        self.generation == system.generation()
-    }
-
     /// Whether the captured precedence index contains the virtual path.
     pub fn contains(&self, filename: &str) -> bool {
         let canonical = member_key(filename);

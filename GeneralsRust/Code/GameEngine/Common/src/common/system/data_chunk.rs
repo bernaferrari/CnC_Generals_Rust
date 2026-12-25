@@ -169,11 +169,6 @@ impl DataChunk {
         self.set_flag(ChunkFlags::DIRTY);
     }
 
-    /// Mark chunk as clean
-    pub fn mark_clean(&mut self) {
-        self.clear_flag(ChunkFlags::DIRTY);
-    }
-
     /// Check if chunk is dirty
     pub fn is_dirty(&self) -> bool {
         self.has_flag(ChunkFlags::DIRTY)
@@ -233,115 +228,6 @@ impl DataChunk {
 
 }
 
-/// Data chunk manager for handling multiple chunks
-pub struct DataChunkManager {
-    chunks: HashMap<u32, DataChunk>,
-    memory_limit: usize,
-    current_memory_usage: usize,
-}
-
-impl DataChunkManager {
-    /// Create a new chunk manager
-    pub fn new(memory_limit: usize) -> Self {
-        Self {
-            chunks: HashMap::new(),
-            memory_limit,
-            current_memory_usage: 0,
-        }
-    }
-
-    /// Add a chunk to the manager
-    pub fn add_chunk(&mut self, chunk: DataChunk) -> Result<(), Box<dyn std::error::Error>> {
-        let chunk_id = chunk.header.chunk_id;
-        let chunk_size = chunk.size();
-
-        // Check memory limit
-        if self.current_memory_usage + chunk_size > self.memory_limit {
-            self.free_memory_if_needed(chunk_size)?;
-        }
-
-        self.current_memory_usage += chunk_size;
-        self.chunks.insert(chunk_id, chunk);
-        Ok(())
-    }
-
-    /// Get a chunk by ID
-    pub fn get_chunk(&self, chunk_id: u32) -> Option<&DataChunk> {
-        self.chunks.get(&chunk_id)
-    }
-
-    /// Get the number of chunks
-    pub fn chunk_count(&self) -> usize {
-        self.chunks.len()
-    }
-
-    /// Get current memory usage
-    pub fn memory_usage(&self) -> usize {
-        self.current_memory_usage
-    }
-
-    /// Get memory limit
-    pub fn memory_limit(&self) -> usize {
-        self.memory_limit
-    }
-
-    /// Free memory by unloading least recently used chunks
-    fn free_memory_if_needed(
-        &mut self,
-        needed_space: usize,
-    ) -> Result<(), Box<dyn std::error::Error>> {
-        let mut freed_space = 0;
-        let mut chunks_to_unload = Vec::new();
-
-        // Find chunks that can be unloaded
-        for (chunk_id, chunk) in &self.chunks {
-            if !chunk.has_flag(ChunkFlags::CACHED) && chunk.is_loaded() {
-                chunks_to_unload.push(*chunk_id);
-                freed_space += chunk.size();
-
-                if freed_space >= needed_space {
-                    break;
-                }
-            }
-        }
-
-        // Unload chunks
-        for chunk_id in chunks_to_unload {
-            if let Some(chunk) = self.chunks.get_mut(&chunk_id) {
-                let chunk_size = chunk.size();
-                chunk.unload();
-                self.current_memory_usage -= chunk_size;
-            }
-        }
-
-        if freed_space < needed_space {
-            return Err("Unable to free enough memory".into());
-        }
-
-        Ok(())
-    }
-
-    /// Get chunks by type
-    pub fn get_chunks_by_type(&self, chunk_type: u32) -> Vec<&DataChunk> {
-        self.chunks
-            .values()
-            .filter(|chunk| chunk.header.chunk_type == chunk_type)
-            .collect()
-    }
-
-    /// Clear all chunks
-    pub fn clear(&mut self) {
-        self.chunks.clear();
-        self.current_memory_usage = 0;
-    }
-}
-
-impl Default for DataChunkManager {
-    fn default() -> Self {
-        Self::new(64 * 1024 * 1024) // Default 64MB limit
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -384,40 +270,6 @@ mod tests {
         let chunk = DataChunk::new_with_data(1, 1, data);
 
         assert!(chunk.validate());
-    }
-
-    #[test]
-    fn test_chunk_manager() {
-        let mut manager = DataChunkManager::new(1024);
-
-        let chunk1 = DataChunk::new_with_data(1, 1, vec![1, 2, 3]);
-        let chunk2 = DataChunk::new_with_data(2, 1, vec![4, 5, 6]);
-
-        manager.add_chunk(chunk1).unwrap();
-        manager.add_chunk(chunk2).unwrap();
-
-        assert_eq!(manager.chunk_count(), 2);
-        assert!(manager.get_chunk(1).is_some());
-        assert!(manager.get_chunk(2).is_some());
-    }
-
-    #[test]
-    fn test_chunks_by_type() {
-        let mut manager = DataChunkManager::new(1024);
-
-        let chunk1 = DataChunk::new_with_data(1, 100, vec![1, 2, 3]);
-        let chunk2 = DataChunk::new_with_data(2, 200, vec![4, 5, 6]);
-        let chunk3 = DataChunk::new_with_data(3, 100, vec![7, 8, 9]);
-
-        manager.add_chunk(chunk1).unwrap();
-        manager.add_chunk(chunk2).unwrap();
-        manager.add_chunk(chunk3).unwrap();
-
-        let type_100_chunks = manager.get_chunks_by_type(100);
-        assert_eq!(type_100_chunks.len(), 2);
-
-        let type_200_chunks = manager.get_chunks_by_type(200);
-        assert_eq!(type_200_chunks.len(), 1);
     }
 
     #[test]

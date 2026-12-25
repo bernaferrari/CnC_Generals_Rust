@@ -188,10 +188,6 @@ impl AudioEvent {
         self.uninterruptable = val;
     }
 
-    pub fn set_pitch_shift(&mut self, pitch: f32) {
-        self.pitch_shift = pitch.clamp(0.25, 4.0);
-    }
-
     pub fn set_volume_shift(&mut self, shift: f32) {
         self.volume_shift = shift;
     }

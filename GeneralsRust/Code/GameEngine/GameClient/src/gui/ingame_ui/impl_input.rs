@@ -543,10 +543,6 @@ impl InGameUI {
         }
     }
 
-    pub fn get_mouse_mode(&self) -> MouseMode {
-        self.mouse_mode
-    }
-
     // ── Scroll / select state ────────────────────────────────────────────
     // C++: InGameUI::setScrolling() (InGameUI.cpp:2787)
     // C++: InGameUI::setSelecting() (InGameUI.cpp:2824)
@@ -689,10 +685,6 @@ impl InGameUI {
         *timer = DOUBLE_CLICK_ATTACK_MOVE_GUARD_HINT_FRAMES;
     }
 
-    pub fn should_clear_modes_on_input_enable_change(was_enabled: bool, enable: bool) -> bool {
-        Self::should_clear_modes_on_input_disable(was_enabled, enable)
-    }
-
     fn ignored_gui_slaver_id_for_object(object: &Object) -> Option<ObjectID> {
         // Wave 273/1000/1007: empty dual-world cannot resolve Object modules;
         // peel slaver via presentation translator catalog (global residual).
@@ -785,52 +777,6 @@ impl InGameUI {
         object.disguise_identity()
     }
 
-    fn command_hint_after_shroud_projection(
-        hint_type: CommandHintType,
-        target_shroud: Option<ObjectShroudStatus>,
-    ) -> CommandHintType {
-        if matches!(
-            hint_type,
-            CommandHintType::AttackObject | CommandHintType::AttackObjectAfterMoving
-        ) && target_shroud == Some(ObjectShroudStatus::Shrouded)
-        {
-            CommandHintType::MoveTo
-        } else {
-            hint_type
-        }
-    }
-
-    fn consume_double_click_attack_move_guard_hint(
-        timer: &mut u32,
-        ui: &mut crate::message_stream::ReceivingUi<'_>,
-    ) -> bool {
-        if *timer == 0 {
-            return ui.consume_double_click_attack_move_guard_hint();
-        }
-
-        *timer -= 1;
-        *timer > 0
-    }
-
-    fn default_command_hint_blocked_by_source(source_locally_controlled: Option<bool>) -> bool {
-        source_locally_controlled == Some(false)
-    }
-
-    fn move_to_cursor_for_context(
-        draw_selectable: bool,
-        target_locally_controlled: bool,
-        target_is_mine: bool,
-        source_is_local_structure: bool,
-    ) -> MouseCursor {
-        if !draw_selectable && source_is_local_structure {
-            MouseCursor::GenericInvalid
-        } else if draw_selectable && target_locally_controlled && !target_is_mine {
-            MouseCursor::Selecting
-        } else {
-            MouseCursor::MoveTo
-        }
-    }
-
     fn mouseover_cursor_update_allowed(
         recorder_playback_active: bool,
         look_at_mouse_moved_recently: bool,
@@ -866,45 +812,6 @@ impl InGameUI {
         Self::window_chain_blocks_world_input(input.manager.get_window_under_cursor(x, y, false))
     }
 
-    fn command_hint_update_allowed(
-        is_scrolling: bool,
-        is_selecting: bool,
-        recorder_playback_active: bool,
-    ) -> bool {
-        !(is_scrolling || is_selecting || recorder_playback_active)
-    }
-
-    fn cursor_for_name(name: &str) -> Option<MouseCursor> {
-        match name.trim() {
-            "ARROW" => Some(MouseCursor::Arrow),
-            "SELECTING" => Some(MouseCursor::Selecting),
-            "MOVETO" => Some(MouseCursor::MoveTo),
-            "ATTACKMOVETO" => Some(MouseCursor::AttackMoveTo),
-            "WAYPOINT" => Some(MouseCursor::Waypoint),
-            "ATTACK_OBJECT" => Some(MouseCursor::AttackObject),
-            "OUTRANGE" => Some(MouseCursor::OutOfRange),
-            "FORCE_ATTACK_OBJECT" => Some(MouseCursor::ForceAttackObject),
-            "FORCE_ATTACK_GROUND" => Some(MouseCursor::ForceAttackGround),
-            "GET_REPAIRED" => Some(MouseCursor::GetRepaired),
-            "DOCK" => Some(MouseCursor::Dock),
-            "GET_HEALED" => Some(MouseCursor::GetHealed),
-            "DO_REPAIR" => Some(MouseCursor::DoRepair),
-            "RESUME_CONSTRUCTION" => Some(MouseCursor::ResumeConstruction),
-            "ENTER_FRIENDLY" => Some(MouseCursor::EnterFriendly),
-            "ENTER_AGGRESSIVELY" => Some(MouseCursor::EnterAggressively),
-            "DEFECTOR" => Some(MouseCursor::Defector),
-            "CAPTUREBUILDING" => Some(MouseCursor::CaptureBuilding),
-            "HACK" => Some(MouseCursor::Hack),
-            "GENERIC_INVALID" => Some(MouseCursor::GenericInvalid),
-            "SET_RALLY_POINT" => Some(MouseCursor::SetRallyPoint),
-            "BUILD_PLACEMENT" => Some(MouseCursor::BuildPlacement),
-            "INVALID_BUILD_PLACEMENT" => Some(MouseCursor::InvalidBuildPlacement),
-            "PARTICLE_UPLINK_CANNON" => Some(MouseCursor::ParticleUplinkCannon),
-            "CROSS" => Some(MouseCursor::Cross),
-            _ => None,
-        }
-    }
-
     fn pending_command_uses_context_cursor_behavior(pending: &PendingCommand) -> bool {
         (pending.options & CMD_CONTEXTMODE_COMMAND) != 0
             || matches!(
@@ -913,21 +820,6 @@ impl InGameUI {
                     | CommandType::DoSpecialPowerAtLocation
                     | CommandType::DoSpecialPowerAtObject
             )
-    }
-
-    fn pending_gui_command_cursor(
-        pending: &PendingCommand,
-        hint_type: CommandHintType,
-    ) -> MouseCursor {
-        let cursor_name = if Self::pending_command_uses_context_cursor_behavior(pending)
-            && hint_type != CommandHintType::ValidGuiCommand
-        {
-            &pending.invalid_cursor_name
-        } else {
-            &pending.cursor_name
-        };
-
-        Self::cursor_for_name(cursor_name).unwrap_or(MouseCursor::Cross)
     }
 
     /// Port of C++ InGameUI::createMouseoverHint() (InGameUI.cpp:2217-2494).

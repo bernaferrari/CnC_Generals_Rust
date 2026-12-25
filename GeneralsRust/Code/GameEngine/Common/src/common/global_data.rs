@@ -36,13 +36,6 @@ impl GlobalValue {
         }
     }
 
-    pub fn as_float(&self) -> Option<f32> {
-        match self {
-            GlobalValue::Float(v) => Some(*v),
-            _ => None,
-        }
-    }
-
     pub fn as_str(&self) -> Option<&str> {
         match self {
             GlobalValue::String(v) => Some(v.as_str()),
@@ -711,10 +704,6 @@ impl GlobalData {
 
     pub fn get_override(&self, key: &str) -> Option<&GlobalValue> {
         self.overrides.get(key)
-    }
-
-    pub fn merge_overrides(&mut self, other: &HashMap<String, GlobalValue>) {
-        self.overrides.extend(other.clone());
     }
 
     pub fn apply_command_line(&mut self, writable: &WritableGlobalData, debug: &DebugSettings) {

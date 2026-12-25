@@ -26,18 +26,6 @@ impl ThingTemplate {
         self.parse_object_fields_for_load(properties, crate::common::ini::INILoadType::Overwrite)
     }
 
-    pub(in super::super) fn parse_object_fields_with_module_factory(
-        &mut self,
-        properties: &HashMap<String, String>,
-        module_factory: &mut ModuleFactory,
-    ) -> Result<(), String> {
-        self.parse_object_fields_for_load_with_factory(
-            properties,
-            crate::common::ini::INILoadType::Overwrite,
-            Some(module_factory),
-        )
-    }
-
     pub(in super::super) fn parse_object_fields_for_load(
         &mut self,
         properties: &HashMap<String, String>,

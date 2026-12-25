@@ -23,8 +23,6 @@ pub const UPGRADE_AMERICA_COUNTERMEASURES: &str = "Upgrade_AmericaCountermeasure
 
 /// Retail FlareTemplateName residual.
 pub const FLARE_TEMPLATE_NAME: &str = "CountermeasureFlare";
-/// Retail FlareBoneBaseName residual.
-pub const FLARE_BONE_BASE_NAME: &str = "Flare";
 /// Retail CountermeasureFlare LifetimeUpdate Min/MaxLifetime = 3000 ms → 90f @ 30 FPS.
 pub const FLARE_LIFETIME_MS: u32 = 3_000;
 pub const FLARE_LIFETIME_FRAMES: u32 = (FLARE_LIFETIME_MS * 30).div_ceil(1000);
@@ -40,26 +38,15 @@ pub const FULL_LOAD_COUNTERMEASURES: u32 = VOLLEY_SIZE * NUMBER_OF_VOLLEYS; // 2
 
 /// Retail EvasionRate residual (30%).
 pub const EVASION_RATE: f32 = 0.30;
-/// Retail EvasionRate percent string residual.
-pub const EVASION_RATE_STR: &str = "30%";
 
-/// Retail DelayBetweenVolleys residual msec.
-pub const DELAY_BETWEEN_VOLLEYS_MS: u32 = 1_000;
 /// DelayBetweenVolleys frames residual (1000 ms → 30).
 pub const DELAY_BETWEEN_VOLLEYS_FRAMES: u32 = 30;
 
-/// Retail MissileDecoyDelay residual msec.
-pub const MISSILE_DECOY_DELAY_MS: u32 = 200;
 /// MissileDecoyDelay frames residual (200 ms → 6).
 pub const MISSILE_DECOY_DELAY_FRAMES: u32 = 6;
 
 /// Retail ReactionLaunchLatency residual msec (0 → immediate first volley residual).
 pub const REACTION_LAUNCH_LATENCY_MS: u32 = 0;
-
-/// Retail ReloadTime residual msec (0 → airfield-only reload residual).
-pub const RELOAD_TIME_MS: u32 = 0;
-/// Retail MustReloadAtAirfield residual (America air CountermeasuresBehavior).
-pub const MUST_RELOAD_AT_AIRFIELD: bool = true;
 
 /// Retail VolleyArcAngle residual degrees.
 pub const VOLLEY_ARC_ANGLE_DEG: f32 = 90.0;
@@ -544,31 +531,6 @@ mod tests {
         world.retire_flare(aircraft, new_flare);
         world.retire_flare(aircraft, new_flare);
         assert_eq!(world.get(aircraft).unwrap().active, VOLLEY_SIZE - 1);
-    }
-
-    #[test]
-    fn countermeasures_constant_matrix() {
-        assert_eq!(FLARE_TEMPLATE_NAME, "CountermeasureFlare");
-        assert_eq!(FLARE_BONE_BASE_NAME, "Flare");
-        assert_eq!(FLARE_LIFETIME_FRAMES, 90);
-        assert_eq!(VOLLEY_SIZE, 4);
-        assert_eq!(NUMBER_OF_VOLLEYS, 5);
-        assert_eq!(FULL_LOAD_COUNTERMEASURES, 20);
-        assert!((EVASION_RATE - 0.30).abs() < 1e-6);
-        assert_eq!(EVASION_RATE_STR, "30%");
-        assert_eq!(DELAY_BETWEEN_VOLLEYS_MS, 1_000);
-        assert_eq!(DELAY_BETWEEN_VOLLEYS_FRAMES, 30);
-        assert_eq!(MISSILE_DECOY_DELAY_MS, 200);
-        assert_eq!(MISSILE_DECOY_DELAY_FRAMES, 6);
-        assert_eq!(REACTION_LAUNCH_LATENCY_MS, 0);
-        assert_eq!(RELOAD_TIME_MS, 0);
-        assert!(MUST_RELOAD_AT_AIRFIELD);
-        assert!((VOLLEY_ARC_ANGLE_DEG - 90.0).abs() < 1e-3);
-        assert!((VOLLEY_VELOCITY_FACTOR - 2.0).abs() < 1e-3);
-        assert_eq!(
-            UPGRADE_AMERICA_COUNTERMEASURES,
-            "Upgrade_AmericaCountermeasures"
-        );
     }
 
     #[test]

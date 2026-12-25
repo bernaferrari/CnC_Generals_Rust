@@ -274,11 +274,6 @@ impl EnemyNearUpdateState {
         (became_near, became_clear)
     }
 
-    /// Force an immediate scan result (tests / script).
-    pub fn force_scan(&mut self, enemy_present: bool) -> (bool, bool) {
-        self.scan_delay = 0;
-        self.tick(Some(enemy_present))
-    }
 }
 
 #[cfg(test)]

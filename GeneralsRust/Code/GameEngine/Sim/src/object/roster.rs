@@ -419,12 +419,6 @@ impl<T: RosterEntry> ObjectRoster<T> {
         &self.hot
     }
 
-    /// Mutable access to the contiguous SoA hot component table indexed by roster slot.
-    #[inline]
-    pub fn hot_mut(&mut self) -> &mut ObjectHotTable {
-        &mut self.hot
-    }
-
     /// Publish a hot component snapshot for a live object ID.
     ///
     /// Returns `false` if `id` is not currently present in the roster.
@@ -1121,17 +1115,6 @@ impl<T: RosterEntry> ObjectRoster<T> {
         self.power_plant_rods.clear();
     }
 
-    /// Produced-at-helipad production-exit handoff keyed by the new aircraft.
-    ///
-    /// C++ `ParkingPlaceBehavior::exitObjectViaDoor` positions the new object
-    /// and issues its rally/move command immediately, so no such row appears
-    /// in `ParkingPlaceBehavior::xfer`. The host currently performs that
-    /// handoff at the next airfield tick; keep the transient continuation on
-    /// the jet lifetime rather than in a GameLogic-wide table.
-    pub fn airfield_pending_helipad_exit(&self, id: ObjectId) -> Option<ObjectId> {
-        self.airfield_pending_helipad_exits.get(&id).copied()
-    }
-
     /// Write or clear one jet's pending helipad exit handoff. A present value
     /// requires the jet to be admitted; the producer value is deliberately not
     /// lifetime-owned by this component because the next tick revalidates it.
@@ -1757,48 +1740,6 @@ mod tests {
     }
 
     #[test]
-    fn airfield_pending_helipad_exit_component_follows_object_lifetimes() {
-        let id = ObjectId(7);
-        let world_airfield = ObjectId(70);
-        let peer_airfield = ObjectId(90);
-        let mut world = ObjectRoster::default();
-        let mut peer = ObjectRoster::default();
-        world.admit(id, Entry::new(id));
-        peer.admit(id, Entry::new(id));
-        world.replace_airfield_pending_helipad_exit(id, Some(world_airfield));
-        peer.replace_airfield_pending_helipad_exit(id, Some(peer_airfield));
-        assert_eq!(
-            world.airfield_pending_helipad_exit(id),
-            Some(world_airfield)
-        );
-        assert_eq!(
-            peer.airfield_pending_helipad_exit(id),
-            Some(peer_airfield)
-        );
-
-        assert_eq!(
-            world.take_airfield_pending_helipad_exits(),
-            vec![(id, world_airfield)]
-        );
-        assert!(world.airfield_pending_helipad_exit(id).is_none());
-        assert_eq!(peer.airfield_pending_helipad_exit(id), Some(peer_airfield));
-
-        world.replace_airfield_pending_helipad_exit(id, Some(world_airfield));
-        world.remove_owned(&id).unwrap();
-        world.admit(id, Entry::new(id));
-        assert!(world.airfield_pending_helipad_exit(id).is_none());
-
-        world.replace_airfield_pending_helipad_exit(id, Some(world_airfield));
-        assert!(world.insert(id, Entry::new(id)).is_some());
-        assert!(world.airfield_pending_helipad_exit(id).is_none());
-
-        world.replace_airfield_pending_helipad_exit(id, Some(world_airfield));
-        world.clear();
-        assert!(world.airfield_pending_helipad_exit(id).is_none());
-        assert_eq!(peer.airfield_pending_helipad_exit(id), Some(peer_airfield));
-    }
-
-    #[test]
     fn construction_audio_loop_component_follows_object_lifetimes() {
         let id = ObjectId(7);
         let mut world = ObjectRoster::default();
@@ -1917,29 +1858,6 @@ mod tests {
         }
         assert_eq!(roster.get(&surviving_id).unwrap().hits, 11);
         assert_eq!(roster.get(&constructor_id).unwrap().hits, 21);
-    }
-
-    #[test]
-    fn proximity_state_is_isolated_and_cleared_on_id_reuse() {
-        let id = ObjectId(7);
-        use crate::object::proximity_updates::{EnemyNearUpdateState, ObjectProximityUpdates};
-
-        let mut source = ObjectRoster::default();
-        let mut peer = ObjectRoster::default();
-        source.admit(id, Entry::new(id));
-        peer.admit(id, Entry::new(id));
-        let mut enemy = EnemyNearUpdateState::new(100.0);
-        enemy.force_scan(true);
-        source.replace_proximity_updates(id, ObjectProximityUpdates {
-            checkpoint: None,
-            enemy_near: Some(enemy),
-        });
-        assert!(source.has_proximity_updates());
-        assert!(peer.proximity_updates(id).is_none());
-        source.remove_owned(&id).unwrap();
-        source.admit(id, Entry::new(id));
-        assert!(source.proximity_updates(id).is_none());
-        assert!(!source.has_proximity_updates());
     }
 
     #[test]

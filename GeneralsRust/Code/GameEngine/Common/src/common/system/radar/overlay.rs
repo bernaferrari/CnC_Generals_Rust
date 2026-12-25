@@ -457,27 +457,6 @@ impl RadarSystem {
         texture
     }
 
-    pub fn build_hero_reticle_rects(
-        &self,
-        pixel_x: i32,
-        pixel_y: i32,
-        width: i32,
-        height: i32,
-        icon_width: i32,
-        icon_height: i32,
-    ) -> Vec<RadarHeroReticleRect> {
-        let hero_object_ids = self.build_hero_reticle_object_ids();
-        self.build_hero_reticle_rects_for_objects(
-            &hero_object_ids,
-            pixel_x,
-            pixel_y,
-            width,
-            height,
-            icon_width,
-            icon_height,
-        )
-    }
-
     pub fn build_hero_reticle_object_ids(&self) -> Vec<u32> {
         self.local_object_list
             .iter()

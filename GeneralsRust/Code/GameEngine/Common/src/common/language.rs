@@ -84,31 +84,10 @@ impl LanguageId {
         }
     }
 
-    /// Get the ISO code for this language
-    pub fn to_iso_code(self) -> &'static str {
-        match self {
-            LanguageId::Us => "en-US",
-            LanguageId::Uk => "en-GB",
-            LanguageId::German => "de",
-            LanguageId::French => "fr",
-            LanguageId::Spanish => "es",
-            LanguageId::Italian => "it",
-            LanguageId::Japanese => "ja",
-            LanguageId::Jabber => "xx", // Special language for testing
-            LanguageId::Korean => "ko",
-            LanguageId::Unknown => "unknown",
-        }
-    }
-
     /// Check if this language uses right-to-left text
     pub fn is_rtl(self) -> bool {
         // None of the supported languages use RTL, but this could be extended
         false
-    }
-
-    /// Check if this language requires wide character support
-    pub fn requires_wide_chars(self) -> bool {
-        matches!(self, LanguageId::Japanese | LanguageId::Korean)
     }
 
 }
@@ -204,17 +183,6 @@ impl Language {
             .lock()
             .expect("language_strings mutex poisoned")
             .insert(key.into(), value.into());
-    }
-
-    /// Clear all runtime localized strings.
-    pub fn clear_localized_strings() {
-        let services = crate::common::common_services::common_services();
-        services
-            .system
-            .language_strings
-            .lock()
-            .expect("language_strings mutex poisoned")
-            .clear();
     }
 
     /// Get localized string from runtime table, falling back to original key.
@@ -376,23 +344,6 @@ impl GameString for String {
     }
 }
 
-/// Character classification functions
-pub fn game_is_digit(ch: char) -> bool {
-    ch.is_ascii_digit()
-}
-
-pub fn game_is_ascii(ch: char) -> bool {
-    ch.is_ascii()
-}
-
-pub fn game_is_alphanumeric(ch: char) -> bool {
-    ch.is_alphanumeric()
-}
-
-pub fn game_is_alpha(ch: char) -> bool {
-    ch.is_alphabetic()
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -437,15 +388,6 @@ mod tests {
 
         assert_eq!("123".game_to_i32(), Some(123));
         assert_eq!("3.14".game_to_f64(), Some(3.14));
-    }
-
-    #[test]
-    fn test_character_classification() {
-        assert!(game_is_digit('5'));
-        assert!(!game_is_digit('a'));
-        assert!(game_is_ascii('a'));
-        assert!(game_is_alpha('z'));
-        assert!(game_is_alphanumeric('5'));
     }
 
     #[test]

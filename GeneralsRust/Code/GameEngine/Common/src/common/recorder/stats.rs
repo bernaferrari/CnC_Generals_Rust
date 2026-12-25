@@ -138,40 +138,6 @@ impl Recorder {
         }
     }
 
-    /// Log CRC mismatch (desync)
-    /// Matches C++ RecorderClass::logCRCMismatch() from Recorder.cpp:149-193
-    pub fn log_crc_mismatch(&mut self) {
-        if self.file.is_none() {
-            return;
-        }
-
-        // Seek to desync offset (6 + 4 + 4 + 4 = 18)
-        if let Some(ref mut file) = self.file {
-            let _ = file.seek(SeekFrom::Start(REPLAY_DESYNC_OFFSET));
-            let _ = file.write_all(&[1u8]); // true
-            let _ = file.seek(SeekFrom::End(0));
-            let _ = file.flush();
-        }
-
-        // C++ Recorder.cpp:169-172 — m_wasDesync only in DEBUG/INTERNAL + m_saveStats.
-        #[cfg(debug_assertions)]
-        {
-            if self
-                .owner_inputs
-                .as_ref()
-                .map(|owner| owner.save_stats)
-                .unwrap_or_else(|| {
-                    get_global_data()
-                        .map(|data| data.read().save_stats)
-                        .unwrap_or(false)
-                })
-            {
-                self.was_desync = true;
-            }
-        }
-        log::error!("CRC mismatch recorded");
-    }
-
     /// Handle CRC message for validation
     /// Matches C++ RecorderClass::handleCRCMessage() from Recorder.cpp:957-994
     pub fn handle_crc_message(&mut self, new_crc: u32, player_index: i32, from_playback: bool) {

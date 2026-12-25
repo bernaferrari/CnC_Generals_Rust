@@ -133,31 +133,6 @@ pub trait ShroudWorldQueries {
     fn object_sight(&self, object_id: ObjectID) -> Option<ShroudObjectSight>;
 }
 
-/// Object- and terrain-free world answers for `ShroudManager` passes that run
-/// without a live object roster (unit tests, headless fixtures, empty worlds).
-/// Every roster answer is empty and terrain never blocks, matching the
-/// original outcome on an empty `ObjectManager` with clear terrain.
-#[derive(Debug, Default, Clone, Copy)]
-pub struct EmptyShroudWorld;
-
-impl ShroudWorldQueries for EmptyShroudWorld {
-    fn acquire_object_scope(&self) -> Result<Box<dyn ShroudWorldQueries + '_>, String> {
-        Ok(Box::new(EmptyShroudWorld))
-    }
-    fn objects_owned_by_player(&self, _player_id: u32) -> Vec<ObjectID> {
-        Vec::new()
-    }
-    fn all_object_ids(&self) -> Vec<ObjectID> {
-        Vec::new()
-    }
-    fn is_vision_spied_by_player(&self, _object_id: ObjectID, _player_id: u32) -> bool {
-        false
-    }
-    fn object_sight(&self, _object_id: ObjectID) -> Option<ShroudObjectSight> {
-        None
-    }
-}
-
 /// Default frame interval between visibility updates (reduce per-frame cost)
 const DEFAULT_UPDATE_INTERVAL: u32 = 2;
 

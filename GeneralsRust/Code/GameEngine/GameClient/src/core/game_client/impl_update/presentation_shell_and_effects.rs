@@ -31,39 +31,6 @@ impl GameClient {
         )
     }
 
-    pub fn update_presentation_shell_with_particle_frames(
-        &mut self,
-        delta_time: f32,
-        particle_frames: NativeParticleFrames,
-        game_mode: i32,
-    ) -> GameClientResult<()> {
-        self.update_presentation_shell_with_particle_policy(
-            delta_time,
-            particle_frames,
-            true,
-            &[],
-            game_mode,
-        )
-    }
-
-    /// Native Main passes operation-scoped facts from its driving world.
-    pub fn update_presentation_shell_with_material_frames(
-        &mut self,
-        delta_time: f32,
-        particle_frames: NativeParticleFrames,
-        materials: &[NativeMaterialObservation],
-        game_mode: i32,
-    ) -> GameClientResult<()> {
-        self.validate_material_observations(materials)?;
-        self.update_presentation_shell_with_particle_policy(
-            delta_time,
-            particle_frames,
-            true,
-            materials,
-            game_mode,
-        )
-    }
-
     fn update_presentation_shell_with_particle_policy(
         &mut self,
         delta_time: f32,
@@ -82,52 +49,6 @@ impl GameClient {
             )?;
         }
         self.finish_presentation_shell(prepared)
-    }
-
-    pub fn begin_presentation_shell_with_material_frames(
-        &mut self,
-        delta_time: f32,
-        particle_frames: NativeParticleFrames,
-        materials: &[NativeMaterialObservation],
-        game_mode: i32,
-    ) -> GameClientResult<PreparedPresentationShell> {
-        self.validate_material_observations(materials)?;
-        self.begin_presentation_shell(delta_time, particle_frames, game_mode)
-    }
-
-    pub fn begin_presentation_shell_with_owned_visual_time(
-        &mut self,
-        delta_time: f32,
-        particle_frames: NativeParticleFrames,
-        materials: &[NativeMaterialObservation],
-        observe: impl FnOnce() -> NativeVisualTime,
-        game_mode: i32,
-    ) -> GameClientResult<PreparedPresentationShell> {
-        self.try_begin_presentation_shell_with_owned_visual_time(
-            delta_time,
-            particle_frames,
-            materials,
-            || Ok(observe()),
-            game_mode,
-        )
-    }
-    /// Same late source observation point, with explicit owner failure.
-    pub fn try_begin_presentation_shell_with_owned_visual_time(
-        &mut self,
-        delta_time: f32,
-        particle_frames: NativeParticleFrames,
-        materials: &[NativeMaterialObservation],
-        observe: impl FnOnce() -> GameClientResult<NativeVisualTime>,
-        game_mode: i32,
-    ) -> GameClientResult<PreparedPresentationShell> {
-        self.validate_material_observations(materials)?;
-        self.begin_presentation_shell_observing(
-            delta_time,
-            particle_frames,
-            Some(observe),
-            game_mode,
-            None,
-        )
     }
 
     /// Native Main supplies the receiving world's TOD and per-object audio
@@ -326,18 +247,6 @@ impl GameClient {
             frozen: freeze_time,
             skip_draw: false,
         })
-    }
-
-    pub fn finish_presentation_shell_with_native_views(
-        &mut self,
-        prepared: PreparedPresentationShell,
-        materials: &[NativeMaterialObservation],
-        views: &[NativeDrawView],
-        phase: NativeDrawPhase,
-    ) -> GameClientResult<()> {
-        self.finish_presentation_shell_with_native_views_routed(
-            prepared, materials, views, phase, None, None, None, None, None,
-        )
     }
 
     pub fn finish_presentation_shell_with_receiving_commands(

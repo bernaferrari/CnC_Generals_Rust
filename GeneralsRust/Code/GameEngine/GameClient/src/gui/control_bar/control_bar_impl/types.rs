@@ -264,23 +264,6 @@ impl Default for SciencePurchaseState {
     }
 }
 
-/// Standalone producer-less presentation requests belong to the receiving UI.
-/// Native commands return through the typed transport before this fallback.
-pub fn queue_host_production_pause(
-    producer_id: u32,
-    paused: bool,
-    ui: &mut crate::core::subsystems::InGameUISubsystem,
-) {
-    ui.legacy_production_pause_requests
-        .retain(|(id, _)| *id != producer_id);
-    ui.legacy_production_pause_requests
-        .push((producer_id, paused));
-}
-pub fn take_host_production_pause_requests(
-    ui: &mut crate::core::subsystems::InGameUISubsystem,
-) -> Vec<(u32, bool)> {
-    std::mem::take(&mut ui.legacy_production_pause_requests)
-}
 pub fn clear_host_production_pause_requests(ui: &mut crate::core::subsystems::InGameUISubsystem) {
     ui.legacy_production_pause_requests.clear();
 }

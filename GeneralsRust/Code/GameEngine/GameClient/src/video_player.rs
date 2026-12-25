@@ -215,11 +215,6 @@ impl VideoPlayer {
         self.notify_video_player_of_new_provider(true);
     }
 
-    pub fn clear_video_stream_provider(&mut self) {
-        self.provider = None;
-        self.notify_video_player_of_new_provider(false);
-    }
-
     pub fn remove(&mut self, stream_to_remove: *const VideoStream) {
         if self.first_stream.is_none() {
             return;
@@ -469,21 +464,6 @@ thread_local! {
         const { std::cell::RefCell::new(None) };
 }
 
-fn video_player_handle() -> Option<Arc<Mutex<Option<VideoPlayer>>>> {
-    #[cfg(test)]
-    {
-        return Some(TEST_VIDEO_PLAYER.with(|slot| {
-            slot.borrow_mut()
-                .get_or_insert_with(|| Arc::new(Mutex::new(None)))
-                .clone()
-        }));
-    }
-    #[cfg(not(test))]
-    {
-        None
-    }
-}
-
 pub fn init_video_player_slot(
     slot: &VideoPlayerHandle,
     paths: &VideoSearchPaths,
@@ -512,18 +492,6 @@ pub(crate) fn bind_video_slot_movie_audio_device(
     }
 }
 
-pub fn init_video_player() {
-    let Some(player) = video_player_handle() else { return };
-    if let Ok(mut guard) = player.lock() {
-        if guard.is_none() {
-            let player = VideoPlayer::new();
-            *guard = Some(player);
-        } else if let Some(player) = guard.as_mut() {
-            player.provider_is_valid = player.provider.is_some();
-        }
-    }
-}
-
 pub fn get_video_player() -> Option<Arc<Mutex<Option<VideoPlayer>>>> {
     #[cfg(test)]
     {
@@ -535,17 +503,6 @@ pub fn get_video_player() -> Option<Arc<Mutex<Option<VideoPlayer>>>> {
     }
 }
 
-pub fn shutdown_video_player() {
-    if let Some(player) = get_video_player() {
-        let mut guard = match player.lock() {
-            Ok(guard) => guard,
-            Err(poisoned) => poisoned.into_inner(),
-        };
-        if let Some(player) = guard.as_mut() {
-            player.deinit();
-        }
-    }
-}
 impl Drop for VideoPlayer {
     fn drop(&mut self) {
         self.deinit();
@@ -1080,18 +1037,6 @@ mod tests {
     }
 
     #[test]
-    fn init_video_player_restores_singleton_after_shutdown() {
-        crate::test_support::ensure_ambient_host();
-        init_video_player();
-        shutdown_video_player();
-        init_video_player();
-
-        let player = get_video_player().expect("video player singleton should exist");
-        let guard = player.lock().unwrap_or_else(|e| e.into_inner());
-        assert!(guard.is_some());
-    }
-
-    #[test]
     fn player_open_rejects_unregistered_raw_names() {
         crate::test_support::ensure_ambient_host();
         let mut player = VideoPlayer::new();
@@ -1188,65 +1133,6 @@ mod tests {
             .expect("remove fixture tree");
     }
 
-    #[test]
-    fn custom_providers_and_streams_are_isolated_across_players() {
-        crate::test_support::ensure_ambient_host();
-        let path = movie_fixture("isolated");
-        let first_updates = Arc::new(AtomicUsize::new(0));
-        let second_updates = Arc::new(AtomicUsize::new(0));
-        let first_closes = Arc::new(AtomicUsize::new(0));
-        let second_closes = Arc::new(AtomicUsize::new(0));
-        let mut first = VideoPlayer::new();
-        let mut second = VideoPlayer::new();
-        for player in [&mut first, &mut second] {
-            let mod_root = path.parent().unwrap().parent().unwrap().parent().unwrap().to_path_buf();
-            player.set_search_paths(VideoSearchPaths::new(Some(mod_root), std::env::temp_dir().join("generals_video_isolated_install"), "English"));
-        }
-        first.register_video_stream_provider(Box::new(MockProvider {
-            updates: Arc::clone(&first_updates), closes: Arc::clone(&first_closes),
-        }));
-        second.register_video_stream_provider(Box::new(MockProvider {
-            updates: Arc::clone(&second_updates), closes: Arc::clone(&second_closes),
-        }));
-        second.init();
-        first.init();
-        first.add_video(Video::new("CLIP".into(), "FirstClip".into(), String::new()));
-        second.add_video(Video::new("CLIP".into(), "SecondClip".into(), String::new()));
-        let _first_stream = first.open("FirstClip".into()).expect("first provider opens");
-        let _second_stream = second.open("SecondClip".into()).expect("second provider opens");
-        first.update();
-        assert_eq!(first_updates.load(Ordering::SeqCst), 1);
-        assert_eq!(second_updates.load(Ordering::SeqCst), 0);
-        first.reset();
-        first.clear_video_stream_provider();
-        drop(first);
-        assert_eq!(first_closes.load(Ordering::SeqCst), 1);
-        second.update();
-        assert_eq!(second_updates.load(Ordering::SeqCst), 1);
-        assert!(second.open("SecondClip".into()).is_some());
-        second.deinit();
-        assert!(second_closes.load(Ordering::SeqCst) >= 1);
-        fs::remove_dir_all(path.parent().unwrap().parent().unwrap().parent().unwrap().parent().unwrap())
-            .expect("remove fixture tree");
-    }
-
-    #[test]
-    fn provider_registration_and_reinitialization_are_player_owned() {
-        crate::test_support::ensure_ambient_host();
-        let mut player = VideoPlayer::new();
-        assert!(!player.provider_is_valid());
-        player.register_video_stream_provider(Box::new(MockProvider {
-            updates: Arc::new(AtomicUsize::new(0)),
-            closes: Arc::new(AtomicUsize::new(0)),
-        }));
-        assert!(player.provider_is_valid());
-        player.deinit();
-        assert!(!player.provider_is_valid());
-        player.init();
-        assert!(player.provider_is_valid());
-        player.clear_video_stream_provider();
-        assert!(!player.provider_is_valid());
-    }
 }
 
 #[cfg(all(test, not(target_arch = "wasm32")))]

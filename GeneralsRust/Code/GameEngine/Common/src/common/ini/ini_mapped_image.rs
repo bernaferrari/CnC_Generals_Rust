@@ -52,9 +52,6 @@ impl ImageStatus {
         self.has_flag(Self::ROTATED_90_CLOCKWISE)
     }
 
-    pub fn has_raw_texture(&self) -> bool {
-        self.has_flag(Self::RAW_TEXTURE)
-    }
 }
 
 impl Default for ImageStatus {
@@ -227,21 +224,9 @@ impl Image {
         self.image_size.y
     }
 
-    /// Set raw texture data
-    pub fn set_raw_texture_data(&mut self, data: Vec<u8>) {
-        self.raw_texture_data = Some(data);
-        self.status.set_flag(ImageStatus::RAW_TEXTURE);
-    }
-
     /// Get raw texture data
     pub fn get_raw_texture_data(&self) -> Option<&Vec<u8>> {
         self.raw_texture_data.as_ref()
-    }
-
-    /// Clear raw texture data
-    pub fn clear_raw_texture_data(&mut self) {
-        self.raw_texture_data = None;
-        self.status.clear_flag(ImageStatus::RAW_TEXTURE);
     }
 
     /// Set status bit
@@ -265,15 +250,6 @@ impl Image {
             && !self.filename.is_empty()
             && self.image_size.x > 0
             && self.image_size.y > 0
-    }
-
-    /// Get aspect ratio
-    pub fn get_aspect_ratio(&self) -> f32 {
-        if self.image_size.y == 0 {
-            1.0
-        } else {
-            self.image_size.x as f32 / self.image_size.y as f32
-        }
     }
 
     /// Parse from INI file.
@@ -584,21 +560,6 @@ impl ImageCollection {
         }
     }
 
-    /// Get all images with a specific status flag
-    pub fn find_images_with_status(&self, status_flag: u32) -> Vec<&Image> {
-        self.images
-            .values()
-            .filter(|image| image.status.has_flag(status_flag))
-            .collect()
-    }
-
-    /// Get images using a specific texture file
-    pub fn find_images_by_texture(&self, texture_filename: &str) -> Vec<&Image> {
-        self.images
-            .values()
-            .filter(|image| image.get_filename() == texture_filename)
-            .collect()
-    }
 }
 
 fn ensure_mapped_image_game_fs_backends() {

@@ -21,35 +21,6 @@ use crate::{damage::HUGE_DAMAGE_AMOUNT, weapon::WeaponAffectsMask};
 /// C++ WWMATH_EPSILON (wwmath.h:17), used by the zero shock-vector guard.
 pub const WWMATH_EPSILON: f32 = 0.0001;
 
-/// Admission result for the entry and projectile-template branches of
-/// `WeaponTemplate::dealDamageInternal` (Weapon.cpp:1199-1203, 1265, 1476-1479).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum DealDamageInternalAdmission {
-    MissingSource,
-    MissingDestination,
-    ProjectileWeaponNotDetonation,
-    Execute,
-}
-
-pub fn admit_deal_damage_internal(
-    source_id_is_zero: bool,
-    victim_id_is_zero: bool,
-    position_present: bool,
-    has_projectile_template: bool,
-    is_projectile_detonation: bool,
-) -> DealDamageInternalAdmission {
-    if source_id_is_zero {
-        return DealDamageInternalAdmission::MissingSource;
-    }
-    if victim_id_is_zero && !position_present {
-        return DealDamageInternalAdmission::MissingDestination;
-    }
-    if has_projectile_template && !is_projectile_detonation {
-        return DealDamageInternalAdmission::ProjectileWeaponNotDetonation;
-    }
-    DealDamageInternalAdmission::Execute
-}
-
 /// One mutable historic-damage sample after host trim. Ground coordinates are
 /// the two C++ ground-plane components supplied by the host.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -324,26 +295,6 @@ pub fn evaluate_shockwave_force(
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn entry_admission_preserves_cpp_order() {
-        assert_eq!(
-            admit_deal_damage_internal(true, false, true, false, false),
-            DealDamageInternalAdmission::MissingSource
-        );
-        assert_eq!(
-            admit_deal_damage_internal(false, true, false, false, false),
-            DealDamageInternalAdmission::MissingDestination
-        );
-        assert_eq!(
-            admit_deal_damage_internal(false, false, true, true, false),
-            DealDamageInternalAdmission::ProjectileWeaponNotDetonation
-        );
-        assert_eq!(
-            admit_deal_damage_internal(false, false, true, true, true),
-            DealDamageInternalAdmission::Execute
-        );
-    }
 
     #[test]
     fn historic_wrapping_and_threshold_match_cpp() {

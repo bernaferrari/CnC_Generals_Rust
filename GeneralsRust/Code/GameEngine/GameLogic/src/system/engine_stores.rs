@@ -404,10 +404,6 @@ impl WorldServices {
             receiver(update);
         }
     }
-    /// Seed this world's client random stream.
-    pub fn seed_client_random(&self, seed: u32) {
-        self.client_random.lock().seed_random(seed);
-    }
     /// Client-side random integer (visual only). C++ RandomValue.cpp:189-196:
     /// only a wrapping delta == 0 (hi == lo - 1) skips the draw; wider inverted
     /// ranges still consume one, reproduced inside `next_int`.
@@ -867,15 +863,6 @@ impl WorldServices {
             std::mem::replace(&mut guard.hooks.w3d_ghost_snapshot_capture, hook)
         };
     }
-    pub(crate) fn w3d_ghost_snapshot_capture_hook(
-        &self,
-    ) -> Option<crate::object::w3d_ghost_object::W3DGhostSnapshotCaptureHook> {
-        self.presentation_bridge
-            .read()
-            .hooks
-            .w3d_ghost_snapshot_capture
-            .clone()
-    }
     pub(crate) fn set_w3d_ghost_snapshot_capture_source_hook(
         &self,
         hook: Option<crate::object::w3d_ghost_object::W3DGhostSnapshotCaptureSourceHook>,
@@ -1215,9 +1202,6 @@ fn uninstall(owner: &PublishedOwner) -> bool {
         }
     }
     was_head
-}
-pub fn uninstall_active_if_current(core: &Arc<EngineStores>) -> bool {
-    uninstall(&PublishedOwner::Core(Arc::clone(core)))
 }
 pub fn uninstall_services(services: &Arc<WorldServices>) -> bool {
     uninstall(&PublishedOwner::Services(Arc::clone(services)))

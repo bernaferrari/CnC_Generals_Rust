@@ -50,10 +50,6 @@ impl AIGroup {
         Ok(false)
     }
 
-    pub fn get_center(&self) -> Option<Coord3D> {
-        None
-    }
-
     pub fn get_count(&self) -> usize {
         0
     }

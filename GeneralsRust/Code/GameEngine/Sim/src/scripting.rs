@@ -101,22 +101,6 @@ impl ScriptError {
     }
 }
 
-pub const MY_INNER_PERIMETER: &str = "[Skirmish]MyInnerPerimeter";
-pub const MY_OUTER_PERIMETER: &str = "[Skirmish]MyOuterPerimeter";
-pub const ENEMY_INNER_PERIMETER: &str = "[Skirmish]EnemyInnerPerimeter";
-pub const ENEMY_OUTER_PERIMETER: &str = "[Skirmish]EnemyOuterPerimeter";
-
-/// C++ ScriptEngine::getQualifiedTriggerAreaByName with no current player.
-/// An enemy perimeter with no resolved enemy uses the original -1 fallback.
-pub fn qualify_trigger_area_without_player(area_name: &str) -> Option<&str> {
-    match area_name {
-        MY_INNER_PERIMETER | MY_OUTER_PERIMETER => None,
-        ENEMY_INNER_PERIMETER => Some("InnerPerimeter-1"),
-        ENEMY_OUTER_PERIMETER => Some("OuterPerimeter-1"),
-        name => Some(name),
-    }
-}
-
 const MAX_TRIGGER_INFOS: usize = 5;
 const TRIGGER_CELL_SHIFT: u32 = 8;
 const MAX_INDEX_CELLS_PER_TRIGGER: i64 = 64;
@@ -249,19 +233,6 @@ impl<A: TriggerArea> TriggerWorld<A> {
         self.triggers
             .iter()
             .find(|trigger| trigger.trigger_name() == area_name)
-            .cloned()
-    }
-
-    pub fn trigger_area_by_name(&self, area_name: &str) -> Option<A> {
-        if area_name.is_empty() {
-            return None;
-        }
-        let resolved = qualify_trigger_area_without_player(area_name).unwrap_or(area_name);
-        self.triggers
-            .iter()
-            .find(|trigger| {
-                trigger.trigger_name() == resolved || trigger.trigger_name() == area_name
-            })
             .cloned()
     }
 
@@ -511,21 +482,6 @@ impl<A: TriggerArea> TriggerWorld<A> {
         })
     }
 
-    /// The caller supplies team membership from its own world when needed.
-    pub fn team_did_enter_or_exit(
-        &self,
-        team_name: &str,
-        now: u32,
-        members: impl FnOnce() -> Vec<u32>,
-    ) -> bool {
-        self.team_entered_or_exited
-            .get(team_name)
-            .copied()
-            .is_some_and(|frame| host_flag_window(frame, now))
-            || members()
-                .into_iter()
-                .any(|id| self.did_enter_or_exit(id, now))
-    }
 }
 
 /// C++ `Object::xfer` (`Object.cpp:4218-4246`) per-area slot.
@@ -618,43 +574,4 @@ mod tests {
         assert!(world.is_inside(11, &old_area));
     }
 
-    #[test]
-    fn trigger_admission_preserves_polygon_order_and_the_five_slot_limit() {
-        let mut world = TriggerWorld::default();
-        let literal = Area {
-            id: 1,
-            name: ENEMY_INNER_PERIMETER,
-        };
-        let qualified = Area {
-            id: 2,
-            name: "InnerPerimeter-1",
-        };
-        let mut areas = vec![literal.clone(), qualified.clone()];
-        areas.extend((3..=7).map(|id| Area { id, name: "Area" }));
-        world.set_trigger_areas(&areas);
-        assert_eq!(
-            world
-                .trigger_area_by_name(ENEMY_INNER_PERIMETER)
-                .unwrap()
-                .id,
-            literal.id
-        );
-        assert_eq!(
-            world
-                .trigger_area_by_canonical_name("InnerPerimeter-1")
-                .unwrap()
-                .id,
-            qualified.id
-        );
-        world.update_object_flags(20, 6.0, 3.0, 5, false, Some("Patrol"));
-        let snapshots = world.capture();
-        let ids: Vec<_> = snapshots[0]
-            .slots
-            .iter()
-            .map(|slot| slot.trigger_id)
-            .collect();
-        assert_eq!(ids, [1, 2, 3, 4, 5]);
-        assert!(world.team_did_enter_or_exit("Patrol", 6, || panic!("team edge is already known")));
-        assert!(world.team_did_enter_or_exit("Other", 6, || vec![20]));
-    }
 }

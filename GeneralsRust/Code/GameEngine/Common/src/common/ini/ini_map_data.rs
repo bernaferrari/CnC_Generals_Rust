@@ -116,10 +116,6 @@ impl MapBounds {
         self.max_y - self.min_y
     }
 
-    pub fn get_depth(&self) -> f32 {
-        self.max_z - self.min_z
-    }
-
     pub fn contains_point(&self, point: Coord3D) -> bool {
         point.x >= self.min_x
             && point.x <= self.max_x
@@ -129,13 +125,6 @@ impl MapBounds {
             && point.z <= self.max_z
     }
 
-    pub fn get_center(&self) -> Coord3D {
-        Coord3D::new(
-            (self.min_x + self.max_x) / 2.0,
-            (self.min_y + self.max_y) / 2.0,
-            (self.min_z + self.max_z) / 2.0,
-        )
-    }
 }
 
 impl Default for MapBounds {
@@ -281,12 +270,6 @@ impl MapData {
         self.scripts.push(script);
     }
 
-    /// Remove a script by name
-    pub fn remove_script(&mut self, script_name: &str) {
-        self.scripts
-            .retain(|script| script.script_name != script_name);
-    }
-
     /// Get a script by name
     pub fn get_script(&self, script_name: &str) -> Option<&MapScript> {
         self.scripts
@@ -297,21 +280,6 @@ impl MapData {
     /// Set a custom property
     pub fn set_custom_property(&mut self, key: String, value: String) {
         self.custom_properties.insert(key, value);
-    }
-
-    /// Get a custom property
-    pub fn get_custom_property(&self, key: &str) -> Option<&String> {
-        self.custom_properties.get(key)
-    }
-
-    /// Check if map supports the given number of players
-    pub fn supports_player_count(&self, player_count: i32) -> bool {
-        player_count >= 1 && player_count <= self.max_players
-    }
-
-    /// Get map area in square units
-    pub fn get_area(&self) -> f32 {
-        self.bounds.get_width() * self.bounds.get_height()
     }
 
     /// Check if this is a valid map configuration
@@ -499,18 +467,6 @@ pub fn init_global_map_data() {
     let _ = ini_map_data_cell();
 }
 
-pub fn get_map_data()
--> Option<ProjectedReadGuard<crate::common::ini_stores::WorldIniDefs, MapData>> {
-    let cell = ini_map_data_cell();
-    Some(cell.read_arc())
-}
-
-pub fn get_map_data_mut()
--> Option<ProjectedWriteGuard<crate::common::ini_stores::WorldIniDefs, MapData>> {
-    let cell = ini_map_data_cell();
-    Some(cell.write_arc())
-}
-
 pub fn parse_map_data_definition(_ini: &mut INI) -> Result<(), String> {
     Ok(())
 }
@@ -688,18 +644,4 @@ mod tests {
         assert_eq!(black.r, 0.0);
     }
 
-    #[test]
-    fn test_global_map_data() {
-        init_global_map_data();
-
-        assert!(get_map_data().is_some());
-
-        if let Some(mut map_data) = get_map_data_mut() {
-            map_data.set_name("GlobalTest".to_string());
-        }
-
-        if let Some(map_data) = get_map_data() {
-            assert_eq!(map_data.name, "GlobalTest");
-        }
-    }
 }

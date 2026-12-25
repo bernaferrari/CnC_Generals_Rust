@@ -271,7 +271,6 @@ impl HeatSource {
 
 #[path = "particle_render_frame/shader_selection.rs"]
 mod shader_selection;
-use shader_selection::sprite_shader;
 #[path = "particle_render_frame/scene_accents.rs"]
 mod scene_accents;
 #[path = "particle_render_frame/prepare.rs"]
@@ -346,9 +345,6 @@ mod contrail_and_field_tests;
 #[cfg(test)]
 #[path = "particle_render_frame/volume_tests.rs"]
 mod volume_tests;
-#[cfg(all(test, not(target_arch = "wasm32")))]
-#[path = "particle_render_frame/field_shader_gpu_tests.rs"]
-mod field_shader_gpu_tests;
 #[cfg(all(test, not(target_arch = "wasm32")))]
 #[path = "particle_render_frame/native_gpu_tests.rs"]
 mod native_gpu_tests;

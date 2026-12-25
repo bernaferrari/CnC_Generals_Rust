@@ -388,14 +388,6 @@ impl Shell {
         Ok(())
     }
 
-    /// Find a screen by its filename
-    pub fn find_screen_by_filename(&self, filename: &str) -> Option<&dyn WindowLayout> {
-        self.screen_stack
-            .iter()
-            .find(|layout| layout.get_filename().eq_ignore_ascii_case(filename))
-            .map(|layout| layout.as_ref())
-    }
-
     /// Register a window with the animation manager
     pub fn register_with_animate_manager(
         &mut self,
@@ -451,25 +443,6 @@ impl Shell {
     /// Get the shell menu scheme manager
     pub fn shell_menu_scheme_manager(&self) -> &ShellMenuSchemeManager {
         &self.scheme_manager
-    }
-
-    /// Get or create the save/load menu layout
-    pub fn get_save_load_menu_layout(&mut self) -> Result<&mut dyn WindowLayout, ShellError> {
-        let layout = self.save_load_menu_layout.get_or_insert_with(|| {
-            Box::new(BasicWindowLayout::new(
-                "Menus/PopupSaveLoad.wnd".to_string(),
-            )) as Box<dyn WindowLayout>
-        });
-        Ok(layout.as_mut())
-    }
-
-    /// Get or create the popup replay layout
-    pub fn get_popup_replay_layout(&mut self) -> Result<&mut dyn WindowLayout, ShellError> {
-        let layout = self.popup_replay_layout.get_or_insert_with(|| {
-            Box::new(BasicWindowLayout::new("Menus/PopupReplay.wnd".to_string()))
-                as Box<dyn WindowLayout>
-        });
-        Ok(layout.as_mut())
     }
 
     /// Get or create the options layout
@@ -755,35 +728,4 @@ impl Shell {
         self.last_update = Instant::now() - self.update_interval;
     }
 
-    pub fn test_push(&mut self, filename: &str, shutdown_immediate: bool) -> Result<(), ShellError> {
-        crate::gui::game_window::WindowEventEffects::with_standalone(|effects| {
-            self.push(filename, shutdown_immediate, effects)
-        })
-    }
-
-    pub fn test_pop(&mut self) -> Result<(), ShellError> {
-        crate::gui::game_window::WindowEventEffects::with_standalone(|effects| self.pop(effects))
-    }
-
-    pub fn test_hide(&mut self, hide: bool) {
-        crate::gui::game_window::WindowEventEffects::with_standalone(|effects| {
-            self.hide(hide, effects);
-        });
-    }
-
-    pub fn test_update(&mut self) -> Result<(), Box<dyn std::error::Error>> {
-        crate::gui::game_window::WindowEventEffects::with_standalone(|effects| {
-            self.update_receiving(effects)
-        })
-    }
-
-    pub fn test_push_score_screen(
-        &mut self,
-        snapshot: crate::gui::callbacks::score_screen::ScoreScreenAcademySnapshot,
-        shutdown_immediate: bool,
-    ) -> Result<(), ShellError> {
-        crate::gui::game_window::WindowEventEffects::with_standalone(|effects| {
-            self.push_score_screen(snapshot, shutdown_immediate, effects)
-        })
-    }
 }

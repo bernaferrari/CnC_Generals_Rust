@@ -410,10 +410,6 @@ impl AttackStateMachine {
         self.base.set_goal_position(pos);
     }
 
-    pub fn init_default_state(&mut self) -> StateReturnType {
-        self.base.init_default_state()
-    }
-
     pub fn set_state(&mut self, state: AttackSubStateId) -> StateReturnType {
         self.base.set_current_state(state as u32)
     }

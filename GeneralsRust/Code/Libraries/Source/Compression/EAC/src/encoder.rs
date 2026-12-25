@@ -341,63 +341,6 @@ pub struct CompressionStats {
     pub space_saving: f64,
 }
 
-impl CompressionStats {
-    pub fn compression_percentage(&self) -> f64 {
-        self.compression_ratio * 100.0
-    }
-
-    pub fn space_saving_percentage(&self) -> f64 {
-        self.space_saving * 100.0
-    }
-}
-
-/// Streaming encoder for large files
-pub struct StreamingEncoder {
-    encoder: Encoder,
-    buffer: Vec<u8>,
-    total_size: usize,
-}
-
-impl StreamingEncoder {
-    pub fn new(config: EncoderConfig) -> Self {
-        Self {
-            encoder: Encoder::with_config(config.clone()),
-            buffer: Vec::with_capacity(config.chunk_size),
-            total_size: 0,
-        }
-    }
-
-    /// Add data to streaming encoder
-    pub fn write(&mut self, data: &[u8]) -> Result<Vec<u8>> {
-        self.buffer.extend_from_slice(data);
-        self.total_size += data.len();
-
-        if self.buffer.len() >= self.encoder.config.chunk_size {
-            let chunk = self.buffer.split_off(self.encoder.config.chunk_size);
-            let compressed = self
-                .encoder
-                .encode(&self.buffer, CompressionType::RefPack)?;
-            self.buffer = chunk;
-            Ok(compressed)
-        } else {
-            Ok(Vec::new())
-        }
-    }
-
-    /// Finish streaming and return final compressed data
-    pub fn finish(&mut self) -> Result<Vec<u8>> {
-        if !self.buffer.is_empty() {
-            let compressed = self
-                .encoder
-                .encode(&self.buffer, CompressionType::RefPack)?;
-            self.buffer.clear();
-            Ok(compressed)
-        } else {
-            Ok(Vec::new())
-        }
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -463,23 +406,4 @@ mod tests {
         assert_eq!(stats.space_saving_percentage(), 40.0);
     }
 
-    #[test]
-    fn test_streaming_encoder() {
-        let config = EncoderConfig {
-            chunk_size: 100,
-            ..Default::default()
-        };
-
-        let mut streaming = StreamingEncoder::new(config);
-
-        // Write data in chunks
-        let chunk1 = streaming.write(&vec![1u8; 50]).unwrap();
-        assert!(chunk1.is_empty()); // Not enough data yet
-
-        let chunk2 = streaming.write(&vec![2u8; 60]).unwrap();
-        assert!(!chunk2.is_empty()); // Should return compressed chunk
-
-        let final_chunk = streaming.finish().unwrap();
-        assert!(!final_chunk.is_empty()); // Remaining data
-    }
 }

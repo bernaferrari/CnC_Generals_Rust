@@ -13,6 +13,4 @@ impl TheActionManager {
     pub fn can_disable_vehicle_via_hacking(_obj: &Object, _object_to_hack: &Object, _command_source: CommandSourceType, _check_source_requirements: bool) -> bool { false }
     pub fn can_steal_cash_via_hacking(_obj: &Object, _object_to_hack: &Object, _command_source: CommandSourceType) -> bool { false }
     pub fn can_disable_building_via_hacking(_obj: &Object, _object_to_hack: &Object, _command_source: CommandSourceType) -> bool { false }
-    pub fn can_bribe_unit(_obj: &Object, _object_to_bribe: &Object, _command_source: CommandSourceType) -> bool { false }
-    pub fn can_cut_building_power(_obj: &Object, _building: &Object, _command_source: CommandSourceType) -> bool { false }
 }

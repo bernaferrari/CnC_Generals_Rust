@@ -119,21 +119,10 @@ impl MaterialPassClass {
         }
     }
 
-    /// Get number of active texture stages
-    pub fn get_stage_count(&self) -> u32 {
-        self.stage_count
-    }
-
     /// Set the shader for this pass
     /// C++ Reference: matpass.h line 91
     pub fn set_shader(&mut self, shader: ShaderClass) {
         self.shader = shader;
-    }
-
-    /// Get the shader
-    /// C++ Reference: matpass.h line 93
-    pub fn get_shader(&self) -> &ShaderClass {
-        &self.shader
     }
 
     /// Get the vertex material
@@ -190,12 +179,6 @@ impl MaterialPassClass {
     /// C++ Reference: matpass.h line 107
     pub fn enable_on_translucent_meshes(&mut self, enable: bool) {
         self.enable_on_translucent = enable;
-    }
-
-    /// Check if enabled on translucent meshes
-    /// C++ Reference: matpass.h line 108
-    pub fn is_enabled_on_translucent_meshes(&self) -> bool {
-        self.enable_on_translucent
     }
 
     /// Get the pass index for multi-pass rendering
@@ -256,125 +239,9 @@ impl std::fmt::Debug for MaterialPassClass {
     }
 }
 
-/// Pass execution order for multi-pass rendering
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
-pub enum PassOrder {
-    /// Base pass - primary color and lighting
-    Base = 0,
-    /// Detail pass - detail textures and bump maps
-    Detail = 1,
-    /// Environment pass - environment mapping
-    Environment = 2,
-    /// Specular pass - gloss and specular highlights
-    Specular = 3,
-    /// Emissive pass - self-illumination and glow
-    Emissive = 4,
-    /// Overlay pass - final compositing effects
-    Overlay = 5,
-}
-
-/// Pass configuration for a material
-#[derive(Debug, Clone)]
-pub struct PassConfiguration {
-    pub order: PassOrder,
-    pub material_pass: Arc<MaterialPassClass>,
-}
-
-impl PassConfiguration {
-    /// Create a new pass configuration
-    pub fn new(order: PassOrder, material_pass: Arc<MaterialPassClass>) -> Self {
-        Self {
-            order,
-            material_pass,
-        }
-    }
-
-    /// Check if this pass should be rendered based on mesh properties
-    pub fn should_render(&self, is_translucent: bool) -> bool {
-        self.material_pass.should_render(is_translucent)
-    }
-}
-
-/// Multi-pass material orchestrator
-///
-/// Manages rendering of objects that require multiple passes.
-/// Each pass can have different shaders, textures, and blend modes.
-pub struct MaterialPassOrchestrator {
-    passes: Vec<PassConfiguration>,
-}
-
-impl MaterialPassOrchestrator {
-    /// Create a new orchestrator
-    pub fn new() -> Self {
-        Self { passes: Vec::new() }
-    }
-
-    /// Add a rendering pass
-    pub fn add_pass(&mut self, config: PassConfiguration) {
-        self.passes.push(config);
-        // Sort by pass order
-        self.passes.sort_by_key(|p| p.order);
-    }
-
-    /// Get all passes
-    pub fn passes(&self) -> &[PassConfiguration] {
-        &self.passes
-    }
-
-    /// Clear all passes
-    pub fn clear(&mut self) {
-        self.passes.clear();
-    }
-
-    /// Get number of passes
-    pub fn pass_count(&self) -> usize {
-        self.passes.len()
-    }
-}
-
-impl Default for MaterialPassOrchestrator {
-    fn default() -> Self {
-        Self::new()
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn test_material_pass_creation() {
-        let pass = MaterialPassClass::new();
-        assert_eq!(pass.get_stage_count(), 0);
-        assert!(pass.get_vertex_material().is_none());
-        assert!(pass.is_enabled_on_translucent_meshes());
-    }
-
-    #[test]
-    fn test_material_pass_reset() {
-        let mut pass = MaterialPassClass::new();
-        pass.set_mapper_id(42);
-        pass.enable_on_translucent_meshes(false);
-
-        pass.reset();
-
-        assert_eq!(pass.get_mapper_id(), 0);
-        assert!(pass.is_enabled_on_translucent_meshes());
-    }
-
-    #[test]
-    fn test_texture_stages() {
-        let pass = MaterialPassClass::new();
-
-        // Initially no textures
-        assert_eq!(pass.get_stage_count(), 0);
-        assert!(pass.get_texture(0).is_none());
-
-        // Setting texture at stage 2 should update stage count
-        // Note: In actual usage, textures would be created properly
-        // For this test, we're just testing the counting logic
-        assert_eq!(pass.get_stage_count(), 0);
-    }
 
     #[test]
     fn test_mapper_args() {
@@ -401,41 +268,6 @@ mod tests {
         pass.enable_on_translucent_meshes(false);
         assert!(!pass.should_render(true));
         assert!(pass.should_render(false));
-    }
-
-    #[test]
-    fn test_pass_order() {
-        assert!(PassOrder::Base < PassOrder::Detail);
-        assert!(PassOrder::Detail < PassOrder::Emissive);
-        assert!(PassOrder::Emissive < PassOrder::Overlay);
-    }
-
-    #[test]
-    fn test_orchestrator() {
-        let orchestrator = MaterialPassOrchestrator::new();
-        assert_eq!(orchestrator.pass_count(), 0);
-    }
-
-    #[test]
-    fn test_pass_sorting() {
-        let mut orchestrator = MaterialPassOrchestrator::new();
-
-        // Add passes out of order
-        let pass_emissive =
-            PassConfiguration::new(PassOrder::Emissive, Arc::new(MaterialPassClass::new()));
-        let pass_base = PassConfiguration::new(PassOrder::Base, Arc::new(MaterialPassClass::new()));
-        let pass_detail =
-            PassConfiguration::new(PassOrder::Detail, Arc::new(MaterialPassClass::new()));
-
-        orchestrator.add_pass(pass_emissive);
-        orchestrator.add_pass(pass_base);
-        orchestrator.add_pass(pass_detail);
-
-        // Verify they are sorted
-        let passes = orchestrator.passes();
-        assert_eq!(passes[0].order, PassOrder::Base);
-        assert_eq!(passes[1].order, PassOrder::Detail);
-        assert_eq!(passes[2].order, PassOrder::Emissive);
     }
 
     #[test]

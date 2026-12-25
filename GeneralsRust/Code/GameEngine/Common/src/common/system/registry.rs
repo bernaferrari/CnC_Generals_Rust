@@ -138,50 +138,6 @@ impl Registry {
         }
     }
 
-    /// Read a QWORD value from the registry.
-    pub fn read_qword(&self, key: &str) -> Result<u64, RegistryError> {
-        match self.get(key) {
-            Some(RegistryValue::QWord(value)) => Ok(value),
-            Some(_) => Err(RegistryError::KeyNotFound(format!(
-                "Key '{}' does not contain a QWORD",
-                key
-            ))),
-            None => Err(RegistryError::KeyNotFound(key.to_string())),
-        }
-    }
-
-    /// Read raw bytes from the registry.
-    pub fn read_binary(&self, key: &str) -> Result<Vec<u8>, RegistryError> {
-        match self.get(key) {
-            Some(RegistryValue::Binary(value)) => Ok(value),
-            Some(_) => Err(RegistryError::KeyNotFound(format!(
-                "Key '{}' does not contain binary data",
-                key
-            ))),
-            None => Err(RegistryError::KeyNotFound(key.to_string())),
-        }
-    }
-
-    /// Write a string value to the registry.
-    pub fn write_string(&self, key: &str, value: impl Into<String>) -> Result<(), RegistryError> {
-        self.set_value(key, RegistryValue::String(value.into()))
-    }
-
-    /// Write a DWORD value to the registry.
-    pub fn write_dword(&self, key: &str, value: u32) -> Result<(), RegistryError> {
-        self.set_value(key, RegistryValue::DWord(value))
-    }
-
-    /// Write a QWORD value to the registry.
-    pub fn write_qword(&self, key: &str, value: u64) -> Result<(), RegistryError> {
-        self.set_value(key, RegistryValue::QWord(value))
-    }
-
-    /// Write raw bytes to the registry.
-    pub fn write_binary(&self, key: &str, value: Vec<u8>) -> Result<(), RegistryError> {
-        self.set_value(key, RegistryValue::Binary(value))
-    }
-
     /// Remove a key from the registry if present.
     pub fn remove(&self, key: &str) -> Result<(), RegistryError> {
         {

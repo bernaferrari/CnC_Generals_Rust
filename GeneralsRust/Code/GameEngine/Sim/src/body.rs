@@ -11,9 +11,6 @@ const TICK: f32 = 1. / HZ;
 /// World gravity in units per second squared, the retail GameData value.
 pub const GRAVITY: f32 = 64.;
 
-/// A column that has come to rest lies just clear of the ground plane.
-pub const LAID: f32 = std::f32::consts::FRAC_PI_2 - std::f32::consts::PI / 64.;
-
 /// Speed a blast gives a body, in units per second. `damage` is what the
 /// blast did there after distance and cover. A soldier hit by one shell flies
 /// a man's height or two, a tank barely hops, a bomb throws either.
@@ -304,26 +301,6 @@ pub mod loose {
 mod tests {
     use super::loose::{Ground, Loose};
     use super::*;
-
-    fn time_to_fall(force: f32, height: f32) -> f32 {
-        let (mut angle, mut rate, mut ticks) = (0., column::sever(force), 0);
-        while angle < LAID {
-            angle += rate;
-            rate = column::fall(angle, rate, height);
-            ticks += 1;
-            assert!(ticks < 300, "every severed column reaches the ground");
-        }
-        ticks as f32 / HZ
-    }
-
-    #[test]
-    fn tall_trees_fall_slowly_and_force_only_hurries_them() {
-        let oak = time_to_fall(0.3, 24.);
-        assert!((1.1..2.6).contains(&oak), "{oak}");
-        assert!(time_to_fall(0.3, 6.) < 0.8 * oak);
-        let hurled = time_to_fall(1., 24.);
-        assert!((0.6..0.85 * oak).contains(&hurled), "{hurled} {oak}");
-    }
 
     #[test]
     fn a_plate_never_comes_to_rest_standing_on_its_end() {

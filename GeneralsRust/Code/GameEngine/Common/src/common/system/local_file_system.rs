@@ -261,12 +261,6 @@ impl LocalFileSystem {
         }
     }
 
-    /// Remove a search path
-    pub fn remove_search_path<P: AsRef<Path>>(&mut self, path: P) {
-        let path_buf = path.as_ref().to_path_buf();
-        self.search_paths.retain(|p| p != &path_buf);
-    }
-
     /// Get all search paths
     pub fn search_paths(&self) -> &[PathBuf] {
         &self.search_paths

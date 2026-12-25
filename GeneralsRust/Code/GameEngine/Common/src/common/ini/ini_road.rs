@@ -749,35 +749,6 @@ pub fn get_terrain_roads_mut()
     cell.write_arc()
 }
 
-pub fn parse_terrain_road_definition(
-    name: &str,
-    properties: &HashMap<String, String>,
-) -> TerrainRoadResult<TerrainRoadType> {
-    let mut road = TerrainRoadType::new(AsciiString::from(name), false);
-
-    for (key, value) in properties {
-        apply_road_field(&mut road, key.as_str(), value.as_str())?;
-    }
-
-    Ok(road)
-}
-
-/// Parse a terrain bridge definition from INI
-/// Matches C++ INI::parseTerrainBridgeDefinition from INITerrainBridge.cpp lines 15-46
-/// Field parse table from TerrainRoads.cpp lines 34-64
-pub fn parse_terrain_bridge_definition(
-    name: &str,
-    properties: &HashMap<String, String>,
-) -> TerrainRoadResult<TerrainRoadType> {
-    let mut bridge = TerrainRoadType::new(AsciiString::from(name), true);
-
-    for (key, value) in properties {
-        apply_bridge_field(&mut bridge, key.as_str(), value.as_str())?;
-    }
-
-    Ok(bridge)
-}
-
 /// Parse a `Road` block directly from the active INI stream.
 pub fn parse_terrain_road_definition_from_ini(ini: &mut INI) -> INIResult<()> {
     let mut roads = get_terrain_roads_mut();
@@ -1001,85 +972,6 @@ mod tests {
             "DefaultBridgeDamageFX"
         );
         assert_eq!(bridge.name.to_str(), "RiverBridge");
-    }
-
-    #[test]
-    fn test_parse_terrain_road() {
-        let mut props = HashMap::new();
-        props.insert("Texture".to_string(), "road.tga".to_string());
-        props.insert("RoadWidth".to_string(), "10.0".to_string());
-        props.insert("RoadWidthInTexture".to_string(), "8.0".to_string());
-
-        let result = parse_terrain_road_definition("TestRoad", &props);
-        assert!(result.is_ok());
-
-        let road = result.unwrap();
-        assert_eq!(road.texture.to_str(), "road.tga");
-        assert_eq!(road.road_width, 10.0);
-        assert_eq!(road.road_width_in_texture, 8.0);
-    }
-
-    #[test]
-    fn test_parse_terrain_bridge() {
-        let mut props = HashMap::new();
-        props.insert("BridgeModelName".to_string(), "bridge.w3d".to_string());
-        props.insert("BridgeScale".to_string(), "1.5".to_string());
-        // C++ TerrainRoads.cpp:40 uses INI.cpp:953-972 named RGB subtokens.
-        props.insert("RadarColor".to_string(), "R:255 G:128 B:64".to_string());
-
-        let result = parse_terrain_bridge_definition("TestBridge", &props);
-        assert!(result.is_ok());
-
-        let bridge = result.unwrap();
-        assert_eq!(bridge.bridge_model_name.to_str(), "bridge.w3d");
-        assert_eq!(bridge.bridge_scale, 1.5);
-        assert_eq!(bridge.radar_color.r, 255);
-        assert_eq!(bridge.radar_color.g, 128);
-        assert_eq!(bridge.radar_color.b, 64);
-
-        // The C++ parser requires all three named components in 0..=255.
-        for invalid in [
-            "255:128:64",
-            "R:256 G:128 B:64",
-            "R:-1 G:128 B:64",
-            "R:255 G:128",
-        ] {
-            props.insert("RadarColor".to_string(), invalid.to_string());
-            assert!(parse_terrain_bridge_definition("TestBridge", &props).is_err());
-        }
-    }
-
-    #[test]
-    fn test_parse_bridge_radar_color_component_format() {
-        let mut props = HashMap::new();
-        props.insert("RadarColor".to_string(), "R:100 G:114 B:245".to_string());
-
-        let bridge = parse_terrain_bridge_definition("TestBridge", &props).expect("bridge parse");
-        assert_eq!(bridge.radar_color, RGBColor::new(100, 114, 245));
-    }
-
-    #[test]
-    fn test_parse_bridge_transition_effects() {
-        let mut props = HashMap::new();
-        props.insert(
-            "TransitionToFX".to_string(),
-            "Transition:Damage ToState:DAMAGED EffectNum:2 FX:BridgeHitFX".to_string(),
-        );
-        props.insert(
-            "TransitionToOCL".to_string(),
-            "Transition:Repair ToState:REALLYDAMAGED EffectNum:1 OCL:BridgeRepairOCL".to_string(),
-        );
-
-        let bridge = parse_terrain_bridge_definition("TestBridge", &props).expect("bridge parse");
-
-        assert_eq!(
-            bridge.damage_to_fx_string[BodyDamageType::Damaged as usize][1].to_str(),
-            "BridgeHitFX"
-        );
-        assert_eq!(
-            bridge.repaired_to_ocl_string[BodyDamageType::ReallyDamaged as usize][0].to_str(),
-            "BridgeRepairOCL"
-        );
     }
 
     #[test]

@@ -152,24 +152,3 @@ fn windowless_multiplayer_deployment_preserves_sparse_progress_without_a_root() 
     });
 }
 
-#[test]
-fn windowless_mission_deployment_preserves_campaign_art_and_never_builds_roots() {
-    crate::test_support::ensure_ambient_host();
-    let mut receiver = LoadScreenFixture::new();
-    receiver.with_runtime(|runtime, _, _| {
-        let manager = runtime.effects.campaign_manager.as_deref_mut().unwrap();
-        manager.new_campaign("USA".into()).new_mission("Mission1".into());
-        manager.set_campaign_and_mission("USA", "Mission1");
-        for kind in [LoadScreenKind::SinglePlayer, LoadScreenKind::Challenge] {
-            let briefing = begin_windowless_mission_load(kind, &Default::default(), runtime);
-            if kind == LoadScreenKind::SinglePlayer {
-                assert_eq!(briefing.background.as_deref(), Some("MissionLoad_USA"));
-            }
-            assert!(runtime.videos().host_loading());
-            assert!(mission_movie_frame(kind, runtime).is_none());
-            runtime.windows.with_manager_ref(|windows| assert_eq!(windows.root_window_count(), 0));
-            end_windowless_mission_load(kind, runtime);
-            assert!(!runtime.videos().host_loading());
-        }
-    });
-}

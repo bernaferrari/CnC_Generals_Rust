@@ -794,11 +794,6 @@ impl TerrainVisualImpl {
         self.flush_water_tracks_inner(None);
     }
 
-    /// The receiving terrain logic selects the original polygon or visual grid.
-    pub fn flush_water_tracks_with_regions(&mut self, regions: &generals_sim::terrain::TerrainRegions) {
-        self.flush_water_tracks_with_polygons(&regions.water_polygons());
-    }
-
     pub fn flush_water_tracks_with_polygons(&mut self, polygons: &generals_sim::terrain::WaterPolygons) {
         self.flush_water_tracks_inner(Some(polygons));
     }
@@ -1298,24 +1293,6 @@ impl TerrainVisualImpl {
         if !ids.is_empty() {
             self.build_rules_from_textures(&ids);
         }
-    }
-    pub fn debug_dirty_chunk_count(&self) -> usize {
-        self.chunk_manager.dirty_chunk_count()
-    }
-
-    pub fn debug_clear_dirty_chunks(&mut self) {
-        self.chunk_manager.clear_dirty_flags_for_diagnostics();
-    }
-
-    pub fn debug_roads_need_terrain_normal_reprojection(&self) -> bool {
-        self.road_system.needs_terrain_normal_reprojection()
-    }
-
-    pub fn debug_set_source_tile(&mut self, index: usize, tile: TileData) {
-        if index >= self.source_tiles.len() {
-            self.source_tiles.resize_with(index + 1, || None);
-        }
-        self.source_tiles[index] = Some(tile);
     }
 
     fn load_source_tiles_for_class_with_image(

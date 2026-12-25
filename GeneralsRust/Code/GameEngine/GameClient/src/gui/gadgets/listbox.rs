@@ -233,11 +233,6 @@ impl ListBox {
         }
     }
 
-    pub fn with_selection_mode(mut self, mode: SelectionMode) -> Self {
-        self.selection_mode = mode;
-        self
-    }
-
     pub fn set_selection_mode(&mut self, mode: SelectionMode) {
         self.selection_mode = mode;
         self.selected_indices.clear();
@@ -266,12 +261,6 @@ impl ListBox {
 
     pub fn set_force_select(&mut self, force_select: bool) {
         self.force_select = force_select;
-    }
-
-    /// C++ listboxes only wheel-simulate `upButton`/`downButton` in multi-select.
-    pub fn set_scroll_buttons(&mut self, up_button: bool, down_button: bool) {
-        self.up_button = up_button;
-        self.down_button = down_button;
     }
 
     pub fn items(&self) -> &[ListBoxItem] {

@@ -113,11 +113,6 @@ impl ThingTemplate {
         }
     }
 
-    /// Create a thing template with specific KindOf flags
-    pub fn with_kindof(kindof_mask: KindOfMask) -> Self {
-        Self { kindof_mask }
-    }
-
     /// Check if this template has a specific KindOf flag set
     ///
     /// Reference: C++ ThingTemplate.h lines 374-377: isKindOf(KindOfType t)
@@ -334,59 +329,6 @@ impl Handicap {
 
         // Reference: C++ Handicap.cpp line 86
         ThingType::Generic
-    }
-
-    /// Set a specific handicap value
-    pub fn set_handicap(&mut self, handicap_type: HandicapType, thing_type: ThingType, value: f32) {
-        self.handicaps[handicap_type as usize][thing_type as usize] = value;
-    }
-
-    /// Get a specific handicap value directly
-    pub fn get_handicap_direct(&self, handicap_type: HandicapType, thing_type: ThingType) -> f32 {
-        self.handicaps[handicap_type as usize][thing_type as usize]
-    }
-
-    /// Create a handicap preset for Easy difficulty (player advantage)
-    ///
-    /// Easy mode gives the player cheaper and faster units, making the game easier.
-    /// These values are balanced for single-player campaigns.
-    pub fn preset_easy() -> Self {
-        let mut handicap = Self::new();
-
-        // Buildings cost less and build faster
-        handicap.set_handicap(HandicapType::BuildCost, ThingType::Buildings, 0.8);
-        handicap.set_handicap(HandicapType::BuildTime, ThingType::Buildings, 0.8);
-
-        // Generic units also get a bonus
-        handicap.set_handicap(HandicapType::BuildCost, ThingType::Generic, 0.85);
-        handicap.set_handicap(HandicapType::BuildTime, ThingType::Generic, 0.85);
-
-        handicap
-    }
-
-    /// Create a handicap preset for Medium difficulty (balanced)
-    ///
-    /// Medium mode is the default balanced experience with no handicap modifications.
-    pub fn preset_medium() -> Self {
-        Self::new() // All values remain at 1.0 (no modification)
-    }
-
-    /// Create a handicap preset for Hard difficulty (player disadvantage)
-    ///
-    /// Hard mode makes the player's units more expensive and slower to build,
-    /// providing a challenge for experienced players.
-    pub fn preset_hard() -> Self {
-        let mut handicap = Self::new();
-
-        // Buildings cost more and build slower
-        handicap.set_handicap(HandicapType::BuildCost, ThingType::Buildings, 1.2);
-        handicap.set_handicap(HandicapType::BuildTime, ThingType::Buildings, 1.2);
-
-        // Generic units also get penalized
-        handicap.set_handicap(HandicapType::BuildCost, ThingType::Generic, 1.15);
-        handicap.set_handicap(HandicapType::BuildTime, ThingType::Generic, 1.15);
-
-        handicap
     }
 
     /// Create a handicap from a Dict configuration

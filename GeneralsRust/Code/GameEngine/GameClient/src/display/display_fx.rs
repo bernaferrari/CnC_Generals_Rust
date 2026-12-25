@@ -162,19 +162,12 @@ impl DisplayFxState {
     pub fn set_clip_region(&mut self, lo_x: f32, lo_y: f32, hi_x: f32, hi_y: f32) {
         self.clip_region = Some([lo_x, lo_y, hi_x, hi_y]);
     }
-    pub fn enable_clipping(&mut self, enabled: bool) {
-        self.clip_enabled = enabled;
-    }
     pub fn clip_region(&self) -> Option<[f32; 4]> {
         if self.clip_enabled {
             self.clip_region
         } else {
             None
         }
-    }
-    /// C++ `DX8Wrapper::Set_Gamma` ramp applied as a color-space transform.
-    pub fn apply_gamma_rgba(&self, r: f32, g: f32, b: f32) -> [f32; 3] {
-        apply_gamma_rgb_with_settings(&self.gamma, r, g, b)
     }
     pub fn apply_gamma_to_rgba_in_place(&self, rgba: &mut [u8]) {
         apply_gamma_to_rgba_with_settings(&self.gamma, rgba)
@@ -904,17 +897,6 @@ mod tests {
     }
 
     #[test]
-    fn gamma_identity_at_defaults() {
-        crate::test_support::ensure_ambient_host();
-        let mut fx = DisplayFxState::default();
-        fx.set_gamma_state(1.0, 0.0, 1.0);
-        let mapped = fx.apply_gamma_rgba(0.5, 0.25, 0.75);
-        assert!((mapped[0] - 0.5).abs() < 0.01);
-        assert!((mapped[1] - 0.25).abs() < 0.01);
-        assert!((mapped[2] - 0.75).abs() < 0.01);
-    }
-
-    #[test]
     fn bmp_header_is_valid() {
         crate::test_support::ensure_ambient_host();
         let dir = std::env::temp_dir();
@@ -954,30 +936,6 @@ mod tests {
     }
 
     #[test]
-    fn clip_image_quad_remaps_uv() {
-        crate::test_support::ensure_ambient_host();
-        let mut fx = DisplayFxState::default();
-        fx.enable_clipping(true);
-        fx.set_clip_region(10.0, 10.0, 50.0, 50.0);
-        let clipped = clip_image_quad(
-            fx.clip_region(),
-            0.0,
-            0.0,
-            100.0,
-            100.0,
-            0.0,
-            0.0,
-            1.0,
-            1.0,
-            false,
-        )
-        .expect("visible");
-        assert!((clipped.0 - 10.0).abs() < 0.01);
-        assert!((clipped.4 - 0.1).abs() < 0.01);
-        fx.enable_clipping(false);
-    }
-
-    #[test]
     fn grayscale_mode_desaturates_tint() {
         crate::test_support::ensure_ambient_host();
         let mut fx = DisplayFxState::default();
@@ -995,23 +953,6 @@ mod tests {
             DrawImageMode::Additive,
         );
         assert_eq!(add, UIBlendMode::Additive);
-    }
-
-    #[test]
-    fn draw_image_color_consumes_display_gamma_like_dx8_set_gamma() {
-        crate::test_support::ensure_ambient_host();
-        let mut fx = DisplayFxState::default();
-        // C++ W3DDisplay.cpp:519-524 TheDisplay->setGamma / DX8Wrapper::Set_Gamma.
-        fx.set_gamma_state(2.0, 0.0, 1.0);
-        let (c, _) = apply_draw_image_color(
-            &fx.draw_facts(),
-            [0.25, 0.25, 0.25, 1.0],
-            DrawImageMode::Alpha,
-        );
-        let expected = fx.apply_gamma_rgba(0.25, 0.25, 0.25);
-        assert!((c[0] - expected[0]).abs() < 0.01);
-        assert!((c[0] - 0.25).abs() > 0.05);
-        fx.set_gamma_state(1.0, 0.0, 1.0);
     }
 
     #[test]
@@ -1050,31 +991,6 @@ mod tests {
         assert!(fx.write_backbuffer_screenshot(&path));
         let _ = std::fs::remove_file(path);
         fx.clear_movie_frame();
-    }
-    #[test]
-    fn peer_display_state_changes_and_drop_leave_receiving_state_unchanged() {
-        crate::test_support::ensure_ambient_host();
-        let mut receiving = DisplayFxState::default();
-        receiving.set_gamma_state(2.0, 0.0, 1.0);
-        receiving.set_clip_region(10.0, 20.0, 30.0, 40.0);
-        receiving.enable_clipping(true);
-        receiving.set_movie_capture_enabled(true);
-        receiving.note_presented_frame(1, 1, vec![1, 2, 3, 255]);
-        {
-            let mut peer = DisplayFxState::default();
-            peer.set_gamma_state(0.8, 0.3, 1.5);
-            peer.set_letterbox_enabled(true);
-            peer.enable_clipping(false);
-            peer.note_presented_frame(1, 1, vec![9, 8, 7, 255]);
-        }
-        assert_eq!(receiving.gamma_state().gamma, 2.0);
-        assert_eq!(receiving.clip_region(), Some([10.0, 20.0, 30.0, 40.0]));
-        assert!(receiving.is_movie_capture_enabled());
-        assert!(!receiving.letterbox_enabled());
-        assert_eq!(
-            receiving.current_presented_frame().unwrap().2,
-            vec![1, 2, 3, 255]
-        );
     }
 }
 

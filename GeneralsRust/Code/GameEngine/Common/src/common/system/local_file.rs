@@ -373,13 +373,6 @@ impl Drop for LocalFile {
     }
 }
 
-impl LocalFile {
-    /// Convert the file contents into memory, matching the RAMFile helper in the C++ code.
-    pub fn convert_to_ram_file(mut self) -> Result<Vec<u8>, io::Error> {
-        self.read_entire_and_close()
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;

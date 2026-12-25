@@ -45,13 +45,6 @@ pub(super) struct UIFrameBuffers {
 }
 
 impl UIFrameBuffers {
-    pub(super) fn try_push_draw_command(&mut self, command: UIDrawCommand) -> bool {
-        if self.draw_commands.len() >= UIRenderer::MAX_DRAW_COMMANDS_PER_FRAME {
-            return false;
-        }
-        self.draw_commands.push(command);
-        true
-    }
 
     #[inline]
     fn reserve_draw(
@@ -201,16 +194,6 @@ impl UIFrameBuffers {
 #[derive(Default)]
 pub(super) struct UiDiagnosticsState {
     empty_overlay_logs: u8,
-}
-
-impl UiDiagnosticsState {
-    pub(super) fn should_log_empty_overlay(&mut self) -> bool {
-        if self.empty_overlay_logs >= 5 {
-            return false;
-        }
-        self.empty_overlay_logs += 1;
-        true
-    }
 }
 
 #[inline]

@@ -40,23 +40,9 @@ pub use bonus::{
 };
 pub use catalog::{WeaponCatalog, WeaponCatalogError};
 pub use definition::{Coord2D, WeaponDefinition, WeaponFxName, WeaponSound};
-pub use eligibility::{
-    WeaponEligibilityHost, WeaponEligibilityPosition, WeaponEligibilityQuery,
-    WeaponSetEligibilityFacts, WeaponSlotEligibilityFacts, WeaponSourceEligibilityFacts,
-    WeaponVictimEligibilityFacts, aggregate_spawn_weapon_results, evaluate_weapon_eligibility,
-    goal_position_within_attack_range, position_within_attack_range,
-    transport_rider_arms_weapon_set, victim_within_attack_range,
-};
+pub use eligibility::{WeaponEligibilityHost, WeaponEligibilityPosition, WeaponEligibilityQuery, WeaponSetEligibilityFacts, WeaponSlotEligibilityFacts, WeaponSourceEligibilityFacts, WeaponVictimEligibilityFacts, evaluate_weapon_eligibility, goal_position_within_attack_range, position_within_attack_range, transport_rider_arms_weapon_set, victim_within_attack_range};
 pub use estimate::{DamageEstimateTarget, WeaponDamageEstimate, estimate_weapon_template_damage};
-pub use firing::{
-    AttackFireWeaponAdmission, CountermeasureReportDecision, CountermeasureVictimReportFacts,
-    ObjectPreFireDecision, WeaponBarrelFireValidation, WeaponDeliveryDecision, WeaponDeliveryFacts,
-    WeaponFireSpecialBranch, WeaponPostFireDecision, WeaponPostFireFacts, WeaponPreFireDecision,
-    WeaponPreFireFacts, evaluate_attack_fire_weapon_update,
-    evaluate_countermeasure_report_at_launch, evaluate_object_pre_fire_current_weapon,
-    evaluate_weapon_delivery, evaluate_weapon_post_fire, evaluate_weapon_pre_fire,
-    validate_fire_barrel, weapon_fire_special_branch,
-};
+pub use firing::{CountermeasureReportDecision, CountermeasureVictimReportFacts, WeaponDeliveryDecision, WeaponDeliveryFacts, WeaponPreFireFacts, evaluate_countermeasure_report_at_launch, evaluate_weapon_delivery};
 pub use generals_game_domain::weapon::{
     TurretType, WeaponFireStatus, WeaponLockType, WeaponSlotType,
 };
@@ -76,12 +62,7 @@ pub use range::{
     within_attack_range_exact, within_goal_destination_attack_range_squared,
 };
 pub use scatter_targets::ScatterTargets;
-pub use selection::{
-    WeaponCandidate, WeaponChoiceCriteria, WeaponSelection, WeaponSelectionDecision,
-    WeaponSelectionHost, WeaponSelectionQuery, WeaponSelectionVictimFacts,
-    WeaponSlotSelectionFacts, command_source_mask_allows_weapon, evaluate_weapon_selection,
-    weapon_damage_is_eligible,
-};
+pub use selection::{WeaponChoiceCriteria, WeaponSelectionDecision, WeaponSelectionHost, WeaponSelectionQuery, WeaponSelectionVictimFacts, WeaponSlotSelectionFacts, command_source_mask_allows_weapon, evaluate_weapon_selection, weapon_damage_is_eligible};
 pub use set_flags::{WeaponSetFlags, WeaponSetType};
 pub use sets::{
     BoundWeaponSets, WeaponChoicePolicy, WeaponRow, WeaponRowIdentity, WeaponSlotDefinition,

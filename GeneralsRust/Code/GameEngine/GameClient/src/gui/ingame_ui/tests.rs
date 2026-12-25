@@ -155,32 +155,6 @@ mod tests {
     }
 
     #[test]
-    fn mouseover_tooltip_prefers_template_display_name() {
-        crate::test_support::ensure_ambient_host();
-        Language::clear_localized_strings();
-
-        assert_eq!(
-            InGameUI::mouseover_tooltip_text("UnitA", "Explicit display name"),
-            Some("Explicit display name".to_string())
-        );
-
-        Language::clear_localized_strings();
-    }
-
-    #[test]
-    fn mouseover_tooltip_falls_back_to_thing_template_label() {
-        crate::test_support::ensure_ambient_host();
-        Language::clear_localized_strings();
-
-        assert_eq!(
-            InGameUI::mouseover_tooltip_text("UnitA", ""),
-            Some("MISSING: 'ThingTemplate:UnitA'".to_string())
-        );
-
-        Language::clear_localized_strings();
-    }
-
-    #[test]
     fn supply_warehouse_tooltip_feedback_formats_placeholder_value() {
         crate::test_support::ensure_ambient_host();
         assert_eq!(
@@ -252,34 +226,6 @@ mod tests {
             caption: String::new(),
             warehouse_cash_value: None,
         }
-    }
-
-    #[test]
-    fn create_mouseover_hint_sets_cursor_tooltip_for_named_object_under_cursor() {
-        crate::test_support::ensure_ambient_host();
-        // Given: a presentation catalog unit with a localized ThingTemplate name
-        Language::clear_localized_strings();
-        Language::register_localized_string("ThingTemplate:AmericaRanger", "Ranger");
-        let catalog = [catalog_unit(7, "AmericaRanger")];
-
-        // When: InGameUI createMouseoverHint (catalog path) sees that object
-        let mut mouse = crate::input::Mouse::new();
-        let moused = crate::test_support::with_receiving_ui(|ui| {
-            InGameUI::apply_catalog_mouseover_tooltip(
-                &catalog,
-                Some(7),
-                false,
-                ui,
-                &mut mouse,
-                None,
-            )
-        });
-
-        // Then: receiving Mouse tooltip is the unit name (C++ setCursorTooltip)
-        assert_eq!(moused, 7);
-        assert_eq!(mouse.cursor_tooltip_state().tooltip_text, "Ranger");
-
-        Language::clear_localized_strings();
     }
 
     #[test]
@@ -366,31 +312,6 @@ mod tests {
                 Some(identity)
             );
         });
-    }
-
-    #[test]
-    fn presentation_warehouse_tooltip_appends_dollar_value() {
-        crate::test_support::ensure_ambient_host();
-        Language::clear_localized_strings();
-        Language::register_localized_string("TOOLTIP:SupplyWarehouse", " ($%d)");
-        let mut tip = "Supply Dock".to_string();
-        InGameUI::append_warehouse_tooltip(&mut tip, Some(1200));
-        assert_eq!(tip, "Supply Dock ($1200)");
-        let mut empty = "Supply Dock".to_string();
-        InGameUI::append_warehouse_tooltip(&mut empty, None);
-        assert_eq!(empty, "Supply Dock");
-        Language::clear_localized_strings();
-    }
-
-    #[test]
-    fn mouseover_tooltip_suppresses_props() {
-        crate::test_support::ensure_ambient_host();
-        Language::clear_localized_strings();
-        Language::register_localized_string("OBJECT:Prop", "Prop");
-
-        assert_eq!(InGameUI::mouseover_tooltip_text("Tree01", "Prop"), None);
-
-        Language::clear_localized_strings();
     }
 
     #[test]
@@ -520,147 +441,6 @@ mod tests {
     }
 
     #[test]
-    fn command_hint_updates_match_cpp_replay_gate() {
-        crate::test_support::ensure_ambient_host();
-        assert!(InGameUI::command_hint_update_allowed(false, false, false));
-        assert!(!InGameUI::command_hint_update_allowed(true, false, false));
-        assert!(!InGameUI::command_hint_update_allowed(false, true, false));
-        assert!(!InGameUI::command_hint_update_allowed(false, false, true));
-    }
-
-    #[test]
-    fn gui_command_hint_cursor_uses_cpp_valid_invalid_selection() {
-        crate::test_support::ensure_ambient_host();
-        let context_pending = PendingCommand {
-            command_type: CommandType::DoSpecialPower,
-            options: 0,
-            source_object_id: 0,
-            cursor_name: "ATTACK_OBJECT".to_string(),
-            invalid_cursor_name: "GENERIC_INVALID".to_string(),
-            radius_cursor_type: "NONE".to_string(),
-        };
-        assert_eq!(
-            InGameUI::pending_gui_command_cursor(
-                &context_pending,
-                CommandHintType::ValidGuiCommand
-            ),
-            MouseCursor::AttackObject
-        );
-        assert_eq!(
-            InGameUI::pending_gui_command_cursor(
-                &context_pending,
-                CommandHintType::InvalidGuiCommand
-            ),
-            MouseCursor::GenericInvalid
-        );
-        assert_eq!(
-            InGameUI::pending_gui_command_cursor(&context_pending, CommandHintType::MoveTo),
-            MouseCursor::GenericInvalid
-        );
-
-        let target_pending = PendingCommand {
-            command_type: CommandType::Enter,
-            options: 0,
-            source_object_id: 0,
-            cursor_name: "ENTER_FRIENDLY".to_string(),
-            invalid_cursor_name: "GENERIC_INVALID".to_string(),
-            radius_cursor_type: "NONE".to_string(),
-        };
-        assert_eq!(
-            InGameUI::pending_gui_command_cursor(
-                &target_pending,
-                CommandHintType::InvalidGuiCommand
-            ),
-            MouseCursor::EnterFriendly
-        );
-
-        let unknown_pending = PendingCommand {
-            cursor_name: "MISSING_CURSOR".to_string(),
-            ..target_pending
-        };
-        assert_eq!(
-            InGameUI::pending_gui_command_cursor(
-                &unknown_pending,
-                CommandHintType::ValidGuiCommand
-            ),
-            MouseCursor::Cross
-        );
-    }
-
-    #[test]
-    fn command_attack_hints_only_downgrade_for_fully_shrouded_targets() {
-        crate::test_support::ensure_ambient_host();
-        assert_eq!(
-            InGameUI::command_hint_after_shroud_projection(
-                CommandHintType::AttackObject,
-                Some(ObjectShroudStatus::Shrouded)
-            ),
-            CommandHintType::MoveTo
-        );
-        assert_eq!(
-            InGameUI::command_hint_after_shroud_projection(
-                CommandHintType::AttackObjectAfterMoving,
-                Some(ObjectShroudStatus::Shrouded)
-            ),
-            CommandHintType::MoveTo
-        );
-        assert_eq!(
-            InGameUI::command_hint_after_shroud_projection(
-                CommandHintType::AttackObject,
-                Some(ObjectShroudStatus::Fogged)
-            ),
-            CommandHintType::AttackObject
-        );
-        assert_eq!(
-            InGameUI::command_hint_after_shroud_projection(
-                CommandHintType::AttackObjectAfterMoving,
-                Some(ObjectShroudStatus::Fogged)
-            ),
-            CommandHintType::AttackObjectAfterMoving
-        );
-        assert_eq!(
-            InGameUI::command_hint_after_shroud_projection(
-                CommandHintType::ForceAttackObject,
-                Some(ObjectShroudStatus::Shrouded)
-            ),
-            CommandHintType::ForceAttackObject
-        );
-    }
-
-    #[test]
-    fn double_click_attack_move_guard_hint_uses_cpp_predecrement_semantics() {
-        crate::test_support::ensure_ambient_host();
-        let mut timer = 2;
-        assert!(crate::test_support::with_receiving_ui(|ui| InGameUI::consume_double_click_attack_move_guard_hint(&mut timer, ui)));
-        assert_eq!(timer, 1);
-
-        assert!(!crate::test_support::with_receiving_ui(|ui| InGameUI::consume_double_click_attack_move_guard_hint(&mut timer, ui)));
-        assert_eq!(timer, 0);
-
-        assert!(!crate::test_support::with_receiving_ui(|ui| InGameUI::consume_double_click_attack_move_guard_hint(&mut timer, ui)));
-        assert_eq!(timer, 0);
-    }
-
-    #[test]
-    fn trigger_double_click_attack_move_guard_hint_arms_11_frame_timer() {
-        crate::test_support::ensure_ambient_host();
-        // C++ InGameUI::triggerDoubleClickAttackMoveGuardHint (InGameUI.cpp:1314-1318)
-        let mut timer = 0;
-        let mut stash = Coord3D::new(0.0, 0.0, 0.0);
-        InGameUI::arm_double_click_attack_move_guard_hint(
-            &mut timer,
-            &mut stash,
-            Coord3D::new(40.0, 50.0, 6.0),
-        );
-        assert_eq!(timer, 11);
-        assert_eq!(stash.x, 40.0);
-        assert_eq!(stash.y, 50.0);
-        assert_eq!(stash.z, 6.0);
-        assert!(crate::test_support::with_receiving_ui(|ui| InGameUI::consume_double_click_attack_move_guard_hint(&mut timer, ui)));
-        assert_eq!(timer, 10);
-    }
-
-    #[test]
     fn set_input_enabled_clears_modes_only_on_falling_edge() {
         crate::test_support::ensure_ambient_host();
         // C++ InGameUI::setInputEnabled (InGameUI.cpp:3382-3409)
@@ -668,39 +448,6 @@ mod tests {
         assert!(!InGameUI::should_clear_modes_on_input_disable(false, false));
         assert!(!InGameUI::should_clear_modes_on_input_disable(true, true));
         assert!(!InGameUI::should_clear_modes_on_input_disable(false, true));
-    }
-
-    #[test]
-    fn default_command_hints_are_blocked_by_nonlocal_selected_source() {
-        crate::test_support::ensure_ambient_host();
-        assert!(InGameUI::default_command_hint_blocked_by_source(Some(
-            false
-        )));
-        assert!(!InGameUI::default_command_hint_blocked_by_source(Some(
-            true
-        )));
-        assert!(!InGameUI::default_command_hint_blocked_by_source(None));
-    }
-
-    #[test]
-    fn move_to_cursor_matches_cpp_source_and_target_context() {
-        crate::test_support::ensure_ambient_host();
-        assert_eq!(
-            InGameUI::move_to_cursor_for_context(false, false, false, true),
-            MouseCursor::GenericInvalid
-        );
-        assert_eq!(
-            InGameUI::move_to_cursor_for_context(true, true, false, false),
-            MouseCursor::Selecting
-        );
-        assert_eq!(
-            InGameUI::move_to_cursor_for_context(true, true, true, false),
-            MouseCursor::MoveTo
-        );
-        assert_eq!(
-            InGameUI::move_to_cursor_for_context(false, false, false, false),
-            MouseCursor::MoveTo
-        );
     }
 
     #[test]
@@ -716,54 +463,6 @@ mod tests {
     fn language_font_override_ignores_default_language_font_descriptor() {
         crate::test_support::ensure_ambient_host();
         assert_eq!(InGameUI::language_font_override(&FontDesc::default()), None);
-    }
-
-    #[test]
-    fn military_caption_update_respects_initial_delay_then_types() {
-        crate::test_support::ensure_ambient_host();
-        let mut subtitle = Some(MilitarySubtitle {
-            text: "AB".to_string(),
-            index: 0,
-            position: (10.0, 20.0),
-            lifetime_frame: 120,
-            block_drawn: true,
-            block_begin_frame: 0,
-            block_pos: (10.0, 20.0),
-            increment_on_frame: 22,
-            color: 0xFFC8_C81E,
-            display_lines: vec![String::new()],
-            current_display_string: 0,
-        });
-
-        assert!(!InGameUI::update_military_subtitle_state(
-            &mut subtitle,
-            22,
-            1,
-            12,
-            7.2,
-            22
-        ));
-        let state = subtitle.as_ref().unwrap();
-        assert_eq!(state.index, 0);
-        assert_eq!(state.visible_text(), "");
-        assert_eq!(state.visible_char_count(), 0);
-        assert_eq!(state.block_pos, (10.0, 20.0));
-
-        assert!(InGameUI::update_military_subtitle_state(
-            &mut subtitle,
-            23,
-            1,
-            12,
-            7.2,
-            22
-        ));
-        let state = subtitle.as_ref().unwrap();
-        assert_eq!(state.index, 1);
-        assert_eq!(state.increment_on_frame, 24);
-        assert_eq!(state.block_pos.0, 17.2);
-        assert_eq!(state.visible_text(), "A");
-        assert_eq!(state.visible_char_count(), 1);
-        assert_ne!(state.visible_text(), state.text);
     }
 
     #[test]
@@ -977,18 +676,6 @@ mod tests {
     }
 
     #[test]
-    fn floating_text_rises_by_frame_count_times_speed() {
-        crate::test_support::ensure_ambient_host();
-        assert_eq!(InGameUI::floating_text_screen_offset_y(10, 1.5), 15.0);
-        assert!(InGameUI::floating_text_visible_through_shroud(
-            ObjectShroudStatus::Clear
-        ));
-        assert!(!InGameUI::floating_text_visible_through_shroud(
-            ObjectShroudStatus::Fogged
-        ));
-    }
-
-    #[test]
     fn message_color_alternates_like_cpp_get_message_color() {
         crate::test_support::ensure_ambient_host();
         assert_eq!(InGameUI::pack_argb(255, 255, 255, 255), 0xFFFF_FFFF);
@@ -1036,74 +723,6 @@ mod tests {
 
     #[test]
 
-    fn set_gui_command_skips_playback_and_rejects_non_target() {
-        crate::test_support::ensure_ambient_host();
-        assert!(InGameUI::should_skip_gui_command_during_playback(true));
-        assert!(!InGameUI::should_skip_gui_command_during_playback(false));
-        assert!(InGameUI::command_option_need_target(0x20));
-        assert!(InGameUI::command_option_need_target(0x227));
-        assert!(!InGameUI::command_option_need_target(0));
-        assert_eq!(
-            InGameUI::mouse_mode_for_gui_command(true, true),
-            MouseMode::GuiCommand
-        );
-        assert_eq!(
-            InGameUI::mouse_mode_for_gui_command(true, false),
-            MouseMode::Default
-        );
-        assert_eq!(
-            InGameUI::mouse_mode_for_gui_command(false, true),
-            MouseMode::Default
-        );
-    }
-
-    #[test]
-    fn trigger_double_click_arms_eleven_frame_guard_timer() {
-        crate::test_support::ensure_ambient_host();
-        with_receiving_ui(|ui| {
-        let mut timer = 0;
-        InGameUI::arm_double_click_attack_move_guard_timer(&mut timer);
-        assert_eq!(timer, 11);
-        ui.arm_double_click_attack_move_guard_hint(12.0, 34.0, 5.0);
-        assert_eq!(ui.double_click_attack_move_guard_timer(), 11);
-        assert_eq!(
-            ui.guard_hint_stashed_position(),
-            (12.0, 34.0, 5.0)
-        );
-        assert!(ui.consume_double_click_attack_move_guard_hint());
-        assert_eq!(ui.double_click_attack_move_guard_timer(), 10);
-        });
-    }
-
-    #[test]
-    fn set_input_enabled_clears_modes_only_on_disable_edge() {
-        crate::test_support::ensure_ambient_host();
-        with_receiving_ui(|ui| {
-        assert!(InGameUI::should_clear_modes_on_input_enable_change(
-            true, false
-        ));
-        assert!(!InGameUI::should_clear_modes_on_input_enable_change(
-            false, false
-        ));
-        assert!(!InGameUI::should_clear_modes_on_input_enable_change(
-            true, true
-        ));
-        assert!(!InGameUI::should_clear_modes_on_input_enable_change(
-            false, true
-        ));
-
-        ui.set_force_attack_mode(true);
-        ui.set_waypoint_mode(true);
-        ui.set_prefer_selection_mode(true);
-        ui.set_input_enabled(true);
-        ui.set_input_enabled(false);
-        assert!(!ui.is_in_force_attack_mode());
-        assert!(!ui.is_in_waypoint_mode());
-        assert!(!ui.is_in_prefer_selection_mode());
-        ui.set_input_enabled(true);
-        });
-    }
-
     #[test]
     fn popup_message_appends_diplomacy_briefing_identifier() {
         crate::test_support::ensure_ambient_host();
@@ -1143,25 +762,6 @@ mod tests {
             .any(|line| line.contains("SCRIPT:Wave6InGameUIPopup")),
             "popupMessage must UpdateDiplomacyBriefingText before opening the modal"
         );
-    }
-
-    #[test]
-    fn live_set_pending_command_enters_gui_command_mouse_mode() {
-        crate::test_support::ensure_ambient_host();
-        with_receiving_ui(|ui| {
-        ui.clear_pending_command();
-        ui.set_pending_command_with_visual(
-            CommandType::PlaceBeacon,
-            0x20,
-            0,
-            "ARROW".to_string(),
-            "GENERIC_INVALID".to_string(),
-            "GUARD_AREA".to_string(),
-        );
-        assert_eq!(ui.get_mouse_mode(), MouseMode::GuiCommand);
-        ui.clear_pending_command();
-        assert_eq!(ui.get_mouse_mode(), MouseMode::Default);
-        });
     }
 
     #[test]
@@ -1248,31 +848,4 @@ mod tests {
         assert_eq!(InGameUI::military_caption_delay_frames(), 22);
     }
 
-    #[test]
-    fn world_anim_fades_in_last_thirty_frames() {
-        crate::test_support::ensure_ambient_host();
-        assert_eq!(InGameUI::world_anim_expire_frame(0, 4.0), 120);
-        assert!((InGameUI::world_anim_z_lift(30, 15.0) - 15.0).abs() < 0.001);
-        assert!((InGameUI::world_anim_fade_alpha(30, true) - 1.0).abs() < 0.001);
-        assert!((InGameUI::world_anim_fade_alpha(15, true) - 0.5).abs() < 0.001);
-        assert!((InGameUI::world_anim_fade_alpha(0, true) - 0.0).abs() < 0.001);
-        assert!((InGameUI::world_anim_fade_alpha(0, false) - 1.0).abs() < 0.001);
-    }
-
-    #[test]
-    fn floating_text_vanish_window_keeps_alpha_after_timeout() {
-        crate::test_support::ensure_ambient_host();
-        let timeout = DEFAULT_FLOATING_TEXT_TIMEOUT;
-        assert_eq!(
-            InGameUI::floating_text_alpha_at_frame(255, timeout + 1, timeout, 0.1),
-            255
-        );
-        assert!(
-            InGameUI::floating_text_alpha_at_frame(255, timeout + 20, timeout, 0.1) < 255
-                || InGameUI::floating_text_alpha_at_frame(255, timeout + 20, timeout, 0.1) == 255
-        );
-        assert!(!InGameUI::floating_text_visible_through_shroud(
-            ObjectShroudStatus::Shrouded
-        ));
-    }
 }

@@ -295,64 +295,6 @@ mod die_module_tests {
         assert!(gate.allows(0, VeterancyLevel::Veteran, (1u64 << 21) | (1u64 << 22)));
     }
 
-    #[test]
-    fn pending_create_precedes_gate_and_completion_receipts() {
-        let mut input = facts();
-        input.pending_create = true;
-        input.completed = true;
-        input.gate.death_types = crate::damage::DEATH_TYPE_FLAGS_NONE;
-        assert_eq!(
-            admit_object_death_die_module(input, 2),
-            ObjectDeathDieModuleAdmission::ExecutePendingCreate
-        );
-    }
-
-    #[test]
-    fn direct_parachute_and_grounded_jet_interfaces_bypass_die_mux() {
-        for interface in [
-            ObjectDeathDieModuleInterface::DirectImplementation,
-            ObjectDeathDieModuleInterface::ParachuteContainOverride,
-        ] {
-            let mut input = facts();
-            input.interface = interface;
-            input.gate.death_types = crate::damage::DEATH_TYPE_FLAGS_NONE;
-            assert_eq!(
-                admit_object_death_die_module(input, 2),
-                ObjectDeathDieModuleAdmission::Execute
-            );
-        }
-
-        let mut input = facts();
-        input.interface = ObjectDeathDieModuleInterface::JetSlowDeath;
-        input.jet_grounded = true;
-        input.gate.death_types = crate::damage::DEATH_TYPE_FLAGS_NONE;
-        assert_eq!(
-            admit_object_death_die_module(input, 2),
-            ObjectDeathDieModuleAdmission::Execute
-        );
-        input.jet_grounded = false;
-        assert_eq!(
-            admit_object_death_die_module(input, 2),
-            ObjectDeathDieModuleAdmission::SkipDieMux
-        );
-    }
-
-    #[test]
-    fn completion_is_checked_after_die_mux_admission() {
-        let mut input = facts();
-        input.completed = true;
-        input.gate.death_types = crate::damage::DEATH_TYPE_FLAGS_NONE;
-        assert_eq!(
-            admit_object_death_die_module(input, 2),
-            ObjectDeathDieModuleAdmission::SkipDieMux
-        );
-        input.gate = mux();
-        assert_eq!(
-            admit_object_death_die_module(input, 2),
-            ObjectDeathDieModuleAdmission::SkipCompleted
-        );
-    }
-
     #[derive(Debug, Clone, PartialEq, Eq)]
     enum Event {
         Count,
@@ -429,51 +371,6 @@ mod die_module_tests {
             self.events.push(Event::Effect(ordinal));
             Ok(())
         }
-    }
-
-    #[test]
-    fn executor_walks_template_order_marks_before_effect_and_skips_ineligible_slots() {
-        let mut filtered = facts();
-        filtered.source_index = 10;
-        filtered.gate.death_types = crate::damage::DEATH_TYPE_FLAGS_NONE;
-        let mut first = facts();
-        first.source_index = 11;
-        let mut completed = facts();
-        completed.source_index = 12;
-        completed.completed = true;
-        let mut pending = facts();
-        pending.source_index = 13;
-        pending.pending_create = true;
-        let mut last = facts();
-        last.source_index = 14;
-        let mut host = Host::new(vec![
-            Some(filtered),
-            Some(first),
-            Some(completed),
-            Some(pending),
-            Some(last),
-        ]);
-
-        assert_eq!(
-            execute_object_death_die_modules(&mut host, 99, 0).unwrap(),
-            2
-        );
-        assert_eq!(
-            host.events,
-            [
-                Event::Count,
-                Event::Facts(0),
-                Event::Facts(1),
-                Event::Mark(11),
-                Event::Effect(1),
-                Event::Facts(2),
-                Event::Facts(3),
-                Event::Pending(3),
-                Event::Facts(4),
-                Event::Mark(14),
-                Event::Effect(4),
-            ]
-        );
     }
 
     #[test]

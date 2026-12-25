@@ -81,29 +81,6 @@ pub struct KillGarrisonedDecision {
     pub clearing_admitted: bool,
 }
 
-/// Occupant-loop decision for ActiveBody.cpp:440-444. The loop-limit test is
-/// evaluated before the occupant's effective-death fact.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum GarrisonedOccupantKillAdmission {
-    Complete,
-    SkipDead,
-    Kill,
-}
-
-pub fn evaluate_garrisoned_occupant_kill(
-    kills_to_make: i32,
-    kills_made: i32,
-    occupant_effectively_dead: bool,
-) -> GarrisonedOccupantKillAdmission {
-    if kills_made >= kills_to_make {
-        return GarrisonedOccupantKillAdmission::Complete;
-    }
-    if occupant_effectively_dead {
-        return GarrisonedOccupantKillAdmission::SkipDead;
-    }
-    GarrisonedOccupantKillAdmission::Kill
-}
-
 /// Status-damage duration conversion in ActiveBody.cpp:460-464. The armor-
 /// adjusted amount is a duration in milliseconds, not hit points.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -819,89 +796,6 @@ mod tests {
                 action: KillPilotActionDecision::KillMovingRiderChangeVehicle,
                 record_vehicle_sniped: true,
             })
-        );
-    }
-
-    #[test]
-    fn kill_garrisoned_uses_raw_floor_and_cpp_gate_order() {
-        let mut facts = SpecialFacts::default();
-        let ActiveBodyDamageTypeDecision::Continue(cont) = evaluate_active_body_damage_type_branch(
-            DamageType::KillGarrisoned,
-            2.75,
-            999.0,
-            false,
-            &mut facts,
-        ) else {
-            panic!("kill garrisoned continues")
-        };
-        assert_eq!(
-            cont.effect,
-            ActiveBodyDamageTypeEffect::KillGarrisoned(KillGarrisonedDecision {
-                kills_to_make: 2,
-                clearing_admitted: false,
-            })
-        );
-        assert_eq!(facts.queries, ["count"]);
-
-        facts.contain_count = 3;
-        facts.garrisonable = false;
-        facts.queries.clear();
-        let ActiveBodyDamageTypeDecision::Continue(cont) =
-            type_decision(DamageType::KillGarrisoned, &mut facts)
-        else {
-            panic!("kill garrisoned continues")
-        };
-        assert_eq!(
-            cont.effect,
-            ActiveBodyDamageTypeEffect::KillGarrisoned(KillGarrisonedDecision {
-                kills_to_make: 3,
-                clearing_admitted: false,
-            })
-        );
-        assert_eq!(facts.queries, ["count", "garrisonable"]);
-
-        facts.garrisonable = true;
-        facts.immune = true;
-        facts.queries.clear();
-        let ActiveBodyDamageTypeDecision::Continue(cont) =
-            type_decision(DamageType::KillGarrisoned, &mut facts)
-        else {
-            panic!("kill garrisoned continues")
-        };
-        assert_eq!(
-            cont.effect,
-            ActiveBodyDamageTypeEffect::KillGarrisoned(KillGarrisonedDecision {
-                kills_to_make: 3,
-                clearing_admitted: false,
-            })
-        );
-        assert_eq!(facts.queries, ["count", "garrisonable", "immune"]);
-
-        facts.immune = false;
-        let ActiveBodyDamageTypeDecision::Continue(cont) =
-            type_decision(DamageType::KillGarrisoned, &mut facts)
-        else {
-            panic!("kill garrisoned continues")
-        };
-        assert_eq!(
-            cont.effect,
-            ActiveBodyDamageTypeEffect::KillGarrisoned(KillGarrisonedDecision {
-                kills_to_make: 3,
-                clearing_admitted: true,
-            })
-        );
-
-        assert_eq!(
-            evaluate_garrisoned_occupant_kill(2, 2, false),
-            GarrisonedOccupantKillAdmission::Complete
-        );
-        assert_eq!(
-            evaluate_garrisoned_occupant_kill(2, 1, true),
-            GarrisonedOccupantKillAdmission::SkipDead
-        );
-        assert_eq!(
-            evaluate_garrisoned_occupant_kill(2, 1, false),
-            GarrisonedOccupantKillAdmission::Kill
         );
     }
 

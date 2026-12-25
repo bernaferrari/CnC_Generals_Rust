@@ -373,7 +373,7 @@ pub(crate) use body::install_body_for_module_with_definitions;
 pub(crate) use contain::contain_handle_for_module;
 pub use contain::{ContainModuleDataAdapter, ContainModuleDataKind};
 pub(crate) use helpers::ActiveBehaviorModule;
-pub use install::{ensure_module_overrides_installed, register_module_overrides, register_native_module_data_catalog};
+pub use install::{register_module_overrides, register_native_module_data_catalog};
 
 pub(crate) use update_modules::register_inert_auto_heal;
 

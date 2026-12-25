@@ -411,30 +411,6 @@ impl RenderBridge {
         self.drawable_pipeline = Some(Arc::downgrade(&pipeline));
     }
 
-    fn resolve_model_for_owner(
-        &mut self,
-        name: &str,
-    ) -> Option<(Arc<dyn RenderObject>, ModelResolution)> {
-        let pipeline = self.drawable_pipeline.as_ref().and_then(Weak::upgrade);
-        if let Some(pipeline) = pipeline {
-            let mut pipeline = pipeline.lock().unwrap_or_else(|error| error.into_inner());
-            self.resolve_model(name, Some(&mut pipeline))
-        } else {
-            self.resolve_model(name, None)
-        }
-    }
-
-    pub fn mark_model_loaded(&mut self, model_name: &str) {
-        let key = model_name.to_lowercase();
-        if self.model_cache.contains_key(&key) {
-            return;
-        }
-        if let Some((render_obj, resolution)) = self.resolve_model_for_owner(&key) {
-            self.model_cache.insert(key.clone(), render_obj);
-            self.model_resolution.insert(key, resolution);
-        }
-    }
-
 }
 
 fn cached_prototype_mesh_registrations(

@@ -69,23 +69,6 @@ impl LinearOffsetMapper {
         }
     }
 
-    /// Create a scrolling water mapper (common preset)
-    pub fn water_scroll() -> Self {
-        Self {
-            u_offset_per_sec: 0.1,
-            v_offset_per_sec: 0.05,
-            coordinate_system: CoordinateSystem::Local,
-        }
-    }
-
-    /// Create a fast scroll mapper (conveyor belt effect)
-    pub fn fast_scroll() -> Self {
-        Self {
-            u_offset_per_sec: 1.0,
-            v_offset_per_sec: 0.0,
-            coordinate_system: CoordinateSystem::Local,
-        }
-    }
 }
 
 impl TextureMapper for LinearOffsetMapper {
@@ -149,22 +132,6 @@ impl GridMapper {
         }
     }
 
-    /// Set custom frame count (for cases where not all grid cells are used)
-    pub fn with_frame_count(mut self, count: u32) -> Self {
-        self.frame_count = count;
-        self
-    }
-
-    /// Set looping behavior
-    pub fn with_looping(mut self, looping: bool) -> Self {
-        self.looping = looping;
-        self
-    }
-
-    /// Create animation mapper for a typical sprite sheet
-    pub fn sprite_animation(columns: u32, rows: u32) -> Self {
-        Self::new(columns, rows, 10.0) // 10 FPS default
-    }
 }
 
 impl TextureMapper for GridMapper {
@@ -234,18 +201,6 @@ impl RotateMapper {
             center_v: 0.5,
             coordinate_system: CoordinateSystem::Local,
         }
-    }
-
-    /// Set rotation center
-    pub fn with_center(mut self, u: f32, v: f32) -> Self {
-        self.center_u = u.clamp(0.0, 1.0);
-        self.center_v = v.clamp(0.0, 1.0);
-        self
-    }
-
-    /// Create a slow rotation mapper (decorative effect)
-    pub fn slow_rotate() -> Self {
-        Self::new(45.0) // 45 degrees per second
     }
 
 }
@@ -328,18 +283,6 @@ impl SineLinearOffsetMapper {
         }
     }
 
-    /// Create a water wave mapper
-    pub fn water_wave() -> Self {
-        Self {
-            u_base_offset: 0.05,
-            v_base_offset: 0.05,
-            u_amplitude: 0.02,
-            v_amplitude: 0.02,
-            frequency: 2.0,
-            coordinate_system: CoordinateSystem::Local,
-        }
-    }
-
     /// Create a ripple mapper
     pub fn ripple() -> Self {
         Self {
@@ -386,65 +329,6 @@ impl TextureMapper for SineLinearOffsetMapper {
 
     fn coordinate_system(&self) -> CoordinateSystem {
         self.coordinate_system
-    }
-}
-
-/// No-op mapper for testing and default cases
-#[derive(Debug, Clone)]
-pub struct NoOpMapper;
-
-impl TextureMapper for NoOpMapper {
-    fn compute_transform(&self, _time_seconds: f32) -> Mat3 {
-        Mat3::IDENTITY
-    }
-
-    fn mapper_type(&self) -> TextureMapperType {
-        TextureMapperType::None
-    }
-
-    fn clone_box(&self) -> Box<dyn TextureMapper> {
-        Box::new(self.clone())
-    }
-}
-
-/// Container for texture mapper state
-pub struct TextureMapperState {
-    /// The mapper implementation
-    pub mapper: Box<dyn TextureMapper>,
-    /// Whether this mapper is currently active
-    pub enabled: bool,
-}
-
-impl TextureMapperState {
-    /// Create a new mapper state
-    pub fn new(mapper: Box<dyn TextureMapper>) -> Self {
-        Self {
-            mapper,
-            enabled: true,
-        }
-    }
-
-    /// Enable or disable the mapper
-    pub fn set_enabled(&mut self, enabled: bool) {
-        self.enabled = enabled;
-    }
-
-    /// Compute the transformation matrix for given time
-    pub fn compute_transform(&self, time_seconds: f32) -> Mat3 {
-        if self.enabled {
-            self.mapper.compute_transform(time_seconds)
-        } else {
-            Mat3::IDENTITY
-        }
-    }
-}
-
-impl Clone for TextureMapperState {
-    fn clone(&self) -> Self {
-        Self {
-            mapper: self.mapper.clone_box(),
-            enabled: self.enabled,
-        }
     }
 }
 
@@ -531,11 +415,4 @@ mod tests {
         assert!((t2.z_axis.x - 0.2).abs() < 0.0001);
     }
 
-    #[test]
-    fn test_noop_mapper() {
-        let mapper = NoOpMapper;
-        let transform = mapper.compute_transform(100.0);
-
-        assert_eq!(transform, Mat3::IDENTITY);
-    }
 }

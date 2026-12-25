@@ -15,18 +15,6 @@ pub(super) fn is_alternate_mouse_enabled() -> bool {
         .unwrap_or(false)
 }
 
-pub(super) fn selection_window_chain_blocks_world_input(mut window: Option<Rc<RefCell<GameWindow>>>) -> bool {
-    while let Some(current) = window {
-        let guard = current.borrow();
-        if !guard.get_status().contains(WindowStatus::SEE_THRU) {
-            return true;
-        }
-        window = guard.get_parent();
-    }
-
-    false
-}
-
 fn world_position_is_under_opaque_window(
     position: &Coord3D,
     window_query: &mut dyn FnMut(i32, i32, &mut crate::message_stream::ReceivingUi<'_>) -> bool,

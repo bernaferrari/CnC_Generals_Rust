@@ -39,12 +39,6 @@ pub fn register_w3d_ghost_snapshot_capture_hook(hook: Option<W3DGhostSnapshotCap
     services.set_w3d_ghost_snapshot_capture_hook(hook);
 }
 
-pub fn capture_w3d_ghost_snapshot(object_id: u32) -> Option<W3DGhostSnapshotCapture> {
-    let services = crate::system::engine_stores::active_services();
-    let hook = services.w3d_ghost_snapshot_capture_hook()?;
-    hook(object_id)
-}
-
 /// Register the device-facing source hook.  Unlike the final capture hook,
 /// this cannot be consumed by PartitionData until a renderer has materialized
 /// exact `RenderObjectState` values from the live W3D object.

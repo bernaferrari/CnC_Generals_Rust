@@ -219,20 +219,6 @@ impl AudioFileCache {
             .push(path.as_ref().to_path_buf());
     }
 
-    /// Clear all search paths
-    pub fn clear_search_paths(&self) {
-        self.state.write().search_paths.clear();
-    }
-
-    /// Set maximum cache size
-    pub fn set_max_size(&self, max_size: usize) {
-        let _lock = self.operation_lock.lock().expect("audio cache operation_lock poisoned");
-        let mut state = self.state.write();
-        // C++ setMaxSize only updates the limit; later misses handle pressure.
-        state.max_size = max_size;
-        state.stats.max_size = max_size;
-    }
-
     /// Open/load an audio file - main entry point
     pub fn open_file(&self, event: &AudioEventRts) -> Option<Arc<Vec<u8>>> {
         let _lock = self.operation_lock.lock().expect("audio cache operation_lock poisoned");
@@ -334,12 +320,6 @@ impl AudioFileCache {
         self.state.read().stats.clone()
     }
 
-    /// Get current cache size and entry count
-    pub fn cache_info(&self) -> (usize, usize, usize) {
-        let state = self.state.read();
-        (state.current_size, state.max_size, state.cache.len())
-    }
-
     /// Clear all cached files
     pub fn clear_cache(&self) {
         let _lock = self.operation_lock.lock().expect("audio cache operation_lock poisoned");
@@ -385,62 +365,6 @@ impl AudioFileCache {
         }
         state.stats.entry_count = state.cache.len();
         state.stats.current_size = state.current_size;
-    }
-
-    /// Get memory usage information
-    pub fn memory_info(&self) -> (usize, usize, f64) {
-        let state = self.state.read();
-        let usage_percent = (state.current_size as f64 / state.max_size as f64) * 100.0;
-        (state.current_size, state.max_size, usage_percent)
-    }
-
-    /// Get list of currently cached files
-    pub fn get_cached_files(&self) -> Vec<(PathBuf, usize, u32)> {
-        self.state
-            .read()
-            .cache
-            .iter()
-            .map(|(path, open_file)| {
-                (
-                    path.clone(),
-                    open_file.file_size as usize,
-                    open_file.open_count,
-                )
-            })
-            .collect()
-    }
-
-    /// Check if a specific file is cached
-    pub fn is_cached(&self, file_path: &Path) -> bool {
-        self.state.read().cache.contains_key(file_path)
-    }
-
-    /// Preload a file into cache (if space available)
-    pub fn preload_file(&self, file_path: &Path) -> bool {
-        let _lock = self.operation_lock.lock().expect("audio cache operation_lock poisoned");
-        if self.state.read().cache.contains_key(file_path) {
-            return true;
-        }
-
-        // File I/O happens without a state guard, but inside the transaction.
-        match self.load_audio_file(file_path) {
-            Ok(data) => {
-                let file_size = data.len();
-                let mut state = self.state.write();
-                if !Self::ensure_space_available(&mut state, file_size) {
-                    return false;
-                }
-                let sound_info = self.analyze_audio_file(&data);
-                let open_file = OpenAudioFile::new(file_path.to_path_buf(), data, sound_info);
-                state.cache.insert(file_path.to_path_buf(), open_file);
-                state.current_size += file_size;
-                Self::update_access_order(&mut state, file_path);
-                state.stats.entry_count = state.cache.len();
-                state.stats.current_size = state.current_size;
-                true
-            }
-            Err(_) => false,
-        }
     }
 
     /// Remove a specific file from cache
@@ -601,47 +525,6 @@ impl AudioFileCache {
     }
 }
 
-/// Builder for configuring AudioFileCache
-pub struct AudioFileCacheBuilder {
-    max_size: usize,
-    search_paths: Vec<PathBuf>,
-}
-
-impl AudioFileCacheBuilder {
-    pub fn new() -> Self {
-        Self {
-            max_size: 16 * 1024 * 1024, // 16 MB default
-            search_paths: Vec::new(),
-        }
-    }
-
-    pub fn max_size(mut self, size: usize) -> Self {
-        self.max_size = size;
-        self
-    }
-
-    pub fn add_search_path<P: AsRef<Path>>(mut self, path: P) -> Self {
-        self.search_paths.push(path.as_ref().to_path_buf());
-        self
-    }
-
-    pub fn build(self) -> AudioFileCache {
-        let cache = AudioFileCache::new(self.max_size);
-
-        for path in self.search_paths {
-            cache.add_search_path(path);
-        }
-
-        cache
-    }
-}
-
-impl Default for AudioFileCacheBuilder {
-    fn default() -> Self {
-        Self::new()
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -662,17 +545,6 @@ mod tests {
         assert_eq!(current, 0);
         assert_eq!(max, 1024 * 1024);
         assert_eq!(count, 0);
-    }
-
-    #[test]
-    fn test_cache_builder() {
-        let cache = AudioFileCacheBuilder::new()
-            .max_size(2048)
-            .add_search_path("/test/path")
-            .build();
-
-        let (_, max, _) = cache.cache_info();
-        assert_eq!(max, 2048);
     }
 
     #[test]

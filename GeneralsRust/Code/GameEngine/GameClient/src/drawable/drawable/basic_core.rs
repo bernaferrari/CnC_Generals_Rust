@@ -52,16 +52,6 @@ impl BasicDrawable {
         self.icon_info.get_or_insert_with(IconInfo::new)
     }
 
-    /// Get reference to icon info if it exists
-    pub fn get_icon_info(&self) -> Option<&IconInfo> {
-        self.icon_info.as_ref()
-    }
-
-    /// Get reference to locomotor info if it exists
-    pub fn get_loco_info(&self) -> Option<&LocoInfo> {
-        self.loco_info.as_ref()
-    }
-
     /// C++ `Drawable::getWheelInfo` — `TWheelInfo` when loco info exists.
     pub fn get_wheel_info(&self) -> Option<&WheelInfo> {
         self.loco_info.as_ref().map(|loco| &loco.wheel_info)
@@ -476,12 +466,6 @@ impl BasicDrawable {
         }
     }
 
-    /// Whether an ambient event is currently attached (started).
-    #[must_use]
-    pub fn ambient_sound_is_active(&self) -> bool {
-        self.ambient_sound_event.is_some()
-    }
-
     /// Get the current model-condition flags.
     pub fn get_model_condition_flags(&self) -> &ModelConditionBitFlags {
         &self.model_condition_flags
@@ -601,11 +585,6 @@ impl BasicDrawable {
         self.assign_model_condition_bits(clear, set);
     }
 
-    /// C++ parity: `Drawable::getShadowsEnabled()`.
-    pub fn get_shadows_enabled(&self) -> bool {
-        self.status.has(DrawableStatus::SHADOWS)
-    }
-
     /// C++ parity: `Drawable::setShadowsEnabled(Bool)` (Drawable.cpp:857-869).
     ///
     /// Sets DRAWABLE_STATUS_SHADOWS and dispatches to draw modules. Fail-closed:
@@ -672,15 +651,6 @@ impl BasicDrawable {
     ) {
         self.presentation_health_box_position = Some(health_box_position);
         self.presentation_construction_center_height = center_height;
-    }
-
-    /// Current volatile C++ `Drawable::m_shroudClearFrame` value.
-    ///
-    /// This is read-only here: the W3D direct-scene path will become the sole
-    /// writer when its candidate-dispatch parity is wired.
-    #[must_use]
-    pub fn shroud_clear_frame(&self) -> u32 {
-        self.shroud_clear_state.clear_frame()
     }
 
     /// Apply the GameClient half of C++ direct-object shroud handling.
@@ -1009,11 +979,6 @@ impl BasicDrawable {
         self.time_to_fade = frames.max(1);
     }
 
-    /// C++ `Drawable::friend_getExplicitOpacity`.
-    pub fn get_explicit_opacity(&self) -> f32 {
-        self.explicit_opacity
-    }
-
     /// C++ `Drawable::getEffectiveOpacity` = explicit * stealth.
     pub fn get_effective_opacity(&self) -> f32 {
         (self.explicit_opacity * self.effective_stealth_opacity).clamp(0.0, 1.0)
@@ -1100,20 +1065,12 @@ impl BasicDrawable {
         }
     }
 
-    pub fn fading_mode(&self) -> FadingMode {
-        self.fade_mode
-    }
-
     pub fn time_to_fade(&self) -> u32 {
         self.time_to_fade
     }
 
     pub fn time_elapsed_fade(&self) -> u32 {
         self.time_elapsed_fade
-    }
-
-    pub fn is_fading(&self) -> bool {
-        self.fade_mode != FadingMode::None
     }
 
     /// One C++ `Drawable::updateDrawable` fade tick. Public so tests and
@@ -1189,14 +1146,6 @@ impl BasicDrawable {
             }
             self.status.clear(DrawableStatus::TINT_COLOR_LOCKED);
         }
-    }
-
-    pub fn set_hidden_by_stealth(&mut self, hidden: bool) {
-        if self.hidden_by_stealth == hidden {
-            return;
-        }
-        self.hidden_by_stealth = hidden;
-        self.update_hidden_status();
     }
 
     /// Wave 1055: stamp host control-group residual for dual group numerals.

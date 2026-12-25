@@ -47,55 +47,9 @@ impl Version {
         }
     }
 
-    /// Set version information
-    pub fn set_version(
-        &mut self,
-        major: i32,
-        minor: i32,
-        build_num: i32,
-        local_build_num: i32,
-        user: String,
-        location: String,
-        build_time: String,
-        build_date: String,
-    ) {
-        self.major = major;
-        self.minor = minor;
-        self.build_num = build_num;
-        self.local_build_num = local_build_num;
-        self.build_user = user;
-        self.build_location = location;
-        self.build_time = build_time;
-        self.build_date = build_date;
-    }
-
     /// Return a 4-byte integer suitable for network protocols
     pub fn get_version_number(&self) -> u32 {
         ((self.major as u32) << 16) | (self.minor as u32)
-    }
-
-    /// Return a human-readable version number as ASCII string
-    pub fn get_ascii_version(&self) -> String {
-        #[cfg(any(feature = "debug", feature = "internal"))]
-        {
-            if self.local_build_num != 0 {
-                format!(
-                    "{}.{}.{}.{}{}{}",
-                    self.major,
-                    self.minor,
-                    self.build_num,
-                    self.local_build_num,
-                    self.build_user.chars().nth(0).unwrap_or(' '),
-                    self.build_user.chars().nth(1).unwrap_or(' ')
-                )
-            } else {
-                format!("{}.{}.{}", self.major, self.minor, self.build_num)
-            }
-        }
-        #[cfg(not(any(feature = "debug", feature = "internal")))]
-        {
-            format!("{}.{}", self.major, self.minor)
-        }
     }
 
     /// Return a human-readable version number as Unicode string
@@ -143,11 +97,6 @@ impl Version {
         }
     }
 
-    /// Return a formatted date/time string for build time
-    pub fn get_ascii_build_time(&self) -> String {
-        format!("{} {}", self.build_date, self.build_time)
-    }
-
     /// Return a formatted date/time string for build time (Unicode)
     pub fn get_unicode_build_time(&self) -> String {
         // Would use TheGameText->fetch("Version:BuildTime") in real implementation
@@ -162,31 +111,6 @@ impl Version {
     /// Set whether full version should be shown
     pub fn set_show_full_version(&mut self, val: bool) {
         self.show_full_version = val;
-    }
-
-    /// Get major version
-    pub fn get_major(&self) -> i32 {
-        self.major
-    }
-
-    /// Get minor version
-    pub fn get_minor(&self) -> i32 {
-        self.minor
-    }
-
-    /// Get build number
-    pub fn get_build_num(&self) -> i32 {
-        self.build_num
-    }
-
-    /// Get build user
-    pub fn get_build_user(&self) -> &str {
-        &self.build_user
-    }
-
-    /// Get build location
-    pub fn get_build_location(&self) -> &str {
-        &self.build_location
     }
 
     /// Get build time

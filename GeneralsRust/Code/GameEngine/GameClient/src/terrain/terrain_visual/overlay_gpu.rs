@@ -174,37 +174,6 @@ impl TerrainVisualImpl {
         self.overlay.shroud_tint = None;
     }
 
-    /// Bulk-replace the shroud overlay from a presentation R8 payload.
-    ///
-    /// An identical payload leaves the destination texture unchanged. A
-    /// changed mask uploads on the next terrain update, preserving static
-    /// chunk meshes as C++ `W3DShroud` replays the terrain geometry.
-    /// Oversized payloads are truncated; undersized payloads are
-    /// rejected (fail-open: previous overlay state retained).
-    pub fn set_shroud_overlay_r8(
-        &mut self,
-        width: i32,
-        height: i32,
-        cell_size: f32,
-        origin: [f32; 2],
-        data: &[u8],
-    ) {
-        self.set_projected_shroud_overlay_r8(width, height, cell_size, origin, [255; 3], data);
-    }
-
-    /// Receive W3D's frozen R8 levels and the map's authored shroud color.
-    pub fn set_projected_shroud_overlay_r8(
-        &mut self,
-        width: i32,
-        height: i32,
-        cell_size: f32,
-        origin: [f32; 2],
-        tint: [u8; 3],
-        data: &[u8],
-    ) {
-        self.set_projected_shroud_cells([width, height], cell_size, origin, tint, data, None);
-    }
-
     /// Retain the frozen mask shared by terrain and Draw during presentation.
     pub fn set_shared_projected_shroud_overlay_r8(
         &mut self,
@@ -1776,54 +1745,6 @@ mod overlay_gpu_tests {
         );
     }
 
-    /// The presentation R8 feed must land the payload in the shroud cells
-    /// (replacing the empty/1x1-fallback state), honour the projected origin
-    /// in world sampling, and treat an identical re-feed as a no-op state.
-    #[test]
-    fn shroud_overlay_r8_feed_replaces_fallback_state() {
-        crate::test_support::ensure_ambient_host();
-        let mut visual = TerrainVisualImpl::new();
-        assert!(
-            visual.shroud_alpha_at_world(0.0, 0.0) == 1.0,
-            "uninitialized overlay must fail open (fully visible)"
-        );
-
-        let (w, h) = (4i32, 3i32);
-        let mut payload = vec![255u8; (w * h) as usize];
-        payload[0] = 0; // shrouded
-        payload[1] = 128; // fogged
-        visual.set_shroud_overlay_r8(w, h, 40.0, [80.0, 40.0], &payload);
-
-        assert_eq!(visual.shroud_alpha_at_world(80.0, 40.0), 0.0);
-        assert_eq!(visual.shroud_alpha_at_world(120.0, 40.0), 128.0 / 255.0);
-        assert_eq!(visual.shroud_alpha_at_world(160.0, 80.0), 1.0);
-        // OOB clamps to the nearest cell instead of panicking.
-        assert_eq!(visual.shroud_alpha_at_world(-1000.0, -1000.0), 0.0);
-
-        // Identical re-feed: allowed and state-preserving (no panic, same
-        // sampling), which keeps the per-frame presentation feed cheap.
-        visual.set_shroud_overlay_r8(w, h, 40.0, [80.0, 40.0], &payload);
-        assert_eq!(visual.shroud_alpha_at_world(80.0, 40.0), 0.0);
-
-        // A real change flows through, including a resize.
-        let small = vec![64u8; 4];
-        visual.set_shroud_overlay_r8(2, 2, 40.0, [0.0, 0.0], &small);
-        assert_eq!(visual.shroud_alpha_at_world(0.0, 0.0), 64.0 / 255.0);
-        assert_eq!(visual.shroud_alpha_at_world(80.0, 40.0), 64.0 / 255.0);
-
-        // Undersized payload is rejected: previous overlay state retained.
-        visual.set_shroud_overlay_r8(4, 4, 40.0, [0.0, 0.0], &[0u8; 3]);
-        assert_eq!(visual.shroud_alpha_at_world(0.0, 0.0), 64.0 / 255.0);
-
-        // Identical pixels can represent a different world projection.
-        visual.set_shroud_overlay_r8(2, 2, 20.0, [100.0, 0.0], &[0, 255, 0, 255]);
-        visual.set_shroud_overlay_r8(2, 2, 20.0, [80.0, 0.0], &[0, 255, 0, 255]);
-        assert_eq!(visual.shroud_alpha_at_world(100.0, 0.0), 1.0);
-        visual.clear_shroud_overlay();
-        assert_eq!(visual.shroud_alpha_at_world(80.0, 0.0), 1.0);
-        visual.set_shroud_overlay_r8(2, 2, 20.0, [80.0, 0.0], &[0, 255, 0, 255]);
-        assert_eq!(visual.shroud_alpha_at_world(80.0, 0.0), 0.0);
-    }
 }
 
 /// Each drawable shoreline cell needs four positive water samples. Bound the

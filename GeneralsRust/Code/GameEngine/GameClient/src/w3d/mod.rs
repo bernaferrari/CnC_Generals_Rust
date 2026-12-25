@@ -69,17 +69,14 @@ pub mod format;
 pub mod lighting;
 pub mod material;
 pub mod math;
-pub mod memory;
 pub mod mesh;
 pub mod particles;
-pub mod performance;
-pub mod shader;
 pub mod texture;
 
 // Re-export core types for convenience
 pub use format::{W3DChunk, W3DLoader};
 pub use material::{W3DMaterial, W3DMaterialType};
-pub use mesh::{W3DMesh, W3DMeshBuilder, W3DMeshError};
+pub use mesh::{W3DMesh, W3DMeshError};
 pub use particles::W3DParticleSystemBridge;
 pub use texture::W3DTexture;
 
@@ -105,16 +102,6 @@ pub enum W3DError {
 /// W3D System result type
 pub type W3DResult<T> = Result<T, W3DError>;
 
-/// W3D Quality settings
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum W3DQuality {
-    Low,
-    Medium,
-    High,
-    Ultra,
-    Extreme,
-}
-
 /// Shadow quality settings
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ShadowQuality {
@@ -137,185 +124,3 @@ pub enum AntiAliasing {
     MSAA8x,
 }
 
-/// W3D System configuration
-#[derive(Debug, Clone)]
-pub struct W3DConfig {
-    /// Enable physically-based rendering
-    pub enable_pbr: bool,
-    /// Enable deferred rendering pipeline
-    pub enable_deferred_rendering: bool,
-    /// Enable GPU-based culling
-    pub enable_gpu_culling: bool,
-    /// Enable compute shaders
-    pub enable_compute_shaders: bool,
-    /// Enable tessellation
-    pub enable_tessellation: bool,
-    /// Enable geometry shaders
-    pub enable_geometry_shaders: bool,
-    /// Enable temporal effects (TAA, motion blur)
-    pub enable_temporal_effects: bool,
-    /// Shadow quality level
-    pub shadow_quality: ShadowQuality,
-    /// Anti-aliasing method
-    pub anti_aliasing: AntiAliasing,
-    /// Overall quality preset
-    pub quality_preset: W3DQuality,
-    /// Maximum number of lights
-    pub max_lights: u32,
-    /// Maximum number of shadow casters
-    pub max_shadow_casters: u32,
-    /// Memory budget for textures (MB)
-    pub texture_memory_budget: u32,
-    /// Memory budget for meshes (MB)
-    pub mesh_memory_budget: u32,
-    /// Enable multi-threading
-    pub enable_multithreading: bool,
-    /// Number of worker threads
-    pub worker_threads: usize,
-    /// Enable SIMD optimizations
-    pub enable_simd: bool,
-    /// Enable mesh optimization
-    pub enable_mesh_optimization: bool,
-    /// Enable texture compression
-    pub enable_texture_compression: bool,
-    /// Enable debug overlays
-    pub enable_debug_overlays: bool,
-}
-
-impl Default for W3DConfig {
-    fn default() -> Self {
-        Self {
-            enable_pbr: true,
-            enable_deferred_rendering: true,
-            enable_gpu_culling: true,
-            enable_compute_shaders: true,
-            enable_tessellation: false,     // Requires modern GPU
-            enable_geometry_shaders: false, // Requires modern GPU
-            enable_temporal_effects: true,
-            shadow_quality: ShadowQuality::High,
-            anti_aliasing: AntiAliasing::TAA,
-            quality_preset: W3DQuality::High,
-            max_lights: 1024,
-            max_shadow_casters: 16,
-            texture_memory_budget: 2048, // 2GB
-            mesh_memory_budget: 1024,    // 1GB
-            enable_multithreading: true,
-            worker_threads: std::thread::available_parallelism()
-                .map(|n| n.get())
-                .unwrap_or(4)
-                .max(2)
-                .min(16),
-            enable_simd: cfg!(feature = "simd_optimizations"),
-            enable_mesh_optimization: true,
-            enable_texture_compression: true,
-            enable_debug_overlays: cfg!(debug_assertions),
-        }
-    }
-}
-
-/// W3D System statistics
-#[derive(Debug, Default, Clone)]
-pub struct W3DStats {
-    /// Current frame rate
-    pub fps: f32,
-    /// Frame time in milliseconds
-    pub frame_time_ms: f32,
-    /// Number of draw calls in last frame
-    pub draw_calls: u32,
-    /// Number of triangles rendered in last frame
-    pub triangles: u32,
-    /// Number of vertices processed in last frame
-    pub vertices: u32,
-    /// Number of meshes submitted in last frame
-    pub meshes: u32,
-    /// Number of material passes executed in last frame
-    pub material_passes: u32,
-    /// Number of texture bindings performed in last frame
-    pub texture_switches: u32,
-    /// Number of shader program switches in last frame
-    pub shader_switches: u32,
-    /// Number of passes that consumed vertex colour buffers
-    pub vertex_color_passes: u32,
-    /// GPU memory usage in bytes
-    pub gpu_memory_used: u64,
-    /// CPU memory usage in bytes
-    pub cpu_memory_used: u64,
-    /// Number of active lights
-    pub active_lights: u32,
-    /// Number of shadow maps updated
-    pub shadow_maps_updated: u32,
-    /// Time spent in different passes (ms)
-    pub depth_prepass_time: f32,
-    pub gbuffer_pass_time: f32,
-    pub lighting_pass_time: f32,
-    pub forward_pass_time: f32,
-    pub post_processing_time: f32,
-    pub present_time: f32,
-}
-
-/// W3D System performance profiler
-#[derive(Debug, Default)]
-pub struct W3DProfiler {
-    stats: W3DStats,
-    frame_times: Vec<f32>,
-    max_samples: usize,
-}
-
-impl W3DProfiler {
-    /// Create new profiler
-    pub fn new(max_samples: usize) -> Self {
-        Self {
-            stats: W3DStats::default(),
-            frame_times: Vec::with_capacity(max_samples),
-            max_samples,
-        }
-    }
-
-    /// Update profiler with frame statistics
-    pub fn update(&mut self, delta_time: f32) {
-        self.stats.frame_time_ms = delta_time * 1000.0;
-        self.stats.fps = if delta_time > 0.0 {
-            1.0 / delta_time
-        } else {
-            0.0
-        };
-
-        // Track frame times for smoothed FPS
-        self.frame_times.push(delta_time);
-        if self.frame_times.len() > self.max_samples {
-            self.frame_times.remove(0);
-        }
-    }
-
-    /// Get current statistics
-    pub fn stats(&self) -> &W3DStats {
-        &self.stats
-    }
-
-    /// Reset statistics
-    pub fn reset(&mut self) {
-        self.stats = W3DStats::default();
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn test_config_defaults() {
-        crate::test_support::ensure_ambient_host();
-        let config = W3DConfig::default();
-        assert!(config.enable_pbr);
-        assert!(config.enable_deferred_rendering);
-        assert!(config.enable_gpu_culling);
-    }
-
-    #[test]
-    fn test_profiler() {
-        crate::test_support::ensure_ambient_host();
-        let mut profiler = W3DProfiler::new(60);
-        profiler.update(0.016); // 60 FPS
-        assert!((profiler.stats().fps - 62.5).abs() < 0.1);
-    }
-}

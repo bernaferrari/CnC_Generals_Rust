@@ -244,12 +244,6 @@ impl UnitAiState {
         self.machine.hunt_scan = None;
     }
 
-    pub fn clear_saved_deadlines(&mut self) {
-        self.machine.guard.scan = None;
-        self.machine.hunt_scan = None;
-        self.machine.quick_exit = None;
-    }
-
     pub fn guard_scan_due(
         &mut self,
         now: u32,
@@ -372,21 +366,6 @@ mod tests {
         assert_eq!(state.hunt_scan_deadline(), Some(27));
     }
 
-    #[test]
-    fn guard_anchor_changes_only_beyond_cpp_axis_threshold() {
-        let mut state = UnitAiState::default();
-        let cell = PATHFIND_CELL_SIZE_F;
-        assert!(!state.observe_guard_anchor(Vec3::ZERO));
-        assert!(!state.observe_guard_anchor(Vec3::new(2.0 * cell, 500.0, 2.0 * cell)));
-        assert_eq!(state.guard_anchor(), Some(Vec3::ZERO));
-        let moved = Vec3::new(2.0 * cell + 0.01, 0.0, 0.0);
-        assert!(state.observe_guard_anchor(moved));
-        assert_eq!(state.guard_anchor(), Some(moved));
-        state.set_quick_exit_deadline(Some(300));
-        state.clear_saved_deadlines();
-        assert_eq!(state.quick_exit_deadline(), None);
-        assert_eq!(state.guard_anchor(), Some(moved));
-    }
 }
 
 mod machine;

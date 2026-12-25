@@ -575,60 +575,6 @@ pub fn stricmp(a: &str, b: &str) -> i32 {
     a.to_lowercase().cmp(&b.to_lowercase()) as i32
 }
 
-/// INI parsing functions for water
-pub struct IniWater;
-
-impl IniWater {
-    /// Parse a complete water setting block from INI data
-    pub fn parse_water_setting_block(
-        name: AsciiString,
-        properties: HashMap<String, String>,
-    ) -> WaterResult<WaterSetting> {
-        // Find time of day
-        let mut time_of_day = TimeOfDay::Invalid;
-        for (index, &time_name) in TIME_OF_DAY_NAMES.iter().enumerate() {
-            if stricmp(time_name, name.as_str()) == 0 {
-                time_of_day = TimeOfDay::from_index(index);
-                break;
-            }
-        }
-
-        if time_of_day == TimeOfDay::Invalid {
-            return Err(WaterError::InvalidTimeOfDay);
-        }
-
-        // Create water setting
-        let mut water_setting = WaterSetting::new(time_of_day);
-
-        // Update setting from properties
-        water_setting.update_from_properties(&properties)?;
-
-        Ok(water_setting)
-    }
-
-    /// Parse a water transparency block from INI data
-    pub fn parse_water_transparency_block(
-        properties: HashMap<String, String>,
-    ) -> WaterResult<WaterTransparencySetting> {
-        let mut transparency_setting = WaterTransparencySetting::new();
-        apply_transparency_properties(&mut transparency_setting, &properties)?;
-        Ok(transparency_setting)
-    }
-
-    /// Validate water setting name format
-    pub fn validate_name(name: &AsciiString) -> bool {
-        !name.is_empty()
-            && TIME_OF_DAY_NAMES
-                .iter()
-                .any(|&time_name| stricmp(time_name, name.as_str()) == 0)
-    }
-
-    /// Get all available time of day names
-    pub fn get_time_of_day_names() -> Vec<&'static str> {
-        TIME_OF_DAY_NAMES.to_vec()
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -696,155 +642,6 @@ mod tests {
     }
 
     #[test]
-    fn water_setting_accepts_cpp_field_table_fields() {
-        let mut properties = HashMap::new();
-        properties.insert("SkyTexture".to_string(), "SkyMorning.tga".to_string());
-        properties.insert("WaterTexture".to_string(), "Water01.tga".to_string());
-        properties.insert("Vertex00Color".to_string(), "1 2 3 4".to_string());
-        properties.insert("Vertex10Color".to_string(), "5 6 7 8".to_string());
-        properties.insert("Vertex01Color".to_string(), "9 10 11 12".to_string());
-        properties.insert("Vertex11Color".to_string(), "13 14 15 16".to_string());
-        properties.insert("DiffuseColor".to_string(), "17 18 19 20".to_string());
-        properties.insert(
-            "TransparentDiffuseColor".to_string(),
-            "21 22 23 24".to_string(),
-        );
-        properties.insert("UScrollPerMS".to_string(), "0.001".to_string());
-        properties.insert("VScrollPerMS".to_string(), "0.002".to_string());
-        properties.insert("SkyTexelsPerUnit".to_string(), "0.5".to_string());
-        properties.insert("WaterRepeatCount".to_string(), "8".to_string());
-
-        let setting =
-            IniWater::parse_water_setting_block(AsciiString::from("Morning"), properties).unwrap();
-
-        assert_eq!(setting.sky_texture_name.as_str(), "SkyMorning.tga");
-        assert_eq!(setting.texture_name.as_str(), "Water01.tga");
-        assert_eq!(setting.vertex00_color, (1.0, 2.0, 3.0, 4.0));
-        assert_eq!(setting.vertex10_color, (5.0, 6.0, 7.0, 8.0));
-        assert_eq!(setting.vertex01_color, (9.0, 10.0, 11.0, 12.0));
-        assert_eq!(setting.vertex11_color, (13.0, 14.0, 15.0, 16.0));
-        assert_eq!(setting.surface_color, (17.0, 18.0, 19.0, 20.0));
-        assert_eq!(setting.transparent_diffuse_color, (21.0, 22.0, 23.0, 24.0));
-        assert_eq!(setting.u_scroll_per_ms, 0.001);
-        assert_eq!(setting.v_scroll_per_ms, 0.002);
-        assert_eq!(setting.sky_texels_per_unit, 0.5);
-        assert_eq!(setting.water_repeat_count, 8);
-        assert!(setting.properties.is_empty());
-    }
-
-    #[test]
-    fn water_setting_rejects_fields_outside_cpp_parse_table() {
-        for field in [
-            "SurfaceColor",
-            "Texture",
-            "DepthColor",
-            "ReflectionColor",
-            "WaveAmplitude",
-            "WaveFrequency",
-            "WaveSpeed",
-            "Transparency",
-            "NormalMap",
-            "EnvironmentMap",
-            "UnknownField",
-        ] {
-            let mut properties = HashMap::new();
-            properties.insert(field.to_string(), "1".to_string());
-            assert!(
-                IniWater::parse_water_setting_block(AsciiString::from("Morning"), properties)
-                    .is_err(),
-                "{} should be rejected because C++ WaterSetting does not parse it",
-                field
-            );
-        }
-    }
-
-    #[test]
-    fn water_setting_rejects_malformed_cpp_field_values() {
-        let mut properties = HashMap::new();
-        properties.insert("DiffuseColor".to_string(), "not-a-color".to_string());
-        assert!(
-            IniWater::parse_water_setting_block(AsciiString::from("Morning"), properties).is_err()
-        );
-
-        let mut properties = HashMap::new();
-        properties.insert("UScrollPerMS".to_string(), "fast".to_string());
-        assert!(
-            IniWater::parse_water_setting_block(AsciiString::from("Morning"), properties).is_err()
-        );
-
-        let mut properties = HashMap::new();
-        properties.insert("WaterRepeatCount".to_string(), "many".to_string());
-        assert!(
-            IniWater::parse_water_setting_block(AsciiString::from("Morning"), properties).is_err()
-        );
-    }
-
-    #[test]
-    fn water_transparency_accepts_cpp_field_table_fields() {
-        let mut properties = HashMap::new();
-        properties.insert("TransparentWaterDepth".to_string(), "9.5".to_string());
-        properties.insert("TransparentWaterMinOpacity".to_string(), "0.35".to_string());
-        properties.insert("StandingWaterColor".to_string(), "0.2 0.3 0.4".to_string());
-        properties.insert(
-            "StandingWaterTexture".to_string(),
-            "Standing.tga".to_string(),
-        );
-        properties.insert("AdditiveBlending".to_string(), "Yes".to_string());
-        properties.insert("RadarWaterColor".to_string(), "10 20 30".to_string());
-        properties.insert("SkyboxTextureN".to_string(), "North.tga".to_string());
-        properties.insert("SkyboxTextureE".to_string(), "East.tga".to_string());
-        properties.insert("SkyboxTextureS".to_string(), "South.tga".to_string());
-        properties.insert("SkyboxTextureW".to_string(), "West.tga".to_string());
-        properties.insert("SkyboxTextureT".to_string(), "Top.tga".to_string());
-
-        let setting = IniWater::parse_water_transparency_block(properties).unwrap();
-
-        assert_eq!(setting.transparent_water_depth, 9.5);
-        assert_eq!(setting.min_water_opacity, 0.35);
-        assert_eq!(setting.standing_water_color, (0.2, 0.3, 0.4));
-        assert_eq!(setting.standing_water_texture.as_str(), "Standing.tga");
-        assert!(setting.additive_blending);
-        assert_eq!(
-            setting.radar_water_color,
-            (10.0 / 255.0, 20.0 / 255.0, 30.0 / 255.0)
-        );
-        assert_eq!(setting.skybox_texture_n.as_str(), "North.tga");
-        assert_eq!(setting.skybox_texture_e.as_str(), "East.tga");
-        assert_eq!(setting.skybox_texture_s.as_str(), "South.tga");
-        assert_eq!(setting.skybox_texture_w.as_str(), "West.tga");
-        assert_eq!(setting.skybox_texture_t.as_str(), "Top.tga");
-        assert!(setting.properties.is_empty());
-    }
-
-    #[test]
-    fn water_transparency_rejects_fields_outside_cpp_parse_table() {
-        for field in ["WaterTransparency", "UnknownField"] {
-            let mut properties = HashMap::new();
-            properties.insert(field.to_string(), "1".to_string());
-            assert!(
-                IniWater::parse_water_transparency_block(properties).is_err(),
-                "{} should be rejected because C++ WaterTransparencySetting does not parse it",
-                field
-            );
-        }
-    }
-
-    #[test]
-    fn water_transparency_rejects_malformed_cpp_field_values() {
-        let mut properties = HashMap::new();
-        properties.insert("TransparentWaterDepth".to_string(), "deep".to_string());
-        assert!(IniWater::parse_water_transparency_block(properties).is_err());
-
-        let mut properties = HashMap::new();
-        properties.insert("StandingWaterColor".to_string(), "blue".to_string());
-        assert!(IniWater::parse_water_transparency_block(properties).is_err());
-
-        let mut properties = HashMap::new();
-        properties.insert("AdditiveBlending".to_string(), "maybe".to_string());
-        assert!(IniWater::parse_water_transparency_block(properties).is_err());
-    }
-
-    #[test]
     fn test_parse_color_rgba() {
         assert_eq!(
             parse_color_rgba("1.0 0.5 0.0 0.8"),
@@ -869,24 +666,6 @@ mod tests {
     }
 
     #[test]
-    fn test_validate_name() {
-        // C++ GameType.cpp:5-14 and INIWater.cpp:36-60 define the accepted names.
-        for valid in [
-            "NONE",
-            "Morning",
-            "AFTERNOON",
-            "Evening",
-            "Night",
-            "morning",
-        ] {
-            assert!(IniWater::validate_name(&AsciiString::from(valid)));
-        }
-        for invalid in ["Noon", "Invalid", ""] {
-            assert!(!IniWater::validate_name(&AsciiString::from(invalid)));
-        }
-    }
-
-    #[test]
     fn test_override_chain() {
         let mut base = WaterTransparencySetting::new();
         base.water_transparency = 0.5;
@@ -900,15 +679,6 @@ mod tests {
         assert!(base.next_override.is_some());
         assert!(base.get_final_override().is_override);
         assert_eq!(base.get_final_override().water_transparency, 0.8);
-    }
-
-    #[test]
-    fn test_time_of_day_names() {
-        let names = IniWater::get_time_of_day_names();
-        assert_eq!(
-            names,
-            vec!["NONE", "MORNING", "AFTERNOON", "EVENING", "NIGHT"]
-        );
     }
 
     #[test]

@@ -918,13 +918,6 @@ pub struct ScriptTemplateLookup {
     condition_param_counts: Vec<usize>,
 }
 impl ScriptTemplateLookup {
-    pub fn from_keys(condition_keys: Vec<u32>, action_keys: Vec<u32>) -> Self {
-        Self {
-            condition_keys,
-            action_keys,
-            condition_param_counts: Vec::new(),
-        }
-    }
 
     pub fn from_keys_and_param_counts(
         condition_keys: Vec<u32>,
@@ -984,44 +977,4 @@ impl ScriptTemplateLookup {
 #[cfg(test)]
 mod template_lookup_tests {
     use super::*;
-    #[test]
-    fn stored_ordinal_wins_over_earlier_duplicate_key() {
-        let lookup = ScriptTemplateLookup::from_keys(vec![7, 7], vec![9, 9]);
-        assert_eq!(
-            lookup.resolve_condition(ConditionType::Counter, 7),
-            ConditionType::Counter
-        );
-        assert_eq!(
-            lookup.resolve_action(ScriptActionType::SetFlag, 9),
-            ScriptActionType::SetFlag
-        );
-    }
-    #[test]
-    fn rematching_uses_first_valid_enum_index() {
-        let lookup = ScriptTemplateLookup::from_keys(vec![7, 7], vec![9, 9]);
-        assert_eq!(
-            lookup.resolve_condition(ConditionType::ConditionTrue, 7),
-            ConditionType::from_u32(0).unwrap()
-        );
-        assert_eq!(
-            lookup.resolve_action(ScriptActionType::Victory, 9),
-            ScriptActionType::from_u32(0).unwrap()
-        );
-    }
-    #[test]
-    fn unknown_and_missing_keys_keep_cpp_false_noop_policy() {
-        for lookup in [
-            ScriptTemplateLookup::default(),
-            ScriptTemplateLookup::from_keys(vec![7], vec![9]),
-        ] {
-            assert_eq!(
-                lookup.resolve_condition(ConditionType::ConditionTrue, 88),
-                ConditionType::ConditionFalse
-            );
-            assert_eq!(
-                lookup.resolve_action(ScriptActionType::Victory, 88),
-                ScriptActionType::NoOp
-            );
-        }
-    }
 }

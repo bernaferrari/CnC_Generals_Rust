@@ -41,53 +41,6 @@ impl MeshModelClass {
         }
     }
 
-    /// Construct a mesh model from an asset prototype, mirroring the legacy loader.
-    pub fn from_mesh_prototype(
-        prototype: &MeshPrototype,
-        _hierarchy: Option<&HierarchyPrototype>,
-    ) -> W3dResult<Self> {
-        let mut model = MeshModelClass::new(&prototype.name);
-
-        model.vertices = prototype.vertices.clone();
-        model.normals = prototype.normals.clone();
-        model.triangles = prototype.triangles.clone();
-        model.material_info = prototype.material_info.clone();
-        model.shaders = prototype.shaders.clone();
-        model.vertex_materials = prototype.vertex_materials.clone();
-        let (uv_sets, stage_channels) = compute_stage_uv_info(&prototype.stage_texcoords);
-        model.stage_texture_coords = uv_sets;
-        model.stage_uv_sources = stage_channels;
-        model.per_stage_face_texcoord_ids = prototype.per_face_texcoord_ids.clone();
-        if let Some(stage0) = model.stage_texture_coords.first() {
-            model.texture_coords = stage0.clone();
-        }
-        if let Some(header) = &prototype.header {
-            model.sort_level = header.sort_level.max(0) as u32;
-            model.w3d_attributes = header.attrs;
-            super::mesh_camera_align::apply_camera_align_flags_from_header(&mut model, header);
-        }
-        if model.sort_level == SORT_LEVEL_NONE
-            && model
-                .shaders
-                .iter()
-                .any(|shader| shader.dest_blend != 0 && shader.alpha_test == 0)
-        {
-            model.set_flag(MeshGeometryClass::SORT, true);
-        }
-        model.ensure_stage_zero();
-
-        if let Some(influences) = &prototype.vertex_influences {
-            model.set_vertex_influences(influences.clone());
-        }
-
-        model.vertex_count = model.vertices.len() as u32;
-        model.index_count = (model.triangles.len() * 3) as u32;
-
-        model.material_passes = build_material_passes_from_prototype(prototype);
-
-        Ok(model)
-    }
-
     /// Create WGPU vertex and index buffers from mesh data
     /// Handles different vertex formats for skinned vs rigid meshes
     pub fn create_wgpu_buffers(&mut self, device: &wgpu::Device) {
@@ -223,23 +176,6 @@ impl MeshModelClass {
             }
         }
         [0.0, 0.0]
-    }
-
-    pub(super) fn ensure_stage_zero(&mut self) {
-        if self.stage_texture_coords.is_empty() && !self.texture_coords.is_empty() {
-            self.stage_texture_coords.push(self.texture_coords.clone());
-        } else if self
-            .stage_texture_coords
-            .first()
-            .is_none_or(|layer| layer.is_empty())
-            && !self.texture_coords.is_empty()
-        {
-            if self.stage_texture_coords.is_empty() {
-                self.stage_texture_coords.push(self.texture_coords.clone());
-            } else {
-                self.stage_texture_coords[0] = self.texture_coords.clone();
-            }
-        }
     }
 
     /// Get mesh name - equivalent to C++ Get_Name
@@ -473,29 +409,6 @@ impl MeshModelClass {
         self.triangles.len()
     }
 
-    /// Check if a texture stage has a texture array (per-polygon textures)
-    pub fn has_texture_array(&self, pass_idx: usize, stage_idx: usize) -> bool {
-        let mut textures = self
-            .material_batches
-            .iter()
-            .filter(|batch| batch.source_pass_index == pass_idx && !batch.face_indices.is_empty())
-            .map(|batch| {
-                batch
-                    .material_pass
-                    .textures
-                    .get(stage_idx)
-                    .and_then(Option::as_ref)
-            });
-        let Some(first) = textures.next() else {
-            return false;
-        };
-        textures.any(|texture| match (first, texture) {
-            (Some(a), Some(b)) => !Arc::ptr_eq(a, b),
-            (None, None) => false,
-            _ => true,
-        })
-    }
-
     /// Peek at texture for a specific polygon, pass, and stage
     pub fn peek_texture(
         &self,
@@ -622,31 +535,6 @@ impl MeshModelClass {
         self.mark_dirty();
     }
 
-    /// Set single texture (shared across all polygons) for a pass and stage
-    pub fn set_single_texture(
-        &mut self,
-        new_texture: Arc<crate::texture_system::TextureClass>,
-        pass_idx: usize,
-        stage_idx: usize,
-    ) {
-        let Some(pass) = self.material_passes.get_mut(pass_idx) else {
-            return;
-        };
-        if stage_idx >= pass.textures.len() {
-            return;
-        }
-        pass.set_texture(stage_idx, Arc::clone(&new_texture));
-        for batch in self
-            .material_batches
-            .iter_mut()
-            .filter(|batch| batch.source_pass_index == pass_idx)
-        {
-            batch
-                .material_pass
-                .set_texture(stage_idx, Arc::clone(&new_texture));
-        }
-        self.mark_dirty();
-    }
 }
 
 impl Clone for MeshModelClass {

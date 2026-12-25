@@ -152,12 +152,6 @@ impl AsciiString {
         }
     }
 
-    /// Set from another AsciiString (shares reference via Arc clone)
-    pub fn set_from_ascii_string(&mut self, other: &AsciiString) {
-        // Arc::clone just increments the refcount, sharing the buffer
-        self.inner = other.inner.clone();
-    }
-
     /// Ensure we have a unique buffer for mutation (copy-on-write)
     #[allow(dead_code)]
     fn ensure_unique(&mut self) {
@@ -215,11 +209,6 @@ impl AsciiString {
         } else {
             self.inner = Some(Arc::new(AsciiStringData::new(s.to_string())));
         }
-    }
-
-    /// Concatenate another AsciiString
-    pub fn concat_ascii_string(&mut self, other: &AsciiString) {
-        self.concat(other.as_str());
     }
 
     /// Concatenate a single character
@@ -299,33 +288,14 @@ impl AsciiString {
         self.as_str().find(c)
     }
 
-    /// Find a character from the end of the string
-    pub fn reverse_find(&self, c: char) -> Option<usize> {
-        self.as_str().rfind(c)
-    }
-
     /// Check if string starts with the given prefix
     pub fn starts_with(&self, prefix: &str) -> bool {
         self.as_str().starts_with(prefix)
     }
 
-    /// Check if string starts with the given prefix (case insensitive)
-    pub fn starts_with_no_case(&self, prefix: &str) -> bool {
-        self.as_str()
-            .to_lowercase()
-            .starts_with(&prefix.to_lowercase())
-    }
-
     /// Check if string ends with the given suffix
     pub fn ends_with(&self, suffix: &str) -> bool {
         self.as_str().ends_with(suffix)
-    }
-
-    /// Check if string ends with the given suffix (case insensitive)
-    pub fn ends_with_no_case(&self, suffix: &str) -> bool {
-        self.as_str()
-            .to_lowercase()
-            .ends_with(&suffix.to_lowercase())
     }
 
     /// Check if the string contains a substring
@@ -379,24 +349,11 @@ impl AsciiString {
         self.as_str().eq_ignore_ascii_case("none")
     }
 
-    /// Check if the string is not "None" (case insensitive)
-    pub fn is_not_none(&self) -> bool {
-        !self.is_none()
-    }
-
     /// Get the reference count of the underlying data (for debugging)
     pub fn ref_count(&self) -> usize {
         match &self.inner {
             Some(arc) => Arc::strong_count(arc),
             None => 0,
-        }
-    }
-
-    /// Check if this string shares data with another (for debugging)
-    pub fn shares_data_with(&self, other: &AsciiString) -> bool {
-        match (&self.inner, &other.inner) {
-            (Some(arc1), Some(arc2)) => Arc::ptr_eq(arc1, arc2),
-            _ => false,
         }
     }
 

@@ -166,11 +166,6 @@ impl ArchiveFileSystem {
         self.big_system.mount_archive_bytes(name, bytes)
     }
 
-    /// Close a specific archive file by name.
-    pub fn close_archive_file(&mut self, filename: &str) {
-        self.big_system.close_archive_file(filename);
-    }
-
     /// Close all registered archives.
     pub fn close_all_archive_files(&mut self) {
         self.big_system.close_all_archive_files();

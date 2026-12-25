@@ -52,13 +52,6 @@ mod tests {
         assert_eq!(result.contact_point, Vector3::ZERO);
     }
 
-    #[test]
-    fn test_overlap_type_constants() {
-        assert_eq!(OverlapType::OUTSIDE, OverlapType::Positive);
-        assert_eq!(OverlapType::INSIDE, OverlapType::Negative);
-        assert_eq!(OverlapType::OVERLAPPED, OverlapType::Both);
-    }
-
     // ========================================================================================
     // Intersection Tests
     // ========================================================================================
@@ -126,117 +119,6 @@ mod tests {
     // ========================================================================================
     // Overlap Tests
     // ========================================================================================
-
-    #[test]
-    fn test_aaplane_point_overlap() {
-        let plane = AAPlane::new(AxisEnum::ZNormal, 0.0);
-        let point1 = Vector3::new(0.0, 0.0, 1.0);
-        let point2 = Vector3::new(0.0, 0.0, -1.0);
-        let point3 = Vector3::new(0.0, 0.0, 0.0);
-
-        assert_eq!(
-            CollisionMath::overlap_test_aaplane_point(&plane, &point1),
-            OverlapType::Positive
-        );
-        assert_eq!(
-            CollisionMath::overlap_test_aaplane_point(&plane, &point2),
-            OverlapType::Negative
-        );
-        assert_eq!(
-            CollisionMath::overlap_test_aaplane_point(&plane, &point3),
-            OverlapType::On
-        );
-    }
-
-    #[test]
-    fn test_plane_point_overlap() {
-        let plane = Plane::new(Vector3::new(0.0, 0.0, 1.0), 0.0);
-        let point1 = Vector3::new(0.0, 0.0, 1.0);
-        let point2 = Vector3::new(0.0, 0.0, -1.0);
-        let point3 = Vector3::new(0.0, 0.0, 0.0);
-
-        assert_eq!(
-            CollisionMath::overlap_test_plane_point(&plane, &point1),
-            OverlapType::Positive
-        );
-        assert_eq!(
-            CollisionMath::overlap_test_plane_point(&plane, &point2),
-            OverlapType::Negative
-        );
-        assert_eq!(
-            CollisionMath::overlap_test_plane_point(&plane, &point3),
-            OverlapType::On
-        );
-    }
-
-    #[test]
-    fn test_sphere_point_overlap() {
-        let sphere = Sphere::new(Vector3::ZERO, 1.0);
-        let point1 = Vector3::new(2.0, 0.0, 0.0);
-        let point2 = Vector3::new(0.5, 0.0, 0.0);
-        let point3 = Vector3::new(1.0, 0.0, 0.0);
-
-        assert_eq!(
-            CollisionMath::overlap_test_sphere_point(&sphere, &point1),
-            OverlapType::Positive
-        );
-        assert_eq!(
-            CollisionMath::overlap_test_sphere_point(&sphere, &point2),
-            OverlapType::Negative
-        );
-        assert_eq!(
-            CollisionMath::overlap_test_sphere_point(&sphere, &point3),
-            OverlapType::On
-        );
-    }
-
-    #[test]
-    fn test_aabox_point_overlap() {
-        let box_ref = AABox::new(Vector3::ZERO, Vector3::ONE);
-        let point1 = Vector3::new(2.0, 0.0, 0.0);
-        let point2 = Vector3::new(0.5, 0.0, 0.0);
-
-        assert_eq!(
-            CollisionMath::overlap_test_aabox_point(&box_ref, &point1),
-            OverlapType::Positive
-        );
-        assert_eq!(
-            CollisionMath::overlap_test_aabox_point(&box_ref, &point2),
-            OverlapType::Negative
-        );
-    }
-
-    #[test]
-    fn test_aabox_aabox_overlap() {
-        let box1 = AABox::new(Vector3::ZERO, Vector3::ONE);
-        let box2 = AABox::new(Vector3::new(0.5, 0.0, 0.0), Vector3::new(0.5, 0.5, 0.5));
-        let box3 = AABox::new(Vector3::new(3.0, 0.0, 0.0), Vector3::ONE);
-
-        assert_eq!(
-            CollisionMath::overlap_test_aabox_aabox(&box1, &box2),
-            OverlapType::Both
-        );
-        assert_eq!(
-            CollisionMath::overlap_test_aabox_aabox(&box1, &box3),
-            OverlapType::Positive
-        );
-    }
-
-    #[test]
-    fn test_sphere_sphere_overlap() {
-        let sphere1 = Sphere::new(Vector3::ZERO, 1.0);
-        let sphere2 = Sphere::new(Vector3::new(1.5, 0.0, 0.0), 1.0);
-        let sphere3 = Sphere::new(Vector3::new(3.0, 0.0, 0.0), 1.0);
-
-        assert_eq!(
-            CollisionMath::overlap_test_sphere_sphere(&sphere1, &sphere2),
-            OverlapType::Negative
-        );
-        assert_eq!(
-            CollisionMath::overlap_test_sphere_sphere(&sphere1, &sphere3),
-            OverlapType::Positive
-        );
-    }
 
     // ========================================================================================
     // Line Segment Collision Tests

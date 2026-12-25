@@ -651,93 +651,10 @@ impl ImpactDust {
     }
 }
 
-// Express travel in the spun sprite's UV axes (V down). Both the hot grains
-// and spark trails follow the projected motion of their own physical body.
-pub(super) fn sprite_travel(uniforms: &ParticleUniforms, angle: f32, travel: Vec3) -> glam::Vec2 {
-    let view = glam::Mat4::from_cols_array_2d(&uniforms.view_matrix);
-    let v = view.transform_vector3(travel).truncate();
-    let (s, c) = angle.sin_cos();
-    glam::Vec2::new(c * v.x + s * v.y, s * v.x - c * v.y)
-}
-
-pub(super) fn heat_grain(
-    v: &mut ParticleVertex,
-    p: &Particle,
-    uniforms: &ParticleUniforms,
-    age: u32,
-) {
-    heat_solid(v, p, uniforms, age, true);
-}
-
-pub(super) fn heat_fragment(
-    v: &mut ParticleVertex,
-    p: &Particle,
-    uniforms: &ParticleUniforms,
-    age: u32,
-) {
-    heat_solid(v, p, uniforms, age, false);
-}
-
-fn heat_solid(
-    v: &mut ParticleVertex,
-    p: &Particle,
-    uniforms: &ParticleUniforms,
-    age: u32,
-    rising_only: bool,
-) {
-    // Only a few fast flecks catch the flash. Seed and velocity select them
-    // without adding another emitter or consuming simulation randomness. Soil
-    // is heated by its upward launch; metal is already hot from the impact and
-    // commonly ricochets sideways, so its speed in any direction counts.
-    let seed = v.uv_rect[0];
-    if seed < 0.68 || p.resting_normal.is_some() || age >= 15
-        || (rising_only && p.velocity.z <= 0.)
-    {
-        return;
-    }
-    let travel = sprite_travel(uniforms, v.rotation, p.position - p.last_position);
-    let cooling = (1. - age as f32 / (8. + 7. * seed)).max(0.);
-    let speed = if rising_only { p.velocity.z } else { p.velocity.length() };
-    let heat = cooling * (speed * 0.8).min(1.) * travel.length().min(1.);
-    if heat > 0. {
-        v.uv_rect[2] = travel.y.atan2(travel.x);
-        // Alpha above one encodes transient emission. Cold grains still
-        // have normal coverage in the legacy untextured-map fallback.
-        v.color[3] = 1. + heat;
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::effects::particle_system::ParticleInfo;
-
-    #[test]
-    fn incandescent_grain_tracks_projected_travel_then_cools() {
-        let mut p = Particle::new(&ParticleInfo::default(), 1, 0);
-        p.position = Vec3::new(0., 2., 3.);
-        p.velocity = p.position;
-        let sample = |p: &Particle, age, angle| {
-            let mut v = ParticleVertex {
-                color: [1.; 4],
-                uv_rect: [0.9, 0., 0., 1.],
-                rotation: angle,
-                ..Default::default()
-            };
-            heat_grain(&mut v, p, &ParticleUniforms::default(), age);
-            (v.color[3], v.uv_rect[2])
-        };
-        let (hot, orientation) = sample(&p, 1, 0.);
-        assert!(hot > sample(&p, 8, 0.).0);
-        assert!((orientation + std::f32::consts::FRAC_PI_2).abs() < 0.001);
-        assert!(sample(&p, 1, std::f32::consts::FRAC_PI_2).1.abs() < 0.001);
-        assert_eq!(sample(&p, 15, 0.).0, 1.);
-        p.resting_normal = Some(Vec3::Z);
-        assert_eq!(sample(&p, 2, 0.).0, 1.);
-        p.resting_normal = None;
-        p.velocity.z = -1.;
-        assert_eq!(sample(&p, 2, 0.).0, 1.);
-    }
 
     #[test]
     fn water_impact_separates_foam_droplets_from_lingering_mist() {
@@ -778,22 +695,6 @@ mod tests {
         assert!(mist.alpha > 0., "fine mist should outlive the splash");
     }
 
-    #[test]
-    fn incandescent_metal_counts_horizontal_ricochets() {
-        let mut p = Particle::new(&ParticleInfo::default(), 1, 0);
-        p.last_position = Vec3::new(0., 0., 3.);
-        p.position = Vec3::new(2., 0., 3.);
-        p.velocity = Vec3::new(2., 0., 0.);
-        let mut v = ParticleVertex {
-            color: [1.; 4],
-            uv_rect: [0.9, 0., 0., 1.],
-            ..Default::default()
-        };
-        heat_grain(&mut v, &p, &ParticleUniforms::default(), 1);
-        assert_eq!(v.color[3], 1.);
-        heat_fragment(&mut v, &p, &ParticleUniforms::default(), 1);
-        assert!(v.color[3] > 1.);
-    }
     #[test]
     fn coincident_shard_showers_thin_while_distant_or_cold_ones_keep_every_shard() {
         use generals_sim::material::Material;

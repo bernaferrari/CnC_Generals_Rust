@@ -34,10 +34,6 @@ impl AIGuardMachine {
         self.guard_mode = guard_mode;
     }
 
-    pub fn init_default_state(&mut self) -> StateReturnType {
-        StateReturnType::Continue
-    }
-
     pub fn set_state(&mut self, _state: GuardStateType) -> StateReturnType {
         StateReturnType::Continue
     }

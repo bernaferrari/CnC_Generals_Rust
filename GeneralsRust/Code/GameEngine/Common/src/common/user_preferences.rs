@@ -196,11 +196,6 @@ impl UserPreferences {
         self.preferences.insert(key.to_string(), value.to_string());
     }
 
-    pub fn set_float(&mut self, key: &str, value: f32) {
-        self.preferences
-            .insert(key.to_string(), format!("{}", value));
-    }
-
     pub fn set_string(&mut self, key: &str, value: String) {
         self.preferences.insert(key.to_string(), value);
     }

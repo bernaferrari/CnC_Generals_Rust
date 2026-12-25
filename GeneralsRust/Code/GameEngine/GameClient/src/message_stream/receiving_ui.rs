@@ -113,21 +113,6 @@ impl<'a> ReceivingUi<'a> {
             .expect("translator requires its receiving emission sink");
         dispatch(action, emitted, self.state)
     }
-    pub fn with_emission_sink<R>(
-        &mut self,
-        emitted: &mut Vec<super::GameMessage>,
-        operation: impl FnOnce(&mut ReceivingUi<'_>) -> R,
-    ) -> R {
-        let mut receiving = ReceivingUi {
-            state: &mut *self.state,
-            drawable_manager: self.drawable_manager.as_deref_mut(),
-            pick_objects: self.pick_objects,
-            logic_frame: self.logic_frame,
-            client_frame: self.client_frame,
-            emitted_messages: Some(emitted),
-        };
-        operation(&mut receiving)
-    }
     pub fn create_move_hint(
         &mut self,
         start: crate::message_stream::Coord3D,
@@ -139,9 +124,6 @@ impl<'a> ReceivingUi<'a> {
     }
     pub fn recorder_playback_active(&self) -> bool {
         self.state.recorder_playback_active
-    }
-    pub fn are_tooltips_disabled(&self) -> bool {
-        self.state.tooltips_disabled_at(self.logic_frame)
     }
     pub fn military_subtitle(
         &mut self,

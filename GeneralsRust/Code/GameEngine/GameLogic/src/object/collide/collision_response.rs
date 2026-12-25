@@ -82,19 +82,6 @@ impl CollisionResponseHandler {
         Self
     }
 
-    pub fn apply_response(
-        &self,
-        _obj_a: &mut dyn GameObject,
-        _obj_b: &dyn GameObject,
-        _cinfo: &CollideLocAndNormal,
-        _config: Option<&CollisionResponseConfig>,
-    ) -> Result<(), CollisionError> {
-        Ok(())
-    }
-
-    pub fn calculate_reflection(&self, velocity: &Coord3D, _normal: &Coord3D) -> Coord3D {
-        *velocity
-    }
 }
 
 impl Default for CollisionResponseHandler {

@@ -374,40 +374,6 @@ pub fn test_rotated_points_against_rect(pts: &[Coord2D; 4], rect: &CollideInfo) 
     (avg, avg_tot)
 }
 
-/// 2D circle-circle collision test (XY plane only)
-/// Matches C++ xy_collideTest_Circle_Circle in PartitionManager.cpp:491
-pub fn xy_collide_test_circle_circle(
-    pos_a: &Coord3D,
-    pos_b: &Coord3D,
-    radius_a: f32,
-    radius_b: f32,
-    cinfo: Option<&mut CollideLocAndNormal>,
-) -> bool {
-    let diff = vec_diff_2d(pos_b, pos_a);
-    let dist_sqr = calc_sqr_dist_2d(&diff);
-    let touching_dist_sqr = (radius_a + radius_b) * (radius_a + radius_b);
-
-    if dist_sqr <= touching_dist_sqr {
-        if let Some(info) = cinfo {
-            // Calculate approximate location and normal
-            let dist = dist_sqr.sqrt();
-            if dist > 0.0 {
-                // Normalize the difference vector for the normal
-                info.normal = Coord3D::new(diff.x / dist, diff.y / dist, 0.0);
-            } else {
-                // Overlapping at same position - arbitrary normal
-                info.normal = Coord3D::new(1.0, 0.0, 0.0);
-            }
-            // C++: loc = a.position, then project by a.majorRadius. Z stays a.z.
-            info.loc = *pos_a;
-            project_coord_3d(&mut info.loc, &info.normal, radius_a);
-        }
-        true
-    } else {
-        false
-    }
-}
-
 /// 2D rectangle-circle collision test
 /// Matches C++ xy_collideTest_Rect_Circle in PartitionManager.cpp:446
 pub fn xy_collide_test_rect_circle(
@@ -481,68 +447,6 @@ pub fn xy_collide_test_rect_rect(
         true
     } else {
         false
-    }
-}
-
-/// 3D sphere-sphere collision test
-/// Matches C++ collideTest_Sphere_Sphere in PartitionManager.cpp:328
-pub fn collide_test_sphere_sphere(
-    a: &CollideInfo,
-    b: &CollideInfo,
-    cinfo: Option<&mut CollideLocAndNormal>,
-) -> bool {
-    let diff = vec_diff_3d(&b.position, &a.position);
-    let dist_sqr = calc_sqr_dist_3d(&diff);
-    let touching_dist_sqr = (a.geom.get_major_radius() + b.geom.get_major_radius())
-        * (a.geom.get_major_radius() + b.geom.get_major_radius());
-
-    if dist_sqr <= touching_dist_sqr {
-        if let Some(info) = cinfo {
-            let dist = dist_sqr.sqrt();
-            if dist > 0.0 {
-                info.normal = Coord3D::new(diff.x / dist, diff.y / dist, diff.z / dist);
-            } else {
-                info.normal = Coord3D::new(1.0, 0.0, 0.0);
-            }
-            info.loc = a.position;
-            project_coord_3d(&mut info.loc, &info.normal, a.geom.get_major_radius());
-        }
-        true
-    } else {
-        false
-    }
-}
-
-/// Master collision test dispatcher
-/// Matches C++ collision testing logic in PartitionManager.cpp
-pub fn collision_test(
-    a: &CollideInfo,
-    b: &CollideInfo,
-    cinfo: Option<&mut CollideLocAndNormal>,
-) -> bool {
-    let a_top = a.position.z + a.geom.get_max_height_above_position();
-    let b_top = b.position.z + b.geom.get_max_height_above_position();
-    if a_top < b.position.z || b_top < a.position.z {
-        return false;
-    }
-    match (a.geom.get_geom_type(), b.geom.get_geom_type()) {
-        (GeometryType::Sphere, GeometryType::Sphere) => collide_test_sphere_sphere(a, b, cinfo),
-        (GeometryType::Cylinder, GeometryType::Cylinder) => {
-            collide_test3d_cylinder_cylinder(a, b, cinfo)
-        }
-        (GeometryType::Box, GeometryType::Box) => xy_collide_test_rect_rect(a, b, cinfo),
-        (GeometryType::Sphere, GeometryType::Cylinder)
-        | (GeometryType::Cylinder, GeometryType::Sphere) => xy_collide_test_circle_circle(
-            &a.position,
-            &b.position,
-            a.geom.get_major_radius(),
-            b.geom.get_major_radius(),
-            cinfo,
-        ),
-        (GeometryType::Box, GeometryType::Sphere) => xy_collide_test_rect_circle(a, b, cinfo),
-        (GeometryType::Sphere, GeometryType::Box) => xy_collide_test_circle_rect(a, b, cinfo),
-        (GeometryType::Box, GeometryType::Cylinder) => xy_collide_test_rect_circle(a, b, cinfo),
-        (GeometryType::Cylinder, GeometryType::Box) => xy_collide_test_circle_rect(a, b, cinfo),
     }
 }
 
@@ -857,65 +761,6 @@ mod tests {
     }
 
     #[test]
-    fn test_circle_circle_collision() {
-        let pos_a = Coord3D::new(0.0, 0.0, 0.0);
-        let pos_b = Coord3D::new(3.0, 0.0, 0.0);
-
-        // Touching circles
-        assert!(xy_collide_test_circle_circle(
-            &pos_a, &pos_b, 2.0, 1.0, None
-        ));
-
-        // Non-touching circles
-        assert!(!xy_collide_test_circle_circle(
-            &pos_a, &pos_b, 1.0, 1.0, None
-        ));
-
-        // Overlapping circles with collision info
-        let mut cinfo = CollideLocAndNormal::new(Coord3D::ZERO, Coord3D::ZERO);
-        assert!(xy_collide_test_circle_circle(
-            &pos_a,
-            &pos_b,
-            2.0,
-            2.0,
-            Some(&mut cinfo)
-        ));
-        assert!(cinfo.normal.x > 0.0); // Normal points in +X direction
-    }
-
-    #[test]
-    fn test_sphere_sphere_collision_3d() {
-        let geom_a = GeometryInfo::new_sphere(2.0, false);
-        let geom_b = GeometryInfo::new_sphere(2.0, false);
-
-        let info_a = CollideInfo::new(Coord3D::new(0.0, 0.0, 0.0), geom_a, 0.0);
-        let info_b = CollideInfo::new(Coord3D::new(3.0, 0.0, 1.0), geom_b, 0.0);
-
-        // Should collide (distance = sqrt(9+1) = 3.16, radii sum = 4.0)
-        assert!(collide_test_sphere_sphere(&info_a, &info_b, None));
-
-        let info_c = CollideInfo::new(Coord3D::new(5.0, 0.0, 0.0), geom_b, 0.0);
-        // Should not collide (distance = 5.0, radii sum = 4.0)
-        assert!(!collide_test_sphere_sphere(&info_a, &info_c, None));
-    }
-
-    #[test]
-    fn test_cylinder_cylinder_collision() {
-        let geom_a = GeometryInfo::new_cylinder(1.0, 2.0, false);
-        let geom_b = GeometryInfo::new_cylinder(1.0, 2.0, false);
-
-        let info_a = CollideInfo::new(Coord3D::new(0.0, 0.0, 0.0), geom_a, 0.0);
-        let info_b = CollideInfo::new(Coord3D::new(1.5, 0.0, 0.5), geom_b, 0.0);
-
-        // Should collide (XY overlaps, Z overlaps)
-        assert!(collision_test(&info_a, &info_b, None));
-
-        let info_c = CollideInfo::new(Coord3D::new(1.5, 0.0, 5.0), geom_b, 0.0);
-        // Should not collide (XY overlaps but Z doesn't)
-        assert!(!collision_test(&info_a, &info_c, None));
-    }
-
-    #[test]
     fn test_rect_to_four_points() {
         let geom = GeometryInfo::new_box(4.0, 2.0, false);
         let info = CollideInfo::new(Coord3D::new(0.0, 0.0, 0.0), geom, 0.0);
@@ -943,35 +788,6 @@ mod tests {
 
         let dist_sqr_2d = calc_sqr_dist_2d(&diff_2d);
         assert_eq!(dist_sqr_2d, 13.0);
-    }
-
-    #[test]
-    fn test_collision_dispatcher() {
-        let sphere_a = CollideInfo::new(
-            Coord3D::new(0.0, 0.0, 0.0),
-            GeometryInfo::new_sphere(2.0, false),
-            0.0,
-        );
-        let sphere_b = CollideInfo::new(
-            Coord3D::new(3.0, 0.0, 0.0),
-            GeometryInfo::new_sphere(2.0, false),
-            0.0,
-        );
-
-        assert!(collision_test(&sphere_a, &sphere_b, None));
-
-        let box_a = CollideInfo::new(
-            Coord3D::new(0.0, 0.0, 0.0),
-            GeometryInfo::new_box(4.0, 4.0, false),
-            0.0,
-        );
-        let box_b = CollideInfo::new(
-            Coord3D::new(3.0, 0.0, 0.0),
-            GeometryInfo::new_box(4.0, 4.0, false),
-            0.0,
-        );
-
-        assert!(collision_test(&box_a, &box_b, None));
     }
 
     #[test]

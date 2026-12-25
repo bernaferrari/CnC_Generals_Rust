@@ -82,15 +82,6 @@ fn last_replay_filename(state: &PopupReplayState) -> String {
         .unwrap_or_else(|| "00000000".to_string())
 }
 
-#[allow(dead_code)]
-fn replay_display_name_for_popup(entry: &str, last_replay: &str) -> String {
-    if entry.eq_ignore_ascii_case(last_replay) {
-        GameText::fetch("GUI:LastReplay")
-    } else {
-        entry.to_string()
-    }
-}
-
 fn populate_replay_listbox(state: &mut PopupReplayState) {
     let Some(listbox) = state.listbox_window.as_ref() else {
         return;
@@ -521,21 +512,6 @@ use crate::gui::game_window::WindowEventEffects;
             popup_replay_system(&mut window, WindowMessage::Destroy, 0, 0, &mut wm, &mut effects),
             WindowMsgHandled::Handled
         );
-    }
-
-    #[test]
-    fn popup_replay_last_replay_replaces_row_label_without_duplicate() {
-        crate::test_support::ensure_ambient_host();
-        let rows = ["00000000", "Custom"]
-            .into_iter()
-            .map(|entry| replay_display_name_for_popup(entry, "00000000"))
-            .collect::<Vec<_>>();
-
-        assert_eq!(
-            rows,
-            vec![GameText::fetch("GUI:LastReplay"), "Custom".to_string()]
-        );
-        assert!(!rows.iter().any(|row| row == "00000000"));
     }
 
     #[test]

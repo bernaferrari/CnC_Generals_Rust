@@ -83,9 +83,7 @@ use crate::system::beacon_display;
 use crate::system::{
     BeaconNotification, Coord3D, GameMessageResult, SubsystemInterface, TimeOfDay,
 };
-use crate::video_player::{
-    VideoPlayerInterface as GlobalVideoPlayerInterface, get_video_player, shutdown_video_player,
-};
+use crate::video_player::{VideoPlayerInterface as GlobalVideoPlayerInterface, get_video_player};
 use game_engine::common::game_common::SECONDS_PER_LOGICFRAME_REAL;
 use game_engine::common::game_lod::prefers_low_res_movies;
 use game_engine::common::global_data as runtime_global_data;
@@ -134,8 +132,6 @@ mod native_projected_resources;
 pub(crate) use native_projected_resources::{
     NativeProjectedDecals, with_projected_decals_mut,
 };
-#[cfg(test)]
-pub(crate) use native_projected_resources::reset_test_projected_decals;
 pub use archive::{GameClientArchive, GameClientDrawableArchive};
 
 #[cfg(test)]

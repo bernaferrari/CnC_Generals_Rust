@@ -104,11 +104,6 @@ impl Recorder {
         self.current_frame = frame;
     }
 
-    /// Provide a frame callback for live frame queries
-    pub fn set_frame_provider(&mut self, provider: Option<Arc<dyn Fn() -> u32 + Send + Sync>>) {
-        self.frame_provider = provider;
-    }
-
     /// Provide a callback for querying the active game mode.
     pub fn set_game_mode_provider(&mut self, provider: Option<Arc<dyn Fn() -> i32 + Send + Sync>>) {
         self.game_mode_provider = provider;
@@ -142,27 +137,6 @@ impl Recorder {
     /// any stream or depending on a process-global boot seed.
     pub fn set_recording_seed(&mut self, seed: u32) {
         self.pending_recording_seed = Some(seed);
-    }
-
-    pub fn set_lobby_info_provider(
-        &mut self,
-        provider: Option<Arc<dyn Fn() -> Option<(ReplayGameInfo, i32)> + Send + Sync>>,
-    ) {
-        self.lobby_info_provider = provider;
-    }
-
-    pub fn set_replay_control_visibility_hook(
-        &mut self,
-        hook: Option<Arc<dyn Fn(bool) + Send + Sync>>,
-    ) {
-        self.replay_control_hook = hook;
-    }
-
-    pub fn set_player_name_key_provider(
-        &mut self,
-        provider: Option<Arc<dyn Fn(i32) -> Option<String> + Send + Sync>>,
-    ) {
-        self.player_name_key_provider = provider;
     }
 
     /// Live `MSG_LOGIC_CRC` from GameLogic (GameLogic.cpp:3642-3651 / GameLogicDispatch.cpp:1946).
@@ -263,18 +237,6 @@ impl Recorder {
     /// Check if recorder is recording
     pub fn is_recording(&self) -> bool {
         self.mode == RecorderMode::Record
-    }
-
-    /// True when a host shell (GameClient bridge or Main `record_tap`) feeds
-    /// this recorder from its own `TheCommandList` and therefore owns the
-    /// per-frame `MSG_LOGIC_CRC` posting plus the `updateRecord` flush
-    /// cadence. C++ has exactly one poster (`GameLogic::update`,
-    /// GameLogic.cpp:3625-3654) and one consumer (`processCommandList`,
-    /// GameLogic.cpp:3669); the GameLogic crate's own `update()` CRC site
-    /// must stay silent while an external bridge owns the series, or the
-    /// `.rep` stream receives two divergent CRC series.
-    pub fn logic_crc_posted_externally(&self) -> bool {
-        self.owner_inputs.is_some() || self.command_source.is_some()
     }
 
     /// Get replay directory path

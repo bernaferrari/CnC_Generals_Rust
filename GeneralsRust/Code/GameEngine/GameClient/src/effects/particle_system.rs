@@ -909,11 +909,6 @@ impl ParticleSystem {
         self.update_transform();
     }
 
-    /// Scale particle launch velocity for this system instance.
-    pub fn set_velocity_multiplier(&mut self, multiplier: Vec3) {
-        self.vel_coeff = multiplier;
-    }
-
     /// Scale burst count for this system instance.
     pub fn set_burst_count_multiplier(&mut self, multiplier: f32) {
         self.count_coeff = multiplier.max(0.0);
@@ -1074,11 +1069,6 @@ impl ParticleSystem {
         }
     }
 
-    /// Get size multiplier
-    pub fn size_multiplier(&self) -> f32 {
-        self.size_coeff
-    }
-
     /// C++ `ParticleSystem::setSizeMultiplier`.
     pub fn set_size_multiplier(&mut self, multiplier: f32) {
         self.size_coeff = multiplier;
@@ -1087,11 +1077,6 @@ impl ParticleSystem {
     /// Should billboard
     pub fn should_billboard(&self) -> bool {
         !self.info().is_ground_aligned
-    }
-
-    /// C++ `ParticleSystemInfo::isUsingSmudge`.
-    pub fn is_using_smudge(&self) -> bool {
-        self.info().particle_type == ParticleType::Smudge
     }
 
     /// Get start frame
@@ -1928,71 +1913,6 @@ mod tests {
         assert!(system.system_lifetime_left == 0 || system.is_system_forever());
     }
 
-    #[test]
-    fn attached_host_object_id_follows_published_pose() {
-        crate::test_support::ensure_ambient_host();
-        let template = Arc::new(ParticleSystemTemplate::new("HostAttach".to_string()));
-        let mut system = ParticleSystem::new(template, 1, false);
-        system.attach_to_object(4242);
-        gamelogic::helpers::set_host_fx_object_pose(generals_presentation::fx::HostFxObjectPose {
-            id: 4242,
-            position: glam::Vec3::new(10.0, 20.0, 30.0),
-            transform: glam::Mat4::from_cols_array(&[
-                1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 10.0, 20.0, 30.0, 1.0,
-            ]),
-            player_index: 0,
-            bounding_circle_radius: 0.0,
-            is_shrouded: false,
-        });
-        // Parent resolution and world composition are consecutive phases of
-        // the ordinary update. Stop emission to isolate attachment following.
-        system.stop();
-        assert!(system.update(
-            0,
-            1,
-            &mut game_engine::common::random_value::RandomState::default(),
-        ));
-        assert!(!system.is_destroyed());
-        assert_eq!(system.attached_object_id(), 4242);
-        assert!((system.position().x - 10.0).abs() < 1e-5);
-        assert!((system.position().y - 20.0).abs() < 1e-5);
-        assert!((system.position().z - 30.0).abs() < 1e-5);
-        gamelogic::helpers::remove_host_fx_object_pose(4242);
-    }
-
-    #[test]
-    fn attached_host_object_fogged_sets_shrouded_emit_gate() {
-        crate::test_support::ensure_ambient_host();
-        let template = Arc::new(ParticleSystemTemplate::new("HostFog".to_string()));
-        let mut system = ParticleSystem::new(template, 1, false);
-        system.attach_to_object(4243);
-        gamelogic::helpers::set_host_fx_object_pose(generals_presentation::fx::HostFxObjectPose {
-            id: 4243,
-            position: glam::Vec3::new(1.0, 2.0, 3.0),
-            transform: glam::Mat4::from_cols_array(&[
-                1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 1.0, 2.0, 3.0, 1.0,
-            ]),
-            player_index: 0,
-            bounding_circle_radius: 0.0,
-            is_shrouded: true,
-        });
-        system.resolve_attached_parent(0);
-        assert!(!system.is_destroyed());
-        assert!(system.is_shrouded());
-        gamelogic::helpers::remove_host_fx_object_pose(4243);
-    }
-
-    #[test]
-    fn attached_missing_host_object_still_destroys() {
-        crate::test_support::ensure_ambient_host();
-        let template = Arc::new(ParticleSystemTemplate::new("HostMissing".to_string()));
-        let mut system = ParticleSystem::new(template, 1, false);
-        system.attach_to_object(4343);
-        gamelogic::helpers::remove_host_fx_object_pose(4343);
-        system.resolve_attached_parent(0);
-        assert!(system.is_destroyed());
-        assert_eq!(system.attached_object_id(), 0);
-    }
 }
 
 #[cfg(test)]

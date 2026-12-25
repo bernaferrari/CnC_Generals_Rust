@@ -58,12 +58,6 @@ impl AcademyStats {
         }
     }
 
-    /// Record that a unit entered the tunnel network
-    /// Matches C++ AcademyStats::recordUnitEnteredTunnelNetwork
-    pub fn record_unit_entered_tunnel_network(&mut self) {
-        self.tunnel_entries += 1;
-    }
-
     /// Record generals points spent (matches C++ AcademyStats::recordGeneralsPointsSpent).
     pub fn record_generals_points_spent(&mut self, cost: Int) {
         if cost > 0 {
@@ -135,11 +129,6 @@ impl AcademyStats {
         self.vehicles_sniped
     }
 
-    /// Record a vehicle disguise (C++ AcademyStats::recordVehicleDisguised).
-    pub fn record_vehicle_disguised(&mut self) {
-        self.vehicles_disguised = self.vehicles_disguised.saturating_add(1);
-    }
-
     /// Record collecting a salvage crate (matches C++ AcademyStats::recordSalvageCollected).
     pub fn record_salvage_collected(&mut self) {
         self.salvage_collected += 1;
@@ -163,20 +152,10 @@ impl AcademyStats {
         self.mines = self.mines.saturating_add(1);
     }
 
-    /// Record a mine/booby-trap/demotrap disarm (C++ AcademyStats::recordMineCleared).
-    pub fn record_mine_cleared(&mut self) {
-        self.mines_cleared = self.mines_cleared.saturating_add(1);
-    }
-
     /// C++ AcademyStats::recordDoubleClickAttackMoveOrderGiven.
     pub fn record_double_click_attack_move_order_given(&mut self) {
         self.double_click_attack_move_orders_given =
             self.double_click_attack_move_orders_given.saturating_add(1);
-    }
-
-    /// C++ AcademyStats::recordBattlePlanSelected — sets m_choseAStrategyForCenter.
-    pub fn record_battle_plan_selected(&mut self) {
-        self.chose_a_strategy_for_center = true;
     }
 
     /// ScoreScreen War School: leftover academy_stats stay empty unless leftover
@@ -297,18 +276,6 @@ impl ScoreKeeper {
         self.buildings_destroyed_by_player.iter().sum()
     }
 
-    pub(super) fn add_unit_destroyed_for_player(&mut self, player_index: Option<Int>) {
-        let slot = Self::player_slot(player_index);
-        self.units_destroyed_by_player[slot] += 1;
-        self.units_killed = self.total_units_destroyed_by_array();
-    }
-
-    pub(super) fn add_building_destroyed_for_player(&mut self, player_index: Option<Int>) {
-        let slot = Self::player_slot(player_index);
-        self.buildings_destroyed_by_player[slot] += 1;
-        self.buildings_destroyed = self.total_buildings_destroyed_by_array();
-    }
-
     pub(super) fn increment_object_count(map: &mut HashMap<String, Int>, template_name: &str) {
         let entry = map.entry(template_name.to_string()).or_insert(0);
         *entry += 1;
@@ -344,10 +311,6 @@ impl ScoreKeeper {
             score += self.buildings_destroyed_by_player[index] * 100;
         }
         score
-    }
-
-    pub fn get_current_score(&self) -> Int {
-        self.current_score
     }
 
     pub fn add_money_earned(&mut self, amount: u32) {
@@ -459,45 +422,6 @@ impl ScoreKeeper {
         mask
     }
 
-    /// C++ addObjectDestroyed when only a ThingTemplate name is available.
-    pub fn add_object_destroyed_template(
-        &mut self,
-        template_name: &str,
-        retail_kindof_bits: u64,
-        owner_player_index: Int,
-        under_construction: bool,
-    ) {
-        self.add_object_destroyed_template_with_policy(
-            template_name,
-            retail_kindof_bits,
-            owner_player_index,
-            under_construction,
-            Self::scoring_enabled(),
-        );
-    }
-
-    fn add_object_destroyed_template_with_policy(
-        &mut self,
-        template_name: &str,
-        retail_kindof_bits: u64,
-        owner_player_index: Int,
-        under_construction: bool,
-        scoring_enabled: bool,
-    ) {
-        if !scoring_enabled || under_construction {
-            return;
-        }
-        let mask = Self::score_mask_from_retail_bits(retail_kindof_bits);
-        let slot = Self::player_slot(Some(owner_player_index));
-        if Self::counts_as_score_building_destroy(mask) {
-            self.add_building_destroyed_for_player(Some(owner_player_index));
-            Self::increment_object_count(&mut self.objects_destroyed[slot], template_name);
-        } else if Self::counts_as_score_unit_destroy(mask) {
-            self.add_unit_destroyed_for_player(Some(owner_player_index));
-            Self::increment_object_count(&mut self.objects_destroyed[slot], template_name);
-        }
-    }
-
     pub fn get_total_money_earned(&self) -> Int {
         self.supplies_collected
     }
@@ -514,16 +438,6 @@ impl ScoreKeeper {
     pub(super) fn counts_as_score_unit_create(mask: ScoreKindOfMaskType) -> bool {
         (mask.is_set(ScoreKindOf::Infantry) || mask.is_set(ScoreKindOf::Vehicle))
             && (mask.is_set(ScoreKindOf::Score) || mask.is_set(ScoreKindOf::ScoreCreate))
-    }
-
-    pub(super) fn counts_as_score_building_destroy(mask: ScoreKindOfMaskType) -> bool {
-        mask.is_set(ScoreKindOf::Structure)
-            && (mask.is_set(ScoreKindOf::Score) || mask.is_set(ScoreKindOf::ScoreDestroy))
-    }
-
-    pub(super) fn counts_as_score_unit_destroy(mask: ScoreKindOfMaskType) -> bool {
-        (mask.is_set(ScoreKindOf::Infantry) || mask.is_set(ScoreKindOf::Vehicle))
-            && (mask.is_set(ScoreKindOf::Score) || mask.is_set(ScoreKindOf::ScoreDestroy))
     }
 
     // Trait-based methods for ScoreableObject integration

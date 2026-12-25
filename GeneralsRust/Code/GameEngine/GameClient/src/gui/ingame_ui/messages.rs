@@ -379,10 +379,6 @@ impl InGameUI {
         self.tooltips_disabled_until = 0;
     }
 
-    pub fn are_tooltips_disabled(&self) -> bool {
-        self.current_frame < self.tooltips_disabled_until
-    }
-
     /// `audio` is the TheAudio of the engine this UI's client presents.
     fn update_military_subtitle(&mut self, audio: Option<&TheAudio>) {
         let had_subtitle = self.current_military_subtitle.is_some();

@@ -21,16 +21,6 @@ pub struct AdapterInfo {
 }
 
 impl AdapterInfo {
-    /// Get vendor name
-    pub fn vendor_name(&self) -> &'static str {
-        match self.vendor {
-            0x1002 => "AMD",
-            0x10DE => "NVIDIA",
-            0x8086 => "Intel",
-            0x13B5 => "ARM",
-            _ => "Unknown",
-        }
-    }
 
     /// Get maximum texture size
     pub fn max_texture_size(&self) -> u32 {

@@ -244,11 +244,6 @@ impl MeshRenderManager {
         self.sorting.begin_frame();
     }
 
-    /// Bind-group cache hits/misses since the last [`Self::begin_frame_caches`].
-    pub fn bind_cache_stats(&self) -> super::bind_cache::MeshBindCacheStats {
-        self.bind_cache.stats
-    }
-
     /// Number of sorted draws queued since the last [`Self::flush_sorted`].
     pub fn sorted_batch_count(&self) -> usize {
         self.sorting.node_count()

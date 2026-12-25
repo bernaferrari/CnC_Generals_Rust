@@ -161,10 +161,6 @@ impl AIUpdateModuleData {
         self.mood_attack_check_rate = value;
     }
 
-    pub fn surrender_duration_frames(&self) -> u32 {
-        self.surrender_duration
-    }
-
     pub fn set_surrender_duration_frames(&mut self, value: u32) {
         self.surrender_duration = value;
     }

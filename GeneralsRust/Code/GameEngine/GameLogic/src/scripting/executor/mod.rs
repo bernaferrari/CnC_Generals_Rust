@@ -135,17 +135,6 @@ impl<'engine> ScriptConditionEvaluator<'engine> {
         Self { engine, state }
     }
 
-    /// Evaluate a script condition.
-    pub fn evaluate_condition(
-        &mut self,
-        condition: &mut Condition,
-    ) -> Result<ScriptConditionResult, ScriptError> {
-        let engine = self.engine;
-        engine.with_active(|| {
-            self.evaluate_condition_with_driver(condition, &mut CanonicalScriptExecutionDriver)
-        })
-    }
-
     pub(crate) fn evaluate_condition_with_driver(
         &mut self,
         condition: &mut Condition,

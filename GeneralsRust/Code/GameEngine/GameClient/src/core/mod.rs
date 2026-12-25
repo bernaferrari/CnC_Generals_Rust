@@ -87,19 +87,6 @@ impl Region3D {
             && query.y < self.hi.y
     }
 
-    /// C++ `Region3D::isInRegionWithZ` — strict `lo < q < hi`.
-    pub fn is_in_region_with_z(&self, query: &crate::system::Coord3D) -> bool {
-        self.is_in_region_no_z(query) && self.lo.z < query.z && query.z < self.hi.z
-    }
-}
-
-/// Time of day enumeration for lighting and visual effects
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum TimeOfDayType {
-    Morning,
-    Afternoon,
-    Evening,
-    Night,
 }
 
 #[cfg(test)]
@@ -112,14 +99,6 @@ mod tests {
         assert_eq!(MAX_CLIENT_TRANSLATORS, 32);
         assert_eq!(DRAWABLE_HASH_SIZE, 8192);
         assert_eq!(INVALID_DRAWABLE_ID, DrawableId(0));
-    }
-
-    #[test]
-    fn test_time_of_day_values() {
-        crate::test_support::ensure_ambient_host();
-        let morning = TimeOfDayType::Morning;
-        let afternoon = TimeOfDayType::Afternoon;
-        assert_ne!(morning, afternoon);
     }
 
     #[test]

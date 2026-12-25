@@ -139,25 +139,6 @@ impl CollisionMath {
         ctx.finalize(result)
     }
 
-    /// Test if point is inside triangle
-    fn point_in_triangle(point: &Vec3, v0: &Vec3, v1: &Vec3, v2: &Vec3, normal: &Vec3) -> bool {
-        // Use barycentric coordinates
-        let edge0 = *v1 - *v0;
-        let edge1 = *v2 - *v1;
-        let edge2 = *v0 - *v2;
-
-        let c0 = edge0.cross(*point - *v0);
-        let c1 = edge1.cross(*point - *v1);
-        let c2 = edge2.cross(*point - *v2);
-
-        // All cross products should point in same direction as normal
-        let d0 = c0.dot(*normal);
-        let d1 = c1.dot(*normal);
-        let d2 = c2.dot(*normal);
-
-        d0 >= -EPSILON && d1 >= -EPSILON && d2 >= -EPSILON
-    }
-
     /// OBBox-Triangle swept collision test
     pub fn obbox_triangle_swept(
         obbox: &OBBoxClass,
@@ -198,45 +179,6 @@ impl CollisionMath {
         } else {
             false
         }
-    }
-
-    /// AABox-Triangle static intersection test
-    pub fn aabox_triangle_intersect(aabox: &AABoxClass, triangle: &Triangle) -> bool {
-        // Use SAT with box in local space
-        let tri_v0 = triangle.vertices[0] - aabox.center;
-        let tri_v1 = triangle.vertices[1] - aabox.center;
-        let tri_v2 = triangle.vertices[2] - aabox.center;
-
-        Self::test_axis_aabox_tri(Vec3::X, &aabox.extent, &tri_v0, &tri_v1, &tri_v2)
-            && Self::test_axis_aabox_tri(Vec3::Y, &aabox.extent, &tri_v0, &tri_v1, &tri_v2)
-            && Self::test_axis_aabox_tri(Vec3::Z, &aabox.extent, &tri_v0, &tri_v1, &tri_v2)
-            && {
-                let tri_normal = (tri_v1 - tri_v0).cross(tri_v2 - tri_v0).normalize_or_zero();
-                Self::test_axis_aabox_tri(tri_normal, &aabox.extent, &tri_v0, &tri_v1, &tri_v2)
-            }
-            && {
-                // Test edge cross products
-                let tri_edges = [tri_v1 - tri_v0, tri_v2 - tri_v1, tri_v0 - tri_v2];
-                let box_edges = [Vec3::X, Vec3::Y, Vec3::Z];
-
-                box_edges.iter().all(|&box_edge| {
-                    tri_edges.iter().all(|&tri_edge| {
-                        let axis = box_edge.cross(tri_edge);
-                        if axis.length_squared() > EPSILON {
-                            let axis_norm = axis.normalize();
-                            Self::test_axis_aabox_tri(
-                                axis_norm,
-                                &aabox.extent,
-                                &tri_v0,
-                                &tri_v1,
-                                &tri_v2,
-                            )
-                        } else {
-                            true
-                        }
-                    })
-                })
-            }
     }
 
     /// C++ `colmathobbobb.cpp::intersect_obb_obb`.
@@ -519,20 +461,6 @@ impl AabTriSweep {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn test_aabox_triangle_intersect() {
-        let aabox = AABoxClass::from_center_extent(Vec3::ZERO, Vec3::splat(1.0));
-        let triangle = Triangle {
-            vertices: [
-                Vec3::new(-0.5, -0.5, 0.0),
-                Vec3::new(0.5, -0.5, 0.0),
-                Vec3::new(0.0, 0.5, 0.0),
-            ],
-            normal: Vec3::Z,
-        };
-        assert!(CollisionMath::aabox_triangle_intersect(&aabox, &triangle));
-    }
 
     #[test]
     fn test_obbox_triangle_intersection() {

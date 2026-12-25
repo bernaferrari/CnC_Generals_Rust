@@ -67,16 +67,12 @@
 #[allow(clippy::struct_excessive_bools)]
 pub mod aabox;
 pub mod aaplane;
-pub mod affine;
-pub mod cardinal_spline;
 pub mod castres;
-pub mod catmull_rom_spline;
 pub mod collision;
 pub mod culling;
 pub mod curve;
 pub mod euler;
 pub mod frustum;
-pub mod hermite_spline;
 pub mod line_segment;
 pub mod lookup_table;
 pub mod matrix3;
@@ -93,42 +89,29 @@ pub mod quat;
 pub mod quat_extensions;
 pub mod rect;
 pub mod sphere;
-pub mod tcb_spline;
 pub mod triangle;
 pub mod vec2_extensions;
 // Core math modules - import from the comprehensive implementation
 pub mod vector2;
 pub mod vector2i;
 pub mod vector3;
-pub mod vector3_random;
 pub mod vector3i;
 pub mod vector4;
 pub mod vector_extensions;
 pub mod vector_processor;
-pub mod vehicle_curve;
 pub mod wwmath;
 pub mod wwmath_ids;
 
 // Re-export all core types for convenient usage
 pub use aabox::{AABox, MinMaxAABox, OverlapResult};
 pub use aaplane::{AAPlane, AxisEnum};
-pub use cardinal_spline::{CardinalSpline1D, CardinalSpline3D};
 pub use castres::{CastResultStruct, raycast_flags};
-pub use catmull_rom_spline::{CatmullRomSpline1D, CatmullRomSpline3D};
-pub use collision::{
-    COINCIDENCE_EPSILON, COLLISION_EPSILON, CastResult, CollisionMath, CollisionStats, OverlapType,
-};
-pub use culling::{
-    AABTreeCullSystem, AABTreeNode, CullCollection, CullStats, CullSystem, CullType, Cullable,
-    GridCullSystem,
-};
-pub use culling::{CollisionMath as CullCollisionMath, OverlapType as CullOverlapType};
-pub use curve::{
-    Curve1D, Curve3D, CurveKey1D, CurveKey3D, LinearCurve1D, LinearCurve3D, Tangents1D, Tangents3D,
-};
+pub use collision::{COINCIDENCE_EPSILON, COLLISION_EPSILON, CastResult, CollisionMath, CollisionStats};
+pub use culling::{AABTreeNode, CullStats, Cullable};
+pub use culling::CollisionMath as CullCollisionMath;
+pub use curve::Curve1D;
 pub use euler::{EulerAngles, EulerOrder};
 pub use frustum::Frustum;
-pub use hermite_spline::{HermiteSpline1D, HermiteSpline3D};
 pub use line_segment::LineSegment;
 pub use lookup_table::{
     Curve1D as LookupCurve1D, LinearCurve as LookupLinearCurve, LookupTable, LookupTableManager,
@@ -140,36 +123,25 @@ pub use matrix4::Matrix4;
 pub use matrix4::Matrix4 as Mat4;
 pub use normal_cone::NormalCone;
 pub use obbox::OBBox;
-pub use ode::{HarmonicOscillator, IntegrationSystem, ODESystem, StateVector};
 pub use plane::{Plane, PlaneSide};
 pub use pot::{find_pot, find_pot_log2, is_power_of_2, next_power_of_2, prev_power_of_2};
 pub use quat::Quaternion;
 pub use rect::Rect;
 
 pub use sphere::{Sphere, add_spheres, spheres_intersect, transform_sphere};
-pub use tcb_spline::{TcbParams, TcbSpline1D, TcbSpline3D};
 pub use triangle::{
     TRI_RAYCAST_FLAG_HIT_EDGE, TRI_RAYCAST_FLAG_NONE, TRI_RAYCAST_FLAG_START_IN_TRI, Triangle,
     cast_semi_infinite_axis_aligned_ray_to_triangle, point_in_triangle_2d,
 };
 pub use vector_extensions::Vec3Extensions;
-pub use vector_processor::VectorProcessor;
 pub use vector2::Vector2;
 pub use vector2i::Vector2i;
 pub use vector3::Vector3;
 pub use vector3::Vector3 as Vec3;
-pub use vector3_random::{
-    RandomizerClassId, Vector3HollowSphereRandomizer, Vector3Randomizer, Vector3SolidBoxRandomizer,
-    Vector3SolidCylinderRandomizer, Vector3SolidSphereRandomizer,
-};
 pub use vector3i::{Vector3i, Vector3i16};
 pub use vector4::Vector4;
-pub use vehicle_curve::{ArcInfo, VehicleCurve};
-pub use wwmath::{DEG_TO_RAD, EPSILON, EPSILON2, PI, RAD_TO_DEG, SQRT2, WWMath, WwMathRng};
+pub use wwmath::{DEG_TO_RAD, EPSILON, EPSILON2, PI, WWMath, WwMathRng};
 pub use wwmath_ids::*;
-
-/// WWMath version information
-pub const WWMATH_VERSION: &str = "0.1.0";
 
 /// Initialize the WWMath system
 /// This should be called once during application startup
@@ -178,10 +150,3 @@ pub fn init() -> Result<(), Box<dyn std::error::Error>> {
     Ok(())
 }
 
-/// Get WWMath system information
-pub fn system_info() -> String {
-    format!(
-        "WWMath v{} - Comprehensive 3D Mathematics Library",
-        WWMATH_VERSION
-    )
-}

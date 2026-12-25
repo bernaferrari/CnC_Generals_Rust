@@ -1,5 +1,4 @@
 use super::*;
-use game_engine::common::game_engine::init_game_engine;
 use game_engine::common::system::radar::{Coord3D as RadarCoord3D, RadarEventType, RadarSystem};
 use game_engine::common::ascii_string::AsciiString;
 use gamelogic::common::GeometryInfo;
@@ -175,24 +174,6 @@ fn set_test_object_position(
         .expect("test object position");
 }
 
-fn give_test_damage_weapon(object: &Arc<RwLock<gamelogic::object::Object>>, range: Real) {
-    // Match GameLogic factory attack fixtures: default (unflagged) weapon set,
-    // unlimited clip, then reload so estimate_weapon_damage is non-zero.
-    // clip_size=1 without reload leaves OutOfAmmo → InvalidShot.
-    let mut template = WeaponTemplate::new("ContextAttackTestWeapon".to_string());
-    template.primary_damage = 10.0;
-    template.attack_range = range;
-    template.damage_type = DamageType::Unresistable;
-
-    let mut set = WeaponTemplateSet::new();
-    set.set_weapon_template(WeaponSlotType::Primary, Arc::new(template));
-
-    let mut guard = object.write().unwrap();
-    guard.weapon_set.add_weapon_template_set(set);
-    guard.refresh_weapon_set().unwrap();
-    guard.reload_all_ammo(true).unwrap();
-}
-
 fn exact_context_test_object(
     id: ObjectID,
     name: &str,
@@ -342,49 +323,6 @@ fn command_translator_selection_limit_positive_like_cpp() {
 }
 
 #[test]
-fn command_pick_profile_accepts_registered_selectable_objects_like_cpp() {
-    crate::test_support::ensure_ambient_host();
-    let _guard = test_state_lock();
-    let team = setup_local_player_team();
-    let object = register_test_object(78_001, vec![KindOf::Selectable, KindOf::Infantry], team);
-
-    let guard = object.read().unwrap();
-    assert!(object_matches_context_pick_profile(
-        &guard,
-        ContextPickProfile::default()
-    ));
-    drop(guard);
-
-    OBJECT_REGISTRY.unregister_object(78_001);
-}
-
-#[test]
-fn command_pick_profile_respects_force_attackable_option_like_cpp() {
-    crate::test_support::ensure_ambient_host();
-    let _guard = test_state_lock();
-    let team = setup_local_player_team();
-    let object = register_test_object(78_002, vec![KindOf::ForceAttackable], team);
-
-    let guard = object.read().unwrap();
-    assert!(!object_matches_context_pick_profile(
-        &guard,
-        ContextPickProfile::default()
-    ));
-    assert!(object_matches_context_pick_profile(
-        &guard,
-        ContextPickProfile {
-            include_selectable: false,
-            include_force_attackable: true,
-            include_mines: false,
-            include_shrubbery: false,
-        }
-    ));
-    drop(guard);
-
-    OBJECT_REGISTRY.unregister_object(78_002);
-}
-
-#[test]
 fn command_object_pick_distance_matches_point_radius_and_region_bounds() {
     crate::test_support::ensure_ambient_host();
     let _guard = test_state_lock();
@@ -405,131 +343,6 @@ fn command_object_pick_distance_matches_point_radius_and_region_bounds() {
         object_pick_distance(&pos, &point_region, true, Some(&point_world), 4.0),
         None
     );
-}
-
-#[test]
-fn command_context_attack_accepts_after_moving_like_cpp() {
-    crate::test_support::ensure_ambient_host();
-    let _guard = test_state_lock();
-    let exact_port = active_selection_port_for_test();
-    let team = setup_local_player_team();
-    // C++ WeaponSet attack legality: NewTarget FROM_PLAYER requires ENEMIES
-    // (or SCRIPT_TARGETABLE non-ally). Same-team fixtures always NotPossible.
-    let enemy_team = Arc::new(RwLock::new(Team::new(AsciiString::from("teamEnemy"), 2)));
-    enemy_team
-        .write()
-        .unwrap()
-        .set_controlling_player_id(Some(1));
-    {
-        let list = player_list();
-        let mut guard = list.write().unwrap();
-        guard.add_player(Arc::new(RwLock::new(Player::new(1))));
-        // C++ default player map is Neutral; NewTarget FROM_PLAYER needs Enemies.
-        if let Some(p0) = guard.get_player(0).cloned() {
-            p0.write()
-                .unwrap()
-                .set_player_relationship_by_index(1, Relationship::Enemies);
-        }
-    }
-    // C++ Object::isAbleToAttack: CanAttack kind (or AI+weapon). Test
-    // objects have no AI, so mark CanAttack like combat infantry templates.
-    let attacker = register_test_object(
-        78_010,
-        vec![KindOf::Selectable, KindOf::Infantry, KindOf::CanAttack],
-        team,
-    );
-    let far_target = register_test_object(78_012, vec![KindOf::Selectable], enemy_team);
-
-    give_test_damage_weapon(&attacker, 25.0);
-    set_test_object_position(&attacker, 0.0, 0.0, 0.0);
-    set_test_object_position(&far_target, 100.0, 0.0, 0.0);
-
-    let selection = HashSet::from([78_010]);
-
-    assert_eq!(
-        selection_attack_result(Some(0), &selection, 78_012, Some(&exact_port)),
-        CanAttackResult::PossibleAfterMoving
-    );
-    assert!(selection_can_attack_target(Some(0), &selection, 78_012, Some(&exact_port)));
-
-    OBJECT_REGISTRY.unregister_object(78_010);
-    OBJECT_REGISTRY.unregister_object(78_012);
-}
-
-#[test]
-fn command_context_attack_rejects_not_possible_like_cpp() {
-    crate::test_support::ensure_ambient_host();
-    let _guard = test_state_lock();
-    let exact_port = active_selection_port_for_test();
-    let local_team = setup_local_player_team();
-    let other_team = Arc::new(RwLock::new(Team::new(AsciiString::from("teamOther"), 2)));
-    other_team
-        .write()
-        .unwrap()
-        .set_controlling_player_id(Some(1));
-
-    let unarmed = register_test_object(
-        78_020,
-        vec![KindOf::Selectable, KindOf::Infantry],
-        local_team,
-    );
-    let target = register_test_object(
-        78_021,
-        vec![KindOf::Selectable, KindOf::Vehicle],
-        other_team,
-    );
-
-    let selection = HashSet::from([78_020]);
-
-    assert_eq!(
-        selection_attack_result(Some(0), &selection, 78_021, Some(&exact_port)),
-        CanAttackResult::NotPossible
-    );
-    assert!(!selection_can_attack_target(Some(0), &selection, 78_021, Some(&exact_port)));
-
-    give_test_damage_weapon(&unarmed, 25.0);
-    assert!(!selection_can_attack_target(Some(1), &selection, 78_021, Some(&exact_port)));
-
-    drop(target);
-    drop(unarmed);
-    OBJECT_REGISTRY.unregister_object(78_020);
-    OBJECT_REGISTRY.unregister_object(78_021);
-}
-
-#[test]
-fn command_context_enter_accepts_local_infantry_into_unmanned_vehicle_like_cpp() {
-    crate::test_support::ensure_ambient_host();
-    let _guard = test_state_lock();
-    let team = setup_local_player_team();
-    {
-        let player = player_list()
-            .read()
-            .unwrap()
-            .get_player(0)
-            .cloned()
-            .unwrap();
-        player
-            .write()
-            .unwrap()
-            .set_player_type(PlayerType::Computer, false);
-    }
-    let infantry = register_test_object(
-        78_030,
-        vec![KindOf::Selectable, KindOf::Infantry],
-        team.clone(),
-    );
-    let vehicle = register_test_object(78_031, vec![KindOf::Selectable, KindOf::Vehicle], team);
-    vehicle.write().unwrap().set_disabled_unmanned();
-
-    let selection = HashSet::from([78_030]);
-
-    assert!(exact_actions_for_test(Some(0), &selection).can_enter_target(78_031));
-    assert!(!exact_actions_for_test(Some(1), &selection).can_enter_target(78_031));
-
-    drop(vehicle);
-    drop(infantry);
-    OBJECT_REGISTRY.unregister_object(78_030);
-    OBJECT_REGISTRY.unregister_object(78_031);
 }
 
 #[test]
@@ -644,87 +457,6 @@ fn command_context_salvage_rejects_non_salvage_crates_like_cpp() {
 }
 
 #[test]
-fn test_meta_stop_enqueues_do_stop_command() {
-    crate::test_support::ensure_ambient_host();
-    let _guard = test_state_lock();
-    get_command_list().write().unwrap().clear_all_commands();
-
-    let mut translator = CommandTranslator::new();
-    let disposition =
-        translator.translate_game_message(&GameMessage::new(GameMessageType::MetaStop));
-
-    assert_eq!(disposition, GameMessageDisposition::DestroyMessage);
-    let messages = get_command_list().read().unwrap().snapshot_messages();
-    assert_eq!(messages.len(), 1);
-    assert_eq!(messages[0].get_type(), &GameMessageType::DoStop);
-
-    get_command_list().write().unwrap().clear_all_commands();
-}
-
-#[test]
-fn test_meta_scatter_enqueues_do_scatter_command() {
-    crate::test_support::ensure_ambient_host();
-    let _guard = test_state_lock();
-    get_command_list().write().unwrap().clear_all_commands();
-
-    let mut translator = CommandTranslator::new();
-    let disposition =
-        translator.translate_game_message(&GameMessage::new(GameMessageType::MetaScatter));
-
-    assert_eq!(disposition, GameMessageDisposition::DestroyMessage);
-    let messages = get_command_list().read().unwrap().snapshot_messages();
-    assert_eq!(messages.len(), 1);
-    assert_eq!(messages[0].get_type(), &GameMessageType::DoScatter);
-
-    get_command_list().write().unwrap().clear_all_commands();
-}
-
-#[test]
-fn test_meta_create_formation_enqueues_create_formation_command() {
-    crate::test_support::ensure_ambient_host();
-    let _guard = test_state_lock();
-    get_command_list().write().unwrap().clear_all_commands();
-
-    let mut translator = CommandTranslator::new();
-    let disposition =
-        translator.translate_game_message(&GameMessage::new(GameMessageType::MetaCreateFormation));
-
-    assert_eq!(disposition, GameMessageDisposition::DestroyMessage);
-    let messages = get_command_list().read().unwrap().snapshot_messages();
-    assert_eq!(messages.len(), 1);
-    assert_eq!(
-        messages[0].get_type(),
-        &GameMessageType::CreateFormation(Vec::new())
-    );
-
-    get_command_list().write().unwrap().clear_all_commands();
-}
-
-#[test]
-fn test_meta_path_build_commands_are_enqueued() {
-    crate::test_support::ensure_ambient_host();
-    let _guard = test_state_lock();
-
-    for message_type in [
-        GameMessageType::MetaBeginPathBuild,
-        GameMessageType::MetaEndPathBuild,
-    ] {
-        get_command_list().write().unwrap().clear_all_commands();
-        let mut translator = CommandTranslator::new();
-
-        let disposition =
-            translator.translate_game_message(&GameMessage::new(message_type.clone()));
-
-        assert_eq!(disposition, GameMessageDisposition::DestroyMessage);
-        let messages = get_command_list().read().unwrap().snapshot_messages();
-        assert_eq!(messages.len(), 1);
-        assert_eq!(messages[0].get_type(), &message_type);
-    }
-
-    get_command_list().write().unwrap().clear_all_commands();
-}
-
-#[test]
 fn test_meta_view_last_radar_event_centers_tactical_view() {
     crate::test_support::ensure_ambient_host();
     with_receiving_ui(|ui| {
@@ -771,46 +503,6 @@ fn test_meta_view_last_radar_event_centers_tactical_view() {
 }
 
 #[test]
-fn test_meta_all_cheer_only_enqueues_in_multiplayer() {
-    crate::test_support::ensure_ambient_host();
-    let _guard = test_state_lock();
-    get_command_list().write().unwrap().clear_all_commands();
-
-    get_game_logic()
-        .lock()
-        .unwrap()
-        .set_game_mode(GAME_SINGLE_PLAYER);
-    let mut translator = CommandTranslator::new();
-    let disposition =
-        translator.translate_game_message(&GameMessage::new(GameMessageType::MetaAllCheer));
-
-    assert_eq!(disposition, GameMessageDisposition::DestroyMessage);
-    assert!(
-        get_command_list()
-            .read()
-            .unwrap()
-            .snapshot_messages()
-            .is_empty()
-    );
-
-    get_game_logic().lock().unwrap().set_game_mode(GAME_LAN);
-    let mut translator = CommandTranslator::new();
-    let disposition =
-        translator.translate_game_message(&GameMessage::new(GameMessageType::MetaAllCheer));
-
-    assert_eq!(disposition, GameMessageDisposition::DestroyMessage);
-    let messages = get_command_list().read().unwrap().snapshot_messages();
-    assert_eq!(messages.len(), 1);
-    assert_eq!(messages[0].get_type(), &GameMessageType::DoCheer);
-
-    get_game_logic()
-        .lock()
-        .unwrap()
-        .set_game_mode(GAME_SINGLE_PLAYER);
-    get_command_list().write().unwrap().clear_all_commands();
-}
-
-#[test]
 fn test_meta_toggle_fast_forward_replay_only_toggles_in_replay() {
     crate::test_support::ensure_ambient_host();
     let _guard = test_state_lock();
@@ -849,60 +541,6 @@ fn test_meta_toggle_fast_forward_replay_only_toggles_in_replay() {
         .lock()
         .unwrap()
         .set_game_mode(GAME_SINGLE_PLAYER);
-}
-
-#[test]
-fn test_meta_demo_instant_quit_sets_engine_quitting_and_clears_game() {
-    crate::test_support::ensure_ambient_host();
-    let _guard = test_state_lock();
-    let engine = init_game_engine();
-    engine.lock().set_quitting(false);
-    get_game_logic()
-        .lock()
-        .unwrap()
-        .set_game_mode(GAME_SINGLE_PLAYER);
-
-    let mut translator = CommandTranslator::new();
-    let disposition =
-        translator.translate_game_message(&GameMessage::new(GameMessageType::MetaDemoInstantQuit));
-
-    assert_eq!(disposition, GameMessageDisposition::DestroyMessage);
-    assert!(engine.lock().get_quitting());
-    assert_eq!(get_game_logic().lock().unwrap().get_game_mode(), GAME_NONE);
-
-    engine.lock().set_quitting(false);
-    get_game_logic()
-        .lock()
-        .unwrap()
-        .set_game_mode(GAME_SINGLE_PLAYER);
-}
-
-#[test]
-fn test_unimplemented_cpp_meta_commands_are_consumed_without_commands() {
-    crate::test_support::ensure_ambient_host();
-    let _guard = test_state_lock();
-
-    for message_type in [
-        GameMessageType::MetaDeploy,
-        GameMessageType::MetaFollow,
-        GameMessageType::MetaChatPlayers,
-        GameMessageType::MetaChatAllies,
-        GameMessageType::MetaChatEveryone,
-    ] {
-        get_command_list().write().unwrap().clear_all_commands();
-        let mut translator = CommandTranslator::new();
-
-        let disposition = translator.translate_game_message(&GameMessage::new(message_type));
-
-        assert_eq!(disposition, GameMessageDisposition::DestroyMessage);
-        assert!(
-            get_command_list()
-                .read()
-                .unwrap()
-                .snapshot_messages()
-                .is_empty()
-        );
-    }
 }
 
 #[test]

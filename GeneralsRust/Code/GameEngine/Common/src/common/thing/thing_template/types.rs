@@ -191,8 +191,6 @@ impl ShadowType {
     pub const Decal: Self = Self(0x01);
     pub const Volume: Self = Self(0x02);
     pub const Projection: Self = Self(0x04);
-    pub const DirectionalProjection: Self = Self(0x10);
-    pub const AlphaDecal: Self = Self(0x20);
 
     pub fn bits(self) -> u8 {
         self.0

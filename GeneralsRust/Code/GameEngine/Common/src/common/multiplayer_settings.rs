@@ -144,11 +144,6 @@ impl MultiplayerSettings {
         self.get_color_definition(which).map(|c| c.color)
     }
 
-    /// Packed night color from the same definition `getColor` would return.
-    pub fn get_night_color(&self, which: i32) -> Option<MultiplayerColor> {
-        self.get_color_definition(which).map(|c| c.color_night)
-    }
-
     /// C++ MultiplayerSettings::findMultiplayerColorDefinitionByName — tooltip only.
     pub fn find_multiplayer_color_definition_by_name(
         &self,

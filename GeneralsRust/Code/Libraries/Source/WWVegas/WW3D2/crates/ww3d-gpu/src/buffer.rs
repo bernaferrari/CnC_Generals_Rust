@@ -371,24 +371,10 @@ pub const UNIFORM: wgpu::BufferUsages =
 pub const STORAGE: wgpu::BufferUsages = wgpu::BufferUsages::STORAGE
     .union(wgpu::BufferUsages::COPY_DST)
     .union(wgpu::BufferUsages::COPY_SRC);
-/// Staging buffer usage constant
-pub const STAGING: wgpu::BufferUsages = wgpu::BufferUsages::COPY_SRC
-    .union(wgpu::BufferUsages::COPY_DST)
-    .union(wgpu::BufferUsages::MAP_READ)
-    .union(wgpu::BufferUsages::MAP_WRITE);
 
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn test_buffer_usage_constants() {
-        assert!(VERTEX.contains(wgpu::BufferUsages::VERTEX));
-        assert!(INDEX.contains(wgpu::BufferUsages::INDEX));
-        assert!(UNIFORM.contains(wgpu::BufferUsages::UNIFORM));
-        assert!(STORAGE.contains(wgpu::BufferUsages::STORAGE));
-        assert!(STAGING.contains(wgpu::BufferUsages::MAP_READ));
-    }
 
     #[test]
     fn test_buffer_stats() {

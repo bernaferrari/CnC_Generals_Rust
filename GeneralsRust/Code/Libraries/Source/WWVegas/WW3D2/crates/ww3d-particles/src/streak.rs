@@ -100,13 +100,6 @@ impl StreakLine {
         line
     }
 
-    /// Reset the line
-    pub fn reset_line(&mut self) {
-        self.points.clear();
-        self.colors.clear();
-        self.widths.clear();
-    }
-
     /// Get number of points
     pub fn get_num_points(&self) -> usize {
         self.points.len()
@@ -159,52 +152,6 @@ impl StreakLine {
         self.noise_amplitude = amplitude;
     }
 
-    /// Get noise amplitude
-    pub fn get_noise_amplitude(&self) -> f32 {
-        self.noise_amplitude
-    }
-
-    /// Get merge abort factor
-    pub fn get_merge_abort_factor(&self) -> f32 {
-        self.merge_abort_factor
-    }
-
-    /// Set texture tile factor
-    pub fn set_texture_tile_factor(&mut self, factor: f32) {
-        assert!(factor >= 0.0, "Texture tile factor must be non-negative");
-        self.texture_tile_factor = factor;
-    }
-
-    /// Get texture tile factor
-    pub fn get_texture_tile_factor(&self) -> f32 {
-        self.texture_tile_factor
-    }
-
-    /// Set UV offset rate
-    pub fn set_uv_offset_rate(&mut self, rate: Vec2) {
-        self.uv_offset_rate = rate;
-    }
-
-    /// Get UV offset rate
-    pub fn get_uv_offset_rate(&self) -> Vec2 {
-        self.uv_offset_rate
-    }
-
-    /// Set freeze random
-    pub fn set_freeze_random(&mut self, onoff: bool) {
-        self.freeze_random = onoff;
-    }
-
-    /// Set disable sorting
-    pub fn set_disable_sorting(&mut self, onoff: bool) {
-        self.sorting_disabled = onoff;
-    }
-
-    /// Set end caps enabled
-    pub fn set_end_caps(&mut self, onoff: bool) {
-        self.end_caps_enabled = onoff;
-    }
-
     /// Set texture
     pub fn set_texture(&mut self, texture: wgpu::Texture) {
         self.texture = Some(texture);
@@ -222,11 +169,6 @@ impl StreakLine {
         self.shader = shader;
         // Recreate pipeline with new shader
         self.update_render_pipeline();
-    }
-
-    /// Get shader
-    pub fn get_shader(&self) -> &wgpu::ShaderModule {
-        &self.shader
     }
 
     /// Set locations, widths, and colors for all points

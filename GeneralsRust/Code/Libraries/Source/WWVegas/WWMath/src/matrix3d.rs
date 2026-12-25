@@ -38,33 +38,6 @@ impl Matrix3D {
         Self::IDENTITY
     }
 
-    /// 90 degree X-axis rotation matrix
-    pub const ROTATE_X90: Matrix3D = Matrix3D {
-        row: [
-            Vector4::new(1.0, 0.0, 0.0, 0.0),
-            Vector4::new(0.0, 0.0, -1.0, 0.0),
-            Vector4::new(0.0, 1.0, 0.0, 0.0),
-        ],
-    };
-
-    /// 90 degree Y-axis rotation matrix
-    pub const ROTATE_Y90: Matrix3D = Matrix3D {
-        row: [
-            Vector4::new(0.0, 0.0, 1.0, 0.0),
-            Vector4::new(0.0, 1.0, 0.0, 0.0),
-            Vector4::new(-1.0, 0.0, 0.0, 0.0),
-        ],
-    };
-
-    /// 90 degree Z-axis rotation matrix
-    pub const ROTATE_Z90: Matrix3D = Matrix3D {
-        row: [
-            Vector4::new(0.0, -1.0, 0.0, 0.0),
-            Vector4::new(1.0, 0.0, 0.0, 0.0),
-            Vector4::new(0.0, 0.0, 1.0, 0.0),
-        ],
-    };
-
     /// Create a new Matrix3D
     pub fn new() -> Self {
         Self::IDENTITY
@@ -106,22 +79,6 @@ impl Matrix3D {
         }
     }
 
-    /// Create a Matrix3D from three row vectors and a translation
-    pub fn from_rows_and_translation(
-        r0: Vector3,
-        r1: Vector3,
-        r2: Vector3,
-        translation: Vector3,
-    ) -> Self {
-        Self {
-            row: [
-                Vector4::new(r0.x, r0.y, r0.z, translation.x),
-                Vector4::new(r1.x, r1.y, r1.z, translation.y),
-                Vector4::new(r2.x, r2.y, r2.z, translation.z),
-            ],
-        }
-    }
-
     /// Create a Matrix3D from an axis-angle rotation
     pub fn from_axis_angle(axis: Vector3, angle: f32) -> Self {
         let mut matrix = Self::new();
@@ -136,17 +93,6 @@ impl Matrix3D {
                 Vector4::new(1.0, 0.0, 0.0, translation.x),
                 Vector4::new(0.0, 1.0, 0.0, translation.y),
                 Vector4::new(0.0, 0.0, 1.0, translation.z),
-            ],
-        }
-    }
-
-    /// Create a scale matrix
-    pub fn create_scale(scale: Vector3) -> Self {
-        Self {
-            row: [
-                Vector4::new(scale.x, 0.0, 0.0, 0.0),
-                Vector4::new(0.0, scale.y, 0.0, 0.0),
-                Vector4::new(0.0, 0.0, scale.z, 0.0),
             ],
         }
     }
@@ -478,29 +424,6 @@ impl Matrix3D {
         }
 
         true
-    }
-
-    /// Re-orthogonalize the matrix
-    pub fn re_orthogonalize(&mut self) {
-        let x = Vector3::new(self.row[0].x, self.row[0].y, self.row[0].z);
-        let y = Vector3::new(self.row[1].x, self.row[1].y, self.row[1].z);
-        let _z = Vector3::new(self.row[2].x, self.row[2].y, self.row[2].z);
-
-        let ortho_x = x.normalize();
-        let ortho_z = x.cross(y).normalize();
-        let ortho_y = ortho_z.cross(ortho_x);
-
-        self.row[0].x = ortho_x.x;
-        self.row[0].y = ortho_x.y;
-        self.row[0].z = ortho_x.z;
-
-        self.row[1].x = ortho_y.x;
-        self.row[1].y = ortho_y.y;
-        self.row[1].z = ortho_y.z;
-
-        self.row[2].x = ortho_z.x;
-        self.row[2].y = ortho_z.y;
-        self.row[2].z = ortho_z.z;
     }
 
     /// Multiply two matrices without temporaries

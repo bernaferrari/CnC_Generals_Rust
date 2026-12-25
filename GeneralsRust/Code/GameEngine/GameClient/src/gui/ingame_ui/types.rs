@@ -111,12 +111,6 @@ impl MilitarySubtitle {
         &self.display_lines
     }
 
-    pub fn visible_char_count(&self) -> usize {
-        self.display_lines
-            .iter()
-            .map(|line| line.chars().count())
-            .sum()
-    }
 }
 
 /// C++: InGameUI::FloatingTextData (InGameUI.h)
@@ -1235,64 +1229,3 @@ impl Default for SelectionBox {
     }
 }
 
-/// Command hint types. C++: GameMessage types used in InGameUI::createCommandHint() (InGameUI.cpp:2500-2772)
-///
-/// Maps from GameMessageType variants to the cursor assignment logic in createCommandHint.
-/// Each variant corresponds to one or more C++ GameMessage::Type values.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum CommandHintType {
-    /// C++: MSG_DO_MOVETO_HINT
-    MoveTo,
-    /// C++: MSG_DO_ATTACKMOVETO_HINT
-    AttackMoveTo,
-    /// C++: MSG_ADD_WAYPOINT_HINT
-    AddWaypoint,
-    /// C++: MSG_DO_ATTACK_OBJECT_HINT
-    AttackObject,
-    /// C++: MSG_DO_ATTACK_OBJECT_AFTER_MOVING_HINT
-    AttackObjectAfterMoving,
-    /// C++: MSG_DO_FORCE_ATTACK_OBJECT_HINT
-    ForceAttackObject,
-    /// C++: MSG_DO_FORCE_ATTACK_GROUND_HINT
-    ForceAttackGround,
-    /// C++: MSG_GET_REPAIRED_HINT
-    GetRepaired,
-    /// C++: MSG_DOCK_HINT
-    Dock,
-    /// C++: MSG_GET_HEALED_HINT
-    GetHealed,
-    /// C++: MSG_DO_REPAIR_HINT
-    DoRepair,
-    /// C++: MSG_RESUME_CONSTRUCTION_HINT
-    ResumeConstruction,
-    /// C++: MSG_ENTER_HINT
-    Enter,
-    /// C++: MSG_CONVERT_TO_CARBOMB_HINT
-    ConvertToCarbomb,
-    /// C++: MSG_HIJACK_HINT
-    Hijack,
-    /// C++: MSG_SABOTAGE_HINT
-    Sabotage,
-    /// C++: MSG_DEFECTOR_HINT
-    Defector,
-    /// C++: MSG_PICK_UP_PRISONER_HINT (ALLOW_SURRENDER conditional)
-    PickUpPrisoner,
-    /// C++: MSG_CAPTUREBUILDING_HINT
-    CaptureBuilding,
-    /// C++: MSG_HACK_HINT
-    Hack,
-    /// C++: MSG_IMPOSSIBLE_ATTACK_HINT
-    ImpossibleAttack,
-    /// C++: MSG_SET_RALLY_POINT_HINT
-    SetRallyPoint,
-    /// C++: MSG_DO_SPECIAL_POWER_OVERRIDE_DESTINATION_HINT
-    SpecialPowerOverrideDestination,
-    /// C++: MSG_DO_SALVAGE_HINT
-    DoSalvage,
-    /// C++: MSG_DO_INVALID_HINT
-    Invalid,
-    /// C++: MSG_VALID_GUICOMMAND_HINT
-    ValidGuiCommand,
-    /// C++: MSG_INVALID_GUICOMMAND_HINT
-    InvalidGuiCommand,
-}

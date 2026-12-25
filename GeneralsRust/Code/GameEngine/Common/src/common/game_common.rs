@@ -54,7 +54,6 @@ pub const MAX_PLAYER_COUNT: usize = 16;
 /// Player mask type - a bitmask that can uniquely represent each player
 pub type PlayerMaskType = u16;
 pub const PLAYERMASK_ALL: PlayerMaskType = 0xffff;
-pub const PLAYERMASK_NONE: PlayerMaskType = 0x0;
 
 /// Global general types
 pub const MAX_GLOBAL_GENERAL_TYPES: usize = 9; // number of playable General Types, not including the boss
@@ -238,37 +237,10 @@ pub fn is_forced_attack(attack_type: AbleToAttackType) -> bool {
     (attack_type as u32 & ATTACK_FORCED) != 0
 }
 
-/// Check if attack is continued
-pub fn is_continued_attack(attack_type: AbleToAttackType) -> bool {
-    (attack_type as u32 & ATTACK_CONTINUED) != 0
-}
-
 /// Veterancy level flags type
 pub type VeterancyLevelFlags = u32;
 
 pub const VETERANCY_LEVEL_FLAGS_ALL: VeterancyLevelFlags = 0xffffffff;
-pub const VETERANCY_LEVEL_FLAGS_NONE: VeterancyLevelFlags = 0x00000000;
-
-/// Get veterancy level flag
-pub fn get_veterancy_level_flag(flags: VeterancyLevelFlags, level: VeterancyLevel) -> bool {
-    (flags & (1u32 << (level as u32))) != 0
-}
-
-/// Set veterancy level flag
-pub fn set_veterancy_level_flag(
-    flags: VeterancyLevelFlags,
-    level: VeterancyLevel,
-) -> VeterancyLevelFlags {
-    flags | (1u32 << (level as u32))
-}
-
-/// Clear veterancy level flag
-pub fn clear_veterancy_level_flag(
-    flags: VeterancyLevelFlags,
-    level: VeterancyLevel,
-) -> VeterancyLevelFlags {
-    flags & !(1u32 << (level as u32))
-}
 
 /// Turret type enumeration
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -405,24 +377,4 @@ mod tests {
         assert!((diff - PI).abs() < f32::EPSILON);
     }
 
-    #[test]
-    fn test_veterancy_flags() {
-        let mut flags = VETERANCY_LEVEL_FLAGS_NONE;
-        flags = set_veterancy_level_flag(flags, VeterancyLevel::Veteran);
-
-        assert!(get_veterancy_level_flag(flags, VeterancyLevel::Veteran));
-        assert!(!get_veterancy_level_flag(flags, VeterancyLevel::Elite));
-
-        flags = clear_veterancy_level_flag(flags, VeterancyLevel::Veteran);
-        assert!(!get_veterancy_level_flag(flags, VeterancyLevel::Veteran));
-    }
-
-    #[test]
-    fn test_attack_type_checks() {
-        assert!(is_forced_attack(AbleToAttackType::NewTargetForced));
-        assert!(!is_forced_attack(AbleToAttackType::NewTarget));
-
-        assert!(is_continued_attack(AbleToAttackType::ContinuedTarget));
-        assert!(!is_continued_attack(AbleToAttackType::NewTarget));
-    }
 }

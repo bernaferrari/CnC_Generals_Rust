@@ -29,24 +29,6 @@ pub struct FxInvocation {
 }
 
 impl FxInvocation {
-    pub fn at_position(
-        primary: Option<Coord3D>,
-        matrix: Option<Matrix3D>,
-        primary_speed: f32,
-        secondary: Option<Coord3D>,
-        override_radius: f32,
-        cell_visible: bool,
-    ) -> Self {
-        Self {
-            primary,
-            matrix,
-            secondary,
-            primary_speed,
-            override_radius,
-            object: None,
-            visible: cell_visible,
-        }
-    }
     /// All redundant pose fields derive from the single driving observation.
     pub fn on_object(
         primary: Option<generals_presentation::fx::HostFxObjectPose>,

@@ -112,7 +112,6 @@ impl Formation {
             owner_player: owner,
         }
     }
-    pub fn update_center(&mut self, _object_lookup: &dyn FormationObjectLookup) {}
     pub fn set_movement_target(&mut self, target: Coord3D) {
         self.movement_target = Some(target);
         self.state = FormationState::Moving;

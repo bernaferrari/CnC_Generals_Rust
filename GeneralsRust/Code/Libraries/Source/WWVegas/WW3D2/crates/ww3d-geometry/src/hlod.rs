@@ -69,11 +69,6 @@ impl ModelArray {
         }
     }
 
-    /// Add a model to this LOD level
-    pub fn add_model(&mut self, model: Arc<dyn RenderObject>, bone_index: i32) {
-        self.models.push(ModelNode::new(Some(model), bone_index));
-    }
-
     /// Get model count
     pub fn model_count(&self) -> usize {
         self.models.len()
@@ -150,79 +145,6 @@ impl HLod {
         }
     }
 
-    /// Create HLOD from multiple LOD models
-    pub fn from_models(name: &str, models: Vec<Arc<dyn RenderObject>>, model_count: usize) -> Self {
-        let mut hlod = Self::new(name);
-
-        // Create LOD levels from models
-        let mut current_index = 0;
-        while current_index < models.len() {
-            let mut lod_array = ModelArray::new();
-            let models_in_lod = (models.len() - current_index).min(model_count);
-
-            for i in 0..models_in_lod {
-                if current_index + i < models.len() {
-                    lod_array.add_model(models[current_index + i].clone(), -1);
-                }
-            }
-
-            hlod.lods.push(lod_array);
-            current_index += model_count;
-        }
-
-        hlod.update_bounding_volumes();
-        hlod.recalculate_static_lod_factors();
-        hlod
-    }
-
-    /// Get LOD count
-    pub fn get_lod_count(&self) -> usize {
-        self.lods.len()
-    }
-
-    /// Get model count in a specific LOD level
-    pub fn get_lod_model_count(&self, lod_index: usize) -> usize {
-        self.lods.get(lod_index).map_or(0, |lod| lod.model_count())
-    }
-
-    /// Get bone index for a model in a specific LOD level
-    pub fn get_lod_model_bone(&self, lod_index: usize, model_index: usize) -> i32 {
-        self.lods
-            .get(lod_index)
-            .map_or(-1, |lod| lod.get_bone_index(model_index))
-    }
-
-    /// Get additional model count
-    pub fn get_additional_model_count(&self) -> usize {
-        self.additional_models.model_count()
-    }
-
-    /// Get bone index for an additional model
-    pub fn get_additional_model_bone(&self, model_index: usize) -> i32 {
-        self.additional_models.get_bone_index(model_index)
-    }
-
-    /// Add a model to a specific LOD level
-    pub fn add_lod_model(
-        &mut self,
-        lod_index: usize,
-        model: Arc<dyn RenderObject>,
-        bone_index: i32,
-    ) {
-        while self.lods.len() <= lod_index {
-            self.lods.push(ModelArray::new());
-        }
-        self.lods[lod_index].add_model(model, bone_index);
-        self.update_bounding_volumes();
-        self.rescan_bounding_box_index();
-    }
-
-    /// Add an additional model
-    pub fn add_additional_model(&mut self, model: Arc<dyn RenderObject>, bone_index: i32) {
-        self.additional_models.add_model(model, bone_index);
-        self.update_bounding_volumes();
-    }
-
     /// Set current LOD level
     pub fn set_lod_level(&mut self, lod: usize) {
         if lod < self.lods.len() {
@@ -289,33 +211,6 @@ impl HLod {
             if self.current_lod < minlod {
                 self.set_lod_level(minlod);
             }
-        }
-    }
-
-    /// Recalculate static LOD factors — C++ `Recalculate_Static_LOD_Factors`.
-    pub fn recalculate_static_lod_factors(&mut self) {
-        for lod in &mut self.lods {
-            lod.pixel_cost_per_area = 0.0;
-
-            let mut polycount = 0usize;
-            for model_node in &lod.models {
-                if let Some(model) = &model_node.model {
-                    if model.is_not_hidden_at_all() {
-                        polycount += model.get_num_polys();
-                    }
-                }
-            }
-
-            lod.non_pixel_cost = if polycount != 0 {
-                polycount as f32
-            } else {
-                0.000001
-            };
-            lod.benefit_factor = if polycount != 0 {
-                1.0 - (0.5 / ((polycount * polycount) as f32))
-            } else {
-                0.0
-            };
         }
     }
 
@@ -519,69 +414,6 @@ impl HLod {
             let additional_index = index - current_lod_count;
             self.additional_models.get_model(additional_index).cloned()
         }
-    }
-
-    /// Add sub-object
-    pub fn add_sub_object(&mut self, subobj: Arc<dyn RenderObject>) -> usize {
-        self.additional_models.add_model(subobj, -1);
-        self.update_bounding_volumes();
-        self.additional_models.model_count() - 1
-    }
-
-    /// Get sub-objects on a specific bone
-    pub fn get_num_sub_objects_on_bone(&self, bone_index: i32) -> usize {
-        let mut count = 0;
-
-        // Count in current LOD
-        if let Some(current_lod) = self.get_current_lod() {
-            count += current_lod
-                .models
-                .iter()
-                .filter(|node| node.bone_index == bone_index)
-                .count();
-        }
-
-        // Count in additional models
-        count += self
-            .additional_models
-            .models
-            .iter()
-            .filter(|node| node.bone_index == bone_index)
-            .count();
-
-        count
-    }
-
-    /// Get bone index for sub-object
-    pub fn get_sub_object_bone_index(&self, subobj: &Arc<dyn RenderObject>) -> i32 {
-        // Search in current LOD
-        if let Some(current_lod) = self.get_current_lod() {
-            for model_node in &current_lod.models {
-                if matches!(model_node.model.as_ref(), Some(model) if Arc::ptr_eq(model, subobj)) {
-                    return model_node.bone_index;
-                }
-            }
-        }
-
-        // Search in additional models
-        for model_node in &self.additional_models.models {
-            if matches!(model_node.model.as_ref(), Some(model) if Arc::ptr_eq(model, subobj)) {
-                return model_node.bone_index;
-            }
-        }
-
-        -1
-    }
-
-    /// Add sub-object to bone
-    pub fn add_sub_object_to_bone(
-        &mut self,
-        subobj: Arc<dyn RenderObject>,
-        bone_index: i32,
-    ) -> usize {
-        self.additional_models.add_model(subobj, bone_index);
-        self.update_bounding_volumes();
-        self.additional_models.model_count() - 1
     }
 
     // Internal helper methods
@@ -870,86 +702,4 @@ mod tests {
         }
     }
 
-    #[test]
-    fn test_hlod_creation() {
-        let hlod = HLod::new("test_hlod");
-        assert_eq!(hlod.name, "test_hlod");
-        assert_eq!(hlod.get_lod_count(), 0);
-        assert_eq!(hlod.current_lod, 0);
-    }
-
-    #[test]
-    fn test_hlod_from_models() {
-        let models: Vec<Arc<dyn RenderObject>> = vec![
-            Arc::new(MockRenderObject::new()),
-            Arc::new(MockRenderObject::new()),
-            Arc::new(MockRenderObject::new()),
-        ];
-
-        let hlod = HLod::from_models("test_hlod", models, 2);
-        assert_eq!(hlod.name, "test_hlod");
-        assert_eq!(hlod.get_lod_count(), 2);
-        assert_eq!(hlod.get_lod_model_count(0), 2);
-        assert_eq!(hlod.get_lod_model_count(1), 1);
-    }
-
-    #[test]
-    fn test_lod_management() {
-        let mut hlod = HLod::new("test_hlod");
-
-        let model1 = Arc::new(MockRenderObject::new());
-        let model2 = Arc::new(MockRenderObject::new());
-
-        hlod.add_lod_model(0, model1.clone(), -1);
-        hlod.add_lod_model(0, model2.clone(), 0);
-
-        assert_eq!(hlod.get_lod_count(), 1);
-        assert_eq!(hlod.get_lod_model_count(0), 2);
-        assert_eq!(hlod.get_lod_model_bone(0, 1), 0);
-
-        // Test current LOD
-        hlod.set_lod_level(0);
-        assert_eq!(hlod.get_lod_level(), 0);
-
-        // Test LOD increment/decrement
-        hlod.increment_lod();
-        assert_eq!(hlod.get_lod_level(), 0); // Can't increment beyond available LODs
-
-        hlod.add_lod_model(1, Arc::new(MockRenderObject::new()), -1);
-        hlod.increment_lod();
-        assert_eq!(hlod.get_lod_level(), 1);
-
-        hlod.decrement_lod();
-        assert_eq!(hlod.get_lod_level(), 0);
-    }
-
-    #[test]
-    fn test_additional_models() {
-        let mut hlod = HLod::new("test_hlod");
-
-        let model = Arc::new(MockRenderObject::new());
-        hlod.add_additional_model(model.clone(), 5);
-
-        assert_eq!(hlod.get_additional_model_count(), 1);
-        assert_eq!(hlod.get_additional_model_bone(0), 5);
-        assert_eq!(hlod.get_num_sub_objects(), 1);
-    }
-
-    #[test]
-    fn test_sub_object_management() {
-        let mut hlod = HLod::new("test_hlod");
-
-        let model1 = Arc::new(MockRenderObject::new());
-        let model2 = Arc::new(MockRenderObject::new());
-
-        let index1 = hlod.add_sub_object(model1.clone());
-        let index2 = hlod.add_sub_object_to_bone(model2.clone(), 10);
-
-        assert_eq!(index1, 0);
-        assert_eq!(index2, 1);
-        assert_eq!(hlod.get_num_sub_objects(), 2);
-        assert_eq!(hlod.get_num_sub_objects_on_bone(10), 1);
-        let model_trait: Arc<dyn RenderObject> = model2.clone();
-        assert_eq!(hlod.get_sub_object_bone_index(&model_trait), 10);
-    }
 }

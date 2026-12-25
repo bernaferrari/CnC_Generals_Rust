@@ -63,31 +63,6 @@ impl Energy {
         self.owner = owner;
     }
 
-    /// Return current energy production in kilowatts
-    /// Takes sabotage into account
-    ///
-    /// # C++ Reference
-    /// Energy.cpp lines 40-48
-    pub fn get_production(&self) -> i32 {
-        let current_frame = time::frame();
-
-        // C++ Energy.cpp line 42-45: Check for power sabotage
-        if current_frame < self.power_sabotaged_till_frame {
-            // Power sabotaged, therefore no power
-            0
-        } else {
-            self.energy_production
-        }
-    }
-
-    /// Return current energy consumption in kilowatts
-    ///
-    /// # C++ Reference
-    /// Energy.h line 51 (inline getter)
-    pub fn get_consumption(&self) -> i32 {
-        self.energy_consumption
-    }
-
     /// Check if we have sufficient power
     ///
     /// # C++ Reference

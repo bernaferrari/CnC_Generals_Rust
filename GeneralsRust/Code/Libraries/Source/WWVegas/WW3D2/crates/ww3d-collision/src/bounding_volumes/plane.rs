@@ -64,11 +64,6 @@ impl PlaneClass {
         self.distance
     }
 
-    /// Set the raw normal without changing D.
-    pub fn set_normal(&mut self, normal: Vec3) {
-        self.normal = normal;
-    }
-
     /// Initialize plane
     pub fn init(&mut self, normal: Vec3, distance: f32) {
         self.normal = normal;
@@ -89,48 +84,6 @@ impl PlaneClass {
     pub fn project_point(&self, point: Vec3) -> Vec3 {
         let distance = self.distance_to_point(point) / self.normal.length_squared();
         point - self.normal * distance
-    }
-
-    /// C++ `CollisionMath::Overlap_Test(Plane, point)` (COINCIDENCE_EPSILON).
-    pub fn classify_point(&self, point: Vec3) -> PlaneClassification {
-        self.classify_point_epsilon(point, 0.000001)
-    }
-
-    /// Classify point with epsilon
-    pub fn classify_point_epsilon(&self, point: Vec3, epsilon: f32) -> PlaneClassification {
-        let dist = self.distance_to_point(point);
-        if dist > epsilon {
-            PlaneClassification::Front
-        } else if dist < -epsilon {
-            PlaneClassification::Back
-        } else {
-            PlaneClassification::OnPlane
-        }
-    }
-
-    /// Check if point is in front of plane
-    pub fn is_in_front(&self, point: Vec3) -> bool {
-        self.distance_to_point(point) > 0.0
-    }
-
-    /// Whether the point is ON under the source coincidence tolerance.
-    pub fn is_on_plane(&self, point: Vec3) -> bool {
-        self.classify_point(point) == PlaneClassification::OnPlane
-    }
-
-    /// C++ `Compute_Intersection`: exact parallel rejection and closed [0, 1].
-    /// A coplanar segment has no unique intersection and returns None.
-    pub fn intersect_line_segment(&self, start: Vec3, end: Vec3) -> Option<Vec3> {
-        let direction = end - start;
-        let denominator = self.normal.dot(direction);
-        if denominator == 0.0 {
-            return None;
-        }
-        let t = -self.distance_to_point(start) / denominator;
-        if !(0.0..=1.0).contains(&t) {
-            return None;
-        }
-        Some(start + direction * t)
     }
 
     /// Rust extension: forward ray intersection, with exact parallel rejection.
@@ -195,61 +148,11 @@ impl PlaneClass {
         result
     }
 
-    /// Rust extension: metric separation of parallel, nonzero-normal planes.
-    pub fn distance_to_plane(&self, other: &PlaneClass) -> Option<f32> {
-        if !self.is_parallel_to(other) {
-            return None;
-        }
-        let orientation = if self.normal.dot(other.normal) < 0.0 { -1.0 } else { 1.0 };
-        Some((self.distance / self.normal.length()
-            - orientation * other.distance / other.normal.length()).abs())
-    }
-
-    /// Rust extension: exact parallelism; requires nonzero normals.
-    pub fn is_parallel_to(&self, other: &PlaneClass) -> bool {
-        self.normal.cross(other.normal) == Vec3::ZERO
-    }
-
-    /// Rust extension: exact coincidence independent of coefficient scale/sign.
-    pub fn is_coincident_with(&self, other: &PlaneClass) -> bool {
-        self.is_parallel_to(other)
-            && self.normal * other.distance == other.normal * self.distance
-    }
-
-    /// Rust extension: oriented normal angle; requires nonzero normals.
-    pub fn angle_with(&self, other: &PlaneClass) -> f32 {
-        let cosine = self.normal.dot(other.normal)
-            / (self.normal.length() * other.normal.length());
-        cosine.clamp(-1.0, 1.0).acos()
-    }
-}
-
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub enum PlaneClassification {
-    Front,
-    Back,
-    OnPlane,
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn raw_coefficients_project_and_classify_with_cpp_sign() {
-        let plane = PlaneClass::new(Vec3::Y * 2.0, 10.0);
-        assert_eq!(plane.normal, Vec3::Y * 2.0);
-        assert_eq!(plane.distance, 10.0);
-        assert_eq!(plane.distance_to_point(Vec3::Y * 6.0), 2.0);
-        assert_eq!(plane.project_point(Vec3::new(3.0, 9.0, -2.0)), Vec3::new(3.0, 5.0, -2.0));
-        let mut initialized = PlaneClass::default();
-        initialized.init(plane.normal, plane.distance);
-        assert_eq!(initialized, plane);
-        initialized.set_normal(Vec3::Y * 4.0);
-        assert_eq!(initialized.normal, Vec3::Y * 4.0);
-        assert_eq!(initialized.distance, 10.0);
-        assert_eq!(PlaneClass::from_point_normal(Vec3::Y * 5.0, Vec3::Y * 2.0), plane);
-    }
 
     #[test]
     fn collinear_points_use_cpp_default_plane() {
@@ -264,30 +167,6 @@ mod tests {
         assert_eq!(tiny.normal, (Vec3::X * 1e-10).cross(Vec3::Y * 1e-15));
         assert_ne!(tiny.normal, Vec3::ZERO);
         assert_eq!(tiny.normal.length_squared(), 0.0);
-    }
-
-    #[test]
-    fn segment_uses_exact_parallel_and_closed_endpoint_contract() {
-        let plane = PlaneClass::new(Vec3::Y, 0.0);
-        assert_eq!(plane.intersect_line_segment(Vec3::ZERO, Vec3::X), None);
-        assert_eq!(plane.intersect_line_segment(Vec3::Y * 0.001, Vec3::Y * 0.002), None);
-        assert_eq!(plane.intersect_line_segment(Vec3::Y * 1e-8, -Vec3::Y * 1e-8), Some(Vec3::ZERO));
-        assert_eq!(plane.intersect_line_segment(Vec3::ZERO, Vec3::Y), Some(Vec3::ZERO));
-        assert_eq!(plane.intersect_line_segment(Vec3::Y, Vec3::ZERO), Some(Vec3::ZERO));
-        assert_eq!(plane.intersect_ray(Vec3::Y, -Vec3::Y * 1e-8), Some(1e8));
-    }
-
-    #[test]
-    fn classification_uses_source_coincidence_epsilon() {
-        let plane = PlaneClass::new(Vec3::Y, 0.0);
-        for sign in [-1.0, 1.0] {
-            assert_eq!(plane.classify_point(Vec3::Y * (sign * 1e-6)), PlaneClassification::OnPlane);
-            assert!(plane.is_on_plane(Vec3::Y * (sign * 1e-6)));
-        }
-        assert_eq!(plane.classify_point(Vec3::Y * 2e-6), PlaneClassification::Front);
-        assert_eq!(plane.classify_point(-Vec3::Y * 2e-6), PlaneClassification::Back);
-        assert!(plane.is_in_front(Vec3::Y * 1e-8));
-        assert!(!plane.is_in_front(Vec3::ZERO));
     }
 
     #[test]
@@ -310,16 +189,6 @@ mod tests {
         assert_eq!(tilted.normal, Vec3::new(-1.0, 0.25, 0.0));
         assert_eq!(tilted.distance, 1.0);
         assert_eq!(tilted.distance_to_point(transform.transform_point3(Vec3::new(3.0, 2.0, 1.0))), 0.0);
-    }
-
-    #[test]
-    fn parallel_plane_extensions_account_for_scale_and_orientation() {
-        let plane = PlaneClass::new(Vec3::Y * 2.0, 10.0);
-        assert!(plane.is_coincident_with(&PlaneClass::new(-Vec3::Y * 4.0, -20.0)));
-        assert_eq!(plane.distance_to_plane(&PlaneClass::new(-Vec3::Y, -7.0)), Some(2.0));
-        assert_eq!(plane.angle_with(&plane), 0.0);
-        assert!((plane.angle_with(&plane.flipped()) - std::f32::consts::PI).abs() < 1e-6);
-        assert!(!plane.is_parallel_to(&PlaneClass::new(Vec3::new(1e-5, 1.0, 0.0), 0.0)));
     }
 
     #[test]
@@ -346,24 +215,6 @@ mod tests {
         assert_eq!(plane.distance_to_point(Vec3::new(0.0, 5.0, 0.0)), 5.0);
         assert_eq!(plane.distance_to_point(Vec3::new(0.0, -3.0, 0.0)), -3.0);
         assert_eq!(plane.distance_to_point(Vec3::ZERO), 0.0);
-    }
-
-    #[test]
-    fn test_plane_classification() {
-        let plane = PlaneClass::from_point_normal(Vec3::ZERO, Vec3::new(0.0, 1.0, 0.0));
-
-        assert_eq!(
-            plane.classify_point(Vec3::new(0.0, 1.0, 0.0)),
-            PlaneClassification::Front
-        );
-        assert_eq!(
-            plane.classify_point(Vec3::new(0.0, -1.0, 0.0)),
-            PlaneClassification::Back
-        );
-        assert_eq!(
-            plane.classify_point(Vec3::ZERO),
-            PlaneClassification::OnPlane
-        );
     }
 
     #[test]
@@ -401,25 +252,4 @@ mod tests {
         assert_eq!(plane.distance, 5.0);
     }
 
-    #[test]
-    fn test_plane_parallel() {
-        let plane1 = PlaneClass::from_point_normal(Vec3::ZERO, Vec3::new(0.0, 1.0, 0.0));
-        let plane2 =
-            PlaneClass::from_point_normal(Vec3::new(0.0, 2.0, 0.0), Vec3::new(0.0, 1.0, 0.0));
-        let plane3 = PlaneClass::from_point_normal(Vec3::ZERO, Vec3::new(1.0, 0.0, 0.0));
-
-        assert!(plane1.is_parallel_to(&plane2));
-        assert!(!plane1.is_parallel_to(&plane3));
-    }
-
-    #[test]
-    fn test_plane_coincident() {
-        let plane1 = PlaneClass::from_point_normal(Vec3::ZERO, Vec3::new(0.0, 1.0, 0.0));
-        let plane2 = PlaneClass::from_point_normal(Vec3::ZERO, Vec3::new(0.0, 1.0, 0.0));
-        let plane3 =
-            PlaneClass::from_point_normal(Vec3::new(0.0, 1.0, 0.0), Vec3::new(0.0, 1.0, 0.0));
-
-        assert!(plane1.is_coincident_with(&plane2));
-        assert!(!plane1.is_coincident_with(&plane3));
-    }
 }

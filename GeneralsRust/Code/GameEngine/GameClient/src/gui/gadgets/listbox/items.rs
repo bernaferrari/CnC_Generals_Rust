@@ -71,10 +71,6 @@ impl ListBox {
         self.items.len().saturating_sub(1)
     }
 
-    pub fn add_item_with_id(&mut self, id: i32, text: &str) {
-        self.push_item(ListBoxItem::new(id, text));
-    }
-
     pub fn add_item_with_data(&mut self, id: i32, text: &str, data: Option<ListBoxItemData>) {
         let mut item = ListBoxItem::new(id, text);
         item.data = data;

@@ -545,12 +545,6 @@ impl ShroudManager {
         }
     }
 
-    /// Reset all pending undo shroud reveals
-    /// Matches C++ PartitionManager::resetPendingUndoShroudRevealQueue() from lines 4025-4033
-    pub fn reset_pending_undo_shroud_reveals(&mut self) {
-        self.pending_undo_shroud_reveals.clear();
-    }
-
     /// Apply one authored global visibility change for an already resolved player.
     pub fn apply_whole_map_visibility(
         &mut self,

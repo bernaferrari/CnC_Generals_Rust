@@ -340,24 +340,6 @@ impl HuffmanDecoder {
     }
 }
 
-/// Decompress memory buffer (C++ API compatibility)
-///
-/// Matches C++ function: DecompressMemory
-pub fn decompress_memory(input: &[u8], output: &mut [u8]) -> Result<usize> {
-    let mut decompressor = LzhDecompressor::new();
-    let decompressed = decompressor.decompress(input)?;
-
-    if decompressed.len() > output.len() {
-        return Err(LzhError::BufferTooSmall {
-            needed: decompressed.len(),
-            available: output.len(),
-        });
-    }
-
-    output[..decompressed.len()].copy_from_slice(&decompressed);
-    Ok(decompressed.len())
-}
-
 /// Decompress raw data without header
 pub fn decompress_raw(input: &[u8], output_size: usize) -> Result<Vec<u8>> {
     let mut decompressor = LzhDecompressor::new();
@@ -404,18 +386,6 @@ mod tests {
         let bad_data = vec![0u8; 10]; // Too short for header
         let result = decompressor.decompress(&bad_data);
         assert!(result.is_err());
-    }
-
-    #[test]
-    fn test_decompress_memory() {
-        let original = b"Test data";
-        let mut compressor = LzhCompressor::new(CompressionLevel::Fast);
-        let compressed = compressor.compress(original).unwrap();
-
-        let mut output = vec![0u8; 1024];
-        let size = decompress_memory(&compressed, &mut output).unwrap();
-
-        assert_eq!(&output[..size], original.as_ref());
     }
 
     #[test]

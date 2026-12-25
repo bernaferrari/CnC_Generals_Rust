@@ -81,26 +81,6 @@ impl RankThresholdStore {
         Ok(())
     }
 
-    /// Determine the rank level for a given cumulative skill point total.
-    ///
-    /// Iterates through rank thresholds to find the highest rank whose
-    /// `skill_points_needed` is <= the given points. Returns 0 if no rank
-    /// thresholds are defined.
-    ///
-    /// This encapsulates the logic from C++ Player::addSkillPoints (Player.cpp lines 2437-2458)
-    /// where `m_skillPoints` is compared against `m_levelUp` thresholds derived from RankInfo.
-    pub fn get_rank_level_for_skill_points(&self, skill_points: i32) -> i32 {
-        let mut result = 0;
-        for (i, rank) in self.ranks.iter().enumerate() {
-            if skill_points >= rank.skill_points_needed {
-                result = (i + 1) as i32;
-            } else {
-                break;
-            }
-        }
-        result
-    }
-
     /// Clear all rank definitions.
     pub fn clear(&mut self) {
         self.ranks.clear();
@@ -329,92 +309,6 @@ impl GeneralsExperience {
         self.rank_level = new_level;
 
         sciences_to_grant
-    }
-
-    /// Add (or subtract) science purchase points.
-    ///
-    /// C++ Reference: Player::addSciencePurchasePoints() (Player.cpp lines 2555-2566)
-    /// Clamps to 0 minimum. In C++ this also notifies the control bar.
-    pub fn add_science_purchase_points(&mut self, delta: i32) {
-        self.science_purchase_points += delta;
-        if self.science_purchase_points < 0 {
-            self.science_purchase_points = 0;
-        }
-    }
-
-    /// Check if the player can purchase a given science.
-    ///
-    /// C++ Reference: Player::isCapableOfPurchasingScience() (Player.cpp lines 2604-2634)
-    /// Checks: not already owned, not disabled/hidden, has prereqs, has enough points.
-    pub fn is_capable_of_purchasing_science(
-        &self,
-        science: ScienceType,
-        owned_sciences: &HashSet<ScienceType>,
-        disabled_sciences: &HashSet<ScienceType>,
-        hidden_sciences: &HashSet<ScienceType>,
-        store: &ScienceStore,
-    ) -> bool {
-        if science == SCIENCE_INVALID {
-            return false;
-        }
-
-        if owned_sciences.contains(&science) {
-            return false;
-        }
-
-        if disabled_sciences.contains(&science) || hidden_sciences.contains(&science) {
-            return false;
-        }
-
-        // Check prerequisites via ScienceAccess
-        struct SetAccess<'a>(&'a HashSet<ScienceType>);
-        impl ScienceAccess for SetAccess<'_> {
-            fn has_science(&self, science: ScienceType) -> bool {
-                self.0.contains(&science)
-            }
-        }
-        let access = SetAccess(owned_sciences);
-
-        if !store.player_has_prereqs_for_science(&access, science) {
-            return false;
-        }
-
-        let cost = store.get_science_purchase_cost(science);
-        // C++ line 2628: cost of 0 means "not purchasable!"
-        if cost == 0 || cost > self.science_purchase_points {
-            return false;
-        }
-
-        true
-    }
-
-    /// Attempt to purchase a science, deducting points.
-    ///
-    /// C++ Reference: Player::attemptToPurchaseScience() (Player.cpp lines 2569-2588)
-    /// Returns the cost if successful, None otherwise.
-    /// The caller is responsible for adding the science to the player's owned set.
-    pub fn attempt_purchase_science(
-        &mut self,
-        science: ScienceType,
-        owned_sciences: &HashSet<ScienceType>,
-        disabled_sciences: &HashSet<ScienceType>,
-        hidden_sciences: &HashSet<ScienceType>,
-        store: &ScienceStore,
-    ) -> Option<i32> {
-        if !self.is_capable_of_purchasing_science(
-            science,
-            owned_sciences,
-            disabled_sciences,
-            hidden_sciences,
-            store,
-        ) {
-            return None;
-        }
-
-        let cost = store.get_science_purchase_cost(science);
-        self.add_science_purchase_points(-cost);
-
-        Some(cost)
     }
 
 }

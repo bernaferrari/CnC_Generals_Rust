@@ -149,15 +149,6 @@ impl<K: Copy + Eq + Hash, V> IndexedHeap<K, V> {
         }
     }
 
-    pub fn remake(&mut self) {
-        if !self.entries.is_empty() {
-            for index in (0..=self.entries.len() / 2).rev() {
-                self.rebalance_child(index);
-            }
-        }
-        self.validate();
-    }
-
     pub fn validate(&self) {
         debug_assert_eq!(self.entries.len(), self.indices.len());
         for (index, entry) in self.entries.iter().enumerate() {
@@ -191,24 +182,6 @@ mod tests {
         heap.reschedule(4, 20);
         assert_eq!(heap.peek().unwrap().key, 2); // left child wins equal priority
         heap.validate();
-    }
-    #[test]
-    fn erase_replacement_and_remake_retain_exact_indices() {
-        let mut heap = IndexedHeap::new();
-        for (key, priority) in [(1, 30), (2, 10), (3, 20), (4, 5)] {
-            heap.append_unbalanced(entry(key, priority));
-        }
-        heap.remake();
-        assert_eq!(heap.peek().unwrap().key, 4);
-        assert_eq!(heap.erase(2).unwrap().value, 2);
-        heap.reschedule(1, 0);
-        assert_eq!(heap.index_of(1), Some(0));
-        heap.push(entry(1, 40)); // replacement is erase+push, one owner/token
-        assert_eq!(heap.len(), 3);
-        assert_eq!(heap.pop().unwrap().key, 4);
-        assert_eq!(heap.pop().unwrap().key, 3);
-        assert_eq!(heap.pop().unwrap().key, 1);
-        assert!(heap.pop().is_none());
     }
     #[test]
     fn callback_registration_completion_rebalances_literal_root() {

@@ -446,20 +446,6 @@ impl MaterialPass {
         }
     }
 
-    pub fn with_vertex_material(mut self, vmat: VertexMaterial) -> Self {
-        self.vertex_material = Some(vmat);
-        self
-    }
-
-    pub fn with_shader(mut self, shader: Shader) -> Self {
-        self.shader = shader;
-        self
-    }
-
-    pub fn add_texture_stage(&mut self, stage: TextureStage) {
-        self.texture_stages.push(stage);
-    }
-
     pub fn is_transparent(&self) -> bool {
         if let Some(ref vmat) = self.vertex_material
             && vmat.is_transparent()
@@ -509,14 +495,6 @@ impl MaterialInfo {
         }
     }
 
-    pub fn add_pass(&mut self, pass: MaterialPass) {
-        self.passes.push(pass);
-    }
-
-    pub fn get_pass(&self, index: usize) -> Option<&MaterialPass> {
-        self.passes.get(index)
-    }
-
     pub fn pass_count(&self) -> usize {
         self.passes.len()
     }
@@ -525,71 +503,6 @@ impl MaterialInfo {
         self.passes.iter().any(|pass| pass.is_transparent())
     }
 
-}
-
-/// Material library for managing materials
-#[derive(Debug)]
-pub struct MaterialLibrary {
-    materials: Vec<MaterialInfo>,
-}
-
-impl MaterialLibrary {
-    pub fn new() -> Self {
-        Self {
-            materials: Vec::new(),
-        }
-    }
-
-    pub fn add_material(&mut self, material: MaterialInfo) -> usize {
-        let index = self.materials.len();
-        self.materials.push(material);
-        index
-    }
-
-    pub fn get_material(&self, index: usize) -> Option<&MaterialInfo> {
-        self.materials.get(index)
-    }
-
-    pub fn find_material_by_name(&self, name: &str) -> Option<usize> {
-        self.materials.iter().position(|mat| mat.name == name)
-    }
-
-    pub fn material_count(&self) -> usize {
-        self.materials.len()
-    }
-
-    pub fn clear(&mut self) {
-        self.materials.clear();
-    }
-}
-
-impl Default for MaterialLibrary {
-    fn default() -> Self {
-        Self::new()
-    }
-}
-
-/// Create a default material for testing
-pub fn create_default_material(name: String) -> MaterialInfo {
-    let mut material = MaterialInfo::new(name);
-
-    let vmat = VertexMaterial {
-        name: "Default".to_string(),
-        ambient: Color::WHITE,
-        diffuse: Color::WHITE,
-        specular: Color::new(0.5, 0.5, 0.5, 1.0),
-        emissive: Color::BLACK,
-        shininess: 32.0,
-        opacity: 1.0,
-        translucency: 0.0,
-    };
-
-    let pass = MaterialPass::new()
-        .with_vertex_material(vmat)
-        .with_shader(Shader::new());
-
-    material.add_pass(pass);
-    material
 }
 
 #[cfg(test)]
@@ -646,49 +559,4 @@ mod tests {
         assert!(vmat_transparent.is_transparent());
     }
 
-    #[test]
-    fn test_material_pass() {
-        let mut pass = MaterialPass::new();
-        pass.add_texture_stage(TextureStage::new(1));
-
-        assert_eq!(pass.texture_stages.len(), 1);
-        assert!(!pass.is_transparent());
-    }
-
-    #[test]
-    fn test_material_info() {
-        let mut material = MaterialInfo::new("test_mat".to_string());
-        material.add_pass(MaterialPass::new());
-
-        assert_eq!(material.pass_count(), 1);
-        assert!(material.get_pass(0).is_some());
-        assert!(material.get_pass(1).is_none());
-    }
-
-    #[test]
-    fn test_material_library() {
-        let mut lib = MaterialLibrary::new();
-
-        let mat1 = create_default_material("mat1".to_string());
-        let mat2 = create_default_material("mat2".to_string());
-
-        lib.add_material(mat1);
-        lib.add_material(mat2);
-
-        assert_eq!(lib.material_count(), 2);
-        assert_eq!(lib.find_material_by_name("mat1"), Some(0));
-        assert_eq!(lib.find_material_by_name("mat2"), Some(1));
-        assert_eq!(lib.find_material_by_name("mat3"), None);
-    }
-
-    #[test]
-    fn test_default_material() {
-        let material = create_default_material("default".to_string());
-
-        assert_eq!(material.name, "default");
-        assert_eq!(material.pass_count(), 1);
-
-        let pass = material.get_pass(0).unwrap();
-        assert!(pass.vertex_material.is_some());
-    }
 }

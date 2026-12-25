@@ -49,7 +49,6 @@ pub mod shader_filter;
 pub mod shadow_pass;
 pub mod status_circle;
 pub mod texture_system;
-pub mod video_texture;
 pub mod view;
 pub mod view_filter;
 

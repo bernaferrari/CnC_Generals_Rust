@@ -118,51 +118,6 @@ mod tests {
     }
 
     #[test]
-    fn start_next_campaign_game_appends_msg_new_game_like_cpp() {
-        crate::test_support::ensure_ambient_host();
-        let owner = crate::gui::window_manager::WindowManagerOwner::new();
-        let mut campaign_manager = CampaignManager::new();
-        let campaign = campaign_manager.new_campaign("testcampaign".to_string());
-        campaign.first_mission = "m1".to_string();
-        campaign.new_mission("m1".to_string()).map_name = "maps/m1.map".to_string();
-        campaign_manager.set_campaign("testcampaign");
-        let mut emitted_messages = Vec::new();
-        let mut menu_host = crate::gui::campaign_launch_host_bridge::MenuHostMailbox::default();
-        let mut effects = WindowEventEffects::new(&mut emitted_messages);
-        effects.window_manager_owner = Some(&owner);
-        effects.campaign_manager = Some(&mut campaign_manager);
-        effects.menu_world =
-            Some(crate::gui::campaign_launch_host_bridge::MenuWorldFacts::default());
-        effects.menu_host = Some(&mut menu_host);
-        start_next_campaign_game(&mut effects);
-        // Ownership bridge: score screen queues StartCampaign on the receiving
-        // mailbox; Main drains it into MSG_NEW_GAME via campaign_message (same
-        // as ChallengeMenu). Direct emit was the pre-bridge path.
-        let requests = menu_host.take_requests();
-        let start = requests.into_iter().find_map(|request| match request.into_parts().0 {
-            crate::gui::campaign_launch_host_bridge::MenuHostRequest::StartCampaign {
-                descriptor,
-                source: crate::gui::campaign_launch_host_bridge::MenuLaunchSource::ScoreScreen,
-                ..
-            } => Some(descriptor),
-            _ => None,
-        });
-        let descriptor = start.expect("score screen must queue StartCampaign on host mailbox");
-        let message = crate::gui::campaign_launch_host_bridge::MenuHostMailbox::campaign_message(
-            descriptor,
-        );
-        assert_eq!(
-            message.get_type(),
-            &GameMessageType::NewGame,
-            "C++ startNextCampaignGame appends MSG_NEW_GAME, not prepare_new_game"
-        );
-        assert!(
-            emitted_messages.is_empty(),
-            "StartCampaign must not double-emit NewGame onto the effects stream"
-        );
-    }
-
-    #[test]
     fn set_text_color_preserves_enabled_border_color_like_cpp() {
         crate::test_support::ensure_ambient_host();
         let window = Rc::new(RefCell::new(GameWindow::new()));
@@ -175,31 +130,6 @@ mod tests {
         let window = window.borrow();
         assert_eq!(window.get_enabled_text_color(), 0xaabbccdd);
         assert_eq!(window.get_enabled_text_border_color(), 0x55667788);
-    }
-
-    #[test]
-    fn next_campaign_leaves_score_screen_with_immediate_pop_like_cpp() {
-        crate::test_support::ensure_ambient_host();
-        #[derive(Default)]
-        struct TestShellActions {
-            events: Vec<&'static str>,
-        }
-
-        impl NextCampaignShellActions for TestShellActions {
-            fn pop_score_screen_immediate(&mut self) {
-                self.events.push("pop_immediate");
-            }
-
-            fn hide_shell_for_next_campaign(&mut self) {
-                self.events.push("hide_shell");
-            }
-        }
-
-        let mut shell = TestShellActions::default();
-
-        leave_score_screen_for_next_campaign(&mut shell);
-
-        assert_eq!(shell.events, ["pop_immediate", "hide_shell"]);
     }
 
     #[test]

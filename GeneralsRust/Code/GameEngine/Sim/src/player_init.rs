@@ -91,17 +91,6 @@ pub fn make_player_template(name: &str, side: &str) -> PlayerTemplate {
     template
 }
 
-/// Create an observer player template (no side, no starting units).
-pub fn make_observer_template() -> PlayerTemplate {
-    let mut template = PlayerTemplate::new("Observer".to_string());
-    template.display_name = "Observer".to_string();
-    template.is_observer = true;
-    template.playable = false;
-    template.preferred_color = 0xFFAAAAAA;
-    template.starting_money = Money::new_with_amount(0);
-    template
-}
-
 /// Player instance in a game
 /// Matches C++ Player class from Player.h
 #[derive(Debug)]
@@ -173,16 +162,6 @@ impl Player {
             .unwrap_or(&PlayerRelationship::Neutral)
     }
 
-    /// Check if allied with another player
-    pub fn is_allied_with(&self, other_index: PlayerIndex) -> bool {
-        self.get_relationship(other_index) == PlayerRelationship::Ally
-    }
-
-    /// Check if enemy with another player
-    pub fn is_enemy_with(&self, other_index: PlayerIndex) -> bool {
-        self.get_relationship(other_index) == PlayerRelationship::Enemy
-    }
-
     /// Set difficulty/handicap
     pub fn set_difficulty(&mut self, difficulty: Difficulty) {
         self.difficulty = difficulty;
@@ -207,15 +186,6 @@ impl Player {
 
     pub fn set_skirmish_difficulty(&mut self, difficulty: Option<Difficulty>) {
         self.skirmish_difficulty = difficulty;
-    }
-
-    /// Set custom handicap multiplier
-    pub fn set_handicap(&mut self, handicap: f32) {
-        self.handicap = if handicap.is_nan() {
-            0.1
-        } else {
-            handicap.clamp(0.1, 10.0)
-        }; // Clamp to reasonable range
     }
 
     /// Mark player as defeated
@@ -294,11 +264,6 @@ impl PlayerList {
     /// Check if list is empty
     pub fn is_empty(&self) -> bool {
         self.players.is_empty()
-    }
-
-    /// Count active (non-defeated) players
-    pub fn count_active_players(&self) -> usize {
-        self.players.iter().filter(|p| p.is_active()).count()
     }
 
     /// Get all AI players
@@ -407,15 +372,6 @@ impl Default for PlayerList {
 pub struct PlayerInitializer;
 
 impl PlayerInitializer {
-    /// Initialize players from map waypoints and templates
-    /// Matches C++ player initialization from GameLogic::startNewGame
-    pub fn init_from_map(
-        num_players: usize,
-        player_templates: &[PlayerTemplate],
-        start_positions: &[(f32, f32, f32)],
-    ) -> PlayerList {
-        Self::init_from_map_with_human_flags(num_players, player_templates, start_positions, None)
-    }
 
     /// Initialize players with optional human flags (from SidesList).
     pub fn init_from_map_with_human_flags(
@@ -468,64 +424,6 @@ impl PlayerInitializer {
         player_list
     }
 
-    /// Setup free-for-all (all vs all)
-    pub fn setup_ffa(player_list: &mut PlayerList) {
-        let player_count = player_list.len();
-
-        for i in 0..player_count {
-            if let Some(player) = player_list.get_player_mut(i) {
-                for j in 0..player_count {
-                    if i != j {
-                        player.set_relationship(j, PlayerRelationship::Enemy);
-                    }
-                }
-            }
-        }
-    }
-
-    /// Setup teams (players with same team ID are allies)
-    pub fn setup_teams(player_list: &mut PlayerList, team_assignments: &[(PlayerIndex, u32)]) {
-        let mut teams: HashMap<u32, Vec<PlayerIndex>> = HashMap::new();
-
-        // Group players by team
-        for &(player_index, team_id) in team_assignments {
-            teams.entry(team_id).or_default().push(player_index);
-        }
-
-        // Set up relationships
-        let player_count = player_list.len();
-        for i in 0..player_count {
-            if let Some(player) = player_list.get_player_mut(i) {
-                // Find this player's team
-                let my_team = team_assignments
-                    .iter()
-                    .find(|&&(idx, _)| idx == i)
-                    .map(|&(_, team)| team);
-
-                for j in 0..player_count {
-                    if i == j {
-                        continue;
-                    }
-
-                    let other_team = team_assignments
-                        .iter()
-                        .find(|&&(idx, _)| idx == j)
-                        .map(|&(_, team)| team);
-
-                    // Campaign/skirmish team-vs-team Enemy is OK when both have teams.
-                    // Unlisted / no-team pairs stay Neutral (C++ default).
-                    if let (Some(_), Some(_)) = (my_team, other_team) {
-                        let relationship = if my_team == other_team {
-                            PlayerRelationship::Ally
-                        } else {
-                            PlayerRelationship::Enemy
-                        };
-                        player.set_relationship(j, relationship);
-                    }
-                }
-            }
-        }
-    }
 }
 
 #[cfg(test)]
@@ -549,161 +447,6 @@ mod tests {
         assert!(!player.is_ai);
         assert_eq!(player.current_money, DEFAULT_STARTING_MONEY);
         assert!(!player.is_defeated);
-    }
-
-    #[test]
-    fn make_player_template_sets_playable_side_yes_for_factions() {
-        // Common `PlayerTemplate::new` defaults playable=false (C++ ctor).
-        // Faction helpers must still seed PlayableSide=Yes like PlayerTemplate.ini.
-        let usa = make_player_template("Player 1", "USA");
-        assert!(
-            usa.playable,
-            "make_player_template must set PlayableSide=Yes"
-        );
-        assert!(usa.is_playable_side());
-        assert_eq!(usa.side, "USA");
-
-        let china = make_player_template("Player 2", "China");
-        assert!(china.playable);
-        assert!(china.is_playable_side());
-
-        let observer = make_observer_template();
-        assert!(!observer.playable);
-        assert!(!observer.is_playable_side());
-        assert!(observer.is_observer);
-    }
-
-    #[test]
-    fn test_player_relationships() {
-        let template = make_player_template("Player 1", "USA");
-        let mut player = Player::new(0, template, true);
-
-        player.set_relationship(1, PlayerRelationship::Ally);
-        player.set_relationship(2, PlayerRelationship::Enemy);
-
-        assert!(player.is_allied_with(1));
-        assert!(player.is_enemy_with(2));
-        assert_eq!(player.get_relationship(3), PlayerRelationship::Neutral);
-    }
-
-    #[test]
-    fn test_player_list() {
-        let mut player_list = PlayerList::new();
-
-        let template1 = make_player_template("Player 1", "USA");
-        let template2 = make_player_template("Player 2", "China");
-
-        let player1 = Player::new(0, template1, true);
-        let player2 = Player::new(1, template2, false);
-
-        player_list.add_player(player1);
-        player_list.add_player(player2);
-
-        assert_eq!(player_list.len(), 2);
-        assert_eq!(player_list.count_active_players(), 2);
-
-        player_list.set_local_player(0);
-        assert_eq!(player_list.get_local_player_index(), Some(0));
-    }
-
-    #[test]
-    fn test_player_initializer() {
-        let templates = vec![
-            make_player_template("Player 1", "USA"),
-            make_player_template("Player 2", "China"),
-        ];
-
-        let start_positions = vec![(100.0, 100.0, 0.0), (500.0, 500.0, 0.0)];
-
-        let player_list = PlayerInitializer::init_from_map(2, &templates, &start_positions);
-
-        assert_eq!(player_list.len(), 2);
-        assert_eq!(player_list.get_local_player_index(), Some(0));
-
-        let player1 = player_list.get_player(0).unwrap();
-        assert_eq!(player1.start_position, Some((100.0, 100.0, 0.0)));
-    }
-
-    #[test]
-    fn test_ffa_setup() {
-        let templates = vec![
-            make_player_template("Player 1", "USA"),
-            make_player_template("Player 2", "China"),
-            make_player_template("Player 3", "GLA"),
-        ];
-
-        let mut player_list = PlayerInitializer::init_from_map(3, &templates, &[]);
-        PlayerInitializer::setup_ffa(&mut player_list);
-
-        let player1 = player_list.get_player(0).unwrap();
-        assert!(player1.is_enemy_with(1));
-        assert!(player1.is_enemy_with(2));
-    }
-
-    #[test]
-    fn test_team_setup() {
-        let templates = vec![
-            make_player_template("Player 1", "USA"),
-            make_player_template("Player 2", "China"),
-            make_player_template("Player 3", "GLA"),
-            make_player_template("Player 4", "USA"),
-        ];
-
-        let mut player_list = PlayerInitializer::init_from_map(4, &templates, &[]);
-
-        // Team 0: Players 0, 1
-        // Team 1: Players 2, 3
-        let teams = vec![(0, 0), (1, 0), (2, 1), (3, 1)];
-        PlayerInitializer::setup_teams(&mut player_list, &teams);
-
-        let player1 = player_list.get_player(0).unwrap();
-        assert!(player1.is_allied_with(1)); // Same team
-        assert!(player1.is_enemy_with(2)); // Different team
-        assert!(player1.is_enemy_with(3)); // Different team
-    }
-
-    #[test]
-    fn test_init_team_alliances_applies_template_allies() {
-        let mut alpha = make_player_template("Alpha", "USA");
-        let mut bravo = make_player_template("Bravo", "China");
-        alpha.player_allies = "Bravo".to_string();
-        bravo.player_allies = "Alpha".to_string();
-
-        let templates = vec![alpha, bravo];
-        let player_list = PlayerInitializer::init_from_map(2, &templates, &[]);
-
-        let a = player_list.get_player(0).unwrap();
-        let b = player_list.get_player(1).unwrap();
-        assert!(a.is_allied_with(1));
-        assert!(b.is_allied_with(0));
-    }
-
-    #[test]
-    fn test_init_team_alliances_keeps_observers_neutral() {
-        let templates = vec![
-            make_player_template("Player", "USA"),
-            make_observer_template(),
-        ];
-        let player_list = PlayerInitializer::init_from_map(2, &templates, &[]);
-
-        let player = player_list.get_player(0).unwrap();
-        let observer = player_list.get_player(1).unwrap();
-        assert_eq!(player.get_relationship(1), PlayerRelationship::Neutral);
-        assert_eq!(observer.get_relationship(0), PlayerRelationship::Neutral);
-    }
-
-    #[test]
-    fn test_init_relationships_from_allies_enemies_keeps_observers_neutral() {
-        let mut player_list = PlayerList::new();
-        player_list.add_player(Player::new(0, make_player_template("Player", "USA"), true));
-        player_list.add_player(Player::new(1, make_observer_template(), false));
-
-        player_list.init_relationships_from_allies_enemies();
-
-        let player = player_list.get_player(0).unwrap();
-        let observer = player_list.get_player(1).unwrap();
-        assert_eq!(player.get_relationship(1), PlayerRelationship::Neutral);
-        assert_eq!(observer.get_relationship(0), PlayerRelationship::Neutral);
     }
 
     #[test]

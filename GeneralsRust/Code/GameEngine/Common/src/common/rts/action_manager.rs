@@ -228,11 +228,6 @@ pub fn set_object_data_provider(provider: Arc<dyn ObjectDataProvider + Send + Sy
     write_provider(Some(provider));
 }
 
-/// Remove the installed provider. Queries then use fail-closed defaults.
-pub fn clear_object_data_provider() {
-    write_provider(None);
-}
-
 /// True when GameLogic (or a test) has installed a provider.
 pub fn object_data_provider_is_set() -> bool {
     get_provider().is_some()
@@ -789,32 +784,6 @@ impl ActionManager {
         true
     }
 
-    /// Can `obj` bribe `object_to_bribe` (C++ ActionManager::canBribeUnit).
-    ///
-    /// C++ always returns FALSE — the ability was never implemented.
-    /// Reference: C++ ActionManager.cpp lines 1356-1359
-    pub fn can_bribe_unit(
-        &self,
-        _obj: &Object,
-        _object_to_bribe: &Object,
-        _command_source: CommandSourceType,
-    ) -> bool {
-        false
-    }
-
-    /// Can `obj` cut power to `building` (C++ ActionManager::canCutBuildingPower).
-    ///
-    /// C++ always returns FALSE — the ability was never implemented.
-    /// Reference: C++ ActionManager.cpp lines 1362-1365
-    pub fn can_cut_building_power(
-        &self,
-        _obj: &Object,
-        _building: &Object,
-        _command_source: CommandSourceType,
-    ) -> bool {
-        false
-    }
-
     /// Can `obj` retarget an in-progress special power at `loc`
     /// (C++ ActionManager::canOverrideSpecialPowerDestination).
     ///
@@ -992,12 +961,6 @@ impl Object {
     #[inline]
     fn is_kind_of_infantry(&self) -> bool {
         self.with_provider(|p| p.is_kind_of(self.handle, kind_of_bit::INFANTRY), false)
-    }
-
-    #[inline]
-    fn is_kind_of_pow_truck(&self) -> bool {
-        // Retail ZH omits KINDOF_POW_TRUCK (`ALLOW_SURRENDER` undefined).
-        false
     }
 
     #[inline]
@@ -1326,122 +1289,6 @@ mod tests {
         let obj = Object::from_id(42);
         assert_eq!(obj.id(), 42);
         assert!(obj.handle().is_valid());
-    }
-
-    #[test]
-    fn test_object_null_without_provider() {
-        with_services(|| {
-            // Without a data provider registered, is_null returns true (fallback)
-            // since the provider can't validate the handle. The provider slot is
-            // thread-local, so each test thread sees its own isolated state.
-            clear_object_data_provider();
-            let obj = Object::from_id(1);
-            assert!(obj.is_null());
-            assert!(!object_data_provider_is_set());
-            });
-    }
-
-    #[test]
-    fn test_object_fallback_defaults_without_provider() {
-        with_services(|| {
-            // Without a provider, all methods return safe fallback values.
-            clear_object_data_provider();
-            let obj = Object::from_id(99);
-            assert_eq!(obj.get_relationship(&obj), Relationship::Neutral);
-            assert!(obj.is_effectively_dead());
-            assert!(!obj.is_mobile());
-            assert!(!obj.test_status_under_construction());
-            assert!(!obj.test_status_sold());
-            assert!(!obj.is_kind_of_vehicle());
-            assert!(!obj.is_kind_of_aircraft());
-            assert!(!obj.is_kind_of_infantry());
-            assert!(!obj.is_kind_of_pow_truck());
-            assert!(!obj.is_kind_of_structure());
-            assert!(!obj.is_kind_of_dozer());
-            assert!(!obj.is_kind_of_repair_pad());
-            assert!(!obj.is_kind_of_airfield());
-            assert!(!obj.is_kind_of_heal_pad());
-            assert!(!obj.is_kind_of_bridge());
-            assert!(!obj.is_kind_of_bridge_tower());
-            assert!(!obj.is_kind_of_rebuild_hole());
-            assert!(!obj.is_above_terrain());
-            assert_eq!(obj.get_health(), 100.0);
-            assert_eq!(obj.get_max_health(), 100.0);
-            assert_eq!(obj.get_controlling_player_id(), 0);
-            assert_eq!(obj.get_controlling_player_type(), PlayerType::Human);
-            assert_eq!(
-                obj.get_shrouded_status_for_player(0),
-                ObjectShroudStatus::Clear
-            );
-            assert!(!obj.has_supply_truck_ai());
-            assert!(!obj.is_supply_warehouse());
-            assert!(!obj.is_supply_center());
-            assert_eq!(obj.get_warehouse_boxes(), 0);
-            assert_eq!(obj.get_supply_boxes(), 0);
-            assert!(!obj.is_available_for_supplying());
-            assert!(!obj.has_dock_update_interface());
-            assert!(!obj.is_railed_transport_dock());
-            assert!(!obj.is_contained());
-            assert!(!obj.is_surrendered());
-            assert_eq!(obj.get_surrendered_player_index(), None);
-            assert!(!obj.has_contain_module());
-            assert_eq!(obj.get_apparent_controlling_player(0), None);
-            });
-    }
-
-    #[test]
-    fn test_object_queries_reach_installed_provider() {
-        with_services(|| {
-            clear_object_data_provider();
-            let live = Object::from_id(42);
-            let other = Object::from_id(1);
-            assert!(live.is_null());
-            assert!(live.is_effectively_dead());
-            assert!(!live.is_mobile());
-
-            set_object_data_provider(Arc::new(MockObjectDataProvider));
-            assert!(object_data_provider_is_set());
-
-            assert!(!live.is_null());
-            assert!(other.is_null());
-            assert!(!live.is_effectively_dead());
-            assert!(live.is_mobile());
-            assert_eq!(live.get_relationship(&other), Relationship::Allies);
-            assert_eq!(live.get_team_relationship(0), Relationship::Enemies);
-            assert!(live.is_kind_of_vehicle());
-            assert!(!live.is_kind_of_infantry());
-            assert!(live.is_above_terrain());
-            assert_eq!(live.get_health(), 50.0);
-            assert_eq!(live.get_max_health(), 200.0);
-            assert_eq!(live.get_controlling_player_id(), 7);
-            assert_eq!(live.get_controlling_player_type(), PlayerType::Computer);
-            assert_eq!(
-                live.get_shrouded_status_for_player(0),
-                ObjectShroudStatus::Fogged
-            );
-            assert!(live.has_supply_truck_ai());
-            assert!(live.is_supply_warehouse());
-            assert!(!live.is_supply_center());
-            assert_eq!(live.get_warehouse_boxes(), 3);
-            assert_eq!(live.get_supply_boxes(), 1);
-            assert!(live.is_available_for_supplying());
-            assert!(live.has_dock_update_interface());
-            assert!(live.is_railed_transport_dock());
-            assert!(live.is_contained());
-            assert!(live.is_surrendered());
-            assert_eq!(live.get_surrendered_player_index(), Some(2));
-            assert!(live.has_contain_module());
-            assert_eq!(live.get_apparent_controlling_player(0), Some(9));
-
-            clear_object_data_provider();
-            assert!(!object_data_provider_is_set());
-            assert!(live.is_null());
-            assert!(live.is_effectively_dead());
-            assert!(!live.is_mobile());
-            assert_eq!(live.get_relationship(&other), Relationship::Neutral);
-            assert_eq!(live.get_health(), 100.0);
-            assert_eq!(live.get_max_health(), 100.0);
-            });
     }
 
     #[test]

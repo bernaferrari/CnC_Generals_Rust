@@ -84,17 +84,6 @@ impl RGBColor {
         }
     }
 
-    /// C++ `RGBColor::getAsInt` (`r`/`g`/`b` are the INI field names).
-    pub fn get_as_int(&self) -> i32 {
-        ((self.r * 255.0) as i32) << 16 | ((self.g * 255.0) as i32) << 8 | ((self.b * 255.0) as i32)
-    }
-
-    /// C++ `RGBColor::setFromInt`.
-    pub fn set_from_int(&mut self, c: i32) {
-        self.r = ((c >> 16) & 0xff) as f32 / 255.0;
-        self.g = ((c >> 8) & 0xff) as f32 / 255.0;
-        self.b = (c & 0xff) as f32 / 255.0;
-    }
 }
 
 impl Default for RGBColor {

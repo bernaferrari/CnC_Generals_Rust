@@ -38,35 +38,11 @@ impl UpgradeMask {
         self.intersects(mask)
     }
 
-    /// Test that required bits are set and conflicting bits are clear
-    /// Matches C++ TEST_UPGRADE_MASK_MULTI
-    pub fn test_set_and_clear(&self, must_be_set: UpgradeMask, must_be_clear: UpgradeMask) -> bool {
-        self.contains(must_be_set) && !self.intersects(must_be_clear)
-    }
-
     /// Set a specific bit by index
     pub fn set_bit(&mut self, index: usize) {
         if index < UPGRADE_MAX_COUNT {
             let bit = 1u128 << index;
             *self = UpgradeMask::from_bits_retain(self.bits() | bit);
-        }
-    }
-
-    /// Clear a specific bit by index
-    pub fn clear_bit(&mut self, index: usize) {
-        if index < UPGRADE_MAX_COUNT {
-            let bit = 1u128 << index;
-            *self = UpgradeMask::from_bits_retain(self.bits() & !bit);
-        }
-    }
-
-    /// Test a specific bit by index
-    pub fn test_bit(&self, index: usize) -> bool {
-        if index < UPGRADE_MAX_COUNT {
-            let bit = 1u128 << index;
-            (self.bits() & bit) != 0
-        } else {
-            false
         }
     }
 

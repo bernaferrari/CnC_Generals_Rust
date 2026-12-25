@@ -169,15 +169,6 @@ impl Point3D {
         }
     }
 
-    /// C++ `Coord3D::crossProduct`.
-    pub fn cross_product(a: &Point3D, b: &Point3D) -> Point3D {
-        Point3D::new(
-            a.y * b.z - a.z * b.y,
-            a.z * b.x - a.x * b.z,
-            a.x * b.y - a.y * b.x,
-        )
-    }
-
     /// C++ `Coord3D::zero`.
     pub fn zero_in_place(&mut self) {
         self.x = 0.0;
@@ -192,21 +183,11 @@ impl Point3D {
         self.z += a.z;
     }
 
-    /// C++ `Coord3D::add` (legacy name).
-    pub fn add_coord(&mut self, a: &Point3D) {
-        self.add(a);
-    }
-
     /// C++ `Coord3D::sub`.
     pub fn sub(&mut self, a: &Point3D) {
         self.x -= a.x;
         self.y -= a.y;
         self.z -= a.z;
-    }
-
-    /// C++ `Coord3D::sub` (legacy name).
-    pub fn sub_coord(&mut self, a: &Point3D) {
-        self.sub(a);
     }
 
     /// C++ `Coord3D::set(const Coord3D *)`.
@@ -219,13 +200,6 @@ impl Point3D {
     /// C++ `Coord3D::set` (legacy name).
     pub fn set_from(&mut self, a: &Point3D) {
         self.set(a);
-    }
-
-    /// C++ `Coord3D::set(Real, Real, Real)`.
-    pub fn set_xyz(&mut self, x: f32, y: f32, z: f32) {
-        self.x = x;
-        self.y = y;
-        self.z = z;
     }
 
     /// C++ `Coord3D::scale`.
@@ -437,10 +411,6 @@ impl Region3D {
         self.lo.x < query.x && query.x < self.hi.x && self.lo.y < query.y && query.y < self.hi.y
     }
 
-    /// C++ `Region3D::isInRegionWithZ` — strict inequalities.
-    pub fn is_in_region_with_z(&self, query: &Coord3D) -> bool {
-        self.is_in_region_no_z(query) && self.lo.z < query.z && query.z < self.hi.z
-    }
 }
 
 /// C++ `IRegion2D`.
@@ -477,19 +447,6 @@ impl RGBColor {
         Self { red, green, blue }
     }
 
-    /// C++ `RGBColor::getAsInt`.
-    pub fn get_as_int(&self) -> i32 {
-        ((self.red * 255.0) as i32) << 16
-            | ((self.green * 255.0) as i32) << 8
-            | ((self.blue * 255.0) as i32)
-    }
-
-    /// C++ `RGBColor::setFromInt`.
-    pub fn set_from_int(&mut self, c: i32) {
-        self.red = ((c >> 16) & 0xff) as f32 / 255.0;
-        self.green = ((c >> 8) & 0xff) as f32 / 255.0;
-        self.blue = (c & 0xff) as f32 / 255.0;
-    }
 }
 
 /// 3D Matrix structure for transformations

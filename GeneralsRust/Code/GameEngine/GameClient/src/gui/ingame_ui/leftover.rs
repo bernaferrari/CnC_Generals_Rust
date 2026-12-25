@@ -358,18 +358,6 @@ impl InGameUI {
         options & COMMAND_OPTION_NEED_TARGET != 0
     }
 
-    pub fn should_skip_gui_command_during_playback(playback_active: bool) -> bool {
-        playback_active
-    }
-
-    pub fn mouse_mode_for_gui_command(has_command: bool, needs_target: bool) -> MouseMode {
-        if has_command && needs_target {
-            MouseMode::GuiCommand
-        } else {
-            MouseMode::Default
-        }
-    }
-
     pub fn get_gui_command(&self) -> Option<&String> {
         self.gui_command.as_ref()
     }
@@ -522,32 +510,16 @@ impl InGameUI {
         self.camera_rotating_left = set;
     }
 
-    pub fn is_camera_rotating_left(&self) -> bool {
-        self.camera_rotating_left
-    }
-
     pub fn set_camera_rotate_right(&mut self, set: bool) {
         self.camera_rotating_right = set;
-    }
-
-    pub fn is_camera_rotating_right(&self) -> bool {
-        self.camera_rotating_right
     }
 
     pub fn set_camera_zoom_in(&mut self, set: bool) {
         self.camera_zooming_in = set;
     }
 
-    pub fn is_camera_zooming_in(&self) -> bool {
-        self.camera_zooming_in
-    }
-
     pub fn set_camera_zoom_out(&mut self, set: bool) {
         self.camera_zooming_out = set;
-    }
-
-    pub fn is_camera_zooming_out(&self) -> bool {
-        self.camera_zooming_out
     }
 
     pub fn set_camera_tracking_drawable(&mut self, set: bool) {

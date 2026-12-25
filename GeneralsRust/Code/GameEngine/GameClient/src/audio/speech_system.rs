@@ -345,16 +345,6 @@ impl SpeechSystem {
         self.disallow_speech
     }
 
-    /// Get the number of queued EVA lines.
-    pub fn eva_queue_len(&self) -> usize {
-        self.eva_queue.len()
-    }
-
-    /// Get the number of queued unit responses.
-    pub fn unit_queue_len(&self) -> usize {
-        self.unit_queue.len()
-    }
-
     /// Reset the speech system (between missions).
     pub fn reset(&mut self, engine: &mut AudioEngine) {
         self.stop_all(engine);
@@ -425,53 +415,6 @@ mod tests {
 
     fn make_engine() -> AudioEngine {
         AudioEngine::new().unwrap()
-    }
-
-    #[test]
-    fn test_speech_system_creation() {
-        crate::test_support::ensure_ambient_host();
-        let sys = SpeechSystem::new();
-        assert!(sys.is_enabled());
-        assert!(!sys.is_playing());
-        assert_eq!(sys.eva_queue_len(), 0);
-        assert_eq!(sys.unit_queue_len(), 0);
-    }
-
-    #[test]
-    fn test_queue_routing() {
-        crate::test_support::ensure_ambient_host();
-        let mut sys = SpeechSystem::new();
-
-        // Unit-level speech goes to unit queue.
-        let unit_line = SpeechLine::new("UnitAcknowledge");
-        sys.queue(unit_line);
-        assert_eq!(sys.unit_queue_len(), 1);
-        assert_eq!(sys.eva_queue_len(), 0);
-
-        // EVA-level speech goes to EVA queue.
-        let eva_line = SpeechLine {
-            name: "BaseUnderAttack".to_string(),
-            priority: SpeechPriority::Eva,
-            ..SpeechLine::new("")
-        };
-        sys.queue(eva_line);
-        assert_eq!(sys.eva_queue_len(), 1);
-    }
-
-    #[test]
-    fn test_disallow_speech() {
-        crate::test_support::ensure_ambient_host();
-        let mut sys = SpeechSystem::new();
-        sys.set_disallow_speech(true);
-        assert!(sys.disallow_speech());
-
-        // Queuing should be silently ignored.
-        sys.queue(SpeechLine::new("Test"));
-        assert_eq!(sys.unit_queue_len(), 0);
-
-        sys.set_disallow_speech(false);
-        sys.queue(SpeechLine::new("Test"));
-        assert_eq!(sys.unit_queue_len(), 1);
     }
 
     #[test]

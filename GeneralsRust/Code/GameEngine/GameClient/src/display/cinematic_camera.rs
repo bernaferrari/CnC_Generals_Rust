@@ -33,10 +33,6 @@ const MIN_OMEGA: f32 = 12.5 * 360.0 * PI / 180.0;
 /// C++ Reference: camerashakesystem.cpp line 59
 const MAX_OMEGA: f32 = 15.0 * 360.0 * PI / 180.0;
 
-/// End angular frequency for camera shake (radians/second)
-/// C++ Reference: camerashakesystem.cpp line 60
-const END_OMEGA: f32 = 360.0 * PI / 180.0;
-
 /// Minimum phase shift for camera shake (radians)
 /// C++ Reference: camerashakesystem.cpp line 61
 const MIN_PHI: f32 = 0.0;
@@ -44,15 +40,6 @@ const MIN_PHI: f32 = 0.0;
 /// Maximum phase shift for camera shake (radians)
 /// C++ Reference: camerashakesystem.cpp line 62
 const MAX_PHI: f32 = 360.0 * PI / 180.0;
-
-/// Axis rotation amplitudes for camera shake (pitch, yaw, roll)
-/// C++ Reference: camerashakesystem.cpp line 63
-/// Pitch is 2x yaw because vertical motion is more effective
-const AXIS_ROTATION: Vec3 = Vec3::new(
-    7.5 * PI / 180.0,  // Pitch (X-axis)
-    15.0 * PI / 180.0, // Yaw (Y-axis) - doubled from pitch
-    5.0 * PI / 180.0,  // Roll (Z-axis)
-);
 
 /// Maximum waypoints for camera path
 /// C++ Reference: W3DView.h line 28
@@ -65,13 +52,6 @@ const DEFAULT_FOV: f32 = 50.0 * PI / 180.0;
 /// Default pitch limit (in radians) - 36 degrees
 /// C++ Reference: View.cpp line 152
 const PITCH_LIMIT: f32 = PI / 5.0;
-
-fn clamp_shake_angles(mut angles: Vec3) -> Vec3 {
-    angles.x = angles.x.clamp(-AXIS_ROTATION.x, AXIS_ROTATION.x);
-    angles.y = angles.y.clamp(-AXIS_ROTATION.y, AXIS_ROTATION.y);
-    angles.z = angles.z.clamp(-AXIS_ROTATION.z, AXIS_ROTATION.z);
-    angles
-}
 
 // ================================================================================================
 // ENUMS
@@ -187,48 +167,6 @@ impl CameraShaker {
         self.elapsed_time >= self.duration
     }
 
-    /// Compute rotation angles for camera shake
-    /// C++ Reference: camerashakesystem.cpp lines 100-140
-    fn compute_rotations(&self, client_random: &mut game_engine::common::random_value::RandomState, camera_position: Vec3) -> Vec3 {
-        // Check if camera is within radius of effect
-        let offset = camera_position - self.position;
-        let distance_sq = offset.length_squared();
-
-        if distance_sq > self.radius * self.radius {
-            return Vec3::ZERO;
-        }
-
-        // Calculate intensity falloff based on distance and time remaining
-        // intensity(t,pos) = intensity * (radius/distance) * time_remaining/total_time
-        let distance = distance_sq.sqrt();
-        let distance_factor = if distance > 0.0 {
-            1.0 - (distance / self.radius)
-        } else {
-            1.0
-        };
-        let time_factor = 1.0 - (self.elapsed_time / self.duration);
-        let intensity = self.intensity * distance_factor * time_factor;
-
-        // Compute sinusoidal shake for each axis
-        // f(t) = intensity(t,pos) * sin(omega(t) * t + phi)
-        // omega(t) = start_omega + (end_omega - start_omega) * t
-        let mut angles = Vec3::ZERO;
-
-        for i in 0..3 {
-            let omega = self.omega[i] + (END_OMEGA - self.omega[i]) * self.elapsed_time;
-            angles[i] =
-                AXIS_ROTATION[i] * intensity * (omega * self.elapsed_time + self.phi[i]).sin();
-
-            // C++ creates and adds one secondary random vector inside the axis loop,
-            // so the non-periodic perturbation is accumulated three times per shaker.
-            let minor_intensity = intensity * 0.5;
-            angles.x += crate::GameClientRandomValueReal!(client_random, -minor_intensity, minor_intensity);
-            angles.y += crate::GameClientRandomValueReal!(client_random, -minor_intensity, minor_intensity);
-            angles.z += crate::GameClientRandomValueReal!(client_random, -minor_intensity, minor_intensity);
-        }
-
-        angles
-    }
 }
 
 /// Camera shake system managing multiple active shakes
@@ -247,29 +185,6 @@ impl CameraShakeSystem {
         }
     }
 
-    /// Add a camera shake effect
-    /// C++ Reference: camerashakesystem.cpp lines 164-183
-    ///
-    /// # Arguments
-    /// * `position` - World position of shake epicenter
-    /// * `radius` - Radius of effect in world units
-    /// * `duration` - Duration in seconds
-    /// * `power` - Power in degrees of amplitude (converted to radians internally)
-    pub fn add_camera_shake(
-        &mut self,
-        client_random: &mut game_engine::common::random_value::RandomState,
-        position: Vec3,
-        radius: f32,
-        duration: f32,
-        power: f32,
-    ) {
-        // Convert power from degrees to radians
-        let power_radians = power * PI / 180.0;
-
-        let shaker = CameraShaker::new(client_random, position, radius, duration, power_radians);
-        self.shakers.push(shaker);
-    }
-
     /// Update all active shakers
     /// C++ Reference: camerashakesystem.cpp lines 201-225
     pub fn timestep(&mut self, dt: f32) {
@@ -282,24 +197,6 @@ impl CameraShakeSystem {
         self.shakers.retain(|shaker| !shaker.is_expired());
     }
 
-    /// Check if camera is currently shaking
-    /// C++ Reference: camerashakesystem.cpp lines 185-198
-    pub fn is_camera_shaking(&self) -> bool {
-        !self.shakers.is_empty()
-    }
-
-    /// Compute accumulated shake angles for camera
-    /// C++ Reference: camerashakesystem.cpp lines 227-263
-    pub fn update_camera_shaker(&self, client_random: &mut game_engine::common::random_value::RandomState, camera_position: Vec3) -> Vec3 {
-        let mut angles = Vec3::ZERO;
-
-        // Accumulate effects of all active shakers
-        for shaker in &self.shakers {
-            angles += shaker.compute_rotations(client_random, camera_position);
-        }
-
-        clamp_shake_angles(angles)
-    }
 }
 
 // ================================================================================================
@@ -987,104 +884,6 @@ impl CameraPositionTransition {
 // CAMERA FOLLOW SYSTEM
 // ================================================================================================
 
-/// Camera follow/lock settings
-/// C++ Reference: View.h lines 192-199
-#[derive(Debug, Clone)]
-pub struct CameraFollowSettings {
-    /// Lock type (follow or tether)
-    pub lock_type: CameraLockType,
-    /// Maximum tether distance
-    pub lock_distance: f32,
-    /// Whether to snap immediately to target
-    pub snap_immediate: bool,
-}
-
-impl Default for CameraFollowSettings {
-    fn default() -> Self {
-        Self {
-            lock_type: CameraLockType::Follow,
-            lock_distance: 0.0,
-            snap_immediate: false,
-        }
-    }
-}
-
-/// Camera follow system for tracking objects/units
-#[derive(Debug, Clone)]
-pub struct CameraFollowSystem {
-    /// Target object ID (if any)
-    target_id: Option<u32>,
-    /// Last known target position
-    target_position: Vec3,
-    /// Follow settings
-    settings: CameraFollowSettings,
-}
-
-impl CameraFollowSystem {
-    /// Create a new follow system
-    pub fn new() -> Self {
-        Self {
-            target_id: None,
-            target_position: Vec3::ZERO,
-            settings: CameraFollowSettings::default(),
-        }
-    }
-
-    /// Set target to follow
-    pub fn set_target(&mut self, target_id: Option<u32>, target_position: Vec3) {
-        self.target_id = target_id;
-        self.target_position = target_position;
-        self.settings.snap_immediate = false;
-    }
-
-    /// Update camera position based on follow settings
-    /// Returns the desired camera look-at position
-    pub fn update(&mut self, current_position: Vec3, target_position: Vec3) -> Vec3 {
-        self.target_position = target_position;
-
-        if self.target_id.is_none() {
-            return current_position;
-        }
-
-        match self.settings.lock_type {
-            CameraLockType::Follow => {
-                // Directly follow the target
-                if self.settings.snap_immediate {
-                    self.settings.snap_immediate = false;
-                    target_position
-                } else {
-                    // Smooth follow with interpolation
-                    current_position.lerp(target_position, 0.1)
-                }
-            }
-            CameraLockType::Tether => {
-                // Follow only if outside tether distance
-                let offset = target_position - current_position;
-                let distance = offset.length();
-
-                if distance > self.settings.lock_distance {
-                    // Move camera to stay within tether distance
-                    let direction = offset / distance;
-                    current_position + direction * (distance - self.settings.lock_distance)
-                } else {
-                    current_position
-                }
-            }
-        }
-    }
-
-    /// Check if currently following a target
-    pub fn is_following(&self) -> bool {
-        self.target_id.is_some()
-    }
-}
-
-impl Default for CameraFollowSystem {
-    fn default() -> Self {
-        Self::new()
-    }
-}
-
 // ================================================================================================
 // CAMERA CONSTRAINTS
 // ================================================================================================
@@ -1147,235 +946,9 @@ impl Default for CameraConstraints {
 // DEATH CAMERA
 // ================================================================================================
 
-/// Death camera for zooming to killed unit
-#[derive(Debug, Clone)]
-pub struct DeathCamera {
-    /// Active death camera
-    active: bool,
-    /// Target position
-    target_position: Vec3,
-    /// Start position
-    start_position: Vec3,
-    /// Start zoom
-    start_zoom: f32,
-    /// Target zoom (closer)
-    target_zoom: f32,
-    /// Duration in frames
-    duration_frames: i32,
-    /// Current frame
-    current_frame: i32,
-    /// Easing function
-    ease: ParabolicEase,
-}
-
-impl DeathCamera {
-    /// Create a new death camera
-    pub fn new() -> Self {
-        Self {
-            active: false,
-            target_position: Vec3::ZERO,
-            start_position: Vec3::ZERO,
-            start_zoom: 1.0,
-            target_zoom: 0.3,
-            duration_frames: 60,
-            current_frame: 0,
-            ease: ParabolicEase::new(0.3, 0.7),
-        }
-    }
-
-    /// Activate death camera for a unit at position
-    pub fn activate(
-        &mut self,
-        death_position: Vec3,
-        current_position: Vec3,
-        current_zoom: f32,
-        duration_frames: i32,
-    ) {
-        self.active = true;
-        self.target_position = death_position;
-        self.start_position = current_position;
-        self.start_zoom = current_zoom;
-        self.target_zoom = current_zoom * 0.3; // Zoom in closer
-        self.duration_frames = duration_frames;
-        self.current_frame = 0;
-    }
-
-    /// Update death camera
-    /// Returns (position, zoom) if active, None otherwise
-    pub fn update(&mut self) -> Option<(Vec3, f32)> {
-        if !self.active {
-            return None;
-        }
-
-        self.current_frame += 1;
-
-        if self.current_frame >= self.duration_frames {
-            self.active = false;
-            return None;
-        }
-
-        let t = (self.current_frame as f32) / (self.duration_frames as f32);
-        let eased_t = self.ease.apply(t);
-
-        let position = self.start_position.lerp(self.target_position, eased_t);
-        let zoom = self.start_zoom + (self.target_zoom - self.start_zoom) * eased_t;
-
-        Some((position, zoom))
-    }
-
-    /// Check if death camera is active
-    pub fn is_active(&self) -> bool {
-        self.active
-    }
-
-    /// Deactivate death camera
-    pub fn deactivate(&mut self) {
-        self.active = false;
-    }
-}
-
-impl Default for DeathCamera {
-    fn default() -> Self {
-        Self::new()
-    }
-}
-
 // ================================================================================================
 // CINEMATIC CAMERA SYSTEM
 // ================================================================================================
-
-/// Complete cinematic camera system
-/// Integrates all camera features for C&C Generals
-pub struct CinematicCameraSystem {
-    /// Camera shake system
-    pub shake_system: CameraShakeSystem,
-    /// Active camera path (if any)
-    pub camera_path: Option<CameraPath>,
-    /// Active rotate transition
-    pub rotate_transition: Option<CameraRotateTransition>,
-    /// Active zoom transition
-    pub zoom_transition: Option<CameraZoomTransition>,
-    /// Active pitch transition
-    pub pitch_transition: Option<CameraPitchTransition>,
-    /// Active position transition
-    pub position_transition: Option<CameraPositionTransition>,
-    /// Camera follow system
-    pub follow_system: CameraFollowSystem,
-    /// Camera constraints
-    pub constraints: CameraConstraints,
-    /// Death camera
-    pub death_camera: DeathCamera,
-}
-
-impl CinematicCameraSystem {
-    /// Create a new cinematic camera system
-    pub fn new() -> Self {
-        Self {
-            shake_system: CameraShakeSystem::new(),
-            camera_path: None,
-            rotate_transition: None,
-            zoom_transition: None,
-            pitch_transition: None,
-            position_transition: None,
-            follow_system: CameraFollowSystem::new(),
-            constraints: CameraConstraints::new(),
-            death_camera: DeathCamera::new(),
-        }
-    }
-
-    /// Update all camera systems
-    /// Returns updated camera parameters
-    pub fn update(
-        &mut self,
-        client_random: &mut game_engine::common::random_value::RandomState,
-        dt: f32,
-        current_state: CameraState,
-    ) -> CameraState {
-        let mut state = current_state;
-
-        // Update shake system
-        self.shake_system.timestep(dt);
-        let shake_angles = self.shake_system.update_camera_shaker(client_random, state.position);
-
-        // Apply shake to rotation
-        let shake_rotation = Quat::from_euler(
-            glam::EulerRot::XYZ,
-            shake_angles.x,
-            shake_angles.y,
-            shake_angles.z,
-        );
-        state.rotation *= shake_rotation;
-
-        // Update death camera (takes priority)
-        if let Some((death_pos, death_zoom)) = self.death_camera.update() {
-            state.position = death_pos;
-            state.zoom = death_zoom;
-            return state;
-        }
-
-        // Update camera path
-        if let Some(path) = &mut self.camera_path {
-            if path.update((dt * 1000.0) as i32) {
-                self.camera_path = None;
-            } else {
-                state.position = path.get_current_position();
-                state.angle = path.get_current_angle();
-            }
-        }
-
-        // Update transitions
-        if let Some(transition) = &mut self.rotate_transition {
-            if transition.update() {
-                self.rotate_transition = None;
-            } else {
-                state.angle = transition.get_current_angle();
-            }
-        }
-
-        if let Some(transition) = &mut self.zoom_transition {
-            if transition.update() {
-                self.zoom_transition = None;
-            } else {
-                state.zoom = transition.get_current_zoom();
-            }
-        }
-
-        if let Some(transition) = &mut self.pitch_transition {
-            if transition.update() {
-                self.pitch_transition = None;
-            } else {
-                state.pitch = transition.get_current_pitch();
-            }
-        }
-
-        if let Some(transition) = &mut self.position_transition {
-            if transition.update() {
-                self.position_transition = None;
-            } else {
-                state.position = transition.get_current_position();
-            }
-        }
-
-        // Update follow system
-        if self.follow_system.is_following() {
-            // In a real implementation, this would query the game world for object position
-            // For now, we just use the stored target position
-            let target_pos = self.follow_system.target_position;
-            state.position = self.follow_system.update(state.position, target_pos);
-        }
-
-        // Apply constraints
-        state.position = self.constraints.constrain(state.position);
-
-        state
-    }
-}
-
-impl Default for CinematicCameraSystem {
-    fn default() -> Self {
-        Self::new()
-    }
-}
 
 // ================================================================================================
 // CAMERA STATE
@@ -1417,48 +990,6 @@ impl Default for CameraState {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn test_camera_shake_basic() {
-        crate::test_support::ensure_ambient_host();
-        let mut system = CameraShakeSystem::new();
-
-        // Add a shake
-        system.add_camera_shake(&mut Default::default(), Vec3::ZERO, 50.0, 1.5, 1.0);
-
-        assert!(system.is_camera_shaking());
-
-        // Should produce shake angles at epicenter
-        let angles = system.update_camera_shaker(&mut Default::default(), Vec3::ZERO);
-        assert!(angles.length() > 0.0);
-
-        // Should produce no shake far away
-        let far_angles = system.update_camera_shaker(&mut Default::default(), Vec3::new(1000.0, 1000.0, 0.0));
-        assert_eq!(far_angles, Vec3::ZERO);
-    }
-
-    #[test]
-    fn test_camera_shake_expiration() {
-        crate::test_support::ensure_ambient_host();
-        let mut system = CameraShakeSystem::new();
-
-        system.add_camera_shake(&mut Default::default(), Vec3::ZERO, 50.0, 0.1, 1.0);
-        assert!(system.is_camera_shaking());
-
-        // Update past duration
-        system.timestep(0.2);
-        assert!(!system.is_camera_shaking());
-    }
-
-    #[test]
-    fn camera_shake_clamps_accumulated_angles_to_cpp_axis_limits() {
-        crate::test_support::ensure_ambient_host();
-        let angles = clamp_shake_angles(AXIS_ROTATION * 4.0);
-        assert_eq!(angles, AXIS_ROTATION);
-
-        let angles = clamp_shake_angles(AXIS_ROTATION * -4.0);
-        assert_eq!(angles, -AXIS_ROTATION);
-    }
 
     #[test]
     fn test_parabolic_ease() {
@@ -1526,52 +1057,4 @@ mod tests {
         assert_eq!(constrained.y, -100.0);
     }
 
-    #[test]
-    fn test_camera_follow_system() {
-        crate::test_support::ensure_ambient_host();
-        let mut follow = CameraFollowSystem::new();
-
-        // Set target
-        follow.set_target(Some(1), Vec3::new(100.0, 100.0, 0.0));
-        assert!(follow.is_following());
-
-        // Should move towards target
-        let new_pos = follow.update(Vec3::ZERO, Vec3::new(100.0, 100.0, 0.0));
-        assert!(new_pos.length() > 0.0);
-        assert!(new_pos.length() < 100.0); // Smooth follow
-    }
-
-    #[test]
-    fn test_death_camera() {
-        crate::test_support::ensure_ambient_host();
-        let mut death = DeathCamera::new();
-
-        death.activate(Vec3::new(100.0, 100.0, 0.0), Vec3::ZERO, 1.0, 60);
-
-        assert!(death.is_active());
-
-        // Should interpolate towards target
-        if let Some((pos, zoom)) = death.update() {
-            assert!(pos.length() > 0.0);
-            assert!(zoom < 1.0);
-        }
-    }
-
-    #[test]
-    fn test_cinematic_camera_integration() {
-        crate::test_support::ensure_ambient_host();
-        let mut system = CinematicCameraSystem::new();
-        let state = CameraState::default();
-
-        // Add shake
-        system
-            .shake_system
-            .add_camera_shake(&mut Default::default(), Vec3::ZERO, 50.0, 1.0, 1.0);
-
-        // Update system
-        let new_state = system.update(&mut Default::default(), 0.016, state);
-
-        // Rotation should be affected by shake
-        assert_ne!(new_state.rotation, state.rotation);
-    }
 }

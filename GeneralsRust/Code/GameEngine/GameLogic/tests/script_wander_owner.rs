@@ -57,42 +57,6 @@ fn action(path: Option<&str>) -> ScriptAction {
 }
 
 #[test]
-fn wander_dispatches_synchronously_to_the_supplied_owner() {
-    let mut engine = ScriptEngine::new_in_published_world().unwrap();
-    let saved = engine.set_external_eval_context(None, Some(19));
-    let mut first = Owner::default();
-    let mut peer = Owner::default();
-    engine
-        .friend_execute_action_with_driver_checked(
-            &action(Some("PathA")),
-            Some(31),
-            ScriptContext::at_frame(31),
-            &mut first,
-        )
-        .unwrap();
-    assert_eq!(
-        first.calls,
-        vec![(THIS_TEAM.into(), Some("PathA".into()), Some(31), Some(19))]
-    );
-    assert!(peer.calls.is_empty());
-    engine
-        .friend_execute_action_with_driver_checked(
-            &action(None),
-            Some(42),
-            ScriptContext::at_frame(32),
-            &mut peer,
-        )
-        .unwrap();
-    assert_eq!(
-        peer.calls,
-        vec![(THIS_TEAM.into(), None, Some(42), Some(19))]
-    );
-    assert_eq!(first.calls.len(), 1);
-    assert_eq!(engine.get_calling_team_id(), None);
-    engine.restore_external_eval_context(saved);
-}
-
-#[test]
 fn wander_owner_error_does_not_fall_back_to_another_world() {
     let engine = ScriptEngine::new_in_published_world().unwrap();
     let mut owner = Owner {

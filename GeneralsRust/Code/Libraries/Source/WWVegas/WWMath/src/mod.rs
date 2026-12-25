@@ -1,6 +1,5 @@
 pub mod vector2;
 pub mod vector3;
-pub mod vector3_random;
 pub mod vector4;
 pub mod matrix4;
 pub mod wwmath;
@@ -20,11 +19,6 @@ pub mod triangle;
 pub mod rect;
 pub mod culling;
 pub mod curve;
-pub mod hermite_spline;
-pub mod cardinal_spline;
-pub mod catmull_rom_spline;
-pub mod tcb_spline;
-pub mod vehicle_curve;
 pub mod collision;
 pub mod vector_processor;
 pub mod pot;
@@ -34,14 +28,9 @@ pub mod lookup_table;
 
 pub use vector2::Vector2;
 pub use vector3::Vector3;
-pub use vector3_random::{
-    Vector3Randomizer, RandomizerClassId,
-    Vector3SolidBoxRandomizer, Vector3SolidSphereRandomizer, 
-    Vector3HollowSphereRandomizer, Vector3SolidCylinderRandomizer
-};
 pub use vector4::Vector4;
 pub use matrix4::Matrix4;
-pub use wwmath::{WWMath, WwMathRng, EPSILON, EPSILON2, PI, SQRT2, RAD_TO_DEG, DEG_TO_RAD};
+pub use wwmath::{WWMath, WwMathRng, EPSILON, EPSILON2, PI, DEG_TO_RAD};
 pub use vector2i::Vector2i;
 pub use vector3i::{Vector3i, Vector3i16};
 pub use matrix3::Matrix3;
@@ -59,27 +48,11 @@ pub use triangle::{
     TRI_RAYCAST_FLAG_NONE, TRI_RAYCAST_FLAG_HIT_EDGE, TRI_RAYCAST_FLAG_START_IN_TRI
 };
 pub use rect::Rect;
-pub use culling::{
-    CullType, CullStats, Cullable, CullCollection, CullSystem,
-    GridCullSystem, AABTreeCullSystem, AABTreeNode
-};
-pub use culling::{OverlapType as CullOverlapType, CollisionMath as CullCollisionMath};
-pub use curve::{
-    Curve3D, Curve1D, CurveKey3D, CurveKey1D, Tangents3D, Tangents1D,
-    LinearCurve3D, LinearCurve1D
-};
-pub use hermite_spline::{HermiteSpline3D, HermiteSpline1D};
-pub use cardinal_spline::{CardinalSpline3D, CardinalSpline1D};
-pub use catmull_rom_spline::{CatmullRomSpline3D, CatmullRomSpline1D};
-pub use tcb_spline::{TcbSpline3D, TcbSpline1D, TcbParams};
-pub use vehicle_curve::VehicleCurve;
-pub use collision::{
-    CollisionMath, CastResult, OverlapType, CollisionStats,
-    COLLISION_EPSILON, COINCIDENCE_EPSILON
-};
-pub use vector_processor::VectorProcessor;
+pub use culling::{CullStats, Cullable, AABTreeNode};
+pub use culling::CollisionMath as CullCollisionMath;
+pub use curve::Curve1D;
+pub use collision::{CollisionMath, CastResult, CollisionStats, COLLISION_EPSILON, COINCIDENCE_EPSILON};
 pub use pot::{find_pot, find_pot_log2, is_power_of_2, next_power_of_2, prev_power_of_2};
-pub use ode::{ODESystem, IntegrationSystem, StateVector, HarmonicOscillator};
 pub use normal_cone::NormalCone;
 pub use lookup_table::{
     LookupTable, LookupTableManager, Curve1D as LookupCurve1D, LinearCurve as LookupLinearCurve, SineCurve,

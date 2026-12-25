@@ -409,52 +409,8 @@ impl Shader {
         matches!(src, SrcBlendFunc::SrcAlpha | SrcBlendFunc::OneMinusSrcAlpha)
     }
 
-    /// Check if shader uses fog
-    pub fn uses_fog(&self) -> bool {
-        self.fog_func() != FogFunc::Disable
-    }
-
-    /// Check if shader uses textures
-    pub fn uses_texture(&self) -> bool {
-        self.texturing() != Texturing::Disable
-    }
-
     // Preset shaders matching C++ presets
 
-    /// Opaque shader (texturing, zbuffer, primary gradient, no blending)
-    pub fn preset_opaque() -> Self {
-        let mut shader = Self::new();
-        shader.set_texturing(Texturing::Enable);
-        shader.set_depth_compare(DepthCompare::LessEqual);
-        shader.set_depth_mask(DepthMask::WriteEnable);
-        shader.set_primary_gradient(PrimaryGradient::Modulate);
-        shader
-    }
-
-    /// Alpha shader (texturing, zbuffer, primary gradient, alpha blending)
-    pub fn preset_alpha() -> Self {
-        let mut shader = Self::preset_opaque();
-        shader.set_src_blend_func(SrcBlendFunc::SrcAlpha);
-        shader.set_dst_blend_func(DstBlendFunc::OneMinusSrcAlpha);
-        shader.set_depth_mask(DepthMask::WriteDisable);
-        shader
-    }
-
-    /// Additive shader (texturing, zbuffer, primary gradient, additive blending)
-    pub fn preset_additive() -> Self {
-        let mut shader = Self::preset_opaque();
-        shader.set_src_blend_func(SrcBlendFunc::One);
-        shader.set_dst_blend_func(DstBlendFunc::One);
-        shader.set_depth_mask(DepthMask::WriteDisable);
-        shader
-    }
-
-    /// Alpha test shader (texturing, zbuffer, no blending, alpha testing)
-    pub fn preset_alpha_test() -> Self {
-        let mut shader = Self::preset_opaque();
-        shader.set_alpha_test(AlphaTest::Enable);
-        shader
-    }
 }
 
 impl Default for Shader {
@@ -561,11 +517,6 @@ impl Material {
         }
     }
 
-    /// Add a material pass
-    pub fn add_pass(&mut self, pass: MaterialPass) {
-        self.passes.push(pass);
-    }
-
     /// Get primary pass
     pub fn primary_pass(&self) -> Option<&MaterialPass> {
         self.passes.first()
@@ -630,55 +581,6 @@ impl Default for MaterialInfo {
     }
 }
 
-/// Material manager
-pub struct MaterialManager {
-    materials: std::collections::HashMap<String, Material>,
-}
-
-impl MaterialManager {
-    pub fn new() -> Self {
-        Self {
-            materials: std::collections::HashMap::new(),
-        }
-    }
-
-    /// Register a material
-    pub fn register(&mut self, material: Material) {
-        self.materials.insert(material.name.clone(), material);
-    }
-
-    /// Get material by name
-    pub fn get(&self, name: &str) -> Option<&Material> {
-        self.materials.get(name)
-    }
-
-    /// Get material mutably
-    pub fn get_mut(&mut self, name: &str) -> Option<&mut Material> {
-        self.materials.get_mut(name)
-    }
-
-    /// Remove material
-    pub fn remove(&mut self, name: &str) -> Option<Material> {
-        self.materials.remove(name)
-    }
-
-    /// Clear all materials
-    pub fn clear(&mut self) {
-        self.materials.clear();
-    }
-
-    /// Get material count
-    pub fn count(&self) -> usize {
-        self.materials.len()
-    }
-}
-
-impl Default for MaterialManager {
-    fn default() -> Self {
-        Self::new()
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -692,14 +594,6 @@ mod tests {
     }
 
     #[test]
-    fn test_shader_alpha() {
-        let shader = Shader::preset_alpha();
-        assert!(shader.uses_alpha());
-        assert_eq!(shader.src_blend_func(), SrcBlendFunc::SrcAlpha);
-        assert_eq!(shader.dst_blend_func(), DstBlendFunc::OneMinusSrcAlpha);
-    }
-
-    #[test]
     fn test_shader_bits() {
         let mut shader = Shader::new();
         shader.set_alpha_test(AlphaTest::Enable);
@@ -710,25 +604,4 @@ mod tests {
         assert_eq!(shader.alpha_test(), AlphaTest::Enable); // Should not affect other bits
     }
 
-    #[test]
-    fn test_material_pass() {
-        let mut pass = MaterialPass::new();
-        assert!(pass.texture(0).is_none());
-
-        pass.shader.set_texturing(Texturing::Enable);
-        assert!(pass.shader.uses_texture());
-    }
-
-    #[test]
-    fn test_material_manager() {
-        let mut mgr = MaterialManager::new();
-        let material = Material::new("test".to_string());
-
-        mgr.register(material);
-        assert_eq!(mgr.count(), 1);
-        assert!(mgr.get("test").is_some());
-
-        mgr.remove("test");
-        assert_eq!(mgr.count(), 0);
-    }
 }

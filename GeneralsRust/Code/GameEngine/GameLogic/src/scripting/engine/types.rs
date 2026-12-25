@@ -46,9 +46,6 @@ impl ScriptExecutionDriver for CanonicalScriptExecutionDriver {
     }
 }
 
-/// C++ Scripts.h skirmish trigger names.
-pub(crate) use generals_sim::scripting::{ENEMY_INNER_PERIMETER, ENEMY_OUTER_PERIMETER, MY_INNER_PERIMETER, MY_OUTER_PERIMETER};
-
 /// Legacy gameplay and Xfer adapter for the receiving scripting runtime.
 pub struct ScriptEngine {
     /// Roster of the world that constructed this engine, for Core rank actions.

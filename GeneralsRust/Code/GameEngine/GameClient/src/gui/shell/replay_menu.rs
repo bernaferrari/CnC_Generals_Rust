@@ -355,15 +355,6 @@ impl ReplayHeader {
         format!("{}:{:02}", mins, secs)
     }
 
-    /// Calculate average FPS
-    pub fn calculate_fps(&self) -> f64 {
-        let duration = self.get_duration_seconds();
-        if duration > 0 {
-            self.frame_duration as f64 / duration as f64
-        } else {
-            0.0
-        }
-    }
 }
 
 impl Default for ReplayHeader {
@@ -1220,18 +1211,6 @@ mod tests {
 
         assert_eq!(header.get_duration_seconds(), 180);
         assert_eq!(header.format_duration(), "3:00");
-    }
-
-    #[test]
-    fn test_replay_header_fps() {
-        crate::test_support::ensure_ambient_host();
-        let mut header = ReplayHeader::new();
-        header.start_time = 0;
-        header.end_time = 100;
-        header.frame_duration = 3000;
-
-        let fps = header.calculate_fps();
-        assert_eq!(fps, 30.0);
     }
 
     #[test]

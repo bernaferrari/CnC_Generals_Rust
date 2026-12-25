@@ -6,13 +6,7 @@
 //! box collision, and triangle intersection tests. These wrap the bounding volume
 //! types with test-specific state (sweep bounds, movement vectors, results).
 
-pub use crate::bounding_volumes::{
-    aabox::AABoxClass,
-    collision_detection::{CollisionResult, RayCollisionQuery},
-    obbox::OBBoxClass,
-    plane::{PlaneClass, PlaneClassification},
-    sphere::SphereClass,
-};
+pub use crate::bounding_volumes::{aabox::AABoxClass, obbox::OBBoxClass, plane::PlaneClass, sphere::SphereClass};
 
 use glam::Vec3;
 

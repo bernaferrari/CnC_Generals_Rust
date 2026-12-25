@@ -117,20 +117,10 @@ impl PhysicsEngine {
         }
     }
 
-    /// Store the terrain query adapter for this engine.
-    pub fn set_terrain_query(&mut self, terrain_query: Arc<dyn TerrainQuery>) {
-        self.terrain_query = Some(terrain_query);
-    }
-
     /// Record a physics state entry by object ID.
     pub fn add_object(&mut self, object_id: ObjectID, physics_state: PhysicsState) {
         self.physics_objects
             .insert(object_id, Arc::new(RwLock::new(physics_state)));
-    }
-
-    /// Retrieve a stored physics state by object ID.
-    pub fn get_physics_state(&self, object_id: ObjectID) -> Option<Arc<RwLock<PhysicsState>>> {
-        self.physics_objects.get(&object_id).cloned()
     }
 
     /// No-op physics tick.
@@ -145,7 +135,3 @@ impl Default for PhysicsEngine {
     }
 }
 
-/// Get the active world's physics engine handle.
-pub fn get_physics_engine() -> Arc<RwLock<PhysicsEngine>> {
-    Arc::clone(crate::system::engine_stores::active_services().physics())
-}

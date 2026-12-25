@@ -142,38 +142,6 @@ impl MeshClass {
         }
     }
 
-    /// Replace texture - equivalent to C++ MeshClass::Replace_Texture
-    /// C++ Reference: MeshModelClass::Replace_Texture (meshmdl.cpp:207-222)
-    pub fn replace_texture(&mut self, old_texture: &TextureClass, new_texture: &Arc<TextureClass>) {
-        if let Some(model_arc) = self.model.as_mut() {
-            let model = Arc::make_mut(model_arc);
-
-            let mut changed = false;
-            // Each WGPU batch already has a uniform texture for its faces.
-            // Replace by object identity, preserving batch and face ordering.
-            for pass in model.material_passes.iter_mut().chain(
-                model
-                    .material_batches
-                    .iter_mut()
-                    .map(|batch| &mut batch.material_pass),
-            ) {
-                for stage in 0..2 {
-                    // MeshMatDescClass::MAX_TEX_STAGES
-                    if pass.textures[stage]
-                        .as_deref()
-                        .is_some_and(|texture| std::ptr::eq(texture, old_texture))
-                    {
-                        pass.set_texture(stage, Arc::clone(new_texture));
-                        changed = true;
-                    }
-                }
-            }
-            if changed {
-                model.mark_dirty();
-            }
-        }
-    }
-
     // load_w3d method already defined in first impl block
 
     /// Special render for vis and shadow - equivalent to C++ MeshClass::Special_Render

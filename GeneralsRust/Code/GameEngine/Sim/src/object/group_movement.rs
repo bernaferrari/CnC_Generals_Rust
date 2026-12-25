@@ -266,17 +266,6 @@ fn translation_plan(
     Some(goals)
 }
 
-/// Translate an intact nearby group across open ground. For a fixed centroid
-/// displacement, equal offsets minimize both maximum and squared travel.
-/// Decline scattered selections and long marches that need a shared spine.
-pub fn translated_group_goals(
-    members: &[GroupMovementFacts],
-    destination: Vec3,
-    clear: impl FnMut(ObjectId, Vec3, Vec3) -> bool,
-) -> Option<Vec<(ObjectId, Vec3)>> {
-    translation_plan(members, destination, clear, 0)
-}
-
 /// Local rank-preserving translation for enhanced player movement. Up to half
 /// of the group may be momentarily obstructed; obstructed members keep their
 /// translated goals but dispatch after the clear members.
@@ -1308,31 +1297,6 @@ mod tests {
                 }
             }
         }
-    }
-
-    #[test]
-    fn nearby_ranks_translate_without_crossings_or_retreat() {
-        let troops: Vec<_> = (0..64).map(|i| {
-            member(i + 1, (i % 4) as f32 * 15., (i / 4) as f32 * 14.)
-        }).collect();
-        let click = Vec3::new(-100., 7., 140.);
-        let goals = translated_group_goals(&troops, click, |_, _, _| true).unwrap();
-        for (m, (id, goal)) in troops.iter().zip(goals) {
-            assert_eq!(id, m.id);
-            assert_eq!(goal - m.position, Vec3::new(-122.5, 7., 35.));
-        }
-        assert!(translated_group_goals(&troops, click, |id, _, _| id.0 != 17).is_none());
-        assert!(translated_group_goals(&troops, click * 10., |_, _, _| true).is_none());
-        let clear_local = local_group_goals(&troops, click, |_, _, _| true).unwrap();
-        let blocked_local = local_group_goals(&troops, click, |id, _, _| id.0 != 17).unwrap();
-        assert_eq!(blocked_local.len(), clear_local.len());
-        assert_eq!(blocked_local.last().map(|(id, _)| *id), Some(ObjectId(17)));
-        for (id, goal) in clear_local {
-            assert!(blocked_local.iter().any(|(blocked_id, blocked_goal)| {
-                *blocked_id == id && *blocked_goal == goal
-            }), "missing identical local goal for {id:?}");
-        }
-        assert!(local_group_goals(&troops, click, |_, _, _| false).is_none());
     }
 
     #[test]

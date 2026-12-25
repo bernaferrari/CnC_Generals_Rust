@@ -234,53 +234,6 @@ impl GpuAnimLibrary {
             .retain(|_, (bones, uv, _)| bones.strong_count() != 0 && uv.strong_count() != 0);
     }
 
-    /// Retrieve or create a cached group-2 bind group binding `bones_buffer` + `uv_buffer`.
-    pub(crate) fn get_or_create_output_group(
-        &mut self,
-        device: &wgpu::Device,
-        pipeline: &wgpu::RenderPipeline,
-        slot: u32,
-        bones_buffer: &Arc<wgpu::Buffer>,
-        uv_buffer: &Arc<wgpu::Buffer>,
-        uv_binding_size: u64,
-    ) -> Arc<wgpu::BindGroup> {
-        let key = (
-            pipeline as *const wgpu::RenderPipeline as usize,
-            Arc::as_ptr(bones_buffer) as usize,
-            Arc::as_ptr(uv_buffer) as usize,
-        );
-        if let Some((_, _, group)) = self.runtime.output_group_cache.get(&key) {
-            return Arc::clone(group);
-        }
-        let group = Arc::new(device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some("GPU Anim Output Skinned Group2 BG"),
-            layout: &pipeline.get_bind_group_layout(slot),
-            entries: &[
-                wgpu::BindGroupEntry {
-                    binding: 0,
-                    resource: bones_buffer.as_entire_binding(),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 1,
-                    resource: wgpu::BindingResource::Buffer(wgpu::BufferBinding {
-                        buffer: uv_buffer.as_ref(),
-                        offset: 0,
-                        size: NonZeroU64::new(uv_binding_size),
-                    }),
-                },
-            ],
-        }));
-        self.runtime.output_group_cache.insert(
-            key,
-            (
-                Arc::downgrade(bones_buffer),
-                Arc::downgrade(uv_buffer),
-                Arc::clone(&group),
-            ),
-        );
-        group
-    }
-
     /// Upload any dirty tables, grow persistent buffers as needed, and record
     /// the compute sampling pass into `encoder`.
     ///

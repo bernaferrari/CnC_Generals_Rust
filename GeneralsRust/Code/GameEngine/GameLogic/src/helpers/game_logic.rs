@@ -16,9 +16,6 @@ pub(crate) fn store_global_difficulty(difficulty: i32) {
 pub(crate) fn load_global_difficulty() -> i32 {
     session().session_flags().global_difficulty.load(Ordering::Relaxed)
 }
-pub(crate) fn store_local_allied_victory(v: bool) {
-    session().session_flags().local_allied_victory.store(v, Ordering::Relaxed);
-}
 pub(crate) fn load_local_allied_victory() -> bool {
     session().session_flags().local_allied_victory.load(Ordering::Relaxed)
 }

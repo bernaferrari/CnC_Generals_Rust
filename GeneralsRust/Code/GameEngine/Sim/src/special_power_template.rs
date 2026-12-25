@@ -136,10 +136,6 @@ impl SpecialPowerTemplate {
         self.shared_n_sync
     }
 
-    pub fn get_detection_time(&self) -> u32 {
-        self.detection_time
-    }
-
     pub fn get_view_object_duration(&self) -> u32 {
         self.view_object_duration
     }

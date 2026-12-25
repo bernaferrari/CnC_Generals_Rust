@@ -53,18 +53,6 @@ pub(super) fn selection_attack_result(
     selection_attack_result_from_presentation(selection, target_id)
 }
 
-pub(super) fn selection_can_attack_target(
-    local_player: Option<u32>,
-    selection: &HashSet<ObjectID>,
-    target_id: ObjectID,
-    exact_selection_port: Option<&gamelogic::helpers::ClientSelectionPort>,
-) -> bool {
-    matches!(
-        selection_attack_result(local_player, selection, target_id, exact_selection_port),
-        CanAttackResult::Possible | CanAttackResult::PossibleAfterMoving
-    )
-}
-
 /// Exact-world override predicate. Without a receiving world there is no
 /// special-power module authority, so the ownerless path fails closed.
 pub(super) fn selection_can_override_special_power_destination_in_world(

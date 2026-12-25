@@ -197,30 +197,6 @@ impl WeaponSetDefinition {
         Self::default()
     }
 
-    pub fn add_condition<S: AsRef<str>>(&mut self, condition: S) {
-        let token = condition.as_ref().trim();
-        if token.is_empty() {
-            return;
-        }
-        self.conditions.push(token.to_ascii_uppercase());
-    }
-
-    pub fn set_weapon_name(&mut self, slot: usize, name: Option<AsciiString>) {
-        if slot < WEAPON_SLOT_COUNT {
-            self.weapon_names[slot] =
-                name.and_then(|value| if value.is_empty() { None } else { Some(value) });
-        } else {
-            debug_assert!(
-                false,
-                "weapon slot out of range in WeaponSetDefinition::set_weapon_name"
-            );
-        }
-    }
-
-    pub fn set_weapon_name_str(&mut self, slot: usize, name: Option<&str>) {
-        self.set_weapon_name(slot, name.map(AsciiString::from));
-    }
-
     pub fn set_auto_choose_mask(&mut self, slot: usize, mask: Option<u32>) {
         if slot < WEAPON_SLOT_COUNT {
             self.auto_choose_masks[slot] = mask;
@@ -245,14 +221,6 @@ impl WeaponSetDefinition {
                 "weapon slot out of range in WeaponSetDefinition::set_preferred_against_mask"
             );
         }
-    }
-
-    pub fn set_share_reload_time(&mut self, shared: Option<bool>) {
-        self.share_reload_time = shared;
-    }
-
-    pub fn set_share_weapon_lock(&mut self, shared: Option<bool>) {
-        self.share_weapon_lock = shared;
     }
 
     pub fn apply_to(&self, set: &mut WeaponTemplateSet) -> Result<(), String> {

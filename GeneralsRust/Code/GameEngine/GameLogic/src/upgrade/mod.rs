@@ -22,11 +22,6 @@ use crate::common::*;
 
 pub use game_engine::common::system::upgrade::UPGRADE_MAX_COUNT;
 
-#[cfg(test)]
-pub(crate) fn test_upgrade_mask(name: &str) -> UpgradeMask {
-    center::with_upgrade_center_mut(|center| center.new_upgrade(AsciiString::from(name)).get_mask())
-}
-
 /// Error types for upgrade system.
 #[derive(Debug, Clone, thiserror::Error)]
 pub enum UpgradeError {

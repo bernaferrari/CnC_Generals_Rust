@@ -932,25 +932,10 @@ impl WindowManagerOwner {
         self.state.residual_shell_map_on.get()
     }
 
-    pub(crate) fn queue_deferred_shell_push(&self, screen: &str) -> bool {
-        let mut queue = self.state.deferred_shell_pushes.borrow_mut();
-        if queue.iter().any(|existing| existing == screen) {
-            return false;
-        }
-        queue.push(screen.to_string());
-        true
-    }
-
     pub(crate) fn drain_deferred_shell_pushes(&self) -> Vec<String> {
         std::mem::take(&mut *self.state.deferred_shell_pushes.borrow_mut())
     }
 
-    pub(crate) fn clear_deferred_shell_pushes(&self) -> usize {
-        let mut queue = self.state.deferred_shell_pushes.borrow_mut();
-        let count = queue.len();
-        queue.clear();
-        count
-    }
 }
 
 impl Default for WindowManagerOwner {
@@ -1006,33 +991,6 @@ fn drain_window_manager_ops_with_effects(
 pub struct WindowMouseFacts {
     pub mouse_locked: bool,
     pub scrolling: bool,
-}
-
-/// Dispatch a native mouse event to the explicitly receiving client's WND
-/// tree. The owner is passed by Main at the OS-event boundary; the scoped
-/// compatibility selection exists only while nested legacy gadget callbacks run.
-pub fn dispatch_os_mouse_to_window_manager_for_owner(
-    owner: &WindowManagerOwner,
-    msg: WindowMessage,
-    x: i32,
-    y: i32,
-    facts: WindowMouseFacts,
-    effects: &mut crate::gui::game_window::WindowEventEffects<'_>,
-) -> WindowInputReturnCode {
-    dispatch_mouse_with_facts(
-        msg,
-        x,
-        y,
-        facts,
-        |msg, x, y, data| {
-            owner.with_manager(|manager| manager.process_mouse_event(msg, x, y, data, effects))
-        },
-        || {
-            owner
-                .with_shell_ref(Shell::is_shell_active)
-                .unwrap_or(false)
-        },
-    )
 }
 
 pub(crate) fn opaque_window_at_screen(manager: &WindowManager, x: i32, y: i32) -> bool {
@@ -1417,30 +1375,6 @@ mod owner_tests {
     use std::rc::Rc;
 
     #[test]
-    fn receiving_owner_keeps_same_id_windows_in_distinct_client_trees() {
-        crate::test_support::ensure_ambient_host();
-        let first = WindowManagerOwner::new();
-        let second = WindowManagerOwner::new();
-        let first_window =
-            first.with_manager(|manager| manager.test_create_window(None, 0, 0, 20, 20).unwrap());
-        let second_window =
-            second.with_manager(|manager| manager.test_create_window(None, 0, 0, 20, 20).unwrap());
-        assert_eq!(first_window.borrow().id, second_window.borrow().id);
-        assert!(!Rc::ptr_eq(&first_window, &second_window));
-        first.with_manager(|manager| {
-            manager.destroy_window(first_window.clone()).unwrap();
-            manager.test_flush_destroy_queue();
-            assert!(manager.get_window_by_id(first_window.borrow().id).is_none());
-        });
-        second.with_manager_ref(|manager| {
-            assert!(Rc::ptr_eq(
-                &manager.get_window_by_id(second_window.borrow().id).unwrap(),
-                &second_window
-            ))
-        });
-    }
-
-    #[test]
     fn nested_explicit_owner_borrows_never_select_a_peer() {
         crate::test_support::ensure_ambient_host();
         let first = WindowManagerOwner::new();
@@ -1553,35 +1487,6 @@ mod owner_tests {
         assert_eq!(
             second_owner.with_shell_ref(|shell| shell.get_screen_count()),
             Some(0)
-        );
-    }
-
-    #[test]
-    fn shell_residuals_and_deferred_pushes_are_receiving_owner_state() {
-        crate::test_support::ensure_ambient_host();
-        use crate::gui::shell::ResidualShellMapAction;
-        let first = WindowManagerOwner::new();
-        let second = WindowManagerOwner::new();
-        assert!(first.queue_deferred_shell_push("Menus/MainMenu.wnd"));
-        assert!(!first.queue_deferred_shell_push("Menus/MainMenu.wnd"));
-        assert!(second.queue_deferred_shell_push("Menus/OptionsMenu.wnd"));
-        assert_eq!(
-            first.drain_deferred_shell_pushes(),
-            vec!["Menus/MainMenu.wnd".to_string()]
-        );
-        assert_eq!(second.clear_deferred_shell_pushes(), 1);
-        assert!(second.drain_deferred_shell_pushes().is_empty());
-        first.set_residual_shell_map(ResidualShellMapAction::Show, true);
-        second.set_residual_shell_map(ResidualShellMapAction::Hide, false);
-        assert!(first.residual_shell_map_on());
-        assert!(!second.residual_shell_map_on());
-        assert_eq!(
-            first.residual_shell_map_action(),
-            ResidualShellMapAction::Show
-        );
-        assert_eq!(
-            second.residual_shell_map_action(),
-            ResidualShellMapAction::Hide
         );
     }
 

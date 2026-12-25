@@ -300,11 +300,6 @@ impl LightEnvironmentClass {
         self.lights.retain(|light| light.id != light_id);
     }
 
-    /// Get ambient light color
-    pub fn get_ambient(&self) -> &Vec3 {
-        &self.ambient
-    }
-
     /// Set ambient light color
     pub fn set_ambient(&mut self, ambient: Vec3) {
         self.ambient = ambient;
@@ -595,51 +590,6 @@ impl LightClass {
 
     pub fn spot_angle_cos(&self) -> f32 {
         self.outer_cone_angle.cos()
-    }
-
-    /// Calculate light contribution at a point
-    pub fn calculate_contribution(&self, point: Vec3, normal: Vec3, view_dir: Vec3) -> Vec3 {
-        if !self.enabled {
-            return Vec3::ZERO;
-        }
-
-        let (light_dir, attenuation, spot_factor) = match self.light_type {
-            LightType::Directional => (-self.direction, 1.0, 1.0),
-            LightType::Point => {
-                let dir = (self.position - point).normalize();
-                let distance = (self.position - point).length();
-                (dir, self.attenuation.calculate(distance, self.range), 1.0)
-            }
-            LightType::Spot => {
-                let dir = (self.position - point).normalize();
-                let distance = (self.position - point).length();
-                let attenuation = self.attenuation.calculate(distance, self.range);
-
-                // Calculate spot factor
-                let cos_angle = dir.dot(-self.direction);
-                let spot = if cos_angle < self.outer_cone_angle.cos() {
-                    0.0
-                } else if cos_angle > self.inner_cone_angle.cos() {
-                    1.0
-                } else {
-                    let t = (cos_angle - self.outer_cone_angle.cos())
-                        / (self.inner_cone_angle.cos() - self.outer_cone_angle.cos());
-                    t * t
-                };
-                (dir, attenuation, spot)
-            }
-        };
-
-        // Diffuse lighting
-        let n_dot_l = normal.dot(light_dir).max(0.0);
-        let diffuse = self.color * self.intensity * n_dot_l;
-
-        // Specular lighting (simplified)
-        let reflect_dir = reflect(-light_dir, normal);
-        let spec = view_dir.dot(reflect_dir).max(0.0).powf(32.0);
-        let specular = self.color * self.intensity * spec * 0.5;
-
-        (diffuse + specular) * attenuation * spot_factor
     }
 
 }

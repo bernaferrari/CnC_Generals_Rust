@@ -1,10 +1,6 @@
 //! Persistent GPU-driven culling and indirect draw system owned per renderer.
 
-use super::{
-    CULL_WORKGROUP_SIZE, CullStats, CullUniforms, DEFAULT_INITIAL_INSTANCES,
-    DEFAULT_INITIAL_PROTOTYPES, DirtyRangeTracker, DirtyUploadReport, DrawIndexedIndirectArgs,
-    GPU_CULL_SHADER_SOURCE, GpuMeshPrototype, GpuObjectInstance, required_visible_index_capacity,
-};
+use super::{CullStats, CullUniforms, DEFAULT_INITIAL_INSTANCES, DEFAULT_INITIAL_PROTOTYPES, DrawIndexedIndirectArgs, GPU_CULL_SHADER_SOURCE, GpuMeshPrototype, GpuObjectInstance};
 use std::mem::size_of;
 use std::num::NonZeroU64;
 use std::ops::Range;
@@ -173,165 +169,6 @@ impl IndirectDrawSystem {
         }
     }
 
-    /// Upload all mesh prototype buckets and seed their `indirect_args` headers.
-    ///
-    /// Reallocates `prototypes`, `indirect_args`, or `visible_instance_indices` only when
-    /// the required capacity grows beyond the existing persistent allocation.
-    pub fn upload_prototypes(
-        &mut self,
-        device: &wgpu::Device,
-        queue: &wgpu::Queue,
-        prototypes: &[GpuMeshPrototype],
-    ) {
-        let required_protos = prototypes.len();
-        let required_visible = required_visible_index_capacity(prototypes);
-
-        let mut rebuilt = false;
-        if required_protos > self.prototype_capacity {
-            let new_cap = grow_capacity(self.prototype_capacity, required_protos);
-            self.prototypes = create_prototypes_buffer(device, new_cap);
-            self.indirect_args = create_indirect_args_buffer(device, new_cap);
-            self.prototype_capacity = new_cap;
-            self.buffer_reallocations += 2;
-            rebuilt = true;
-        }
-        if required_visible > self.visible_index_capacity {
-            let new_cap = grow_capacity(self.visible_index_capacity, required_visible);
-            self.visible_instance_indices = create_visible_indices_buffer(device, new_cap);
-            self.visible_index_capacity = new_cap;
-            self.buffer_reallocations += 1;
-            rebuilt = true;
-        }
-        if rebuilt {
-            self.rebuild_bind_group(device);
-        }
-
-        if !prototypes.is_empty() {
-            queue.write_buffer(&self.prototypes, 0, bytemuck::cast_slice(prototypes));
-            let args: Vec<DrawIndexedIndirectArgs> = prototypes
-                .iter()
-                .map(GpuMeshPrototype::initial_indirect_args)
-                .collect();
-            queue.write_buffer(&self.indirect_args, 0, bytemuck::cast_slice(&args));
-        }
-
-        self.prototype_count = prototypes.len() as u32;
-    }
-
-    /// Upload a full slice of instances starting at index 0.
-    pub fn upload_instances(
-        &mut self,
-        device: &wgpu::Device,
-        queue: &wgpu::Queue,
-        instances: &[GpuObjectInstance],
-    ) {
-        if instances.len() > self.instance_capacity {
-            let new_cap = grow_capacity(self.instance_capacity, instances.len());
-            self.input_instances = create_instances_buffer(device, new_cap);
-            self.instance_capacity = new_cap;
-            self.buffer_reallocations += 1;
-            self.rebuild_bind_group(device);
-        }
-        if !instances.is_empty() {
-            queue.write_buffer(&self.input_instances, 0, bytemuck::cast_slice(instances));
-        }
-        self.instance_count = instances.len() as u32;
-    }
-
-    /// Upload only the changed instance slice starting at `start_index`.
-    ///
-    /// When the buffer stays within its existing capacity, this issues a single
-    /// `queue.write_buffer` covering only the changed byte range with zero reallocation.
-    /// If growing is required, existing GPU instances are preserved via a GPU-side copy
-    /// before writing the updated slice.
-    pub fn update_instance_range(
-        &mut self,
-        device: &wgpu::Device,
-        queue: &wgpu::Queue,
-        start_index: usize,
-        instances: &[GpuObjectInstance],
-    ) {
-        if instances.is_empty() {
-            return;
-        }
-        let end = start_index
-            .checked_add(instances.len())
-            .expect("instance range overflow");
-        self.ensure_instance_capacity_preserving(device, queue, end);
-
-        let offset_bytes = (start_index * size_of::<GpuObjectInstance>()) as u64;
-        queue.write_buffer(&self.input_instances, offset_bytes, bytemuck::cast_slice(instances));
-        self.instance_count = self.instance_count.max(end as u32);
-    }
-
-    /// Upload only the coalesced dirty ranges recorded by `tracker`, then clear it.
-    pub fn flush_dirty_instances(
-        &mut self,
-        device: &wgpu::Device,
-        queue: &wgpu::Queue,
-        instances: &[GpuObjectInstance],
-        tracker: &mut DirtyRangeTracker,
-    ) -> DirtyUploadReport {
-        tracker.clamp_to(instances.len());
-        self.ensure_instance_capacity_preserving(device, queue, instances.len());
-
-        let mut report = DirtyUploadReport::default();
-        let elem_size = size_of::<GpuObjectInstance>();
-        for range in tracker.take() {
-            let slice = &instances[range.clone()];
-            if slice.is_empty() {
-                continue;
-            }
-            let offset_bytes = (range.start * elem_size) as u64;
-            queue.write_buffer(&self.input_instances, offset_bytes, bytemuck::cast_slice(slice));
-            report.ranges_uploaded += 1;
-            report.elements_uploaded += slice.len();
-            report.bytes_uploaded += slice.len() * elem_size;
-        }
-        self.instance_count = instances.len() as u32;
-        report
-    }
-
-    /// Upload per-frame culling uniforms into the fixed 128-byte uniform buffer.
-    pub fn update_uniforms(&self, queue: &wgpu::Queue, uniforms: &CullUniforms) {
-        queue.write_buffer(&self.cull_uniforms, 0, bytemuck::bytes_of(uniforms));
-    }
-
-    /// Encode `cs_reset_counts` followed by `cs_cull_and_compact`.
-    ///
-    /// Separate compute passes guarantee an explicit storage-buffer barrier between
-    /// zeroing `instance_count` and atomically appending visible indices across every
-    /// backend (Metal, Vulkan, DX12, WebGPU).
-    pub fn dispatch_cull(
-        &self,
-        encoder: &mut wgpu::CommandEncoder,
-        prototype_count: u32,
-        object_count: u32,
-    ) {
-        let clamped_protos = prototype_count.min(self.prototype_capacity as u32);
-        let clamped_objects = object_count.min(self.instance_capacity as u32);
-
-        if clamped_protos > 0 {
-            let mut reset_pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
-                label: Some("IndirectDraw Reset Counts Pass"),
-                timestamp_writes: None,
-            });
-            reset_pass.set_pipeline(&self.reset_pipeline);
-            reset_pass.set_bind_group(0, &self.bind_group, &[]);
-            reset_pass.dispatch_workgroups(clamped_protos.div_ceil(CULL_WORKGROUP_SIZE), 1, 1);
-        }
-
-        if clamped_protos > 0 && clamped_objects > 0 {
-            let mut cull_pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
-                label: Some("IndirectDraw Cull & Compact Pass"),
-                timestamp_writes: None,
-            });
-            cull_pass.set_pipeline(&self.cull_pipeline);
-            cull_pass.set_bind_group(0, &self.bind_group, &[]);
-            cull_pass.dispatch_workgroups(clamped_objects.div_ceil(CULL_WORKGROUP_SIZE), 1, 1);
-        }
-    }
-
     /// Record indirect indexed draws for `prototype_range`.
     ///
     /// Uses `multi_draw_indexed_indirect` when [`Self::supports_multi_draw_indirect`] is
@@ -391,18 +228,6 @@ impl IndirectDrawSystem {
         self.supports_multi_draw_indirect = supported;
     }
 
-    pub fn input_instances_buffer(&self) -> &wgpu::Buffer {
-        &self.input_instances
-    }
-
-    pub fn visible_instance_indices_buffer(&self) -> &wgpu::Buffer {
-        &self.visible_instance_indices
-    }
-
-    pub fn indirect_args_buffer(&self) -> &wgpu::Buffer {
-        &self.indirect_args
-    }
-
     pub fn bind_group(&self) -> &wgpu::BindGroup {
         &self.bind_group
     }
@@ -431,34 +256,6 @@ impl IndirectDrawSystem {
         self.instance_count
     }
 
-    fn ensure_instance_capacity_preserving(
-        &mut self,
-        device: &wgpu::Device,
-        queue: &wgpu::Queue,
-        required: usize,
-    ) {
-        if required <= self.instance_capacity {
-            return;
-        }
-        let new_cap = grow_capacity(self.instance_capacity, required);
-        let new_buf = create_instances_buffer(device, new_cap);
-
-        let copy_count = (self.instance_count as usize).min(self.instance_capacity);
-        if copy_count > 0 {
-            let copy_bytes = (copy_count * size_of::<GpuObjectInstance>()) as u64;
-            let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
-                label: Some("IndirectDraw Grow Instance Buffer Copy"),
-            });
-            encoder.copy_buffer_to_buffer(&self.input_instances, 0, &new_buf, 0, copy_bytes);
-            queue.submit([encoder.finish()]);
-        }
-
-        self.input_instances = new_buf;
-        self.instance_capacity = new_cap;
-        self.buffer_reallocations += 1;
-        self.rebuild_bind_group(device);
-    }
-
     fn rebuild_bind_group(&mut self, device: &wgpu::Device) {
         self.bind_group = build_bind_group(
             device,
@@ -472,13 +269,6 @@ impl IndirectDrawSystem {
             ],
         );
     }
-}
-
-fn grow_capacity(current: usize, needed: usize) -> usize {
-    if needed <= current {
-        return current;
-    }
-    current.saturating_mul(2).max(1).max(needed)
 }
 
 fn buffer_layout_entry(

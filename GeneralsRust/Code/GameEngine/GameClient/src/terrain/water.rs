@@ -1342,18 +1342,6 @@ impl WaterManager {
         Ok(())
     }
 
-    /// Create new water body
-    pub fn create_water_body(&mut self, name: String, water_type: WaterType) -> WaterBodyId {
-        let body = WaterBody::new(self.next_body_id, name, water_type);
-        let id = body.id;
-
-        self.water_bodies.insert(id, body);
-        self.next_body_id += 1;
-        self.stats.total_bodies += 1;
-
-        id
-    }
-
     /// Create new water segment
     pub fn create_segment(
         &mut self,
@@ -1616,16 +1604,6 @@ impl WaterManager {
         self.stats.memory_usage = memory_usage;
     }
 
-    /// Get water body by ID
-    pub fn get_water_body(&self, id: WaterBodyId) -> Option<&WaterBody> {
-        self.water_bodies.get(&id)
-    }
-
-    /// Get water segment by ID
-    pub fn get_segment(&self, id: WaterSegmentId) -> Option<&WaterSegment> {
-        self.segments.get(&id)
-    }
-
     /// Get mutable water segment by ID
     pub fn get_segment_mut(&mut self, id: WaterSegmentId) -> Option<&mut WaterSegment> {
         self.segments.get_mut(&id)
@@ -1691,46 +1669,6 @@ mod tests {
         assert_eq!(segment.id, 1);
         assert_eq!(segment.water_body_id, 1);
         assert!(segment.dirty);
-    }
-
-    #[test]
-    fn test_water_manager() {
-        crate::test_support::ensure_ambient_host();
-        let mut manager = WaterManager::new();
-
-        let body_id = manager.create_water_body(
-            "Test River".to_string(),
-            WaterType::River {
-                flow_speed: 2.0,
-                flow_direction: Vec3::new(1.0, 0.0, 0.0),
-                depth: 2.0,
-                turbulence: 0.1,
-            },
-        );
-
-        assert_eq!(body_id, 1);
-        assert!(manager.get_water_body(body_id).is_some());
-
-        let shape = WaterShape::Path {
-            points: vec![
-                Vec3::new(0.0, 0.0, 0.0),
-                Vec3::new(10.0, 0.0, 0.0),
-                Vec3::new(20.0, 0.0, 5.0),
-            ],
-            width: 5.0,
-            width_variation: vec![1.0, 1.2, 0.8],
-        };
-
-        let segment_result = manager.create_segment(body_id, shape);
-        assert!(segment_result.is_ok());
-
-        let segment_id = segment_result.unwrap();
-        assert_eq!(segment_id, 1);
-
-        // Check that body now contains the segment
-        let body = manager.get_water_body(body_id).unwrap();
-        assert_eq!(body.segments.len(), 1);
-        assert_eq!(body.segments[0], segment_id);
     }
 
     #[test]

@@ -26,8 +26,6 @@ use crate::common::time;
 #[cfg(feature = "perf_timers")]
 use tracing::{Level, event};
 
-pub const PERFMETRICS_BETWEEN_METRICS: u32 = 150; // C++ PerfMetrics.h
-
 /// High precision timer type
 pub type PrecisionTime = u64;
 
@@ -269,184 +267,6 @@ pub fn register_perf_timer(identifier: &str, net_only: bool) -> Arc<PerfGather> 
     with_perf_registry(|registry| registry.register(gather.clone()))
 }
 
-/// Performance timer for detailed analysis
-pub struct PerfTimer {
-    identifier: String,
-    crash_with_info: bool,
-    start_frame: u32,
-    end_frame: Option<u32>,
-    last_frame: u32,
-    output_info: bool,
-    running_time: Duration,
-    call_count: u32,
-    start_instant: Option<Instant>,
-}
-
-impl PerfTimer {
-    /// Create a new performance timer
-    pub fn new(
-        identifier: &str,
-        crash_with_info: bool,
-        start_frame: u32,
-        end_frame: Option<u32>,
-    ) -> Self {
-        Self {
-            identifier: identifier.to_string(),
-            crash_with_info,
-            start_frame,
-            end_frame,
-            last_frame: 0,
-            output_info: true,
-            running_time: Duration::default(),
-            call_count: 0,
-            start_instant: None,
-        }
-    }
-
-    /// Start timing
-    pub fn start_timer(&mut self) {
-        let current_frame = self.get_current_frame();
-        if current_frame >= self.start_frame
-            && self.end_frame.is_none_or(|end| current_frame <= end)
-        {
-            self.start_instant = Some(Instant::now());
-        }
-    }
-
-    /// Stop timing
-    pub fn stop_timer(&mut self) {
-        let current_frame = self.get_current_frame();
-        if let Some(start) = self.start_instant.take() {
-            if current_frame >= self.start_frame
-                && self.end_frame.is_none_or(|end| current_frame <= end)
-            {
-                self.running_time += start.elapsed();
-                self.call_count += 1;
-                self.last_frame = current_frame;
-            }
-        }
-
-        if let Some(end_frame) = self.end_frame {
-            if current_frame >= end_frame {
-                self.output_info();
-            }
-        }
-    }
-
-    /// Output performance information
-    fn output_info(&mut self) {
-        if !self.output_info {
-            return;
-        }
-        self.output_info = false;
-
-        let total_time_ms = self.running_time.as_secs_f64() * 1000.0;
-        let frame_count = (self.last_frame - self.start_frame + 1) as f64;
-        let avg_time_per_frame = total_time_ms / frame_count;
-        let avg_time_per_call = total_time_ms / self.call_count as f64;
-        let avg_calls_per_frame = self.call_count as f64 / frame_count;
-        let max_possible_fps = 1000.0 / avg_time_per_frame;
-
-        let output = format!(
-            "{}\n\
-            Average Time (per call): {:.4} ms\n\
-            Average Time (per frame): {:.4} ms\n\
-            Average calls per frame: {:.2}\n\
-            Number of calls: {}\n\
-            Max possible FPS: {:.4}",
-            self.identifier,
-            avg_time_per_call,
-            avg_time_per_frame,
-            avg_calls_per_frame,
-            self.call_count,
-            max_possible_fps
-        );
-
-        if self.crash_with_info {
-            panic!("Performance info:\n{}", output);
-        } else {
-            println!("Performance info:\n{}", output);
-        }
-    }
-
-    /// Show metrics (for real-time display)
-    pub fn show_metrics(&mut self) -> Option<String> {
-        let total_time_ms = self.running_time.as_secs_f64() * 1000.0;
-        let frame_count = (self.last_frame - self.start_frame + 1) as f64;
-        let avg_time_per_frame = total_time_ms / frame_count;
-        let avg_time_per_call = total_time_ms / self.call_count as f64;
-
-        let result = format!(
-            "{}: {:.2}ms / call, {:.2}ms / frame",
-            self.identifier, avg_time_per_call, avg_time_per_frame
-        );
-
-        // Reset for next measurement period
-        self.call_count = 0;
-        self.running_time = Duration::default();
-        let current_frame = self.get_current_frame();
-        self.start_frame = current_frame + 1;
-        if self.end_frame.is_some() {
-            self.end_frame = Some(self.start_frame + PERFMETRICS_BETWEEN_METRICS);
-        }
-
-        Some(result)
-    }
-
-    /// Get current frame (placeholder)
-    fn get_current_frame(&self) -> u32 {
-        time::frame()
-    }
-
-    /// Get total running time
-    pub fn get_running_time(&self) -> Duration {
-        self.running_time
-    }
-
-    /// Get call count
-    pub fn get_call_count(&self) -> u32 {
-        self.call_count
-    }
-}
-
-impl Drop for PerfTimer {
-    fn drop(&mut self) {
-        if self.end_frame.is_none() {
-            self.output_info();
-        }
-    }
-}
-
-/// Performance metrics output manager
-pub struct PerfMetricsOutput {
-    output_stats: HashMap<String, String>,
-}
-
-impl PerfMetricsOutput {
-    pub fn new() -> Self {
-        Self {
-            output_stats: HashMap::new(),
-        }
-    }
-
-    pub fn get_stats_string(&mut self, id: &str) -> &mut String {
-        self.output_stats
-            .entry(id.to_string())
-            .or_insert_with(String::new)
-    }
-
-    pub fn get_all_stats(&self) -> &HashMap<String, String> {
-        &self.output_stats
-    }
-
-}
-
-impl Default for PerfMetricsOutput {
-    fn default() -> Self {
-        Self::new()
-    }
-}
-
 /// Macros for performance timing (enabled only with perf_timers feature)
 #[macro_export]
 macro_rules! declare_perf_timer {
@@ -543,18 +363,6 @@ mod tests {
         assert!(time2 > time1);
     }
 
-    #[test]
-    fn test_perf_timer() {
-        let mut timer = PerfTimer::new("test", false, 0, None);
-
-        timer.start_timer();
-        sleep(Duration::from_millis(1));
-        timer.stop_timer();
-
-        assert!(timer.get_call_count() > 0);
-        assert!(timer.get_running_time() > Duration::default());
-    }
-
     #[cfg(feature = "perf_timers")]
     #[test]
     fn perf_gather_records_samples() {
@@ -587,41 +395,4 @@ mod tests {
         assert_eq!(snapshot.running_time_gross, 0);
     }
 
-    #[test]
-    fn test_perf_metrics_output() {
-        let mut metrics = PerfMetricsOutput::new();
-
-        {
-            let stats = metrics.get_stats_string("test");
-            stats.push_str("test data");
-        }
-
-        assert!(metrics.get_all_stats().contains_key("test"));
-        assert_eq!(metrics.get_all_stats()["test"], "test data");
-    }
-
-    #[test]
-    fn perf_metrics_interval_matches_cpp() {
-        assert_eq!(PERFMETRICS_BETWEEN_METRICS, 150);
-    }
-
-    #[test]
-    fn show_metrics_resets_to_cpp_interval() {
-        time::initialize(30);
-        let mut timer = PerfTimer::new("metrics", false, 0, Some(1_000));
-
-        timer.start_timer();
-        sleep(Duration::from_millis(1));
-        timer.stop_timer();
-
-        let stats = timer.show_metrics().expect("metrics string");
-        assert!(stats.contains("metrics:"));
-        assert_eq!(timer.start_frame, time::frame() + 1);
-        assert_eq!(
-            timer.end_frame,
-            Some(timer.start_frame + PERFMETRICS_BETWEEN_METRICS)
-        );
-        assert_eq!(timer.call_count, 0);
-        assert_eq!(timer.running_time, Duration::default());
-    }
 }

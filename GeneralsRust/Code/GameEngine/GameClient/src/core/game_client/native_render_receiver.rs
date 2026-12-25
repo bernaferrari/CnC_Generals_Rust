@@ -106,48 +106,6 @@ impl<'a, 'ambient> NativeRenderReceiver<'a, 'ambient> {
         Ok(())
     }
 
-    fn run_native_views_with_keys(
-        &mut self,
-        particles: &mut crate::effects::particle_manager::ParticleSystemManager,
-        assets: Option<&ww3d_assets::AssetManager>,
-        public_bones: &[String],
-        frames: NativeParticleFrames,
-        materials: &[NativeMaterialObservation],
-        views: &[NativeDrawView],
-        phase: NativeDrawPhase,
-        lifecycle: Option<&mut crate::effects::particle_manager::NativeParticleObjectLifecycle<'_>>,
-        keys: Option<&mut game_engine::common::name_key_generator::NameKeyNamespace>,
-        physics: Option<&mut NativeDrawPhysics<'_>>,
-    ) -> GameClientResult<()> {
-        if frames.client_frame != self.frame {
-            return Err(GameClientError::InvalidOperation(
-                "native view Client frame mismatch".into(),
-            ));
-        }
-        if phase.draw_drawables {
-            self.draw_native_views_drawables(
-                particles,
-                assets,
-                public_bones,
-                frames,
-                materials,
-                views,
-                keys,
-                physics,
-            )?;
-        }
-        // The receiving particle owner advances once, after ALL view work.
-        self.run_native_draw_particle_phase_with_object_lifecycle(
-            particles,
-            assets,
-            public_bones,
-            frames,
-            false,
-            phase.update_particles,
-            lifecycle,
-        )
-    }
-
     fn run_native_draw_particle_phase_with_services(
         &mut self,
         particles: &mut crate::effects::particle_manager::ParticleSystemManager,
@@ -908,21 +866,6 @@ impl GameClient {
                 caption,
             },
         )
-    }
-    pub fn draw_receiving_ui(
-        &mut self,
-        facts: crate::display::display_fx::DisplayDrawFacts,
-        power: Option<crate::gui::window_draw_context::ReceivingPowerObservation>,
-    ) {
-        let mut context = crate::gui::window_draw_context::WindowDrawContext::new(
-            self.ui_renderer.as_mut(),
-            facts,
-        );
-        context.ime = Some(&self.ime);
-        context.receiving_images = self.receiving_ui_images.as_mut();
-        context.receiving_power = Some(power);
-        self.window_manager_owner
-            .with_manager(|manager| manager.draw_all(&mut context));
     }
 }
 

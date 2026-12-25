@@ -1,46 +1,6 @@
 use super::*;
 
 #[test]
-#[ignore = "requires a native WGPU device for atlas resource identity"]
-fn tree_atlas_gpu_upload_survives_vertex_refresh_and_reloads_after_lod_change() {
-    use crate::terrain::{TreeModuleData, TreeSphere, TreeTgaHeader, TreeTileImageSpec};
-    use game_engine::common::common_services::CommonServicesScope;
-
-    let _common = CommonServicesScope::new();
-    let instance = wgpu::Instance::default();
-    let adapter = pollster::block_on(instance.request_adapter(&Default::default())).unwrap();
-    let (device, queue) = pollster::block_on(adapter.request_device(&Default::default())).unwrap();
-    let mut visual = TerrainVisualImpl::new();
-    visual.device = Some(Arc::new(device));
-    visual.queue = Some(Arc::new(queue));
-    visual.tree_buffer.add_tree_type(
-        TreeModuleData {
-            model_name: "GpuAtlasTest".to_owned(),
-            texture_name: "GpuAtlasTest.tga".to_owned(),
-            ..Default::default()
-        },
-        TreeSphere::default(),
-    );
-    visual.tree_buffer.update_texture(&[TreeTileImageSpec {
-        texture_name: "GpuAtlasTest.tga".to_owned(),
-        header: TreeTgaHeader::truecolor(64, 64),
-    }]);
-    visual.finish_tree_meshes(None, true, None);
-    let atlas = visual.tree_atlas_texture.as_ref().unwrap().clone();
-    assert_eq!(atlas.width(), 512);
-
-    visual.tree_buffer.force_vertex_rebuild();
-    visual.finish_tree_meshes(None, true, None);
-    assert_eq!(visual.tree_atlas_texture.as_ref(), Some(&atlas));
-
-    visual.tree_buffer.set_texture_lod(1);
-    visual.finish_tree_meshes(None, true, None);
-    let reduced = visual.tree_atlas_texture.as_ref().unwrap();
-    assert_ne!(reduced, &atlas);
-    assert_eq!(reduced.width(), 256);
-}
-
-#[test]
 #[ignore = "requires native WGPU readback for the tree material"]
 fn tree_shader_applies_cutout_shroud_darken_and_sway() {
     let instance = wgpu::Instance::default();

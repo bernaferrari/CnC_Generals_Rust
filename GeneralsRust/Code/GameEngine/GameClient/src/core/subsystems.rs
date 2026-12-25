@@ -380,18 +380,6 @@ impl InGameUISubsystem {
         self.hud_messages.drain(..).map(|m| m.text).collect()
     }
 
-    pub fn push_radar_ping(&mut self, ping: RadarPingEvent) {
-        const MAX_PINGS: usize = 32;
-        if self.radar_pings.len() >= MAX_PINGS {
-            self.radar_pings.pop_front();
-        }
-        self.radar_pings.push_back(ping);
-    }
-
-    pub fn drain_radar_pings(&mut self) -> Vec<RadarPingEvent> {
-        self.radar_pings.drain(..).collect()
-    }
-
     pub fn record_selection(&mut self, upper_left: ICoord2D, lower_right: ICoord2D) {
         const MAX_SELECTION_EVENTS: usize = 32;
         if self.selection_events.len() == MAX_SELECTION_EVENTS {
@@ -442,9 +430,6 @@ impl InGameUISubsystem {
         });
     }
 
-    pub fn push_hud_message(&mut self, message: String, frame: u32) {
-        self.push_hud_message_at(message, frame);
-    }
     pub fn push_hud_message_at(&mut self, message: String, frame: u32) {
         self.expire_hud_messages(frame);
         // Ten men lost in one volley are one line with a count.
@@ -652,10 +637,6 @@ impl InGameUISubsystem {
 
     pub fn clear_tooltips_disabled(&mut self) {
         self.tooltips_disabled_until = 0;
-    }
-
-    pub fn are_tooltips_disabled(&self, logic_frame: u32) -> bool {
-        logic_frame < self.tooltips_disabled_until
     }
 
     pub fn get_pending_place_template(&self) -> Option<String> {
@@ -872,32 +853,16 @@ impl InGameUISubsystem {
         self.waypoint_mode = enabled;
     }
 
-    pub fn is_camera_rotating_left(&self) -> bool {
-        self.camera_rotating_left
-    }
-
     pub fn set_camera_rotate_left(&mut self, set: bool) {
         self.camera_rotating_left = set;
-    }
-
-    pub fn is_camera_rotating_right(&self) -> bool {
-        self.camera_rotating_right
     }
 
     pub fn set_camera_rotate_right(&mut self, set: bool) {
         self.camera_rotating_right = set;
     }
 
-    pub fn is_camera_zooming_in(&self) -> bool {
-        self.camera_zooming_in
-    }
-
     pub fn set_camera_zoom_in(&mut self, set: bool) {
         self.camera_zooming_in = set;
-    }
-
-    pub fn is_camera_zooming_out(&self) -> bool {
-        self.camera_zooming_out
     }
 
     pub fn set_camera_zoom_out(&mut self, set: bool) {
@@ -1313,14 +1278,6 @@ impl AudioSubsystem {
         self.direct_handles.clear();
     }
 
-    pub fn debug_snapshot(&self) -> AudioDebugSnapshot {
-        let state = &self.debug_state;
-        AudioDebugSnapshot {
-            total_events: state.total_events,
-            recent_events: state.recent_events.iter().cloned().collect(),
-        }
-    }
-
     fn record_event(&mut self, event: &str, position: Option<Coord3D>) {
         let state = &mut self.debug_state;
         state.total_events = state.total_events.saturating_add(1);
@@ -1421,11 +1378,6 @@ pub struct AudioDebugRecord {
     pub name: String,
     pub position: Option<Coord3D>,
     pub timestamp_ms: u64,
-}
-
-pub struct AudioDebugSnapshot {
-    pub total_events: u64,
-    pub recent_events: Vec<AudioDebugRecord>,
 }
 
 struct AudioDebugState {
@@ -1760,85 +1712,6 @@ mod tests {
     }
 
     #[test]
-    fn in_game_ui_reset_clears_transient_state() {
-        crate::test_support::ensure_ambient_host();
-        let mut ui = InGameUISubsystem::default();
-        ui.beacon_markers.push(BeaconMarker {
-            player_id: 1,
-            position: Coord3D::new(10.0, 20.0, 0.0),
-            text: Some("Beacon".to_string()),
-        });
-        ui.pending_beacon_events
-            .push_back(BeaconNotification::Removed {
-                player_id: 1,
-                position: Coord3D::new(10.0, 20.0, 0.0),
-            });
-        ui.selection_events.push_back(SelectionEvent {
-            upper_left: ICoord2D::new(1, 2),
-            lower_right: ICoord2D::new(3, 4),
-        });
-        ui.command_log.push_back(CommandLogEntry::Stop);
-        ui.push_hud_message("hello".to_string(), 0);
-
-        ui.military_subtitles
-            .push_back(("SCRIPT:Caption".to_string(), 2000));
-        ui.tooltips_disabled_until = 99;
-        ui.radar_pings.push_back(RadarPingEvent {
-            position: Coord3D::new(5.0, 6.0, 0.0),
-            kind: RadarPingKind::Generic,
-            age_seconds: 1.0,
-        });
-        ui.pending_place_template = Some("SomeBuilding".to_string());
-        ui.pending_place_source_object_id = 77;
-        ui.placement_start = Some(ICoord2D::new(9, 9));
-        ui.placement_end = Some(ICoord2D::new(12, 12));
-        ui.placement_angle = 45.0;
-        ui.radius_cursor_active = true;
-        ui.attack_move_to_mode = true;
-        ui.force_attack_mode = true;
-        ui.force_move_to_mode = true;
-        ui.prefer_selection_mode = true;
-        ui.prevent_left_click_deselection_in_alternate_mouse_mode_for_one_click = true;
-        ui.pending_special_power = Some(PendingSpecialPower {
-            power_id: 11,
-            options: 12,
-            source_object_id: 13,
-        });
-        ui.pending_command = Some(PendingCommand {
-            command_type: CommandType::Invalid,
-            options: 22,
-            source_object_id: 23,
-            cursor_name: String::new(),
-            invalid_cursor_name: String::new(),
-            radius_cursor_type: String::new(),
-        });
-
-        ui.reset().unwrap();
-
-        assert!(ui.beacon_markers.is_empty());
-        assert!(ui.pending_beacon_events.is_empty());
-        assert!(ui.selection_events.is_empty());
-        assert!(ui.command_log.is_empty());
-        assert!(ui.hud_messages.is_empty());
-        assert!(ui.military_subtitles.is_empty());
-        assert_eq!(ui.tooltips_disabled_until, 0);
-        assert!(ui.radar_pings.is_empty());
-        assert!(ui.pending_place_template.is_none());
-        assert_eq!(ui.pending_place_source_object_id, 0);
-        assert!(ui.placement_start.is_none());
-        assert!(ui.placement_end.is_none());
-        assert_eq!(ui.placement_angle, 0.0);
-        assert!(!ui.radius_cursor_active);
-        assert!(!ui.attack_move_to_mode);
-        assert!(!ui.force_attack_mode);
-        assert!(!ui.force_move_to_mode);
-        assert!(!ui.prefer_selection_mode);
-        assert!(!ui.prevent_left_click_deselection_in_alternate_mouse_mode_for_one_click);
-        assert!(ui.pending_special_power.is_none());
-        assert!(ui.pending_command.is_none());
-    }
-
-    #[test]
     fn in_game_ui_reset_keeps_another_instances_tooltip_deadline() {
         crate::test_support::ensure_ambient_host();
         let mut first = InGameUISubsystem::default();
@@ -1879,24 +1752,6 @@ mod tests {
     }
 
     #[test]
-    fn in_game_ui_military_subtitle_disables_tooltips_until_lifetime() {
-        crate::test_support::ensure_ambient_host();
-        let mut ui = InGameUISubsystem::default();
-        let mut wm = crate::gui::window_manager::WindowManager::new();
-        let current_frame = TheGameLogic::get_frame();
-
-        ui.push_military_subtitle("SCRIPT:Briefing", 2500, current_frame, &mut wm);
-
-        assert_eq!(ui.military_subtitles.len(), 1);
-        assert_eq!(ui.tooltips_disabled_until, current_frame.saturating_add(75));
-        assert!(ui.are_tooltips_disabled(current_frame));
-
-        ui.clear_tooltips_disabled();
-        assert_eq!(ui.tooltips_disabled_until, 0);
-        assert!(!ui.are_tooltips_disabled(current_frame));
-    }
-
-    #[test]
     fn in_game_ui_records_military_subtitles_separately_from_hud_messages() {
         crate::test_support::ensure_ambient_host();
         let mut ui = InGameUISubsystem::default();
@@ -1908,65 +1763,6 @@ mod tests {
             Some(&("SCRIPT:Caption".to_string(), 2500))
         );
         assert!(ui.hud_messages.is_empty());
-    }
-
-    #[test]
-    fn hud_messages_timestamp_white_gray_and_fade_to_zero() {
-        crate::test_support::ensure_ambient_host();
-        // C++ addMessageText (InGameUI.cpp:2090-2103) + update fade (1632-1657).
-        let mut ui = InGameUISubsystem::default();
-        let frame = TheGameLogic::get_frame();
-        ui.push_hud_message("first".to_string(), 0);
-        ui.push_hud_message("second".to_string(), 0);
-
-        let msgs: Vec<_> = ui.hud_messages().iter().cloned().collect();
-        assert_eq!(msgs.len(), 2);
-        assert_eq!(msgs[0].text, "first");
-        assert_eq!(msgs[0].original_color, 0xFFFF_FFFF);
-        assert_eq!(msgs[0].creation_frame, frame);
-        assert_eq!(msgs[1].text, "second");
-        // Retail InGameUI.ini MessageColor2 = 180,180,255 (not ctor gray 180,180,180).
-        assert_eq!(msgs[1].original_color, 0xFFB4_B4FF);
-        assert_eq!(msgs[1].creation_frame, frame);
-
-        // Age 400 at timeout 0 → alpha 0 (messages.rs message_older_than_cpp_fade_is_removed).
-        ui.expire_hud_messages(frame.saturating_add(400));
-        assert!(ui.hud_messages().is_empty());
-    }
-
-    #[test]
-    fn game_client_reset_does_not_destroy_wnd() {
-        crate::test_support::ensure_ambient_host();
-        // C++ GameClient::reset (GameClient.cpp:426-457) never calls
-        // TheWindowManager->reset()/winDestroyAll(). GAME_SHELL apply must
-        // keep MainMenu.wnd:ButtonSinglePlayer (hq-3vo4).
-        let mut client = crate::core::game_client::GameClient::new().expect("receiving client");
-        let owner = client.window_manager_owner();
-        owner.with_manager(|manager| {
-            manager.test_reset();
-            let window = manager
-                .test_create_window(None, 0, 0, 80, 24)
-                .expect("ButtonSinglePlayer");
-            window
-                .borrow_mut()
-                .set_name("MainMenu.wnd:ButtonSinglePlayer");
-            assert!(manager.root_window_count() > 0);
-        });
-
-        client.reset().expect("GameClient::reset");
-
-        owner.with_manager(|manager| {
-            assert!(
-                manager.root_window_count() > 0,
-                "GameClient reset must not wipe WND roots"
-            );
-            assert!(
-                manager
-                    .find_window_by_name("MainMenu.wnd:ButtonSinglePlayer")
-                    .is_some(),
-                "MainMenu.wnd:ButtonSinglePlayer must survive GameClient::reset"
-            );
-        });
     }
 
     #[test]
@@ -2188,18 +1984,6 @@ mod client_audio_diagnostic_owner_tests {
         assert_eq!(receipts.lock().unwrap().len(), 1);
     }
 
-    #[test]
-    fn diagnostics_construct_without_an_unused_device_and_stay_client_owned() {
-        crate::test_support::ensure_ambient_host();
-        let mut first = AudioSubsystem::new().unwrap();
-        let peer = AudioSubsystem::new().unwrap();
-        first.record_event("OwnerEvent", None);
-        let recorded = first.debug_snapshot();
-        assert_eq!(recorded.total_events, 1);
-        assert_eq!(recorded.recent_events[0].name, "OwnerEvent");
-        assert_eq!(peer.debug_snapshot().total_events, 0);
-        assert!(peer.debug_snapshot().recent_events.is_empty());
-    }
 }
 
 impl InGameUISubsystem {

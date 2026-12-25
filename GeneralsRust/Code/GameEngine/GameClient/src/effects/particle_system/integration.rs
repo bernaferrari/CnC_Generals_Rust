@@ -123,16 +123,6 @@ impl ParticleSystem {
         }
     }
 
-    /// Most of these emitters come from impacts or explosions. A crush or a
-    /// shedding damaged wall is mechanical damage, so its fragments keep cold
-    /// material rather than glowing as if the pressure itself had ignited them.
-    pub(in crate::effects) fn emits_hot_fragments(&self) -> bool {
-        self.fragment_material().is_some()
-            && !["CarCrushDebris", "StructureDamagedDebris"]
-                .iter()
-                .any(|name| self.template().name().eq_ignore_ascii_case(name))
-    }
-
     // Keep ambient sprites and mod replacements on their authored paths.
     pub(in crate::effects) fn uses_debris_contact(&self) -> bool {
         let info = self.info();

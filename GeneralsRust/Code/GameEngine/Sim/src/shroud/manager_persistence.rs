@@ -393,23 +393,6 @@ impl ShroudManager {
         }
     }
 
-    /// Set the visibility update interval
-    ///
-    /// Controls how frequently visibility is recalculated. Lower values mean
-    /// more frequent updates but higher CPU cost. Default is 2 frames.
-    ///
-    /// # Arguments
-    ///
-    /// * `interval` - Frames between visibility updates (minimum 1)
-    pub fn set_update_interval(&mut self, interval: u32) {
-        self.update_interval = interval.max(1);
-    }
-
-    /// Get current visibility update interval
-    pub fn get_update_interval(&self) -> u32 {
-        self.update_interval
-    }
-
     /// Get frame when visibility was last updated
     pub fn get_last_update_frame(&self) -> u32 {
         self.last_update_frame
@@ -504,22 +487,6 @@ impl ShroudManager {
         local
     }
 
-    /// Set vision recalculation interval
-    ///
-    /// Controls how frequently full vision recalculation occurs.
-    /// Default is 10 frames as required.
-    ///
-    /// # Arguments
-    ///
-    /// * `interval` - Frames between vision recalculations (minimum 1)
-    pub fn set_vision_recalc_interval(&mut self, interval: u32) {
-        self.vision_recalc_interval = interval.max(1);
-    }
-
-    /// Get current vision recalculation interval
-    pub fn get_vision_recalc_interval(&self) -> u32 {
-        self.vision_recalc_interval
-    }
 }
 
 impl Default for ShroudManager {

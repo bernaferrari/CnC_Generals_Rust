@@ -434,34 +434,9 @@ impl UIRenderer {
         }
     }
 
-    /// Bound empty-frame diagnostics independently for each renderer.
-    pub fn should_log_empty_overlay(&mut self) -> bool {
-        self.diagnostics.should_log_empty_overlay()
-    }
-
     /// Whether a UI frame is currently open and needs cleanup.
     pub fn is_frame_open(&self) -> bool {
         self.frame_buffers.open
-    }
-
-    /// GPU triangle list for a gadget fill rect (two triangles, C++ StretchRect).
-    #[must_use]
-    pub fn gadget_gpu_fill_rect_mesh(
-        rect: UIRect,
-        color: [f32; 4],
-        z_order: f32,
-    ) -> (Vec<[f32; 3]>, Vec<[f32; 2]>, Vec<[f32; 4]>, Vec<u32>) {
-        (
-            vec![
-                [rect.x, rect.y, z_order],
-                [rect.x + rect.width, rect.y, z_order],
-                [rect.x + rect.width, rect.y + rect.height, z_order],
-                [rect.x, rect.y + rect.height, z_order],
-            ],
-            vec![[0.0, 0.0], [1.0, 0.0], [1.0, 1.0], [0.0, 1.0]],
-            vec![color, color, color, color],
-            vec![0, 1, 2, 0, 2, 3],
-        )
     }
 
     /// Current screen size in pixels.

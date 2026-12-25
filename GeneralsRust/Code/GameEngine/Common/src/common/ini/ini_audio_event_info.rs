@@ -658,11 +658,6 @@ impl AudioEventInfo {
         FIELD_PARSE_TABLE
     }
 
-    /// Check if this audio event should loop
-    pub fn should_loop(&self) -> bool {
-        self.control.loop_audio || self.loop_count != 1
-    }
-
     fn to_engine_info(&self) -> EngineAudioEventInfo {
         EngineAudioEventInfo {
             sound_type: map_audio_type(self.sound_type),

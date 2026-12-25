@@ -125,32 +125,6 @@ impl BezierSegment {
         }
     }
 
-    /// Constructor with individual coordinate values
-    #[allow(clippy::too_many_arguments)] // matches C++ BezierSegment(Real x0..z3)
-    pub fn from_coordinates(
-        x0: Real,
-        y0: Real,
-        z0: Real,
-        x1: Real,
-        y1: Real,
-        z1: Real,
-        x2: Real,
-        y2: Real,
-        z2: Real,
-        x3: Real,
-        y3: Real,
-        z3: Real,
-    ) -> Self {
-        Self {
-            control_points: [
-                Coord3D::new(x0, y0, z0),
-                Coord3D::new(x1, y1, z1),
-                Coord3D::new(x2, y2, z2),
-                Coord3D::new(x3, y3, z3),
-            ],
-        }
-    }
-
     /// Constructor from array of 12 Real values (x0, y0, z0, x1, y1, z1, ...)
     pub fn from_array(cp: &[Real; 12]) -> Self {
         Self {

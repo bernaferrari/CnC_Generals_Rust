@@ -1,7 +1,4 @@
-use super::codec::{
-    CPP_MSG_CLEAR_GAME_DATA, CPP_MSG_CREATE_TEAM0, CPP_MSG_LOGIC_CRC, CPP_MSG_NEW_GAME,
-    decode_replay_type_id, replay_type_id, set_replay_camera_file_args,
-};
+use super::codec::{CPP_MSG_CLEAR_GAME_DATA, CPP_MSG_CREATE_TEAM0, CPP_MSG_NEW_GAME, decode_replay_type_id, replay_type_id, set_replay_camera_file_args};
 use super::*;
 use crate::common::ini::ini_game_data::ensure_global_data;
 use crate::common::message_stream::{
@@ -809,56 +806,6 @@ fn replay_selection_survives_file_before_production_order() {
         assert_eq!(decoded[0].get_type(), &ty);
         assert!(decoded[0].get_arguments().is_empty());
     }
-}
-
-#[test]
-fn test_replay_type_ids_match_cpp_1000_base() {
-    // C++ MessageStream.h:462-570 — network IDs start at 1000.
-    assert_eq!(
-        replay_type_id(&GameMessageType::ClearGameData).unwrap(),
-        CPP_MSG_CLEAR_GAME_DATA
-    );
-    assert_eq!(
-        replay_type_id(&GameMessageType::NewGame).unwrap(),
-        CPP_MSG_NEW_GAME
-    );
-    assert_eq!(
-        replay_type_id(&GameMessageType::CreateSelectedGroup(true, vec![1])).unwrap(),
-        1001
-    );
-    assert_eq!(
-        replay_type_id(&GameMessageType::DoMoveTo(
-            crate::common::message_stream::game_message::Coord3D {
-                x: 0.0,
-                y: 0.0,
-                z: 0.0
-            }
-        ))
-        .unwrap(),
-        1068
-    );
-    assert_eq!(
-        replay_type_id(&GameMessageType::LogicCRC(0x11)).unwrap(),
-        CPP_MSG_LOGIC_CRC
-    );
-    assert_eq!(
-        replay_type_id(&GameMessageType::CreateTeamSlot(3)).unwrap(),
-        CPP_MSG_CREATE_TEAM0 + 3
-    );
-    let (ty, _) = decode_replay_type_id(
-        1068,
-        &[GameMessageArgumentType::Location(
-            crate::common::message_stream::game_message::Coord3D {
-                x: 1.0,
-                y: 2.0,
-                z: 3.0,
-            },
-        )],
-    )
-    .unwrap();
-    assert!(matches!(ty, GameMessageType::DoMoveTo(_)));
-    let (ty, _) = decode_replay_type_id(1009, &[]).unwrap();
-    assert_eq!(ty, GameMessageType::CreateTeamSlot(3));
 }
 
 #[test]

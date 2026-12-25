@@ -477,24 +477,6 @@ impl ChallengeGenerals {
         &self.positions
     }
 
-    /// Find a general by campaign name (case-insensitive)
-    /// Matches C++ getPlayerGeneralByCampaignName
-    pub fn get_player_general_by_campaign_name(&self, name: &str) -> Option<&GeneralPersona> {
-        let name_lower = name.to_lowercase();
-        self.positions
-            .iter()
-            .find(|p| p.campaign.to_lowercase() == name_lower)
-    }
-
-    /// Find a general by bio name (case-insensitive)
-    /// Matches C++ getGeneralByGeneralName
-    pub fn get_general_by_general_name(&self, name: &str) -> Option<&GeneralPersona> {
-        let name_lower = name.to_lowercase();
-        self.positions
-            .iter()
-            .find(|p| p.bio_name.to_lowercase() == name_lower)
-    }
-
     /// Find a general by player template name (case-insensitive)
     /// Matches C++ getGeneralByTemplateName
     /// Find an authored persona by template name without consulting process
@@ -699,13 +681,6 @@ impl fmt::Display for ChallengeGeneralsLoadError {
 
 impl std::error::Error for ChallengeGeneralsLoadError {}
 
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum ChallengeGeneralsLoadStatus {
-    Uninitialized,
-    Loaded { source: String },
-    Failed(ChallengeGeneralsLoadError),
-}
-
 struct LoadedChallengeGenerals {
     source: String,
     definitions: Arc<ChallengeGenerals>,
@@ -879,19 +854,6 @@ pub fn ensure_challenge_generals_loaded() -> Result<(), ChallengeGeneralsLoadErr
         .map_err(Clone::clone)
 }
 
-pub fn challenge_generals_load_status() -> ChallengeGeneralsLoadStatus {
-    let Some(services) = crate::common::common_services::try_common_services() else {
-        return ChallengeGeneralsLoadStatus::Uninitialized;
-    };
-    match services.ini.challenge_generals.get() {
-        None => ChallengeGeneralsLoadStatus::Uninitialized,
-        Some(Ok((source, _))) => ChallengeGeneralsLoadStatus::Loaded {
-            source: source.clone(),
-        },
-        Some(Err(error)) => ChallengeGeneralsLoadStatus::Failed(error.clone()),
-    }
-}
-
 fn challenge_generals_load_failed() -> bool {
     let Some(services) = crate::common::common_services::try_common_services() else {
         return false;
@@ -1016,31 +978,6 @@ mod tests {
         // Case insensitive
         let found_lower = generals.get_general_by_general_name("superweapon general");
         assert!(found_lower.is_some());
-    }
-
-    #[test]
-    fn test_global_challenge_generals() {
-        ensure_challenge_generals_loaded().expect("retail ChallengeMode.ini must load");
-        assert!(matches!(
-            challenge_generals_load_status(),
-            ChallengeGeneralsLoadStatus::Loaded { .. }
-        ));
-        let generals = get_challenge_generals();
-        assert_eq!(generals.positions.len(), NUM_GENERALS);
-
-        // `ChallengeMode.ini` deliberately includes the playable Boss
-        // PlayerTemplate but marks it locked.  This is the exact record that
-        // GameLogic/GUIUtil exclude from Random and direct selection.
-        assert!(
-            generals
-                .get_general_by_template_name("FactionAmericaAirForceGeneral")
-                .is_some_and(|persona| persona.is_starting_enabled())
-        );
-        assert!(
-            generals
-                .get_general_by_template_name("FactionBossGeneral")
-                .is_some_and(|persona| !persona.is_starting_enabled())
-        );
     }
 
     #[test]

@@ -339,11 +339,6 @@ impl RadarSystem {
         self.terrain_generation = self.terrain_generation.wrapping_add(1);
     }
 
-    /// Check if terrain texture needs refresh
-    pub fn is_terrain_dirty(&self) -> bool {
-        self.terrain_dirty
-    }
-
     /// Monotonic terrain-texture generation (C++ keeps `m_terrainTexture`
     /// resident and repaints only on refresh; callers cache uploads by this).
     #[must_use]

@@ -96,13 +96,6 @@ pub fn register_fx_list_obj_runtime(runtime: Arc<dyn FxListObjRuntime>) {
     }
 }
 
-pub fn clear_fx_list_obj_runtime() {
-    let services = crate::common::common_services::common_services();
-    if let Ok(mut slot) = services.system.fx_list_obj_runtime.write() {
-        *slot = None;
-    }
-}
-
 pub fn fx_list_obj_runtime() -> Option<Arc<dyn FxListObjRuntime>> {
     fx_list_obj_runtime_on(&crate::common::common_services::common_services())
 }

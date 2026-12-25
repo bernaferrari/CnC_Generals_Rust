@@ -291,18 +291,6 @@ pub fn clear_host_control_bar_requests(ui: &mut crate::core::subsystems::InGameU
         state.minimap_interactions.clear();
     }
 }
-pub fn clear_host_dismiss_in_game_popup_message_requests(
-    ui: &mut crate::core::subsystems::InGameUISubsystem,
-) {
-    if let Some(state) = ui.host_control_bar_transport.as_mut() {
-        state.requests.retain(|published| {
-            !matches!(
-                published.request,
-                HostControlBarRequest::DismissInGamePopupMessage { .. }
-            )
-        });
-    }
-}
 
 /// Build a host request from the exact data attached to a Control Bar button.
 ///
@@ -520,24 +508,6 @@ pub(crate) fn publish_host_cancel_structure_placement(
     )
 }
 
-/// Publish acknowledgement of the active script popup while Main owns the
-/// offline UI authority. Returning `false` deliberately preserves the C++
-/// GameClient direct/message-stream fallback for standalone callers.
-pub(crate) fn publish_host_dismiss_in_game_popup_message(
-    input_provenance: HostControlBarInputProvenance,
-    popup_generation: usize,
-    ui: &mut crate::core::subsystems::InGameUISubsystem,
-) -> bool {
-    if popup_generation == 0 {
-        return false;
-    }
-    publish_host_control_bar_request(
-        input_provenance,
-        HostControlBarRequest::DismissInGamePopupMessage { popup_generation },
-        ui,
-    )
-}
-
 /// Publish a LeftHUD minimap click only while Main owns Control Bar authority.
 ///
 /// The callback supplies geometry and button semantics, but this function
@@ -587,26 +557,6 @@ pub(crate) fn publish_host_queue_cancel(
             production_type,
             upgrade_name,
             queue_index,
-        },
-        ui,
-    )
-}
-
-/// Publish a host-only production-pause change before legacy module updates.
-pub(crate) fn publish_host_production_pause(
-    input_provenance: HostControlBarInputProvenance,
-    context: &ControlBarContext,
-    producer_id: u32,
-    paused: bool,
-    ui: &mut crate::core::subsystems::InGameUISubsystem,
-) -> bool {
-    publish_host_control_bar_request(
-        input_provenance,
-        HostControlBarRequest::ProductionPause {
-            player_id: context.player_id,
-            selected_object_ids: context.selected_objects.clone(),
-            producer_id,
-            paused,
         },
         ui,
     )
@@ -785,61 +735,6 @@ mod tests {
     }
 
     #[test]
-    fn bridge_routes_popup_acknowledgement_only_when_enabled() {
-        crate::test_support::ensure_ambient_host();
-        let input_provenance = HostControlBarInputProvenance::InjectedOrUnknown;
-        let mut transport_ui = crate::core::subsystems::InGameUISubsystem::default();
-        let _guard = acquire();
-        assert!(
-            !publish_host_dismiss_in_game_popup_message(input_provenance, 17, &mut transport_ui),
-            "standalone GameClient must retain its legacy popup-dismiss route"
-        );
-
-        transport_ui.admit_native_control_bar_transport();
-        assert!(publish_host_dismiss_in_game_popup_message(
-            input_provenance,
-            17,
-            &mut transport_ui
-        ));
-        assert!(matches!(
-            take_host_control_bar_requests(&mut transport_ui).as_slice(),
-            [HostControlBarRequest::DismissInGamePopupMessage {
-                popup_generation: 17
-            }]
-        ));
-
-        assert!(
-            !publish_host_dismiss_in_game_popup_message(input_provenance, 0, &mut transport_ui),
-            "zero means no Main-owned popup identity and must keep legacy fallback"
-        );
-        assert!(take_host_control_bar_requests(&mut transport_ui).is_empty());
-    }
-
-    #[test]
-    fn popup_boundary_clear_discards_only_popup_acknowledgements() {
-        crate::test_support::ensure_ambient_host();
-        let input_provenance = HostControlBarInputProvenance::InjectedOrUnknown;
-        let mut transport_ui = crate::core::subsystems::InGameUISubsystem::default();
-        let _guard = acquire();
-        transport_ui.admit_native_control_bar_transport();
-        assert!(publish_host_dismiss_in_game_popup_message(
-            input_provenance,
-            23,
-            &mut transport_ui
-        ));
-        assert!(publish_host_select_next_idle_worker(
-            input_provenance,
-            &mut transport_ui
-        ));
-
-        clear_host_dismiss_in_game_popup_message_requests(&mut transport_ui);
-        assert!(matches!(
-            take_host_control_bar_requests(&mut transport_ui).as_slice(),
-            [HostControlBarRequest::SelectNextIdleWorker]
-        ));
-    }
-
-    #[test]
     fn publication_captures_explicit_physical_provenance_and_fails_closed_otherwise() {
         crate::test_support::ensure_ambient_host();
         let input_provenance = HostControlBarInputProvenance::InjectedOrUnknown;
@@ -987,135 +882,6 @@ mod tests {
         assert_eq!(published[2].screen_top_left, [7, 443]);
         assert_eq!(published[2].screen_size, [167, 152]);
         assert_eq!(published[2].button, HostMinimapMouseButton::Right);
-    }
-
-    #[test]
-    fn native_admission_never_consumes_a_standalone_peers_pause_requests() {
-        crate::test_support::ensure_ambient_host();
-        let input_provenance = HostControlBarInputProvenance::InjectedOrUnknown;
-        let mut standalone = crate::core::subsystems::InGameUISubsystem::default();
-        let mut native = crate::core::subsystems::InGameUISubsystem::default();
-        super::super::control_bar::queue_host_production_pause(41, true, &mut standalone);
-        native.admit_native_control_bar_transport();
-        assert!(
-            super::super::control_bar::take_host_production_pause_requests(&mut native).is_empty()
-        );
-        assert_eq!(
-            super::super::control_bar::take_host_production_pause_requests(&mut standalone),
-            vec![(41, true)]
-        );
-    }
-
-    #[test]
-    fn target_upgrade_direct_cancel_and_pause_keep_host_meaning() {
-        crate::test_support::ensure_ambient_host();
-        let input_provenance = HostControlBarInputProvenance::InjectedOrUnknown;
-        let mut transport_ui = crate::core::subsystems::InGameUISubsystem::default();
-        let _guard = acquire();
-        transport_ui.admit_native_control_bar_transport();
-
-        let mut dozer = CommandButton::default();
-        dozer.command_name = "Command_ConstructChinaPowerPlant".to_string();
-        dozer.command_type = CommandType::DozerConstruct;
-        dozer.object = "ChinaPowerPlant".to_string();
-        let arm =
-            host_request_from_button(&dozer, &context(), CommandSourceType::FromUser, None, false);
-        assert!(publish_host_control_bar_request(
-            input_provenance,
-            arm,
-            &mut transport_ui
-        ));
-
-        let mut upgrade = CommandButton::default();
-        upgrade.command_name = "Command_UpgradeCompositeArmor".to_string();
-        upgrade.command_type = CommandType::QueueUpgrade;
-        upgrade.upgrade = "Upgrade_AmericaCompositeArmor".to_string();
-        assert!(publish_host_control_bar_request(
-            input_provenance,
-            host_request_from_button(
-                &upgrade,
-                &context(),
-                CommandSourceType::FromUser,
-                None,
-                false,
-            ),
-            &mut transport_ui
-        ));
-
-        let mut direct = CommandButton::default();
-        direct.command_name = "Command_Sell".to_string();
-        direct.command_type = CommandType::Sell;
-        assert!(publish_host_control_bar_request(
-            input_provenance,
-            host_request_from_button(
-                &direct,
-                &context(),
-                CommandSourceType::FromUser,
-                None,
-                false,
-            ),
-            &mut transport_ui
-        ));
-        assert!(publish_host_queue_cancel(
-            input_provenance,
-            &context(),
-            41,
-            99,
-            QueueProductionType::Upgrade,
-            "Upgrade_AmericaCompositeArmor".to_string(),
-            0,
-            &mut transport_ui
-        ));
-        assert!(publish_host_production_pause(
-            input_provenance,
-            &context(),
-            41,
-            true,
-            &mut transport_ui
-        ));
-
-        let requests = take_host_control_bar_requests(&mut transport_ui);
-        assert!(matches!(
-            &requests[0],
-            HostControlBarRequest::ArmTarget {
-                command_name,
-                options: 0,
-                source_object_id: Some(41),
-                target: HostControlBarTarget::DozerConstruct { template_name },
-                ..
-            } if command_name == "Command_ConstructChinaPowerPlant"
-                && template_name == "ChinaPowerPlant"
-        ));
-        assert!(matches!(
-            &requests[1],
-            HostControlBarRequest::Upgrade { upgrade_name, .. }
-                if upgrade_name == "Upgrade_AmericaCompositeArmor"
-        ));
-        assert!(matches!(
-            &requests[2],
-            HostControlBarRequest::DirectCommand {
-                command_name,
-                command_type: CommandType::Sell,
-                ..
-            } if command_name == "Command_Sell"
-        ));
-        assert!(matches!(
-            &requests[3],
-            HostControlBarRequest::QueueCancel {
-                producer_id: 41,
-                production_id: 99,
-                production_type: QueueProductionType::Upgrade,
-                ..
-            }
-        ));
-        assert!(matches!(
-            &requests[4],
-            HostControlBarRequest::ProductionPause {
-                producer_id: 41,
-                paused: true,
-                ..
-            }
-        ));
     }
 
     #[test]

@@ -61,21 +61,6 @@ pub struct AcademyTemplateContext {
 pub type AcademyTemplateContextProvider =
     Arc<dyn Fn(PlayerHandle) -> Option<AcademyTemplateContext> + Send + Sync>;
 
-pub fn set_academy_template_context_provider<F>(provider: F)
-where
-    F: Fn(PlayerHandle) -> Option<AcademyTemplateContext> + Send + Sync + 'static,
-{
-    *crate::common::common_services::common_services()
-        .academy_template_context
-        .lock() = Some(Arc::new(provider));
-}
-
-pub fn clear_academy_template_context_provider() {
-    *crate::common::common_services::common_services()
-        .academy_template_context
-        .lock() = None;
-}
-
 fn query_academy_template_context(player: PlayerHandle) -> Option<AcademyTemplateContext> {
     let provider = crate::common::common_services::common_services()
         .academy_template_context
@@ -664,26 +649,6 @@ impl AcademyStats {
         self.structures_garrisoned += 1;
     }
 
-    pub fn record_drag_selection(&mut self) {
-        self.mark_event();
-        self.drag_select_units += 1;
-    }
-
-    pub fn record_strategy_center(&mut self) {
-        self.mark_event();
-        self.had_a_strategy_center = true;
-    }
-
-    pub fn record_battle_plan_selected(&mut self) {
-        self.mark_event();
-        self.chose_a_strategy_for_center = true;
-    }
-
-    pub fn record_unit_entered_tunnel_network(&mut self) {
-        self.mark_event();
-        self.units_entered_tunnel_network += 1;
-    }
-
     pub fn record_control_groups_used(&mut self) {
         self.mark_event();
         self.control_groups_used += 1;
@@ -694,16 +659,6 @@ impl AcademyStats {
         self.cleared_garrisoned_buildings += 1;
     }
 
-    pub fn record_vehicle_disguised(&mut self) {
-        self.mark_event();
-        self.vehicles_disguised += 1;
-    }
-
-    pub fn record_firestorm_created(&mut self) {
-        self.mark_event();
-        self.firestorms_created += 1;
-    }
-
     pub fn record_salvage_collected(&mut self) {
         self.mark_event();
         self.salvage_collected += 1;
@@ -712,11 +667,6 @@ impl AcademyStats {
     pub fn record_double_click_attack_move_order_given(&mut self) {
         self.mark_event();
         self.double_click_attack_move_orders_given += 1;
-    }
-
-    pub fn record_mine_cleared(&mut self) {
-        self.mark_event();
-        self.mines_cleared += 1;
     }
 
     // Methods for neutral player tracking
@@ -1430,50 +1380,6 @@ mod tests {
         assert_eq!(stats.get_vehicles_sniped(), 0);
         assert_eq!(stats.get_mines(), 0);
         assert!(!stats.had_a_supply_center());
-    }
-
-    #[test]
-    fn test_academy_stats_init() {
-        with_services(|| {
-            clear_academy_template_context_provider();
-            let mut stats = AcademyStats::new();
-            let player = PlayerHandle::new(1);
-
-            stats.init(player);
-
-            assert_eq!(stats.get_player(), player);
-            assert!(stats.is_first_update());
-            assert_eq!(stats.supply_centers_built, 0);
-            assert_eq!(stats.supply_center_cost, 1000);
-            assert!(!stats.researched_radar);
-            assert_eq!(stats.peons_built, 0);
-        });
-    }
-
-    #[test]
-    fn test_academy_stats_uses_template_context_provider() {
-        with_services(|| {
-            let player = PlayerHandle::new(7);
-            set_academy_template_context_provider(move |handle| {
-                (handle == player).then_some(AcademyTemplateContext {
-                    dozer_command_set: CommandSetHandle::new(11),
-                    command_center_template: ThingTemplateHandle::new(12),
-                    supply_center_template: ThingTemplateHandle::new(13),
-                    supply_center_cost: 1500,
-                })
-            });
-
-            let mut stats = AcademyStats::new();
-            stats.init_for_base_side(player, Some("China"));
-
-            assert_eq!(stats.dozer_command_set, CommandSetHandle::new(11));
-            assert_eq!(stats.command_center_template, ThingTemplateHandle::new(12));
-            assert_eq!(stats.supply_center_template, ThingTemplateHandle::new(13));
-            assert_eq!(stats.supply_center_cost, 1500);
-            assert!(!stats.unknown_side);
-
-            clear_academy_template_context_provider();
-        });
     }
 
     #[test]

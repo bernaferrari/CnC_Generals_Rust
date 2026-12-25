@@ -528,10 +528,6 @@ impl Display {
         fx.set_clip_region(lo_x, lo_y, hi_x, hi_y);
     }
 
-    pub fn enable_clipping(&mut self, fx: &mut display_fx::DisplayFxState, enabled: bool) {
-        fx.enable_clipping(enabled);
-    }
-
     /// C++ `W3DDisplay::drawImage` — ALPHA / GRAYSCALE / ADDITIVE / SOLID + rotate-90.
     pub fn draw_image(
         &self,

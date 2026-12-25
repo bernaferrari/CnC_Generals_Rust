@@ -284,21 +284,6 @@ impl Player {
         level_gained
     }
 
-    /// Add science purchase points (matches C++ Player::addSciencePurchasePoints)
-    ///
-    /// Science purchase points are earned from:
-    /// - Ranking up (see RankInfo::m_sciencePurchasePointsGranted)
-    /// - Special crates
-    /// - Mission rewards
-    ///
-    /// C++ implementation is in Player.cpp lines 2555-2566.
-    ///
-    /// # Parameters
-    /// - `delta`: Points to add (can be negative when purchasing)
-    pub fn add_science_purchase_points_impl(&mut self, delta: Int) {
-        self.add_science_purchase_points_impl_for_world(delta, None);
-    }
-
     /// Add points to the local player lent by the receiving world.
     pub fn add_science_purchase_points_impl_for_world(
         &mut self,
@@ -493,94 +478,6 @@ impl Player {
         self.add_science(science)
     }
 
-    /// Check if player can purchase a specific science (matches C++ Player::isCapableOfPurchasingScience)
-    ///
-    /// Checks (in order, matching C++ Player.cpp:2604-2632):
-    /// 1. Science is valid
-    /// 2. Player doesn't already have it
-    /// 3. Science is not disabled or hidden
-    /// 4. Player has all prerequisites
-    /// 5. Science has non-zero cost (0 = not purchasable)
-    /// 6. Player has enough science purchase points
-    ///
-    /// C++ implementation is in Player.cpp lines 2604-2632.
-    ///
-    /// # Parameters
-    /// - `science`: The science to check
-    ///
-    /// # Returns
-    /// Returns true if the player can purchase this science right now
-    pub fn is_capable_of_purchasing_science_impl(&self, science: ScienceType) -> Bool {
-        use game_engine::common::rts::science::get_science_store;
-
-        // C++ Player.cpp:2606-2609
-        if science == SCIENCE_INVALID {
-            return false;
-        }
-
-        // C++ Player.cpp:2611-2614
-        if self.has_science(science) {
-            return false;
-        }
-
-        // C++ Player.cpp:2616-2619
-        if self.is_science_disabled(science) || self.is_science_hidden(science) {
-            return false;
-        }
-
-        // C++ Player.cpp:2621-2624
-        if !self.has_prereqs_for_science(science) {
-            return false;
-        }
-
-        // C++ Player.cpp:2626-2632 expects TheScienceStore to be initialized.
-        let Some(science_store) = get_science_store() else {
-            debug_assert!(false, "ScienceStore not initialized");
-            return false;
-        };
-        let cost = science_store.get_science_purchase_cost(science);
-
-        // Cost of 0 means "not purchasable"
-        if cost == 0 || cost > self.science_purchase_points {
-            return false;
-        }
-
-        true
-    }
-
-    /// Check if player has prerequisites for a science (matches C++ Player::hasPrereqsForScience)
-    ///
-    /// C++ implementation is in Player.cpp lines 2430-2433.
-    ///
-    /// # Parameters
-    /// - `science`: The science to check
-    ///
-    /// # Returns
-    /// Returns true if player has all prerequisite sciences
-    pub fn has_prereqs_for_science_impl(&self, science: ScienceType) -> Bool {
-        use game_engine::common::rts::science::get_science_store;
-
-        // C++ Player.cpp:2432 expects TheScienceStore to be initialized.
-        let science_store = get_science_store().expect("ScienceStore not initialized");
-        science_store.player_has_prereqs_for_science(self, science)
-    }
-
-    /// Get purchasable sciences for this player (matches C++ ScienceStore::getPurchasableSciences)
-    ///
-    /// This delegates to the ScienceStore which implements the logic from
-    /// Science.cpp lines 301-329.
-    ///
-    /// # Returns
-    /// Returns (purchasable_now, potentially_purchasable_later)
-    /// - purchasable_now: Sciences the player can purchase right now (has prereqs and points)
-    /// - potentially_purchasable_later: Sciences the player has root prereqs for but lacks immediate prereqs or points
-    pub fn get_purchasable_sciences_impl(&self) -> (ScienceVec, ScienceVec) {
-        use game_engine::common::rts::science::get_science_store;
-
-        let science_store = get_science_store().expect("ScienceStore not initialized");
-        science_store.get_purchasable_sciences(self)
-    }
-
     /// Reset sciences to intrinsic + rank-granted sciences (matches C++ Player::resetSciences)
     ///
     /// This is called when:
@@ -648,11 +545,5 @@ impl Player {
         &self.sciences
     }
 
-    /// Get count of sciences the player has
-    ///
-    /// Helper method for UI and statistics.
-    pub fn get_science_count(&self) -> usize {
-        self.sciences.len()
-    }
 }
 

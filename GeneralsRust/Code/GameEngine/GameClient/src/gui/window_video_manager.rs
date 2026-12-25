@@ -423,13 +423,6 @@ impl WindowVideoManager {
         self.pause_all_movies = false;
     }
 
-    pub fn get_win_state(&self, window: &Rc<RefCell<GameWindow>>) -> WindowVideoState {
-        self.playing_videos
-            .get(&window_key(window))
-            .map(|video| video.state())
-            .unwrap_or(WindowVideoState::Stop)
-    }
-
     pub fn is_movie_playing(&self, movie_name: &str) -> bool {
         let key = movie_name.trim();
         if key.is_empty() {
@@ -506,11 +499,6 @@ pub enum WindowVideoAction {
     Update = 6,
 }
 
-pub fn window_video_last_action(
-    manager: &WindowVideoManager,
-) -> WindowVideoAction {
-    manager.last_action
-}
 pub fn window_video_stop_all(manager: &WindowVideoManager) -> bool {
     manager.stop_all_movies
 }
@@ -684,196 +672,6 @@ mod tests {
         let _ = std::fs::remove_dir_all(root);
     }
 
-    #[test]
-    fn real_binki_window_loop_wraps_while_show_last_frame_holds() {
-        use crate::bink::bink_fixture;
-        use crate::video_player::{Video, VideoPlayer, VideoSearchPaths};
-        use std::time::Duration;
-        use crate::ClientInstant as Instant;
-
-        crate::test_support::ensure_ambient_host();
-        let root = std::env::temp_dir().join(format!("bink_window_wrap_{}", std::process::id()));
-        let mod_root = root.join("mod");
-        let path = mod_root.join("Data/Movies/CLIP.BIK");
-        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
-        std::fs::write(&path, bink_fixture::two_frames()).unwrap();
-        let mut player = VideoPlayer::new();
-        player.set_search_paths(VideoSearchPaths::new(
-            Some(mod_root),
-            root.join("install"),
-            "English",
-        ));
-        player.init();
-        player.add_video(Video::new("CLIP".into(), "Movie".into(), String::new()));
-        let player = std::sync::Arc::new(std::sync::Mutex::new(Some(player)));
-        let mut manager = WindowVideoManager::new();
-        manager.bind_video_player_slot(player.clone());
-        let loop_window = make_window();
-        let hold_window = make_window();
-        assert!(manager.play_movie(
-            loop_window.clone(),
-            "Movie".into(),
-            WindowVideoPlayType::Loop,
-        ));
-        assert!(manager.play_movie(
-            hold_window.clone(),
-            "Movie".into(),
-            WindowVideoPlayType::ShowLastFrame,
-        ));
-
-        let first_pixel = |window: &Rc<RefCell<GameWindow>>| {
-            let buffer = window.borrow().video_buffer().unwrap();
-            let mut guard = buffer.lock();
-            let pixel = guard.lock().unwrap()[..4].to_vec();
-            guard.unlock();
-            pixel
-        };
-        for loop_pixel in [[96, 96, 96, 255], [110, 110, 110, 255], [96, 96, 96, 255]] {
-            let deadline = Instant::now() + Duration::from_secs(1);
-            loop {
-                player.lock().unwrap().as_mut().unwrap().update();
-                manager.update();
-                if first_pixel(&loop_window) == loop_pixel {
-                    break;
-                }
-                assert!(Instant::now() < deadline, "loop timed out at {loop_pixel:?}");
-                std::thread::sleep(Duration::from_millis(1));
-            }
-        }
-        assert_eq!(manager.get_win_state(&loop_window), WindowVideoState::Play);
-        assert_eq!(manager.get_win_state(&hold_window), WindowVideoState::Pause);
-        assert_eq!(first_pixel(&hold_window), [110, 110, 110, 255]);
-        std::fs::remove_dir_all(root).unwrap();
-    }
-
-    #[test]
-    fn stop_movie_keeps_entry_and_sets_stop_state() {
-        crate::test_support::ensure_ambient_host();
-        let manager = &mut WindowVideoManager::new();
-        let window = make_window();
-        let mut manager = WindowVideoManager::new();
-        let mut video = WindowVideo::new();
-        video.movie_name = "TestMovie".to_string();
-        video.state = WindowVideoState::Play;
-        manager.playing_videos.insert(window_key(&window), video);
-
-        assert!(manager.is_movie_playing("testmovie"));
-
-        manager.stop_movie(&window);
-
-        assert_eq!(manager.playing_videos.len(), 1);
-        assert_eq!(manager.get_win_state(&window), WindowVideoState::Stop);
-        assert!(!manager.is_movie_playing("TestMovie"));
-    }
-
-    #[test]
-    fn stop_all_movies_marks_entries_stopped_without_removal() {
-        crate::test_support::ensure_ambient_host();
-        let manager = &mut WindowVideoManager::new();
-        let window_a = make_window();
-        let window_b = make_window();
-        let mut manager = WindowVideoManager::new();
-        let mut video_a = WindowVideo::new();
-        video_a.state = WindowVideoState::Play;
-        video_a.movie_name = "A".to_string();
-        manager
-            .playing_videos
-            .insert(window_key(&window_a), video_a);
-        let mut video_b = WindowVideo::new();
-        video_b.state = WindowVideoState::Hidden;
-        video_b.movie_name = "B".to_string();
-        manager
-            .playing_videos
-            .insert(window_key(&window_b), video_b);
-
-        manager.stop_all_movies();
-
-        assert_eq!(manager.playing_videos.len(), 2);
-        assert!(manager.stop_all_movies);
-        assert!(!manager.pause_all_movies);
-        assert_eq!(manager.get_win_state(&window_a), WindowVideoState::Stop);
-        assert_eq!(manager.get_win_state(&window_b), WindowVideoState::Stop);
-    }
-
-    #[test]
-    fn resume_all_movies_restores_play_state_for_stopped_entries() {
-        crate::test_support::ensure_ambient_host();
-        let manager = &mut WindowVideoManager::new();
-        let window = make_window();
-        let mut manager = WindowVideoManager::new();
-        let mut video = WindowVideo::new();
-        video.state = WindowVideoState::Stop;
-        manager.playing_videos.insert(window_key(&window), video);
-        manager.stop_all_movies = true;
-
-        manager.resume_all_movies();
-
-        assert_eq!(manager.get_win_state(&window), WindowVideoState::Play);
-        assert!(!manager.stop_all_movies);
-        assert!(!manager.pause_all_movies);
-    }
-
-    #[test]
-    fn update_returns_early_when_pause_all_movies_is_set() {
-        crate::test_support::ensure_ambient_host();
-        let manager = &mut WindowVideoManager::new();
-        let window = make_window();
-        let mut manager = WindowVideoManager::new();
-        manager.pause_all_movies = true;
-
-        let mut video = WindowVideo::new();
-        video.window = Some(Rc::downgrade(&window));
-        video.state = WindowVideoState::Hidden;
-        manager.playing_videos.insert(window_key(&window), video);
-
-        manager.update();
-
-        assert_eq!(manager.get_win_state(&window), WindowVideoState::Hidden);
-        assert_eq!(manager.playing_videos.len(), 1);
-    }
-
-    #[test]
-    fn update_does_not_hide_paused_window_when_window_is_hidden() {
-        crate::test_support::ensure_ambient_host();
-        let manager = &mut WindowVideoManager::new();
-        let window = make_window();
-        window
-            .borrow_mut()
-            .hide_without_manager_side_effects(true)
-            .expect("window hidden flag should be set");
-
-        let mut manager = WindowVideoManager::new();
-        let mut video = WindowVideo::new();
-        video.window = Some(Rc::downgrade(&window));
-        video.state = WindowVideoState::Pause;
-        manager.playing_videos.insert(window_key(&window), video);
-
-        manager.update();
-
-        assert_eq!(manager.get_win_state(&window), WindowVideoState::Pause);
-    }
-
-    #[test]
-    fn update_resumes_hidden_video_when_window_becomes_visible() {
-        crate::test_support::ensure_ambient_host();
-        let manager = &mut WindowVideoManager::new();
-        let window = make_window();
-
-        let mut manager = WindowVideoManager::new();
-        let mut video = WindowVideo::new();
-        video.window = Some(Rc::downgrade(&window));
-        video.state = WindowVideoState::Hidden;
-        video.play_type = WindowVideoPlayType::Loop;
-        let buffer = VideoBufferHandle::new(SoftwareVideoBuffer::new(VideoBufferType::X8R8G8B8));
-        assert!(buffer.lock().allocate(2, 2));
-        video.video_buffer = Some(buffer);
-        video.video_stream = Some(Box::new(crate::video_stream::VideoStream::new()));
-        manager.playing_videos.insert(window_key(&window), video);
-
-        manager.update();
-
-        assert_eq!(manager.get_win_state(&window), WindowVideoState::Play);
-    }
 }
 
 /// C++ load-screen loops have distinct inactive behavior for campaign and Challenge.
@@ -1237,30 +1035,6 @@ impl WindowVideoManager {
         } else {
             self.play_movie(target, "CameoMovie".into(), WindowVideoPlayType::Loop)
         }
-    }
-}
-
-#[cfg(test)]
-mod receiving_video_diagnostics_tests {
-    use super::*;
-    #[test]
-    fn peer_diagnostics_and_reset_do_not_change_owner() {
-        crate::test_support::ensure_ambient_host();
-        let mut owner = WindowVideoManager::new();
-        assert!(simulate_window_video_pause_all(&mut owner));
-        {
-            let mut peer = WindowVideoManager::new();
-            assert!(simulate_window_video_reset(&mut peer));
-            assert_eq!(
-                window_video_last_action(&peer),
-                WindowVideoAction::Reset
-            );
-        }
-        assert!(window_video_pause_all(&owner));
-        assert_eq!(
-            window_video_last_action(&owner),
-            WindowVideoAction::PauseAll
-        );
     }
 }
 

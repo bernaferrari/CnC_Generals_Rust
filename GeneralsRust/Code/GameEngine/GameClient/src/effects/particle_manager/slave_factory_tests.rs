@@ -124,35 +124,6 @@ fn authored_slave_factory_cycle_rejects_before_draws_or_receiver_mutation() {
 }
 
 #[test]
-fn authored_slave_factory_cached_definition_and_same_id_peers_are_independent() {
-    crate::test_support::ensure_ambient_host();
-    let mut root = ParticleSystemTemplate::new("CachedRoot".into());
-    root.info_mut().slave_system_name = "NotInCatalog".into();
-    root.set_slave_template(Some(definition("CachedLeaf", "", 30.0)));
-    let root = Arc::new(root);
-    let mut first = ParticleSystemManager::new();
-    let mut peer = ParticleSystemManager::new();
-    first
-        .create_particle_system_with_random(&root, true, &mut |lo, _| lo)
-        .unwrap();
-    peer.create_particle_system_with_random(&root, true, &mut |_, hi| hi)
-        .unwrap();
-    assert_eq!(first.active_system_ids_in_order(), vec![2, 1]);
-    assert_eq!(peer.active_system_ids_in_order(), vec![2, 1]);
-    assert_eq!(
-        first.find_particle_system(2).unwrap().template().name(),
-        "CachedLeaf"
-    );
-    first.destroy_particle_system(1);
-    assert!(!peer.find_particle_system(1).unwrap().is_destroyed());
-    assert!(!peer.find_particle_system(2).unwrap().is_destroyed());
-    assert_eq!(
-        peer.find_particle_system(2).unwrap().master_system_id(),
-        Some(1)
-    );
-}
-
-#[test]
 fn authored_slave_factory_native_load_does_not_expand_saved_chain_again() {
     crate::test_support::ensure_ambient_host();
     let (mut source, root) = chain_manager();

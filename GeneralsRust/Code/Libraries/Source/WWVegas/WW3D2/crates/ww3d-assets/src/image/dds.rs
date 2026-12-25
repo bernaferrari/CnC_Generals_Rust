@@ -17,7 +17,6 @@ mod ddpf {
     pub const ALPHA: u32 = 0x2;
     pub const FOURCC: u32 = 0x4;
     pub const RGB: u32 = 0x40;
-    pub const YUV: u32 = 0x200;
 }
 
 /// DDS surface flags
@@ -27,7 +26,6 @@ mod ddsd {
     pub const WIDTH: u32 = 0x4;
     pub const MIPMAPCOUNT: u32 = 0x20000;
     pub const LINEARSIZE: u32 = 0x80000;
-    pub const DEPTH: u32 = 0x800000;
 }
 
 /// DDS capabilities flags

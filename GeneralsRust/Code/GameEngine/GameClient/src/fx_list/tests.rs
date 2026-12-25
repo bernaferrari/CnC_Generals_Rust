@@ -191,29 +191,6 @@ fn runtime_fx_parser_loads_complete_retail_file_when_present() {
 }
 
 #[test]
-fn fx_list_at_bone_pos_queries_cpp_current_client_bone_sequence() {
-    crate::test_support::ensure_ambient_host();
-    assert_eq!(
-        FXListAtBonePosFXNugget::client_bone_name("WeaponFireFXBone", 0),
-        "WeaponFireFXBone"
-    );
-    assert_eq!(
-        FXListAtBonePosFXNugget::client_bone_name("WeaponFireFXBone", 1),
-        "WeaponFireFXBone01"
-    );
-    assert_eq!(
-        FXListAtBonePosFXNugget::client_bone_name("WeaponFireFXBone", 40),
-        "WeaponFireFXBone40"
-    );
-    assert_eq!(FXListAtBonePosFXNugget::client_bone_end_index(0), 0);
-    assert_eq!(
-        FXListAtBonePosFXNugget::client_bone_end_index(1),
-        FXListAtBonePosFXNugget::MAX_BONE_POINTS as i32
-    );
-    assert!(FXListAtBonePosFXNugget::default().orient_to_bone);
-}
-
-#[test]
 fn fx_list_at_bone_pos_empty_name_queries_no_bones() {
     crate::test_support::ensure_ambient_host();
     let nugget = FXListAtBonePosFXNugget::default();
@@ -400,57 +377,6 @@ fn scene_dynamic_lights_fade_like_cpp_w3d_dynamic_light() {
         fx.scene_dynamic_lights().is_empty(),
         "C++ disables the light when decay count hits 0"
     );
-}
-
-#[test]
-fn do_the_dynamic_light_matches_cpp_heightmap_far_atten() {
-    crate::test_support::ensure_ambient_host();
-    let mut fx = FxClientState::default();
-    assert!(far_atten_factor(40.0, 10.0, 40.0).is_none());
-    assert!(far_atten_factor(5.0, 0.05, 40.0).is_none());
-    assert!((far_atten_factor(10.0, 10.0, 40.0).unwrap() - 1.0).abs() < 1e-5);
-    assert!((far_atten_factor(20.0, 10.0, 40.0).unwrap() - (2.0 / 3.0)).abs() < 1e-5);
-    assert!((far_atten_factor(5.0, 10.0, 40.0).unwrap() - 1.0).abs() < 1e-5);
-
-    let _ = fx.drain_display_light_pulses();
-    fx.clear_scene_dynamic_lights();
-    assert!(fx.create_display_light_pulse(DisplayLightPulse {
-        pos: [0.0, 0.0, 0.0],
-        color: [1.0, 0.0, 0.0],
-        inner_radius: 10.0,
-        outer_radius: 30.0,
-        increase_frames: 0,
-        decay_frames: 0,
-    }));
-    let lights = fx.scene_dynamic_lights();
-    assert_eq!(lights[0].far_atten_start, 10.0);
-    assert_eq!(lights[0].far_atten_end, 40.0);
-
-    let factor = far_atten_factor(20.0, 10.0, 40.0).expect("mid-range sample");
-    let ambient_byte = (factor * 255.0) as u32;
-    let expected_ambient = 0xFF00_0000 | (ambient_byte << 16);
-
-    let facing = do_the_dynamic_light([0.0, 0.0, 20.0], [0.0, 0.0, -1.0], 0xFF00_0000, &lights);
-    assert_eq!(
-        facing, 0xFFFF_0000,
-        "N·L + ambient both add factor → clamp 1.0 red"
-    );
-
-    let ambient_only =
-        do_the_dynamic_light([0.0, 0.0, 20.0], [0.0, 0.0, 1.0], 0xFF00_0000, &lights);
-    assert_eq!(
-        ambient_only, expected_ambient,
-        "backface keeps factor*ambient only (chop {ambient_byte})"
-    );
-
-    let out_of_range =
-        do_the_dynamic_light([0.0, 0.0, 50.0], [0.0, 0.0, -1.0], 0xFF00_0000, &lights);
-    assert_eq!(out_of_range, 0xFF00_0000);
-
-    let from_scene =
-        do_the_dynamic_light_from_scene(&fx.scene, [0.0, 0.0, 20.0], [0.0, 0.0, 1.0], 0xFF00_0000);
-    assert_eq!(from_scene, ambient_only);
-    fx.clear_scene_dynamic_lights();
 }
 
 #[test]

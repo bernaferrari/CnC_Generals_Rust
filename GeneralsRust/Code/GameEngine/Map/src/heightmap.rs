@@ -26,14 +26,6 @@ fn read_dimensions(version: u16, reader: &mut BinaryReader<'_>) -> DecodeResult<
     Ok((width, height, border_size))
 }
 
-/// Read the authored dimensions. Version-one resampling applies only to full decoding.
-pub fn read_heightmap_dimensions(chunky: &ChunkyMap) -> DecodeResult<Option<(i32, i32, i32)>> {
-    let Some((version, mut reader)) = heightmap_reader(chunky)? else {
-        return Ok(None);
-    };
-    Ok(Some(read_dimensions(version, &mut reader)?))
-}
-
 /// Read dimensions and the authored boundary list without copying height samples.
 /// WorldHeightMap.cpp:878-886 — v4+ carries the list; older chunks fall back to
 /// the single `width - 2*border` playable rectangle.
@@ -138,28 +130,4 @@ mod tests {
         }
     }
 
-    #[test]
-    fn version_one_keeps_authored_extent_and_resamples_the_height_grid() {
-        let map = heightmap_chunk(1, &[5, 3, 15], &(0u8..15).collect::<Vec<_>>());
-        assert_eq!(read_heightmap_dimensions(&map).unwrap(), Some((5, 3, 0)));
-        let heightmap = decode_heightmap(&map).unwrap().unwrap();
-        assert_eq!((heightmap.width, heightmap.height), (3, 2));
-        assert_eq!(heightmap.boundaries, [(5, 3)]);
-        assert_eq!(heightmap.data, [0, 2, 4, 10, 12, 14]);
-    }
-
-    #[test]
-    fn version_four_keeps_boundary_order_and_reports_a_truncated_payload() {
-        let fields = [3, 2, 1, 3, 5, 6, 9, 3, 5, 6, 6];
-        let map = heightmap_chunk(4, &fields, &[1, 4, 9, 16, 25, 36]);
-        assert_eq!(read_heightmap_dimensions(&map).unwrap(), Some((3, 2, 1)));
-        let heightmap = decode_heightmap(&map).unwrap().unwrap();
-        assert_eq!(heightmap.boundaries, [(5, 6), (9, 3), (5, 6)]);
-        assert_eq!(heightmap.data, [1, 4, 9, 16, 25, 36]);
-        let truncated = heightmap_chunk(4, &fields, &[1, 4, 9, 16, 25]);
-        assert_eq!(
-            decode_heightmap(&truncated).unwrap_err().to_string(),
-            "Unexpected end of chunk data"
-        );
-    }
 }

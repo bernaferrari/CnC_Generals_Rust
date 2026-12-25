@@ -763,14 +763,6 @@ impl TerrainVisualImpl {
         synthesized
     }
 
-    /// Replace runtime road mesh sources with map-bridge spans parsed by TerrainLogic.
-    pub fn set_runtime_bridge_segments(
-        &mut self,
-        bridge_segments: &[([f32; 3], [f32; 3], f32, String)],
-    ) -> TerrainResult<()> {
-        self.set_runtime_map_road_segments(&[], bridge_segments)
-    }
-
     fn refresh_road_impact_surfaces(&mut self) {
         let surfaces = self.height_map.as_ref().map_or_else(RoadImpactSurfaces::default, |map| {
             RoadImpactSurfaces::rasterize(map, &self.impact_road_segments)

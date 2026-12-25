@@ -47,11 +47,6 @@ impl OBBoxClass {
         }
     }
 
-    /// Backwards-compatible helper mirroring the historical constructor name.
-    pub fn from_center_extent_basis(center: Vec3, extent: Vec3, basis: [Vec3; 3]) -> Self {
-        Self::new(center, extent, basis)
-    }
-
     /// Returns the center of the box.
     pub fn center(&self) -> Vec3 {
         self.center
@@ -60,16 +55,6 @@ impl OBBoxClass {
     /// Returns the half-extents.
     pub fn extent(&self) -> Vec3 {
         self.extent
-    }
-
-    /// Sets the center.
-    pub fn set_center(&mut self, center: Vec3) {
-        self.center = center;
-    }
-
-    /// Sets the half-extents.
-    pub fn set_extent(&mut self, extent: Vec3) {
-        self.extent = extent;
     }
 
     /// Returns the eight corners (also valid for affine, sheared bases).
@@ -260,14 +245,6 @@ mod tests {
         assert_eq!(bounds.center, transformed.center);
         assert_eq!(bounds.extent, Vec3::new(7.0, 9.0, 16.0));
         assert_eq!(transformed.volume(), 8.0 * 2.0 * 3.0 * 4.0 * 24.0);
-    }
-
-    #[test]
-    fn raw_extents_are_not_silently_rewritten() {
-        let mut obb = OBBoxClass::from_center_extent(Vec3::ZERO, -Vec3::ONE);
-        assert_eq!(obb.extent, -Vec3::ONE);
-        obb.set_extent(Vec3::new(-2.0, 3.0, 4.0));
-        assert_eq!(obb.extent, Vec3::new(-2.0, 3.0, 4.0));
     }
 
     #[test]

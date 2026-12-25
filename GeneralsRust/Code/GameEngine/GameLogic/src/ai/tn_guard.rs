@@ -38,10 +38,6 @@ impl AITNGuardMachine {
         self.guard_mode = guard_mode;
     }
 
-    pub fn init_default_state(&mut self) -> StateReturnType {
-        StateReturnType::Failure
-    }
-
     pub fn set_state(&mut self, _state: TNGuardStateType) -> StateReturnType {
         StateReturnType::Failure
     }

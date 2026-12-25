@@ -21,19 +21,6 @@ pub(crate) fn publish_terrain_visual(visual: PublishedTerrainVisual) {
     }
 }
 
-pub(crate) fn unpublish_terrain_visual(visual: &PublishedTerrainVisual) {
-    let Some(services) = game_engine::common::common_services::try_common_services() else {
-        return;
-    };
-    let mut slot = lock_or_recover(&services.system.terrain_visual_any);
-    let same = slot.as_ref().is_some_and(|published| {
-        std::sync::Arc::as_ptr(published) as *const () == std::sync::Arc::as_ptr(visual) as *const ()
-    });
-    if same {
-        *slot = None;
-    }
-}
-
 fn published_terrain_visual() -> Option<PublishedTerrainVisual> {
     let services = game_engine::common::common_services::try_common_services()?;
     terrain_visual_in(&services)

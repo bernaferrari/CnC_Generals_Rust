@@ -6,7 +6,7 @@
 //! Quaternions provide an efficient and numerically stable way to represent
 //! 3D rotations, avoiding the gimbal lock issues that can occur with Euler angles.
 
-use crate::{EPSILON, Matrix3, Matrix3D, Matrix4, SQRT2, Vector3, WWMath};
+use crate::{EPSILON, Matrix3, Matrix3D, Matrix4, Vector3, WWMath};
 use std::ops::{
     Add, AddAssign, Div, DivAssign, Index, IndexMut, Mul, MulAssign, Neg, Sub, SubAssign,
 };
@@ -253,109 +253,6 @@ impl Quaternion {
         self.w = WWMath::random_float(&mut rng);
 
         self.normalize();
-    }
-
-    /// Convert quaternion to Matrix3
-    pub fn to_matrix3(&self) -> Matrix3 {
-        let mut matrix = Matrix3::IDENTITY;
-
-        let xx = self.x * self.x;
-        let xy = self.x * self.y;
-        let xz = self.x * self.z;
-        let xw = self.x * self.w;
-
-        let yy = self.y * self.y;
-        let yz = self.y * self.z;
-        let yw = self.y * self.w;
-
-        let zz = self.z * self.z;
-        let zw = self.z * self.w;
-
-        matrix.row[0].x = 1.0 - 2.0 * (yy + zz);
-        matrix.row[0].y = 2.0 * (xy - zw);
-        matrix.row[0].z = 2.0 * (xz + yw);
-
-        matrix.row[1].x = 2.0 * (xy + zw);
-        matrix.row[1].y = 1.0 - 2.0 * (xx + zz);
-        matrix.row[1].z = 2.0 * (yz - xw);
-
-        matrix.row[2].x = 2.0 * (xz - yw);
-        matrix.row[2].y = 2.0 * (yz + xw);
-        matrix.row[2].z = 1.0 - 2.0 * (xx + yy);
-
-        matrix
-    }
-
-    /// Create quaternion from Matrix3 (matches C++ Build_Quaternion exactly)
-    pub fn from_matrix3(mat: &Matrix3) -> Self {
-        const NXT: [usize; 3] = [1, 2, 0];
-        let mut q = Self::IDENTITY;
-
-        // Sum the diagonal of the rotation matrix
-        let tr = mat.row[0].x + mat.row[1].y + mat.row[2].z;
-
-        if tr > 0.0 {
-            let s = (tr + 1.0).sqrt();
-            q.w = s * 0.5;
-            let s = 0.5 / s;
-
-            q.x = (mat.row[2].y - mat.row[1].z) * s;
-            q.y = (mat.row[0].z - mat.row[2].x) * s;
-            q.z = (mat.row[1].x - mat.row[0].y) * s;
-        } else {
-            // Create lookup table for diagonal elements
-            let diag = [mat.row[0].x, mat.row[1].y, mat.row[2].z];
-            let mut i = 0;
-            if diag[1] > diag[0] {
-                i = 1;
-            }
-            if diag[2] > diag[i] {
-                i = 2;
-            }
-
-            let j = NXT[i];
-            let k = NXT[j];
-
-            let s = ((diag[i] - (diag[j] + diag[k])) + 1.0).sqrt();
-
-            q[i] = s * 0.5;
-            let s = if s != 0.0 { 0.5 / s } else { 0.0 };
-
-            // Manual matrix access for different combinations
-            let (kj, jk, ji, ij, ki, ik) = match (i, j, k) {
-                (0, 1, 2) => (
-                    mat.row[2].y,
-                    mat.row[1].z,
-                    mat.row[1].x,
-                    mat.row[0].y,
-                    mat.row[2].x,
-                    mat.row[0].z,
-                ),
-                (1, 2, 0) => (
-                    mat.row[0].z,
-                    mat.row[2].x,
-                    mat.row[2].y,
-                    mat.row[1].z,
-                    mat.row[0].y,
-                    mat.row[1].x,
-                ),
-                (2, 0, 1) => (
-                    mat.row[1].x,
-                    mat.row[0].y,
-                    mat.row[0].z,
-                    mat.row[2].x,
-                    mat.row[1].z,
-                    mat.row[2].y,
-                ),
-                _ => panic!("Invalid matrix indices"),
-            };
-
-            q.w = (kj - jk) * s;
-            q[j] = (ji + ij) * s;
-            q[k] = (ki + ik) * s;
-        }
-
-        q
     }
 
     /// Create quaternion from Matrix3D (matches C++ Build_Quaternion exactly)

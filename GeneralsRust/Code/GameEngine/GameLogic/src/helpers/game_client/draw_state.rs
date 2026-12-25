@@ -154,17 +154,6 @@ impl ScenePointLightState {
         self.fade = None;
     }
 
-    fn advance_fade(&mut self) -> bool {
-        let Some(fade) = self.fade else {
-            return false;
-        };
-        if fade.advance(&mut self.light) {
-            self.fade = None;
-            true
-        } else {
-            false
-        }
-    }
 }
 
 fn into_inner_or_recover<T>(result: std::sync::LockResult<T>) -> T {

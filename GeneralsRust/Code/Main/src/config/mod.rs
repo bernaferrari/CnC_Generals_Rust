@@ -38,14 +38,6 @@ impl ConfigValue {
         }
     }
 
-    /// Get as float
-    pub fn as_float(&self) -> Option<f32> {
-        match self {
-            ConfigValue::Float(f) => Some(*f),
-            _ => None,
-        }
-    }
-
     /// Get as boolean
     pub fn as_bool(&self) -> Option<bool> {
         match self {

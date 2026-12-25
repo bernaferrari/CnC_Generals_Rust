@@ -868,29 +868,10 @@ impl MenuManager {
         &mut self.disconnect
     }
 
-    pub fn main_menu_mut(&mut self) -> &mut MainMenu {
-        &mut self.main_menu
-    }
-
-    pub fn single_player_menu_mut(&mut self) -> &mut SinglePlayerMenu {
-        &mut self.single_player_menu
-    }
-
     pub fn options_menu_mut(&mut self) -> &mut OptionsMenu {
         &mut self.options_menu
     }
 
-    pub fn map_select_menu_mut(&mut self) -> &mut MapSelectMenu {
-        &mut self.map_select_menu
-    }
-
-    pub fn credits_menu_mut(&mut self) -> &mut CreditsMenu {
-        &mut self.credits_menu
-    }
-
-    pub fn lan_lobby_menu_mut(&mut self) -> &mut LanLobbyMenu {
-        &mut self.lan_lobby_menu
-    }
 }
 
 impl Default for MenuManager {
@@ -914,10 +895,6 @@ pub fn credits_menu_last_action(
     effects: &mut WindowEventEffects<'_>,
 ) -> ResidualCreditsMenuAction {
     effects.with_credits_menu(|menu, _effects| menu.residual_action)
-}
-
-pub fn credits_menu_is_active(effects: &mut WindowEventEffects<'_>) -> bool {
-    effects.with_credits_menu(|menu, _effects| menu.residual_active)
 }
 
 /// Bind CreditsMenu parent control ID (no INI/audio/layout load).
@@ -1043,23 +1020,6 @@ mod credits_os_wnd_tests {
                 .borrow_mut()
                 .set_name("CreditsMenu.wnd:ParentCreditsWindow");
             let _ = parent.borrow_mut().hide_without_manager_side_effects(false);
-        });
-    }
-
-    #[test]
-    fn os_wnd_credits_menu_skip_hits_parent_then_latches() {
-        crate::test_support::ensure_ambient_host();
-        with_fixture(|effects| {
-            install_parent(effects, 10);
-            assert!(
-                drive_os_wnd_credits_menu_skip_like_cpp(effects),
-                "OS WND click on ParentCreditsWindow must latch skip residual"
-            );
-            assert_eq!(
-                credits_menu_last_action(effects),
-                ResidualCreditsMenuAction::Skip
-            );
-            assert!(!credits_menu_is_active(effects));
         });
     }
 

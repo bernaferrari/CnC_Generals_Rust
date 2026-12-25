@@ -10,7 +10,7 @@ pub mod rts_command;
 pub mod selection;
 pub mod unit_command_queue;
 
-pub use command::{Command, CommandArgumentDataType, CommandArgumentType, CommandType, CommandValidation, CommandValidator, MAX_COMMAND_ARGUMENTS, command_builder};
+pub use command::{Command, CommandArgumentType, CommandType, CommandValidation, CommandValidator, MAX_COMMAND_ARGUMENTS, command_builder};
 pub use rts_command::{CursorMode, ModifierKeys, PlayerResources, ResourceCost, RtsCommand, RtsCommandCategory, RtsCommandContext};
 pub use command_queue::{CommandExecutionState, CommandPriority, CommandQueueManager, MAX_COMMANDS_PER_FRAME, MAX_COMMANDS_PER_PLAYER, PlayerCommandQueue, PlayerCommandQueueStats, QueuedCommand, get_command_queue_manager};
 pub use command_processor::{AIManager, GameObject, ObjectManager, PlayerManager};
@@ -36,23 +36,6 @@ pub mod commands {
     ) -> Result<(), String> {
         let command = command_builder::create_move_to_position(objects, position, player_id);
         let queued_command = QueuedCommand::new(command, CommandPriority::Normal, current_frame);
-        let queue_manager = get_command_queue_manager();
-        let mut manager = queue_manager
-            .lock()
-            .map_err(|_| "Failed to lock command queue manager")?;
-        manager
-            .queue_player_command(player_id, queued_command)
-            .map_err(|e| e.to_string())
-    }
-
-    pub fn attack_object(
-        attackers: Vec<ObjectID>,
-        target: ObjectID,
-        player_id: Int,
-        current_frame: u32,
-    ) -> Result<(), String> {
-        let command = command_builder::create_attack_object(attackers, target, player_id);
-        let queued_command = QueuedCommand::new(command, CommandPriority::High, current_frame);
         let queue_manager = get_command_queue_manager();
         let mut manager = queue_manager
             .lock()

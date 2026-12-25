@@ -149,159 +149,15 @@ impl DisabledTypesManager {
         self.enabled
     }
 
-    /// Disable an object
-    pub fn disable_object(&mut self, info: DisableInfo) {
-        let name = info.name.clone();
-        let object_type = info.object_type;
-
-        // Add to main collection
-        self.disabled_objects.insert(name.clone(), info);
-
-        // Add to type-based collection
-        self.disabled_by_type
-            .entry(object_type)
-            .or_insert_with(HashSet::new)
-            .insert(name);
-    }
-
-    /// Enable an object (remove from disabled list)
-    pub fn enable_object(&mut self, name: &AsciiString) -> bool {
-        if let Some(info) = self.disabled_objects.remove(name) {
-            // Remove from type-based collection
-            if let Some(set) = self.disabled_by_type.get_mut(&info.object_type) {
-                set.remove(name);
-                if set.is_empty() {
-                    self.disabled_by_type.remove(&info.object_type);
-                }
-            }
-            true
-        } else {
-            false
-        }
-    }
-
     /// Check if an object is disabled
     pub fn is_disabled(&self, name: &AsciiString) -> bool {
         self.enabled && self.disabled_objects.contains_key(name)
-    }
-
-    /// Check if a type of object is disabled
-    pub fn is_type_disabled(&self, object_type: DisableableType, name: &AsciiString) -> bool {
-        if !self.enabled {
-            return false;
-        }
-
-        self.disabled_by_type
-            .get(&object_type)
-            .map(|set| set.contains(name))
-            .unwrap_or(false)
-    }
-
-    /// Get count of disabled objects
-    pub fn get_disabled_count(&self) -> usize {
-        self.disabled_objects.len()
-    }
-
-    /// Get count of disabled objects by type
-    pub fn get_disabled_count_by_type(&self, object_type: DisableableType) -> usize {
-        self.disabled_by_type
-            .get(&object_type)
-            .map(|set| set.len())
-            .unwrap_or(0)
     }
 
     /// Clear all disabled objects
     pub fn clear_all(&mut self) {
         self.disabled_objects.clear();
         self.disabled_by_type.clear();
-    }
-
-    /// Clear disabled objects of a specific type
-    pub fn clear_type(&mut self, object_type: DisableableType) {
-        if let Some(names) = self.disabled_by_type.remove(&object_type) {
-            for name in names {
-                self.disabled_objects.remove(&name);
-            }
-        }
-    }
-
-    /// Clear disabled objects by reason
-    pub fn clear_by_reason(&mut self, reason: &DisableReason) {
-        let names_to_remove: Vec<AsciiString> = self
-            .disabled_objects
-            .iter()
-            .filter(|(_, info)| &info.reason == reason)
-            .map(|(name, _)| name.clone())
-            .collect();
-
-        for name in names_to_remove {
-            self.enable_object(&name);
-        }
-    }
-
-    /// Load disabled objects from configuration
-    pub fn load_from_config(
-        &mut self,
-        config_data: &str,
-    ) -> Result<usize, Box<dyn std::error::Error>> {
-        let mut loaded_count = 0;
-
-        for line in config_data.lines() {
-            let line = line.trim();
-            if line.is_empty() || line.starts_with('#') {
-                continue; // Skip empty lines and comments
-            }
-
-            let parts: Vec<&str> = line.split(',').collect();
-            if parts.len() >= 3 {
-                let name = AsciiString::from(parts[0].trim());
-                let type_str = parts[1].trim();
-                let reason_str = parts[2].trim();
-
-                if let Some(object_type) = DisableableType::from_str(type_str) {
-                    let reason = match reason_str {
-                        "Balance" => DisableReason::Balance,
-                        "Debug" => DisableReason::Debug,
-                        "ContentFilter" => DisableReason::ContentFilter,
-                        "Performance" => DisableReason::Performance,
-                        "Experimental" => DisableReason::Experimental,
-                        "UserRequest" => DisableReason::UserRequest,
-                        _ => DisableReason::Custom(reason_str.to_string()),
-                    };
-
-                    let mut info = DisableInfo::new(name, object_type, reason);
-
-                    // Optional description
-                    if parts.len() >= 4 {
-                        info = info.with_description(AsciiString::from(parts[3].trim()));
-                    }
-
-                    self.disable_object(info);
-                    loaded_count += 1;
-                }
-            }
-        }
-
-        Ok(loaded_count)
-    }
-
-    /// Save disabled objects to configuration format
-    pub fn save_to_config(&self) -> String {
-        let mut config = String::new();
-        config.push_str("# Disabled Objects Configuration\n");
-        config.push_str("# Format: Name, Type, Reason, Description\n\n");
-
-        for info in self.disabled_objects.values() {
-            config.push_str(&format!(
-                "{}, {}, {}, {}\n",
-                info.name.as_str(),
-                info.object_type.as_str(),
-                info.reason.as_str(),
-                info.description.as_str()
-            ));
-        }
-
-        config
     }
 
     /// Get statistics about disabled objects

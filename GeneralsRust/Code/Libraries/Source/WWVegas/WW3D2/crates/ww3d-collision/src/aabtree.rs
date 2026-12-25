@@ -59,21 +59,6 @@ impl CullNode {
         self.back_or_poly_count as usize
     }
 
-    pub fn set_front_child(&mut self, index: usize) {
-        self.front_or_poly0 = (index as u32) & !LEAF_FLAG;
-    }
-
-    pub fn set_back_child(&mut self, index: usize) {
-        self.back_or_poly_count = index as u32;
-    }
-
-    pub fn set_poly0(&mut self, index: usize) {
-        self.front_or_poly0 = ((index as u32) & !LEAF_FLAG) | LEAF_FLAG; // Mark as leaf
-    }
-
-    pub fn set_poly_count(&mut self, count: usize) {
-        self.back_or_poly_count = count as u32;
-    }
 }
 
 /// Mesh geometry interface for AABTree operations
@@ -82,27 +67,6 @@ pub trait MeshGeometry {
     fn get_polygon_array(&self) -> &[[u32; 3]]; // Triangle indices
     fn get_polygon_count(&self) -> usize;
     fn get_poly_surface_type(&self, poly_index: usize) -> u32;
-}
-
-/// Active Polygon Table context for OBBox tests
-pub struct OBBoxAPTContext {
-    pub apt: Vec<u32>,
-}
-
-impl Default for OBBoxAPTContext {
-    fn default() -> Self {
-        Self::new()
-    }
-}
-
-impl OBBoxAPTContext {
-    pub fn new() -> Self {
-        Self { apt: Vec::new() }
-    }
-
-    pub fn add(&mut self, poly_index: u32) {
-        self.apt.push(poly_index);
-    }
 }
 
 impl Default for AABTree {

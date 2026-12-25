@@ -861,22 +861,6 @@ impl WeaponTemplate {
         !self.name.is_empty()
     }
 
-    pub fn is_area_weapon(&self) -> bool {
-        self.damage_radius > 0.0 || self.attack_type == AttackType::Area
-    }
-
-    pub fn is_anti_air(&self) -> bool {
-        self.can_target_air && !self.can_target_ground
-    }
-
-    pub fn is_anti_ground(&self) -> bool {
-        self.can_target_ground && !self.can_target_air
-    }
-
-    pub fn is_dual_purpose(&self) -> bool {
-        self.can_target_air && self.can_target_ground
-    }
-
     pub fn can_target(&self, target_type: &str) -> bool {
         match target_type.to_lowercase().as_str() {
             "air" | "aircraft" => self.can_target_air,
@@ -887,18 +871,6 @@ impl WeaponTemplate {
         }
     }
 
-    pub fn get_effective_damage(&self, armor: f32) -> f32 {
-        let base_damage = self.primary_damage * self.armor_piercing;
-        (base_damage - armor).max(0.0)
-    }
-
-    pub fn get_dps(&self) -> f32 {
-        if self.rate_of_fire > 0.0 {
-            self.primary_damage * self.rate_of_fire
-        } else {
-            0.0
-        }
-    }
 }
 
 /// Weapon store - manages all weapon templates
@@ -993,24 +965,6 @@ impl WeaponStore {
             .collect()
     }
 
-    /// Get templates by damage type
-    pub fn get_templates_by_damage_type(&self, damage_type: &DamageType) -> Vec<&WeaponTemplate> {
-        self.template_order
-            .iter()
-            .filter_map(|name| self.templates.get(name.as_str()))
-            .filter(|t| &t.damage_type == damage_type)
-            .collect()
-    }
-
-    /// Get templates by attack type
-    pub fn get_templates_by_attack_type(&self, attack_type: &AttackType) -> Vec<&WeaponTemplate> {
-        self.template_order
-            .iter()
-            .filter_map(|name| self.templates.get(name.as_str()))
-            .filter(|t| &t.attack_type == attack_type)
-            .collect()
-    }
-
     /// Clear all templates
     pub fn clear(&mut self) {
         self.templates.clear();
@@ -1051,13 +1005,6 @@ fn ini_weapon_cell() -> crate::common::owned_lock::ProjectedRwLock<
 /// Initialize the weapon store on the published CommonServices (idempotent).
 pub fn initialize_weapon_store() {
     let _ = ini_weapon_cell();
-}
-
-/// Explicitly clear registered weapon definitions.
-pub fn reset_weapon_store() {
-    ini_weapon_cell()
-        .write()
-        .clear();
 }
 
 /// Get a mutable reference to the instance weapon store

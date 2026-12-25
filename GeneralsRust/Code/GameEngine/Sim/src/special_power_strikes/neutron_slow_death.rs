@@ -22,7 +22,6 @@ pub const NEUTRON_LOGIC_FPS: f32 = 30.0;
 pub const NEUTRON_SCORCH_MARK_SIZE: f32 = 320.0;
 pub const NEUTRON_DESTRUCTION_DELAY_MS: u32 = 3501;
 pub const NEUTRON_FX_LIST: &str = "FX_Nuke";
-pub const NEUTRON_RADIATION_OCL: &str = "OCL_NukeRadiationField";
 /// SlowDeath MIDPOINT residual for OCL radiation (half of DestructionDelay 3501ms).
 pub const NEUTRON_RADIATION_OCL_DELAY_MS: u32 = 1750;
 /// C++ MODELCONDITION_BURNED bit residual index.
@@ -453,16 +452,6 @@ mod tests {
             assert_eq!(baseline, sparse);
         }
         assert!((1..=45).contains(&reads));
-    }
-
-    #[test]
-    fn radiation_ocl_midpoint_once() {
-        let mut s = HostNeutronMissileSlowDeathData::begin(0);
-        let mid = ms_to_frames(NEUTRON_RADIATION_OCL_DELAY_MS);
-        assert!(!s.take_radiation_ocl_request(mid.saturating_sub(1)));
-        assert!(s.take_radiation_ocl_request(mid));
-        assert!(!s.take_radiation_ocl_request(mid + 10));
-        assert_eq!(NEUTRON_RADIATION_OCL, "OCL_NukeRadiationField");
     }
 
     #[test]

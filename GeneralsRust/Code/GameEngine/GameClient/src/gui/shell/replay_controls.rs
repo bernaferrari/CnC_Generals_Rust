@@ -6,24 +6,6 @@
 
 use std::any::Any;
 
-/// Window message types
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum WindowMsg {
-    Create,
-    Destroy,
-    Selected,
-    Char,
-    InputFocus,
-    Ignored,
-}
-
-/// Window message handling result
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum WindowMsgHandledType {
-    MsgHandled,
-    MsgIgnored,
-}
-
 /// Window message data - generic container for message parameters
 pub type WindowMsgData = Box<dyn Any>;
 
@@ -129,18 +111,6 @@ impl ReplayControls {
         self.current_frame = 0;
     }
 
-    /// Set playback speed
-    pub fn set_speed(&mut self, speed: f32) {
-        self.playback_speed = speed.max(0.1).min(4.0);
-    }
-
-    /// Seek to specific frame
-    pub fn seek_to_frame(&mut self, frame: u32) {
-        if frame <= self.total_frames {
-            self.current_frame = frame;
-        }
-    }
-
     /// Get current playback state
     pub fn is_playing(&self) -> bool {
         self.is_playing && !self.is_paused
@@ -158,9 +128,6 @@ impl ReplayControls {
         self.total_frames
     }
 
-    pub fn get_playback_speed(&self) -> f32 {
-        self.playback_speed
-    }
 }
 
 impl Default for ReplayControls {
@@ -169,50 +136,9 @@ impl Default for ReplayControls {
     }
 }
 
-/// Input procedure for the control bar
-///
-/// Matches C++ ReplayControls.cpp:16-22
-pub fn replay_control_input(
-    _window: &GameWindow,
-    msg: WindowMsg,
-    _mdata1: Option<&dyn Any>,
-    _mdata2: Option<&dyn Any>,
-) -> WindowMsgHandledType {
-    match msg {
-        WindowMsg::Char | WindowMsg::Selected => WindowMsgHandledType::MsgHandled,
-        _ => WindowMsgHandledType::MsgIgnored,
-    }
-}
-
-/// System callback for the control bar parent
-///
-/// Matches C++ ReplayControls.cpp:27-49
-pub fn replay_control_system(
-    _window: &GameWindow,
-    msg: WindowMsg,
-    _mdata1: Option<&dyn Any>,
-    _mdata2: Option<&dyn Any>,
-) -> WindowMsgHandledType {
-    match msg {
-        WindowMsg::Selected => WindowMsgHandledType::MsgHandled,
-        WindowMsg::Create | WindowMsg::Destroy => WindowMsgHandledType::MsgHandled,
-        _ => WindowMsgHandledType::MsgIgnored,
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn test_replay_controls_creation() {
-        crate::test_support::ensure_ambient_host();
-        let controls = ReplayControls::new();
-        assert!(!controls.is_playing());
-        assert!(!controls.is_paused());
-        assert_eq!(controls.get_current_frame(), 0);
-        assert_eq!(controls.get_playback_speed(), 1.0);
-    }
 
     #[test]
     fn test_replay_controls_playback() {
@@ -233,34 +159,4 @@ mod tests {
         assert_eq!(controls.get_current_frame(), 0);
     }
 
-    #[test]
-    fn test_replay_controls_speed() {
-        crate::test_support::ensure_ambient_host();
-        let mut controls = ReplayControls::new();
-
-        controls.set_speed(2.0);
-        assert_eq!(controls.get_playback_speed(), 2.0);
-
-        controls.set_speed(0.5);
-        assert_eq!(controls.get_playback_speed(), 0.5);
-
-        // Test clamping
-        controls.set_speed(10.0);
-        assert_eq!(controls.get_playback_speed(), 4.0);
-
-        controls.set_speed(0.01);
-        assert_eq!(controls.get_playback_speed(), 0.1);
-    }
-
-    #[test]
-    fn test_window_message_handlers() {
-        crate::test_support::ensure_ambient_host();
-        let window = GameWindow::new(1, "TestWindow".to_string());
-
-        let result = replay_control_input(&window, WindowMsg::Ignored, None, None);
-        assert_eq!(result, WindowMsgHandledType::MsgIgnored);
-
-        let result = replay_control_system(&window, WindowMsg::Selected, None, None);
-        assert_eq!(result, WindowMsgHandledType::MsgHandled);
-    }
 }

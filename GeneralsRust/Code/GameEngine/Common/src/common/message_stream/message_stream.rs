@@ -97,15 +97,6 @@ fn read_or_recover<T: ?Sized>(lock: &std::sync::RwLock<T>) -> std::sync::RwLockR
         .unwrap_or_else(std::sync::PoisonError::into_inner)
 }
 
-/// Register the live `TheCommandList::appendMessageList` sink.
-/// C++ `MessageStream::propagateMessages` (MessageStream.cpp:1086) transfers
-/// survivors to `TheCommandList` after every translator pass.
-pub fn register_command_list_append(append_fn: impl Fn(Vec<GameMessage>) + Send + Sync + 'static) {
-    let services = crate::common::common_services::common_services();
-    let mut slot = services.command_list_append.lock();
-    *slot = Some(Box::new(append_fn));
-}
-
 fn deliver_surviving_messages_to_command_list(messages: &[GameMessage]) {
     if messages.is_empty() {
         return;
@@ -421,11 +412,6 @@ impl GameMessageList {
         }
     }
 
-    /// Get the first message in the list
-    pub fn get_first_message(&self) -> Option<&GameMessage> {
-        self.messages.front()
-    }
-
     /// Add message to end of the list
     pub fn append_message(&mut self, msg: GameMessage) {
         debug!("Appending message: {}", msg.get_command_as_string());
@@ -452,20 +438,6 @@ impl GameMessageList {
             new_list.push_back(existing);
         }
         self.messages = new_list;
-    }
-
-    /// Insert message after a specific message
-    pub fn insert_message(
-        &mut self,
-        msg: GameMessage,
-        _after_msg: Option<&GameMessage>,
-    ) -> Result<(), Box<dyn std::error::Error>> {
-        debug!("Inserting message: {}", msg.get_command_as_string());
-
-        // For simplicity, we'll just append to the end for now
-        // A full implementation would need to track message positions
-        self.messages.push_back(msg);
-        Ok(())
     }
 
     /// Remove the message at `index` (0-based). Returns true if a message was removed.
@@ -579,21 +551,6 @@ impl MessageStream {
     /// Append a message materialized by a synchronous receiving callback.
     pub fn append_message_value(&mut self, message: GameMessage) {
         self.base.append_message(message);
-    }
-
-    /// Insert a message after another message
-    pub fn insert_message(
-        &mut self,
-        message_type: GameMessageType,
-        after_msg: Option<&GameMessage>,
-    ) -> Result<&mut GameMessage, Box<dyn std::error::Error>> {
-        let msg = GameMessage::new(message_type);
-        self.base.insert_message(msg, after_msg)?;
-        // Return a reference to the last message (simplified)
-        self.base
-            .messages
-            .back_mut()
-            .ok_or_else(|| "message stream empty after insert_message".into())
     }
 
     /// Propagate messages through all attached translators.
@@ -830,37 +787,6 @@ impl MessageStream {
             id, priority
         );
         id
-    }
-
-    /// Find a translator by ID
-    pub fn find_translator(
-        &self,
-        id: TranslatorID,
-    ) -> Option<Arc<RwLock<dyn GameMessageTranslator>>> {
-        self.translators
-            .iter()
-            .find(|t| t.id == id)
-            .map(|t| t.translator.clone())
-    }
-
-    /// Remove a translator by ID
-    pub fn remove_translator(&mut self, id: TranslatorID) -> bool {
-        let initial_len = self.translators.len();
-        self.translators.retain(|t| t.id != id);
-        let removed = self.translators.len() < initial_len;
-
-        if removed {
-            info!("Removed translator with ID {}", id);
-        } else {
-            warn!("Attempted to remove non-existent translator with ID {}", id);
-        }
-
-        removed
-    }
-
-    /// Get the number of attached translators
-    pub fn translator_count(&self) -> usize {
-        self.translators.len()
     }
 
     /// Get the number of messages currently in the stream
@@ -1299,41 +1225,4 @@ mod tests {
         );
     }
 
-    #[test]
-    fn propagate_delivers_survivors_to_registered_command_list() {
-        if matches!(
-            crate::test_process::run_bounded(
-                module_path!(),
-                "propagate_delivers_survivors_to_registered_command_list"
-            ),
-            crate::test_process::TestProcess::ParentVerified
-        ) {
-            return;
-        }
-        use std::sync::Mutex;
-        struct DeliveredSlot(Mutex<Vec<GameMessageType>>);
-        impl std::ops::Deref for DeliveredSlot {
-            type Target = Mutex<Vec<GameMessageType>>;
-            fn deref(&self) -> &Self::Target { &self.0 }
-        }
-        static DELIVERED: DeliveredSlot = DeliveredSlot(Mutex::new(Vec::new()));
-        {
-            let mut delivered = DELIVERED.0.lock().unwrap();
-            delivered.clear();
-        }
-        register_command_list_append(|messages| {
-            DELIVERED
-                .lock()
-                .unwrap()
-                .extend(messages.into_iter().map(|m| m.get_type().clone()));
-        });
-
-        let mut stream = MessageStream::new();
-        stream.append_message(GameMessageType::Invalid);
-        let _ = stream.propagate_messages().unwrap();
-
-        let delivered = DELIVERED.0.lock().unwrap().clone();
-        assert_eq!(delivered, vec![GameMessageType::Invalid]);
-        register_command_list_append(|_| {});
-    }
 }

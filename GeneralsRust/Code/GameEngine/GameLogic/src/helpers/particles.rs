@@ -133,23 +133,8 @@ pub fn host_fx_object_pose(id: ObjectID) -> Option<HostFxObjectPose> {
     with_host_fx_poses_mut(|map| map.get(&id).copied()).flatten()
 }
 
-/// Drop a published host pose when the live object is gone.
-pub fn remove_host_fx_object_pose(id: ObjectID) {
-    let _ = with_host_fx_poses_mut(|map| {
-        map.remove(&id);
-    });
-}
-
 /// Particle system manager bridge to the client-side implementation.
 pub struct TheParticleSystemManager;
-
-pub fn register_particle_system_manager(manager: Arc<dyn ParticleSystemManagerInterface>) -> bool {
-    let Some(services) = crate::system::engine_stores::try_active_services() else {
-        return false;
-    };
-    *lock_or_recover(services.particle_system_manager()) = Some(manager);
-    true
-}
 
 fn get_particle_system_manager() -> Option<Arc<dyn ParticleSystemManagerInterface>> {
     let services = crate::system::engine_stores::try_active_services()?;

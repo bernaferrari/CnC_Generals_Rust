@@ -14,8 +14,4 @@ impl ExitConditions {
         false
     }
 
-    pub fn set_center(&mut self, center: Coord3D) {
-        self.center = center;
-    }
-
 }

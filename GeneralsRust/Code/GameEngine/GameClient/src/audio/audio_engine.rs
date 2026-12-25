@@ -437,19 +437,9 @@ impl AudioEngine {
     // Public API
     // -----------------------------------------------------------------------
 
-    /// Register a new audio event (from INI).
-    pub fn register_event(&mut self, info: AudioEventInfo) {
-        self.event_registry.insert(info.name.clone(), info);
-    }
-
     /// Look up an event by name.
     pub fn find_event(&self, name: &str) -> Option<&AudioEventInfo> {
         self.event_registry.get(name)
-    }
-
-    /// Remove an audio event by name.
-    pub fn remove_event(&mut self, name: &str) {
-        self.event_registry.remove(name);
     }
 
     /// Play an audio event by name, optionally at a world position.
@@ -489,11 +479,6 @@ impl AudioEngine {
         self.listener_position = position;
         self.listener_forward = forward;
         self.listener_up = up;
-    }
-
-    /// Get the current listener position.
-    pub fn listener_pos(&self) -> AudioPosition {
-        self.listener_position
     }
 
     // -----------------------------------------------------------------------
@@ -579,10 +564,6 @@ impl AudioEngine {
     /// Set volume that scales 3-D sounds with zoom level.
     pub fn set_3d_volume_adjustment(&mut self, vol: f32) {
         self.zoom_volume = vol.clamp(0.0, 1.0);
-    }
-
-    pub fn get_zoom_volume(&self) -> f32 {
-        self.zoom_volume
     }
 
     pub fn effective_music_volume(&self) -> f32 {
@@ -966,22 +947,6 @@ mod tests {
         let a = AudioPosition::new(0.0, 0.0, 0.0);
         let b = AudioPosition::new(3.0, 4.0, 0.0);
         assert!((a.distance_to(&b) - 5.0).abs() < 0.001);
-    }
-
-    #[test]
-    fn test_event_registry() {
-        crate::test_support::ensure_ambient_host();
-        let mut engine = AudioEngine::new().unwrap();
-        let info = AudioEventInfo {
-            name: "TestSound".to_string(),
-            filename: "test.wav".to_string(),
-            ..Default::default()
-        };
-        engine.register_event(info);
-        assert!(engine.find_event("TestSound").is_some());
-        assert!(engine.find_event("NonExistent").is_none());
-        engine.remove_event("TestSound");
-        assert!(engine.find_event("TestSound").is_none());
     }
 
     #[test]

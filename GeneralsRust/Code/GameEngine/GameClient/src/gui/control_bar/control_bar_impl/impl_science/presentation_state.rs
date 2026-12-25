@@ -169,7 +169,4 @@ impl ControlBar {
         self.ui_dirty
     }
 
-    pub fn get_current_state(&self) -> ControlBarState {
-        self.context.current_state
-    }
 }

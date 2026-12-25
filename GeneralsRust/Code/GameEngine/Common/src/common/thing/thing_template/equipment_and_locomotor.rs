@@ -28,20 +28,6 @@ impl ThingTemplate {
             .find_best(&self.weapon_template_sets, flags)
     }
 
-    /// Replace all weapon template sets with the provided definitions.
-    pub fn load_weapon_sets_from_definitions(
-        &mut self,
-        definitions: &[WeaponSetDefinition],
-    ) -> Result<(), String> {
-        self.clear_weapon_template_sets();
-        for definition in definitions {
-            let mut set = WeaponTemplateSet::new();
-            definition.apply_to(&mut set)?;
-            self.add_weapon_template_set(set);
-        }
-        Ok(())
-    }
-
     pub(super) fn load_weapon_sets_from_properties(
         &mut self,
         properties: &HashMap<String, String>,
@@ -101,13 +87,6 @@ impl ThingTemplate {
         }
 
         Ok(())
-    }
-
-    /// Returns true if any weapon template set contains at least one weapon template.
-    pub fn can_possibly_have_any_weapon(&self) -> bool {
-        self.weapon_template_sets
-            .iter()
-            .any(|set| set.has_any_weapons())
     }
 
     /// Access the configured armor template sets.
@@ -258,10 +237,6 @@ impl ThingTemplate {
         Ok(())
     }
 
-    /// C++ `AIUpdateModuleData::parseLocomotorSet` via ThingTemplate Locomotor field.
-    pub fn parse_locomotor_field(&mut self, value: &str) -> Result<(), String> {
-        self.parse_locomotor_field_with_overrides(value, false)
-    }
     pub(super) fn parse_locomotor_field_with_overrides(
         &mut self,
         value: &str,

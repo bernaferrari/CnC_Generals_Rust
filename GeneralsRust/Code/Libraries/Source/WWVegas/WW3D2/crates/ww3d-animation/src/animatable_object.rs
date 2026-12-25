@@ -154,24 +154,10 @@ impl Animatable3DObjClass {
         self.is_tree_valid = false;
     }
 
-    /// Get number of bones
-    /// Reference: animobj.cpp:325-332 (Animatable3DObjClass::Get_Num_Bones)
-    pub fn get_num_bones(&self) -> usize {
-        self.htree.num_pivots()
-    }
-
     /// Get bone index by name
     /// Reference: animobj.cpp:369-376 (Animatable3DObjClass::Get_Bone_Index)
     pub fn get_bone_index(&self, bone_name: &str) -> usize {
         self.htree.get_bone_index(bone_name)
-    }
-
-    /// Set animation to base pose only
-    /// Reference: animobj.cpp:392-397 (Animatable3DObjClass::Set_Animation void)
-    pub fn set_animation_none(&mut self) {
-        self.release();
-        self.cur_motion_mode = MotionMode::BasePose;
-        self.is_tree_valid = false;
     }
 
     /// Set a single animation with frame and mode.
@@ -209,50 +195,6 @@ impl Animatable3DObjClass {
         self.is_tree_valid = false;
     }
 
-    /// Set double animation blend
-    /// Reference: animobj.cpp:459-497 (Animatable3DObjClass::Set_Animation double)
-    pub fn set_animation_blend(
-        &mut self,
-        motion0: Option<Arc<HAnimClass>>,
-        frame0: f32,
-        motion1: Option<Arc<HAnimClass>>,
-        frame1: f32,
-        percentage: f32,
-    ) {
-        self.release();
-
-        self.cur_motion_mode = MotionMode::DoubleAnim;
-        self.mode_interp.motion0 = motion0;
-        self.mode_interp.motion1 = motion1;
-        self.mode_interp.prev_frame0 = self.mode_interp.frame0;
-        self.mode_interp.prev_frame1 = self.mode_interp.frame1;
-        self.mode_interp.frame0 = frame0;
-        self.mode_interp.frame1 = frame1;
-        self.mode_interp.percentage = percentage;
-
-        self.is_tree_valid = false;
-    }
-
-    /// Set animation combo (multiple animations)
-    /// Reference: animobj.cpp:512-535 (Animatable3DObjClass::Set_Animation combo)
-    pub fn set_animation_combo(&mut self, anim_combo: Option<HAnimCombo>) {
-        self.release();
-
-        self.cur_motion_mode = MotionMode::MultipleAnim;
-        self.mode_combo.anim_combo = anim_combo;
-        self.is_tree_valid = false;
-    }
-
-    /// Peek at current animation (for SINGLE_ANIM mode only)
-    /// Reference: animobj.cpp:550-557 (Animatable3DObjClass::Peek_Animation)
-    pub fn peek_animation(&self) -> Option<Arc<HAnimClass>> {
-        if self.cur_motion_mode == MotionMode::SingleAnim {
-            self.mode_anim.motion.clone()
-        } else {
-            None
-        }
-    }
-
     /// Get bone transform in world space
     /// Reference: animobj.cpp:572-615 (Animatable3DObjClass::Get_Bone_Transform)
     pub fn get_bone_transform(&mut self, bone_index: usize) -> Option<Mat4> {
@@ -262,36 +204,6 @@ impl Animatable3DObjClass {
         }
 
         self.htree.get_transform(bone_index)
-    }
-
-    /// Get bone transform by name
-    pub fn get_bone_transform_by_name(&mut self, bone_name: &str) -> Option<Mat4> {
-        self.get_bone_transform(self.htree.get_bone_index(bone_name))
-    }
-
-    /// Capture a bone (prevent animation from affecting it)
-    /// Reference: animobj.cpp:630-635 (Animatable3DObjClass::Capture_Bone)
-    pub fn capture_bone(&mut self, bone_index: usize) {
-        self.htree.capture_bone(bone_index);
-    }
-
-    /// Release a captured bone
-    /// Reference: animobj.cpp:650-655 (Animatable3DObjClass::Release_Bone)
-    pub fn release_bone(&mut self, bone_index: usize) {
-        self.htree.release_bone(bone_index);
-    }
-
-    /// Check if bone is captured
-    /// Reference: animobj.cpp:670-677 (Animatable3DObjClass::Is_Bone_Captured)
-    pub fn is_bone_captured(&self, bone_index: usize) -> bool {
-        self.htree.is_bone_captured(bone_index)
-    }
-
-    /// Control a captured bone with custom transform
-    /// Reference: animobj.cpp:692-706 (Animatable3DObjClass::Control_Bone)
-    pub fn control_bone(&mut self, bone_index: usize, bone_transform: Mat4, world_space: bool) {
-        self.htree.control_bone(bone_index, bone_transform, world_space);
-        self.is_tree_valid = false;
     }
 
     /// Update sub-object transforms and advance each combo sound's previous
@@ -631,80 +543,6 @@ impl Default for Animatable3DObjClass {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn combo_sound_marker_is_not_replayed_on_repeated_transform_updates() {
-        use crate::animated_sound::{initialize_from_bytes, set_sound_library, SoundLibraryBridge};
-        use std::sync::atomic::{AtomicUsize, Ordering};
-        use ww3d_core::errors::W3DResult;
-
-        struct Sounds(AtomicUsize);
-        impl SoundLibraryBridge for Sounds {
-            fn play_3d_audio(&self, _: &str, _: &Mat4) -> W3DResult<()> {
-                self.0.fetch_add(1, Ordering::Relaxed);
-                Ok(())
-            }
-            fn play_2d_audio(&self, _: &str) -> W3DResult<()> {
-                self.0.fetch_add(1, Ordering::Relaxed);
-                Ok(())
-            }
-            fn stop_audio(&self, _: &str) -> W3DResult<()> {
-                Ok(())
-            }
-        }
-
-        for ini in [
-            &b"[TestAnim]\nBoneName = ROOTTRANSFORM\nEntry1 = 2, Fire, 2D\n"[..],
-            &b"[TestAnim]\nEntry1 = 2, Fire, 2D\n"[..],
-        ] {
-            let mut obj = Animatable3DObjClass::default();
-            initialize_from_bytes(&obj.sound_mgr, ini, "test").unwrap();
-            let sounds = Arc::new(Sounds(AtomicUsize::new(0)));
-            set_sound_library(&obj.sound_mgr, sounds.clone());
-            let mut combo = HAnimCombo::new();
-            combo.set_motion(0, Some(Arc::new(HAnimClass::new("TestAnim", "", 10, 30.0))));
-            combo.set_frame(0, 3.0);
-            obj.set_animation_combo(Some(combo));
-
-            obj.update_sub_object_transforms();
-            obj.update_sub_object_transforms();
-            assert_eq!(sounds.0.load(Ordering::Relaxed), 1);
-        }
-    }
-
-    #[test]
-    fn test_animatable_object_creation() {
-        let htree = HTreeClass::default();
-        let obj = Animatable3DObjClass::new(htree);
-        assert_eq!(obj.get_num_bones(), 1); // Default has root bone
-    }
-
-    #[test]
-    fn test_animation_mode_transitions() {
-        let htree = HTreeClass::default();
-        let mut obj = Animatable3DObjClass::new(htree);
-
-        // Start in base pose
-        obj.set_animation_none();
-        assert!(obj.peek_animation().is_none());
-
-        // No animation to check completion
-        assert!(!obj.is_animation_complete());
-    }
-
-    #[test]
-    fn test_bone_capture() {
-        let htree = HTreeClass::default();
-        let mut obj = Animatable3DObjClass::new(htree);
-
-        // Capture root bone
-        obj.capture_bone(0);
-        assert!(obj.is_bone_captured(0));
-
-        // Release it
-        obj.release_bone(0);
-        assert!(!obj.is_bone_captured(0));
-    }
 
     #[test]
     fn test_transform_management() {

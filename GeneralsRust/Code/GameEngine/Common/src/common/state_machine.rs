@@ -188,27 +188,6 @@ impl StateMachine {
         }
     }
 
-    /// C++ `State::friend_onCondition`.
-    pub fn friend_on_condition(
-        &mut self,
-        id: StateId,
-        test: StateTransFunc,
-        to_state_id: StateId,
-        user_data: *mut (),
-    ) {
-        if let Some(state) = self.states.get_mut(&id) {
-            state.conditions.push(TransitionInfo {
-                test,
-                to_state_id,
-                user_data,
-            });
-        }
-    }
-
-    pub fn set_default_state(&mut self, id: StateId) {
-        self.default_state_id = id;
-    }
-
     pub fn lock(&mut self) {
         self.locked = true;
     }
@@ -223,10 +202,6 @@ impl StateMachine {
 
     pub fn get_owner_id(&self) -> u32 {
         self.owner_id
-    }
-
-    pub fn set_goal_object_id(&mut self, id: u32) {
-        self.goal_object_id = id;
     }
 
     pub fn get_goal_object_id(&self) -> u32 {
@@ -250,35 +225,6 @@ impl StateMachine {
             return;
         }
         let _ = self.internal_set_state(id, StateExitType::Normal);
-    }
-
-    pub fn init_default_state(&mut self) -> StateReturnType {
-        // C++ StateMachine.cpp:641-708: a second init returns Failure without re-entering.
-        if self.default_state_inited {
-            return StateReturnType::Failure;
-        }
-        self.default_state_inited = true;
-        self.internal_set_state(self.default_state_id, StateExitType::Normal)
-    }
-
-    pub fn reset_to_default_state(&mut self) -> StateReturnType {
-        // C++ StateMachine.cpp:352-389: reset fails before init or while locked,
-        // then calls internalClear() (zeroing goal_object_id and goal_position)
-        // before re-entering the default state.
-        if !self.default_state_inited || self.locked {
-            return StateReturnType::Failure;
-        }
-        if let Some(current_id) = self.current_state {
-            if let Some(current) = self.states.get_mut(&current_id) {
-                current.state.on_exit(StateExitType::Reset);
-            }
-        }
-        self.current_state = None;
-        self.current_state_id = 0;
-        self.sleep_till = 0;
-        self.goal_object_id = 0;
-        self.goal_position = Coord3D::default();
-        self.internal_set_state(self.default_state_id, StateExitType::Reset)
     }
 
     fn internal_set_state(&mut self, mut id: StateId, exit: StateExitType) -> StateReturnType {
@@ -333,36 +279,6 @@ impl StateMachine {
         } else {
             self.friend_check_for_transitions(enter_status)
         }
-    }
-
-    /// C++ `StateMachine::updateStateMachine`.
-    pub fn update_state_machine(&mut self) -> StateReturnType {
-        if self.sleep_till > self.current_frame {
-            return self.friend_check_for_sleep_transitions(StateReturnType::Sleep(
-                self.sleep_till - self.current_frame,
-            ));
-        }
-        // C++ StateMachine.cpp:404-408: clear m_sleepTill once sleep expires so
-        // frame rewinds / resets cannot resume sleeping against a stale deadline.
-        self.sleep_till = 0;
-
-        let status = if let Some(current_id) = self.current_state {
-            if let Some(current) = self.states.get_mut(&current_id) {
-                current.state.update_state()
-            } else {
-                StateReturnType::Failure
-            }
-        } else {
-            StateReturnType::Failure
-        };
-
-        if let StateReturnType::Sleep(frames) = status {
-            self.sleep_till = self.current_frame.saturating_add(frames);
-            let remaining = self.sleep_till.saturating_sub(self.current_frame);
-            return self.friend_check_for_sleep_transitions(StateReturnType::Sleep(remaining));
-        }
-
-        self.friend_check_for_transitions(status)
     }
 
     fn friend_check_for_transitions(&mut self, status: StateReturnType) -> StateReturnType {
@@ -509,10 +425,6 @@ impl StateMachine {
                 self.set_state(new_state_id);
             }
         }
-    }
-
-    pub fn get_current_state(&self) -> Option<StateId> {
-        self.current_state
     }
 
     pub fn get_current_state_id(&self) -> StateId {

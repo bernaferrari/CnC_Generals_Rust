@@ -156,19 +156,9 @@ impl RoadManager {
         Ok(())
     }
 
-    /// Get road by ID
-    pub fn get_road(&self, road_id: RoadId) -> Option<&Road> {
-        self.roads.get(&road_id)
-    }
-
     /// Get mutable road by ID
     pub fn get_road_mut(&mut self, road_id: RoadId) -> Option<&mut Road> {
         self.roads.get_mut(&road_id)
-    }
-
-    /// Get segment by ID
-    pub fn get_segment(&self, segment_id: RoadSegmentId) -> Option<&RoadSegment> {
-        self.segments.get(&segment_id)
     }
 
     /// Get mutable segment by ID

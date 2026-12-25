@@ -701,19 +701,6 @@ impl TeamFactory {
         self.catalog.restore_prototype_controller(name, controller)
     }
 
-    /// Adjust production priority for a team prototype at runtime.
-    ///
-    /// C++ parity: `TeamPrototype::increaseAIPriorityForSuccess` /
-    /// `TeamPrototype::decreaseAIPriorityForFailure` mutate template runtime state.
-    pub fn adjust_team_prototype_priority(
-        &mut self,
-        prototype_name: &str,
-        delta: Int,
-    ) -> Option<Int> {
-        self.catalog
-            .adjust_team_prototype_priority(prototype_name, delta)
-    }
-
     pub fn increase_team_prototype_priority_for_success(
         &mut self,
         prototype_name: &str,

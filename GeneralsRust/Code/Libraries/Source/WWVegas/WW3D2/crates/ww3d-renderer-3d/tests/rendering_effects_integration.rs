@@ -3,14 +3,7 @@
 //! Tests reflection system, post-processing, and debug rendering modes
 //! to ensure they work correctly with the main rendering pipeline.
 
-use ww3d_renderer_3d::rendering::{
-    debug_render_modes::{DebugRenderMode, PerformanceHud, PerformanceStats},
-    post_process::{
-        BloomSettings, ColorGradingSettings, FxaaSettings, GaussianBlur, rgb_to_luminance,
-        tone_map_reinhard,
-    },
-    reflection_system::ReflectionPlane,
-};
+use ww3d_renderer_3d::rendering::{post_process::{GaussianBlur, rgb_to_luminance, tone_map_reinhard}, reflection_system::ReflectionPlane};
 
 #[test]
 fn test_reflection_plane_creation() {
@@ -24,15 +17,6 @@ fn test_reflection_plane_creation() {
     assert_eq!(plane.strength, 1.0);
     assert!(plane.use_fresnel);
     assert_eq!(plane.fresnel_power, 5.0);
-}
-
-#[test]
-fn test_water_plane_creation() {
-    let plane = ReflectionPlane::new_water_plane(10.0, (1024, 1024));
-
-    assert_eq!(plane.get_normal(), glam::Vec3::new(0.0, 1.0, 0.0));
-    assert_eq!(plane.get_distance(), 10.0);
-    assert_eq!(plane.resolution, (1024, 1024));
 }
 
 #[test]
@@ -98,39 +82,6 @@ fn test_point_above_plane() {
 
     // Point on plane
     assert!(!plane.is_point_above(Vec3::new(0.0, 5.0, 0.0)));
-}
-
-#[test]
-fn test_bloom_settings_defaults() {
-    let bloom = BloomSettings::default();
-
-    assert!(bloom.enabled);
-    assert_eq!(bloom.threshold, 1.0);
-    assert_eq!(bloom.blur_radius, 2);
-    assert_eq!(bloom.blur_kernel_size, 5);
-    assert_eq!(bloom.intensity, 0.8);
-}
-
-#[test]
-fn test_color_grading_defaults() {
-    let grading = ColorGradingSettings::default();
-
-    assert!(grading.enabled);
-    assert_eq!(grading.exposure, 0.0);
-    assert_eq!(grading.gamma, 2.2);
-    assert_eq!(grading.saturation, 1.0);
-    assert_eq!(grading.brightness, 0.0);
-    assert_eq!(grading.contrast, 1.0);
-}
-
-#[test]
-fn test_fxaa_settings_defaults() {
-    let fxaa = FxaaSettings::default();
-
-    assert!(fxaa.enabled);
-    assert_eq!(fxaa.edge_threshold, 0.063);
-    assert_eq!(fxaa.edge_threshold_min, 0.0312);
-    assert_eq!(fxaa.subpixel_quality, 0.75);
 }
 
 #[test]
@@ -212,108 +163,6 @@ fn test_tone_mapping_reinhard() {
 }
 
 #[test]
-fn test_debug_render_modes() {
-    // Test mode names
-    assert_eq!(DebugRenderMode::Normal.name(), "Normal");
-    assert_eq!(DebugRenderMode::Wireframe.name(), "Wireframe");
-    assert_eq!(DebugRenderMode::Normals.name(), "Normals");
-    assert_eq!(DebugRenderMode::Collision.name(), "Collision");
-    assert_eq!(DebugRenderMode::LodVisualization.name(), "LOD Levels");
-
-    // Test descriptions exist
-    assert!(!DebugRenderMode::Normal.description().is_empty());
-    assert!(!DebugRenderMode::Wireframe.description().is_empty());
-}
-
-#[test]
-fn test_lod_colors() {
-    use ww3d_renderer_3d::rendering::debug_render_modes::LOD_COLORS;
-
-    assert_eq!(LOD_COLORS.len(), 8);
-
-    // Check first few colors match specification
-    assert_eq!(LOD_COLORS[0], glam::Vec3::new(1.0, 0.0, 0.0)); // Red
-    assert_eq!(LOD_COLORS[1], glam::Vec3::new(0.0, 1.0, 0.0)); // Green
-    assert_eq!(LOD_COLORS[2], glam::Vec3::new(0.0, 0.0, 1.0)); // Blue
-    assert_eq!(LOD_COLORS[3], glam::Vec3::new(1.0, 1.0, 0.0)); // Yellow
-}
-
-#[test]
-fn test_performance_hud_defaults() {
-    let hud = PerformanceHud::default();
-
-    assert!(hud.show_fps);
-    assert!(hud.show_geometry_stats);
-    assert!(hud.show_draw_calls);
-    assert!(!hud.show_memory);
-    assert!(!hud.show_gpu_time);
-    assert!(!hud.show_frame_graph);
-
-    assert_eq!(hud.position, (0.02, 0.02));
-    assert_eq!(hud.color, glam::Vec3::new(0.0, 1.0, 0.0));
-}
-
-#[test]
-fn test_performance_stats_formatting() {
-    let hud = PerformanceHud::new();
-    let mut stats = PerformanceStats::new();
-
-    stats.fps = 60.0;
-    stats.frame_time_ms = 16.67;
-    stats.triangle_count = 10000;
-    stats.vertex_count = 5000;
-    stats.draw_calls = 50;
-    stats.batch_count = 10;
-
-    let lines = hud.format_stats(&stats);
-
-    assert!(!lines.is_empty());
-    assert!(lines.iter().any(|l| l.contains("FPS: 60.0")));
-    assert!(lines.iter().any(|l| l.contains("Triangles: 10000")));
-    assert!(lines.iter().any(|l| l.contains("Draw Calls: 50")));
-}
-
-#[test]
-fn test_performance_stats_fps_update() {
-    let mut stats = PerformanceStats::new();
-
-    // 60 FPS = 0.01667 seconds per frame
-    stats.update_fps(1.0 / 60.0);
-
-    assert!((stats.fps - 60.0).abs() < 0.1);
-    assert!((stats.frame_time_ms - 16.67).abs() < 0.1);
-
-    // 30 FPS = 0.0333 seconds per frame
-    stats.update_fps(1.0 / 30.0);
-
-    assert!((stats.fps - 30.0).abs() < 0.1);
-    assert!((stats.frame_time_ms - 33.33).abs() < 0.1);
-}
-
-#[test]
-fn test_performance_stats_reset() {
-    let mut stats = PerformanceStats::new();
-
-    stats.triangle_count = 1000;
-    stats.vertex_count = 500;
-    stats.draw_calls = 10;
-    stats.batch_count = 5;
-    stats.opaque_count = 3;
-    stats.alpha_count = 2;
-    stats.decal_count = 1;
-
-    stats.reset_frame();
-
-    assert_eq!(stats.triangle_count, 0);
-    assert_eq!(stats.vertex_count, 0);
-    assert_eq!(stats.draw_calls, 0);
-    assert_eq!(stats.batch_count, 0);
-    assert_eq!(stats.opaque_count, 0);
-    assert_eq!(stats.alpha_count, 0);
-    assert_eq!(stats.decal_count, 0);
-}
-
-#[test]
 fn test_memory_usage_calculation() {
     // Post-process pipeline memory calculation
     let size = (1920, 1080);
@@ -367,31 +216,6 @@ fn test_shader_compilation() {
         // For now, just assert paths are defined
         assert!(!path.is_empty());
     }
-}
-
-#[test]
-fn test_c_plus_plus_parity_values() {
-    // Verify critical values match C++ implementation
-
-    // Bloom threshold from C++
-    let bloom = BloomSettings::default();
-    assert_eq!(bloom.threshold, 1.0);
-
-    // Gamma correction from C++
-    let grading = ColorGradingSettings::default();
-    assert_eq!(grading.gamma, 2.2);
-
-    // FXAA edge threshold from C++
-    let fxaa = FxaaSettings::default();
-    assert_eq!(fxaa.edge_threshold, 0.063);
-
-    // Fresnel F0 for water from C++
-    let f0_water = 0.02;
-    assert_eq!(f0_water, 0.02);
-
-    // Fresnel power from C++
-    let plane = ReflectionPlane::new(glam::Vec3::Y, 0.0, (512, 512));
-    assert_eq!(plane.fresnel_power, 5.0);
 }
 
 #[test]

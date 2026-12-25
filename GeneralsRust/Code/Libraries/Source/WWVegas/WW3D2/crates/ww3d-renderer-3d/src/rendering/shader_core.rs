@@ -10,9 +10,6 @@ impl ShaderClass {
         Self {}
     }
 
-    pub fn guess_sort_level(&self) -> u32 {
-        0
-    }
 }
 
 impl Default for ShaderClass {

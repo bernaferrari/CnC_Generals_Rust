@@ -7,7 +7,6 @@ use game_engine::common::random_value::{
     RandomState, get_game_logic_random_seed_crc, get_game_logic_random_seed_state,
     get_game_logic_random_value, with_logic_rng_owner,
 };
-use game_engine::crc::compute_crc_of_value;
 
 const ORIGINAL: &str = include_str!("fixtures/crc_original.txt");
 const MIXED_WORDS: [u32; 6] = [0, 1, 0x01020304, 0x80000000, 0xffffffff, 0x89abcdef];
@@ -90,39 +89,6 @@ fn high_bit_and_byte_overflow_keep_original_order() {
 fn all_byte_values_match_original_at_chunk_boundaries() {
     let bytes: Vec<u8> = (0..768).map(|value| value as u8).collect();
     check_bytes("all_bytes", &bytes);
-}
-
-#[test]
-fn typed_word_uses_original_x86_little_endian_bytes() {
-    let mut crc = Crc::new();
-    crc.compute_single(&0x01020304u32);
-    assert_eq!(crc.get(), expected("word"));
-    check_bytes("word", &[4, 3, 2, 1]);
-    assert_eq!(compute_crc_of_value(&0x01020304u32), expected("word"));
-}
-
-#[test]
-fn typed_arrays_preserve_word_order_without_padding_or_delimiters() {
-    let expected_crc = expected("mixed_words");
-    let mut singles = Crc::new();
-    for word in MIXED_WORDS {
-        singles.compute_single(&word);
-    }
-    let mut multiple = Crc::new();
-    multiple.compute_multiple(&MIXED_WORDS);
-    assert_eq!(singles.get(), expected_crc);
-    assert_eq!(multiple.get(), expected_crc);
-    assert_eq!(compute_crc_of_value(&MIXED_WORDS), expected_crc);
-    let nested = [
-        [MIXED_WORDS[0], MIXED_WORDS[1], MIXED_WORDS[2]],
-        [MIXED_WORDS[3], MIXED_WORDS[4], MIXED_WORDS[5]],
-    ];
-    assert_eq!(compute_crc_of_value(&nested), expected_crc);
-    let mut continued = Crc::from_buffer(&[255]);
-    continued.compute_single(&[] as &[u32; 0]);
-    continued.compute_multiple(&[] as &[u32]);
-    assert_eq!(continued.get(), expected("max_byte"));
-    assert_eq!(compute_crc_of_value(&[] as &[u32; 0]), 0);
 }
 
 #[test]

@@ -45,70 +45,11 @@ impl OBBox {
         }
     }
 
-    /// Create an OBBox from center, extent, and orientation
-    pub fn from_center_extent_basis(center: Vector3, extent: Vector3, basis: Matrix3) -> Self {
-        Self {
-            basis,
-            center,
-            extent,
-        }
-    }
-
     /// Create an OBBox from a set of points (unimplemented - placeholder for future)
     pub fn from_points(_points: &[Vector3]) -> Self {
         // TODO: Implement PCA-based OBBox fitting
         // For now, return a default box
         Self::new()
-    }
-
-    /// Initialize from 8 corner points of a box
-    pub fn init_from_box_points(&mut self, points: &[Vector3]) {
-        assert_eq!(points.len(), 8, "Must provide exactly 8 corner points");
-
-        // Compute vectors from first point to all others
-        let mut dp = Vec::with_capacity(7);
-        for i in 1..8 {
-            dp.push(points[i] - points[0]);
-        }
-
-        // Sort by length to find shortest two candidate axes
-        dp.sort_by(|a, b| a.length_squared().total_cmp(&b.length_squared()));
-
-        // Use the two shortest vectors as basis for first two axes
-        let axis0 = dp[0].normalize();
-        let axis1 = dp[1].normalize();
-        let axis2 = axis0.cross(axis1);
-
-        self.basis = Matrix3::from_rows(axis0, axis1, axis2);
-
-        // Center is the average of all points
-        self.center = Vector3::ZERO;
-        for point in points {
-            self.center += *point;
-        }
-        self.center /= points.len() as f32;
-
-        // Compute extents along the computed axes
-        self.extent = Vector3::ZERO;
-
-        for point in points {
-            let delta = *point - self.center;
-
-            let x_proj = WWMath::fabs(axis0.dot(delta));
-            if x_proj > self.extent.x {
-                self.extent.x = x_proj;
-            }
-
-            let y_proj = WWMath::fabs(axis1.dot(delta));
-            if y_proj > self.extent.y {
-                self.extent.y = y_proj;
-            }
-
-            let z_proj = WWMath::fabs(axis2.dot(delta));
-            if z_proj > self.extent.z {
-                self.extent.z = z_proj;
-            }
-        }
     }
 
     /// Initialize a random oriented box
@@ -226,22 +167,6 @@ impl OBBox {
         self.basis.transpose() * delta
     }
 
-    /// Transform a point from local box space to world space
-    pub fn local_to_world(&self, local_point: Vector3) -> Vector3 {
-        self.center + self.basis * local_point
-    }
-
-    /// Get the closest point on this OBBox to another point
-    pub fn closest_point_to(&self, point: Vector3) -> Vector3 {
-        let local_point = self.world_to_local(point);
-        let clamped = Vector3::new(
-            WWMath::clamp(local_point.x, -self.extent.x, self.extent.x),
-            WWMath::clamp(local_point.y, -self.extent.y, self.extent.y),
-            WWMath::clamp(local_point.z, -self.extent.z, self.extent.z),
-        );
-        self.local_to_world(clamped)
-    }
-
     /// Get the distance from this OBBox to a point (0 if point is inside)
     pub fn distance_to_point(&self, point: Vector3) -> f32 {
         let local_point = self.world_to_local(point);
@@ -287,64 +212,6 @@ impl PartialEq for OBBox {
 
 // Intersection and collision detection functions
 
-/// Test if two boxes intersect on a given axis
-pub fn oriented_boxes_intersect_on_axis(box0: &OBBox, box1: &OBBox, axis: Vector3) -> bool {
-    if axis.length_squared() < EPSILON {
-        return true;
-    }
-
-    let ra = box0.project_to_axis(axis);
-    let rb = box1.project_to_axis(axis);
-    let rsum = ra + rb;
-
-    // Project the center distance onto the axis
-    let center_diff = box1.center - box0.center;
-    let cdist = axis.dot(center_diff);
-
-    cdist.abs() <= rsum
-}
-
-/// Test if two oriented boxes intersect (using Separating Axis Theorem)
-pub fn oriented_boxes_intersect(box0: &OBBox, box1: &OBBox) -> bool {
-    // Extract basis vectors
-    let a = [
-        box0.basis.get_x_vector(),
-        box0.basis.get_y_vector(),
-        box0.basis.get_z_vector(),
-    ];
-    let b = [
-        box1.basis.get_x_vector(),
-        box1.basis.get_y_vector(),
-        box1.basis.get_z_vector(),
-    ];
-
-    // Test the 6 axes from both boxes
-    for axis in &a {
-        if !oriented_boxes_intersect_on_axis(box0, box1, *axis) {
-            return false;
-        }
-    }
-
-    for axis in &b {
-        if !oriented_boxes_intersect_on_axis(box0, box1, *axis) {
-            return false;
-        }
-    }
-
-    // Test the 9 cross product axes
-    for axis_a in &a {
-        for axis_b in &b {
-            let cross_axis = axis_a.cross(*axis_b);
-            if !oriented_boxes_intersect_on_axis(box0, box1, cross_axis) {
-                return false;
-            }
-        }
-    }
-
-    // None of the above tests separated the two boxes, so they are intersecting
-    true
-}
-
 /// Triangle struct for intersection testing (simplified version)
 #[derive(Debug, Copy, Clone)]
 pub struct Triangle {
@@ -363,86 +230,6 @@ impl Triangle {
             normal,
         }
     }
-}
-
-/// Test if a box intersects with a triangle on a given axis
-pub fn oriented_box_intersects_tri_on_axis(
-    obbox: &OBBox,
-    tri: &Triangle,
-    mut axis: Vector3,
-) -> bool {
-    if axis.length_squared() < EPSILON {
-        return true;
-    }
-
-    let delta = tri.vertices[0] - obbox.center;
-    let r1 = tri.vertices[1] - tri.vertices[0];
-    let r2 = tri.vertices[2] - tri.vertices[0];
-
-    // Make axis point from box center to tri.v0
-    let dist = delta.dot(axis);
-    if dist < 0.0 {
-        axis = -axis;
-    }
-    let dist = dist.abs();
-
-    // Compute leading edge of the box
-    let box_projection = obbox.project_to_axis(axis);
-
-    // Compute the leading edge of the triangle
-    let mut tri_projection = 0.0;
-    let tmp1 = r1.dot(axis);
-    if tmp1 < tri_projection {
-        tri_projection = tmp1;
-    }
-    let tmp2 = r2.dot(axis);
-    if tmp2 < tri_projection {
-        tri_projection = tmp2;
-    }
-    tri_projection += dist;
-
-    tri_projection < box_projection
-}
-
-/// Test if an oriented box intersects with a triangle
-pub fn oriented_box_intersects_tri(obbox: &OBBox, tri: &Triangle) -> bool {
-    // Extract box axes
-    let box_axes = [
-        obbox.basis.get_x_vector(),
-        obbox.basis.get_y_vector(),
-        obbox.basis.get_z_vector(),
-    ];
-
-    // Extract triangle edges
-    let tri_edges = [
-        tri.vertices[1] - tri.vertices[0],
-        tri.vertices[2] - tri.vertices[1],
-        tri.vertices[0] - tri.vertices[2],
-    ];
-
-    // Test triangle normal
-    if !oriented_box_intersects_tri_on_axis(obbox, tri, tri.normal) {
-        return false;
-    }
-
-    // Test box axes
-    for axis in &box_axes {
-        if !oriented_box_intersects_tri_on_axis(obbox, tri, *axis) {
-            return false;
-        }
-    }
-
-    // Test cross products of box axes and triangle edges
-    for box_axis in &box_axes {
-        for tri_edge in &tri_edges {
-            let cross_axis = box_axis.cross(*tri_edge);
-            if !oriented_box_intersects_tri_on_axis(obbox, tri, cross_axis) {
-                return false;
-            }
-        }
-    }
-
-    true
 }
 
 #[cfg(test)]
@@ -554,24 +341,6 @@ mod tests {
     }
 
     #[test]
-    fn test_oriented_boxes_intersect() {
-        let box1 =
-            OBBox::from_center_extent(Vector3::new(0.0, 0.0, 0.0), Vector3::new(1.0, 1.0, 1.0));
-
-        let box2 =
-            OBBox::from_center_extent(Vector3::new(1.5, 0.0, 0.0), Vector3::new(1.0, 1.0, 1.0));
-
-        // Boxes should intersect
-        assert!(oriented_boxes_intersect(&box1, &box2));
-
-        let box3 =
-            OBBox::from_center_extent(Vector3::new(3.0, 0.0, 0.0), Vector3::new(1.0, 1.0, 1.0));
-
-        // Boxes should not intersect
-        assert!(!oriented_boxes_intersect(&box1, &box3));
-    }
-
-    #[test]
     fn test_transform() {
         let obbox =
             OBBox::from_center_extent(Vector3::new(1.0, 0.0, 0.0), Vector3::new(0.5, 0.5, 0.5));
@@ -596,29 +365,6 @@ mod tests {
         // Check a few specific corners
         assert!(corners.contains(&Vector3::new(-1.0, -1.0, -1.0)));
         assert!(corners.contains(&Vector3::new(1.0, 1.0, 1.0)));
-    }
-
-    #[test]
-    fn test_triangle_intersection() {
-        let obbox = OBBox::from_center_extent(Vector3::ZERO, Vector3::new(1.0, 1.0, 1.0));
-
-        // Triangle intersecting the box
-        let tri = Triangle::new(
-            Vector3::new(-2.0, 0.0, 0.0),
-            Vector3::new(2.0, 0.0, 0.0),
-            Vector3::new(0.0, 2.0, 0.0),
-        );
-
-        assert!(oriented_box_intersects_tri(&obbox, &tri));
-
-        // Triangle not intersecting the box
-        let tri_far = Triangle::new(
-            Vector3::new(5.0, 5.0, 5.0),
-            Vector3::new(6.0, 5.0, 5.0),
-            Vector3::new(5.0, 6.0, 5.0),
-        );
-
-        assert!(!oriented_box_intersects_tri(&obbox, &tri_far));
     }
 
     #[test]

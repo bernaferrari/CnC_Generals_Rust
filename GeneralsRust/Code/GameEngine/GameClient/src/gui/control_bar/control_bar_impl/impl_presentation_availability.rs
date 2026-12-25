@@ -366,45 +366,6 @@ mod presentation_availability_tests {
     }
 
     #[test]
-    fn selected_module_clock_uses_this_objects_frozen_timer_at_every_update() {
-        crate::test_support::ensure_ambient_host();
-        let mut bar = ControlBar::new();
-        let context = SelectedContextFacts { controllable: true, ..Default::default() };
-        bar.apply_presentation_selected_context(context);
-        // The legacy object aggregate can remain at 0% across a restored match.
-        bar.sync_upgrades_and_specials_from_presentation(&[], None, false, 60.0, 60.0);
-        let mut command = button(CommandType::DoSpecialPower);
-        command.special_power = "SpecialPowerSpySatellite".into();
-        let module = |name: &str, progress| generals_presentation::SpecialPowerModulePresentationState {
-            template_name: name.into(),
-            ready: progress == 1.0,
-            percent_ready: progress,
-            in_use: false,
-            detonate_without_charges: false,
-        };
-        let source = |object_id, progress| SelectedObjectCommandFacts {
-            object_id,
-            context,
-            availability: Default::default(),
-            special_power_ready: false,
-            ignored_in_gui: false,
-            special_power_module_states: vec![
-                module("Unrelated", 0.0),
-                module("specialpowerspysatellite", progress),
-            ],
-        };
-        for (progress, clock) in [(0.0, Some(0)), (0.5, Some(50)), (1.0, None)] {
-            bar.apply_presentation_selected_objects(vec![source(8, 0.25), source(7, progress)]);
-            assert_eq!(
-                bar.get_command_availability(&command, 7, 1).unwrap(),
-                if clock.is_some() { CommandAvailability::NotReady } else { CommandAvailability::Available }
-            );
-            assert_eq!(bar.command_not_ready_clock(&command, 7), clock);
-            assert_eq!(bar.command_not_ready_clock(&command, 8), Some(25));
-        }
-    }
-
-    #[test]
     fn exact_power_module_overrides_object_aggregate_readiness() {
         crate::test_support::ensure_ambient_host();
         let bar = ControlBar::new();

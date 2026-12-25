@@ -25,24 +25,6 @@ pub use game_engine::common::message_stream::CommandType;
 /// Maximum arguments per command - matches C++ GameMessage limit
 pub const MAX_COMMAND_ARGUMENTS: usize = 255;
 
-/// Command argument data types - matches C++ GameMessageArgumentDataType exactly
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum CommandArgumentDataType {
-    Integer,
-    Real,
-    Boolean,
-    ObjectID,
-    DrawableId,
-    TeamId,
-    Location,
-    Pixel,
-    PixelRegion,
-    Timestamp,
-    WideChar,
-    AsciiString,
-    Unknown,
-}
-
 /// Command argument type union - matches C++ GameMessageArgumentType exactly
 #[derive(Debug, Clone)]
 pub enum CommandArgumentType {
@@ -59,27 +41,6 @@ pub enum CommandArgumentType {
     Timestamp(UnsignedInt),
     WideChar(WideChar),
     AsciiString(AsciiString),
-}
-
-impl CommandArgumentType {
-    /// Get the data type of this argument
-    pub fn get_data_type(&self) -> CommandArgumentDataType {
-        match self {
-            CommandArgumentType::Integer(_) => CommandArgumentDataType::Integer,
-            CommandArgumentType::Real(_) => CommandArgumentDataType::Real,
-            CommandArgumentType::Boolean(_) => CommandArgumentDataType::Boolean,
-            CommandArgumentType::ObjectID(_) => CommandArgumentDataType::ObjectID,
-            CommandArgumentType::DrawableId(_) => CommandArgumentDataType::DrawableId,
-            CommandArgumentType::TeamId(_) => CommandArgumentDataType::TeamId,
-            CommandArgumentType::SquadId(_) => CommandArgumentDataType::TeamId,
-            CommandArgumentType::Location(_) => CommandArgumentDataType::Location,
-            CommandArgumentType::Pixel(_) => CommandArgumentDataType::Pixel,
-            CommandArgumentType::PixelRegion(_) => CommandArgumentDataType::PixelRegion,
-            CommandArgumentType::Timestamp(_) => CommandArgumentDataType::Timestamp,
-            CommandArgumentType::WideChar(_) => CommandArgumentDataType::WideChar,
-            CommandArgumentType::AsciiString(_) => CommandArgumentDataType::AsciiString,
-        }
-    }
 }
 
 /// Base Command class - matches C++ GameMessage exactly
@@ -257,15 +218,6 @@ impl Command {
             Some(&self.arguments[arg_index as usize])
         } else {
             None
-        }
-    }
-
-    /// Get argument data type at index - matches C++ getArgumentDataType
-    pub fn get_argument_data_type(&self, arg_index: Int) -> CommandArgumentDataType {
-        if let Some(arg) = self.get_argument(arg_index) {
-            arg.get_data_type()
-        } else {
-            CommandArgumentDataType::Unknown
         }
     }
 

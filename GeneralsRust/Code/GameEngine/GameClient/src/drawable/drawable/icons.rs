@@ -384,58 +384,6 @@ mod retained_icon_tests {
     use game_engine::common::ini::ini_animation::OwnedAnim2DTemplates;
 
     #[test]
-    fn receiving_heals_reuse_their_animation_and_resume_on_the_restored_clock() {
-        crate::test_support::ensure_ambient_host();
-        let source = RETAINED_ICONS.map(|kind| format!(
-            "Animation {}\n NumberImages = 2\n Image = Frame0\n Image = Frame1\n AnimationMode = LOOP\n AnimationDelay = 100\n End\n", kind.name()
-        )).concat();
-        let definitions = OwnedAnim2DTemplates::default()
-            .overlay_ini_text(&source, &|name| matches!(name, "Frame0" | "Frame1"))
-            .unwrap();
-        let templates = DrawableIconTemplates::admit(&definitions);
-        let content = DrawableIconContent::Receiving(&templates);
-        let mut drawable = BasicDrawable::new(DrawableId(77));
-        let collection = Arc::new(Mutex::new(Anim2DCollection::new()));
-        let mut random = Default::default();
-        for kind in RETAINED_ICONS {
-            let first = drawable
-                .hud_icon_for_draw(kind, &collection, content, &mut random)
-                .unwrap();
-            let animation = Arc::clone(&first.anim);
-            let next = drawable
-                .hud_icon_for_draw(kind, &collection, content, &mut random)
-                .unwrap();
-            assert!(Arc::ptr_eq(&next.anim, &animation));
-        }
-        collection.lock().update_at(3);
-        let saved = drawable.get_icon_info().unwrap().capture_archive().unwrap();
-        assert_eq!(saved.len(), RETAINED_ICONS.len());
-        assert!(saved.iter().all(|entry| entry.anim.current_frame == 1));
-
-        let mut restored = BasicDrawable::new(DrawableId(78));
-        restored.icon_info = IconInfo::from_archive(&saved, content).unwrap();
-        let resumed = Arc::new(Mutex::new(Anim2DCollection::new()));
-        restored.register_restored_hud_icons(&resumed);
-        restored.get_icon_info_mut().update(4);
-        let capture = || restored.get_icon_info().unwrap().capture_archive().unwrap();
-        assert_eq!(capture(), saved);
-        collection.lock().update_at(6);
-        assert_eq!(capture(), saved);
-        resumed.lock().update_at(6);
-        assert!(capture().iter().all(|entry| entry.anim.current_frame == 0));
-
-        let missing = DrawableIconTemplates::default();
-        let empty = DrawableIconContent::Receiving(&missing);
-        assert!(IconInfo::from_archive(&saved, empty).is_err());
-        let mut unrelated = BasicDrawable::new(DrawableId(79));
-        assert!(
-            unrelated
-                .hud_icon_for_draw(IconType::StructureHeal, &resumed, empty, &mut random)
-                .is_none()
-        );
-    }
-
-    #[test]
     fn heal_frames_keep_authored_size_and_follow_three_quarters_of_bar_width() {
         for (width, expected_x) in [(40, 121), (80, 151)] {
             let region = IRegion2D::new(ICoord2D::new(100, 60), ICoord2D::new(100 + width, 64));

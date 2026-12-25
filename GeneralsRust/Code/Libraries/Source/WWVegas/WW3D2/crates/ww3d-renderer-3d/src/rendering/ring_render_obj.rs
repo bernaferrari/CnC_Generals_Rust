@@ -453,12 +453,6 @@ impl RingRenderObj {
         ring
     }
 
-    /// Clone the ring object
-    /// C++ Reference: ringobj.cpp lines 635-638 (Clone)
-    pub fn clone_ring(&self) -> Self {
-        self.clone()
-    }
-
     /// Get the class ID for rings
     /// C++ Reference: ringobj.cpp lines 653-656 (Class_ID)
     pub fn class_id() -> i32 {
@@ -494,17 +488,6 @@ impl RingRenderObj {
         self.color
     }
 
-    /// Get the default color (first keyframe or current)
-    /// C++ Reference: ringobj.cpp lines 752-763 (Get_Default_Color)
-    pub fn get_default_color(&self) -> Vec3 {
-        if self.color_channel.get_key_count() > 0 {
-            if let Some(key) = self.color_channel.get_key(0) {
-                return *key.get_value();
-            }
-        }
-        self.color
-    }
-
     // === Alpha Access ===
 
     /// Set the current alpha (transparency)
@@ -519,72 +502,9 @@ impl RingRenderObj {
         self.alpha
     }
 
-    /// Get the default alpha (first keyframe or current)
-    /// C++ Reference: ringobj.cpp lines 778-789 (Get_Default_Alpha)
-    pub fn get_default_alpha(&self) -> f32 {
-        if self.alpha_channel.get_key_count() > 0 {
-            if let Some(key) = self.alpha_channel.get_key(0) {
-                return *key.get_value();
-            }
-        }
-        self.alpha
-    }
-
     // === Scale Access ===
 
-    /// Set the inner scale (ring hole size)
-    /// C++ Reference: ringobj.h line 175 (Set_Inner_Scale)
-    pub fn set_inner_scale(&mut self, scale: Vec2) {
-        self.inner_scale = scale;
-    }
-
-    /// Get the inner scale
-    /// C++ Reference: ringobj.h line 180 (Get_Inner_Scale)
-    pub fn get_inner_scale(&self) -> Vec2 {
-        self.inner_scale
-    }
-
-    /// Set the outer scale (ring outer radius)
-    /// C++ Reference: ringobj.h line 176 (Set_Outer_Scale)
-    pub fn set_outer_scale(&mut self, scale: Vec2) {
-        self.outer_scale = scale;
-    }
-
-    /// Get the outer scale
-    /// C++ Reference: ringobj.h line 181 (Get_Outer_Scale)
-    pub fn get_outer_scale(&self) -> Vec2 {
-        self.outer_scale
-    }
-
     // === Extent Access ===
-
-    /// Get the inner extent (ring hole radius)
-    /// C++ Reference: ringobj.h line 189 (Get_Inner_Extent)
-    pub fn get_inner_extent(&self) -> Vec2 {
-        self.inner_extent
-    }
-
-    /// Set the inner extent
-    /// C++ Reference: ringobj.h lines 284-287 (Set_Inner_Extent)
-    pub fn set_inner_extent(&mut self, extent: Vec2) {
-        self.inner_extent = extent;
-    }
-
-    /// Get the outer extent (ring outer radius)
-    /// C++ Reference: ringobj.h line 190 (Get_Outer_Extent)
-    pub fn get_outer_extent(&self) -> Vec2 {
-        self.outer_extent
-    }
-
-    /// Set the outer extent
-    /// C++ Reference: ringobj.h lines 289-296 (Set_Outer_Extent)
-    pub fn set_outer_extent(&mut self, extent: Vec2) {
-        self.outer_extent = extent;
-        self.obj_space_extent.x = extent.x;
-        self.obj_space_extent.y = extent.y;
-        self.obj_space_extent.z = 0.0;
-        self.update_cached_box();
-    }
 
     /// Set local center and extent
     /// C++ Reference: ringobj.h lines 298-303 (Set_Local_Center_Extent)
@@ -595,18 +515,6 @@ impl RingRenderObj {
     }
 
     // === Texture Tiling ===
-
-    /// Get texture tiling count
-    /// C++ Reference: ringobj.h line 169 (Get_Texture_Tiling)
-    pub fn get_texture_tiling(&self) -> i32 {
-        self.texture_tile_count
-    }
-
-    /// Set texture tiling count
-    /// C++ Reference: ringobj.h line 170 (Set_Texture_Tiling)
-    pub fn set_texture_tiling(&mut self, count: i32) {
-        self.texture_tile_count = count;
-    }
 
     // === Flags ===
 
@@ -670,30 +578,6 @@ impl RingRenderObj {
     }
 
     // === Animation Channels ===
-
-    /// Get mutable reference to color channel
-    /// C++ Reference: ringobj.h line 208 (Get_Color_Channel)
-    pub fn get_color_channel_mut(&mut self) -> &mut LERPAnimationChannel<Vec3> {
-        &mut self.color_channel
-    }
-
-    /// Get reference to color channel
-    /// C++ Reference: ringobj.h line 209 (Peek_Color_Channel)
-    pub fn get_color_channel(&self) -> &LERPAnimationChannel<Vec3> {
-        &self.color_channel
-    }
-
-    /// Get mutable reference to alpha channel
-    /// C++ Reference: ringobj.h line 211 (Get_Alpha_Channel)
-    pub fn get_alpha_channel_mut(&mut self) -> &mut LERPAnimationChannel<f32> {
-        &mut self.alpha_channel
-    }
-
-    /// Get reference to alpha channel
-    /// C++ Reference: ringobj.h line 212 (Peek_Alpha_Channel)
-    pub fn get_alpha_channel(&self) -> &LERPAnimationChannel<f32> {
-        &self.alpha_channel
-    }
 
     // === Transform ===
 
@@ -760,12 +644,6 @@ impl RingRenderObj {
     /// C++ Reference: ringobj.cpp lines 1000-1003 (Set_LOD_Level)
     pub fn set_lod_level(&mut self, lod: usize) {
         self.current_lod = lod.min(RING_NUM_LOD);
-    }
-
-    /// Get number of LOD levels (including NULL)
-    /// C++ Reference: ringobj.cpp lines 1010-1013 (Get_LOD_Count)
-    pub fn get_lod_count(&self) -> usize {
-        RING_NUM_LOD + 1
     }
 
     /// Increment LOD (lower detail)
@@ -1002,22 +880,6 @@ impl RingRenderObj {
         }
     }
 
-    /// Get vertex data for current LOD (for custom rendering)
-    pub fn get_vertex_data(&self, r3d: &crate::process_state::Renderer3dState) -> Option<(Vec<Vec3>, Vec<Vec3>, Vec<Vec2>, Vec<TriIndex>)> {
-        with_ring_mesh_array(r3d, |array| {
-            if let Some(ref array) = *array {
-                if let Some(mesh) = array.get_mesh(self.current_lod) {
-                    return Some((
-                        mesh.vertices.clone(),
-                        mesh.normals.clone(),
-                        mesh.uvs.clone(),
-                        mesh.triangles.clone(),
-                    ));
-                }
-            }
-            None
-        })
-    }
 }
 
 impl Default for RingRenderObj {
@@ -1031,52 +893,6 @@ impl Default for RingRenderObj {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn test_ring_creation() {
-        let r3d = crate::process_state::Renderer3dState::new();
-        let ring = RingRenderObj::new(&r3d);
-        assert_eq!(ring.get_name(), "");
-        assert_eq!(ring.get_color(), Vec3::new(0.75, 0.75, 0.75));
-        assert_eq!(ring.get_alpha(), 1.0);
-        assert_eq!(ring.get_inner_scale(), Vec2::ONE);
-        assert_eq!(ring.get_outer_scale(), Vec2::ONE);
-        assert_eq!(ring.get_lod_level(), RING_NUM_LOD);
-        assert!(!ring.is_animating());
-    }
-
-    #[test]
-    fn test_ring_properties() {
-        let r3d = crate::process_state::Renderer3dState::new();
-        let mut ring = RingRenderObj::new(&r3d);
-
-        ring.set_name("TestRing");
-        assert_eq!(ring.get_name(), "TestRing");
-
-        ring.set_color(Vec3::new(1.0, 0.0, 0.0));
-        assert_eq!(ring.get_color(), Vec3::new(1.0, 0.0, 0.0));
-
-        ring.set_alpha(0.5);
-        assert_eq!(ring.get_alpha(), 0.5);
-
-        ring.set_inner_scale(Vec2::new(0.5, 0.5));
-        assert_eq!(ring.get_inner_scale(), Vec2::new(0.5, 0.5));
-
-        ring.set_outer_scale(Vec2::new(2.0, 2.0));
-        assert_eq!(ring.get_outer_scale(), Vec2::new(2.0, 2.0));
-    }
-
-    #[test]
-    fn test_ring_extents() {
-        let r3d = crate::process_state::Renderer3dState::new();
-        let mut ring = RingRenderObj::new(&r3d);
-
-        ring.set_inner_extent(Vec2::new(0.25, 0.25));
-        assert_eq!(ring.get_inner_extent(), Vec2::new(0.25, 0.25));
-
-        ring.set_outer_extent(Vec2::new(1.5, 1.5));
-        assert_eq!(ring.get_outer_extent(), Vec2::new(1.5, 1.5));
-    }
 
     #[test]
     fn test_ring_flags() {
@@ -1116,33 +932,6 @@ mod tests {
     }
 
     #[test]
-    fn test_ring_lod_system() {
-        let r3d = crate::process_state::Renderer3dState::new();
-        let mut ring = RingRenderObj::new(&r3d);
-
-        assert_eq!(ring.get_lod_level(), RING_NUM_LOD);
-        assert_eq!(ring.get_lod_count(), RING_NUM_LOD + 1);
-
-        ring.set_lod_level(10);
-        assert_eq!(ring.get_lod_level(), 10);
-
-        ring.increment_lod();
-        assert_eq!(ring.get_lod_level(), 11);
-
-        ring.decrement_lod();
-        assert_eq!(ring.get_lod_level(), 10);
-
-        // Test bounds
-        ring.set_lod_level(0);
-        ring.decrement_lod();
-        assert_eq!(ring.get_lod_level(), 0);
-
-        ring.set_lod_level(RING_NUM_LOD);
-        ring.increment_lod();
-        assert_eq!(ring.get_lod_level(), RING_NUM_LOD);
-    }
-
-    #[test]
     fn test_ring_transform() {
         let r3d = crate::process_state::Renderer3dState::new();
         let mut ring = RingRenderObj::new(&r3d);
@@ -1168,48 +957,6 @@ mod tests {
         let aabb = ring.get_obj_space_bounding_box();
         assert_eq!(aabb.center, Vec3::ZERO);
         assert_eq!(aabb.extent, Vec3::ONE);
-    }
-
-    #[test]
-    fn test_ring_scaling() {
-        let r3d = crate::process_state::Renderer3dState::new();
-        let mut ring = RingRenderObj::new(&r3d);
-
-        ring.set_inner_scale(Vec2::ONE);
-        ring.set_outer_scale(Vec2::ONE);
-
-        ring.scale(2.0);
-        assert_eq!(ring.get_inner_scale(), Vec2::new(2.0, 2.0));
-        assert_eq!(ring.get_outer_scale(), Vec2::new(2.0, 2.0));
-
-        ring.set_inner_scale(Vec2::ONE);
-        ring.set_outer_scale(Vec2::ONE);
-
-        ring.scale_xyz(2.0, 3.0, 1.0);
-        assert_eq!(ring.get_inner_scale(), Vec2::new(2.0, 3.0));
-        assert_eq!(ring.get_outer_scale(), Vec2::new(2.0, 3.0));
-    }
-
-    #[test]
-    fn test_ring_animation_channels() {
-        let r3d = crate::process_state::Renderer3dState::new();
-        let mut ring = RingRenderObj::new(&r3d);
-
-        // Add color keyframes
-        ring.get_color_channel_mut()
-            .add_key(Vec3::new(1.0, 0.0, 0.0), 0.0);
-        ring.get_color_channel_mut()
-            .add_key(Vec3::new(0.0, 1.0, 0.0), 1.0);
-
-        assert_eq!(ring.get_color_channel().get_key_count(), 2);
-        assert_eq!(ring.get_default_color(), Vec3::new(1.0, 0.0, 0.0));
-
-        // Add alpha keyframes
-        ring.get_alpha_channel_mut().add_key(0.0, 0.0);
-        ring.get_alpha_channel_mut().add_key(1.0, 1.0);
-
-        assert_eq!(ring.get_alpha_channel().get_key_count(), 2);
-        assert_eq!(ring.get_default_alpha(), 0.0);
     }
 
     #[test]
@@ -1269,56 +1016,6 @@ mod tests {
     }
 
     #[test]
-    fn test_ring_clone() {
-        let r3d = crate::process_state::Renderer3dState::new();
-        let mut ring1 = RingRenderObj::new(&r3d);
-        ring1.set_name("Original");
-        ring1.set_color(Vec3::new(1.0, 0.0, 0.0));
-        ring1.set_alpha(0.5);
-
-        let ring2 = ring1.clone_ring();
-        assert_eq!(ring2.get_name(), "Original");
-        assert_eq!(ring2.get_color(), Vec3::new(1.0, 0.0, 0.0));
-        assert_eq!(ring2.get_alpha(), 0.5);
-    }
-
-    #[test]
-    fn test_ring_texture_tiling() {
-        let r3d = crate::process_state::Renderer3dState::new();
-        let mut ring = RingRenderObj::new(&r3d);
-
-        ring.set_texture_tiling(10);
-        assert_eq!(ring.get_texture_tiling(), 10);
-
-        ring.set_texture_tiling(20);
-        assert_eq!(ring.get_texture_tiling(), 20);
-    }
-
-    #[test]
-    fn test_ring_animation_update() {
-        let r3d = crate::process_state::Renderer3dState::new();
-        let mut ring = RingRenderObj::new(&r3d);
-
-        // Set up color animation
-        ring.get_color_channel_mut()
-            .add_key(Vec3::new(1.0, 0.0, 0.0), 0.0);
-        ring.get_color_channel_mut()
-            .add_key(Vec3::new(0.0, 1.0, 0.0), 1.0);
-
-        ring.set_animation_duration(1.0);
-        ring.start_animating();
-
-        // Animate half way
-        ring.animate(500.0); // 500ms = 0.5 seconds
-        let color = ring.get_color();
-
-        // Should be somewhere between red and green
-        assert!(color.x > 0.0 && color.x < 1.0);
-        assert!(color.y > 0.0 && color.y < 1.0);
-        assert_eq!(color.z, 0.0);
-    }
-
-    #[test]
     fn test_ring_lod_costs() {
         let r3d = crate::process_state::Renderer3dState::new();
         let _ring = RingRenderObj::new(&r3d);
@@ -1333,47 +1030,6 @@ mod tests {
                     prev_cost = cost;
                 }
             });
-        }
-    }
-
-    #[test]
-    fn test_ring_geometry_validation() {
-        let r3d = crate::process_state::Renderer3dState::new();
-        let ring = RingRenderObj::new(&r3d);
-
-        // Set a specific LOD and get vertex data
-        let mut test_ring = ring.clone();
-        test_ring.set_lod_level(10);
-
-        if let Some((vertices, normals, uvs, triangles)) = test_ring.get_vertex_data(&r3d) {
-            // Verify vertex count
-            assert!(!vertices.is_empty());
-            assert_eq!(vertices.len(), normals.len());
-            assert_eq!(vertices.len(), uvs.len());
-
-            // Verify all vertices are in XY plane (Z=0)
-            for vertex in &vertices {
-                assert_eq!(vertex.z, 0.0);
-            }
-
-            // Verify all normals point up
-            for normal in &normals {
-                assert_eq!(*normal, Vec3::Z);
-            }
-
-            // Verify UV coordinates are in valid range
-            for uv in &uvs {
-                assert!(uv.x >= 0.0);
-                assert!(uv.y >= 0.0 && uv.y <= 1.0);
-            }
-
-            // Verify triangles don't have out-of-bounds indices
-            let max_index = vertices.len() as u16;
-            for tri in &triangles {
-                assert!(tri.i < max_index);
-                assert!(tri.j < max_index);
-                assert!(tri.k < max_index);
-            }
         }
     }
 

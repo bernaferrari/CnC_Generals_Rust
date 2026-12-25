@@ -398,21 +398,6 @@ impl KindOfMask {
         self.intersects(KINDOFMASK_FS)
     }
 
-    /// Check if this mask represents a military unit
-    pub fn is_military(&self) -> bool {
-        self.contains(KindOfMask::CAN_ATTACK) && self.is_unit()
-    }
-
-    /// Check if this mask represents a building that can be captured
-    pub fn is_capturable_structure(&self) -> bool {
-        self.contains(KindOfMask::CAPTURABLE) && self.contains(KindOfMask::STRUCTURE)
-    }
-
-    /// Check if this mask represents something that can be selected by the player
-    pub fn is_player_selectable(&self) -> bool {
-        self.contains(KindOfMask::SELECTABLE) && !self.contains(KindOfMask::NO_SELECT)
-    }
-
     /// Check if this mask matches the given set and clear masks.
     /// Returns true if all bits in set_mask are set AND all bits in clear_mask are NOT set.
     /// Corresponds to C++ KindOfMaskType::matches()

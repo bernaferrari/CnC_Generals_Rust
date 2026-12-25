@@ -153,10 +153,6 @@ impl<'a> AIStateMachineDriver<'a> {
 impl AIStateMachineDriver<'_> {
     pub(crate) fn clear(&mut self) {}
 
-    pub(crate) fn reset_to_default_state(&mut self) -> StateReturnType {
-        StateReturnType::Continue
-    }
-
     pub(crate) fn set_state(&mut self, _new_state_id: u32) -> StateReturnType {
         StateReturnType::Continue
     }
@@ -255,10 +251,6 @@ impl AIStateMachine {
 
     pub fn clear(&mut self) {}
 
-    pub fn reset_to_default_state(&mut self) -> StateReturnType {
-        StateReturnType::Continue
-    }
-
     pub fn get_current_state_id(&self) -> Option<u32> {
         self.base.get_current_state_id()
     }
@@ -327,14 +319,6 @@ impl AIStateMachine {
         &mut self,
         _new_state_id: u32,
         _frame_limit: u32,
-    ) -> StateReturnType {
-        StateReturnType::Continue
-    }
-
-    pub(crate) fn update_state_machine<A: StateMachineAI + ?Sized>(
-        &mut self,
-        _ai: &mut A,
-        _after_body: impl FnMut(&mut AIStateMachineDriver<'_>, &mut A, &mut dyn std::any::Any),
     ) -> StateReturnType {
         StateReturnType::Continue
     }
@@ -552,10 +536,6 @@ pub mod attack_machine {
 
         pub fn set_goal_position(&mut self, pos: Coord3D) {
             self.base.set_goal_position(pos);
-        }
-
-        pub fn init_default_state(&mut self) -> StateReturnType {
-            StateReturnType::Continue
         }
 
         pub fn set_state(&mut self, _state: AttackSubStateId) -> StateReturnType {

@@ -587,24 +587,6 @@ impl FXList {
         }
     }
 
-    /// Execute FX on objects (matches C++ FXList::doFXObj).
-    ///
-    /// C++ `FXList.cpp:794-797` uses object `OBJECTSHROUD_PARTIAL_CLEAR`, not
-    /// the cell `CELLSHROUD_CLEAR` gate. Invalid local player is fail-closed.
-    pub fn execute_fx_obj(
-        &self,
-        primary_pos: Option<Vec3>,
-        primary_mtx: Option<&Mat3>,
-        secondary_pos: Option<Vec3>,
-        context: &mut FXContext,
-    ) {
-        if primary_pos.is_some() && context.local_player_index < 0 {
-            return;
-        }
-        for nugget in &self.nuggets {
-            nugget.do_fx_obj(primary_pos, primary_mtx, secondary_pos, context);
-        }
-    }
 }
 
 impl Default for FXList {
@@ -973,153 +955,10 @@ impl FXNugget for ParticleSystemFXNugget {
     }
 }
 
-/// FXList bridge for particle effects
-/// Allows FXLists to create and manage particle systems
-pub struct FXListParticleBridge {
-    /// Registered FX nuggets by name
-    nuggets: HashMap<String, ParticleSystemFXNugget>,
-
-    /// Active particle systems spawned by FXLists
-    active_systems: Vec<ParticleSystemId>,
-}
-
-impl FXListParticleBridge {
-    pub fn new() -> Self {
-        Self {
-            nuggets: HashMap::new(),
-            active_systems: Vec::new(),
-        }
-    }
-
-    /// Register a particle system FX nugget
-    pub fn register_nugget(&mut self, name: String, nugget: ParticleSystemFXNugget) {
-        self.nuggets.insert(name, nugget);
-    }
-
-    /// Execute FX by name
-    pub fn execute_fx(
-        &mut self,
-        name: &str,
-        position: Vec3,
-        transform: Option<&Mat3>,
-        manager: &mut ParticleSystemManager,
-        client_random: &mut game_engine::common::random_value::RandomState,
-    ) -> Vec<ParticleSystemId> {
-        if let Some(nugget) = self.nuggets.get(name) {
-            let systems = nugget.do_fx_pos(position, transform, 0.0, manager, client_random);
-            self.active_systems.extend(systems.clone());
-            systems
-        } else {
-            Vec::new()
-        }
-    }
-
-    /// Get active system count
-    pub fn active_system_count(&self) -> usize {
-        self.active_systems.len()
-    }
-}
-
-impl Default for FXListParticleBridge {
-    fn default() -> Self {
-        Self::new()
-    }
-}
-
 /// Helper functions for common FX operations
 pub mod helpers {
     use super::*;
 
-    /// Create explosion FX at position
-    pub fn create_explosion_at(
-        position: Vec3,
-        explosion_type: &str,
-        manager: &mut ParticleSystemManager,
-    ) -> Option<ParticleSystemId> {
-        let template = particle_presets::get_preset_by_name(explosion_type)?;
-        let system_id = manager.create_particle_system(&template, true).ok()?;
-
-        if let Some(system) = manager.find_particle_system_mut(system_id) {
-            system.set_position(position);
-            system.trigger(); // Immediate burst
-        }
-
-        Some(system_id)
-    }
-
-    /// Create weapon fire FX (muzzle flash + smoke)
-    pub fn create_weapon_fire_fx(
-        muzzle_position: Vec3,
-        muzzle_direction: Vec3,
-        manager: &mut ParticleSystemManager,
-    ) -> Vec<ParticleSystemId> {
-        let mut systems = Vec::new();
-
-        // Muzzle flash
-        if let Some(flash_template) = particle_presets::get_preset_by_name("MuzzleFlash") {
-            if let Ok(flash_id) = manager.create_particle_system(&flash_template, false) {
-                if let Some(flash_system) = manager.find_particle_system_mut(flash_id) {
-                    flash_system.set_position(muzzle_position);
-                    flash_system.trigger();
-                    systems.push(flash_id);
-                }
-            }
-        }
-
-        // Shell casing smoke
-        if let Some(smoke_template) = particle_presets::get_preset_by_name("ShellCasingSmoke") {
-            if let Ok(smoke_id) = manager.create_particle_system(&smoke_template, false) {
-                if let Some(smoke_system) = manager.find_particle_system_mut(smoke_id) {
-                    // Offset slightly to side for ejection
-                    let side_offset =
-                        Vec3::new(-muzzle_direction.y, muzzle_direction.x, 0.0).normalize() * 2.0;
-                    smoke_system.set_position(muzzle_position + side_offset);
-                    smoke_system.trigger();
-                    systems.push(smoke_id);
-                }
-            }
-        }
-
-        systems
-    }
-
-    /// Create building destruction FX
-    pub fn create_building_destruction_fx(
-        building_center: Vec3,
-        building_size: f32,
-        manager: &mut ParticleSystemManager,
-    ) -> Vec<ParticleSystemId> {
-        let mut systems = Vec::new();
-
-        // Main explosion
-        if let Some(explosion) = create_explosion_at(building_center, "LargeExplosion", manager) {
-            systems.push(explosion);
-        }
-
-        // Collapse dust
-        if let Some(dust_template) = particle_presets::get_preset_by_name("BuildingCollapseDust") {
-            if let Ok(dust_id) = manager.create_particle_system(&dust_template, false) {
-                if let Some(dust_system) = manager.find_particle_system_mut(dust_id) {
-                    dust_system.set_position(building_center);
-                    dust_system.trigger();
-                    systems.push(dust_id);
-                }
-            }
-        }
-
-        // Debris
-        if let Some(debris_template) = particle_presets::get_preset_by_name("BuildingDebris") {
-            if let Ok(debris_id) = manager.create_particle_system(&debris_template, false) {
-                if let Some(debris_system) = manager.find_particle_system_mut(debris_id) {
-                    debris_system.set_position(building_center);
-                    debris_system.trigger();
-                    systems.push(debris_id);
-                }
-            }
-        }
-
-        systems
-    }
 }
 
 #[cfg(test)]
@@ -1214,16 +1053,6 @@ mod tests {
         let nugget = ParticleSystemFXNugget::new("SmallExplosion".to_string());
         assert_eq!(nugget.template_name, "SmallExplosion");
         assert_eq!(nugget.count, 1);
-    }
-
-    #[test]
-    fn test_fxlist_bridge() {
-        crate::test_support::ensure_ambient_host();
-        let mut bridge = FXListParticleBridge::new();
-        let nugget = ParticleSystemFXNugget::new("MuzzleFlash".to_string());
-
-        bridge.register_nugget("TestFX".to_string(), nugget);
-        assert_eq!(bridge.active_system_count(), 0);
     }
 
     #[test]
@@ -1322,56 +1151,4 @@ mod tests {
 
     }
 
-    #[test]
-    fn execute_fx_obj_fail_closes_when_local_player_invalid() {
-        crate::test_support::ensure_ambient_host();
-        let recorder = Arc::new(RecordingNugget::default());
-        let mut list = FXList::new();
-        list.add_nugget(recorder.clone());
-        let mut manager = ParticleSystemManager::new();
-        let mut random = game_engine::common::random_value::RandomState::default();
-        let mut context = test_context(&mut manager, None, &mut random);
-        context.local_player_index = -1;
-        list.execute_fx_obj(Some(Vec3::new(10.0, 10.0, 0.0)), None, None, &mut context);
-        assert!(
-            recorder.positions.lock().unwrap().is_empty(),
-            "hq-nyjgg: invalid local player must fail-close doFXObj"
-        );
-    }
-
-    #[test]
-    fn test_explosion_helper() {
-        crate::test_support::ensure_ambient_host();
-        let mut manager = ParticleSystemManager::new();
-        let position = Vec3::new(100.0, 200.0, 0.0);
-
-        let system_id = helpers::create_explosion_at(position, "SmallExplosion", &mut manager);
-        assert!(system_id.is_some());
-
-        if let Some(id) = system_id {
-            let system = manager.find_particle_system(id);
-            assert!(system.is_some());
-        }
-    }
-
-    #[test]
-    fn test_weapon_fire_helper() {
-        crate::test_support::ensure_ambient_host();
-        let mut manager = ParticleSystemManager::new();
-        let muzzle_pos = Vec3::new(10.0, 20.0, 5.0);
-        let muzzle_dir = Vec3::new(1.0, 0.0, 0.0);
-
-        let systems = helpers::create_weapon_fire_fx(muzzle_pos, muzzle_dir, &mut manager);
-        assert!(!systems.is_empty());
-    }
-
-    #[test]
-    fn test_building_destruction_helper() {
-        crate::test_support::ensure_ambient_host();
-        let mut manager = ParticleSystemManager::new();
-        let building_center = Vec3::new(50.0, 50.0, 0.0);
-
-        let systems = helpers::create_building_destruction_fx(building_center, 20.0, &mut manager);
-        assert!(!systems.is_empty());
-    }
 }

@@ -97,15 +97,6 @@ impl LookAtTranslator {
         Self::default()
     }
 
-    /// C++: LookAtTranslator::hasMouseMovedRecently()
-    pub fn has_mouse_moved_recently(&mut self, current_frame: u32) -> bool {
-        if self.last_mouse_move_frame > current_frame {
-            self.last_mouse_move_frame = 0;
-        }
-
-        self.last_mouse_move_frame + LOGICFRAMES_PER_SECOND >= current_frame
-    }
-
     /// C++ LookAtTranslator::resetModes — drop scroll/rotate/pitch/FOV modes.
     pub fn reset_modes(&mut self) {
         self.is_scrolling = false;
@@ -555,26 +546,6 @@ mod tests {
     use crate::test_support::with_receiving_ui;
 
     use super::*;
-
-    #[test]
-    fn mouse_move_recency_matches_cpp_one_second_window() {
-        crate::test_support::ensure_ambient_host();
-        let mut translator = LookAtTranslator::new();
-        translator.last_mouse_move_frame = 100;
-
-        assert!(translator.has_mouse_moved_recently(130));
-        assert!(!translator.has_mouse_moved_recently(131));
-    }
-
-    #[test]
-    fn mouse_move_recency_resets_when_frame_counter_rewinds() {
-        crate::test_support::ensure_ambient_host();
-        let mut translator = LookAtTranslator::new();
-        translator.last_mouse_move_frame = 100;
-
-        assert!(translator.has_mouse_moved_recently(10));
-        assert_eq!(translator.last_mouse_move_frame, 0);
-    }
 
     #[test]
     fn reset_modes_clears_scroll_rotate_pitch_fov() {

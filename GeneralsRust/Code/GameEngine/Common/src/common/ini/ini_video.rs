@@ -210,17 +210,6 @@ impl Video {
         !self.internal_name.is_empty() && !self.file_path.is_empty()
     }
 
-    pub fn get_aspect_ratio(&self) -> f32 {
-        if self.height > 0 {
-            self.width as f32 / self.height as f32
-        } else {
-            4.0 / 3.0 // Default aspect ratio
-        }
-    }
-
-    pub fn should_trigger_event(&self, event: &AsciiString) -> bool {
-        self.trigger_events.contains(event)
-    }
 }
 
 /// Video player - manages and plays video files
@@ -273,61 +262,12 @@ impl VideoPlayer {
         self.videos.insert(name, video);
     }
 
-    /// Find a video by name
-    pub fn find_video(&self, name: &AsciiString) -> Option<&Video> {
-        self.videos.get(name.as_str())
-    }
-
-    /// Play a video
-    pub fn play_video(&mut self, name: &AsciiString) -> VideoResult<()> {
-        let name_string = name.as_str().to_string();
-
-        // Check video validity first without borrowing
-        let video_exists_and_valid = if let Some(video) = self.find_video(name) {
-            video.is_valid()
-        } else {
-            return Err(VideoError::NotFound);
-        };
-
-        if !video_exists_and_valid {
-            return Err(VideoError::InvalidPath);
-        }
-
-        self.current_video = Some(name_string);
-        self.is_playing = true;
-        self.is_paused = false;
-        self.playback_position = 0.0;
-
-        if let Some(video) = self.find_video(name) {
-            println!(
-                "Playing video: {} ({})",
-                video.display_name.as_str(),
-                video.file_path.as_str()
-            );
-        }
-        Ok(())
-    }
-
     /// Stop current video
     pub fn stop_video(&mut self) {
         self.current_video = None;
         self.is_playing = false;
         self.is_paused = false;
         self.playback_position = 0.0;
-    }
-
-    /// Pause current video
-    pub fn pause_video(&mut self) {
-        if self.is_playing {
-            self.is_paused = true;
-        }
-    }
-
-    /// Resume current video
-    pub fn resume_video(&mut self) {
-        if self.is_playing && self.is_paused {
-            self.is_paused = false;
-        }
     }
 
     /// Get current video
@@ -342,23 +282,6 @@ impl VideoPlayer {
     /// Check if a video is currently playing
     pub fn is_playing(&self) -> bool {
         self.is_playing && !self.is_paused
-    }
-
-    /// Get all video names
-    pub fn get_video_names(&self) -> Vec<&String> {
-        self.video_order
-            .iter()
-            .filter(|name| self.videos.contains_key(*name))
-            .collect()
-    }
-
-    /// Get videos by playback mode
-    pub fn get_videos_by_mode(&self, mode: &VideoPlaybackMode) -> Vec<&Video> {
-        self.video_order
-            .iter()
-            .filter_map(|name| self.videos.get(name))
-            .filter(|v| &v.playback_mode == mode)
-            .collect()
     }
 
     /// Remove a video
@@ -383,11 +306,6 @@ impl VideoPlayer {
         self.stop_video();
         self.videos.clear();
         self.video_order.clear();
-    }
-
-    /// Get video count
-    pub fn get_video_count(&self) -> usize {
-        self.videos.len()
     }
 
     /// Update playback position (called by game loop)
@@ -485,16 +403,6 @@ impl IniVideo {
 
         player.add_video(video);
         Ok(())
-    }
-
-    /// Play a video
-    pub fn play_video(name: &AsciiString) -> VideoResult<()> {
-        initialize_video_player();
-
-        let mut player = get_video_player()
-            .ok_or_else(|| VideoError::PlayerError("Player not initialized".to_string()))?;
-
-        player.play_video(name)
     }
 
     /// Validate video name format

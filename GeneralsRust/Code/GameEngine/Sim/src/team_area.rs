@@ -193,20 +193,10 @@ pub fn team_area_some_inside_some_outside(membership: ScriptTeamAreaMembership) 
     membership.any_considered && membership.any_inside && membership.any_outside
 }
 
-/// C++ `Team::noneInside`.
-pub fn team_area_none_inside(membership: ScriptTeamAreaMembership) -> bool {
-    membership.any_considered && !membership.any_inside
-}
-
 /// C++ `evaluateTeamInsideAreaPartially`:
 /// `someInsideSomeOutside || allInside`.
 pub fn team_area_partially_inside(membership: ScriptTeamAreaMembership) -> bool {
     team_area_some_inside_some_outside(membership) || team_area_all_inside(membership)
-}
-
-/// C++ `evaluateTeamOutsideAreaEntirely`.
-pub fn team_area_outside_entirely(membership: ScriptTeamAreaMembership) -> bool {
-    !(team_area_all_inside(membership) || team_area_partially_inside(membership))
 }
 
 #[cfg(test)]
@@ -351,66 +341,4 @@ mod tests {
         ));
     }
 
-    #[test]
-    fn membership_tracks_has_any_objects_independently_of_surface_filtering() {
-        let trigger = trigger();
-        let air_inside = TeamAreaMemberFacts {
-            locomotor_surfaces: SURFACE_AIR,
-            inside: true,
-            ..Default::default()
-        };
-        let mut host = FactsHost::new(&[(1, air_inside)]);
-
-        let membership = evaluate_team_area_membership(&[1], 1, &trigger, 30, &mut host);
-
-        assert!(membership.has_any_objects);
-        assert!(!membership.any_considered);
-        assert!(!team_area_all_inside(membership));
-
-        let mut projectile_only = FactsHost::new(&[(2, TeamAreaMemberFacts {
-            projectile: true,
-            inside: true,
-            ..ground()
-        })]);
-        let projectile_membership =
-            evaluate_team_area_membership(&[2], 1, &trigger, 30, &mut projectile_only);
-        assert!(projectile_membership.any_considered);
-        assert!(projectile_membership.any_inside);
-        assert!(!team_area_all_inside(projectile_membership));
-        assert!(!team_area_partially_inside(projectile_membership));
-        assert!(team_area_outside_entirely(projectile_membership));
-    }
-
-    #[test]
-    fn membership_aggregation_matches_inside_queries() {
-        let membership = ScriptTeamAreaMembership {
-            any_considered: true,
-            any_inside: true,
-            any_outside: true,
-            has_any_objects: true,
-        };
-        assert!(team_area_some_inside_some_outside(membership));
-        assert!(team_area_partially_inside(membership));
-        assert!(!team_area_none_inside(membership));
-        assert!(!team_area_outside_entirely(membership));
-
-        let all_inside = ScriptTeamAreaMembership {
-            any_considered: true,
-            any_inside: true,
-            any_outside: false,
-            has_any_objects: true,
-        };
-        assert!(team_area_all_inside(all_inside));
-        assert!(team_area_partially_inside(all_inside));
-        assert!(!team_area_outside_entirely(all_inside));
-
-        let outside = ScriptTeamAreaMembership {
-            any_considered: true,
-            any_inside: false,
-            any_outside: true,
-            has_any_objects: true,
-        };
-        assert!(team_area_none_inside(outside));
-        assert!(team_area_outside_entirely(outside));
-    }
 }

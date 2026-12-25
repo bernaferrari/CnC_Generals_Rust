@@ -18,9 +18,7 @@ mod types;
 mod wheels;
 mod wheels_suspension;
 
-pub use apply::{
-    PhysicsVisualInput, apply_physics_visual_xform, post_multiply_physics_visual_xform,
-};
+pub use apply::{PhysicsVisualInput, post_multiply_physics_visual_xform};
 pub use calc::calc_physics_visual_xform;
 pub use spring::integrate_accel_axis;
 pub use loco_state::PhysicsVisualLocoState;

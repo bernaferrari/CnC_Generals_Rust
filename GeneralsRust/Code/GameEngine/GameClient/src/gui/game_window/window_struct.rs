@@ -766,50 +766,6 @@ impl<'effects> WindowEventEffects<'effects> {
             .expect("menu audio admission must be checked before callback")
             .set_system_volume(volume, affect);
     }
-    pub fn with_menu_audio<R>(
-        &mut self,
-        audio: &mut dyn crate::gui::menu_audio::MenuAudioEffects,
-        operation: impl FnOnce(&mut WindowEventEffects<'_>) -> R,
-    ) -> R {
-        let mut local = WindowEventEffects {
-            cursor_mouse: self.cursor_mouse.as_deref_mut(),
-            control_bar_observation: self.control_bar_observation.clone(),
-            menu_audio: Some(audio),
-            payloads: std::mem::take(&mut self.payloads),
-            pending_window_callbacks: std::mem::take(&mut self.pending_window_callbacks),
-            diplomacy_world: self.diplomacy_world,
-            input_provenance: self.input_provenance,
-            ui: self.ui.as_deref_mut(),
-            logic_frame: self.logic_frame,
-            client_frame: self.client_frame,
-            standalone_view: self.standalone_view.as_deref_mut(),
-            manager: self.manager.as_deref_mut(),
-            menus: self.menus.as_mut().map(|menus| menus.reborrow()),
-            ime: self.ime.as_deref_mut(),
-            window_manager_owner: self.window_manager_owner,
-            selected_window: self.selected_window.clone(),
-            lent_windows: self.lent_windows.iter_mut().map(|window| &mut **window).collect(),
-            emitted_messages: &mut *self.emitted_messages,
-            pending_control_bar_clicks: self.pending_control_bar_clicks.as_deref_mut(),
-            campaign_manager: self.campaign_manager.as_deref_mut(),
-            menu_world: self.menu_world,
-            menu_host: self.menu_host.as_deref_mut(),
-            window_videos: self.window_videos.as_deref_mut(),
-            script_display: self.script_display.as_deref_mut(),
-            main_menu: self.main_menu.as_deref_mut(),
-            pending_main_menu_actions: Vec::new(),
-        };
-        let result =
-            std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| operation(&mut local)));
-        self.payloads = std::mem::take(&mut local.payloads);
-        self.pending_window_callbacks = std::mem::take(&mut local.pending_window_callbacks);
-        self.pending_main_menu_actions
-            .append(&mut local.pending_main_menu_actions);
-        match result {
-            Ok(value) => value,
-            Err(panic) => std::panic::resume_unwind(panic),
-        }
-    }
     pub fn with_diplomacy_facts<R>(
         &mut self,
         facts: Option<&crate::gui::callbacks::diplomacy::DiplomacyWorldFacts>,

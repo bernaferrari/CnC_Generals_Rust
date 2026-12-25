@@ -1,10 +1,6 @@
 //! Apply-gate + per-appearance calc regressions.
 
-use super::{
-    CPP_PI, LocomotorVisualParams, OverlapVisualTarget, PhysicsVisualAppearance, PhysicsVisualBody,
-    PhysicsVisualInput, PhysicsVisualLocoState, PhysicsVisualXform, ScriptedClientRng,
-    apply_physics_visual_xform, calc_physics_visual_xform, post_multiply_physics_visual_xform,
-};
+use super::{CPP_PI, LocomotorVisualParams, OverlapVisualTarget, PhysicsVisualAppearance, PhysicsVisualBody, PhysicsVisualInput, PhysicsVisualLocoState, PhysicsVisualXform, ScriptedClientRng, calc_physics_visual_xform, post_multiply_physics_visual_xform};
 use crate::drawable::{Matrix4, Vector3};
 
 fn enabled_input() -> PhysicsVisualInput {
@@ -158,69 +154,6 @@ fn physics_visual_gate_matches_drawable_apply_physics_xform() {
     for (input, expected) in cases {
         assert_eq!(input.permits_application(), expected, "input={input:?}");
     }
-}
-
-#[test]
-fn physics_visual_preserves_base_without_calculation_or_when_gated() {
-    crate::test_support::ensure_ambient_host();
-    let base = Matrix4::translation(Vector3::new(3.0, -5.0, 7.0)).mul(&Matrix4::rotation_z(0.37));
-
-    let no_calculation = PhysicsVisualInput {
-        calculated_xform: None,
-        ..enabled_input()
-    };
-    assert_eq!(apply_physics_visual_xform(base, no_calculation), base);
-
-    let disabled = PhysicsVisualInput {
-        object_disabled_held: true,
-        ..enabled_input()
-    };
-    assert_eq!(apply_physics_visual_xform(base, disabled), base);
-}
-
-#[test]
-fn physics_visual_uses_cpp_postmultiply_order_and_roll_sign() {
-    crate::test_support::ensure_ambient_host();
-    let base = Matrix4::translation(Vector3::new(3.0, -5.0, 7.0))
-        .mul(&Matrix4::rotation_z(0.37))
-        .mul(&Matrix4::rotation_x(-0.22));
-    let input = enabled_input();
-    let xform = input
-        .calculated_xform
-        .expect("enabled test input has xform");
-
-    let mut expected = base;
-    cpp_translate_z(&mut expected, xform.total_z);
-    cpp_rotate_y(&mut expected, xform.total_pitch);
-    cpp_rotate_x(&mut expected, -xform.total_roll);
-    cpp_rotate_z(&mut expected, xform.total_yaw);
-
-    assert_matrix_close(post_multiply_physics_visual_xform(base, xform), expected);
-    assert_matrix_close(apply_physics_visual_xform(base, input), expected);
-}
-
-#[test]
-fn physics_visual_applies_cpp_denormal_hotfix_before_transform() {
-    crate::test_support::ensure_ambient_host();
-    let base = Matrix4::translation(Vector3::new(3.0, -5.0, 7.0));
-    let input = PhysicsVisualInput {
-        calculated_xform: Some(PhysicsVisualXform {
-            total_pitch: 0.5e-20,
-            total_roll: -0.5e-20,
-            total_yaw: 0.5e-20,
-            total_z: -0.5e-20,
-        }),
-        ..enabled_input()
-    };
-
-    assert_eq!(
-        input
-            .calculated_xform
-            .expect("test input has xform")
-            .without_denormals(),
-        PhysicsVisualXform::default()
-    );
-    assert_eq!(apply_physics_visual_xform(base, input), base);
 }
 
 #[test]

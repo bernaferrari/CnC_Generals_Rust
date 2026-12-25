@@ -110,33 +110,11 @@ impl SpecialPowerStore {
         self.templates_by_id.get(&id).map(|arc| arc.as_ref())
     }
 
-    /// Get the number of special powers
-    pub fn get_num_special_powers(&self) -> usize {
-        self.template_order.len()
-    }
-
     /// Get the next available ID
     pub fn get_next_id(&mut self) -> u32 {
         let id = self.next_id;
         self.next_id += 1;
         id
-    }
-
-    /// Check if an object can use a special power.
-    /// Matches C++ `SpecialPowerStore::canUseSpecialPower`.
-    pub fn can_use_special_power(&self, object_id: u32, template: &SpecialPowerTemplate) -> bool {
-        // Wave 342: empty dual-world → false.
-        if dual_world_registry_unavailable() {
-            return false;
-        }
-
-        use crate::object::registry::OBJECT_REGISTRY;
-
-        OBJECT_REGISTRY
-            .with_object(object_id, |obj_guard| {
-                self.can_use_special_power_for_object(obj_guard, template)
-            })
-            .unwrap_or(false)
     }
 
     /// Object-reference variant used when the caller already owns the object.

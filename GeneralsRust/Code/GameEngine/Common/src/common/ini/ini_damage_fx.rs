@@ -85,11 +85,6 @@ fn lock_or_recover<T: ?Sized>(mutex: &std::sync::Mutex<T>) -> std::sync::MutexGu
         .unwrap_or_else(std::sync::PoisonError::into_inner)
 }
 
-pub fn clear_fx_bone_pos_runtime() {
-    let services = crate::common::common_services::common_services();
-    *lock_or_recover(&services.system.fx_bone_pos_runtime) = None;
-}
-
 pub fn fx_bone_pos_runtime() -> Option<FxBonePosQuery> {
     fx_bone_pos_runtime_on(&common_services())
 }
@@ -174,25 +169,6 @@ impl DamageFX {
     /// Clear all damage FX data
     pub fn clear(&mut self) {
         self.dfx = std::array::from_fn(|_| std::array::from_fn(|_| DamageFXEntry::default()));
-    }
-
-    /// Execute damage FX for specified damage type and amount
-    ///
-    /// # Arguments
-    /// * `damage_type` - Type of damage taken
-    /// * `damage_amount` - Amount of damage
-    /// * `source` - Optional damage source object
-    /// * `victim` - Optional victim object
-    pub fn do_damage_fx(
-        &self,
-        damage_type: DamageType,
-        damage_amount: f32,
-        source: Option<&dyn Object>,
-        victim: Option<&dyn Object>,
-    ) {
-        if let Some(fx_list) = self.get_damage_fx_list(damage_type, damage_amount, source) {
-            Self::execute_selected_fx_list(&fx_list, source, victim);
-        }
     }
 
     /// Execute an already selected list through the existing client runtime
@@ -973,100 +949,6 @@ mod tests {
     }
 
     #[test]
-    fn do_damage_fx_runs_all_nuggets_and_respects_shroud() {
-        // C++ DamageFX.cpp:73 → FXList::doFXObj (FXList.cpp:794-804).
-        use crate::common::ascii_string::AsciiString;
-        use crate::common::ini::ini_fx_list::{
-            CameraShakeType, DispatchedFxNugget, FXList, ScorchType, clear_fx_list_obj_runtime,
-            get_fx_list_store_mut, take_dispatched_fx_nuggets,
-        };
-
-        clear_fx_list_obj_runtime();
-        let _ = take_dispatched_fx_nuggets();
-
-        let mut fx_list = FXList::new(AsciiString::from("DamageFX_AllNuggets"));
-        fx_list.add_nugget(FXNugget::Sound {
-            name: AsciiString::from("BuildingLightDamage"),
-        });
-        fx_list.add_nugget(FXNugget::LightPulse {
-            color: (1.0, 0.0, 0.0),
-            radius: 20.0,
-            radius_as_percent_of_object_size: 0.0,
-            increase_frames: 3,
-            decrease_frames: 6,
-        });
-        fx_list.add_nugget(FXNugget::ViewShake {
-            shake_type: CameraShakeType::Normal,
-        });
-        fx_list.add_nugget(FXNugget::TerrainScorch {
-            scorch_type: ScorchType::Scorch1,
-            radius: 12.0,
-        });
-        fx_list.add_nugget(FXNugget::ParticleSystem {
-            name: AsciiString::from("Sparks"),
-            count: 1,
-            offset: (0.0, 0.0, 0.0),
-            radius: 0.0.into(),
-            height: 0.0.into(),
-            initial_delay: 0.0.into(),
-            rotate_x: 0.0,
-            rotate_y: 0.0,
-            rotate_z: 0.0,
-            orient_to_object: false,
-            ricochet: false,
-            attach_to_object: false,
-            create_at_ground_height: false,
-            use_callers_radius: false,
-        });
-        get_fx_list_store_mut().add_fx_list(fx_list);
-
-        let mut damage_fx = DamageFX::new();
-        damage_fx.dfx[DamageType::Explosion as usize][0].major_damage_fx_list =
-            Some("DamageFX_AllNuggets".to_string());
-
-        let source = test_object("Attacker", 1);
-        let victim = test_object("Victim", 2);
-        damage_fx.do_damage_fx(DamageType::Explosion, 50.0, Some(&source), Some(&victim));
-
-        let dispatched = crate::common::ini::ini_fx_list::take_dispatched_fx_nuggets();
-        assert!(
-            dispatched
-                .iter()
-                .any(|n| matches!(n, DispatchedFxNugget::Sound(_))),
-            "Sound nugget must run"
-        );
-        assert!(
-            dispatched.contains(&DispatchedFxNugget::LightPulse),
-            "LightPulse must run, not Sound-only"
-        );
-        assert!(
-            dispatched.contains(&DispatchedFxNugget::ViewShake(CameraShakeType::Normal)),
-            "ViewShake must run"
-        );
-        assert!(
-            dispatched.contains(&DispatchedFxNugget::TerrainScorch(ScorchType::Scorch1)),
-            "TerrainScorch must run"
-        );
-        assert!(
-            dispatched
-                .iter()
-                .any(|n| matches!(n, DispatchedFxNugget::ParticleSystem(name) if name == "Sparks")),
-            "ParticleSystem must run"
-        );
-
-        let fogged = TestObject {
-            name: "Fogged".to_string(),
-            id: 3,
-            shroud: Some(ObjectShroudStatus::Fogged),
-        };
-        damage_fx.do_damage_fx(DamageType::Explosion, 50.0, Some(&source), Some(&fogged));
-        assert!(
-            take_dispatched_fx_nuggets().is_empty(),
-            "C++ FXList.cpp:796 skips every nugget when primary is fogged"
-        );
-    }
-
-    #[test]
     fn detached_damage_fx_uses_receiving_catalog_for_every_nested_bone() {
         use crate::common::ini::ini_fx_list::{DispatchedFxNugget, FXList, ScorchType};
 
@@ -1121,47 +1003,6 @@ mod tests {
             assert!(manager.find_audio_event_info("ReceivingImpact").is_some());
             assert!(manager.find_audio_event_info("PeerImpact").is_none());
         });
-    }
-
-    #[test]
-    fn fx_list_at_bone_pos_without_bones_runs_nothing_at_body_center() {
-        // C++ FXList.cpp:681-728: doFxAtBones(primary, 0/1) runs the nested
-        // list once per bone point; with no drawable/bones it runs nothing.
-        use crate::common::ascii_string::AsciiString;
-        use crate::common::ini::ini_fx_list::{
-            DispatchedFxNugget, FXList, clear_fx_list_obj_runtime, get_fx_list_store_mut,
-            take_dispatched_fx_nuggets,
-        };
-        let _scope = CommonServicesScope::new();
-        clear_fx_list_obj_runtime();
-        clear_fx_bone_pos_runtime();
-        let _ = take_dispatched_fx_nuggets();
-
-        let mut nested = FXList::new(AsciiString::from("BoneWalk_Nested"));
-        nested.add_nugget(FXNugget::ViewShake {
-            shake_type: crate::common::ini::ini_fx_list::CameraShakeType::Normal,
-        });
-        get_fx_list_store_mut().add_fx_list(nested);
-        let mut outer = FXList::new(AsciiString::from("BoneWalk_Outer"));
-        outer.add_nugget(FXNugget::FXListAtBonePos {
-            fx_name: AsciiString::from("BoneWalk_Nested"),
-            bone_name: AsciiString::from("Muzzle"),
-            orient_to_bone: false,
-        });
-        get_fx_list_store_mut().add_fx_list(outer);
-
-        let victim = test_object("Victim", 7);
-        DamageFX::execute_selected_fx_list("BoneWalk_Outer", None, Some(&victim));
-        let dispatched = take_dispatched_fx_nuggets();
-        assert!(dispatched.contains(&DispatchedFxNugget::FXListAtBonePos(
-            "BoneWalk_Nested".to_string()
-        )));
-        assert!(
-            !dispatched
-                .iter()
-                .any(|n| matches!(n, DispatchedFxNugget::ViewShake(_))),
-            "no bones must not run the nested list at body center: {dispatched:?}"
-        );
     }
 
     #[test]

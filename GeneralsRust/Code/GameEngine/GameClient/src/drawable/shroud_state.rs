@@ -161,41 +161,10 @@ pub struct ClientShroudVisibility {
     pub fully_obscured: bool,
 }
 
-/// Evaluate the C++ object-less Drawable branch.
-///
-/// A hidden Drawable exits before this branch.  Otherwise a missing anchor or
-/// an anchor below `Fogged` stays clear; an anchor at `Fogged` or above forces
-/// `Shrouded`, exactly as the prison-camp special case in
-/// `RTS3DScene::renderOneObject` does.  There is no clear timer for this
-/// branch.
-#[must_use]
-pub const fn evaluate_objectless_drawable_scene(
-    shroud_status_anchor: Option<ObjectShroudStatus>,
-    effectively_hidden: bool,
-) -> SceneShroudDecision {
-    if effectively_hidden {
-        return SceneShroudDecision::HiddenDirectDrawable;
-    }
-    let final_status = match shroud_status_anchor {
-        Some(status) if is_fogged_or_worse(status) => ObjectShroudStatus::Shrouded,
-        _ => ObjectShroudStatus::Clear,
-    };
-    SceneShroudDecision::RenderDrawable {
-        final_status,
-        pushes_projected_shroud_pass: pushes_projected_shroud_pass(final_status),
-    }
-}
-
 /// Evaluate a W3D ghost `DrawableInfo` whose Drawable is null.
 #[must_use]
 pub const fn evaluate_ghost_scene() -> SceneShroudDecision {
     SceneShroudDecision::RenderGhostWithFogLight
-}
-
-/// Evaluate a RenderObj without `DrawableInfo`.
-#[must_use]
-pub const fn evaluate_non_drawable_scene() -> SceneShroudDecision {
-    SceneShroudDecision::RenderWithoutDrawable
 }
 
 #[must_use]
@@ -362,37 +331,6 @@ mod tests {
                 effective_status: ObjectShroudStatus::Invalid,
                 fully_obscured: false,
             }
-        );
-    }
-
-    #[test]
-    fn objectless_anchor_and_ghost_use_their_distinct_scene_branches() {
-        crate::test_support::ensure_ambient_host();
-        assert_eq!(
-            evaluate_objectless_drawable_scene(Some(ObjectShroudStatus::PartialClear), false),
-            SceneShroudDecision::RenderDrawable {
-                final_status: ObjectShroudStatus::Clear,
-                pushes_projected_shroud_pass: false,
-            }
-        );
-        assert_eq!(
-            evaluate_objectless_drawable_scene(Some(ObjectShroudStatus::Fogged), false),
-            SceneShroudDecision::RenderDrawable {
-                final_status: ObjectShroudStatus::Shrouded,
-                pushes_projected_shroud_pass: true,
-            }
-        );
-        assert_eq!(
-            evaluate_ghost_scene(),
-            SceneShroudDecision::RenderGhostWithFogLight
-        );
-        assert_eq!(
-            evaluate_non_drawable_scene(),
-            SceneShroudDecision::RenderWithoutDrawable
-        );
-        assert_eq!(
-            evaluate_objectless_drawable_scene(None, true),
-            SceneShroudDecision::HiddenDirectDrawable
         );
     }
 

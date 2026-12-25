@@ -9,7 +9,7 @@ use crate::ClientInstant as Instant;
 use winit::event::{ElementState, KeyEvent};
 use winit::keyboard::{KeyCode as WinitKeyCode, KeyLocation, PhysicalKey};
 
-use super::{InputError, InputStats, KeyModifiers};
+use super::{InputStats, KeyModifiers};
 use crate::system::SubsystemInterface;
 
 /// Key codes matching the original game's key definitions
@@ -420,13 +420,6 @@ pub const KEY_REPEAT_DELAY: u32 = 10;
 /// Original sequence backdating offset (`sequence = frame - (DELAY + 2)`).
 /// This makes the next frame eligible; the C++ two-frame comment is inaccurate.
 pub const KEY_REPEAT_INTERVAL: u32 = 2;
-/// Input frame rate used to convert millisecond repeat config to frames.
-const KEY_REPEAT_INPUT_HZ: u32 = 30;
-
-fn duration_to_repeat_frames(duration: Duration) -> u32 {
-    let ms = duration.as_millis().min(u128::from(u32::MAX)) as u32;
-    ((ms.saturating_mul(KEY_REPEAT_INPUT_HZ) + 500) / 1000).max(1)
-}
 
 /// Complete keyboard state tracking
 #[derive(Debug)]
@@ -459,13 +452,6 @@ impl KeyboardState {
             input_frame: 0,
             last_key_pressed: None,
         }
-    }
-
-    /// Set key repeat configuration. Milliseconds are converted at 30Hz to
-    /// configure the delay and sequence backdating offset used by the repeat loop.
-    pub fn set_repeat_config(&mut self, delay: Duration, interval: Duration) {
-        self.repeat_delay_frames = duration_to_repeat_frames(delay);
-        self.repeat_interval_frames = duration_to_repeat_frames(interval);
     }
 
     /// Update key state from input
@@ -555,11 +541,6 @@ impl KeyboardState {
     /// Check if a key was just pressed this frame
     pub fn is_key_just_pressed(&self, key: KeyCode) -> bool {
         self.key_state(key).just_pressed()
-    }
-
-    /// Check if a key was just released this frame
-    pub fn is_key_just_released(&self, key: KeyCode) -> bool {
-        self.key_state(key).just_released()
     }
 
     /// Get current modifier key state
@@ -661,232 +642,6 @@ impl Default for KeyboardState {
 // Key name translation — matches C++ Keyboard::initKeyNames / getPrintableKey
 // ---------------------------------------------------------------------------
 
-/// Maximum key states in C++ (std, shifted, shifted2).
-pub const MAX_KEY_STATES: usize = 3;
-
-/// Entry in the key-name table.
-///
-/// C++ parity: `m_keyNames[z].stdKey`, `m_keyNames[z].shifted`,
-/// `m_keyNames[z].shifted2`.
-#[derive(Debug, Clone, Copy, Default)]
-pub struct KeyNameEntry {
-    pub std_key: char,
-    pub shifted: char,
-    pub shifted2: char,
-}
-
-/// Total number of key-code slots in the name table (matches C++ KEY_NAMES_COUNT).
-pub const KEY_NAMES_COUNT: usize = 256;
-
-/// Build the default US-layout key name table.
-///
-/// C++ parity: `Keyboard::initKeyNames()` for `LANGUAGE_ID_US`.
-fn build_us_key_names() -> [KeyNameEntry; KEY_NAMES_COUNT] {
-    let mut names = [KeyNameEntry::default(); KEY_NAMES_COUNT];
-
-    let set = |table: &mut [KeyNameEntry; KEY_NAMES_COUNT],
-               idx: usize,
-               std: char,
-               shifted: char,
-               shifted2: char| {
-        if idx < KEY_NAMES_COUNT {
-            table[idx].std_key = std;
-            table[idx].shifted = shifted;
-            table[idx].shifted2 = shifted2;
-        }
-    };
-
-    // --- navigation / special keys (no printable output) ---
-    set(&mut names, KeyCode::Up as usize, '\0', '\0', '\0');
-    set(&mut names, KeyCode::Down as usize, '\0', '\0', '\0');
-    set(&mut names, KeyCode::Left as usize, '\0', '\0', '\0');
-    set(&mut names, KeyCode::Right as usize, '\0', '\0', '\0');
-    set(&mut names, KeyCode::Home as usize, '\0', '\0', '\0');
-    set(&mut names, KeyCode::End as usize, '\0', '\0', '\0');
-    set(&mut names, KeyCode::PageUp as usize, '\0', '\0', '\0');
-    set(&mut names, KeyCode::PageDown as usize, '\0', '\0', '\0');
-    set(&mut names, KeyCode::Insert as usize, '\0', '\0', '\0');
-    set(&mut names, KeyCode::Delete as usize, '\u{8}', '\u{8}', '\0');
-    set(
-        &mut names,
-        KeyCode::Backspace as usize,
-        '\u{8}',
-        '\u{8}',
-        '\0',
-    );
-    set(&mut names, KeyCode::Escape as usize, '\0', '\0', '\0');
-    set(&mut names, KeyCode::Tab as usize, '\t', '\t', '\0');
-    set(&mut names, KeyCode::CapsLock as usize, '\0', '\0', '\0');
-    set(&mut names, KeyCode::Enter as usize, '\n', '\n', '\0');
-
-    // modifiers
-    set(&mut names, KeyCode::RightAlt as usize, '\0', '\0', '\0');
-    set(&mut names, KeyCode::RightCtrl as usize, '\0', '\0', '\0');
-    set(&mut names, KeyCode::RightShift as usize, '\0', '\0', '\0');
-    set(&mut names, KeyCode::LeftAlt as usize, '\0', '\0', '\0');
-    set(&mut names, KeyCode::LeftCtrl as usize, '\0', '\0', '\0');
-    set(&mut names, KeyCode::LeftShift as usize, '\0', '\0', '\0');
-    set(&mut names, KeyCode::NumLock as usize, '\0', '\0', '\0');
-    set(&mut names, KeyCode::ScrollLock as usize, '\0', '\0', '\0');
-    set(&mut names, KeyCode::PrintScreen as usize, '\0', '\0', '\0');
-
-    // function keys
-    set(&mut names, KeyCode::F1 as usize, '\0', '\0', '\0');
-    set(&mut names, KeyCode::F2 as usize, '\0', '\0', '\0');
-    set(&mut names, KeyCode::F3 as usize, '\0', '\0', '\0');
-    set(&mut names, KeyCode::F4 as usize, '\0', '\0', '\0');
-    set(&mut names, KeyCode::F5 as usize, '\0', '\0', '\0');
-    set(&mut names, KeyCode::F6 as usize, '\0', '\0', '\0');
-    set(&mut names, KeyCode::F7 as usize, '\0', '\0', '\0');
-    set(&mut names, KeyCode::F8 as usize, '\0', '\0', '\0');
-    set(&mut names, KeyCode::F9 as usize, '\0', '\0', '\0');
-    set(&mut names, KeyCode::F10 as usize, '\0', '\0', '\0');
-    set(&mut names, KeyCode::F11 as usize, '\0', '\0', '\0');
-    set(&mut names, KeyCode::F12 as usize, '\0', '\0', '\0');
-
-    // numpad digits
-    set(&mut names, KeyCode::NumPad1 as usize, '1', '1', '\0');
-    set(&mut names, KeyCode::NumPad2 as usize, '2', '2', '\0');
-    set(&mut names, KeyCode::NumPad3 as usize, '3', '3', '\0');
-    set(&mut names, KeyCode::NumPad4 as usize, '4', '4', '\0');
-    set(&mut names, KeyCode::NumPad5 as usize, '5', '5', '\0');
-    set(&mut names, KeyCode::NumPad6 as usize, '6', '6', '\0');
-    set(&mut names, KeyCode::NumPad7 as usize, '7', '7', '\0');
-    set(&mut names, KeyCode::NumPad8 as usize, '8', '8', '\0');
-    set(&mut names, KeyCode::NumPad9 as usize, '9', '9', '\0');
-    set(&mut names, KeyCode::NumPad0 as usize, '0', '0', '\0');
-
-    // numpad operators
-    set(&mut names, KeyCode::NumPadSubtract as usize, '-', '-', '\0');
-    set(&mut names, KeyCode::NumPadAdd as usize, '+', '+', '\0');
-    set(&mut names, KeyCode::NumPadEnter as usize, '\n', '\n', '\0');
-    set(&mut names, KeyCode::NumPadDivide as usize, '/', '/', '\0');
-    set(&mut names, KeyCode::NumPadDecimal as usize, '.', '.', '\0');
-    set(&mut names, KeyCode::NumPadMultiply as usize, '*', '*', '\0');
-
-    // space
-    set(&mut names, KeyCode::Space as usize, ' ', ' ', '\0');
-
-    // --- US-layout printable keys ---
-    // letters
-    set(&mut names, KeyCode::A as usize, 'a', 'A', '\0');
-    set(&mut names, KeyCode::B as usize, 'b', 'B', '\0');
-    set(&mut names, KeyCode::C as usize, 'c', 'C', '\0');
-    set(&mut names, KeyCode::D as usize, 'd', 'D', '\0');
-    set(&mut names, KeyCode::E as usize, 'e', 'E', '\0');
-    set(&mut names, KeyCode::F as usize, 'f', 'F', '\0');
-    set(&mut names, KeyCode::G as usize, 'g', 'G', '\0');
-    set(&mut names, KeyCode::H as usize, 'h', 'H', '\0');
-    set(&mut names, KeyCode::I as usize, 'i', 'I', '\0');
-    set(&mut names, KeyCode::J as usize, 'j', 'J', '\0');
-    set(&mut names, KeyCode::K as usize, 'k', 'K', '\0');
-    set(&mut names, KeyCode::L as usize, 'l', 'L', '\0');
-    set(&mut names, KeyCode::M as usize, 'm', 'M', '\0');
-    set(&mut names, KeyCode::N as usize, 'n', 'N', '\0');
-    set(&mut names, KeyCode::O as usize, 'o', 'O', '\0');
-    set(&mut names, KeyCode::P as usize, 'p', 'P', '\0');
-    set(&mut names, KeyCode::Q as usize, 'q', 'Q', '\0');
-    set(&mut names, KeyCode::R as usize, 'r', 'R', '\0');
-    set(&mut names, KeyCode::S as usize, 's', 'S', '\0');
-    set(&mut names, KeyCode::T as usize, 't', 'T', '\0');
-    set(&mut names, KeyCode::U as usize, 'u', 'U', '\0');
-    set(&mut names, KeyCode::V as usize, 'v', 'V', '\0');
-    set(&mut names, KeyCode::W as usize, 'w', 'W', '\0');
-    set(&mut names, KeyCode::X as usize, 'x', 'X', '\0');
-    set(&mut names, KeyCode::Y as usize, 'y', 'Y', '\0');
-    set(&mut names, KeyCode::Z as usize, 'z', 'Z', '\0');
-
-    // number row
-    set(&mut names, KeyCode::Num1 as usize, '1', '!', '\0');
-    set(&mut names, KeyCode::Num2 as usize, '2', '@', '\0');
-    set(&mut names, KeyCode::Num3 as usize, '3', '#', '\0');
-    set(&mut names, KeyCode::Num4 as usize, '4', '$', '\0');
-    set(&mut names, KeyCode::Num5 as usize, '5', '%', '\0');
-    set(&mut names, KeyCode::Num6 as usize, '6', '^', '\0');
-    set(&mut names, KeyCode::Num7 as usize, '7', '&', '\0');
-    set(&mut names, KeyCode::Num8 as usize, '8', '*', '\0');
-    set(&mut names, KeyCode::Num9 as usize, '9', '(', '\0');
-    set(&mut names, KeyCode::Num0 as usize, '0', ')', '\0');
-
-    // punctuation
-    set(&mut names, KeyCode::Comma as usize, ',', '<', '\0');
-    set(&mut names, KeyCode::Period as usize, '.', '>', '\0');
-    set(&mut names, KeyCode::Slash as usize, '/', '?', '\0');
-    set(&mut names, KeyCode::LeftBracket as usize, '[', '{', '\0');
-    set(&mut names, KeyCode::RightBracket as usize, ']', '}', '\0');
-    set(&mut names, KeyCode::Semicolon as usize, ';', ':', '\0');
-    set(&mut names, KeyCode::Quote as usize, '\'', '"', '\0');
-    set(&mut names, KeyCode::Grave as usize, '`', '~', '\0');
-    set(&mut names, KeyCode::Backslash as usize, '\\', '|', '\0');
-    set(&mut names, KeyCode::Minus as usize, '-', '_', '\0');
-    set(&mut names, KeyCode::Plus as usize, '=', '+', '\0');
-
-    names
-}
-
-/// Lazy-initialized US key name table.
-static US_KEY_NAMES: std::sync::OnceLock<[KeyNameEntry; KEY_NAMES_COUNT]> =
-    std::sync::OnceLock::new();
-
-fn us_key_names() -> &'static [KeyNameEntry; KEY_NAMES_COUNT] {
-    US_KEY_NAMES.get_or_init(build_us_key_names)
-}
-
-/// Get the printable character for a key and state.
-///
-/// C++ parity: `WideChar Keyboard::getPrintableKey(UnsignedByte key, Int state)`.
-///
-/// * `state == 0` → `stdKey`
-/// * `state == 1` → `shifted`
-/// * `state == 2` → `shifted2`
-///
-/// Returns `'\0'` if the key has no printable representation or is out of range.
-pub fn get_printable_key(key: KeyCode, state: usize) -> char {
-    let idx = key as usize;
-    if idx >= KEY_NAMES_COUNT || state >= MAX_KEY_STATES {
-        return '\0';
-    }
-    let names = us_key_names();
-    match state {
-        0 => names[idx].std_key,
-        1 => names[idx].shifted,
-        2 => names[idx].shifted2,
-        _ => '\0',
-    }
-}
-
-/// Translate a key code to a printable character, respecting shift and caps-lock.
-///
-/// C++ parity: `WideChar Keyboard::translateKey(WideChar keyCode)`.
-///
-/// Returns `Some(char)` for printable keys, `None` for non-printable / modifier keys.
-pub fn translate_key(key: KeyCode, shift: bool, caps_lock: bool) -> Option<char> {
-    let idx = key as usize;
-    if idx >= KEY_NAMES_COUNT {
-        return None;
-    }
-
-    let names = us_key_names();
-    let std = names[idx].std_key;
-
-    // Modifier keys return None
-    if std == '\0' {
-        return None;
-    }
-
-    // C++ parity: if shift is held OR (caps-lock and the key is alphabetic),
-    // return the shifted form.
-    let is_alpha = std.is_ascii_alphabetic();
-    if shift || (caps_lock && is_alpha) {
-        let shifted = names[idx].shifted;
-        if shifted != '\0' {
-            return Some(shifted);
-        }
-    }
-
-    Some(std)
-}
-
 /// Keyboard input handler
 pub struct Keyboard {
     /// Current keyboard state
@@ -976,11 +731,6 @@ impl Keyboard {
         self.stats.events_processed += 1;
     }
 
-    /// Get and clear accumulated text input
-    pub fn take_text_input(&mut self) -> String {
-        std::mem::take(&mut self.text_input)
-    }
-
     /// Get current keyboard state
     pub fn state(&self) -> &KeyboardState {
         &self.state
@@ -1027,13 +777,6 @@ impl Keyboard {
         self.stats.reset();
     }
 
-    /// Configure key repeat settings
-    pub fn set_key_repeat(&mut self, delay_ms: u32, interval_ms: u32) {
-        self.state.set_repeat_config(
-            Duration::from_millis(delay_ms as u64),
-            Duration::from_millis(interval_ms as u64),
-        );
-    }
 }
 
 impl Default for Keyboard {
@@ -1130,68 +873,6 @@ mod tests {
     }
 
     #[test]
-    fn lifecycle_init_starts_clock_and_reset_preserves_owned_state() {
-        crate::test_support::ensure_ambient_host();
-        let mut first = crate::core::subsystems::create_keyboard();
-        let mut second = crate::core::subsystems::create_keyboard();
-        first.handle_key_simple(KeyCode::A, true);
-        second.handle_key_simple(KeyCode::B, true);
-        first.update();
-        second.update();
-        first.state.input_frame = 17;
-        first.init().unwrap();
-        assert_eq!(first.state.input_frame, 0);
-        first.handle_key_simple(KeyCode::A, true);
-        first.update();
-        first.update();
-        first.handle_text_input("pending");
-        let event_count = first.stats.events_processed;
-        first.reset().unwrap();
-        assert_eq!(first.state.input_frame, 2);
-        assert_eq!(first.take_text_input(), "pending");
-        assert_eq!(first.stats.events_processed, event_count);
-        assert!(first.state.is_key_down(KeyCode::A));
-        assert!(second.state.is_key_down(KeyCode::B));
-        assert_eq!(second.state.input_frame, 1);
-        first.reset_pressed_keys();
-        assert!(!first.state.is_key_down(KeyCode::A));
-        assert_eq!(first.state.input_frame, 2);
-        assert!(second.state.is_key_down(KeyCode::B));
-        assert_eq!(second.state.input_frame, 1);
-    }
-
-    #[test]
-    fn test_key_state_transitions() {
-        crate::test_support::ensure_ambient_host();
-        let mut state = KeyboardState::new();
-        let now = Instant::now();
-
-        // Test press
-        state.update_key(KeyCode::A, true, now);
-        assert_eq!(state.key_state(KeyCode::A), KeyState::JustPressed);
-        assert!(state.is_key_just_pressed(KeyCode::A));
-        assert!(state.is_key_down(KeyCode::A));
-
-        // Update frame
-        state.update_frame();
-        assert_eq!(state.key_state(KeyCode::A), KeyState::Pressed);
-        assert!(!state.is_key_just_pressed(KeyCode::A));
-        assert!(state.is_key_down(KeyCode::A));
-
-        // Test release
-        state.update_key(KeyCode::A, false, now);
-        assert_eq!(state.key_state(KeyCode::A), KeyState::JustReleased);
-        assert!(state.is_key_just_released(KeyCode::A));
-        assert!(!state.is_key_down(KeyCode::A));
-
-        // Update frame
-        state.update_frame();
-        assert_eq!(state.key_state(KeyCode::A), KeyState::Released);
-        assert!(!state.is_key_just_released(KeyCode::A));
-        assert!(!state.is_key_down(KeyCode::A));
-    }
-
-    #[test]
     fn test_modifier_tracking() {
         crate::test_support::ensure_ambient_host();
         let mut state = KeyboardState::new();
@@ -1239,22 +920,6 @@ mod tests {
     }
 
     #[test]
-    fn test_text_input() {
-        crate::test_support::ensure_ambient_host();
-        let mut keyboard = Keyboard::new();
-
-        keyboard.handle_text_input("Hello");
-        keyboard.handle_text_input(" World");
-
-        let text = keyboard.take_text_input();
-        assert_eq!(text, "Hello World");
-
-        // Text should be cleared after taking
-        let text2 = keyboard.take_text_input();
-        assert_eq!(text2, "");
-    }
-
-    #[test]
     fn test_keycode_conversion() {
         crate::test_support::ensure_ambient_host();
         assert_eq!(KeyCode::from(WinitKeyCode::KeyA), KeyCode::A);
@@ -1280,90 +945,4 @@ mod tests {
         );
     }
 
-    #[test]
-    fn test_get_printable_key_us_letters() {
-        crate::test_support::ensure_ambient_host();
-        assert_eq!(get_printable_key(KeyCode::A, 0), 'a');
-        assert_eq!(get_printable_key(KeyCode::A, 1), 'A');
-        assert_eq!(get_printable_key(KeyCode::Z, 0), 'z');
-        assert_eq!(get_printable_key(KeyCode::Z, 1), 'Z');
-    }
-
-    #[test]
-    fn test_get_printable_key_us_numbers() {
-        crate::test_support::ensure_ambient_host();
-        assert_eq!(get_printable_key(KeyCode::Num1, 0), '1');
-        assert_eq!(get_printable_key(KeyCode::Num1, 1), '!');
-        assert_eq!(get_printable_key(KeyCode::Num0, 0), '0');
-        assert_eq!(get_printable_key(KeyCode::Num0, 1), ')');
-    }
-
-    #[test]
-    fn test_get_printable_key_us_punctuation() {
-        crate::test_support::ensure_ambient_host();
-        assert_eq!(get_printable_key(KeyCode::Comma, 0), ',');
-        assert_eq!(get_printable_key(KeyCode::Comma, 1), '<');
-        assert_eq!(get_printable_key(KeyCode::Semicolon, 0), ';');
-        assert_eq!(get_printable_key(KeyCode::Semicolon, 1), ':');
-        assert_eq!(get_printable_key(KeyCode::Minus, 0), '-');
-        assert_eq!(get_printable_key(KeyCode::Minus, 1), '_');
-        assert_eq!(get_printable_key(KeyCode::Plus, 0), '=');
-        assert_eq!(get_printable_key(KeyCode::Plus, 1), '+');
-    }
-
-    #[test]
-    fn test_get_printable_key_numpad() {
-        crate::test_support::ensure_ambient_host();
-        assert_eq!(get_printable_key(KeyCode::NumPad5, 0), '5');
-        assert_eq!(get_printable_key(KeyCode::NumPadAdd, 0), '+');
-        assert_eq!(get_printable_key(KeyCode::NumPadEnter, 0), '\n');
-    }
-
-    #[test]
-    fn test_get_printable_key_special_keys() {
-        crate::test_support::ensure_ambient_host();
-        assert_eq!(get_printable_key(KeyCode::Space, 0), ' ');
-        assert_eq!(get_printable_key(KeyCode::Tab, 0), '\t');
-        assert_eq!(get_printable_key(KeyCode::Enter, 0), '\n');
-    }
-
-    #[test]
-    fn test_get_printable_key_non_printable() {
-        crate::test_support::ensure_ambient_host();
-        assert_eq!(get_printable_key(KeyCode::F1, 0), '\0');
-        assert_eq!(get_printable_key(KeyCode::Escape, 0), '\0');
-        assert_eq!(get_printable_key(KeyCode::LeftShift, 0), '\0');
-        assert_eq!(get_printable_key(KeyCode::Up, 0), '\0');
-    }
-
-    #[test]
-    fn test_translate_key_no_modifiers() {
-        crate::test_support::ensure_ambient_host();
-        assert_eq!(translate_key(KeyCode::A, false, false), Some('a'));
-        assert_eq!(translate_key(KeyCode::Num1, false, false), Some('1'));
-        assert_eq!(translate_key(KeyCode::Space, false, false), Some(' '));
-    }
-
-    #[test]
-    fn test_translate_key_shift() {
-        crate::test_support::ensure_ambient_host();
-        assert_eq!(translate_key(KeyCode::A, true, false), Some('A'));
-        assert_eq!(translate_key(KeyCode::Num1, true, false), Some('!'));
-        assert_eq!(translate_key(KeyCode::Comma, true, false), Some('<'));
-    }
-
-    #[test]
-    fn test_translate_key_caps_lock() {
-        crate::test_support::ensure_ambient_host();
-        assert_eq!(translate_key(KeyCode::A, false, true), Some('A'));
-        assert_eq!(translate_key(KeyCode::Num1, false, true), Some('1'));
-    }
-
-    #[test]
-    fn test_translate_key_non_printable() {
-        crate::test_support::ensure_ambient_host();
-        assert_eq!(translate_key(KeyCode::F1, false, false), None);
-        assert_eq!(translate_key(KeyCode::Escape, false, false), None);
-        assert_eq!(translate_key(KeyCode::LeftShift, false, false), None);
-    }
 }

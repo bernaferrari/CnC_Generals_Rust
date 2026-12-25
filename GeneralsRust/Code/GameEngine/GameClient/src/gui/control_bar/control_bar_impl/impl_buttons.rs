@@ -499,28 +499,6 @@ impl ControlBar {
         }
     }
 
-    pub(super) fn command_from_set_slot(
-        &self,
-        common_bar: &game_engine::common::ini::ini_command_button::ControlBar,
-        button: Option<&gamelogic::command_button::CommandButton>,
-    ) -> CommandButton {
-        let Some(button) = button else {
-            return Self::hidden_slot_button();
-        };
-        if (button.get_options_bits() & CommandOption::ScriptOnly as u32) != 0 {
-            return Self::hidden_slot_button();
-        }
-        let mut cmd = if let Some(common_button) =
-            common_bar.find_command_button_resolved(button.get_name())
-        {
-            Self::command_from_definition(common_button)
-        } else {
-            Self::command_from_logic_button(button)
-        };
-        self.apply_need_special_power_science(&mut cmd, button);
-        cmd
-    }
-
     /// Populate a command slot purely from this bar's canonical CommandButton
     /// catalog (C++ its engine's `TheControlBar` definitions). A slot name
     /// with no authored definition hides the slot, matching the receiving

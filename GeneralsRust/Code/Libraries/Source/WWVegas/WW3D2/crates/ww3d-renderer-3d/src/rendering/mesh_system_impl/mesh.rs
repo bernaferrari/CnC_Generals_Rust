@@ -186,22 +186,6 @@ impl MeshClass {
         }
     }
 
-    /// Replace the pose. CPU queries materialize deformed vertices on demand.
-    pub fn set_bone_palette_slice(&mut self, matrices: &[Mat4]) {
-        let storage = self.bone_palette.get_or_insert_with(Default::default);
-        let palette = Arc::make_mut(storage);
-        palette.clear();
-        palette.extend_from_slice(matrices);
-        self.refresh_bone_palette();
-    }
-
-    /// Retain an already sampled palette's allocation when its caller owns it.
-    /// C++ skins consume their container's HTree transforms without copying a
-    /// second palette (mesh.cpp:412-437); deformation remains identical here.
-    pub fn set_bone_palette(&mut self, matrices: Vec<Mat4>) {
-        self.set_shared_bone_palette(Arc::new(matrices));
-    }
-
     pub fn set_shared_bone_palette(&mut self, matrices: Arc<Vec<Mat4>>) {
         self.bone_palette = Some(matrices);
         self.refresh_bone_palette();
@@ -829,86 +813,9 @@ impl MeshClass {
         }
     }
 
-    /// Update skin deformation - equivalent to C++ MeshClass::update_skin
-    pub fn update_skin(&mut self) {
-        let is_skinned = self
-            .model
-            .as_ref()
-            .map(|model| model.get_flag(MeshGeometryClass::SKIN))
-            .unwrap_or(false);
-
-        if !is_skinned {
-            self.clear_deformed_world_vertices();
-            return;
-        }
-
-        let _ = self.recompute_deformed_vertices_from_palette();
-        self.update_cached_bounding_volumes();
-    }
-
-    /// Get deformed vertices for skin - equivalent to C++ MeshClass::Get_Deformed_Vertices
-    pub fn get_deformed_vertices(&self, vertices: &mut Vec<W3dVectorStruct>) {
-        vertices.clear();
-
-        let Some(model) = &self.model else {
-            return;
-        };
-
-        let output_positions: Vec<Vec3> = if model.get_flag(MeshGeometryClass::SKIN) {
-            if let Some(cached) = self.deformed_world_vertices.as_ref() {
-                cached.clone()
-            } else if let Some(computed) = self.compute_deformed_vertices_from_palette() {
-                computed
-            } else {
-                model
-                    .vertices
-                    .iter()
-                    .map(|vertex| Vec3::new(vertex.x, vertex.y, vertex.z))
-                    .collect()
-            }
-        } else {
-            model
-                .vertices
-                .iter()
-                .map(|vertex| Vec3::new(vertex.x, vertex.y, vertex.z))
-                .collect()
-        };
-
-        vertices.reserve(output_positions.len());
-        for position in output_positions {
-            vertices.push(W3dVectorStruct {
-                x: position.x,
-                y: position.y,
-                z: position.z,
-            });
-        }
-    }
-
-    /// Make mesh unique in renderer - equivalent to C++ MeshClass::Make_Unique
-    pub fn make_unique(&mut self) {
-        if let Some(model_arc) = &mut self.model {
-            // Ensure unique before mutating
-            if let Some(model_mut) = Arc::get_mut(model_arc) {
-                model_mut.make_geometry_unique();
-            } else {
-                let mut cloned = (**model_arc).clone();
-                cloned.make_geometry_unique();
-                *model_arc = Arc::new(cloned);
-            }
-
-            // Update any cached data that might reference shared geometry
-            self.update_cached_bounding_volumes();
-        }
-    }
-
     /// Get collision type - equivalent to C++ Get_Collision_Type
     pub fn get_collision_type(&self) -> u32 {
         self.collision_type
-    }
-
-    /// Set collision type - equivalent to C++ Set_Collision_Type
-    pub fn set_collision_type(&mut self, collision_type: u32) {
-        self.collision_type = collision_type;
     }
 
     /// Check if mesh contains a point - equivalent to C++ MeshClass::Contains

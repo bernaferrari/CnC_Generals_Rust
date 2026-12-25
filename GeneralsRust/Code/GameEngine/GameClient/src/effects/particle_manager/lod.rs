@@ -82,20 +82,6 @@ impl ParticleSystemManager {
         self.can_create_particle_after_lod(priority)
     }
 
-    /// Check if we can create a particle with given priority (matches C++ createParticle logic)
-    pub(super) fn can_create_particle_with_lod(
-        &mut self,
-        priority: ParticlePriorityType,
-        lod: &mut dyn ParticleLod,
-    ) -> bool {
-        // Check LOD skip (C++ lines 1680-1683)
-        if lod.should_skip(priority) {
-            return false;
-        }
-
-        self.can_create_particle_after_lod(priority)
-    }
-
     /// C++1694-1709: called only after the original LOD and field gates.
     fn can_create_particle_after_lod(&mut self, priority: ParticlePriorityType) -> bool {
         // ALWAYS_RENDER bypasses all limits (C++ lines 1694-1696)

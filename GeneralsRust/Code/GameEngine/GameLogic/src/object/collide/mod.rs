@@ -23,10 +23,7 @@ pub mod squish_collide;
 pub use generals_sim::object::collision_geometry;
 
 // Re-export key collision types for convenience
-pub use collision_geometry::{
-    CollideInfo, CollideLocAndNormal, GeometryInfo, GeometryType, collide_test_dispatch,
-    collision_test,
-};
+pub use collision_geometry::{CollideInfo, CollideLocAndNormal, GeometryInfo, GeometryType, collide_test_dispatch};
 pub use collision_response::{CollisionResponseConfig, CollisionResponseHandler, CollisionResponseType};
 pub use collision_system::{CollisionSystem, CollisionSystemStatistics};
 pub use partition_manager::{
@@ -531,20 +528,6 @@ impl CollisionManager {
         normal: &Coord3D,
     ) -> Result<(), CollisionError> {
         self.handle_collision_with_owner(object_id, None, other, loc, normal, None)
-    }
-
-    /// Dispatch a collision through the exact owner retained by the collision
-    /// system's contact pass. The ID-based API remains for standalone callers.
-    pub(crate) fn handle_collision_for_owner(
-        &self,
-        object_id: ObjectId,
-        owner: &Arc<RwLock<Object>>,
-        other: Option<&dyn GameObject>,
-        loc: &Coord3D,
-        normal: &Coord3D,
-        physics: Option<&mut AuthoredContactPhysics<'_>>,
-    ) -> Result<(), CollisionError> {
-        self.handle_collision_with_owner(object_id, Some(owner), other, loc, normal, physics)
     }
 
     fn handle_collision_with_owner(

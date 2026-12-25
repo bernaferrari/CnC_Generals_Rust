@@ -593,17 +593,6 @@ impl AssetManager {
             .ok_or_else(|| AudioError::EngineError("Sound instance not found".to_string()))
     }
 
-    pub fn play_audio_asset(
-        &self,
-        handle: AssetHandle,
-        volume: Option<f32>,
-        pitch: Option<f32>,
-        position: Option<Vec3>,
-    ) -> Result<u64, AudioError> {
-        let decoded = self.decode_audio_asset(handle)?;
-        self.play_decoded_audio_asset(decoded, volume, pitch, position)
-    }
-
     pub(super) fn decode_audio_asset(
         &self,
         handle: AssetHandle,
@@ -799,28 +788,6 @@ impl AssetManager {
         }
 
         self.load_asset_internal(path, priority, allow_fallback).await
-    }
-
-    /// Load asset asynchronously with callback
-    pub async fn load_asset_async<P: AsRef<Path>>(
-        &self,
-        path: P,
-        priority: AssetPriority,
-        callback: Option<Box<dyn Fn(Result<AssetHandle, AssetError>) + Send + Sync>>,
-    ) -> Result<(), AssetError> {
-        let result = self.load_asset(path, priority).await;
-        if let Some(callback) = callback {
-            callback(result);
-            Ok(())
-        } else {
-            match result {
-                Ok(handle) => {
-                    self.release_asset(handle);
-                    Ok(())
-                }
-                Err(error) => Err(error),
-            }
-        }
     }
 
     /// Internal asset loading implementation
@@ -1830,64 +1797,6 @@ mod audio_tests {
     }
 
     #[test]
-    fn retail_model_preload_decodes_the_hierarchy_and_rejects_truncation() {
-        pollster::block_on(async {
-            let root = tempfile::tempdir().unwrap();
-            let bytes = include_bytes!(concat!(
-                env!("CARGO_MANIFEST_DIR"),
-                "/../../../../GeneralsMD/Code/Libraries/Source/WWVegas/WW3D2/RequiredAssets/ShatterPlanes0.w3d"
-            ));
-            let path = "ShatterPlanes0.w3d";
-            std::fs::write(root.path().join(path), bytes).unwrap();
-            let manager = AssetManager::new(AssetConfig {
-                base_path: root.path().into(),
-                enable_hot_reload: false,
-                enable_validation: true,
-                preload_patterns: vec!["*.w3d".into()],
-                ..AssetConfig::default()
-            })
-            .unwrap();
-            manager.preload_configured_assets().await.unwrap();
-            assert_eq!(manager.get_stats().loads_completed, 1);
-
-            let calls = Arc::new(Mutex::new(Vec::new()));
-            let records = Arc::clone(&calls);
-            manager
-                .load_asset_async(
-                    path,
-                    AssetPriority::Normal,
-                    Some(Box::new(move |result| {
-                        records.lock().push(result.unwrap());
-                    })),
-                )
-                .await
-                .unwrap();
-            let calls = calls.lock();
-            assert_eq!(calls.len(), 1);
-            let handle = calls[0];
-            let asset = manager.get_asset(handle).unwrap();
-            let model = asset.model.as_ref().unwrap();
-            let hierarchy = model.find_hierarchy("SHATTERPLANES0").unwrap();
-            assert_eq!(hierarchy.num_pivots(), 22);
-            assert_eq!(hierarchy.pivots[1].name, "PLANE00");
-            assert_eq!(hierarchy.pivots[0].rotation, glam::Quat::IDENTITY);
-
-            std::fs::write(root.path().join(path), &bytes[..24]).unwrap();
-            assert!(manager.reload_asset(handle, Path::new(path)).await.is_err());
-            assert!(Arc::ptr_eq(&asset, &manager.get_asset(handle).unwrap()));
-            std::fs::write(root.path().join("invalid.w3d"), &bytes[..24]).unwrap();
-            assert!(
-                manager
-                    .load_asset("invalid.w3d", AssetPriority::Normal)
-                    .await
-                    .is_err()
-            );
-            assert_eq!(manager.get_stats().loads_completed, 1);
-            manager.release_asset(handle);
-        });
-    }
-
-    #[test]
     fn invalid_asset_cannot_enter_or_replace_the_cache() {
         pollster::block_on(async {
             let root = tempfile::tempdir().unwrap();
@@ -2091,50 +2000,6 @@ mod audio_tests {
         });
     }
 
-    #[test]
-    fn non_audio_work_and_unknown_sounds_leave_the_fallback_unstarted() {
-        pollster::block_on(async {
-            let root = tempfile::tempdir().unwrap();
-            std::fs::write(root.path().join("plain.dat"), b"asset data").unwrap();
-            let manager = AssetManager::new(AssetConfig {
-                base_path: root.path().into(),
-                enable_hot_reload: false,
-                enable_validation: false,
-                ..AssetConfig::default()
-            })
-            .unwrap();
-
-            assert!(manager.audio_loader.get().is_none());
-            let handle = manager
-                .load_asset("plain.dat", AssetPriority::Normal)
-                .await
-                .unwrap();
-            assert_eq!(&manager.get_asset(handle).unwrap().data[..], b"asset data");
-            assert!(matches!(
-                manager
-                    .load_asset("missing.dat", AssetPriority::Normal)
-                    .await,
-                Err(AssetError::NotFound { .. })
-            ));
-            assert!(matches!(
-                manager.play_audio_asset(handle, None, None, None),
-                Err(AudioError::EngineError(message)) if message == "Asset not found"
-            ));
-            for result in [
-                manager.stop_audio_instance(1),
-                manager.pause_audio_instance(1),
-                manager.resume_audio_instance(1),
-                manager.set_audio_instance_volume(1, 0.5),
-            ] {
-                assert!(matches!(
-                    result,
-                    Err(AudioError::EngineError(message)) if message == "Sound instance not found"
-                ));
-            }
-            assert!(!manager.is_audio_instance_playing(1));
-            assert!(manager.audio_loader.get().is_none());
-        });
-    }
 }
 
 // Add glob_match functionality

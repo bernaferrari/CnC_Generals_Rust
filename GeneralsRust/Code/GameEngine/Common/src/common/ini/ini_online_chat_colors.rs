@@ -58,42 +58,6 @@ pub enum GSColorIndex {
     MOTDHeading = 26,
 }
 
-impl GSColorIndex {
-    /// Convert from usize to GSColorIndex
-    pub fn from_usize(value: usize) -> Option<Self> {
-        match value {
-            0 => Some(GSColorIndex::Default),
-            1 => Some(GSColorIndex::CurrentRoom),
-            2 => Some(GSColorIndex::Room),
-            3 => Some(GSColorIndex::Game),
-            4 => Some(GSColorIndex::GameFull),
-            5 => Some(GSColorIndex::GameCRCMismatch),
-            6 => Some(GSColorIndex::PlayerNormal),
-            7 => Some(GSColorIndex::PlayerOwner),
-            8 => Some(GSColorIndex::PlayerBuddy),
-            9 => Some(GSColorIndex::PlayerSelf),
-            10 => Some(GSColorIndex::PlayerIgnored),
-            11 => Some(GSColorIndex::ChatNormal),
-            12 => Some(GSColorIndex::ChatEmote),
-            13 => Some(GSColorIndex::ChatOwner),
-            14 => Some(GSColorIndex::ChatOwnerEmote),
-            15 => Some(GSColorIndex::ChatPrivate),
-            16 => Some(GSColorIndex::ChatPrivateEmote),
-            17 => Some(GSColorIndex::ChatPrivateOwner),
-            18 => Some(GSColorIndex::ChatPrivateOwnerEmote),
-            19 => Some(GSColorIndex::ChatBuddy),
-            20 => Some(GSColorIndex::ChatSelf),
-            21 => Some(GSColorIndex::AcceptTrue),
-            22 => Some(GSColorIndex::AcceptFalse),
-            23 => Some(GSColorIndex::MapSelected),
-            24 => Some(GSColorIndex::MapUnselected),
-            25 => Some(GSColorIndex::MOTD),
-            26 => Some(GSColorIndex::MOTDHeading),
-            _ => None,
-        }
-    }
-}
-
 /// Online chat colors container
 ///
 /// Contains all color values used for GameSpy online chat.
@@ -152,11 +116,6 @@ impl OnlineChatColors {
         self.colors[index as usize]
     }
 
-    /// Get a color by raw index
-    pub fn get_color_by_index(&self, index: usize) -> Option<u32> {
-        self.colors.get(index).copied()
-    }
-
     /// Set a color by index
     pub fn set_color(&mut self, index: usize, color: u32) -> INIResult<()> {
         if index >= GSCOLOR_MAX {
@@ -172,14 +131,6 @@ impl OnlineChatColors {
         ((a as u32) << 24) | ((r as u32) << 16) | ((g as u32) << 8) | (b as u32)
     }
 
-    /// Extract RGBA components from a packed color
-    pub fn extract_color(color: u32) -> (u8, u8, u8, u8) {
-        let a = ((color >> 24) & 0xFF) as u8;
-        let r = ((color >> 16) & 0xFF) as u8;
-        let g = ((color >> 8) & 0xFF) as u8;
-        let b = (color & 0xFF) as u8;
-        (r, g, b, a)
-    }
 }
 
 // ============================================================================

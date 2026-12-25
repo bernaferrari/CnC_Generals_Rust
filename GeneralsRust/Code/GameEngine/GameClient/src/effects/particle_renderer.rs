@@ -11,7 +11,6 @@ use std::sync::Arc;
 
 use super::particle_manager::*;
 use super::particle_system::{Particle, ParticleSystem};
-use super::weather_complete::WeatherParticle;
 use crate::system::smudge::get_smudge_manager;
 
 #[path = "particle_render_frame.rs"]
@@ -32,7 +31,6 @@ pub use gas_volume::GasLight;
 mod volumetric_pass;
 
 pub use decal_mesh::{DecalVertex, ParticleGroundHeight};
-pub use particle_quad::{expand_particle_world_corners, particle_ground_quad_axes};
 pub use prepared_frame::{
     COLLAPSE_DUST_SECONDS, CRASH_BREAKUP_SECONDS, CollapseDust, CLOUD_TICKS, CrashBreakup, GunRound, Motor, Wake, Burst, BurstKind, Charge, ChargeKind, SmokingHull, SCAR_SECONDS, SkyBeam, Worksite, Zone, ZoneKind, Liquid, Spout, GroundBlast, NuclearBurst,
     ParticleRenderFrame, SlideSpray, SprayKind, collapse_jets, slide_spray_puffs,
@@ -170,95 +168,6 @@ struct ParticleViewUpload {
     sunlight: [f32; 4],
 }
 
-/// Particle batch for rendering (groups particles by shader type and texture).
-pub struct ParticleBatch {
-    /// Shader type for this batch
-    pub shader_type: ParticleShaderType,
-    /// Texture name/path
-    pub texture_name: String,
-    /// Particle vertices
-    pub vertices: Vec<ParticleVertex>,
-    /// Needs buffer update
-    pub dirty: bool,
-}
-
-impl ParticleBatch {
-    pub fn new(shader_type: ParticleShaderType, texture_name: String) -> Self {
-        Self {
-            shader_type,
-            texture_name,
-            vertices: Vec::with_capacity(MAX_PARTICLES_PER_BATCH),
-            dirty: true,
-        }
-    }
-
-    /// Compatibility adapter for a single point through the same volume group algorithm.
-    pub fn add_volume_particle(
-        &mut self,
-        particle: &Particle,
-        system: &ParticleSystem,
-        camera_position: [f32; 3],
-    ) {
-        self.append_volume_group(&[particle], system, camera_position);
-    }
-
-    fn append_volume_group(
-        &mut self,
-        particles: &[&Particle],
-        system: &ParticleSystem,
-        camera_position: [f32; 3],
-    ) {
-        let Some(first) = particles.first() else {
-            return;
-        };
-        debug_assert!(particles.len() <= MAX_PARTICLES_PER_BATCH);
-        // ParticleSys.h:560 returns a fixed six layers for VOLUME_PARTICLE;
-        // the serialized m_volumeParticleDepth is not the render-time selector.
-        let depth = if system.info().particle_type == ParticleType::VolumeParticle {
-            OPTIMUM_VOLUME_PARTICLE_DEPTH.min(MAX_VOLUME_PARTICLE_DEPTH) as usize
-        } else {
-            1
-        };
-        self.vertices.reserve(particles.len() * depth);
-        let camera_position = Vec3::from(camera_position);
-        let reciprocal_depth = 0.1 / depth as f32;
-        // PointGroup::RenderVolumeParticle (pointgr.cpp:1626-1814) renders
-        // every source point in a layer before beginning the next layer.
-        for layer in 0..depth {
-            // The original dereferences current_size, not current_size[i].
-            let shift = layer as f32 * first.size * reciprocal_depth;
-            for particle in particles {
-                let mut vertex = particle_billboard_vertex(particle, system);
-                if system.should_billboard() {
-                    let mut toward_camera = camera_position - particle.position;
-                    // Vector3::Normalize leaves a zero-length vector unchanged.
-                    let length_squared = toward_camera.length_squared();
-                    if length_squared != 0.0 {
-                        toward_camera *= 1.0 / length_squared.sqrt();
-                    }
-                    let position = particle.position + toward_camera * shift;
-                    vertex.position = position.to_array();
-                }
-                // The C++ attenuation block is commented out: retain full alpha.
-                self.vertices.push(vertex);
-            }
-        }
-        self.dirty = true;
-    }
-
-    /// Clear batch.
-    pub fn clear(&mut self) {
-        self.vertices.clear();
-        self.dirty = true;
-    }
-}
-
-/// C++ billboard instance vertex used by the wgpu particle pass.
-#[must_use]
-pub fn bake_particle_gpu_vertex(particle: &Particle, system: &ParticleSystem) -> ParticleVertex {
-    particle_billboard_vertex(particle, system)
-}
-
 pub fn bake_particle_system_gpu_mesh(system: &ParticleSystem) -> Vec<ParticleVertex> {
     let info = system.info();
     let mut vertices = Vec::new();
@@ -320,11 +229,6 @@ pub fn begin_particle_heat_smudge_frame_on(
     let _ = manager.add_smudge_set();
 }
 
-/// Ownerless harness compatibility for the original ambient manager.
-pub fn begin_particle_heat_smudge_frame() {
-    begin_particle_heat_smudge_frame_on(&get_smudge_manager());
-}
-
 /// Convert a SMUD-prefixed particle-name system into `TheSmudgeManager` heat smudges.
 /// C++ `W3DParticleSys.cpp:142-172` — never drawn as sprites.
 pub fn feed_system_heat_smudges_on(
@@ -368,14 +272,6 @@ pub fn feed_system_heat_smudges_on(
     let prev = manager.get_smudge_count_last_frame();
     manager.set_smudge_count_last_frame(prev.saturating_add(added));
     visible
-}
-
-/// Ownerless harness compatibility for the original ambient manager.
-pub fn feed_system_heat_smudges(
-    system: &ParticleSystem,
-    random: &mut dyn FnMut(f32, f32) -> f32,
-) -> usize {
-    feed_system_heat_smudges_on(system, random, &get_smudge_manager())
 }
 
 fn particle_billboard_vertex(particle: &Particle, system: &ParticleSystem) -> ParticleVertex {
@@ -620,26 +516,6 @@ impl ParticleRenderer {
             gas: Default::default(),
             stats: ParticleRenderStats::default(),
         })
-    }
-
-    /// Enable or disable the reduced-resolution volumetric pass for Enhanced
-    /// atmospheric particles. Defaults to `true` when `opaque_depth` is
-    /// available; Classic batches always render directly at full resolution.
-    pub fn set_volumetric_half_res(&mut self, enabled: bool) {
-        self.volumetric.set_enabled(enabled);
-    }
-
-    /// Whether the reduced-resolution volumetric pass is enabled.
-    #[must_use]
-    pub fn volumetric_half_res(&self) -> bool {
-        self.volumetric.is_enabled()
-    }
-
-    /// Allocated reduced-resolution volumetric target dimensions, or `None` if no
-    /// volumetric frame has been rendered yet.
-    #[must_use]
-    pub fn volumetric_target_size(&self) -> Option<(u32, u32)> {
-        self.volumetric.target_size()
     }
 
     /// Start a frame of effect geometry: the per-call passes (weather,

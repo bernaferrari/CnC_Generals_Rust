@@ -21,13 +21,6 @@ impl WindowManager {
     ) -> WindowResult<()> {
         self.set_focus_with_selected(window, effects, None)
     }
-    pub fn navigate_tab(
-        &mut self,
-        direction: TabDirection,
-        effects: &mut crate::gui::game_window::WindowEventEffects<'_>,
-    ) {
-        self.navigate_tab_with_selected(direction, effects, None)
-    }
     /// Set keyboard focus to a window
     pub(crate) fn set_focus_with_selected(
         &mut self,

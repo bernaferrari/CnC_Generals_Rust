@@ -279,27 +279,6 @@ impl TerrainType {
         !self.name.is_empty()
     }
 
-    pub fn can_unit_pass(&self, unit_type: &str) -> bool {
-        match unit_type.to_lowercase().as_str() {
-            "infantry" => self.movement_modifiers.can_pass_infantry,
-            "vehicle" => self.movement_modifiers.can_pass_vehicle,
-            "tank" => self.movement_modifiers.can_pass_tank,
-            "aircraft" => self.movement_modifiers.can_pass_aircraft,
-            "naval" => self.movement_modifiers.can_pass_naval,
-            _ => false,
-        }
-    }
-
-    pub fn get_speed_modifier(&self, unit_type: &str) -> f32 {
-        match unit_type.to_lowercase().as_str() {
-            "infantry" => self.movement_modifiers.infantry_speed,
-            "vehicle" => self.movement_modifiers.vehicle_speed,
-            "tank" => self.movement_modifiers.tank_speed,
-            "aircraft" => self.movement_modifiers.aircraft_speed,
-            "naval" => self.movement_modifiers.naval_speed,
-            _ => 1.0,
-        }
-    }
 }
 
 // Only the frozen immutable definition catalogue uses this JSON adapter.
@@ -436,16 +415,6 @@ pub fn initialize_terrain_types() -> crate::common::owned_lock::ProjectedRwLock<
     TerrainTypes,
 > {
     crate::common::common_services::common_services().ini.terrain_types_handle()
-}
-
-/// Get the terrain registry if it has already been initialized
-pub fn get_terrain_types() -> Option<
-    crate::common::owned_lock::ProjectedRwLock<
-        crate::common::ini_stores::WorldIniDefs,
-        TerrainTypes,
-    >,
-> {
-    Some(crate::common::common_services::common_services().ini.terrain_types_handle())
 }
 
 /// Parse a boolean value from string
@@ -615,22 +584,6 @@ impl TerrainTokenParser {
     }
 }
 
-fn parse_terrain_file_into(target: &mut TerrainTypes, path: &Path) -> TerrainResult<()> {
-    if !path.exists() {
-        trace!("Terrain INI '{}' not found; skipping", path.display());
-        return Ok(());
-    }
-
-    let file = File::open(path).map_err(|err| {
-        TerrainError::ParseError(format!(
-            "Failed to open terrain INI '{}': {}",
-            path.display(),
-            err
-        ))
-    })?;
-    parse_terrain_reader_into(target, path, BufReader::new(file))
-}
-
 // One existing line parser for both owned archive bytes and loose files.
 fn parse_terrain_reader_into(
     target: &mut TerrainTypes,
@@ -761,33 +714,6 @@ pub fn read_terrain_definition_sources(sources: &[(&str, &[u8])]) -> TerrainResu
         parse_terrain_reader_into(&mut combined, Path::new(name), std::io::Cursor::new(bytes))?;
     }
     Ok(combined)
-}
-
-/// Parse ordered loose sources with the same registration/default/list kernel.
-pub fn read_terrain_definition_files(paths: &[PathBuf]) -> TerrainResult<TerrainTypes> {
-    let mut combined = TerrainTypes::new();
-    for path in paths {
-        parse_terrain_file_into(&mut combined, path)?;
-    }
-    Ok(combined)
-}
-
-/// Explicit application compatibility publication. Detached visuals do not use it.
-pub fn load_terrain_definitions(paths: &[PathBuf]) -> TerrainResult<usize> {
-    if paths.is_empty() {
-        return Ok(get_terrain_types()
-            .map(|handle| handle.read().get_terrain_count())
-            .unwrap_or(0));
-    }
-    let combined = read_terrain_definition_files(paths)?;
-    let registry = initialize_terrain_types();
-    let mut guard = registry.write();
-    *guard = combined;
-
-    let count = guard.get_terrain_count();
-    debug!("Terrain registry initialised with {} entries", count);
-
-    Ok(count)
 }
 
 #[cfg(test)]
@@ -971,15 +897,6 @@ mod tests {
     }
 
     #[test]
-    fn test_terrain_registry_singleton() {
-        let handle_a = initialize_terrain_types();
-        let handle_b = initialize_terrain_types();
-
-        assert!(handle_a.same_group(&handle_b));
-        assert!(get_terrain_types().is_some());
-    }
-
-    #[test]
     fn test_validate_name() {
         assert!(IniTerrain::validate_name(&AsciiString::from("ValidName")));
         assert!(!IniTerrain::validate_name(&AsciiString::from("")));
@@ -1021,83 +938,6 @@ mod tests {
         assert_eq!(TerrainSurface::from_class_name("unknown"), None);
     }
 
-    #[test]
-    fn test_parse_terrain_file_into() {
-        use std::fs;
-        use std::time::{SystemTime, UNIX_EPOCH};
-
-        let unique = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .unwrap_or_default()
-            .as_nanos();
-        let path = std::env::temp_dir().join(format!("terrain_test_{}.ini", unique));
-        let contents = r#"
-            Terrain TestSample
-              Texture = SampleTexture.tga
-              Class = ROCK
-              BlendEdges = Yes
-              RestrictConstruction = No
-            End
-        "#;
-        fs::write(&path, contents).expect("failed to write temp terrain ini");
-
-        let mut manager = TerrainTypes::new();
-        super::parse_terrain_file_into(&mut manager, &path).expect("failed to parse terrain INI");
-
-        let terrain = manager
-            .find_terrain(&AsciiString::from("TestSample"))
-            .expect("Terrain definition missing");
-        assert_eq!(terrain.texture_name.as_str(), "SampleTexture.tga");
-        assert_eq!(terrain.surface_type, TerrainSurface::Rock);
-        assert_eq!(terrain.terrain_class.as_str(), "ROCK");
-        assert!(terrain.blend_edge_texture);
-        assert!(!terrain.restrict_construction);
-
-        let count = load_terrain_definitions(&[path.clone()]).expect("failed to load terrain INI");
-        assert_eq!(count, 1);
-        let registry = get_terrain_types().expect("registry not initialised");
-        let guard = registry.read();
-        assert!(
-            guard
-                .find_terrain(&AsciiString::from("TestSample"))
-                .is_some()
-        );
-
-        let _ = fs::remove_file(&path);
-    }
-
-    #[test]
-    fn terrain_file_rejects_missing_end_and_unknown_fields() {
-        use std::fs;
-        use std::time::{SystemTime, UNIX_EPOCH};
-
-        let unique = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .unwrap_or_default()
-            .as_nanos();
-        let missing_end_path =
-            std::env::temp_dir().join(format!("terrain_missing_end_{}.ini", unique));
-        let unknown_field_path =
-            std::env::temp_dir().join(format!("terrain_unknown_field_{}.ini", unique));
-
-        fs::write(
-            &missing_end_path,
-            "Terrain BadTerrain\nTexture = SampleTexture.tga\nClass = ROCK\n",
-        )
-        .expect("failed to write missing-End terrain ini");
-        fs::write(
-            &unknown_field_path,
-            "Terrain BadTerrain\nTexture = SampleTexture.tga\nSurface = Rock\nEnd\n",
-        )
-        .expect("failed to write unknown-field terrain ini");
-
-        let mut manager = TerrainTypes::new();
-        assert!(super::parse_terrain_file_into(&mut manager, &missing_end_path).is_err());
-        assert!(super::parse_terrain_file_into(&mut manager, &unknown_field_path).is_err());
-
-        let _ = fs::remove_file(&missing_end_path);
-        let _ = fs::remove_file(&unknown_field_path);
-    }
 }
 
 #[cfg(test)]

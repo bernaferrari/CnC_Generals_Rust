@@ -27,9 +27,7 @@ pub mod wgpu_main_renderer;
 pub mod wgpu_renderer;
 
 // New modules for complete feature parity
-pub mod box_render_obj;
 pub mod dynamic_mesh;
-pub mod line3d_render_obj;
 pub mod mesh_builder;
 pub mod ring_render_obj;
 pub mod segment_line_renderer;
@@ -37,17 +35,14 @@ pub mod sphere_render_obj;
 
 // Render state machine components
 pub mod render_state;
-pub mod sort_system;
 
 // Batch rendering for draw call optimization
 pub mod batching;
 
 // Advanced rendering features (matching C++ visual fidelity)
-pub mod debug_render_modes;
 pub mod post_process;
 pub mod projected_shroud;
 pub mod reflection_system;
-pub mod render_target;
 
 // Core mesh rendering components (Package 1: Core Mesh Rendering System)
 pub mod mesh_geometry;
@@ -62,11 +57,8 @@ pub use crate::scene_system::{
 
 // Re-export mesh model types for convenience
 pub use mesh_geometry::{GeometryFlags, MeshGeometry, ShareBuffer, TriIndex};
-pub use mesh_mat_desc::{
-    ColorSourceType, MAX_COLOR_ARRAYS, MAX_PASSES, MAX_TEX_STAGES, MAX_UV_ARRAYS, MatBuffer,
-    MeshMatDesc, TexBuffer, UVBuffer,
-};
-pub use mesh_model::{GapFiller, MaterialInfo, MeshModel};
+pub use mesh_mat_desc::{ColorSourceType, MAX_PASSES, MAX_TEX_STAGES};
+pub use mesh_model::MaterialInfo;
 
 // Re-export procedural render objects
 pub use ring_render_obj::RingRenderObj;

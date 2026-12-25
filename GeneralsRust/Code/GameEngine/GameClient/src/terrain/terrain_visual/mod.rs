@@ -26,29 +26,16 @@ use super::roads::{
 };
 use super::scorch_mesh::{ScorchMark, TerrainScorchBuffer};
 use super::terrain_tracks::{TerrainTrackHeightProvider, TerrainTracksConfig};
-use super::textures::{
-    MAX_BLEND_WEIGHTS, NUM_SOURCE_TILES, TerrainTexture, TerrainTextures, TextureId, TextureKind,
-    TextureRule, TextureWeights, TileData,
-};
+use super::textures::{NUM_SOURCE_TILES, TerrainTexture, TerrainTextures, TextureId, TextureKind, TextureRule, TileData};
 use super::tree_buffer::{
     TREE_MAX_GLOBAL_LIGHTS, TreeGpuVertex, TreeGpuVertexDynamic, TreeGpuVertexStatic,
     TreeObjectLight, TreeSwayGpuUniform, TreeVertexRangeUpdate, W3DTreeBuffer,
     fill_tree_gpu_upload_vertices,
 };
-use super::w3d_overlay_mesh::{
-    BRIDGE_FLOAT_AMT, DEFAULT_ROAD_SCALE, OverlayGpuVertex, ROAD_FLOAT_AMOUNT, WaterGpuVertex,
-    bake_bridge_span, bake_straight_road_section, bake_water_tiles_world,
-    compute_standing_water_diffuse_from_lights,
-    default_sectional_bridge_model, fill_bridge_gpu_upload_vertices, fill_road_gpu_upload_vertices,
-    fill_water_gpu_upload_vertices,
-};
+use super::w3d_overlay_mesh::{BRIDGE_FLOAT_AMT, OverlayGpuVertex, ROAD_FLOAT_AMOUNT, WaterGpuVertex, bake_bridge_span, bake_straight_road_section, bake_water_tiles_world, compute_standing_water_diffuse_from_lights, default_sectional_bridge_model, fill_bridge_gpu_upload_vertices, fill_road_gpu_upload_vertices, fill_water_gpu_upload_vertices};
 use crate::fx_list::{DisplayDynamicLight, do_the_dynamic_light};
 
-use super::{
-    ExtraBlendDrawMesh, HeightMap, RoadSystem, TerrainConfig, TerrainError, TerrainLOD,
-    TerrainModification, TerrainResult, TerrainStats, TerrainTracksRenderObjClassSystem,
-    TerrainVertex, TerrainVisual, WaterSystem, calculate_terrain_lod,
-};
+use super::{HeightMap, RoadSystem, TerrainConfig, TerrainError, TerrainLOD, TerrainResult, TerrainStats, TerrainTracksRenderObjClassSystem, TerrainVertex, TerrainVisual, WaterSystem, calculate_terrain_lod};
 use bytemuck::cast_slice;
 use game_engine::common::ascii_string::AsciiString;
 use game_engine::common::global_data;

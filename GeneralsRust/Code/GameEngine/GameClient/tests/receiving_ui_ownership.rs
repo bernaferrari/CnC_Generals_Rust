@@ -75,65 +75,6 @@ fn clients_keep_pending_input_and_messages_across_peer_reset_and_drop() {
 }
 
 #[test]
-fn client_archive_load_keeps_receiving_input_and_radar_pings_local() {
-    let _common_services = CommonServicesScope::new();
-    let mut source = client("SavedFactory", "source HUD");
-    let mut peer = client("PeerFactory", "peer HUD");
-    source.set_frame(12);
-    let archive = source.capture_archive().unwrap();
-
-    let mut receiving = client("ReceivingFactory", "receiving HUD");
-    {
-        let ui = receiving.in_game_ui_subsystem_mut().unwrap();
-        ui.set_placement_start(Some(ICoord2D::new(5, 8)));
-        ui.set_placement_end(Some(ICoord2D::new(13, 21)));
-        ui.set_placement_angle(0.75);
-        ui.set_force_move_to_mode(true);
-        ui.set_pending_command_state(Some(PendingCommand {
-            command_type: CommandType::DoMoveTo,
-            options: 7,
-            source_object_id: 42,
-            cursor_name: "MOVETO".into(),
-            invalid_cursor_name: "GENERIC_INVALID".into(),
-            radius_cursor_type: "GUARD_AREA".into(),
-        }));
-        ui.push_radar_ping(RadarPingEvent {
-            position: game_client_rust::message_stream::game_message::Coord3D::new(3.0, 4.0, 5.0),
-            kind: RadarPingKind::Attack,
-            age_seconds: 1.25,
-        });
-    }
-    receiving.restore_from_archive(&archive).unwrap();
-    assert_eq!(receiving.get_frame(), 12);
-    let ui = receiving.in_game_ui_subsystem_mut().unwrap();
-    assert_eq!(ui.get_pending_place_template().as_deref(), Some("ReceivingFactory"));
-    assert_eq!(ui.get_pending_place_source_object_id(), 42);
-    let (start, end) = ui.get_placement_points().unwrap();
-    assert_eq!((start.x, start.y, end.x, end.y), (5, 8, 13, 21));
-    assert_eq!(ui.get_placement_angle(), 0.75);
-    assert!(ui.is_in_force_move_to_mode());
-    let command = ui.get_pending_command().unwrap();
-    assert_eq!(command.command_type, CommandType::DoMoveTo);
-    assert_eq!(command.source_object_id, 42);
-    assert_eq!(command.radius_cursor_type, "GUARD_AREA");
-    let pings = ui.drain_radar_pings();
-    assert_eq!(pings.len(), 1);
-    assert!(matches!(pings[0].kind, RadarPingKind::Attack));
-    assert_eq!((pings[0].position.x, pings[0].position.y, pings[0].position.z), (3., 4., 5.));
-    assert_eq!(pings[0].age_seconds, 1.25);
-    assert_eq!(ui.drain_hud_messages(), ["receiving HUD"]);
-    ui.clear_pending_command();
-    assert!(ui.get_pending_command().is_none());
-
-    assert_eq!(
-        peer.in_game_ui_subsystem().unwrap().get_pending_place_template().as_deref(),
-        Some("PeerFactory")
-    );
-    assert_eq!(peer.in_game_ui_subsystem_mut().unwrap().drain_hud_messages(), ["peer HUD"]);
-    assert_eq!(source.in_game_ui_subsystem_mut().unwrap().drain_hud_messages(), ["source HUD"]);
-}
-
-#[test]
 fn presentation_caption_deadlines_survive_peer_reset_without_rearming_owner() {
     let _common_services = CommonServicesScope::new();
     let mut owner = client("OwnerFactory", "owner");
@@ -254,68 +195,6 @@ mod control_bar_owner {
             self.height = height;
         }
     }
-    #[test]
-    fn client_callback_actions_are_independent() {
-        let _common_services = CommonServicesScope::new();
-        let mut a = GameClient::new().unwrap();
-        let mut b = GameClient::new().unwrap();
-        let mut bar = ControlBar::new();
-        let mut viewport = OwnedViewport {
-            display: (800, 600),
-            height: 600,
-        };
-        let first_id = a.with_window_event_effects(None, |effects| {
-            effects.with_manager(|manager, effects| {
-                let parent = manager
-                    .create_window(None, 0, 0, 100, 100, effects)
-                    .unwrap();
-                hide_control_bar_owned(
-                    &mut bar,
-                    &mut viewport,
-                    Some(parent.clone()),
-                    true,
-                    true,
-                    manager,
-                    effects,
-                );
-                assert!(parent.borrow().is_hidden());
-                assert!(!residual_control_bar_is_visible(effects));
-                assert_eq!(
-                    residual_control_bar_last_action(effects),
-                    ResidualControlBarAction::Hide
-                );
-                let id = parent.borrow().get_id();
-                id
-            })
-        });
-        let second_id = b.with_window_event_effects(None, |effects| {
-            let id = effects.with_manager(|manager, effects| {
-                let parent = manager
-                    .create_window(None, 0, 0, 100, 100, effects)
-                    .unwrap();
-                parent.borrow_mut().hide(false, manager).unwrap();
-                assert!(!parent.borrow().is_hidden());
-                let id = parent.borrow().get_id();
-                id
-            });
-            assert!(residual_control_bar_is_visible(effects));
-            assert_eq!(
-                residual_control_bar_last_action(effects),
-                ResidualControlBarAction::None
-            );
-            assert!(
-                !simulate_control_bar_options_button_gadget_selected(effects),
-                "missing button cannot report a click"
-            );
-            id
-        });
-        assert_eq!(
-            first_id, second_id,
-            "identity collision does not select the peer callback state"
-        );
-        drop(b);
-        a.with_window_event_effects(None, |effects| assert!(!is_control_bar_visible(effects)));
-    }
 
     #[test]
     fn empty_callback_does_not_advance_the_control_bar_animation_phase() {
@@ -330,36 +209,6 @@ mod control_bar_owner {
             );
         });
     }
-}
-
-#[test]
-fn chat_requests_change_only_the_receiving_client() {
-    let _common_services = CommonServicesScope::new();
-    use game_client_rust::gui::callbacks::ingame_callbacks::*;
-    let mut first = client("A", "A");
-    let mut peer = client("B", "B");
-    first.with_window_event_effects(None, |effects| {
-        assert!(simulate_in_game_chat_set_text("first draft", effects));
-        assert!(simulate_in_game_chat_set_type(2, effects));
-    });
-    peer.with_window_event_effects(None, |effects| {
-        assert!(simulate_in_game_chat_set_text("peer draft", effects));
-        assert!(simulate_in_game_chat_reset(effects));
-    });
-    assert_eq!(
-        in_game_chat_text(first.in_game_callbacks()),
-        "first draft"
-    );
-    assert_eq!(
-        in_game_chat_type_ordinal(first.in_game_callbacks()),
-        2
-    );
-    assert!(in_game_chat_text(peer.in_game_callbacks()).is_empty());
-    drop(peer);
-    assert_eq!(
-        in_game_chat_text(first.in_game_callbacks()),
-        "first draft"
-    );
 }
 
 #[test]

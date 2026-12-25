@@ -61,10 +61,7 @@ pub use drawable::{
 
 pub use drawable_manager::{DrawLayer, DrawableManager, Frustum, RenderPass, RenderStats, Vector4};
 pub use logic_visual_hooks::{ensure_logic_draw_hooks, lookup_w3d_client_bone};
-pub use shroud_state::{
-    ClientShroudVisibility, DrawableShroudClearState, SceneShroudDecision, evaluate_ghost_scene,
-    evaluate_non_drawable_scene, evaluate_objectless_drawable_scene, pushes_projected_shroud_pass,
-};
+pub use shroud_state::{ClientShroudVisibility, DrawableShroudClearState, SceneShroudDecision, evaluate_ghost_scene, pushes_projected_shroud_pass};
 pub use update::{
     AnimatedParticleSysBoneClientUpdateModule, BeaconClientUpdateModule,
     BeaconClientUpdateModuleData, LaserUpdateModule, LaserUpdateModuleData, SwayClientUpdateModule,

@@ -571,12 +571,6 @@ impl PartitionManager {
             .map(|obj| (obj.position, obj.geometry))
     }
 
-    pub fn get_object_pose(&self, id: ObjectId) -> Option<(Coord3D, GeometryInfo, f32)> {
-        self.objects
-            .get(&id)
-            .map(|obj| (obj.position, obj.geometry, obj.angle))
-    }
-
     /// Get object count
     pub fn object_count(&self) -> usize {
         self.objects.len()

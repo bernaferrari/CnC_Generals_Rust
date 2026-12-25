@@ -85,16 +85,3 @@ pub fn get_terrain_logic() -> Arc<RwLock<TerrainLogic>> {
     Arc::clone(crate::system::engine_stores::active_services().terrain())
 }
 
-/// Initialize terrain logic with physics engine
-/// Sets up terrain query interface for physics/locomotor integration
-pub fn init_terrain_physics_integration() {
-    use crate::physics::get_physics_engine;
-
-    // Get physics engine
-    if let Ok(mut physics) = get_physics_engine().write() {
-        // Create wrapper that implements TerrainQuery
-        let wrapper = TerrainQueryWrapper::new(get_terrain_logic());
-        let terrain_query: Arc<dyn TerrainQuery> = Arc::new(wrapper);
-        physics.set_terrain_query(terrain_query);
-    }
-}

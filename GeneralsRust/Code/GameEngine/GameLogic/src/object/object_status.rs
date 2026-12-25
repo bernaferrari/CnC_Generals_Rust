@@ -363,15 +363,6 @@ impl Object {
         &self.geometry_info
     }
 
-    /// Mark this object as unmanned (DisabledUnmanned flag).
-    /// C++ `Object::setDisabled` (Object.cpp:2044) is `setDisabledUntil(type, FOREVER)`.
-    pub fn set_disabled_unmanned(&mut self) {
-        self.set_disabled_until(
-            DisabledType::DisabledUnmanned,
-            game_engine::common::game_common::FOREVER,
-        );
-    }
-
     /// Clear selection for all players.
     pub fn deselect_all(&mut self) {
         let _ = crate::helpers::TheGameLogic::deselect_object(

@@ -52,11 +52,6 @@ impl Drawable {
         self.drawable_status_bits &= !flag;
     }
 
-    /// C++ parity: `Drawable::getShadowsEnabled()` — DRAWABLE_STATUS_SHADOWS bit.
-    pub fn get_shadows_enabled(&self) -> bool {
-        self.test_drawable_status(0x00000002)
-    }
-
     /// C++ parity: `Drawable::setShadowsEnabled(Bool)`.
     ///
     /// Sets DRAWABLE_STATUS_SHADOWS and dispatches to draw modules. Fail-closed:

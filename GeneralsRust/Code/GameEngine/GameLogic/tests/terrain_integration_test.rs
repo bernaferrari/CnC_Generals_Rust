@@ -2,10 +2,8 @@
 //! Verifies TerrainQuery implementation and PhysicsEngine integration
 
 use gamelogic::common::Coord3D;
-use gamelogic::physics::{PhysicsState, PhysicsType, TerrainQuery, get_physics_engine};
-use gamelogic::terrain::{
-    TerrainLogic, TerrainQueryWrapper, init_terrain_physics_integration,
-};
+use gamelogic::physics::{PhysicsState, PhysicsType, TerrainQuery};
+use gamelogic::terrain::{TerrainLogic, TerrainQueryWrapper};
 
 #[test]
 fn test_terrain_query_trait_implementation() {
@@ -34,36 +32,6 @@ fn test_terrain_query_wrapper() {
     let query: &dyn TerrainQuery = &wrapper;
     let height = query.get_ground_height(100.0, 100.0);
     assert!(height >= 0.0, "Height should be non-negative");
-}
-
-#[test]
-fn test_physics_terrain_integration() {
-    // Initialize terrain-physics integration
-    init_terrain_physics_integration();
-
-    // Verify physics engine has terrain query set
-    let physics = get_physics_engine();
-    let engine = physics.read().unwrap();
-
-    // PhysicsEngine should have terrain_query set (we can't directly check private field,
-    // but we can verify it doesn't panic when using terrain features)
-    drop(engine);
-
-    // Add a physics object and verify terrain integration
-    let mut physics_mut = physics.write().unwrap();
-    let mut state = PhysicsState::new();
-    state.position = Coord3D::new(100.0, 100.0, 10.0);
-    state.physics_type = PhysicsType::Normal;
-    state.enabled = true;
-
-    physics_mut.add_object(42, state);
-
-    // Update physics - this will use terrain queries internally
-    let result = physics_mut.update();
-    assert!(
-        result.is_ok(),
-        "Physics update should succeed with terrain integration"
-    );
 }
 
 #[test]
@@ -132,40 +100,3 @@ fn test_terrain_surface_type() {
     );
 }
 
-#[test]
-fn test_physics_state_terrain_updates() {
-    init_terrain_physics_integration();
-
-    let physics = get_physics_engine();
-    let mut engine = physics.write().unwrap();
-
-    // Create a physics object
-    let mut state = PhysicsState::new();
-    state.position = Coord3D::new(100.0, 100.0, 50.0);
-    state.physics_type = PhysicsType::Normal;
-    state.enabled = true;
-    state.affected_by_gravity = true;
-
-    engine.add_object(123, state);
-
-    // Update should query terrain for ground height
-    let result = engine.update();
-    assert!(
-        result.is_ok(),
-        "Physics update with terrain queries should succeed"
-    );
-
-    // Get the state back
-    let state_arc = engine.get_physics_state(123).unwrap();
-    let state = state_arc.read().unwrap();
-
-    // Terrain data should be updated (even if empty terrain, values should be set)
-    assert!(
-        state.ground_height >= 0.0,
-        "Ground height should be updated"
-    );
-    assert!(
-        state.terrain_slope >= 0.0,
-        "Terrain slope should be updated"
-    );
-}

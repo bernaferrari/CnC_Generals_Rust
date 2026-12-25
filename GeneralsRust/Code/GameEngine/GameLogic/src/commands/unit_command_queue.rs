@@ -38,7 +38,6 @@ impl UnitCommand {
             issued_frame: 0,
         }
     }
-    pub fn attack_object(target: ObjectID, cmd_source: CommandSourceType) -> Self { let mut c = Self::new(AiCommandType::AttackObject, cmd_source); c.target_object = Some(target); c }
     pub fn guard_position(pos: Coord3D, guard_mode: i32, cmd_source: CommandSourceType) -> Self { let mut c = Self::new(AiCommandType::GuardPosition, cmd_source); c.pos = pos; c.int_value = guard_mode; c }
     pub fn guard_object(target: ObjectID, guard_mode: i32, cmd_source: CommandSourceType) -> Self { let mut c = Self::new(AiCommandType::GuardObject, cmd_source); c.target_object = Some(target); c.int_value = guard_mode; c }
     pub fn enter(target: ObjectID, cmd_source: CommandSourceType) -> Self { let mut c = Self::new(AiCommandType::Enter, cmd_source); c.target_object = Some(target); c }

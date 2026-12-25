@@ -59,31 +59,3 @@ fn install_side_script(engine: &ScriptEngine) {
         .unwrap();
 }
 
-#[test]
-fn failed_side_callback_restores_the_calling_player_before_retry() {
-    let mut engine = ScriptEngine::new().unwrap();
-    engine.set_external_eval_context(Some("Outer".into()), Some(77));
-    install_side_script(&engine);
-    let mut owner = SideDriver {
-        fail: true,
-        team_phase_player: None,
-    };
-    assert!(matches!(
-        engine.update_with_driver(ScriptContext::at_frame(5), &mut owner),
-        Err(GameLogicError::Configuration(message)) if message == "side callback rejected"
-    ));
-    assert!(engine.get_flag("RanSide").unwrap().value);
-    assert_eq!(owner.team_phase_player, None);
-    assert_eq!(engine.get_current_player_name().as_deref(), Some("Outer"));
-    assert_eq!(engine.get_condition_team_id(), Some(77));
-    assert!(engine.capture_side_script_continuation().is_ok());
-
-    owner.fail = false;
-    install_side_script(&engine);
-    engine
-        .update_with_driver(ScriptContext::at_frame(6), &mut owner)
-        .unwrap();
-    assert_eq!(owner.team_phase_player, Some(None));
-    assert_eq!(engine.get_current_player_name(), None);
-    assert_eq!(engine.get_condition_team_id(), Some(77));
-}

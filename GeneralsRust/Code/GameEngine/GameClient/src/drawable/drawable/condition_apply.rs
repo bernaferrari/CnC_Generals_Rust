@@ -41,11 +41,6 @@ impl BasicDrawable {
         self.clear_and_set_model_condition_flags(&empty, set);
     }
 
-    /// Cave / garrison leave path: drop `GARRISONED` and dirty-apply.
-    pub fn clear_model_condition_garrisoned(&mut self) {
-        self.clear_model_condition_state(ModelConditionFlags::GARRISONED);
-    }
-
     /// C++ `Drawable::replaceModelConditionFlags`.
     pub fn replace_model_condition_flags(
         &mut self,

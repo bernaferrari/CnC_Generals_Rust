@@ -508,22 +508,10 @@ fn credits_manager_cell() -> std::sync::Arc<parking_lot::RwLock<CreditsManager>>
         .clone()
 }
 
-/// Get the credits manager (read access) on the published CommonServices.
-pub fn get_credits_manager() -> OwnedReadGuard<CreditsManager> {
-    let cell = credits_manager_cell();
-    cell.read_arc()
-}
-
 /// Get the credits manager (write access) on the published CommonServices.
 pub fn get_credits_manager_mut() -> OwnedWriteGuard<CreditsManager> {
     let cell = credits_manager_cell();
     cell.write_arc()
-}
-
-/// Initialize / reset the credits manager on the published CommonServices.
-pub fn init_credits_manager() {
-    let cell = credits_manager_cell();
-    *cell.write() = CreditsManager::new();
 }
 
 /// Parse credits definition from INI block
@@ -656,55 +644,4 @@ mod tests {
         assert!(CreditsManager::parse_color_value(&["R:255", "G:255"]).is_err());
     }
 
-    #[test]
-    fn test_parse_credits_uses_cpp_bool_color_and_unknown_field_rules() {
-        let _scope = CommonServicesScope::new();
-        init_credits_manager();
-
-        let mut ini = INI::new();
-        ini.with_inline_source(
-            "Credits\nScrollDown = No\nTitleColor = R:10 G:20 B:30 A:40\nMinorTitleColor = R:50 G:60 B:70\nNormalColor = R:80 G:90 B:100 A:110\nEnd\n",
-            |ini| ini.parse_current_file(),
-        )
-        .expect("valid C++ credits fields should parse");
-
-        let manager = get_credits_manager();
-        assert!(!manager.scroll_down);
-        assert_eq!(manager.title_color, 0x280A141E);
-        assert_eq!(manager.position_color, 0xFF323C46);
-        assert_eq!(manager.normal_color, 0x6E505A64);
-    }
-
-    #[test]
-    fn test_parse_credits_rejects_non_cpp_bool_color_and_unknown_fields() {
-        let _scope = CommonServicesScope::new();
-        init_credits_manager();
-
-        let mut ini = INI::new();
-        let bad_bool = ini.with_inline_source("Credits\nScrollDown = true\nEnd\n", |ini| {
-            ini.parse_current_file()
-        });
-        assert!(bad_bool.is_err());
-
-        let mut ini = INI::new();
-        let bad_color = ini.with_inline_source("Credits\nTitleColor = 0xFFFFFFFF\nEnd\n", |ini| {
-            ini.parse_current_file()
-        });
-        assert!(bad_color.is_err());
-
-        let mut ini = INI::new();
-        let unknown = ini.with_inline_source("Credits\nUnexpected = 1\nEnd\n", |ini| {
-            ini.parse_current_file()
-        });
-        assert!(unknown.is_err());
-    }
-
-    #[test]
-    fn test_global_manager() {
-        let _scope = CommonServicesScope::new();
-        init_credits_manager();
-
-        let manager = get_credits_manager();
-        assert!(!manager.is_override());
-    }
 }

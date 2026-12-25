@@ -292,66 +292,6 @@ pub fn weapon_damage_is_eligible(damage: f32, damage_type: DamageType) -> bool {
     !(damage <= 0.0 && damage_type != DamageType::Unresistable)
 }
 
-/// Observations for an eligible slot. The score is damage or range according
-/// to the selector's criteria.
-///
-/// Compatibility accumulator retained while hosts are migrated to
-/// [`evaluate_weapon_selection`]. It is not the full C++ decision chain.
-pub struct WeaponCandidate {
-    pub slot: WeaponSlotType,
-    pub score: f32,
-    pub status: WeaponFireStatus,
-    pub preferred: bool,
-    pub turret_aiming: bool,
-}
-
-/// Visit eligible slots in descending ordinal order.
-pub struct WeaponSelection {
-    criteria: WeaponChoiceCriteria,
-    ready: Option<(WeaponSlotType, f32)>,
-    backup: Option<(WeaponSlotType, f32)>,
-}
-
-impl WeaponSelection {
-    pub fn new(criteria: WeaponChoiceCriteria) -> Self {
-        Self {
-            criteria,
-            ready: None,
-            backup: None,
-        }
-    }
-
-    pub fn consider(&mut self, candidate: WeaponCandidate) {
-        let (score, ready) = if candidate.preferred {
-            (1.0e10, candidate.status != WeaponFireStatus::OutOfAmmo)
-        } else {
-            (
-                candidate.score,
-                candidate.status == WeaponFireStatus::ReadyToFire && !candidate.turret_aiming,
-            )
-        };
-        let tier = if ready {
-            &mut self.ready
-        } else {
-            &mut self.backup
-        };
-        let best = tier.map_or(0.0, |(_, score)| score);
-        // Among equal scores, damage takes the later (lower) slot and range
-        // keeps the earlier (higher) slot. Both start with a score of zero.
-        let outranks = match self.criteria {
-            WeaponChoiceCriteria::PreferMostDamage => score >= best,
-            WeaponChoiceCriteria::PreferLongestRange => score > best,
-        };
-        if outranks {
-            *tier = Some((candidate.slot, score));
-        }
-    }
-
-    pub fn selected_slot(&self) -> Option<WeaponSlotType> {
-        self.ready.or(self.backup).map(|(slot, _)| slot)
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -693,28 +633,6 @@ mod tests {
                 found: false,
             }
         );
-    }
-
-    fn candidate(slot: WeaponSlotType, score: f32, status: WeaponFireStatus) -> WeaponCandidate {
-        WeaponCandidate {
-            slot,
-            score,
-            status,
-            preferred: false,
-            turret_aiming: false,
-        }
-    }
-
-    #[test]
-    fn legacy_accumulator_equal_damage_prefers_primary_and_equal_range_prefers_tertiary() {
-        let mut damage = WeaponSelection::new(WeaponChoiceCriteria::PreferMostDamage);
-        let mut range = WeaponSelection::new(WeaponChoiceCriteria::PreferLongestRange);
-        for slot in WeaponSlotType::DESCENDING {
-            damage.consider(candidate(slot, 30.0, WeaponFireStatus::ReadyToFire));
-            range.consider(candidate(slot, 30.0, WeaponFireStatus::ReadyToFire));
-        }
-        assert_eq!(damage.selected_slot(), Some(WeaponSlotType::Primary));
-        assert_eq!(range.selected_slot(), Some(WeaponSlotType::Tertiary));
     }
 
     #[test]

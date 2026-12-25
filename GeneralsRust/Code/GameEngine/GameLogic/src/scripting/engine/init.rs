@@ -215,11 +215,6 @@ impl ScriptEngine {
         self.runtime.swap_evaluation_context(current_player, condition_team)
     }
 
-    /// Restore runtime context previously returned by `set_external_eval_context`.
-    pub fn restore_external_eval_context(&mut self, saved: (Option<String>, Option<TeamID>)) {
-        self.runtime.swap_evaluation_context(saved.0, saved.1);
-    }
-
     pub fn set_frame_object_count_changed(&self, frame: u32) {
         self.runtime.set_object_count_changed_frame(frame);
     }
@@ -292,10 +287,6 @@ impl ScriptEngine {
     /// Initial TeamPrototype cache admission uses CPP Script::duplicate.
     pub(crate) fn find_script_duplicate_by_name(&self, name: &str) -> Option<Script> {
         self.runtime.sides().find_script(name, false, Script::duplicate_definition)
-    }
-
-    pub fn capture_side_script_continuation(&self) -> GameLogicResult<SideScriptContinuation> {
-        self.runtime.sides().capture()
     }
 
     pub fn get_object_count(&self, player_index: i32, type_name: &str) -> i32 {

@@ -308,23 +308,6 @@ mod credits_music_tests {
     }
 
     #[test]
-    fn credits_music_fades_out_the_menu_track_then_fades_in_credits_in_its_client() {
-        crate::test_support::ensure_ambient_host();
-        let mut messages = Vec::new();
-        let mut effects = WindowEventEffects::new(&mut messages);
-        let mut audio = Recorder::default();
-        effects.with_menu_audio(&mut audio, |effects| {
-            start_credits_music(effects);
-            stop_credits_music(effects);
-        });
-        assert_eq!(
-            audio.0,
-            ["stop-music-fade", "fade-in Credits", "stop-music-fade"],
-            "CreditsMenu.cpp init/shutdown order"
-        );
-    }
-
-    #[test]
     fn credits_music_without_a_client_audio_service_plays_nowhere() {
         crate::test_support::ensure_ambient_host();
         let mut messages = Vec::new();

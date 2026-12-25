@@ -10,28 +10,6 @@ pub enum ResidualScoreScreenAction {
     Emote = 5,
 }
 
-pub fn residual_score_screen_last_action(
-    effects: &mut WindowEventEffects<'_>,
-) -> ResidualScoreScreenAction {
-    {
-        let state = effects.score_screen_mut();
-        match state.residual_action {
-            1 => ResidualScoreScreenAction::Ok,
-            2 => ResidualScoreScreenAction::Continue,
-            3 => ResidualScoreScreenAction::SaveReplay,
-            4 => ResidualScoreScreenAction::Buddy,
-            5 => ResidualScoreScreenAction::Emote,
-            _ => ResidualScoreScreenAction::None,
-        }
-    }
-}
-pub fn residual_score_screen_is_finish_campaign(effects: &mut WindowEventEffects<'_>) -> bool {
-    {
-        let state = effects.score_screen_mut();
-        state.button_is_finish_campaign
-    }
-}
-
 fn ensure_score_screen_control_ids(state: &mut ScoreScreenState) {
     if state.parent_id == 0 {
         state.parent_id = name_to_id("ScoreScreen.wnd:ParentScoreScreen");

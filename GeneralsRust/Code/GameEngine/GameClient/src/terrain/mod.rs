@@ -49,7 +49,6 @@
 pub mod chunk;
 pub mod collision;
 pub mod height_map;
-pub mod manager;
 pub mod roads;
 pub mod scorch_mesh;
 pub mod terrain_background;
@@ -76,13 +75,9 @@ use game_engine::common::ini::ini_terrain::TerrainError as IniTerrainError;
 
 // Re-export main types for convenience
 pub use chunk::{ChunkId, TerrainChunk};
-pub use collision::TerrainCollision;
-pub use height_map::{
-    ExtraAlphaUvData, ExtraBlendDrawMesh, ExtraBlendDrawVertex, HeightMap, HeightMapUvData,
-    ShoreLineTile, TCliffInfo,
-};
+pub use height_map::{HeightMap, HeightMapUvData, ShoreLineTile, TCliffInfo};
 pub use roads::{Road, RoadSystem, RoadType};
-pub use scorch_mesh::{MAX_SCORCH_INDEX, MAX_SCORCH_MARKS, MAX_SCORCH_VERTEX, SCORCH_FLOAT_AMOUNT, SCORCH_MARKS_IN_TEXTURE, SCORCH_PER_ROW, ScorchGpuMesh, ScorchHeightSource, ScorchMark, ScorchVertex, TerrainScorchBuffer, add_terrain_scorch, bake_terrain_scorch_gpu_mesh, resolve_scorch_type, terrain_scorch_marks};
+pub use scorch_mesh::{MAX_SCORCH_INDEX, MAX_SCORCH_MARKS, MAX_SCORCH_VERTEX, SCORCH_FLOAT_AMOUNT, SCORCH_MARKS_IN_TEXTURE, SCORCH_PER_ROW, ScorchGpuMesh, ScorchHeightSource, ScorchMark, ScorchVertex, TerrainScorchBuffer, add_terrain_scorch, resolve_scorch_type, terrain_scorch_marks};
 pub use terrain_background::{
     IRegion2D, TEX_1X, TEX_2X, TEX_4X, TerrainBackgroundCullStatus, TerrainBackgroundHeightMap,
     W3DTerrainBackground,
@@ -111,17 +106,7 @@ pub use tree_buffer::{
     generate_box_mip_chain, square_width_from_tile_count, tree_atlas_pixel_size,
 };
 pub use vertex::TerrainVertex;
-pub use w3d_overlay_mesh::{
-    BRIDGE_FLOAT_AMT, BridgeMeshQuad, BridgeOverlayBuffers, BridgeOverlayVertex,
-    DEFAULT_ROAD_SCALE, MAX_BRIDGE_INDEX, MAX_BRIDGE_VERTEX, MAX_BRIDGES, MAX_SEG_INDEX,
-    MAX_SEG_VERTEX, MIN_ROAD_SEGMENT, NUM_BUMP_FRAMES, OverlayGpuVertex, PATCH_SIZE,
-    PATCH_UV_SCALE, PATCH_WIDTH, ROAD_FLOAT_AMOUNT, RoadSegVertex, SeaPatchVertex, WaterGpuVertex,
-    bake_bridge_span, bake_straight_road_segment, bake_water_patch_world, bake_water_tiles_world,
-    default_sectional_bridge_model, fill_bridge_gpu_upload_vertices, fill_road_gpu_upload_vertices,
-    fill_water_gpu_upload_vertices, generate_water_index_buffer, generate_water_vertex_buffer,
-    load_float_4pt_section, triangle_list_from_strip, unpack_bgra_rgb, unpack_bgra_rgba,
-    water_strip_index_count,
-};
+pub use w3d_overlay_mesh::{BRIDGE_FLOAT_AMT, BridgeMeshQuad, BridgeOverlayBuffers, BridgeOverlayVertex, MAX_BRIDGE_INDEX, MAX_BRIDGE_VERTEX, MAX_SEG_INDEX, MAX_SEG_VERTEX, MIN_ROAD_SEGMENT, NUM_BUMP_FRAMES, OverlayGpuVertex, PATCH_SIZE, PATCH_UV_SCALE, PATCH_WIDTH, ROAD_FLOAT_AMOUNT, RoadSegVertex, SeaPatchVertex, WaterGpuVertex, bake_bridge_span, bake_water_patch_world, bake_water_tiles_world, default_sectional_bridge_model, fill_bridge_gpu_upload_vertices, fill_road_gpu_upload_vertices, fill_water_gpu_upload_vertices, generate_water_index_buffer, generate_water_vertex_buffer, triangle_list_from_strip, unpack_bgra_rgb, unpack_bgra_rgba, water_strip_index_count};
 pub use water::{WaterBody, WaterSettings, WaterSystem};
 pub use water_tracks::{
     DEFAULT_WATER_TRACK_MODULES, WATER_TRACK_WAVE_INFO, WaterTrackHeightProvider,
@@ -242,28 +227,6 @@ pub enum TerrainLOD {
     None,
 }
 
-impl TerrainLOD {
-    /// Get triangle count multiplier for this LOD level
-    pub fn triangle_multiplier(self) -> f32 {
-        match self {
-            TerrainLOD::High => 1.0,
-            TerrainLOD::Medium => 0.5,
-            TerrainLOD::Low => 0.25,
-            TerrainLOD::None => 0.0,
-        }
-    }
-
-    /// Get texture detail level
-    pub fn texture_detail(self) -> u32 {
-        match self {
-            TerrainLOD::High => 0,   // Full resolution
-            TerrainLOD::Medium => 1, // Half resolution
-            TerrainLOD::Low => 2,    // Quarter resolution
-            TerrainLOD::None => 3,   // Minimal resolution
-        }
-    }
-}
-
 /// Calculate terrain LOD based on distance
 pub fn calculate_terrain_lod(distance: f32, config: &TerrainConfig) -> TerrainLOD {
     if distance <= config.lod_near_distance {
@@ -274,65 +237,6 @@ pub fn calculate_terrain_lod(distance: f32, config: &TerrainConfig) -> TerrainLO
         TerrainLOD::Low
     } else {
         TerrainLOD::None
-    }
-}
-
-/// Terrain modification operations for dynamic terrain
-#[derive(Debug, Clone)]
-pub enum TerrainModification {
-    /// Raise terrain at position
-    Raise {
-        position: Vec3,
-        radius: f32,
-        strength: f32,
-        falloff: f32,
-    },
-    /// Lower terrain at position
-    Lower {
-        position: Vec3,
-        radius: f32,
-        strength: f32,
-        falloff: f32,
-    },
-    /// Flatten terrain to specific height
-    Flatten {
-        position: Vec3,
-        radius: f32,
-        target_height: f32,
-        falloff: f32,
-    },
-    /// Create crater from explosion
-    CreateCrater {
-        position: Vec3,
-        radius: f32,
-        depth: f32,
-    },
-    /// Smooth terrain in area
-    Smooth {
-        position: Vec3,
-        radius: f32,
-        strength: f32,
-    },
-}
-
-impl TerrainModification {
-    /// Create an explosion crater
-    pub fn explosion_crater(position: Vec3, explosion_radius: f32) -> Self {
-        Self::CreateCrater {
-            position,
-            radius: explosion_radius * 0.8,
-            depth: explosion_radius * 0.3,
-        }
-    }
-
-    /// Create construction site flattening
-    pub fn construction_site(position: Vec3, size: f32, height: f32) -> Self {
-        Self::Flatten {
-            position,
-            radius: size,
-            target_height: height,
-            falloff: 0.8,
-        }
     }
 }
 
@@ -406,62 +310,6 @@ pub trait TerrainVisual: SubsystemInterface {
 pub mod utils {
     use super::*;
 
-    /// Convert world coordinates to heightmap coordinates
-    pub fn world_to_heightmap(
-        world_pos: (f32, f32),
-        world_size: (f32, f32),
-        heightmap_resolution: (u32, u32),
-    ) -> (u32, u32) {
-        let u = (world_pos.0 / world_size.0) * heightmap_resolution.0 as f32;
-        let v = (world_pos.1 / world_size.1) * heightmap_resolution.1 as f32;
-
-        (
-            u.clamp(0.0, heightmap_resolution.0 as f32 - 1.0) as u32,
-            v.clamp(0.0, heightmap_resolution.1 as f32 - 1.0) as u32,
-        )
-    }
-
-    /// Convert heightmap coordinates to world coordinates
-    pub fn heightmap_to_world(
-        heightmap_pos: (u32, u32),
-        world_size: (f32, f32),
-        heightmap_resolution: (u32, u32),
-    ) -> (f32, f32) {
-        let world_x = (heightmap_pos.0 as f32 / heightmap_resolution.0 as f32) * world_size.0;
-        let world_y = (heightmap_pos.1 as f32 / heightmap_resolution.1 as f32) * world_size.1;
-
-        (world_x, world_y)
-    }
-
-    /// Bilinear interpolation for height sampling
-    pub fn bilinear_interpolate(
-        heights: &[f32], // 2x2 array of heights
-        u: f32,          // 0.0 to 1.0
-        v: f32,          // 0.0 to 1.0
-    ) -> f32 {
-        let h00 = heights[0]; // Top-left
-        let h10 = heights[1]; // Top-right
-        let h01 = heights[2]; // Bottom-left
-        let h11 = heights[3]; // Bottom-right
-
-        let h0 = h00 * (1.0 - u) + h10 * u; // Top edge
-        let h1 = h01 * (1.0 - u) + h11 * u; // Bottom edge
-
-        h0 * (1.0 - v) + h1 * v // Final interpolation
-    }
-
-    /// Apply falloff curve to terrain modification
-    pub fn apply_falloff(distance: f32, radius: f32, falloff: f32) -> f32 {
-        if distance >= radius {
-            return 0.0;
-        }
-
-        let normalized_distance = distance / radius;
-        let factor = 1.0 - normalized_distance;
-
-        // Apply falloff curve (higher falloff = sharper edges)
-        factor.powf(falloff)
-    }
 }
 
 #[cfg(test)]
@@ -491,100 +339,6 @@ mod tests {
         assert_eq!(calculate_terrain_lod(200.0, &config), TerrainLOD::Medium);
         assert_eq!(calculate_terrain_lod(500.0, &config), TerrainLOD::Low);
         assert_eq!(calculate_terrain_lod(1000.0, &config), TerrainLOD::None);
-    }
-
-    #[test]
-    fn test_terrain_lod_multipliers() {
-        crate::test_support::ensure_ambient_host();
-        assert_eq!(TerrainLOD::High.triangle_multiplier(), 1.0);
-        assert_eq!(TerrainLOD::Medium.triangle_multiplier(), 0.5);
-        assert_eq!(TerrainLOD::Low.triangle_multiplier(), 0.25);
-        assert_eq!(TerrainLOD::None.triangle_multiplier(), 0.0);
-
-        assert_eq!(TerrainLOD::High.texture_detail(), 0);
-        assert_eq!(TerrainLOD::Medium.texture_detail(), 1);
-        assert_eq!(TerrainLOD::Low.texture_detail(), 2);
-    }
-
-    #[test]
-    fn test_coordinate_conversion() {
-        crate::test_support::ensure_ambient_host();
-        let world_size = (1024.0, 1024.0);
-        let heightmap_resolution = (512, 512);
-
-        // Test world to heightmap conversion
-        let (hm_x, hm_y) = world_to_heightmap((512.0, 256.0), world_size, heightmap_resolution);
-        assert_eq!(hm_x, 256);
-        assert_eq!(hm_y, 128);
-
-        // Test heightmap to world conversion
-        let (world_x, world_y) = heightmap_to_world((256, 128), world_size, heightmap_resolution);
-        assert_eq!(world_x, 512.0);
-        assert_eq!(world_y, 256.0);
-    }
-
-    #[test]
-    fn test_bilinear_interpolation() {
-        crate::test_support::ensure_ambient_host();
-        let heights = [0.0, 10.0, 5.0, 15.0]; // 2x2 grid
-
-        // Test corners
-        assert_eq!(bilinear_interpolate(&heights, 0.0, 0.0), 0.0);
-        assert_eq!(bilinear_interpolate(&heights, 1.0, 0.0), 10.0);
-        assert_eq!(bilinear_interpolate(&heights, 0.0, 1.0), 5.0);
-        assert_eq!(bilinear_interpolate(&heights, 1.0, 1.0), 15.0);
-
-        // Test center (should be average)
-        let center = bilinear_interpolate(&heights, 0.5, 0.5);
-        assert!((center - 7.5).abs() < 0.001);
-    }
-
-    #[test]
-    fn test_falloff_function() {
-        crate::test_support::ensure_ambient_host();
-        // Test center (distance = 0)
-        assert_eq!(apply_falloff(0.0, 10.0, 1.0), 1.0);
-
-        // Test edge (distance = radius)
-        assert_eq!(apply_falloff(10.0, 10.0, 1.0), 0.0);
-
-        // Test beyond edge
-        assert_eq!(apply_falloff(15.0, 10.0, 1.0), 0.0);
-
-        // Test middle with different falloff values
-        let mid1 = apply_falloff(5.0, 10.0, 1.0);
-        let mid2 = apply_falloff(5.0, 10.0, 2.0);
-
-        assert!(mid1 > 0.0 && mid1 < 1.0);
-        assert!(mid2 < mid1); // Higher falloff = sharper curve
-    }
-
-    #[test]
-    fn test_terrain_modifications() {
-        crate::test_support::ensure_ambient_host();
-        let pos = Vec3::new(100.0, 200.0, 10.0);
-
-        let crater = TerrainModification::explosion_crater(pos, 20.0);
-        match crater {
-            TerrainModification::CreateCrater { radius, depth, .. } => {
-                assert_eq!(radius, 16.0); // 20.0 * 0.8
-                assert_eq!(depth, 6.0); // 20.0 * 0.3
-            }
-            _ => panic!("Expected crater modification"),
-        }
-
-        let construction = TerrainModification::construction_site(pos, 30.0, 15.0);
-        match construction {
-            TerrainModification::Flatten {
-                radius,
-                target_height,
-                ..
-            } => {
-                assert_eq!(radius, 30.0);
-                assert_eq!(target_height, 15.0);
-            }
-            _ => panic!("Expected flatten modification"),
-        }
     }
 
     #[test]

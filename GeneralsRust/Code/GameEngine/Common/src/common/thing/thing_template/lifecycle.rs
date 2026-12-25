@@ -172,30 +172,6 @@ impl ThingTemplate {
         }
     }
 
-    /// Set build cost.
-    /// C++ Reference: ThingTemplate.h m_buildCost
-    pub fn set_build_cost(&mut self, cost: UnsignedShort) {
-        self.build_cost = cost;
-    }
-
-    /// Set build time.
-    /// C++ Reference: ThingTemplate.h m_buildTime
-    pub fn set_build_time(&mut self, time: Real) {
-        self.build_time = time;
-    }
-
-    /// Set build completion type.
-    /// C++ Reference: ThingTemplate.h m_buildCompletion
-    pub fn set_build_completion(&mut self, completion: BuildCompletionType) {
-        self.build_completion = completion;
-    }
-
-    /// Add a prerequisite entry.
-    /// C++ Reference: ThingTemplate::parsePrerequisites pushes into m_prereqInfo
-    pub fn add_prereq(&mut self, prereq: ProductionPrerequisite) {
-        self.prereq_info.push(prereq);
-    }
-
     /// Parse the `Prerequisites` INI block and populate m_prereqInfo.
     ///
     /// C++ Reference: ThingTemplate::parsePrerequisites (ThingTemplate.cpp lines 635-651)

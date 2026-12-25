@@ -180,40 +180,6 @@ impl fmt::Display for ClassRegistryError {
 impl std::error::Error for ClassRegistryError {}
 
 impl ClassRegistry {
-/// Registers a class identifier with an associated Rust type and legacy name.
-pub fn register_class<T: 'static>(&self, id: u32, name: &'static str) -> Result<(), ClassRegistryError> {
-    let type_id = TypeId::of::<T>();
-    let mut tables = lock_or_recover(&self.tables);
-    if let Some(existing) = tables.by_id.get(&id) {
-        if existing.name != name {
-            return Err(ClassRegistryError::IdAlreadyRegistered {
-                id,
-                existing_name: existing.name,
-            });
-        }
-    }
-    if let Some(existing_id) = tables.by_type.get(&type_id) {
-        let record = tables
-            .by_id
-            .get(existing_id)
-            .expect("type map and id map out of sync");
-        return Err(ClassRegistryError::TypeAlreadyRegistered {
-            id: record.id,
-            name: record.name,
-        });
-    }
-    tables.by_type.insert(type_id, id);
-    tables
-        .by_id
-        .entry(id)
-        .and_modify(|record| record.type_id = Some(type_id))
-        .or_insert(ClassRecord {
-            id,
-            name,
-            type_id: Some(type_id),
-        });
-    Ok(())
-}
 
 /// Registers a class identifier without binding it to a Rust type.
 pub fn register_class_name(&self, id: u32, name: &'static str) -> Result<(), ClassRegistryError> {
@@ -249,25 +215,6 @@ pub fn register_builtin_class_names(&self) {
     }
 }
 
-/// Looks up the human-readable name for a class identifier.
-pub fn class_name_from_id(&self, id: u32) -> Option<&'static str> {
-    let tables = lock_or_recover(&self.tables);
-    tables.by_id.get(&id).map(|record| record.name)
-}
-
-/// Returns the class identifier that was registered for the supplied type.
-pub fn class_id_for_type<T: 'static>(&self) -> Option<u32> {
-    let type_id = TypeId::of::<T>();
-    let tables = lock_or_recover(&self.tables);
-    tables.by_type.get(&type_id).copied()
-}
-
-/// Convenience helper to check whether a class identifier has been registered.
-pub fn is_class_registered(&self, id: u32) -> bool {
-    let tables = lock_or_recover(&self.tables);
-    tables.by_id.contains_key(&id)
-}
-
 }
 
 #[cfg(test)]
@@ -277,54 +224,4 @@ mod tests {
     struct Dummy;
     struct Other;
 
-    #[test]
-    fn registers_and_queries_class() {
-        let registry = ClassRegistry::new();
-        registry.register_class::<Dummy>(0x1234, "DummyClass").expect("registration succeeds");
-        assert_eq!(registry.class_name_from_id(0x1234), Some("DummyClass"));
-        assert_eq!(registry.class_id_for_type::<Dummy>(), Some(0x1234));
-        assert!(registry.is_class_registered(0x1234));
-    }
-
-    #[test]
-    fn duplicate_id_is_rejected() {
-        let registry = ClassRegistry::new();
-        registry.register_class::<Dummy>(0x2000, "DummyClass").expect("first registration");
-        let err = registry.register_class::<Other>(0x2000, "OtherClass").unwrap_err();
-        match err {
-            ClassRegistryError::IdAlreadyRegistered { id, existing_name } => {
-                assert_eq!(id, 0x2000);
-                assert_eq!(existing_name, "DummyClass");
-            }
-            other => panic!("unexpected error {other:?}"),
-        }
-    }
-
-    #[test]
-    fn duplicate_type_is_rejected() {
-        let registry = ClassRegistry::new();
-        registry.register_class::<Dummy>(0x2000, "DummyClass").expect("first registration");
-        let err = registry.register_class::<Dummy>(0x2001, "DummyAgain").unwrap_err();
-        match err {
-            ClassRegistryError::TypeAlreadyRegistered { id, name } => {
-                assert_eq!(id, 0x2000);
-                assert_eq!(name, "DummyClass");
-            }
-            other => panic!("unexpected error {other:?}"),
-        }
-    }
-
-    #[test]
-    fn builtin_names_register_without_error() {
-        let registry = ClassRegistry::new();
-        registry.register_builtin_class_names();
-        assert_eq!(
-            registry.class_name_from_id(ClassID::MeshModelClass as u32),
-            Some("MeshModelClass")
-        );
-        assert_eq!(
-            registry.class_name_from_id(RenderObjClassId::SegLine as u32),
-            Some("CLASSID_SEGLINE")
-        );
-    }
 }

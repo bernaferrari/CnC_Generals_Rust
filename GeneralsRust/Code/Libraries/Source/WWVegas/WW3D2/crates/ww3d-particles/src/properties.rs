@@ -67,11 +67,6 @@ where
         )
     }
 
-    /// Create a particle property with start value
-    pub fn with_start(start: T) -> Self {
-        Self::with_seed(start, T::default(), 0, None, None, default_seed::<T>())
-    }
-
     fn with_seed(
         start: T,
         rand: T,
@@ -276,13 +271,6 @@ pub struct ParticleRotationProperty {
 }
 
 impl ParticleRotationProperty {
-    pub fn with_start(start: f32) -> Self {
-        Self {
-            base: ParticleProperty::with_start(start),
-            orient_random: 0.0,
-            orientation_rng_state: default_seed::<(f32, u8)>(),
-        }
-    }
 
     pub fn set_orient_random(&mut self, orient_random: f32) {
         self.orient_random = orient_random;

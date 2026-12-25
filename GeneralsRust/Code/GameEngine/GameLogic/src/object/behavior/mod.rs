@@ -1375,8 +1375,6 @@ pub mod flammable_update {
             Ok(Self)
         }
 
-        pub fn try_to_ignite(&mut self) {}
-
         pub fn would_ignite(&self) -> Bool {
             false
         }

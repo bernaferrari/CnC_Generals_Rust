@@ -62,10 +62,6 @@ impl Default for RandomServices {
 }
 
 impl RandomServices {
-    pub fn init_with_seed(&self, seed: u32) {
-        self.logic.lock().seed_random(seed);
-        self.logic_base_seed.store(seed, Ordering::SeqCst);
-    }
 
     pub fn with_logic_mut<R>(&self, f: impl FnOnce(&mut RandomState) -> R) -> R {
         let mut g = self.logic.lock();

@@ -421,25 +421,6 @@ pub fn compress_parallel(
     Ok(result)
 }
 
-/// Calculate optimal compression type for given data
-pub fn analyze_data(data: &[u8]) -> CompressionType {
-    if data.len() < 1024 {
-        return CompressionType::RefPack;
-    }
-
-    // Analyze entropy and patterns to suggest best algorithm
-    let entropy = calculate_entropy(data);
-    let repetition_ratio = calculate_repetition_ratio(data);
-
-    if entropy < 0.5 && repetition_ratio > 0.3 {
-        CompressionType::BTree
-    } else if entropy < 0.7 {
-        CompressionType::Huffman
-    } else {
-        CompressionType::RefPack
-    }
-}
-
 /// Calculate Shannon entropy of data
 fn calculate_entropy(data: &[u8]) -> f64 {
     let mut counts = [0u32; 256];

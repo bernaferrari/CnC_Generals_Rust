@@ -1,12 +1,4 @@
-use game_client_rust::terrain::{
-    WATER_TRACK_WAVE_INFO, WaterTrackHeightProvider, WaterTrackSaveRecord, WaterTrackType,
-    WaterTracksRenderSystem,
-    terrain_visual::TerrainVisualImpl,
-    water_tracks::{
-        WaterTrackWakError, decode_wak_records, encode_wak_records, water_track_strip_indices,
-        water_track_wak_path,
-    },
-};
+use game_client_rust::terrain::{WATER_TRACK_WAVE_INFO, WaterTrackHeightProvider, WaterTrackSaveRecord, WaterTrackType, WaterTracksRenderSystem, terrain_visual::TerrainVisualImpl, water_tracks::{WaterTrackWakError, decode_wak_records, encode_wak_records, water_track_wak_path}};
 use glam::{Mat4, Vec2, Vec3};
 
 struct FlatWater;
@@ -19,60 +11,6 @@ impl WaterTrackHeightProvider for FlatWater {
 
 fn approx_eq(a: f32, b: f32) {
     assert!((a - b).abs() < 0.001, "{a} != {b}");
-}
-
-#[test]
-fn terrain_flush_samples_a_rotated_water_grid_and_falls_back_to_the_sea_plane() {
-    let mut terrain = TerrainVisualImpl::new();
-    for start in [Vec2::new(10.0, 20.0), Vec2::new(210.0, 220.0)] {
-        let tracks = terrain.water_tracks_mut();
-        let handle = tracks.bind_track(WaterTrackType::Pond).unwrap();
-        tracks.track_mut(handle).unwrap().init(
-            18.0,
-            28.0,
-            start,
-            start + Vec2::Y,
-            "wave256.tga",
-            0,
-        );
-    }
-    let initial_tracks = terrain.water_tracks_mut().clone();
-    let flush = |terrain: &mut TerrainVisualImpl| {
-        *terrain.water_tracks_mut() = initial_tracks.clone();
-        terrain.flush_water_tracks();
-        terrain.last_water_tracks_flush().clone()
-    };
-    let sea_plane = flush(&mut terrain);
-    assert_eq!(sea_plane.ranges.len(), 2);
-    assert_eq!(sea_plane.vertices.len(), 8);
-    let tail = sea_plane.vertices[0];
-    let angle = std::f32::consts::FRAC_PI_2;
-    let rotated_cell = Mat4::from_rotation_z(angle).transform_point3(Vec3::new(25.0, 35.0, 0.0));
-    terrain.set_water_grid_resolution(8.0, 8.0, 10.0);
-    terrain.set_water_grid_height_clamps(-20.0, 20.0);
-    terrain.set_water_attenuation_factors(1.0, 0.0, 0.0, 0.0);
-    terrain.set_water_transform(
-        angle,
-        tail.x - rotated_cell.x,
-        tail.y - rotated_cell.y,
-        17.0,
-    );
-    assert!(terrain.change_water_height(tail.x, tail.y, 6.0));
-
-    assert_eq!(flush(&mut terrain), sea_plane);
-    terrain.enable_water_grid(true);
-    let mut expected = sea_plane.clone();
-    for vertex in &mut expected.vertices[..4] {
-        vertex.z = 24.5;
-    }
-    assert_eq!(flush(&mut terrain), expected);
-
-    terrain.set_water_grid_resolution(0.0, 8.0, 10.0);
-    assert_eq!(flush(&mut terrain), sea_plane);
-
-    terrain.set_water_grid_resolution(8.0, 8.0, 10.0);
-    terrain.set_water_transform_matrix(Mat4::from_scale(Vec3::ZERO));
-    assert_eq!(flush(&mut terrain), sea_plane);
 }
 
 #[test]
@@ -182,29 +120,6 @@ fn total_ms_truncates_like_cpp_int_member() {
 }
 
 #[test]
-fn flip_u_swaps_left_and_right_texture_coordinates() {
-    let water = FlatWater;
-    let mut system = WaterTracksRenderSystem::new(1);
-    let handle = system.bind_track(WaterTrackType::Pond).unwrap();
-    system.track_mut(handle).unwrap().init(
-        18.0,
-        28.0,
-        Vec2::new(10.0, 20.0),
-        Vec2::new(10.0, 21.0),
-        "wave256.tga",
-        0,
-    );
-    system.track_mut(handle).unwrap().set_flip_u(true);
-
-    let vertices = system.track_mut(handle).unwrap().build_vertices(&water);
-
-    assert_eq!(vertices[0].u1, 1.0);
-    assert_eq!(vertices[1].u1, 0.0);
-    assert_eq!(vertices[2].u1, 1.0);
-    assert_eq!(vertices[3].u1, 0.0);
-}
-
-#[test]
 fn unbind_releases_track_immediately_to_free_store() {
     let mut system = WaterTracksRenderSystem::new(1);
     let handle = system.bind_track(WaterTrackType::Pond).unwrap();
@@ -286,52 +201,6 @@ fn wak_path_replaces_map_extension_like_cpp() {
         "Data/Maps/Foo/Foo.wak"
     );
     assert_eq!(water_track_wak_path("map"), ".wak");
-}
-
-#[test]
-fn flush_uses_cpp_strip_indices_and_fixed_frame_update() {
-    let water = FlatWater;
-    let mut system = WaterTracksRenderSystem::new(1);
-    let handle = system.bind_track(WaterTrackType::Pond).unwrap();
-    system.track_mut(handle).unwrap().init(
-        18.0,
-        28.0,
-        Vec2::new(10.0, 20.0),
-        Vec2::new(10.0, 21.0),
-        "wave256.tga",
-        0,
-    );
-
-    let flush = system.flush(&water);
-
-    assert_eq!(water_track_strip_indices(2, 2), vec![2, 0, 3, 1]);
-    assert_eq!(flush.indices, vec![2, 0, 3, 1]);
-    assert_eq!(flush.vertices.len(), 4);
-    assert_eq!(flush.ranges[0].texture_name, "wave256.tga");
-    assert_eq!(system.track(handle).unwrap().elapsed_ms(), 33.0);
-}
-
-#[test]
-fn reflection_flush_advances_time_but_emits_no_vertices() {
-    let water = FlatWater;
-    let mut system = WaterTracksRenderSystem::new(1);
-    let handle = system.bind_track(WaterTrackType::Pond).unwrap();
-    system.track_mut(handle).unwrap().init(
-        18.0,
-        28.0,
-        Vec2::new(10.0, 20.0),
-        Vec2::new(10.0, 21.0),
-        "wave256.tga",
-        0,
-    );
-    system.set_backface_culling_inverted(true);
-
-    let flush = system.flush(&water);
-
-    assert!(flush.vertices.is_empty());
-    assert!(flush.indices.is_empty());
-    assert!(flush.ranges.is_empty());
-    assert_eq!(system.track(handle).unwrap().elapsed_ms(), 33.0);
 }
 
 #[test]

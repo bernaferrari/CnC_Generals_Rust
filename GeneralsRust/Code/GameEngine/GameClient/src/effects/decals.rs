@@ -70,17 +70,6 @@ impl DecalSettings {
         }
     }
 
-    pub fn bullet_hole(position: Vec3) -> Self {
-        Self {
-            decal_type: DecalType::BulletHole,
-            position,
-            size: 0.1,
-            color: [0.1, 0.1, 0.1, 1.0], // Dark gray
-            lifetime: Some(300.0),       // 5 minutes
-            fade_time: 15.0,
-            ..Self::new(DecalType::BulletHole, position)
-        }
-    }
 }
 
 /// Individual decal instance
@@ -219,10 +208,6 @@ impl DecalManager {
         self.radius_decals.push(radius_decal);
     }
 
-    pub fn remove_decal(&mut self, id: DecalId) -> Option<Decal> {
-        self.decals.remove(&id)
-    }
-
     pub fn update(&mut self, delta_time: f32, _config: &EffectsConfig) {
         if !self.enabled {
             return;
@@ -255,25 +240,6 @@ impl DecalManager {
         if !enabled {
             self.clear_all();
         }
-    }
-
-    pub fn set_max_decals(&mut self, max: usize) {
-        self.max_decals = max;
-
-        // Remove excess decals if new limit is lower
-        while self.decals.len() > self.max_decals {
-            if let Some(oldest_id) = self.find_oldest_decal() {
-                self.decals.remove(&oldest_id);
-            }
-        }
-    }
-
-    pub fn active_decal_count(&self) -> usize {
-        self.decals.len()
-    }
-
-    pub fn active_radius_decal_count(&self) -> usize {
-        self.radius_decals.len()
     }
 
     fn find_oldest_decal(&self) -> Option<DecalId> {
@@ -368,70 +334,6 @@ mod tests {
         assert_eq!(decal.settings.position, Vec3::new(10.0, 20.0, 0.0));
         assert_eq!(decal.settings.size, 2.0);
         assert!(decal.is_alive());
-    }
-
-    #[test]
-    fn test_decal_aging() {
-        crate::test_support::ensure_ambient_host();
-        let settings = DecalSettings {
-            lifetime: Some(2.0),
-            fade_time: 1.0,
-            ..DecalSettings::bullet_hole(Vec3::new(0.0, 0.0, 0.0))
-        };
-
-        let mut decal = Decal::new(1, settings);
-        let initial_alpha = decal.alpha;
-
-        // Age to fade start
-        decal.update(1.0); // lifetime - fade_time = 2.0 - 1.0 = 1.0
-        assert!(decal.is_alive());
-        assert_eq!(decal.alpha, initial_alpha); // Not fading yet
-
-        // Age into fade period
-        decal.update(0.5); // Now at 1.5 seconds, halfway through fade
-        assert!(decal.alpha < initial_alpha);
-        assert!(decal.is_alive());
-
-        // Age to death
-        decal.update(0.5); // Now at 2.0 seconds, fully aged
-        assert!(!decal.is_alive());
-    }
-
-    #[test]
-    fn test_decal_manager() {
-        crate::test_support::ensure_ambient_host();
-        let mut manager = DecalManager::new();
-
-        // Create decal
-        let settings = DecalSettings::scorch_mark(Vec3::new(0.0, 0.0, 0.0), 1.0);
-        let id = manager.create_decal(settings);
-        assert!(id > 0);
-        assert_eq!(manager.active_decal_count(), 1);
-
-        // Create radius decal
-        manager.create_radius_decal(Vec3::new(5.0, 5.0, 0.0), 3.0, DecalType::Crater);
-        assert_eq!(manager.active_radius_decal_count(), 1);
-
-        // Remove decal
-        let removed = manager.remove_decal(id);
-        assert!(removed.is_some());
-        assert_eq!(manager.active_decal_count(), 0);
-    }
-
-    #[test]
-    fn test_decal_manager_limits() {
-        crate::test_support::ensure_ambient_host();
-        let mut manager = DecalManager::new();
-        manager.set_max_decals(2);
-
-        // Create 3 decals
-        for i in 0..3 {
-            let settings = DecalSettings::bullet_hole(Vec3::new(i as f32, 0.0, 0.0));
-            manager.create_decal(settings);
-        }
-
-        // Should only have 2 decals due to limit
-        assert_eq!(manager.active_decal_count(), 2);
     }
 
     #[test]

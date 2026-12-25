@@ -81,14 +81,6 @@ impl CommandSet {
         self.buttons[position].as_ref()
     }
 
-    /// Remove a button at the specified position
-    pub fn remove_button_at_position(&mut self, position: usize) -> Option<String> {
-        if position >= MAX_COMMAND_BUTTONS_PER_SET {
-            return None;
-        }
-        self.buttons[position].take()
-    }
-
     /// Add a button to the first available position
     pub fn add_button(&mut self, button_name: String) -> Result<usize, &'static str> {
         for (index, slot) in self.buttons.iter_mut().enumerate() {
@@ -113,23 +105,6 @@ impl CommandSet {
     /// Check if the command set is empty
     pub fn is_empty(&self) -> bool {
         self.buttons.iter().all(|b| b.is_none())
-    }
-
-    /// Clear all buttons from the set
-    pub fn clear_buttons(&mut self) {
-        self.buttons.fill(None);
-    }
-
-    /// Find the position of a button by name
-    pub fn find_button_position(&self, button_name: &str) -> Option<usize> {
-        self.buttons
-            .iter()
-            .position(|b| b.as_ref().map(|name| name == button_name).unwrap_or(false))
-    }
-
-    /// Check if a button exists in this command set
-    pub fn contains_button(&self, button_name: &str) -> bool {
-        self.find_button_position(button_name).is_some()
     }
 
     /// Parse command set from INI
@@ -355,21 +330,6 @@ impl CommandSetManager {
         overrides.push(override_set);
 
         &mut overrides[idx]
-    }
-
-    /// Remove a command set
-    pub fn remove_command_set(&mut self, name: &str) -> Option<CommandSet> {
-        let removed = self.command_sets.remove(name);
-        if removed.is_some() {
-            self.command_set_order.retain(|set_name| set_name != name);
-            self.set_overrides.remove(name);
-        }
-        removed
-    }
-
-    /// Get all command set names
-    pub fn get_command_set_names(&self) -> Vec<&String> {
-        self.command_set_order.iter().collect()
     }
 
     /// Iterate over resolved command sets, returning overrides when present.

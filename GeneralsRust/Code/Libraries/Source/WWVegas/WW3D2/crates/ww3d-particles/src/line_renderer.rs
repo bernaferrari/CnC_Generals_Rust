@@ -111,41 +111,6 @@ impl SegLineRendererClass {
         self.noise_amplitude = amplitude;
     }
 
-    /// Get noise amplitude
-    pub fn get_noise_amplitude(&self) -> f32 {
-        self.noise_amplitude
-    }
-
-    /// Get merge abort factor
-    pub fn get_merge_abort_factor(&self) -> f32 {
-        self.merge_abort_factor
-    }
-
-    /// Set texture tile factor
-    pub fn set_texture_tile_factor(&mut self, factor: f32) {
-        self.texture_tile_factor = factor;
-    }
-
-    /// Get texture tile factor
-    pub fn get_texture_tile_factor(&self) -> f32 {
-        self.texture_tile_factor
-    }
-
-    /// Set UV offset rate
-    pub fn set_uv_offset_rate(&mut self, rate: Vec2) {
-        self.uv_offset_rate = rate;
-    }
-
-    /// Get UV offset rate
-    pub fn get_uv_offset_rate(&self) -> Vec2 {
-        self.uv_offset_rate
-    }
-
-    /// Set freeze random
-    pub fn set_freeze_random(&mut self, onoff: bool) {
-        self.freeze_random = onoff;
-    }
-
     /// Set texture
     pub fn set_texture(&mut self, texture: wgpu::Texture) {
         self.texture = Some(texture);
@@ -161,11 +126,6 @@ impl SegLineRendererClass {
     pub fn set_shader(&mut self, shader: wgpu::ShaderModule) {
         self.shader = shader;
         self.update_render_pipeline();
-    }
-
-    /// Get shader
-    pub fn get_shader(&self) -> &wgpu::ShaderModule {
-        &self.shader
     }
 
     /// Render lines

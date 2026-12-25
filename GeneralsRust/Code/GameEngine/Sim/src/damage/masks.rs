@@ -122,8 +122,6 @@ pub type DeathTypeFlags = u32;
 
 /// All death types enabled.
 pub const DEATH_TYPE_FLAGS_ALL: DeathTypeFlags = 0xffff_ffff;
-/// Empty death type flag set.
-pub const DEATH_TYPE_FLAGS_NONE: DeathTypeFlags = 0x0000_0000;
 
 /// Check a particular death flag.
 pub fn get_death_type_flag(flags: DeathTypeFlags, death_type: DeathType) -> bool {

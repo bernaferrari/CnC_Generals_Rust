@@ -178,19 +178,6 @@ impl AudioManager {
         }
     }
 
-    pub fn pending_play_delay(&self) -> Option<Real> {
-        self.audio_requests.iter().find_map(|request| {
-            (request.request == RequestType::Play)
-                .then(|| request.get_pending_event().map(AudioEventRts::get_delay))
-                .flatten()
-        })
-    }
-
-    /// Remove all audio requests from the queue
-    pub fn remove_all_audio_requests(&mut self) {
-        self.audio_requests.clear();
-    }
-
     /// Actual pending AR_Play outputs in admission order, without copying or draining.
     pub fn pending_play_events(&self) -> impl Iterator<Item = &AudioEventRts> {
         self.audio_requests
@@ -224,10 +211,6 @@ impl AudioManager {
         self.fading_audio.len()
     }
 
-    pub fn volume_has_changed_flag(&self) -> bool {
-        self.volume_has_changed
-    }
-
     pub fn fading_frames(&self) -> UnsignedInt {
         self.fading_audio
             .first()
@@ -250,10 +233,6 @@ impl AudioManager {
         self.active_audio_events.get_mut(&handle)
     }
 
-    pub fn insert_playing_event_for_test(&mut self, event: AudioEventRts) {
-        self.track_active_event(&event);
-    }
-
     pub fn active_event_count(&self) -> usize {
         self.active_audio_events.len()
     }
@@ -262,12 +241,6 @@ impl AudioManager {
         self.active_audio_events
             .get(&handle)
             .map(|event| event.get_loop_count())
-    }
-
-    pub fn active_event_portion(&self, handle: AudioHandle) -> Option<PortionToPlay> {
-        self.active_audio_events
-            .get(&handle)
-            .map(|event| event.get_next_play_portion())
     }
 
     pub(super) fn track_active_event(&mut self, event: &AudioEventRts) {

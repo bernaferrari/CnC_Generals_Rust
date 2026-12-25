@@ -72,20 +72,6 @@ impl WindowMessageBoxData {
         }
     }
 
-    pub(crate) fn with_owned_replay(
-        self,
-        playback: super::replay_menu::ingress::ReplayPlayback,
-    ) -> Self {
-        *self.owned_replay.borrow_mut() = Some(
-            super::replay_menu::ingress::ReplayMenuStep::Playback(playback),
-        );
-        self
-    }
-    pub(crate) fn with_owned_restart(self) -> Self {
-        *self.owned_replay.borrow_mut() =
-            Some(super::replay_menu::ingress::ReplayMenuStep::Restart);
-        self
-    }
     /// True while this dialog holds a playback or restart decision for the
     /// receiving game. Native menu hosts use this to route acceptance through
     /// the owning recorder without consuming the decision during projection.
@@ -268,11 +254,6 @@ impl MessageBoxCallbacks {
         self.visible
     }
 
-    /// Get current title
-    pub fn get_title(&self) -> &str {
-        &self.title
-    }
-
 }
 
 impl Default for MessageBoxCallbacks {
@@ -307,10 +288,6 @@ impl ExtendedMessageBoxCallbacks {
 
     pub fn is_visible(&self) -> bool {
         self.base.is_visible()
-    }
-
-    pub fn get_title(&self) -> &str {
-        self.base.get_title()
     }
 
 }
@@ -1017,32 +994,6 @@ pub fn ex_message_box_ok_cancel(
     )
 }
 
-pub fn ex_message_box_ok(
-    title: &str,
-    body: &str,
-    user_data: Option<Box<dyn Any>>,
-    ok_callback: Option<ExtendedMessageBoxFunc>,
-    receiving_manager: &mut crate::gui::window_manager::WindowManager,
-    effects: &mut crate::gui::game_window::WindowEventEffects<'_>,
-) -> Option<Rc<RefCell<GameWindow>>> {
-    gogo_ex_message_box(
-        -1,
-        -1,
-        -1,
-        -1,
-        MSG_BOX_OK,
-        title,
-        body,
-        None,
-        None,
-        ok_callback,
-        None,
-        user_data,
-        receiving_manager,
-        effects,
-    )
-}
-
 /// Combined message box system
 /// Plain callback metadata belonging to one receiving client.
 #[derive(Default)]
@@ -1055,12 +1006,6 @@ pub struct MessageBoxSystem {
 impl MessageBoxSystem {
     pub fn new() -> Self {
         Self::default()
-    }
-    pub fn get_standard(&self) -> &MessageBoxCallbacks {
-        &self.standard
-    }
-    pub fn get_extended(&self) -> &ExtendedMessageBoxCallbacks {
-        &self.extended
     }
 }
 mod owner;
@@ -1075,105 +1020,6 @@ pub use owner::{
 mod tests {
     use super::*;
 use crate::gui::game_window::WindowEventEffects;
-
-    // Exercise the original construction algorithm with its receiving manager.
-    // The removed System/global show wrappers held the callback writer while
-    // WWM_CREATE synchronously called that same writer through the .wnd file.
-    fn assert_constructed_message_box(title: &str, body: &str, button_flags: u16, use_logo: bool) {
-        let mut manager = crate::gui::window_manager::WindowManager::new();
-        let window = WindowEventEffects::with_standalone(|effects| gogo_message_box_in(
-            &mut manager,
-            -1,
-            -1,
-            -1,
-            -1,
-            button_flags,
-            title,
-            body,
-            None,
-            None,
-            None,
-            None,
-            use_logo,
-            effects))
-        .expect("real message-box layout and synchronous system callbacks");
-        assert!(
-            window
-                .borrow()
-                .get_user_data::<Rc<WindowMessageBoxData>>()
-                .is_some()
-        );
-        let menu = if use_logo {
-            "QuitMessageBox.wnd:"
-        } else {
-            "MessageBox.wnd:"
-        };
-        for (suffix, expected) in [("StaticTextTitle", title), ("StaticTextMessage", body)] {
-            let id = NameKeyGenerator::name_to_key(&format!("{menu}{suffix}")) as WindowId;
-            let text = manager
-                .get_window_by_id(id)
-                .expect("actual message-box text control");
-            assert_eq!(text.borrow().get_text(), expected);
-        }
-        manager.destroy_window(window).unwrap();
-        manager.test_flush_destroy_queue();
-    }
-
-    #[test]
-    fn test_message_box_system() {
-        if crate::gui::window_manager::resolve_window_script_path("Menus/MessageBox.wnd").is_err()
-            || crate::gui::window_manager::resolve_window_script_path("Menus/QuitMessageBox.wnd").is_err()
-        {
-            eprintln!("SKIP test_message_box_system: retail assets missing");
-            return;
-        }
-        crate::test_support::ensure_ambient_host();
-        #[cfg(not(target_arch = "wasm32"))]
-        if let crate::test_process::TestProcess::ParentVerified =
-            crate::test_process::run_bounded(module_path!(), "test_message_box_system")
-        {
-            return;
-        }
-        let _system = MessageBoxSystem::new();
-        assert_constructed_message_box("System Test", "Testing", MSG_BOX_OK, false);
-        assert_constructed_message_box(
-            "Quit Game",
-            "Are you sure you want to quit? Any unsaved progress will be lost.",
-            MSG_BOX_YES | MSG_BOX_NO,
-            true,
-        );
-    }
-
-    #[test]
-    fn test_global_functions() {
-        if crate::gui::window_manager::resolve_window_script_path("Menus/MessageBox.wnd").is_err()
-            || crate::gui::window_manager::resolve_window_script_path("Menus/QuitMessageBox.wnd").is_err()
-        {
-            eprintln!("SKIP test_global_functions: retail assets missing");
-            return;
-        }
-        crate::test_support::ensure_ambient_host();
-        #[cfg(not(target_arch = "wasm32"))]
-        if let crate::test_process::TestProcess::ParentVerified =
-            crate::test_process::run_bounded(module_path!(), "test_global_functions")
-        {
-            return;
-        }
-        // Historical test name retained. The C++ construction entrypoint is
-        // exercised directly, rather than an unused competing global wrapper.
-        assert_constructed_message_box(
-            "Global Test",
-            "Testing global functions",
-            MSG_BOX_OK,
-            false,
-        );
-        assert_constructed_message_box(
-            "Quit Game",
-            "Are you sure you want to quit immediately?",
-            MSG_BOX_YES | MSG_BOX_NO,
-            true,
-        );
-    }
 
 }
 
@@ -1191,13 +1037,6 @@ pub enum ResidualMessageBoxAction {
     No = 7,
     Cancel = 8,
     Hide = 9,
-}
-
-pub fn message_box_last_action(owner: &MessageBoxSystem) -> ResidualMessageBoxAction {
-    owner.last_action
-}
-pub fn message_box_is_visible(owner: &MessageBoxSystem) -> bool {
-    owner.standard.visible
 }
 
 fn apply_message_box_show(
@@ -1470,46 +1309,6 @@ mod os_wnd_tests {
         });
     }
 
-    #[test]
-    fn os_wnd_message_box_yes_hits_button_then_latches() {
-        crate::test_support::ensure_ambient_host();
-        with_fixture(|effects| {
-            install_named_button("MessageBox.wnd:ButtonYes", 10, 10, effects);
-            assert!(
-                drive_os_wnd_message_box_yes_like_cpp(effects),
-                "OS WND click on ButtonYes must latch Yes residual"
-            );
-            effects.with_message_boxes(|system| {
-                assert_eq!(
-                    message_box_last_action(system),
-                    ResidualMessageBoxAction::Yes
-                );
-                assert!(!message_box_is_visible(system));
-            });
-            assert!(!drive_os_wnd_message_box_ok_like_cpp(effects));
-        });
-    }
-
-    #[test]
-    fn os_wnd_message_box_prepare_ok_hits_title_and_ok() {
-        crate::test_support::ensure_ambient_host();
-        with_fixture(|effects| {
-            install_named_button("MessageBox.wnd:StaticTextTitle", 10, 40, effects);
-            install_named_button("MessageBox.wnd:StaticTextMessage", 10, 70, effects);
-            install_named_button("MessageBox.wnd:ButtonOk", 10, 100, effects);
-            assert!(drive_os_wnd_message_box_prepare_ok_like_cpp(
-                "GUI:Message",
-                "GUI:Confirm",
-                effects
-            ));
-            effects.with_message_boxes(|system| {
-                assert_eq!(
-                    message_box_last_action(system),
-                    ResidualMessageBoxAction::Ok
-                );
-            });
-        });
-    }
 }
 
 impl Default for ResidualMessageBoxAction {

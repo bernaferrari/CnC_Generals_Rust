@@ -7,52 +7,6 @@ mod tests {
     use std::rc::Rc as StdRc;
     use std::sync::{Mutex, OnceLock};
 
-    #[test]
-    fn score_push_payload_is_owned_while_deferred_and_plain_push_supersedes_it() {
-        if crate::gui::window_manager::resolve_window_script_path("Menus/MainMenu.wnd").is_err() {
-            eprintln!("SKIP score_push_payload_is_owned_while_deferred_and_plain_push_supersedes_it: retail assets missing");
-            return;
-        }
-        crate::test_support::ensure_ambient_host();
-        let test_owner = crate::gui::window_manager::WindowManagerOwner::new();
-        { // was test_owner.with_scope
-            let mut shell = Shell::new();
-            shell.initialized = true;
-            let events = StdRc::new(StdRefCell::new(Vec::new()));
-            let mut top = TestLayout::new("existing.wnd", false, events);
-            top.hidden = false;
-            shell.screen_stack.push(Box::new(top));
-            let snapshot =
-                |frame| crate::gui::callbacks::score_screen::ScoreScreenAcademySnapshot {
-                    end_frame: frame,
-                    show_advice: true,
-                    advice: game_engine::common::rts::AcademyAdviceInfo::default(),
-                    player_roster: None,
-                    is_single_player: None,
-                    is_skirmish: None,
-                    session_difficulty: None,
-                    skirmish_outcome: None,
-                    replay_multiplayer: None,
-                    map_name: String::new(),
-                    recorded_replay: None,
-                };
-            shell.test_push_score_screen(snapshot(100), false).unwrap();
-            assert_eq!(
-                shell.pending_score_snapshot.as_ref().unwrap().end_frame,
-                100
-            );
-            WindowEventEffects::with_standalone(|effects| shell.screen_stack.last_mut().unwrap().hide_with_effects(false, effects));
-            shell.test_push_score_screen(snapshot(700), false).unwrap();
-            assert_eq!(
-                shell.pending_score_snapshot.as_ref().unwrap().end_frame,
-                700
-            );
-            WindowEventEffects::with_standalone(|effects| shell.screen_stack.last_mut().unwrap().hide_with_effects(false, effects));
-            shell.test_push("Menus/MainMenu.wnd", false).unwrap();
-            assert!(shell.pending_score_snapshot.is_none());
-        }
-    }
-
     fn shell_global_test_lock() -> &'static Mutex<()> {
         static LOCK: OnceLock<Mutex<()>> = OnceLock::new();
         LOCK.get_or_init(|| Mutex::new(()))
@@ -227,41 +181,6 @@ mod tests {
             let mut shell = Shell::new();
             assert!(shell.init().is_ok());
             assert!(shell.initialized);
-        }
-    }
-
-    #[test]
-    fn test_push_before_init() {
-        crate::test_support::ensure_ambient_host();
-        let test_owner = crate::gui::window_manager::WindowManagerOwner::new();
-        { // was test_owner.with_scope
-            let mut shell = Shell::new();
-            let result = shell.test_push("test.wnd", false);
-            assert!(matches!(result, Err(ShellError::NotInitialized)));
-        }
-    }
-
-    #[test]
-    fn test_push_empty_filename() {
-        crate::test_support::ensure_ambient_host();
-        let test_owner = crate::gui::window_manager::WindowManagerOwner::new();
-        { // was test_owner.with_scope
-            let mut shell = Shell::new();
-            shell.init().unwrap();
-            let result = shell.test_push("", false);
-            assert!(matches!(result, Err(ShellError::LayoutNotFound(_))));
-        }
-    }
-
-    #[test]
-    fn test_pop_empty_stack() {
-        crate::test_support::ensure_ambient_host();
-        let test_owner = crate::gui::window_manager::WindowManagerOwner::new();
-        { // was test_owner.with_scope
-            let mut shell = Shell::new();
-            shell.init().unwrap();
-            let result = shell.test_pop();
-            assert!(matches!(result, Err(ShellError::EmptyStack)));
         }
     }
 
@@ -546,31 +465,6 @@ End
     }
 
     #[test]
-    fn animation_slide_start_positions_match_cpp_display_width_travel() {
-        crate::test_support::ensure_ambient_host();
-        let mut manager = AnimateWindowManager::new();
-        manager.set_screen_size(800, 600);
-
-        let right_window = Rc::new(RefCell::new(GameWindow::new()));
-        right_window.borrow_mut().set_position(25, 40).unwrap();
-        right_window.borrow_mut().test_set_size(120, 80).unwrap();
-        manager.register_window(
-            right_window.clone(),
-            AnimationType::SlideRight,
-            false,
-            100,
-            0,
-        );
-        assert_eq!(right_window.borrow().get_position(), (825, 40));
-
-        let top_window = Rc::new(RefCell::new(GameWindow::new()));
-        top_window.borrow_mut().set_position(25, 40).unwrap();
-        top_window.borrow_mut().test_set_size(120, 80).unwrap();
-        manager.register_window(top_window.clone(), AnimationType::SlideTop, false, 100, 0);
-        assert_eq!(top_window.borrow().get_position(), (25, -760));
-    }
-
-    #[test]
     fn shell_animation_adapter_updates_actual_window_and_restores_without_shared_model_state() {
         crate::test_support::ensure_ambient_host();
         let mut first = AnimateWindowManager::new();
@@ -604,36 +498,6 @@ End
         first.reset();
         assert_eq!(first_window.borrow().get_position(), (25, 40));
         assert_eq!(second_window.borrow().get_position(), (90, 900));
-    }
-
-    #[test]
-    fn shell_register_with_animate_manager_respects_global_animate_windows_flag() {
-        crate::test_support::ensure_ambient_host();
-        let test_owner = crate::gui::window_manager::WindowManagerOwner::new();
-        { // was test_owner.with_scope
-            let _guard = shell_global_test_lock()
-                .lock()
-                .unwrap_or_else(|e| e.into_inner());
-            let global = game_engine::ini::ini_game_data::ensure_global_data();
-            let old_animate_windows = {
-                let mut data = global.write();
-                let old = data.animate_windows;
-                data.animate_windows = false;
-                old
-            };
-
-            let mut shell = Shell::new();
-            let window = Rc::new(RefCell::new(GameWindow::new()));
-            window.borrow_mut().set_position(25, 40).unwrap();
-            window.borrow_mut().test_set_size(120, 80).unwrap();
-
-            shell.register_with_animate_manager(window.clone(), AnimationType::SlideRight, true, 0);
-
-            assert_eq!(window.borrow().get_position(), (25, 40));
-            assert!(shell.animate_window_manager.is_empty());
-
-            global.write().animate_windows = old_animate_windows;
-        }
     }
 
     #[test]
@@ -725,79 +589,6 @@ End
             &["panicking", "trailing"],
             "unstarted queued work must survive the previous callback unwind"
         );
-    }
-
-    fn test_shell_special_layouts() {
-        let test_owner = crate::gui::window_manager::WindowManagerOwner::new();
-        { // was test_owner.with_scope
-            let mut shell = Shell::new();
-            shell.init().unwrap();
-
-            // Test save/load menu layout
-            let _layout = shell.get_save_load_menu_layout().unwrap();
-
-            // Test popup replay layout
-            let _layout = shell.get_popup_replay_layout().unwrap();
-
-            // Test options layout
-            let layout = shell.get_options_layout(true);
-            assert!(layout.is_some());
-
-            WindowEventEffects::with_standalone(|effects| shell.destroy_options_layout(effects));
-            let layout = shell.get_options_layout(false);
-            assert!(layout.is_none());
-        }
-    }
-
-    #[test]
-    fn test_find_screen_by_filename_is_case_insensitive() {
-        crate::test_support::ensure_ambient_host();
-        let test_owner = crate::gui::window_manager::WindowManagerOwner::new();
-        { // was test_owner.with_scope
-            let mut shell = Shell::new();
-            shell.init().unwrap();
-            shell.screen_stack.push(Box::new(BasicWindowLayout::new(
-                "Menus/MainMenu.wnd".to_string(),
-            )));
-
-            assert!(shell
-                .find_screen_by_filename("menus/mainmenu.wnd")
-                .is_some());
-        }
-    }
-
-    #[test]
-    fn test_shell_show_hide() {
-        crate::test_support::ensure_ambient_host();
-        let test_owner = crate::gui::window_manager::WindowManagerOwner::new();
-        { // was test_owner.with_scope
-            let _guard = shell_global_test_lock()
-                .lock()
-                .unwrap_or_else(|e| e.into_inner());
-            game_engine::common::ini::ini_game_data::init_global_data();
-            if let Some(global) = get_global_data() {
-                let mut global = global.write();
-                global.initial_file.clear();
-                global.shell_map_on = true;
-            }
-            if let Ok(mut logic) = gamelogic::system::game_logic::get_game_logic().lock() {
-                logic.set_game_mode(GAME_NONE);
-            }
-
-            let mut shell = Shell::new();
-            shell.init().unwrap();
-
-            // Test hide/show functionality
-            shell.test_hide(true);
-            shell.test_hide(false);
-
-            // Test shell map functionality
-            WindowEventEffects::with_standalone(|effects| shell.show_shell_map(true, effects));
-            assert!(shell.shell_map_on);
-
-            WindowEventEffects::with_standalone(|effects| shell.show_shell_map(false, effects));
-            assert!(!shell.shell_map_on);
-        }
     }
 
     #[test]
@@ -1060,47 +851,6 @@ End
             assert!(!event_log
                 .iter()
                 .any(|event| event == "destroy:background.wnd"));
-        }
-    }
-
-    #[test]
-    fn test_push_hidden_top_completes_immediately_like_cpp() {
-        if crate::gui::window_manager::resolve_window_script_path("Menus/MainMenu.wnd").is_err() {
-            eprintln!("SKIP test_push_hidden_top_completes_immediately_like_cpp: retail assets missing");
-            return;
-        }
-        crate::test_support::ensure_ambient_host();
-        let test_owner = crate::gui::window_manager::WindowManagerOwner::new();
-        { // was test_owner.with_scope
-
-                let events = StdRc::new(StdRefCell::new(Vec::new()));
-                let mut shell = Shell::new();
-                shell.init().unwrap();
-                shell.screen_stack.push(Box::new(TestLayout::new(
-                    "hidden_top.wnd",
-                    true,
-                    events.clone(),
-                )));
-
-                shell.test_push("Menus/MainMenu.wnd", false).unwrap();
-
-                assert_eq!(shell.get_screen_count(), 2);
-                assert!(shell.pending_push_name.is_empty());
-                assert!(!shell.pending_push);
-                let event_log = events.borrow();
-                assert!(
-                    !event_log
-                        .iter()
-                        .any(|event| event == "shutdown:hidden_top.wnd"),
-                    "hidden top should not run shutdown before immediate push completion"
-                );
-                assert!(
-                    !event_log
-                        .iter()
-                        .any(|event| event == "hide:hidden_top.wnd:true"),
-                    "C++ Shell::shutdownComplete() does not re-hide the current top during a pending push"
-                );
-
         }
     }
 

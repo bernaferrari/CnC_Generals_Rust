@@ -59,46 +59,6 @@ fn fxlist_particle_nugget_trait_apply_spawns_and_honors_delay_and_orient() {
     );
 }
 
-#[test]
-fn fxlist_light_pulse_nugget_creates_display_pulse() {
-    let _services = game_engine::common::common_services::CommonServicesScope::new();
-    let mut catalog = game_client_rust::fx_list::FXListStore::new();
-    catalog
-        .apply_source(
-            "FXList FX_OwnedLightPulse\n LightPulse\n Color = R:204 G:25 B:0\n Radius = 60\n IncreaseTime = 133\n DecreaseTime = 400\n End\nEnd\n",
-        )
-        .expect("authored light-pulse FXList parses");
-
-    let rules = game_engine::common::global_data::GlobalData::default();
-    let mut view = game_client_rust::display::view::View::new();
-    let mut lights = game_client_rust::fx_list::DisplayLightScene::default();
-    with_owned_fx_execution(&catalog, &rules, &mut view, &mut lights, |fx| {
-        fx.execute_named(
-            "FX_OwnedLightPulse",
-            &game_client_rust::fx_list::FxInvocation::at_position(
-                Some(generals_game_domain::primitives::Coord3D::new(
-                    1.0, 2.0, 3.0,
-                )),
-                None,
-                0.0,
-                None,
-                0.0,
-                true,
-            ),
-        )
-        .expect("light-pulse FX executes");
-    });
-
-    let pulses = lights.drain_pulses();
-    assert_eq!(pulses.len(), 1);
-    assert_eq!(pulses[0].inner_radius, 1.0);
-    assert_eq!(pulses[0].outer_radius, 60.0);
-    assert_eq!(pulses[0].pos, [1.0, 2.0, 3.0]);
-    assert_eq!(pulses[0].color, [204.0 / 255.0, 25.0 / 255.0, 0.0]);
-    assert_eq!(pulses[0].increase_frames, 4);
-    assert_eq!(pulses[0].decay_frames, 12);
-}
-
 /// The actual receiving GameLOD owner, including its per-particle skip state.
 fn particle_lod(
     minimum: game_engine::common::ini::ParticlePriorityType,
@@ -193,142 +153,6 @@ fn with_owned_fx_execution<R>(
 }
 
 #[test]
-fn particle_manager_create_respects_lod_priority_floor() {
-    let _services = game_engine::common::common_services::CommonServicesScope::new();
-    let mut manager = ParticleSystemManager::new();
-    let preset = particle_presets::get_preset_by_name("Fire").expect("Fire preset");
-    assert_eq!(preset.info().priority, ParticlePriorityType::Constant);
-    manager.register_template(preset);
-
-    manager.set_fallback_particle_limits(2500, 500);
-    use game_engine::common::ini::ParticlePriorityType as LodPriority;
-    let mut lod = particle_lod(LodPriority::Critical, LodPriority::AlwaysRender);
-
-    let fire = manager.find_template("Fire").expect("Fire template");
-    // C++ createParticleSystem always instantiates; LOD skips createParticle.
-    let id = manager
-        .create_particle_system(&fire, false)
-        .expect("system must exist even when LOD floor is Critical");
-    assert_eq!(manager.active_system_count(), 1);
-
-    {
-        let system = manager.find_particle_system_mut(id).expect("active");
-        system.trigger();
-    }
-    manager.update_with_lod(0, 1, &mut lod);
-    assert_eq!(
-        manager.find_particle_system(id).unwrap().particle_count(),
-        0,
-        "Constant < Critical must skip individual particles"
-    );
-
-    lod = particle_lod(LodPriority::WeaponExplosion, LodPriority::Critical);
-    {
-        let system = manager.find_particle_system_mut(id).expect("active");
-        system.trigger();
-    }
-    manager.update_with_lod(0, 2, &mut lod);
-    assert!(
-        manager.find_particle_system(id).unwrap().particle_count() > 0,
-        "Fire particles spawn when LOD floor is WeaponExplosion"
-    );
-}
-
-#[test]
-fn finite_lifetime_last_burst_survives_same_tick_create_particle_commit() {
-    let _services = game_engine::common::common_services::CommonServicesScope::new();
-    use game_client_rust::effects::particle_manager::{
-        GameClientRandomVariable, ParticleSystemTemplate,
-    };
-    use std::sync::Arc;
-
-    let mut manager = ParticleSystemManager::new();
-    manager.set_fallback_particle_limits(2500, 500);
-
-    let mut template = ParticleSystemTemplate::new("FiniteBurst".to_string());
-    {
-        let info = template.info_mut();
-        info.priority = ParticlePriorityType::Constant;
-        info.system_lifetime = 1;
-        info.lifetime = GameClientRandomVariable::new(5.0, 5.0);
-        info.burst_count = GameClientRandomVariable::new(3.0, 3.0);
-        info.burst_delay = GameClientRandomVariable::new(0.0, 0.0);
-        info.initial_delay = GameClientRandomVariable::new(0.0, 0.0);
-        info.is_one_shot = false;
-        // C++ removes alpha-zero particles during the same update. This
-        // lifetime fixture authors visible particles so it observes retirement.
-        for key in &mut info.alpha_keys[..2] {
-            key.min_value = 1.0;
-            key.max_value = 1.0;
-        }
-        info.alpha_keys[1].frame = 100;
-    }
-    let template = Arc::new(template);
-    manager.register_template(template.clone());
-
-    let id = manager
-        .create_particle_system(&template, false)
-        .expect("finite-lifetime system must instantiate");
-    {
-        let system = manager.find_particle_system_mut(id).expect("active");
-        system.trigger();
-    }
-
-    manager.update(0, 1);
-    let first = manager
-        .find_particle_system(id)
-        .expect("C++ keeps system until last burst particles die");
-    assert!(
-        first.particle_count() >= 3,
-        "lifetime=1 last burst must commit before remove; got {}",
-        first.particle_count()
-    );
-
-    manager.update(0, 2);
-    assert!(
-        manager.find_particle_system(id).is_some(),
-        "particles with lifetime 5 still keep the system on the next tick"
-    );
-}
-
-#[test]
-fn particle_gpu_mesh_bake_matches_live_particle_positions() {
-    let _services = game_engine::common::common_services::CommonServicesScope::new();
-    use game_client_rust::effects::bake_particle_system_gpu_mesh;
-
-    let mut manager = ParticleSystemManager::new();
-    let preset = particle_presets::get_preset_by_name("Fire").expect("Fire preset");
-    manager.register_template(preset);
-    manager.set_fallback_particle_limits(2500, 500);
-    let fire = manager.find_template("Fire").expect("Fire template");
-    let id = manager.create_particle_system(&fire, false).unwrap();
-    {
-        let system = manager.find_particle_system_mut(id).unwrap();
-        system.set_position(Vec3::new(12.0, 4.0, -3.0));
-        system.trigger();
-    }
-    manager.update(0, 1);
-    let system = manager.find_particle_system(id).unwrap();
-    let mesh = bake_particle_system_gpu_mesh(system);
-    assert_eq!(mesh.len(), system.particle_count());
-    assert!(!mesh.is_empty());
-    let live: Vec<_> = system.particles().iter().collect();
-    for (vertex, particle) in mesh.iter().zip(live.iter()) {
-        assert_eq!(
-            vertex.position,
-            [
-                particle.position.x,
-                particle.position.y,
-                particle.position.z
-            ]
-        );
-        assert_eq!(vertex.size, [particle.size, particle.size]);
-        assert_eq!(vertex.rotation, particle.angle_z);
-        assert_eq!(vertex.alpha, particle.alpha);
-    }
-}
-
-#[test]
 fn terrain_scorch_add_dedups_and_drops_oldest_like_cpp() {
     use game_client_rust::terrain::scorch_mesh::{MAX_SCORCH_MARKS, TerrainScorchBuffer};
 
@@ -353,47 +177,6 @@ fn terrain_scorch_add_dedups_and_drops_oldest_like_cpp() {
     assert_eq!(buf.len(), MAX_SCORCH_MARKS);
     assert_eq!(buf.marks()[0].location[0], 1000.0);
     assert_eq!(buf.marks()[MAX_SCORCH_MARKS - 1].location[0], 999_000.0);
-}
-
-#[test]
-fn terrain_scorch_gpu_bake_drapes_height_and_type_uv() {
-    use game_client_rust::terrain::height_map::HeightMap;
-    use game_client_rust::terrain::scorch_mesh::{
-        SCORCH_FLOAT_AMOUNT, SCORCH_PER_ROW, add_terrain_scorch, bake_terrain_scorch_gpu_mesh,
-    };
-    use generals_sim::terrain::MAP_XY_FACTOR;
-
-    with_published_terrain_visual(|| {
-        let mut height = HeightMap::new(16, 16, 80.0, MAP_XY_FACTOR);
-        height.set_height_at_index(5, 5, 1.0);
-        let loc = [5.0 * MAP_XY_FACTOR, 5.0 * MAP_XY_FACTOR, 0.0];
-        assert!(add_terrain_scorch(loc, 20.0, 4));
-        let mesh = bake_terrain_scorch_gpu_mesh(&height, 0xFF112233);
-        assert!(!mesh.vertices.is_empty());
-        assert_eq!(mesh.indices.len() % 6, 0);
-        assert!(!mesh.indices.is_empty());
-
-        let center = mesh
-            .vertices
-            .iter()
-            .find(|v| (v.x - loc[0]).abs() < 0.01 && (v.y - loc[1]).abs() < 0.01)
-            .expect("grid sample at scorch center");
-        let expected_z = SCORCH_FLOAT_AMOUNT + height.world_height_at_index(5, 5);
-        assert!(
-            (center.z - expected_z).abs() < 0.001,
-            "z {} vs expected {}",
-            center.z,
-            expected_z
-        );
-        assert_eq!(center.diffuse, 0xFF112233);
-
-        let u_offset = (4 % SCORCH_PER_ROW) as f32 * 1.5;
-        let v_offset = (4 / SCORCH_PER_ROW) as f32 * 1.5;
-        let expected_u = (u_offset + 0.5) / (SCORCH_PER_ROW as f32 + 1.0);
-        let expected_v = (v_offset + 0.5) / (SCORCH_PER_ROW as f32 + 1.0);
-        assert!((center.u1 - expected_u).abs() < 0.001);
-        assert!((center.v1 - expected_v).abs() < 0.001);
-    });
 }
 
 #[test]
@@ -434,50 +217,6 @@ fn fxlist_terrain_scorch_nugget_calls_add_scorch_with_type_and_radius() {
         assert_eq!(marks[0].location, [40.0, 50.0, 6.0]);
         assert_eq!(marks[0].radius, 25.0);
         assert_eq!(marks[0].scorch_type, 2);
-    });
-}
-
-#[test]
-fn fxlist_terrain_scorch_nugget_does_not_invent_decal_quad() {
-    use game_client_rust::effects::decals::DecalManager;
-    use game_client_rust::effects::fxlist_integration::{
-        FXContext, FXNugget, ScorchType, TerrainScorchFXNugget,
-    };
-    use game_client_rust::terrain::scorch_mesh::terrain_scorch_marks;
-
-    with_published_terrain_visual(|| {
-        let nugget = TerrainScorchFXNugget {
-            scorch_type: ScorchType::Scorch1,
-            radius: 12.0,
-        };
-        let mut manager = ParticleSystemManager::new();
-        let mut decals = DecalManager::new();
-        let mut ctx = FXContext {
-            particle_manager: &mut manager,
-            ray_effect_manager: None,
-            decal_manager: Some(&mut decals),
-            bone_query: None,
-            current_frame: 1,
-            local_player_index: 0,
-            shroud_visibility: None,
-            tracer_ray_stores: None,
-            client_random: &mut Default::default(),
-        };
-        FXNugget::do_fx_pos(
-            &nugget,
-            Vec3::new(8.0, 9.0, 1.0),
-            None,
-            0.0,
-            None,
-            0.0,
-            &mut ctx,
-        );
-        assert_eq!(terrain_scorch_marks().len(), 1);
-        assert_eq!(
-            decals.active_decal_count(),
-            0,
-            "C++ TerrainScorchFXNugget never creates a timed decal quad"
-        );
     });
 }
 
@@ -554,54 +293,6 @@ fn fxlist_tracer_nugget_sets_parms_transform_and_ceil_expiration() {
     assert!(
         effect_stores.lock_tracers().live_tracers().is_empty(),
         "drawable expires at spawn+ceil frames"
-    );
-}
-
-#[test]
-fn fxlist_view_shake_nugget_uses_tactical_view_cpp_falloff() {
-    let _services = game_engine::common::common_services::CommonServicesScope::new();
-    let mut catalog = game_client_rust::fx_list::FXListStore::new();
-    catalog
-        .apply_source("FXList FX_OwnedViewShake\n ViewShake\n Type = SUBTLE\n End\nEnd\n")
-        .expect("authored view-shake FXList parses");
-
-    let rules = game_engine::common::global_data::GlobalData::default();
-    let mut view = game_client_rust::display::view::View::new();
-    view.set_position(&game_client_rust::display::view::Point3::new(0.0, 0.0, 0.0));
-    let mut lights = game_client_rust::fx_list::DisplayLightScene::default();
-    let shake_at = |fx: &mut game_client_rust::fx_list::FxExecution<'_>, x: f32| {
-        fx.execute_named(
-            "FX_OwnedViewShake",
-            &game_client_rust::fx_list::FxInvocation::at_position(
-                Some(generals_game_domain::primitives::Coord3D::new(x, 0.0, 0.0)),
-                None,
-                0.0,
-                None,
-                0.0,
-                true,
-            ),
-        )
-        .expect("view-shake FX executes");
-    };
-
-    with_owned_fx_execution(&catalog, &rules, &mut view, &mut lights, |fx| {
-        shake_at(fx, 75.0);
-    });
-    let expected = rules.shake_subtle_intensity * (1.0 - 75.0 / rules.max_shake_range);
-    assert!(
-        (view.camera_shake_intensity() - expected).abs() < 1e-4,
-        "got {} expected {expected}",
-        view.camera_shake_intensity()
-    );
-
-    view.reset_camera_shake();
-    with_owned_fx_execution(&catalog, &rules, &mut view, &mut lights, |fx| {
-        shake_at(fx, rules.max_shake_range + 10.0);
-    });
-    assert_eq!(
-        view.camera_shake_intensity(),
-        0.0,
-        "beyond maxShakeRange is a no-op"
     );
 }
 

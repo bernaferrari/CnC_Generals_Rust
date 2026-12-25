@@ -115,45 +115,6 @@ impl PathOptimizer {
         Ok((optimized_waypoints, optimized_layers))
     }
 
-    /// Optimize ground paths specifically (removes jig-jogs)
-    /// Matches C++ Path::optimizeGroundPath() at AIPathfind.cpp:578-696
-    pub fn optimize_ground_path(
-        &self,
-        waypoints: &[Coord3D],
-        layers: &[PathfindLayerEnum],
-        _is_crusher: bool,
-        path_diameter: i32,
-        passability_checker: impl Fn(&Coord3D, &Coord3D, i32) -> bool,
-    ) -> (Vec<Coord3D>, Vec<PathfindLayerEnum>) {
-        // First do basic optimization
-        let basic_passability = |from: &Coord3D, to: &Coord3D, _layer: PathfindLayerEnum| {
-            passability_checker(from, to, path_diameter)
-        };
-
-        let (mut optimized, mut opt_layers) = self.optimize(waypoints, layers, basic_passability);
-
-        // Remove jig-jogs (small detours)
-        // Matches C++ at AIPathfind.cpp:681-692
-        let mut i = 0;
-        while i + 2 < optimized.len() {
-            let dx = optimized[i + 1].x - optimized[i].x;
-            let dy = optimized[i + 1].y - optimized[i].y;
-            let dist_sq = dx * dx + dy * dy;
-
-            // If segment is very short (less than 2 cells), remove it
-            // Matches C++ threshold at AIPathfind.cpp:688
-            let threshold = PATHFIND_CELL_SIZE_F * PATHFIND_CELL_SIZE_F * 3.9;
-            if dist_sq < threshold {
-                optimized.remove(i + 1);
-                opt_layers.remove(i + 1);
-            } else {
-                i += 1;
-            }
-        }
-
-        (optimized, opt_layers)
-    }
-
     /// Check if path segment is simple (horizontal, vertical, or diagonal)
     /// Matches C++ logic at AIPathfind.cpp:511-552
     fn is_simple_path_segment(&self, waypoints: &[Coord3D]) -> bool {
@@ -205,33 +166,6 @@ impl PathOptimizer {
         false
     }
 
-    /// Smooth path using Catmull-Rom spline or similar
-    /// This provides additional smoothing beyond optimization
-    pub fn smooth_path(&self, waypoints: &[Coord3D], smoothness: f32) -> Vec<Coord3D> {
-        if waypoints.len() <= 2 {
-            return waypoints.to_vec();
-        }
-
-        let mut smoothed = Vec::new();
-        smoothed.push(waypoints[0]); // Keep first point
-
-        for i in 1..waypoints.len() - 1 {
-            let prev = waypoints[i - 1];
-            let curr = waypoints[i];
-            let next = waypoints[i + 1];
-
-            // Simple smoothing: move point towards average of neighbors
-            let smooth_x = curr.x + (prev.x + next.x - 2.0 * curr.x) * smoothness * 0.5;
-            let smooth_y = curr.y + (prev.y + next.y - 2.0 * curr.y) * smoothness * 0.5;
-            let smooth_z = curr.z + (prev.z + next.z - 2.0 * curr.z) * smoothness * 0.5;
-
-            smoothed.push(Coord3D::new(smooth_x, smooth_y, smooth_z));
-        }
-
-        smoothed.push(waypoints[waypoints.len() - 1]); // Keep last point
-
-        smoothed
-    }
 }
 
 #[cfg(test)]
@@ -309,48 +243,4 @@ mod tests {
         assert!(!optimizer.is_simple_path_segment(&complex));
     }
 
-    #[test]
-    fn test_jig_jog_removal() {
-        let optimizer = PathOptimizer::new();
-
-        // Create path with small jig-jogs
-        let waypoints = vec![
-            Coord3D::new(0.0, 0.0, 0.0),
-            Coord3D::new(10.0, 0.0, 0.0),
-            Coord3D::new(11.0, 1.0, 0.0), // Small deviation
-            Coord3D::new(20.0, 0.0, 0.0),
-        ];
-        let layers = vec![
-            PathfindLayerEnum::Ground,
-            PathfindLayerEnum::Ground,
-            PathfindLayerEnum::Ground,
-            PathfindLayerEnum::Ground,
-        ];
-
-        let (optimized, _) =
-            optimizer.optimize_ground_path(&waypoints, &layers, false, 10, ground_passable);
-
-        // Should remove the small deviation
-        assert!(optimized.len() < waypoints.len());
-    }
-
-    #[test]
-    fn test_path_smoothing() {
-        let optimizer = PathOptimizer::new();
-
-        let waypoints = vec![
-            Coord3D::new(0.0, 0.0, 0.0),
-            Coord3D::new(10.0, 5.0, 0.0),
-            Coord3D::new(20.0, 0.0, 0.0),
-        ];
-
-        let smoothed = optimizer.smooth_path(&waypoints, 0.5);
-
-        assert_eq!(smoothed.len(), waypoints.len());
-        assert_eq!(smoothed[0], waypoints[0]); // First unchanged
-        assert_eq!(smoothed[2], waypoints[2]); // Last unchanged
-
-        // Middle point should be smoothed
-        assert_ne!(smoothed[1], waypoints[1]);
-    }
 }

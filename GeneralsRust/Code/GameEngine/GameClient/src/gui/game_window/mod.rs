@@ -10,7 +10,6 @@
 mod callbacks;
 mod combo;
 mod font;
-mod listbox;
 mod menu_selection;
 mod messages;
 mod other_gadgets;
@@ -31,7 +30,6 @@ mod prelude {
     pub(super) use super::callbacks::*;
     pub(super) use super::combo::*;
     pub(super) use super::font::*;
-    pub(super) use super::listbox::*;
     pub(super) use super::messages::*;
     pub(super) use super::other_gadgets::*;
     pub(super) use super::payload::*;
@@ -63,7 +61,6 @@ mod prelude {
 pub use callbacks::*;
 pub use combo::*;
 pub use font::*;
-pub use listbox::*;
 pub(in crate::gui) use menu_selection::{projected_menu_target, with_projected_hover};
 pub use menu_selection::{
     MenuButtonRoute, menu_button_route, right_click_named_menu_button,

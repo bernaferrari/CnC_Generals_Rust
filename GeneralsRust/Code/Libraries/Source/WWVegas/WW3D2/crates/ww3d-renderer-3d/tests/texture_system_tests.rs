@@ -87,17 +87,6 @@ fn test_texture_pool_type_default() {
 }
 
 #[test]
-fn test_texture_from_file_creation() {
-    let result = TextureClass::new_from_file("test_texture.tga", 1, WW3DFormat::A8R8G8B8);
-
-    // Should create successfully (actual file loading tested separately)
-    assert!(result.is_ok());
-
-    let texture = result.unwrap();
-    assert_eq!(texture.format(), WW3DFormat::A8R8G8B8);
-}
-
-#[test]
 fn test_texture_clone() {
     let texture1 = TextureClass::new(256, 256, WW3DFormat::A8R8G8B8, 1, PoolType::Managed);
     let texture2 = texture1.clone();
@@ -164,26 +153,6 @@ fn test_texture_format_preservation() {
         let cloned = texture.clone();
         assert_eq!(cloned.format(), format);
     }
-}
-
-#[test]
-fn test_texture_usage_policy_default() {
-    let texture = TextureClass::new(256, 256, WW3DFormat::A8R8G8B8, 1, PoolType::Managed);
-
-    let _policy = texture.usage_policy();
-    // Should have default policy
-    assert!(true); // Policy object created successfully
-}
-
-#[test]
-fn test_texture_usage_policy_mutation() {
-    let mut texture = TextureClass::new(256, 256, WW3DFormat::A8R8G8B8, 1, PoolType::Managed);
-
-    let policy = texture.usage_policy();
-    texture.set_usage_policy(policy);
-
-    // Should succeed without panic
-    assert!(true);
 }
 
 #[test]

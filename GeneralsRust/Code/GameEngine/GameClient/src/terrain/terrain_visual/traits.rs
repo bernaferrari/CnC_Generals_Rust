@@ -790,30 +790,6 @@ mod native_motion_owner_tests {
         visual
     }
     #[test]
-    fn actual_native_updates_keep_receiving_water_gravity_independent() {
-        crate::test_support::ensure_ambient_host();
-        let mut first = water_owner();
-        let mut second = water_owner();
-        let motion = |gravity| TerrainVisualMotion {
-            sky: Default::default(),
-            bolt: [0.; 4],
-            frame: 0,
-            paused: false,
-            gravity,
-            breeze: Default::default(),
-        };
-        first.update_native(motion(-0.25), None).unwrap();
-        second.update_native(motion(-2.0), None).unwrap();
-        let a = first.get_water_grid_height(0.0, 0.0).unwrap();
-        let b = second.get_water_grid_height(0.0, 0.0).unwrap();
-        assert!((a - 2.97).abs() < 0.00001, "receiving gravity: {a}");
-        assert!((b + 2.28).abs() < 0.00001, "foreign gravity: {b}");
-        second.clear_scorches();
-        drop(second);
-        assert_eq!(first.get_water_grid_height(0.0, 0.0), Some(a));
-    }
-
-    #[test]
     fn river_scroll_and_bump_frame_advance_per_client_frame_not_logic_frame() {
         crate::test_support::ensure_ambient_host();
         // C++ WaterRenderObjClass::update (W3DWater.cpp:1201-1211) runs once

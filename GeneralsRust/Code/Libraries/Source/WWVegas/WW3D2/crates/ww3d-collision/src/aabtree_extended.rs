@@ -277,79 +277,6 @@ impl AABTree {
         false
     }
 
-    /// Generate Active Polygon Table for OBBox (ported from Generate_APT)
-    pub fn generate_apt(&self, obbox: &OBBoxClass, mesh: &dyn MeshGeometry) -> Vec<u32> {
-        let mut apt = Vec::new();
-        if !self.nodes.is_empty() {
-            self.generate_apt_recursive(&self.nodes[0], obbox, mesh, &mut apt, None);
-        }
-        apt
-    }
-
-    fn generate_apt_recursive(
-        &self,
-        node: &CullNode,
-        obbox: &OBBoxClass,
-        mesh: &dyn MeshGeometry,
-        apt: &mut Vec<u32>,
-        view_dir: Option<Vec3>,
-    ) {
-        // Quick cull test against node bounds
-        let test = OBBoxIntersectionTest::new(*obbox, 0);
-        if test.cull(node.min, node.max) {
-            return;
-        }
-
-        if node.is_leaf() {
-            // Test polygons in this leaf
-            let poly0 = node.get_poly0();
-            let poly_count = node.get_poly_count();
-
-            let vertices = mesh.get_vertex_array();
-            let polygons = mesh.get_polygon_array();
-
-            for poly_counter in 0..poly_count {
-                if let Some(&poly_index_u32) = self.poly_indices.get(poly0 + poly_counter) {
-                    let poly_index = poly_index_u32 as usize;
-
-                    if poly_index >= polygons.len() {
-                        continue;
-                    }
-
-                    let triangle_indices = &polygons[poly_index];
-
-                    let v0 = vertices[triangle_indices[0] as usize];
-                    let v1 = vertices[triangle_indices[1] as usize];
-                    let v2 = vertices[triangle_indices[2] as usize];
-
-                    let triangle = Triangle {
-                        vertices: [v0, v1, v2],
-                        normal: (v1 - v0).cross(v2 - v0).normalize_or_zero(),
-                    };
-
-                    // Backface culling if view direction provided
-                    if let Some(view) = view_dir
-                        && triangle.normal.dot(view) >= 0.0
-                    {
-                        continue; // Backface
-                    }
-
-                    // Test if triangle intersects OBBox
-                    if CollisionMath::obbox_triangle_intersection(obbox, &triangle) {
-                        apt.push(poly_index as u32);
-                    }
-                }
-            }
-        } else {
-            // Recurse to children
-            if let Some(child) = self.nodes.get(node.get_front_child()) {
-                self.generate_apt_recursive(child, obbox, mesh, apt, view_dir);
-            }
-            if let Some(child) = self.nodes.get(node.get_back_child()) {
-                self.generate_apt_recursive(child, obbox, mesh, apt, view_dir);
-            }
-        }
-    }
 }
 
 #[cfg(test)]
@@ -389,33 +316,4 @@ mod tests {
         assert!(test.sweep_max.x > 1.0);
     }
 
-    #[test]
-    fn test_apt_generation() {
-        let mut tree = AABTree::new();
-        tree.node_count = 1;
-        tree.poly_count = 1;
-        tree.nodes = vec![CullNode {
-            min: Vec3::splat(-1.0),
-            max: Vec3::splat(1.0),
-            front_or_poly0: 0x8000_0000, // Leaf node
-            back_or_poly_count: 1,
-        }];
-        tree.poly_indices = vec![0];
-
-        let mesh = SimpleMesh {
-            vertices: vec![
-                Vec3::new(-0.5, -0.5, 0.0),
-                Vec3::new(0.5, -0.5, 0.0),
-                Vec3::new(0.0, 0.5, 0.0),
-            ],
-            polygons: vec![[0, 1, 2]],
-        };
-
-        let obbox = OBBoxClass::from_center_extent(Vec3::ZERO, Vec3::splat(1.0));
-
-        let apt = tree.generate_apt(&obbox, &mesh);
-
-        // Should contain at least the triangle
-        assert!(!apt.is_empty());
-    }
 }

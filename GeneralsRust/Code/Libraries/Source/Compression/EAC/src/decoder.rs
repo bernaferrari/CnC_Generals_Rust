@@ -301,103 +301,10 @@ pub struct CompressionInfo {
 }
 
 impl CompressionInfo {
-    pub fn compression_percentage(&self) -> f64 {
-        self.compression_ratio * 100.0
-    }
-
-    pub fn space_saving_percentage(&self) -> f64 {
-        (1.0 - self.compression_ratio) * 100.0
-    }
 
     pub fn is_compressed(&self) -> bool {
         self.compression_type != CompressionType::None
     }
-}
-
-/// Streaming decoder for large files
-pub struct StreamingDecoder {
-    decoder: Decoder,
-    buffer: Vec<u8>,
-    expected_total_size: Option<usize>,
-    decoded_size: usize,
-}
-
-impl StreamingDecoder {
-    pub fn new(config: DecoderConfig) -> Self {
-        Self {
-            decoder: Decoder::with_config(config),
-            buffer: Vec::new(),
-            expected_total_size: None,
-            decoded_size: 0,
-        }
-    }
-
-    /// Add compressed data to streaming decoder
-    pub fn write(&mut self, data: &[u8]) -> Result<Vec<u8>> {
-        self.buffer.extend_from_slice(data);
-
-        // Try to decode if we have enough data
-        if self.buffer.len() >= EacHeader::SIZE {
-            // Try to decode a complete chunk
-            if let Ok(decoded) = self.decoder.decode(&self.buffer) {
-                self.buffer.clear();
-                self.decoded_size += decoded.len();
-                Ok(decoded)
-            } else {
-                Ok(Vec::new()) // Need more data
-            }
-        } else {
-            Ok(Vec::new())
-        }
-    }
-
-    /// Finish streaming and return any remaining decoded data
-    pub fn finish(&mut self) -> Result<Vec<u8>> {
-        if !self.buffer.is_empty() {
-            let decoded = self.decoder.decode(&self.buffer)?;
-            self.buffer.clear();
-            self.decoded_size += decoded.len();
-            Ok(decoded)
-        } else {
-            Ok(Vec::new())
-        }
-    }
-
-    /// Get current decoding progress (if total size is known)
-    pub fn progress(&self) -> Option<f64> {
-        self.expected_total_size.map(|total| {
-            if total > 0 {
-                self.decoded_size as f64 / total as f64
-            } else {
-                1.0
-            }
-        })
-    }
-}
-
-/// Batch decoder for processing multiple compressed files
-pub struct BatchDecoder {
-    decoder: Decoder,
-}
-
-impl BatchDecoder {
-    pub fn new(config: DecoderConfig) -> Self {
-        Self {
-            decoder: Decoder::with_config(config),
-        }
-    }
-
-    /// Decode multiple compressed data in parallel
-    pub fn decode_batch(&mut self, data_list: &[&[u8]]) -> Vec<Result<Vec<u8>>> {
-        data_list
-            .par_iter()
-            .map(|data| {
-                let mut decoder = Decoder::with_config(self.decoder.config.clone());
-                decoder.decode(data)
-            })
-            .collect()
-    }
-
 }
 
 #[cfg(test)]
@@ -451,55 +358,6 @@ mod tests {
         // Invalid data (too short)
         let invalid_data = b"ABC";
         assert!(!decoder.validate(invalid_data).unwrap());
-    }
-
-    #[test]
-    fn test_streaming_decoder() {
-        let config = DecoderConfig::default();
-        let mut streaming = StreamingDecoder::new(config);
-
-        // Create test data
-        let original = b"This is streaming test data that will be processed in chunks.";
-        let compressed = compress(original, CompressionType::RefPack).unwrap();
-
-        // Process in parts
-        let part1 = &compressed[..compressed.len() / 2];
-        let part2 = &compressed[compressed.len() / 2..];
-
-        let result1 = streaming.write(part1).unwrap();
-        let result2 = streaming.write(part2).unwrap();
-        let final_result = streaming.finish().unwrap();
-
-        // Combine results
-        let mut total_result = Vec::new();
-        total_result.extend_from_slice(&result1);
-        total_result.extend_from_slice(&result2);
-        total_result.extend_from_slice(&final_result);
-
-        assert_eq!(original, &total_result[..]);
-    }
-
-    #[test]
-    fn test_batch_decoder() {
-        let config = DecoderConfig::default();
-        let mut batch = BatchDecoder::new(config);
-
-        // Create multiple compressed data
-        let data1 = compress(b"First test data", CompressionType::RefPack).unwrap();
-        let data2 = compress(b"Second test data", CompressionType::BTree).unwrap();
-        let data3 = compress(b"Third test data", CompressionType::Huffman).unwrap();
-
-        let batch_data = [data1.as_slice(), data2.as_slice(), data3.as_slice()];
-        let results = batch.decode_batch(&batch_data);
-
-        assert_eq!(results.len(), 3);
-        assert!(results[0].is_ok());
-        assert!(results[1].is_ok());
-        assert!(results[2].is_ok());
-
-        assert_eq!(results[0].as_ref().unwrap(), b"First test data");
-        assert_eq!(results[1].as_ref().unwrap(), b"Second test data");
-        assert_eq!(results[2].as_ref().unwrap(), b"Third test data");
     }
 
     #[test]

@@ -86,21 +86,6 @@ impl DrawableInfo {
     }
 
     #[inline]
-    pub fn clear_drawable(&mut self) {
-        self.drawable_id = INVALID_ID;
-    }
-
-    #[inline]
-    pub fn set_ghost_object_id(&mut self, ghost_object_id: ObjectID) {
-        self.ghost_object_id = ghost_object_id;
-    }
-
-    #[inline]
-    pub fn clear_ghost_object(&mut self) {
-        self.ghost_object_id = INVALID_ID;
-    }
-
-    #[inline]
     pub fn is_translucent(&self) -> bool {
         self.flags.is_set(ExtraRenderFlags::IS_TRANSLUCENT)
     }
@@ -130,22 +115,6 @@ mod tests {
         assert_eq!(info.drawable_id, INVALID_ID);
         assert_eq!(info.ghost_object_id, INVALID_ID);
         assert_eq!(info.flags, ExtraRenderFlags::IS_NORMAL);
-    }
-
-    #[test]
-    fn stores_typed_ids_not_pointers() {
-        crate::test_support::ensure_ambient_host();
-        let mut info = DrawableInfo::for_drawable(42);
-        assert_eq!(info.drawable_id, 42);
-        info.set_drawable_id(7);
-        assert_eq!(info.drawable_id, 7);
-        info.clear_drawable();
-        assert_eq!(info.drawable_id, INVALID_ID);
-
-        info.set_ghost_object_id(99);
-        assert_eq!(info.ghost_object_id, 99);
-        info.clear_ghost_object();
-        assert_eq!(info.ghost_object_id, INVALID_ID);
     }
 
     #[test]

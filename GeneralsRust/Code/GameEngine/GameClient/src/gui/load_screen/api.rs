@@ -355,71 +355,6 @@ pub fn pump_load_screen_prelude_presentation_with_pump(
     Ok(())
 }
 
-pub fn run_load_screen_prelude_with_pump(
-    kind: LoadScreenKind,
-    max_pumps: usize,
-    mut presentation_pump: Option<&mut LoadScreenPresentationPump<'_>>,
-    runtime: &mut LoadScreenOperation<'_>,
-) -> Result<LoadScreenPreludeOutcome, String> {
-    let windows = runtime.windows;
-    Ok({
-        if !matches!(
-            kind,
-            LoadScreenKind::SinglePlayer | LoadScreenKind::Challenge
-        ) {
-            return Ok(LoadScreenPreludeOutcome::NotRequired);
-        }
-
-        let max_pumps = max_pumps.max(1);
-        for pump_index in 0..max_pumps {
-            clear_load_screen_cursor_tooltip(runtime);
-            let mut step = windows.with_manager(|wm| match kind {
-                LoadScreenKind::SinglePlayer => {
-                    advance_single_player_load_screen_prelude(wm, runtime)
-                }
-                LoadScreenKind::Challenge => advance_challenge_load_screen_prelude(wm, runtime),
-                _ => LoadScreenPreludeStep::Finished(LoadScreenPreludeOutcome::NotRequired),
-            });
-
-            // C++ treats an inactive game window as an immediate movie-loop exit.
-            // The Rust host owns focus outside GameClient, so its bounded guard is
-            // the equivalent safe terminal path when a decoder never completes.
-            if matches!(step, LoadScreenPreludeStep::Pending(_)) && pump_index + 1 == max_pumps {
-                step = windows.with_manager(|wm| match kind {
-                    LoadScreenKind::SinglePlayer => LoadScreenPreludeStep::Finished(
-                        skip_single_player_load_screen_prelude(wm, runtime),
-                    ),
-                    LoadScreenKind::Challenge => {
-                        LoadScreenPreludeStep::Finished(skip_challenge_load_screen_prelude(runtime))
-                    }
-                    _ => LoadScreenPreludeStep::Finished(LoadScreenPreludeOutcome::NotRequired),
-                });
-            }
-
-            // This is the exact safe subset of C++ LoadScreen::update ordering:
-            // window update → registered display update/draw → setFPMode.
-            finish_load_screen_update(presentation_pump.as_deref_mut(), runtime)?;
-            if kind == LoadScreenKind::Challenge {
-                // C++ ChallengeLoadScreen additionally advances audio after its
-                // display draw during the blocking prelude.
-                pump_challenge_load_screen_audio(runtime);
-            }
-
-            match step {
-                LoadScreenPreludeStep::Finished(outcome) => return Ok(outcome),
-                LoadScreenPreludeStep::Pending(interval) if !interval.is_zero() => {
-                    std::thread::sleep(interval);
-                }
-                LoadScreenPreludeStep::Pending(_) => {}
-            }
-        }
-
-        // `max(1)` plus the forced-skip branch above makes this unreachable, but
-        // retain a fail-closed terminal result if the loop is ever refactored.
-        LoadScreenPreludeOutcome::Skipped
-    })
-}
-
 pub fn load_screen_init_context_from_lobby(
     lobby: &crate::gui::skirmish_setup::SkirmishLobby,
     generals: &ChallengeGenerals,
@@ -709,20 +644,6 @@ pub fn clear_map_transfer_liteupdate_hook(
     runtime: &mut LoadScreenRuntime,
 ) -> Option<MapTransferLiteupdateHook> {
     runtime.map_transfer_liteupdate_hook.take()
-}
-
-pub fn register_multiplayer_load_progress_hook(
-    runtime: &mut LoadScreenRuntime,
-    hook: impl Fn(i32, i32) + Send + Sync + 'static,
-) -> Option<MultiplayerLoadProgressHook> {
-    let hook = Arc::new(hook);
-    runtime.multiplayer_load_progress_hook.replace(hook)
-}
-
-pub fn clear_multiplayer_load_progress_hook(
-    runtime: &mut LoadScreenRuntime,
-) -> Option<MultiplayerLoadProgressHook> {
-    runtime.multiplayer_load_progress_hook.take()
 }
 
 #[cfg(test)]

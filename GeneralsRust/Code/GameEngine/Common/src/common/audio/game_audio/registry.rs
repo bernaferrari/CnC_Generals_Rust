@@ -109,11 +109,6 @@ pub struct MiscAudio {
 }
 
 impl AudioManager {
-    /// Receive decoded movie audio on an already running application mixer.
-    #[cfg(any(not(target_arch = "wasm32"), all(target_os = "unknown", feature = "browser-audio")))]
-    pub fn bind_movie_pcm_mixer(&mut self, mixer: rodio::mixer::Mixer) {
-        self.movie_pcm_output = Some(movie_pcm::MoviePcmOutput::from_mixer(mixer));
-    }
 
     pub fn open_movie_pcm(&self, sample_rate: u32, channels: u8, gain: f32) -> Option<MoviePcmVoice> {
         #[cfg(any(not(target_arch = "wasm32"), all(target_os = "unknown", feature = "browser-audio")))]
@@ -129,11 +124,6 @@ impl AudioManager {
             let _ = (sample_rate, channels, gain);
             None
         }
-    }
-
-    /// Audio stream of this manager (seeded by the owner at C++ `InitRandom`).
-    pub fn audio_random_mut(&mut self) -> &mut RandomState {
-        &mut self.audio_random
     }
 
     pub fn new() -> Self {

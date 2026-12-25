@@ -48,31 +48,6 @@ impl ShaderClass {
         }
     }
 
-    /// Preset alpha solid shader
-    ///
-    /// C++ Reference: shader.cpp _PresetAlphaSolidShader
-    /// No texturing, default zbuffer reading, no zbuffer writing, primary gradient,
-    /// alpha blending, no fogging - for solid-colored transparent objects
-    pub fn preset_alpha_solid() -> Self {
-        Self {
-            bits: shade_const(
-                DepthCompareType::Lequal as u32,
-                DepthMaskType::Disable as u32,
-                ColorMaskType::Enable as u32,
-                SrcBlendFuncType::SrcAlpha as u32,
-                DstBlendFuncType::InvSrcAlpha as u32,
-                FogFuncType::Disable as u32,
-                PriGradientType::Modulate as u32,
-                SecGradientType::Disable as u32,
-                TexturingType::Disable as u32,
-                AlphaTestType::Disable as u32,
-                CullModeType::Enable as u32,
-                DetailColorFuncType::Disable as u32,
-                DetailAlphaFuncType::Disable as u32,
-            ),
-        }
-    }
-
     /// Build a shader instance from a legacy W3D shader definition.
     pub fn from_w3d_shader(shader: &W3dShaderStruct) -> Self {
         // Match C++ W3dUtilityClass::Convert_Shader (w3d_util.cpp):
@@ -232,48 +207,10 @@ impl ShaderClass {
         self.bits = (self.bits & mask) | ((value as u32) << SHIFT_SRCBLEND);
     }
 
-    /// Get fog setting
-    pub fn get_fog_func(&self) -> FogFuncType {
-        let value = (self.bits >> SHIFT_FOG) & ((1 << 2) - 1);
-        match value {
-            0 => FogFuncType::Disable,
-            1 => FogFuncType::Enable,
-            2 => FogFuncType::ScaleFragment,
-            3 => FogFuncType::White,
-            _ => FogFuncType::Max,
-        }
-    }
-
     /// Set fog setting
     pub fn set_fog_func(&mut self, value: FogFuncType) {
         let mask = !(((1 << 2) - 1) << SHIFT_FOG);
         self.bits = (self.bits & mask) | ((value as u32) << SHIFT_FOG);
-    }
-
-    /// Get primary gradient setting
-    pub fn get_pri_gradient(&self) -> PriGradientType {
-        let value = (self.bits >> SHIFT_PRIGRADIENT) & ((1 << 3) - 1);
-        match value {
-            0 => PriGradientType::Disable,
-            1 => PriGradientType::Modulate,
-            2 => PriGradientType::Add,
-            3 => PriGradientType::BumpEnvMap,
-            4 => PriGradientType::BumpEnvMapLuminance,
-            5 => PriGradientType::Modulate2x,
-            _ => PriGradientType::Modulate,
-        }
-    }
-
-    /// Set primary gradient setting
-    pub fn set_pri_gradient(&mut self, value: PriGradientType) {
-        let mask = !(((1 << 3) - 1) << SHIFT_PRIGRADIENT);
-        self.bits = (self.bits & mask) | ((value as u32) << SHIFT_PRIGRADIENT);
-    }
-
-    /// Set secondary gradient setting
-    pub fn set_sec_gradient(&mut self, value: SecGradientType) {
-        let mask = !(((1 << 1) - 1) << SHIFT_SECGRADIENT);
-        self.bits = (self.bits & mask) | ((value as u32) << SHIFT_SECGRADIENT);
     }
 
     /// Get texturing setting
@@ -340,42 +277,10 @@ impl ShaderClass {
         self.bits = (self.bits & mask) | ((value as u32) << SHIFT_CULLMODE);
     }
 
-    /// Get post detail color function
-    pub fn get_post_detail_color_func(&self) -> DetailColorFuncType {
-        let value = (self.bits >> SHIFT_POSTDETAILCOLORFUNC) & ((1 << 4) - 1);
-        match value {
-            0 => DetailColorFuncType::Disable,
-            1 => DetailColorFuncType::Detail,
-            2 => DetailColorFuncType::Scale,
-            3 => DetailColorFuncType::Invscale,
-            4 => DetailColorFuncType::Add,
-            5 => DetailColorFuncType::Sub,
-            6 => DetailColorFuncType::Subr,
-            7 => DetailColorFuncType::Blend,
-            8 => DetailColorFuncType::Detailblend,
-            9 => DetailColorFuncType::Addsigned,
-            10 => DetailColorFuncType::Addsigned2x,
-            11 => DetailColorFuncType::Scale2x,
-            _ => DetailColorFuncType::Max,
-        }
-    }
-
     /// Set post detail color function
     pub fn set_post_detail_color_func(&mut self, value: DetailColorFuncType) {
         let mask = !(((1 << 4) - 1) << SHIFT_POSTDETAILCOLORFUNC);
         self.bits = (self.bits & mask) | ((value as u32) << SHIFT_POSTDETAILCOLORFUNC);
-    }
-
-    /// Get post detail alpha function
-    pub fn get_post_detail_alpha_func(&self) -> DetailAlphaFuncType {
-        let value = (self.bits >> SHIFT_POSTDETAILALPHAFUNC) & ((1 << 2) - 1);
-        match value {
-            0 => DetailAlphaFuncType::Disable,
-            1 => DetailAlphaFuncType::Detail,
-            2 => DetailAlphaFuncType::Scale,
-            3 => DetailAlphaFuncType::Invscale,
-            _ => DetailAlphaFuncType::Max,
-        }
     }
 
     /// Set post detail alpha function
@@ -434,33 +339,6 @@ impl ShaderClass {
         }
     }
 
-    // Convenience methods for render2d compatibility
-    pub fn set_src_blend(&mut self, blend_value: u32) {
-        // Convert DirectX8 blend constants to our enum types (D3DBLEND values)
-        let blend_func = match blend_value {
-            1 => SrcBlendFuncType::Zero,
-            2 => SrcBlendFuncType::One,
-            5 => SrcBlendFuncType::SrcAlpha,
-            6 => SrcBlendFuncType::InvSrcAlpha,
-            _ => SrcBlendFuncType::One,
-        };
-        self.set_src_blend_func(blend_func);
-    }
-
-    pub fn set_dest_blend(&mut self, blend_value: u32) {
-        // Convert DirectX8 blend constants to our enum types (D3DBLEND values)
-        let blend_func = match blend_value {
-            1 => DstBlendFuncType::Zero,
-            2 => DstBlendFuncType::One,
-            3 => DstBlendFuncType::SrcColor,
-            4 => DstBlendFuncType::InvSrcColor,
-            5 => DstBlendFuncType::SrcAlpha,
-            6 => DstBlendFuncType::InvSrcAlpha,
-            _ => DstBlendFuncType::Zero,
-        };
-        self.set_dst_blend_func(blend_func);
-    }
-
     pub fn set_alpha_blend_enable(&mut self, enabled: bool) {
         // This is handled by the blend functions, but we can set it to help with state management
         if enabled {
@@ -472,25 +350,6 @@ impl ShaderClass {
             self.set_src_blend_func(SrcBlendFuncType::One);
             self.set_dst_blend_func(DstBlendFuncType::Zero);
         }
-    }
-
-    pub fn set_grayscale_enable(&mut self, enabled: bool) {
-        // Emulate grayscale toggle via post-detail color function state.
-        let grayscale_mode = if enabled {
-            DetailColorFuncType::Detailblend
-        } else {
-            DetailColorFuncType::Disable
-        };
-        self.set_post_detail_color_func(grayscale_mode);
-    }
-
-    pub fn set_texturing_enable(&mut self, enabled: bool) {
-        let texturing = if enabled {
-            TexturingType::Enable
-        } else {
-            TexturingType::Disable
-        };
-        self.set_texturing(texturing);
     }
 
     /// Get static sort category for render ordering
@@ -530,21 +389,6 @@ impl ShaderClass {
         StaticSortCategoryType::Other
     }
 
-    /// C++ shader.cpp Guess_Sort_Level.
-    pub fn guess_sort_level(&self) -> u32 {
-        let category = self.get_ss_category();
-
-        match category {
-            // Opaque and alpha-tested objects don't need sorting
-            StaticSortCategoryType::Opaque | StaticSortCategoryType::AlphaTest => SORT_LEVEL_NONE,
-            // Screen blend objects get medium priority
-            StaticSortCategoryType::Screen => SORT_LEVEL_BIN2,
-            // Additive blend objects get lowest priority (rendered last)
-            StaticSortCategoryType::Additive => SORT_LEVEL_BIN3,
-            // Everything else gets default sorting
-            StaticSortCategoryType::Other => SORT_LEVEL_BIN1,
-        }
-    }
 }
 
 // Static method implementations for creating common shaders

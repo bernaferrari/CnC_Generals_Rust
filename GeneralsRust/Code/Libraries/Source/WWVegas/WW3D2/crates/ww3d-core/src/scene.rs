@@ -385,20 +385,12 @@ impl Scene {
         self.cameras.get(index)
     }
 
-    pub fn camera_count(&self) -> usize {
-        self.cameras.len()
-    }
-
     pub fn active_camera(&self) -> Option<&Camera> {
         self.active_camera.and_then(|idx| self.cameras.get(idx))
     }
 
     pub fn active_camera_mut(&mut self) -> Option<&mut Camera> {
         self.active_camera.and_then(|idx| self.cameras.get_mut(idx))
-    }
-
-    pub fn set_ambient_light(&mut self, color: Vec3) {
-        self.ambient_light = color;
     }
 
     pub fn ambient_light(&self) -> Vec3 {
@@ -455,16 +447,6 @@ impl SceneBuilder {
 
     pub fn with_camera(mut self, camera: Camera) -> Self {
         self.scene.add_camera(camera);
-        self
-    }
-
-    pub fn with_layer(mut self, layer: Layer) -> Self {
-        self.scene.add_layer(layer);
-        self
-    }
-
-    pub fn with_ambient_light(mut self, color: Vec3) -> Self {
-        self.scene.set_ambient_light(color);
         self
     }
 
@@ -600,34 +582,6 @@ mod tests {
         assert_eq!(layer.name(), "test_layer");
         assert_eq!(layer.object_count(), 0);
         assert!(layer.is_visible());
-    }
-
-    #[test]
-    fn test_scene() {
-        let mut scene = Scene::new("test_scene".to_string());
-
-        let camera = Camera::new("camera1".to_string());
-        scene.add_camera(camera);
-
-        let layer = Layer::new("layer1".to_string());
-        scene.add_layer(layer);
-
-        assert_eq!(scene.camera_count(), 1);
-        assert_eq!(scene.layer_count(), 1);
-        assert!(scene.active_camera().is_some());
-    }
-
-    #[test]
-    fn test_scene_builder() {
-        let scene = SceneBuilder::new("built_scene".to_string())
-            .with_camera(Camera::new("cam".to_string()))
-            .with_layer(Layer::new("layer".to_string()))
-            .with_ambient_light(Vec3::splat(0.5))
-            .build();
-
-        assert_eq!(scene.name(), "built_scene");
-        assert_eq!(scene.camera_count(), 1);
-        assert_eq!(scene.layer_count(), 1);
     }
 
     #[test]

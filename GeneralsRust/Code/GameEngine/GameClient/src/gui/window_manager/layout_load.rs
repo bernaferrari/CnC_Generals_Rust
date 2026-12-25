@@ -275,19 +275,6 @@ impl WindowManager {
         Ok((layout, info))
     }
 
-    pub(crate) fn create_window_from_definition(
-        &mut self,
-        window_def: &WindowDefinition,
-        parent: Option<&Rc<RefCell<GameWindow>>>,
-        layout: &Rc<RefCell<WindowLayout>>,
-        layout_def: &WindowLayoutDefinition,
-        info: &mut WindowLayoutInfo,
-        effects: &mut crate::gui::game_window::WindowEventEffects<'_>,
-    ) -> WindowResult<Rc<RefCell<GameWindow>>> {
-        self.create_window_from_definition_with_effects(
-            window_def, parent, layout, layout_def, info, effects,
-        )
-    }
     fn create_window_from_definition_with_effects(
         &mut self,
         window_def: &WindowDefinition,

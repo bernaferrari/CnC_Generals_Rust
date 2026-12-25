@@ -110,10 +110,6 @@ impl InGameUI {
         frame_count as f32 * move_up_speed
     }
 
-    pub fn floating_text_visible_through_shroud(status: ObjectShroudStatus) -> bool {
-        status == ObjectShroudStatus::Clear
-    }
-
     /// Packed draw color including vanish alpha (InGameUI.cpp:5107-5112).
     pub fn floating_text_draw_rgba(color: (u8, u8, u8), alpha: u8) -> [f32; 4] {
         [

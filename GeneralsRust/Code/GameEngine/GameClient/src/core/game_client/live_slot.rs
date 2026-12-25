@@ -10,49 +10,6 @@ const TEXTURE_REDUCTION_MAX: i32 = 4;
 const WW3D_TEXTURE_REDUCTION_MIN_DIMENSION: u32 = 32;
 
 impl GameClient {
-    /// Actual receiving drawable lookup, without publishing or selecting a client.
-    pub fn query_current_client_bone_positions(
-        &self,
-        object_id: ObjectID,
-        bone_name: &str,
-        start: i32,
-        max_bones: usize,
-    ) -> Vec<(glam::Vec3, glam::Mat4)> {
-        if max_bones == 0 || bone_name.is_empty() {
-            return Vec::new();
-        }
-        let Some(drawable_id) = self.get_drawable_for_object(object_id) else {
-            return Vec::new();
-        };
-        let Some(drawable) = self.find_drawable_by_id(drawable_id) else {
-            return Vec::new();
-        };
-        let Some(basic) = drawable
-            .as_any()
-            .downcast_ref::<crate::drawable::BasicDrawable>()
-        else {
-            return Vec::new();
-        };
-        let mut positions = vec![crate::drawable::Vector3::zero(); max_bones];
-        let mut transforms = vec![crate::drawable::Matrix4::identity(); max_bones];
-        let count = basic.get_current_client_bone_positions(
-            bone_name,
-            start,
-            &mut positions,
-            &mut transforms,
-        );
-        (0..count as usize)
-            .map(|i| {
-                (
-                    glam::Vec3::new(positions[i].x, positions[i].y, positions[i].z),
-                    transforms[i].to_glam(),
-                )
-            })
-            .collect()
-    }
-}
-
-impl GameClient {
     /// Capture C++ `BasicDrawable::xfer` visuals from this client.
     pub fn capture_drawable_xfer_visuals(
         &self,
@@ -137,23 +94,6 @@ impl GameClient {
     }
 }
 
-impl GameClient {
-    /// Recoil on this client's presentation drawable, if it is not identity.
-    fn recoil_glam_for_object(&self, object_id: u32) -> Option<glam::Mat4> {
-        let drawable_id = self.get_drawable_for_object(object_id)?;
-        let drawable = self.find_drawable_by_id(drawable_id)?;
-        let basic = drawable
-            .as_any()
-            .downcast_ref::<crate::drawable::BasicDrawable>()?;
-        let matrix = basic.recoil_visual();
-        if matrix == crate::drawable::Matrix4::identity() {
-            None
-        } else {
-            Some(matrix.to_glam())
-        }
-    }
-}
-
 /// Store a texture-reduction target in the definitions (C++ `adjustLOD`'s
 /// `TheWritableGlobalData->m_textureReductionFactor`), clamped to [0, 4].
 /// Returns `(clamped, previous)`. Used directly when no renderer is installed.
@@ -208,16 +148,6 @@ pub fn apply_lod_texture_reduction_to_session(
     Some(clamped)
 }
 
-/// Delta-based texture reduction adjustment (C++ `adjustLOD(adj)` semantics).
-pub fn adjust_lod_texture_reduction(
-    r3d: &ww3d_renderer_3d::Renderer3dState,
-    delta: i32,
-    terrain: &mut dyn FnMut(i32),
-) -> Option<i32> {
-    let current = get_global_data()?.read().texture_reduction_factor;
-    apply_lod_texture_reduction_to_session(r3d, current.saturating_add(delta), terrain)
-}
-
 #[cfg(test)]
 #[path = "fx_client_bone_tests.rs"]
 mod fx_client_bone_tests;
@@ -253,16 +183,6 @@ impl NativeDrawablePresence<'_> {
     }
 }
 impl GameClient {
-    pub fn split_frame_and_snow(
-        &mut self,
-    ) -> (ClientFrameWriter<'_>, &mut crate::snow::SnowManager) {
-        (
-            ClientFrameWriter {
-                frame: &mut self.frame,
-            },
-            &mut self.snow,
-        )
-    }
     pub fn split_frame_snow_and_drawable_presence(
         &mut self,
     ) -> (

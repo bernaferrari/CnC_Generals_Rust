@@ -86,15 +86,6 @@ impl GameClient {
         self.restore_from_archive_impl(archive, None, None, None)
     }
 
-    pub fn restore_from_archive_with_receiving_content(
-        &mut self,
-        archive: &GameClientArchive,
-        content: &mut game_engine::common::thing::receiving_module_content::ReceivingModuleContent,
-        policy: ReceivingDrawablePolicy,
-    ) -> Result<(), String> {
-        self.restore_from_archive_impl(archive, Some(content), Some(policy), None)
-    }
-
     /// Restore using the receiving world's color for each bound object. The
     /// lookup occurs in archive order before that Drawable's modules apply,
     /// matching the positional stream's object-binding position.

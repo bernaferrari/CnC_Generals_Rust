@@ -264,26 +264,6 @@ impl ControlBar {
         );
     }
 
-    /// CPP switchControlBarStage: replay is a no-op; the Squished case is
-    /// commented out in the original switch and must not resize the view.
-    pub fn switch_control_bar_stage_owned(
-        &mut self,
-        stage: ControlBarStage,
-        viewport: &mut dyn crate::gui::callbacks::control_bar_callbacks::ControlBarViewport,
-        replay: bool,
-        parent: Option<&mut crate::gui::GameWindow>,
-        receiving_manager: &mut crate::gui::window_manager::WindowManager,
-    ) {
-        self.switch_control_bar_stage_with_button_owned(
-            stage,
-            viewport,
-            replay,
-            parent,
-            None,
-            receiving_manager,
-        );
-    }
-
     pub fn switch_control_bar_stage_with_button_owned(
         &mut self,
         stage: ControlBarStage,

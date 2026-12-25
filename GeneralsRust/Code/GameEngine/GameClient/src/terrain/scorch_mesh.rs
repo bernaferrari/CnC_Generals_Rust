@@ -375,14 +375,6 @@ pub fn terrain_scorch_marks() -> Vec<ScorchMark> {
     with_scorch_buffer(|buffer| buffer.marks().to_vec())
 }
 
-/// Bake the live FX/GameClient scorch buffer against a height source.
-pub fn bake_terrain_scorch_gpu_mesh(
-    height: &dyn ScorchHeightSource,
-    diffuse: u32,
-) -> ScorchGpuMesh {
-    with_scorch_buffer(|buffer| buffer.update_scorches(height, diffuse))
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;

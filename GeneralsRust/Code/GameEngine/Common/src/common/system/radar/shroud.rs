@@ -330,11 +330,6 @@ impl RadarSystem {
         };
     }
 
-    /// Check if shroud is cleared
-    pub fn is_shroud_cleared(&self) -> bool {
-        self.shroud_cleared
-    }
-
     /// Get shroud grid for rendering
     pub fn get_shroud_grid(&self) -> &[CellShroudStatus] {
         &self.shroud_grid

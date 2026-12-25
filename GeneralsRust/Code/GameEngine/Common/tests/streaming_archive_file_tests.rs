@@ -1,12 +1,6 @@
 use std::io;
 
-use game_engine::common::{
-    ascii_string::AsciiString,
-    system::{
-        file::{BaseFile, File, FileAccess, SeekMode},
-        streaming_archive_file::{SharedArchiveFile, StreamingArchiveFile},
-    },
-};
+use game_engine::common::{ascii_string::AsciiString, system::file::{BaseFile, File, FileAccess, SeekMode}};
 use std::{cell::RefCell, rc::Rc};
 
 struct TestFile {
@@ -112,43 +106,3 @@ impl File for TestFile {
     }
 }
 
-#[test]
-fn read_is_bounded_to_archive_slice() {
-    let archive: Box<dyn File> = Box::new(TestFile::new(b"0123456789abcdef"));
-    let mut file = StreamingArchiveFile::new();
-
-    assert!(file.open_from_archive(archive, &AsciiString::from("slice.bin"), 4, 6));
-    assert_eq!(file.size(), 6);
-    assert_eq!(file.starting_pos(), 4);
-
-    let mut buffer = [0u8; 8];
-    let read = file.read(&mut buffer).unwrap();
-    assert_eq!(read, 6);
-    assert_eq!(&buffer[..read], b"456789");
-    assert!(file.eof());
-}
-
-#[test]
-fn shared_archive_views_keep_independent_virtual_positions() {
-    let shared: SharedArchiveFile = Rc::new(RefCell::new(Box::new(TestFile::new(b"abcdefghij"))));
-    let mut first = StreamingArchiveFile::new();
-    let mut second = StreamingArchiveFile::new();
-
-    assert!(first.open_from_shared_archive(shared.clone(), &AsciiString::from("first"), 2, 4));
-    assert!(second.open_from_shared_archive(shared, &AsciiString::from("second"), 5, 3));
-
-    let mut first_buffer = [0u8; 2];
-    let mut second_buffer = [0u8; 3];
-
-    assert_eq!(first.read(&mut first_buffer).unwrap(), 2);
-    assert_eq!(&first_buffer, b"cd");
-    assert_eq!(first.position(), 2);
-
-    assert_eq!(second.read(&mut second_buffer).unwrap(), 3);
-    assert_eq!(&second_buffer, b"fgh");
-    assert_eq!(second.position(), 3);
-
-    let mut rest = [0u8; 4];
-    assert_eq!(first.read(&mut rest).unwrap(), 2);
-    assert_eq!(&rest[..2], b"ef");
-}

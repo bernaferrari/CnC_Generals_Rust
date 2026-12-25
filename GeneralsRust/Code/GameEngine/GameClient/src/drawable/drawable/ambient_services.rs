@@ -534,34 +534,6 @@ impl BasicDrawable {
         Ok(())
     }
 
-    /// CPP Drawable1096: explicit HP observation; snapshot restamps remain inert.
-    /// Object's caller suppresses this operation while under construction.
-    pub fn react_to_body_damage_state_change_with_audio(
-        &mut self,
-        state: BodyDamageType,
-        loading_map: bool,
-        time_of_day: TimeOfDay,
-        audio: &mut AudioManager,
-        instance: &AudioInstance,
-        locality: &AudioSubmissionLocality,
-    ) -> Result<(), String> {
-        if self.receiving_template.is_none() {
-            return Err("native Body visual operation requires its receiving template".into());
-        }
-        self.react_to_body_damage_state_change(state);
-        if !loading_map {
-            self.start_ambient_sound_for_state_with_audio(
-                state,
-                time_of_day,
-                false,
-                audio,
-                instance,
-                locality,
-            )?;
-        }
-        Ok(())
-    }
-
     /// Original constructor gate, distinct from the HP callback's loadingMap gate.
     pub fn finish_native_constructor_ambient_with_audio(
         &mut self,

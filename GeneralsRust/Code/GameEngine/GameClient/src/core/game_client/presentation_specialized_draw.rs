@@ -179,18 +179,6 @@ pub(crate) struct PresentationSpecializedDrawState {
 }
 
 impl GameClient {
-    pub fn presentation_specialized_draw_snapshot(
-        &self,
-        object_id: u32,
-    ) -> Option<&PresentationSpecializedDrawSnapshot> {
-        let drawable_id = self.drawables.drawable_object_map.get(&object_id)?;
-        let drawable = self.drawables.drawable_map.get(drawable_id)?;
-        let basic = drawable.as_any().downcast_ref::<BasicDrawable>()?;
-        basic
-            .presentation_specialized_draw
-            .as_ref()
-            .map(|state| &state.snapshot)
-    }
 
     /// Explicit client→renderer freeze source; values remain borrowed until
     /// Main captures a small completed visual bundle, once per Drawable.

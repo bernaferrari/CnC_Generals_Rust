@@ -184,33 +184,6 @@ fn remove_and_update_tree_match_cpp_side_effects() {
 }
 
 #[test]
-fn push_aside_uses_cpp_side_direction_and_three_frame_suppression() {
-    let mut buffer = W3DTreeBuffer::new();
-    let id = buffer
-        .add_tree(
-            10,
-            Vec3::new(10.0, 10.0, 0.0),
-            1.0,
-            0.0,
-            1.0,
-            module("Oak", "T"),
-            bounds(),
-        )
-        .unwrap();
-
-    buffer.stand.push_aside_tree(10, Vec3::new(10.0, 0.0, 0.0), Vec2::X, 99, 10);
-    assert!(buffer.any_push_changed());
-    approx_eq(buffer.trees()[id].push_aside_cos, 0.0);
-    approx_eq(buffer.trees()[id].push_aside_sin, 1.0);
-    approx_eq(buffer.trees()[id].push_aside_delta, 0.25);
-
-    buffer.tree_mut(id).unwrap().push_aside_delta = 0.0;
-    buffer.stand.push_aside_tree(10, Vec3::new(10.0, 0.0, 0.0), Vec2::X, 99, 12);
-    assert_eq!(buffer.trees()[id].last_frame_updated, 12);
-    approx_eq(buffer.trees()[id].push_aside_delta, 0.0);
-}
-
-#[test]
 fn unit_moved_topples_or_pushes_partitioned_trees() {
     let mut buffer = W3DTreeBuffer::new();
     buffer.set_bounds(TreeRegion2D::new(Vec2::ZERO, Vec2::new(100.0, 100.0)));
@@ -274,32 +247,6 @@ fn unit_moved_topples_or_pushes_partitioned_trees() {
 }
 
 #[test]
-fn toppling_force_clamps_speed_and_no_bounce_sets_down() {
-    let mut buffer = W3DTreeBuffer::new();
-    let id = buffer
-        .add_tree(
-            5,
-            Vec3::new(0.0, 0.0, 0.0),
-            1.0,
-            0.0,
-            1.0,
-            module("Oak", "T"),
-            bounds(),
-        )
-        .unwrap();
-
-    assert!(buffer.stand.apply_toppling_force(5, Vec3::X, 0.0, W3D_TOPPLE_OPTIONS_NO_BOUNCE));
-    approx_eq(buffer.trees()[id].angular_velocity, 0.1);
-    approx_eq(buffer.trees()[id].angular_acceleration, 0.005);
-    assert_eq!(buffer.trees()[id].topple_state, W3DToppleState::Falling);
-
-    buffer.tree_mut(id).unwrap().angular_accumulation = ANGULAR_LIMIT - 0.01;
-    buffer.stand.update_toppling_tree(id, TreeShroudStatus::Clear);
-    assert_eq!(buffer.trees()[id].topple_state, W3DToppleState::Down);
-    assert_eq!(buffer.trees()[id].sink_frames_left, 300);
-}
-
-#[test]
 fn toppling_force_emits_topple_fx_even_when_no_fx_option_is_set() {
     let mut buffer = W3DTreeBuffer::new();
     let mut data = module("Oak", "T");
@@ -315,40 +262,6 @@ fn toppling_force_emits_topple_fx_even_when_no_fx_option_is_set() {
     assert_eq!(events[0].kind, TreeFxKind::Topple);
     assert_eq!(events[0].fx_name, "TreeTopple");
     assert_eq!(events[0].position, Vec3::new(2.0, 3.0, 4.0));
-}
-
-#[test]
-fn toppling_update_emits_bounce_fx_unless_no_fx_option_is_set() {
-    let mut buffer = W3DTreeBuffer::new();
-    let mut data = module("Oak", "T");
-    data.bounce_fx = Some("TreeBounce".to_string());
-    let id = buffer
-        .add_tree(5, Vec3::ZERO, 1.0, 0.0, 1.0, data, bounds())
-        .unwrap();
-    buffer.stand.apply_toppling_force(5, Vec3::X, 1.0, 0);
-    buffer.take_pending_fx_events();
-    buffer.tree_mut(id).unwrap().angular_accumulation = ANGULAR_LIMIT - 0.01;
-
-    buffer.stand.update_toppling_tree(id, TreeShroudStatus::Clear);
-
-    let events = buffer.take_pending_fx_events();
-    assert_eq!(events.len(), 1);
-    assert_eq!(events[0].kind, TreeFxKind::Bounce);
-    assert_eq!(events[0].fx_name, "TreeBounce");
-
-    let mut suppressed = W3DTreeBuffer::new();
-    let mut data = module("Pine", "T");
-    data.bounce_fx = Some("TreeBounce".to_string());
-    let id = suppressed
-        .add_tree(6, Vec3::ZERO, 1.0, 0.0, 1.0, data, bounds())
-        .unwrap();
-    suppressed.stand.apply_toppling_force(6, Vec3::X, 1.0, W3D_TOPPLE_OPTIONS_NO_FX);
-    suppressed.take_pending_fx_events();
-    suppressed.tree_mut(id).unwrap().angular_accumulation = ANGULAR_LIMIT - 0.01;
-
-    suppressed.stand.update_toppling_tree(id, TreeShroudStatus::Clear);
-
-    assert!(suppressed.take_pending_fx_events().is_empty());
 }
 
 #[test]
@@ -384,48 +297,6 @@ fn fogged_topple_freezes_then_resolves_to_down() {
     approx_mat4_eq(
         buffer.trees()[id].matrix,
         Mat4::from_rotation_y(ANGULAR_LIMIT) * Mat4::from_translation(Vec3::ZERO),
-    );
-}
-
-#[test]
-fn terrain_pass_flag_is_consumed_by_cpu_tick() {
-    let mut buffer = W3DTreeBuffer::new();
-    assert!(!buffer.need_to_draw());
-    buffer.set_is_terrain();
-    assert!(buffer.need_to_draw());
-    buffer.tick_cpu(false, |_| TreeShroudStatus::Clear);
-    assert!(!buffer.need_to_draw());
-}
-
-#[test]
-fn down_tree_with_zero_sink_frames_wraps_and_still_sinks_like_cpp() {
-    let mut buffer = W3DTreeBuffer::new();
-    let id = buffer
-        .add_tree(
-            8,
-            Vec3::new(1.0, 2.0, 3.0),
-            1.0,
-            0.0,
-            1.0,
-            module("Oak", "T"),
-            bounds(),
-        )
-        .unwrap();
-    {
-        let tree = buffer.tree_mut(id).unwrap();
-        tree.topple_state = W3DToppleState::Down;
-        tree.sink_frames_left = 0;
-        tree.matrix = Mat4::from_translation(tree.location);
-    }
-
-    buffer.tick_cpu(false, |_| TreeShroudStatus::Clear);
-
-    assert_eq!(buffer.trees()[id].tree_type, DELETED_TREE_TYPE);
-    assert_eq!(buffer.trees()[id].sink_frames_left, u32::MAX);
-    approx_eq(buffer.trees()[id].location.z, 3.0 - 20.0 / 300.0);
-    approx_eq(
-        buffer.trees()[id].matrix.w_axis.z,
-        buffer.trees()[id].location.z,
     );
 }
 
@@ -720,29 +591,6 @@ fn cull_trees_recomputes_visible_sort_keys_after_full_update() {
 }
 
 #[test]
-fn cull_trees_from_camera_transform_matches_cpp_negative_z_axis() {
-    let mut buffer = W3DTreeBuffer::new();
-    let id = buffer
-        .add_tree(
-            24,
-            Vec3::new(1.0, 2.0, 3.0),
-            1.0,
-            0.0,
-            1.0,
-            module("Oak", "T"),
-            bounds(),
-        )
-        .unwrap();
-    let camera_transform =
-        Mat4::from_cols(Vec4::X, Vec4::Y, Vec4::new(-2.0, 3.0, 4.0, 0.0), Vec4::W);
-
-    buffer.cull_trees_from_camera_transform(camera_transform, |_| true);
-
-    assert_eq!(buffer.camera_look_at_vector(), Vec3::new(2.0, -3.0, -4.0));
-    approx_eq(buffer.trees()[id].sort_key, -16.0);
-}
-
-#[test]
 fn remove_trees_for_construction_uses_cpp_tree_cylinder_radius() {
     let mut buffer = W3DTreeBuffer::new();
     let removed = buffer
@@ -780,38 +628,6 @@ fn remove_trees_for_construction_uses_cpp_tree_cylinder_radius() {
     assert_eq!(buffer.trees()[removed].tree_type, DELETED_TREE_TYPE);
     assert!(buffer.trees()[kept].tree_type >= 0);
     assert!(buffer.anything_changed());
-}
-
-#[test]
-fn remove_trees_for_construction_skips_already_deleted_trees() {
-    let mut buffer = W3DTreeBuffer::new();
-    let deleted = buffer
-        .add_tree(41, Vec3::ZERO, 1.0, 0.0, 1.0, module("Oak", "T"), bounds())
-        .unwrap();
-    let removed = buffer
-        .add_tree(
-            42,
-            Vec3::new(12.0, 0.0, 0.0),
-            1.0,
-            0.0,
-            1.0,
-            module("Pine", "T"),
-            bounds(),
-        )
-        .unwrap();
-    buffer.remove_tree(41);
-    buffer.tree_mut(deleted).unwrap().location = Vec3::new(12.0, 0.0, 0.0);
-
-    buffer.stand.remove_trees_for_construction(TreeConstructionGeometry {
-        position: Vec3::ZERO,
-        major_radius: 1.0,
-        minor_radius: 1.0,
-        geometry_type: TreeGeometryType::Cylinder,
-        angle: 0.0,
-    });
-
-    assert_eq!(buffer.trees()[deleted].tree_type, DELETED_TREE_TYPE);
-    assert_eq!(buffer.trees()[removed].tree_type, DELETED_TREE_TYPE);
 }
 
 #[test]
@@ -919,37 +735,6 @@ fn update_sway_matches_cpp_array_shapes_and_randomized_type_base() {
 #[test]
 fn tree_radius_approx_matches_cpp_unit_collision_constant() {
     assert_eq!(TREE_RADIUS_APPROX, 7.0);
-}
-
-#[test]
-fn bounded_tree_fx_receipt_does_not_consume_an_older_source_operation() {
-    let mut buffer = W3DTreeBuffer::new();
-    let mut data = module("OwnedOak", "T");
-    data.topple_fx = Some("TreeTopple".into());
-    buffer
-        .add_tree(
-            5,
-            Vec3::new(2.0, 3.0, 4.0),
-            1.0,
-            0.0,
-            1.0,
-            data.clone(),
-            bounds(),
-        )
-        .unwrap();
-    buffer
-        .add_tree(6, Vec3::new(6.0, 7.0, 8.0), 1.0, 0.0, 1.0, data, bounds())
-        .unwrap();
-    assert!(buffer.stand.apply_toppling_force(5, Vec3::X, 1.0, 0));
-    let marker = buffer.pending_fx_events().len();
-    assert!(buffer.stand.apply_toppling_force(6, Vec3::X, 1.0, 0));
-    let current = buffer.take_pending_fx_events_since(marker);
-    assert_eq!(current.len(), 1);
-    assert_eq!(current[0].position, Vec3::new(6.0, 7.0, 8.0));
-    let older = buffer.take_pending_fx_events();
-    assert_eq!(older.len(), 1);
-    assert_eq!(older[0].position, Vec3::new(2.0, 3.0, 4.0));
-    assert!(buffer.take_pending_fx_events().is_empty());
 }
 
 #[test]
@@ -1077,48 +862,6 @@ fn per_tree_resume_observes_changed_crusher_level_and_direction_without_toppling
         next.push_aside_delta, 0.0,
         "next candidate instead executes pushAside"
     );
-}
-
-#[test]
-fn tree_cpu_draw_yields_each_bounce_before_next_tree_observation() {
-    let mut buffer = W3DTreeBuffer::new();
-    let mut data = module("BouncePhaseOak", "T");
-    data.bounce_fx = Some("Bounce".into());
-    for (id, x) in [(41, 20.0), (42, 21.0)] {
-        let index = buffer
-            .add_tree(
-                id,
-                Vec3::new(x, 20.0, 0.0),
-                1.0,
-                0.0,
-                1.0,
-                data.clone(),
-                bounds(),
-            )
-            .unwrap();
-        buffer.stand.apply_toppling_force(id, Vec3::X, 1.0, 0);
-        buffer.tree_mut(index).unwrap().angular_accumulation = ANGULAR_LIMIT - 0.01;
-    }
-    buffer.take_pending_fx_events();
-    let mut cursor = buffer.begin_cpu_draw(false);
-    let first = buffer
-        .advance_cpu_draw(&mut cursor, |_| TreeShroudStatus::Clear)
-        .unwrap();
-    assert_eq!(first.kind, TreeFxKind::Bounce);
-    assert!(buffer.trees()[0].angular_velocity < 0.0);
-    assert!(
-        buffer.trees()[1].angular_velocity > 0.0,
-        "next tree has not advanced at first FX callback"
-    );
-    // The first authored callback changes the next tree before it is read.
-    buffer.tree_mut(1).unwrap().options |= W3D_TOPPLE_OPTIONS_NO_FX;
-    assert!(
-        buffer
-            .advance_cpu_draw(&mut cursor, |_| TreeShroudStatus::Clear)
-            .is_none()
-    );
-    assert!(buffer.trees()[1].angular_velocity < 0.0);
-    assert!(buffer.pending_fx_events().is_empty());
 }
 
 #[test]

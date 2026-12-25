@@ -98,11 +98,6 @@ impl AnimationClock {
         self.is_playing = true;
     }
 
-    /// Set playback speed multiplier
-    pub fn set_speed(&mut self, speed: f32) {
-        self.speed_multiplier = speed.max(0.0);
-    }
-
     /// Reset time to zero
     pub fn reset(&mut self) {
         self.elapsed_time.store(0, Ordering::Relaxed);
@@ -325,13 +320,4 @@ mod tests {
         assert!((context.delta_time - 0.033).abs() < f32::EPSILON);
     }
 
-    #[test]
-    fn test_animation_speed_multiplier() {
-        let mut clock = AnimationClock::new();
-        clock.set_speed(2.0);
-        assert!(clock.is_playing());
-
-        clock.reset();
-        assert_eq!(clock.elapsed_seconds(), 0.0);
-    }
 }

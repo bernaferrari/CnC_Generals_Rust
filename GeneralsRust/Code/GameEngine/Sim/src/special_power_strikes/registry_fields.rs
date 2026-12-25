@@ -1447,17 +1447,6 @@ impl HostSpecialPowerStrikeRegistry {
         applied
     }
 
-    pub fn bind_beam_source_axes_with_dispatch(
-        &mut self,
-        object_positions: &[(ObjectId, Vec3, Team, bool)],
-        dispatch_fx: &mut super::particle_uplink::UplinkFxDispatch<'_>,
-    ) {
-        self.bind_beam_source_axes_with_effects(
-            object_positions,
-            &mut DispatchOnlyUplinkEffects(dispatch_fx),
-        )
-    }
-
     pub fn bind_beam_source_axes_with_effects(
         &mut self,
         object_positions: &[(ObjectId, Vec3, Team, bool)],

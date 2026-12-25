@@ -74,10 +74,4 @@ impl MoviePcmOutput {
         }
     }
 
-    pub(super) fn from_mixer(mixer: Mixer) -> Self {
-        Self {
-            mixer,
-            _device: None,
-        }
-    }
 }

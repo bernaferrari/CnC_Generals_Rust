@@ -690,11 +690,6 @@ impl AudioManager {
         }
     }
 
-    /// Get currently playing track name (matches C++ getCurrentTrack)
-    pub fn get_current_track(&self) -> Option<&str> {
-        self.current_music_track.as_deref()
-    }
-
     /// Check if background music is playing (matches C++ isMusicPlaying)
     pub fn is_music_playing(&self) -> bool {
         if let Some(ref music) = self.background_music {

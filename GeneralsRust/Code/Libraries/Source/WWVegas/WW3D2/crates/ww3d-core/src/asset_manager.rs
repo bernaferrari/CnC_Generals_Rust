@@ -418,14 +418,6 @@ impl AssetManager {
         }
     }
 
-    /// Clear all caches
-    pub fn clear_all_caches(&mut self) {
-        self.mesh_cache.clear();
-        self.texture_cache.clear();
-        self.hierarchy_cache.clear();
-        self.animation_cache.clear();
-    }
-
 }
 
 impl Default for AssetManager {
@@ -452,9 +444,7 @@ impl CacheStats {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::mesh::create_cube_mesh;
     use crate::render_object::RenderObject;
-    use crate::texture::create_solid_color_texture;
 
     #[test]
     fn test_asset_handle() {
@@ -465,77 +455,10 @@ mod tests {
     }
 
     #[test]
-    fn test_asset_manager_register_mesh() {
-        let mut manager = AssetManager::new();
-
-        let mesh = create_cube_mesh("cube".to_string(), 1.0);
-        let handle = manager.register_mesh("cube".to_string(), mesh);
-
-        assert!(handle.is_loaded());
-        assert_eq!(handle.name(), "cube");
-
-        let stats = manager.cache_stats();
-        assert_eq!(stats.mesh_count, 1);
-    }
-
-    #[test]
-    fn test_asset_manager_register_texture() {
-        let mut manager = AssetManager::new();
-
-        let texture = create_solid_color_texture("red".to_string(), [255, 0, 0, 255], 8);
-        let handle = manager.register_texture("red".to_string(), texture);
-
-        assert!(handle.is_loaded());
-        assert_eq!(handle.name(), "red");
-
-        let stats = manager.cache_stats();
-        assert_eq!(stats.texture_count, 1);
-    }
-
-    #[test]
-    fn test_cache_stats() {
-        let mut manager = AssetManager::new();
-
-        let mesh = create_cube_mesh("cube".to_string(), 1.0);
-        manager.register_mesh("cube".to_string(), mesh);
-
-        let texture = create_solid_color_texture("red".to_string(), [255, 0, 0, 255], 8);
-        manager.register_texture("red".to_string(), texture);
-
-        let stats = manager.cache_stats();
-        assert_eq!(stats.total_count(), 2);
-    }
-
-    #[test]
-    fn test_clear_caches() {
-        let mut manager = AssetManager::new();
-
-        let mesh = create_cube_mesh("cube".to_string(), 1.0);
-        manager.register_mesh("cube".to_string(), mesh);
-
-        let stats_before = manager.cache_stats();
-        assert_eq!(stats_before.mesh_count, 1);
-
-        manager.clear_all_caches();
-
-        let stats_after = manager.cache_stats();
-        assert_eq!(stats_after.mesh_count, 0);
-    }
-
-    #[test]
     fn test_local_asset_manager_cache_stats() {
         let manager = AssetManager::new();
         let stats = manager.cache_stats();
         assert_eq!(stats.total_count(), 0);
     }
 
-    #[test]
-    fn test_asset_handle_with_closure() {
-        let mesh = create_cube_mesh("test".to_string(), 1.0);
-        let handle = AssetHandle::with_asset("test".to_string(), mesh);
-
-        let poly_count = handle.with(|m| m.get_num_polys());
-        assert!(poly_count.is_some());
-        assert_eq!(poly_count.unwrap(), 12); // Cube has 12 triangles
-    }
 }

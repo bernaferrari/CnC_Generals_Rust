@@ -6,7 +6,6 @@ use ww3d_core::errors::W3DResult;
 
 pub mod agg_def;
 pub mod animation;
-pub mod asset_manager;
 pub mod assets;
 pub mod chunk_reader;
 pub mod dazzle;
@@ -72,36 +71,21 @@ impl AssetDependency {
 }
 
 pub use agg_def::{AggregateAttachment, AggregateInstance, AggregatePrototype, AggregateSubobject};
-pub use animation::{
-    Animation, AnimationBlendEntry, AnimationBlender, AnimationChannel, AnimationManager,
-    AnimationPlayer, AnimationState, BoneTransform, ChannelType, Keyframe,
-};
-pub use asset_manager::{AssetManagerExt, AssetManagerStats};
+pub use animation::{Animation, AnimationChannel, AnimationState, BoneTransform, ChannelType, Keyframe};
 pub use assets::AssetManager;
-pub use dazzle::{BlendFunc, CullMode as DazzleCullMode, DazzleEntry, DazzleInitClass, DazzleLayerClass, DazzleLibrary, DazzleRenderObjClass, DazzleTypeClass, DazzleVertex, DepthCompare as DazzleDepthCompare, LensflareInitClass, LensflareTypeClass, Matrix3D, Matrix4, DazzleState, ShaderState, Vector3, Vector4, clear_dazzle_types, get_dazzle_type, get_dazzle_type_names, is_dazzle_rendering_enabled, register_dazzle_type, set_dazzle_rendering_enabled};
-pub use hlod_anim_pose::{
-    child_world_from_anim_bones, evaluate_htree_anim_worlds, fraction_to_hanim_frame,
-    resolve_hlod_anim_applied_bones,
-};
-pub use material::{
-    AlphaTest, ColorMask, CullMode, DepthCompare, DepthMask, DetailAlphaFunc, DetailColorFunc,
-    DstBlendFunc, FogFunc, Material, MaterialManager, MaterialPass, PrimaryGradient,
-    SecondaryGradient, Shader, SrcBlendFunc, Texturing, VertexMaterial,
-};
+pub use dazzle::{CullMode as DazzleCullMode, DazzleEntry, DazzleLibrary, DepthCompare as DazzleDepthCompare, Matrix3D, Matrix4, Vector3, Vector4};
+pub use material::{AlphaTest, ColorMask, CullMode, DepthCompare, DepthMask, DetailAlphaFunc, DetailColorFunc, DstBlendFunc, FogFunc, Material, MaterialPass, PrimaryGradient, SecondaryGradient, Shader, SrcBlendFunc, Texturing, VertexMaterial};
 pub use proto_loaders::{
     AggregateLoader, BoxLoader, CollectionLoader, DazzleLoader, DistLodLoader, HLodProtoLoader,
     NullLoader, ParticleEmitterLoader, RingLoader, SphereLoader,
 };
-pub use prototype::{CloneRenderObj, PrimitivePrototype, Prototype, PrototypeBuilder};
+pub use prototype::{CloneRenderObj, Prototype};
 pub use prototype_loader::{
     DefaultLoaders, HAnimLoader, HModelLoader, HTreeLoader, MeshLoader, PrototypeLoader,
 };
 
-pub use rendering::{BufferHandle, GpuMesh, GpuSkinnedMesh, MeshData, PipelineHandle, RenderBackend, RenderCommand, Renderer, SkinnedVertex, TextureHandle, Vertex, WgpuRenderBackend};
-pub use shatter::{
-    BSP, MeshFragment, MeshMtlParams, MeshVertex, Plane as ShatterPlane, Polygon, ShatterSystem,
-    Vertex as ShatterVertex,
-};
+pub use rendering::{BufferHandle, GpuMesh, GpuSkinnedMesh, PipelineHandle, RenderBackend, RenderCommand, Renderer, TextureHandle, Vertex};
+pub use shatter::{MeshVertex, Plane as ShatterPlane, Polygon, Vertex as ShatterVertex};
 pub use texture::{
     CubeTexture, MipCount, PoolType, Texture, TextureAssetType, TextureBase, TextureFormat,
     TextureLoader, TextureManager, TextureMipLevel, VolumeTexture,

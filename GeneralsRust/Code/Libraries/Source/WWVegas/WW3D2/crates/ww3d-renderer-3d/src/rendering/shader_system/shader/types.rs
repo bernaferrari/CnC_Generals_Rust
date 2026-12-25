@@ -2,14 +2,8 @@
 // C++ Reference: w3d_file.h lines 1195-1199
 /// No sorting required (for opaque and alpha-tested objects)
 pub const SORT_LEVEL_NONE: u32 = 0;
-/// Maximum sort level value
-pub const MAX_SORT_LEVEL: u32 = 32;
 /// Sort bin 1 - default for transparent objects (priority 20)
 pub const SORT_LEVEL_BIN1: u32 = 20;
-/// Sort bin 2 - screen blend objects (priority 15)
-pub const SORT_LEVEL_BIN2: u32 = 15;
-/// Sort bin 3 - additive blend objects (priority 10, rendered last)
-pub const SORT_LEVEL_BIN3: u32 = 10;
 
 // Bit shift constants for shader settings (packed into ShaderClass::bits)
 //
@@ -42,7 +36,6 @@ pub const MASK_PRIGRADIENT: u32 = ((1 << 3) - 1) << SHIFT_PRIGRADIENT;
 pub const MASK_SECGRADIENT: u32 = ((1 << 1) - 1) << SHIFT_SECGRADIENT;
 pub const MASK_SRCBLEND: u32 = ((1 << 2) - 1) << SHIFT_SRCBLEND;
 pub const MASK_TEXTURING: u32 = ((1 << 1) - 1) << SHIFT_TEXTURING;
-pub const MASK_NPATCHENABLE: u32 = ((1 << 1) - 1) << SHIFT_NPATCHENABLE;
 pub const MASK_ALPHATEST: u32 = ((1 << 1) - 1) << SHIFT_ALPHATEST;
 pub const MASK_CULLMODE: u32 = ((1 << 1) - 1) << SHIFT_CULLMODE;
 pub const MASK_POSTDETAILCOLORFUNC: u32 = ((1 << 4) - 1) << SHIFT_POSTDETAILCOLORFUNC;

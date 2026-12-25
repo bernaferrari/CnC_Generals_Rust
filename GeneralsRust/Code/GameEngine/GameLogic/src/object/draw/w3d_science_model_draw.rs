@@ -28,10 +28,6 @@ impl W3DScienceModelDraw {
             receiving_hidden: None,
         }
     }
-    /// Last frozen receiving decision; applying hidden remains a draw-phase effect.
-    pub fn receiving_science_hidden(&self) -> Option<bool> {
-        self.receiving_hidden
-    }
     pub fn bind_receiving_science_player(
         &mut self,
         player: Option<&ReceivingSciencePlayer>,

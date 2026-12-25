@@ -47,42 +47,6 @@ where
 // Public free functions – callable from anywhere in the codebase
 // ---------------------------------------------------------------------------
 
-/// Fire a weapon sound at a world position.
-///
-/// Call from `Weapon::fire_weapon_effects()` / `WeaponTemplate::apply_firing_effects()`.
-pub fn dispatch_weapon_fire(sound_name: &str, x: f32, y: f32, z: f32) {
-    if sound_name.is_empty() {
-        return;
-    }
-    let _ = with_dispatch(|dispatch| {
-        dispatch.play_positional_sound(sound_name, x, y, z);
-    });
-}
-
-/// Play a unit/building death sound at a world position.
-///
-/// Call from `Object::on_die()` or `Object::handle_death()`.
-pub fn dispatch_unit_death(sound_name: &str, x: f32, y: f32, z: f32) {
-    if sound_name.is_empty() {
-        return;
-    }
-    let _ = with_dispatch(|dispatch| {
-        dispatch.play_positional_sound(sound_name, x, y, z);
-    });
-}
-
-/// Play an EVA voice announcement (2-D, no positional attenuation).
-///
-/// Call after draining `TheEva` events.
-pub fn dispatch_eva_announcement(event_name: &str) {
-    if event_name.is_empty() {
-        return;
-    }
-    let _ = with_dispatch(|dispatch| {
-        dispatch.play_2d_sound(event_name);
-    });
-}
-
 /// Play a UI sound (button click, menu open, etc.).
 ///
 /// Call from UI interaction handlers.
@@ -140,25 +104,4 @@ mod tests {
         }
     }
 
-    #[test]
-    fn test_dispatch_weapon_fire() {
-        let dispatch = Arc::new(TestDispatch {
-            calls: Mutex::new(Vec::new()),
-        });
-        // We can't easily test with OnceLock (already set), but we can test
-        // that the empty-name guard works.
-        dispatch_weapon_fire("", 1.0, 2.0, 3.0);
-        dispatch_unit_death("", 0.0, 0.0, 0.0);
-        dispatch_eva_announcement("");
-        dispatch_ui_sound("");
-    }
-
-    #[test]
-    fn test_dispatch_empty_names_are_noop() {
-        // Without a registered dispatch, all calls should be silent no-ops.
-        dispatch_weapon_fire("TestSound", 0.0, 0.0, 0.0);
-        dispatch_unit_death("TestDeath", 0.0, 0.0, 0.0);
-        dispatch_eva_announcement("EVA_Test");
-        dispatch_ui_sound("UI_Test");
-    }
 }

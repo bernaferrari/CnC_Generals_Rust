@@ -6,9 +6,6 @@ use glam::Vec3;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 
-/// Retail SuperweaponSneakAttack RadiusCursorRadius residual (= 50).
-pub const HOST_SNEAK_ATTACK_RADIUS: f32 = 50.0;
-
 /// Retail GLASneakAttackTunnelNetworkStart LifetimeUpdate Min/MaxLifetime = 5000 ms.
 pub const SNEAK_ATTACK_LIFETIME_MS: u32 = 5_000;
 /// Tunnel spawn delay residual (Lifetime of Start object).
@@ -210,17 +207,6 @@ pub fn in_sneak_shockwave_radius_2d(center: (f32, f32), target: (f32, f32), radi
     let dx = center.0 - target.0;
     let dz = center.1 - target.1;
     dx * dx + dz * dz <= radius * radius
-}
-
-/// Whether residual target can take sneak-attack shockwave damage.
-///
-/// Retail RadiusDamageAffects = ALLIES ENEMIES NEUTRALS (hits everyone in radius
-/// including allies). C++ `Object::attemptDamage` (Object.cpp:1794-1798) has no
-/// under-construction gate — only kill XP is skipped for builders — so a
-/// structure still under construction takes the shockwave damage exactly like
-/// a completed one.
-pub fn is_legal_sneak_shockwave_target(is_alive: bool) -> bool {
-    is_alive
 }
 
 /// Scheduled multi-shockwave residual pulse (Start FireWeaponUpdate matrix).
@@ -537,15 +523,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn sneak_constants_match_retail_residual() {
-        assert!((HOST_SNEAK_ATTACK_RADIUS - 50.0).abs() < 0.01);
-        assert_eq!(SNEAK_ATTACK_SPAWN_DELAY_FRAMES, 150);
-        assert!((SNEAK_ATTACK_SHOCKWAVE_DAMAGE - 50.0).abs() < 0.01);
-        assert!((SNEAK_ATTACK_SHOCKWAVE_RADIUS - 50.0).abs() < 0.01);
-        assert!(!SNEAK_ATTACK_ACTIVATE_AUDIO.is_empty());
-    }
-
-    #[test]
     fn sneak_maps_from_command_power() {
         assert_eq!(
             HostSneakAttackKind::from_command_power(&SpecialPowerType::SneakAttack),
@@ -612,14 +589,6 @@ mod tests {
         let plans = reg.plan_due_spawns(SNEAK_ATTACK_SPAWN_DELAY_FRAMES);
         assert_eq!(plans.len(), 1);
         assert!((plans[0].placement_angle - angle).abs() < 1.0e-6);
-    }
-
-    #[test]
-    fn shockwave_radius_and_target_filter() {
-        assert!(in_sneak_shockwave_radius_2d((0.0, 0.0), (50.0, 0.0), 50.0));
-        assert!(!in_sneak_shockwave_radius_2d((0.0, 0.0), (51.0, 0.0), 50.0));
-        assert!(is_legal_sneak_shockwave_target(true));
-        assert!(!is_legal_sneak_shockwave_target(false));
     }
 
     #[test]

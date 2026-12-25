@@ -186,14 +186,6 @@ impl SelectionState {
         }
     }
 
-    /// Get a control group's contents.
-    pub fn get_control_group(&self, index: usize) -> &[u32] {
-        if index < 10 {
-            &self.control_groups[index]
-        } else {
-            &[]
-        }
-    }
 }
 
 // ---------------------------------------------------------------------------
@@ -382,59 +374,6 @@ impl SelectionManager {
         }
     }
 
-    /// Finish the drag.  If the drag produced a rectangle, perform a box
-    /// selection.  Returns the number of newly selected objects.
-    pub fn finish_drag(
-        &mut self,
-        player: i32,
-        modifiers_ctrl: bool,
-        modifiers_shift: bool,
-    ) -> usize {
-        let region = match self.drag_box_mut(player) {
-            Some(box_) => box_.finish(),
-            None => return 0,
-        };
-
-        if let Some((left, top, right, bottom)) = region {
-            let picked = self.picker.pick_in_rect(player, left, top, right, bottom);
-            let sel_type = if modifiers_ctrl {
-                SelectionType::Toggle
-            } else if modifiers_shift {
-                SelectionType::Add
-            } else {
-                SelectionType::Replace
-            };
-            let trimmed = self.trim_selection(&picked);
-            let count = trimmed.len();
-            if let Some(state) = self.state_mut(player) {
-                state.apply(trimmed, sel_type);
-            }
-            count
-        } else {
-            0
-        }
-    }
-
-    /// Click on a point.  If an object is under the cursor, select it;
-    /// otherwise clear the selection.  Respects modifier keys.
-    pub fn click_select(&mut self, player: i32, x: i32, y: i32, ctrl: bool, shift: bool) {
-        let clicked = self.picker.pick_at_point(player, x, y);
-        if let Some(state) = self.state_mut(player) {
-            if let Some(id) = clicked {
-                let sel_type = if ctrl {
-                    SelectionType::Toggle
-                } else if shift {
-                    SelectionType::Add
-                } else {
-                    SelectionType::Replace
-                };
-                state.apply(vec![id], sel_type);
-            } else if !shift {
-                state.clear();
-            }
-        }
-    }
-
     /// Double-click: select all units of the same kind as the clicked unit.
     pub fn double_click_select(&mut self, player: i32, x: i32, y: i32) {
         if let Some(id) = self.picker.pick_at_point(player, x, y) {
@@ -450,26 +389,6 @@ impl SelectionManager {
     pub fn create_group(&mut self, player: i32, index: usize) {
         if let Some(state) = self.state_mut(player) {
             state.create_control_group(index);
-        }
-    }
-
-    /// Recall a control group (number alone).
-    pub fn recall_group(&mut self, player: i32, index: usize) -> bool {
-        let group_ids = {
-            let state = match self.state(player) {
-                Some(s) => s,
-                None => return false,
-            };
-            match state.recall_control_group(index) {
-                Some(ids) => ids.to_vec(),
-                None => return false,
-            }
-        };
-        if let Some(state) = self.state_mut(player) {
-            state.apply(group_ids, SelectionType::Replace);
-            true
-        } else {
-            false
         }
     }
 
@@ -550,88 +469,12 @@ mod tests {
     }
 
     #[test]
-    fn test_click_select_single() {
-        crate::test_support::ensure_ambient_host();
-        let mut mgr = make_manager();
-        mgr.click_select(0, 30, 0, false, false);
-        let state = mgr.state(0).unwrap();
-        assert_eq!(state.selected(), &[3]);
-    }
-
-    #[test]
-    fn test_click_select_empty_deselects() {
-        crate::test_support::ensure_ambient_host();
-        let mut mgr = make_manager();
-        mgr.click_select(0, 30, 0, false, false);
-        mgr.click_select(0, 999, 999, false, false);
-        assert!(mgr.state(0).unwrap().is_empty());
-    }
-
-    #[test]
-    fn test_click_select_with_shift_adds() {
-        crate::test_support::ensure_ambient_host();
-        let mut mgr = make_manager();
-        mgr.click_select(0, 30, 0, false, false);
-        mgr.click_select(0, 50, 0, false, true);
-        let state = mgr.state(0).unwrap();
-        assert_eq!(state.selected(), &[3, 5]);
-    }
-
-    #[test]
-    fn test_click_select_with_ctrl_toggles() {
-        crate::test_support::ensure_ambient_host();
-        let mut mgr = make_manager();
-        mgr.click_select(0, 30, 0, false, false);
-        mgr.click_select(0, 30, 0, true, false);
-        assert!(mgr.state(0).unwrap().is_empty());
-    }
-
-    #[test]
-    fn test_box_selection() {
-        crate::test_support::ensure_ambient_host();
-        let mut mgr = make_manager();
-        mgr.begin_drag(0, 5, 0);
-        mgr.update_drag(0, 35, 0, 5);
-        let count = mgr.finish_drag(0, false, false);
-        assert_eq!(count, 3); // objects at x=10, 20, 30
-        let state = mgr.state(0).unwrap();
-        assert_eq!(state.selected(), &[1, 2, 3]);
-    }
-
-    #[test]
     fn test_double_click_selects_all_same_kind() {
         crate::test_support::ensure_ambient_host();
         let mut mgr = make_manager();
         mgr.double_click_select(0, 30, 0);
         let state = mgr.state(0).unwrap();
         assert_eq!(state.len(), 10);
-    }
-
-    #[test]
-    fn test_control_group_create_and_recall() {
-        crate::test_support::ensure_ambient_host();
-        let mut mgr = make_manager();
-        mgr.click_select(0, 30, 0, false, false);
-        mgr.click_select(0, 50, 0, false, true);
-        mgr.create_group(0, 0);
-        mgr.click_select(0, 999, 999, false, false); // deselect
-        assert!(mgr.state(0).unwrap().is_empty());
-
-        let ok = mgr.recall_group(0, 0);
-        assert!(ok);
-        let state = mgr.state(0).unwrap();
-        assert_eq!(state.selected(), &[3, 5]);
-    }
-
-    #[test]
-    fn test_control_group_add() {
-        crate::test_support::ensure_ambient_host();
-        let mut mgr = make_manager();
-        mgr.click_select(0, 30, 0, false, false);
-        mgr.create_group(0, 0);
-        mgr.click_select(0, 50, 0, false, false);
-        mgr.add_to_group(0, 0);
-        assert_eq!(mgr.state(0).unwrap().get_control_group(0), &[3, 5]);
     }
 
     #[test]
@@ -644,13 +487,4 @@ mod tests {
         assert_eq!(mgr.state(0).unwrap().len(), 3);
     }
 
-    #[test]
-    fn test_shift_keeps_selection_on_empty_click() {
-        crate::test_support::ensure_ambient_host();
-        let mut mgr = make_manager();
-        mgr.click_select(0, 30, 0, false, false);
-        mgr.click_select(0, 999, 999, false, true); // shift-click empty
-        let state = mgr.state(0).unwrap();
-        assert_eq!(state.selected(), &[3]); // kept
-    }
 }

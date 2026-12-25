@@ -124,16 +124,6 @@ impl ShroudControl {
         Ok(())
     }
 
-    pub fn undo_reveal(
-        &self,
-        center: &Coord3D,
-        radius: f32,
-        player_mask: PlayerMask,
-    ) -> Result<(), ShroudAccessError> {
-        lock_shroud_manager(&self.manager)?.undo_shroud_reveal(center, radius, player_mask);
-        Ok(())
-    }
-
     /// CHEAT_DESHROUD / local observer reveal. Domain rejection is ignored at
     /// the same point as the legacy caller; only lock failure is reported.
     pub fn reveal_map_for_player_permanently(
@@ -180,14 +170,4 @@ impl ShroudControl {
         Ok(())
     }
 
-    pub fn set_host_object_status(
-        &self,
-        player_id: u32,
-        object_id: ObjectID,
-        status: ObjectShroudStatus,
-    ) -> Result<(), ShroudAccessError> {
-        lock_shroud_manager(&self.manager)?
-            .set_host_object_shroud_status(player_id, object_id, status);
-        Ok(())
-    }
 }

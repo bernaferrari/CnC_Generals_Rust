@@ -170,9 +170,6 @@ impl GameMessageArgument {
         Self { data }
     }
 
-    pub fn get_data_type(&self) -> GameMessageArgumentDataType {
-        GameMessageArgumentDataType::from(&self.data)
-    }
 }
 
 /// The various messages which can be sent in a MessageStream
@@ -663,14 +660,6 @@ impl GameMessage {
     /// Get a specific argument by index
     pub fn get_argument(&self, index: usize) -> Option<&GameMessageArgumentType> {
         self.arguments.get(index).map(|arg| &arg.data)
-    }
-
-    /// Get the data type of a specific argument
-    pub fn get_argument_data_type(&self, index: usize) -> GameMessageArgumentDataType {
-        self.arguments
-            .get(index)
-            .map(|arg| arg.get_data_type())
-            .unwrap_or(GameMessageArgumentDataType::Unknown)
     }
 
     /// Get all arguments

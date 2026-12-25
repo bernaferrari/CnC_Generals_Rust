@@ -153,16 +153,6 @@ impl Frustum {
         }
     }
 
-    /// Get the bounding box minimum corner
-    pub fn get_bound_min(&self) -> Vector3 {
-        self.bound_min
-    }
-
-    /// Get the bounding box maximum corner
-    pub fn get_bound_max(&self) -> Vector3 {
-        self.bound_max
-    }
-
     /// Test if a point is inside the frustum
     pub fn contains_point(&self, point: Vector3) -> bool {
         for plane in &self.planes {
@@ -193,17 +183,6 @@ impl Frustum {
         true
     }
 
-    /// Get a specific plane of the frustum
-    /// Planes are ordered: [0] near, [1] bottom, [2] right, [3] top, [4] left, [5] far
-    pub fn get_plane(&self, index: usize) -> Option<&Plane> {
-        self.planes.get(index)
-    }
-
-    /// Get a specific corner of the frustum
-    /// Corners are ordered: [0-3] near plane (UL, UR, LL, LR), [4-7] far plane (UL, UR, LL, LR)
-    pub fn get_corner(&self, index: usize) -> Option<Vector3> {
-        self.corners.get(index).copied()
-    }
 }
 
 #[cfg(test)]

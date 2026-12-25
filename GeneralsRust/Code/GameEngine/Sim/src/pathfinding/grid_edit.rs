@@ -34,26 +34,6 @@ impl AStarPathfinder {
         }
     }
 
-    /// Reclassify a raw map cell, clearing PathfindCellInfo and flags first.
-    pub fn reclassify_cell_on_layer(
-        &mut self,
-        coord: GridCoord,
-        layer: PathfindLayerEnum,
-        terrain: PathfindCellType,
-    ) {
-        self.note_zone_dirty();
-        let Some(cell) = self.get_cell_mut_on_layer(coord, layer) else {
-            return;
-        };
-        *cell = super::cell::PathfindCell::new();
-        cell.set_layer(layer);
-        cell.set_type(terrain);
-        if !Self::is_elevated_layer(layer) {
-            self.ground_connections.remove(&coord);
-        }
-        self.clear_obstacle_entry_at(coord, layer);
-    }
-
     /// Stored type on `layer` with **no** C++ getCell fallback.
     ///
     /// Ground → `get_cell_type`. Elevated missing/OOB → `None`. Search still
@@ -119,20 +99,6 @@ impl AStarPathfinder {
                 .map(|c| c.get_connect_layer());
         }
         self.get_cell(coord).map(|c| c.get_connect_layer())
-    }
-
-    /// C++ `Pathfinder::checkChangeLayers` — enqueue same-xy cell on connect layer.
-    ///
-    /// Returns extra neighbor coords (same x,y) when connectLayer is valid and not already
-    /// represented by the normal ground neighbor set. Caller merges into open set.
-    pub fn connect_layer_transition_coord(&self, coord: GridCoord) -> Option<GridCoord> {
-        let cell = self.get_cell(coord)?;
-        let cl = cell.get_connect_layer();
-        if cl == PathfindLayerEnum::Invalid {
-            return None;
-        }
-        // Transition stays at same indices; layer change is tracked externally.
-        Some(coord)
     }
 
     /// Get cell type at coordinates.

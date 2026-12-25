@@ -164,18 +164,6 @@ impl PlayerHandicap {
         self.build_time_multiplier
     }
 
-    pub fn set_all(&mut self, value: Real) {
-        let value = value.max(0.0);
-        self.damage_multiplier = value;
-        self.cost_multiplier = value;
-        self.build_time_multiplier = value;
-        self.vision_multiplier = value;
-        self.build_cost_generic = value;
-        self.build_cost_buildings = value;
-        self.build_time_generic = value;
-        self.build_time_buildings = value;
-    }
-
     pub fn read_from_dict(&mut self, dict: &crate::common::Dict) {
         let keys = [
             ("HANDICAP_BUILDCOST_GENERIC", true, true),

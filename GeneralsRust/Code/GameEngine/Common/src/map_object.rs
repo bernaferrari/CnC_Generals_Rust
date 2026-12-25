@@ -21,8 +21,6 @@ pub const FLAG_ROAD_CORNER_TIGHT: u32 = 0x00000040;
 pub const FLAG_ROAD_JOIN: u32 = 0x00000080;
 
 const MO_SELECTED: u32 = 0x01;
-const MO_LIGHT: u32 = 0x02;
-const MO_WAYPOINT: u32 = 0x04;
 const MO_SCORCH: u32 = 0x08;
 
 pub use crate::common::system::geometry::Coord3D;
@@ -87,24 +85,8 @@ impl MapObject {
         }
     }
 
-    pub fn is_light(&self) -> bool {
-        (self.runtime_flags & MO_LIGHT) != 0
-    }
-
-    pub fn is_waypoint(&self) -> bool {
-        (self.runtime_flags & MO_WAYPOINT) != 0
-    }
-
     pub fn is_scorch(&self) -> bool {
         (self.runtime_flags & MO_SCORCH) != 0
-    }
-
-    pub fn set_is_light(&mut self) {
-        self.runtime_flags |= MO_LIGHT;
-    }
-
-    pub fn set_is_waypoint(&mut self) {
-        self.runtime_flags |= MO_WAYPOINT;
     }
 
     pub fn set_is_scorch(&mut self) {

@@ -877,9 +877,6 @@ impl TheScriptEngine {
 pub struct TheVictoryConditions;
 
 impl TheVictoryConditions {
-    pub fn set_local_allied_victory(victory: Bool) {
-        store_local_allied_victory(victory);
-    }
 
     pub fn is_local_allied_victory() -> Bool {
         load_local_allied_victory()

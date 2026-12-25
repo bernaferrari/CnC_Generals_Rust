@@ -119,19 +119,6 @@ impl DamageFX {
         self.dfx[damage_type][vet_level].damage_fx_throttle_time
     }
 
-    /// Execute damage FX
-    pub fn do_damage_fx(
-        &self,
-        damage_type: DamageType,
-        damage_amount: f32,
-        source: Option<&dyn Object>,
-        victim: Option<&dyn Object>,
-    ) {
-        if let Some(fx) = self.get_damage_fx_list(damage_type, damage_amount, source) {
-            fx.do_fx_obj(victim, source);
-        }
-    }
-
     /// Get the appropriate FX list for the given damage
     fn get_damage_fx_list(
         &self,
@@ -155,45 +142,6 @@ impl DamageFX {
         }
     }
 
-    /// Set amount for major FX for a damage type and veterancy level
-    pub fn set_amount_for_major_fx(
-        &mut self,
-        damage_type: DamageType,
-        vet_level: VeterancyLevel,
-        amount: f32,
-    ) {
-        self.dfx[damage_type][vet_level as usize].amount_for_major_fx = amount;
-    }
-
-    /// Set major damage FX list
-    pub fn set_major_damage_fx_list(
-        &mut self,
-        damage_type: DamageType,
-        vet_level: VeterancyLevel,
-        fx_list: ConstFxListPtr,
-    ) {
-        self.dfx[damage_type][vet_level as usize].major_damage_fx_list = fx_list;
-    }
-
-    /// Set minor damage FX list
-    pub fn set_minor_damage_fx_list(
-        &mut self,
-        damage_type: DamageType,
-        vet_level: VeterancyLevel,
-        fx_list: ConstFxListPtr,
-    ) {
-        self.dfx[damage_type][vet_level as usize].minor_damage_fx_list = fx_list;
-    }
-
-    /// Set throttle time
-    pub fn set_throttle_time(
-        &mut self,
-        damage_type: DamageType,
-        vet_level: VeterancyLevel,
-        time: u32,
-    ) {
-        self.dfx[damage_type][vet_level as usize].damage_fx_throttle_time = time;
-    }
 }
 
 /// DamageFX Store - holds all DamageFX instances

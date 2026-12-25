@@ -59,17 +59,6 @@ pub fn soft_reveal_main_menu_for_host_inject(effects: &mut WindowEventEffects<'_
     })
 }
 
-// Deferred menu pushes belong to the receiving Shell owner. The menu tick
-// drains them on that same GUI thread after the current input callback returns.
-pub(super) fn queue_deferred_shell_push(screen: &str, effects: &mut WindowEventEffects<'_>) {
-    let owner = effects
-        .window_manager_owner
-        .expect("MainMenu requires receiving owner");
-    if owner.queue_deferred_shell_push(screen) {
-        log::info!("MainMenu: defer shell push {screen}");
-    }
-}
-
 /// Apply shell pushes deferred from MainMenu system callbacks (see
 /// `execute_pending_actions` PushShellScreen). Call from menu tick / after
 /// host inject so process_mouse_event can return Used without hanging on
@@ -81,20 +70,6 @@ pub fn drain_deferred_shell_pushes(effects: &mut WindowEventEffects<'_>) {
     let screens = owner.drain_deferred_shell_pushes();
     for screen in screens {
         queue_shell_push(effects, screen, false);
-    }
-}
-
-/// Drop deferred shell pushes without applying (host `start_game` owns match start;
-/// pushing SkirmishGameOptions mid inject was RefCell-panicing layout init).
-pub fn clear_deferred_shell_pushes(effects: &mut WindowEventEffects<'_>) {
-    {
-        let owner = effects
-            .window_manager_owner
-            .expect("MainMenu requires receiving owner");
-        let count = owner.clear_deferred_shell_pushes();
-        if count > 0 {
-            log::info!("MainMenu: clear {count} deferred shell push(es)");
-        }
     }
 }
 
@@ -240,13 +215,6 @@ pub(super) fn window_is_named_or_descendant(
 /// Used is never latched without this hit-test.
 pub fn dispatch_os_click_named_window(name: &str, effects: &mut WindowEventEffects<'_>) -> bool {
     dispatch_os_named_click(name, WindowMessage::LeftDown, WindowMessage::LeftUp, effects)
-}
-
-pub fn dispatch_os_right_click_named_window(
-    name: &str,
-    effects: &mut WindowEventEffects<'_>,
-) -> bool {
-    dispatch_os_named_click(name, WindowMessage::RightDown, WindowMessage::RightUp, effects)
 }
 
 fn dispatch_os_named_click(
@@ -466,11 +434,6 @@ pub fn drive_os_wnd_start_campaign_like_cpp(
         }
     }
     campaign_start_latched(side, effects)
-}
-
-/// Human USA campaign start (retail Medium / Normal).
-pub fn drive_os_wnd_start_usa_campaign_like_cpp(effects: &mut WindowEventEffects<'_>) -> bool {
-    drive_os_wnd_start_campaign_like_cpp(ShowSide::USA, GameDifficulty::Normal, effects)
 }
 
 /// Human click-through: CHAR reveal → Single Player → Challenge → Medium

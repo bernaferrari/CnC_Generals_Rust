@@ -180,10 +180,6 @@ impl CollectionInstance {
         self.members.iter().find(|member| member.name == name)
     }
 
-    pub fn member_mut(&mut self, name: &str) -> Option<&mut CollectionMember> {
-        self.members.iter_mut().find(|member| member.name == name)
-    }
-
     pub fn placeholders(&self) -> &[CollectionPlaceholder] {
         &self.placeholders
     }
@@ -196,20 +192,6 @@ impl CollectionInstance {
         &self.snap_points
     }
 
-    pub fn placeholder_world_transform(&self, name: &str) -> Option<Mat4> {
-        self.placeholder(name)
-            .map(|ph| self.world_transform * ph.transform)
-    }
-
-    pub fn world_snap_points(&self) -> Vec<Vec3> {
-        self.snap_points
-            .iter()
-            .map(|pt| {
-                let local = Vec3::new(pt.x, pt.y, pt.z);
-                self.world_transform.transform_point3(local)
-            })
-            .collect()
-    }
 }
 
 /// Prototype for hierarchical LOD definitions
@@ -803,59 +785,6 @@ mod tests {
         fn as_any(&self) -> &dyn Any {
             self
         }
-    }
-
-    #[test]
-    fn collection_instance_instantiates_and_propagates_transforms() {
-        let mut assets = AssetManager::new();
-        assets.add_prototype("OBJ_A".into(), Box::new(DummyPrototype::new("OBJ_A")));
-        assets.add_prototype("OBJ_B".into(), Box::new(DummyPrototype::new("OBJ_B")));
-
-        let prototype = CollectionPrototype {
-            name: "TEST_COLLECTION".into(),
-            version: 1,
-            object_names: vec!["OBJ_A".into(), "OBJ_B".into()],
-            placeholders: vec![CollectionPlaceholder {
-                name: "SpawnPoint".into(),
-                transform: Mat4::from_translation(Vec3::new(1.0, 0.0, 0.0)),
-            }],
-            transform_nodes: vec![CollectionTransformNode {
-                name: "OBJ_B".into(),
-                transform: Mat4::from_scale(Vec3::splat(2.0)),
-            }],
-            snap_points: vec![W3dVectorStruct {
-                x: 0.0,
-                y: 1.0,
-                z: 2.0,
-            }],
-        };
-
-        let mut instance = CollectionInstance::new(&prototype, &assets);
-        assert_eq!(instance.members().len(), 2);
-        assert!(instance.placeholder("SpawnPoint").is_some());
-
-        // Ensure transforms propagate to members
-        let world = Mat4::from_translation(Vec3::new(0.0, 2.0, 0.0));
-        instance.set_transform(world);
-
-        let member_b = instance.member_mut("OBJ_B").expect("member B");
-        let dummy = member_b
-            .object_mut()
-            .and_then(|obj| obj.as_any_mut().downcast_mut::<DummyRenderObj>())
-            .expect("dummy render obj");
-        assert_eq!(dummy.transform, world * Mat4::from_scale(Vec3::splat(2.0)));
-
-        let spawn_xform = instance
-            .placeholder_world_transform("SpawnPoint")
-            .expect("world spawn");
-        assert_eq!(
-            spawn_xform,
-            world * Mat4::from_translation(Vec3::new(1.0, 0.0, 0.0))
-        );
-
-        let snap_points = instance.world_snap_points();
-        assert_eq!(snap_points.len(), 1);
-        assert_eq!(snap_points[0], Vec3::new(0.0, 3.0, 2.0));
     }
 
     #[test]

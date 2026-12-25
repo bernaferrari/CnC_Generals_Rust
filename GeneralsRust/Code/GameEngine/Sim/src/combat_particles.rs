@@ -574,25 +574,6 @@ impl CombatParticleRegistry {
         id
     }
 
-    /// Death feedback: explosion + smoke at the corpse position.
-    pub fn spawn_death_fx(
-        &mut self,
-        position: Vec3,
-        frame: u32,
-        victim: ObjectId,
-        is_structure: bool,
-        victim_team: Team,
-    ) -> Vec<u32> {
-        self.spawn_death_fx_for_type(
-            position,
-            frame,
-            victim,
-            is_structure,
-            victim_team,
-            DeathOutcome::Normal,
-        )
-    }
-
     /// C++ DeathType residual death FX peel (not full FXList.ini / SlowDeath).
     pub fn spawn_death_fx_for_type(
         &mut self,
@@ -691,25 +672,6 @@ impl CombatParticleRegistry {
             }
         }
         ids
-    }
-
-    /// Audio event name residual for death scream / die cue by DeathType.
-    pub fn death_audio_event_name(is_structure: bool, death_type: DeathOutcome) -> &'static str {
-        if is_structure {
-            return "BuildingDie";
-        }
-        match death_type {
-            DeathOutcome::Burned => "UnitDieBurned",
-            DeathOutcome::Poisoned | DeathOutcome::PoisonedBeta | DeathOutcome::PoisonedGamma => {
-                "UnitDiePoisoned"
-            }
-            DeathOutcome::Lasered => "UnitDieLasered",
-            DeathOutcome::Exploded | DeathOutcome::Detonated | DeathOutcome::Suicided => {
-                "UnitDieExploded"
-            }
-            DeathOutcome::Crushed | DeathOutcome::Splatted => "UnitDieCrushed",
-            _ => "UnitDie",
-        }
     }
 
     /// Weapon-fire bookkeeping core with the C++ FX dispatch injected by the host.
@@ -840,13 +802,6 @@ impl CombatParticleRegistry {
     pub fn note_muzzle_flash_unhide(&mut self, source: ObjectId, frame: u32) {
         self.muzzle_flash_until
             .insert(source, frame.saturating_add(1));
-    }
-
-    /// True while the live drawable should show muzzle-flash subobjects.
-    pub fn muzzle_flash_is_visible(&self, source: ObjectId, frame: u32) -> bool {
-        self.muzzle_flash_until
-            .get(&source)
-            .is_some_and(|until| frame <= *until)
     }
 
     /// C++ ProjectileExhaust residual: in-flight trail particle at projectile pos.
@@ -1770,31 +1725,6 @@ mod tests {
     }
 
     #[test]
-    fn registry_spawn_death_creates_explosion_and_smoke_entries() {
-        let mut reg = CombatParticleRegistry::new();
-        let ids = reg.spawn_death_fx(
-            Vec3::new(10.0, 0.0, 20.0),
-            5,
-            ObjectId(42),
-            false,
-            Team::GLA,
-        );
-        assert_eq!(ids.len(), 2);
-        assert_eq!(reg.active_count(), 2);
-        assert_eq!(
-            reg.systems_of_kind(CombatParticleKind::DeathExplosion)
-                .len(),
-            1
-        );
-        assert_eq!(reg.systems_of_kind(CombatParticleKind::DeathSmoke).len(), 1);
-        assert_eq!(reg.destroyed_this_frame().len(), 1);
-        assert_eq!(reg.destroyed_this_frame()[0].0, ObjectId(42));
-        let explosion = reg.get(ids[0]).expect("explosion entry");
-        assert_eq!(explosion.template_name, "MediumExplosion");
-        assert!((explosion.position.x - 10.0).abs() < f32::EPSILON);
-    }
-
-    #[test]
     fn registry_spawn_fire_creates_muzzle_entry_only() {
         let mut reg = CombatParticleRegistry::new();
         let ids = spawn_weapon_fire_fx_for_test(
@@ -1884,51 +1814,6 @@ mod tests {
         assert_eq!(entry.kind, CombatParticleKind::WeaponMuzzleFlash);
         assert!((entry.position.x - 3.0).abs() < f32::EPSILON);
         assert_eq!(loaded.next_id(), next);
-    }
-
-    #[test]
-    fn death_type_selects_burn_and_poison_fx() {
-        use crate::damage::DeathOutcome as HostDeathType;
-        use glam::Vec3;
-        let mut reg = CombatParticleRegistry::new();
-        let ids = reg.spawn_death_fx_for_type(
-            Vec3::ZERO,
-            1,
-            ObjectId(1),
-            false,
-            Team::USA,
-            HostDeathType::Burned,
-        );
-        assert_eq!(ids.len(), 2);
-        let kinds: Vec<_> = ids
-            .iter()
-            .filter_map(|id| reg.get(*id).map(|e| e.kind))
-            .collect();
-        assert!(kinds.contains(&CombatParticleKind::DeathBurn));
-        assert!(kinds.contains(&CombatParticleKind::DeathSmoke));
-
-        let mut reg2 = CombatParticleRegistry::new();
-        let ids2 = reg2.spawn_death_fx_for_type(
-            Vec3::ZERO,
-            2,
-            ObjectId(2),
-            false,
-            Team::GLA,
-            HostDeathType::Poisoned,
-        );
-        let kinds2: Vec<_> = ids2
-            .iter()
-            .filter_map(|id| reg2.get(*id).map(|e| e.kind))
-            .collect();
-        assert!(kinds2.contains(&CombatParticleKind::DeathPoison));
-        assert_eq!(
-            CombatParticleRegistry::death_audio_event_name(false, HostDeathType::Lasered),
-            "UnitDieLasered"
-        );
-        assert_eq!(
-            CombatParticleRegistry::death_audio_event_name(true, HostDeathType::Burned),
-            "BuildingDie"
-        );
     }
 
     #[test]
@@ -2233,31 +2118,6 @@ mod tests {
             0,
             "the C++ ParticleSystem `None` sentinel must not become a live trail"
         );
-    }
-
-    #[test]
-    fn authored_fire_fx_is_not_generic_muzzle_preset() {
-        let mut reg = CombatParticleRegistry::new();
-        let ids = spawn_weapon_fire_fx_named_for_test(
-            &mut reg,
-            Vec3::new(4.0, 1.0, 8.0),
-            Some(Vec3::new(10.0, 0.0, 10.0)),
-            7,
-            ObjectId(3),
-            Some(ObjectId(4)),
-            "WeaponFX_GenericTankGunNoTracer",
-            "",
-        );
-        assert!(!ids.is_empty());
-        let muzzle = reg.get(ids[0]).expect("muzzle");
-        assert_eq!(muzzle.fx_list_name, "WeaponFX_GenericTankGunNoTracer");
-        assert_ne!(
-            muzzle.template_name, "MuzzleFlash",
-            "authored FireFX must not spawn the generic MuzzleFlash preset"
-        );
-        assert!(reg.muzzle_flash_is_visible(ObjectId(3), 7));
-        assert!(reg.muzzle_flash_is_visible(ObjectId(3), 8));
-        assert!(!reg.muzzle_flash_is_visible(ObjectId(3), 9));
     }
 
     #[test]

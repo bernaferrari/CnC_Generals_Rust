@@ -310,10 +310,6 @@ impl Region3D {
             && query.y < self.hi.y
     }
 
-    /// C++ `Region3D::isInRegionWithZ` — strict `lo < q < hi`.
-    pub fn is_in_region_with_z(&self, query: &Coord3D) -> bool {
-        self.is_in_region_no_z(query) && self.lo.z < query.z && query.z < self.hi.z
-    }
 }
 
 /// Locomotor surface type mask (matching C++ LocomotorSurfaceTypeMask)

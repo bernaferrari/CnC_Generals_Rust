@@ -17,13 +17,6 @@ pub struct HlodLiveChildState {
     pub uv_animations_disabled: bool,
 }
 
-/// Which reconstruction served an exact HLOD ghost snapshot.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum HlodGhostChildCapturePath {
-    LiveHierarchy,
-    BoneOverridesFallback,
-}
-
 /// Inputs the optional renderer-owned capture adapter needs at commit time.
 pub struct HlodLiveChildCaptureRequest<'a> {
     pub object_id: ObjectID,

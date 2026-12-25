@@ -20,8 +20,6 @@ pub mod System;
 pub mod common;
 pub mod game_network;
 
-pub mod client_frame;
-pub use client_frame::ClientFrameContext;
 
 pub mod custom_match_preferences;
 pub mod errors;

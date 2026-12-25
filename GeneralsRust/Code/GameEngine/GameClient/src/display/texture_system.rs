@@ -163,13 +163,6 @@ impl TextureManager {
         Ok(handle)
     }
 
-    pub fn get_view(&self, handle: TextureHandle) -> Option<Arc<wgpu::TextureView>> {
-        self.textures
-            .lock()
-            .get(&handle)
-            .map(|stored| Arc::clone(&stored.view))
-    }
-
     pub fn load_texture_from_path(&self, path: &Path) -> Result<TextureHandle, TextureError> {
         let data = std::fs::read(path).map_err(|e| TextureError::LoadingFailed(e.to_string()))?;
         let extension = path

@@ -557,33 +557,11 @@ impl SpecialPowerTemplate {
         self.shortcut_power
     }
 
-    pub fn get_detection_time(&self) -> u32 {
-        self.detection_time
-    }
-
     /// Get academy classification type
     /// Reference: C++ m_academyClassificationType (line 100)
     pub fn get_academy_classification_type(&self) -> AcademyClassificationType {
         self.academy_classification_type
     }
-}
-
-/// Trait for objects that can use special powers
-/// This allows the Common crate to check special power availability
-/// without depending on the GameLogic crate's Object type
-pub trait SpecialPowerObject {
-    /// Check if object is disabled
-    fn is_disabled(&self) -> bool;
-    /// Get the object's controlling player index (for science lookup)
-    fn get_controlling_player_index(&self) -> Option<i32>;
-    /// Check if object has a special power module for this template
-    fn has_special_power_module(&self, template: &SpecialPowerTemplate) -> bool;
-}
-
-/// Trait for players that can have sciences
-pub trait SpecialPowerPlayer {
-    /// Check if player has a specific science
-    fn has_science(&self, science_type: i32) -> bool;
 }
 
 /// Special power store - manages all available special powers
@@ -623,18 +601,6 @@ impl SpecialPowerStore {
         self.templates.iter().find(|t| t.id == id)
     }
 
-    /// Get a special power template by index (for WorldBuilder)
-    /// Reference: C++ SpecialPowerStore::getSpecialPowerTemplateByIndex()
-    pub fn get_template_by_index(&self, index: usize) -> Option<&SpecialPowerTemplate> {
-        self.templates.get(index)
-    }
-
-    /// Get the number of special powers
-    /// Reference: C++ SpecialPowerStore::getNumSpecialPowers()
-    pub fn get_num_special_powers(&self) -> usize {
-        self.templates.len()
-    }
-
     /// Add a new template
     pub fn add_template(&mut self, template: SpecialPowerTemplate) {
         self.next_special_power_id = self.next_special_power_id.max(template.id);
@@ -649,61 +615,6 @@ impl SpecialPowerStore {
         // base template remains at its original pointer/ID with original
         // fields, and the store's ID counter is deliberately not rewound.
         self.templates.clone_from(&self.base_templates);
-    }
-
-    /// Check if an object can use a special power
-    /// Reference: C++ SpecialPowerStore::canUseSpecialPower() (lines 182-217)
-    ///
-    /// This checks:
-    /// 1. Object and template are valid
-    /// 2. Object has a special power module for this template
-    /// 3. If required science, the player has it
-    pub fn can_use_special_power(
-        &self,
-        obj: &dyn SpecialPowerObject,
-        player: Option<&dyn SpecialPowerPlayer>,
-        special_power_template: &SpecialPowerTemplate,
-    ) -> bool {
-        // Sanity check
-        // Reference: C++ lines 184-185
-        if special_power_template.get_id() == 0 {
-            return false;
-        }
-
-        // As a first sanity check, the object must have a module capable of executing the power
-        // Reference: C++ lines 187-188
-        if !obj.has_special_power_module(special_power_template) {
-            return false;
-        }
-
-        //
-        // In order to execute the special powers we have attached special power modules to the objects
-        // that can use them. However, just because an object has a module that is capable of
-        // doing the power, does not mean the object and the player can actually execute the
-        // power because some powers require a specialized science that the player must select and
-        // they cannot have all of them.
-        //
-        // Reference: C++ comment block lines 190-197
-
-        // Check for required science
-        // Reference: C++ lines 199-207
-        let required_science = special_power_template.get_required_science();
-        if required_science != SCIENCE_INVALID {
-            let Some(player) = player else {
-                return false;
-            };
-
-            if !player.has_science(required_science) {
-                return false;
-            }
-        }
-
-        // I THINK THIS IS WHERE WE BAIL OUT IF A DIFFERENT CONYARD IS ALREADY CHARGING THIS SPECIAL RIGHT NOW
-        // Reference: C++ comment line 210
-
-        // All is well
-        // Reference: C++ line 213
-        true
     }
 
     /// Parse a special power definition from INI
@@ -979,10 +890,6 @@ pub fn get_special_power_store_mut()
     cell.write_arc()
 }
 
-pub fn reset_special_power_store() {
-    get_special_power_store_mut().reset();
-}
-
 /// Special power module - runtime instance of a special power
 /// Reference: C++ SpecialPowerModule class
 #[derive(Debug, Clone)]
@@ -1136,104 +1043,6 @@ impl SpecialPowerModule {
     }
 }
 
-/// Player power state - tracks power availability for a player
-/// Reference: C++ Player class special power methods
-#[derive(Debug, Clone)]
-pub struct PlayerPowerState {
-    /// Shared power ready frames - for powers with shared_n_sync=true
-    shared_power_frames: HashMap<u32, u32>,
-}
-
-impl PlayerPowerState {
-    pub fn new() -> Self {
-        Self {
-            shared_power_frames: HashMap::new(),
-        }
-    }
-
-    /// Get or start the ready frame for a shared power
-    /// Reference: C++ Player::getOrStartSpecialPowerReadyFrame()
-    pub fn get_or_start_special_power_ready_frame(
-        &mut self,
-        template: &SpecialPowerTemplate,
-        current_frame: u32,
-    ) -> u32 {
-        *self
-            .shared_power_frames
-            .entry(template.id)
-            .or_insert_with(|| current_frame + template.reload_time)
-    }
-
-    /// Reset or start the ready frame for a shared power
-    /// Reference: C++ Player::resetOrStartSpecialPowerReadyFrame()
-    pub fn reset_or_start_special_power_ready_frame(
-        &mut self,
-        template: &SpecialPowerTemplate,
-        current_frame: u32,
-    ) {
-        self.shared_power_frames
-            .insert(template.id, current_frame + template.reload_time);
-    }
-
-    /// Express the ready frame for a shared power
-    /// Reference: C++ Player::expressSpecialPowerReadyFrame()
-    pub fn express_special_power_ready_frame(
-        &mut self,
-        template: &SpecialPowerTemplate,
-        frame: u32,
-    ) {
-        self.shared_power_frames.insert(template.id, frame);
-    }
-}
-
-impl Default for PlayerPowerState {
-    fn default() -> Self {
-        Self::new()
-    }
-}
-
-/// Special power execution parameters
-#[derive(Debug, Clone)]
-pub struct SpecialPowerExecution {
-    pub power_id: u32,
-    pub target_position: Option<(f32, f32, f32)>,
-    pub target_object_id: Option<u32>,
-    pub angle: f32,
-    pub command_options: u32,
-}
-
-impl SpecialPowerExecution {
-    pub fn new(power_id: u32) -> Self {
-        Self {
-            power_id,
-            target_position: None,
-            target_object_id: None,
-            angle: 0.0,
-            command_options: 0,
-        }
-    }
-
-    pub fn with_location(mut self, x: f32, y: f32, z: f32) -> Self {
-        self.target_position = Some((x, y, z));
-        self
-    }
-
-    pub fn with_object(mut self, object_id: u32) -> Self {
-        self.target_object_id = Some(object_id);
-        self
-    }
-
-    pub fn with_angle(mut self, angle: f32) -> Self {
-        self.angle = angle;
-        self
-    }
-
-    pub fn with_options(mut self, options: u32) -> Self {
-        self.command_options = options;
-        self
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1278,82 +1087,6 @@ mod tests {
         let found_by_id = store.find_template_by_id(1);
         assert!(found_by_id.is_some());
         assert_eq!(found_by_id.unwrap().get_name(), "TestPower");
-    }
-
-    #[test]
-    fn test_can_use_special_power() {
-        // Mock object that implements SpecialPowerObject
-        struct MockObject {
-            disabled: bool,
-            has_module: bool,
-        }
-        impl SpecialPowerObject for MockObject {
-            fn is_disabled(&self) -> bool {
-                self.disabled
-            }
-            fn get_controlling_player_index(&self) -> Option<i32> {
-                Some(0)
-            }
-            fn has_special_power_module(&self, _template: &SpecialPowerTemplate) -> bool {
-                self.has_module
-            }
-        }
-
-        // Mock player that implements SpecialPowerPlayer
-        struct MockPlayer {
-            sciences: Vec<i32>,
-        }
-        impl SpecialPowerPlayer for MockPlayer {
-            fn has_science(&self, science: i32) -> bool {
-                self.sciences.contains(&science)
-            }
-        }
-
-        let store = SpecialPowerStore::new();
-        let template = SpecialPowerTemplate::new("TestPower".to_string(), 1);
-
-        // Object with module, no science required
-        let obj = MockObject {
-            disabled: false,
-            has_module: true,
-        };
-        assert!(store.can_use_special_power(&obj, None, &template));
-
-        // Object without module
-        let obj_no_module = MockObject {
-            disabled: false,
-            has_module: false,
-        };
-        assert!(!store.can_use_special_power(&obj_no_module, None, &template));
-
-        // Disabled object
-        let obj_disabled = MockObject {
-            disabled: true,
-            has_module: true,
-        };
-        // Note: can_use_special_power doesn't check is_disabled in C++ (that's done by callers)
-        // So this should still return true since the module exists
-        assert!(store.can_use_special_power(&obj_disabled, None, &template));
-
-        // With required science - player doesn't have it
-        let mut template_with_science = SpecialPowerTemplate::new("SciencePower".to_string(), 2);
-        template_with_science.required_science = 100; // Some science ID
-        let player_no_science = MockPlayer { sciences: vec![] };
-        assert!(!store.can_use_special_power(
-            &obj,
-            Some(&player_no_science),
-            &template_with_science
-        ));
-
-        // With required science - player has it
-        let player_with_science = MockPlayer {
-            sciences: vec![100],
-        };
-        assert!(store.can_use_special_power(
-            &obj,
-            Some(&player_with_science),
-            &template_with_science
-        ));
     }
 
     #[test]
@@ -1629,41 +1362,6 @@ mod tests {
         // Should now be ready at frame 150 (50 frames paused + 100 original)
         assert!(!module.is_ready(100));
         assert!(module.is_ready(150));
-    }
-
-    #[test]
-    fn test_player_power_state_shared_powers() {
-        let mut state = PlayerPowerState::new();
-
-        let mut template = SpecialPowerTemplate::new("SharedPower".to_string(), 1);
-        template.reload_time = 100;
-        template.shared_n_sync = true;
-
-        // First call should start the timer
-        let ready_frame = state.get_or_start_special_power_ready_frame(&template, 0);
-        assert_eq!(ready_frame, 100);
-
-        // Second call should return the same frame
-        let ready_frame2 = state.get_or_start_special_power_ready_frame(&template, 50);
-        assert_eq!(ready_frame2, 100);
-
-        // Reset should update the frame
-        state.reset_or_start_special_power_ready_frame(&template, 50);
-        let ready_frame3 = state.get_or_start_special_power_ready_frame(&template, 60);
-        assert_eq!(ready_frame3, 150);
-    }
-
-    #[test]
-    fn test_special_power_execution() {
-        let exec = SpecialPowerExecution::new(1)
-            .with_location(100.0, 200.0, 0.0)
-            .with_angle(45.0)
-            .with_options(0x1);
-
-        assert_eq!(exec.power_id, 1);
-        assert_eq!(exec.target_position, Some((100.0, 200.0, 0.0)));
-        assert_eq!(exec.angle, 45.0);
-        assert_eq!(exec.command_options, 0x1);
     }
 
     #[test]

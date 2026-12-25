@@ -47,16 +47,6 @@ impl WinTimeStamp {
         }
     }
 
-    pub fn to_u64(&self) -> u64 {
-        ((self.high_time_stamp as u64) << 32) | (self.low_time_stamp as u64)
-    }
-
-    pub fn from_u64(timestamp: u64) -> Self {
-        Self {
-            low_time_stamp: (timestamp & 0xFFFFFFFF) as i32,
-            high_time_stamp: (timestamp >> 32) as i32,
-        }
-    }
 }
 
 impl Default for WinTimeStamp {
@@ -608,30 +598,6 @@ impl MapCache {
     /// Get all map filenames
     pub fn get_map_names(&self) -> Vec<&String> {
         self.maps.keys().collect()
-    }
-
-    /// Get maps matching criteria
-    pub fn find_multiplayer_maps(
-        &self,
-        min_players: i32,
-        max_players: i32,
-    ) -> Vec<(&String, &MapMetaData)> {
-        self.maps
-            .iter()
-            .filter(|(_, metadata)| {
-                metadata.is_multiplayer
-                    && metadata.num_players >= min_players
-                    && metadata.num_players <= max_players
-            })
-            .collect()
-    }
-
-    /// Get official maps only
-    pub fn get_official_maps(&self) -> Vec<(&String, &MapMetaData)> {
-        self.maps
-            .iter()
-            .filter(|(_, metadata)| metadata.is_official)
-            .collect()
     }
 
     /// Clear all cached maps

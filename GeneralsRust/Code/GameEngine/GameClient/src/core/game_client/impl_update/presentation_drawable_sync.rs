@@ -139,128 +139,6 @@ impl GameClient {
             .presentation_direct_drawable_state(host_epoch, object_id)
     }
 
-    /// Apply a frozen direct visual pose only when its full runtime binding
-    /// key still resolves to the same Drawable.
-    ///
-    /// This is the keyed counterpart to the legacy
-    /// [`Self::apply_presentation_pose_to_drawables`] helper for independent
-    /// pose updates outside direct Drawable synchronization.
-    pub fn apply_frozen_direct_presentation_poses<I>(&mut self, entries: I) -> usize
-    where
-        I: IntoIterator<Item = FrozenDirectPresentationPose>,
-    {
-        let mut updated = 0usize;
-        for entry in entries {
-            let Some(drawable) = self.presentation_direct_drawable_mut(entry.binding_key) else {
-                continue;
-            };
-            let position = Vector3::new(entry.position[0], entry.position[1], entry.position[2]);
-            drawable.set_position(position);
-            let transform = Matrix4::rotation_y(entry.orientation);
-            drawable.set_base_transform(transform);
-            updated = updated.saturating_add(1);
-        }
-        updated
-    }
-
-    /// Apply presentation-owned world pose to bound drawables (no OBJECT_REGISTRY).
-    ///
-    /// C++ drawable instance transform residual driven by frozen `PresentationFrame`
-    /// positions/orientation instead of live GameLogic object locks.
-    pub fn apply_presentation_pose_to_drawables<I>(&mut self, entries: I) -> usize
-    where
-        I: IntoIterator<Item = (u32, [f32; 3], f32)>,
-    {
-        let mut updated = 0usize;
-        for (object_id, pos, orientation) in entries {
-            let Some(drawable_id) = self.drawables.drawable_object_map.get(&object_id).copied()
-            else {
-                continue;
-            };
-            let Some(drawable) = self.drawables.drawable_map.get_mut(&drawable_id) else {
-                continue;
-            };
-            let position = Vector3::new(pos[0], pos[1], pos[2]);
-            drawable.set_position(position);
-            // C++ `Drawable::draw` starts with the owning Thing/Object world
-            // transform, then post-multiplies only the local instance matrix.
-            // `BasicDrawable::get_transform()` already supplies the world
-            // translation from `set_position`, so carrying it in the instance
-            // matrix as well would translate every host-synced drawable twice.
-            let transform = Matrix4::rotation_y(orientation);
-            drawable.set_base_transform(transform);
-            updated += 1;
-        }
-        updated
-    }
-
-    /// Wave 962/963: host presentation drawable ensure (no OBJECT_REGISTRY dual-world).
-    ///
-    /// Creates missing drawables bound to presentation object ids so pose/shroud
-    /// residuals apply without populating the dual-world registry.
-    pub fn ensure_presentation_drawables<I>(&mut self, entries: I) -> GameClientResult<usize>
-    where
-        I: IntoIterator<Item = (u32, String, [f32; 3], f32)>,
-    {
-        let sync = entries
-            .into_iter()
-            .map(|(id, tmpl, pos, ori)| PresentationDrawableSync {
-                receiving_science_player: None,
-                module_admission:
-                    crate::core::game_client::PresentationModuleAdmission::Compatibility,
-                // The explicit tuple Compatibility adapter has no simulation
-                // observations. Authored native admission supplies these facts.
-                draw_logic_frame: 0,
-                draw_indicator_color: [0; 3],
-                draw_physics: Default::default(),
-                draw_velocity_magnitude_squared: 0.,
-                object_id: id,
-                ambient_audio_locality: None,
-                host_epoch: 0,
-                resident: true,
-                visual_template_name: tmpl.clone(),
-                template_name: tmpl,
-                position: pos,
-                orientation: ori,
-                float_yaw: 0.0,
-                float_pitch: 0.0,
-                destroyed: false,
-                model_condition_bits: 0,
-                body_damage_state: 0,
-                kind_names: std::sync::Arc::new(Vec::new()),
-                team_color: [1.0, 1.0, 1.0, 1.0],
-                effectively_stealthed: false,
-                scene_hidden_by_stealth: false,
-                health_current: 0.0,
-                health_max: 0.0,
-                selected: false,
-                veterancy_level: 0,
-                under_construction: false,
-                construction_percent: 0.0,
-                sold: false,
-                ammo_pip_total: 0,
-                ammo_pip_full: 0,
-                occupant_count: 0,
-                max_garrison: 0,
-                disabled: false,
-                is_carbomb: false,
-                bomb_type: 0,
-                bomb_timer_seconds: 0,
-                weapon_bonus_enthusiastic: false,
-                show_healing: false,
-                healing_icon_type: 0,
-                garrisoned_ids: Vec::new(),
-                emoticon_name: String::new(),
-                emoticon_frames_left: 0,
-                formation_id: 0,
-                caption: String::new(),
-                draw_module_names: std::sync::Arc::new(Vec::new()),
-                health_box_width: 0.0,
-                health_box_z_offset: 0.0,
-            });
-        Ok(self.sync_presentation_drawables(sync)?.0)
-    }
-
     /// Wave 963: presentation drawable sync residual (ensure + pose/model + prune).
     ///
     /// Direct visual residency is controlled solely by
@@ -797,10 +675,6 @@ impl GameClient {
         } else {
             &e.visual_template_name
         }
-    }
-
-    fn alloc_presentation_direct_binding_generation(&mut self) -> u64 {
-        self.drawables.alloc_binding_generation()
     }
 
     fn stamp_presentation_object_residual(

@@ -523,14 +523,6 @@ impl TextureBaseClass {
         self.requested_mip_levels = policy.requested_mip_levels;
     }
 
-    pub fn usage_policy(&self) -> TextureUsagePolicy {
-        TextureUsagePolicy::new(
-            self.allow_compression,
-            self.allow_reduction,
-            self.requested_mip_levels,
-        )
-    }
-
     pub fn apply_texture_data(&mut self, data: &TextureData) {
         self.set_dimensions(data.width, data.height, data.depth, data.mip_levels);
         self.set_format(data.format);
@@ -891,11 +883,6 @@ impl TextureClass {
         &self.base
     }
 
-    /// Get mutable base texture
-    pub fn base_mut(&mut self) -> &mut TextureBaseClass {
-        &mut self.base
-    }
-
     /// Copy texture data
     pub fn copy(
         &mut self,
@@ -1001,54 +988,6 @@ pub enum CubeFace {
     NegativeZ,
 }
 
-/// Volume texture class
-pub struct VolumeTextureClass {
-    base: TextureBaseClass,
-}
-
-impl VolumeTextureClass {
-    /// Create new volume texture
-    pub fn new(width: u32, height: u32, depth: u32, mip_level_count: u32, pool: PoolType) -> Self {
-        let mut base =
-            TextureBaseClass::new(width, height, mip_level_count, pool, TexAssetType::Volume);
-        base.depth = depth;
-        Self { base }
-    }
-
-    /// Get base texture
-    pub fn base(&self) -> &TextureBaseClass {
-        &self.base
-    }
-
-    /// Get mutable base texture
-    pub fn base_mut(&mut self) -> &mut TextureBaseClass {
-        &mut self.base
-    }
-
-    /// Get volume level
-    pub fn get_volume_level(&self, level: u32) -> Option<SurfaceClass> {
-        let mip = self.base.system_mip_levels.get(level as usize)?;
-        let texture_format = TextureFormat::from_ww3d(self.base.ww3d_format)?;
-        let slice_stride = if mip.slice_stride == 0 {
-            mip.size
-        } else {
-            mip.slice_stride
-        };
-        let slice_begin = mip.offset;
-        let slice_end = slice_begin.checked_add(slice_stride)?;
-        if slice_end > self.base.system_memory.len() {
-            return None;
-        }
-        SurfaceClass::from_bytes(
-            mip.width.max(1),
-            mip.height.max(1),
-            texture_format,
-            &self.base.system_memory[slice_begin..slice_end],
-        )
-        .ok()
-    }
-}
-
 // Implement Deref for easy access to base functionality
 impl std::ops::Deref for TextureClass {
     type Target = TextureBaseClass;
@@ -1059,20 +998,6 @@ impl std::ops::Deref for TextureClass {
 }
 
 impl std::ops::DerefMut for TextureClass {
-    fn deref_mut(&mut self) -> &mut Self::Target {
-        &mut self.base
-    }
-}
-
-impl std::ops::Deref for VolumeTextureClass {
-    type Target = TextureBaseClass;
-
-    fn deref(&self) -> &Self::Target {
-        &self.base
-    }
-}
-
-impl std::ops::DerefMut for VolumeTextureClass {
     fn deref_mut(&mut self) -> &mut Self::Target {
         &mut self.base
     }
@@ -1112,29 +1037,4 @@ mod tests {
         assert!(!texture.unlock(4));
     }
 
-    #[test]
-    fn volume_level_returns_first_slice_surface() {
-        let mut volume = VolumeTextureClass::new(2, 2, 2, 1, PoolType::Managed);
-        volume.base_mut().set_format(WW3DFormat::A8R8G8B8);
-        volume
-            .base_mut()
-            .set_system_mip_levels(vec![SystemMipLevel {
-                offset: 0,
-                size: 32,
-                width: 2,
-                height: 2,
-                depth_or_layers: 2,
-                slice_stride: 16,
-            }]);
-        let mut bytes = vec![20u8; 32];
-        bytes[..16].fill(10);
-        volume.base_mut().set_system_memory(bytes);
-
-        let surface = volume
-            .get_volume_level(0)
-            .expect("volume level surface should be available");
-        let lock = surface.lock();
-        assert_eq!(lock.pixels().len(), 16);
-        assert!(lock.pixels().iter().all(|value| *value == 10));
-    }
 }

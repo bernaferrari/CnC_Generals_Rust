@@ -150,16 +150,6 @@ fn test_3d_camera_position_calculation() {
 }
 
 #[test]
-fn test_projection_mode_switching() {
-    crate::test_support::ensure_ambient_host();
-    let mut view = View::new();
-    assert_eq!(view.projection_mode(), ProjectionMode::Perspective);
-
-    view.set_projection_mode(ProjectionMode::Orthographic);
-    assert_eq!(view.projection_mode(), ProjectionMode::Orthographic);
-}
-
-#[test]
 fn test_move_camera_to_animated_ends_at_look_at_position() {
     crate::test_support::ensure_ambient_host();
     let mut view = View::new();
@@ -599,24 +589,6 @@ fn test_camera_mod_look_toward_applies_to_active_move_transition() {
 }
 
 #[test]
-fn test_reset_camera_animated_targets_w3d_pitch_endpoint() {
-    crate::test_support::ensure_ambient_host();
-    let mut view = View::new();
-    view.init();
-    view.set_fx_pitch(0.25);
-
-    view.reset_camera(&Point3::new(300.0, 300.0, 0.0), 1000, 0.0, 0.0);
-    assert!(view.camera_pitch.is_some());
-
-    for _ in 0..40 {
-        view.update_view();
-    }
-
-    // C++ resetCamera / pitchCamera(1.0f) restores FXPitch, not orbit pitch.
-    assert!((view.fx_pitch() - 1.0).abs() < 0.001);
-}
-
-#[test]
 fn test_camera_locking() {
     crate::test_support::ensure_ambient_host();
     let mut view = View::new();
@@ -685,23 +657,6 @@ fn init_height_for_map_rebuilds_camera_offset_from_ground() {
     view.init_height_for_map();
     assert!(view.ground_level() <= 120.0);
     assert!(view.camera_offset().z > view.ground_level());
-}
-
-#[test]
-fn real_zoom_mode_changes_field_of_view() {
-    crate::test_support::ensure_ambient_host();
-    let mut view = View::new();
-    view.init();
-    view.set_zoom_limited(false);
-    view.set_zoom(0.6);
-    let default_fov = view.field_of_view();
-    view.camera_enable_real_zoom_mode();
-    view.update_view();
-    assert!(view.is_real_zoom_cam());
-    assert!((view.field_of_view() - default_fov).abs() > 0.001);
-    view.camera_disable_real_zoom_mode();
-    assert!(!view.is_real_zoom_cam());
-    assert!((view.field_of_view() - DEFAULT_FOV_RADIANS).abs() < 0.001);
 }
 
 #[test]

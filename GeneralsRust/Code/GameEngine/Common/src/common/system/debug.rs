@@ -103,54 +103,6 @@ impl DebugHandler for ConsoleHandler {
     }
 }
 
-/// Memory debug handler (keeps messages in memory)
-pub struct MemoryHandler {
-    messages: Arc<RwLock<VecDeque<DebugMessage>>>,
-    max_messages: usize,
-    min_level: DebugLevel,
-}
-
-impl MemoryHandler {
-    pub fn new(min_level: DebugLevel, max_messages: usize) -> Self {
-        Self {
-            messages: Arc::new(RwLock::new(VecDeque::with_capacity(max_messages))),
-            max_messages,
-            min_level,
-        }
-    }
-
-    pub fn get_messages(&self) -> Vec<DebugMessage> {
-        if let Ok(messages) = self.messages.read() {
-            messages.iter().cloned().collect()
-        } else {
-            Vec::new()
-        }
-    }
-
-    pub fn clear_messages(&self) {
-        if let Ok(mut messages) = self.messages.write() {
-            messages.clear();
-        }
-    }
-}
-
-impl DebugHandler for MemoryHandler {
-    fn handle_message(&self, message: &DebugMessage) {
-        if message.level >= self.min_level {
-            if let Ok(mut messages) = self.messages.write() {
-                if messages.len() >= self.max_messages {
-                    messages.pop_front();
-                }
-                messages.push_back(message.clone());
-            }
-        }
-    }
-
-    fn flush(&self) {
-        // Memory handler doesn't need flushing
-    }
-}
-
 /// Main debug system
 pub struct DebugSystem {
     handlers: Vec<Arc<dyn DebugHandler>>,
@@ -216,18 +168,6 @@ impl Profiler {
 
     pub fn start_timer(&self, name: &str) -> ProfilerTimer {
         ProfilerTimer::new(name.to_string(), self.timings.clone())
-    }
-
-    pub fn get_average_time(&self, name: &str) -> Option<Duration> {
-        if let Ok(timings) = self.timings.lock() {
-            if let Some(times) = timings.get(name) {
-                if !times.is_empty() {
-                    let total: Duration = times.iter().sum();
-                    return Some(total / times.len() as u32);
-                }
-            }
-        }
-        None
     }
 
     pub fn get_call_count(&self, name: &str) -> usize {
@@ -434,45 +374,6 @@ mod tests {
         // This should not panic
         handler.handle_message(&message);
         handler.flush();
-    }
-
-    #[test]
-    fn test_memory_handler() {
-        let handler = MemoryHandler::new(DebugLevel::Debug, 10);
-        let message = DebugMessage::new(
-            DebugLevel::Info,
-            "Test".to_string(),
-            "test.rs".to_string(),
-            1,
-        );
-
-        handler.handle_message(&message);
-        let messages = handler.get_messages();
-        assert_eq!(messages.len(), 1);
-        assert_eq!(messages[0].message, "Test");
-
-        handler.clear_messages();
-        let messages = handler.get_messages();
-        assert_eq!(messages.len(), 0);
-    }
-
-    #[test]
-    fn test_debug_system() {
-        let mut system = DebugSystem::new();
-        let memory_handler = Arc::new(MemoryHandler::new(DebugLevel::Debug, 10));
-        let memory_handler_clone = memory_handler.clone();
-
-        system.add_handler(memory_handler);
-        system.log(
-            DebugLevel::Info,
-            "Test message".to_string(),
-            "test.rs".to_string(),
-            1,
-        );
-
-        let messages = memory_handler_clone.get_messages();
-        assert_eq!(messages.len(), 1);
-        assert_eq!(messages[0].message, "Test message");
     }
 
     #[test]

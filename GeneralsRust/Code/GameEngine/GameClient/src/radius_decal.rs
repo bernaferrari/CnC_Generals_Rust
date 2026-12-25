@@ -426,24 +426,6 @@ pub fn with_projected_shadow_manager<R>(
     crate::core::game_client::with_projected_decals_mut(|decals| f(&decals.manager))
 }
 
-/// C++ `RadiusDecalTemplate::createRadiusDecal` (`RadiusDecal.cpp:53-66`):
-/// `TheProjectedShadowManager->addDecal` then setAngle/setColor/setPosition.
-/// Live host delivery rings must land here so `forward_render` flushDecals
-/// (`collect_render_items`) can draw strike rings.
-pub fn enqueue_delivery_decal(
-    texture: &str,
-    radius: Real,
-    x: Real,
-    y: Real,
-    z: Real,
-    color_rgb: [u8; 3],
-    opacity: Real,
-) -> Option<ShadowHandle> {
-    let color =
-        ((color_rgb[0] as u32) << 16) | ((color_rgb[1] as u32) << 8) | (color_rgb[2] as u32);
-    enqueue_delivery_decal_argb(texture, radius, x, y, z, color, opacity)
-}
-
 pub fn enqueue_delivery_decal_argb(
     texture: &str,
     radius: Real,
@@ -1176,40 +1158,6 @@ mod tests {
         restore();
     }
 
-    /// C++ RadiusDecal.cpp:61 addDecal — global manager must expose the ring
-    /// to Display/forward_render collect_render_items.
-    #[test]
-    fn enqueue_delivery_decal_is_visible_to_collect_render_items() {
-        crate::test_support::ensure_ambient_host();
-        let handle = enqueue_delivery_decal(
-            "SCCScudStorm_GLA",
-            200.0,
-            4242.5,
-            3.0,
-            4243.5,
-            [33, 255, 67],
-            0.25,
-        )
-        .expect("enqueue");
-        let items = with_projected_shadow_manager(|m| m.collect_render_items()).unwrap_or_default();
-        assert!(
-            items.iter().any(|it| {
-                (it.position.x - 4242.5).abs() < 0.01
-                    && (it.position.y - 3.0).abs() < 0.01
-                    && (it.position.z - 4243.5).abs() < 0.01
-                    && (it.size - 400.0).abs() < 0.01
-                    && (it.color[3] - 0.25).abs() < 0.02
-            }),
-            "forward_render collect_render_items must see delivery ring"
-        );
-        handle.release();
-        let _ = with_projected_shadow_manager_mut(|m| m.cleanup());
-        let items = with_projected_shadow_manager(|m| m.collect_render_items()).unwrap_or_default();
-        assert!(!items.iter().any(|it| {
-            (it.position.x - 4242.5).abs() < 0.01 && (it.position.z - 4243.5).abs() < 0.01
-        }));
-    }
-
     #[test]
     fn parse_color_int_uses_game_make_color_argb() {
         crate::test_support::ensure_ambient_host();
@@ -1366,46 +1314,4 @@ mod receiving_radius_lifetime_tests {
         assert!(!peer_handle.0.lock().active);
     }
 
-    #[test]
-    fn projected_decals_two_threads_do_not_share_manager_state() {
-        use std::sync::{Arc, Barrier};
-        let barrier = Arc::new(Barrier::new(2));
-        let mut handles = Vec::new();
-        for thread_idx in 0..2 {
-            let barrier = Arc::clone(&barrier);
-            handles.push(std::thread::spawn(move || {
-                // collect_render_items reads GameLOD via CommonServices; child
-                // threads do not inherit the parent's install.
-                crate::test_support::ensure_ambient_host();
-                crate::core::game_client::reset_test_projected_decals();
-                barrier.wait();
-                let texture = if thread_idx == 0 { "ThreadA" } else { "ThreadB" };
-                let handle = crate::radius_decal::enqueue_delivery_decal(
-                    texture,
-                    12.0,
-                    thread_idx as f32,
-                    0.0,
-                    0.0,
-                    [255, 0, 0],
-                    1.0,
-                )
-                .expect("enqueue on per-thread owner");
-                let items = crate::radius_decal::with_projected_shadow_manager(|m| {
-                    m.collect_render_items()
-                })
-                .unwrap_or_default();
-                assert_eq!(items.len(), 1, "thread {thread_idx} sees only its own decal");
-                assert!(
-                    items.iter().any(|item| item.texture_name.contains(texture)),
-                    "thread {thread_idx} missing {texture} in {:?}",
-                    items.iter().map(|i| i.texture_name.clone()).collect::<Vec<_>>()
-                );
-                handle.release();
-                let _ = crate::radius_decal::with_projected_shadow_manager_mut(|m| m.cleanup());
-            }));
-        }
-        for handle in handles {
-            handle.join().unwrap();
-        }
-    }
 }

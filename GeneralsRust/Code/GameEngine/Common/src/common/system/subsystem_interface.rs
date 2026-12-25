@@ -370,56 +370,11 @@ impl SubsystemManager {
         Ok(())
     }
 
-    /// Get a subsystem by name
-    pub fn get_subsystem(&self, name: &str) -> Option<&(dyn SubsystemInterface + '_)> {
-        self.index_map
-            .get(name)
-            .and_then(|&index| self.entries.get(index))
-            .map(|entry| entry.subsystem.as_ref())
-    }
-
     /// Returns true if any subsystem reports an error state.
     pub fn has_error(&self) -> bool {
         self.entries
             .iter()
             .any(|entry| entry.subsystem.state() == SubsystemState::Error)
-    }
-
-    /// Pause a specific subsystem
-    pub fn pause_subsystem(&mut self, name: &str) -> SubsystemResult<()> {
-        if let Some(&index) = self.index_map.get(name) {
-            self.entries[index].subsystem.pause()
-        } else {
-            Err(SubsystemError::InvalidConfiguration(format!(
-                "Subsystem '{}' not found",
-                name
-            )))
-        }
-    }
-
-    /// Resume a specific subsystem
-    pub fn resume_subsystem(&mut self, name: &str) -> SubsystemResult<()> {
-        if let Some(&index) = self.index_map.get(name) {
-            self.entries[index].subsystem.resume()
-        } else {
-            Err(SubsystemError::InvalidConfiguration(format!(
-                "Subsystem '{}' not found",
-                name
-            )))
-        }
-    }
-
-    /// Get subsystem states
-    pub fn get_subsystem_states(&self) -> HashMap<String, SubsystemState> {
-        self.initialization_order
-            .iter()
-            .filter_map(|name| {
-                self.index_map
-                    .get(name)
-                    .and_then(|&index| self.entries.get(index))
-                    .map(|entry| (name.clone(), entry.subsystem.state()))
-            })
-            .collect()
     }
 
     /// Get number of registered subsystems
@@ -436,84 +391,6 @@ impl SubsystemManager {
 impl Default for SubsystemManager {
     fn default() -> Self {
         Self::new()
-    }
-}
-
-/// Example subsystem implementation
-pub struct ExampleSubsystem {
-    name: String,
-    state: SubsystemState,
-    data: HashMap<String, Box<dyn Any + Send + Sync>>,
-}
-
-impl ExampleSubsystem {
-    pub fn new(name: String) -> Self {
-        Self {
-            name,
-            state: SubsystemState::Uninitialized,
-            data: HashMap::new(),
-        }
-    }
-}
-
-impl SubsystemInterface for ExampleSubsystem {
-    fn name(&self) -> &str {
-        &self.name
-    }
-
-    fn init(&mut self) -> SubsystemResult<()> {
-        self.state = SubsystemState::Initializing;
-        // Perform initialization
-        self.state = SubsystemState::Running;
-        Ok(())
-    }
-
-    fn update(&mut self, _delta_time: Duration) -> SubsystemResult<()> {
-        // Perform per-frame updates
-        Ok(())
-    }
-
-    fn shutdown(&mut self) -> SubsystemResult<()> {
-        self.state = SubsystemState::ShuttingDown;
-        // Perform cleanup
-        self.data.clear();
-        self.state = SubsystemState::Shutdown;
-        Ok(())
-    }
-
-    fn state(&self) -> SubsystemState {
-        self.state
-    }
-
-    fn pause(&mut self) -> SubsystemResult<()> {
-        if self.state == SubsystemState::Running {
-            self.state = SubsystemState::Paused;
-        }
-        Ok(())
-    }
-
-    fn resume(&mut self) -> SubsystemResult<()> {
-        if self.state == SubsystemState::Paused {
-            self.state = SubsystemState::Running;
-        }
-        Ok(())
-    }
-
-    fn get_data(&self, key: &str) -> Option<&(dyn Any + Send + Sync)> {
-        self.data.get(key).map(|v| v.as_ref())
-    }
-
-    fn set_data(&mut self, key: String, value: Box<dyn Any + Send + Sync>) -> SubsystemResult<()> {
-        self.data.insert(key, value);
-        Ok(())
-    }
-
-    fn as_any(&self) -> &(dyn Any + Send + Sync) {
-        self
-    }
-
-    fn as_any_mut(&mut self) -> &mut (dyn Any + Send + Sync) {
-        self
     }
 }
 
@@ -575,49 +452,6 @@ mod tests {
         fn as_any_mut(&mut self) -> &mut (dyn Any + Send + Sync) {
             self
         }
-    }
-
-    #[test]
-    fn test_subsystem_manager() {
-        let mut manager = SubsystemManager::new();
-
-        let descriptor =
-            SubsystemDescriptor::new(Box::new(ExampleSubsystem::new("TestSubsystem".to_string())));
-        manager.register_subsystem(descriptor).unwrap();
-
-        assert_eq!(manager.subsystem_count(), 1);
-
-        manager.init_all().unwrap();
-        assert!(manager.is_running);
-
-        // Test getting subsystem
-        let subsystem = manager.get_subsystem("TestSubsystem");
-        assert!(subsystem.is_some());
-        assert_eq!(subsystem.unwrap().name(), "TestSubsystem");
-
-        manager.shutdown_all().unwrap();
-        assert!(!manager.is_running);
-    }
-
-    #[test]
-    fn test_subsystem_states() {
-        let mut manager = SubsystemManager::new();
-        let descriptor =
-            SubsystemDescriptor::new(Box::new(ExampleSubsystem::new("StateTest".to_string())));
-        manager.register_subsystem(descriptor).unwrap();
-
-        manager.init_all().unwrap();
-
-        let states = manager.get_subsystem_states();
-        assert_eq!(states.get("StateTest"), Some(&SubsystemState::Running));
-
-        manager.pause_subsystem("StateTest").unwrap();
-        let states = manager.get_subsystem_states();
-        assert_eq!(states.get("StateTest"), Some(&SubsystemState::Paused));
-
-        manager.resume_subsystem("StateTest").unwrap();
-        let states = manager.get_subsystem_states();
-        assert_eq!(states.get("StateTest"), Some(&SubsystemState::Running));
     }
 
     #[test]

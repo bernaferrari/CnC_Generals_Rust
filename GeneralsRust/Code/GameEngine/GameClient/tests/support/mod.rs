@@ -1,10 +1,7 @@
 //! Shared scoped owners for integration tests that exercise legacy free-function bridges.
 #![allow(dead_code)]
 
-use gamelogic::system::engine_stores::{
-    EngineStores, WorldServices, install_active, install_services, new_for_world, new_world_services,
-    uninstall_active_if_current, uninstall_services,
-};
+use gamelogic::system::engine_stores::{EngineStores, WorldServices, install_active, install_services, new_for_world, new_world_services, uninstall_services};
 use std::sync::Arc;
 
 /// RAII publication of one receiving WorldServices owner.
@@ -44,8 +41,3 @@ impl EngineStoresScope {
     }
 }
 
-impl Drop for EngineStoresScope {
-    fn drop(&mut self) {
-        uninstall_active_if_current(&self.stores);
-    }
-}

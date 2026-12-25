@@ -828,6 +828,3 @@ pub(super) fn classify_sprite(system: &ParticleSystem) -> SpriteClassification {
     }
 }
 
-pub(super) fn sprite_shader(system: &ParticleSystem) -> FieldShader {
-    classify_sprite(system).field
-}

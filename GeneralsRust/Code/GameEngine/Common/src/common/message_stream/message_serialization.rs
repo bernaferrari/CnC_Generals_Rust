@@ -1120,101 +1120,6 @@ impl MessageSerializer {
     }
 }
 
-/// Batch serialization for multiple messages
-pub struct MessageBatch {
-    messages: Vec<Vec<u8>>,
-    total_size: usize,
-}
-
-impl MessageBatch {
-    pub fn new() -> Self {
-        Self {
-            messages: Vec::new(),
-            total_size: 0,
-        }
-    }
-
-    /// Add a message to the batch
-    pub fn add_message(&mut self, message: &GameMessage) -> Result<(), SerializationError> {
-        let serialized = MessageSerializer::serialize(message)?;
-        self.total_size += serialized.len();
-        self.messages.push(serialized);
-        Ok(())
-    }
-
-    /// Serialize entire batch with batch header
-    pub fn serialize_batch(&self) -> Result<Vec<u8>, SerializationError> {
-        let mut buffer = Vec::with_capacity(self.total_size + 8);
-
-        // Batch header: message count (u32) + total size (u32)
-        buffer.extend_from_slice(&(self.messages.len() as u32).to_le_bytes());
-        buffer.extend_from_slice(&(self.total_size as u32).to_le_bytes());
-
-        // Append all messages
-        for msg in &self.messages {
-            buffer.extend_from_slice(msg);
-        }
-
-        debug!(
-            "Serialized batch of {} messages ({} bytes)",
-            self.messages.len(),
-            buffer.len()
-        );
-        Ok(buffer)
-    }
-
-    /// Deserialize a batch of messages
-    pub fn deserialize_batch(bytes: &[u8]) -> Result<Vec<GameMessage>, SerializationError> {
-        if bytes.len() < 8 {
-            return Err(SerializationError::BufferTooSmall);
-        }
-
-        let message_count = u32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]) as usize;
-        let _total_size = u32::from_le_bytes([bytes[4], bytes[5], bytes[6], bytes[7]]) as usize;
-
-        let mut messages = Vec::with_capacity(message_count);
-        let mut offset = 8;
-
-        for _ in 0..message_count {
-            if offset >= bytes.len() {
-                return Err(SerializationError::BufferTooSmall);
-            }
-
-            let message = MessageSerializer::deserialize(&bytes[offset..])?;
-
-            // Get the size of this message to advance offset
-            let header = MessageHeader::from_bytes(&bytes[offset..])?;
-            offset += header.message_size as usize;
-
-            messages.push(message);
-        }
-
-        debug!("Deserialized batch of {} messages", messages.len());
-        Ok(messages)
-    }
-
-    /// Get the number of messages in the batch
-    pub fn len(&self) -> usize {
-        self.messages.len()
-    }
-
-    /// Check if the batch is empty
-    pub fn is_empty(&self) -> bool {
-        self.messages.is_empty()
-    }
-
-    /// Get the total size of the batch
-    pub fn total_size(&self) -> usize {
-        self.total_size
-    }
-}
-
-impl Default for MessageBatch {
-    fn default() -> Self {
-        Self::new()
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1291,26 +1196,6 @@ mod tests {
             decoded.get_type(),
             &GameMessageType::QueueUnitCreate(1234, 77)
         );
-    }
-
-    #[test]
-    fn test_message_batch() {
-        let mut batch = MessageBatch::new();
-
-        let msg1 = GameMessage::new(GameMessageType::Invalid);
-        let msg2 = GameMessage::new(GameMessageType::NewGame);
-
-        batch.add_message(&msg1).unwrap();
-        batch.add_message(&msg2).unwrap();
-
-        assert_eq!(batch.len(), 2);
-        assert!(!batch.is_empty());
-
-        let serialized = batch.serialize_batch().unwrap();
-        assert!(serialized.len() > 8); // At least header
-
-        let deserialized = MessageBatch::deserialize_batch(&serialized).unwrap();
-        assert_eq!(deserialized.len(), 2);
     }
 
     #[test]

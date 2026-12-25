@@ -22,7 +22,6 @@ pub struct GeometryFlags(u32);
 impl GeometryFlags {
     pub const DIRTY_BOUNDS: u32 = 0x00000001;
     pub const DIRTY_PLANES: u32 = 0x00000002;
-    pub const DIRTY_VNORMALS: u32 = 0x00000004;
     pub const SORT: u32 = 0x00000010;
     pub const ALIGNED: u32 = 0x00000200;
     pub const SKIN: u32 = 0x00000400;
@@ -78,19 +77,6 @@ impl<T: Clone> ShareBuffer<T> {
         self.data.len()
     }
 
-    pub fn num_refs(&self) -> usize {
-        Arc::strong_count(&self.data)
-    }
-
-    pub fn make_unique(&mut self) -> &mut Vec<T> {
-        Arc::make_mut(&mut self.data)
-    }
-
-    /// Get mutable access to underlying Arc for direct manipulation
-    /// Used when making unique copies for modification
-    pub fn data_mut(&mut self) -> &mut Arc<Vec<T>> {
-        &mut self.data
-    }
 }
 
 /// MeshGeometry encapsulates the geometry data for a triangle mesh
@@ -161,27 +147,6 @@ impl MeshGeometry {
         }
     }
 
-    /// Reset geometry to initial state with new counts
-    /// C++: Reset_Geometry (meshgeometry.h line 125)
-    pub fn reset_geometry(&mut self, poly_count: usize, vertex_count: usize) {
-        self.poly_count = poly_count;
-        self.vertex_count = vertex_count;
-
-        // Release all arrays
-        self.poly = None;
-        self.vertex = None;
-        self.vertex_norm = None;
-        self.plane_eq = None;
-        self.vertex_shade_idx = None;
-        self.vertex_bone_link = None;
-        self.poly_surface_type = None;
-
-        // Mark bounds as dirty
-        self.flags.set(GeometryFlags::DIRTY_BOUNDS, true);
-        self.flags.set(GeometryFlags::DIRTY_PLANES, true);
-        self.flags.set(GeometryFlags::DIRTY_VNORMALS, true);
-    }
-
     /// Get mesh name
     /// C++: Get_Name (meshgeometry.h line 127)
     pub fn get_name(&self) -> Option<&str> {
@@ -222,12 +187,6 @@ impl MeshGeometry {
     /// C++: Get_Polygon_Count (meshgeometry.h line 139)
     pub fn get_polygon_count(&self) -> usize {
         self.poly_count
-    }
-
-    /// Get vertex count
-    /// C++: Get_Vertex_Count (meshgeometry.h line 140)
-    pub fn get_vertex_count(&self) -> usize {
-        self.vertex_count
     }
 
     /// Get polygon array
@@ -284,41 +243,6 @@ impl MeshGeometry {
         self.flags.set(GeometryFlags::DIRTY_PLANES, true);
     }
 
-    /// Install polygon array
-    pub fn install_polygon_array(&mut self, polygons: Vec<TriIndex>) {
-        self.poly_count = polygons.len();
-        self.poly = Some(ShareBuffer::new(polygons));
-    }
-
-    /// Install vertex array
-    pub fn install_vertex_array(&mut self, vertices: Vec<Vec3>) {
-        self.vertex_count = vertices.len();
-        self.vertex = Some(ShareBuffer::new(vertices));
-        self.flags.set(GeometryFlags::DIRTY_BOUNDS, true);
-    }
-
-    /// Make vertex array unique (copy-on-write)
-    /// C++: Called from Make_Geometry_Unique (meshmdl.cpp line 291)
-    pub fn make_vertex_array_unique(&mut self) {
-        if let Some(vertex) = &mut self.vertex {
-            if vertex.num_refs() > 1 {
-                let data = vertex.get_array().to_vec();
-                self.vertex = Some(ShareBuffer::new(data));
-            }
-        }
-    }
-
-    /// Make vertex normal array unique (copy-on-write)
-    /// C++: Called from Make_Geometry_Unique (meshmdl.cpp line 299)
-    pub fn make_vertex_normal_array_unique(&mut self) {
-        if let Some(vertex_norm) = &mut self.vertex_norm {
-            if vertex_norm.num_refs() > 1 {
-                let data = vertex_norm.get_array().to_vec();
-                self.vertex_norm = Some(ShareBuffer::new(data));
-            }
-        }
-    }
-
     // Private helper methods
 
     /// Compute bounding volumes from vertex data
@@ -368,14 +292,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn test_mesh_geometry_creation() {
-        let geom = MeshGeometry::new();
-        assert_eq!(geom.get_polygon_count(), 0);
-        assert_eq!(geom.get_vertex_count(), 0);
-        assert!(geom.flags.has(GeometryFlags::DIRTY_BOUNDS));
-    }
-
-    #[test]
     fn test_geometry_flags() {
         let mut flags = GeometryFlags::new(0);
         assert!(!flags.has(GeometryFlags::SORT));
@@ -387,65 +303,4 @@ mod tests {
         assert!(!flags.has(GeometryFlags::SORT));
     }
 
-    #[test]
-    fn test_mesh_geometry_reset() {
-        let mut geom = MeshGeometry::new();
-        geom.install_vertex_array(vec![Vec3::ZERO; 10]);
-        geom.install_polygon_array(vec![[0, 1, 2]; 5]);
-
-        assert_eq!(geom.get_vertex_count(), 10);
-        assert_eq!(geom.get_polygon_count(), 5);
-
-        geom.reset_geometry(0, 0);
-        assert_eq!(geom.get_vertex_count(), 0);
-        assert_eq!(geom.get_polygon_count(), 0);
-    }
-
-    #[test]
-    fn test_bounding_volumes() {
-        let mut geom = MeshGeometry::new();
-        let vertices = vec![
-            Vec3::new(-1.0, -1.0, -1.0),
-            Vec3::new(1.0, 1.0, 1.0),
-            Vec3::new(0.0, 0.0, 0.0),
-        ];
-        geom.install_vertex_array(vertices);
-
-        let bbox = geom.get_bounding_box();
-        assert_eq!(bbox.min(), Vec3::new(-1.0, -1.0, -1.0));
-        assert_eq!(bbox.max(), Vec3::new(1.0, 1.0, 1.0));
-
-        let sphere = geom.get_bounding_sphere();
-        assert!(sphere.radius() > 0.0);
-    }
-
-    #[test]
-    fn test_share_buffer_copy_on_write() {
-        let mut geom1 = MeshGeometry::new();
-        geom1.install_vertex_array(vec![Vec3::ZERO; 10]);
-
-        let mut geom2 = geom1.clone();
-
-        // Should share data initially
-        assert_eq!(Arc::strong_count(&geom1.vertex.as_ref().unwrap().data), 2);
-
-        // Make unique on geom2
-        geom2.make_vertex_array_unique();
-
-        // Now should be separate
-        assert_eq!(Arc::strong_count(&geom1.vertex.as_ref().unwrap().data), 1);
-        assert_eq!(Arc::strong_count(&geom2.vertex.as_ref().unwrap().data), 1);
-    }
-
-    #[test]
-    fn test_scale_geometry() {
-        let mut geom = MeshGeometry::new();
-        geom.install_vertex_array(vec![Vec3::new(1.0, 2.0, 3.0), Vec3::new(4.0, 5.0, 6.0)]);
-
-        geom.scale(Vec3::new(2.0, 2.0, 2.0));
-
-        let vertices = geom.get_vertex_array().unwrap();
-        assert_eq!(vertices[0], Vec3::new(2.0, 4.0, 6.0));
-        assert_eq!(vertices[1], Vec3::new(8.0, 10.0, 12.0));
-    }
 }

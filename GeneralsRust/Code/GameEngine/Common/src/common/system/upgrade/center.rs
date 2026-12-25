@@ -220,14 +220,6 @@ impl UpgradeCenter {
         &self.catalog.upgrade_list
     }
 
-    /// C++ `UpgradeCenter::getUpgradeNames` (list order).
-    pub fn get_upgrade_names(&self) -> Vec<AsciiString> {
-        self.get_all_upgrades()
-            .iter()
-            .map(|template| template.get_name().clone())
-            .collect()
-    }
-
     /// Mask of the named upgrade, or `None` when it is not defined (C++
     /// `findUpgrade` returning NULL).
     pub fn mask_for_name(&self, name: &str) -> Option<UpgradeMask> {
@@ -239,19 +231,6 @@ impl UpgradeCenter {
         self.catalog.upgrades.len()
     }
 
-    /// C++ `Xfer::xferUpgradeMask` save half (Xfer.cpp): the names of every
-    /// template whose mask is fully set, in upgrade-list order.
-    pub fn upgrade_names_in_mask(&self, mask_bits: u128) -> Vec<String> {
-        self.get_all_upgrades()
-            .iter()
-            .filter(|template| {
-                // A template past UPGRADE_MAX_COUNT owns no bit; never match it.
-                let bits = template.get_mask().bits();
-                bits != 0 && mask_bits & bits == bits
-            })
-            .map(|template| template.get_name().as_str().to_owned())
-            .collect()
-    }
 }
 
 #[cfg(test)]
@@ -310,11 +289,6 @@ pub fn process_lifetime_upgrade_center() -> Arc<RwLock<UpgradeCenter>> {
             .system
             .upgrade_center_lifetime,
     )
-}
-
-/// Initialize the engine-lifetime upgrade center (C++ engine boot order).
-pub fn initialize_upgrade_center() {
-    let _ = process_lifetime_upgrade_center();
 }
 
 #[inline]

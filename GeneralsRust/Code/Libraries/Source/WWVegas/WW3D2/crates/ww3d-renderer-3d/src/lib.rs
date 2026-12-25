@@ -313,19 +313,9 @@ impl Renderer {
         self.animation_coordinator.clock_mut().pause();
     }
 
-    /// Set animation playback speed (1.0 = normal, 2.0 = 2x speed)
-    pub fn set_animation_speed(&mut self, speed: f32) {
-        self.animation_coordinator.clock_mut().set_speed(speed);
-    }
-
     /// Reset animation time to zero
     pub fn reset_animation(&mut self) {
         self.animation_coordinator.clock_mut().reset();
-    }
-
-    /// Get current animation elapsed time in seconds
-    pub fn get_animation_time(&self) -> f32 {
-        self.animation_coordinator.clock().elapsed_seconds()
     }
 
     /// Create a render pipeline
@@ -816,22 +806,6 @@ impl Renderer {
                 None,
             );
         }
-    }
-
-    /// Queue a decal mesh to be rendered with decal-specific settings
-    pub fn queue_decal_mesh(
-        &mut self,
-        mesh: std::sync::Arc<rendering::mesh_system::MeshClass>,
-    ) -> RendererResult<()> {
-        if let Some(model) = &mesh.model {
-            self.register_mesh(model.clone())?;
-        }
-        self.frame_graph.node_mut(FrameGraphPass::Main).submit_mesh(
-            mesh,
-            Some(FrameGraphQueue::Decal),
-            None,
-        );
-        Ok(())
     }
 
     /// Set camera for rendering

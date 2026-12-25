@@ -69,13 +69,6 @@ impl ProjectedShroudProjection {
         })
     }
 
-    #[inline]
-    pub fn uv_for_world_xz(self, world_x: f32, world_z: f32) -> [f32; 2] {
-        [
-            world_x * self.uv_scale[0] + self.uv_offset[0],
-            world_z * self.uv_scale[1] + self.uv_offset[1],
-        ]
-    }
 }
 
 /// Renderer-owned handle to one immutable, presentation-uploaded R8 shroud.
@@ -215,23 +208,6 @@ mod tests {
         assert_eq!(shader.get_src_blend_func(), SrcBlendFuncType::Zero);
         assert_eq!(shader.get_dst_blend_func(), DstBlendFuncType::SrcColor);
         assert_eq!(shader.get_texturing(), TexturingType::Enable);
-    }
-
-    #[test]
-    fn projection_matches_cxx_nonzero_origin_and_rust_xz_adapter() {
-        let projection = ProjectedShroudProjection::from_cpp_grid(
-            [100.0, -50.0],
-            [10.0, 20.0],
-            (8, 4),
-            [255, 127, 0],
-            77,
-        )
-        .expect("valid projection");
-
-        assert_eq!(projection.uv_for_world_xz(100.0, -50.0), [0.125, 0.25]);
-        assert_eq!(projection.uv_for_world_xz(180.0, 30.0), [1.125, 1.25]);
-        assert_eq!(projection.shroud_color, [1.0, 127.0 / 255.0, 0.0]);
-        assert_eq!(projection.content_fingerprint, 77);
     }
 
     #[test]

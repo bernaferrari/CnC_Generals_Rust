@@ -18,18 +18,6 @@ struct PrototypeClassRegistry {
     id_to_names: HashMap<RenderObjClassId, BTreeSet<String>>,
 }
 
-struct PrototypeNameIter<'a> {
-    inner: btree_set::Iter<'a, String>,
-}
-
-impl<'a> Iterator for PrototypeNameIter<'a> {
-    type Item = &'a str;
-
-    fn next(&mut self) -> Option<Self::Item> {
-        self.inner.next().map(|name| name.as_str())
-    }
-}
-
 impl PrototypeClassRegistry {
     fn register(&mut self, name: &str, class_id: RenderObjClassId) {
         let key = prototype_key(name);
@@ -56,11 +44,6 @@ impl PrototypeClassRegistry {
         self.name_to_id.get(&prototype_key(name)).copied()
     }
 
-    fn names_iter(&self, class_id: RenderObjClassId) -> Option<PrototypeNameIter<'_>> {
-        self.id_to_names
-            .get(&class_id)
-            .map(|set| PrototypeNameIter { inner: set.iter() })
-    }
 }
 
 fn prototype_key(name: &str) -> String {
@@ -143,13 +126,6 @@ impl AssetManager {
         let asset_name = filename.file_stem().and_then(|stem| stem.to_str());
         loaders::parse_w3d_file_with_asset_name(&mut reader, self, asset_name)?;
 
-        Ok(())
-    }
-
-    /// Load a W3D asset from an in-memory buffer.
-    pub fn load_w3d_from_bytes(&mut self, bytes: &[u8]) -> W3DResult<()> {
-        let mut reader = Cursor::new(bytes);
-        loaders::parse_w3d_file(&mut reader, self)?;
         Ok(())
     }
 
@@ -295,35 +271,6 @@ impl AssetManager {
         self.class_registry.class_id_for(name)
     }
 
-    /// Return the set of asset names registered with the provided class ID.
-    pub fn assets_with_class_id(&self, class_id: RenderObjClassId) -> Vec<String> {
-        self.class_registry
-            .names_iter(class_id)
-            .map(|iter| iter.map(|name| name.to_string()).collect())
-            .unwrap_or_default()
-    }
-
-    /// Return the first prototype registered for the requested class ID, if any.
-    pub fn find_prototype_by_class_id(
-        &self,
-        class_id: RenderObjClassId,
-    ) -> Option<(&str, &dyn Prototype)> {
-        let names = self.class_registry.names_iter(class_id)?;
-        for name in names {
-            if let Some(prototype) = self.prototypes.get(name) {
-                return Some((name, prototype.as_ref()));
-            }
-        }
-        None
-    }
-
-    /// Iterate over renderable prototypes along with their class IDs.
-    pub fn render_prototypes(&self) -> RenderPrototypeIter<'_> {
-        RenderPrototypeIter {
-            inner: self.prototypes.iter(),
-        }
-    }
-
     /// Create an instance of an asset by name
     pub fn create_instance(&self, name: &str) -> Option<Box<dyn RenderObj>> {
         if let Some(prototype) = self.prototypes.get(&prototype_key(name)) {
@@ -336,31 +283,6 @@ impl AssetManager {
     /// Register an animation with the asset manager
     pub fn register_animation(&mut self, name: String, animation: AnimationData) {
         self.animations.insert(name, animation);
-    }
-
-    /// Get an animation by name
-    pub fn get_animation(&self, name: &str) -> Option<&AnimationData> {
-        self.animations.get(name)
-    }
-
-    /// Get memory usage statistics
-    pub fn get_memory_stats(&self) -> AssetMemoryStats {
-        let mut stats = AssetMemoryStats::default();
-
-        // Count prototypes memory
-        for _prototype in self.prototypes.values() {
-            stats.prototype_count += 1;
-            // Estimate memory usage
-            stats.estimated_memory += 1024; // Rough estimate
-        }
-
-        // Count other assets
-        stats.material_count = self.material_infos.len();
-        stats.shader_count = self.shaders.len();
-        stats.vertex_material_count = self.vertex_materials.len();
-        stats.texture_count = self.textures.len();
-
-        stats
     }
 
     /// Add texture
@@ -1253,58 +1175,6 @@ mod tests {
     }
 
     #[test]
-    fn registers_class_ids_for_render_prototypes() {
-        use crate::prototypes::{MeshPrototype, NullPrototype};
-
-        let mut manager = AssetManager::new();
-
-        let mesh = MeshPrototype::new("TestMesh".to_string());
-        let mesh_name = mesh.name.clone();
-        manager.add_prototype(mesh_name.clone(), Box::new(mesh));
-
-        let null = NullPrototype {
-            name: "DummyNull".to_string(),
-        };
-        let null_name = null.name.clone();
-        manager.add_prototype(null_name.clone(), Box::new(null));
-
-        assert_eq!(
-            manager.class_id_for_asset(&mesh_name),
-            Some(RenderObjClassId::Mesh)
-        );
-        assert_eq!(
-            manager.class_id_for_asset(&null_name),
-            Some(RenderObjClassId::Null)
-        );
-
-        let mut mesh_assets = manager.assets_with_class_id(RenderObjClassId::Mesh);
-        mesh_assets.sort();
-        assert_eq!(mesh_assets, vec![mesh_name.to_ascii_lowercase()]);
-
-        let mut null_assets = manager.assets_with_class_id(RenderObjClassId::Null);
-        null_assets.sort();
-        assert_eq!(null_assets, vec![null_name.to_ascii_lowercase()]);
-
-        let (found_name, _proto) = manager
-            .find_prototype_by_class_id(RenderObjClassId::Mesh)
-            .expect("expected mesh prototype via class ID lookup");
-        assert_eq!(found_name, mesh_assets[0].as_str());
-
-        let mut iterated: Vec<(String, RenderObjClassId)> = manager
-            .render_prototypes()
-            .map(|(name, id)| (name.to_string(), id))
-            .collect();
-        iterated.sort_by(|a, b| a.0.cmp(&b.0));
-
-        let mut expected = vec![
-            (mesh_assets[0].clone(), RenderObjClassId::Mesh),
-            (null_assets[0].clone(), RenderObjClassId::Null),
-        ];
-        expected.sort_by(|a, b| a.0.cmp(&b.0));
-        assert_eq!(iterated, expected);
-    }
-
-    #[test]
     fn prototype_lookup_is_case_insensitive_like_cpp_asset_manager() {
         use crate::prototypes::MeshPrototype;
 
@@ -1323,41 +1193,12 @@ mod tests {
     }
 }
 
-/// Memory usage statistics for assets
-#[derive(Debug, Default)]
-pub struct AssetMemoryStats {
-    pub prototype_count: usize,
-    pub material_count: usize,
-    pub shader_count: usize,
-    pub vertex_material_count: usize,
-    pub texture_count: usize,
-    pub estimated_memory: usize,
-}
-
 /// Trait for asset prototypes that can create instances
 pub trait Prototype: std::fmt::Debug + Send + Sync {
     fn create_instance(&self, assets: &AssetManager) -> Option<Box<dyn RenderObj>>;
     fn name(&self) -> &str;
     fn as_any(&self) -> &dyn Any;
     fn class_id(&self) -> Option<RenderObjClassId> {
-        None
-    }
-}
-
-/// Iterator that yields renderable prototype names alongside their class IDs.
-pub struct RenderPrototypeIter<'a> {
-    inner: hash_map::Iter<'a, String, Box<dyn Prototype>>,
-}
-
-impl<'a> Iterator for RenderPrototypeIter<'a> {
-    type Item = (&'a str, RenderObjClassId);
-
-    fn next(&mut self) -> Option<Self::Item> {
-        for (name, prototype) in self.inner.by_ref() {
-            if let Some(class_id) = prototype.class_id() {
-                return Some((name.as_str(), class_id));
-            }
-        }
         None
     }
 }

@@ -246,21 +246,6 @@ fn advance_challenge_load_screen_prelude(
     }
 }
 
-fn skip_challenge_load_screen_prelude(
-    runtime: &mut LoadScreenOperation<'_>,
-) -> LoadScreenPreludeOutcome {
-    let state = with_challenge_load_screen_state(|state| state.prelude_state, runtime);
-    if matches!(
-        state,
-        LoadScreenPreludeState::Movie | LoadScreenPreludeState::VoiceDelay
-    ) {
-        complete_challenge_load_screen_prelude(LoadScreenPreludeOutcome::Skipped, runtime);
-        LoadScreenPreludeOutcome::Skipped
-    } else {
-        challenge_prelude_outcome(state)
-    }
-}
-
 fn finish_challenge_load_screen_audio_postlude(runtime: &mut LoadScreenOperation<'_>) {
     let postlude = with_challenge_load_screen_state(
         |state| {

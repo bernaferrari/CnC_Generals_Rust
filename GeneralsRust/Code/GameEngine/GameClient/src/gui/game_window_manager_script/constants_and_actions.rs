@@ -2,37 +2,6 @@
 // Constants matching C++ GameWindowManagerScript.cpp
 // ---------------------------------------------------------------------------
 
-/// Window status flag names — same order as `WindowStatus` bit flags in C++.
-/// PARITY_NOTE: C++ `WindowStatusNames[]` array, used by `parseBitString()`.
-pub const WINDOW_STATUS_NAMES: &[&str] = &[
-    "ACTIVE",
-    "TOGGLE",
-    "DRAGABLE",
-    "ENABLED",
-    "HIDDEN",
-    "ABOVE",
-    "BELOW",
-    "IMAGE",
-    "TABSTOP",
-    "NOINPUT",
-    "NOFOCUS",
-    "DESTROYED",
-    "BORDER",
-    "SMOOTH_TEXT",
-    "ONE_LINE",
-    "NO_FLUSH",
-    "SEE_THRU",
-    "RIGHT_CLICK",
-    "WRAP_CENTERED",
-    "CHECK_LIKE",
-    "HOTKEY_TEXT",
-    "USE_OVERLAY_STATES",
-    "NOT_READY",
-    "FLASHING",
-    "ALWAYS_COLOR",
-    "ON_MOUSE_DOWN",
-];
-
 // ---------------------------------------------------------------------------
 // Bit-flag parsing helpers (matching C++ parseBitFlag / parseBitString)
 // ---------------------------------------------------------------------------
@@ -70,20 +39,8 @@ pub fn parse_bit_string(value: &str, bits: &mut u32, flag_list: &[&str]) {
 // Scan helpers (matching C++ scanBool / scanShort / scanInt / scanUnsignedInt)
 // ---------------------------------------------------------------------------
 
-pub fn scan_bool(source: &str) -> Option<bool> {
-    source.trim().parse::<i32>().ok().map(|value| value != 0)
-}
-
-pub fn scan_short(source: &str) -> Option<i16> {
-    source.trim().parse::<i16>().ok()
-}
-
 pub fn scan_int(source: &str) -> Option<i32> {
     source.trim().parse::<i32>().ok()
-}
-
-pub fn scan_unsigned_int(source: &str) -> Option<u32> {
-    source.trim().parse::<u32>().ok()
 }
 
 // ---------------------------------------------------------------------------

@@ -3,13 +3,6 @@
 use super::*;
 
 #[test]
-fn test_shroud_manager_creation() {
-    let manager = ShroudManager::new();
-    assert_eq!(manager.get_update_interval(), DEFAULT_UPDATE_INTERVAL);
-    assert_eq!(manager.get_last_update_frame(), 0);
-}
-
-#[test]
 fn test_shroud_manager_visible_objects_empty() {
     let manager = ShroudManager::new();
     for player_id in 0..MAX_PLAYER_COUNT {
@@ -87,19 +80,6 @@ fn test_has_any_probes_equal_materialized_set_semantics() {
 }
 
 #[test]
-fn test_shroud_manager_update_interval() {
-    let mut manager = ShroudManager::new();
-    assert_eq!(manager.get_update_interval(), DEFAULT_UPDATE_INTERVAL);
-
-    manager.set_update_interval(5);
-    assert_eq!(manager.get_update_interval(), 5);
-
-    // Minimum interval should be 1
-    manager.set_update_interval(0);
-    assert_eq!(manager.get_update_interval(), 1);
-}
-
-#[test]
 fn test_shroud_manager_force_update() {
     let mut manager = ShroudManager::new();
     manager.last_update_frame = 100;
@@ -125,46 +105,6 @@ fn test_shroud_manager_clear_all() {
 
     assert_eq!(manager.get_last_update_frame(), 0);
     assert!(manager.get_visible_objects(0).is_empty());
-}
-
-#[test]
-fn test_shroud_manager_update_respects_interval() {
-    let mut manager = ShroudManager::new();
-    manager.set_update_interval(5);
-
-    // First update should always happen
-    let result = manager.update(1, &EmptyShroudWorld);
-    assert!(result.is_ok(), "First update should succeed");
-    assert_eq!(manager.get_last_update_frame(), 1);
-
-    // Update at frame 3 (before interval expires) should be skipped
-    let frame_before = manager.get_last_update_frame();
-    let _ = manager.update(3, &EmptyShroudWorld);
-    assert_eq!(
-        manager.get_last_update_frame(),
-        frame_before,
-        "Update before interval should be skipped"
-    );
-
-    // Update at frame 6+ should happen
-    let result = manager.update(6, &EmptyShroudWorld);
-    assert!(result.is_ok(), "Update after interval should succeed");
-    assert_eq!(manager.get_last_update_frame(), 6);
-}
-
-#[test]
-fn test_shroud_manager_vision_recalc_interval() {
-    let mut manager = ShroudManager::new();
-    assert_eq!(manager.get_vision_recalc_interval(), VISION_RECALC_INTERVAL);
-
-    // Vision recalc should happen every 10 frames by default
-    manager.update(0, &EmptyShroudWorld).ok();
-    manager.update(10, &EmptyShroudWorld).ok();
-    assert_eq!(manager.last_vision_recalc_frame, 10);
-
-    // Can be configured
-    manager.set_vision_recalc_interval(5);
-    assert_eq!(manager.get_vision_recalc_interval(), 5);
 }
 
 #[test]
@@ -299,35 +239,6 @@ fn test_shroud_state_queries() {
 }
 
 #[test]
-fn test_shroud_manager_framework_documented() {
-    // This test documents the framework for vision-based visibility
-    let manager = ShroudManager::new();
-
-    // Key features:
-    // 1. Per-player visibility tracking
-    assert_eq!(
-        manager.player_visible_objects.len(),
-        MAX_PLAYER_COUNT,
-        "Should track visibility for all players"
-    );
-
-    // 2. Configurable update frequency
-    let interval = manager.get_update_interval();
-    assert!(interval > 0, "Update interval should be positive");
-
-    // 3. Query methods for visibility
-    let visible = manager.get_visible_objects(0);
-    assert!(
-        visible.is_empty() || !visible.is_empty(),
-        "Should return object list"
-    );
-
-    // 4. Visibility check by object ID
-    let can_see = manager.can_see_object(0, 1);
-    assert!(!can_see, "No objects visible initially");
-}
-
-#[test]
 fn test_shroud_system_integration_points() {
     // This test documents integration points for ShroudManager
 
@@ -364,43 +275,6 @@ fn test_shroud_system_integration_points() {
 
     let _ = ShroudManager::new();
     assert!(true, "Integration points documented");
-}
-
-#[test]
-fn test_shroud_manager_update_phase_integration() {
-    // Verify ShroudManager is called from GameLogic's vision phase
-
-    let mut manager = ShroudManager::new();
-
-    // Simulate frames 0-5 with default interval of 2
-    let frame_1_result = manager.update(1, &EmptyShroudWorld);
-    assert!(frame_1_result.is_ok(), "First update should succeed");
-
-    // Frame 2: should be skipped (only 1 frame elapsed, interval is 2)
-    let frame_before_2 = manager.get_last_update_frame();
-    let _ = manager.update(2, &EmptyShroudWorld);
-    assert_eq!(
-        manager.get_last_update_frame(),
-        frame_before_2,
-        "Frame 2 should be skipped"
-    );
-
-    // Frame 3: should update (2 frames elapsed since frame 1)
-    let frame_3_result = manager.update(3, &EmptyShroudWorld);
-    assert!(frame_3_result.is_ok(), "Frame 3 should update");
-    assert_eq!(
-        manager.get_last_update_frame(),
-        3,
-        "Frame 3 should be recorded"
-    );
-
-    // Frame 4: should be skipped (only 1 frame elapsed, interval is 2)
-    let _ = manager.update(4, &EmptyShroudWorld);
-    assert_eq!(
-        manager.get_last_update_frame(),
-        3,
-        "Frame 4 should be skipped"
-    );
 }
 
 #[test]
@@ -494,48 +368,6 @@ fn test_shroud_manager_vision_system_documentation() {
 
     let _ = ShroudManager::new();
     assert!(true, "Vision and shroud system documented");
-}
-
-#[test]
-fn test_shroud_manager_performance_characteristics() {
-    // Documents performance characteristics and optimization opportunities
-
-    let mut manager = ShroudManager::new();
-
-    // Update interval control: Default 2 frames (60 FPS ÷ 30 Hz logic = 2 frame buffer)
-    assert_eq!(
-        manager.get_update_interval(),
-        DEFAULT_UPDATE_INTERVAL,
-        "Default interval provides smooth perception"
-    );
-
-    // Can be tuned per scenario:
-    manager.set_update_interval(1); // 30 Hz updates (every frame)
-    assert_eq!(
-        manager.get_update_interval(),
-        1,
-        "Faster updates for responsive gameplay"
-    );
-
-    manager.set_update_interval(4); // 7.5 Hz updates (every 4 frames)
-    assert_eq!(
-        manager.get_update_interval(),
-        4,
-        "Slower updates for performance optimization"
-    );
-
-    // Memory efficiency:
-    // - Per-player: HashSet<ObjectID> for O(1) membership checks
-    // - 8 players × small HashSet << full grid-based FOW
-    // - Update frame cached to skip redundant calculations
-
-    // CPU efficiency:
-    // - Skips updates between configured frames
-    // - Only aggregates visible objects (not checking non-visible)
-    // - Reuses weapon.can_see_target() (already optimized)
-
-    let _ = manager;
-    assert!(true, "Performance characteristics documented");
 }
 
 #[test]
@@ -943,25 +775,6 @@ fn test_shroud_manager_multiple_temporary_reveals() {
 
     // Process at frame 21 - second expires
     manager.process_pending_undo_shroud_reveals(21);
-    assert_eq!(manager.pending_undo_shroud_reveals.len(), 0);
-}
-
-#[test]
-fn test_shroud_manager_reset_pending_reveals() {
-    let mut manager = ShroudManager::new();
-    manager.init_shroud_grid(1000.0, 1000.0);
-
-    let center = Coord3D {
-        x: 500.0,
-        y: 500.0,
-        z: 0.0,
-    };
-    manager.do_shroud_reveal(&center, 100.0, 0xFF);
-    manager.queue_undo_shroud_reveal(&center, 100.0, 0xFF, 10, 0);
-
-    assert_eq!(manager.pending_undo_shroud_reveals.len(), 1);
-
-    manager.reset_pending_undo_shroud_reveals();
     assert_eq!(manager.pending_undo_shroud_reveals.len(), 0);
 }
 

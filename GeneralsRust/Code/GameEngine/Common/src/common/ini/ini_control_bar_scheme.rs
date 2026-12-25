@@ -193,23 +193,6 @@ impl ControlBarSchemeManager {
         }
     }
 
-    /// Remove a control bar scheme
-    pub fn remove_scheme(&mut self, name: &str) -> Option<ControlBarScheme> {
-        let normalized_name = name.trim().to_lowercase();
-        // If removing the active scheme, clear the active reference
-        if let Some(ref active_name) = self.active_scheme {
-            if active_name == &normalized_name {
-                self.active_scheme = None;
-            }
-        }
-        let removed = self.schemes.remove(&normalized_name);
-        if removed.is_some() {
-            self.scheme_order
-                .retain(|scheme_name| scheme_name != &normalized_name);
-        }
-        removed
-    }
-
     /// Set the active control bar scheme
     pub fn set_active_scheme(&mut self, name: String) -> Result<(), &'static str> {
         let normalized_name = name.trim().to_lowercase();
@@ -220,46 +203,6 @@ impl ControlBarSchemeManager {
             self.active_scheme = None;
             Err("Scheme not found")
         }
-    }
-
-    /// Match C++ `ControlBarSchemeManager::setControlBarSchemeByPlayerTemplate`
-    /// (`ControlBarScheme.cpp:1078-1137`):
-    /// - Appends `"Small"` to the trimmed side when `use_small` is true.
-    /// - Keeps the active scheme unchanged when its `side` matches the
-    ///   effective side case-sensitively (`m_side.compare(side) == 0`, lines
-    ///   1085-1091, checked before the empty-to-`"Observer"` fallback).
-    /// - Empty side (when `use_small` is false) falls back to `"Observer"`.
-    /// - Selects the scheme whose `side` matches case-insensitively with the
-    ///   highest `screen_creation_res.x` (first in `scheme_order` on ties).
-    /// - Falls back to `find_scheme("Default")` (`ControlBarScheme.cpp:1131`)
-    ///   before failing closed with `active_scheme = None` and
-    ///   `Err("No scheme for side")`.
-    ///
-    /// Display-size multiplier updates remain the caller's responsibility
-    /// because this manager does not own `TheDisplay`.
-    pub fn set_active_scheme_for_side_with_size(
-        &mut self,
-        side: &str,
-        use_small: bool,
-    ) -> Result<(), &'static str> {
-        let trimmed = side.trim();
-        let mut effective_side = trimmed.to_string();
-        if use_small {
-            effective_side.push_str("Small");
-        }
-        if self
-            .get_active_scheme()
-            .is_some_and(|scheme| scheme.side == effective_side)
-        {
-            return Ok(());
-        }
-        if effective_side.is_empty() {
-            effective_side = "Observer".to_string();
-        }
-        if let Some(name) = self.find_best_scheme_name_for_side(&effective_side) {
-            return self.set_active_scheme(name);
-        }
-        self.activate_default_or_err()
     }
 
     /// Match C++ `ControlBarSchemeManager::setControlBarSchemeByPlayer`
@@ -353,11 +296,6 @@ impl ControlBarSchemeManager {
         self.schemes.get_mut(&active_name)
     }
 
-    /// Get all scheme names
-    pub fn get_scheme_names(&self) -> Vec<&String> {
-        self.scheme_order.iter().collect()
-    }
-
     /// Get the number of schemes
     pub fn count(&self) -> usize {
         self.schemes.len()
@@ -371,40 +309,6 @@ impl ControlBarSchemeManager {
         self.background_marker_pos = ICoord2D { x: 0, y: 0 };
         self.foreground_marker_pos = ICoord2D { x: 0, y: 0 };
         self.marker_base_captured = false;
-    }
-
-    /// Find the best scheme for a given resolution
-    pub fn find_scheme_for_resolution(&self, width: u32, height: u32) -> Option<&ControlBarScheme> {
-        // First try to find exact match
-        for scheme in self
-            .scheme_order
-            .iter()
-            .filter_map(|name| self.schemes.get(name))
-        {
-            if scheme.supports_resolution(width, height) {
-                return Some(scheme);
-            }
-        }
-
-        // If no exact match, find closest aspect ratio
-        let target_aspect = width as f32 / height as f32;
-        let mut best_scheme = None;
-        let mut best_diff = f32::INFINITY;
-
-        for scheme in self
-            .scheme_order
-            .iter()
-            .filter_map(|name| self.schemes.get(name))
-        {
-            let scheme_aspect = scheme.get_aspect_ratio();
-            let diff = (scheme_aspect - target_aspect).abs();
-            if diff < best_diff {
-                best_diff = diff;
-                best_scheme = Some(scheme);
-            }
-        }
-
-        best_scheme
     }
 
     /// Get the field parsing table for control bar scheme manager

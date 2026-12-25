@@ -65,9 +65,7 @@ pub use game_engine::common::game_common::CommandSourceType;
 pub use game_engine::common::thing::ai_update_data::LocomotorSetType;
 
 // Re-export AbleToAttackType helpers from Common (C++ bitmask semantics)
-pub use game_engine::common::game_common::{
-    AbleToAttackType, is_continued_attack, is_forced_attack,
-};
+pub use game_engine::common::game_common::{AbleToAttackType, is_forced_attack};
 
 /// Turret identifiers (`WhichTurretType` in C++).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

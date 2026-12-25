@@ -687,35 +687,6 @@ impl IniParticleSys {
     }
 }
 
-/// Token parser for extracting particle system data from INI tokens
-pub struct ParticleSystemTokenParser;
-
-impl ParticleSystemTokenParser {
-    /// Extract the next particle system name token
-    pub fn get_next_name(token: &str) -> ParticleSystemResult<AsciiString> {
-        let trimmed = token.trim();
-        if trimmed.is_empty() {
-            return Err(ParticleSystemError::InvalidName);
-        }
-
-        Ok(AsciiString::from(trimmed))
-    }
-
-    /// Parse a property line (key = value)
-    pub fn parse_property_line(line: &str) -> ParticleSystemResult<(String, String)> {
-        if let Some(eq_pos) = line.find('=') {
-            let key = line[..eq_pos].trim().to_string();
-            let value = line[eq_pos + 1..].trim().to_string();
-            Ok((key, value))
-        } else {
-            Err(ParticleSystemError::ParsingError(format!(
-                "Invalid property line format: {}",
-                line
-            )))
-        }
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -943,16 +914,4 @@ mod tests {
         assert!(!IniParticleSys::validate_name(&AsciiString::from("")));
     }
 
-    #[test]
-    fn test_token_parser() {
-        assert!(ParticleSystemTokenParser::get_next_name("TestSystem").is_ok());
-        assert!(ParticleSystemTokenParser::get_next_name("  SpacedName  ").is_ok());
-        assert!(ParticleSystemTokenParser::get_next_name("").is_err());
-
-        let result = ParticleSystemTokenParser::parse_property_line("SystemLifetime = 1000");
-        assert!(result.is_ok());
-        let (key, value) = result.unwrap();
-        assert_eq!(key, "SystemLifetime");
-        assert_eq!(value, "1000");
-    }
 }

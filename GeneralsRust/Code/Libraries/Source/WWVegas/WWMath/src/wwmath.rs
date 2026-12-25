@@ -7,10 +7,7 @@
 pub const EPSILON: f32 = 0.0001f32;
 pub const EPSILON2: f32 = EPSILON * EPSILON;
 pub const PI: f32 = std::f32::consts::PI;
-pub const SQRT2: f32 = std::f32::consts::SQRT_2;
 
-/// Conversion macros between degrees and radians
-pub const RAD_TO_DEG: f32 = 180.0f32 / PI;
 pub const DEG_TO_RAD: f32 = PI / 180.0f32;
 
 pub use ww3d_core::trig::{ARC_TABLE_SIZE, SIN_TABLE_SIZE};
@@ -42,7 +39,6 @@ impl WWMath {
     pub const EPSILON: f32 = EPSILON;
     pub const EPSILON2: f32 = EPSILON2;
     pub const PI: f32 = PI;
-    pub const SQRT2: f32 = SQRT2;
 
     /// Initialize the WWMath subsystem and precompute lookup tables.
     pub fn init() {
@@ -106,25 +102,6 @@ impl WWMath {
         value
     }
 
-    /// Wrap a double value to a range (C++ `WWMath::Wrap`, `wwmath.h:207-218`).
-    pub fn wrap_double(val: f64, min: f64, max: f64) -> f64 {
-        let range = max - min;
-        let mut value = val;
-        if value >= max {
-            value -= range;
-        }
-        if value < min {
-            value += range;
-        }
-        if value < min {
-            value = min;
-        }
-        if value > max {
-            value = max;
-        }
-        value
-    }
-
     /// Get the minimum of two floats.
     ///
     /// C++ `WWMath::Min` (`wwmath.h:221-225`): `if (a<b) return a; return b;`
@@ -141,36 +118,6 @@ impl WWMath {
     /// Linear interpolation between two floats
     pub fn lerp(a: f32, b: f32, lerp_factor: f32) -> f32 {
         a + (b - a) * lerp_factor
-    }
-
-    /// Convert float to int with truncation towards zero
-    pub fn float_to_int_chop(f: f32) -> i32 {
-        if !f.is_finite() {
-            return 0;
-        }
-
-        if f >= i32::MAX as f32 {
-            i32::MAX
-        } else if f <= i32::MIN as f32 {
-            i32::MIN
-        } else {
-            f.trunc() as i32
-        }
-    }
-
-    /// Convert float to int with floor behavior
-    pub fn float_to_int_floor(f: f32) -> i32 {
-        if !f.is_finite() {
-            return 0;
-        }
-
-        if f >= i32::MAX as f32 {
-            i32::MAX
-        } else if f <= i32::MIN as f32 {
-            i32::MIN
-        } else {
-            f.floor() as i32
-        }
     }
 
     /// Convert float to long with truncation
@@ -202,20 +149,6 @@ impl WWMath {
     /// Square root function
     pub fn sqrt(val: f32) -> f32 {
         val.sqrt()
-    }
-
-    /// Fast inverse square root using the famous Quake III algorithm
-    /// About 30% faster than regular square root + division
-    pub fn inv_sqrt(val: f32) -> f32 {
-        // The famous "fast inverse square root" from Quake III
-        // Ported to Rust with proper bit manipulation
-
-        let i = val.to_bits();
-        let i = 0x5f37_59df - (i >> 1); // Magic number for f32
-        let y = f32::from_bits(i);
-
-        // One iteration of Newton-Raphson refinement
-        y * (1.5 - (val * 0.5 * y * y))
     }
 
     /// Arc tangent of y/x (f64 version)
@@ -263,11 +196,6 @@ impl WWMath {
         Self::random_float_improved(rng)
     }
 
-    /// Generate a random float in a range
-    pub fn random_float_range(min: f32, max: f32, rng: &mut WwMathRng) -> f32 {
-        Self::random_float(rng) * (max - min) + min
-    }
-
     /// Check if float is valid (not NaN or infinite)
     pub fn is_valid_float(x: f32) -> bool {
         !x.is_nan() && !x.is_infinite()
@@ -278,39 +206,9 @@ impl WWMath {
         ww3d_core::trig::fast_sin(val)
     }
 
-    /// Interpolate the same table with the original quarter-turn offset.
-    pub fn fast_cos(val: f32) -> f32 {
-        Self::fast_sin(val + PI * 0.5)
-    }
-
-    /// Reciprocal of the interpolated sine, as in the original active branch.
-    pub fn fast_inv_sin(val: f32) -> f32 {
-        1.0 / Self::fast_sin(val)
-    }
-
-    /// Reciprocal of the interpolated cosine.
-    pub fn fast_inv_cos(val: f32) -> f32 {
-        1.0 / Self::fast_cos(val)
-    }
-
     /// Interpolate the original arc-cosine table, using acos at the endpoints.
     pub fn fast_acos(val: f32) -> f32 {
         ww3d_core::trig::fast_acos(val)
-    }
-
-    /// Interpolate the original arc-sine table, using asin at the endpoints.
-    pub fn fast_asin(val: f32) -> f32 {
-        ww3d_core::trig::fast_asin(val)
-    }
-
-    /// Convert radians to degrees
-    pub fn rad_to_deg(rad: f32) -> f32 {
-        rad * RAD_TO_DEG
-    }
-
-    /// Convert degrees to radians
-    pub fn deg_to_rad(deg: f32) -> f32 {
-        deg * DEG_TO_RAD
     }
 
     /// Advance an MSVC-style LCG and return the 12 bits `Random_Float` uses.
@@ -353,13 +251,6 @@ pub type Quaternion = crate::quat::Quaternion;
 mod tests {
     use super::*;
     use std::f32::consts::PI;
-
-    #[test]
-    fn test_constants() {
-        assert!((EPSILON - 0.0001f32).abs() < 1e-10);
-        assert!((PI - std::f32::consts::PI).abs() < 1e-10);
-        assert!((SQRT2 - std::f32::consts::SQRT_2).abs() < 1e-10);
-    }
 
     #[test]
     fn test_fabs() {
@@ -451,39 +342,6 @@ mod tests {
                 val,
                 fast_result,
                 std_result
-            );
-        }
-    }
-
-    #[test]
-    fn test_fast_trig_functions() {
-        WWMath::init(); // Ensure tables are initialized
-
-        let test_angles = [0.0, PI / 6.0, PI / 4.0, PI / 3.0, PI / 2.0, PI];
-
-        for &angle in &test_angles {
-            let fast_sin = WWMath::fast_sin(angle);
-            let std_sin = angle.sin();
-            let sin_error = (fast_sin - std_sin).abs();
-
-            let fast_cos = WWMath::fast_cos(angle);
-            let std_cos = angle.cos();
-            let cos_error = (fast_cos - std_cos).abs();
-
-            // Fast trig should be reasonably accurate
-            assert!(
-                sin_error < 0.01,
-                "Fast sin error too large for {}: {} vs {}",
-                angle,
-                fast_sin,
-                std_sin
-            );
-            assert!(
-                cos_error < 0.01,
-                "Fast cos error too large for {}: {} vs {}",
-                angle,
-                fast_cos,
-                std_cos
             );
         }
     }

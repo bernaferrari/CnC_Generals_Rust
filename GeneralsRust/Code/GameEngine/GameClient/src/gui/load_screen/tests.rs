@@ -412,52 +412,6 @@ mod tests {
         }
     }
 
-    fn setup_current_challenge_for_tests(
-        movie_label: &str,
-        client: &mut crate::core::game_client::GameClient,
-    ) {
-        Language::clear_localized_strings();
-        Language::register_localized_string("CHALLENGE:PlayerName", "General Player");
-        Language::register_localized_string("CHALLENGE:PlayerRank", "General");
-        Language::register_localized_string("CHALLENGE:PlayerStrategy", "Air superiority");
-        Language::register_localized_string("CHALLENGE:OpponentName", "General Opponent");
-        Language::register_localized_string("CHALLENGE:OpponentRank", "Prince");
-        Language::register_localized_string("CHALLENGE:OpponentStrategy", "Ambush");
-
-        let mut generals = ChallengeGenerals::new();
-        let positions = generals.challenge_generals_mut();
-        positions[0] = GeneralPersona::new();
-        positions[0].set_campaign("challengecampaign".to_string());
-        positions[0].set_bio_name("CHALLENGE:PlayerName".to_string());
-        positions[0].set_bio_rank("CHALLENGE:PlayerRank".to_string());
-        positions[0].set_bio_strategy("CHALLENGE:PlayerStrategy".to_string());
-        positions[0].set_bio_portrait_large(Some("PlayerPortrait".to_string()));
-        positions[0].set_portrait_movie_left_name("PlayerMovieLeft".to_string());
-        positions[0].set_portrait_movie_right_name("PlayerMovieRight".to_string());
-        positions[0].set_name_sound("PlayerNameSound".to_string());
-
-        positions[1] = GeneralPersona::new();
-        positions[1].set_bio_name("CHALLENGE:OpponentName".to_string());
-        positions[1].set_bio_rank("CHALLENGE:OpponentRank".to_string());
-        positions[1].set_bio_strategy("CHALLENGE:OpponentStrategy".to_string());
-        positions[1].set_bio_portrait_large(Some("OpponentPortrait".to_string()));
-        positions[1].set_portrait_movie_left_name("OpponentMovieLeft".to_string());
-        positions[1].set_portrait_movie_right_name("OpponentMovieRight".to_string());
-        positions[1].set_name_sound("OpponentNameSound".to_string());
-        client.admit_challenge_generals(generals);
-
-        let manager = client.campaign_manager_mut();
-        {
-            let campaign = manager.new_campaign("challengecampaign".to_string());
-            campaign.first_mission = "mission1".to_string();
-            campaign.is_challenge_campaign = true;
-            let mission = campaign.new_mission("mission1".to_string());
-            mission.general_name = "CHALLENGE:OpponentName".to_string();
-            mission.movie_label = movie_label.to_string();
-        }
-        manager.set_campaign_and_mission("challengecampaign", "mission1");
-    }
-
     fn cache_challenge_test_personas(runtime: &mut LoadScreenOperation<'_>) {
         with_challenge_load_screen_state(
             |state| {

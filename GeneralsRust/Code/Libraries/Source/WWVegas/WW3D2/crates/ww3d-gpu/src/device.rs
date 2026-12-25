@@ -224,11 +224,6 @@ impl GpuDevice {
         // This is a placeholder for any device-specific flushing
     }
 
-    /// Check if a feature is supported
-    pub fn supports_feature(&self, feature: GpuFeature) -> bool {
-        self.capabilities.supports_feature(feature)
-    }
-
     /// Get the maximum texture size supported
     pub fn max_texture_size(&self) -> u32 {
         self.capabilities.max_texture_size
@@ -310,10 +305,6 @@ impl GpuCapabilities {
         }
     }
 
-    /// Check if a feature is supported
-    pub fn supports_feature(&self, feature: GpuFeature) -> bool {
-        self.supported_features.contains(&feature)
-    }
 }
 
 fn detect_supported_features(
@@ -510,44 +501,6 @@ impl Texture {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn test_gpu_capabilities_creation() {
-        // This test would require a mock WGPU device
-        // For now, just test the structure
-        let capabilities = GpuCapabilities {
-            max_texture_size: 8192,
-            max_texture_array_layers: 256,
-            max_bind_groups: 4,
-            max_bindings_per_bind_group: 16,
-            max_dynamic_uniform_buffers_per_pipeline_layout: 8,
-            max_dynamic_storage_buffers_per_pipeline_layout: 4,
-            max_sampled_textures_per_shader_stage: 16,
-            max_samplers_per_shader_stage: 16,
-            max_storage_buffers_per_shader_stage: 8,
-            max_storage_textures_per_shader_stage: 8,
-            max_uniform_buffers_per_shader_stage: 12,
-            max_uniform_buffer_binding_size: 65536,
-            max_storage_buffer_binding_size: 134217728,
-            max_vertex_buffers: 8,
-            max_buffer_size: 268435456,
-            max_vertex_attributes: 16,
-            max_vertex_buffer_array_stride: 2048,
-            max_immediate_size: 128,
-            max_inter_stage_shader_variables: 60,
-            max_compute_workgroup_storage_size: 16384,
-            max_compute_invocations_per_workgroup: 256,
-            max_compute_workgroup_size_x: 256,
-            max_compute_workgroup_size_y: 256,
-            max_compute_workgroup_size_z: 64,
-            max_compute_workgroups_per_dimension: 65535,
-            supported_features: vec![GpuFeature::Instancing, GpuFeature::ComputeShaders],
-        };
-
-        assert_eq!(capabilities.max_texture_size, 8192);
-        assert!(capabilities.supports_feature(GpuFeature::Instancing));
-        assert!(!capabilities.supports_feature(GpuFeature::GeometryShaders));
-    }
 
     #[test]
     fn test_memory_stats() {

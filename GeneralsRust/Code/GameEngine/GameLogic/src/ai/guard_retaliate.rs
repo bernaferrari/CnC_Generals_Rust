@@ -33,7 +33,6 @@ impl GuardRetaliateExitConditions {
         false
     }
 
-    pub fn set_center(&mut self, _center: Coord3D) {}
 }
 
 impl AttackExitConditionsInterface for GuardRetaliateExitConditions {
@@ -58,10 +57,6 @@ impl AIGuardRetaliateMachine {
 
     pub fn is_idle(&self) -> bool {
         false
-    }
-
-    pub fn init_default_state(&mut self) -> StateReturnType {
-        StateReturnType::Failure
     }
 
     pub fn set_state(&mut self, _state: GuardRetaliateStateType) -> StateReturnType {

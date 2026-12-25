@@ -202,25 +202,8 @@ impl INI {
         self.owned_upgrade_center_target.take()
     }
 
-    /// Bind or transfer the definitions parsed by this individual INI owner.
-    pub fn set_water_definitions(&mut self, definitions: super::super::ini_water::WaterDefinitions) {
-        self.water_definitions = Some(definitions);
-    }
     pub fn water_definitions(&self) -> Option<&super::super::ini_water::WaterDefinitions> {
         self.water_definitions.as_ref()
-    }
-    pub fn take_water_definitions(&mut self) -> Option<super::super::ini_water::WaterDefinitions> {
-        self.water_definitions.take()
-    }
-
-    /// Bind `Upgrade` block parsing in this INI operation to an explicit
-    /// UpgradeCenter (e.g. the engine-lifetime center at engine boot). This
-    /// does not publish or mutate Common's active-center selector.
-    pub fn set_upgrade_center_target(
-        &mut self,
-        center: Arc<RwLock<crate::common::system::upgrade::UpgradeCenter>>,
-    ) {
-        self.upgrade_center_target = Some(center);
     }
 
     /// The UpgradeCenter `Upgrade` blocks parse into: the explicit target,

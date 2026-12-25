@@ -371,11 +371,6 @@ impl IdleWorkerCallbacks {
         }
     }
 
-    /// Get idle worker count
-    pub fn get_idle_worker_count(&self) -> i32 {
-        self.worker_count
-    }
-
     /// C++ InGameUI.cpp5444-5480 performs each list mutation immediately.
     /// Consume the completed callbacks in that same order for this receiver.
     pub fn apply_idle_worker_events(
@@ -531,15 +526,6 @@ pub enum ResidualInGameChatAction {
     Reset = 9,
 }
 
-pub fn in_game_chat_last_action(owner: &InGameUISystem) -> ResidualInGameChatAction {
-    owner.chat.last_action
-}
-pub fn in_game_chat_type_ordinal(owner: &InGameUISystem) -> u8 {
-    chat_type_to_ord(&owner.chat.chat_type)
-}
-pub fn in_game_chat_text(owner: &InGameUISystem) -> String {
-    owner.chat.last_text.clone()
-}
 fn chat_type_to_ord(chat_type: &InGameChatType) -> u8 {
     match chat_type {
         InGameChatType::Allies => 0,
@@ -788,52 +774,7 @@ mod os_wnd_tests {
             });
         });
     }
-    #[test]
-    fn os_wnd_in_game_chat_clear_hits_button_then_latches() {
-        crate::test_support::ensure_ambient_host();
-        let mut client = crate::core::game_client::GameClient::new().unwrap();
-        install_named_button(&mut client, "InGameChat.wnd:ButtonClear", 10, 10);
-        let _ = client.with_window_event_effects(None, |effects| {
-            simulate_in_game_chat_set_text("scratch", effects)
-        });
-        assert!(
-            client.with_window_event_effects(None, |effects| {
-                drive_os_wnd_in_game_chat_clear_like_cpp(effects)
-            }),
-            "OS WND click on ButtonClear must clear chat residual"
-        );
-        assert_eq!(
-            in_game_chat_last_action(client.in_game_callbacks()),
-            ResidualInGameChatAction::Clear
-        );
-        assert!(in_game_chat_text(client.in_game_callbacks()).is_empty());
-    }
 
-    #[test]
-    fn os_wnd_in_game_chat_submit_hits_text_entry_then_latches() {
-        crate::test_support::ensure_ambient_host();
-        let mut client = crate::core::game_client::GameClient::new().unwrap();
-        install_named_button(&mut client, "InGameChat.wnd:ParentInGameChat", 10, 40);
-        install_named_button(&mut client, "InGameChat.wnd:StaticTextChatType", 10, 70);
-        install_named_button(&mut client, "InGameChat.wnd:TextEntryChat", 10, 100);
-        assert!(
-            client.with_window_event_effects(None, |effects| {
-                drive_os_wnd_in_game_chat_prepare_submit_like_cpp("gl hf", effects)
-            }),
-            "OS WND clicks must submit chat residual"
-        );
-        assert_eq!(
-            in_game_chat_last_action(client.in_game_callbacks()),
-            ResidualInGameChatAction::Submit
-        );
-        assert_eq!(
-            in_game_chat_text(client.in_game_callbacks()),
-            "gl hf"
-        );
-        assert!(!client.with_window_event_effects(None, |effects| {
-            drive_os_wnd_in_game_chat_submit_like_cpp("", effects)
-        }));
-    }
 }
 
 // ---------------------------------------------------------------------------
@@ -906,9 +847,6 @@ pub enum ResidualReplayControlAction {
     Seek = 5,
 }
 
-pub fn replay_control_last_action(owner: &InGameUISystem) -> ResidualReplayControlAction {
-    owner.replay.last_action
-}
 /// Bind ReplayControls name keys (no layout).
 pub fn simulate_replay_control_bind_controls() -> bool {
     // C++ ReplayControls.cpp has no named Button* keys in layout strings; logical buttons are keyed here.
@@ -1056,75 +994,12 @@ mod replay_control_os_wnd_tests {
             });
         });
     }
-    #[test]
-    fn os_wnd_replay_control_play_and_pause_hit_named_gadgets() {
-        crate::test_support::ensure_ambient_host();
-        let mut client = crate::core::game_client::GameClient::new().unwrap();
-        install_named_button(&mut client, "ReplayControls.wnd:ButtonPlay", 10, 10);
-        install_named_button(&mut client, "ReplayControls.wnd:ButtonPause", 10, 40);
-        assert!(
-            client.with_window_event_effects(None, |effects| {
-                drive_os_wnd_replay_control_play_like_cpp(effects)
-            }),
-            "OS WND click on ButtonPlay must latch Play residual"
-        );
-        assert_eq!(
-            replay_control_last_action(client.in_game_callbacks()),
-            ResidualReplayControlAction::Play
-        );
-        assert!(client.with_window_event_effects(None, |effects| {
-            drive_os_wnd_replay_control_pause_like_cpp(effects)
-        }));
-        assert_eq!(
-            replay_control_last_action(client.in_game_callbacks()),
-            ResidualReplayControlAction::Pause
-        );
-        assert!(!client.with_window_event_effects(None, |effects| {
-            drive_os_wnd_replay_control_stop_like_cpp(effects)
-        }));
-    }
 }
 
 #[cfg(test)]
 mod owned_idle_worker_event_tests {
     use super::*;
     use generals_presentation::draw::{IdleWorkerEvent, IdleWorkerEvents};
-    #[test]
-    fn actual_ui_receivers_preserve_opposite_callback_orders_dedup_and_local_filter() {
-        crate::test_support::ensure_ambient_host();
-        let mut first = IdleWorkerCallbacks::new();
-        let mut peer = IdleWorkerCallbacks::new();
-        let add = IdleWorkerEvent::Add {
-            object: 17,
-            player: 2,
-        };
-        let remove = IdleWorkerEvent::Remove {
-            object: 17,
-            player: 2,
-        };
-        first.apply_idle_worker_events(2, [add, remove]);
-        assert_eq!(first.get_idle_worker_count(), 0);
-        first.apply_idle_worker_events(2, [remove, add, add]);
-        assert_eq!(first.idle_workers, vec![17]);
-        assert_eq!(first.get_idle_worker_count(), 1);
-        peer.apply_idle_worker_events(7, [add, remove]);
-        assert_eq!(peer.get_idle_worker_count(), 0);
-        let mut events = IdleWorkerEvents::default();
-        events.remove(17, 7);
-        events.add(17, 7);
-        peer.apply_idle_worker_events(7, events.take());
-        assert_eq!(peer.idle_workers, vec![17]);
-        first.apply_idle_worker_events(
-            2,
-            [IdleWorkerEvent::Remove {
-                object: 17,
-                player: 7,
-            }],
-        );
-        assert_eq!(first.idle_workers, vec![17]);
-        peer.apply_idle_worker_events(7, events.take());
-        assert_eq!(peer.get_idle_worker_count(), 1);
-    }
 }
 
 /// ReplayControls.cpp intentionally has no playback mutations in these callbacks.

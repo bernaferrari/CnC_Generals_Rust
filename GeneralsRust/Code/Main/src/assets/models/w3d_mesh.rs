@@ -15,7 +15,6 @@ pub(super) const W3D_MESH_FLAG_TWO_SIDED: u32 = 0x0000_2000;
 pub(super) const W3D_MESH_FLAG_GEOMETRY_TYPE_MASK: u32 = 0x00FF0000;
 pub(super) const W3D_MESH_FLAG_GEOMETRY_TYPE_CAMERA_ALIGNED: u32 = 0x00010000;
 pub(super) const W3D_MESH_FLAG_GEOMETRY_TYPE_SKIN: u32 = 0x00020000;
-pub(super) const W3D_MESH_FLAG_GEOMETRY_TYPE_CAMERA_ORIENTED: u32 = 0x00060000;
 
 /// C++ SAGE engine compatible vertex data - internal format for W3D loading
 /// This gets converted to VertexXYZNDUV2 for rendering

@@ -68,16 +68,6 @@ impl GameClient {
         ));
     }
 
-    pub(crate) fn capture_w3d_ghost_snapshot(
-        &mut self,
-        source: &gamelogic::object::w3d_ghost_object::W3DGhostSnapshotCaptureSource,
-    ) -> Option<generals_sim::w3d_ghost::W3DGhostSnapshotCapture> {
-        let recoil = self.recoil_glam_for_object(source.object_id);
-        let bridge = self.render_bridge_mut();
-        let generation = bridge.capture_window_generation_for_source(source)?;
-        bridge.materialize_exact_mesh_w3d_ghost_capture_at(source, generation, recoil)
-    }
-
     /// Creates a new GameClient instance
     pub fn new() -> GameClientResult<Self> {
         Self::new_with_input_authority(ClientInputAuthority::StandaloneCore)
@@ -217,15 +207,6 @@ impl GameClient {
         Ok(client)
     }
 
-    /// Bind or replace the native application's audio device for this client.
-    /// An already initialized audio subsystem must follow the new binding too.
-    pub fn bind_native_audio_device(
-        &mut self,
-        device: std::sync::Arc<std::sync::Mutex<game_engine::common::audio::AudioManager>>,
-    ) {
-        self.bind_native_audio_instance(device, Default::default());
-    }
-
     /// Bind the native device and the scope shared by this engine's audio producers.
     pub fn bind_native_audio_instance(
         &mut self,
@@ -262,18 +243,6 @@ impl GameClient {
     /// Mutably borrow this client's live campaign progress.
     pub fn campaign_manager_mut(&mut self) -> &mut crate::gui::campaign_manager::CampaignManager {
         &mut self.campaign_manager
-    }
-
-    /// Initialize a load screen using this client's persistent first-load state.
-    /// Run a synchronous GameLogic operation with this client's load-screen recipient.
-    /// The callback borrows both the adapter and client for the operation duration.
-    pub fn with_load_screen_hooks<R>(
-        &mut self,
-        menu_audio: &mut dyn crate::gui::menu_audio::MenuAudioEffects,
-        operation: impl FnOnce(&mut dyn generals_presentation::hooks::LoadScreenHooks) -> R,
-    ) -> Result<R, String> {
-        let mut hooks = crate::helpers::GameClientLoadScreenHooks::new(self, menu_audio)?;
-        Ok(operation(&mut hooks))
     }
 
     /// Set once before display initialization. The original client and a WND
@@ -323,19 +292,6 @@ impl GameClient {
         settings: crate::gui::campaign_launch_host_bridge::ShellMapSettings,
     ) {
         self.menu_host.configure_shell_map(settings);
-    }
-
-    pub fn init_owned_load_screen(
-        &mut self,
-        kind: crate::gui::load_screen::LoadScreenKind,
-        context: &crate::gui::load_screen::LoadScreenInitContext,
-        menu_audio: &mut dyn crate::gui::menu_audio::MenuAudioEffects,
-    ) -> Result<bool, String> {
-        if !menu_audio.is_bound() {
-            return Err("load screen requires bound receiving menu audio".into());
-        }
-        let (mut operation, mut pump) = self.split_load_screen_services(menu_audio);
-        operation.init(kind, context, &mut pump)
     }
 
     pub fn init(&mut self) -> GameClientResult<()> {
@@ -1038,11 +994,6 @@ impl GameClient {
         &mut self.client_random
     }
 
-    /// This presentation instance's audio random stream.
-    pub fn audio_random_mut(&mut self) -> &mut game_engine::common::random_value::RandomState {
-        &mut self.audio_random
-    }
-
     /// C++ `InitRandom(seed)` presentation half: reseed this instance's
     /// client and audio streams only.
     pub fn seed_presentation_random(&mut self, seed: u32) {
@@ -1409,21 +1360,6 @@ impl GameClient {
     }
     pub fn main_menu(&self) -> &crate::gui::shell::main_menu::MainMenu {
         &self.main_menu
-    }
-    pub fn campaign_menu_and_host_mut(
-        &mut self,
-    ) -> (
-        &mut crate::gui::campaign_manager::CampaignManager,
-        &mut crate::gui::shell::main_menu::MainMenu,
-        &mut crate::gui::campaign_launch_host_bridge::MenuHostMailbox,
-    ) {
-        self.script_display
-            .bind(self.subsystem_manager.display.as_ref());
-        (
-            &mut self.campaign_manager,
-            &mut self.main_menu,
-            &mut self.menu_host,
-        )
     }
     pub fn bind_options_preferences_path(&mut self, path: &std::path::Path) -> Result<(), &'static str> {
         if !path.is_absolute() {
@@ -2188,59 +2124,6 @@ mod native_world_install_tests {
 #[cfg(test)]
 mod load_screen_latch_owner_tests {
     use super::GameClient;
-
-    #[test]
-    fn hosted_startup_and_reset_do_not_construct_hidden_layouts() {
-        let mut client = GameClient::new_with_input_authority(
-            super::ClientInputAuthority::NativeHosted,
-        ).unwrap();
-        client.set_host_presents_startup(true);
-        let owner = client.window_manager_owner();
-        owner.with_manager(|manager| {
-            manager.set_native_layouts_only(true);
-            manager.bind_layout_source(|path| panic!("unexpected startup layout {path}"));
-        });
-        client.init_display_subsystems_with_startup_content(None, &Default::default(), None).unwrap();
-        client.init_receiving_in_game_ui().unwrap();
-        client.admit_replay_control_visibility(true);
-        client.ensure_shell_visible(None).unwrap();
-        client.activate_shell_after_startup().unwrap();
-        let mut audio = crate::gui::menu_audio::SilentMenuAudio::new();
-        client.with_load_screen_hooks(&mut audio, |hooks| {
-            hooks.ensure_background_window().unwrap();
-            hooks.begin_load_screen(generals_game_domain::primitives::GAME_SHELL, false).unwrap();
-            hooks.end_load_screen();
-        }).unwrap();
-        client.with_receiving_shell(None, |shell, effects| {
-            shell.set_shell_active(true);
-            shell.apply_shell_map_presentation(true, effects);
-            shell.apply_shell_map_presentation(false, effects);
-        }).unwrap();
-        client.reset().unwrap();
-        assert_eq!(owner.with_manager_ref(|manager| manager.window_count()), 0);
-        assert!(client.host_presents_startup());
-        // Play, rewind and leave playback without touching ReplayControl.wnd.
-        client.admit_replay_control_visibility(false);
-        client.admit_replay_control_visibility(false);
-        client.admit_replay_control_visibility(true);
-        assert_eq!(owner.with_manager_ref(|manager| manager.window_count()), 0);
-
-        // Explicitly choosing the legacy HUD must restore its replay control.
-        owner.with_manager(|manager| {
-            manager.set_native_layouts_only(false);
-            manager.bind_layout_source(|path| {
-                assert_eq!(path, "Window/ReplayControl.wnd");
-                Ok(Some(concat!(
-                    "FILE_VERSION = 2;\nWINDOW\nWINDOWTYPE = USER;\n",
-                    "NAME = \"ReplayControl.wnd:ParentReplayControl\";\n",
-                    "STATUS = ENABLED+HIDDEN+SEE_THRU;\nEND\n",
-                ).into()))
-            });
-        });
-        client.admit_replay_control_visibility(false);
-        client.admit_replay_control_visibility(false);
-        assert_eq!(owner.with_manager_ref(|manager| manager.window_count()), 1);
-    }
 
     #[test]
     fn host_legal_notice_is_localized_and_quick_start_does_not_block() {

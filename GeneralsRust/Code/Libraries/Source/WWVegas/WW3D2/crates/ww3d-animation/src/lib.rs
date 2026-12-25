@@ -12,15 +12,11 @@ pub mod hanim;
 pub mod hcompressed_anim;
 pub mod hraw_anim;
 pub mod htree;
-pub mod ik_system;
-pub mod manager;
 pub mod motion_channels;
 pub mod skeletal_animation;
 pub mod w3d_loader;
 pub mod w3d_model_loader;
 
-#[cfg(feature = "wgpu-renderer")]
-pub mod wgpu_skinned_renderer;
 
 pub use animatable_object::Animatable3DObjClass;
 pub use animated_sound::{
@@ -29,10 +25,7 @@ pub use animated_sound::{
     initialize_from_bytes as initialize_animated_sound_mgr_from_bytes, set_sound_library,
     shutdown as shutdown_animated_sound_mgr, trigger_sound,
 };
-pub use animation_blending::{
-    AdvancedAnimatable3DObj, AnimationController, AnimationLayer, AnimationParameter,
-    AnimationState, AnimationTransition, BlendMode, TransitionCondition,
-};
+pub use animation_blending::{AnimationState, AnimationTransition, BlendMode, TransitionCondition};
 pub use combo::{HAnimCombo, HAnimComboData, NamedPivotMap, PivotMap, PivotWeightMap};
 pub use hanim::{AnimationEvent, AnimationMode, HAnimClass};
 pub use hcompressed_anim::{
@@ -40,8 +33,6 @@ pub use hcompressed_anim::{
 };
 pub use hraw_anim::{HRawAnimClass, RawPivotPose};
 pub use htree::HTreeClass;
-pub use ik_system::{BoneConstraint, ConstraintType, FABRIKSolver, IKChain, IKError, IKResult};
-pub use manager::HAnimManager;
 pub use motion_channels::{
     AdaptiveDeltaMotionChannelClass, AnimChannelKind, BitChannelClass, BitChannelKind,
     MotionChannelClass, TimeCodedBitChannelClass, TimeCodedMotionChannelClass,
@@ -63,5 +54,3 @@ pub use w3d_model_loader::{
     W3DModel,
 };
 
-#[cfg(feature = "wgpu-renderer")]
-pub use wgpu_skinned_renderer::{BoneMatricesUniform, SkinnedVertex};

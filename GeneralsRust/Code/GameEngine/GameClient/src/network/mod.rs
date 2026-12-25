@@ -16,9 +16,7 @@ mod command_conversion;
 #[cfg(feature = "network")]
 pub use bridge::NetworkBridgeHandle;
 #[cfg(feature = "network")]
-pub use command_conversion::{
-    decode_game_command, encode_game_message, is_network_command_message,
-};
+pub use command_conversion::{decode_game_command, is_network_command_message};
 
 #[cfg(not(feature = "network"))]
 #[derive(Clone, Default)]

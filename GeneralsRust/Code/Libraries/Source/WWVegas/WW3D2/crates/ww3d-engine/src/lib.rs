@@ -52,12 +52,7 @@ pub use frame_stats::{GpuObjectCounts, RenderFrameStats};
 /// Shared handle for explicit frame-submit ownership.
 pub type FrameSubmitHandle = Arc<Mutex<frame_submit::FrameSubmitState>>;
 
-pub use frame_submit::{
-    FrameCommandPhase, FrameSubmitState, OutOfFrameReason, SUBMIT_DEBUG_ENV, frame_is_active,
-    last_frame_submit_count, last_out_of_frame_submit_count, on_begin_frame,
-    reset_submit_debug, submit_out_of_frame, submit_owned_frame, submit_recorded,
-    total_owned_submits,
-};
+pub use frame_submit::{FrameCommandPhase, FrameSubmitState, OutOfFrameReason, SUBMIT_DEBUG_ENV, frame_is_active, last_frame_submit_count, on_begin_frame, submit_out_of_frame, submit_owned_frame, submit_recorded, total_owned_submits};
 pub use subsystems::{
     EngineSubsystems, FixedClock, FrameTiming, InputEvent, InputHandler, Subsystem,
 };

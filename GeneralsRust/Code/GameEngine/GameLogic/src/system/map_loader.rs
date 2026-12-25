@@ -268,13 +268,6 @@ impl MapLoader {
         self.load_with_legacy_services(data, true)
     }
 
-    /// Load only the chunks needed to rebuild runtime terrain/sides/waypoint state.
-    ///
-    /// This skips `ObjectsList` because these callers already have placement data.
-    pub fn load_runtime_support_from_bytes(&mut self, data: &[u8]) -> io::Result<()> {
-        self.load_with_legacy_services(data, false)
-    }
-
     fn load_with_legacy_services(&mut self, bytes: &[u8], include_objects: bool) -> io::Result<()> {
         let decoded = Self::parse_map_data(bytes, include_objects, None, None, None)?;
         self.accept_decoded(
@@ -469,11 +462,6 @@ impl MapLoader {
     /// Matches C++ InitialCameraPosition from MapUtil.cpp:301
     pub fn get_initial_camera_position(&self) -> Option<Coord3D> {
         self.waypoints.get("InitialCameraPosition").copied()
-    }
-
-    /// Get bridges
-    pub fn get_bridges(&self) -> &[BridgeData] {
-        &self.bridges
     }
 
     /// Reset loader state

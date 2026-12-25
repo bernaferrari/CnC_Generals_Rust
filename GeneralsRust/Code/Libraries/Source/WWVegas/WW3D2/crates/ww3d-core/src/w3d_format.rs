@@ -30,10 +30,6 @@ impl W3dChunkHeader {
         self.chunk_size & 0x7FFFFFFF
     }
 
-    /// Check if this chunk contains sub-chunks
-    pub fn has_sub_chunks(&self) -> bool {
-        (self.chunk_size & 0x80000000) != 0
-    }
 }
 
 // Vector structure
@@ -129,7 +125,6 @@ pub const W3D_MESH_FLAG_TWO_SIDED: u32 = 0x00002000;
 pub const W3D_MESH_FLAG_GEOMETRY_TYPE_MASK: u32 = 0x00FF0000;
 pub const W3D_MESH_FLAG_GEOMETRY_TYPE_CAMERA_ALIGNED: u32 = 0x00010000;
 pub const W3D_MESH_FLAG_GEOMETRY_TYPE_SKIN: u32 = 0x00020000;
-pub const W3D_MESH_FLAG_GEOMETRY_TYPE_CAMERA_ORIENTED: u32 = 0x00060000;
 
 pub const W3D_MESH_FLAG_PRELIT_MASK: u32 = 0x0F000000;
 pub const W3D_MESH_FLAG_PRELIT_UNLIT: u32 = 0x01000000;
@@ -526,31 +521,6 @@ pub struct W3dEmitterUserDataStruct {
 #[repr(C)]
 pub struct W3dEmitterExtraInfoStruct {
     pub reserved: [u32; 16],
-}
-
-// Aggregate header structure
-#[derive(Debug, Clone, BinRead, BinWrite)]
-#[brw(little)]
-#[repr(C)]
-pub struct W3dAggregateStruct {
-    pub version: u32,
-    pub name: [u8; 16],
-}
-
-#[derive(Debug, Clone, Copy, BinRead, BinWrite)]
-#[brw(little)]
-#[repr(C)]
-pub struct W3dAggregateInfoStruct {
-    pub base_model_name: [u8; W3D_NAME_LEN * 2],
-    pub subobject_count: u32,
-}
-
-#[derive(Debug, Clone, Copy, BinRead, BinWrite)]
-#[brw(little)]
-#[repr(C)]
-pub struct W3dAggregateSubobjectStruct {
-    pub subobject_name: [u8; W3D_NAME_LEN * 2],
-    pub bone_name: [u8; W3D_NAME_LEN * 2],
 }
 
 #[derive(Debug, Clone, Copy, BinRead, BinWrite)]
@@ -1086,18 +1056,8 @@ pub struct W3dMorphAnimKeyStruct {
 pub const ANIM_FLAVOR_TIMECODED: u32 = 0;
 pub const ANIM_FLAVOR_ADAPTIVE_DELTA: u32 = 1;
 
-// Channel type constants - what the channel animates
-pub const ANIM_CHANNEL_X: u16 = 0;
-pub const ANIM_CHANNEL_Y: u16 = 1;
-pub const ANIM_CHANNEL_Z: u16 = 2;
-pub const ANIM_CHANNEL_Q: u16 = 6; // Quaternion rotation
-
 // Bit channel types for visibility
 pub const BIT_CHANNEL_VIS: u16 = 0;
-
-// Time-coded binary movement flag (MSB of timecode)
-// When set, indicates no interpolation should occur - use nearest keyframe
-pub const W3D_TIMECODED_BINARY_MOVEMENT_FLAG: u32 = 0x80000000;
 
 #[cfg(test)]
 mod parity_tests {
@@ -1127,24 +1087,6 @@ mod parity_tests {
     fn verify_mesh_header3_parity() {
         // C++: sizeof(W3dMeshHeader3Struct) == 116
         assert_eq!(size_of::<W3dMeshHeader3Struct>(), 116);
-    }
-
-    #[test]
-    fn verify_aggregate_header_parity() {
-        // C++: sizeof(W3dAggregateHeaderStruct) == 20
-        assert_eq!(size_of::<W3dAggregateStruct>(), 20);
-    }
-
-    #[test]
-    fn verify_aggregate_info_parity() {
-        // C++: sizeof(W3dAggregateInfoStruct) == 36
-        assert_eq!(size_of::<W3dAggregateInfoStruct>(), 36);
-    }
-
-    #[test]
-    fn verify_aggregate_subobj_parity() {
-        // C++: sizeof(W3dAggregateSubobjectStruct) == 64
-        assert_eq!(size_of::<W3dAggregateSubobjectStruct>(), 64);
     }
 
     #[test]

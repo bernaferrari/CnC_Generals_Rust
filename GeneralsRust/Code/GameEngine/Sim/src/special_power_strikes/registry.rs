@@ -404,48 +404,6 @@ impl HostSpecialPowerStrikeRegistry {
         );
     }
 
-    /// Replace registry including residual radiation fields (save/load).
-    #[allow(clippy::too_many_arguments)]
-    pub fn restore_from_snapshot_with_radiation(
-        &mut self,
-        next_id: u32,
-        strikes: impl IntoIterator<Item = HostSpecialPowerStrike>,
-        next_radiation_id: u32,
-        radiation_fields: impl IntoIterator<Item = HostRadiationField>,
-        radiation_fields_spawned_total: u32,
-        radiation_objects_spawned: u32,
-        radiation_damage_applications_total: u32,
-    ) {
-        self.restore_from_snapshot_with_residuals(
-            next_id,
-            strikes,
-            next_radiation_id,
-            radiation_fields,
-            radiation_fields_spawned_total,
-            radiation_objects_spawned,
-            radiation_damage_applications_total,
-            1,
-            Vec::new(),
-            0,
-            0, // toxin_objects_spawned residual (legacy wrapper)
-            0,
-            1,
-            Vec::new(),
-            0,
-            0,
-            1,
-            Vec::new(),
-            0,
-            0, // beam_objects_spawned residual (legacy wrapper)
-            0,
-            1,
-            Vec::new(),
-            0,
-            0,
-            0,
-        );
-    }
-
     /// Replace registry including radiation + toxin + Spectre orbit + PUC beam
     /// residual fields (save/load).
     #[allow(clippy::too_many_arguments)]

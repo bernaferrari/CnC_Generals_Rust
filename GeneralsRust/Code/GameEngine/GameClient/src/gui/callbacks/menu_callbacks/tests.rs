@@ -42,20 +42,6 @@ fn test_main_menu_lifecycle() {
 }
 
 #[test]
-fn test_menu_manager() {
-    crate::test_support::ensure_ambient_host();
-    let mut manager = MenuManager::new();
-
-    // Test that all menus are accessible as owned fields
-    let _ = manager.main_menu_mut();
-    let _ = manager.single_player_menu_mut();
-    let _ = manager.options_menu_mut();
-    let _ = manager.map_select_menu_mut();
-    let _ = manager.credits_menu_mut();
-    let _ = manager.lan_lobby_menu_mut();
-}
-
-#[test]
 fn menu_recipients_borrow_the_same_owned_fields_and_leave_peers_independent() {
     crate::test_support::ensure_ambient_host();
     let mut owner = MenuManager::new();

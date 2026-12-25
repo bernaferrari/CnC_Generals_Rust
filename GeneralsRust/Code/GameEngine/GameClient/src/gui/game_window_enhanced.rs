@@ -541,10 +541,6 @@ impl EnhancedGameWindow {
         self.font_size.set(size);
     }
 
-    pub fn set_callbacks(&self, callbacks: Box<dyn WindowCallbacks>) {
-        *self.callbacks.borrow_mut() = Some(callbacks);
-    }
-
     pub fn set_tooltip(&self, text: &str, delay: u32) {
         *self.tooltip_text.borrow_mut() = text.to_string();
         self.tooltip_delay.set(delay);

@@ -362,22 +362,6 @@ impl TeamArcExt for Arc<RwLock<Team>> {
     }
 }
 
-/// Run `f` with exclusive access to the team addressed by `team_id`.
-///
-/// The team is resolved through the factory singleton; returns `None` when the
-/// id is unknown or a lock is poisoned. The factory lock is released before
-/// `f` runs so object creation under a team cannot re-enter it.
-pub fn with_team<R>(team_id: TeamID, f: impl FnOnce(&mut Team) -> R) -> Option<R> {
-    let published_team_factory = get_team_factory();
-    let team = published_team_factory
-        .lock()
-        .ok()?
-        .instances()
-        .find_by_id(team_id)?;
-    let mut guard = team.write().ok()?;
-    Some(f(&mut guard))
-}
-
 impl generals_sim::scripting::context::TeamTriggerEdges for TeamFactoryHandle {
     fn mark_team_trigger_edge(&self, team_id: TeamID) {
         self.mark_team_entered_exited(team_id);

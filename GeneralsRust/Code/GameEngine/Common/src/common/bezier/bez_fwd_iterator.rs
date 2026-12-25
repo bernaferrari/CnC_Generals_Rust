@@ -131,16 +131,6 @@ impl BezFwdIterator {
         self.start();
     }
 
-    /// Get the total number of steps this iterator will produce
-    pub fn total_steps(&self) -> Int {
-        self.steps_desired
-    }
-
-    /// Get the current step number (0-based)
-    pub fn current_step(&self) -> Int {
-        self.step
-    }
-
     /// Get progress as a percentage (0.0 to 1.0)
     pub fn progress(&self) -> Real {
         if self.steps_desired <= 0 {

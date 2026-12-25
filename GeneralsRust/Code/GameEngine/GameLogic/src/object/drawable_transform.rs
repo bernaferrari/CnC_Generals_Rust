@@ -16,18 +16,9 @@ impl Drawable {
         self.alpha = opacity.clamp(0.0, 1.0);
     }
 
-    /// C++ `Drawable::friend_getExplicitOpacity`.
-    pub fn get_explicit_opacity(&self) -> Real {
-        self.alpha
-    }
-
     /// C++ `Drawable::getEffectiveOpacity` = explicit * stealth pulse.
     pub fn get_effective_opacity(&self) -> Real {
         (self.alpha * self.effective_stealth_opacity).clamp(0.0, 1.0)
-    }
-
-    pub fn fading_mode(&self) -> u32 {
-        self.fade_mode
     }
 
     pub fn time_to_fade(&self) -> UnsignedInt {
@@ -36,10 +27,6 @@ impl Drawable {
 
     pub fn time_elapsed_fade(&self) -> UnsignedInt {
         self.time_elapsed_fade
-    }
-
-    pub fn is_fading(&self) -> bool {
-        self.fade_mode != Self::FADING_NONE
     }
 
     /// C++ `Drawable::fadeIn` (Drawable.cpp:1059-1065).
@@ -183,13 +170,6 @@ impl Drawable {
     pub fn clear_model_condition_flags(&mut self, clear: ModelConditionFlags) {
         self.model_conditions &= !clear;
         self.update_conditional_model();
-    }
-
-    /// Clear garrisoned model condition
-    pub fn clear_model_condition_garrisoned(&mut self) -> Result<(), String> {
-        self.model_conditions &= !ModelConditionFlags::GARRISONED;
-        self.update_conditional_model();
-        Ok(())
     }
 
     /// Set the orientation (rotation) of the drawable

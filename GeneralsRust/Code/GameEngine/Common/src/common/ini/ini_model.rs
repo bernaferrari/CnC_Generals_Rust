@@ -140,14 +140,6 @@ impl BoundingBox {
         )
     }
 
-    pub fn get_center(&self) -> Vector3D {
-        Vector3D::new(
-            (self.min.x + self.max.x) * 0.5,
-            (self.min.y + self.max.y) * 0.5,
-            (self.min.z + self.max.z) * 0.5,
-        )
-    }
-
     pub fn contains(&self, point: Vector3D) -> bool {
         point.x >= self.min.x
             && point.x <= self.max.x
@@ -422,45 +414,9 @@ impl Model {
         self.materials.push(material);
     }
 
-    /// Add a LOD level to the model
-    pub fn add_lod_level(&mut self, lod: ModelLOD) {
-        self.lod_levels.push(lod);
-        // Keep LOD levels sorted by distance
-        self.lod_levels
-            .sort_by(|a, b| a.distance.total_cmp(&b.distance));
-    }
-
-    /// Add an animation to the model
-    pub fn add_animation(&mut self, animation: ModelAnimation) {
-        self.animations.push(animation);
-    }
-
-    /// Get an animation by name
-    pub fn get_animation(&self, name: &str) -> Option<&ModelAnimation> {
-        self.animations.iter().find(|anim| anim.name == name)
-    }
-
-    /// Get a material by name
-    pub fn get_material(&self, name: &str) -> Option<&ModelMaterial> {
-        self.materials.iter().find(|mat| mat.name == name)
-    }
-
-    /// Get the appropriate LOD level for a given distance
-    pub fn get_lod_for_distance(&self, distance: f32) -> Option<&ModelLOD> {
-        self.lod_levels
-            .iter()
-            .rev() // Start from highest LOD
-            .find(|lod| distance >= lod.distance)
-    }
-
     /// Set a custom property
     pub fn set_custom_property(&mut self, key: String, value: String) {
         self.custom_properties.insert(key, value);
-    }
-
-    /// Get a custom property
-    pub fn get_custom_property(&self, key: &str) -> Option<&String> {
-        self.custom_properties.get(key)
     }
 
     /// Check if this is a valid model configuration
@@ -472,11 +428,6 @@ impl Model {
     pub fn calculate_texture_memory(&self) -> u32 {
         // This would calculate actual texture memory usage in a real implementation
         self.texture_memory_usage
-    }
-
-    /// Check if model supports animations
-    pub fn has_animations(&self) -> bool {
-        !self.animations.is_empty()
     }
 
     /// Check if model has multiple LOD levels
@@ -717,12 +668,6 @@ impl ModelManager {
         }
     }
 
-    /// Add a model to the manager
-    pub fn add_model(&mut self, model: Model) {
-        let name = model.name.clone();
-        self.models.insert(name, model);
-    }
-
     /// Clear all tracked models and pending loads
     pub fn clear(&mut self) {
         self.models.clear();
@@ -757,16 +702,6 @@ impl ModelManager {
         }
     }
 
-    /// Get all model names
-    pub fn get_model_names(&self) -> Vec<&String> {
-        self.models.keys().collect()
-    }
-
-    /// Get loaded model count
-    pub fn get_loaded_count(&self) -> usize {
-        self.models.values().filter(|m| m.is_loaded).count()
-    }
-
     /// Get total memory usage
     pub fn get_memory_usage(&self) -> u32 {
         self.models
@@ -792,21 +727,6 @@ impl ModelManager {
         }
     }
 
-    /// Get models by criteria
-    pub fn find_models_with_animation(&self, animation_name: &str) -> Vec<&Model> {
-        self.models
-            .values()
-            .filter(|model| model.get_animation(animation_name).is_some())
-            .collect()
-    }
-
-    /// Get models with LOD support
-    pub fn get_lod_models(&self) -> Vec<&Model> {
-        self.models
-            .values()
-            .filter(|model| model.has_lod())
-            .collect()
-    }
 }
 
 /// Ensure the model manager exists and return a handle to it

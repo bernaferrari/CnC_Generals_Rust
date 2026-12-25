@@ -50,13 +50,6 @@ impl PreferenceValue {
         }
     }
 
-    pub fn as_float(&self) -> Option<f32> {
-        match self {
-            PreferenceValue::Float(v) => Some(*v),
-            _ => None,
-        }
-    }
-
     pub fn as_str(&self) -> Option<&str> {
         match self {
             PreferenceValue::String(v) => Some(v.as_str()),
@@ -740,91 +733,6 @@ fn default_starting_cash() -> u32 {
     })
 }
 
-/// C++ `IgnorePreferences` — UserPreferences map of profileID → username
-/// (`UserPreferences.cpp:815-849`). Keys are decimal profile IDs; values are
-/// last-login usernames. Written in BTreeMap / AsciiString map order.
-pub struct IgnorePreferences {
-    pub(crate) prefs: UserPreferences,
-}
-
-impl Default for IgnorePreferences {
-    fn default() -> Self {
-        Self {
-            prefs: UserPreferences::new(),
-        }
-    }
-}
-
-impl IgnorePreferences {
-    pub fn new() -> Self {
-        Self::default()
-    }
-
-    /// Load from the per-profile ignore INI (C++ ctor path).
-    pub fn load_profile(&mut self, local_profile_id: i32) -> bool {
-        let filename = format!("GeneralsOnline/IgnorePref{local_profile_id}.ini");
-        self.prefs.load(&filename)
-    }
-
-    /// C++ `IgnorePreferences::setIgnore` — store profileID→userName when ignore,
-    /// erase the profileID key when not ignoring.
-    pub fn set_ignore(&mut self, user_name: &str, profile_id: i32, ignore: bool) {
-        let key = profile_id.to_string();
-        if ignore {
-            self.prefs.set_string(&key, user_name.to_string());
-        } else {
-            self.prefs.remove(&key);
-        }
-    }
-
-    /// C++ `IgnorePreferences::getIgnores` — profileID → username map.
-    pub fn get_ignores(&self) -> BTreeMap<i32, String> {
-        let mut ignores = BTreeMap::new();
-        for (key, value) in self.prefs.entries() {
-            if let Ok(profile_id) = key.parse::<i32>() {
-                ignores.insert(profile_id, value.clone());
-            }
-        }
-        ignores
-    }
-
-    pub fn write(&self) -> bool {
-        self.prefs.write()
-    }
-
-    pub fn add_player(&mut self, player_id: String) {
-        // Legacy helper: treat the string as a username with profile 0.
-        self.set_ignore(&player_id, 0, true);
-    }
-
-    pub fn remove_player(&mut self, player_id: &str) -> bool {
-        let before = self.get_ignores().len();
-        // Remove by username match.
-        let ids: Vec<i32> = self
-            .get_ignores()
-            .into_iter()
-            .filter(|(_, name)| name == player_id)
-            .map(|(id, _)| id)
-            .collect();
-        for id in ids {
-            self.set_ignore(player_id, id, false);
-        }
-        self.get_ignores().len() < before
-    }
-
-    pub fn is_ignored(&self, player_id: &str) -> bool {
-        self.get_ignores().values().any(|name| name == player_id)
-            || player_id
-                .parse::<i32>()
-                .ok()
-                .is_some_and(|id| self.get_ignores().contains_key(&id))
-    }
-
-    pub fn clear_all(&mut self) {
-        self.prefs.clear();
-    }
-}
-
 /// GameSpy miscellaneous preferences (locale, cached stats, QuickMatch settings).
 #[derive(Debug)]
 pub struct GameSpyMiscPreferences {
@@ -960,44 +868,6 @@ mod tests {
             PLAYERTEMPLATE_RANDOM
         );
         get_player_template_store_mut().clear();
-    }
-
-    #[test]
-    fn test_ignore_preferences() {
-        let mut prefs = IgnorePreferences::new();
-        assert!(prefs.get_ignores().is_empty());
-
-        // C++ setIgnore: key = profileID string, value = userName
-        prefs.set_ignore("BadPlayer123", 42, true);
-        prefs.set_ignore("AlphaUser", 7, true);
-        assert_eq!(prefs.get_ignores().get(&42).map(String::as_str), Some("BadPlayer123"));
-        assert!(prefs.is_ignored("BadPlayer123"));
-        assert!(prefs.is_ignored("42"));
-        assert!(!prefs.is_ignored("GoodPlayer456"));
-
-        // Round-trip through UserPreferences write (sorted profile-id keys).
-        let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("IgnorePref1.ini");
-        prefs.prefs.filename = Some(path.clone());
-        assert!(prefs.write());
-        let body = std::fs::read_to_string(&path).unwrap();
-        let keys: Vec<&str> = body
-            .lines()
-            .filter_map(|line| line.split_once('=').map(|(k, _)| k.trim()))
-            .collect();
-        assert_eq!(keys, vec!["42", "7"]);
-
-        let mut reloaded = IgnorePreferences::new();
-        reloaded.prefs.filename = Some(path.clone());
-        assert!(reloaded.prefs.load(path.to_str().unwrap()));
-        assert_eq!(
-            reloaded.get_ignores().get(&42).map(String::as_str),
-            Some("BadPlayer123")
-        );
-
-        prefs.set_ignore("BadPlayer123", 42, false);
-        assert!(!prefs.get_ignores().contains_key(&42));
-        assert!(!prefs.is_ignored("BadPlayer123"));
     }
 
     #[test]

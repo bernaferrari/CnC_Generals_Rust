@@ -62,13 +62,6 @@ impl BasicDrawable {
         self.caption_text = None;
     }
 
-    /// Get caption text if set.
-    /// C++ Drawable::getCaptionText (Drawable.cpp:4333-4339):
-    /// Returns the DisplayString text or empty UnicodeString.
-    pub fn get_caption_text(&self) -> Option<&str> {
-        self.caption_text.as_deref()
-    }
-
     pub fn is_effectively_hidden(&self) -> bool {
         self.hidden || !self.visible || self.hidden_by_stealth
     }

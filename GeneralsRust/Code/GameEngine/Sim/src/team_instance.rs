@@ -166,31 +166,6 @@ impl<T> TeamInstanceRoster<T> {
     }
 }
 
-/// Read-only live-team lookup bound to one owning world.
-///
-/// Implementations answer with the exact live Team handle admitted in that
-/// world. They must not resolve through a process-active compatibility factory.
-pub trait TeamInstanceLookupHost {
-    type LiveTeam;
-
-    fn find_live_team_by_id(&self, team_id: TeamID) -> Option<Self::LiveTeam>;
-}
-
-/// C++ `ThingFactory::newObject` carries an optional type-erased team. Only a
-/// present serialized identity is resolved; absent handles and absent identities
-/// both mean "no team" before object creation begins.
-pub fn resolve_object_creation_team<H>(
-    team: Option<Arc<dyn ThingFactoryTeam>>,
-    host: &H,
-) -> Option<H::LiveTeam>
-where
-    H: TeamInstanceLookupHost + ?Sized,
-{
-    let team = team?;
-    let team_id = team.team_id()?;
-    host.find_live_team_by_id(team_id)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -262,35 +237,4 @@ mod tests {
         calls: RefCell<Vec<TeamID>>,
     }
 
-    impl TeamInstanceLookupHost for LookupHost {
-        type LiveTeam = usize;
-
-        fn find_live_team_by_id(&self, team_id: TeamID) -> Option<Self::LiveTeam> {
-            self.calls.borrow_mut().push(team_id);
-            self.teams.get(&team_id).copied()
-        }
-    }
-
-    #[test]
-    fn object_creation_team_resolution_only_looks_up_present_identity() {
-        let host = LookupHost {
-            teams: HashMap::from([(42, 7)]),
-            calls: RefCell::new(Vec::new()),
-        };
-
-        assert_eq!(resolve_object_creation_team(None, &host), None);
-        assert!(host.calls.borrow().is_empty());
-
-        let idless = Arc::new(WireTeam { id: None });
-        assert_eq!(resolve_object_creation_team(Some(idless), &host), None);
-        assert!(host.calls.borrow().is_empty());
-
-        let unknown = Arc::new(WireTeam { id: Some(9) });
-        assert_eq!(resolve_object_creation_team(Some(unknown), &host), None);
-        assert_eq!(*host.calls.borrow(), [9]);
-
-        let known = Arc::new(WireTeam { id: Some(42) });
-        assert_eq!(resolve_object_creation_team(Some(known), &host), Some(7));
-        assert_eq!(*host.calls.borrow(), [9, 42]);
-    }
 }

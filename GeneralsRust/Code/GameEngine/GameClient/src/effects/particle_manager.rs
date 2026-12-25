@@ -337,11 +337,6 @@ impl ParticleSystemTemplate {
         &mut self.info
     }
 
-    /// Set slave template
-    pub fn set_slave_template(&mut self, template: Option<Arc<ParticleSystemTemplate>>) {
-        self.slave_template = template;
-    }
-
     /// Get slave template
     pub fn slave_template(&self) -> Option<&Arc<ParticleSystemTemplate>> {
         self.slave_template.as_ref()
@@ -850,22 +845,6 @@ impl ParticleSystemManager {
         )
     }
 
-    /// Create a particle system attached to an object
-    pub fn create_attached_particle_system(
-        &mut self,
-        template: &Arc<ParticleSystemTemplate>,
-        object_id: ObjectId,
-        create_slaves: bool,
-    ) -> Result<ParticleSystemId, ParticleSystemError> {
-        let system_id = self.create_particle_system(template, create_slaves)?;
-
-        if let Some(system) = self.active_systems.get_mut(&system_id) {
-            system.attach_to_object(object_id);
-        }
-
-        Ok(system_id)
-    }
-
     /// Find a particle system by ID
     pub fn find_particle_system(&self, id: ParticleSystemId) -> Option<&ParticleSystem> {
         self.active_systems.get(&id).map(|b| b.as_ref())
@@ -930,24 +909,6 @@ impl ParticleSystemManager {
             local_player_index,
             current_frame,
             &mut AmbientParticleLod,
-            current_frame,
-            None,
-            None,
-        );
-    }
-
-    /// Use this operation's explicitly owned LOD state, including its skip counter.
-    /// Other application services (FX enablement and capacity limits) are unchanged.
-    pub fn update_with_lod(
-        &mut self,
-        local_player_index: i32,
-        current_frame: u32,
-        lod: &mut game_engine::common::ini::GameLODManager,
-    ) {
-        self.update_with_particle_lod(
-            local_player_index,
-            current_frame,
-            lod,
             current_frame,
             None,
             None,
@@ -1379,21 +1340,6 @@ impl ParticleSystemManager {
         removed
     }
 
-    /// Compatibility entrypoint using the application's current LOD service.
-    pub fn can_create_particle(&mut self, priority: ParticlePriorityType) -> bool {
-        self.can_create_particle_with_lod(priority, &mut AmbientParticleLod)
-    }
-
-    /// Standalone capacity fallbacks; live application limits remain primary.
-    pub fn set_fallback_particle_limits(
-        &mut self,
-        max_particles: usize,
-        max_field_particles: usize,
-    ) {
-        self.max_particle_count = max_particles;
-        self.max_field_particle_count = max_field_particles;
-    }
-
     /// Get all active particle systems
     pub fn all_particle_systems(&self) -> impl Iterator<Item = &ParticleSystem> {
         self.active_system_order
@@ -1464,10 +1410,6 @@ impl ParticleSystemManager {
     }
     pub fn on_screen_particle_count(&self) -> i32 {
         self.on_screen_particle_count
-    }
-
-    pub fn set_on_screen_particle_count(&mut self, count: i32) {
-        self.on_screen_particle_count = count;
     }
 
     pub fn set_local_player_index(&mut self, index: i32) {
@@ -1546,10 +1488,7 @@ pub use crate::effects::particle_system::ParticleSystem;
 #[path = "particle_manager/legacy_fixture.rs"]
 mod legacy_fixture;
 #[cfg(test)]
-pub(crate) use legacy_fixture::{
-    get_particle_system_manager, get_particle_system_manager_mut,
-    register_particle_system_manager_bridge, with_particle_system_slot_mut,
-};
+pub(crate) use legacy_fixture::{get_particle_system_manager, get_particle_system_manager_mut, with_particle_system_slot_mut};
 
 /// Initialize the receiving client's particle system manager.
 pub fn initialize_particle_system_manager(slot: &mut Option<ParticleSystemManager>) {
@@ -1634,38 +1573,6 @@ mod tests {
         let found = manager.find_template("TestExplosion");
         assert!(found.is_some());
         assert_eq!(found.unwrap().name(), "TestExplosion");
-    }
-
-    #[test]
-    fn attach_particle_system_to_object_helper_records_parent_object_id() {
-        crate::test_support::ensure_ambient_host();
-        with_particle_system_slot_mut(initialize_particle_system_manager).unwrap();
-        register_particle_system_manager_bridge();
-        {
-            let mut guard = get_particle_system_manager_mut().expect("global particle manager");
-            let mgr = guard.get_or_insert_with(ParticleSystemManager::new);
-            let _ = mgr.new_template("OclDummyAttachSmoke".to_string());
-        }
-
-        let object_id = 4_242u32;
-        let sys_id =
-            gamelogic::helpers::attach_particle_system_to_object("OclDummyAttachSmoke", object_id)
-                .expect("registered template should create+attach");
-
-        {
-            let guard = get_particle_system_manager().expect("global particle manager");
-            let mgr = guard.as_ref().expect("manager initialized");
-            let system = mgr
-                .find_particle_system(sys_id)
-                .expect("created particle system");
-            assert_eq!(system.attached_object(), Some(object_id));
-        }
-
-        assert!(
-            gamelogic::helpers::attach_particle_system_to_object("NoSuchOclParticleTemplate", 1)
-                .is_none(),
-            "unknown template must fail-closed"
-        );
     }
 
     #[test]
@@ -1755,64 +1662,6 @@ mod tests {
                 .particle_count(),
             2
         );
-    }
-
-    #[test]
-    fn can_create_particle_preserves_exact_cap_and_rejects_after_excess_eviction() {
-        crate::test_support::ensure_ambient_host();
-        let mut manager = ParticleSystemManager::new();
-        manager.set_fallback_particle_limits(2, 2);
-
-        let mut template = ParticleSystemTemplate::new("Dust".to_string());
-        template.info_mut().priority = ParticlePriorityType::DustTrail;
-        let template = Arc::new(template);
-        let system_id = manager
-            .create_particle_system(&template, false)
-            .expect("particle system");
-
-        for frame in 0..2 {
-            let particle = crate::effects::particle_system::Particle::new(
-                &crate::effects::particle_system::ParticleInfo::default(),
-                frame,
-                frame,
-            );
-            manager.admit_particle(system_id, particle).unwrap();
-        }
-        assert_eq!(manager.particle_count(), 2);
-        manager.field_particle_count = 2;
-
-        // C++ ParticleSys.cpp:1699-1708 admits at the cap. Only an
-        // already over-cap population triggers eviction of an older particle.
-        assert_eq!(manager.live_max_particle_count(), 2);
-        assert!(manager.can_create_particle(ParticlePriorityType::Buildup));
-        assert_eq!(manager.particle_count(), 2);
-        assert_eq!(
-            manager
-                .find_particle_system(system_id)
-                .unwrap()
-                .particle_count(),
-            2
-        );
-
-        manager
-            .admit_particle(
-                system_id,
-                crate::effects::particle_system::Particle::new(
-                    &crate::effects::particle_system::ParticleInfo::default(),
-                    2,
-                    2,
-                ),
-            )
-            .unwrap();
-        assert_eq!(manager.particle_count(), 3);
-        manager.field_particle_count = 3;
-        // The C++ unsigned post-decrement in removeOldestParticles reports
-        // requested + 1, so this incoming particle is rejected after eviction.
-        assert!(!manager.can_create_particle(ParticlePriorityType::Buildup));
-        assert_eq!(manager.particle_count(), 2);
-        let system = manager.find_particle_system(system_id).unwrap();
-        assert_eq!(system.particle_count(), 2);
-        assert_eq!(system.particles().front().unwrap().create_timestamp, 1);
     }
 
     /// Residual combat path: death/fire presets create real registry entries

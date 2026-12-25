@@ -40,10 +40,7 @@ use glam::{Vec2, Vec3, Vec3Swizzles};
 
 pub use grid::{CellSpan, DEFAULT_MAX_SPAN_CELLS, UnifiedSpatialIndex};
 pub use shapes::CollisionShape;
-pub use sweeps::{
-    query_first_hit, ray_vs_obb, slide_velocity, sweep_circle_circle, sweep_circle_obb,
-    sweep_segment_obb,
-};
+pub use sweeps::{query_first_hit, sweep_circle_circle, sweep_circle_obb};
 
 /// Unified spatial representation for infantry, vehicles, buildings, aircraft,
 /// trees, and projectiles.
@@ -69,12 +66,6 @@ impl SpatialBody {
     /// Returns the world-space `(min, max)` axis-aligned bounding box.
     pub fn aabb(&self) -> (Vec3, Vec3) {
         self.shape.aabb_at(self.center)
-    }
-
-    /// Returns the world-space horizontal `(min_xz, max_xz)` bounds.
-    pub fn aabb_xz(&self) -> (Vec2, Vec2) {
-        let (min, max) = self.aabb();
-        (min.xz(), max.xz())
     }
 
     /// Returns the world-space vertical span `(min_y, max_y)`.

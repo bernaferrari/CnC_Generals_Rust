@@ -273,41 +273,6 @@ impl ChunkManager {
         Ok(())
     }
 
-    /// Get chunk by world position
-    pub fn get_chunk_at_position(&self, position: &Vec3) -> Option<&TerrainChunk> {
-        // Convert world position to grid coordinates
-        let chunk_size = self.chunk_world_size;
-        let grid_x = ((position.x - self.grid_origin.x) / chunk_size).floor() as i32;
-        let grid_z = ((position.z - self.grid_origin.y) / chunk_size).floor() as i32;
-
-        if let Some(&chunk_id) = self.spatial_grid.get(&(grid_x, grid_z)) {
-            self.chunks.get(&chunk_id).filter(|chunk| {
-                (chunk.bounds.min.x..=chunk.bounds.max.x).contains(&position.x)
-                    && (chunk.bounds.min.z..=chunk.bounds.max.z).contains(&position.z)
-            })
-        } else {
-            None
-        }
-    }
-
-    /// Get mutable chunk by world position
-    pub fn get_chunk_at_position_mut(&mut self, position: &Vec3) -> Option<&mut TerrainChunk> {
-        let chunk_size = self.chunk_world_size;
-        let grid_x = ((position.x - self.grid_origin.x) / chunk_size).floor() as i32;
-        let grid_z = ((position.z - self.grid_origin.y) / chunk_size).floor() as i32;
-
-        let chunk_id = self.spatial_grid.get(&(grid_x, grid_z))?;
-        let chunk = self.chunks.get_mut(chunk_id).filter(|chunk| {
-            (chunk.bounds.min.x..=chunk.bounds.max.x).contains(&position.x)
-                && (chunk.bounds.min.z..=chunk.bounds.max.z).contains(&position.z)
-        })?;
-        chunk.baked_light_revision = None;
-        chunk.light_bounds = None;
-        chunk.light_mode = None;
-        chunk.view_dirty = true;
-        Some(chunk)
-    }
-
     /// Update all chunks for the current frame using the stored camera state.
     pub fn update(&mut self) -> TerrainResult<()> {
         self.update_with_dynamic_lights(&[])
@@ -422,45 +387,6 @@ impl ChunkManager {
     /// Retrieve a chunk by identifier.
     pub fn get_chunk(&self, id: ChunkId) -> Option<&TerrainChunk> {
         self.chunks.get(&id)
-    }
-
-    /// Apply terrain modification to affected chunks
-    pub fn apply_modification(&mut self, modification: &TerrainModification) -> TerrainResult<()> {
-        let position = match modification {
-            TerrainModification::Raise { position, .. }
-            | TerrainModification::Lower { position, .. }
-            | TerrainModification::Flatten { position, .. }
-            | TerrainModification::CreateCrater { position, .. }
-            | TerrainModification::Smooth { position, .. } => *position,
-        };
-
-        let radius = match modification {
-            TerrainModification::Raise { radius, .. }
-            | TerrainModification::Lower { radius, .. }
-            | TerrainModification::Flatten { radius, .. }
-            | TerrainModification::CreateCrater { radius, .. }
-            | TerrainModification::Smooth { radius, .. } => *radius,
-        };
-
-        // Find all chunks that might be affected
-        let affected_chunks: Vec<ChunkId> = self
-            .chunks
-            .values()
-            .filter(|chunk| {
-                let distance = chunk.position.distance(position);
-                distance <= radius + chunk.size / 2.0
-            })
-            .map(|chunk| chunk.id)
-            .collect();
-
-        // Apply modification to each affected chunk
-        for chunk_id in affected_chunks {
-            if let Some(chunk) = self.chunks.get_mut(&chunk_id) {
-                chunk.apply_modification(modification)?;
-            }
-        }
-
-        Ok(())
     }
 
     /// Get performance statistics

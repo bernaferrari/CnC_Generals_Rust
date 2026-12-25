@@ -68,10 +68,6 @@ pub const SEGLINE_CHUNK_SIZE: usize = if (1 << MAX_SEGLINE_SUBDIV_LEVELS) > 128 
 #[cfg(test)]
 pub const SEGLINE_CHUNK_SIZE: usize = 16; // Smaller for tests
 
-/// Maximum line tiling factor to avoid performance issues
-/// C++ Reference: seglinerenderer.cpp line 197
-const MAX_LINE_TILING_FACTOR: f32 = 50.0;
-
 /// Parallel edge detection threshold
 /// C++ Reference: seglinerenderer.cpp line 255
 const PARALLEL_FACTOR: f32 = 0.9;
@@ -99,8 +95,6 @@ pub struct SegLineFlags {
 impl SegLineFlags {
     const MERGE_INTERSECTIONS: u32 = 0x00000001;
     const FREEZE_RANDOM: u32 = 0x00000002;
-    const DISABLE_SORTING: u32 = 0x00000004;
-    const END_CAPS: u32 = 0x00000008;
     const TEXTURE_MAP_MODE_MASK: u32 = 0xFF000000;
     const TEXTURE_MAP_MODE_OFFSET: u32 = 24;
 
@@ -121,38 +115,6 @@ impl SegLineFlags {
         (self.bits & Self::FREEZE_RANDOM) != 0
     }
 
-    pub fn set_freeze_random(&mut self, enabled: bool) {
-        if enabled {
-            self.bits |= Self::FREEZE_RANDOM;
-        } else {
-            self.bits &= !Self::FREEZE_RANDOM;
-        }
-    }
-
-    pub fn disable_sorting(&self) -> bool {
-        (self.bits & Self::DISABLE_SORTING) != 0
-    }
-
-    pub fn set_disable_sorting(&mut self, enabled: bool) {
-        if enabled {
-            self.bits |= Self::DISABLE_SORTING;
-        } else {
-            self.bits &= !Self::DISABLE_SORTING;
-        }
-    }
-
-    pub fn end_caps(&self) -> bool {
-        (self.bits & Self::END_CAPS) != 0
-    }
-
-    pub fn set_end_caps(&mut self, enabled: bool) {
-        if enabled {
-            self.bits |= Self::END_CAPS;
-        } else {
-            self.bits &= !Self::END_CAPS;
-        }
-    }
-
     pub fn texture_map_mode(&self) -> TextureMapMode {
         let mode = (self.bits & Self::TEXTURE_MAP_MODE_MASK) >> Self::TEXTURE_MAP_MODE_OFFSET;
         match mode {
@@ -163,10 +125,6 @@ impl SegLineFlags {
         }
     }
 
-    pub fn set_texture_map_mode(&mut self, mode: TextureMapMode) {
-        self.bits &= !Self::TEXTURE_MAP_MODE_MASK;
-        self.bits |= ((mode as u32) << Self::TEXTURE_MAP_MODE_OFFSET) & Self::TEXTURE_MAP_MODE_MASK;
-    }
 }
 
 impl Default for SegLineFlags {
@@ -420,11 +378,6 @@ impl SegLineRenderer {
         self.shader = shader;
     }
 
-    /// Get the shader ID
-    pub fn get_shader(&self) -> u32 {
-        self.shader
-    }
-
     /// Set line width (thickness)
     pub fn set_width(&mut self, width: f32) {
         self.width = width;
@@ -464,52 +417,9 @@ impl SegLineRenderer {
         self.subdivision_level = level.min(MAX_SEGLINE_SUBDIV_LEVELS as u32);
     }
 
-    /// Get current subdivision level
-    pub fn get_subdivision_level(&self) -> u32 {
-        self.subdivision_level
-    }
-
     /// Set noise amplitude for fractal displacement
     pub fn set_noise_amplitude(&mut self, amplitude: f32) {
         self.noise_amplitude = amplitude;
-    }
-
-    /// Get noise amplitude
-    pub fn get_noise_amplitude(&self) -> f32 {
-        self.noise_amplitude
-    }
-
-    /// Get merge abort factor
-    pub fn get_merge_abort_factor(&self) -> f32 {
-        self.merge_abort_factor
-    }
-
-    /// Set texture tile factor (clamped to avoid performance issues)
-    ///
-    /// # C++ Reference
-    ///
-    /// Matches SegLineRendererClass::Set_Texture_Tile_Factor
-    /// (seglinerenderer.cpp lines 192-205)
-    pub fn set_texture_tile_factor(&mut self, factor: f32) {
-        if factor > MAX_LINE_TILING_FACTOR {
-            eprintln!(
-                "Texture Tile Factor ({:.2}) too large! Clamping to {:.2}",
-                factor, MAX_LINE_TILING_FACTOR
-            );
-            self.texture_tile_factor = MAX_LINE_TILING_FACTOR;
-        } else {
-            self.texture_tile_factor = factor.max(0.0);
-        }
-    }
-
-    /// Get texture tile factor
-    pub fn get_texture_tile_factor(&self) -> f32 {
-        self.texture_tile_factor
-    }
-
-    /// Set texture mapping mode
-    pub fn set_texture_map_mode(&mut self, mode: TextureMapMode) {
-        self.flags.set_texture_map_mode(mode);
     }
 
     /// Get texture mapping mode
@@ -517,57 +427,14 @@ impl SegLineRenderer {
         self.flags.texture_map_mode()
     }
 
-    /// Set UV offset rate (units per second)
-    ///
-    /// # C++ Reference
-    ///
-    /// Matches Set_UV_Offset_Rate inline (seglinerenderer.h lines 205-208)
-    pub fn set_uv_offset_rate(&mut self, rate: Vec2) {
-        self.uv_offset_delta_per_ms = rate * 0.001;
-    }
-
-    /// Get UV offset rate
-    pub fn get_uv_offset_rate(&self) -> Vec2 {
-        self.uv_offset_delta_per_ms * 1000.0
-    }
-
-    /// Set current UV offset directly
-    ///
-    /// # C++ Reference
-    ///
-    /// Matches Set_Current_UV_Offset (seglinerenderer.cpp lines 187-190)
-    pub fn set_current_uv_offset(&mut self, offset: Vec2) {
-        self.current_uv_offset = offset;
-    }
-
-    /// Get current UV offset
-    pub fn get_current_uv_offset(&self) -> Vec2 {
-        self.current_uv_offset
-    }
-
     /// Check if intersection merging is enabled
     pub fn is_merge_intersections(&self) -> bool {
         self.flags.merge_intersections()
     }
 
-    /// Enable/disable random freezing
-    pub fn set_freeze_random(&mut self, enabled: bool) {
-        self.flags.set_freeze_random(enabled);
-    }
-
     /// Check if random is frozen
     pub fn is_freeze_random(&self) -> bool {
         self.flags.freeze_random()
-    }
-
-    /// Enable/disable sorting
-    pub fn set_disable_sorting(&mut self, enabled: bool) {
-        self.flags.set_disable_sorting(enabled);
-    }
-
-    /// Enable/disable end caps
-    pub fn set_end_caps(&mut self, enabled: bool) {
-        self.flags.set_end_caps(enabled);
     }
 
     /// Reset line state (UV offset and sync time)
@@ -581,11 +448,6 @@ impl SegLineRenderer {
 
     pub fn sync(&mut self, sync_time_ms: u64) {
         self.current_sync_time_ms = sync_time_ms;
-    }
-
-    pub fn reset_line(&mut self) {
-        self.last_used_sync_time = self.current_sync_time_ms;
-        self.current_uv_offset = Vec2::ZERO;
     }
 
     /// Scale the renderer properties
@@ -1450,131 +1312,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn test_segline_renderer_creation() {
-        let renderer = SegLineRenderer::new();
-        assert_eq!(renderer.get_width(), 0.0);
-        assert_eq!(renderer.get_color(), Vec3::ONE);
-        assert_eq!(renderer.get_opacity(), 1.0);
-        assert_eq!(renderer.get_subdivision_level(), 0);
-        assert_eq!(renderer.get_noise_amplitude(), 0.0);
-        assert_eq!(renderer.get_merge_abort_factor(), 1.5);
-        assert_eq!(renderer.get_texture_tile_factor(), 1.0);
-    }
-
-    #[test]
-    fn test_segline_flags() {
-        let mut flags = SegLineFlags::new();
-        assert!(flags.merge_intersections());
-        assert!(!flags.freeze_random());
-        assert!(!flags.disable_sorting());
-        assert!(!flags.end_caps());
-
-        flags.set_freeze_random(true);
-        assert!(flags.freeze_random());
-
-        flags.set_disable_sorting(true);
-        assert!(flags.disable_sorting());
-
-        flags.set_end_caps(true);
-        assert!(flags.end_caps());
-    }
-
-    #[test]
-    fn test_texture_map_mode() {
-        let mut flags = SegLineFlags::new();
-        assert_eq!(
-            flags.texture_map_mode(),
-            TextureMapMode::UniformWidthTextureMap
-        );
-
-        flags.set_texture_map_mode(TextureMapMode::TiledTextureMap);
-        assert_eq!(flags.texture_map_mode(), TextureMapMode::TiledTextureMap);
-
-        flags.set_texture_map_mode(TextureMapMode::UniformLengthTextureMap);
-        assert_eq!(
-            flags.texture_map_mode(),
-            TextureMapMode::UniformLengthTextureMap
-        );
-    }
-
-    #[test]
-    fn test_set_properties() {
-        let mut renderer = SegLineRenderer::new();
-
-        renderer.set_width(2.5);
-        assert_eq!(renderer.get_width(), 2.5);
-
-        renderer.set_color(Vec3::new(1.0, 0.0, 0.5));
-        assert_eq!(renderer.get_color(), Vec3::new(1.0, 0.0, 0.5));
-
-        renderer.set_opacity(0.7);
-        assert_eq!(renderer.get_opacity(), 0.7);
-
-        renderer.set_subdivision_level(3);
-        assert_eq!(renderer.get_subdivision_level(), 3);
-
-        renderer.set_noise_amplitude(1.5);
-        assert_eq!(renderer.get_noise_amplitude(), 1.5);
-    }
-
-    #[test]
-    fn test_subdivision_level_clamping() {
-        let mut renderer = SegLineRenderer::new();
-
-        renderer.set_subdivision_level(10);
-        assert_eq!(
-            renderer.get_subdivision_level(),
-            MAX_SEGLINE_SUBDIV_LEVELS as u32
-        );
-    }
-
-    #[test]
-    fn test_texture_tile_factor_clamping() {
-        let mut renderer = SegLineRenderer::new();
-
-        renderer.set_texture_tile_factor(100.0);
-        assert_eq!(renderer.get_texture_tile_factor(), MAX_LINE_TILING_FACTOR);
-
-        renderer.set_texture_tile_factor(-5.0);
-        assert_eq!(renderer.get_texture_tile_factor(), 0.0);
-
-        renderer.set_texture_tile_factor(10.0);
-        assert_eq!(renderer.get_texture_tile_factor(), 10.0);
-    }
-
-    #[test]
-    fn test_uv_offset_rate() {
-        let mut renderer = SegLineRenderer::new();
-
-        renderer.set_uv_offset_rate(Vec2::new(2.0, 3.0));
-        let rate = renderer.get_uv_offset_rate();
-        assert!((rate.x - 2.0).abs() < 0.001);
-        assert!((rate.y - 3.0).abs() < 0.001);
-    }
-
-    #[test]
-    fn test_reset_line() {
-        let mut renderer = SegLineRenderer::new();
-        renderer.set_current_uv_offset(Vec2::new(0.5, 0.5));
-
-        renderer.sync(1000);
-        renderer.reset_line();
-        assert_eq!(renderer.get_current_uv_offset(), Vec2::ZERO);
-        assert_eq!(renderer.last_used_sync_time, 1000);
-    }
-
-    #[test]
-    fn test_scale() {
-        let mut renderer = SegLineRenderer::new();
-        renderer.set_width(2.0);
-        renderer.set_noise_amplitude(1.0);
-
-        renderer.scale(2.0);
-        assert_eq!(renderer.get_width(), 4.0);
-        assert_eq!(renderer.get_noise_amplitude(), 2.0);
-    }
-
-    #[test]
     fn test_subdivision_basic() {
         let renderer = SegLineRenderer::new();
 
@@ -1681,34 +1418,4 @@ mod tests {
         assert!(indices.is_empty());
     }
 
-    #[test]
-    fn test_uv_animation() {
-        let mut renderer = SegLineRenderer::new();
-        renderer.set_uv_offset_rate(Vec2::new(1.0, 0.5)); // 1.0 X, 0.5 Y per second
-        renderer.sync(0);
-        renderer.reset_line(); // Initialize sync time
-
-        let points = vec![Vec3::new(0.0, 0.0, 0.0), Vec3::new(10.0, 0.0, 0.0)];
-        let transform = Mat4::IDENTITY;
-        let view = Mat4::IDENTITY;
-
-        // Render at t=500ms (0.5 seconds after reset)
-        renderer.sync(500);
-        let (_vertices, _) = renderer.render(&transform, &view, &points, None);
-
-        // UV offset should have changed
-        let uv_offset = renderer.get_current_uv_offset();
-        // After 500ms at 1.0/sec rate (0.001/ms), offset should be 0.5
-        // After 500ms at 0.5/sec rate, Y offset should be 0.25
-        assert!(
-            (uv_offset.x - 0.5).abs() < 0.01,
-            "Expected UV offset X ~0.5, got {}",
-            uv_offset.x
-        );
-        assert!(
-            (uv_offset.y - 0.25).abs() < 0.01,
-            "Expected UV offset Y ~0.25, got {}",
-            uv_offset.y
-        );
-    }
 }

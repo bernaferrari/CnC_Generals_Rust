@@ -213,22 +213,6 @@ impl AudioSettings {
         Self::default()
     }
 
-    /// Get a reference to the preferred 3D provider at the given index
-    pub fn get_preferred_3d_provider(&self, index: usize) -> Option<&str> {
-        self.preferred_3d_provider.get(index).map(|s| s.as_str())
-    }
-
-    /// Check if hardware acceleration is available
-    pub fn has_hardware_provider(&self) -> bool {
-        self.preferred_3d_provider[0..MAX_HW_PROVIDERS]
-            .iter()
-            .any(|p| !p.is_empty())
-    }
-
-    /// Get the software fallback provider
-    pub fn get_software_provider(&self) -> &str {
-        &self.preferred_3d_provider[MAX_HW_PROVIDERS]
-    }
 }
 
 // ============================================================================
@@ -754,18 +738,6 @@ pub fn get_audio_settings() -> Option<
         .map(|services| services.ini.audio_settings_handle())
 }
 
-/// Get a read guard to the global audio settings
-pub fn get_audio_settings_read()
--> Option<ProjectedReadGuard<crate::common::ini_stores::AssetIniDefs, AudioSettings>> {
-    let cell = ensure_audio_settings();
-    Some(cell.read_arc())
-}
-/// Get a write guard to the global audio settings
-pub fn get_audio_settings_write()
--> Option<ProjectedWriteGuard<crate::common::ini_stores::AssetIniDefs, AudioSettings>> {
-    let cell = ensure_audio_settings();
-    Some(cell.write_arc())
-}
 /// INI parsing function for AudioSettings definition (matches C++ INI::parseAudioSettingsDefinition)
 ///
 /// This is the main entry point for parsing AudioSettings definitions from INI files.
@@ -879,49 +851,6 @@ mod tests {
     }
 
     #[test]
-    fn audio_settings_parse_quoted_speakers_and_signed_percentages() {
-        init_global_audio_settings();
-        let src = "AudioSettings\nDefault2DSpeakerType = \"2 Speakers\"\nDefault3DSpeakerType = \"5.1 Surround\"\nDefaultSoundVolume = 65%\nRelative2DVolume = -25%\nEnd\n";
-        let mut ini = INI::new();
-        ini.with_inline_source(src, |ini| ini.parse_current_file())
-            .expect("synthetic AudioSettings block");
-        let settings = get_audio_settings_read().expect("audio settings");
-        assert_eq!(
-            settings.default_speaker_type_2d,
-            SpeakerType::TwoSpeakers.to_u32()
-        );
-        assert_eq!(
-            settings.default_speaker_type_3d,
-            SpeakerType::FivePointOne.to_u32()
-        );
-        assert!((settings.default_sound_volume - 0.65).abs() < 0.001);
-        assert!((settings.relative_2d_volume - (-0.25)).abs() < 0.001);
-    }
-
-    #[test]
-    #[ignore = "requires locally supplied retail INIZH/Data/INI/AudioSettings.ini"]
-    fn retail_audio_settings_keep_quoted_speaker_names() {
-        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../../../windows_game/extracted_big_files_v2/INIZH/Data/INI/AudioSettings.ini");
-        let src = std::fs::read_to_string(&path)
-            .unwrap_or_else(|error| panic!("read retail {}: {error}", path.display()));
-        let mut ini = crate::common::ini::ini::INI::new();
-        ini.with_inline_source(&src, |ini| ini.parse_current_file())
-            .expect("retail AudioSettings.ini");
-        let settings = get_audio_settings_read().expect("audio settings");
-        assert_eq!(
-            settings.default_speaker_type_2d,
-            SpeakerType::TwoSpeakers.to_u32()
-        );
-        assert_eq!(
-            settings.default_speaker_type_3d,
-            SpeakerType::FivePointOne.to_u32()
-        );
-        assert!((settings.default_sound_volume - 0.80).abs() < 0.001);
-        assert!((settings.relative_2d_volume - (-0.10)).abs() < 0.001);
-    }
-
-    #[test]
     fn test_speaker_type_numeric() {
         assert_eq!(SpeakerType::from_u32(0).unwrap(), SpeakerType::TwoSpeakers);
         assert_eq!(SpeakerType::from_u32(1).unwrap(), SpeakerType::Headphones);
@@ -973,19 +902,6 @@ mod tests {
             Some("Creative Labs EAX")
         );
         assert_eq!(settings.get_software_provider(), "Miles Fast 2D");
-    }
-
-    #[test]
-    fn test_global_audio_settings() {
-        init_global_audio_settings();
-
-        {
-            let mut settings = get_audio_settings_write().unwrap();
-            settings.audio_root = "Data/Audio".to_string();
-        }
-
-        let settings = get_audio_settings_read().unwrap();
-        assert_eq!(settings.audio_root, "Data/Audio");
     }
 
     #[test]

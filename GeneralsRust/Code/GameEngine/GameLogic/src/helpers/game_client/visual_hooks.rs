@@ -551,21 +551,6 @@ pub fn fade_scene_point_light(id: u64, frames: u32) {
     }
 }
 
-pub fn tick_scene_point_lights() {
-    let stores = crate::system::engine_stores::active_services();
-    let visuals = stores.client_visuals();
-    let mut lights = visuals.point_lights.lock();
-    let mut dead = Vec::new();
-    for (&id, light) in lights.iter_mut() {
-        if light.advance_fade() {
-            dead.push(id);
-        }
-    }
-    for id in dead {
-        lights.remove(&id);
-    }
-}
-
 pub fn scene_point_lights() -> Vec<ScenePointLight> {
     let stores = crate::system::engine_stores::active_services();
     let visuals = stores.client_visuals();

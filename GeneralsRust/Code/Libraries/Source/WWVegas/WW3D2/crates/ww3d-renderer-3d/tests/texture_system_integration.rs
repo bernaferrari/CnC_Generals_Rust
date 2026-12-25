@@ -25,15 +25,6 @@ mod tests {
     }
 
     #[test]
-    fn test_mipmap_level_calculation() {
-        // Test mipmap level calculation
-        assert_eq!(MipmapGenerator::calculate_mip_levels(256, 256, 1), 9);
-        assert_eq!(MipmapGenerator::calculate_mip_levels(512, 512, 1), 10);
-        assert_eq!(MipmapGenerator::calculate_mip_levels(1024, 512, 1), 11);
-        assert_eq!(MipmapGenerator::calculate_mip_levels(64, 64, 4), 5);
-    }
-
-    #[test]
     fn test_texture_sampling_configs() {
         // Test that different sampling configurations can be created
         let ui_config = TextureSamplingConfig::ui_optimized();
@@ -53,63 +44,6 @@ mod tests {
             shadow_config.address_mode_u,
             TextureAddressMode::ClampToBorder
         );
-    }
-
-    #[test]
-    fn test_filter_quality_recommendations() {
-        // Test that filter quality recommendations are sensible
-        assert_eq!(
-            TextureFilteringUtils::get_recommended_filter_quality(TextureUsage::Terrain),
-            TextureFilterQuality::Anisotropic
-        );
-
-        assert_eq!(
-            TextureFilteringUtils::get_recommended_filter_quality(TextureUsage::UI),
-            TextureFilterQuality::Bilinear
-        );
-
-        assert_eq!(
-            TextureFilteringUtils::get_recommended_filter_quality(TextureUsage::Shadow),
-            TextureFilterQuality::Point
-        );
-    }
-
-    #[test]
-    fn test_anisotropy_calculation() {
-        // Test anisotropy level calculation
-        let max_anisotropy = 16;
-
-        // Perpendicular view should get high anisotropy
-        let perpendicular =
-            TextureFilteringUtils::calculate_anisotropy_level(10.0, 1.57, max_anisotropy);
-        assert!(perpendicular > 8);
-
-        // Grazing angle should get lower anisotropy
-        let grazing = TextureFilteringUtils::calculate_anisotropy_level(10.0, 0.1, max_anisotropy);
-        assert!(grazing < perpendicular);
-
-        // Very far distance should reduce anisotropy
-        let far_distance =
-            TextureFilteringUtils::calculate_anisotropy_level(1000.0, 1.57, max_anisotropy);
-        assert!(far_distance < perpendicular);
-    }
-
-    #[test]
-    fn test_mipmap_bias_calculation() {
-        // Test mipmap bias calculation
-        let terrain_bias =
-            TextureFilteringUtils::calculate_mipmap_bias(TextureUsage::Terrain, 25.0, 1.0);
-        assert!(terrain_bias < 0.0); // Terrain should be sharper
-
-        let ui_bias = TextureFilteringUtils::calculate_mipmap_bias(TextureUsage::UI, 25.0, 1.0);
-        assert_eq!(ui_bias, 0.0); // UI should have no bias
-
-        // Close objects should get sharper textures than far objects
-        let close_bias =
-            TextureFilteringUtils::calculate_mipmap_bias(TextureUsage::Diffuse, 10.0, 1.0);
-        let far_bias =
-            TextureFilteringUtils::calculate_mipmap_bias(TextureUsage::Diffuse, 100.0, 1.0);
-        assert!(close_bias < far_bias);
     }
 
     #[test]
@@ -152,37 +86,6 @@ mod tests {
         };
         assert_eq!(high_quality.max_texture_size, 8192);
         assert_eq!(high_quality.mipmap_bias, -0.5);
-    }
-
-    #[test]
-    fn test_texture_usage_categories() {
-        // Test that all texture usage categories are defined
-        let usage_types = [
-            TextureUsage::Diffuse,
-            TextureUsage::Normal,
-            TextureUsage::Specular,
-            TextureUsage::UI,
-            TextureUsage::HUD,
-            TextureUsage::Font,
-            TextureUsage::Terrain,
-            TextureUsage::Water,
-            TextureUsage::Sky,
-            TextureUsage::Shadow,
-        ];
-
-        // Each usage type should have a filter quality recommendation
-        for usage in &usage_types {
-            let quality = TextureFilteringUtils::get_recommended_filter_quality(*usage);
-            // Just verify it returns a valid enum value
-            match quality {
-                TextureFilterQuality::Point
-                | TextureFilterQuality::Bilinear
-                | TextureFilterQuality::Trilinear
-                | TextureFilterQuality::Anisotropic => {
-                    // Valid quality level
-                }
-            }
-        }
     }
 
     #[test]

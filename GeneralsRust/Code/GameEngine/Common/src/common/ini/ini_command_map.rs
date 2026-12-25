@@ -527,15 +527,6 @@ impl MetaMap {
         self.mappings.insert(name, rec);
     }
 
-    /// Find action by key combination
-    pub fn find_action(&self, key: i32, transition: i32, modifiers: i32) -> Option<&String> {
-        self.key_bindings.get(&(key, transition, modifiers))
-    }
-
-    /// Get mapping by name
-    pub fn get_mapping(&self, name: &str) -> Option<&MetaMapRec> {
-        self.mappings.get(name)
-    }
 }
 
 /// Field parse table for MetaMapRec

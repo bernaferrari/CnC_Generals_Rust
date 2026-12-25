@@ -21,29 +21,19 @@ pub const PATCH_UV_TILES: f32 = 42.0;
 pub const PATCH_WIDTH: usize = PATCH_SIZE - 1;
 /// C++ `PATCH_UV_SCALE` = `PATCH_UV_TILES / PATCH_WIDTH`.
 pub const PATCH_UV_SCALE: f32 = PATCH_UV_TILES / PATCH_WIDTH as f32;
-/// C++ `PATCH_SCALE` multiplier; world cell = this * `MAP_XY_FACTOR`.
-pub const PATCH_SCALE: f32 = 4.0;
 /// C++ `SEA_REFLECTION_SIZE`.
 pub const SEA_REFLECTION_SIZE: u32 = 256;
 /// C++ `NUM_BUMP_FRAMES`.
 pub const NUM_BUMP_FRAMES: usize = 32;
-/// C++ `WATER_MESH_X_VERTICES`.
-pub const WATER_MESH_X_VERTICES: usize = 128;
-/// C++ `WATER_MESH_Y_VERTICES`.
-pub const WATER_MESH_Y_VERTICES: usize = 128;
 
 /// C++ `MAX_SEG_VERTEX`.
 pub const MAX_SEG_VERTEX: usize = 500;
 /// C++ `MAX_SEG_INDEX`.
 pub const MAX_SEG_INDEX: usize = 2000;
-/// C++ `DEFAULT_ROAD_SCALE`.
-pub const DEFAULT_ROAD_SCALE: f32 = 8.0;
 /// C++ `MIN_ROAD_SEGMENT`.
 pub const MIN_ROAD_SEGMENT: f32 = 0.25;
 /// C++ `MAX_LINKS`.
 pub const MAX_LINKS: usize = 6;
-/// C++ `NUM_CORNERS`.
-pub const NUM_CORNERS: usize = 4;
 /// C++ `FLOAT_AMOUNT = MAP_HEIGHT_SCALE/8`.
 pub const ROAD_FLOAT_AMOUNT: f32 = MAP_HEIGHT_SCALE / 8.0;
 /// C++ `MAX_ERROR = MAP_HEIGHT_SCALE*1.1`.
@@ -55,8 +45,6 @@ pub const ROAD_MAX_ROWS: usize = 100;
 pub const MAX_BRIDGE_VERTEX: usize = 12_000;
 /// C++ `W3DBridgeBuffer::MAX_BRIDGE_INDEX`.
 pub const MAX_BRIDGE_INDEX: usize = 2 * MAX_BRIDGE_VERTEX;
-/// C++ `W3DBridgeBuffer::MAX_BRIDGES`.
-pub const MAX_BRIDGES: usize = 200;
 /// C++ `BRIDGE_FLOAT_AMT`.
 pub const BRIDGE_FLOAT_AMT: f32 = 0.25;
 
@@ -280,30 +268,6 @@ pub fn bake_water_tiles_world(
     (verts, indices)
 }
 
-/// One terrain directional light for C++ standing-water lighting.
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub struct WaterTerrainLight {
-    pub light_pos: [f32; 3],
-    pub diffuse: [f32; 3],
-}
-
-/// C++ `W3DWater.cpp` standing-water diffuse (global terrain lights + waterDiffuse alpha).
-pub fn compute_standing_water_diffuse(
-    standing_color: [f32; 3],
-    water_diffuse: u32,
-    terrain_ambient: [f32; 3],
-    terrain_lights: &[WaterTerrainLight],
-) -> u32 {
-    compute_standing_water_diffuse_from_lights(
-        standing_color,
-        water_diffuse,
-        terrain_ambient,
-        terrain_lights
-            .iter()
-            .map(|light| (light.light_pos[2], light.diffuse)),
-    )
-}
-
 pub(crate) fn compute_standing_water_diffuse_from_lights(
     standing_color: [f32; 3],
     water_diffuse: u32,
@@ -367,35 +331,6 @@ impl Default for RoadColumn {
             u_index: 0.0,
         }
     }
-}
-
-/// C++ `W3DRoadBuffer::loadFloat4PtSection`.
-///
-/// Map plane is C++ XY, height is Z. `sample_max_cell_height(x, y)` matches
-/// `TheTerrainRenderObject->getMaxCellHeight`.
-pub fn load_float_4pt_section(
-    loc: [f32; 2],
-    road_normal: [f32; 2],
-    road_vector: [f32; 2],
-    corners: [[f32; 2]; 4],
-    u_offset: f32,
-    v_offset: f32,
-    u_scale: f32,
-    v_scale: f32,
-    sample_max_cell_height: impl Fn(f32, f32) -> f32,
-) -> (Vec<RoadSegVertex>, Vec<u16>) {
-    load_float_4pt_section_with_lights(
-        loc,
-        road_normal,
-        road_vector,
-        corners,
-        u_offset,
-        v_offset,
-        u_scale,
-        v_scale,
-        sample_max_cell_height,
-        &[],
-    )
 }
 
 pub fn load_float_4pt_section_with_lights(
@@ -681,56 +616,6 @@ pub fn light_road_seg_vertices(
         };
         vertex.diffuse = do_road_dynamic_light([vertex.x, vertex.y, vertex.z], base, lights);
     }
-}
-
-/// Bake a straight road segment in C++ map-XY space.
-/// Returns `None` when the vector is shorter than `MIN_ROAD_SEGMENT`.
-pub fn bake_straight_road_segment(
-    start: [f32; 2],
-    end: [f32; 2],
-    width: f32,
-    width_in_texture: f32,
-    u_offset: f32,
-    v_offset: f32,
-    scale: f32,
-    sample_max_cell_height: impl Fn(f32, f32) -> f32,
-) -> Option<(Vec<RoadSegVertex>, Vec<u16>)> {
-    bake_straight_road_segment_with_lights(
-        start,
-        end,
-        width,
-        width_in_texture,
-        u_offset,
-        v_offset,
-        scale,
-        sample_max_cell_height,
-        &[],
-    )
-}
-
-pub fn bake_straight_road_segment_with_lights(
-    start: [f32; 2],
-    end: [f32; 2],
-    width: f32,
-    width_in_texture: f32,
-    u_offset: f32,
-    v_offset: f32,
-    scale: f32,
-    sample_max_cell_height: impl Fn(f32, f32) -> f32,
-    lights: &[DisplayDynamicLight],
-) -> Option<(Vec<RoadSegVertex>, Vec<u16>)> {
-    bake_straight_road_section(
-        start,
-        end,
-        width,
-        width_in_texture,
-        u_offset,
-        v_offset,
-        scale,
-        [None; 2],
-        sample_max_cell_height,
-        lights,
-    )
 }
 
 /// Shared top and bottom edge of two C++ W3DRoadBuffer segments.
@@ -1205,19 +1090,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn cpp_water_constants_match_w3d_water_cpp() {
-        crate::test_support::ensure_ambient_host();
-        assert_eq!(PATCH_SIZE, 15);
-        assert_eq!(PATCH_WIDTH, 14);
-        assert!((PATCH_UV_SCALE - 3.0).abs() < f32::EPSILON);
-        assert_eq!(SEA_REFLECTION_SIZE, 256);
-        assert_eq!(NUM_BUMP_FRAMES, 32);
-        assert_eq!(WATER_MESH_X_VERTICES, 128);
-        assert_eq!(WATER_MESH_Y_VERTICES, 128);
-        assert!((PATCH_SCALE * MAP_XY_FACTOR - 40.0).abs() < f32::EPSILON);
-    }
-
-    #[test]
     fn generate_water_vertex_buffer_matches_cpp_sea_patch_layout() {
         crate::test_support::ensure_ambient_host();
         let verts = generate_water_vertex_buffer(PATCH_SIZE, PATCH_SIZE, 7.5, 0x80ff_ff00);
@@ -1304,30 +1176,6 @@ mod tests {
     }
 
     #[test]
-    fn compute_standing_water_diffuse_matches_cpp_w3d_water() {
-        crate::test_support::ensure_ambient_host();
-        let water_diffuse = 0x80FF_CC99; // A=0x80, R=0xFF, G=0xCC, B=0x99 in ARGB naming... packed as u32 hex
-        // C++ unpacks waterShadeR = low byte, G = <<8, B = <<16 then packs shadeB|G<<8|R<<16
-        let lights = [WaterTerrainLight {
-            light_pos: [0.0, 0.0, -1.0],
-            diffuse: [0.5, 0.25, 0.0],
-        }];
-        let packed = compute_standing_water_diffuse(
-            [1.0, 1.0, 1.0],
-            water_diffuse,
-            [0.2, 0.2, 0.2],
-            &lights,
-        );
-        // Executed original W3DWater.cpp diffuse block with REAL_TO_INT truncation.
-        assert_eq!(packed, 0x806b_5b33);
-        assert_eq!(packed >> 24, 0x80);
-
-        let black = compute_standing_water_diffuse([0.0, 0.0, 0.0], 0x40FF_FFFF, [0.0; 3], &[]);
-        assert_eq!(black & 0x00FF_FFFF, 0x00FF_FFFF);
-        assert_eq!(black >> 24, 0x40);
-    }
-
-    #[test]
     fn bake_water_patch_preserves_authored_transparent_diffuse() {
         // W3DWater.cpp writes transparentWaterDiffuse directly to the sea VB.
         let (verts, _, _) =
@@ -1360,157 +1208,6 @@ mod tests {
             shader.contains("in.color * tex.rgb"),
             "water FS must modulate the sampled texture with packed c"
         );
-    }
-
-    #[test]
-    fn cpp_road_constants_match_w3d_road_buffer_h() {
-        crate::test_support::ensure_ambient_host();
-        assert_eq!(MAX_SEG_VERTEX, 500);
-        assert_eq!(MAX_SEG_INDEX, 2000);
-        assert_eq!(DEFAULT_ROAD_SCALE, 8.0);
-        assert_eq!(MIN_ROAD_SEGMENT, 0.25);
-        assert_eq!(MAX_LINKS, 6);
-        assert_eq!(NUM_CORNERS, 4);
-        assert!((ROAD_FLOAT_AMOUNT - MAP_HEIGHT_SCALE / 8.0).abs() < 1.0e-6);
-        assert!((ROAD_MAX_ERROR - MAP_HEIGHT_SCALE * 1.1).abs() < 1.0e-6);
-    }
-
-    #[test]
-    fn min_road_segment_rejects_degenerate_span() {
-        crate::test_support::ensure_ambient_host();
-        assert!(
-            bake_straight_road_segment(
-                [0.0, 0.0],
-                [0.1, 0.0],
-                8.0,
-                1.0,
-                0.0,
-                85.0 / 512.0,
-                DEFAULT_ROAD_SCALE,
-                |_, _| 0.0,
-            )
-            .is_none()
-        );
-    }
-
-    #[test]
-    fn load_float_4pt_section_applies_float_amount_and_collapses_flat_columns() {
-        crate::test_support::ensure_ambient_host();
-        let baked = bake_straight_road_segment(
-            [0.0, 0.0],
-            [40.0, 0.0],
-            10.0,
-            1.0,
-            0.0,
-            85.0 / 512.0,
-            DEFAULT_ROAD_SCALE,
-            |_, _| 2.0,
-        )
-        .expect("road");
-        let (verts, indices) = baked;
-        assert!(!verts.is_empty());
-        assert_eq!(indices.len() % 3, 0);
-        for v in &verts {
-            assert!((v.z - (2.0 + ROAD_FLOAT_AMOUNT)).abs() < 1.0e-5);
-        }
-        // uCount = 40/10+1 = 5; flat terrain deletes interior columns.
-        assert!(verts.len() < 5 * 2);
-        assert!(verts.len() >= 4);
-        assert!(indices.len() >= 6);
-    }
-
-    #[test]
-    fn straight_road_uses_authored_width_in_texture_for_mesh_and_uv() {
-        crate::test_support::ensure_ambient_host();
-        // Roads.ini TwoLane: RoadWidth=35, RoadWidthInTexture=0.9.
-        // C++ addMapObject uses both for the physical half-width, while
-        // preloadRoadSegment keeps RoadWidth as the UV scale.
-        let width = 35.0;
-        let width_in_texture = 0.9;
-        let v_offset = 85.0 / 512.0;
-        let (vertices, _) = bake_straight_road_segment(
-            [0.0, 0.0],
-            [40.0, 0.0],
-            width,
-            width_in_texture,
-            0.0,
-            v_offset,
-            width,
-            |_, _| 0.0,
-        )
-        .expect("authored straight road");
-
-        let half_width = width * width_in_texture / 2.0;
-        assert!((vertices[0].y + half_width).abs() < 1.0e-5);
-        assert!((vertices[1].y - half_width).abs() < 1.0e-5);
-        assert!((vertices[0].v1 - (v_offset + half_width / (width * 4.0))).abs() < 1.0e-5);
-        assert!((vertices[1].v1 - (v_offset - half_width / (width * 4.0))).abs() < 1.0e-5);
-    }
-
-    #[test]
-    fn load_float_4pt_section_keeps_columns_when_height_error_exceeds_max() {
-        crate::test_support::ensure_ambient_host();
-        let baked = bake_straight_road_segment(
-            [0.0, 0.0],
-            [40.0, 0.0],
-            10.0,
-            1.0,
-            0.0,
-            85.0 / 512.0,
-            DEFAULT_ROAD_SCALE,
-            |x, _| {
-                // Non-linear bump: interpolated neighbors cannot reproduce the peak
-                // within C++ MAX_ERROR, so the column is retained.
-                if (x - 20.0).abs() < 6.0 { 8.0 } else { 0.0 }
-            },
-        )
-        .expect("road");
-        let (verts, indices) = baked;
-        let flat = bake_straight_road_segment(
-            [0.0, 0.0],
-            [40.0, 0.0],
-            10.0,
-            1.0,
-            0.0,
-            85.0 / 512.0,
-            DEFAULT_ROAD_SCALE,
-            |_, _| 0.0,
-        )
-        .expect("flat");
-        assert!(verts.len() > flat.0.len());
-        assert!(indices.len() > flat.1.len());
-        assert!(
-            verts
-                .iter()
-                .any(|v| (v.z - (8.0 + ROAD_FLOAT_AMOUNT)).abs() < 1.0e-4)
-        );
-        assert!(
-            verts
-                .iter()
-                .any(|v| (v.z - ROAD_FLOAT_AMOUNT).abs() < 1.0e-4)
-        );
-    }
-
-    #[test]
-    fn load_float_4pt_section_uv_matches_cpp_dot_product_formula() {
-        crate::test_support::ensure_ambient_host();
-        let (verts, _) = load_float_4pt_section(
-            [0.0, 0.0],
-            [0.0, 5.0],
-            [20.0, 0.0],
-            [[0.0, -5.0], [20.0, -5.0], [0.0, 5.0], [20.0, 5.0]],
-            0.0,
-            85.0 / 512.0,
-            8.0,
-            8.0,
-            |_, _| 0.0,
-        );
-        assert!(verts.len() >= 2);
-        // At loc, bottom-left offset is (0,-5): U=0, V=-5 after normalize N=(0,1)
-        // v1 = vOffset - V/(vScale*4)
-        let expected_v = 85.0 / 512.0 - (-5.0) / (8.0 * 4.0);
-        assert!((verts[0].v1 - expected_v).abs() < 1.0e-4);
-        assert!(verts[0].u1.abs() < 1.0e-4);
     }
 
     #[test]
@@ -1642,15 +1339,6 @@ mod tests {
             assert_eq!(uploaded.color, unpack_bgra_rgb(expected));
             assert_eq!(uploaded.tex_coords, [cpu.u1, cpu.v1]);
         }
-    }
-
-    #[test]
-    fn cpp_bridge_constants_match_w3d_bridge_buffer_h() {
-        crate::test_support::ensure_ambient_host();
-        assert_eq!(MAX_BRIDGE_VERTEX, 12_000);
-        assert_eq!(MAX_BRIDGE_INDEX, 24_000);
-        assert_eq!(MAX_BRIDGES, 200);
-        assert_eq!(BRIDGE_FLOAT_AMT, 0.25);
     }
 
     #[test]

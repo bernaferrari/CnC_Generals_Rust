@@ -197,15 +197,6 @@ client_random: &mut self.client_random,
         )
     }
 
-    pub fn split_load_screen_runtime_and_pump<'a>(
-        &'a mut self,
-        menu_audio: &'a mut dyn crate::gui::menu_audio::MenuAudioEffects,
-    ) -> (
-        crate::gui::load_screen::LoadScreenOperation<'_>,
-        crate::gui::load_screen::LoadScreenPresentationPump<'_>,
-    ) {
-        self.split_load_screen_services(menu_audio)
-    }
     pub fn split_load_screen_services<'a>(
         &'a mut self,
         menu_audio: &'a mut dyn crate::gui::menu_audio::MenuAudioEffects,

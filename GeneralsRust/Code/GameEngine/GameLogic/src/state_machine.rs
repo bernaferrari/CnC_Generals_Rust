@@ -1158,42 +1158,6 @@ impl StateMachine {
         self.control.internal_clear();
     }
 
-    /// Reset to default state
-    pub fn reset_to_default_state(&mut self) -> StateReturnType {
-        if self.control.locked {
-            return StateReturnType::Failure;
-        }
-
-        if !self.control.default_state_inited {
-            return StateReturnType::Failure;
-        }
-
-        if let Some(current_id) = self.control.current_state_id {
-            if let Some(current_state) = self.state_map.get_mut(&current_id) {
-                current_state.on_exit(StateExitType::Reset);
-            }
-        }
-        self.control.current_state_id = None;
-        self.control.sleep_till = 0;
-        self.control.internal_clear();
-
-        self.internal_set_state(self.control.default_state_id)
-    }
-
-    /// Initialize default state
-    pub fn init_default_state(&mut self) -> StateReturnType {
-        if self.control.default_state_inited {
-            return StateReturnType::Failure;
-        }
-
-        if self.control.default_state_id == INVALID_STATE_ID {
-            return StateReturnType::Failure;
-        }
-
-        self.control.default_state_inited = true;
-        self.internal_set_state(self.control.default_state_id)
-    }
-
     /// Change the current state of the machine
     pub fn set_current_state(&mut self, new_state_id: StateId) -> StateReturnType {
         if self.control.locked {

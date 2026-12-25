@@ -5,10 +5,7 @@
 //! and streaming optimizations.
 
 use crate::fx_list::{DisplayDynamicLight, do_the_dynamic_light};
-use crate::terrain::{
-    HeightMap, TerrainConfig, TerrainError, TerrainLOD, TerrainModification, TerrainResult,
-    TerrainVertex, calculate_terrain_lod,
-};
+use crate::terrain::{HeightMap, TerrainConfig, TerrainError, TerrainLOD, TerrainResult, TerrainVertex, calculate_terrain_lod};
 use glam::{Mat4, Vec2, Vec3};
 use rayon::prelude::*;
 use std::collections::HashMap;
@@ -74,9 +71,6 @@ pub(super) const COLOR_FLOOR: f32 = 0.35;
 
 /// Unique identifier for terrain chunks
 pub type ChunkId = u32;
-
-/// Size of terrain chunks in world units
-pub const CHUNK_SIZE: f32 = 128.0;
 
 /// Map cells per side of one terrain chunk: C++ `VERTEX_BUFFER_TILE_LENGTH`
 /// (HeightMap.h), the 32x32-cell block each heightmap vertex buffer covers.

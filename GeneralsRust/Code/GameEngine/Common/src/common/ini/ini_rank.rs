@@ -346,36 +346,6 @@ impl RankInfoStore {
         Ok(sciences)
     }
 
-    /// Get rank level for a given skill points total
-    /// Helper function to determine current rank based on accumulated skill points
-    pub fn get_rank_level_for_skill_points(&self, skill_points: i32) -> i32 {
-        let mut level = 1;
-
-        for (idx, info) in self.rank_infos.iter().enumerate() {
-            let info = info.get_final_override();
-            if skill_points >= info.skill_points_needed {
-                level = (idx + 1) as i32;
-            } else {
-                break;
-            }
-        }
-
-        level
-    }
-
-    /// Get total science purchase points granted up to a given rank level
-    pub fn get_total_purchase_points_up_to_level(&self, level: i32) -> u32 {
-        let mut total = 0u32;
-
-        for i in 0..level.min(self.rank_infos.len() as i32) {
-            total += self.rank_infos[i as usize]
-                .get_final_override()
-                .science_purchase_points_granted;
-        }
-
-        total
-    }
-
 }
 
 impl Default for RankInfoStore {

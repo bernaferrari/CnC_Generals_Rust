@@ -65,18 +65,6 @@ pub fn get_font(name: &str, point_size: i32, bold: bool) -> Option<Arc<GameFont>
         .ok()
 }
 
-/// C++ parity: `FontLibrary::firstFont()` — returns the first loaded font.
-pub fn first_font() -> Option<Arc<GameFont>> {
-    lock_or_recover(&get_font_library()).first_font()
-}
-
-/// C++ parity: `FontLibrary::nextFont(font)` — returns the font after `desc`.
-/// In C++ this followed the `next` pointer on the linked list.
-/// Rust follows the same newest-first traversal through the owned order list.
-pub fn next_font(desc: &FontDesc) -> Option<Arc<GameFont>> {
-    lock_or_recover(&get_font_library()).next_font(desc)
-}
-
 /// C++ parity: `FontLibrary::getCount()` — number of unique fonts loaded.
 pub fn get_count() -> usize {
     lock_or_recover(&get_font_library()).get_count()

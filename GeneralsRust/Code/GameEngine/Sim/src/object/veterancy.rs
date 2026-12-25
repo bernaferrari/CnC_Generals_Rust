@@ -190,21 +190,6 @@ pub fn gain_exp_for_level_target(
     Some((target, needed))
 }
 
-/// C++ `ExperienceTracker::setVeterancyLevel` / `setMinVeterancyLevel` XP
-/// seeding: an assigned rank resets the ledger to the template minimum for
-/// that level. Returns the seed for `level`, or `None` when the assignment
-/// would not change the current level.
-pub fn exact_level_assignment(
-    current_level: VeterancyLevel,
-    level: VeterancyLevel,
-    thresholds: [f32; 3],
-) -> Option<f32> {
-    if current_level == level {
-        return None;
-    }
-    Some(experience_required_for_level(level, thresholds))
-}
-
 /// C++ `setMinVeterancyLevel`: never lowers rank; the `<=` comparison is on
 /// the enum order itself.
 pub fn min_level_assignment(
@@ -227,21 +212,6 @@ pub fn veterancy_health_bonus_scale(
     new_level: VeterancyLevel,
 ) -> f32 {
     health_bonus[level_index(new_level)] / health_bonus[level_index(previous_level)]
-}
-
-/// C++ `ActiveBody::onVeterancyLevelChanged`:
-/// `setMaxHealth(m_maxHealth * (newBonus/oldBonus), PRESERVE_RATIO)`.
-///
-/// The multiplication uses the body's *current* maximum, so other max-health
-/// upgrades survive promotion. Returns the new maximum before any host-side
-/// clamping policy.
-pub fn veterancy_scaled_max_health(
-    current_max_health: f32,
-    health_bonus: &[f32],
-    previous_level: VeterancyLevel,
-    new_level: VeterancyLevel,
-) -> f32 {
-    current_max_health * veterancy_health_bonus_scale(health_bonus, previous_level, new_level)
 }
 
 /// Exclusive veterancy flag triple `(veteran, elite, heroic)`.
@@ -355,23 +325,6 @@ mod tests {
         assert!(gain_exp_for_level_target(VeterancyLevel::Rookie, 0.0, 0, RETAIL_THRESHOLDS).is_none());
         assert!(can_gain_exp_for_level(VeterancyLevel::Elite, 2));
         assert!(!can_gain_exp_for_level(VeterancyLevel::Heroic, 1));
-    }
-
-    #[test]
-    fn exact_and_min_assignments_seed_template_thresholds() {
-        assert_eq!(exact_level_assignment(VeterancyLevel::Rookie, VeterancyLevel::Elite, RETAIL_THRESHOLDS), Some(150.0));
-        assert_eq!(exact_level_assignment(VeterancyLevel::Veteran, VeterancyLevel::Veteran, RETAIL_THRESHOLDS), None);
-        assert_eq!(min_level_assignment(VeterancyLevel::Veteran, VeterancyLevel::Rookie, RETAIL_THRESHOLDS), None);
-        assert_eq!(min_level_assignment(VeterancyLevel::Veteran, VeterancyLevel::Heroic, RETAIL_THRESHOLDS), Some(300.0));
-    }
-
-    #[test]
-    fn health_scale_uses_receiving_table_ratio() {
-        let table = [1.0, 1.2, 1.3, 1.5, 1.0, 1.0, 1.0, 1.0];
-        let scale = veterancy_health_bonus_scale(&table, VeterancyLevel::Rookie, VeterancyLevel::Veteran);
-        assert!((scale - 1.2).abs() < 1e-6);
-        let max = veterancy_scaled_max_health(200.0, &table, VeterancyLevel::Rookie, VeterancyLevel::Veteran);
-        assert!((max - 240.0).abs() < 1e-4);
     }
 
     #[test]

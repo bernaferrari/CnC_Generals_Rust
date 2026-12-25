@@ -22,7 +22,6 @@ pub mod object_data_provider;
 pub mod radar_notifier;
 pub mod rank_info;
 pub mod shroud_manager;
-pub mod thing_factory_bridge;
 
 // Game initialization system modules
 pub mod game_initialization;
@@ -39,11 +38,7 @@ pub use map_loader::{
 };
 
 pub use game_engine::common::rts::player_template::PlayerTemplate;
-pub use player_init::{
-    DEFAULT_PLAYER_COLORS, DEFAULT_STARTING_MONEY, Difficulty, MAX_PLAYER_COUNT, Player,
-    PlayerColor, PlayerIndex, PlayerInitializer, PlayerList, PlayerRelationship,
-    make_observer_template, make_player_template,
-};
+pub use player_init::{DEFAULT_PLAYER_COLORS, DEFAULT_STARTING_MONEY, Difficulty, MAX_PLAYER_COUNT, Player, PlayerColor, PlayerIndex, PlayerInitializer, PlayerList, PlayerRelationship, make_player_template};
 
 pub use game_start::{
     AIPlayerState, CameraPosition, FogOfWar, GameStartSequence, MinimapGenerator, ScriptResult,

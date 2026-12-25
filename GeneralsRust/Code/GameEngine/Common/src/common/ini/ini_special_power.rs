@@ -281,9 +281,6 @@ impl SpecialPowerTemplate {
         !self.name.is_empty()
     }
 
-    pub fn has_prerequisite_science(&self, science: &AsciiString) -> bool {
-        self.prerequisite_science.contains(science)
-    }
 }
 
 /// Special power store - manages all special power templates
@@ -327,12 +324,6 @@ impl SpecialPowerStore {
             .iter()
             .filter_map(|name| self.templates.get(name.as_str()))
             .find(|template| template.id == id)
-    }
-
-    /// Get a template by vector index, matching C++ WorldBuilder access.
-    pub fn get_template_by_index(&self, index: usize) -> Option<&SpecialPowerTemplate> {
-        let name = self.template_order.get(index)?;
-        self.templates.get(name.as_str())
     }
 
     /// Find a mutable template by name
@@ -410,18 +401,6 @@ impl SpecialPowerStore {
             .collect()
     }
 
-    /// Get templates by type
-    pub fn get_templates_by_type(
-        &self,
-        power_type: &SpecialPowerType,
-    ) -> Vec<&SpecialPowerTemplate> {
-        self.template_order
-            .iter()
-            .filter_map(|name| self.templates.get(name.as_str()))
-            .filter(|t| &t.power_type == power_type)
-            .collect()
-    }
-
     /// Clear all templates
     pub fn clear(&mut self) {
         self.templates.clear();
@@ -471,10 +450,6 @@ fn special_power_store()
     cell.read_arc()
 }
 
-pub fn initialize_special_power_store() {
-    let _ = ini_special_power_cell();
-}
-
 pub fn get_special_power_store()
 -> Option<ProjectedReadGuard<crate::common::ini_stores::AssetIniDefs, SpecialPowerStore>> {
     Some(special_power_store())
@@ -508,92 +483,6 @@ fn parse_u32_field(field_name: &str, value: &str) -> SpecialPowerResult<u32> {
     value.parse::<u32>().map_err(|e| {
         SpecialPowerError::ParseError(format!("Invalid {} value '{}': {}", field_name, value, e))
     })
-}
-
-/// INI parsing functions for special powers
-pub struct IniSpecialPower;
-
-impl IniSpecialPower {
-    /// Parse special power definition - equivalent to INI::parseSpecialPowerDefinition
-    pub fn parse_special_power_definition(name: AsciiString) -> SpecialPowerResult<()> {
-        // Validate name
-        if name.is_empty() {
-            return Err(SpecialPowerError::InvalidName);
-        }
-
-        // Initialize store if needed
-        initialize_special_power_store();
-
-        // Delegate to SpecialPowerStore
-        SpecialPowerStore::parse_special_power_definition(name)
-    }
-
-    /// Parse a complete special power block from INI data
-    pub fn parse_special_power_block(
-        name: AsciiString,
-        properties: HashMap<String, String>,
-    ) -> SpecialPowerResult<SpecialPowerTemplate> {
-        // Validate name
-        if name.is_empty() {
-            return Err(SpecialPowerError::InvalidName);
-        }
-
-        // Create template
-        let mut template = SpecialPowerTemplate::new(name);
-
-        // Update template from properties
-        template.update_from_properties(&properties)?;
-
-        // Validate template
-        if !template.is_valid() {
-            return Err(SpecialPowerError::ParseError(
-                "Invalid special power template configuration".to_string(),
-            ));
-        }
-
-        Ok(template)
-    }
-
-    /// Register a special power template
-    pub fn register_template(template: SpecialPowerTemplate) -> SpecialPowerResult<()> {
-        initialize_special_power_store();
-
-        let mut store = get_special_power_store_mut()
-            .ok_or_else(|| SpecialPowerError::StoreError("Store not initialized".to_string()))?;
-
-        store.register_template(template);
-        Ok(())
-    }
-
-    pub fn register_definition(
-        name: AsciiString,
-        properties: HashMap<String, String>,
-        load_type: INILoadType,
-    ) -> SpecialPowerResult<()> {
-        if name.is_empty() {
-            return Err(SpecialPowerError::InvalidName);
-        }
-
-        initialize_special_power_store();
-
-        let mut store = get_special_power_store_mut()
-            .ok_or_else(|| SpecialPowerError::StoreError("Store not initialized".to_string()))?;
-        store.register_definition(name, &properties, load_type)
-    }
-
-    /// Find a special power template by name
-    pub fn find_template_by_name(name: &AsciiString) -> Option<SpecialPowerTemplate> {
-        if let Some(store) = get_special_power_store() {
-            store.find_template(name).cloned()
-        } else {
-            None
-        }
-    }
-
-    /// Validate special power name format
-    pub fn validate_name(name: &AsciiString) -> bool {
-        !name.is_empty() && name.len() < 128 // Reasonable length limit
-    }
 }
 
 #[cfg(test)]
@@ -831,69 +720,6 @@ mod tests {
     }
 
     #[test]
-    fn special_power_block_rejects_fields_outside_cpp_parse_table() {
-        let mut properties = HashMap::new();
-        properties.insert("Type".to_string(), "Nuke".to_string());
-        assert!(
-            IniSpecialPower::parse_special_power_block(AsciiString::from("RustType"), properties)
-                .is_err()
-        );
-
-        let mut properties = HashMap::new();
-        properties.insert("RechargeTime".to_string(), "120".to_string());
-        assert!(
-            IniSpecialPower::parse_special_power_block(
-                AsciiString::from("RustRechargeTime"),
-                properties
-            )
-            .is_err()
-        );
-
-        let mut properties = HashMap::new();
-        properties.insert("TotallyUnknown".to_string(), "value".to_string());
-        assert!(
-            IniSpecialPower::parse_special_power_block(
-                AsciiString::from("UnknownSpecialPowerField"),
-                properties
-            )
-            .is_err()
-        );
-    }
-
-    #[test]
-    fn special_power_block_rejects_malformed_cpp_values() {
-        let mut properties = HashMap::new();
-        properties.insert("ReloadTime".to_string(), "later".to_string());
-        assert!(
-            IniSpecialPower::parse_special_power_block(
-                AsciiString::from("BadReloadTime"),
-                properties
-            )
-            .is_err()
-        );
-
-        let mut properties = HashMap::new();
-        properties.insert("ViewObjectRange".to_string(), "far".to_string());
-        assert!(
-            IniSpecialPower::parse_special_power_block(
-                AsciiString::from("BadViewObjectRange"),
-                properties
-            )
-            .is_err()
-        );
-
-        let mut properties = HashMap::new();
-        properties.insert("SharedSyncedTimer".to_string(), "sometimes".to_string());
-        assert!(
-            IniSpecialPower::parse_special_power_block(
-                AsciiString::from("BadSharedSyncedTimer"),
-                properties
-            )
-            .is_err()
-        );
-    }
-
-    #[test]
     fn test_prerequisite_science() {
         let mut template = SpecialPowerTemplate::new(AsciiString::from("TestPower"));
         template
@@ -905,11 +731,4 @@ mod tests {
         assert_eq!(template.required_science, crate::common::rts::SCIENCE_INVALID);
     }
 
-    #[test]
-    fn test_validate_name() {
-        assert!(IniSpecialPower::validate_name(&AsciiString::from(
-            "ValidName"
-        )));
-        assert!(!IniSpecialPower::validate_name(&AsciiString::from("")));
-    }
 }

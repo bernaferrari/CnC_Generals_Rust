@@ -19,7 +19,7 @@ pub mod tga_loader;
 
 // Re-export texture types (avoid ambiguity by being specific)
 pub use texture::TextureClass;
-pub use texture_base::{PoolType, TexAssetType, TextureBaseClass, VolumeTextureClass};
+pub use texture_base::{PoolType, TexAssetType, TextureBaseClass};
 pub use texture_filter::*;
 pub use texture_loader::*;
 
@@ -29,13 +29,9 @@ pub use dds_loader::{
     DdsCompression, DdsData, DdsTextureType, decode_dxt1, decode_dxt3, decode_dxt5, load_dds_file,
     load_dds_from_memory,
 };
-pub use mipmap_generator::{MipmapConfig, MipmapFilter, MipmapGenerator, MipmapLevel};
 pub use texfcach::{TextureCacheConfig, TextureCacheStats, TextureFileCache};
 pub use texture_manager::{
     TextureManager, TextureManagerHealth, TextureManagerStats, TextureQualitySettings,
 };
-pub use texture_sampling::{
-    TextureAddressMode, TextureFilterQuality, TextureFilteringUtils, TextureSamplerManager,
-    TextureSamplingConfig, TextureUsage,
-};
+pub use texture_sampling::{TextureAddressMode, TextureFilterQuality, TextureSamplerManager, TextureSamplingConfig, TextureUsage};
 pub use tga_loader::{TgaData, load_tga_file, load_tga_from_memory};

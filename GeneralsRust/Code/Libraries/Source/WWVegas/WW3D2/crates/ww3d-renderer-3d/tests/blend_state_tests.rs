@@ -376,27 +376,6 @@ fn test_static_sort_categories() {
     );
 }
 
-/// Test DX8 blend constant compatibility
-/// Verifies that DirectX 8 blend value conversion works correctly
-#[test]
-fn test_dx8_blend_compatibility() {
-    let mut shader = ShaderClass::new();
-
-    // Test D3DBLEND constants conversion
-    // D3DBLEND_ZERO = 1, D3DBLEND_ONE = 2, etc.
-    shader.set_src_blend(1); // D3DBLEND_ZERO
-    assert_eq!(shader.get_src_blend_func(), SrcBlendFuncType::Zero);
-
-    shader.set_src_blend(2); // D3DBLEND_ONE
-    assert_eq!(shader.get_src_blend_func(), SrcBlendFuncType::One);
-
-    shader.set_src_blend(5); // D3DBLEND_SRCALPHA
-    assert_eq!(shader.get_src_blend_func(), SrcBlendFuncType::SrcAlpha);
-
-    shader.set_dest_blend(6); // D3DBLEND_INVSRCALPHA
-    assert_eq!(shader.get_dst_blend_func(), DstBlendFuncType::InvSrcAlpha);
-}
-
 /// Test blend mode material helper
 /// Verifies that the blend_mode() helper returns correct MaterialBlendMode
 #[test]
@@ -440,39 +419,6 @@ fn test_depth_write_blend_interaction() {
     // Additive should disable depth writes
     let additive = ShaderClass::get_additive_shader();
     assert_eq!(additive.get_depth_mask(), DepthMaskType::Disable);
-}
-
-/// Test complete shader state creation with blend functions
-/// Verifies create_from_components correctly sets all blend state
-#[test]
-fn test_complete_shader_creation() {
-    let src_blend = SrcBlendFuncType::SrcAlpha;
-    let dst_blend = DstBlendFuncType::InvSrcAlpha;
-
-    let shader = ShaderClass::create_from_components(
-        DepthCompareType::Lequal,
-        DepthMaskType::Enable,
-        ColorMaskType::Enable,
-        src_blend,
-        dst_blend,
-        FogFuncType::Disable,
-        PriGradientType::Modulate,
-        SecGradientType::Disable,
-        TexturingType::Enable,
-        AlphaTestType::Disable,
-        CullModeType::Enable,
-        DetailColorFuncType::Disable,
-        DetailAlphaFuncType::Disable,
-    );
-
-    assert_eq!(shader.get_depth_compare(), DepthCompareType::Lequal);
-    assert_eq!(shader.get_depth_mask(), DepthMaskType::Enable);
-    assert_eq!(shader.get_color_mask(), ColorMaskType::Enable);
-    assert_eq!(shader.get_src_blend_func(), src_blend);
-    assert_eq!(shader.get_dst_blend_func(), dst_blend);
-    assert_eq!(shader.get_fog_func(), FogFuncType::Disable);
-    assert_eq!(shader.get_pri_gradient(), PriGradientType::Modulate);
-    assert_eq!(shader.get_texturing(), TexturingType::Enable);
 }
 
 /// Test that the WGSL alpha-test discard is gated on the authored

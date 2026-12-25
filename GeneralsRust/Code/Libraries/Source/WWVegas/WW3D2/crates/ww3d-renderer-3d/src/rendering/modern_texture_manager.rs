@@ -286,11 +286,6 @@ impl ModernTextureManager {
         &self.stats
     }
 
-    /// Reset frame statistics
-    pub fn reset_frame_stats(&mut self) {
-        self.stats.uploads_this_frame = 0;
-    }
-
     /// Get configuration
     pub fn get_config(&self) -> &TextureManagerConfig {
         &self.config

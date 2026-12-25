@@ -185,16 +185,3 @@ pub(super) fn ww_to_glam_mat4(m: ww3d_core::glam::Mat4) -> glam::Mat4 {
     glam::Mat4::from_cols_array(&cols)
 }
 
-#[inline]
-pub fn game_logic_to_wwvegas_transform(m: glam::Mat4) -> glam::Mat4 {
-    m
-}
-
-#[inline]
-pub fn game_logic_to_wwvegas_vec3(v: glam::Vec3) -> glam::Vec3 {
-    v
-}
-
-pub fn create_default_game_scene() -> Scene {
-    SceneBuilder::new("Game World".to_string()).build()
-}

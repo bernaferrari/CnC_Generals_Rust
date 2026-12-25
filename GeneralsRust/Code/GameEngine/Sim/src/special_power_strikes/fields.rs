@@ -915,11 +915,6 @@ impl HostParticleBeamField {
         }
     }
 
-    /// True when decay was forced early by a live-beam owner disable.
-    pub fn was_aborted(&self) -> bool {
-        self.live_decay_start_frame() < particle_decay_start_frame(self.spawn_frame)
-    }
-
     /// Width scalar for this beam, including an early owner-disable decay.
     /// C++ `LaserUpdate::setDecayFrames` starts that decay at scalar 1.0.
     pub fn width_scalar_at(&self, current_frame: u32) -> f32 {

@@ -52,23 +52,6 @@ impl TranslatorFactory {
         Arc::new(RwLock::new(HintSpy::new()))
     }
 
-    /// Create the standard set of translators with appropriate priorities
-    pub fn create_standard_translator_set() -> Vec<(Arc<RwLock<dyn GameMessageTranslator>>, u32)> {
-        let command_translator: Arc<RwLock<dyn GameMessageTranslator>> =
-            Self::create_command_translator();
-
-        vec![
-            (Self::create_window_translator(), 10), // Window input handling
-            (Self::create_meta_event_translator(), 20), // Meta key remapping
-            (Self::create_hot_key_translator(), 25), // UI hotkeys
-            (Self::create_place_event_translator(), 30), // Placement handling
-            (Self::create_gui_command_translator(), 40), // UI commands
-            (Self::create_selection_translator(), 50), // Selection handling
-            (Self::create_look_at_translator(), 60), // Camera movement
-            (command_translator, 70),               // Command processing
-            (Self::create_hint_spy(), 100),         // Hints and feedback
-        ]
-    }
 }
 
 impl Default for TranslatorFactory {

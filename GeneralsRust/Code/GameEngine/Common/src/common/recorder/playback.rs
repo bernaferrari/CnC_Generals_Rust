@@ -306,28 +306,6 @@ impl Recorder {
         Ok(true)
     }
 
-    /// Load replay header from file without entering playback mode.
-    pub fn load_replay_header(&mut self, filename: String) -> Result<ReplayHeader, std::io::Error> {
-        let mut header = ReplayHeader::default();
-        header.for_playback = false;
-        header.filename = filename;
-
-        if !self.read_replay_header(&mut header)? {
-            return Err(std::io::Error::new(
-                std::io::ErrorKind::InvalidData,
-                "Invalid replay header",
-            ));
-        }
-
-        Ok(header)
-    }
-
-    /// Start replay analysis mode (C++ `analyzeReplay`).
-    pub fn analyze_replay(&mut self, filename: String) -> Result<bool, std::io::Error> {
-        self.doing_analysis = true;
-        self.playback_file(filename)
-    }
-
     /// Check whether replay analysis is still running (C++ `isAnalysisInProgress`).
     pub fn is_analysis_in_progress(&self) -> bool {
         self.mode == RecorderMode::Playback && self.next_frame != -1

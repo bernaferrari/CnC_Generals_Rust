@@ -1142,65 +1142,6 @@ mod semantic_admission_tests {
             use_tree_sway: true,
         }
     }
-    #[test]
-    fn map_loading_constructor_needs_no_tod_or_audio_submission() {
-        crate::test_support::ensure_ambient_host();
-        use game_engine::common::audio::audio_event_rts::{AC_LOOP, ST_GLOBAL};
-        use game_engine::common::audio::{AudioEventInfo, AudioManager};
-
-        let (mut catalog, plan) = content_with_ambient();
-        let device = std::sync::Arc::new(std::sync::Mutex::new({
-            let mut audio = AudioManager::new();
-            audio.init();
-            audio.register_audio_event_info(AudioEventInfo {
-                audio_name: "MapAmbient".into(),
-                sounds: vec!["map_ambient_sample".into()],
-                type_field: ST_GLOBAL,
-                control: AC_LOOP,
-                loop_count: 0,
-                ..Default::default()
-            });
-            audio
-        }));
-        let mut world = NativeDrawableWorld::new();
-        let instance = game_engine::common::audio::AudioInstance::default();
-        let mut owner = world.borrow_native_with_audio(Some(&device), Some(&instance));
-        let key = owner
-            .admit_semantic_drawable_with_content(
-                entry(52, plan),
-                NativeDrawableBirthContext {
-                    loading_map: true,
-                    in_load_game: false,
-                },
-                0,
-                catalog.module_factory_mut(),
-                ReceivingDrawablePolicy {
-                    time_of_day: None,
-                    ..policy()
-                },
-                &mut NativeParticleRetirementService,
-                |_| Ok(()),
-            )
-            .expect("map-load constructor does not need presentation TOD/locality");
-        drop(owner);
-        let draw = world
-            .state
-            .drawable_map
-            .get(&key.drawable_id)
-            .unwrap()
-            .as_any()
-            .downcast_ref::<BasicDrawable>()
-            .unwrap();
-        // Ambient enable flags are module-private; map-load leaves the event inactive.
-        assert!(!draw.ambient_sound_is_active());
-        assert_eq!(
-            device
-                .lock()
-                .unwrap()
-                .pending_play_request_count_for("MapAmbient"),
-            0
-        );
-    }
     fn entry(
         id: u32,
         plan: Arc<game_engine::common::thing::thing_template::AdmittedReceivingTemplate>,

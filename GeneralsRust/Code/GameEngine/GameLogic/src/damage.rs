@@ -5,7 +5,7 @@
 
 use crate::common::{AsciiString, Bool, Coord3D, ObjectID, ObjectStatusTypes, Real, ThingTemplate};
 pub use crate::common::{BodyDamageType, PlayerMaskType};
-pub use generals_sim::damage::{DAMAGE_TYPE_COUNT, DAMAGE_TYPE_FLAG_NAMES, DAMAGE_TYPE_FLAGS_ALL, DEATH_TYPE_FLAGS_ALL, DEATH_TYPE_FLAGS_NONE, DamageType, DamageTypeFlags, DeathType, DeathTypeFlags, HUGE_DAMAGE_AMOUNT, flag_parsing, get_damage_type_flag, get_death_type_flag, is_health_damaging_damage, is_subdual_damage, set_death_type_flag};
+pub use generals_sim::damage::{DAMAGE_TYPE_COUNT, DAMAGE_TYPE_FLAG_NAMES, DAMAGE_TYPE_FLAGS_ALL, DEATH_TYPE_FLAGS_ALL, DamageType, DamageTypeFlags, DeathType, DeathTypeFlags, HUGE_DAMAGE_AMOUNT, flag_parsing, get_damage_type_flag, get_death_type_flag, is_health_damaging_damage, is_subdual_damage, set_death_type_flag};
 use std::sync::Arc;
 
 /// Convenience aliases for body damage states used throughout legacy modules.

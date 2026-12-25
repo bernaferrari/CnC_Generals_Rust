@@ -31,7 +31,7 @@ pub use class_registry::{
     ClassRegistry, ClassRegistryError,
 };
 pub use classid::{ClassID, RenderObjClassId};
-pub use dllist::{DLListClass, DLListNode};
+pub use dllist::DLListNode;
 pub use errors::{W3DError, W3DResult};
 pub use glam;
 pub use w3d_format::*;
@@ -40,28 +40,17 @@ pub use ww3d::{Ww3dContext, FrameStats, PrelitMode, WW3D, WW3DClass};
 pub use wwstring::StringClass;
 
 // Re-export commonly used types
-pub use animation::{
-    AnimationChannel, AnimationController, AnimationInstance, AnimationMode, Hierarchy,
-    HierarchyAnimation, Pivot,
-};
+pub use animation::{AnimationChannel, AnimationMode, Hierarchy, HierarchyAnimation, Pivot};
 pub use asset_manager::{
     AssetHandle, AssetLoader, AssetManager, AssetStatus,
 };
-pub use lighting::{Attenuation, Light, LightEnvironment, LightType};
-pub use material::{
-    BlendMode, Color, CullMode, DepthCompare, MaterialInfo, MaterialLibrary, MaterialPass, Shader,
-    ShaderType, TextureStage, VertexMaterial,
-};
-pub use mesh::{
-    Mesh, MeshBuilder, MeshGeometry, Triangle, Vertex, create_cube_mesh, create_quad_mesh,
-};
-pub use render_object::{AABox, BoundingSphere, Ray, RayCollisionResult, RenderInfo, RenderObject, RenderObjectCollection, SpecialRenderInfo, SpecialRenderMode};
+pub use lighting::{Attenuation, Light, LightType};
+pub use material::{BlendMode, Color, CullMode, DepthCompare, MaterialInfo, MaterialPass, Shader, ShaderType, TextureStage, VertexMaterial};
+pub use mesh::{Mesh, MeshGeometry, Triangle, Vertex};
+pub use render_object::{AABox, BoundingSphere, Ray, RayCollisionResult, RenderInfo, RenderObject, SpecialRenderInfo, SpecialRenderMode};
 pub use scene::{Camera, Frustum, Layer, ProjectionType, Scene, SceneBuilder};
-pub use texture::{
-    Texture, TextureAnimation, TextureAnimationType, TextureData, TextureDimensions, TextureFormat,
-    TextureLoader, TextureManager, create_checkerboard_texture, create_solid_color_texture,
-};
-pub use w3d_io::{W3DChunk, W3DReader, W3DWriter, load_w3d_file};
+pub use texture::{Texture, TextureAnimation, TextureAnimationType, TextureData, TextureDimensions, TextureFormat, TextureLoader, TextureManager};
+pub use w3d_io::{W3DChunk, W3DReader, load_w3d_file};
 
 /// Compatibility hook for callers using the compiled-in WW3D class tables.
 pub fn ensure_class_registry_initialized() {}

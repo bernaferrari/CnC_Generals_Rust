@@ -63,11 +63,6 @@ impl TerrainVertex {
         self.position = [position.x, position.y, position.z];
     }
 
-    /// Update the normal using a glam vector.
-    pub fn set_normal(&mut self, normal: Vec3) {
-        self.normal = [normal.x, normal.y, normal.z];
-    }
-
     /// GPU vertex buffer layout descriptor for the live terrain shader.
     pub fn desc<'a>() -> wgpu::VertexBufferLayout<'a> {
         use std::mem::size_of;

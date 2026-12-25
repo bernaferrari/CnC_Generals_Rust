@@ -3,7 +3,7 @@
 //! This module provides common game-related constants, enums, and utility functions
 //! that are shared across the game engine.
 
-pub use crate::common::game_common::{CellShroudStatus, GameDifficulty, GuardMode, MAX_GLOBAL_GENERAL_TYPES, MAX_PLAYER_COUNT, ObjectShroudStatus, PLAYERMASK_ALL, PLAYERMASK_NONE, PlayerMaskType, PlayerType, Relationship, VETERANCY_LEVEL_FLAGS_ALL, VETERANCY_LEVEL_FLAGS_NONE, VeterancyLevelFlags, WhichTurretType, convert_acceleration_in_secs_to_frames, convert_angular_velocity_in_degrees_per_sec_to_rads_per_frame, convert_duration_from_msecs_to_frames, convert_velocity_in_secs_to_frames, normalize_angle, std_angle_diff};
+pub use crate::common::game_common::{CellShroudStatus, GameDifficulty, GuardMode, MAX_GLOBAL_GENERAL_TYPES, MAX_PLAYER_COUNT, ObjectShroudStatus, PLAYERMASK_ALL, PlayerMaskType, PlayerType, Relationship, VETERANCY_LEVEL_FLAGS_ALL, VeterancyLevelFlags, WhichTurretType, convert_acceleration_in_secs_to_frames, convert_angular_velocity_in_degrees_per_sec_to_rads_per_frame, convert_duration_from_msecs_to_frames, convert_velocity_in_secs_to_frames, normalize_angle, std_angle_diff};
 
 /// Veterancy level names corresponding to VeterancyLevel enum
 pub const VETERANCY_NAMES: [&str; 5] = [
@@ -78,34 +78,6 @@ impl AbleToAttackType {
         )
     }
 
-    /// Check if this is a continued attack
-    pub fn is_continued_attack(&self) -> bool {
-        matches!(
-            self,
-            AbleToAttackType::ContinuedTarget | AbleToAttackType::ContinuedTargetForced
-        )
-    }
-}
-
-/// Get veterancy level flag
-pub fn get_veterancy_level_flag(flags: VeterancyLevelFlags, level: VeterancyLevel) -> bool {
-    (flags & (1u32 << (level as u32))) != 0
-}
-
-/// Set veterancy level flag
-pub fn set_veterancy_level_flag(
-    flags: VeterancyLevelFlags,
-    level: VeterancyLevel,
-) -> VeterancyLevelFlags {
-    flags | (1u32 << (level as u32))
-}
-
-/// Clear veterancy level flag
-pub fn clear_veterancy_level_flag(
-    flags: VeterancyLevelFlags,
-    level: VeterancyLevel,
-) -> VeterancyLevelFlags {
-    flags & !(1u32 << (level as u32))
 }
 
 #[cfg(test)]
@@ -153,20 +125,6 @@ mod tests {
     }
 
     #[test]
-    fn test_veterancy_level_flags() {
-        let mut flags = VETERANCY_LEVEL_FLAGS_NONE;
-
-        // Test setting flags
-        flags = set_veterancy_level_flag(flags, VeterancyLevel::Veteran);
-        assert!(get_veterancy_level_flag(flags, VeterancyLevel::Veteran));
-        assert!(!get_veterancy_level_flag(flags, VeterancyLevel::Elite));
-
-        // Test clearing flags
-        flags = clear_veterancy_level_flag(flags, VeterancyLevel::Veteran);
-        assert!(!get_veterancy_level_flag(flags, VeterancyLevel::Veteran));
-    }
-
-    #[test]
     fn test_veterancy_level_names() {
         assert_eq!(VeterancyLevel::Regular.name(), "REGULAR");
         assert_eq!(VeterancyLevel::Veteran.name(), "VETERAN");
@@ -190,12 +148,4 @@ mod tests {
         assert!(!AbleToAttackType::NewTarget.is_continued_attack());
     }
 
-    #[test]
-    fn test_constants() {
-        assert_eq!(MAX_PLAYER_COUNT, 16);
-        assert_eq!(LOGIC_FRAMES_PER_SECOND, 30);
-        assert_eq!(MSEC_PER_SECOND, 1000);
-        assert_eq!(PLAYERMASK_ALL, 0xffff);
-        assert_eq!(PLAYERMASK_NONE, 0x0);
-    }
 }

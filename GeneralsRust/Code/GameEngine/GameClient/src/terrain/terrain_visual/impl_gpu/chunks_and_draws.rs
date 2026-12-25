@@ -64,29 +64,6 @@ fn merge_upload_ranges(spans: &mut Vec<DirtyByteSpan>, gap: usize) {
     });
 }
 
-/// Compute the byte span for columns `[start_col, end_col)` within one row.
-fn partial_row_byte_span(
-    row: usize,
-    row_stride_bytes: usize,
-    start_col: usize,
-    end_col: usize,
-    element_bytes: usize,
-) -> Option<DirtyByteSpan> {
-    if start_col >= end_col || row_stride_bytes == 0 || element_bytes == 0 {
-        return None;
-    }
-    let row_base = row.checked_mul(row_stride_bytes)?;
-    let start_off = start_col.checked_mul(element_bytes)?;
-    let end_off = end_col.checked_mul(element_bytes)?;
-    if end_off > row_stride_bytes {
-        return None;
-    }
-    Some(DirtyByteSpan {
-        start: row_base.checked_add(start_off)?,
-        end: row_base.checked_add(end_off)?,
-    })
-}
-
 /// Compute coalesced, 4-byte-aligned changed byte spans between two vertex snapshots.
 fn diff_vertex_dirty_spans(previous: &[TerrainVertex], next: &[TerrainVertex]) -> Vec<DirtyByteSpan> {
     let stride = std::mem::size_of::<TerrainVertex>();
@@ -759,138 +736,6 @@ impl TerrainVisualImpl {
         Ok(())
     }
 
-    fn select_stable_chunk_texture_ids(
-        &mut self,
-        _visible_chunk_ids: &[ChunkId],
-    ) -> [TextureId; MAX_TEXTURES_PER_CHUNK] {
-        // C++ composes every texture class into one combiner atlas
-        // (WorldHeightMap::getTerrainTexture), so all classes stay addressable.
-        // The live path binds only MAX_TEXTURES_PER_CHUNK slots per chunk, so
-        // rank the map's classes by actual tile usage instead of taking the
-        // first four in map order — a >4-class map no longer collapses every
-        // under-represented class onto the fallback slot.
-        // WorldHeightMap.cpp:2142 builds resident texture data only when absent.
-        // Cache map-only ranking. The texture registry version catches late art.
-        if self.ranked_source_tile_classes.is_none() {
-            #[cfg(test)]
-            {
-                self.texture_class_rank_builds += 1;
-            }
-            self.ranked_source_tile_classes = Some(self.rank_source_tile_classes());
-        }
-        self.refresh_source_class_texture_ids();
-
-        // The selection depends only on the registry-keyed class texture ids
-        // (refreshed above) plus the per-map rules and ranking, so a steady
-        // frame with an unchanged registry revision reuses the last selection.
-        // Rules reloads and full resets clear this cache alongside
-        // `source_class_texture_revision`.
-        let cache_key = self
-            .source_class_texture_revision
-            .as_ref()
-            .map(|revision| **revision as usize)
-            .unwrap_or(0);
-        if cache_key != 0 {
-            if let Some((key, cached)) = self.stable_texture_ids_cache {
-                if key == cache_key {
-                    return cached;
-                }
-            }
-        }
-
-        let mut selected_textures = [0; MAX_TEXTURES_PER_CHUNK];
-        let mut count = 0;
-        for class_idx in self
-            .ranked_source_tile_classes
-            .as_deref()
-            .unwrap_or_default()
-        {
-            if count == MAX_TEXTURES_PER_CHUNK {
-                break;
-            }
-            if let Some(texture_id) = self.source_class_texture_ids[*class_idx] {
-                if !selected_textures[..count].contains(&texture_id) {
-                    selected_textures[count] = texture_id;
-                    count += 1;
-                }
-            }
-        }
-
-        // Classes the map never places still keep their rule/textures eligible
-        // (paint rules, fallback terrain) before the global first-texture sink.
-        for rule in &self.texture_rules {
-            if count == MAX_TEXTURES_PER_CHUNK {
-                break;
-            }
-            let texture_id = rule.texture_id;
-            if texture_id == 0 || self.texture_system.get_texture(texture_id).is_none() {
-                continue;
-            }
-            if !selected_textures[..count].contains(&texture_id) {
-                selected_textures[count] = texture_id;
-                count += 1;
-            }
-        }
-
-        if count == 0 {
-            let fallback = self.texture_rules.first().map(|rule| rule.texture_id)
-                .or_else(|| self.texture_system.first_texture_id())
-                .unwrap_or(0);
-            let selected = [fallback; MAX_TEXTURES_PER_CHUNK];
-            self.stable_texture_ids_cache = Some((cache_key, selected));
-            return selected;
-        }
-
-        let fallback = selected_textures[0];
-        selected_textures[count..].fill(fallback);
-        self.stable_texture_ids_cache = Some((cache_key, selected_textures));
-        selected_textures
-    }
-
-    fn rank_source_tile_classes(&self) -> Vec<usize> {
-        let mut class_usage: HashMap<usize, u32> = HashMap::new();
-        if let Some(height_map) = self.height_map.as_ref() {
-            // TileData packs two orientation bits into each signed tile index.
-            // Count repeated indices before walking authored texture classes.
-            let mut tile_usage = vec![0u32; (i16::MAX as usize >> 2) + 1];
-            for &tile_ndx in &height_map.tile_ndxes {
-                tile_usage[(tile_ndx >> 2).max(0) as usize] += 1;
-            }
-            for &blend_index in height_map.blend_tile_ndxes.iter().chain(&height_map.extra_blend_tile_ndxes) {
-                if blend_index <= 0 {
-                    continue;
-                }
-                if let Some(blend) = height_map.blended_tiles.get(blend_index as usize) {
-                    let tile = (blend.blend_ndx >> 2).max(0) as u32;
-                    if let Some(count) = tile_usage.get_mut(tile as usize) {
-                        *count += 1;
-                    } else if let Some(class) =
-                        texture_class_index_from_ndx(tile, &self.source_tile_classes)
-                    {
-                        *class_usage.entry(class).or_insert(0) += 1;
-                    }
-                }
-            }
-            for (tile, count) in tile_usage.into_iter().enumerate() {
-                if count != 0
-                    && let Some(class) =
-                        texture_class_index_from_ndx(tile as u32, &self.source_tile_classes)
-                {
-                    *class_usage.entry(class).or_insert(0) += count;
-                }
-            }
-        }
-        let mut ranked_classes: Vec<usize> = class_usage.keys().copied().collect();
-        ranked_classes.sort_by(|a, b| {
-            class_usage[b].cmp(&class_usage[a]).then_with(|| {
-                self.source_tile_classes[*a]
-                    .first_tile
-                    .cmp(&self.source_tile_classes[*b].first_tile)
-            })
-        });
-        ranked_classes
-    }
-
     fn texture_id_for_class_name(&self, class_name: &str) -> Option<TextureId> {
         if let Some(id) = self.texture_system.registered_textures()
             .filter(|texture| texture.name.eq_ignore_ascii_case(class_name.trim()))
@@ -1475,11 +1320,6 @@ impl TerrainVisualImpl {
         self.sync_water_plane(device)
     }
 
-    pub fn record_water_draws(&self, pass: &mut RenderPass<'_>) {
-        self.record_water_plane(pass);
-        self.record_water_tracks(pass, false);
-    }
-
     fn record_water_plane(&self, pass: &mut RenderPass<'_>) {
         let Some(camera_bg) = self.terrain_camera_bind_group.as_ref() else {
             return;
@@ -1744,21 +1584,6 @@ mod chunk_buffer_update_tests {
             assert_eq!(span.start % CHUNK_COPY_ALIGNMENT, 0);
             assert_eq!(span.end % CHUNK_COPY_ALIGNMENT, 0);
         }
-    }
-
-    #[test]
-    fn partial_row_byte_span_computes_exact_offsets_and_rejects_invalid_bounds() {
-        assert_eq!(
-            partial_row_byte_span(3, 64, 2, 7, 4),
-            Some(DirtyByteSpan {
-                start: 3 * 64 + 8,
-                end: 3 * 64 + 28,
-            })
-        );
-        assert_eq!(partial_row_byte_span(0, 64, 5, 5, 4), None);
-        assert_eq!(partial_row_byte_span(0, 64, 6, 4, 4), None);
-        assert_eq!(partial_row_byte_span(1, 16, 2, 5, 4), None);
-        assert_eq!(partial_row_byte_span(usize::MAX, 16, 0, 1, 4), None);
     }
 
     #[test]

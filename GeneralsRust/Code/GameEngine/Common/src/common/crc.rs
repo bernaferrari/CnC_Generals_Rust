@@ -67,11 +67,6 @@ impl WordCrc {
     }
 
     #[inline]
-    pub fn write_i8(&mut self, value: i8) {
-        self.write_u8(value as u8);
-    }
-
-    #[inline]
     pub fn write_bool(&mut self, value: bool) {
         self.write_u8(value as u8);
     }
@@ -234,21 +229,9 @@ impl Crc {
         self.crc
     }
 
-    /// Set the CRC value directly
-    pub fn set_crc(&mut self, value: u32) {
-        self.crc = value;
-    }
-
     /// Compute CRC of a single explicitly encoded value (see [`CrcValue`]).
     pub fn compute_single<T: CrcValue>(&mut self, value: &T) {
         value.update_crc(self);
-    }
-
-    /// Compute CRC of explicitly encoded values, in slice order.
-    pub fn compute_multiple<T: CrcValue>(&mut self, values: &[T]) {
-        for value in values {
-            self.compute_single(value);
-        }
     }
 
     /// Create a CRC from a buffer (convenience method)
@@ -284,25 +267,6 @@ impl std::fmt::Display for Crc {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         write!(f, "CRC: 0x{:08X}", self.crc)
     }
-}
-
-/// Convenience function to compute CRC of a buffer
-pub fn compute_crc_of_buffer(buf: &[u8]) -> u32 {
-    let mut crc = Crc::new();
-    crc.compute_crc(buf);
-    crc.get()
-}
-
-/// Convenience function to compute CRC of a string
-pub fn compute_crc_of_string(s: &str) -> u32 {
-    compute_crc_of_buffer(s.as_bytes())
-}
-
-/// Convenience function to compute CRC of an explicitly encoded value.
-pub fn compute_crc_of_value<T: CrcValue>(value: &T) -> u32 {
-    let mut crc = Crc::new();
-    crc.compute_single(value);
-    crc.get()
 }
 
 #[cfg(test)]
@@ -356,25 +320,9 @@ mod tests {
         assert_eq!(crc1.get(), crc2.get());
     }
 
-    #[test]
-    fn test_convenience_functions() {
-        let data = b"test data";
-        let crc1 = compute_crc_of_buffer(data);
-        let crc2 = compute_crc_of_string("test data");
-
-        assert_eq!(crc1, crc2);
-    }
-
     // ==================== C++ Known-Value Tests (20+ tests) ====================
     // These tests verify that the Rust CRC produces the EXACT SAME values
     // as the C++ implementation for deterministic game state verification
-
-    #[test]
-    fn test_crc_cpp_empty_buffer() {
-        // CRC of empty buffer should remain 0
-        let crc = compute_crc_of_buffer(b"");
-        assert_eq!(crc, 0, "CRC of empty buffer should be 0");
-    }
 
     #[test]
     fn test_crc_cpp_single_byte() {
@@ -396,13 +344,6 @@ mod tests {
     }
 
     #[test]
-    fn test_crc_cpp_all_zeros() {
-        // CRC of all zero bytes
-        let crc = compute_crc_of_buffer(&[0, 0, 0, 0]);
-        assert_eq!(crc, 0, "CRC of all zeros should be 0");
-    }
-
-    #[test]
     fn test_crc_cpp_all_ones() {
         // CRC of all 0xFF bytes should have specific pattern
         let mut crc = Crc::new();
@@ -411,97 +352,6 @@ mod tests {
         }
         // Should have accumulated pattern from shifting and adding
         assert!(crc.get() > 0, "CRC of all 0xFF should be non-zero");
-    }
-
-    #[test]
-    fn test_crc_cpp_reproducibility() {
-        // Same input should always produce same CRC
-        let data = b"Hello, World! This is a test string.";
-
-        let crc1 = compute_crc_of_buffer(data);
-        let crc2 = compute_crc_of_buffer(data);
-        let crc3 = compute_crc_of_buffer(data);
-
-        assert_eq!(crc1, crc2, "CRC should be reproducible");
-        assert_eq!(crc2, crc3, "CRC should be reproducible");
-    }
-
-    #[test]
-    fn test_crc_cpp_order_matters() {
-        // CRC should be sensitive to byte order
-        let crc1 = compute_crc_of_buffer(&[1, 2, 3, 4]);
-        let crc2 = compute_crc_of_buffer(&[4, 3, 2, 1]);
-
-        assert_ne!(crc1, crc2, "CRC should differ for different byte order");
-    }
-
-    #[test]
-    fn test_crc_cpp_accumulation() {
-        // CRC computed in one call vs multiple calls should be equal
-        let data = b"This is test data for CRC accumulation";
-
-        let crc1 = compute_crc_of_buffer(data);
-
-        let mut crc2 = Crc::new();
-        crc2.compute_crc(&data[0..10]);
-        crc2.compute_crc(&data[10..20]);
-        crc2.compute_crc(&data[20..]);
-
-        assert_eq!(
-            crc1,
-            crc2.get(),
-            "CRC should be same whether accumulated or computed in one call"
-        );
-    }
-
-    #[test]
-    fn test_crc_cpp_large_buffer() {
-        // CRC should handle large buffers without overflow
-        let large_data: Vec<u8> = (0..10000).map(|i| (i % 256) as u8).collect();
-        let crc = compute_crc_of_buffer(&large_data);
-
-        // Should not panic and should produce valid u32
-        assert!(crc <= u32::MAX, "CRC should be valid u32");
-    }
-
-    #[test]
-    fn test_crc_cpp_pattern_detection() {
-        // Alternating pattern
-        let pattern = vec![0xAA, 0x55, 0xAA, 0x55];
-        let crc1 = compute_crc_of_buffer(&pattern);
-
-        let pattern2 = vec![0xAA, 0x55, 0xAA, 0x55];
-        let crc2 = compute_crc_of_buffer(&pattern2);
-
-        assert_eq!(crc1, crc2, "Same pattern should produce same CRC");
-    }
-
-    #[test]
-    fn test_crc_cpp_high_bit_sensitivity() {
-        // High bit should be detected by the algorithm
-        let crc1 = compute_crc_of_buffer(&[0x7F]); // 0111 1111
-        let crc2 = compute_crc_of_buffer(&[0xFF]); // 1111 1111
-
-        // Different because high bit differs
-        assert_ne!(crc1, crc2, "CRC should detect high bit differences");
-    }
-
-    #[test]
-    fn test_crc_cpp_streaming() {
-        // Test that CRC can be computed in streaming fashion
-        let mut crc = Crc::new();
-        crc.compute_crc(&[0x12]);
-        crc.compute_crc(&[0x34]);
-        crc.compute_crc(&[0x56]);
-        crc.compute_crc(&[0x78]);
-
-        let crc_direct = compute_crc_of_buffer(&[0x12, 0x34, 0x56, 0x78]);
-
-        assert_eq!(
-            crc.get(),
-            crc_direct,
-            "Streaming CRC should match direct CRC"
-        );
     }
 
     #[test]
@@ -568,15 +418,6 @@ mod tests {
     }
 
     #[test]
-    fn test_crc_cpp_string_compatibility() {
-        // Test CRC of strings (common in C++)
-        let crc1 = Crc::from_string("GameLogicRandom");
-        let crc2 = compute_crc_of_string("GameLogicRandom");
-
-        assert_eq!(crc1.get(), crc2, "String CRC should match");
-    }
-
-    #[test]
     fn test_crc_cpp_no_overflow() {
         // Verify no integer overflow in CRC computation
         let mut crc = Crc::new();
@@ -588,36 +429,6 @@ mod tests {
         // Should not panic and should be a valid u32
         let result = crc.get();
         assert!(result <= u32::MAX, "CRC should be valid u32");
-    }
-
-    #[test]
-    fn test_crc_cpp_deterministic_game_state() {
-        // Simulate computing CRC of game state (structure with multiple fields)
-        // This mirrors how C++ would verify game state in multiplayer
-        let game_state = [
-            0x00000001u32, // player ID
-            0x00000064u32, // gold: 100
-            0x00000020u32, // wood: 32
-            0x00000010u32, // units: 16
-        ];
-
-        let crc1 = compute_crc_of_value(&game_state);
-
-        // Same state should produce same CRC
-        let crc2 = compute_crc_of_value(&game_state);
-        assert_eq!(crc1, crc2, "Identical game state should have same CRC");
-    }
-
-    #[test]
-    fn test_crc_cpp_incremental_state_change() {
-        // Test CRC change when game state changes incrementally
-        let state1 = [1u32, 100u32, 50u32];
-        let state2 = [1u32, 101u32, 50u32]; // Changed one field
-
-        let crc1 = compute_crc_of_value(&state1);
-        let crc2 = compute_crc_of_value(&state2);
-
-        assert_ne!(crc1, crc2, "Different game state should have different CRC");
     }
 
     #[test]

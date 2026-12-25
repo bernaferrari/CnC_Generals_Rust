@@ -344,45 +344,6 @@ impl ScoreKeeper {
         }
     }
 
-    /// Remove an object from the built count (for cancelled/destroyed during construction)
-    /// Matches C++ ScoreKeeper.cpp lines 160-194
-    ///
-    /// # Arguments
-    /// * `template_name` - Name of the object template
-    /// * `kind_of_mask` - KindOf flags for this object
-    pub fn remove_object_built(&mut self, template_name: &str, kind_of_mask: &KindOfMaskType) {
-        // C++ line 162: Early return if scoring disabled
-        if !self.scoring_enabled {
-            return;
-        }
-
-        let mut remove_from_count = false;
-
-        // C++ lines 167-176: Check if this is a scoring building
-        if kind_of_mask.matches_multi(&self.scoring_building_mask, &KINDOFMASK_NONE) {
-            self.total_buildings_built -= 1;
-            remove_from_count = true;
-        } else if kind_of_mask.matches_multi(&self.scoring_building_create_mask, &KINDOFMASK_NONE) {
-            self.total_buildings_built -= 1;
-            remove_from_count = true;
-        }
-        // C++ lines 177-184: Check if this is a scoring unit
-        else if kind_of_mask.is_set(KindOf::Infantry) || kind_of_mask.is_set(KindOf::Vehicle) {
-            if kind_of_mask.is_set(KindOf::Score) || kind_of_mask.is_set(KindOf::ScoreCreate) {
-                self.total_units_built -= 1;
-                remove_from_count = true;
-            }
-        }
-
-        // C++ ScoreKeeper.cpp:186-193: decrement entry (inserting -1 if not yet present).
-        if remove_from_count {
-            *self
-                .objects_built
-                .entry(template_name.to_string())
-                .or_insert(0) -= 1;
-        }
-    }
-
     /// Add a destroyed object to this player's kill count
     /// Matches C++ ScoreKeeper.cpp lines 228-271
     ///
@@ -580,12 +541,6 @@ impl ScoreKeeper {
 
     // Query methods
 
-    /// Get current score
-    /// Matches C++ ScoreKeeper.h line 63 (via calculateScore)
-    pub fn get_current_score(&self) -> i32 {
-        self.current_score
-    }
-
     /// Get total units built (simple count)
     /// Matches C++ ScoreKeeper.h line 66
     pub fn get_total_units_built(&self) -> i32 {
@@ -757,23 +712,6 @@ impl ScoreKeeper {
         score.total_buildings_built = buildings_built;
         score.total_buildings_lost = buildings_lost;
         score
-    }
-
-    /// Receiving template facts are resolved by the actual session, not a global factory.
-    pub fn total_units_built_with_facts(
-        &self,
-        valid: &KindOfMaskType,
-        invalid: &KindOfMaskType,
-        mut facts: impl FnMut(&str) -> Option<KindOfMaskType>,
-    ) -> i32 {
-        self.objects_built
-            .iter()
-            .filter_map(|(name, count)| {
-                facts(name)
-                    .filter(|mask| mask.matches_multi(valid, invalid))
-                    .map(|_| *count)
-            })
-            .fold(0, i32::wrapping_add)
     }
 
     /// C++ counts equivalent map entries, including retained zero-count entries.

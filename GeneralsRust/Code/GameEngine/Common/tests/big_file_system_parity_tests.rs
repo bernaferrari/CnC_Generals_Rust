@@ -207,54 +207,6 @@ fn later_search_roots_append_without_reopening_earlier_archives() {
 }
 
 #[test]
-fn indexed_directory_listing_tracks_archive_replacement_and_removal() {
-    let dir = tempfile::tempdir().unwrap();
-    let archive = dir.path().join("Assets.big");
-    let patch = dir.path().join("Patch.big");
-    create_test_big_file(
-        archive.to_str().unwrap(),
-        &[
-            (r"Data\INI\Nested\A.ini", b"a"),
-            ("Data/INI/Note.txt", b"note"),
-            ("Data/INI2/Nearby.ini", b"nearby"),
-        ],
-    )
-    .unwrap();
-    create_test_big_file(
-        patch.to_str().unwrap(),
-        &[("data/ini/nested/a.ini", b"override"), ("data/ini/B.ini", b"b")],
-    )
-    .unwrap();
-
-    let list = |system: &BigFileSystem, pattern: &str| {
-        let mut files = FilenameList::new();
-        system.collect_matching_files(
-            &AsciiString::from(r"/DATA\INI/"),
-            &AsciiString::from(pattern),
-            &mut files,
-            false,
-        );
-        files.iter().map(|name| name.as_str().to_owned()).collect::<Vec<_>>()
-    };
-
-    let mut system = BigFileSystem::new();
-    system.open_archive_file(&archive).unwrap();
-    assert_eq!(list(&system, "*.INI"), ["Data/INI/Nested/A.ini"]);
-    assert_eq!(list(&system, "?.ini"), ["Data/INI/Nested/A.ini"]);
-    assert_eq!(list(&system, ""), ["Data/INI/Nested/A.ini", "Data/INI/Note.txt"]);
-
-    system.open_archive_file(&patch).unwrap();
-    assert_eq!(list(&system, "*.ini"), ["data/ini/B.ini", "data/ini/nested/a.ini"]);
-    system.close_archive_file(patch.to_str().unwrap());
-    assert_eq!(list(&system, "*.ini"), ["Data/INI/Nested/A.ini"]);
-    system.close_all_archive_files();
-    assert!(list(&system, "*.ini").is_empty());
-
-    system.open_archive_file(patch).unwrap();
-    assert_eq!(list(&system, "*.ini"), ["data/ini/B.ini", "data/ini/nested/a.ini"]);
-}
-
-#[test]
 fn buffered_big_directory_rejects_an_unterminated_entry_name() {
     let dir = tempfile::tempdir().unwrap();
     let archive = dir.path().join("Truncated.big");

@@ -240,20 +240,6 @@ pub fn init_global_language() {
     let _ = crate::common::common_services::common_services().ini.global_language_handle();
 }
 
-/// Get a read reference to the global language settings
-pub fn get_global_language() -> Option<
-    crate::common::owned_lock::ProjectedRwLock<
-        crate::common::ini_stores::UiIniDefs,
-        GlobalLanguage,
-    >,
-> {
-    Some(
-        crate::common::common_services::common_services()
-            .ini
-            .global_language_handle(),
-    )
-}
-
 /// Get a read guard to the global language settings
 pub fn get_global_language_read()
 -> Option<ProjectedReadGuard<crate::common::ini_stores::UiIniDefs, GlobalLanguage>> {
@@ -755,9 +741,4 @@ mod tests {
         assert_eq!(size, 12);
     }
 
-    #[test]
-    fn test_global_language_init() {
-        init_global_language();
-        assert!(get_global_language().is_some());
-    }
 }
