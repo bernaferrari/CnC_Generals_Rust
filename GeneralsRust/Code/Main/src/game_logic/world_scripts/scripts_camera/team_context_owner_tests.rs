@@ -280,8 +280,8 @@ fn team_emoticon_moves_eligible_members_into_a_new_group() {
     let new_group = owner.ai_group_id_of(id).expect("admitted into the Team emoticon group");
     assert_ne!(new_group, old_group, "Team emoticon uses a new AIGroup");
     assert_eq!(owner.ai_group_members(new_group), [id]);
-    assert_eq!(owner.host_object(id).unwrap().emoticon_frames_left, 45);
-    assert!(owner.host_object(ineligible).unwrap().emoticon_name.is_empty());
+    assert_eq!(owner.host_object(id).unwrap().emoticon.frames_left, 45);
+    assert!(owner.host_object(ineligible).unwrap().emoticon.name.is_empty());
 }
 
 #[test]
@@ -352,7 +352,7 @@ fn scripted_boobytrap_uses_the_calling_team_before_the_next_action() {
         .collect();
     assert_eq!(charges.len(), 2);
     for charge in charges {
-        assert_eq!(charge.booby_trap_attached_to, Some(first));
+        assert_eq!(charge.payload.booby_trap_attached_to, Some(first));
         assert_eq!(charge.owner_player_id, Some(1));
     }
 }

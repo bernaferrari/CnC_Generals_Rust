@@ -46,12 +46,12 @@ impl GameLogic {
                 if module.shared_n_sync {
                     authored_shared.push((module.special_power_template.to_ascii_lowercase(), reload));
                 } else {
-                    target.authored_special_power_timers.entry(module.source_index).or_default().0 = reload;
+                    target.special_powers.authored_special_power_timers.entry(module.source_index).or_default().0 = reload;
                 }
             }
             target.refresh_special_power_aggregate_cooldown();
             let leftover: Vec<crate::command_system::SpecialPowerType> = target
-                .special_power_cooldowns
+                .special_powers.cooldowns
                 .keys()
                 .filter(|p| !recharged.contains(p))
                 .cloned()

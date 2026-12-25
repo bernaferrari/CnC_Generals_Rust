@@ -214,7 +214,7 @@ fn native_material_observations_use_frozen_death_exact_frenzy_mine_and_disguise_
     object.weapon_bonus_enthusiastic = true;
     object.template_mut().kind_of.insert(KindOf::DemoTrap);
     object.camo_friendly_opacity = 0.375;
-    object.disguise_pending_template = Some("PendingMask".into());
+    object.disguise.pending_template = Some("PendingMask".into());
     let frame = world.frame();
     let facts = world.admit(&frame).unwrap();
     assert!(
@@ -236,8 +236,8 @@ fn native_material_observations_use_frozen_death_exact_frenzy_mine_and_disguise_
     object.status.effectively_dead = true;
     object.drawable_tint_status = 0x10;
     object.template_mut().kind_of.insert(KindOf::Mine);
-    object.disguise_pending_template = None;
-    object.disguise_as_template = Some("CommittedMask".into());
+    object.disguise.pending_template = None;
+    object.disguise.shown_template = Some("CommittedMask".into());
     let frame = world.frame();
     // The completed frame owns this phase's death observation, even if a host
     // mutation occurs before the client handoff.
@@ -256,7 +256,7 @@ fn native_material_observations_use_frozen_death_exact_frenzy_mine_and_disguise_
     assert!(facts[0].is_mine);
     assert!(facts[0].is_disguised);
     let object = world.logic.host_object_mut(world.id).unwrap();
-    object.disguise_as_template = None;
+    object.disguise.shown_template = None;
     object.status.disguised = true;
     let frame = world.frame();
     assert!(world.admit(&frame).unwrap()[0].is_disguised);

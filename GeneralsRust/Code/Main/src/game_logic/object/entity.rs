@@ -27,7 +27,7 @@ pub struct Object {
 
     /// Saved through the SpawnBehavior roster continuation.
     #[serde(skip)]
-    pub(crate) spawn_behavior: generals_sim::object::spawn_behavior::SpawnBehaviorState,
+    pub(crate) spawn_behavior: Rare<generals_sim::object::spawn_behavior::SpawnBehaviorState>,
 
     /// Controlling player.  `team` is faction/template identity and is not a
     /// unique owner in same-faction skirmishes.
@@ -53,9 +53,10 @@ pub struct Object {
     /// Object status
     pub status: ObjectStatus,
 
-    /// EjectPilotDie onDie already fired (death-start residual).
+    /// Things an object does once, when it dies.
     #[serde(default)]
-    pub eject_pilot_die_applied: bool,
+    pub death_effects: Rare<DeathEffects>,
+
     /// C++ ModelConditionFlags residual bits (ALLOW_SURRENDER-off index layout).
     #[serde(default)]
     pub model_condition_bits: u128,
@@ -81,7 +82,7 @@ pub struct Object {
     /// `m_rebuildTemplate`, worker-wait clock deadline, `m_spawnerObjectID`,
     /// `m_workerID`, `m_reconstructingID`).
     #[serde(default)]
-    pub rebuild_hole: generals_sim::rebuild_hole::RebuildHoleState,
+    pub rebuild_hole: Rare<generals_sim::rebuild_hole::RebuildHoleState>,
     /// C++ Object::m_producerID residual (hole is producer of reconstructing building).
     pub producer_id: Option<ObjectId>,
     /// C++ Object::m_builderID residual — exclusive dozer/worker building this
@@ -91,7 +92,7 @@ pub struct Object {
     pub builder_id: Option<ObjectId>,
     /// Canonical requested/entered Dozer task owner, initialized with Object.
     #[serde(default)]
-    pub dozer_tasks: dozer_tasks::DozerTasks,
+    pub dozer_tasks: Rare<dozer_tasks::DozerTasks>,
 
     /// C++ SupplyTruckAIUpdate/WorkerAIUpdate::m_preferredDock.
     ///
@@ -129,10 +130,10 @@ pub struct Object {
     /// C++ `RailedTransportAIUpdate` runtime residuals (`m_inTransit`,
     /// `m_waypointDataLoaded`, `m_currentPath`, `m_path[0..m_numPaths]`).
     #[serde(default)]
-    pub railed_transit: generals_sim::railed_transport::RailedTransitState,
+    pub railed_transit: Rare<generals_sim::railed_transport::RailedTransitState>,
     /// Mutable RailedTransportDockUpdate state belongs to this object.
     #[serde(default)]
-    pub(crate) railed_dock: generals_sim::railed_transport::RailedDockState,
+    pub(crate) railed_dock: Rare<generals_sim::railed_transport::RailedDockState>,
 
     /// C++ `Drawable::updateDrawableSupplyStatus` current boxes.
     #[serde(default)]
@@ -146,8 +147,6 @@ pub struct Object {
 
     /// C++ HighlanderBody residual (cannot die from normal damage).
     pub highlander_body: bool,
-    /// C++ UpgradeDie residual (free producer upgrade on death).
-    pub upgrade_die: Option<crate::game_logic::host_upgrade_die::HostUpgradeDieData>,
     /// C++ ProductionUpdate m_constructionCompleteFrame residual.
     /// Absolute frame when CONSTRUCTION_COMPLETE bit should clear (0 = inactive).
     pub construction_complete_clear_frame: u32,
@@ -191,20 +190,10 @@ pub struct Object {
     /// C++ IMMUNE_TO_FALLING_DAMAGE residual (projectiles / special).
     #[serde(default)]
     pub immune_to_falling_damage: bool,
-    /// Host residual: bounce-land audio events (doBounceSound count).
+    /// The last time the object hit the ground hard.
     #[serde(default)]
-    pub bounce_land_events: u32,
-    /// Last bounce vertical displacement residual for volume (prevY - y).
-    #[serde(default)]
-    pub last_bounce_fall_dy: f32,
-    /// C++ PhysicsBehavior bounce AudioEventRTS name residual.
-    /// Empty unless OCL/SlowDeath authored BounceSound (doBounceSound no-ops).
-    #[serde(default)]
-    pub bounce_sound_name: String,
-    /// Last computed bounce volume residual [0.25, 1.0] (MuLaw path).
-    #[serde(default)]
-    pub last_bounce_volume: f32,
-    pub bounce_audio_pending: u32,
+    pub landing_bounce: Rare<LandingBounce>,
+
     /// C++ ThingTemplate CrusherLevel residual.
     #[serde(default)]
     pub crusher_level: u8,
@@ -654,7 +643,7 @@ pub struct Object {
     /// C++ AI_HUNT parent-machine residual. Host Patrolling is AI_HUNT.
     /// C++ `HijackerUpdate` continuation state owned by this object.
     #[serde(default)]
-    pub hijacker: generals_sim::hijacker::HijackerState,
+    pub hijacker: Rare<generals_sim::hijacker::HijackerState>,
     /// C++ Drawable::setDrawableHidden residual (hijack ride-hide / contain).
     #[serde(default)]
     pub drawable_hidden: bool,
@@ -736,15 +725,10 @@ pub struct Object {
     /// C++ SubObjectsUpgrade show/hide residual (Bombload / BombWing peels).
     #[serde(default)]
     pub sub_object_visibility: crate::game_logic::host_sub_objects_upgrade::HostSubObjectVisibility,
-    /// C++ SpecialPowerCompletionDie residual (notify script on death).
+    /// Recharge clocks and scripted targets of the special powers an object owns.
     #[serde(default)]
-    pub special_power_completion: Option<
-        crate::game_logic::host_special_power_completion_die::HostSpecialPowerCompletionDieData,
-    >,
-    /// C++ SpecialPowerModule `m_pausedCount` residual (StartsPaused / pauseCountdown).
-    /// Refcount, not a set: two pause() calls need two unpauses.
-    #[serde(default)]
-    pub special_power_paused: std::collections::HashMap<crate::command_system::SpecialPowerType, u32>,
+    pub special_powers: Rare<SpecialPowerTimers>,
+
 
     /// Host residual: Battle Bus style transport (capacity 8 + fire + armed-riders).
     pub is_battle_bus_transport: bool,
@@ -766,7 +750,7 @@ pub struct Object {
 
     /// C++ `RiderChangeContain` active rider binding and scuttle state.
     #[serde(default)]
-    pub rider_change: generals_sim::rider_change::RiderChangeState,
+    pub rider_change: Rare<generals_sim::rider_change::RiderChangeState>,
 
     /// Host residual: GLA Tunnel Network structure (`TunnelContain`).
     /// Shared per-team capacity via `HostTunnelNetworkRegistry` (MaxTunnelCapacity=10).
@@ -802,12 +786,10 @@ pub struct Object {
     /// C++ AICMD_GO_PRONE residual duration (seconds).
     #[serde(default)]
     pub prone_timer: f32,
-    /// C++ Drawable::setEmoticon residual — icon name (empty = none).
+    /// The picture a script asked to show above the object.
     #[serde(default)]
-    pub emoticon_name: String,
-    /// Remaining logic frames for emoticon (C++ duration frames).
-    #[serde(default)]
-    pub emoticon_frames_left: i32,
+    pub emoticon: Rare<EmoticonState>,
+
     /// C++ Object custom indicator color residual (`NAMED_CUSTOM_COLOR`).
     /// Packed GameMakeColor `(a<<24)|(r<<16)|(g<<8)|b`. None = house color.
     #[serde(default)]
@@ -829,26 +811,10 @@ pub struct Object {
 
     /// Toggleable weapon/overcharge state flags
     pub overcharge_enabled: bool,
-    /// C++ UpgradeMux executed state for each authored RadarUpgrade, source order.
+    /// Which one-time upgrade modules have already run.
     #[serde(default)]
-    pub(crate) radar_upgrade_executed: Vec<bool>,
-    /// C++ UpgradeMux::m_upgradeExecuted for each authored ObjectCreationUpgrade,
-    /// in behavior-module order. Saved in the lifecycle Xfer suffix.
-    #[serde(default)]
-    pub(crate) object_creation_upgrade_executed: Vec<bool>,
-    /// C++ UpgradeMux execution latches for authored StatusBitsUpgrade modules.
-    #[serde(default)]
-    pub(crate) status_bits_upgrade_executed: Vec<bool>,
-    /// C++ CostModifierUpgrade::m_upgradeExecuted per authored module ordinal.
-    #[serde(default)]
-    pub(crate) cost_modifier_upgrade_executed: Vec<bool>,
-    /// Exact outstanding Player contribution per authored module. Disabled grants
-    /// and disabled capture cannot be inferred from the executed flag alone.
-    #[serde(default)]
-    pub(crate) radar_upgrade_contributors: Vec<Vec<u32>>,
-    /// Object-local callbacks awaiting the driving owner's bounded admission.
-    #[serde(skip)]
-    pub(crate) pending_radar_disabled_edges: Vec<crate::game_logic::host_radar::RadarDisabledEdge>,
+    pub applied_modules: Rare<AppliedUpgradeModules>,
+
 
     pub active_weapon_slot: u8,
     /// C++ WeaponSet lock residual.
@@ -1003,30 +969,6 @@ pub struct Object {
     pub eva_superweapon_ready_pending: bool,
     pub special_power_cooldown: f32,
     pub special_power_cooldown_remaining: f32,
-    /// Per-power residual cooldown remaining (seconds). Independent timers so
-    /// A10 vs SpySatellite do not share one charge (C++ SpecialPowerModule style).
-    #[serde(default)]
-    pub special_power_cooldowns: HashMap<crate::command_system::SpecialPowerType, f32>,
-    /// Live state for authored behavior modules, keyed by their declaration index.
-    /// The tuple contains remaining seconds and the pause reference count.
-    #[serde(default)]
-    pub authored_special_power_timers: HashMap<u32, (f32, u32)>,
-    /// Modules registered with the owning client's public superweapon strip.
-    #[serde(default)]
-    pub authored_public_timer_registered: HashSet<u32>,
-    /// Registration-time science visibility, latched until the row is removed.
-    #[serde(default)]
-    pub authored_public_timer_hidden_by_science: HashSet<u32>,
-    /// C++ `SuperweaponInfo::m_evaReadyPlayed` per authored special-power module
-    /// (`InGameUI.cpp:3554-3617`), keyed by `module.source_index`.
-    #[serde(default)]
-    pub authored_superweapon_eva_ready_played: HashSet<u32>,
-    /// C++ SpecialPowerUpdateInterface overridable destination residual.
-    #[serde(default)]
-    pub special_power_override_destination: Option<Vec3>,
-    /// Which power currently accepts destination override (None = any/active).
-    #[serde(default)]
-    pub special_power_override_type: Option<crate::command_system::SpecialPowerType>,
 
     /// Host residual mine / demo-trap / timed demo-charge state.
     /// `None` for ordinary units/structures.
@@ -1039,15 +981,9 @@ pub struct Object {
     /// C++ StructureCollapseUpdate residual (civilian buildings sink on death).
     #[serde(default)]
     pub structure_collapse_data: Option<Box<crate::game_logic::host_structure_collapse::HostStructureCollapseData>>,
-    /// C++ KeepObjectDie residual (leave rubble).
-    #[serde(default)]
-    pub keep_object_die: Option<crate::game_logic::host_keep_object_die::HostKeepObjectDieData>,
     /// C++ WaveGuideUpdate residual.
     #[serde(default)]
     pub wave_guide_data: Option<Box<crate::game_logic::host_wave_guide::HostWaveGuideData>>,
-    /// C++ FireWeaponWhenDead residual once-fired flag.
-    #[serde(default)]
-    pub fire_weapon_when_dead_fired: bool,
     /// C++ BoneFXDamage residual, allocated only for objects with that module.
     #[serde(default)]
     pub bone_fx_damage: Option<Box<crate::game_logic::host_bone_fx_damage::HostBoneFxDamageData>>,
@@ -1071,40 +1007,12 @@ pub struct Object {
     /// C++ TransitionDamageFX residual.
     #[serde(default)]
     pub transition_damage_fx: Option<Box<crate::game_logic::host_transition_damage_fx::HostTransitionDamageFxData>>,
-    /// Pending transition FX events (drained by GameLogic / presentation).
-    #[serde(default)]
-    pub pending_transition_damage_fx:
-        Vec<crate::game_logic::host_transition_damage_fx::HostTransitionDamageFxEvent>,
     /// C++ FXListDie residual.
     #[serde(default)]
     pub fx_list_die: Option<Box<crate::game_logic::host_fx_list_die::HostFxListDieData>>,
-    /// Pending death FX name residual.
-    #[serde(default)]
-    pub pending_death_fx: Option<String>,
-    /// Pending death audio residual.
-    #[serde(default)]
-    pub pending_death_audio: Option<String>,
-    /// C++ `TheAudio->removeAudioEvent` for SoundDeathLoop on ground hit.
-    #[serde(default)]
-    pub pending_death_audio_stop: bool,
     /// C++ CreateObjectDie residual.
     #[serde(default)]
     pub create_object_die: Option<Box<crate::game_logic::host_create_object_die::HostCreateObjectDieData>>,
-    /// Pending spawn templates from CreateObjectDie (drained by GameLogic).
-    #[serde(default)]
-    pub pending_create_object_die_spawns: Vec<String>,
-    /// C++ TransferPreviousHealth residual snapshot (max - previous health).
-    #[serde(default)]
-    pub create_object_die_transfer_damage: f32,
-    /// C++ TransferPreviousHealth subdual residual.
-    #[serde(default)]
-    pub create_object_die_transfer_subdual: f32,
-    /// C++ TransferPreviousHealth last damage source residual.
-    #[serde(default)]
-    pub create_object_die_transfer_source: Option<ObjectId>,
-    /// C++ InstantDeathBehavior residual burst weapon name.
-    #[serde(default)]
-    pub pending_instant_death_weapon: Option<String>,
     /// C++ CrushDie residual.
     #[serde(default)]
     pub crush_die: Option<Box<crate::game_logic::host_crush_die::HostCrushDieData>>,
@@ -1132,107 +1040,25 @@ pub struct Object {
     /// C++ ScudStormMissile MissileAIUpdate ballistic residual.
     #[serde(default)]
     pub scud_storm_missile_flight: Option<Box<crate::game_logic::host_scud_storm_missile_flight::HostScudStormMissileFlightData>>,
-    /// C++ CarpetBomb payload HeightDie residual.
+    /// Bombs, shells, flares and charges, and the planes that carry them.
     #[serde(default)]
-    pub carpet_bomb_payload: bool,
+    pub payload: Rare<PayloadState>,
+
     /// Active DeliverPayload cargo, with one flight per object.
     pub(crate) cargo_delivery: Option<Box<crate::game_logic::host_deliver_payload::CargoDelivery>>,
-    /// C++ ChinaArtilleryBarrageShell HeightDie residual.
-    #[serde(default)]
-    pub artillery_barrage_shell: bool,
     /// C++ ChinaArtilleryCannon transport residual.
     #[serde(default)]
     pub artillery_barrage_transport: Option<Box<crate::game_logic::host_artillery_barrage_flight::HostArtilleryBarrageFlightData>>,
-    /// C++ A10ThunderboltMissile HeightDie residual.
-    #[serde(default)]
-    pub a10_strike_missile: bool,
     /// C++ AmericaJetA10Thunderbolt transport residual.
     #[serde(default)]
     pub a10_strike_transport: Option<Box<generals_sim::a10_flight::A10Flight>>,
-    /// C++ Leaflet AmericaJetB52 transport residual target.
-    #[serde(default)]
-    pub leaflet_transport_target: Option<glam::Vec3>,
-    /// C++ LeafletContainer payload residual (fall then disable).
-    #[serde(default)]
-    pub leaflet_container: bool,
-    /// C++ AmericaJetCargoPlane paradrop transport residual target.
-    #[serde(default)]
-    pub paradrop_transport_target: Option<glam::Vec3>,
-    /// C++ AmericaParachute container residual (fall then infantry land).
-    #[serde(default)]
-    pub paradrop_parachute: bool,
     /// Source ParachuteContain attachment fields; mutable state belongs to this Object.
     #[serde(default)]
     pub(crate) parachute_attachments: Option<Box<parachute_contain::ParachuteAttachments>>,
-    /// C++ DaisyCutterBomb HeightDie residual.
+    /// Short-lived objects that stand for a fire, a toxic cloud, a beam or a map marker.
     #[serde(default)]
-    pub daisy_cutter_bomb: bool,
-    /// C++ AnthraxBomb payload HeightDie residual.
-    #[serde(default)]
-    pub anthrax_bomb_payload: bool,
-    /// C++ GLASneakAttackTunnelNetworkStart residual marker.
-    #[serde(default)]
-    pub sneak_tunnel_start: bool,
-    /// C++ ClusterMinesBomb HeightDie residual.
-    #[serde(default)]
-    pub cluster_mines_bomb: bool,
-    /// C++ EMPPulseBomb HeightDie residual.
-    #[serde(default)]
-    pub emp_pulse_bomb: bool,
-    /// C++ EMPPulseEffectSpheroid residual object.
-    #[serde(default)]
-    pub emp_pulse_spheroid: bool,
-    /// Absolute frame when EMPPulseEffectSpheroid Lifetime residual expires.
-    #[serde(default)]
-    pub emp_pulse_spheroid_expires_frame: Option<u32>,
-    /// C++ ParticleUplinkCannonTrailRemnant residual object.
-    #[serde(default)]
-    pub particle_trail_remnant: bool,
-    /// Absolute frame when TrailRemnant DeletionUpdate residual expires.
-    #[serde(default)]
-    pub particle_trail_remnant_expires_frame: Option<u32>,
-    /// C++ NukeRadiationFieldWeapon residual object.
-    #[serde(default)]
-    pub nuke_radiation_field: bool,
-    /// Absolute frame when NukeRadiationFieldWeapon Lifetime residual expires.
-    #[serde(default)]
-    pub nuke_radiation_field_expires_frame: Option<u32>,
-    /// C++ PoisonFieldAnthraxBomb residual object.
-    #[serde(default)]
-    pub anthrax_toxin_field: bool,
-    /// Absolute frame when PoisonFieldAnthraxBomb Lifetime residual expires.
-    #[serde(default)]
-    pub anthrax_toxin_field_expires_frame: Option<u32>,
-    /// C++ SpectreHowitzerShell residual projectile object.
-    #[serde(default)]
-    pub spectre_howitzer_shell: bool,
-    /// Absolute frame when SpectreHowitzerShell HeightDie residual expires.
-    #[serde(default)]
-    pub spectre_howitzer_shell_expires_frame: Option<u32>,
-    /// C++ ParticleUplinkCannon_OrbitalLaser residual object.
-    #[serde(default)]
-    pub particle_orbital_laser: bool,
-    /// Absolute frame when OrbitalLaser residual expires.
-    #[serde(default)]
-    pub particle_orbital_laser_expires_frame: Option<u32>,
-    /// C++ Medium/Intense ConnectorLaser residual object.
-    #[serde(default)]
-    pub particle_connector_laser: bool,
-    /// Absolute frame when connector laser residual expires.
-    #[serde(default)]
-    pub particle_connector_laser_expires_frame: Option<u32>,
-    /// C++ BoobyTrap SpecialObject residual (GLA Rebel plant).
-    #[serde(default)]
-    pub booby_trap_special: bool,
-    /// Structure this BoobyTrap SpecialObject is stuck to.
-    #[serde(default)]
-    pub booby_trap_attached_to: Option<ObjectId>,
-    /// C++ CountermeasureFlare SpecialObject residual.
-    #[serde(default)]
-    pub countermeasure_flare: bool,
-    /// Absolute frame when CountermeasureFlare Lifetime residual expires.
-    #[serde(default)]
-    pub countermeasure_flare_expires_frame: Option<u32>,
+    pub area_effect: Rare<AreaEffectState>,
+
     /// C++ AngryMob SpawnBehavior member residual.
     #[serde(default)]
     pub angry_mob_member: bool,
@@ -1243,27 +1069,6 @@ pub struct Object {
     /// Nexus owner for AngryMob member residual.
     #[serde(default)]
     pub angry_mob_nexus_id: Option<ObjectId>,
-    /// C++ NapalmBomb SpecialObject residual (Helix drop).
-    #[serde(default)]
-    pub helix_napalm_bomb_projectile: bool,
-    /// C++ AuroraBomb SpecialObject residual (dive bomb).
-    #[serde(default)]
-    pub aurora_bomb_projectile: bool,
-    /// Host residual: FireFieldSmall OCL object from Inferno shell impact.
-    #[serde(default)]
-    pub inferno_fire_field: bool,
-    #[serde(default)]
-    pub inferno_fire_field_upgraded: bool,
-    #[serde(default)]
-    pub inferno_fire_field_expires_frame: Option<u32>,
-    #[serde(default)]
-    pub inferno_fire_field_zone_id: Option<u32>,
-    /// Aim point for AuroraBomb guided drop residual.
-    #[serde(default)]
-    pub aurora_bomb_aim: Option<[f32; 3]>,
-    /// Host aurora mission id linked to this projectile residual.
-    #[serde(default)]
-    pub aurora_bomb_mission_id: Option<u32>,
     /// A player-issued `ReturnToBase` is distinct from an empty
     /// ReturnToBase-reload clip.  While it is live, the authoritative
     /// airfield path keeps the C++ ParkingPlace reservation and completes the
@@ -1271,45 +1076,15 @@ pub struct Object {
     #[serde(default)]
     pub return_to_base_requested: bool,
     /// C++ `JetAIUpdate` live residual (lockon / sneaky / idle RTB / takeoff).
+    /// Token of the locomotor set in use, such as `SET_NORMAL`.
     #[serde(default)]
-    pub jet_ai: HostJetAi,
+    pub cur_locomotor_set: Option<String>,
+    #[serde(default)]
+    pub jet_ai: Rare<HostJetAi>,
 
-    /// C++ Frenzy_InvisibleMarker DeletionUpdate residual.
-    #[serde(default)]
-    pub frenzy_invisible_marker: bool,
     /// C++ Ambush CreateObject FadeIn residual (STEALTHED until FadeTime).
     #[serde(default)]
     pub ambush_fade_in: bool,
-    /// C++ GPSScrambler_InvisibleMarker residual.
-    #[serde(default)]
-    pub gps_scrambler_marker: bool,
-    /// C++ RepairVehiclesInArea_InvisibleMarker residual.
-    #[serde(default)]
-    pub emergency_repair_marker: bool,
-    /// C++ SpySatellitePing residual object.
-    #[serde(default)]
-    pub spy_satellite_ping: bool,
-    /// Absolute frame when SpySatellitePing DeletionUpdate residual expires.
-    #[serde(default)]
-    pub spy_satellite_ping_expires_frame: Option<u32>,
-    /// C++ RadarVanPing residual object.
-    #[serde(default)]
-    pub radar_van_ping: bool,
-    /// C++ FireWallSegment residual object.
-    #[serde(default)]
-    pub firewall_segment: bool,
-    /// Absolute frame when FireWallSegment DeletionUpdate residual expires.
-    #[serde(default)]
-    pub firewall_segment_expires_frame: Option<u32>,
-    /// Host residual: wall id for InchForward crawl direction lookup.
-    #[serde(default)]
-    pub firewall_segment_wall_id: Option<u32>,
-    /// Host residual: InchForward crawl direction XZ.
-    #[serde(default)]
-    pub firewall_segment_dir: Option<[f32; 2]>,
-    /// Absolute frame when RadarVanPing DeletionUpdate residual expires.
-    #[serde(default)]
-    pub radar_van_ping_expires_frame: Option<u32>,
     /// C++ TensileFormationUpdate residual (avalanche chunks).
     #[serde(default)]
     pub tensile_formation: Option<Box<crate::game_logic::host_tensile_formation::HostTensileFormationData>>,
@@ -1364,7 +1139,7 @@ pub struct Object {
 
     /// StealthDetectorUpdate configuration and current scan deadline.
     #[serde(default)]
-    pub detector: generals_sim::stealth_detector::DetectorState,
+    pub detector: Rare<generals_sim::stealth_detector::DetectorState>,
     /// C++ `OBJECT_STATUS_CAN_STEALTH`: set by StealthUpdate `InnateStealth`,
     /// `StealthUpgrade` and `receiveGrant`; the StealthUpdate cloaks only while set.
     pub innate_stealth: bool,
@@ -1374,29 +1149,14 @@ pub struct Object {
     #[serde(default)]
     pub stealth_update_awake: bool,
 
-    /// C++ StealthUpdate disguise residual (Bomb Truck DisguisesAsTeam).
-    /// Template the unit is currently disguised as (None when not disguised).
+    /// What a disguised unit looks like now, and what it is turning into.
     #[serde(default)]
-    pub disguise_as_template: Option<String>,
-    /// Pending disguise template while transition residual runs (pre-halfpoint).
-    #[serde(default)]
-    pub disguise_pending_template: Option<String>,
-    /// Pending disguise team while transition residual runs.
-    #[serde(default)]
-    pub disguise_pending_team: Option<Team>,
-    /// C++ pending StealthUpdate disguised-player index; None is explicit ownerless.
-    #[serde(default)]
-    pub disguise_pending_player_id: Option<u32>,
-    /// Team residual the unit appears as to non-allied viewers while disguised.
-    #[serde(default)]
-    pub disguise_as_team: Option<Team>,
-    /// Exact copied player identity, independent of faction and original target lifetime.
-    #[serde(default)]
-    pub disguise_as_player_id: Option<u32>,
+    pub disguise: Rare<DisguiseState>,
+
 
     /// C++ Object::m_visionSpiedBy. Persisted by the world's sparse spy rows.
     #[serde(skip)]
-    pub(crate) vision_spies: generals_sim::object::VisionSpies,
+    pub(crate) vision_spies: Rare<generals_sim::object::VisionSpies>,
 
     /// Host residual weapon-bonus flags from PropagandaTowerBehavior.
     /// C++ WEAPONBONUSCONDITION_ENTHUSIASTIC / SUBLIMINAL (rate-of-fire buff near speaker tower).
@@ -1708,34 +1468,10 @@ pub struct Object {
     /// C++ `Drawable::m_tintStatus` residual.
     #[serde(default)]
     pub drawable_tint_status: u32,
-    /// C++ `Drawable::m_prevTintStatus` residual.
+    /// Drawing values carried from one save file to the next. The game itself never reads them.
     #[serde(default)]
-    pub drawable_prev_tint_status: u32,
-    /// C++ `Drawable::m_expirationDate` residual (0 = never).
-    #[serde(default)]
-    pub drawable_expiration_date: u32,
-    /// C++ `DrawableLocoInfo` pitch/roll/yaw residual.
-    #[serde(default)]
-    pub drawable_loco_pitch: f32,
-    #[serde(default)]
-    pub drawable_loco_pitch_rate: f32,
-    #[serde(default)]
-    pub drawable_loco_roll: f32,
-    #[serde(default)]
-    pub drawable_loco_roll_rate: f32,
-    #[serde(default)]
-    pub drawable_loco_yaw: f32,
-    #[serde(default)]
-    pub drawable_loco_accel_pitch: f32,
-    #[serde(default)]
-    pub drawable_loco_accel_pitch_rate: f32,
-    #[serde(default)]
-    pub drawable_loco_accel_roll: f32,
-    #[serde(default)]
-    pub drawable_loco_accel_roll_rate: f32,
-    /// C++ overlay icon keepTillFrame + Anim2D snapshot residual.
-    #[serde(default)]
-    pub drawable_overlay_icons: Vec<DrawableOverlayIcon>,
+    pub saved_drawable: Rare<SavedDrawableState>,
+
 
 }
 

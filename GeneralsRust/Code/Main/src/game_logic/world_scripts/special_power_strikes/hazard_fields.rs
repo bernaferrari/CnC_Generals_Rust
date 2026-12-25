@@ -276,17 +276,17 @@ impl GameLogic {
                 self.create_object_with_script_effects(&tmpl, team, pos, None, effects)
             {
                 if let Some(o) = self.objects.get_mut(&oid) {
-                    o.anthrax_toxin_field = true;
+                    o.area_effect.anthrax_toxin_field = true;
                     o.note_producer(source);
-                    o.anthrax_toxin_field_expires_frame = Some(expires);
+                    o.area_effect.anthrax_toxin_field_expires_frame = Some(expires);
                     // Bind the receiving module now, not by a later global name peel.
                     if let Some(native) = &o.native_lifecycle {
                         let deadline = native.first_lifetime_deadline();
-                        if o.anthrax_toxin_field {
-                            o.anthrax_toxin_field_expires_frame = deadline;
+                        if o.area_effect.anthrax_toxin_field {
+                            o.area_effect.anthrax_toxin_field_expires_frame = deadline;
                         }
-                        if o.nuke_radiation_field {
-                            o.nuke_radiation_field_expires_frame = deadline;
+                        if o.area_effect.nuke_radiation_field {
+                            o.area_effect.nuke_radiation_field_expires_frame = deadline;
                         }
                     } else {
                         o.lifetime_update = Some(
@@ -375,17 +375,17 @@ impl GameLogic {
                 effects,
             ) {
                 if let Some(o) = self.objects.get_mut(&oid) {
-                    o.nuke_radiation_field = true;
+                    o.area_effect.nuke_radiation_field = true;
                     o.note_producer(source);
-                    o.nuke_radiation_field_expires_frame = Some(expires);
+                    o.area_effect.nuke_radiation_field_expires_frame = Some(expires);
                     // Bind the receiving module now, not by a later global name peel.
                     if let Some(native) = &o.native_lifecycle {
                         let deadline = native.first_lifetime_deadline();
-                        if o.anthrax_toxin_field {
-                            o.anthrax_toxin_field_expires_frame = deadline;
+                        if o.area_effect.anthrax_toxin_field {
+                            o.area_effect.anthrax_toxin_field_expires_frame = deadline;
                         }
-                        if o.nuke_radiation_field {
-                            o.nuke_radiation_field_expires_frame = deadline;
+                        if o.area_effect.nuke_radiation_field {
+                            o.area_effect.nuke_radiation_field_expires_frame = deadline;
                         }
                     } else {
                         o.lifetime_update = Some(

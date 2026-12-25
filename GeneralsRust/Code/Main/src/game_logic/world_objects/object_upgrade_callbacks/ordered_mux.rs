@@ -211,13 +211,13 @@ pub(super) struct AuthoredUpgradePass<'a> {
 impl AuthoredOrderedUpgrade {
     fn already_executed(&self, object: &Object) -> bool {
         match self {
-            Self::ObjectCreation(module) => object.object_creation_upgrade_executed
+            Self::ObjectCreation(module) => object.applied_modules.object_creation_upgrade_executed
                 .get(module.state_index).copied().unwrap_or(false),
-            Self::StatusBits(module) => object.status_bits_upgrade_executed
+            Self::StatusBits(module) => object.applied_modules.status_bits_upgrade_executed
                 .get(module.state_index).copied().unwrap_or(false),
-            Self::CostModifier(module) => object.cost_modifier_upgrade_executed
+            Self::CostModifier(module) => object.applied_modules.cost_modifier_upgrade_executed
                 .get(module.state_index).copied().unwrap_or(false),
-            Self::Radar(module) => object.radar_upgrade_executed
+            Self::Radar(module) => object.applied_modules.radar_upgrade_executed
                 .get(module.state_index).copied().unwrap_or(false),
             Self::PowerPlant(module) => object.applied_upgrades.contains(&module.executed_key),
             Self::ReplaceObject(module) => object.applied_upgrades.contains(&module.executed_key()),
@@ -275,11 +275,11 @@ impl GameLogic {
             return Vec::new();
         };
         let (modules, counts) = Self::collect_authored_ordered_upgrade_modules(template);
-        object.object_creation_upgrade_executed.resize(counts.object_creation, false);
-        object.status_bits_upgrade_executed.resize(counts.status_bits, false);
-        object.cost_modifier_upgrade_executed.resize(counts.cost_modifier, false);
-        object.radar_upgrade_executed.resize(counts.radar, false);
-        object.radar_upgrade_contributors.resize(counts.radar, Vec::new());
+        object.applied_modules.object_creation_upgrade_executed.resize(counts.object_creation, false);
+        object.applied_modules.status_bits_upgrade_executed.resize(counts.status_bits, false);
+        object.applied_modules.cost_modifier_upgrade_executed.resize(counts.cost_modifier, false);
+        object.applied_modules.radar_upgrade_executed.resize(counts.radar, false);
+        object.applied_modules.radar_upgrade_contributors.resize(counts.radar, Vec::new());
         modules
     }
 
@@ -836,7 +836,7 @@ impl GameLogic {
                     match module {
                         AuthoredOrderedUpgrade::ObjectCreation(module) => {
                             if let Some(executed) = object
-                                .object_creation_upgrade_executed
+                                .applied_modules.object_creation_upgrade_executed
                                 .get_mut(module.state_index)
                             {
                                 *executed = true;
@@ -844,7 +844,7 @@ impl GameLogic {
                         }
                         AuthoredOrderedUpgrade::StatusBits(module) => {
                             if let Some(executed) = object
-                                .status_bits_upgrade_executed
+                                .applied_modules.status_bits_upgrade_executed
                                 .get_mut(module.state_index)
                             {
                                 *executed = true;
@@ -852,7 +852,7 @@ impl GameLogic {
                         }
                         AuthoredOrderedUpgrade::CostModifier(module) => {
                             if let Some(executed) = object
-                                .cost_modifier_upgrade_executed
+                                .applied_modules.cost_modifier_upgrade_executed
                                 .get_mut(module.state_index)
                             {
                                 *executed = true;
@@ -862,7 +862,7 @@ impl GameLogic {
                             object.applied_upgrades.insert(module.executed_key);
                         }
                         AuthoredOrderedUpgrade::Radar(module) => {
-                            object.radar_upgrade_executed[module.state_index] = true;
+                            object.applied_modules.radar_upgrade_executed[module.state_index] = true;
                         }
                         AuthoredOrderedUpgrade::ReplaceObject(module) => {
                             // UpgradeMux persists this per-module latch even
@@ -1040,7 +1040,7 @@ impl GameLogic {
                     match modules.get(index) {
                         Some(AuthoredOrderedUpgrade::ObjectCreation(module)) => {
                             if let Some(executed) = object
-                                .object_creation_upgrade_executed
+                                .applied_modules.object_creation_upgrade_executed
                                 .get_mut(module.state_index)
                             {
                                 *executed = false;
@@ -1048,7 +1048,7 @@ impl GameLogic {
                         }
                         Some(AuthoredOrderedUpgrade::StatusBits(module)) => {
                             if let Some(executed) = object
-                                .status_bits_upgrade_executed
+                                .applied_modules.status_bits_upgrade_executed
                                 .get_mut(module.state_index)
                             {
                                 *executed = false;
@@ -1056,7 +1056,7 @@ impl GameLogic {
                         }
                         Some(AuthoredOrderedUpgrade::CostModifier(module)) => {
                             if let Some(executed) = object
-                                .cost_modifier_upgrade_executed
+                                .applied_modules.cost_modifier_upgrade_executed
                                 .get_mut(module.state_index)
                             {
                                 *executed = false;
@@ -1066,7 +1066,7 @@ impl GameLogic {
                             object.applied_upgrades.remove(&module.executed_key);
                         }
                         Some(AuthoredOrderedUpgrade::Radar(module)) => {
-                            object.radar_upgrade_executed[module.state_index] = false;
+                            object.applied_modules.radar_upgrade_executed[module.state_index] = false;
                         }
                         Some(AuthoredOrderedUpgrade::ReplaceObject(module)) => {
                             object.applied_upgrades.remove(&module.executed_key());

@@ -122,7 +122,7 @@ pub struct MachineControl {
     pub initialized: bool,
 }
 impl MachineControl {
-    fn new(initialized: bool) -> Self {
+    const fn new(initialized: bool) -> Self {
         Self {
             sleep_until: 0,
             default_id: 0,
@@ -140,7 +140,7 @@ pub struct ActionMachine {
     pub control: MachineControl,
 }
 impl ActionMachine {
-    fn new(task: DozerTask) -> Self {
+    const fn new(task: DozerTask) -> Self {
         Self {
             task,
             state: ActionState::PickPosition { failed_attempts: 0 },
@@ -161,7 +161,7 @@ pub struct PrimaryMachine {
     pub actions: [ActionMachine; DOZER_NUM_TASKS],
 }
 impl PrimaryMachine {
-    pub fn new() -> Self {
+    pub const fn new() -> Self {
         Self {
             state: PrimaryState::Idle,
             control: MachineControl::new(false),
@@ -199,7 +199,7 @@ impl PrimaryMachine {
         Ok(saved)
     }
 }
-fn fresh_actions() -> [ActionMachine; DOZER_NUM_TASKS] {
+const fn fresh_actions() -> [ActionMachine; DOZER_NUM_TASKS] {
     [
         ActionMachine::new(DozerTask::Build),
         ActionMachine::new(DozerTask::Repair),

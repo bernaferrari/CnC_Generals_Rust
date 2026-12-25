@@ -110,7 +110,7 @@ impl GameLogic {
         #[cfg(feature = "game_client")]
         let fx_operation_environment = self.observe_object_fx_environment();
         if let Some(d) = self.objects.get_mut(&det_id) {
-            d.pending_death_fx = Some(BAIKONUR_NUKE_FX.to_string());
+            d.death_effects.pending_death_fx = Some(BAIKONUR_NUKE_FX.to_string());
             // Lifetime 0 residual — mark for quick completion after blasts.
             d.ensure_lifetime_update_with_hulk_override(
                 self.frame,
@@ -277,7 +277,7 @@ impl GameLogic {
                     return None;
                 }
                 // C++ EMPUpdate.cpp:192 — skip the spheroid (`object`), not caster_id.
-                if obj.emp_pulse_spheroid {
+                if obj.area_effect.emp_pulse_spheroid {
                     return None;
                 }
                 let pos = obj.get_position();
@@ -414,7 +414,7 @@ impl GameLogic {
             .collect();
         for (id, scale) in visual {
             if let Some(o) = self.objects.get_mut(&id) {
-                if o.emp_pulse_spheroid {
+                if o.area_effect.emp_pulse_spheroid {
                     // EMPUpdate.cpp:120-121 changes Drawable scale, not physical geometry.
                     o.drawable_instance_scale = scale;
                     o.visual_draw_state_revision = o.visual_draw_state_revision.wrapping_add(1);

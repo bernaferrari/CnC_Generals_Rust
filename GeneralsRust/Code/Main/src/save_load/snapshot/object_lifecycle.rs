@@ -219,7 +219,7 @@ impl ObjectLifecycleSnapshot {
         object.status.effectively_dead = status.effectively_dead;
         object.status.keep_as_rubble = status.keep_as_rubble;
         let behavior = &self.behaviors;
-        object.keep_object_die = behavior.keep_object_die.clone();
+        object.death_effects.keep_object_die = behavior.keep_object_die.clone();
         if behavior.slow_death.is_some()
             || behavior.jet_slow_death.is_some()
             || behavior.helicopter_slow_death.is_some()

@@ -93,11 +93,11 @@ fn same_named_objects_keep_their_own_damage_transition_content() {
         object.take_damage(60.0, 1, &mut HostHealthEvents::default());
         assert!(object.health.current < object.health.maximum);
         assert!(
-            object.pending_transition_damage_fx.iter().any(|event| {
+            object.death_effects.pending_transition_damage_fx.iter().any(|event| {
                 event.audio_name.as_deref() == Some(sound) && event.new_state == 1
             }),
             "damage transition events: {:?}, health: {:?}",
-            object.pending_transition_damage_fx,
+            object.death_effects.pending_transition_damage_fx,
             object.health,
         );
     };
@@ -153,7 +153,7 @@ fn same_named_objects_keep_their_own_damage_transition_content() {
         assert_eq!(data.fx_for_state[2].as_deref(), Some("FirstMapFxReally"));
         object.take_damage(30.0, 2, &mut HostHealthEvents::default());
         assert_eq!(object.health.current, 10.0);
-        assert!(object.pending_transition_damage_fx.iter().any(|event| {
+        assert!(object.death_effects.pending_transition_damage_fx.iter().any(|event| {
             event.new_state == 2 && event.audio_name.as_deref() == Some("FirstDamageReally")
         }));
     }

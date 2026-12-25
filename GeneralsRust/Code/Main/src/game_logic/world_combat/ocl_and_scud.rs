@@ -1555,7 +1555,7 @@ impl GameLogic {
                     object.set_extra_bounciness(generic.extra_bounciness);
                     object.set_extra_friction(generic.extra_friction);
                     object.set_allow_bouncing(true);
-                    object.bounce_sound_name = generic.bounce_sound.clone();
+                    object.landing_bounce.sound_name = generic.bounce_sound.clone();
                     let (force, [yaw, roll, pitch]) =
                         generic.draw_flight(|lo, hi| self.logic_random.next_real(lo, hi));
                     object.apply_physics_force(Vec3::new(force.x, force.z, force.y), self.frame);

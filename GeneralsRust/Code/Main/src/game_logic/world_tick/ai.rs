@@ -171,8 +171,8 @@ impl GameLogic {
                     | u8::from(obj.fire_weapon_power.is_some())
                     | u8::from(obj.crate_created.is_some())
                     | u8::from(obj.bone_fx_damage.is_some())
-                    | u8::from(obj.pending_death_fx.is_some())
-                    | u8::from(obj.pending_death_audio.is_some())
+                    | u8::from(obj.death_effects.pending_death_fx.is_some())
+                    | u8::from(obj.death_effects.pending_death_audio.is_some())
                     | u8::from(obj.native_die_runtime.pending_create.is_some()))
                     == 0
                 && (u8::from(obj.weapon_bonus_frenzy)
@@ -191,9 +191,9 @@ impl GameLogic {
                     | obj.status.disguise_transition_frames
                     | obj.queue_for_path_frame)
                     == 0
-                && obj.pending_transition_damage_fx.is_empty()
+                && obj.death_effects.pending_transition_damage_fx.is_empty()
                 && obj.temporary_weapon_runtime.damaged.is_empty()
-                && obj.pending_create_object_die_spawns.is_empty()
+                && obj.death_effects.pending_create_object_die_spawns.is_empty()
                 && obj.status_damage_tracked.is_empty()
                 && !obj.is_parachuting()
                 && !obj.ai_death_pending()
@@ -525,7 +525,7 @@ impl GameLogic {
                 if obj.tick_disguise_transition() {
                     // changeVisualDisguise constructs a replacement Drawable.
                     let visual_template = if obj.status.disguised {
-                        obj.disguise_as_template
+                        obj.disguise.shown_template
                             .as_deref()
                             .and_then(|name| self.templates.get(name))
                     } else {
@@ -967,12 +967,12 @@ impl GameLogic {
                         )
                     });
                 let has_temp_weapon_damaged = !obj.temporary_weapon_runtime.damaged.is_empty();
-                let has_effects = !obj.pending_transition_damage_fx.is_empty()
-                    || obj.pending_death_fx.is_some()
-                    || obj.pending_death_audio.is_some();
+                let has_effects = !obj.death_effects.pending_transition_damage_fx.is_empty()
+                    || obj.death_effects.pending_death_fx.is_some()
+                    || obj.death_effects.pending_death_audio.is_some();
                 let has_bone_fx = obj.bone_fx_damage.is_some();
                 let has_create_die = obj.native_die_runtime.pending_create.is_some()
-                    || !obj.pending_create_object_die_spawns.is_empty();
+                    || !obj.death_effects.pending_create_object_die_spawns.is_empty();
                 let needs_ai_dead_entry =
                     obj.ai_death_pending() && obj.ai_state() != AIState::Dead;
 
@@ -1029,7 +1029,7 @@ impl GameLogic {
                         .is_some_and(|slow| slow.weapon_final.is_some());
                     if has_weapon {
                         let fx = self.objects.get_mut(&object_id)
-                            .and_then(|object| object.pending_death_fx.take());
+                            .and_then(|object| object.death_effects.pending_death_fx.take());
                         if let Some(fx) = fx {
                             let position = self.objects.get(&object_id)
                                 .map(|object| object.get_position())
@@ -1290,7 +1290,7 @@ impl GameLogic {
             // C++ CreateObjectDie residual (spawn after death FX).
             if self.objects.get(&object_id).is_some_and(|object| {
                 object.native_die_runtime.pending_create.is_some()
-                    || !object.pending_create_object_die_spawns.is_empty()
+                    || !object.death_effects.pending_create_object_die_spawns.is_empty()
             }) {
                 self.apply_pending_create_object_die_with_effects(object_id, presentation_effects)?;
             }

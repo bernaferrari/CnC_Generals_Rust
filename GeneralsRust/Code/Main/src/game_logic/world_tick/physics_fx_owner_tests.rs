@@ -202,7 +202,7 @@ fn crush_zero_then_huge_keeps_inline_owned_effects_and_receiving_crusher_pose() 
                 "OLD standalone physics effects leave the receiving owner untouched"
             );
             assert_eq!(owner.session_view.impulse.offset, Vec3::ZERO);
-            assert!(owner.objects[&VICTIM].pending_death_fx.is_none());
+            assert!(owner.objects[&VICTIM].death_effects.pending_death_fx.is_none());
         },
     );
 }

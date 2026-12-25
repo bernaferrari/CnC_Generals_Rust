@@ -93,7 +93,6 @@ fn spawn_named_pair(world: &mut GameLogic) -> (ObjectId, ObjectId) {
         world
             .host_object(unit)
             .unwrap()
-            .jet_ai
             .cur_locomotor_set
             .as_deref(),
         Some("SET_PANIC")

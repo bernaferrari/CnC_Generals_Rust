@@ -316,7 +316,7 @@ End
         let payloads: Vec<_> = world
             .host_objects()
             .registered_values()
-            .filter(|object| object.carpet_bomb_payload && object.is_alive())
+            .filter(|object| object.payload.carpet_bomb_payload && object.is_alive())
             .map(|object| object.id)
             .collect();
         for id in payloads {
@@ -367,7 +367,7 @@ End
             world
                 .host_objects()
                 .registered_values()
-                .all(|object| !object.carpet_bomb_payload),
+                .all(|object| !object.payload.carpet_bomb_payload),
             "destroyed transport must destroy all still-contained payloads"
         );
         assert_eq!(world.carpet_bomb_flight_reg.bombs_dropped, 0);

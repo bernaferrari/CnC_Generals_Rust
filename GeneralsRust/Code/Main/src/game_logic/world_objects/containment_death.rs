@@ -210,7 +210,7 @@ impl GameLogic {
             }
             return Ok(());
         }
-        let parachute_airborne = container.paradrop_parachute
+        let parachute_airborne = container.payload.paradrop_parachute
             || container
                 .template_name
                 .eq_ignore_ascii_case(crate::game_logic::host_car_bomb::HIJACKER_PARACHUTE_NAME);

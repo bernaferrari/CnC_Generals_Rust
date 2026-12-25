@@ -102,7 +102,7 @@ fn anthrax_bomb_host_path_queues_damage_after_delay_and_toxin() {
         // create_object pre-arms the module ReloadTime on the per-power
         // map; simulate a fully recharged caster like C++ isReady.
         caster
-            .special_power_cooldowns
+            .special_powers.cooldowns
             .remove(&SpecialPowerType::AnthraxBomb);
         caster.special_power_cooldown = 10.0;
     }

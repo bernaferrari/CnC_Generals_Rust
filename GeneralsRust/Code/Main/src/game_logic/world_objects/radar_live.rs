@@ -290,7 +290,7 @@ impl GameLogic {
 
     /// C++ StealthUpdate retains the copied player index independently of faction.
     fn host_disguised_player_id(&self, obj: &Object) -> Option<u32> {
-        obj.disguise_as_player_id
+        obj.disguise.shown_player_id
     }
 
     /// C++ `ContainModuleInterface::getApparentControllingPlayer(local)`.
@@ -747,7 +747,7 @@ impl GameLogic {
                 dead_ids.push(id);
                 continue;
             }
-            let needs_provider = !obj.pending_radar_disabled_edges.is_empty()
+            let needs_provider = !obj.applied_modules.pending_radar_disabled_edges.is_empty()
                 || obj
                     .thing()
                     .template
@@ -755,8 +755,8 @@ impl GameLogic {
                     .as_ref()
                     .is_some_and(|rules| {
                         !rules.is_empty()
-                            || !obj.radar_upgrade_executed.is_empty()
-                            || !obj.radar_upgrade_contributors.is_empty()
+                            || !obj.applied_modules.radar_upgrade_executed.is_empty()
+                            || !obj.applied_modules.radar_upgrade_contributors.is_empty()
                     })
                 || (has_providers && self.host_radar.providers.contains_key(&id));
             if needs_provider {
@@ -795,7 +795,7 @@ impl GameLogic {
                     priority as u8,
                     flags,
                     obj.custom_indicator_color,
-                    obj.disguise_as_player_id,
+                    obj.disguise.shown_player_id,
                     det_range_bits,
                     obj.team as usize,
                 );
@@ -1128,8 +1128,8 @@ mod tests {
             .expect("spawn");
         if let Some(obj) = logic.host_object_mut(id) {
             obj.status.disguised = true;
-            obj.disguise_as_team = Some(Team::China);
-            obj.disguise_as_player_id = Some(2);
+            obj.disguise.shown_team = Some(Team::China);
+            obj.disguise.shown_player_id = Some(2);
         }
         let spec = insert_spec_for(&logic, id);
         assert!(!spec.owner_is_ally_of_local);
@@ -1165,8 +1165,8 @@ mod tests {
             .expect("spawn");
         if let Some(obj) = logic.host_object_mut(id) {
             obj.status.disguised = true;
-            obj.disguise_as_team = Some(Team::USA);
-            obj.disguise_as_player_id = Some(0);
+            obj.disguise.shown_team = Some(Team::USA);
+            obj.disguise.shown_player_id = Some(0);
         }
         let spec = insert_spec_for(&logic, id);
         assert!(

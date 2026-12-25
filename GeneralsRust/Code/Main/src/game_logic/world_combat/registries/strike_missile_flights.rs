@@ -753,7 +753,7 @@ impl GameLogic {
                 if let Some(o) = self.objects.get_mut(&bid) {
                     o.producer_id = Some(tid);
                     o.contained_by = Some(tid);
-                    o.carpet_bomb_payload = true;
+                    o.payload.carpet_bomb_payload = true;
                 }
                 payload_ids.push(bid.0);
             }
@@ -897,7 +897,7 @@ impl GameLogic {
             pos.y += CARPET_BOMB_DROP_OFFSET_Z;
             if let Some(o) = self.objects.get_mut(&bid) {
                 o.contained_by = None;
-                o.carpet_bomb_payload = true;
+                o.payload.carpet_bomb_payload = true;
                 o.movement.velocity = Vec3::new(0.0, -15.0, 0.0);
                 let _ = o.set_smart_bomb_target(target);
             }
@@ -939,7 +939,7 @@ impl GameLogic {
             .objects
             .registered()
             .filter(|(_, o)| {
-                o.carpet_bomb_payload && o.contained_by.is_none() && o.is_alive()
+                o.payload.carpet_bomb_payload && o.contained_by.is_none() && o.is_alive()
             })
             .map(|(id, _)| *id)
             .collect();
@@ -947,7 +947,7 @@ impl GameLogic {
             let Some(o) = self.objects.get_mut(&id) else {
                 continue;
             };
-            if !o.is_alive() || !o.carpet_bomb_payload {
+            if !o.is_alive() || !o.payload.carpet_bomb_payload {
                 continue;
             }
             let mut p = o.get_position();

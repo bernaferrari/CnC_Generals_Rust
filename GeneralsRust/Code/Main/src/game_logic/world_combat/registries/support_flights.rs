@@ -71,7 +71,7 @@ impl GameLogic {
         )?;
         if let Some(o) = self.objects.get_mut(&tid) {
             o.note_producer(source_id);
-            o.leaflet_transport_target = Some(target);
+            o.payload.leaflet_transport_target = Some(target);
             o.set_orientation_with_partition_owner(dz.p_atan2(dx), &mut self.partition_manager);
         }
         self.host_leaflet_drops.transports_spawned =
@@ -102,9 +102,9 @@ impl GameLogic {
             LEAFLET_CONTAINER_OBJECT, LEAFLET_DELIVERY_DISTANCE,
         };
 
-        let is_payload = |object: &crate::game_logic::Object| object.leaflet_container;
+        let is_payload = |object: &crate::game_logic::Object| object.payload.leaflet_container;
         let (tids, existing_payloads) =
-            self.collect_delivery_flight_objects(|object| object.leaflet_transport_target.is_some(), is_payload);
+            self.collect_delivery_flight_objects(|object| object.payload.leaflet_transport_target.is_some(), is_payload);
         let has_transports = !tids.is_empty();
         let mut drops: Vec<(ObjectId, Team, Option<u32>, Vec3, ObjectId)> = Vec::new();
         let mut leave = Vec::new();
@@ -112,7 +112,7 @@ impl GameLogic {
             let Some(o) = self.objects.get_mut(&id) else {
                 continue;
             };
-            let Some(target) = o.leaflet_transport_target else {
+            let Some(target) = o.payload.leaflet_transport_target else {
                 continue;
             };
             let pos = o.get_position();
@@ -163,7 +163,7 @@ impl GameLogic {
                     self.world_max.x,
                     self.world_max.z,
                 );
-                o.leaflet_transport_target = Some(exit);
+                o.payload.leaflet_transport_target = Some(exit);
                 o.kill_delivery_radius_decal();
                 drops.push((id, team, owner_player_id, target, producer));
             }
@@ -197,7 +197,7 @@ impl GameLogic {
             ) {
                 if let Some(o) = self.objects.get_mut(&cid) {
                     o.producer_id = Some(producer);
-                    o.leaflet_container = true;
+                    o.payload.leaflet_container = true;
                     o.movement.velocity = Vec3::new(0.0, -12.0, 0.0);
                     let _ = o.set_smart_bomb_target(target);
                 }
@@ -343,7 +343,7 @@ impl GameLogic {
         if let Some(o) = self.objects.get_mut(&tid) {
             o.note_producer(source_id);
             o.status.airborne_target = true;
-            o.paradrop_transport_target = Some(target);
+            o.payload.paradrop_transport_target = Some(target);
             o.set_orientation_with_partition_owner(dz.p_atan2(dx), &mut self.partition_manager);
         }
         if start_at_preferred_height
@@ -382,7 +382,7 @@ impl GameLogic {
         id: ObjectId,
         object: &crate::game_logic::Object,
     ) -> bool {
-        object.paradrop_transport_target.is_some()
+        object.payload.paradrop_transport_target.is_some()
             && object.is_alive()
             && self.host_paradrops.owns_transport(id)
     }
@@ -411,9 +411,9 @@ impl GameLogic {
                 continue;
             };
             if matches!(phase, HostParadropPhase::Completed | HostParadropPhase::Cancelled) {
-                if plane.paradrop_transport_target.is_none_or(|dest| dest == target) {
+                if plane.payload.paradrop_transport_target.is_none_or(|dest| dest == target) {
                     let yaw = plane.get_orientation();
-                    plane.paradrop_transport_target = Some(head_off_map_exit_point_residual(
+                    plane.payload.paradrop_transport_target = Some(head_off_map_exit_point_residual(
                         plane.get_position(), yaw.p_cos(), yaw.p_sin(),
                         self.world_min.x, self.world_min.z, self.world_max.x, self.world_max.z,
                     ));
@@ -422,14 +422,14 @@ impl GameLogic {
                 }
             } else {
                 // A restored plane can recover its ingress target directly from its mission.
-                plane.paradrop_transport_target = Some(target);
+                plane.payload.paradrop_transport_target = Some(target);
             }
             authored.insert(id, (mission, phase));
         }
 
-        let is_payload = |object: &crate::game_logic::Object| object.paradrop_parachute;
+        let is_payload = |object: &crate::game_logic::Object| object.payload.paradrop_parachute;
         let (tids, existing_payloads) =
-            self.collect_delivery_flight_objects(|object| object.paradrop_transport_target.is_some(), is_payload);
+            self.collect_delivery_flight_objects(|object| object.payload.paradrop_transport_target.is_some(), is_payload);
         let has_transports = !tids.is_empty();
         let mut drops = Vec::new();
         let mut leave = Vec::new();
@@ -437,7 +437,7 @@ impl GameLogic {
             let Some(o) = self.objects.get_mut(&id) else {
                 continue;
             };
-            let Some(target) = o.paradrop_transport_target else {
+            let Some(target) = o.payload.paradrop_transport_target else {
                 continue;
             };
             let owns_delivery = authored.get(&id).copied();
@@ -511,7 +511,7 @@ impl GameLogic {
                     self.world_max.x,
                     self.world_max.z,
                 );
-                o.paradrop_transport_target = Some(exit);
+                o.payload.paradrop_transport_target = Some(exit);
                 o.kill_delivery_radius_decal();
                 drops.push((team, owner_player_id, target, producer));
             }
@@ -546,7 +546,7 @@ impl GameLogic {
             ) {
                 if let Some(o) = self.objects.get_mut(&pid) {
                     o.producer_id = Some(producer);
-                    o.paradrop_parachute = true;
+                    o.payload.paradrop_parachute = true;
                     o.movement.velocity = Vec3::new(0.0, -8.0, 0.0);
                     let _ = o.set_smart_bomb_target(target);
                     let _ = o.apply_eject_parachuting();
@@ -733,7 +733,7 @@ impl GameLogic {
         use crate::game_logic::combat::DamageType;
         use crate::game_logic::host_daisy_cutter_flight::DaisyFlightPayloadTier;
 
-        let is_payload = |object: &crate::game_logic::Object| object.daisy_cutter_bomb;
+        let is_payload = |object: &crate::game_logic::Object| object.payload.daisy_cutter_bomb;
         let (tids, existing_payloads) =
             self.collect_delivery_flight_objects(|object| matches!(object.cargo_payload(), Some(CargoPayload::DaisyCutter(_))), is_payload);
         let has_transports = !tids.is_empty();
@@ -806,7 +806,7 @@ impl GameLogic {
             ) {
                 if let Some(o) = self.objects.get_mut(&bid) {
                     o.producer_id = Some(producer);
-                    o.daisy_cutter_bomb = true;
+                    o.payload.daisy_cutter_bomb = true;
                     // Stash tier via MOAB name residual for detonation path.
                     if tier == DaisyFlightPayloadTier::Moab {
                         o.template_name = bomb.to_string();

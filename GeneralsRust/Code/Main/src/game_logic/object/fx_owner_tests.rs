@@ -187,7 +187,7 @@ fn native_die_first_and_additional_modules_are_inline_owned_once_and_keep_killer
         assert_eq!(secondary.id, 9302);
         assert_eq!(secondary.position, Coord3D::new(25., 50., 6.));
     }
-    assert!(owner.objects[&id].pending_death_fx.is_none());
+    assert!(owner.objects[&id].death_effects.pending_death_fx.is_none());
     with_audio(&mut owner, id, &sent, |world, effects| {
         world.fire_owned_fx_list_die_with_effects(id, effects)
     });

@@ -623,26 +623,26 @@ impl GameLogic {
                     let parachuting = matches!(kind, SpawnedPayloadKind::ParadropParachute);
                     match kind {
                         SpawnedPayloadKind::DaisyCutter { moab_template } => {
-                            obj.daisy_cutter_bomb = true;
+                            obj.payload.daisy_cutter_bomb = true;
                             if let Some(name) = moab_template {
                                 obj.template_name = name;
                             }
                             obj.movement.velocity = glam::Vec3::new(0.0, -16.0, 0.0);
                         }
                         SpawnedPayloadKind::AnthraxBomb => {
-                            obj.anthrax_bomb_payload = true;
+                            obj.payload.anthrax_bomb_payload = true;
                             obj.movement.velocity = glam::Vec3::new(0.0, -14.0, 0.0);
                         }
                         SpawnedPayloadKind::ClusterMinesBomb => {
-                            obj.cluster_mines_bomb = true;
+                            obj.payload.cluster_mines_bomb = true;
                             obj.movement.velocity = glam::Vec3::new(0.0, -14.0, 0.0);
                         }
                         SpawnedPayloadKind::EmpPulseBomb => {
-                            obj.emp_pulse_bomb = true;
+                            obj.payload.emp_pulse_bomb = true;
                             obj.movement.velocity = glam::Vec3::new(0.0, -14.0, 0.0);
                         }
                         SpawnedPayloadKind::A10StrikeMissile => {
-                            obj.a10_strike_missile = true;
+                            obj.payload.a10_strike_missile = true;
                             obj.movement.velocity =
                                 crate::game_logic::host_a10_strike_drop_log::a10_missile_fire_velocity(
                                     obj.get_position(),
@@ -651,19 +651,19 @@ impl GameLogic {
                                 );
                         }
                         SpawnedPayloadKind::ArtilleryBarrageShell => {
-                            obj.artillery_barrage_shell = true;
+                            obj.payload.artillery_barrage_shell = true;
                             obj.movement.velocity = glam::Vec3::new(0.0, -18.0, 0.0);
                         }
                         SpawnedPayloadKind::CarpetBomb => {
-                            obj.carpet_bomb_payload = true;
+                            obj.payload.carpet_bomb_payload = true;
                             obj.movement.velocity = glam::Vec3::new(0.0, -15.0, 0.0);
                         }
                         SpawnedPayloadKind::LeafletContainer => {
-                            obj.leaflet_container = true;
+                            obj.payload.leaflet_container = true;
                             obj.movement.velocity = glam::Vec3::new(0.0, -12.0, 0.0);
                         }
                         SpawnedPayloadKind::ParadropParachute => {
-                            obj.paradrop_parachute = true;
+                            obj.payload.paradrop_parachute = true;
                             obj.movement.velocity = glam::Vec3::new(0.0, -8.0, 0.0);
                         }
                     }

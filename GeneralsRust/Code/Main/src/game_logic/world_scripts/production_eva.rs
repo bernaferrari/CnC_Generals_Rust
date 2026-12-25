@@ -666,8 +666,8 @@ impl GameLogic {
     fn clear_eva_science_hidden_latch(&mut self, source_id: ObjectId) {
         self.eva_superweapon_science_hidden.remove(&source_id);
         if let Some(obj) = self.objects.get_mut(&source_id) {
-            obj.authored_public_timer_registered.clear();
-            obj.authored_public_timer_hidden_by_science.clear();
+            obj.special_powers.authored_public_timer_registered.clear();
+            obj.special_powers.authored_public_timer_hidden_by_science.clear();
         }
     }
 
@@ -690,16 +690,16 @@ impl GameLogic {
         let Some(obj) = self.objects.get(&source_id) else {
             return false;
         };
-        if obj.authored_public_timer_registered.contains(&module_index) {
+        if obj.special_powers.authored_public_timer_registered.contains(&module_index) {
             return obj
-                .authored_public_timer_hidden_by_science
+                .special_powers.authored_public_timer_hidden_by_science
                 .contains(&module_index);
         }
         let hidden = self.compute_eva_hidden_by_science_for_module_now(source_id, module_index);
         if let Some(obj) = self.objects.get_mut(&source_id) {
-            obj.authored_public_timer_registered.insert(module_index);
+            obj.special_powers.authored_public_timer_registered.insert(module_index);
             if hidden {
-                obj.authored_public_timer_hidden_by_science
+                obj.special_powers.authored_public_timer_hidden_by_science
                     .insert(module_index);
             }
         }
@@ -971,7 +971,7 @@ impl GameLogic {
             if let Some(obj) = self.objects.get_mut(&structure_id) {
                 let register_public = owner_id.is_some() && obj.is_kind_of(KindOf::Structure);
                 for module in modules.iter() {
-                    let state = obj.authored_special_power_timers.entry(module.source_index).or_default();
+                    let state = obj.special_powers.authored_special_power_timers.entry(module.source_index).or_default();
                     if module.shared_n_sync {
                         shared_ready.push(module.special_power_template.to_ascii_lowercase());
                         state.0 = 0.0;
@@ -982,9 +982,9 @@ impl GameLogic {
                         state.1 = state.1.saturating_add(1);
                     }
                     if module.public_timer && register_public
-                        && obj.authored_public_timer_registered.insert(module.source_index)
+                        && obj.special_powers.authored_public_timer_registered.insert(module.source_index)
                         && hidden_indices.contains(&module.source_index) {
-                        obj.authored_public_timer_hidden_by_science.insert(module.source_index);
+                        obj.special_powers.authored_public_timer_hidden_by_science.insert(module.source_index);
                     }
                 }
                 obj.refresh_special_power_aggregate_cooldown();
@@ -1925,9 +1925,9 @@ mod tests {
         {
             let obj = logic.objects.get_mut(&id).unwrap();
             obj.status.under_construction = true;
-            obj.authored_special_power_timers.clear();
-            obj.authored_special_power_timers.insert(0, (0.05, 0));
-            obj.special_power_cooldowns.clear();
+            obj.special_powers.authored_special_power_timers.clear();
+            obj.special_powers.authored_special_power_timers.insert(0, (0.05, 0));
+            obj.special_powers.cooldowns.clear();
             obj.refresh_special_power_aggregate_cooldown();
             assert!(!obj.special_power_ready);
         }
@@ -1970,10 +1970,10 @@ mod tests {
             nuke_module.command_power =
                 Some(crate::command_system::SpecialPowerType::NuclearMissile);
             obj.template_mut().special_power_modules.push(nuke_module);
-            obj.authored_special_power_timers.clear();
+            obj.special_powers.authored_special_power_timers.clear();
             // Module 0 (ParticleCannon) ready in 0.05s; Module 1 (NuclearMissile) ready in 0.25s.
-            obj.authored_special_power_timers.insert(0, (0.05, 0));
-            obj.authored_special_power_timers.insert(1, (0.25, 0));
+            obj.special_powers.authored_special_power_timers.insert(0, (0.05, 0));
+            obj.special_powers.authored_special_power_timers.insert(1, (0.25, 0));
             obj.refresh_special_power_aggregate_cooldown();
             assert!(!obj.special_power_ready);
         }
@@ -2010,7 +2010,7 @@ mod tests {
             .objects
             .get_mut(&id)
             .unwrap()
-            .authored_special_power_timers
+            .special_powers.authored_special_power_timers
             .insert(0, (0.05, 0));
         logic.update_construction(&[id], 0.02).unwrap();
         assert!(logic.take_eva_requests().is_empty());

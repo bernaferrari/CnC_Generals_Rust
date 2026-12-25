@@ -68,9 +68,9 @@ impl Field {
     }
     fn deadline(self, object: &Object) -> Option<u32> {
         match self {
-            Self::Fire => object.inferno_fire_field_expires_frame,
-            Self::Toxin => object.anthrax_toxin_field_expires_frame,
-            Self::Radiation => object.nuke_radiation_field_expires_frame,
+            Self::Fire => object.area_effect.inferno_fire_field_expires_frame,
+            Self::Toxin => object.area_effect.anthrax_toxin_field_expires_frame,
+            Self::Radiation => object.area_effect.nuke_radiation_field_expires_frame,
         }
     }
 }
@@ -164,7 +164,7 @@ fn fire_deletion_skips_body_and_die_for_both_body_classes() {
         assert!(object.status.destroyed);
         assert!(!object.status.on_die_started);
         assert_eq!(object.health.current, before_hp);
-        assert!(object.pending_death_fx.is_none());
+        assert!(object.death_effects.pending_death_fx.is_none());
         assert!(!object.inactive_body_die_called);
         Field::Fire.update(&mut world);
         world.process_destroy_list();
@@ -224,7 +224,7 @@ fn normal_lifetime_die(field: Field) {
         assert!(object.status.on_die_started);
         assert_eq!(object.status.death_type, HostDeathType::Normal);
         assert!(
-            object.pending_death_fx.is_none(),
+            object.death_effects.pending_death_fx.is_none(),
             "authored expiry FX is delivered synchronously, not replayed later"
         );
         let witness_slot = object
@@ -255,7 +255,7 @@ fn normal_lifetime_die(field: Field) {
         world
             .update_ai(&[id], 1.0 / 30.0)
             .expect("receiving AI operation succeeds");
-        assert!(world.host_object(id).unwrap().pending_death_fx.is_none());
+        assert!(world.host_object(id).unwrap().death_effects.pending_death_fx.is_none());
         #[cfg(feature = "game_client")]
         assert!(
             events.try_iter().next().is_none(),
@@ -292,7 +292,7 @@ fn rejected_kill_stays_asleep(field: Field) {
     assert!(object.is_alive());
     assert_eq!(object.health.current, 100.0);
     assert!(!object.status.on_die_started);
-    assert!(object.pending_death_fx.is_none());
+    assert!(object.death_effects.pending_death_fx.is_none());
     assert!(!world.has_pending_object_removals());
     let (deadline, active) = canonical_lifetime(object);
     assert_eq!(deadline, due);
@@ -355,8 +355,8 @@ fn field_creation_binds_one_receiving_lifetime_and_preserves_deadline_on_load() 
         // A legacy serialized projection must not become another live timer.
         let object = receiving.host_object_mut(id).unwrap();
         match field {
-            Field::Toxin => object.anthrax_toxin_field_expires_frame = Some(due - 5),
-            Field::Radiation => object.nuke_radiation_field_expires_frame = Some(due - 5),
+            Field::Toxin => object.area_effect.anthrax_toxin_field_expires_frame = Some(due - 5),
+            Field::Radiation => object.area_effect.nuke_radiation_field_expires_frame = Some(due - 5),
             Field::Fire => unreachable!(),
         }
         receiving.frame = due - 1;

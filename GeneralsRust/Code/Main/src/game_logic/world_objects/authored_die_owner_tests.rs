@@ -642,7 +642,7 @@ fn standalone_body_create_receipt_resolves_against_the_receiving_world() {
             } => assert_eq!(config.ocl_name, "OCL_AuthoredDieChild"),
             _ => panic!("pending receipt must identify the authored CreateObjectDie"),
         }
-        assert!(object.pending_create_object_die_spawns.is_empty());
+        assert!(object.death_effects.pending_create_object_die_spawns.is_empty());
     }
     // Deliver the real bounded-body pending receipt through the receiving
     // owner's continuation. It must resolve the admitted list at this point.

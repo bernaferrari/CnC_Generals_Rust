@@ -1087,7 +1087,7 @@ impl Object {
                 let _ = crate::game_logic::dispatch_fx_list_at_pos(name, position);
             },
         );
-        self.pending_transition_damage_fx.push(event);
+        self.death_effects.pending_transition_damage_fx.push(event);
     }
 
     #[cfg(feature = "game_client")]
@@ -1103,7 +1103,7 @@ impl Object {
                 );
             },
         );
-        self.pending_transition_damage_fx.push(event);
+        self.death_effects.pending_transition_damage_fx.push(event);
     }
 
     /// Adapter for isolated Object calls without a driving session. Native

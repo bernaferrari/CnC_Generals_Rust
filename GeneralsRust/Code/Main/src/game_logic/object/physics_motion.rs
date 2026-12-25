@@ -494,23 +494,25 @@ impl Object {
 
     pub fn record_bounce_land(&mut self, prev_y: f32) {
         let dy = (prev_y - self.get_position().y).abs();
-        self.last_bounce_fall_dy = dy;
-        self.last_bounce_volume = bounce_sound_volume_residual(dy, Self::SHOCK_MASS);
-        self.bounce_land_events = self.bounce_land_events.saturating_add(1);
+        self.landing_bounce.fall_dy = dy;
+        self.landing_bounce.volume = bounce_sound_volume_residual(dy, Self::SHOCK_MASS);
+        self.landing_bounce.events = self.landing_bounce.events.saturating_add(1);
         // C++ doBounceSound returns immediately unless m_bounceSound was authored.
-        if !self.bounce_sound_name.is_empty() {
-            self.bounce_audio_pending = self.bounce_audio_pending.saturating_add(1);
+        if !self.landing_bounce.sound_name.is_empty() {
+            self.landing_bounce.audio_pending = self.landing_bounce.audio_pending.saturating_add(1);
         }
     }
 
     /// Drain one pending bounce audio emit for GameLogic → TheAudio queue.
     pub fn take_bounce_audio_pending(&mut self) -> Option<(String, f32)> {
-        if self.bounce_audio_pending == 0 || self.bounce_sound_name.is_empty() {
-            self.bounce_audio_pending = 0;
+        if self.landing_bounce.audio_pending == 0 || self.landing_bounce.sound_name.is_empty() {
+            if let Some(bounce) = self.landing_bounce.present_mut() {
+                bounce.audio_pending = 0;
+            }
             return None;
         }
-        self.bounce_audio_pending = self.bounce_audio_pending.saturating_sub(1);
-        Some((self.bounce_sound_name.clone(), self.last_bounce_volume))
+        self.landing_bounce.audio_pending = self.landing_bounce.audio_pending.saturating_sub(1);
+        Some((self.landing_bounce.sound_name.clone(), self.landing_bounce.volume))
     }
 
     /// C++ Get_Z_Vector().Z remapped to host Y-up: world-Y of local up.

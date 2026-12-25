@@ -1039,7 +1039,7 @@ fn superweapon_sabotage_recharges_all_special_power_modules() {
         let o = logic.objects.get_mut(&id).unwrap();
         o.set_special_power_ready(true);
         o.special_power_cooldown_remaining = 0.0;
-        o.special_power_cooldowns.clear();
+        o.special_powers.cooldowns.clear();
     }
     assert!(logic.apply_superweapon_sabotage_recharge(id));
     let o = &logic.objects[&id];
@@ -1047,7 +1047,7 @@ fn superweapon_sabotage_recharges_all_special_power_modules() {
     // C++ SpecialPowerModule::startPowerRecharge per module: each authored module
     // timer (keyed by its source index) restarts at its own ReloadTime.
     let timer = |index: u32| {
-        o.authored_special_power_timers
+        o.special_powers.authored_special_power_timers
             .get(&index)
             .map(|(remaining, _)| *remaining)
             .unwrap_or(0.0)
@@ -1107,7 +1107,7 @@ fn superweapon_sabotage_resets_shared_n_sync_player_timer() {
         let o = logic.objects.get_mut(&id).unwrap();
         o.set_special_power_ready(true);
         o.special_power_cooldown_remaining = 0.0;
-        o.special_power_cooldowns.clear();
+        o.special_powers.cooldowns.clear();
     }
     // The shared timer is the owning Player's, keyed by the SpecialPower template.
     let key = "superweaponparticleuplinkcannon".to_string();
@@ -1246,7 +1246,7 @@ fn disguise_transition_halfpoint_commits_appearance() {
         assert!(t.is_disguise_transitioning());
         assert!(!t.status.disguised, "pre-halfpoint not yet DISGUISED");
         assert!(t.status.stealthed);
-        assert!(t.disguise_pending_template.is_some());
+        assert!(t.disguise.pending_template.is_some());
     }
     // Just before halfpoint
     for _ in 0..(BOMB_TRUCK_DISGUISE_TRANSITION_FRAMES / 2 - 2) {
@@ -1266,7 +1266,7 @@ fn disguise_transition_halfpoint_commits_appearance() {
     }
     let t = game_logic.host_object(truck_id).unwrap();
     assert!(t.status.disguised, "halfpoint commits DISGUISED");
-    assert_eq!(t.disguise_as_template.as_deref(), Some("TestTank"));
+    assert_eq!(t.disguise.shown_template.as_deref(), Some("TestTank"));
     assert!(
         game_logic.bomb_truck_disguise().transition_halfpoints >= 1,
         "halfpoint counter must advance"
@@ -1313,8 +1313,8 @@ fn disguise_copies_already_disguised_template() {
     {
         let a = game_logic.host_object(truck_a).expect("a");
         assert!(a.is_disguised());
-        assert_eq!(a.disguise_as_template.as_deref(), Some("TestTank"));
-        assert_eq!(a.disguise_as_team, Some(Team::USA));
+        assert_eq!(a.disguise.shown_template.as_deref(), Some("TestTank"));
+        assert_eq!(a.disguise.shown_team, Some(Team::USA));
     }
 
     // B disguises as A (already disguised) → must copy TestTank/USA, not BombTruck/GLA.
@@ -1335,11 +1335,11 @@ fn disguise_copies_already_disguised_template() {
     let b = game_logic.host_object(truck_b).expect("b after copy");
     assert!(b.is_disguised(), "B must disguise");
     assert_eq!(
-        b.disguise_as_template.as_deref(),
+        b.disguise.shown_template.as_deref(),
         Some("TestTank"),
         "must copy A's disguise template, not A's true bomb-truck name"
     );
-    assert_eq!(b.disguise_as_team, Some(Team::USA));
+    assert_eq!(b.disguise.shown_team, Some(Team::USA));
     assert!(
         game_logic.bomb_truck_disguise().disguise_copies >= 1,
         "disguise-copy residual counter must advance"

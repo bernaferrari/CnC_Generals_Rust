@@ -424,7 +424,7 @@ fn queued_transition_particle_keeps_the_receiving_pose_with_a_same_id_core_actor
             let actor = world.objects.get_mut(&id).unwrap();
             actor.transition_damage_fx = Some(Box::new(HostTransitionDamageFxData::default()));
             actor
-                .pending_transition_damage_fx
+                .death_effects.pending_transition_damage_fx
                 .push(HostTransitionDamageFxEvent {
                     new_state: 1,
                     ocl_names: vec!["OCL_TransitionQueueDebris".into()],

@@ -127,8 +127,8 @@ impl GameLogic {
             && !object.status.destroyed;
 
         if landing.speed > HEAVY_LANDING && mass >= 15. {
-            object.bounce_audio_pending = u32::from(!object.bounce_sound_name.is_empty()).into();
-            object.last_bounce_volume = (landing.speed / 60.).clamp(0.2, 1.);
+            object.landing_bounce.audio_pending = u32::from(!object.landing_bounce.sound_name.is_empty()).into();
+            object.landing_bounce.volume = (landing.speed / 60.).clamp(0.2, 1.);
             #[cfg(feature = "game_client")]
             if !on_deck && !landing.splash {
                 use generals_sim::environment::{Receiver, blast::SurfaceImpact};

@@ -967,8 +967,8 @@ fn weapon_and_stealth_freeze_from_host() {
         obj.contained_by = Some(bid);
         obj.camo_stealth_look = 5;
         obj.detector.range = 300.0;
-        obj.disguise_as_template = Some("ChinaTroopCrawler".into());
-        obj.disguise_as_team = Some(Team::China);
+        obj.disguise.shown_template = Some("ChinaTroopCrawler".into());
+        obj.disguise.shown_team = Some(Team::China);
         // Disguised clears effectively_stealthed
         obj.status.disguised = true;
     }
@@ -980,8 +980,8 @@ fn weapon_and_stealth_freeze_from_host() {
         .expect("enemy");
     if let Some(obj) = logic.host_object_mut(eid) {
         obj.status.disguised = true;
-        obj.disguise_as_template = Some("ChinaTroopCrawler".into());
-        obj.disguise_as_team = Some(Team::China);
+        obj.disguise.shown_template = Some("ChinaTroopCrawler".into());
+        obj.disguise.shown_team = Some(Team::China);
     }
     let frame = PresentationFrame::try_build_from_logic(&mut logic, 0).unwrap();
     let u = frame.objects.iter().find(|o| o.id == uid).expect("u");
@@ -1022,8 +1022,8 @@ fn weapon_and_stealth_freeze_from_host() {
     // pure stealth unit without disguise
     if let Some(obj) = logic.host_object_mut(uid) {
         obj.status.disguised = false;
-        obj.disguise_as_template = None;
-        obj.disguise_as_team = None;
+        obj.disguise.shown_template = None;
+        obj.disguise.shown_team = None;
     }
     let frame2 = PresentationFrame::try_build_from_logic(&mut logic, 1).unwrap();
     let u2 = frame2.objects.iter().find(|o| o.id == uid).expect("u2");

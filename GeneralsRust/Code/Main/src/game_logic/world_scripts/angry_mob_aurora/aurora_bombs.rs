@@ -72,9 +72,9 @@ impl GameLogic {
         // Bias downward residual (dive bomb).
         vel.y = vel.y.min(-min_speed * 0.35);
         if let Some(o) = self.objects.get_mut(&pid) {
-            o.aurora_bomb_projectile = true;
-            o.aurora_bomb_aim = Some([aim.x, aim.y, aim.z]);
-            o.aurora_bomb_mission_id = Some(mission_id);
+            o.payload.aurora_bomb_projectile = true;
+            o.payload.aurora_bomb_aim = Some([aim.x, aim.y, aim.z]);
+            o.payload.aurora_bomb_mission_id = Some(mission_id);
             o.note_producer(source_id);
             o.health.maximum = AURORA_BOMB_PROJECTILE_MAX_HEALTH;
             Self::write_object_health_authority_aware(
@@ -114,11 +114,11 @@ impl GameLogic {
         let mut stale = Vec::new();
         let mut flying = Vec::new();
         for (id, object) in self.objects.registered() {
-            if !object.aurora_bomb_projectile || !object.is_alive() {
+            if !object.payload.aurora_bomb_projectile || !object.is_alive() {
                 continue;
             }
             if object
-                .aurora_bomb_mission_id
+                .payload.aurora_bomb_mission_id
                 .is_some_and(|mission| !self.aurora_bombs.has_mission(mission))
             {
                 stale.push(*id);
@@ -129,7 +129,7 @@ impl GameLogic {
         let removed_stale = !stale.is_empty();
         for id in stale {
             if let Some(o) = self.objects.get_mut(&id) {
-                o.aurora_bomb_projectile = false;
+                o.payload.aurora_bomb_projectile = false;
                 {
                     o.internal_change_health(-o.health.current);
                 }
@@ -146,7 +146,7 @@ impl GameLogic {
             flying.extend(
                 self.objects
                     .registered()
-                    .filter(|(_, object)| object.aurora_bomb_projectile && object.is_alive())
+                    .filter(|(_, object)| object.payload.aurora_bomb_projectile && object.is_alive())
                     .map(|(id, _)| *id),
             );
         }
@@ -157,7 +157,7 @@ impl GameLogic {
                     continue;
                 };
                 let aim = o
-                    .aurora_bomb_aim
+                    .payload.aurora_bomb_aim
                     .map(|a| glam::Vec3::new(a[0], a[1], a[2]))
                     .unwrap_or_else(|| o.get_position());
                 (aim, o.get_position())
@@ -201,7 +201,7 @@ impl GameLogic {
         for id in arrived {
             // Snap to aim residual and mark dead; detonation is mission-timer driven.
             if let Some(o) = self.objects.get_mut(&id) {
-                if let Some(a) = o.aurora_bomb_aim {
+                if let Some(a) = o.payload.aurora_bomb_aim {
                     let _ = o;
                     if !self.set_owned_object_position_with_effects(
                         id, glam::Vec3::new(a[0], a[1], a[2]), tree_move_frame, effects,
@@ -215,7 +215,7 @@ impl GameLogic {
                 }
                 o.status.destroyed = true;
                 o.status.effectively_dead = true;
-                o.aurora_bomb_projectile = false;
+                o.payload.aurora_bomb_projectile = false;
             }
             let team = self.objects.lookup(&id).map(|o| o.team);
             let _ = self.mark_object_for_destruction_with_effects(id, team, effects);

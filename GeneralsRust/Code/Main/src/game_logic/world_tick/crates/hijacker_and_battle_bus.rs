@@ -256,8 +256,12 @@ impl GameLogic {
                 continue;
             };
             if !rider.hijacker.in_vehicle {
-                if let Some(rider) = self.objects.get_mut(&rider_id) {
-                    rider.hijacker.clear_airborne_when_idle();
+                if let Some(hijacker) = self
+                    .objects
+                    .get_mut(&rider_id)
+                    .and_then(|rider| rider.hijacker.present_mut())
+                {
+                    hijacker.clear_airborne_when_idle();
                 }
                 continue;
             }

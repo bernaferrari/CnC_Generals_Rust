@@ -641,7 +641,7 @@ fn replace_with_retail_disguise(
         .drawable;
     let object = world.host_object_mut(id).unwrap();
     object.status.disguised = true;
-    object.disguise_as_template = Some(DISGUISE.into());
+    object.disguise.shown_template = Some(DISGUISE.into());
 
     let frame = crate::presentation_frame::PresentationFrame::try_build_from_logic(world, 0).unwrap();
     let replacement = frame

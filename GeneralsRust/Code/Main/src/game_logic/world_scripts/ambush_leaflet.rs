@@ -732,7 +732,7 @@ impl GameLogic {
             return;
         };
         let authored_tuning = leaflet_behavior_tuning(&container.thing().template);
-        if !container.leaflet_container && authored_tuning.is_none() {
+        if !container.payload.leaflet_container && authored_tuning.is_none() {
             return;
         }
         let tuning = authored_tuning.unwrap_or_else(retail_leaflet_container_tuning);

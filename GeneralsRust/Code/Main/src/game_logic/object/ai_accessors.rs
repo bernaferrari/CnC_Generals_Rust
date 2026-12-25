@@ -3,10 +3,10 @@ use super::dozer_tasks;
 
 pub(crate) fn initial_spawn_behavior(
     template: &ThingTemplate,
-) -> generals_sim::object::spawn_behavior::SpawnBehaviorState {
+) -> Rare<generals_sim::object::spawn_behavior::SpawnBehaviorState> {
     template.receiving_client_template.as_ref()
         .and_then(|receiving| receiving.spawn_behavior())
-        .map_or_else(Default::default, |definition| definition.initial_state())
+        .map_or_else(Default::default, |definition| definition.initial_state().into())
 }
 
 impl Object {

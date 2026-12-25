@@ -362,7 +362,7 @@ impl Object {
     }
     /// Set or clear the authored RiderChange weapon condition.
     pub(crate) fn set_rider_weapon_condition_at_frame(&mut self, condition: Option<&str>, frame: u32) {
-        if let Some(previous) = self.rider_change.weapon_set.take() {
+        if let Some(previous) = self.rider_change.present_mut().and_then(|state| state.weapon_set.take()) {
             if let Some(mask) = weapon_condition_mask(&previous) {
                 self.set_weapon_condition_at_frame(mask.trailing_zeros() as u8, false, frame);
             }

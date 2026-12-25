@@ -483,7 +483,7 @@ impl Object {
 
     /// C++ PhysicsBehavior::setBounceSound.
     pub fn set_bounce_sound(&mut self, name: impl Into<String>) {
-        self.bounce_sound_name = name.into();
+        self.landing_bounce.sound_name = name.into();
     }
 
     /// C++ Object::isAboveTerrain — height above ground > 0.

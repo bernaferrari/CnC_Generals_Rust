@@ -1,10 +1,10 @@
-//! One unit definition, shared by every object built from it.
+//! The unit definition an object was built from, kept outside the object.
 use super::ThingTemplate;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use std::sync::Arc;
 
-/// Reads go straight to the shared definition. The first write from an object
-/// that wants its own variation gives that object a private copy.
+/// Copies of an object share one definition. The first write from an object that
+/// wants its own variation gives that object a private copy.
 #[derive(Debug, Clone)]
 pub struct SharedTemplate(Arc<ThingTemplate>);
 

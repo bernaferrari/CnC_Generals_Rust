@@ -1109,7 +1109,7 @@ impl Object {
     pub(in crate::game_logic) fn pause_authored_powers_for_disable(&mut self, pause: bool) {
         for module in &self.thing.template.special_power_modules {
             let state = self
-                .authored_special_power_timers
+                .special_powers.authored_special_power_timers
                 .entry(module.source_index)
                 .or_default();
             if pause {
@@ -1202,7 +1202,7 @@ impl Object {
         // Older compound setters also announce this edge after the canonical
         // status setter. Preserve one callback per actual aggregate transition.
         if self
-            .pending_radar_disabled_edges
+            .applied_modules.pending_radar_disabled_edges
             .last()
             .is_some_and(|edge| edge.becoming_disabled == becoming_disabled)
         {
@@ -1216,15 +1216,15 @@ impl Object {
         if let Some(rules) = &self.thing.template.radar_upgrade_rules {
             for (module_index, rule) in rules.iter().enumerate().take(1) {
                 if self
-                    .radar_upgrade_executed
+                    .applied_modules.radar_upgrade_executed
                     .get(module_index)
                     .copied()
                     .unwrap_or(false)
                 {
-                    self.radar_upgrade_contributors
+                    self.applied_modules.radar_upgrade_contributors
                         .resize(rules.len(), Vec::new());
                     if let Some(owner) = self.owner_player_id {
-                        let contributions = &mut self.radar_upgrade_contributors[module_index];
+                        let contributions = &mut self.applied_modules.radar_upgrade_contributors[module_index];
                         if becoming_disabled {
                             if let Some(position) = contributions.iter().position(|&id| id == owner)
                             {
@@ -1234,7 +1234,7 @@ impl Object {
                             contributions.push(owner);
                         }
                     }
-                    self.pending_radar_disabled_edges.push(
+                    self.applied_modules.pending_radar_disabled_edges.push(
                         crate::game_logic::host_radar::RadarDisabledEdge {
                             player_id: self.owner_player_id,
                             becoming_disabled,
@@ -1253,7 +1253,10 @@ impl Object {
     pub(crate) fn take_radar_disabled_edges(
         &mut self,
     ) -> Vec<crate::game_logic::host_radar::RadarDisabledEdge> {
-        std::mem::take(&mut self.pending_radar_disabled_edges)
+        self.applied_modules
+            .present_mut()
+            .map(|modules| std::mem::take(&mut modules.pending_radar_disabled_edges))
+            .unwrap_or_default()
     }
 
     /// C++ goInvulnerable residual (OCL InvulnerableTime post-eject).

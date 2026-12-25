@@ -94,7 +94,7 @@ impl GameLogic {
             effects,
         )?;
         if let Some(o) = self.objects.get_mut(&pid) {
-            o.helix_napalm_bomb_projectile = true;
+            o.payload.helix_napalm_bomb_projectile = true;
             o.note_producer(source_id);
             o.health.maximum = NAPALM_BOMB_MAX_HEALTH;
             Self::write_object_health_authority_aware(
@@ -135,7 +135,7 @@ impl GameLogic {
             .objects
             .registered()
             .filter_map(|(id, o)| {
-                if o.helix_napalm_bomb_projectile && o.is_alive() {
+                if o.payload.helix_napalm_bomb_projectile && o.is_alive() {
                     Some(*id)
                 } else {
                     None

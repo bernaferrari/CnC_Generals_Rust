@@ -941,7 +941,7 @@ fn override_special_power_destination_stores() {
             exec.execute_override_special_power_destination(&[id], loc) == CommandResult::Success);
     }
     let o = logic.host_object(id).unwrap();
-    assert_eq!(o.special_power_override_destination, Some(loc));
+    assert_eq!(o.special_powers.override_destination, Some(loc));
 }
 
 #[test]
@@ -1887,14 +1887,14 @@ fn special_power_source_object() {
                 ..Weapon::default()
             },
         );
-        a.special_power_cooldowns
+        a.special_powers.cooldowns
             .insert(SpecialPowerType::SpySatellite, 0.0);
     }
     // Ensure mover has no weapon / no SP map entry.
     {
         let m = logic.host_object_mut(mover).unwrap();
         m.weapon = None;
-        m.special_power_cooldowns.clear();
+        m.special_powers.cooldowns.clear();
     }
     let exec = CommandExecutor::new(&mut logic, 0);
     let sp = exec.special_power_source_object(&[mover, attacker], &SpecialPowerType::SpySatellite);
@@ -2096,12 +2096,12 @@ fn command_button_source_scans_special_power_type_not_readiness_capability() {
     logic
         .host_object_mut(ready)
         .expect("ready")
-        .special_power_cooldowns
+        .special_powers.cooldowns
         .insert(SpecialPowerType::SpySatellite, 0.0);
     logic
         .host_object_mut(unready)
         .expect("unready")
-        .special_power_cooldowns
+        .special_powers.cooldowns
         .clear();
 
     let exec = CommandExecutor::new(&mut logic, 0);

@@ -85,7 +85,7 @@ impl GameLogic {
             .get_mut(&object_id)
             .and_then(|object| {
                 object
-                    .cost_modifier_upgrade_executed
+                    .applied_modules.cost_modifier_upgrade_executed
                     .get_mut(module.state_index)
             })
             .filter(|executed| **executed)
@@ -118,7 +118,7 @@ impl GameLogic {
             .get_mut(&object_id)
             .and_then(|object| {
                 object
-                    .cost_modifier_upgrade_executed
+                    .applied_modules.cost_modifier_upgrade_executed
                     .get_mut(module.state_index)
             })
             .filter(|executed| **executed)

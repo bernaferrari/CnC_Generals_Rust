@@ -30,7 +30,7 @@ impl GameLogic {
             .template
             .special_power_module_for_command(&power)
             .is_some()
-            || obj.special_power_cooldowns.contains_key(&power)
+            || obj.special_powers.cooldowns.contains_key(&power)
         {
             Some(power)
         } else {

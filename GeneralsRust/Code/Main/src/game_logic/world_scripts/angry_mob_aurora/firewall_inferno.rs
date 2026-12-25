@@ -109,9 +109,9 @@ impl GameLogic {
         self.objects
             .registered()
             .filter(|(_, segment)| {
-                segment.firewall_segment
+                segment.area_effect.firewall_segment
                     && !segment.status.destroyed
-                    && segment.firewall_segment_wall_id == Some(wall_id)
+                    && segment.area_effect.firewall_segment_wall_id == Some(wall_id)
             })
             .filter_map(|(id, segment)| {
                 let pos = segment.get_position();
@@ -130,9 +130,9 @@ impl GameLogic {
     /// Resolve the FireFieldSmall object that owns this zone's weapon damage.
     fn inferno_fire_field_damage_source(&self, zone_id: u32) -> Option<ObjectId> {
         self.objects.registered().find_map(|(id, field)| {
-            (field.inferno_fire_field
+            (field.area_effect.inferno_fire_field
                 && !field.status.destroyed
-                && field.inferno_fire_field_zone_id == Some(zone_id))
+                && field.area_effect.inferno_fire_field_zone_id == Some(zone_id))
             .then_some(*id)
         })
     }
@@ -371,10 +371,10 @@ impl GameLogic {
             if let Some(source_object) = source_object {
                 o.note_producer(source_object);
             }
-            o.inferno_fire_field = true;
-            o.inferno_fire_field_upgraded = upgraded;
-            o.inferno_fire_field_expires_frame = Some(expires);
-            o.inferno_fire_field_zone_id = Some(zone_id);
+            o.area_effect.inferno_fire_field = true;
+            o.area_effect.inferno_fire_field_upgraded = upgraded;
+            o.area_effect.inferno_fire_field_expires_frame = Some(expires);
+            o.area_effect.inferno_fire_field_zone_id = Some(zone_id);
             // Native body semantics come from this receiving definition. The
             // bootstrap substitute has no authored body to initialize it.
             if o.thing().template.body_kind.is_none() {

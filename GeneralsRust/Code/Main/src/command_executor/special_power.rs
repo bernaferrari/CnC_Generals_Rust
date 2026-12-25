@@ -228,7 +228,7 @@ impl<'a> CommandExecutor<'a> {
                 .template
                 .special_power_module_for_command(power_type)
                 .is_some()
-                || o.special_power_cooldowns.contains_key(power_type)
+                || o.special_powers.cooldowns.contains_key(power_type)
             {
                 return Some(id);
             }
@@ -367,13 +367,13 @@ impl<'a> CommandExecutor<'a> {
                 src.and_then(|id| {
                     self.game_logic
                         .host_object(id)
-                        .and_then(|o| o.special_power_override_destination)
+                        .and_then(|o| o.special_powers.override_destination)
                 })
                 .or_else(|| {
                     units.iter().find_map(|id| {
                         self.game_logic
                             .host_object(*id)
-                            .and_then(|o| o.special_power_override_destination)
+                            .and_then(|o| o.special_powers.override_destination)
                     })
                 })
                 .or_else(|| {
@@ -407,7 +407,7 @@ impl<'a> CommandExecutor<'a> {
                             .template
                             .special_power_module_for_command(power_type)
                             .is_some()
-                            || o.special_power_cooldowns.contains_key(power_type))
+                            || o.special_powers.cooldowns.contains_key(power_type))
                 })
             })
             .collect();

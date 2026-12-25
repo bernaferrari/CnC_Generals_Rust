@@ -1185,9 +1185,9 @@ impl GameLogic {
                     self.objects.get(&special_target_id).map(|t| {
                         if t.status.disguised {
                             if let (Some(dt), Some(dteam)) =
-                                (t.disguise_as_template.as_ref(), t.disguise_as_team)
+                                (t.disguise.shown_template.as_ref(), t.disguise.shown_team)
                             {
-                                return (dt.clone(), dteam, t.disguise_as_player_id, true);
+                                return (dt.clone(), dteam, t.disguise.shown_player_id, true);
                             }
                         }
                         (t.template_name.clone(), t.team, t.owner_player_id, false)

@@ -439,7 +439,7 @@ pub(super) fn freeze_direct_can_disguise_as_team(obj: &crate::game_logic::Object
 fn direct_host_visual_template_str(obj: &crate::game_logic::Object) -> &str {
     let actual_template_name = obj.thing().template.name.as_str();
     if obj.status.disguised {
-        obj.disguise_as_template
+        obj.disguise.shown_template
             .as_deref()
             .filter(|template_name| !template_name.trim().is_empty())
             .unwrap_or(actual_template_name)
@@ -733,7 +733,7 @@ impl PresentationFrame {
                     disabled_only_underpowered.insert(obj.id.0);
                 }
                 if superweapon_display_enabled
-                    && !obj.authored_public_timer_registered.is_empty()
+                    && !obj.special_powers.authored_public_timer_registered.is_empty()
                     && obj.is_alive()
                     && !status.under_construction
                     && !hidden_superweapon_objects.contains(&obj.id)
@@ -741,8 +741,8 @@ impl PresentationFrame {
                 {
                     superweapon_candidates.push((serial, obj.id));
                 }
-                if obj.emoticon_frames_left > 0
-                    && !obj.emoticon_name.is_empty()
+                if obj.emoticon.frames_left > 0
+                    && !obj.emoticon.name.is_empty()
                     && !status.destroyed
                     && obj.is_alive()
                 {
@@ -1187,7 +1187,7 @@ impl PresentationFrame {
             let computed_team_color = if garrison_hide_from_local {
                 garrison_apparent_team.get_color()
             } else if obj.status.disguised && obj.team != local_team {
-                if let Some(dt) = obj.disguise_as_team {
+                if let Some(dt) = obj.disguise.shown_team {
                     dt.get_color()
                 } else {
                     obj.owner_player_id
@@ -1337,11 +1337,11 @@ impl PresentationFrame {
             let computed_rider_change_empty =
                 !containment.supports_authored_rider_change_normal_enter();
             let computed_damage_fx = obj
-                .pending_transition_damage_fx
+                .death_effects.pending_transition_damage_fx
                 .last()
                 .and_then(|e| e.fx_name.as_deref());
             let computed_bone_fx = obj.bone_fx_damage.as_ref().and_then(|b| b.last_fx.as_deref());
-            let computed_death_fx = obj.pending_death_fx.as_deref();
+            let computed_death_fx = obj.death_effects.pending_death_fx.as_deref();
             let computed_float_yaw = float_update.map(|f| f.yaw).unwrap_or(0.0);
             let computed_float_pitch = float_update.map(|f| f.pitch).unwrap_or(0.0);
             let computed_float_enabled = float_update.is_some_and(|f| f.enabled);
@@ -1888,8 +1888,8 @@ impl PresentationFrame {
                     && *object_time == obj.object_time
                     && *captured == computed_captured
                     && *prone == computed_prone
-                    && emoticon_name.as_str() == obj.emoticon_name.as_str()
-                    && *emoticon_frames_left == obj.emoticon_frames_left
+                    && emoticon_name.as_str() == obj.emoticon.name.as_str()
+                    && *emoticon_frames_left == obj.emoticon.frames_left
                     && *is_surrendered == obj.is_surrendered
                     && *formation_id == obj.formation_id
                     && *formation_offset == obj.formation_offset
@@ -1932,7 +1932,7 @@ impl PresentationFrame {
                     && *hacker_disable_building_ready == computed_hacker_disable_ready
                     && special_power_ready_template_name.as_deref() == computed_ready_sp_name
                     && *special_power_ready_template_id == computed_ready_sp_id
-                    && *special_power_override_destination == obj.special_power_override_destination
+                    && *special_power_override_destination == obj.special_powers.override_destination
                     && *health_max == obj.health.maximum
                     && *is_deployed == obj.status.deployed
                     && *selection_flash_remaining == obj.selection_flash.remaining
@@ -2030,8 +2030,8 @@ impl PresentationFrame {
                     && *enemy_near == computed_enemy_near
                     && *armed == computed_armed
                     && *camo_stealth_look == obj.camo_stealth_look
-                    && disguise_as_template.as_deref() == obj.disguise_as_template.as_deref()
-                    && *disguise_as_team == obj.disguise_as_team
+                    && disguise_as_template.as_deref() == obj.disguise.shown_template.as_deref()
+                    && *disguise_as_team == obj.disguise.shown_team
                     && *disguised == obj.status.disguised
                     && *disabled_subdued == obj.status.disabled_subdued
                     && *is_carbomb == obj.status.is_carbomb
@@ -2247,8 +2247,8 @@ impl PresentationFrame {
                     object_time: obj.object_time,
                     captured: computed_captured,
                     prone: computed_prone,
-                    emoticon_name: obj.emoticon_name.clone(),
-                    emoticon_frames_left: obj.emoticon_frames_left,
+                    emoticon_name: obj.emoticon.name.clone(),
+                    emoticon_frames_left: obj.emoticon.frames_left,
                     is_surrendered: obj.is_surrendered,
                     formation_id: obj.formation_id,
                     formation_offset: obj.formation_offset,
@@ -2307,7 +2307,7 @@ impl PresentationFrame {
                     hacker_disable_building_ready: computed_hacker_disable_ready,
                     special_power_ready_template_name: computed_ready_sp_name.map(str::to_owned),
                     special_power_ready_template_id: computed_ready_sp_id,
-                    special_power_override_destination: obj.special_power_override_destination,
+                    special_power_override_destination: obj.special_powers.override_destination,
                     health_current: auth_health,
                     health_max: obj.health.maximum,
                     selected: computed_selected,
@@ -2409,8 +2409,8 @@ impl PresentationFrame {
                     enemy_near: computed_enemy_near,
                     armed: computed_armed,
                     camo_stealth_look: obj.camo_stealth_look,
-                    disguise_as_template: obj.disguise_as_template.clone(),
-                    disguise_as_team: obj.disguise_as_team,
+                    disguise_as_template: obj.disguise.shown_template.clone(),
+                    disguise_as_team: obj.disguise.shown_team,
                     disguised: obj.status.disguised,
                     disabled_subdued: obj.status.disabled_subdued,
                     is_carbomb: obj.status.is_carbomb,
@@ -2782,8 +2782,8 @@ impl PresentationFrame {
                 let Some(owner) = owner else { continue };
                 for module in &obj.thing().template.special_power_modules {
                     if module.public_timer
-                        && obj.authored_public_timer_registered.contains(&module.source_index)
-                        && !obj.authored_public_timer_hidden_by_science.contains(&module.source_index)
+                        && obj.special_powers.authored_public_timer_registered.contains(&module.source_index)
+                        && !obj.special_powers.authored_public_timer_hidden_by_science.contains(&module.source_index)
                     {
                         modules_by_owner.entry(owner).or_default().push((obj, module));
                     }
@@ -2816,7 +2816,7 @@ impl PresentationFrame {
                         }
                         (value, 0)
                     } else {
-                        obj.authored_special_power_timers
+                        obj.special_powers.authored_special_power_timers
                             .get(&module.source_index)
                             .copied()
                             .unwrap_or_default()
@@ -3130,8 +3130,8 @@ impl PresentationFrame {
             let pos = obj.get_position();
             floating_texts.push(PresentationFloatingText::from_parts(
                 PresentationFloatingTextKind::Emoticon,
-                obj.emoticon_name.clone(),
-                obj.emoticon_name.clone(),
+                obj.emoticon.name.clone(),
+                obj.emoticon.name.clone(),
                 glam::Vec3::new(pos.x, pos.y + 12.0, pos.z),
                 (255, 255, 200, 255),
                 0,

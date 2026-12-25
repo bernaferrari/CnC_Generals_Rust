@@ -188,8 +188,8 @@ impl GameLogic {
                 stealth_snap.push((id, o.status.stealthed, o.status.detected));
                 has_local_stealth_look = true;
             } else if !has_local_stealth_look
-                && (o.disguise_as_template.is_some()
-                    || o.disguise_pending_template.is_some()
+                && (o.disguise.shown_template.is_some()
+                    || o.disguise.pending_template.is_some()
                     || o.camo_stealth_look != 0
                     || o.drawable_is_effectively_hidden()
                     || o.status.masked)
@@ -753,8 +753,8 @@ impl GameLogic {
             // objects: hint=false, look=None(0), look_changed=false, deselection=no-op.
             if !o.status.stealthed
                 && !o.status.disguised
-                && o.disguise_as_template.is_none()
-                && o.disguise_pending_template.is_none()
+                && o.disguise.shown_template.is_none()
+                && o.disguise.pending_template.is_none()
                 && o.camo_stealth_look == 0
                 && !o.drawable_is_effectively_hidden()
                 && !o.status.masked
@@ -792,8 +792,8 @@ impl GameLogic {
             // disguiseAsObject, before halfpoint). Host keeps the template in
             // pending until halfpoint, then `status.disguised`.
             let is_disguised = obj.status.disguised
-                || obj.disguise_as_template.is_some()
-                || obj.disguise_pending_template.is_some();
+                || obj.disguise.shown_template.is_some()
+                || obj.disguise.pending_template.is_some();
             let look = calc_stealthed_status_for_player(
                 obj.status.stealthed,
                 obj.status.detected,
@@ -856,7 +856,7 @@ impl GameLogic {
         let is_mine = target.is_kind_of(KindOf::Mine)
             || target.is_kind_of(KindOf::DemoTrap)
             || target.mine_data.is_some()
-            || target.booby_trap_special;
+            || target.payload.booby_trap_special;
         let loc = Coord3D {
             x: pos.x,
             y: pos.z,

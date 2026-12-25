@@ -108,7 +108,7 @@ impl GameLogic {
         template_lower: &str,
     ) -> (bool, f32) {
         let local = object
-            .authored_special_power_timers
+            .special_powers.authored_special_power_timers
             .get(&module.source_index)
             .copied()
             .unwrap_or_default();
@@ -471,9 +471,9 @@ impl GameLogic {
                     continue;
                 }
                 if reload > 0.0 {
-                    obj.special_power_cooldowns.insert(power.clone(), reload);
+                    obj.special_powers.cooldowns.insert(power.clone(), reload);
                 } else {
-                    obj.special_power_cooldowns.remove(power);
+                    obj.special_powers.cooldowns.remove(power);
                 }
                 obj.refresh_special_power_aggregate_cooldown();
             }
@@ -608,7 +608,7 @@ impl GameLogic {
             });
         if let Some((index, shared_remaining)) = authored {
             let Some(object) = self.host_object_mut(object_id) else { return false };
-            let state = object.authored_special_power_timers.entry(index).or_default();
+            let state = object.special_powers.authored_special_power_timers.entry(index).or_default();
             match change {
                 CountdownChange::Pause(true) => state.1 = state.1.saturating_add(1),
                 CountdownChange::Pause(false) => state.1 = state.1.saturating_sub(1),
@@ -736,14 +736,14 @@ impl GameLogic {
                 }
             }
             if let Some(object) = self.objects.get_mut(&object_id) {
-                let state = object.authored_special_power_timers.entry(index).or_default();
+                let state = object.special_powers.authored_special_power_timers.entry(index).or_default();
                 state.0 = 0.0;
                 if starts_paused {
                     state.1 = state.1.saturating_add(1);
                 }
                 if public && structure {
-                    object.authored_public_timer_hidden_by_science.remove(&index);
-                    object.authored_public_timer_registered.insert(index);
+                    object.special_powers.authored_public_timer_hidden_by_science.remove(&index);
+                    object.special_powers.authored_public_timer_registered.insert(index);
                 }
                 object.refresh_special_power_aggregate_cooldown();
             }

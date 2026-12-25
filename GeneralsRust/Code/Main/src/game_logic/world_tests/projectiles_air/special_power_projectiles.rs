@@ -90,7 +90,7 @@ fn helix_nuke_unpause_hits_helix_nuke_bomb_not_nuclear_missile() {
         obj.is_special_power_countdown_paused(&SpecialPowerType::HelixNukeBomb),
         "ctor StartsPaused must pause HelixNukeBomb"
     );
-    let pauses: u32 = obj.authored_special_power_timers.values().map(|state| state.1).sum();
+    let pauses: u32 = obj.special_powers.authored_special_power_timers.values().map(|state| state.1).sum();
     assert_eq!(pauses, 1, "ctor StartsPaused must pause the one authored power once");
     assert!(
         !obj.is_special_power_countdown_paused(&SpecialPowerType::NuclearMissile),
@@ -120,7 +120,7 @@ fn starts_paused_module_and_capture_flag_do_not_double_pause() {
         .create_object_for_player("AmericaInfantryRanger", 0, glam::Vec3::ZERO)
         .unwrap();
     let obj = logic.objects.get(&id).unwrap();
-    let pauses: u32 = obj.authored_special_power_timers.values().map(|state| state.1).sum();
+    let pauses: u32 = obj.special_powers.authored_special_power_timers.values().map(|state| state.1).sum();
     assert_eq!(pauses, 1, "ctor + SpecialPowerCreate must not stack StartsPaused");
     logic.apply_upgrade_to_object(id, "Upgrade_InfantryCaptureBuilding");
     let obj = logic.objects.get(&id).unwrap();
@@ -340,7 +340,7 @@ fn spectre_orbit_spawns_howitzer_shell_objects() {
     let shell = logic
         .host_objects()
         .registered_values()
-        .find(|o| o.spectre_howitzer_shell)
+        .find(|o| o.payload.spectre_howitzer_shell)
         .expect("SpectreHowitzerShell");
     assert_eq!(shell.template_name, SPECTRE_HOWITZER_SHELL_OBJECT);
     // HeightDie InitialDelay only ARMS the pad-safe ground kill
@@ -573,7 +573,7 @@ fn scud_storm_anthrax_beta_spawns_poison_field_upgraded_large() {
     let obj = logic
         .host_objects()
         .registered_values()
-        .find(|o| o.anthrax_toxin_field && o.template_name == SCUD_POISON_UPGRADED_OBJECT_NAME)
+        .find(|o| o.area_effect.anthrax_toxin_field && o.template_name == SCUD_POISON_UPGRADED_OBJECT_NAME)
         .expect("PoisonFieldUpgradedLarge");
     assert!((obj.health.maximum - 120.0).abs() < 0.01);
     let oid = obj.id;
@@ -619,7 +619,7 @@ fn scud_storm_spawns_poison_field_large_object() {
     let obj = logic
         .host_objects()
         .registered_values()
-        .find(|o| o.anthrax_toxin_field && o.template_name == SCUD_POISON_OBJECT_NAME)
+        .find(|o| o.area_effect.anthrax_toxin_field && o.template_name == SCUD_POISON_OBJECT_NAME)
         .expect("PoisonFieldLarge object");
     assert_eq!(field.object_id, Some(obj.id));
     let oid = obj.id;
@@ -659,7 +659,7 @@ fn anthrax_bomb_spawns_toxin_field_object() {
     let obj = logic
         .host_objects()
         .registered_values()
-        .find(|o| o.anthrax_toxin_field)
+        .find(|o| o.area_effect.anthrax_toxin_field)
         .expect("toxin field object");
     assert_eq!(obj.template_name, ANTHRAX_TOXIN_OBJECT_NAME);
     let oid = obj.id;
@@ -712,7 +712,7 @@ fn nuclear_missile_spawns_radiation_field_object() {
     let obj = logic
         .host_objects()
         .registered_values()
-        .find(|o| o.nuke_radiation_field)
+        .find(|o| o.area_effect.nuke_radiation_field)
         .expect("radiation field object");
     assert_eq!(obj.template_name, NUKE_RADIATION_OBJECT_NAME);
     let oid = obj.id;
@@ -858,7 +858,7 @@ fn radiation_field_object_carries_cleanup_hazard_kindof_and_hazardous_armor() {
     let obj = logic
         .host_objects()
         .registered_values()
-        .find(|o| o.nuke_radiation_field)
+        .find(|o| o.area_effect.nuke_radiation_field)
         .expect("radiation field object");
     assert!(std::sync::Arc::ptr_eq(
         obj.get_template().armor_definitions.as_ref().unwrap(),
@@ -924,7 +924,7 @@ fn toxin_field_object_carries_cleanup_hazard_kindof_and_hazardous_armor() {
     let obj = logic
         .host_objects()
         .registered_values()
-        .find(|o| o.anthrax_toxin_field)
+        .find(|o| o.area_effect.anthrax_toxin_field)
         .expect("toxin field object");
     for kind in [
         KindOf::Immobile,
@@ -1028,7 +1028,7 @@ fn particle_cannon_spawns_connector_laser_objects() {
     let names: Vec<_> = logic
         .host_objects()
         .registered_values()
-        .filter(|o| o.particle_connector_laser)
+        .filter(|o| o.area_effect.particle_connector_laser)
         .map(|o| o.template_name.clone())
         .collect();
     assert!(names.iter().any(|n| n == PARTICLE_CONNECTOR_MEDIUM_LASER));
@@ -1084,7 +1084,7 @@ fn particle_cannon_spawns_orbital_laser_object() {
     let laser = logic
         .host_objects()
         .registered_values()
-        .find(|o| o.particle_orbital_laser)
+        .find(|o| o.area_effect.particle_orbital_laser)
         .expect("OrbitalLaser");
     assert_eq!(laser.template_name, PARTICLE_ORBITAL_LASER_NAME);
     assert!((laser.get_position().y - 500.0).abs() < 0.01);
@@ -1148,7 +1148,7 @@ fn particle_uplink_spawns_trail_remnant_objects() {
     let obj = logic
         .host_objects()
         .registered_values()
-        .find(|o| o.particle_trail_remnant)
+        .find(|o| o.area_effect.particle_trail_remnant)
         .expect("trail remnant object");
     assert_eq!(obj.template_name, PARTICLE_REMNANT_OBJECT_NAME);
     let oid = obj.id;
@@ -1326,7 +1326,7 @@ fn emp_pulse_spawns_effect_spheroid_residual() {
     let sph = logic
         .host_objects()
         .registered_values()
-        .find(|o| o.emp_pulse_spheroid)
+        .find(|o| o.area_effect.emp_pulse_spheroid)
         .expect("spheroid");
     assert_eq!(sph.template_name, EMP_PULSE_EFFECT_SPHEROID);
     let sid = sph.id;

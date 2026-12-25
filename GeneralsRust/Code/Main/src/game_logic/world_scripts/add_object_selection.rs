@@ -255,7 +255,9 @@ impl GameLogic {
         // cannot carry them into a new lifetime, even when IDs and generations
         // happen to coincide. Discard cached poses too. Snapshot restoration
         // rebinds the saved roster after all objects have been admitted.
-        object.spawn_behavior.clear_admission_identities();
+        if let Some(spawner) = object.spawn_behavior.present_mut() {
+            spawner.clear_admission_identities();
+        }
         object.partition_namespace = Default::default();
         let idle_bits = object
             .thing()

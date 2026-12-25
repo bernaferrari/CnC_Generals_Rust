@@ -265,11 +265,11 @@ impl Object {
             return false;
         }
         if let Some(module) = self.thing().template.special_power_module_for_command(power) {
-            return self.authored_special_power_timers.get(&module.source_index)
+            return self.special_powers.authored_special_power_timers.get(&module.source_index)
                 .is_none_or(|(remaining, paused)| *remaining <= 0.0 && *paused == 0);
         }
         let remaining = self
-            .special_power_cooldowns
+            .special_powers.cooldowns
             .get(power)
             .copied()
             .unwrap_or(0.0);
@@ -284,7 +284,7 @@ impl Object {
     /// ready (`availableOnFrame` slides with pause duration in C++).
     pub fn pause_special_power_countdown(&mut self, power: &SpecialPowerType, pause: bool) {
         if let Some(index) = self.thing().template.special_power_module_for_command(power).map(|m| m.source_index) {
-            let state = self.authored_special_power_timers.entry(index).or_default();
+            let state = self.special_powers.authored_special_power_timers.entry(index).or_default();
             if pause {
                 state.1 = state.1.saturating_add(1);
             } else {
@@ -293,14 +293,14 @@ impl Object {
             return;
         }
         if pause {
-            let count = self.special_power_paused.entry(power.clone()).or_insert(0);
+            let count = self.special_powers.paused.entry(power.clone()).or_insert(0);
             *count = count.saturating_add(1);
-        } else if let Some(count) = self.special_power_paused.get_mut(power) {
+        } else if let Some(count) = self.special_powers.paused.get_mut(power) {
             if *count > 0 {
                 *count -= 1;
             }
             if *count == 0 {
-                self.special_power_paused.remove(power);
+                self.special_powers.paused.remove(power);
             }
         }
     }
@@ -308,9 +308,9 @@ impl Object {
     /// C++ `m_pausedCount > 0` residual.
     pub fn is_special_power_countdown_paused(&self, power: &SpecialPowerType) -> bool {
         if let Some(module) = self.thing().template.special_power_module_for_command(power) {
-            return self.authored_special_power_timers.get(&module.source_index).is_some_and(|state| state.1 > 0);
+            return self.special_powers.authored_special_power_timers.get(&module.source_index).is_some_and(|state| state.1 > 0);
         }
-        self.special_power_paused.get(power).copied().unwrap_or(0) > 0
+        self.special_powers.paused.get(power).copied().unwrap_or(0) > 0
     }
 
     /// C++ `SpecialPowerModule::setReadyFrame` residual.
@@ -319,14 +319,14 @@ impl Object {
     /// C++ ScriptActions.cpp:4094-4113). Zero or negative means ready now.
     pub fn set_special_power_ready_seconds(&mut self, power: &SpecialPowerType, seconds: f32) {
         if let Some(index) = self.thing().template.special_power_module_for_command(power).map(|m| m.source_index) {
-            self.authored_special_power_timers.entry(index).or_default().0 = seconds.max(0.0);
+            self.special_powers.authored_special_power_timers.entry(index).or_default().0 = seconds.max(0.0);
             self.refresh_special_power_aggregate_cooldown();
             return;
         }
         if seconds <= 0.0 {
-            self.special_power_cooldowns.remove(power);
+            self.special_powers.cooldowns.remove(power);
         } else {
-            self.special_power_cooldowns.insert(power.clone(), seconds);
+            self.special_powers.cooldowns.insert(power.clone(), seconds);
         }
         self.refresh_special_power_aggregate_cooldown();
     }
@@ -334,9 +334,9 @@ impl Object {
     /// Remaining per-power countdown seconds (0 = ready).
     pub fn special_power_countdown_seconds(&self, power: &SpecialPowerType) -> f32 {
         if let Some(module) = self.thing().template.special_power_module_for_command(power) {
-            return self.authored_special_power_timers.get(&module.source_index).map_or(0.0, |state| state.0);
+            return self.special_powers.authored_special_power_timers.get(&module.source_index).map_or(0.0, |state| state.0);
         }
-        self.special_power_cooldowns
+        self.special_powers.cooldowns
             .get(power)
             .copied()
             .unwrap_or(0.0)
@@ -369,7 +369,6 @@ impl Object {
     ) {
         self.locomotor_upgrade = enabled;
         if self
-            .jet_ai
             .cur_locomotor_set
             .as_deref()
             .is_none_or(|set| set == "SET_NORMAL" || set == "SET_NORMAL_UPGRADED")
@@ -404,7 +403,7 @@ impl Object {
         if let Some(members) = members {
             self.locomotor_set_names = members;
         }
-        self.jet_ai.cur_locomotor_set = set;
+        self.cur_locomotor_set = set;
     }
 
     /// C++ Drawable::setTerrainDecal(TERRAIN_DECAL_CHEMSUIT).
@@ -570,14 +569,14 @@ impl Object {
         creator_id: u32,
     ) {
         if self
-            .special_power_completion
+            .death_effects.special_power_completion
             .as_ref()
             .map(|d| d.creator_set)
             .unwrap_or(false)
         {
             return;
         }
-        self.special_power_completion = Some(
+        self.death_effects.special_power_completion = Some(
             crate::game_logic::host_special_power_completion_die::HostSpecialPowerCompletionDieData::new(
                 special_power_name,
                 creator_id,
@@ -613,13 +612,13 @@ impl Object {
         .unwrap_or(self.special_power_cooldown)
         .max(0.0);
         if cd > 0.0 {
-            self.special_power_cooldowns.insert(power.clone(), cd);
+            self.special_powers.cooldowns.insert(power.clone(), cd);
             // Legacy aggregate timer residual for single-slot HUD paths.
             self.special_power_cooldown = cd;
             self.special_power_cooldown_remaining = cd;
             self.set_special_power_ready(false);
         } else {
-            self.special_power_cooldowns.remove(power);
+            self.special_powers.cooldowns.remove(power);
             // Flag-only: a zero-reload arm must not express force-ready for
             // the whole object (set_special_power_ready(true) clears every
             // power's countdown map entry).
@@ -641,18 +640,18 @@ impl Object {
         reload_time_frames: u32,
     ) {
         if let Some(index) = self.thing().template.special_power_module_for_command(power).map(|m| m.source_index) {
-            self.authored_special_power_timers.entry(index).or_default().0 = reload_time_frames as f32 / 30.0;
+            self.special_powers.authored_special_power_timers.entry(index).or_default().0 = reload_time_frames as f32 / 30.0;
             self.refresh_special_power_aggregate_cooldown();
             return;
         }
         let seconds = reload_time_frames as f32 / 30.0;
         if seconds > 0.0 {
-            self.special_power_cooldowns.insert(power.clone(), seconds);
+            self.special_powers.cooldowns.insert(power.clone(), seconds);
             self.special_power_cooldown = seconds;
             self.special_power_cooldown_remaining = seconds;
             self.set_special_power_ready(false);
         } else {
-            self.special_power_cooldowns.remove(power);
+            self.special_powers.cooldowns.remove(power);
         }
         self.refresh_special_power_aggregate_cooldown();
     }
@@ -674,9 +673,9 @@ impl Object {
         .unwrap_or(self.special_power_cooldown)
         .max(0.0);
         if cd > 0.0 {
-            self.special_power_cooldowns.insert(power.clone(), cd);
+            self.special_powers.cooldowns.insert(power.clone(), cd);
         } else {
-            self.special_power_cooldowns.remove(power);
+            self.special_powers.cooldowns.remove(power);
         }
         self.refresh_special_power_aggregate_cooldown();
         if self.installed_missile_launcher_power().as_ref() == Some(power) {
@@ -699,21 +698,23 @@ impl Object {
     /// it contributes a nonzero effective remainder to this conservative aggregate.
     pub fn refresh_special_power_aggregate_cooldown(&mut self) {
         let mut max_rem = 0.0_f32;
-        for (remaining, paused) in self.authored_special_power_timers.values() {
+        for (remaining, paused) in self.special_powers.authored_special_power_timers.values() {
             let effective = if *paused > 0 { remaining.max(f32::EPSILON) } else { *remaining };
             max_rem = max_rem.max(effective);
         }
-        for (power, remaining) in &self.special_power_cooldowns {
-            let effective = if self.special_power_paused.get(power).copied().unwrap_or(0) > 0 {
+        for (power, remaining) in &self.special_powers.cooldowns {
+            let effective = if self.special_powers.paused.get(power).copied().unwrap_or(0) > 0 {
                 remaining.max(f32::EPSILON)
             } else {
                 *remaining
             };
             max_rem = max_rem.max(effective);
         }
-        self.special_power_cooldowns.retain(|_, remaining| *remaining > 0.0);
+        if let Some(timers) = self.special_powers.present_mut() {
+            timers.cooldowns.retain(|_, remaining| *remaining > 0.0);
+        }
         // Also consider legacy single timer if still non-zero (older save residual).
-        if self.authored_special_power_timers.is_empty() && self.special_power_cooldowns.is_empty()
+        if self.special_powers.authored_special_power_timers.is_empty() && self.special_powers.cooldowns.is_empty()
             && self.special_power_cooldown_remaining > max_rem {
             max_rem = self.special_power_cooldown_remaining;
         }
@@ -782,7 +783,7 @@ impl Object {
 
     /// Install C++ UpgradeDie residual.
     pub fn install_upgrade_die(&mut self, upgrade_to_remove: impl Into<String>) {
-        self.upgrade_die =
+        self.death_effects.upgrade_die =
             Some(crate::game_logic::host_upgrade_die::HostUpgradeDieData::new(upgrade_to_remove));
     }
 
@@ -1135,7 +1136,7 @@ impl Object {
     /// FALSE, Garrison reads `IsEnclosingContainer` (Fire Base No).
     pub fn is_enclosing_container_for(&self, victim: &Object) -> bool {
         let name = self.template_name.to_ascii_lowercase();
-        if self.paradrop_parachute || name.contains("parachute") {
+        if self.payload.paradrop_parachute || name.contains("parachute") {
             return false;
         }
         if self.is_overlord_style_container()

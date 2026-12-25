@@ -2637,7 +2637,7 @@ fn presentation_freezes_public_timer_superweapons() {
         o.status.under_construction = false;
         o.construction_percent = 1.0;
         // Structure module residual remaining (not SharedNSync player timer).
-        o.special_power_cooldowns
+        o.special_powers.cooldowns
             .insert(SpecialPowerType::ParticleCannon, 120.0);
         o.special_power_cooldown_remaining = 120.0;
         o.special_power_ready = false;

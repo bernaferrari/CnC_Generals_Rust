@@ -1355,7 +1355,7 @@ fn leaflet_b52_drops_container() {
     let jet = logic
         .host_objects()
         .registered()
-        .find(|(_, o)| o.leaflet_transport_target.is_some())
+        .find(|(_, o)| o.payload.leaflet_transport_target.is_some())
         .map(|(id, _)| *id);
     if let Some(jid) = jet {
         let o = logic.host_object(jid).unwrap();
@@ -1714,7 +1714,7 @@ fn drive_carpet_payload_native_lifecycle(logic: &mut GameLogic) {
     let ids: Vec<crate::game_logic::ObjectId> = logic
         .host_objects()
         .registered_values()
-        .filter(|object| object.carpet_bomb_payload && object.is_alive())
+        .filter(|object| object.payload.carpet_bomb_payload && object.is_alive())
         .map(|object| object.id)
         .collect();
     for id in ids {
@@ -3153,7 +3153,7 @@ fn upgrade_die_removes_producer_drone_upgrade() {
     {
         let d = game_logic.host_object(drone_id).unwrap();
         assert_eq!(d.producer_id, Some(master_id));
-        assert!(d.upgrade_die.is_some());
+        assert!(d.death_effects.upgrade_die.is_some());
     }
     // Kill drone → UpgradeDie frees master upgrade.
     // The authored callback is onDie; direct destroyObject does not invoke it.
@@ -3214,7 +3214,7 @@ fn residual_attach_slave_drone_uses_authored_upgrade_die_without_kind_name_fallb
         .residual_attach_slave_drone(master_id, SlaveDroneKind::Scout)
         .expect("scout drone");
     assert!(
-        game_logic.host_object(drone_id).unwrap().upgrade_die.is_none(),
+        game_logic.host_object(drone_id).unwrap().death_effects.upgrade_die.is_none(),
         "drone without authored UpgradeDie must not get a kind-name UpgradeDie"
     );
 }

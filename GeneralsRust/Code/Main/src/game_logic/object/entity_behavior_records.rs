@@ -91,8 +91,8 @@ impl ObjectBehaviorRecords {
             alt_turret: alt_turret_persist::present(object)
                 .then(|| alt_turret_persist::capture(object))
                 .transpose()?,
-            upgrade_die: object.upgrade_die.clone(),
-            special_power_completion: object.special_power_completion.clone(),
+            upgrade_die: object.death_effects.upgrade_die.clone(),
+            special_power_completion: object.death_effects.special_power_completion.clone(),
             battle_bus_body: object.battle_bus_body.clone(),
             capture_channel: object.capture_channel.clone(),
             hacker_disable_channel: object.hacker_disable_channel.clone(),
@@ -100,7 +100,7 @@ impl ObjectBehaviorRecords {
             structure_topple_data: object.structure_topple_data.clone().map(|state| *state),
             structure_collapse_data: object.structure_collapse_data.clone().map(|state| *state),
             crash_skid: object.crash_skid.clone().map(|state| *state),
-            keep_object_die: object.keep_object_die.clone(),
+            keep_object_die: object.death_effects.keep_object_die.clone(),
             wave_guide_data: object.wave_guide_data.clone().map(|state| *state),
             bone_fx_damage: object
                 .bone_fx_damage
@@ -149,10 +149,10 @@ impl ObjectBehaviorRecords {
                 .then(|| CreateObjectDieTransferResidual::from_object(object)),
             special_power_cooldowns: SpecialPowerCooldownResidual::present(object)
                 .then(|| SpecialPowerCooldownResidual::from_object(object)),
-            authored_special_power_timers: (!object.authored_special_power_timers.is_empty())
+            authored_special_power_timers: (!object.special_powers.authored_special_power_timers.is_empty())
                 .then(|| {
                     object
-                        .authored_special_power_timers
+                        .special_powers.authored_special_power_timers
                         .iter()
                         .map(|(&index, &timer)| (index, timer))
                         .collect()
@@ -231,10 +231,10 @@ impl ObjectBehaviorRecords {
             saved.apply(object)?;
         }
         if let Some(saved) = self.upgrade_die {
-            object.upgrade_die = Some(saved);
+            object.death_effects.upgrade_die = Some(saved);
         }
         if let Some(saved) = self.special_power_completion {
-            object.special_power_completion = Some(saved);
+            object.death_effects.special_power_completion = Some(saved);
         }
         if let Some(saved) = self.battle_bus_body {
             object.battle_bus_body = Some(saved);
@@ -258,7 +258,7 @@ impl ObjectBehaviorRecords {
             object.crash_skid = Some(Box::new(saved));
         }
         if let Some(saved) = self.keep_object_die {
-            object.keep_object_die = Some(saved);
+            object.death_effects.keep_object_die = Some(saved);
         }
         if let Some(saved) = self.wave_guide_data {
             object.wave_guide_data = Some(Box::new(saved));
@@ -380,16 +380,22 @@ impl ObjectBehaviorRecords {
         } else {
             object.special_power_cooldown = 0.0;
             object.special_power_cooldown_remaining = 0.0;
-            object.special_power_cooldowns.clear();
-            object.special_power_paused.clear();
-            object.authored_public_timer_registered.clear();
-            object.authored_public_timer_hidden_by_science.clear();
+            if let Some(timers) = object.special_powers.present_mut() {
+                timers.cooldowns.clear();
+                timers.paused.clear();
+                timers.authored_public_timer_registered.clear();
+                timers.authored_public_timer_hidden_by_science.clear();
+            }
         }
-        object.authored_special_power_timers = self
-            .authored_special_power_timers
-            .into_iter()
-            .flatten()
-            .collect();
+        if let Some(timers) = object.special_powers.present_mut() {
+            timers.authored_special_power_timers.clear();
+        }
+        for (module, timer) in self.authored_special_power_timers.into_iter().flatten() {
+            object
+                .special_powers
+                .authored_special_power_timers
+                .insert(module, timer);
+        }
         object.refresh_special_power_aggregate_cooldown();
         if let Some(saved) = self.weapon_lock {
             saved.apply(object);

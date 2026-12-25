@@ -123,7 +123,7 @@ impl GameLogic {
         let Some(object) = self.objects.get(&id) else {
             return;
         };
-        let Some(data) = object.special_power_completion.as_ref() else {
+        let Some(data) = object.death_effects.special_power_completion.as_ref() else {
             return;
         };
         if !data.creator_set || data.creator_id == generals_game_domain::primitives::INVALID_ID {

@@ -42,10 +42,10 @@ fn save_file_roundtrip_preserves_typed_lifecycle_records() {
         .expect("create");
     {
         let object = source.host_object_mut(id).expect("object");
-        object.fire_weapon_when_dead_fired = true;
-        object.emoticon_name = "Cheer".to_string();
-        object.emoticon_frames_left = 18;
-        object.carpet_bomb_payload = true;
+        object.death_effects.fire_weapon_when_dead_fired = true;
+        object.emoticon.name = "Cheer".to_string();
+        object.emoticon.frames_left = 18;
+        object.payload.carpet_bomb_payload = true;
     }
     let snapshot = SnapshotBuilder::new()
         .create_world_snapshot(&source)
@@ -70,10 +70,10 @@ fn save_file_roundtrip_preserves_typed_lifecycle_records() {
         .expect("load");
 
     let object = loaded.host_object(id).expect("loaded");
-    assert!(object.fire_weapon_when_dead_fired);
-    assert_eq!(object.emoticon_name, "Cheer");
-    assert_eq!(object.emoticon_frames_left, 18);
-    assert!(object.carpet_bomb_payload);
+    assert!(object.death_effects.fire_weapon_when_dead_fired);
+    assert_eq!(object.emoticon.name, "Cheer");
+    assert_eq!(object.emoticon.frames_left, 18);
+    assert!(object.payload.carpet_bomb_payload);
 }
 
 #[test]
@@ -99,7 +99,7 @@ fn save_file_roundtrip_survives_unpaused_cooldown_and_keeps_weapon_clip() {
     {
         let object = source.host_object_mut(id).expect("object");
         object
-            .special_power_cooldowns
+            .special_powers.cooldowns
             .insert(SpecialPowerType::ParticleCannon, 88.0);
         object.weapon = Some(Weapon {
             clip_size: 5,
@@ -128,12 +128,12 @@ fn save_file_roundtrip_survives_unpaused_cooldown_and_keeps_weapon_clip() {
 
     let object = loaded.host_object(id).expect("loaded");
     let remaining = object
-        .special_power_cooldowns
+        .special_powers.cooldowns
         .get(&SpecialPowerType::ParticleCannon)
         .copied()
         .expect("cooldown restored");
     assert!((remaining - 88.0).abs() < 1e-4);
-    assert!(object.special_power_paused.is_empty());
+    assert!(object.special_powers.paused.is_empty());
     let weapon = object.weapon.as_ref().expect("weapon restored");
     assert_eq!(weapon.clip_size, 5);
     assert!((weapon.clip_reload_time - 3.0).abs() < 1e-4);

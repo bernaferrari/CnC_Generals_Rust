@@ -213,7 +213,7 @@ fn sighting_candidate_flags_and_observer_lifetime_match_cpp_filters() {
         both(&mut world, true);
         world.host_object_mut(target).unwrap().status.detected = false;
         world.host_object_mut(target).unwrap().status.disguised = true;
-        world.host_object_mut(target).unwrap().disguise_as_template =
+        world.host_object_mut(target).unwrap().disguise.shown_template =
             Some("ForeignDisguise".into());
         both(&mut world, true); // actual type/controller, not disguise
         world
@@ -258,14 +258,14 @@ fn sighting_respects_enclosing_containment_and_non_enclosing_ancestors() {
             .unwrap();
         world.host_object_mut(target).unwrap().contained_by = Some(carrier);
         both(&mut world, false); // OpenContain removes enclosed riders
-        world.host_object_mut(carrier).unwrap().paradrop_parachute = true;
+        world.host_object_mut(carrier).unwrap().payload.paradrop_parachute = true;
         both(&mut world, true); // non-enclosing riders remain registered
         let outer = world
             .create_object_for_player(TYPE, 1, Vec3::new(55.0, 0.0, 50.0))
             .unwrap();
         world.host_object_mut(carrier).unwrap().contained_by = Some(outer);
         both(&mut world, false); // enclosing ancestor also removes descendants
-        world.host_object_mut(outer).unwrap().paradrop_parachute = true;
+        world.host_object_mut(outer).unwrap().payload.paradrop_parachute = true;
         both(&mut world, true);
         world.host_object_mut(outer).unwrap().contained_by = Some(carrier);
         both(&mut world, false); // malformed cycle does not hang the query

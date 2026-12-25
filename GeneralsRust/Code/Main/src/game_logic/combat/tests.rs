@@ -3520,7 +3520,7 @@ pub(in crate::game_logic) mod tests {
             objects.insert(aircraft, victim);
             let mut decoy = make_obj("CountermeasureFlare", flare, Team::USA,
                 Vec3::new(1000.0, 10.0, 5.0), &[], 0.0);
-            decoy.countermeasure_flare = true;
+            decoy.payload.countermeasure_flare = true;
             decoy.producer_id = Some(aircraft);
             objects.insert(flare, decoy);
             let mut registry = CountermeasuresRegistry::new();

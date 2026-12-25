@@ -69,7 +69,7 @@ fn hunt_enters_driving_object_without_leaving_group() {
         unit.cur_locomotor_name.as_deref(),
         Some("BasicHumanLocomotor")
     );
-    assert_eq!(unit.jet_ai.cur_locomotor_set.as_deref(), Some("SET_NORMAL"));
+    assert_eq!(unit.cur_locomotor_set.as_deref(), Some("SET_NORMAL"));
     assert!(!foreign.host_object(id).unwrap().is_hunting());
     foreign.reset();
     assert!(first.host_object(id).unwrap().is_hunting());
@@ -226,7 +226,7 @@ fn sleeping_computer_rejects_hunt_after_normal_selection() {
         unit.cur_locomotor_name.as_deref(),
         Some("BasicHumanLocomotor")
     );
-    assert_eq!(unit.jet_ai.cur_locomotor_set.as_deref(), Some("SET_NORMAL"));
+    assert_eq!(unit.cur_locomotor_set.as_deref(), Some("SET_NORMAL"));
     assert!(!unit.is_hunting());
     assert_eq!(unit.formation_id, 19);
 }
@@ -381,7 +381,7 @@ fn immobile_infantry_rejects_hunt_even_with_owned_ai() {
     hunt(&mut world, "NamedUnit");
     let unit = world.host_object(id).unwrap();
     assert!(!unit.is_hunting());
-    assert_eq!(unit.jet_ai.cur_locomotor_set.as_deref(), Some("SET_NORMAL"));
+    assert_eq!(unit.cur_locomotor_set.as_deref(), Some("SET_NORMAL"));
     assert_eq!(unit.formation_id, 19);
 }
 
@@ -410,7 +410,7 @@ fn every_disabled_mask_rejects_hunt_after_normal_selection() {
             unit.last_command_source,
             crate::game_logic::host_command_button_hunt::HUNT_CMD_FROM_AI
         );
-        assert_eq!(unit.jet_ai.cur_locomotor_set.as_deref(), Some("SET_NORMAL"));
+        assert_eq!(unit.cur_locomotor_set.as_deref(), Some("SET_NORMAL"));
         assert_eq!(unit.formation_id, 19);
     }
 }

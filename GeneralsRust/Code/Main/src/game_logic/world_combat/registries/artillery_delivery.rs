@@ -533,7 +533,7 @@ impl GameLogic {
                     || self
                         .objects
                         .get(&id)
-                        .is_some_and(|object| object.artillery_barrage_shell && object.is_alive())
+                        .is_some_and(|object| object.payload.artillery_barrage_shell && object.is_alive())
             });
         Ok(())
     }
@@ -885,7 +885,7 @@ impl GameLogic {
         )?;
         let object = self.objects.get_mut(&id)?;
         object.note_producer(carrier);
-        object.artillery_barrage_shell = true;
+        object.payload.artillery_barrage_shell = true;
         object.movement.velocity = Vec3::new(0.0, -18.0, 0.0);
         Some(id)
     }
@@ -901,7 +901,7 @@ impl GameLogic {
         let shells: Vec<ObjectId> = self
             .objects
             .registered()
-            .filter(|(_, o)| o.artillery_barrage_shell && o.is_alive())
+            .filter(|(_, o)| o.payload.artillery_barrage_shell && o.is_alive())
             .map(|(id, _)| *id)
             .collect();
         let mut destroy = Vec::new();
@@ -910,7 +910,7 @@ impl GameLogic {
                 let Some(o) = self.objects.get_mut(&id) else {
                     continue;
                 };
-                if !o.is_alive() || !o.artillery_barrage_shell {
+                if !o.is_alive() || !o.payload.artillery_barrage_shell {
                     continue;
                 }
                 let mut p = o.get_position();
@@ -931,7 +931,7 @@ impl GameLogic {
             };
             if let Some(impact) = self.struck_ground(pos) {
                 if let Some(object) = self.objects.get_mut(&id) {
-                    object.artillery_barrage_shell = false;
+                    object.payload.artillery_barrage_shell = false;
                 }
                 let (damage, hits, destroyed) = self.apply_fuel_air_radius_damage_with_effects(
                     id,

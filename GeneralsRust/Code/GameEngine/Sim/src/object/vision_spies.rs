@@ -9,6 +9,8 @@ use serde::{Deserialize, Serialize};
 pub struct VisionSpies([i32; MAX_PLAYER_COUNT]);
 
 impl VisionSpies {
+    pub const NONE: Self = Self([0; MAX_PLAYER_COUNT]);
+
     pub fn counts(&self) -> &[i32; MAX_PLAYER_COUNT] {
         &self.0
     }

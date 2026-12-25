@@ -64,7 +64,7 @@ impl GameLogic {
                 let o = self.objects.get(&id)?;
                 if !o.is_alive() || o.status.destroyed || o.contained_by.is_some()
                     || o.is_kind_of(KindOf::Projectile)
-                    || o.anthrax_toxin_field || o.nuke_radiation_field
+                    || o.area_effect.anthrax_toxin_field || o.area_effect.nuke_radiation_field
                 {
                     return None;
                 }
@@ -108,7 +108,7 @@ impl GameLogic {
             let mut pools = Vec::new();
             self.partition_manager.visit_radius_coi_order(at.x, at.z, 110., |raw| pools.push(ObjectId(raw)));
             pools.retain(|id| self.objects.get(id).is_some_and(|o| {
-                (o.anthrax_toxin_field || o.is_kind_of(KindOf::CleanupHazard)) && !o.nuke_radiation_field
+                (o.area_effect.anthrax_toxin_field || o.is_kind_of(KindOf::CleanupHazard)) && !o.area_effect.nuke_radiation_field
                     && !o.template_name.contains("adiation") && o.is_alive()
             }));
             pools.sort_unstable_by_key(|id| id.0);

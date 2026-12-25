@@ -265,7 +265,9 @@ impl GameLogic {
                 .retire_jet_lockon(&runtime.source, &runtime.receipt)?;
             object.jet_ai.lockon_runtime = None;
         }
-        object.jet_ai.lockon_drawable_template = None;
+        if let Some(jet) = object.jet_ai.present_mut() {
+            jet.lockon_drawable_template = None;
+        }
         Ok(())
     }
 

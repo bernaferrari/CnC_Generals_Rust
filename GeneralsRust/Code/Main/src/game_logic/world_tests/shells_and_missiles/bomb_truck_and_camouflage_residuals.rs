@@ -95,11 +95,11 @@ fn bomb_truck_disguise_residual_applies_and_hides_from_disguise_team() {
         "disguise residual sets STEALTHED with DisguisesAsTeam"
     );
     assert_eq!(
-        truck.disguise_as_template.as_deref(),
+        truck.disguise.shown_template.as_deref(),
         Some("TestTank"),
         "disguise template residual from target"
     );
-    assert_eq!(truck.disguise_as_team, Some(Team::USA));
+    assert_eq!(truck.disguise.shown_team, Some(Team::USA));
     // Not pure-stealth invisible (DISGUISED excludes is_effectively_stealthed).
     assert!(
         !truck.is_effectively_stealthed(),
@@ -377,7 +377,7 @@ fn disguise_as_vehicle_follows_authored_stealth_update_not_template_name() {
 
     let opaque = game_logic.host_object(opaque_id).expect("opaque");
     assert!(opaque.status.disguised, "authored DisguisesAsTeam disguises any name");
-    assert_eq!(opaque.disguise_as_template.as_deref(), Some("TestTank"));
+    assert_eq!(opaque.disguise.shown_template.as_deref(), Some("TestTank"));
     let named = game_logic.host_object(named_id).expect("named");
     assert!(!named.status.disguised, "a bomb-truck name without StealthUpdate cannot disguise");
     assert_ne!(named.ai_state(), AIState::SpecialAbility);
@@ -464,7 +464,7 @@ fn helix_napalm_bomb_special_power_residual_blast_and_firestorm() {
             || game_logic
                 .objects
                 .registered_values()
-                .any(|o| o.helix_napalm_bomb_projectile),
+                .any(|o| o.payload.helix_napalm_bomb_projectile),
         "must spawn NapalmBomb SpecialObject residual"
     );
     assert!(
@@ -483,7 +483,7 @@ fn helix_napalm_bomb_special_power_residual_blast_and_firestorm() {
         .objects
         .registered()
         .filter_map(|(id, o)| {
-            if o.helix_napalm_bomb_projectile {
+            if o.payload.helix_napalm_bomb_projectile {
                 Some(*id)
             } else {
                 None

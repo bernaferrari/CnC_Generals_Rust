@@ -221,7 +221,7 @@ impl GameLogic {
         };
         let physics = owns_contact_physics(victim);
         let bounce = if physics {
-            &victim.bounce_sound_name
+            &victim.landing_bounce.sound_name
         } else {
             ""
         };

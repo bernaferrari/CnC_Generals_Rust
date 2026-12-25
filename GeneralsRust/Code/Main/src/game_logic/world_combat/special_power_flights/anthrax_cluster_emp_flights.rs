@@ -22,7 +22,7 @@ impl GameLogic {
             ANTHRAX_BOMB_IMPACT_DAMAGE, ANTHRAX_BOMB_IMPACT_RADIUS,
         };
 
-        let is_payload = |object: &crate::game_logic::Object| object.anthrax_bomb_payload;
+        let is_payload = |object: &crate::game_logic::Object| object.payload.anthrax_bomb_payload;
         let (tids, existing_payloads) =
             self.collect_delivery_flight_objects(|object| matches!(object.cargo_payload(), Some(CargoPayload::Anthrax(_))), is_payload);
         let has_transports = !tids.is_empty();
@@ -103,7 +103,7 @@ impl GameLogic {
             ) {
                 if let Some(o) = self.objects.get_mut(&bid) {
                     o.producer_id = Some(producer);
-                    o.anthrax_bomb_payload = true;
+                    o.payload.anthrax_bomb_payload = true;
                     o.movement.velocity = Vec3::new(plane_vel.x, -14.0, plane_vel.z);
                     let _ = o.set_smart_bomb_target(target);
                 }
@@ -246,7 +246,7 @@ impl GameLogic {
             presentation_effects,
         )?;
         if let Some(o) = self.objects.get_mut(&sid) {
-            o.sneak_tunnel_start = true;
+            o.area_effect.sneak_tunnel_start = true;
             o.set_orientation_with_partition_owner(placement_angle, &mut self.partition_manager);
         }
         self.host_sneak_attacks.record_tunnel_start(mission_id, sid);
@@ -377,7 +377,7 @@ impl GameLogic {
         use crate::game_logic::host_mines::CLUSTER_MINES_BOMB_TEMPLATE;
         use generals_sim::delivery_flight::cluster_mines_payload_drop_pos;
 
-        let is_payload = |object: &crate::game_logic::Object| object.cluster_mines_bomb;
+        let is_payload = |object: &crate::game_logic::Object| object.payload.cluster_mines_bomb;
         let (tids, existing_payloads) =
             self.collect_delivery_flight_objects(|object| object.cargo_payload() == Some(CargoPayload::ClusterMines), is_payload);
         let has_transports = !tids.is_empty();
@@ -446,7 +446,7 @@ impl GameLogic {
             ) {
                 if let Some(o) = self.objects.get_mut(&bid) {
                     o.producer_id = Some(producer);
-                    o.cluster_mines_bomb = true;
+                    o.payload.cluster_mines_bomb = true;
                     o.movement.velocity = Vec3::new(plane_vel.x, -14.0, plane_vel.z);
                     let _ = o.set_smart_bomb_target(target);
                 }
@@ -562,11 +562,11 @@ impl GameLogic {
         )?;
         let mut fallback_expiry = None;
         if let Some(o) = self.objects.get_mut(&sid) {
-            o.emp_pulse_spheroid = true;
+            o.area_effect.emp_pulse_spheroid = true;
             o.producer_id = Some(producer);
             if !o.has_native_emp_update() {
                 fallback_expiry = Some(self.frame.saturating_add(EMP_SPHEROID_LIFETIME_FRAMES));
-                o.emp_pulse_spheroid_expires_frame = fallback_expiry;
+                o.area_effect.emp_pulse_spheroid_expires_frame = fallback_expiry;
             }
             o.visual_draw_state_revision = o.visual_draw_state_revision.wrapping_add(1);
         }
@@ -709,10 +709,10 @@ impl GameLogic {
             .objects
             .registered()
             .filter_map(|(id, object)| {
-                if !object.emp_pulse_spheroid {
+                if !object.area_effect.emp_pulse_spheroid {
                     return None;
                 }
-                let expiry = object.emp_pulse_spheroid_expires_frame?;
+                let expiry = object.area_effect.emp_pulse_spheroid_expires_frame?;
                 if expiry <= frame {
                     return Some(*id);
                 }
@@ -728,7 +728,7 @@ impl GameLogic {
                 }
                 o.status.destroyed = true;
                 o.status.effectively_dead = true;
-                o.emp_pulse_spheroid = false;
+                o.area_effect.emp_pulse_spheroid = false;
             }
             self.emp_pulses.remove_spheroid(id);
             if let Err(error) = self.mark_object_for_destruction_with_effects(id, None, presentation_effects) {
@@ -834,7 +834,7 @@ impl GameLogic {
     ) -> generals_sim::GameLogicResult<()> {
         use crate::game_logic::host_emp_pulse::EMP_PULSE_BOMB_TEMPLATE;
 
-        let is_payload = |object: &crate::game_logic::Object| object.emp_pulse_bomb;
+        let is_payload = |object: &crate::game_logic::Object| object.payload.emp_pulse_bomb;
         let (tids, existing_payloads) =
             self.collect_delivery_flight_objects(|object| matches!(object.cargo_payload(), Some(CargoPayload::EmpPulse { .. })), is_payload);
         let has_transports = !tids.is_empty();
@@ -907,7 +907,7 @@ impl GameLogic {
             ) {
                 if let Some(o) = self.objects.get_mut(&bid) {
                     o.producer_id = Some(producer);
-                    o.emp_pulse_bomb = true;
+                    o.payload.emp_pulse_bomb = true;
                     o.movement.velocity = Vec3::new(0.0, -14.0, 0.0);
                     let _ = o.set_smart_bomb_target(target);
                     let _ = (player_id, caster);
@@ -1044,7 +1044,7 @@ impl GameLogic {
             presentation_effects,
         )?;
         if let Some(o) = self.objects.get_mut(&mid) {
-            o.frenzy_invisible_marker = true;
+            o.area_effect.frenzy_invisible_marker = true;
         }
         self.frenzies.record_marker_spawn(mid);
         Some(mid)
@@ -1067,7 +1067,7 @@ impl GameLogic {
             if self
                 .objects
                 .get(&id)
-                .map(|o| o.frenzy_invisible_marker)
+                .map(|o| o.area_effect.frenzy_invisible_marker)
                 .unwrap_or(false)
             {
                 // C++ DeletionUpdate: Destroy (NOT kill). Keep body HP and

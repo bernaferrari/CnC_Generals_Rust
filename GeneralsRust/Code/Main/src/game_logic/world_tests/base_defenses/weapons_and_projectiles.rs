@@ -752,14 +752,14 @@ fn aurora_bomb_projectile_guided_drop_flight() {
     let pid = logic
         .objects
         .registered()
-        .find(|(_, o)| o.aurora_bomb_projectile)
+        .find(|(_, o)| o.payload.aurora_bomb_projectile)
         .map(|(id, _)| *id)
         .expect("aurora bomb projectile");
     {
         let b = logic.host_object(pid).unwrap();
         assert_eq!(b.template_name, AURORA_BOMB_PROJECTILE);
         assert!(b.get_position().y > 50.0);
-        assert_eq!(b.aurora_bomb_mission_id, Some(mid));
+        assert_eq!(b.payload.aurora_bomb_mission_id, Some(mid));
     }
     let start = logic.host_object(pid).unwrap().get_position();
     for _ in 0..20 {
@@ -814,12 +814,12 @@ fn inferno_fire_field_object_spawns_on_zone() {
     let field = logic
         .objects
         .registered_values()
-        .find(|o| o.inferno_fire_field && !o.status.destroyed)
+        .find(|o| o.area_effect.inferno_fire_field && !o.status.destroyed)
         .expect("FireFieldSmall object");
     assert_eq!(field.template_name, INFERNO_FIRE_FIELD_TEMPLATE);
-    assert!(!field.inferno_fire_field_upgraded);
+    assert!(!field.area_effect.inferno_fire_field_upgraded);
     assert_eq!(
-        field.inferno_fire_field_expires_frame,
+        field.area_effect.inferno_fire_field_expires_frame,
         Some(logic.frame.saturating_add(INFERNO_FIRE_DURATION_FRAMES))
     );
 
@@ -827,7 +827,7 @@ fn inferno_fire_field_object_spawns_on_zone() {
     let upg = logic
         .objects
         .registered_values()
-        .find(|o| o.inferno_fire_field && o.inferno_fire_field_upgraded && !o.status.destroyed)
+        .find(|o| o.area_effect.inferno_fire_field && o.area_effect.inferno_fire_field_upgraded && !o.status.destroyed)
         .expect("FireFieldUpgradedSmall object");
     assert_eq!(upg.template_name, INFERNO_FIRE_FIELD_TEMPLATE_UPGRADED);
 
@@ -840,7 +840,7 @@ fn inferno_fire_field_object_spawns_on_zone() {
         !logic
             .objects
             .registered_values()
-            .any(|o| o.inferno_fire_field),
+            .any(|o| o.area_effect.inferno_fire_field),
         "FireFieldSmall should expire after DeletionUpdate lifetime"
     );
 }
@@ -1859,7 +1859,7 @@ fn firewall_segment_residual_kill_is_sourced_by_segment_not_caster() {
         .activate_firewall(caster, Vec3::new(80.0, 0.0, 0.0))
         .expect("firewall");
     assert!(world.objects.registered_values().any(|object| {
-        object.firewall_segment && object.firewall_segment_wall_id == Some(wall_id)
+        object.area_effect.firewall_segment && object.area_effect.firewall_segment_wall_id == Some(wall_id)
     }));
 
     world.update_firewalls().expect("firewall tick");
@@ -1870,8 +1870,8 @@ fn firewall_segment_residual_kill_is_sourced_by_segment_not_caster() {
     assert_ne!(segment, caster);
     {
         let segment_object = &world.objects[&segment];
-        assert!(segment_object.firewall_segment);
-        assert_eq!(segment_object.firewall_segment_wall_id, Some(wall_id));
+        assert!(segment_object.area_effect.firewall_segment);
+        assert_eq!(segment_object.area_effect.firewall_segment_wall_id, Some(wall_id));
         assert_eq!(segment_object.producer_id, Some(caster));
         assert_eq!(segment_object.owner_player_id, Some(0));
     }
@@ -1897,7 +1897,7 @@ fn inferno_fire_field_residual_kill_is_sourced_by_field_not_caster() {
         .objects
         .registered()
         .find_map(|(id, object)| {
-            (object.inferno_fire_field && object.inferno_fire_field_zone_id == Some(zone_id))
+            (object.area_effect.inferno_fire_field && object.area_effect.inferno_fire_field_zone_id == Some(zone_id))
                 .then_some(*id)
         })
         .expect("spawned FireFieldSmall object");

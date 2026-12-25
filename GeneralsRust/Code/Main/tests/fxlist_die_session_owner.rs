@@ -55,7 +55,7 @@ fn missing_session_death_fx_does_not_play_a_foreign_global_sound() {
     );
     assert!(
         object
-            .pending_transition_damage_fx
+            .death_effects.pending_transition_damage_fx
             .iter()
             .all(|event| event.audio_name.as_deref() != Some("ForeignDieSound"))
     );

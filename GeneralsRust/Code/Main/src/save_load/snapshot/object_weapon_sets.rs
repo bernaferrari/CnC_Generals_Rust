@@ -33,7 +33,7 @@ impl ObjectWeaponSetSnapshot {
             // RiderChangeContain::xfer omits the constructor's scuttle timer.
             rider_change: RiderChangeState {
                 scuttled_on_frame: 0,
-                ..object.rider_change.clone()
+                ..(*object.rider_change).clone()
             },
             combat_cycle_rider: object.combat_cycle_rider,
         }
@@ -59,7 +59,8 @@ impl ObjectWeaponSetSnapshot {
         object.rider_change = RiderChangeState {
             scuttled_on_frame: object.rider_change.scuttled_on_frame,
             ..self.rider_change.clone()
-        };
+        }
+        .into();
         object.combat_cycle_rider = self.combat_cycle_rider;
 
         const CRATE_UPGRADES: [&str; 2] =

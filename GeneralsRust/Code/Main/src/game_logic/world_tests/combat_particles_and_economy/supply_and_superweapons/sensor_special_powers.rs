@@ -442,7 +442,7 @@ fn cia_intelligence_does_not_queue_superweapon_strike() {
         // create_object pre-arms the module ReloadTime on the per-power
         // map; simulate a fully recharged caster like C++ isReady.
         caster
-            .special_power_cooldowns
+            .special_powers.cooldowns
             .remove(&SpecialPowerType::CiaIntelligence);
     }
     // Enemy unit so residual has a vision-spy target.
@@ -574,7 +574,7 @@ fn cia_intelligence_special_power_reveals_enemy_units() {
         // create_object pre-arms the module ReloadTime on the per-power
         // map; simulate a fully recharged caster like C++ isReady.
         caster
-            .special_power_cooldowns
+            .special_powers.cooldowns
             .remove(&SpecialPowerType::CiaIntelligence);
     }
 

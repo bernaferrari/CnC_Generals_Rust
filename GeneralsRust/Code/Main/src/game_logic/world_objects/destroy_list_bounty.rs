@@ -278,7 +278,7 @@ impl GameLogic {
                         has_nuclear_tanks_upgrade, is_nuclear_tanks_eligible,
                         is_nuke_general_nuclear_tanks,
                     };
-                    if !obj.fire_weapon_when_dead_fired
+                    if !obj.death_effects.fire_weapon_when_dead_fired
                         && obj.thing().template.native_die_declarations.is_none()
                         && obj.plays(crate::game_logic::Role::NuclearTank)
                         && has_nuclear_tanks_upgrade(&obj.applied_upgrades)

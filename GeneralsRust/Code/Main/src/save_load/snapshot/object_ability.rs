@@ -164,7 +164,7 @@ pub(super) fn restore_hijacker(id: ObjectId, saved: HijackerState, world: &mut G
             partition,
         );
     }
-    object.hijacker = saved;
+    object.hijacker = saved.into();
 }
 
 fn corrupted(message: &str) -> SaveLoadError {

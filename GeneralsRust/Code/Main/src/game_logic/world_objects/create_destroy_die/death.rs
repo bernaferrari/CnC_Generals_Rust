@@ -84,7 +84,7 @@ impl GameLogic {
         };
         let has_receiving_die_declarations =
             obj.thing().template.native_die_declarations.is_some();
-        if obj.fire_weapon_when_dead_fired || has_receiving_die_declarations {
+        if obj.death_effects.fire_weapon_when_dead_fired || has_receiving_die_declarations {
             return Ok(());
         }
         if obj.status.under_construction {
@@ -98,7 +98,7 @@ impl GameLogic {
         let team = obj.team;
         let max_r = splash.primary_radius.max(splash.secondary_radius);
 
-        let is_helix_napalm_bomb = obj.helix_napalm_bomb_projectile;
+        let is_helix_napalm_bomb = obj.payload.helix_napalm_bomb_projectile;
         let black_napalm_bomb = obj.template_name.to_ascii_lowercase().contains("black");
         // Weapon.cpp:1463-1475 redirects a projectile-fired weapon to the
         // ProjectileUpdateInterface launcher. In this owner the materialized
@@ -116,7 +116,7 @@ impl GameLogic {
 
         // Mark fired
         if let Some(obj) = self.objects.get_mut(&dying_id) {
-            obj.fire_weapon_when_dead_fired = true;
+            obj.death_effects.fire_weapon_when_dead_fired = true;
         }
 
         let victims: Vec<ObjectId> = self
@@ -753,7 +753,7 @@ impl GameLogic {
         if let Some(wpn) = self
             .objects
             .get_mut(&id)
-            .and_then(|o| o.pending_instant_death_weapon.take())
+            .and_then(|o| o.death_effects.pending_instant_death_weapon.take())
         {
             // C++ InstantDeathBehavior.cpp:141-147 creates, fires and deletes
             // a temporary Weapon from the authored template. This request
@@ -827,7 +827,7 @@ impl GameLogic {
             let Some(obj) = self.objects.get_mut(&id) else {
                 return;
             };
-            let Some(ud) = obj.upgrade_die.as_mut() else {
+            let Some(ud) = obj.death_effects.upgrade_die.as_mut() else {
                 return;
             };
             if ud.fired {
@@ -862,7 +862,7 @@ impl GameLogic {
         let Some(obj) = self.objects.get_mut(&id) else {
             return;
         };
-        if let Some(ud) = obj.upgrade_die.as_mut() {
+        if let Some(ud) = obj.death_effects.upgrade_die.as_mut() {
             ud.fired = true;
         }
         let Some(pid) = obj.producer_id.filter(|pid| self.objects.contains_key(pid)) else {

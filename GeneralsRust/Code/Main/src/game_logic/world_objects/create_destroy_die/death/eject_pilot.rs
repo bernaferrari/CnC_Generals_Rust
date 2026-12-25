@@ -17,7 +17,7 @@ impl GameLogic {
             let Some(obj) = self.objects.get(&id) else {
                 return Ok(());
             };
-            if obj.eject_pilot_die_applied {
+            if obj.death_effects.eject_pilot_die_applied {
                 return Ok(());
             }
             let Some(metadata) = obj.thing().template.eject_pilot_die else {
@@ -39,7 +39,7 @@ impl GameLogic {
         // object again while SlowDeath unwinds, so record the attempt before
         // any supported filter/OCL can decline it.
         if let Some(obj) = self.objects.get_mut(&id) {
-            obj.eject_pilot_die_applied = true;
+            obj.death_effects.eject_pilot_die_applied = true;
         }
 
         let death_types_gate = metadata.death_types.to_mask().is_some_and(|mask| {

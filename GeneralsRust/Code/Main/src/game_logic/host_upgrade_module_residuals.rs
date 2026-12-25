@@ -612,7 +612,7 @@ pub(crate) fn apply_locomotor_set_kind_for_surfaces_in(
         kind
     };
     let token = locomotor_set_kind_token(kind);
-    if obj.jet_ai.cur_locomotor_set.as_deref() == Some(token) {
+    if obj.cur_locomotor_set.as_deref() == Some(token) {
         return true;
     }
     if let Some(sets) = &obj.thing().template.authored_locomotor_sets {
@@ -659,7 +659,7 @@ pub(crate) fn apply_locomotor_set_kind_for_surfaces_in(
         obj.locomotor_set_names = names;
         obj.selected_locomotor_definition = None;
         obj.cur_locomotor_name = selected.clone();
-        obj.jet_ai.cur_locomotor_set = Some(token.to_string());
+        obj.cur_locomotor_set = Some(token.to_string());
         // C++ chooseLocomotorSetExplicit constructs a Locomotor for every
         // member in declaration order (3 logic-stream draws each) before the
         // active pick; seed the full set, not just the active member.
@@ -710,7 +710,7 @@ pub(crate) fn apply_locomotor_set_kind_for_surfaces_in(
     crate::game_logic::locomotor_bootstrap::apply_host_locomotor_binding(obj, &binding);
     obj.locomotor_set_names = vec![name.to_owned()];
     obj.cur_locomotor_name = Some(name.to_owned());
-    obj.jet_ai.cur_locomotor_set = Some(token.to_string());
+    obj.cur_locomotor_set = Some(token.to_string());
     true
 }
 
@@ -767,7 +767,7 @@ fn apply_locomotor_set_for_cell_change(
         kind
     };
     let token = locomotor_set_kind_token(kind);
-    if obj.jet_ai.cur_locomotor_set.as_deref() == Some(token) {
+    if obj.cur_locomotor_set.as_deref() == Some(token) {
         return true;
     }
     let Some(sets) = obj.thing().template.authored_locomotor_sets.clone() else {
@@ -805,7 +805,7 @@ fn apply_locomotor_set_for_cell_change(
     obj.locomotor_set_names = names;
     obj.selected_locomotor_definition = None;
     obj.cur_locomotor_name = selected.clone();
-    obj.jet_ai.cur_locomotor_set = Some(token.to_string());
+    obj.cur_locomotor_set = Some(token.to_string());
     // C++ chooseLocomotorSetExplicit constructs a Locomotor for every member
     // in declaration order (3 logic-stream draws each) before the active
     // pick; seed the full set, not just the active member.
@@ -1000,7 +1000,7 @@ mod tests {
             HostLocomotorSetKind::Supersonic
         ));
         assert_eq!(
-            first.jet_ai.cur_locomotor_set.as_deref(),
+            first.cur_locomotor_set.as_deref(),
             Some("SET_TAXIING")
         );
         assert_eq!(
@@ -1074,7 +1074,7 @@ mod tests {
         ));
         worker.set_locomotor_upgrade(true);
         assert_eq!(
-            worker.jet_ai.cur_locomotor_set.as_deref(),
+            worker.cur_locomotor_set.as_deref(),
             Some("SET_PANIC")
         );
         assert!(apply_locomotor_set_kind(
@@ -1082,7 +1082,7 @@ mod tests {
             HostLocomotorSetKind::Normal
         ));
         assert_eq!(
-            worker.jet_ai.cur_locomotor_set.as_deref(),
+            worker.cur_locomotor_set.as_deref(),
             Some("SET_NORMAL_UPGRADED")
         );
         assert_eq!(
@@ -1091,7 +1091,7 @@ mod tests {
         );
         worker.set_locomotor_upgrade(false);
         assert_eq!(
-            worker.jet_ai.cur_locomotor_set.as_deref(),
+            worker.cur_locomotor_set.as_deref(),
             Some("SET_NORMAL")
         );
         assert_eq!(
@@ -1417,13 +1417,13 @@ mod tests {
             &mut jet,
             HostLocomotorSetKind::Taxiing
         ));
-        assert_eq!(jet.jet_ai.cur_locomotor_set.as_deref(), Some("SET_TAXIING"));
+        assert_eq!(jet.cur_locomotor_set.as_deref(), Some("SET_TAXIING"));
         assert!((jet.movement.max_speed - 50.0).abs() < 0.05);
         assert!(!apply_locomotor_set_kind(
             &mut jet,
             HostLocomotorSetKind::Supersonic
         ));
-        assert_eq!(jet.jet_ai.cur_locomotor_set.as_deref(), Some("SET_TAXIING"));
+        assert_eq!(jet.cur_locomotor_set.as_deref(), Some("SET_TAXIING"));
         assert!((jet.movement.max_speed - 50.0).abs() < 0.01);
         assert!(
             fixture_locomotor_set("ChinaJetMIG", HostLocomotorSetKind::Supersonic).is_none()

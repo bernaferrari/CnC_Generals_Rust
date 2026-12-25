@@ -93,7 +93,6 @@ pub(super) fn world_with(
         world
             .host_object(unit)
             .expect("named unit object must exist to check locomotor set")
-            .jet_ai
             .cur_locomotor_set
             .as_deref(),
         Some("SET_PANIC")

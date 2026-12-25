@@ -154,9 +154,9 @@ impl Object {
         let _ = audio;
         if self.cheer_timer <= 0.0
             && self.prone_timer <= 0.0
-            && self.emoticon_frames_left <= 0
-            && self.authored_special_power_timers.is_empty()
-            && self.special_power_cooldowns.is_empty()
+            && self.emoticon.frames_left <= 0
+            && self.special_powers.authored_special_power_timers.is_empty()
+            && self.special_powers.cooldowns.is_empty()
             && self.special_power_cooldown_remaining <= 0.0
             && self.thing.template.special_power_modules.is_empty()
             && self.special_power_ready
@@ -186,15 +186,14 @@ impl Object {
             }
         }
 
-        if self.emoticon_frames_left > 0 {
+        if self.emoticon.frames_left > 0 {
             // dt is seconds; logic is 30Hz — consume fractional frames.
             let frames = (dt * 30.0).max(0.0);
-            let next = self.emoticon_frames_left as f32 - frames;
+            let next = self.emoticon.frames_left as f32 - frames;
             if next <= 0.0 {
-                self.emoticon_frames_left = 0;
-                self.emoticon_name.clear();
+                self.emoticon = Default::default();
             } else {
-                self.emoticon_frames_left = next.ceil() as i32;
+                self.emoticon.frames_left = next.ceil() as i32;
             }
         }
 
@@ -211,20 +210,22 @@ impl Object {
 
         let countdown_frozen = self.has_disabled_type_except_held();
         if dt > 0.0 && !countdown_frozen {
-            for (remaining, paused) in self.authored_special_power_timers.values_mut() {
-                if *paused == 0 {
-                    *remaining = (*remaining - dt).max(0.0);
+            if let Some(timers) = self.special_powers.present_mut() {
+                for (remaining, paused) in timers.authored_special_power_timers.values_mut() {
+                    if *paused == 0 {
+                        *remaining = (*remaining - dt).max(0.0);
+                    }
                 }
             }
         }
-        if dt > 0.0 && !countdown_frozen && !self.special_power_cooldowns.is_empty() {
+        if dt > 0.0 && !countdown_frozen && !self.special_powers.cooldowns.is_empty() {
             let paused: Vec<_> = self
-                .special_power_cooldowns
+                .special_powers.cooldowns
                 .keys()
                 .filter(|power| self.is_special_power_countdown_paused(power))
                 .cloned()
                 .collect();
-            for (power, rem) in &mut self.special_power_cooldowns {
+            for (power, rem) in &mut self.special_powers.cooldowns {
                 if !paused.iter().any(|p| p == power) {
                     *rem = (*rem - dt).max(0.0);
                 }
@@ -243,20 +244,20 @@ impl Object {
                     continue;
                 }
                 let Some(&(remaining, paused)) =
-                    self.authored_special_power_timers.get(&module.source_index)
+                    self.special_powers.authored_special_power_timers.get(&module.source_index)
                 else {
                     continue;
                 };
                 let is_ready = remaining <= 0.0 && paused == 0 && !countdown_frozen;
                 if is_ready {
                     if self
-                        .authored_superweapon_eva_ready_played
+                        .special_powers.authored_superweapon_eva_ready_played
                         .insert(module.source_index)
                     {
                         ready_modules.push(module.source_index);
                     }
                 } else {
-                    self.authored_superweapon_eva_ready_played
+                    self.special_powers.authored_superweapon_eva_ready_played
                         .remove(&module.source_index);
                 }
             }

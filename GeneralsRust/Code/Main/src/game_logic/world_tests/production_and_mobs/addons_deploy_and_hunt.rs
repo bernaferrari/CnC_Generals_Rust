@@ -137,7 +137,7 @@ fn successful_disguise_drops_the_vehicle_ignore() {
     logic.update_support_states_for_test(&[infantry], 1.0 / 30.0);
     let unit = logic.host_object(infantry).expect("infantry");
     assert_eq!(
-        unit.disguise_pending_template.as_deref(),
+        unit.disguise.pending_template.as_deref(),
         Some("DisguiseOkTruck")
     );
     assert!(!unit.status.disguised);

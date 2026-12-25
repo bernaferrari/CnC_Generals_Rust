@@ -36,12 +36,12 @@ impl Object {
         transitioning_to: bool,
         halfpoint: bool,
     ) {
-        self.disguise_as_template = as_template.filter(|name| !name.is_empty());
-        self.disguise_as_team = as_team;
-        self.disguise_as_player_id = as_player_id;
-        self.disguise_pending_template = pending_template.filter(|name| !name.is_empty());
-        self.disguise_pending_team = pending_team;
-        self.disguise_pending_player_id = pending_player_id;
+        self.disguise.shown_template = as_template.filter(|name| !name.is_empty());
+        self.disguise.shown_team = as_team;
+        self.disguise.shown_player_id = as_player_id;
+        self.disguise.pending_template = pending_template.filter(|name| !name.is_empty());
+        self.disguise.pending_team = pending_team;
+        self.disguise.pending_player_id = pending_player_id;
         self.set_status_disguised(disguised);
         self.status.disguise_transition_frames = transition_frames;
         self.set_status_disguise_transitioning_to(transitioning_to);
@@ -73,10 +73,10 @@ impl Object {
         }
         self.stealth_update.enabled = true;
         self.stealth_update_awake = true;
-        self.disguise_pending_template = Some(template_name.to_string());
+        self.disguise.pending_template = Some(template_name.to_string());
 
-        self.disguise_pending_team = Some(as_team);
-        self.disguise_pending_player_id = Some(as_player_id);
+        self.disguise.pending_team = Some(as_team);
+        self.disguise.pending_player_id = Some(as_player_id);
         // Not fully disguised until halfpoint residual.
         self.set_status_disguised(false);
         self.set_status_stealthed(true);
@@ -96,8 +96,8 @@ impl Object {
     /// true visual; end clears STEALTHED.
     pub fn clear_disguise(&mut self) {
         if !self.status.disguised
-            && self.disguise_as_template.is_none()
-            && self.disguise_pending_template.is_none()
+            && self.disguise.shown_template.is_none()
+            && self.disguise.pending_template.is_none()
             && self.status.disguise_transition_frames == 0
         {
             return;
@@ -114,13 +114,7 @@ impl Object {
     /// Force-clear disguise residual immediately (no transition).
     pub fn clear_disguise_instant(&mut self) {
         self.set_status_disguised(false);
-        self.disguise_as_template = None;
-        self.disguise_as_team = None;
-        self.disguise_as_player_id = None;
-        self.disguise_pending_template = None;
-
-        self.disguise_pending_team = None;
-        self.disguise_pending_player_id = None;
+        self.disguise = Default::default();
         self.set_status_stealthed(false);
         self.set_status_detected(false);
         self.stealth_update.detection_expires_frame = 0;
@@ -162,13 +156,13 @@ impl Object {
             halfpoint = true;
             if self.status.disguise_transitioning_to {
                 // changeVisualDisguise residual: commit pending appearance.
-                if let Some(tpl) = self.disguise_pending_template.take() {
-                    self.disguise_as_template = Some(tpl);
+                if let Some(tpl) = self.disguise.pending_template.take() {
+                    self.disguise.shown_template = Some(tpl);
                 }
-                if let Some(team) = self.disguise_pending_team.take() {
-                    self.disguise_as_team = Some(team);
+                if let Some(team) = self.disguise.pending_team.take() {
+                    self.disguise.shown_team = Some(team);
                 }
-                self.disguise_as_player_id = self.disguise_pending_player_id.take();
+                self.disguise.shown_player_id = self.disguise.pending_player_id.take();
                 self.set_status_disguised(true);
 
                 self.set_status_stealthed(true);
@@ -176,13 +170,7 @@ impl Object {
             } else {
                 // Reveal halfpoint: restore true look residual.
                 self.set_status_disguised(false);
-                self.disguise_as_template = None;
-                self.disguise_as_team = None;
-                self.disguise_as_player_id = None;
-                self.disguise_pending_template = None;
-
-                self.disguise_pending_team = None;
-                self.disguise_pending_player_id = None;
+                self.disguise = Default::default();
             }
         }
 
@@ -425,7 +413,7 @@ impl Object {
         if self.status.disguised {
             return crate::game_logic::host_bomb_truck_disguise::is_auto_targetable_as_enemy(
                 self.team,
-                self.disguise_as_team,
+                self.disguise.shown_team,
                 true,
                 attacker_team,
             ) && !self.is_effectively_stealthed();

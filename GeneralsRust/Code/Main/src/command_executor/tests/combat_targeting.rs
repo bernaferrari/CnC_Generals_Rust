@@ -857,8 +857,8 @@ fn set_emoticon_stores_name_and_duration() {
             exec.execute_set_emoticon(&[id], "Emoticon_Alert", 60) == CommandResult::Success);
     }
     let u = logic.host_object(id).unwrap();
-    assert_eq!(u.emoticon_name, "Emoticon_Alert");
-    assert_eq!(u.emoticon_frames_left, 60);
+    assert_eq!(u.emoticon.name, "Emoticon_Alert");
+    assert_eq!(u.emoticon.frames_left, 60);
 }
 
 #[test]

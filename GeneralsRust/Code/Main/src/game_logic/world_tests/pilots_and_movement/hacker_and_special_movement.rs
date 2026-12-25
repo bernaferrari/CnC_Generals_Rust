@@ -2541,7 +2541,7 @@ fn ocl_weapon_spawn_sets_special_power_completion_creator() {
     let data = logic
         .objects
         .get(&id)
-        .and_then(|o| o.special_power_completion.clone())
+        .and_then(|o| o.death_effects.special_power_completion.clone())
         .expect("completion die residual");
     assert!(data.creator_set);
     assert_eq!(data.creator_id, 77);

@@ -1517,7 +1517,7 @@ fn create_installs_upgrade_die_from_authored_module_without_template_name_sniff(
         logic
             .host_object(generic)
             .unwrap()
-            .upgrade_die
+            .death_effects.upgrade_die
             .as_ref()
             .map(|ud| ud.upgrade_to_remove.as_str()),
         Some("Upgrade_FixtureGeneric"),
@@ -1527,7 +1527,7 @@ fn create_installs_upgrade_die_from_authored_module_without_template_name_sniff(
         .create_object_for_player("AmericaVehicleScoutDrone", 1, Vec3::new(30.0, 0.0, 0.0))
         .expect("named");
     assert!(
-        logic.host_object(named).unwrap().upgrade_die.is_none(),
+        logic.host_object(named).unwrap().death_effects.upgrade_die.is_none(),
         "retail drone name without authored UpgradeDie installs nothing"
     );
 }

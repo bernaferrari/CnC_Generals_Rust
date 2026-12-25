@@ -2955,7 +2955,7 @@ End
         let payloads: Vec<_> = world
             .host_objects()
             .registered_values()
-            .filter(|object| object.carpet_bomb_payload && object.is_alive())
+            .filter(|object| object.payload.carpet_bomb_payload && object.is_alive())
             .map(|object| object.id)
             .collect();
         for id in payloads {

@@ -737,8 +737,8 @@ fn landing_from_last_frame_air_deals_falling_damage() {
     // The landing's onCollide(NULL) runs inside the same Physics update
     // (PhysicsUpdate.cpp:822-831), so the ground contact is already consumed.
     assert!(!obj.physics_motion.pending_ground_collide);
-    assert!(obj.bounce_land_events > 0);
-    assert!(obj.last_bounce_fall_dy.abs() < 0.05);
+    assert!(obj.landing_bounce.events > 0);
+    assert!(obj.landing_bounce.fall_dy.abs() < 0.05);
 }
 
 #[test]
@@ -763,7 +763,7 @@ fn unit_still_above_the_layer_does_not_bounce() {
         "an XZ march must not invent a landing, y={}",
         obj.get_position().y
     );
-    assert_eq!(obj.bounce_land_events, 0);
+    assert_eq!(obj.landing_bounce.events, 0);
     assert!(!obj.physics_motion.pending_ground_collide);
     assert!((obj.health.current - 200.0).abs() < 0.01);
 }

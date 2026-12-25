@@ -123,8 +123,8 @@ impl Object {
         loc: Vec3,
         power: Option<crate::command_system::SpecialPowerType>,
     ) {
-        self.special_power_override_destination = Some(loc);
-        self.special_power_override_type = power;
+        self.special_powers.override_destination = Some(loc);
+        self.special_powers.override_type = power;
     }
 
     /// C++ AICMD_GO_PRONE residual — infantry hit the dirt briefly.

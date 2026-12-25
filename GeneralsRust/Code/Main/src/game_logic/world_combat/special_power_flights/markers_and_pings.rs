@@ -151,7 +151,7 @@ impl GameLogic {
             presentation_effects,
         )?;
         if let Some(o) = self.objects.get_mut(&mid) {
-            o.gps_scrambler_marker = true;
+            o.area_effect.gps_scrambler_marker = true;
         }
         self.gps_scramblers.record_marker_spawn();
         Some(mid)
@@ -165,7 +165,7 @@ impl GameLogic {
         if !self
             .objects
             .get(&id)
-            .map(|o| o.gps_scrambler_marker)
+            .map(|o| o.area_effect.gps_scrambler_marker)
             .unwrap_or(false)
         {
             return Ok(());
@@ -237,7 +237,7 @@ impl GameLogic {
                     if !obj.is_alive() {
                         return None;
                     }
-                    if obj.gps_scrambler_marker {
+                    if obj.area_effect.gps_scrambler_marker {
                         return None;
                     }
                     let pos = obj.get_position();
@@ -324,7 +324,7 @@ impl GameLogic {
             .objects
             .registered()
             .filter_map(|(id, obj)| {
-                (obj.gps_scrambler_marker && obj.is_alive() && !owned.contains(id)).then_some(*id)
+                (obj.area_effect.gps_scrambler_marker && obj.is_alive() && !owned.contains(id)).then_some(*id)
             })
             .collect();
         for mid in orphans {
@@ -385,7 +385,7 @@ impl GameLogic {
             presentation_effects,
         )?;
         if let Some(o) = self.objects.get_mut(&mid) {
-            o.emergency_repair_marker = true;
+            o.area_effect.emergency_repair_marker = true;
             // DeletionUpdate Lifetime 0 residual: die immediately after pulse.
             {
                 o.internal_change_health(-o.health.current);
@@ -512,11 +512,11 @@ impl GameLogic {
                 presentation_effects,
             ) {
                 if let Some(o) = self.objects.get_mut(&sid) {
-                    o.firewall_segment = true;
+                    o.area_effect.firewall_segment = true;
                     o.note_producer(source_object);
-                    o.firewall_segment_expires_frame = Some(expires);
-                    o.firewall_segment_wall_id = Some(wall_id);
-                    o.firewall_segment_dir = Some([dir_x, dir_z]);
+                    o.area_effect.firewall_segment_expires_frame = Some(expires);
+                    o.area_effect.firewall_segment_wall_id = Some(wall_id);
+                    o.area_effect.firewall_segment_dir = Some([dir_x, dir_z]);
                     o.set_body_max_health_with_mode(
                         FIREWALL_SEGMENT_MAX_HEALTH,
                         crate::game_logic::object::MaxHealthChange::FullyHeal,
@@ -555,14 +555,14 @@ impl GameLogic {
             .objects
             .registered()
             .filter_map(|(id, o)| {
-                if !o.firewall_segment {
+                if !o.area_effect.firewall_segment {
                     return None;
                 }
                 has_segments = true;
                 if !o.is_alive() {
                     return None;
                 }
-                let dir = o.firewall_segment_dir.unwrap_or([1.0, 0.0]);
+                let dir = o.area_effect.firewall_segment_dir.unwrap_or([1.0, 0.0]);
                 Some((
                     *id,
                     dir[0] * FIREWALL_INCH_PER_FRAME,
@@ -587,8 +587,8 @@ impl GameLogic {
             .objects
             .registered()
             .filter_map(|(id, o)| {
-                if o.firewall_segment {
-                    if let Some(exp) = o.firewall_segment_expires_frame {
+                if o.area_effect.firewall_segment {
+                    if let Some(exp) = o.area_effect.firewall_segment_expires_frame {
                         if exp <= frame {
                             return Some(*id);
                         }
@@ -604,9 +604,9 @@ impl GameLogic {
                 }
                 o.status.destroyed = true;
                 o.status.effectively_dead = true;
-                o.firewall_segment = false;
-                o.firewall_segment_wall_id = None;
-                o.firewall_segment_dir = None;
+                o.area_effect.firewall_segment = false;
+                o.area_effect.firewall_segment_wall_id = None;
+                o.area_effect.firewall_segment_dir = None;
             }
             self.mark_object_for_destruction_with_effects(id, None, presentation_effects)?;
         }
@@ -662,7 +662,7 @@ impl GameLogic {
             presentation_effects,
         )?;
         if let Some(o) = self.objects.get_mut(&pid) {
-            o.radar_van_ping = true;
+            o.area_effect.radar_van_ping = true;
             o.producer_id = caster_id;
             // C++ StealthDetectorUpdate.cpp:167-282 on RadarVanPing
             // (DetectionRate 500ms, DetectionRange 0 → VisionRange 150).
@@ -672,7 +672,7 @@ impl GameLogic {
                 RADAR_SCAN_STEALTH_DETECTION_RATE_FRAMES,
             );
             let expires_frame = self.frame.saturating_add(RADAR_SCAN_DURATION_FRAMES);
-            o.radar_van_ping_expires_frame = Some(expires_frame);
+            o.area_effect.radar_van_ping_expires_frame = Some(expires_frame);
             // Like the C++ module constructor, spawn only records the lifetime.
             // The first host shroud tick applies the curve after grid/decal
             // admission has captured the object's unmodified native range.
@@ -735,10 +735,10 @@ impl GameLogic {
             .objects
             .registered()
             .filter_map(|(id, o)| {
-                if !o.radar_van_ping || !o.is_alive() {
+                if !o.area_effect.radar_van_ping || !o.is_alive() {
                     return None;
                 }
-                o.radar_van_ping_expires_frame.map(|expires_frame| {
+                o.area_effect.radar_van_ping_expires_frame.map(|expires_frame| {
                     (
                         *id,
                         radar_ping_dynamic_range_at_frame(o, expires_frame, frame),
@@ -761,8 +761,8 @@ impl GameLogic {
             .objects
             .registered()
             .filter_map(|(id, o)| {
-                if o.radar_van_ping {
-                    if let Some(exp) = o.radar_van_ping_expires_frame {
+                if o.area_effect.radar_van_ping {
+                    if let Some(exp) = o.area_effect.radar_van_ping_expires_frame {
                         if exp <= frame {
                             return Some(*id);
                         }
@@ -778,7 +778,7 @@ impl GameLogic {
                 }
                 o.status.destroyed = true;
                 o.status.effectively_dead = true;
-                o.radar_van_ping = false;
+                o.area_effect.radar_van_ping = false;
             }
             self.mark_object_for_destruction_with_effects(id, None, presentation_effects)?;
         }
@@ -826,7 +826,7 @@ impl GameLogic {
             presentation_effects,
         )?;
         if let Some(o) = self.objects.get_mut(&pid) {
-            o.spy_satellite_ping = true;
+            o.area_effect.spy_satellite_ping = true;
             o.producer_id = caster_id;
             o.set_detector_state(
                 true,
@@ -835,7 +835,7 @@ impl GameLogic {
             );
             // DeletionUpdate lifetime residual tracked via destroy at duration.
             let expires_frame = self.frame.saturating_add(SPY_SATELLITE_DURATION_FRAMES);
-            o.spy_satellite_ping_expires_frame = Some(expires_frame);
+            o.area_effect.spy_satellite_ping_expires_frame = Some(expires_frame);
             // Like the C++ module constructor, spawn only records the lifetime.
             // The first host shroud tick applies the curve after grid/decal
             // admission has captured the object's unmodified native range.
@@ -894,10 +894,10 @@ impl GameLogic {
             .objects
             .registered()
             .filter_map(|(id, o)| {
-                if !o.spy_satellite_ping || !o.is_alive() {
+                if !o.area_effect.spy_satellite_ping || !o.is_alive() {
                     return None;
                 }
-                o.spy_satellite_ping_expires_frame.map(|expires_frame| {
+                o.area_effect.spy_satellite_ping_expires_frame.map(|expires_frame| {
                     (
                         *id,
                         spy_ping_dynamic_range_at_frame(o, expires_frame, frame),
@@ -920,8 +920,8 @@ impl GameLogic {
             .objects
             .registered()
             .filter_map(|(id, o)| {
-                if o.spy_satellite_ping {
-                    if let Some(exp) = o.spy_satellite_ping_expires_frame {
+                if o.area_effect.spy_satellite_ping {
+                    if let Some(exp) = o.area_effect.spy_satellite_ping_expires_frame {
                         if exp <= frame {
                             return Some(*id);
                         }
@@ -937,7 +937,7 @@ impl GameLogic {
                 }
                 o.status.destroyed = true;
                 o.status.effectively_dead = true;
-                o.spy_satellite_ping = false;
+                o.area_effect.spy_satellite_ping = false;
             }
             self.mark_object_for_destruction_with_effects(id, None, presentation_effects)?;
         }

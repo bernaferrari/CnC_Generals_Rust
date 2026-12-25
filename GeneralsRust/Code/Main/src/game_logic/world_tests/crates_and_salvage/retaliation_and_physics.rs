@@ -1770,7 +1770,7 @@ fn able_to_attack_uses_disguised_target_apparent_team_before_real_owner() {
         victim.set_status_stealthed(true);
         victim.set_status_detected(false);
         victim.set_status_disguised(true);
-        victim.disguise_as_team = Some(Team::USA);
+        victim.disguise.shown_team = Some(Team::USA);
         victim
     });
 

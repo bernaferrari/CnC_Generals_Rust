@@ -467,9 +467,9 @@ impl GameLogic {
                 **oid != source_id && o.is_alive()
                     // Template-only delivery actors have their own impact
                     // callbacks and are excluded from other payloads' splash.
-                    && !o.a10_strike_missile
-                    && !o.carpet_bomb_payload
-                    && !o.artillery_barrage_shell
+                    && !o.payload.a10_strike_missile
+                    && !o.payload.carpet_bomb_payload
+                    && !o.payload.artillery_barrage_shell
                     && {
                     let p = o.get_position();
                     let dx = p.x - epicenter.x;

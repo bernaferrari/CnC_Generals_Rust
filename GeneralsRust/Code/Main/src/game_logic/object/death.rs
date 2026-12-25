@@ -553,7 +553,7 @@ impl Object {
         }
         let mut data = crate::game_logic::host_keep_object_die::HostKeepObjectDieData::default();
         data.mark_rubble(current_frame);
-        self.keep_object_die = Some(data);
+        self.death_effects.keep_object_die = Some(data);
         if self.health.current > 0.0 {
             self.internal_change_health(-self.health.current);
         }
@@ -747,7 +747,7 @@ impl Object {
         let done = sd.tick(current_frame);
         let fx = sd.take_pending_phase_fx();
         if let Some(name) = fx.into_iter().last() {
-            self.pending_death_fx = Some(name);
+            self.death_effects.pending_death_fx = Some(name);
         }
         if !done {
             return false;
@@ -762,7 +762,7 @@ impl Object {
         sd: &mut crate::game_logic::host_slow_death::HostSlowDeathData,
     ) {
         if let Some(name) = sd.take_pending_phase_fx().into_iter().last() {
-            self.pending_death_fx = Some(name);
+            self.death_effects.pending_death_fx = Some(name);
         }
     }
 
@@ -777,7 +777,7 @@ impl Object {
         };
         sd.poll_phase_fx(current_frame);
         if let Some(name) = sd.take_pending_phase_fx().into_iter().last() {
-            self.pending_death_fx = Some(name);
+            self.death_effects.pending_death_fx = Some(name);
         }
     }
 
@@ -890,7 +890,7 @@ impl Object {
         };
         let transfer = cod.transfer_previous_health;
         if let Some(spawns) = cod.on_die() {
-            self.pending_create_object_die_spawns = spawns;
+            self.death_effects.pending_create_object_die_spawns = spawns;
             if transfer {
                 let max_h = self.health.maximum.max(self.max_health).max(1.0);
                 // C++ getPreviousHealth: health before last damage, not current (often 0).
@@ -901,9 +901,9 @@ impl Object {
                 } else {
                     max_h
                 };
-                self.create_object_die_transfer_damage = (max_h - prev).max(0.0);
-                self.create_object_die_transfer_subdual = self.subdual_damage.max(0.0);
-                self.create_object_die_transfer_source = self.last_damage_source;
+                self.death_effects.create_object_die_transfer_damage = (max_h - prev).max(0.0);
+                self.death_effects.create_object_die_transfer_subdual = self.subdual_damage.max(0.0);
+                self.death_effects.create_object_die_transfer_source = self.last_damage_source;
             }
         }
     }
@@ -917,12 +917,12 @@ impl Object {
         f32,
         Option<crate::game_logic::ObjectId>,
     ) {
-        let spawns = std::mem::take(&mut self.pending_create_object_die_spawns);
-        let dmg = self.create_object_die_transfer_damage;
-        self.create_object_die_transfer_damage = 0.0;
-        let subdual = self.create_object_die_transfer_subdual;
-        self.create_object_die_transfer_subdual = 0.0;
-        let source = self.create_object_die_transfer_source.take();
+        let spawns = std::mem::take(&mut self.death_effects.pending_create_object_die_spawns);
+        let dmg = self.death_effects.create_object_die_transfer_damage;
+        self.death_effects.create_object_die_transfer_damage = 0.0;
+        let subdual = self.death_effects.create_object_die_transfer_subdual;
+        self.death_effects.create_object_die_transfer_subdual = 0.0;
+        let source = self.death_effects.create_object_die_transfer_source.take();
         let transfer = self
             .create_object_die
             .as_ref()
@@ -978,18 +978,22 @@ impl Object {
     pub fn take_pending_transition_damage_fx(
         &mut self,
     ) -> Vec<crate::game_logic::host_transition_damage_fx::HostTransitionDamageFxEvent> {
-        std::mem::take(&mut self.pending_transition_damage_fx)
+        self.death_effects
+            .present_mut()
+            .map(|effects| std::mem::take(&mut effects.pending_transition_damage_fx))
+            .unwrap_or_default()
     }
 
     pub fn take_pending_death_fx_audio(&mut self) -> (Option<String>, Option<String>) {
-        (
-            self.pending_death_fx.take(),
-            self.pending_death_audio.take(),
-        )
+        self.death_effects.present_mut().map_or((None, None), |effects| {
+            (effects.pending_death_fx.take(), effects.pending_death_audio.take())
+        })
     }
 
     pub fn take_pending_death_audio_stop(&mut self) -> bool {
-        std::mem::take(&mut self.pending_death_audio_stop)
+        self.death_effects
+            .present_mut()
+            .is_some_and(|effects| std::mem::take(&mut effects.pending_death_audio_stop))
     }
 
     pub fn fire_fx_list_die(&mut self) {
@@ -1011,22 +1015,22 @@ impl Object {
                 if let Some(name) = hit.death_fx {
                     let _ = crate::game_logic::dispatch_fx_list_at_pos(&name, pos);
                 }
-                if self.pending_death_audio.is_none() {
-                    self.pending_death_audio = hit.death_audio;
+                if self.death_effects.pending_death_audio.is_none() {
+                    self.death_effects.pending_death_audio = hit.death_audio;
                 }
                 continue;
             }
             if i == 0 {
-                if self.pending_death_fx.is_none() {
-                    self.pending_death_fx = hit.death_fx;
+                if self.death_effects.pending_death_fx.is_none() {
+                    self.death_effects.pending_death_fx = hit.death_fx;
                 }
-                if self.pending_death_audio.is_none() {
-                    self.pending_death_audio = hit.death_audio;
+                if self.death_effects.pending_death_audio.is_none() {
+                    self.death_effects.pending_death_audio = hit.death_audio;
                 }
             } else if let Some(name) = hit.death_fx {
                 let _ = crate::game_logic::dispatch_fx_list_at_object(&name, self.id.0, killer);
-                if self.pending_death_audio.is_none() {
-                    self.pending_death_audio = hit.death_audio;
+                if self.death_effects.pending_death_audio.is_none() {
+                    self.death_effects.pending_death_audio = hit.death_audio;
                 }
             }
         }
@@ -1074,8 +1078,8 @@ impl Object {
                 // to synthesize a replacement sound.
                 let _ = dispatch(&name, self, hit.orient_to_object);
             }
-            if self.pending_death_audio.is_none() {
-                self.pending_death_audio = hit.death_audio;
+            if self.death_effects.pending_death_audio.is_none() {
+                self.death_effects.pending_death_audio = hit.death_audio;
             }
         }
     }
@@ -1153,8 +1157,8 @@ impl Object {
             return;
         };
         if let Some(sound) = crush.on_die(kind) {
-            if self.pending_death_audio.is_none() {
-                self.pending_death_audio = Some(sound);
+            if self.death_effects.pending_death_audio.is_none() {
+                self.death_effects.pending_death_audio = Some(sound);
             }
         }
     }
@@ -1211,20 +1215,20 @@ impl Object {
             None => ini.pick(self.id.0),
         };
         if let Some(fx) = burst.fx {
-            if self.pending_death_fx.is_none() {
-                self.pending_death_fx = Some(fx);
+            if self.death_effects.pending_death_fx.is_none() {
+                self.death_effects.pending_death_fx = Some(fx);
             }
         }
         if let Some(ocl) = burst.ocl {
             let templates =
                 crate::game_logic::host_create_object_die::peel_ocl_spawn_templates(&ocl);
             if !templates.is_empty() {
-                self.pending_create_object_die_spawns = templates;
+                self.death_effects.pending_create_object_die_spawns = templates;
             } else {
-                self.pending_create_object_die_spawns = vec![ocl];
+                self.death_effects.pending_create_object_die_spawns = vec![ocl];
             }
         }
-        self.pending_instant_death_weapon = burst.weapon;
+        self.death_effects.pending_instant_death_weapon = burst.weapon;
         true
     }
 

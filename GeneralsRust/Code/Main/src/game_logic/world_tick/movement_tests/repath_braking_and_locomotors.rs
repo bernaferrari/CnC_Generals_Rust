@@ -600,7 +600,7 @@ fn immune_landing_does_not_bounce() {
     logic.objects.insert(ObjectId(9517), unit);
     logic.update_movement_for_test(&[ObjectId(9517)], 1.0 / 30.0);
     let obj = logic.objects.get(&ObjectId(9517)).expect("shell");
-    assert_eq!(obj.bounce_land_events, 0);
+    assert_eq!(obj.landing_bounce.events, 0);
     assert!(!obj.physics_motion.pending_ground_collide);
     assert!((obj.health.current - 50.0).abs() < 0.01);
 }

@@ -31,7 +31,7 @@ fn carpet_payload_keeps_launch_faction_after_transport_changes_team_and_restore(
         // launch ownership fixed at spawn, before any release frame.
         let _ = world.update_carpet_bomb_flights();
         let payloads: Vec<_> = world.host_objects().registered_values()
-            .filter(|object| object.carpet_bomb_payload)
+            .filter(|object| object.payload.carpet_bomb_payload)
             .collect();
         assert!(!payloads.is_empty());
         assert!(payloads.iter().all(|payload| payload.team == Team::USA));
@@ -69,7 +69,7 @@ End
         let payloads: Vec<_> = world
             .host_objects()
             .registered_values()
-            .filter(|object| object.carpet_bomb_payload && object.is_alive())
+            .filter(|object| object.payload.carpet_bomb_payload && object.is_alive())
             .map(|object| object.id)
             .collect();
         for id in payloads {

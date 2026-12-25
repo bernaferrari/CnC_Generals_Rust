@@ -78,7 +78,7 @@ fn cluster_mines_delivery_resumes_after_version_zero_roundtrip() {
         let bombs = world
             .host_objects()
             .registered()
-            .filter(|(_, object)| object.cluster_mines_bomb)
+            .filter(|(_, object)| object.payload.cluster_mines_bomb)
             .map(|(&id, object)| (id, object.get_position(), object.movement.velocity))
             .collect::<Vec<_>>();
         (
@@ -615,7 +615,7 @@ fn owned_runtime_round_trips_health_box_last_fire_recruit_ignore() {
         object.is_recruitable = false;
         object.ignore_collisions_until_frame = 150;
         object.locomotor_upgrade = true;
-        object.jet_ai.cur_locomotor_set = Some("SET_NORMAL_UPGRADED".to_string());
+        object.cur_locomotor_set = Some("SET_NORMAL_UPGRADED".to_string());
         object.braking = 40.0;
         object.max_lift = 9.5;
         object.braking_factor = 0.25;
@@ -678,7 +678,7 @@ fn owned_runtime_round_trips_health_box_last_fire_recruit_ignore() {
     );
     assert!(loaded.locomotor_upgrade);
     assert_eq!(
-        loaded.jet_ai.cur_locomotor_set.as_deref(),
+        loaded.cur_locomotor_set.as_deref(),
         Some("SET_NORMAL_UPGRADED")
     );
     assert!((loaded.braking - 40.0).abs() < 0.001);

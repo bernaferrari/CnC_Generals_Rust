@@ -338,8 +338,8 @@ impl GameLogic {
         );
 
         if let Some(charge) = self.objects.get_mut(&charge_id) {
-            charge.booby_trap_special = true;
-            charge.booby_trap_attached_to = Some(target_id);
+            charge.payload.booby_trap_special = true;
+            charge.payload.booby_trap_attached_to = Some(target_id);
             charge.producer_id = Some(target_id);
         } else {
             return Ok(Some(charge_id));
@@ -583,8 +583,8 @@ impl GameLogic {
         }
 
         if let Some(o) = self.objects.get_mut(&bid) {
-            o.booby_trap_special = true;
-            o.booby_trap_attached_to = Some(structure_id);
+            o.payload.booby_trap_special = true;
+            o.payload.booby_trap_attached_to = Some(structure_id);
             // StickyBombUpdate::initStickyBomb sets ProducerID to its target.
             o.producer_id = Some(structure_id);
         }
@@ -626,7 +626,7 @@ impl GameLogic {
         effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) {
         if let Some(o) = self.objects.get_mut(&charge_id) {
-            if !o.booby_trap_special {
+            if !o.payload.booby_trap_special {
                 return;
             }
             {
@@ -634,8 +634,8 @@ impl GameLogic {
             }
             o.status.destroyed = true;
             o.status.effectively_dead = true;
-            o.booby_trap_special = false;
-            o.booby_trap_attached_to = None;
+            o.payload.booby_trap_special = false;
+            o.payload.booby_trap_attached_to = None;
         }
         let _ = self.mark_object_for_destruction_with_effects(charge_id, None, effects);
     }
@@ -655,8 +655,8 @@ impl GameLogic {
             .objects
             .registered()
             .filter_map(|(id, o)| {
-                if o.booby_trap_special {
-                    o.booby_trap_attached_to.map(|s| (*id, s))
+                if o.payload.booby_trap_special {
+                    o.payload.booby_trap_attached_to.map(|s| (*id, s))
                 } else {
                     None
                 }
@@ -1014,8 +1014,8 @@ impl GameLogic {
             )?;
             if self.object_birth_matches(charge_id, charge_birth) {
                 if let Some(charge) = self.objects.get_mut(&charge_id) {
-                    charge.booby_trap_special = false;
-                    charge.booby_trap_attached_to = None;
+                    charge.payload.booby_trap_special = false;
+                    charge.payload.booby_trap_attached_to = None;
                 }
             }
         }

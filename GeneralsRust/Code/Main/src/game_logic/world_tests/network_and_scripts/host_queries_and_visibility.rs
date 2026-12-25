@@ -2218,7 +2218,7 @@ fn capture_channel_uses_authored_ranger_unpack_prepare_and_pack_timing() {
     );
     assert!(
         !captor
-            .special_power_cooldowns
+            .special_powers.cooldowns
             .contains_key(&crate::command_system::SpecialPowerType::RangerCaptureBuilding),
         "Ranger ReloadTime must not begin before preparation"
     );
@@ -2239,7 +2239,7 @@ fn capture_channel_uses_authored_ranger_unpack_prepare_and_pack_timing() {
     );
     assert!(captor.status.using_ability);
     let ranger_reload = captor
-        .special_power_cooldowns
+        .special_powers.cooldowns
         .get(&crate::command_system::SpecialPowerType::RangerCaptureBuilding)
         .copied()
         .unwrap_or_default();
@@ -2463,7 +2463,7 @@ fn black_lotus_capture_uses_its_zero_reload_at_preparation_not_ranger_timer() {
     assert!(lotus.status.using_ability);
     assert!(
         !lotus
-            .special_power_cooldowns
+            .special_powers.cooldowns
             .contains_key(&crate::command_system::SpecialPowerType::BlackLotusCaptureBuilding),
         "Black Lotus ReloadTime is 0, never borrow Ranger's 15s timer"
     );
@@ -2485,7 +2485,7 @@ fn black_lotus_capture_uses_its_zero_reload_at_preparation_not_ranger_timer() {
     );
     assert!(
         !lotus
-            .special_power_cooldowns
+            .special_powers.cooldowns
             .contains_key(&crate::command_system::SpecialPowerType::BlackLotusCaptureBuilding)
     );
 }

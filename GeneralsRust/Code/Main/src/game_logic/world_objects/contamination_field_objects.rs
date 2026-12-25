@@ -49,12 +49,12 @@ impl GameLogic {
         if let Some(object) = self.objects.get_mut(&object_id) {
             match kind {
                 ContaminationFieldObjectKind::Radiation => {
-                    object.nuke_radiation_field = true;
-                    object.nuke_radiation_field_expires_frame = Some(expires_frame);
+                    object.area_effect.nuke_radiation_field = true;
+                    object.area_effect.nuke_radiation_field_expires_frame = Some(expires_frame);
                 }
                 ContaminationFieldObjectKind::Toxin => {
-                    object.anthrax_toxin_field = true;
-                    object.anthrax_toxin_field_expires_frame = Some(expires_frame);
+                    object.area_effect.anthrax_toxin_field = true;
+                    object.area_effect.anthrax_toxin_field_expires_frame = Some(expires_frame);
                 }
             }
             object.note_producer(producer);
@@ -62,10 +62,10 @@ impl GameLogic {
                 let deadline = native.first_lifetime_deadline();
                 match kind {
                     ContaminationFieldObjectKind::Radiation => {
-                        object.nuke_radiation_field_expires_frame = deadline;
+                        object.area_effect.nuke_radiation_field_expires_frame = deadline;
                     }
                     ContaminationFieldObjectKind::Toxin => {
-                        object.anthrax_toxin_field_expires_frame = deadline;
+                        object.area_effect.anthrax_toxin_field_expires_frame = deadline;
                     }
                 }
             } else {

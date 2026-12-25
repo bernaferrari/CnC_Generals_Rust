@@ -2244,7 +2244,7 @@ fn spectre_gattling_skips_friendly_presenting_bomb_truck() {
         truck.status.stealthed = true;
         truck.status.detected = false;
         truck.status.disguised = true;
-        truck.disguise_as_team = Some(Team::USA);
+        truck.disguise.shown_team = Some(Team::USA);
     }
     {
         let truck = logic.host_object_mut(enemy_face).expect("enemy face");
@@ -2252,7 +2252,7 @@ fn spectre_gattling_skips_friendly_presenting_bomb_truck() {
         truck.status.stealthed = true;
         truck.status.detected = false;
         truck.status.disguised = true;
-        truck.disguise_as_team = Some(Team::China);
+        truck.disguise.shown_team = Some(Team::China);
     }
 
     let viewer = logic.host_object(caster).and_then(|o| o.owner_player_id);

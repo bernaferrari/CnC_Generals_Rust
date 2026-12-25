@@ -548,7 +548,7 @@ fn group_special_power_fires_every_capable_caster() {
         .unwrap();
     for id in [a, b] {
         let o = logic.host_object_mut(id).unwrap();
-        o.special_power_cooldowns
+        o.special_powers.cooldowns
             .insert(SpecialPowerType::SpySatellite, 0.0);
         o.special_power_ready = true;
     }

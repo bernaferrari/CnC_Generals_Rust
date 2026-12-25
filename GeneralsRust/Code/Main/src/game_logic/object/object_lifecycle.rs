@@ -38,7 +38,7 @@ impl Object {
             },
             armor_set_second_life: self.armor_set_second_life,
             special_ability: None,
-            hijacker: self.hijacker.has_persisted_state().then_some(self.hijacker),
+            hijacker: self.hijacker.has_persisted_state().then_some(*self.hijacker),
             weapon_set: crate::save_load::snapshot::object_weapon_sets::ObjectWeaponSetSnapshot::capture(self),
             upgrades: crate::save_load::snapshot::object_upgrades::ObjectUpgradeSnapshot::capture(self),
             body_kind: self.thing().template.body_kind,
@@ -181,23 +181,23 @@ mod tests {
         use glam::Vec3;
 
         let mut src = test_object();
-        src.fire_weapon_when_dead_fired = true;
-        src.create_object_die_transfer_damage = 17.5;
+        src.death_effects.fire_weapon_when_dead_fired = true;
+        src.death_effects.create_object_die_transfer_damage = 17.5;
         src.special_power_ready = false;
         src.special_power_cooldown = 30.0;
         src.special_power_cooldown_remaining = 12.0;
-        src.special_power_cooldowns
+        src.special_powers.cooldowns
             .insert(SpecialPowerType::DaisyCutter, 8.0);
-        src.authored_special_power_timers.insert(17, (8.0, 2));
-        src.special_power_override_destination = Some(Vec3::new(1.0, 2.0, 3.0));
+        src.special_powers.authored_special_power_timers.insert(17, (8.0, 2));
+        src.special_powers.override_destination = Some(Vec3::new(1.0, 2.0, 3.0));
         src.weapon_lock_type = WeaponLockType::LockedPermanently;
         src.weapon_lock_slot = 1;
-        src.emoticon_name = "Cheer".to_string();
-        src.emoticon_frames_left = 45;
+        src.emoticon.name = "Cheer".to_string();
+        src.emoticon.frames_left = 45;
         src.is_surrendered = true;
-        src.carpet_bomb_payload = true;
-        src.booby_trap_attached_to = Some(ObjectId(22));
-        src.helix_napalm_bomb_projectile = true;
+        src.payload.carpet_bomb_payload = true;
+        src.payload.booby_trap_attached_to = Some(ObjectId(22));
+        src.payload.helix_napalm_bomb_projectile = true;
 
         let envelope = src
             .capture_object_lifecycle()
@@ -207,21 +207,21 @@ mod tests {
 
         let mut dst = test_object();
         dst.apply_object_lifecycle(&envelope).expect("apply");
-        assert!(dst.fire_weapon_when_dead_fired);
-        assert_eq!(dst.create_object_die_transfer_damage, 17.5);
+        assert!(dst.death_effects.fire_weapon_when_dead_fired);
+        assert_eq!(dst.death_effects.create_object_die_transfer_damage, 17.5);
         assert!(!dst.special_power_ready);
         assert_eq!(
-            dst.special_power_cooldowns
+            dst.special_powers.cooldowns
                 .get(&SpecialPowerType::DaisyCutter)
                 .copied(),
             Some(8.0)
         );
-        assert_eq!(dst.authored_special_power_timers.get(&17), Some(&(8.0, 2)));
+        assert_eq!(dst.special_powers.authored_special_power_timers.get(&17), Some(&(8.0, 2)));
         assert_eq!(dst.weapon_lock_type, WeaponLockType::LockedPermanently);
-        assert_eq!(dst.emoticon_frames_left, 45);
+        assert_eq!(dst.emoticon.frames_left, 45);
         assert!(dst.is_surrendered);
-        assert!(dst.carpet_bomb_payload);
-        assert_eq!(dst.booby_trap_attached_to, Some(ObjectId(22)));
-        assert!(dst.helix_napalm_bomb_projectile);
+        assert!(dst.payload.carpet_bomb_payload);
+        assert_eq!(dst.payload.booby_trap_attached_to, Some(ObjectId(22)));
+        assert!(dst.payload.helix_napalm_bomb_projectile);
     }
 }

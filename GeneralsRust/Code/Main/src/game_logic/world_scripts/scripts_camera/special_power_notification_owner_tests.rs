@@ -338,7 +338,7 @@ fn direct_delete_and_invalid_creator_do_not_manufacture_completion_events() {
     let (mut invalid, _, victim) = world(true);
     // Build a new actor's initial creator receipt as INVALID, not a second
     // setCreator call (the original assignment is one-shot).
-    invalid.host_object_mut(victim.unwrap()).unwrap().special_power_completion = Some(
+    invalid.host_object_mut(victim.unwrap()).unwrap().death_effects.special_power_completion = Some(
         crate::game_logic::host_special_power_completion_die::HostSpecialPowerCompletionDieData::new(POWER,0));
     invalid.host_script_damage_with_interpreter_with_effects(
         victim.unwrap(),

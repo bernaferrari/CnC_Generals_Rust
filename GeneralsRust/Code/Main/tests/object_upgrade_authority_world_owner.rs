@@ -106,7 +106,7 @@ fn world(root: &std::path::Path, label: &str) -> (GameLogic, ObjectId, String) {
         let building_object = game.host_object_mut(building_id).unwrap();
         let mut building = BuildingData::new(BuildingType::Bunker);
         building.original_team_instance_id = building_object.team_instance_identity();
-        building_object.building_data = Some(building);
+        building_object.building_data = Some(Box::new(building));
     }
     let master_id = game
         .create_object_for_player(&master, 1, glam::Vec3::new(50.0, 0.0, 50.0))

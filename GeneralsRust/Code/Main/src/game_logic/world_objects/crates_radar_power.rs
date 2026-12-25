@@ -912,7 +912,7 @@ impl GameLogic {
         let has_providers = !self.host_radar.providers.is_empty();
         let mut radar_work_ids: Vec<ObjectId> = Vec::new();
         for (&id, object) in self.objects.registered() {
-            let has_radar_work = !object.pending_radar_disabled_edges.is_empty()
+            let has_radar_work = !object.applied_modules.pending_radar_disabled_edges.is_empty()
                 || object
                     .thing()
                     .template
@@ -920,8 +920,8 @@ impl GameLogic {
                     .as_ref()
                     .is_some_and(|rules| {
                         !rules.is_empty()
-                            || !object.radar_upgrade_executed.is_empty()
-                            || !object.radar_upgrade_contributors.is_empty()
+                            || !object.applied_modules.radar_upgrade_executed.is_empty()
+                            || !object.applied_modules.radar_upgrade_contributors.is_empty()
                     })
                 || (has_providers && self.host_radar.providers.contains_key(&id));
             if has_radar_work {

@@ -37,7 +37,7 @@ impl generals_sim::weapon::AttackTargetAdmissionHost for AdmissionHost<'_> {
         // true means the apparent controller is an enemy.
         !crate::game_logic::host_bomb_truck_disguise::is_auto_targetable_as_enemy(
             self.victim.team,
-            self.victim.disguise_as_team,
+            self.victim.disguise.shown_team,
             true,
             self.source.team,
         )

@@ -358,7 +358,7 @@ impl GameLogic {
         }
         let frame = self.frame;
         for (&id, object) in self.objects.registered() {
-            let Some(destination) = object.special_power_override_destination else {
+            let Some(destination) = object.special_powers.override_destination else {
                 continue;
             };
             if !object.is_alive() || object.is_disabled() {

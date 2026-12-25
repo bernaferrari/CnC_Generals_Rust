@@ -28,6 +28,8 @@ pub(in crate::game_logic::object) use defaults::{
 mod entity;
 mod rare;
 pub use rare::{AbsentState, Rare};
+mod rare_state;
+pub use rare_state::*;
 pub use entity::Object;
 mod motion_helpers;
 pub(crate) use motion_helpers::actual_speed_is_zero;

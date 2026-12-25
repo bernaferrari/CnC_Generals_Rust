@@ -204,7 +204,7 @@ fn mounted_radar_scan_reveals_and_detects_without_a_projected_grid() {
             world
                 .objects
                 .registered()
-                .any(|(_, object)| object.radar_van_ping && object.template_name == "RadarVanPing")
+                .any(|(_, object)| object.area_effect.radar_van_ping && object.template_name == "RadarVanPing")
         );
         assert!(
             services

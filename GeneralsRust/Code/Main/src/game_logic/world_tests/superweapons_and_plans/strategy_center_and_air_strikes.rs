@@ -2399,7 +2399,7 @@ fn radar_scan_spawns_radar_van_ping_object() {
     let ping = logic
         .host_objects()
         .registered_values()
-        .find(|o| o.radar_van_ping)
+        .find(|o| o.area_effect.radar_van_ping)
         .expect("RadarVanPing");
     assert_eq!(ping.template_name, RADAR_VAN_PING_TEMPLATE);
     // C++ StealthDetectorUpdate.cpp:167-282 — RadarVanPing ModuleTag_04.
@@ -2501,7 +2501,7 @@ fn spy_satellite_spawns_ping_object() {
     let ping = logic
         .host_objects()
         .registered_values()
-        .find(|o| o.spy_satellite_ping)
+        .find(|o| o.area_effect.spy_satellite_ping)
         .expect("ping");
     assert_eq!(ping.template_name, SPY_SATELLITE_PING_TEMPLATE);
     let pid = ping.id;
@@ -2555,7 +2555,7 @@ fn spy_satellite_destalths_units_in_scan() {
     let ping = logic
         .host_objects()
         .registered_values()
-        .find(|o| o.spy_satellite_ping)
+        .find(|o| o.area_effect.spy_satellite_ping)
         .expect("ping");
     assert!(
         ping.detector.enabled,
@@ -2668,7 +2668,7 @@ fn emergency_repair_spawns_invisible_marker() {
     let alive_markers = logic
         .host_objects()
         .registered_values()
-        .filter(|o| o.emergency_repair_marker && o.is_alive())
+        .filter(|o| o.area_effect.emergency_repair_marker && o.is_alive())
         .count();
     assert_eq!(alive_markers, 0);
     // Template was used.
@@ -2804,7 +2804,7 @@ fn gps_scrambler_grows_and_spawns_marker() {
         logic
             .host_objects()
             .registered_values()
-            .any(|o| o.gps_scrambler_marker && o.template_name == GPS_SCRAMBLER_INVISIBLE_MARKER)
+            .any(|o| o.area_effect.gps_scrambler_marker && o.template_name == GPS_SCRAMBLER_INVISIBLE_MARKER)
     );
     assert!(logic.host_object(near).unwrap().is_effectively_stealthed());
     assert!(
@@ -2826,7 +2826,7 @@ fn gps_scrambler_grows_and_spawns_marker() {
         !logic
             .host_objects()
             .registered_values()
-            .any(|o| o.gps_scrambler_marker && o.is_alive()),
+            .any(|o| o.area_effect.gps_scrambler_marker && o.is_alive()),
         "GPS invisible marker must be destroyObject'd at FinalRadius"
     );
     assert!(
@@ -2982,7 +2982,7 @@ fn frenzy_spawns_invisible_marker() {
     let marker = logic
         .host_objects()
         .registered_values()
-        .find(|o| o.frenzy_invisible_marker)
+        .find(|o| o.area_effect.frenzy_invisible_marker)
         .expect("marker");
     assert_eq!(marker.template_name, FRENZY_MARKER_LEVEL1);
     let mid = marker.id;
@@ -2998,7 +2998,7 @@ fn frenzy_spawns_invisible_marker() {
     let _ = logic.update_frenzy_invisible_markers();
     let gone = logic
         .host_object(mid)
-        .map(|o| !o.is_alive() || o.status.destroyed || o.frenzy_invisible_marker)
+        .map(|o| !o.is_alive() || o.status.destroyed || o.area_effect.frenzy_invisible_marker)
         .unwrap_or(true);
     // After delete residual, object is dead or removed from world.
     assert!(
@@ -3191,7 +3191,7 @@ fn anthrax_bomb_flight_drops_payload() {
             let bomb_pos = logic
                 .host_objects()
                 .registered_values()
-                .find(|o| o.anthrax_bomb_payload)
+                .find(|o| o.payload.anthrax_bomb_payload)
                 .map(|o| o.get_position());
             if let Some(bp) = bomb_pos {
                 if let Some((victim, fixture_partition_victim)) =

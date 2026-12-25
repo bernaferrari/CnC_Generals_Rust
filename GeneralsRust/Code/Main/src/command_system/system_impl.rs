@@ -1590,7 +1590,7 @@ fn selection_can_override_special_power_destination(
     game_logic.is_some_and(|gl| {
         units.iter().copied().any(|id| {
             gl.host_object(id)
-                .is_some_and(|o| o.is_alive() && o.special_power_override_destination.is_some())
+                .is_some_and(|o| o.is_alive() && o.special_powers.override_destination.is_some())
         })
     })
 }

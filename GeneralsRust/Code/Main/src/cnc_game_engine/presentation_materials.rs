@@ -66,8 +66,8 @@ pub(super) fn capture_from_logic(
                 frenzy: object.drawable_tint_status & 0x10 != 0,
                 look,
                 is_disguised: object.status.disguised
-                    || object.disguise_as_template.is_some()
-                    || object.disguise_pending_template.is_some(),
+                    || object.disguise.shown_template.is_some()
+                    || object.disguise.pending_template.is_some(),
                 is_mine: object.is_kind_of(crate::game_logic::KindOf::Mine),
                 friendly_opacity: object.camo_friendly_opacity,
                 pending_opacity: object.pending_second_material_pass(),

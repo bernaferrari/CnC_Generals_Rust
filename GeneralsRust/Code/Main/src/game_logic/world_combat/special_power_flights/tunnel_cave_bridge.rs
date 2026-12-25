@@ -494,8 +494,8 @@ impl GameLogic {
             presentation_effects,
         );
         if let Some(obj) = self.objects.get_mut(&span_id) {
-            if obj.pending_death_fx.is_none() {
-                obj.pending_death_fx =
+            if obj.death_effects.pending_death_fx.is_none() {
+                obj.death_effects.pending_death_fx =
                     Some(generals_sim::bridge_behavior::BRIDGE_DIE_FX_NAME.to_string());
             }
         }

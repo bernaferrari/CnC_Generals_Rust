@@ -1006,7 +1006,7 @@ fn tick_shock_stun_all_queues_bounce_audio() {
     o.shock.stun_frames = 0;
     o.set_bounce_sound(BOUNCE_SOUND_DEFAULT);
     o.record_bounce_land(2.0);
-    assert!(o.bounce_audio_pending > 0);
+    assert!(o.landing_bounce.audio_pending > 0);
     logic.objects.insert(id, o);
     let before = logic.queued_audio_event_count_for_test();
     logic.tick_shock_stun_all();

@@ -457,7 +457,7 @@ End
         logic
             .host_object(spoof_id)
             .expect("spoof object")
-            .special_power_cooldowns
+            .special_powers.cooldowns
             .is_empty()
     );
     assert!(!logic.can_start_superweapon_building_for_player(1, "AmericaParticleCannonUplink"));

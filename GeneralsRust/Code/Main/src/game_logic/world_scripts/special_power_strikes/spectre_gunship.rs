@@ -142,7 +142,7 @@ impl GameLogic {
 
     /// Source copied player identity, independent of faction and HashMap iteration.
     fn spectre_orbit_disguised_player_id(&self, target_id: ObjectId) -> Option<u32> {
-        self.objects.get(&target_id)?.disguise_as_player_id
+        self.objects.get(&target_id)?.disguise.shown_player_id
     }
 
     /// Leftover `SpectreGunshipUpdate::is_disguised_as_enemy`.
@@ -160,7 +160,7 @@ impl GameLogic {
         if !target.is_kind_of(KindOf::Disguiser) || !target.status.disguised {
             return false;
         }
-        let Some(disguise_team) = target.disguise_as_team else {
+        let Some(disguise_team) = target.disguise.shown_team else {
             return false;
         };
         let (src_owner, src_inst) = self
@@ -675,9 +675,9 @@ impl GameLogic {
                 effects,
             ) {
                 if let Some(o) = self.objects.get_mut(&oid) {
-                    o.spectre_howitzer_shell = true;
+                    o.payload.spectre_howitzer_shell = true;
                     o.note_producer(source);
-                    o.spectre_howitzer_shell_expires_frame = Some(expires);
+                    o.payload.spectre_howitzer_shell_expires_frame = Some(expires);
                     o.health.maximum = SPECTRE_HOWITZER_SHELL_MAX_HEALTH;
                     Self::write_object_health_authority_aware(
                         o,
@@ -744,10 +744,10 @@ impl GameLogic {
             .objects
             .registered()
             .filter_map(|(id, o)| {
-                if !o.spectre_howitzer_shell {
+                if !o.payload.spectre_howitzer_shell {
                     return None;
                 }
-                let Some(exp) = o.spectre_howitzer_shell_expires_frame else {
+                let Some(exp) = o.payload.spectre_howitzer_shell_expires_frame else {
                     return None;
                 };
                 // C++ DumbProjectileBehavior::update (:561-565): lifetime end
@@ -803,7 +803,7 @@ impl GameLogic {
                 }
                 o.status.destroyed = true;
                 o.status.effectively_dead = true;
-                o.spectre_howitzer_shell = false;
+                o.payload.spectre_howitzer_shell = false;
             }
             self.mark_object_for_destruction_with_effects(id, None, effects)?;
         }

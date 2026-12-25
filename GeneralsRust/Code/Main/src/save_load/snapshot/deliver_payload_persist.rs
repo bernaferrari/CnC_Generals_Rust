@@ -346,7 +346,7 @@ End
                 assert_eq!(mission.drop_frame, first_release.unwrap() + interval);
                 assert_eq!(mission.transport_object_id, Some(plane));
                 // This field is a transient cargo steering cache. Simulate a freshly loaded plane.
-                world.host_object_mut(plane).unwrap().paradrop_transport_target = None;
+                world.host_object_mut(plane).unwrap().payload.paradrop_transport_target = None;
             }
         }
         let first = first_release.expect("actual inbound plane released payload");

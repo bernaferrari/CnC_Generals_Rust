@@ -96,7 +96,7 @@ impl ObjectLifecycleComponents {
             physics.clone().apply(object);
         }
         if let Some(dock) = &self.railed_dock {
-            object.railed_dock = dock.snapshot();
+            object.railed_dock = dock.snapshot().into();
         }
         if let Some(path) = &self.path_follow {
             object.path_extra_distance = path.path_extra_distance;

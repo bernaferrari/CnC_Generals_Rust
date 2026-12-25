@@ -1491,7 +1491,7 @@ fn disabled_freezes_structure_superweapon_countdown() {
     // Start mid-recharge residual.
     if let Some(o) = logic.host_object_mut(puc) {
         o.template_mut().add_kind_of(KindOf::Powered);
-        o.special_power_cooldowns
+        o.special_powers.cooldowns
             .insert(SpecialPowerType::ParticleCannon, 100.0);
         o.special_power_cooldown_remaining = 100.0;
         o.set_special_power_ready(false);
@@ -1504,7 +1504,7 @@ fn disabled_freezes_structure_superweapon_countdown() {
             &mut crate::game_logic::ObjectAudio::record(&mut Vec::new()),
         );
         let rem = o
-            .special_power_cooldowns
+            .special_powers.cooldowns
             .get(&SpecialPowerType::ParticleCannon)
             .copied()
             .unwrap_or(0.0);
@@ -1518,7 +1518,7 @@ fn disabled_freezes_structure_superweapon_countdown() {
             &mut crate::game_logic::ObjectAudio::record(&mut Vec::new()),
         );
         let rem = o
-            .special_power_cooldowns
+            .special_powers.cooldowns
             .get(&SpecialPowerType::ParticleCannon)
             .copied()
             .unwrap_or(0.0);
@@ -1535,7 +1535,7 @@ fn disabled_freezes_structure_superweapon_countdown() {
             &mut crate::game_logic::ObjectAudio::record(&mut Vec::new()),
         );
         let rem = o
-            .special_power_cooldowns
+            .special_powers.cooldowns
             .get(&SpecialPowerType::ParticleCannon)
             .copied()
             .unwrap_or(0.0);
@@ -1585,7 +1585,7 @@ fn disabled_underpowered_blocks_structure_superweapon_fire() {
         .expect("puc");
     // Express ready (skip full recharge for fire gate residual).
     if let Some(o) = logic.host_object_mut(puc) {
-        o.special_power_cooldowns
+        o.special_powers.cooldowns
             .remove(&SpecialPowerType::ParticleCannon);
         o.special_power_cooldown_remaining = 0.0;
         o.set_special_power_ready(true);
@@ -2082,7 +2082,7 @@ fn shared_timer_ready_fires_eva_superweapon_ready_residual() {
     }
     if let Some(o) = logic.host_object_mut(id) {
         o.set_status_disabled_underpowered(false);
-        o.special_power_cooldowns
+        o.special_powers.cooldowns
             .insert(SpecialPowerType::ParticleCannon, 0.05);
         o.special_power_cooldown_remaining = 0.05;
         o.set_special_power_ready(false);
@@ -3235,7 +3235,7 @@ fn special_power_cooldowns_are_independent_per_power() {
         "a10 should still be on 240s residual"
     );
     let a10_rem = o
-        .special_power_cooldowns
+        .special_powers.cooldowns
         .get(&SpecialPowerType::Airstrike)
         .copied()
         .unwrap_or(0.0);
@@ -3274,13 +3274,13 @@ fn exact_power_module_readiness_uses_own_timer_pause_and_inverse_progress() {
         .create_object("AmericaCommandCenterExactPower", Team::USA, glam::Vec3::ZERO)
         .expect("cc");
 
-    logic.host_object_mut(id).unwrap().authored_special_power_timers.insert(3, (3.0, 0));
+    logic.host_object_mut(id).unwrap().special_powers.authored_special_power_timers.insert(3, (3.0, 0));
     assert_eq!(logic.exact_special_power_module_readiness(id, &a10), Some((false, 0.5)));
     assert_eq!(logic.exact_special_power_module_readiness(id, &spy), Some((true, 1.0)));
 
-    logic.host_object_mut(id).unwrap().authored_special_power_timers.insert(3, (3.0, 1));
+    logic.host_object_mut(id).unwrap().special_powers.authored_special_power_timers.insert(3, (3.0, 1));
     assert_eq!(logic.exact_special_power_module_readiness(id, &a10), Some((false, 0.5)));
-    logic.host_object_mut(id).unwrap().authored_special_power_timers.insert(3, (0.0, 1));
+    logic.host_object_mut(id).unwrap().special_powers.authored_special_power_timers.insert(3, (0.0, 1));
     assert_eq!(
         logic.exact_special_power_module_readiness(id, &a10),
         Some((false, 0.99999)),

@@ -38,7 +38,7 @@ fn exact_disguise_player_survives_halfpoint_and_actual_world_roundtrip() {
         .unwrap()
         .apply_disguise("IdentityTank", Team::USA, Some(7));
     assert_eq!(
-        world.host_object(id).unwrap().disguise_pending_player_id,
+        world.host_object(id).unwrap().disguise.pending_player_id,
         Some(7)
     );
     let builder = SnapshotBuilder::new();
@@ -48,19 +48,19 @@ fn exact_disguise_player_survives_halfpoint_and_actual_world_roundtrip() {
     for _ in 0..crate::game_logic::host_bomb_truck_disguise::BOMB_TRUCK_DISGUISE_TRANSITION_FRAMES {
         peer.host_object_mut(id).unwrap().tick_disguise_transition();
     }
-    assert_eq!(peer.host_object(id).unwrap().disguise_as_player_id, Some(7));
+    assert_eq!(peer.host_object(id).unwrap().disguise.shown_player_id, Some(7));
     assert_eq!(
-        peer.host_object(id).unwrap().disguise_pending_player_id,
+        peer.host_object(id).unwrap().disguise.pending_player_id,
         None
     );
     assert_eq!(
-        world.host_object(id).unwrap().disguise_pending_player_id,
+        world.host_object(id).unwrap().disguise.pending_player_id,
         Some(7)
     );
     peer.host_object_mut(id).unwrap().clear_disguise_instant();
-    assert_eq!(peer.host_object(id).unwrap().disguise_as_player_id, None);
+    assert_eq!(peer.host_object(id).unwrap().disguise.shown_player_id, None);
     assert_eq!(
-        world.host_object(id).unwrap().disguise_pending_player_id,
+        world.host_object(id).unwrap().disguise.pending_player_id,
         Some(7)
     );
 }

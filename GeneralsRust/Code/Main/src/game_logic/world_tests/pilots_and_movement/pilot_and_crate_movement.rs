@@ -299,8 +299,8 @@ fn booby_trap_plant_spawns_special_object() {
     assert_eq!(logic.booby_trap_objects_spawned(), 1);
     let charge = logic.host_object(cid).unwrap();
     assert_eq!(charge.template_name, BOOBY_TRAP_OBJECT);
-    assert!(charge.booby_trap_special);
-    assert_eq!(charge.booby_trap_attached_to, Some(structure));
+    assert!(charge.payload.booby_trap_special);
+    assert_eq!(charge.payload.booby_trap_attached_to, Some(structure));
     assert_eq!(charge.producer_id, Some(structure));
     assert!(logic.host_object(structure).unwrap().status.booby_trapped);
     let bomber_position = logic.host_object(planter).unwrap().get_position();
@@ -706,7 +706,7 @@ fn helix_napalm_bomb_projectile_falls_and_height_dies() {
     let bomb_id = logic
         .objects
         .registered()
-        .find(|(_, o)| o.helix_napalm_bomb_projectile)
+        .find(|(_, o)| o.payload.helix_napalm_bomb_projectile)
         .map(|(id, _)| *id)
         .expect("bomb");
     {
@@ -1003,7 +1003,7 @@ fn countermeasures_divert_spawns_flare_objects() {
     let flares: Vec<_> = logic
         .host_objects()
         .registered_values()
-        .filter(|o| o.countermeasure_flare)
+        .filter(|o| o.payload.countermeasure_flare)
         .collect();
     assert!(
         !flares.is_empty() && flares.len() as u32 <= VOLLEY_SIZE,

@@ -204,11 +204,11 @@ impl GameLogic {
             .collect();
         for (index, power, frames, shared, paused, public) in authored {
             let remaining = if has_owner && !under_construction && !shared { frames as f32 / 30.0 } else { 0.0 };
-            obj.authored_special_power_timers.insert(index, (remaining, u32::from(paused)));
+            obj.special_powers.authored_special_power_timers.insert(index, (remaining, u32::from(paused)));
             if shared && public && !paused && has_owner && is_structure {
-                obj.authored_public_timer_registered.insert(index);
+                obj.special_powers.authored_public_timer_registered.insert(index);
                 if hidden_indices.contains(&index) {
-                    obj.authored_public_timer_hidden_by_science.insert(index);
+                    obj.special_powers.authored_public_timer_hidden_by_science.insert(index);
                 }
             }
             if let Some(power) = power {

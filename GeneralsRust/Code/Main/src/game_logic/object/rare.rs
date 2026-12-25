@@ -20,9 +20,10 @@ impl<T> Default for Rare<T> {
     }
 }
 
-impl<T> From<T> for Rare<T> {
+/// A value no different from the default takes no space.
+impl<T: AbsentState + PartialEq> From<T> for Rare<T> {
     fn from(value: T) -> Self {
-        Self(Some(Box::new(value)))
+        Self((value != *T::ABSENT).then(|| Box::new(value)))
     }
 }
 
@@ -33,14 +34,6 @@ impl<T> Rare<T> {
         self.0.as_deref_mut()
     }
 
-    #[inline]
-    pub fn is_present(&self) -> bool {
-        self.0.is_some()
-    }
-
-    pub fn clear(&mut self) {
-        self.0 = None;
-    }
 }
 
 impl<T: AbsentState> std::ops::Deref for Rare<T> {
@@ -76,6 +69,6 @@ impl<T: AbsentState + Serialize> Serialize for Rare<T> {
 
 impl<'de, T: Deserialize<'de>> Deserialize<'de> for Rare<T> {
     fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        T::deserialize(deserializer).map(Self::from)
+        T::deserialize(deserializer).map(|value| Self(Some(Box::new(value))))
     }
 }

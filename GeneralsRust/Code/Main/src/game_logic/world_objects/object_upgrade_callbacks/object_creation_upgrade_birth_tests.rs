@@ -428,14 +428,14 @@ fn object_creation_upgrade_or_triggers_execute_once_and_reset_on_trigger_removal
         world
             .host_object(source)
             .unwrap()
-            .object_creation_upgrade_executed,
+            .applied_modules.object_creation_upgrade_executed,
         [true]
     );
     assert_eq!(
         world
             .host_object(source)
             .unwrap()
-            .status_bits_upgrade_executed,
+            .applied_modules.status_bits_upgrade_executed,
         [true]
     );
 
@@ -444,7 +444,7 @@ fn object_creation_upgrade_or_triggers_execute_once_and_reset_on_trigger_removal
         world
             .host_object(source)
             .unwrap()
-            .status_bits_upgrade_executed,
+            .applied_modules.status_bits_upgrade_executed,
         [false]
     );
     apply(&mut world, source, SECOND_UPGRADE);
@@ -480,14 +480,14 @@ fn both_upgrade_families_honor_conflict_masks_before_latching() {
         world
             .host_object(source)
             .unwrap()
-            .object_creation_upgrade_executed,
+            .applied_modules.object_creation_upgrade_executed,
         [false]
     );
     assert_eq!(
         world
             .host_object(source)
             .unwrap()
-            .status_bits_upgrade_executed,
+            .applied_modules.status_bits_upgrade_executed,
         [false]
     );
 
@@ -507,14 +507,14 @@ fn both_upgrade_families_honor_conflict_masks_before_latching() {
         world
             .host_object(source)
             .unwrap()
-            .object_creation_upgrade_executed,
+            .applied_modules.object_creation_upgrade_executed,
         [true]
     );
     assert_eq!(
         world
             .host_object(source)
             .unwrap()
-            .status_bits_upgrade_executed,
+            .applied_modules.status_bits_upgrade_executed,
         [true]
     );
 }
@@ -546,14 +546,14 @@ fn typed_upgrade_dispatch_accepts_either_authored_module_order() {
             world
                 .host_object(source)
                 .unwrap()
-                .object_creation_upgrade_executed,
+                .applied_modules.object_creation_upgrade_executed,
             [true]
         );
         assert_eq!(
             world
                 .host_object(source)
                 .unwrap()
-                .status_bits_upgrade_executed,
+                .applied_modules.status_bits_upgrade_executed,
             [!status_first],
             "the later ObjectCreationUpgrade removal must reset an earlier StatusBitsUpgrade latch"
         );

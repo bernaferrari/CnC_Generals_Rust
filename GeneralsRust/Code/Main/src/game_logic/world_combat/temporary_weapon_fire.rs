@@ -143,7 +143,7 @@ impl GameLogic {
         // Authored die declarations have independent callback receipts instead.
         if fired {
             if let Some(object) = self.objects.get_mut(&source) {
-                object.fire_weapon_when_dead_fired = true;
+                object.death_effects.fire_weapon_when_dead_fired = true;
             }
         }
         Ok(hits)
@@ -464,7 +464,7 @@ impl GameLogic {
             return Vec::new();
         };
         if object.status.under_construction
-            || (source_index.is_none() && object.fire_weapon_when_dead_fired)
+            || (source_index.is_none() && object.death_effects.fire_weapon_when_dead_fired)
         {
             return Vec::new();
         }

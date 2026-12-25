@@ -167,7 +167,7 @@ impl GameLogic {
                     && !o.physics_motion.allow_to_fall
                     && !wreck_airborne
                     && o.shock.stun_frames == 0
-                    && o.bounce_audio_pending == 0
+                    && o.landing_bounce.audio_pending == 0
                     && !o.physics_motion.pending_ground_collide
                     && o.movement.velocity.length_squared() <= 1e-6
                     && o.physics_accel.length_squared() <= 1e-6
@@ -178,7 +178,7 @@ impl GameLogic {
                 }
                 let physics_active = o.can_move()
                     || o.shock.stun_frames > 0
-                    || o.bounce_audio_pending > 0
+                    || o.landing_bounce.audio_pending > 0
                     || o.physics_motion.pending_ground_collide
                     || o.movement.velocity.length_squared() > 1e-6
                     || o.physics_accel.length_squared() > 1e-6
@@ -272,7 +272,7 @@ impl GameLogic {
         let locomotors = self.locomotor_definitions.receiving();
         let events = &mut self.queued_audio_events;
         self.objects.for_each_awake_mut(|id, object| {
-            if object.shock.stun_frames > 0 || object.bounce_audio_pending > 0 {
+            if object.shock.stun_frames > 0 || object.landing_bounce.audio_pending > 0 {
                 any_stun_or_bounce = true;
             }
             object.clear_blocked_frame_state();
@@ -334,7 +334,7 @@ impl GameLogic {
                 break;
             }
             if let Some(o) = self.objects.lookup(&id) {
-                if o.shock.stun_frames > 0 || o.bounce_audio_pending > 0 {
+                if o.shock.stun_frames > 0 || o.landing_bounce.audio_pending > 0 {
                     any_stun_or_bounce = true;
                 }
                 if o.physics_motion.pending_ground_collide {
@@ -346,7 +346,7 @@ impl GameLogic {
                     if self
                         .objects
                         .lookup(&id)
-                        .is_some_and(|o| o.shock.stun_frames > 0 || o.bounce_audio_pending > 0)
+                        .is_some_and(|o| o.shock.stun_frames > 0 || o.landing_bounce.audio_pending > 0)
                     {
                         any_stun_or_bounce = true;
                     }
@@ -598,7 +598,7 @@ impl GameLogic {
             if !wreck
                 && object.is_kind_of(KindOf::Immobile)
                 && object.shock.stun_frames == 0
-                && object.bounce_audio_pending == 0
+                && object.landing_bounce.audio_pending == 0
             {
                 object.physics_motion.clear_frame_landing_splat();
                 return;
@@ -614,7 +614,7 @@ impl GameLogic {
                     || object.shock.stun_frames > 0);
             let non_mobile_stun = !wreck
                 && !mobile
-                && (object.shock.stun_frames > 0 || object.bounce_audio_pending > 0);
+                && (object.shock.stun_frames > 0 || object.landing_bounce.audio_pending > 0);
             if (!hidden && (mobile || wreck_physics)) || non_mobile_stun {
                 object.advance_physics_overlap_frame();
             }
@@ -637,7 +637,7 @@ impl GameLogic {
         let ids: Vec<ObjectId> = self
             .objects
             .registered()
-            .filter(|(_, o)| o.shock.stun_frames > 0 || o.bounce_audio_pending > 0)
+            .filter(|(_, o)| o.shock.stun_frames > 0 || o.landing_bounce.audio_pending > 0)
             .map(|(id, _)| *id)
             .collect();
         let mut bounce_audio: Vec<(ObjectId, String, glam::Vec3, f32)> = Vec::new();

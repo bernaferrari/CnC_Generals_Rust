@@ -12,6 +12,7 @@ use generals_game_domain::ObjectId;
 use glam::Vec3;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
+use std::hash::{BuildHasherDefault, DefaultHasher};
 
 /// C++ `RailedTransportAIUpdate::MAX_WAYPOINT_PATHS`.
 pub const RAILED_MAX_WAYPOINT_PATHS: usize = 32;
@@ -181,7 +182,7 @@ pub struct RailedDockState {
     /// DockUpdate::xfer persists the pristine local coordinates and loaded flag.
     pub positions: Option<RailedDockPositions>,
     /// Waiting-slot move bookkeeping for dockers walking the approach queue.
-    pub queue_moves: HashMap<ObjectId, RailedQueueMove>,
+    pub queue_moves: HashMap<ObjectId, RailedQueueMove, BuildHasherDefault<DefaultHasher>>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -239,22 +240,26 @@ pub struct RailedDockObject {
     pub generation: u64,
 }
 
-impl Default for RailedDockState {
+impl RailedDockState {
     /// C++ `RailedTransportDockUpdate` + base `DockUpdate` constructors: dock
     /// open, no docking or unloading object, zero pull/push rates, and the
     /// unload count armed at `UNLOAD_ALL`.
+    pub const INITIAL: Self = Self {
+        dock_open: true,
+        docking: None,
+        pull_per_frame: 0.0,
+        unloading: None,
+        push_per_frame: 0.0,
+        unload_count: RAILED_UNLOAD_ALL,
+        approach: None,
+        positions: None,
+        queue_moves: HashMap::with_hasher(BuildHasherDefault::new()),
+    };
+}
+
+impl Default for RailedDockState {
     fn default() -> Self {
-        Self {
-            dock_open: true,
-            docking: None,
-            pull_per_frame: 0.0,
-            unloading: None,
-            push_per_frame: 0.0,
-            unload_count: RAILED_UNLOAD_ALL,
-            approach: None,
-            positions: None,
-            queue_moves: HashMap::new(),
-        }
+        Self::INITIAL
     }
 }
 

@@ -78,11 +78,11 @@ pub struct BaseAiContinuation {
     pub(super) hunt_scan: Option<u32>,
     pub(super) quick_exit: Option<u32>,
     pub(super) wander: Option<WanderState>,
-    parent: Option<ParentMachineContinuation>,
+    parent: Option<Box<ParentMachineContinuation>>,
     locked: bool,
     pub goals: AiMachineGoals,
     pub normal_move_goal: Option<Vec3>,
-    temporary_move: Option<TemporaryAiMove>,
+    temporary_move: Option<Box<TemporaryAiMove>>,
     guard_target_types: [GuardTargetType; 2],
     pub guard_position: Option<Vec3>,
     pub guard_target: Option<ObjectId>,
@@ -148,7 +148,7 @@ impl BaseAiContinuation {
 
     /// Pending temporary move and the destination it interrupted.
     pub fn temporary_move(&self) -> Option<&TemporaryAiMove> {
-        self.temporary_move.as_ref()
+        self.temporary_move.as_deref()
     }
     pub fn validate_follow_path_index(&self, index: Option<u32>) -> Result<(), String> {
         match index {
@@ -383,10 +383,10 @@ impl UnitAiState {
             self.machine.attack_original_victim_pos = None;
         }
         if self.machine.parent.is_none() {
-            self.machine.parent = Some(ParentMachineContinuation {
+            self.machine.parent = Some(Box::new(ParentMachineContinuation {
                 state: self.machine.ai_state,
                 goals: std::mem::take(&mut self.machine.goals),
-            });
+            }));
         }
         self.machine.ai_state = state;
         true
@@ -487,10 +487,10 @@ impl UnitAiState {
         self.machine.temporary_move()
     }
     pub fn begin_temporary_move(&mut self, value: TemporaryAiMove) {
-        self.machine.temporary_move = Some(value);
+        self.machine.temporary_move = Some(Box::new(value));
     }
     pub fn take_temporary_move(&mut self) -> Option<TemporaryAiMove> {
-        self.machine.temporary_move.take()
+        self.machine.temporary_move.take().map(|value| *value)
     }
 }
 
@@ -504,10 +504,10 @@ impl UnitAiState {
     pub fn enter_hunt(&mut self) {
         self.clear_follow_path();
         if self.machine.parent_state() != Some(AIState::Hunting) {
-            self.machine.parent = Some(ParentMachineContinuation {
+            self.machine.parent = Some(Box::new(ParentMachineContinuation {
                 state: AIState::Hunting,
                 goals: std::mem::take(&mut self.machine.goals),
-            });
+            }));
         }
         if !matches!(
             self.machine.ai_state,

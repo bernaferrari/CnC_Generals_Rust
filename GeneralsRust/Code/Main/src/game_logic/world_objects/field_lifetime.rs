@@ -13,10 +13,10 @@ enum FieldLifetime {
 impl FieldLifetime {
     fn projected_deadline(self, object: &Object) -> Option<u32> {
         match self {
-            Self::Fire if object.inferno_fire_field => object.inferno_fire_field_expires_frame,
-            Self::Toxin if object.anthrax_toxin_field => object.anthrax_toxin_field_expires_frame,
-            Self::Radiation if object.nuke_radiation_field => {
-                object.nuke_radiation_field_expires_frame
+            Self::Fire if object.area_effect.inferno_fire_field => object.area_effect.inferno_fire_field_expires_frame,
+            Self::Toxin if object.area_effect.anthrax_toxin_field => object.area_effect.anthrax_toxin_field_expires_frame,
+            Self::Radiation if object.area_effect.nuke_radiation_field => {
+                object.area_effect.nuke_radiation_field_expires_frame
             }
             _ => None,
         }
@@ -25,9 +25,9 @@ impl FieldLifetime {
     fn deadline(self, object: &Object) -> Option<u32> {
         if let Some(native) = &object.native_lifecycle {
             let field = match self {
-                Self::Fire => object.inferno_fire_field,
-                Self::Toxin => object.anthrax_toxin_field,
-                Self::Radiation => object.nuke_radiation_field,
+                Self::Fire => object.area_effect.inferno_fire_field,
+                Self::Toxin => object.area_effect.anthrax_toxin_field,
+                Self::Radiation => object.area_effect.nuke_radiation_field,
             };
             if !field {
                 return None;
@@ -70,9 +70,9 @@ impl FieldLifetime {
 
     fn consume_projection(self, object: &mut Object) {
         match self {
-            Self::Fire => object.inferno_fire_field_expires_frame = None,
-            Self::Toxin => object.anthrax_toxin_field_expires_frame = None,
-            Self::Radiation => object.nuke_radiation_field_expires_frame = None,
+            Self::Fire => object.area_effect.inferno_fire_field_expires_frame = None,
+            Self::Toxin => object.area_effect.anthrax_toxin_field_expires_frame = None,
+            Self::Radiation => object.area_effect.nuke_radiation_field_expires_frame = None,
         }
     }
 }

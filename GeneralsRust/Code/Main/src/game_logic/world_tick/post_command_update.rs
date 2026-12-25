@@ -209,12 +209,12 @@ impl GameLogic {
                 || o.transport_movement().pending_evacuate
                 || o.is_battle_bus_transport
                 || o.assault_transport.is_some()
-                || o.countermeasure_flare
-                || o.countermeasure_flare_expires_frame.is_some()
+                || o.payload.countermeasure_flare
+                || o.payload.countermeasure_flare_expires_frame.is_some()
                 || o.deploy_style.is_some()
                 || o.command_button_hunt.is_some()
-                || o.disguise_as_template.is_some()
-                || o.disguise_pending_template.is_some()
+                || o.disguise.shown_template.is_some()
+                || o.disguise.pending_template.is_some()
                 || o.status.masked
                 || !o.contained_unit_ids().is_empty()
                 || o.thing()
@@ -222,7 +222,7 @@ impl GameLogic {
                     .radar_upgrade_rules
                     .as_ref()
                     .is_some_and(|r| !r.is_empty())
-                || !o.pending_radar_disabled_edges.is_empty()
+                || !o.applied_modules.pending_radar_disabled_edges.is_empty()
                 || o.status.effectively_dead
                 || o.status.sold
                 || o.loose.is_some()
@@ -280,7 +280,7 @@ impl GameLogic {
                 || o.physics_accel != glam::Vec3::ZERO
                 || (o.get_position().y - o.ground_height).abs() > 0.01
                 || o.shock.stun_frames != 0
-                || o.bounce_audio_pending != 0
+                || o.landing_bounce.audio_pending != 0
                 || o.physics_motion.allow_to_fall
                 || o.physics_motion.pending_ground_collide
                 || o.movement_yield.move_away_frames != 0
@@ -300,8 +300,8 @@ impl GameLogic {
                 || o.lifetime_update.is_some()
                 || o.slow_death.is_some()
                 || o.fire_weapon_power.is_some()
-                || o.pending_death_fx.is_some()
-                || !o.pending_transition_damage_fx.is_empty()
+                || o.death_effects.pending_death_fx.is_some()
+                || !o.death_effects.pending_transition_damage_fx.is_empty()
                 || o.native_lifecycle
                     .as_ref()
                     .is_some_and(|l| !l.states.is_empty())
@@ -329,14 +329,14 @@ impl GameLogic {
                 })
                 || o.prone_timer > 0.
                 || o.cheer_timer > 0.
-                || o.emoticon_frames_left > 0
+                || o.emoticon.frames_left > 0
                 || o.selection_flash.is_flashing()
                 || (o.special_power_cooldown_remaining > 0.
-                    && o.authored_special_power_timers.is_empty())
-                || o.authored_special_power_timers
+                    && o.special_powers.authored_special_power_timers.is_empty())
+                || o.special_powers.authored_special_power_timers
                     .values()
                     .any(|&(time, pauses)| time > 0. && pauses == 0)
-                || !o.special_power_cooldowns.is_empty()
+                || !o.special_powers.cooldowns.is_empty()
                 || o.status.faerie_fire
                 || o.status.eject_invulnerable
                 || o.weapon_bonus_frenzy
@@ -423,7 +423,7 @@ impl GameLogic {
                     }
                     // The strike flies its own missiles. A second hand on the
                     // same missile throws it off the map.
-                    if obj.a10_strike_missile {
+                    if obj.payload.a10_strike_missile {
                     } else if !obj.is_kind_of(KindOf::Immobile)
                         || obj.transport_movement().state.is_some()
                         || obj.pending_quick_path_goal
@@ -491,84 +491,84 @@ impl GameLogic {
         }
         // Fast branchless precheck for rare dynamic bool flags (all false
         // on 99%+ of objects in ordinary skirmishes).
-        let rare_bool = u8::from(obj.nuke_radiation_field)
-            | u8::from(obj.anthrax_toxin_field)
-            | u8::from(obj.inferno_fire_field)
+        let rare_bool = u8::from(obj.area_effect.nuke_radiation_field)
+            | u8::from(obj.area_effect.anthrax_toxin_field)
+            | u8::from(obj.area_effect.inferno_fire_field)
             | u8::from(obj.overcharge_enabled)
-            | u8::from(obj.carpet_bomb_payload)
-            | u8::from(obj.anthrax_bomb_payload)
+            | u8::from(obj.payload.carpet_bomb_payload)
+            | u8::from(obj.payload.anthrax_bomb_payload)
             | u8::from(obj.angry_mob_member)
-            | u8::from(obj.helix_napalm_bomb_projectile)
-            | u8::from(obj.aurora_bomb_projectile)
-            | u8::from(obj.firewall_segment)
-            | u8::from(obj.spectre_howitzer_shell)
-            | u8::from(obj.particle_orbital_laser)
-            | u8::from(obj.particle_connector_laser)
-            | u8::from(obj.particle_trail_remnant)
-            | u8::from(obj.booby_trap_special)
-            | u8::from(obj.radar_van_ping)
-            | u8::from(obj.spy_satellite_ping)
-            | u8::from(obj.leaflet_container)
-            | u8::from(obj.daisy_cutter_bomb)
-            | u8::from(obj.cluster_mines_bomb)
-            | u8::from(obj.paradrop_parachute);
+            | u8::from(obj.payload.helix_napalm_bomb_projectile)
+            | u8::from(obj.payload.aurora_bomb_projectile)
+            | u8::from(obj.area_effect.firewall_segment)
+            | u8::from(obj.payload.spectre_howitzer_shell)
+            | u8::from(obj.area_effect.particle_orbital_laser)
+            | u8::from(obj.area_effect.particle_connector_laser)
+            | u8::from(obj.area_effect.particle_trail_remnant)
+            | u8::from(obj.payload.booby_trap_special)
+            | u8::from(obj.area_effect.radar_van_ping)
+            | u8::from(obj.area_effect.spy_satellite_ping)
+            | u8::from(obj.payload.leaflet_container)
+            | u8::from(obj.payload.daisy_cutter_bomb)
+            | u8::from(obj.payload.cluster_mines_bomb)
+            | u8::from(obj.payload.paradrop_parachute);
         if rare_bool != 0 {
-            if obj.nuke_radiation_field {
+            if obj.area_effect.nuke_radiation_field {
                 mask |= Self::RADIATION_FIELD;
             }
-            if obj.anthrax_toxin_field {
+            if obj.area_effect.anthrax_toxin_field {
                 mask |= Self::TOXIN_FIELD;
             }
-            if obj.inferno_fire_field {
+            if obj.area_effect.inferno_fire_field {
                 mask |= Self::FIRE_FIELD;
             }
             if obj.overcharge_enabled {
                 mask |= 1 << 6;
             }
-            if obj.carpet_bomb_payload {
+            if obj.payload.carpet_bomb_payload {
                 mask |= 1 << 18;
             }
-            if obj.anthrax_bomb_payload {
+            if obj.payload.anthrax_bomb_payload {
                 mask |= 1 << 19;
             }
             if obj.angry_mob_member {
                 mask |= 1 << 27;
             }
-            if obj.helix_napalm_bomb_projectile {
+            if obj.payload.helix_napalm_bomb_projectile {
                 mask |= 1 << 28;
             }
-            if obj.aurora_bomb_projectile {
+            if obj.payload.aurora_bomb_projectile {
                 mask |= 1 << 29;
             }
-            if obj.firewall_segment {
+            if obj.area_effect.firewall_segment {
                 mask |= 1 << 30;
             }
-            if obj.spectre_howitzer_shell
-                || obj.particle_orbital_laser
-                || obj.particle_connector_laser
-                || obj.particle_trail_remnant
+            if obj.payload.spectre_howitzer_shell
+                || obj.area_effect.particle_orbital_laser
+                || obj.area_effect.particle_connector_laser
+                || obj.area_effect.particle_trail_remnant
             {
                 mask |= 1 << 33;
             }
-            if obj.booby_trap_special {
+            if obj.payload.booby_trap_special {
                 mask |= 1 << 34;
             }
-            if obj.radar_van_ping {
+            if obj.area_effect.radar_van_ping {
                 mask |= 1 << 36;
             }
-            if obj.spy_satellite_ping {
+            if obj.area_effect.spy_satellite_ping {
                 mask |= 1 << 37;
             }
-            if obj.leaflet_container {
+            if obj.payload.leaflet_container {
                 mask |= 1 << 41;
             }
-            if obj.daisy_cutter_bomb {
+            if obj.payload.daisy_cutter_bomb {
                 mask |= 1 << 42;
             }
-            if obj.cluster_mines_bomb {
+            if obj.payload.cluster_mines_bomb {
                 mask |= 1 << 43;
             }
-            if obj.paradrop_parachute {
+            if obj.payload.paradrop_parachute {
                 mask |= 1 << 44;
             }
         }
@@ -587,8 +587,8 @@ impl GameLogic {
             | u8::from(obj.scud_storm_missile_flight.is_some())
             | u8::from(obj.artillery_barrage_transport.is_some())
             | u8::from(obj.a10_strike_transport.is_some())
-            | u8::from(obj.leaflet_transport_target.is_some())
-            | u8::from(obj.paradrop_transport_target.is_some());
+            | u8::from(obj.payload.leaflet_transport_target.is_some())
+            | u8::from(obj.payload.paradrop_transport_target.is_some());
         if rare_opt != 0 {
             if !obj.status.destroyed && obj.fire_spread.is_some() {
                 mask |= 1 << 9;
@@ -632,10 +632,10 @@ impl GameLogic {
             if obj.a10_strike_transport.is_some() {
                 mask |= 1 << 40;
             }
-            if obj.leaflet_transport_target.is_some() {
+            if obj.payload.leaflet_transport_target.is_some() {
                 mask |= 1 << 41;
             }
-            if obj.paradrop_transport_target.is_some() {
+            if obj.payload.paradrop_transport_target.is_some() {
                 mask |= 1 << 44;
             }
         }
@@ -1673,7 +1673,7 @@ impl GameLogic {
             {
                 has_hacker_or_ic = true;
             }
-            let has_radar_work = !obj.pending_radar_disabled_edges.is_empty()
+            let has_radar_work = !obj.applied_modules.pending_radar_disabled_edges.is_empty()
                 || obj
                     .thing()
                     .template
@@ -1681,8 +1681,8 @@ impl GameLogic {
                     .as_ref()
                     .is_some_and(|rules| {
                         !rules.is_empty()
-                            || !obj.radar_upgrade_executed.is_empty()
-                            || !obj.radar_upgrade_contributors.is_empty()
+                            || !obj.applied_modules.radar_upgrade_executed.is_empty()
+                            || !obj.applied_modules.radar_upgrade_contributors.is_empty()
                     })
                 || (has_radar_providers && self.host_radar.providers.contains_key(&id));
             if has_radar_work {

@@ -19,7 +19,7 @@ fn keepobject_restores_explicit_false_flags_without_inferring_from_dead_hp() {
     object.status.effectively_dead = true;
     object.status.keep_as_rubble = true;
     object.status.on_die_started = true;
-    let module = object.keep_object_die.get_or_insert_with(Default::default);
+    let module = object.death_effects.keep_object_die.get_or_insert_with(Default::default);
     module.is_rubble = true;
     module.rubble_frame = 88;
     // Verify the saved flags before the full world's Body post-process
@@ -30,7 +30,7 @@ fn keepobject_restores_explicit_false_flags_without_inferring_from_dead_hp() {
     let object = source.host_object(id).unwrap();
     assert!(!object.status.effectively_dead && !object.status.keep_as_rubble);
     assert!(!object.status.on_die_started);
-    assert!(object.keep_object_die.is_none());
+    assert!(object.death_effects.keep_object_die.is_none());
     assert_eq!(object.health.current, 0.0);
 }
 

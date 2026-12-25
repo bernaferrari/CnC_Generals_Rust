@@ -182,8 +182,8 @@ fn scripted_team_boobytrap_uses_authored_module_and_keeps_object_without_module(
         owner_team
     );
     assert_eq!(charge.producer_id, Some(owner_target));
-    assert_eq!(charge.booby_trap_attached_to, Some(owner_target));
-    assert!(charge.booby_trap_special);
+    assert_eq!(charge.payload.booby_trap_attached_to, Some(owner_target));
+    assert!(charge.payload.booby_trap_special);
     assert!(
         peer.host_objects()
             .registered_values()
@@ -215,7 +215,7 @@ fn scripted_team_boobytrap_uses_authored_module_and_keeps_object_without_module(
         .registered_values()
         .find(|object| object.template_name == "PlainAuthoredCharge")
         .expect("template without StickyBombUpdate remains created");
-    assert!(!plain.booby_trap_special);
+    assert!(!plain.payload.booby_trap_special);
     assert_eq!(plain.producer_id, None);
     assert_eq!(plain.owner_player_id, Some(1));
     assert_eq!(
@@ -314,7 +314,7 @@ fn scripted_sticky_perimeter_uses_each_targets_full_owned_transform() {
             .registered_values()
             .find(|object| {
                 object.template_name == "AuthoredStickyCharge"
-                    && object.booby_trap_attached_to == Some(target)
+                    && object.payload.booby_trap_attached_to == Some(target)
             })
             .expect("target's charge")
             .get_position()
@@ -632,7 +632,7 @@ fn detonation_kills_the_receiving_charge_through_its_authored_die_callback() {
     let (mut first, target, charge) = world_with_authored_die();
     let (peer, peer_target, peer_charge) = world_with_authored_die();
     assert_eq!((target, charge), (peer_target, peer_charge));
-    assert!(!first.host_object(charge).unwrap().booby_trap_special);
+    assert!(!first.host_object(charge).unwrap().payload.booby_trap_special);
     assert!(!first.booby_trap_residual().is_booby_trapped(target));
 
     first.detonate_booby_trap_at(target, Vec3::new(8.0, 0.0, 0.0), None, false, true).unwrap();

@@ -446,7 +446,7 @@ impl crate::game_logic::GameLogic {
                     event.ocl_names.clear();
                     event.particles.clear();
                     event.clear_old_state = None;
-                    object.pending_transition_damage_fx.push(event);
+                    object.death_effects.pending_transition_damage_fx.push(event);
                 }
             }
         }

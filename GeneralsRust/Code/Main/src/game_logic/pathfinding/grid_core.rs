@@ -889,7 +889,7 @@ impl PathfindingGrid {
         use generals_sim::object::BodyDamageType;
         obj.status.keep_as_rubble
             || obj.body_damage_state == BodyDamageType::Rubble
-            || obj.keep_object_die.as_ref().is_some_and(|d| d.is_rubble)
+            || obj.death_effects.keep_object_die.as_ref().is_some_and(|d| d.is_rubble)
     }
 
     /// C++ `Pathfinder::classifyFence` raster (AIPathfind.cpp:3983+).

@@ -29,11 +29,11 @@ mod object_creation_upgrade_state_tests {
         source
             .host_object_mut(id)
             .unwrap()
-            .object_creation_upgrade_executed = vec![true, false];
+            .applied_modules.object_creation_upgrade_executed = vec![true, false];
         source
             .host_object_mut(id)
             .unwrap()
-            .status_bits_upgrade_executed = vec![true];
+            .applied_modules.status_bits_upgrade_executed = vec![true];
 
         let builder = super::super::SnapshotBuilder::new();
         let saved = builder.create_world_snapshot(&source).unwrap();
@@ -49,14 +49,14 @@ mod object_creation_upgrade_state_tests {
             restored
                 .host_object(id)
                 .unwrap()
-                .object_creation_upgrade_executed,
+                .applied_modules.object_creation_upgrade_executed,
             [true, false]
         );
         assert_eq!(
             restored
                 .host_object(id)
                 .unwrap()
-                .status_bits_upgrade_executed,
+                .applied_modules.status_bits_upgrade_executed,
             [true]
         );
     }
@@ -68,7 +68,7 @@ mod object_creation_upgrade_state_tests {
         source
             .host_object_mut(id)
             .unwrap()
-            .object_creation_upgrade_executed = vec![true];
+            .applied_modules.object_creation_upgrade_executed = vec![true];
         let (mut receiver, receiver_id) = world_with_creation_modules();
         assert_eq!(id, receiver_id);
         let builder = super::super::SnapshotBuilder::new();

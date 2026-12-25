@@ -973,7 +973,7 @@ fn retained_drawable_uses_the_receiving_visual_identity_until_physical_removal()
         // The visual selector must not take this mutable bookkeeping name.
         object.template_name = "MutableRuntimeTemplate".into();
         object.status.disguised = true;
-        object.disguise_as_template = Some("DirectHostVisualDisguise".into());
+        object.disguise.shown_template = Some("DirectHostVisualDisguise".into());
         // The registered Object still owns its Drawable after gameplay death.
         object.health.current = 0.0;
     }
@@ -993,7 +993,7 @@ fn retained_drawable_uses_the_receiving_visual_identity_until_physical_removal()
     logic
         .host_object_mut(id)
         .expect("host object")
-        .disguise_as_template = None;
+        .disguise.shown_template = None;
     let fallback_frame = PresentationFrame::try_build_from_logic(&mut logic, 0).unwrap();
     assert_eq!(
         fallback_frame

@@ -1634,10 +1634,10 @@ fn archive_round_trip_preserves_native_die_and_special_power_owners() {
         object.pause_special_power_countdown(&SpecialPowerType::ParticleCannon, true);
         object.pause_special_power_countdown(&SpecialPowerType::ParticleCannon, true);
         object.set_special_power_ready_seconds(&SpecialPowerType::SpySatellite, f32::MIN_POSITIVE);
-        object.special_power_paused.insert(SpecialPowerType::SpySatellite, 16_777_219);
-        object.authored_special_power_timers.get_mut(&3).unwrap().1 = 16_777_217;
-        object.authored_public_timer_registered.insert(3);
-        object.authored_public_timer_hidden_by_science.insert(3);
+        object.special_powers.paused.insert(SpecialPowerType::SpySatellite, 16_777_219);
+        object.special_powers.authored_special_power_timers.get_mut(&3).unwrap().1 = 16_777_217;
+        object.special_powers.authored_public_timer_registered.insert(3);
+        object.special_powers.authored_public_timer_hidden_by_science.insert(3);
     }
 
     let builder = crate::save_load::snapshot::SnapshotBuilder::new();
@@ -1733,26 +1733,26 @@ fn archive_round_trip_preserves_native_die_and_special_power_owners() {
         .expect("restored power object");
     assert_eq!(
         power
-            .special_power_cooldowns
+            .special_powers.cooldowns
             .get(&SpecialPowerType::SpySatellite)
             .map(|value| value.to_bits()),
         Some(f32::MIN_POSITIVE.to_bits())
     );
     assert_eq!(
         power
-            .special_power_paused
+            .special_powers.paused
             .get(&SpecialPowerType::SpySatellite),
         Some(&16_777_219)
     );
     assert_eq!(
         power
-            .authored_special_power_timers
+            .special_powers.authored_special_power_timers
             .get(&3)
             .map(|(remaining, paused)| { (remaining.to_bits(), *paused) }),
         Some((12.5f32.to_bits(), 16_777_217))
     );
-    assert!(power.authored_public_timer_registered.contains(&3));
-    assert!(power.authored_public_timer_hidden_by_science.contains(&3));
+    assert!(power.special_powers.authored_public_timer_registered.contains(&3));
+    assert!(power.special_powers.authored_public_timer_hidden_by_science.contains(&3));
 }
 #[test]
 fn btry_archive_round_trip_uses_typed_record_without_legacy_frame() {

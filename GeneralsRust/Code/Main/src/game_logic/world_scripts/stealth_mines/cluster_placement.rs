@@ -303,7 +303,7 @@ mod tests {
             .unwrap();
         let expected_transform;
         let (bomb, partition) = world.host_object_and_partition_mut(bomb_id).unwrap();
-        bomb.cluster_mines_bomb = true;
+        bomb.payload.cluster_mines_bomb = true;
         bomb.movement.velocity = Vec3::ZERO;
         bomb.set_orientation_with_partition_owner(0.75, partition);
         expected_transform = glam::Mat3::from_mat4(

@@ -61,8 +61,8 @@ impl GameLogic {
             let (mx, my, mz) = flare_volley_motive_force(facing, volley_index, VOLLEY_SIZE, speed);
             o.apply_motive_force(glam::Vec3::new(mx, my, mz), self.frame);
             o.integrate_physics_accel();
-            o.countermeasure_flare = true;
-            o.countermeasure_flare_expires_frame = Some(expires);
+            o.payload.countermeasure_flare = true;
+            o.payload.countermeasure_flare_expires_frame = Some(expires);
             o.producer_id = Some(aircraft_id);
             o.health.maximum = FLARE_MAX_HEALTH;
             Self::write_object_health_authority_aware(o, FLARE_MAX_HEALTH, &mut self.health_events);
@@ -140,7 +140,7 @@ impl GameLogic {
         let live: Vec<ObjectId> = self
             .objects
             .awake()
-            .filter(|(_, o)| o.countermeasure_flare)
+            .filter(|(_, o)| o.payload.countermeasure_flare)
             .map(|(id, _)| *id)
             .collect();
         if live.is_empty() {
@@ -160,10 +160,10 @@ impl GameLogic {
             .objects
             .registered()
             .filter_map(|(id, o)| {
-                if !o.countermeasure_flare {
+                if !o.payload.countermeasure_flare {
                     return None;
                 }
-                if let Some(exp) = o.countermeasure_flare_expires_frame {
+                if let Some(exp) = o.payload.countermeasure_flare_expires_frame {
                     if exp <= frame {
                         return Some((*id, o.producer_id));
                     }
@@ -178,7 +178,7 @@ impl GameLogic {
                 }
                 o.status.destroyed = true;
                 o.status.effectively_dead = true;
-                o.countermeasure_flare = false;
+                o.payload.countermeasure_flare = false;
             }
             if let Some(pid) = producer {
                 self.countermeasures.retire_flare(pid, id);

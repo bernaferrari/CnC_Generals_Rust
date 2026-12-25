@@ -1897,7 +1897,7 @@ mod tests {
         logic.inject_railroad_track(loco, straight_track(400.0, None));
         let victim = spawn_victim(&mut logic, "BounceRanger", Vec3::ZERO, &[KindOf::Infantry]);
         if let Some(o) = logic.objects.get_mut(&victim) {
-            o.bounce_sound_name = "VictimBounce".into();
+            o.landing_bounce.sound_name = "VictimBounce".into();
         }
         logic.update_railroads();
         logic

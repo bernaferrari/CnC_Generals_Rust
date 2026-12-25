@@ -359,21 +359,25 @@ pub struct SpawnBehaviorSchedule {
     pub initial_burst_remaining: u32,
 }
 
+impl SpawnBehaviorSchedule {
+    pub const INITIAL: Self = Self {
+        first_batch_count: 0,
+        aggregate_health: false,
+        self_tasking_spawn_count: 0,
+        spawn_count: -1,
+        frames_to_wait: 0,
+        replacement_times: Vec::new(),
+        initial_times_inited: false,
+        active: true,
+        oneshot_remaining: -1,
+        template_index: 0,
+        initial_burst_remaining: 0,
+    };
+}
+
 impl Default for SpawnBehaviorSchedule {
     fn default() -> Self {
-        Self {
-            first_batch_count: 0,
-            aggregate_health: false,
-            self_tasking_spawn_count: 0,
-            spawn_count: -1,
-            frames_to_wait: 0,
-            replacement_times: Vec::new(),
-            initial_times_inited: false,
-            active: true,
-            oneshot_remaining: -1,
-            template_index: 0,
-            initial_burst_remaining: 0,
-        }
+        Self::INITIAL
     }
 }
 
@@ -439,6 +443,16 @@ pub struct SpawnBehaviorState {
     pub schedule: SpawnBehaviorSchedule,
     children: Vec<SpawnBehaviorChild>,
     pub spawn_point_exit: SpawnPointExitState<(Vec3, f32), (ObjectId, u64)>,
+}
+
+impl SpawnBehaviorState {
+    /// An object that never spawns anything.
+    pub const NONE: Self = Self {
+        template_name: String::new(),
+        schedule: SpawnBehaviorSchedule::INITIAL,
+        children: Vec::new(),
+        spawn_point_exit: SpawnPointExitState::EMPTY,
+    };
 }
 
 impl SpawnBehaviorState {

@@ -404,14 +404,14 @@ mod common_target_parity {
         world
             .host_object_mut(id)
             .unwrap()
-            .authored_special_power_timers
+            .special_powers.authored_special_power_timers
             .insert(1, (2., 0));
         world.settle_ground_units();
         assert!(!world.objects.is_resting(&id), "active timer must continue");
         world
             .host_object_mut(id)
             .unwrap()
-            .authored_special_power_timers
+            .special_powers.authored_special_power_timers
             .insert(1, (2., 1));
         world.settle_ground_units();
         assert!(
@@ -586,9 +586,9 @@ mod common_target_parity {
         target.set_position(glam::Vec3::new(20.0, 0.0, 0.0));
         target.status.stealthed = true;
         target.status.disguised = true;
-        target.disguise_as_template = Some("CopiedUSAUnit".into());
-        target.disguise_as_team = Some(Team::USA);
-        target.disguise_as_player_id = Some(1);
+        target.disguise.shown_template = Some("CopiedUSAUnit".into());
+        target.disguise.shown_team = Some(Team::USA);
+        target.disguise.shown_player_id = Some(1);
         logic.objects.insert(target_id, target);
 
         assert_eq!(logic.find_closest_enemy(source_id, 100.0, 0), None);
@@ -596,7 +596,7 @@ mod common_target_parity {
             .objects
             .get_mut(&target_id)
             .unwrap()
-            .disguise_as_player_id = Some(3);
+            .disguise.shown_player_id = Some(3);
         assert_eq!(
             logic.find_closest_enemy(source_id, 100.0, 0),
             Some(target_id)

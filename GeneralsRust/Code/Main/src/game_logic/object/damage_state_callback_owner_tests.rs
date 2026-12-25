@@ -134,7 +134,7 @@ fn receiving_transition_callback_runs_inline_and_is_consumed_once() {
             Some("FX_ReceivingBodyTransition".into())
         )]
     );
-    assert!(object.pending_transition_damage_fx.is_empty());
+    assert!(object.death_effects.pending_transition_damage_fx.is_empty());
 }
 
 #[test]

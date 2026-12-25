@@ -683,7 +683,7 @@ impl GameLogic {
                             .template
                             .special_power_module_for_command(power)
                             .is_some()
-                            || object.special_power_cooldowns.contains_key(*power)
+                            || object.special_powers.cooldowns.contains_key(*power)
                     })
                     .cloned()
             })

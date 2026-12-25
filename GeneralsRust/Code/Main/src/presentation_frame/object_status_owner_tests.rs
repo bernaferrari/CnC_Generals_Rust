@@ -382,8 +382,8 @@ fn camouflage_and_disguise_use_the_receiving_actor() {
     object.set_vision_spied_by_player_with_partition_owner(2, true, partition);
     object.camo_friendly_opacity = 0.35;
     object.camo_stealth_look = 2;
-    object.disguise_as_template = Some("AmericaVehicleHumvee".into());
-    object.disguise_as_team = Some(Team::USA);
+    object.disguise.shown_template = Some("AmericaVehicleHumvee".into());
+    object.disguise.shown_team = Some(Team::USA);
     object.innate_stealth = true;
     object.is_tunnel_network = true;
     object.passengers_allowed_to_fire = true;
@@ -403,8 +403,8 @@ fn camouflage_and_disguise_use_the_receiving_actor() {
     assert!(row.innate_stealth && row.is_tunnel_network && row.passengers_allowed_to_fire);
 
     let object = world.host_object_mut(id).unwrap();
-    object.disguise_as_template = None;
-    object.disguise_as_team = None;
+    object.disguise.shown_template = None;
+    object.disguise.shown_team = None;
     assert!(
         actor(&publish(&mut world), id)
             .disguise_as_template
