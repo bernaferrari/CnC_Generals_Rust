@@ -427,6 +427,10 @@ fn execute_tick_and_publish_job(
                 && !game_paused
                 && dt == generals_sim::time::LOGIC_FRAME_TIMESTEP;
             let mut batch_steps = 0;
+            // A resumed job still draws against the original collection.
+            if advanced == 0 {
+                logic.retired_since_collection = displayed.map(|_| Vec::new());
+            }
             let progress = loop {
                 let started = Instant::now();
                 let frame = logic.frame;
@@ -1126,6 +1130,7 @@ impl super::CnCGameEngine {
                     worker.borrowed_view = None;
                     worker.completed_ticks += u64::from(job.advanced);
                 }
+                self.game_logic.retired_since_collection = None;
                 self.sim_worker_owns_scene = false;
                 self.needs_scene_recollect = true;
                 self.game_client.set_client_frame_number(job.client_frame);

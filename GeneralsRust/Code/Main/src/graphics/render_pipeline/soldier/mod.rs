@@ -340,7 +340,9 @@ impl Body {
             self.travel = blended.try_normalize().unwrap_or(local);
         }
         let stride = stride(self.speed);
-        self.phase = (self.phase + self.speed * dt / stride).fract();
+        // Feet travel the displayed distance. Smoothing the distance as
+        // well as the stride made a new order glide, then walk in place.
+        self.phase = (self.phase + step.length().min(60. * dt) / stride).fract();
         self.walk += (ease((self.speed - 0.6) / 4.) - self.walk) * near(11.);
 
         let shot = drive.fired > self.fired;

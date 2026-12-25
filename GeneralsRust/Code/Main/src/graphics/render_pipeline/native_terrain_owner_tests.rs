@@ -359,7 +359,7 @@ fn terrain_shroud_draw_uses_frozen_border_levels_and_tint() {
     let paint = |render: &mut RenderPipeline, frame: Option<PresentationFrame>| {
         render.set_presentation_frame(frame.map(Arc::new));
         render.update_minimap_fow_texture().unwrap();
-        terrain_shroud_pixels(render.native_terrain_mut().unwrap(), &device, &queue, false)
+        terrain_shroud_pixels(render.native_terrain_mut().unwrap(), &device, &queue, false, false)
     };
     let baseline = paint(&mut render, None);
 
@@ -526,6 +526,7 @@ fn terrain_shroud_pixels(
     device: &wgpu::Device,
     queue: &wgpu::Queue,
     projected_decals: bool,
+    retained: bool,
 ) -> Vec<[u8; 4]> {
     use game_client::{
         snow::{SnowManager, SnowRenderState, WeatherSetting},
@@ -543,22 +544,22 @@ fn terrain_shroud_pixels(
     );
     let projection =
         glam::camera::rh::proj::directx::orthographic(-32.0, 32.0, -32.0, 32.0, 1.0, 200.0);
-    visual
-        .render_native_y_up(&view, &projection, 0.0, &snow, None)
-        .unwrap();
-    visual
-        .update_native(
-            TerrainVisualMotion {
-                sky: Default::default(),
-                bolt: [0.; 4],
-                paused: false,
-                frame: 31,
-                breeze: BreezeInfo::default(),
-                gravity: -1.0,
-            },
-            None,
-        )
-        .unwrap();
+    // Freeze the terrain clock. The comparison isolates the shadow pass,
+    // including the worker-owned view used between complete frames.
+    let motion = TerrainVisualMotion {
+        sky: Default::default(),
+        bolt: [0.; 4],
+        paused: true,
+        frame: 31,
+        breeze: BreezeInfo::default(),
+        gravity: -1.0,
+    };
+    if retained {
+        visual.render_retained_native_view(&view, &projection, 0.0, &snow, motion).unwrap();
+    } else {
+        visual.render_native_y_up_with_motion(&view, &projection, 0.0, &snow, motion, None).unwrap();
+        visual.update_native(motion, None).unwrap();
+    }
 
     const ROW: u32 = 64 * 4;
     let size = wgpu::Extent3d {
@@ -786,7 +787,11 @@ End
         world_matrix,
         None,
     );
+    let base = frame.frame.0;
+    let epoch = frame.host_physics_visuals.world_epoch;
     render.set_presentation_frame(Some(Arc::new(frame)));
+    render.set_render_interpolation_enabled(true);
+    render.prepare_interpolation();
 
     // The rasterizer covers whole terrain cells. Simulate the off-white
     // compressed edge of ShadowI: clamping it outside the decal would
@@ -810,7 +815,8 @@ End
         assert!(render.native_terrain_mut().unwrap().has_projected_unit_shadow_inputs());
     };
     let pixels = |render: &mut RenderPipeline| {
-        terrain_shroud_pixels(render.native_terrain_mut().unwrap(), &device, &queue, true)
+        let retained = render.reuse_collected_items;
+        terrain_shroud_pixels(render.native_terrain_mut().unwrap(), &device, &queue, true, retained)
     };
     let bare = pixels(&mut render);
     admit(&mut render);
@@ -865,6 +871,33 @@ End
         bare[at(32, 37)],
         "rotated default Y stays 8"
     );
+
+    // A retained draw has no access to the installed model. It must use
+    // the resolved size, module selection and orientation from collection.
+    render.set_reuse_collected_items(true);
+    for _ in 0..3 {
+        admit(&mut render);
+        render.synchronize_native_projected_shadow_casters();
+        assert!(pixels(&mut render) == shaded, "retained draw changed the projected shadow");
+    }
+    // Move the same caster on two retained draws. Its old footprint must
+    // clear and neither draw may accumulate the offset a second time.
+    use crate::presentation_frame::render_worker::{InterpKey, WorldStep};
+    render.advance_world_step(&WorldStep {
+        base, epoch, frame: base + 1, completed: std::time::Instant::now(),
+        effects: Default::default(),
+        changes: vec![(InterpKey::Object(ID), Mat4::from_translation(Vec3::X * 16.))],
+    });
+    for _ in 0..2 {
+        render.prepare_interpolation();
+        admit(&mut render);
+        render.synchronize_native_projected_shadow_casters();
+        let moved = pixels(&mut render);
+        assert_eq!(moved[at(32, 32)], bare[at(32, 32)]);
+        assert!(moved[at(48, 32)][0] < bare[at(48, 32)][0]);
+    }
+    render.interpolation = Default::default();
+    render.set_reuse_collected_items(false);
 
     // Receiver-side material fades happen after the host has published the frame.
     // A half-visible model must darken the receiver by half as much, exactly once.

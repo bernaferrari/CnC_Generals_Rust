@@ -72,7 +72,7 @@ struct Relic {
     now: Pose,
     body: Loose,
     felt: u32,
-    swept: u32,
+    swept: Vec<u32>,
     /// Share that has turned to ash, once it is burning.
     ash: Option<f32>,
     /// Depth it has sunk to, when even the field in view is too crowded.
@@ -164,7 +164,7 @@ impl Remains {
         // It already lies where it fell.
         body.rest();
         self.relics.push(Relic {
-            id: u.id, kind, items, bound: Some(pose), taken, was: taken, now: taken, body, felt: now, swept: 0, ash: None, sunk: 0., shown: true,
+            id: u.id, kind, items, bound: Some(pose), taken, was: taken, now: taken, body, felt: now, swept: Vec::new(), ash: None, sunk: 0., shown: true,
         });
     }
 
@@ -172,6 +172,7 @@ impl Remains {
     fn step(&mut self, f: &Forces<'_>, ground: &dyn Fn(f32, f32) -> Option<f32>) {
         for r in &mut self.relics {
             r.was = r.now;
+            if r.sunk > 0. { r.sunk += 0.04; }
             if let Some(ash) = &mut r.ash { *ash += 1. / 26.; }
             // The rules still move a hull they hold.
             let held = r.bound.is_some() && r.kind != Kind::Body;
@@ -236,7 +237,6 @@ impl Remains {
             }
             let state = fog.map_or(PresentationFowGrid::CELL_VISIBLE, |g| g.state_at_world_xy(at.x, at.z));
             r.shown = state != PresentationFowGrid::CELL_HIDDEN && in_view(at);
-            if r.sunk > 0. { r.sunk += 0.02; }
             if r.sunk > 5. { return false; }
             if !r.shown { return true; }
             let turn = r.was.turn.slerp(r.now.turn, share);
@@ -274,10 +274,7 @@ impl Remains {
 
 impl Relic {
     fn throw(&mut self, away: Vec3, speed: f32) {
-        let out = away.with_y(0.).normalize_or_zero();
-        let side = (self.id.0 as f32 * 2.399).sin();
-        let half = self.body.half;
-        self.body.push(out * (0.52 * speed) + Vec3::Y * (0.8 * speed), -out * (0.45 * half.x) - Vec3::Y * (0.6 * half.y) + Vec3::Y.cross(out) * (0.5 * side * half.z));
+        self.body.blast(self.id.0, away, speed);
     }
 
     fn stir(&mut self, f: &Forces<'_>) {
@@ -285,8 +282,7 @@ impl Relic {
         for w in f.waves {
             let away = at - w.at;
             let far = away.length();
-            if w.id == self.swept || !w.hits(at, 60.) { continue; }
-            self.swept = w.id;
+            if !w.arrives(at, 60., &mut self.swept) { continue; }
             // Men are gone where the flash reached, metal only at its heart.
             if far < match self.kind { Kind::Body => 130., Kind::Scrap => 90., Kind::Hull => 62. } { self.ash.get_or_insert(0.01); }
             else { self.throw(away, blast_speed(700. * (1. - far / WAVE_REACH), self.kind.mass())); }
@@ -345,7 +341,7 @@ mod tests {
         let pose = Pose { at: Vec3::new(10., 0., 0.), turn: Quat::IDENTITY };
         let mut body = Loose::new(Vec3::new(3., 1., 2.));
         body.rest();
-        Relic { id: ObjectId(4), kind, items: Vec::new(), bound: None, taken: pose, was: pose, now: pose, body, felt: 0, swept: 0, ash: None, sunk: 0., shown: true }
+        Relic { id: ObjectId(4), kind, items: Vec::new(), bound: None, taken: pose, was: pose, now: pose, body, felt: 0, swept: Vec::new(), ash: None, sunk: 0., shown: true }
     }
 
     fn run(kind: Kind, f: &Forces<'_>, ticks: u32) -> Relic {
@@ -355,6 +351,26 @@ mod tests {
     }
 
     const NONE: Forces<'static> = Forces { waves: &[], blows: &[], movers: &[], blocks: &[], rotors: &[], sites: &[] };
+
+    #[test]
+    fn overlapping_fronts_push_once_each_even_on_repeated_draws() {
+        let mut hull = relic(Kind::Hull);
+        let waves = [0, 1, 2].map(|id| Wave { id, at: Vec3::new(10., 0., 120.), front: 130. });
+        let forces = Forces { waves: &waves, ..NONE };
+        hull.stir(&forces);
+        assert_eq!(hull.swept, [0, 1, 2]);
+        let first = hull.body.velocity;
+        assert!(first.z < 0.);
+        hull.stir(&forces);
+        assert_eq!(hull.body.velocity, first);
+        let mut scrap = relic(Kind::Scrap);
+        let mut tank = relic(Kind::Hull);
+        tank.body.half = Vec3::new(12., 3., 7.);
+        tank.throw(Vec3::X, 40.);
+        scrap.throw(Vec3::X, 40.);
+        assert!(tank.body.velocity.y < scrap.body.velocity.y);
+        assert!(tank.body.velocity.x > 2. * tank.body.velocity.y);
+    }
 
     #[test]
     fn the_dead_lie_where_they_are_until_something_moves_them() {

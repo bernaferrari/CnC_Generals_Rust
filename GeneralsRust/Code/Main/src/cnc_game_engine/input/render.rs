@@ -417,6 +417,7 @@ impl CnCGameEngine {
         // including the shell map, before the gameplay selection overlay.
         #[cfg(feature = "game_client")]
         let native_shadows = {
+            self.render_pipeline.set_reuse_collected_items(self.sim_worker_owns_scene);
             let assets = &self.application_assets;
             self.render_pipeline.admit_native_projected_shadows(
                 use_shadow_decals,
@@ -978,8 +979,6 @@ impl CnCGameEngine {
                 logic_frame: presentation_logic_frame,
                 use_shadow_decals,
             };
-            render_pipeline
-                .set_reuse_collected_items(self.sim_worker_owns_scene);
             let result = render_pipeline.execute(
                 graphics_system,
                 render_bridge,

@@ -7,6 +7,29 @@ use game_engine::common::fast_hash::FxHashMap;
 use glam::Vec2;
 use ww3d_renderer_3d::rendering::wgpu_main_renderer::{FramePhase, ScopedNativePass};
 
+// Installed draw modules move to the worker between full collections.
+// Keep the last resolved caster in collection space, including posed feet.
+// Every intermediate draw starts here, never from the last corrected pose.
+pub(super) type ShadowAnchors = FxHashMap<(u32, Option<u32>), ShadowAnchor>;
+
+#[derive(Clone, Copy)]
+pub(super) struct ShadowAnchor {
+    world: Mat4,
+    joints: Option<[Vec3; 4]>,
+    opacity: f32,
+}
+
+impl ShadowAnchor {
+    fn moved(self, by: Option<Mat4>) -> Self {
+        let Some(by) = by else { return self };
+        Self {
+            world: by * self.world,
+            joints: self.joints.map(|points| points.map(|p| by.transform_point3(p))),
+            ..self
+        }
+    }
+}
+
 fn projected_size(authored: Vec2, bounds: Option<Vec2>) -> Option<Vec2> {
     let mut size = authored;
     if size.x == 0.0 {
@@ -53,8 +76,9 @@ impl RenderPipeline {
         let Some(terrain) = self.native_terrain.as_mut() else {
             return false;
         };
+        let retained = self.reuse_collected_items && use_shadow_decals;
         let mut shadows = Vec::new();
-        if use_shadow_decals && let Some(frame) = self.presentation_frame.as_ref() {
+        if !retained && use_shadow_decals && let Some(frame) = self.presentation_frame.as_ref() {
             let inputs = frame.unit_render_inputs_shared();
             for unit in inputs.iter() {
                 let ShadowSource::Decal(decal) = &unit.shadow.source else {
@@ -78,10 +102,13 @@ impl RenderPipeline {
                 }
             }
         }
-        if !terrain
-            .stage_projected_unit_shadows(shadows, read_texture)
-            .is_empty()
-        {
+        let draw = if retained {
+            terrain.has_projected_unit_shadow_inputs()
+        } else {
+            self.shadow_anchors.clear();
+            !terrain.stage_projected_unit_shadows(shadows, read_texture).is_empty()
+        };
+        if draw {
             self.forward_pass.renderer.enqueue_scoped_native_pass(
                 FramePhase::DecalShadows,
                 ScopedNativePass::ProjectedDecalShadows,
@@ -98,6 +125,19 @@ impl RenderPipeline {
         else {
             return;
         };
+        let anchors = &mut self.shadow_anchors;
+        let interpolation = &self.interpolation;
+        if self.reuse_collected_items {
+            use crate::presentation_frame::render_worker::InterpKey;
+            terrain.resolve_posed_shadow_casters(|shadow, _| {
+                let id = ObjectID(shadow.object_id);
+                let anchor = anchors.get(&(shadow.object_id, shadow.module_index))?;
+                let pose = anchor.moved(interpolation.object_correction(id));
+                shadow.opacity = if interpolation.hidden(InterpKey::Object(id)) { 0. } else { pose.opacity };
+                Some((pose.world, shadow.size, pose.joints))
+            });
+            return;
+        }
         // Wait for the final receiver-side direct scene decisions. A source
         // model removed there cannot cast through a sibling module, debug
         // fallback, or later RenderBridge/ghost item with the same actor ID.
@@ -114,14 +154,19 @@ impl RenderPipeline {
             }
         }
         let poses = &mut self.native_draw_world.drawable_visual_states;
-        let interpolation = &self.interpolation;
         let soldiers = &self.soldiers;
         terrain.resolve_posed_shadow_casters(|shadow, retail_infantry| {
             let item = visible.get(&(shadow.object_id, shadow.module_index))?;
             // The displayed model owns camouflage, material and retirement fades.
             shadow.opacity = item.presentation_opacity;
+            let mut remember = |world, size, joints| {
+                let anchor = ShadowAnchor { world, joints, opacity: item.presentation_opacity }
+                    .moved(interpolation.object_correction(ObjectID(shadow.object_id)).map(|c| c.inverse()));
+                anchors.insert((shadow.object_id, shadow.module_index), anchor);
+                Some((world, size, joints))
+            };
             let Some(module_index) = shadow.module_index else {
-                return Some((item.world_matrix, shadow.size, None));
+                return remember(item.world_matrix, shadow.size, None);
             };
             let state =
                 poses.get_mut(&(NativeDrawOwnerId::Actor(shadow.object_id), module_index))?;
@@ -146,7 +191,7 @@ impl RenderPipeline {
             } else {
                 None
             };
-            Some((world, projected_size(shadow.size, bounds)?, contacts))
+            remember(world, projected_size(shadow.size, bounds)?, contacts)
         });
     }
 }

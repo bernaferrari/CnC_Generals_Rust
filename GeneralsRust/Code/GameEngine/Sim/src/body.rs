@@ -166,6 +166,21 @@ pub mod loose {
             self.quiet >= REST
         }
 
+        /// A broad chassis sheds most of its upward impulse against the
+        /// ground. Smaller fragments lift and tumble more readily. Both live
+        /// wrecks and the same bodies after retirement use the same impulse.
+        pub fn blast(&mut self, id: u32, away: Vec3, speed: f32) {
+            let out = away.with_y(0.).normalize_or_zero();
+            let side = (id as f32 * 2.399).p_sin();
+            let size = self.half.x.max(self.half.z);
+            let light = (3. / size).clamp(0.2, 1.);
+            let lift = (0.12 + 0.45 * light) * (0.85 + 0.15 * side);
+            let velocity = (out * (0.56 + 0.12 * light) + Vec3::Y * lift) * speed;
+            let arm = -out * (0.45 * self.half.x) - Vec3::Y * (0.6 * self.half.y)
+                + Vec3::Y.cross(out) * (0.5 * side * self.half.z);
+            self.push(velocity, arm);
+        }
+
         /// Take a push at `arm` from the middle of the body. The arm turns
         /// part of it into spin, so a blast under one track flips the hull.
         pub fn push(&mut self, velocity: Vec3, arm: Vec3) {

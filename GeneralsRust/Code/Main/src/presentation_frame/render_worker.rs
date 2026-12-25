@@ -75,7 +75,7 @@ impl WorldStep {
                 || matches!(status, ObjectShroudStatus::Fogged | ObjectShroudStatus::Shrouded)
                 || (obj.owner_player_id != Some(base.local_player_id)
                     && obj.status.stealthed && !obj.status.detected);
-            if obj.drawable_hidden || obj.contained_by.is_some() || obscured {
+            if obj.drawable_hidden || obj.retired_blast_shell() || obj.contained_by.is_some() || obscured {
                 effects.hidden.insert(InterpKey::Object(id));
                 continue;
             }
@@ -96,6 +96,11 @@ impl WorldStep {
             }
         }
         drop(shroud);
+        // A retired object is absent from awake(), so its old drawable
+        // otherwise pops back at its collection position during a burst.
+        if let Some(retired) = &logic.retired_since_collection {
+            effects.hidden.extend(retired.iter().copied().map(InterpKey::Object));
+        }
         let flights = logic.combat_system().get_projectiles();
         for old in &base.projectiles {
             if old.model_hidden { continue; }
@@ -479,6 +484,13 @@ mod tests {
         assert_eq!(captured.frame, base.frame.0 + 1);
         assert!(WorldStep::capture(&peer, &base, Vec::new()).changes.is_empty());
         assert_eq!(base.objects[0].position, Vec3::ZERO);
+        logic.retired_since_collection = Some(Vec::new());
+        logic.destroy_all_objects_immediate_with_effects_checked(&mut Default::default()).unwrap();
+        for _ in 0..2 {
+            logic.frame += 1;
+            let step = WorldStep::capture(&logic, &base, Vec::new());
+            assert!(step.effects.hidden.contains(&InterpKey::Object(id)));
+        }
     }
 
     fn crowd() -> Arc<PresentationFrame> {

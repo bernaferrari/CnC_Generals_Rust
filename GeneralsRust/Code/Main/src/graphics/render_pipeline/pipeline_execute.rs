@@ -494,9 +494,7 @@ impl RenderPipeline {
                 }
             }
             let terrain_started = Instant::now();
-            if !reuse_scene {
-                self.synchronize_native_projected_shadow_casters();
-            }
+            self.synchronize_native_projected_shadow_casters();
             let scene = self.presentation_frame.as_ref()
                 .ok_or_else(|| anyhow::anyhow!("native tree draw requires receiving frame"))?;
             let motion = self.retained_step(scene.frame.0)

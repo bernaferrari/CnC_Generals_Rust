@@ -49,6 +49,11 @@ impl Object {
     pub(super) fn admit_loose_body(&mut self) -> bool {
         if self.loose.is_none() {
             let size = (self.physics_get_mass() / 5.).p_cbrt().clamp(0.5, 3.);
+            // OCL launch forces are authored per tick. Preserve their direction,
+            // but keep a torn-off panel low and a heavy part near its source.
+            let limit = 48. / size.max(0.8);
+            self.physics_accel = self.physics_accel.clamp_length_max(limit / HZ);
+            self.physics_accel.y = self.physics_accel.y.min(0.55 * limit / HZ);
             self.set_loose(Vec3::new(2.3, 0.7, 1.5) * size);
         }
         self.absorb_forces()
@@ -192,13 +197,8 @@ impl Object {
     /// Throw a loose body away from a blast that went off at `-away`. It is
     /// struck low and off center, which is what makes a hull roll over.
     pub(in crate::game_logic) fn throw_loose(&mut self, away: Vec3, speed: f32) {
-        let seed = self.id.0;
-        let Some(body) = self.loose.as_mut() else { return };
-        let out = away.with_y(0.).try_normalize().unwrap_or(Vec3::ZERO);
-        let side = (seed as f32 * 2.399).p_sin();
-        let velocity = out * (0.52 * speed) + Vec3::Y * (0.85 * speed);
-        let arm = -out * (0.45 * body.half.x) - Vec3::Y * (0.6 * body.half.y)
-            + Vec3::Y.cross(out) * (0.5 * side * body.half.z);
-        body.push(velocity, arm);
+        if let Some(body) = self.loose.as_mut() {
+            body.blast(self.id.0, away, speed);
+        }
     }
 }

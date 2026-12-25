@@ -48,6 +48,13 @@ pub(super) struct Wave {
 }
 
 impl Wave {
+    // Unlike a last-ID latch this remains stable when several fronts overlap.
+    fn arrives(&self, at: Vec3, slack: f32, seen: &mut Vec<u32>) -> bool {
+        if !self.hits(at, slack) || seen.contains(&self.id) { return false; }
+        seen.push(self.id);
+        true
+    }
+
     /// Whether it is going over `p` just now, and not some time ago.
     fn hits(&self, p: Vec3, slack: f32) -> bool {
         let far = self.at.distance(p);
@@ -182,8 +189,8 @@ pub(super) struct Ruin {
     gone: f32,
     /// The tick of the newest blast it has felt.
     felt: u32,
-    /// The last nuclear wave that went over it.
-    swept: u32,
+    /// Distinct fronts that have already transferred their momentum.
+    swept: Vec<u32>,
     /// The simulation still keeps the dead building.
     pub kept: bool,
     seen: bool,
@@ -224,10 +231,14 @@ impl Ruin {
             let away = place - from;
             let near = (1. - away.length() / (spread * 1.5)).clamp(0., 1.);
             let light = (5. / half.max_element().max(1.)).powf(1.1).clamp(0.22, 1.7);
-            let out = (away.with_y(0.).normalize_or_zero() + Vec3::Y * (0.35 + 0.8 * r(1))) * force * near * near * light;
+            // A support failure pulls material down. Only an actual hit can
+            // eject it above the fracture, with most energy along the wall.
+            let lift = if *crumb { 0.16 + 0.28 * r(1) } else { 0.05 + 0.16 * r(1) };
+            let out = (away.with_y(0.).normalize_or_zero() + Vec3::Y * lift)
+                * force * near * near * light * f32::from(blow.is_some());
             // Walls that lose their footing fall inward, some buckle outward.
             let slump = (place - root).with_y(0.).normalize_or_zero() * (9. * r(2) - 5.5);
-            let jitter = Vec3::new(r(3) - 0.5, 0.4 * r(4), r(5) - 0.5) * 9.;
+            let jitter = Vec3::new(r(3) - 0.5, -0.35 * r(4), r(5) - 0.5) * 5.;
             let v = (out + slump + jitter) * (0.55 + 0.7 * r(6)) * if *floor { 0.12 } else { 1. };
             Body {
                 at: place, turn, v,
@@ -242,7 +253,7 @@ impl Ruin {
         let mut ruin = Self {
             id, items, world, scale: size, reach, born: f64::from(tick), shown: f64::from(tick), owed: 0., bodies,
             joints: Vec::new(), built: Vec::new(), upright: false,
-            heap: vec![0.; GRID * GRID], surface: None, pressed: false, awake: true, gone: 0., felt: tick, swept: 0, kept: false, seen: false, shows: true,
+            heap: vec![0.; GRID * GRID], surface: None, pressed: false, awake: true, gone: 0., felt: tick, swept: Vec::new(), kept: false, seen: false, shows: true,
             palette: Arc::default(), inside: Arc::default(),
         };
         ruin.skin();
@@ -541,7 +552,7 @@ impl Ruin {
                 let away = at - blow.at.with_y(blow.at.y.min(at.y) - 2.);
                 let near = 1. - away.length() / reach;
                 let light = (5. / half.max_element().max(1.)).powf(0.8).clamp(0.3, 2.2);
-                (near > 0.08).then(|| (away.normalize_or(Vec3::Y) + Vec3::Y * (0.5 + 0.7 * noise(i, blow.tick))) * force * near * light)
+                (near > 0.08).then(|| (away.normalize_or(Vec3::Y) + Vec3::Y * (0.12 + 0.26 * noise(i, blow.tick))) * force * near * light)
             });
         }
         for r in rotors {
@@ -597,7 +608,7 @@ impl Ruin {
         }
         // Only what stands close enough to be hit.
         let root = self.world.w_axis.truncate();
-        let far = if self.swept == 0 { 2. * self.reach + 40. } else { 320. };
+        let far = if self.swept.is_empty() { 2. * self.reach + 40. } else { 320. };
         let blocks: Vec<Block> = blocks.iter().filter(|b| b.id != self.id && b.near(root, far)).copied().collect();
         self.surface = None;
         self.owed += dt.min(6.);
@@ -870,10 +881,12 @@ impl Ruins {
                 if left > 0.97 && !r.awake && r.lost() <= 0. { return false; }
             }
             let foot = r.world.w_axis.truncate();
-            let wave = waves.iter().find(|w| w.id != r.swept && w.hits(foot, 110.));
-            if let Some(w) = wave.filter(|_| !r.upright) {
-                r.swept = w.id;
-                r.sweep(w);
+            if !r.upright {
+                for wave in waves {
+                    if wave.arrives(foot, 110., &mut r.swept) {
+                        r.sweep(wave);
+                    }
+                }
             }
             r.stir(&blows, rotors);
             for (climb, push) in loads { r.press(climb, *push); }
@@ -893,7 +906,7 @@ impl Ruins {
             let state = fog.map_or(PresentationFowGrid::CELL_VISIBLE, |f| f.state_at_world_xy(at.x, at.z));
             r.seen |= state == PresentationFowGrid::CELL_VISIBLE;
             // Pieces of it may lie a long way off.
-            r.shows = in_view(at.truncate(), if r.swept == 0 { 90. } else { 260. });
+            r.shows = in_view(at.truncate(), if r.swept.is_empty() { 90. } else { 260. });
             if !r.shows || !r.seen || state == PresentationFowGrid::CELL_HIDDEN { continue; }
             for item in &r.items {
                 let mut item = item.clone();
@@ -1120,7 +1133,7 @@ mod tests {
         r.shape_up();
         let top = (0..60).flat_map(|i| (0..60).map(move |k| (i, k))).filter_map(|(i, k)| r.high(i as f32 - 30., k as f32 - 30., false)).map(|h| h.1).fold(0., f32::max);
         let mut all = Ruins { heaps: vec![r], ..Default::default() };
-        let (mut most, mut nose, mut last) = (0_f32, 0_f32, 0_f32);
+        let (mut most, mut nose, mut descent, mut last) = (0_f32, 0_f32, 0_f32, 0_f32);
         for i in 0..200 {
             let x = -100. + i as f32;
             let m = all.climb(ObjectId(9), Mat4::from_translation(Vec3::X * x), 12., f64::from(i), 0.);
@@ -1136,12 +1149,16 @@ mod tests {
             assert!((m.w_axis.y - last).abs() < 2., "jumps at {x}");
             all.heaps[0].advance(tick + f64::from(i), &|_, _| Some(0.), &[]);
             all.heaps[0].shape_up();
+            // The location of the first slab depends on the fracture.
+            // Check pitch against actual ascent and descent along the path.
+            if m.w_axis.y > last { nose = nose.max(m.x_axis.y); }
+            if m.w_axis.y < last { descent = descent.min(m.x_axis.y); }
             last = m.w_axis.y;
             most = most.max(last);
-            if x < -10. { nose = nose.max(m.x_axis.y); }
         }
         assert!(most > 0.8 && most <= top + 0.1, "{most} of {top}");
         assert!(nose > 0.03, "noses up on the way: {nose}");
+        assert!(descent < 0., "noses down on the way off: {descent}");
         assert!(last < 0.05);
     }
 

@@ -307,6 +307,9 @@ impl TerrainVisualImpl {
             return Ok(());
         }
         self.set_skybox_view(view);
+        // Unit poses move on retained draws even when the simulation owns
+        // the trees. Upload only the changed receiver geometry and joints.
+        self.update_projected_unit_shadow_meshes();
         let camera = || snow_camera::SnowCamera::native_y_up(*view, *projection, min_height);
         self.refresh_terrain_view(view, projection, camera, Some(snow), Some(motion))
     }

@@ -215,12 +215,15 @@ impl GameLogic {
         let mut flashed = Vec::new();
         let mut consumed = Vec::new();
         let mut dread = Vec::new();
+        // Each crown sees the same building hulls during this pass. Walking
+        // and sorting the whole partition per ray stalls a dense blast.
+        let mut obstacles = self.build_structure_air_cache();
         let fronts = self.atmosphere.fronts();
         for (index, front) in fronts.iter().enumerate() {
             // Light arrives before the wave has gone anywhere. A hill or a
             // building between keeps a tree green until the wind gets there.
             if front.nuclear && front.age == 1 {
-                self.flash_canopies(front, &mut flashed, &mut consumed, effects);
+                self.flash_canopies(front, &obstacles, &mut flashed, &mut consumed, effects);
                 dread.push((front.origin, front.reach()));
             }
             let radius = front.radius.min(front.reach());
@@ -248,7 +251,7 @@ impl GameLogic {
                         {
                             return None;
                         }
-                        let wind = self.pressure_at(at, None).with_y(0.);
+                        let wind = self.pressure_at(at, None, Some(&obstacles)).with_y(0.);
                         if wind.length_squared() < 1. {
                             return None;
                         }
@@ -280,11 +283,15 @@ impl GameLogic {
         for (id, dose, origin) in flashed {
             self.flash_tree(id, dose, origin, effects);
         }
-        for (id, source, origin, whole) in std::mem::take(&mut consumed) {
+        let consumed_objects = !consumed.is_empty();
+        for (id, source, origin, whole) in consumed {
             self.vaporise(id, source, origin, whole, effects)?;
         }
         for (origin, reach) in dread {
             self.dread(origin, reach);
+        }
+        if consumed_objects && !ids.is_empty() {
+            obstacles = self.build_structure_air_cache();
         }
         ids.sort_unstable_by_key(|id| id.0);
         ids.dedup();
@@ -293,7 +300,7 @@ impl GameLogic {
                 continue;
             };
             if tree.presentation_ash() > 0. && !tree.is_kind_of(KindOf::Shrubbery) {
-                let wind = self.pressure_at(tree.get_position() + Vec3::Y * 5., Some(id)).with_y(0.);
+                let wind = self.pressure_at(tree.get_position() + Vec3::Y * 5., Some(id), Some(&obstacles)).with_y(0.);
                 if wind.length_squared() > 16. && let Some(ash) = self.objects.get_mut(&id).and_then(|o| o.topple_data.as_mut()) {
                     ash.apply_toppling_force(wind.x, wind.z, 1., 0);
                 }
@@ -314,7 +321,7 @@ impl GameLogic {
             let root = tree.get_position();
             let body = tree.physical_profile(self.ground_surface.as_ref(), self.frame);
             let at = root + Vec3::Y * (body.height * 0.5);
-            let wind = self.pressure_at(at, Some(id)).with_y(0.);
+            let wind = self.pressure_at(at, Some(id), Some(&obstacles)).with_y(0.);
             if let Some(speed) = hinge_speed(Self::wind_load(wind, &body)) {
                 self.topple_away_from_with_effects(id, root - wind, speed, effects)?;
             }
@@ -325,6 +332,7 @@ impl GameLogic {
     fn flash_canopies(
         &self,
         front: &generals_sim::environment::atmosphere::PressureFront,
+        obstacles: &super::StructureAirCache,
         objects: &mut Vec<(ObjectId, f32, Vec3)>,
         consumed: &mut Vec<(ObjectId, ObjectId, Vec3, bool)>,
         effects: &mut ScriptPresentationEffects<'_>,
@@ -339,7 +347,7 @@ impl GameLogic {
         let lit = |at: Vec3, own: Option<ObjectId>| {
             let dose = thermal_dose(front.core, at.distance(source));
             if dose < SINGE_HEAT
-                || !self.airflow_clear(source, at, |id| Some(id) != own && id.0 != front.owner)
+                || !obstacles.airflow_clear(&self.partition_manager, source, at, |id| Some(id) != own && id.0 != front.owner)
                 || self.transmission_over_ground(terrain.geometry(), source, at, 0.) < 0.45
             {
                 return (0., 0.);

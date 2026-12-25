@@ -11,7 +11,7 @@ pub(in crate::graphics::render_pipeline) const MODEL: &str = "@ruin:";
 const WALL: f32 = 1.3;
 const MOST: usize = 190;
 /// Loose crumbs of concrete that cover the floor.
-const CRUMBS: usize = 340;
+const CRUMBS: usize = 96;
 /// Colours of the insides: three of concrete with steel, then boards, tiles,
 /// plaster in three rooms' worth of paint, linen, red cloth, blue cloth, dark wood.
 const COLORS: [[u8; 4]; 12] = [
@@ -182,7 +182,7 @@ impl<'a> Skin<'a> {
     }
 }
 
-fn quad(mesh: &mut W3DMesh, bones: &mut Vec<W3dVertInfStruct>, bone: u16, c: [Vec3; 4], paint: usize) {
+fn face<const N: usize>(mesh: &mut W3DMesh, bones: &mut Vec<W3dVertInfStruct>, bone: u16, c: [Vec3; N], paint: usize) {
     let n = (c[1] - c[0]).cross(c[2] - c[0]).normalize_or(Vec3::Y);
     let base = mesh.vertices.len() as u32;
     for p in c {
@@ -192,20 +192,32 @@ fn quad(mesh: &mut W3DMesh, bones: &mut Vec<W3dVertInfStruct>, bone: u16, c: [Ve
         });
         bones.push(W3dVertInfStruct { bone_idx: bone, pad: [0; 6] });
     }
-    mesh.indices.extend([0, 1, 2, 0, 2, 3].map(|i| base + i));
+    for i in 2..N as u32 {
+        mesh.indices.extend([base, base + i - 1, base + i]);
+    }
 }
 
 /// A rough lump of concrete, `fill` as big as its piece.
 fn block(mesh: &mut W3DMesh, bones: &mut Vec<W3dVertInfStruct>, piece: &Piece, fill: f32, bone: u16, seed: u32) {
     let r = |lane: u32| noise(seed ^ (bone as u32).wrapping_mul(0x9E37), lane);
     let half = (piece.half * fill).min(Vec3::new(9., 7., 9.));
-    let corner: Vec<Vec3> = (0..8u32).map(|i| {
-        let sign = Vec3::new(if i & 1 > 0 { 1. } else { -1. }, if i & 2 > 0 { 1. } else { -1. }, if i & 4 > 0 { 1. } else { -1. });
-        piece.at + sign * half * Vec3::new(0.62 + 0.38 * r(i), 0.62 + 0.38 * r(i + 8), 0.62 + 0.38 * r(i + 16))
-    }).collect();
+    // An uneven fracture edge with two off-centre tips. The same eight
+    // triangles cover a chip on the ground or the exposed core of a wall.
+    let point = |x, y, z| piece.at + half * Vec3::new(x, y, z);
+    let phase = r(20) * std::f32::consts::TAU;
+    let rim: [Vec3; 4] = std::array::from_fn(|i| {
+        let j = i as u32;
+        let (z, x) = (phase + (i as f32 + 0.32 * r(j)) * std::f32::consts::FRAC_PI_2).sin_cos();
+        let radius = 0.74 + 0.26 * r(4 + j);
+        point(x * radius, 0.48 * r(8 + j) - 0.24, z * radius)
+    });
+    let top = point(0.55 * r(12) - 0.28, 0.62 + 0.38 * r(13), 0.5 * r(14) - 0.25);
+    let base = point(0.4 * r(15) - 0.2, -0.7 - 0.3 * r(16), 0.5 * r(17) - 0.25);
     let paint = [0, 1, 3, 0][(r(30) * 3.99) as usize];
-    for f in [[1, 3, 7, 5], [0, 4, 6, 2], [2, 6, 7, 3], [0, 1, 5, 4], [4, 5, 7, 6], [0, 2, 3, 1]] {
-        quad(mesh, bones, bone, f.map(|i| corner[i]), paint);
+    for i in 0..4 {
+        let (a, b) = (rim[i], rim[(i + 1) % 4]);
+        face(mesh, bones, bone, [a, top, b], paint);
+        face(mesh, bones, bone, [a, b, base], 3);
     }
 }
 
@@ -221,7 +233,7 @@ fn lump(mesh: &mut W3DMesh, bones: &mut Vec<W3dVertInfStruct>, piece: &Piece, bo
             let to = at + way * half.max_element() * 0.62;
             let (u, v) = way.any_orthonormal_pair();
             let (u, v) = (u * 0.17, v * 0.17);
-            for (a, b) in [(u, v), (v, -u), (-u, -v), (-v, u)] { quad(mesh, bones, bone, [at + a, at + b, to + b, to + a], 2); }
+            for (a, b) in [(u, v), (v, -u), (-u, -v), (-v, u)] { face(mesh, bones, bone, [at + a, at + b, to + b, to + a], 2); }
             at = to;
             way = (way + Vec3::new(r(100 + i + part) - 0.5, -0.45, r(110 + i + part) - 0.5)).normalize_or(Vec3::Y);
         }
@@ -304,7 +316,7 @@ fn slab(mesh: &mut W3DMesh, bones: &mut Vec<W3dVertInfStruct>, bone: u16, low: V
     if (high - low).min_element() <= 0.05 { return; }
     let c = |i: u32| Vec3::new(if i & 1 > 0 { high.x } else { low.x }, if i & 2 > 0 { high.y } else { low.y }, if i & 4 > 0 { high.z } else { low.z });
     for (f, paint) in [([1, 3, 7, 5], side), ([0, 4, 6, 2], side), ([2, 6, 7, 3], top), ([0, 1, 5, 4], side), ([4, 5, 7, 6], side), ([0, 2, 3, 1], side)] {
-        quad(mesh, bones, bone, f.map(c), paint);
+        face(mesh, bones, bone, f.map(c), paint);
     }
 }
 
@@ -445,9 +457,9 @@ pub(super) fn shatter(name: &str, meshes: &[&W3DMesh], axis: Mat4, pose: impl Fn
     furnish(&walls, low, high, seed, &mut core, &mut bones, &mut pieces);
     let solid: Vec<Piece> = pieces.iter().filter(|p| p.solid).copied().collect();
     let r = |i: usize, lane| noise(seed ^ (i as u32).wrapping_mul(0x9E37_79B9), lane);
-    for i in 0..if solid.is_empty() { 0 } else { CRUMBS.min(solid.len() * 5) } {
+    for i in 0..if solid.is_empty() { 0 } else { CRUMBS.min(solid.len() * 2) } {
         let from = &solid[i % solid.len()];
-        let size = 0.55 + 1.9 * r(i, 1).powi(3);
+        let size = 0.36 + 1.28 * r(i, 1).powi(3);
         let at = from.at + from.half * Vec3::new(r(i, 2) - 0.5, r(i, 3) - 0.5, r(i, 4) - 0.5) * 1.6;
         let half = Vec3::new(size * (0.7 + 0.8 * r(i, 5)), size * (0.5 + 0.4 * r(i, 6)), size * (0.7 + 0.8 * r(i, 7)));
         let piece = Piece { at, half, solid: false, crumb: true, floor: false, room: false };

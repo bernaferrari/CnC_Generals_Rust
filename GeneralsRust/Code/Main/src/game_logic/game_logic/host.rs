@@ -42,6 +42,10 @@ pub(crate) struct TickWork {
 
 pub struct GameLogic {
     pub(crate) tick_work: TickWork,
+    /// Only active during one worker batch. Every intermediate step uses
+    /// the same collection, even if the renderer skipped an earlier step.
+    #[cfg(feature = "game_client")]
+    pub(crate) retired_since_collection: Option<Vec<ObjectId>>,
     /// Single logical camera target and native impulse, shared by client input
     /// and synchronous FX. Construction never publishes this session state.
     pub(crate) session_view: crate::presentation_frame::SessionView,

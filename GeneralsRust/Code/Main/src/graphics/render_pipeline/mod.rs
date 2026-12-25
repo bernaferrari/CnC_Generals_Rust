@@ -694,6 +694,8 @@ pub struct RenderPipeline {
     /// Map-native mutable presentation state belongs to this receiving pipeline.
     #[cfg(feature = "game_client")]
     native_terrain: Option<game_client::terrain::terrain_visual::TerrainVisualImpl>,
+    #[cfg(feature = "game_client")]
+    shadow_anchors: native_projected_shadows::ShadowAnchors,
 
     // WW3D renderer bridge
     pub(crate) forward_pass: ForwardPass,

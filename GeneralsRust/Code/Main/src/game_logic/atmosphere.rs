@@ -528,15 +528,18 @@ impl GameLogic {
         pressure
     }
 
-    pub(super) fn pressure_at(&self, p: Vec3, receiver: Option<ObjectId>) -> Vec3 {
+    pub(super) fn pressure_at(
+        &self, p: Vec3, receiver: Option<ObjectId>, obstacles: Option<&super::StructureAirCache>,
+    ) -> Vec3 {
         self.atmosphere.pressure_at(p, |front| {
-            self.blast_exposure_at(
+            self.blast_exposure_at_with_cache(
                 front.origin,
                 front.reach(),
                 p,
                 0.,
                 receiver,
                 ObjectId(front.owner),
+                obstacles,
             )
         })
     }
@@ -569,7 +572,7 @@ impl GameLogic {
         let mut force = Vec3::ZERO;
         if !self.atmosphere.fronts().is_empty() {
             let inertia = o.physics_get_mass().max(1.).sqrt().clamp(1., 4.);
-            force = self.pressure_at(p, Some(o.id)) * (0.006 * clearance * coupling / inertia);
+            force = self.pressure_at(p, Some(o.id), None) * (0.006 * clearance * coupling / inertia);
         }
         force += drift;
         let air = &self.atmosphere;

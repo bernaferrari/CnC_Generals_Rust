@@ -76,6 +76,10 @@ impl GameLogic {
         let Some(mut object) = self.objects.remove_owned(&id) else {
             return Ok(None);
         };
+        #[cfg(feature = "game_client")]
+        if let Some(retired) = &mut self.retired_since_collection {
+            retired.push(id);
+        }
         // MissileAIUpdate dies with its Object. InstantDeathBehavior can
         // remove the actor before KILL_SELF reaches its flight deadline.
         let birth = Some((object.visual_object_generation, self.visual_world_epoch));

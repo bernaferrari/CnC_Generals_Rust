@@ -285,16 +285,19 @@ impl RenderInterpolation {
 
     /// The correction this render applies to an object root, `None` when the
     /// object is stationary, unknown, blended-out, or interpolation is off.
-    fn object_correction(&self, object_id: ObjectId) -> Option<Mat4> {
+    pub(super) fn object_correction(&self, object_id: ObjectId) -> Option<Mat4> {
         self.corrections.get(&InterpKey::Object(object_id)).copied()
     }
 
     /// Simulation ticks shown on screen: motion solved for drawing follows
     /// this clock, so pause, slow motion and dropped frames stay coherent.
     pub(super) fn shown_tick(&self, logic_frame: u32) -> f64 {
-        let ahead = self.alpha.filter(|_| self.enabled && self.held.is_none())
-            .map_or(0., |alpha| (1. - alpha.clamp(0., 1.)) * self.span_ticks.max(1) as f32);
-        f64::from(logic_frame) - f64::from(ahead)
+        // refresh_corrections interpolates just the last tick, even after
+        // a skipped publication. The collection tick can also lag a held step.
+        let tick = self.held.and(self.curr_frame).unwrap_or(logic_frame);
+        let lag = self.alpha.filter(|_| self.enabled)
+            .map_or(0., |alpha| 1. - alpha.clamp(0., 1.));
+        f64::from(tick) - f64::from(lag)
     }
 
     /// A decal follows the draw module's render object, including any local
@@ -333,7 +336,7 @@ impl RenderInterpolation {
         false
     }
 
-    fn hidden(&self, _key: InterpKey) -> bool {
+    pub(super) fn hidden(&self, _key: InterpKey) -> bool {
         #[cfg(feature = "game_client")]
         if self.held.is_some() && self.effects.as_ref().is_some_and(|fx| fx.hidden.contains(&_key)) {
             return true;
@@ -377,6 +380,8 @@ impl RenderInterpolation {
             return;
         }
         for item in items {
+            // The remains solver has taken ownership of the final pose.
+            if item.relic { continue; }
             let key = match item.owner {
                 RenderItemOwner::Object(id) => InterpKey::Object(id),
                 RenderItemOwner::PresentationProjectile(id) => InterpKey::Projectile(id),
@@ -684,6 +689,26 @@ mod tests {
     }
 
     #[test]
+    fn animation_and_roots_share_one_clock_across_worker_bursts() {
+        let origin = Mat4::IDENTITY;
+        let end = Mat4::from_translation(Vec3::X * 3.);
+        let mut interp = interp_with_roots(&[(1, origin)], &[(1, end)], Some(0.25));
+        interp.curr_frame = Some(5);
+        interp.span_ticks = 3;
+        interp.refresh_corrections();
+        let mut items = [object_item(1, end)];
+        interp.apply_to_items(&mut items);
+        assert_eq!(interp.shown_tick(5), 4.25);
+        assert!((items[0].world_position.x - 2.25).abs() < 1e-5);
+        interp.held = Some((2, std::time::Instant::now()));
+        assert_eq!(interp.shown_tick(2), 4.25);
+        let mut relic = object_item(1, end);
+        relic.relic = true;
+        interp.apply_to_items(std::slice::from_mut(&mut relic));
+        assert_eq!(relic.world_matrix, end);
+    }
+
+    #[test]
     fn projected_shadow_tracks_the_displayed_module_between_ticks() {
         let prev = Mat4::from_translation(Vec3::new(5., 0., 10.));
         let curr = Mat4::from_translation(Vec3::new(15., 0., 20.))
@@ -933,6 +958,51 @@ mod tests {
         interp.enabled = false;
         interp.corrections.clear();
         assert!(interp.object_correction(ObjectId(1)).is_none());
+    }
+
+    #[cfg(feature = "game_client")]
+    #[test]
+    fn moving_vehicle_never_rewinds_when_a_full_draw_replaces_a_worker_step() {
+        use crate::game_logic::{GameLogic, KindOf, Team, ThingTemplate};
+        use crate::presentation_frame::render_worker::WorldStep;
+
+        let mut logic = GameLogic::new();
+        let mut template = ThingTemplate::new("MovingDozer");
+        template.add_kind_of(KindOf::Vehicle);
+        template.set_health(200.);
+        template.set_authored_draw_models(Some("test_model"), &[]);
+        logic.templates.insert(template.name.clone(), template);
+        let id = logic.create_object("MovingDozer", Team::USA, Vec3::ZERO).unwrap();
+        let mut interp = RenderInterpolation { enabled: true, ..Default::default() };
+        let mut base = PresentationFrame::try_build_from_logic(&mut logic, 0).unwrap();
+        interp.prepare(Some(&base));
+        let mut hull = object_item(id.0, Mat4::IDENTITY);
+        let mut previous = 0.;
+        for tick in 1..=24 {
+            let end = Vec3::X * tick as f32;
+            logic.frame = tick;
+            logic.set_fixture_object_position(id, end);
+            interp.advance_retained(&WorldStep::capture(&logic, &base, Vec::new()));
+            for alpha in [0.1, 0.45, 0.75] {
+                interp.alpha = Some(alpha);
+                interp.prepare(Some(&base));
+                interp.refresh_retained(std::slice::from_mut(&mut hull));
+                assert!(hull.world_position.x >= previous);
+                assert!((hull.world_position.x - (tick as f32 - 1. + alpha)).abs() < 1e-4);
+                previous = hull.world_position.x;
+            }
+            if tick % 3 != 1 {
+                base = PresentationFrame::try_build_from_logic(&mut logic, 0).unwrap();
+                interp.prepare(Some(&base));
+                interp.sources.clear();
+                hull = object_item(id.0, Mat4::from_translation(end));
+                interp.apply_to_items(std::slice::from_mut(&mut hull));
+                assert!((hull.world_position.x - previous).abs() < 1e-4);
+                if let Some((at, delta, lag)) = hull.rigid_motion {
+                    assert!((at + delta * lag).distance(hull.world_position) < 1e-4);
+                }
+            }
+        }
     }
 
     #[cfg(feature = "game_client")]
