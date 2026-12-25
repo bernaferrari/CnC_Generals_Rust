@@ -139,6 +139,14 @@ class BenchmarkSuiteTest(unittest.TestCase):
 
 
 class WorkloadsTest(unittest.TestCase):
+    def test_checkpoint_orders_do_not_change_the_standard_camera_route(self):
+        from sample_world_presentation import follow_unit
+        with patch("sample_world_presentation.send") as send, patch("sample_world_presentation.wait_for"):
+            follow_unit(None, None, target=(575, 1650))
+            send.assert_called_with(None, "move_selected|x=575|y=0|z=1650")
+            follow_unit(None, None)
+            send.assert_called_with(None, "move_selected|x=1000|y=0|z=1000")
+
     def test_profile_controls_scale_without_forcing_a_4k_fixture(self):
         from sample_world_presentation import parse_args, scene_profile
         light = parse_args(["--workload", "march", "--quality", "light", "--world-scale", "75"])

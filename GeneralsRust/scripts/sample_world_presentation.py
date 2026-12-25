@@ -138,7 +138,7 @@ def request_crowd_digest(process, directory):
     return int(frame), digest
 
 
-def follow_unit(process, directory):
+def follow_unit(process, directory, *, target=(1000, 1000)):
     def order(command, expected):
         send(directory, command)
         wait_for(process, lambda: read_status(directory / "status.txt")
@@ -146,7 +146,8 @@ def follow_unit(process, directory):
 
     order("select_local_unit", "select_ok:")
     order("camera_track", "camera_track_ok")
-    order("move_selected|x=1000|y=0|z=1000", "move_ok:")
+    x, z = target
+    order(f"move_selected|x={x}|y=0|z={z}", "move_ok:")
 
 
 def capture(process, directory, destination):

@@ -5,6 +5,7 @@ the checkpoint. The check deliberately waits for the normal simulation clock.
 """
 import argparse
 import json
+import sys
 from pathlib import Path
 
 import sample_world_presentation as world
@@ -24,7 +25,9 @@ def check(binary, minutes):
             return int(status().get("logic_frame", 0))
 
         world.wait_for_match(process, directory, 0, args.scene)
-        world.follow_unit(process, directory)
+        # Stay near the Lone Eagle command center. A dozer left in the middle
+        # of the map can be destroyed before the checkpoint is even taken.
+        world.follow_unit(process, directory, target=(575, 1650))
         period = minutes * 60 * 30
         save = directory / "user" / "Save" / "autosave_01.sav"
 
@@ -44,6 +47,10 @@ def check(binary, minutes):
             raise RuntimeError("Empty checkpoint")
         world.wait_for(process, lambda: tick() >= written + 90, 30, "play past the checkpoint")
         before = tick()
+        mobile = status().get("local_mobile_units")
+        if mobile == "0":
+            raise RuntimeError("The test lost its only mobile unit before loading")
+        print(f"Checkpoint published at {written}, loading at {before}, mobile units {mobile}", file=sys.stderr)
         world.send(directory, f"load_game|slot={save.stem}")
 
         def restored():
@@ -59,7 +66,8 @@ def check(binary, minutes):
         if not period <= after < before:
             raise RuntimeError(f"Expected a rewind to the saved match, got {before} to {after}")
         world.wait_for(process, lambda: tick() > after + 25, 30, "advance the restored world")
-        world.follow_unit(process, directory)
+        print(f"Restored tick {after}, mobile units {status().get('local_mobile_units')}", file=sys.stderr)
+        world.follow_unit(process, directory, target=(615, 1710))
         return {"bytes": size, "published": written, "before_load": before,
                 "restored": after, "resumed": tick(), "command": status().get("last_gameplay_cmd")}
 
