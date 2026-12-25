@@ -56,12 +56,12 @@ fn steel(top: u32, bottom: u32) -> gpui::Background {
 
 impl CnCGameEngine {
     pub(super) fn hud_template_label(&self, name: &str) -> String {
-        let upgrade = self.game_logic.upgrade_template(name);
-        let value = self
-            .game_logic
-            .get_templates()
-            .get(name)
-            .map(|t| t.display_name.as_str())
+        let Some(frame) = self.last_presentation_frame.as_ref() else {
+            return readable_template(name);
+        };
+        let upgrade = frame.hud_definitions.upgrades.find_upgrade(name);
+        let value = frame.hud_templates.get(name)
+            .map(|t| t.label.as_str())
             .or_else(|| upgrade.as_ref().map(|u| u.get_display_name().as_str()))
             .unwrap_or(name);
         if value.contains(':') {

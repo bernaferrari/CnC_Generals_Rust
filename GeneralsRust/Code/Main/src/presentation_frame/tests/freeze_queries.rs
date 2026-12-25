@@ -1178,6 +1178,9 @@ fn production_queue_freezes_from_building_data() {
     let mut logic = crate::game_logic::GameLogic::new();
     let mut t = ThingTemplate::new("ProdBldg");
     t.set_health(200.0);
+    t.display_name = "Factory".into();
+    t.energy_production = Some(-10);
+    t.build_time = 22.;
     t.add_kind_of(KindOf::Structure);
     t.production_exit_metadata = Some(crate::game_logic::ProductionExitMetadata {
         style: crate::game_logic::ProductionExitStyle::Default,
@@ -1217,6 +1220,18 @@ fn production_queue_freezes_from_building_data() {
     let ro = frame.objects.iter().find(|o| o.id == id).expect("ro");
     assert_eq!(ro.production_queue.len(), 1);
     assert_eq!(ro.production_queue[0].template_name, "Ranger");
+    #[cfg(gpui_menu_native)]
+    {
+        assert!(ro.can_repeat_production && ro.can_reorder_production);
+        let next = PresentationFrame::try_build_from_logic(&mut logic, 0).unwrap();
+        assert!(std::sync::Arc::ptr_eq(&frame.hud_templates, &next.hud_templates));
+        logic.templates.get_mut("ProdBldg").unwrap().display_name = "New factory".into();
+        logic.invalidate_build_facility_template_names_cache();
+        let updated = PresentationFrame::try_build_from_logic(&mut logic, 0).unwrap();
+        assert_eq!(updated.hud_templates["ProdBldg"].label, "New factory");
+        let old = &frame.hud_templates["ProdBldg"];
+        assert_eq!((old.label.as_str(), old.energy, old.seconds), ("Factory", Some(-10), 22.));
+    }
     assert!((ro.production_queue[0].progress - 0.4).abs() < 0.01);
     assert_eq!(ro.production_queue[0].cost_supplies, 150);
     assert!(!ro.production_queue[0].is_upgrade);

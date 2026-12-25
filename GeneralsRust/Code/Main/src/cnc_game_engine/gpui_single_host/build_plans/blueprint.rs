@@ -740,6 +740,7 @@ impl BuildPlans {
     }
 }
 
+#[derive(Clone)]
 pub(super) struct PlannedIcon {
     pub name: String,
     pub detail: String,

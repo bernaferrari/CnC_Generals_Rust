@@ -1398,6 +1398,8 @@ impl super::CnCGameEngine {
         if self.sim_worker.is_none() {
             self.sim_worker = Some(SimWorker::spawn()?);
         }
+        #[cfg(gpui_menu_native)]
+        self.freeze_build_plan_display();
         let runtime_heightmap = self.presentation_runtime_heightmap_for_frame();
         let storage = self.render_pipeline.vacant_snapshot_storage();
         let previous_frame = self.last_presentation_frame.clone();

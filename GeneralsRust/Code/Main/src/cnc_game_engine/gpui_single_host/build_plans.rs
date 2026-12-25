@@ -27,6 +27,9 @@ pub(in crate::cnc_game_engine) struct BuildPlans {
     last_tick: u32,
     library: Library,
     schedule: blueprint::Schedule,
+    // Dynamic prices and prerequisites must come from a completed world.
+    displayed_orders: Vec<blueprint::PlannedIcon>,
+    displayed_estimate: Option<(String, String)>,
     loaded: bool,
     naming: Option<String>,
     saved_index: usize,
@@ -183,6 +186,16 @@ fn shortcut(key: &str, mods: gpui::Modifiers) -> Option<Action> {
 }
 
 impl BuildPlans {
+    fn refresh_display(&mut self, engine: &CnCGameEngine) {
+        if self.schedule.count() == 0 {
+            self.displayed_orders.clear();
+        } else {
+            self.displayed_orders = self.schedule.icons(engine);
+        }
+        self.displayed_estimate = (!self.staged.is_empty())
+            .then(|| blueprint::estimate(engine, &self.staged));
+    }
+
     fn observe(&mut self, epoch: u64, player: u32, tick: u32) {
         if self.session != Some((epoch, player)) || tick < self.last_tick {
             *self = Self {
@@ -351,7 +364,7 @@ impl BuildPlans {
 
     fn apply(&mut self, engine: &mut CnCGameEngine, action: Action) -> bool {
         // A toolbar click is over the HUD. Put the preview in the usable viewport.
-        let (x, y, w, h) = engine.game_logic.session_view.camera.viewport.pixel_rect();
+        let (x, y, w, h) = engine.displayed_camera().viewport.pixel_rect();
         let anchor = engine
             .mouse_world_position_at_screen((x + w * 0.5, y + h * 0.5))
             .map(|p| engine.align_build_point(p));
@@ -655,6 +668,14 @@ impl CnCGameEngine {
 }
 
 impl CnCGameEngine {
+    pub(in crate::cnc_game_engine) fn freeze_build_plan_display(&mut self) {
+        if self.build_plans.schedule.count() != 0 || !self.build_plans.staged.is_empty()
+            || !self.build_plans.displayed_orders.is_empty() || self.build_plans.displayed_estimate.is_some()
+        {
+            self.with_build_plans(|plans, engine| plans.refresh_display(engine));
+        }
+    }
+
     // Dispatch synchronously so plan edits can issue ordinary local orders.
     pub(super) fn with_build_plans<R>(
         &mut self,
@@ -691,11 +712,11 @@ impl GeneralsGpuiHostView {
         plans.observe(epoch, frame.local_player_id, frame.frame.0);
         plans.ensure_library(engine);
         let mut decode = true;
+        if !engine.sim_worker_owns_scene {
+            plans.refresh_display(engine);
+        }
         let icons = if plans.staged.is_empty() && engine.pending_structure_placement.is_none() {
-            plans
-                .schedule
-                .icons(engine)
-                .into_iter()
+            plans.displayed_orders.iter().cloned()
                 .map(|icon| {
                     let art = icon
                         .art
@@ -732,7 +753,7 @@ impl GeneralsGpuiHostView {
         {
             return None;
         }
-        let viewport = &engine.game_logic.session_view.camera.viewport;
+        let viewport = &engine.displayed_camera().viewport;
         let (dw, dh) = viewport.display_size();
         let (x, y, w, h) = viewport.pixel_rect();
         let sx = f32::from(window.viewport_size().width) / dw as f32;
@@ -906,8 +927,8 @@ impl GeneralsGpuiHostView {
                 }))
         };
         if !queued.is_empty() {
-            let camera = &engine.game_logic.session_view.camera;
-            let transform = camera.projection_matrix * camera.view_matrix;
+            let camera = engine.displayed_camera();
+            let transform = camera.projection_matrix * engine.displayed_view_matrix();
             for (i, point) in queued.iter().enumerate() {
                 let q = transform * point.extend(1.);
                 if q.w <= 0. || q.z < 0. || q.z > q.w {
@@ -991,7 +1012,7 @@ impl GeneralsGpuiHostView {
         if let Some(site) = next {
             let name = engine.hud_template_label(&site.building.template);
             let row = || div().w_full().flex().items_center().gap(px(4.)).h(px(24.));
-            let estimate = blueprint::estimate(engine, &plans.staged);
+            let estimate = plans.displayed_estimate.clone()?;
             let primary = row()
                 .child(
                     div()
@@ -1089,8 +1110,8 @@ impl GeneralsGpuiHostView {
             } else {
                 strip = strip.child(primary).child(edits);
             }
-            let camera = &engine.game_logic.session_view.camera;
-            let transform = camera.projection_matrix * camera.view_matrix;
+            let camera = engine.displayed_camera();
+            let transform = camera.projection_matrix * engine.displayed_view_matrix();
             for (i, site) in plans.staged.iter().enumerate() {
                 let q = transform * site.position.extend(1.);
                 if q.w <= 0. || q.z < 0. || q.z > q.w {

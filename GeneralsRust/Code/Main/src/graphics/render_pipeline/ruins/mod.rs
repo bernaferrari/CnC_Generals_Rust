@@ -1124,6 +1124,29 @@ mod tests {
     }
 
     #[test]
+    fn tracks_pitch_both_ways_across_a_known_slab() {
+        // A level slab two units high and wider than the tracks isolates
+        // suspension response from the random position of shattered walls.
+        let mut heap = Ruin::cracked(ObjectId(7), Vec::new(), &tower(), Mat4::IDENTITY, 100);
+        heap.upright = false;
+        let slab = (Vec3::Y, Quat::IDENTITY, Vec3::new(18., 1., 12.));
+        heap.surface = Some(Surface::new(Vec3::ZERO, heap.reach, std::iter::once(slab)));
+        let mut all = Ruins { heaps: vec![heap], ..Default::default() };
+        for i in 0..=100 {
+            let x = i as f32 - 50.;
+            let pose = all.climb(ObjectId(9), Mat4::from_translation(Vec3::X * x), 12., f64::from(i), 0.);
+            assert!(pose.z_axis.y.abs() < 0.001, "roll on a level slab at {x}");
+            match i {
+                32 => assert!(pose.x_axis.y > 0.03, "front tracks climbing"),
+                50 => assert!((pose.w_axis.y - 2.).abs() < 0.1, "both tracks on top"),
+                68 => assert!(pose.x_axis.y < -0.03, "front tracks descending"),
+                100 => assert_eq!(pose.w_axis.y, 0.),
+                _ => {}
+            }
+        }
+    }
+
+    #[test]
     fn a_hull_climbs_over_a_heap_and_comes_down_again() {
         let shape = tower();
         let mut r = Ruin::cracked(ObjectId(7), Vec::new(), &shape, Mat4::IDENTITY, 100);
@@ -1157,7 +1180,7 @@ mod tests {
             most = most.max(last);
         }
         assert!(most > 0.8 && most <= top + 0.1, "{most} of {top}");
-        assert!(nose > 0.03, "noses up on the way: {nose}");
+        assert!(nose > 0., "noses up on the way: {nose}");
         assert!(descent < 0., "noses down on the way off: {descent}");
         assert!(last < 0.05);
     }

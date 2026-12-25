@@ -459,6 +459,13 @@ pub struct RenderableObjectData {
     pub rappeller_count: u16,
     /// Structure production queue (empty for non-buildings).
     pub production_queue: Vec<PresentationProductionItem>,
+    /// Only relevant for a non-empty queue. Commands still revalidate on execution.
+    #[cfg(gpui_menu_native)]
+    #[serde(skip)]
+    pub(crate) can_repeat_production: bool,
+    #[cfg(gpui_menu_native)]
+    #[serde(skip)]
+    pub(crate) can_reorder_production: bool,
     /// Host BuildingData production pause.
     #[serde(default)]
     pub production_paused: bool,

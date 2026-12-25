@@ -474,11 +474,8 @@ impl GeneralsGpuiHostView {
             })));
             // Airfield parking is reserved at admission. Leave its door order
             // alone, and don't offer repeat for one-slot modded producers.
-            let can_move = n > 2 && engine.game_logic.airfield_parking_capacity(id).is_none();
-            let can_repeat = engine
-                .game_logic
-                .host_object(id)
-                .is_some_and(|o| engine.game_logic.production_max_queue_entries_for_object(o) > 1);
+            let can_move = n > 2 && producer.can_reorder_production;
+            let can_repeat = producer.can_repeat_production;
             for (index, item) in producer.production_queue.iter().enumerate() {
                 let slot = QueueSlot::read(epoch, producer, index);
                 let label = engine.hud_template_label(&item.template_name);

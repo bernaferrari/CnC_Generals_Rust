@@ -501,19 +501,31 @@ impl GameLogic {
 
     /// Sorted template names (first 512) frozen into every PresentationFrame.
     /// Rebuilt only when the template set changes, not per presentation update.
-    pub(crate) fn presentation_known_template_names(&self) -> std::sync::Arc<Vec<String>> {
-        if let Some((count, names)) = self.known_template_names_cache.borrow().as_ref() {
-            if *count == self.templates.len() {
-                return std::sync::Arc::clone(names);
-            }
+    pub(crate) fn presentation_templates(&self) -> crate::presentation_frame::PresentationTemplates {
+        if let Some(cached) = self.known_template_names_cache.borrow().as_ref()
+            && cached.count == self.templates.len()
+        {
+            return cached.clone();
         }
         let mut names: Vec<String> = self.templates.keys().cloned().collect();
         names.sort();
         names.truncate(512);
-        let names = std::sync::Arc::new(names);
-        *self.known_template_names_cache.borrow_mut() =
-            Some((self.templates.len(), std::sync::Arc::clone(&names)));
-        names
+        let frozen = crate::presentation_frame::PresentationTemplates {
+            count: self.templates.len(),
+            names: std::sync::Arc::new(names),
+            #[cfg(gpui_menu_native)]
+            hud: self.templates.iter().map(|(name, t)| {
+                let data = crate::presentation_frame::HudTemplate {
+                    label: t.display_name.clone(),
+                    image: self.planned_cameo(name),
+                    energy: t.energy_production,
+                    seconds: t.build_time,
+                };
+                (name.clone(), data)
+            }).collect::<std::collections::HashMap<_, _>>().into(),
+        };
+        *self.known_template_names_cache.borrow_mut() = Some(frozen.clone());
+        frozen
     }
 
     pub fn build_facility_template_names(&self) -> std::sync::Arc<std::collections::HashSet<String>> {

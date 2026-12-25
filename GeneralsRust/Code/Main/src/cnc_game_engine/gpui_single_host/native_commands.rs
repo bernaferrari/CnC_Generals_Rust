@@ -291,11 +291,8 @@ fn tip(engine: &CnCGameEngine, command: &NativeCommand) -> HudTip {
     }
     let mut detail = engine.native_hud_text(&button.descriptive_text);
     if let Some(frame) = engine.last_presentation_frame.as_ref()
-        && let Some(delta) = engine
-            .game_logic
-            .get_templates()
-            .get(&button.object)
-            .and_then(|t| t.energy_production)
+        && let Some(delta) = frame.hud_templates.get(&button.object)
+            .and_then(|t| t.energy)
             .filter(|d| *d != 0)
     {
         if !detail.is_empty() {
@@ -705,11 +702,9 @@ impl GeneralsGpuiHostView {
                 let over = inspect && self.hovered_order == Some(index);
                 if over && tips {
                     let data = command_tip(engine);
-                    let seconds = engine
-                        .game_logic
-                        .get_templates()
-                        .get(&command.button.object)
-                        .map(|t| t.build_time)
+                    let seconds = engine.last_presentation_frame.as_ref()
+                        .and_then(|frame| frame.hud_templates.get(&command.button.object))
+                        .map(|t| t.seconds)
                         .filter(|n| n.is_finite() && *n > 0.);
                     let (y, inset) = if let Some([_, y, _, _]) = rect {
                         (s.grid_y() + y, 0.)

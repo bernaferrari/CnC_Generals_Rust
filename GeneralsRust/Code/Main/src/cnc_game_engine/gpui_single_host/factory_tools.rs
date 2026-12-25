@@ -275,8 +275,8 @@ impl FactoryTools {
             .as_ref()
             .filter(|f| f.local_is_alive)?;
         let session = (engine.host_direct_visual_world_epoch, frame.local_player_id);
-        let camera = &engine.game_logic.session_view.camera;
-        let transform = camera.projection_matrix * camera.view_matrix;
+        let camera = engine.displayed_camera();
+        let transform = camera.projection_matrix * engine.displayed_view_matrix();
         let (dw, dh) = camera.viewport.display_size();
         let (x, y, w, h) = camera.viewport.pixel_rect();
         if dw == 0 || dh == 0 {

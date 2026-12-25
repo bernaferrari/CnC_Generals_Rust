@@ -130,6 +130,7 @@ impl GeneralsGpuiHostView {
         {
             return None;
         }
+        let sciences = engine.last_presentation_frame.as_ref()?.hud_definitions.sciences.clone();
         let rank = state.rank_level.max(1);
         let points = state.available_points.max(0);
         let progress = state.experience_progress.clamp(0., 1.);
@@ -179,16 +180,7 @@ impl GeneralsGpuiHostView {
             let required = [1, 3, 5][tier];
             let unlocked = rank >= required || buttons.iter().any(|b| b.2 || b.3);
             let groups = branches(buttons, |next, previous| {
-                engine
-                    .game_logic
-                    .receiving_module_content
-                    .as_ref()
-                    .and_then(|content| {
-                        content
-                            .science_facts_ref()
-                            .definitions()
-                            .find_science_info(next.1)
-                    })
+                sciences.as_ref().and_then(|facts| facts.definitions().find_science_info(next.1))
                     .is_some_and(|info| info.prereq_sciences.contains(&previous.1))
             });
             let (singles, upgrades): (Vec<_>, Vec<_>) =
@@ -231,16 +223,7 @@ impl GeneralsGpuiHostView {
                                 );
                         }
 
-                        let info = engine
-                            .game_logic
-                            .receiving_module_content
-                            .as_ref()
-                            .and_then(|content| {
-                                content
-                                    .science_facts_ref()
-                                    .definitions()
-                                    .find_science_info(science)
-                            });
+                        let info = sciences.as_ref().and_then(|facts| facts.definitions().find_science_info(science));
                         let cost = info
                             .map(|i| i.science_purchase_point_cost)
                             .unwrap_or_default();

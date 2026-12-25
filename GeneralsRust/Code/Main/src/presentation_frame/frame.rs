@@ -186,8 +186,49 @@ impl<'a> IntoIterator for &'a mut FrameObjects {
     }
 }
 
+// UpgradeCenter shares its immutable catalog and detaches on an INI override.
+#[cfg(gpui_menu_native)]
+#[derive(Clone, Default, Debug)]
+pub(crate) struct HudDefinitions {
+    pub upgrades: game_engine::common::system::upgrade::UpgradeCenter,
+    pub sciences: Option<std::sync::Arc<game_engine::common::rts::science::ScienceNameFacts>>,
+}
+
+#[cfg(gpui_menu_native)]
+impl PartialEq for HudDefinitions {
+    fn eq(&self, other: &Self) -> bool {
+        std::ptr::eq(self.upgrades.get_all_upgrades(), other.upgrades.get_all_upgrades())
+            && self.sciences.as_ref().map(std::sync::Arc::as_ptr)
+                == other.sciences.as_ref().map(std::sync::Arc::as_ptr)
+    }
+}
+
+#[derive(Clone)]
+pub(crate) struct PresentationTemplates {
+    pub count: usize,
+    pub names: std::sync::Arc<Vec<String>>,
+    #[cfg(gpui_menu_native)]
+    pub hud: std::sync::Arc<std::collections::HashMap<String, HudTemplate>>,
+}
+
+#[cfg(gpui_menu_native)]
+#[derive(Debug, PartialEq)]
+pub(crate) struct HudTemplate {
+    pub label: String,
+    pub image: Option<String>,
+    pub energy: Option<i32>,
+    pub seconds: f32,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct PresentationFrame {
+    /// Static display facts from the same template version as this scene.
+    #[cfg(gpui_menu_native)]
+    #[serde(skip)]
+    pub(crate) hud_definitions: HudDefinitions,
+    #[cfg(gpui_menu_native)]
+    #[serde(skip)]
+    pub(crate) hud_templates: std::sync::Arc<std::collections::HashMap<String, HudTemplate>>,
     #[serde(skip)]
     pub(crate) asset_owner: PresentationAssetOwner,
     /// Session decisions captured once per publication, including the target

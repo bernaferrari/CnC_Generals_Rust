@@ -80,7 +80,7 @@ impl CnCGameEngine {
     fn production_cameo(&self, item: &PresentationProductionItem) -> Option<String> {
         let template = &item.template_name;
         let art = if item.is_upgrade {
-            self.game_logic.upgrade_template(template).map(|upgrade| {
+            self.last_presentation_frame.as_ref()?.hud_definitions.upgrades.find_upgrade(template).map(|upgrade| {
                 upgrade
                     .get_button_image()
                     .map(|image| image.get_name())
@@ -219,9 +219,9 @@ pub(super) fn render_builder_site(
     let epoch = engine.host_direct_visual_world_epoch;
     let label = engine.hud_template_label(&template);
     let sweep_here = rewind.is_some() || !grid_has_progress(engine, &template, false);
-    let image = engine
-        .game_logic
-        .planned_cameo(&template)
+    let image = engine.last_presentation_frame.as_ref()
+        .and_then(|frame| frame.hud_templates.get(&template))
+        .and_then(|t| t.image.clone())
         .and_then(|key| engine.promotion_artwork(&key, &mut true));
     let mut cancel = div()
         .id("cancel-builder-site")

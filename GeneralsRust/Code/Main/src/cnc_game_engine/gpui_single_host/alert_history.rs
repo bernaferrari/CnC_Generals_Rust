@@ -130,8 +130,8 @@ impl GeneralsGpuiHostView {
             if rebuild {
                 let (_, (major, minor)) =
                     engine.game_logic.placement_preview_facts(&entry.template);
-                let camera = &engine.game_logic.session_view.camera;
-                let transform = camera.projection_matrix * camera.view_matrix;
+                let camera = engine.displayed_camera();
+                let transform = camera.projection_matrix * engine.displayed_view_matrix();
                 let (dw, dh) = camera.viewport.display_size();
                 let (x, y, w, h) = camera.viewport.pixel_rect();
                 let yaw = glam::Mat4::from_rotation_y(entry.facing);

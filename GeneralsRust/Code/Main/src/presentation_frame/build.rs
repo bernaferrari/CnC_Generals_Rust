@@ -1592,6 +1592,10 @@ impl PresentationFrame {
                     occupant_count,
                     rappeller_count: old_rappeller_count,
                     production_queue: _,
+                    #[cfg(gpui_menu_native)]
+                    can_repeat_production: _,
+                    #[cfg(gpui_menu_native)]
+                    can_reorder_production: _,
                     production_paused,
                     rally_point,
                     guard_position,
@@ -2274,6 +2278,12 @@ impl PresentationFrame {
                                 .collect()
                         })
                         .unwrap_or_default(),
+                    #[cfg(gpui_menu_native)]
+                    can_repeat_production: !computed_production_empty
+                        && logic.production_max_queue_entries_for_object(obj) > 1,
+                    #[cfg(gpui_menu_native)]
+                    can_reorder_production: !computed_production_empty
+                        && logic.airfield_parking_capacity(obj.id).is_none(),
                     production_paused: computed_production_paused,
                     rally_point: computed_rally_point,
                     guard_position: computed_guard_position,
@@ -3361,6 +3371,7 @@ impl PresentationFrame {
         let camera_attachment = logic.session_view.camera.camera_slave_mode.as_ref()
             .and_then(|mode| logic.owned_named_script_object(&mode.thing_template_name, None))
             .map(|id| logic.current_native_slave_source(id, local_player_id));
+        let templates = logic.presentation_templates();
         let mut frame = Self {
             use_shadow_decals,
             occluded_luminance,
@@ -3643,7 +3654,14 @@ impl PresentationFrame {
                 .fixed_step_diagnostics()
                 .accumulated_time_seconds,
             // Freeze template name keys for presentation-owned contains.
-            known_template_names: logic.presentation_known_template_names(),
+            known_template_names: templates.names,
+            #[cfg(gpui_menu_native)]
+            hud_templates: templates.hud,
+            #[cfg(gpui_menu_native)]
+            hud_definitions: super::HudDefinitions {
+                upgrades: logic.upgrade_definitions.clone(),
+                sciences: logic.receiving_module_content.as_ref().map(|content| content.science_facts()),
+            },
             #[cfg(feature = "game_client")]
             airborne: super::environment::visible_air(logic, &fow_grid),
             #[cfg(feature = "game_client")]

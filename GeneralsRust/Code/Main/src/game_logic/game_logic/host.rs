@@ -947,9 +947,9 @@ pub struct GameLogic {
     /// KindOf bitmask -> Debug KindOf names for the script query snapshot.
     pub(crate) script_kind_names_cache:
         std::cell::RefCell<std::collections::HashMap<u128, std::sync::Arc<Vec<String>>>>,
-    /// (template count, sorted names) for `presentation_known_template_names`.
+    /// Frozen template data shared by all draws until a content change.
     pub(crate) known_template_names_cache:
-        std::cell::RefCell<Option<(usize, std::sync::Arc<Vec<String>>)>>,
+        std::cell::RefCell<Option<crate::presentation_frame::PresentationTemplates>>,
     /// (template count, alias template names where `key != template.name`) for O(1)
     /// `literal_template_exists` negative lookups without scanning all 2,115 templates.
     pub(crate) template_alias_names_cache:

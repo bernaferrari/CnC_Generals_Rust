@@ -287,7 +287,7 @@ impl GeneralsGpuiHostView {
                 && event.pressed_button.is_none()
                 && self.engine.as_ref().is_some_and(|engine| {
                     !engine.is_windowed && engine.native_bar_visible() && engine.side_hud()
-                        && side_scroll_edge(position, engine.game_logic.session_view.camera.viewport.display_size(), engine.left_hud())
+                        && side_scroll_edge(position, engine.displayed_camera().viewport.display_size(), engine.left_hud())
                         && engine.modern_setting("ModernEdges", 0) > 0
                 })
                 && self.can_navigate(false);

@@ -40,10 +40,20 @@ impl CnCGameEngine {
         self.host_seed_presentation_after_match_start()
     }
 
+    /// The simulation worker swaps in an inert world. Its camera has no
+    /// relation to the viewport currently shown by the renderer.
+    pub(super) fn displayed_camera(&self) -> &crate::presentation_frame::camera::SessionCamera {
+        #[cfg(feature = "game_client")]
+        if let Some(view) = self.sim_worker.as_ref().and_then(|worker| worker.borrowed_view.as_ref()) {
+            return &view.camera;
+        }
+        &self.game_logic.session_view.camera
+    }
+
     /// Keep selection and terrain rays in the same view as the displayed scene.
     /// Commands and saves still read the unmodified simulation camera.
     pub(super) fn displayed_view_matrix(&self) -> glam::Mat4 {
-        let camera = &self.game_logic.session_view.camera;
+        let camera = self.displayed_camera();
         let offset = camera.camera_position - self.render_limit.displayed_eye(camera.camera_position);
         if offset == glam::Vec3::ZERO {
             camera.view_matrix
