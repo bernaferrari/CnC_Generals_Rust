@@ -320,7 +320,97 @@ fn upload_geometry(
     range.len()
 }
 
+struct IndexedGround {
+    vertices: Vec<TerrainVertex>,
+    indices: Vec<u32>,
+    static_colors: Vec<[f32; 4]>,
+}
+
 impl TerrainVisualImpl {
+    /// The terrain shader samples the quilt in world space. Neighbouring
+    /// cells share all corner attributes, but choose their own diagonal.
+    fn indexed_ground(&self, chunk: &crate::terrain::chunk::TerrainChunk) -> IndexedGround {
+        let ground = self.height_map.as_ref().map(|map| TerrainReceiverHeight {
+            map,
+            classes: &self.source_tile_classes,
+            surfaces: &self.source_surfaces,
+        });
+        let mut vertices = Vec::with_capacity(chunk.vertices.len());
+        let mut static_colors = Vec::with_capacity(chunk.vertices.len());
+        let mut indices = Vec::with_capacity(chunk.indices.len());
+        let mut add_vertex = |i: usize| {
+            let mut v = chunk.vertices[i];
+            if let Some(ground) = &ground {
+                (v.meadow_edge, v.surface_cover) =
+                    surface_corner(ground.map, ground.surfaces, &self.source_tiles, v.position);
+            }
+            // A live remesh may already carry pulse lighting. Restore static
+            // diffuse before baking the current scene lights exactly once.
+            v.color = chunk.base_colors.get(i).copied().unwrap_or(v.color);
+            let index = vertices.len() as u32;
+            vertices.push(v);
+            static_colors.push(v.color);
+            index
+        };
+
+        let cells = chunk.indices.chunks_exact(6);
+        if cells.remainder().is_empty() && cells.clone().all(|q| q[3] == q[0] && q[4] == q[2]) {
+            // Keep only referenced vertices, in first-use order. Missing cells
+            // must not enlarge the bounds used for lighting and grass culling.
+            let mut remap = vec![u32::MAX; chunk.vertices.len()];
+            for q in cells {
+                let corners = [q[0], q[1], q[2], q[5]].map(|i| i as usize);
+                if corners.iter().any(|&i| i >= chunk.vertices.len()) {
+                    continue;
+                }
+                let [a, b, c, d] = corners.map(|i| {
+                    if remap[i] == u32::MAX {
+                        remap[i] = add_vertex(i);
+                    }
+                    remap[i]
+                });
+                let flip = ground.as_ref().is_some_and(|ground| {
+                    let [x, z] = corners.iter().fold([0.0f32; 2], |[x, z], &i| {
+                        let p = chunk.vertices[i].position;
+                        [x + p[0] * 0.25, z + p[2] * 0.25]
+                    });
+                    let (x, y) = height_map_cell_at_world(ground.map, x, z);
+                    ground.flip_state(x, y)
+                });
+                let triangles = if flip {
+                    [a, b, d, b, c, d]
+                } else {
+                    [a, b, c, a, c, d]
+                };
+                indices.extend_from_slice(&triangles);
+            }
+        } else {
+            // Non-grid inputs retain their original vertex order and the
+            // legacy diagonal lookup for any complete cells in the stream.
+            for i in 0..chunk.vertices.len() {
+                add_vertex(i);
+            }
+            indices.extend_from_slice(&chunk.indices);
+            if let Some(ground) = &ground {
+                for (q, v) in indices
+                    .chunks_exact_mut(6)
+                    .zip(chunk.vertices.iter().step_by(4))
+                {
+                    let (x, y) = height_map_cell_at_world(ground.map, v.position[0], v.position[2]);
+                    if q[3] == q[0] && q[4] == q[2] && ground.flip_state(x, y) {
+                        let a = q[0];
+                        q.copy_from_slice(&[a, a + 1, a + 3, a + 1, a + 2, a + 3]);
+                    }
+                }
+            }
+        }
+        IndexedGround {
+            vertices,
+            indices,
+            static_colors,
+        }
+    }
+
     pub fn impact_surface_at(&self, x: f32, y: f32) -> crate::terrain::scorch_mesh::ImpactSurface {
         if let Some(surface) = self.road_impact_surfaces.at(x, y) {
             return surface;
@@ -497,18 +587,14 @@ impl TerrainVisualImpl {
         let mut indices_uploaded = 0usize;
         let mut mesh_upload_elapsed = std::time::Duration::ZERO;
         for &chunk_id in &visible_chunk_ids {
-            let (chunk_revision, has_chunk_geometry) = match self.chunk_manager.get_chunk(chunk_id)
-            {
-                Some(chunk) => (
-                    chunk.geometry_revision,
-                    !(chunk.vertices.is_empty() || chunk.indices.is_empty()),
-                ),
-                None => continue,
+            let Some(chunk) = self.chunk_manager.get_chunk(chunk_id) else {
+                continue;
             };
+            let chunk_revision = chunk.geometry_revision;
 
             // A revision can remove the last triangle. Do not draw the
             // previous mesh or its meadow over a newly opened gap.
-            if !has_chunk_geometry {
+            if chunk.vertices.is_empty() || chunk.indices.is_empty() {
                 self.chunk_meshes.remove(&chunk_id);
                 continue;
             }
@@ -536,59 +622,11 @@ impl TerrainVisualImpl {
             if needs_mesh_upload {
                 let upload_started = crate::ClientInstant::now();
 
-                let (chunk_vertices, chunk_indices, chunk_base_colors) =
-                    match self.chunk_manager.get_chunk(chunk_id) {
-                        Some(chunk) => (
-                            chunk.vertices.as_slice(),
-                            chunk.indices.as_slice(),
-                            chunk.base_colors.as_slice(),
-                        ),
-                        None => continue,
-                    };
-
-                // C++ HeightMapRenderObjClass fills four vertices per cell, so
-                // each cell carries its own tile UVs and texture class. The
-                // shared-vertex grid interpolated UVs across neighbouring
-                // cells (mirrored quarters, one tile repeated everywhere).
-                // Expansion owns only its four-corner output; do not clone the
-                // source shared-vertex mesh merely to read it once.
-                let (mut gpu_vertices, mut chunk_indices, chunk_base_colors, cell_centers) =
-                    expand_cells_to_unique_vertices(
-                        chunk_vertices,
-                        chunk_indices,
-                        chunk_base_colors,
-                    );
-                if let Some(map) = self.height_map.as_ref() {
-                    let ground = TerrainReceiverHeight {
-                        map,
-                        classes: &self.source_tile_classes,
-                        surfaces: &self.source_surfaces,
-                    };
-                    for (quad, center) in chunk_indices.chunks_exact_mut(6)
-                        .zip(cell_centers.iter().step_by(4))
-                    {
-                        let (x, y) = height_map_cell_at_world(map, center[0], center[1]);
-                        if quad[3] == quad[0] && quad[4] == quad[2] && ground.flip_state(x, y) {
-                            let base = quad[0];
-                            quad.copy_from_slice(&[base, base + 1, base + 3, base + 1, base + 2, base + 3]);
-                        }
-                    }
-                }
-
-                for (vert_index, vertex) in gpu_vertices.iter_mut().enumerate() {
-                    if let Some(hm) = self.height_map.as_ref() {
-                        (vertex.meadow_edge, vertex.surface_cover) = surface_corner(hm, &self.source_surfaces, &self.source_tiles, vertex.position);
-                    }
-                    // C++ vbMirror / getStaticDiffuse, then doTheDynamicLight.
-                    // Leftover chunk.vertices may already be pulse-lit; start
-                    // from base_colors so a live remesh does not double-apply.
-                    vertex.color = chunk_base_colors
-                        .get(vert_index)
-                        .copied()
-                        .unwrap_or(vertex.color);
-                }
-                let static_colors: Vec<[f32; 4]> =
-                    gpu_vertices.iter().map(|vertex| vertex.color).collect();
+                let IndexedGround {
+                    vertices: mut gpu_vertices,
+                    indices: mut chunk_indices,
+                    static_colors,
+                } = self.indexed_ground(chunk);
                 let light_bounds = ChunkLightBounds::new(&gpu_vertices);
                 let light_mode = ChunkLightMode::for_scene(light_bounds.as_ref(), &scene_lights);
                 let mut light_runs = LightRun::build(&gpu_vertices);
@@ -1548,6 +1586,7 @@ impl TerrainVisualImpl {
 #[cfg(test)]
 mod chunk_buffer_update_tests {
     use super::*;
+    use crate::terrain::chunk::TerrainChunk;
 
     fn sample_vertex(x: f32, z: f32, y: f32) -> TerrainVertex {
         TerrainVertex::from_components(
@@ -1577,6 +1616,173 @@ mod chunk_buffer_update_tests {
             far_attenuation: true,
             enabled: true,
         }
+    }
+
+    fn expanded_ground(visual: &TerrainVisualImpl, chunk: &TerrainChunk) -> IndexedGround {
+        let (mut vertices, mut indices, bases, centers) =
+            expand_cells_to_unique_vertices(&chunk.vertices, &chunk.indices, &chunk.base_colors);
+        if let Some(map) = &visual.height_map {
+            let ground = TerrainReceiverHeight {
+                map,
+                classes: &visual.source_tile_classes,
+                surfaces: &visual.source_surfaces,
+            };
+            for (q, center) in indices.chunks_exact_mut(6).zip(centers.iter().step_by(4)) {
+                let (x, y) = height_map_cell_at_world(map, center[0], center[1]);
+                if q[3] == q[0] && q[4] == q[2] && ground.flip_state(x, y) {
+                    let a = q[0];
+                    q.copy_from_slice(&[a, a + 1, a + 3, a + 1, a + 2, a + 3]);
+                }
+            }
+            for v in &mut vertices {
+                (v.meadow_edge, v.surface_cover) = surface_corner(
+                    map,
+                    &visual.source_surfaces,
+                    &visual.source_tiles,
+                    v.position,
+                );
+            }
+        }
+        for (i, v) in vertices.iter_mut().enumerate() {
+            v.color = bases.get(i).copied().unwrap_or(v.color);
+        }
+        let static_colors = vertices.iter().map(|v| v.color).collect();
+        IndexedGround {
+            vertices,
+            indices,
+            static_colors,
+        }
+    }
+
+    fn assert_same_triangles(mesh: &IndexedGround, reference: &IndexedGround) {
+        assert_eq!(mesh.indices.len(), reference.indices.len());
+        for (corner, (&i, &j)) in mesh.indices.iter().zip(&reference.indices).enumerate() {
+            assert_eq!(
+                bytemuck::bytes_of(&mesh.vertices[i as usize]),
+                bytemuck::bytes_of(&reference.vertices[j as usize]),
+                "triangle corner {corner}"
+            );
+            assert_eq!(
+                bytemuck::bytes_of(&mesh.static_colors[i as usize]),
+                bytemuck::bytes_of(&reference.static_colors[j as usize]),
+                "meadow lighting at corner {corner}"
+            );
+        }
+    }
+
+    #[test]
+    fn indexed_ground_matches_expanded_triangles_through_relighting_and_partition() {
+        use crate::terrain::{scorch_mesh::ImpactSurface, textures::BlendTileInfo};
+
+        let mut visual = TerrainVisualImpl::new();
+        let mut map = HeightMap::new(33, 33, 255., 10.);
+        map.blended_tiles = vec![
+            BlendTileInfo::default(),
+            BlendTileInfo {
+                blend_ndx: 4,
+                right_diagonal: 1,
+                ..Default::default()
+            },
+        ];
+        for layer in map.blend_tile_ndxes.iter_mut().step_by(3) {
+            *layer = 1;
+        }
+        map.tile_ndxes[40] = 4;
+        visual.height_map = Some(map);
+        visual.source_surfaces = vec![ImpactSurface::Turf, ImpactSurface::Sand];
+        for (i, bgra) in [[40, 160, 50, 255], [50, 100, 150, 255]].iter().enumerate() {
+            let mut tile = TileData::new();
+            for pixel in tile.data.chunks_exact_mut(4) {
+                pixel.copy_from_slice(bgra);
+            }
+            tile.update_mips();
+            visual.source_tiles[i] = Some(tile);
+        }
+        let mut chunk = TerrainChunk::new(0, Vec3::new(160., 0., 160.), 320.);
+        chunk.heights = vec![vec![0.; 33]; 33];
+        chunk.heights[8][10] = 25.;
+        chunk.generate_geometry(33).unwrap();
+        for (i, v) in chunk.vertices.iter_mut().enumerate() {
+            v.color = [1., 0., 0., 0.25];
+            v.blend_weights[1] = (i % 7) as f32 / 7.;
+            v.blend_texture_slot = (i % 3) as u32;
+            chunk.base_colors[i] = [0.23, 0.41, (i % 9) as f32 / 9., 0.87];
+        }
+        chunk.base_colors.pop(); // The last vertex falls back to its own color.
+        let mut mesh = visual.indexed_ground(&chunk);
+        let mut reference = expanded_ground(&visual, &chunk);
+        assert_eq!(mesh.vertices.len(), 33 * 33);
+        assert_eq!(reference.vertices.len(), 32 * 32 * 4);
+        assert_eq!(mesh.indices.len(), 32 * 32 * 6);
+        assert_eq!(mesh.indices[3], mesh.indices[1]); // Authored diagonal.
+        assert_eq!(mesh.indices[9], mesh.indices[6]); // Default diagonal.
+        assert!(mesh.vertices.iter().any(|v| v.meadow_edge[1] > 0));
+        assert!(mesh.vertices.iter().any(|v| v.surface_cover[0] > 0));
+        assert_same_triangles(&mesh, &reference);
+
+        let mut runs = LightRun::build(&mesh.vertices);
+        let mut original_runs = LightRun::build(&reference.vertices);
+        let lights = [
+            point_light(7., 11., 5., [1., 0.4, 0.2], 50.),
+            point_light(260., 290., 12., [0.2, 0.4, 1.], 60.),
+            point_light(900., 20., 4., [1.; 3], 20.),
+        ];
+        for scene in [&lights[..], &lights[1..], &lights[2..], &lights[3..]] {
+            LightRun::update(
+                &mut original_runs,
+                &mut reference.vertices,
+                &reference.static_colors,
+                scene,
+            );
+            if scene.len() == lights.len() {
+                LightRun::update(&mut runs, &mut mesh.vertices, &mesh.static_colors, scene);
+                assert!(mesh.vertices[0].color[0] > mesh.static_colors[0][0]);
+            } else {
+                update_light_runs_dirty_spans(
+                    &mut runs,
+                    &mut mesh.vertices,
+                    &mesh.static_colors,
+                    scene,
+                );
+            }
+            assert_same_triangles(&mesh, &reference);
+        }
+        assert!(
+            mesh.vertices
+                .iter()
+                .zip(&mesh.static_colors)
+                .all(|(v, &base)| v.color == base)
+        );
+
+        // The meadow sees map order. Opaque terrain and shroud replay see
+        // the same triangles after level and sloped cells are separated.
+        let level = partition_top_cells(&mesh.vertices, &mut mesh.indices);
+        assert!(level > 0 && (level as usize) < mesh.indices.len());
+        assert_eq!(
+            level,
+            partition_top_cells(&reference.vertices, &mut reference.indices)
+        );
+        assert_same_triangles(&mesh, &reference);
+    }
+
+    #[test]
+    fn indexed_ground_preserves_sparse_cells_and_triangle_fallback() {
+        let mut visual = TerrainVisualImpl::new();
+        let mut chunk = TerrainChunk::new(0, Vec3::ZERO, 10.);
+        chunk.vertices = (0..6).map(|i| sample_vertex(i as f32, 1., 2.)).collect();
+        chunk.indices = vec![4, 1, 3, 4, 3, 2, 0, 2, 4, 0, 4, 9];
+        let mesh = visual.indexed_ground(&chunk);
+        assert_eq!(mesh.vertices.len(), 4);
+        assert_eq!(mesh.indices.len(), 6);
+        assert_same_triangles(&mesh, &expanded_ground(&visual, &chunk));
+
+        visual.height_map = Some(HeightMap::new(3, 3, 0., 10.));
+        chunk.indices = vec![0, 1, 2, 0, 2, 3, 3, 4, 5];
+        let mut mesh = visual.indexed_ground(&chunk);
+        assert_eq!(mesh.indices, chunk.indices);
+        assert_same_triangles(&mesh, &expanded_ground(&visual, &chunk));
+        assert_eq!(partition_top_cells(&mesh.vertices, &mut mesh.indices), 6);
+        assert_eq!(&mesh.indices[6..], &[3, 4, 5]);
     }
 
     #[test]

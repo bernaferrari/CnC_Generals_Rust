@@ -190,8 +190,9 @@ fn texture_matches_class_name(texture: &TerrainTexture, class_name: &str) -> boo
         .is_some_and(|stem| stem.eq_ignore_ascii_case(class))
 }
 
-/// Expand the shared-vertex cell grid (`p0 p1 p2 / p0 p2 p3` per cell) into
-/// four vertices per cell. Returns the cell centre (world x/z) per vertex.
+/// Former four-vertices-per-cell layout, retained as a differential test
+/// reference for the indexed ground mesh.
+#[cfg(test)]
 fn expand_cells_to_unique_vertices(
     vertices: &[TerrainVertex],
     indices: &[u32],
@@ -655,7 +656,8 @@ fn authored_road_texture_name<'a>(
 /// the shader's side projection (0.19) and outcrop (1 - 0.035) cutoffs.
 fn partition_top_cells(vertices: &[TerrainVertex], indices: &mut [u32]) -> u32 {
     let mut end = 0;
-    for start in (0..indices.len()).step_by(6) {
+    // A triangle list may end with a single face. Leave it in the general batch.
+    for start in (0..indices.len() / 6 * 6).step_by(6) {
         let cell = &indices[start..start + 6];
         if cell.iter().all(|&index| {
             let Some(v) = vertices.get(index as usize) else { return false };
