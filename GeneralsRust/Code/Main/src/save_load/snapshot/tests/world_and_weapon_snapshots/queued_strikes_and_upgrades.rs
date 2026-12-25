@@ -909,7 +909,12 @@ fn overlapping_registry_owned_deliveries_survive_world_restore() {
     let mut source = GameLogic::new();
     ensure_strike_test_tank(&mut source);
     let caster = source.create_object("StrikeTestTank", Team::China, Vec3::new(-1000.0, 0.0, 0.0)).unwrap();
-    let victim = source.create_object("StrikeTestTank", Team::USA, Vec3::ZERO).unwrap();
+    // All three shells share an epicenter. Keep the victim on the exposed
+    // rim inside their 50-unit full-damage radius so the first crater cannot
+    // shelter it from later shells and mask the exact delivery count.
+    let victim = source
+        .create_object("StrikeTestTank", Team::USA, Vec3::new(48.0, 0.0, 0.0))
+        .unwrap();
     let object = source.host_object_mut(victim).unwrap();
     object.health.current = 10000.0;
     object.health.maximum = 10000.0;

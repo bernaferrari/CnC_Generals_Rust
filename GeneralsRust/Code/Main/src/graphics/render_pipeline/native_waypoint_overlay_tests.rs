@@ -16,7 +16,7 @@ fn move_confirmation_is_one_ground_anchor_and_expires() {
         let path = marker(ms).unwrap();
         assert!(!needs_nodes(path.style));
         let mut vertices = Vec::new();
-        append_ribbon(&path, Vec3::Y * 60., &mut vertices);
+        append_ribbon(&path, Vec3::Y * 60., &mut vertices, |_| 1.);
         assert_eq!(vertices.len(), 6);
         assert!(vertices.iter().all(|v| v.position == anchor.to_array() && v.dashed == encoded));
     }
@@ -35,8 +35,10 @@ fn modern_route_dashes_stay_fixed_as_the_builder_approaches() {
     for x in [0., 3.] {
         path.origin.x = x;
         let mut packed = Vec::new();
-        append_ribbon(&path, Vec3::Y * 60., &mut packed);
+        append_ribbon(&path, Vec3::Y * 60., &mut packed, |_| 1.);
         assert!(packed.iter().all(|v| v.dashed == 1.));
+        let width = Vec3::from(packed[0].position).distance(Vec3::from(packed[1].position));
+        assert!((width - 4.).abs() < 0.001);
         assert_eq!(packed[0].uv[1], 25. - x);
         assert_eq!(packed[2].uv[1], 17.);
         assert_eq!(packed[6].uv[1], 17.);
@@ -52,7 +54,7 @@ fn waypoint_ribbon_uv_uses_goal_ordinals_and_preserves_miter_vertices() {
         style: WaypointPathStyle::Selected,
     };
     let mut packed = Vec::new();
-    append_ribbon(&path, Vec3::new(9.0, 60.0, 8.0), &mut packed);
+    append_ribbon(&path, Vec3::new(9.0, 60.0, 8.0), &mut packed, |_| 1.);
     assert_eq!(packed.len(), 12);
     assert_eq!(packed[0].uv, [0.0, 0.0]);
     assert_eq!(packed[2].uv, [0.0, 1.0]);
@@ -280,6 +282,8 @@ fn native_waypoint_ribbon_is_textured_always_depth_and_precedes_terrain_bibs() {
     let stroke = pixel(14, 30);
     let gap = pixel(19, 30);
     assert!(delta(with_lines[stroke], bare[stroke], 1) > 20);
+    let rim = pixel(14, 31);
+    assert!(delta(with_lines[stroke], with_lines[rim], 1) > 35);
     assert_eq!(with_lines[gap], bare[gap]);
     let selected = pixel(16, 20);
     let enemy = pixel(16, 40);

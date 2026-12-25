@@ -136,6 +136,7 @@ impl TerrainVisualImpl {
                 immediate_size: 0,
             });
 
+        self.release_blades();
         self.meadow = Some(Meadow::new(device, &shader, &camera_layout, &quilt.layout, &ground_memory_layout));
         self.quilt = Some(quilt);
 
@@ -528,7 +529,7 @@ impl TerrainVisualImpl {
 
         let ground_overlay_pipeline = |label, vertex_entry, vertex_layout, fragment, write_depth| {
             let pipeline_layout = match fragment {
-                "fs_main_placement" | "fs_texture_diffuse_placement" => &enhanced_layout,
+                "fs_main_placement" | "fs_texture_diffuse_placement" | "fs_bridge" => &enhanced_layout,
                 _ => &pipeline_layout,
             };
             device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
@@ -585,6 +586,9 @@ impl TerrainVisualImpl {
             RoadVertex::desc(),
             "fs_main",
             true,
+        ));
+        self.bridge_pipeline = Some(ground_overlay_pipeline(
+            "Bridge deck", "vs_main", RoadVertex::desc(), "fs_bridge", true,
         ));
         self.scorch_pipeline = Some(ground_overlay_pipeline(
             "Scorch relief", "vs_scorch", RoadVertex::desc(), "fs_scorch", false,

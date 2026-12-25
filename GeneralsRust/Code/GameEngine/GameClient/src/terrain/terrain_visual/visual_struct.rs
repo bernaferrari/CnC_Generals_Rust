@@ -235,6 +235,7 @@ pub struct TerrainVisualImpl {
     /// Terrain shaders
     meadow: Option<Meadow>,
     grass_enabled: bool,
+    scene_quality: TerrainQuality,
     terrain_pipeline: Option<GroundPipelines>,
     single_top_pipelines: Option<GroundPipelines>,
     terrain_depth_pipeline: Option<wgpu::RenderPipeline>,
@@ -260,6 +261,7 @@ pub struct TerrainVisualImpl {
     ground_memory_gpu: GroundMemoryGpuState,
     water_named_bind_groups: HashMap<String, NamedWaterBind>,
     road_pipeline: Option<wgpu::RenderPipeline>,
+    bridge_pipeline: Option<wgpu::RenderPipeline>,
     placement_road_pipelines: Option<[wgpu::RenderPipeline; 2]>,
     terrain_alpha_pipeline: Option<wgpu::RenderPipeline>,
     scorch_pipeline: Option<wgpu::RenderPipeline>,
@@ -348,6 +350,7 @@ pub struct TerrainVisualImpl {
     tree_decal_texture_requested: bool,
     /// Cached GPU meshes for W3D sectional/fixed bridges.
     bridge_meshes: Vec<GpuRoadMesh>,
+    bridge_decks: bridge_model::BridgeDecks,
     /// Cached GPU mesh for C++ terrain scorch marks.
     scorch_meshes: Vec<GpuRoadMesh>,
     /// Logical marks belong to this native terrain receiver.

@@ -90,6 +90,8 @@ mod display_clock;
 mod eva_delivery;
 mod fps_limiter;
 mod render_limit;
+#[cfg(feature = "game_client")]
+mod scene_options;
 pub use render_limit::RATES as PRESENTATION_RATES;
 mod golden_capture;
 mod host_authority;

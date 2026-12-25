@@ -83,7 +83,7 @@ pub struct MeshRenderManager {
     empty_illumination_buffer: Arc<wgpu::Buffer>,
     decal_queue: Vec<Arc<MeshClass>>,
     fvf_containers: Vec<Arc<DX8FVFCategoryContainer>>,
-    live_csm: crate::rendering::shadow_system::live_cascade_shadow::LiveCascadeShadowMap,
+    cascade_placeholder: crate::rendering::shadow_system::live_cascade_shadow::LiveCascadeShadowMap,
     model_groups: ModelGroupCache,
     skinned_groups: ModelGroupCache,
     dynamic_uniform_groups: SingleDynamicGroupCache,
@@ -139,8 +139,10 @@ impl MeshRenderManager {
         };
         let empty_vertex_color_buffer = empty_storage("MeshManager Empty Vertex Color Buffer");
         let empty_illumination_buffer = empty_storage("MeshManager Empty Illumination Buffer");
-        let live_csm =
-            crate::rendering::shadow_system::live_cascade_shadow::LiveCascadeShadowMap::new(device);
+        // This path draws decal and stencil shadows. Keep the four array
+        // bindings valid without allocating an unused full depth atlas.
+        let cascade_placeholder =
+            crate::rendering::shadow_system::live_cascade_shadow::LiveCascadeShadowMap::dummy(device);
 
         Self {
             renderer_3d: None,
@@ -164,7 +166,7 @@ impl MeshRenderManager {
             empty_illumination_buffer,
             decal_queue: Vec::new(),
             fvf_containers: Vec::new(),
-            live_csm,
+            cascade_placeholder,
             model_groups: Default::default(),
             skinned_groups: Default::default(),
             dynamic_uniform_groups: Default::default(),
@@ -699,7 +701,7 @@ impl MeshRenderManager {
             [0.0; 4], [0.0; 4],
             [projection.shroud_color[0], projection.shroud_color[1], projection.shroud_color[2], 1.0],
             glam::Vec3::ZERO, arena, Some(1.0), Some(1.0), Some(1.0),
-            Some(&self.live_csm), &mut self.model_groups,
+            Some(&self.cascade_placeholder), &mut self.model_groups,
         )?;
 
         resources.set_pipeline(render_pass, Arc::clone(&pipeline));
@@ -835,7 +837,7 @@ impl MeshRenderManager {
             mesh.construction_front, material_diffuse, material_specular, material_emissive,
             material_overrides, additive_ambient, arena,
             Some(visibility_alpha), Some(visibility_falloff), Some(is_explored),
-            Some(&self.live_csm), &mut self.model_groups,
+            Some(&self.cascade_placeholder), &mut self.model_groups,
         )?;
         resources.retain_buffer(Arc::clone(&camera_binds.buffer));
         resources.retain_buffer(Arc::clone(&model_binds.model_buffer));

@@ -24,7 +24,8 @@ fn tree_shader_applies_cutout_shroud_darken_and_sway() {
     let mut uniforms = TerrainUniforms {
         pulses: Default::default(), wakes: Default::default(), coastal_rocks: Default::default(), wash: Default::default(), sink_rings: Default::default(),
         water_bursts: Default::default(),
-            foliage_wind: Default::default(),
+        foliage_wind: Default::default(),
+        sun_meadow: visual.sun_meadow(),
         view_proj: Mat4::IDENTITY.to_cols_array_2d(),
         view_matrix: Mat4::IDENTITY.to_cols_array_2d(),
         projection_matrix: Mat4::IDENTITY.to_cols_array_2d(),
@@ -62,6 +63,13 @@ fn tree_shader_applies_cutout_shroud_darken_and_sway() {
         usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
         view_formats: &[],
     });
+    // Use a neutral *lit* texel for the alpha and shroud controls. With
+    // white vertex light, painted_sun gives these daylight gains in BGRA
+    // order. The exposed tip (fall.y = 1) receives 1.12 times that light.
+    // Balance the atlas once so 50% push-aside over shroud 128 is exactly
+    // 64 on every channel, independently of canopy depth and daylight hue.
+    let [b, g, r] = [0.965_f32, 1.007, 1.028]
+        .map(|gain| (255. / (1.12 * gain)).round() as u8);
     for mip in 0..3 {
         let width = atlas_size.width >> mip;
         let pixels: Vec<u8> = (0..width)
@@ -71,7 +79,7 @@ fn tree_shader_applies_cutout_shroud_darken_and_sway() {
                     1 => 112,
                     _ => 0,
                 };
-                [255, 255, 255, alpha]
+                if mip == 0 { [b, g, r, alpha] } else { [255, 255, 255, alpha] }
             })
             .collect();
         let mut copy = atlas.as_image_copy();
@@ -93,7 +101,7 @@ fn tree_shader_applies_cutout_shroud_darken_and_sway() {
         .into_iter()
         .flat_map(|(left, right, coord)| {
             [[left, -1.0], [right, -1.0], [right, 1.0], [left, 1.0]].map(|[x, y]| TreeGpuVertex {
-                fall: [0.; 2],
+                fall: [0., 1.],
                 scorch: 0.,
                 position: [x, y, 0.5],
                 color: [1.0; 3],
@@ -218,11 +226,10 @@ fn tree_shader_applies_cutout_shroud_darken_and_sway() {
         &[64, 64, 64, 96],
         "96 writes one fragment with shroud and C++ push-aside darkening"
     );
-    // Reduced motion still admits local illumination. A wake alone must
-    // neither move the canopy nor supply a light, and Classic must restore.
-    uniforms.camera_position[3] = 4.;
-    queue.write_buffer(&camera, 0, bytemuck::bytes_of(&uniforms));
+    // With motion disabled a wake cannot move the canopy or supply
+    // light. Explicit surface pulses still illuminate it.
     let still = render(&visual);
+    assert_eq!(still, image);
     uniforms.wakes[0] = [0., 1., 0., 8.];
     uniforms.wash.reindex(&uniforms.wakes);
     queue.write_buffer(&camera, 0, bytemuck::bytes_of(&uniforms));
@@ -237,7 +244,8 @@ fn tree_shader_applies_cutout_shroud_darken_and_sway() {
     assert!(flash[14] > still[14]);
     assert_eq!(&flash[12..14], &still[12..14]);
     assert_eq!(flash[15], still[15]);
-    uniforms.camera_position[3] = 0.;
+    // Light admission follows the pulse list, independently of motion.
+    uniforms.pulses = Default::default();
     queue.write_buffer(&camera, 0, bytemuck::bytes_of(&uniforms));
     assert_eq!(render(&visual), image);
 
@@ -264,7 +272,7 @@ fn tree_shader_applies_cutout_shroud_darken_and_sway() {
     visual.tree_meshes = vec![TerrainVisualImpl::upload_tree_mesh(
         &device, &canopy, &[0, 1, 2, 0, 2, 3, 4, 5, 6, 4, 6, 7],
     ).unwrap()];
-    uniforms.camera_position[3] = 12.;
+    uniforms.camera_position[3] = 8.;
     uniforms.pulses = Default::default();
     uniforms.wakes = Default::default();
     uniforms.wash = Default::default();
@@ -273,7 +281,7 @@ fn tree_shader_applies_cutout_shroud_darken_and_sway() {
         render(&visual)
     };
     let calm = draw(&uniforms);
-    // Same white texel at two branch heights: the outer crown catches
+    // Same neutral texel at two branch heights: the outer crown catches
     // more light without changing cutout coverage or washing snow green.
     assert!(calm[12] > calm[256 + 12] + 12);
     assert_eq!(calm[12], calm[13]);

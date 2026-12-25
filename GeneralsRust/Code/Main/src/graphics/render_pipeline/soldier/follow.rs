@@ -81,6 +81,10 @@ impl super::super::RenderPipeline {
         if self.soldiers.retained.is_empty() { return; }
         let tick = self.interpolation.shown_tick(frame.frame.0);
         let terrain = self.native_terrain.as_ref();
+        let camera = self.forward_pass.temporal_camera;
+        let height = self.forward_pass.renderer.engine.lock().surface_size().1 as f32;
+        let before = (self.soldiers.solves, self.soldiers.allocations);
+        let mut small = 0usize;
         for item in &mut self.render_items {
             let crate::graphics::render_item::PoseSource::Soldier(source) = item.pose_source else { continue };
             if item.presentation_opacity <= 0. { continue; }
@@ -91,6 +95,22 @@ impl super::super::RenderPipeline {
             let yaw = world.x_axis.z.atan2(world.x_axis.x);
             if tick <= motion.tick || (!motion.dead && root == motion.root && yaw == motion.yaw
                 && motion.velocity.length_squared() < 0.01) { continue; }
+            // Interpolate the root on every draw. For distant walkers, solve
+            // the cosmetic joints at most once per logic frame. Full collections
+            // still deliver every new pose, shot, selection and death immediately.
+            if !motion.engaged && !motion.dead && !motion.airborne && motion.health >= 1.
+                && item.selection_flash_intensity <= 0. && tick - motion.tick < 1.
+                && let Some(vp) = camera
+            {
+                let clip = vp * world.w_axis;
+                let top = clip + vp.y_axis * (13. * motion.scale);
+                if clip.w > 0. && top.w > 0.
+                    && (top.y / top.w - clip.y / clip.w).abs() * height < 52.
+                {
+                    small += 1;
+                    continue;
+                }
+            }
             let ground = |x, z| deck.or_else(|| {
                 terrain.and_then(|t| t.rendered_ground_height(x, z, relief))
                     .or_else(|| frame.world_env.sample_gameplay_terrain_height(x, z))
@@ -100,8 +120,14 @@ impl super::super::RenderPipeline {
             motion.root = root;
             motion.yaw = yaw;
             if let Some(palette) = self.soldiers.pose(key, &outfit, &Drive { motion, ground: &ground }, world) {
+                self.soldiers.retained[source as usize].motion = motion;
                 item.admitted_skin = Some(AdmittedSkin::Pose(palette));
             }
         }
+        log::debug!(
+            "Retained infantry: {} draws, {} sub-26px pose holds, {} solves, {} new palettes",
+            self.soldiers.retained.len(), small,
+            self.soldiers.solves - before.0, self.soldiers.allocations - before.1,
+        );
     }
 }

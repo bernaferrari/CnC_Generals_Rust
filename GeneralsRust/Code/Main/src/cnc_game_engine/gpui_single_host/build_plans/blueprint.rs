@@ -861,7 +861,7 @@ fn blueprint_groups_repeats_without_reordering_research() {
 // Save pending input separately from the authoritative GameState archive.
 // A slot may be overwritten or copied without its companion.
 #[derive(serde::Serialize, serde::Deserialize)]
-struct SavedPlans {
+pub(in crate::cnc_game_engine) struct SavedPlans {
     save_date: std::time::SystemTime,
     archive_crc: u32,
     player: u32,
@@ -883,6 +883,12 @@ fn archive_crc(path: &std::path::Path) -> std::io::Result<u32> {
 }
 
 impl SavedPlans {
+    pub(in crate::cnc_game_engine) fn encode_for_archive(mut self, archive: &[u8]) -> std::io::Result<Vec<u8>> {
+        self.archive_crc = crc32fast::hash(archive);
+        Ok(serde_json::to_vec(&self)?)
+    }
+
+
     fn read(path: &std::path::Path, date: std::time::SystemTime, player: u32) -> Option<Self> {
         let companion = path.with_extension("plans.json");
         if std::fs::metadata(&companion).ok()?.len() > 4 * 1024 * 1024 {
@@ -946,6 +952,23 @@ impl CnCGameEngine {
         save_date: std::time::SystemTime,
     ) {
         let companion = path.with_extension("plans.json");
+        let Some(mut saved) = self.capture_pending_plans(save_date) else {
+            let _ = std::fs::remove_file(companion);
+            return;
+        };
+        let mut write = || -> std::io::Result<()> {
+            saved.archive_crc = archive_crc(path)?;
+            crate::save_load::replace_save_file(&companion, &serde_json::to_vec(&saved)?)
+        };
+        if let Err(err) = write() {
+            log::warn!("Could not save pending construction: {err}");
+        }
+    }
+
+    pub(in crate::cnc_game_engine) fn capture_pending_plans(
+        &self,
+        save_date: std::time::SystemTime,
+    ) -> Option<SavedPlans> {
         let plans = &self.build_plans;
         let player = self.current_player_id;
         if !self.modern_production_enabled()
@@ -953,30 +976,24 @@ impl CnCGameEngine {
                 && plans.schedule.count() == 0
                 && self.planned_orders.pending_buildings().next().is_none())
         {
-            let _ = std::fs::remove_file(companion);
-            return;
+            return None;
         }
-        let write = || -> std::io::Result<()> {
-            let mut saved = SavedPlans {
-                save_date,
-                archive_crc: archive_crc(path)?,
-                player,
-                staged: plans.staged.clone(),
-                schedule: plans.schedule.clone(),
-            };
-            for (name, facing, position) in self.planned_orders.pending_buildings() {
-                saved.defer_construction(
-                    name,
-                    facing,
-                    position,
-                    self.game_logic.get_current_frame(),
-                );
-            }
-            crate::save_load::replace_save_file(&companion, &serde_json::to_vec(&saved)?)
+        let mut saved = SavedPlans {
+            save_date,
+            archive_crc: 0,
+            player,
+            staged: plans.staged.clone(),
+            schedule: plans.schedule.clone(),
         };
-        if let Err(err) = write() {
-            log::warn!("Could not save pending construction: {err}");
+        for (name, facing, position) in self.planned_orders.pending_buildings() {
+            saved.defer_construction(
+                name,
+                facing,
+                position,
+                self.game_logic.get_current_frame(),
+            );
         }
+        Some(saved)
     }
 
     pub(in crate::cnc_game_engine) fn restore_pending_plans(

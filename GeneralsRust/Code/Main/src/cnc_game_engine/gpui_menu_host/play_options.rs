@@ -46,6 +46,13 @@ impl super::super::CnCGameEngine {
 
 const PLAY_PREFIX: &str = "GPUI:Play:";
 
+// Saved names predate the accessibility page. Only the input scheme should
+// depend on the camera mode, even for profiles written by older builds.
+pub(in crate::cnc_game_engine) fn independent_of_camera(key: &str) -> bool {
+    matches!(key, "ModernText" | "ModernContrast" | "ModernCaptions" | "ModernHealth"
+        | "ModernMotion" | "ModernShake" | "ModernCursor")
+}
+
 impl GpuiMenuHost {
     /// Pace accepted replies on wall time so fast-forward and high refresh
     /// rates cannot make them chatter. Suppressed clicks never extend the gap.
@@ -111,7 +118,7 @@ impl GpuiMenuHost {
         // A change of control style or key layout can hide subsequent
         // requests already queued by the previous frame.
         if key == "HudPosition" && !self.hud_enabled
-            || !self.pending_modern_camera && (key.starts_with("Modern") || key.starts_with("Letter"))
+            || !self.pending_modern_camera && !independent_of_camera(key) && (key.starts_with("Modern") || key.starts_with("Letter"))
             || key.starts_with("Letter") && self.draft.value("ModernKeys") != 0
         {
             return false;
@@ -131,16 +138,28 @@ const SPEED: &[i32] = &[100, 50, 75, 125, 150, 200];
 const PERCENT: &[&str] = &["100%", "50%", "75%", "125%", "150%", "200%"];
 const SETTINGS: &[Choice] = &[
     Choice {
+        key: "SceneQuality",
+        title: "World detail",
+        values: &[1, 0, 2],
+        labels: &["Balanced", "Light", "High"],
+    },
+    Choice {
+        key: "SceneScale",
+        title: "World resolution",
+        values: &[0, 70, 75, 85, 100],
+        labels: &["Automatic", "70%", "75%", "85%", "Native"],
+    },
+    Choice {
         key: "ParticleEffects",
         title: "Particle effects",
-        values: &[2, 1, 0],
-        labels: &["Enhanced", "Gentle", "Original"],
+        values: &[-1, 2, 1, 0],
+        labels: &["Preset", "Enhanced", "Gentle", "Original"],
     },
     Choice {
         key: "SceneGrass",
         title: "3D grass",
-        values: &[1, 0],
-        labels: &["On", "Off"],
+        values: &[-1, 1, 0],
+        labels: &["Preset", "On", "Off"],
     },
     Choice {
         key: "SceneAA",
@@ -477,22 +496,26 @@ impl PlayOptions {
         let mut rows = Vec::new();
         let mut accessibility = Vec::new();
         for (i, s) in SETTINGS.iter().enumerate() {
-            if !modern && s.key.starts_with("Modern") {
+            if !modern && s.key.starts_with("Modern") && !independent_of_camera(s.key) {
                 continue;
             }
             if matches!(s.key, "HudPosition" | "ModernBuildGrid" | "ModernPlanReserve") && !native_hud {
                 continue;
             }
-            if matches!(s.key, "ParticleEffects" | "SceneGrass" | "SceneAA" | "SceneOcclusion" | "SceneBloom" | "HudPosition") {
+            if matches!(s.key, "SceneQuality" | "SceneScale" | "ParticleEffects" | "SceneGrass" | "SceneAA" | "SceneOcclusion" | "SceneBloom" | "HudPosition") {
                 if let Some(display) = sections.iter_mut().find(|section| section.area == OptionsArea::Display) {
                     let hint = match (s.key, self.value(s.key)) {
+                        ("SceneQuality", _) => "Sets defaults for the world, lighting and effects. Individual choices override this preset.",
+                        ("SceneScale", _) => "Scale the 3D scene while keeping the native HUD sharp. Automatic follows world detail and window size.",
+                        ("ParticleEffects", -1) => "Light uses gentler effects. Balanced and High use enhanced effects.",
+                        ("SceneGrass", -1) => "Light keeps painted grass. Balanced adds nearby blades. High extends the meadow.",
                         ("SceneGrass", _) => "Turn off individual blades to save GPU time. Ground textures, tracks and scorch marks stay visible.",
-                        ("SceneAA", -1) => "Temporal smoothing, the look the game is made for.",
+                        ("SceneAA", -1) => "Light uses FXAA. Balanced and High use temporal smoothing.",
                         ("SceneAA", _) => "FXAA smooths one frame. Temporal combines frames to reduce shimmer in motion.",
-                        ("SceneOcclusion", -1) => "Medium shading where surfaces meet, the look the game is made for.",
+                        ("SceneOcclusion", -1) => "Light skips ambient occlusion. Balanced and High add contact shading.",
                         ("SceneOcclusion", _) => "Darken corners and contact points using scene depth.",
-                        ("SceneBloom", -1) => "Medium bloom, the look the game is made for.",
-                        ("SceneBloom", _) => "Spread light from bright highlights at the full display resolution.",
+                        ("SceneBloom", -1) => "Light skips bloom. Balanced and High add a soft glow to highlights.",
+                        ("SceneBloom", _) => "Soften bright highlights using a smaller blur texture.",
                         ("HudPosition", _) => "Dock the radar and commands along the bottom or either side of the battlefield.",
                         (_, 0) => "Use the original images for smoke, fire, spray and ground effects.",
                         (_, 1) => "Keep the soft edges with less movement inside each effect.",
@@ -618,7 +641,8 @@ mod tests {
         assert!(!host.select_option(CAMERA_STYLE, 0, &mut rate));
         host.in_process_mode = true;
         assert!(host.select_option("GPUI:Play:AutosaveMinutes", 2, &mut rate));
-        assert!(!host.select_option("GPUI:Play:ModernText", 2, &mut rate));
+        assert!(host.select_option("GPUI:Play:ModernText", 2, &mut rate));
+        assert!(!host.select_option("GPUI:Play:ModernKeys", 1, &mut rate));
         assert!(host.select_option(CAMERA_STYLE, 0, &mut rate));
         assert!(host.select_option("GPUI:Play:ModernText", 2, &mut rate));
         assert!(host.select_option("GPUI:Play:ModernKeys", 1, &mut rate));
@@ -634,18 +658,23 @@ mod tests {
         for modern in [true, false] {
             let mut host = GpuiMenuHost::new_in_process(None, None);
             host.pending_modern_camera = modern;
-            assert!(host.select_option("GPUI:Play:ParticleEffects", 2, &mut 60));
+            assert!(host.select_option("GPUI:Play:ParticleEffects", 3, &mut 60));
             assert_eq!(host.draft.value("ParticleEffects"), 0);
-            assert_eq!(host.play.value("ParticleEffects"), 2);
+            assert_eq!(host.play.value("ParticleEffects"), -1);
             let mut profile = UserPreferences::new();
+            for (key, index) in [("SceneQuality", 1), ("SceneScale", 3)] {
+                assert!(host.select_option(&format!("GPUI:Play:{key}"), index, &mut 60));
+            }
             for (key, index) in [("SceneAA", 3), ("SceneOcclusion", 1), ("SceneBloom", 4)] {
                 assert_eq!(host.play.value(key), -1);
                 assert!(host.select_option(&format!("GPUI:Play:{key}"), index, &mut 60));
             }
-            assert!(host.select_option("GPUI:Play:SceneGrass", 1, &mut 60));
-            assert_eq!(host.play.value("SceneGrass"), 1);
+            assert!(host.select_option("GPUI:Play:SceneGrass", 2, &mut 60));
+            assert_eq!(host.play.value("SceneGrass"), -1);
             host.draft.save(&mut profile);
             let loaded = PlayOptions::read(&profile);
+            assert_eq!(loaded.value("SceneQuality"), 0);
+            assert_eq!(loaded.value("SceneScale"), 85);
             assert_eq!(loaded.value("SceneGrass"), 0);
             assert_eq!(loaded.value("SceneAA"), 2);
             assert_eq!(loaded.value("SceneOcclusion"), 0);
@@ -658,8 +687,13 @@ mod tests {
             let grass = sections[0].rows.iter().find(|row| row.caption.as_deref() == Some("3D grass")).unwrap();
             let MenuControl::Choices(choice) = &controls[grass.index] else { panic!("missing grass picker") };
             assert_eq!(choice.current_text, "Off");
-            let row = &sections[0].rows[0];
-            assert_eq!(row.caption.as_deref(), Some("Particle effects"));
+            let row = sections[0].rows.iter().find(|r| r.caption.as_deref() == Some("Particle effects")).unwrap();
+            assert_eq!(sections[0].rows[0].caption.as_deref(), Some("World detail"));
+            let access = sections.iter().find(|s| s.area == OptionsArea::Access).unwrap();
+            assert!(access.rows.iter().any(|r| r.caption.as_deref() == Some("Motion effects")));
+            for key in ["ModernShake", "ModernMotion", "ModernContrast", "ModernHealth", "ModernCaptions"] {
+                assert!(host.select_option(&format!("GPUI:Play:{key}"), 1, &mut 60));
+            }
             let MenuControl::Choices(choices) = &controls[row.index] else { panic!("missing picker") };
             assert_eq!(choices.current_text, "Original");
         }

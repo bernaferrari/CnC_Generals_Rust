@@ -82,7 +82,7 @@ fn vs_main(vertex: WaterVertex) -> VertexOutput {
     var out: VertexOutput;
     out.world_position = vertex.position;
     out.clip_position = camera.view_proj * vec4<f32>(vertex.position, 1.0);
-    out.color = painted_sun(vertex.color);
+    out.color = water_diffuse(vertex.color);
     out.tex_coords = vertex.tex_coords;
     out.alpha = vertex.alpha;
     out.depth = vertex.depth;
@@ -154,8 +154,16 @@ fn shade_water(in: VertexOutput) -> vec4<f32> {
 
     var rgb = in.color * t0.rgb;
     var alpha = clamp(t0.a * in.alpha, 0.0, 1.0);
-    // Attenuate sparkle highlight to a clean sun-glint without harsh white streaks.
-    let sparkle = t1.rgb * t2.rgb * 0.35;
+    // Keep the scrolling W3D sparkle texture, but light the facets facing
+    // the same sun as the adjacent sea and fade unresolved glints.
+    let to_eye = camera.position.xyz - in.world_position;
+    let eye = to_eye * inverseSqrt(max(dot(to_eye, to_eye), 1e-4));
+    let normal = normalize(vec3f(-swell.x, 1., -swell.y));
+    let align = water_sun_alignment(normal, eye);
+    let visible = 1. - saturate(length(fwidth(p)) * 0.16);
+    let direct = smoothstep(0., 0.22, camera.sun_meadow.y) * select(1., 0.24, (flags & 16) != 0);
+    let response = visible * direct * (0.27 + 0.73 * pow(align, 12.));
+    let sparkle = t1.rgb * t2.rgb * 0.35 * response;
 
     var fringe = 0.0;
     if (river.is_trapezoid > 0.5) {
@@ -175,7 +183,7 @@ fn shade_water(in: VertexOutput) -> vec4<f32> {
 
     rgb = surface_response(rgb, in.world_position, t2.r - 0.5, col.x);
     let facets = dot(t1.rgb * t2.rgb, vec3f(0.3333));
-    let glint = smoothstep(0.37, 0.72, facets);
+    let glint = smoothstep(0.37, 0.72, facets) * response;
     rgb += in.color * (0.21 * glint + 0.23 * fringe * smoothstep(0.4, 0.72, t2.r));
     let churned = smoothstep(0.15, 0.8, churn) * (0.45 + 0.55 * facets);
     let foam = in.color * vec3f(0.84, 0.93, 0.95) * select(1., 0.28, (flags & 16) != 0);

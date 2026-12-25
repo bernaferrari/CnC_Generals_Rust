@@ -107,6 +107,10 @@ impl TerrainVisualImpl {
         self.clear_surface_inputs();
         self.clear_shroud_overlay();
         self.height_map = Some(heightmap);
+        // A new chunk manager grid reuses IDs and geometry revisions. Its
+        // geometry, meadow seeds and material corners belong to this map.
+        self.chunk_meshes.clear();
+        self.quilt_stale = true;
         self.refresh_road_impact_surfaces();
         self.invalidate_water_bed();
         self.rebuild_extra_blend_gpu_state();

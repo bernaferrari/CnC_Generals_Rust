@@ -36,6 +36,9 @@ fn snow_preserves_authored_dark_color_and_alpha() {
         HeightMap::new(64, 64, 0.0, 1.0),
         1.0,
     );
+    // Full range fog makes the ground a uniform 200 before the real snow
+    // pass. A patterned receiver would change under each of the three texels.
+    visual.set_lighting(None, None, None, Some([200. / 255.; 3]), Some((0., 1.)));
     visual.create_road_pipeline(&device).unwrap();
     visual.ensure_snow_texture_bind_group_owned(&device, texture_path.to_str().unwrap());
     assert!(!visual.snow_texture_is_fallback);

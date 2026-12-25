@@ -89,6 +89,7 @@ impl SubsystemInterface for TerrainVisualImpl {
         self.projected_shadow_gpu = None;
         self.tree_decal_texture_requested = false;
         self.bridge_meshes.clear();
+        self.bridge_decks = bridge_model::BridgeDecks::default();
         self.scorch_meshes.clear();
         // C++ BaseHeightMap.cpp:618 reset → clearAllScorches.
         self.scorches.clear();
@@ -325,7 +326,7 @@ impl TerrainVisualImpl {
         // the trees. Upload only the changed receiver geometry and joints.
         self.update_projected_unit_shadow_meshes();
         let camera = || snow_camera::SnowCamera::native_y_up(*view, *projection, min_height);
-        if self.refresh_terrain_view(view, projection, camera, Some(snow), Some(motion))? {
+        if self.refresh_terrain_view(view, projection, camera, Some(snow), Some(motion))? || self.quilt_stale {
             // Moving the camera can reveal chunks before the next full draw.
             self.update_chunk_meshes()?;
         }
@@ -408,6 +409,7 @@ impl TerrainVisualImpl {
                 wash: self.surface_history.samples,
                 sink_rings: self.sink_ring_uniforms(),
                 water_bursts: self.water_bursts,
+                sun_meadow: self.sun_meadow(),
                 foliage_wind: motion.map_or([0.; 4], TerrainVisualMotion::foliage_wind),
                 grid_footprint: [self.build_grid[4], self.build_grid[5], self.build_grid[6], self.build_grid[7]],
             };
@@ -503,6 +505,7 @@ struct TerrainUniforms {
     sink_rings: [[f32; 4]; 16],
     water_bursts: [[f32; 4]; 8],
     foliage_wind: [f32; 4],
+    sun_meadow: [f32; 4],
 }
 
 impl TerrainVisualImpl {

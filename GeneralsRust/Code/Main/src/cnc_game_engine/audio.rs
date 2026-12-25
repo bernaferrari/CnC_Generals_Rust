@@ -19,6 +19,13 @@ impl CnCGameEngine {
                 audio_service.as_mut().map(|service| service.receiver()),
             )
         };
+        self.queue_admitted_game_logic_audio(events);
+    }
+
+    pub(super) fn queue_admitted_game_logic_audio(
+        &mut self,
+        events: Vec<crate::game_logic::audio_dispatch_impl::AdmittedAudioRequest>,
+    ) {
         // Keep the normal admission/drain path during replay seeking, but
         // don't play a burst of historical sounds on the next visible frame.
         if self.replay_seek_target.is_some() {

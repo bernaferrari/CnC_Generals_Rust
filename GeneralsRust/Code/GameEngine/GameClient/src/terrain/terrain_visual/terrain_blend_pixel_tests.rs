@@ -21,9 +21,9 @@ fn extra_terrain_blend_uses_corner_alpha_even_when_class_art_is_fully_transparen
     let queue = Arc::new(queue);
 
     let classes: Vec<_> = [
-        ("AlphaTestBase", [0, 0, 255]),
-        ("AlphaTestPrimary", [0, 255, 0]),
-        ("AlphaTestThird", [255, 0, 0]),
+        ("PavementAlphaBase", [0, 0, 255]),
+        ("PavementAlphaPrimary", [0, 255, 0]),
+        ("PavementAlphaThird", [255, 0, 0]),
     ]
     .into_iter()
     .enumerate()
@@ -32,7 +32,9 @@ fn extra_terrain_blend_uses_corner_alpha_even_when_class_art_is_fully_transparen
     }, rgb))
     .collect();
 
-    let mut map = HeightMap::new(4, 4, 0.0, 1.0);
+    // One isolated cell keeps neighbouring cells out of all four corner
+    // votes. Use paving so green ink does not grow a second layer of turf.
+    let mut map = HeightMap::new(2, 2, 0.0, 1.0);
     let mut primary = BlendTileInfo::new();
     primary.blend_ndx = 4;
     primary.vert = 1;
@@ -40,16 +42,16 @@ fn extra_terrain_blend_uses_corner_alpha_even_when_class_art_is_fully_transparen
     extra.blend_ndx = 8;
     extra.horiz = 1;
     map.blended_tiles = vec![BlendTileInfo::new(), primary, extra];
-    map.blend_tile_ndxes[5] = 1;
-    map.extra_blend_tile_ndxes[5] = 2;
+    map.blend_tile_ndxes[0] = 1;
+    map.extra_blend_tile_ndxes[0] = 2;
     let transform = Mat4::from_cols_array_2d(&[
         [2.0, 0.0, 0.0, 0.0], [0.0, 0.0, 0.0, 0.0],
-        [0.0, 2.0, 0.0, 0.0], [-3.0, -3.0, 0.5, 1.0],
+        [0.0, 2.0, 0.0, 0.0], [-1.0, -1.0, 0.5, 1.0],
     ]);
 
     check_enhanced_blend_light(&device, &queue, &classes, map.clone(), transform);
     let mut opaque = live_terrain_visual(&device, &queue, &classes, map.clone(), 1.0);
-    let mut transparent = live_terrain_visual(&device, &queue, &classes, map, 1.0);
+    let mut transparent = live_terrain_visual(&device, &queue, &classes, map.clone(), 1.0);
     let metadata: Vec<_> = classes.iter().map(|(class, _)| class.clone()).collect();
     assert_eq!(
         transparent.load_source_tiles_from_texture_classes_with_reader(&metadata, |path| {
@@ -72,26 +74,51 @@ fn extra_terrain_blend_uses_corner_alpha_even_when_class_art_is_fully_transparen
     let enabled_transparent = render_live_terrain_visual_with_transform(
         &device, &queue, &mut transparent, transform,
     );
+    // The switch is consumed at map admission, before the GPU quilt is built.
     transparent.set_use_3way_terrain_blends(0);
+    transparent.load_heightmap_from_data(map.clone(), None, None).unwrap();
     let disabled = render_live_terrain_visual_with_transform(
         &device, &queue, &mut transparent, transform,
     );
 
-    for (column, expected_red) in [(8, 68u8), (24, 195u8)] {
-        let start = 4 * 256 + column * 4;
-        let solid = &enabled_opaque[start..start + 3];
-        let clear = &enabled_transparent[start..start + 3];
-        let base = &disabled[start..start + 3];
-        assert_eq!(base[2], 0, "base and first blend contribute no red at column {column}");
-        assert!(
-            solid[2].abs_diff(expected_red) <= 2,
-            "authored overlay ramp at column {column}: {solid:?}",
-        );
-        assert_eq!(
-            clear, solid,
-            "stored alpha changed authored coverage at column {column}",
-        );
+    // Author the same corners a second way: red as the primary horizontal
+    // blend, then green on the upper left only. Both must produce the exact
+    // same pixels through the live material border and lighting passes.
+    let mut equivalent = map.clone();
+    equivalent.blend_tile_ndxes[0] = 2;
+    equivalent.extra_blend_tile_ndxes[0] = 1;
+    equivalent.blended_tiles[1].vert = 0;
+    equivalent.blended_tiles[1].left_diagonal = 1;
+    opaque.load_heightmap_from_data(equivalent, None, None).unwrap();
+    let primary_red = render_live_terrain_visual_with_transform(
+        &device, &queue, &mut opaque, transform,
+    );
+    for row in 0..8 {
+        for column in 0..32 {
+            let start = row * 256 + column * 4;
+            let pixel = start..start + 4;
+            let solid = &enabled_opaque[pixel.clone()];
+            assert_eq!(&primary_red[pixel.clone()], solid, "corner roles at ({column}, {row})");
+            assert_eq!(&enabled_transparent[pixel], solid, "stored alpha at ({column}, {row})");
+            assert_eq!(disabled[start + 2], 0, "red without the third layer at ({column}, {row})");
+        }
     }
+
+    // Verify the authored linear ramp before the shader shapes its edge.
+    // Read the actual corner words supplied to the fragment shader.
+    let words = weave_quilt(&map, &metadata, &opaque.source_surfaces);
+    let corners = &words[4 + 2 * QUILT_MATERIALS..];
+    assert_eq!(corners.iter().map(|w| w & 63).collect::<Vec<_>>(), [0, 2, 1, 2]);
+    assert!(corners.iter().all(|w| (w >> 16) & 255 == 0));
+    let red = |i: usize| f32::from((corners[i] & 63) == 2);
+    for (column, expected_red) in [(8, 68u8), (24, 195u8)] {
+        let x = (column as f32 + 0.5) / 32.;
+        let ramp = 255. * (red(0) * (1. - x) + red(1) * x);
+        assert_eq!(ramp.round() as u8, expected_red, "authored ramp at column {column}");
+    }
+    let [left, blend, right] = [0usize, 8, 24].map(|x| enabled_opaque[4 * 256 + x * 4 + 2]);
+    assert!(left < 32 && left < blend && blend < right && right > 190,
+        "lit red coverage across the border: {left}, {blend}, {right}");
 }
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -103,22 +130,33 @@ fn check_enhanced_blend_light(
     transform: Mat4,
 ) {
     // Equal albedos isolate illumination across the same authored ramp.
-    // The base receives chunk lighting and the third material keeps a static VB.
+    // Blend admission is map scoped, so compare two separately installed maps.
     let white: Vec<_> = classes.iter().map(|(c, _)| (c.clone(), [255; 3])).collect();
-    let mut bank = live_terrain_visual(device, queue, &white, map, 0.12);
+    let mut bank = live_terrain_visual(device, queue, &white, map.clone(), 0.12);
+    let mut peer = live_terrain_visual(device, queue, &white, map.clone(), 0.12);
+    peer.set_use_3way_terrain_blends(0);
+    peer.load_heightmap_from_data(map, None, None).unwrap();
     bank.hold_still(true);
+    peer.hold_still(true);
+    // The two-way control has a vertical material transition through row
+    // four. Its intentional contact shadow disappears when the third layer
+    // covers it. Compare both interiors at the same column on the red bank.
+    let rows = [1usize, 6];
     let sample = |v: &mut TerrainVisualImpl| {
         let image = render_live_terrain_visual_with_transform(device, queue, v, transform);
-        image[4 * 256 + 28 * 4 + 2]
+        rows.map(|row| image[row * 256 + 28 * 4 + 2])
     };
     let dark = sample(&mut bank);
-    bank.set_use_3way_terrain_blends(0);
-    assert!(dark.abs_diff(sample(&mut bank)) <= 3, "ambient seam");
-    bank.set_use_3way_terrain_blends(1);
+    let dark_base = sample(&mut peer);
+    for (i, row) in rows.into_iter().enumerate() {
+        assert!(dark[i].abs_diff(dark_base[i]) <= 3,
+            "ambient at (28, {row}): third layer {}, base {}", dark[i], dark_base[i]);
+    }
     let mut fx = crate::fx_list::FxClientState::default();
     assert!(fx.create_display_light_pulse(crate::fx_list::DisplayLightPulse {
-        pos: [1.5, 1.5, 10.],
-        color: [0.21, 0., 0.],
+        pos: [0.5, 0.5, 10.],
+        // Keep the graded response above 50 levels and below saturation.
+        color: [0.30, 0., 0.],
         inner_radius: 15.,
         outer_radius: 30.,
         increase_frames: 0,
@@ -131,15 +169,21 @@ fn check_enhanced_blend_light(
     let mut crowded = vec![remote; 31];
     crowded.extend_from_slice(fx.scene.lights());
     bank.admit_dynamic_lights(&crowded);
-    assert_eq!(sample(&mut bank), blended);
+    assert_eq!(sample(&mut bank), blended, "distant lights displaced the local pulse at rows {rows:?}");
 
-    bank.set_use_3way_terrain_blends(0);
-    let base = sample(&mut bank);
-    assert!(base > dark + 50, "light never reached the bank");
-    assert!(blended.abs_diff(base) <= 3, "third layer {blended}, base {base}, dark {dark}");
-    bank.set_use_3way_terrain_blends(1);
+    peer.admit_dynamic_lights(fx.scene.lights());
+    let base = sample(&mut peer);
+    for (i, row) in rows.into_iter().enumerate() {
+        assert!(base[i].saturating_sub(dark_base[i]) > 50 && base[i] < 255,
+            "base pulse at (28, {row}): lit {}, ambient {}", base[i], dark_base[i]);
+        assert!(blended[i].saturating_sub(dark[i]) > 50 && blended[i] < 255,
+            "third layer pulse at (28, {row}): lit {}, ambient {}", blended[i], dark[i]);
+        assert!(blended[i].abs_diff(base[i]) <= 3,
+            "lit seam at (28, {row}): third layer {}, base {}, ambient {} / {}",
+            blended[i], base[i], dark[i], dark_base[i]);
+    }
     bank.admit_dynamic_lights(&[]);
-    assert_eq!(sample(&mut bank), dark);
+    assert_eq!(sample(&mut bank), dark, "pulse persisted after removal at rows {rows:?}");
 }
 
 /// Read pixels from the same admitted heightmap, class art, chunk upload and
@@ -229,10 +273,12 @@ fn render_terrain_in_wind(
     // Match the runtime's geometry update followed by its GPU upload.
     visual.chunk_manager.update_with_dynamic_lights(&visual.dynamic_lights).unwrap();
     visual.update_chunk_meshes().unwrap();
+    let (fog_color, fog) = visual.terrain_fog_uniforms();
     let uniforms = TerrainUniforms {
         pulses: visual.surface_pulses(Vec3::ZERO), wakes: visual.surface_wakes, coastal_rocks: visual.reef_waterlines(), wash: visual.surface_history.samples, sink_rings: Default::default(),
         water_bursts: Default::default(),
         foliage_wind,
+        sun_meadow: visual.sun_meadow(),
         view_proj: transform.to_cols_array_2d(), view_matrix: Mat4::IDENTITY.to_cols_array_2d(),
         projection_matrix: Mat4::IDENTITY.to_cols_array_2d(), camera_position: [0.0, 0.0, 0.0, visual.terrain_detail_mode()],
         time: visual.time,
@@ -240,8 +286,8 @@ fn render_terrain_in_wind(
         grid_footprint: visual.build_grid[4..8].try_into().unwrap(),
         grid_tiles: visual.grid_tiles,
         grid_row: visual.grid_row,
-        fog_color: [0.0; 4],
-        fog_range: [0.0, 0.0, visual.build_grid[3], visual.build_grid[8]],
+        fog_color,
+        fog_range: [fog[0], fog[1], visual.build_grid[3], visual.build_grid[8]],
     };
     let uniform = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
         label: Some("live terrain test camera"), contents: bytemuck::bytes_of(&uniforms),
@@ -330,6 +376,36 @@ fn write_bgra_png(path: &std::path::Path, pixels: &[u8], width: u32, height: u32
 #[cfg(not(target_arch = "wasm32"))]
 #[test]
 #[ignore = "requires a native wgpu device for offscreen readback"]
+fn replacing_a_map_refreshes_geometry_and_materials_with_the_same_chunk_ids() {
+    let (device, queue) = terrain_pixel_device();
+    let classes = [
+        (TerrainSourceTileClass { first_tile: 0, num_tiles: 1, width: 1, name: "PavementBlue".into() }, [0, 0, 255]),
+        (TerrainSourceTileClass { first_tile: 1, num_tiles: 1, width: 1, name: "PavementRed".into() }, [255, 0, 0]),
+    ];
+    let mut map = HeightMap::new(2, 2, 1., 1.);
+    let mut visual = live_terrain_visual(&device, &queue, &classes, map.clone(), 1.);
+    // Only the selected unit-height slice lies inside the clip volume.
+    let sample = |visual: &mut TerrainVisualImpl, height: f32| {
+        let transform = Mat4::from_cols_array_2d(&[
+            [2., 0., 0., 0.], [0., 0., 1., 0.],
+            [0., 2., 0., 0.], [-1., -1., 0.5 - height, 1.],
+        ]);
+        let image = render_live_terrain_visual_with_transform(&device, &queue, visual, transform);
+        let center = 4 * 256 + 16 * 4;
+        <[u8; 4]>::try_from(&image[center..center + 4]).unwrap()
+    };
+    assert!(matches!(sample(&mut visual, 0.), [190..=255, 0, 0, 255]));
+    map.heights.fill(1.);
+    map.tile_ndxes.fill(4);
+    visual.load_heightmap_from_data(map, None, None).unwrap();
+    let raised = sample(&mut visual, 1.);
+    assert!(matches!(raised, [0, 0, 190..=255, 255]), "replacement surface {raised:?}");
+    assert_eq!(sample(&mut visual, 0.), [0, 0, 0, 255]);
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+#[test]
+#[ignore = "requires a native wgpu device for offscreen readback"]
 fn live_terrain_quarters_sample_the_authored_pixels_at_a_chunk_seam() {
     crate::test_support::ensure_ambient_host();
     let instance = wgpu::Instance::default();
@@ -350,12 +426,31 @@ fn live_terrain_quarters_sample_the_authored_pixels_at_a_chunk_seam() {
         first_tile: 0,
         num_tiles: 1,
         width: 1,
-        name: "SeamQuarters".into(),
+        // Paving preserves the source phase. Soil deliberately drifts.
+        name: "PavementSeamQuarters".into(),
     };
     let mut map = HeightMap::new(35, 4, 0.0, 1.0);
-    // The two cells use neighboring quarters of the same source tile.
+    // With a one-cell border, source cells 31 and 32 lie at world x=30
+    // and 31, the left and right quarters of one two-cell paving tile.
+    map.border_size = 1;
     map.tile_ndxes[35 + 32] = 1;
-    let mut visual = live_terrain_visual(&device, &queue, &[(class.clone(), [0, 0, 255])], map, 1.0);
+    let mut visual = live_terrain_visual(&device, &queue, &[(class.clone(), [255; 3])], map, 0.6);
+    let mode = TerrainSamplerMode::current();
+    visual.terrain_sampler_mode = Some(mode);
+    visual.terrain_sampler = Some(device.create_sampler(&wgpu::SamplerDescriptor {
+        lod_min_clamp: 0.,
+        lod_max_clamp: 0.,
+        ..mode.to_descriptor()
+    }));
+    // One source texel per pixel. Center the probes between the two
+    // equal-colour texels of each stripe, away from the cubic fringe.
+    let transform = Mat4::from_cols_array_2d(&[
+        [2.0, 0.0, 0.0, 0.0], [0.0, 0.0, 0.0, 0.0],
+        [0.0, 8.0, 0.0, 0.0], [-62.03125, -4.0, 0.5, 1.0],
+    ]);
+    // Expose a white reference at the exact same pixels. Dividing by
+    // its non-clipped channels removes the lighting and pavement grain.
+    let white = render_live_terrain_visual_with_transform(&device, &queue, &mut visual, transform);
     assert_eq!(
         visual.load_source_tiles_from_texture_classes_with_reader(&[class], |_| {
             let mut tga = vec![0, 0, 2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 64, 0, 64, 0, 24, 0];
@@ -363,7 +458,7 @@ fn live_terrain_quarters_sample_the_authored_pixels_at_a_chunk_seam() {
                 for x in 0..64 {
                     let bgr = match x {
                         20..=21 => [0, 0, 255],
-                        42..=43 => [0, 255, 0],
+                        43..=44 => [0, 255, 0],
                         _ => [255, 0, 0],
                     };
                     tga.extend_from_slice(&bgr);
@@ -374,17 +469,14 @@ fn live_terrain_quarters_sample_the_authored_pixels_at_a_chunk_seam() {
         1,
     );
 
-    let transform = Mat4::from_cols_array_2d(&[
-        [2.0, 0.0, 0.0, 0.0], [0.0, 0.0, 0.0, 0.0],
-        [0.0, 8.0, 0.0, 0.0], [-64.0, -12.0, 0.5, 1.0],
-    ]);
     let pixels = render_live_terrain_visual_with_transform(&device, &queue, &mut visual, transform);
-    // View x=[31.5,32.5] around the x=32 seam and z=[1.375,1.625].
-    // Both derivatives advance exactly one source texel per pixel, so this
-    // exercises class addressing at LOD 0 independently of mip filtering.
     for (column, expected) in [(4, [0, 0, 255]), (8, [255, 0, 0]), (27, [0, 255, 0])] {
         let start = 4 * 256 + column * 4;
-        let bgr = &pixels[start..start + 3];
+        let bgr = [0, 1, 2].map(|channel| {
+            let reference = white[start + channel];
+            assert!((100..245).contains(&reference), "unlit or clipped probe at {column}");
+            (255. * f32::from(pixels[start + channel]) / f32::from(reference)).round() as u8
+        });
         assert!(
             bgr.iter().zip(expected).all(|(actual, expected)| actual.abs_diff(expected) <= 2),
             "column {column}: expected {expected:?}, got {bgr:?}",
@@ -409,6 +501,9 @@ fn shoreline_uses_authored_water_areas_and_leaves_dry_ground_unchanged() {
         first_tile: 0, num_tiles: 1, width: 1, name: "DryShoreControl".into(),
     }, [0, 0, 255])];
     let mut visual = live_terrain_visual(&device, &queue, &classes, map, 1.0);
+    // Keep the dry receiver exactly blue. Range fog covers the ground
+    // before shorelines draw, so any red contamination remains visible.
+    visual.set_lighting(None, None, None, Some([0., 0., 1.]), Some((0., 1.)));
     visual.create_water_pipeline(&device).unwrap();
     let mut water = visual.water_presentation().clone();
     water.transparent_water_depth = 3.0;
@@ -480,6 +575,25 @@ fn shoreline_uses_authored_water_areas_and_leaves_dry_ground_unchanged() {
     assert!(visual.shoreline_meshes.is_empty());
 }
 
+/// Read the same meshes with the shipped texture × diffuse pass. The
+/// ungraded night light preserves white vertex diffuse. Neither rut detail
+/// nor the warm daylight grade belongs in the raw atlas byte comparison.
+#[cfg(not(target_arch = "wasm32"))]
+fn render_authored_road(
+    device: &Arc<wgpu::Device>,
+    queue: &Arc<wgpu::Queue>,
+    visual: &mut TerrainVisualImpl,
+    transform: Mat4,
+) -> Vec<u8> {
+    let weathered = visual.placement_road_pipelines.take().unwrap();
+    let time = visual.water_rules.time_of_day;
+    visual.water_rules.time_of_day = game_engine::common::global_data::TimeOfDay::Night as u8;
+    let pixels = render_live_terrain_visual_with_transform(device, queue, visual, transform);
+    visual.water_rules.time_of_day = time;
+    visual.placement_road_pipelines = Some(weathered);
+    pixels
+}
+
 #[cfg(not(target_arch = "wasm32"))]
 #[test]
 #[ignore = "requires a native GPU adapter"]
@@ -530,9 +644,11 @@ fn lone_eagle_road_miter_fills_exterior_gap_pixels() {
         [5.0, 0.0, 0.0, 0.0], [0.0, 0.0, 0.0, 0.0],
         [0.0, 5.0, 0.0, 0.0], [-186.5, -198.25, 0.5, 1.0],
     ]);
-    let with_miter = render_live_terrain_visual_with_transform(
-        &device, &queue, &mut visual, transform,
-    );
+    // The underlying terrain still writes depth, with a uniform white
+    // background to distinguish an uncovered gap from either road pass.
+    visual.set_lighting(None, None, None, Some([1.; 3]), Some((0., 1.)));
+    let weathered = render_live_terrain_visual_with_transform(&device, &queue, &mut visual, transform);
+    let with_miter = render_authored_road(&device, &queue, &mut visual, transform);
 
     let mut ids = Vec::new();
     visual.road_system.for_each_visible_overlay_source(|_, road| ids.push(road.id));
@@ -549,6 +665,8 @@ fn lone_eagle_road_miter_fills_exterior_gap_pixels() {
     // shared footprint at the miter's exterior side.
     let pixel = 4 * 256 + 11 * 4;
     assert_eq!(&without_miter[pixel..pixel + 4], &[255, 255, 255, 255]);
+    let road = &weathered[pixel..pixel + 4];
+    assert!(road[0] < road[1] && road[1] < road[2] && road[2] < 160 && road[3] == 255, "{road:?}");
     assert_eq!(&with_miter[pixel..pixel + 4], &[80, 100, 120, 255]);
 }
 
@@ -639,6 +757,9 @@ fn lone_eagle_tight_road_curve_draws_the_authored_atlas_row() {
     // Retail world (3179.58, 1940.74), sampled inside the generated curve
     // and beyond both adjoining straight strips.
     let pixel = 2 * 256 + 19 * 4;
+    let road = &pixels[pixel..pixel + 4];
+    assert!(road[0] < 80 && road[1] > 140 && road[2] < 80 && road[3] == 255, "{road:?}");
+    let pixels = render_authored_road(&device, &queue, &mut visual, transform);
     assert_eq!(
         &pixels[pixel..pixel + 4],
         &[tight[2], tight[1], tight[0], tight[3]]
@@ -724,6 +845,9 @@ fn tight_road_curve_preserves_max_cell_height_over_a_slope() {
             .unwrap();
         let pixels =
             render_live_terrain_visual_with_transform(&device, &queue, &mut visual, transform);
+        let road = &pixels[pixel..pixel + 4];
+        assert!(road[0] > 175 && road[1] > 130 && road[2] < 55 && road[3] == 255, "{road:?}");
+        let pixels = render_authored_road(&device, &queue, &mut visual, transform);
         assert_eq!(
             &pixels[pixel..pixel + 4],
             &[color[2], color[1], color[0], color[3]],

@@ -168,8 +168,13 @@ fn surface_response(base: vec3f, p: vec3f, detail: f32, depth: f32) -> vec3f {
                 let offset = distance - radius + detail * 0.046 + rough.x * 0.066;
                 let crest = 1.0 - smoothstep(0.0, 0.045 + 0.085 * age, abs(offset));
                 let churn = 1.0 - smoothstep(0.0, 0.32, abs(offset + 0.17));
-                let wash = max(0.0, 0.58 + rough.y * 0.62 + detail * 0.43);
-                foam += contact * (1.0 - age) * wash * (crest + 0.52 * churn);
+                // A dark trough just inside the broken front separates the
+                // bright rim from the lower spray collapsing behind it.
+                let trough = 1. - smoothstep(0., 0.064, abs(offset + 0.094));
+                let wash = smoothstep(-0.52, 0.43, rough.y + detail * 0.61);
+                let strength = contact * (1. - age);
+                color *= 1. - 0.17 * strength * trough;
+                foam += strength * (crest * (0.12 + 1.12 * wash) + churn * (0.11 + 0.24 * wash));
             }
         }
     }

@@ -20,6 +20,31 @@ impl CnCGameEngine {
         slot: &str,
         save_info: &SaveGameInfo,
     ) -> Result<(), String> {
+        #[cfg(not(target_arch = "wasm32"))]
+        self.finish_pending_checkpoint();
+        let save_path = self.save_file_manager.get_save_path(slot);
+        let result = self.capture_host_save(slot, save_info)
+            .and_then(|save| save.write().map_err(|error| error.to_string()));
+        // C++ GameState::saveGame (GameState.cpp:547-597): HUD
+        // GUI:GameSaveComplete on success; MessageBoxOk(GUI:Error,
+        // GUI:ErrorSavingGame) after a write failure.
+        #[cfg(all(feature = "game_client", not(target_arch = "wasm32")))]
+        if result.is_ok() {
+            self.publish_save_preview(&save_path, save_info);
+            #[cfg(gpui_menu_native)]
+            self.save_pending_plans(&save_path, save_info.save_date);
+        }
+        self.surface_save_game_ui_feedback(&save_path, &result);
+        result
+    }
+
+    /// The host is the sole owner of live state. Checkpoints use this same
+    /// capture as manual saves and can then encode the detached archive.
+    pub(in crate::cnc_game_engine) fn capture_host_save(
+        &mut self,
+        slot: &str,
+        save_info: &SaveGameInfo,
+    ) -> Result<crate::save_load::CapturedSave, String> {
         // DrawEvents marks chirps once before saving. Rendering sends immutable
         // receipts; admit them to this session before serializing soundPlayed.
         #[cfg(feature = "game_client")]
@@ -60,40 +85,14 @@ impl CnCGameEngine {
         let client_drawables = self
             .render_pipeline
             .capture_client_drawable_snapshot(&visual_world);
-        let save_path = self.save_file_manager.get_save_path(slot);
+        let request = crate::save_load::SaveRequest::new(slot, &self.game_logic, save_info)
+            .with_client_drawables(client_drawables)
+            .with_session_state(client_save);
         #[cfg(feature = "game_client")]
-        let native_terrain = self.render_pipeline.native_terrain();
-        #[cfg(feature = "game_client")]
-        let result = self
-            .save_file_manager
-            .save(
-                crate::save_load::SaveRequest::new(slot, &self.game_logic, save_info)
-                    .with_client_drawables(client_drawables)
-                    .with_session_state(client_save)
-                    .with_client(&mut self.game_client)
-                    .with_terrain(native_terrain),
-            )
-            .map_err(|e| format!("{e}"));
-        #[cfg(not(feature = "game_client"))]
-        let result = self
-            .save_file_manager
-            .save(
-                crate::save_load::SaveRequest::new(slot, &self.game_logic, save_info)
-                    .with_client_drawables(client_drawables)
-                    .with_session_state(client_save),
-            )
-            .map_err(|error| error.to_string());
-        // C++ GameState::saveGame (GameState.cpp:547-597): HUD
-        // GUI:GameSaveComplete on success; MessageBoxOk(GUI:Error,
-        // GUI:ErrorSavingGame) after a write failure.
-        #[cfg(all(feature = "game_client", not(target_arch = "wasm32")))]
-        if result.is_ok() {
-            self.publish_save_preview(&save_path, save_info);
-            #[cfg(gpui_menu_native)]
-            self.save_pending_plans(&save_path, save_info.save_date);
-        }
-        self.surface_save_game_ui_feedback(&save_path, &result);
-        result
+        let request = request
+            .with_client(&mut self.game_client)
+            .with_terrain(self.render_pipeline.native_terrain());
+        self.save_file_manager.capture_save(request).map_err(|error| error.to_string())
     }
 
     #[cfg(feature = "game_client")]
@@ -101,6 +100,8 @@ impl CnCGameEngine {
         &mut self,
         checkpoint: game_client::gui::campaign_launch_host_bridge::CampaignCheckpoint,
     ) -> bool {
+        #[cfg(not(target_arch = "wasm32"))]
+        self.finish_pending_checkpoint();
         let (path, result) = self.save_file_manager.save_campaign_checkpoint(
             &checkpoint.next_map,
             &checkpoint.description,
@@ -115,7 +116,7 @@ impl CnCGameEngine {
     }
 
     /// C++ `GameState::saveGame` user feedback (`GameState.cpp:547-597`).
-    fn surface_save_game_ui_feedback(
+    pub(in crate::cnc_game_engine) fn surface_save_game_ui_feedback(
         &mut self,
         save_path: &std::path::Path,
         result: &Result<(), String>,
@@ -175,6 +176,8 @@ impl CnCGameEngine {
         slot: &str,
         entry: SaveLoadEntry,
     ) -> Result<SaveGameInfo, HostLoadFailure> {
+        #[cfg(not(target_arch = "wasm32"))]
+        self.finish_pending_checkpoint();
         let save_info = self
             .save_file_manager
             .get_save_info(slot)

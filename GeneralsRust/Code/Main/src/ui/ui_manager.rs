@@ -187,6 +187,11 @@ impl UIManager {
     ) -> f32 {
         rules.keyboard_scroll_factor(self.options_menu.preferences())
     }
+    #[cfg(feature = "game_client")]
+    pub(crate) fn options_preferences(&self) -> &game_engine::common::user_preferences::UserPreferences {
+        self.options_menu.preferences()
+    }
+
     pub(crate) fn options_preferences_mut(
         &mut self,
     ) -> &mut game_engine::common::user_preferences::UserPreferences {

@@ -10,8 +10,8 @@ use glam::{Affine3A, Quat, Vec3};
 
 use crate::{
     W3DChunkType, W3DError, W3DResult, W3dChunkHeader, W3dHierarchyStruct, W3dHlodLodArrayStruct,
-    W3dHlodStruct, W3dHlodSubObjectStruct, W3dMeshHeader3Struct, W3dPivotStruct, W3dVectorStruct,
-    w3d_string_from_bytes,
+    W3dHlodStruct, W3dHlodSubObjectStruct, W3dMeshHeader3Struct, W3dPivotStruct, W3dTexCoordStruct,
+    W3dTriangleStruct, W3dVectorStruct, w3d_string_from_bytes,
 };
 
 /// Lateral bounds of a named rigid section in the parent model's bind pose.
@@ -24,6 +24,99 @@ pub fn rigid_section_lateral_bounds(
     model_name: &str,
     section_name: &str,
 ) -> W3DResult<(f32, f32)> {
+    let (transform, header, mesh) = rigid_section(bytes, model_name, section_name)?;
+    let count = header.num_verts;
+    let data = mesh
+        .get(W3DChunkType::Vertices)
+        .ok_or(W3DError::CorruptedFile)?;
+    let size = std::mem::size_of::<W3dVectorStruct>();
+    if count == 0 || data.len() / size < count as usize {
+        return Err(W3DError::CorruptedFile);
+    }
+
+    let mut vertices = Cursor::new(data);
+    let mut min = f32::INFINITY;
+    let mut max = f32::NEG_INFINITY;
+    for _ in 0..count {
+        let vertex = Vec3::from(vertices.read_le::<W3dVectorStruct>()?);
+        let y = transform.transform_point3(vertex).y;
+        if !y.is_finite() {
+            return Err(W3DError::CorruptedFile);
+        }
+        min = min.min(y);
+        max = max.max(y);
+    }
+    Ok((min, max))
+}
+
+/// Model-space vertices from one rigid section in its HLOD bind pose.
+#[derive(Debug)]
+pub struct RigidSection {
+    pub vertices: Vec<RigidVertex>,
+    pub indices: Vec<u32>,
+}
+
+#[derive(Debug)]
+pub struct RigidVertex {
+    pub position: Vec3,
+    pub normal: Vec3,
+    pub uv: [f32; 2],
+}
+
+impl RigidSection {
+    /// W3DBridge uses the first material pass's stage-zero UVs with a
+    /// texture selected by Roads.ini. Keep this separate from the bounds
+    /// query so a missing render channel cannot change the simulation.
+    pub fn load(bytes: &[u8], model_name: &str, section_name: &str) -> W3DResult<Self> {
+        use W3DChunkType::*;
+
+        let (transform, header, mesh) = rigid_section(bytes, model_name, section_name)?;
+        let count = header.num_verts as usize;
+        let mut positions = mesh.records::<W3dVectorStruct>(Vertices, count)?;
+        let mut normals = mesh.records::<W3dVectorStruct>(VertexNormals, count)?;
+        let pass = Chunks::read(mesh.get(MaterialPass).ok_or(W3DError::CorruptedFile)?)?;
+        let stage = Chunks::read(pass.get(TextureStage).ok_or(W3DError::CorruptedFile)?)?;
+        let mut uvs = stage.records::<W3dTexCoordStruct>(StageTexcoords, count)?;
+        let mut triangles =
+            mesh.records::<W3dTriangleStruct>(Triangles, header.num_tris as usize)?;
+
+        let mut vertices = Vec::with_capacity(count);
+        for _ in 0..count {
+            let position =
+                transform.transform_point3(positions.read_le::<W3dVectorStruct>()?.into());
+            let normal = transform.transform_vector3(normals.read_le::<W3dVectorStruct>()?.into());
+            let tex: W3dTexCoordStruct = uvs.read_le()?;
+            if !position.is_finite()
+                || !normal.is_finite()
+                || !tex.u.is_finite()
+                || !tex.v.is_finite()
+            {
+                return Err(W3DError::CorruptedFile);
+            }
+            // MeshModelLoader::Read_Stage_Texcoords converts W3D V to D3D V.
+            vertices.push(RigidVertex {
+                position,
+                normal,
+                uv: [tex.u, 1.0 - tex.v],
+            });
+        }
+        let mut indices = Vec::with_capacity(header.num_tris as usize * 3);
+        for _ in 0..header.num_tris {
+            let triangle: W3dTriangleStruct = triangles.read_le()?;
+            if triangle.vindex.iter().any(|&i| i >= header.num_verts) {
+                return Err(W3DError::CorruptedFile);
+            }
+            indices.extend(triangle.vindex);
+        }
+        Ok(Self { vertices, indices })
+    }
+}
+
+fn rigid_section<'a>(
+    bytes: &'a [u8],
+    model_name: &str,
+    section_name: &str,
+) -> W3DResult<(Affine3A, W3dMeshHeader3Struct, Chunks<'a>)> {
     use W3DChunkType::*;
 
     let model = Chunks::read(bytes)?;
@@ -41,7 +134,7 @@ pub fn rigid_section_lateral_bounds(
                 } else {
                     format!("{container}.{name}")
                 };
-                meshes.push((name, header.num_verts, mesh.get(Vertices)));
+                meshes.push((name, header, mesh));
             }
             Some(Hlod) if hlod.is_none() => {
                 let chunks = Chunks::read(data)?;
@@ -97,29 +190,11 @@ pub fn rigid_section_lateral_bounds(
         return Err(W3DError::AssetNotFound(model_name.into()));
     }
 
-    let (_, count, data) = meshes
+    let (_, header, mesh) = meshes
         .into_iter()
         .find(|mesh| mesh.0.eq_ignore_ascii_case(&section))
         .ok_or(W3DError::AssetNotFound(section))?;
-    let data = data.ok_or(W3DError::CorruptedFile)?;
-    let size = std::mem::size_of::<W3dVectorStruct>();
-    if count == 0 || data.len() / size < count as usize {
-        return Err(W3DError::CorruptedFile);
-    }
-
-    let mut vertices = Cursor::new(data);
-    let mut min = f32::INFINITY;
-    let mut max = f32::NEG_INFINITY;
-    for _ in 0..count {
-        let vertex = Vec3::from(vertices.read_le::<W3dVectorStruct>()?);
-        let y = transform.transform_point3(vertex).y;
-        if !y.is_finite() {
-            return Err(W3DError::CorruptedFile);
-        }
-        min = min.min(y);
-        max = max.max(y);
-    }
-    Ok((min, max))
+    Ok((transform, header, mesh))
 }
 
 struct Chunks<'a>(Vec<(Option<W3DChunkType>, &'a [u8])>);
@@ -142,6 +217,14 @@ impl<'a> Chunks<'a> {
         self.0
             .iter()
             .find_map(|&(id, data)| (id == Some(kind)).then_some(data))
+    }
+
+    fn records<T>(&self, kind: W3DChunkType, count: usize) -> W3DResult<Cursor<&'a [u8]>> {
+        let data = self.get(kind).ok_or(W3DError::CorruptedFile)?;
+        if count == 0 || count > data.len() / std::mem::size_of::<T>() {
+            return Err(W3DError::CorruptedFile);
+        }
+        Ok(Cursor::new(data))
     }
 
     fn read_header<T>(&self, kind: W3DChunkType) -> W3DResult<T>
@@ -210,4 +293,75 @@ where
     T: for<'a> BinRead<Args<'a> = ()>,
 {
     Ok(Cursor::new(data).read_le()?)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn section(index: u32) -> Vec<u8> {
+        use W3DChunkType::*;
+        fn chunk(kind: W3DChunkType, data: Vec<u8>) -> Vec<u8> {
+            [kind as u32, data.len() as u32]
+                .into_iter()
+                .flat_map(u32::to_le_bytes)
+                .chain(data)
+                .collect()
+        }
+        fn floats(values: &[f32]) -> Vec<u8> {
+            values.iter().flat_map(|v| v.to_le_bytes()).collect()
+        }
+        // An HLOD at the root bone needs no additional hierarchy file.
+        let mut hlod = vec![0; 40];
+        hlod[4] = 1;
+        hlod[8..12].copy_from_slice(b"Test");
+        let mut sub = vec![0; 36];
+        sub[4..20].copy_from_slice(b"Test.BRIDGE_LEFT");
+        let lod = [
+            chunk(HlodSubObjectArrayHeader, vec![1, 0, 0, 0, 0, 0, 0, 0]),
+            chunk(HlodSubObject, sub),
+        ]
+        .concat();
+        let mut header = vec![0; 116];
+        header[8..19].copy_from_slice(b"BRIDGE_LEFT");
+        header[24..28].copy_from_slice(b"Test");
+        header[40] = 1;
+        header[44] = 3;
+        let mut triangle = vec![0; 32];
+        triangle[4] = 1;
+        triangle[8..12].copy_from_slice(&index.to_le_bytes());
+        let uv = chunk(StageTexcoords, floats(&[0.25, 0.125, 1., 0., 0., 1.]));
+        let mesh = [
+            chunk(MeshHeader3, header),
+            chunk(Vertices, floats(&[1., -2., 3., 2., 4., 0., 0., 0., 0.])),
+            chunk(VertexNormals, floats(&[0., 0., 1.].repeat(3))),
+            chunk(Triangles, triangle),
+            chunk(MaterialPass, chunk(TextureStage, uv)),
+        ]
+        .concat();
+        [
+            chunk(Mesh, mesh),
+            chunk(
+                Hlod,
+                [chunk(HlodHeader, hlod), chunk(HlodLodArray, lod)].concat(),
+            ),
+        ]
+        .concat()
+    }
+
+    #[test]
+    fn rigid_mesh_and_logic_bounds_share_pose_but_validate_separate_channels() {
+        let bytes = section(2);
+        let mesh = RigidSection::load(&bytes, "test", "bridge_left").unwrap();
+        assert_eq!(mesh.vertices[0].position, Vec3::new(1., -2., 3.));
+        assert_eq!(mesh.vertices[0].normal, Vec3::Z);
+        assert_eq!(mesh.vertices[0].uv, [0.25, 0.875]);
+        assert_eq!(mesh.indices, [0, 1, 2]);
+        let corrupt = section(3);
+        assert!(RigidSection::load(&corrupt, "test", "BRIDGE_LEFT").is_err());
+        assert_eq!(
+            rigid_section_lateral_bounds(&corrupt, "test", "BRIDGE_LEFT").unwrap(),
+            (-2., 4.)
+        );
+    }
 }

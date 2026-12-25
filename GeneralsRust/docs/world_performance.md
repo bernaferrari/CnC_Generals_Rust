@@ -2,9 +2,27 @@
 
 A world step counts once, on its first visible draw. Interpolation, redraws of the same tick, and offscreen GPU work do not count. A tick jump records the missing steps separately. During play, Control + Shift + P toggles a twice-per-second view of the worker, rendering and active simulation work.
 
+## Choosing world detail
+
+In the GPUI display options, **World detail** sets the cost of terrain, particles, lighting and edges.
+**World resolution** scales the 3D image independently of the GPUI controls, pointer and tactical camera.
+Individual display choices override a preset. Pick **Preset** on a row to let it follow world detail again.
+Existing frame limits are preserved. New profiles default to 60 FPS with a 30 Hz simulation.
+
+| Preset | Automatic world resolution | Ground cover | Edges and lighting |
+| --- | --- | --- | --- |
+| Light | 75% | Painted grass, 256 px ground layers | FXAA, mist, no ambient occlusion or bloom |
+| Balanced | 85% at 1440p and above, native below | Up to 150,000 blades | Temporal smoothing, 8 depth samples, half-resolution bloom and cached clouds |
+| High | Native | Up to 300,000 blades | Temporal smoothing, 12 depth samples, wider bloom and sun shafts |
+
+Scaling keeps the short side at least 720 pixels unless the window is smaller.
+Automatic Light and Balanced also limit the portable GPUI transfer to 1080 pixels on the short side.
+An explicit percentage overrides the transfer cap. The portable compositor still reads the image back.
+Legacy camera controls retain the chosen text, captions, team contrast, health bars, cursor, motion and shake settings.
+
 ## Reproduce a run
 
-Run from GeneralsRust with the game data installed. The default surface preset is Wild (3). The delivery gates compare the requested preset with the live terrain flags. Use `--surface 2` to reproduce older Ultra runs. Keep the preset fixed when comparing performance. Keep the game window visible and let builds finish first. Save results outside the repository. Each invocation boots once and resets the world between scenes.
+Run from GeneralsRust with the game data installed. The sampler uses a private profile and defaults to Balanced at native resolution for repeatability. For the shipping scale, pass `--world-scale 0`. Fixed percentages are 70, 75, 85 and 100. The fixed 4K crowd option requires 100.
 
 ```sh
 cargo +1.100.0 build --locked --profile play -p generals_main --bin generals --features gpui-menu,network
@@ -19,7 +37,17 @@ python3 scripts/benchmark_world.py --fresh-30 --gpu-timings --verify-against /tm
 
 Use `--scene march --scene chain` to isolate a problem. Use the whole suite before accepting a change. A speed gate can fail after writing all the JSON lines. Preserve the failing data. A digest mismatch stops the comparison because the two runs may be doing different work.
 
+For a direct comparison, run the same march twice at different settings.
+
+```sh
+python3 scripts/sample_world_presentation.py --workload march --quality light --world-scale 75 --gpu-timings --end-tick 180
+python3 scripts/sample_world_presentation.py --workload march --quality high --world-scale 100 --gpu-timings --end-tick 180
+```
+
 ## Reading the results
+
+The inspector shows the wait for world ownership on the last pointer press and the time from press to the next completed render call. Physical display latency also depends on submission and the compositor.
+The sampler separates `prior_submit_wait_ms`, `acquire_ms` and `command_record_ms` from worker queueing, encoder finish, queue submission and surface presentation. A background submission keeps its own frame ID. Compare the GPU span with the individual passes and avoid adding overlapping timings.
 
 | Question | Evidence |
 | --- | --- |
@@ -62,3 +90,11 @@ python3 scripts/benchmark_world.py --soak-minutes 2 --repeats 2 --require-all-ti
 `--require-all-ticks` checks the visible 4K interval, skipped ticks and checkpoint coverage independently of rate. `--fresh-30` adds the two rate thresholds. Soaks sample resident memory every five seconds. The growth estimate compares the medians of the first and last six readings after a 15-second warmup, shortening both windows equally for short runs. The 256 MiB alert applies per match. Retain the samples to compare across restarts. Process RSS excludes some GPU allocations.
 
 The Visible world delivery workflow runs only on main when the repository variable `WORLD_DELIVERY_MAC` is `enabled`. Use a dedicated, unlocked Apple silicon runner labeled `world-delivery` with a visible 4K backing surface, retail content available to the game outside the checkout, Rust and Python installed. Keep other GPU workloads off the desktop. The nightly and manual jobs retain normal, capacity and soak reports for 30 days, including partial results on failures. Standard CI runs the scheduler, visibility, save continuation and sampler checks without a desktop.
+
+## Live checkpoint and reload
+
+Run `python3 scripts/check_world_autosave.py --minutes 5` with the play build above.
+The probe uses a fresh temporary profile, follows a unit, waits five simulated minutes,
+and lets play advance beyond the first automatic checkpoint. It loads that file,
+checks that the clock rewound, then moves a unit in the restored match.
+The default one-minute interval exercises the same path for a shorter run.

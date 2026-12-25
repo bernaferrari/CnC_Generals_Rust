@@ -20,9 +20,10 @@ FPS uses the host's surface frame counter. A native asynchronous submit may
 still have one frame pending. This measures throughput, not display scanout.
 The runtime counts gaps even if the status poll misses a frame. Occlusion resets
 the interval and is reported separately. --crowd uses an instrumented skirmish
-fixture and includes the first frames after issuing attack orders. The record
-estimate subtracts begin_frame (including surface acquisition) from WW3D's
-pre-submit timer. It measures CPU wall time, not GPU execution.
+fixture and includes the first frames after issuing attack orders. WW3D
+measures drawable acquisition, prior-submit waits, command recording and
+submission on the CPU. Worker completion is attributed to its own frame.
+Older builds use a record estimate from the pre-submit and begin timers.
 --gpu-timings samples native GPU timestamps every 17th frame. The same pass
 can contain terrain and opaque meshes. Intervals overlap on tile GPUs. The
 span covers the first through last measured pass, excluding presentation.
@@ -276,6 +277,30 @@ class SurfaceWindow:
         }
 
 
+FRAME_STAGES = ("prior_submit_wait_ms", "acquire_ms", "command_record_ms")
+SUBMIT_STAGES = ("submit_queued_ms", "encoder_finish_ms", "queue_submit_ms", "surface_present_ms")
+
+
+def frame_timings(status, submissions):
+    """Extract CPU timings without attaching a worker's results to the next frame."""
+    counters = dict(field.split("=", 1) for field in
+                    status.get("render_frame_stats", "").split() if "=" in field)
+
+    def durations(keys):
+        return {key: int(counters[name]) / 1000 for key in keys
+                if (name := key.removesuffix("_ms") + "_us") in counters}
+
+    status.update(durations(FRAME_STAGES))
+    if "command_record_ms" not in status and "record_us" in counters and "begin_frame_ms" in status:
+        status["record_estimate_ms"] = max(
+            0., int(counters["record_us"]) / 1000 - float(status["begin_frame_ms"]))
+    if "submit_frame" in counters:
+        # Status can be published on either side of the resource fence.
+        # A single submission may therefore appear in two status snapshots.
+        submissions[int(counters["submit_frame"])] = durations(SUBMIT_STAGES)
+    return counters
+
+
 def sample(process, directory, seconds, warmup, states=MENU, memory=False, pan=False, limit=60, end_tick=None, require_visible=False):
     surface = SurfaceWindow(warmup, end_tick)
     worker_peaks = {}
@@ -289,13 +314,14 @@ def sample(process, directory, seconds, warmup, states=MENU, memory=False, pan=F
     worst = {}
     host_peaks = {}
     allocation_peaks = {}
+    submissions = {}
     # Snapshot construction is nested in publication. Like GPU intervals,
     # these measure where time goes and must not all be added together.
     update_stages = ("worker_logic_ms", "worker_pose_ms", "host_fixed_logic_ms", "host_submit_wait_ms", "host_publish_frame_ms", "host_snapshot_build_ms",
                      "host_client_shell_ms", "host_hud_and_post_update_ms")
     stages = {key: [] for key in ("host_update_ms", *update_stages, "host_render_ms", "status_build_ms", "present_collect_ms",
                                   "present_terrain_ms", "present_forward_ms",
-                                  "begin_frame_ms", "finish_frame_ms", "record_estimate_ms")}
+                                  "begin_frame_ms", "finish_frame_ms", "record_estimate_ms", *FRAME_STAGES)}
     # Match the same phase of a battle even if two runs advance at different
     # rates. Each row contains only simultaneous samples from a single frame.
     windows = {}
@@ -341,13 +367,7 @@ def sample(process, directory, seconds, warmup, states=MENU, memory=False, pan=F
                             worker_peaks[second] = {**step, "total_ms": cost}
                 if "forward_draw_calls" in status:
                     draws.append(int(status["forward_draw_calls"]))
-                counters = {}
-                if "begin_frame_ms" in status:
-                    counters = dict(field.split("=", 1) for field in
-                                    status.get("render_frame_stats", "").split() if "=" in field)
-                    if "record_us" in counters:
-                        status["record_estimate_ms"] = max(
-                            0., int(counters["record_us"]) / 1000 - float(status["begin_frame_ms"]))
+                counters = frame_timings(status, submissions)
                 # The host retains the last fixed-step timers on interpolated frames.
                 # Only count them on observed advances without skipped presents.
                 adjacent = last and int(status["windowed_presented_frames"]) == int(last["windowed_presented_frames"]) + 1
@@ -383,7 +403,7 @@ def sample(process, directory, seconds, warmup, states=MENU, memory=False, pan=F
                     if cost > host_peaks.get(window, {}).get("host_ms", -1):
                         host_peaks[window] = {"start_tick": int(first["logic_frame"]) + window * 30,
                                               "host_ms": round(cost, 3), **sample_row}
-                for key in ("host_update_ms", *update_stages, "host_render_ms",
+                for key in ("host_update_ms", *update_stages, "host_render_ms", *FRAME_STAGES,
                             "record_estimate_ms", "begin_frame_ms", "finish_frame_ms"):
                     if key in row and row[key] > worst.get(key, {}).get(key, -1):
                         worst[key] = sample_row
@@ -459,6 +479,14 @@ def sample(process, directory, seconds, warmup, states=MENU, memory=False, pan=F
         print("Warning: occlusion fallback during measurement. Surface FPS and gap counts "
               "do not represent continuous visible play.", file=sys.stderr)
 
+    # Keep end-of-frame samples separate from host peaks. Queueing and
+    # presentation can finish after the next logic update has begun.
+    for frame, durations in submissions.items():
+        for key, duration in durations.items():
+            stages.setdefault(key, []).append(duration)
+            if duration > worst.get(key, {}).get(key, -1):
+                worst[key] = {"submit_frame": frame, **durations}
+
     def window_rates(window):
         (start, surface, gpu), (end, last_surface, last_gpu) = window_bounds[window]
         dt = end - start
@@ -500,6 +528,7 @@ def sample(process, directory, seconds, warmup, states=MENU, memory=False, pan=F
         "retained_motion_steps": delta("retained_motion_steps"),
         "retained_mesh_updates": delta("retained_mesh_updates"),
         "status_samples": len(timings),
+        "submission_samples": len(submissions),
         "frame_budget_ms": period,
         "sampled_present_over_budget": sum(t > 1000 / limit for t in timings),
         "forward_draw_calls": {
@@ -637,6 +666,8 @@ def gpu_pass_summary(lines):
     for line in lines:
         if not line.startswith("GPU_TIMINGS frame=") or " span_ms=" not in line:
             continue
+        if re.search(r"\bdropped_passes=[1-9]", line):
+            raise RuntimeError("GPU timestamp capacity exceeded. The measured span is incomplete.")
         latest_end = 0.0
         for label, duration, start in re.findall(r"(\w+)_ms=([0-9.]+)(?:@([0-9.]+))?", line):
             elapsed, offset = float(duration), float(start or 0)
@@ -913,6 +944,7 @@ def format_summary(repeats, summary, budget_table, digest_verification):
         lines.extend([
             "",
             "CPU stages overlap. Fixed-step detail covers advancing frames only. Publication includes snapshot construction.",
+            "Prior submit wait includes joins during update. Worker submission can overlap the next host frame.",
             f"{'Stage':<31} {'Median (ms)':>14} {'P95 (ms)':>14}",
         ])
         for label, row in stages.items():
@@ -963,16 +995,22 @@ def wait_for_match(process, directory, sequence, scene):
     wait_for(process, admitted, 90, f"{scene} match {sequence + 1}")
 
 
+def scene_profile(args):
+    """Control renderer work without changing the camera or logical window."""
+    quality = {"light": 0, "balanced": 1, "high": 2}[args.quality]
+    grass = 0 if args.no_blades else -1
+    return (f"ParticleEffects = {args.particles}\nSceneGrass = {grass}\n"
+            f"SceneQuality = {quality}\nSceneScale = {args.world_scale}\n")
+
+
 @contextmanager
-def game_session(args, *, reuse=False, trace=False):
-    """One window and GPU device. Only match-owned state changes between samples."""
+def private_game_host(args, *, reuse=False, trace=False, options=""):
+    """Isolate saves, settings, status and commands in a disposable profile."""
     with tempfile.TemporaryDirectory(prefix="world-sample-") as temp:
         directory = Path(temp)
         user = directory / "user"
         user.mkdir()
-        (user / "Options.ini").write_text(
-            f"ParticleEffects = {args.particles}\nSceneGrass = {int(not args.no_blades)}\n"
-        )
+        (user / "Options.ini").write_text(scene_profile(args) + options)
         (user / "RenderLimit.txt").write_text(str(args.limit))
         control = directory / "control.txt"
         control.touch()
@@ -1035,20 +1073,7 @@ def game_session(args, *, reuse=False, trace=False):
             command, stdout=subprocess.DEVNULL, stderr=log, env=env
         ) as process:
             try:
-                sequence = 0
-
-                def trial(current):
-                    nonlocal sequence
-                    if sequence:
-                        if not reuse:
-                            raise RuntimeError("Cold session cannot be reused")
-                        send(directory, f"probe_next|{sequence}|{current.scene}|{fixture_name(current)}|{current.warmup}")
-                    result = measure_match(current, process, directory, timing_log, log, sequence)
-                    result.update(process_id=process.pid, match_index=sequence)
-                    sequence += 1
-                    return result
-
-                yield trial
+                yield process, directory, timing_log, log
             except Exception:
                 if log:
                     with timing_log.open("rb") as reader:
@@ -1065,6 +1090,26 @@ def game_session(args, *, reuse=False, trace=False):
                         process.wait(timeout=5)
                     except subprocess.TimeoutExpired:
                         process.kill()
+
+
+@contextmanager
+def game_session(args, *, reuse=False, trace=False):
+    """One window and GPU device. Only match-owned state changes between samples."""
+    with private_game_host(args, reuse=reuse, trace=trace) as (process, directory, timing_log, log):
+        sequence = 0
+
+        def trial(current):
+            nonlocal sequence
+            if sequence:
+                if not reuse:
+                    raise RuntimeError("Cold session cannot be reused")
+                send(directory, f"probe_next|{sequence}|{current.scene}|{fixture_name(current)}|{current.warmup}")
+            result = measure_match(current, process, directory, timing_log, log, sequence)
+            result.update(process_id=process.pid, match_index=sequence)
+            sequence += 1
+            return result
+
+        yield trial
 
 
 def run_once(args):
@@ -1159,7 +1204,7 @@ def measure_match(args, process, directory, timing_log, log, sequence):
         capture(process, directory, args.capture)
         report["capture"] = str(args.capture)
     return dict(report, requested_limit=args.limit, vsync_requested=not args.no_vsync,
-                particles=args.particles)
+                particles=args.particles, quality=args.quality, world_scale=args.world_scale)
 
 
 def compare_builds(args):
@@ -1274,7 +1319,11 @@ def parse_args(argv=None):
     parser.add_argument("--warmup", type=int, help="first eligible game tick (24 for extreme, 300 otherwise)")
     parser.add_argument("--settle-ticks", type=int, default=0,
                         help="wait this many ticks after fixture admission before timing")
-    parser.add_argument("--particles", type=int, choices=[0, 1, 2], default=2)
+    parser.add_argument("--quality", choices=["light", "balanced", "high"], default="balanced",
+                        help="World detail preset for this process")
+    parser.add_argument("--world-scale", type=int, choices=[0, 70, 75, 85, 100], default=100,
+                        help="World resolution percentage. Use 0 for the in-game automatic setting")
+    parser.add_argument("--particles", type=int, choices=[0, 1, 2], help="Override preset particle detail")
     maps = parser.add_mutually_exclusive_group()
     maps.add_argument("--lone-eagle", dest="scene", action="store_const", const="Lone Eagle")
     maps.add_argument("--heartland-shield", dest="scene", action="store_const", const="Heartland Shield")
@@ -1321,6 +1370,10 @@ def parse_args(argv=None):
     parser.add_argument("--verify-digest", action="store_true",
                         help="fail loudly if repeated runs diverge in crowd_digest at any matched logic tick")
     args = parser.parse_args(argv)
+    if args.particles is None:
+        args.particles = 1 if args.quality == "light" else 2
+    if args.crowd_4k and args.world_scale != 100:
+        parser.error("--crowd-4k requires --world-scale 100")
     if args.gpu_phases:
         args.gpu_timings = True
     if args.workload:
@@ -1337,7 +1390,8 @@ def parse_args(argv=None):
             parser.error("choose one crowd fixture")
         args.nuclear_crowd = args.shore_strike or args.town_strike or args.workload == "forest"
         args.scene = args.scene or "Heartland Shield"
-        args.direct = args.crowd = args.crowd_4k = True
+        args.direct = args.crowd = True
+        args.crowd_4k = args.world_scale == 100
     if args.direct and not args.scene:
         parser.error("--direct needs a skirmish map")
     if args.meadow and (args.crowd or args.nuclear_crowd):

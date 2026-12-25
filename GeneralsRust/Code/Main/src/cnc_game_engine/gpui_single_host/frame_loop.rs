@@ -87,6 +87,8 @@ impl GeneralsGpuiHostView {
         // available desktop area. Only the opt-in crowd probe command sets it.
         let surface = if self.crowd_probe_4k {
             (3840, 2160)
+        } else if let Some(engine) = self.engine.as_ref() {
+            engine.scene_options().surface((phys_w, phys_h), self.portable.is_some())
         } else {
             (phys_w, phys_h)
         };
@@ -275,7 +277,13 @@ impl GeneralsGpuiHostView {
         }
 
         let started = Instant::now();
-        if let Some(position) = self.pending_pan.take() {
+        // Drag events replace one another while the next world is busy.
+        // Release and commands still acquire synchronously, preserving order.
+        if self.pending_pan.is_some()
+            && self.engine.as_ref().is_none_or(|e| !e.sim_worker_owns_scene
+                || e.sim_worker.as_ref().is_none_or(|worker| worker.reserve_pan_world()))
+            && let Some(position) = self.pending_pan.take()
+        {
             self.forward_motion(position);
         }
         let mut update_ms = 0.;
@@ -655,6 +663,7 @@ impl GeneralsGpuiHostView {
             // GPU work and the next interpolated 60–120 Hz frames.
             #[cfg(feature = "game_client")]
             if engine.async_full_tick_eligible()
+                && self.pending_pan.is_none()
                 && !engine.sim_worker_owns_scene
                 && !engine.needs_scene_recollect
                 && !engine.sim_worker.as_ref().is_some_and(|w| w.is_in_flight())

@@ -433,6 +433,38 @@ impl<'a> SaveRequest<'a> {
 
 }
 
+/// All world, renderer, map and profile reads are complete before this
+/// value leaves the host. Encoding only borrows the frozen archive.
+pub(crate) struct CapturedSave {
+    pub(crate) path: PathBuf,
+    archive: Box<SaveArchive>,
+}
+
+impl CapturedSave {
+    pub(crate) fn encode(&self) -> SaveLoadResult<Vec<u8>> {
+        encode_existing_save(&self.archive)
+    }
+
+    pub(crate) fn write(self) -> SaveLoadResult<()> {
+        let encoded = self.encode()?;
+        write_encoded_save(&self.path, &encoded)?;
+        log::info!("Game saved successfully to: {}", self.path.display());
+        Ok(())
+    }
+}
+
+fn write_encoded_save(path: &Path, encoded: &[u8]) -> SaveLoadResult<()> {
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        super::replace_save_file(path, encoded)?;
+        // Only discard the previous preview after the new archive is durable.
+        crate::cnc_game_engine::save_preview::remove(path);
+    }
+    #[cfg(target_arch = "wasm32")]
+    browser_slots::write(path, encoded)?;
+    Ok(())
+}
+
 /// Save file manager
 pub struct SaveFileManager {
     save_directory: PathBuf,
@@ -581,6 +613,10 @@ impl SaveFileManager {
 
     /// Save game state using an explicit [`SaveRequest`].
     pub fn save(&mut self, request: SaveRequest<'_>) -> SaveLoadResult<()> {
+        self.capture_save(request)?.write()
+    }
+
+    pub(crate) fn capture_save(&self, request: SaveRequest<'_>) -> SaveLoadResult<CapturedSave> {
         let SaveRequest {
             filename,
             game_logic,
@@ -707,21 +743,29 @@ impl SaveFileManager {
                 scorches,
                 tree_records,
             )?;
-        self.save_to_file(
-            &save_path,
+        effective_info.display_name = cpp_display_label(&effective_info);
+        let mission = effective_info.save_type == SaveFileType::Mission;
+        let map_admission_intent = map_source.intent;
+        let (saved_game_mode, map) = self.prepare_archive_map(
             &world_snapshot,
             &effective_info,
-            client_archive.as_ref(),
-            Some(&terrain_visual_archive),
-            particle_system_archive.as_ref(),
             encode_saved_game_mode(game_logic.game_mode()),
-            &campaign_state,
             map_source,
         )?;
-
-        // C++ GameState::saveGame never deletes existing saves.
-        log::info!("Game saved successfully to: {}", save_path.display());
-        Ok(())
+        Ok(CapturedSave {
+            path: save_path,
+            archive: Box::new(SaveArchive {
+                save_info: effective_info,
+                snapshot: if mission { Box::default() } else { Box::new(world_snapshot) },
+                campaign_state: Some(campaign_state),
+                map_admission_intent,
+                saved_game_mode,
+                game_client_archive: client_archive,
+                terrain_visual_archive: Some(terrain_visual_archive),
+                particle_system_archive: if mission { None } else { particle_system_archive },
+                map,
+            }),
+        })
     }
 
     /// Load game from file
@@ -1007,7 +1051,50 @@ impl SaveFileManager {
         Ok(saves)
     }
 
-    /// Save data as one versioned, compressed serde archive.
+    /// Resolve map ownership and validate cross-record references while
+    /// the receiving application and its profile are still on this thread.
+    fn prepare_archive_map(
+        &self,
+        world_snapshot: &WorldSnapshot,
+        save_info: &SaveGameInfo,
+        supplied_game_mode: i32,
+        source: SaveMapSource,
+    ) -> SaveLoadResult<(Option<i32>, Option<SaveMapArchive>)> {
+        if save_info.save_type == SaveFileType::Mission {
+            return Ok((None, None));
+        }
+        crate::save_load::snapshot::validate_world_path_links(world_snapshot)?;
+        if let Some(ghosts) = world_snapshot.w3d_ghost_archive.as_ref() {
+            decode_w3d_ghost_archive(ghosts)?;
+        }
+        let initial = crate::save_load::snapshot::initial_skirmish::read(world_snapshot)?;
+        let source_game_info =
+            crate::save_load::snapshot::initial_skirmish::source(world_snapshot)?;
+        let mode = if initial.is_some() || source_game_info.is_some() {
+            SAVED_GAME_MODE_SKIRMISH
+        } else {
+            supplied_game_mode
+        };
+        map_admission::validate_native(
+            world_snapshot,
+            mode,
+            source_game_info.as_ref(),
+            str::to_owned,
+        )?;
+        let player_team_chunks = player_team_chunks_from_world(world_snapshot)?;
+        validate_host_alliances(world_snapshot, &player_team_chunks)?;
+        let map = capture_save_map_archive(
+            save_info,
+            &self.save_directory,
+            source_game_info.as_ref(),
+            mode,
+            source.file,
+        );
+        Ok((Some(mode), Some(map)))
+    }
+
+    /// Fixtures can write a deliberately modified borrowed snapshot.
+    #[cfg(test)]
     fn save_to_file(
         &self,
         path: &Path,
@@ -1024,49 +1111,22 @@ impl SaveFileManager {
         normalized_save_info.display_name = cpp_display_label(&normalized_save_info);
         let save_info = &normalized_save_info;
         let mission = save_info.save_type == SaveFileType::Mission;
+        let map_admission_intent = source.intent;
+        let (saved_game_mode, map_archive) = self.prepare_archive_map(
+            world_snapshot, save_info, supplied_game_mode, source,
+        )?;
         let empty_snapshot;
-        let mut map_archive = None;
-        let mut saved_game_mode = None;
         let snapshot = if mission {
             empty_snapshot = WorldSnapshot::default();
             &empty_snapshot
         } else {
-            crate::save_load::snapshot::validate_world_path_links(world_snapshot)?;
-            if let Some(ghosts) = world_snapshot.w3d_ghost_archive.as_ref() {
-                decode_w3d_ghost_archive(ghosts)?;
-            }
-            let initial = crate::save_load::snapshot::initial_skirmish::read(world_snapshot)?;
-            let source_game_info =
-                crate::save_load::snapshot::initial_skirmish::source(world_snapshot)?;
-            let mode = if initial.is_some() || source_game_info.is_some() {
-                SAVED_GAME_MODE_SKIRMISH
-            } else {
-                supplied_game_mode
-            };
-            map_admission::validate_native(
-                world_snapshot,
-                mode,
-                source_game_info.as_ref(),
-                str::to_owned,
-            )?;
-            let player_team_chunks = player_team_chunks_from_world(world_snapshot)?;
-            validate_host_alliances(world_snapshot, &player_team_chunks)?;
-            saved_game_mode = Some(mode);
-            map_archive = Some(capture_save_map_archive(
-                save_info,
-                &self.save_directory,
-                source_game_info.as_ref(),
-                mode,
-                source.file,
-            ));
             world_snapshot
         };
-
         let archive = SaveArchiveRef {
             save_info,
             snapshot,
             campaign_state: Some(campaign_state),
-            map_admission_intent: source.intent,
+            map_admission_intent,
             saved_game_mode,
             game_client_archive: client_archive,
             terrain_visual_archive,
@@ -1074,15 +1134,7 @@ impl SaveFileManager {
             map: map_archive.as_ref(),
         };
         let encoded = encode_versioned_save_archive(&archive)?;
-        #[cfg(not(target_arch = "wasm32"))]
-        {
-            super::replace_save_file(path, &encoded)?;
-            // Only discard the previous preview after the new archive is durable.
-            crate::cnc_game_engine::save_preview::remove(path);
-        }
-        #[cfg(target_arch = "wasm32")]
-        browser_slots::write(path, &encoded)?;
-        Ok(())
+        write_encoded_save(path, &encoded)
     }
 
     /// Load the current versioned serde `.sav` container.

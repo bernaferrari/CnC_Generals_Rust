@@ -28,6 +28,8 @@ struct Camera {
     sink_rings: array<vec4f, 16>,
     water_bursts: array<vec4f, 8>,
     foliage_wind: vec4f,
+    // Unit direction toward the map sun and minimum projected grass scale.
+    sun_meadow: vec4f,
 }
 
 // Every map bakes its own tint into the ground light, from cyan to violet.

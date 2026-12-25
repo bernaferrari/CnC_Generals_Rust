@@ -127,11 +127,17 @@ fn fs_ripple(input: VertexOutput) -> @location(0) vec4<f32> {
     let p = input.tex_coord - 0.5;
     let phase = input.world_position;
     let wave = sin(dot(p, vec2f(21.0, 13.0)) + 6.28 * phase.x + phase.z * 4.0);
-    let crest = p * (1.047 + 0.023 * wave) + (phase.xy - 0.5) * 0.022;
+    // Broad breaks follow the expanding shell. Fade the gaps as they
+    // shrink below a pixel so distant salvos keep a clean silhouette.
+    let chop = sin(dot(p, vec2f(-29., 17.)) + phase.y * 11. + 1.7 * wave);
+    let resolve = 1. - smoothstep(0.45, 1.8, fwidth(chop));
+    let broken = mix(0.83, 0.18 + 0.88 * smoothstep(-0.85, 0.15, chop + wave * 0.41), resolve);
+    let crest = p * (1.047 + 0.023 * wave + 0.028 * chop * resolve) + (phase.xy - 0.5) * 0.022;
     let outer = textureSample(particle_texture, particle_sampler, clamp(crest + 0.5, vec2f(0.005), vec2f(0.995)));
     let inner = textureSample(particle_texture, particle_sampler, clamp(crest * 1.16 + 0.5, vec2f(0.005), vec2f(0.995)));
     let flash = smoothstep(0.89, 1.0, wave) * (1.0 - smoothstep(0.25, 1.0, fwidth(wave)));
-    let light = outer.rgb * outer.a * (0.92 + 0.14 * wave + 0.25 * flash) + inner.rgb * inner.a * 0.25;
+    let light = outer.rgb * outer.a * (0.92 + 0.14 * wave + 0.25 * flash) * broken
+              + inner.rgb * inner.a * (0.27 - 0.10 * broken);
     let opacity = input.alpha * input.color.a * contact(input, input.position.z);
     let edge = 1.0 - smoothstep(0.205, 0.25, dot(p, p));
     return vec4f(light * input.color.rgb * (opacity * edge), opacity);

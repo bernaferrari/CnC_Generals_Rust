@@ -4,9 +4,12 @@ pub(super) struct Timing {
     frame: u64,
     queries: wgpu::QuerySet,
     labels: Vec<&'static str>,
+    dropped: u32,
 }
 
-const CAPACITY: u32 = 32;
+// Split profiling, shadows, volume particles, the scene resolve and the HUD
+// can exceed 16 passes. Allocate only on sampled frames and read used pairs.
+const CAPACITY: u32 = 128;
 
 impl Timing {
     pub fn sample(device: &wgpu::Device, frame: u64) -> Option<Self> {
@@ -24,12 +27,14 @@ impl Timing {
                 count: CAPACITY,
             }),
             labels: Vec::new(),
+            dropped: 0,
         })
     }
 
     pub fn writes(&mut self, label: &'static str) -> Option<wgpu::RenderPassTimestampWrites<'_>> {
         let i = self.labels.len() as u32 * 2;
         if i >= CAPACITY {
+            self.dropped += 1;
             return None;
         }
         self.labels.push(label);
@@ -102,6 +107,9 @@ impl Timing {
                     (end - start) as f64 * ms,
                     (start - first) as f64 * ms
                 );
+            }
+            if self.dropped > 0 {
+                let _ = write!(line, " dropped_passes={}", self.dropped);
             }
             eprintln!("{line} span_ms={:.3}", (last - first) as f64 * ms);
         });

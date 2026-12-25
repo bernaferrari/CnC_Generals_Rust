@@ -203,6 +203,7 @@ impl RenderPipeline {
         if let (Some(terrain), Some(frame)) = (self.native_terrain.as_mut(), frame.as_ref()) {
             terrain
                 .set_use_3way_terrain_blends(frame.world_env.use_3way_terrain_blends.unwrap_or(1));
+            terrain.set_bridge_damage(&frame.world_env.bridge_damage);
             let water_areas = &frame.world_env.water_areas;
             if self
                 .presentation_frame

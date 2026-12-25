@@ -11,3 +11,14 @@ fn highlight_rolloff(c: vec3f) -> vec3f {
     let shoulder = HIGHLIGHT_KNEE + span * (1.0 - exp(-(peak - HIGHLIGHT_KNEE) / span));
     return mix(c * (shoulder / peak), min(c, vec3f(shoulder)), 0.35);
 }
+
+// Combine point and spot lights before limiting them. Splitting one flash
+// into several emitters should not make it brighter. This curve has unit
+// slope at the knee and tends towards 1.65 without shifting the light's hue.
+fn local_light_rolloff(incident: vec3f) -> vec3f {
+    let peak = max(incident.r, max(incident.g, incident.b));
+    let knee = 0.65;
+    if peak <= knee { return incident; }
+    let hot = peak - knee;
+    return incident * ((knee + hot/(1.0+hot)) / peak);
+}

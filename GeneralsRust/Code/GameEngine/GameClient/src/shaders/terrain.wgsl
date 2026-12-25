@@ -216,10 +216,12 @@ fn turf_patch(p: vec2f) -> TurfPatch {
 
 fn painted_turf(base: vec3f, growth: f32, growth_patch: TurfPatch, crest: f32) -> vec3f {
     let fresh = smoothstep(-0.40, 0.42, 0.52 * growth + 0.73 * growth_patch.field + 0.38 * growth_patch.clump);
-    let hue = mix(vec3f(0.31, 0.50, 0.17), vec3f(0.60, 0.72, 0.24), fresh);
-    // Keep a share of the map's own palette: straw stays straw.
-    let color = mix(hue, base * 1.12, 0.20);
-    return color + crest * vec3f(0.115, 0.125, 0.045);
+    let hue = mix(vec3f(0.32, 0.44, 0.22), vec3f(0.53, 0.60, 0.30), fresh);
+    // Preserve the field's own value and hue. Narrow highlights leave
+    // contrast for infantry silhouettes and house colours.
+    let value = dot(base, vec3f(0.25, 0.63, 0.12));
+    let color = mix(mix(base, vec3f(value), 0.12), hue, 0.32);
+    return color + crest * vec3f(0.055, 0.060, 0.024);
 }
 
 // Cross two different grains, letting the local growth decide which shows
@@ -426,7 +428,8 @@ fn shade_terrain(in: VertexOutput, local_effects: bool) -> vec4<f32> {
         let growth_patch = turf_patch(ground);
         let crest = wind_crest(ground) * (1. - saturate(flow.z));
         var grass = painted_turf(stone, growth, growth_patch, crest);
-        if fine > 0. { grass *= 1. + 0.32 * fine * turf_grain(ground, growth_patch, mottle); }
+        let grain = 1. - smoothstep(0.13, 0.48, footprint);
+        if grain > 0. { grass *= 1. + 0.16 * grain * turf_grain(ground, growth_patch, mottle); }
         stone = mix(stone, grass, standing);
         if flow.z > 0.002 {
             stone = rotor_laid_turf(stone, in.world_position, standing, footprint, flow);

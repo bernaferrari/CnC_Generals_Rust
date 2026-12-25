@@ -187,6 +187,12 @@ impl RoadManager {
         }
 
         for segment in self.segments.values_mut() {
+            // W3DBridgeBuffer has its own 3D deck, piers and railings.
+            if self.roads.get(&segment.road_id).is_some_and(|road| {
+                matches!(road.road_type, RoadType::WoodenBridge { .. } | RoadType::StoneBridge { .. })
+            }) {
+                continue;
+            }
             let Some(geometry) = segment.geometry.as_mut() else {
                 continue;
             };

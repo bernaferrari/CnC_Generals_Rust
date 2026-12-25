@@ -3,7 +3,7 @@ from pathlib import Path
 from unittest.mock import Mock, patch
 
 from sample_world_presentation import (
-    build_budget_table, format_summary, gpu_pass_summary, sample, summarize_runs,
+    build_budget_table, format_summary, frame_timings, gpu_pass_summary, sample, summarize_runs,
 )
 
 
@@ -139,6 +139,21 @@ class BenchmarkSuiteTest(unittest.TestCase):
 
 
 class WorkloadsTest(unittest.TestCase):
+    def test_profile_controls_scale_without_forcing_a_4k_fixture(self):
+        from sample_world_presentation import parse_args, scene_profile
+        light = parse_args(["--workload", "march", "--quality", "light", "--world-scale", "75"])
+        self.assertFalse(light.crowd_4k)
+        self.assertEqual(light.particles, 1)
+        self.assertIn("SceneQuality = 0", scene_profile(light))
+        self.assertIn("SceneScale = 75", scene_profile(light))
+        self.assertIn("SceneGrass = -1", scene_profile(light))
+        high = parse_args(["--workload", "march", "--quality", "high", "--no-blades"])
+        self.assertTrue(high.crowd_4k)
+        self.assertIn("SceneGrass = 0", scene_profile(high))
+        self.assertIn("SceneQuality = 2", scene_profile(high))
+        self.assertEqual(high.particles, 2)
+
+
     def test_admission_checks_every_order_and_accepts_only_stationary_idle_units(self):
         from sample_world_presentation import WORKLOADS, wait_for_crowd
         for name, (foot, vehicles, orders, _) in WORKLOADS.items():
@@ -224,6 +239,15 @@ class PresentationClockTest(unittest.TestCase):
 
 
 class GpuTimingTest(unittest.TestCase):
+    def test_partial_timestamp_budget_fails_instead_of_omitting_the_resolve(self):
+        with self.assertRaisesRegex(RuntimeError, "incomplete"):
+            gpu_pass_summary(["GPU_TIMINGS frame=17 p0_scene_ms=2@0 dropped_passes=2 span_ms=2"])
+
+    def test_legacy_record_estimate_only_for_builds_without_explicit_recording(self):
+        legacy = {"begin_frame_ms": "2", "render_frame_stats": "record_us=3200"}
+        frame_timings(legacy, {})
+        self.assertAlmostEqual(legacy["record_estimate_ms"], 1.2)
+
     def test_overlaps_do_not_count_as_separate_frame_budgets(self):
         runs = []
         for duration in [9, 11]:
@@ -387,7 +411,8 @@ class BattleWindowTest(unittest.TestCase):
         text = format_summary(3, summary, build_budget_table(summary), {})
         self.assertIn("range 18.15 to 30.00 Hz", text)
 
-    def measure(self, seconds, ticks=(24, 25, 26), hidden_at=None, require_visible=False, identity=False):
+    def measure(self, seconds, ticks=(24, 25, 26), hidden_at=None, require_visible=False, identity=False,
+                frame_stats=None):
         frames = [dict(state="battle", logic_frame=t, windowed_presented_frames=i,
                        rendered_world_steps=100 + (i + 1) // 2,
                        surface_step_ns=100 + (i + 1) // 2 * 40_000_000, skipped_surface_steps=11,
@@ -402,6 +427,9 @@ class BattleWindowTest(unittest.TestCase):
                        windowed_occlusion_frames=3 + int(t == hidden_at),
                        render_size="3840x2160", present_ms=11, present_period_ms=1000/60)
                   for i, t in enumerate(ticks)]
+        if frame_stats:
+            for frame, stats in zip(frames, frame_stats):
+                frame["render_frame_stats"] += " " + stats
         if identity:
             for frame in frames:
                 frame.update(surface_epoch=2, surface_tick=min(frame["logic_frame"], 25))
@@ -455,6 +483,27 @@ class BattleWindowTest(unittest.TestCase):
         self.assertEqual((peak["start_tick"], peak["tick"], peak["host_ms"]), (24, 25, 22))
         self.assertEqual(peak["host_fixed_logic_ms"], 5)
         self.assertEqual(result["slowest_stage_samples"]["host_fixed_logic_ms"]["tick"], 26)
+
+    def test_submission_timing_follows_its_frame_without_duplicate_or_stale_samples(self):
+        joined = "submit_frame=101 submit_queued_us=80 encoder_finish_us=1200 queue_submit_us=400 surface_present_us=60"
+        result = self.measure(15, frame_stats=[
+            f"frame=101 record_us=1800 command_record_us=1500 acquire_us=300 prior_submit_wait_us=0 {joined}",
+            f"frame=102 record_us=2000 command_record_us=1900 acquire_us=700 prior_submit_wait_us=560 {joined}",
+            "frame=103 command_record_us=1400 acquire_us=200 prior_submit_wait_us=430 "
+            "submit_frame=102 submit_queued_us=40 encoder_finish_us=600 queue_submit_us=920",
+        ])
+        self.assertEqual(result["submission_samples"], 2)
+        stages = result["sampled_stages_median_ms"]
+        self.assertNotIn("record_estimate_ms", stages)
+        self.assertEqual(stages["acquire_ms"], 0.3)
+        self.assertEqual(stages["prior_submit_wait_ms"], 0.43)
+        self.assertEqual(stages["command_record_ms"], 1.5)
+        self.assertAlmostEqual(stages["encoder_finish_ms"], 0.9)
+        self.assertEqual(stages["surface_present_ms"], 0.06)
+        peak = result["slowest_stage_samples"]["queue_submit_ms"]
+        self.assertEqual(peak["submit_frame"], 102)
+        self.assertNotIn("surface_present_ms", peak)
+        self.assertNotIn("queue_submit_ms", result["peak_host_by_logic_second"][0])
 
     def test_allocation_peaks_are_independent_of_slowest_present(self):
         result = self.measure(15)

@@ -62,7 +62,7 @@ mod highlight_rolloff_tests {
     }
 
     /// Evaluate the shipped WGSL curve on the GPU for each input colour.
-    fn evaluate(inputs: &[[f32; 4]]) -> Vec<[f32; 4]> {
+    fn evaluate(curve: &str, inputs: &[[f32; 4]]) -> Vec<[f32; 4]> {
         use wgpu::util::DeviceExt;
         let instance = wgpu::Instance::default();
         let adapter = pollster::block_on(instance.request_adapter(&Default::default())).unwrap();
@@ -71,8 +71,8 @@ mod highlight_rolloff_tests {
             include_str!("highlight_rolloff.wgsl"),
             "@group(0) @binding(0) var<storage, read_write> data: array<vec4f>;\n",
             "@compute @workgroup_size(1) fn main(@builtin(global_invocation_id) id: vec3u) {\n",
-            "    data[id.x] = vec4f(highlight_rolloff(data[id.x].rgb), 1.0);\n}\n",
-        );
+            "    data[id.x] = vec4f(CURVE(data[id.x].rgb), 1.0);\n}\n",
+        ).replace("CURVE", curve);
         let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: None, source: wgpu::ShaderSource::Wgsl(source.into()),
         });
@@ -119,11 +119,11 @@ mod highlight_rolloff_tests {
             [1.0, 1.0, 1.0, 1.],   // sunlit white
             [3.0, 1.2, 0.4, 1.],   // explosion flash
         ];
-        let out = evaluate(&inputs);
+        let out = evaluate("highlight_rolloff", &inputs);
         for i in 0..2 {
             assert_eq!(out[i][..3], inputs[i][..3], "untouched below the knee");
         }
-        for (input, output) in inputs.iter().zip(&out).skip(2) {
+        for output in out.iter().skip(2) {
             let peak = output[0].max(output[1]).max(output[2]);
             assert!(peak <= 1.0 && peak > 0.88, "soft shoulder within range: {output:?}");
         }
@@ -135,5 +135,26 @@ mod highlight_rolloff_tests {
         assert!(out[3][0] == out[3][1] && out[3][1] == out[3][2] && out[3][0] > 0.95);
         // Brighter light never makes the result darker.
         assert!(out[4][0] >= out[2][0]);
+    }
+
+    #[test]
+    #[ignore = "requires a native WGPU device"]
+    fn overlapping_local_lights_keep_their_hue_without_washing_out_paint() {
+        let inputs = [
+            [0.0, 0.0, 0.0, 1.0],
+            [0.2, 0.65, 0.1, 1.0],
+            [1.0, 0.5, 0.125, 1.0],
+            [4.0, 2.0, 0.5, 1.0],
+            [32.0, 16.0, 4.0, 1.0],
+        ];
+        let out = evaluate("local_light_rolloff", &inputs);
+        assert_eq!(&out[..2], &inputs[..2]);
+        let mut peak = 0.65;
+        for [r, g, b, _] in out.into_iter().skip(2) {
+            assert!(r > peak && r < 1.65);
+            assert!((g / r - 0.5).abs() < 1e-5);
+            assert!((b / r - 0.125).abs() < 1e-5);
+            peak = r;
+        }
     }
 }

@@ -187,3 +187,26 @@ fn the_rules_know_where_the_drawn_muzzle_is() {
     }
     assert!(wrong.is_empty(), "{wrong}");
 }
+
+#[test]
+fn retained_pose_buffers_recycle_only_after_the_last_reader_finishes() {
+    let outfit = Outfit::of("AIRNGR_SKN").unwrap();
+    let mut men = Soldiers::default();
+    let mut d = drive(&flat);
+    let first = step(&mut men, RANGER, &outfit, &mut d).unwrap();
+    let original = first.as_ref().clone();
+    d.root.x += 1.;
+    let second = step(&mut men, RANGER, &outfit, &mut d).unwrap();
+    assert!(!Arc::ptr_eq(&first, &second));
+    let reusable = second.as_ptr();
+    drop(second);
+    d.root.x += 1.;
+    let third = step(&mut men, RANGER, &outfit, &mut d).unwrap();
+    assert_eq!(reusable, third.as_ptr());
+    assert_eq!(men.allocations, 2);
+    d.root.x += 1.;
+    let fourth = step(&mut men, RANGER, &outfit, &mut d).unwrap();
+    assert!(!Arc::ptr_eq(&third, &fourth));
+    assert_eq!(*first, original);
+    assert_eq!(men.allocations, 3);
+}

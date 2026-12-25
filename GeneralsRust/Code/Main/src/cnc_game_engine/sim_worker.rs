@@ -61,6 +61,11 @@ impl<T> Handoff<T> {
         self.completed = Some(value);
     }
 
+    fn reserve_for_host(&mut self) -> bool {
+        self.requested = true;
+        self.completed.is_some()
+    }
+
     fn take_for_host(&mut self) -> Option<T> {
         // A notification can arrive after the worker reclaimed the result.
         // In that race reserve the next result, so an overdue simulation
@@ -371,6 +376,7 @@ fn execute_tick_and_publish_job(
         let drawable_audio_parts = audio_adapter.as_ref().map(SimAudioAdapter::audio_parts);
         let drawable_audio_device = drawable_audio_parts.as_ref().map(|(d, _)| d);
         let drawable_audio_instance = drawable_audio_parts.as_ref().map(|(_, i)| i);
+        let mut unbound_events = Vec::new();
         let (progress, retire_tracks) = {
             let mut retirement = game_client::core::game_client::NativeParticleRetirementService;
             let mut draw_world = scene.native_draw_world.borrow();
@@ -447,6 +453,20 @@ fn execute_tick_and_publish_job(
                     },
                     &mut observe,
                 );
+                if matches!(result, NativeTickProgress::Complete(_)) {
+                    // Resolve with this step's ownership and shroud, even when
+                    // several steps share a publication. A host command resumes
+                    // on the main thread and drains there after completion.
+                    let admitted = logic.process_audio_events_with_receiving_audio(
+                        audio_observer,
+                        audio_adapter.as_mut().map(|a| a as &mut dyn crate::game_logic::NativeAudioEffects),
+                    );
+                    if let Some(adapter) = audio_adapter.as_mut() {
+                        adapter.queued_events.extend(admitted);
+                    } else {
+                        unbound_events.extend(admitted);
+                    }
+                }
                 let completed = logic.frame.wrapping_sub(frame);
                 advanced += completed;
                 if completed == 1
@@ -520,7 +540,7 @@ fn execute_tick_and_publish_job(
         let (audio_receipts, audio_queued_events) = audio_adapter
             .as_mut()
             .map(SimAudioAdapter::take_outputs)
-            .unwrap_or_default();
+            .unwrap_or_else(|| (Vec::new(), unbound_events));
         let recorded_effects = RecordedEffectBatch {
             terrain_ops: terrain_recorder.ops,
             surface_impacts,
@@ -1075,12 +1095,19 @@ impl SimWorker {
         }
     }
 
+    /// A coalesced drag only needs the latest absolute cursor position.
+    /// Reserve the next world without blocking the event loop on a busy tick.
+    #[cfg(gpui_menu_native)]
+    pub(super) fn reserve_pan_world(&self) -> bool {
+        !self.in_flight || self.ready.lock().reserve_for_host()
+    }
+
     /// Explicit lifecycle barriers can wait. Presentation uses try_collect.
     pub(in crate::cnc_game_engine) fn wait_collect_outcome(
         &mut self,
     ) -> Result<Option<SimWorkerOutcome>, String> {
         if self.in_flight {
-            self.ready.lock().requested = true;
+            self.ready.lock().reserve_for_host();
         }
         while self.in_flight {
             self.rx
@@ -1191,6 +1218,9 @@ impl super::CnCGameEngine {
         }
         let dt = generals_sim::time::LOGIC_FRAME_TIMESTEP;
         let (snapshot, interrupted) = self.resume_native_command_phase_from_worker(dt, cursor)?;
+        if !interrupted && epoch == self.host_direct_visual_world_epoch {
+            self.dispatch_game_logic_audio_events();
+        }
         if !self.game_paused {
             self.host_stamp_sim_timing_from_snapshot(snapshot);
         }
@@ -1369,7 +1399,7 @@ impl super::CnCGameEngine {
             .begin_camera_tick(self.game_logic.session_view.camera.camera_position);
         self.host_tick_game_client_presentation_shell();
         self.finish_game_tick(visual_dt, generals_sim::time::LOGIC_FRAME_TIMESTEP)?;
-        self.complete_native_display_step()
+        self.finish_display_after_update()
     }
 
     /// Explicit command boundary. Keep the existing deadline so repeated
@@ -1630,6 +1660,16 @@ mod tests {
                 );
             }
         }
+        let mut order = crate::game_logic::AudioEventRequest::new("RangerVoiceMove");
+        order.resolved_sound_event = true;
+        order.unit_response = true;
+        let mut stop = crate::game_logic::AudioEventRequest::new("TruckEngineLoop")
+            .with_object(ObjectId(701));
+        stop.resolved_sound_event = true;
+        stop.stop = true;
+        stop.object_loop_stop_only = true;
+        payload.game_logic.queued_audio_events.push(order);
+        payload.game_logic.queued_audio_events.push(stop);
         payload.game_logic.economy_events.record(0, 321, 7);
         payload.game_logic.economy_events.record_money_audio(
             0,
@@ -1740,6 +1780,16 @@ mod tests {
             assert!(tick.recorded_effects.surface_impacts.is_empty());
         }
         assert!(!backlog.effects[0].1.audio.events.is_empty());
+        let requests: Vec<_> = backlog.effects.iter()
+            .flat_map(|(effects, _)| &effects.audio_queued_events)
+            .chain(&tick.recorded_effects.audio_queued_events)
+            .filter(|e| matches!(e.event_type.as_str(), "RangerVoiceMove" | "TruckEngineLoop"))
+            .collect();
+        assert_eq!(requests.len(), 2);
+        assert!(requests[0].unit_response);
+        assert!(requests[1].stop && requests[1].object_loop_stop_only);
+        assert_eq!(requests[1].object_id, Some(ObjectId(701)));
+        assert!(tick.job.payload.game_logic.queued_audio_events.is_empty());
         assert_eq!(tick.job.animation.millis(), 366);
         backlog
             .presentation
@@ -1775,7 +1825,7 @@ mod tests {
     #[test]
     fn command_reservation_wins_over_catch_up_then_releases_the_next_tick() {
         let mut handoff = Handoff::new();
-        handoff.requested = true;
+        assert!(!handoff.reserve_for_host());
         // A stale notification must not clear the reservation.
         assert_eq!(handoff.take_for_host(), None);
         handoff.publish(10);
@@ -1785,7 +1835,7 @@ mod tests {
         handoff.publish(11);
         assert_eq!(handoff.take_for_next_tick(), Some(11));
         handoff.publish(12);
-        handoff.requested = true;
+        assert!(handoff.reserve_for_host());
         assert_eq!(handoff.take_for_next_tick(), None);
         assert_eq!(handoff.take_for_host(), Some(12));
     }

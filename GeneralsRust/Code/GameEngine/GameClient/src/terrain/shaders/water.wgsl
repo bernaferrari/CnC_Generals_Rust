@@ -35,7 +35,7 @@ fn vs_main(vertex: WaterVertex) -> VertexOutput {
     var out: VertexOutput;
     out.world_position = vertex.position;
     out.clip_position = camera.view_proj * vec4<f32>(vertex.position, 1.0);
-    out.color = painted_sun(vertex.color);
+    out.color = water_diffuse(vertex.color);
     out.tex_coords = vertex.tex_coords;
     out.alpha = vertex.alpha;
     out.depth = vertex.depth;
@@ -52,8 +52,8 @@ fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
     // Ripples run out from water churned by blasts, rotors and hulls.
     let p = in.world_position.xz;
     let churn = water_churn(p);
-    let rings = vec2f(sin(dot(p, vec2f(0.37, 0.29)) - camera.time * 4.7),
-                      sin(dot(p, vec2f(-0.23, 0.44)) - camera.time * 3.9));
+    let rings = vec2f(sin(dot(p, vec2f(0.37, 0.29)) - t * 4.7),
+                      sin(dot(p, vec2f(-0.23, 0.44)) - t * 3.9));
     let swell = vec3f(sea.xy - 0.047 * flow.xy + 0.03 * churn * rings, sea.z);
     var surface = wind_sea(p, t, swell, flow);
     surface.slope += 0.6 * churn * rings;

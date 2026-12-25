@@ -87,13 +87,18 @@ impl TerrainVisualImpl {
         ) else {
             return false;
         };
-        let texture = Self::road_texture_path_candidates(name)
-            .into_iter()
-            .find_map(|path| {
+        let mounted = self.bridge_decks.textures.get(&key).and_then(|(path, bytes)| {
+            Self::upload_runtime_texture(device, self.queue.as_deref()?, path, bytes, 3)
+                .ok()
+                .map(|texture| (texture, path.display().to_string()))
+        });
+        let texture = mounted.or_else(|| {
+            Self::road_texture_path_candidates(name).into_iter().find_map(|path| {
                 self.load_road_texture(device, &path)
                     .ok()
                     .map(|texture| (texture, path))
-            });
+            })
+        });
         let Some((texture, source_path)) = texture else {
             warn!(
                 "Roads.ini texture '{}' missing; retaining road fallback",

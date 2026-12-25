@@ -58,17 +58,41 @@ fn grass_toggle_skips_growth_and_draw_and_restores_the_same_stand() {
     visual.create_shroud_overlay_pipelines(&device).unwrap();
     visual.hold_still(true);
     let draw = |v: &mut TerrainVisualImpl| render_terrain_in_wind(&device, &queue, v, top_down(), 256, 256, [0.; 4]);
+    let capacity = |v: &TerrainVisualImpl| v.meadow.as_ref().unwrap().blades.get()
+        .map(|buffer| buffer.size() / BLADE_BYTES);
+    assert_eq!(capacity(&visual), None);
     let on = draw(&mut visual);
+    assert_eq!(capacity(&visual), Some(300_000));
     let count = blades(&device, &queue, &visual);
     assert!(count > 0);
     visual.set_grass_enabled(false);
     let off = draw(&mut visual);
     assert!(visual.visible_ground().meadow.is_empty());
+    assert_eq!(capacity(&visual), None);
+    assert!(visual.chunk_meshes.values().filter_map(|m| m.meadow.as_ref()).all(|p| p.group.get().is_none()));
     assert!(mean(&off, 0, 0, 256, 256) > 20.);
     assert!(off != on, "a previous indirect draw must not leak through");
     visual.set_grass_enabled(true);
     assert!(draw(&mut visual) != off);
     assert_eq!(blades(&device, &queue, &visual), count);
+
+    // Keep vertical scale fixed but shorten one projected edge. The same
+    // triangles should spend fewer blades when viewed nearly edge-on.
+    let mut narrow = top_down();
+    narrow.x_axis.x = 0.00015;
+    narrow.w_axis.x = -40. * narrow.x_axis.x;
+    render_terrain_in_wind(&device, &queue, &mut visual, narrow, 256, 256, [0.; 4]);
+    let thin = blades(&device, &queue, &visual);
+    assert!(thin > 0 && thin < count, "thin={thin} full={count}");
+
+    for (quality, limit) in [(1, 150_000), (0, 70_000)] {
+        visual.set_scene_quality(quality);
+        visual.set_grass_enabled(true);
+        assert_eq!(capacity(&visual), None);
+        draw(&mut visual);
+        assert_eq!(capacity(&visual), Some(limit));
+        assert!(blades(&device, &queue, &visual) > 0);
+    }
 }
 
 /// Blades standing in view, read back from the indirect draw.

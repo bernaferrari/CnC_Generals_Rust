@@ -430,28 +430,30 @@ impl ImpactDust {
                 // fraction spreads as a lower mist sheet and outlives it.
                 let splash = pressure * (0.62 + variation);
                 let clearance = (v.position[2] - self.origin.z).max(0.);
+                // Preserve the authored trajectory. At the origin use the
+                // existing particle phase to choose a fixed launch direction.
+                let drift = glam::Vec2::new(v.position[0] - self.origin.x, v.position[1] - self.origin.y);
+                let direction = if drift.length_squared() > 0.001 {
+                    drift.normalize()
+                } else {
+                    glam::Vec2::from_angle((seed + variation) * std::f32::consts::TAU)
+                };
                 if seed < 0.55 {
+                    let flare = width * splash * (0.17 + 0.25 * variation);
+                    v.position[0] += direction.x * flare;
+                    v.position[1] += direction.y * flare;
                     v.position[2] = level + clearance + width * splash;
-                    v.size = [width * 0.81, width * (1. + splash)];
+                    v.size = [width * (0.51 + 0.20 * variation), width * (1. + splash)];
                     v.color = [0.78, 0.91, 1., heat * heat];
                     v.alpha = (v.alpha + splash / overlap) * (1. - age * 2.8).max(0.);
                 } else {
-                    let drift = glam::Vec2::new(
-                        v.position[0] - self.origin.x,
-                        v.position[1] - self.origin.y,
-                    );
-                    let reach = width * (0.28 + 0.48 * age) * (0.5 + variation);
-                    let direction = if drift.length_squared() > 0.001 {
-                        drift.normalize()
-                    } else {
-                        glam::Vec2::from_angle(seed * std::f32::consts::TAU)
-                    };
+                    let reach = width * (0.37 + 0.58 * age) * (0.5 + variation);
                     v.position[0] += direction.x * reach;
                     v.position[1] += direction.y * reach;
-                    v.position[2] = level + clearance * 0.25 + width * (0.10 + 0.08 * variation);
+                    v.position[2] = level + clearance * 0.16 + width * (0.08 + 0.06 * variation);
                     v.size = [
                         width * (1.08 + 0.46 * age),
-                        width * (0.22 + 0.16 * variation),
+                        width * (0.17 + 0.13 * variation),
                     ];
                     v.color = [0.82, 0.94, 1., heat * heat * 0.4];
                     v.alpha = (v.alpha * (0.42 + 0.22 * variation) + splash * 0.22 / overlap)
@@ -550,7 +552,9 @@ impl ImpactDust {
             v.position[0] += scatter.cos() * source.size[0] * 0.030;
             v.position[1] += scatter.sin() * source.size[0] * 0.030;
             v.position[2] += source.size[0] * (0.025 + 0.035 * variation);
-            v.rotation += 1.2 * (seed - 0.5);
+            // A low spray sheet stays close to the waterline even when
+            // the underlying smoke sprite would have spun upright.
+            v.rotation = 0.32 * (seed - 0.775);
             v.uv_rect[0] = (seed + 0.61).fract();
             v.size = [
                 source.size[0] * (0.72 + 0.18 * variation) * scale.sqrt(),
@@ -681,6 +685,10 @@ mod tests {
         assert_eq!(generated[2].texture_name, "EXShockWav.tga");
         assert_eq!(generated[0].vertices.len(), 1);
         assert_eq!(generated[1].vertices.len(), 1);
+        assert!(vertices[0].position[0] > 2., "coarse spray fans out along its trajectory");
+        assert!(vertices[1].position[0] > vertices[0].position[0]);
+        let sheet = generated[1].vertices[0];
+        assert!(sheet.rotation.abs() < 0.1 && sheet.size[0] > 2. * sheet.size[1]);
         let mut vertices = vec![vertex(0.2, 0.45), vertex(0.8, 0.45)];
         let generated = dust.apply(&mut vertices, 1., 1., &|_| (ImpactSurface::Sand, Some(10.)));
         assert_eq!(generated.len(), 2, "expired droplets do not retain an empty foam batch");

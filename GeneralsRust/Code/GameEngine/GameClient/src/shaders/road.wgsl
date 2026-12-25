@@ -485,6 +485,16 @@ fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
     return fs_main_color(in);
 }
 
+// W3DBridgeBuffer's SC_ALPHA_DETAIL uses the WW3D alpha reference 0x60.
+// Reject cutouts before the depth write so water shows through railings.
+@fragment
+fn fs_bridge(in: VertexOutput) -> @location(0) vec4f {
+    let texel = fs_texture_diffuse_color(in);
+    let shaded = road_detail(texel, in.world);
+    if (texel.a < 96.0 / 255.0) { discard; }
+    return apply_placement(shaded, in.world.xz);
+}
+
 @fragment
 fn fs_main_placement(in: VertexOutput) -> @location(0) vec4<f32> {
     return apply_placement(road_detail(fs_main_color(in), in.world), in.world.xz);

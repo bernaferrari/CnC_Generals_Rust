@@ -240,7 +240,6 @@ pub fn total_owned_submits(state: &FrameSubmitState) -> u64 {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::sync::Arc;
 
     #[test]
     fn debug_env_name_is_stable() {
@@ -252,7 +251,14 @@ mod tests {
         assert!(FrameCommandPhase::Upload < FrameCommandPhase::Overlay);
         assert!(FrameCommandPhase::Overlay < FrameCommandPhase::Post);
     }
+}
 
+#[cfg(target_os = "macos")]
+struct WindowFrame {
+    encoder: wgpu::CommandEncoder,
+    surface: wgpu::SurfaceTexture,
+    index: u64,
+    dispatched: crate::Instant,
 }
 
 /// A single native window can overlap CPU simulation with final Metal encoding.
@@ -261,8 +267,8 @@ mod tests {
 #[cfg(target_os = "macos")]
 #[derive(Debug)]
 pub(crate) struct WindowSubmit {
-    tx: Option<std::sync::mpsc::SyncSender<(wgpu::CommandEncoder, wgpu::SurfaceTexture, u64)>>,
-    done: std::sync::mpsc::Receiver<()>,
+    tx: Option<std::sync::mpsc::SyncSender<WindowFrame>>,
+    done: std::sync::mpsc::Receiver<crate::FrameSubmissionTiming>,
     thread: Option<std::thread::JoinHandle<()>>,
     busy: bool,
 }
@@ -273,17 +279,32 @@ impl WindowSubmit {
         queue: std::sync::Arc<Queue>,
         submit: crate::FrameSubmitHandle,
     ) -> Option<Self> {
-        let (tx, work) =
-            std::sync::mpsc::sync_channel::<(wgpu::CommandEncoder, wgpu::SurfaceTexture, u64)>(1);
+        let (tx, work) = std::sync::mpsc::sync_channel::<WindowFrame>(1);
         let (finished, done) = std::sync::mpsc::sync_channel(1);
         let thread = std::thread::Builder::new()
             .name("WW3D submit".into())
             .spawn(move || {
-                while let Ok((encoder, surface, index)) = work.recv() {
+                while let Ok(WindowFrame {
+                    encoder,
+                    surface,
+                    index,
+                    dispatched,
+                }) = work.recv()
+                {
+                    let start = crate::Instant::now();
                     let commands = encoder.finish();
+                    let after_finish = crate::Instant::now();
                     submit.lock().submit_owned_frame(&queue, commands, index);
+                    let after_submit = crate::Instant::now();
                     ww3d_gpu::present_surface_texture(&queue, surface);
-                    if finished.send(()).is_err() {
+                    let timing = crate::FrameSubmissionTiming {
+                        frame_index: index,
+                        queued: Some(start.duration_since(dispatched)),
+                        encoder_finish: after_finish.duration_since(start),
+                        queue_submit: after_submit.duration_since(after_finish),
+                        surface_present: Some(after_submit.elapsed()),
+                    };
+                    if finished.send(timing).is_err() {
                         break;
                     }
                 }
@@ -306,16 +327,19 @@ impl WindowSubmit {
         assert!(!self.busy);
         self.tx
             .as_ref()
-            .unwrap()
-            .send((encoder, surface, index))
+            .expect("submit channel open")
+            .send(WindowFrame {
+                encoder,
+                surface,
+                index,
+                dispatched: crate::Instant::now(),
+            })
             .expect("WW3D submit worker stopped");
         self.busy = true;
     }
 
-    pub(crate) fn wait(&mut self) {
-        if std::mem::take(&mut self.busy) {
-            self.done.recv().expect("WW3D submit worker failed");
-        }
+    pub(crate) fn wait(&mut self) -> Option<crate::FrameSubmissionTiming> {
+        std::mem::take(&mut self.busy).then(|| self.done.recv().expect("WW3D submit worker failed"))
     }
 }
 

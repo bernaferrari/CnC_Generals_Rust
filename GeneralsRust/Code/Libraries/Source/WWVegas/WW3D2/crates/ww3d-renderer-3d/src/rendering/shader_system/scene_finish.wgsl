@@ -4,12 +4,12 @@ struct Params {
     previous_clip_from_current: mat4x4f,
     viewport: vec4f, // normalized min and max
     effects: vec4f,  // occlusion, bloom, AA mode, valid history
-    occlusion_shape: vec4f, // falloff near and far (view units), disk stride, painted
+    occlusion_shape: vec4f, // falloff near and far, stride, atmosphere (0 off, 1–3)
     view_to_world: mat4x4f,
     sun: vec4f, // toward the sun, seconds
     sky: vec4f, // mist floor, night, closed cloud, lightning
-    fall: vec4f, // rain, snow, blown sand
-    daylight: vec4f, // colour of the hour
+    fall: vec4f, // rain, snow, blown sand, depth taps
+    daylight: vec4f, // colour of the hour, symmetric bloom tap pairs
     bolt: vec4f, // tip of the latest bolt, brightness
 };
 @group(0) @binding(0) var scene: texture_2d<f32>;
@@ -18,11 +18,17 @@ struct Params {
 @group(0) @binding(3) var depth: texture_depth_2d;
 @group(0) @binding(4) var horizontal: texture_2d<f32>;
 @group(0) @binding(5) var history: texture_2d<f32>;
+@group(0) @binding(6) var clouds: texture_2d<f32>;
+@group(0) @binding(7) var cloud_sampler: sampler;
 
+struct Fullscreen {
+    @builtin(position) pos: vec4f,
+    @location(0) uv: vec2f,
+}
 @vertex
-fn triangle(@builtin(vertex_index) i: u32) -> @builtin(position) vec4f {
+fn triangle(@builtin(vertex_index) i: u32) -> Fullscreen {
     let xy = array<vec2f,3>(vec2f(-1,-1),vec2f(3,-1),vec2f(-1,3));
-    return vec4f(xy[i],0,1);
+    return Fullscreen(vec4f(xy[i],0,1),xy[i]*vec2f(0.5,-0.5)+0.5);
 }
 
 fn texel() -> vec2f { return 1.0 / vec2f(textureDimensions(scene)); }
@@ -37,30 +43,39 @@ fn read_scene(uv: vec2f) -> vec3f {
 }
 fn luma(c: vec3f) -> f32 { return dot(c, vec3f(0.299,0.587,0.114)); }
 
-// Separable Gaussian. Pair adjacent weights with bilinear sampling; neither
-// axis uses a reduced-resolution target. Keep the apparent width at 4K.
+// Extract to a half-size target, averaging 2x2 source texels with each
+// bilinear tap. The final vertical filter also upsamples the glow.
 fn bloom_tap(input_tex: texture_2d<f32>, uv: vec2f, extract: bool) -> vec3f {
-    let rgb = textureSampleLevel(input_tex,linear_sampler,bounded(uv),0.0).rgb;
+    let edge = min(0.5 / vec2f(textureDimensions(input_tex)),0.5*(params.viewport.zw-params.viewport.xy));
+    let at = clamp(uv,params.viewport.xy+edge,params.viewport.zw-edge);
+    let rgb = textureSampleLevel(input_tex,linear_sampler,at,0.0).rgb;
     if extract {
         let peak = max(rgb.r,max(rgb.g,rgb.b));
-        return rgb * smoothstep(0.62,1.0,peak) * smoothstep(0.24,0.82,luma(rgb));
+        // Snow and concrete can be as bright as a flash. Let hot, coloured
+        // emitters spread while keeping a much narrower glow on pale ground.
+        let chroma = peak - min(rgb.r,min(rgb.g,rgb.b));
+        let intensity = smoothstep(0.72,0.99,peak) * smoothstep(0.34,0.74,luma(rgb));
+        return rgb * intensity * mix(0.16,1.0,smoothstep(0.04,0.30,chroma));
     }
     return rgb;
 }
 fn blur(input_tex: texture_2d<f32>, uv: vec2f, axis: vec2f, extract: bool) -> vec3f {
     let d = axis * texel() * clamp(f32(textureDimensions(scene).y)/1080.0,1.0,2.5);
-    var sum = bloom_tap(input_tex,uv,extract)*0.19648255;
+    var norm = 0.19648255;
+    var sum = bloom_tap(input_tex,uv,extract)*norm;
     let offsets = array<f32,3>(1.4117647,3.2941176,5.1764706);
     let weights = array<f32,3>(0.29690696,0.09447040,0.01038136);
-    for(var i=0; i<3; i++) {
+    let pairs = min(3,i32(params.daylight.w));
+    for(var i=0; i<pairs; i++) {
         let delta = d*offsets[i];
         sum += weights[i]*(bloom_tap(input_tex,uv+delta,extract)+bloom_tap(input_tex,uv-delta,extract));
+        norm += 2.0*weights[i];
     }
-    return sum;
+    return sum/norm;
 }
 @fragment
-fn bloom_x(@builtin(position) p: vec4f) -> @location(0) vec4f {
-    return vec4f(blur(scene,p.xy*texel(),vec2f(1,0),true),1);
+fn bloom_x(input: Fullscreen) -> @location(0) vec4f {
+    return vec4f(blur(scene,input.uv,vec2f(1,0),true),1);
 }
 
 fn clip_at(uv: vec2f) -> vec4f {
@@ -84,18 +99,20 @@ fn occlusion(uv: vec2f, p: vec3f) -> f32 {
     let normal = n*inverseSqrt(max(dot(n,n),1e-14));
     let shape = params.occlusion_shape;
     let stride = clamp(shape.z/max(length(x),0.001),3.0,48.0);
+    // Every four samples reach all quadrants and both near and far occluders.
     let disk = array<vec2f,12>(
-        vec2f(0.20,0.0),vec2f(-0.16,0.16),vec2f(0.02,-0.28),vec2f(0.23,0.30),
-        vec2f(-0.42,-0.08),vec2f(0.43,-0.27),vec2f(-0.15,0.54),vec2f(-0.29,-0.55),
-        vec2f(0.66,0.24),vec2f(-0.72,0.32),vec2f(0.38,-0.80),vec2f(0.30,0.94));
+        vec2f(-0.16,0.16),vec2f(0.43,-0.27),vec2f(-0.29,-0.55),vec2f(0.30,0.94),
+        vec2f(0.23,0.30),vec2f(-0.42,-0.08),vec2f(-0.15,0.54),vec2f(0.38,-0.80),
+        vec2f(0.20,0.0),vec2f(0.02,-0.28),vec2f(0.66,0.24),vec2f(-0.72,0.32));
     var sum = 0.0;
-    for(var i=0; i<12; i++) {
+    let samples = clamp(i32(params.fall.w),1,12);
+    for(var i=0; i<samples; i++) {
         let sample_uv = bounded(uv+round(disk[i]*stride)*texel());
         let delta = view_point(clip_at(sample_uv))-p;
         let r = length(delta);
         sum += max(dot(normal,delta)/max(r,0.001)-0.10,0.0)*(1.0-smoothstep(shape.x,shape.y,r));
     }
-    return min(0.39,sum*(params.effects.x/12.0));
+    return min(0.39,sum*(params.effects.x/f32(samples)));
 }
 fn spatial(uv: vec2f, center: vec4f) -> vec3f {
     let step = texel();
@@ -142,9 +159,9 @@ fn accumulate(uv: vec2f, clip: vec4f, current: vec3f) -> vec3f {
     // A hot flash can replace cool smoke without changing luminance.
     // Suppress the old hue and skip neighborhood reads at zero weight.
     let diff = abs(old.rgb - current);
-    let change = max(abs(luma(old.rgb)-luma(current)), 0.65 * max(diff.r,max(diff.g,diff.b)));
+    let change = max(abs(luma(old.rgb)-luma(current)), 0.8 * max(diff.r,max(diff.g,diff.b)));
     let travel = length((old_uv-uv)/texel());
-    if change >= 0.48 || travel >= 26.0 { return current; }
+    if change >= 0.32 || travel >= 22.0 { return current; }
     let dx = vec2f(texel().x,0);
     let dy = vec2f(0,texel().y);
     let a = read_scene(uv+dx);
@@ -154,7 +171,12 @@ fn accumulate(uv: vec2f, clip: vec4f, current: vec3f) -> vec3f {
     let low = min(current,min(min(a,b),min(c,d)));
     let high = max(current,max(max(a,b),max(c,d)));
     let clipped = clamp(old.rgb,low,high);
-    let weight = 0.82*(1.0-smoothstep(0.06,0.48,change))*(1.0-smoothstep(3.0,26.0,travel));
+    // A rotating turret or a moving soldier can occupy the old depth.
+    // Compare with the locally clipped result to avoid dragging the previous
+    // silhouette through a high-contrast edge, even with a stationary camera.
+    let residual = abs(current-clipped);
+    let moving = smoothstep(0.035,0.22,max(residual.r,max(residual.g,residual.b)));
+    let weight = mix(0.82,0.12,moving)*(1.0-smoothstep(0.05,0.32,change))*(1.0-smoothstep(3.0,22.0,travel));
     // Restore local contrast lost to repeated bilinear reprojection. Limit
     // correction to the current neighborhood to avoid bright outlines.
     let detail = current-0.25*(a+b+c+d);
@@ -179,13 +201,32 @@ fn value_noise(p: vec2f) -> f32 {
     return mix(mix(hash21(i),hash21(i+vec2f(1,0)),t.x),
                mix(hash21(i+vec2f(0,1)),hash21(i+vec2f(1,1)),t.x),t.y);
 }
+// Bake three periodic octaves once. Each lookup during play is one filtered
+// sample, including rays through the air. Weather changes the coverage curve.
+fn cloud_octave(uv: vec2f, cells: f32, offset: f32) -> f32 {
+    let p = uv*cells+offset;
+    let i = floor(p);
+    let j = i+1.0;
+    let a = i-cells*floor(i/cells);
+    let b = j-cells*floor(j/cells);
+    let f = fract(p);
+    let t = f*f*f*(f*(f*6.0-15.0)+10.0);
+    return mix(mix(hash21(a),hash21(vec2f(b.x,a.y)),t.x),
+               mix(hash21(vec2f(a.x,b.y)),hash21(b),t.x),t.y);
+}
+@fragment
+fn cloud_density(input: Fullscreen) -> @location(0) f32 {
+    return cloud_octave(input.uv,32.0,0.0)*0.62
+         + cloud_octave(input.uv,69.0,19.7)*0.27
+         + cloud_octave(input.uv,157.0,7.1)*0.11;
+}
 // Follow the sun ray up to the cloud layer, so a shadow slides over a roof
 // and the ground behind it at the offset the sun angle demands.
 fn cloud_at(world: vec3f) -> f32 {
     let sun = params.sun.xyz;
     let rise = (CLOUD_HEIGHT-world.y+params.sky.x)/max(sun.y,0.35);
     let p = (world.xz+sun.xz*rise+params.sun.w*vec2f(9.0,5.5))*0.0031;
-    let n = value_noise(p)*0.62+value_noise(p*2.17+19.7)*0.27+value_noise(p*4.9+7.1)*0.11;
+    let n = textureSampleLevel(clouds,cloud_sampler,p/32.0,0.0).r;
     let lid = params.sky.z;
     return smoothstep(mix(0.55,0.10,lid),mix(0.70,0.46,lid),n);
 }
@@ -200,12 +241,12 @@ fn painted_grade(c: vec3f) -> vec3f {
     // Vibrance: lift muted colour, leave team paint and fire where they are.
     let grey = luma(rgb);
     let chroma = max(rgb.r,max(rgb.g,rgb.b))-min(rgb.r,min(rgb.g,rgb.b));
-    rgb = mix(vec3f(grey),rgb,1.0+0.30*(1.0-smoothstep(0.12,0.62,chroma)));
+    rgb = mix(vec3f(grey),rgb,1.0+0.14*(1.0-smoothstep(0.12,0.62,chroma)));
     // Soft shoulder in place of a hard clip on snow and concrete.
     let over = max(rgb-0.80,vec3f(0));
     return min(rgb,vec3f(0.80))+0.20*(1.0-exp(-over*5.0));
 }
-// Drops between the eye and what it looks at: four sheets at growing
+// Drops between the eye and what it looks at: two to four sheets at growing
 // distance, each hidden by whatever stands nearer. `slant` leans with the wind
 // and fans out from the point straight below the camera.
 fn falling(dir: vec3f, distance: f32, amount: f32, snow: bool) -> f32 {
@@ -217,8 +258,10 @@ fn falling(dir: vec3f, distance: f32, amount: f32, snow: bool) -> f32 {
     let axis = drop/max(length(drop),0.05);
     let time = params.sun.w;
     var sum = 0.0;
-    for (var i=0; i<4; i++) {
-        let d = 130.0*pow(1.5,f32(i));
+    let layers = clamp(1+i32(params.occlusion_shape.w),2,4);
+    let depths = array<f32,4>(130.0,195.0,292.5,438.75);
+    for (var i=0; i<layers; i++) {
+        let d = depths[i];
         if d > distance { break; }
         let q = vec2f(dot(dir,right),dot(dir,up))*d/max(-dot(dir,params.view_to_world[2].xyz),0.2);
         let across = q.x*axis.y-q.y*axis.x;
@@ -272,15 +315,17 @@ fn lightning(eye: vec3f, dir: vec3f, distance: f32) -> f32 {
     let tip = params.bolt.xyz;
     var near = 1e6;
     var a = tip;
-    for (var i=1; i<=18; i++) {
+    // Keep the endpoints and large bends fixed across quality changes.
+    let stride = 4-clamp(i32(params.occlusion_shape.w),1,3);
+    for (var i=stride; i<=18; i+=stride) {
         let t = pow(f32(i)/18.0,1.5);
         let sway = vec2f(hash21(tip.xz+f32(i)*3.7),hash21(tip.zx+f32(i)*5.9))-0.5;
         let b = vec3f(tip.x+sway.x*(9.0+60.0*t)*min(f32(i)*0.4,1.0)+t*30.0,tip.y+t*430.0,tip.z+sway.y*(9.0+60.0*t)*min(f32(i)*0.4,1.0));
         // Closest approach of the view ray to this stretch.
         let ab = b-a;
-        let n = cross(dir,ab);
         let w = eye-a;
-        let s = saturate(dot(w-dir*dot(w,dir),ab-dir*dot(ab,dir))/max(dot(ab,ab)-pow(dot(ab,dir),2.0),0.01));
+        let across = ab-dir*dot(ab,dir);
+        let s = saturate(dot(w,across)/max(dot(across,across),0.01));
         let c = a+ab*s-eye;
         let along = dot(c,dir);
         if along > 0.0 && along < distance+6.0 { near = min(near,length(c-dir*along)); }
@@ -306,13 +351,16 @@ fn painted_light(color: vec3f, view_pos: vec3f) -> vec3f {
     // Shade the receiver, sparing fire, beacons and other bright emitters.
     let emitter = smoothstep(0.82,1.0,max(color.r,max(color.g,color.b)))
         *smoothstep(0.25,0.60,max(color.r,max(color.g,color.b))-min(color.r,min(color.g,color.b)));
-    let cloud = cloud_at(world)*(1.0-emitter)*mix(1.0,0.35,night);
+    let atmosphere = params.occlusion_shape.w;
+    var coverage = mix(0.18,0.88,params.sky.z);
+    if atmosphere >= 2.0 { coverage = cloud_at(world); }
+    let cloud = coverage*(1.0-emitter)*mix(1.0,0.35,night);
     var lit = color*mix(vec3f(1.04,1.02,0.98),vec3f(0.66,0.71,0.79),cloud*mix(1.0,0.86,params.sky.z));
     // The hour and the storm colour everything except what glows by itself.
     let hour = params.daylight.rgb*mix(vec3f(1),vec3f(0.80,0.88,0.96),rain)*mix(vec3f(1),vec3f(1.0,0.86,0.66),sand);
     lit *= mix(hour,vec3f(1),max(emitter,0.7*night));
     lit += color*vec3f(0.75,0.85,1.10)*params.sky.w*(1.0-emitter);
-    if rain > 0.0 {
+    if rain > 0.0 && atmosphere >= 2.0 {
         lit += vec3f(0.30,0.34,0.38)*luma(hour)*splashes(world.xz,rain,distance)*seen;
     }
 
@@ -321,12 +369,24 @@ fn painted_light(color: vec3f, view_pos: vec3f) -> vec3f {
     let scale = mix(42.0,70.0,max(rain,sand));
     let low = max(world.y-params.sky.x,0.0);
     let high = max(eye.y-params.sky.x,low+1.0);
-    let column = scale*(exp(-low/scale)-exp(-high/scale))/(high-low);
+    // Light uses one midpoint sample with a rational falloff.
+    var column: f32;
+    if atmosphere >= 2.0 {
+        column = scale*(exp(-low/scale)-exp(-high/scale))/(high-low);
+    } else {
+        let mid = (low+high)/(2.0*scale);
+        column = 1.0/(1.0+mid+0.5*mid*mid);
+    }
     // Sand comes in streamers, torn along the wind.
     var thick = 1.0+2.2*rain+3.0*snow;
     if sand > 0.0 {
         let drift = world.xz*vec2f(0.006,0.013)-params.sun.w*vec2f(0.55,0.10);
-        let streak = value_noise(drift+0.8*value_noise(drift*2.3))*0.65+value_noise(drift*3.7)*0.35;
+        var streak: f32;
+        if atmosphere >= 2.0 {
+            streak = value_noise(drift+0.8*value_noise(drift*2.3))*0.65+value_noise(drift*3.7)*0.35;
+        } else {
+            streak = value_noise(drift);
+        }
         thick += sand*(4.0+20.0*streak*streak);
     }
     let depth = 0.0008*column*distance*thick+0.00030*max(distance-420.0,0.0);
@@ -335,12 +395,15 @@ fn painted_light(color: vec3f, view_pos: vec3f) -> vec3f {
     // March the lit fraction of the last stretch of air. Gaps between clouds
     // read as slanted shafts because each step samples along the sun ray.
     if air >= 0.002 {
-        var open = 0.0;
-        let reach = min(distance,150.0/max(-dir.y,0.18));
-        for (var i=0; i<6; i++) {
-            open += 1.0-cloud_at(world-dir*(reach*(f32(i)+0.5)/6.0));
+        var open = 1.0-coverage;
+        if atmosphere >= 3.0 {
+            open = 0.0;
+            let reach = min(distance,150.0/max(-dir.y,0.18));
+            for (var i=0; i<6; i++) {
+                open += 1.0-cloud_at(world-dir*(reach*(f32(i)+0.5)/6.0));
+            }
+            open /= 6.0;
         }
-        open /= 6.0;
         let toward = saturate(dot(dir,params.sun.xyz)*0.5+0.5);
         var day_air = mix(vec3f(0.56,0.71,0.82),vec3f(1.0,0.90,0.70),toward*toward*0.8+0.16*open);
         day_air = mix(day_air,vec3f(0.50,0.56,0.61),max(rain,snow));
@@ -378,11 +441,12 @@ fn resolve(pos: vec4f) -> Result {
     }
     if params.effects.y > 0.0 {
         let glow = blur(horizontal,uv,vec2f(0,1),false);
-        color += glow*params.effects.y*(1.0-saturate(color));
+        // Overlapping bursts should not paint a second white veil over units.
+        color += glow*(params.effects.y/(1.0+1.6*luma(glow)))*(1.0-saturate(color));
     }
     return Result(vec4f(color,center.a),saved);
 }
 @fragment
-fn temporal(@builtin(position) pos: vec4f) -> Result { return resolve(pos); }
+fn temporal(input: Fullscreen) -> Result { return resolve(input.pos); }
 @fragment
-fn finish(@builtin(position) pos: vec4f) -> @location(0) vec4f { return resolve(pos).color; }
+fn finish(input: Fullscreen) -> @location(0) vec4f { return resolve(input.pos).color; }

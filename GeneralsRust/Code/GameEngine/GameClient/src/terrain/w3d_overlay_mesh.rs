@@ -1196,8 +1196,10 @@ mod tests {
         // texture by the packed vertex colour instead of discarding it.
         let shader = include_str!("shaders/water.wgsl");
         assert!(
-            shader.contains("out.color = painted_sun(vertex.color)"),
-            "water VS must pass SeaPatchVertex.c"
+            shader.contains("out.color = water_diffuse(vertex.color)")
+                && include_str!("shaders/water_surface.wgsl")
+                    .contains("mix(light, painted_sun(light), 0.35)"),
+            "water VS must preserve the authored SeaPatchVertex.c tint"
         );
         assert!(
             include_str!("shaders/terrain_camera.wgsl")

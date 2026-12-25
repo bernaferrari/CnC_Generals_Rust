@@ -320,9 +320,20 @@ impl Outfit {
         for row in 0..SHADES {
             let k = row as f32 / (SHADES - 1) as f32;
             for material in materials {
-                let [r, g, b] = if *material == "band" { [livery[0], livery[1], livery[2]] } else { self.tint(material) };
+                // A muted team-colour shell reads from above. Keep goggles,
+                // straps, hair and civilian headwear in the original palette.
+                let [r, g, b] = match *material {
+                    "band" => [livery[0], livery[1], livery[2]],
+                    "head" if self.heads.iter().any(|h| matches!(*h, "helmet" | "round")) =>
+                        std::array::from_fn(|i| {
+                            (0.37 * self.dye.head[i] as f32 + 0.63 * livery[i] as f32).round() as u8
+                        }),
+                    _ => self.tint(material),
+                };
                 // Shade cools as sky light replaces the sun.
                 for (c, deep) in [(r, 0.34), (g, 0.37), (b, 0.46)] {
+                    // Keep the armband legible on the shaded side of the squad.
+                    let deep = if *material == "band" { 0.65 } else { deep };
                     pixels.push((c as f32 * (deep + (1.04 - deep) * k)).round().min(255.) as u8);
                 }
                 pixels.push(255);
@@ -430,4 +441,17 @@ fn every_outfit_is_sewn_from_complete_parts_within_its_palette() {
     }
     assert!(Outfit::of("CIVMAN_SKN").is_none());
     assert!(Outfit::of("AVTANK").is_none());
+}
+
+#[test]
+fn helmet_carries_team_colour_but_skin_and_goggles_keep_their_tint() {
+    let outfit = Outfit::of("AIRNGR_SKN").unwrap();
+    let cloth = ["head", "band", "skin", "glass"];
+    let green = outfit.palette(&cloth, [30, 200, 30, 255]);
+    let red = outfit.palette(&cloth, [200, 30, 30, 255]);
+    for (a, b) in green.chunks_exact(16).zip(red.chunks_exact(16)) {
+        assert!(a[1] > a[0] && b[0] > b[1]);
+        assert!(a[5] > 100 && b[4] > 100);
+        assert_eq!(&a[8..], &b[8..]);
+    }
 }

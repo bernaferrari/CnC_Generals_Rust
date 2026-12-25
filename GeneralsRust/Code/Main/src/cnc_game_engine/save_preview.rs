@@ -68,6 +68,7 @@ mod native {
     use super::*;
     use crate::cnc_game_engine::CnCGameEngine;
     use crate::game_logic::GameMode;
+    use std::sync::Arc;
     use std::sync::mpsc::{self, Receiver, TryRecvError};
     use tempfile::TempDir;
 
@@ -100,6 +101,31 @@ mod native {
         pub(crate) fn save_preview_backdrop(&self) -> Option<PathBuf> {
             self.save_capture
                 .live(self.host_direct_visual_world_epoch, "blur.png")
+        }
+
+        /// Request the same next-frame image as a hotkey save. The archive
+        /// and the GPU readback can finish in either order.
+        pub(in crate::cnc_game_engine) fn capture_checkpoint_preview(
+            &mut self,
+            path: &Path,
+            date: SystemTime,
+        ) -> Option<Vec<u8>> {
+            let meta = Companion {
+                save_date: date,
+                preview: self.current_save_preview(),
+            };
+            let bytes = serde_json::to_vec(&meta).ok()?;
+            if !self.runtime_host_headless {
+                self.save_capture.checkpoint = Some((
+                    PendingSlot {
+                        path: path.to_owned(),
+                        date,
+                        epoch: self.host_direct_visual_world_epoch,
+                    },
+                    None,
+                ));
+            }
+            Some(bytes)
         }
 
         pub(in crate::cnc_game_engine) fn publish_save_preview(
@@ -164,11 +190,24 @@ mod native {
         epoch: u64,
         slots: Vec<PendingSlot>,
         pending: Option<Receiver<TempDir>>,
-        ready: Option<TempDir>,
+        ready: Option<Arc<TempDir>>,
+        checkpoint: Option<(PendingSlot, Option<Arc<TempDir>>)>,
         attempted: bool,
     }
 
     impl SaveCapture {
+        pub(in crate::cnc_game_engine) fn finish_checkpoint(&mut self, published: bool) {
+            if let Some((slot, directory)) = self.checkpoint.take()
+                && published
+            {
+                if let Some(directory) = directory {
+                    slot.publish(&directory.path().join("scene.png"));
+                } else {
+                    self.slots.push(slot);
+                }
+            }
+        }
+
         fn live(&self, epoch: u64, name: &str) -> Option<PathBuf> {
             if self.epoch != epoch {
                 return None;
@@ -184,6 +223,13 @@ mod native {
         ) -> bool {
             if self.epoch != epoch || !in_match {
                 self.slots.retain(|slot| in_match && slot.epoch == epoch);
+                if self
+                    .checkpoint
+                    .as_ref()
+                    .is_some_and(|(slot, _)| !in_match || slot.epoch != epoch)
+                {
+                    self.checkpoint = None;
+                }
                 self.pending = None;
                 self.ready = None;
                 self.attempted = false;
@@ -199,6 +245,10 @@ mod native {
                         for slot in self.slots.drain(..) {
                             slot.publish(&image);
                         }
+                        let dir = Arc::new(dir);
+                        if let Some((_, captured)) = self.checkpoint.as_mut() {
+                            captured.get_or_insert_with(|| Arc::clone(&dir));
+                        }
                         self.ready = Some(dir);
                     }
                     Err(TryRecvError::Empty) => return false,
@@ -210,7 +260,8 @@ mod native {
                 self.ready = None;
                 self.attempted = false;
             }
-            !self.attempted && (paused || !self.slots.is_empty())
+            let needs_checkpoint = matches!(self.checkpoint, Some((_, None)));
+            !self.attempted && (paused || !self.slots.is_empty() || needs_checkpoint)
         }
 
         // Called once per pause or requested hotkey save. Encode into the
@@ -333,6 +384,48 @@ mod native {
     #[cfg(test)]
     mod tests {
         use super::*;
+
+        #[test]
+        fn checkpoint_readback_and_archive_can_finish_in_either_order() {
+            for image_first in [true, false] {
+                let dir = tempfile::tempdir().unwrap();
+                let path = dir.path().join("autosave_01.sav");
+                let date = UNIX_EPOCH + std::time::Duration::from_secs(80);
+                let slot = PendingSlot {
+                    path: path.clone(),
+                    date,
+                    epoch: 7,
+                };
+                let mut capture = SaveCapture::default();
+                capture.checkpoint = Some((slot, None));
+                assert!(capture.prepare(7, true, false));
+                let (tx, rx) = mpsc::channel();
+                capture.pending = Some(rx);
+                let image = tempfile::tempdir().unwrap();
+                std::fs::write(image.path().join("scene.png"), b"first frame").unwrap();
+                tx.send(image).unwrap();
+                if image_first {
+                    assert!(!capture.prepare(7, true, false));
+                }
+                assert!(!image_path(&path, date).exists());
+                std::fs::write(&path, b"archive").unwrap();
+                let meta = Companion {
+                    save_date: date,
+                    preview: SavePreview::default(),
+                };
+                std::fs::write(
+                    path.with_extension("preview.json"),
+                    serde_json::to_vec(&meta).unwrap(),
+                )
+                .unwrap();
+                capture.finish_checkpoint(true);
+                assert!(!capture.prepare(7, true, false));
+                assert_eq!(
+                    std::fs::read(image_path(&path, date)).unwrap(),
+                    b"first frame"
+                );
+            }
+        }
 
         #[test]
         fn pending_capture_cannot_attach_to_a_replaced_save_or_world() {

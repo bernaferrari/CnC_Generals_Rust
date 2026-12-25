@@ -624,6 +624,9 @@ pub struct PresentationWorldEnv {
     pub road_segments: Arc<[PresentationRoadSegment]>,
     /// Bridge segments frozen for terrain-road bake.
     pub bridge_segments: Vec<PresentationBridgeSegment>,
+    /// Same authored order as bridge_segments. TerrainLogic prepends live bridges.
+    #[serde(default)]
+    pub bridge_damage: Vec<generals_sim::object::BodyDamageType>,
     /// Map water polygons frozen from this GameLogic instance for WGPU.
     #[serde(default)]
     pub water_areas: Vec<PresentationWaterArea>,
@@ -809,7 +812,7 @@ impl PresentationWorldEnv {
                     .and_then(|m| m.heightmap_path.as_ref())
                     .and_then(|p| p.to_str().map(|s| s.to_string()))
             });
-        let (height_grid, water_areas, runtime_heightmap) = {
+        let (height_grid, water_areas, runtime_heightmap, bridge_damage) = {
             let terrain = read_or_recover(logic.world_services.terrain());
             let height_grid = height_grid.unwrap_or_else(|| {
                 CoarseHeightGrid::sample((wmin, wmax), |world| {
@@ -841,7 +844,17 @@ impl PresentationWorldEnv {
                 let _ = runtime_heightmap;
                 None
             };
-            (height_grid, water_areas, runtime_heightmap)
+            let mut bridge_damage = vec![
+                generals_sim::object::BodyDamageType::Pristine;
+                terrain.map_state().authored_bridges().len()
+            ];
+            for bridge in terrain.geometry().bridges.iter() {
+                let info = bridge.get_bridge_info();
+                if let Some(state) = bridge_damage.get_mut(info.bridge_index as usize) {
+                    *state = info.cur_damage_state;
+                }
+            }
+            (height_grid, water_areas, runtime_heightmap, bridge_damage)
         };
 
         let bridge_segments: Vec<PresentationBridgeSegment> = logic
@@ -939,6 +952,7 @@ impl PresentationWorldEnv {
             height_samples_from_terrain: height_grid.has_terrain,
             road_segments: logic.terrain_road_segments(),
             bridge_segments,
+            bridge_damage,
             water_areas,
             runtime_heightmap,
             terrain_texture_classes,

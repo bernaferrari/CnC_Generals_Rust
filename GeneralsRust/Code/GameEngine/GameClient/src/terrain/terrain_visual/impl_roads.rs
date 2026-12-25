@@ -1,5 +1,7 @@
 // Split from `terrain/terrain_visual.rs` dump. Included by `terrain_visual/mod.rs`.
 
+mod bridge_model;
+
 impl TerrainVisualImpl {
     /// Accept immutable road art from this presentation's session.
     pub fn admit_road_presentation(
@@ -8,6 +10,7 @@ impl TerrainVisualImpl {
     ) {
         if self.road_presentation != presentation {
             self.road_presentation = presentation;
+            self.bridge_decks = bridge_model::BridgeDecks::default();
             self.overlay_gpu_meshes_dirty = true;
         }
     }
@@ -785,6 +788,7 @@ impl TerrainVisualImpl {
         self.road_system.clear();
         self.road_meshes.clear();
         self.bridge_meshes.clear();
+        self.bridge_decks.clear_spans();
         self.scorch_meshes.clear();
         self.overlay_gpu_meshes_dirty = true;
 
@@ -1002,53 +1006,8 @@ impl TerrainVisualImpl {
                     authored.towers[2],
                     authored.towers[3],
                 ));
-                let (left, section, right) = default_sectional_bridge_model(authored.scale);
-                let from = [
-                    start.x,
-                    start.z,
-                    start.y + BRIDGE_FLOAT_AMT,
-                ];
-                let to = [
-                    end.x,
-                    end.z,
-                    end.y + BRIDGE_FLOAT_AMT,
-                ];
-                let baked = bake_bridge_span(
-                    from,
-                    to,
-                    true,
-                    left,
-                    Some(section),
-                    Some(right),
-                    0xffff_ffff,
-                );
-                if !baked.vertices.is_empty() && !baked.indices.is_empty() {
-                    let vertices: Vec<super::roads::RoadVertex> = baked
-                        .vertices
-                        .iter()
-                        .map(|vertex| super::roads::RoadVertex {
-                            position: [vertex.x, vertex.z, vertex.y],
-                            normal: [vertex.nx, vertex.nz, vertex.ny],
-                            tex_coords: [vertex.u1, vertex.v1],
-                            color: [1.0, 1.0, 1.0, 1.0],
-                            road_distance: 0.0,
-                        })
-                        .collect();
-                    let indices: Vec<u32> =
-                        baked.indices.iter().map(|index| *index as u32).collect();
-                    segment.geometry = Some(super::roads::RoadGeometry {
-                        vertices,
-                        indices,
-                        uvs: Vec::new(),
-                        colors: Vec::new(),
-                        row_height_samples: Vec::new(),
-                        edge_geometry: None,
-                        marking_geometry: None,
-                    });
-                    segment.dirty = false;
-                }
+                self.bridge_decks.admit(index, authored, segment, &self.road_presentation);
             }
-            let _ = index;
         }
 
         Ok(())

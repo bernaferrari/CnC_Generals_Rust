@@ -1,15 +1,8 @@
-//! Post-Processing Effects
-//!
-//! Implements common post-processing effects to match C++ visual quality:
-//! - Bloom (bright pass + blur + combine)
-//! - Color grading (exposure, gamma, saturation)
-//! - FXAA (Fast Approximate Anti-Aliasing)
-//!
-//! All parameters match the C++ WW3D post-processing pipeline.
+//! Optional scene effects for the native renderer. Resolve before the HUD,
+//! preserving the original world, shroud and overlay draw order.
 
 use glam::Vec3;
-use std::sync::Arc;
-use wgpu::{CommandEncoder, Device, Queue, Texture, TextureView};
+use wgpu::{Device, Texture, TextureView};
 
 /// Gaussian blur utility
 pub struct GaussianBlur {
@@ -120,6 +113,23 @@ pub struct SceneEffects {
     pub occlusion_shape: OcclusionShape,
     /// Cloud shadows, mist, sun shafts and the painted grade.
     pub painted: bool,
+    /// Atmospheric work independent of the AA, occlusion and bloom overrides.
+    pub atmosphere: Atmosphere,
+    /// Number of symmetric bilinear tap pairs in each bloom direction.
+    pub bloom_pairs: u8,
+}
+
+/// Increasing levels of outdoor lighting used by the scene resolve.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[repr(u8)]
+pub enum Atmosphere {
+    /// Grade, weather and distance mist.
+    Light = 1,
+    /// Include world-space cloud shadows.
+    #[default]
+    Balanced = 2,
+    /// Also sample the light shaft through the air.
+    High = 3,
 }
 
 /// The sky seen by the painted pass. Kept apart from [`SceneEffects`], whose
@@ -158,36 +168,80 @@ pub struct OcclusionShape {
     pub near: f32,
     pub far: f32,
     pub stride: f32,
+    /// Number of depth samples in the screen disk, excluding normal reconstruction.
+    pub samples: u8,
 }
 
 impl OcclusionShape {
-    /// The Low, Medium and High choices.
-    pub const SCENE: Self = Self { near: 1.5, far: 7.0, stride: 5.0 };
+    /// The same reach at every level. A lower sample count saves depth reads.
+    pub const SCENE: Self = Self {
+        near: 1.5,
+        far: 7.0,
+        stride: 5.0,
+        samples: 8,
+    };
 }
 
 impl SceneEffects {
-    /// Each choice: -1 is the game's own look, 0 off, 1 to 3 how strong.
+    /// Use the balanced preset for callers without a quality selection.
     pub fn from_options(aa: i32, occlusion: i32, bloom: i32) -> Self {
-        let value = |v| if v == -1 { 2 } else { v };
-        let occlusion = [0., 0.65, 1.15, 1.65].get(value(occlusion) as usize).copied().unwrap_or(0.);
-        let occlusion_shape = if occlusion > 0. { OcclusionShape::SCENE } else { OcclusionShape::default() };
+        Self::for_quality(1, aa, occlusion, bloom)
+    }
+
+    /// Choose Light (0), Balanced (1) or High (2). Only -1 follows the
+    /// preset, so explicit display preferences survive every tier change.
+    pub fn for_quality(quality: i32, aa: i32, occlusion: i32, bloom: i32) -> Self {
+        let (filter, strength) = match quality {
+            0 => (1, 0),
+            2 => (2, 3),
+            _ => (2, 2),
+        };
+        let resolve = |value, preset| if value == -1 { preset } else { value };
+        let (occlusion, samples) = match resolve(occlusion, strength) {
+            1 => (0.65, 4),
+            2 => (1.15, 8),
+            3 => (1.65, 12),
+            _ => (0., 0),
+        };
+        let (bloom, bloom_pairs) = match resolve(bloom, strength) {
+            1 => (0.13, 1),
+            2 => (0.26, 2),
+            3 => (0.42, 3),
+            _ => (0., 0),
+        };
         Self {
-            aa: match value(aa) {
+            aa: match resolve(aa, filter) {
                 1 => EdgeFilter::Fxaa,
                 2 => EdgeFilter::Temporal,
                 _ => EdgeFilter::Off,
             },
             occlusion,
-            bloom: match value(bloom) {
-                1 => 0.13,
-                2 => 0.26,
-                3 => 0.42,
-                _ => 0.0,
+            bloom,
+            bloom_pairs,
+            occlusion_shape: if samples > 0 {
+                OcclusionShape {
+                    samples,
+                    ..OcclusionShape::SCENE
+                }
+            } else {
+                OcclusionShape::default()
             },
-            occlusion_shape,
             painted: true,
+            atmosphere: Atmosphere::Balanced,
         }
+        .with_quality(quality)
     }
+
+    /// Change only the atmospheric cost, retaining the resolved effect choices.
+    pub fn with_quality(mut self, quality: i32) -> Self {
+        self.atmosphere = match quality {
+            0 => Atmosphere::Light,
+            2 => Atmosphere::High,
+            _ => Atmosphere::Balanced,
+        };
+        self
+    }
+
     pub fn jitter(self, sample: u32, size: (f32, f32), projection: glam::Mat4) -> glam::Mat4 {
         if self.aa != EdgeFilter::Temporal || size.0 < 1. || size.1 < 1. {
             return projection;
@@ -223,6 +277,9 @@ pub(crate) struct SceneFinish {
     pipeline: wgpu::RenderPipeline,
     bloom: Option<(wgpu::RenderPipeline, wgpu::BindGroup)>,
     horizontal: TextureView,
+    clouds: TextureView,
+    cloud_sampler: wgpu::Sampler,
+    bake_clouds: Option<wgpu::RenderPipeline>,
     history: Vec<TextureView>,
     write: usize,
     sampler: wgpu::Sampler,
@@ -233,6 +290,14 @@ pub(crate) struct SceneFinish {
 }
 
 impl SceneFinish {
+    fn bloom_extent(size: wgpu::Extent3d) -> wgpu::Extent3d {
+        wgpu::Extent3d {
+            width: size.width.div_ceil(2),
+            height: size.height.div_ceil(2),
+            depth_or_array_layers: 1,
+        }
+    }
+
     fn new(
         device: &Device,
         size: wgpu::Extent3d,
@@ -295,9 +360,40 @@ impl SceneFinish {
             height: 1,
             depth_or_array_layers: 1,
         };
+        // A single-channel world-space density tile. Cloud motion, sun angle
+        // and weather stay in the resolve so the tile only needs baking once.
+        let clouds_enabled = settings.painted && settings.atmosphere != Atmosphere::Light;
+        let clouds = make(
+            "Cloud density",
+            if clouds_enabled {
+                Extent3d {
+                    width: 512,
+                    height: 512,
+                    ..tiny
+                }
+            } else {
+                tiny
+            },
+            TextureFormat::R8Unorm,
+            TextureUsages::RENDER_ATTACHMENT,
+        )
+        .create_view(&Default::default());
+        let cloud_sampler = device.create_sampler(&SamplerDescriptor {
+            address_mode_u: AddressMode::Repeat,
+            address_mode_v: AddressMode::Repeat,
+            mag_filter: FilterMode::Linear,
+            min_filter: FilterMode::Linear,
+            ..Default::default()
+        });
+        let bake_clouds = clouds_enabled
+            .then(|| pipeline_for("cloud_density", &[Some(TextureFormat::R8Unorm.into())]));
         let horizontal = make(
             "Bloom horizontal",
-            if settings.bloom > 0. { size } else { tiny },
+            if settings.bloom > 0. {
+                Self::bloom_extent(size)
+            } else {
+                tiny
+            },
             TextureFormat::Rgba8Unorm,
             TextureUsages::RENDER_ATTACHMENT,
         )
@@ -347,6 +443,9 @@ impl SceneFinish {
             pipeline,
             bloom,
             horizontal,
+            clouds,
+            cloud_sampler,
+            bake_clouds,
             history,
             write: 0,
             sampler,
@@ -394,6 +493,8 @@ impl SceneFinish {
                 || old.snapshot.format() != format
                 || (old.history.len() == 2) != temporal
                 || old.bloom.is_some() != (settings.bloom > 0.)
+                || (old.clouds.texture().width() > 1)
+                    != (settings.painted && settings.atmosphere != Atmosphere::Light)
         }) {
             *cache = Some(Self::new(frame.device(), size, format, settings));
         }
@@ -424,7 +525,11 @@ impl SceneFinish {
             shape.near,
             shape.far,
             shape.stride,
-            f32::from(u8::from(settings.painted)),
+            if settings.painted {
+                settings.atmosphere as u8 as f32
+            } else {
+                0.
+            },
         ]);
         let world = request.view_projection.inverse() * request.projection;
         data[44..60].copy_from_slice(&world.to_cols_array());
@@ -432,8 +537,9 @@ impl SceneFinish {
         let sun = air.to_sun.normalize_or(Vec3::Y);
         data[60..64].copy_from_slice(&[sun.x, sun.y, sun.z, air.time]);
         data[64..68].copy_from_slice(&[air.floor, f32::from(u8::from(air.night)), air.cover, air.flash]);
-        data[68..72].copy_from_slice(&[air.rain, air.snow, air.dust, 0.]);
+        data[68..72].copy_from_slice(&[air.rain, air.snow, air.dust, f32::from(shape.samples)]);
         data[72..75].copy_from_slice(&air.daylight);
+        data[75] = f32::from(settings.bloom_pairs);
         data[76..].copy_from_slice(&air.bolt);
         if state.last_params.as_ref() != Some(&data) {
             frame
@@ -485,6 +591,14 @@ impl SceneFinish {
                                 binding: 5,
                                 resource: BindingResource::TextureView(history_view),
                             },
+                            BindGroupEntry {
+                                binding: 6,
+                                resource: BindingResource::TextureView(&state.clouds),
+                            },
+                            BindGroupEntry {
+                                binding: 7,
+                                resource: BindingResource::Sampler(&state.cloud_sampler),
+                            },
                         ],
                     })
                 })
@@ -514,10 +628,29 @@ impl SceneFinish {
                 },
             })
         }
+        frame.note_render_pass();
+        if state.bake_clouds.is_some() {
+            frame.note_render_pass();
+        }
+        if state.bloom.is_some() {
+            frame.note_render_pass();
+        }
+        let (encoder, timing) = frame.encoder_with_timings();
+        if let Some(pipeline) = state.bake_clouds.take() {
+            let mut pass = encoder.begin_render_pass(&RenderPassDescriptor {
+                label: Some("Bake world cloud density"),
+                color_attachments: &[attachment(&state.clouds)],
+                timestamp_writes: timing.timestamps("cloud_bake"),
+                ..Default::default()
+            });
+            pass.set_pipeline(&pipeline);
+            pass.draw(0..3, 0..1);
+        }
         if let Some((pipeline, bindings)) = &state.bloom {
             let mut pass = encoder.begin_render_pass(&RenderPassDescriptor {
-                label: Some("Full-resolution bloom"),
+                label: Some("Half-resolution bloom"),
                 color_attachments: &[attachment(&state.horizontal)],
+                timestamp_writes: timing.timestamps("bloom_x"),
                 ..Default::default()
             });
             pass.set_pipeline(pipeline);
@@ -528,6 +661,7 @@ impl SceneFinish {
         let mut pass = encoder.begin_render_pass(&RenderPassDescriptor {
             label: Some("Scene resolve before HUD"),
             color_attachments: &targets[..if temporal { 2 } else { 1 }],
+            timestamp_writes: timing.timestamps("scene_finish"),
             ..Default::default()
         });
         pass.set_pipeline(&state.pipeline);
@@ -554,6 +688,148 @@ mod scene_preset_tests {
         }
         // With everything off the light of the hour still runs.
         assert_ne!(SceneEffects::from_options(0, 0, 0), SceneEffects::default());
+    }
+
+    #[test]
+    fn presets_scale_sampling_and_respect_explicit_overrides() {
+        for (tier, atmosphere, filter, samples, pairs) in [
+            (0, Atmosphere::Light, EdgeFilter::Fxaa, 0, 0),
+            (1, Atmosphere::Balanced, EdgeFilter::Temporal, 8, 2),
+            (2, Atmosphere::High, EdgeFilter::Temporal, 12, 3),
+        ] {
+            let settings = SceneEffects::for_quality(tier, PRESET, PRESET, PRESET);
+            assert_eq!((settings.atmosphere, settings.aa), (atmosphere, filter));
+            assert_eq!(settings.occlusion_shape.samples, samples);
+            assert_eq!(settings.bloom_pairs, pairs);
+            assert_eq!(settings.occlusion > 0., samples > 0);
+            assert_eq!(settings.bloom > 0., pairs > 0);
+            let custom = SceneEffects::for_quality(tier, 0, 1, 1);
+            assert_eq!(custom.aa, EdgeFilter::Off);
+            assert_eq!(custom.atmosphere, atmosphere);
+            assert_eq!(custom.occlusion_shape.samples, 4);
+            assert_eq!(custom.bloom_pairs, 1);
+            let mixed = SceneEffects::for_quality(tier, PRESET, 0, PRESET);
+            assert_eq!((mixed.aa, mixed.bloom_pairs), (filter, pairs));
+            assert_eq!(mixed.occlusion_shape, OcclusionShape::default());
+        }
+    }
+
+    #[test]
+    fn bloom_uses_one_quarter_as_many_pixels_and_keeps_odd_edges() {
+        for (width, height, expected) in [
+            (3840, 2160, (1920, 1080)),
+            (63, 31, (32, 16)),
+            (1, 1, (1, 1)),
+        ] {
+            let half = SceneFinish::bloom_extent(wgpu::Extent3d {
+                width,
+                height,
+                depth_or_array_layers: 1,
+            });
+            assert_eq!((half.width, half.height), expected);
+        }
+    }
+
+    #[test]
+    #[ignore = "requires a native WGPU device"]
+    fn scene_resolve_preserves_viewport_and_drops_flash_history_and_unused_targets() {
+        use wgpu::*;
+        let engine = ww3d_engine::init_headless_blocking(ww3d_engine::EngineConfig {
+            width: 63,
+            height: 31,
+            color_format: Some(TextureFormat::Rgba8Unorm),
+            ..Default::default()
+        })
+        .expect("native GPU");
+        let device = engine.lock().device();
+        let row = device.create_buffer(&BufferDescriptor {
+            label: Some("Scene resolve pixel check"),
+            size: 256,
+            usage: BufferUsages::COPY_DST | BufferUsages::MAP_READ,
+            mapped_at_creation: false,
+        });
+        let mut cache = None;
+        let flash = Color {
+            r: 1.,
+            g: 0.5,
+            b: 0.125,
+            a: 1.,
+        };
+        for (tier, color, passes) in [
+            (2, flash, 4),
+            (2, Color::BLACK, 3),
+            (1, flash, 3),
+            (0, flash, 2),
+        ] {
+            let mut frame = engine.lock().begin_render().unwrap();
+            frame.clear_scene_pass(ww3d_gpu::scene_pass::SceneClear { color, depth: 0.5 });
+            SceneFinish::record(
+                &mut cache,
+                &mut frame,
+                SceneRequest {
+                    settings: SceneEffects::for_quality(tier, PRESET, PRESET, PRESET),
+                    viewport: [0.25, 0., 0.75, 1.],
+                    projection: glam::Mat4::IDENTITY,
+                    view_projection: glam::Mat4::IDENTITY,
+                    air: SceneAir::default(),
+                },
+            );
+            let state = cache.as_ref().expect("scene resolve ran");
+            assert!(state.bake_clouds.is_none());
+            assert_eq!(
+                state.clouds.texture().width(),
+                if tier == 0 { 1 } else { 512 }
+            );
+            assert_eq!(
+                state.horizontal.texture().width(),
+                if tier == 0 { 1 } else { 32 }
+            );
+            assert_eq!(
+                state.history[0].texture().width(),
+                if tier == 0 { 1 } else { 63 }
+            );
+            let (texture, encoder) = frame.color_texture_and_encoder();
+            encoder.copy_texture_to_buffer(
+                TexelCopyTextureInfo {
+                    origin: Origin3d { x: 0, y: 15, z: 0 },
+                    ..texture.as_image_copy()
+                },
+                TexelCopyBufferInfo {
+                    buffer: &row,
+                    layout: TexelCopyBufferLayout::default(),
+                },
+                Extent3d {
+                    width: 63,
+                    height: 1,
+                    depth_or_array_layers: 1,
+                },
+            );
+            engine.lock().end_render(frame).unwrap();
+            let stats = engine.lock().last_frame_stats();
+            assert_eq!(stats.render_passes, passes);
+            assert_eq!(stats.submission.unwrap().frame_index, stats.frame_index);
+            assert!(stats.submission.unwrap().surface_present.is_none());
+            assert!(stats.command_record <= stats.record_time);
+            row.slice(..)
+                .map_async(MapMode::Read, |result| result.unwrap());
+            device.poll(PollType::wait_indefinitely()).unwrap();
+            let bytes = row.slice(..).get_mapped_range().unwrap();
+            if color.r == 0. {
+                assert!(
+                    bytes[..63 * 4]
+                        .chunks_exact(4)
+                        .all(|px| px == [0, 0, 0, 255])
+                );
+            } else {
+                let center = &bytes[31 * 4..32 * 4];
+                assert_eq!(&bytes[..4], &[255, 128, 32, 255]);
+                assert_eq!(&bytes[62 * 4..63 * 4], &bytes[..4]);
+                assert!(center[0] > center[1] && center[1] > center[2]);
+                assert_ne!(center, &bytes[..4], "painted grade reached the viewport");
+            }
+            drop(bytes);
+            row.unmap();
+        }
     }
 
     #[test]

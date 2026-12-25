@@ -48,7 +48,7 @@ use surface::{
 
 pub use config::{EngineConfig, EngineError, EngineResult};
 pub use engine::{HostGpu, enumerate_adapters, init_headless, init_headless_blocking, init_headless_on, init_with_window};
-pub use frame_stats::{GpuObjectCounts, RenderFrameStats};
+pub use frame_stats::{FrameSubmissionTiming, GpuObjectCounts, RenderFrameStats};
 /// Shared handle for explicit frame-submit ownership.
 pub type FrameSubmitHandle = Arc<Mutex<frame_submit::FrameSubmitState>>;
 
@@ -231,6 +231,9 @@ pub struct Engine {
     pending_screenshot_readbacks: Vec<ScreenshotReadback>,
     /// Counters of the last submitted frame (renderer plan R0).
     last_frame_stats: RenderFrameStats,
+    /// The host can wait for a previous submission and reserve its drawable
+    /// before the next frame has an encoder.
+    pending_frame_waits: frame_stats::FrameWaits,
     /// Deterministic clock override (golden capture); `None` = wall clock.
     fixed_clock: Option<FixedClock>,
 }

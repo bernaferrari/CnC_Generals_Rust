@@ -29,6 +29,10 @@ fn terrain_fog_uniform_layout_and_receiving_inputs_match_wgsl() {
         std::mem::offset_of!(TerrainUniforms, wakes),
         offset("wakes")
     );
+    assert_eq!(
+        std::mem::offset_of!(TerrainUniforms, sun_meadow),
+        offset("sun_meadow")
+    );
     assert_eq!(std::mem::offset_of!(TerrainUniforms, time), 208);
     assert_eq!(std::mem::offset_of!(TerrainUniforms, fog_color), 224);
     assert_eq!(std::mem::offset_of!(TerrainUniforms, fog_range), 240);
@@ -79,6 +83,7 @@ fn actual_terrain_shader_pixels_use_only_receiving_enabled_fog_range() {
         visual: &mut TerrainVisualImpl,
         device: &wgpu::Device,
         queue: &wgpu::Queue,
+        diffuse: f32,
     ) -> [u8; 4] {
         // The shipped pipeline compiles the shipped terrain.wgsl and uses its
         // real vertex format/bind layouts; no test shader or fog formula.
@@ -114,10 +119,13 @@ fn actual_terrain_shader_pixels_use_only_receiving_enabled_fog_range() {
             pulses: Default::default(), wakes: Default::default(), coastal_rocks: Default::default(), wash: Default::default(), sink_rings: Default::default(),
             water_bursts: Default::default(),
             foliage_wind: Default::default(),
+            sun_meadow: visual.sun_meadow(),
             view_proj: Mat4::IDENTITY.to_cols_array_2d(),
             view_matrix: Mat4::IDENTITY.to_cols_array_2d(),
             projection_matrix: Mat4::IDENTITY.to_cols_array_2d(),
-            camera_position: [0.0, 0.0, 10.0, 0.0],
+            // All three vertices are exactly three units from this eye,
+            // so range fog is constant across the triangle.
+            camera_position: [1.0, 1.0, 1.5, 0.0],
             time: 0.0,
             grid_center_step: [0.0; 3], grid_footprint: [0.0; 4], grid_tiles: [0; 16], grid_row: [0.; 4],
             fog_color,
@@ -148,7 +156,7 @@ fn actual_terrain_shader_pixels_use_only_receiving_enabled_fog_range() {
                 (0.0, 0.0),
                 [0; 4],
                 [1.0, 0.0, 0.0, 0.0],
-                [1.0; 4],
+                [diffuse, diffuse, diffuse, 1.0],
             )
         });
         let vertex = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
@@ -238,26 +246,69 @@ fn actual_terrain_shader_pixels_use_only_receiving_enabled_fog_range() {
     }
     let mut receiving = TerrainVisualImpl::new();
     let mut peer = TerrainVisualImpl::new();
-    let baseline = pixel(&mut receiving, &device, &queue);
+    // The daylight grade and the quilt's surface relief also modulate a
+    // white texel. Keep the comparison below saturation, with independent
+    // black and white controls to prove the draw reaches the target.
+    assert_eq!(pixel(&mut receiving, &device, &queue, 0.), [0, 0, 0, 255]);
+    assert_eq!(pixel(&mut receiving, &device, &queue, 2.), [255; 4]);
+    let baseline = pixel(&mut receiving, &device, &queue, 0.5);
+    assert!(baseline[..3].iter().all(|&c| c > 0 && c < 255));
+    assert_eq!(baseline[3], 255);
     receiving.set_lighting(None, None, None, Some([1.0, 0.0, 0.0]), None);
     assert_eq!(
-        pixel(&mut receiving, &device, &queue),
+        pixel(&mut receiving, &device, &queue, 0.5),
         baseline,
         "color-only input must not enable actual terrain shader fog"
     );
     receiving.set_lighting(None, None, None, None, Some((1.0, 2.0)));
     assert_eq!(
-        pixel(&mut receiving, &device, &queue),
+        pixel(&mut receiving, &device, &queue, 0.5),
         [0, 0, 255, 255],
         "enabled receiving fog must reach pixels through shipped shader and actual uniform layout"
     );
     assert_eq!(
-        pixel(&mut peer, &device, &queue),
+        pixel(&mut peer, &device, &queue, 0.5),
         baseline,
         "changing receiving fog must not enable a separate visual's fog"
     );
+    receiving.set_lighting(None, None, None, None, Some((2.0, 5.0)));
     assert_eq!(
-        baseline, [255; 4],
-        "witness must draw actual terrain before comparing fog"
+        pixel(&mut receiving, &device, &queue, 0.),
+        [0, 0, 85, 255],
+        "one third of the fog range must contribute one third red over black"
     );
+}
+
+#[test]
+fn scene_quality_preserves_the_map_sun_and_only_reweaves_when_resolution_changes() {
+    crate::test_support::ensure_ambient_host();
+    let mut visual = TerrainVisualImpl::new();
+    let peer = TerrainVisualImpl::new();
+    visual.set_lighting(Some([0., -3., 4.]), None, None, None, None);
+    visual.quilt_stale = false;
+    visual.set_scene_quality(1);
+    assert!(!visual.quilt_stale);
+    assert_eq!(visual.sun_meadow(), [0., 0.6, -0.8, 0.00215]);
+    visual.set_scene_quality(0);
+    assert!(visual.quilt_stale);
+    assert_eq!(visual.sun_meadow(), [0., 0.6, -0.8, 0.0035]);
+    assert_eq!(peer.sun_meadow(), [0., 1., 0., 0.0013]);
+
+    visual.quilt_stale = false;
+    visual.set_scene_quality(0);
+    assert!(!visual.quilt_stale);
+    visual.set_scene_quality(2);
+    assert!(visual.quilt_stale);
+    assert_eq!(visual.sun_meadow(), [0., 0.6, -0.8, 0.0013]);
+}
+
+#[test]
+fn light_ground_uses_a_quarter_as_many_texels_with_the_same_diffuse_colour() {
+    let source = image::RgbaImage::from_pixel(1, 1, image::Rgba([70, 140, 55, 255]));
+    let light = quilt_material(&source, TerrainQuality::Light.quilt_texels());
+    let high = quilt_material(&source, TerrainQuality::High.quilt_texels());
+    assert_eq!(light.len() * 4, high.len());
+    for rgba in light.chunks_exact(4).chain(high.chunks_exact(4)) {
+        assert_eq!(&rgba[..3], &[70, 140, 55]);
+    }
 }

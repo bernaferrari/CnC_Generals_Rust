@@ -156,6 +156,7 @@ pub(super) fn add(
         let jets = if crowded { 4 } else { (4. + size * 0.07) as usize };
         for i in 0..jets {
             let turn = (i as f32 + 0.7 * scatter(blast, i, 1)) / jets as f32 * std::f32::consts::TAU;
+            let direction = Vec2::from_angle(turn).extend(0.);
             let steep = scatter(blast, i, 2);
             let top = size * ground.launch * (0.50 + 0.70 * steep);
             let shade = 0.84 + 0.28 * scatter(blast, i, 3);
@@ -172,9 +173,17 @@ pub(super) fn add(
                 let out = size * ground.fan * (1.20 - 0.7 * steep) * (1. - 0.27 * back) * (1. - (-t / 0.42).exp());
                 let grown = size * (0.075 + 0.025 * back)
                     + size * (0.12 + 0.12 * (1. - ground.heavy)) * (1. - (-t / 0.55).exp());
+                // A narrow water jet leans downwind at its tip. Its heavier
+                // foot stays near the impact until the column falls back.
+                let (offset, width, length) = if wet {
+                    let carry = 0.24 + 1.65 * (height / size).min(1.6);
+                    (direction * out * 1.32 + drift * carry, grown * 0.68, grown * 1.55)
+                } else {
+                    (direction * out + drift, grown, grown * 1.35)
+                };
                 put(
-                    origin + Vec2::from_angle(turn).extend(0.) * out + drift + Vec3::Z * (height + grown * 0.4),
-                    grown, grown * 1.35, ground.load * thin * (1. - 0.9 * landed),
+                    origin + offset + Vec3::Z * (height + grown * 0.4),
+                    width, length, ground.load * thin * (1. - 0.9 * landed),
                     ground.tint.lerp(ground.core, 0.24 * back) * shade, ground.torn, glow * 0.45 * back,
                 );
             }
@@ -220,9 +229,17 @@ pub(super) fn add(
             let width = (std::f32::consts::TAU * radius / count as f32 * (0.66 + 0.24 * scatter(blast, i, 7))).max(4.);
             let height = size * (0.13 + 0.05 * scatter(blast, i, 6)) * (1. + 1.3 * ridge);
             let loose = if soil.ring > 0. { soil.ring / ground.ring.max(0.3) } else { 0. };
+            // Broken, low sheets of spray on water. Keep distinct gaps
+            // between the crests, including where a shore cuts the ring.
+            let (width, height, spray) = if here == PickupSurface::Water {
+                let crest = smooth(0.12, 0.65, scatter(blast, i, 8));
+                (width * 0.69, height * (0.32 + 0.31 * crest), crest)
+            } else {
+                (width, height, 1.)
+            };
             put(
                 at + Vec3::Z * height * 0.6, width, height,
-                2.0 * strength * loose.min(2.) * open * (1. + 0.6 * ridge), soil.tint, 0.5, 0.,
+                2.0 * strength * loose.min(2.) * open * (1. + 0.6 * ridge) * spray, soil.tint, 0.5, 0.,
             );
         }
     }
@@ -257,6 +274,32 @@ mod tests {
         assert!(draw(&[blast(0., 0)], 75, PickupSurface::Water, |_, _| 1.).is_empty());
         assert!(!draw(&[blast(0., 0)], 75, sand, |_, _| 1.).is_empty());
         assert!(draw(&[blast(0., 0)], 75, turf, |_, _| 1.).is_empty());
+    }
+
+    #[test]
+    fn a_water_column_leans_downwind_above_a_low_broken_rim() {
+        let build = |wind| {
+            let mut gas = GasFrame {
+                light: GasLight { to_sun: Vec3::Z, time: 0., night: false },
+                bodies: Vec::new(),
+            };
+            add(&mut gas, &[blast(0., 0)], &[], 10, 0., wind,
+                &|_| (0., PickupSurface::Water), &|_, _| 1.);
+            gas.bodies
+        };
+        let still = build(Vec2::ZERO);
+        let east = build(Vec2::X * 10.);
+        let west = build(-Vec2::X * 10.);
+        assert_eq!(east, build(Vec2::X * 10.));
+        assert_eq!(east.len(), west.len());
+        // The first jet's leading droplets travel farther than its foot.
+        let travel = |i: usize| east[i].center[0] - west[i].center[0];
+        assert!(travel(0) > travel(2) && travel(2) > 0.);
+        let rim: Vec<_> = still.iter()
+            .filter(|p| Vec3::from(p.center).truncate().length() > 30.)
+            .collect();
+        assert!(!rim.is_empty() && rim.len() < 15);
+        assert!(rim.iter().all(|p| p.height < 3.5 && p.radius > p.height));
     }
 
     #[test]

@@ -153,7 +153,8 @@ impl CnCGameEngine {
 
     pub(in crate::cnc_game_engine) fn modern_setting(&self, key: &str, fallback: i32) -> i32 {
         #[cfg(gpui_menu_native)]
-        if let Some(host) = self.gpui_menu.as_ref().filter(|h| h.in_process_mode && h.modern_camera) {
+        if let Some(host) = self.gpui_menu.as_ref().filter(|h| h.in_process_mode &&
+            (h.modern_camera || crate::cnc_game_engine::gpui_menu_host::play_options::independent_of_camera(key))) {
             return host.play_value(key);
         }
         let _ = key;

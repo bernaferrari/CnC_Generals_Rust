@@ -848,9 +848,17 @@ impl ForwardPass {
             .application_assets
             .as_ref()
             .ok_or_else(|| anyhow::anyhow!("Asset manager unavailable"))?;
-        let mut asset_manager = asset_manager
+        let asset_manager = asset_manager
             .lock()
             .map_err(|_| anyhow::anyhow!("Asset manager mutex poisoned"))?;
+        self.build_cached_texture(texture_name, asset_manager)
+    }
+
+    fn build_cached_texture(
+        &self,
+        texture_name: &str,
+        mut asset_manager: std::sync::MutexGuard<'_, crate::assets::AssetManager>,
+    ) -> Result<Arc<TextureClass>> {
         let texture_key = texture_name.to_lowercase();
 
         let raw = asset_manager
@@ -926,40 +934,46 @@ impl ForwardPass {
     }
 
     pub(super) fn stream_pending_textures(&mut self, per_frame_budget: usize) {
-        if per_frame_budget == 0 || self.pending_texture_stream.is_empty() {
-            return;
-        }
-
-        for _ in 0..per_frame_budget {
-            let Some(texture_name) = self.pending_texture_stream.pop_front() else {
+        // Process only the prefix present at entry. A deferred key stays at
+        // the back until the next frame. Loading screens pass a larger budget.
+        let attempts = per_frame_budget.min(self.pending_texture_stream.len());
+        if attempts == 0 { return; }
+        let Some(assets) = self.application_assets.clone() else { return };
+        let start = std::time::Instant::now();
+        let mut bytes = 0usize;
+        for index in 0..attempts {
+            // A single large payload must still make progress. A decode in
+            // progress is indivisible, so the wall-clock budget is soft.
+            if index > 0 && (bytes >= 2 * 1024 * 1024
+                || start.elapsed() >= std::time::Duration::from_millis(1))
+            {
                 break;
-            };
-            let cache_key = texture_name.to_lowercase();
-            self.queued_texture_stream.remove(&cache_key);
-
-            if self.texture_cache.contains_key(&cache_key) {
+            }
+            // Never wait for a worker that is resolving an authored model.
+            let Ok(mut manager) = assets.try_lock() else { break };
+            let Some(name) = self.pending_texture_stream.pop_front() else { break };
+            let key = name.to_lowercase();
+            self.queued_texture_stream.remove(&key);
+            if self.texture_cache.contains_key(&key) {
                 continue;
             }
-
-            if self.is_known_missing_texture(&texture_name) {
+            if !manager.is_known_missing_texture(&name) && manager.get_raw_texture(&key).is_none() {
+                manager.prime_frame_texture(&name, &mut self.texture_dirs);
+            }
+            if manager.is_known_missing_texture(&name) {
+                drop(manager);
                 if let Ok(fallback) = self.ensure_fallback_texture() {
-                    self.texture_cache.insert(cache_key, fallback);
+                    self.texture_cache.insert(key, fallback);
                 }
                 continue;
             }
-
-            if let Ok(texture) = self.create_texture_from_cached_assets(&texture_name) {
-                self.texture_cache.insert(cache_key, texture);
-                continue;
+            if let Some(raw) = manager.get_raw_texture(&key) {
+                bytes = bytes.saturating_add(raw.data.len());
             }
-
-            let _ = self.prime_texture_raw_blocking(&texture_name);
-            if let Ok(texture) = self.create_texture_from_cached_assets(&texture_name) {
-                self.texture_cache.insert(cache_key, texture);
-                continue;
+            match self.build_cached_texture(&name, manager) {
+                Ok(texture) => { self.texture_cache.insert(key, texture); }
+                Err(_) => self.queue_texture_stream(&name),
             }
-
-            self.queue_texture_stream(&texture_name);
         }
     }
 

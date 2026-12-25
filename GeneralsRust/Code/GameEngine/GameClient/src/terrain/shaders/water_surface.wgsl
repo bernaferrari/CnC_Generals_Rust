@@ -58,14 +58,25 @@ fn water_breakers(w: WaterPoint, surface: WindSea) -> f32 {
     return front * train * reach * smoothstep(0.62 - 0.55 * front, 1.0 - 0.35 * front, lace + 0.25);
 }
 
+// Keep the map's water diffuse distinct from the warmer terrain grade.
+fn water_diffuse(light: vec3f) -> vec3f {
+    return mix(light, painted_sun(light), 0.35);
+}
+
+fn water_sun_alignment(normal: vec3f, eye: vec3f) -> f32 {
+    let halfway = camera.sun_meadow.xyz + eye;
+    return saturate(dot(normal, halfway) * inverseSqrt(max(dot(halfway, halfway), 1e-5)));
+}
+
 // rgb and coverage of the surface over an already drawn bed.
 fn living_water(w: WaterPoint, surface: WindSea) -> vec4f {
     let night = (u32(camera.position.w) & 16u) != 0u;
     let day = select(1.0, 0.24, night);
     let luma = dot(w.light, vec3f(0.30, 0.59, 0.11));
-    // The old maps bake murk into this colour. Keep its brightness and a trace
-    // of its hue, so a sunset still warms the sea.
-    let light = mix(vec3f(1.0), w.light / max(luma, 0.05), 0.22) * mix(luma, 1.0, 0.72) * day;
+    // The W3D water colour includes the authored tint and terrain lights.
+    // Bound the tint of dark water so foam and highlights stay readable.
+    let tint = clamp(w.light / max(luma, 0.05), vec3f(0.35), vec3f(1.65));
+    let light = mix(vec3f(1.), tint, 0.52) * mix(luma, 1., 0.62) * day;
     let to_eye = camera.position.xyz - w.p;
     let eye = to_eye * inverseSqrt(max(dot(to_eye, to_eye), 1e-4));
     // Far waves average out rather than sparkle.
@@ -95,10 +106,10 @@ fn living_water(w: WaterPoint, surface: WindSea) -> vec4f {
     rgb = mix(rgb, water_sky(w.p, reflect(-eye, calm), w.time) * light, mirror * smoothstep(0.0, 1.5, column));
 
     // Sun: a soft sheen and hard little sparks riding on it.
-    let sun = normalize(vec3f(0.45, 0.78, 0.42));
-    let align = saturate(dot(n, normalize(sun + eye)));
+    let align = water_sun_alignment(n, eye);
+    let direct = smoothstep(0., 0.22, camera.sun_meadow.y);
     let spark = pow(align, 420.0) * (1.0 - blur) * smoothstep(-0.1, 0.5, surface.detail);
-    rgb += vec3f(1.0, 0.95, 0.82) * light * (0.10 * pow(align, 26.0) + 1.5 * spark);
+    rgb += vec3f(1.0, 0.95, 0.82) * light * direct * (0.10 * pow(align, 26.0) + 1.15 * spark);
 
     // White water, in one budget: wind, beach and whatever stirred it.
     let bubbles = sea_facets(w.p.xz * 0.62 + surface.slope * 3.0);

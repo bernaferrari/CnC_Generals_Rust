@@ -71,8 +71,12 @@ impl CnCGameEngine {
         Ok(())
     }
 
-    fn finish_display_after_update(&mut self) -> Result<(), String> {
-        self.complete_native_display_step()
+    pub(super) fn finish_display_after_update(&mut self) -> Result<(), String> {
+        // The camera continuation is serializable only after the Client shell
+        // is consumed, including updates for which no GPU draw is requested.
+        self.complete_native_display_step()?;
+        self.tick_autosave();
+        Ok(())
     }
 
     pub(super) fn apply_frame_timing(&mut self, timing: FrameTiming) -> f32 {
@@ -851,7 +855,6 @@ impl CnCGameEngine {
         self.host_tick_post_presentation_client(visual_dt, dt);
         // defeat/alliance/victory broadcast residual via host helper.
         self.host_broadcast_match_outcome();
-        self.tick_autosave();
         if let Some((timings, started)) = self.runtime_host_update_timings.as_mut().zip(hud_started) {
             timings.hud_and_post_update = started.elapsed();
         }

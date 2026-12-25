@@ -137,6 +137,9 @@ struct Body {
     fired: u64,
     feet: [f32; 2],
     frames: Frames,
+    // A retained render item may still own the last submitted pose. Only
+    // recycle a buffer once all of its readers have released it.
+    palettes: [Option<Arc<Vec<Mat4>>>; 2],
     fall: Option<Box<Fall>>,
     ash: f32,
     /// Draws since he was last on screen.
@@ -147,6 +150,8 @@ struct Body {
 pub(super) struct Soldiers {
     retained: Vec<RetainedSoldier>,
     bodies: FxHashMap<(ObjectID, u32), Body>,
+    solves: usize,
+    allocations: usize,
     /// Ash men the wind just took: feet, direction, height.
     pub(super) scattered: Vec<(Vec3, Vec2, f32)>,
 }
@@ -193,8 +198,13 @@ impl Soldiers {
     /// or they would collapse again whenever the camera came back.
     pub(super) fn begin_draw(&mut self) {
         self.retained.clear();
+        self.solves = 0;
+        self.allocations = 0;
         self.bodies.retain(|_, body| {
             body.unseen += 1;
+            if body.unseen > 1 {
+                body.palettes = [None, None];
+            }
             body.unseen <= if body.fall.is_some() { 4000 } else { 1 }
         });
     }
@@ -233,7 +243,18 @@ impl Soldiers {
             let basis = r * Mat3::from_diagonal(size);
             back * Mat4::from_mat3_translation(basis, p) * swap
         };
-        let mut palette = Vec::with_capacity(outfit.slots());
+        self.solves += 1;
+        let slot = body.palettes.iter_mut().position(|slot| {
+            slot.as_mut().is_some_and(|p| Arc::get_mut(p).is_some())
+        }).or_else(|| body.palettes.iter().position(Option::is_none)).unwrap_or(0);
+        let storage = &mut body.palettes[slot];
+        if storage.as_mut().and_then(Arc::get_mut).is_none() {
+            self.allocations += 1;
+            *storage = Some(Arc::new(Vec::with_capacity(outfit.slots())));
+        }
+        let owned = storage.as_mut()?;
+        let palette = Arc::get_mut(owned)?;
+        palette.clear();
         let gun = if matches!(outfit.hold, Hold::Shoulder | Hold::Heavy) { 0.88 } else { 0.85 } * outfit.figure.gun;
         for i in 0..JOINTS {
             let size = match i {
@@ -257,7 +278,7 @@ impl Soldiers {
                 palette[15] = hidden(palette[15]);
             }
         }
-        Some(Arc::new(palette))
+        Some(Arc::clone(owned))
     }
 
     /// He has fallen and nothing about him moves any more.
@@ -305,6 +326,7 @@ impl Body {
             fired: drive.fired,
             feet: [0.; 2],
             frames: [(drive.root, Mat3::IDENTITY); JOINTS],
+            palettes: [None, None],
             fall: None,
             ash: 0.,
             unseen: 0,

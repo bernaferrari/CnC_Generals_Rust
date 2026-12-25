@@ -42,7 +42,8 @@ fn draw_shroud_row(visual: &TerrainVisualImpl, device: &wgpu::Device, queue: &wg
     let data = TerrainUniforms {
         pulses: Default::default(), wakes: Default::default(), coastal_rocks: Default::default(), wash: Default::default(), sink_rings: Default::default(),
         water_bursts: Default::default(),
-            foliage_wind: Default::default(),
+        foliage_wind: Default::default(),
+        sun_meadow: visual.sun_meadow(),
         view_proj: view_proj.to_cols_array_2d(), view_matrix: Mat4::IDENTITY.to_cols_array_2d(),
         projection_matrix: Mat4::IDENTITY.to_cols_array_2d(), camera_position: [0.; 4], time: 0.,
         grid_center_step: [0.; 3], grid_footprint: [0.; 4], grid_tiles: [0; 16], grid_row: [0.; 4],

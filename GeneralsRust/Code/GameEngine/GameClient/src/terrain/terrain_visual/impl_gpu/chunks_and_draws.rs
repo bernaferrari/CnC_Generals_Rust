@@ -870,6 +870,30 @@ impl TerrainVisualImpl {
 
         self.road_system
             .for_each_visible_overlay_source(|road, segment| {
+                // Bridge UVs, per-face normals and heights come from the W3D
+                // bind pose. Road draping would collapse the deck into the river.
+                if let Some(texture) = self.bridge_decks.texture(segment.id) {
+                    let Some(geometry) = segment.geometry.as_ref() else { return };
+                    let vertices: Vec<_> = geometry.vertices.iter().map(|vertex| {
+                        let [r, g, b, _] = Self::terrain_static_diffuse_from_normal(
+                            Vec3::from_array(vertex.normal), global_lights, ambient_color,
+                        );
+                        OverlayGpuVertex {
+                            position: vertex.position,
+                            color: [r, g, b],
+                            tex_coords: vertex.tex_coords,
+                            road_width: 1.0,
+                            diffuse: 0xffff_ffff,
+                        }
+                    }).collect();
+                    if let Some(mut mesh) = Self::upload_overlay_mesh(
+                        &device, "Authored bridge", &vertices, &geometry.indices,
+                    ) {
+                        mesh.set_texture_name(texture.to_owned());
+                        bridge_meshes.push(mesh);
+                    }
+                    return;
+                }
                 let texture_name = authored_road_texture_name(
                     road.name.as_str(),
                     segment.properties.texture_override.as_deref(),
@@ -1468,8 +1492,9 @@ impl TerrainVisualImpl {
                 let texture = self
                     .road_named_bind_groups
                     .get(mesh.texture_key.as_ref());
-                let pipeline = match (mesh.diffuse_mode, texture) {
-                    (RoadDiffuseMode::AuthoredRoad, Some(_)) => authored,
+                let pipeline = match (deck, mesh.diffuse_mode, texture) {
+                    (true, _, Some(_)) => self.bridge_pipeline.as_ref().unwrap_or(fallback),
+                    (false, RoadDiffuseMode::AuthoredRoad, Some(_)) => authored,
                     _ => fallback,
                 };
                 if current_pipeline.is_none_or(|current| !std::ptr::eq(current, pipeline)) {

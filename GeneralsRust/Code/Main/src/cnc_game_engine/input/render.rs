@@ -82,11 +82,8 @@ impl CnCGameEngine {
         // acquisition. Waiting only on retained draws alternated a long
         // interval with a near-zero one at the full-scene handoff.
         #[cfg(all(target_os = "macos", feature = "game_client"))]
-        let drawable_wait = (self.sim_worker_owns_scene || self.async_full_tick_eligible()).then(|| {
-            let start = Instant::now();
-            self.ww3d.lock().reserve_window_drawable();
-            start.elapsed()
-        });
+        let drawable_wait = (self.sim_worker_owns_scene || self.async_full_tick_eligible())
+            .then(|| self.ww3d.lock().reserve_window_drawable());
         let result = self.render_frozen_frame();
         #[cfg(all(target_os = "macos", feature = "game_client"))]
         if let Some(wait) = drawable_wait {
@@ -573,18 +570,13 @@ impl CnCGameEngine {
             self.game_client.collect_native_radius_render_items(native_specs)
         };
         #[cfg(feature = "game_client")]
+        let display = self.scene_options();
+        #[cfg(feature = "game_client")]
         let reduced_surface_motion = self.modern_setting("ModernMotion", 0) != 0;
         #[cfg(feature = "game_client")]
         let projection_matrix = {
             use ww3d_renderer_3d::rendering::post_process::SceneEffects;
-            #[cfg(gpui_menu_native)]
-            let (effects, grass) = self.gpui_menu.as_ref().filter(|host| host.in_process_mode)
-                .map_or_else(|| (SceneEffects::from_options(-1, -1, -1), true), |host| (
-                    SceneEffects::from_options(host.play_value("SceneAA"), host.play_value("SceneOcclusion"), host.play_value("SceneBloom")),
-                    host.play_value("SceneGrass") != 0,
-                ));
-            #[cfg(not(gpui_menu_native))]
-            let (effects, grass) = (SceneEffects::from_options(-1, -1, -1), true);
+            let effects = SceneEffects::for_quality(display.quality, display.aa, display.occlusion, display.bloom);
             let view_projection = projection_matrix * view_matrix;
             let scene = self.last_presentation_frame.as_ref();
             let view = game_client::terrain::terrain_visual::SurfaceView::new(view_projection);
@@ -596,7 +588,8 @@ impl CnCGameEngine {
                 }));
             if let Some(terrain) = self.render_pipeline.native_terrain_mut() {
                 terrain.hold_still(reduced_surface_motion);
-                terrain.set_grass_enabled(grass);
+                terrain.set_scene_quality(display.quality);
+                terrain.set_grass_enabled(display.grass);
                 terrain.admit_coastal_rocks(scene.into_iter().flat_map(|f| f.visible_coastal_rocks(view_projection)));
                 if let Some(frame) = motion {
                     let flow = &frame.surface_motion;
@@ -721,14 +714,7 @@ impl CnCGameEngine {
         }
         #[cfg(feature = "game_client")]
         if let Some(frame) = prepared_particles.as_mut() {
-            // The renderer already uses enhanced sprites when there is no
-            // GPUI preferences host. Terrain intersection follows that same
-            // choice, including WND matches and reflected particles.
-            #[cfg(gpui_menu_native)]
-            let style = self.gpui_menu.as_ref().filter(|host| host.in_process_mode)
-                .map_or(2, |host| host.play_value("ParticleEffects"));
-            #[cfg(not(gpui_menu_native))]
-            let style = 2;
+            let style = display.particles;
             frame.apply_sprite_preferences(style == 0, style == 1 || reduced_surface_motion);
             if style != 0 && let Some(map) = self.render_pipeline.native_terrain() {
                 use glam::Vec3Swizzles;

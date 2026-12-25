@@ -61,6 +61,7 @@ impl RenderPipeline {
         visual.set_use_3way_terrain_blends(env.use_3way_terrain_blends.unwrap_or(1));
         visual.admit_water_rules(env.terrain_water_rules);
         visual.admit_road_presentation(env.terrain_roads.as_ref().clone());
+        visual.set_bridge_damage(&env.bridge_damage);
         visual
             .admit_water_presentation(&env.terrain_water)
             .map_err(|error| anyhow::anyhow!("Terrain water admission failed: {error}"))?;
@@ -177,6 +178,13 @@ impl RenderPipeline {
                 .init_gpu_resources(device.clone(), queue.clone())
                 .map_err(|error| anyhow::anyhow!("Terrain GPU hydration failed: {error}"))?;
             init_gpu_elapsed = init_started.elapsed();
+        }
+        if let (Some(frame), Some(read)) = (self.presentation_frame.as_ref(), read_virtual_file) {
+            visual.set_bridge_damage(&frame.world_env.bridge_damage);
+            visual.hydrate_bridge_models(
+                frame.world_env.bridge_segments.iter().map(|span| span.template_name.as_str()),
+                read,
+            );
         }
         source_tile_classes_count = source_tile_classes.len();
         if !source_tile_classes.is_empty() {

@@ -229,12 +229,6 @@ impl ParticleRenderer {
             .unwrap_or(&self.default_bind_group)
     }
 
-    pub(super) fn scene_copy_bind_group_or_default(&self) -> &wgpu::BindGroup {
-        self.scene_copy_bind_group
-            .as_ref()
-            .unwrap_or(&self.default_bind_group)
-    }
-
     /// Create default white texture.
     pub(super) fn create_default_texture(
         device: &wgpu::Device,
@@ -348,10 +342,8 @@ impl ParticleRenderer {
         &mut self,
         encoder: &mut wgpu::CommandEncoder,
         source: &wgpu::Texture,
+        [x, y, width, height]: [u32; 4],
     ) {
-        if !source.usage().contains(wgpu::TextureUsages::COPY_SRC) || source.sample_count() != 1 {
-            return;
-        }
         let size = source.size();
         let format = source.format();
         let rebuild = self
@@ -390,14 +382,11 @@ impl ParticleRenderer {
         let Some(dest) = self.scene_copy.as_ref() else {
             return;
         };
+        let origin = wgpu::Origin3d { x, y, z: 0 };
         encoder.copy_texture_to_texture(
-            source.as_image_copy(),
-            dest.as_image_copy(),
-            wgpu::Extent3d {
-                width: size.width,
-                height: size.height,
-                depth_or_array_layers: 1,
-            },
+            wgpu::TexelCopyTextureInfo { origin, ..source.as_image_copy() },
+            wgpu::TexelCopyTextureInfo { origin, ..dest.as_image_copy() },
+            wgpu::Extent3d { width, height, depth_or_array_layers: 1 },
         );
     }
 }

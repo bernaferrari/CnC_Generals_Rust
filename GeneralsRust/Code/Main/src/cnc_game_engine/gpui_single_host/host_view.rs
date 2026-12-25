@@ -13,6 +13,8 @@ pub(super) struct Inspector {
     since: Option<(Instant, u64)>,
     surfaces: u32,
     lines: Vec<SharedString>,
+    press: Option<(u64, Instant, f32)>,
+    last_press_ms: Option<(f32, f32)>,
 }
 
 impl Inspector {
@@ -21,6 +23,11 @@ impl Inspector {
         let Some(worker) = engine.sim_worker.as_ref() else { return };
         let pipe = &engine.render_pipeline;
         let now = Instant::now();
+        if let Some((epoch, at, wait)) = self.press.take()
+            && epoch == engine.host_direct_visual_world_epoch
+        {
+            self.last_press_ms = Some((wait, now.saturating_duration_since(at).as_secs_f32() * 1000.));
+        }
         let Some((start, previous)) = self.since else {
             self.since = Some((now, worker.surface_steps));
             return;
@@ -52,6 +59,9 @@ impl Inspector {
             format!("{} pressure fronts    {} air parcels", step.fronts, step.parcels),
             format!("{calls} draws    {meshes} meshes    {} terrain chunks", pipe.debug_last_terrain_chunks()),
         ].map(SharedString::from));
+        if let Some((wait, render)) = self.last_press_ms {
+            self.lines.push(format!("Last press    World wait {wait:.1} ms    Next render {render:.1} ms").into());
+        }
         if let Some(peak) = worker.slowest_recent_step() {
             self.lines.push(
                 format!(
@@ -71,6 +81,16 @@ impl Inspector {
 }
 
 impl GeneralsGpuiHostView {
+    fn begin_pointer_command(&mut self) -> bool {
+        let press = self.inspector.enabled.then(Instant::now);
+        let acquired = self.acquire_command_world();
+        if acquired && let (Some(start), Some(engine)) = (press, self.engine.as_ref()) {
+            self.inspector.press = Some((engine.host_direct_visual_world_epoch, start,
+                start.elapsed().as_secs_f32() * 1000.));
+        }
+        acquired
+    }
+
     // HUD children can consume a press before it reaches the battlefield.
     // Acquire the real world in capture phase for production, orders, saves
     // and pause. Hover alone never fences a simulation step.
@@ -250,7 +270,7 @@ impl GeneralsGpuiHostView {
                 let press = owner.clone();
                 window.on_mouse_event(move |_: &gpui::MouseDownEvent, phase, _, cx| {
                     if !phase.bubble() && let Some(view) = press.upgrade()
-                        && !view.update(cx, |view, _| view.acquire_command_world())
+                        && !view.update(cx, |view, _| view.begin_pointer_command())
                     {
                         cx.stop_propagation();
                     }

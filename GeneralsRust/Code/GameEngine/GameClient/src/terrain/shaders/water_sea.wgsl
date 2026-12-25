@@ -58,7 +58,7 @@ fn vs_main(vertex: WaterVertex) -> VertexOutput {
     out.world_position = vertex.position;
     out.clip_position = clip;
     out.proj_clip = clip;
-    out.color = painted_sun(vertex.color);
+    out.color = water_diffuse(vertex.color);
     out.tex_coords = vertex.tex_coords;
     out.alpha = vertex.alpha;
     out.depth = vertex.depth;

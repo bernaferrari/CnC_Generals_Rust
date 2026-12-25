@@ -4,7 +4,6 @@
 //
 // Nothing here is animated on its own. Every blade reads the same wind, wash,
 // ruts, burns, poison and firelight as the ground it stands on.
-override meadow_min_scale: f32;
 const BLADES_PER_PATCH: u32 = 64u;
 
 struct Blade {
@@ -64,7 +63,9 @@ fn meadow_ground(p: vec2f) -> vec4f {
 
 fn meadow_material(id: u32, p: vec2f) -> vec4f {
     let s = bitcast<f32>(quilt[5u + 2u * id]);
-    let color = textureSampleLevel(ground_layers, ground_sampler, p * vec2f(s, -s), id, 5.).rgb;
+    // The 16x16 level represents the same ground area on every preset.
+    let lod = f32(textureNumLevels(ground_layers)) - 5.;
+    let color = textureSampleLevel(ground_layers, ground_sampler, p * vec2f(s, -s), id, lod).rgb;
     let kind = quilt_kind(id);
     let soil = 1. - saturate(kind.x + kind.y + kind.z + kind.w);
     // Olive and straw meadows are grass too, only drier.
@@ -87,10 +88,24 @@ fn grow_meadow(@builtin(workgroup_id) at: vec3u, @builtin(local_invocation_index
     if clip.w <= 0. || any(abs(clip.xy) > vec2f(clip.w) + slack) { return; }
     // Fewer, broader blades as they shrink, and none once they are a blur.
     let scale = length(vec3f(camera.view_proj[0].y, camera.view_proj[1].y, camera.view_proj[2].y)) / max(clip.w, 0.001);
-    let near = smoothstep(meadow_min_scale, 0.0050, scale);
+    let cutoff = camera.sun_meadow.w;
+    let near = smoothstep(cutoff, cutoff + 0.0037, scale);
     if near <= 0. { return; }
-    let keep = 0.22 + 0.78 * near;
-    if f32(n) >= keep * f32(BLADES_PER_PATCH) { return; }
+
+    // Allocate by projected triangle area. The screen spans four square
+    // NDC units. Reserve headroom for edges and overlapping slopes, so a
+    // distant field cannot exhaust the stand before nearby patches grow.
+    // Differentiate the perspective divide at the centre of the triangle.
+    let ab = camera.view_proj * vec4f(b.p - a.p, 0.);
+    let ac = camera.view_proj * vec4f(c.p - a.p, 0.);
+    let ndc = clip.xy / clip.w;
+    let u = (ab.xy - ndc * ab.w) / clip.w;
+    let v = (ac.xy - ndc * ac.w) / clip.w;
+    let area = 0.5 * abs(u.x * v.y - u.y * v.x);
+    let budget = 0.20 * area * f32(arrayLength(&blades));
+    let wanted = min((0.12 + 0.88 * near) * f32(BLADES_PER_PATCH), budget);
+    if f32(n) >= wanted { return; }
+    let keep = wanted / f32(BLADES_PER_PATCH);
 
     // The low bits place roots and thin the stand. Reusing a barycentric
     // coordinate for yaw would comb every triangle in the same order.
@@ -112,8 +127,9 @@ fn grow_meadow(@builtin(workgroup_id) at: vec3u, @builtin(local_invocation_index
     let growth_patch = turf_patch(ground);
     let clump = growth_patch.clump;
     let field = growth_patch.field;
-    var height = (3.75 + 4.2 * clump + 2.4 * field + 2.8 * random.w) * smoothstep(0., 0.55, lush - random.z * 0.55);
-    height *= near;
+    // Keep boots visible and let the last blade grow in continuously.
+    var height = (2.6 + 2.7 * clump + 1.7 * field + 2.1 * random.w) * smoothstep(0., 0.55, lush - random.z * 0.55);
+    height *= near * smoothstep(0., 1., wanted - f32(n));
 
     // Walls keep their feet clear.
     height *= 1. - foundation_pressure(root);
@@ -139,6 +155,8 @@ fn grow_meadow(@builtin(workgroup_id) at: vec3u, @builtin(local_invocation_index
     if burnt > 0.12 + 0.88 * random.y { return; }
     height *= 1. - 0.80 * smoothstep(0., 0.7, burnt);
     if height < 0.35 { return; }
+    let slot = atomicAdd(&stand[1], 1u);
+    if slot >= arrayLength(&blades) { return; }
 
     var flow = vec3f(0.);
     let moving = (u32(camera.position.w) & 8u) != 0u;
@@ -202,9 +220,9 @@ fn grow_meadow(@builtin(workgroup_id) at: vec3u, @builtin(local_invocation_index
     glow += vec3f(0.95, 0.30, 0.05) * ember * (0.55 + 0.45 * sin(camera.time * 5. + 40. * random.x));
 
     let facing = dot(normalize(vec3f(out.x, 0.55, out.y)), ground_memory_params.light.xyz);
-    let sheen = 1.02 + 0.15 * facing + 0.12 * (random.w - 0.5);
-    var low = turf * sun * 0.70;
-    var high = turf * sun * sheen * 1.10 + sun * crest * (1. - burnt) * vec3f(0.050, 0.055, 0.014);
+    let sheen = 1. + near * (0.09 * facing + 0.08 * (random.w - 0.5));
+    var low = turf * sun * mix(0.93, 0.78, near);
+    var high = turf * sun * sheen * 1.06 + sun * crest * (1. - burnt) * vec3f(0.030, 0.032, 0.012);
     let top = root + vec3f(bend.x, stands, bend.y) * height;
     high = ground_light(top, normalize(vec3f(bend.x, 1., bend.y)), turf, high);
     low = ground_light(root, vec3f(0., 1., 0.), turf, low);
@@ -214,8 +232,6 @@ fn grow_meadow(@builtin(workgroup_id) at: vec3u, @builtin(local_invocation_index
         high *= cool;
     }
 
-    let slot = atomicAdd(&stand[1], 1u);
-    if slot >= arrayLength(&blades) { return; }
     blades[slot] = Blade(vec4f(root - vec3f(0., 0.15, 0.), stands * height + 0.15),
         vec4f(bend * height, across * width),
         pack4x8unorm(vec4f(low, 1.)), pack4x8unorm(vec4f(high, 1.)), pack4x8unorm(vec4f(glow, 1.)), 0u);

@@ -211,6 +211,10 @@ impl RenderPipeline {
         let mut alive_objects = 0usize;
         let mut fow_filtered = 0usize;
         let mut frustum_culled = 0usize;
+        // Inspect a bounded set of cached models just outside the view. A
+        // formation can repeat one mesh hundreds of times in the same frame.
+        let mut nearby_models = [None; 8];
+        let mut nearby_count = 0usize;
         let mut model_missing = 0usize;
 
         let view_proj = *projection_matrix * *view_matrix;
@@ -659,6 +663,24 @@ impl RenderPipeline {
                 // native observation. Preserve existing early culling for
                 // ordinary actors instead of advancing their unused playback.
                 if native_ghost_scales.is_none() && (!in_frustum || scene_culled) {
+                    // Only stage already-known, visible-to-this-player art. No
+                    // model loads, animation or fog reveals in the lookahead.
+                    if !scene_culled && nearby_count < nearby_models.len()
+                        && self.forward_pass.pending_texture_stream.len() < 64
+                        && world_sphere_in_expanded_frustum(
+                            &frustum_planes, cull_center, cull_radius + 48., camera_position,
+                        )
+                        && let Some(model) = graphics_system.get_model(model_name)
+                        && !nearby_models[..nearby_count].contains(&Some(Arc::as_ptr(model)))
+                    {
+                        nearby_models[nearby_count] = Some(Arc::as_ptr(model));
+                        nearby_count += 1;
+                        for texture in model.texture_dependencies().take(12) {
+                            if ForwardPass::is_valid_texture_name(texture) {
+                                self.forward_pass.queue_texture_stream(texture);
+                            }
+                        }
+                    }
                     continue;
                 }
 

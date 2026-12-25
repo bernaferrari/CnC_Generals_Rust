@@ -28,18 +28,14 @@ fn stride(width: u32) -> u32 {
 // The GPUI sprite atlas expects BGRA. Treat the scene as opaque, including
 // pixels rendered by effects that overwrite the offscreen target's alpha.
 fn unpack(bytes: &[u8], width: u32, height: u32) -> image::RgbaImage {
-    let mut image = image::RgbaImage::new(width, height);
     let row = width as usize * 4;
-    for (src, dst) in bytes
-        .chunks_exact(stride(width) as usize)
-        .zip(image.as_flat_samples_mut().samples.chunks_exact_mut(row))
-    {
-        dst.copy_from_slice(&src[..row]);
-        for pixel in dst.chunks_exact_mut(4) {
-            pixel[3] = 255;
-        }
+    let mut pixels = Vec::with_capacity(row * height as usize);
+    for src in bytes.chunks_exact(stride(width) as usize).take(height as usize) {
+        // Fuse padding removal and alpha repair in one pass into the final
+        // allocation. No zeroed frame or second write over the image.
+        pixels.extend(src[..row].as_chunks::<4>().0.iter().flat_map(|p| [p[0], p[1], p[2], 255]));
     }
-    image
+    image::RgbaImage::from_raw(width, height, pixels).expect("complete mapped GPUI frame")
 }
 
 impl Frames {

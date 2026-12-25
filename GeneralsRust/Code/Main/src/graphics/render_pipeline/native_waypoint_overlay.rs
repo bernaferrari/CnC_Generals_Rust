@@ -156,9 +156,14 @@ impl ForwardPass {
             });
         let mut vertices = Vec::with_capacity(paths.len() * 6);
         let mut draws: Vec<WaypointPathDraw> = Vec::new();
+        let height = self.renderer.engine.lock().surface_size().1.max(1) as f32;
+        let pixels = view_proj.transpose().y_axis.truncate().length() * height * 0.5;
+        let units_per_pixel = |point: Vec3| {
+            (view_proj * point.extend(1.)).w.abs() / pixels.max(0.0001)
+        };
         for path in paths {
             let ribbon_start = vertices.len() as u32;
-            append_ribbon(&path, eye, &mut vertices);
+            append_ribbon(&path, eye, &mut vertices, units_per_pixel);
             let mut nodes = Vec::new();
             // The factory already owns the flag at this endpoint.
             if let Some((model, ambient)) = &node_assets
@@ -227,7 +232,12 @@ struct RibbonVertex {
     dashed: f32,
 }
 
-fn append_ribbon(path: &WaypointOverlayPath, eye: Vec3, vertices: &mut Vec<RibbonVertex>) {
+fn append_ribbon(
+    path: &WaypointOverlayPath,
+    eye: Vec3,
+    vertices: &mut Vec<RibbonVertex>,
+    units_per_pixel: impl Fn(Vec3) -> f32,
+) {
     // Negative dash values encode marker age. All four arrowheads share
     // one camera-facing quad in the existing route batch.
     if let WaypointPathStyle::MoveMarker(age) = path.style {
@@ -261,10 +271,18 @@ fn append_ribbon(path: &WaypointOverlayPath, eye: Vec3, vertices: &mut Vec<Ribbo
     if points.len() < 2 || points.iter().any(|point| !point.is_finite()) {
         return;
     }
+    let modern = matches!(path.style, WaypointPathStyle::ModernRoute | WaypointPathStyle::GroupRoute);
     let half_width = path.style.width() * 0.5;
     let color = path.style.rgb();
     let edge = |index: usize| {
         let point = points[index];
+        // Leave room for the dark contour, including at reduced render scales.
+        // Cap widening so a very distant order never obscures a formation.
+        let half_width = if modern {
+            (half_width * 1.85).max((units_per_pixel(point) * 2.).min(2.5))
+        } else {
+            half_width
+        };
         let view = (eye - point).normalize_or_zero();
         let incoming = index.checked_sub(1).map_or(Vec3::ZERO, |prev| {
             view.cross(point - points[prev]).normalize_or_zero()
@@ -286,7 +304,6 @@ fn append_ribbon(path: &WaypointOverlayPath, eye: Vec3, vertices: &mut Vec<Ribbo
     };
 
     // Anchor dashes at the destination so they stay put as the unit moves.
-    let modern = matches!(path.style, WaypointPathStyle::ModernRoute | WaypointPathStyle::GroupRoute);
     let dashed = if modern { 1. } else { 0. };
     let mut remaining = if modern {
         points.windows(2).map(|p| p[0].distance(p[1])).sum::<f32>()
@@ -366,19 +383,10 @@ impl WaypointRibbonGpu {
                 compilation_options: Default::default(),
                 targets: &[Some(wgpu::ColorTargetState {
                     format,
-                    blend: Some(wgpu::BlendState {
-                        color: wgpu::BlendComponent {
-                            src_factor: wgpu::BlendFactor::One,
-                            dst_factor: wgpu::BlendFactor::One,
-                            operation: wgpu::BlendOperation::Add,
-                        },
-                        alpha: wgpu::BlendComponent {
-                            src_factor: wgpu::BlendFactor::One,
-                            dst_factor: wgpu::BlendFactor::One,
-                            operation: wgpu::BlendOperation::Add,
-                        },
-                    }),
-                    write_mask: wgpu::ColorWrites::ALL,
+                    // Classic textured ribbons emit zero alpha for additive RGB.
+                    // Modern strokes also attenuate the background along their rim.
+                    blend: Some(wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING),
+                    write_mask: wgpu::ColorWrites::COLOR,
                 })],
             }),
             primitive: wgpu::PrimitiveState::default(),

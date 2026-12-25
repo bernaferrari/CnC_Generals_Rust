@@ -14,9 +14,9 @@ struct GroundQuilt {
 /// Resample a tiling picture and put the height of its grains in alpha.
 /// Bright grains stand up; what counts is only how they differ from the
 /// ground around them, so sand and coal are judged alike.
-fn quilt_material(source: &image::RgbaImage) -> Vec<u8> {
+fn quilt_material(source: &image::RgbaImage, texels: u32) -> Vec<u8> {
     let (w, h) = (source.width().max(1) as i32, source.height().max(1) as i32);
-    let n = QUILT_TEXELS as usize;
+    let n = texels as usize;
     let cubic = |t: f32| [
         -0.5 * t + t * t - 0.5 * t * t * t,
         1. - 2.5 * t * t + 1.5 * t * t * t,
@@ -43,7 +43,7 @@ fn quilt_material(source: &image::RgbaImage) -> Vec<u8> {
     });
     let light: Vec<f32> = rgb.iter().map(|c| 0.3 * c[0] + 0.59 * c[1] + 0.11 * c[2]).collect();
     // A wrapped box blur along each axis is the local ground level.
-    let reach = 20i32;
+    let reach = (20 * texels / QUILT_TEXELS) as i32;
     let blur = |src: &[f32], stride_x: bool| -> Vec<f32> {
         let at = |line: usize, k: i32| {
             let k = k.rem_euclid(n as i32) as usize;
@@ -193,20 +193,20 @@ impl GroundQuilt {
     }
 
     /// `materials` holds one finished level-zero picture per layer.
-    fn bind(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, sampler: &Sampler, materials: &[Vec<u8>], words: &[u32]) {
-        let levels = QUILT_TEXELS.ilog2() + 1;
+    fn bind(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, sampler: &Sampler, materials: Vec<Vec<u8>>, words: &[u32], texels: u32) {
+        let levels = texels.ilog2() + 1;
         // One spare layer keeps the view an array on every backend.
         let count = materials.len().max(2) as u32;
         let texture = device.create_texture(&wgpu::TextureDescriptor {
             label: Some("Ground materials"),
-            size: wgpu::Extent3d { width: QUILT_TEXELS, height: QUILT_TEXELS, depth_or_array_layers: count },
+            size: wgpu::Extent3d { width: texels, height: texels, depth_or_array_layers: count },
             mip_level_count: levels, sample_count: 1, dimension: wgpu::TextureDimension::D2,
             format: wgpu::TextureFormat::Rgba8Unorm,
             usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST, view_formats: &[],
         });
-        let chains: Vec<Vec<Vec<u8>>> = materials.par_iter().map(|top| {
-            let mut chain = vec![top.clone()];
-            let mut side = QUILT_TEXELS as usize;
+        let chains: Vec<Vec<Vec<u8>>> = materials.into_par_iter().map(|top| {
+            let mut chain = vec![top];
+            let mut side = texels as usize;
             while side > 1 {
                 let above = chain.last().expect("level zero");
                 let half = side / 2;
@@ -226,7 +226,7 @@ impl GroundQuilt {
         }).collect();
         for (layer, chain) in chains.iter().enumerate() {
             for (level, data) in chain.iter().enumerate() {
-                let side = QUILT_TEXELS >> level;
+                let side = texels >> level;
                 queue.write_texture(
                     wgpu::TexelCopyTextureInfo {
                         texture: &texture, mip_level: level as u32,
@@ -261,6 +261,6 @@ fn white_quilt(visual: &TerrainVisualImpl, device: &wgpu::Device, queue: &wgpu::
     let mut quilt = GroundQuilt { layout: visual.quilt.as_ref().unwrap().layout.clone(), bind_group: None };
     let texels = vec![255; (QUILT_TEXELS * QUILT_TEXELS * 4) as usize];
     let words = weave_quilt(&HeightMap::new(3, 3, 0., 1.), &[], &[]);
-    quilt.bind(device, queue, &device.create_sampler(&Default::default()), &[texels], &words);
+    quilt.bind(device, queue, &device.create_sampler(&Default::default()), vec![texels], &words, QUILT_TEXELS);
     quilt.bind_group.unwrap()
 }

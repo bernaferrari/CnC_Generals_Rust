@@ -901,12 +901,11 @@ impl CnCGameEngine {
                 .subsystem_manager
                 .get_mut::<crate::subsystem_manager::AudioManagerSubsystem>()
             {
-                audio.extend_audio_receipts_and_queued(
-                    batch.audio_receipts,
-                    batch.audio_queued_events,
-                );
+                audio.extend_audio_receipts_and_queued(batch.audio_receipts, Vec::new());
             }
         }
+
+        self.queue_admitted_game_logic_audio(batch.audio_queued_events);
 
         // 3. UI mutations strictly in order through `NativeScriptUi`.
         #[cfg(feature = "game_client")]

@@ -79,6 +79,7 @@ impl Engine {
             previous_sync_time: 0,
             pending_screenshot_readbacks: Vec::new(),
             last_frame_stats: RenderFrameStats::default(),
+            pending_frame_waits: frame_stats::FrameWaits::default(),
             fixed_clock: None,
         })
     }
@@ -194,6 +195,7 @@ impl Engine {
             previous_sync_time: 0,
             pending_screenshot_readbacks: Vec::new(),
             last_frame_stats: RenderFrameStats::default(),
+            pending_frame_waits: frame_stats::FrameWaits::default(),
             fixed_clock: None,
         }
     }
@@ -273,18 +275,28 @@ impl Engine {
     pub fn wait_for_window_submit(&mut self) {
         #[cfg(target_os = "macos")]
         if let Some(worker) = &mut self.window_submit {
-            worker.wait();
+            let start = Instant::now();
+            if let Some(submission) = worker.wait() {
+                self.pending_frame_waits.prior_submit += start.elapsed();
+                self.last_frame_stats.submission = Some(submission);
+            }
         }
     }
 
     /// Wait for the window before sampling a retained scene. No render
     /// clock, encoder or frame is opened until the normal begin_render call.
     #[cfg(target_os = "macos")]
-    pub fn reserve_window_drawable(&mut self) {
+    pub fn reserve_window_drawable(&mut self) -> Duration {
         self.wait_for_window_submit();
-        if !self.frame_active && let SurfaceMode::Windowed(window) = &mut self.surface {
-            window.reserved.get_or_insert_with(|| ww3d_gpu::acquire_surface_texture(&window.surface));
+        if !self.frame_active && let SurfaceMode::Windowed(window) = &mut self.surface
+            && window.reserved.is_none()
+        {
+            let start = Instant::now();
+            window.reserved = Some(ww3d_gpu::acquire_surface_texture(&window.surface));
+            self.pending_frame_waits.acquire = start.elapsed();
+            return self.pending_frame_waits.acquire;
         }
+        Duration::ZERO
     }
 
     /// Abandon an unused reservation if frame preparation exited early.
@@ -292,6 +304,7 @@ impl Engine {
     pub fn release_window_drawable(&mut self) {
         if let SurfaceMode::Windowed(window) = &mut self.surface {
             window.reserved = None;
+            self.pending_frame_waits.acquire = Duration::ZERO;
         }
     }
 
@@ -367,15 +380,22 @@ impl Engine {
         self.last_emitted_timing = Some(timing);
 
         // Counters are sampled before any frame object (encoder included) exists.
-        let stats_probe = frame_stats::FrameStatsProbe::begin(&self.device);
+        let mut stats_probe = frame_stats::FrameStatsProbe::begin(
+            &self.device, std::mem::take(&mut self.pending_frame_waits),
+        );
         let depth_has_stencil = self
             ._depth_format
             .is_some_and(|format| format.has_stencil_aspect());
 
         match &mut self.surface {
             SurfaceMode::Windowed(surface_state) => {
-                let drawable = surface_state.reserved.take()
-                    .unwrap_or_else(|| ww3d_gpu::acquire_surface_texture(&surface_state.surface));
+                let drawable = surface_state.reserved.take().unwrap_or_else(|| {
+                    let start = Instant::now();
+                    let result = ww3d_gpu::acquire_surface_texture(&surface_state.surface);
+                    stats_probe.waits.acquire = start.elapsed();
+                    result
+                });
+                stats_probe.record_started = Instant::now();
                 match drawable {
                     Ok(frame) => {
                         let view = Arc::new(
@@ -528,6 +548,7 @@ impl Engine {
         // The open scene pass must end before the encoder finishes.
         stats_probe.render_passes = stats_probe.render_passes.saturating_add(scene_pass.opened());
         scene_pass.finish(&mut encoder, &self.device, &self.queue);
+        let command_record = stats_probe.record_started.elapsed();
         #[cfg(target_os = "macos")]
         if std::mem::take(&mut self.overlap_next)
             && self.settings.pending_screenshots.is_empty()
@@ -537,17 +558,33 @@ impl Engine {
             && surface_texture.is_some()
             && let Some(worker) = &mut self.window_submit
         {
-            self.last_frame_stats = stats_probe.finish(&self.device, self.frame_index, start_time.elapsed());
-            worker.dispatch(encoder, surface_texture.take().unwrap(), self.frame_index);
+            // The previous result arrived at the existing resource fence.
+            // Never join the new worker just to fill out a status sample.
+            let completed = self.last_frame_stats.submission.filter(|s| {
+                s.queued.is_some() && s.frame_index.wrapping_add(1) == self.frame_index
+            });
+            self.last_frame_stats = stats_probe.finish(
+                &self.device, self.frame_index, start_time.elapsed(), command_record, completed,
+            );
+            worker.dispatch(encoder, surface_texture.take().expect("window frame"), self.frame_index);
             return Ok(());
         }
+        let finish_started = Instant::now();
         let command_buffer = encoder.finish();
-        self.last_frame_stats =
-            stats_probe.finish(&self.device, self.frame_index, start_time.elapsed());
+        let mut submission = FrameSubmissionTiming {
+            frame_index: self.frame_index,
+            encoder_finish: finish_started.elapsed(),
+            ..Default::default()
+        };
+        self.last_frame_stats = stats_probe.finish(
+            &self.device, self.frame_index, start_time.elapsed(), command_record, None,
+        );
         // Frame-owned submit: uploads + this encoder + overlays in one queue.submit.
+        let submit_started = Instant::now();
         self.frame_submit
             .lock()
             .submit_owned_frame(&self.queue, command_buffer, self.frame_index);
+        submission.queue_submit = submit_started.elapsed();
 
         let rendered_offscreen = frame_rendered_offscreen;
         self.process_pending_screenshots(surface_texture.as_ref())?;
@@ -585,11 +622,14 @@ impl Engine {
         }
 
         if let Some(texture) = surface_texture.take() {
+            let present_started = Instant::now();
             self.gpu_device.present_surface_texture(texture);
+            submission.surface_present = Some(present_started.elapsed());
         } else if self.surface_requires_capture() {
             self.capture_headless_frame()?;
         }
 
+        self.last_frame_stats.submission = Some(submission);
         Ok(())
     }
 

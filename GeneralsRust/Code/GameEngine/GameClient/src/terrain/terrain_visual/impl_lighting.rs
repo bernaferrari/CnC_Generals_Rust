@@ -951,9 +951,10 @@ impl TerrainVisualImpl {
                 image::RgbaImage::from_pixel(1, 1, image::Rgba(DEFAULT_TERRAIN_COLORS[i % DEFAULT_TERRAIN_COLORS.len()]))
             })
         }).collect();
-        let materials: Vec<Vec<u8>> = pictures.par_iter().map(quilt_material).collect();
+        let texels = self.scene_quality.quilt_texels();
+        let materials = pictures.into_par_iter().map(|p| quilt_material(&p, texels)).collect();
         let (Some(quilt), Some(sampler)) = (self.quilt.as_mut(), self.terrain_sampler.as_ref()) else { return };
-        quilt.bind(device, queue, sampler, &materials, &words);
+        quilt.bind(device, queue, sampler, materials, &words, texels);
         self.quilt_stale = false;
     }
 }

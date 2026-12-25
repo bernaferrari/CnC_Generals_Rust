@@ -105,7 +105,57 @@ fn puff(at: Vec3, size: f32, tint: Vec3, alpha: f32, turn: f32, u: f32) -> Parti
     }
 }
 
-fn draw(round: &GunRound, view: Mat4, sample: &impl Fn(Vec3) -> EnvSample, out: &mut Sprites) {
+// A screen-space density estimate keeps overlapping glows from washing out
+// the infantry. Bilinear weights avoid popping when the camera crosses a cell.
+// The grid lives on the stack and is independent of the number of rounds.
+const COLUMNS: usize = 48;
+const ROWS: usize = 27;
+struct FlashDensity {
+    vp: Mat4,
+    cells: [f32; COLUMNS * ROWS],
+}
+
+impl FlashDensity {
+    fn weights(&self, point: Vec3) -> Option<[(usize, f32); 4]> {
+        let p = self.vp * point.extend(1.);
+        if !p.is_finite() || p.w <= 0. { return None; }
+        let uv = p.truncate().truncate() / p.w * 0.5 + Vec2::splat(0.5);
+        if uv.min_element() < -0.04 || uv.max_element() > 1.04 { return None; }
+        let cell = uv.clamp(Vec2::ZERO, Vec2::ONE)
+            * Vec2::new((COLUMNS - 4) as f32, (ROWS - 4) as f32) + Vec2::ONE;
+        let start = cell.x as usize + COLUMNS * cell.y as usize;
+        let (x, y) = (cell.x.fract(), cell.y.fract());
+        Some([(start, (1.-x)*(1.-y)), (start+1, x*(1.-y)),
+              (start+COLUMNS, (1.-x)*y), (start+COLUMNS+1, x*y)])
+    }
+
+    fn new(vp: Mat4, rounds: &[GunRound]) -> Self {
+        let mut density = Self { vp, cells: [0.; COLUMNS * ROWS] };
+        for round in rounds {
+            if (0. ..FLASH).contains(&round.age)
+                && let Some(weights) = density.weights(round.from)
+            {
+                for (index, weight) in weights {
+                    density.cells[index] += weight * (1. - (round.age / FLASH).powi(2));
+                }
+            }
+        }
+        density
+    }
+
+    fn exposure(&self, point: Vec3) -> f32 {
+        let Some(weights) = self.weights(point) else { return 1. };
+        let mut light = 0.;
+        let mut own = 0.;
+        for (index, weight) in weights {
+            light += weight * self.cells[index];
+            own += weight * weight;
+        }
+        1. / (1. + 0.48 * (light / own - 1.).max(0.))
+    }
+}
+
+fn draw(round: &GunRound, view: Mat4, density: &FlashDensity, sample: &impl Fn(Vec3) -> EnvSample, out: &mut Sprites) {
     let t = round.age;
     let path = round.to - round.from;
     let far = path.length();
@@ -120,21 +170,25 @@ fn draw(round: &GunRound, view: Mat4, sample: &impl Fn(Vec3) -> EnvSample, out: 
     let hot = Vec3::new(1., 0.80, 0.46);
     if t < FLASH {
         let fade = 1. - (t / FLASH).powi(2);
+        let exposure = density.exposure(round.from);
+        // Protect the sharp opening spark. The longer, wider halo takes most
+        // of the attenuation. Tracers, debris and the hit keep their timing.
+        let jet = fade * exposure.sqrt();
         // The jet, two side vents and the glare around them.
         let long = big * (3.2 + 2.6 * r(1)) * (0.55 + 0.45 * fade);
-        out.streaks.push(streak(round.from + way * long, round.from - way * 0.4, (2.6 * big).max(2. * hair), Vec3::new(1.8, 1.5, 1.0), Vec3::new(1.6, 0.62, 0.14), fade));
+        out.streaks.push(streak(round.from + way * long, round.from - way * 0.4, (2.6 * big).max(2. * hair), Vec3::new(1.8, 1.5, 1.0), Vec3::new(1.6, 0.62, 0.14), jet));
         let side = way.cross(Vec3::Z).normalize_or(Vec3::Y);
         let lift = side.cross(way);
         for s in [-1., 1.] {
             let vent = (side * s + lift * (r(2) - 0.3) + way * 0.5) * (1.5 * big * (0.6 + 0.6 * r(3)));
-            out.streaks.push(streak(round.from + way * 0.5 + vent, round.from + way * 0.3, 1.5 * big, hot, Vec3::new(0.8, 0.25, 0.05), 0.8 * fade));
+            out.streaks.push(streak(round.from + way * 0.5 + vent, round.from + way * 0.3, 1.5 * big, hot, Vec3::new(0.8, 0.25, 0.05), 0.8 * fade * exposure));
         }
         out.glows.push(ParticleVertex {
             position: (round.from + way * 0.9 * big).into(),
             size: [6.4 * big; 2],
             color: [1.7, 1.2, 0.62, 1.],
             uv_rect: [r(4), r(5), t, 1.],
-            alpha: fade,
+            alpha: fade * exposure,
             ..Default::default()
         });
     }
@@ -246,8 +300,10 @@ impl ParticleRenderFrame {
         }
         let view = Mat4::from_cols_array_2d(&self.uniforms.view_matrix);
         let mut out = Sprites::default();
+        let projection = Mat4::from_cols_array_2d(&self.uniforms.projection_matrix);
+        let density = FlashDensity::new(projection * view, rounds);
         for round in rounds {
-            draw(round, view, &sample, &mut out);
+            draw(round, view, &density, &sample, &mut out);
         }
         for motor in motors { flame(motor, time, &mut out); }
         use ParticleShaderType::{Additive, Alpha};
@@ -289,8 +345,20 @@ mod tests {
     fn sprites(age: f32, struck: Option<Material>) -> Sprites {
         let round = GunRound { from: Vec3::Z * 10., to: Vec3::X * 100., age, seed: 3, calibre: 1., struck };
         let mut out = Sprites::default();
-        draw(&round, Mat4::IDENTITY, &|_| EnvSample { material: Material::Sand, ..Default::default() }, &mut out);
+        draw(&round, Mat4::IDENTITY, &FlashDensity::new(Mat4::IDENTITY, &[round]), &|_| EnvSample { material: Material::Sand, ..Default::default() }, &mut out);
         out
+    }
+
+    #[test]
+    fn a_volley_bounds_local_glare_without_dimming_distant_shots() {
+        let round = GunRound { from: Vec3::ZERO, to: Vec3::X * 10., age: 0., seed: 1, calibre: 1., struck: None };
+        let one = FlashDensity::new(Mat4::IDENTITY, &[round]);
+        assert_eq!(one.exposure(round.from), 1.);
+        let volley = FlashDensity::new(Mat4::IDENTITY, &[round; 100]);
+        assert!(volley.exposure(round.from) * 100. < 2.1);
+        assert_eq!(volley.exposure(Vec3::X * 0.7), 1.);
+        let spent = FlashDensity::new(Mat4::IDENTITY, &[GunRound {age: FLASH, ..round}; 100]);
+        assert_eq!(spent.exposure(round.from), 1.);
     }
 
     #[test]

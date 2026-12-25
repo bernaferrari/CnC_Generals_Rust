@@ -577,6 +577,15 @@ pub struct TerrainRoadPresentationEntry {
     pub bridge_model_name: String,
     pub bridge_scale: f32,
     pub tower_object_names: [String; 4],
+    /// Damaged, really damaged, and rubble, in BodyDamageType order.
+    #[serde(default)]
+    pub bridge_damage_art: Option<Box<[BridgeDamageArt; 3]>>,
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct BridgeDamageArt {
+    pub model: String,
+    pub texture: String,
 }
 
 impl TerrainRoadPresentationEntry {
@@ -587,6 +596,16 @@ impl TerrainRoadPresentationEntry {
             texture: road.texture.as_str().to_owned(),
             bridge_model_name: road.bridge_model_name.as_str().to_owned(),
             bridge_scale: road.bridge_scale,
+            bridge_damage_art: (!road.bridge_model_name.as_str().is_empty()).then(|| {
+                Box::new([
+                    (&road.bridge_model_name_damaged, &road.texture_damaged),
+                    (&road.bridge_model_name_really_damaged, &road.texture_really_damaged),
+                    (&road.bridge_model_name_broken, &road.texture_broken),
+                ].map(|(model, texture)| BridgeDamageArt {
+                    model: model.as_str().to_owned(),
+                    texture: texture.as_str().to_owned(),
+                }))
+            }),
             tower_object_names: std::array::from_fn(|index| {
                 road.tower_object_name[index].as_str().to_owned()
             }),

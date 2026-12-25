@@ -5,7 +5,7 @@ pub(super) mod radar;
 pub(crate) mod surface;
 mod restore;
 mod save_browser;
-mod play_options;
+pub(super) mod play_options;
 mod native_general;
 mod native_options;
 mod native_pause;

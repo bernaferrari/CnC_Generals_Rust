@@ -42,20 +42,24 @@ fn fragment_main(input: RibbonOutput) -> @location(0) vec4<f32> {
         let pin = 1.0 - smoothstep(0.025, 0.085, length(q));
         let glint = vec3f(0.64, 0.47, 0.25) * (1.0 - smoothstep(0.0, 0.36, along));
         let light = (input.color + glint) * arrow + input.color * (0.15 * halo + pin);
-        return vec4f(light * fade, fade * arrow);
+        return vec4f(light * fade, fade * max(halo * 0.80, arrow));
     }
     if input.dashed > 0.5 {
         // Rounded ends, one 6-unit stroke per 10 world units.
         let along = abs(fract(input.uv.y / 10.0 + 0.5) - 0.5) * 10.0;
-        let across = abs(input.uv.x - 0.5) * 1.1;
-        let d = length(vec2f(max(along - 2.5, 0.), across));
-        let aa = clamp(fwidth(d) * 0.5, 0.05, 0.55);
-        let alpha = 1.0 - smoothstep(0.55 - aa, 0.55 + aa, d);
+        let across = abs(input.uv.x - 0.5) * 2.;
+        let d = length(vec2f(max(along - 2.30, 0.) * 1.30, across));
+        let aa = clamp(fwidth(d) * 0.5, 0.035, 0.38);
+        let outer = 1.0 - smoothstep(0.89 - aa, 0.89 + aa, d);
+        let core = 1.0 - smoothstep(0.48 - aa, 0.48 + aa, d);
         // The pale end of each stroke faces the destination.
         let phase = fract(input.uv.y / 10.0 + 0.5);
         let tip = 1.0 - smoothstep(0.30, 0.43, phase);
-        return vec4f((input.color + vec3f(0.38, 0.22, 0.10) * tip) * alpha, alpha);
+        let fill = input.color + vec3f(0.38, 0.22, 0.10) * tip;
+        let rim = vec3f(0.010, 0.046, 0.035);
+        let opacity = outer * mix(0.86, 1.0, core);
+        return vec4f(mix(rim, fill, core) * opacity, opacity);
     }
     let source = textureSample(ribbon_texture, ribbon_sampler, input.uv);
-    return vec4<f32>(input.color * source.rgb, source.a);
+    return vec4<f32>(input.color * source.rgb, 0.0);
 }
