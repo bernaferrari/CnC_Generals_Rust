@@ -2,8 +2,8 @@
 use super::*;
 
 #[test]
-fn pilot_find_vehicle_ai_auto_scan_min_health_residual() {
-    let _env_guard = host_state_residual_test_env_lock();
+fn pilot_find_vehicle_ai_auto_scan_min_health() {
+    let _env_guard = host_state_test_env_lock();
     use crate::game_logic::host_usa_pilot::{
         PILOT_FIND_VEHICLE_MIN_HEALTH, PILOT_FIND_VEHICLE_SCAN_FRAMES,
     };
@@ -25,7 +25,7 @@ fn pilot_find_vehicle_ai_auto_scan_min_health_residual() {
     world
         .update_ai(&[pilot, healthy, damaged], 1.0 / 30.0)
         .unwrap();
-    assert_eq!(world.usa_pilot_residual().find_vehicle_orders, 1);
+    assert_eq!(world.usa_pilot_registry().find_vehicle_orders, 1);
     assert_eq!(
         world.host_object(pilot).unwrap().ai_state(),
         AIState::Entering
@@ -52,7 +52,7 @@ fn pilot_find_vehicle_ai_auto_scan_min_health_residual() {
         .unwrap();
     human.frame = PILOT_FIND_VEHICLE_SCAN_FRAMES;
     human.update_ai(&[pilot, tank], 1.0 / 30.0).unwrap();
-    assert_eq!(human.usa_pilot_residual().find_vehicle_orders, 0);
+    assert_eq!(human.usa_pilot_registry().find_vehicle_orders, 0);
     assert_eq!(human.host_object(pilot).unwrap().target, None);
     assert_eq!(
         human.host_object(tank).unwrap().experience.level,
@@ -61,8 +61,8 @@ fn pilot_find_vehicle_ai_auto_scan_min_health_residual() {
 }
 
 #[test]
-fn pilot_find_vehicle_base_center_fallback_residual() {
-    let _env_guard = host_state_residual_test_env_lock();
+fn pilot_find_vehicle_base_center_fallback() {
+    let _env_guard = host_state_test_env_lock();
     // Authority channels default off on the fresh GameLogic context —
     // host-state residual honesty without shadow writeback.
 
@@ -133,13 +133,13 @@ fn pilot_find_vehicle_base_center_fallback_residual() {
         assert!(!game_logic.host_objects().pilot_find_vehicle(pilot_id).unwrap().did_move_to_base);
     }
 
-    assert_eq!(game_logic.usa_pilot_residual().base_center_moves, 0);
+    assert_eq!(game_logic.usa_pilot_registry().base_center_moves, 0);
     game_logic.frame = PILOT_FIND_VEHICLE_SCAN_FRAMES;
     game_logic
         .update_ai(&[pilot_id, cc_id], 1.0 / 30.0)
         .expect("receiving AI operation succeeds");
 
-    assert_eq!(game_logic.usa_pilot_residual().base_center_moves, 1);
+    assert_eq!(game_logic.usa_pilot_registry().base_center_moves, 1);
     {
         let p = game_logic
             .host_object(pilot_id)
@@ -180,7 +180,7 @@ fn pilot_find_vehicle_base_center_fallback_residual() {
         .update_ai(&[pilot_id, cc_id], 1.0 / 30.0)
         .expect("receiving AI operation succeeds");
     assert_eq!(
-        game_logic.usa_pilot_residual().base_center_moves,
+        game_logic.usa_pilot_registry().base_center_moves,
         1,
         "base-center residual must be one-shot (m_didMoveToBase)"
     );
@@ -204,7 +204,7 @@ fn pilot_find_vehicle_base_center_fallback_residual() {
     let waiting = game_logic.host_object(pilot_with_unset_center).unwrap();
     assert!(!game_logic.host_objects().pilot_find_vehicle(pilot_with_unset_center).unwrap().did_move_to_base);
     assert_eq!(waiting.ai_state(), AIState::Idle);
-    assert_eq!(game_logic.usa_pilot_residual().base_center_moves, 1);
+    assert_eq!(game_logic.usa_pilot_registry().base_center_moves, 1);
 
     // Human residual: no base-center fallback.
     let mut human_logic = GameLogic::new();
@@ -252,12 +252,12 @@ fn pilot_find_vehicle_base_center_fallback_residual() {
     human_logic
         .update_ai(&[hp, hcc], 1.0 / 30.0)
         .expect("receiving AI operation succeeds");
-    assert_eq!(human_logic.usa_pilot_residual().base_center_moves, 0);
+    assert_eq!(human_logic.usa_pilot_registry().base_center_moves, 0);
 }
 
 #[test]
-fn pilot_auto_find_healing_hospital_path_residual() {
-    let _env_guard = host_state_residual_test_env_lock();
+fn pilot_auto_find_healing_hospital_path() {
+    let _env_guard = host_state_test_env_lock();
 
     // Authority channels default off on the fresh GameLogic context —
     // host-state residual honesty without shadow writeback.
@@ -291,7 +291,7 @@ fn pilot_auto_find_healing_hospital_path_residual() {
     {
         let ai_entry_frame = game_logic.frame;
         let p = game_logic.host_object_mut(pilot_id).expect("pilot");
-        // Below NeverHeal 0.85 residual (50% HP).
+        // Below NeverHeal 0.85 (50% HP).
         p.health.current = 50.0;
         p.set_ai_state(
             AIState::Idle,
@@ -300,13 +300,13 @@ fn pilot_auto_find_healing_hospital_path_residual() {
         );
     }
 
-    assert_eq!(game_logic.usa_pilot_residual().auto_heal_orders, 0);
+    assert_eq!(game_logic.usa_pilot_registry().auto_heal_orders, 0);
     game_logic.frame = AUTO_FIND_HEALING_SCAN_FRAMES;
     game_logic
         .update_ai(&[pilot_id, pad_id], 1.0 / 30.0)
         .expect("receiving AI operation succeeds");
 
-    assert_eq!(game_logic.usa_pilot_residual().auto_heal_orders, 1);
+    assert_eq!(game_logic.usa_pilot_registry().auto_heal_orders, 1);
     {
         let p = game_logic.host_object(pilot_id).expect("pilot after scan");
         assert!(
@@ -360,7 +360,7 @@ fn pilot_auto_find_healing_hospital_path_residual() {
     {
         let ai_entry_frame = healthy_logic.frame;
         let p = healthy_logic.host_object_mut(hpilot).expect("hp");
-        // Just above NeverHeal threshold residual.
+        // Just above NeverHeal threshold.
         p.health.current = 100.0 * AUTO_FIND_HEALING_NEVER_HEAL + 1.0;
         p.set_ai_state(
             AIState::Idle,
@@ -372,7 +372,7 @@ fn pilot_auto_find_healing_hospital_path_residual() {
     healthy_logic
         .update_ai(&[hpilot, hpad], 1.0 / 30.0)
         .expect("receiving AI operation succeeds");
-    assert_eq!(healthy_logic.usa_pilot_residual().auto_heal_orders, 0);
+    assert_eq!(healthy_logic.usa_pilot_registry().auto_heal_orders, 0);
     assert_eq!(
         healthy_logic.host_object(hpilot).unwrap().ai_state(),
         AIState::Idle,
@@ -412,7 +412,7 @@ fn pilot_auto_find_healing_hospital_path_residual() {
     human_logic
         .update_ai(&[hp2, hpad2], 1.0 / 30.0)
         .expect("receiving AI operation succeeds");
-    assert_eq!(human_logic.usa_pilot_residual().auto_heal_orders, 0);
+    assert_eq!(human_logic.usa_pilot_registry().auto_heal_orders, 0);
     assert_eq!(
         human_logic.host_object(hp2).unwrap().ai_state(),
         AIState::Idle,
@@ -421,8 +421,8 @@ fn pilot_auto_find_healing_hospital_path_residual() {
 }
 
 #[test]
-fn usa_infantry_auto_find_healing_hospital_path_residual() {
-    let _env_guard = host_state_residual_test_env_lock();
+fn usa_infantry_auto_find_healing_hospital_path() {
+    let _env_guard = host_state_test_env_lock();
 
     // Authority channels default off on the fresh GameLogic context —
     // host-state residual honesty without shadow writeback.
@@ -463,14 +463,14 @@ fn usa_infantry_auto_find_healing_hospital_path_residual() {
         );
     }
 
-    assert_eq!(game_logic.usa_pilot_residual().infantry_auto_heal_orders, 0);
+    assert_eq!(game_logic.usa_pilot_registry().infantry_auto_heal_orders, 0);
     game_logic.frame = AUTO_FIND_HEALING_SCAN_FRAMES;
     game_logic
         .update_ai(&[ranger_id, pad_id], 1.0 / 30.0)
         .expect("receiving AI operation succeeds");
 
-    assert_eq!(game_logic.usa_pilot_residual().infantry_auto_heal_orders, 1);
-    assert_eq!(game_logic.usa_pilot_residual().auto_heal_orders, 1);
+    assert_eq!(game_logic.usa_pilot_registry().infantry_auto_heal_orders, 1);
+    assert_eq!(game_logic.usa_pilot_registry().auto_heal_orders, 1);
     {
         let r = game_logic
             .host_object(ranger_id)
@@ -538,7 +538,7 @@ fn usa_infantry_auto_find_healing_hospital_path_residual() {
         .update_ai(&[cred, cpad], 1.0 / 30.0)
         .expect("receiving AI operation succeeds");
     assert!(
-        china_logic.usa_pilot_residual().infantry_auto_heal_orders > 0
+        china_logic.usa_pilot_registry().infantry_auto_heal_orders > 0
             || china_logic.host_object(cred).unwrap().ai_state() != AIState::Idle,
         "China Redguard AutoFindHealingUpdate must seek a HealPad"
     );
@@ -550,7 +550,7 @@ fn eject_pilot_ground_ocl_creates_an_uncontained_pilot() {
     use crate::game_logic::host_usa_pilot::EJECT_PILOT_TEMPLATE;
 
     let mut ground_logic = GameLogic::new();
-    ensure_eject_pilot_residual_fixture(&mut ground_logic);
+    ensure_eject_pilot_fixture(&mut ground_logic);
     ground_logic
         .templates
         .insert("AmericaVehicleHumvee".to_string(), {
@@ -584,8 +584,8 @@ fn eject_pilot_ground_ocl_creates_an_uncontained_pilot() {
     }
     let _ = ground_logic.mark_object_for_destruction(g_id, Some(Team::GLA));
     ground_logic.process_destroy_list();
-    assert_eq!(ground_logic.usa_pilot_residual().ejections, 1);
-    assert_eq!(ground_logic.usa_pilot_residual().air_ejections, 0);
+    assert_eq!(ground_logic.usa_pilot_registry().ejections, 1);
+    assert_eq!(ground_logic.usa_pilot_registry().air_ejections, 0);
     let g_pilot = ground_logic
         .objects
         .registered_values()
@@ -599,8 +599,8 @@ fn eject_pilot_ground_ocl_creates_an_uncontained_pilot() {
 }
 
 #[test]
-fn pilot_find_vehicle_same_player_partition_filter_residual() {
-    let _env_guard = host_state_residual_test_env_lock();
+fn pilot_find_vehicle_same_player_partition_filter() {
+    let _env_guard = host_state_test_env_lock();
     use crate::game_logic::host_usa_pilot::PILOT_FIND_VEHICLE_SCAN_FRAMES;
 
     let (mut world, pilot) = pilot_find_vehicle_test_world(false);
@@ -617,7 +617,7 @@ fn pilot_find_vehicle_same_player_partition_filter_residual() {
 
     world.frame = PILOT_FIND_VEHICLE_SCAN_FRAMES;
     world.update_ai(&[pilot, foreign, own], 1.0 / 30.0).unwrap();
-    assert_eq!(world.usa_pilot_residual().find_vehicle_player_rejects, 1);
+    assert_eq!(world.usa_pilot_registry().find_vehicle_player_rejects, 1);
     assert_eq!(
         world.host_object(pilot).unwrap().ai_state(),
         AIState::Entering
@@ -638,8 +638,8 @@ fn pilot_find_vehicle_same_player_partition_filter_residual() {
 }
 
 #[test]
-fn pilot_find_vehicle_scan_radius_and_min_health_boundaries_residual() {
-    let _env_guard = host_state_residual_test_env_lock();
+fn pilot_find_vehicle_scan_radius_and_min_health_boundaries() {
+    let _env_guard = host_state_test_env_lock();
     use crate::game_logic::host_usa_pilot::{
         PILOT_FIND_VEHICLE_MIN_HEALTH, PILOT_FIND_VEHICLE_SCAN_FRAMES,
         PILOT_FIND_VEHICLE_SCAN_RANGE,
@@ -669,16 +669,16 @@ fn pilot_find_vehicle_scan_radius_and_min_health_boundaries_residual() {
         .unwrap();
 
     world.frame = PILOT_FIND_VEHICLE_SCAN_FRAMES;
-    world.try_pilot_find_vehicle_residual(pilot);
+    world.try_pilot_find_vehicle(pilot);
 
     assert_eq!(world.host_object(pilot).unwrap().target, Some(inside));
     assert_ne!(world.host_object(pilot).unwrap().target, Some(exact_edge));
-    assert_eq!(world.usa_pilot_residual().find_vehicle_orders, 1);
+    assert_eq!(world.usa_pilot_registry().find_vehicle_orders, 1);
 }
 
 #[test]
-fn pilot_find_vehicle_scan_recrews_same_team_unmanned_residual() {
-    let _env_guard = host_state_residual_test_env_lock();
+fn pilot_find_vehicle_scan_recrews_same_team_unmanned() {
+    let _env_guard = host_state_test_env_lock();
     use crate::game_logic::host_usa_pilot::PILOT_FIND_VEHICLE_SCAN_FRAMES;
 
     let (mut world, pilot) = pilot_find_vehicle_test_world(false);
@@ -717,8 +717,8 @@ fn pilot_find_vehicle_scan_recrews_same_team_unmanned_residual() {
 }
 
 #[test]
-fn pilot_find_vehicle_ignores_neutral_unmanned_original_owner_residual() {
-    let _env_guard = host_state_residual_test_env_lock();
+fn pilot_find_vehicle_ignores_neutral_unmanned_original_owner() {
+    let _env_guard = host_state_test_env_lock();
     use crate::game_logic::host_usa_pilot::PILOT_FIND_VEHICLE_SCAN_FRAMES;
 
     let (mut world, pilot) = pilot_find_vehicle_test_world(false);
@@ -750,8 +750,8 @@ fn pilot_find_vehicle_ignores_neutral_unmanned_original_owner_residual() {
 }
 
 #[test]
-fn pilot_find_vehicle_scan_selects_sold_target_then_enter_fails_residual() {
-    let _env_guard = host_state_residual_test_env_lock();
+fn pilot_find_vehicle_scan_selects_sold_target_then_enter_fails() {
+    let _env_guard = host_state_test_env_lock();
     use crate::game_logic::host_usa_pilot::PILOT_FIND_VEHICLE_SCAN_FRAMES;
 
     let (mut world, pilot) = pilot_find_vehicle_test_world(false);
@@ -767,7 +767,7 @@ fn pilot_find_vehicle_scan_selects_sold_target_then_enter_fails_residual() {
         .unwrap();
 
     world.frame = PILOT_FIND_VEHICLE_SCAN_FRAMES;
-    world.try_pilot_find_vehicle_residual(pilot);
+    world.try_pilot_find_vehicle(pilot);
     // scanClosestTarget only asks the collision predicate; SOLD is an
     // ActionManager Enter admission rejection, not a scan rejection.
     assert_eq!(world.host_object(pilot).unwrap().target, Some(sold));
@@ -784,7 +784,7 @@ fn pilot_find_vehicle_scan_selects_sold_target_then_enter_fails_residual() {
 }
 
 #[test]
-fn eject_pilot_parachute_open_fudge_and_free_fall_damage_residual() {
+fn eject_pilot_parachute_open_fudge_and_free_fall_damage() {
     use crate::game_logic::host_usa_pilot::{
         EJECT_PILOT_TEMPLATE, FREE_FALL_DAMAGE_PERCENT, PARACHUTE_OPEN_DIST,
         free_fall_damage_amount,
@@ -825,7 +825,7 @@ fn eject_pilot_parachute_open_fudge_and_free_fall_damage_residual() {
             p.status.parachute_start_height
         );
     }
-    assert_eq!(game_logic.usa_pilot_residual().parachute_open_fudges, 1);
+    assert_eq!(game_logic.usa_pilot_registry().parachute_open_fudges, 1);
 
     // FreeFallDamage residual: destroy chute mid-air while elevated.
     // Raise pilot so significantly-above-terrain gate passes.
@@ -845,12 +845,12 @@ fn eject_pilot_parachute_open_fudge_and_free_fall_damage_residual() {
     game_logic.frame = 2;
     let hp_before = game_logic.host_object(pilot_id).unwrap().health.current;
     let max_hp = game_logic.host_object(pilot_id).unwrap().health.maximum;
-    assert_eq!(game_logic.usa_pilot_residual().free_fall_damages, 0);
+    assert_eq!(game_logic.usa_pilot_registry().free_fall_damages, 0);
     assert!(
         game_logic.destroy_eject_parachute_midair(pilot_id).unwrap(),
         "FreeFallDamage residual must apply mid-air"
     );
-    assert_eq!(game_logic.usa_pilot_residual().free_fall_damages, 1);
+    assert_eq!(game_logic.usa_pilot_registry().free_fall_damages, 1);
     {
         let p = game_logic.host_object(pilot_id).expect("pilot");
         assert!(
@@ -878,7 +878,7 @@ fn eject_pilot_parachute_open_fudge_and_free_fall_damage_residual() {
             p.health.current
         );
     }
-    // Ground pilot residual: FreeFallDamage must not apply.
+    // Ground pilot: FreeFallDamage must not apply.
     {
         let (p, fixture_partition_p) = game_logic
             .host_object_and_partition_mut(pilot_id)
@@ -938,7 +938,7 @@ fn parachute_loss_falling_damage_observes_defensive_body_scalar() {
 }
 
 #[test]
-fn strategy_center_turret_idle_scan_residual() {
+fn strategy_center_turret_idle_scan() {
     use crate::game_logic::host_strategy_center::{
         HostBattlePlan, STRATEGY_CENTER_MAX_IDLE_SCAN_ANGLE_DEG,
         STRATEGY_CENTER_MIN_IDLE_SCAN_INTERVAL_FRAMES, STRATEGY_CENTER_NATURAL_TURRET_ANGLE_DEG,
@@ -1007,7 +1007,7 @@ fn strategy_center_turret_idle_scan_residual() {
 
     // Observe the actual admitted scan; CPP permits even zero/short offsets.
     game_logic
-        .tick_battle_plan_door_residuals()
+        .tick_battle_plan_door()
         .expect("valid battle-plan test state");
     assert_eq!(game_logic.battle_plans().turret_idle_scan_start_count(), 1);
     {
@@ -1047,7 +1047,7 @@ fn strategy_center_turret_idle_scan_residual() {
     }
     game_logic.frame = game_logic.frame.wrapping_add(1);
     game_logic
-        .tick_battle_plan_door_residuals()
+        .tick_battle_plan_door()
         .expect("valid battle-plan test state");
     {
         let sc = game_logic.host_object(sc_id).expect("sc");
@@ -1070,7 +1070,7 @@ fn strategy_center_turret_idle_scan_residual() {
     for _ in 0..30 {
         game_logic.frame = game_logic.frame.saturating_add(1);
         game_logic
-            .tick_battle_plan_door_residuals()
+            .tick_battle_plan_door()
             .expect("valid battle-plan test state");
         let sc = game_logic.host_object(sc_id).unwrap();
         if !sc.turret_ai.turret_idle_scanning
@@ -1127,7 +1127,7 @@ fn strategy_center_turret_idle_scan_residual() {
     }
     game_logic.frame = game_logic.frame.saturating_add(1);
     game_logic
-        .tick_battle_plan_door_residuals()
+        .tick_battle_plan_door()
         .expect("valid battle-plan test state");
     {
         let sc = game_logic.host_object(sc_id).expect("sc");
@@ -1143,7 +1143,7 @@ fn strategy_center_turret_idle_scan_residual() {
 }
 
 #[test]
-fn strategy_center_turret_hold_and_idle_recenter_residual() {
+fn strategy_center_turret_hold_and_idle_recenter() {
     use crate::game_logic::host_strategy_center::{
         HostBattlePlan, STRATEGY_CENTER_MAX_IDLE_SCAN_INTERVAL_FRAMES,
         STRATEGY_CENTER_MIN_IDLE_SCAN_INTERVAL_FRAMES, STRATEGY_CENTER_NATURAL_TURRET_ANGLE_DEG,
@@ -1196,7 +1196,7 @@ fn strategy_center_turret_hold_and_idle_recenter_residual() {
         sc.turret_ai.turret_idle_scan_next_frame = 0;
     }
     game_logic
-        .tick_battle_plan_door_residuals()
+        .tick_battle_plan_door()
         .expect("valid battle-plan test state");
     {
         let sc = game_logic.host_object(sc_id).expect("sc");
@@ -1215,7 +1215,7 @@ fn strategy_center_turret_hold_and_idle_recenter_residual() {
     // Mid-hold: angles still frozen, not recentering yet.
     game_logic.frame = hold_start.saturating_add(30);
     game_logic
-        .tick_battle_plan_door_residuals()
+        .tick_battle_plan_door()
         .expect("valid battle-plan test state");
     {
         let sc = game_logic.host_object(sc_id).expect("sc");
@@ -1227,7 +1227,7 @@ fn strategy_center_turret_hold_and_idle_recenter_residual() {
     // Hold elapses → idle-recenter residual starts toward natural.
     game_logic.frame = hold_turret_until_frame(hold_start);
     game_logic
-        .tick_battle_plan_door_residuals()
+        .tick_battle_plan_door()
         .expect("valid battle-plan test state");
     assert!(
         game_logic.battle_plans().turret_hold_complete_count() >= 1,
@@ -1262,7 +1262,7 @@ fn strategy_center_turret_hold_and_idle_recenter_residual() {
     for _ in 0..40 {
         game_logic.frame = game_logic.frame.saturating_add(1);
         game_logic
-            .tick_battle_plan_door_residuals()
+            .tick_battle_plan_door()
             .expect("valid battle-plan test state");
         let sc = game_logic.host_object(sc_id).unwrap();
         if !sc.turret_ai.turret_idle_recentering
@@ -1302,7 +1302,7 @@ fn strategy_center_turret_hold_and_idle_recenter_residual() {
 }
 
 #[test]
-fn strategy_center_turret_mood_target_residual() {
+fn strategy_center_turret_mood_target() {
     use crate::game_logic::host_strategy_center::{
         HostBattlePlan, STRATEGY_CENTER_BASE_VISION_RANGE, STRATEGY_CENTER_FIRE_PITCH_DEG,
         STRATEGY_CENTER_GUN_MIN_RANGE, STRATEGY_CENTER_NATURAL_TURRET_ANGLE_DEG,
@@ -1360,7 +1360,7 @@ fn strategy_center_turret_mood_target_residual() {
     let frame = game_logic.frame;
     let _ = game_logic.tick_turret_state_machine(sc_id, frame as f32 * LOGIC_FRAME_TIMESTEP, frame);
     game_logic
-        .tick_battle_plan_door_residuals()
+        .tick_battle_plan_door()
         .expect("valid battle-plan test state");
     {
         let sc = game_logic.host_object(sc_id).expect("sc");
@@ -1407,7 +1407,7 @@ fn strategy_center_turret_mood_target_residual() {
         );
     }
     game_logic
-        .tick_battle_plan_door_residuals()
+        .tick_battle_plan_door()
         .expect("valid battle-plan test state");
     {
         let sc = game_logic.host_object(sc_id).expect("sc");

@@ -1,6 +1,6 @@
-//! Host America Comanche combat residual (20mm + anti-tank + rocket pods).
+//! Host America Comanche combat (20mm + anti-tank + rocket pods).
 //!
-//! - PRIMARY `Comanche20mmCannonWeapon` residual: PrimaryDamage **6** / radius **0**
+//! - PRIMARY `Comanche20mmCannonWeapon`: PrimaryDamage **6** / radius **0**
 //!   (intended-only), range **200**, Delay **100**ms → 3 frames. AntiAirborneInfantry
 //! - SECONDARY `ComancheAntiTankMissileWeapon` residual at spawn:
 //!   Primary **50**/r**5** + Secondary **30**/r**25**, range **200**,
@@ -24,7 +24,7 @@ pub const UPGRADE_COMANCHE_ROCKET_PODS: &str = "Upgrade_ComancheRocketPods";
 /// Retail ComancheRocketPodWeapon template name (TERTIARY after upgrade).
 pub const COMANCHE_ROCKET_POD_WEAPON: &str = "ComancheRocketPodWeapon";
 
-/// Retail Comanche20mmCannonWeapon primary residual.
+/// Retail Comanche20mmCannonWeapon primary.
 pub const COMANCHE_PRIMARY_WEAPON: &str = "Comanche20mmCannonWeapon";
 
 /// Retail ComancheAntiTankMissileWeapon residual secondary (until rocket pods unlock).
@@ -44,7 +44,7 @@ pub const COMANCHE_AT_PRIMARY_DAMAGE: f32 = 50.0;
 /// Retail PrimaryDamageRadius.
 #[cfg(test)]
 pub const COMANCHE_AT_PRIMARY_RADIUS: f32 = 5.0;
-/// Retail ComancheAntiTankMissileWeapon ScatterRadiusVsInfantry residual.
+/// Retail ComancheAntiTankMissileWeapon ScatterRadiusVsInfantry.
 #[cfg(test)]
 pub const COMANCHE_AT_SCATTER_VS_INFANTRY: f32 = 20.0;
 /// Retail SecondaryDamage.
@@ -74,21 +74,21 @@ pub const ROCKET_POD_SECONDARY_RADIUS: f32 = 40.0;
 pub const ROCKET_POD_ATTACK_RANGE: f32 = 200.0;
 /// Retail DelayBetweenShots 200ms → 6 frames @ 30 FPS.
 pub const ROCKET_POD_DELAY_FRAMES: u32 = 6;
-/// Retail ClipSize residual (20 rockets per volley).
+/// Retail ClipSize (20 rockets per volley).
 pub const ROCKET_POD_CLIP_SIZE: u32 = 20;
 /// ClipReloadTime 30000ms → 900 frames @ 30 FPS.
 #[cfg(test)]
 pub const ROCKET_POD_CLIP_RELOAD_FRAMES: u32 = 900;
 /// Retail ClipReloadTime 30000ms in seconds.
 pub const ROCKET_POD_CLIP_RELOAD_SECS: f32 = 30.0;
-/// Retail ScatterTargetScalar residual (replaces ScatterRadius for table scale).
+/// Retail ScatterTargetScalar (replaces ScatterRadius for table scale).
 #[cfg(test)]
 pub const ROCKET_POD_SCATTER_TARGET_SCALAR: f32 = 50.0;
 /// Residual audio event name.
 pub const ROCKET_POD_AUDIO: &str = "ComancheRocketPodWeaponSound";
-/// Retail ComancheRocketPodWeapon DamageType residual.
+/// Retail ComancheRocketPodWeapon DamageType.
 pub const ROCKET_POD_DAMAGE_TYPE: &str = "EXPLOSION";
-/// Retail ComancheRocketPodWeapon DeathType residual.
+/// Retail ComancheRocketPodWeapon DeathType.
 pub const ROCKET_POD_DEATH_TYPE: &str = "EXPLODED";
 
 /// Retail ComancheRocketPodWeapon ScatterTarget residual table (ClipSize **20**).

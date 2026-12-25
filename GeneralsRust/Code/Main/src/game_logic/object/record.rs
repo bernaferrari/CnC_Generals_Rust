@@ -62,7 +62,7 @@ impl Object {
         self.get_template().kind_of.presentation_bits()
     }
 
-    /// C++ CrushDie model condition FRONTCRUSHED/BACKCRUSHED residual.
+    /// C++ CrushDie model condition FRONTCRUSHED/BACKCRUSHED.
     pub fn apply_crush_die_model_conditions(&mut self) {
         use crate::game_logic::host_neutron_missile_slow_death::{
             MC_BIT_BACKCRUSHED, MC_BIT_FRONTCRUSHED,
@@ -117,14 +117,14 @@ impl Object {
         }
     }
 
-    /// C++ SpecialPowerUpdateInterface::setSpecialPowerOverridableDestination residual.
+    /// C++ SpecialPowerUpdateInterface::setSpecialPowerOverridableDestination.
     pub fn set_special_power_overridable_destination(
         &mut self,
         loc: Vec3,
         power: Option<crate::command_system::SpecialPowerType>,
     ) {
-        self.special_power_override_destination = Some(loc);
-        self.special_power_override_type = power;
+        self.special_powers.override_destination = Some(loc);
+        self.special_powers.override_type = power;
     }
 
     /// C++ AICMD_GO_PRONE residual — infantry hit the dirt briefly.

@@ -1,4 +1,4 @@
-//! hq-btakc: real kept-object dispatch and disk save/load, with separate controls.
+//! Real kept-object dispatch and disk save/load, with separate controls.
 use super::*;
 use crate::game_logic::combat::DamageType;
 use crate::game_logic::{Player, Team};
@@ -55,7 +55,7 @@ fn fixture() -> Fixture {
     assert!(husk.status.on_die_started);
     assert!(husk.status.keep_as_rubble && husk.status.effectively_dead);
     assert!(!husk.status.destroyed && husk.health.current == 0.0);
-    assert_eq!(husk.keep_object_die.as_ref().unwrap().rubble_frame, 37);
+    assert_eq!(husk.death_effects.keep_object_die.as_ref().unwrap().rubble_frame, 37);
     // A living damaged control can heal without a retained-object module.
     logic
         .host_object_mut(live)
@@ -156,7 +156,7 @@ fn keepobject_save_file_preserves_flags_module_frame_and_latch_independently() {
     assert!(kept.status.on_die_started);
     assert!(!kept.status.destroyed);
     let module = kept
-        .keep_object_die
+        .death_effects.keep_object_die
         .as_ref()
         .expect("retain existing owned module state");
     assert!(module.is_rubble);
@@ -165,7 +165,7 @@ fn keepobject_save_file_preserves_flags_module_frame_and_latch_independently() {
         f.logic
             .host_object(f.kept)
             .unwrap()
-            .keep_object_die
+            .death_effects.keep_object_die
             .as_ref()
             .unwrap()
             .rubble_frame,
@@ -186,7 +186,7 @@ fn keepobject_save_in_place_restores_retained_state_without_losing_live_controls
     let kept = f.logic.host_object_mut(f.kept).unwrap();
     kept.status.keep_as_rubble = false;
     kept.status.effectively_dead = false;
-    kept.keep_object_die = None;
+    kept.death_effects.keep_object_die = None;
     manager.load_game("kept_rubble", &mut f.logic).unwrap();
     heal(&mut f.logic, f.kept);
     assert_eq!(
@@ -215,7 +215,7 @@ fn keepobject_save_file_live_and_zero_hp_controls_do_not_invent_retained_state()
         assert!(!object.status.keep_as_rubble);
         assert_eq!(object.status.effectively_dead, object.health.current <= 0.0);
         assert!(!object.status.on_die_started && !object.status.destroyed);
-        assert!(object.keep_object_die.is_none());
+        assert!(object.death_effects.keep_object_die.is_none());
     }
     assert!(loaded.host_object(f.live).unwrap().is_alive());
     assert!(!loaded.host_object(f.zero_hp).unwrap().is_alive());
@@ -260,11 +260,11 @@ fn keepobject_snapshot_builder_restores_kept_state_alongside_exact_latch() {
     let kept = loaded.host_object(f.kept).unwrap();
     assert!(kept.status.keep_as_rubble && kept.status.effectively_dead);
     assert!(kept.status.on_die_started);
-    assert_eq!(kept.keep_object_die.as_ref().unwrap().rubble_frame, 37);
+    assert_eq!(kept.death_effects.keep_object_die.as_ref().unwrap().rubble_frame, 37);
     for id in [f.live, f.zero_hp] {
         let object = loaded.host_object(id).unwrap();
         assert!(!object.status.keep_as_rubble);
         assert_eq!(object.status.effectively_dead, object.health.current <= 0.0);
-        assert!(!object.status.on_die_started && object.keep_object_die.is_none());
+        assert!(!object.status.on_die_started && object.death_effects.keep_object_die.is_none());
     }
 }

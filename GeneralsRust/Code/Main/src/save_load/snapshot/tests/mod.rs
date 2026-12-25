@@ -88,13 +88,13 @@ mod legacy_and_timer_snapshots;
 
 /// Bincode / SaveFileManager path also keeps pending host upgrade research.
 
-/// Wave 79: Drawable residual camo_stealth_look survives snapshot capture/restore.
+/// Drawable residual camo_stealth_look survives snapshot capture/restore.
 
 /// C++ StealthUpdate::xfer (`StealthUpdate.cpp:1127-1130`) persists
 /// `m_detectionExpiresFrame` + `m_stealthAllowedFrame`. Host
 /// `update_stealth_and_detection` only expires DETECTED when
 /// `detection_expires_frame > 0` — omitting the field left DETECTED stuck
-/// after load (hq-0jeh6).
+/// after load.
 
 /// Popup and host write the same Common CHUNK_*.sav tokens. Load restores
 /// into the store `host_authoritative_*` reads.

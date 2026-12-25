@@ -1,4 +1,4 @@
-//! Host America Scout / Hellfire / Battle slave-drone residual.
+//! Host America Scout / Hellfire / Battle slave-drone.
 //!
 //! - **Scout Drone** (`AmericaVehicleScoutDrone`): always stealth detector residual
 //!   (`StealthDetectorUpdate`; DetectionRange unset → VisionRange = **150**).
@@ -9,11 +9,11 @@
 //! - **Battle Drone** (`AmericaVehicleBattleDrone`): PRIMARY
 //!   `BattleDroneMachineGun` (1 dmg / 110 range / 100ms) with idle auto-fire +
 //!   master repair residual (weld SM, **12** closeEnough, **10** HP/s).
-//! - Master attach residual: spawn drone near a Humvee/compatible vehicle and
+//! - Master attach: spawn drone near a Humvee/compatible vehicle and
 //!   tag master with the object-upgrade residual (`Upgrade_AmericaScoutDrone` /
 //!   `Upgrade_AmericaHellfireDrone` / `Upgrade_AmericaBattleDrone`).
 //!
-//! - SlavedUpdate wander residual (shared Scout/Hellfire/Battle): GuardMax **35**,
+//! - SlavedUpdate wander (shared Scout/Hellfire/Battle): GuardMax **35**,
 //!   GuardWander **35**, AttackRange **75**, AttackWander **10**, ScoutRange **75**,
 //!   ScoutWander **10**, StayOnSameLayerAsMaster **Yes**
 //! - Scout DistToTargetToGrantRangeBonus **20**; DetectionRate **500**ms → **15**f
@@ -57,31 +57,31 @@ pub const HELLFIRE_MISSILE_WEAPON: &str = "HellfireMissileWeapon";
 /// Retail BattleDroneMachineGun primary name.
 pub const BATTLE_DRONE_MACHINE_GUN: &str = "BattleDroneMachineGun";
 
-/// Scout VisionRange residual (DetectionRange unset → vision).
+/// Scout VisionRange (DetectionRange unset → vision).
 pub const SCOUT_DETECTION_RANGE: f32 = 150.0;
 
 pub const HELLFIRE_SCATTER_VS_INFANTRY: f32 = 10.0;
 
-/// Battle Drone MachineGun PrimaryDamage residual.
+/// Battle Drone MachineGun PrimaryDamage.
 pub const BATTLE_DRONE_GUN_DAMAGE: f32 = 1.0;
-/// Battle Drone MachineGun AttackRange residual.
+/// Battle Drone MachineGun AttackRange.
 #[cfg(test)]
 pub const BATTLE_DRONE_GUN_RANGE: f32 = 110.0;
 /// Battle Drone DelayBetweenShots 100ms → 3 frames @ 30 FPS.
 #[cfg(test)]
 pub const BATTLE_DRONE_GUN_DELAY_FRAMES: u32 = 3;
 
-/// Retail SlavedUpdate RepairRatePerSecond residual.
+/// Retail SlavedUpdate RepairRatePerSecond.
 #[cfg(test)]
 pub const BATTLE_DRONE_REPAIR_RATE_PER_SEC: f32 = 10.0;
-/// Retail RepairWhenBelowHealth% residual.
+/// Retail RepairWhenBelowHealth%.
 #[cfg(test)]
 pub const BATTLE_DRONE_REPAIR_BELOW_HEALTH_PCT: f32 = 60.0;
 
-/// Retail StayOnSameLayerAsMaster residual.
+/// Retail StayOnSameLayerAsMaster.
 #[cfg(test)]
 pub const SLAVE_STAY_ON_SAME_LAYER: bool = true;
-/// Scout DistToTargetToGrantRangeBonus residual.
+/// Scout DistToTargetToGrantRangeBonus.
 #[cfg(test)]
 pub const SCOUT_DIST_TO_TARGET_RANGE_BONUS: f32 = 20.0;
 
@@ -103,28 +103,28 @@ pub fn synced_spawn_veterancy(
     (high, high)
 }
 
-/// Scout/Hellfire DroneArmor AddMaxHealth residual.
+/// Scout/Hellfire DroneArmor AddMaxHealth.
 #[cfg(test)]
 pub const SCOUT_HELLFIRE_DRONE_ARMOR_ADD: f32 = 25.0;
-/// Battle DroneArmor AddMaxHealth residual.
+/// Battle DroneArmor AddMaxHealth.
 #[cfg(test)]
 pub const BATTLE_DRONE_ARMOR_ADD: f32 = 50.0;
-/// Scout object-upgrade BuildCost residual.
+/// Scout object-upgrade BuildCost.
 #[cfg(test)]
 pub const SCOUT_UPGRADE_BUILD_COST: u32 = 100;
-/// Battle object-upgrade BuildCost residual.
+/// Battle object-upgrade BuildCost.
 #[cfg(test)]
 pub const BATTLE_UPGRADE_BUILD_COST: u32 = 300;
-/// Hellfire object-upgrade BuildCost residual.
+/// Hellfire object-upgrade BuildCost.
 #[cfg(test)]
 pub const HELLFIRE_UPGRADE_BUILD_COST: u32 = 500;
-/// OCL spawn Z residual (all three).
+/// OCL spawn Z (all three).
 #[cfg(test)]
 pub const DRONE_SPAWN_OFFSET_Z: f32 = 10.0;
-/// Scout OCL spawn X residual.
+/// Scout OCL spawn X.
 #[cfg(test)]
 pub const SCOUT_SPAWN_OFFSET_X: f32 = -8.0;
-/// Battle/Hellfire OCL spawn X residual.
+/// Battle/Hellfire OCL spawn X.
 #[cfg(test)]
 pub const BATTLE_HELLFIRE_SPAWN_OFFSET_X: f32 = 0.0;
 
@@ -760,7 +760,7 @@ End
         let (mut logic, mid) = receiving_drone_world();
         logic.templates.remove(SCOUT_DRONE_TEMPLATE);
         let scout = logic
-            .residual_attach_slave_drone(mid, SlaveDroneKind::Scout)
+            .attach_slave_drone(mid, SlaveDroneKind::Scout)
             .expect("missing host projection resolves from receiving owner");
         assert!(logic.objects[&scout].thing().template.slaved_update_metadata.is_some());
 
@@ -770,7 +770,7 @@ End
             crate::game_logic::ThingTemplate::new(BATTLE_DRONE_TEMPLATE),
         );
         let battle = logic
-            .residual_attach_slave_drone(mid, SlaveDroneKind::Battle)
+            .attach_slave_drone(mid, SlaveDroneKind::Battle)
             .expect("stale host projection resolves from receiving owner");
         assert!(logic.objects[&battle].thing().template.slaved_update_metadata.is_some());
     }
@@ -786,7 +786,7 @@ End
         for kind in kinds {
             let (mut logic, mid) = veteran_humvee();
             let drone = logic
-                .residual_attach_slave_drone(mid, kind)
+                .attach_slave_drone(mid, kind)
                 .expect("drone attach");
             assert_eq!(
                 logic.objects[&drone].experience.level,
@@ -801,7 +801,7 @@ End
         use crate::game_logic::VeterancyLevel;
         let (mut logic, mid) = receiving_drone_world();
         let drone = logic
-            .residual_attach_slave_drone(mid, SlaveDroneKind::Scout)
+            .attach_slave_drone(mid, SlaveDroneKind::Scout)
             .expect("scout attach");
         assert_eq!(
             logic.objects[&drone].experience.level,
@@ -834,7 +834,7 @@ End
         let tag = SlaveDroneKind::Scout.upgrade_name();
         assert!(!logic.objects[&mid].has_upgrade_tag(tag));
         logic
-            .residual_attach_slave_drone(mid, SlaveDroneKind::Scout)
+            .attach_slave_drone(mid, SlaveDroneKind::Scout)
             .expect("scout attach");
         assert!(
             !logic.objects[&mid].has_upgrade_tag(tag),

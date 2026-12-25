@@ -596,13 +596,13 @@ impl Object {
         self.health_box_anchor().1
     }
 
-    /// C++ ActiveBody visual condition + Drawable::reactToBodyDamageStateChange residual.
+    /// C++ ActiveBody visual condition + Drawable::reactToBodyDamageStateChange.
 
-    /// C++ ProductionUpdate MODELCONDITION_CONSTRUCTION_COMPLETE residual.
+    /// C++ ProductionUpdate MODELCONDITION_CONSTRUCTION_COMPLETE.
 
-    /// C++ RadarUpdate::extendRadar residual.
+    /// C++ RadarUpdate::extendRadar.
 
-    /// C++ ProductionUpdate door residual:
+    /// C++ ProductionUpdate door:
     /// OPENING → WAITING_OPEN → CLOSING → idle.
     /// `theWaitingToCloseFlags` is never set (ProductionUpdate.cpp:513-582).
     ///
@@ -662,7 +662,7 @@ impl Object {
         true
     }
 
-    /// C++ ProductionUpdate::setHoldDoorOpen residual.
+    /// C++ ProductionUpdate::setHoldDoorOpen.
     ///
     /// Door 0 wrapper for factory / save callers. Hangar stalls use
     /// `set_production_door_hold_open_at`.
@@ -691,7 +691,7 @@ impl Object {
     ///
     /// Does not advance phase schedules (GameWorld is last-writer for phase/end).
     /// Phase 3 (legacy WAITING_TO_CLOSE writeback) maps to CLOSING — C++ never plays it.
-    pub(crate) fn apply_production_door_phase_residual(&mut self, phase: u8) -> bool {
+    pub(crate) fn apply_production_door_phase(&mut self, phase: u8) -> bool {
         let door = (self.production_doors.active_index as usize).min(3);
         let phase = if phase == 3 { 4 } else { phase };
         self.clear_production_door_bits(door);
@@ -883,10 +883,10 @@ impl Object {
         true
     }
 
-    /// C++ MODELCONDITION_ACTIVELY_CONSTRUCTING residual (dozer or factory).
+    /// C++ MODELCONDITION_ACTIVELY_CONSTRUCTING (dozer or factory).
 
-    /// C++ BuildAssistant sell scaffold model residual (start of sell).
-    /// C++ TechBuildingBehavior MODELCONDITION_CAPTURED residual.
+    /// C++ BuildAssistant sell scaffold model (start of sell).
+    /// C++ TechBuildingBehavior MODELCONDITION_CAPTURED.
     pub fn set_captured_model_condition(&mut self, captured: bool) {
         use crate::game_logic::host_enum_table_residual::captured_model_bit;
         let bit = captured_model_bit();
@@ -940,7 +940,7 @@ impl Object {
         self.refresh_model_condition_bits();
     }
 
-    /// C++ Object::attemptHealingFromSoleBenefactor residual.
+    /// C++ Object::attemptHealingFromSoleBenefactor.
     ///
     /// Non-stacking healers (dozer repair, ambulance, propaganda) claim exclusive
     /// heal rights for `duration` frames. Returns false if another benefactor still
@@ -1087,7 +1087,7 @@ impl Object {
                 let _ = crate::game_logic::dispatch_fx_list_at_pos(name, position);
             },
         );
-        self.pending_transition_damage_fx.push(event);
+        self.death_effects.pending_transition_damage_fx.push(event);
     }
 
     #[cfg(feature = "game_client")]
@@ -1103,7 +1103,7 @@ impl Object {
                 );
             },
         );
-        self.pending_transition_damage_fx.push(event);
+        self.death_effects.pending_transition_damage_fx.push(event);
     }
 
     /// Adapter for isolated Object calls without a driving session. Native
@@ -1171,7 +1171,7 @@ impl Object {
         } else {
             bits &= !(1u128 << MC_BIT_DISGUISED);
         }
-        // C++ Physics stun model conditions residual.
+        // C++ Physics stun model conditions.
         use crate::game_logic::host_enum_table_residual::{
             MC_BIT_STUNNED, MC_BIT_STUNNED_FLAILING,
         };

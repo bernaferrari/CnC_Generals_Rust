@@ -840,7 +840,7 @@ fn ordinary_same_id_worlds_keep_pending_disabled_radar_callbacks_owned_case() {
     assert_eq!(
         b.host_object(id_b)
             .unwrap()
-            .pending_radar_disabled_edges
+            .applied_modules.pending_radar_disabled_edges
             .len(),
         1
     );
@@ -853,7 +853,7 @@ fn ordinary_same_id_worlds_keep_pending_disabled_radar_callbacks_owned_case() {
     assert_eq!(
         b.host_object(id_b)
             .unwrap()
-            .pending_radar_disabled_edges
+            .applied_modules.pending_radar_disabled_edges
             .len(),
         1,
         "A cannot consume a same-ID foreign Object's pending owner callback"
@@ -864,7 +864,7 @@ fn ordinary_same_id_worlds_keep_pending_disabled_radar_callbacks_owned_case() {
     assert!(
         b.host_object(id_b)
             .unwrap()
-            .pending_radar_disabled_edges
+            .applied_modules.pending_radar_disabled_edges
             .is_empty()
     );
     assert_eq!(a.get_player(owner).unwrap().radar_count, 1);

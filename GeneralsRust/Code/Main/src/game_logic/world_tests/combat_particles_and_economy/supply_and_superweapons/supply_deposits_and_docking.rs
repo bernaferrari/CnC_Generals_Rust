@@ -544,7 +544,7 @@ fn supply_center_deposits_credit_center_owner_and_reject_allies() {
     let own_center_id = logic
         .create_object_for_player("ChinaSupplyCenter", 1, Vec3::new(8.0, 0.0, 0.0))
         .expect("own center");
-    // Dock approach residual: the collector must sit on the dock's approach
+    // Dock approach: the collector must sit on the dock's approach
     // ring to claim it in one tick — goal = dock + dir * (radius * 0.5);
     // authored GeometryMajorRadius 25 → 12.5 east of the center at (8, 0, 0).
     let own_collector_id = logic

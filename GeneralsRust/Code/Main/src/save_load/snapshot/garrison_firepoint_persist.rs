@@ -143,7 +143,7 @@ fn apply_payload(game_logic: &mut GameLogic, rows: &[GarrisonFirepointRecordSnap
             continue;
         };
         if object.building_data.is_none() {
-            object.building_data = Some(BuildingData::new(BuildingType::Bunker));
+            object.building_data = Some(Box::new(BuildingData::new(BuildingType::Bunker)));
         }
         let Some(bd) = object.building_data.as_mut() else {
             continue;
@@ -213,7 +213,7 @@ mod tests {
             let bunker = source.host_object_mut(bunker_id).expect("bunker obj");
             bunker.occupants.push(ranger_id);
             if bunker.building_data.is_none() {
-                bunker.building_data = Some(BuildingData::new(BuildingType::Bunker));
+                bunker.building_data = Some(Box::new(BuildingData::new(BuildingType::Bunker)));
             }
             let bd = bunker.building_data.as_mut().expect("building data");
             bd.garrisoned_units = vec![ranger_id];

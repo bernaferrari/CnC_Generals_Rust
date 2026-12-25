@@ -318,7 +318,7 @@ pub(super) fn restore(
     }
     for (index, children, occupants, state) in resolved {
         let candidate = &mut candidates[index].1;
-        candidate.spawn_behavior = state;
+        candidate.spawn_behavior = state.into();
         candidate.spawn_behavior.restore_children(children);
         candidate
             .spawn_behavior

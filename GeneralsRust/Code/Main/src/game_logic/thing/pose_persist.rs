@@ -4,7 +4,7 @@ use super::*;
 
 #[derive(Deserialize)]
 struct ThingPersist {
-    template: ThingTemplate,
+    template: SharedTemplate,
     geometry: GeometryInfo,
     transform: Mat4,
     cached_position: Vec3,

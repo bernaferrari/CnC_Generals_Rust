@@ -123,7 +123,7 @@ pub(super) fn leftover_can_do_special_power_at_object(
 /// C++ `Object::getRelationship` for the leftover object-click gate.
 /// Owner map / alliance_team wins when both sides have owners; otherwise
 /// leftover team fallback (same team ALLIES, Neutral team NEUTRAL, else ENEMIES).
-fn leftover_object_click_relationship(
+fn object_click_relationship(
     logic: &GameLogic,
     source: &crate::game_logic::Object,
     target: &crate::game_logic::Object,
@@ -143,7 +143,7 @@ fn leftover_object_click_relationship(
 
 /// Live replay of leftover `can_do_special_power_at_object` using host
 /// relationship, KindOf, dead, and `is_object_shrouded_for_action`.
-fn leftover_object_click_allowed(
+fn object_click_allowed(
     logic: &GameLogic,
     unit: &crate::game_logic::Object,
     target: &crate::game_logic::Object,
@@ -151,7 +151,7 @@ fn leftover_object_click_allowed(
 ) -> bool {
     leftover_can_do_special_power_at_object(
         power_type,
-        leftover_object_click_relationship(logic, unit, target),
+        object_click_relationship(logic, unit, target),
         target.is_kind_of(KindOf::Vehicle),
         !target.is_alive(),
         logic.is_object_shrouded_for_action(unit, target),
@@ -159,13 +159,13 @@ fn leftover_object_click_allowed(
 }
 
 impl<'a> CommandExecutor<'a> {
-    /// C++ AIGroup::groupOverrideSpecialPowerDestination residual.
+    /// C++ AIGroup::groupOverrideSpecialPowerDestination.
     pub(crate) fn execute_override_special_power_destination(
         &mut self,
         units: &[ObjectId],
         location: Vec3,
     ) -> CommandResult {
-        // Wave 233: special-power destination override via GameLogic authority API.
+        // Special-power destination override via GameLogic authority API.
         if !location.x.is_finite() || !location.z.is_finite() {
             return CommandResult::InvalidLocation;
         }
@@ -228,7 +228,7 @@ impl<'a> CommandExecutor<'a> {
                 .template
                 .special_power_module_for_command(power_type)
                 .is_some()
-                || o.special_power_cooldowns.contains_key(power_type)
+                || o.special_powers.cooldowns.contains_key(power_type)
             {
                 return Some(id);
             }
@@ -236,7 +236,7 @@ impl<'a> CommandExecutor<'a> {
         None
     }
 
-    /// C++ AIGroup::groupDoSpecialPowerAtLocation residual.
+    /// C++ AIGroup::groupDoSpecialPowerAtLocation.
     #[cfg(test)]
     pub(crate) fn execute_special_power_at_location(
         &mut self,
@@ -251,7 +251,7 @@ impl<'a> CommandExecutor<'a> {
         )
     }
 
-    /// C++ AIGroup::groupDoSpecialPowerAtObject residual.
+    /// C++ AIGroup::groupDoSpecialPowerAtObject.
     #[cfg(test)]
     pub(crate) fn execute_special_power_at_object(
         &mut self,
@@ -367,13 +367,13 @@ impl<'a> CommandExecutor<'a> {
                 src.and_then(|id| {
                     self.game_logic
                         .host_object(id)
-                        .and_then(|o| o.special_power_override_destination)
+                        .and_then(|o| o.special_powers.override_destination)
                 })
                 .or_else(|| {
                     units.iter().find_map(|id| {
                         self.game_logic
                             .host_object(*id)
-                            .and_then(|o| o.special_power_override_destination)
+                            .and_then(|o| o.special_powers.override_destination)
                     })
                 })
                 .or_else(|| {
@@ -407,7 +407,7 @@ impl<'a> CommandExecutor<'a> {
                             .template
                             .special_power_module_for_command(power_type)
                             .is_some()
-                            || o.special_power_cooldowns.contains_key(power_type))
+                            || o.special_powers.cooldowns.contains_key(power_type))
                 })
             })
             .collect();
@@ -430,7 +430,7 @@ impl<'a> CommandExecutor<'a> {
                     self.game_logic.host_object(*target_id),
                 ) {
                     (Some(unit), Some(tgt)) => {
-                        leftover_object_click_allowed(self.game_logic, unit, tgt, power_type)
+                        object_click_allowed(self.game_logic, unit, tgt, power_type)
                     }
                     _ => false,
                 };
@@ -473,7 +473,7 @@ impl<'a> CommandExecutor<'a> {
                     self.game_logic.host_object(*target_id),
                 ) {
                     (Some(unit), Some(tgt)) => {
-                        leftover_object_click_allowed(self.game_logic, unit, tgt, power_type)
+                        object_click_allowed(self.game_logic, unit, tgt, power_type)
                     }
                     _ => false,
                 };
@@ -507,7 +507,7 @@ impl<'a> CommandExecutor<'a> {
                     self.game_logic.host_object(*tid),
                 ) {
                     (Some(unit), Some(tgt)) => {
-                        leftover_object_click_allowed(self.game_logic, unit, tgt, power_type)
+                        object_click_allowed(self.game_logic, unit, tgt, power_type)
                     }
                     _ => false,
                 };
@@ -656,7 +656,7 @@ impl<'a> CommandExecutor<'a> {
                 let PowerTarget::Object(tid) = target else {
                     continue;
                 };
-                // Walk-to-target then plant timed charge residual (same as command path).
+                // Walk-to-target then plant timed charge (same as command path).
                 if !self.queue_tank_hunter_tnt(unit_id, *tid)? {
                     continue;
                 }
@@ -764,7 +764,7 @@ impl<'a> CommandExecutor<'a> {
                         .host_object(unit_id)
                         .map(|o| o.team)
                         .unwrap_or(crate::game_logic::Team::Neutral);
-                    // C++ SUPERWEAPON_ClusterMines DeliverPayload residual
+                    // C++ SUPERWEAPON_ClusterMines DeliverPayload
                     // (ChinaJetCargoPlane + bomb); mines place on bomb impact.
                     if self
                         .game_logic
@@ -866,7 +866,7 @@ impl<'a> CommandExecutor<'a> {
                     || *power_type == SpecialPowerType::BattlePlanHoldTheLine
                     || *power_type == SpecialPowerType::BattlePlanSearchAndDestroy
                 {
-                    // USA Strategy Center battle-plan residual (no location required).
+                    // USA Strategy Center battle-plan (no location required).
                     // Fail-closed: not full pack/unpack animation / paralyze matrix.
                     use crate::game_logic::host_strategy_center::HostBattlePlan;
                     let plan = match power_type {
@@ -1182,12 +1182,12 @@ impl<'a> CommandExecutor<'a> {
         }
     }
 
-    /// GLA Bomb Truck residual: SpecialAbilityDisguiseAsVehicle.
+    /// GLA Bomb Truck: SpecialAbilityDisguiseAsVehicle.
     ///
     /// C++ residual: any ground vehicle target (ally/enemy/neutral) except
     /// bomb trucks / trains / aircraft. Completes without approach walk
     /// (StartAbilityRange = 1e6). Fail-closed: not full drawable model swap.
-    /// Timed-charge special residual (Burton/Demo/BattleBus): walk + plant timed charge.
+    /// Timed-charge special (Burton/Demo/BattleBus): walk + plant timed charge.
     pub(super) fn queue_special_timed_charge(
         &mut self,
         unit_id: ObjectId,
@@ -1205,7 +1205,7 @@ impl<'a> CommandExecutor<'a> {
         let Some(target) = self.game_logic.host_object(target_id) else {
             return Ok(false);
         };
-        if !crate::game_logic::host_hero_abilities::leftover_charge_plant_target_ok(
+        if !crate::game_logic::host_hero_abilities::charge_plant_target_ok(
             target.is_alive(),
             target.is_kind_of(KindOf::Bridge),
             target.is_kind_of(KindOf::BridgeTower),
@@ -1222,7 +1222,7 @@ impl<'a> CommandExecutor<'a> {
             }
         }
         let target_pos = target.get_position();
-        // Wave 233: stop-moving + order-target via GameLogic authority API.
+        // Stop-moving + order-target via GameLogic authority API.
         self.game_logic
             .unit_command_stop_moving_order_target(unit_id, Some(target_id))?;
         let _ = self.path_to_goal_with_state(unit_id, target_pos, AIState::SpecialAbility)?;
@@ -1234,7 +1234,7 @@ impl<'a> CommandExecutor<'a> {
         Ok(true)
     }
 
-    /// Remote-charge special residual (Burton/Demo Kell): walk + plant remote charge.
+    /// Remote-charge special (Burton/Demo Kell): walk + plant remote charge.
     pub(super) fn queue_special_remote_charge(
         &mut self,
         unit_id: ObjectId,
@@ -1251,7 +1251,7 @@ impl<'a> CommandExecutor<'a> {
         let Some(target) = self.game_logic.host_object(target_id) else {
             return Ok(false);
         };
-        if !crate::game_logic::host_hero_abilities::leftover_charge_plant_target_ok(
+        if !crate::game_logic::host_hero_abilities::charge_plant_target_ok(
             target.is_alive(),
             target.is_kind_of(KindOf::Bridge),
             target.is_kind_of(KindOf::BridgeTower),
@@ -1261,7 +1261,7 @@ impl<'a> CommandExecutor<'a> {
             return Ok(false);
         }
         let target_pos = target.get_position();
-        // Wave 233: stop-moving + order-target via GameLogic authority API.
+        // Stop-moving + order-target via GameLogic authority API.
         self.game_logic
             .unit_command_stop_moving_order_target(unit_id, Some(target_id))?;
         let _ = self.path_to_goal_with_state(unit_id, target_pos, AIState::SpecialAbility)?;
@@ -1273,7 +1273,7 @@ impl<'a> CommandExecutor<'a> {
         Ok(true)
     }
 
-    /// Tank Hunter TNT special residual: path to target and plant timed sticky charge.
+    /// Tank Hunter TNT special: path to target and plant timed sticky charge.
     pub(super) fn queue_tank_hunter_tnt(
         &mut self,
         unit_id: ObjectId,
@@ -1293,7 +1293,7 @@ impl<'a> CommandExecutor<'a> {
         let Some(target) = self.game_logic.host_object(target_id) else {
             return Ok(false);
         };
-        if !crate::game_logic::host_hero_abilities::leftover_tank_hunter_tnt_target_ok(
+        if !crate::game_logic::host_hero_abilities::tank_hunter_tnt_target_ok(
             target.is_alive(),
             target.is_kind_of(KindOf::Structure),
             target.is_kind_of(KindOf::Vehicle),
@@ -1303,7 +1303,7 @@ impl<'a> CommandExecutor<'a> {
         }
         let target_pos = target.get_position();
         // Always queue walk-to; plant resolves on reach (StartAbilityRange 5 residual).
-        // Wave 233: stop-moving + order-target via GameLogic authority API.
+        // Stop-moving + order-target via GameLogic authority API.
         self.game_logic
             .unit_command_stop_moving_order_target(unit_id, Some(target_id))?;
         if !self.path_to_goal_with_state(unit_id, target_pos, AIState::SpecialAbility)? {

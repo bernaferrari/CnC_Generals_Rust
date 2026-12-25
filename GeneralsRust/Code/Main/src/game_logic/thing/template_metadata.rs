@@ -315,7 +315,7 @@ pub struct ContainModuleMetadata {
     /// C++ GarrisonContainModuleData::m_initialRoster.
     #[serde(default)]
     pub initial_roster: generals_sim::garrison::InitialRoster,
-    /// C++ OpenContain::isWeaponBonusPassedToPassengers residual.
+    /// C++ OpenContain::isWeaponBonusPassedToPassengers.
     #[serde(default)]
     pub weapon_bonus_passed_to_passengers: bool,
     /// Immutable OpenContain module default; the runtime permission is separate.
@@ -512,7 +512,7 @@ impl ContainModuleMetadata {
     /// Leftover `OpenContain::is_valid_container_for` KindOf mask algebra.
     /// C++ `isAnyKindOf(allow) == FALSE || isAnyKindOf(forbid) == TRUE`.
     #[inline]
-    pub fn leftover_kind_masks_admit(&self, obj_kind: u128) -> bool {
+    pub fn kind_masks_admit(&self, obj_kind: u128) -> bool {
         if self.allow_inside_kind_of != 0 && (obj_kind & self.allow_inside_kind_of) == 0 {
             return false;
         }

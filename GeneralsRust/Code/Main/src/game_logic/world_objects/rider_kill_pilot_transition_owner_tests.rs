@@ -39,7 +39,7 @@ fn rider_world(child: &str) -> (GameLogic, ObjectId) {
         crate::game_logic::host_transition_damage_fx::HostTransitionDamageFxData::default();
     transition.enabled = true;
     transition.ocl_for_state[3].push("OCL_RiderTransitionOwner".into());
-    vehicle.transition_damage_fx = Some(transition);
+    vehicle.transition_damage_fx = Some(Box::new(transition));
     (world, id)
 }
 

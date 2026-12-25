@@ -22,7 +22,7 @@ impl GameLogic {
             ANTHRAX_BOMB_IMPACT_DAMAGE, ANTHRAX_BOMB_IMPACT_RADIUS,
         };
 
-        let is_payload = |object: &crate::game_logic::Object| object.anthrax_bomb_payload;
+        let is_payload = |object: &crate::game_logic::Object| object.payload.anthrax_bomb_payload;
         let (tids, existing_payloads) =
             self.collect_delivery_flight_objects(|object| matches!(object.cargo_payload(), Some(CargoPayload::Anthrax(_))), is_payload);
         let has_transports = !tids.is_empty();
@@ -103,7 +103,7 @@ impl GameLogic {
             ) {
                 if let Some(o) = self.objects.get_mut(&bid) {
                     o.producer_id = Some(producer);
-                    o.anthrax_bomb_payload = true;
+                    o.payload.anthrax_bomb_payload = true;
                     o.movement.velocity = Vec3::new(plane_vel.x, -14.0, plane_vel.z);
                     let _ = o.set_smart_bomb_target(target);
                 }
@@ -246,14 +246,14 @@ impl GameLogic {
             presentation_effects,
         )?;
         if let Some(o) = self.objects.get_mut(&sid) {
-            o.sneak_tunnel_start = true;
+            o.area_effect.sneak_tunnel_start = true;
             o.set_orientation_with_partition_owner(placement_angle, &mut self.partition_manager);
         }
         self.host_sneak_attacks.record_tunnel_start(mission_id, sid);
         Some(sid)
     }
 
-    /// C++ SUPERWEAPON_ClusterMines ChinaJetCargoPlane + ClusterMinesBomb residual.
+    /// C++ SUPERWEAPON_ClusterMines ChinaJetCargoPlane + ClusterMinesBomb.
     pub fn spawn_cluster_mines_flight(
         &mut self,
         source_id: ObjectId,
@@ -340,9 +340,9 @@ impl GameLogic {
         if let Some(o) = self.objects.get_mut(&tid) {
             o.note_producer(source_id);
             o.status.airborne_target = true;
-            o.cargo_delivery = Some(CargoDelivery::start(
+            o.cargo_delivery = Some(Box::new(CargoDelivery::start(
                 edge, target, self.world_min, self.world_max, CargoPayload::ClusterMines,
-            ));
+            )));
             o.set_orientation_with_partition_owner(dz.p_atan2(dx), &mut self.partition_manager);
         }
         self.cluster_mines_flight_reg.record_transport();
@@ -377,7 +377,7 @@ impl GameLogic {
         use crate::game_logic::host_mines::CLUSTER_MINES_BOMB_TEMPLATE;
         use generals_sim::delivery_flight::cluster_mines_payload_drop_pos;
 
-        let is_payload = |object: &crate::game_logic::Object| object.cluster_mines_bomb;
+        let is_payload = |object: &crate::game_logic::Object| object.payload.cluster_mines_bomb;
         let (tids, existing_payloads) =
             self.collect_delivery_flight_objects(|object| object.cargo_payload() == Some(CargoPayload::ClusterMines), is_payload);
         let has_transports = !tids.is_empty();
@@ -446,7 +446,7 @@ impl GameLogic {
             ) {
                 if let Some(o) = self.objects.get_mut(&bid) {
                     o.producer_id = Some(producer);
-                    o.cluster_mines_bomb = true;
+                    o.payload.cluster_mines_bomb = true;
                     o.movement.velocity = Vec3::new(plane_vel.x, -14.0, plane_vel.z);
                     let _ = o.set_smart_bomb_target(target);
                 }
@@ -511,8 +511,8 @@ impl GameLogic {
         Ok(())
     }
 
-    /// C++ SUPERWEAPON_EMPPulse ChinaJetCargoPlane + EMPPulseBomb residual.
-    /// C++ OCL_EMPPulseEffectSpheroids CreateObject EMPPulseEffectSpheroid residual.
+    /// C++ SUPERWEAPON_EMPPulse ChinaJetCargoPlane + EMPPulseBomb.
+    /// C++ OCL_EMPPulseEffectSpheroids CreateObject EMPPulseEffectSpheroid.
     pub(crate) fn spawn_emp_pulse_spheroid_with_effects(
         &mut self,
         position: Vec3,
@@ -562,11 +562,11 @@ impl GameLogic {
         )?;
         let mut fallback_expiry = None;
         if let Some(o) = self.objects.get_mut(&sid) {
-            o.emp_pulse_spheroid = true;
+            o.area_effect.emp_pulse_spheroid = true;
             o.producer_id = Some(producer);
             if !o.has_native_emp_update() {
                 fallback_expiry = Some(self.frame.saturating_add(EMP_SPHEROID_LIFETIME_FRAMES));
-                o.emp_pulse_spheroid_expires_frame = fallback_expiry;
+                o.area_effect.emp_pulse_spheroid_expires_frame = fallback_expiry;
             }
             o.visual_draw_state_revision = o.visual_draw_state_revision.wrapping_add(1);
         }
@@ -602,8 +602,8 @@ impl GameLogic {
     ) {
         use crate::game_logic::combat_particles::CombatParticleKind;
         use crate::game_logic::host_emp_pulse::{
-            leftover_emp_spark_dome_clamp, leftover_emp_spark_initial_delay,
-            leftover_emp_spark_lifetime, leftover_emp_spark_z,
+            emp_spark_dome_clamp, emp_spark_initial_delay,
+            emp_spark_lifetime, emp_spark_z,
         };
         use crate::game_logic::HostGeometryType;
 
@@ -624,21 +624,21 @@ impl GameLogic {
         let volume = footprint * height.min(10.0);
         let count = game_engine::base_type::real_to_int_ceil(sparks_per_cubic_foot * volume)
             .max(15);
-        let lifetime = leftover_emp_spark_lifetime(disabled_duration_frames);
+        let lifetime = emp_spark_lifetime(disabled_duration_frames);
         let frame = self.frame;
         let is_shrouded = self.host_fx_object_is_shrouded(victim_id.0);
         for _ in 0..count {
             let mut offset =
-                crate::game_logic::host_hero_abilities::leftover_disable_fx_footprint_offset(
+                crate::game_logic::host_hero_abilities::disable_fx_footprint_offset(
                     &geom,
                     &self.logic_random,
                 );
-            offset.y = leftover_emp_spark_z(height, &self.logic_random);
-            offset = leftover_emp_spark_dome_clamp(offset, height);
+            offset.y = emp_spark_z(height, &self.logic_random);
+            offset = emp_spark_dome_clamp(offset, height);
             // C++ EMPUpdate.cpp:294-312: draw initial delay from the logic RNG
             // unconditionally for every spark so headless/shrouded runs advance
             // the logic seed identically to full client builds.
-            let initial_delay = leftover_emp_spark_initial_delay(&self.logic_random);
+            let initial_delay = emp_spark_initial_delay(&self.logic_random);
             let Some(pid) = self
                 .combat_particles
                 .attach_named_to_object_local_with_visibility(
@@ -671,7 +671,7 @@ impl GameLogic {
             #[cfg(not(feature = "game_client"))]
             let _ = initial_delay;
             self.hero_abilities
-                .record_leftover_disable_fx_until(pid, frame.saturating_add(lifetime));
+                .record_disable_fx_until(pid, frame.saturating_add(lifetime));
             #[cfg(test)] {
             self.supw_patriot_emp_sparks_spawned =
                 self.supw_patriot_emp_sparks_spawned.saturating_add(1);
@@ -709,10 +709,10 @@ impl GameLogic {
             .objects
             .registered()
             .filter_map(|(id, object)| {
-                if !object.emp_pulse_spheroid {
+                if !object.area_effect.emp_pulse_spheroid {
                     return None;
                 }
-                let expiry = object.emp_pulse_spheroid_expires_frame?;
+                let expiry = object.area_effect.emp_pulse_spheroid_expires_frame?;
                 if expiry <= frame {
                     return Some(*id);
                 }
@@ -728,7 +728,7 @@ impl GameLogic {
                 }
                 o.status.destroyed = true;
                 o.status.effectively_dead = true;
-                o.emp_pulse_spheroid = false;
+                o.area_effect.emp_pulse_spheroid = false;
             }
             self.emp_pulses.remove_spheroid(id);
             if let Err(error) = self.mark_object_for_destruction_with_effects(id, None, presentation_effects) {
@@ -806,9 +806,9 @@ impl GameLogic {
         if let Some(o) = self.objects.get_mut(&tid) {
             o.note_producer(source_id);
             o.status.airborne_target = true;
-            o.cargo_delivery = Some(CargoDelivery::start(
+            o.cargo_delivery = Some(Box::new(CargoDelivery::start(
                 edge, target, self.world_min, self.world_max, CargoPayload::EmpPulse { player_id, caster_id: source_id.0 },
-            ));
+            )));
             o.set_orientation_with_partition_owner(dz.p_atan2(dx), &mut self.partition_manager);
         }
         self.emp_pulse_flight_reg.record_transport();
@@ -834,7 +834,7 @@ impl GameLogic {
     ) -> generals_sim::GameLogicResult<()> {
         use crate::game_logic::host_emp_pulse::EMP_PULSE_BOMB_TEMPLATE;
 
-        let is_payload = |object: &crate::game_logic::Object| object.emp_pulse_bomb;
+        let is_payload = |object: &crate::game_logic::Object| object.payload.emp_pulse_bomb;
         let (tids, existing_payloads) =
             self.collect_delivery_flight_objects(|object| matches!(object.cargo_payload(), Some(CargoPayload::EmpPulse { .. })), is_payload);
         let has_transports = !tids.is_empty();
@@ -907,7 +907,7 @@ impl GameLogic {
             ) {
                 if let Some(o) = self.objects.get_mut(&bid) {
                     o.producer_id = Some(producer);
-                    o.emp_pulse_bomb = true;
+                    o.payload.emp_pulse_bomb = true;
                     o.movement.velocity = Vec3::new(0.0, -14.0, 0.0);
                     let _ = o.set_smart_bomb_target(target);
                     let _ = (player_id, caster);
@@ -976,7 +976,7 @@ impl GameLogic {
     }
 
     #[cfg(test)]
-    /// C++ SUPERWEAPON_Frenzy OCL Frenzy_InvisibleMarker residual.
+    /// C++ SUPERWEAPON_Frenzy OCL Frenzy_InvisibleMarker.
     pub fn spawn_frenzy_invisible_marker(
         &mut self,
         team: Team,
@@ -1044,7 +1044,7 @@ impl GameLogic {
             presentation_effects,
         )?;
         if let Some(o) = self.objects.get_mut(&mid) {
-            o.frenzy_invisible_marker = true;
+            o.area_effect.frenzy_invisible_marker = true;
         }
         self.frenzies.record_marker_spawn(mid);
         Some(mid)
@@ -1067,7 +1067,7 @@ impl GameLogic {
             if self
                 .objects
                 .get(&id)
-                .map(|o| o.frenzy_invisible_marker)
+                .map(|o| o.area_effect.frenzy_invisible_marker)
                 .unwrap_or(false)
             {
                 // C++ DeletionUpdate: Destroy (NOT kill). Keep body HP and

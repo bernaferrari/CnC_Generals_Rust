@@ -147,7 +147,7 @@ pub struct CombatSystem {
         crate::game_logic::host_fire_sound_loop_log::FireSoundLoopEvents,
     projectiles: generals_sim::combat::projectile_arena::ProjectileArena,
     shots: generals_sim::combat::ShotQueue,
-    /// Impacts carrying ProjectileDetonationFX residual (drained by GameLogic).
+    /// Impacts carrying ProjectileDetonationFX (drained by GameLogic).
     impact_fx: Vec<ProjectileImpactFx>,
     /// C++ TheRadar->tryUnderAttackEvent victims from this projectile pass.
     pending_under_attack: Vec<ObjectId>,
@@ -386,7 +386,7 @@ pub fn last_pending_projectile_secondary_damage_for_test(combat: &CombatSystem) 
 
 /// Test helper: leftover WeaponStore delayed-damage queue length.
 #[cfg(test)]
-pub fn leftover_delayed_damage_count_for_test() -> usize {
+pub fn delayed_damage_count_for_test() -> usize {
     crate::game_logic::weapon_bootstrap::with_host_weapon_store(|store| {
         store.get_delayed_damage_count()
     })
@@ -793,7 +793,7 @@ pub(in crate::game_logic) fn materialize_accepted_projectile(
     } else {
         target_pos
     };
-    // C++ DumbProjectileBehavior.cpp:348 ScaleWeaponSpeed residual (2D range
+    // C++ DumbProjectileBehavior.cpp:348 ScaleWeaponSpeed (2D range
     // ratio) runs on the spawned projectile's behavior, never on a
     // projectileless shot's Weapon.cpp speed path.
     let mut flight_speed = p.speed;

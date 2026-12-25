@@ -1,5 +1,5 @@
 // Mechanical extract from game_logic.rs
-// `mod skirmish_starting_unit_residual_tests` (L134760-L134824).
+// `mod skirmish_starting_unit_tests` (L134760-L134824).
 // Child module of game_logic.rs via `#[path]`.
 
 use super::*;

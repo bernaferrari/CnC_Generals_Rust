@@ -1188,9 +1188,9 @@ fn garrison_firepoint_archive_round_trip_uses_typed_gfpt_without_legacy_frame() 
     {
         let bunker = source.host_object_mut(bunker_id).expect("bunker");
         if bunker.building_data.is_none() {
-            bunker.building_data = Some(crate::game_logic::buildings::BuildingData::new(
+            bunker.building_data = Some(Box::new(crate::game_logic::buildings::BuildingData::new(
                 crate::game_logic::buildings::BuildingType::Bunker,
-            ));
+            )));
         }
         let bd = bunker.building_data.as_mut().expect("building data");
         bd.garrisoned_units = vec![ranger_id];
@@ -1273,7 +1273,7 @@ fn projectile_deposit_and_object_status_records_round_trip_in_archive() {
         chinook.state = generals_sim::chinook::ChinookAiState::DoCombatDrop;
         chinook.preferred_height = -0.0;
         chinook.combat_drop_target = Some(object_id.0);
-        object.chinook_ai = Some(chinook);
+        object.chinook_ai = Some(Box::new(chinook));
         object.is_combat_chinook_transport = true;
     }
     source.hacker_income.start_hacking(object_id, 10, 3, 7);
@@ -1634,10 +1634,10 @@ fn archive_round_trip_preserves_native_die_and_special_power_owners() {
         object.pause_special_power_countdown(&SpecialPowerType::ParticleCannon, true);
         object.pause_special_power_countdown(&SpecialPowerType::ParticleCannon, true);
         object.set_special_power_ready_seconds(&SpecialPowerType::SpySatellite, f32::MIN_POSITIVE);
-        object.special_power_paused.insert(SpecialPowerType::SpySatellite, 16_777_219);
-        object.authored_special_power_timers.get_mut(&3).unwrap().1 = 16_777_217;
-        object.authored_public_timer_registered.insert(3);
-        object.authored_public_timer_hidden_by_science.insert(3);
+        object.special_powers.paused.insert(SpecialPowerType::SpySatellite, 16_777_219);
+        object.special_powers.authored_special_power_timers.get_mut(&3).unwrap().1 = 16_777_217;
+        object.special_powers.authored_public_timer_registered.insert(3);
+        object.special_powers.authored_public_timer_hidden_by_science.insert(3);
     }
 
     let builder = crate::save_load::snapshot::SnapshotBuilder::new();
@@ -1733,26 +1733,26 @@ fn archive_round_trip_preserves_native_die_and_special_power_owners() {
         .expect("restored power object");
     assert_eq!(
         power
-            .special_power_cooldowns
+            .special_powers.cooldowns
             .get(&SpecialPowerType::SpySatellite)
             .map(|value| value.to_bits()),
         Some(f32::MIN_POSITIVE.to_bits())
     );
     assert_eq!(
         power
-            .special_power_paused
+            .special_powers.paused
             .get(&SpecialPowerType::SpySatellite),
         Some(&16_777_219)
     );
     assert_eq!(
         power
-            .authored_special_power_timers
+            .special_powers.authored_special_power_timers
             .get(&3)
             .map(|(remaining, paused)| { (remaining.to_bits(), *paused) }),
         Some((12.5f32.to_bits(), 16_777_217))
     );
-    assert!(power.authored_public_timer_registered.contains(&3));
-    assert!(power.authored_public_timer_hidden_by_science.contains(&3));
+    assert!(power.special_powers.authored_public_timer_registered.contains(&3));
+    assert!(power.special_powers.authored_public_timer_hidden_by_science.contains(&3));
 }
 #[test]
 fn btry_archive_round_trip_uses_typed_record_without_legacy_frame() {
@@ -1849,7 +1849,7 @@ fn btry_archive_round_trip_uses_typed_record_without_legacy_frame() {
     builder
         .restore_from_snapshot(&decoded.snapshot, &mut receiving)
         .unwrap();
-    let restored = receiving.booby_trap_residual();
+    let restored = receiving.booby_trap_registry();
     let plant = restored.plant(structure_id).expect("restored plant");
     assert_eq!(plant.planter_id, planter_id);
     assert_eq!(plant.charge_object_id, Some(charge_id));
@@ -1998,7 +1998,7 @@ fn archive_round_trip_preserves_object_weapon_sets() {
 #[test]
 fn archive_round_trip_preserves_object_ability_and_hijacker_state() {
     use crate::game_logic::host_hero_abilities::{
-        LeftoverSaChannel, LeftoverSaKind, LeftoverSaPhase,
+        SpecialAbilityChannel, SpecialAbilityKind, SpecialAbilityPhase,
     };
     use crate::game_logic::{CaptureChannelPhase, CaptureChannelState};
 
@@ -2085,12 +2085,12 @@ fn archive_round_trip_preserves_object_ability_and_hijacker_state() {
             target_id: barracks_id,
         },
     );
-    source.hero_abilities_mut().set_leftover_channel(
+    source.hero_abilities_mut().set_ability_channel(
         burton_id,
-        LeftoverSaChannel {
+        SpecialAbilityChannel {
             target_id: barracks_id,
-            kind: LeftoverSaKind::PlantTimed,
-            phase: LeftoverSaPhase::Unpacking,
+            kind: SpecialAbilityKind::PlantTimed,
+            phase: SpecialAbilityPhase::Unpacking,
             remaining_seconds: 2.5,
             unstealthed: true,
             special_object_id: Some(charge_id),
@@ -2148,8 +2148,8 @@ fn archive_round_trip_preserves_object_ability_and_hijacker_state() {
     );
     let leftover = burton_ability.plant_channel.expect("leftover plant channel");
     assert_eq!(leftover.target_id, barracks_id);
-    assert_eq!(leftover.kind, LeftoverSaKind::PlantTimed);
-    assert_eq!(leftover.phase, LeftoverSaPhase::Unpacking);
+    assert_eq!(leftover.kind, SpecialAbilityKind::PlantTimed);
+    assert_eq!(leftover.phase, SpecialAbilityPhase::Unpacking);
     assert_eq!(leftover.remaining_seconds.to_bits(), 2.5f32.to_bits());
     assert!(leftover.unstealthed);
     assert_eq!(leftover.special_object_id, Some(charge_id));
@@ -2207,12 +2207,12 @@ fn archive_round_trip_preserves_object_ability_and_hijacker_state() {
     );
     let leftover = receiving
         .hero_abilities()
-        .leftover_channel(burton_id)
+        .ability_channel(burton_id)
         .copied()
         .expect("restored leftover channel");
     assert_eq!(leftover.target_id, barracks_id);
-    assert_eq!(leftover.kind, LeftoverSaKind::PlantTimed);
-    assert_eq!(leftover.phase, LeftoverSaPhase::Unpacking);
+    assert_eq!(leftover.kind, SpecialAbilityKind::PlantTimed);
+    assert_eq!(leftover.phase, SpecialAbilityPhase::Unpacking);
     assert_eq!(leftover.remaining_seconds.to_bits(), 2.5f32.to_bits());
     assert!(leftover.unstealthed);
     assert_eq!(leftover.special_object_id, Some(charge_id));
@@ -2251,7 +2251,7 @@ fn archive_round_trip_preserves_object_ability_and_hijacker_state() {
 #[test]
 fn dpls_archive_round_trip_uses_typed_record_without_legacy_frame() {
     use crate::game_logic::host_leaflet_drop::HostLeafletDropKind;
-    use crate::game_logic::host_paradrop::{HostParadropKind, PARADROP_RESIDUAL_TEMPLATE};
+    use crate::game_logic::host_paradrop::{HostParadropKind, PARADROP_TEMPLATE};
     use generals_sim::sneak_attack::{
         GLA_SNEAK_TUNNEL_TEMPLATE, HostSneakAttackKind, PendingSneakShockwave,
     };
@@ -2263,7 +2263,7 @@ fn dpls_archive_round_trip_uses_typed_record_without_legacy_frame() {
         Team::USA,
         Vec3::new(-0.0, f32::MIN_POSITIVE, 1.0e-42f32),
         10,
-        PARADROP_RESIDUAL_TEMPLATE,
+        PARADROP_TEMPLATE,
     );
     source.host_paradrops.transports_spawned = 1;
     let leaflet_id = source.host_leaflet_drops.queue(

@@ -140,7 +140,7 @@ impl BuildingType {
     }
 }
 
-/// C++ ProductionType residual (ProductionUpdate.h).
+/// C++ ProductionType (ProductionUpdate.h).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum ProductionKind {
     /// PRODUCTION_UNIT residual.
@@ -183,11 +183,11 @@ pub struct ProductionItem {
     /// logic update).
     pub construction_frames: u32,
     pub cost: Resources,
-    /// C++ ProductionEntry::m_productionQuantityTotal residual.
+    /// C++ ProductionEntry::m_productionQuantityTotal.
     pub quantity_total: u32,
-    /// C++ ProductionEntry::m_productionQuantityProduced residual.
+    /// C++ ProductionEntry::m_productionQuantityProduced.
     pub quantity_produced: u32,
-    /// C++ ProductionEntry::m_type residual.
+    /// C++ ProductionEntry::m_type.
     pub kind: ProductionKind,
 }
 
@@ -646,7 +646,7 @@ impl BuildingData {
         }
     }
 
-    /// Wave 985: pause/resume production queue residual.
+    /// pause/resume production queue residual.
     pub fn set_production_paused(&mut self, paused: bool) {
         self.production_paused = paused;
     }
@@ -1269,7 +1269,7 @@ mod tests {
         let survivor = ObjectId(11);
         bd.garrisoned_units = vec![dead, survivor];
         bd.garrison_point_occupant = vec![Some(dead), Some(survivor)];
-        bunker.building_data = Some(bd);
+        bunker.building_data = Some(Box::new(bd));
         assert!(bunker.remove_occupant(dead, &mut _ownership_output,));
         let bd = bunker.building_data.as_ref().unwrap();
         assert_eq!(bd.garrisoned_units, vec![survivor]);
@@ -1305,7 +1305,7 @@ mod tests {
         bd.garrisoned_units = vec![ObjectId(10), ObjectId(11), ObjectId(99)];
         bd.garrison_point_occupant =
             vec![Some(ObjectId(10)), Some(ObjectId(11)), Some(ObjectId(99))];
-        bunker.building_data = Some(bd);
+        bunker.building_data = Some(Box::new(bd));
         let mut objects = crate::game_logic::HostObjectStore::new();
         objects.insert(bunker.id, bunker);
         objects.insert(dead.id, dead);

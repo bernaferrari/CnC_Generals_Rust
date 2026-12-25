@@ -4,7 +4,7 @@ use game_engine::common::ini::ini_locomotor::LocomotorStore;
 use generals_sim::aircraft_producer::AircraftProducerLocation;
 use generals_sim::airfield_circling::{AirfieldSearchCadence, fuel_damage_per_update};
 
-/// C++ `JetAIUpdate` live-host residual.
+/// C++ `JetAIUpdate` live-host.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct HostJetAi {
     /// C++ `m_returnToBaseFrame` (0 = unset).
@@ -13,8 +13,10 @@ pub struct HostJetAi {
     pub attackers_miss_expire_frame: u32,
     /// C++ `m_attackLocoExpireFrame`.
     pub attack_loco_expire_frame: u32,
-    /// C++ `AIUpdateInterface::getCurLocomotorSetType` residual for jets.
-    pub cur_locomotor_set: Option<String>,
+    /// Only filled in saved games, which keep the object's set here. A live
+    /// object uses `Object::cur_locomotor_set`.
+    #[serde(rename = "cur_locomotor_set")]
+    pub saved_locomotor_set: Option<String>,
     /// C++ `ALLOW_AIR_LOCO`. Ground taxi / hangar creation keeps this false.
     pub allow_air_loco: bool,
 
@@ -75,6 +77,47 @@ pub struct HostJetAi {
     #[serde(skip)]
     pub(crate) circling_airfield_search: AirfieldSearchCadence,
     pub(crate) producer_location: AircraftProducerLocation,
+}
+
+impl super::AbsentState for HostJetAi {
+    const ABSENT: &'static Self = &Self {
+        return_to_base_frame: 0,
+        attackers_miss_expire_frame: 0,
+        attack_loco_expire_frame: 0,
+        saved_locomotor_set: None,
+        allow_air_loco: false,
+        untargetable_expire_frame: 0,
+        targeted_by: Vec::new(),
+        allow_interrupt_for_reload: false,
+        has_pending_command: false,
+        pending_resume: HostJetPendingResume::None,
+        pending_enter_airfield: None,
+        takeoff_in_progress: false,
+        landing_in_progress: false,
+        afterburners_on: false,
+        takeoff_pause_until: 0,
+        takeoff_pause_transfer: 0,
+        takeoff_pause_armed: false,
+        takeoff_max_lift: 0.0,
+        takeoff_runway_end: None,
+        takeoff_runway_dist: 0.0,
+        taxi_to_takeoff: false,
+        takeoff_runway_start: None,
+        takeoff_waited_for_taxi: false,
+        rtb_landing_phase: 0,
+        afterburner_sound_playing: false,
+        lockon_pos: None,
+        lockon_hidden: false,
+        lockon_tick_pending: false,
+        lockon_drawable_template: None,
+        #[cfg(feature = "game_client")]
+        lockon_runtime: None,
+        landing_sound_played: false,
+        engines_stopped: false,
+        airfield_rearm: None,
+        circling_airfield_search: AirfieldSearchCadence::IDLE,
+        producer_location: AircraftProducerLocation::UNKNOWN,
+    };
 }
 
 #[cfg(feature = "game_client")]
@@ -160,10 +203,10 @@ impl Object {
         self.apply_jet_death_phase(j.take_pending_effects());
         if j.started_on_ground {
             self.status.deck_height_offset = false;
-            self.jet_slow_death = Some(j);
+            self.jet_slow_death = Some(Box::new(j));
             return SlowDeathStart::default();
         }
-        self.jet_slow_death = Some(j);
+        self.jet_slow_death = Some(Box::new(j));
         // The crash timer moves this dead body; HP is never resurrected.
         self.status.destroyed = false;
         self.status.deck_height_offset = false;
@@ -179,20 +222,20 @@ impl Object {
         ev: crate::game_logic::host_jet_slow_death::HostJetDeathPhaseEvent,
     ) {
         if let Some(fx) = ev.fx {
-            if self.pending_death_fx.is_none() {
-                self.pending_death_fx = Some(fx);
+            if self.death_effects.pending_death_fx.is_none() {
+                self.death_effects.pending_death_fx = Some(fx);
             }
         }
         if let Some(audio) = ev.audio {
-            if self.pending_death_audio.is_none() {
-                self.pending_death_audio = Some(audio);
+            if self.death_effects.pending_death_audio.is_none() {
+                self.death_effects.pending_death_audio = Some(audio);
             }
         }
         if let Some(ocl) = ev.ocl {
             let templates =
                 crate::game_logic::host_create_object_die::peel_ocl_spawn_templates(&ocl);
             if !templates.is_empty() {
-                self.pending_create_object_die_spawns.extend(templates);
+                self.death_effects.pending_create_object_die_spawns.extend(templates);
             }
         }
         let _ = ev.stop_loop;
@@ -227,7 +270,7 @@ impl Object {
             crate::game_logic::host_helicopter_slow_death::HostHelicopterSlowDeathData::with_fx(fx);
         h.begin();
         self.apply_heli_death_phase(h.take_pending_effects());
-        self.helicopter_slow_death = Some(h);
+        self.helicopter_slow_death = Some(Box::new(h));
         // The crash timer moves this dead body; HP is never resurrected.
         self.status.destroyed = false;
         SlowDeathStart {
@@ -242,36 +285,36 @@ impl Object {
         ev: crate::game_logic::host_helicopter_slow_death::HostHeliDeathPhaseEvent,
     ) {
         if let Some(fx) = ev.fx {
-            self.pending_death_fx = Some(fx);
+            self.death_effects.pending_death_fx = Some(fx);
         }
         if ev.stop_loop {
-            self.pending_death_audio_stop = true;
-            if self.pending_death_audio.is_none() {
+            self.death_effects.pending_death_audio_stop = true;
+            if self.death_effects.pending_death_audio.is_none() {
                 if let Some(loop_name) = self
                     .helicopter_slow_death
                     .as_ref()
                     .and_then(|h| h.fx.death_loop_sound.clone())
                 {
-                    self.pending_death_audio = Some(loop_name);
+                    self.death_effects.pending_death_audio = Some(loop_name);
                 }
             }
         } else if let Some(audio) = ev.audio {
-            if self.pending_death_audio.is_none() {
-                self.pending_death_audio = Some(audio);
+            if self.death_effects.pending_death_audio.is_none() {
+                self.death_effects.pending_death_audio = Some(audio);
             }
         }
         if let Some(ocl) = ev.ocl {
             let templates =
                 crate::game_logic::host_create_object_die::peel_ocl_spawn_templates(&ocl);
             if !templates.is_empty() {
-                self.pending_create_object_die_spawns.extend(templates);
+                self.death_effects.pending_create_object_die_spawns.extend(templates);
             } else {
-                self.pending_create_object_die_spawns.push(ocl);
+                self.death_effects.pending_create_object_die_spawns.push(ocl);
             }
         }
         if let Some(rubble) = ev.rubble {
             if !rubble.is_empty() && !rubble.eq_ignore_ascii_case("none") {
-                self.pending_create_object_die_spawns.push(rubble);
+                self.death_effects.pending_create_object_die_spawns.push(rubble);
             }
         }
         if ev.held {
@@ -421,7 +464,7 @@ impl Object {
             .unwrap_or(0)
     }
 
-    /// C++ `JetAIUpdate` `ALLOW_AIR_LOCO` residual.
+    /// C++ `JetAIUpdate` `ALLOW_AIR_LOCO`.
     pub(crate) fn jet_allows_air_loco(&self) -> bool {
         if self.contained_by.is_some()
             || matches!(self.ai_state(), AIState::Docked | AIState::Docking)
@@ -437,7 +480,7 @@ impl Object {
 
     /// C++ `getCurLocomotorSetType` token (jets + RiderChange).
     pub fn get_cur_locomotor_set_token(&self) -> Option<&str> {
-        if let Some(set) = self.jet_ai.cur_locomotor_set.as_deref() {
+        if let Some(set) = self.cur_locomotor_set.as_deref() {
             if !set.is_empty() {
                 return Some(set);
             }
@@ -462,9 +505,9 @@ impl Object {
         if cell_surfaces == 0 {
             self.choose_jet_locomotor_set("SET_TAXIING", locomotors);
         } else {
-            let _ = crate::game_logic::host_upgrade_module_residuals::apply_locomotor_set_kind_for_surfaces_in(
+            let _ = crate::game_logic::host_upgrade_module::apply_locomotor_set_kind_for_surfaces_in(
                 self,
-                crate::game_logic::host_upgrade_module_residuals::HostLocomotorSetKind::Taxiing,
+                crate::game_logic::host_upgrade_module::HostLocomotorSetKind::Taxiing,
                 cell_surfaces,
                 locomotors,
             );
@@ -491,14 +534,13 @@ impl Object {
 
     /// C++ `JetAIUpdate::chooseLocomotorSet`.
     fn choose_jet_locomotor_set(&mut self, set: &str, locomotors: Option<&LocomotorStore>) {
-        use crate::game_logic::host_upgrade_module_residuals::apply_locomotor_set_kind_for_surfaces_in;
+        use crate::game_logic::host_upgrade_module::apply_locomotor_set_kind_for_surfaces_in;
         let Some(kind) =
-            crate::game_logic::host_upgrade_module_residuals::locomotor_set_kind_from_token(set)
+            crate::game_logic::host_upgrade_module::locomotor_set_kind_from_token(set)
         else {
             return;
         };
         let already = self
-            .jet_ai
             .cur_locomotor_set
             .as_deref()
             .is_some_and(|cur| cur.eq_ignore_ascii_case(set));
@@ -528,7 +570,7 @@ impl Object {
         }
         if self.jet_ai.attack_loco_expire_frame != 0 {
             self.choose_jet_locomotor_set(self.jet_attack_locomotor_token(), locomotors);
-        } else if self.jet_ai.cur_locomotor_set.as_deref().is_some_and(|s| {
+        } else if self.cur_locomotor_set.as_deref().is_some_and(|s| {
             s.to_ascii_uppercase().contains("SUPERSONIC") || s.eq_ignore_ascii_case("SET_TAXIING")
         }) {
             self.choose_jet_locomotor_set("SET_NORMAL", locomotors);
@@ -545,7 +587,7 @@ impl Object {
     fn jet_attack_locomotor_token(&self) -> &'static str {
         self.jet_ai_data()
             .map(|data| {
-                crate::game_logic::host_upgrade_module_residuals::locomotor_set_kind_token(
+                crate::game_logic::host_upgrade_module::locomotor_set_kind_token(
                     data.attacking_loco,
                 )
             })

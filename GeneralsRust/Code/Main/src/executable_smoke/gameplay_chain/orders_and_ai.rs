@@ -2,7 +2,7 @@
 
 use super::*;
 
-/// Minimal live-host order path for hq-x1j4u.9.3: select → move → attack → exit.
+/// Minimal live-host order path for select → move → attack → exit.
 ///
 /// Advances only on `*_ok` residuals. Retries on fail. If no FOW-clear enemy is
 /// available, falls back to `attack_move` (still a live attack-class order).

@@ -5,7 +5,7 @@
 //! GameState. When retail maps are absent, callers can still exercise the pure
 //! frame-advance path with a synthetic world.
 
-//! Wave 957: host_object/host_objects authority dual-read seal.
+//! host_object/host_objects authority dual-read seal.
 use crate::game_logic::script_loader::find_map_file;
 use crate::game_logic::{GameLogic, GameMode};
 use crate::parallel_harness::SharedSkirmishAssets;

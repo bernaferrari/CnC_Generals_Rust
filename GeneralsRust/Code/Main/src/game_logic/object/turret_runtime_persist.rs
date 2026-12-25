@@ -150,7 +150,7 @@ fn validate(p: &Persist) -> Result<(), ObjectLifecycleError> {
 #[cfg(test)]
 mod tests {
     use super::{Object, Persist};
-    use crate::game_logic::object::entity_lifecycle_inventory::PathFollowResidual;
+    use crate::game_logic::object::entity_lifecycle_inventory::PathFollow;
     use crate::game_logic::{ObjectId, Team, ThingTemplate};
 
     #[test]
@@ -165,7 +165,7 @@ mod tests {
         };
         bad.runtime.idle_scan_desired_rad = f32::NAN;
         let mut envelope = owner.capture_object_lifecycle().unwrap();
-        envelope.components.path_follow = Some(PathFollowResidual {
+        envelope.components.path_follow = Some(PathFollow {
             path_extra_distance: 99.0,
             is_exact_path: false,
             is_attack_path: false,

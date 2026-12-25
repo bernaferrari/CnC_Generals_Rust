@@ -54,12 +54,16 @@ pub struct SpawnPointExitState<Pose, Occupant> {
     occupants: Vec<Option<Occupant>>,
 }
 
+impl<Pose, Occupant> SpawnPointExitState<Pose, Occupant> {
+    pub const EMPTY: Self = Self {
+        poses: None,
+        occupants: Vec::new(),
+    };
+}
+
 impl<Pose, Occupant> Default for SpawnPointExitState<Pose, Occupant> {
     fn default() -> Self {
-        Self {
-            poses: None,
-            occupants: Vec::new(),
-        }
+        Self::EMPTY
     }
 }
 

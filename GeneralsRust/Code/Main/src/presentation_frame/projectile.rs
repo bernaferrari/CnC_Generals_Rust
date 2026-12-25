@@ -88,7 +88,7 @@ pub struct PresentationProjectile {
     pub lifetime: f32,
     pub max_lifetime: f32,
     pub is_homing: bool,
-    /// C++ ProjectileObject residual (W3D mesh key / template name).
+    /// C++ ProjectileObject (W3D mesh key / template name).
     pub projectile_object_name: String,
     /// Resolved W3D model key residual from ProjectileObject (empty = trail-only).
     pub model_key: String,

@@ -30,7 +30,7 @@ impl GameLogic {
             .template
             .special_power_module_for_command(&power)
             .is_some()
-            || obj.special_power_cooldowns.contains_key(&power)
+            || obj.special_powers.cooldowns.contains_key(&power)
         {
             Some(power)
         } else {
@@ -257,7 +257,7 @@ impl GameLogic {
         let Some(controller) = self.owned_script_team_controller(team_id)? else {
             return Ok(());
         };
-        if !self.leftover_skirmish_command_button_exists(ability) {
+        if !self.skirmish_command_button_exists(ability) {
             return Ok(());
         }
         let Some(center) = self.owned_command_group_center(&members) else {
@@ -266,7 +266,7 @@ impl GameLogic {
         let members: Vec<_> = members.into_iter().map(ObjectId).collect();
         let range2 = range.max(0.0) * range.max(0.0);
         let team_set: std::collections::HashSet<_> = members.iter().copied().collect();
-        let options = self.leftover_skirmish_command_button_options(ability);
+        let options = self.skirmish_command_button_options(ability);
         let requires_object_target = options.intersects(
             SpecialPowerCommandOption::NEED_TARGET_ENEMY_OBJECT
                 | SpecialPowerCommandOption::NEED_TARGET_NEUTRAL_OBJECT
@@ -331,7 +331,7 @@ impl GameLogic {
     /// C++ `TheControlBar->findCommandButton` reads receiving button definitions.
     /// Admitted action definitions belong to this receiving GameLogic. Only
     /// fixtures without an admitted catalog read this world's own bridge and INI catalog.
-    pub(super) fn leftover_skirmish_command_button_exists(&self, ability: &str) -> bool {
+    pub(super) fn skirmish_command_button_exists(&self, ability: &str) -> bool {
         use crate::command_system::command_type_from_button_name;
         if ability.trim().is_empty() {
             return false;
@@ -362,7 +362,7 @@ impl GameLogic {
         command_type_from_button_name(ability).is_some()
     }
 
-    pub(super) fn leftover_skirmish_command_button_options(
+    pub(super) fn skirmish_command_button_options(
         &self,
         ability: &str,
     ) -> SpecialPowerCommandOption {
@@ -1103,7 +1103,7 @@ impl GameLogic {
                 .thing()
                 .template
                 .contain_module
-                .leftover_kind_masks_admit(validation_rider.kind_of_cpp_mask())
+                .kind_masks_admit(validation_rider.kind_of_cpp_mask())
         {
             return false;
         }
@@ -1249,7 +1249,7 @@ impl GameLogic {
             flight.enable_wing_physics();
         }
         if let Some(object) = self.objects.get_mut(&id) {
-            object.artillery_barrage_transport = Some(flight);
+            object.artillery_barrage_transport = Some(Box::new(flight));
         }
         if wing_physics {
             self.issue_artillery_aircraft_move(id, destination);
@@ -1808,7 +1808,7 @@ impl GameLogic {
             let Some(btn) = actions.buttons.find_command_button_resolved(ability) else {
                 return false;
             };
-            return Self::leftover_command_type_is_hunt_capable(
+            return Self::command_type_is_hunt_capable(
                 game_engine::common::ini::ini_command_button::map_gui_command_to_command_type(&btn.command),
                 btn.get_special_power_template().is_some(),
                 btn.options_bits,
@@ -1816,7 +1816,7 @@ impl GameLogic {
         }
         if let Some(bar) = self.control_bar_bridge() {
             if let Some(btn) = bar.find_command_button_by_name(ability) {
-                return Self::leftover_command_type_is_hunt_capable(
+                return Self::command_type_is_hunt_capable(
                     btn.get_command_type(),
                     btn.get_special_power_template().is_some(),
                     btn.get_options_bits(),
@@ -1825,7 +1825,7 @@ impl GameLogic {
         }
         if let Some(bar) = self.world_ini_control_bar() {
             if let Some(btn) = bar.find_command_button_resolved(ability) {
-                return Self::leftover_command_type_is_hunt_capable(
+                return Self::command_type_is_hunt_capable(
                     game_engine::common::ini::ini_command_button::map_gui_command_to_command_type(&btn.command),
                     btn.get_special_power_template().is_some(),
                     btn.options_bits,
@@ -1839,7 +1839,7 @@ impl GameLogic {
     }
 
     /// Leftover `ScriptActionDispatcher::command_button_is_hunt_capable` switch.
-    pub(super) fn leftover_command_type_is_hunt_capable(
+    pub(super) fn command_type_is_hunt_capable(
         command_type: game_engine::common::message_stream::CommandType,
         has_special_power_template: bool,
         options_bits: u32,
@@ -1885,7 +1885,7 @@ impl GameLogic {
             .unwrap_or(false)
     }
 
-    pub(super) fn host_script_leftover_waypoint(
+    pub(super) fn host_script_waypoint(
         &self,
         waypoint_name: &str,
     ) -> Option<(u32, glam::Vec3)> {
@@ -1911,7 +1911,7 @@ impl GameLogic {
     }
 
     pub(super) fn host_script_waypoint_position(&self, waypoint_name: &str) -> Option<glam::Vec3> {
-        self.host_script_leftover_waypoint(waypoint_name)
+        self.host_script_waypoint(waypoint_name)
             .map(|(_, pos)| pos)
     }
 
@@ -1921,10 +1921,10 @@ impl GameLogic {
         path_label: &str,
         from: glam::Vec3,
     ) -> Option<u32> {
-        let leftover_pos = glam::Vec3::new(from.x, from.z, from.y);
+        let legacy_pos = glam::Vec3::new(from.x, from.z, from.y);
         let terrain_owner_handle = self.world_services.terrain();
         let terrain = terrain_owner_handle.read().ok()?;
-        let start = terrain.waypoints().closest_on_path(&leftover_pos, path_label)?;
+        let start = terrain.waypoints().closest_on_path(&legacy_pos, path_label)?;
         Some(start.get_id())
     }
 

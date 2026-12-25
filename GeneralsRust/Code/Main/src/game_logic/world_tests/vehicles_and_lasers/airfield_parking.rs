@@ -3,7 +3,7 @@ use super::*;
 
 #[test]
 fn airfield_parking_rearm_docks_and_heals() {
-    use crate::game_logic::host_dock_contain_exit_heal_residual::{
+    use crate::game_logic::host_dock_contain_exit_heal::{
         PARKING_PLACE_AIRFIELD_HEAL_AMOUNT_PER_SEC, parking_place_heal_per_frame,
     };
     use crate::game_logic::{KindOf, ParkingPlaceMetadata, Team, ThingTemplate, Weapon};
@@ -223,7 +223,7 @@ fn airfield_takeoff_keeps_parking_stall_for_airborne_jet() {
         .create_object("KeepStallAirfield", Team::USA, Vec3::ZERO)
         .unwrap();
     if let Some(o) = logic.host_object_mut(af) {
-        o.building_data = Some(crate::game_logic::BuildingData::new(BuildingType::Airfield));
+        o.building_data = Some(Box::new(crate::game_logic::BuildingData::new(BuildingType::Airfield)));
     }
     let jet_id = logic
         .create_object("KeepStallRaptor", Team::USA, Vec3::new(10.0, 0.0, 0.0))

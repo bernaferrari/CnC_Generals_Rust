@@ -43,7 +43,7 @@ fn actual_factory_admits_default_members_in_cpp_prepend_order_and_isolates_peer(
         .create_object_for_player("RosterUnit", 1, glam::Vec3::ZERO)
         .unwrap();
     assert_eq!(members(&world), [second.0, first.0]);
-    world.activate_leftover_team_for_host_object(first);
+    world.activate_team_for_host_object(first);
     assert_eq!(
         members(&world),
         [second.0, first.0],
@@ -112,7 +112,7 @@ fn explicit_named_admission_moves_member_out_of_default_before_observation() {
         )
         .unwrap();
     world.host_object_mut(unit).unwrap().team_instance_name = "NamedRoster".into();
-    world.activate_leftover_team_for_host_object(unit);
+    world.activate_team_for_host_object(unit);
     let mut factory = world.team_factory.lock().unwrap();
     assert!(
         !factory
@@ -141,7 +141,7 @@ fn missing_exact_identity_does_not_retarget_an_existing_same_name_team() {
         .unwrap();
     let before = members(&world);
     world.host_object_mut(unit).unwrap().team_instance_id = Some(u32::MAX);
-    world.activate_leftover_team_for_host_object(unit);
+    world.activate_team_for_host_object(unit);
     assert_eq!(
         world.host_object(unit).unwrap().team_instance_id,
         Some(u32::MAX)
@@ -216,7 +216,7 @@ fn native_authored_merge_uses_borrowed_interpreter_then_retires_source_and_activ
         .unwrap();
     world.host_object_mut(unit).unwrap().team_instance_name = "SourceTeam".into();
     world.host_object_mut(unit).unwrap().team_instance_id = None;
-    world.activate_leftover_team_for_host_object(unit);
+    world.activate_team_for_host_object(unit);
     let source_id = world.host_object(unit).unwrap().team_instance_id.unwrap();
     camera_create_prototype(&mut world, "CreatedTeam", false);
     world.install_owned_script_engine(camera_create_engine());
@@ -265,13 +265,13 @@ fn native_team_implicit_find_runs_create_shake_in_receiving_interpreter_once() {
     world.install_owned_script_engine(camera_create_engine());
     world.host_object_mut(unit).unwrap().team_instance_name = "CreatedTeam".into();
     world.host_object_mut(unit).unwrap().team_instance_id = None;
-    world.activate_leftover_team_for_host_object(unit);
+    world.activate_team_for_host_object(unit);
     assert_eq!(world.session_view.impulse.intensity, 2.0);
     assert!(
         world.pending_screen_shakes.is_empty(),
         "borrowed callback must not leave a delayed duplicate"
     );
-    world.activate_leftover_team_for_host_object(unit);
+    world.activate_team_for_host_object(unit);
     assert_eq!(world.session_view.impulse.intensity, 2.0);
     assert_eq!(peer.session_view.impulse.intensity, 0.0);
     assert!(peer.pending_screen_shakes.is_empty());
@@ -454,7 +454,7 @@ fn death_runs_the_resident_team_script_on_the_receiving_world_once() {
         let object = world.host_object_mut(member).unwrap();
         object.team_instance_name = "DeathTeam".into();
         object.team_instance_id = None;
-        world.activate_leftover_team_for_host_object(member);
+        world.activate_team_for_host_object(member);
 
         let mut action = ScriptAction::new(ScriptActionType::ScreenShake);
         action
@@ -522,7 +522,7 @@ fn native_authored_reinforcement_keeps_condition_team_and_runs_callback_before_f
         .unwrap();
     world.host_object_mut(source).unwrap().team_instance_name = "ConditionTeam".into();
     world.host_object_mut(source).unwrap().team_instance_id = None;
-    world.activate_leftover_team_for_host_object(source);
+    world.activate_team_for_host_object(source);
     camera_create_prototype(&mut world, "ReinforcementTeam", true);
     let sentinel = world
         .create_object_for_player("RosterUnit", 1, glam::Vec3::ZERO)

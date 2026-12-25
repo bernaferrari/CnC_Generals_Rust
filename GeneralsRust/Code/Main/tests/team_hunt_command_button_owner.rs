@@ -101,7 +101,7 @@ fn add_team_member(world: &mut GameLogic) -> generals_main::game_logic::ObjectId
         )
         .unwrap();
     world.host_object_mut(id).unwrap().team_instance_name = TEAM.into();
-    world.activate_leftover_team_for_host_object(id);
+    world.activate_team_for_host_object(id);
     id
 }
 

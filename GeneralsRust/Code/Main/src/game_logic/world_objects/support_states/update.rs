@@ -1,7 +1,7 @@
 //! C++ support-state dispatcher and per-object update loop.
 use super::super::super::*;
 use super::guard_states::GUARD_CHASE_PHASE_INNER;
-use super::special_abilities::{LeftoverSaTick, clear_raising_flag_model};
+use super::special_abilities::{SpecialAbilityTick, clear_raising_flag_model};
 
 const INTERACT_RANGE: f32 = crate::game_logic::host_repair::HOST_REPAIR_INTERACT_RANGE;
 const SPECIAL_ABILITY_RANGE_PADDING: f32 = 4.0;
@@ -55,10 +55,10 @@ impl GameLogic {
         // no later selector or dock claimant touches that module.
         self.sync_host_dock_queue_cancellations();
         self.apply_pending_host_dock_cancellation_effects();
-        self.update_leftover_laser_guided_channels_with_effects(dt, effects);
-        self.expire_leftover_disable_fx(effects);
+        self.update_laser_guided_channels_with_effects(dt, effects);
+        self.expire_disable_fx(effects);
 
-        let has_any_leftover_channels = self.hero_abilities.has_any_leftover_channels();
+        let has_any_ability_channels = self.hero_abilities.has_any_ability_channels();
         let has_any_pending_special = !self.pending_special_abilities.is_empty();
         for &object_id in object_ids {
             let Some(object) = self.objects.get(&object_id).filter(|object| object.is_alive()) else {
@@ -69,7 +69,7 @@ impl GameLogic {
             // idle combat units) that carry no ability channel, guard overlay,
             // quick-exit deadline, or supply-truck metadata.
             if state == AIState::Idle
-                && !has_any_leftover_channels
+                && !has_any_ability_channels
                 && !has_any_pending_special
                 && object.hacker_disable_channel.is_none()
                 && !object.has_guard_quick_exit_overlay()
@@ -93,7 +93,7 @@ impl GameLogic {
             );
             let has_guard_overlay = object.has_guard_quick_exit_overlay();
             let has_quick_exit = object.unit_ai_runtime.quick_exit_deadline().is_some();
-            let has_ability_channel = has_any_leftover_channels
+            let has_ability_channel = has_any_ability_channels
                 || has_any_pending_special
                 || object.hacker_disable_channel.is_some();
             let snapshot = (

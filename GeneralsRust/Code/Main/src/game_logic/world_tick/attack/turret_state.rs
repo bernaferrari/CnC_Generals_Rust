@@ -8,7 +8,7 @@ use super::{
 };
 
 impl GameLogic {
-    /// C++ TurretAI state machine residual (AIM/FIRE/HOLD/RECENTER/IDLE/IDLESCAN).
+    /// C++ TurretAI state machine (AIM/FIRE/HOLD/RECENTER/IDLE/IDLESCAN).
     #[cfg(test)]
     pub fn tick_turret_state_machine(
         &mut self,
@@ -552,7 +552,7 @@ impl GameLogic {
                         let scale = o.drawable_instance_scale;
                         for (alt, rt) in [
                             (false, primary.then_some(&mut o.turret_runtime)),
-                            (true, o.alt_turret_runtime.as_mut().filter(|_| alternate)),
+                            (true, o.alt_turret_runtime.as_deref_mut().filter(|_| alternate)),
                         ] {
                             let Some(rt) = rt else { continue };
                             let weapons = rt.controlled_weapon_slots;

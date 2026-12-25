@@ -17,7 +17,7 @@ use log::{debug, warn};
 use std::collections::{HashMap, HashSet};
 
 impl<'a> CommandExecutor<'a> {
-    /// C++ AIGroup::groupSurrender residual.
+    /// C++ AIGroup::groupSurrender.
     pub(crate) fn execute_surrender(
         &mut self,
         units: &[ObjectId],
@@ -25,7 +25,7 @@ impl<'a> CommandExecutor<'a> {
     ) -> CommandResult {
         let mut any = false;
         for &unit_id in units {
-            // Wave 233: surrender via GameLogic authority API.
+            // Surrender via GameLogic authority API.
             if self
                 .game_logic
                 .unit_command_set_surrendered(unit_id, surrendered)
@@ -59,7 +59,7 @@ impl<'a> CommandExecutor<'a> {
         state: AIState,
         ignore_obstacle: Option<ObjectId>,
     ) -> generals_sim::GameLogicResult<bool> {
-        // Wave 233: path+state last-writes via GameLogic
+        // Path+state last-writes via GameLogic
         // unit_command_path_with_state_ignoring.
         self.game_logic
             .unit_command_path_with_state_ignoring(unit_id, goal, state, ignore_obstacle)
@@ -181,7 +181,7 @@ impl<'a> CommandExecutor<'a> {
                 continue;
             }
 
-            // Troop crawler / transport assault deploy residual: unload occupants.
+            // Troop crawler / transport assault deploy: unload occupants.
             if name.contains("transport")
                 || name.contains("crawler")
                 || name.contains("chinook")
@@ -201,7 +201,7 @@ impl<'a> CommandExecutor<'a> {
                         .game_logic
                         .host_object(building_id)
                         .map(|b| b.get_position());
-                    // Wave 233: deploy-to-garrison via GameLogic authority API.
+                    // Deploy-to-garrison via GameLogic authority API.
                     if self
                         .game_logic
                         .unit_command_order_enter(unit_id, building_id)
@@ -413,7 +413,7 @@ impl<'a> CommandExecutor<'a> {
                 .host_object(sc_id)
                 .map(|o| o.get_position())
                 .unwrap_or(pos);
-            // Wave 233: return-supplies via GameLogic authority API.
+            // Return-supplies via GameLogic authority API.
             let _ = self.game_logic.unit_command_return_supplies_with_bones(unit_id, sc_id, self.ui.pristine_bones);
             if self.path_to_goal_with_state(unit_id, sc_pos, AIState::ReturningResources)? {
                 any = true;
@@ -426,7 +426,7 @@ impl<'a> CommandExecutor<'a> {
         }
     }
 
-    /// C++ AIGroup::setMineClearingDetail residual.
+    /// C++ AIGroup::setMineClearingDetail.
     pub(crate) fn execute_set_mine_clearing_detail(
         &mut self,
         units: &[ObjectId],
@@ -434,7 +434,7 @@ impl<'a> CommandExecutor<'a> {
     ) -> CommandResult {
         let mut any = false;
         for &unit_id in units {
-            // Wave 233: mine-clearing detail via GameLogic authority API.
+            // Mine-clearing detail via GameLogic authority API.
             if self
                 .game_logic
                 .host_object(unit_id)
@@ -453,14 +453,14 @@ impl<'a> CommandExecutor<'a> {
         }
     }
 
-    /// C++ AIGroup::groupSetEmoticon residual.
+    /// C++ AIGroup::groupSetEmoticon.
     pub(crate) fn execute_set_emoticon(
         &mut self,
         units: &[ObjectId],
         name: &str,
         duration_frames: i32,
     ) -> CommandResult {
-        // Wave 233: emoticon via GameLogic unit_command_set_emoticon.
+        // Emoticon via GameLogic unit_command_set_emoticon.
         let mut any = false;
         for &unit_id in units {
             if self
@@ -477,10 +477,10 @@ impl<'a> CommandExecutor<'a> {
         }
     }
 
-    /// C++ AIGroup::groupGoProne residual.
+    /// C++ AIGroup::groupGoProne.
     pub(crate) fn execute_go_prone(&mut self, units: &[ObjectId]) -> CommandResult {
-        // Wave 233: go-prone via GameLogic unit_command_go_prone.
-        // Retail infantry prone window residual (~2s).
+        // Go-prone via GameLogic unit_command_go_prone.
+        // Retail infantry prone window (~2s).
         const PRONE_SECS: f32 = 2.0;
         let mut any = false;
         for &unit_id in units {
@@ -521,7 +521,7 @@ impl<'a> CommandExecutor<'a> {
             let pos = unit.get_position();
             // C++ DozerAIUpdate: setWeaponSetFlag(MINE_CLEARING_DETAIL) while clearing.
             let scan = DOZER_MINE_CLEAR_SCAN_RANGE.max(80.0);
-            // Wave 233: mine-clear detail via GameLogic authority API.
+            // Mine-clear detail via GameLogic authority API.
             let _ = self
                 .game_logic
                 .unit_command_set_mine_clearing_detail(unit_id, true);
@@ -567,7 +567,7 @@ impl<'a> CommandExecutor<'a> {
                 .host_object(mine_id)
                 .map(|o| o.get_position())
                 .unwrap_or(pos);
-            // Wave 233: mine order-target via GameLogic authority API.
+            // Mine order-target via GameLogic authority API.
             let _ = self
                 .game_logic
                 .unit_command_set_order_target(unit_id, Some(mine_id));
@@ -692,7 +692,7 @@ impl<'a> CommandExecutor<'a> {
                 units,
                 crate::game_logic::audio_dispatch_impl::UnitVoiceSlot::Repair,
             );
-            self.game_logic.record_structure_repair_residual_command();
+            self.game_logic.record_structure_repair_command();
             Ok(CommandResult::Success)
         } else {
             Ok(CommandResult::InvalidCommand)
@@ -867,7 +867,7 @@ impl<'a> CommandExecutor<'a> {
     ) -> CommandResult {
         let mut applied = false;
         for &unit_id in units {
-            // Wave 233: rally point via GameLogic authority API.
+            // Rally point via GameLogic authority API.
             if self.game_logic.unit_command_set_rally_point_with_effects(
                 unit_id,
                 location,
@@ -884,7 +884,7 @@ impl<'a> CommandExecutor<'a> {
     }
 
     pub(crate) fn execute_cheer(&mut self, units: &[ObjectId]) -> CommandResult {
-        // Wave 232: cheer last-writes via GameLogic unit_command_cheer.
+        // Cheer last-writes via GameLogic unit_command_cheer.
         // C++ AIGroup::groupCheer:
         // setSpecialModelConditionState(SPECIAL_CHEERING, LOGICFRAMES_PER_SECOND * 3)
         use crate::game_logic::host_enum_table_residual::model_condition_bit_name_index;
@@ -1791,7 +1791,7 @@ impl GameLogic {
     /// C++ `Player::update` (`Player.cpp:708-724`): once per second, if the
     /// local client Auto-Retaliate flag differs from the logical flag, post
     /// `MSG_ENABLE_RETALIATION_MODE` so `CommandExecutor` applies it.
-    pub fn leftover_dispatch_tick(&mut self) {
+    pub fn dispatch_tick(&mut self) {
         if self.frame == 0 || self.frame % 30 != 0 {
             return;
         }
@@ -1839,7 +1839,7 @@ pub fn host_rappeller_count(logic: &GameLogic, transport_id: ObjectId) -> usize 
 
 /// Convert crate `GameMessageType` leftovers into live host commands.
 /// C++ `GameLogicDispatch` is the only consumer of these MSG_* types.
-pub fn leftover_command_from_common_message(
+pub fn command_from_common_message(
     message: &game_engine::common::message_stream::GameMessage,
     selected: &[ObjectId],
 ) -> Option<crate::command_system::GameCommand> {
@@ -1887,7 +1887,7 @@ pub fn leftover_command_from_common_message(
 }
 
 /// Drain leftover dispatch messages from TheMessageStream into host commands.
-pub fn take_leftover_dispatch_commands_from_common_stream(
+pub fn take_dispatch_commands_from_common_stream(
     stream: &mut game_engine::common::message_stream::MessageStream,
     selected: &[ObjectId],
 ) -> Vec<crate::command_system::GameCommand> {
@@ -1895,7 +1895,7 @@ pub fn take_leftover_dispatch_commands_from_common_stream(
     let mut kept = Vec::new();
     let mut commands = Vec::new();
     for message in messages {
-        if let Some(command) = leftover_command_from_common_message(&message, selected) {
+        if let Some(command) = command_from_common_message(&message, selected) {
             commands.push(command);
         } else {
             kept.push(message);

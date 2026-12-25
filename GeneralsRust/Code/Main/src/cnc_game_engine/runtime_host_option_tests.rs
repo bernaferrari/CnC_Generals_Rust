@@ -6,7 +6,7 @@ use super::*;
 // arbitrary character window; behavioral acceptance lives in runtime suites.
 
 #[test]
-fn return_to_base_aircraft_residual() {
+fn return_to_base_aircraft() {
     // Existing Rust UI capability. No original retail Alt+R mapping is claimed.
 
     assert!(

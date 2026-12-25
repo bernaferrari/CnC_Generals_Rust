@@ -304,7 +304,7 @@ fn helix_portable_rider_fires_its_own_weapon_without_passenger_upgrade() {
     let before = world.host_object(target).unwrap().health.current;
     world.set_current_frame(30);
     world
-        .try_transport_passenger_residual_fire_with_effects(
+        .try_transport_passenger_fire_with_effects(
             rider,
             &mut crate::game_logic::ScriptPresentationEffects::default(),
         )

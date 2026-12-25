@@ -117,7 +117,7 @@ fn authored_countdown_selects_the_exact_special_power_module() {
         Some(-3),
     );
     assert_eq!(
-        owner.host_object(id).unwrap().authored_special_power_timers[&7],
+        owner.host_object(id).unwrap().special_powers.authored_special_power_timers[&7],
         (4.0, 1)
     );
     run(
@@ -125,13 +125,13 @@ fn authored_countdown_selects_the_exact_special_power_module() {
         ScriptActionType::NamedStartSpecialPowerCountdown,
         None,
     );
-    let owner_timers = &owner.host_object(id).unwrap().authored_special_power_timers;
+    let owner_timers = &owner.host_object(id).unwrap().special_powers.authored_special_power_timers;
     assert_eq!(owner_timers[&7], (4.0, 0));
     assert_eq!(owner_timers.get(&0).copied().unwrap_or_default(), (0.0, 0));
     let peer_timers = &peer
         .host_object(peer_id)
         .unwrap()
-        .authored_special_power_timers;
+        .special_powers.authored_special_power_timers;
     assert_eq!(peer_timers.get(&7).copied().unwrap_or_default(), (0.0, 0));
 }
 

@@ -109,10 +109,10 @@ fn wave(world: &mut GameLogic) -> ObjectId {
         .create_object("WaveGuide1", Team::Neutral, Vec3::ZERO)
         .unwrap();
     let obj = world.objects.get_mut(&id).unwrap();
-    obj.wave_guide_data = Some(crate::game_logic::host_wave_guide::HostWaveGuideData {
+    obj.wave_guide_data = Some(Box::new(crate::game_logic::host_wave_guide::HostWaveGuideData {
         active_frame: 1,
         ..Default::default()
-    });
+    }));
     obj.status.disabled_default = false;
     world.frame = 10000;
     id

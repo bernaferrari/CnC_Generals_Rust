@@ -146,7 +146,7 @@ impl HostBattlePlanDoorState {
         }
     }
 
-    /// Begin Bombardment turret recenter residual (pack deferred).
+    /// Begin Bombardment turret recenter (pack deferred).
     ///
     /// `frames` is angle-based or busy-coast residual (see
     /// `strategy_center_turret_recenter_frames`).

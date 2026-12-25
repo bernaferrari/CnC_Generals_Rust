@@ -44,7 +44,7 @@ fn world_snaps_match(pre: &str, post: &str) -> Result<(), String> {
     Ok(())
 }
 
-/// P0 hq-x1j4u.9.7: retail Lone Eagle save → load into staged fresh GameLogic,
+/// Retail Lone Eagle save → load into staged fresh GameLogic,
 /// assert map/resources/units, then prove orders still accept.
 pub(super) fn smoke_drive_save_load_chain(
     st: &mut SmokeRunState,

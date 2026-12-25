@@ -13,7 +13,7 @@
 //! - AmericaVehicle.ini AmericaDozer DozerAIUpdate repair/bored + BuildCost **1000**
 //!   / BuildTime **5**s / MaxHealth **250**; GameData MinDistFromEdge **30**,
 //!   SupplyBuildBorder **20**, AllowedHeightVariationForBuilding **10**
-//! - SpecialPower.ini + AmericaInfantryRanger capture residual
+//! - SpecialPower.ini + AmericaInfantryRanger capture
 //! - AmericaPowerPlant / ChinaPowerPlant EnergyProduction / EnergyBonus / RodsExtend
 //! - America/China/GLA CommandCenter BuildCost **2000** / BuildTime **45**s /
 //!   MaxHealth **5000**; GameData CommandCenterHealRange **500** /
@@ -25,27 +25,27 @@ use crate::game_logic::buildings::DEFAULT_PRODUCTION_QUEUE_LIMIT;
 // 1. Production queue residual (ProductionUpdate + GameData energy/refund)
 // ---------------------------------------------------------------------------
 
-/// C++ ProductionUpdateModuleData default MaxQueueEntries residual.
+/// C++ ProductionUpdateModuleData default MaxQueueEntries.
 #[cfg(test)]
 pub const PRODUCTION_MAX_QUEUE_ENTRIES: usize = 9;
 
-/// Retail GameData.ini MinLowEnergyProductionSpeed residual.
+/// Retail GameData.ini MinLowEnergyProductionSpeed.
 #[cfg(test)]
 pub const MIN_LOW_ENERGY_PRODUCTION_SPEED: f32 = 0.5;
-/// Retail GameData.ini MaxLowEnergyProductionSpeed residual.
+/// Retail GameData.ini MaxLowEnergyProductionSpeed.
 #[cfg(test)]
 pub const MAX_LOW_ENERGY_PRODUCTION_SPEED: f32 = 0.8;
-/// Retail GameData.ini LowEnergyPenaltyModifier residual.
+/// Retail GameData.ini LowEnergyPenaltyModifier.
 #[cfg(test)]
 pub const LOW_ENERGY_PENALTY_MODIFIER: f32 = 1.0;
-/// Retail GameData.ini MultipleFactory residual.
+/// Retail GameData.ini MultipleFactory.
 #[cfg(test)]
 pub const MULTIPLE_FACTORY: f32 = 1.0;
-/// Retail GameData.ini BuildSpeed residual.
+/// Retail GameData.ini BuildSpeed.
 #[cfg(test)]
 pub const BUILD_SPEED: f32 = 1.0;
 
-/// AmericaCommandCenter ProductionUpdate door residual (msec).
+/// AmericaCommandCenter ProductionUpdate door (msec).
 #[cfg(test)]
 pub const USA_CC_DOOR_OPENING_MS: u32 = 1500;
 #[cfg(test)]
@@ -63,7 +63,7 @@ pub const USA_CC_DOOR_CLOSE_FRAMES: u32 = 45;
 #[cfg(test)]
 pub const USA_CC_CONSTRUCTION_COMPLETE_DURATION_FRAMES: u32 = 45;
 
-/// ChinaCommandCenter ProductionUpdate door residual (msec).
+/// ChinaCommandCenter ProductionUpdate door (msec).
 #[cfg(test)]
 pub const CHINA_CC_DOOR_OPENING_MS: u32 = 3000;
 #[cfg(test)]
@@ -104,7 +104,7 @@ pub fn production_power_factor_from_energy_ratio(energy_ratio: f32) -> f32 {
     rate.max(0.01)
 }
 
-/// Whether a production queue can accept another entry residual.
+/// Whether a production queue can accept another entry.
 #[cfg(test)]
 pub fn production_queue_can_enqueue(current_len: usize, max_entries: usize) -> bool {
     current_len < max_entries
@@ -114,50 +114,50 @@ pub fn production_queue_can_enqueue(current_len: usize, max_entries: usize) -> b
 // 2. Supply warehouse residual (SupplyWarehouseDockUpdate + GameData box value)
 // ---------------------------------------------------------------------------
 
-/// Retail GameData.ini ValuePerSupplyBox residual (ZH override of C++ default 100).
+/// Retail GameData.ini ValuePerSupplyBox (ZH override of C++ default 100).
 pub const VALUE_PER_SUPPLY_BOX: i32 = 75;
 
-/// Retail SupplyWarehouse StartingBoxes residual.
+/// Retail SupplyWarehouse StartingBoxes.
 pub const SUPPLY_WAREHOUSE_STARTING_BOXES: i32 = 400;
-/// Retail SupplyWarehouse NumberApproachPositions residual.
+/// Retail SupplyWarehouse NumberApproachPositions.
 #[cfg(test)]
 pub const SUPPLY_WAREHOUSE_APPROACH_POSITIONS: i32 = 9;
-/// Retail SupplyWarehouse ImmortalBody MaxHealth residual.
+/// Retail SupplyWarehouse ImmortalBody MaxHealth.
 #[cfg(test)]
 pub const SUPPLY_WAREHOUSE_MAX_HEALTH: f32 = 1000.0;
 
-/// Retail SupplyDock StartingBoxes residual (map dock variant).
+/// Retail SupplyDock StartingBoxes (map dock variant).
 pub const SUPPLY_DOCK_STARTING_BOXES: i32 = 400;
-/// Retail SupplyDock NumberApproachPositions residual (-1 = infinite boneless).
+/// Retail SupplyDock NumberApproachPositions (-1 = infinite boneless).
 #[cfg(test)]
 pub const SUPPLY_DOCK_APPROACH_POSITIONS: i32 = -1;
 
-/// Retail SupplyPile StartingBoxes residual.
+/// Retail SupplyPile StartingBoxes.
 pub const SUPPLY_PILE_STARTING_BOXES: i32 = 150;
-/// Retail SupplyPile NumberApproachPositions residual.
+/// Retail SupplyPile NumberApproachPositions.
 #[cfg(test)]
 pub const SUPPLY_PILE_APPROACH_POSITIONS: i32 = 5;
-/// Retail SupplyPile DeleteWhenEmpty residual.
+/// Retail SupplyPile DeleteWhenEmpty.
 #[cfg(test)]
 pub const SUPPLY_PILE_DELETE_WHEN_EMPTY: bool = true;
 
-/// Retail SupplyPileSmall StartingBoxes residual.
+/// Retail SupplyPileSmall StartingBoxes.
 pub const SUPPLY_PILE_SMALL_STARTING_BOXES: i32 = 50;
-/// Retail SupplyPileSmall DeleteWhenEmpty residual.
+/// Retail SupplyPileSmall DeleteWhenEmpty.
 #[cfg(test)]
 pub const SUPPLY_PILE_SMALL_DELETE_WHEN_EMPTY: bool = true;
 
-/// Retail SupplyWarehouseCripplingBehavior SelfHealSupression residual (msec).
+/// Retail SupplyWarehouseCripplingBehavior SelfHealSupression (msec).
 #[cfg(test)]
 pub const SUPPLY_WAREHOUSE_SELF_HEAL_SUPPRESSION_MS: u32 = 3000;
 /// SelfHealSupression 3000ms → 90 frames.
 pub const SUPPLY_WAREHOUSE_SELF_HEAL_SUPPRESSION_FRAMES: u32 = 90;
-/// Retail SelfHealDelay residual (msec).
+/// Retail SelfHealDelay (msec).
 #[cfg(test)]
 pub const SUPPLY_WAREHOUSE_SELF_HEAL_DELAY_MS: u32 = 500;
 /// SelfHealDelay 500ms → 15 frames.
 pub const SUPPLY_WAREHOUSE_SELF_HEAL_DELAY_FRAMES: u32 = 15;
-/// Retail SelfHealAmount residual.
+/// Retail SelfHealAmount.
 pub const SUPPLY_WAREHOUSE_SELF_HEAL_AMOUNT: f32 = 5.0;
 
 /// Warehouse cash residual from boxes × ValuePerSupplyBox.
@@ -201,22 +201,22 @@ pub fn is_supply_warehouse_template(name: &str) -> bool {
 // 3. Dozer build residual (DozerAIUpdate + AmericaDozer + GameData build pads)
 // ---------------------------------------------------------------------------
 
-/// Retail AmericaDozer BuildCost residual.
+/// Retail AmericaDozer BuildCost.
 #[cfg(test)]
 pub const DOZER_BUILD_COST: u32 = 1000;
-/// Retail AmericaDozer BuildTime residual (seconds).
+/// Retail AmericaDozer BuildTime (seconds).
 #[cfg(test)]
 pub const DOZER_BUILD_TIME_SEC: f32 = 5.0;
 /// Retail AmericaDozer BuildTime residual frames @ 30 FPS.
 #[cfg(test)]
 pub const DOZER_BUILD_TIME_FRAMES: u32 = 150;
-/// Retail AmericaDozer ActiveBody MaxHealth residual.
+/// Retail AmericaDozer ActiveBody MaxHealth.
 #[cfg(test)]
 pub const DOZER_MAX_HEALTH: f32 = 250.0;
-/// Retail AmericaDozer VisionRange / ShroudClearingRange residual.
+/// Retail AmericaDozer VisionRange / ShroudClearingRange.
 #[cfg(test)]
 pub const DOZER_VISION_RANGE: f32 = 200.0;
-/// Retail AmericaDozer TransportSlotCount residual.
+/// Retail AmericaDozer TransportSlotCount.
 #[cfg(test)]
 pub const DOZER_TRANSPORT_SLOT_COUNT: u32 = 5;
 /// Retail AmericaDozer CommandSet residual name.
@@ -225,26 +225,26 @@ pub const DOZER_COMMAND_SET: &str = "AmericaDozerCommandSet";
 /// Retail AmericaDozer Locomotor residual name.
 #[cfg(test)]
 pub const DOZER_LOCOMOTOR: &str = "AmericaVehicleDozerLocomotor";
-/// Retail DozerAIUpdate RepairHealthPercentPerSecond residual (= 2%).
+/// Retail DozerAIUpdate RepairHealthPercentPerSecond (= 2%).
 #[cfg(test)]
 pub const DOZER_REPAIR_HEALTH_PERCENT_PER_SEC: f32 = 0.02;
-/// Retail BoredTime residual (msec).
+/// Retail BoredTime (msec).
 #[cfg(test)]
 pub const DOZER_BORED_TIME_MS: u32 = 5000;
 /// BoredTime 5000ms → 150 frames.
 #[cfg(test)]
 pub const DOZER_BORED_TIME_FRAMES: u32 = 150;
-/// Retail BoredRange residual.
+/// Retail BoredRange.
 #[cfg(test)]
 pub const DOZER_BORED_RANGE: f32 = 150.0;
 
-/// Retail GameData.ini MinDistFromEdgeOfMapForBuild residual.
+/// Retail GameData.ini MinDistFromEdgeOfMapForBuild.
 pub const MIN_DIST_FROM_EDGE_OF_MAP_FOR_BUILD: f32 = 30.0;
-/// Retail GameData.ini SupplyBuildBorder residual.
+/// Retail GameData.ini SupplyBuildBorder.
 pub const SUPPLY_BUILD_BORDER: f32 = 20.0;
-/// Retail GameData.ini AllowedHeightVariationForBuilding residual.
+/// Retail GameData.ini AllowedHeightVariationForBuilding.
 pub const ALLOWED_HEIGHT_VARIATION_FOR_BUILDING: f32 = 10.0;
-/// Retail GameData.ini MaxLineBuildObjects residual.
+/// Retail GameData.ini MaxLineBuildObjects.
 #[cfg(test)]
 pub const MAX_LINE_BUILD_OBJECTS: u32 = 50;
 
@@ -266,7 +266,7 @@ pub const DOZER_MOVING_TO_BUILD_DOCK_LOCATION: i32 = 1;
 #[cfg(test)]
 pub const DOZER_DO_BUILD_AT_DOCK: i32 = 2;
 
-/// Construction progress residual: one exclusive dozer × power_factor × BuildSpeed.
+/// Construction progress: one exclusive dozer × power_factor × BuildSpeed.
 ///
 /// C++ DozerAIUpdate.cpp:305 refuses a second builder (`getBuilderID() != dozer`).
 /// `dozer_count` is clamped to 1 so stacked builders cannot accelerate a structure.
@@ -312,58 +312,58 @@ pub fn is_dozer_build_template(name: &str) -> bool {
 /// Retail SpecialPower template residual name (Ranger).
 #[cfg(test)]
 pub const CAPTURE_SPECIAL_POWER_RANGER: &str = "SpecialAbilityRangerCaptureBuilding";
-/// Retail SpecialPower enum residual.
+/// Retail SpecialPower enum.
 #[cfg(test)]
 pub const CAPTURE_SPECIAL_POWER_ENUM: &str = "SPECIAL_INFANTRY_CAPTURE_BUILDING";
-/// Retail upgrade gate residual.
+/// Retail upgrade gate.
 #[cfg(test)]
 pub const UPGRADE_INFANTRY_CAPTURE_BUILDING: &str = "Upgrade_InfantryCaptureBuilding";
 /// Retail CommandButton residual name.
 #[cfg(test)]
 pub const CAPTURE_COMMAND_BUTTON: &str = "Command_AmericaRangerCaptureBuilding";
-/// Retail CursorName residual.
+/// Retail CursorName.
 #[cfg(test)]
 pub const CAPTURE_CURSOR_NAME: &str = "CaptureBuilding";
-/// Retail TextLabel residual.
+/// Retail TextLabel.
 #[cfg(test)]
 pub const CAPTURE_TEXT_LABEL: &str = "CONTROLBAR:CaptureBuilding";
-/// Retail ButtonImage residual.
+/// Retail ButtonImage.
 #[cfg(test)]
 pub const CAPTURE_BUTTON_IMAGE: &str = "SSCaptureBuilding";
 
-/// Retail SpecialPower ReloadTime residual (msec).
+/// Retail SpecialPower ReloadTime (msec).
 #[cfg(test)]
 pub const CAPTURE_RELOAD_MS: u32 = 15_000;
 /// ReloadTime 15000ms → 450 frames.
 #[cfg(test)]
 pub const CAPTURE_RELOAD_FRAMES: u32 = 450;
-/// Retail SpecialAbilityUpdate StartAbilityRange residual.
+/// Retail SpecialAbilityUpdate StartAbilityRange.
 #[cfg(test)]
 pub const CAPTURE_START_ABILITY_RANGE: f32 = 5.0;
-/// Retail UnpackTime residual (msec).
+/// Retail UnpackTime (msec).
 #[cfg(test)]
 pub const CAPTURE_UNPACK_MS: u32 = 3_000;
 /// Unpack 3000ms → 90 frames.
 #[cfg(test)]
 pub const CAPTURE_UNPACK_FRAMES: u32 = 90;
-/// Retail PreparationTime residual (msec).
+/// Retail PreparationTime (msec).
 #[cfg(test)]
 pub const CAPTURE_PREP_MS: u32 = 20_000;
 /// Prep 20000ms → 600 frames.
 #[cfg(test)]
 pub const CAPTURE_PREP_FRAMES: u32 = 600;
-/// Retail PackTime residual (msec).
+/// Retail PackTime (msec).
 #[cfg(test)]
 pub const CAPTURE_PACK_MS: u32 = 2_000;
 /// Pack 2000ms → 60 frames.
 #[cfg(test)]
 pub const CAPTURE_PACK_FRAMES: u32 = 60;
-/// Retail AwardXPForTriggering residual (Ranger).
+/// Retail AwardXPForTriggering (Ranger).
 pub const CAPTURE_AWARD_XP: u32 = 15;
-/// Retail DoCaptureFX residual.
+/// Retail DoCaptureFX.
 #[cfg(test)]
 pub const CAPTURE_DO_FX: bool = true;
-/// Retail InitiateSound residual.
+/// Retail InitiateSound.
 #[cfg(test)]
 pub const CAPTURE_INITIATE_SOUND: &str = "RangerVoiceCapture";
 /// Total capture channel residual frames (unpack + prep + pack).
@@ -411,41 +411,41 @@ pub const CHINA_POWER_PLANT_TEMPLATE: &str = "ChinaPowerPlant";
 #[cfg(test)]
 pub const UPGRADE_AMERICA_ADVANCED_CONTROL_RODS: &str = "Upgrade_AmericaAdvancedControlRods";
 
-/// America Cold Fusion EnergyProduction residual.
+/// America Cold Fusion EnergyProduction.
 #[cfg(test)]
 pub const AMERICA_POWER_ENERGY_PRODUCTION: i32 = 5;
-/// America Cold Fusion EnergyBonus residual (control rods).
+/// America Cold Fusion EnergyBonus (control rods).
 #[cfg(test)]
 pub const AMERICA_POWER_ENERGY_BONUS: i32 = 5;
-/// America BuildCost residual.
+/// America BuildCost.
 #[cfg(test)]
 pub const AMERICA_POWER_BUILD_COST: u32 = 800;
-/// America BuildTime residual (seconds).
+/// America BuildTime (seconds).
 #[cfg(test)]
 pub const AMERICA_POWER_BUILD_TIME_SEC: f32 = 10.0;
-/// America MaxHealth residual.
+/// America MaxHealth.
 #[cfg(test)]
 pub const AMERICA_POWER_MAX_HEALTH: f32 = 800.0;
-/// America PowerPlantUpdate RodsExtendTime residual (msec → parseDuration).
+/// America PowerPlantUpdate RodsExtendTime (msec → parseDuration).
 #[cfg(test)]
 pub const AMERICA_POWER_RODS_EXTEND_MS: u32 = 600;
 /// RodsExtendTime 600ms → 18 frames.
 #[cfg(test)]
 pub const AMERICA_POWER_RODS_EXTEND_FRAMES: u32 = 18;
 
-/// China Nuclear Reactor EnergyProduction residual.
+/// China Nuclear Reactor EnergyProduction.
 #[cfg(test)]
 pub const CHINA_POWER_ENERGY_PRODUCTION: i32 = 10;
-/// China BuildCost residual.
+/// China BuildCost.
 #[cfg(test)]
 pub const CHINA_POWER_BUILD_COST: u32 = 1000;
-/// China BuildTime residual (seconds).
+/// China BuildTime (seconds).
 #[cfg(test)]
 pub const CHINA_POWER_BUILD_TIME_SEC: f32 = 10.0;
-/// China MaxHealth residual.
+/// China MaxHealth.
 #[cfg(test)]
 pub const CHINA_POWER_MAX_HEALTH: f32 = 1500.0;
-/// China RodsExtendTime residual (msec).
+/// China RodsExtendTime (msec).
 #[cfg(test)]
 pub const CHINA_POWER_RODS_EXTEND_MS: u32 = 1;
 /// China RodsExtendTime 1ms → 1 frame (ceil).
@@ -476,25 +476,25 @@ pub fn is_power_plant_template(name: &str) -> bool {
 // 6. Command center residual peels
 // ---------------------------------------------------------------------------
 
-/// Retail America/China/GLA CommandCenter BuildCost residual.
+/// Retail America/China/GLA CommandCenter BuildCost.
 #[cfg(test)]
 pub const COMMAND_CENTER_BUILD_COST: u32 = 2000;
-/// Retail CommandCenter BuildTime residual (seconds).
+/// Retail CommandCenter BuildTime (seconds).
 #[cfg(test)]
 pub const COMMAND_CENTER_BUILD_TIME_SEC: f32 = 45.0;
 /// Retail CommandCenter BuildTime residual frames.
 #[cfg(test)]
 pub const COMMAND_CENTER_BUILD_TIME_FRAMES: u32 = 1350;
-/// Retail CommandCenter EnergyProduction residual (free).
+/// Retail CommandCenter EnergyProduction (free).
 #[cfg(test)]
 pub const COMMAND_CENTER_ENERGY_PRODUCTION: i32 = 0;
-/// Retail CommandCenter MaxHealth residual.
+/// Retail CommandCenter MaxHealth.
 #[cfg(test)]
 pub const COMMAND_CENTER_MAX_HEALTH: f32 = 5000.0;
-/// Retail CommandCenter VisionRange / ShroudClearingRange residual.
+/// Retail CommandCenter VisionRange / ShroudClearingRange.
 #[cfg(test)]
 pub const COMMAND_CENTER_VISION_RANGE: f32 = 300.0;
-/// Retail ExperienceValue residual (all ranks).
+/// Retail ExperienceValue (all ranks).
 #[cfg(test)]
 pub const COMMAND_CENTER_EXPERIENCE_VALUE: u32 = 200;
 
@@ -505,17 +505,17 @@ pub const AMERICA_COMMAND_CENTER_TEMPLATE: &str = "AmericaCommandCenter";
 pub const CHINA_COMMAND_CENTER_TEMPLATE: &str = "ChinaCommandCenter";
 #[cfg(test)]
 pub const GLA_COMMAND_CENTER_TEMPLATE: &str = "GLACommandCenter";
-/// Retail USA CommandSet residual.
+/// Retail USA CommandSet.
 #[cfg(test)]
 pub const AMERICA_COMMAND_CENTER_COMMAND_SET: &str = "AmericaCommandCenterCommandSet";
-/// Retail radar grant upgrade residual (USA CC).
+/// Retail radar grant upgrade (USA CC).
 #[cfg(test)]
 pub const UPGRADE_AMERICA_RADAR: &str = "Upgrade_AmericaRadar";
 
-/// Retail GameData.ini CommandCenterHealRange residual.
+/// Retail GameData.ini CommandCenterHealRange.
 #[cfg(test)]
 pub const COMMAND_CENTER_HEAL_RANGE: f32 = 500.0;
-/// Retail GameData.ini CommandCenterHealAmount residual (HP per logic frame).
+/// Retail GameData.ini CommandCenterHealAmount (HP per logic frame).
 #[cfg(test)]
 pub const COMMAND_CENTER_HEAL_AMOUNT_PER_FRAME: f32 = 0.01;
 
@@ -555,7 +555,7 @@ pub fn is_command_center_template(name: &str) -> bool {
 }
 
 // ---------------------------------------------------------------------------
-// SupplyWarehouseCreate / SupplyCenterCreate residuals
+// SupplyWarehouseCreate / SupplyCenterCreate
 // ---------------------------------------------------------------------------
 
 /// C++ SupplyWarehouseCreate::onCreate — register warehouse with starting boxes.
@@ -585,7 +585,7 @@ pub fn starting_boxes_for_supply_template(template_name: &str) -> Option<u32> {
     None
 }
 
-/// Convert starting boxes to host stored_supplies residual (boxes × value).
+/// Convert starting boxes to host stored_supplies (boxes × value).
 pub fn starting_supplies_for_template(template_name: &str) -> Option<u32> {
     starting_boxes_for_supply_template(template_name)
         .map(|boxes| (boxes as u32).saturating_mul(VALUE_PER_SUPPLY_BOX as u32))

@@ -87,7 +87,7 @@ impl GameLogic {
                 140,
             );
         }
-        let _ = slot; // slot honesty counted in apply_minigunner_residual_at
+        let _ = slot; // slot honesty counted in apply_minigunner_at
     }
 
     /// Refresh RPG Trooper residual from current AP Rockets upgrade tag.

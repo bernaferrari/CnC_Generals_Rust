@@ -101,7 +101,7 @@ impl<'a> CommandExecutor<'a> {
     ) -> generals_sim::GameLogicResult<bool> {
         let unit_in_tunnel = self
             .game_logic
-            .tunnel_network_residual()
+            .tunnel_network_registry()
             .player_holding_unit(unit_id)
             .is_some();
         let previous_container = self.game_logic.host_object(unit_id).and_then(|unit| {
@@ -121,7 +121,7 @@ impl<'a> CommandExecutor<'a> {
             }
         }
 
-        // Wave 233: stop-moving + order-target via GameLogic authority API.
+        // Stop-moving + order-target via GameLogic authority API.
         self.game_logic
             .unit_command_stop_moving_order_target(unit_id, Some(target_id))?;
         // C++ AIEnterState enters immediately when the unit is already
@@ -228,12 +228,12 @@ impl<'a> CommandExecutor<'a> {
         );
         let in_tunnel = self
             .game_logic
-            .tunnel_network_residual()
+            .tunnel_network_registry()
             .player_holding_unit(id)
             .is_some();
         let in_cave = self
             .game_logic
-            .cave_system_residual()
+            .cave_networks()
             .index_holding_unit(id)
             .is_some();
         is_contained
@@ -289,7 +289,7 @@ impl<'a> CommandExecutor<'a> {
                     passengers
                 } else if selected_obj.is_cave_style_container() {
                     self.game_logic
-                        .cave_system_residual()
+                        .cave_networks()
                         .contained_for_index(selected_obj.cave_index)
                 } else {
                     selected_obj.contained_units()
@@ -324,12 +324,12 @@ impl<'a> CommandExecutor<'a> {
             );
             let in_tunnel = self
                 .game_logic
-                .tunnel_network_residual()
+                .tunnel_network_registry()
                 .player_holding_unit(selected_id)
                 .is_some();
             let in_cave = self
                 .game_logic
-                .cave_system_residual()
+                .cave_networks()
                 .index_holding_unit(selected_id)
                 .is_some();
             if !is_contained && !in_tunnel && !in_cave {
@@ -342,11 +342,11 @@ impl<'a> CommandExecutor<'a> {
             let container_id = selected_obj.container_id().or_else(|| {
                 if in_cave {
                     self.game_logic
-                        .cave_system_residual()
+                        .cave_networks()
                         .index_holding_unit(selected_id)
                         .and_then(|idx| {
                             self.game_logic
-                                .cave_system_residual()
+                                .cave_networks()
                                 .cave_ids_for_index(idx)
                                 .into_iter()
                                 .next()
@@ -471,7 +471,7 @@ impl<'a> CommandExecutor<'a> {
         })
     }
 
-    /// C++ AIGroup::groupMoveToAndEvacuate / AndExit residual.
+    /// C++ AIGroup::groupMoveToAndEvacuate / AndExit.
     /// Path capable containers to `destination`, then unload on arrival.
     /// `and_exit` marks the transport for self-removal after unload (script exit residual).
     pub(crate) fn execute_move_to_and_evacuate(

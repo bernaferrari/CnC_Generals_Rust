@@ -127,7 +127,7 @@ impl ScriptActionHandler for MissionScriptActionHandler {
         // Live GAME_SHELL installs this handler (initialize_scripts), not
         // GameClientScriptActionHandler. C++ PLAY_SOUND_EFFECT always reaches
         // TheAudio via doPlaySoundEffect (setIsLogicalAudio + local player).
-        // Do not drain a second unlocal leftover_world_sfx_event / rodio play.
+        // Do not drain a second unlocal world_sfx_event / rodio play.
         let result = game_client::core::script_action_handler::GameClientScriptActionHandler::for_world(
             self.world.as_ref().and_then(std::sync::Weak::upgrade).as_ref(),
         )

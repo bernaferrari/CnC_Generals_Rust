@@ -551,7 +551,7 @@ pub struct PresentationWorldEnv {
     #[serde(default)]
     pub authored_scorches: Vec<PresentationTerrainScorch>,
     pub map_name: String,
-    /// Wave 509: snow weather residual for mesh model-condition SNOW bank.
+    /// Snow weather residual for mesh model-condition SNOW bank.
     #[serde(default)]
     pub is_snow: bool,
     /// Raw TIME_OF_DAY_NIGHT observation (indicator colors, ambient sound),
@@ -565,7 +565,7 @@ pub struct PresentationWorldEnv {
     pub world_min: [f32; 3],
     pub world_max: [f32; 3],
     pub heightmap_hint: Option<String>,
-    /// Script/map skybox enable residual.
+    /// Script/map skybox enable.
     pub skybox_enabled: bool,
     /// Optional skybox texture names (front, back, left, right, top).
     pub skybox_textures: Option<[String; 5]>,
@@ -613,7 +613,7 @@ pub struct PresentationWorldEnv {
     /// First N map-object template names for model prewarm (observe path).
     /// Fail-closed: not full ThingTemplate graph.
     pub prewarm_template_names: Arc<[String]>,
-    /// Coarse height samples for minimap/terrain residual (row-major, width×height).
+    /// Coarse height samples for minimap/terrain (row-major, width×height).
     /// Fail-closed: not full SAGE heightmap mesh / bilinear retail sample grid.
     pub height_grid_w: u32,
     pub height_grid_h: u32,

@@ -277,7 +277,7 @@ fn alnum_lower(s: &str) -> String {
 
 /// Whether residual unit can receive Strategy Center army battle-plan bonuses.
 ///
-/// Retail BattlePlanUpdate ValidMemberKindOf / InvalidMemberKindOf residual:
+/// Retail BattlePlanUpdate ValidMemberKindOf / InvalidMemberKindOf:
 /// - Valid: INFANTRY | CAN_ATTACK | VEHICLE
 /// - Invalid: DOZER | STRUCTURE | AIRCRAFT | DRONE
 /// Host residual also requires same-team + alive + not under construction.

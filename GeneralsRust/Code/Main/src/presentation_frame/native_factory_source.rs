@@ -195,8 +195,8 @@ impl GameLogic {
                 0
             },
             garrisoned_ids: object.contained_units().iter().map(|id| id.0).collect(),
-            emoticon_name: object.emoticon_name.clone(),
-            emoticon_frames_left: object.emoticon_frames_left,
+            emoticon_name: object.emoticon.name.clone(),
+            emoticon_frames_left: object.emoticon.frames_left,
             formation_id: object.formation_id,
             caption: crate::command_executor::host_beacon_caption(self, id).unwrap_or_default(),
             draw_module_names: models.module_class_names(),

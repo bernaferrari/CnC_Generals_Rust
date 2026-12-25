@@ -5,7 +5,7 @@
 //! - DepositAmount residual **20**, DepositTiming residual **2000 ms → 60 frames**
 //!   at 30 FPS logic.
 //! - Fake black markets (`*Fake*BlackMarket*`) residual-skip (ActualMoney=No).
-//! - AutoDeposit floating cash text residual: host `+$N` at building pos + Z **10**,
+//! - AutoDeposit floating cash text: host `+$N` at building pos + Z **10**,
 //!   player color RGB + alpha **230** (presentation state, not full InGameUI draw).
 //!
 //! Residual STEALTHED local-player display gate (AutoDepositUpdate shared):
@@ -54,7 +54,7 @@ pub const BLACK_MARKET_FLOATING_TEXT_ADD_CASH_KEY: &str = "GUI:AddCash";
 #[cfg(test)]
 pub const BLACK_MARKET_FLOATING_TEXT_ALPHA: u8 = 230;
 
-/// Retail InitialCaptureBonus residual (0 for GLABlackMarket).
+/// Retail InitialCaptureBonus (0 for GLABlackMarket).
 pub const BLACK_MARKET_INITIAL_CAPTURE_BONUS: u32 = 0;
 
 /// Retail compatibility values for synthetic black-market templates. The
@@ -135,7 +135,7 @@ pub struct HostBlackMarketRegistry {
     /// Floating cash text residual descriptors spawned this session.
     pub floating_texts: Vec<HostAutoDepositFloatingText>,
     pub floating_texts_total: u32,
-    /// Floating cash text suppressed by STEALTHED local display gate residual.
+    /// Floating cash text suppressed by STEALTHED local display gate.
     pub floating_texts_suppressed: u32,
     pub geometry_scatter_applications: u32,
     /// Next absolute logic frame each market may deposit.
@@ -234,7 +234,7 @@ impl HostBlackMarketRegistry {
         }
     }
 
-    /// Record STEALTHED local-player display gate residual (text hidden).
+    /// Record STEALTHED local-player display gate (text hidden).
     pub fn record_floating_text_suppressed(&mut self) {
         self.floating_texts_suppressed = self.floating_texts_suppressed.saturating_add(1);
     }
@@ -315,7 +315,7 @@ mod tests {
     }
 
     #[test]
-    fn floating_text_residual_constants() {
+    fn floating_text_constants() {
         assert_eq!(BLACK_MARKET_FLOATING_TEXT_ADD_CASH_KEY, "GUI:AddCash");
         assert!((BLACK_MARKET_FLOATING_TEXT_Z_OFFSET - 10.0).abs() < 0.01);
         assert_eq!(BLACK_MARKET_FLOATING_TEXT_ALPHA, 230);

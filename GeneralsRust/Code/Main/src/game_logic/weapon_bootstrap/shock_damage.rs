@@ -1,8 +1,8 @@
-/// C++ Weapon.ini ShockWaveAmount residual (Regular).
+/// C++ Weapon.ini ShockWaveAmount (Regular).
 ///
 /// Fail-closed: impulse residual on splash victims only — not full PhysicsBehavior
 /// / ground-scrape matrix.
-/// C++ Object::attemptDamage shockwave force residual (Object.cpp:1811-1822).
+/// C++ Object::attemptDamage shockwave force (Object.cpp:1811-1822).
 ///
 /// `source` is the FIRER (`victimPos - sourcePos` in Weapon.cpp:1385-1430),
 /// not the blast epicenter. Distance saturates at `radius` so a Tomahawk

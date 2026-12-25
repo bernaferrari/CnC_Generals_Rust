@@ -84,7 +84,7 @@ impl GameLogic {
     /// Factory module list when loaded; else combat/mobile heuristic so stunned
     /// infantry and turret structures still receive Guard/Hunt-with-button.
     pub(crate) fn host_unit_has_ai_update(unit: &crate::game_logic::Object) -> bool {
-        match leftover_template_has_ai_update(&unit.template_name) {
+        match template_has_ai_update(&unit.template_name) {
             Some(has) => has,
             None => {
                 if unit.is_kind_of(KindOf::Mine) || unit.is_kind_of(KindOf::Projectile) {
@@ -122,7 +122,7 @@ impl GameLogic {
         if !Self::host_unit_has_ai_update(unit) {
             return false;
         }
-        match leftover_template_has_command_button_hunt(&unit.template_name) {
+        match template_has_command_button_hunt(&unit.template_name) {
             Some(false) => return false,
             Some(true) => {}
             None => {
@@ -151,7 +151,7 @@ impl GameLogic {
             .as_deref()
             .filter(|s| !s.is_empty())
             .map(str::to_string)
-            .or_else(|| leftover_template_command_set(&unit.template_name));
+            .or_else(|| template_command_set(&unit.template_name));
         let Some(set_name) = set_name else {
             return leftover_template_known(&unit.template_name).map(|_| false);
         };
@@ -166,7 +166,7 @@ impl GameLogic {
     }
 
     #[cfg(test)]
-    /// C++ CommandButtonHuntUpdate::update residual.
+    /// C++ CommandButtonHuntUpdate::update.
     pub fn tick_command_button_hunt_updates(&mut self) {
         self.tick_command_button_hunt_updates_with_effects(
             &mut crate::game_logic::ScriptPresentationEffects::default(),
@@ -704,7 +704,7 @@ fn leftover_template_known(template_name: &str) -> Option<()> {
     factory.find_effective_template(template_name).map(|_| ())
 }
 
-fn leftover_template_has_named_module(template_name: &str, module: &str) -> Option<bool> {
+fn template_has_named_module(template_name: &str, module: &str) -> Option<bool> {
     let guard = game_engine::common::thing::thing_factory::try_get_thing_factory()?;
     let factory = guard.as_ref()?;
     let tmpl = factory.find_effective_template(template_name)?;
@@ -712,25 +712,25 @@ fn leftover_template_has_named_module(template_name: &str, module: &str) -> Opti
     Some(tmpl.get_behavior_module_info().iter().any(|entry| {
         let name = entry.name.as_str();
         name.eq_ignore_ascii_case(module)
-            || (want == "aiupdate" && leftover_module_is_ai_update(name))
+            || (want == "aiupdate" && module_is_ai_update(name))
     }))
 }
 
-fn leftover_module_is_ai_update(name: &str) -> bool {
+fn module_is_ai_update(name: &str) -> bool {
     name.eq_ignore_ascii_case("AIUpdateInterface")
         || name.eq_ignore_ascii_case("AIUpdate")
         || name.to_ascii_lowercase().ends_with("aiupdate")
 }
 
-fn leftover_template_has_ai_update(template_name: &str) -> Option<bool> {
-    leftover_template_has_named_module(template_name, "AIUpdate")
+fn template_has_ai_update(template_name: &str) -> Option<bool> {
+    template_has_named_module(template_name, "AIUpdate")
 }
 
-fn leftover_template_has_command_button_hunt(template_name: &str) -> Option<bool> {
-    leftover_template_has_named_module(template_name, "CommandButtonHuntUpdate")
+fn template_has_command_button_hunt(template_name: &str) -> Option<bool> {
+    template_has_named_module(template_name, "CommandButtonHuntUpdate")
 }
 
-fn leftover_template_command_set(template_name: &str) -> Option<String> {
+fn template_command_set(template_name: &str) -> Option<String> {
     let guard = game_engine::common::thing::thing_factory::try_get_thing_factory()?;
     let factory = guard.as_ref()?;
     let tmpl = factory.find_effective_template(template_name)?;

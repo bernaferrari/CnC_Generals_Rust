@@ -18,7 +18,7 @@ impl Object {
             self.battle_bus_body =
                 Some(crate::game_logic::host_battle_bus::HostBattleBusBodyData::new());
         }
-        // First-life max health residual (UndeadBody / ActiveBody).
+        // First-life max health (UndeadBody / ActiveBody).
         if self.health.maximum < crate::game_logic::host_battle_bus::BATTLE_BUS_MAX_HEALTH {
             self.health.maximum = crate::game_logic::host_battle_bus::BATTLE_BUS_MAX_HEALTH;
             self.health.current = crate::game_logic::host_battle_bus::BATTLE_BUS_MAX_HEALTH;

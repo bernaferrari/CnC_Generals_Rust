@@ -1,6 +1,6 @@
 //! Typed snapshots of PlayerList and TeamFactory state.
 
-use crate::game_logic::host_upgrade_module_residuals::KindOfProductionCostChange;
+use crate::game_logic::host_upgrade_module::KindOfProductionCostChange;
 use crate::game_logic::{GameLogic, ObjectId, Player, PlayerSideRole};
 use crate::save_load::{SaveLoadError, SaveLoadResult};
 use serde::{Deserialize, Serialize};
@@ -614,7 +614,7 @@ fn validate_team_factory_restore(
     Ok(())
 }
 
-pub(super) fn apply_teams_to_leftover(
+pub(super) fn apply_teams_to_factory(
     team_factory: &gamelogic::team::TeamFactoryHandle,
     persist: &TeamFactoryChunkPersist,
 ) -> SaveLoadResult<()> {
@@ -933,7 +933,7 @@ mod tests {
             }],
         };
 
-        assert!(apply_teams_to_leftover(&factory_handle, &persist).is_err());
+        assert!(apply_teams_to_factory(&factory_handle, &persist).is_err());
         let factory = factory_handle.lock().unwrap();
         let prototype = factory.find_team_prototype("Shared").unwrap();
         assert_eq!(prototype.get_production_priority(), original_priority);
@@ -989,7 +989,7 @@ mod tests {
             ..TeamFactoryChunkPersist::default()
         };
 
-        apply_teams_to_leftover(&factory_handle, &persist).expect("restore prototype orders");
+        apply_teams_to_factory(&factory_handle, &persist).expect("restore prototype orders");
         let factory = factory_handle.lock().unwrap();
         assert_eq!(factory.prototype_names(), factory_order);
         assert_eq!(

@@ -4,7 +4,7 @@ use super::*;
 
 impl GameLogic {
     /// C++ ProneUpdate residual countdown + NO_ATTACK / PRONE condition.
-    /// C++ OCL DeliveryDecal residual: create radius decal on SW host.
+    /// C++ OCL DeliveryDecal: create radius decal on SW host.
     pub fn create_delivery_radius_decal(&mut self, host_id: ObjectId, target_pos: Vec3) -> bool {
         self.create_delivery_radius_decal_with_radius(host_id, target_pos, 0.0)
     }
@@ -103,9 +103,9 @@ impl GameLogic {
         }
     }
 
-    /// C++ RadiusDecalUpdate::update residual.
-    /// C++ CheckpointUpdate residual (open gate for allies when clear of enemies).
-    /// C++ SpectreGunshipDeploymentUpdate::initiateIntent residual (default
+    /// C++ RadiusDecalUpdate::update.
+    /// C++ CheckpointUpdate (open gate for allies when clear of enemies).
+    /// C++ SpectreGunshipDeploymentUpdate::initiateIntent (default
     /// Level2 tier — the no-science-context entry; retail default OrbitTime).
     pub fn initiate_spectre_gunship_deployment(
         &mut self,
@@ -133,7 +133,7 @@ impl GameLogic {
         )
     }
 
-    /// C++ SpectreGunshipDeploymentUpdate::initiateIntent residual.
+    /// C++ SpectreGunshipDeploymentUpdate::initiateIntent.
     ///
     /// The first passing deployment module spawns ITS GunshipTemplateName:
     /// AirF hosts resolve the module from the unlocked science tier
@@ -241,7 +241,7 @@ impl GameLogic {
             }
             g.template_mut().add_kind_of(KindOf::Selectable);
             g.set_orientation_with_partition_owner(plan.orientation, &mut self.partition_manager);
-            // Preferred altitude residual.
+            // Preferred altitude.
             let mut p = g.get_position();
             p.y = plan.spawn_pos.y;
             let _ = g;
@@ -290,13 +290,13 @@ impl GameLogic {
                 flight.door_opening,
                 flight.afterburners_on,
             );
-            crate::game_logic::host_upgrade_module_residuals::apply_choose_locomotor_set_in(
+            crate::game_logic::host_upgrade_module::apply_choose_locomotor_set_in(
                 g,
-                crate::game_logic::host_upgrade_module_residuals::HostLocomotorSetKind::Panic,
+                crate::game_logic::host_upgrade_module::HostLocomotorSetKind::Panic,
                 false,
                 self.locomotor_definitions.receiving(),
             );
-            g.spectre_gunship_update = Some(flight);
+            g.spectre_gunship_update = Some(Box::new(flight));
         }
         if let Some(dep) = self
             .objects
@@ -332,7 +332,7 @@ impl GameLogic {
         presentation_effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) {
         use crate::game_logic::host_spectre_gunship_update::apply_spectre_door_and_afterburner;
-        use crate::game_logic::host_upgrade_module_residuals::HostLocomotorSetKind;
+        use crate::game_logic::host_upgrade_module::HostLocomotorSetKind;
         let frame = self.frame as u32;
         let draw_icon_ui = self.get_draw_icon_ui();
         let ids: Vec<ObjectId> = self
@@ -390,7 +390,7 @@ impl GameLogic {
                 );
             }
             apply_spectre_door_and_afterburner(o, tick.door_opening, tick.afterburners_on);
-            crate::game_logic::host_upgrade_module_residuals::apply_choose_locomotor_set_in(
+            crate::game_logic::host_upgrade_module::apply_choose_locomotor_set_in(
                 o,
                 if tick.panic_loco {
                     HostLocomotorSetKind::Panic

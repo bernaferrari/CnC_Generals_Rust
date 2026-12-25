@@ -378,7 +378,7 @@ fn retail_fire_field_ocl_creates_the_authored_object_for_the_source_team() {
 }
 
 #[test]
-fn mixed_ocl_still_creates_supported_nuggets_when_one_needs_leftover_physics() {
+fn mixed_ocl_still_creates_supported_nuggets_when_one_needs_physics() {
     // C++ ObjectCreationList.cpp:1524-1534 createInternal runs every nugget.
     // A leftover-physics CreateDebris must not drop the CreateObject spawn.
     let ini = r#"
@@ -710,7 +710,7 @@ fn overlord_gattling_independent_acquire_not_stacked_primary() {
     let hp_before = logic.host_object(victim).unwrap().health.current;
     logic.set_current_frame(30);
     logic
-        .try_transport_passenger_residual_fire_with_effects(
+        .try_transport_passenger_fire_with_effects(
             turret,
             &mut crate::game_logic::ScriptPresentationEffects::default(),
         )

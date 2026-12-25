@@ -144,7 +144,7 @@ pub fn run_boot_to_shell_menu(timeout: Duration, options: &SmokeOptions) -> Exec
 
 /// Boot to shell, start a skirmish, and stop once a retail (non-shell) map is InGame.
 ///
-/// P0 hq-x1j4u.9.2 gate. Skips the gameplay command chain so debug builds are not
+/// gate. Skips the gameplay command chain so debug builds are not
 /// held in the post-load update hot path longer than needed for the latch.
 pub fn run_load_retail_skirmish_map(timeout: Duration, options: &SmokeOptions) -> ExecutableSmokeResult {
     run_executable_smoke_with_launch_and_driver(
@@ -158,7 +158,7 @@ pub fn run_load_retail_skirmish_map(timeout: Duration, options: &SmokeOptions) -
 
 /// Load a retail skirmish map, then issue select/move/attack on the live host.
 ///
-/// P0 hq-x1j4u.9.3 gate. Stops after the three order residuals latch (does not
+/// gate. Stops after the three order residuals latch (does not
 /// walk the full retail command ladder).
 pub fn run_issue_player_orders(timeout: Duration, options: &SmokeOptions) -> ExecutableSmokeResult {
     run_executable_smoke_with_launch_and_driver(
@@ -172,7 +172,6 @@ pub fn run_issue_player_orders(timeout: Duration, options: &SmokeOptions) -> Exe
 
 /// Retail skirmish with concurrent human move orders and AI activity residual.
 ///
-/// P0 hq-x1j4u.9.5 gate.
 pub fn run_ai_opponent_skirmish(timeout: Duration, options: &SmokeOptions) -> ExecutableSmokeResult {
     run_executable_smoke_with_launch_and_driver(
         timeout,
@@ -185,7 +184,7 @@ pub fn run_ai_opponent_skirmish(timeout: Duration, options: &SmokeOptions) -> Ex
 
 /// Retail skirmish save → load (fresh staged GameLogic) → restore assert → post-load order.
 ///
-/// P0 hq-x1j4u.9.7 gate. Uses production-host quicksave/quickload so load goes
+/// gate. Uses production-host quicksave/quickload so load goes
 /// through the same staged-candidate path as the UI load.
 pub fn run_retail_skirmish_save_load(timeout: Duration, options: &SmokeOptions) -> ExecutableSmokeResult {
     run_executable_smoke_with_launch_and_driver(
@@ -199,7 +198,7 @@ pub fn run_retail_skirmish_save_load(timeout: Duration, options: &SmokeOptions) 
 
 /// Windowed Lone Eagle present sit-through (≥60s) with selected unit + stable render items.
 ///
-/// P0 hq-x1j4u.9.6 gate. Uses `-runtime_host=windowed`. Saves a screenshot under
+/// gate. Uses `-runtime_host=windowed`. Saves a screenshot under
 /// `GeneralsRust/artifacts/` (or `GENERALS_PRESENT_SCREENSHOT`) when capture works.
 pub fn run_present_skirmish_frame(timeout: Duration, options: &SmokeOptions) -> ExecutableSmokeResult {
     run_executable_smoke_with_launch_and_driver(

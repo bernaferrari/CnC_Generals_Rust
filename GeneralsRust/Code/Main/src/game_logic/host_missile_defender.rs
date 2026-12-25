@@ -1,4 +1,4 @@
-//! Host USA Missile Defender residual (missile primary + laser guided secondary).
+//! Host USA Missile Defender (missile primary + laser guided secondary).
 //!
 //! - `AmericaInfantryMissileDefender` / USA_ / SupW_ variants spawn with PRIMARY
 //!   `MissileDefenderMissileWeapon` (dmg **40** / radius **5** / range **175** /
@@ -6,9 +6,9 @@
 //!   `MissileDefenderLaserGuidedMissileWeapon` (dmg **40** / radius **5** /
 //!   range **300** / Delay **500**ms → 15 frames / AA+ground).
 //! - Fire residual: intended + PrimaryDamageRadius **5** splash take full PrimaryDamage.
-//! - Laser guided special residual (`SpecialAbilityMissileDefenderLaserGuidedMissiles`):
+//! - Laser guided special (`SpecialAbilityMissileDefenderLaserGuidedMissiles`):
 //!   lock secondary weapon slot + attack target (StartAbilityRange **200** residual).
-//!   SpecialPower ReloadTime **0** residual (no host cooldown gate).
+//!   SpecialPower ReloadTime **0** (no host cooldown gate).
 //!
 //! - Primary residual: dmg **40**/r**5**/range **175**/Delay **1000**ms → **30**f,
 //!   DamageType **INFANTRY_MISSILE**, DeathType **NORMAL**, WeaponSpeed **600**,
@@ -18,7 +18,7 @@
 //! - Laser residual: dmg **40**/r**5**/range **300**/Delay **500**ms → **15**f,
 //!   DamageType **ARMOR_PIERCING**, FireSound **MissileDefenderWeapon**,
 //!   AutoChooseSources SECONDARY **NONE**.
-//! - Laser lock residual: StartAbilityRange **200**, AbilityAbortRange **250**,
+//! - Laser lock: StartAbilityRange **200**, AbilityAbortRange **250**,
 //!   PreparationTime **1000**ms → **30**f, PersistentPrepTime **500**ms → **15**f,
 //!   SpecialObject **LaserBeam**, ReloadTime **0**, InitiateSound
 //!   **MissileDefenderVoiceAttackLaser**.
@@ -56,23 +56,23 @@ pub const MISSILE_DEFENDER_PRIMARY_DELAY_FRAMES: u32 = 30;
 pub const MISSILE_DEFENDER_LASER_DELAY_FRAMES: u32 = 15;
 /// Retail WeaponSpeed residual (missile flight residual; host hits residual-instant).
 pub const MISSILE_DEFENDER_PROJECTILE_SPEED: f32 = 600.0;
-/// Retail ScatterRadiusVsInfantry residual.
+/// Retail ScatterRadiusVsInfantry.
 #[cfg(test)]
 pub const MISSILE_DEFENDER_SCATTER_VS_INFANTRY: f32 = 10.0;
 
 // --- Laser lock residual ---
 
-/// SpecialAbilityUpdate StartAbilityRange residual.
+/// SpecialAbilityUpdate StartAbilityRange.
 pub const LASER_GUIDED_START_ABILITY_RANGE: f32 = 200.0;
-/// SpecialPower ReloadTime residual (msec).
+/// SpecialPower ReloadTime (msec).
 pub const LASER_GUIDED_RELOAD_MS: u32 = 0;
 /// PreparationTime 1000ms → 30 frames.
 pub const LASER_GUIDED_PREP_FRAMES: u32 = 30;
 /// PersistentPrepTime 500ms → 15 frames.
 pub const LASER_GUIDED_PERSISTENT_PREP_FRAMES: u32 = 15;
-/// Retail SpecialObject residual.
+/// Retail SpecialObject.
 pub const LASER_GUIDED_SPECIAL_OBJECT: &str = "LaserBeam";
-/// Retail SpecialObjectAttachToBone residual.
+/// Retail SpecialObjectAttachToBone.
 pub const LASER_GUIDED_ATTACH_BONE: &str = "Muzzle01";
 /// Residual laser special initiate voice.
 pub const LASER_GUIDED_INITIATE_AUDIO: &str = "MissileDefenderVoiceAttackLaser";
@@ -80,7 +80,7 @@ pub const LASER_GUIDED_INITIATE_AUDIO: &str = "MissileDefenderVoiceAttackLaser";
 /// (PreparationTime 1000ms + PersistentPrepTime 500ms → 45f @ 30 FPS).
 pub const LASER_GUIDED_BEAM_LIFETIME_FRAMES: u32 =
     LASER_GUIDED_PREP_FRAMES + LASER_GUIDED_PERSISTENT_PREP_FRAMES;
-/// Retail LaserBeam body residual (presentation Thing; not a combat body).
+/// Retail LaserBeam body (presentation Thing; not a combat body).
 pub const LASER_GUIDED_BEAM_MAX_HEALTH: f32 = 1.0;
 
 // --- Body residual ---
@@ -219,11 +219,11 @@ pub fn missile_defender_splash_damage_at(
 
 /// Whether residual fire should apply Missile Defender residual path.
 #[cfg(test)]
-pub fn should_apply_missile_defender_residual(is_missile_defender: bool) -> bool {
+pub fn should_apply_missile_defender(is_missile_defender: bool) -> bool {
     is_missile_defender
 }
 
-/// Whether unit can issue laser guided special residual.
+/// Whether unit can issue laser guided special.
 pub fn can_activate_laser_guided(is_missile_defender: bool, is_alive: bool) -> bool {
     is_missile_defender && is_alive
 }
@@ -366,8 +366,8 @@ mod tests {
         assert!(!laser_guided_in_start_range(200.1));
         assert!(is_laser_guided_slot(1));
         assert!(!is_laser_guided_slot(0));
-        assert!(should_apply_missile_defender_residual(true));
-        assert!(!should_apply_missile_defender_residual(false));
+        assert!(should_apply_missile_defender(true));
+        assert!(!should_apply_missile_defender(false));
     }
 
     #[test]

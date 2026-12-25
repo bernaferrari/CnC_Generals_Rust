@@ -809,7 +809,7 @@ impl GameLogic {
                 let ai = &self.ai_manager.ai_players[&player];
                 let team = &ai.team_queue[index];
                 let members: Vec<_> = ai
-                    .leftover_instance_member_ids(team.team_id)
+                    .instance_member_ids(team.team_id)
                     .into_iter()
                     .map(ObjectId)
                     .collect();
@@ -850,8 +850,8 @@ impl GameLogic {
         let default = self.default_host_team_instance_name(Some(player), ai.team);
         // CPP transferUnitsTo walks the live linked roster, in its current
         // order. Work-order observations are not team membership.
-        let members = ai.leftover_instance_member_ids(team.team_id);
-        let singleton = ai.leftover_prototype_is_singleton(&team.name);
+        let members = ai.instance_member_ids(team.team_id);
+        let singleton = ai.prototype_is_singleton(&team.name);
         let factory = ai.team_factory.clone();
         if let Some(source) = team.team_id {
             let destination = lock_factory(&factory)
@@ -1628,8 +1628,8 @@ mod tests {
         assert_eq!(high.num_completed, 1);
         assert_eq!(high.factory_id, None);
         assert_eq!(world.host_authoritative_cash(1), Some(cash - 225));
-        assert!(ai.leftover_instance_member_ids(Some(low_id)).is_empty());
-        assert_eq!(ai.leftover_instance_member_ids(Some(high_id)), [recruit.0]);
+        assert!(ai.instance_member_ids(Some(low_id)).is_empty());
+        assert_eq!(ai.instance_member_ids(Some(high_id)), [recruit.0]);
         let unit = world.host_object(recruit).unwrap();
         assert_eq!(unit.team_instance_id, Some(high_id));
         assert_eq!(

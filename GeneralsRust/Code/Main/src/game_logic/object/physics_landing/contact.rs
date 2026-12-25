@@ -164,7 +164,7 @@ impl Object {
         }
         let vx = self.movement.velocity.x;
         let vz = self.movement.velocity.z;
-        // Steep-fall gate residual.
+        // Steep-fall gate.
         let steep_x =
             vx.abs() <= Self::FALL_TINY_DELTA || (impact_vy / vx).abs() >= Self::FALL_MIN_ANGLE_TAN;
         let steep_z =
@@ -210,9 +210,9 @@ impl Object {
         if self.physics_transform_up_y() < 0.0 {
             return Some(ContactDamage::kill());
         }
-        // C++ obj->isOffMap residual.
+        // C++ obj->isOffMap.
         let pos = self.get_position();
-        if crate::game_logic::host_deliver_payload::is_off_map_default_residual(pos) {
+        if crate::game_logic::host_deliver_payload::is_off_map_default(pos) {
             return Some(ContactDamage::kill());
         }
         // C++ AIUpdateInterface *aiInt = obj->getAI(); if (!aiInt) return;
@@ -767,7 +767,7 @@ impl Object {
                 );
                 self.shock.apply_ypr_damping(0.92);
 
-                // Vertical freefall / bounce residual (host Y-up == C++ Z).
+                // Vertical freefall / bounce (host Y-up == C++ Z).
                 let ground_y = self.ground_height;
                 let old_y = self.get_position().y;
                 // Gravity while airborne or still carrying vertical velocity.

@@ -85,7 +85,7 @@ impl CnCGameEngine {
         {
             self.hide_owned_control_bar(true);
         }
-        // Soft GameHUD visibility stays paired for construction-ghost residual.
+        // Soft GameHUD visibility stays paired for construction-ghost.
         if self.game_hud_mut().hud_visible() {
             self.game_hud_mut().toggle_visibility();
         }

@@ -20,6 +20,8 @@ pub struct AirfieldSearchCadence {
 }
 
 impl AirfieldSearchCadence {
+    pub const IDLE: Self = Self { updates_remaining: 0 };
+
     pub fn begin() -> Self {
         Self {
             updates_remaining: LOGIC_HZ,

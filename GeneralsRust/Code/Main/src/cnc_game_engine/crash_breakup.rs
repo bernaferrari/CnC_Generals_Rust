@@ -92,14 +92,14 @@ mod tests {
     fn crashed_world(rules: MotionRules, heading: [f32; 2]) -> (GameLogic, PresentationFrame) {
         let mut wreck = Object::new(ThingTemplate::new("Comanche"), ObjectId(9), Team::USA);
         wreck.set_position(Vec3::new(64., 3., 80.));
-        wreck.crash_skid = Some(CrashSkid {
+        wreck.crash_skid = Some(Box::new(CrashSkid {
             velocity: [4., 0.],
             impact_frame: 10,
             impact_speed: 4.,
             impact_at: [64., 3., 80.],
             impact_heading: heading,
             ..Default::default()
-        });
+        }));
         let mut world = GameLogic::new();
         world.motion_rules = rules;
         world.add_object(wreck);

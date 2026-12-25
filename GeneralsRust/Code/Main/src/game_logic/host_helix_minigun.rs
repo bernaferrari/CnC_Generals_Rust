@@ -1,4 +1,4 @@
-//! Host China Helix PRIMARY minigun residual (HelixMinigunWeapon).
+//! Host China Helix PRIMARY minigun (HelixMinigunWeapon).
 //!
 //! - `ChinaVehicleHelix` / general variants spawn with PRIMARY
 //!   `HelixMinigunWeapon`: PrimaryDamage **6** / radius **0** (intended-only),

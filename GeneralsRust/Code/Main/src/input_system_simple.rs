@@ -18,7 +18,7 @@ pub struct SimpleInputProcessor {
     control_groups: HashMap<u8, Vec<ObjectId>>, // 0-9 control groups
     last_camera_position: Vec3,
     last_camera_zoom: f32,
-    /// Dual-tick presentation snapshot for world pick residual (optional).
+    /// Dual-tick presentation snapshot for world pick (optional).
     presentation_frame: Option<PresentationFrame>,
 }
 
@@ -52,7 +52,7 @@ impl SimpleInputProcessor {
         }
     }
 
-    /// Install dual-tick presentation snapshot for pick residual.
+    /// Install dual-tick presentation snapshot for pick.
     pub fn set_presentation_frame(&mut self, frame: Option<PresentationFrame>) {
         self.presentation_frame = frame;
     }
@@ -188,7 +188,7 @@ impl SimpleInputProcessor {
     fn select_all_units_async(&mut self, game_logic: &mut GameLogic) -> Result<()> {
         let mut logic = game_logic;
 
-        // Wave 953: presentation-only select-all (no live get_objects dual-read).
+        // Presentation-only select-all (no live get_objects dual-read).
         let mut all_units = Vec::new();
         if let Some(frame) = self.presentation_frame.as_ref() {
             for o in &frame.objects {
@@ -249,7 +249,7 @@ impl SimpleInputProcessor {
     fn cycle_units_async(&mut self, game_logic: &mut GameLogic) -> Result<()> {
         let mut logic = game_logic;
 
-        // Wave 953: presentation-only unit cycle (no live get_objects dual-read).
+        // Presentation-only unit cycle (no live get_objects dual-read).
         let mut all_units: Vec<ObjectId> = if let Some(frame) = self.presentation_frame.as_ref() {
             frame
                 .objects
@@ -332,7 +332,7 @@ impl SimpleInputProcessor {
         };
 
         let mut logic = game_logic;
-        // Wave 953: control-group filter presentation-only (fail-closed without freeze).
+        // Control-group filter presentation-only (fail-closed without freeze).
         // C++ SELECT_TEAM: getLiveObjects / isSelectable — not CanSelectDrawable.
         let mut selection = Vec::new();
         if let Some(frame) = self.presentation_frame.as_ref() {
@@ -370,7 +370,7 @@ impl SimpleInputProcessor {
     ) -> Result<()> {
         let mut logic = game_logic;
 
-        // Wave 953: pick + friendly classify presentation-only.
+        // Pick + friendly classify presentation-only.
         let clicked_object = self.find_object_at_position(world_pos, &logic);
 
         if let Some(object_id) = clicked_object {
@@ -398,7 +398,7 @@ impl SimpleInputProcessor {
                 }
             }
         } else if !shift_held {
-            // Click empty ground clears selection residual.
+            // Click empty ground clears selection.
             logic.select_objects(self.local_player_id, Vec::new());
         }
 
@@ -434,7 +434,7 @@ impl SimpleInputProcessor {
             return Ok(());
         }
 
-        // Wave 953: attack target classify presentation-only.
+        // Attack target classify presentation-only.
         let target_object = self.find_object_at_position(world_pos, &logic);
         if let Some(target_id) = target_object {
             let attackable_enemy =
@@ -480,7 +480,7 @@ impl SimpleInputProcessor {
         const SELECTION_RADIUS: f32 = 5.0; // Units within this radius can be selected
 
         // Presentation-only: no live GameLogic dual-read residual.
-        // Wave 1096: sold/masked + non-local FOW Clear-only (matches UnitControl pick).
+        // sold/masked + non-local FOW Clear-only (matches UnitControl pick).
         let frame = self.presentation_frame.as_ref()?;
         let mut closest_object = None;
         let mut closest_distance = SELECTION_RADIUS;

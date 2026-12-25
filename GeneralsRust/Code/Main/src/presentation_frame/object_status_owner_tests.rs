@@ -229,7 +229,7 @@ fn unowned_building_publishes_its_type_name_color_and_power() {
     let object = world.host_object_mut(id).unwrap();
     assert!(object.owner_player_id.is_none());
     object.object_type = crate::game_logic::ObjectType::Building;
-    object.building_data = Some(BuildingData::new(BuildingType::Barracks));
+    object.building_data = Some(Box::new(BuildingData::new(BuildingType::Barracks)));
     object.name = "ScriptBarracks".into();
     object.team_color = [0.1, 0.2, 0.3, 0.9];
     object.set_entity_power(50, 5);
@@ -355,7 +355,7 @@ fn mine_and_cheer_presentation_keeps_the_object_values() {
     let object = world.host_object_mut(id).unwrap();
     object.demo_suicided_detonating = true;
     object.cheer_timer = 2.5;
-    object.mine_data = Some(HostMineData::new(HostMineKind::LandMine));
+    object.mine_data = Some(Box::new(HostMineData::new(HostMineKind::LandMine)));
 
     let prior = publish(&mut world);
     let row = actor(&prior, id);
@@ -382,8 +382,8 @@ fn camouflage_and_disguise_use_the_receiving_actor() {
     object.set_vision_spied_by_player_with_partition_owner(2, true, partition);
     object.camo_friendly_opacity = 0.35;
     object.camo_stealth_look = 2;
-    object.disguise_as_template = Some("AmericaVehicleHumvee".into());
-    object.disguise_as_team = Some(Team::USA);
+    object.disguise.shown_template = Some("AmericaVehicleHumvee".into());
+    object.disguise.shown_team = Some(Team::USA);
     object.innate_stealth = true;
     object.is_tunnel_network = true;
     object.passengers_allowed_to_fire = true;
@@ -403,8 +403,8 @@ fn camouflage_and_disguise_use_the_receiving_actor() {
     assert!(row.innate_stealth && row.is_tunnel_network && row.passengers_allowed_to_fire);
 
     let object = world.host_object_mut(id).unwrap();
-    object.disguise_as_template = None;
-    object.disguise_as_team = None;
+    object.disguise.shown_template = None;
+    object.disguise.shown_team = None;
     assert!(
         actor(&publish(&mut world), id)
             .disguise_as_template

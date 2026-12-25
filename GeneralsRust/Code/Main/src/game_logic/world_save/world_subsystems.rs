@@ -321,8 +321,8 @@ impl GameLogic {
         ability: PendingSpecialAbility,
         effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) {
-        if Self::leftover_sa_exclusive_pending(ability) {
-            self.abort_leftover_sa_channel_on_new_order_with_effects(object_id, effects);
+        if Self::special_ability_exclusive_pending(ability) {
+            self.abort_special_ability_on_new_order_with_effects(object_id, effects);
         }
         self.pending_special_abilities.insert(object_id, ability);
     }
@@ -1647,12 +1647,12 @@ if let Ok(mut list) = __arc_bind.write() {
                 .map(|template| template.geometry_info.major_radius)
                 .unwrap_or(generals_sim::pathfinding::PATHFIND_CELL_SIZE_F * 0.5);
             let sign = if index == 0 || index == 2 { 1.0 } else { -1.0 };
-            let leftover_pos = glam::Vec3::new(
+            let legacy_pos = glam::Vec3::new(
                 corner.x + width.x * offset * sign,
                 corner.y + width.y * offset * sign,
                 corner.z,
             );
-            let host_pos = Vec3::new(leftover_pos.x, leftover_pos.z, leftover_pos.y);
+            let host_pos = Vec3::new(legacy_pos.x, legacy_pos.z, legacy_pos.y);
             let Some(tower_id) = self
                 .create_object_with_script_effects_checked(name, team, host_pos, None, effects)?
             else {

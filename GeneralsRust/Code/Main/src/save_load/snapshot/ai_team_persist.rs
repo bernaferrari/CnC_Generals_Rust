@@ -452,7 +452,7 @@ pub(super) fn prepare(
     Ok(Some(PreparedAiTeam(record.clone())))
 }
 
-fn clear_ai_order_residuals(object: &mut crate::game_logic::Object) {
+fn clear_ai_order(object: &mut crate::game_logic::Object) {
     object.requested_destination = None;
     object.requested_victim_id = None;
     object.waiting_for_path = false;
@@ -518,7 +518,7 @@ pub(super) fn apply_prepared(
         // movement path/target state is left to the complete Object snapshot.
         game_logic.restore_pending_host_paths(Vec::new());
         for object in game_logic.objects.registered_values_mut() {
-            clear_ai_order_residuals(object);
+            clear_ai_order(object);
         }
         return;
     };
@@ -1285,7 +1285,7 @@ mod tests {
             (0, 1.0, 999_998.5),
         ] {
             let actor = source.host_object_mut(id).unwrap();
-            clear_ai_order_residuals(actor);
+            clear_ai_order(actor);
             actor.queue_for_path_frame = retry;
             actor.group_speed_factor = group_speed;
             actor.desired_speed = speed;
@@ -1301,7 +1301,7 @@ mod tests {
     }
 
     #[test]
-    fn snapshot_round_trips_ai_update_path_residuals() {
+    fn snapshot_round_trips_ai_update_path() {
         use crate::game_logic::HUNT_CMD_FROM_PLAYER;
 
         let mut source = ranger_logic();

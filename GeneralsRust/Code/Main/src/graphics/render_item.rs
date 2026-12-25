@@ -879,7 +879,7 @@ impl RenderItem {
         self.material.emissive_color.x = (self.material.emissive_color.x + r).min(2.0);
         self.material.emissive_color.y = (self.material.emissive_color.y + g).min(2.0);
         self.material.emissive_color.z = (self.material.emissive_color.z + b).min(2.0);
-        // Slight diffuse lift so unlit paths still show flash residual.
+        // Slight diffuse lift so unlit paths still show flash.
         self.material.diffuse_color.x =
             (self.material.diffuse_color.x * (1.0 - 0.35 * i) + flash_color[0] * 0.35 * i).min(1.5);
         self.material.diffuse_color.y =
@@ -911,7 +911,7 @@ impl RenderItem {
     }
 
     /// Update world matrix - equivalent to C++ RenderItem::SetWorldMatrix()
-    /// Wave 499: C++ TINT_STATUS_POISONED residual — greenish diffuse bias.
+    /// C++ TINT_STATUS_POISONED residual — greenish diffuse bias.
     pub fn apply_poison_tint(&mut self) {
         self.poison_tinted = true;
         const POISON: [f32; 3] = [0.15, 0.85, 0.20];
@@ -926,7 +926,7 @@ impl RenderItem {
         e.z = (e.z + POISON[2] * 0.10).min(2.0);
     }
 
-    /// Wave 13: C++ DISABLED / SUBDUAL / FRENZY signed additive envelope sample.
+    /// C++ DISABLED / SUBDUAL / FRENZY signed additive envelope sample.
     pub fn apply_status_tint(&mut self, rgb: [f32; 3]) {
         self.status_tint = rgb;
         if rgb.iter().all(|c| c.abs() < 1e-5) {

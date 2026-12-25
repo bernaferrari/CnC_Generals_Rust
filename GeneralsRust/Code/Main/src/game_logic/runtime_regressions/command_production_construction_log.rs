@@ -62,7 +62,7 @@ fn cancellation_refunds_once_and_preserves_the_other_building_site() {
         let object = logic.host_object_mut(factory).expect("created factory");
         let building = object
             .building_data
-            .get_or_insert_with(|| BuildingData::new(BuildingType::Barracks));
+            .get_or_insert_with(|| Box::new(BuildingData::new(BuildingType::Barracks)));
         building.production_queue.push(ProductionItem {
             runtime_entry_identity: 0,
             template_name: "CancelUnit199".into(),

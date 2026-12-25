@@ -221,7 +221,7 @@ pub(crate) fn special_power_from_object_template(template_name: &str) -> Option<
 }
 
 /// Leftover ThingFactory `MissileLauncherBuildingUpdate` module, if already loaded.
-pub fn leftover_missile_launcher_module_data(
+pub fn missile_launcher_module_data(
     template_name: &str,
 ) -> Option<HostMissileLauncherIni> {
     let guard = game_engine::common::thing::thing_factory::try_get_thing_factory()?;
@@ -324,12 +324,12 @@ impl crate::game_logic::Object {
                 return fallback_ini_for_power(traits.missile_launcher.clone()?);
             }
         }
-        leftover_missile_launcher_module_data(&self.template_name)
+        missile_launcher_module_data(&self.template_name)
             .or_else(|| fallback_ini_for_power(self.fallback_missile_launcher_power()?))
     }
 
     pub(crate) fn installed_missile_launcher_power(&self) -> Option<SpecialPowerType> {
-        leftover_missile_launcher_module_data(&self.template_name)
+        missile_launcher_module_data(&self.template_name)
             .and_then(|ini| special_power_from_template_name(&ini.special_power_template_name))
             .or_else(|| self.fallback_missile_launcher_power())
     }

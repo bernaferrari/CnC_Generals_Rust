@@ -323,7 +323,7 @@ fn actual_visible_payload_uses_pre_movement_bones_and_explicit_receiving_control
     let mut missiles = world
         .host_objects()
         .registered()
-        .filter(|(_, o)| o.a10_strike_missile && o.producer_id == Some(jet))
+        .filter(|(_, o)| o.payload.a10_strike_missile && o.producer_id == Some(jet))
         .map(|(id, o)| (*id, o))
         .collect::<Vec<_>>();
     missiles.sort_by_key(|(id, _)| *id);
@@ -578,7 +578,7 @@ fn actual_same_faction_source_owns_its_jet_and_payload_instead_of_first_faction_
     let payloads = world
         .host_objects()
         .registered_values()
-        .filter(|o| o.a10_strike_missile && o.producer_id == Some(jet))
+        .filter(|o| o.payload.a10_strike_missile && o.producer_id == Some(jet))
         .collect::<Vec<_>>();
     assert_eq!(payloads.len(), 2);
     for payload in payloads {
@@ -718,7 +718,7 @@ fn actual_retired_a10_producer_reuse_cannot_receive_visible_missile_damage_credi
     let missile = world
         .host_objects()
         .registered_values()
-        .find(|o| o.a10_strike_missile && o.producer_id == Some(jet))
+        .find(|o| o.payload.a10_strike_missile && o.producer_id == Some(jet))
         .map(|o| o.id)
         .unwrap();
     let delivery = world

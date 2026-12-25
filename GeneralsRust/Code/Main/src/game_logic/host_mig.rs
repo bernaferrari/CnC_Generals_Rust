@@ -1,15 +1,15 @@
-//! Host China MiG combat residual (napalm missiles + BlackNapalm + Nuke MiG).
+//! Host China MiG combat (napalm missiles + BlackNapalm + Nuke MiG).
 //!
 //! - `ChinaJetMIG` / `China_MiG` / Tank_/Infa_/Boss_ variants spawn with PRIMARY
 //!   `NapalmMissileWeapon` (PrimaryDamage **75** / r**5** + SecondaryDamage **40** /
 //!   r**30**, range **320**, min **80**, Delay **300**ms → 9 frames). ClipSize **2**
 //! - Impact residual also seeds FireFieldSmall DoT (OCL_FireFieldSmall residual via
 //!   host Inferno fire-zone registry).
-//! - BlackNapalm PLAYER_UPGRADE residual (`Upgrade_ChinaBlackNapalm`):
+//! - BlackNapalm PLAYER_UPGRADE (`Upgrade_ChinaBlackNapalm`):
 //!   `BlackNapalmMissileWeapon` SecondaryDamage **50** + FireFieldUpgradedSmall.
 //! - Nuke General `Nuke_ChinaJetMIG`: base `Nuke_MiGMissileWeapon` Primary **100**
 //!   / r**5** + Secondary **40** / r**30** + SmallRadiationField residual.
-//!   Tactical Nuke MiG PLAYER_UPGRADE residual (`Upgrade_ChinaTacticalNukeMig`):
+//!   Tactical Nuke MiG PLAYER_UPGRADE (`Upgrade_ChinaTacticalNukeMig`):
 //!   `Nuke_NukeMissileWeapon` Primary **150** / r**50** + Secondary **50** / r**60**
 //!   + SmallRadiationField residual.
 //! - AA residual: AntiAirborneVehicle = Yes (can_target_air).
@@ -22,10 +22,10 @@
 //! - Body residual: MaxHealth **160**, Vision **200**, Shroud **300**,
 //!   BuildCost **1200**, BuildTime **10**s → **300**f, TransportSlotCount **0**,
 //!   Geometry BOX **14**/**7**/**5**, Locomotor Speed **160**/Min **60**.
-//! - Aircraft Armor residual: Upgrade_ChinaAircraftArmor AddMaxHealth **40**
+//! - Aircraft Armor: Upgrade_ChinaAircraftArmor AddMaxHealth **40**
 //!   + ADD_CURRENT_HEALTH_TOO.
 //!
-//! - JetAIUpdate RETURN_TO_BASE ClipReload airfield rearm residual (8000ms/2000ms Black)
+//! - JetAIUpdate RETURN_TO_BASE ClipReload airfield rearm (8000ms/2000ms Black)
 //! - NapalmMissile MissileAI flight residual closed (InitialVelocity 75, Fuel 10000ms)
 
 use super::Weapon;
@@ -53,13 +53,13 @@ pub const MIG_PRIMARY_DAMAGE: f32 = 75.0;
 /// Standard PrimaryDamageRadius.
 #[cfg(test)]
 pub const MIG_PRIMARY_RADIUS: f32 = 5.0;
-/// Retail NapalmMissileWeapon ScatterRadiusVsInfantry residual.
+/// Retail NapalmMissileWeapon ScatterRadiusVsInfantry.
 #[cfg(test)]
 pub const MIG_SCATTER_VS_INFANTRY: f32 = 0.0;
 /// Standard SecondaryDamage.
 #[cfg(test)]
 pub const MIG_SECONDARY_DAMAGE: f32 = 40.0;
-/// BlackNapalm SecondaryDamage residual.
+/// BlackNapalm SecondaryDamage.
 #[cfg(test)]
 pub const MIG_BLACK_SECONDARY_DAMAGE: f32 = 50.0;
 /// Standard SecondaryDamageRadius.
@@ -156,7 +156,7 @@ pub fn is_mig_template(template_name: &str) -> bool {
     {
         return false;
     }
-    // Living jet residual: *JetMIG* / *JetMiG* / bare *MIG* aircraft chassis.
+    // Living jet: *JetMIG* / *JetMiG* / bare *MIG* aircraft chassis.
     n.contains("jetmig") || n.ends_with("mig") || n.contains("chinamig")
 }
 
@@ -242,7 +242,7 @@ pub fn mig_secondary_radius(loadout: MigLoadout) -> f32 {
     }
 }
 
-/// Whether loadout seeds FireField residual (standard / black).
+/// Whether loadout seeds FireField (standard / black).
 #[cfg(test)]
 pub fn mig_spawns_fire_field(loadout: MigLoadout) -> bool {
     matches!(loadout, MigLoadout::Standard | MigLoadout::BlackNapalm)
@@ -254,7 +254,7 @@ pub fn mig_fire_field_upgraded(loadout: MigLoadout) -> bool {
     matches!(loadout, MigLoadout::BlackNapalm)
 }
 
-/// Whether loadout seeds SmallRadiationField residual (Nuke chassis).
+/// Whether loadout seeds SmallRadiationField (Nuke chassis).
 #[cfg(test)]
 pub fn mig_spawns_radiation(loadout: MigLoadout) -> bool {
     matches!(loadout, MigLoadout::NukeBase | MigLoadout::NukeTactical)

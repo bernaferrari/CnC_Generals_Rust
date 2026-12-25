@@ -1,4 +1,4 @@
-//! Host USA Strategy Center battle-plan residual
+//! Host USA Strategy Center battle-plan
 //! (Bombardment / HoldTheLine / SearchAndDestroy).
 //!
 //! - `AmericaStrategyCenter` / *StrategyCenter selects a battle plan via
@@ -9,9 +9,9 @@
 //!   - **Bombardment**: WeaponBonus BATTLEPLAN_BOMBARDMENT DAMAGE **120%**
 //!   - **HoldTheLine**: HoldTheLinePlanArmorDamageScalar **0.9** (take 90% damage)
 //!   - **SearchAndDestroy**: WeaponBonus RANGE **120%** + SightRangeScalar **1.2**
-//! - Strategy Center building residuals (when plan active on the center):
+//! - Strategy Center building (when plan active on the center):
 //!   - HoldTheLine max-health scalar **2.0** (PRESERVE_RATIO residual)
-//!   - SearchAndDestroy building sight scalar **2.0** + stealth detect residual
+//!   - SearchAndDestroy building sight scalar **2.0** + stealth detect
 //!
 //! - **BattlePlanChangeParalyzeTime residual**: on plan change (including first
 //!   residual select), legal army members receive DISABLED_PARALYZED for
@@ -86,13 +86,13 @@
 //!   scalar when ACTIVE). Host residual of getNextMoodTarget vision filter +
 //!   weapon range band.
 //!
-//! - Battle plan army residuals: Bombardment DAMAGE **120%**, HoldTheLine armor
+//! - Battle plan army: Bombardment DAMAGE **120%**, HoldTheLine armor
 //!   scalar **0.9**, SearchAndDestroy RANGE **120%** + Sight **1.2**
 //! - Building residuals: HoldTheLine MaxHealth **2.0** PRESERVE_RATIO, S&D Sight
 //!   **2.0** + DetectsStealth **Yes**
 //! - Pack/unpack AnimationTime **7000**ms → **210**f all plans; TransitionIdle **0**
 //! - BattlePlanChangeParalyzeTime **5000**ms → **150**f
-//! - Strategy Center body residual: BuildCost **2500**, BuildTime **60**s → **1800**f,
+//! - Strategy Center body: BuildCost **2500**, BuildTime **60**s → **1800**f,
 //!   MaxHealth **1500**, Vision/Shroud **400**, EnergyProduction **-2**
 
 use super::{ObjectId, Weapon};
@@ -194,7 +194,7 @@ pub struct HostBattlePlanRegistry {
     pub buff_count: u32,
     /// Total building residual grants.
     pub building_bonus_count: u32,
-    /// Total army members hit by BattlePlanChangeParalyze residual.
+    /// Total army members hit by BattlePlanChangeParalyze.
     #[serde(default)]
     pub paralyze_count: u32,
     /// Bombardment turret residual fires (StrategyCenterGun).
@@ -215,7 +215,7 @@ pub struct HostBattlePlanRegistry {
     /// Door residual reached WAITING_TO_CLOSE (unpack complete residual).
     #[serde(default)]
     pub door_active_count: u32,
-    /// Delayed setBattlePlan apply residuals (BecameActive → army/building buffs).
+    /// Delayed setBattlePlan apply (BecameActive → army/building buffs).
     #[serde(default)]
     pub delayed_active_apply_count: u32,
     /// setBattlePlan(NONE) clear residuals (BeganPacking).

@@ -81,7 +81,7 @@ impl GameLogic {
     }
 
     /// C++ `PartitionFilterLineOfSight` residual used after the 2D range gate.
-    fn leftover_sa_has_los(&self, source_id: ObjectId, target_id: ObjectId) -> bool {
+    fn special_ability_has_los(&self, source_id: ObjectId, target_id: ObjectId) -> bool {
         let Some(source) = self.objects.get(&source_id) else {
             return false;
         };
@@ -104,27 +104,27 @@ impl GameLogic {
     }
 
     /// C++ `isWithinStartAbilityRange` for Lotus steal/disable.
-    pub(super) fn leftover_lotus_within_start_range(
+    pub(super) fn lotus_within_start_range(
         &self,
         source_id: ObjectId,
         target_id: ObjectId,
         start_range: f32,
     ) -> bool {
-        self.leftover_sa_within_start_range(source_id, target_id, start_range)
+        self.special_ability_within_start_range(source_id, target_id, start_range)
     }
 
-    fn leftover_sa_unit_can_face(&self, object_id: ObjectId) -> bool {
+    fn special_ability_unit_can_face(&self, object_id: ObjectId) -> bool {
         self.objects.get(&object_id).is_some_and(|o| o.can_move())
     }
 
-    fn leftover_sa_facing_complete(&self, object_id: ObjectId, target_id: ObjectId) -> bool {
+    fn special_ability_facing_complete(&self, object_id: ObjectId, target_id: ObjectId) -> bool {
         let Some(source) = self.objects.get(&object_id) else {
             return true;
         };
         let Some(target) = self.objects.get(&target_id) else {
             return true;
         };
-        crate::game_logic::host_hero_abilities::leftover_sa_is_facing_target(
+        crate::game_logic::host_hero_abilities::special_ability_is_facing_target(
             source.get_position(),
             source.get_orientation(),
             target.get_position(),
@@ -137,7 +137,7 @@ impl GameLogic {
     /// the module stays active (update:204). The active module's AI is the
     /// SpecialAbility state, which keeps its face goal (`set_ai_state`); a
     /// generic FacingObject order would read as a replacement command.
-    fn leftover_start_facing(&mut self, object_id: ObjectId, target_id: ObjectId) {
+    fn start_facing(&mut self, object_id: ObjectId, target_id: ObjectId) {
         let target_pos = self.objects.get(&target_id).map(|t| t.get_position());
         if let Some(obj) = self.objects.get_mut(&object_id) {
             obj.stop_moving(&mut crate::game_logic::ObjectAudio::queue(
@@ -158,17 +158,17 @@ impl GameLogic {
         }
     }
 
-    fn leftover_continue_facing_with_effects(
+    fn continue_facing_with_effects(
         &mut self,
         object_id: ObjectId,
         target_id: ObjectId,
         _dt: f32,
         _effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> bool {
-        if !self.leftover_sa_unit_can_face(object_id) {
+        if !self.special_ability_unit_can_face(object_id) {
             return false;
         }
-        if self.leftover_sa_facing_complete(object_id, target_id) {
+        if self.special_ability_facing_complete(object_id, target_id) {
             return false;
         }
         let Some(target_pos) = self.objects.get(&target_id).map(|t| t.get_position()) else {
@@ -185,16 +185,16 @@ impl GameLogic {
         }
     }
 
-    pub(crate) fn leftover_kill_special_objects_with_effects(
+    pub(crate) fn kill_special_objects_with_effects(
         &mut self,
         producer_id: ObjectId,
         effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) {
         let laser = self
             .hero_abilities
-            .leftover_channel(producer_id)
+            .ability_channel(producer_id)
             .is_some_and(|channel| {
-                channel.kind == crate::game_logic::host_hero_abilities::LeftoverSaKind::LaserGuided
+                channel.kind == crate::game_logic::host_hero_abilities::SpecialAbilityKind::LaserGuided
             });
         let stale: Vec<ObjectId> = self
             .objects
@@ -211,17 +211,17 @@ impl GameLogic {
         }
         self.weapon_lasers
             .retain(|laser| laser.from_id != producer_id);
-        if let Some(mut channel) = self.hero_abilities.leftover_channel(producer_id).copied() {
+        if let Some(mut channel) = self.hero_abilities.ability_channel(producer_id).copied() {
             channel.special_object_id = None;
             self.hero_abilities
-                .set_leftover_channel(producer_id, channel);
+                .set_ability_channel(producer_id, channel);
         }
         if laser {
-            self.leftover_reset_laser_primary(producer_id);
+            self.reset_laser_primary(producer_id);
         }
     }
 
-    fn leftover_spawn_binary_data_stream_with_effects(
+    fn spawn_binary_data_stream_with_effects(
         &mut self,
         from_id: ObjectId,
         to_id: ObjectId,
@@ -229,7 +229,7 @@ impl GameLogic {
         laser_name: &str,
         effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> Option<ObjectId> {
-        self.leftover_kill_special_objects_with_effects(from_id, effects);
+        self.kill_special_objects_with_effects(from_id, effects);
         let (from, to) = self.special_ability_laser_endpoints(from_id, to_id)?;
 
         let bid = self.spawn_weapon_laser_beam_object_with_effects(
@@ -248,7 +248,7 @@ impl GameLogic {
         self.weapon_lasers
             .retain(|laser| laser.from_id != from_id || laser.laser_name != laser_name);
         self.weapon_lasers
-            .push(crate::game_logic::host_weapon_laser::ResidualWeaponLaser {
+            .push(crate::game_logic::host_weapon_laser::WeaponLaserBeam {
                 laser_name: laser_name.to_string(),
                 laser_bone_name: String::new(),
                 from_id,
@@ -262,7 +262,7 @@ impl GameLogic {
                 expires_frame: expires,
                 scroll_offset: 0.0,
             });
-        self.hero_abilities.record_leftover_binary_stream();
+        self.hero_abilities.record_binary_stream();
         Some(bid)
     }
 
@@ -372,7 +372,7 @@ impl GameLogic {
                 )
             };
             self.weapon_lasers.push(
-                crate::game_logic::host_weapon_laser::ResidualWeaponLaser::with_bone_lifetime(
+                crate::game_logic::host_weapon_laser::WeaponLaserBeam::with_bone_lifetime(
                     laser_name,
                     bone_name,
                     caster_id,
@@ -404,7 +404,7 @@ impl GameLogic {
         found
     }
 
-    pub(super) fn leftover_spawn_disable_fx(
+    pub(super) fn spawn_disable_fx(
         &mut self,
         caster_id: ObjectId,
         target_id: ObjectId,
@@ -417,7 +417,7 @@ impl GameLogic {
             Some(target) => {
                 let geom = (*target.geometry_info());
                 let area =
-                    crate::game_logic::host_hero_abilities::leftover_disable_fx_footprint_area(
+                    crate::game_logic::host_hero_abilities::disable_fx_footprint_area(
                         geom.authored,
                         geom.geom_type as u32,
                         geom.major_radius,
@@ -436,21 +436,21 @@ impl GameLogic {
             None => return do_fx,
         };
         let (new_do_fx, emit, interleave) =
-            crate::game_logic::host_hero_abilities::leftover_disable_fx_pulse(
+            crate::game_logic::host_hero_abilities::disable_fx_pulse(
                 do_fx,
                 footprint,
                 is_structure,
             );
         if emit {
             let offset =
-                crate::game_logic::host_hero_abilities::leftover_disable_fx_footprint_offset(
+                crate::game_logic::host_hero_abilities::disable_fx_footprint_offset(
                     &geom,
                     &self.logic_random,
                 );
             // C++ SpecialAbilityUpdate.cpp:1386-1395 attachToObject(target) +
             // setPosition(footprint offset) + setSystemLifetime(duration * interleave).
             let lifetime =
-                crate::game_logic::host_hero_abilities::leftover_disable_fx_system_lifetime(
+                crate::game_logic::host_hero_abilities::disable_fx_system_lifetime(
                     effect_duration_frames,
                     interleave,
                 );
@@ -472,15 +472,15 @@ impl GameLogic {
             let _ = caster_id;
             if let Some(pid) = pid {
                 self.hero_abilities
-                    .record_leftover_disable_fx_until(pid, self.frame.saturating_add(lifetime));
+                    .record_disable_fx_until(pid, self.frame.saturating_add(lifetime));
             }
-            self.hero_abilities.record_leftover_disable_fx();
+            self.hero_abilities.record_disable_fx();
         }
         new_do_fx
     }
 
     /// C++ `ParticleSystem::setSystemLifetime` for DisableFX BinaryShower.
-    pub(super) fn expire_leftover_disable_fx(
+    pub(super) fn expire_disable_fx(
         &mut self,
         particle_owner: &mut dyn crate::game_logic::combat_particles::ParticleBindingAccess,
     ) {
@@ -490,7 +490,7 @@ impl GameLogic {
         }
     }
 
-    pub(super) fn leftover_probe_booby_at_target_with_effects(
+    pub(super) fn probe_booby_at_target_with_effects(
         &mut self,
         planter_id: ObjectId,
         target_id: ObjectId,
@@ -539,7 +539,7 @@ impl GameLogic {
         let Some(rider_team) = self.objects.get(&rider_id).map(|r| r.team) else {
             return Ok(false);
         };
-        self.leftover_probe_booby_at_target_with_effects(
+        self.probe_booby_at_target_with_effects(
             rider_id,
             container_id,
             rider_team,

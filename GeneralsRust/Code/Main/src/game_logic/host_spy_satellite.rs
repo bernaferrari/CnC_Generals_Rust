@@ -1,10 +1,10 @@
-//! Host SpySatellite special-power residual.
+//! Host SpySatellite special-power.
 //!
 //! - `DoSpecialPower(SpySatellite)` at a world location temporarily reveals FOW
 //!   in a radius (retail SpecialPowerSpySatellite / SpySatellitePing path).
 //! - Reveal uses ShroudManager looker counters + queued undo so fog returns
 //!   after duration (DeletionUpdate lifetime residual).
-//! - OCL `SpySatellitePing` DynamicShroudClearingRangeUpdate grow/shrink residual
+//! - OCL `SpySatellitePing` DynamicShroudClearingRangeUpdate grow/shrink
 //!   constants + host radius curve (VisionRange **300**, GrowTime **1000**ms,
 //!   ShrinkDelay **10000**ms, ShrinkTime **5000**ms).
 //! - StealthDetectorUpdate residual (DetectionRate **500**ms; DetectionRange 0 →
@@ -16,10 +16,10 @@ use super::ObjectId;
 use glam::Vec3;
 use serde::{Deserialize, Serialize};
 
-/// Retail OCL / System.ini object template residual.
+/// Retail OCL / System.ini object template.
 pub const SPY_SATELLITE_PING_TEMPLATE: &str = "SpySatellitePing";
 
-/// Retail `SpecialPowerSpySatellite` / `SpySatellitePing` shroud radius residual.
+/// Retail `SpecialPowerSpySatellite` / `SpySatellitePing` shroud radius.
 /// Matches SpecialPower.ini RadiusCursorRadius and System.ini VisionRange = 300.
 pub const SPY_SATELLITE_RADIUS: f32 = 300.0;
 
@@ -29,7 +29,7 @@ pub const SPY_SATELLITE_VISION_RANGE: f32 = SPY_SATELLITE_RADIUS;
 /// 13000 ms → 390 frames (ceil 13000*30/1000).
 pub const SPY_SATELLITE_DURATION_FRAMES: u32 = 390;
 
-/// Activate audio residual (SpecialPower.ini InitiateAtLocationSound).
+/// Activate audio (SpecialPower.ini InitiateAtLocationSound).
 pub const SPY_SATELLITE_ACTIVATE_AUDIO: &str = "SpySatellite";
 
 // --- DynamicShroudClearingRangeUpdate residual (System.ini SpySatellitePing) ---
@@ -37,27 +37,27 @@ pub const SPY_SATELLITE_ACTIVATE_AUDIO: &str = "SpySatellite";
 /// FinalVision residual after shrink completes.
 pub const SPY_SATELLITE_FINAL_VISION: f32 = 0.0;
 
-/// GrowTime frames residual (1000 ms → 30).
+/// GrowTime frames (1000 ms → 30).
 pub const SPY_SATELLITE_GROW_TIME_FRAMES: u32 = 30;
-/// GrowDelay frames residual (0).
+/// GrowDelay frames (0).
 pub const SPY_SATELLITE_GROW_DELAY_FRAMES: u32 = 0;
-/// GrowInterval frames residual (10 ms → 1).
+/// GrowInterval frames (10 ms → 1).
 pub const SPY_SATELLITE_GROW_INTERVAL_FRAMES: u32 = 1;
-/// ShrinkDelay frames residual (10000 ms → 300).
+/// ShrinkDelay frames (10000 ms → 300).
 pub const SPY_SATELLITE_SHRINK_DELAY_FRAMES: u32 = 300;
-/// ShrinkTime frames residual (5000 ms → 150).
+/// ShrinkTime frames (5000 ms → 150).
 pub const SPY_SATELLITE_SHRINK_TIME_FRAMES: u32 = 150;
-/// ChangeInterval frames residual (80 ms → 3).
+/// ChangeInterval frames (80 ms → 3).
 pub const SPY_SATELLITE_CHANGE_INTERVAL_FRAMES: u32 = 3;
 
 // --- StealthDetectorUpdate residual (SpySatellitePing ModuleTag_04) ---
 
-/// DetectionRate frames residual (500 ms → 15).
+/// DetectionRate frames (500 ms → 15).
 pub const SPY_SATELLITE_STEALTH_DETECTION_RATE_FRAMES: u32 = 15;
 /// DetectionRange residual: 0 in INI → uses VisionRange.
 pub const SPY_SATELLITE_STEALTH_DETECTION_RANGE: f32 = SPY_SATELLITE_VISION_RANGE;
 
-/// Dynamic shroud state residual (C++ DSCRU_*).
+/// Dynamic shroud state (C++ DSCRU_*).
 #[cfg(test)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum SpySatelliteShroudState {
@@ -154,7 +154,7 @@ impl HostSpySatellite {
         dx * dx + dz * dz <= r * r
     }
 
-    /// Elapsed frames since activate for DynamicShroud curve residual.
+    /// Elapsed frames since activate for DynamicShroud curve.
     pub fn elapsed_frames(&self, current_frame: u32) -> u32 {
         current_frame.saturating_sub(self.activate_frame)
     }
@@ -424,7 +424,7 @@ mod tests {
     }
 
     #[test]
-    fn spy_satellite_dynamic_shroud_grow_shrink_curve_residual() {
+    fn spy_satellite_dynamic_shroud_grow_shrink_curve() {
         // t=0: start grow near 0.
         let r0 = spy_satellite_dynamic_shroud_radius_at_elapsed(0);
         assert!(r0 < 1.0, "grow start near 0, got {r0}");

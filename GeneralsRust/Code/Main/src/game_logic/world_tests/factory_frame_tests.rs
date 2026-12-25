@@ -44,7 +44,7 @@ fn production_queue_advances_once_per_update_and_publishes_progress() {
             quantity_produced: 0,
             kind: ProductionKind::Unit,
         });
-        logic.host_object_mut(oid).unwrap().building_data = Some(data);
+        logic.host_object_mut(oid).unwrap().building_data = Some(Box::new(data));
     }
     let initial = PresentationFrame::try_build_from_logic(&mut logic, owner).unwrap();
     let producer = initial.objects.iter().find(|row| row.id == oid).unwrap();
@@ -249,7 +249,7 @@ End",
     });
     data.max_garrison = 5;
     data.garrisoned_units.push(rider);
-    actor.building_data = Some(data);
+    actor.building_data = Some(Box::new(data));
     let first_rally = Vec3::new(20.0, 0.0, 20.0);
     actor.set_rally_point_for_exit(first_rally);
     let (rider_actor, partition) = logic.host_object_and_partition_mut(rider).unwrap();

@@ -1,4 +1,4 @@
-//! Host HighlanderBody residual.
+//! Host HighlanderBody.
 //!
 //! C++: `HighlanderBody::attemptDamage` clamps non-`DAMAGE_UNRESISTABLE` hits so
 //! health never drops below 1. Unresistable (script kill / empty-hulk penalty /

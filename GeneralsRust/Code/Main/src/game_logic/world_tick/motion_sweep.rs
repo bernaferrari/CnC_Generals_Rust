@@ -1120,8 +1120,8 @@ mod tests {
         let stop = sweep(&w);
         assert!(stop.blocked && (57.0..=58.).contains(&stop.end.x), "{:?}", stop.end);
         // Identical geometry on ALT must still block with the main turret off.
-        a.alt_turret_ai = Some(std::mem::take(&mut a.turret_ai));
-        a.alt_turret_runtime = Some(std::mem::take(&mut a.turret_runtime));
+        a.alt_turret_ai = Some(Box::new(std::mem::take(&mut a.turret_ai)));
+        a.alt_turret_runtime = Some(Box::new(std::mem::take(&mut a.turret_runtime)));
         let sweep = |w: &GameLogic| w.sweep_travel(&a, pos, Vec3::X * 50.);
         assert_eq!(sweep(&w).end, stop.end);
         w.objects.get_mut(&ObjectId(2)).unwrap().set_position(pos - Vec3::Y * 6.);

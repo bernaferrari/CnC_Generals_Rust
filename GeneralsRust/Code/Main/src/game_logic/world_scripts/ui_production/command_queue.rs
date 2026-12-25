@@ -24,7 +24,7 @@ impl GameLogic {
         ui: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> bool {
         // C++ Player::update posts MSG_ENABLE_RETALIATION_MODE once per second.
-        self.leftover_dispatch_tick();
+        self.dispatch_tick();
         if self.command_queue.is_empty() {
             return false;
         }

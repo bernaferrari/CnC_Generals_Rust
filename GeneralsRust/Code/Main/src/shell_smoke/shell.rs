@@ -4,7 +4,7 @@
 
 use super::imports::*;
 
-pub(super) struct ShellUiResiduals {
+pub(super) struct ShellUi {
     pub screen_skirmish_ok: bool,
     pub control_bar_layout_ok: bool,
     pub control_bar_path_resolved: bool,
@@ -14,7 +14,7 @@ pub(super) struct ShellUiResiduals {
     pub layout_report: String,
 }
 
-pub(super) fn evaluate_shell_ui(logic: &GameLogic) -> ShellUiResiduals {
+pub(super) fn evaluate_shell_ui(logic: &GameLogic) -> ShellUi {
     // Shell → InGame residual: production StartGame transitions Skirmish→Loading→GameHUD
     // and ensure_gameplay_layouts (ControlBar.wnd) on InGame enter.
     #[cfg(not(feature = "game_client"))]
@@ -42,7 +42,7 @@ pub(super) fn evaluate_shell_ui(logic: &GameLogic) -> ShellUiResiduals {
     // residual). AssetsUnavailable remains honest when WindowZH is not checked out.
     // This is **not** windowed W3D retail — only layout script → window tree.
     #[cfg(feature = "game_client")]
-    let layout_honesty = {
+    let layout_checks = {
         let mut client = game_client::core::GameClient::new_with_input_authority(
             game_client::core::game_client::ClientInputAuthority::NativeHosted,
         )
@@ -63,17 +63,17 @@ pub(super) fn evaluate_shell_ui(logic: &GameLogic) -> ShellUiResiduals {
             });
         });
         client.with_window_event_effects(None, |effects| {
-            crate::gameplay_layout::control_bar_layout_honesty_with_owner(true, effects)
+            crate::gameplay_layout::control_bar_layout_report_with_owner(true, effects)
         })
     };
     #[cfg(not(feature = "game_client"))]
-    let layout_honesty = control_bar_layout_honesty(false);
-    let layout_status = layout_honesty.status.clone();
-    let layout_report = format_control_bar_honesty(&layout_honesty);
-    let control_bar_path_resolved = layout_honesty.path_resolved;
-    let control_bar_wnd_validated = layout_honesty.wnd_validated;
-    let control_bar_window_loaded = layout_honesty.window_loaded;
-    let control_bar_window_count = layout_honesty.window_count;
+    let layout_checks = control_bar_layout_report(false);
+    let layout_status = layout_checks.status.clone();
+    let layout_report = format_control_bar_report(&layout_checks);
+    let control_bar_path_resolved = layout_checks.path_resolved;
+    let control_bar_wnd_validated = layout_checks.wnd_validated;
+    let control_bar_window_loaded = layout_checks.window_loaded;
+    let control_bar_window_count = layout_checks.window_count;
     let control_bar_layout_ok = match &layout_status {
         GameplayLayoutStatus::Ready { path, loaded } => {
             // Ready after structural validate. Prefer WindowManager load when assets
@@ -85,7 +85,7 @@ pub(super) fn evaluate_shell_ui(logic: &GameLogic) -> ShellUiResiduals {
         }
         // Honest residual when WindowZH assets are not checked out.
         GameplayLayoutStatus::AssetsUnavailable { searched } => {
-            !searched.is_empty() && layout_honesty.assets_unavailable && !control_bar_window_loaded
+            !searched.is_empty() && layout_checks.assets_unavailable && !control_bar_window_loaded
         }
         GameplayLayoutStatus::LoadFailed { .. } => false,
     };
@@ -106,7 +106,7 @@ pub(super) fn evaluate_shell_ui(logic: &GameLogic) -> ShellUiResiduals {
         && Screen::MainMenu.is_shell_owned_pregame()
         && Screen::startup_entry_screen(true) == Screen::MainMenu;
 
-    ShellUiResiduals {
+    ShellUi {
         screen_skirmish_ok,
         control_bar_layout_ok,
         control_bar_path_resolved,

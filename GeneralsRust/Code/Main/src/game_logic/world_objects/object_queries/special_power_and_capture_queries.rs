@@ -3,7 +3,7 @@ use super::*;
 impl GameLogic {
     /// Combined object + SharedSyncedTimer + RequiredScience residual ready gate.
     ///
-    /// C++ order residual: object alive → science (`canUseSpecialPower`) →
+    /// C++ order: object alive → science (`canUseSpecialPower`) →
     /// sharedNSync / per-object cooldown.
     pub fn is_special_power_ready_for(
         &self,
@@ -41,7 +41,7 @@ impl GameLogic {
             .and_then(|module| module.required_science.as_deref())
             .or_else(|| {
                 (parsed_module.is_none()).then(|| {
-                    crate::game_logic::host_special_power_enum_residual::special_power_required_science(
+                    crate::game_logic::host_special_power_enum::special_power_required_science(
                         power,
                     )
                 })
@@ -60,7 +60,7 @@ impl GameLogic {
         let shared_n_sync = parsed_module
             .map(|module| module.shared_n_sync)
             .unwrap_or_else(|| {
-                crate::game_logic::host_special_power_enum_residual::special_power_uses_shared_synced_timer(
+                crate::game_logic::host_special_power_enum::special_power_uses_shared_synced_timer(
                     power,
                 )
             });
@@ -108,7 +108,7 @@ impl GameLogic {
         template_lower: &str,
     ) -> (bool, f32) {
         let local = object
-            .authored_special_power_timers
+            .special_powers.authored_special_power_timers
             .get(&module.source_index)
             .copied()
             .unwrap_or_default();
@@ -244,7 +244,7 @@ impl GameLogic {
         has_charge: impl FnOnce() -> bool,
     ) -> (bool, bool) {
         use crate::command_system::SpecialPowerType as CmdPower;
-        use crate::game_logic::host_hero_abilities::{LeftoverSaKind, LeftoverSaPhase};
+        use crate::game_logic::host_hero_abilities::{SpecialAbilityKind, SpecialAbilityPhase};
         use crate::game_logic::{
             CaptureChannelPhase, CapturePowerKind, HackerDisableChannelPhase,
             PendingSpecialAbility,
@@ -291,17 +291,17 @@ impl GameLogic {
 
         // 3. Leftover SpecialAbilityUpdate channel (Black Lotus steal/disable,
         //    Burton timed/remote charges, Missile Defender laser-guided)
-        if let Some(channel) = self.hero_abilities.leftover_channel(object_id) {
+        if let Some(channel) = self.hero_abilities.ability_channel(object_id) {
             let matches_channel = match channel.kind {
-                LeftoverSaKind::StealCash => {
+                SpecialAbilityKind::StealCash => {
                     module.command_power == Some(CmdPower::BlackLotusStealCash)
                         || template_lower.contains("stealcash")
                 }
-                LeftoverSaKind::DisableVehicle => {
+                SpecialAbilityKind::DisableVehicle => {
                     module.command_power == Some(CmdPower::BlackLotusDisableVehicle)
                         || template_lower.contains("disablevehicle")
                 }
-                LeftoverSaKind::PlantTimed => {
+                SpecialAbilityKind::PlantTimed => {
                     matches!(
                         module.command_power,
                         Some(
@@ -311,8 +311,8 @@ impl GameLogic {
                         )
                     ) || template_lower.contains("timedcharge")
                 }
-                LeftoverSaKind::PlantRemote => is_remote_charge,
-                LeftoverSaKind::LaserGuided => {
+                SpecialAbilityKind::PlantRemote => is_remote_charge,
+                SpecialAbilityKind::LaserGuided => {
                     matches!(
                         module.command_power,
                         Some(CmdPower::MissileDefenderLaserGuided | CmdPower::LaserGuidedHowitzer)
@@ -321,9 +321,9 @@ impl GameLogic {
             };
             if matches_channel {
                 let in_use = match channel.phase {
-                    LeftoverSaPhase::Facing => false,
-                    LeftoverSaPhase::Unpacking | LeftoverSaPhase::Preparing => true,
-                    LeftoverSaPhase::Packing => reload_time_frames > 0,
+                    SpecialAbilityPhase::Facing => false,
+                    SpecialAbilityPhase::Unpacking | SpecialAbilityPhase::Preparing => true,
+                    SpecialAbilityPhase::Packing => reload_time_frames > 0,
                 };
                 return (in_use, detonate_without_charges);
             }
@@ -425,7 +425,7 @@ impl GameLogic {
             .as_ref()
             .map(|module| module.reload_time_frames as f32 / 30.0)
             .unwrap_or_else(|| {
-                crate::game_logic::host_special_power_enum_residual::special_power_reload_seconds(
+                crate::game_logic::host_special_power_enum::special_power_reload_seconds(
                     power,
                 )
                 .unwrap_or_else(|| {
@@ -439,7 +439,7 @@ impl GameLogic {
             .as_ref()
             .map(|module| module.shared_n_sync)
             .unwrap_or_else(|| {
-                crate::game_logic::host_special_power_enum_residual::special_power_uses_shared_synced_timer(
+                crate::game_logic::host_special_power_enum::special_power_uses_shared_synced_timer(
                     power,
                 )
             });
@@ -471,9 +471,9 @@ impl GameLogic {
                     continue;
                 }
                 if reload > 0.0 {
-                    obj.special_power_cooldowns.insert(power.clone(), reload);
+                    obj.special_powers.cooldowns.insert(power.clone(), reload);
                 } else {
-                    obj.special_power_cooldowns.remove(power);
+                    obj.special_powers.cooldowns.remove(power);
                 }
                 obj.refresh_special_power_aggregate_cooldown();
             }
@@ -502,7 +502,7 @@ impl GameLogic {
         self.players.get(&owner_id)
     }
 
-    /// C++ `ScriptActions::doNamedStopSpecialPowerCountdown` residual.
+    /// C++ `ScriptActions::doNamedStopSpecialPowerCountdown`.
     pub fn script_pause_special_power_countdown(
         &mut self,
         object_id: ObjectId,
@@ -516,7 +516,7 @@ impl GameLogic {
         true
     }
 
-    /// C++ `ScriptActions::doNamedSetSpecialPowerCountdown` residual.
+    /// C++ `ScriptActions::doNamedSetSpecialPowerCountdown`.
     pub fn script_set_special_power_countdown(
         &mut self,
         object_id: ObjectId,
@@ -530,7 +530,7 @@ impl GameLogic {
         true
     }
 
-    /// C++ `ScriptActions::doNamedAddSpecialPowerCountdown` residual.
+    /// C++ `ScriptActions::doNamedAddSpecialPowerCountdown`.
     pub fn script_add_special_power_countdown(
         &mut self,
         object_id: ObjectId,
@@ -608,7 +608,7 @@ impl GameLogic {
             });
         if let Some((index, shared_remaining)) = authored {
             let Some(object) = self.host_object_mut(object_id) else { return false };
-            let state = object.authored_special_power_timers.entry(index).or_default();
+            let state = object.special_powers.authored_special_power_timers.entry(index).or_default();
             match change {
                 CountdownChange::Pause(true) => state.1 = state.1.saturating_add(1),
                 CountdownChange::Pause(false) => state.1 = state.1.saturating_sub(1),
@@ -661,7 +661,7 @@ impl GameLogic {
                 }
             }
             for power in player.tick_shared_special_power_timers(dt) {
-                use crate::game_logic::host_special_power_enum_residual::special_power_has_public_timer;
+                use crate::game_logic::host_special_power_enum::special_power_has_public_timer;
                 if !special_power_has_public_timer(&power) {
                     continue;
                 }
@@ -736,14 +736,14 @@ impl GameLogic {
                 }
             }
             if let Some(object) = self.objects.get_mut(&object_id) {
-                let state = object.authored_special_power_timers.entry(index).or_default();
+                let state = object.special_powers.authored_special_power_timers.entry(index).or_default();
                 state.0 = 0.0;
                 if starts_paused {
                     state.1 = state.1.saturating_add(1);
                 }
                 if public && structure {
-                    object.authored_public_timer_hidden_by_science.remove(&index);
-                    object.authored_public_timer_registered.insert(index);
+                    object.special_powers.authored_public_timer_hidden_by_science.remove(&index);
+                    object.special_powers.authored_public_timer_registered.insert(index);
                 }
                 object.refresh_special_power_aggregate_cooldown();
             }

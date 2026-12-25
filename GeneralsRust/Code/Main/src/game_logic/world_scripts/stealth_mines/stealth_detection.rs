@@ -151,8 +151,8 @@ impl GameLogic {
         &mut self,
         effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> generals_sim::GameLogicResult<()> {
-        use crate::game_logic::host_radar_stealth_vision_residual::{
-            MINE_STEALTH_OPACITY_RESIDUAL, is_mine_stealth_kind_residual,
+        use crate::game_logic::host_radar_stealth_vision::{
+            MINE_STEALTH_OPACITY, is_mine_stealth_kind,
         };
         let frame = self.frame;
         // Single read pass to snapshot stealth-capable actors, detect whether any
@@ -168,7 +168,7 @@ impl GameLogic {
                 continue;
             }
             let has_stealth_mod = o.stealth_update_data().is_some();
-            let is_mine = is_mine_stealth_kind_residual(
+            let is_mine = is_mine_stealth_kind(
                 o.is_kind_of(KindOf::Mine),
                 o.is_kind_of(KindOf::DemoTrap),
                 o.mine_data.is_some(),
@@ -188,8 +188,8 @@ impl GameLogic {
                 stealth_snap.push((id, o.status.stealthed, o.status.detected));
                 has_local_stealth_look = true;
             } else if !has_local_stealth_look
-                && (o.disguise_as_template.is_some()
-                    || o.disguise_pending_template.is_some()
+                && (o.disguise.shown_template.is_some()
+                    || o.disguise.pending_template.is_some()
                     || o.camo_stealth_look != 0
                     || o.drawable_is_effectively_hidden()
                     || o.status.masked)
@@ -221,8 +221,8 @@ impl GameLogic {
                 obj.apply_mine_innate_stealth();
             } else {
                 obj.apply_mine_no_attack_from_ai();
-                if (obj.camo_friendly_opacity - MINE_STEALTH_OPACITY_RESIDUAL).abs() > 1e-4 {
-                    obj.camo_friendly_opacity = MINE_STEALTH_OPACITY_RESIDUAL;
+                if (obj.camo_friendly_opacity - MINE_STEALTH_OPACITY).abs() > 1e-4 {
+                    obj.camo_friendly_opacity = MINE_STEALTH_OPACITY;
                 }
             }
         }
@@ -429,16 +429,16 @@ impl GameLogic {
                             if crate::game_logic::host_sentry_drone::is_sentry_drone_template(name) =>
                         {
                             #[cfg(test)] {
-                            self.sentry_drone_residual_detects =
-                                self.sentry_drone_residual_detects.saturating_add(1);
+                            self.sentry_drone_detects =
+                                self.sentry_drone_detects.saturating_add(1);
                             }
                         }
                         Some(name)
                             if crate::game_logic::host_slave_drones::is_scout_drone_template(name) =>
                         {
                             #[cfg(test)] {
-                            self.scout_drone_residual_detects =
-                                self.scout_drone_residual_detects.saturating_add(1);
+                            self.scout_drone_detects =
+                                self.scout_drone_detects.saturating_add(1);
                             }
                         }
                         _ => {}
@@ -466,7 +466,7 @@ impl GameLogic {
         // C++ PartitionFilterStealthedOrStealthGarrisoned + occupant
         // markAsDetected(updateRate+2) (StealthDetectorUpdate.cpp:105-117, :311-333).
         {
-            use crate::game_logic::host_radar_stealth_vision_residual::spotter_mark_detected_garrison_rider_frames_residual;
+            use crate::game_logic::host_radar_stealth_vision::spotter_mark_detected_garrison_rider_frames;
             let buildings: Vec<ObjectId> = self
                 .objects
                 .registered()
@@ -538,7 +538,7 @@ impl GameLogic {
                     // C++ sets foundSomeone as soon as any rider owns
                     // StealthUpdate, before the rider-specific relationship gate.
                     spotted_detectors.insert(*_id);
-                    let hold = spotter_mark_detected_garrison_rider_frames_residual(*rate);
+                    let hold = spotter_mark_detected_garrison_rider_frames(*rate);
                     for rid in &stealth_riders {
                         let Some((r_team, r_owner)) =
                             self.objects.get(rid).map(|o| (o.team, o.owner_player_id))
@@ -753,8 +753,8 @@ impl GameLogic {
             // objects: hint=false, look=None(0), look_changed=false, deselection=no-op.
             if !o.status.stealthed
                 && !o.status.disguised
-                && o.disguise_as_template.is_none()
-                && o.disguise_pending_template.is_none()
+                && o.disguise.shown_template.is_none()
+                && o.disguise.pending_template.is_none()
                 && o.camo_stealth_look == 0
                 && !o.drawable_is_effectively_hidden()
                 && !o.status.masked
@@ -792,8 +792,8 @@ impl GameLogic {
             // disguiseAsObject, before halfpoint). Host keeps the template in
             // pending until halfpoint, then `status.disguised`.
             let is_disguised = obj.status.disguised
-                || obj.disguise_as_template.is_some()
-                || obj.disguise_pending_template.is_some();
+                || obj.disguise.shown_template.is_some()
+                || obj.disguise.pending_template.is_some();
             let look = calc_stealthed_status_for_player(
                 obj.status.stealthed,
                 obj.status.detected,
@@ -841,7 +841,7 @@ impl GameLogic {
         target_id: ObjectId,
         detector_ids: &[ObjectId],
     ) {
-        use crate::game_logic::host_radar_stealth_vision_residual::{
+        use crate::game_logic::host_radar_stealth_vision::{
             SPOTTER_AUDIO_STEALTH_DISCOVERED, SPOTTER_AUDIO_STEALTH_NEUTRALIZED,
             SPOTTER_MESSAGE_STEALTH_DISCOVERED, SPOTTER_MESSAGE_STEALTH_NEUTRALIZED,
         };
@@ -856,7 +856,7 @@ impl GameLogic {
         let is_mine = target.is_kind_of(KindOf::Mine)
             || target.is_kind_of(KindOf::DemoTrap)
             || target.mine_data.is_some()
-            || target.booby_trap_special;
+            || target.payload.booby_trap_special;
         let loc = Coord3D {
             x: pos.x,
             y: pos.z,
@@ -922,7 +922,7 @@ impl GameLogic {
                     radar.create_event(
                         &loc,
                         RadarEventType::StealthNeutralized,
-                        crate::game_logic::host_radar_stealth_vision_residual::RADAR_EVENT_DEFAULT_SECONDS_TO_LIVE_RESIDUAL,
+                        crate::game_logic::host_radar_stealth_vision::RADAR_EVENT_DEFAULT_SECONDS_TO_LIVE,
                     );
                     true
                 }

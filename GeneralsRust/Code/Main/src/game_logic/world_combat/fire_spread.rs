@@ -269,7 +269,7 @@ impl GameLogic {
             // before advancing this object's timer tail.
             if aflame_damage > 0.0 {
                 self.heat_surface(position, 18., aflame_damage, id);
-                let _ = self.apply_residual_damage_owned_with_effects(
+                let _ = self.apply_settled_damage_owned_with_effects(
                     id,
                     aflame_damage,
                     Some(id),

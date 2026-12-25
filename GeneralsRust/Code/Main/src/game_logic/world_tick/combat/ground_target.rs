@@ -20,7 +20,7 @@ impl GameLogic {
         // Leftover chooseBest no-victim: lock keeps the slot (FireWeapon
         // / rocket pods); unlocked ground fire leftover-resets PRIMARY.
         let ground_slot = self.objects.get(&attacker_id).and_then(|attacker| {
-            let requested = attacker.leftover_choose_best_ground_slot();
+            let requested = attacker.choose_best_ground_slot();
             if attacker.weapon_slot(requested).is_some() {
                 Some(requested)
             } else {

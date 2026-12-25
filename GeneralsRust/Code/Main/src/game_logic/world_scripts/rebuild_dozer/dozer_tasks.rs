@@ -369,7 +369,7 @@ impl GameLogic {
         }
     }
 
-    /// C++ ActionManager::canResumeConstructionOf residual.
+    /// C++ ActionManager::canResumeConstructionOf.
     pub fn can_resume_construction_of(&self, dozer_id: ObjectId, structure_id: ObjectId) -> bool {
         let Some(dozer) = self.objects.get(&dozer_id) else {
             return false;
@@ -413,7 +413,7 @@ impl GameLogic {
         true
     }
 
-    /// C++ DozerAIUpdate::privateResumeConstruction residual.
+    /// C++ DozerAIUpdate::privateResumeConstruction.
     /// Returns true if a dozer was assigned.
     pub fn resume_construction(
         &mut self,
@@ -508,7 +508,7 @@ impl GameLogic {
                     .any(|part| part.eq_ignore_ascii_case(b"worker")))
     }
 
-    /// C++ DozerAIUpdate findObjectToRepair residual (same player, structure, damaged).
+    /// C++ DozerAIUpdate findObjectToRepair (same player, structure, damaged).
     pub fn find_dozer_bored_repair_target(&self, dozer_id: ObjectId) -> Option<ObjectId> {
         let dozer = self.objects.get(&dozer_id)?;
         if !dozer.is_alive() || !dozer.can_repair() {
@@ -563,7 +563,7 @@ impl GameLogic {
         .map(|(id, _, _)| id)
     }
 
-    /// C++ DozerAIUpdate findMine residual (enemy/neutral mines in BoredRange).
+    /// C++ DozerAIUpdate findMine (enemy/neutral mines in BoredRange).
     pub fn find_dozer_bored_mine_target(&self, dozer_id: ObjectId) -> Option<ObjectId> {
         use crate::game_logic::host_mines::{can_clear_mine_kind, is_mine_clearer};
         let dozer = self.objects.get(&dozer_id)?;
@@ -670,7 +670,7 @@ impl GameLogic {
                 {
                     continue;
                 }
-                // Track idle timestamp residual.
+                // Track idle timestamp.
                 if matches!(obj.ai_state(), AIState::Idle) {
                     if obj.idle_since_frame == 0 {
                         obj.idle_since_frame = now.max(1);

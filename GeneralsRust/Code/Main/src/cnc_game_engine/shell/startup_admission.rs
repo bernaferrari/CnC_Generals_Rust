@@ -31,7 +31,7 @@ impl CnCGameEngine {
         // C++ Shell::showShellMap(TRUE) (Shell.cpp:448-466) starts
         // GAME_SHELL with m_shellMapName even on the main menu.
         // Windowed boot used to skip ShellMapMD so Menu could paint;
-        // load fail-soft instead (hq-4yc1). Missing assets still skip.
+        // load fail-soft instead. Missing assets still skip.
         if let Some(map_to_load) = map_to_load
             .as_ref()
             .filter(|_| {
@@ -269,9 +269,9 @@ impl CnCGameEngine {
         })
     }
 
-    /// Wave 610: via `host_finalize_startup_map_load`.
+    /// Via `host_finalize_startup_map_load`.
     pub(super) fn finalize_startup_map_load(&mut self, result: StartupLoadResult) -> Result<()> {
-        // Wave 610: thin wrapper — residual via host helper.
+        // Thin wrapper — residual via host helper.
         self.host_finalize_startup_map_load(result)
     }
 
@@ -322,7 +322,7 @@ impl CnCGameEngine {
         &mut self,
         result: StartupLoadResult,
     ) -> Result<()> {
-        // Wave 610: host residual helper.
+        // Host residual helper.
         self.update_shell_loading_progress(0.995, Some("Finalizing startup"))
             .map_err(anyhow::Error::msg)?;
         self.default_starting_cash = result.default_starting_cash;
@@ -384,8 +384,8 @@ impl CnCGameEngine {
                 info!("Loaded startup initial-file map: {}", active_map_name);
             }
 
-            // Wave 455: seed presentation env then apply presentation-only heightmap/skybox hints.
-            // Windowed menu (hq-4yc1) must still install the C++ ShellMapMD backdrop
+            // Seed presentation env then apply presentation-only heightmap/skybox hints.
+            // Windowed menu must still install the C++ ShellMapMD backdrop
             // before GameState::Menu; fail-soft if later GPU setup warns.
             self.ensure_presentation_env_seeded()
                 .map_err(anyhow::Error::msg)?;
@@ -409,12 +409,12 @@ impl CnCGameEngine {
                 .map_err(anyhow::Error::msg)?;
             Self::apply_map_lighting(&mut self.graphics_system, &mut self.render_pipeline);
             let startup_camera_defaults = Self::startup_camera_defaults_for(&self.game_logic);
-            // Wave 458: prefer pipeline presentation freeze; live GameLogic only if missing.
+            // Prefer pipeline presentation freeze; live GameLogic only if missing.
             let startup_camera_presentation = self
                 .render_pipeline
                 .presentation_frame()
                 .or(self.last_presentation_frame.as_deref());
-            // Wave 540/552: prefer presentation fow_shell_bypass when freeze present.
+            // Prefer presentation fow_shell_bypass when freeze present.
             let in_shell_camera = self.shell_bypass_from_presentation(startup_camera_presentation);
             self.game_logic.session_view.camera.invalidate_constraints();
             (

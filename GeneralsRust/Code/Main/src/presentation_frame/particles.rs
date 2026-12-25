@@ -1,7 +1,7 @@
 use super::*;
 
 /// Snapshot-owned combat particle system for presentation/client observe path.
-/// Fail-closed: not full W3D GPU particle parity (hq-gq7n residual).
+/// Fail-closed: not full W3D GPU particle parity.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct PresentationParticleSystem {
     pub id: u32,
@@ -13,10 +13,10 @@ pub struct PresentationParticleSystem {
     pub spawned_frame: u32,
     pub active: bool,
     pub client_system_id: Option<u32>,
-    /// C++ Weapon.ini FireFX / DetonationFX residual (empty = preset only).
+    /// C++ Weapon.ini FireFX / DetonationFX (empty = preset only).
     #[serde(default)]
     pub fx_list_name: String,
-    /// C++ Weapon.ini FireOCL / ProjectileDetonationOCL residual (empty = none).
+    /// C++ Weapon.ini FireOCL / ProjectileDetonationOCL (empty = none).
     #[serde(default)]
     pub ocl_list_name: String,
 }

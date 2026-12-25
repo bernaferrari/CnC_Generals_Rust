@@ -59,7 +59,7 @@ impl From<Team> for UpgradeRecipients {
 }
 
 impl GameLogic {
-    /// Generic player-level upgrade unlock residual (mines / radar scan / flags).
+    /// Generic player-level upgrade unlock (mines / radar scan / flags).
     pub(in super::super) fn apply_player_unlock_upgrade(
         &mut self,
         recipients: UpgradeRecipients,

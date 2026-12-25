@@ -82,7 +82,7 @@ pub const CONTROL_BAR_CANDIDATES: &[&str] = &[
     "ControlBar.wnd",
 ];
 
-/// Retail ControlBar.wnd WINDOW node count residual (WindowManager parse).
+/// Retail ControlBar.wnd WINDOW node count (WindowManager parse).
 ///
 /// Counted from WindowZH/Window/ControlBar.wnd: 98 `NAME = "ControlBar.wnd:…"` lines
 /// (95 non-empty names + 3 empty-name decorative windows).
@@ -165,7 +165,7 @@ pub fn validate_control_bar_file(path: &Path) -> Result<(), String> {
     if !head.contains("FILE_VERSION") && !text.contains("FILE_VERSION") {
         return Err("missing FILE_VERSION header".into());
     }
-    // Wave 76 residual: key named-child tokens must appear in retail ControlBar.wnd.
+    // Key named-child tokens must appear in retail ControlBar.wnd.
     for key in [
         "ControlBarParent",
         "CommandWindow",
@@ -177,7 +177,7 @@ pub fn validate_control_bar_file(path: &Path) -> Result<(), String> {
             return Err(format!("missing key named window token: {key}"));
         }
     }
-    // Wave 76 residual: font table tokens.
+    // Font table tokens.
     if !text.contains("Times New Roman") {
         return Err("missing Times New Roman font residual".into());
     }
@@ -196,7 +196,7 @@ pub fn validate_control_bar_file(path: &Path) -> Result<(), String> {
 /// Full ensure attempts `WindowManager::load_window` headlessly when assets exist
 /// (C++ ShowControlBar residual; not full windowed W3D retail claim).
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct ControlBarLayoutHonesty {
+pub struct ControlBarLayoutReport {
     pub path_resolved: bool,
     pub wnd_validated: bool,
     pub assets_unavailable: bool,
@@ -206,7 +206,7 @@ pub struct ControlBarLayoutHonesty {
     pub status: GameplayLayoutStatus,
 }
 
-impl ControlBarLayoutHonesty {
+impl ControlBarLayoutReport {
     pub fn from_status(status: GameplayLayoutStatus) -> Self {
         Self::from_status_with_count(status, 0)
     }
@@ -241,7 +241,7 @@ impl ControlBarLayoutHonesty {
     }
 
     /// Shell residual OK: Ready after validate, or honest AssetsUnavailable.
-    pub fn shell_residual_ok(&self) -> bool {
+    pub fn shell_layout_ok(&self) -> bool {
         self.wnd_validated || self.assets_unavailable
     }
 }
@@ -250,30 +250,30 @@ impl ControlBarLayoutHonesty {
 ///
 /// When `attempt_window_load` is true and assets exist, loads into the live
 /// `TheWindowManager` (`window_loaded=true` only when `ControlBarParent` is live).
-pub fn control_bar_layout_honesty(attempt_window_load: bool) -> ControlBarLayoutHonesty {
+pub fn control_bar_layout_report(attempt_window_load: bool) -> ControlBarLayoutReport {
     let (status, window_count) = ensure_control_bar_layout_with_count(attempt_window_load);
-    ControlBarLayoutHonesty::from_status_with_count(status, window_count)
+    ControlBarLayoutReport::from_status_with_count(status, window_count)
 }
 
 /// Resolve and optionally load ControlBar through one explicit receiving owner.
 #[cfg(feature = "game_client")]
-pub fn control_bar_layout_honesty_with_owner(
+pub fn control_bar_layout_report_with_owner(
     attempt_window_load: bool,
     effects: &mut game_client::gui::game_window::WindowEventEffects<'_>,
-) -> ControlBarLayoutHonesty {
+) -> ControlBarLayoutReport {
     let (status, window_count) =
         ensure_control_bar_layout_with_count_with_owner(attempt_window_load, effects);
-    ControlBarLayoutHonesty::from_status_with_count(status, window_count)
+    ControlBarLayoutReport::from_status_with_count(status, window_count)
 }
 
-/// Residual: ControlBar.wnd materialisation honesty (Wave 165).
+/// Residual: ControlBar.wnd materialisation honesty.
 ///
 /// When retail assets resolve, require a throwaway WindowManager parse with
 /// `window_count == CONTROL_BAR_RETAIL_WINDOW_COUNT` (98). Soft-ok only if
 /// assets are unavailable (CI without WindowZH). The shipped Ready-gate uses
 /// the live `TheWindowManager` instead — leftover shell windows must not
 /// block this residual peel.
-pub fn simulate_control_bar_materialise_honesty() -> bool {
+pub fn simulate_control_bar_materialise_report() -> bool {
     let Some(path) = resolve_control_bar_path() else {
         return true;
     };
@@ -517,7 +517,7 @@ pub fn format_gameplay_layout_status(s: &GameplayLayoutStatus) -> String {
 }
 
 /// Format honesty for shell_smoke / gate detail lines.
-pub fn format_control_bar_honesty(h: &ControlBarLayoutHonesty) -> String {
+pub fn format_control_bar_report(h: &ControlBarLayoutReport) -> String {
     format!(
         "{} path_resolved={} wnd_validated={} window_loaded={} windows={}",
         format_gameplay_layout_status(&h.status),
@@ -529,7 +529,7 @@ pub fn format_control_bar_honesty(h: &ControlBarLayoutHonesty) -> String {
 }
 
 // ---------------------------------------------------------------------------
-// Wave 160 residual: MainMenu.wnd resolve/validate (shell boot path)
+// MainMenu.wnd resolve/validate (shell boot path)
 // ---------------------------------------------------------------------------
 
 /// Candidate locations for MainMenu.wnd (extracted BIG / WindowZH trees).
@@ -545,10 +545,10 @@ pub const MAIN_MENU_WND_CANDIDATES: &[&str] = &[
 ];
 
 /// Retail MainMenu.wnd named `MainMenu.wnd:…` residual count.
-pub const MAIN_MENU_WND_NAMED_COUNT_RESIDUAL: usize = 63;
+pub const MAIN_MENU_WND_NAMED_COUNT: usize = 63;
 
 /// Key MainMenu.wnd named-child residual table (shell navigation).
-pub const MAIN_MENU_WND_KEY_NAMES_RESIDUAL: &[&str] = &[
+pub const MAIN_MENU_WND_KEY_NAMES: &[&str] = &[
     "MainMenu.wnd:MainMenuParent",
     "MainMenu.wnd:ButtonSinglePlayer",
     "MainMenu.wnd:ButtonMultiplayer",
@@ -563,7 +563,7 @@ pub const MAIN_MENU_WND_KEY_NAMES_RESIDUAL: &[&str] = &[
     "MainMenu.wnd:ButtonLoadReplay",
 ];
 
-/// Resolve MainMenu.wnd path residual (fail-closed if assets missing).
+/// Resolve MainMenu.wnd path (fail-closed if assets missing).
 pub fn resolve_main_menu_wnd_path() -> Option<PathBuf> {
     for c in MAIN_MENU_WND_CANDIDATES {
         let p = Path::new(c);
@@ -626,7 +626,7 @@ pub fn validate_main_menu_wnd_file(path: &Path) -> Result<(), String> {
 
 /// MainMenu.wnd honesty residual pack (resolve + validate only).
 #[derive(Debug, Clone)]
-pub struct MainMenuWndHonesty {
+pub struct MainMenuWndReport {
     pub path_resolved: bool,
     pub path: Option<PathBuf>,
     pub wnd_validated: bool,
@@ -639,26 +639,26 @@ pub struct MainMenuWndHonesty {
     pub detail: String,
 }
 
-impl MainMenuWndHonesty {
+impl MainMenuWndReport {
     /// Shell residual ok when resolved+validated, or assets honestly unavailable.
-    pub fn shell_residual_ok(&self) -> bool {
+    pub fn shell_layout_ok(&self) -> bool {
         (self.path_resolved && self.wnd_validated)
             || (self.assets_unavailable && !self.path_resolved)
     }
 }
 
 /// Build MainMenu.wnd honesty residual (validate-only; no WindowManager load).
-pub fn main_menu_wnd_honesty() -> MainMenuWndHonesty {
-    main_menu_wnd_honesty_with_load(false)
+pub fn main_menu_wnd_report() -> MainMenuWndReport {
+    main_menu_wnd_report_with_load(false)
 }
 
 /// Build MainMenu.wnd honesty residual with optional WindowManager load.
 ///
 /// `attempt_window_load`: when true + `game_client`, try headless WindowManager parse
 /// (C++ Shell::push MainMenu.wnd residual). Validate-only when false.
-pub fn main_menu_wnd_honesty_with_load(attempt_window_load: bool) -> MainMenuWndHonesty {
+pub fn main_menu_wnd_report_with_load(attempt_window_load: bool) -> MainMenuWndReport {
     match resolve_main_menu_wnd_path() {
-        None => MainMenuWndHonesty {
+        None => MainMenuWndReport {
             path_resolved: false,
             path: None,
             wnd_validated: false,
@@ -671,7 +671,7 @@ pub fn main_menu_wnd_honesty_with_load(attempt_window_load: bool) -> MainMenuWnd
         Some(path) => match validate_main_menu_wnd_file(&path) {
             Ok(()) => {
                 let text = std::fs::read_to_string(&path).unwrap_or_default();
-                let named_key_hits = MAIN_MENU_WND_KEY_NAMES_RESIDUAL
+                let named_key_hits = MAIN_MENU_WND_KEY_NAMES
                     .iter()
                     .filter(|n| text.contains(*n))
                     .count();
@@ -692,7 +692,7 @@ pub fn main_menu_wnd_honesty_with_load(attempt_window_load: bool) -> MainMenuWnd
                 } else {
                     (false, 0, "load not attempted".into())
                 };
-                MainMenuWndHonesty {
+                MainMenuWndReport {
                     path_resolved: true,
                     path: Some(path),
                     wnd_validated: true,
@@ -703,12 +703,12 @@ pub fn main_menu_wnd_honesty_with_load(attempt_window_load: bool) -> MainMenuWnd
                     detail: format!(
                         "MainMenu.wnd validated key_hits={}/{} {}",
                         named_key_hits,
-                        MAIN_MENU_WND_KEY_NAMES_RESIDUAL.len(),
+                        MAIN_MENU_WND_KEY_NAMES.len(),
                         load_detail
                     ),
                 }
             }
-            Err(e) => MainMenuWndHonesty {
+            Err(e) => MainMenuWndReport {
                 path_resolved: true,
                 path: Some(path),
                 wnd_validated: false,
@@ -757,17 +757,17 @@ fn try_load_main_menu_via_window_manager(path: &str) -> Result<usize, String> {
 }
 
 /// Residual: resolve+validate MainMenu.wnd residual peel (no load).
-pub fn simulate_main_menu_wnd_prepare_honesty() -> bool {
-    let h = main_menu_wnd_honesty();
-    h.shell_residual_ok()
+pub fn simulate_main_menu_wnd_prepare_report() -> bool {
+    let h = main_menu_wnd_report();
+    h.shell_layout_ok()
         && (!h.path_resolved
-            || (h.wnd_validated && h.named_key_hits == MAIN_MENU_WND_KEY_NAMES_RESIDUAL.len()))
+            || (h.wnd_validated && h.named_key_hits == MAIN_MENU_WND_KEY_NAMES.len()))
 }
 
 /// Residual: resolve+validate+WindowManager load residual peel.
-pub fn simulate_main_menu_wnd_prepare_load_honesty() -> bool {
-    let h = main_menu_wnd_honesty_with_load(true);
-    if !h.shell_residual_ok() {
+pub fn simulate_main_menu_wnd_prepare_load_report() -> bool {
+    let h = main_menu_wnd_report_with_load(true);
+    if !h.shell_layout_ok() {
         return false;
     }
     if !h.path_resolved {
@@ -777,13 +777,13 @@ pub fn simulate_main_menu_wnd_prepare_load_honesty() -> bool {
     // When retail assets resolve, require headless WindowManager materialisation
     // (C++ Shell::push residual). Soft-ok path removed for resolved assets.
     h.wnd_validated
-        && h.named_key_hits == MAIN_MENU_WND_KEY_NAMES_RESIDUAL.len()
+        && h.named_key_hits == MAIN_MENU_WND_KEY_NAMES.len()
         && h.window_loaded
         && h.window_count > 0
 }
 
 // ---------------------------------------------------------------------------
-// SkirmishGameOptionsMenu.wnd resolve/validate residual (no full WM load)
+// SkirmishGameOptionsMenu.wnd resolve/validate (no full WM load)
 // ---------------------------------------------------------------------------
 
 /// Candidate locations for SkirmishGameOptionsMenu.wnd (extracted BIG / WindowZH trees).
@@ -799,10 +799,10 @@ pub const SKIRMISH_OPTIONS_WND_CANDIDATES: &[&str] = &[
 ];
 
 /// Retail SkirmishGameOptionsMenu.wnd WINDOWTYPE token residual count.
-pub const SKIRMISH_OPTIONS_WND_WINDOW_TOKEN_COUNT_RESIDUAL: usize = 73;
+pub const SKIRMISH_OPTIONS_WND_WINDOW_TOKEN_COUNT: usize = 73;
 
 /// Key SkirmishGameOptionsMenu.wnd named-child residual table (shell start path).
-pub const SKIRMISH_OPTIONS_WND_KEY_NAMES_RESIDUAL: &[&str] = &[
+pub const SKIRMISH_OPTIONS_WND_KEY_NAMES: &[&str] = &[
     "SkirmishGameOptionsMenu.wnd:SkirmishGameOptionsMenuParent",
     "SkirmishGameOptionsMenu.wnd:ButtonStart",
     "SkirmishGameOptionsMenu.wnd:ButtonBack",
@@ -869,20 +869,20 @@ pub fn validate_skirmish_options_wnd_file(path: &Path) -> Result<(), String> {
     }
     // Key-name residual hits
     let mut hits = 0usize;
-    for key in SKIRMISH_OPTIONS_WND_KEY_NAMES_RESIDUAL {
+    for key in SKIRMISH_OPTIONS_WND_KEY_NAMES {
         if text.contains(key) {
             hits += 1;
         }
     }
-    if hits < SKIRMISH_OPTIONS_WND_KEY_NAMES_RESIDUAL.len() {
+    if hits < SKIRMISH_OPTIONS_WND_KEY_NAMES.len() {
         return Err(format!(
             "key name residual hits {hits}/{}",
-            SKIRMISH_OPTIONS_WND_KEY_NAMES_RESIDUAL.len()
+            SKIRMISH_OPTIONS_WND_KEY_NAMES.len()
         ));
     }
     // Token floors (full-file scan; still cheaper than WindowManager tree build).
     let window_tokens = text.matches("WINDOWTYPE").count();
-    if window_tokens < SKIRMISH_OPTIONS_WND_WINDOW_TOKEN_COUNT_RESIDUAL / 2 {
+    if window_tokens < SKIRMISH_OPTIONS_WND_WINDOW_TOKEN_COUNT / 2 {
         return Err(format!(
             "WINDOWTYPE count {window_tokens} below residual floor"
         ));
@@ -892,7 +892,7 @@ pub fn validate_skirmish_options_wnd_file(path: &Path) -> Result<(), String> {
 
 /// Host-testable honesty flags for SkirmishGameOptionsMenu.wnd resolve/validate.
 #[derive(Debug, Clone)]
-pub struct SkirmishOptionsWndHonesty {
+pub struct SkirmishOptionsWndReport {
     pub path_resolved: bool,
     pub path: Option<PathBuf>,
     pub wnd_validated: bool,
@@ -901,18 +901,18 @@ pub struct SkirmishOptionsWndHonesty {
     pub detail: String,
 }
 
-impl SkirmishOptionsWndHonesty {
+impl SkirmishOptionsWndReport {
     /// Shell residual ok when resolved+validated, or assets honestly unavailable.
-    pub fn shell_residual_ok(&self) -> bool {
+    pub fn shell_layout_ok(&self) -> bool {
         (self.path_resolved && self.wnd_validated)
             || (self.assets_unavailable && !self.path_resolved)
     }
 }
 
 /// Build SkirmishGameOptionsMenu.wnd honesty residual (validate-only; no WM load).
-pub fn skirmish_options_wnd_honesty() -> SkirmishOptionsWndHonesty {
+pub fn skirmish_options_wnd_report() -> SkirmishOptionsWndReport {
     match resolve_skirmish_options_wnd_path() {
-        None => SkirmishOptionsWndHonesty {
+        None => SkirmishOptionsWndReport {
             path_resolved: false,
             path: None,
             wnd_validated: false,
@@ -923,11 +923,11 @@ pub fn skirmish_options_wnd_honesty() -> SkirmishOptionsWndHonesty {
         Some(path) => match validate_skirmish_options_wnd_file(&path) {
             Ok(()) => {
                 let text = std::fs::read_to_string(&path).unwrap_or_default();
-                let hits = SKIRMISH_OPTIONS_WND_KEY_NAMES_RESIDUAL
+                let hits = SKIRMISH_OPTIONS_WND_KEY_NAMES
                     .iter()
                     .filter(|k| text.contains(*k))
                     .count();
-                SkirmishOptionsWndHonesty {
+                SkirmishOptionsWndReport {
                     path_resolved: true,
                     path: Some(path),
                     wnd_validated: true,
@@ -936,11 +936,11 @@ pub fn skirmish_options_wnd_honesty() -> SkirmishOptionsWndHonesty {
                     detail: format!(
                         "SkirmishGameOptionsMenu.wnd validated key_hits={}/{}",
                         hits,
-                        SKIRMISH_OPTIONS_WND_KEY_NAMES_RESIDUAL.len()
+                        SKIRMISH_OPTIONS_WND_KEY_NAMES.len()
                     ),
                 }
             }
-            Err(e) => SkirmishOptionsWndHonesty {
+            Err(e) => SkirmishOptionsWndReport {
                 path_resolved: true,
                 path: Some(path),
                 wnd_validated: false,
@@ -953,15 +953,15 @@ pub fn skirmish_options_wnd_honesty() -> SkirmishOptionsWndHonesty {
 }
 
 /// Residual peel: resolve+validate SkirmishGameOptionsMenu.wnd (no full parse).
-pub fn simulate_skirmish_options_wnd_prepare_honesty() -> bool {
-    let h = skirmish_options_wnd_honesty();
-    if !h.shell_residual_ok() {
+pub fn simulate_skirmish_options_wnd_prepare_report() -> bool {
+    let h = skirmish_options_wnd_report();
+    if !h.shell_layout_ok() {
         return false;
     }
     if !h.path_resolved {
         return true;
     }
-    h.wnd_validated && h.named_key_hits == SKIRMISH_OPTIONS_WND_KEY_NAMES_RESIDUAL.len()
+    h.wnd_validated && h.named_key_hits == SKIRMISH_OPTIONS_WND_KEY_NAMES.len()
 }
 
 #[cfg(test)]
@@ -1013,10 +1013,10 @@ mod tests {
     }
 
     #[test]
-    fn control_bar_honesty_flags_are_host_testable() {
-        let h = control_bar_layout_honesty(false);
+    fn control_bar_report_flags_are_host_testable() {
+        let h = control_bar_layout_report(false);
         assert!(
-            h.shell_residual_ok(),
+            h.shell_layout_ok(),
             "Ready or AssetsUnavailable must be honest residual: {:?}",
             h.status
         );
@@ -1043,15 +1043,15 @@ mod tests {
     #[cfg(feature = "game_client")]
     fn control_bar_window_manager_load_when_assets_present() {
         // Shipped Ready-gate: load into the live TheWindowManager. Exact 98
-        // is the throwaway residual peel (`simulate_control_bar_materialise_honesty`).
+        // is the throwaway residual peel (`simulate_control_bar_materialise_report`).
         let mut client =
             game_client::game_client::GameClient::new().expect("construct receiving layout client");
         let owner = client.window_manager_owner();
         let h = client.with_window_event_effects(None, |effects| {
-            control_bar_layout_honesty_with_owner(true, effects)
+            control_bar_layout_report_with_owner(true, effects)
         });
         assert!(
-            h.shell_residual_ok(),
+            h.shell_layout_ok(),
             "load path must remain honest residual: {:?}",
             h.status
         );
@@ -1069,15 +1069,15 @@ mod tests {
                 h
             );
             assert!(
-                simulate_control_bar_materialise_honesty(),
+                simulate_control_bar_materialise_report(),
                 "ControlBar materialise honesty must latch"
             );
         } else {
             assert!(h.assets_unavailable);
             assert!(!h.window_loaded);
-            assert!(simulate_control_bar_materialise_honesty());
+            assert!(simulate_control_bar_materialise_report());
         }
-        let report = format_control_bar_honesty(&h);
+        let report = format_control_bar_report(&h);
         assert!(
             report.contains("window_loaded="),
             "honesty report must surface load flag: {report}"
@@ -1086,7 +1086,7 @@ mod tests {
 
     #[test]
     #[cfg(feature = "game_client")]
-    fn leftover_main_menu_skirmish_tree_is_not_live_control_bar() {
+    fn main_menu_skirmish_tree_is_not_live_control_bar() {
         let owner = game_client::gui::window_manager::WindowManagerOwner::new();
         {
             game_client::gui::game_window::WindowEventEffects::with_standalone(|effects| {
@@ -1129,10 +1129,10 @@ mod tests {
     }
 
     #[test]
-    fn main_menu_wnd_honesty_residual_live() {
-        let h = main_menu_wnd_honesty();
+    fn main_menu_wnd_report_live() {
+        let h = main_menu_wnd_report();
         assert!(
-            h.shell_residual_ok(),
+            h.shell_layout_ok(),
             "MainMenu.wnd residual must resolve+validate or report assets unavailable: {}",
             h.detail
         );
@@ -1140,31 +1140,31 @@ mod tests {
             assert!(h.wnd_validated, "{}", h.detail);
             assert_eq!(
                 h.named_key_hits,
-                MAIN_MENU_WND_KEY_NAMES_RESIDUAL.len(),
+                MAIN_MENU_WND_KEY_NAMES.len(),
                 "key names residual: {}",
                 h.detail
             );
             assert!(!h.window_loaded);
             assert_eq!(h.window_count, 0);
-            assert!(simulate_main_menu_wnd_prepare_honesty());
+            assert!(simulate_main_menu_wnd_prepare_report());
         }
     }
 
     #[cfg(feature = "game_client")]
     #[test]
     fn retail_main_menu_load_materializes_windows_and_reads_init_callback() {
-        let h = main_menu_wnd_honesty_with_load(true);
+        let h = main_menu_wnd_report_with_load(true);
         assert!(
-            h.shell_residual_ok(),
+            h.shell_layout_ok(),
             "MainMenu.wnd load: {}",
             h.detail
         );
         let Some(path) = h.path.as_deref() else {
             return;
         };
-        assert_eq!(h.named_key_hits, MAIN_MENU_WND_KEY_NAMES_RESIDUAL.len());
+        assert_eq!(h.named_key_hits, MAIN_MENU_WND_KEY_NAMES.len());
         assert!(
-            h.window_loaded && h.window_count >= MAIN_MENU_WND_NAMED_COUNT_RESIDUAL / 2,
+            h.window_loaded && h.window_count >= MAIN_MENU_WND_NAMED_COUNT / 2,
             "resolved MainMenu.wnd must materialise its window tree: {}",
             h.detail,
         );
@@ -1177,19 +1177,19 @@ mod tests {
     }
 
     #[test]
-    fn skirmish_options_wnd_honesty_residual_live() {
-        let h = skirmish_options_wnd_honesty();
+    fn skirmish_options_wnd_report_live() {
+        let h = skirmish_options_wnd_report();
         assert!(
-            h.shell_residual_ok(),
+            h.shell_layout_ok(),
             "SkirmishGameOptionsMenu.wnd residual: {}",
             h.detail
         );
-        assert!(simulate_skirmish_options_wnd_prepare_honesty());
+        assert!(simulate_skirmish_options_wnd_prepare_report());
         if h.path_resolved {
             assert!(h.wnd_validated, "{}", h.detail);
             assert_eq!(
                 h.named_key_hits,
-                SKIRMISH_OPTIONS_WND_KEY_NAMES_RESIDUAL.len(),
+                SKIRMISH_OPTIONS_WND_KEY_NAMES.len(),
                 "key names residual: {}",
                 h.detail
             );

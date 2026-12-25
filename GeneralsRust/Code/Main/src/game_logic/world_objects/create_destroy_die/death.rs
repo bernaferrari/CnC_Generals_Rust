@@ -42,7 +42,7 @@ impl GameLogic {
             return Ok(());
         };
         if subdual > 0.0 {
-            self.apply_residual_damage_owned_with_effects(
+            self.apply_settled_damage_owned_with_effects(
                 receiving_damage_id,
                 subdual,
                 None,
@@ -55,7 +55,7 @@ impl GameLogic {
             )?;
         }
         if transfer_dmg > 0.0 {
-            self.apply_residual_damage_owned_with_effects(
+            self.apply_settled_damage_owned_with_effects(
                 receiving_damage_id,
                 transfer_dmg,
                 source,
@@ -84,7 +84,7 @@ impl GameLogic {
         };
         let has_receiving_die_declarations =
             obj.thing().template.native_die_declarations.is_some();
-        if obj.fire_weapon_when_dead_fired || has_receiving_die_declarations {
+        if obj.death_effects.fire_weapon_when_dead_fired || has_receiving_die_declarations {
             return Ok(());
         }
         if obj.status.under_construction {
@@ -98,7 +98,7 @@ impl GameLogic {
         let team = obj.team;
         let max_r = splash.primary_radius.max(splash.secondary_radius);
 
-        let is_helix_napalm_bomb = obj.helix_napalm_bomb_projectile;
+        let is_helix_napalm_bomb = obj.payload.helix_napalm_bomb_projectile;
         let black_napalm_bomb = obj.template_name.to_ascii_lowercase().contains("black");
         // Weapon.cpp:1463-1475 redirects a projectile-fired weapon to the
         // ProjectileUpdateInterface launcher. In this owner the materialized
@@ -116,7 +116,7 @@ impl GameLogic {
 
         // Mark fired
         if let Some(obj) = self.objects.get_mut(&dying_id) {
-            obj.fire_weapon_when_dead_fired = true;
+            obj.death_effects.fire_weapon_when_dead_fired = true;
         }
 
         let victims: Vec<ObjectId> = self
@@ -148,7 +148,7 @@ impl GameLogic {
                 continue;
             }
             let receiving_damage_target_id = v.id;
-            let destroyed = self.apply_residual_damage_owned_with_effects(
+            let destroyed = self.apply_settled_damage_owned_with_effects(
                 receiving_damage_target_id,
                 dmg,
                 death_weapon_source,
@@ -593,7 +593,7 @@ impl GameLogic {
 
         // C++ ProductionUpdate cancelAndRefund on death start (before topple/slow-death deferral).
         self.cancel_all_production(id);
-        // C++ SpecialPowerCompletionDie::onDie residual.
+        // C++ SpecialPowerCompletionDie::onDie.
         self.maybe_notify_special_power_completion(id, presentation_effects);
         // C++ LeafletDropBehavior::onDie follows SpecialPowerCompletionDie in
         // retail LeafletContainer module order. The fallback path covers host
@@ -682,7 +682,7 @@ impl GameLogic {
         // An authored delayed death may retain the empty owner afterward.
         let defer_death_animations = !sold && !is_rebuild_hole && !is_mine;
         if defer_death_animations {
-            // C++ StructureTopple/Collapse residual: buildings fall/sink before remove.
+            // C++ StructureTopple/Collapse: buildings fall/sink before remove.
             let source = match input {
                 Some(input) => input.source,
                 None => self
@@ -698,12 +698,12 @@ impl GameLogic {
             ) {
                 return Ok(());
             }
-            // C++ SlowDeathBehavior residual: infantry/vehicles delay destroy + sink.
+            // C++ SlowDeathBehavior: infantry/vehicles delay destroy + sink.
             // deferred_destruction_credit was stamped at onDie start for final destroyObject.
             if self.try_begin_slow_death_instead_of_destroy(id, input, presentation_effects)? {
                 return Ok(());
             }
-            // C++ KeepObjectDie residual: leave rubble, do not DestroyDie-remove.
+            // C++ KeepObjectDie: leave rubble, do not DestroyDie-remove.
             if self
                 .try_begin_keep_object_die_instead_of_destroy_with_effects(id, presentation_effects)?
             {
@@ -753,7 +753,7 @@ impl GameLogic {
         if let Some(wpn) = self
             .objects
             .get_mut(&id)
-            .and_then(|o| o.pending_instant_death_weapon.take())
+            .and_then(|o| o.death_effects.pending_instant_death_weapon.take())
         {
             // C++ InstantDeathBehavior.cpp:141-147 creates, fires and deletes
             // a temporary Weapon from the authored template. This request
@@ -821,13 +821,13 @@ impl GameLogic {
     }
 
     /// C++ DamDie::onDie residual — enable KINDOF_WAVEGUIDE objects.
-    /// C++ UpgradeDie::onDie residual.
+    /// C++ UpgradeDie::onDie.
     pub(in super::super::super) fn maybe_apply_upgrade_die(&mut self, id: ObjectId) {
         let (producer, upgrade) = {
             let Some(obj) = self.objects.get_mut(&id) else {
                 return;
             };
-            let Some(ud) = obj.upgrade_die.as_mut() else {
+            let Some(ud) = obj.death_effects.upgrade_die.as_mut() else {
                 return;
             };
             if ud.fired {
@@ -862,7 +862,7 @@ impl GameLogic {
         let Some(obj) = self.objects.get_mut(&id) else {
             return;
         };
-        if let Some(ud) = obj.upgrade_die.as_mut() {
+        if let Some(ud) = obj.death_effects.upgrade_die.as_mut() {
             ud.fired = true;
         }
         let Some(pid) = obj.producer_id.filter(|pid| self.objects.contains_key(pid)) else {
@@ -904,7 +904,7 @@ impl GameLogic {
                     let mut wg = crate::game_logic::host_wave_guide::HostWaveGuideData::default();
                     wg.facing = obj.get_orientation();
                     wg.ensure_active(frame.max(1));
-                    obj.wave_guide_data = Some(wg);
+                    obj.wave_guide_data = Some(Box::new(wg));
                 } else if let Some(wg) = obj.wave_guide_data.as_mut() {
                     wg.ensure_active(frame.max(1));
                 }
@@ -951,7 +951,7 @@ impl GameLogic {
             self.commit_slow_death_idle_owned(id, start, effects)?;
             return Ok(start.defer_destruction);
         }
-        // Helicopter spiral crash residual.
+        // Helicopter spiral crash.
         let Some(obj) = self.objects.get(&id) else {
             return Ok(false);
         };

@@ -1,4 +1,4 @@
-//! Gate: retail skirmish AI activity + concurrent human move (hq-x1j4u.9.5).
+//! Gate: retail skirmish AI activity + concurrent human move.
 use generals_main::executable_smoke::{
     SmokeOptions, format_executable_smoke_report, run_ai_opponent_skirmish,
 };

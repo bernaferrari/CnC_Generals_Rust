@@ -196,7 +196,7 @@ fn world_with_options(
         let object = world.host_object_mut(id).unwrap();
         object.name = name.into();
         object.team_instance_name = "HuntTeam".into();
-        world.activate_leftover_team_for_host_object(id);
+        world.activate_team_for_host_object(id);
     }
     world
         .host_object_mut(first)
@@ -346,7 +346,7 @@ fn team_attack_orders_only_spawned_slaves_without_free_will() {
                 .create_object_for_player(name, 1, Vec3::new(50.0, 0.0, 40.0))
                 .unwrap();
             game.host_object_mut(parent).unwrap().team_instance_name = "HuntTeam".into();
-            game.activate_leftover_team_for_host_object(parent);
+            game.activate_team_for_host_object(parent);
             parents.push(parent);
             for _ in 0..32 {
                 game.update_with_dt(1.0 / 30.0);
@@ -1015,7 +1015,7 @@ fn live_hijacker_ride_leaves_only_its_receiving_ai_group() {
     assert_eq!((hijacker, vehicle), (peer_hijacker, peer_vehicle));
     for (world, actor) in [(&mut owner, hijacker), (&mut peer, peer_hijacker)] {
         world.host_object_mut(actor).unwrap().team_instance_name = "HuntTeam".into();
-        world.activate_leftover_team_for_host_object(actor);
+        world.activate_team_for_host_object(actor);
         hunt(world);
         assert!(world.ai_group_id_of(actor).is_some());
     }

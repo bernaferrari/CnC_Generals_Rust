@@ -205,7 +205,7 @@ impl HostBattlePlanRegistry {
     /// `recenter_frames`: angle-based / busy-coast frames when non-natural.
     ///
     /// Returns residual events emitted immediately (Audio / BeganPacking / BeganRecenter).
-    pub fn begin_door_residual(
+    pub fn begin_door(
         &mut self,
         center_id: ObjectId,
         player_id: u32,
@@ -257,7 +257,7 @@ impl HostBattlePlanRegistry {
                 } else if state.status == HostBattlePlanTransition::Active
                     && state.door_plan == Some(plan)
                 {
-                    // Same plan re-select residual: no door change.
+                    // Same plan re-select: no door change.
                     state.desired_plan = Some(plan);
                 } else {
                     // IDLE/UNPACKING/PACKING: C++ records only the desired plan.
@@ -285,7 +285,7 @@ impl HostBattlePlanRegistry {
     }
 
     /// Tick all door residuals; returns lifecycle events (apply/clear/audio).
-    pub fn tick_door_residuals(&mut self, frame: u32) -> Vec<HostBattlePlanDoorEvent> {
+    pub fn tick_door(&mut self, frame: u32) -> Vec<HostBattlePlanDoorEvent> {
         let mut events = Vec::new();
         for state in &mut self.door_states {
             let before = state.status;
@@ -421,7 +421,7 @@ impl HostBattlePlanRegistry {
 
     /// Record a residual battle-plan selection intent.
     ///
-    /// Delayed ACTIVE residual: pass buffs/building/paralyzed = 0 here; call
+    /// Delayed ACTIVE: pass buffs/building/paralyzed = 0 here; call
     /// `record_effect_application` + `set_active_plan` when door becomes ACTIVE.
     /// Immediate residual (no center): pass applied counts and set_active=true.
     pub fn record_selection(&mut self, selection: HostBattlePlanSelection, set_active: bool) {

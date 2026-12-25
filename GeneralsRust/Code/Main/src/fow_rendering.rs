@@ -902,7 +902,7 @@ impl ObjectVisibility {
         self.visibility_alpha > 0.0 || self.is_explored > 0.0
     }
 
-    /// C++ GameClient drawable shroud residual: Fogged|Shrouded|InvalidButPreviousValid
+    /// C++ GameClient drawable shroud: Fogged|Shrouded|InvalidButPreviousValid
     /// → `setFullyObscuredByShroud(true)`. Only currently-visible cells keep models lit.
     #[inline]
     pub fn fully_obscures_drawable(&self) -> bool {
@@ -1140,9 +1140,9 @@ pub fn reveal_entire_map_for_player(shroud: &mut ShroudManager, player_id: u32) 
     }
 }
 
-// --- Wave 77: FOW residual honesty pack ---
+// --- FOW residual honesty pack ---
 
-/// Retail / SAGE shroud partition cell size residual (world units).
+/// Retail / SAGE shroud partition cell size (world units).
 ///
 /// C++ PartitionManager::m_cellSize = GlobalData PartitionCellSize (40).
 pub const PRESENTATION_FOW_DEFAULT_CELL_SIZE: f32 = 40.0;
@@ -1500,7 +1500,7 @@ mod tests {
     }
 
     #[test]
-    fn fow_grid_encodings_and_fallbacks_match_retail_residuals() {
+    fn fow_grid_encodings_and_fallbacks_match_retail() {
         assert_eq!(PRESENTATION_FOW_DEFAULT_CELL_SIZE, 40.0);
         assert_eq!(PresentationFowGrid::CELL_HIDDEN, 0);
         assert_eq!(PresentationFowGrid::CELL_EXPLORED, 1);

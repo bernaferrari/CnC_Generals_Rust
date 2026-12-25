@@ -297,7 +297,7 @@ impl CnCGameEngine {
         }
     }
 
-    /// Wave 588: Menu GameClient shell tick + NewGame drain residual.
+    /// Menu GameClient shell tick + NewGame drain.
     ///
     /// Advances Main-injected device state, shell/pre/post UI, then drains
     /// MSG_NEW_GAME before receiving command propagation so WND Start reaches InGame.
@@ -353,7 +353,7 @@ impl CnCGameEngine {
             if early_menu_frame {
                 debug!("Menu update_internal: calling gc.update_input");
             }
-            // Wave 587/588: device bookkeeping on Main-injected state (not dual OS poll).
+            // Device bookkeeping on Main-injected state (not dual OS poll).
             let _ = gc.update_input();
             requested_time_of_day = gc.take_requested_session_time_of_day();
             // C++ GameClient.cpp:560-565 — snow + Anim2D at execute cadence.

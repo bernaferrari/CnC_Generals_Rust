@@ -1,8 +1,8 @@
 //! Prove host combat/command path without dual-crate tick or engine_object_id.
 
 //!
-//! Wave 956: host_object/host_objects authority dual-read seal.
-//! Wave 958: host_object dual-read seal (tests + residual).
+//! host_object/host_objects authority dual-read seal.
+//! host_object dual-read seal (tests + residual).
 use crate::command_system::{CommandType, GameCommand, ModifierKeys};
 use crate::game_logic::{
     AIState, GameLogic, ObjectId, Team, VictoryCondition,

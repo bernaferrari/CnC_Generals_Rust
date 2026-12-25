@@ -125,7 +125,7 @@ fn fresh_candidate_admits_missing_instances_in_cpp_saved_visitation_order() {
         Some(10)
     );
     // Re-admission of the older sibling must not resolve the newer sibling by name.
-    loaded.activate_leftover_team_for_host_object(second);
+    loaded.activate_team_for_host_object(second);
     assert_eq!(
         loaded.host_object(second).unwrap().team_instance_id,
         Some(10)

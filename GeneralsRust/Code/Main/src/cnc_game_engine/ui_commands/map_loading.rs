@@ -14,7 +14,7 @@ impl CnCGameEngine {
             return None;
         }
 
-        // Wave 579/871/918/922: load_map_or_fallback residual (single authority boundary).
+        // load_map_or_fallback residual (single authority boundary).
         // A warm residual alone is not proof that a world exists: a previous
         // failed map attempt may have been interrupted between Loading and its
         // cleanup. Skip only when the authoritative map is also playable and
@@ -38,7 +38,7 @@ impl CnCGameEngine {
             return None;
         }
         // Clear stale match residuals before map identity changes.
-        self.host_clear_match_residuals();
+        self.host_clear_match();
         #[cfg(feature = "game_client")]
         let active_load_screen = if self.loading_overlay_active {
             self.active_load_screen
@@ -378,7 +378,7 @@ impl CnCGameEngine {
             );
         }
         self.host_match_map_name = Some(loaded.clone());
-        self.host_stamp_sim_timing_residuals();
+        self.host_stamp_sim_timing();
         Some(loaded)
     }
 
@@ -402,9 +402,9 @@ impl CnCGameEngine {
         is_campaign: bool,
         is_challenge: bool,
     ) -> Result<(), String> {
-        // Wave 577/871/921/933: start_new_game via session-control authority.
+        // start_new_game via session-control authority.
         // Clear prior match residuals; stamp mode/team immediately for peels.
-        self.host_clear_match_residuals();
+        self.host_clear_match();
         let player_id = self.current_player_id;
         let op = crate::game_logic::SessionControlOp::StartNewGameInCampaignSession {
             mode,
@@ -423,7 +423,7 @@ impl CnCGameEngine {
         self.host_match_game_mode = Some(mode);
         self.host_match_local_team = Some(faction_team);
         self.host_match_local_player_id = Some(self.current_player_id);
-        self.host_stamp_sim_timing_residuals();
+        self.host_stamp_sim_timing();
         Ok(())
     }
 
@@ -440,7 +440,7 @@ impl CnCGameEngine {
         player_template: crate::game_logic::PlayerTemplateIdentity,
         is_challenge: bool,
     ) -> Result<bool, String> {
-        self.host_clear_match_residuals();
+        self.host_clear_match();
         let player_id = self.current_player_id;
         let op = crate::game_logic::SessionControlOp::StartNewGameInCampaignSession {
             mode,
@@ -472,7 +472,7 @@ impl CnCGameEngine {
         self.host_match_game_mode = Some(mode);
         self.host_match_local_team = Some(faction_team);
         self.host_match_local_player_id = Some(self.current_player_id);
-        self.host_stamp_sim_timing_residuals();
+        self.host_stamp_sim_timing();
         Ok(true)
     }
 }

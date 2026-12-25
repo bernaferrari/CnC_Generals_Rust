@@ -319,7 +319,7 @@ impl CnCGameEngine {
         }
 
         self.game_logic.take_popup_message_requests();
-        self.host_clear_active_popup_presentation_residual();
+        self.host_clear_active_popup_presentation();
         // The host record is retired first. Destroy callbacks still observe
         // the paused outgoing world, as in clearPopupMessageData in C++.
         self.game_client.clear_owned_popup_message();
@@ -333,13 +333,13 @@ impl CnCGameEngine {
     /// invalidated, while unrelated controls retain their own boundary rules.
     pub(super) fn host_invalidate_active_popup_for_world_boundary(&mut self) {
         self.game_logic.take_popup_message_requests();
-        self.host_clear_active_popup_presentation_residual();
+        self.host_clear_active_popup_presentation();
         // Destroy callbacks observe the outgoing paused world before release.
         self.game_client.clear_owned_popup_message();
         self.host_reconcile_active_popup_pause(None);
     }
 
-    fn host_clear_active_popup_presentation_residual(&mut self) {
+    fn host_clear_active_popup_presentation(&mut self) {
         if let Some(pres) = self.render_pipeline.presentation_frame_mut() {
             pres.pending_popup_messages.clear();
         }

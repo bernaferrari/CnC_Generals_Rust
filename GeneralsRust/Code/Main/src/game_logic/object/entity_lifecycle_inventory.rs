@@ -1,20 +1,20 @@
 //! Produce ordered module-state payloads from a live Main `Object`.
 
 use super::Object;
-use super::entity_lifecycle_residuals::{
-    ActiveBodyCrushResidual, PhysicsBehaviorResidual,
+use super::entity_lifecycle::{
+    ActiveBodyCrush, PhysicsBehaviorResidual,
 };
 use crate::save_load::snapshot::object_lifecycle::ObjectLifecycleError;
 use serde::{Deserialize, Serialize};
 
 /// C++ OverlordContain::xfer portable object and active redirection phase.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub(crate) struct OverlordAddonResidual {
+pub(crate) struct OverlordAddon {
     pub helix_transport: bool,
     pub redirection_active: bool,
     pub portable_occupant: Option<crate::game_logic::ObjectId>,
 }
-impl OverlordAddonResidual {
+impl OverlordAddon {
     fn from_object(object: &Object) -> Self {
         Self {
             helix_transport: object.is_helix_transport,
@@ -30,7 +30,7 @@ impl OverlordAddonResidual {
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub(crate) struct PathFollowResidual {
+pub(crate) struct PathFollow {
     pub(crate) path_extra_distance: f32,
     pub(crate) is_exact_path: bool,
     pub(crate) is_attack_path: bool,
@@ -39,11 +39,11 @@ pub(crate) struct PathFollowResidual {
 /// Object components restored after the ordered behavior-module states.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub(crate) struct ObjectLifecycleComponents {
-    pub active_body: Option<ActiveBodyCrushResidual>,
+    pub active_body: Option<ActiveBodyCrush>,
     pub physics: Option<PhysicsBehaviorResidual>,
     pub railed_dock: Option<generals_sim::railed_transport::RailedDockState>,
-    pub path_follow: Option<PathFollowResidual>,
-    pub overlord_addon: Option<OverlordAddonResidual>,
+    pub path_follow: Option<PathFollow>,
+    pub overlord_addon: Option<OverlordAddon>,
 }
 
 impl ObjectLifecycleComponents {
@@ -55,14 +55,14 @@ impl ObjectLifecycleComponents {
             });
         }
         Ok(Self {
-            active_body: ActiveBodyCrushResidual::present(object)
-                .then(|| ActiveBodyCrushResidual::from_object(object)),
+            active_body: ActiveBodyCrush::present(object)
+                .then(|| ActiveBodyCrush::from_object(object)),
             physics: Some(physics),
             railed_dock: has_railed_dock(object).then(|| object.railed_dock.snapshot()),
             path_follow: (object.path_extra_distance != 0.0
                 || object.is_exact_path
                 || object.is_attack_path)
-                .then_some(PathFollowResidual {
+                .then_some(PathFollow {
                     path_extra_distance: object.path_extra_distance,
                     is_exact_path: object.is_exact_path,
                     is_attack_path: object.is_attack_path,
@@ -70,7 +70,7 @@ impl ObjectLifecycleComponents {
             overlord_addon: (object.is_helix_transport
                 || object.overlord_portable_occupant.is_some()
                 || object.overlord_redirection_active)
-                .then(|| OverlordAddonResidual::from_object(object)),
+                .then(|| OverlordAddon::from_object(object)),
         })
     }
 
@@ -96,7 +96,7 @@ impl ObjectLifecycleComponents {
             physics.clone().apply(object);
         }
         if let Some(dock) = &self.railed_dock {
-            object.railed_dock = dock.snapshot();
+            object.railed_dock = dock.snapshot().into();
         }
         if let Some(path) = &self.path_follow {
             object.path_extra_distance = path.path_extra_distance;

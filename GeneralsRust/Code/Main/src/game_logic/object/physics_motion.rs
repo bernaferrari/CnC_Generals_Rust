@@ -7,7 +7,7 @@ pub(in crate::game_logic) use overlap_crush::{
 };
 
 impl Object {
-    /// C++ AIUpdateInterface::privateMoveAwayFromUnit residual.
+    /// C++ AIUpdateInterface::privateMoveAwayFromUnit.
     ///
     /// Yield callers install a getMoveAwayFromPath result via
     /// `apply_move_away_path`. This setter keeps the 10s window for
@@ -123,7 +123,7 @@ impl Object {
         true
     }
 
-    /// Tick move-away temporary state residual.
+    /// Tick move-away temporary state.
     pub(crate) fn tick_move_away_state(
         &mut self,
         locomotors: Option<&game_engine::common::ini::ini_locomotor::LocomotorStore>,
@@ -166,9 +166,9 @@ impl Object {
                     self.set_status_moving(false);
                 }
                 if self.is_panicking {
-                    crate::game_logic::host_upgrade_module_residuals::apply_choose_locomotor_set_in(
+                    crate::game_logic::host_upgrade_module::apply_choose_locomotor_set_in(
                         self,
-                        crate::game_logic::host_upgrade_module_residuals::HostLocomotorSetKind::Normal,
+                        crate::game_logic::host_upgrade_module::HostLocomotorSetKind::Normal,
                         false,
                         locomotors,
                     );
@@ -198,9 +198,9 @@ impl Object {
             return;
         }
         if chinook_landed {
-            let _ = crate::game_logic::host_upgrade_module_residuals::apply_locomotor_set_kind_for_surfaces_in(
+            let _ = crate::game_logic::host_upgrade_module::apply_locomotor_set_kind_for_surfaces_in(
                 self,
-                crate::game_logic::host_upgrade_module_residuals::HostLocomotorSetKind::Taxiing,
+                crate::game_logic::host_upgrade_module::HostLocomotorSetKind::Taxiing,
                 0,
                 locomotors,
             );
@@ -220,22 +220,22 @@ impl Object {
         self.collision_interaction.set_ignore_collisions_with(id);
     }
 
-    /// C++ PhysicsBehavior::isIgnoringCollisionsWith residual.
+    /// C++ PhysicsBehavior::isIgnoringCollisionsWith.
     pub fn is_ignoring_collisions_with(&self, id: ObjectId) -> bool {
         self.collision_interaction.is_ignoring_collisions_with(id)
     }
 
-    /// C++ PhysicsBehavior::isCurrentlyOverlapped residual.
+    /// C++ PhysicsBehavior::isCurrentlyOverlapped.
     pub fn is_currently_overlapped(&self, id: ObjectId) -> bool {
         self.collision_interaction.is_currently_overlapped(id)
     }
 
-    /// C++ PhysicsBehavior::wasPreviouslyOverlapped residual.
+    /// C++ PhysicsBehavior::wasPreviouslyOverlapped.
     pub fn was_previously_overlapped(&self, id: ObjectId) -> bool {
         self.collision_interaction.was_previously_overlapped(id)
     }
 
-    /// C++ PhysicsBehavior::addOverlap residual.
+    /// C++ PhysicsBehavior::addOverlap.
     pub fn add_physics_overlap(&mut self, id: ObjectId) {
         self.collision_interaction.add_overlap(id);
     }
@@ -247,7 +247,7 @@ impl Object {
         // Object::new from the parsed template.
     }
 
-    /// C++ Object::canCrushOrSquish TEST_CRUSH_ONLY residual.
+    /// C++ Object::canCrushOrSquish TEST_CRUSH_ONLY.
     pub fn can_crush_only(&self, other: &Object, is_ally: bool) -> bool {
         use crate::game_logic::host_partition_collision_physics_residual::can_crush_only_residual;
         can_crush_only_residual(
@@ -278,7 +278,7 @@ impl Object {
         (yaw.p_cos(), -yaw.p_sin())
     }
 
-    /// C++ PhysicsBehavior::checkForOverlapCollision residual.
+    /// C++ PhysicsBehavior::checkForOverlapCollision.
     ///
     /// Returns true if this is an overlap/crush interaction (skip normal bounce).
     /// On first crush pass of target point, applies HUGE crush damage.
@@ -339,7 +339,7 @@ impl Object {
         }
     }
 
-    /// End-of-frame overlap residual: previous = current, clear current.
+    /// End-of-frame overlap: previous = current, clear current.
     pub fn advance_physics_overlap_frame(&mut self) {
         self.collision_interaction.advance_overlap_frame();
     }
@@ -363,7 +363,7 @@ impl Object {
         self.invalidate_velocity_magnitude();
     }
 
-    /// C++ PhysicsBehavior::scrubVelocityZ residual (host Y-up vertical).
+    /// C++ PhysicsBehavior::scrubVelocityZ (host Y-up vertical).
     pub fn scrub_velocity_vertical(&mut self, desired_velocity: f32) {
         if desired_velocity.abs() < 0.001 {
             self.movement.velocity.y = 0.0;
@@ -379,7 +379,7 @@ impl Object {
         self.invalidate_velocity_magnitude();
     }
 
-    /// C++ parachute vs building jam residual: push out + scrub lateral.
+    /// C++ parachute vs building jam: push out + scrub lateral.
     pub fn apply_parachute_building_bounce_out(
         &mut self,
         other_center: glam::Vec3,
@@ -412,7 +412,7 @@ impl Object {
         pos
     }
 
-    /// C++ immobile collide stiffness bounce residual.
+    /// C++ immobile collide stiffness bounce.
     ///
     /// Zeroes current velocity, then admits the bounce force through the same
     /// pending-acceleration boundary as `PhysicsBehavior::applyForce`. Velocity
@@ -465,7 +465,7 @@ impl Object {
     ) -> crate::game_logic::host_partition_collision_physics_residual::VehicleCrashImmobileOutcome
     {
         use crate::game_logic::host_partition_collision_physics_residual::{
-            vehicle_crash_into_immobile_outcome, PHYSICS_DEFAULT_STRUCTURE_RUBBLE_HEIGHT_RESIDUAL,
+            vehicle_crash_into_immobile_outcome, PHYSICS_DEFAULT_STRUCTURE_RUBBLE_HEIGHT,
         };
         let is_vehicle = self.is_kind_of(KindOf::Vehicle);
         let other_structure = other.is_kind_of(KindOf::Structure);
@@ -488,29 +488,31 @@ impl Object {
             other_immobile,
             falling,
             self.get_position().y,
-            PHYSICS_DEFAULT_STRUCTURE_RUBBLE_HEIGHT_RESIDUAL,
+            PHYSICS_DEFAULT_STRUCTURE_RUBBLE_HEIGHT,
         )
     }
 
     pub fn record_bounce_land(&mut self, prev_y: f32) {
         let dy = (prev_y - self.get_position().y).abs();
-        self.last_bounce_fall_dy = dy;
-        self.last_bounce_volume = bounce_sound_volume_residual(dy, Self::SHOCK_MASS);
-        self.bounce_land_events = self.bounce_land_events.saturating_add(1);
+        self.landing_bounce.fall_dy = dy;
+        self.landing_bounce.volume = bounce_sound_volume(dy, Self::SHOCK_MASS);
+        self.landing_bounce.events = self.landing_bounce.events.saturating_add(1);
         // C++ doBounceSound returns immediately unless m_bounceSound was authored.
-        if !self.bounce_sound_name.is_empty() {
-            self.bounce_audio_pending = self.bounce_audio_pending.saturating_add(1);
+        if !self.landing_bounce.sound_name.is_empty() {
+            self.landing_bounce.audio_pending = self.landing_bounce.audio_pending.saturating_add(1);
         }
     }
 
     /// Drain one pending bounce audio emit for GameLogic → TheAudio queue.
     pub fn take_bounce_audio_pending(&mut self) -> Option<(String, f32)> {
-        if self.bounce_audio_pending == 0 || self.bounce_sound_name.is_empty() {
-            self.bounce_audio_pending = 0;
+        if self.landing_bounce.audio_pending == 0 || self.landing_bounce.sound_name.is_empty() {
+            if let Some(bounce) = self.landing_bounce.present_mut() {
+                bounce.audio_pending = 0;
+            }
             return None;
         }
-        self.bounce_audio_pending = self.bounce_audio_pending.saturating_sub(1);
-        Some((self.bounce_sound_name.clone(), self.last_bounce_volume))
+        self.landing_bounce.audio_pending = self.landing_bounce.audio_pending.saturating_sub(1);
+        Some((self.landing_bounce.sound_name.clone(), self.landing_bounce.volume))
     }
 
     /// C++ Get_Z_Vector().Z remapped to host Y-up: world-Y of local up.
@@ -593,7 +595,7 @@ impl Object {
         self.sync_shock_up_from_transform();
     }
 
-    /// C++ killWhenRestingOnGround residual.
+    /// C++ killWhenRestingOnGround.
     ///
     /// When settled on ground with near-zero velocity, kill non-drone (or
     /// unmanned/dead drones). Airborne is C++ isAboveTerrain (height > 0).
@@ -601,12 +603,12 @@ impl Object {
         self.shock.apply_ypr_damping(factor);
     }
 
-    /// C++ setAllowBouncing residual.
+    /// C++ setAllowBouncing.
     pub fn set_allow_bouncing(&mut self, allow: bool) {
         self.shock.allow_bounce = allow;
     }
 
-    /// C++ handleBounce force residual (does not mutate velocity; returns force).
+    /// C++ handleBounce force (does not mutate velocity; returns force).
     ///
     /// Callers apply via `apply_physics_force` when ALLOW_BOUNCE remains set.
     pub fn compute_ground_bounce_force(
@@ -652,7 +654,7 @@ impl Object {
             let force_y = self.physics_get_mass() * desired_accel_y;
             Some(glam::Vec3::new(0.0, force_y, 0.0))
         } else {
-            // Restore original allow bounce residual.
+            // Restore original allow bounce.
             self.shock.allow_bounce = self.physics_motion.original_allow_bounce;
             None
         }
@@ -675,7 +677,7 @@ impl Object {
         self.status.airborne_target = height > targeting_height as f32;
     }
 
-    /// C++ PhysicsBehavior position integrate + ground clamp residual (one frame).
+    /// C++ PhysicsBehavior position integrate + ground clamp (one frame).
     /// `ground_y` is terrain height at object XZ. Returns true if a bounce force was applied.
     #[cfg(test)]
     pub fn tick_physics_motion_step(
@@ -753,7 +755,7 @@ impl Object {
                 .is_some_and(|definition| (definition.locomotor_surfaces & LOCO_SURFACE_AIR) != 0)
     }
 
-    /// C++ `Object::getAI() != NULL` residual.
+    /// C++ `Object::getAI() != NULL`.
     ///
     /// Leftover thing-factory AIUpdate module when the template is loaded;
     /// else combat/mobile heuristic so infantry/vehicles still gate without INI.
@@ -777,7 +779,7 @@ impl Object {
         self.is_mobile()
     }
 
-    /// C++ PhysicsBehavior::testStunnedUnitForDestruction residual.
+    /// C++ PhysicsBehavior::testStunnedUnitForDestruction.
     ///
     /// Called on bounce. Kills when upside-down, off-map, cliff without cliff
     /// locomotor, or underwater without water locomotor. Cliff/water kills
@@ -819,7 +821,7 @@ impl Object {
         );
     }
 
-    /// C++ STUN_RELIEF_EPSILON / !isSignificantlyAboveTerrain residual.
+    /// C++ STUN_RELIEF_EPSILON / !isSignificantlyAboveTerrain.
     pub(super) fn maybe_clear_shock_stun_relief(
         &mut self,
         already_on_ground: bool,
@@ -837,7 +839,7 @@ impl Object {
         }
     }
 
-    /// C++ PhysicsBehavior::getIsStunned residual.
+    /// C++ PhysicsBehavior::getIsStunned.
     pub fn is_shock_stunned(&self) -> bool {
         self.shock.stun_frames > 0
     }

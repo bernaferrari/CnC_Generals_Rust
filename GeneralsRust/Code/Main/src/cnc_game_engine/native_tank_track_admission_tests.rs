@@ -596,7 +596,7 @@ fn enter_retail_tunnel(
         assert_eq!(rider.contained_by, Some(tunnel));
         assert!(rider.drawable_is_effectively_hidden());
         assert_eq!(rider.get_position(), Vec3::new(103.0, 0.0, 20.0));
-        assert_eq!(world.tunnel_network_residual_enters(), 1);
+        assert_eq!(world.tunnel_network_enters(), 1);
     });
 }
 
@@ -641,7 +641,7 @@ fn replace_with_retail_disguise(
         .drawable;
     let object = world.host_object_mut(id).unwrap();
     object.status.disguised = true;
-    object.disguise_as_template = Some(DISGUISE.into());
+    object.disguise.shown_template = Some(DISGUISE.into());
 
     let frame = crate::presentation_frame::PresentationFrame::try_build_from_logic(world, 0).unwrap();
     let replacement = frame

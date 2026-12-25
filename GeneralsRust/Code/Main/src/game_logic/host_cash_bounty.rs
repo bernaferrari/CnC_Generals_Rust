@@ -1,4 +1,4 @@
-//! Host cash bounty residual (GLA SCIENCE_CashBounty).
+//! Host cash bounty (GLA SCIENCE_CashBounty).
 //!
 //! - Player holds a cash-bounty percent (CashBountyPower module / direct set).
 //! - On enemy unit/structure kill, killer player receives
@@ -17,7 +17,7 @@
 //! - CashBountyPower Bounty residual **5%** / **10%** / **20%**.
 //! - SciencePurchasePointCost **1** each; prereq SCIENCE_GLA + Rank3, then chain
 //!   CashBounty1→2→3.
-//! - Floating text residual: GUI:AddCash, Z lift **10**, yellow RGBA.
+//! - Floating text: GUI:AddCash, Z lift **10**, yellow RGBA.
 //!
 //! - calcCostToBuild uses victim owner production/kindof/handicap (Player.cpp:2409)
 //! - Network deferred
@@ -40,7 +40,7 @@ pub const CASH_BOUNTY1_PERCENT: f32 = 0.05;
 pub const CASH_BOUNTY2_PERCENT: f32 = 0.10;
 pub const CASH_BOUNTY3_PERCENT: f32 = 0.20;
 
-/// Retail CashBountyPower Bounty percent strings residual.
+/// Retail CashBountyPower Bounty percent strings.
 #[cfg(test)]
 pub const CASH_BOUNTY1_PERCENT_STR: &str = "5%";
 #[cfg(test)]
@@ -53,7 +53,7 @@ pub const SCIENCE_CASH_BOUNTY1: &str = "SCIENCE_CashBounty1";
 pub const SCIENCE_CASH_BOUNTY2: &str = "SCIENCE_CashBounty2";
 pub const SCIENCE_CASH_BOUNTY3: &str = "SCIENCE_CashBounty3";
 
-/// Retail SciencePurchasePointCost residual (all tiers).
+/// Retail SciencePurchasePointCost (all tiers).
 #[cfg(test)]
 pub const CASH_BOUNTY_SCIENCE_POINT_COST: u32 = 1;
 /// Retail SCIENCE_CashBounty1 PrerequisiteSciences residual tokens.
@@ -214,7 +214,7 @@ mod tests {
     }
 
     #[test]
-    fn floating_text_residual_yellow_z10() {
+    fn floating_text_yellow_z10() {
         assert_eq!(CASH_BOUNTY_FLOATING_TEXT_ADD_CASH_KEY, "GUI:AddCash");
         assert!((CASH_BOUNTY_FLOATING_TEXT_Z_OFFSET - 10.0).abs() < 0.01);
         assert_eq!(CASH_BOUNTY_FLOATING_TEXT_COLOR_RGBA, (255, 255, 0, 255));

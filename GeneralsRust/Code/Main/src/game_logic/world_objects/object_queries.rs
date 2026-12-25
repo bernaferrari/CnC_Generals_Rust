@@ -128,7 +128,7 @@ fn object_has_special_power_module(
         crate::command_system::SpecialPowerType::HackerDisableBuilding
     ) && obj.thing().template.hacker_disable_building.is_some()
         // Cooldown-tracked residual evidence (see doc above).
-        || obj.special_power_cooldowns.contains_key(power)
+        || obj.special_powers.cooldowns.contains_key(power)
 }
 
 /// C++ `Team::getRelationship` team/player override maps written by

@@ -251,7 +251,7 @@ fn shortcut_clock_follows_the_most_ready_source_without_selection() {
     ]).unwrap();
     logic.receiving_module_content = Some(content);
     let timer = |world: &mut GameLogic, id, remaining| {
-        world.host_object_mut(id).unwrap().authored_special_power_timers.insert(7, (remaining, 0));
+        world.host_object_mut(id).unwrap().special_powers.authored_special_power_timers.insert(7, (remaining, 0));
     };
     timer(&mut logic, slow, 8.0);
     timer(&mut logic, fast, 5.0);

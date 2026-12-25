@@ -196,7 +196,7 @@ fn hp(world: &GameLogic, id: ObjectId) -> f32 {
 }
 
 #[test]
-fn residual_named_shooter_deals_exactly_its_authored_damage() {
+fn named_shooter_deals_exactly_its_authored_damage() {
     let mut world = world("ChinaInfantryRedguard", "AuthoredInstantGun");
     let shooter = world
         .create_object("ChinaInfantryRedguard", Team::China, Vec3::ZERO)

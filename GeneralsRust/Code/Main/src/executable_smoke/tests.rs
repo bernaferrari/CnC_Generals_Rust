@@ -424,15 +424,15 @@ mod tests {
             frame: 210,
             ..Default::default()
         };
-        latch_status_residuals(&mut st, &mut result, &snap);
+        latch_status(&mut st, &mut result, &snap);
         assert!(!ingame_frame_stalled(&st, Duration::from_secs(30)));
 
         st.last_ingame_frame_progress_at = Some(Instant::now() - Duration::from_secs(31));
-        latch_status_residuals(&mut st, &mut result, &snap);
+        latch_status(&mut st, &mut result, &snap);
         assert!(ingame_frame_stalled(&st, Duration::from_secs(30)));
 
         snap.frame += 1;
-        latch_status_residuals(&mut st, &mut result, &snap);
+        latch_status(&mut st, &mut result, &snap);
         assert!(!ingame_frame_stalled(&st, Duration::from_secs(30)));
     }
 
@@ -512,7 +512,7 @@ mod tests {
 
         snap.shell_screen_count = 1;
         snap.shell_top_wnd = "Menus/MainMenu.wnd".into();
-        latch_shell_wnd_residuals(&mut st, &snap);
+        latch_shell_wnd(&mut st, &snap);
         smoke_phase_wait_menu(
             &mut st,
             &mut result,
@@ -1177,11 +1177,11 @@ mod tests {
             std::ffi::OsStr::new("1"),
             || {
                 assert!(
-                    !executable_host_ok_from_residuals(runtime_host_wnd_enabled(), true, false),
+                    !executable_host_ok_from_checks(runtime_host_wnd_enabled(), true, false),
                     "WND path must not claim host_ok without shell_wnd residual"
                 );
-                assert!(executable_host_ok_from_residuals(runtime_host_wnd_enabled(), true, true));
-                assert!(!executable_host_ok_from_residuals(runtime_host_wnd_enabled(), false, true));
+                assert!(executable_host_ok_from_checks(runtime_host_wnd_enabled(), true, true));
+                assert!(!executable_host_ok_from_checks(runtime_host_wnd_enabled(), false, true));
             },
         );
         isolated_environment_case(
@@ -1191,7 +1191,7 @@ mod tests {
             std::ffi::OsStr::new("0"),
             || {
                 assert!(
-                    executable_host_ok_from_residuals(runtime_host_wnd_enabled(), true, false),
+                    executable_host_ok_from_checks(runtime_host_wnd_enabled(), true, false),
                     "WND-off path allows host_ok without shell residual"
                 );
                 let ordinary = crate::command_line::CommandLineArgs::parse_from_args(vec!["generals".into()])
@@ -1211,7 +1211,7 @@ mod tests {
     }
 
     #[test]
-    fn smoke_tracks_shell_wnd_residual_keys() {
+    fn smoke_tracks_shell_wnd_keys() {
         let path = std::env::temp_dir().join("generals_shell_wnd_status_sample.txt");
         std::fs::write(
             &path,

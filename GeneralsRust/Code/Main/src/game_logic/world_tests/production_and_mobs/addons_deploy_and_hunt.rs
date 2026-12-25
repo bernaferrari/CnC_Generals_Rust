@@ -137,7 +137,7 @@ fn successful_disguise_drops_the_vehicle_ignore() {
     logic.update_support_states_for_test(&[infantry], 1.0 / 30.0);
     let unit = logic.host_object(infantry).expect("infantry");
     assert_eq!(
-        unit.disguise_pending_template.as_deref(),
+        unit.disguise.pending_template.as_deref(),
         Some("DisguiseOkTruck")
     );
     assert!(!unit.status.disguised);
@@ -195,7 +195,7 @@ fn flee_after_plant_ignores_the_structure() {
         );
     }
     logic.force_map_loaded_for_path_test(true);
-    logic.leftover_flee_after_plant(planter, building, Team::USA, 40.0, false);
+    logic.flee_after_plant(planter, building, Team::USA, 40.0, false);
     let _ = logic.process_pathfind_queue();
     let unit = logic.host_object(planter).expect("planter");
     assert_eq!(unit.ai_state(), AIState::Moving);
@@ -297,7 +297,7 @@ fn recrew_enter_ignores_the_empty_vehicle() {
 
 #[test]
 fn water_cell_set_change_falls_back_to_ground_not_the_previous_member() {
-    use crate::game_logic::host_upgrade_module_residuals::{
+    use crate::game_logic::host_upgrade_module::{
         AuthoredLocomotorSet, HostLocomotorSetKind,
     };
     use crate::game_logic::object::LOCO_SURFACE_CLIFF;
@@ -354,7 +354,7 @@ fn water_cell_set_change_falls_back_to_ground_not_the_previous_member() {
 
 #[test]
 fn missing_bridge_layer_uses_the_ground_cell_not_clear() {
-    use crate::game_logic::host_upgrade_module_residuals::{
+    use crate::game_logic::host_upgrade_module::{
         AuthoredLocomotorSet, HostLocomotorSetKind,
     };
     use crate::game_logic::{KindOf, Player, ThingTemplate};
@@ -396,7 +396,7 @@ fn missing_bridge_layer_uses_the_ground_cell_not_clear() {
 
 #[test]
 fn bridge_deck_locomotor_ignores_the_water_underneath() {
-    use crate::game_logic::host_upgrade_module_residuals::{
+    use crate::game_logic::host_upgrade_module::{
         AuthoredLocomotorSet, HostLocomotorSetKind,
     };
     use crate::game_logic::{KindOf, Player, ThingTemplate};
@@ -668,7 +668,7 @@ fn ignored_structure_keeps_its_stored_position() {
 }
 #[test]
 fn construction_complete_end_dock_uses_stored_action() {
-    // hq-pogoh: complete END is ACTION + 5 cells (DozerAIUpdate.cpp:1992-1998
+    // Complete END is ACTION + 5 cells (DozerAIUpdate.cpp:1992-1998
     // stores it at newTask), not the dozer's pose when the build completes
     // (DozerAIUpdate.cpp:628-637 reads getDockPoint(END)).
     use super::super::helpers::{
@@ -814,7 +814,7 @@ fn selected_general_start_binds_exact_template_and_rejects_late_invalid_identity
 }
 
 #[test]
-fn overlord_propaganda_addon_residual_heals_allies() {
+fn overlord_propaganda_addon_heals_allies() {
 
     let mut game_logic = GameLogic::new();
     ensure_test_player_for_team(&mut game_logic, Team::China);
@@ -852,7 +852,7 @@ fn overlord_propaganda_addon_residual_heals_allies() {
         "propaganda addon must heal ally (before={hp_before} after={hp_after})"
     );
     assert!(
-        game_logic.propaganda_residual_heals() > 0,
+        game_logic.propaganda_heals() > 0,
         "propaganda residual honesty"
     );
 }
@@ -930,10 +930,10 @@ fn overlord_portable_addon_mirrors_host_body_damage() {
 }
 
 #[test]
-fn emperor_innate_propaganda_and_helix_transport_residual() {
+fn emperor_innate_propaganda_and_helix_transport() {
     use crate::game_logic::host_overlord_addons::HELIX_TRANSPORT_SLOTS;
 
-    // hq-2qedt.256: Emperor innate tower is the authored PropagandaTowerBehavior
+    // Emperor innate tower is the authored PropagandaTowerBehavior
     // on an OverlordContain host (TankGeneral.ini), not a name peel.
     let mut game_logic = GameLogic::new();
     game_logic
@@ -985,7 +985,7 @@ fn emperor_innate_propaganda_and_helix_transport_residual() {
     );
 
     let mut game_logic = GameLogic::new();
-    // Helix transport residual.
+    // Helix transport.
     let mut helix_tpl = crate::game_logic::ThingTemplate::new("ChinaVehicleHelix");
     helix_tpl
         .add_kind_of(KindOf::Vehicle)
@@ -1014,7 +1014,7 @@ fn emperor_innate_propaganda_and_helix_transport_residual() {
 }
 
 #[test]
-fn battle_bus_residual_capacity_and_flags_installed() {
+fn battle_bus_capacity_and_flags_installed() {
     let mut game_logic = GameLogic::new();
     let bus_id = create_test_battle_bus(&mut game_logic, Vec3::new(0.0, 0.0, 0.0));
     let bus = game_logic.host_object(bus_id).expect("bus");
@@ -1030,7 +1030,7 @@ fn battle_bus_residual_capacity_and_flags_installed() {
 }
 
 #[test]
-fn battle_bus_residual_enter_sets_docked_and_upgrades_weapon_set() {
+fn battle_bus_enter_sets_docked_and_upgrades_weapon_set() {
     use crate::command_system::{CommandType, GameCommand};
 
     let mut game_logic = GameLogic::new();
@@ -1045,7 +1045,7 @@ fn battle_bus_residual_enter_sets_docked_and_upgrades_weapon_set() {
     let infantry_id = game_logic
         .create_object("TestInfantry", Team::GLA, Vec3::new(2.0, 0.0, 0.0))
         .expect("infantry");
-    // Armed rider residual (rifle) so ArmedRidersUpgradeMyWeaponSet applies.
+    // Armed rider (rifle) so ArmedRidersUpgradeMyWeaponSet applies.
     {
         let unit = game_logic.host_object_mut(infantry_id).unwrap();
         crate::fixture_content::arm_with_stats(
@@ -1088,16 +1088,16 @@ fn battle_bus_residual_enter_sets_docked_and_upgrades_weapon_set() {
     let infantry = game_logic.host_object(infantry_id).expect("infantry after");
     assert_eq!(infantry.ai_state(), AIState::Docked);
     assert_eq!(infantry.contained_by, Some(bus_id));
-    assert_eq!(game_logic.battle_bus_residual_loads(), 1);
+    assert_eq!(game_logic.battle_bus_loads(), 1);
     assert_eq!(
-        game_logic.transport_residual_loads(),
+        game_logic.transport_loads(),
         0,
         "Battle Bus load must not count as generic transport load"
     );
 }
 
 #[test]
-fn battle_bus_residual_load_two_unload_both_free() {
+fn battle_bus_load_two_unload_both_free() {
     use crate::command_system::{CommandType, GameCommand};
 
     let mut game_logic = GameLogic::new();
@@ -1143,7 +1143,7 @@ fn battle_bus_residual_load_two_unload_both_free() {
         "both infantry must be loaded into Battle Bus residual"
     );
     assert_eq!(bus.transport_count(), 2);
-    assert_eq!(game_logic.battle_bus_residual_loads(), 2);
+    assert_eq!(game_logic.battle_bus_loads(), 2);
     assert!(bus.test_weapon_condition(3));
 
     for unit_id in [unit_a, unit_b] {
@@ -1211,21 +1211,21 @@ fn battle_bus_residual_load_two_unload_both_free() {
         assert!(unit.can_move(), "unloaded unit must be free to move");
     }
 
-    assert_eq!(game_logic.battle_bus_residual_unloads(), 2);
+    assert_eq!(game_logic.battle_bus_unloads(), 2);
     assert_eq!(
-        game_logic.transport_residual_unloads(),
+        game_logic.transport_unloads(),
         0,
         "Battle Bus unload must not count as generic transport unload"
     );
     assert_eq!(
-        game_logic.garrison_residual_exits(),
+        game_logic.garrison_exits(),
         0,
         "Battle Bus unload must not count as garrison exit"
     );
 }
 
 #[test]
-fn battle_bus_residual_passenger_fire_damages_nearby_enemy() {
+fn battle_bus_passenger_fire_damages_nearby_enemy() {
     let mut game_logic = GameLogic::new();
     ensure_test_infantry_template(&mut game_logic);
     ensure_test_tank_template(&mut game_logic);
@@ -1312,7 +1312,7 @@ fn battle_bus_residual_passenger_fire_damages_nearby_enemy() {
 }
 
 #[test]
-fn battle_bus_residual_capacity_full_rejects_enter() {
+fn battle_bus_capacity_full_rejects_enter() {
     use crate::command_system::{CommandType, GameCommand};
 
     let mut game_logic = GameLogic::new();
@@ -1376,7 +1376,7 @@ fn battle_bus_residual_capacity_full_rejects_enter() {
 }
 
 #[test]
-fn battle_bus_residual_rejects_vehicle_enter() {
+fn battle_bus_rejects_vehicle_enter() {
     use crate::command_system::{CommandType, GameCommand};
 
     let mut game_logic = GameLogic::new();
@@ -1402,7 +1402,7 @@ fn battle_bus_residual_rejects_vehicle_enter() {
         AIState::Entering,
         "vehicles must not enter Battle Bus residual"
     );
-    assert_eq!(game_logic.battle_bus_residual_loads(), 0);
+    assert_eq!(game_logic.battle_bus_loads(), 0);
     assert!(
         game_logic
             .host_object(bus_id)
@@ -1494,7 +1494,7 @@ fn battle_bus_undead_damages_passengers_and_empty_hulk_destroys() {
         r.health.maximum = 100.0;
         r.health.current = 100.0;
     }
-    // Force dock residual.
+    // Force dock.
     if let Some(bus) = game_logic.host_object_mut(bus_id) {
         if !bus.occupants.contains(&rider_id) {
             bus.occupants.push(rider_id);

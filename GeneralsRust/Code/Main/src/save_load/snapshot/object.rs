@@ -333,7 +333,7 @@ pub struct ObjectStatusSnapshot {
     pub attacking: bool,
     pub airborne_target: bool,
     pub stealthed: bool,
-    /// C++ OBJECT_STATUS_DETECTED residual.
+    /// C++ OBJECT_STATUS_DETECTED.
     pub detected: bool,
     pub garrisoned: bool,
     pub being_repaired: bool,
@@ -348,23 +348,23 @@ pub struct ObjectStatusSnapshot {
     pub disabled_awestruck_until_frame: u32,
     pub disabled_brainwashed: bool,
     pub disabled_brainwashed_until_frame: u32,
-    /// C++ DISABLED_UNMANNED residual (Jarmen Kell kill-pilot).
+    /// C++ DISABLED_UNMANNED (Jarmen Kell kill-pilot).
     pub disabled_unmanned: bool,
-    /// C++ DISABLED_HACKED residual (Black Lotus DisableVehicleHack).
+    /// C++ DISABLED_HACKED (Black Lotus DisableVehicleHack).
     pub disabled_hacked: bool,
     /// Absolute host logic frame when DISABLED_HACKED expires (0 = inactive).
     pub disabled_hacked_until_frame: u32,
-    /// C++ DISABLED_EMP residual (EMPUpdate / SuperweaponEMPPulse).
+    /// C++ DISABLED_EMP (EMPUpdate / SuperweaponEMPPulse).
     pub disabled_emp: bool,
     /// Absolute host logic frame when DISABLED_EMP expires (0 = inactive).
     pub disabled_emp_until_frame: u32,
-    /// Host ECM tank / jammer residual: weapons cannot fire in jam radius.
+    /// Host ECM tank / jammer: weapons cannot fire in jam radius.
     pub weapons_jammed: bool,
-    /// C++ DISABLED_SUBDUED residual (Microwave structure cook).
+    /// C++ DISABLED_SUBDUED (Microwave structure cook).
     pub disabled_subdued: bool,
-    /// C++ OBJECT_STATUS_IS_CARBOMB residual.
+    /// C++ OBJECT_STATUS_IS_CARBOMB.
     pub is_carbomb: bool,
-    /// C++ OBJECT_STATUS_HIJACKED residual.
+    /// C++ OBJECT_STATUS_HIJACKED.
     pub hijacked: bool,
     /// Active concrete WeaponSet slot (`0` primary, `1` secondary, `2` tertiary).
     pub active_weapon_slot: u8,
@@ -389,7 +389,7 @@ pub struct ObjectStatusSnapshot {
     pub script_unsellable: bool,
     /// C++ OBJECT_STATUS_SCRIPT_UNSTEALTHED (`ObjectScriptStatusBits.h`).
     pub script_unstealthed: bool,
-    /// C++ DISABLED_PARALYZED residual (BattlePlanChangeParalyzeTime).
+    /// C++ DISABLED_PARALYZED (BattlePlanChangeParalyzeTime).
     pub disabled_paralyzed: bool,
     /// Absolute host logic frame when DISABLED_PARALYZED expires (0 = inactive).
     pub disabled_paralyzed_until_frame: u32,
@@ -399,9 +399,9 @@ pub struct ObjectStatusSnapshot {
     pub spy_vision_reset_timers: bool,
     /// C++ SpyVisionUpdate self-powered Hack II next wake (`m_deactivateFrame` + interval).
     pub spy_vision_hack_two_wake_frame: u32,
-    /// C++ OBJECT_STATUS_PARACHUTING residual.
+    /// C++ OBJECT_STATUS_PARACHUTING.
     pub parachuting: bool,
-    /// AmericaParachute OpenClose residual (`ParachuteContain::m_opened`).
+    /// AmericaParachute OpenClose (`ParachuteContain::m_opened`).
     pub parachute_open: bool,
     /// C++ ParachuteContain::m_startZ (OpenDist freefall origin).
     pub parachute_start_height: f32,
@@ -414,7 +414,7 @@ pub struct ObjectStatusSnapshot {
     pub parachute_landing_override: Option<Vec3>,
     /// C++ ParachuteContain::m_isLandingOverrideSet.
     pub parachute_landing_override_set: bool,
-    /// C++ OBJECT_STATUS_FAERIE_FIRE residual (Avenger paint).
+    /// C++ OBJECT_STATUS_FAERIE_FIRE (Avenger paint).
     pub faerie_fire: bool,
     /// C++ StatusDamageHelper::m_frameToHeal (absolute expiry frame).
     pub faerie_fire_until_frame: u32,

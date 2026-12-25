@@ -5,7 +5,7 @@ impl GameLogic {
         effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> generals_sim::GameLogicResult<()> {
         self.stop_hacker_disable_prep_sound_loop(object_id);
-        self.leftover_kill_special_objects_with_effects(object_id, effects);
+        self.kill_special_objects_with_effects(object_id, effects);
         self.pending_special_abilities.remove(&object_id);
         if let Some(object) = self.objects.get_mut(&object_id) {
             object.stop_moving(&mut crate::game_logic::ObjectAudio::queue(
@@ -30,7 +30,7 @@ impl GameLogic {
         effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> generals_sim::GameLogicResult<()> {
         self.stop_hacker_disable_prep_sound_loop(object_id);
-        self.leftover_kill_special_objects_with_effects(object_id, effects);
+        self.kill_special_objects_with_effects(object_id, effects);
         let mut finish_now = false;
         let pack_time_ms = self
             .objects
@@ -229,7 +229,7 @@ impl GameLogic {
                 .max(metadata.persistent_prep_time_ms),
         )
         .max(1);
-        let _ = self.leftover_spawn_binary_data_stream_with_effects(
+        let _ = self.spawn_binary_data_stream_with_effects(
             object_id,
             target_id,
             prep_frames,
@@ -237,9 +237,9 @@ impl GameLogic {
             effects,
         );
         self.try_infiltration_event(target_id);
-        self.hero_abilities.record_leftover_infiltration();
+        self.hero_abilities.record_infiltration();
         // C++ startPreparation: UNPACKING → FIRING_A (hacker typing / microwave).
-        self.leftover_sa_set_pack_model(object_id, false, false, true);
+        self.special_ability_set_pack_model(object_id, false, false, true);
         self.queue_hacker_disable_prep_sound_loop(object_id);
         let power = metadata.command_power();
         self.notify_script_engine_special_power_event_with_recipient(
@@ -293,7 +293,7 @@ impl GameLogic {
             .disable_fx_toggle
             .get(&object_id)
             .unwrap_or(&true);
-        let new_do_fx = self.leftover_spawn_disable_fx(
+        let new_do_fx = self.spawn_disable_fx(
             object_id,
             target_id,
             crate::game_logic::host_hacker_disable::HACKER_DISABLE_FX_PARTICLE,
@@ -443,15 +443,15 @@ impl GameLogic {
                     &metadata,
                 ) {
                     if crate::game_logic::host_hacker_disable::hacker_disable_need_to_face()
-                        && self.leftover_sa_unit_can_face(object_id)
-                        && (self.leftover_continue_facing_with_effects(
+                        && self.special_ability_unit_can_face(object_id)
+                        && (self.continue_facing_with_effects(
                             object_id,
                             channel.target_id,
                             dt,
                             effects,
                         ) || {
-                            self.leftover_start_facing(object_id, channel.target_id);
-                            self.leftover_continue_facing_with_effects(
+                            self.start_facing(object_id, channel.target_id);
+                            self.continue_facing_with_effects(
                                 object_id,
                                 channel.target_id,
                                 dt,

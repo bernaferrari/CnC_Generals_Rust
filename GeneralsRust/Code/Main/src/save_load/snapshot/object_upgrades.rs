@@ -34,20 +34,20 @@ impl ObjectUpgradeSnapshot {
     pub(crate) fn capture(object: &Object) -> Self {
         let mut completed: Vec<_> = object.completed_object_upgrades.iter().cloned().collect();
         completed.sort();
-        let radar = (!object.radar_upgrade_executed.is_empty()
+        let radar = (!object.applied_modules.radar_upgrade_executed.is_empty()
             || object.radar_extension != RadarExtension::default())
         .then(|| RadarUpgradeSnapshot {
-            executed: object.radar_upgrade_executed.clone(),
-            contributors: object.radar_upgrade_contributors.clone(),
+            executed: object.applied_modules.radar_upgrade_executed.clone(),
+            contributors: object.applied_modules.radar_upgrade_contributors.clone(),
             extension: object.radar_extension,
         });
-        let modules = (!object.object_creation_upgrade_executed.is_empty()
-            || !object.status_bits_upgrade_executed.is_empty()
-            || !object.cost_modifier_upgrade_executed.is_empty())
+        let modules = (!object.applied_modules.object_creation_upgrade_executed.is_empty()
+            || !object.applied_modules.status_bits_upgrade_executed.is_empty()
+            || !object.applied_modules.cost_modifier_upgrade_executed.is_empty())
         .then(|| UpgradeExecutionSnapshot {
-            executed: object.object_creation_upgrade_executed.clone(),
-            status_bits_executed: object.status_bits_upgrade_executed.clone(),
-            cost_modifier_executed: object.cost_modifier_upgrade_executed.clone(),
+            executed: object.applied_modules.object_creation_upgrade_executed.clone(),
+            status_bits_executed: object.applied_modules.status_bits_upgrade_executed.clone(),
+            cost_modifier_executed: object.applied_modules.cost_modifier_upgrade_executed.clone(),
         });
         Self {
             completed,
@@ -95,22 +95,22 @@ impl ObjectUpgradeSnapshot {
             .completed_object_upgrades
             .extend(self.completed.iter().cloned());
         if let Some(radar) = &self.radar {
-            object.radar_upgrade_executed.clone_from(&radar.executed);
+            object.applied_modules.radar_upgrade_executed.clone_from(&radar.executed);
             object
-                .radar_upgrade_contributors
+                .applied_modules.radar_upgrade_contributors
                 .clone_from(&radar.contributors);
             object.radar_extension = radar.extension;
             apply_radar_bits(object);
         }
         if let Some(modules) = &self.modules {
             object
-                .object_creation_upgrade_executed
+                .applied_modules.object_creation_upgrade_executed
                 .clone_from(&modules.executed);
             object
-                .status_bits_upgrade_executed
+                .applied_modules.status_bits_upgrade_executed
                 .clone_from(&modules.status_bits_executed);
             object
-                .cost_modifier_upgrade_executed
+                .applied_modules.cost_modifier_upgrade_executed
                 .clone_from(&modules.cost_modifier_executed);
         }
     }

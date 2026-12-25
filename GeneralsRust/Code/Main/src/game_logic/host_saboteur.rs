@@ -1,4 +1,4 @@
-//! Host GLA Saboteur residual (structure sabotage crate-collide path).
+//! Host GLA Saboteur (structure sabotage crate-collide path).
 //!
 //! - `GLAInfantrySaboteur` / Chem_/Demo_/Slth_ / TestSaboteur walks to enemy
 //!   structure and applies type-specific residual (C++ Sabotage*CrateCollide):
@@ -40,10 +40,10 @@ pub const SABOTEUR_STEAL_CASH_AMOUNT: u32 = 1000;
 /// BuildTime 15s → 450 frames @ 30 FPS.
 #[cfg(test)]
 pub const SABOTEUR_BUILD_TIME_FRAMES: u32 = 450;
-/// Retail TransportSlotCount residual.
+/// Retail TransportSlotCount.
 #[cfg(test)]
 pub const SABOTEUR_TRANSPORT_SLOT_COUNT: u32 = 1;
-/// Retail IsTrainable residual (Saboteur cannot gain XP).
+/// Retail IsTrainable (Saboteur cannot gain XP).
 #[cfg(test)]
 pub const SABOTEUR_IS_TRAINABLE: bool = false;
 
@@ -51,9 +51,9 @@ pub const SABOTEUR_IS_TRAINABLE: bool = false;
 pub const SABOTEUR_CASH_STEAL_AUDIO: &str = "MoneyWithdrawSound";
 /// Residual superweapon timer-reset audio honesty.
 pub const SABOTEUR_RESET_TIMER_AUDIO: &str = "SabotageResetTimerBuilding";
-/// C++ MiscAudio m_sabotageShutDownBuilding residual.
+/// C++ MiscAudio m_sabotageShutDownBuilding.
 pub const SABOTEUR_SHUTDOWN_AUDIO: &str = "SabotageShutDownBuilding";
-/// C++ Drawable::flashAsSelected envelope decay residual (play color,0,4).
+/// C++ Drawable::flashAsSelected envelope decay (play color,0,4).
 pub const SABOTEUR_FLASH_DECAY_FRAMES: u32 = 4;
 
 /// Linear residual intensity for selection flash envelope (1.0 → 0.0).
@@ -79,19 +79,19 @@ pub const SABOTEUR_LOSE_CASH_TEXT_KEY: &str = "GUI:LoseCash";
 /// Kind of sabotage residual applied to a structure.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum SaboteurEffectKind {
-    /// Player power brownout residual.
+    /// Player power brownout.
     PowerPlant,
-    /// Steal cash residual.
+    /// Steal cash.
     SupplyCenter,
     /// C++ SabotageSupplyDropzoneCrateCollide — OCL reset + cash steal.
     SupplyDropzone,
-    /// Structure DISABLED_HACKED residual (production pause).
+    /// Structure DISABLED_HACKED (production pause).
     MilitaryFactory,
     /// Superweapon / strategy / command special-power recharge reset.
     SuperweaponOrCommand,
-    /// Internet Center DISABLED_HACKED residual (shorter).
+    /// Internet Center DISABLED_HACKED (shorter).
     InternetCenter,
-    /// Fake building destroy residual.
+    /// Fake building destroy.
     FakeBuilding,
 }
 
@@ -122,7 +122,7 @@ impl SaboteurEffectKind {
         matches!(self, Self::SupplyCenter | Self::SupplyDropzone)
     }
 
-    /// C++ CrateCollide::doSabotageFeedbackFX sound selection residual.
+    /// C++ CrateCollide::doSabotageFeedbackFX sound selection.
     /// FakeBuilding returns None (no additional feedback).
     pub fn feedback_audio(self) -> Option<&'static str> {
         match self {
@@ -173,7 +173,7 @@ pub struct HostSaboteurRegistry {
     pub power_plants: u32,
     /// Supply cash steals applied.
     pub supply_steals: u32,
-    /// Total cash stolen residual.
+    /// Total cash stolen.
     pub cash_stolen_total: u32,
     /// Military factory disables applied.
     pub military_disables: u32,
@@ -181,7 +181,7 @@ pub struct HostSaboteurRegistry {
     pub superweapon_resets: u32,
     /// Internet center disables.
     pub internet_disables: u32,
-    /// SpyVisionUpdate setDisabledUntilFrame residual (all team centers).
+    /// SpyVisionUpdate setDisabledUntilFrame (all team centers).
     pub internet_spy_vision_disables: u32,
     /// Contained hackers DISABLED_HACKED residual count.
     pub internet_hackers_disabled: u32,
@@ -509,7 +509,7 @@ impl GameLogic {
 
 /// Classify residual sabotage effect from structure KindOf / template name.
 ///
-/// Order mirrors C++ multi-module CrateCollide first-valid selection residual
+/// Order mirrors C++ multi-module CrateCollide first-valid selection
 /// (name + KindOf gates). Returns None when structure is not a sabotage target.
 pub fn classify_sabotage_target(
     template_name: &str,
@@ -603,18 +603,18 @@ pub fn classify_sabotage_target(
     None
 }
 
-/// C++ KINDOF_FS_SUPPLY_DROPZONE name residual (structure, not crate payload).
+/// C++ KINDOF_FS_SUPPLY_DROPZONE name (structure, not crate payload).
 pub fn is_supply_dropzone_template(template_name: &str) -> bool {
     crate::game_logic::host_supply_drop_zone::is_supply_drop_zone_template(template_name)
 }
 
-/// C++ KINDOF_AIRCRAFT_CARRIER residual (host KindOf has no AircraftCarrier).
+/// C++ KINDOF_AIRCRAFT_CARRIER (host KindOf has no AircraftCarrier).
 pub fn is_aircraft_carrier_template(template_name: &str) -> bool {
     let n = template_name.to_ascii_lowercase();
     n.contains("aircraftcarrier") || n.contains("aircraft_carrier")
 }
 
-/// Absolute power-sabotage expiry frame residual.
+/// Absolute power-sabotage expiry frame.
 #[cfg(test)]
 pub fn power_sabotage_until_frame(current_frame: u32) -> u32 {
     current_frame.saturating_add(SABOTEUR_POWER_DURATION_FRAMES)

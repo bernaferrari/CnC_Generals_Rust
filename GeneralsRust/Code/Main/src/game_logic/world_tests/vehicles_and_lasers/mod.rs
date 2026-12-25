@@ -4,11 +4,11 @@ use super::super::*;
 use super::helpers::*;
 
 // -----------------------------------------------------------------------
-// China Nuclear Tanks residual
+// China Nuclear Tanks
 // -----------------------------------------------------------------------
 
 // -----------------------------------------------------------------------
-// GLA Rebel BoobyTrap residual
+// GLA Rebel BoobyTrap
 // -----------------------------------------------------------------------
 
 // Behavior-named suites keep each test file below the 4k LOC ceiling.

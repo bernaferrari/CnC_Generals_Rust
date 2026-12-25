@@ -36,7 +36,7 @@ fn virtual_detonation_runs_guarded_body_callbacks_once_in_receiving_world() {
     assert_eq!(data.last_synced_health, Some(mine.health.current));
     assert_eq!(mine.last_damage_source, Some(id));
     assert_eq!(mine.last_damage_timestamp, Some(77));
-    assert_eq!(world.mine_residual_proximity_detonations, 1);
+    assert_eq!(world.mine_proximity_detonations, 1);
     assert_eq!(
         peer.objects[&id]
             .mine_data
@@ -46,7 +46,7 @@ fn virtual_detonation_runs_guarded_body_callbacks_once_in_receiving_world() {
         before
     );
 
-    assert_eq!(peer.mine_residual_proximity_detonations, 0);
+    assert_eq!(peer.mine_proximity_detonations, 0);
 
     let builder = crate::save_load::SnapshotBuilder::new();
     let snapshot = builder.create_world_snapshot(&world).unwrap();
@@ -110,7 +110,7 @@ fn virtual_detonation_runs_guarded_body_callbacks_once_in_receiving_world() {
                 .auto_heal_wake_frame
         );
     }
-    assert_eq!(peer.mine_residual_proximity_detonations, 0);
+    assert_eq!(peer.mine_proximity_detonations, 0);
 }
 
 #[test]
@@ -132,11 +132,11 @@ fn regenerating_disarm_preserves_real_damage_callback_delay_without_blast() {
     assert_eq!(mine.last_damage_source, Some(id));
     assert_eq!(mine.last_damage_timestamp, Some(170));
     assert!(mine.status.masked);
-    assert_eq!(world.mine_residual_clears, 1);
-    assert_eq!(world.mine_residual_proximity_detonations, 0);
+    assert_eq!(world.mine_clears, 1);
+    assert_eq!(world.mine_proximity_detonations, 0);
     assert!(peer.objects[&id].health.current > mine.health.current);
 
-    assert_eq!(peer.mine_residual_clears, 0);
+    assert_eq!(peer.mine_clears, 0);
 }
 
 #[test]
@@ -167,7 +167,7 @@ fn last_virtual_charge_fires_once_before_direct_retirement_without_self_damage()
     }
     world.frame = 211;
     assert!(world.trip_virtual_land_mine_with_effects(id, Vec3::ZERO, &mut Default::default()).unwrap());
-    assert_eq!(world.mine_residual_proximity_detonations, 1);
+    assert_eq!(world.mine_proximity_detonations, 1);
     assert!(
         world.objects[&id].status.destroyed,
         "CPP deletion marks status while canonical lookup remains available"
@@ -195,7 +195,7 @@ fn last_virtual_charge_fires_once_before_direct_retirement_without_self_damage()
             .count(),
         1
     );
-    assert_eq!(peer.mine_residual_proximity_detonations, 0);
+    assert_eq!(peer.mine_proximity_detonations, 0);
     assert!(
         peer.objects[&id]
             .mine_data
@@ -239,7 +239,7 @@ fn reciprocal_mine_callbacks_observe_source_charge_before_outer_decrement() {
     // Outer A fires with TWO charges still visible. B's immediate onDamage
     // fires back; A completes both nested charges, then B completes its two.
     // The original outer A call finally decrements the already-empty count.
-    assert_eq!(world.mine_residual_proximity_detonations, 5);
+    assert_eq!(world.mine_proximity_detonations, 5);
     for id in [first, second] {
         let object = &world.objects[&id];
         let data = object.mine_data.as_ref().unwrap();
@@ -251,7 +251,7 @@ fn reciprocal_mine_callbacks_observe_source_charge_before_outer_decrement() {
         assert!(object.status.masked);
         assert!(!object.status.on_die_started);
     }
-    assert_eq!(peer.mine_residual_proximity_detonations, 0);
+    assert_eq!(peer.mine_proximity_detonations, 0);
     assert_eq!(
         peer.objects[&first]
             .mine_data
@@ -281,7 +281,7 @@ fn authored_standard_mine_weapon_does_not_chain_allied_pad() {
         .virtual_mines_remaining;
     world.frame = 260;
     assert!(world.trip_virtual_land_mine_with_effects(first, Vec3::ZERO, &mut Default::default()).unwrap());
-    assert_eq!(world.mine_residual_proximity_detonations, 1);
+    assert_eq!(world.mine_proximity_detonations, 1);
     assert_eq!(world.objects[&second].health.current, before_health);
     assert_eq!(
         world.objects[&second]
@@ -333,7 +333,7 @@ fn periodic_mine_healing_runs_body_poison_and_floor_callbacks_before_next_actor(
         "onHealing uses FLOOR, not damage's CEIL"
     );
     assert_eq!(mine.mine_data.as_ref().unwrap().auto_heal_wake_frame, 650);
-    assert_eq!(world.mine_residual_proximity_detonations, 0);
+    assert_eq!(world.mine_proximity_detonations, 0);
     assert_eq!(peer.objects[&id].last_healing_timestamp, None);
     let builder = crate::save_load::SnapshotBuilder::new();
     let snapshot = builder.create_world_snapshot(&world).unwrap();
@@ -376,7 +376,7 @@ fn creator_disappearance_drains_through_body_without_detonating_virtual_charges(
     );
     assert!(mine.mine_data.as_ref().unwrap().draining);
     assert!(mine.mine_data.as_ref().unwrap().auto_heal_stopped);
-    assert_eq!(world.mine_residual_proximity_detonations, 0);
+    assert_eq!(world.mine_proximity_detonations, 0);
     assert_eq!(peer.objects[&id].health.current, 100.0);
     assert!(!peer.objects[&id].mine_data.as_ref().unwrap().draining);
     let builder = crate::save_load::SnapshotBuilder::new();
@@ -413,7 +413,7 @@ fn creator_disappearance_drains_through_body_without_detonating_virtual_charges(
         );
         assert_eq!(world.objects[&id].last_damage_source, Some(id));
         assert_eq!(restored.objects[&id].last_damage_source, Some(id));
-        assert_eq!(world.mine_residual_proximity_detonations, 0);
+        assert_eq!(world.mine_proximity_detonations, 0);
         assert_eq!(peer.objects[&id].health.current, 100.0);
         assert!(!peer.objects[&id].mine_data.as_ref().unwrap().draining);
     }
@@ -441,7 +441,7 @@ fn normal_fixed_step_advances_only_the_authored_mine_healer_once() {
     assert_eq!(mine.last_healing_timestamp, Some(500));
     assert!(mine.default_auto_heal.is_none());
     assert_eq!(mine.mine_data.as_ref().unwrap().auto_heal_wake_frame, 650);
-    assert_eq!(world.mine_residual_proximity_detonations, 0);
+    assert_eq!(world.mine_proximity_detonations, 0);
 }
 
 #[test]

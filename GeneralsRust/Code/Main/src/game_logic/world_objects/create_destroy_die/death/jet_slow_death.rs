@@ -59,14 +59,14 @@ impl GameLogic {
         let Some(object) = self.objects.get_mut(&id) else {
             return Ok(());
         };
-        object.jet_slow_death = Some(HostJetSlowDeathData {
+        object.jet_slow_death = Some(Box::new(HostJetSlowDeathData {
             active: true,
             death_frame: self.frame,
             roll_rate: jet.roll_rate,
             roll_rate_delta: jet.roll_rate_delta,
             fall_how_fast: jet.fall_how_fast,
             ..Default::default()
-        });
+        }));
         if !self.run_authored_death_fx_and_ocl(
             id,
             jet.effects.fx_initial_death.as_deref(),

@@ -530,7 +530,7 @@ fn receiving_stream_launch_binding_survives_override_and_encoded_save_load() {
     assert!(world.projectile_stream_snapshot().is_empty());
     crate::save_load::snapshot::projectile_stream_persist::apply_record(record, &mut world)
         .unwrap();
-    // Re-seed from live projectiles through the ordinary tick residual.
+    // Re-seed from live projectiles through the ordinary tick.
     let _ = world.update_with_dt(1.0 / 30.0);
     assert_eq!(world.combat_system.projectile_count(), 1, "the launch must still be in flight");
     let streams = world.projectile_stream_snapshot();

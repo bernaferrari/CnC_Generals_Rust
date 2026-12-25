@@ -232,7 +232,7 @@ fn residual_body_route_uses_the_same_receiving_audio_owner() {
         "residual_body_route_uses_the_same_receiving_audio_owner",
         || {
                         let (mut world, id) = receiving("ResidualFear", 3, 24);
-            assert!(!world.apply_residual_damage_owned(
+            assert!(!world.apply_damage_owned(
                 id,
                 20.,
                 None,
@@ -349,7 +349,7 @@ fn actual_radiation_producers_deliver_fear_to_their_receiving_world() {
                     .unwrap();
                 match mode {
                     0 => {
-                        world.nuke_cannon_residual.spawn_radiation_zone(
+                        world.nuke_cannon_registry.spawn_radiation_zone(
                             source,
                             Team::China,
                             position,

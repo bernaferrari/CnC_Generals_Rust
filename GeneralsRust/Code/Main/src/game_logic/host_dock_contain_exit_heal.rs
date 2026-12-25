@@ -7,7 +7,7 @@
 //! Sources (retail ZH C++ / INI):
 //! - DockUpdate.h DEFAULT_APPROACH_VECTOR_SIZE **10** / DYNAMIC_APPROACH_VECTOR_FLAG **-1**
 //! - DockUpdate.cpp ModuleData defaults + DockUpdate ctor (dockOpen TRUE)
-//! - AIDock.h AI_DOCK_* state enum residual (8 states)
+//! - AIDock.h AI_DOCK_* state enum (8 states)
 //! - AIDock.cpp WaitForClearance timeout **30×LOGICFRAMES_PER_SECOND** = **900**f
 //! - RepairDockUpdate TimeForFullHeal default **1.0**f + retail **5000**ms→**150**f /
 //!   NumberApproachPositions **5** / isRallyPointAfterDock TRUE
@@ -43,10 +43,10 @@ pub fn residual_ms_to_frames(ms: u32) -> u32 {
 // 1. Dock residual peels
 // ---------------------------------------------------------------------------
 
-/// C++ DockUpdateModuleData default AllowsPassthrough residual (TRUE).
+/// C++ DockUpdateModuleData default AllowsPassthrough (TRUE).
 pub const DOCK_DEFAULT_ALLOWS_PASSTHROUGH: bool = true;
 
-/// Retail China/GLA SupplyCenter AllowsPassthrough residual (No).
+/// Retail China/GLA SupplyCenter AllowsPassthrough (No).
 pub const SUPPLY_CENTER_DOCK_CHINA_GLA_ALLOWS_PASSTHROUGH: bool = false;
 
 /// C++ `DockUpdate::isAllowPassthroughType`. Default true. Retail China and
@@ -81,14 +81,14 @@ pub fn heal_contain_sliver_amount(max_health: f32, frames_for_full_heal: u32) ->
 // ---------------------------------------------------------------------------
 // ---------------------------------------------------------------------------
 
-/// C++ AutoHealBehaviorModuleData defaults residual.
+/// C++ AutoHealBehaviorModuleData defaults.
 #[cfg(test)]
 pub const AUTO_HEAL_DEFAULT_INITIALLY_ACTIVE: bool = false;
 #[cfg(test)]
 pub const AUTO_HEAL_DEFAULT_SINGLE_BURST: bool = false;
 #[cfg(test)]
 pub const AUTO_HEAL_DEFAULT_HEALING_AMOUNT: i32 = 0;
-/// C++ default HealingDelay residual (UINT_MAX → never until INI sets).
+/// C++ default HealingDelay (UINT_MAX → never until INI sets).
 #[cfg(test)]
 pub const AUTO_HEAL_DEFAULT_HEALING_DELAY_FRAMES: u32 = u32::MAX;
 #[cfg(test)]
@@ -100,19 +100,19 @@ pub const AUTO_HEAL_DEFAULT_AFFECTS_WHOLE_PLAYER: bool = false;
 #[cfg(test)]
 pub const AUTO_HEAL_DEFAULT_SKIP_SELF: bool = false;
 
-/// C++ AutoFindHealingUpdateModuleData ctor defaults residual (pre-INI).
+/// C++ AutoFindHealingUpdateModuleData ctor defaults (pre-INI).
 #[cfg(test)]
 pub const AUTO_FIND_HEALING_CTOR_SCAN_FRAMES: u32 = 0;
 #[cfg(test)]
 pub const AUTO_FIND_HEALING_CTOR_SCAN_RANGE: f32 = 0.0;
-/// C++ default NeverHeal residual (**0.95** — retail infantry override **0.85**).
+/// C++ default NeverHeal (**0.95** — retail infantry override **0.85**).
 #[cfg(test)]
 pub const AUTO_FIND_HEALING_CTOR_NEVER_HEAL: f32 = 0.95;
-/// C++ default AlwaysHeal residual (**0.25** — matches retail).
+/// C++ default AlwaysHeal (**0.25** — matches retail).
 #[cfg(test)]
 pub const AUTO_FIND_HEALING_CTOR_ALWAYS_HEAL: f32 = 0.25;
 
-/// Retail infantry AutoFindHealing residual (already host-seeded; re-anchored here).
+/// Retail infantry AutoFindHealing (already host-seeded; re-anchored here).
 #[cfg(test)]
 pub const AUTO_FIND_HEALING_RETAIL_SCAN_MS: u32 = 1000;
 #[cfg(test)]
@@ -124,22 +124,22 @@ pub const AUTO_FIND_HEALING_RETAIL_NEVER_HEAL: f32 = 0.85;
 #[cfg(test)]
 pub const AUTO_FIND_HEALING_RETAIL_ALWAYS_HEAL: f32 = 0.25;
 
-/// C++ ParkingPlaceBehaviorModuleData default HealAmountPerSecond residual.
+/// C++ ParkingPlaceBehaviorModuleData default HealAmountPerSecond.
 #[cfg(test)]
 pub const PARKING_PLACE_DEFAULT_HEAL_AMOUNT_PER_SEC: f32 = 0.0;
-/// Retail AmericaAirfield ParkingPlaceBehavior HealAmountPerSecond residual.
+/// Retail AmericaAirfield ParkingPlaceBehavior HealAmountPerSecond.
 pub const PARKING_PLACE_AIRFIELD_HEAL_AMOUNT_PER_SEC: f32 = 10.0;
-/// Retail AmericaAirfield NumRows residual.
+/// Retail AmericaAirfield NumRows.
 #[cfg(test)]
 pub const PARKING_PLACE_AIRFIELD_NUM_ROWS: i32 = 2;
-/// Retail AmericaAirfield NumCols residual.
+/// Retail AmericaAirfield NumCols.
 pub const PARKING_PLACE_AIRFIELD_NUM_COLS: i32 = 2;
-/// Retail AmericaAirfield HasRunways residual.
+/// Retail AmericaAirfield HasRunways.
 pub const PARKING_PLACE_AIRFIELD_HAS_RUNWAYS: bool = true;
-/// Retail AmericaAirfield ApproachHeight residual.
+/// Retail AmericaAirfield ApproachHeight.
 pub const PARKING_PLACE_AIRFIELD_APPROACH_HEIGHT: f32 = 50.0;
 
-/// Retail airfield runway count residual (HasRunways ? NumCols : 0).
+/// Retail airfield runway count (HasRunways ? NumCols : 0).
 pub fn airfield_runway_count(has_runways: bool, num_cols: i32) -> usize {
     if !has_runways {
         return 0;
@@ -147,13 +147,13 @@ pub fn airfield_runway_count(has_runways: bool, num_cols: i32) -> usize {
     num_cols.max(0) as usize
 }
 
-/// C++ ParkingPlaceBehavior APPROACH_DIST residual (runway length scalar past end).
+/// C++ ParkingPlaceBehavior APPROACH_DIST (runway length scalar past end).
 pub const PARKING_PLACE_RUNWAY_APPROACH_DIST: f32 = 0.75;
 
 /// Runway prep offset residual along +X from airfield center (host simplified bone).
 pub const PARKING_PLACE_RUNWAY_PREP_SPACING: f32 = 40.0;
 
-/// Host runway takeoff clear distance residual (release reservation past this 2D range).
+/// Host runway takeoff clear distance (release reservation past this 2D range).
 pub const PARKING_PLACE_RUNWAY_CLEAR_DIST: f32 = 120.0;
 
 /// Helix-style ParkingPlace HealAmountPerSecond residual sample (**20**).
@@ -162,10 +162,10 @@ pub const PARKING_PLACE_HELIX_HEAL_AMOUNT_PER_SEC: f32 = 20.0;
 
 /// DamageType residual token for heal attempt (Damage.h DAMAGE_HEALING).
 #[cfg(test)]
-pub const HEAL_DAMAGE_TYPE_NAME_RESIDUAL: &str = "HEALING";
+pub const HEAL_DAMAGE_TYPE_NAME: &str = "HEALING";
 /// DeathType residual for heal attempt (DEATH_NONE).
 #[cfg(test)]
-pub const HEAL_DEATH_TYPE_NAME_RESIDUAL: &str = "NONE";
+pub const HEAL_DEATH_TYPE_NAME: &str = "NONE";
 
 /// Parking-place residual HP/sec → per-frame amount.
 pub fn parking_place_heal_per_frame(heal_amount_per_sec: f32) -> f32 {
@@ -227,8 +227,8 @@ mod tests {
                 && PARKING_PLACE_AIRFIELD_HAS_RUNWAYS
                 && (PARKING_PLACE_AIRFIELD_APPROACH_HEIGHT - 50.0).abs() < 0.001
                 && (PARKING_PLACE_HELIX_HEAL_AMOUNT_PER_SEC - 20.0).abs() < 0.001
-                && HEAL_DAMAGE_TYPE_NAME_RESIDUAL == "HEALING"
-                && HEAL_DEATH_TYPE_NAME_RESIDUAL == "NONE"
+                && HEAL_DAMAGE_TYPE_NAME == "HEALING"
+                && HEAL_DEATH_TYPE_NAME == "NONE"
                 && (parking_place_heal_per_frame(10.0) - (10.0 / 30.0)).abs() < 0.0001
                 && (parking_place_heal_per_frame(20.0) - (20.0 / 30.0)).abs() < 0.0001
                 // AutoFindHealing residual decision matrix.

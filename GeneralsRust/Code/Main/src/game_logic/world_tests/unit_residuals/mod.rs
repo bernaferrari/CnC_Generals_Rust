@@ -4,7 +4,7 @@ use super::super::*;
 use super::helpers::*;
 
 // -----------------------------------------------------------------------
-// China Troop Crawler residual (transport 8 + Redguard payload + assault + detector)
+// China Troop Crawler (transport 8 + Redguard payload + assault + detector)
 // Fail-closed: not multi-exit-path / HealthRegen / wounded retrieve matrix.
 // -----------------------------------------------------------------------
 
@@ -28,4 +28,4 @@ fn strip_troop_crawler_payload(game_logic: &mut GameLogic, crawler_id: ObjectId)
 
 // Behavior-named suites keep each test file below the 4k LOC ceiling.
 mod infantry_and_transport;
-mod projectiles_and_vehicle_residuals;
+mod projectiles_and_vehicle;

@@ -1,6 +1,6 @@
-//! Host America Stealth Fighter residual (science production + combat missiles).
+//! Host America Stealth Fighter (science production + combat missiles).
 //!
-//! - SCIENCE_StealthFighter production unlock residual (gated airfield construct).
+//! - SCIENCE_StealthFighter production unlock (gated airfield construct).
 //!   Airforce General `AirF_*` variants are free (no science Prerequisite).
 //! - `AmericaJetStealthFighter` / USA_ / SupW_/Lazr_ + AirF_ spawn with PRIMARY
 //!   `StealthJetMissileWeapon` residual: PrimaryDamage **100** / radius **5**,
@@ -19,11 +19,11 @@
 //!   WeaponBonus PLAYER_UPGRADE DAMAGE **125%**
 //! - KillSelfDelay residual: MissileAIUpdate KillSelfDelay **2000**ms → **60**f,
 //!   DetonateCallsKill **Yes**, MaxHealth **100**, Physics Mass **1**
-//! - Bunker buster related residual (shared with host_bunker_buster):
+//! - Bunker buster related (shared with host_bunker_buster):
 //!   UpgradeRequired **Upgrade_AmericaBunkerBusters**, SeismicRadius **200**,
 //!   Magnitude **5**, Shockwave **BunkerBusterShockwaveWeaponSmall**
 //!
-//! - JetAIUpdate RETURN_TO_BASE ClipReload airfield rearm residual (8000ms)
+//! - JetAIUpdate RETURN_TO_BASE ClipReload airfield rearm (8000ms)
 //! - StealthJetMissile MissileAI flight residual closed (seeker + KillSelfDelay 60f)
 //! - ScatterRadiusVsInfantry **10** residual miss cone closed (deterministic aim offset)
 
@@ -48,7 +48,7 @@ pub const USA_STEALTH_FIGHTER: &str = "USA_StealthFighter";
 /// Retail StealthJetMissileWeapon template name.
 pub const STEALTH_JET_MISSILE_WEAPON: &str = "StealthJetMissileWeapon";
 
-/// Retail BuildCost residual (AmericaAir.ini AmericaJetStealthFighter).
+/// Retail BuildCost (AmericaAir.ini AmericaJetStealthFighter).
 pub const STEALTH_FIGHTER_BUILD_COST: u32 = 1600;
 
 /// Retail StealthJetMissileWeapon PrimaryDamage.
@@ -56,7 +56,7 @@ pub const STEALTH_FIGHTER_DAMAGE: f32 = 100.0;
 /// Retail PrimaryDamageRadius.
 #[cfg(test)]
 pub const STEALTH_FIGHTER_PRIMARY_RADIUS: f32 = 5.0;
-/// Retail ScatterRadiusVsInfantry residual.
+/// Retail ScatterRadiusVsInfantry.
 #[cfg(test)]
 pub const STEALTH_FIGHTER_SCATTER_VS_INFANTRY: f32 = 10.0;
 /// Retail DelayBetweenShots 200ms → 6 frames @ 30 FPS.
@@ -94,7 +94,7 @@ pub fn requires_stealth_fighter_science(template_name: &str) -> bool {
     if n.is_empty() {
         return false;
     }
-    // Airforce General residual: no science Prerequisite in retail.
+    // Airforce General: no science Prerequisite in retail.
     if n.starts_with("airf") {
         return false;
     }

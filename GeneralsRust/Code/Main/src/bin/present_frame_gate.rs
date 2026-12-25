@@ -1,4 +1,4 @@
-//! Gate: windowed Lone Eagle present sit-through (hq-x1j4u.9.6).
+//! Gate: windowed Lone Eagle present sit-through.
 use generals_main::executable_smoke::{
     ExecutableSmokeResult, SmokeOptions, format_executable_smoke_report, run_present_skirmish_frame,
 };

@@ -199,7 +199,7 @@ impl CombatSystem {
         )
     }
 
-    /// Fire with explicit homing residual.
+    /// Fire with explicit homing.
     pub fn fire_projectile_ex(
         &mut self,
         shooter_pos: Vec3,
@@ -504,7 +504,7 @@ impl CombatSystem {
         }
     }
 
-    /// Projectile step with optional America Countermeasures diversion residual.
+    /// Projectile step with optional America Countermeasures diversion.
     #[cfg(test)]
     pub fn update_projectiles_with_countermeasures(
         &mut self,
@@ -1078,7 +1078,7 @@ impl generals_sim::combat::countermeasure_diversion::CountermeasureDiversionWorl
                 // C++ `findObjectByID` does not screen the flare's health or
                 // death state; CountermeasuresBehavior removes IDs only after
                 // the object itself can no longer be resolved.
-                object.countermeasure_flare && object.producer_id == Some(victim_id)
+                object.payload.countermeasure_flare && object.producer_id == Some(victim_id)
             })
             .map(|(id, object)| {
                 let position = object.get_position();
@@ -1149,7 +1149,7 @@ pub(crate) fn splash_from_bounding_sphere_3d(
 
 pub(crate) fn victim_splash_sphere_radius(obj: &Object) -> f32 {
     let geom = &(*obj.geometry_info());
-    crate::game_logic::host_battlemaster::leftover_horde_bounding_sphere_radius(
+    crate::game_logic::host_battlemaster::horde_bounding_sphere_radius(
         geom.authored,
         geom.bounding_sphere_radius(),
         obj.selection_radius,

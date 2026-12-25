@@ -1,4 +1,4 @@
-//! Host China Tank Hunter residual (RPG missile + TNT special + horde/nationalism ROF).
+//! Host China Tank Hunter (RPG missile + TNT special + horde/nationalism ROF).
 //!
 //! - `ChinaInfantryTankHunter` / variants spawn with PRIMARY
 //!   `ChinaInfantryTankHunterMissileLauncher` (dmg **40** / radius **5** /
@@ -7,7 +7,7 @@
 //! - Horde residual (same China infantry HordeUpdate as Red Guard: KindOf INFANTRY,
 //!   Radius **30**, Count **5**): RATE_OF_FIRE **150%** → floor(30/1.5)=**20** frames.
 //! - Nationalism residual while in horde: additional ROF **125%** → **16** frames.
-//! - TNT special residual (`SpecialAbilityTankHunterTNTAttack`): plant sticky
+//! - TNT special (`SpecialAbilityTankHunterTNTAttack`): plant sticky
 //!   timed charge (`TNTStickyBomb` / TNTDetonationWeapon 500/10 + 150/50) with
 //!   ReloadTime **7500**ms residual cooldown and StartAbilityRange **5**.
 //!
@@ -51,13 +51,13 @@ pub const TANK_HUNTER_MIN_RANGE: f32 = 5.0;
 pub const TANK_HUNTER_BASE_DELAY_FRAMES: u32 = 30;
 /// Retail WeaponSpeed residual (missile flight residual; host hits still residual-instant).
 pub const TANK_HUNTER_PROJECTILE_SPEED: f32 = 600.0;
-/// Retail ScatterRadiusVsInfantry residual.
+/// Retail ScatterRadiusVsInfantry.
 #[cfg(test)]
 pub const TANK_HUNTER_SCATTER_VS_INFANTRY: f32 = 10.0;
 
 /// TNT special: SpecialPower ReloadTime residual (msec).
 pub const TNT_RELOAD_MS: u32 = 7_500;
-/// SpecialAbilityUpdate StartAbilityRange residual.
+/// SpecialAbilityUpdate StartAbilityRange.
 pub const TNT_START_ABILITY_RANGE: f32 = 5.0;
 
 /// Residual TNT initiate voice.
@@ -114,7 +114,7 @@ pub fn is_tank_hunter_template(template_name: &str) -> bool {
     n.contains("tankhunter") || n.contains("tank_hunter") || n == "testtankhunter"
 }
 
-/// Combined ROF multiplier residual (HORDE * NATIONALISM when both active).
+/// Combined ROF multiplier (HORDE * NATIONALISM when both active).
 pub fn tank_hunter_rof_multiplier(in_horde: bool, has_nationalism: bool) -> f32 {
     let mut rof = 1.0_f32;
     if in_horde {
@@ -126,7 +126,7 @@ pub fn tank_hunter_rof_multiplier(in_horde: bool, has_nationalism: bool) -> f32 
     rof
 }
 
-/// Delay frames residual: floor(base / ROF), min 1.
+/// Delay frames: floor(base / ROF), min 1.
 pub fn tank_hunter_delay_frames(in_horde: bool, has_nationalism: bool) -> u32 {
     let base = TANK_HUNTER_BASE_DELAY_FRAMES as f32;
     let rof = tank_hunter_rof_multiplier(in_horde, has_nationalism);
@@ -217,7 +217,7 @@ pub fn is_legal_tnt_target(
         && (target_is_structure || (target_is_vehicle && !target_is_airborne))
 }
 
-/// Nationalism tag detect residual.
+/// Nationalism tag detect.
 #[cfg(test)]
 pub fn tank_hunter_has_nationalism(applied_upgrades: &std::collections::HashSet<String>) -> bool {
     has_nationalism_upgrade(applied_upgrades)

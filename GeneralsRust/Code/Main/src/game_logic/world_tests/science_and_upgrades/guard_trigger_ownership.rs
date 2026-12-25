@@ -158,7 +158,7 @@ fn snapshot_restore_invalidates_guard_occupancy_before_same_id_recreation() {
     assert!(logic.host_object(ObjectId(77)).is_some());
     assert!(logic.host_object(ObjectId(88)).is_some());
     // Host refresh remains lazy at the first scan; C++ Object admission
-    // notifications set the restored-frame stamp eagerly (hq-df6h5).
+    // notifications set the restored-frame stamp eagerly.
     assert_eq!(
         scan(&logic, &area),
         Some(ObjectId(88)),

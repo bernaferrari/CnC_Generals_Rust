@@ -44,7 +44,7 @@ fn spy_vision_target_is_enemy(
 
 impl GameLogic {
     // -----------------------------------------------------------------------
-    // CIA Intelligence / SpyVision residual (setUnitsVisionSpied)
+    // CIA Intelligence / SpyVision (setUnitsVisionSpied)
     // Fail-closed: not full SpyVisionUpdate module / kindof filter / sabotage path.
     // -----------------------------------------------------------------------
 
@@ -63,7 +63,7 @@ impl GameLogic {
         self.cia_intelligence.restore(registry);
     }
 
-    /// Activate CIA Intelligence residual: temporarily vision-spy all enemy units.
+    /// Activate CIA Intelligence: temporarily vision-spy all enemy units.
     ///
     /// Matches retail SuperweaponCIAIntelligence / SpyVisionSpecialPower BaseDuration
     /// (30000 ms → 900 frames). For each enemy unit: set vision-spied residual,
@@ -211,7 +211,7 @@ impl GameLogic {
         self.cia_intelligence.activations() > 0
     }
 
-    /// Advance CIA Intelligence residual: moving lookers + expired marks.
+    /// Advance CIA Intelligence: moving lookers + expired marks.
     pub(in super::super::super) fn update_cia_intelligence(&mut self) {
         // C++ SpyVisionUpdate keeps enemy units as lookers until duration
         // expires. Re-reveal FOW at each still-spied unit's current pos.

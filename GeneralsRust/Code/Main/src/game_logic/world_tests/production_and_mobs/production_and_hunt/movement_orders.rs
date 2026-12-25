@@ -75,7 +75,7 @@ End
 }
 
 #[test]
-fn hijack_capability_residual_follows_crate_collide_module_not_template_name() {
+fn hijack_capability_follows_crate_collide_module_not_template_name() {
     use crate::game_logic::Player;
     let mut logic = GameLogic::new();
     logic.add_player(Player::new(0, Team::USA, "P0", true));
@@ -137,7 +137,7 @@ fn repair_action_after_filling_the_vehicle_leaves_for_the_rally() {
         let building = logic.host_object_mut(pad).expect("pad");
         let mut data = BuildingData::new(BuildingType::RepairPad);
         data.rally_point = Some(rally);
-        building.building_data = Some(data);
+        building.building_data = Some(Box::new(data));
         building.dock_active_docker = Some(tank);
         building.set_status_under_construction(false);
         building.construction_percent = 1.0;
@@ -1341,7 +1341,7 @@ fn reissued_enter_crosses_the_carrier() {
 
 #[test]
 fn cliff_cell_picks_the_cliff_member_when_the_set_changes() {
-    use crate::game_logic::host_upgrade_module_residuals::{
+    use crate::game_logic::host_upgrade_module::{
         AuthoredLocomotorSet, HostLocomotorSetKind,
     };
     use crate::game_logic::{KindOf, Player, ThingTemplate};
@@ -1402,7 +1402,7 @@ fn garrison_enter_ignores_the_bunker() {
         let building = logic.host_object_mut(bunker).expect("bunker");
         let mut data = BuildingData::new(BuildingType::PowerPlant);
         data.max_garrison = 4;
-        building.building_data = Some(data);
+        building.building_data = Some(Box::new(data));
         building.set_status_under_construction(false);
         building.construction_percent = 1.0;
     }

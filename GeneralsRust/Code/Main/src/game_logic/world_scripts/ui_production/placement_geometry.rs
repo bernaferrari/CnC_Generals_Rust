@@ -43,7 +43,7 @@ impl GameLogic {
             };
             return (major, minor, is_box);
         }
-        let r = crate::game_logic::host_production_buildable_command_residual::STRUCTURE_PLACE_CLEARANCE_RESIDUAL * 0.5;
+        let r = crate::game_logic::host_production_buildable_command_residual::STRUCTURE_PLACE_CLEARANCE * 0.5;
         (r, r, false)
     }
 
@@ -130,7 +130,7 @@ impl GameLogic {
         if obj.selection_radius > 1.0 {
             obj.selection_radius
         } else {
-            crate::game_logic::host_production_buildable_command_residual::STRUCTURE_PLACE_CLEARANCE_RESIDUAL
+            crate::game_logic::host_production_buildable_command_residual::STRUCTURE_PLACE_CLEARANCE
                 * 0.5
         }
     }

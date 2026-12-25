@@ -1,4 +1,4 @@
-//! Host Cleanup Area residual (Ambulance detox + dozer/minefield clear).
+//! Host Cleanup Area (Ambulance detox + dozer/minefield clear).
 //!
 //! - `DoSpecialPower(CleanupArea)` sets CleanupHazardUpdate area parameters and
 //!   drives the ambulance to the click (C++ CleanupAreaPower never recharges).
@@ -15,7 +15,7 @@
 //!   WeaponSlot PRIMARY, AmbulanceCleanHazardWeapon dmg **100** / radius **50**,
 //!   Delay **40**ms → **2**f, ClipSize **30**, ClipReload **40**ms, AttackRange **100**
 //!
-//! - CleanupStreamProjectile MissileAI flight residual (Fuel 600ms, InitialVelocity 120,
+//! - CleanupStreamProjectile MissileAI flight (Fuel 600ms, InitialVelocity 120,
 //!   stream points via ProjectileStreamRegistry / CleanupHazardProjectileStream)
 
 //! - Network CleanupArea replication (network deferred)
@@ -27,57 +27,57 @@ use serde::{Deserialize, Serialize};
 /// Logic frames per second (host fixed step).
 pub const CLEANUP_AREA_LOGIC_FPS: f32 = 30.0;
 
-/// Retail AmbulanceCleanHazardWeapon PrimaryDamageRadius residual (= 50).
+/// Retail AmbulanceCleanHazardWeapon PrimaryDamageRadius (= 50).
 /// Also used as the hazard/mine clear radius around the ordered location.
 pub const HOST_CLEANUP_AREA_RADIUS: f32 = 50.0;
 
-/// Retail CleanupHazardUpdate ScanRange residual (= 100).
+/// Retail CleanupHazardUpdate ScanRange (= 100).
 /// Uses PrimaryDamageRadius for the ordered clear; scan is deferred to auto-path residual elsewhere.
 pub const HOST_CLEANUP_SCAN_RANGE: f32 = 100.0;
 
-/// Retail CleanupHazardUpdate ScanRate residual (msec).
+/// Retail CleanupHazardUpdate ScanRate (msec).
 #[cfg(test)]
 pub const HOST_CLEANUP_SCAN_RATE_MS: u32 = 1_000;
 /// ScanRate 1000ms → 30 frames @ 30 FPS.
 #[cfg(test)]
 pub const HOST_CLEANUP_SCAN_RATE_FRAMES: u32 = 30;
 
-/// Retail CleanupHazardUpdate WeaponSlot residual.
+/// Retail CleanupHazardUpdate WeaponSlot.
 #[cfg(test)]
 pub const HOST_CLEANUP_WEAPON_SLOT: &str = "PRIMARY";
 
-/// Retail AmbulanceCleanHazardWeapon PrimaryDamage residual.
+/// Retail AmbulanceCleanHazardWeapon PrimaryDamage.
 #[cfg(test)]
 pub const HOST_CLEANUP_WEAPON_DAMAGE: f32 = 100.0;
-/// Retail AttackRange residual (= ScanRange when equal — move if scan exceeds).
+/// Retail AttackRange (= ScanRange when equal — move if scan exceeds).
 pub const HOST_CLEANUP_WEAPON_ATTACK_RANGE: f32 = 100.0;
-/// Retail DelayBetweenShots residual (msec).
+/// Retail DelayBetweenShots (msec).
 #[cfg(test)]
 pub const HOST_CLEANUP_WEAPON_DELAY_MS: u32 = 40;
 /// Delay 40ms → 2 frames @ 30 FPS (ceil).
 pub const HOST_CLEANUP_WEAPON_DELAY_FRAMES: u32 = 2;
-/// Retail ClipSize residual.
+/// Retail ClipSize.
 #[cfg(test)]
 pub const HOST_CLEANUP_WEAPON_CLIP_SIZE: u32 = 30;
-/// Retail ClipReloadTime residual (msec).
+/// Retail ClipReloadTime (msec).
 #[cfg(test)]
 pub const HOST_CLEANUP_WEAPON_CLIP_RELOAD_MS: u32 = 40;
 /// ClipReload 40ms → 2 frames.
 #[cfg(test)]
 pub const HOST_CLEANUP_WEAPON_CLIP_RELOAD_FRAMES: u32 = 2;
-/// Retail WeaponSpeed residual (dist/sec).
+/// Retail WeaponSpeed (dist/sec).
 pub const HOST_CLEANUP_WEAPON_SPEED: f32 = 600.0;
-/// Retail DamageType residual.
+/// Retail DamageType.
 #[cfg(test)]
 pub const HOST_CLEANUP_DAMAGE_TYPE: &str = "HAZARD_CLEANUP";
-/// Retail weapon template residual.
+/// Retail weapon template.
 #[cfg(test)]
 pub const HOST_CLEANUP_WEAPON_NAME: &str = "AmbulanceCleanHazardWeapon";
-/// Retail projectile residual.
+/// Retail projectile.
 pub const HOST_CLEANUP_PROJECTILE: &str = "CleanupStreamProjectile";
-/// MissileAI InitialVelocity residual (dist/sec).
+/// MissileAI InitialVelocity (dist/sec).
 pub const CLEANUP_STREAM_MISSILE_INITIAL_VELOCITY: f32 = 120.0;
-/// MissileAI FuelLifetime 600ms residual.
+/// MissileAI FuelLifetime 600ms.
 #[cfg(test)]
 pub const CLEANUP_STREAM_MISSILE_FUEL_MS: u32 = 600;
 /// Fuel 600ms → 18 frames @ 30 FPS (ceil).
@@ -92,12 +92,12 @@ pub const CLEANUP_STREAM_MISSILE_SEEK: bool = false;
 /// IgnitionDelay residual frames.
 pub const CLEANUP_STREAM_MISSILE_IGNITION_DELAY_FRAMES: u32 = 0;
 
-/// Retail projectile stream residual.
+/// Retail projectile stream.
 pub const HOST_CLEANUP_PROJECTILE_STREAM: &str = "CleanupHazardProjectileStream";
-/// Retail FireFX residual.
+/// Retail FireFX.
 #[cfg(test)]
 pub const HOST_CLEANUP_FIRE_FX: &str = "WeaponFX_CleanupFireWeapon";
-/// Retail ProjectileDetonationFX residual.
+/// Retail ProjectileDetonationFX.
 #[cfg(test)]
 pub const HOST_CLEANUP_DETONATION_FX: &str = "WeaponFX_CleanupToxinDetonation";
 
@@ -108,13 +108,13 @@ pub const HOST_CLEANUP_MAX_MOVE_DISTANCE: f32 = 300.0;
 /// C++ CleanupHazardUpdate.cpp:157 — finish once within 25 of the click.
 pub const HOST_CLEANUP_ARRIVE_DISTANCE: f32 = 25.0;
 
-/// Activate audio residual (AmbulanceVoiceDetox / InitiateSound).
+/// Activate audio (AmbulanceVoiceDetox / InitiateSound).
 pub const CLEANUP_AREA_ACTIVATE_AUDIO: &str = "AmbulanceVoiceDetox";
 
-/// Hazard-clear audio residual (WeaponFX_CleanupToxinDetonation cue).
+/// Hazard-clear audio (WeaponFX_CleanupToxinDetonation cue).
 pub const CLEANUP_AREA_HAZARD_AUDIO: &str = "CleanupHazardDetox";
 
-/// Mine-clear audio residual (shared with dozer mine clear).
+/// Mine-clear audio (shared with dozer mine clear).
 pub const CLEANUP_AREA_MINE_AUDIO: &str = "MineCleared";
 
 /// Convert msec residual → logic frames @ 30 FPS (ceil).
@@ -132,7 +132,7 @@ pub fn cleanup_scan_requires_move(scan_range: f32, attack_range: f32) -> bool {
     scan_range > attack_range
 }
 
-/// Whether template can issue CleanupArea residual (ambulance detox or dozer clear).
+/// Whether template can issue CleanupArea (ambulance detox or dozer clear).
 
 /// Per-frame cleanup stream projectile step speed.
 pub fn cleanup_stream_missile_step_speed(ignited_and_steering: bool) -> f32 {
@@ -213,7 +213,7 @@ pub struct HostCleanupAreaRegistry {
     pub radiation_cleared_total: u32,
     /// Lifetime toxin fields cleared.
     pub toxin_cleared_total: u32,
-    /// Lifetime mines disarmed via CleanupArea residual.
+    /// Lifetime mines disarmed via CleanupArea.
     pub mines_cleared_total: u32,
     /// Live C++-parity area orders (drive first, then spray until clean).
     #[serde(default)]
@@ -311,7 +311,7 @@ mod tests {
     }
 
     #[test]
-    fn cleanup_area_constants_match_retail_residual() {
+    fn cleanup_area_constants_match_retail() {
         assert!((HOST_CLEANUP_AREA_RADIUS - 50.0).abs() < 0.01);
         assert!((HOST_CLEANUP_SCAN_RANGE - 100.0).abs() < 0.01);
         assert!((HOST_CLEANUP_MAX_MOVE_DISTANCE - 300.0).abs() < 0.01);
@@ -355,7 +355,7 @@ mod tests {
     }
 
     #[test]
-    fn cleanup_area_caster_name_residual() {
+    fn cleanup_area_caster_name() {
         assert!(is_cleanup_area_caster("AmericaVehicleMedic"));
         assert!(is_cleanup_area_caster("USA_Ambulance"));
         assert!(is_cleanup_area_caster("AmericaVehicleDozer"));

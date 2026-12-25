@@ -473,13 +473,13 @@ impl CnCGameEngine {
 
     /// C++ GameLogicDispatch leftover MSG_* from TheMessageStream:
     /// SelfDestruct, EnableRetaliationMode, SwitchWeapons, beacon place/remove/text.
-    pub(super) fn host_consume_leftover_dispatch_messages(&mut self) {
+    pub(super) fn host_consume_dispatch_messages(&mut self) {
         if !matches!(self.current_state, GameState::InGame) {
             return;
         }
         let player_id = self.local_player_id_for_ui();
         let selected = self.ui_selected_ids(player_id);
-        let commands = crate::command_executor::take_leftover_dispatch_commands_from_common_stream(
+        let commands = crate::command_executor::take_dispatch_commands_from_common_stream(
             self.host_message_stream_mut(),
             &selected,
         );
@@ -1192,11 +1192,11 @@ impl CnCGameEngine {
     }
 
     pub(super) fn runtime_host_status_snapshot(&mut self) -> RuntimeHostSnapshot {
-        // Wave 556: prefer presentation victory residual when installed (no live
+        // Prefer presentation victory residual when installed (no live
         // re-evaluate dual-read). Boot residual only without freeze.
         let (match_over, victory_label) = self.presentation_or_boot_match_over_label();
 
-        // Wave 546/554: presentation freeze owns host status map residual when
+        // Presentation freeze owns host status map residual when
         // installed (even if empty — no host dual-read mid-frame). Empty → "-".
         let map_name = {
             let m = self.presentation_or_boot_map_name();
@@ -1226,7 +1226,7 @@ impl CnCGameEngine {
         };
 
         // Object-roster stats are presentation-owned when freeze installed (no live
-        // get_objects dual-read). Wave 547: selection count prefers engine selection
+        // get_objects dual-read). selection count prefers engine selection
         // residual first (command authority), then presentation freeze fail-closed
         // (no empty-presentation fallthrough that re-reads a second residual mid-frame).
         // Boot residual without freeze: engine selection only.
@@ -1236,7 +1236,7 @@ impl CnCGameEngine {
                 let selected = if !self.selected_objects.is_empty() {
                     self.selected_objects.len() as u32
                 } else {
-                    // Wave 547: presentation freeze owns selection count residual.
+                    // Presentation freeze owns selection count.
                     frame.count_selected_friendlies(team)
                 };
                 (
@@ -1498,8 +1498,8 @@ impl CnCGameEngine {
     /// Unknown residual-audit host actions fail closed.
     /// Default production builds do not compile residual packs; callers pass `false`.
     #[inline]
-    pub(super) fn host_unknown_action_fail_closed(&self, residual_pack_ok: bool) -> bool {
-        residual_pack_ok
+    pub(super) fn host_unknown_action_fail_closed(&self, pack_ok: bool) -> bool {
+        pack_ok
     }
 
     pub(super) fn parse_runtime_host_mode(mode: Option<&str>) -> GameMode {

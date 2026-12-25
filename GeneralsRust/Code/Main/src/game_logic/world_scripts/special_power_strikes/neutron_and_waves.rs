@@ -6,7 +6,7 @@ use crate::game_logic::object::blast::BlastLoad;
 
 impl GameLogic {
     #[cfg(test)]
-    /// C++ NeutronMissileSlowDeathBehavior multi-blast residual.
+    /// C++ NeutronMissileSlowDeathBehavior multi-blast.
     pub(in crate::game_logic) fn update_neutron_slow_death_fields(
         &mut self,
     ) -> generals_sim::GameLogicResult<()> {
@@ -108,7 +108,7 @@ impl GameLogic {
                 }
             }
 
-            // C++ SlowDeath MIDPOINT OCL_NukeRadiationField residual.
+            // C++ SlowDeath MIDPOINT OCL_NukeRadiationField.
             if state.take_radiation_ocl_request(frame) {
                 self.special_power_strikes.spawn_radiation_field(
                     meta.source_object,
@@ -333,7 +333,7 @@ impl GameLogic {
                 facing,
                 ..Default::default()
             };
-            object.wave_guide_data = Some(guide);
+            object.wave_guide_data = Some(Box::new(guide));
             object.status.disabled_default = true;
         }
 
@@ -570,7 +570,7 @@ impl GameLogic {
                         let destroyed = {
                             let owned_victim_id = obj.id;
                             let owned_damage_type = crate::game_logic::combat::DamageType::Water;
-                            self.apply_residual_damage_owned_with_effects(
+                            self.apply_settled_damage_owned_with_effects(
                                 owned_victim_id,
                                 dmg,
                                 Some(gid),

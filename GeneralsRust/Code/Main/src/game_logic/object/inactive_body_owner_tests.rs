@@ -410,9 +410,9 @@ fn exercise_native_field_body(spawner: usize) {
             }
             assert!(!object.status.on_die_started);
         }
-        assert!(owner.host_object(fire).unwrap().inferno_fire_field);
-        assert!(owner.host_object(toxin).unwrap().anthrax_toxin_field);
-        assert!(owner.host_object(radiation).unwrap().nuke_radiation_field);
+        assert!(owner.host_object(fire).unwrap().area_effect.inferno_fire_field);
+        assert!(owner.host_object(toxin).unwrap().area_effect.anthrax_toxin_field);
+        assert!(owner.host_object(radiation).unwrap().area_effect.nuke_radiation_field);
         assert_eq!(owner.host_object(toxin).unwrap().producer_id, Some(fire));
         assert_eq!(
             owner.host_object(radiation).unwrap().producer_id,

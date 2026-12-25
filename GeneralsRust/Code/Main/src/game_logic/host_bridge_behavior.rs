@@ -24,7 +24,7 @@ fn leftover_is_condition_worse(old_state: u8, new_state: u8) -> bool {
     old_state > new_state
 }
 
-fn leftover_road_for_template(
+fn road_for_template(
     name: &str,
 ) -> Option<game_engine::common::ini::ini_terrain_bridge::TerrainRoadType> {
     let ascii = game_engine::common::ascii_string::AsciiString::from(name);
@@ -40,8 +40,8 @@ pub(crate) fn body_transition_cues_for(old_state: u8, new_state: u8) -> HostBrid
         state: new_state,
         ..HostBridgeBodyFxCue::default()
     };
-    if let Some(road) = leftover_road_for_template("Concrete")
-        .or_else(|| leftover_road_for_template("GenericBridge"))
+    if let Some(road) = road_for_template("Concrete")
+        .or_else(|| road_for_template("GenericBridge"))
     {
         let idx = new_state as usize;
         for i in 0..3 {

@@ -52,7 +52,7 @@ impl CnCGameEngine {
         candidate.client_random = candidate_client_random;
     }
 
-    /// Wave 935: intentional full GameLogic replace boundary (map-load install).
+    /// Intentional full GameLogic replace boundary (map-load install).
     #[inline]
     pub(in crate::cnc_game_engine) fn host_replace_game_logic(
         &mut self,

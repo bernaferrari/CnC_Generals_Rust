@@ -279,8 +279,8 @@ impl SnapshotBuilder {
             sell_list: self.snapshot_sell_list(game_logic),
             is_scoring_enabled: game_logic.is_scoring_enabled(),
             limit_superweapons: game_logic.skirmish_rules().limit_superweapons,
-            cave_system: game_logic.cave_system_residual().clone(),
-            tunnel_network: game_logic.tunnel_network_residual().clone(),
+            cave_system: game_logic.cave_networks().clone(),
+            tunnel_network: game_logic.tunnel_network_registry().clone(),
             airfield_parking: self.snapshot_airfield_parking(game_logic),
             world_runtime: {
                 #[cfg(feature = "game_client")]
@@ -762,7 +762,7 @@ impl SnapshotBuilder {
         )?;
         // C++ Object admission notifications stamp the restored frame as the
         // last objects-changed-trigger-areas time; the lazy guard-area scan
-        // window must not expire against a pre-save stamp (hq-df6h5).
+        // window must not expire against a pre-save stamp.
         game_logic
             .frame_objects_changed_trigger_areas
             .set(game_logic.frame);
@@ -888,7 +888,7 @@ impl SnapshotBuilder {
                 object.production_doors = door.doors;
                 object.construction_complete_clear_frame = door.construction_complete_clear_frame;
                 let phase = door.doors.phases[usize::from(door.doors.active_index)];
-                object.apply_production_door_phase_residual(phase);
+                object.apply_production_door_phase(phase);
                 if door.construction_complete_clear_frame > 0 {
                     let bit = crate::game_logic::host_enum_table_residual::construction_complete_model_bit();
                     object.model_condition_bits |= 1u128 << bit;

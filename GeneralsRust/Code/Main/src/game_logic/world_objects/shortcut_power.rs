@@ -115,7 +115,7 @@ impl GameLogic {
             else {
                 continue;
             };
-            let state = object.authored_special_power_timers.get(&module.source_index).copied().unwrap_or_default();
+            let state = object.special_powers.authored_special_power_timers.get(&module.source_index).copied().unwrap_or_default();
             let remaining = Some(if module.shared_n_sync {
                 player.authored_special_power_timers.get(&module.special_power_template.to_ascii_lowercase()).copied().unwrap_or(0.0)
             } else {

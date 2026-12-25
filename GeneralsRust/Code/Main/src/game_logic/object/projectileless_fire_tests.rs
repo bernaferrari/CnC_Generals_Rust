@@ -253,7 +253,7 @@ fn fire_at_projectileless_keeps_identity_in_receiving_pending_queue() {
         last_fire_time: -10.0,
         ..Weapon::default()
     });
-    let core_before = crate::game_logic::combat::leftover_delayed_damage_count_for_test();
+    let core_before = crate::game_logic::combat::delayed_damage_count_for_test();
     assert!(attacker.fire_at(
         ObjectId(2),
         1.0,
@@ -268,7 +268,7 @@ fn fire_at_projectileless_keeps_identity_in_receiving_pending_queue() {
         "accepted source/victim identity belongs to the actual receiving queue"
     );
     assert_eq!(
-        crate::game_logic::combat::leftover_delayed_damage_count_for_test(),
+        crate::game_logic::combat::delayed_damage_count_for_test(),
         core_before,
         "Main acceptance must not append a second Core delivery"
     );
@@ -301,7 +301,7 @@ fn fire_at_projectileless_keeps_identity_in_receiving_pending_queue() {
     );
     assert_eq!(live_projectileless_delayed_count_for_test(&combat), 1);
     assert_eq!(
-        crate::game_logic::combat::leftover_delayed_damage_count_for_test(),
+        crate::game_logic::combat::delayed_damage_count_for_test(),
         core_before,
         "materialization must not publish a second native delivery"
     );

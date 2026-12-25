@@ -132,7 +132,7 @@ fn internet_center_subdual_idles_occupant_hackers_and_resumes() {
 }
 
 #[test]
-fn hacker_field_residual_deposits_cash_on_interval() {
+fn hacker_field_deposits_cash_on_interval() {
     use crate::game_logic::audio_dispatch_impl::{
         clear_test_template_voices, set_test_per_unit_sound,
     };
@@ -275,8 +275,8 @@ fn hacker_field_residual_deposits_cash_on_interval() {
         "must not queue the UnitCashPing slot token: {:?}",
         game_logic.queued_audio_events
     );
-    assert_eq!(game_logic.hacker_residual_deposits(), 1);
-    assert_eq!(game_logic.hacker_residual_cash_total(), HACKER_CASH_REGULAR);
+    assert_eq!(game_logic.hacker_deposits(), 1);
+    assert_eq!(game_logic.hacker_cash_total(), HACKER_CASH_REGULAR);
     // Field path is not internet-center classified.
     assert_eq!(game_logic.hacker_income().internet_center_deposits(), 0);
     clear_test_template_voices();
@@ -652,7 +652,7 @@ fn sticky_bomb_missing_unit_sound_stays_silent() {
 }
 
 #[test]
-fn hacker_residual_rejects_non_hacker() {
+fn hacker_rejects_non_hacker() {
     use crate::game_logic::{KindOf, ThingTemplate};
 
     let mut game_logic = GameLogic::new();
@@ -731,7 +731,7 @@ fn steal_cash_hack_command_transfers_cash_after_reach() {
         );
     }
 
-    // StartAbilityRange 150 residual: mid-range should still complete.
+    // StartAbilityRange 150: mid-range should still complete.
     {
         let ai_entry_frame = game_logic.frame;
         let (lotus, fixture_partition_lotus) = game_logic
@@ -1055,8 +1055,8 @@ fn steal_cash_hack_uses_controlling_players_not_faction_slot() {
 }
 
 #[test]
-fn leftover_lotus_prep_aborts_when_target_stealthed() {
-    use crate::game_logic::host_hero_abilities::LeftoverSaPhase;
+fn lotus_prep_aborts_when_target_stealthed() {
+    use crate::game_logic::host_hero_abilities::SpecialAbilityPhase;
     let mut game_logic = GameLogic::new();
     ensure_test_black_lotus_template(&mut game_logic);
     ensure_test_structure_template(&mut game_logic);
@@ -1108,9 +1108,9 @@ fn leftover_lotus_prep_aborts_when_target_stealthed() {
     for _ in 0..1200 {
         if game_logic
             .hero_abilities()
-            .leftover_channel(lotus_id)
+            .ability_channel(lotus_id)
             .map(|ch| ch.phase)
-            == Some(LeftoverSaPhase::Preparing)
+            == Some(SpecialAbilityPhase::Preparing)
         {
             break;
         }
@@ -1119,9 +1119,9 @@ fn leftover_lotus_prep_aborts_when_target_stealthed() {
     }
     let phase = game_logic
         .hero_abilities()
-        .leftover_channel(lotus_id)
+        .ability_channel(lotus_id)
         .map(|ch| ch.phase);
-    assert_eq!(phase, Some(LeftoverSaPhase::Preparing), "must be mid-prep");
+    assert_eq!(phase, Some(SpecialAbilityPhase::Preparing), "must be mid-prep");
     if let Some(target) = game_logic.host_object_mut(target_id) {
         target.set_status_stealthed(true);
         target.set_status_detected(false);
@@ -1136,18 +1136,18 @@ fn leftover_lotus_prep_aborts_when_target_stealthed() {
     );
     let phase = game_logic
         .hero_abilities()
-        .leftover_channel(lotus_id)
+        .ability_channel(lotus_id)
         .map(|ch| ch.phase);
     assert!(
-        phase != Some(LeftoverSaPhase::Preparing),
+        phase != Some(SpecialAbilityPhase::Preparing),
         "prep must pack or end after stealth abort, got {phase:?}"
     );
 }
 
 #[test]
-fn leftover_lotus_unpack_sets_model_and_unpack_sound() {
+fn lotus_unpack_sets_model_and_unpack_sound() {
     use crate::game_logic::host_enum_table_residual::unpacking_model_bit;
-    use crate::game_logic::host_hero_abilities::{LOTUS_UNPACK_SOUND, LeftoverSaPhase};
+    use crate::game_logic::host_hero_abilities::{LOTUS_UNPACK_SOUND, SpecialAbilityPhase};
     let mut game_logic = GameLogic::new();
     ensure_test_black_lotus_template(&mut game_logic);
     ensure_test_structure_template(&mut game_logic);
@@ -1219,14 +1219,14 @@ fn leftover_lotus_unpack_sets_model_and_unpack_sound() {
     assert_eq!(
         game_logic
             .hero_abilities()
-            .leftover_channel(lotus_id)
+            .ability_channel(lotus_id)
             .map(|ch| ch.phase),
-        Some(LeftoverSaPhase::Unpacking)
+        Some(SpecialAbilityPhase::Unpacking)
     );
 }
 
 #[test]
-fn leftover_sa_trigger_queues_ini_trigger_sound() {
+fn special_ability_trigger_queues_ini_trigger_sound() {
     use crate::game_logic::host_hero_abilities::LOTUS_TRIGGER_SOUND;
     let mut game_logic = GameLogic::new();
     ensure_test_black_lotus_template(&mut game_logic);
@@ -1319,8 +1319,8 @@ fn leftover_sa_trigger_queues_ini_trigger_sound() {
 }
 
 #[test]
-fn leftover_sa_hot_swap_aborts_in_flight_channel() {
-    use crate::game_logic::host_hero_abilities::{LeftoverSaKind, LeftoverSaPhase};
+fn special_ability_hot_swap_aborts_in_flight_channel() {
+    use crate::game_logic::host_hero_abilities::{SpecialAbilityKind, SpecialAbilityPhase};
     let mut game_logic = GameLogic::new();
     ensure_test_black_lotus_template(&mut game_logic);
     ensure_test_structure_template(&mut game_logic);
@@ -1378,9 +1378,9 @@ fn leftover_sa_hot_swap_aborts_in_flight_channel() {
     assert_eq!(
         game_logic
             .hero_abilities()
-            .leftover_channel(lotus_id)
+            .ability_channel(lotus_id)
             .map(|ch| ch.kind),
-        Some(LeftoverSaKind::StealCash)
+        Some(SpecialAbilityKind::StealCash)
     );
     game_logic.queue_command(crate::command_system::GameCommand {
         command_type: crate::command_system::CommandType::DisableVehicleHack { target_id: tank_id },
@@ -1394,7 +1394,7 @@ fn leftover_sa_hot_swap_aborts_in_flight_channel() {
     assert!(
         game_logic
             .hero_abilities()
-            .leftover_channel(lotus_id)
+            .ability_channel(lotus_id)
             .is_none(),
         "new leftover SA must onExit the in-flight steal channel"
     );
@@ -1421,17 +1421,17 @@ fn leftover_sa_hot_swap_aborts_in_flight_channel() {
         .expect("receiving AI operation succeeds");
     let kind = game_logic
         .hero_abilities()
-        .leftover_channel(lotus_id)
+        .ability_channel(lotus_id)
         .map(|ch| ch.kind);
     assert!(
-        kind != Some(LeftoverSaKind::StealCash),
+        kind != Some(SpecialAbilityKind::StealCash),
         "hot-swap must not keep the steal leftover timer, got {kind:?}"
     );
-    let _ = LeftoverSaPhase::Facing;
+    let _ = SpecialAbilityPhase::Facing;
 }
 
 #[test]
-fn leftover_burton_flips_180_after_unpack() {
+fn burton_flips_180_after_unpack() {
     use crate::game_logic::ChargePlantAbilityMetadata;
     let mut game_logic = GameLogic::new();
     ensure_test_structure_template(&mut game_logic);
@@ -1491,15 +1491,15 @@ fn leftover_burton_flips_180_after_unpack() {
     // number of ticks at the unit's turn rate, so a total-delta assert from
     // spawn is timeline-dependent. Capture the orientation at the Unpacking
     // boundary and assert the flip residual itself (~PI across unpack end).
-    use crate::game_logic::host_hero_abilities::LeftoverSaPhase;
+    use crate::game_logic::host_hero_abilities::SpecialAbilityPhase;
     let mut unpack_start_orientation: Option<f32> = None;
     for _ in 0..600 {
         let _ = game_logic.update_with_dt(LOGIC_FRAME_TIMESTEP);
         let phase = game_logic
             .hero_abilities()
-            .leftover_channel(burton_id)
+            .ability_channel(burton_id)
             .map(|ch| ch.phase);
-        if phase == Some(LeftoverSaPhase::Unpacking) {
+        if phase == Some(SpecialAbilityPhase::Unpacking) {
             if unpack_start_orientation.is_none() {
                 unpack_start_orientation = Some(
                     game_logic
@@ -1572,7 +1572,7 @@ fn plant_start_range_requires_approach_los() {
     assert!(
         blocked
             .hero_abilities()
-            .leftover_channel(burton_id)
+            .ability_channel(burton_id)
             .is_none(),
         "blocked terrain LOS must not start Burton plant unpack"
     );
@@ -1620,7 +1620,7 @@ fn plant_start_range_requires_approach_los() {
         .update_ai(&[burton_id, target_id], 1.0 / 30.0)
         .expect("receiving AI operation succeeds");
     assert!(
-        clear.hero_abilities().leftover_channel(burton_id).is_some(),
+        clear.hero_abilities().ability_channel(burton_id).is_some(),
         "clear LOS in start range must begin Burton plant leftover channel"
     );
 }
@@ -1778,7 +1778,7 @@ fn burton_and_tnt_plant_reject_bridges() {
         .expect("receiving AI operation succeeds");
     assert!(
         game_logic.pending_special_ability(hunter_id).is_some()
-            || game_logic.tank_hunter_residual_tnt_plants() > 0,
+            || game_logic.tank_hunter_tnt_plants() > 0,
         "Tank Hunter plant tick must not abort a leftover-legal bridge"
     );
 }
@@ -1882,13 +1882,13 @@ fn tank_hunter_tnt_cooldown_uses_preparation_and_accepts_script_reset() {
         game_logic.frame += 1;
         game_logic.update_ai(&[hunter_id, target_id], LOGIC_FRAME_TIMESTEP).unwrap();
         game_logic.update_movement_for_test(&[hunter_id, target_id], LOGIC_FRAME_TIMESTEP);
-        if game_logic.tank_hunter_residual_tnt_plants() == 1
+        if game_logic.tank_hunter_tnt_plants() == 1
             && game_logic.pending_special_ability(hunter_id).is_none()
         {
             break;
         }
     }
-    assert_eq!(game_logic.tank_hunter_residual_tnt_plants(), 1);
+    assert_eq!(game_logic.tank_hunter_tnt_plants(), 1);
     assert!(game_logic.pending_special_ability(hunter_id).is_none());
     assert!(!game_logic.is_special_power_ready_for(hunter_id, &SpecialPowerType::TankHunterTnt));
 
@@ -1912,7 +1912,7 @@ fn tank_hunter_tnt_cooldown_uses_preparation_and_accepts_script_reset() {
 }
 
 #[test]
-fn leftover_laser_abort_resets_primary_weapon_lock() {
+fn laser_abort_resets_primary_weapon_lock() {
     use crate::game_logic::WeaponLockType;
     let mut game_logic = GameLogic::new();
     ensure_test_tank_template(&mut game_logic);
@@ -1964,7 +1964,7 @@ fn disable_vehicle_hack_command_disables_after_reach() {
     ensure_test_tank_template(&mut game_logic);
     ensure_test_black_lotus_template(&mut game_logic);
 
-    // China Lotus vs GLA vehicle residual.
+    // China Lotus vs GLA vehicle.
     let lotus_id = game_logic
         .create_object(
             "ChinaInfantryBlackLotus",
@@ -2025,7 +2025,7 @@ fn disable_vehicle_hack_command_disables_after_reach() {
         "disable hack stays pending out of range"
     );
 
-    // Within StartAbilityRange 150 residual (not melee pad).
+    // Within StartAbilityRange 150 (not melee pad).
     {
         let ai_entry_frame = game_logic.frame;
         let (lotus, fixture_partition_lotus) = game_logic
@@ -2541,7 +2541,7 @@ fn ocl_weapon_spawn_sets_special_power_completion_creator() {
     let data = logic
         .objects
         .get(&id)
-        .and_then(|o| o.special_power_completion.clone())
+        .and_then(|o| o.death_effects.special_power_completion.clone())
         .expect("completion die residual");
     assert!(data.creator_set);
     assert_eq!(data.creator_id, 77);
@@ -2891,7 +2891,7 @@ fn weapon_set_upgrade_sets_player_upgrade_flag() {
     assert!(!logic.objects.get(&id).unwrap().test_weapon_condition(3));
     logic.apply_upgrade_to_object(id, "Upgrade_AmericaRangerFlashBangGrenade");
     assert!(logic.objects.get(&id).unwrap().test_weapon_condition(3));
-    assert!(logic.upgrade_module_residuals.weapon_set_applications > 0);
+    assert!(logic.upgrade_module_log.weapon_set_applications > 0);
 }
 
 #[test]
@@ -3017,7 +3017,7 @@ fn inactive_special_ability_update_preserves_other_module_packing_flag() {
         .expect("ordinary unit");
     let packing = 1u128 << packing_model_bit();
     logic.objects.get_mut(&id).unwrap().model_condition_bits |= packing;
-    assert!(logic.hero_abilities().leftover_channel(id).is_none());
+    assert!(logic.hero_abilities().ability_channel(id).is_none());
     assert!(!logic.pending_special_abilities.contains_key(&id));
 
     let _ = logic.update_support_states(&[id], 1.0 / 30.0);
@@ -3033,7 +3033,7 @@ fn inactive_special_ability_update_preserves_other_module_packing_flag() {
 fn active_special_ability_channel_still_cancels_on_replacement_order() {
     use crate::game_logic::host_enum_table_residual::unpacking_model_bit;
     use crate::game_logic::host_hero_abilities::{
-        LeftoverSaChannel, LeftoverSaKind, LeftoverSaPhase,
+        SpecialAbilityChannel, SpecialAbilityKind, SpecialAbilityPhase,
     };
     use crate::game_logic::{KindOf, ThingTemplate};
 
@@ -3058,19 +3058,19 @@ fn active_special_ability_channel_still_cancels_on_replacement_order() {
         );
         object.set_status_using_ability(true);
     }
-    logic.hero_abilities_mut().set_leftover_channel(
+    logic.hero_abilities_mut().set_ability_channel(
         id,
-        LeftoverSaChannel::new(
-            LeftoverSaKind::StealCash,
+        SpecialAbilityChannel::new(
+            SpecialAbilityKind::StealCash,
             id,
-            LeftoverSaPhase::Unpacking,
+            SpecialAbilityPhase::Unpacking,
             1000,
         ),
     );
 
     let _ = logic.update_support_states(&[id], 1.0 / 30.0);
 
-    assert!(logic.hero_abilities().leftover_channel(id).is_none());
+    assert!(logic.hero_abilities().ability_channel(id).is_none());
     assert_eq!(logic.objects[&id].model_condition_bits & unpacking, 0);
     assert!(!logic.objects[&id].status.using_ability);
 }
@@ -3225,17 +3225,17 @@ fn emp_mines_upgrade_destroys_old_mines_via_destroy_object_mid_update() {
     // destroyObject must not run Die modules.
     for id in &old {
         logic.objects.get_mut(id).unwrap().create_object_die =
-            Some(HostCreateObjectDieData {
+            Some(Box::new(HostCreateObjectDieData {
                 ocl_name: "OCL_OldMineDieMarker".into(),
                 spawn_templates: vec![DIE_MARKER.into()],
                 transfer_previous_health: false,
                 fired: false,
-            });
+            }));
     }
 
     let mut building = BuildingData::new(BuildingType::Barracks);
     assert!(building.add_upgrade_to_queue(EMP.into(), 0.0, Resources::default()));
-    logic.host_object_mut(producer).unwrap().building_data = Some(building);
+    logic.host_object_mut(producer).unwrap().building_data = Some(Box::new(building));
     logic.update();
 
     assert!(

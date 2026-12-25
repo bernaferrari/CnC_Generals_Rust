@@ -526,7 +526,7 @@ impl HostScriptExecutionDriver<'_> {
     }
 
     pub(super) fn drive_player_faction(&self, player_id: u32) -> Option<&str> {
-        use crate::game_logic::host_faction_skirmish_residual::{
+        use crate::game_logic::host_faction_skirmish::{
             SIDE_AMERICA, SIDE_CHINA, SIDE_CIVILIAN, SIDE_GLA, SIDE_OBSERVER,
         };
 

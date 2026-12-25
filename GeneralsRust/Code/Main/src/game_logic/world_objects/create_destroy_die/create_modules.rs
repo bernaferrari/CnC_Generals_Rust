@@ -232,7 +232,7 @@ impl GameLogic {
             crate::ai::AIDifficulty::Hard => 2,
         };
         let health_factor = self.solo_player_health_bonus_for_difficulty[type_idx][diff_idx];
-        let solo = crate::game_logic::host_faction_skirmish_residual::solo_weapon_bonus_condition(
+        let solo = crate::game_logic::host_faction_skirmish::solo_weapon_bonus_condition(
             is_human, difficulty,
         );
         if health_factor != 1.0 {

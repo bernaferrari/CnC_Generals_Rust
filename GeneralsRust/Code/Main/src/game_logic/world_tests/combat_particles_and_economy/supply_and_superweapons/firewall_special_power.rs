@@ -42,13 +42,13 @@ fn firewall_black_napalm_upgraded_segments_and_damage() {
     assert!(logic.fire_walls().upgraded_activations >= 1);
     assert!(
         logic.fire_walls().upgraded_activations >= 1
-            || logic.dragon_tank_residual_black_napalm_upgrades > 0
+            || logic.dragon_tank_black_napalm_upgrades > 0
     );
 
     let upgraded_segments = logic
         .objects
         .registered_values()
-        .filter(|o| o.firewall_segment && o.template_name == FIREWALL_SEGMENT_TEMPLATE_UPGRADED)
+        .filter(|o| o.area_effect.firewall_segment && o.template_name == FIREWALL_SEGMENT_TEMPLATE_UPGRADED)
         .count();
     assert!(
         upgraded_segments >= 1,
@@ -108,7 +108,7 @@ fn firewall_inch_forward_moves_segment_objects() {
     let seg_id = logic
         .objects
         .registered()
-        .find(|(_, o)| o.firewall_segment)
+        .find(|(_, o)| o.area_effect.firewall_segment)
         .map(|(id, _)| *id)
         .expect("segment object");
     let before = logic.host_object(seg_id).unwrap().get_position();
@@ -122,7 +122,7 @@ fn firewall_inch_forward_moves_segment_objects() {
 }
 
 #[test]
-fn firewall_spawns_segment_objects_residual() {
+fn firewall_spawns_segment_objects() {
     use crate::game_logic::KindOf;
     use crate::game_logic::host_firewall::{FIREWALL_DURATION_FRAMES, FIREWALL_SEGMENT_TEMPLATE};
     let mut logic = GameLogic::new();
@@ -141,7 +141,7 @@ fn firewall_spawns_segment_objects_residual() {
     let segs: Vec<_> = logic
         .host_objects()
         .registered_values()
-        .filter(|o| o.firewall_segment)
+        .filter(|o| o.area_effect.firewall_segment)
         .collect();
     assert!(!segs.is_empty());
     assert!(
@@ -184,7 +184,7 @@ fn firewall_does_not_queue_superweapon_strike() {
         // create_object pre-arms the module ReloadTime on the per-power
         // map; simulate a fully recharged caster like C++ isReady.
         caster
-            .special_power_cooldowns
+            .special_powers.cooldowns
             .remove(&SpecialPowerType::FireWall);
     }
 
@@ -247,7 +247,7 @@ fn firewall_special_power_applies_line_fire_damage() {
         // create_object pre-arms the module ReloadTime on the per-power
         // map; simulate a fully recharged caster like C++ isReady.
         caster
-            .special_power_cooldowns
+            .special_powers.cooldowns
             .remove(&SpecialPowerType::FireWall);
         caster.template_mut().armor = 0.0;
     }

@@ -200,7 +200,7 @@ fn secondary_weapon_name_for_known_units() {
 }
 
 #[test]
-fn primary_weapon_name_covers_china_gla_usa_residual_gaps() {
+fn primary_weapon_name_covers_china_gla_usa_gaps() {
     // Units that previously fell through to Weapon::default without explicit names.
     assert_eq!(
         primary_weapon_name_for_unit("GLA_Technical"),
@@ -222,7 +222,7 @@ fn primary_weapon_name_covers_china_gla_usa_residual_gaps() {
         primary_weapon_name_for_unit("GLA_RPGTrooper"),
         Some(TUNNEL_DEFENDER_ROCKET_WEAPON)
     );
-    // hq-2qedt.242: Dragon flame comes from the authored WeaponSet only.
+    // Dragon flame comes from the authored WeaponSet only.
     assert_eq!(primary_weapon_name_for_unit("China_DragonTank"), None);
     assert_eq!(primary_weapon_name_for_unit("ChinaTankDragon"), None);
     assert_eq!(
@@ -782,7 +782,7 @@ fn play_fx_when_stealthed_uses_the_retail_weapon_field() {
     ));
 }
 #[test]
-fn fire_sound_for_seeded_weapons_residual() {
+fn fire_sound_for_seeded_weapons() {
     let _ = ensure_host_weapon_store();
     assert_eq!(
         seed_fire_sound_for(TANK_HUNTER_PRIMARY_WEAPON),
@@ -1042,7 +1042,7 @@ fn projectile_collision_respects_structure_and_controller_bits() {
 }
 
 #[test]
-fn scatter_radius_for_seeded_weapons_residual() {
+fn scatter_radius_for_seeded_weapons() {
     assert_eq!(
         seed_scatter_radius_vs_infantry_for("AmericaTankCrusaderGun"),
         10.0
@@ -1077,7 +1077,7 @@ fn scatter_radius_for_seeded_weapons_residual() {
 }
 
 #[test]
-fn scale_weapon_speed_lob_residual() {
+fn scale_weapon_speed_lob() {
     let facts = |center_range| generals_sim::weapon::WeaponSpeedScalingFacts {
         weapon_speed: 300.0,
         min_weapon_speed: 75.0,
@@ -1175,7 +1175,7 @@ fn acceptable_aim_delta_normalize_and_seed() {
 }
 
 #[test]
-fn prefire_type_seed_residual() {
+fn prefire_type_seed() {
     assert_eq!(
         seed_prefire_type_for("AmericaGattlingTankGun"),
         HostPrefireType::PerShot
@@ -1285,7 +1285,7 @@ fn target_pitch_limits_seed_and_gate() {
 }
 
 #[test]
-fn continue_attack_range_seed_residual() {
+fn continue_attack_range_seed() {
     assert_eq!(
         seed_continue_attack_range_for("DozerMineDisarmingWeapon"),
         100.0
@@ -1301,7 +1301,7 @@ fn continue_attack_range_seed_residual() {
 }
 
 #[test]
-fn contact_weapon_range_and_approach_residual() {
+fn contact_weapon_range_and_approach() {
     // Leftover is_contact_weapon: (authored - 2.5) < 10 → contact if < 12.5.
     assert!(is_contact_weapon_range(5.0));
     assert!(is_contact_weapon_range(9.0));
@@ -1330,7 +1330,7 @@ fn contact_weapon_range_and_approach_residual() {
 }
 
 #[test]
-fn scatter_miss_gate_residual() {
+fn scatter_miss_gate() {
     assert!(!scatter_misses_intended_target(0.0, 1, 5.0));
     // Large scatter + tiny hit radius → miss for most seeds.
     let mut misses = 0u32;
@@ -1492,7 +1492,7 @@ fn estimate_sniper_refuses_empty_and_uc_structures() {
 }
 
 #[test]
-fn estimate_sniper_vs_tank_applies_residual_armor() {
+fn estimate_sniper_vs_tank_applies_armor() {
     ensure_host_weapon_store();
     assert_eq!(
         crate::assets::ini_template_loader::register_weapons_from_ini_text(
@@ -1591,7 +1591,7 @@ fn aurora_seed_damage_type_is_aurora_bomb_not_explosion() {
     }
 }
 
-/// hq-2qedt.150: Humvee / Avenger / Helix PRIMARY comes from the authored
+/// Humvee / Avenger / Helix PRIMARY comes from the authored
 /// WeaponSet (create peels removed in .138-.140); the unit_map name fallback
 /// must not invent a primary for them.
 #[test]
@@ -1617,7 +1617,7 @@ fn unit_map_has_no_humvee_avenger_helix_primary_name_peel() {
 #[path = "bootstrap_owner_tests.rs"]
 mod bootstrap_owner_tests;
 
-/// hq-2qedt.157: C++ ThingTemplate WeaponSet (ChinaVehicleTroopCrawler PRIMARY
+/// C++ ThingTemplate WeaponSet (ChinaVehicleTroopCrawler PRIMARY
 /// TroopCrawlerAssault) is the sole primary authority; the bootstrap name map
 /// must not hard-code a Troop Crawler primary.
 #[test]

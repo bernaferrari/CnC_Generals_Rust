@@ -1,4 +1,4 @@
-//! Host RadiusDecalUpdate residual (superweapon delivery targeting decal).
+//! Host RadiusDecalUpdate (superweapon delivery targeting decal).
 //!
 //! C++: `RadiusDecalUpdate` + OCL `Attack` DeliveryDecal create path
 //! (`ObjectCreationList.cpp` → `createRadiusDecal` + `killWhenNoLongerAttacking`).
@@ -48,20 +48,20 @@ impl crate::game_logic::GameLogic {
 
 /// Retail SCUD storm OCL delivery decal radius.
 pub const SCUD_STORM_DELIVERY_DECAL_RADIUS: f32 = 200.0;
-/// Retail nuclear missile DeliveryDecalRadius residual.
+/// Retail nuclear missile DeliveryDecalRadius.
 pub const NUCLEAR_MISSILE_DELIVERY_DECAL_RADIUS: f32 = 210.0;
 /// Retail OpacityThrobTime 500ms.
 #[cfg(test)]
 pub const DELIVERY_DECAL_THROB_MS: u32 = 500;
 pub const DELIVERY_DECAL_THROB_FRAMES: u32 = 15;
-/// Opacity min/max residual (0..1).
+/// Opacity min/max (0..1).
 pub const DELIVERY_DECAL_OPACITY_MIN: f32 = 0.25;
 pub const DELIVERY_DECAL_OPACITY_MAX: f32 = 0.50;
 /// Retail SCUD texture peel.
 pub const SCUD_STORM_DECAL_TEXTURE: &str = "SCCScudStorm_GLA";
 /// Retail nuke texture peel.
 pub const NUCLEAR_MISSILE_DECAL_TEXTURE: &str = "SCCNuclearMissile_China";
-/// Retail SUPERWEAPON_AnthraxBomb DeliveryDecal Texture residual.
+/// Retail SUPERWEAPON_AnthraxBomb DeliveryDecal Texture.
 pub const ANTHRAX_BOMB_DECAL_TEXTURE: &str = "SCCAnthraxBomb_GLA";
 /// Retail SUPERWEAPON_AnthraxBomb DeliveryDecal Color R:33 G:255 B:67 A:255 (ARGB).
 pub const ANTHRAX_BOMB_DECAL_COLOR: u32 = 0xFF21_FF43;

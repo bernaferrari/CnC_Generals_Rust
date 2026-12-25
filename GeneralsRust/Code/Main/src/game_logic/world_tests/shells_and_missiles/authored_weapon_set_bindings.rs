@@ -2,7 +2,7 @@
 #![allow(unused_imports, non_snake_case, unused_variables)]
 use super::*;
 
-/// hq-2qedt.143: GLA Technical PRIMARY binds from the authored WeaponSet at
+/// GLA Technical PRIMARY binds from the authored WeaponSet at
 /// create (C++ WeaponSet::updateWeaponSet), not a template-name peel.
 #[test]
 fn technical_create_primary_comes_from_authored_weapon_set() {
@@ -32,7 +32,7 @@ fn technical_create_primary_comes_from_authored_weapon_set() {
     );
 }
 
-/// hq-2qedt.144: China Battlemaster PRIMARY binds from the authored WeaponSet at
+/// China Battlemaster PRIMARY binds from the authored WeaponSet at
 /// create (C++ WeaponSet::updateWeaponSet), not a template-name peel.
 #[test]
 fn battlemaster_create_primary_comes_from_authored_weapon_set() {
@@ -66,7 +66,7 @@ fn battlemaster_create_primary_comes_from_authored_weapon_set() {
     );
 }
 
-/// hq-2qedt.298: Uranium Shells / Nationalism refresh recipients are the
+/// Uranium Shells / Nationalism refresh recipients are the
 /// objects whose authored PRIMARY is BattleMasterTankGun (C++ WeaponSet
 /// upgrade bonuses ride the authored weapon), never the chassis name.
 #[test]
@@ -129,7 +129,7 @@ fn overlord_uranium_recipient_uses_authored_primary_without_rebinding() {
     assert!(!logic.apply_overlord_gun_uranium_upgrade(named));
 }
 
-/// hq-2qedt.145: GLA Marauder PRIMARY binds from the authored WeaponSet at
+/// GLA Marauder PRIMARY binds from the authored WeaponSet at
 /// create (C++ WeaponSet::updateWeaponSet), not a template-name peel.
 #[test]
 fn marauder_create_primary_comes_from_authored_weapon_set() {
@@ -159,7 +159,7 @@ fn marauder_create_primary_comes_from_authored_weapon_set() {
     );
 }
 
-/// hq-2qedt.146: USA Missile Defender PRIMARY binds from the authored WeaponSet at
+/// USA Missile Defender PRIMARY binds from the authored WeaponSet at
 /// create (C++ WeaponSet::updateWeaponSet), not a template-name peel.
 #[test]
 fn missile_defender_create_primary_comes_from_authored_weapon_set() {
@@ -194,7 +194,7 @@ fn missile_defender_create_primary_comes_from_authored_weapon_set() {
     );
 }
 
-/// hq-2qedt.147: GLA Tunnel Network PRIMARY binds from the authored WeaponSet at
+/// GLA Tunnel Network PRIMARY binds from the authored WeaponSet at
 /// create (C++ WeaponSet::updateWeaponSet), not a template-name peel.
 #[test]
 fn tunnel_network_create_primary_comes_from_authored_weapon_set() {
@@ -227,7 +227,7 @@ fn tunnel_network_create_primary_comes_from_authored_weapon_set() {
     );
 }
 
-/// hq-2qedt.148: GLA Combat Cycle (default Rebel rider) PRIMARY binds from the authored WeaponSet at
+/// GLA Combat Cycle (default Rebel rider) PRIMARY binds from the authored WeaponSet at
 /// create (C++ WeaponSet::updateWeaponSet), not a template-name peel.
 #[test]
 fn combat_cycle_create_primary_comes_from_authored_weapon_set() {
@@ -257,7 +257,7 @@ fn combat_cycle_create_primary_comes_from_authored_weapon_set() {
     );
 }
 
-/// hq-2qedt.149: GLA RPG Trooper PRIMARY binds from the authored WeaponSet at
+/// GLA RPG Trooper PRIMARY binds from the authored WeaponSet at
 /// create (C++ WeaponSet::updateWeaponSet), not a template-name peel.
 #[test]
 fn rpg_trooper_create_primary_comes_from_authored_weapon_set() {
@@ -291,11 +291,11 @@ fn rpg_trooper_create_primary_comes_from_authored_weapon_set() {
     );
 }
 
-/// hq-2qedt.213: object_hit routes FireBase residual by the authored weapon,
+/// object_hit routes FireBase residual by the authored weapon,
 /// not a template-name gate; a FireBase-named unit with a foreign authored weapon
 /// takes the generic path.
 #[test]
-fn fire_base_object_hit_residual_keys_on_authored_weapon_not_template_name() {
+fn fire_base_object_hit_keys_on_authored_weapon_not_template_name() {
     use crate::fixture_content::{admit_fixture_content, FixtureObject, FixtureWeapon};
 
     let mut game_logic = GameLogic::new();
@@ -359,7 +359,7 @@ fn fire_base_object_hit_residual_keys_on_authored_weapon_not_template_name() {
     assert!(hp < 1000.0, "attacker never hit the victim");
 }
 
-/// hq-2qedt.225: Stealth Fighter jet lockon keys on the authored
+/// Stealth Fighter jet lockon keys on the authored
 /// StealthJetMissileWeapon, not the template name. (Innate stealth comes from
 /// the authored StealthUpdate module; see stealth_update_tests.)
 #[test]
@@ -394,7 +394,7 @@ fn stealth_fighter_lockon_keys_on_authored_weapon_not_template_name() {
     assert_ne!(a.jet_lockon_time_frames(), 0, "authored weapon lockon");
 }
 
-/// hq-2qedt.266: Gattling Cannon structure factory dual-slot residual keys on
+/// Gattling Cannon structure factory dual-slot residual keys on
 /// the authored GattlingBuildingGun, not the template name.
 #[test]
 fn gattling_cannon_factory_init_keys_on_authored_weapon_not_template_name() {
@@ -440,7 +440,7 @@ fn gattling_cannon_factory_init_keys_on_authored_weapon_not_template_name() {
     );
 }
 
-/// hq-2qedt.102: C++ binds PRIMARY from the template WeaponSet at create,
+/// C++ binds PRIMARY from the template WeaponSet at create,
 /// not from a template-name host table. A Tomahawk-named template authoring a
 /// different PRIMARY must keep that authored weapon.
 #[test]
@@ -476,7 +476,7 @@ fn tomahawk_create_primary_comes_from_authored_weapon_set() {
     );
 }
 
-/// hq-2qedt.104: Crusader/Paladin (incl. Lazr_) PRIMARY binds from the
+/// Crusader/Paladin (incl. Lazr_) PRIMARY binds from the
 /// authored WeaponSet at create (C++ WeaponSet::updateWeaponSet), not the
 /// usa_tanks template-name peel.
 #[test]
@@ -521,11 +521,11 @@ fn crusader_paladin_create_primary_comes_from_authored_weapon_set() {
     }
 }
 
-/// hq-2qedt.122: C++ fires the authored WeaponSet weapon; a Tomahawk-named
+/// C++ fires the authored WeaponSet weapon; a Tomahawk-named
 /// template authoring a non-Tomahawk PRIMARY must not route through the
 /// Tomahawk residual missile path on object hit.
 #[test]
-fn tomahawk_named_non_tomahawk_weapon_skips_tomahawk_object_hit_residual() {
+fn tomahawk_named_non_tomahawk_weapon_skips_tomahawk_object_hit() {
     use crate::game_logic::weapon_bootstrap::ensure_host_weapon_store;
 
     ensure_host_weapon_store();
@@ -583,7 +583,7 @@ fn tomahawk_named_non_tomahawk_weapon_skips_tomahawk_object_hit_residual() {
     );
 }
 
-/// hq-2qedt.105: Fire Base (incl. AirF_/SupW_/Lazr_) PRIMARY binds from the
+/// Fire Base (incl. AirF_/SupW_/Lazr_) PRIMARY binds from the
 /// authored WeaponSet at create (C++ WeaponSet::updateWeaponSet), not the
 /// is_fire_base_template name peel.
 #[test]
@@ -620,7 +620,7 @@ fn fire_base_create_primary_comes_from_authored_weapon_set() {
     }
 }
 
-/// hq-2qedt.110: C++ binds PRIMARY from the template WeaponSet at create
+/// C++ binds PRIMARY from the template WeaponSet at create
 /// (WeaponSet::updateWeaponSet), not a template-name host table. A
 /// Stealth-Fighter-named template authoring a different PRIMARY must keep it.
 #[test]
@@ -654,7 +654,7 @@ fn stealth_fighter_create_primary_comes_from_authored_weapon_set() {
     );
 }
 
-/// hq-2qedt.109: C++ binds PRIMARY/SECONDARY from the template WeaponSet at
+/// C++ binds PRIMARY/SECONDARY from the template WeaponSet at
 /// create (WeaponSet::updateWeaponSet), not a template-name host table. A
 /// Comanche-named template authoring different weapons must keep them.
 #[test]
@@ -697,7 +697,7 @@ fn comanche_create_weapons_come_from_authored_weapon_set() {
     );
 }
 
-/// hq-2qedt.130: Battle Drone PRIMARY binds from the authored WeaponSet at
+/// Battle Drone PRIMARY binds from the authored WeaponSet at
 /// create (C++ WeaponSet::updateWeaponSet), not a template-name peel.
 #[test]
 fn battle_drone_create_primary_comes_from_authored_weapon_set() {
@@ -731,7 +731,7 @@ fn battle_drone_create_primary_comes_from_authored_weapon_set() {
     );
 }
 
-/// hq-2qedt.131: China Red Guard PRIMARY binds from the authored WeaponSet at
+/// China Red Guard PRIMARY binds from the authored WeaponSet at
 /// create (C++ WeaponSet::updateWeaponSet), not a template-name peel.
 #[test]
 fn red_guard_create_primary_comes_from_authored_weapon_set() {
@@ -765,7 +765,7 @@ fn red_guard_create_primary_comes_from_authored_weapon_set() {
     );
 }
 
-/// hq-2qedt.132: China Tank Hunter PRIMARY binds from the authored WeaponSet at
+/// China Tank Hunter PRIMARY binds from the authored WeaponSet at
 /// create (C++ WeaponSet::updateWeaponSet), not a template-name peel.
 #[test]
 fn tank_hunter_create_primary_comes_from_authored_weapon_set() {
@@ -799,7 +799,7 @@ fn tank_hunter_create_primary_comes_from_authored_weapon_set() {
     );
 }
 
-/// hq-2qedt.133: Colonel Burton PRIMARY binds from the authored WeaponSet at
+/// Colonel Burton PRIMARY binds from the authored WeaponSet at
 /// create (C++ WeaponSet::updateWeaponSet), not a template-name peel.
 #[test]
 fn colonel_burton_create_primary_comes_from_authored_weapon_set() {
@@ -833,11 +833,11 @@ fn colonel_burton_create_primary_comes_from_authored_weapon_set() {
     );
 }
 
-/// hq-2qedt.134: C++ fires the authored WeaponSet weapon; a Fire Base-named
+/// C++ fires the authored WeaponSet weapon; a Fire Base-named
 /// template authoring a non-howitzer PRIMARY must not route through the
 /// Fire Base howitzer residual on object hit.
 #[test]
-fn fire_base_named_non_howitzer_weapon_skips_fire_base_object_hit_residual() {
+fn fire_base_named_non_howitzer_weapon_skips_fire_base_object_hit() {
     use crate::game_logic::weapon_bootstrap::ensure_host_weapon_store;
 
     ensure_host_weapon_store();
@@ -888,7 +888,7 @@ fn fire_base_named_non_howitzer_weapon_skips_fire_base_object_hit_residual() {
     );
 }
 
-/// hq-2qedt.162: strategy_center base-defense path must key the Fire Base
+/// strategy_center base-defense path must key the Fire Base
 /// howitzer residual on the authored WeaponSet slot weapon, not template name.
 #[test]
 fn fire_base_named_structure_non_howitzer_weapon_skips_base_defense_howitzer() {
@@ -926,7 +926,7 @@ fn fire_base_named_structure_non_howitzer_weapon_skips_base_defense_howitzer() {
     }
     for f in 50..60 {
         game_logic.set_current_frame(f);
-        game_logic.try_base_defense_residual_fire(fb_id);
+        game_logic.try_base_defense_fire(fb_id);
     }
     assert_eq!(
         game_logic.objects[&bystander].health.current,
@@ -935,7 +935,7 @@ fn fire_base_named_structure_non_howitzer_weapon_skips_base_defense_howitzer() {
     );
 }
 
-/// hq-2qedt.163: Stinger Site PRIMARY/SECONDARY bind from the authored
+/// Stinger Site PRIMARY/SECONDARY bind from the authored
 /// WeaponSet at create (C++ WeaponSet::updateWeaponSet), not a name peel.
 #[test]
 fn stinger_site_create_weapons_come_from_authored_weapon_set() {
@@ -971,7 +971,7 @@ fn stinger_site_create_weapons_come_from_authored_weapon_set() {
     );
 }
 
-/// hq-2qedt.164: Overlord PRIMARY binds from the authored WeaponSet at
+/// Overlord PRIMARY binds from the authored WeaponSet at
 /// create (C++ WeaponSet::updateWeaponSet), not a template-name peel.
 #[test]
 fn overlord_create_primary_comes_from_authored_weapon_set() {
@@ -1002,7 +1002,7 @@ fn overlord_create_primary_comes_from_authored_weapon_set() {
     );
 }
 
-/// hq-2qedt.165: Jarmen Kell PRIMARY binds from the authored WeaponSet at
+/// Jarmen Kell PRIMARY binds from the authored WeaponSet at
 /// create (C++ WeaponSet::updateWeaponSet), not a template-name peel.
 #[test]
 fn jarmen_kell_create_primary_comes_from_authored_weapon_set() {
@@ -1033,7 +1033,7 @@ fn jarmen_kell_create_primary_comes_from_authored_weapon_set() {
     );
 }
 
-/// hq-2qedt.166: MiniGunner PRIMARY binds from the authored WeaponSet at
+/// MiniGunner PRIMARY binds from the authored WeaponSet at
 /// create (C++ WeaponSet::updateWeaponSet), not a template-name peel.
 #[test]
 fn minigunner_create_primary_comes_from_authored_weapon_set() {
@@ -1073,11 +1073,11 @@ fn minigunner_create_primary_comes_from_authored_weapon_set() {
     );
 }
 
-/// hq-2qedt.181: C++ fires the authored WeaponSet weapon; an Overlord-named
+/// C++ fires the authored WeaponSet weapon; an Overlord-named
 /// template authoring a non-OverlordTankGun PRIMARY must not route through
 /// the Overlord main-gun residual (OverlordTankShell) on object hit.
 #[test]
-fn overlord_named_non_overlord_gun_skips_overlord_object_hit_residual() {
+fn overlord_named_non_overlord_gun_skips_overlord_object_hit() {
     use crate::game_logic::weapon_bootstrap::ensure_host_weapon_store;
 
     ensure_host_weapon_store();

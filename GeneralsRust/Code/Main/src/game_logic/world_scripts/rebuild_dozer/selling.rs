@@ -6,11 +6,11 @@ impl GameLogic {
     #[cfg(test)]
     /// C++ OpenContain::onSelling: eject containment passengers.
     /// ParkingPlace runs separately after the selling object enters AI idle.
-    pub fn on_selling_container_residual(&mut self, structure_id: ObjectId) {
-        self.on_selling_container_residual_with_effects(structure_id, &mut Default::default())
+    pub fn on_selling_container(&mut self, structure_id: ObjectId) {
+        self.on_selling_container_with_effects(structure_id, &mut Default::default())
     }
 
-    pub(crate) fn on_selling_container_residual_with_effects(
+    pub(crate) fn on_selling_container_with_effects(
         &mut self,
         structure_id: ObjectId,
         effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
@@ -237,7 +237,7 @@ impl GameLogic {
         #[cfg(test)] { self.sell_process_starts = self.sell_process_starts.saturating_add(1); }
         // BuildAssistant.cpp: callbacks observe the installed SOLD/list state.
         self.cancel_all_production(object_id);
-        self.on_selling_container_residual_with_effects(object_id, effects);
+        self.on_selling_container_with_effects(object_id, effects);
         self.apply_owned_idle(
             object_id,
             crate::game_logic::host_command_button_hunt::HUNT_CMD_FROM_AI,
@@ -273,7 +273,7 @@ impl GameLogic {
         Ok(true)
     }
 
-    /// C++ BuildAssistant::update sell list residual.
+    /// C++ BuildAssistant::update sell list.
 
     #[cfg(test)]
     pub(crate) fn update_sell_list(&mut self) {

@@ -110,8 +110,8 @@ impl GameLogic {
         // non-combat, non-structure objects so frame cost stays reasonable.
         let dense_world = self.objects.registered_len() > 400;
 
-        // BattlePlan pack/unpack door residual (AnimationTime 7000ms → 210 frames).
-        self.tick_battle_plan_door_residuals_with_effects(presentation_effects)?;
+        // BattlePlan pack/unpack door (AnimationTime 7000ms → 210 frames).
+        self.tick_battle_plan_door_with_effects(presentation_effects)?;
         // C++ ActiveBody.cpp:574-581 Player::setAttackedBy for PLAYER_ATTACKED_BY.
 
         #[cfg(feature = "game_client")]
@@ -171,8 +171,8 @@ impl GameLogic {
                     | u8::from(obj.fire_weapon_power.is_some())
                     | u8::from(obj.crate_created.is_some())
                     | u8::from(obj.bone_fx_damage.is_some())
-                    | u8::from(obj.pending_death_fx.is_some())
-                    | u8::from(obj.pending_death_audio.is_some())
+                    | u8::from(obj.death_effects.pending_death_fx.is_some())
+                    | u8::from(obj.death_effects.pending_death_audio.is_some())
                     | u8::from(obj.native_die_runtime.pending_create.is_some()))
                     == 0
                 && (u8::from(obj.weapon_bonus_frenzy)
@@ -191,9 +191,9 @@ impl GameLogic {
                     | obj.status.disguise_transition_frames
                     | obj.queue_for_path_frame)
                     == 0
-                && obj.pending_transition_damage_fx.is_empty()
+                && obj.death_effects.pending_transition_damage_fx.is_empty()
                 && obj.temporary_weapon_runtime.damaged.is_empty()
-                && obj.pending_create_object_die_spawns.is_empty()
+                && obj.death_effects.pending_create_object_die_spawns.is_empty()
                 && obj.status_damage_tracked.is_empty()
                 && !obj.is_parachuting()
                 && !obj.ai_death_pending()
@@ -343,7 +343,7 @@ impl GameLogic {
                 };
                 if let Some((dot, death_ty)) = poison_damage {
                     let _ = obj;
-                    poison_kill = self.apply_residual_damage_owned_with_effects(
+                    poison_kill = self.apply_settled_damage_owned_with_effects(
                         object_id,
                         dot,
                         None,
@@ -525,7 +525,7 @@ impl GameLogic {
                 if obj.tick_disguise_transition() {
                     // changeVisualDisguise constructs a replacement Drawable.
                     let visual_template = if obj.status.disguised {
-                        obj.disguise_as_template
+                        obj.disguise.shown_template
                             .as_deref()
                             .and_then(|name| self.templates.get(name))
                     } else {
@@ -627,8 +627,8 @@ impl GameLogic {
                         }
                     }
                 }
-                // C++ StructureToppleUpdate::update residual (buildings).
-                // C++ HeightDieUpdate residual (bombs/missiles).
+                // C++ StructureToppleUpdate::update (buildings).
+                // C++ HeightDieUpdate (bombs/missiles).
                 // Apply the receiving object's height-death result.
                 if !topple_kill
                     && let Some((terrain, ini)) = height_die_terrain
@@ -699,7 +699,7 @@ impl GameLogic {
                     obj = reborrowed;
                 }
                 {
-                    // C++ HelicopterSlowDeathBehavior residual.
+                    // C++ HelicopterSlowDeathBehavior.
                     if !topple_kill
                         && obj
                             .helicopter_slow_death
@@ -967,12 +967,12 @@ impl GameLogic {
                         )
                     });
                 let has_temp_weapon_damaged = !obj.temporary_weapon_runtime.damaged.is_empty();
-                let has_effects = !obj.pending_transition_damage_fx.is_empty()
-                    || obj.pending_death_fx.is_some()
-                    || obj.pending_death_audio.is_some();
+                let has_effects = !obj.death_effects.pending_transition_damage_fx.is_empty()
+                    || obj.death_effects.pending_death_fx.is_some()
+                    || obj.death_effects.pending_death_audio.is_some();
                 let has_bone_fx = obj.bone_fx_damage.is_some();
                 let has_create_die = obj.native_die_runtime.pending_create.is_some()
-                    || !obj.pending_create_object_die_spawns.is_empty();
+                    || !obj.death_effects.pending_create_object_die_spawns.is_empty();
                 let needs_ai_dead_entry =
                     obj.ai_death_pending() && obj.ai_state() != AIState::Dead;
 
@@ -1029,7 +1029,7 @@ impl GameLogic {
                         .is_some_and(|slow| slow.weapon_final.is_some());
                     if has_weapon {
                         let fx = self.objects.get_mut(&object_id)
-                            .and_then(|object| object.pending_death_fx.take());
+                            .and_then(|object| object.death_effects.pending_death_fx.take());
                         if let Some(fx) = fx {
                             let position = self.objects.get(&object_id)
                                 .map(|object| object.get_position())
@@ -1287,10 +1287,10 @@ impl GameLogic {
             {
                 self.update_owned_bone_fx_with_effects(object_id, presentation_effects)?;
             }
-            // C++ CreateObjectDie residual (spawn after death FX).
+            // C++ CreateObjectDie (spawn after death FX).
             if self.objects.get(&object_id).is_some_and(|object| {
                 object.native_die_runtime.pending_create.is_some()
-                    || !object.pending_create_object_die_spawns.is_empty()
+                    || !object.death_effects.pending_create_object_die_spawns.is_empty()
             }) {
                 self.apply_pending_create_object_die_with_effects(object_id, presentation_effects)?;
             }
@@ -1422,7 +1422,7 @@ impl GameLogic {
                 self.tick_eject_parachute_residual_with_effects(object_id, presentation_effects)?;
                 // Separately tracked synthetic cargo residual; genuine authored
                 // ParachuteContain advances only through its selected locomotor/Physics.
-                self.tick_crate_parachute_residual_with_effects(object_id, presentation_effects);
+                self.tick_crate_parachute_with_effects(object_id, presentation_effects);
             }
             // C++ AIRappelState: combat-drop rappel dest Z / kill-2 / addToContain.
             if is_rappelling {
@@ -1430,12 +1430,12 @@ impl GameLogic {
             }
             // PilotFindVehicleUpdate checks the actor's authored scan and controller.
             if has_pilot_find_vehicle {
-                self.try_pilot_find_vehicle_residual(object_id);
+                self.try_pilot_find_vehicle(object_id);
             }
-            // AutoFindHealingUpdate / AutoFindRepair residuals (30-frame cadence).
+            // AutoFindHealingUpdate / AutoFindRepair (30-frame cadence).
             if auto_heal_scan_due {
-                self.try_auto_find_healing_residual(object_id);
-                self.try_auto_find_repair_residual(object_id);
+                self.try_auto_find_healing(object_id);
+                self.try_auto_find_repair(object_id);
             }
             // C++ AIIdleState: CAN_BE_REPULSED idle units flee closest repulsor.
             if can_be_repulsed {
@@ -1587,20 +1587,20 @@ impl GameLogic {
             }
         }
 
-        // GuardRetaliate victim-death / return residual.
+        // GuardRetaliate victim-death / return.
         self.tick_guard_retaliate_states_with_effects(presentation_effects)?;
-        // HijackerUpdate ride residual.
+        // HijackerUpdate ride.
         self.tick_hijacker_updates_with_effects(presentation_effects)?;
-        // C++ UndeadBody + BattleBusSlowDeathBehavior residual.
+        // C++ UndeadBody + BattleBusSlowDeathBehavior.
         self.tick_battle_bus_slow_deaths_with_effects(presentation_effects)?;
-        // C++ ChinookAIUpdate idle auto-land / evac / combat-drop residual.
+        // C++ ChinookAIUpdate idle auto-land / evac / combat-drop.
         self.tick_chinook_ai_with_effects(1.0 / 30.0, presentation_effects)?;
 
-        // C++ AssaultTransportAIUpdate wounded-retrieve residual.
+        // C++ AssaultTransportAIUpdate wounded-retrieve.
         self.tick_assault_transport_updates_with_effects(presentation_effects)?;
-        // C++ DeployStyleAIUpdate pack/unpack residual.
+        // C++ DeployStyleAIUpdate pack/unpack.
         self.tick_deploy_style_updates();
-        // C++ CommandButtonHuntUpdate residual.
+        // C++ CommandButtonHuntUpdate.
         self.tick_command_button_hunt_updates_with_effects(presentation_effects);
 
         // Resolve command-driven support states (guard/repair/docking/garrison) after AI decisions.

@@ -140,7 +140,7 @@ fn stealth_black_market_requires_live_owned_black_market_kind() {
 }
 
 #[test]
-fn lazr_patriot_residual_laser_dual_slot() {
+fn lazr_patriot_laser_dual_slot() {
     use crate::game_logic::host_base_defense::{
         LAZR_PATRIOT_AIR_DAMAGE, LAZR_PATRIOT_GROUND_DAMAGE, LAZR_PATRIOT_PRIMARY_WEAPON,
         LAZR_PATRIOT_SECONDARY_WEAPON,
@@ -189,7 +189,7 @@ fn lazr_patriot_residual_laser_dual_slot() {
             Vec3::new(0.0, 0.0, 0.0),
         )
         .expect("lazr patriot");
-    // Mark constructed residual (structures start under construction).
+    // Mark constructed (structures start under construction).
     if let Some(p) = game_logic.host_object_mut(pat_id) {
         p.set_status_under_construction(false);
         p.construction_percent = 100.0;
@@ -238,13 +238,13 @@ fn lazr_patriot_residual_laser_dual_slot() {
     game_logic.health_events.clear_damage();
     game_logic.frame = 30;
     for _ in 0..30 {
-        game_logic.try_base_defense_residual_fire(pat_id);
+        game_logic.try_base_defense_fire(pat_id);
         game_logic.apply_owned_projectileless_delayed_damage().unwrap();
         let _ = game_logic
             .update_owned_projectile_impacts(LOGIC_FRAME_TIMESTEP)
             .unwrap();
         let hp_now = game_logic.host_object(enemy_id).unwrap().health.current;
-        if hp_now < hp_before || game_logic.base_defense_residual_fires() > 0 {
+        if hp_now < hp_before || game_logic.base_defense_fires() > 0 {
             break;
         }
         game_logic.frame = game_logic.frame.saturating_add(1);
@@ -257,8 +257,8 @@ fn lazr_patriot_residual_laser_dual_slot() {
         "Lazr Patriot ground residual must damage (dealt={dealt_g}, before={hp_before}, after={hp_after})"
     );
     assert!(
-        game_logic.patriot_residual_ground_fires > 0
-            || game_logic.base_defense_residual_fires() > 0,
+        game_logic.patriot_ground_fires > 0
+            || game_logic.base_defense_fires() > 0,
         "patriot residual fire honesty"
     );
 
@@ -286,7 +286,7 @@ fn lazr_patriot_residual_laser_dual_slot() {
     game_logic.health_events.clear_damage();
     game_logic.frame = 90;
     for _ in 0..30 {
-        game_logic.try_base_defense_residual_fire(pat_id);
+        game_logic.try_base_defense_fire(pat_id);
         game_logic.apply_owned_projectileless_delayed_damage().unwrap();
         let _ = game_logic
             .update_owned_projectile_impacts(LOGIC_FRAME_TIMESTEP)
@@ -311,7 +311,7 @@ fn lazr_patriot_residual_laser_dual_slot() {
     );
 }
 
-/// hq-2qedt.270: Laser Patriot family keys on the authored Lazr WeaponSet, not
+/// Laser Patriot family keys on the authored Lazr WeaponSet, not
 /// the `Lazr_` template name.
 #[test]
 fn laser_patriot_keys_on_authored_weapon_not_template_name() {
@@ -375,7 +375,7 @@ fn laser_patriot_keys_on_authored_weapon_not_template_name() {
     );
 }
 
-/// hq-2qedt.161: object_hit Avenger designator paint / air laser route on the
+/// object_hit Avenger designator paint / air laser route on the
 /// authored fired weapon (C++ Weapon::fireWeapon -> DamageInfo from the
 /// WeaponTemplate), not on an `is_avenger_template` chassis-name gate.
 #[test]
@@ -572,7 +572,7 @@ fn humvee_tow_object_hit_and_unit_map_key_on_authored_weapon_not_chassis_name_hq
     );
 }
 
-/// hq-2qedt.275: Combat Cycle rider switch / stealth / Kell transfer gates key
+/// Combat Cycle rider switch / stealth / Kell transfer gates key
 /// on the container state (installed transport or authored RiderChangeContain),
 /// never on the template basename.  A "CombatBike"-named vehicle without that
 /// state must not accept a rider weapon swap.

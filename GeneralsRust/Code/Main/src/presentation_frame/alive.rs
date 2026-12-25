@@ -73,7 +73,7 @@ impl PresentationFrame {
     /// Runtime-host residual: count of alive mobile friendlies.
     pub fn count_mobile_friendlies(&self, player_team: crate::game_logic::Team) -> u32 {
         use crate::unit_control::UnitControlSystem;
-        // Wave 1102: mobile count residual uses presentation selectable legality.
+        // Mobile count residual uses presentation selectable legality.
         self.objects
             .iter()
             .filter(|o| {
@@ -87,7 +87,7 @@ impl PresentationFrame {
     /// Runtime-host residual: selected friendly count from snapshot.
     pub fn count_selected_friendlies(&self, player_team: crate::game_logic::Team) -> u32 {
         use crate::unit_control::UnitControlSystem;
-        // Wave 1103: selected count residual uses presentation selectable legality.
+        // Selected count residual uses presentation selectable legality.
         self.objects
             .iter()
             .filter(|o| {
@@ -100,7 +100,7 @@ impl PresentationFrame {
 
     /// Runtime-host residual: under-construction friendly count from snapshot.
     pub fn count_under_construction_friendlies(&self, player_team: crate::game_logic::Team) -> u32 {
-        // Wave 1104: fail-closed on sold UC residual count.
+        // Fail-closed on sold UC residual count.
         self.objects
             .iter()
             .filter(|o| o.team == player_team && !o.destroyed && !o.sold && o.under_construction)
@@ -112,7 +112,7 @@ impl PresentationFrame {
         &self,
         player_team: crate::game_logic::Team,
     ) -> Option<String> {
-        // Wave 1106: sample label residual fail-closed on sold.
+        // Sample label residual fail-closed on sold.
         self.objects
             .iter()
             .find(|o| o.team == player_team && !o.destroyed && !o.sold)
@@ -125,7 +125,7 @@ impl PresentationFrame {
     }
 
     pub fn centroid_of_ids(&self, ids: &[ObjectId]) -> Option<glam::Vec3> {
-        // Wave 1107: camera/group centroid residual fail-closed on sold.
+        // camera/group centroid residual fail-closed on sold.
         let mut sum = glam::Vec3::ZERO;
         let mut n = 0u32;
         for id in ids {
@@ -141,7 +141,7 @@ impl PresentationFrame {
     }
 
     pub fn first_alive_position_for_template(&self, template_name: &str) -> Option<glam::Vec3> {
-        // Wave 1106: template pose residual fail-closed on sold.
+        // Template pose residual fail-closed on sold.
         self.objects
             .iter()
             .find(|o| {
@@ -339,7 +339,7 @@ impl PresentationFrame {
         self.local_team
     }
 
-    /// Wave 563: presentation-owned template name residual (train/UI contains).
+    /// Presentation-owned template name (train/UI contains).
     #[inline]
     pub fn has_template_name(&self, name: &str) -> bool {
         // Binary search on sorted freeze; fail-closed on miss (no live dual-read).
@@ -407,7 +407,7 @@ impl PresentationFrame {
         ids
     }
 
-    /// Retail SELECT_HERO residual: friendly selectable heroes from snapshot.
+    /// Retail SELECT_HERO: friendly selectable heroes from snapshot.
     pub fn alive_selectable_friendly_hero_ids(
         &self,
         player_team: crate::game_logic::Team,
@@ -429,7 +429,7 @@ impl PresentationFrame {
         ids
     }
 
-    /// Retail SELECT_ALL_AIRCRAFT (KEY_W) residual.
+    /// Retail SELECT_ALL_AIRCRAFT (KEY_W).
     /// Generic friendly selectable filter residual from snapshot.
     pub fn alive_selectable_friendly_filtered_ids(
         &self,
@@ -519,7 +519,7 @@ impl PresentationFrame {
             .collect()
     }
 
-    /// Combat units residual (mobile non-structure, not pure dozer/supply).
+    /// Combat units (mobile non-structure, not pure dozer/supply).
     pub fn alive_selectable_friendly_combat_ids(
         &self,
         player_team: crate::game_logic::Team,
@@ -551,9 +551,9 @@ impl PresentationFrame {
                     && !o.destroyed
                     && !o.sold
                     && !o.under_construction
-                    // Wave 856: selectable OR known structure/building residual (construct
+                    // Selectable OR known structure/building (construct
                     // same-frame may lag presentation_is_selectable flags).
-                    // Wave 1102: sold residual fail-closed even on structure OR path.
+                    // Sold residual fail-closed even on structure OR path.
                     && (UnitControlSystem::presentation_is_selectable(o)
                         || o.is_structure
                         || o.building_type.is_some()
@@ -577,7 +577,7 @@ impl PresentationFrame {
         player_team: crate::game_logic::Team,
     ) -> Vec<ObjectId> {
         use crate::game_logic::KindOf;
-        // Wave 1102: fail-closed on sold/disabled upgrade-producer residual.
+        // Fail-closed on sold/disabled upgrade-producer.
         let mut ids: Vec<ObjectId> = self
             .objects
             .iter()
@@ -608,7 +608,7 @@ impl PresentationFrame {
             .objects
             .iter()
             .filter(|o| {
-                // Wave 1101: fail-closed on sold/disabled construct builders.
+                // Fail-closed on sold/disabled construct builders.
                 if o.team != player_team || o.destroyed || o.sold || o.disabled {
                     return false;
                 }
@@ -807,7 +807,7 @@ impl PresentationFrame {
         self.alive_selectable_friendly_filtered_ids(player_team, |o| o.is_mobile)
     }
 
-    /// Damaged mobile units residual (health < max).
+    /// Damaged mobile units (health < max).
     pub fn alive_selectable_friendly_damaged_unit_ids(
         &self,
         player_team: crate::game_logic::Team,
@@ -886,7 +886,7 @@ impl PresentationFrame {
         player_team: crate::game_logic::Team,
     ) -> Vec<ObjectId> {
         use crate::unit_control::UnitControlSystem;
-        // Wave 1102: stop-all residual uses full presentation selectable legality.
+        // Stop-all residual uses full presentation selectable legality.
         let mut ids: Vec<ObjectId> = self
             .objects
             .iter()
@@ -1233,20 +1233,20 @@ impl PresentationFrame {
             .collect()
     }
 
-    /// Harvestable resource objects residual.
+    /// Harvestable resource objects.
     pub fn harvestable_objects(&self) -> Vec<&RenderableObject> {
         use crate::game_logic::KindOf;
-        // Wave 1101: fail-closed on sold harvestable residual feed.
+        // Fail-closed on sold harvestable residual feed.
         self.objects
             .iter()
             .filter(|o| !o.destroyed && !o.sold && Self::object_has_kind(o, KindOf::Harvestable))
             .collect()
     }
 
-    /// Worker units residual (dozer / worker command feed).
+    /// Worker units (dozer / worker command feed).
     pub fn worker_objects(&self) -> Vec<&RenderableObject> {
         use crate::game_logic::KindOf;
-        // Wave 1101: fail-closed on sold/disabled worker residual feed.
+        // Fail-closed on sold/disabled worker residual feed.
         self.objects
             .iter()
             .filter(|o| {

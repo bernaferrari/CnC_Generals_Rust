@@ -1,4 +1,4 @@
-//! Host SpectreGunshipDeploymentUpdate residual (CC spawns orbit gunship).
+//! Host SpectreGunshipDeploymentUpdate (CC spawns orbit gunship).
 //!
 //! C++: `SpectreGunshipDeploymentUpdate::initiateIntentToDoSpecialPower`
 //! - Validate SpecialPowerTemplate link
@@ -16,7 +16,7 @@
 //! - CreateLocation = CREATE_AT_EDGE_FARTHEST_FROM_TARGET
 //! - GunshipOrbitRadius (on jet) = **250**
 //!
-//! Implements SpecialPowerUpdateInterface residual (see
+//! Implements SpecialPowerUpdateInterface (see
 //! `host_special_power_update_module`).
 //!
 //! Live spawn now also latches `HostSpectreGunshipUpdateData` (insertion
@@ -36,7 +36,7 @@ use crate::game_logic::special_power_strikes::{
     SPECTRE_GUNSHIP_ORBIT_RADIUS, SpectreGunshipScienceTier,
 };
 
-/// Retail AttackAreaRadius residual.
+/// Retail AttackAreaRadius.
 pub const SPECTRE_DEPLOY_ATTACK_AREA_RADIUS: f32 = 200.0;
 /// Retail gunship template peel.
 pub const SPECTRE_GUNSHIP_TEMPLATE: &str = "AmericaJetSpectreGunship";
@@ -102,7 +102,7 @@ pub struct HostSpectreGunshipDeploymentData {
     pub create_loc: GunshipCreateLocType,
     pub gunship_orbit_radius: f32,
     pub preferred_elevation: f32,
-    /// Live gunship object id residual (INVALID = none).
+    /// Live gunship object id (INVALID = none).
     pub gunship_id: Option<ObjectId>,
     pub initial_target: Option<Vec3>,
     pub last_spawn_pos: Option<Vec3>,
@@ -239,7 +239,7 @@ impl HostSpectreGunshipDeploymentData {
     }
 }
 
-/// Result of initiateIntent residual (host applies spawn).
+/// Result of initiateIntent (host applies spawn).
 #[derive(Debug, Clone)]
 pub struct SpectreDeploySpawnPlan {
     pub gunship_template: String,
@@ -268,7 +268,7 @@ pub fn is_spectre_deployment_host(name: &str) -> bool {
     false
 }
 
-/// C++ TerrainLogic::findFarthestEdgePoint residual (XZ rectangle).
+/// C++ TerrainLogic::findFarthestEdgePoint (XZ rectangle).
 pub fn find_farthest_edge_point_residual(
     target: Vec3,
     map_min_x: f32,

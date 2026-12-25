@@ -300,7 +300,7 @@ impl Object {
         // C++ ActiveBody.cpp:1219 — skip evaluateVisualCondition while
         // OBJECT_STATUS_UNDER_CONSTRUCTION (no damaged-art health visuals).
         let show_health_visuals = !self.status.under_construction || self.status.destroyed;
-        // C++ BoneFXDamage::onBodyDamageStateChange residual.
+        // C++ BoneFXDamage::onBodyDamageStateChange.
         let mut yielded = None;
         if old_state != state && show_health_visuals {
             let retired = self
@@ -375,12 +375,12 @@ mod tests {
             name: "BodyCommitRubbleFx".into(),
         });
         object.bone_fx_damage = Some(Box::new(HostBoneFxDamageData::from_authored(authored)));
-        object.create_object_die = Some(HostCreateObjectDieData {
+        object.create_object_die = Some(Box::new(HostCreateObjectDieData {
             ocl_name: "NeverAnOrdinaryHealthDeath".into(),
             spawn_templates: vec!["NeverAnOrdinaryHealthDeath".into()],
             transfer_previous_health: true,
             fired: false,
-        });
+        }));
         object.last_damage_timestamp = Some(9);
         object.last_healing_timestamp = Some(11);
         object
@@ -428,7 +428,7 @@ mod tests {
         assert!(object.status.effectively_dead);
         assert_eq!(object.bone_fx_damage.as_ref().unwrap().transitions, 0);
         assert!(!object.create_object_die.as_ref().unwrap().fired);
-        assert!(object.pending_create_object_die_spawns.is_empty());
+        assert!(object.death_effects.pending_create_object_die_spawns.is_empty());
         assert_eq!(object.last_damage_timestamp, Some(9));
         assert_eq!(object.last_healing_timestamp, Some(11));
         object.internal_change_health(150.0);
@@ -455,10 +455,10 @@ mod tests {
         // ActiveBody585-614 dispatches DamageModule state callbacks only.
         // Object::onDie4548-4566 owns CreateObjectDie after kill credit.
         assert!(!object.create_object_die.as_ref().unwrap().fired);
-        assert!(object.pending_create_object_die_spawns.is_empty());
+        assert!(object.death_effects.pending_create_object_die_spawns.is_empty());
         object.complete_standalone_die_with_body_fx(None, &mut Object::standalone_body_fx);
         assert!(object.create_object_die.as_ref().unwrap().fired);
-        assert!(!object.pending_create_object_die_spawns.is_empty());
+        assert!(!object.death_effects.pending_create_object_die_spawns.is_empty());
     }
 
     #[test]

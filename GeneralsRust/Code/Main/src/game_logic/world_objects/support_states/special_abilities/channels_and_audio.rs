@@ -6,19 +6,19 @@ impl GameLogic {
         effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) {
         if ai_state != &AIState::SpecialAbility {
-            let leftover_channel = self.hero_abilities.leftover_channel(object_id).copied();
-            let leftover_laser_persist = leftover_channel.is_some_and(|ch| {
-                ch.kind == crate::game_logic::host_hero_abilities::LeftoverSaKind::LaserGuided
+            let ability_channel = self.hero_abilities.ability_channel(object_id).copied();
+            let laser_persist = ability_channel.is_some_and(|ch| {
+                ch.kind == crate::game_logic::host_hero_abilities::SpecialAbilityKind::LaserGuided
                     && ai_state == &AIState::Attacking
                     && self
                         .objects
                         .get(&object_id)
                         .is_some_and(|o| o.target == Some(ch.target_id))
             });
-            if leftover_laser_persist {
+            if laser_persist {
                 // C++ triggerAbilityEffect aiAttackObject(..., CMD_FROM_AI)
                 // must not onExit the PersistentPrepTime channel.
-            } else if leftover_channel.is_some()
+            } else if ability_channel.is_some()
                 || self.pending_special_abilities.contains_key(&object_id)
                 || self
                     .objects
@@ -40,7 +40,7 @@ impl GameLogic {
                         object.set_status_using_ability(false);
                     }
                 }
-                self.abort_leftover_sa_channel_on_new_order_with_effects(object_id, effects);
+                self.abort_special_ability_on_new_order_with_effects(object_id, effects);
             }
         }
         // C++ SpecialAbilityUpdate::update: any non-AI command source
@@ -74,7 +74,7 @@ impl GameLogic {
             clear_raising_flag_model(object);
         }
         self.stop_lotus_prep_sound_loop(object_id);
-        self.leftover_sa_set_pack_model(object_id, false, false, false);
+        self.special_ability_set_pack_model(object_id, false, false, false);
         // C++ shouldAbort: aiIdle(CMD_FROM_AI) then onExit. Pack-abort
         // without a replacement order must leave the source Idle.
         self.set_ai_state_decision_aware_for_ai(object_id, AIState::Idle)?;
@@ -101,7 +101,7 @@ impl GameLogic {
             clear_raising_flag_model(object);
         }
         self.stop_lotus_prep_sound_loop(object_id);
-        self.leftover_sa_set_pack_model(object_id, false, false, false);
+        self.special_ability_set_pack_model(object_id, false, false, false);
         // C++ handlePackingProcessing pack-complete → finishAbility → aiIdle.
         self.set_ai_state_decision_aware_for_ai(object_id, AIState::Idle)?;
         self.hero_abilities.clear_capture_flash(object_id);
@@ -117,7 +117,7 @@ impl GameLogic {
             clear_raising_flag_model(object);
         }
         self.stop_lotus_prep_sound_loop(object_id);
-        self.leftover_sa_set_pack_model(object_id, false, false, false);
+        self.special_ability_set_pack_model(object_id, false, false, false);
         self.hero_abilities.clear_capture_flash(object_id);
     }
 
@@ -145,7 +145,7 @@ impl GameLogic {
         use crate::game_logic::CapturePowerKind;
         match kind {
             CapturePowerKind::Ranger | CapturePowerKind::RedGuard => {
-                crate::game_logic::host_structure_economy_residual::CAPTURE_AWARD_XP as i32
+                crate::game_logic::host_structure_economy::CAPTURE_AWARD_XP as i32
             }
             CapturePowerKind::Rebel => {
                 crate::game_logic::host_gla_rebel::REBEL_CAPTURE_AWARD_XP as i32
@@ -157,40 +157,40 @@ impl GameLogic {
         }
     }
 
-    pub(super) fn leftover_sa_kind(
+    pub(super) fn special_ability_kind(
         ability: PendingSpecialAbility,
-    ) -> Option<crate::game_logic::host_hero_abilities::LeftoverSaKind> {
-        use crate::game_logic::host_hero_abilities::LeftoverSaKind;
+    ) -> Option<crate::game_logic::host_hero_abilities::SpecialAbilityKind> {
+        use crate::game_logic::host_hero_abilities::SpecialAbilityKind;
         match ability {
-            PendingSpecialAbility::StealCashHack { .. } => Some(LeftoverSaKind::StealCash),
+            PendingSpecialAbility::StealCashHack { .. } => Some(SpecialAbilityKind::StealCash),
             PendingSpecialAbility::DisableVehicleHack { .. } => {
-                Some(LeftoverSaKind::DisableVehicle)
+                Some(SpecialAbilityKind::DisableVehicle)
             }
-            PendingSpecialAbility::PlantTimedDemoCharge { .. } => Some(LeftoverSaKind::PlantTimed),
+            PendingSpecialAbility::PlantTimedDemoCharge { .. } => Some(SpecialAbilityKind::PlantTimed),
             PendingSpecialAbility::PlantRemoteDemoCharge { .. } => {
-                Some(LeftoverSaKind::PlantRemote)
+                Some(SpecialAbilityKind::PlantRemote)
             }
             _ => None,
         }
     }
 
-    pub(super) fn leftover_timings_for(
+    pub(super) fn ability_timings_for(
         &self,
         object_id: ObjectId,
-        kind: crate::game_logic::host_hero_abilities::LeftoverSaKind,
+        kind: crate::game_logic::host_hero_abilities::SpecialAbilityKind,
     ) -> (
-        crate::game_logic::host_hero_abilities::LeftoverSaTimings,
+        crate::game_logic::host_hero_abilities::SpecialAbilityTimings,
         f32,
     ) {
-        use crate::game_logic::host_hero_abilities::{LeftoverSaKind, leftover_sa_timings};
-        let mut timings = leftover_sa_timings(kind);
+        use crate::game_logic::host_hero_abilities::{SpecialAbilityKind, special_ability_timings};
+        let mut timings = special_ability_timings(kind);
         let mut variation = 0.0;
         if matches!(
             kind,
-            LeftoverSaKind::PlantTimed | LeftoverSaKind::PlantRemote
+            SpecialAbilityKind::PlantTimed | SpecialAbilityKind::PlantRemote
         ) {
             let meta = self.objects.get(&object_id).and_then(|object| {
-                if matches!(kind, LeftoverSaKind::PlantTimed) {
+                if matches!(kind, SpecialAbilityKind::PlantTimed) {
                     object.thing().template.charge_plant_ability_for_timed()
                 } else {
                     object.thing().template.charge_plant_ability_for_remote()
@@ -213,7 +213,7 @@ impl GameLogic {
         (timings, variation)
     }
 
-    pub(crate) fn leftover_sa_exclusive_pending(ability: PendingSpecialAbility) -> bool {
+    pub(crate) fn special_ability_exclusive_pending(ability: PendingSpecialAbility) -> bool {
         matches!(
             ability,
             PendingSpecialAbility::StealCashHack { .. }
@@ -224,7 +224,7 @@ impl GameLogic {
         )
     }
 
-    pub(crate) fn leftover_sa_target_is_ally(
+    pub(crate) fn special_ability_target_is_ally(
         &self,
         object_id: ObjectId,
         target_id: ObjectId,
@@ -242,13 +242,13 @@ impl GameLogic {
         )
     }
 
-    fn leftover_sa_target_stealthed_undetected(&self, target_id: ObjectId) -> bool {
+    fn special_ability_target_stealthed_undetected(&self, target_id: ObjectId) -> bool {
         self.objects
             .get(&target_id)
             .is_some_and(|target| target.status.stealthed && !target.status.detected)
     }
 
-    fn leftover_sa_within_abort_range(
+    fn special_ability_within_abort_range(
         &self,
         object_id: ObjectId,
         target_id: ObjectId,
@@ -264,46 +264,46 @@ impl GameLogic {
         let Some(target) = self.objects.get(&target_id) else {
             return false;
         };
-        let edge = crate::game_logic::host_hero_abilities::leftover_bounding_sphere_2d(
+        let edge = crate::game_logic::host_hero_abilities::distance_bounding_sphere_2d(
             source.get_position(),
             source.selection_radius,
             target.get_position(),
             target.selection_radius,
         );
-        crate::game_logic::host_hero_abilities::leftover_within_abort_range(edge, abort_range)
+        crate::game_logic::host_hero_abilities::within_abort_range(edge, abort_range)
     }
 
-    fn leftover_sa_should_abort_prep(
+    fn special_ability_should_abort_prep(
         &self,
         object_id: ObjectId,
         target_id: ObjectId,
-        kind: crate::game_logic::host_hero_abilities::LeftoverSaKind,
+        kind: crate::game_logic::host_hero_abilities::SpecialAbilityKind,
         abort_range: f32,
     ) -> bool {
-        use crate::game_logic::host_hero_abilities::LeftoverSaKind;
+        use crate::game_logic::host_hero_abilities::SpecialAbilityKind;
         let Some(target) = self.objects.get(&target_id) else {
             return true;
         };
         if !target.is_alive() || target.status.destroyed {
             return true;
         }
-        if !self.leftover_sa_within_abort_range(object_id, target_id, abort_range) {
+        if !self.special_ability_within_abort_range(object_id, target_id, abort_range) {
             return true;
         }
-        let stealthed = self.leftover_sa_target_stealthed_undetected(target_id);
+        let stealthed = self.special_ability_target_stealthed_undetected(target_id);
         match kind {
-            LeftoverSaKind::StealCash | LeftoverSaKind::DisableVehicle => {
-                stealthed || self.leftover_sa_target_is_ally(object_id, target_id)
+            SpecialAbilityKind::StealCash | SpecialAbilityKind::DisableVehicle => {
+                stealthed || self.special_ability_target_is_ally(object_id, target_id)
             }
-            LeftoverSaKind::PlantTimed | LeftoverSaKind::PlantRemote => stealthed,
-            LeftoverSaKind::LaserGuided => {
+            SpecialAbilityKind::PlantTimed | SpecialAbilityKind::PlantRemote => stealthed,
+            SpecialAbilityKind::LaserGuided => {
                 // C++ continuePreparation: ALLIES ("captured by a colleague") ends the laser.
-                self.leftover_sa_target_is_ally(object_id, target_id)
+                self.special_ability_target_is_ally(object_id, target_id)
             }
         }
     }
 
-    pub(crate) fn leftover_sa_set_pack_model(
+    pub(crate) fn special_ability_set_pack_model(
         &mut self,
         object_id: ObjectId,
         unpacking: bool,
@@ -334,16 +334,16 @@ impl GameLogic {
         if object.model_condition_bits != before {}
     }
 
-    fn leftover_sa_queue_pack_unpack_sound(
+    fn special_ability_queue_pack_unpack_sound(
         &mut self,
         object_id: ObjectId,
-        kind: crate::game_logic::host_hero_abilities::LeftoverSaKind,
+        kind: crate::game_logic::host_hero_abilities::SpecialAbilityKind,
         packing: bool,
     ) {
-        use crate::game_logic::host_hero_abilities::LeftoverSaKind;
+        use crate::game_logic::host_hero_abilities::SpecialAbilityKind;
         if !matches!(
             kind,
-            LeftoverSaKind::StealCash | LeftoverSaKind::DisableVehicle
+            SpecialAbilityKind::StealCash | SpecialAbilityKind::DisableVehicle
         ) {
             return;
         }
@@ -362,7 +362,7 @@ impl GameLogic {
     /// C++ `triggerAbilityEffect` TheAudio add of INI `TriggerSound`
     /// (`SpecialAbilityUpdate.cpp:1267-1269`; leftover
     /// `special_ability_update.rs:1196-1204`) with the source object ID.
-    fn leftover_sa_play_trigger_sound(&mut self, object_id: ObjectId, name: &str) {
+    fn special_ability_play_trigger_sound(&mut self, object_id: ObjectId, name: &str) {
         if name.is_empty() {
             return;
         }
@@ -371,10 +371,10 @@ impl GameLogic {
         self.queue_object_named_audio(object_id, name, 160, false, false);
     }
 
-    pub(super) fn leftover_sa_queue_trigger_sound(
+    pub(super) fn special_ability_queue_trigger_sound(
         &mut self,
         object_id: ObjectId,
-        kind: crate::game_logic::host_hero_abilities::LeftoverSaKind,
+        kind: crate::game_logic::host_hero_abilities::SpecialAbilityKind,
     ) {
         let authored = self
             .objects
@@ -388,7 +388,7 @@ impl GameLogic {
         let Some(name) = name else {
             return;
         };
-        self.leftover_sa_play_trigger_sound(object_id, &name);
+        self.special_ability_play_trigger_sound(object_id, &name);
     }
 
     /// C++ `SpecialAbilityUpdate` PackSound / UnpackSound / PrepSoundLoop.
@@ -512,7 +512,7 @@ impl GameLogic {
         let Some(name) = name else {
             return;
         };
-        self.leftover_sa_play_trigger_sound(object_id, &name);
+        self.special_ability_play_trigger_sound(object_id, &name);
     }
 
     /// C++ `startPacking(success)` VoiceCaptureBuildingComplete / VoiceTaskComplete.
@@ -562,7 +562,7 @@ impl GameLogic {
                 &mut self.queued_audio_events,
             ));
         }
-        self.leftover_sa_set_pack_model(object_id, true, false, false);
+        self.special_ability_set_pack_model(object_id, true, false, false);
         self.queue_capture_pack_unpack_sound(object_id, power, false);
     }
 
@@ -574,14 +574,14 @@ impl GameLogic {
         success: bool,
     ) {
         self.stop_lotus_prep_sound_loop(object_id);
-        self.leftover_sa_set_pack_model(object_id, false, true, false);
+        self.special_ability_set_pack_model(object_id, false, true, false);
         self.queue_capture_pack_unpack_sound(object_id, power, true);
         if success {
             self.queue_capture_task_complete_voice(object_id, power);
         }
     }
 
-    fn leftover_sa_flip_orientation(&mut self, object_id: ObjectId) {
+    fn special_ability_flip_orientation(&mut self, object_id: ObjectId) {
         if let Some(object) = self.objects.get_mut(&object_id) {
             object.set_orientation_with_partition_owner(
                 object.get_orientation() + std::f32::consts::PI,
@@ -590,17 +590,17 @@ impl GameLogic {
         }
     }
 
-    fn leftover_sa_consume_prep_charge(
+    fn special_ability_consume_prep_charge(
         &mut self,
         object_id: ObjectId,
-        kind: crate::game_logic::host_hero_abilities::LeftoverSaKind,
+        kind: crate::game_logic::host_hero_abilities::SpecialAbilityKind,
     ) -> bool {
         use crate::command_system::SpecialPowerType;
-        use crate::game_logic::host_hero_abilities::LeftoverSaKind;
+        use crate::game_logic::host_hero_abilities::SpecialAbilityKind;
         let required = match kind {
-            LeftoverSaKind::StealCash => Some(SpecialPowerType::BlackLotusStealCash),
-            LeftoverSaKind::DisableVehicle => Some(SpecialPowerType::BlackLotusDisableVehicle),
-            LeftoverSaKind::PlantTimed
+            SpecialAbilityKind::StealCash => Some(SpecialPowerType::BlackLotusStealCash),
+            SpecialAbilityKind::DisableVehicle => Some(SpecialPowerType::BlackLotusDisableVehicle),
+            SpecialAbilityKind::PlantTimed
                 if self.objects.get(&object_id).is_some_and(|object| {
                     object.plays(crate::game_logic::Role::TankHunter)
                 }) =>
@@ -613,14 +613,14 @@ impl GameLogic {
             return self.consume_special_power_charge_for(object_id, &power);
         }
         let candidates: &[SpecialPowerType] = match kind {
-            LeftoverSaKind::PlantTimed => &[
+            SpecialAbilityKind::PlantTimed => &[
                 SpecialPowerType::BurtonTimedCharges,
                 SpecialPowerType::DemoRebelTimedCharges,
                 SpecialPowerType::DemoKellTimedCharges,
                 SpecialPowerType::DemoKellStickyCharges,
                 SpecialPowerType::BattleBusDemoTrapRollout,
             ],
-            LeftoverSaKind::PlantRemote => &[
+            SpecialAbilityKind::PlantRemote => &[
                 SpecialPowerType::BurtonRemoteCharges,
                 SpecialPowerType::DemoKellRemoteCharges,
             ],
@@ -643,18 +643,18 @@ impl GameLogic {
         self.consume_special_power_charge_for(object_id, &power)
     }
 
-    pub(crate) fn leftover_sa_notify_start_preparation_with_recipient(
+    pub(crate) fn special_ability_notify_start_preparation_with_recipient(
         &self,
         object_id: ObjectId,
-        kind: crate::game_logic::host_hero_abilities::LeftoverSaKind,
+        kind: crate::game_logic::host_hero_abilities::SpecialAbilityKind,
         recipient: Option<crate::game_logic::ScriptExecution<'_>>,
     ) {
         use crate::command_system::SpecialPowerType;
-        use crate::game_logic::host_hero_abilities::LeftoverSaKind;
+        use crate::game_logic::host_hero_abilities::SpecialAbilityKind;
         let candidates: &[SpecialPowerType] = match kind {
-            LeftoverSaKind::StealCash => &[SpecialPowerType::BlackLotusStealCash],
-            LeftoverSaKind::DisableVehicle => &[SpecialPowerType::BlackLotusDisableVehicle],
-            LeftoverSaKind::PlantTimed => &[
+            SpecialAbilityKind::StealCash => &[SpecialPowerType::BlackLotusStealCash],
+            SpecialAbilityKind::DisableVehicle => &[SpecialPowerType::BlackLotusDisableVehicle],
+            SpecialAbilityKind::PlantTimed => &[
                 SpecialPowerType::TankHunterTnt,
                 SpecialPowerType::BurtonTimedCharges,
                 SpecialPowerType::DemoRebelTimedCharges,
@@ -662,11 +662,11 @@ impl GameLogic {
                 SpecialPowerType::DemoKellStickyCharges,
                 SpecialPowerType::BattleBusDemoTrapRollout,
             ],
-            LeftoverSaKind::PlantRemote => &[
+            SpecialAbilityKind::PlantRemote => &[
                 SpecialPowerType::BurtonRemoteCharges,
                 SpecialPowerType::DemoKellRemoteCharges,
             ],
-            LeftoverSaKind::LaserGuided => &[
+            SpecialAbilityKind::LaserGuided => &[
                 SpecialPowerType::MissileDefenderLaserGuided,
                 SpecialPowerType::LaserGuidedHowitzer,
             ],
@@ -683,7 +683,7 @@ impl GameLogic {
                             .template
                             .special_power_module_for_command(power)
                             .is_some()
-                            || object.special_power_cooldowns.contains_key(*power)
+                            || object.special_powers.cooldowns.contains_key(*power)
                     })
                     .cloned()
             })
@@ -695,48 +695,48 @@ impl GameLogic {
         }
     }
 
-    fn leftover_begin_unpacking(
+    fn begin_unpacking(
         &mut self,
         object_id: ObjectId,
         target_id: ObjectId,
-        kind: crate::game_logic::host_hero_abilities::LeftoverSaKind,
+        kind: crate::game_logic::host_hero_abilities::SpecialAbilityKind,
         unpack_ms: u32,
     ) {
-        use crate::game_logic::host_hero_abilities::{LeftoverSaChannel, LeftoverSaPhase};
-        self.leftover_sa_set_pack_model(object_id, true, false, false);
-        self.leftover_sa_queue_pack_unpack_sound(object_id, kind, false);
-        self.hero_abilities.set_leftover_channel(
+        use crate::game_logic::host_hero_abilities::{SpecialAbilityChannel, SpecialAbilityPhase};
+        self.special_ability_set_pack_model(object_id, true, false, false);
+        self.special_ability_queue_pack_unpack_sound(object_id, kind, false);
+        self.hero_abilities.set_ability_channel(
             object_id,
-            LeftoverSaChannel::new(kind, target_id, LeftoverSaPhase::Unpacking, unpack_ms),
+            SpecialAbilityChannel::new(kind, target_id, SpecialAbilityPhase::Unpacking, unpack_ms),
         );
     }
 
-    fn leftover_finish_unpack(
+    fn finish_unpack(
         &mut self,
         object_id: ObjectId,
-        timings: &crate::game_logic::host_hero_abilities::LeftoverSaTimings,
+        timings: &crate::game_logic::host_hero_abilities::SpecialAbilityTimings,
     ) {
-        self.leftover_sa_set_pack_model(object_id, false, false, false);
+        self.special_ability_set_pack_model(object_id, false, false, false);
         if timings.flip_after_unpack {
-            self.leftover_sa_flip_orientation(object_id);
+            self.special_ability_flip_orientation(object_id);
         }
     }
 
-    fn leftover_reset_laser_primary(&mut self, object_id: ObjectId) {
+    fn reset_laser_primary(&mut self, object_id: ObjectId) {
         if let Some(object) = self.objects.get_mut(&object_id) {
             let _ = object.set_weapon_lock(0, crate::game_logic::WeaponLockType::LockedTemporarily);
         }
     }
 
-    pub(crate) fn abort_leftover_sa_channel_on_new_order_with_effects(
+    pub(crate) fn abort_special_ability_on_new_order_with_effects(
         &mut self,
         object_id: ObjectId,
         effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) {
         self.stop_lotus_prep_sound_loop(object_id);
-        self.leftover_kill_special_objects_with_effects(object_id, effects);
-        self.hero_abilities.take_leftover_channel(object_id);
-        self.leftover_sa_set_pack_model(object_id, false, false, false);
+        self.kill_special_objects_with_effects(object_id, effects);
+        self.hero_abilities.take_ability_channel(object_id);
+        self.special_ability_set_pack_model(object_id, false, false, false);
         if let Some(object) = self.objects.get_mut(&object_id) {
             object.set_status_using_ability(false);
         }
@@ -745,7 +745,7 @@ impl GameLogic {
     /// C++ `SpecialAbilityUpdate::isWithinStartAbilityRange`: 2D bounding
     /// sphere vs full StartAbilityRange, then if `ApproachRequiresLOS`
     /// (default TRUE) LOS-iterate the undersized envelope.
-    pub(super) fn leftover_sa_within_start_range(
+    pub(super) fn special_ability_within_start_range(
         &self,
         source_id: ObjectId,
         target_id: ObjectId,
@@ -757,25 +757,25 @@ impl GameLogic {
         let Some(target) = self.objects.get(&target_id) else {
             return false;
         };
-        let edge = crate::game_logic::host_hero_abilities::leftover_bounding_sphere_2d(
+        let edge = crate::game_logic::host_hero_abilities::distance_bounding_sphere_2d(
             source.get_position(),
             source.selection_radius,
             target.get_position(),
             target.selection_radius,
         );
-        if !crate::game_logic::host_hero_abilities::leftover_within_start_ability_range(
+        if !crate::game_logic::host_hero_abilities::within_start_ability_range(
             edge,
             start_range,
         ) {
             return false;
         }
-        if !crate::game_logic::host_hero_abilities::leftover_sa_approach_requires_los() {
+        if !crate::game_logic::host_hero_abilities::special_ability_approach_requires_los() {
             return true;
         }
-        if edge > crate::game_logic::host_hero_abilities::leftover_sa_los_iterate_range(start_range)
+        if edge > crate::game_logic::host_hero_abilities::special_ability_los_iterate_range(start_range)
         {
             return false;
         }
-        self.leftover_sa_has_los(source_id, target_id)
+        self.special_ability_has_los(source_id, target_id)
     }
 }

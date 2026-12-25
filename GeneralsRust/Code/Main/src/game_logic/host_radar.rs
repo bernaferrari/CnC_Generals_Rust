@@ -1,4 +1,4 @@
-//! Host CommandCenter / RadarVan radar-online residual.
+//! Host CommandCenter / RadarVan radar-online.
 //!
 //! - Owning an alive, constructed America/China Command Center (not Fake*,
 //!   not GLA) grants radar (retail America GrantUpgradeCreate+RadarUpgrade /
@@ -11,7 +11,7 @@
 //!
 //! - Provider residual: America/China CommandCenter (not Fake*, not GLA)
 //!   + RadarVan grant radar online.
-//! - Radar Van body residual: MaxHealth **200**, Vision **200**, Shroud **500**,
+//! - Radar Van body: MaxHealth **200**, Vision **200**, Shroud **500**,
 //!   BuildCost **500**, BuildTime **10**s → **300**f, TransportSlotCount **3**.
 //! - Grant residual: Upgrade_GLARadar + RadarUpgrade DisableProof **Yes**.
 //! - Scan residual: SpecialPowerRadarVanScan Reload **30000**ms → **900**f,
@@ -96,7 +96,7 @@ impl RadarUpgradeRules {
 
 // --- Scan special power residual ---
 
-/// Retail SpecialPowerRadarVanScan ReloadTime residual (msec).
+/// Retail SpecialPowerRadarVanScan ReloadTime (msec).
 pub const RADAR_VAN_SCAN_RELOAD_MS: u32 = 30_000;
 
 /// C++ `Radar::createEvent` default live time (Radar.cpp color table / 4s).

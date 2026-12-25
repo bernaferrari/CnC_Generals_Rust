@@ -74,7 +74,7 @@ impl GameLogic {
         self.object_ids = generals_sim::object::ObjectIds::from_next(next);
     }
 
-    /// C++ TheAI::getNextFormationID residual.
+    /// C++ TheAI::getNextFormationID.
     pub fn alloc_formation_id(&mut self) -> u32 {
         let id = self.next_formation_id;
         self.next_formation_id = self.next_formation_id.saturating_add(1).max(1);

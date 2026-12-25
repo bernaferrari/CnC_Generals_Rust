@@ -1,4 +1,4 @@
-//! Host DaisyCutter / MOAB DeliverPayload residual (jet + bomb).
+//! Host DaisyCutter / MOAB DeliverPayload (jet + bomb).
 //!
 //! C++:
 //! - `SUPERWEAPON_DaisyCutter` Transport=`AmericaJetB52` Payload=`DaisyCutterBomb`
@@ -17,24 +17,24 @@ use crate::game_logic::special_power_strikes::{
     DAISY_CUTTER_PRIMARY_DAMAGE, DAISY_CUTTER_PRIMARY_RADIUS,
 };
 
-/// Retail Daisy DeliverPayload Transport residual.
+/// Retail Daisy DeliverPayload Transport.
 pub const DAISY_TRANSPORT: &str = "AmericaJetB52";
-/// Retail Daisy Payload residual.
+/// Retail Daisy Payload.
 pub const DAISY_BOMB_OBJECT: &str = "DaisyCutterBomb";
-/// Retail Daisy DeliveryDistance residual.
+/// Retail Daisy DeliveryDistance.
 pub const DAISY_DELIVERY_DISTANCE: f32 = 140.0;
 
-/// Retail MOAB DeliverPayload Transport residual.
+/// Retail MOAB DeliverPayload Transport.
 pub const MOAB_TRANSPORT: &str = "AmericaJetB3";
-/// Retail MOAB Payload residual.
+/// Retail MOAB Payload.
 pub const MOAB_BOMB_OBJECT: &str = "MOAB";
-/// Retail MOAB DeliveryDistance residual.
+/// Retail MOAB DeliveryDistance.
 pub const MOAB_DELIVERY_DISTANCE: f32 = 160.0;
 
-/// Retail Daisy PreOpenDistance residual (not set → 0).
+/// Retail Daisy PreOpenDistance (not set → 0).
 pub const DAISY_PRE_OPEN_DISTANCE: f32 = 0.0;
 
-/// Retail MOAB PreOpenDistance residual (inbound-only band expansion).
+/// Retail MOAB PreOpenDistance (inbound-only band expansion).
 pub const MOAB_PRE_OPEN_DISTANCE: f32 = 160.0;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
@@ -75,7 +75,7 @@ impl DaisyFlightPayloadTier {
         }
     }
 
-    /// C++ DeliverPayloadData::m_preOpenDistance residual: only expands the
+    /// C++ DeliverPayloadData::m_preOpenDistance: only expands the
     /// delivery band while inbound (DeliverPayloadAIUpdate.cpp:354-365).
     pub fn pre_open_distance(self) -> f32 {
         match self {

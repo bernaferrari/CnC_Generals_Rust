@@ -64,17 +64,17 @@ fn letterboxed_local_pixel_to_radar(
 
 // --- Wave 79 minimap residual honesty (host-testable; no GPU claim) ---
 
-/// Retail / host standard minimap texture resolution residual (square).
+/// Retail / host standard minimap texture resolution (square).
 pub const MINIMAP_STANDARD_SIZE: u32 = 256;
 /// Default world span residual when map bounds are unknown (square map).
 pub const MINIMAP_DEFAULT_WORLD_SPAN: f32 = 1024.0;
-/// Default minimap panel screen origin residual (top-left padding).
+/// Default minimap panel screen origin (top-left padding).
 pub const MINIMAP_DEFAULT_SCREEN_ORIGIN: f32 = 10.0;
 /// FOW shade residual when blending with terrain base (Visible / Explored / Hidden).
 pub const MINIMAP_FOW_SHADE_VISIBLE: f32 = 1.0;
 pub const MINIMAP_FOW_SHADE_EXPLORED: f32 = 0.5;
 pub const MINIMAP_FOW_SHADE_HIDDEN: f32 = 0.12;
-/// Pure FOW grayscale residual (no terrain base).
+/// Pure FOW grayscale (no terrain base).
 pub const MINIMAP_FOW_RGBA_HIDDEN: [u8; 4] = [0, 0, 0, 255];
 pub const MINIMAP_FOW_RGBA_EXPLORED: [u8; 4] = [90, 90, 90, 255];
 pub const MINIMAP_FOW_RGBA_VISIBLE: [u8; 4] = [255, 255, 255, 255];
@@ -950,7 +950,7 @@ mod tests {
     }
 
     #[test]
-    fn minimap_defaults_and_fow_blending_match_retail_residuals() {
+    fn minimap_defaults_and_fow_blending_match_retail() {
         let standard = MinimapDimensions::standard();
         let base = [200, 180, 160, 255];
         let visible = MinimapFowManager::blend_fow_with_base(base, MinimapFowState::Visible);

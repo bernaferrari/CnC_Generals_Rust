@@ -132,7 +132,7 @@ impl GameLogic {
         }
 
         self.admit_object_drawable_deselection(mine_id);
-        #[cfg(test)] { self.mine_residual_clears = self.mine_residual_clears.saturating_add(1); }
+        #[cfg(test)] { self.mine_clears = self.mine_clears.saturating_add(1); }
 
         self.queue_audio_event(
             AudioEventRequest::new(MINE_CLEARED_AUDIO)
@@ -224,16 +224,16 @@ impl GameLogic {
                 match reason {
                     HostMineDetonateReason::Proximity => {
                         #[cfg(test)] {
-                            self.mine_residual_proximity_detonations = self.mine_residual_proximity_detonations.saturating_add(1);
+                            self.mine_proximity_detonations = self.mine_proximity_detonations.saturating_add(1);
                         }
                     }
                     HostMineDetonateReason::Timed => {
                         #[cfg(test)]
                         {
-                            self.mine_residual_timed_detonations = self.mine_residual_timed_detonations.saturating_add(1);
+                            self.mine_timed_detonations = self.mine_timed_detonations.saturating_add(1);
                         }
                     }
-                    HostMineDetonateReason::Manual | HostMineDetonateReason::Killed => self.mine_residual_manual_detonations = self.mine_residual_manual_detonations.saturating_add(1),
+                    HostMineDetonateReason::Manual | HostMineDetonateReason::Killed => self.mine_manual_detonations = self.mine_manual_detonations.saturating_add(1),
                 }
             }
             return Ok(killed);
@@ -277,7 +277,7 @@ impl GameLogic {
         // weapon slot (command button) calls detonate() which fires the
         // detonation weapon and kills the trap the SAME frame — no SlowDeath
         // warning arm. Only passive paths (proximity scan / death) ride the
-        // SlowDeath DestructionDelay residual.
+        // SlowDeath DestructionDelay.
         if is_demo_trap
             && authored_demo_weapon.is_none()
             && reason != crate::game_logic::host_mines::HostMineDetonateReason::Manual
@@ -314,19 +314,19 @@ impl GameLogic {
         match reason {
             HostMineDetonateReason::Proximity => {
                 #[cfg(test)] {
-                self.mine_residual_proximity_detonations =
-                    self.mine_residual_proximity_detonations.saturating_add(1);
+                self.mine_proximity_detonations =
+                    self.mine_proximity_detonations.saturating_add(1);
                 }
             }
             HostMineDetonateReason::Timed => {
                 #[cfg(test)] {
-                self.mine_residual_timed_detonations =
-                    self.mine_residual_timed_detonations.saturating_add(1);
+                self.mine_timed_detonations =
+                    self.mine_timed_detonations.saturating_add(1);
                 }
             }
             HostMineDetonateReason::Manual | HostMineDetonateReason::Killed => {
-                self.mine_residual_manual_detonations =
-                    self.mine_residual_manual_detonations.saturating_add(1);
+                self.mine_manual_detonations =
+                    self.mine_manual_detonations.saturating_add(1);
             }
         }
 
@@ -391,7 +391,7 @@ impl GameLogic {
                         } else {
                             crate::game_logic::combat::DamageType::Explosive
                         };
-                        self.apply_residual_damage_owned_with_effects(
+                        self.apply_settled_damage_owned_with_effects(
                             owned_victim_id,
                             dmg,
                             Some(mine_id),
@@ -421,7 +421,7 @@ impl GameLogic {
             }
         }
 
-        // Chem DemoTrap residual: spawn MediumPoisonField at detonation.
+        // Chem DemoTrap: spawn MediumPoisonField at detonation.
         if is_demo_trap && demo_profile.spawns_poison() {
             let _ = self.toxin_tractor.spawn_medium_field(
                 mine_id,
@@ -433,7 +433,7 @@ impl GameLogic {
         }
 
         if !authored {
-            // Audio + particle residual.
+            // Audio + particle.
             self.queue_audio_event(
                 AudioEventRequest::new(kind.detonate_audio())
                     .with_object(mine_id)
@@ -578,7 +578,7 @@ impl GameLogic {
                         } else {
                             crate::game_logic::combat::DamageType::Explosive
                         };
-                    self.apply_residual_damage_owned_with_effects(
+                    self.apply_settled_damage_owned_with_effects(
                         owned_victim_id,
                         dmg,
                         Some(mine_id),

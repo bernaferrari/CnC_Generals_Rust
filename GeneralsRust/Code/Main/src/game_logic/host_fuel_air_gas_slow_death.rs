@@ -1,4 +1,4 @@
-//! Host FuelAir gas SlowDeathBehavior residual (Daisy/MOAB detonation gas).
+//! Host FuelAir gas SlowDeathBehavior (Daisy/MOAB detonation gas).
 //!
 //! C++ retail `SupW_AuroraFuelAirGas` / `AirF_AuroraBombGas`:
 //! - HeightDieUpdate TargetHeight **15**
@@ -7,7 +7,7 @@
 //! - Weapon MIDPOINT DaisyCutterFlameWeapon (5 / r100 FLAME)
 //! - Weapon FINAL SupW_FuelBombDetonationWeapon (900 / r70) or DaisyCutterDetonationWeapon (2000 / r100)
 //!
-//! - Install on gas templates spawned from CreateObjectDie OCL residual
+//! - Install on gas templates spawned from CreateObjectDie OCL
 //! - Tick delay → midpoint flame pulse → final detonation area damage
 //! - Destroy gas object after final
 //! - AirF_AuroraBombGas / SupW_AuroraFuelAirGas object spawn residual closed via
@@ -15,7 +15,7 @@
 
 use serde::{Deserialize, Serialize};
 
-/// Retail HeightDie TargetHeight residual.
+/// Retail HeightDie TargetHeight.
 pub const FUEL_AIR_GAS_HEIGHT_DIE: f32 = 15.0;
 /// DestructionDelay 1000ms @ 30 FPS.
 pub const FUEL_AIR_GAS_DESTRUCTION_DELAY_FRAMES: u32 = 30;
@@ -30,7 +30,7 @@ pub const SUPW_FUEL_BOMB_DETONATION_WEAPON: &str = "SupW_FuelBombDetonationWeapo
 pub const SUPW_FUEL_BOMB_DAMAGE: f32 = 900.0;
 pub const SUPW_FUEL_BOMB_RADIUS: f32 = 70.0;
 
-/// Retail AirF_AuroraBombDetonationWeapon residual (AirF_AuroraBombGas FINAL).
+/// Retail AirF_AuroraBombDetonationWeapon (AirF_AuroraBombGas FINAL).
 pub const AIRF_AURORA_BOMB_DETONATION_WEAPON: &str = "AirF_AuroraBombDetonationWeapon";
 pub const AIRF_AURORA_BOMB_DETONATION_DAMAGE: f32 = 1000.0;
 pub const AIRF_AURORA_BOMB_DETONATION_RADIUS: f32 = 100.0;

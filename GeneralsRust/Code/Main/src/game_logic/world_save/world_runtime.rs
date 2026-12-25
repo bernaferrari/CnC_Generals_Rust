@@ -179,7 +179,7 @@ impl GameLogic {
     }
 
     /// C++ `findNamedWaypoint` (`GameLogic.cpp:160`) + `getGroundHeight`.
-    pub(crate) fn leftover_named_waypoint_host_pos(&self, name: &str) -> Option<Vec3> {
+    pub(crate) fn named_waypoint_host_pos(&self, name: &str) -> Option<Vec3> {
         let terrain_owner_handle = self.world_services.terrain();
         let terrain = terrain_owner_handle.read().ok()?;
         let loc = *terrain.waypoints().by_name(name)?.get_location();
@@ -191,7 +191,7 @@ impl GameLogic {
     /// Driving terrain waypoints first; parsed map cache if this map has none.
     pub(crate) fn player_rally_spawn_pos(&self, start_idx0: u32) -> Option<Vec3> {
         let name = format!("Player_{}_Rally", start_idx0 + 1);
-        if let Some(pos) = self.leftover_named_waypoint_host_pos(&name) {
+        if let Some(pos) = self.named_waypoint_host_pos(&name) {
             return Some(pos);
         }
         let starts = self

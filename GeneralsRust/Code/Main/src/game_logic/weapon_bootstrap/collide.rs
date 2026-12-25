@@ -10,7 +10,7 @@ use generals_sim::weapon::WeaponCollideMask;
 pub const PROJECTILE_COLLIDE_STRUCTURES: u32 = WeaponCollideMask::STRUCTURES;
 pub const PROJECTILE_COLLIDE_CONTROLLED_STRUCTURES: u32 = WeaponCollideMask::CONTROLLED_STRUCTURES;
 
-/// Default ballistic residual: structures + walls (most tank/missile shells).
+/// Default ballistic: structures + walls (most tank/missile shells).
 /// C++ Weapon.cpp:273 default is STRUCTURES only — own buildings require
 /// CONTROLLED_STRUCTURES (0x0100), which this default does not set.
 pub use generals_sim::combat::projectile::DEFAULT_PROJECTILE_COLLISIONS as PROJECTILE_COLLIDE_DEFAULT;

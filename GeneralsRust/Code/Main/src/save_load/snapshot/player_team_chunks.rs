@@ -504,7 +504,7 @@ pub(super) fn apply_before_objects(
         }
     }
     if let Some(teams) = &chunks.teams {
-        apply_teams_to_leftover(&world.team_factory, teams)?;
+        apply_teams_to_factory(&world.team_factory, teams)?;
     }
     // The saved instance ID is the binding. Validate it against its receiving
     // Player after the TeamFactory has restored exact Team identities.

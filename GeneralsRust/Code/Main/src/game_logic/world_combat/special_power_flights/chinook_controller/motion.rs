@@ -102,7 +102,6 @@ impl GameLogic {
                 self.locomotor_definitions.receiving(),
             );
         } else if obj
-            .jet_ai
             .cur_locomotor_set
             .as_deref()
             .is_some_and(|s| s.eq_ignore_ascii_case("SET_TAXIING"))

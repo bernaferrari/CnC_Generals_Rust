@@ -87,7 +87,7 @@ fn standalone_body_pending_receipt_resolves_through_the_receiving_owner() {
         let object = game.host_object_mut(victim).unwrap();
         let mut health_events = generals_main::game_logic::HostHealthEvents::default();
         let _ = object.take_damage_from_immediate(1000.0, None, frame, &mut health_events);
-        assert!(object.pending_create_object_die_spawns.is_empty());
+        assert!(object.death_effects.pending_create_object_die_spawns.is_empty());
     }
     assert!(!spawned_templates(&game).contains(&"PendingChild".to_owned()));
     game.apply_pending_create_object_die(victim).unwrap();

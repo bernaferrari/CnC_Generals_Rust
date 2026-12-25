@@ -582,7 +582,7 @@ fn slaved_drone_attack_obeys_its_controllers_pause() {
             .unwrap();
         let master = create(&mut logic, "AmericaVehicleHumvee", 1, 0.0);
         let drone = logic
-            .residual_attach_slave_drone(master, SlaveDroneKind::Hellfire)
+            .attach_slave_drone(master, SlaveDroneKind::Hellfire)
             .expect("authored slave attaches to its master");
         logic.host_object_mut(drone).unwrap().weapon = Some(weapon());
         let target = create(&mut logic, TARGET, 3, 20.0);
@@ -650,7 +650,7 @@ fn mood_drone_world() -> (GameLogic, ObjectId, ObjectId) {
         .create_object_for_player("AmericaVehicleHumvee", 1, Vec3::new(80.0, 0.0, 80.0))
         .unwrap();
     let drone = logic
-        .residual_attach_slave_drone(master, SlaveDroneKind::Hellfire)
+        .attach_slave_drone(master, SlaveDroneKind::Hellfire)
         .expect("authored slave attaches to its master");
     logic.host_object_mut(drone).unwrap().weapon = Some(weapon());
     let target = logic

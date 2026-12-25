@@ -41,7 +41,7 @@ impl GameLogic {
         // performs movement; entry contributes only properties and a goal.
         object.scrub_velocity_2d(0.0);
         if let Some(locomotors) = self.locomotor_definitions.receiving() {
-            use crate::game_logic::host_upgrade_module_residuals::{
+            use crate::game_logic::host_upgrade_module::{
                 HostLocomotorSetKind, apply_locomotor_set_kind_for_surfaces_in,
             };
             let _ = apply_locomotor_set_kind_for_surfaces_in(

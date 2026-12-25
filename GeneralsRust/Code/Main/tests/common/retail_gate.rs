@@ -1,4 +1,4 @@
-//! Shared preconditions for the P0 retail executable gates (hq-x1j4u.9.x).
+//! Shared preconditions for the P0 retail executable gates.
 //!
 //! Gates run with cwd = `Code/Main`, so every default location is anchored at
 //! this crate's manifest. Missing retail data, Lone Eagle or the `generals`

@@ -266,7 +266,7 @@ fn shell_named_move_replays_after_chinook_takeoff() {
     ai.state = ChinookAiState::TakingOff;
     ai.flight_status = ChinookFlightStatus::TakingOff;
     ai.dest = [70.0, 70.0, 30.0];
-    world.host_object_mut(transport).unwrap().chinook_ai = Some(ai);
+    world.host_object_mut(transport).unwrap().chinook_ai = Some(Box::new(ai));
 
     assert_eq!(
         execute(
@@ -314,7 +314,7 @@ fn check_chinook_exit_after_restore(occupied: bool) {
     receiving.set_fixture_object_position(transport, Vec3::new(70.0, 100.0, 70.0));
     {
         let object = receiving.host_object_mut(transport).unwrap();
-        object.chinook_ai = Some(ChinookAi::new_vanilla([70.0, 70.0, 100.0]));
+        object.chinook_ai = Some(Box::new(ChinookAi::new_vanilla([70.0, 70.0, 100.0])));
         object.status.moving = true;
         object.movement.set_path_coords(vec![
             Vec3::new(70.0, 100.0, 70.0),
@@ -509,7 +509,7 @@ fn named_exit_during_chinook_takeoff_waits_for_the_current_flight_transition() {
     ai.state = ChinookAiState::TakingOff;
     ai.flight_status = ChinookFlightStatus::TakingOff;
     ai.dest = [70.0, 70.0, 30.0];
-    world.host_object_mut(transport).unwrap().chinook_ai = Some(ai);
+    world.host_object_mut(transport).unwrap().chinook_ai = Some(Box::new(ai));
 
     evacuate(&mut world);
     let flight_state = |world: &GameLogic| {

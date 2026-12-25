@@ -83,14 +83,14 @@ fn authored_passenger_selects_secondary_for_air_and_keeps_worlds_isolated() {
     let (mut peer, peer_rider, peer_target) = passenger_world(true, 120.0, 23);
     let before = owner.host_object(target).unwrap().health.current;
     owner
-        .try_transport_passenger_residual_fire_with_effects(
+        .try_transport_passenger_fire_with_effects(
             rider,
             &mut crate::game_logic::ScriptPresentationEffects::default(),
         )
         .expect("transport passenger fire");
     assert_eq!(owner.host_object(target).unwrap().health.current, before - 37.0);
     assert_eq!(peer.host_object(peer_target).unwrap().health.current, before);
-    peer.try_transport_passenger_residual_fire_with_effects(
+    peer.try_transport_passenger_fire_with_effects(
         peer_rider,
         &mut crate::game_logic::ScriptPresentationEffects::default(),
     )
@@ -105,7 +105,7 @@ fn authored_passenger_uses_primary_for_ground_and_cannot_reach_outside_selected_
         let (peer, _, peer_target) = passenger_world(air, distance, 23);
         let before = owner.host_object(target).unwrap().health.current;
         owner
-            .try_transport_passenger_residual_fire_with_effects(
+            .try_transport_passenger_fire_with_effects(
                 rider,
                 &mut crate::game_logic::ScriptPresentationEffects::default(),
             )
@@ -124,7 +124,7 @@ fn authored_passenger_chooses_nearest_eligible_target_with_its_own_slot() {
     let air_health = world.host_object(air).unwrap().health.current;
     let ground_health = world.host_object(ground).unwrap().health.current;
     world
-        .try_transport_passenger_residual_fire_with_effects(
+        .try_transport_passenger_fire_with_effects(
             rider,
             &mut crate::game_logic::ScriptPresentationEffects::default(),
         )

@@ -144,7 +144,7 @@ impl GameLogic {
             obj.set_actively_constructing(true);
         }
 
-        // Dozer structure-repair residual: heal HP over time while in range.
+        // Dozer structure-repair: heal HP over time while in range.
         // C++ DozerAIUpdate.cpp:694-699 percent heal, no 8.75 HP/s floor.
         // C++ DozerAIUpdate.cpp:670: ACTIVELY_CONSTRUCTING only at the dock.
         let max_hp = self
@@ -184,10 +184,10 @@ impl GameLogic {
             return Ok(());
         }
         if healed {
-            self.record_structure_repair_residual_heal();
+            self.record_structure_repair_heal();
         }
         if target_full {
-            // C++ DOZER:RepairComplete residual.
+            // C++ DOZER:RepairComplete.
             let msg = "DOZER:RepairComplete";
             self.queue_radar_message_at(msg, repair_pos, radar_notifications::RadarKind::Generic);
             #[cfg(test)] { self.repair_complete_events = self.repair_complete_events.saturating_add(1); }
@@ -378,7 +378,7 @@ impl GameLogic {
         }
         if !repair_continues {
             let passthrough = self.objects.get(&support_target_id).is_some_and(|dock| {
-                crate::game_logic::host_dock_contain_exit_heal_residual::dock_allows_passthrough(
+                crate::game_logic::host_dock_contain_exit_heal::dock_allows_passthrough(
                     &dock.template_name,
                 )
             });
@@ -406,7 +406,7 @@ impl GameLogic {
         }
 
         if vehicle_healed {
-            self.record_vehicle_repair_residual_heal();
+            self.record_vehicle_repair_heal();
         }
         Ok(())
     }

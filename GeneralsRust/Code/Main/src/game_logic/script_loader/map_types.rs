@@ -62,7 +62,7 @@ impl PlacedObject {
     }
 }
 
-/// C++ SidesList build-list entry residual (skirmish army / base placements).
+/// C++ SidesList build-list entry (skirmish army / base placements).
 #[derive(Debug, Clone)]
 pub struct SideBuildEntry {
     pub building_name: String,

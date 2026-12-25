@@ -179,7 +179,7 @@ impl GameLogic {
             actor.owner_player_id,
         );
         self.verify_factory_birth(id, birth)?;
-        self.apply_researched_player_upgrade_residuals_to_object_with_interpreter(
+        self.apply_researched_player_upgrade_to_object_with_interpreter(
             id,
             interpreter,
             ui,

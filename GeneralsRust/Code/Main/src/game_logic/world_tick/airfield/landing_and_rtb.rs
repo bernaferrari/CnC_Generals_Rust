@@ -299,7 +299,7 @@ impl GameLogic {
         let pad = if let Some(info) = ppinfo {
             info.parking_space
         } else {
-            use crate::game_logic::host_dock_contain_exit_heal_residual::PARKING_PLACE_RUNWAY_PREP_SPACING;
+            use crate::game_logic::host_dock_contain_exit_heal::PARKING_PLACE_RUNWAY_PREP_SPACING;
             let mut pad = airfield_position;
             if let Some(index) = runway_index {
                 let runway_count = metadata.runway_count().unwrap_or(1);
@@ -361,7 +361,7 @@ impl GameLogic {
                 && jet.movement.target_position.is_none()
                 && jet.ai_state() == AIState::Moving
         });
-        use crate::game_logic::host_dock_contain_exit_heal_residual::PARKING_PLACE_RUNWAY_PREP_SPACING;
+        use crate::game_logic::host_dock_contain_exit_heal::PARKING_PLACE_RUNWAY_PREP_SPACING;
         let apron_reach_sq = {
             let pad_reach =
                 horiz_dist_sq(airfield_position, pad).sqrt() + PARKING_PLACE_RUNWAY_PREP_SPACING;

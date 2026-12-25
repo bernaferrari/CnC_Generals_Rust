@@ -148,7 +148,7 @@ impl GameLogic {
                             let owned_victim_id = target.id;
                             let owned_damage_type =
                                 crate::game_logic::host_poisoned_behavior::poison_weapon_damage_type();
-                            self.apply_residual_damage_owned_with_effects(
+                            self.apply_settled_damage_owned_with_effects(
                                 owned_victim_id,
                                 hit.damage,
                                 Some(plan.source_object),
@@ -189,7 +189,7 @@ impl GameLogic {
     }
 
     #[cfg(test)]
-    /// C++ PoisonFieldAnthraxBomb / PoisonFieldLarge ThingFactory Object residual.
+    /// C++ PoisonFieldAnthraxBomb / PoisonFieldLarge ThingFactory Object.
     pub fn spawn_anthrax_toxin_field_objects_for_new_fields(&mut self) {
         self.spawn_anthrax_toxin_field_objects_for_new_fields_with_effects(&mut Default::default())
     }
@@ -276,17 +276,17 @@ impl GameLogic {
                 self.create_object_with_script_effects(&tmpl, team, pos, None, effects)
             {
                 if let Some(o) = self.objects.get_mut(&oid) {
-                    o.anthrax_toxin_field = true;
+                    o.area_effect.anthrax_toxin_field = true;
                     o.note_producer(source);
-                    o.anthrax_toxin_field_expires_frame = Some(expires);
+                    o.area_effect.anthrax_toxin_field_expires_frame = Some(expires);
                     // Bind the receiving module now, not by a later global name peel.
                     if let Some(native) = &o.native_lifecycle {
                         let deadline = native.first_lifetime_deadline();
-                        if o.anthrax_toxin_field {
-                            o.anthrax_toxin_field_expires_frame = deadline;
+                        if o.area_effect.anthrax_toxin_field {
+                            o.area_effect.anthrax_toxin_field_expires_frame = deadline;
                         }
-                        if o.nuke_radiation_field {
-                            o.nuke_radiation_field_expires_frame = deadline;
+                        if o.area_effect.nuke_radiation_field {
+                            o.area_effect.nuke_radiation_field_expires_frame = deadline;
                         }
                     } else {
                         o.lifetime_update = Some(
@@ -311,7 +311,7 @@ impl GameLogic {
     }
 
     #[cfg(test)]
-    /// C++ NukeRadiationFieldWeapon ThingFactory Object residual.
+    /// C++ NukeRadiationFieldWeapon ThingFactory Object.
     pub fn spawn_nuke_radiation_field_objects_for_new_fields(&mut self) {
         self.spawn_nuke_radiation_field_objects_for_new_fields_with_effects(&mut Default::default())
     }
@@ -343,7 +343,7 @@ impl GameLogic {
         }
         if !self.templates.contains_key(NUKE_RADIATION_OBJECT_NAME) {
             let mut t = ThingTemplate::new(NUKE_RADIATION_OBJECT_NAME);
-            // C++ NukeRadiationFieldWeapon retail Object residual
+            // C++ NukeRadiationFieldWeapon retail Object
             // (radiation.rs NUKE_RADIATION_KIND_OF / NUKE_RADIATION_ARMOR):
             // KindOf IMMOBILE CLEANUP_HAZARD INERT NO_COLLIDE so the ambulance
             // CleanupHazardUpdate partition scan targets the field, and
@@ -375,17 +375,17 @@ impl GameLogic {
                 effects,
             ) {
                 if let Some(o) = self.objects.get_mut(&oid) {
-                    o.nuke_radiation_field = true;
+                    o.area_effect.nuke_radiation_field = true;
                     o.note_producer(source);
-                    o.nuke_radiation_field_expires_frame = Some(expires);
+                    o.area_effect.nuke_radiation_field_expires_frame = Some(expires);
                     // Bind the receiving module now, not by a later global name peel.
                     if let Some(native) = &o.native_lifecycle {
                         let deadline = native.first_lifetime_deadline();
-                        if o.anthrax_toxin_field {
-                            o.anthrax_toxin_field_expires_frame = deadline;
+                        if o.area_effect.anthrax_toxin_field {
+                            o.area_effect.anthrax_toxin_field_expires_frame = deadline;
                         }
-                        if o.nuke_radiation_field {
-                            o.nuke_radiation_field_expires_frame = deadline;
+                        if o.area_effect.nuke_radiation_field {
+                            o.area_effect.nuke_radiation_field_expires_frame = deadline;
                         }
                     } else {
                         o.lifetime_update = Some(

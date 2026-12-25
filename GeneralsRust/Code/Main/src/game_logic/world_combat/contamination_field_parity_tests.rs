@@ -45,7 +45,7 @@ fn nuke_cannon_medium_radiation_admits_bounding_sphere_edge_and_sources_field_ob
         .unwrap();
     logic.objects.get_mut(&admitted).unwrap().health.current = 1.0;
 
-    logic.nuke_cannon_residual.spawn_radiation_zone(
+    logic.nuke_cannon_registry.spawn_radiation_zone(
         source,
         Team::China,
         Vec3::ZERO,
@@ -53,7 +53,7 @@ fn nuke_cannon_medium_radiation_admits_bounding_sphere_edge_and_sources_field_ob
     );
     logic.update_nuke_cannon_radiation_zones().unwrap();
 
-    let field_object = logic.nuke_cannon_residual.active_zones()[0]
+    let field_object = logic.nuke_cannon_registry.active_zones()[0]
         .object_id
         .expect("field object bound before first tick");
     assert_eq!(
@@ -145,7 +145,7 @@ fn toxin_tractor_poison_damages_landed_aircraft_by_bounding_sphere_and_sources_f
         Team::GLA,
         Vec3::ZERO,
         logic.frame,
-        crate::game_logic::host_toxin_tractor::AnthraxResidualTier::None,
+        crate::game_logic::host_toxin_tractor::AnthraxFieldTier::None,
     );
     logic
         .update_toxin_tractor_poison_zones_with_effects(

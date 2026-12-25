@@ -135,7 +135,7 @@ impl GameLogic {
                 }
             } else {
                 self.queue_railroad_impact(train_id, other_id, contact_point);
-                self.apply_residual_damage_owned_with_effects(
+                self.apply_settled_damage_owned_with_effects(
                     other_id,
                     speed * 10.0,
                     Some(train_id),
@@ -221,7 +221,7 @@ impl GameLogic {
         };
         let physics = owns_contact_physics(victim);
         let bounce = if physics {
-            &victim.bounce_sound_name
+            &victim.landing_bounce.sound_name
         } else {
             ""
         };
@@ -240,7 +240,7 @@ impl GameLogic {
         } else {
             point
         };
-        let volume = leftover_railroad_impact_volume(
+        let volume = railroad_impact_volume(
             victim.movement.velocity.length(),
             victim.physics_get_mass().abs(),
             physics,

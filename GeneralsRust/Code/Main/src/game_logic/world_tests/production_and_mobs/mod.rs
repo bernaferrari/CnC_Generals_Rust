@@ -9,27 +9,27 @@ use super::helpers::*;
 // -----------------------------------------------------------------------
 
 // -----------------------------------------------------------------------
-// China Nuke Cannon primary residual (area + medium radiation)
+// China Nuke Cannon primary (area + medium radiation)
 // Fail-closed: not full projectile lob / DeployStyleAIUpdate.
 // -----------------------------------------------------------------------
 
 // -----------------------------------------------------------------------
-// GLA Battle Bus residual (capacity 8 + passenger fire + armed-riders weapon set)
+// GLA Battle Bus (capacity 8 + passenger fire + armed-riders weapon set)
 // Fail-closed: not SlowDeath undeath SECOND_LIFE / multi-door exit matrix.
 // -----------------------------------------------------------------------
 
 // -----------------------------------------------------------------------
-// GLA Tunnel Network residual (shared MaxTunnelCapacity=10, cross-tunnel exit)
+// GLA Tunnel Network (shared MaxTunnelCapacity=10, cross-tunnel exit)
 // Fail-closed: not GuardTunnelNetwork AI / CaveSystem / TimeForFullHeal.
 // -----------------------------------------------------------------------
 
 // -----------------------------------------------------------------------
-// AirF Combat Chinook residual (capacity 8 + passenger fire + armed-riders)
+// AirF Combat Chinook (capacity 8 + passenger fire + armed-riders)
 // Fail-closed: not ChinookAIUpdate ropes / supply / rappel / combat drop.
 // -----------------------------------------------------------------------
 
 // -----------------------------------------------------------------------
-// China Listening Outpost residual (detect 300 + transport 2 + TankHunter payload)
+// China Listening Outpost (detect 300 + transport 2 + TankHunter payload)
 // Fail-closed: not IR FX / multi-door / RIDERS_ATTACKING uncloak matrix.
 // -----------------------------------------------------------------------
 

@@ -17,7 +17,7 @@ impl GameLogic {
     }
 
     #[cfg(test)]
-    /// C++ NeutronMissileUpdate::update residual.
+    /// C++ NeutronMissileUpdate::update.
     pub fn update_neutron_missile_flights(&mut self) -> generals_sim::GameLogicResult<()> {
         self.update_neutron_missile_flights_with_effects(
             &mut crate::game_logic::ScriptPresentationEffects::default(),
@@ -416,7 +416,7 @@ impl GameLogic {
             SCUD_STORM_PRIMARY_RADIUS, SCUD_STORM_SECONDARY_RADIUS,
         };
 
-        // ClipSize staggered launches residual.
+        // ClipSize staggered launches.
         self.spawn_due_scud_storm_missiles_with_effects(presentation_effects);
 
         let ids: Vec<ObjectId> = self
@@ -518,7 +518,7 @@ impl GameLogic {
                             }
                         }
                     }
-                    // Also accept Upgrade_ naming via sciences list residual.
+                    // Also accept Upgrade_ naming via sciences list.
                     ScudStormAnthraxTier::highest_from_upgrades(names.iter().map(|s| s.as_str()))
                 };
                 // ScudStormDamageWeapon primary + secondary residual at scatter impact.
@@ -534,7 +534,7 @@ impl GameLogic {
                     })
                     .unwrap_or(false);
                 if chem_primary {
-                    // Toxin primary blast residual (use secondary damage as toxin splash).
+                    // Toxin primary blast (use secondary damage as toxin splash).
                     self.apply_fuel_air_radius_damage_with_effects(
                         id,
                         producer,
@@ -569,7 +569,7 @@ impl GameLogic {
                         presentation_effects,
                     )?;
                 }
-                // DeathFire OCL poison field residual (OCL_PoisonFieldLarge / upgraded).
+                // DeathFire OCL poison field (OCL_PoisonFieldLarge / upgraded).
                 let _ = self
                     .special_power_strikes
                     .spawn_scud_poison_field_with_tier(
@@ -604,7 +604,7 @@ impl GameLogic {
         }
         let mut template = ThingTemplate::new(payload_object);
         template.set_health(100.0).add_kind_of(KindOf::Projectile);
-        // Retail WeaponObjects.ini CarpetBomb / ChinaCarpetBomb residual
+        // Retail WeaponObjects.ini CarpetBomb / ChinaCarpetBomb
         // modules: HeightDieUpdate TargetHeight 1 plus
         // FireWeaponWhenDeadBehavior DeathWeapon. INI-loaded templates carry
         // these from data; this fallback arms the same native lifecycle so
@@ -650,7 +650,7 @@ impl GameLogic {
     }
 
     #[cfg(test)]
-    /// C++ SUPERWEAPON_CarpetBomb DeliverPayload residual.
+    /// C++ SUPERWEAPON_CarpetBomb DeliverPayload.
     pub fn spawn_carpet_bomb_flight(
         &mut self,
         source_id: ObjectId,
@@ -723,9 +723,9 @@ impl GameLogic {
         )?;
         if let Some(o) = self.objects.get_mut(&tid) {
             o.note_producer(source_id);
-            o.cargo_delivery = Some(CargoDelivery::start(
+            o.cargo_delivery = Some(Box::new(CargoDelivery::start(
                 edge, target, self.world_min, self.world_max, CargoPayload::CarpetBombs,
-            ));
+            )));
             o.set_orientation_with_partition_owner(dz.p_atan2(dx), &mut self.partition_manager);
         }
         self.carpet_bomb_flight_reg.record_transport();
@@ -753,7 +753,7 @@ impl GameLogic {
                 if let Some(o) = self.objects.get_mut(&bid) {
                     o.producer_id = Some(tid);
                     o.contained_by = Some(tid);
-                    o.carpet_bomb_payload = true;
+                    o.payload.carpet_bomb_payload = true;
                 }
                 payload_ids.push(bid.0);
             }
@@ -897,7 +897,7 @@ impl GameLogic {
             pos.y += CARPET_BOMB_DROP_OFFSET_Z;
             if let Some(o) = self.objects.get_mut(&bid) {
                 o.contained_by = None;
-                o.carpet_bomb_payload = true;
+                o.payload.carpet_bomb_payload = true;
                 o.movement.velocity = Vec3::new(0.0, -15.0, 0.0);
                 let _ = o.set_smart_bomb_target(target);
             }
@@ -939,7 +939,7 @@ impl GameLogic {
             .objects
             .registered()
             .filter(|(_, o)| {
-                o.carpet_bomb_payload && o.contained_by.is_none() && o.is_alive()
+                o.payload.carpet_bomb_payload && o.contained_by.is_none() && o.is_alive()
             })
             .map(|(id, _)| *id)
             .collect();
@@ -947,7 +947,7 @@ impl GameLogic {
             let Some(o) = self.objects.get_mut(&id) else {
                 continue;
             };
-            if !o.is_alive() || !o.carpet_bomb_payload {
+            if !o.is_alive() || !o.payload.carpet_bomb_payload {
                 continue;
             }
             let mut p = o.get_position();
@@ -960,7 +960,7 @@ impl GameLogic {
                 presentation_effects,
             );
         }
-        // Impact accounting residual: a released payload whose object died
+        // Impact accounting: a released payload whose object died
         // (native HeightDie kill) or left the world completed its warhead
         // lifecycle exactly once.
         let mut completed: Vec<u32> = Vec::new();
@@ -994,7 +994,7 @@ impl GameLogic {
                 .unwrap_or(Vec3::ZERO);
             self.carpet_bomb_flight_reg.impact_counted.push(payload);
             self.carpet_bomb_flight_reg.record_impact();
-            // Strike bookkeeping residual: the authored warhead applies its
+            // Strike bookkeeping: the authored warhead applies its
             // own damage through the weapon pipeline, so exact per-wave
             // damage statistics are no longer invented here; wave counting
             // still completes the queued strike.
@@ -1014,7 +1014,7 @@ impl GameLogic {
     }
 
     #[cfg(test)]
-    /// C++ SUPERWEAPON_A10ThunderboltMissileStrike DeliverPayload residual.
+    /// C++ SUPERWEAPON_A10ThunderboltMissileStrike DeliverPayload.
     /// CREATE_AT_EDGE_NEAR_SOURCE + FormationSize 1/2/3 AmericaJetA10Thunderbolt.
     pub fn spawn_a10_strike_flight(
         &mut self,
@@ -1189,7 +1189,7 @@ impl GameLogic {
             let Some(transport) = self.objects.get_mut(&tid) else {
                 continue;
             };
-            transport.a10_strike_transport = Some(data);
+            transport.a10_strike_transport = Some(Box::new(data));
             let bound = self.a10_strike_flight_reg.bind_transport(delivery_id, tid);
             assert!(bound, "new A10 transport ID must bind exactly once");
             let identity = &self
@@ -1220,7 +1220,7 @@ impl GameLogic {
         first
     }
 
-    /// C++ TerrainLogic::findClosestEdgePoint residual (world_min/max).
+    /// C++ TerrainLogic::findClosestEdgePoint (world_min/max).
     pub fn closest_map_edge_point(&self, pos: Vec3) -> Vec3 {
         let min = self.world_min;
         let max = self.world_max;

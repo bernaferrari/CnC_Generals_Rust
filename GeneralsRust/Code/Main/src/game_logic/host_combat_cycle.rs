@@ -1,10 +1,10 @@
-//! Host GLA Combat Cycle / Combat Bike residual (rider weapon switch).
+//! Host GLA Combat Cycle / Combat Bike (rider weapon switch).
 //!
 //! - `RiderChangeContain` capacity: Slots = **1**, infantry only residual.
 //! - Retail WeaponSet Conditions=None has PRIMARY **NONE** until a rider is present.
 //! - InitialPayload and rider weapon selection come from authored containment
 //!   and WeaponSet data, not a template-name default.
-//! - Rider weapon switch residual (visible bike fires rider weapon):
+//! - Rider weapon switch (visible bike fires rider weapon):
 //!   - Rider2 Rebel: `GLARebelBikerMachineGun` (8 dmg / 150 range / 100ms / clip 6)
 //!   - Rider3 TunnelDefender / RPG: `TunnelDefenderBikerRocketWeapon`
 //!     (40 dmg / 175 range / min 5 / AA residual)
@@ -12,7 +12,7 @@
 //!   - Rider5 Terrorist: suicide residual (binds short-range self-detonation residual;
 //!     real area damage via `SuicideBikeBomb` residual 700/20 + 100/50)
 //!   - Rider1 Worker / Rider6 Hijacker / Rider7 Saboteur: no combat weapon residual
-//! - Empty bike residual: primary weapon cleared (PRIMARY NONE).
+//! - Empty bike: primary weapon cleared (PRIMARY NONE).
 
 use super::Weapon;
 
@@ -29,14 +29,14 @@ pub const TERRORIST_SUICIDE_WEAPON: &str = "TerroristSuicideWeapon";
 #[cfg(test)]
 pub const COMBAT_CYCLE_TRANSPORT_SLOTS: usize = 1;
 
-/// Rebel biker MG residual.
+/// Rebel biker MG.
 pub const REBEL_MG_DAMAGE: f32 = 8.0;
 pub const REBEL_MG_RANGE: f32 = 150.0;
 /// 100ms → 3 frames @ 30 FPS.
 pub const REBEL_MG_DELAY_FRAMES: u32 = 3;
 pub const REBEL_MG_CLIP: u32 = 6;
 
-/// Tunnel defender biker rocket residual.
+/// Tunnel defender biker rocket.
 pub const RPG_DAMAGE: f32 = 40.0;
 pub const RPG_RANGE: f32 = 175.0;
 pub const RPG_MIN_RANGE: f32 = 5.0;
@@ -45,7 +45,7 @@ pub const RPG_SPLASH: f32 = 5.0;
 /// 1000ms → 30 frames @ 30 FPS.
 pub const RPG_DELAY_FRAMES: u32 = 30;
 
-/// Jarmen Kell biker sniper residual.
+/// Jarmen Kell biker sniper.
 pub const KELL_DAMAGE: f32 = 180.0;
 pub const KELL_RANGE: f32 = 225.0;
 /// 750ms → 23 frames @ 30 FPS (ceil 22.5).
@@ -146,11 +146,11 @@ pub fn rider_from_template_name(template_name: &str) -> CombatCycleRider {
     if n.contains("rebel") {
         return CombatCycleRider::Rebel;
     }
-    // Unknown infantry residual: treat as no combat weapon.
+    // Unknown infantry: treat as no combat weapon.
     CombatCycleRider::None
 }
 
-/// Weapon template name for rider residual (None when no combat weapon).
+/// Weapon template name for rider (None when no combat weapon).
 pub fn combat_cycle_weapon_name_for_rider(rider: CombatCycleRider) -> Option<&'static str> {
     match rider {
         CombatCycleRider::Rebel => Some(REBEL_BIKER_MG),
@@ -169,7 +169,7 @@ pub fn delay_frames_to_reload_secs(delay_frames: u32) -> f32 {
     (delay_frames.max(1) as f32) / 30.0
 }
 
-/// C++ Weapon::transferNextShotStatsFrom residual (last_fire_time).
+/// C++ Weapon::transferNextShotStatsFrom (last_fire_time).
 pub fn transfer_next_shot_last_fire_time(from: f32, to: &mut Weapon) {
     to.last_fire_time = from;
 }
@@ -366,7 +366,7 @@ mod tests {
     }
 
     #[test]
-    fn rider_weapons_residual() {
+    fn rider_weapons() {
         assert!(combat_cycle_weapon_for_rider(CombatCycleRider::None).is_none());
         assert!(combat_cycle_weapon_for_rider(CombatCycleRider::Worker).is_none());
         let rebel = combat_cycle_weapon_for_rider(CombatCycleRider::Rebel).expect("rebel");

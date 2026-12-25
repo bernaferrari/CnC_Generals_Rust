@@ -183,13 +183,13 @@ fn dead_behavior_fires_once_and_skips_under_construction() {
         logic
             .host_object(source)
             .expect("source")
-            .fire_weapon_when_dead_fired
+            .death_effects.fire_weapon_when_dead_fired
     );
     let second = logic.execute_temporary_weapon_on_die_with_effects(source, &mut Default::default()).unwrap();
     assert_eq!(second, 0);
 
     if let Some(object) = logic.objects.get_mut(&source) {
-        object.fire_weapon_when_dead_fired = false;
+        object.death_effects.fire_weapon_when_dead_fired = false;
         object.status.under_construction = true;
     }
     assert_eq!(logic.execute_temporary_weapon_on_die_with_effects(source, &mut Default::default()).unwrap(), 0);
@@ -369,7 +369,7 @@ fn dead_behavior_store_miss_does_not_stamp_fired() {
         !logic
             .host_object(source)
             .expect("source")
-            .fire_weapon_when_dead_fired,
+            .death_effects.fire_weapon_when_dead_fired,
         "a missing authored weapon must not report a successful firing"
     );
 }
@@ -418,7 +418,7 @@ fn retail_named_authored_die_health(modules: Vec<FireWeaponWhenDeadMetadata>) ->
         actual_damage_clipped: 100.0,
     };
     logic.mark_object_for_destruction_with_topple(source, None, input, None).unwrap();
-    assert!(!logic.objects[&source].fire_weapon_when_dead_fired);
+    assert!(!logic.objects[&source].death_effects.fire_weapon_when_dead_fired);
     let health_after_callbacks = logic.objects[&victim].health.current;
     logic.fire_temporary_weapons_for_pending_deaths().unwrap();
     logic.process_destroy_list();

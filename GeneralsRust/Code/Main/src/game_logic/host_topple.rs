@@ -1,4 +1,4 @@
-//! Host ToppleUpdate residual (trees / crushable props).
+//! Host ToppleUpdate (trees / crushable props).
 //!
 //! C++: `ToppleUpdate` + `Object::topple` + collide-driven topple when crusher_level > 1.
 //! - Upright → Falling → Down state machine
@@ -121,7 +121,7 @@ impl HostToppleData {
         self.state == HostToppleState::Upright
     }
 
-    /// C++ ToppleUpdate::applyTopplingForce residual.
+    /// C++ ToppleUpdate::applyTopplingForce.
     /// Returns true if object should be killed immediately (killWhenStartToppled).
     pub fn apply_toppling_force(
         &mut self,
@@ -330,7 +330,7 @@ pub struct AuthoredTopplePeel {
     pub bounce_fx: String,
 }
 
-/// NatureProp ToppleUpdate residual: trees leave a `{Name}Stump` and play tree FX.
+/// NatureProp ToppleUpdate: trees leave a `{Name}Stump` and play tree FX.
 pub fn authored_topple_for_template(name: &str) -> AuthoredTopplePeel {
     if !is_topple_capable_template(name) {
         return AuthoredTopplePeel::default();
@@ -358,7 +358,7 @@ pub fn authored_topple_for_template(name: &str) -> AuthoredTopplePeel {
     }
 }
 
-/// C++ onCollide residual: crusher_level > 1 can topple.
+/// C++ onCollide: crusher_level > 1 can topple.
 pub fn crusher_can_topple(crusher_level: u8) -> bool {
     crusher_level > 1
 }

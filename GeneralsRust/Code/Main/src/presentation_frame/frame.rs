@@ -243,11 +243,11 @@ pub struct PresentationFrame {
     #[cfg(feature = "game_client")]
     #[serde(skip)]
     pub(crate) w3d_ghost_scene: Option<game_client::render_bridge::FrozenGhostSceneFrame>,
-    /// Host sim clock residual (seconds) for UI time readout.
+    /// Host sim clock (seconds) for UI time readout.
     pub total_play_time_seconds: f32,
-    /// Host AI difficulty residual (save metadata).
+    /// Host AI difficulty (save metadata).
     pub ai_difficulty: crate::ai::AIDifficulty,
-    /// Host game mode residual (restart/save metadata).
+    /// Host game mode (restart/save metadata).
     pub game_mode: crate::game_logic::GameMode,
     pub objects: FrameObjects,
     /// Completed poses for actors whose orientation needs more than yaw. This is
@@ -290,29 +290,29 @@ pub struct PresentationFrame {
     #[serde(default)]
     pub(crate) local_groups: [Vec<crate::game_logic::ObjectId>; 10],
     pub local_power: i32,
-    /// Host Player::power_produced residual (energy bar numerator side).
+    /// Host Player::power_produced (energy bar numerator side).
     pub local_power_produced: i32,
-    /// Host Player::power_consumed residual (energy bar demand side).
+    /// Host Player::power_consumed (energy bar demand side).
     pub local_power_consumed: i32,
     pub local_color_rgb: (u8, u8, u8),
-    /// Local player still alive residual.
+    /// Local player still alive.
     pub local_is_alive: bool,
-    /// Radar provider count residual (CommandCenter / RadarVan).
+    /// Radar provider count (CommandCenter / RadarVan).
     pub local_radar_count: i32,
-    /// Script/power radar disable residual.
+    /// Script/power radar disable.
     pub local_radar_disabled: bool,
-    /// GLA cash bounty percent residual (0..1).
+    /// GLA cash bounty percent (0..1).
     pub local_cash_bounty_percent: f32,
-    /// C++ Player::m_rankLevel residual (1-based).
+    /// C++ Player::m_rankLevel (1-based).
     pub local_rank_level: u32,
-    /// C++ Player::m_skillPoints residual (GeneralsExperience).
+    /// C++ Player::m_skillPoints (GeneralsExperience).
     pub local_skill_points: i32,
-    /// C++ Player::m_sciencePurchasePoints residual.
+    /// C++ Player::m_sciencePurchasePoints.
     pub local_science_purchase_points: i32,
     /// ControlBar rank progress residual 0..100
     /// (`(skill - levelDown) * 100 / (levelUp - levelDown)`).
     pub local_rank_progress_percent: i32,
-    /// Unlocked science names residual (capped).
+    /// Unlocked science names (capped).
     pub local_unlocked_sciences: Vec<String>,
     /// Exact purchase-button rows, frozen from the receiving local player.
     #[cfg(feature = "game_client")]
@@ -343,32 +343,32 @@ pub struct PresentationFrame {
         std::collections::HashMap<u32, generals_presentation::hud::StructureInventoryOccupant>,
     #[serde(skip)]
     pub(crate) disabled_only_underpowered: std::collections::HashSet<u32>,
-    /// InGameUI PublicTimer superweapon countdown residual (local player).
+    /// InGameUI PublicTimer superweapon countdown (local player).
     /// Fail-closed: not full font flash / multi-CC SW map / script hide.
     pub superweapon_timers: Vec<PresentationSuperweaponTimer>,
     /// Selected producer CanMake residual cameos (ControlBar HelpBox feed).
     pub can_make_cameos: Vec<PresentationCanMakeCameo>,
     /// Selected producer object id residual for can_make_cameos.
     pub can_make_producer_id: Option<u32>,
-    /// C++ getCommandAvailability restrict-A residual (dock/battle plan/overcharge).
+    /// C++ getCommandAvailability restrict-A (dock/battle plan/overcharge).
     #[serde(default)]
     pub restrict_a: PresentationRestrictA,
     #[serde(skip)]
     pub(crate) selected_restrict_a: std::collections::HashMap<ObjectId, PresentationRestrictA>,
 
-    /// Queued upgrade template names residual (capped).
+    /// Queued upgrade template names (capped).
     pub local_queued_upgrades: Vec<String>,
-    /// Live player completed upgrade names residual (capped).
+    /// Live player completed upgrade names (capped).
     pub local_completed_upgrades: Vec<String>,
     pub selected: Vec<ObjectId>,
     pub events: Vec<PresentationEvent>,
     pub match_over: bool,
     pub victory_label: Option<String>,
-    /// Players defeated this evaluate residual (C++ defeat notification queue).
+    /// Players defeated this evaluate (C++ defeat notification queue).
     pub defeated_player_ids: Vec<u32>,
     /// Alliance state-change residual from victory evaluate.
     pub alliance_events: Vec<crate::game_logic::AllianceNotification>,
-    /// Host VictorySummary residual (mission/duration/player results).
+    /// Host VictorySummary (mission/duration/player results).
     /// Fail-closed: stats tables frozen at evaluate; not live re-aggregate.
     /// Skipped in serde (Duration/player payload is host snapshot residual only).
     #[serde(skip)]
@@ -377,54 +377,54 @@ pub struct PresentationFrame {
     pub beacons: Vec<Vec3>,
     /// Beacons placed this frame (HUD bloom residual).
     pub new_beacons: Vec<Vec3>,
-    /// Active script broadcast texts residual.
+    /// Active script broadcast texts.
     pub script_messages: Vec<String>,
-    /// New script messages this frame residual.
+    /// New script messages this frame.
     pub new_script_messages: Vec<String>,
-    /// Cinematic letterbox residual.
+    /// Cinematic letterbox.
     pub cinematic_letterbox: bool,
-    /// Cinematic overlay text residual.
+    /// Cinematic overlay text.
     pub cinematic_text: Option<String>,
     /// Remaining lifetime for cinematic text (ms residual).
     pub cinematic_text_remaining_ms: Option<i32>,
     /// C++ FONT_NAME leftover (`Name - Size:N [Bold]`).
     #[serde(default)]
     pub cinematic_font: Option<String>,
-    /// Military caption residual.
+    /// Military caption.
     pub military_caption: Option<String>,
     /// Remaining lifetime for military caption (ms residual).
     pub military_caption_remaining_ms: Option<i32>,
-    /// Effective radar available residual (forced || enabled && has_radar).
+    /// Effective radar available (forced || enabled && has_radar).
     pub radar_ui_enabled: bool,
-    /// Script radar forced residual.
+    /// Script radar forced.
     pub radar_forced: bool,
-    /// Mission objectives residual (ObjectiveDisplay clone).
+    /// Mission objectives (ObjectiveDisplay clone).
     pub objectives: Vec<crate::ui::objectives::ObjectiveDisplay>,
-    /// Pending script movie name residual.
+    /// Pending script movie name.
     pub pending_movie: Option<String>,
-    /// Pending radar movie name residual.
+    /// Pending radar movie name.
     pub pending_radar_movie: Option<String>,
-    /// Pending music-stop request residual.
+    /// Pending music-stop request.
     pub pending_music_stop: bool,
-    /// Pending popup message texts residual (fail-closed layout).
+    /// Pending popup message texts (fail-closed layout).
     pub pending_popup_messages: Vec<PresentationPopupMessage>,
-    /// Script time-freeze residual.
+    /// Script time-freeze.
     pub script_time_frozen: bool,
-    /// Script camera time-freeze residual.
+    /// Script camera time-freeze.
     pub script_camera_time_frozen: bool,
-    /// Combined simulation freeze residual.
+    /// Combined simulation freeze.
     pub time_frozen_for_simulation: bool,
-    /// Wave 251: host visual speed residual (render/update timing).
+    /// Host visual speed (render/update timing).
     pub visual_speed_multiplier: f32,
-    /// Wave 252: script default camera max height residual.
+    /// Script default camera max height.
     pub script_default_camera_max_height: f32,
-    /// Wave 252: script default camera pitch residual.
+    /// Script default camera pitch.
     pub script_default_camera_pitch: f32,
-    /// Pending script FPS limit residual.
+    /// Pending script FPS limit.
     pub script_fps_limit: Option<i32>,
     /// Persistent owning-view guardband configuration (x,y world-space bias).
     pub view_guardband: Option<(f32, f32)>,
-    /// Pending camera focus residual.
+    /// Pending camera focus.
     pub camera_focus: Option<[f32; 3]>,
     pub camera_focus_previous_target: Option<[f32; 3]>,
     /// Compatibility position observation; admitted follow uses exact frozen identity/facts.
@@ -434,14 +434,14 @@ pub struct PresentationFrame {
     pub(crate) camera_follow_object_id: Option<ObjectId>,
     #[serde(skip)]
     pub(crate) camera_follow_facts: Option<follow::FollowTargetFacts>,
-    /// Pending BW mode residual (enabled, frames).
+    /// Pending BW mode (enabled, frames).
     pub camera_bw_mode: Option<(bool, i32)>,
-    /// Pending camera shaker residual (epicenter xyz, amplitude, duration, radius).
+    /// Pending camera shaker (epicenter xyz, amplitude, duration, radius).
     pub camera_shakers: Vec<([f32; 3], f32, f32, f32)>,
-    /// Pending camera motion-blur request count residual.
+    /// Pending camera motion-blur request count.
     pub camera_motion_blur_count: usize,
     pub camera_motion_blur: Vec<crate::game_logic::mission_scripts::CameraMotionBlurRequest>,
-    /// Pending camera zoom residual (zoom, duration).
+    /// Pending camera zoom (zoom, duration).
     pub camera_zoom: Option<(f32, f32)>,
     pub camera_zoom_reset: bool,
     /// RESET_CAMERA duration in seconds. 0 = snap (legacy).
@@ -453,17 +453,17 @@ pub struct PresentationFrame {
     /// CAMERA_ZOOM ease-in/out seconds.
     #[serde(default)]
     pub camera_zoom_ease: (f32, f32),
-    /// Pending camera pitch residual (pitch, duration).
+    /// Pending camera pitch (pitch, duration).
     pub camera_pitch: Option<(f32, f32)>,
     /// CAMERA_PITCH ease-in/out seconds.
     #[serde(default)]
     pub camera_pitch_ease: (f32, f32),
-    /// Pending camera rotate residual (rotations, duration).
+    /// Pending camera rotate (rotations, duration).
     pub camera_rotate: Option<(f32, f32)>,
     /// ROTATE_CAMERA ease-in/out seconds.
     #[serde(default)]
     pub camera_rotate_ease: (f32, f32),
-    /// Pending look-toward residual.
+    /// Pending look-toward.
     pub camera_look_toward: Option<[f32; 3]>,
     /// Seconds remaining for the pending look-toward rotate (0 = snap).
     #[serde(default)]
@@ -477,22 +477,22 @@ pub struct PresentationFrame {
     /// LOCK_TETHER play radius. None means LOCK_FOLLOW.
     #[serde(default)]
     pub camera_tether_play: Option<f32>,
-    /// Pending slave-mode enable residual (template, bone).
+    /// Pending slave-mode enable (template, bone).
     pub camera_slave_enable: Option<(String, String)>,
     pub camera_slave_disable: bool,
-    /// Active script named timers residual (name, text, countdown).
+    /// Active script named timers (name, text, countdown).
     pub named_timers: Vec<(String, String, bool)>,
-    /// Cameo flash residual (button, count).
+    /// Cameo flash (button, count).
     pub cameo_flash: Vec<(String, i32)>,
-    /// Pending screen-shake intensities residual.
+    /// Pending screen-shake intensities.
     pub screen_shakes: Vec<i32>,
-    /// Script skybox enable residual.
+    /// Script skybox enable.
     pub script_skybox_enabled: bool,
-    /// Superweapon display enable residual.
+    /// Superweapon display enable.
     pub superweapon_display_enabled: bool,
-    /// Named-timer display shown residual.
+    /// Named-timer display shown.
     pub named_timer_display_shown: bool,
-    /// Hidden superweapon object ids residual.
+    /// Hidden superweapon object ids.
     pub superweapon_hidden_objects: Vec<u32>,
     /// Shell-map FOW bypass (`GameLogic::isInShellGame`) frozen at snapshot time.
     /// When true, unit FOW is forced fully visible and never-explored skip is off.
@@ -507,17 +507,17 @@ pub struct PresentationFrame {
     pub eva_base_under_attack_count: u32,
     pub eva_ally_under_attack_count: u32,
     pub fow_shell_bypass: bool,
-    /// Wave 557: host replay-mode residual (`GameLogic::isInReplayGame`) frozen at
+    /// Host replay-mode (`GameLogic::isInReplayGame`) frozen at
     /// snapshot time for FPS-limit / TiVO residual without live dual-read.
     pub in_replay_game: bool,
-    /// Wave 561: host fixed-step catch-up residual (`steps_run`) frozen at snapshot
+    /// Host fixed-step catch-up (`steps_run`) frozen at snapshot
     /// for runtime status without live dual-read mid-frame.
     pub logic_steps_run: u32,
-    /// Wave 564: host fixed-step budget residual frozen at snapshot.
+    /// Host fixed-step budget residual frozen at snapshot.
     pub logic_steps_budget_hit: bool,
-    /// Wave 564: host fixed-step accumulator residual (seconds) frozen at snapshot.
+    /// Host fixed-step accumulator (seconds) frozen at snapshot.
     pub logic_steps_accumulated_seconds: f32,
-    /// Wave 563: host ThingTemplate name keys frozen for train/UI residual
+    /// Host ThingTemplate name keys frozen for train/UI
     /// contains checks without dual-reading live `GameLogic::templates` mid-frame.
     /// Sorted; capped. Fail-closed: not full template body freeze / playable_claim.
     pub known_template_names: std::sync::Arc<Vec<String>>,
@@ -562,7 +562,7 @@ pub struct PresentationFrame {
     /// InGameUI world animations (MoneyPickUp Anim2D residual) frozen from host.
     /// Fail-closed: not full Anim2DCollection GPU draw.
     pub world_anims: Vec<PresentationWorldAnim>,
-    /// World/environment identity for lighting/shell/bounds/heightmap residual.
+    /// World/environment identity for lighting/shell/bounds/heightmap.
     /// Prefer this over live `GameLogic` during GPU collect/execute.
     pub world_env: PresentationWorldEnv,
     // Reserved positions and field names in the serialized frame.

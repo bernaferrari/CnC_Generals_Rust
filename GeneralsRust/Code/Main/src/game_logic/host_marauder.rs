@@ -1,8 +1,8 @@
-//! Host GLA Marauder Tank residual (salvage fire-rate tiers).
+//! Host GLA Marauder Tank (salvage fire-rate tiers).
 //!
 //! - Spawns with PRIMARY `MarauderTankGun` (dmg **60** / radius **5** / range **170**
 //!   / DelayBetweenShots **2000**ms).
-//! - Salvage weapon upgrade residual (`WEAPON_SALVAGER` / CRATEUPGRADE):
+//! - Salvage weapon upgrade (`WEAPON_SALVAGER` / CRATEUPGRADE):
 //!   - Tier 0: `MarauderTankGun` — 2000ms delay (60 frames @ 30 FPS)
 //!   - Tier 1 CRATEUPGRADE_ONE: `MarauderTankGunUpgradeOne` — 1500ms (45 frames),
 //!     WeaponSpeed residual 400
@@ -45,7 +45,7 @@ pub const MARAUDER_SPLASH_RADIUS: f32 = 5.0;
 /// Retail AttackRange (all tiers).
 #[cfg(test)]
 pub const MARAUDER_RANGE: f32 = 170.0;
-/// Retail ScatterRadiusVsInfantry residual.
+/// Retail ScatterRadiusVsInfantry.
 #[cfg(test)]
 pub const MARAUDER_SCATTER_VS_INFANTRY: f32 = 10.0;
 
@@ -198,7 +198,7 @@ pub fn marauder_splash_damage_at(is_intended_target: bool, distance_from_impact:
 
 /// Whether residual fire should apply Marauder residual path.
 #[cfg(test)]
-pub fn should_apply_marauder_residual(is_marauder: bool) -> bool {
+pub fn should_apply_marauder(is_marauder: bool) -> bool {
     is_marauder
 }
 
@@ -315,8 +315,8 @@ mod tests {
         assert!((marauder_splash_damage_at(true, 0.0) - 60.0).abs() < 0.01);
         assert!((marauder_splash_damage_at(false, 4.0) - 60.0).abs() < 0.01);
         assert!((marauder_splash_damage_at(false, 6.0)).abs() < 0.01);
-        assert!(should_apply_marauder_residual(true));
-        assert!(!should_apply_marauder_residual(false));
+        assert!(should_apply_marauder(true));
+        assert!(!should_apply_marauder(false));
     }
 
     #[test]

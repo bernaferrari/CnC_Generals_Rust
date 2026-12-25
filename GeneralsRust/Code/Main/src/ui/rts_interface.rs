@@ -119,7 +119,7 @@ pub struct UnitCommandPanel {
     visible: bool,
     selection_panel: ControlBarSelectionPanelState,
     selected_ids: Vec<ObjectId>,
-    /// Commands derived from PresentationFrame selection residual.
+    /// Commands derived from PresentationFrame selection.
     commands: Vec<UnitCommandButton>,
 }
 
@@ -158,7 +158,7 @@ impl UnitCommandPanel {
         self.visible = self.selection_panel.visible && !self.selected_ids.is_empty();
     }
 
-    /// Replace command buttons from presentation residual (no live GameLogic).
+    /// Replace command buttons from presentation (no live GameLogic).
     pub fn apply_commands(&mut self, commands: Vec<UnitCommandButton>) {
         self.commands = commands;
         if !self.commands.is_empty() {
@@ -226,7 +226,7 @@ mod tests {
     use crate::game_logic::ObjectId;
 
     #[test]
-    fn activate_command_maps_upgrade_and_respects_enabled_residual() {
+    fn activate_command_maps_upgrade_and_respects_enabled() {
         let mut panel = UnitCommandPanel::new();
         panel.apply_selection_panel(
             ControlBarSelectionPanelState {

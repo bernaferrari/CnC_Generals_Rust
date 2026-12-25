@@ -188,7 +188,7 @@ fn construct_defaults_auto_acquire_idle_bits_off() {
 }
 
 #[test]
-fn construct_stamps_authored_auto_acquire_when_leftover_empty() {
+fn construct_stamps_authored_auto_acquire_when_empty() {
     let mut tpl = ThingTemplate::new("AmericaTankCrusader");
     tpl.auto_acquire_enemies_when_idle =
         game_engine::common::thing::ai_update_data::AUTO_ACQUIRE_IDLE;
@@ -248,7 +248,7 @@ fn set_script_disabled_fires_disabled_edge() {
 }
 
 #[test]
-fn construct_defaults_initial_health_to_max_without_leftover() {
+fn construct_defaults_initial_health_to_max_without() {
     let mut tpl = ThingTemplate::new("NoLeftoverBody");
     tpl.max_health = 100.0;
     let obj = Object::new(tpl, ObjectId(11), Team::USA);

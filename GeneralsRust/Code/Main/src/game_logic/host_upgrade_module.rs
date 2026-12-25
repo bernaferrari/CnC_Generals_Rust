@@ -1,4 +1,4 @@
-//! Host upgrade-module residuals: UnpauseSpecialPower / WeaponBonus.
+//! Host upgrade-module: UnpauseSpecialPower / WeaponBonus.
 //!
 //! C++ modules:
 //! - `UnpauseSpecialPowerUpgrade::upgradeImplementation` →
@@ -9,7 +9,7 @@
 //! Residual playability slice:
 //! - AP Bullets/Rockets, Uranium Shells, Laser Missiles, Chain Guns, Camo, Composite Armor
 //!   set PLAYER_UPGRADE weapon-bonus condition bit
-//! - Cost multiplier applied at train/construct afford+spend residual
+//! - Cost multiplier applied at train/construct afford+spend
 
 use crate::command_system::SpecialPowerType;
 use crate::game_logic::host_enum_table_residual::weapon_bonus_condition_name_index;
@@ -131,7 +131,7 @@ pub fn production_cost_factor_for_mask(
     })
 }
 
-/// C++ Player::addKindOfProductionCostChange residual.
+/// C++ Player::addKindOfProductionCostChange.
 pub fn add_kind_of_production_cost_change(
     list: &mut Vec<KindOfProductionCostChange>,
     kind_of: &str,
@@ -151,7 +151,7 @@ pub fn add_kind_of_production_cost_change(
     }
 }
 
-/// C++ Player::removeKindOfProductionCostChange residual.
+/// C++ Player::removeKindOfProductionCostChange.
 #[cfg(test)]
 pub fn remove_kind_of_production_cost_change(
     list: &mut Vec<KindOfProductionCostChange>,
@@ -173,7 +173,7 @@ pub fn remove_kind_of_production_cost_change(
     }
 }
 
-/// C++ Player::getProductionCostChangeBasedOnKindOf residual.
+/// C++ Player::getProductionCostChangeBasedOnKindOf.
 /// Returns multiplicative factor starting at 1.0.
 pub fn production_cost_factor_for_kindof(
     list: &[KindOfProductionCostChange],
@@ -268,7 +268,7 @@ pub fn power_starts_paused(power: &SpecialPowerType) -> bool {
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
-pub struct HostUpgradeModuleResidualLog {
+pub struct HostUpgradeModuleLog {
     pub cost_modifier_applications: u32,
     pub unpause_applications: u32,
     pub weapon_bonus_applications: u32,
@@ -278,7 +278,7 @@ pub struct HostUpgradeModuleResidualLog {
     pub last_upgrade: String,
 }
 
-impl HostUpgradeModuleResidualLog {
+impl HostUpgradeModuleLog {
     pub fn record_cost(&mut self, upgrade: &str) {
         self.cost_modifier_applications = self.cost_modifier_applications.saturating_add(1);
         self.last_upgrade = upgrade.to_string();
@@ -324,14 +324,14 @@ pub fn apply_production_cost_factor(base_supplies: u32, factor: f32) -> u32 {
 }
 
 // ---------------------------------------------------------------------------
-// WeaponSetUpgrade / ArmorUpgrade / LocomotorSetUpgrade residuals
+// WeaponSetUpgrade / ArmorUpgrade / LocomotorSetUpgrade
 // ---------------------------------------------------------------------------
 
 /// Residual name peels used only when Object INI is unavailable.
 /// Retail LocomotorSetUpgrade TriggeredBy: WorkerShoes, NuclearTanks.
 /// Heroic rank (`Upgrade_Veterancy_HEROIC`) and AutoLoader are not modules —
 /// C++ only swaps via `Behavior = LocomotorSetUpgrade`.
-fn is_residual_locomotor_set_upgrade_peel(upgrade: &str) -> bool {
+fn is_locomotor_set_upgrade_peel(upgrade: &str) -> bool {
     let n = upgrade.to_ascii_lowercase();
     n.contains("workershoes") || n.contains("nucleartanks")
 }
@@ -375,7 +375,7 @@ fn definition_locomotor_set_upgrade_triggered(
 pub fn should_apply_locomotor_set_upgrade(template_name: &str, upgrade: &str) -> bool {
     match template_locomotor_set_upgrade_triggered(template_name, upgrade) {
         Some(has_module) => has_module,
-        None => is_residual_locomotor_set_upgrade_peel(upgrade),
+        None => is_locomotor_set_upgrade_peel(upgrade),
     }
 }
 
@@ -612,7 +612,7 @@ pub(crate) fn apply_locomotor_set_kind_for_surfaces_in(
         kind
     };
     let token = locomotor_set_kind_token(kind);
-    if obj.jet_ai.cur_locomotor_set.as_deref() == Some(token) {
+    if obj.cur_locomotor_set.as_deref() == Some(token) {
         return true;
     }
     if let Some(sets) = &obj.thing().template.authored_locomotor_sets {
@@ -659,7 +659,7 @@ pub(crate) fn apply_locomotor_set_kind_for_surfaces_in(
         obj.locomotor_set_names = names;
         obj.selected_locomotor_definition = None;
         obj.cur_locomotor_name = selected.clone();
-        obj.jet_ai.cur_locomotor_set = Some(token.to_string());
+        obj.cur_locomotor_set = Some(token.to_string());
         // C++ chooseLocomotorSetExplicit constructs a Locomotor for every
         // member in declaration order (3 logic-stream draws each) before the
         // active pick; seed the full set, not just the active member.
@@ -710,7 +710,7 @@ pub(crate) fn apply_locomotor_set_kind_for_surfaces_in(
     crate::game_logic::locomotor_bootstrap::apply_host_locomotor_binding(obj, &binding);
     obj.locomotor_set_names = vec![name.to_owned()];
     obj.cur_locomotor_name = Some(name.to_owned());
-    obj.jet_ai.cur_locomotor_set = Some(token.to_string());
+    obj.cur_locomotor_set = Some(token.to_string());
     true
 }
 
@@ -767,7 +767,7 @@ fn apply_locomotor_set_for_cell_change(
         kind
     };
     let token = locomotor_set_kind_token(kind);
-    if obj.jet_ai.cur_locomotor_set.as_deref() == Some(token) {
+    if obj.cur_locomotor_set.as_deref() == Some(token) {
         return true;
     }
     let Some(sets) = obj.thing().template.authored_locomotor_sets.clone() else {
@@ -805,7 +805,7 @@ fn apply_locomotor_set_for_cell_change(
     obj.locomotor_set_names = names;
     obj.selected_locomotor_definition = None;
     obj.cur_locomotor_name = selected.clone();
-    obj.jet_ai.cur_locomotor_set = Some(token.to_string());
+    obj.cur_locomotor_set = Some(token.to_string());
     // C++ chooseLocomotorSetExplicit constructs a Locomotor for every member
     // in declaration order (3 logic-stream draws each) before the active
     // pick; seed the full set, not just the active member.
@@ -854,7 +854,7 @@ pub(crate) fn apply_locomotor_set_upgrade_in(
 ) -> bool {
     let triggered = match &obj.thing().template.receiving_object_definition {
         Some(definition) => definition_locomotor_set_upgrade_triggered(definition, upgrade),
-        None if locomotors.is_some() => is_residual_locomotor_set_upgrade_peel(upgrade),
+        None if locomotors.is_some() => is_locomotor_set_upgrade_peel(upgrade),
         None => should_apply_locomotor_set_upgrade(&obj.template_name, upgrade),
     };
     if !triggered {
@@ -882,7 +882,7 @@ mod tests {
         upgrade: &str,
         template: &str,
     ) -> Option<(&'static str, LocomotorDefinition)> {
-        is_residual_locomotor_set_upgrade_peel(upgrade)
+        is_locomotor_set_upgrade_peel(upgrade)
             .then(|| fixture_locomotor_set(template, HostLocomotorSetKind::NormalUpgraded))
             .flatten()
     }
@@ -1000,7 +1000,7 @@ mod tests {
             HostLocomotorSetKind::Supersonic
         ));
         assert_eq!(
-            first.jet_ai.cur_locomotor_set.as_deref(),
+            first.cur_locomotor_set.as_deref(),
             Some("SET_TAXIING")
         );
         assert_eq!(
@@ -1074,7 +1074,7 @@ mod tests {
         ));
         worker.set_locomotor_upgrade(true);
         assert_eq!(
-            worker.jet_ai.cur_locomotor_set.as_deref(),
+            worker.cur_locomotor_set.as_deref(),
             Some("SET_PANIC")
         );
         assert!(apply_locomotor_set_kind(
@@ -1082,7 +1082,7 @@ mod tests {
             HostLocomotorSetKind::Normal
         ));
         assert_eq!(
-            worker.jet_ai.cur_locomotor_set.as_deref(),
+            worker.cur_locomotor_set.as_deref(),
             Some("SET_NORMAL_UPGRADED")
         );
         assert_eq!(
@@ -1091,7 +1091,7 @@ mod tests {
         );
         worker.set_locomotor_upgrade(false);
         assert_eq!(
-            worker.jet_ai.cur_locomotor_set.as_deref(),
+            worker.cur_locomotor_set.as_deref(),
             Some("SET_NORMAL")
         );
         assert_eq!(
@@ -1417,13 +1417,13 @@ mod tests {
             &mut jet,
             HostLocomotorSetKind::Taxiing
         ));
-        assert_eq!(jet.jet_ai.cur_locomotor_set.as_deref(), Some("SET_TAXIING"));
+        assert_eq!(jet.cur_locomotor_set.as_deref(), Some("SET_TAXIING"));
         assert!((jet.movement.max_speed - 50.0).abs() < 0.05);
         assert!(!apply_locomotor_set_kind(
             &mut jet,
             HostLocomotorSetKind::Supersonic
         ));
-        assert_eq!(jet.jet_ai.cur_locomotor_set.as_deref(), Some("SET_TAXIING"));
+        assert_eq!(jet.cur_locomotor_set.as_deref(), Some("SET_TAXIING"));
         assert!((jet.movement.max_speed - 50.0).abs() < 0.01);
         assert!(
             fixture_locomotor_set("ChinaJetMIG", HostLocomotorSetKind::Supersonic).is_none()

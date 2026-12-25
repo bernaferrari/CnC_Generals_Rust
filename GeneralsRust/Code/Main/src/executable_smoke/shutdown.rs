@@ -54,11 +54,11 @@ fn append_smoke_failure_diagnostics(
     }
 }
 
-/// Wave 839: ensure presentation honesty counters are latched before the
+/// Ensure presentation honesty counters are latched before the
 /// vertical gate. Always merge poll latches here — early child death /
 /// partial exit skips the phase-2 assignment block, and must not drop
 /// live_frame_ok / interactive_gameplay.
-fn merge_shutdown_residuals(result: &mut ExecutableSmokeResult, st: &SmokeRunState) {
+fn merge_shutdown(result: &mut ExecutableSmokeResult, st: &SmokeRunState) {
     result.presentation_frame_ok = result.presentation_frame_ok || st.saw_presentation_frame_ok;
     result.window_visible = result.window_visible || st.saw_window_visible;
     result.wnd_widget_tree_nav = result.wnd_widget_tree_nav || st.saw_wnd_widget_tree_nav;
@@ -96,7 +96,7 @@ fn merge_shutdown_residuals(result: &mut ExecutableSmokeResult, st: &SmokeRunSta
             && (st.saw_attack_ok || st.saw_attack_move_ok || st.saw_construct_ok));
     result.construct_cmd_ok = result.construct_cmd_ok || st.saw_construct_ok;
     result.train_cmd_ok = result.train_cmd_ok || st.saw_train_ok;
-    // Wave 176: presentation boundary + host vertical slice on the result itself.
+    // Presentation boundary + host vertical slice on the result itself.
     result.apply_host_vertical_slice_gate();
 }
 
@@ -112,7 +112,7 @@ fn runtime_host_wnd_enabled() -> bool {
 }
 
 /// When WND push is enabled, limited host_ok also requires shell_wnd residual.
-fn executable_host_ok_from_residuals(
+fn executable_host_ok_from_checks(
     wnd_enabled: bool,
     reached_ingame: bool,
     shell_wnd_ok: bool,

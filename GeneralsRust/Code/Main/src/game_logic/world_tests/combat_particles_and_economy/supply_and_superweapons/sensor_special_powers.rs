@@ -442,7 +442,7 @@ fn cia_intelligence_does_not_queue_superweapon_strike() {
         // create_object pre-arms the module ReloadTime on the per-power
         // map; simulate a fully recharged caster like C++ isReady.
         caster
-            .special_power_cooldowns
+            .special_powers.cooldowns
             .remove(&SpecialPowerType::CiaIntelligence);
     }
     // Enemy unit so residual has a vision-spy target.
@@ -481,7 +481,7 @@ fn cia_intelligence_does_not_queue_superweapon_strike() {
 }
 
 #[test]
-fn cia_intelligence_bonus_duration_per_captured_residual() {
+fn cia_intelligence_bonus_duration_per_captured() {
     use crate::game_logic::KindOf;
     use crate::game_logic::host_cia_intelligence::{
         CIA_INTELLIGENCE_DURATION_FRAMES, CIA_INTELLIGENCE_MAX_DURATION_FRAMES,
@@ -491,14 +491,14 @@ fn cia_intelligence_bonus_duration_per_captured_residual() {
     ensure_test_player_for_team(&mut logic, Team::USA);
     ensure_test_player_for_team(&mut logic, Team::China);
     ensure_test_tank_template(&mut logic);
-    // Detention-style caster with contained captives residual.
+    // Detention-style caster with contained captives.
     let mut camp = crate::game_logic::ThingTemplate::new("AmericaDetentionCamp");
     camp.add_kind_of(KindOf::Structure).set_health(2000.0);
     logic.templates.insert("AmericaDetentionCamp".into(), camp);
     let caster = logic
         .create_object("AmericaDetentionCamp", Team::USA, Vec3::new(0.0, 0.0, 0.0))
         .unwrap();
-    // Two "captured" units inside contain residual.
+    // Two "captured" units inside contain.
     let c1 = logic
         .create_object("TestTank", Team::China, Vec3::new(10.0, 0.0, 0.0))
         .unwrap();
@@ -507,7 +507,7 @@ fn cia_intelligence_bonus_duration_per_captured_residual() {
         .unwrap();
     {
         let camp_obj = logic.host_object_mut(caster).unwrap();
-        // C++ ContainModule getContainCount residual (contained_units path).
+        // C++ ContainModule getContainCount (contained_units path).
         if let Some(b) = camp_obj.building_data.as_mut() {
             b.garrisoned_units.push(c1);
             b.garrisoned_units.push(c2);
@@ -516,7 +516,7 @@ fn cia_intelligence_bonus_duration_per_captured_residual() {
             camp_obj.occupants.push(c2);
         }
     }
-    // Free enemy outside for vision spy residual.
+    // Free enemy outside for vision spy.
     let _enemy = logic
         .create_object("TestTank", Team::China, Vec3::new(400.0, 0.0, 400.0))
         .unwrap();
@@ -574,7 +574,7 @@ fn cia_intelligence_special_power_reveals_enemy_units() {
         // create_object pre-arms the module ReloadTime on the per-power
         // map; simulate a fully recharged caster like C++ isReady.
         caster
-            .special_power_cooldowns
+            .special_powers.cooldowns
             .remove(&SpecialPowerType::CiaIntelligence);
     }
 

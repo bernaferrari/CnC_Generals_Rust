@@ -71,11 +71,11 @@ impl<'a> CommandExecutor<'a> {
             return false;
         }
 
-        // Tunnel network residual: units already in the shared pool may transfer
+        // Tunnel network: units already in the shared pool may transfer
         // to another allied tunnel without can_move (Garrisoned).
         let unit_in_tunnel = self
             .game_logic
-            .tunnel_network_residual()
+            .tunnel_network_registry()
             .player_holding_unit(unit_id)
             .is_some();
         if unit.is_kind_of(KindOf::Structure) || unit.is_kind_of(KindOf::Immobile) {
@@ -204,8 +204,8 @@ impl<'a> CommandExecutor<'a> {
     }
 }
 #[cfg(test)]
-#[path = "leftover_dispatch_tests.rs"]
-mod leftover_dispatch_tests;
+#[path = "dispatch_tests.rs"]
+mod dispatch_tests;
 
 #[cfg(test)]
 #[path = "can_use_special_power_caster_filter_tests.rs"]

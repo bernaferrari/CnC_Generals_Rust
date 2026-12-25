@@ -26,10 +26,14 @@ pub(in crate::game_logic::object) use defaults::{
     default_pitch_roll_yaw_factor, default_true, default_unset_pathfind_cell, default_z_friction,
 };
 mod entity;
+mod rare;
+pub use rare::{AbsentState, Rare};
+mod rare_state;
+pub use rare_state::*;
 pub use entity::Object;
 mod motion_helpers;
 pub(crate) use motion_helpers::actual_speed_is_zero;
-pub use motion_helpers::{BOUNCE_NORMAL_MASS, BOUNCE_NORMAL_VEL_Z, BOUNCE_SOUND_DEFAULT, DEFAULT_FORWARD_FRICTION_RESIDUAL, DEFAULT_LATERAL_FRICTION_RESIDUAL, DEFAULT_Z_FRICTION_RESIDUAL, MIN_NON_AERO_FRICTION_RESIDUAL, MIN_RECOMPUTE_TIME_RESIDUAL, MOTIVE_FRAMES_RESIDUAL, VERY_SMALL_VEL, bounce_mulaw, bounce_normalize_to_range, bounce_sound_volume_residual, calc_slow_down_dist, is_same_position_residual};
+pub use motion_helpers::{BOUNCE_NORMAL_MASS, BOUNCE_NORMAL_VEL_Z, BOUNCE_SOUND_DEFAULT, DEFAULT_FORWARD_FRICTION_RESIDUAL, DEFAULT_LATERAL_FRICTION_RESIDUAL, DEFAULT_Z_FRICTION_RESIDUAL, MIN_NON_AERO_FRICTION_RESIDUAL, MIN_RECOMPUTE_TIME_RESIDUAL, MOTIVE_FRAMES_RESIDUAL, VERY_SMALL_VEL, bounce_mulaw, bounce_normalize_to_range, bounce_sound_volume, calc_slow_down_dist, is_same_position_residual};
 mod types;
 pub(crate) use types::{GaitSample, PendingWeaponFireCommit};
 pub use types::{
@@ -70,7 +74,7 @@ pub use generals_sim::pathfinding::{
     SURFACE_WATER as LOCO_SURFACE_WATER,
 };
 
-/// C++ PATHFIND_CELL_SIZE_F residual (world units).
+/// C++ PATHFIND_CELL_SIZE_F (world units).
 pub const PATHFIND_CELL_SIZE_F_RESIDUAL: f32 = 10.0;
 
 mod attack;
@@ -90,7 +94,7 @@ mod entity_lifecycle_flight;
 mod entity_lifecycle_inventory;
 pub(crate) use entity_lifecycle_inventory::ObjectLifecycleComponents;
 pub(crate) mod entity_lifecycle_projectiles;
-mod entity_lifecycle_residuals;
+mod entity_lifecycle;
 #[cfg(test)]
 mod entity_lifecycle_round_trip_tests;
 #[cfg(test)]

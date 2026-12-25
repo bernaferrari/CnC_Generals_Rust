@@ -166,7 +166,7 @@ fn camo_netting_upgrade_stealths_gla_structures() {
 }
 
 #[test]
-fn stealth_fighter_science_production_gate_residual() {
+fn stealth_fighter_science_production_gate() {
     use crate::game_logic::host_stealth_fighter::{
         SCIENCE_STEALTH_FIGHTER, STEALTH_FIGHTER_BUILD_COST,
     };
@@ -188,7 +188,7 @@ fn stealth_fighter_science_production_gate_residual() {
         .templates
         .insert("AmericaJetStealthFighter".to_string(), fighter_tpl);
 
-    // Airforce free residual (no science Prerequisite).
+    // Airforce free (no science Prerequisite).
     let mut airf_tpl = crate::game_logic::ThingTemplate::new("AirF_AmericaJetStealthFighter");
     airf_tpl
         .add_kind_of(KindOf::Aircraft)
@@ -255,13 +255,13 @@ fn stealth_fighter_science_production_gate_residual() {
 }
 
 #[test]
-fn chem_demo_trap_gamma_and_demo_he_residual() {
+fn chem_demo_trap_gamma_and_demo_he() {
     use crate::game_logic::host_mines::DemoTrapProfile;
 
     let mut game_logic = GameLogic::new();
     ensure_test_infantry_template(&mut game_logic);
 
-    // Chem Gamma trap residual.
+    // Chem Gamma trap.
     let trap_id = game_logic
         .place_demo_trap_named(
             "Chem_GLADemoTrap",
@@ -287,7 +287,7 @@ fn chem_demo_trap_gamma_and_demo_he_residual() {
         .frame
         .saturating_add(crate::game_logic::host_mines::DEMO_TRAP_DESTRUCTION_DELAY_FRAMES);
     game_logic.update_mines_and_demo_traps().unwrap();
-    assert_eq!(game_logic.mine_residual_proximity_detonations(), 1);
+    assert_eq!(game_logic.mine_proximity_detonations(), 1);
     let enemy_after = game_logic.host_object(enemy);
     let damaged = enemy_after
         .map(|e| e.health.current < hp_before || e.status.destroyed)
@@ -298,7 +298,7 @@ fn chem_demo_trap_gamma_and_demo_he_residual() {
         "Chem Gamma DemoTrap must spawn MediumPoisonField"
     );
 
-    // Demo HE trap residual (700/25 + 500/50 dual ring).
+    // Demo HE trap (700/25 + 500/50 dual ring).
     let demo_trap = game_logic
         .place_demo_trap_named(
             "Demo_GLADemoTrap",
@@ -330,7 +330,7 @@ fn chem_demo_trap_gamma_and_demo_he_residual() {
         .saturating_add(crate::game_logic::host_mines::DEMO_TRAP_DESTRUCTION_DELAY_FRAMES);
     game_logic.update_mines_and_demo_traps().unwrap();
     assert!(
-        game_logic.mine_residual_proximity_detonations() >= 2,
+        game_logic.mine_proximity_detonations() >= 2,
         "Demo HE trap must proximity detonate"
     );
     let far_after = game_logic.host_object(far2);
@@ -347,7 +347,7 @@ fn chem_demo_trap_gamma_and_demo_he_residual() {
 }
 
 #[test]
-fn unit_training_science_veterancy_grant_residual() {
+fn unit_training_science_veterancy_grant() {
     use crate::game_logic::VeterancyLevel;
     use crate::game_logic::host_unit_training::{
         SCIENCE_BATTLEMASTER_TRAINING, SCIENCE_RED_GUARD_TRAINING,
@@ -420,7 +420,7 @@ fn unit_training_science_veterancy_grant_residual() {
             "SCIENCE_RedGuardTraining must grant VETERAN, got {:?}",
             u.experience.level
         );
-        // Veterancy health residual: +20% max HP.
+        // Veterancy health: +20% max HP.
         assert!(
             u.health.maximum + 0.1 >= 120.0 * 1.2,
             "VETERAN residual must apply +20% HP (got {})",

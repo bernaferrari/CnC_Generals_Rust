@@ -37,7 +37,7 @@ fn unit_completion_identifies_the_published_object() {
         .create_object_for_player("CompletionFactory", 0, Vec3::ZERO)
         .unwrap();
     logic.host_object_mut(producer).unwrap().building_data =
-        Some(BuildingData::new(BuildingType::Barracks));
+        Some(Box::new(BuildingData::new(BuildingType::Barracks)));
     let before: std::collections::HashSet<_> =
         logic.host_objects().registered_keys().copied().collect();
     assert!(logic.enqueue_production(producer, "CompletionInfantry".into()));
@@ -113,7 +113,7 @@ fn enqueue_publishes_the_queue_before_any_completion_receipt() {
         .create_object_for_player("ReceiptQueueFactory", 0, Vec3::ZERO)
         .unwrap();
     logic.host_object_mut(producer).unwrap().building_data =
-        Some(BuildingData::new(BuildingType::Barracks));
+        Some(Box::new(BuildingData::new(BuildingType::Barracks)));
     assert!(logic.enqueue_production(producer, "ReceiptQueueInfantry".into()));
     let queue = &logic
         .host_object(producer)
@@ -220,7 +220,7 @@ fn cancel_production_updates_only_subsequent_frames() {
             quantity_produced: 0,
             kind: ProductionKind::Unit,
         });
-        o.building_data = Some(bd);
+        o.building_data = Some(Box::new(bd));
     }
     let queued = publish(&mut logic);
     assert_eq!(actor(&queued, oid).production_queue.len(), 1);

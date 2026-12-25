@@ -46,23 +46,23 @@ impl GameLogic {
                 if module.shared_n_sync {
                     authored_shared.push((module.special_power_template.to_ascii_lowercase(), reload));
                 } else {
-                    target.authored_special_power_timers.entry(module.source_index).or_default().0 = reload;
+                    target.special_powers.authored_special_power_timers.entry(module.source_index).or_default().0 = reload;
                 }
             }
             target.refresh_special_power_aggregate_cooldown();
             let leftover: Vec<crate::command_system::SpecialPowerType> = target
-                .special_power_cooldowns
+                .special_powers.cooldowns
                 .keys()
                 .filter(|p| !recharged.contains(p))
                 .cloned()
                 .collect();
             for power in leftover {
                 target.start_power_recharge(&power);
-                if crate::game_logic::host_special_power_enum_residual::special_power_uses_shared_synced_timer(
+                if crate::game_logic::host_special_power_enum::special_power_uses_shared_synced_timer(
                     &power,
                 ) && !shared_resets.iter().any(|(p, _)| p == &power)
                 {
-                    let reload = crate::game_logic::host_special_power_enum_residual::special_power_reload_seconds(
+                    let reload = crate::game_logic::host_special_power_enum::special_power_reload_seconds(
                         &power,
                     )
                     .unwrap_or(target.special_power_cooldown)
@@ -100,7 +100,7 @@ impl GameLogic {
         true
     }
 
-    pub(crate) fn apply_internet_center_sabotage_residual(
+    pub(crate) fn apply_internet_center_sabotage(
         &mut self,
         center_id: ObjectId,
         owner_team: Team,
@@ -137,7 +137,7 @@ impl GameLogic {
             .get(&center_id)
             .map(|c| c.contained_units())
             .unwrap_or_default();
-        // Also collect reverse contained_by residual (garrison / fail-open).
+        // Also collect reverse contained_by (garrison / fail-open).
         for (id, o) in self.objects.registered() {
             if o.contained_by == Some(center_id) && !occupants.contains(id) {
                 occupants.push(*id);
@@ -159,7 +159,7 @@ impl GameLogic {
     }
 
     #[cfg(test)]
-    /// AmericaParachute FreeFallDamage residual: destroy chute mid-air.
+    /// AmericaParachute FreeFallDamage: destroy chute mid-air.
     ///
     /// C++ ParachuteContain::onDie while significantly above terrain applies
     /// FreeFallDamagePercent (**0.5**) max-health DAMAGE_FALLING residual and
@@ -207,7 +207,7 @@ impl GameLogic {
             let chute_pos = obj.get_position();
             let mut any = false;
             for rid in riders {
-                // Exit contain residual.
+                // Exit contain.
                 if let Some(chute) = self.objects.get_mut(&id) {
                     let _ = chute.exit_transport_with_partition_owner(
                         rid,
@@ -222,7 +222,7 @@ impl GameLogic {
                 )?;
                 any |= applied;
             }
-            // Kill chute residual (if not already dying).
+            // Kill chute (if not already dying).
             if let Some(chute) = self.objects.get_mut(&id) {
                 chute.clear_eject_parachuting();
                 if chute.is_alive() {
@@ -302,7 +302,7 @@ impl GameLogic {
             r.set_status_no_collisions(false);
             // DAMAGE_FALLING / DEATH_SPLATTED residual if this kill finishes them.
             let receiving_damage_id = r.id;
-            let killed = self.apply_residual_damage_owned_with_effects(
+            let killed = self.apply_settled_damage_owned_with_effects(
                 receiving_damage_id,
                 dmg,
                 None,

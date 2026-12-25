@@ -37,7 +37,7 @@ impl GameLogic {
     }
 
     #[cfg(test)]
-    /// Cluster Mines special-power residual: SmartBorder field around the drop.
+    /// Cluster Mines special-power: SmartBorder field around the drop.
     /// C++ ClusterMinesBomb GenerateMinefieldBehavior SmartBorder + DistanceAroundObject 80.
     pub fn place_cluster_mines(
         &mut self,
@@ -303,11 +303,11 @@ mod tests {
             .unwrap();
         let expected_transform;
         let (bomb, partition) = world.host_object_and_partition_mut(bomb_id).unwrap();
-        bomb.cluster_mines_bomb = true;
+        bomb.payload.cluster_mines_bomb = true;
         bomb.movement.velocity = Vec3::ZERO;
         bomb.set_orientation_with_partition_owner(0.75, partition);
         expected_transform = glam::Mat3::from_mat4(
-            crate::game_logic::host_fx_list_dispatch::host_to_leftover_mat4(
+            crate::game_logic::host_fx_list_dispatch::host_to_native_mat4(
                 bomb.get_transform_matrix(),
             ),
         );

@@ -37,7 +37,7 @@ impl generals_sim::weapon::AttackTargetAdmissionHost for AdmissionHost<'_> {
         // true means the apparent controller is an enemy.
         !crate::game_logic::host_bomb_truck_disguise::is_auto_targetable_as_enemy(
             self.victim.team,
-            self.victim.disguise_as_team,
+            self.victim.disguise.shown_team,
             true,
             self.source.team,
         )
@@ -221,7 +221,7 @@ impl GameLogic {
             return admission;
         }
 
-        // Weapon legality / range residual.
+        // Weapon legality / range.
         let result =
             self.get_able_to_use_weapon_against_target(unit_id, Some(victim_id), None, attack_type);
         // C++ ActionManager.cpp:740-748 — dozer DISARM InvalidShot → NOT_POSSIBLE.

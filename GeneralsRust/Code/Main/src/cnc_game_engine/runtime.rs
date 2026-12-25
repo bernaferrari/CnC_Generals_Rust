@@ -37,7 +37,7 @@ pub(super) struct RuntimeHostConstruction {
 pub(super) struct RuntimeHostSnapshot {
     pub(super) state: String,
     pub(super) ui_screen: String,
-    /// Sticky skirmish menu residual (survives InGame ui_screen clear).
+    /// Sticky skirmish menu (survives InGame ui_screen clear).
     pub(super) skirmish_menu_ok: bool,
     pub(super) paused: bool,
     pub(super) fps: f32,
@@ -65,7 +65,7 @@ pub(super) struct RuntimeHostSnapshot {
     pub(super) last_gameplay_cmd: String,
     pub(super) match_over: bool,
     pub(super) victory_label: String,
-    /// PresentationFrame installed for client/render residual.
+    /// PresentationFrame installed for client/render.
     pub(super) presentation_frame_ok: bool,
     /// Runtime-only proof that engine and renderer share the frozen allocation.
     pub(super) presentation_frame_shared: bool,
@@ -73,13 +73,13 @@ pub(super) struct RuntimeHostSnapshot {
     pub(super) presentation_object_count: u32,
     /// Shell screen stack depth residual (retail WND push honesty).
     pub(super) shell_screen_count: u32,
-    /// Top shell layout filename residual (e.g. Menus/MainMenu.wnd).
+    /// Top shell layout filename (e.g. Menus/MainMenu.wnd).
     pub(super) shell_top_wnd: String,
     /// Shell::is_shell_active residual.
     pub(super) shell_active: bool,
     /// Live GameLogic dual-reads during last presentation-owned collect (must be 0 in-game).
     pub(super) presentation_live_fallback_reads: u32,
-    /// Sticky waypoint mode residual.
+    /// Sticky waypoint mode.
     pub(super) waypoint_mode: bool,
     /// Live GPU/screenshot frame published (not shell fallback only).
     pub(super) live_frame_ok: bool,
@@ -383,7 +383,7 @@ impl RuntimeHostBridge {
     }
 
     pub(super) fn drain_commands(&mut self) -> Vec<String> {
-        // Wave 833: read via fs::read_to_string + atomic clear. OpenOptions
+        // Read via fs::read_to_string + atomic clear. OpenOptions
         // read/write without an explicit seek(0) can miss peer writes on some
         // platforms; empty drains left smoke stuck at MainMenu forever.
         let payload = match fs::read_to_string(&self.control_path) {

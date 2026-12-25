@@ -81,7 +81,7 @@ impl CommandSystem {
         game_logic: Option<&GameLogic>,
         presentation_similar: &[ObjectId],
     ) -> Option<GameCommand> {
-        // Wave 236: prefer presentation-frozen similar unit ids.
+        // Prefer presentation-frozen similar unit ids.
         if !presentation_similar.is_empty() {
             let mut units = presentation_similar.to_vec();
             if !units.contains(&target_id) {
@@ -99,7 +99,7 @@ impl CommandSystem {
             ));
         }
 
-        // Wave 245: boot residual via unit/selection probes (no get_object dual-read).
+        // Boot residual via unit/selection probes (no get_object dual-read).
         let game_logic = game_logic?;
         let player_team = game_logic.player_team(player_id)?;
         let target_team = game_logic.unit_team(target_id)?;
@@ -296,7 +296,7 @@ impl CommandSystem {
         let mut command_type = match &mode {
             CommandMode::ForceAttack => {
                 if let Some(target_id) = context.target_object {
-                    // Wave 1103: force-attack object residual fail-closed on sold
+                    // Force-attack object residual fail-closed on sold
                     // (presentation pick already peels; belt-and-suspenders via hint).
                     let sold = context
                         .target_presentation
@@ -376,7 +376,7 @@ impl CommandSystem {
             };
         }
         if let Some(target_id) = context.target_object {
-            // Wave 228: prefer presentation-frozen target identity when installed.
+            // Prefer presentation-frozen target identity when installed.
             if let Some(hint) = context
                 .target_presentation
                 .as_ref()
@@ -388,7 +388,7 @@ impl CommandSystem {
                     target_id,
                     hint,
                     context.world_position,
-                    // Wave 541: target presentation freeze is authoritative.
+                    // Target presentation freeze is authoritative.
                     // Empty selected_presentation fails closed for capability probes
                     // (no live GameLogic dual-read). Boot residual uses the
                     // non-presentation branch below when target_presentation is absent.
@@ -397,7 +397,7 @@ impl CommandSystem {
                     return cmd;
                 }
             } else if let Some(gl) = game_logic {
-                // Wave 245: boot residual via ObjectId probes (no get_object dual-read).
+                // Boot residual via ObjectId probes (no get_object dual-read).
                 if self.can_resume_construction(selected_units, target_id, gl) {
                     return CommandType::ResumeConstruction { target_id };
                 }
@@ -510,7 +510,7 @@ impl CommandSystem {
         player_id: u32,
         game_logic: Option<&GameLogic>,
     ) -> GameCommand {
-        // Wave 236: prefer presentation-frozen box-select ids when provided.
+        // Prefer presentation-frozen box-select ids when provided.
         if !context.presentation_box_select_units.is_empty() {
             return self.create_command(
                 CommandType::CreateSelectedGroup {
@@ -744,7 +744,7 @@ impl CommandSystem {
         target_id: ObjectId,
         game_logic: &GameLogic,
     ) -> bool {
-        // Wave 244/245: unit + target probes (no &Object dual-read).
+        // Unit + target probes (no &Object dual-read).
         if game_logic.unit_is_dead(target_id) || !game_logic.unit_exists(target_id) {
             return false;
         }
@@ -769,8 +769,8 @@ impl CommandSystem {
 
     /// Validate if selected units can gather from a resource target
 
-    /// Wave 228/229: RMB target classification from presentation freeze.
-    /// Selected-unit capability probes prefer `selected_presentation` (Wave 229);
+    /// RMB target classification from presentation freeze.
+    /// Selected-unit capability probes prefer `selected_presentation`;
     /// live GameLogic unit dual-read is boot residual only.
     pub(super) fn classify_right_click_target_from_presentation(
         &self,
@@ -781,7 +781,7 @@ impl CommandSystem {
         world_position: Vec3,
         game_logic: Option<&GameLogic>,
     ) -> Option<CommandType> {
-        // Wave 235/541: InGame RMB classification from presentation freeze.
+        // InGame RMB classification from presentation freeze.
         // selected_presentation drives capability probes; empty ⇒ fail-closed
         // (no live GameLogic dual-read). game_logic arg retained for boot callers.
         if !hint.is_alive {
@@ -822,7 +822,7 @@ impl CommandSystem {
                     .iter()
                     .any(|u| u.is_alive && u.can_attack);
             }
-            // Wave 244: boot residual via unit probes (no get_object dual-read).
+            // Boot residual via unit probes (no get_object dual-read).
             game_logic.is_some_and(|gl| {
                 units
                     .iter()
@@ -853,7 +853,7 @@ impl CommandSystem {
                     .iter()
                     .any(|u| u.is_alive && u.can_repair);
             }
-            // Wave 244: boot residual via unit probes (no get_object dual-read).
+            // Boot residual via unit probes (no get_object dual-read).
             game_logic.is_some_and(|gl| {
                 units
                     .iter()
@@ -876,7 +876,7 @@ impl CommandSystem {
             return Some(CommandType::Dock { target_id });
         }
         // Gather
-        // Wave 1099: sold residual fail-closed on gather target.
+        // Sold residual fail-closed on gather target.
         if hint.dock_kind != DockKind::SupplyWarehouse
             && hint.is_resource
             && !hint.sold
@@ -898,7 +898,7 @@ impl CommandSystem {
         // C++ ActionManager pairs ground vehicles with REPAIR_PAD and
         // above-terrain VEHICLE+AIRCRAFT units with FS_AIRFIELD. Keep the
         // full pairing in frozen physical input; executor repeats it.
-        // Wave 1099: sold residual fail-closed on repair pad.
+        // Sold residual fail-closed on repair pad.
         if hint.is_friendly_of_local
             && !hint.sold
             && !hint.under_construction
@@ -925,7 +925,7 @@ impl CommandSystem {
             }
         }
         // Get healed at heal pad
-        // Wave 1099: sold residual fail-closed on heal pad.
+        // Sold residual fail-closed on heal pad.
         if hint.can_provide_service
             && hint.provides_heal
             && !hint.sold
@@ -1031,7 +1031,7 @@ impl CommandSystem {
         // non-faction garrison remains a valid C++ `canEnterObject` target.
         // Arrival `onCollide` then ejects those STEALTH_GARRISON occupants.
 
-        // Wave 1099: sold residual fail-closed on enter target.
+        // Sold residual fail-closed on enter target.
         if hint.can_be_entered
             && !hint.sold
             && !hint.under_construction
@@ -1053,7 +1053,7 @@ impl CommandSystem {
                                 .any(|template| template.eq_ignore_ascii_case(&u.template_name)))
                 })
             } else {
-                // Wave 244: boot residual via unit probes (no get_object dual-read).
+                // Boot residual via unit probes (no get_object dual-read).
                 game_logic.is_some_and(|gl| {
                     units
                         .iter()
@@ -1066,7 +1066,7 @@ impl CommandSystem {
             }
         }
         // Attack: C++ WeaponSet.cpp:529-543 getCanAttackObject — player
-        // attacks need ENEMIES (mine/force exceptions). Wave 1098: sold
+        // attacks need ENEMIES (mine/force exceptions). sold
         // residual fail-closed (presentation_target_hint also peels).
         if !hint.sold && any_attacker() {
             let legal = if !selected_presentation.is_empty() {
@@ -1315,7 +1315,7 @@ impl CommandSystem {
         target_id: ObjectId,
         game_logic: &GameLogic,
     ) -> bool {
-        // Wave 245: target/unit probes (no &Object dual-read).
+        // target/unit probes (no &Object dual-read).
         if !game_logic.unit_is_alive(target_id) || !game_logic.unit_is_resource_target(target_id) {
             return false;
         }
@@ -1342,7 +1342,7 @@ impl CommandSystem {
         target_id: ObjectId,
         game_logic: &GameLogic,
     ) -> bool {
-        // Wave 245: target/unit probes (no &Object dual-read).
+        // target/unit probes (no &Object dual-read).
         if !game_logic.unit_is_kind_of(target_id, crate::game_logic::KindOf::Structure)
             || !game_logic.unit_is_alive(target_id)
             || !game_logic.unit_under_construction(target_id)
@@ -1373,7 +1373,7 @@ impl CommandSystem {
         target_id: ObjectId,
         game_logic: &GameLogic,
     ) -> bool {
-        // Wave 245: target/unit probes (no &Object dual-read).
+        // target/unit probes (no &Object dual-read).
         if !game_logic.unit_is_kind_of(target_id, crate::game_logic::KindOf::Structure)
             || !game_logic.unit_is_alive(target_id)
             || game_logic.unit_under_construction(target_id)
@@ -1416,7 +1416,7 @@ impl CommandSystem {
         target_id: ObjectId,
         game_logic: &GameLogic,
     ) -> bool {
-        // Wave 245: target/unit probes (no &Object dual-read).
+        // target/unit probes (no &Object dual-read).
         if !game_logic.unit_is_alive(target_id)
             || game_logic.unit_under_construction(target_id)
             || game_logic.unit_is_sold(target_id)
@@ -1460,7 +1460,7 @@ impl CommandSystem {
 
     /// Get current selected units for a player
     pub fn get_selected_units(&self, player_id: u32, game_logic: &GameLogic) -> Vec<ObjectId> {
-        // Wave 242: selection via player_selected_objects probe.
+        // Selection via player_selected_objects probe.
         game_logic.player_selected_objects(player_id)
     }
 
@@ -1590,7 +1590,7 @@ fn selection_can_override_special_power_destination(
     game_logic.is_some_and(|gl| {
         units.iter().copied().any(|id| {
             gl.host_object(id)
-                .is_some_and(|o| o.is_alive() && o.special_power_override_destination.is_some())
+                .is_some_and(|o| o.is_alive() && o.special_powers.override_destination.is_some())
         })
     })
 }

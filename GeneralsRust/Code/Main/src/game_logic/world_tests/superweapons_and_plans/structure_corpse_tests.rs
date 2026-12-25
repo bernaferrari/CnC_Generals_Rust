@@ -2,7 +2,7 @@
 //! C++ ActiveBody.cpp:641-649,1190-1226; structure updates finish without deletion.
 use super::*;
 
-/// Test-thread owner (hq-2qedt.20): Main worlds allocate entity epochs and
+/// Test-thread owner: Main worlds allocate entity epochs and
 /// admit templates through WorldServices / CommonServices; bind both on this
 /// thread only, without touching production admission.
 fn bind_test_world() {

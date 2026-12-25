@@ -28,7 +28,7 @@ fn anthrax_bomb_exits_plane_at_delivery_distance_not_over_click() {
             bomb_pos = logic
                 .host_objects()
                 .registered_values()
-                .find(|o| o.anthrax_bomb_payload)
+                .find(|o| o.payload.anthrax_bomb_payload)
                 .map(|o| o.get_position());
             break;
         }
@@ -136,7 +136,7 @@ fn cluster_mines_bomb_exits_plane_not_over_click() {
             bomb_pos = logic
                 .host_objects()
                 .registered_values()
-                .find(|o| o.cluster_mines_bomb)
+                .find(|o| o.payload.cluster_mines_bomb)
                 .map(|o| o.get_position());
             break;
         }
@@ -205,7 +205,7 @@ fn sneak_attack_spawns_tunnel_start() {
         logic.host_object(start_id).unwrap().template_name,
         SNEAK_ATTACK_TUNNEL_START_TEMPLATE
     );
-    assert!(logic.host_object(start_id).unwrap().sneak_tunnel_start);
+    assert!(logic.host_object(start_id).unwrap().area_effect.sneak_tunnel_start);
     let peer_target = Vec3::new(0.0, 0.0, 175.0);
     let peer_mission = peer
         .queue_sneak_attack(&SpecialPowerType::SneakAttack, peer_cc_id, peer_target)
@@ -347,7 +347,7 @@ fn sneak_attack_multi_pulse_shockwaves() {
 }
 
 #[test]
-fn sneak_attack_residual_spawns_tunnel_and_shockwave() {
+fn sneak_attack_spawns_tunnel_and_shockwave() {
     use crate::command_system::{CommandType, GameCommand, PowerTarget, SpecialPowerType};
     use generals_sim::sneak_attack::{
         HostSneakAttackKind, HostSneakAttackPhase, SNEAK_ATTACK_RESIDUAL_TEMPLATE,
@@ -386,7 +386,7 @@ fn sneak_attack_residual_spawns_tunnel_and_shockwave() {
     }
 
     let target = Vec3::new(200.0, 0.0, 100.0);
-    // Enemy near spawn for shockwave residual.
+    // Enemy near spawn for shockwave.
     let enemy_id = game_logic
         .create_object(
             "TestInfantry",
@@ -447,7 +447,7 @@ fn sneak_attack_residual_spawns_tunnel_and_shockwave() {
             .filter(|o| {
                 o.is_alive()
                     && o.is_kind_of(crate::game_logic::KindOf::Structure)
-                    && !o.sneak_tunnel_start
+                    && !o.area_effect.sneak_tunnel_start
                     && (o.template_name.contains("Tunnel") || o.template_name.contains("Sneak"))
             })
             .count()

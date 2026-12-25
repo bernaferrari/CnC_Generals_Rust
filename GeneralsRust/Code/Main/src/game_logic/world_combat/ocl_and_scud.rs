@@ -738,7 +738,7 @@ impl GameLogic {
         {
             let _ = self.apply_owned_damage_with_effects(
                 id,
-                crate::game_logic::host_partition_collision_physics_residual::PHYSICS_HUGE_DAMAGE_AMOUNT_RESIDUAL,
+                crate::game_logic::host_partition_collision_physics_residual::PHYSICS_HUGE_DAMAGE_AMOUNT,
                 None,
                 crate::game_logic::combat::DamageType::Water,
                 crate::game_logic::host_usa_pilot::HostDeathType::Flooded,
@@ -820,7 +820,7 @@ impl GameLogic {
                 let valid = self.objects.get(&container_id).zip(self.objects.get(&rider_id)).is_some_and(
                     |(container, rider)| {
                         let data = &container.thing().template.contain_module;
-                        if !data.leftover_kind_masks_admit(rider.kind_of_cpp_mask()) {
+                        if !data.kind_masks_admit(rider.kind_of_cpp_mask()) {
                             return false;
                         }
                         let capacity = container
@@ -1042,7 +1042,7 @@ impl GameLogic {
                 flight.enable_wing_physics();
             }
             if let Some(object) = self.objects.get_mut(&tid) {
-                object.artillery_barrage_transport = Some(flight);
+                object.artillery_barrage_transport = Some(Box::new(flight));
             }
             if wing_physics {
                 self.issue_artillery_aircraft_move(tid, move_to_pos);
@@ -1555,7 +1555,7 @@ impl GameLogic {
                     object.set_extra_bounciness(generic.extra_bounciness);
                     object.set_extra_friction(generic.extra_friction);
                     object.set_allow_bouncing(true);
-                    object.bounce_sound_name = generic.bounce_sound.clone();
+                    object.landing_bounce.sound_name = generic.bounce_sound.clone();
                     let (force, [yaw, roll, pitch]) =
                         generic.draw_flight(|lo, hi| self.logic_random.next_real(lo, hi));
                     object.apply_physics_force(Vec3::new(force.x, force.z, force.y), self.frame);

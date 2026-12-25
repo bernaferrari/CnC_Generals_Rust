@@ -64,7 +64,7 @@ fn baikonur_neutron_spawn_fx_shakes_only_receiving_view() {
                 owner
                     .objects
                     .registered_values()
-                    .any(|object| object.pending_death_fx.as_deref()
+                    .any(|object| object.death_effects.pending_death_fx.as_deref()
                         == Some(crate::game_logic::host_baikonur_launch::BAIKONUR_NUKE_FX))
             );
         },

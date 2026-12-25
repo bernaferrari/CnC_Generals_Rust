@@ -291,13 +291,13 @@ impl GameLogic {
                 if master_path_distance > member_path_distance {
                     self.apply_host_locomotor_set_at_cell(
                         id,
-                        crate::game_logic::host_upgrade_module_residuals::HostLocomotorSetKind::Wander,
+                        crate::game_logic::host_upgrade_module::HostLocomotorSetKind::Wander,
                         false,
                     );
                 } else {
                     self.apply_host_locomotor_set_at_cell(
                         id,
-                        crate::game_logic::host_upgrade_module_residuals::HostLocomotorSetKind::Panic,
+                        crate::game_logic::host_upgrade_module::HostLocomotorSetKind::Panic,
                         true,
                     );
                 }
@@ -309,7 +309,7 @@ impl GameLogic {
             } else {
                 self.apply_host_locomotor_set_at_cell(
                     id,
-                    crate::game_logic::host_upgrade_module_residuals::HostLocomotorSetKind::Panic,
+                    crate::game_logic::host_upgrade_module::HostLocomotorSetKind::Panic,
                     true,
                 );
                 self.mob_member_ai_move_to(id, master_pos);
@@ -341,17 +341,17 @@ impl GameLogic {
             match self.logic_random.next_int(0, 10) {
                 1 => self.apply_host_locomotor_set_at_cell(
                     id,
-                    crate::game_logic::host_upgrade_module_residuals::HostLocomotorSetKind::Wander,
+                    crate::game_logic::host_upgrade_module::HostLocomotorSetKind::Wander,
                     false,
                 ),
                 2 => self.apply_host_locomotor_set_at_cell(
                     id,
-                    crate::game_logic::host_upgrade_module_residuals::HostLocomotorSetKind::Panic,
+                    crate::game_logic::host_upgrade_module::HostLocomotorSetKind::Panic,
                     true,
                 ),
                 3 => self.apply_host_locomotor_set_at_cell(
                     id,
-                    crate::game_logic::host_upgrade_module_residuals::HostLocomotorSetKind::Normal,
+                    crate::game_logic::host_upgrade_module::HostLocomotorSetKind::Normal,
                     false,
                 ),
                 _ => false,

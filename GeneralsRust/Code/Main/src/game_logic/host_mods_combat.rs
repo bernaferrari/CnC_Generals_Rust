@@ -12,7 +12,7 @@ use super::VeterancyLevel;
 use super::Weapon;
 use super::combat;
 
-use super::host_gamedata_lobby_residual;
+use super::host_gamedata_lobby;
 use super::host_money_crate;
 use super::host_rng_residual;
 use super::host_slave_drones;
@@ -107,7 +107,7 @@ pub(super) mod host_fx_list_die;
 pub(crate) mod host_fx_list_dispatch;
 pub use host_fx_list_dispatch::{
     dispatch_fx_list_at_object, dispatch_fx_list_at_pos, dispatch_fx_list_at_pos_ex,
-    dispatch_fx_list_at_pos_oriented, host_to_leftover_mat4, is_authored_fx_list_name,
+    dispatch_fx_list_at_pos_oriented, host_to_native_mat4, is_authored_fx_list_name,
     particle_template_names_for_fx_list, publish_host_fx_object, publish_host_fx_object_ex,
     resolve_audio_event_names, sound_names_for_fx_list,
 };

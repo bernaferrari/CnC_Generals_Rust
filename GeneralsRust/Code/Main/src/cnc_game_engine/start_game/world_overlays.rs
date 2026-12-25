@@ -117,7 +117,7 @@ impl CnCGameEngine {
         // building Drawable at placementOpacity 0.45 + faction bibs.
         self.submit_structure_placement_model_ghost();
 
-        // Special-power / AttackMove / Guard radius cursor residual.
+        // Special-power / AttackMove / Guard radius cursor.
         if let Some(ov) = self.game_hud().construction_panel.radius_overlay()
             && ov.radius > 0.0
         {
@@ -321,7 +321,7 @@ impl CnCGameEngine {
     }
 
     fn issue_minimap_move(&mut self, world_pos: Vec3) {
-        // Wave 219: selection via presentation-first ui_selected_ids.
+        // Selection via presentation-first ui_selected_ids.
         let selected = self.ui_selected_ids(self.current_player_id);
         if selected.is_empty() {
             return;

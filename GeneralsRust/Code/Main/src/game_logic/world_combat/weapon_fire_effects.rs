@@ -318,7 +318,7 @@ impl GameLogic {
         let play_when_stealthed = native.as_ref().is_some_and(|rule| rule.play_fx_when_stealthed);
         let Some(object) = self.objects.get_mut(&source) else { return Ok(None) };
         if let Some(capture) = prepared_capture {
-            object.pending_weapon_visual_capture = Some(capture);
+            object.pending_weapon_visual_capture = Some(Box::new(capture));
         } else {
             object.capture_pending_weapon_visual_dispatch(
                 slot,

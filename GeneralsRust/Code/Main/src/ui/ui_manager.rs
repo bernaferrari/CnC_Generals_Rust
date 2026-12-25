@@ -76,33 +76,33 @@ pub enum UIEvent {
     PlayGuiClick,
     /// Focus the tactical camera to a world position
     FocusCamera(glam::Vec3),
-    /// C++ ControlBar unit production residual: queue unit at selected factory.
+    /// C++ ControlBar unit production: queue unit at selected factory.
     QueueUnitProduction {
         template_name: String,
         quantity: u32,
     },
-    /// C++ ControlBar CANCEL_UNIT_BUILD residual (LMB on queue slot productionID).
+    /// C++ ControlBar CANCEL_UNIT_BUILD (LMB on queue slot productionID).
     CancelUnitProduction {
         template_name: String,
         production_id: u32,
         queue_index: usize,
     },
-    /// C++ ControlBar CANCEL_UPGRADE residual (LMB on PRODUCTION_UPGRADE slot).
+    /// C++ ControlBar CANCEL_UPGRADE (LMB on PRODUCTION_UPGRADE slot).
     CancelUpgradeProduction {
         upgrade_name: String,
         production_id: u32,
         queue_index: usize,
     },
-    /// C++ ControlBar named command residual (Upgrade/Cancel/Stop/…).
+    /// C++ ControlBar named command (Upgrade/Cancel/Stop/…).
     IssueCommand { command_name: String },
-    /// C++ dozer structure placement mode residual (cameo selected, awaiting map click).
+    /// C++ dozer structure placement mode (cameo selected, awaiting map click).
     BeginStructurePlacement { template_name: String },
     /// C++ DozerConstruct residual at world location.
     PlaceStructureAt {
         template_name: String,
         location: glam::Vec3,
     },
-    /// C++ cancel dozer placement residual (RMB / Escape).
+    /// C++ cancel dozer placement (RMB / Escape).
     CancelStructurePlacement,
 }
 
@@ -139,7 +139,7 @@ pub struct UIManager {
     skirmish_menu: SkirmishMenu,
     /// Save/load menu
     save_load_menu: SaveLoadMenu,
-    /// In-game / shell options residual.
+    /// In-game / shell options.
     options_menu: crate::ui::OptionsMenu,
 
     /// Event queue
@@ -533,7 +533,7 @@ impl UIManager {
         // Global key handlers
         match key {
             KeyCode::Escape => {
-                // Options overlay residual: Esc returns to pause/game.
+                // Options overlay: Esc returns to pause/game.
                 if self.current_screen == Some(Screen::Options) {
                     if self.current_state == UIState::Paused {
                         self.transition_to_screen(Screen::PauseMenu);
@@ -666,7 +666,7 @@ impl UIManager {
 
     /// Mutable access to the in-game HUD (structure placement residual).
 
-    /// Retail end-of-match Victory/Defeat screen residual.
+    /// Retail end-of-match Victory/Defeat screen.
     pub fn show_match_result(&mut self, victory: bool, local_player_id: u32) {
         if victory {
             self.victory_screen.set_victory(local_player_id);

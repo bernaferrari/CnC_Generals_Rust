@@ -1,15 +1,15 @@
-//! Host America Crusader / Paladin tank residuals (main gun + Composite Armor).
+//! Host America Crusader / Paladin tank (main gun + Composite Armor).
 //!
 //! - AmericaTankCrusader / *Crusader* spawns with PRIMARY `CrusaderTankGun`
 //!   (dmg **60** / range **150** / Delay **2000**ms → 60 frames).
 //! - AmericaTankPaladin / *Paladin* spawns with PRIMARY `PaladinTankGun`
 //!   (same gun stats; PointDefenseLaser residual already in host_point_defense).
-//! - Laser General residual:
+//! - Laser General:
 //!   - `Lazr_AmericaTankCrusader` → `Lazr_CrusaderTankGun` (dmg **80** / r**5** /
 //!     Delay **2000**ms → 60 frames). Instant laser residual (WeaponSpeed 99999).
 //!   - `Lazr_AmericaTankPaladin` → `Lazr_PaladinTankGun` (dmg **70** / r**3** /
 //!     Delay **1000**ms → 30 frames).
-//! - Upgrade_AmericaCompositeArmor MaxHealthUpgrade residual: **+100** max HP
+//! - Upgrade_AmericaCompositeArmor MaxHealthUpgrade: **+100** max HP
 //!   with ADD_CURRENT_HEALTH_TOO on Crusader / Paladin (not Humvee / Avenger).
 //!
 //! - Weapon residual: PrimaryDamageRadius **5**, ScatterRadiusVsInfantry **10**,
@@ -17,13 +17,13 @@
 //!   Projectile **GenericTankShell**, FireFX **WeaponFX_GenericTankGunNoTracer**,
 //!   DetonationFX **WeaponFX_GenericTankShellDetonation**, ClipSize **0**,
 //!   Crusader WeaponSpeed **400** / Paladin **300**.
-//! - Crusader body residual: MaxHealth **480**, Vision **150**, Shroud **300**,
+//! - Crusader body: MaxHealth **480**, Vision **150**, Shroud **300**,
 //!   BuildCost **900**, BuildTime **10**s → **300**f, TransportSlotCount **3**,
 //!   TurretTurnRate **180**, Locomotor Speed **30**/Damaged **25**, Geometry BOX
 //!   **15**/**10**/**10**.
-//! - Paladin body residual: MaxHealth **500**, BuildCost **1100**,
+//! - Paladin body: MaxHealth **500**, BuildCost **1100**,
 //!   BuildTime **12**s → **360**f (shares vision/shroud/turret/locomotor residual).
-//! - Composite Armor residual: AddMaxHealth **100** + ADD_CURRENT_HEALTH_TOO.
+//! - Composite Armor: AddMaxHealth **100** + ADD_CURRENT_HEALTH_TOO.
 //!
 //! - GenericTankShell DumbProjectile Bezier flight residual closed (non-laser gun)
 //! - ScatterRadiusVsInfantry **10** residual miss cone closed (deterministic aim offset)
@@ -46,16 +46,16 @@ pub const LAZR_PALADIN_TANK_GUN: &str = "Lazr_PaladinTankGun";
 /// Retail Upgrade_AmericaCompositeArmor.
 pub const UPGRADE_AMERICA_COMPOSITE_ARMOR: &str = "Upgrade_AmericaCompositeArmor";
 
-/// Retail tank gun PrimaryDamage residual.
+/// Retail tank gun PrimaryDamage.
 pub const USA_TANK_GUN_DAMAGE: f32 = 60.0;
-/// Retail ScatterRadiusVsInfantry residual.
+/// Retail ScatterRadiusVsInfantry.
 #[cfg(test)]
 pub const USA_TANK_GUN_SCATTER_VS_INFANTRY: f32 = 10.0;
-/// Retail Lazr_CrusaderTankGun PrimaryDamage residual.
+/// Retail Lazr_CrusaderTankGun PrimaryDamage.
 pub const LAZR_CRUSADER_TANK_GUN_DAMAGE: f32 = 80.0;
-/// Retail Lazr_PaladinTankGun PrimaryDamage residual.
+/// Retail Lazr_PaladinTankGun PrimaryDamage.
 pub const LAZR_PALADIN_TANK_GUN_DAMAGE: f32 = 70.0;
-/// Retail tank gun AttackRange residual.
+/// Retail tank gun AttackRange.
 #[cfg(test)]
 pub const USA_TANK_GUN_RANGE: f32 = 150.0;
 /// Retail DelayBetweenShots 2000ms → 60 frames @ 30 FPS.
@@ -64,13 +64,13 @@ pub const USA_TANK_GUN_DELAY_FRAMES: u32 = 60;
 /// Retail Lazr_PaladinTankGun DelayBetweenShots 1000ms → 30 frames @ 30 FPS.
 #[cfg(test)]
 pub const LAZR_PALADIN_TANK_GUN_DELAY_FRAMES: u32 = 30;
-/// Retail Crusader WeaponSpeed residual.
+/// Retail Crusader WeaponSpeed.
 #[cfg(test)]
 pub const CRUSADER_WEAPON_SPEED: f32 = 400.0;
-/// Retail Paladin WeaponSpeed residual.
+/// Retail Paladin WeaponSpeed.
 #[cfg(test)]
 pub const PALADIN_WEAPON_SPEED: f32 = 300.0;
-/// Retail MaxHealthUpgrade AddMaxHealth residual.
+/// Retail MaxHealthUpgrade AddMaxHealth.
 #[cfg(test)]
 pub const COMPOSITE_ARMOR_ADD_MAX_HEALTH: f32 = 100.0;
 
@@ -225,7 +225,7 @@ pub fn usa_tank_gun_weapon_for_template(template_name: &str) -> Weapon {
     }
 }
 
-/// Apply Composite Armor residual: +AddMaxHealth current+max (ADD_CURRENT_HEALTH_TOO).
+/// Apply Composite Armor: +AddMaxHealth current+max (ADD_CURRENT_HEALTH_TOO).
 ///
 /// Returns true when health was increased (first apply residual; idempotent via tag).
 

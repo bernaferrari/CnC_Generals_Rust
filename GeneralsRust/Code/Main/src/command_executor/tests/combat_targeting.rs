@@ -857,8 +857,8 @@ fn set_emoticon_stores_name_and_duration() {
             exec.execute_set_emoticon(&[id], "Emoticon_Alert", 60) == CommandResult::Success);
     }
     let u = logic.host_object(id).unwrap();
-    assert_eq!(u.emoticon_name, "Emoticon_Alert");
-    assert_eq!(u.emoticon_frames_left, 60);
+    assert_eq!(u.emoticon.name, "Emoticon_Alert");
+    assert_eq!(u.emoticon.frames_left, 60);
 }
 
 #[test]
@@ -1192,7 +1192,7 @@ fn move_to_and_evacuate_unloads_when_path_completes() {
             movement.pending_evacuate = true;
         });
     }
-    // Direct evacuate_now residual (arrival hook)
+    // Direct evacuate_now (arrival hook)
     assert!(logic.evacuate_container_now(transport, false).unwrap());
     assert_eq!(logic.host_object(pax).unwrap().ai_state(), crate::game_logic::AIState::Exiting);
     logic.update_ai(&[pax], 1.0 / 30.0).unwrap();
@@ -2592,9 +2592,9 @@ fn authored_and_do_command_button_dispatch_from_parsed_command_field() {
         .create_object_for_player("CustomScriptFactory", 0, Vec3::new(50.0, 0.0, 50.0))
         .unwrap();
     if let Some(factory) = logic.host_object_mut(factory_id) {
-        factory.building_data = Some(crate::game_logic::buildings::BuildingData::new(
+        factory.building_data = Some(Box::new(crate::game_logic::buildings::BuildingData::new(
             crate::game_logic::buildings::BuildingType::WarFactory,
-        ));
+        )));
     }
     let hacker_id = logic
         .create_object_for_player("CustomScriptHacker", 0, Vec3::new(20.0, 0.0, 20.0))

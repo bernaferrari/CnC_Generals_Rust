@@ -1,7 +1,7 @@
 impl CnCGameEngine {
     /// C++ GameEngine.cpp:633-642 disables ShellMapOn only when MapCache lacks
     /// `m_shellMapName`. An empty boot cache must not hide a disk-resident
-    /// ShellMapMD extract (hq-4yc1).
+    /// ShellMapMD extract.
     pub(super) fn resolve_windowed_shell_map_asset(name: &str) -> Option<String> {
         let name = name.trim();
         if name.is_empty() {
@@ -19,7 +19,7 @@ impl CnCGameEngine {
         }
         // GameData.ini uses Maps\ShellMapMD\ShellMapMD.map; the extract lives
         // under MapsZH/Maps/ShellMapMD/ShellMapMD.map. Try the leaf so a
-        // disk-resident map is not treated as missing (hq-4yc1).
+        // disk-resident map is not treated as missing.
         let normalized = name.replace('\\', "/");
         let leaf = std::path::Path::new(&normalized)
             .file_stem()
@@ -38,7 +38,7 @@ impl CnCGameEngine {
 
     /// C++ Shell::showShellMap(TRUE) starts GAME_SHELL with pending_file =
     /// ShellMapName. Windowed boot must attempt that map when the asset exists
-    /// and fail-soft when it does not (hq-4yc1).
+    /// and fail-soft when it does not.
     pub(super) fn windowed_shell_map_load_decision(
         start_in_menu: bool,
         map_to_load: Option<&str>,
@@ -123,7 +123,7 @@ impl CnCGameEngine {
     ) -> usize {
         // C++ AssetManager is async. Menu/GAME_SHELL must never flip
         // allow_sync_model_loads (budget==0) or 271 missing W3Ds beachball
-        // the render thread (hq-fq1h). Non-Menu match play may sync.
+        // the render thread. Non-Menu match play may sync.
         if current_state != GameState::Menu {
             return 0;
         }
@@ -217,7 +217,7 @@ impl CnCGameEngine {
     }
 
     pub(super) fn bootstrap_native_camera_for_loaded_map(
-        // Wave 473: presentation freeze only — no live GameLogic dual-read.
+        // Presentation freeze only — no live GameLogic dual-read.
         is_shell_game: bool,
         current_player_id: u32,
         defaults: StartupCameraDefaults,
@@ -269,7 +269,7 @@ impl CnCGameEngine {
             )
         };
         let team_target = if let Some(pres) = presentation {
-            // Wave 223/458: frozen local team base; no live get_player/team_base dual-read.
+            // Frozen local team base; no live get_player/team_base dual-read.
             pres.local_team_base_position
                 .map(|pos| Vec2::new(pos.x, pos.z))
         } else {
@@ -287,7 +287,7 @@ impl CnCGameEngine {
         // Match C++ W3DView::lookAt(): unlike the old 2D View::lookAt(), the W3D path writes the
         // requested world coordinate directly into m_pos and builds the camera transform from that.
         let terrain_target = Vec3::new(focus_2d.x, 0.0, focus_2d.y);
-        // Wave 473: sample heights from presentation freeze only.
+        // Sample heights from presentation freeze only.
         let (camera_anchor_ground_height, terrain_height_max) =
             Self::sample_startup_camera_heights(terrain_target, world_center.y, presentation);
         let mut native_camera = super::camera_height::CameraHeight::new(
@@ -348,7 +348,7 @@ impl CnCGameEngine {
     }
 
     pub(super) fn sample_startup_camera_heights(
-        // Wave 473: presentation height grid only — no live GameLogic dual-read.
+        // Presentation height grid only — no live GameLogic dual-read.
         terrain_target: Vec3,
         fallback_ground_height: f32,
         presentation: Option<&crate::presentation_frame::PresentationFrame>,

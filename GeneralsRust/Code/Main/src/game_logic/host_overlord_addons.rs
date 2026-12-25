@@ -31,11 +31,11 @@ pub const OVERLORD_PAYLOAD_BUNKER: &str = "ChinaTankOverlordBattleBunker";
 #[cfg(test)]
 pub const OVERLORD_SPEAKER_TOWER_BUTTON: &str = "SSOLSpeaker";
 
-/// Retail addon BuildCost residual (Upgrade.ini).
+/// Retail addon BuildCost (Upgrade.ini).
 pub const OVERLORD_GATTLING_BUILD_COST: u32 = 1200;
 pub const OVERLORD_PROPAGANDA_BUILD_COST: u32 = 500;
 pub const OVERLORD_BUNKER_BUILD_COST: u32 = 400;
-/// Retail addon BuildTime residual (seconds).
+/// Retail addon BuildTime (seconds).
 pub const OVERLORD_GATTLING_BUILD_TIME_SECS: f32 = 20.0;
 pub const OVERLORD_PROPAGANDA_BUILD_TIME_SECS: f32 = 10.0;
 pub const OVERLORD_BUNKER_BUILD_TIME_SECS: f32 = 15.0;
@@ -62,25 +62,25 @@ pub const OVERLORD_PROPAGANDA_HEAL_PERCENT_PER_SEC: f32 = 0.01;
 #[cfg(test)]
 pub const OVERLORD_PROPAGANDA_UPGRADED_HEAL_PERCENT_PER_SEC: f32 = 0.02;
 
-/// Retail OverlordContain Slots residual (portable structure capacity = 1).
+/// Retail OverlordContain Slots (portable structure capacity = 1).
 pub const OVERLORD_CONTAIN_SLOTS: usize = 1;
-/// Retail OverlordContain DamagePercentToUnits residual (100%).
+/// Retail OverlordContain DamagePercentToUnits (100%).
 pub const OVERLORD_CONTAIN_DAMAGE_PERCENT_TO_UNITS: f32 = 1.0;
 /// Retail OverlordContain AllowInsideKindOf residual name.
 #[cfg(test)]
 pub const OVERLORD_CONTAIN_ALLOW_INSIDE: &str = "PORTABLE_STRUCTURE";
-/// Retail ProductionUpdate MaxQueueEntries residual (only one addon at a time).
+/// Retail ProductionUpdate MaxQueueEntries (only one addon at a time).
 #[cfg(test)]
 pub const OVERLORD_PRODUCTION_MAX_QUEUE_ENTRIES: u32 = 1;
 
-/// Retail BattleBunker TransportContain Slots residual (infantry seats on bunker).
+/// Retail BattleBunker TransportContain Slots (infantry seats on bunker).
 #[cfg(test)]
 pub const OVERLORD_BUNKER_INFANTRY_SLOTS: usize = 5;
 
-/// Retail HelixContain Slots residual.
+/// Retail HelixContain Slots.
 pub const HELIX_TRANSPORT_SLOTS: usize = 5;
 
-/// Portable addon kind residual (exclusive ConflictsWith matrix).
+/// Portable addon kind (exclusive ConflictsWith matrix).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum OverlordAddonKind {
     Gattling,
@@ -90,7 +90,7 @@ pub enum OverlordAddonKind {
 
 /// Residual addon slot table entry (name + cost + build time).
 #[derive(Debug, Clone, Copy, PartialEq)]
-pub struct OverlordAddonSlotResidual {
+pub struct OverlordAddonSlot {
     pub kind: OverlordAddonKind,
     pub overlord_upgrade: &'static str,
     pub helix_upgrade: &'static str,
@@ -102,8 +102,8 @@ pub struct OverlordAddonSlotResidual {
 
 /// Retail Overlord / Helix portable addon residual table (3 exclusive slots).
 #[cfg(test)]
-pub const OVERLORD_ADDON_SLOT_TABLE: &[OverlordAddonSlotResidual] = &[
-    OverlordAddonSlotResidual {
+pub const OVERLORD_ADDON_SLOT_TABLE: &[OverlordAddonSlot] = &[
+    OverlordAddonSlot {
         kind: OverlordAddonKind::Gattling,
         overlord_upgrade: UPGRADE_OVERLORD_GATTLING,
         helix_upgrade: UPGRADE_HELIX_GATTLING,
@@ -112,7 +112,7 @@ pub const OVERLORD_ADDON_SLOT_TABLE: &[OverlordAddonSlotResidual] = &[
         build_cost: OVERLORD_GATTLING_BUILD_COST,
         build_time_secs: OVERLORD_GATTLING_BUILD_TIME_SECS,
     },
-    OverlordAddonSlotResidual {
+    OverlordAddonSlot {
         kind: OverlordAddonKind::Propaganda,
         overlord_upgrade: UPGRADE_OVERLORD_PROPAGANDA,
         helix_upgrade: UPGRADE_HELIX_PROPAGANDA,
@@ -121,7 +121,7 @@ pub const OVERLORD_ADDON_SLOT_TABLE: &[OverlordAddonSlotResidual] = &[
         build_cost: OVERLORD_PROPAGANDA_BUILD_COST,
         build_time_secs: OVERLORD_PROPAGANDA_BUILD_TIME_SECS,
     },
-    OverlordAddonSlotResidual {
+    OverlordAddonSlot {
         kind: OverlordAddonKind::Bunker,
         overlord_upgrade: UPGRADE_OVERLORD_BUNKER,
         helix_upgrade: UPGRADE_HELIX_BUNKER,
@@ -142,7 +142,7 @@ pub struct HostOverlordAddonRegistry {
     pub gattling_ground_fires: u32,
     /// Portable gattling AA residual fires.
     pub gattling_aa_fires: u32,
-    /// Units hit by portable gattling residual.
+    /// Units hit by portable gattling.
     pub gattling_units_hit: u32,
     /// Helix transport residual loads.
     pub helix_loads: u32,
@@ -278,14 +278,14 @@ pub fn overlord_addon_kind_from_upgrade(name: &str) -> Option<OverlordAddonKind>
 
 /// Lookup residual addon slot table entry by kind.
 #[cfg(test)]
-pub fn overlord_addon_slot(kind: OverlordAddonKind) -> &'static OverlordAddonSlotResidual {
+pub fn overlord_addon_slot(kind: OverlordAddonKind) -> &'static OverlordAddonSlot {
     OVERLORD_ADDON_SLOT_TABLE
         .iter()
         .find(|e| e.kind == kind)
         .expect("OVERLORD_ADDON_SLOT_TABLE covers all OverlordAddonKind values")
 }
 
-/// Retail ConflictsWith residual: portable addons are mutually exclusive.
+/// Retail ConflictsWith: portable addons are mutually exclusive.
 ///
 /// Installing `next` conflicts with any other installed kind (not self).
 /// Emperor innate propaganda is not an ObjectCreationUpgrade ConflictsWith path
@@ -566,7 +566,7 @@ mod tests {
         assert!(cg.contains(&OverlordAddonKind::Bunker));
         assert!(!cg.contains(&OverlordAddonKind::Gattling));
 
-        // Install exclusivity residual (non-Emperor).
+        // Install exclusivity (non-Emperor).
         assert_eq!(
             overlord_exclusive_addon_after_install(OverlordAddonKind::Gattling, false),
             (true, false, false)

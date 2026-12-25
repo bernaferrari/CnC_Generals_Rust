@@ -149,7 +149,7 @@ impl GameLogic {
                 // C++ ActiveBody.cpp:471-487 SUBDUAL_BUILDING — no HP; disable
                 // when currentSubdual >= maxHealth (:1292-1294).
                 let receiving_damage_id = target.id;
-                let _ = self.apply_residual_damage_owned_with_effects(
+                let _ = self.apply_settled_damage_owned_with_effects(
                     receiving_damage_id,
                     HOST_MICROWAVE_SUBDUAL_PULSE,
                     None,
@@ -189,12 +189,12 @@ impl GameLogic {
         self.microwaves.set_currently_disabled(still_disabled);
 
         // C++ LaserName MicrowaveDisableStream residual attach (bone WEAPON02).
-        // Spawn short-lived beam Things + presentation ResidualWeaponLaser per cook link.
+        // Spawn short-lived beam Things + presentation WeaponLaserBeam per cook link.
         {
             use crate::game_logic::host_microwave::{
                 HOST_MICROWAVE_LASER_BONE, HOST_MICROWAVE_LASER_NAME,
             };
-            use crate::game_logic::host_weapon_laser::ResidualWeaponLaser;
+            use crate::game_logic::host_weapon_laser::WeaponLaserBeam;
 
             let mut laser_links: Vec<(ObjectId, ObjectId, glam::Vec3, glam::Vec3)> = Vec::new();
             for (cooker_id, _team, _owner, _team_id, _team_instance, target_id, _cx, _cz) in
@@ -231,7 +231,7 @@ impl GameLogic {
                     to_aim,
                     presentation_effects,
                 );
-                self.weapon_lasers.push(ResidualWeaponLaser::with_bone(
+                self.weapon_lasers.push(WeaponLaserBeam::with_bone(
                     HOST_MICROWAVE_LASER_NAME,
                     HOST_MICROWAVE_LASER_BONE,
                     from_id,
@@ -278,7 +278,7 @@ impl GameLogic {
         };
 
         let frame = self.frame;
-        // Pulse cadence residual (DelayBetweenShots 250ms → 8f).
+        // Pulse cadence (DelayBetweenShots 250ms → 8f).
         if frame % HOST_MICROWAVE_EMITTER_DELAY_FRAMES.max(1) != 0 {
             return Ok(());
         }
@@ -379,7 +379,7 @@ impl GameLogic {
                 }
                 any_pos = Some(o.get_position());
                 let receiving_damage_id = o.id;
-                let killed = self.apply_residual_damage_owned_with_effects(
+                let killed = self.apply_settled_damage_owned_with_effects(
                     receiving_damage_id,
                     dmg,
                     Some(src),

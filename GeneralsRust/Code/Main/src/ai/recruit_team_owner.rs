@@ -374,7 +374,7 @@ mod tests {
             home,
             "AI goal remains raw; player clipping is not admitted"
         );
-        let members = ai.leftover_instance_member_ids(ready.team_id);
+        let members = ai.instance_member_ids(ready.team_id);
         assert_eq!(members, [object.0]);
         assert_eq!(peer.host_object(peer_object).unwrap().team_instance_id, old);
         assert!(peer.ai_manager.ai_players[&1].team_ready_queue.is_empty());

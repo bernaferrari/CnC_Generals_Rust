@@ -246,10 +246,10 @@ fn authored_detector_settings_and_saved_wake_belong_to_the_receiving_world() {
     assert_eq!(object.detector.forbidden_kinds, KindOfMask::AIRCRAFT.bits());
     assert!((1..=15).contains(&object.detector.next_scan_frame));
     object.detector.next_scan_frame = 42;
-    let active_state = object.detector;
+    let active_state = *object.detector;
 
     let object = peer.host_object(id).unwrap();
-    let peer_state = object.detector;
+    let peer_state = *object.detector;
     assert!(!peer_state.enabled);
     assert_eq!(peer_state.range, 125.0);
     assert_eq!(peer_state.rate_frames, 30);
@@ -267,7 +267,7 @@ fn authored_detector_settings_and_saved_wake_belong_to_the_receiving_world() {
     builder.restore_from_snapshot(&snapshot, &mut restored).unwrap();
 
     let object = restored.host_object(id).unwrap();
-    assert_eq!(object.detector, active_state);
+    assert_eq!(*object.detector, active_state);
     assert!(object.authored_stealth_detector().unwrap().can_detect_while_transported);
-    assert_eq!(peer.host_object(id).unwrap().detector, peer_state);
+    assert_eq!(*peer.host_object(id).unwrap().detector, peer_state);
 }

@@ -3,7 +3,7 @@ use super::*;
 
 impl GameLogic {
     #[cfg(test)]
-    /// Activate GPS Scrambler residual: GrantStealth to ally vehicles/infantry in radius.
+    /// Activate GPS Scrambler: GrantStealth to ally vehicles/infantry in radius.
     ///
     /// Matches retail SuperweaponGPSScrambler → GPSScrambler_InvisibleMarker:
     /// - FinalRadius residual 100 (RadiusCursorRadius / GrantStealth FinalRadius)
@@ -61,7 +61,7 @@ impl GameLogic {
                 // Residual: never grant to the invisible marker/caster building itself
                 // when it is a structure (command center). Units at caster pos still ok.
                 let pos = obj.get_position();
-                // GrantStealthBehavior StartRadius residual (grow expands later).
+                // GrantStealthBehavior StartRadius (grow expands later).
                 if !in_gps_scrambler_radius_2d(center, (pos.x, pos.z), GPS_SCRAMBLER_START_RADIUS) {
                     return None;
                 }
@@ -150,7 +150,7 @@ impl GameLogic {
             marker_id,
         });
 
-        // C++ SuperweaponLaunched GPS Scrambler EVA residual.
+        // C++ SuperweaponLaunched GPS Scrambler EVA.
         self.try_eva_special_launched_misc_owned(Some(player_id), caster_team, "gps");
 
         self.queue_audio_event(

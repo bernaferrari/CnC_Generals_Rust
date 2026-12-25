@@ -90,7 +90,7 @@ fn helix_nuke_unpause_hits_helix_nuke_bomb_not_nuclear_missile() {
         obj.is_special_power_countdown_paused(&SpecialPowerType::HelixNukeBomb),
         "ctor StartsPaused must pause HelixNukeBomb"
     );
-    let pauses: u32 = obj.authored_special_power_timers.values().map(|state| state.1).sum();
+    let pauses: u32 = obj.special_powers.authored_special_power_timers.values().map(|state| state.1).sum();
     assert_eq!(pauses, 1, "ctor StartsPaused must pause the one authored power once");
     assert!(
         !obj.is_special_power_countdown_paused(&SpecialPowerType::NuclearMissile),
@@ -120,7 +120,7 @@ fn starts_paused_module_and_capture_flag_do_not_double_pause() {
         .create_object_for_player("AmericaInfantryRanger", 0, glam::Vec3::ZERO)
         .unwrap();
     let obj = logic.objects.get(&id).unwrap();
-    let pauses: u32 = obj.authored_special_power_timers.values().map(|state| state.1).sum();
+    let pauses: u32 = obj.special_powers.authored_special_power_timers.values().map(|state| state.1).sum();
     assert_eq!(pauses, 1, "ctor + SpecialPowerCreate must not stack StartsPaused");
     logic.apply_upgrade_to_object(id, "Upgrade_InfantryCaptureBuilding");
     let obj = logic.objects.get(&id).unwrap();
@@ -219,7 +219,7 @@ fn baikonur_launch_door_and_detonation() {
             glam::Vec3::new(0.0, 0.0, 0.0),
         )
         .unwrap();
-    // Make special power ready residual.
+    // Make special power ready.
     if let Some(o) = logic.objects.get_mut(&tower_id) {
         o.set_special_power_ready(true);
     }
@@ -247,7 +247,7 @@ fn baikonur_launch_door_and_detonation() {
                 >= 1
     );
 
-    // Command path residual.
+    // Command path.
     logic.queue_command(GameCommand {
         command_type: CommandType::DoSpecialPower {
             power_type: SpecialPowerType::BaikonurRocket,
@@ -340,7 +340,7 @@ fn spectre_orbit_spawns_howitzer_shell_objects() {
     let shell = logic
         .host_objects()
         .registered_values()
-        .find(|o| o.spectre_howitzer_shell)
+        .find(|o| o.payload.spectre_howitzer_shell)
         .expect("SpectreHowitzerShell");
     assert_eq!(shell.template_name, SPECTRE_HOWITZER_SHELL_OBJECT);
     // HeightDie InitialDelay only ARMS the pad-safe ground kill
@@ -573,7 +573,7 @@ fn scud_storm_anthrax_beta_spawns_poison_field_upgraded_large() {
     let obj = logic
         .host_objects()
         .registered_values()
-        .find(|o| o.anthrax_toxin_field && o.template_name == SCUD_POISON_UPGRADED_OBJECT_NAME)
+        .find(|o| o.area_effect.anthrax_toxin_field && o.template_name == SCUD_POISON_UPGRADED_OBJECT_NAME)
         .expect("PoisonFieldUpgradedLarge");
     assert!((obj.health.maximum - 120.0).abs() < 0.01);
     let oid = obj.id;
@@ -619,7 +619,7 @@ fn scud_storm_spawns_poison_field_large_object() {
     let obj = logic
         .host_objects()
         .registered_values()
-        .find(|o| o.anthrax_toxin_field && o.template_name == SCUD_POISON_OBJECT_NAME)
+        .find(|o| o.area_effect.anthrax_toxin_field && o.template_name == SCUD_POISON_OBJECT_NAME)
         .expect("PoisonFieldLarge object");
     assert_eq!(field.object_id, Some(obj.id));
     let oid = obj.id;
@@ -659,7 +659,7 @@ fn anthrax_bomb_spawns_toxin_field_object() {
     let obj = logic
         .host_objects()
         .registered_values()
-        .find(|o| o.anthrax_toxin_field)
+        .find(|o| o.area_effect.anthrax_toxin_field)
         .expect("toxin field object");
     assert_eq!(obj.template_name, ANTHRAX_TOXIN_OBJECT_NAME);
     let oid = obj.id;
@@ -712,7 +712,7 @@ fn nuclear_missile_spawns_radiation_field_object() {
     let obj = logic
         .host_objects()
         .registered_values()
-        .find(|o| o.nuke_radiation_field)
+        .find(|o| o.area_effect.nuke_radiation_field)
         .expect("radiation field object");
     assert_eq!(obj.template_name, NUKE_RADIATION_OBJECT_NAME);
     let oid = obj.id;
@@ -858,13 +858,13 @@ fn radiation_field_object_carries_cleanup_hazard_kindof_and_hazardous_armor() {
     let obj = logic
         .host_objects()
         .registered_values()
-        .find(|o| o.nuke_radiation_field)
+        .find(|o| o.area_effect.nuke_radiation_field)
         .expect("radiation field object");
     assert!(std::sync::Arc::ptr_eq(
         obj.get_template().armor_definitions.as_ref().unwrap(),
         logic.current_armor_definitions().unwrap(),
     ));
-    // C++ NukeRadiationFieldWeapon KindOf residual: the ambulance
+    // C++ NukeRadiationFieldWeapon KindOf: the ambulance
     // CleanupHazardUpdate partition scan (CleanupHazardUpdate.cpp:250) only
     // targets KINDOF_CLEANUP_HAZARD objects; INERT/NO_COLLIDE round out retail.
     for kind in [
@@ -924,7 +924,7 @@ fn toxin_field_object_carries_cleanup_hazard_kindof_and_hazardous_armor() {
     let obj = logic
         .host_objects()
         .registered_values()
-        .find(|o| o.anthrax_toxin_field)
+        .find(|o| o.area_effect.anthrax_toxin_field)
         .expect("toxin field object");
     for kind in [
         KindOf::Immobile,
@@ -971,7 +971,7 @@ fn point_defense_intercept_spawns_laser_beam_object() {
     logic.frame = 1;
     step_test_point_defense(&mut logic);
     assert!(
-        logic.point_defense_residual_intercepts >= 1,
+        logic.point_defense_intercepts >= 1,
         "PDL must intercept residual missile"
     );
     assert!(logic.weapon_laser_beams_spawned >= 1);
@@ -1028,7 +1028,7 @@ fn particle_cannon_spawns_connector_laser_objects() {
     let names: Vec<_> = logic
         .host_objects()
         .registered_values()
-        .filter(|o| o.particle_connector_laser)
+        .filter(|o| o.area_effect.particle_connector_laser)
         .map(|o| o.template_name.clone())
         .collect();
     assert!(names.iter().any(|n| n == PARTICLE_CONNECTOR_MEDIUM_LASER));
@@ -1084,7 +1084,7 @@ fn particle_cannon_spawns_orbital_laser_object() {
     let laser = logic
         .host_objects()
         .registered_values()
-        .find(|o| o.particle_orbital_laser)
+        .find(|o| o.area_effect.particle_orbital_laser)
         .expect("OrbitalLaser");
     assert_eq!(laser.template_name, PARTICLE_ORBITAL_LASER_NAME);
     assert!((laser.get_position().y - 500.0).abs() < 0.01);
@@ -1148,7 +1148,7 @@ fn particle_uplink_spawns_trail_remnant_objects() {
     let obj = logic
         .host_objects()
         .registered_values()
-        .find(|o| o.particle_trail_remnant)
+        .find(|o| o.area_effect.particle_trail_remnant)
         .expect("trail remnant object");
     assert_eq!(obj.template_name, PARTICLE_REMNANT_OBJECT_NAME);
     let oid = obj.id;
@@ -1298,7 +1298,7 @@ fn particle_cannon_emp_mid_beam_abort_keeps_pulses_through_decay_tail() {
 }
 
 #[test]
-fn emp_pulse_spawns_effect_spheroid_residual() {
+fn emp_pulse_spawns_effect_spheroid() {
     use crate::game_logic::KindOf;
     use crate::game_logic::host_emp_pulse::{
         EMP_PULSE_EFFECT_SPHEROID, EMP_SPHEROID_LIFETIME_FRAMES,
@@ -1326,7 +1326,7 @@ fn emp_pulse_spawns_effect_spheroid_residual() {
     let sph = logic
         .host_objects()
         .registered_values()
-        .find(|o| o.emp_pulse_spheroid)
+        .find(|o| o.area_effect.emp_pulse_spheroid)
         .expect("spheroid");
     assert_eq!(sph.template_name, EMP_PULSE_EFFECT_SPHEROID);
     let sid = sph.id;
@@ -1405,7 +1405,7 @@ fn emp_pulse_spawns_effect_spheroid_residual() {
 }
 
 #[test]
-fn emp_pulse_residual_disables_vehicles_in_radius() {
+fn emp_pulse_disables_vehicles_in_radius() {
     use crate::command_system::{CommandType, GameCommand, PowerTarget, SpecialPowerType};
     use crate::game_logic::host_emp_pulse::{
         EMP_PULSE_DISABLED_DURATION_FRAMES, HOST_EMP_PULSE_RADIUS,
@@ -1545,7 +1545,7 @@ fn emp_pulse_residual_disables_vehicles_in_radius() {
         "infantry must not receive DISABLED_EMP residual"
     );
 
-    // Faction structure residual: disabled.
+    // Faction structure: disabled.
     let barracks = game_logic.host_object(barracks_id).expect("barracks");
     assert!(
         barracks.is_emp_disabled(),
@@ -1680,7 +1680,7 @@ fn emp_pulse_does_not_queue_superweapon_strike() {
 }
 
 #[test]
-fn frenzy_residual_buffs_allies_and_boosts_damage() {
+fn frenzy_buffs_allies_and_boosts_damage() {
     use crate::command_system::{CommandType, GameCommand, PowerTarget, SpecialPowerType};
     use crate::game_logic::host_frenzy::{HOST_FRENZY_RADIUS, HostFrenzyLevel};
 
@@ -1829,7 +1829,7 @@ fn frenzy_residual_buffs_allies_and_boosts_damage() {
             &mut crate::game_logic::ObjectAudio::record(&mut Vec::new()),
         );
         ally.set_status_attacking(true);
-        // Place in range without path chase residual.
+        // Place in range without path chase.
         ally.set_position_with_partition_owner(
             Vec3::new(10.0, 0.0, 0.0),
             0,
@@ -2123,7 +2123,7 @@ fn frenzy_does_not_queue_superweapon_strike() {
         let caster = game_logic.host_object_mut(caster_id).expect("caster");
         // Creation-armed per-module ReloadTime marked elapsed (setReadyFrame(0)).
         caster.set_special_power_ready_seconds(&SpecialPowerType::Frenzy, 0.0);
-        // Caster can self-buff residual (WeaponBonusUpdate iterates all allies
+        // Caster can self-buff (WeaponBonusUpdate iterates all allies
         // including source when legal CAN_ATTACK). Ensure weapon so can_attack.
         crate::fixture_content::arm_with_stats(
             caster,
@@ -2174,7 +2174,7 @@ fn frenzy_does_not_queue_superweapon_strike() {
 }
 
 #[test]
-fn strategy_center_battle_plan_residual_applies_unit_bonuses() {
+fn strategy_center_battle_plan_applies_unit_bonuses() {
     use crate::command_system::{CommandType, GameCommand, PowerTarget, SpecialPowerType};
     use crate::game_logic::host_strategy_center::{
         BOMBARDMENT_DAMAGE_MULT, HOLD_THE_LINE_ARMOR_DAMAGE_SCALAR, HostBattlePlan,
@@ -2304,7 +2304,7 @@ fn strategy_center_battle_plan_residual_applies_unit_bonuses() {
         1,
         "Battle plan residual must record selection"
     );
-    // Delayed ACTIVE residual: buffs not applied until unpack completes.
+    // Delayed ACTIVE: buffs not applied until unpack completes.
     assert!(
         !game_logic
             .host_object(ally_id)
@@ -2548,7 +2548,7 @@ fn strategy_center_battle_plan_residual_applies_unit_bonuses() {
     // Range residual: ally can hit target beyond base 100 range up to 120.
     // Plan-switch BattlePlanChangeParalyze residual freezes troops for 150 frames;
     // clear for combat observation of RANGE residual (paralyze tested separately).
-    // Flat synthetic LOS for range residual: clear coarse height samples and
+    // Flat synthetic LOS for range: clear coarse height samples and
     // structure static blocks so AttackNeedsLineOfSight fails-open without a map.
     if game_logic.terrain.as_ref().is_some_and(|terrain| terrain.coarse_heights().is_some()) {
         game_logic.terrain = None;
@@ -2621,7 +2621,7 @@ fn strategy_center_battle_plan_residual_applies_unit_bonuses() {
 }
 
 #[test]
-fn strategy_center_battle_plan_paralyze_residual_on_plan_change() {
+fn strategy_center_battle_plan_paralyze_on_plan_change() {
     use crate::game_logic::host_strategy_center::{BATTLE_PLAN_PARALYZE_FRAMES, HostBattlePlan};
 
     let mut game_logic = GameLogic::new();
@@ -3026,7 +3026,7 @@ fn retail_eject_pilot_metadata_drives_death_and_hijacker_interface() {
         )
         .expect("name-only vehicle");
     assert!(!game_logic.vehicle_supports_hijacker_ride(name_only_id));
-    let ejections_before_name_only = game_logic.usa_pilot_residual().ejections;
+    let ejections_before_name_only = game_logic.usa_pilot_registry().ejections;
     game_logic
         .host_object_mut(name_only_id)
         .expect("name-only object")
@@ -3035,7 +3035,7 @@ fn retail_eject_pilot_metadata_drives_death_and_hijacker_interface() {
     let _ = game_logic.mark_object_for_destruction(name_only_id, Some(Team::GLA));
     game_logic.process_destroy_list();
     assert_eq!(
-        game_logic.usa_pilot_residual().ejections,
+        game_logic.usa_pilot_registry().ejections,
         ejections_before_name_only,
         "a matching basename is not an EjectPilotDie module"
     );
@@ -3078,7 +3078,7 @@ End
         game_logic.vehicle_supports_hijacker_ride(unknown_id),
         "module presence, not OCL support, is C++ targetCanEject authority"
     );
-    let ejections_before_unknown = game_logic.usa_pilot_residual().ejections;
+    let ejections_before_unknown = game_logic.usa_pilot_registry().ejections;
     game_logic
         .host_object_mut(unknown_id)
         .expect("unknown module object")
@@ -3087,21 +3087,21 @@ End
     let _ = game_logic.mark_object_for_destruction(unknown_id, Some(Team::GLA));
     game_logic.process_destroy_list();
     assert_eq!(
-        game_logic.usa_pilot_residual().ejections,
+        game_logic.usa_pilot_registry().ejections,
         ejections_before_unknown,
         "unknown selected OCL must not synthesize an ejection"
     );
 }
 
 #[test]
-fn eject_pilot_veterancy_levels_all_minus_regular_residual() {
+fn eject_pilot_veterancy_levels_all_minus_regular() {
     use crate::game_logic::VeterancyLevel;
     use crate::game_logic::host_usa_pilot::EJECT_PILOT_TEMPLATE;
 
     let mut game_logic = GameLogic::new();
     // C++ EjectPilotDie: authored module + OCL_EjectPilot* lists + live owner
     // player (RequiresLivePlayer = Yes); DieMux VeterancyLevels = ALL -REGULAR.
-    ensure_eject_pilot_residual_fixture(&mut game_logic);
+    ensure_eject_pilot_fixture(&mut game_logic);
 
     let mut humvee_tpl = ThingTemplate::new("AmericaVehicleHumvee");
     humvee_tpl
@@ -3139,12 +3139,12 @@ fn eject_pilot_veterancy_levels_all_minus_regular_residual() {
     game_logic.process_destroy_list();
 
     assert_eq!(
-        game_logic.usa_pilot_residual().eject_veterancy_blocks,
+        game_logic.usa_pilot_registry().eject_veterancy_blocks,
         1,
         "REGULAR gate residual must record a block"
     );
     assert_eq!(
-        game_logic.usa_pilot_residual().ejections,
+        game_logic.usa_pilot_registry().ejections,
         0,
         "Rookie vehicle must not eject pilot"
     );
@@ -3177,7 +3177,7 @@ fn eject_pilot_veterancy_levels_all_minus_regular_residual() {
     let _ = game_logic.mark_object_for_destruction(vet_id, Some(Team::GLA));
     game_logic.process_destroy_list();
     assert_eq!(
-        game_logic.usa_pilot_residual().ejections,
+        game_logic.usa_pilot_registry().ejections,
         1,
         "Veteran vehicle must eject pilot residual"
     );
@@ -3201,21 +3201,21 @@ fn eject_pilot_veterancy_levels_all_minus_regular_residual() {
     let _ = game_logic.mark_object_for_destruction(elite_id, Some(Team::GLA));
     game_logic.process_destroy_list();
     assert_eq!(
-        game_logic.usa_pilot_residual().ejections,
+        game_logic.usa_pilot_registry().ejections,
         2,
         "Elite vehicle must eject pilot residual"
     );
 }
 
 #[test]
-fn eject_pilot_die_mux_death_types_and_hijacked_residual() {
+fn eject_pilot_die_mux_death_types_and_hijacked() {
     use crate::game_logic::VeterancyLevel;
     use crate::game_logic::host_usa_pilot::{EJECT_PILOT_TEMPLATE, HostDeathType};
 
     let mut game_logic = GameLogic::new();
     // C++ EjectPilotDie: authored module + OCL lists + live owner player;
     // DieMux DeathTypes = ALL_EXCEPT_CRUSHED_SPLATTED, ExemptStatus = HIJACKED.
-    ensure_eject_pilot_residual_fixture(&mut game_logic);
+    ensure_eject_pilot_fixture(&mut game_logic);
 
     let mut humvee_tpl = ThingTemplate::new("AmericaVehicleHumvee");
     humvee_tpl
@@ -3255,12 +3255,12 @@ fn eject_pilot_die_mux_death_types_and_hijacked_residual() {
     game_logic.process_destroy_list();
 
     assert_eq!(
-        game_logic.usa_pilot_residual().eject_death_type_blocks,
+        game_logic.usa_pilot_registry().eject_death_type_blocks,
         1,
         "DeathTypes CRUSHED residual must record a block"
     );
     assert_eq!(
-        game_logic.usa_pilot_residual().ejections,
+        game_logic.usa_pilot_registry().ejections,
         0,
         "CRUSHED death must not eject pilot"
     );
@@ -3294,12 +3294,12 @@ fn eject_pilot_die_mux_death_types_and_hijacked_residual() {
     let _ = game_logic.mark_object_for_destruction(splat_id, Some(Team::GLA));
     game_logic.process_destroy_list();
     assert_eq!(
-        game_logic.usa_pilot_residual().eject_death_type_blocks,
+        game_logic.usa_pilot_registry().eject_death_type_blocks,
         2,
         "SPLATTED death must also record death-type block"
     );
     assert_eq!(
-        game_logic.usa_pilot_residual().ejections,
+        game_logic.usa_pilot_registry().ejections,
         0,
         "SPLATTED death must not eject pilot"
     );
@@ -3325,19 +3325,19 @@ fn eject_pilot_die_mux_death_types_and_hijacked_residual() {
             partition,
         );
         let _ = h.take_damage(h.max_health * 2.0, 0, health_events);
-        // Preserve HIJACKED after damage residual.
+        // Preserve HIJACKED after damage.
         h.set_status_hijacked(true);
         h.status.destroyed = true;
     }
     let _ = game_logic.mark_object_for_destruction(hijack_id, Some(Team::GLA));
     game_logic.process_destroy_list();
     assert_eq!(
-        game_logic.usa_pilot_residual().eject_hijacked_blocks,
+        game_logic.usa_pilot_registry().eject_hijacked_blocks,
         1,
         "ExemptStatus HIJACKED residual must record a block"
     );
     assert_eq!(
-        game_logic.usa_pilot_residual().ejections,
+        game_logic.usa_pilot_registry().ejections,
         0,
         "HIJACKED vehicle must not eject pilot"
     );
@@ -3362,7 +3362,7 @@ fn eject_pilot_die_mux_death_types_and_hijacked_residual() {
     let _ = game_logic.mark_object_for_destruction(normal_id, Some(Team::GLA));
     game_logic.process_destroy_list();
     assert_eq!(
-        game_logic.usa_pilot_residual().ejections,
+        game_logic.usa_pilot_registry().ejections,
         1,
         "Normal combat death must still eject pilot residual"
     );
@@ -3376,8 +3376,8 @@ fn eject_pilot_die_mux_death_types_and_hijacked_residual() {
 }
 
 #[test]
-fn pilot_find_vehicle_collide_module_would_like_residual() {
-    let _env_guard = host_state_residual_test_env_lock();
+fn pilot_find_vehicle_collide_module_would_like() {
+    let _env_guard = host_state_test_env_lock();
     use crate::game_logic::host_usa_pilot::{
         PILOT_FIND_VEHICLE_SCAN_FRAMES, significantly_above_terrain_threshold,
     };
@@ -3405,7 +3405,7 @@ fn pilot_find_vehicle_collide_module_would_like_residual() {
     world
         .update_ai(&[pilot, heroic, elevated, eligible], 1.0 / 30.0)
         .unwrap();
-    assert_eq!(world.usa_pilot_residual().find_vehicle_collide_rejects, 2);
+    assert_eq!(world.usa_pilot_registry().find_vehicle_collide_rejects, 2);
     assert_eq!(
         world.host_object(pilot).unwrap().ai_state(),
         AIState::Entering
@@ -3428,7 +3428,7 @@ fn pilot_find_vehicle_collide_module_would_like_residual() {
 }
 
 #[test]
-fn eject_pilot_invulnerable_time_residual() {
+fn eject_pilot_invulnerable_time() {
     use crate::game_logic::VeterancyLevel;
     use crate::game_logic::host_usa_pilot::{
         EJECT_PILOT_INVULNERABLE_FRAMES, EJECT_PILOT_TEMPLATE,
@@ -3437,7 +3437,7 @@ fn eject_pilot_invulnerable_time_residual() {
     let mut game_logic = GameLogic::new();
     // C++ EjectPilotDie: authored module + OCL lists + live owner player;
     // DieMux VeterancyLevels = ALL -REGULAR (Veteran passes the gate).
-    ensure_eject_pilot_residual_fixture(&mut game_logic);
+    ensure_eject_pilot_fixture(&mut game_logic);
 
     let mut humvee_tpl = ThingTemplate::new("AmericaVehicleHumvee");
     humvee_tpl
@@ -3666,7 +3666,7 @@ fn actual_eject_uses_receiving_per_unit_sounds_without_same_name_peer_or_silent_
         world.host_object_mut(id).unwrap().status.destroyed = true;
         let _ = world.mark_object_for_destruction(id, Some(Team::GLA));
         assert_eq!(
-            world.usa_pilot_residual().ejections,
+            world.usa_pilot_registry().ejections,
             1,
             "the actual owned EjectPilotDie route must create its pilot, even for silent content"
         );
@@ -3691,7 +3691,7 @@ fn actual_eject_uses_receiving_per_unit_sounds_without_same_name_peer_or_silent_
         assert_eq!(event.player_index, player);
     }
     assert!(peer.queued_audio_events.is_empty());
-    assert_eq!(peer.usa_pilot_residual().ejections, 0);
+    assert_eq!(peer.usa_pilot_registry().ejections, 0);
     eject(&mut peer, peer_id);
     assert!(
         peer.queued_audio_events

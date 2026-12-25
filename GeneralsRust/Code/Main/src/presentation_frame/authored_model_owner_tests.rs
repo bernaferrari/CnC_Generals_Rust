@@ -89,7 +89,7 @@ fn receiving_model_render_input_keeps_its_table_through_environment_and_disguise
     world.templates.insert(disguise.name.clone(), disguise);
     let object = world.host_object_mut(ObjectId(42)).unwrap();
     object.status.disguised = true;
-    object.disguise_as_template = Some("ReceivingDisguise".into());
+    object.disguise.shown_template = Some("ReceivingDisguise".into());
     let disguised = PresentationFrame::try_build_from_logic(&mut world, 0).unwrap();
     let inputs = disguised.unit_render_inputs();
     let visual = inputs

@@ -1,4 +1,4 @@
-//! Host BaikonurLaunchPower residual (GLA endgame rocket launch / detonate).
+//! Host BaikonurLaunchPower (GLA endgame rocket launch / detonate).
 //!
 //! C++: `BaikonurLaunchPower::doSpecialPower` sets DOOR_1_OPENING on the tower.
 //! `doSpecialPowerAtLocation` spawns `DetonationObject` (BaikonurRocketDetonation)
@@ -10,7 +10,7 @@
 
 use serde::{Deserialize, Serialize};
 
-/// Retail DetonationObject residual.
+/// Retail DetonationObject.
 pub const BAIKONUR_DETONATION_OBJECT: &str = "BaikonurRocketDetonation";
 /// Retail NeutronMissileSlowDeath FXList residual on detonation.
 pub const BAIKONUR_NUKE_FX: &str = "FX_BaikonurNuke";

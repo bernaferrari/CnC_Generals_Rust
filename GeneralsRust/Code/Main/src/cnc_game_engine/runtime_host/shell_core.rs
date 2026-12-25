@@ -134,7 +134,7 @@ impl CnCGameEngine {
         &mut self,
         args: &HashMap<String, String>,
     ) -> Result<(), String> {
-        // Retail CreditsMenu ESC skip / finished / shutdown residual.
+        // Retail CreditsMenu ESC skip / finished / shutdown.
         let action = args
             .get("action")
             .map(|v| v.trim().to_ascii_lowercase())
@@ -299,7 +299,7 @@ impl CnCGameEngine {
         let mut saw_menu_match_gadget = false;
         for name in MENU_MATCH_GADGETS {
             log::info!("winit_menu_nav: trying {name}");
-            // Real under-cursor hit residual (not geometry-only).
+            // Real under-cursor hit (not geometry-only).
             if self.named_gadget_center_if_hittable(name).is_none() {
                 log::info!("winit_menu_nav: under-cursor miss for {name}");
                 // After SP open, Skirmish may need a short transition.
@@ -399,7 +399,7 @@ impl CnCGameEngine {
             self.interactive_playability.gameplay_order,
             self.interactive_playability.gameplay_complete()
         );
-        // Optional host move residual (does not touch interactive evidence setters).
+        // Optional host move (does not touch interactive evidence setters).
         if had_sel {
             self.runtime_host_cmd_move(_args);
         }

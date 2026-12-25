@@ -3,7 +3,7 @@
 use super::*;
 
 #[test]
-fn slave_drone_residual_rejects_non_master_attach() {
+fn slave_drone_rejects_non_master_attach() {
     use crate::game_logic::host_slave_drones::SlaveDroneKind;
 
     let mut game_logic = GameLogic::new();
@@ -14,17 +14,17 @@ fn slave_drone_residual_rejects_non_master_attach() {
         .expect("ranger");
     assert!(
         game_logic
-            .residual_attach_slave_drone(ranger_id, SlaveDroneKind::Scout)
+            .attach_slave_drone(ranger_id, SlaveDroneKind::Scout)
             .is_none(),
         "fail-closed: infantry cannot attach scout residual"
     );
-    assert_eq!(game_logic.scout_drone_residual_attaches, 0);
+    assert_eq!(game_logic.scout_drone_attaches, 0);
 }
 
 /// Residual: DisguiseAsVehicle on bomb truck → DISGUISED + stealthed,
 /// apparent team for enemies = disguise team; auto-target skips same-team.
 #[test]
-fn bomb_truck_disguise_residual_applies_and_hides_from_disguise_team() {
+fn bomb_truck_disguise_applies_and_hides_from_disguise_team() {
     use crate::command_system::{CommandType, GameCommand};
     use crate::game_logic::host_bomb_truck_disguise::is_bomb_truck_template;
 
@@ -52,7 +52,7 @@ fn bomb_truck_disguise_residual_applies_and_hides_from_disguise_team() {
 
     assert_eq!(game_logic.bomb_truck_disguise().disguises, 0);
 
-    // Command path residual (also seeds pending when executor accepts).
+    // Command path (also seeds pending when executor accepts).
     // player_id 2 → Team::GLA ownership residual (player_id 0 is USA).
     game_logic.queue_command(GameCommand {
         command_type: CommandType::DisguiseAsVehicle {
@@ -95,11 +95,11 @@ fn bomb_truck_disguise_residual_applies_and_hides_from_disguise_team() {
         "disguise residual sets STEALTHED with DisguisesAsTeam"
     );
     assert_eq!(
-        truck.disguise_as_template.as_deref(),
+        truck.disguise.shown_template.as_deref(),
         Some("TestTank"),
         "disguise template residual from target"
     );
-    assert_eq!(truck.disguise_as_team, Some(Team::USA));
+    assert_eq!(truck.disguise.shown_team, Some(Team::USA));
     // Not pure-stealth invisible (DISGUISED excludes is_effectively_stealthed).
     assert!(
         !truck.is_effectively_stealthed(),
@@ -128,7 +128,7 @@ fn bomb_truck_disguise_residual_applies_and_hides_from_disguise_team() {
 
 /// Residual: attack within RevealDistance 100 reveals disguise.
 #[test]
-fn bomb_truck_disguise_residual_reveals_near_attack_target() {
+fn bomb_truck_disguise_reveals_near_attack_target() {
     let mut game_logic = GameLogic::new();
     ensure_test_bomb_truck_template(&mut game_logic);
     ensure_test_tank_template(&mut game_logic);
@@ -293,7 +293,7 @@ fn bomb_truck_disguise_holds_without_victim() {
 
 /// Fail-closed: non-bomb-truck cannot issue DisguiseAsVehicle.
 #[test]
-fn bomb_truck_disguise_residual_rejects_non_bomb_truck_caster() {
+fn bomb_truck_disguise_rejects_non_bomb_truck_caster() {
     use crate::command_system::{CommandType, GameCommand};
 
     let mut game_logic = GameLogic::new();
@@ -325,7 +325,7 @@ fn bomb_truck_disguise_residual_rejects_non_bomb_truck_caster() {
     assert_eq!(game_logic.bomb_truck_disguise().disguises, 0);
 }
 
-/// hq-2qedt.296: C++ SPECIAL_DISGUISE_AS_VEHICLE disguises through the
+/// C++ SPECIAL_DISGUISE_AS_VEHICLE disguises through the
 /// caster's authored StealthUpdate (DisguisesAsTeam); the template name
 /// neither grants nor denies the ability.
 #[test]
@@ -377,7 +377,7 @@ fn disguise_as_vehicle_follows_authored_stealth_update_not_template_name() {
 
     let opaque = game_logic.host_object(opaque_id).expect("opaque");
     assert!(opaque.status.disguised, "authored DisguisesAsTeam disguises any name");
-    assert_eq!(opaque.disguise_as_template.as_deref(), Some("TestTank"));
+    assert_eq!(opaque.disguise.shown_template.as_deref(), Some("TestTank"));
     let named = game_logic.host_object(named_id).expect("named");
     assert!(!named.status.disguised, "a bomb-truck name without StealthUpdate cannot disguise");
     assert_ne!(named.ai_state(), AIState::SpecialAbility);
@@ -385,7 +385,7 @@ fn disguise_as_vehicle_follows_authored_stealth_update_not_template_name() {
 
 /// Residual: HelixNapalmBomb special power blasts area + spawns FirestormSmall DoT.
 #[test]
-fn helix_napalm_bomb_special_power_residual_blast_and_firestorm() {
+fn helix_napalm_bomb_special_power_blast_and_firestorm() {
     use crate::command_system::{CommandType, GameCommand, PowerTarget, SpecialPowerType};
     use crate::game_logic::host_helix_napalm::{
         HELIX_FIRESTORM_DAMAGE_PER_TICK, HELIX_FIRESTORM_DURATION_FRAMES,
@@ -464,7 +464,7 @@ fn helix_napalm_bomb_special_power_residual_blast_and_firestorm() {
             || game_logic
                 .objects
                 .registered_values()
-                .any(|o| o.helix_napalm_bomb_projectile),
+                .any(|o| o.payload.helix_napalm_bomb_projectile),
         "must spawn NapalmBomb SpecialObject residual"
     );
     assert!(
@@ -483,7 +483,7 @@ fn helix_napalm_bomb_special_power_residual_blast_and_firestorm() {
         .objects
         .registered()
         .filter_map(|(id, o)| {
-            if o.helix_napalm_bomb_projectile {
+            if o.payload.helix_napalm_bomb_projectile {
                 Some(*id)
             } else {
                 None
@@ -623,7 +623,7 @@ fn helix_napalm_bomb_requires_upgrade_on_production_helix() {
     assert_eq!(game_logic.helix_napalm().active_count(), 0);
 }
 
-// GLA Camouflage residual (Upgrade_GLACamouflage / StealthUpgrade on Rebel)
+// GLA Camouflage (Upgrade_GLACamouflage / StealthUpgrade on Rebel)
 // C++ GLAInfantryRebel StealthDelay 2500ms; workers skip.
 // -----------------------------------------------------------------------
 
@@ -779,7 +779,7 @@ fn camouflage_upgrade_queue_complete_stealths_rebel() {
 /// Residual: camouflaged rebel attack breaks stealth; idle waits 2500ms StealthDelay.
 /// C++ GLAInfantryRebel StealthUpdate StealthDelay=2500 / Forbidden=ATTACKING USING_ABILITY.
 #[test]
-fn camouflage_residual_attack_breaks_and_idle_recloaks() {
+fn camouflage_attack_breaks_and_idle_recloaks() {
     use crate::game_logic::host_upgrades::{
         CAMOUFLAGE_STEALTH_DELAY_FRAMES, UPGRADE_GLA_CAMOUFLAGE,
     };

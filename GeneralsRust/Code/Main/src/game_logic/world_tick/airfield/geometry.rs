@@ -101,7 +101,7 @@ impl GameLogic {
         along: f32,
         across_scale: f32,
     ) -> (glam::Vec3, f32) {
-        use crate::game_logic::host_dock_contain_exit_heal_residual::PARKING_PLACE_RUNWAY_PREP_SPACING;
+        use crate::game_logic::host_dock_contain_exit_heal::PARKING_PLACE_RUNWAY_PREP_SPACING;
         let col_center = col as f32 - (num_cols.saturating_sub(1) as f32 * 0.5);
         let row_center = row as f32 - (num_rows.saturating_sub(1) as f32 * 0.5);
         let pos = origin
@@ -120,7 +120,7 @@ impl GameLogic {
         jet_id: ObjectId,
         assets: Option<&dyn crate::assets::pristine_bones::PristineBoneAssets>,
     ) -> Option<HostAirfieldPPInfo> {
-        use crate::game_logic::host_dock_contain_exit_heal_residual::{
+        use crate::game_logic::host_dock_contain_exit_heal::{
             PARKING_PLACE_RUNWAY_APPROACH_DIST, PARKING_PLACE_RUNWAY_PREP_SPACING,
         };
         let airfield = self.objects.get(&airfield_id)?;

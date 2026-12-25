@@ -1,4 +1,4 @@
-//! Host BaseRegenerateUpdate residual (structure auto-heal after combat).
+//! Host BaseRegenerateUpdate (structure auto-heal after combat).
 //!
 //! C++: `BaseRegenerateUpdate` (source file misspelled `BaseRenerateUpdate.cpp`)
 //! - Sleep forever while at full health or sold
@@ -22,7 +22,7 @@ pub const BASE_REGEN_LOGIC_FPS: f32 = 30.0;
 /// Retail BaseRegenHealthPercentPerSecond = 0.3% → fraction of max health per second.
 pub const BASE_REGEN_HEALTH_PERCENT_PER_SECOND: f32 = 0.003;
 pub const BASE_REGEN_DELAY_FRAMES: u32 = 90;
-/// C++ HEAL_RATE residual.
+/// C++ HEAL_RATE.
 pub const BASE_REGEN_HEAL_RATE_FRAMES: u32 = 3;
 
 /// Heal amount applied every HEAL_RATE frames.

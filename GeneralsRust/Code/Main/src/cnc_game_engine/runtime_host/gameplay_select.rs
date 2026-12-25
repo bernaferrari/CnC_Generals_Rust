@@ -53,7 +53,7 @@ impl CnCGameEngine {
             self.runtime_host_last_gameplay_cmd = "force_attack_fail_not_ingame".into();
         } else {
             self.ensure_host_mobile_selection();
-            // Wave 218: selection via presentation-first ui_selected_ids.
+            // Selection via presentation-first ui_selected_ids.
             let selected = self.ui_selected_ids(self.current_player_id);
             if selected.is_empty() {
                 self.runtime_host_last_gameplay_cmd = "force_attack_fail_no_selection".into();
@@ -87,13 +87,13 @@ impl CnCGameEngine {
             self.runtime_host_last_gameplay_cmd = "force_attack_object_fail_not_ingame".into();
         } else {
             self.ensure_host_mobile_selection();
-            // Wave 218: selection via presentation-first ui_selected_ids.
+            // Selection via presentation-first ui_selected_ids.
             let selected = self.ui_selected_ids(self.current_player_id);
             if selected.is_empty() {
                 self.runtime_host_last_gameplay_cmd =
                     "force_attack_object_fail_no_selection".into();
             } else {
-                // Wave 220: team via presentation-first local_team_for_ui.
+                // Team via presentation-first local_team_for_ui.
                 let team = Some(self.local_team_for_ui());
                 let target_id = if let Some(frame) = self.last_presentation_frame.as_ref() {
                     team.and_then(|t| frame.first_enemy_force_attack_id(t))
@@ -133,7 +133,7 @@ impl CnCGameEngine {
             self.runtime_host_last_gameplay_cmd = "select_all_fail_not_ingame".into();
         } else {
             self.select_all_friendly_units();
-            // Wave 218: count via presentation-first ui_selected_ids.
+            // Count via presentation-first ui_selected_ids.
             let n = self.ui_selected_ids(self.current_player_id).len();
             self.runtime_host_last_gameplay_cmd = format!("select_all_ok:{}", n);
         }
@@ -160,7 +160,7 @@ impl CnCGameEngine {
                 .and_then(|s| s.parse().ok())
                 .unwrap_or(1)
                 .clamp(0, 9);
-            // Wave 216: selection identity via presentation-first ui_selected_ids.
+            // Selection identity via presentation-first ui_selected_ids.
             // C++ SelectionXlat.cpp:1051-1058 stores team members in client
             // drawable-list creation order, not selection order; ascending
             // ObjectId is creation order (monotonic allocation).
@@ -196,7 +196,7 @@ impl CnCGameEngine {
                 .game_logic
                 .player_hotkey_squad_ids(self.current_player_id, group);
             if !ids.is_empty() {
-                // Wave 216: presentation-only alive identity when freeze installed.
+                // Presentation-only alive identity when freeze installed.
                 let alive: Vec<_> = ids
                     .into_iter()
                     .filter(|id| self.ui_object_alive(*id))
@@ -205,7 +205,7 @@ impl CnCGameEngine {
                     self.runtime_host_last_gameplay_cmd =
                         format!("control_group_recall_fail_empty:{}", group);
                 } else {
-                    // Wave 583: selection residual via host_set_selection.
+                    // Selection residual via host_set_selection.
                     let alive_n = alive.len();
                     self.host_set_selection(self.current_player_id, alive);
                     self.last_control_group_select = Some((group, self.game_logic.get_frame()));
@@ -249,7 +249,7 @@ impl CnCGameEngine {
             self.runtime_host_last_gameplay_cmd = "waypoint_fail_not_ingame".into();
         } else {
             self.ensure_host_mobile_selection();
-            // Wave 218: selection via presentation-first ui_selected_ids.
+            // Selection via presentation-first ui_selected_ids.
             let selected = self.ui_selected_ids(self.current_player_id);
             if selected.is_empty() {
                 self.runtime_host_last_gameplay_cmd = "waypoint_fail_no_selection".into();
@@ -282,7 +282,7 @@ impl CnCGameEngine {
         if !matches!(self.current_state, GameState::InGame | GameState::Paused) {
             self.runtime_host_last_gameplay_cmd = "box_select_fail_not_ingame".into();
         } else {
-            // World-space AABB box select residual (same path as drag-select release).
+            // World-space AABB box select (same path as drag-select release).
             let min_x: f32 = args
                 .get("min_x")
                 .or_else(|| args.get("x0"))
@@ -310,7 +310,7 @@ impl CnCGameEngine {
             let player_team = frame.local_team();
             let boxed: Vec<ObjectId> =
                 frame.box_select_unit_ids(player_team, min_x, max_x, min_z, max_z);
-            // Wave 583: selection residual via host_set_selection.
+            // Selection residual via host_set_selection.
             let boxed_n = boxed.len();
             self.host_set_selection(self.current_player_id, boxed);
             self.runtime_host_last_gameplay_cmd = format!("box_select_ok:{}", boxed_n);
@@ -321,7 +321,7 @@ impl CnCGameEngine {
         if !matches!(self.current_state, GameState::InGame | GameState::Paused) {
             self.runtime_host_last_gameplay_cmd = "select_similar_fail_not_ingame".into();
         } else {
-            // Wave 218: seed/count via presentation-first ui_selected_ids.
+            // seed/count via presentation-first ui_selected_ids.
             let seed = self
                 .ui_selected_ids(self.current_player_id)
                 .first()
@@ -472,7 +472,7 @@ impl CnCGameEngine {
         if !matches!(self.current_state, GameState::InGame | GameState::Paused) {
             self.runtime_host_last_gameplay_cmd = "cancel_production_fail_not_ingame".into();
         } else {
-            // Wave 731: empty-selection auto-pick is opt-in only (default fail-closed).
+            // Empty-selection auto-pick is opt-in only (default fail-closed).
             // Smoke may set auto_target=1 / GENERALS_RUNTIME_HOST_AUTO_TARGET=1.
             let allow_auto_target = args
                 .get("auto_target")
@@ -491,7 +491,7 @@ impl CnCGameEngine {
                 });
             // Prefer structure with production queue only when auto_target opted in.
             if self.selected_objects.is_empty() && allow_auto_target {
-                // Wave 220: team via presentation-first local_team_for_ui.
+                // Team via presentation-first local_team_for_ui.
                 let team = Some(self.local_team_for_ui());
                 if let Some(team) = team {
                     let id = if let Some(frame) = self.last_presentation_frame.as_ref() {
@@ -520,7 +520,7 @@ impl CnCGameEngine {
             self.runtime_host_last_gameplay_cmd = if ok {
                 format!("cancel_production_ok:{}", if all { "all" } else { "head" })
             } else if self.ui_selected_ids(self.current_player_id).is_empty() {
-                // Wave 218: empty selection via presentation-first ui_selected_ids.
+                // Empty selection via presentation-first ui_selected_ids.
                 "cancel_production_fail_no_selection".into()
             } else {
                 // Empty queue is a valid residual — command path exercised.
@@ -675,7 +675,7 @@ impl CnCGameEngine {
             self.runtime_host_last_gameplay_cmd = "construct_fail_not_ingame".into();
         } else {
             self.runtime_host_last_gameplay_cmd = "construct_begin".into();
-            // Wave 727: missing template is fail-closed (no free default structure).
+            // Missing template is fail-closed (no free default structure).
             // Smoke always passes template=...; harness may set default_template=1
             // / GENERALS_RUNTIME_HOST_DEFAULT_TEMPLATE=1 for legacy bare commands.
             let allow_default_template = args
@@ -704,7 +704,7 @@ impl CnCGameEngine {
                     return;
                 }
             };
-            // Wave 725: soft template alias fallbacks are opt-in only (default fail-closed).
+            // Soft template alias fallbacks are opt-in only (default fail-closed).
             // Retail commands use the exact requested template name.
             // Smoke/harness may set alias_fallback=1 / GENERALS_RUNTIME_HOST_ALIAS_FALLBACK=1.
             let allow_alias_fallback = args
@@ -727,13 +727,13 @@ impl CnCGameEngine {
             if allow_alias_fallback {
                 candidates.extend(["USA_Barracks", "AmericaBarracks", "Barracks"]);
             }
-            // Wave 565: template residual prefers presentation freeze names.
+            // Template residual prefers presentation freeze names.
             let template = candidates
                 .iter()
                 .find(|n| self.presentation_or_boot_has_template(**n))
                 .map(|s| (*s).to_string())
                 .unwrap_or(requested);
-            // Wave 220: team via presentation-first local_team_for_ui.
+            // Team via presentation-first local_team_for_ui.
             let team = Some(self.local_team_for_ui());
             let Some(team) = team else {
                 self.runtime_host_last_gameplay_cmd = "construct_fail_no_player".into();
@@ -768,10 +768,10 @@ impl CnCGameEngine {
             if builders.is_empty() && allow_auto_target {
                 builders = owned_builders;
             }
-            // Wave 719: free dozer spawn is opt-in only (default fail-closed).
+            // Free dozer spawn is opt-in only (default fail-closed).
             // Retail construct requires an existing builder. Vertical-slice smoke
             // may set spawn_dozer=1 / GENERALS_RUNTIME_HOST_CONSTRUCT_SPAWN_DOZER=1.
-            // Wave 227: remember spawn pose so construct location needs no live get_object.
+            // Remember spawn pose so construct location needs no live get_object.
             let allow_spawn_dozer = args
                 .get("spawn_dozer")
                 .or_else(|| args.get("force_spawn_dozer"))
@@ -796,8 +796,8 @@ impl CnCGameEngine {
                         + glam::Vec3::new(25.0, 0.0, 0.0)
                 };
                 for name in ["USA_Dozer", "AmericaVehicleDozer", "GoldenDozer"] {
-                    // Wave 565: freeze owns known names; host still sees live inserts.
-                    // Wave 581: freeze OR live host insert residual.
+                    // Freeze owns known names; host still sees live inserts.
+                    // Freeze OR live host insert.
                     if !self.presentation_or_live_has_template(name) {
                         continue;
                     }
@@ -808,7 +808,7 @@ impl CnCGameEngine {
                 }
             }
             let Some(builder) = builders.first().copied() else {
-                // Wave 217: presentation required for construct builder identity.
+                // Presentation required for construct builder identity.
                 self.runtime_host_last_gameplay_cmd = "construct_fail_no_dozer".into();
                 return;
             };

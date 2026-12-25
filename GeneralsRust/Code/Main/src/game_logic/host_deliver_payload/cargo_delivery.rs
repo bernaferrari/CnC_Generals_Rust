@@ -97,7 +97,7 @@ impl crate::game_logic::Object {
     }
 }
 
-/// C++ DeliverPayload drop-position DropVariance residual.
+/// C++ DeliverPayload drop-position DropVariance.
 ///
 /// For each axis with variance **> 0**, adds `sample * variance` where
 /// `sample` is clamped to **[-1, 1]** (stand-in for
@@ -158,12 +158,12 @@ pub struct HostVisiblePayloadRack {
     pub items_per_interval: u32,
     pub payload_template: String,
     pub weapon_template: String,
-    /// C++ `m_visibleItemsDelivered` residual.
+    /// C++ `m_visibleItemsDelivered`.
     pub items_delivered: u32,
 }
 
 impl HostVisiblePayloadRack {
-    /// Retail SUPERWEAPON_A10ThunderboltMissileStrike* VisiblePayload residual.
+    /// Retail SUPERWEAPON_A10ThunderboltMissileStrike* VisiblePayload.
     pub fn a10_thunderbolt() -> Self {
         Self {
             drop_bone_base: A10_VISIBLE_DROP_BONE_BASE.to_string(),

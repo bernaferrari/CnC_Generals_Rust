@@ -73,7 +73,7 @@ fn mine_clear_approach_stamps_each_receiving_world_frame() {
         (&mut peer, peer_dozer, peer_mine, peer_frame),
     ] {
         logic.host_object_mut(mine).unwrap().mine_data =
-            Some(generals_main::game_logic::host_mines::HostMineData::land_mine());
+            Some(Box::new(generals_main::game_logic::host_mines::HostMineData::land_mine()));
         logic
             .host_object_mut(dozer)
             .unwrap()

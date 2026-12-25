@@ -72,7 +72,7 @@ impl CnCGameEngine {
             }
             None => {
                 self.ui_manager.set_draw_with_summary(Some(summary));
-                // Draw freezes with Defeat residual (no separate Draw state).
+                // Draw freezes with Defeat (no separate Draw state).
                 self.request_state_change(GameState::Defeat);
             }
         }

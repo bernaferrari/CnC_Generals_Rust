@@ -151,14 +151,14 @@ impl CnCGameEngine {
         }
     }
 
-    /// Wave 604: via `host_play_sound_effect`.
+    /// Via `host_play_sound_effect`.
     pub(super) fn play_sound_effect(&mut self, sound_type: SoundType) {
-        // Wave 604: thin wrapper — UI SFX via host helper.
+        // Thin wrapper — UI SFX via host helper.
         self.host_play_sound_effect(sound_type);
     }
 
     pub(super) fn host_play_sound_effect(&mut self, sound_type: SoundType) {
-        // Wave 604: host UI SFX residual.
+        // Host UI SFX.
         // C++ `TheAudio->addAudioEvent` (`AudioManager::addAudioEvent`, GameAudio.cpp).
         // One play API: Common TheAudio / AudioManager when a live handle exists.
         // C++ CommandXlat.cpp:271-731 pickAndPlayUnitVoiceResponse — VoiceSelect /
@@ -236,7 +236,7 @@ impl CnCGameEngine {
     pub(super) fn host_update_the_audio(&mut self) {
         self.publish_core_hud_camera_pose();
         // Temporary compatibility for attached sounds that still use Core's
-        // spatial resolver (hq-4gta5s). Device updates and EVA playback use
+        // spatial resolver. Device updates and EVA playback use
         // this application's explicitly borrowed service below.
         gamelogic::helpers::TheAudio::of(&self.game_logic.world_services).install_resolvers();
         let view = super::audio_view::CompletedAudioView::capture(&self.game_logic);

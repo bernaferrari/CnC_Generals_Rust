@@ -103,7 +103,7 @@ fn world(map: &std::path::Path) -> (GameLogic, ObjectId, ObjectId) {
         .unwrap();
     for (id, team) in [(source, "SourceRoster"), (target, "TargetRoster")] {
         world.host_object_mut(id).unwrap().team_instance_name = team.into();
-        world.activate_leftover_team_for_host_object(id);
+        world.activate_team_for_host_object(id);
     }
     (world, source, target)
 }
@@ -567,7 +567,7 @@ fn guard_acquires_by_exact_team_identity_in_each_world() {
                 ..Default::default()
             });
         }
-        world.activate_leftover_team_for_host_object(guard);
+        world.activate_team_for_host_object(guard);
         let (sibling, sibling_team) = same_named_team_member(
             world,
             2,
@@ -1190,7 +1190,7 @@ fn contextual_relationship_actions_use_live_team_ids_and_reset_per_world() {
         (reset_target, "TargetRoster"),
     ] {
         owner.host_object_mut(id).unwrap().team_instance_name = team.into();
-        owner.activate_leftover_team_for_host_object(id);
+        owner.activate_team_for_host_object(id);
     }
     assert_eq!(
         relation(&owner, reset_source, reset_target),
@@ -1285,7 +1285,7 @@ fn capture_nearest_uses_each_candidate_exact_team_identity() {
             .create_object_for_player("RelationCapturer", 1, Vec3::new(10.0, 0.0, 30.0))
             .unwrap();
         world.host_object_mut(capturer).unwrap().team_instance_name = "SourceRoster".into();
-        world.activate_leftover_team_for_host_object(capturer);
+        world.activate_team_for_host_object(capturer);
         let player = world.get_player_mut(1).unwrap();
         player.set_team_relationship_override(
             original_team,

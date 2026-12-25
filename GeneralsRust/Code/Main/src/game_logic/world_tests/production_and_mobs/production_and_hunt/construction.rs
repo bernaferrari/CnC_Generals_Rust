@@ -31,7 +31,7 @@ fn control_bar_queue_slot_cancel_releases_player_upgrade_state() {
         .create_object("TestBarracks", Team::USA, Vec3::ZERO)
         .expect("producer");
     let building = logic.host_object_mut(producer).expect("producer object");
-    building.building_data = Some(BuildingData::new(BuildingType::Barracks));
+    building.building_data = Some(Box::new(BuildingData::new(BuildingType::Barracks)));
 
     // Queue research through the coupled player + producer state that the
     // ControlBar's build-queue icon later cancels by slot.
@@ -187,7 +187,7 @@ fn cancel_production_requotes_unit_cost_for_current_player_modifiers() {
 
 #[test]
 fn exact_player_template_production_maps_keep_cpp_name_semantics() {
-    use crate::game_logic::host_upgrade_module_residuals::apply_production_cost_factor;
+    use crate::game_logic::host_upgrade_module::apply_production_cost_factor;
     use game_engine::common::game_common::VeterancyLevel as CommonVeterancyLevel;
     use game_engine::common::rts::player_template::PlayerTemplate;
     use generals_sim::production::production_total_logic_frames;
@@ -267,7 +267,7 @@ fn exact_player_template_production_maps_keep_cpp_name_semantics() {
 
 #[test]
 fn dozer_construction_rate_applies_handicap_buildtime() {
-    // hq-mzfv5: C++ calcTimeToBuild multiplies Handicap::BUILDTIME before power.
+    // C++ calcTimeToBuild multiplies Handicap::BUILDTIME before power.
     use super::super::super::helpers::{
         advance_logic_frames, ensure_admitted_dozer_content,
     };

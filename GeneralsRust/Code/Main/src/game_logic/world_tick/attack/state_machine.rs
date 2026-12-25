@@ -21,7 +21,7 @@ impl GameLogic {
         } else {
             AbleToAttackType::ContinuedTarget
         };
-        // AI command residual (not player click).
+        // AI command (not player click).
         let result =
             self.get_able_to_attack_specific_object(unit_id, victim_id, attack_type, false);
         !matches!(
@@ -80,7 +80,7 @@ impl GameLogic {
             if self.cannot_possibly_attack_object(unit_id, victim_id, false) {
                 return Ok(AttackMachineResult::Failure);
             }
-            // C++ AIAttackState::chooseWeapon residual (PreferMostDamage).
+            // C++ AIAttackState::chooseWeapon (PreferMostDamage).
             let t = self.frame as f32 * LOGIC_FRAME_TIMESTEP;
             if !self.choose_best_weapon_for_target(unit_id, Some(victim_id), t) {
                 return Ok(AttackMachineResult::Failure);
@@ -141,7 +141,7 @@ impl GameLogic {
         })
     }
 
-    /// C++ AIAttackState::onExit residual.
+    /// C++ AIAttackState::onExit.
     pub fn attack_state_exit(&mut self, unit_id: ObjectId) {
         self.attack_aim_at_target_exit(unit_id);
         self.attack_fire_weapon_exit(unit_id);
@@ -292,7 +292,7 @@ impl GameLogic {
         Ok(())
     }
 
-    /// C++ AttackStateMachine + AIAttackState::update residual (object attack).
+    /// C++ AttackStateMachine + AIAttackState::update (object attack).
 
     #[cfg(test)]
     pub fn tick_attack_state_machine(

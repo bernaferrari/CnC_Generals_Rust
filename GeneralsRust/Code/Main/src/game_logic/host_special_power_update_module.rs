@@ -1,10 +1,10 @@
-//! Host SpecialPowerUpdateModule residual (C++ interface base).
+//! Host SpecialPowerUpdateModule (C++ interface base).
 //!
 //! C++: `SpecialPowerUpdateModule` / `SpecialPowerUpdateInterface` — abstract
 //! base for special-power-driven updates (Spectre deployment, particle Uplink,
 //! etc.). Not a standalone INI behavior; concrete hosts implement initiate.
 //!
-//! - Interface method names / science gate residual
+//! - Interface method names / science gate
 //! - Disabled masks processed during SP (SUBDUED / UNDERPOWERED / EMP / HACKED)
 
 use serde::{Deserialize, Serialize};
@@ -15,7 +15,7 @@ pub const SP_UPDATE_PROCESS_UNDERPOWERED: u32 = 1 << 1;
 pub const SP_UPDATE_PROCESS_EMP: u32 = 1 << 2;
 pub const SP_UPDATE_PROCESS_HACKED: u32 = 1 << 3;
 
-/// Retail Spectre deployment disabled mask residual (4 bits).
+/// Retail Spectre deployment disabled mask (4 bits).
 pub const SPECTRE_DEPLOY_DISABLED_MASK: u32 = SP_UPDATE_PROCESS_SUBDUED
     | SP_UPDATE_PROCESS_UNDERPOWERED
     | SP_UPDATE_PROCESS_EMP

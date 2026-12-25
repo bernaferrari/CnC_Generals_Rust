@@ -24,10 +24,10 @@ use super::ObjectId;
 use crate::game_logic::GameLogic;
 use std::collections::HashMap;
 
-/// Retail ambulance infantry pulse amount residual (AutoHealBehavior ModuleTag_22 HealingAmount).
+/// Retail ambulance infantry pulse amount (AutoHealBehavior ModuleTag_22 HealingAmount).
 pub const AMBULANCE_INFANTRY_HEAL_AMOUNT: f32 = 4.0;
 
-/// Retail ambulance vehicle pulse amount residual (AutoHealBehavior ModuleTag_23 HealingAmount).
+/// Retail ambulance vehicle pulse amount (AutoHealBehavior ModuleTag_23 HealingAmount).
 pub const AMBULANCE_VEHICLE_HEAL_AMOUNT: f32 = 5.0;
 
 /// Retail ambulance heal delay residual in seconds (HealingDelay = 1000 ms).
@@ -46,13 +46,13 @@ pub const HOST_AMBULANCE_INFANTRY_HEAL_HP_PER_SEC: f32 =
 pub const HOST_AMBULANCE_VEHICLE_HEAL_HP_PER_SEC: f32 =
     AMBULANCE_VEHICLE_HEAL_AMOUNT / AMBULANCE_HEAL_DELAY_SEC;
 
-/// Retail ambulance AutoHeal radius residual (AmericaVehicleMedic Radius = 100).
+/// Retail ambulance AutoHeal radius (AmericaVehicleMedic Radius = 100).
 pub const HOST_AMBULANCE_HEAL_RADIUS: f32 = 100.0;
 
-/// Retail ModuleTag_23 SkipSelfForHealing residual.
+/// Retail ModuleTag_23 SkipSelfForHealing.
 pub const AMBULANCE_VEHICLE_SKIP_SELF_FOR_HEALING: bool = true;
 
-/// Retail TransportContain Slots residual (AmericaVehicleMedic).
+/// Retail TransportContain Slots (AmericaVehicleMedic).
 #[cfg(test)]
 pub const AMBULANCE_TRANSPORT_SLOTS: u32 = 3;
 
@@ -61,7 +61,7 @@ pub const AMBULANCE_TRANSPORT_HEALTH_REGEN_PERCENT_PER_SEC: f32 = 25.0;
 
 pub const AMBULANCE_TRANSPORT_DAMAGE_PERCENT_TO_UNITS: f32 = 0.10;
 
-/// Retail `ModuleTag_DefaultAutoHealBehavior` HealingAmount residual (10).
+/// Retail `ModuleTag_DefaultAutoHealBehavior` HealingAmount (10).
 pub const DEFAULT_AUTO_HEAL_AMOUNT: f32 = 10.0;
 /// Retail DefaultAutoHeal HealingDelay in logic frames (30 fps).
 pub const DEFAULT_AUTO_HEAL_DELAY_FRAMES: u32 = 30;
@@ -77,7 +77,7 @@ pub fn ambulance_heal_is_ally(same_team: bool, player_allies: Option<bool>) -> b
     }
 }
 
-/// Per-ambulance radius AutoHeal module clocks residual.
+/// Per-ambulance radius AutoHeal module clocks.
 ///
 /// C++ AutoHealBehavior.cpp:94-104: each module instance randomizes its first
 /// wake frame at construction (`UPDATE_SLEEP(GameLogicRandomValue(1, delay))`)
@@ -334,14 +334,14 @@ pub fn in_heal_radius_2d(healer_pos: (f32, f32), target_pos: (f32, f32), radius:
 /// `percent_per_sec` of max health per second (25 → 0.25 * max_health / sec).
 #[cfg(test)]
 pub fn ambulance_embarked_heal_hp_per_sec(max_health: f32) -> f32 {
-    leftover_transport_embarked_heal_hp_per_sec(
+    transport_embarked_heal_hp_per_sec(
         max_health,
         AMBULANCE_TRANSPORT_HEALTH_REGEN_PERCENT_PER_SEC,
     )
 }
 
 /// C++ TransportContain HealthRegen%PerSec residual for leftover host templates.
-pub fn leftover_transport_health_regen_percent(template_name: &str) -> f32 {
+pub fn transport_health_regen_percent(template_name: &str) -> f32 {
     if is_ambulance_healer(template_name) {
         return AMBULANCE_TRANSPORT_HEALTH_REGEN_PERCENT_PER_SEC;
     }
@@ -355,7 +355,7 @@ pub fn leftover_transport_health_regen_percent(template_name: &str) -> f32 {
 }
 
 /// HP/sec from leftover TransportContain HealthRegen%PerSec.
-pub fn leftover_transport_embarked_heal_hp_per_sec(max_health: f32, percent_per_sec: f32) -> f32 {
+pub fn transport_embarked_heal_hp_per_sec(max_health: f32, percent_per_sec: f32) -> f32 {
     if max_health <= 0.0 || percent_per_sec == 0.0 {
         return 0.0;
     }
@@ -364,12 +364,12 @@ pub fn leftover_transport_embarked_heal_hp_per_sec(max_health: f32, percent_per_
 
 /// C++ TransportContain::update embark heal for leftover dt:
 /// `maxHealth * (percent / 100) * dt`.
-pub fn leftover_transport_embarked_heal_amount(
+pub fn transport_embarked_heal_amount(
     max_health: f32,
     percent_per_sec: f32,
     dt: f32,
 ) -> f32 {
-    leftover_transport_embarked_heal_hp_per_sec(max_health, percent_per_sec) * dt.max(0.0)
+    transport_embarked_heal_hp_per_sec(max_health, percent_per_sec) * dt.max(0.0)
 }
 
 /// Residual sole-benefactor exclusivity map (ObjectId → healer_id).
@@ -449,7 +449,7 @@ impl GameLogic {
                 if !obj.is_alive() || obj.occupants.is_empty() {
                     return None;
                 }
-                let percent = leftover_transport_health_regen_percent(&obj.template_name);
+                let percent = transport_health_regen_percent(&obj.template_name);
                 if percent == 0.0 {
                     return None;
                 }
@@ -505,7 +505,7 @@ impl GameLogic {
                 if rider.health.current + 0.01 >= max_health {
                     continue;
                 }
-                let regen = leftover_transport_embarked_heal_amount(max_health, percent, dt);
+                let regen = transport_embarked_heal_amount(max_health, percent, dt);
                 if regen > 0.0 {
                     // C++ TransportContain::update calls attemptHealing with
                     // the carrier as the source. Resolve both objects through
@@ -666,24 +666,24 @@ mod tests {
         assert_eq!(ambulance_embarked_heal_hp_per_sec(0.0), 0.0);
         assert!((AMBULANCE_TRANSPORT_DAMAGE_PERCENT_TO_UNITS - 0.10).abs() < 0.001);
         assert!(
-            (leftover_transport_health_regen_percent("AmericaVehicleAmbulance") - 25.0).abs()
+            (transport_health_regen_percent("AmericaVehicleAmbulance") - 25.0).abs()
                 < 0.001
         );
         assert!(
-            (leftover_transport_health_regen_percent("ChinaVehicleTroopCrawler") - 10.0).abs()
+            (transport_health_regen_percent("ChinaVehicleTroopCrawler") - 10.0).abs()
                 < 0.001
         );
         assert!(
-            (leftover_transport_health_regen_percent("ChinaVehicleListeningOutpost") - 10.0).abs()
+            (transport_health_regen_percent("ChinaVehicleListeningOutpost") - 10.0).abs()
                 < 0.001
         );
         assert_eq!(
-            leftover_transport_health_regen_percent("AmericaVehicleHumvee"),
+            transport_health_regen_percent("AmericaVehicleHumvee"),
             0.0
         );
         // 10% of 100 max HP * 1/30s leftover frame → C++ TransportContain::update.
         assert!(
-            (leftover_transport_embarked_heal_amount(100.0, 10.0, 1.0 / 30.0)
+            (transport_embarked_heal_amount(100.0, 10.0, 1.0 / 30.0)
                 - (100.0 * 0.10 / 30.0))
                 .abs()
                 < 0.0001

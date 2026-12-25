@@ -174,7 +174,7 @@ impl ObjectRuntimeSnapshot {
             structure_topple: object.structure_topple_data.as_ref().map(|runtime| {
                 StructureToppleSnapshot {
                     matrix: object.get_transform_matrix().to_cols_array(),
-                    runtime: runtime.clone(),
+                    runtime: (**runtime).clone(),
                 }
             }),
             loose: object.loose.as_deref().copied(),
@@ -239,7 +239,7 @@ impl ObjectRuntimeSnapshot {
             can_path_through_units: object.can_path_through_units,
             last_command_source: object.last_command_source,
             locomotor_upgrade: object.locomotor_upgrade,
-            cur_locomotor_set: object.jet_ai.cur_locomotor_set.clone(),
+            cur_locomotor_set: object.cur_locomotor_set.clone(),
             is_panicking: object.is_panicking,
             braking: object.braking,
             max_lift: object.max_lift,

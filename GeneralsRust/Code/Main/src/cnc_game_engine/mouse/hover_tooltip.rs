@@ -92,7 +92,7 @@ impl CnCGameEngine {
                 }
                 data.original_garrison_player_id
             } else if object.status.disguised && !friendly {
-                object.disguise_as_player_id
+                object.disguise.shown_player_id
             } else {
                 object.owner_player_id
             };
@@ -121,7 +121,7 @@ impl CnCGameEngine {
             let mut names = std::collections::HashMap::new();
             let template = if object.status.disguised && !friendly {
                 let name = object
-                    .disguise_as_template
+                    .disguise.shown_template
                     .as_ref()
                     .ok_or("disguised hover lacks copied template")?;
                 self.game_logic

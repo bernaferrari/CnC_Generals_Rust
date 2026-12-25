@@ -1,4 +1,4 @@
-//! Host RailroadBehavior residual (C++ `RailroadBehavior::update`).
+//! Host RailroadBehavior (C++ `RailroadBehavior::update`).
 //!
 //! Live host never populates crate `OBJECT_REGISTRY`, so crate
 //! `RailroadBehavior::update` early-outs. This residual is the production
@@ -118,7 +118,7 @@ fn railroad_impact_sound(
     }
 }
 
-pub fn leftover_railroad_impact_volume(vel_len: f32, victim_mass: f32, has_physics: bool) -> f32 {
+pub fn railroad_impact_volume(vel_len: f32, victim_mass: f32, has_physics: bool) -> f32 {
     let mut vel = RAILROAD_NORMAL_VEL_Z;
     let mut mass = RAILROAD_NORMAL_MASS;
     if has_physics {
@@ -129,15 +129,15 @@ pub fn leftover_railroad_impact_volume(vel_len: f32, victim_mass: f32, has_physi
     }
     vel = vel.clamp(0.0, RAILROAD_NORMAL_VEL_Z);
     mass = mass.clamp(0.0, RAILROAD_NORMAL_MASS);
-    let mut volume = leftover_normalize_to_range(
-        leftover_mu_law(vel, RAILROAD_NORMAL_VEL_Z, 500.0),
+    let mut volume = normalize_to_range(
+        mu_law(vel, RAILROAD_NORMAL_VEL_Z, 500.0),
         -1.0,
         1.0,
         0.25,
         1.0,
     );
-    volume *= leftover_normalize_to_range(
-        leftover_mu_law(mass, RAILROAD_NORMAL_MASS, 500.0),
+    volume *= normalize_to_range(
+        mu_law(mass, RAILROAD_NORMAL_MASS, 500.0),
         -1.0,
         1.0,
         0.25,
@@ -146,7 +146,7 @@ pub fn leftover_railroad_impact_volume(vel_len: f32, victim_mass: f32, has_physi
     volume
 }
 
-fn leftover_normalize_to_range(
+fn normalize_to_range(
     value: f32,
     in_min: f32,
     in_max: f32,
@@ -160,7 +160,7 @@ fn leftover_normalize_to_range(
     out_min + (out_max - out_min) * t
 }
 
-fn leftover_mu_law(value: f32, max_value: f32, mu: f32) -> f32 {
+fn mu_law(value: f32, max_value: f32, mu: f32) -> f32 {
     let normalized = value / max_value.max(0.0001);
     let numerator = (1.0 + mu * normalized.abs()).p_ln();
     let denominator = (1.0 + mu).p_ln();
@@ -1747,7 +1747,7 @@ mod tests {
     }
 
     #[test]
-    fn leftover_impact_event_name_matches_cpp_kindof() {
+    fn impact_event_name_matches_cpp_kindof() {
         assert_eq!(
             railroad_impact_sound("", true, false, false, false)
                 .as_ref()
@@ -1779,7 +1779,7 @@ mod tests {
                 .map(fixture_sound_name),
             Some("VictimBounce")
         );
-        let vol = leftover_railroad_impact_volume(0.0, 1.0, true);
+        let vol = railroad_impact_volume(0.0, 1.0, true);
         assert!(
             (0.25..=1.0).contains(&vol),
             "C++ MuLaw volume in [0.25, 1.0]: {vol}"
@@ -1787,7 +1787,7 @@ mod tests {
     }
 
     #[test]
-    fn collide_infantry_queues_leftover_meaty_hit() {
+    fn collide_infantry_queues_meaty_hit() {
         let mut logic = GameLogic::new();
         let loco = spawn_train(&mut logic, "CivilianTrainEngine", Vec3::ZERO);
         logic.inject_railroad_track(loco, straight_track(400.0, None));
@@ -1860,7 +1860,7 @@ mod tests {
     }
 
     #[test]
-    fn collide_faction_structure_queues_leftover_big_metal() {
+    fn collide_faction_structure_queues_big_metal() {
         let mut logic = GameLogic::new();
         let loco = spawn_train(&mut logic, "CivilianTrainEngine", Vec3::ZERO);
         logic.inject_railroad_track(loco, straight_track(400.0, None));
@@ -1897,7 +1897,7 @@ mod tests {
         logic.inject_railroad_track(loco, straight_track(400.0, None));
         let victim = spawn_victim(&mut logic, "BounceRanger", Vec3::ZERO, &[KindOf::Infantry]);
         if let Some(o) = logic.objects.get_mut(&victim) {
-            o.bounce_sound_name = "VictimBounce".into();
+            o.landing_bounce.sound_name = "VictimBounce".into();
         }
         logic.update_railroads();
         logic

@@ -357,7 +357,7 @@ impl ThingTemplate {
             experience_value: 0.0,
             experience_values: [0.0; 4],
             skill_point_values:
-                [crate::game_logic::host_rank_ui_residual::USE_EXP_VALUE_FOR_SKILL_VALUE_RESIDUAL;
+                [crate::game_logic::host_rank_ui::USE_EXP_VALUE_FOR_SKILL_VALUE_RESIDUAL;
                     4],
             veterancy_xp_thresholds: [60.0, 150.0, 300.0],
             is_trainable: false,
@@ -477,7 +477,7 @@ impl ThingTemplate {
             VeterancyLevel::Heroic => 3,
         };
         let value = self.skill_point_values[idx];
-        if value == crate::game_logic::host_rank_ui_residual::USE_EXP_VALUE_FOR_SKILL_VALUE_RESIDUAL
+        if value == crate::game_logic::host_rank_ui::USE_EXP_VALUE_FOR_SKILL_VALUE_RESIDUAL
         {
             self.experience_value_for_level(level) as i32
         } else {
@@ -631,7 +631,7 @@ impl ThingTemplate {
         if let Some(receiving) = &self.receiving_client_template {
             return receiving.threat_value();
         }
-        leftover_template_threat_value(&self.name).unwrap_or(self.threat_value)
+        template_threat_value(&self.name).unwrap_or(self.threat_value)
     }
 
     /// C++ ControlBarCommand.cpp:1119-1121 / 1175-1177 — hide for humans.

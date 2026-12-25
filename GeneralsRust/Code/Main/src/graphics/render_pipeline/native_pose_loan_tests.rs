@@ -175,7 +175,7 @@ fn same_id_peer_reset_and_replacement_cannot_query_or_consume_installed_owner() 
     assert!(imports.is_empty());
 }
 #[test]
-fn residual_same_id_sibling_from_prior_generation_rejects_whole_source_query() {
+fn same_id_sibling_from_prior_generation_rejects_whole_source_query() {
     let world = Arc::new(());
     let object = Arc::new(());
     let actual = identity(&world, &object, 9);

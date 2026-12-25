@@ -116,7 +116,7 @@ impl GameLogic {
                             );
                         if let Some(payload) = self.objects.get_mut(&payload_id) {
                             payload.producer_id = Some(id);
-                            payload.a10_strike_missile = true;
+                            payload.payload.a10_strike_missile = true;
                             let _ = payload;
                             if self.set_owned_object_position_with_effects(
                                 payload_id, drop - velocity, self.frame, presentation_effects,
@@ -270,7 +270,7 @@ impl GameLogic {
         let missiles: Vec<_> = self
             .objects
             .registered()
-            .filter(|(_, object)| object.a10_strike_missile && object.is_alive())
+            .filter(|(_, object)| object.payload.a10_strike_missile && object.is_alive())
             .map(|(id, object)| (*id, object.visual_draw_identity_token.clone()))
             .collect();
         for (id, identity) in missiles {
@@ -287,7 +287,7 @@ impl GameLogic {
                 self.steer_strike_missile(id, aim, presentation_effects);
             }
             let Some(position) = self.objects.get(&id)
-                .filter(|object| same_actor(object) && object.a10_strike_missile && object.is_alive())
+                .filter(|object| same_actor(object) && object.payload.a10_strike_missile && object.is_alive())
                 .map(|object| object.get_position() + object.movement.velocity)
             else {
                 continue;
@@ -374,7 +374,7 @@ impl GameLogic {
                 let active = self
                     .objects
                     .get(&missile)
-                    .is_some_and(|object| object.is_alive() && object.a10_strike_missile);
+                    .is_some_and(|object| object.is_alive() && object.payload.a10_strike_missile);
                 if !active {
                     self.a10_strike_flight_reg
                         .note_missile_retired_without_impact(delivery, missile);

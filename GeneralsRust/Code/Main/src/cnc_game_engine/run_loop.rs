@@ -28,7 +28,7 @@ pub(super) const DEFAULT_MAX_FPS: u32 = 45;
 /// logic stays 30 Hz (`HEADLESS_LOGIC_INTERVAL` / `LOGICFRAMES_PER_SECOND`).
 pub(super) const FRAME_INTERVAL: Duration =
     Duration::from_micros(1_000_000 / DEFAULT_MAX_FPS as u64);
-/// Headless logic residual: ~30 Hz fixed step without waiting on GPU present.
+/// Headless logic: ~30 Hz fixed step without waiting on GPU present.
 pub(super) const HEADLESS_LOGIC_INTERVAL: Duration = Duration::from_nanos(33_333_333);
 
 // Only a published shell world can supply the two root poses for a blend.
@@ -193,7 +193,7 @@ pub async fn run_cnc_game_with_archive_images(
     let mut slow_update_peak = Duration::ZERO;
     let mut slow_render_peak = Duration::ZERO;
     let mut last_render_health_log = Instant::now();
-    /// Headless present residual: keep live_frame/screenshot alive, but far below logic rate.
+    /// Headless present: keep live_frame/screenshot alive, but far below logic rate.
     const HEADLESS_PRESENT_INTERVAL: Duration = Duration::from_millis(250);
     const STARTUP_POLL_INTERVAL: Duration = Duration::from_millis(5);
     const MINIMIZED_POLL_INTERVAL: Duration = Duration::from_millis(5);

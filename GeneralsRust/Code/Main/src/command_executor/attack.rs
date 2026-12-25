@@ -20,7 +20,7 @@ use log::{debug, warn};
 use std::collections::{HashMap, HashSet};
 
 impl<'a> CommandExecutor<'a> {
-    /// C++ AIGroup::setWeaponSetFlag residual.
+    /// C++ AIGroup::setWeaponSetFlag.
     pub(crate) fn execute_set_weapon_set_flag(
         &mut self,
         units: &[ObjectId],
@@ -29,7 +29,7 @@ impl<'a> CommandExecutor<'a> {
     ) -> CommandResult {
         let mut any = false;
         for &unit_id in units {
-            // Wave 233: weapon-set flag via GameLogic authority API.
+            // Weapon-set flag via GameLogic authority API.
             if self
                 .game_logic
                 .unit_command_set_weapon_set_flag(unit_id, flag, enabled)
@@ -53,7 +53,7 @@ impl<'a> CommandExecutor<'a> {
         exact: bool,
         as_team: bool,
     ) -> generals_sim::GameLogicResult<CommandResult> {
-        // Wave 232: promote attack-path via GameLogic unit_command_promote_attack_path.
+        // Promote attack-path via GameLogic unit_command_promote_attack_path.
         let path_res = self.execute_follow_waypoint_path(units, waypoints, exact, as_team)?;
         if !matches!(path_res, CommandResult::Success) {
             return Ok(path_res);
@@ -146,7 +146,7 @@ impl<'a> CommandExecutor<'a> {
         units: &[ObjectId],
         target_id: ObjectId,
     ) -> generals_sim::GameLogicResult<CommandResult> {
-        // Wave 232: attack last-writes via GameLogic unit_command_attack.
+        // Attack last-writes via GameLogic unit_command_attack.
         self.execute_group_attack_object(units, target_id, false)
     }
 
@@ -163,7 +163,7 @@ impl<'a> CommandExecutor<'a> {
         units: &[ObjectId],
         target_id: ObjectId,
     ) -> generals_sim::GameLogicResult<CommandResult> {
-        // Wave 232: force-attack last-writes via GameLogic unit_command_force_attack.
+        // Force-attack last-writes via GameLogic unit_command_force_attack.
         self.execute_group_attack_object(units, target_id, true)
     }
 
@@ -373,7 +373,7 @@ impl<'a> CommandExecutor<'a> {
         } else {
             (center, radius)
         };
-        // Wave 232: guard area radius last-write via unit_command_set_guard_radius.
+        // Guard area radius last-write via unit_command_set_guard_radius.
         let res = self.execute_guard(
             units,
             &crate::command_system::GuardTarget::Position(center),
@@ -393,7 +393,7 @@ impl<'a> CommandExecutor<'a> {
         res
     }
 
-    /// C++ AIGroup::groupAttackPosition residual.
+    /// C++ AIGroup::groupAttackPosition.
     /// `location` None → each unit attacks its own position.
     /// Orders fire-capable passengers when container allows passenger fire.
     pub(crate) fn execute_attack_ground(
@@ -602,7 +602,7 @@ impl<'a> CommandExecutor<'a> {
         target: &GuardTarget,
         mode: crate::game_logic::GuardMode,
     ) -> CommandResult {
-        // Wave 232: guard last-writes via GameLogic unit_command_guard_full.
+        // Guard last-writes via GameLogic unit_command_guard_full.
         // C++ AIGroup::groupGuardPosition/Object — leftover AI interface only.
         // Structures/turrets/stunned still scan; no canMove/Immobile/Structure gate.
         const GUARD_MIN_RADIUS: f32 = 80.0;
@@ -686,7 +686,7 @@ impl<'a> CommandExecutor<'a> {
     ) -> CommandResult {
         let mut any = false;
         for &unit_id in units {
-            // Wave 233: AI attitude via GameLogic authority API.
+            // AI attitude via GameLogic authority API.
             if self
                 .game_logic
                 .unit_command_set_ai_attitude(unit_id, attitude)
@@ -701,14 +701,14 @@ impl<'a> CommandExecutor<'a> {
         }
     }
 
-    /// C++ AIGroup::setWeaponLockForGroup residual.
+    /// C++ AIGroup::setWeaponLockForGroup.
     pub(crate) fn execute_set_weapon_lock(
         &mut self,
         units: &[ObjectId],
         slot: u8,
         lock_type_code: u8,
     ) -> generals_sim::GameLogicResult<CommandResult> {
-        // Wave 233: weapon lock via GameLogic unit_command_set_weapon_lock.
+        // Weapon lock via GameLogic unit_command_set_weapon_lock.
         use crate::game_logic::WeaponLockType;
         let lock_type = match lock_type_code {
             1 => WeaponLockType::LockedTemporarily,
@@ -733,13 +733,13 @@ impl<'a> CommandExecutor<'a> {
         })
     }
 
-    /// C++ AIGroup::releaseWeaponLockForGroup residual.
+    /// C++ AIGroup::releaseWeaponLockForGroup.
     pub(crate) fn execute_release_weapon_lock(
         &mut self,
         units: &[ObjectId],
         lock_type_code: u8,
     ) -> CommandResult {
-        // Wave 233: release weapon lock via GameLogic authority API.
+        // Release weapon lock via GameLogic authority API.
         use crate::game_logic::WeaponLockType;
         let lock_type = match lock_type_code {
             1 => WeaponLockType::LockedTemporarily,

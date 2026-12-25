@@ -259,7 +259,7 @@ fn supply_warehouse_and_firewall_use_immortal_body_floor() {
     );
     segment.health.current = 50.0;
     segment.health.maximum = 50.0;
-    segment.firewall_segment = true;
+    segment.area_effect.firewall_segment = true;
     assert!(segment.uses_immortal_body());
     assert!(!segment.take_damage_from_typed(
         500.0,

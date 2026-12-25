@@ -16,38 +16,38 @@
 use std::f32::consts::PI;
 
 // ---------------------------------------------------------------------------
-// Shared logic-frame residual (GameCommon.h LOGICFRAMES_PER_SECOND)
+// Shared logic-frame (GameCommon.h LOGICFRAMES_PER_SECOND)
 // ---------------------------------------------------------------------------
 
-/// C++ `LOGICFRAMES_PER_SECOND` residual.
+/// C++ `LOGICFRAMES_PER_SECOND`.
 #[cfg(test)]
 pub const LOGIC_FRAMES_PER_SECOND_RESIDUAL: u32 = 30;
 
-/// C++ `SECONDS_PER_LOGICFRAME_REAL` residual (= 1/30).
+/// C++ `SECONDS_PER_LOGICFRAME_REAL` (= 1/30).
 #[cfg(test)]
-pub const SECONDS_PER_LOGIC_FRAME_RESIDUAL: f32 = 1.0 / 30.0;
+pub const SECONDS_PER_LOGIC_FRAME: f32 = 1.0 / 30.0;
 
 // ---------------------------------------------------------------------------
 // 1. Partition residual peels (PartitionManager.h / .cpp)
 // ---------------------------------------------------------------------------
 
-/// C++ `HUGE_DIST` residual.
+/// C++ `HUGE_DIST`.
 #[cfg(test)]
 pub const HUGE_DIST_RESIDUAL: f32 = 1_000_000.0;
 
-/// C++ `HUGE_DIST_SQR` residual (`HUGE_DIST * HUGE_DIST`).
+/// C++ `HUGE_DIST_SQR` (`HUGE_DIST * HUGE_DIST`).
 #[cfg(test)]
 pub const HUGE_DIST_SQR_RESIDUAL: f32 = HUGE_DIST_RESIDUAL * HUGE_DIST_RESIDUAL;
 
-/// C++ `RANDOM_START_ANGLE` residual (sentinel "no start angle").
+/// C++ `RANDOM_START_ANGLE` (sentinel "no start angle").
 #[cfg(test)]
 pub const RANDOM_START_ANGLE_RESIDUAL: f32 = -99999.9;
 
 pub const PARTITION_CELL_SIZE_RESIDUAL: f32 = 40.0;
 
-/// C++ `PartitionContactList_SOCKET_COUNT` residual (prime bucket count).
+/// C++ `PartitionContactList_SOCKET_COUNT` (prime bucket count).
 #[cfg(test)]
-pub const PARTITION_CONTACT_LIST_SOCKET_COUNT_RESIDUAL: u32 = 5381;
+pub const PARTITION_CONTACT_LIST_SOCKET_COUNT: u32 = 5381;
 
 /// C++ `DistanceCalculationType` residual count.
 #[cfg(test)]
@@ -75,7 +75,7 @@ pub const FROM_BOUNDINGSPHERE_2D: u32 = 2;
 #[cfg(test)]
 pub const FROM_BOUNDINGSPHERE_3D: u32 = 3;
 
-/// Lookup DistanceCalculationType name index residual.
+/// Lookup DistanceCalculationType name index.
 #[cfg(test)]
 pub fn distance_calculation_type_name_index(name: &str) -> Option<usize> {
     DISTANCE_CALCULATION_TYPE_NAME_LIST
@@ -83,13 +83,13 @@ pub fn distance_calculation_type_name_index(name: &str) -> Option<usize> {
         .position(|&n| n.eq_ignore_ascii_case(name))
 }
 
-/// C++ `ValueOrThreat` residual (VOT_CashValue = 1 … VOT_NumItems sentinel).
+/// C++ `ValueOrThreat` (VOT_CashValue = 1 … VOT_NumItems sentinel).
 #[cfg(test)]
 pub const VOT_CASH_VALUE: u32 = 1;
-/// C++ `VOT_ThreatValue` residual.
+/// C++ `VOT_ThreatValue`.
 #[cfg(test)]
 pub const VOT_THREAT_VALUE: u32 = 2;
-/// C++ `VOT_NumItems` residual (sentinel after last value).
+/// C++ `VOT_NumItems` (sentinel after last value).
 #[cfg(test)]
 pub const VOT_NUM_ITEMS: u32 = 3;
 
@@ -150,10 +150,10 @@ pub fn find_position_flag_bit_value(name: &str) -> Option<u32> {
 /// C++ PartitionData `DirtyStatus` residual ordinals.
 #[cfg(test)]
 pub const DIRTY_STATUS_NOT_DIRTY: u32 = 0;
-/// C++ `NEED_COLLISION_CHECK` residual.
+/// C++ `NEED_COLLISION_CHECK`.
 #[cfg(test)]
 pub const DIRTY_STATUS_NEED_COLLISION_CHECK: u32 = 1;
-/// C++ `NEED_CELL_UPDATE_AND_COLLISION_CHECK` residual.
+/// C++ `NEED_CELL_UPDATE_AND_COLLISION_CHECK`.
 #[cfg(test)]
 pub const DIRTY_STATUS_NEED_CELL_UPDATE_AND_COLLISION_CHECK: u32 = 2;
 
@@ -174,13 +174,13 @@ pub const RELATIONSHIP_NEUTRAL: u32 = 1;
 #[cfg(test)]
 pub const RELATIONSHIP_ALLIES: u32 = 2;
 
-/// C++ `PartitionFilterRelationship::ALLOW_ENEMIES` residual (`1 << ENEMIES`).
+/// C++ `PartitionFilterRelationship::ALLOW_ENEMIES` (`1 << ENEMIES`).
 #[cfg(test)]
 pub const ALLOW_ENEMIES: u32 = 1 << RELATIONSHIP_ENEMIES;
-/// C++ `ALLOW_NEUTRAL` residual (`1 << NEUTRAL`).
+/// C++ `ALLOW_NEUTRAL` (`1 << NEUTRAL`).
 #[cfg(test)]
 pub const ALLOW_NEUTRAL: u32 = 1 << RELATIONSHIP_NEUTRAL;
-/// C++ `ALLOW_ALLIES` residual (`1 << ALLIES`).
+/// C++ `ALLOW_ALLIES` (`1 << ALLIES`).
 #[cfg(test)]
 pub const ALLOW_ALLIES: u32 = 1 << RELATIONSHIP_ALLIES;
 
@@ -188,11 +188,11 @@ pub const ALLOW_ALLIES: u32 = 1 << RELATIONSHIP_ALLIES;
 ///
 /// Base `PartitionFilter` is abstract and not listed. Count = **33**.
 #[cfg(test)]
-pub const PARTITION_FILTER_RESIDUAL_NAME_COUNT: usize = 33;
+pub const PARTITION_FILTER_NAME_COUNT: usize = 33;
 
 /// Ordered C++ PartitionFilter residual names (PartitionManager.h).
 #[cfg(test)]
-pub const PARTITION_FILTER_RESIDUAL_NAME_LIST: &[&str] = &[
+pub const PARTITION_FILTER_NAME_LIST: &[&str] = &[
     "PartitionFilterIsFlying",
     "PartitionFilterWouldCollide",
     "PartitionFilterSamePlayer",
@@ -230,8 +230,8 @@ pub const PARTITION_FILTER_RESIDUAL_NAME_LIST: &[&str] = &[
 
 /// Whether a PartitionFilter residual class name is known.
 #[cfg(test)]
-pub fn partition_filter_residual_name_known(name: &str) -> bool {
-    PARTITION_FILTER_RESIDUAL_NAME_LIST
+pub fn partition_filter_name_known(name: &str) -> bool {
+    PARTITION_FILTER_NAME_LIST
         .iter()
         .any(|n| n.eq_ignore_ascii_case(name))
 }
@@ -248,7 +248,7 @@ pub const GEOMETRY_SPHERE_RESIDUAL: u32 = 0;
 pub const GEOMETRY_CYLINDER_RESIDUAL: u32 = 1;
 /// C++ `GEOMETRY_BOX` residual ordinal.
 pub const GEOMETRY_BOX_RESIDUAL: u32 = 2;
-/// C++ `GEOMETRY_FIRST` residual (= SPHERE).
+/// C++ `GEOMETRY_FIRST` (= SPHERE).
 #[cfg(test)]
 pub const GEOMETRY_FIRST_RESIDUAL: u32 = GEOMETRY_SPHERE_RESIDUAL;
 
@@ -373,75 +373,75 @@ pub fn geometry_footprint_area(
 // 3. Physics residual peels (PhysicsUpdate.cpp / PhysicsUpdate.h)
 // ---------------------------------------------------------------------------
 
-/// C++ `DEFAULT_MASS` residual.
+/// C++ `DEFAULT_MASS`.
 #[cfg(test)]
-pub const PHYSICS_DEFAULT_MASS_RESIDUAL: f32 = 1.0;
-/// C++ `DEFAULT_SHOCK_YAW` residual.
+pub const PHYSICS_DEFAULT_MASS: f32 = 1.0;
+/// C++ `DEFAULT_SHOCK_YAW`.
 #[cfg(test)]
-pub const PHYSICS_DEFAULT_SHOCK_YAW_RESIDUAL: f32 = 0.05;
-/// C++ `DEFAULT_SHOCK_PITCH` residual.
+pub const PHYSICS_DEFAULT_SHOCK_YAW: f32 = 0.05;
+/// C++ `DEFAULT_SHOCK_PITCH`.
 #[cfg(test)]
-pub const PHYSICS_DEFAULT_SHOCK_PITCH_RESIDUAL: f32 = 0.025;
-/// C++ `DEFAULT_SHOCK_ROLL` residual.
+pub const PHYSICS_DEFAULT_SHOCK_PITCH: f32 = 0.025;
+/// C++ `DEFAULT_SHOCK_ROLL`.
 #[cfg(test)]
-pub const PHYSICS_DEFAULT_SHOCK_ROLL_RESIDUAL: f32 = 0.025;
-/// C++ `DEFAULT_FORWARD_FRICTION` residual.
+pub const PHYSICS_DEFAULT_SHOCK_ROLL: f32 = 0.025;
+/// C++ `DEFAULT_FORWARD_FRICTION`.
 #[cfg(test)]
-pub const PHYSICS_DEFAULT_FORWARD_FRICTION_RESIDUAL: f32 = 0.15;
-/// C++ `DEFAULT_LATERAL_FRICTION` residual.
+pub const PHYSICS_DEFAULT_FORWARD_FRICTION: f32 = 0.15;
+/// C++ `DEFAULT_LATERAL_FRICTION`.
 #[cfg(test)]
-pub const PHYSICS_DEFAULT_LATERAL_FRICTION_RESIDUAL: f32 = 0.15;
-/// C++ `DEFAULT_Z_FRICTION` residual.
+pub const PHYSICS_DEFAULT_LATERAL_FRICTION: f32 = 0.15;
+/// C++ `DEFAULT_Z_FRICTION`.
 #[cfg(test)]
-pub const PHYSICS_DEFAULT_Z_FRICTION_RESIDUAL: f32 = 0.8;
-/// C++ `DEFAULT_AERO_FRICTION` residual.
+pub const PHYSICS_DEFAULT_Z_FRICTION: f32 = 0.8;
+/// C++ `DEFAULT_AERO_FRICTION`.
 #[cfg(test)]
-pub const PHYSICS_DEFAULT_AERO_FRICTION_RESIDUAL: f32 = 0.0;
-/// C++ `MIN_AERO_FRICTION` residual.
+pub const PHYSICS_DEFAULT_AERO_FRICTION: f32 = 0.0;
+/// C++ `MIN_AERO_FRICTION`.
 #[cfg(test)]
-pub const PHYSICS_MIN_AERO_FRICTION_RESIDUAL: f32 = 0.00;
-/// C++ `MIN_NON_AERO_FRICTION` residual.
+pub const PHYSICS_MIN_AERO_FRICTION: f32 = 0.00;
+/// C++ `MIN_NON_AERO_FRICTION`.
 #[cfg(test)]
-pub const PHYSICS_MIN_NON_AERO_FRICTION_RESIDUAL: f32 = 0.01;
-/// C++ `MAX_FRICTION` residual.
+pub const PHYSICS_MIN_NON_AERO_FRICTION: f32 = 0.01;
+/// C++ `MAX_FRICTION`.
 #[cfg(test)]
-pub const PHYSICS_MAX_FRICTION_RESIDUAL: f32 = 0.99;
-/// C++ `STUN_RELIEF_EPSILON` residual.
+pub const PHYSICS_MAX_FRICTION: f32 = 0.99;
+/// C++ `STUN_RELIEF_EPSILON`.
 #[cfg(test)]
-pub const PHYSICS_STUN_RELIEF_EPSILON_RESIDUAL: f32 = 0.5;
-/// C++ `MOTIVE_FRAMES` residual (`LOGICFRAMES_PER_SECOND / 3` → 10).
+pub const PHYSICS_STUN_RELIEF_EPSILON: f32 = 0.5;
+/// C++ `MOTIVE_FRAMES` (`LOGICFRAMES_PER_SECOND / 3` → 10).
 #[cfg(test)]
-pub const PHYSICS_MOTIVE_FRAMES_RESIDUAL: u32 = LOGIC_FRAMES_PER_SECOND_RESIDUAL / 3;
-/// C++ `INVALID_VEL_MAG` residual.
+pub const PHYSICS_MOTIVE_FRAMES: u32 = LOGIC_FRAMES_PER_SECOND_RESIDUAL / 3;
+/// C++ `INVALID_VEL_MAG`.
 #[cfg(test)]
-pub const PHYSICS_INVALID_VEL_MAG_RESIDUAL: f32 = -1.0;
-/// C++ ctor residual: `m_pitchRollYawFactor` default (double-apply historical factor).
+pub const PHYSICS_INVALID_VEL_MAG: f32 = -1.0;
+/// C++ ctor: `m_pitchRollYawFactor` default (double-apply historical factor).
 #[cfg(test)]
-pub const PHYSICS_PITCH_ROLL_YAW_FACTOR_RESIDUAL: f32 = 2.0;
-/// C++ ctor residual: `m_fallHeightDamageFactor` default.
+pub const PHYSICS_PITCH_ROLL_YAW_FACTOR: f32 = 2.0;
+/// C++ ctor: `m_fallHeightDamageFactor` default.
 #[cfg(test)]
-pub const PHYSICS_FALL_HEIGHT_DAMAGE_FACTOR_RESIDUAL: f32 = 1.0;
-/// C++ ctor residual: MinFallHeightForDamage height input (→ heightToSpeed).
+pub const PHYSICS_FALL_HEIGHT_DAMAGE_FACTOR: f32 = 1.0;
+/// C++ ctor: MinFallHeightForDamage height input (→ heightToSpeed).
 #[cfg(test)]
-pub const PHYSICS_MIN_FALL_HEIGHT_FOR_DAMAGE_RESIDUAL: f32 = 40.0;
-/// C++ ctor residual: `m_allowBouncing` default.
+pub const PHYSICS_MIN_FALL_HEIGHT_FOR_DAMAGE: f32 = 40.0;
+/// C++ ctor: `m_allowBouncing` default.
 #[cfg(test)]
-pub const PHYSICS_ALLOW_BOUNCING_DEFAULT_RESIDUAL: bool = false;
-/// C++ ctor residual: `m_allowCollideForce` default.
+pub const PHYSICS_ALLOW_BOUNCING_DEFAULT: bool = false;
+/// C++ ctor: `m_allowCollideForce` default.
 #[cfg(test)]
-pub const PHYSICS_ALLOW_COLLIDE_FORCE_DEFAULT_RESIDUAL: bool = true;
-/// C++ ctor residual: `m_killWhenRestingOnGround` default.
+pub const PHYSICS_ALLOW_COLLIDE_FORCE_DEFAULT: bool = true;
+/// C++ ctor: `m_killWhenRestingOnGround` default.
 #[cfg(test)]
-pub const PHYSICS_KILL_WHEN_RESTING_ON_GROUND_DEFAULT_RESIDUAL: bool = false;
-/// C++ ctor residual: `m_shockResistance` default.
+pub const PHYSICS_KILL_WHEN_RESTING_ON_GROUND_DEFAULT: bool = false;
+/// C++ ctor: `m_shockResistance` default.
 #[cfg(test)]
-pub const PHYSICS_SHOCK_RESISTANCE_DEFAULT_RESIDUAL: f32 = 0.0;
-/// C++ ctor residual: `m_centerOfMassOffset` default.
+pub const PHYSICS_SHOCK_RESISTANCE_DEFAULT: f32 = 0.0;
+/// C++ ctor: `m_centerOfMassOffset` default.
 #[cfg(test)]
-pub const PHYSICS_CENTER_OF_MASS_OFFSET_DEFAULT_RESIDUAL: f32 = 0.0;
+pub const PHYSICS_CENTER_OF_MASS_OFFSET_DEFAULT: f32 = 0.0;
 
 #[cfg(test)]
-pub const PHYSICS_GRAVITY_RESIDUAL: f32 = -64.0;
+pub const PHYSICS_GRAVITY: f32 = -64.0;
 
 /// C++ vehicle crash weapon template residual names.
 pub const PHYSICS_VEHICLE_CRASHES_INTO_BUILDING_WEAPON: &str = "VehicleCrashesIntoBuildingWeapon";
@@ -449,31 +449,31 @@ pub const PHYSICS_VEHICLE_CRASHES_INTO_BUILDING_WEAPON: &str = "VehicleCrashesIn
 pub const PHYSICS_VEHICLE_CRASHES_INTO_NON_BUILDING_WEAPON: &str =
     "VehicleCrashesIntoNonBuildingWeapon";
 
-/// C++ GlobalData::m_defaultStructureRubbleHeight residual.
-pub const PHYSICS_DEFAULT_STRUCTURE_RUBBLE_HEIGHT_RESIDUAL: f32 = 1.0;
+/// C++ GlobalData::m_defaultStructureRubbleHeight.
+pub const PHYSICS_DEFAULT_STRUCTURE_RUBBLE_HEIGHT: f32 = 1.0;
 /// C++ GlobalData::m_structureStiffness residual default.
-pub const PHYSICS_STRUCTURE_STIFFNESS_DEFAULT_RESIDUAL: f32 = 0.5;
-/// C++ structure stiffness clamp residual.
-pub const PHYSICS_STRUCTURE_STIFFNESS_MIN_RESIDUAL: f32 = 0.01;
-pub const PHYSICS_STRUCTURE_STIFFNESS_MAX_RESIDUAL: f32 = 0.99;
-/// C++ parachute building bounce-out fraction of radius residual.
-pub const PHYSICS_PARACHUTE_BOUNCE_OUT_FRAC_RESIDUAL: f32 = 0.1;
+pub const PHYSICS_STRUCTURE_STIFFNESS_DEFAULT: f32 = 0.5;
+/// C++ structure stiffness clamp.
+pub const PHYSICS_STRUCTURE_STIFFNESS_MIN: f32 = 0.01;
+pub const PHYSICS_STRUCTURE_STIFFNESS_MAX: f32 = 0.99;
+/// C++ parachute building bounce-out fraction of radius.
+pub const PHYSICS_PARACHUTE_BOUNCE_OUT_FRAC: f32 = 0.1;
 
 /// Clamp structure stiffness residual to C++ [0.01, 0.99].
 pub fn clamp_structure_stiffness(stiffness: f32) -> f32 {
     stiffness.clamp(
-        PHYSICS_STRUCTURE_STIFFNESS_MIN_RESIDUAL,
-        PHYSICS_STRUCTURE_STIFFNESS_MAX_RESIDUAL,
+        PHYSICS_STRUCTURE_STIFFNESS_MIN,
+        PHYSICS_STRUCTURE_STIFFNESS_MAX,
     )
 }
 
-/// C++ immobile collide bounce factor residual: `-mag * mass * stiffness`.
+/// C++ immobile collide bounce factor: `-mag * mass * stiffness`.
 ///
 /// `mag` is velocity magnitude (at least MINBOUNCESPEED).
 pub fn structure_immobile_bounce_factor(vel_mag: f32, mass: f32, stiffness: f32) -> f32 {
     let mut mag = vel_mag.abs();
-    if mag < PHYSICS_MIN_BOUNCE_SPEED_RESIDUAL {
-        mag = PHYSICS_MIN_BOUNCE_SPEED_RESIDUAL;
+    if mag < PHYSICS_MIN_BOUNCE_SPEED {
+        mag = PHYSICS_MIN_BOUNCE_SPEED;
     }
     let stiff = clamp_structure_stiffness(stiffness);
     -mag * mass.abs().max(0.0) * stiff
@@ -481,11 +481,11 @@ pub fn structure_immobile_bounce_factor(vel_mag: f32, mass: f32, stiffness: f32)
 
 /// C++ parachute bounce-out distance residual = usRadius * 0.1.
 pub fn parachute_bounce_out_distance(us_radius: f32) -> f32 {
-    us_radius * PHYSICS_PARACHUTE_BOUNCE_OUT_FRAC_RESIDUAL
+    us_radius * PHYSICS_PARACHUTE_BOUNCE_OUT_FRAC
 }
 
-/// C++ MINBOUNCESPEED residual (1/(LOGICFRAMES_PER_SECOND*5)).
-pub const PHYSICS_MIN_BOUNCE_SPEED_RESIDUAL: f32 = 1.0 / (30.0 * 5.0);
+/// C++ MINBOUNCESPEED (1/(LOGICFRAMES_PER_SECOND*5)).
+pub const PHYSICS_MIN_BOUNCE_SPEED: f32 = 1.0 / (30.0 * 5.0);
 
 /// C++ PhysicsBehavior onCollide vehicle-into-immobile crash residual outcome.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -530,7 +530,7 @@ pub fn vehicle_crash_into_immobile_outcome(
     }
 }
 
-/// Weapon template name for crash outcome residual.
+/// Weapon template name for crash outcome.
 pub fn vehicle_crash_weapon_name(outcome: VehicleCrashImmobileOutcome) -> Option<&'static str> {
     match outcome {
         VehicleCrashImmobileOutcome::None | VehicleCrashImmobileOutcome::DestroyWithoutWeapon => {
@@ -555,9 +555,9 @@ pub fn vehicle_crash_destroys_vehicle(outcome: VehicleCrashImmobileOutcome) -> b
 }
 
 /// C++ HUGE_DAMAGE_AMOUNT residual used for crush kill.
-pub const PHYSICS_HUGE_DAMAGE_AMOUNT_RESIDUAL: f32 = 999999.0;
+pub const PHYSICS_HUGE_DAMAGE_AMOUNT: f32 = 999999.0;
 
-/// C++ CrushEnum residual.
+/// C++ CrushEnum.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum CrushTarget {
     NoCrush,
@@ -566,7 +566,7 @@ pub enum CrushTarget {
     TotalCrush,
 }
 
-/// C++ canCrushOrSquish TEST_CRUSH_ONLY residual (levels only).
+/// C++ canCrushOrSquish TEST_CRUSH_ONLY (levels only).
 pub fn can_crush_only_residual(
     crusher_level: u8,
     crushable_level: u8,
@@ -579,15 +579,15 @@ pub fn can_crush_only_residual(
     crusher_level > crushable_level
 }
 
-/// C++ perpsLogicallyEqual residual (PERP_RANGE 0.15).
-pub const CRUSH_PERP_RANGE_RESIDUAL: f32 = 0.15;
+/// C++ perpsLogicallyEqual (PERP_RANGE 0.15).
+pub const CRUSH_PERP_RANGE: f32 = 0.15;
 
 pub fn perps_logically_equal(a: f32, b: f32) -> bool {
-    (a - b).abs() <= CRUSH_PERP_RANGE_RESIDUAL
+    (a - b).abs() <= CRUSH_PERP_RANGE
 }
 
 /// Degenerate crush-target residual when one/both ends already crushed.
-pub fn select_crush_target_residual(front_crushed: bool, back_crushed: bool) -> CrushTarget {
+pub fn select_crush_target(front_crushed: bool, back_crushed: bool) -> CrushTarget {
     if front_crushed && back_crushed {
         CrushTarget::NoCrush
     } else if front_crushed {
@@ -596,12 +596,12 @@ pub fn select_crush_target_residual(front_crushed: bool, back_crushed: bool) -> 
         CrushTarget::FrontEndCrush
     } else {
         // Full three-point selection requires positions — callers use
-        // `select_crush_target_by_perp_residual` when neither end crushed.
+        // `select_crush_target_by_perp` when neither end crushed.
         CrushTarget::TotalCrush
     }
 }
 
-/// Perp length from point to crusher direction ray residual.
+/// Perp length from point to crusher direction ray.
 fn crush_point_perp_and_len(crusher: (f32, f32), point: (f32, f32), dir: (f32, f32)) -> (f32, f32) {
     let vx = point.0 - crusher.0;
     let vy = point.1 - crusher.1;
@@ -613,11 +613,11 @@ fn crush_point_perp_and_len(crusher: (f32, f32), point: (f32, f32), dir: (f32, f
     (perp, len)
 }
 
-/// C++ three-point shortest-perp crush target selection residual.
+/// C++ three-point shortest-perp crush target selection.
 ///
 /// `crusher`/`crushee` are ground-plane (x,z). `dir` is crusher unit facing.
 /// `crushee_dir` is crushee unit facing. `offset` = majorRadius/2.
-pub fn select_crush_target_by_perp_residual(
+pub fn select_crush_target_by_perp(
     front_crushed: bool,
     back_crushed: bool,
     crusher: (f32, f32),
@@ -630,7 +630,7 @@ pub fn select_crush_target_by_perp_residual(
         return CrushTarget::NoCrush;
     }
     if front_crushed || back_crushed {
-        return select_crush_target_residual(front_crushed, back_crushed);
+        return select_crush_target(front_crushed, back_crushed);
     }
     let front_pt = (
         crushee.0 + crushee_dir.0 * offset,
@@ -709,8 +709,8 @@ pub fn select_crush_target_by_perp_residual(
     }
 }
 
-/// C++ past-crush-point test residual: dot < 0 and dist² < 2.25 * offset².
-pub fn past_crush_point_residual(
+/// C++ past-crush-point test: dot < 0 and dist² < 2.25 * offset².
+pub fn past_crush_point(
     crusher_pos: (f32, f32),
     point: (f32, f32),
     dir: (f32, f32),
@@ -724,13 +724,13 @@ pub fn past_crush_point_residual(
     dot < 0.0 && dist_sq < too_far
 }
 
-/// C++ `PhysicsTurningType` residual: TURN_NEGATIVE.
+/// C++ `PhysicsTurningType`: TURN_NEGATIVE.
 #[cfg(test)]
 pub const PHYSICS_TURN_NEGATIVE: i32 = -1;
-/// C++ `TURN_NONE` residual.
+/// C++ `TURN_NONE`.
 #[cfg(test)]
 pub const PHYSICS_TURN_NONE: i32 = 0;
-/// C++ `TURN_POSITIVE` residual.
+/// C++ `TURN_POSITIVE`.
 #[cfg(test)]
 pub const PHYSICS_TURN_POSITIVE: i32 = 1;
 
@@ -782,55 +782,55 @@ pub fn physics_height_to_speed(height: f32, gravity: f32) -> f32 {
 /// Residual: C++ `parseFrictionPerSec` → friction per frame = fricPerSec * SECONDS_PER_LOGICFRAME.
 #[cfg(test)]
 pub fn physics_friction_per_frame(fric_per_sec: f32) -> f32 {
-    fric_per_sec * SECONDS_PER_LOGIC_FRAME_RESIDUAL
+    fric_per_sec * SECONDS_PER_LOGIC_FRAME
 }
 
 // ---------------------------------------------------------------------------
 // 4. Projectile residual deepen (DumbProjectileBehavior.h / .cpp)
 // ---------------------------------------------------------------------------
 
-/// C++ `DEFAULT_MAX_LIFESPAN` residual (`10 * LOGICFRAMES_PER_SECOND` → 300 frames).
+/// C++ `DEFAULT_MAX_LIFESPAN` (`10 * LOGICFRAMES_PER_SECOND` → 300 frames).
 #[cfg(test)]
-pub const PROJECTILE_DEFAULT_MAX_LIFESPAN_FRAMES_RESIDUAL: u32 =
+pub const PROJECTILE_DEFAULT_MAX_LIFESPAN_FRAMES: u32 =
     10 * LOGIC_FRAMES_PER_SECOND_RESIDUAL;
 
-/// C++ ctor residual: `m_orientToFlightPath` default TRUE.
+/// C++ ctor: `m_orientToFlightPath` default TRUE.
 #[cfg(test)]
-pub const PROJECTILE_ORIENT_TO_FLIGHT_PATH_DEFAULT_RESIDUAL: bool = true;
-/// C++ ctor residual: `m_tumbleRandomly` default FALSE.
+pub const PROJECTILE_ORIENT_TO_FLIGHT_PATH_DEFAULT: bool = true;
+/// C++ ctor: `m_tumbleRandomly` default FALSE.
 #[cfg(test)]
-pub const PROJECTILE_TUMBLE_RANDOMLY_DEFAULT_RESIDUAL: bool = false;
-/// C++ ctor residual: `m_detonateCallsKill` default FALSE.
+pub const PROJECTILE_TUMBLE_RANDOMLY_DEFAULT: bool = false;
+/// C++ ctor: `m_detonateCallsKill` default FALSE.
 #[cfg(test)]
-pub const PROJECTILE_DETONATE_CALLS_KILL_DEFAULT_RESIDUAL: bool = false;
-/// C++ ctor residual: bezier FirstHeight default.
+pub const PROJECTILE_DETONATE_CALLS_KILL_DEFAULT: bool = false;
+/// C++ ctor: bezier FirstHeight default.
 #[cfg(test)]
-pub const PROJECTILE_FIRST_HEIGHT_DEFAULT_RESIDUAL: f32 = 0.0;
-/// C++ ctor residual: bezier SecondHeight default.
+pub const PROJECTILE_FIRST_HEIGHT_DEFAULT: f32 = 0.0;
+/// C++ ctor: bezier SecondHeight default.
 #[cfg(test)]
-pub const PROJECTILE_SECOND_HEIGHT_DEFAULT_RESIDUAL: f32 = 0.0;
-/// C++ ctor residual: FirstPercentIndent default.
+pub const PROJECTILE_SECOND_HEIGHT_DEFAULT: f32 = 0.0;
+/// C++ ctor: FirstPercentIndent default.
 #[cfg(test)]
-pub const PROJECTILE_FIRST_PERCENT_INDENT_DEFAULT_RESIDUAL: f32 = 0.0;
-/// C++ ctor residual: SecondPercentIndent default.
+pub const PROJECTILE_FIRST_PERCENT_INDENT_DEFAULT: f32 = 0.0;
+/// C++ ctor: SecondPercentIndent default.
 #[cfg(test)]
-pub const PROJECTILE_SECOND_PERCENT_INDENT_DEFAULT_RESIDUAL: f32 = 0.0;
-/// C++ ctor residual: GarrisonHitKillCount default.
+pub const PROJECTILE_SECOND_PERCENT_INDENT_DEFAULT: f32 = 0.0;
+/// C++ ctor: GarrisonHitKillCount default.
 #[cfg(test)]
-pub const PROJECTILE_GARRISON_HIT_KILL_COUNT_DEFAULT_RESIDUAL: u32 = 0;
-/// C++ ctor residual: FlightPathAdjustDistPerFrame default.
+pub const PROJECTILE_GARRISON_HIT_KILL_COUNT_DEFAULT: u32 = 0;
+/// C++ ctor: FlightPathAdjustDistPerFrame default.
 #[cfg(test)]
-pub const PROJECTILE_FLIGHT_PATH_ADJUST_DIST_PER_FRAME_DEFAULT_RESIDUAL: f32 = 0.0;
+pub const PROJECTILE_FLIGHT_PATH_ADJUST_DIST_PER_FRAME_DEFAULT: f32 = 0.0;
 
-/// C++ ballistic residual: `SHALLOW_ANGLE` = 0.5° in radians.
+/// C++ ballistic: `SHALLOW_ANGLE` = 0.5° in radians.
 #[cfg(test)]
-pub const PROJECTILE_SHALLOW_ANGLE_RAD_RESIDUAL: f32 = 0.5 * PI / 180.0;
-/// C++ ballistic residual: `MIN_ANGLE_DIFF` = 1/16 degree in radians.
+pub const PROJECTILE_SHALLOW_ANGLE_RAD: f32 = 0.5 * PI / 180.0;
+/// C++ ballistic: `MIN_ANGLE_DIFF` = 1/16 degree in radians.
 #[cfg(test)]
-pub const PROJECTILE_MIN_ANGLE_DIFF_RAD_RESIDUAL: f32 = PI / (180.0 * 16.0);
-/// C++ ballistic residual: `CLOSE_ENOUGH_RANGE` world units.
+pub const PROJECTILE_MIN_ANGLE_DIFF_RAD: f32 = PI / (180.0 * 16.0);
+/// C++ ballistic: `CLOSE_ENOUGH_RANGE` world units.
 #[cfg(test)]
-pub const PROJECTILE_CLOSE_ENOUGH_RANGE_RESIDUAL: f32 = 5.0;
+pub const PROJECTILE_CLOSE_ENOUGH_RANGE: f32 = 5.0;
 
 /// Ordered C++ DumbProjectileBehavior INI field residual names.
 #[cfg(test)]
@@ -875,7 +875,7 @@ mod tests {
                 && HUGE_DIST_SQR_RESIDUAL == 1_000_000.0 * 1_000_000.0
                 && (RANDOM_START_ANGLE_RESIDUAL - (-99999.9)).abs() < 0.01
                 && PARTITION_CELL_SIZE_RESIDUAL == 40.0
-                && PARTITION_CONTACT_LIST_SOCKET_COUNT_RESIDUAL == 5381
+                && PARTITION_CONTACT_LIST_SOCKET_COUNT == 5381
                 // DistanceCalculationType residual table.
                 && DISTANCE_CALCULATION_TYPE_COUNT == 4
                 && DISTANCE_CALCULATION_TYPE_NAME_LIST.len() == 4
@@ -919,23 +919,23 @@ mod tests {
                 && ALLOW_NEUTRAL == 0x02
                 && ALLOW_ALLIES == 0x04
                 // PartitionFilter residual name table.
-                && PARTITION_FILTER_RESIDUAL_NAME_LIST.len() == PARTITION_FILTER_RESIDUAL_NAME_COUNT
-                && PARTITION_FILTER_RESIDUAL_NAME_COUNT == 33
-                && PARTITION_FILTER_RESIDUAL_NAME_LIST[0] == "PartitionFilterIsFlying"
-                && PARTITION_FILTER_RESIDUAL_NAME_LIST[3] == "PartitionFilterRelationship"
-                && PARTITION_FILTER_RESIDUAL_NAME_LIST[18] == "PartitionFilterSameMapStatus"
-                && PARTITION_FILTER_RESIDUAL_NAME_LIST[26] == "PartitionFilterPlayer"
-                && PARTITION_FILTER_RESIDUAL_NAME_LIST[32]
+                && PARTITION_FILTER_NAME_LIST.len() == PARTITION_FILTER_NAME_COUNT
+                && PARTITION_FILTER_NAME_COUNT == 33
+                && PARTITION_FILTER_NAME_LIST[0] == "PartitionFilterIsFlying"
+                && PARTITION_FILTER_NAME_LIST[3] == "PartitionFilterRelationship"
+                && PARTITION_FILTER_NAME_LIST[18] == "PartitionFilterSameMapStatus"
+                && PARTITION_FILTER_NAME_LIST[26] == "PartitionFilterPlayer"
+                && PARTITION_FILTER_NAME_LIST[32]
                     == "PartitionFilterValidCommandButtonTarget"
-                && partition_filter_residual_name_known("PartitionFilterPlayer")
-                && partition_filter_residual_name_known("PartitionFilterUnmannedObject")
+                && partition_filter_name_known("PartitionFilterPlayer")
+                && partition_filter_name_known("PartitionFilterUnmannedObject")
                 // Abstract base not in residual table.
-                && !partition_filter_residual_name_known("PartitionFilter")
-                && !partition_filter_residual_name_known("PartitionFilterBogus")
-                // Unique names residual.
+                && !partition_filter_name_known("PartitionFilter")
+                && !partition_filter_name_known("PartitionFilterBogus")
+                // Unique names.
                 && {
                     let mut seen = std::collections::HashSet::new();
-                    PARTITION_FILTER_RESIDUAL_NAME_LIST
+                    PARTITION_FILTER_NAME_LIST
                         .iter()
                         .all(|n| seen.insert(*n))
                 }
@@ -999,7 +999,7 @@ mod tests {
                 && geometry_max_height_below_position(GEOMETRY_BOX_RESIDUAL, 7.0) == Some(0.0)
                 && geometry_z_delta_to_center(GEOMETRY_SPHERE_RESIDUAL, 10.0) == Some(0.0)
                 && geometry_z_delta_to_center(GEOMETRY_BOX_RESIDUAL, 10.0) == Some(5.0)
-                // Footprint area residual.
+                // Footprint area.
                 && {
                     let a = geometry_footprint_area(GEOMETRY_SPHERE_RESIDUAL, 2.0, 0.0, 2.0);
                     match a {
@@ -1018,35 +1018,35 @@ mod tests {
     #[test]
     fn physics_flags_and_collision_response() {
         assert!({
-            PHYSICS_DEFAULT_MASS_RESIDUAL == 1.0
-                && (PHYSICS_DEFAULT_SHOCK_YAW_RESIDUAL - 0.05).abs() < 1e-6
-                && (PHYSICS_DEFAULT_SHOCK_PITCH_RESIDUAL - 0.025).abs() < 1e-6
-                && (PHYSICS_DEFAULT_SHOCK_ROLL_RESIDUAL - 0.025).abs() < 1e-6
-                && (PHYSICS_DEFAULT_FORWARD_FRICTION_RESIDUAL - 0.15).abs() < 1e-6
-                && (PHYSICS_DEFAULT_LATERAL_FRICTION_RESIDUAL - 0.15).abs() < 1e-6
-                && (PHYSICS_DEFAULT_Z_FRICTION_RESIDUAL - 0.8).abs() < 1e-6
-                && PHYSICS_DEFAULT_AERO_FRICTION_RESIDUAL == 0.0
-                && PHYSICS_MIN_AERO_FRICTION_RESIDUAL == 0.0
-                && (PHYSICS_MIN_NON_AERO_FRICTION_RESIDUAL - 0.01).abs() < 1e-6
-                && (PHYSICS_MAX_FRICTION_RESIDUAL - 0.99).abs() < 1e-6
-                && (PHYSICS_STUN_RELIEF_EPSILON_RESIDUAL - 0.5).abs() < 1e-6
-                && PHYSICS_MOTIVE_FRAMES_RESIDUAL == 10
+            PHYSICS_DEFAULT_MASS == 1.0
+                && (PHYSICS_DEFAULT_SHOCK_YAW - 0.05).abs() < 1e-6
+                && (PHYSICS_DEFAULT_SHOCK_PITCH - 0.025).abs() < 1e-6
+                && (PHYSICS_DEFAULT_SHOCK_ROLL - 0.025).abs() < 1e-6
+                && (PHYSICS_DEFAULT_FORWARD_FRICTION - 0.15).abs() < 1e-6
+                && (PHYSICS_DEFAULT_LATERAL_FRICTION - 0.15).abs() < 1e-6
+                && (PHYSICS_DEFAULT_Z_FRICTION - 0.8).abs() < 1e-6
+                && PHYSICS_DEFAULT_AERO_FRICTION == 0.0
+                && PHYSICS_MIN_AERO_FRICTION == 0.0
+                && (PHYSICS_MIN_NON_AERO_FRICTION - 0.01).abs() < 1e-6
+                && (PHYSICS_MAX_FRICTION - 0.99).abs() < 1e-6
+                && (PHYSICS_STUN_RELIEF_EPSILON - 0.5).abs() < 1e-6
+                && PHYSICS_MOTIVE_FRAMES == 10
                 && LOGIC_FRAMES_PER_SECOND_RESIDUAL / 3 == 10
-                && PHYSICS_INVALID_VEL_MAG_RESIDUAL == -1.0
-                && PHYSICS_PITCH_ROLL_YAW_FACTOR_RESIDUAL == 2.0
-                && PHYSICS_FALL_HEIGHT_DAMAGE_FACTOR_RESIDUAL == 1.0
-                && PHYSICS_MIN_FALL_HEIGHT_FOR_DAMAGE_RESIDUAL == 40.0
-                && !PHYSICS_ALLOW_BOUNCING_DEFAULT_RESIDUAL
-                && PHYSICS_ALLOW_COLLIDE_FORCE_DEFAULT_RESIDUAL
-                && !PHYSICS_KILL_WHEN_RESTING_ON_GROUND_DEFAULT_RESIDUAL
-                && PHYSICS_SHOCK_RESISTANCE_DEFAULT_RESIDUAL == 0.0
-                && PHYSICS_CENTER_OF_MASS_OFFSET_DEFAULT_RESIDUAL == 0.0
-                && PHYSICS_GRAVITY_RESIDUAL == -64.0
+                && PHYSICS_INVALID_VEL_MAG == -1.0
+                && PHYSICS_PITCH_ROLL_YAW_FACTOR == 2.0
+                && PHYSICS_FALL_HEIGHT_DAMAGE_FACTOR == 1.0
+                && PHYSICS_MIN_FALL_HEIGHT_FOR_DAMAGE == 40.0
+                && !PHYSICS_ALLOW_BOUNCING_DEFAULT
+                && PHYSICS_ALLOW_COLLIDE_FORCE_DEFAULT
+                && !PHYSICS_KILL_WHEN_RESTING_ON_GROUND_DEFAULT
+                && PHYSICS_SHOCK_RESISTANCE_DEFAULT == 0.0
+                && PHYSICS_CENTER_OF_MASS_OFFSET_DEFAULT == 0.0
+                && PHYSICS_GRAVITY == -64.0
                 // Turning residual.
                 && PHYSICS_TURN_NEGATIVE == -1
                 && PHYSICS_TURN_NONE == 0
                 && PHYSICS_TURN_POSITIVE == 1
-                // Flag bits residual.
+                // Flag bits.
                 && PHYSICS_FLAG_NAME_LIST.len() == 12
                 && PHYSICS_FLAG_STICK_TO_GROUND == 0x0001
                 && PHYSICS_FLAG_ALLOW_BOUNCE == 0x0002
@@ -1058,8 +1058,8 @@ mod tests {
                 // heightToSpeed residual with retail gravity.
                 && {
                     let v = physics_height_to_speed(
-                        PHYSICS_MIN_FALL_HEIGHT_FOR_DAMAGE_RESIDUAL,
-                        PHYSICS_GRAVITY_RESIDUAL,
+                        PHYSICS_MIN_FALL_HEIGHT_FOR_DAMAGE,
+                        PHYSICS_GRAVITY,
                     );
                     // sqrt(2 * 64 * 40) = sqrt(5120) ≈ 71.554175
                     (v - 5120f32.sqrt()).abs() < 1e-3
@@ -1074,8 +1074,8 @@ mod tests {
                     == "VehicleCrashesIntoBuildingWeapon"
                 && PHYSICS_VEHICLE_CRASHES_INTO_NON_BUILDING_WEAPON
                     == "VehicleCrashesIntoNonBuildingWeapon"
-                && PHYSICS_DEFAULT_STRUCTURE_RUBBLE_HEIGHT_RESIDUAL == 1.0
-                && (PHYSICS_STRUCTURE_STIFFNESS_DEFAULT_RESIDUAL - 0.5).abs() < 1e-6
+                && PHYSICS_DEFAULT_STRUCTURE_RUBBLE_HEIGHT == 1.0
+                && (PHYSICS_STRUCTURE_STIFFNESS_DEFAULT - 0.5).abs() < 1e-6
                 && (clamp_structure_stiffness(0.0) - 0.01).abs() < 1e-6
                 && (clamp_structure_stiffness(2.0) - 0.99).abs() < 1e-6
                 && structure_immobile_bounce_factor(0.0, 1.0, 0.5) < 0.0
@@ -1086,7 +1086,7 @@ mod tests {
                     true,
                     true,
                     2.0,
-                    PHYSICS_DEFAULT_STRUCTURE_RUBBLE_HEIGHT_RESIDUAL,
+                    PHYSICS_DEFAULT_STRUCTURE_RUBBLE_HEIGHT,
                 ) == VehicleCrashImmobileOutcome::DestroyWithBuildingWeapon
                 && vehicle_crash_into_immobile_outcome(
                     true,
@@ -1094,7 +1094,7 @@ mod tests {
                     true,
                     true,
                     2.0,
-                    PHYSICS_DEFAULT_STRUCTURE_RUBBLE_HEIGHT_RESIDUAL,
+                    PHYSICS_DEFAULT_STRUCTURE_RUBBLE_HEIGHT,
                 ) == VehicleCrashImmobileOutcome::DamageWithNonBuildingWeapon
                 && vehicle_crash_into_immobile_outcome(
                     true,
@@ -1102,7 +1102,7 @@ mod tests {
                     true,
                     false,
                     2.0,
-                    PHYSICS_DEFAULT_STRUCTURE_RUBBLE_HEIGHT_RESIDUAL,
+                    PHYSICS_DEFAULT_STRUCTURE_RUBBLE_HEIGHT,
                 ) == VehicleCrashImmobileOutcome::None
                 && vehicle_crash_weapon_name(VehicleCrashImmobileOutcome::DestroyWithBuildingWeapon)
                     == Some(PHYSICS_VEHICLE_CRASHES_INTO_BUILDING_WEAPON)
@@ -1116,7 +1116,7 @@ mod tests {
                     true,
                     true,
                     2.0,
-                    PHYSICS_DEFAULT_STRUCTURE_RUBBLE_HEIGHT_RESIDUAL,
+                    PHYSICS_DEFAULT_STRUCTURE_RUBBLE_HEIGHT,
                 ) == VehicleCrashImmobileOutcome::DestroyWithoutWeapon
                 && vehicle_crash_into_immobile_outcome(
                     false,
@@ -1124,16 +1124,16 @@ mod tests {
                     true,
                     true,
                     2.0,
-                    PHYSICS_DEFAULT_STRUCTURE_RUBBLE_HEIGHT_RESIDUAL,
+                    PHYSICS_DEFAULT_STRUCTURE_RUBBLE_HEIGHT,
                 ) == VehicleCrashImmobileOutcome::None
                 && can_crush_only_residual(1, 0, false, false)
                 && !can_crush_only_residual(1, 0, true, false)
                 && !can_crush_only_residual(0, 0, false, false)
-                && select_crush_target_residual(false, false) == CrushTarget::TotalCrush
-                && select_crush_target_residual(true, false) == CrushTarget::BackEndCrush
+                && select_crush_target(false, false) == CrushTarget::TotalCrush
+                && select_crush_target(true, false) == CrushTarget::BackEndCrush
                 && perps_logically_equal(1.0, 1.1)
                 && !perps_logically_equal(1.0, 1.3)
-                && select_crush_target_by_perp_residual(
+                && select_crush_target_by_perp(
                     false,
                     false,
                     (0.0, 0.0),
@@ -1142,29 +1142,29 @@ mod tests {
                     (1.0, 0.0),
                     5.0,
                 ) == CrushTarget::TotalCrush
-                && past_crush_point_residual((0.0, 0.0), (-1.0, 0.0), (1.0, 0.0), 10.0)
-                && !past_crush_point_residual((0.0, 0.0), (5.0, 0.0), (1.0, 0.0), 10.0)
+                && past_crush_point((0.0, 0.0), (-1.0, 0.0), (1.0, 0.0), 10.0)
+                && !past_crush_point((0.0, 0.0), (5.0, 0.0), (1.0, 0.0), 10.0)
         });
     }
 
     #[test]
     fn projectile_fields_and_lifespan_frames() {
         assert!({
-            PROJECTILE_DEFAULT_MAX_LIFESPAN_FRAMES_RESIDUAL == 300
+            PROJECTILE_DEFAULT_MAX_LIFESPAN_FRAMES == 300
                 && 10 * LOGIC_FRAMES_PER_SECOND_RESIDUAL == 300
-                && PROJECTILE_ORIENT_TO_FLIGHT_PATH_DEFAULT_RESIDUAL
-                && !PROJECTILE_TUMBLE_RANDOMLY_DEFAULT_RESIDUAL
-                && !PROJECTILE_DETONATE_CALLS_KILL_DEFAULT_RESIDUAL
-                && PROJECTILE_FIRST_HEIGHT_DEFAULT_RESIDUAL == 0.0
-                && PROJECTILE_SECOND_HEIGHT_DEFAULT_RESIDUAL == 0.0
-                && PROJECTILE_FIRST_PERCENT_INDENT_DEFAULT_RESIDUAL == 0.0
-                && PROJECTILE_SECOND_PERCENT_INDENT_DEFAULT_RESIDUAL == 0.0
-                && PROJECTILE_GARRISON_HIT_KILL_COUNT_DEFAULT_RESIDUAL == 0
-                && PROJECTILE_FLIGHT_PATH_ADJUST_DIST_PER_FRAME_DEFAULT_RESIDUAL == 0.0
+                && PROJECTILE_ORIENT_TO_FLIGHT_PATH_DEFAULT
+                && !PROJECTILE_TUMBLE_RANDOMLY_DEFAULT
+                && !PROJECTILE_DETONATE_CALLS_KILL_DEFAULT
+                && PROJECTILE_FIRST_HEIGHT_DEFAULT == 0.0
+                && PROJECTILE_SECOND_HEIGHT_DEFAULT == 0.0
+                && PROJECTILE_FIRST_PERCENT_INDENT_DEFAULT == 0.0
+                && PROJECTILE_SECOND_PERCENT_INDENT_DEFAULT == 0.0
+                && PROJECTILE_GARRISON_HIT_KILL_COUNT_DEFAULT == 0
+                && PROJECTILE_FLIGHT_PATH_ADJUST_DIST_PER_FRAME_DEFAULT == 0.0
                 // Angle residual constants.
-                && (PROJECTILE_SHALLOW_ANGLE_RAD_RESIDUAL - (0.5 * PI / 180.0)).abs() < 1e-7
-                && (PROJECTILE_MIN_ANGLE_DIFF_RAD_RESIDUAL - (PI / (180.0 * 16.0))).abs() < 1e-7
-                && PROJECTILE_CLOSE_ENOUGH_RANGE_RESIDUAL == 5.0
+                && (PROJECTILE_SHALLOW_ANGLE_RAD - (0.5 * PI / 180.0)).abs() < 1e-7
+                && (PROJECTILE_MIN_ANGLE_DIFF_RAD - (PI / (180.0 * 16.0))).abs() < 1e-7
+                && PROJECTILE_CLOSE_ENOUGH_RANGE == 5.0
                 // INI field residual table.
                 && PROJECTILE_INI_FIELD_NAME_LIST.len() == 13
                 && PROJECTILE_INI_FIELD_NAME_LIST[0] == "MaxLifespan"
@@ -1174,7 +1174,7 @@ mod tests {
                 && projectile_ini_field_name_known("GarrisonHitKillCount")
                 && !projectile_ini_field_name_known("HomingStrength")
                 // Lifespan residual: launch at frame 100 + default 300 → 400.
-                && projectile_lifespan_frame(100, PROJECTILE_DEFAULT_MAX_LIFESPAN_FRAMES_RESIDUAL) == 400
+                && projectile_lifespan_frame(100, PROJECTILE_DEFAULT_MAX_LIFESPAN_FRAMES) == 400
                 && projectile_lifespan_frame(0, 0) == 0
                 // Unique field names.
                 && {
@@ -1186,11 +1186,11 @@ mod tests {
 
     #[test]
     fn partition_filter_table_anchors() {
-        assert_eq!(PARTITION_FILTER_RESIDUAL_NAME_COUNT, 33);
-        assert!(partition_filter_residual_name_known(
+        assert_eq!(PARTITION_FILTER_NAME_COUNT, 33);
+        assert!(partition_filter_name_known(
             "PartitionFilterSameMapStatus"
         ));
-        assert!(!partition_filter_residual_name_known("PartitionFilter"));
+        assert!(!partition_filter_name_known("PartitionFilter"));
     }
 
     #[test]
@@ -1208,7 +1208,7 @@ mod tests {
 
     #[test]
     fn physics_motive_and_fall_speed() {
-        assert_eq!(PHYSICS_MOTIVE_FRAMES_RESIDUAL, 10);
+        assert_eq!(PHYSICS_MOTIVE_FRAMES, 10);
         let v = physics_height_to_speed(40.0, -64.0);
         assert!((v * v - 5120.0).abs() < 1e-2);
     }
@@ -1216,7 +1216,7 @@ mod tests {
     fn crush_target_by_perp_selection() {
         // Collinear equal-perp: C++ takes front branch first; front_len < center → FRONT.
         assert_eq!(
-            select_crush_target_by_perp_residual(
+            select_crush_target_by_perp(
                 false,
                 false,
                 (3.0, 0.0),
@@ -1229,7 +1229,7 @@ mod tests {
         );
         // Collinear equal-perp from behind center: front_len > center → TOTAL (C++ front-branch tie).
         assert_eq!(
-            select_crush_target_by_perp_residual(
+            select_crush_target_by_perp(
                 false,
                 false,
                 (-3.0, 0.0),
@@ -1250,7 +1250,7 @@ mod tests {
         // front perp from (0,4): |4|, back |4|, center |4| — equal.
         // Degenerate already-crushed ends.
         assert_eq!(
-            select_crush_target_by_perp_residual(
+            select_crush_target_by_perp(
                 true,
                 false,
                 (0.0, 0.0),
@@ -1262,7 +1262,7 @@ mod tests {
             CrushTarget::BackEndCrush
         );
         assert_eq!(
-            select_crush_target_by_perp_residual(
+            select_crush_target_by_perp(
                 false,
                 true,
                 (0.0, 0.0),

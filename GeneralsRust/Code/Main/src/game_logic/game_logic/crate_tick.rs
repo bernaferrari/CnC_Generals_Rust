@@ -38,42 +38,42 @@ pub enum PendingSpecialAbility {
     Sabotage {
         target_id: ObjectId,
     },
-    /// GLA Terrorist ConvertToCarBomb residual: vehicle → IS_CARBOMB (not instant kill).
+    /// GLA Terrorist ConvertToCarBomb: vehicle → IS_CARBOMB (not instant kill).
     CarBomb {
         target_id: ObjectId,
     },
-    /// Jarmen Kell residual: DAMAGE_KILLPILOT → unmanned Neutral vehicle.
+    /// Jarmen Kell: DAMAGE_KILLPILOT → unmanned Neutral vehicle.
     SnipeVehicle {
         target_id: ObjectId,
     },
-    /// Colonel Burton residual: plant timed demo charge on structure/vehicle.
+    /// Colonel Burton: plant timed demo charge on structure/vehicle.
     PlantTimedDemoCharge {
         target_id: ObjectId,
     },
-    /// Colonel Burton residual: plant remote demo charge on structure/vehicle
+    /// Colonel Burton: plant remote demo charge on structure/vehicle
     /// (SPECIAL_REMOTE_CHARGES — no auto-timer).
     PlantRemoteDemoCharge {
         target_id: ObjectId,
     },
-    /// Black Lotus residual: steal cash from enemy supply/cash building.
+    /// Black Lotus: steal cash from enemy supply/cash building.
     StealCashHack {
         target_id: ObjectId,
     },
-    /// Black Lotus residual: DISABLED_HACKED on enemy ground vehicle for EffectDuration.
+    /// Black Lotus: DISABLED_HACKED on enemy ground vehicle for EffectDuration.
     DisableVehicleHack {
         target_id: ObjectId,
     },
-    /// China Hacker residual: DISABLED_HACKED on enemy structure for EffectDuration.
+    /// China Hacker: DISABLED_HACKED on enemy structure for EffectDuration.
     /// SpecialAbilityHackerDisableBuilding.
     HackerDisableBuilding {
         target_id: ObjectId,
     },
-    /// GLA Bomb Truck residual: disguise as target vehicle template/team
+    /// GLA Bomb Truck: disguise as target vehicle template/team
     /// (SpecialAbilityDisguiseAsVehicle / StealthUpdate::disguiseAsTemplate).
     DisguiseAsVehicle {
         target_id: ObjectId,
     },
-    /// GLA Rebel residual: plant BoobyTrap on structure (SpecialAbilityBoobyTrap).
+    /// GLA Rebel: plant BoobyTrap on structure (SpecialAbilityBoobyTrap).
     PlantBoobyTrap {
         target_id: ObjectId,
     },
@@ -259,11 +259,11 @@ pub(crate) use player_statistics::score_kind_of;
 pub struct PlayerStatistics {
     score: game_engine::common::rts::score_keeper::ScoreKeeper,
     pub resources_collected: u32,
-    /// C++ AcademyStats::m_structuresCaptured residual.
+    /// C++ AcademyStats::m_structuresCaptured.
     pub structures_captured: u32,
     /// Alias honesty counter for academy capture residual.
     pub academy_building_captures: u32,
-    /// C++ AcademyStats::m_structuresGarrisoned residual.
+    /// C++ AcademyStats::m_structuresGarrisoned.
     pub structures_garrisoned: u32,
     /// Alias honesty counter for academy garrison residual.
     pub academy_buildings_garrisoned: u32,

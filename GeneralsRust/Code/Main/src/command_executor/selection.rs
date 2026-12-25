@@ -42,7 +42,7 @@ impl<'a> CommandExecutor<'a> {
             }
             return CommandResult::Success;
         }
-        // Additive selection residual (shift-click style).
+        // Additive selection (shift-click style).
         let mut added = Vec::new();
         for &unit_id in units {
             if self.game_logic.unit_select_if_player(unit_id, player_id) {

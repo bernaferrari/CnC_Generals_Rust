@@ -403,7 +403,7 @@ pub(super) fn apply_authored_charge_plant_metadata(
 
 /// C++ `SpecialAbilityUpdateModuleData::m_triggerSound` (INI `TriggerSound`).
 /// Retail Lotus steal/disable author `BlackLotusTrigger`.
-pub(super) fn apply_authored_leftover_sa_trigger_sound(
+pub(super) fn apply_authored_special_ability_trigger_sound(
     template: &mut ThingTemplate,
     definition: &ObjectDefinition,
 ) {

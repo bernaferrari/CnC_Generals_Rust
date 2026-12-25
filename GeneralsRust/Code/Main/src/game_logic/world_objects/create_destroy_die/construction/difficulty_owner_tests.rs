@@ -216,14 +216,14 @@ fn actual_birth_and_save_use_selected_session_difficulty_independently_of_peer()
     assert_eq!(hard.get_difficulty(), crate::ai::AIDifficulty::Hard);
     assert_eq!(
         easy.host_object(easy_id).unwrap().weapon_bonus_solo,
-        crate::game_logic::host_faction_skirmish_residual::solo_weapon_bonus_condition(
+        crate::game_logic::host_faction_skirmish::solo_weapon_bonus_condition(
             true,
             crate::ai::AIDifficulty::Easy
         )
     );
     assert_eq!(
         hard.host_object(hard_id).unwrap().weapon_bonus_solo,
-        crate::game_logic::host_faction_skirmish_residual::solo_weapon_bonus_condition(
+        crate::game_logic::host_faction_skirmish::solo_weapon_bonus_condition(
             true,
             crate::ai::AIDifficulty::Hard
         )

@@ -34,7 +34,7 @@ fn receiving_world(case: u8) -> GameLogic {
             let mut building =
                 crate::game_logic::BuildingData::new(crate::game_logic::BuildingType::Bunker);
             building.hide_garrisoned_state = true;
-            obj.building_data = Some(building);
+            obj.building_data = Some(Box::new(building));
             assert!(
                 obj.add_occupant(ObjectId(43)),
                 "admit the actual garrison roster"

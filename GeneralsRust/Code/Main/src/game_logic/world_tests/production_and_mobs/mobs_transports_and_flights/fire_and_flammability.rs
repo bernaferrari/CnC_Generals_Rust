@@ -144,7 +144,7 @@ fn fire_spread_lights_effectively_dead_neighbor_like_cpp() {
 
 #[test]
 fn fire_spread_skips_destroyed_and_aflame_neighbours_and_isolates_peer_world() {
-    // hq-2qedt.42: FireSpreadUpdate.cpp:118 getClosestObject +
+    // FireSpreadUpdate.cpp:118 getClosestObject +
     // PartitionFilterFlammable::allow (FireSpreadUpdate.cpp:36-48) admits only
     // objects whose FlammableUpdate wouldIgnite() (false once AFLAME/BURNED);
     // destroyed objects have left the partition. No isAlive check. Same IDs in

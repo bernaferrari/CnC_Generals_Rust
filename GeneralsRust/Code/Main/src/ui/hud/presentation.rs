@@ -128,7 +128,7 @@ impl GameHUD {
         self.game_text = Some(text);
     }
 
-    /// Apply presentation ControlBar unit-command residual (Command_* names).
+    /// Apply presentation ControlBar unit-command (Command_* names).
     pub fn apply_presentation_unit_commands(&mut self, commands: &[crate::ui::UnitCommandButton]) {
         self.apply_presentation_unit_commands_with(None, commands);
     }
@@ -610,7 +610,7 @@ impl GameHUD {
         self.show_selection_health
     }
 
-    /// Control-bar / HUD strip visibility residual.
+    /// Control-bar / HUD strip visibility.
     pub fn hud_visible(&self) -> bool {
         self.visible
     }

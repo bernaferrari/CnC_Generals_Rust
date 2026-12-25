@@ -1130,7 +1130,7 @@ fn capture_sets_private_captured_and_score() {
     logic.set_scoring_enabled(true);
     assert!(logic.transfer_object_to_player(id, 1).unwrap());
     logic
-        .on_capture_object_residual(id, Team::USA, Team::GLA)
+        .on_capture_object(id, Team::USA, Team::GLA)
         .expect("valid capture test fixture");
 
     assert!(logic.host_object(id).unwrap().is_private_captured());
@@ -1398,7 +1398,7 @@ fn capture_tech_building_sets_captured_model_condition() {
         o.set_team_with_partition_owner(Team::USA, ownership_events, fixture_partition_o);
     }
     logic
-        .on_capture_object_residual(id, Team::Neutral, Team::USA)
+        .on_capture_object(id, Team::Neutral, Team::USA)
         .expect("valid capture test fixture");
     assert!(logic.capture_tech_model_updates > 0);
     assert!(
@@ -1416,7 +1416,7 @@ fn capture_tech_building_sets_captured_model_condition() {
         o.set_team_with_partition_owner(Team::Neutral, ownership_events, fixture_partition_o);
     }
     logic
-        .on_capture_object_residual(id, Team::USA, Team::Neutral)
+        .on_capture_object(id, Team::USA, Team::Neutral)
         .expect("valid capture test fixture");
     assert!(
         !logic
@@ -1463,7 +1463,7 @@ fn capture_last_tunnel_ejects_shared_pool_for_old_owner() {
     assert!(logic.tunnel_network.record_enter(gla_key, uid, tnl));
     assert_eq!(logic.tunnel_network.contain_count(gla_key), 1);
 
-    // Flip ownership then onCapture residual.
+    // Flip ownership then onCapture.
     if let Some((o, ownership_events, fixture_partition_o)) =
         logic.host_object_ownership_partition_mut(tnl)
     {
@@ -1475,7 +1475,7 @@ fn capture_last_tunnel_ejects_shared_pool_for_old_owner() {
         );
     }
     logic
-        .on_capture_object_residual(tnl, Team::GLA, Team::USA)
+        .on_capture_object(tnl, Team::GLA, Team::USA)
         .expect("valid capture test fixture");
 
     assert!(logic.capture_tunnel_transfers > 0);
@@ -1550,7 +1550,7 @@ fn capture_non_last_tunnel_keeps_old_team_pool() {
         );
     }
     logic
-        .on_capture_object_residual(t1, Team::GLA, Team::USA)
+        .on_capture_object(t1, Team::GLA, Team::USA)
         .expect("valid capture test fixture");
 
     assert!(logic.capture_tunnel_transfers > 0);
@@ -1570,7 +1570,7 @@ fn capture_non_last_tunnel_keeps_old_team_pool() {
 }
 
 #[test]
-fn capture_object_residual_idle_deselect_ai_sell() {
+fn capture_object_idle_deselect_ai_sell() {
     use crate::ai::AIDifficulty;
     use crate::game_logic::{KindOf, Team, ThingTemplate};
     let mut logic = GameLogic::new();
@@ -1608,7 +1608,7 @@ fn capture_object_residual_idle_deselect_ai_sell() {
     assert!(logic.transfer_object_to_player(id, 1).unwrap());
 
     logic
-        .on_capture_object_residual(id, Team::USA, Team::GLA)
+        .on_capture_object(id, Team::USA, Team::GLA)
         .expect("valid capture test fixture");
 
     let obj = logic.host_object(id).expect("barracks");
@@ -1678,7 +1678,7 @@ fn create_stamps_threat_value_not_build_cost_and_capture_restamps_mask() {
         );
     }
     logic
-        .on_capture_object_residual(id, Team::USA, Team::GLA)
+        .on_capture_object(id, Team::USA, Team::GLA)
         .expect("valid capture test fixture");
     let stamp = logic
         .host_object(id)
@@ -1717,7 +1717,7 @@ fn capture_kicks_transport_passengers_but_not_tunnel_pool() {
     rebel.add_kind_of(KindOf::Infantry).set_health(100.0);
     logic.templates.insert("GLARebel".into(), rebel);
 
-    // Transport capture kick residual.
+    // Transport capture kick.
     let tid = logic
         .create_object(
             "AmericaVehicleHumvee",
@@ -1779,7 +1779,7 @@ fn capture_kicks_transport_passengers_but_not_tunnel_pool() {
 
 #[test]
 fn capture_team_flips_overlord_helix_portable_addon() {
-    // hq-96958: C++ OverlordContain.cpp:227-235 / HelixContain.cpp:217-222.
+    // C++ OverlordContain.cpp:227-235 / HelixContain.cpp:217-222.
     let mut logic = GameLogic::new();
     logic.add_player(Player::new(0, Team::China, "China", true));
     logic.add_player(Player::new(1, Team::USA, "USA", true));
@@ -1805,7 +1805,7 @@ fn capture_team_flips_overlord_helix_portable_addon() {
     logic.attach_overlord_portable_occupant(overlord, addon);
     assert_eq!(logic.host_object(addon).unwrap().team, Team::China);
 
-    // Capture already flipped host owner (on_capture_object_residual).
+    // Capture already flipped host owner (on_capture_object).
     if let Some((o, ownership_events, fixture_partition_o)) =
         logic.host_object_ownership_partition_mut(overlord)
     {
@@ -2017,7 +2017,7 @@ fn sell_ejects_garrison_and_kills_parked_aircraft() {
     assert!(r.contained_by.is_none());
     assert_eq!(r.ai_state(), AIState::Idle);
 
-    // Airfield parked jet kill residual.
+    // Airfield parked jet kill.
     let afid = logic
         .create_object(
             "AmericaAirfield",
@@ -2095,7 +2095,7 @@ fn sell_destroys_owned_mines_by_producer() {
     if let Some(o) = logic.host_object_mut(mid) {
         let mut md = HostMineData::new(HostMineKind::LandMine);
         md.producer_id = Some(sid);
-        o.mine_data = Some(md);
+        o.mine_data = Some(Box::new(md));
         o.producer_id = Some(sid);
     }
     assert!(logic.start_sell_object(sid).unwrap());
@@ -2286,9 +2286,9 @@ fn actively_constructing_bit_on_dozer_and_factory() {
         // create_object attaches no BuildingData; producer queue needs it or
         // the push below is a silent no-op (C++ ProductionUpdate owns it).
         if o.building_data.is_none() {
-            o.building_data = Some(crate::game_logic::buildings::BuildingData::new(
+            o.building_data = Some(Box::new(crate::game_logic::buildings::BuildingData::new(
                 crate::game_logic::buildings::BuildingType::Barracks,
-            ));
+            )));
         }
         if let Some(bd) = o.building_data.as_mut() {
             // Non-empty queue residual for factory ACTIVELY_CONSTRUCTING.
@@ -2813,7 +2813,7 @@ fn eva_hero_detected_own_and_enemy_lotus() {
     assert!(logic.eva_hero_detected > 0);
     let events = logic.eva_announcements.take_delivery().operations;
     assert_eq!(events, vec![EvaOperation::RequestNamed("EnemyBlackLotusDetected".into())]);
-    // Own lotus residual
+    // Own lotus
     let mut own_t = ThingTemplate::new("AmericaInfantryColonelBurton");
     own_t
         .add_kind_of(KindOf::Infantry)
@@ -2926,7 +2926,7 @@ fn eva_superweapon_ready_own_particle_cannon() {
             .any(|e| *e == EvaEvent::SuperweaponReadyOwnParticleCannon),
         "{events:?}"
     );
-    // Enemy scud residual.
+    // Enemy scud.
     let _ = logic.take_eva_requests();
     logic.try_eva_superweapon_ready(ObjectId(2), Team::GLA, "GLAScudStorm");
     let events2 = logic.take_eva_requests();

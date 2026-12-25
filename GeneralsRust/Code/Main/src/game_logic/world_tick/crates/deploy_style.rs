@@ -2,7 +2,7 @@
 use super::*;
 
 impl GameLogic {
-    /// C++ DeployStyleAIUpdate pack/unpack timer residual.
+    /// C++ DeployStyleAIUpdate pack/unpack timer.
     pub fn tick_deploy_style_updates(&mut self) {
         let frame = self.frame;
         let ids: Vec<ObjectId> = self
@@ -172,7 +172,7 @@ impl GameLogic {
                 let Some(obj) = self.objects.get_mut(&id) else {
                     continue;
                 };
-                let natural = crate::game_logic::host_deploy_style::leftover_host_turret_is_in_natural_position(
+                let natural = crate::game_logic::host_deploy_style::host_turret_is_in_natural_position(
                     obj.status.under_construction,
                     obj.turret_ai.turret_angle_deg,
                     obj.turret_ai.turret_pitch_deg,
@@ -216,7 +216,7 @@ impl GameLogic {
             let Some(state) = obj.deploy_style.as_ref().map(|d| d.state) else {
                 continue;
             };
-            crate::game_logic::host_deploy_style::leftover_stamp_deploy_style_conditions(
+            crate::game_logic::host_deploy_style::stamp_deploy_style_conditions(
                 &mut obj.model_condition_bits,
                 state,
             );
@@ -270,7 +270,7 @@ impl GameLogic {
                             ));
                             obj.set_status_moving(false);
                             if let Some(state) = state {
-                                crate::game_logic::host_deploy_style::leftover_stamp_deploy_style_conditions(
+                                crate::game_logic::host_deploy_style::stamp_deploy_style_conditions(
                                     &mut obj.model_condition_bits,
                                     state,
                                 );

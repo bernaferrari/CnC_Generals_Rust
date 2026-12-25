@@ -1,4 +1,4 @@
-//! Host DeployStyleAIUpdate residual (pack/unpack before move/attack).
+//! Host DeployStyleAIUpdate (pack/unpack before move/attack).
 //!
 //! C++: units that must unpack to attack and pack before moving
 //! (`DeployStyleAIUpdate::update` state machine).
@@ -239,7 +239,7 @@ impl HostDeployStyleRegistry {
 /// UNDEPLOY: clear UNPACKING|DEPLOYED, set PACKING.
 /// READY_TO_ATTACK: clear UNPACKING, set DEPLOYED.
 /// READY_TO_MOVE: clear PACKING.
-pub fn leftover_stamp_deploy_style_conditions(bits: &mut u128, state: HostDeployStyleState) {
+pub fn stamp_deploy_style_conditions(bits: &mut u128, state: HostDeployStyleState) {
     use crate::game_logic::host_enum_table_residual::{
         deployed_model_bit, packing_model_bit, unpacking_model_bit,
     };
@@ -268,7 +268,7 @@ pub fn deploy_style_ms_to_frames(ms: u32) -> u32 {
 }
 /// C++ `TurretAI::isTurretInNaturalPosition` (under-construction is natural;
 /// leftover eps is 0.0001 rad on current vs authored natural angles).
-pub fn leftover_host_turret_is_in_natural_position(
+pub fn host_turret_is_in_natural_position(
     under_construction: bool,
     angle_deg: f32,
     pitch_deg: f32,
@@ -292,7 +292,7 @@ mod tests {
         assert_eq!(deploy_style_ms_to_frames(3_333), 100);
         assert_eq!(deploy_style_ms_to_frames(34), 2);
         let mut bits = 0u128;
-        leftover_stamp_deploy_style_conditions(&mut bits, HostDeployStyleState::Deploying);
+        stamp_deploy_style_conditions(&mut bits, HostDeployStyleState::Deploying);
         let unpacking = 1u128
             << crate::game_logic::host_enum_table_residual::unpacking_model_bit();
         assert_ne!(bits & unpacking, 0);
@@ -392,14 +392,14 @@ mod tests {
     }
 
     #[test]
-    fn leftover_host_turret_natural_matches_cpp_eps() {
-        assert!(leftover_host_turret_is_in_natural_position(
+    fn host_turret_natural_matches_cpp_eps() {
+        assert!(host_turret_is_in_natural_position(
             false, 0.0, 0.0, 0.0, 0.0
         ));
-        assert!(leftover_host_turret_is_in_natural_position(
+        assert!(host_turret_is_in_natural_position(
             true, 45.0, 10.0, 0.0, 0.0
         ));
-        assert!(!leftover_host_turret_is_in_natural_position(
+        assert!(!host_turret_is_in_natural_position(
             false, 45.0, 0.0, 0.0, 0.0
         ));
     }

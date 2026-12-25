@@ -83,7 +83,7 @@ impl Object {
             };
             Some(
                 self.get_transform_matrix()
-                    * crate::game_logic::host_fx_list_dispatch::host_to_leftover_mat4(local),
+                    * crate::game_logic::host_fx_list_dispatch::host_to_native_mat4(local),
             )
         };
         let Some(drawings) = self.get_template().receiving_draw_models_ref() else {
@@ -181,7 +181,7 @@ impl Object {
                         info.alternate_pitch_bone.as_deref(),
                         info.alternate_yaw_art_angle_radians(),
                         info.alternate_pitch_art_angle_radians(),
-                        self.alt_turret_ai.as_ref()?,
+                        self.alt_turret_ai.as_deref()?,
                     ),
                     _ => return None,
                 };
@@ -222,7 +222,7 @@ impl Object {
                     * local;
             }
             // Bone matrices are C++ Z-up; the host pose is Y-up.
-            let local = crate::game_logic::host_fx_list_dispatch::host_to_leftover_mat4(local);
+            let local = crate::game_logic::host_fx_list_dispatch::host_to_native_mat4(local);
             return Some(self.get_transform_matrix() * local);
         }
         // Weapon.cpp resets both pivots to zero but still applies turret pose.
@@ -250,7 +250,7 @@ impl Object {
         )
     }
 
-    /// Fire at target with KindOf-aware scatter residual.
+    /// Fire at target with KindOf-aware scatter.
     pub fn fire_at_ex(
         &mut self,
         target_id: ObjectId,
@@ -676,7 +676,7 @@ impl Object {
             }
         };
 
-        // C++ Weapon::getPreAttackDelay / PreAttackType residual.
+        // C++ Weapon::getPreAttackDelay / PreAttackType.
         let pre_delay = {
             let base = self
                 .weapon_slot(slot)
@@ -739,7 +739,7 @@ impl Object {
                 self.weapon_fire_status = WeaponFireStatus::PreAttack;
                 self.sync_weapon_model_conditions_from_status();
 
-                // C++ Weapon::preFireWeapon LeechRange activate residual.
+                // C++ Weapon::preFireWeapon LeechRange activate.
                 self.activate_leech_range_for_slot(slot);
                 if autonomous {
                     self.blow_defector_cover();
@@ -1020,7 +1020,7 @@ impl Object {
                 .map_or(std::f32::consts::PI, |rule| rule.radius_damage_angle),
             radius_damage_affects,
             projectile_collides,
-            // C++ ScatterRadius + ScatterRadiusVsInfantry residual.
+            // C++ ScatterRadius + ScatterRadiusVsInfantry.
             scatter_radius,
             scatter_table_offset,
             min_weapon_speed: native_rule.as_ref().map_or(0.0, |rule| rule.min_weapon_speed),
@@ -1044,11 +1044,11 @@ impl Object {
             die_on_detonate: native_rule.as_ref().is_some_and(|rule| rule.die_on_detonate),
         };
 
-        // C++ fireWeaponTemplate LeechRange activate residual.
+        // C++ fireWeaponTemplate LeechRange activate.
         self.activate_leech_range_for_slot(slot);
         if defer_post_fire_commit {
             // CPP privateFireWeapon commits ammo/timers only after fireWeaponTemplate.
-            self.pending_weapon_fire_commit = Some(super::PendingWeaponFireCommit {
+            self.pending_weapon_fire_commit = Some(Box::new(super::PendingWeaponFireCommit {
                 slot,
                 weapon_revision: self.weapon_instance_revision(slot)?,
                 rule: native_rule,
@@ -1059,7 +1059,7 @@ impl Object {
                 fire_weapon_name: fire_weapon_name.clone(),
                 owned_rof: owned_rof.copied(),
                 disarm_early_return: is_disarm_shot,
-            });
+            }));
             return Some((slot, pending));
         }
         self.apply_weapon_fire_post_effects_commit(
@@ -1089,7 +1089,7 @@ impl Object {
         reload_rates: Option<&[f32; 3]>,
     ) -> Option<(u8, Option<ObjectId>, Option<String>)> {
         let commit = self.pending_weapon_fire_commit.take()?;
-        self.commit_prepared_weapon_fire_after_effects(commit, sound_events, solo_set, random, reload_rates)
+        self.commit_prepared_weapon_fire_after_effects(*commit, sound_events, solo_set, random, reload_rates)
     }
 
     pub(in crate::game_logic) fn commit_prepared_weapon_fire_after_effects(
@@ -1272,7 +1272,7 @@ impl Object {
         {
             self.assist_clip_fire_commits = self.assist_clip_fire_commits.saturating_add(1);
         }
-        // C++ --m_maxShotCount residual.
+        // C++ --m_maxShotCount.
         self.consume_max_shot_count();
         if native_rule.is_some() {
             self.refresh_weapon_fire_status_at_frame(logic_frame, owned_rof.unwrap_or(&[1.0; 3]));
@@ -1446,11 +1446,11 @@ impl Object {
         if !self.is_alive() {
             return;
         }
-        // Shock stun residual: ignore new attack orders while stunned.
+        // Shock stun: ignore new attack orders while stunned.
         if self.is_shock_stunned() {
             return;
         }
-        // Jet takeoff residual: leave hangar before engaging.
+        // Jet takeoff: leave hangar before engaging.
         let _ = self.takeoff_from_airfield_parking_with_operation(
             audio,
             operation_frame,
@@ -1474,7 +1474,7 @@ impl Object {
 
     /// C++ Weapon::setLeechRangeActive residual for a weapon slot.
 
-    /// C++ FiringTracker::shotFired FireSoundLoopTime residual.
+    /// C++ FiringTracker::shotFired FireSoundLoopTime.
     /// Extends the looping fire-audio deadline; records start when newly armed.
     pub fn stamp_fire_sound_loop_after_shot(
         &mut self,
@@ -1548,7 +1548,7 @@ impl Object {
         }
     }
 
-    /// C++ Object::clearLeechRangeModeForAllWeapons residual.
+    /// C++ Object::clearLeechRangeModeForAllWeapons.
     pub fn clear_leech_range_mode_for_all_weapons(&mut self) {
         self.leech_range_active_primary = false;
         self.leech_range_active_secondary = false;

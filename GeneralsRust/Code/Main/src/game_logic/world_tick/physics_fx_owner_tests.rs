@@ -78,12 +78,12 @@ fn world_fx(far: bool, catalog: Option<&game_client::fx_list::FXListStore>) -> G
     object.crushable_level = 0;
     object.has_squish_collide = false;
     object.last_damage_source = Some(CRUSHER);
-    object.fx_list_die = Some(HostFxListDieData::with_fx("FX_PhysicsReceivingDie"));
+    object.fx_list_die = Some(Box::new(HostFxListDieData::with_fx("FX_PhysicsReceivingDie")));
     let mut transition = HostTransitionDamageFxData::default();
     transition.enabled = true;
     transition.fx_lists_for_state[BodyDamageType::Rubble.ordinal() as usize] =
         vec!["FX_PhysicsReceivingTransition".into()];
-    object.transition_damage_fx = Some(transition);
+    object.transition_damage_fx = Some(Box::new(transition));
     // Templates always author Geometry; PhysicsUpdate.cpp:1490/1672 aims the
     // crush at majorRadius/2 and is past it within 1.5 offsets.
     let mut geometry = *object.geometry_info();
@@ -202,7 +202,7 @@ fn crush_zero_then_huge_keeps_inline_owned_effects_and_receiving_crusher_pose() 
                 "OLD standalone physics effects leave the receiving owner untouched"
             );
             assert_eq!(owner.session_view.impulse.offset, Vec3::ZERO);
-            assert!(owner.objects[&VICTIM].pending_death_fx.is_none());
+            assert!(owner.objects[&VICTIM].death_effects.pending_death_fx.is_none());
         },
     );
 }

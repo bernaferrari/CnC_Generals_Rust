@@ -1545,7 +1545,7 @@ fn w3d_hlod_turret_primary_controls_exact_bones_after_selected_animation() {
         "the controlled descendant must retain the selected frame-one HAnim pose rather than reverting to bind pose"
     );
 
-    // hq-2qedt.2.6: C++ handleClientTurretPositioning loops m_turrets[0..1]
+    // C++ handleClientTurretPositioning loops m_turrets[0..1]
     // with getTurretRotAndPitch(tslot). An authored alternate turret no longer
     // fails the whole binding closed; it keeps the primary pose (alt bones
     // absent here) and does not borrow any alt angle.

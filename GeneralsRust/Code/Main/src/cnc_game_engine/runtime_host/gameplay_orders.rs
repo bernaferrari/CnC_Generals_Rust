@@ -6,7 +6,7 @@ impl CnCGameEngine {
         if !matches!(self.current_state, GameState::InGame | GameState::Paused) {
             self.runtime_host_last_gameplay_cmd = "upgrade_fail_not_ingame".into();
         } else {
-            // Wave 727: missing upgrade name is fail-closed (no free default upgrade).
+            // Missing upgrade name is fail-closed (no free default upgrade).
             // Smoke always passes name=...; harness may set default_template=1
             // / GENERALS_RUNTIME_HOST_DEFAULT_TEMPLATE=1 for legacy bare commands.
             let allow_default_template = args
@@ -31,7 +31,7 @@ impl CnCGameEngine {
                     return;
                 }
             };
-            // Wave 220: team via presentation-first local_team_for_ui.
+            // Team via presentation-first local_team_for_ui.
             let team = Some(self.local_team_for_ui());
             let Some(team) = team else {
                 self.runtime_host_last_gameplay_cmd = "upgrade_fail_no_player".into();
@@ -58,12 +58,12 @@ impl CnCGameEngine {
                                     || o.building_type.is_some())
                         })
                     } else {
-                        // Wave 217: presentation required for upgrade producer identity.
+                        // Presentation required for upgrade producer identity.
                         false
                     }
                 })
                 .collect();
-            // Wave 729: auto-pick producer/builder when selection empty is opt-in only.
+            // Auto-pick producer/builder when selection empty is opt-in only.
             // Default fail-closed: retail requires a real selection.
             // Smoke may set auto_target=1 / GENERALS_RUNTIME_HOST_AUTO_TARGET=1.
             let allow_auto_target = args
@@ -89,7 +89,7 @@ impl CnCGameEngine {
                     Vec::new()
                 };
             }
-            // Wave 721: free supplies floor is opt-in only (default fail-closed).
+            // Free supplies floor is opt-in only (default fail-closed).
             // Retail cash comes from skirmish/map starting resources.
             // Smoke may set grant_supplies=1 / GENERALS_RUNTIME_HOST_GRANT_MIN_SUPPLIES=1.
             let allow_grant_supplies = args
@@ -123,9 +123,9 @@ impl CnCGameEngine {
                             .filter(|n| *n > 1)
                     })
                     .unwrap_or(25_000);
-                self.host_ensure_player_min_supplies_residual(floor);
+                self.host_ensure_player_min_supplies(floor);
             }
-            // Wave 725: soft template alias fallbacks are opt-in only (default fail-closed).
+            // Soft template alias fallbacks are opt-in only (default fail-closed).
             // Retail commands use the exact requested template name.
             // Smoke/harness may set alias_fallback=1 / GENERALS_RUNTIME_HOST_ALIAS_FALLBACK=1.
             let allow_alias_fallback = args
@@ -156,7 +156,7 @@ impl CnCGameEngine {
             let mut last = requested.clone();
             'outer: for pid in producers {
                 for name in candidates.iter().copied() {
-                    // Wave 583: selection residual via host_set_selection.
+                    // Selection residual via host_set_selection.
                     self.host_set_selection(self.current_player_id, vec![pid]);
                     let cmd = crate::command_system::GameCommand {
                         command_type: crate::command_system::CommandType::QueueUpgrade {
@@ -173,9 +173,9 @@ impl CnCGameEngine {
                     // Honesty: if host upgrade log / queue advanced, count ok.
                     // Fail-open residual: treat process as attempted success when
                     // producer still alive.
-                    // Wave 227: producer still-alive honesty via presentation identity
+                    // Producer still-alive honesty via presentation identity
                     // (boot residual without frame: fail-closed false).
-                    // Wave 584: presentation-or-boot alive residual.
+                    // Presentation-or-boot alive.
                     if self.presentation_or_boot_object_alive(pid) {
                         ok = Some((pid, name.to_string()));
                         break 'outer;
@@ -198,7 +198,7 @@ impl CnCGameEngine {
             let x: f32 = args.get("x").and_then(|s| s.parse().ok()).unwrap_or(0.0);
             let y: f32 = args.get("y").and_then(|s| s.parse().ok()).unwrap_or(0.0);
             let z: f32 = args.get("z").and_then(|s| s.parse().ok()).unwrap_or(0.0);
-            // Wave 731: empty-selection auto-pick is opt-in only (default fail-closed).
+            // Empty-selection auto-pick is opt-in only (default fail-closed).
             // Smoke may set auto_target=1 / GENERALS_RUNTIME_HOST_AUTO_TARGET=1.
             let allow_auto_target = args
                 .get("auto_target")
@@ -217,7 +217,7 @@ impl CnCGameEngine {
                 });
             if self.selected_objects.is_empty() && allow_auto_target {
                 // pick local mobile (presentation when available)
-                // Wave 220: team via presentation-first local_team_for_ui.
+                // Team via presentation-first local_team_for_ui.
                 let team = Some(self.local_team_for_ui());
                 if let Some(team) = team {
                     let id = if let Some(frame) = self.last_presentation_frame.as_ref() {
@@ -253,7 +253,7 @@ impl CnCGameEngine {
             let x: f32 = args.get("x").and_then(|s| s.parse().ok()).unwrap_or(100.0);
             let y: f32 = args.get("y").and_then(|s| s.parse().ok()).unwrap_or(0.0);
             let z: f32 = args.get("z").and_then(|s| s.parse().ok()).unwrap_or(100.0);
-            // Wave 731: empty-selection auto-pick is opt-in only (default fail-closed).
+            // Empty-selection auto-pick is opt-in only (default fail-closed).
             // Smoke may set auto_target=1 / GENERALS_RUNTIME_HOST_AUTO_TARGET=1.
             let allow_auto_target = args
                 .get("auto_target")
@@ -271,7 +271,7 @@ impl CnCGameEngine {
                         || s.eq_ignore_ascii_case("no"))
                 });
             if self.selected_objects.is_empty() && allow_auto_target {
-                // Wave 220: team via presentation-first local_team_for_ui.
+                // Team via presentation-first local_team_for_ui.
                 let team = Some(self.local_team_for_ui());
                 if let Some(team) = team {
                     let id = if let Some(frame) = self.last_presentation_frame.as_ref() {
@@ -303,7 +303,7 @@ impl CnCGameEngine {
         if !matches!(self.current_state, GameState::InGame | GameState::Paused) {
             self.runtime_host_last_gameplay_cmd = "scatter_fail_not_ingame".into();
         } else {
-            // Wave 731: empty-selection auto-pick is opt-in only (default fail-closed).
+            // Empty-selection auto-pick is opt-in only (default fail-closed).
             // Smoke may set auto_target=1 / GENERALS_RUNTIME_HOST_AUTO_TARGET=1.
             let allow_auto_target = args
                 .get("auto_target")
@@ -321,7 +321,7 @@ impl CnCGameEngine {
                         || s.eq_ignore_ascii_case("no"))
                 });
             if self.selected_objects.is_empty() && allow_auto_target {
-                // Wave 220: team via presentation-first local_team_for_ui.
+                // Team via presentation-first local_team_for_ui.
                 let team = Some(self.local_team_for_ui());
                 if let Some(team) = team {
                     let mut ids = if let Some(frame) = self.last_presentation_frame.as_ref() {
@@ -392,7 +392,7 @@ impl CnCGameEngine {
         } else {
             // Formation is a mobile-unit residual. Drop structures/dozer-only
             // selections that select_all can leave armed after construct.
-            // Wave 220: team via presentation-first local_team_for_ui.
+            // Team via presentation-first local_team_for_ui.
             let team = Some(self.local_team_for_ui());
             let mut mobile_sel: Vec<_> = self
                 .selected_objects
@@ -405,7 +405,7 @@ impl CnCGameEngine {
                             .iter()
                             .any(|o| o.id == *id && !o.destroyed && o.is_mobile)
                     } else {
-                        // Wave 217: presentation required for formation mobile identity.
+                        // Presentation required for formation mobile identity.
                         false
                     }
                 })
@@ -422,7 +422,7 @@ impl CnCGameEngine {
                     };
                 }
             }
-            // Wave 720: free buddy-infantry spawn is opt-in only (default fail-closed).
+            // Free buddy-infantry spawn is opt-in only (default fail-closed).
             // CreateFormation needs ≥2 mobiles; retail maps must supply them.
             // Smoke may set spawn_buddy=1 / GENERALS_RUNTIME_HOST_FORMATION_SPAWN_BUDDY=1.
             let allow_spawn_buddy = args
@@ -478,15 +478,15 @@ impl CnCGameEngine {
                             })
                         })
                         .filter(|n| !n.is_empty())
-                        // Wave 728: no free AmericaInfantryRanger buddy template.
-                        // Buddy spawn already opt-in (Wave 720); template comes from
+                        // No free AmericaInfantryRanger buddy template.
+                        // Buddy spawn already opt-in; template comes from
                         // selected mobile only.
                         .unwrap_or_default();
                     if !template.is_empty() {
                         while mobile_sel.len() < 2 {
                             let n = mobile_sel.len() as f32 + 1.0;
                             let pos = anchor + glam::Vec3::new(24.0 * n, 0.0, 0.0);
-                            // Wave 728: no free AmericaInfantryRanger fallback template.
+                            // No free AmericaInfantryRanger fallback template.
                             let spawned = self.host_create_object(&template, team, pos);
                             match spawned {
                                 Some(id) => mobile_sel.push(id),
@@ -499,7 +499,7 @@ impl CnCGameEngine {
             if mobile_sel.len() < 2 {
                 self.runtime_host_last_gameplay_cmd = "formation_fail_need_two".into();
             } else {
-                // Wave 580: host selection residual via helper.
+                // Host selection residual via helper.
                 self.host_set_selection(self.current_player_id, mobile_sel.clone());
                 self.issue_named_command_from_ui("Command_CreateFormation");
                 self.runtime_host_last_gameplay_cmd = format!("formation_ok:{}", mobile_sel.len());
@@ -526,7 +526,7 @@ impl CnCGameEngine {
         if !matches!(self.current_state, GameState::InGame | GameState::Paused) {
             self.runtime_host_last_gameplay_cmd = "return_supplies_fail_not_ingame".into();
         } else {
-            // Wave 730: auto-pick unit/structure when selection empty is opt-in only.
+            // Auto-pick unit/structure when selection empty is opt-in only.
             // Default fail-closed: retail requires a real selection.
             // Smoke may set auto_target=1 / GENERALS_RUNTIME_HOST_AUTO_TARGET=1.
             let allow_auto_target = args
@@ -546,7 +546,7 @@ impl CnCGameEngine {
                 });
             // Prefer harvester-like selection only when auto_target opted in.
             if self.selected_objects.is_empty() && allow_auto_target {
-                // Wave 220: team via presentation-first local_team_for_ui.
+                // Team via presentation-first local_team_for_ui.
                 let team = Some(self.local_team_for_ui());
                 if let Some(team) = team {
                     let mut ids = if let Some(frame) = self.last_presentation_frame.as_ref() {
@@ -654,7 +654,7 @@ impl CnCGameEngine {
             let x: f32 = args.get("x").and_then(|s| s.parse().ok()).unwrap_or(80.0);
             let y: f32 = args.get("y").and_then(|s| s.parse().ok()).unwrap_or(0.0);
             let z: f32 = args.get("z").and_then(|s| s.parse().ok()).unwrap_or(80.0);
-            // Wave 730: auto-pick unit/structure when selection empty is opt-in only.
+            // Auto-pick unit/structure when selection empty is opt-in only.
             // Default fail-closed: retail requires a real selection.
             // Smoke may set auto_target=1 / GENERALS_RUNTIME_HOST_AUTO_TARGET=1.
             let allow_auto_target = args
@@ -674,7 +674,7 @@ impl CnCGameEngine {
                 });
             // Prefer selected structure producer only when auto_target opted in.
             if self.selected_objects.is_empty() && allow_auto_target {
-                // Wave 220: team via presentation-first local_team_for_ui.
+                // Team via presentation-first local_team_for_ui.
                 let team = Some(self.local_team_for_ui());
                 if let Some(team) = team {
                     let id = if let Some(frame) = self.last_presentation_frame.as_ref() {
@@ -811,7 +811,7 @@ impl CnCGameEngine {
         if !matches!(self.current_state, GameState::InGame | GameState::Paused) {
             self.runtime_host_last_gameplay_cmd = "overcharge_fail_not_ingame".into();
         } else {
-            // Wave 731: empty-selection auto-pick is opt-in only (default fail-closed).
+            // Empty-selection auto-pick is opt-in only (default fail-closed).
             // Smoke may set auto_target=1 / GENERALS_RUNTIME_HOST_AUTO_TARGET=1.
             let allow_auto_target = args
                 .get("auto_target")
@@ -831,7 +831,7 @@ impl CnCGameEngine {
             // Presentation carries the parsed OverchargeBehavior capability;
             // never auto-pick an arbitrary power-plant name/KindOf.
             if self.selected_objects.is_empty() && allow_auto_target {
-                // Wave 220: team via presentation-first local_team_for_ui.
+                // Team via presentation-first local_team_for_ui.
                 let team = Some(self.local_team_for_ui());
                 if let Some(team) = team {
                     let id = if let Some(frame) = self.last_presentation_frame.as_ref() {

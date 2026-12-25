@@ -636,7 +636,7 @@ impl CnCGameEngine {
         let key_right = self
             .keys_pressed
             .contains(&Key::Named(NamedKey::ArrowRight));
-        // C++ LookAtXlat RAW_KEY: no Ctrl/Shift/Alt gate (hq-ysbqc).
+        // C++ LookAtXlat RAW_KEY: no Ctrl/Shift/Alt gate.
         let modern = self.modern_camera_enabled();
         let key_dirs = input_enabled && !ui_modal && if modern {
             let ctrl = self.keys_pressed.contains(&Key::Named(NamedKey::Control));
@@ -1068,21 +1068,21 @@ impl CnCGameEngine {
         Ok(())
     }
 
-    /// Wave 612: via `host_resolve_context_cursor_icon`.
+    /// Via `host_resolve_context_cursor_icon`.
     pub(in crate::cnc_game_engine) fn resolve_context_cursor_icon(
         &self,
     ) -> (&'static str, winit::window::CursorIcon) {
-        // Wave 612: thin wrapper — residual via host helper.
+        // Thin wrapper — residual via host helper.
         self.host_resolve_context_cursor_icon()
     }
 
     pub(in crate::cnc_game_engine) fn host_resolve_context_cursor_icon(
         &self,
     ) -> (&'static str, winit::window::CursorIcon) {
-        // Wave 612: host residual helper.
+        // Host residual helper.
         use winit::window::CursorIcon;
 
-        // Placement mode residual.
+        // Placement mode.
         if self.pending_structure_placement.is_some() {
             let legal = self
                 .game_hud()
@@ -1096,7 +1096,7 @@ impl CnCGameEngine {
             };
         }
 
-        // Pending map command residual.
+        // Pending map command.
         if let Some(kind) = self.pending_map_command.as_ref() {
             return match kind {
                 PendingMapCommand::AttackMove => ("AttackMove", CursorIcon::Crosshair),
@@ -1113,7 +1113,7 @@ impl CnCGameEngine {
             };
         }
 
-        // Wave 234: selection presence prefers engine/presentation freeze.
+        // Selection presence prefers engine/presentation freeze.
         let has_selection = !self.ui_selected_ids(self.current_player_id).is_empty();
 
         let hover = self.find_object_at_cursor(true);
@@ -1141,7 +1141,7 @@ impl CnCGameEngine {
                         .iter()
                         .find(|o| o.id == id)
                         .map(|o| {
-                            // Wave 1098: cursor Select residual uses full presentation
+                            // Cursor Select residual uses full presentation
                             // selectable legality (sold/unselectable/masked/disabled).
                             frame.is_owned_by_local(o)
                                 && crate::unit_control::UnitControlSystem::presentation_is_selectable(
@@ -1150,7 +1150,7 @@ impl CnCGameEngine {
                         })
                         .unwrap_or(false)
                 } else {
-                    // Wave 905: fail-closed without presentation freeze (no find_object dual-read).
+                    // Fail-closed without presentation freeze (no find_object dual-read).
                     false
                 };
                 if friendly {
@@ -1166,7 +1166,7 @@ impl CnCGameEngine {
         }
 
         // Has selection: context from CommandSystem residual.
-        // Wave 229: selection via presentation-first ui_selected_ids.
+        // Selection via presentation-first ui_selected_ids.
         let selected = self.ui_selected_ids(self.current_player_id);
         let context = crate::command_system::MouseCommandContext {
             world_position: self.mouse_world_position,
@@ -1188,7 +1188,7 @@ impl CnCGameEngine {
             drag_end_world: None,
         };
         let mut cmd_sys = crate::command_system::CommandSystem::new();
-        // Wave 236: presentation-only mouse path when frame installed.
+        // Presentation-only mouse path when frame installed.
         let cmd = cmd_sys.process_mouse_input(
             &context,
             &selected,

@@ -74,7 +74,7 @@ impl Object {
         }
     }
 
-    /// C++ AttitudeType residual (Sleep/Passive/Normal/Alert/Aggressive).
+    /// C++ AttitudeType (Sleep/Passive/Normal/Alert/Aggressive).
     pub fn ai_attitude(&self) -> crate::game_logic::host_strategy_center::HostAiAttitude {
         crate::game_logic::host_strategy_center::HostAiAttitude::from_i8(self.ai_attitude)
     }
@@ -91,7 +91,7 @@ impl Object {
     /// ParticleUplink TrailRemnant, GPSScrambler invisible marker.
     /// ImmortalBody.cpp:31-37 never lets HP drop below 1 (unlike Highlander).
     pub fn uses_immortal_body(&self) -> bool {
-        if self.firewall_segment {
+        if self.area_effect.firewall_segment {
             return true;
         }
         // Authored Body subclass owns the floor; name peel is only the
@@ -118,9 +118,9 @@ impl Object {
             return kind == crate::game_logic::thing::BodyKind::Inactive;
         }
         if self.uses_inactive_body
-            || self.inferno_fire_field
-            || self.nuke_radiation_field
-            || self.anthrax_toxin_field
+            || self.area_effect.inferno_fire_field
+            || self.area_effect.nuke_radiation_field
+            || self.area_effect.anthrax_toxin_field
         {
             return true;
         }

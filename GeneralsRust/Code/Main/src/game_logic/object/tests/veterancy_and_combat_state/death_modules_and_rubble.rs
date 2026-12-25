@@ -602,12 +602,12 @@ fn create_object_die_queues_spawns() {
     t.set_health(100.0);
     t.add_kind_of(KindOf::Structure);
     let mut o = Object::new(t, ObjectId(1), Team::GLA);
-    o.create_object_die = Some(HostCreateObjectDieData {
+    o.create_object_die = Some(Box::new(HostCreateObjectDieData {
         ocl_name: "OCL_CreateSneakAttackTunnel".into(),
         spawn_templates: vec!["GLASneakAttackTunnelNetwork".into()],
         transfer_previous_health: true,
         fired: false,
-    });
+    }));
     o.take_damage_from_typed_death_at_frame(
         100.0,
         None,
@@ -630,12 +630,12 @@ fn create_object_die_uses_previous_health_not_current() {
     t.set_health(100.0);
     t.add_kind_of(KindOf::Structure);
     let mut o = Object::new(t, ObjectId(3), Team::GLA);
-    o.create_object_die = Some(HostCreateObjectDieData {
+    o.create_object_die = Some(Box::new(HostCreateObjectDieData {
         ocl_name: "OCL_CreateSneakAttackTunnel".into(),
         spawn_templates: vec!["GLASneakAttackTunnelNetwork".into()],
         transfer_previous_health: true,
         fired: false,
-    });
+    }));
     o.health.current = 0.0;
     o.previous_health = 100.0;
     o.subdual_damage = 25.0;
@@ -749,7 +749,7 @@ fn transition_damage_fx_queues_on_worse_state() {
     let mut o = Object::new(t, ObjectId(1), Team::USA);
     o.health.current = 100.0;
     o.health.maximum = 100.0;
-    o.transition_damage_fx = Some(HostTransitionDamageFxData::generic_structure_residual());
+    o.transition_damage_fx = Some(Box::new(HostTransitionDamageFxData::generic_structure()));
     o.body_damage_state = BodyDamageType::Pristine;
     o.take_damage_from_typed_death_at_frame(
         60.0,
@@ -773,11 +773,11 @@ fn fx_list_die_queues_on_rubble() {
     t.set_health(100.0);
     t.add_kind_of(KindOf::Vehicle);
     let mut o = Object::new(t, ObjectId(2), Team::USA);
-    o.fx_list_die = Some(HostFxListDieData {
+    o.fx_list_die = Some(Box::new(HostFxListDieData {
         death_fx: Some("FX_VehicleDie".into()),
         death_audio: Some("VehicleDestroyed".into()),
         ..Default::default()
-    });
+    }));
     o.take_damage_from_typed_death_at_frame(
         100.0,
         None,
@@ -799,11 +799,11 @@ fn fx_list_die_extra_module_uses_last_damage_source() {
     t.set_health(100.0);
     t.add_kind_of(KindOf::Vehicle);
     let mut o = Object::new(t, ObjectId(2), Team::USA);
-    o.fx_list_die = Some(HostFxListDieData {
+    o.fx_list_die = Some(Box::new(HostFxListDieData {
         death_fx: Some("FX_VehicleDie".into()),
         more: vec![HostFxListDieData::with_fx("FX_RicochetDie")],
         ..Default::default()
-    });
+    }));
     o.last_damage_source = Some(ObjectId(99));
     o.fire_fx_list_die();
     let (fx, _) = o.take_pending_death_fx_audio();
@@ -819,7 +819,7 @@ fn fx_list_die_exempt_status_skips_burned_object() {
     t.set_health(100.0);
     t.add_kind_of(KindOf::Vehicle);
     let mut o = Object::new(t, ObjectId(3), Team::USA);
-    o.fx_list_die = Some(fx_list_die_from_behavior_attrs_for_test());
+    o.fx_list_die = Some(Box::new(fx_list_die_from_behavior_attrs_for_test()));
     o.core.object_status_bits = object_status_mask_from_names(&["BURNED"]);
     o.fire_fx_list_die();
     let (fx, _) = o.take_pending_death_fx_audio();
@@ -1116,14 +1116,14 @@ fn structure_topple_on_lethal_damage() {
 }
 
 #[test]
-fn topple_residual_falls_and_dies() {
+fn topple_falls_and_dies() {
     use crate::game_logic::host_topple::{HostToppleData, TOPPLE_OPTIONS_NO_BOUNCE};
     use crate::game_logic::{Team, ThingTemplate};
     let mut t = ThingTemplate::new("TreeOak");
     t.set_health(50.0);
     let mut tree = Object::new(t, ObjectId(1), Team::Neutral);
     tree.health.current = 50.0;
-    tree.topple_data = Some(HostToppleData::default());
+    tree.topple_data = Some(Box::new(HostToppleData::default()));
     assert!(!tree.apply_topple(1.0, 0.0, 2.0, TOPPLE_OPTIONS_NO_BOUNCE));
     assert!(tree.is_alive());
     let mut died = false;

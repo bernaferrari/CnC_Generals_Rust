@@ -175,7 +175,7 @@ impl AIPlayer {
         }
     }
 
-    /// C++ `isPossibleToBuildTeam` unit-cost residual:
+    /// C++ `isPossibleToBuildTeam` unit-cost:
     /// `cost += thingCost * ((minUnits+maxUnits)/2.0f)` then Int-truncate.
     pub(in super::super) fn estimate_team_unit_cost(
         &self,
@@ -213,7 +213,7 @@ impl AIPlayer {
             .unwrap_or(Self::TEAM_RESOURCES_TO_START)
     }
 
-    /// C++ `isPossibleToBuildTeam` money residual:
+    /// C++ `isPossibleToBuildTeam` money:
     /// `cost *= m_teamResourcesToBuild` then require `money >= cost`.
     #[cfg(test)]
     pub(in super::super) fn can_afford_team_start(
@@ -241,7 +241,7 @@ impl AIPlayer {
         player.resources.supplies >= required
     }
 
-    /// C++ `isPossibleToBuildTeam` residual (money + factory existence + any idle).
+    /// C++ `isPossibleToBuildTeam` (money + factory existence + any idle).
     /// Production-condition scripts / maxInstances remain unported.
     #[cfg(test)]
     pub(in super::super) fn is_possible_to_build_team(

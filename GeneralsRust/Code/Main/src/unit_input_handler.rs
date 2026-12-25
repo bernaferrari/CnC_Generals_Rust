@@ -4,7 +4,7 @@
 //! unit control system, handling mouse clicks, keyboard commands, and
 //! translating them into unit actions.
 //!
-//! Wave 79 residual: drag-select threshold + double-click residual honesty pack
+//! Drag-select threshold + double-click residual honesty pack
 //! (host-testable; not full retail MessageStream / GUIEdit drag matrix).
 
 use crate::game_logic::{GameLogic, Team};
@@ -238,7 +238,7 @@ impl UnitInputHandler {
 
     /// Cycle through selected units
     fn cycle_selected_units(&mut self, game_logic: &mut GameLogic) {
-        // Wave 950: presentation-only unit cycle (no live GameLogic dual-read).
+        // Presentation-only unit cycle (no live GameLogic dual-read).
         let mut all_units: Vec<crate::game_logic::ObjectId> =
             if let Some(frame) = self.unit_control.presentation_frame() {
                 frame
@@ -426,7 +426,7 @@ mod tests {
     }
 
     #[test]
-    fn drag_threshold_and_double_click_defaults_match_retail_residuals() {
+    fn drag_threshold_and_double_click_defaults_match_retail() {
         assert_eq!(DRAG_SELECT_THRESHOLD_PX, 5.0);
         assert_eq!(DOUBLE_CLICK_THRESHOLD_SECS, 0.3);
     }

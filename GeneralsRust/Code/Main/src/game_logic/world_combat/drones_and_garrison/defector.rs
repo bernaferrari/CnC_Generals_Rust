@@ -1,7 +1,7 @@
 use super::super::super::*;
 
 impl GameLogic {
-    /// C++ DefectorSpecialPower::doSpecialPowerAtObject residual.
+    /// C++ DefectorSpecialPower::doSpecialPowerAtObject.
     /// ActionManager.cpp:1696-1710 rejects STRUCTURE and non-ENEMIES;
     /// Object.cpp:6111-6220 `defect` after those guards.
     #[cfg(test)]

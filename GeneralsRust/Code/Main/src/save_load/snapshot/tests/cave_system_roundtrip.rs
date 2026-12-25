@@ -137,25 +137,25 @@ fn cave_saved_world_continues_in_receiving_capacity_without_touching_same_id_pee
                 .restore_from_snapshot(&snapshot, &mut receiving)
                 .unwrap();
             assert_eq!(
-                receiving.cave_system_residual().contained_for_index(5),
+                receiving.cave_networks().contained_for_index(5),
                 vec![b, a]
             );
-            assert!(!receiving.cave_system_residual().has_capacity(5));
+            assert!(!receiving.cave_networks().has_capacity(5));
             let (_, partition) = receiving.host_objects_and_partition_mut();
             assert!(!partition.is_registered(a.0));
             assert!(!partition.is_registered(b.0));
             assert!(receiving.exit_cave_unit(b, first));
-            assert!(receiving.cave_system_residual().has_capacity(5));
+            assert!(receiving.cave_networks().has_capacity(5));
             assert_eq!(
-                receiving.cave_system_residual().contained_for_index(5),
+                receiving.cave_networks().contained_for_index(5),
                 vec![a]
             );
-            assert_eq!(peer.cave_system_residual().contained_for_index(5), vec![a]);
-            assert!(!peer.cave_system_residual().has_capacity(5));
+            assert_eq!(peer.cave_networks().contained_for_index(5), vec![a]);
+            assert!(!peer.cave_networks().has_capacity(5));
             assert_eq!(peer.host_object(a).unwrap().contained_by, Some(first));
             assert_eq!(peer.host_object(b).unwrap().contained_by, None);
             assert_eq!(
-                source.cave_system_residual().contained_for_index(5),
+                source.cave_networks().contained_for_index(5),
                 vec![b, a]
             );
         },

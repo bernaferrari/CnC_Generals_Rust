@@ -5,14 +5,14 @@
 //!   SmallFireFieldCreationWeapon → OCL_FireFieldSmall → FireFieldSmall).
 //! - Zones tick FLAME damage on DelayBetweenShots residual interval for a
 //!   DeletionUpdate lifetime residual so units take fire DoT after the shell.
-//! - BlackNapalm PLAYER_UPGRADE residual (`Upgrade_ChinaBlackNapalm`):
+//! - BlackNapalm PLAYER_UPGRADE (`Upgrade_ChinaBlackNapalm`):
 //!   WeaponSet → `InfernoCannonGunUpgraded` → FireFieldUpgradedSmall with
 //!   `SmallFireFieldWeaponUpgraded` (**7.5** dmg / r**30**, same lifetime/tick).
 //!
 //! - Weapon residual: InfernoCannonGun Primary **30**/r**15**, range **300**/min **50**,
 //!   Delay **4000**ms → **120**f, ScatterVsInfantry **30**, DamageType **EXPLOSION**,
 //!   Projectile **InfernoTankShell**, FireFX **WeaponFX_GenericTankGunNoTracer**.
-//! - Fire field residual: SmallFireFieldWeapon **5**/r**30** / tick **250**ms → **8**f /
+//! - Fire field: SmallFireFieldWeapon **5**/r**30** / tick **250**ms → **8**f /
 //!   lifetime **2500**ms → **75**f; upgraded **7.5** damage; DamageType **FLAME**.
 //! - Body residual: MaxHealth **120**, BuildCost **900**, BuildTime **15**s → **450**f,
 //!   Vision **180**/Shroud **300**, slots **3**, Geometry BOX **15**/**10**/**15**,
@@ -21,7 +21,7 @@
 //!
 //! - InfernoTankShell DumbProjectile Bezier flight residual closed (50/150, 20%/90%)
 //! - ScatterRadiusVsInfantry **30** residual miss cone closed (deterministic aim offset)
-//! - OCL_FireFieldSmall / FireFieldSmall object spawn residual (DeletionUpdate 2500ms)
+//! - OCL_FireFieldSmall / FireFieldSmall object spawn (DeletionUpdate 2500ms)
 
 #[cfg(test)]
 use super::ObjectId;
@@ -34,22 +34,22 @@ pub use generals_sim::inferno_fire::{
     InfernoFireZone as HostInfernoFireZone, InfernoFireZoneRegistry as HostInfernoFireZoneRegistry,
 };
 
-/// Retail InfernoCannonGun ScatterRadiusVsInfantry residual.
+/// Retail InfernoCannonGun ScatterRadiusVsInfantry.
 #[cfg(test)]
 pub const INFERNO_CANNON_SCATTER_VS_INFANTRY: f32 = 30.0;
-/// Retail InfernoCannonGun ProjectileObject residual.
+/// Retail InfernoCannonGun ProjectileObject.
 #[cfg(test)]
 pub const INFERNO_CANNON_GUN: &str = "InfernoCannonGun";
-/// Retail FireFieldSmall object residual.
+/// Retail FireFieldSmall object.
 pub const INFERNO_FIRE_FIELD_TEMPLATE: &str = "FireFieldSmall";
-/// Retail FireFieldUpgradedSmall object residual.
+/// Retail FireFieldUpgradedSmall object.
 pub const INFERNO_FIRE_FIELD_TEMPLATE_UPGRADED: &str = "FireFieldUpgradedSmall";
 pub const INFERNO_FIRE_FIELD_MAX_HEALTH: f32 = 50.0;
 
 /// Retail primary weapon template name.
 pub const INFERNO_CANNON_PRIMARY_WEAPON: &str = "InfernoCannonGun";
 
-/// Fire / detonation audio residual.
+/// Fire / detonation audio.
 pub const INFERNO_CANNON_FIRE_AUDIO: &str = "InfernoCannonWeapon";
 
 /// Ambient fire residual cue name (particle / field residual).

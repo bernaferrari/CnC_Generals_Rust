@@ -1,4 +1,4 @@
-//! Host FXListDie residual (play authored DeathFX on die).
+//! Host FXListDie (play authored DeathFX on die).
 //!
 //! C++: `FXListDie::onDie` — require upgrade active (`StartsActive` default TRUE
 //! via ctor `giveSelfUpgrade`), DieMux, skip if object or player `ConflictsWith`
@@ -16,7 +16,7 @@ fn default_veterancy_levels() -> u32 {
     generals_sim::object_death::OBJECT_DEATH_VETERANCY_LEVEL_FLAGS_ALL
 }
 
-fn parse_leftover_flag_tokens(raw: &str) -> Vec<&str> {
+fn parse_flag_tokens(raw: &str) -> Vec<&str> {
     raw.split(|c: char| c == ',' || c.is_whitespace())
         .map(str::trim)
         .filter(|s| !s.is_empty())
@@ -314,21 +314,21 @@ pub fn fx_list_die_from_behavior_attrs(attrs: &[(&str, &str)]) -> HostFxListDieD
             .unwrap_or_else(default_death_types),
         veterancy_levels: get("VeterancyLevels")
             .map(|raw| {
-                let tokens = parse_leftover_flag_tokens(raw);
+                let tokens = parse_flag_tokens(raw);
                 generals_sim::damage::flag_parsing::parse_veterancy_level_flags_tokens(&tokens)
                     .unwrap_or_else(|_| default_veterancy_levels())
             })
             .unwrap_or_else(default_veterancy_levels),
         exempt_status: get("ExemptStatus")
             .and_then(|raw| {
-                let tokens = parse_leftover_flag_tokens(raw);
+                let tokens = parse_flag_tokens(raw);
                 generals_sim::damage::flag_parsing::parse_die_status_bits(&tokens)
                     .ok()
             })
             .unwrap_or(0),
         required_status: get("RequiredStatus")
             .and_then(|raw| {
-                let tokens = parse_leftover_flag_tokens(raw);
+                let tokens = parse_flag_tokens(raw);
                 generals_sim::damage::flag_parsing::parse_die_status_bits(&tokens)
                     .ok()
             })
@@ -430,7 +430,7 @@ mod tests {
     }
 
     #[test]
-    fn leftover_triggered_by_gates_upgrade_active() {
+    fn triggered_by_gates_upgrade_active() {
         let mut d = fx_list_die_from_behavior_attrs(&[
             ("DeathFX", "FX_UpgradeDie"),
             ("StartsActive", "No"),
@@ -454,7 +454,7 @@ mod tests {
     }
 
     #[test]
-    fn leftover_requires_all_triggers_needs_every_name() {
+    fn requires_all_triggers_needs_every_name() {
         let mut d = fx_list_die_from_behavior_attrs(&[
             ("DeathFX", "FX_AllTriggersDie"),
             ("StartsActive", "No"),
@@ -476,7 +476,7 @@ mod tests {
     }
 
     #[test]
-    fn leftover_orient_to_object_no_is_parsed() {
+    fn orient_to_object_no_is_parsed() {
         let d =
             fx_list_die_from_behavior_attrs(&[("DeathFX", "FX_PosDie"), ("OrientToObject", "No")]);
         assert!(!d.orient_to_object);
@@ -503,7 +503,7 @@ mod tests {
     }
 
     #[test]
-    fn leftover_exempt_status_skips_burned() {
+    fn exempt_status_skips_burned() {
         let mut d = fx_list_die_from_behavior_attrs(&[
             ("DeathFX", "FX_NormalDie"),
             ("ExemptStatus", "BURNED"),
@@ -531,7 +531,7 @@ mod tests {
     }
 
     #[test]
-    fn leftover_veterancy_levels_filter() {
+    fn veterancy_levels_filter() {
         let mut d = fx_list_die_from_behavior_attrs(&[
             ("DeathFX", "FX_VetDie"),
             ("VeterancyLevels", "NONE +VETERAN"),
@@ -557,7 +557,7 @@ mod tests {
     }
 
     #[test]
-    fn leftover_required_status_needs_all_bits() {
+    fn required_status_needs_all_bits() {
         let mut d = fx_list_die_from_behavior_attrs(&[
             ("DeathFX", "FX_RequiredDie"),
             ("RequiredStatus", "BURNED"),

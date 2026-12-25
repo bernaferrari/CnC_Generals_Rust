@@ -111,7 +111,7 @@ fn attack_order_clears_dead_target() {
 }
 
 #[test]
-fn attack_move_to_command_sets_moving_residual() {
+fn attack_move_to_command_sets_moving() {
     use crate::command_system::{CommandType, GameCommand, ModifierKeys};
     use crate::game_logic::{KindOf, Team, ThingTemplate};
     let mut logic = GameLogic::new();

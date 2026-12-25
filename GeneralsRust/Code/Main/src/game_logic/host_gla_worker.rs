@@ -1,9 +1,9 @@
-//! Host GLA Worker residual (WorkerShoes upgrade speed + supply boost).
+//! Host GLA Worker (WorkerShoes upgrade speed + supply boost).
 //!
 //! - `GLAInfantryWorker` / Chem_/Slth_/GC_* / GLA_Worker / TestWorker:
 //!   - Construction / repair / mine-clear already residual via host_repair /
 //!     host_mines / Gathering (not re-opened here).
-//! - `Upgrade_GLAWorkerShoes` PLAYER_UPGRADE residual:
+//! - `Upgrade_GLAWorkerShoes` PLAYER_UPGRADE:
 //!   - LocomotorSetUpgrade → WorkerShoesLocomotor Speed **30** (from FastHuman **25**)
 //!   - WorkerAIUpdate UpgradedSupplyBoost **8** cash per drop-off when shoes unlocked
 //!
@@ -25,10 +25,10 @@ pub const UPGRADE_GLA_WORKER_SHOES: &str = "Upgrade_GLAWorkerShoes";
 /// Retail FastHumanLocomotor Speed residual for workers (dist/sec host units).
 pub const WORKER_BASE_SPEED: f32 = 25.0;
 
-/// Retail WorkerShoesLocomotor Speed residual (dist/sec host units).
+/// Retail WorkerShoesLocomotor Speed (dist/sec host units).
 pub const WORKER_SHOES_SPEED: f32 = 30.0;
 
-/// Retail WorkerAIUpdate UpgradedSupplyBoost residual (standard GLA worker = 8).
+/// Retail WorkerAIUpdate UpgradedSupplyBoost (standard GLA worker = 8).
 #[cfg(test)]
 pub const WORKER_SHOES_SUPPLY_BOOST: u32 = 8;
 
@@ -99,7 +99,7 @@ pub fn is_gla_worker_template(template_name: &str) -> bool {
 ///
 /// 0 when shoes not unlocked or unit is not a worker.
 #[cfg(test)]
-pub fn residual_worker_shoes_drop_off_boost(is_worker: bool, has_worker_shoes: bool) -> u32 {
+pub fn worker_shoes_drop_off_boost(is_worker: bool, has_worker_shoes: bool) -> u32 {
     if is_worker && has_worker_shoes {
         WORKER_SHOES_SUPPLY_BOOST
     } else {
@@ -108,7 +108,7 @@ pub fn residual_worker_shoes_drop_off_boost(is_worker: bool, has_worker_shoes: b
 }
 
 /// Residual speed to apply when WorkerShoes unlocks (or base without shoes).
-pub fn worker_residual_speed(has_worker_shoes: bool) -> f32 {
+pub fn worker_speed(has_worker_shoes: bool) -> f32 {
     if has_worker_shoes {
         WORKER_SHOES_SPEED
     } else {
@@ -195,11 +195,11 @@ mod tests {
 
     #[test]
     fn shoes_boost_and_speed() {
-        assert_eq!(residual_worker_shoes_drop_off_boost(true, true), 8);
-        assert_eq!(residual_worker_shoes_drop_off_boost(true, false), 0);
-        assert_eq!(residual_worker_shoes_drop_off_boost(false, true), 0);
-        assert!((worker_residual_speed(false) - 25.0).abs() < 0.01);
-        assert!((worker_residual_speed(true) - 30.0).abs() < 0.01);
+        assert_eq!(worker_shoes_drop_off_boost(true, true), 8);
+        assert_eq!(worker_shoes_drop_off_boost(true, false), 0);
+        assert_eq!(worker_shoes_drop_off_boost(false, true), 0);
+        assert!((worker_speed(false) - 25.0).abs() < 0.01);
+        assert!((worker_speed(true) - 30.0).abs() < 0.01);
         assert!(is_worker_shoes_upgrade_name("Upgrade_GLAWorkerShoes"));
         assert!(is_worker_shoes_upgrade_name("upgrade_glaworkershoes"));
         assert!(!is_worker_shoes_upgrade_name(

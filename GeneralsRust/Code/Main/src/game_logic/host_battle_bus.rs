@@ -1,4 +1,4 @@
-//! Host GLA Battle Bus residual.
+//! Host GLA Battle Bus.
 //!
 //! Residual slice (playability):
 //! - `TransportContain` capacity for GLA Battle Bus (`Slots = 8`, infantry only)
@@ -34,13 +34,13 @@ pub const BATTLE_BUS_LOGIC_FPS: f32 = 30.0;
 
 /// C++ `GLAVehicleBattleBus` TransportContain `Slots = 8`.
 pub const BATTLE_BUS_TRANSPORT_SLOTS: usize = 8;
-/// Retail DamagePercentToUnits residual (percent).
+/// Retail DamagePercentToUnits (percent).
 pub const BATTLE_BUS_DAMAGE_PERCENT_TO_UNITS: f32 = 100.0;
 /// ExitDelay 250ms → 8 frames @ 30 FPS.
 pub const BATTLE_BUS_EXIT_DELAY_FRAMES: u32 = 8;
-/// Retail NumberOfExitPaths residual.
+/// Retail NumberOfExitPaths.
 pub const BATTLE_BUS_NUMBER_OF_EXIT_PATHS: u32 = 5;
-/// Retail WeaponBonusPassedToPassengers residual.
+/// Retail WeaponBonusPassedToPassengers.
 pub const BATTLE_BUS_WEAPON_BONUS_PASSED_TO_PASSENGERS: bool = true;
 
 /// Residual of Weapon.ini `BattleBusPassengerDummyWeapon` AttackRange.
@@ -50,10 +50,10 @@ pub const BATTLE_BUS_PASSENGER_DUMMY_DAMAGE: f32 = 0.001;
 /// Residual of Weapon.ini `BattleBusPassengerDummyWeapon` DelayBetweenShots (msec → sec).
 pub const BATTLE_BUS_PASSENGER_DUMMY_RELOAD_SEC: f32 = 10.0;
 
-/// Retail BattleBusDummyWeapon PrimaryDamage residual.
+/// Retail BattleBusDummyWeapon PrimaryDamage.
 #[cfg(test)]
 pub const BATTLE_BUS_DUMMY_DAMAGE: f32 = 0.0001;
-/// Retail BattleBusDummyWeapon AttackRange residual.
+/// Retail BattleBusDummyWeapon AttackRange.
 #[cfg(test)]
 pub const BATTLE_BUS_DUMMY_RANGE: f32 = 320.0;
 /// Delay 500ms → 15 frames @ 30 FPS.
@@ -62,19 +62,19 @@ pub const BATTLE_BUS_DUMMY_DELAY_FRAMES: u32 = 15;
 
 // --- BattleBusSlowDeathBehavior suicide/detonate residual ---
 
-/// Retail ThrowForce residual.
+/// Retail ThrowForce.
 pub const BATTLE_BUS_THROW_FORCE: f32 = 100.0;
-/// Retail PercentDamageToPassengers residual (percent).
+/// Retail PercentDamageToPassengers (percent).
 pub const BATTLE_BUS_PERCENT_DAMAGE_TO_PASSENGERS: f32 = 50.0;
 /// EmptyHulkDestructionDelay 1000ms → 30 frames @ 30 FPS.
 pub const BATTLE_BUS_EMPTY_HULK_DESTRUCTION_DELAY_FRAMES: u32 = 30;
-/// Retail FXStartUndeath residual.
+/// Retail FXStartUndeath.
 pub const BATTLE_BUS_FX_START_UNDEATH: &str = "FX_BattleBusStartUndeath";
-/// Retail FXHitGround residual.
+/// Retail FXHitGround.
 pub const BATTLE_BUS_FX_HIT_GROUND: &str = "FX_BattleBusHitGround";
 
 /// Leftover ThingFactory `BattleBusSlowDeathBehavior` FX names, if loaded.
-pub fn leftover_battle_bus_fx(template_name: &str) -> (Option<String>, Option<String>) {
+pub fn battle_bus_fx(template_name: &str) -> (Option<String>, Option<String>) {
     let Some(guard) = game_engine::common::thing::thing_factory::try_get_thing_factory() else {
         return (None, None);
     };
@@ -115,7 +115,7 @@ pub fn leftover_battle_bus_fx(template_name: &str) -> (Option<String>, Option<St
 
 /// Authored `FXStartUndeath` — leftover store, else retail residual name.
 pub fn battle_bus_start_undeath_fx_name(template_name: &str) -> String {
-    leftover_battle_bus_fx(template_name)
+    battle_bus_fx(template_name)
         .0
         .filter(|s| !s.is_empty())
         .unwrap_or_else(|| BATTLE_BUS_FX_START_UNDEATH.to_string())
@@ -123,7 +123,7 @@ pub fn battle_bus_start_undeath_fx_name(template_name: &str) -> String {
 
 /// Authored `FXHitGround` — leftover store, else retail residual name.
 pub fn battle_bus_hit_ground_fx_name(template_name: &str) -> String {
-    leftover_battle_bus_fx(template_name)
+    battle_bus_fx(template_name)
         .1
         .filter(|s| !s.is_empty())
         .unwrap_or_else(|| BATTLE_BUS_FX_HIT_GROUND.to_string())
@@ -131,12 +131,12 @@ pub fn battle_bus_hit_ground_fx_name(template_name: &str) -> String {
 
 // --- UndeadBody residual ---
 
-/// Retail MaxHealth residual (first life).
+/// Retail MaxHealth (first life).
 pub const BATTLE_BUS_MAX_HEALTH: f32 = 400.0;
-/// Retail SecondLifeMaxHealth residual (hulk / SECOND_LIFE).
+/// Retail SecondLifeMaxHealth (hulk / SECOND_LIFE).
 pub const BATTLE_BUS_SECOND_LIFE_MAX_HEALTH: f32 = 650.0;
 
-/// C++ BattleBusSlowDeathBehavior.cpp GROUND_CHECK_DELAY residual (frames).
+/// C++ BattleBusSlowDeathBehavior.cpp GROUND_CHECK_DELAY (frames).
 pub const BATTLE_BUS_GROUND_CHECK_DELAY_FRAMES: u32 = 10;
 /// C++ ModelConditionFlagType::SECOND_LIFE bit index (ALLOW_SURRENDER off layout).
 pub const BATTLE_BUS_MC_BIT_SECOND_LIFE: u32 = 110;
@@ -164,9 +164,9 @@ pub struct HostBattleBusBodyData {
     /// Residual throw vertical velocity (world Z-up host residual).
     pub throw_vz: f32,
     /// Set when UndeadBody just started second life this damage event.
-    /// GameLogic drains to apply PercentDamageToPassengers residual.
+    /// GameLogic drains to apply PercentDamageToPassengers.
     pub pending_passenger_damage: bool,
-    /// Landed hulk residual (first death finished).
+    /// Landed hulk (first death finished).
     pub landed_hulk: bool,
 }
 
@@ -246,7 +246,7 @@ pub struct HostBattleBusRegistry {
     pub unloads: u32,
     /// Residual fire-from-bus passenger shots applied.
     pub passenger_fires: u32,
-    /// Times armed-riders upgraded the bus weapon set residual.
+    /// Times armed-riders upgraded the bus weapon set.
     pub weapon_set_upgrades: u32,
     /// Residual undeath / first-life detonate transitions booked.
     pub undeath_detonates: u32,
@@ -359,7 +359,7 @@ pub fn battle_bus_dummy_weapon() -> Weapon {
 
 /// Residual passenger damage applied on first-life undeath detonate.
 ///
-/// `PercentDamageToPassengers = 50%` of passenger max health residual.
+/// `PercentDamageToPassengers = 50%` of passenger max health.
 pub fn battle_bus_undeath_passenger_damage(passenger_max_health: f32) -> f32 {
     passenger_max_health * (BATTLE_BUS_PERCENT_DAMAGE_TO_PASSENGERS / 100.0)
 }
@@ -466,7 +466,7 @@ mod tests {
     }
 
     #[test]
-    fn undeath_fx_names_are_retail_when_leftover_empty() {
+    fn undeath_fx_names_are_retail_when_empty() {
         assert_eq!(
             battle_bus_start_undeath_fx_name("GLAVehicleBattleBus"),
             BATTLE_BUS_FX_START_UNDEATH

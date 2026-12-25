@@ -3,7 +3,7 @@ use super::*;
 
 impl GameLogic {
     // -----------------------------------------------------------------------
-    // China FireWall / Firestorm residual (Dragon Tank FIRE_WEAPON secondary)
+    // China FireWall / Firestorm (Dragon Tank FIRE_WEAPON secondary)
     // Fail-closed: not full OCL FireWallSegment / InchForwardLocomotor / projectile stream.
     // -----------------------------------------------------------------------
 
@@ -13,7 +13,7 @@ impl GameLogic {
     }
 
     #[cfg(test)]
-    /// Activate China FireWall residual: line of fire damage zones from caster
+    /// Activate China FireWall: line of fire damage zones from caster
     /// toward `target_position` (retail DragonTankFireWallWeapon → OCL_FireWallSegment).
     ///
     /// Fail-closed: not full projectile stream / InchForwardLocomotor crawl /
@@ -58,8 +58,8 @@ impl GameLogic {
         );
         if upgraded {
             #[cfg(test)] {
-            self.dragon_tank_residual_black_napalm_upgrades = self
-                .dragon_tank_residual_black_napalm_upgrades
+            self.dragon_tank_black_napalm_upgrades = self
+                .dragon_tank_black_napalm_upgrades
                 .saturating_add(1);
             }
         }
@@ -109,9 +109,9 @@ impl GameLogic {
         self.objects
             .registered()
             .filter(|(_, segment)| {
-                segment.firewall_segment
+                segment.area_effect.firewall_segment
                     && !segment.status.destroyed
-                    && segment.firewall_segment_wall_id == Some(wall_id)
+                    && segment.area_effect.firewall_segment_wall_id == Some(wall_id)
             })
             .filter_map(|(id, segment)| {
                 let pos = segment.get_position();
@@ -130,15 +130,15 @@ impl GameLogic {
     /// Resolve the FireFieldSmall object that owns this zone's weapon damage.
     fn inferno_fire_field_damage_source(&self, zone_id: u32) -> Option<ObjectId> {
         self.objects.registered().find_map(|(id, field)| {
-            (field.inferno_fire_field
+            (field.area_effect.inferno_fire_field
                 && !field.status.destroyed
-                && field.inferno_fire_field_zone_id == Some(zone_id))
+                && field.area_effect.inferno_fire_field_zone_id == Some(zone_id))
             .then_some(*id)
         })
     }
 
     #[cfg(test)]
-    /// Advance FireWall residual: apply periodic flame damage along active segments.
+    /// Advance FireWall: apply periodic flame damage along active segments.
     pub(in crate::game_logic) fn update_firewalls(&mut self) -> generals_sim::GameLogicResult<()> {
         self.update_firewalls_with_effects(&mut Default::default())
     }
@@ -184,7 +184,7 @@ impl GameLogic {
                     let killed = {
                         let owned_victim_id = target.id;
                         let owned_damage_type = crate::game_logic::combat::DamageType::Flame;
-                        self.apply_residual_damage_owned_with_effects(
+                        self.apply_settled_damage_owned_with_effects(
                             owned_victim_id,
                             hit.damage,
                             Some(damage_source),
@@ -223,7 +223,7 @@ impl GameLogic {
     }
 
     // -----------------------------------------------------------------------
-    // China Inferno Cannon residual (FireFieldSmall DoT on shell impact)
+    // China Inferno Cannon (FireFieldSmall DoT on shell impact)
     // Fail-closed: not full InfernoTankShell projectile / OCL_FireFieldSmall object spawn.
     // -----------------------------------------------------------------------
 
@@ -285,7 +285,7 @@ impl GameLogic {
         // No shooter muzzle at impact (C++ FireFX is fire-time
         // only; impact presentation is OCL_FireFieldSmall below).
 
-        // OCL_FireFieldSmall / FireFieldUpgradedSmall object residual.
+        // OCL_FireFieldSmall / FireFieldUpgradedSmall object.
         let _ = self.spawn_inferno_fire_field_object_with_effects(
             id,
             impact,
@@ -299,7 +299,7 @@ impl GameLogic {
     }
 
     #[cfg(test)]
-    /// C++ OCL_FireFieldSmall CreateObject FireFieldSmall residual.
+    /// C++ OCL_FireFieldSmall CreateObject FireFieldSmall.
     pub fn spawn_inferno_fire_field_object(
         &mut self,
         zone_id: u32,
@@ -371,10 +371,10 @@ impl GameLogic {
             if let Some(source_object) = source_object {
                 o.note_producer(source_object);
             }
-            o.inferno_fire_field = true;
-            o.inferno_fire_field_upgraded = upgraded;
-            o.inferno_fire_field_expires_frame = Some(expires);
-            o.inferno_fire_field_zone_id = Some(zone_id);
+            o.area_effect.inferno_fire_field = true;
+            o.area_effect.inferno_fire_field_upgraded = upgraded;
+            o.area_effect.inferno_fire_field_expires_frame = Some(expires);
+            o.area_effect.inferno_fire_field_zone_id = Some(zone_id);
             // Native body semantics come from this receiving definition. The
             // bootstrap substitute has no authored body to initialize it.
             if o.thing().template.body_kind.is_none() {
@@ -428,7 +428,7 @@ impl GameLogic {
                     let killed = {
                         let owned_victim_id = target.id;
                         let owned_damage_type = crate::game_logic::combat::DamageType::Flame;
-                        self.apply_residual_damage_owned_with_effects(
+                        self.apply_settled_damage_owned_with_effects(
                             owned_victim_id,
                             hit.damage,
                             Some(damage_source),

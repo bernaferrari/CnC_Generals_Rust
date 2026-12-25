@@ -49,7 +49,7 @@ impl GunfireTracker {
                 (ZoneKind::Pulse, reach)
             } else if crate::game_logic::elements::whirls(o) {
                 (ZoneKind::Whirl, crate::game_logic::elements::WHIRL)
-            } else if o.inferno_fire_field || name.starts_with("FireField") {
+            } else if o.area_effect.inferno_fire_field || name.starts_with("FireField") {
                 (ZoneKind::Fire, 19.)
             } else if name.starts_with("FireWallSegment") {
                 (ZoneKind::Fire, 11.)

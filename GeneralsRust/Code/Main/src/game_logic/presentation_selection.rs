@@ -12,14 +12,14 @@
 
 /// Honesty: nav steps + runtime-host cmd residual pack.
 
-/// Wave 215 composite residual honesty pack.
+/// Composite residual honesty pack.
 
 /// Source residual: can_produce / under_construction / special_power_ready are presentation-only.
 
-/// Wave 215: when a presentation freeze is installed, it owns selection residual
+/// When a presentation freeze is installed, it owns selection residual
 /// (even if empty). Engine `selected_objects` / host-match ids are boot fallbacks
 /// only. Never dual-reads GameLogic `get_player` / `player_selected_objects`.
-pub fn host_ui_selected_ids_from_residuals(
+pub fn host_ui_selected_ids_from_state(
     presentation: Option<&crate::presentation_frame::PresentationFrame>,
     engine_selected: &[crate::game_logic::ObjectId],
     host_match_selected: Option<&[crate::game_logic::ObjectId]>,
@@ -80,7 +80,7 @@ mod tests {
             o.selected = true;
         }
         let engine_only = [ObjectId(99_999)];
-        let from_freeze = host_ui_selected_ids_from_residuals(Some(&frame), &engine_only, None);
+        let from_freeze = host_ui_selected_ids_from_state(Some(&frame), &engine_only, None);
         assert_eq!(
             from_freeze,
             vec![id],
@@ -91,13 +91,13 @@ mod tests {
         if let Some(o) = frame.objects.iter_mut().find(|o| o.id == id) {
             o.selected = false;
         }
-        let empty_freeze = host_ui_selected_ids_from_residuals(Some(&frame), &engine_only, None);
+        let empty_freeze = host_ui_selected_ids_from_state(Some(&frame), &engine_only, None);
         assert!(
             empty_freeze.is_empty(),
             "empty presentation freeze must fail-closed (no engine dual-read)"
         );
 
-        let boot = host_ui_selected_ids_from_residuals(None, &engine_only, None);
+        let boot = host_ui_selected_ids_from_state(None, &engine_only, None);
         assert_eq!(boot, engine_only, "no freeze → engine selected residual");
     }
 }

@@ -88,7 +88,7 @@ fn particle_uplink_damage_pulse_remnant() {
     assert_eq!(reg.remnant_fields_spawned_total(), 2);
     assert_eq!(reg.remnant_fields().len(), 2);
 
-    // Expire remnant after lifetime residual.
+    // Expire remnant after lifetime.
     reg.prune_expired_remnant(spawn + PARTICLE_REMNANT_DURATION_FRAMES);
     // First remnant expired; second may still be live if spawned later.
     assert!(
@@ -261,7 +261,7 @@ fn particle_uplink_width_grow_decay_shrink() {
     assert!(reg.beam_fields()[0].decay_samples > 0);
     assert!(reg.beam_fields()[0].trough_width_scalar < 0.51);
 
-    // Sample-only path (no damage pulse) still tracks trough residual.
+    // Sample-only path (no damage pulse) still tracks trough.
     let later = half_decay + 10;
     reg.update_beam_widths(later);
     assert!(reg.beam_fields()[0].trough_width_scalar < 0.4);
@@ -281,7 +281,7 @@ fn particle_uplink_width_grow_decay_shrink() {
 
 #[test]
 fn particle_uplink_scorch_reveal() {
-    // TotalScorchMarks 20 + RevealRange 50 + GroundHitFX residual.
+    // TotalScorchMarks 20 + RevealRange 50 + GroundHitFX.
     assert_eq!(PARTICLE_TOTAL_SCORCH_MARKS, 20);
     assert!((PARTICLE_REVEAL_RANGE - 50.0).abs() < 0.01);
     assert!(PARTICLE_GROUND_HIT_FX.contains("BeamHitsGround"));
@@ -555,7 +555,7 @@ fn scud_storm_pre_attack_and_chem_fx() {
 
 #[test]
 fn particle_uplink_manual_drive_and_outer_nodes() {
-    // Manual drive speed residual: 20/s and 40/s → /30 frames.
+    // Manual drive speed: 20/s and 40/s → /30 frames.
     assert!((particle_manual_speed_per_frame(false) - (20.0 / 30.0)).abs() < 1e-4);
     assert!((particle_manual_speed_per_frame(true) - (40.0 / 30.0)).abs() < 1e-4);
     assert_eq!(PARTICLE_DOUBLE_CLICK_FAST_DRIVE_FRAMES, 15);
@@ -773,7 +773,7 @@ fn orbit_override_click_retargets_only_the_bound_ship_field() {
 
 #[test]
 fn spectre_howitzer_shell_projectile() {
-    // Retail SpectreHowitzerShell / SpectreHowitzerGun projectile residual.
+    // Retail SpectreHowitzerShell / SpectreHowitzerGun projectile.
     assert_eq!(SPECTRE_HOWITZER_SHELL_OBJECT, "SpectreHowitzerShell");
     assert!((SPECTRE_HOWITZER_WEAPON_SPEED - 999.0).abs() < 0.01);
     assert_eq!(SPECTRE_HOWITZER_HEIGHT_DIE_INITIAL_DELAY_FRAMES, 30);
@@ -955,7 +955,7 @@ fn particle_uplink_beam_pulses_hit_same_team() {
 
 #[test]
 fn scud_storm_missile_loft() {
-    // Retail ScudStormMissile MissileAIUpdate / HeightDie / Locomotor residual.
+    // Retail ScudStormMissile MissileAIUpdate / HeightDie / Locomotor.
     assert_eq!(SCUD_STORM_MISSILE_OBJECT, "ScudStormMissile");
     assert!(!SCUD_STORM_MISSILE_TRY_FOLLOW_TARGET);
     assert_eq!(SCUD_STORM_MISSILE_FUEL_LIFETIME, 0);
@@ -1003,7 +1003,7 @@ fn scud_storm_missile_loft() {
         assert!(!s.scud_pre_attack_active);
     }
 
-    // Second wave accumulates loft residual.
+    // Second wave accumulates loft.
     reg.record_impact_wave(id, 0.0, 0, 0, 1, false, &[Vec3::new(110.0, 0.0, 90.0)]);
     {
         let s = reg.get(id).unwrap();
@@ -1048,7 +1048,7 @@ fn once_at_queue_multi_strike_ocl() {
         }
     }
 
-    // CarpetBomb once-at-queue residual.
+    // CarpetBomb once-at-queue.
     let carpet_id = reg.queue(
         HostSuperweaponKind::CarpetBomb,
         ObjectId(2),
@@ -1063,7 +1063,7 @@ fn once_at_queue_multi_strike_ocl() {
         assert_eq!(s.ocl_shell_frames.len() as u32, CARPET_BOMB_COUNT);
     }
 
-    // ScudStorm once-at-queue residual (ClipSize 9).
+    // ScudStorm once-at-queue (ClipSize 9).
     let scud_id = reg.queue(
         HostSuperweaponKind::ScudStorm,
         ObjectId(3),
@@ -1186,7 +1186,7 @@ fn particle_uplink_num_beams_scroll() {
         Vec3::new(0.0, 0.0, 0.0),
         0,
     );
-    // Spawn beam at impact residual (STATUS_FIRING).
+    // Spawn beam at impact (STATUS_FIRING).
     let field_id = reg.spawn_beam_field(
         ObjectId(1),
         Team::USA,
@@ -1210,7 +1210,7 @@ fn particle_uplink_num_beams_scroll() {
         assert!((f.peak_abs_scroll_uv - 1.75).abs() < 0.01);
     }
 
-    // Further samples accumulate scroll residual.
+    // Further samples accumulate scroll.
     reg.update_beam_widths(180); // 60 frames after spawn
     {
         let f = reg.beam_fields().iter().find(|b| b.id == field_id).unwrap();
@@ -1340,7 +1340,7 @@ fn scud_ballistic_flight() {
     assert!(SCUD_STORM_MISSILE_GEOMETRY_IS_SMALL);
     assert!((scud_missile_speed_per_frame() - 10.0).abs() < 0.01);
 
-    // Ballistic sample over enough frames to reach HeightDie residual.
+    // Ballistic sample over enough frames to reach HeightDie.
     let launch = Vec3::new(0.0, 0.0, 0.0);
     let target = Vec3::new(700.0, 0.0, 0.0);
     let (pos, traveled, dist_to, phase) = scud_missile_ballistic_sample(launch, target, 120);
@@ -1391,7 +1391,7 @@ fn spectre_howitzer_shell_model_draw() {
     reg.record_impact_complete(id, 0.0, 0, 0);
     let field_id = reg.orbit_fields()[0].id;
     let spawn = reg.orbit_fields()[0].spawn_frame;
-    // One howitzer tick residual.
+    // One howitzer tick.
     // C++ FollowLag 12f (SpectreGunshipUpdate.cpp:596-623): the howitzer may
     // fire only after the gattling has actually been firing — wind the aim
     // counter past the lag before the tick.
@@ -1493,7 +1493,7 @@ fn particle_uplink_medium_connector_soft_edge() {
         0,
     );
     let field_id = reg.spawn_beam_field(ObjectId(1), Team::USA, origin, 120, strike_id);
-    // Advance into POSTFIRE (after TotalFiringTime) for Medium connector residual.
+    // Advance into POSTFIRE (after TotalFiringTime) for Medium connector.
     let postfire_frame = 120 + PARTICLE_BEAM_DURATION_FRAMES;
     reg.advance_particle_intensity_schedule(postfire_frame);
     {
@@ -1705,7 +1705,7 @@ fn particle_uplink_laser_update_client() {
         assert!((f.last_laser_update_drawable_mid.y - 250.0).abs() < 0.01);
     }
 
-    // Mid-grow sample residual.
+    // Mid-grow sample.
     reg.update_beam_widths(120 + 30);
     {
         let f = reg.beam_fields().iter().find(|b| b.id == field_id).unwrap();
@@ -1715,7 +1715,7 @@ fn particle_uplink_laser_update_client() {
         assert!(!f.laser_update_decaying);
     }
 
-    // POSTFIRE decay residual.
+    // POSTFIRE decay.
     let postfire_frame = 120 + PARTICLE_BEAM_DURATION_FRAMES;
     reg.advance_particle_intensity_schedule(postfire_frame);
     reg.update_beam_widths(postfire_frame);

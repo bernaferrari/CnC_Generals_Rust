@@ -65,7 +65,7 @@ impl CnCGameEngine {
         // shell/WND push is enabled. Headless smoke can observe the menu latch.
         // Fallback: soft UI override and/or direct SkirmishGameOptionsMenu push.
         //
-        // Wave 833: full simulate_main_menu_skirmish_button_gadget_selected() runs
+        // Full simulate_main_menu_skirmish_button_gadget_selected() runs
         // execute_pending_actions → parse Menus/SkirmishGameOptionsMenu.wnd (~900KB)
         // and stalls the runtime-host frame forever. Use latch_only + soft override
         // on headless; interactive keeps the full GBM_SELECTED path.
@@ -189,7 +189,7 @@ impl CnCGameEngine {
             self.ui_manager
                 .skirmish_menu_mut()
                 .set_map_name(map.clone());
-            // Wave 837: also stamp GameClient skirmish_setup / options state so
+            // Also stamp GameClient skirmish_setup / options state so
             // ButtonStart residual cannot keep ShellMapMD over the control map.
             #[cfg(feature = "game_client")]
             {
@@ -225,7 +225,7 @@ impl CnCGameEngine {
         let mut wnd_start_ok = false;
         #[cfg(feature = "game_client")]
         {
-            // Wave 833/835: headless default avoids SkirmishGameOptionsMenu.wnd
+            // Headless default avoids SkirmishGameOptionsMenu.wnd
             // *layout parse* (stalls the frame). Wave 835 still runs map-select /
             // slot / rules / ButtonStart *state latch* residuals without create_layout.
             // Opt into heavy layout push with GENERALS_RUNTIME_HOST_SKIRMISH_WND=1.
@@ -246,7 +246,7 @@ impl CnCGameEngine {
                     )?;
                 }
                 // Bind control IDs + selected map into WND state when possible.
-                // Prefer retail map-select overlay residual (ButtonSelectMap →
+                // Prefer retail map-select overlay (ButtonSelectMap →
                 // Listbox/OK) before Start, matching C++ player map pick.
                 let mut map_select_wnd_ok = false;
                 if let Some(map) = args.get("map") {
@@ -263,7 +263,7 @@ impl CnCGameEngine {
                                 map.clone(),
                             );
                     }
-                    // Wave 837: always force-commit control map into setup after
+                    // Always force-commit control map into setup after
                     // latch attempt (shell residual must not win).
                     {
                         let setup_handle = self.game_client.skirmish_setup();
@@ -286,7 +286,7 @@ impl CnCGameEngine {
                         map_select_wnd_ok = true;
                     }
                 }
-                // C++ init residual: human+MedAI slots and default rules
+                // C++ init: human+MedAI slots and default rules
                 // (cash/SW/speed) before Start.
                 let match_options_ok =
                     game_client::gui::callbacks::simulate_skirmish_prepare_match_options(
@@ -355,7 +355,7 @@ impl CnCGameEngine {
                     } else {
                         "click_skirmish_start_ok_wnd"
                     };
-                    // Wave 840: control-file map wins over boot ShellMap pending residual.
+                    // Control-file map wins over boot ShellMap pending.
                     let control_map = args.get("map").cloned().filter(|m| !m.trim().is_empty());
                     if self
                         .game_client
@@ -369,9 +369,9 @@ impl CnCGameEngine {
                     } else if let Some(mut request) = self.take_pending_new_game_start_request() {
                         let map = control_map
                             .clone()
-                            .filter(|m| !Self::map_name_is_shell_residual(m))
+                            .filter(|m| !Self::map_name_is_shell(m))
                             .unwrap_or(request.map);
-                        let map = if Self::map_name_is_shell_residual(&map) {
+                        let map = if Self::map_name_is_shell(&map) {
                             control_map.clone().unwrap_or(map)
                         } else {
                             map
@@ -418,12 +418,12 @@ impl CnCGameEngine {
                     map,
                     skirmish,
                 }) => {
-                    // Wave 840: prefer control map over soft menu residual shell map.
+                    // Prefer control map over soft menu residual shell map.
                     let map = args
                         .get("map")
                         .cloned()
                         .filter(|m| !m.trim().is_empty())
-                        .filter(|m| !Self::map_name_is_shell_residual(m))
+                        .filter(|m| !Self::map_name_is_shell(m))
                         .unwrap_or(map);
                     self.start_game_from_ui(HostStartRequest::without_player_template(
                         mode, faction, map, skirmish,
@@ -454,10 +454,10 @@ impl CnCGameEngine {
         let ok = match action.as_str() {
             "resolve" => {
                 crate::gameplay_layout::resolve_skirmish_options_wnd_path().is_some()
-                    || crate::gameplay_layout::skirmish_options_wnd_honesty().assets_unavailable
+                    || crate::gameplay_layout::skirmish_options_wnd_report().assets_unavailable
             }
             "validate" | "prepare" => {
-                crate::gameplay_layout::simulate_skirmish_options_wnd_prepare_honesty()
+                crate::gameplay_layout::simulate_skirmish_options_wnd_prepare_report()
             }
             "start" | "button_start" => false,
             _ => self.host_unknown_action_fail_closed(false),
@@ -499,7 +499,7 @@ impl CnCGameEngine {
     }
 
     pub(super) fn runtime_host_cmd_click_save_load(&mut self, args: &HashMap<String, String>) {
-        // Retail SaveLoad list select + Load/Save/Delete/Back residual.
+        // Retail SaveLoad list select + Load/Save/Delete/Back.
         let action = args
             .get("action")
             .map(|v| v.trim().to_ascii_lowercase())
@@ -606,7 +606,7 @@ impl CnCGameEngine {
         &mut self,
         args: &HashMap<String, String>,
     ) -> Result<(), String> {
-        // Retail ChallengeMenu general select + ButtonPlay residual.
+        // Retail ChallengeMenu general select + ButtonPlay.
         let general = args
             .get("general")
             .and_then(|v| v.parse::<usize>().ok())

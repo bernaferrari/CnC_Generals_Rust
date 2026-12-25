@@ -3,7 +3,7 @@ use super::*;
 
 impl GameLogic {
     #[cfg(test)]
-    /// Spawn Angry Mob rock/molotov DumbProjectile Bezier residual.
+    /// Spawn Angry Mob rock/molotov DumbProjectile Bezier.
     pub fn spawn_angry_mob_projectile(
         &mut self,
         source_id: ObjectId,
@@ -236,7 +236,7 @@ impl GameLogic {
                     }
                 };
                 let receiving_damage_id = v.id;
-                let destroyed = self.apply_residual_damage_owned_with_effects(
+                let destroyed = self.apply_settled_damage_owned_with_effects(
                     receiving_damage_id,
                     dmg,
                     source,

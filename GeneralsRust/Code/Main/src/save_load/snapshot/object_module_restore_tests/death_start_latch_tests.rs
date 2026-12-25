@@ -56,7 +56,7 @@ fn fixture() -> (GameLogic, ObjectId, ObjectId, ObjectId) {
     let object = source.host_object_mut(phase_only).unwrap();
     let mut death = HostSlowDeathData::default();
     death.phase = crate::game_logic::host_slow_death::HostSlowDeathPhase::WaitingToSink;
-    object.slow_death = Some(death);
+    object.slow_death = Some(Box::new(death));
     object.health.current = 0.0;
     assert!(!object.status.on_die_started);
     assert!(!source.host_object(inactive).unwrap().status.on_die_started);

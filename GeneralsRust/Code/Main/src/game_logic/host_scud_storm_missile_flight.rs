@@ -1,4 +1,4 @@
-//! Host ScudStormMissile live ballistic flight residual.
+//! Host ScudStormMissile live ballistic flight.
 //!
 //! Wraps `special_power_strikes` MissileAI peels into per-object flight state:
 //! loft → turn → dive → HeightDie, then impact damage residual bookkeeping.
@@ -104,7 +104,7 @@ impl HostScudStormMissileFlightData {
 
         match phase {
             ScudMissileLoftPhase::Loft => {
-                // Climb + advance while no-turn distance residual.
+                // Climb + advance while no-turn distance.
                 let horiz = step * 0.35;
                 if dist_h > 1.0 {
                     new_pos.x += to_target.x / dist_h * horiz;
@@ -180,7 +180,7 @@ pub struct ScudMissileTick {
     pub ignition_fx: bool,
 }
 
-/// Scheduled ClipSize staggered spawn residual.
+/// Scheduled ClipSize staggered spawn.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct PendingScudMissileSpawn {
     pub spawn_frame: u32,

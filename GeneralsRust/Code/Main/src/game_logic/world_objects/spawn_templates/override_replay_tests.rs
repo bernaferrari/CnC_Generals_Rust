@@ -14,7 +14,7 @@ fn module_count(name: &str) -> usize {
 }
 
 #[test]
-fn pending_leftover_override_does_not_replay_add_module() {
+fn pending_override_does_not_replay_add_module() {
     let _main = crate::main_services::MainServicesScope::new();
     let _common = game_engine::common::common_services::CommonServicesScope::new();
     *crate::main_services::main_services()
@@ -24,7 +24,7 @@ fn pending_leftover_override_does_not_replay_add_module() {
         crate::assets::manager::AssetManager::new().unwrap(),
     )));
     let mut logic = GameLogic::new();
-    GameLogic::register_leftover_object_create_overrides_overlay();
+    GameLogic::register_object_create_overrides_overlay();
 
     let name = "ReplayAddModuleProbe";
     let source = tempfile::NamedTempFile::new().unwrap();
@@ -45,8 +45,8 @@ fn pending_leftover_override_does_not_replay_add_module() {
 
     let after_parse = module_count(name);
     assert!(after_parse >= 1, "Common record must overlay AddModule once");
-    logic.apply_pending_leftover_object_override(name);
-    logic.apply_pending_leftover_object_override(name);
-    logic.apply_all_leftover_object_create_overrides();
+    logic.apply_pending_object_override(name);
+    logic.apply_pending_object_override(name);
+    logic.apply_all_object_create_overrides();
     assert_eq!(module_count(name), after_parse, "host lookup replayed AddModule");
 }

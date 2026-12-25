@@ -1,4 +1,4 @@
-//! Host GLA SCUD Launcher residual (area attack + toxin poison field).
+//! Host GLA SCUD Launcher (area attack + toxin poison field).
 //!
 //! - PRIMARY `SCUDLauncherGunExplosive`: area residual
 //!   PrimaryDamage 300 / radius 50 + SecondaryDamage 50 / radius 100.
@@ -22,7 +22,7 @@
 
 #[cfg(test)]
 use super::ObjectId;
-use crate::game_logic::host_toxin_tractor::{AnthraxResidualTier, is_chem_general_template};
+use crate::game_logic::host_toxin_tractor::{AnthraxFieldTier, is_chem_general_template};
 use glam::Vec3;
 #[cfg(test)]
 use serde::{Deserialize, Serialize};
@@ -36,13 +36,13 @@ pub const UPGRADE_GLA_ANTHRAX_BETA: &str = "Upgrade_GLAAnthraxBeta";
 /// Retail Chem_Upgrade_GLAAnthraxGamma.
 pub const UPGRADE_GLA_ANTHRAX_GAMMA: &str = "Chem_Upgrade_GLAAnthraxGamma";
 
-/// Explosive primary residual.
+/// Explosive primary.
 pub const SCUD_EXP_PRIMARY_DAMAGE: f32 = 300.0;
 pub const SCUD_EXP_PRIMARY_RADIUS: f32 = 50.0;
 pub const SCUD_EXP_SECONDARY_DAMAGE: f32 = 50.0;
 pub const SCUD_EXP_SECONDARY_RADIUS: f32 = 100.0;
 
-/// Toxin / Anthrax warhead residual (blast component).
+/// Toxin / Anthrax warhead (blast component).
 pub const SCUD_TOX_PRIMARY_DAMAGE: f32 = 200.0;
 pub const SCUD_TOX_PRIMARY_RADIUS: f32 = 30.0;
 pub const SCUD_TOX_SECONDARY_DAMAGE: f32 = 25.0;
@@ -57,30 +57,30 @@ pub const SCUD_RELOAD_FRAMES: u32 = 300;
 /// Retail PreAttackDelay 500ms → 15 frames (recorded residual only).
 #[cfg(test)]
 pub const SCUD_PRE_ATTACK_FRAMES: u32 = 15;
-/// Retail ClipSize residual.
+/// Retail ClipSize.
 #[cfg(test)]
 pub const SCUD_CLIP_SIZE: u32 = 1;
 /// Retail ScatterRadiusVsInfantry.
 #[cfg(test)]
 pub const SCUD_SCATTER_VS_INFANTRY: f32 = 30.0;
-/// Retail SCUDLauncherGunExplosive DamageType residual.
+/// Retail SCUDLauncherGunExplosive DamageType.
 pub const SCUD_DAMAGE_TYPE: &str = "EXPLOSION";
-/// Retail SCUDLauncherGunExplosive DeathType residual.
+/// Retail SCUDLauncherGunExplosive DeathType.
 pub const SCUD_DEATH_TYPE: &str = "EXPLODED";
-/// Retail ProjectileObject residual.
+/// Retail ProjectileObject.
 #[cfg(test)]
 pub const SCUD_PROJECTILE: &str = "SCUDMissile";
-/// Retail toxin ProjectileDetonationOCL residual.
+/// Retail toxin ProjectileDetonationOCL.
 #[cfg(test)]
 pub const SCUD_TOX_DETONATION_OCL: &str = "OCL_PoisonFieldMedium";
-/// Retail MediumPoisonFieldWeapon DamageType residual.
+/// Retail MediumPoisonFieldWeapon DamageType.
 pub const SCUD_POISON_DAMAGE_TYPE: &str = "POISON";
-/// Retail MediumPoisonFieldWeapon DeathType residual.
+/// Retail MediumPoisonFieldWeapon DeathType.
 pub const SCUD_POISON_DEATH_TYPE: &str = "POISONED";
 /// Logic frames per second (host fixed step).
 #[cfg(test)]
 pub const SCUD_LOGIC_FPS: f32 = 30.0;
-/// Retail BuildCost residual.
+/// Retail BuildCost.
 #[cfg(test)]
 pub const SCUD_BUILD_COST: u32 = 1_200;
 /// BuildTime 15s → 450 frames @ 30 FPS.
@@ -89,7 +89,7 @@ pub const SCUD_BUILD_TIME_FRAMES: u32 = 450;
 
 /// Retail MediumPoisonFieldWeapon PrimaryDamage / radius / lifetime.
 pub const SCUD_POISON_DAMAGE_PER_TICK: f32 = 2.0;
-/// Retail Chem_MediumPoisonFieldWeaponGamma / anthrax-upgraded residual.
+/// Retail Chem_MediumPoisonFieldWeaponGamma / anthrax-upgraded.
 pub const SCUD_POISON_DAMAGE_PER_TICK_UPGRADED: f32 = 2.5;
 pub const SCUD_POISON_RADIUS: f32 = 80.0;
 /// DelayBetweenShots 500ms → 15 frames @ 30 FPS.
@@ -135,7 +135,7 @@ pub fn should_spawn_scud_toxin_field(is_scud: bool, fired_slot: u8) -> bool {
     is_scud && fired_slot == 1
 }
 
-/// Chem General SCUD residual: primary is anthrax warhead (WeaponSet PRIMARY only).
+/// Chem General SCUD: primary is anthrax warhead (WeaponSet PRIMARY only).
 pub fn scud_uses_anthrax_primary(template_name: &str) -> bool {
     is_scud_launcher_template(template_name) && is_chem_general_template(template_name)
 }
@@ -150,10 +150,10 @@ pub fn scud_toxin_warhead_for_slot(template_name: &str, fired_slot: u8) -> bool 
 }
 
 /// MediumPoisonField damage-per-tick residual for SCUD anthrax tier.
-pub fn scud_poison_damage_per_tick(anthrax: AnthraxResidualTier) -> f32 {
+pub fn scud_poison_damage_per_tick(anthrax: AnthraxFieldTier) -> f32 {
     match anthrax {
-        AnthraxResidualTier::None => SCUD_POISON_DAMAGE_PER_TICK,
-        AnthraxResidualTier::Beta | AnthraxResidualTier::Gamma => {
+        AnthraxFieldTier::None => SCUD_POISON_DAMAGE_PER_TICK,
+        AnthraxFieldTier::Beta | AnthraxFieldTier::Gamma => {
             SCUD_POISON_DAMAGE_PER_TICK_UPGRADED
         }
     }
@@ -224,7 +224,7 @@ pub struct HostScudPoisonZone {
     pub expires_frame: u32,
     pub next_tick_frame: u32,
     /// Anthrax residual tier for this field (Beta/Gamma use upgraded DoT).
-    pub anthrax_tier: AnthraxResidualTier,
+    pub anthrax_tier: AnthraxFieldTier,
     pub total_damage_applied: f32,
     pub damage_applications: u32,
     pub objects_destroyed: u32,
@@ -278,7 +278,7 @@ pub struct HostScudPoisonRegistry {
     pub objects_destroyed: u32,
     /// SCUD area residual blasts (explosive or toxin warhead impact).
     pub area_blasts: u32,
-    /// Units hit by SCUD area residual.
+    /// Units hit by SCUD area.
     pub units_hit: u32,
 }
 
@@ -318,7 +318,7 @@ impl HostScudPoisonRegistry {
         source_team: super::Team,
         impact_pos: Vec3,
         activate_frame: u32,
-        anthrax: AnthraxResidualTier,
+        anthrax: AnthraxFieldTier,
     ) -> u32 {
         let id = self.alloc_id();
         let zone = HostScudPoisonZone {
@@ -512,8 +512,8 @@ mod tests {
             0
         ));
         assert!(!scud_toxin_warhead_for_slot("GLAVehicleScudLauncher", 0));
-        assert!((scud_poison_damage_per_tick(AnthraxResidualTier::None) - 2.0).abs() < 0.01);
-        assert!((scud_poison_damage_per_tick(AnthraxResidualTier::Gamma) - 2.5).abs() < 0.01);
+        assert!((scud_poison_damage_per_tick(AnthraxFieldTier::None) - 2.0).abs() < 0.01);
+        assert!((scud_poison_damage_per_tick(AnthraxFieldTier::Gamma) - 2.5).abs() < 0.01);
         assert!(scud_prefer_secondary_vs_infantry(true, true));
         assert!(!scud_prefer_secondary_vs_infantry(true, false));
     }
@@ -526,7 +526,7 @@ mod tests {
             Team::GLA,
             Vec3::new(0.0, 0.0, 0.0),
             0,
-            AnthraxResidualTier::None,
+            AnthraxFieldTier::None,
         );
         assert_eq!(id, 0);
         assert_eq!(reg.zones_spawned, 1);
@@ -536,7 +536,7 @@ mod tests {
             Team::GLA,
             Vec3::new(5.0, 0.0, 0.0),
             0,
-            AnthraxResidualTier::Gamma,
+            AnthraxFieldTier::Gamma,
         );
         assert_eq!(gamma, 1);
         assert!((reg.active_zones()[1].damage_per_tick - 2.5).abs() < 0.01);

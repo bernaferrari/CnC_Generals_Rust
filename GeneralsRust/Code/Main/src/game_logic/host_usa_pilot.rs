@@ -1,4 +1,4 @@
-//! Host USA Pilot residual (eject recrew of unmanned vehicles + EjectPilotDie).
+//! Host USA Pilot (eject recrew of unmanned vehicles + EjectPilotDie).
 //!
 //! - `AmericaInfantryPilot` / AirF_ / CINE_ / TestPilot enter unmanned ground
 //!   vehicles (DISABLED_UNMANNED residual from Jarmen Kell snipe / neutron) →
@@ -57,7 +57,7 @@
 //!
 //! - Pilot body: MaxHealth **100**, VisionRange **150**, ShroudClearingRange **300**,
 //!   StartingLevel **VETERAN**, TransportSlotCount **1**, Mass **5**
-//! - Ejection OCL residual: InvulnerableTime **2000**ms → **60**f, InheritsVeterancy,
+//! - Ejection OCL: InvulnerableTime **2000**ms → **60**f, InheritsVeterancy,
 //!   Ground force Min/Max **2/3** pitch **50–60**, Air force Min/Max **10/12** pitch **50–60**,
 //!   PutInContainer **AmericaParachute**, DeathTypes **ALL -CRUSHED -SPLATTED**,
 //!   ExemptStatus **HIJACKED**, VeterancyLevels **ALL -REGULAR**
@@ -78,10 +78,10 @@ use serde::{Deserialize, Serialize};
 
 pub use generals_sim::damage::DeathOutcome as HostDeathType;
 
-/// Retail pilot template family residual.
+/// Retail pilot template family.
 pub const PILOT_RECREW_AUDIO: &str = "PilotEnterVehicle";
 
-/// Retail OCL_EjectPilotOnGround / OCL_EjectPilotViaParachute ObjectNames residual.
+/// Retail OCL_EjectPilotOnGround / OCL_EjectPilotViaParachute ObjectNames.
 pub const EJECT_PILOT_TEMPLATE: &str = "AmericaInfantryPilot";
 
 /// C++ EjectPilotDie PerUnitSound slots (resolve before queue).
@@ -138,7 +138,7 @@ pub fn auto_find_healing_always_heal_busy_interrupt_live() -> bool {
 
 // --- EjectPilotDie air OCL / isSignificantlyAboveTerrain residual ---
 
-/// Retail GameData.ini Gravity residual.
+/// Retail GameData.ini Gravity.
 pub const HOST_GRAVITY: f32 = -64.0;
 
 /// C++ `Thing::isSignificantlyAboveTerrain` threshold: `-(3*3)*gravity`.
@@ -213,7 +213,7 @@ pub fn parachute_initial_roll_rate() -> f32 {
     -parachute_rate_max_rads_per_frame() * 0.5
 }
 
-/// C++ ParachuteContain open-chute spring/damper residual (one logic frame).
+/// C++ ParachuteContain open-chute spring/damper (one logic frame).
 ///
 /// ```text
 /// pitchRate += (-stiffness * pitch) + (-(damping + altDamp) * pitchRate)
@@ -246,7 +246,7 @@ pub fn tick_parachute_sway(
 
 // --- AmericaParachute bone PARA_COG / PARA_ATTCH / PARA_MAN residual ---
 
-/// Retail AmericaParachute model `PMparacht_SKNc` pristine bone name residual.
+/// Retail AmericaParachute model `PMparacht_SKNc` pristine bone name.
 #[cfg(test)]
 pub const PARACHUTE_BONE_PARA_COG: &str = "PARA_COG";
 /// Retail parachute attach bone (rider hang point on chute).
@@ -276,10 +276,10 @@ pub struct HostParachuteBoneOffsets {
     pub para_man: (f32, f32, f32),
 }
 
-/// Retail AmericaParachute GeometryHeight residual.
+/// Retail AmericaParachute GeometryHeight.
 #[cfg(test)]
 pub const PARACHUTE_GEOMETRY_HEIGHT: f32 = 10.0;
-/// Retail AmericaParachute GeometryMajorRadius residual.
+/// Retail AmericaParachute GeometryMajorRadius.
 #[cfg(test)]
 pub const PARACHUTE_GEOMETRY_MAJOR_RADIUS: f32 = 15.0;
 /// Host residual infantry height for PARA_MAN height-fallback (typical soldier).
@@ -300,7 +300,7 @@ pub fn parachute_host_bone_offsets() -> HostParachuteBoneOffsets {
     }
 }
 
-/// C++ ParachuteContain::updateOffsetsFromBones residual (object-local).
+/// C++ ParachuteContain::updateOffsetsFromBones (object-local).
 ///
 /// Returns `(rider_attach_offset, rider_sway_offset, para_sway_offset)` in
 /// object-local space (host Y-up). Rider attach = para_attch − para_man;
@@ -323,7 +323,7 @@ pub fn parachute_offsets_from_bones(
     (rider_attach, rider_sway, para_sway)
 }
 
-/// C++ `ParachuteContain::calcSwayMtx` residual: rotate around offset pivot.
+/// C++ `ParachuteContain::calcSwayMtx`: rotate around offset pivot.
 ///
 /// Applies roll about X then pitch about Y (C++ In_Place_Pre_Rotate_X/Y) to a
 /// point expressed in object-local space relative to the pivot offset.
@@ -395,7 +395,7 @@ pub fn parachute_rider_presentation_position(
     (logic.0 + delta.0, logic.1 + delta.1, logic.2 + delta.2)
 }
 
-/// Chute drawable presentation residual: identity when freefall / closed;
+/// Chute drawable presentation: identity when freefall / closed;
 /// sway about PARA_COG when open.
 #[cfg(test)]
 pub fn parachute_chute_presentation_delta(
@@ -480,7 +480,7 @@ pub fn pilot_find_vehicle_scan_eligible(
     is_pilot && is_alive && is_idle && is_ai_controlled
 }
 
-/// Whether vehicle health meets PilotFindVehicleUpdate MinHealth residual.
+/// Whether vehicle health meets PilotFindVehicleUpdate MinHealth.
 ///
 /// C++ skips targets with `health < maxHealth * MinHealth` (default 0.5).
 #[cfg(test)]
@@ -504,7 +504,7 @@ pub fn is_pilot_find_vehicle_target(
     recrewable && health_ok && in_scan_range
 }
 
-/// C++ `VeterancyCrateCollide::isValidToExecute` / wouldLikeToCollideWith residual
+/// C++ `VeterancyCrateCollide::isValidToExecute` / wouldLikeToCollideWith
 /// gates used by PilotFindVehicleUpdate module iterate.
 ///
 /// Host residual of:
@@ -551,13 +551,13 @@ pub fn pilot_find_vehicle_same_player_ok(
     same_team || (is_neutral && owner_matches_pilot)
 }
 
-/// C++ `VeterancyCrateCollide::getLevelsToGain` with AddsOwnerVeterancy residual.
+/// C++ `VeterancyCrateCollide::getLevelsToGain` with AddsOwnerVeterancy.
 /// Pilot veterancy rank (Regular=0 → levels 0 blocked; Veteran=1, Elite=2, Heroic=3).
 pub fn pilot_levels_to_gain(pilot_level: VeterancyLevel) -> u8 {
     veterancy_rank(pilot_level)
 }
 
-/// C++ ExperienceTracker::canGainExpForLevel residual.
+/// C++ ExperienceTracker::canGainExpForLevel.
 ///
 /// Gain whatever levels fit up to Heroic (`LEVEL_LAST`). Elite + 2 still
 /// promotes to Heroic; only a Heroic vehicle (or `levels == 0`) is blocked.
@@ -565,7 +565,7 @@ pub fn vehicle_can_gain_exp_for_levels(vehicle_level: VeterancyLevel, levels: u8
     generals_sim::object::veterancy::can_gain_exp_for_level(vehicle_level, i32::from(levels))
 }
 
-/// Combined PilotFindVehicle scan target residual (recrewable + MinHealth + range
+/// Combined PilotFindVehicle scan target (recrewable + MinHealth + range
 /// + CollideModule wouldLikeToCollideWith).
 #[cfg(test)]
 pub fn is_pilot_find_vehicle_collide_target(
@@ -658,7 +658,7 @@ pub fn is_auto_find_healing_template(template_name: &str) -> bool {
         || (n.contains("pathfinder") && (n.contains("america") || n.contains("usa")))
 }
 
-/// C++ Thing::isSignificantlyAboveTerrain residual.
+/// C++ Thing::isSignificantlyAboveTerrain.
 ///
 /// Host: height_above_terrain > -(3*3)*Gravity (576 with Gravity=-64).
 pub fn is_significantly_above_terrain(height_above_terrain: f32) -> bool {
@@ -678,7 +678,7 @@ pub fn should_open_parachute(start_height: f32, current_height: f32) -> bool {
     (start_height - current_height) >= PARACHUTE_OPEN_DIST
 }
 
-/// C++ ParachuteContain low-altitude open fudge residual.
+/// C++ ParachuteContain low-altitude open fudge.
 ///
 /// If `start_height - ground_height < 2 * ParachuteOpenDist`, return a fudged
 /// start height of `ground + 2*OpenDist` so the chute can still open. Otherwise
@@ -718,9 +718,9 @@ pub fn should_apply_parachute_free_fall_damage(
 /// Advance parachute residual sink toward ground (y height axis).
 ///
 /// Returns (new_height, landed). Open-chute residual rate (legacy helper).
-/// Linear parachute sink residual.
+/// Linear parachute sink.
 
-/// Step open-chute XZ toward landingOverride residual.
+/// Step open-chute XZ toward landingOverride.
 ///
 /// Returns (new_x, new_z, moved). Y is driven separately by sink residual.
 pub fn step_parachute_landing_override(
@@ -825,7 +825,7 @@ pub fn is_recrewable_unmanned_vehicle(
     under_construction: bool,
     is_dozer: bool,
 ) -> bool {
-    // Retail VeterancyCrateCollide ForbiddenKindOf = DOZER residual.
+    // Retail VeterancyCrateCollide ForbiddenKindOf = DOZER.
     is_alive && is_vehicle && !is_aircraft && is_unmanned && !under_construction && !is_dozer
 }
 
@@ -868,7 +868,7 @@ pub struct HostUsaPilotRegistry {
     /// PilotFindVehicleUpdate residual auto-scan Enter orders issued.
     #[serde(default)]
     pub find_vehicle_orders: u32,
-    /// Rookie / REGULAR deaths skipped by VeterancyLevels gate residual.
+    /// Rookie / REGULAR deaths skipped by VeterancyLevels gate.
     #[serde(default)]
     pub eject_veterancy_blocks: u32,
     /// PilotFindVehicleUpdate base-center fallback residual moves issued.
@@ -913,7 +913,7 @@ pub struct HostUsaPilotRegistry {
     /// ParachuteContain landingOverride aims armed (DeliverPayload residual).
     #[serde(default)]
     pub landing_overrides: u32,
-    /// Open-chute horizontal steps toward landingOverride residual.
+    /// Open-chute horizontal steps toward landingOverride.
     #[serde(default)]
     pub landing_override_steps: u32,
 }
@@ -1354,9 +1354,9 @@ mod tests {
         assert!(land_ground);
         assert!((ground - 0.0).abs() < 0.01);
 
-        // AmericaParachute OpenDist freefall residual.
+        // AmericaParachute OpenDist freefall.
         assert!((PARACHUTE_OPEN_DIST - 100.0).abs() < 0.001);
-        // Low-altitude open fudge residual (2×OpenDist).
+        // Low-altitude open fudge (2×OpenDist).
         assert!((PARACHUTE_LOW_ALTITUDE_OPEN_MULT - 2.0).abs() < 0.001);
         assert!(parachute_start_height_was_fudged(50.0, 0.0));
         assert!(!parachute_start_height_was_fudged(250.0, 0.0));
@@ -1481,9 +1481,9 @@ mod tests {
 
     #[test]
     fn pilot_find_vehicle_same_player_gates() {
-        // Same team residual.
+        // Same team.
         assert!(pilot_find_vehicle_same_player_ok(true, false, false));
-        // Neutral + matching owner residual.
+        // Neutral + matching owner.
         assert!(pilot_find_vehicle_same_player_ok(false, true, true));
         // Neutral + wrong / unknown owner residual rejects.
         assert!(!pilot_find_vehicle_same_player_ok(false, true, false));
@@ -1493,7 +1493,7 @@ mod tests {
     }
 
     #[test]
-    fn residual_recorders_track_counts() {
+    fn recorders_track_counts() {
         let mut reg = HostUsaPilotRegistry::new();
         reg.record_base_center_move();
         reg.record_auto_heal_order();

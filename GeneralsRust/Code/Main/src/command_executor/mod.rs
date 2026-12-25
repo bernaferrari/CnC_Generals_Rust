@@ -1,5 +1,5 @@
-//! Wave 955: CommandExecutor host_object seal.
-//! Wave 958: host_object dual-read seal (tests + residual).
+//! CommandExecutor host_object seal.
+//! host_object dual-read seal (tests + residual).
 #![allow(
     unused_imports,
     unused_variables,
@@ -26,7 +26,7 @@ use std::collections::{HashMap, HashSet};
 
 /// Command executor that processes game commands.
 ///
-/// Wave 955: host_object/host_objects authority dual-read seal (no presentation dual-read).
+/// host_object/host_objects authority dual-read seal (no presentation dual-read).
 pub struct CommandExecutor<'a> {
     /// Reference to game logic for object manipulation
     game_logic: &'a mut GameLogic,
@@ -67,7 +67,7 @@ mod validate;
 pub use leftover::{
     host_beacon_caption, host_beacon_is_hidden, host_beacon_position_is_hidden,
     host_local_player_can_place_beacon, host_object_is_beacon,
-    take_leftover_dispatch_commands_from_common_stream, tick_live_beacon_client_updates,
+    take_dispatch_commands_from_common_stream, tick_live_beacon_client_updates,
     tick_live_beacon_client_updates_with_effects,
 };
 pub(crate) use leftover::{

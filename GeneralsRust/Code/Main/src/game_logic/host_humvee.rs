@@ -3,7 +3,7 @@
 //! - AmericaVehicleHumvee TransportContain Slots=**5**,
 //!   PassengersAllowedToFire=Yes, AllowInsideKindOf=INFANTRY.
 //! - Upgrade_AmericaTOWMissile already equips ground TOW secondary (host_upgrades).
-//! - TOW air tertiary residual: vs aircraft after TOW research, prefer
+//! - TOW air tertiary: vs aircraft after TOW research, prefer
 //!   `HumveeMissileWeaponAir` (dmg **50** / range **320** / air only).
 //!
 //! - PRIMARY HumveeGun: PrimaryDamage **10**, AttackRange **150**,
@@ -21,7 +21,7 @@
 //! - TurretTurnRate **180**, RecenterTime **5000**ms → **150**f
 //! - HumveeLocomotor Speed **60**, Upgrade_AmericaTOWMissile weapon-set residual
 //!
-//! - HumveeMissile / PatriotMissile MissileAI flight residual (ground TOW non-seek + air TOW seek)
+//! - HumveeMissile / PatriotMissile MissileAI flight (ground TOW non-seek + air TOW seek)
 //! - Ground TOW ScatterRadiusVsInfantry **10** residual miss cone closed (deterministic aim offset)
 
 #[cfg(test)]
@@ -33,13 +33,13 @@ use glam::Vec3;
 #[cfg(test)]
 pub const HUMVEE_LOGIC_FPS: f32 = 30.0;
 
-/// Retail Humvee Missile air tertiary residual.
+/// Retail Humvee Missile air tertiary.
 pub const HUMVEE_MISSILE_WEAPON_AIR: &str = "HumveeMissileWeaponAir";
-/// Retail Humvee primary gun residual.
+/// Retail Humvee primary gun.
 pub const HUMVEE_GUN_WEAPON: &str = "HumveeGun";
-/// Retail Humvee ground TOW residual.
+/// Retail Humvee ground TOW.
 pub const HUMVEE_MISSILE_WEAPON: &str = "HumveeMissileWeapon";
-/// Retail pre-TOW air dummy residual.
+/// Retail pre-TOW air dummy.
 #[cfg(test)]
 pub const HUMVEE_MISSILE_WEAPON_AIR_DUMMY: &str = "HumveeMissileWeaponAirDummy";
 /// Retail TOW upgrade residual name.
@@ -56,7 +56,7 @@ pub const HUMVEE_MISSILE_PROJECTILE: &str = "HumveeMissile";
 #[cfg(test)]
 pub const HUMVEE_AIR_TOW_PROJECTILE: &str = "PatriotMissile";
 
-/// HumveeMissile MissileAI InitialVelocity residual (dist/sec).
+/// HumveeMissile MissileAI InitialVelocity (dist/sec).
 #[cfg(test)]
 pub const HUMVEE_GROUND_TOW_MISSILE_INITIAL_VELOCITY: f32 = 150.0;
 /// HumveeMissile FuelLifetime 1000ms → 30 frames @ 30 FPS.
@@ -64,14 +64,14 @@ pub const HUMVEE_GROUND_TOW_MISSILE_INITIAL_VELOCITY: f32 = 150.0;
 pub const HUMVEE_GROUND_TOW_MISSILE_FUEL_MS: u32 = 1_000;
 #[cfg(test)]
 pub const HUMVEE_GROUND_TOW_MISSILE_FUEL_FRAMES: u32 = 30;
-/// HumveeMissile DistanceToTravelBeforeTurning residual.
+/// HumveeMissile DistanceToTravelBeforeTurning.
 #[cfg(test)]
 pub const HUMVEE_GROUND_TOW_MISSILE_TURN_DISTANCE: f32 = 3.0;
-/// HumveeMissile TryToFollowTarget residual.
+/// HumveeMissile TryToFollowTarget.
 #[cfg(test)]
 pub const HUMVEE_GROUND_TOW_MISSILE_SEEK: bool = false;
 
-/// PatriotMissile (air TOW) InitialVelocity residual (dist/sec).
+/// PatriotMissile (air TOW) InitialVelocity (dist/sec).
 #[cfg(test)]
 pub const HUMVEE_AIR_TOW_MISSILE_INITIAL_VELOCITY: f32 = 50.0;
 /// PatriotMissile FuelLifetime 10000ms → 300 frames.
@@ -79,72 +79,72 @@ pub const HUMVEE_AIR_TOW_MISSILE_INITIAL_VELOCITY: f32 = 50.0;
 pub const HUMVEE_AIR_TOW_MISSILE_FUEL_MS: u32 = 10_000;
 #[cfg(test)]
 pub const HUMVEE_AIR_TOW_MISSILE_FUEL_FRAMES: u32 = 300;
-/// PatriotMissile DistanceToTravelBeforeTurning residual.
+/// PatriotMissile DistanceToTravelBeforeTurning.
 #[cfg(test)]
 pub const HUMVEE_AIR_TOW_MISSILE_TURN_DISTANCE: f32 = 5.0;
-/// PatriotMissile DistanceToTargetForLock residual.
+/// PatriotMissile DistanceToTargetForLock.
 #[cfg(test)]
 pub const HUMVEE_AIR_TOW_MISSILE_LOCK_DISTANCE: f32 = 100.0;
-/// PatriotMissile TryToFollowTarget residual.
+/// PatriotMissile TryToFollowTarget.
 #[cfg(test)]
 pub const HUMVEE_AIR_TOW_MISSILE_SEEK: bool = true;
-/// Cruise speed residual (WeaponSpeed listed 600; ignored for projectile — use InitialVelocity cruise).
+/// Cruise speed (WeaponSpeed listed 600; ignored for projectile — use InitialVelocity cruise).
 #[cfg(test)]
 pub const HUMVEE_TOW_MISSILE_CRUISE_SPEED: f32 = 600.0;
 
-/// Retail TransportContain Slots residual.
+/// Retail TransportContain Slots.
 pub const HUMVEE_TRANSPORT_SLOTS: usize = 5;
-/// Retail TransportSlotCount residual (slots this vehicle takes when carried).
+/// Retail TransportSlotCount (slots this vehicle takes when carried).
 #[cfg(test)]
 pub const HUMVEE_TRANSPORT_SLOT_COUNT: u32 = 3;
-/// Retail PassengersAllowedToFire residual.
+/// Retail PassengersAllowedToFire.
 #[cfg(test)]
 pub const HUMVEE_PASSENGERS_ALLOWED_TO_FIRE: bool = true;
-/// Retail AllowInsideKindOf = INFANTRY residual (vehicles not allowed).
+/// Retail AllowInsideKindOf = INFANTRY (vehicles not allowed).
 #[cfg(test)]
 pub const HUMVEE_ALLOW_INSIDE_INFANTRY_ONLY: bool = true;
-/// Retail DamagePercentToUnits residual (percent).
+/// Retail DamagePercentToUnits (percent).
 pub const HUMVEE_DAMAGE_PERCENT_TO_UNITS: f32 = 100.0;
-/// Retail ExitDelay residual (msec).
+/// Retail ExitDelay (msec).
 #[cfg(test)]
 pub const HUMVEE_EXIT_DELAY_MS: u32 = 250;
 /// ExitDelay 250ms → 8 frames @ 30 FPS.
 pub const HUMVEE_EXIT_DELAY_FRAMES: u32 = 8;
-/// Retail NumberOfExitPaths residual.
+/// Retail NumberOfExitPaths.
 pub const HUMVEE_NUMBER_OF_EXIT_PATHS: u32 = 3;
-/// Retail GoAggressiveOnExit residual.
+/// Retail GoAggressiveOnExit.
 #[cfg(test)]
 pub const HUMVEE_GO_AGGRESSIVE_ON_EXIT: bool = true;
 
-/// Retail HumveeGun PrimaryDamage residual.
+/// Retail HumveeGun PrimaryDamage.
 pub const HUMVEE_GUN_DAMAGE: f32 = 10.0;
-/// Retail HumveeGun AttackRange residual.
+/// Retail HumveeGun AttackRange.
 pub const HUMVEE_GUN_RANGE: f32 = 150.0;
-/// Retail HumveeGun DelayBetweenShots residual (msec).
+/// Retail HumveeGun DelayBetweenShots (msec).
 #[cfg(test)]
 pub const HUMVEE_GUN_DELAY_MS: u32 = 200;
 /// Delay 200ms → 6 frames @ 30 FPS.
 #[cfg(test)]
 pub const HUMVEE_GUN_DELAY_FRAMES: u32 = 6;
-/// Retail HumveeGun WeaponSpeed residual.
+/// Retail HumveeGun WeaponSpeed.
 #[cfg(test)]
 pub const HUMVEE_GUN_WEAPON_SPEED: f32 = 600.0;
 
-/// Retail HumveeMissileWeapon (ground TOW) PrimaryDamage residual.
+/// Retail HumveeMissileWeapon (ground TOW) PrimaryDamage.
 pub const HUMVEE_GROUND_TOW_DAMAGE: f32 = 30.0;
-/// Retail HumveeMissileWeapon PrimaryDamageRadius residual.
+/// Retail HumveeMissileWeapon PrimaryDamageRadius.
 #[cfg(test)]
 pub const HUMVEE_GROUND_TOW_RADIUS: f32 = 5.0;
-/// Retail HumveeMissileWeapon AttackRange residual.
+/// Retail HumveeMissileWeapon AttackRange.
 #[cfg(test)]
 pub const HUMVEE_GROUND_TOW_RANGE: f32 = 150.0;
-/// Retail DelayBetweenShots residual (msec).
+/// Retail DelayBetweenShots (msec).
 #[cfg(test)]
 pub const HUMVEE_GROUND_TOW_DELAY_MS: u32 = 1_000;
 /// Delay 1000ms → 30 frames @ 30 FPS.
 #[cfg(test)]
 pub const HUMVEE_GROUND_TOW_DELAY_FRAMES: u32 = 30;
-/// Retail ClipReloadTime residual (msec).
+/// Retail ClipReloadTime (msec).
 #[cfg(test)]
 pub const HUMVEE_GROUND_TOW_CLIP_RELOAD_MS: u32 = 2_000;
 /// ClipReload 2000ms → 60 frames @ 30 FPS.
@@ -153,32 +153,32 @@ pub const HUMVEE_GROUND_TOW_CLIP_RELOAD_FRAMES: u32 = 60;
 /// Residual full ground TOW cycle = Delay + ClipReload → 90 frames.
 #[cfg(test)]
 pub const HUMVEE_GROUND_TOW_CYCLE_FRAMES: u32 = 90;
-/// Retail ClipSize residual.
+/// Retail ClipSize.
 #[cfg(test)]
 pub const HUMVEE_GROUND_TOW_CLIP_SIZE: u32 = 1;
-/// Retail ScatterRadiusVsInfantry residual.
+/// Retail ScatterRadiusVsInfantry.
 #[cfg(test)]
 pub const HUMVEE_GROUND_TOW_SCATTER_VS_INFANTRY: f32 = 10.0;
-/// Retail ground TOW WeaponSpeed residual.
+/// Retail ground TOW WeaponSpeed.
 #[cfg(test)]
 pub const HUMVEE_GROUND_TOW_WEAPON_SPEED: f32 = 600.0;
 
-/// Retail HumveeMissileWeaponAir PrimaryDamage residual.
+/// Retail HumveeMissileWeaponAir PrimaryDamage.
 #[cfg(test)]
 pub const HUMVEE_AIR_TOW_DAMAGE: f32 = 50.0;
-/// Retail HumveeMissileWeaponAir PrimaryDamageRadius residual.
+/// Retail HumveeMissileWeaponAir PrimaryDamageRadius.
 #[cfg(test)]
 pub const HUMVEE_AIR_TOW_RADIUS: f32 = 5.0;
-/// Retail HumveeMissileWeaponAir AttackRange residual.
+/// Retail HumveeMissileWeaponAir AttackRange.
 #[cfg(test)]
 pub const HUMVEE_AIR_TOW_RANGE: f32 = 320.0;
-/// Retail DelayBetweenShots residual (msec).
+/// Retail DelayBetweenShots (msec).
 #[cfg(test)]
 pub const HUMVEE_AIR_TOW_DELAY_MS: u32 = 1_000;
 /// Delay 1000ms → 30 frames.
 #[cfg(test)]
 pub const HUMVEE_AIR_TOW_DELAY_FRAMES: u32 = 30;
-/// Retail ClipReloadTime residual (msec).
+/// Retail ClipReloadTime (msec).
 #[cfg(test)]
 pub const HUMVEE_AIR_TOW_CLIP_RELOAD_MS: u32 = 2_000;
 /// ClipReload 2000ms → 60 frames.
@@ -188,41 +188,41 @@ pub const HUMVEE_AIR_TOW_CLIP_RELOAD_FRAMES: u32 = 60;
 /// Use 30 frames (Delay) + 60 frames (reload) collapsed to 90.
 #[cfg(test)]
 pub const HUMVEE_AIR_TOW_CYCLE_FRAMES: u32 = 90;
-/// Retail air TOW WeaponSpeed residual.
+/// Retail air TOW WeaponSpeed.
 #[cfg(test)]
 pub const HUMVEE_AIR_TOW_WEAPON_SPEED: f32 = 600.0;
-/// Retail air dummy PrimaryDamage residual.
+/// Retail air dummy PrimaryDamage.
 #[cfg(test)]
 pub const HUMVEE_AIR_DUMMY_DAMAGE: f32 = 0.0001;
-/// Retail air dummy AttackRange residual.
+/// Retail air dummy AttackRange.
 #[cfg(test)]
 pub const HUMVEE_AIR_DUMMY_RANGE: f32 = 320.0;
 
-/// Retail MaxHealth residual.
+/// Retail MaxHealth.
 #[cfg(test)]
 pub const HUMVEE_MAX_HEALTH: f32 = 240.0;
-/// Retail VisionRange residual.
+/// Retail VisionRange.
 #[cfg(test)]
 pub const HUMVEE_VISION_RANGE: f32 = 150.0;
-/// Retail ShroudClearingRange residual.
+/// Retail ShroudClearingRange.
 #[cfg(test)]
 pub const HUMVEE_SHROUD_CLEARING_RANGE: f32 = 320.0;
-/// Retail BuildCost residual.
+/// Retail BuildCost.
 #[cfg(test)]
 pub const HUMVEE_BUILD_COST: u32 = 700;
-/// Retail BuildTime residual (seconds).
+/// Retail BuildTime (seconds).
 #[cfg(test)]
 pub const HUMVEE_BUILD_TIME_SEC: f32 = 10.0;
-/// Retail TurretTurnRate residual (degrees/sec).
+/// Retail TurretTurnRate (degrees/sec).
 #[cfg(test)]
 pub const HUMVEE_TURRET_TURN_RATE: f32 = 180.0;
-/// Retail RecenterTime residual (msec).
+/// Retail RecenterTime (msec).
 #[cfg(test)]
 pub const HUMVEE_TURRET_RECENTER_MS: u32 = 5_000;
 /// RecenterTime 5000ms → 150 frames @ 30 FPS.
 #[cfg(test)]
 pub const HUMVEE_TURRET_RECENTER_FRAMES: u32 = 150;
-/// Retail HumveeLocomotor Speed residual.
+/// Retail HumveeLocomotor Speed.
 #[cfg(test)]
 pub const HUMVEE_LOCOMOTOR_SPEED: f32 = 60.0;
 
@@ -274,14 +274,14 @@ pub fn humvee_air_tow_missile_step_speed(ignited: bool) -> f32 {
     }
 }
 
-/// Estimated flight frames for ground TOW straight-line residual.
+/// Estimated flight frames for ground TOW straight-line.
 #[cfg(test)]
 pub fn humvee_ground_tow_flight_frames(distance: f32) -> u32 {
     let step = humvee_ground_tow_missile_step_speed(true).max(0.001);
     (distance / step).ceil() as u32
 }
 
-/// Estimated flight frames for air TOW residual.
+/// Estimated flight frames for air TOW.
 #[cfg(test)]
 pub fn humvee_air_tow_flight_frames(distance: f32) -> u32 {
     let step = humvee_air_tow_missile_step_speed(true).max(0.001);

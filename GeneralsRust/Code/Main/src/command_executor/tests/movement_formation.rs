@@ -712,7 +712,7 @@ fn script_team_guard_includes_turret_and_stunned() {
 }
 
 #[test]
-fn patrol_enables_auto_acquire_hunt_residual() {
+fn patrol_enables_auto_acquire_hunt() {
     use super::CommandExecutor;
     use crate::command_system::CommandResult;
     use crate::game_logic::{AIState, GameLogic, KindOf, Team, ThingTemplate};
@@ -941,7 +941,7 @@ fn override_special_power_destination_stores() {
             exec.execute_override_special_power_destination(&[id], loc) == CommandResult::Success);
     }
     let o = logic.host_object(id).unwrap();
-    assert_eq!(o.special_power_override_destination, Some(loc));
+    assert_eq!(o.special_powers.override_destination, Some(loc));
 }
 
 #[test]
@@ -1113,7 +1113,7 @@ fn spectre_gunship_click_steers_producer_orbit_and_override_target() {
     {
         let g = logic.host_object_mut(gunship).unwrap();
         g.producer_id = Some(caster);
-        g.spectre_gunship_update = Some(HostSpectreGunshipUpdateData::initiate_at(fire_pos));
+        g.spectre_gunship_update = Some(Box::new(HostSpectreGunshipUpdateData::initiate_at(fire_pos)));
     }
     logic
         .special_power_strikes
@@ -1887,14 +1887,14 @@ fn special_power_source_object() {
                 ..Weapon::default()
             },
         );
-        a.special_power_cooldowns
+        a.special_powers.cooldowns
             .insert(SpecialPowerType::SpySatellite, 0.0);
     }
     // Ensure mover has no weapon / no SP map entry.
     {
         let m = logic.host_object_mut(mover).unwrap();
         m.weapon = None;
-        m.special_power_cooldowns.clear();
+        m.special_powers.cooldowns.clear();
     }
     let exec = CommandExecutor::new(&mut logic, 0);
     let sp = exec.special_power_source_object(&[mover, attacker], &SpecialPowerType::SpySatellite);
@@ -2096,12 +2096,12 @@ fn command_button_source_scans_special_power_type_not_readiness_capability() {
     logic
         .host_object_mut(ready)
         .expect("ready")
-        .special_power_cooldowns
+        .special_powers.cooldowns
         .insert(SpecialPowerType::SpySatellite, 0.0);
     logic
         .host_object_mut(unready)
         .expect("unready")
-        .special_power_cooldowns
+        .special_powers.cooldowns
         .clear();
 
     let exec = CommandExecutor::new(&mut logic, 0);

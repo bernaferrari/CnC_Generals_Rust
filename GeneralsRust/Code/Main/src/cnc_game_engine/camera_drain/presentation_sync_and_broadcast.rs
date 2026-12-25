@@ -201,13 +201,13 @@ impl CnCGameEngine {
         Ok(observations)
     }
 
-    /// Wave 590: boot/render residual — freeze a PresentationFrame if none installed.
+    /// boot/render residual — freeze a PresentationFrame if none installed.
     /// Ensures execute never dual-reads live GameLogic mid-draw.
     #[inline]
     pub(in crate::cnc_game_engine) fn host_ensure_presentation_frame_for_render(
         &mut self,
     ) -> Result<(), String> {
-        // Wave 590: boot presentation seed residual.
+        // Boot presentation seed.
         if self.last_presentation_frame.is_some() {
             return Ok(());
         }
@@ -239,16 +239,16 @@ impl CnCGameEngine {
         Ok(())
     }
 
-    /// Wave 600: post-presentation client residual (camera/audio/UI/popup/music).
+    /// Post-presentation client (camera/audio/UI/popup/music).
     ///
     /// After HUD apply: non-Menu camera + SFX cleanup, InGame UI projection,
     /// script camera residual, and presentation-or-boot popup/music/movies.
-    pub(in crate::cnc_game_engine) fn host_tick_post_presentation_client_residuals(
+    pub(in crate::cnc_game_engine) fn host_tick_post_presentation_client(
         &mut self,
         visual_dt: f32,
         dt: f32,
     ) {
-        // Wave 600: post-presentation client residual.
+        // Post-presentation client.
         // C++ GameClient.cpp:560-565 — snow + Anim2D every client frame.
         self.host_update_cpp_snow_and_anim2d();
         // Update camera
@@ -273,21 +273,21 @@ impl CnCGameEngine {
             self.apply_pending_script_camera_requests();
         }
 
-        // Wave 571: presentation-or-boot popup/music residual via helpers.
+        // Presentation-or-boot popup/music residual via helpers.
         if let Some(pres) = self.last_presentation_frame.clone() {
-            self.apply_presentation_popup_music_residual(&pres);
-            // Presentation movie residual: play via GameClient script display, then drain.
-            self.apply_presentation_movie_residual(&pres);
+            self.apply_presentation_popup_music(&pres);
+            // Presentation movie: play via GameClient script display, then drain.
+            self.apply_presentation_movie(&pres);
         } else {
-            self.apply_boot_popup_music_residual();
-            // Wave 567: boot residual movies via helper (no presentation frame).
-            self.apply_boot_movie_residual();
+            self.apply_boot_popup_music();
+            // Boot residual movies via helper (no presentation frame).
+            self.apply_boot_movie();
         }
     }
 
     /// Deliver each match outcome event once. The latest presentation frame
     /// supplies roster labels while the active world owns the pending events.
-    pub(in crate::cnc_game_engine) fn host_broadcast_match_outcome_residuals(&mut self) {
+    pub(in crate::cnc_game_engine) fn host_broadcast_match_outcome(&mut self) {
         let world = self.host_game_logic_mut();
         let defeated_players = world.take_defeat_events();
         let alliance_events = world.take_alliance_events();
@@ -305,14 +305,14 @@ impl CnCGameEngine {
                 );
                 info!("Player {} ({}) has been defeated", player.name, player_id);
                 self.host_push_info_message(&message);
-                // Wave 539: presentation freeze → HUD radar + audio (no GameLogic dual-write).
+                // Presentation freeze → HUD radar + audio (no GameLogic dual-write).
                 self.notify_presentation_ui_message(&message);
             } else if self.last_presentation_frame.is_some() {
-                // Wave 542: freeze installed but roster miss — fail-closed id-only
+                // Freeze installed but roster miss — fail-closed id-only
                 // (no GameLogic dual-write mid-frame).
                 info!("Player {} has been defeated", player_id);
             } else if let Some(player) = self.ui_player_info(player_id) {
-                // Wave 237: defeat UI prefers presentation roster helper (boot residual only; no presentation freeze).
+                // Defeat UI prefers presentation roster helper (boot residual only; no presentation freeze).
                 let message = localization::localize_with_args(
                     "hud.message.player_defeated",
                     "{player} has been defeated!",
@@ -320,10 +320,10 @@ impl CnCGameEngine {
                 );
                 info!("Player {} ({}) has been defeated", player.name, player_id);
                 self.host_push_info_message(&message);
-                // Wave 566: boot residual via notify_boot_ui_message helper.
+                // Boot residual via notify_boot_ui_message helper.
                 self.notify_boot_ui_message(&message, Some(player.team));
             } else {
-                // Fail-closed id-only residual.
+                // Fail-closed id-only.
                 info!("Player {} has been defeated", player_id);
             }
             // C++ VictoryConditions.cpp:201-214 — first local defeat
@@ -341,7 +341,7 @@ impl CnCGameEngine {
             }
         }
 
-        // Wave 553: prefer presentation local_player residual when installed.
+        // Prefer presentation local_player residual when installed.
         let local_player_id = self.presentation_or_boot_local_player_id();
         let mut observer_notified = false;
         for event in alliance_events {
@@ -374,14 +374,14 @@ impl CnCGameEngine {
 
             let message = localization::localize(key, fallback);
             self.host_push_info_message(&message);
-            // Wave 538: when presentation freeze is installed, route radar/UI SFX
+            // When presentation freeze is installed, route radar/UI SFX
             // through HUD + audio subsystem (no GameLogic dual-write mid-frame).
             // Boot/menu residual still uses host queue/play_ui_sound.
             if self.last_presentation_frame.is_some() {
-                // Wave 538/539: shared presentation UI notify residual.
+                // Shared presentation UI notify.
                 self.notify_presentation_ui_message(&message);
             } else {
-                // Wave 566: boot residual via notify_boot_ui_message helper.
+                // Boot residual via notify_boot_ui_message helper.
                 let team = self.ui_player_team(event.player_id);
                 self.notify_boot_ui_message(&message, team);
             }
@@ -398,13 +398,13 @@ impl CnCGameEngine {
         // or request_state_change(Victory/Defeat) via presentation_or_boot_victory_winner.
     }
 
-    /// Wave 598: InGame HUD presentation residual.
+    /// InGame HUD presentation.
     ///
     /// Prefers last presentation freeze for HUD/EVA/ControlBar; boot residual
     /// without freeze uses `ui_local_economy`. Also advances HUD/diplomacy/chat
     /// panels and placement cursors for the InGame state only.
     pub(in crate::cnc_game_engine) fn host_apply_ingame_hud_from_presentation(&mut self, dt: f32) {
-        // Wave 598: InGame HUD presentation residual.
+        // InGame HUD presentation.
         if self.current_state != GameState::InGame {
             return;
         }
@@ -419,7 +419,7 @@ impl CnCGameEngine {
             #[cfg(feature = "game_client")]
             self.host_apply_presentation_control_bar(&pres, &selection);
         } else {
-            // Wave 238: boot residual via ui_local_economy (no &Player dual-read).
+            // Boot residual via ui_local_economy (no &Player dual-read).
             let (money, power, max_power) = self.ui_local_economy();
             self.game_hud_mut()
                 .update_resources(money, power, max_power);
@@ -490,7 +490,7 @@ impl CnCGameEngine {
         )?;
         // Native ControlBar pause requests are admitted once by
         // host_tick_control_bar_bridge; never poll a standalone Core UI queue.
-        // Wave 589: presentation finalize residual.
+        // Presentation finalize.
         // Client particle systems are created at their authored source point
         // (FXList.cpp:580-584); presentation frames only observe them.
         let mut pres = self.host_build_sim_presentation(true)?;
@@ -531,15 +531,15 @@ impl CnCGameEngine {
         self.last_tick_meta = Some(tick_meta);
         self.render_pipeline
             .set_presentation_frame(self.last_presentation_frame.clone());
-        // Wave 844: keep host sim residuals current for freeze-miss peels.
-        self.host_refresh_match_sim_residuals_from_logic();
+        // Keep host sim residuals current for freeze-miss peels.
+        self.host_refresh_match_sim_from_logic();
 
-        // Wave 568: InGame script FPS residual via helper.
-        self.apply_ingame_script_fps_limit_residual();
+        // InGame script FPS residual via helper.
+        self.apply_ingame_script_fps_limit();
         Ok(())
     }
 
-    /// Wave 586/587: GameClient presentation shell tick residual.
+    /// GameClient presentation shell tick.
     ///
     /// Host path:
     /// 1. advances client device residual from Main-injected THE_MOUSE/THE_KEYBOARD
@@ -552,7 +552,7 @@ impl CnCGameEngine {
     /// - Main owns audio dispatch from PresentationFrame (no dual `update_audio`)
     /// - Main `RenderPipeline` is sole 3D present (no dual `draw_display`)
     /// - full `update()` also `finish_frame_timing` sleeps — would double-pace host frames
-    /// Wave 876: `update_presentation_shell` no longer sleeps; Main sole frame pace.
+    /// `update_presentation_shell` no longer sleeps; Main sole frame pace.
     /// Dual-world registry path remains available inside GameClient when
     /// `OBJECT_REGISTRY` is populated (opt-in bridge); production host keeps it empty.
     #[cfg(feature = "game_client")]
@@ -585,7 +585,7 @@ impl CnCGameEngine {
         // Extra presents with the same host frame freeze drawable/FX time.
         // The actual client frame is admitted before each logic step, including catch-up.
         // Presentation must retain the last executed frame rather than the next logic frame.
-        // Wave 587: process Main-injected device state before shell UI residual.
+        // Process Main-injected device state before shell UI.
         // inject_game_client_* already wrote this client's devices from OS events;
         // update_input only runs Keyboard/Mouse::update bookkeeping (no second OS poll).
         if let Err(err) = self.game_client.update_input() {
@@ -697,7 +697,7 @@ impl CnCGameEngine {
                 pres.military_caption_remaining_ms,
                 pres.frame.0,
             );
-            // Wave 1060: floating cash/text residual → InGameUI (keep vanish phase).
+            // Floating cash/text residual → InGameUI (keep vanish phase).
             let floating: Vec<(String, [f32; 3], (u8, u8, u8, u8), u32, u32)> = pres
                 .floating_texts
                 .iter()
@@ -772,7 +772,7 @@ impl CnCGameEngine {
                 pres.cinematic_text_remaining_ms,
                 pres.cinematic_font.as_deref(),
             );
-            // Wave 964: selection residual for InGameUI host empty dual-world path.
+            // Selection residual for InGameUI host empty dual-world path.
             let selected = if pres.selected.len() <= 8 {
                 SelectedLookup::Slice(&pres.selected)
             } else {
@@ -817,7 +817,7 @@ impl CnCGameEngine {
                                         &self.kind_name_cache,
                                         &o.kind_of,
                                     ),
-                                    // Wave 1040: selection HUD legality residual.
+                                    // Selection HUD legality.
                                     destroyed: o.destroyed,
                                     sold: o.sold,
                                     unselectable: o.unselectable,
@@ -832,8 +832,8 @@ impl CnCGameEngine {
                     .apply_presentation_selection_residual(sel_units);
             }
 
-            // Wave 966: full unit catalog residual for host select-similar.
-            // Wave 1055: reverse map object_id → control group (lowest group wins).
+            // Full unit catalog residual for host select-similar.
+            // Reverse map object_id → control group (lowest group wins).
             let empty_hotkeys = game_engine::common::fast_hash::FxHashMap::default();
             let fallback_hotkeys: game_engine::common::fast_hash::FxHashMap<u32, i8>;
             let (object_hotkey_group, supply_box_value) = if let Some(meta) = &tick_meta {
@@ -1013,7 +1013,7 @@ impl CnCGameEngine {
                         .finish_presentation_unit_catalog_sync(drawable_stamps_changed);
                 }
             }
-            // Wave 968: local team residual for host mouseover/ownership path.
+            // Local team residual for host mouseover/ownership path.
             let local_team = self.presentation_or_boot_local_team().get_name();
             let local_team_unchanged = self
                 .game_client
@@ -1025,7 +1025,7 @@ impl CnCGameEngine {
             }
         }
         // PRES_SHELL_ONLY_DRAWABLE_TICK: client modules via update_drawables_local.
-        // Wave 862: presentation pose/shroud/caption residual already applied above.
+        // Presentation pose/shroud/caption residual already applied above.
         // Do not call full update_drawables — double-ticks and overwrites presentation FOW.
         // Boot/loading without freeze still uses the same shell tick (empty registry early-out).
         let frames = game_client::core::game_client::NativeParticleFrames {
@@ -1505,7 +1505,7 @@ mod catalog_in_place_tests {
         );
         assert!(catalog_entry_matches_object(&entry, &churned, hotkey, supply, caption));
 
-        // Caption and hotkey residuals.
+        // Caption and hotkey.
         assert!(!catalog_entry_matches_object(&entry, &churned, 4, supply, caption));
         assert!(!catalog_entry_matches_object(&entry, &churned, hotkey, supply, "other"));
     }

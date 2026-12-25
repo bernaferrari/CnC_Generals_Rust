@@ -112,7 +112,7 @@ impl CnCGameEngine {
     /// the logic-frame command phase. Keep this drain for tests and runtime
     /// harnesses that intentionally exercise the pre-cutover synchronous path.
     pub(super) fn host_process_commands_with_command_sound(&mut self) {
-        // Wave 576/870/914/915/918/932: process + Command SFX via command-pipeline authority.
+        // Process + Command SFX via command-pipeline authority.
         // Empty queue skips process dual-write and Command SFX (no has_pending dual-read).
         if !self
             .host_apply_command_pipeline_op(crate::game_logic::CommandPipelineOp::ProcessIfNeeded)
@@ -122,11 +122,11 @@ impl CnCGameEngine {
         self.play_sound_effect(SoundType::Command);
         // Skip mid-command stamp when presentation freeze owns clocks.
         if self.last_presentation_frame.is_none() {
-            self.host_stamp_sim_timing_residuals();
+            self.host_stamp_sim_timing();
         }
     }
 
-    /// Wave 584: host queue-command residual (no immediate process flush).
+    /// Host queue-command (no immediate process flush).
     #[inline]
     pub(super) fn host_queue_command(&mut self, command: crate::command_system::GameCommand) {
         if let Some(session) = self.live_multiplayer.as_ref() {
@@ -135,7 +135,7 @@ impl CnCGameEngine {
             }
             return;
         }
-        // Wave 584/872/874/916/932: host queue residual via command-pipeline authority.
+        // Host queue residual via command-pipeline authority.
         // Queue-only path does not stamp sim timing — process/tick residuals own clocks.
         let _ = self
             .game_logic
@@ -225,13 +225,13 @@ impl CnCGameEngine {
         &mut self,
         command: crate::command_system::GameCommand,
     ) {
-        // Wave 576/578/871/914/918/922/932: silent queue+process via command-pipeline authority.
+        // Silent queue+process via command-pipeline authority.
         // Skip mid-command stamp when presentation freeze owns clocks.
         let processed = self.host_apply_command_pipeline_op(
             crate::game_logic::CommandPipelineOp::QueueAndProcess { command },
         );
         if processed && self.last_presentation_frame.is_none() {
-            self.host_stamp_sim_timing_residuals();
+            self.host_stamp_sim_timing();
         }
     }
 
@@ -331,7 +331,7 @@ impl CnCGameEngine {
     }
 
     pub(super) fn host_set_paused_with_music(&mut self, paused: bool, pause_music: bool) {
-        // Wave 575/601/867/892/913/933: pause residual via session-control authority.
+        // Pause residual via session-control authority.
         // Engine.game_paused and GameLogic.is_paused must stay one flag like C++
         // GameEngine.cpp:749. The residual skip only avoids rewriting the host
         // latch; the session-control op must still land or a leftover quit/load
@@ -355,71 +355,71 @@ impl CnCGameEngine {
         let script_frozen = if let Some(pres) = self.last_presentation_frame.as_ref() {
             pres.time_frozen_for_simulation
         } else {
-            // Wave 902: fail-closed boot residual (no is_time_frozen dual-read).
+            // Fail-closed boot (no is_time_frozen dual-read).
             false
         };
         self.host_match_time_frozen = Some(script_frozen || paused);
     }
 
     pub(super) fn boot_local_player_id_from_host(&self) -> u32 {
-        // Wave 574/892/897: prefer stamped host_match_local_player_id before host residual.
+        // Prefer stamped host_match_local_player_id before host.
         if let Some(id) = self.host_match_local_player_id {
             return id;
         }
-        // Wave 897: host current_player_id residual (no player_exists/min_player dual-read).
+        // Host current_player_id (no player_exists/min_player dual-read).
         self.current_player_id
     }
 
     /// Local/human player id for UI command issue. Prefers presentation freeze.
-    /// Wave 574: boot path via `boot_local_player_id_from_host`.
-    /// Wave 607: via `host_local_player_id_for_ui`.
+    /// Boot path via `boot_local_player_id_from_host`.
+    /// Via `host_local_player_id_for_ui`.
     pub(super) fn local_player_id_for_ui(&self) -> u32 {
-        // Wave 607: thin wrapper — UI residual via host helper.
+        // Thin wrapper — UI residual via host helper.
         self.host_local_player_id_for_ui()
     }
 
     /// Local/human player id for UI command issue. Prefers presentation freeze.
-    /// Wave 574: boot path via `boot_local_player_id_from_host`.
+    /// Boot path via `boot_local_player_id_from_host`.
     pub(super) fn host_local_player_id_for_ui(&self) -> u32 {
-        // Wave 607: host UI residual helper.
-        // Wave 240/555: presentation freeze owns local player residual when installed.
+        // Host UI residual helper.
+        // Presentation freeze owns local player residual when installed.
         if self.last_presentation_frame.is_some() {
             return self
                 .presentation_or_boot_local_player_id()
                 .unwrap_or(self.current_player_id);
         }
-        // Wave 574: boot residual via shared host probe helper.
+        // Boot residual via shared host probe helper.
         self.boot_local_player_id_from_host()
     }
 
     /// Local team for UI. Prefers presentation freeze.
-    /// Wave 607: via `host_local_team_for_ui`.
+    /// Via `host_local_team_for_ui`.
     pub(super) fn local_team_for_ui(&self) -> crate::game_logic::Team {
-        // Wave 607: thin wrapper — UI residual via host helper.
+        // Thin wrapper — UI residual via host helper.
         self.host_local_team_for_ui()
     }
 
     /// Local team for UI. Prefers presentation freeze.
     pub(super) fn host_local_team_for_ui(&self) -> crate::game_logic::Team {
-        // Wave 607: host UI residual helper.
-        // Wave 240/555: via presentation_or_boot_local_team helper.
+        // Host UI residual helper.
+        // Via presentation_or_boot_local_team helper.
         self.presentation_or_boot_local_team()
     }
 
-    /// Wave 573: boot residual player roster probe (no presentation freeze).
+    /// Boot residual player roster probe (no presentation freeze).
     /// Shared by `ui_player_info` and `presentation_or_boot_diplomacy_players`.
     pub(super) fn boot_player_info_from_host(
         &self,
         player_id: u32,
     ) -> Option<crate::presentation_frame::PresentationPlayerInfo> {
-        // Wave 573/897: prefer stamped diplomacy residual / presentation freeze.
+        // Prefer stamped diplomacy residual / presentation freeze.
         if let Some(players) = self.host_match_diplomacy_players.as_ref() {
             return players.iter().find(|p| p.id == player_id).cloned();
         }
         if let Some(pres) = self.last_presentation_frame.as_ref() {
             return pres.players.iter().find(|p| p.id == player_id).cloned();
         }
-        // Wave 897: fail-closed boot default (no dual-read).
+        // Fail-closed boot default (no dual-read).
         let _ = player_id;
         None
     }
@@ -428,69 +428,69 @@ impl CnCGameEngine {
         &self,
         player_id: u32,
     ) -> Option<crate::presentation_frame::PresentationPlayerInfo> {
-        // Wave 607: thin wrapper — UI residual via host helper.
+        // Thin wrapper — UI residual via host helper.
         self.host_ui_player_info(player_id)
     }
 
-    /// Wave 234/549: player roster probe prefers presentation freeze.
+    /// Player roster probe prefers presentation freeze.
     /// When freeze is installed, missing player_info fails closed (no host
     /// player_* dual-read mid-frame). Boot residual without freeze unchanged.
-    /// Wave 573: boot path via `boot_player_info_from_host`.
+    /// Boot path via `boot_player_info_from_host`.
     pub(super) fn host_ui_player_info(
         &self,
         player_id: u32,
     ) -> Option<crate::presentation_frame::PresentationPlayerInfo> {
-        // Wave 607/846: host UI residual helper.
+        // Host UI residual helper.
         if let Some(frame) = self.last_presentation_frame.as_ref() {
-            // Wave 549: presentation freeze owns player roster residual — even if miss.
+            // Presentation freeze owns player roster residual — even if miss.
             return frame.player_info(player_id).cloned();
         }
         if let Some(players) = self.host_match_diplomacy_players.as_ref() {
             return players.iter().find(|p| p.id == player_id).cloned();
         }
-        // Wave 573: boot residual via shared host probe helper.
+        // Boot residual via shared host probe helper.
         self.boot_player_info_from_host(player_id)
     }
 
     #[inline]
-    /// Wave 607: via `host_ui_player_team`.
+    /// Via `host_ui_player_team`.
     pub(super) fn ui_player_team(&self, player_id: u32) -> Option<crate::game_logic::Team> {
-        // Wave 607: thin wrapper — UI residual via host helper.
+        // Thin wrapper — UI residual via host helper.
         self.host_ui_player_team(player_id)
     }
 
     #[inline]
     pub(super) fn host_ui_player_team(&self, player_id: u32) -> Option<crate::game_logic::Team> {
-        // Wave 607: host UI residual helper.
+        // Host UI residual helper.
         self.ui_player_info(player_id).map(|p| p.team)
     }
 
     #[inline]
-    /// Wave 607: via `host_ui_player_name`.
+    /// Via `host_ui_player_name`.
     pub(super) fn ui_player_name(&self, player_id: u32) -> Option<String> {
-        // Wave 607: thin wrapper — UI residual via host helper.
+        // Thin wrapper — UI residual via host helper.
         self.host_ui_player_name(player_id)
     }
 
     #[inline]
     pub(super) fn host_ui_player_name(&self, player_id: u32) -> Option<String> {
-        // Wave 607: host UI residual helper.
+        // Host UI residual helper.
         self.ui_player_info(player_id).map(|p| p.name)
     }
 
     #[inline]
-    /// Wave 575: local team name via presentation_or_boot_local_team (freeze prefer).
-    /// Wave 607: via `host_ui_local_player_team_name`.
+    /// Local team name via presentation_or_boot_local_team (freeze prefer).
+    /// Via `host_ui_local_player_team_name`.
     pub(super) fn ui_local_player_team_name(&self) -> Option<String> {
-        // Wave 607: thin wrapper — UI residual via host helper.
+        // Thin wrapper — UI residual via host helper.
         self.host_ui_local_player_team_name()
     }
 
     #[inline]
-    /// Wave 575: local team name via presentation_or_boot_local_team (freeze prefer).
+    /// Local team name via presentation_or_boot_local_team (freeze prefer).
     pub(super) fn host_ui_local_player_team_name(&self) -> Option<String> {
-        // Wave 607: host UI residual helper.
-        // Wave 575: prefer presentation-or-boot local team residual.
+        // Host UI residual helper.
+        // Prefer presentation-or-boot local team.
         Some(
             self.presentation_or_boot_local_team()
                 .get_name()
@@ -498,15 +498,15 @@ impl CnCGameEngine {
         )
     }
 
-    /// Wave 609: via `host_ui_selection_seed_id`.
+    /// Via `host_ui_selection_seed_id`.
     pub(super) fn ui_selection_seed_id(&self) -> Option<crate::game_logic::ObjectId> {
-        // Wave 609: thin wrapper — UI/presentation residual via host helper.
+        // Thin wrapper — UI/presentation residual via host helper.
         self.host_ui_selection_seed_id()
     }
 
     pub(super) fn host_ui_selection_seed_id(&self) -> Option<crate::game_logic::ObjectId> {
-        // Wave 609/850: host UI/presentation residual helper.
-        // Wave 215/544: when a presentation freeze is installed, empty selection
+        // Host UI/presentation residual helper.
+        // When a presentation freeze is installed, empty selection
         // seed fails closed (no host player_selected_objects dual-read mid-frame).
         if let Some(frame) = self.last_presentation_frame.as_ref() {
             if let Some(id) = frame.selected.first().copied() {
@@ -515,21 +515,21 @@ impl CnCGameEngine {
             if let Some(id) = frame.selection_ids_for_consumers().first().copied() {
                 return Some(id);
             }
-            // Wave 544: presentation freeze owns selection seed residual — even if empty.
+            // Presentation freeze owns selection seed residual — even if empty.
             return None;
         }
         if let Some(id) = self.selected_objects.first().copied() {
             return Some(id);
         }
-        // Wave 850/905: host-stamped selection residual before fail-closed boot.
+        // Host-stamped selection residual before fail-closed boot.
         if let Some(ids) = self.host_match_selected_ids.as_ref() {
             return ids.first().copied();
         }
         None
     }
 
-    /// Wave 238: local economy prefers presentation freeze.
-    /// Wave 609: via `host_ui_local_economy`.
+    /// Local economy prefers presentation freeze.
+    /// Via `host_ui_local_economy`.
     pub(super) fn ui_local_economy(
         &self,
     ) -> (
@@ -537,11 +537,11 @@ impl CnCGameEngine {
         i32, /*power*/
         i32, /*max_power*/
     ) {
-        // Wave 609: thin wrapper — UI/presentation residual via host helper.
+        // Thin wrapper — UI/presentation residual via host helper.
         self.host_ui_local_economy()
     }
 
-    /// Wave 238: local economy prefers presentation freeze.
+    /// Local economy prefers presentation freeze.
     pub(super) fn host_ui_local_economy(
         &self,
     ) -> (
@@ -549,20 +549,20 @@ impl CnCGameEngine {
         i32, /*power*/
         i32, /*max_power*/
     ) {
-        // Wave 609: host UI/presentation residual helper.
+        // Host UI/presentation residual helper.
         if let Some(frame) = self.last_presentation_frame.as_ref() {
             let money = frame.local_supplies as i32;
             let power = frame.local_power;
             let max_power = frame.local_power_produced.max(0);
             return (money, power, max_power);
         }
-        // Wave 905: fail-closed boot default (no player_economy dual-read).
+        // Fail-closed boot default (no player_economy dual-read).
         (0, 0, 0)
     }
 
     #[inline]
     pub(super) fn ui_object_alive(&self, id: crate::game_logic::ObjectId) -> bool {
-        // Presentation-only identity for InGame UI residual.
+        // Presentation-only identity for InGame UI.
         self.presentation_ro(id)
             .is_some_and(|o| !o.destroyed && o.health_current > 0.0)
     }
@@ -583,7 +583,7 @@ impl CnCGameEngine {
 
     #[inline]
     pub(super) fn ui_object_can_produce(&self, id: crate::game_logic::ObjectId) -> bool {
-        // Wave 215: presentation-only (no live GameLogic dual-read residual).
+        // Presentation-only (no live GameLogic dual-read residual).
         self.presentation_ro(id).is_some_and(|o| {
             o.can_produce && !o.destroyed && !o.under_construction && o.health_current > 0.0
         })
@@ -591,14 +591,14 @@ impl CnCGameEngine {
 
     #[inline]
     pub(super) fn ui_object_under_construction(&self, id: crate::game_logic::ObjectId) -> bool {
-        // Wave 215: presentation-only (no live GameLogic dual-read residual).
+        // Presentation-only (no live GameLogic dual-read residual).
         self.presentation_ro(id)
             .is_some_and(|o| o.under_construction && !o.destroyed && o.health_current > 0.0)
     }
 
     #[inline]
     pub(super) fn ui_special_power_ready(&self, id: crate::game_logic::ObjectId) -> bool {
-        // Wave 215: presentation-only (no live GameLogic dual-read residual).
+        // Presentation-only (no live GameLogic dual-read residual).
         self.presentation_ro(id).is_some_and(|o| {
             o.special_power_ready && !o.destroyed && o.health_current > 0.0 && !o.under_construction
         })
@@ -610,7 +610,7 @@ impl CnCGameEngine {
         &self,
         id: crate::game_logic::ObjectId,
     ) -> Option<crate::command_system::SpecialPowerType> {
-        // Presentation-only identity for InGame UI residual.
+        // Presentation-only identity for InGame UI.
         let o = self.presentation_ro(id)?;
         if o.destroyed || o.health_current <= 0.0 {
             return None;
@@ -620,18 +620,18 @@ impl CnCGameEngine {
             .and_then(crate::command_system::special_power_type_from_template_name)
     }
 
-    /// Wave 610: via `host_ui_selected_ids`.
+    /// Via `host_ui_selected_ids`.
     pub(super) fn ui_selected_ids(&self, player_id: u32) -> Vec<crate::game_logic::ObjectId> {
-        // Wave 610: thin wrapper — residual via host helper.
+        // Thin wrapper — residual via host helper.
         self.host_ui_selected_ids(player_id)
     }
 
     pub(super) fn host_ui_selected_ids(&self, player_id: u32) -> Vec<crate::game_logic::ObjectId> {
-        // Wave 610: host residual helper.
-        // Wave 215: presentation freeze owns InGame selection residual (fail-closed)
+        // Host residual helper.
+        // Presentation freeze owns InGame selection (fail-closed)
         // even if empty). No GameLogic get_player / player_selected_objects dual-read.
         let _ = player_id;
-        crate::game_logic::host_ui_selected_ids_from_residuals(
+        crate::game_logic::host_ui_selected_ids_from_state(
             self.last_presentation_frame.as_deref(),
             &self.selected_objects,
             self.host_match_selected_ids.as_deref(),

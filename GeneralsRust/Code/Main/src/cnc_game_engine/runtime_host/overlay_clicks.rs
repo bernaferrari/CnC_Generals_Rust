@@ -723,7 +723,7 @@ impl CnCGameEngine {
         let mut wnd_ok = false;
         #[cfg(feature = "game_client")]
         {
-            // Wave 2 rewiring: drive the LIVE INI ControlBarSchemeManager
+            // rewiring: drive the LIVE INI ControlBarSchemeManager
             // (Common ini_control_bar_scheme.rs). The fabricated GameClient
             // DefaultControlBarSchemeManager was deleted; these peels now
             // exercise the same manager the in-game control bar reads.
@@ -805,15 +805,15 @@ impl CnCGameEngine {
         let wnd_ok = match action.as_str() {
             "resolve" => {
                 crate::gameplay_layout::resolve_main_menu_wnd_path().is_some()
-                    || crate::gameplay_layout::main_menu_wnd_honesty().assets_unavailable
+                    || crate::gameplay_layout::main_menu_wnd_report().assets_unavailable
             }
             "validate" => {
-                let h = crate::gameplay_layout::main_menu_wnd_honesty();
-                h.shell_residual_ok()
+                let h = crate::gameplay_layout::main_menu_wnd_report();
+                h.shell_layout_ok()
             }
-            "load" => crate::gameplay_layout::simulate_main_menu_wnd_prepare_load_honesty(),
+            "load" => crate::gameplay_layout::simulate_main_menu_wnd_prepare_load_report(),
             "materialise" => false,
-            _ => crate::gameplay_layout::simulate_main_menu_wnd_prepare_honesty(),
+            _ => crate::gameplay_layout::simulate_main_menu_wnd_prepare_report(),
         };
         self.runtime_host_last_gameplay_cmd = if wnd_ok {
             format!("click_main_menu_wnd_ok_wnd_{action}")

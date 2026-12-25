@@ -1,4 +1,4 @@
-//! Host America Microwave Tank residual (disable buildings + clear garrison).
+//! Host America Microwave Tank (disable buildings + clear garrison).
 //!
 //! - AmericaTankMicrowave / *Microwave* residual sources continuously subdue
 //!   enemy/neutral structures they are actively attacking within residual
@@ -9,11 +9,11 @@
 //!   is applied via the existing combat path (`host_bunker_buster` clearer
 //!   residual): floor(damage) occupants killed, no structure HP damage.
 //!
-//! - Cook radius residual: BuildingDisabler AttackRange **200**, clearer **125**,
+//! - Cook radius: BuildingDisabler AttackRange **200**, clearer **125**,
 //!   Emitter self-field PrimaryDamageRadius **100** / dmg **8**
 //! - Disable residual: PrimaryDamage **50** SUBDUAL_BUILDING, Delay **100**ms → **3**f,
 //!   FireSoundLoopTime **120**ms, LaserName MicrowaveDisableStream
-//! - Ally filter residual: RadiusDamageAffects ALLIES ENEMIES NEUTRALS in INI,
+//! - Ally filter: RadiusDamageAffects ALLIES ENEMIES NEUTRALS in INI,
 //!   host residual cooks enemy/neutral only
 //! - Weapon residual: clearer PrimaryDamage **1** KILL_GARRISONED, Delay **100**ms,
 //!   emitter Delay **250**ms → **8**f, DamageType MICROWAVE / DeathType BURNED
@@ -25,18 +25,18 @@ use serde::{Deserialize, Serialize};
 /// Logic frames per second residual.
 pub const MICROWAVE_LOGIC_FPS: f32 = 30.0;
 
-/// Retail MicrowaveTankBuildingDisabler AttackRange residual.
+/// Retail MicrowaveTankBuildingDisabler AttackRange.
 pub const HOST_MICROWAVE_DISABLE_RANGE: f32 = 200.0;
 
-/// Retail MicrowaveTankBuildingClearer AttackRange residual (secondary).
+/// Retail MicrowaveTankBuildingClearer AttackRange (secondary).
 #[cfg(test)]
 pub const HOST_MICROWAVE_CLEAR_RANGE: f32 = 125.0;
 
-/// Retail MicrowaveTankBuildingDisabler PrimaryDamage residual (SUBDUAL_BUILDING pulse).
+/// Retail MicrowaveTankBuildingDisabler PrimaryDamage (SUBDUAL_BUILDING pulse).
 /// C++ ActiveBody accumulates until `currentSubdual >= maxHealth` (not instant disable).
 pub const HOST_MICROWAVE_SUBDUAL_PULSE: f32 = 50.0;
 
-/// Retail MicrowaveTankBuildingClearer PrimaryDamage residual (= 1 occupant).
+/// Retail MicrowaveTankBuildingClearer PrimaryDamage (= 1 occupant).
 pub const HOST_MICROWAVE_CLEAR_PER_SHOT: f32 = 1.0;
 
 /// DelayBetweenShots 100ms → 3 frames @ 30 FPS.
@@ -44,19 +44,19 @@ pub const HOST_MICROWAVE_DELAY_FRAMES: u32 = 3;
 
 /// Retail LaserName residual on disabler/clearer.
 pub const HOST_MICROWAVE_LASER_NAME: &str = "MicrowaveDisableStream";
-/// Retail LaserBoneName residual.
+/// Retail LaserBoneName.
 pub const HOST_MICROWAVE_LASER_BONE: &str = "WEAPON02";
 
-/// Retail MicrowaveTankEmitterWeapon PrimaryDamage residual.
+/// Retail MicrowaveTankEmitterWeapon PrimaryDamage.
 pub const HOST_MICROWAVE_EMITTER_DAMAGE: f32 = 8.0;
-/// Retail MicrowaveTankEmitterWeapon PrimaryDamageRadius residual (cook field).
+/// Retail MicrowaveTankEmitterWeapon PrimaryDamageRadius (cook field).
 pub const HOST_MICROWAVE_EMITTER_RADIUS: f32 = 100.0;
 /// Delay 250ms → 8 frames @ 30 FPS (ceil).
 pub const HOST_MICROWAVE_EMITTER_DELAY_FRAMES: u32 = 8;
-/// Retail emitter FireFX residual.
+/// Retail emitter FireFX.
 pub const HOST_MICROWAVE_EMITTER_FX: &str = "FX_MicrowaveTankEmitter";
 
-/// Activate / cook audio residual.
+/// Activate / cook audio.
 pub const MICROWAVE_DISABLE_AUDIO: &str = "MicrowaveWeaponLoop";
 
 /// Convert msec residual → logic frames @ 30 FPS (ceil).
@@ -118,7 +118,7 @@ pub fn is_microwave_hostile_team(
     !same_team || target_is_neutral
 }
 
-/// Retail emitter residual: ground infantry/vehicles in field (NOT_AIRBORNE enemies).
+/// Retail emitter: ground infantry/vehicles in field (NOT_AIRBORNE enemies).
 /// C++ `RadiusDamageAffects = ENEMIES NOT_AIRBORNE` — neutrals take no MICROWAVE.
 pub fn is_legal_microwave_emitter_target(
     is_alive: bool,
@@ -185,7 +185,7 @@ pub fn should_microwave_clear_garrison(
     is_microwave && microwave_alive && in_clear_range && legal_structure && has_garrison
 }
 
-/// Emitter cook-field residual: damage at distance from tank center.
+/// Emitter cook-field: damage at distance from tank center.
 pub fn microwave_emitter_damage_at(distance: f32) -> f32 {
     if distance <= HOST_MICROWAVE_EMITTER_RADIUS {
         HOST_MICROWAVE_EMITTER_DAMAGE

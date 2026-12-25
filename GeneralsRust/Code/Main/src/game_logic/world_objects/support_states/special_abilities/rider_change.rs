@@ -93,7 +93,7 @@ impl GameLogic {
         let container = self.objects.get(&container_id)?;
         if initial_payload
             && (!container.thing().template.contain_module
-                    .leftover_kind_masks_admit(rider.kind_of_cpp_mask())
+                    .kind_masks_admit(rider.kind_of_cpp_mask())
                 || !container.allows_normal_enter_for_relationship(
                     self.normal_enter_relationship(rider, container),
                 ))

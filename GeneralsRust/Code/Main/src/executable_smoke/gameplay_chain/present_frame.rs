@@ -2,7 +2,7 @@
 
 use super::*;
 
-/// P0 hq-x1j4u.9.6: windowed Lone Eagle present sit-through with a selected unit,
+/// Windowed Lone Eagle present sit-through with a selected unit,
 /// non-zero stable render items, and a saved screenshot under the worktree.
 pub(super) fn smoke_drive_present_frame_chain(
     st: &mut SmokeRunState,

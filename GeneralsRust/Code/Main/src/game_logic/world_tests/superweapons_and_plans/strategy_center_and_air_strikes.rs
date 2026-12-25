@@ -28,7 +28,7 @@ fn admit_strategy_center_gun_weapon_catalog(logic: &mut GameLogic) {
 }
 
 #[test]
-fn strategy_center_turret_mood_matrix_sleep_passive_residual() {
+fn strategy_center_turret_mood_matrix_sleep_passive() {
     use crate::game_logic::host_strategy_center::{
         HostAiAttitude, HostBattlePlan, STRATEGY_CENTER_FIRE_PITCH_DEG,
         STRATEGY_CENTER_GUN_MIN_RANGE, STRATEGY_CENTER_NATURAL_TURRET_ANGLE_DEG,
@@ -88,7 +88,7 @@ fn strategy_center_turret_mood_matrix_sleep_passive_residual() {
     let frame = game_logic.frame;
     let _ = game_logic.tick_turret_state_machine(sc_id, frame as f32 * LOGIC_FRAME_TIMESTEP, frame);
     game_logic
-        .tick_battle_plan_door_residuals()
+        .tick_battle_plan_door()
         .expect("valid battle-plan test state");
     {
         let sc = game_logic.host_object(sc_id).expect("sc");
@@ -117,7 +117,7 @@ fn strategy_center_turret_mood_matrix_sleep_passive_residual() {
     let frame = game_logic.frame;
     let _ = game_logic.tick_turret_state_machine(sc_id, frame as f32 * LOGIC_FRAME_TIMESTEP, frame);
     game_logic
-        .tick_battle_plan_door_residuals()
+        .tick_battle_plan_door()
         .expect("valid battle-plan test state");
     {
         let sc = game_logic.host_object(sc_id).expect("sc");
@@ -145,7 +145,7 @@ fn strategy_center_turret_mood_matrix_sleep_passive_residual() {
     let frame = game_logic.frame;
     let _ = game_logic.tick_turret_state_machine(sc_id, frame as f32 * LOGIC_FRAME_TIMESTEP, frame);
     game_logic
-        .tick_battle_plan_door_residuals()
+        .tick_battle_plan_door()
         .expect("valid battle-plan test state");
     {
         let sc = game_logic.host_object(sc_id).expect("sc");
@@ -180,7 +180,7 @@ fn strategy_center_turret_mood_matrix_sleep_passive_residual() {
 }
 
 #[test]
-fn standalone_pilot_parachute_open_dist_residual() {
+fn standalone_pilot_parachute_open_dist() {
     use crate::game_logic::host_usa_pilot::{
         EJECT_PILOT_TEMPLATE, PARACHUTE_OPEN_DIST, significantly_above_terrain_threshold,
     };
@@ -222,7 +222,7 @@ fn standalone_pilot_parachute_open_dist_residual() {
     }
     let opened_y = opened_y.expect("OpenDist residual must open chute");
     assert_eq!(
-        game_logic.usa_pilot_residual().parachute_opens,
+        game_logic.usa_pilot_registry().parachute_opens,
         1,
         "parachute open counter"
     );
@@ -232,21 +232,21 @@ fn standalone_pilot_parachute_open_dist_residual() {
         "chute open residual after ≥OpenDist freefall, fallen={fallen}"
     );
     assert_eq!(
-        game_logic.usa_pilot_residual().parachute_lands,
+        game_logic.usa_pilot_registry().parachute_lands,
         0,
         "must not land on the open frame (still elevated)"
     );
 
-    // Finish landing residual.
+    // Finish landing.
     for _ in 0..100 {
         game_logic
             .update_ai(&ids, 1.0 / 30.0)
             .expect("receiving AI operation succeeds");
-        if game_logic.usa_pilot_residual().parachute_lands > 0 {
+        if game_logic.usa_pilot_registry().parachute_lands > 0 {
             break;
         }
     }
-    assert_eq!(game_logic.usa_pilot_residual().parachute_lands, 1);
+    assert_eq!(game_logic.usa_pilot_registry().parachute_lands, 1);
     assert!(
         game_logic
             .host_object(pilot_id)
@@ -259,7 +259,7 @@ fn standalone_pilot_parachute_open_dist_residual() {
 }
 
 #[test]
-fn standalone_pilot_parachute_pitch_roll_sway_residual() {
+fn standalone_pilot_parachute_pitch_roll_sway() {
     use crate::game_logic::host_usa_pilot::{
         EJECT_PILOT_TEMPLATE, PARACHUTE_OPEN_DIST, parachute_initial_pitch_rate,
         parachute_initial_roll_rate, significantly_above_terrain_threshold,
@@ -307,7 +307,7 @@ fn standalone_pilot_parachute_pitch_roll_sway_residual() {
                 break;
             }
         }
-        if game_logic.usa_pilot_residual().parachute_lands > 0 {
+        if game_logic.usa_pilot_registry().parachute_lands > 0 {
             break;
         }
     }
@@ -317,7 +317,7 @@ fn standalone_pilot_parachute_pitch_roll_sway_residual() {
         "pitch/roll sway residual must leave zero after open frames"
     );
     assert!(
-        game_logic.usa_pilot_residual().parachute_sway_ticks > 0,
+        game_logic.usa_pilot_registry().parachute_sway_ticks > 0,
         "sway counter must tick while chute open"
     );
     // Seed residual honesty: open sets deterministic mid rates.
@@ -330,11 +330,11 @@ fn standalone_pilot_parachute_pitch_roll_sway_residual() {
         game_logic
             .update_ai(&ids, 1.0 / 30.0)
             .expect("receiving AI operation succeeds");
-        if game_logic.usa_pilot_residual().parachute_lands > 0 {
+        if game_logic.usa_pilot_registry().parachute_lands > 0 {
             break;
         }
     }
-    assert_eq!(game_logic.usa_pilot_residual().parachute_lands, 1);
+    assert_eq!(game_logic.usa_pilot_registry().parachute_lands, 1);
     let landed = game_logic.host_object(pilot_id).expect("pilot");
     assert!(!landed.is_parachuting(), "land residual clears parachuting");
     assert!(
@@ -344,7 +344,7 @@ fn standalone_pilot_parachute_pitch_roll_sway_residual() {
 }
 
 #[test]
-fn strategy_center_bombardment_turret_fire_residual() {
+fn strategy_center_bombardment_turret_fire() {
     use crate::game_logic::host_strategy_center::{
         HostBattlePlan, STRATEGY_CENTER_GUN_DAMAGE, STRATEGY_CENTER_GUN_MIN_RANGE,
         STRATEGY_CENTER_GUN_RANGE,
@@ -425,7 +425,7 @@ fn strategy_center_bombardment_turret_fire_residual() {
     }
     let enemy_hp_before = game_logic.host_object(enemy_id).unwrap().health.current;
 
-    // Too-close enemy residual (inside min range) must not be preferred when
+    // Too-close enemy (inside min range) must not be preferred when
     // a legal in-band target exists; still create for range-band honesty.
     let close_id = game_logic
         .create_object("TestTank", Team::GLA, Vec3::new(20.0, 0.0, 0.0))
@@ -480,7 +480,7 @@ fn strategy_center_bombardment_turret_fire_residual() {
             &mut crate::game_logic::ObjectAudio::record(&mut Vec::new()),
         );
     }
-    // Natural angles before fire residual.
+    // Natural angles before fire.
     {
         use crate::game_logic::host_strategy_center::{
             STRATEGY_CENTER_NATURAL_TURRET_ANGLE_DEG, STRATEGY_CENTER_NATURAL_TURRET_PITCH_DEG,
@@ -500,7 +500,7 @@ fn strategy_center_bombardment_turret_fire_residual() {
         let _ =
             game_logic.tick_turret_state_machine(sc_id, frame as f32 * LOGIC_FRAME_TIMESTEP, frame);
         game_logic
-            .tick_battle_plan_door_residuals()
+            .tick_battle_plan_door()
             .expect("valid battle-plan test state");
         // Authored StrategyCenterArtilleryShell WeaponSpeed 150 — drain the
         // projectile flight so its impact damage lands like retail.
@@ -515,7 +515,7 @@ fn strategy_center_bombardment_turret_fire_residual() {
         game_logic.host_object(enemy_id).unwrap().health.current < enemy_hp_before,
         "the authored StrategyCenterGun discharge must fire and damage its target"
     );
-    // Pitch/yaw aim residual: after fire, angles leave natural toward target.
+    // Pitch/yaw aim: after fire, angles leave natural toward target.
     {
         use crate::game_logic::host_strategy_center::{
             STRATEGY_CENTER_FIRE_PITCH_DEG, turret_angles_are_natural,
@@ -579,7 +579,7 @@ fn strategy_center_bombardment_turret_fire_residual() {
 }
 
 #[test]
-fn strategy_center_gun_scatter_misses_infantry_residual() {
+fn strategy_center_gun_scatter_misses_infantry() {
     use crate::game_logic::host_strategy_center::{
         HostBattlePlan, STRATEGY_CENTER_GUN_MIN_RANGE, STRATEGY_CENTER_GUN_SCATTER,
         STRATEGY_CENTER_GUN_SCATTER_VS_INFANTRY,
@@ -671,7 +671,7 @@ fn strategy_center_gun_scatter_misses_infantry_residual() {
         let frame = logic.frame;
         let _ = logic.tick_turret_state_machine(sc_id, frame as f32 * LOGIC_FRAME_TIMESTEP, frame);
         logic
-            .tick_battle_plan_door_residuals()
+            .tick_battle_plan_door()
             .expect("valid battle-plan test state");
         logic.update_combat(&[sc_id, inf], LOGIC_FRAME_TIMESTEP).expect("combat frame");
         let victim_pos = logic.objects[&inf].get_position();
@@ -731,7 +731,7 @@ fn strategy_center_gun_scatter_misses_infantry_residual() {
         let frame = logic.frame;
         let _ = logic.tick_turret_state_machine(sc_id, frame as f32 * LOGIC_FRAME_TIMESTEP, frame);
         logic
-            .tick_battle_plan_door_residuals()
+            .tick_battle_plan_door()
             .expect("valid battle-plan test state");
         logic.update_combat(&[sc_id, tank], LOGIC_FRAME_TIMESTEP).expect("combat frame");
         let victim_pos = logic.objects[&tank].get_position();
@@ -765,7 +765,7 @@ fn strategy_center_gun_scatter_misses_infantry_residual() {
 }
 
 #[test]
-fn strategy_center_stealth_detector_enable_residual() {
+fn strategy_center_stealth_detector_enable() {
     use crate::game_logic::host_strategy_center::{
         HostBattlePlan, STRATEGY_CENTER_STEALTH_DETECTION_RANGE,
         STRATEGY_CENTER_STEALTH_DETECTION_RATE_FRAMES,
@@ -943,7 +943,7 @@ fn strategy_center_stealth_detector_enable_residual() {
 }
 
 #[test]
-fn strategy_center_stealth_detector_detection_rate_residual() {
+fn strategy_center_stealth_detector_detection_rate() {
     use crate::game_logic::host_strategy_center::{
         HostBattlePlan, STRATEGY_CENTER_STEALTH_DETECTION_HOLD_FRAMES,
         STRATEGY_CENTER_STEALTH_DETECTION_RATE_FRAMES,
@@ -1053,7 +1053,7 @@ fn strategy_center_stealth_detector_detection_rate_residual() {
 }
 
 #[test]
-fn strategy_center_battle_plan_door_animation_residual() {
+fn strategy_center_battle_plan_door_animation() {
     use crate::game_logic::host_strategy_center::{
         BATTLE_PLAN_ANIMATION_FRAMES, HostBattlePlan, HostBattlePlanDoor, HostBattlePlanTransition,
     };
@@ -1128,7 +1128,7 @@ fn strategy_center_battle_plan_door_animation_residual() {
         .frame
         .saturating_add(BATTLE_PLAN_ANIMATION_FRAMES);
     game_logic
-        .tick_battle_plan_door_residuals()
+        .tick_battle_plan_door()
         .expect("valid battle-plan test state");
     assert_eq!(
         game_logic.battle_plans().door_active_count(),
@@ -1178,7 +1178,7 @@ fn strategy_center_battle_plan_door_animation_residual() {
     // the next update begins unpacking HoldTheLine DOOR_2 OPENING.
     game_logic.frame = pack_frame.saturating_add(BATTLE_PLAN_ANIMATION_FRAMES);
     game_logic
-        .tick_battle_plan_door_residuals()
+        .tick_battle_plan_door()
         .expect("valid battle-plan test state");
     {
         let state = game_logic
@@ -1190,7 +1190,7 @@ fn strategy_center_battle_plan_door_animation_residual() {
     }
     game_logic.frame = game_logic.frame.saturating_add(1);
     game_logic
-        .tick_battle_plan_door_residuals()
+        .tick_battle_plan_door()
         .expect("valid battle-plan test state");
     {
         let state = game_logic
@@ -1206,7 +1206,7 @@ fn strategy_center_battle_plan_door_animation_residual() {
         .frame
         .saturating_add(BATTLE_PLAN_ANIMATION_FRAMES);
     game_logic
-        .tick_battle_plan_door_residuals()
+        .tick_battle_plan_door()
         .expect("valid battle-plan test state");
     // HoldTheLine now ACTIVE.
     assert!(
@@ -1228,7 +1228,7 @@ fn strategy_center_battle_plan_door_animation_residual() {
         .frame
         .saturating_add(BATTLE_PLAN_ANIMATION_FRAMES);
     game_logic
-        .tick_battle_plan_door_residuals()
+        .tick_battle_plan_door()
         .expect("valid battle-plan test state");
     {
         let state = game_logic
@@ -1240,7 +1240,7 @@ fn strategy_center_battle_plan_door_animation_residual() {
     }
     game_logic.frame = game_logic.frame.saturating_add(1);
     game_logic
-        .tick_battle_plan_door_residuals()
+        .tick_battle_plan_door()
         .expect("valid battle-plan test state");
     {
         let state = game_logic
@@ -1253,7 +1253,7 @@ fn strategy_center_battle_plan_door_animation_residual() {
 }
 
 #[test]
-fn strategy_center_delayed_set_battle_plan_and_turret_recenter_residual() {
+fn strategy_center_delayed_set_battle_plan_and_turret_recenter() {
     use crate::game_logic::host_strategy_center::{
         BATTLE_PLAN_ANIMATION_FRAMES, BATTLE_PLAN_TURRET_RECENTER_FRAMES, HostBattlePlan,
         HostBattlePlanTransition,
@@ -1314,7 +1314,7 @@ fn strategy_center_delayed_set_battle_plan_and_turret_recenter_residual() {
     );
     assert!(game_logic.host_object(sc_id).unwrap().weapon.is_some());
 
-    // Make turret non-natural via pitch/yaw residual (off NaturalTurretAngle)
+    // Make turret non-natural via pitch/yaw (off NaturalTurretAngle)
     // plus busy gate, then switch plan.
     let fire_time = game_logic.frame as f32 * LOGIC_FRAME_TIMESTEP;
     let frame = game_logic.frame;
@@ -1407,10 +1407,10 @@ fn strategy_center_delayed_set_battle_plan_and_turret_recenter_residual() {
     }
 
     // Recenter complete → PACKING clears buffs + paralyzes.
-    // tick_battle_plan_door_residuals also steps angles once more (harmless at natural).
+    // tick_battle_plan_door also steps angles once more (harmless at natural).
     game_logic.frame = switch_frame.saturating_add(BATTLE_PLAN_TURRET_RECENTER_FRAMES);
     game_logic
-        .tick_battle_plan_door_residuals()
+        .tick_battle_plan_door()
         .expect("valid battle-plan test state");
     assert!(game_logic.battle_plans().pack_clear_count() >= 1);
     {
@@ -1443,17 +1443,17 @@ fn strategy_center_delayed_set_battle_plan_and_turret_recenter_residual() {
         .frame
         .saturating_add(BATTLE_PLAN_ANIMATION_FRAMES);
     game_logic
-        .tick_battle_plan_door_residuals()
+        .tick_battle_plan_door()
         .expect("valid battle-plan test state");
     game_logic.frame = game_logic.frame.saturating_add(1);
     game_logic
-        .tick_battle_plan_door_residuals()
+        .tick_battle_plan_door()
         .expect("valid battle-plan test state");
     game_logic.frame = game_logic
         .frame
         .saturating_add(BATTLE_PLAN_ANIMATION_FRAMES);
     game_logic
-        .tick_battle_plan_door_residuals()
+        .tick_battle_plan_door()
         .expect("valid battle-plan test state");
     assert!(
         game_logic
@@ -1469,7 +1469,7 @@ fn strategy_center_delayed_set_battle_plan_and_turret_recenter_residual() {
 }
 
 #[test]
-fn emergency_repair_residual_heals_damaged_ally_vehicles() {
+fn emergency_repair_heals_damaged_ally_vehicles() {
     use crate::command_system::{CommandType, GameCommand, PowerTarget, SpecialPowerType};
     use crate::game_logic::host_emergency_repair::{
         HOST_EMERGENCY_REPAIR_RADIUS, HostEmergencyRepairLevel,
@@ -1506,7 +1506,7 @@ fn emergency_repair_residual_heals_damaged_ally_vehicles() {
     // Leftover canDoSpecialPowerAtLocation refuses a shrouded cell; a parallel
     // test may have initialized the global shroud grid, so reset it and
     // serialize before the cast (C++ ActionManager.cpp:1439-1523).
-    let _env_guard = host_state_residual_test_env_lock();
+    let _env_guard = host_state_test_env_lock();
     gamelogic::system::shroud_manager::get_shroud_manager()
         .lock()
         .ok()
@@ -1652,7 +1652,7 @@ fn emergency_repair_does_not_queue_superweapon_strike() {
 
     // Reset the global shroud grid so the cast location is not shrouded; a
     // parallel test may have initialized it (C++ ActionManager.cpp:1439-1523).
-    let _env_guard = host_state_residual_test_env_lock();
+    let _env_guard = host_state_test_env_lock();
     gamelogic::system::shroud_manager::get_shroud_manager()
         .lock()
         .ok()
@@ -1689,7 +1689,7 @@ fn emergency_repair_does_not_queue_superweapon_strike() {
 }
 
 #[test]
-fn gps_scrambler_residual_grants_stealth_to_ally_units() {
+fn gps_scrambler_grants_stealth_to_ally_units() {
     use crate::command_system::{CommandType, GameCommand, PowerTarget, SpecialPowerType};
     use crate::game_logic::host_gps_scrambler::HOST_GPS_SCRAMBLER_RADIUS;
 
@@ -1778,7 +1778,7 @@ fn gps_scrambler_residual_grants_stealth_to_ally_units() {
     let impact = Vec3::new(0.0, 0.0, 0.0);
     // Reset the global shroud grid so the cast location is not shrouded; a
     // parallel test may have initialized it (C++ ActionManager.cpp:1439-1523).
-    let _env_guard = host_state_residual_test_env_lock();
+    let _env_guard = host_state_test_env_lock();
     gamelogic::system::shroud_manager::get_shroud_manager()
         .lock()
         .ok()
@@ -1797,7 +1797,7 @@ fn gps_scrambler_residual_grants_stealth_to_ally_units() {
     });
     game_logic.process_commands();
 
-    // GrantStealthBehavior grow residual: expand StartRadius → FinalRadius.
+    // GrantStealthBehavior grow: expand StartRadius → FinalRadius.
     use crate::game_logic::host_gps_scrambler::GPS_SCRAMBLER_GROW_UPDATES_TO_FINAL;
     for _ in 0..GPS_SCRAMBLER_GROW_UPDATES_TO_FINAL {
         let _ = game_logic.update_gps_scrambler_grow();
@@ -1864,7 +1864,7 @@ fn gps_scrambler_residual_grants_stealth_to_ally_units() {
         !ally_v.is_visible_to_team(Team::USA),
         "GPS-scramble stealthed ally must not be visible to enemy"
     );
-    // Own team still sees residual.
+    // Own team still sees.
     assert!(ally_v.is_visible_to_team(Team::GLA));
 
     // Attack breaks stealth (STEALTH_NOT_WHILE_ATTACKING residual).
@@ -1961,7 +1961,7 @@ fn gps_scrambler_does_not_queue_superweapon_strike() {
     }
     // Reset the global shroud grid so the cast location is not shrouded; a
     // parallel test may have initialized it (C++ ActionManager.cpp:1439-1523).
-    let _env_guard = host_state_residual_test_env_lock();
+    let _env_guard = host_state_test_env_lock();
     gamelogic::system::shroud_manager::get_shroud_manager()
         .lock()
         .ok()
@@ -2004,7 +2004,7 @@ fn gps_scrambler_does_not_queue_superweapon_strike() {
 }
 
 #[test]
-fn leaflet_drop_residual_disables_enemy_infantry_and_vehicles() {
+fn leaflet_drop_disables_enemy_infantry_and_vehicles() {
     use crate::command_system::{CommandType, GameCommand, PowerTarget, SpecialPowerType};
     use crate::game_logic::host_leaflet_drop::{
         HostLeafletDropKind, HostLeafletDropPhase, HOST_LEAFLET_RADIUS, LEAFLET_DELAY_FRAMES,
@@ -2279,7 +2279,7 @@ fn leaflet_drop_residual_disables_enemy_infantry_and_vehicles() {
     );
     assert!(far.can_move());
 
-    // Same-team ally residual: not disabled (enemies only).
+    // Same-team ally: not disabled (enemies only).
     let ally = game_logic.host_object(ally_vehicle_id).expect("ally");
     assert!(
         !ally.is_emp_disabled(),
@@ -2399,7 +2399,7 @@ fn radar_scan_spawns_radar_van_ping_object() {
     let ping = logic
         .host_objects()
         .registered_values()
-        .find(|o| o.radar_van_ping)
+        .find(|o| o.area_effect.radar_van_ping)
         .expect("RadarVanPing");
     assert_eq!(ping.template_name, RADAR_VAN_PING_TEMPLATE);
     // C++ StealthDetectorUpdate.cpp:167-282 — RadarVanPing ModuleTag_04.
@@ -2425,7 +2425,7 @@ fn radar_scan_spawns_radar_van_ping_object() {
 
 #[test]
 fn radar_van_scan_fires_stealth_discover_feedback() {
-    use crate::game_logic::host_radar_stealth_vision_residual::SPOTTER_AUDIO_STEALTH_DISCOVERED;
+    use crate::game_logic::host_radar_stealth_vision::SPOTTER_AUDIO_STEALTH_DISCOVERED;
     use crate::game_logic::{KindOf, Player};
     let mut logic = GameLogic::new();
     logic.add_player(Player::new(0, Team::GLA, "Local", true));
@@ -2501,11 +2501,11 @@ fn spy_satellite_spawns_ping_object() {
     let ping = logic
         .host_objects()
         .registered_values()
-        .find(|o| o.spy_satellite_ping)
+        .find(|o| o.area_effect.spy_satellite_ping)
         .expect("ping");
     assert_eq!(ping.template_name, SPY_SATELLITE_PING_TEMPLATE);
     let pid = ping.id;
-    // Advance past DeletionUpdate lifetime residual.
+    // Advance past DeletionUpdate lifetime.
     logic.frame = SPY_SATELLITE_DURATION_FRAMES + 5;
     let _ = logic.update_spy_satellite_pings();
     assert!(
@@ -2555,7 +2555,7 @@ fn spy_satellite_destalths_units_in_scan() {
     let ping = logic
         .host_objects()
         .registered_values()
-        .find(|o| o.spy_satellite_ping)
+        .find(|o| o.area_effect.spy_satellite_ping)
         .expect("ping");
     assert!(
         ping.detector.enabled,
@@ -2668,7 +2668,7 @@ fn emergency_repair_spawns_invisible_marker() {
     let alive_markers = logic
         .host_objects()
         .registered_values()
-        .filter(|o| o.emergency_repair_marker && o.is_alive())
+        .filter(|o| o.area_effect.emergency_repair_marker && o.is_alive())
         .count();
     assert_eq!(alive_markers, 0);
     // Template was used.
@@ -2804,7 +2804,7 @@ fn gps_scrambler_grows_and_spawns_marker() {
         logic
             .host_objects()
             .registered_values()
-            .any(|o| o.gps_scrambler_marker && o.template_name == GPS_SCRAMBLER_INVISIBLE_MARKER)
+            .any(|o| o.area_effect.gps_scrambler_marker && o.template_name == GPS_SCRAMBLER_INVISIBLE_MARKER)
     );
     assert!(logic.host_object(near).unwrap().is_effectively_stealthed());
     assert!(
@@ -2826,7 +2826,7 @@ fn gps_scrambler_grows_and_spawns_marker() {
         !logic
             .host_objects()
             .registered_values()
-            .any(|o| o.gps_scrambler_marker && o.is_alive()),
+            .any(|o| o.area_effect.gps_scrambler_marker && o.is_alive()),
         "GPS invisible marker must be destroyObject'd at FinalRadius"
     );
     assert!(
@@ -2876,7 +2876,7 @@ fn ambush_dies_on_bad_land_drowns() {
         .unwrap();
     if let Some(o) = logic.objects.get_mut(&rebel) {
         o.cell_is_underwater = true;
-        // Wave 752: under damage authority, do not zero host HP mid-frame
+        // Under damage authority, do not zero host HP mid-frame
         // (dual with GW HP writeback). Project lethal via damage log + flags.
         {
             o.health.current = 0.0;
@@ -2936,7 +2936,7 @@ fn ambush_fade_in_stealths_rebels() {
         .filter(|o| o.ambush_fade_in && o.status.stealthed)
         .count();
     assert!(stealthed >= 1, "FadeIn rebels should be stealthed");
-    // Advance past FadeTime residual.
+    // Advance past FadeTime.
     let start = logic.frame;
     for f in start..=(start + AMBUSH_FADE_TIME_FRAMES + 5) {
         logic.frame = f;
@@ -2982,7 +2982,7 @@ fn frenzy_spawns_invisible_marker() {
     let marker = logic
         .host_objects()
         .registered_values()
-        .find(|o| o.frenzy_invisible_marker)
+        .find(|o| o.area_effect.frenzy_invisible_marker)
         .expect("marker");
     assert_eq!(marker.template_name, FRENZY_MARKER_LEVEL1);
     let mid = marker.id;
@@ -2998,7 +2998,7 @@ fn frenzy_spawns_invisible_marker() {
     let _ = logic.update_frenzy_invisible_markers();
     let gone = logic
         .host_object(mid)
-        .map(|o| !o.is_alive() || o.status.destroyed || o.frenzy_invisible_marker)
+        .map(|o| !o.is_alive() || o.status.destroyed || o.area_effect.frenzy_invisible_marker)
         .unwrap_or(true);
     // After delete residual, object is dead or removed from world.
     assert!(
@@ -3191,7 +3191,7 @@ fn anthrax_bomb_flight_drops_payload() {
             let bomb_pos = logic
                 .host_objects()
                 .registered_values()
-                .find(|o| o.anthrax_bomb_payload)
+                .find(|o| o.payload.anthrax_bomb_payload)
                 .map(|o| o.get_position());
             if let Some(bp) = bomb_pos {
                 if let Some((victim, fixture_partition_victim)) =
@@ -3379,7 +3379,7 @@ fn battle_plan_mid_unpack_reselect_waits_for_active_and_idle_update_boundaries()
     // The current Bombardment unpack completes and applies Bombardment first.
     logic.frame = logic.frame.saturating_add(BATTLE_PLAN_ANIMATION_FRAMES);
     logic
-        .tick_battle_plan_door_residuals()
+        .tick_battle_plan_door()
         .expect("valid battle-plan state");
     assert!(
         logic
@@ -3395,7 +3395,7 @@ fn battle_plan_mid_unpack_reselect_waits_for_active_and_idle_update_boundaries()
     // On the next ACTIVE update C++ observes current != desired and packs.
     logic.frame = logic.frame.saturating_add(1);
     logic
-        .tick_battle_plan_door_residuals()
+        .tick_battle_plan_door()
         .expect("valid battle-plan state");
     assert_eq!(
         logic
@@ -3411,7 +3411,7 @@ fn battle_plan_mid_unpack_reselect_waits_for_active_and_idle_update_boundaries()
     // update even when TransitionIdleTime is zero.
     logic.frame = logic.frame.saturating_add(BATTLE_PLAN_ANIMATION_FRAMES);
     logic
-        .tick_battle_plan_door_residuals()
+        .tick_battle_plan_door()
         .expect("valid battle-plan state");
     assert_eq!(
         logic
@@ -3423,7 +3423,7 @@ fn battle_plan_mid_unpack_reselect_waits_for_active_and_idle_update_boundaries()
     );
     logic.frame = logic.frame.saturating_add(1);
     logic
-        .tick_battle_plan_door_residuals()
+        .tick_battle_plan_door()
         .expect("valid battle-plan state");
     assert_eq!(
         logic
@@ -3436,7 +3436,7 @@ fn battle_plan_mid_unpack_reselect_waits_for_active_and_idle_update_boundaries()
 
     logic.frame = logic.frame.saturating_add(BATTLE_PLAN_ANIMATION_FRAMES);
     logic
-        .tick_battle_plan_door_residuals()
+        .tick_battle_plan_door()
         .expect("valid battle-plan state");
     assert!(
         logic
@@ -3466,7 +3466,7 @@ fn admit_battle_plan_strategy_center_template(logic: &mut GameLogic) {
 }
 
 #[test]
-fn battle_plan_duplicate_hold_the_line_counts_transition_once_and_invert_at_zero_residual() {
+fn battle_plan_duplicate_hold_the_line_counts_transition_once_and_invert_at_zero() {
     use crate::game_logic::host_strategy_center::{HOLD_THE_LINE_ARMOR_DAMAGE_SCALAR, HostBattlePlan};
 
     let mut logic = GameLogic::new();
@@ -3525,7 +3525,7 @@ fn battle_plan_duplicate_hold_the_line_counts_transition_once_and_invert_at_zero
 }
 
 #[test]
-fn battle_plan_independent_plan_counts_coexist_and_new_object_gets_accumulated_rows_residual() {
+fn battle_plan_independent_plan_counts_coexist_and_new_object_gets_accumulated_rows() {
     use crate::game_logic::host_strategy_center::{HOLD_THE_LINE_ARMOR_DAMAGE_SCALAR, HostBattlePlan};
 
     let mut logic = GameLogic::new();
@@ -3574,7 +3574,7 @@ fn battle_plan_independent_plan_counts_coexist_and_new_object_gets_accumulated_r
 }
 
 #[test]
-fn battle_plan_search_and_destroy_delete_inverts_persistent_sight_not_zeroes_residual() {
+fn battle_plan_search_and_destroy_delete_inverts_persistent_sight_not_zeroes() {
     use crate::game_logic::host_strategy_center::{HostBattlePlan, SEARCH_AND_DESTROY_SIGHT_RANGE_SCALAR};
 
     let mut logic = GameLogic::new();
@@ -3621,7 +3621,7 @@ fn battle_plan_search_and_destroy_delete_inverts_persistent_sight_not_zeroes_res
 }
 
 #[test]
-fn battle_plan_team_departure_inverts_and_entry_reapplies_accumulated_bonus_residual() {
+fn battle_plan_team_departure_inverts_and_entry_reapplies_accumulated_bonus() {
     use crate::game_logic::host_strategy_center::{HOLD_THE_LINE_ARMOR_DAMAGE_SCALAR, HostBattlePlan};
 
     let mut logic = GameLogic::new();
@@ -3753,7 +3753,7 @@ fn battle_plan_announcements_and_radar_events_fire_on_unpack_not_pack_intent() {
     // Finish Packing -> Idle (still no HoldTheLine announcement).
     logic.frame = logic.frame.saturating_add(BATTLE_PLAN_ANIMATION_FRAMES);
     logic
-        .tick_battle_plan_door_residuals()
+        .tick_battle_plan_door()
         .expect("pack -> idle tick");
     assert!(
         !logic
@@ -3767,7 +3767,7 @@ fn battle_plan_announcements_and_radar_events_fire_on_unpack_not_pack_intent() {
     // Next update enters Idle -> Unpacking -> now announce HoldTheLine!
     logic.frame = logic.frame.saturating_add(1);
     logic
-        .tick_battle_plan_door_residuals()
+        .tick_battle_plan_door()
         .expect("idle -> unpack tick");
     assert!(
         logic

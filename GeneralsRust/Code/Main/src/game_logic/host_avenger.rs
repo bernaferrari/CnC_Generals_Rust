@@ -1,4 +1,4 @@
-//! Host America Avenger residual (Target Designator FAERIE_FIRE + air lasers).
+//! Host America Avenger (Target Designator FAERIE_FIRE + air lasers).
 //!
 //! - AmericaTankAvenger / *Avenger* residual sources paint enemy targets with
 //!   `OBJECT_STATUS_FAERIE_FIRE` via primary `AvengerTargetDesignator`
@@ -11,7 +11,7 @@
 //!
 //! - Designator residual: DamageType STATUS / DamageStatusType FAERIE_FIRE,
 //!   PrimaryDamage **200**ms duration, range **200**, Delay **200**ms → **6**f.
-//! - Air laser residual: dmg **10** / range **300** / Delay **200**ms → **6**f,
+//! - Air laser: dmg **10** / range **300** / Delay **200**ms → **6**f,
 //!   AntiGround **No**, AntiAirborneVehicle **Yes**, AntiAirborneInfantry **No**,
 //!   DamageType SMALL_ARMS, LaserName AvengerLaserBeam.
 //! - Body residual: MaxHealth **300**, Vision **150**, Shroud **300**, BuildCost **2000**,
@@ -36,7 +36,7 @@ pub const AVENGER_AIR_LASER_TWO: &str = "AvengerAirLaserTwo";
 /// Retail AvengerAirLaserDummy SECONDARY on chassis WeaponSet.
 pub const AVENGER_AIR_LASER_DUMMY: &str = "AvengerAirLaserDummy";
 
-/// Retail AvengerTargetDesignator AttackRange residual.
+/// Retail AvengerTargetDesignator AttackRange.
 pub const AVENGER_DESIGNATOR_RANGE: f32 = 200.0;
 /// Retail AvengerTargetDesignator DelayBetweenShots 200ms → 6 frames @ 30 FPS.
 pub const AVENGER_DESIGNATOR_DELAY_FRAMES: u32 = 6;
@@ -45,30 +45,30 @@ pub const AVENGER_DESIGNATOR_DELAY_FRAMES: u32 = 6;
 pub const AVENGER_FAERIE_FIRE_DURATION_MS: u32 = 200;
 /// Duration in logic frames (ceil(ms * 30 / 1000)).
 pub const AVENGER_FAERIE_FIRE_DURATION_FRAMES: u32 = 6;
-/// Retail designator DamageStatusType residual.
+/// Retail designator DamageStatusType.
 #[cfg(test)]
 pub const AVENGER_DAMAGE_STATUS_TYPE: &str = "FAERIE_FIRE";
 
-/// Retail AvengerAirLaserOne PrimaryDamage residual.
+/// Retail AvengerAirLaserOne PrimaryDamage.
 pub const AVENGER_AIR_LASER_DAMAGE: f32 = 10.0;
-/// Retail AvengerAirLaserOne AttackRange residual.
+/// Retail AvengerAirLaserOne AttackRange.
 pub const AVENGER_AIR_LASER_RANGE: f32 = 300.0;
 /// Retail AvengerAirLaserOne DelayBetweenShots 200ms → 6 frames.
 pub const AVENGER_AIR_LASER_DELAY_FRAMES: u32 = 6;
-/// Retail air laser AntiGround residual.
+/// Retail air laser AntiGround.
 #[cfg(test)]
 pub const AVENGER_AIR_LASER_ANTI_GROUND: bool = false;
-/// Retail air laser AntiAirborneVehicle residual.
+/// Retail air laser AntiAirborneVehicle.
 #[cfg(test)]
 pub const AVENGER_AIR_LASER_ANTI_AIRBORNE_VEHICLE: bool = true;
-/// Retail LaserName residual.
+/// Retail LaserName.
 pub const AVENGER_LASER_NAME: &str = "AvengerLaserBeam";
 /// Retail AvengerLaserBeam LifetimeUpdate Min/MaxLifetime = 205 ms → 7f @ 30 FPS.
 pub const AVENGER_LASER_BEAM_LIFETIME_MS: u32 = 205;
 pub const AVENGER_LASER_BEAM_LIFETIME_FRAMES: u32 =
     (AVENGER_LASER_BEAM_LIFETIME_MS * 30 + 999) / 1000;
 
-/// Paint / designator audio residual.
+/// Paint / designator audio.
 pub const AVENGER_PAINT_AUDIO: &str = "AvengerPaintWeaponLoop";
 
 // --- Body residual (AmericaTankAvenger) ---
@@ -76,7 +76,7 @@ pub const AVENGER_PAINT_AUDIO: &str = "AvengerPaintWeaponLoop";
 /// BuildTime 10s → 300 frames @ 30 FPS.
 #[cfg(test)]
 pub const AVENGER_BUILD_TIME_FRAMES: u32 = 300;
-/// Retail PointDefenseLaser ScanRange residual.
+/// Retail PointDefenseLaser ScanRange.
 pub const AVENGER_PDL_SCAN_RANGE: f32 = 200.0;
 
 /// Convert residual milliseconds to logic frames @ 30 FPS.

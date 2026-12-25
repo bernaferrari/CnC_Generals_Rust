@@ -32,7 +32,7 @@ impl PresentationFrame {
     pub fn selected_unit_display_infos(&self) -> Vec<crate::ui::UnitDisplayInfo> {
         use crate::ui::UnitDisplayInfo;
 
-        // Wave 1106: selection display residual fail-closed on sold/unselectable/
+        // Selection display residual fail-closed on sold/unselectable/
         // masked (not only destroyed). C++ ControlBarCommand.cpp:1048-1078 still
         // shows a disabled completed structure so Sell/Stop/Rally stay reachable.
         // Under-construction is combat-disabled but must keep CancelConstruction.
@@ -256,7 +256,7 @@ impl PresentationFrame {
             ui.minimap_beacons.clear();
         } else {
             use crate::ui::{MinimapDot, color_for_player};
-            // Wave 1110: beacon bounds residual excludes sold.
+            // Beacon bounds residual excludes sold.
             let (min_x, max_x, min_z, max_z) = {
                 let alive: Vec<_> = self
                     .objects
@@ -332,7 +332,7 @@ impl PresentationFrame {
         }
 
         // Structure production + under-construction residual for build-queue HUD strip.
-        // Wave 1110: build-queue residual excludes sold producers/structures.
+        // Build-queue residual excludes sold producers/structures.
         let mut build_queue = Vec::new();
         for o in self.objects.iter().filter(|o| !o.destroyed && !o.sold) {
             if o.under_construction {
@@ -355,7 +355,7 @@ impl PresentationFrame {
         ui.build_queue = build_queue;
 
         // Minimap dots from snapshot positions/teams (normalized into frame bounds).
-        // Wave 1110: minimap unit-dot residual excludes sold (parity hud_minimap_units).
+        // Minimap unit-dot residual excludes sold (parity hud_minimap_units).
         let alive: Vec<&RenderableObject> = self
             .objects
             .iter()
@@ -404,7 +404,7 @@ impl PresentationFrame {
     }
 
     /// Resource triple for GameHud::update_resources (credits, power, max_power).
-    /// Winner player id from frozen Victory event residual.
+    /// Winner player id from frozen Victory event.
     pub fn victory_winner_id(&self) -> Option<u32> {
         self.events.iter().find_map(|ev| match ev {
             PresentationEvent::Victory { winner_player } => *winner_player,
@@ -465,8 +465,8 @@ impl PresentationFrame {
     }
 
     fn hud_minimap_rows(&self) -> impl Iterator<Item = (ObjectId, f32, f32, u8)> + '_ {
-        // Wave 1109: minimap unit-dot residual excludes sold (alive dots only).
-        // hq-cqosc: also skip fogged/shrouded enemies (C++ W3DRadar.cpp:636-638).
+        // Minimap unit-dot residual excludes sold (alive dots only).
+        // Also skip fogged/shrouded enemies (C++ W3DRadar.cpp:636-638).
         // C++ `W3DRadar::renderObjectList` normalizes world coords into the map
         // extent (W3DRadar.cpp:596-718) before drawing dots.
         let (world_min, world_max) = self.world_env.world_bounds_vec3();
@@ -557,7 +557,7 @@ impl PresentationFrame {
                 .collect::<Vec<_>>(),
         );
         // Production queue residual for primary selected producer.
-        // Wave 1109: HUD queue residual fail-closed on sold/unusable primary
+        // HUD queue residual fail-closed on sold/unusable primary
         // (parity with control_bar_selection_panel Wave 1108).
         {
             let mut queue_items: Vec<(String, f32, i32, f32, bool)> = Vec::new();
@@ -598,7 +598,7 @@ impl PresentationFrame {
             ids = infos.iter().map(|i| i.object_id).collect();
         }
         hud.sync_selection_from_presentation(ids, infos);
-        // ControlBar unit command residual: keep holes, portraits, clocks.
+        // ControlBar unit command: keep holes, portraits, clocks.
         let cmds = self.unit_command_buttons();
         hud.apply_presentation_unit_commands_with(self.command_definitions.as_ref(), &cmds);
         self.apply_events_to_game_hud(hud);
@@ -659,12 +659,12 @@ impl PresentationFrame {
     }
 
     /// Collect presentation→audio requests (no GameLogic borrow).
-    /// Wave 527/528: FireSound loop residual uses host sound name + looping flag + snapshot pose.
-    /// Wave 528: WeaponFireLoopStop is stop-only (no FireSound replay).
+    /// FireSound loop residual uses host sound name + looping flag + snapshot pose.
+    /// WeaponFireLoopStop is stop-only (no FireSound replay).
     /// W3DRadar::drawEvents plays RadarEvent on the first visible draw only.
-    /// Wave 530: OwnerChanged → BuildingCaptured/UnitHijacked audio residual.
-    /// Wave 533: EvaAlert is HUD/chat only — Eva.ini SideSounds play via Eva::update.
-    /// Wave 535: ParticleSystemSpawned → Explosion/FireBurn/… audio at snapshot pose.
+    /// OwnerChanged → BuildingCaptured/UnitHijacked audio residual.
+    /// EvaAlert is HUD/chat only — Eva.ini SideSounds play via Eva::update.
+    /// ParticleSystemSpawned → Explosion/FireBurn/… audio at snapshot pose.
     /// Fail-closed: not Miles/device spatial parity — names resolve via SoundEffectsTable.
     pub fn collect_audio_events(&self) -> Vec<crate::game_logic::AudioEventRequest> {
         use crate::game_logic::AudioEventRequest;
@@ -672,7 +672,7 @@ impl PresentationFrame {
         // Snapshot pose lookup for 3D placement (no live GameLogic dual-read).
         let pose = |id: &ObjectId| self.objects.last_by_id(*id).map(|o| o.position);
         for ev in &self.events {
-            // Wave 527: FiringTracker loop uses concrete FireSound name when non-empty.
+            // FiringTracker loop uses concrete FireSound name when non-empty.
             if let PresentationEvent::WeaponFireLoopStarted { unit, sound } = ev {
                 let name = if sound.is_empty() {
                     "WeaponFireLoop"
@@ -687,7 +687,7 @@ impl PresentationFrame {
                 continue;
             }
             if let PresentationEvent::WeaponFireLoopStopped { unit, sound } = ev {
-                // Wave 528: explicit stop residual (must not re-trigger FireSound play).
+                // Explicit stop (must not re-trigger FireSound play).
                 // C++ FiringTracker removeAudioEvent uses the FireSound name.
                 let name = if sound.is_empty() {
                     "WeaponFireLoopStop"
@@ -732,10 +732,10 @@ impl PresentationFrame {
                 PresentationEvent::WeaponFireLoopStarted { .. }
                 | PresentationEvent::WeaponFireLoopStopped { .. }
                 | PresentationEvent::WeaponDischarged { .. } => None,
-                PresentationEvent::ParticleSystemSpawned { .. } => None, // handled below (Wave 535)
-                PresentationEvent::OwnerChanged { .. } => None,          // handled below (Wave 530)
+                PresentationEvent::ParticleSystemSpawned { .. } => None, // handled below
+                PresentationEvent::OwnerChanged { .. } => None,          // handled below
                 PresentationEvent::RadarMessage { .. } => None, // HUD text and position only
-                // Wave 533: EvaAlert { name } stays for HUD/chat. Eva::update
+                // EvaAlert { name } stays for HUD/chat. Eva::update
                 // SideSounds is the sole EVA playback path — not generic EVA_*.
                 PresentationEvent::EvaAlert { name } => {
                     let _ = name;
@@ -778,7 +778,7 @@ impl PresentationFrame {
             );
         }
 
-        // Wave 530: capture/hijack ownership transfer audio residual.
+        // capture/hijack ownership transfer audio residual.
         for ev in &self.events {
             let PresentationEvent::OwnerChanged { id, .. } = ev else {
                 continue;
@@ -801,11 +801,11 @@ impl PresentationFrame {
             out.push(req);
         }
 
-        // Wave 533: EvaAlert { name } is HUD/chat only. C++ Eva::update plays
+        // EvaAlert { name } is HUD/chat only. C++ Eva::update plays
         // Eva.ini SideSounds (EvaUSA_BuildingLost / EvaChina_LowPower / …).
         // Do not push generic EVA_* onto the SFX drain.
 
-        // Wave 535: combat particle spawn → presentation audio residual (snapshot pose).
+        // Combat particle spawn → presentation audio residual (snapshot pose).
         // Fail-closed: not full FXList/FXParticleSystemNames Miles matrix — kind→name map only.
         // Skip muzzle (WeaponFire already) and impact (DamageFX via ActiveBody::doDamageFX).
 
@@ -1012,7 +1012,7 @@ impl PresentationFrame {
         snap
     }
 
-    /// Legacy dual-write residual (tests may still call). Prefer `dispatch_audio_events_direct`.
+    /// Legacy dual-write (tests may still call). Prefer `dispatch_audio_events_direct`.
     pub fn apply_events_to_audio(&self, logic: &mut GameLogic) -> usize {
         let locality = self.receiving_audio_locality(None);
         let events = self.collect_audio_events();
@@ -1044,7 +1044,7 @@ impl PresentationFrame {
     ) -> crate::ui::ControlBarSelectionPanelState {
         let mut panel = crate::ui::ControlBarSelectionPanelState::from_primary(infos);
         // Prefer full queue from the primary selected renderable when present.
-        // Wave 1108: fail-closed on sold/unusable primary (belt-and-suspenders after
+        // Fail-closed on sold/unusable primary (belt-and-suspenders after
         // selected_unit_display_infos Wave 1106).
         if let Some(id) = panel.primary_object_id {
             if let Some(ro) = self
@@ -1340,7 +1340,7 @@ impl PresentationFrame {
                 0.0
             },
         );
-        // Wave 1031: OCL timer residual into ControlBar OclTimer dual path.
+        // OCL timer residual into ControlBar OclTimer dual path.
         control_bar.sync_ocl_timer_from_presentation(
             if controllable {
                 panel.ocl_timer_seconds
@@ -1385,7 +1385,7 @@ impl PresentationFrame {
             .collect();
         control_bar.apply_presentation_selected_objects(selected_object_facts);
 
-        // Wave 1110: multi-select count residual excludes sold/unusable.
+        // Multi-select count residual excludes sold/unusable.
         // Disabled completed structures still own their command set
         // (C++ ControlBarCommand.cpp:1048-1078).
         let usable_selected = |o: &&RenderableObject| {
@@ -1499,7 +1499,7 @@ impl PresentationFrame {
 
     /// Selection IDs for multi-consumer apply (player list or object.selected flags).
     pub fn selection_ids_for_consumers(&self) -> Vec<crate::game_logic::ObjectId> {
-        // Wave 1106: consumer selection residual filters sold/unusable ids even
+        // Consumer selection residual filters sold/unusable ids even
         // when the frozen selected list still holds them.
         let usable_id = |id: &ObjectId| {
             self.objects
@@ -1579,7 +1579,7 @@ impl PresentationFrame {
 
     fn host_need_special_power_science_owned(&self, command_name: &str) -> bool {
         use crate::command_system::{CommandType, command_type_from_button_name};
-        use crate::game_logic::host_special_power_enum_residual::special_power_required_science;
+        use crate::game_logic::host_special_power_enum::special_power_required_science;
         let Some(CommandType::DoSpecialPower { power_type, .. }) =
             command_type_from_button_name(command_name)
         else {

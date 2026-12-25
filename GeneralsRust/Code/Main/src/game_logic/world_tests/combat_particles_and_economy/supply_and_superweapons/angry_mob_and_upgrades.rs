@@ -374,7 +374,7 @@ fn angry_mob_damages_nearby_enemies_over_frames() {
 }
 
 #[test]
-fn production_upgrade_researches_on_building_queue_residual() {
+fn production_upgrade_researches_on_building_queue() {
     use crate::command_system::{CommandType, GameCommand};
     use crate::game_logic::buildings::ProductionKind;
     use crate::game_logic::host_upgrades::{HostUpgradeKind, UPGRADE_AMERICA_FLASHBANG};

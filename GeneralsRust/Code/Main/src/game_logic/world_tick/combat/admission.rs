@@ -45,7 +45,7 @@ impl GameLogic {
                 if is_defense {
                     return AdmissionOutcome::BaseDefense;
                 }
-                // Strategy Center Bombardment turret residual: StrategyCenterGun auto-fire
+                // Strategy Center Bombardment turret: StrategyCenterGun auto-fire
                 // only while Bombardment plan is active (C++ enableTurret residual).
                 use crate::game_logic::host_strategy_center::{
                     HostBattlePlan, is_strategy_center_template,
@@ -66,7 +66,7 @@ impl GameLogic {
                     }
                 }
             }
-            // Sentry Drone residual: with gun upgrade, AutoAcquireEnemiesWhenIdle
+            // Sentry Drone: with gun upgrade, AutoAcquireEnemiesWhenIdle
             // fires at nearest enemy without manual AttackObject.
             // Fail-closed: not full DeployStyle pack/unpack / turret-only-deployed.
             if attacker.target.is_none()
@@ -260,14 +260,14 @@ impl GameLogic {
             GateOutcome::BaseDefense => AdmissionOutcome::BaseDefense,
             GateOutcome::SentryDrone => AdmissionOutcome::SentryDrone,
             GateOutcome::DockedPassenger => {
-                self.try_transport_passenger_residual_fire_with_effects(
+                self.try_transport_passenger_fire_with_effects(
                     attacker_id,
                     presentation_effects,
                 )?;
                 return Ok(None);
             }
             GateOutcome::Garrisoned => {
-                self.try_garrison_residual_fire_with_effects(attacker_id, presentation_effects)?;
+                self.try_garrison_fire_with_effects(attacker_id, presentation_effects)?;
                 return Ok(None);
             }
             GateOutcome::DockedSortie(attacker_birth) => {
@@ -295,14 +295,14 @@ impl GameLogic {
             AdmissionOutcome::BaseDefense => {
                 // Residual owns base-defense fire (nearest-in-range each shot).
                 // Manual AttackObject is not required; structures never chase.
-                self.try_base_defense_residual_fire_with_effects(
+                self.try_base_defense_fire_with_effects(
                     attacker_id,
                     presentation_effects,
                 )?;
                 Ok(None)
             }
             AdmissionOutcome::SentryDrone => {
-                self.try_sentry_drone_residual_fire_with_effects(
+                self.try_sentry_drone_fire_with_effects(
                     attacker_id,
                     presentation_effects,
                 )?;

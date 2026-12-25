@@ -44,7 +44,7 @@ fn world_with_cluster_bomb(
         .create_object_for_player("ClusterMinesBomb", player, position)
         .expect("admitted ClusterMinesBomb");
     let payload = world.host_object_mut(bomb).unwrap();
-    payload.cluster_mines_bomb = true;
+    payload.payload.cluster_mines_bomb = true;
     payload.movement.velocity = Vec3::ZERO;
     (world, bomb)
 }

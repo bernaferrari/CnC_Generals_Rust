@@ -1,4 +1,4 @@
-//! Host WaveGuideUpdate residual (dam flood wave after DamDie).
+//! Host WaveGuideUpdate (dam flood wave after DamDie).
 //!
 //! C++: WaveGuide objects start DISABLED_DEFAULT; DamDie clears it. After
 //! WaveDelay the wave initializes along `WaveGuide1`, damages objects in
@@ -180,7 +180,7 @@ pub fn is_wave_guide_template(name: &str) -> bool {
     n.contains("waveguide") || n.contains("waterwave") || n.contains("floodwave")
 }
 
-/// C++ damage residual: objects in radius take water flood damage.
+/// C++ damage: objects in radius take water flood damage.
 pub fn wave_damage_at_distance(dist: f32) -> f32 {
     if dist <= WAVE_DAMAGE_RADIUS {
         WAVE_DAMAGE_AMOUNT

@@ -294,7 +294,7 @@ fn empty_jet_circles_last_airfield_not_own_pos() {
 fn parked_jet_takeoff_on_attack_and_move() {
     let mut _attack_output = crate::game_logic::host_attack_log::AttackEvents::default();
 
-    use crate::game_logic::host_dock_contain_exit_heal_residual::PARKING_PLACE_AIRFIELD_APPROACH_HEIGHT;
+    use crate::game_logic::host_dock_contain_exit_heal::PARKING_PLACE_AIRFIELD_APPROACH_HEIGHT;
     use crate::game_logic::{KindOf, Team, ThingTemplate, Weapon};
     use glam::Vec3;
     let mut tmpl = ThingTemplate::new("AmericaJetRaptor");
@@ -563,10 +563,10 @@ fn crush_selects_front_or_back_by_approach() {
     let mut health_events = crate::game_logic::HostHealthEvents::default();
 
     use crate::game_logic::host_partition_collision_physics_residual::{
-        select_crush_target_by_perp_residual, CrushTarget,
+        select_crush_target_by_perp, CrushTarget,
     };
     assert_eq!(
-        select_crush_target_by_perp_residual(
+        select_crush_target_by_perp(
             false,
             false,
             (4.0, 0.5),
@@ -913,7 +913,7 @@ fn first_crush_of_car_is_not_always_total() {
 fn scrub_velocity_and_structure_stiffness_bounce() {
     use crate::game_logic::host_partition_collision_physics_residual::{
         clamp_structure_stiffness, parachute_bounce_out_distance,
-        PHYSICS_STRUCTURE_STIFFNESS_DEFAULT_RESIDUAL,
+        PHYSICS_STRUCTURE_STIFFNESS_DEFAULT,
     };
     let mut tmpl = ThingTemplate::new("ScrubVic");
     tmpl.add_kind_of(KindOf::Vehicle);
@@ -956,7 +956,7 @@ fn scrub_velocity_and_structure_stiffness_bounce() {
 }
 
 #[test]
-fn vehicle_crash_into_structure_residual() {
+fn vehicle_crash_into_structure() {
     use crate::game_logic::host_partition_collision_physics_residual::{
         vehicle_crash_destroys_vehicle, vehicle_crash_weapon_name, VehicleCrashImmobileOutcome,
         PHYSICS_VEHICLE_CRASHES_INTO_BUILDING_WEAPON,
@@ -1001,7 +1001,7 @@ fn vehicle_crash_into_structure_residual() {
 }
 
 #[test]
-fn kill_when_resting_and_bounce_land_residual() {
+fn kill_when_resting_and_bounce_land() {
     let mut health_events = crate::game_logic::HostHealthEvents::default();
 
     let mut tmpl = ThingTemplate::new("RestKillVic");
@@ -1059,27 +1059,27 @@ fn kill_when_resting_and_bounce_land_residual() {
     b.immune_to_falling_damage = true; // isolate bounce event
     for _ in 0..20 {
         b.tick_shock_stun(0, &mut health_events);
-        if b.bounce_land_events > 0 {
+        if b.landing_bounce.events > 0 {
             break;
         }
     }
     assert!(
-        b.bounce_land_events > 0,
+        b.landing_bounce.events > 0,
         "landing records bounce sound residual"
     );
-    assert!(b.last_bounce_fall_dy > 0.0);
-    assert!(b.last_bounce_volume >= 0.25 && b.last_bounce_volume <= 1.0);
+    assert!(b.landing_bounce.fall_dy > 0.0);
+    assert!(b.landing_bounce.volume >= 0.25 && b.landing_bounce.volume <= 1.0);
     // C++ doBounceSound no-ops unless BounceSound was authored.
-    assert_eq!(b.bounce_audio_pending, 0);
+    assert_eq!(b.landing_bounce.audio_pending, 0);
     assert!(b.take_bounce_audio_pending().is_none());
     b.set_bounce_sound(BOUNCE_SOUND_DEFAULT);
     b.record_bounce_land(2.0);
-    assert!(b.bounce_audio_pending > 0);
+    assert!(b.landing_bounce.audio_pending > 0);
     let (name, vol) = b.take_bounce_audio_pending().expect("pending");
     assert_eq!(name, BOUNCE_SOUND_DEFAULT);
-    assert!((vol - b.last_bounce_volume).abs() < 1e-5);
-    let v_small = bounce_sound_volume_residual(0.05, 1.0);
-    let v_big = bounce_sound_volume_residual(0.25, 50.0);
+    assert!((vol - b.landing_bounce.volume).abs() < 1e-5);
+    let v_small = bounce_sound_volume(0.05, 1.0);
+    let v_big = bounce_sound_volume(0.25, 50.0);
     assert!(v_big >= v_small);
 
     // Immune falling takes no damage.
@@ -1206,8 +1206,8 @@ fn physics_held_wreck_friction_stun_shock() {
     land.physics_motion.was_airborne_last_frame = true;
     land.immune_to_falling_damage = false;
     let _ = land.tick_physics_motion_step(0, 0.0, &mut health_events);
-    assert!(land.bounce_land_events > 0);
-    assert_eq!(land.bounce_audio_pending, 0);
+    assert!(land.landing_bounce.events > 0);
+    assert_eq!(land.landing_bounce.audio_pending, 0);
     assert!(land.physics_motion.pending_ground_collide);
 }
 
@@ -1307,7 +1307,7 @@ fn stunned_off_map_cliff_water_kills_without_loco() {
     let mut health_events = crate::game_logic::HostHealthEvents::default();
 
     use crate::game_logic::host_deliver_payload::{
-        is_off_map_default_residual, RESIDUAL_MAP_EXTENT_MAX_X,
+        is_off_map_default, RESIDUAL_MAP_EXTENT_MAX_X,
     };
     let mut tmpl = ThingTemplate::new("GroundTank");
     tmpl.add_kind_of(KindOf::Vehicle);
@@ -1318,7 +1318,7 @@ fn stunned_off_map_cliff_water_kills_without_loco() {
     assert!(!o.has_locomotor_for_surface(LOCO_SURFACE_CLIFF));
     assert!(!o.has_locomotor_for_surface(LOCO_SURFACE_WATER));
     o.set_position(glam::Vec3::new(RESIDUAL_MAP_EXTENT_MAX_X + 50.0, 0.0, 0.0));
-    assert!(is_off_map_default_residual(o.get_position()));
+    assert!(is_off_map_default(o.get_position()));
     assert!(o.test_stunned_unit_for_destruction(
         0,
         &mut health_events,
@@ -1711,7 +1711,7 @@ fn shock_fall_damage_splats_on_hard_landing() {
     o.shock.was_airborne = true;
     o.shock.allow_bounce = false;
     o.shock.stun_frames = 20;
-    // Hard downward impact residual (steep fall, no lateral).
+    // Hard downward impact (steep fall, no lateral).
     o.movement.velocity = glam::Vec3::new(0.0, -20.0, 0.0);
     let dmg = o.apply_shock_fall_damage(0, -20.0, &mut health_events);
     assert!(dmg > 0.0, "expected fall damage, got {dmg}");
@@ -1730,7 +1730,7 @@ fn shock_fall_damage_splats_on_hard_landing() {
             MC_BIT_SPLATTED
         ));
     }
-    // Shallow slope residual: large lateral vs vertical → no damage.
+    // Shallow slope: large lateral vs vertical → no damage.
     let mut s = Object::new(
         {
             let mut t = ThingTemplate::new("SlopeVic");
@@ -1787,7 +1787,7 @@ fn shock_bounce_settles_freefall_and_switches_to_stunned() {
         // the C++ PhysicsBehavior::update layout where the relief test follows
         // integration inside the same update.
         let _ = o.tick_physics_motion_step(0, 0.0, &mut health_events);
-        if o.shock.stun_frames > 0 || o.bounce_audio_pending > 0 {
+        if o.shock.stun_frames > 0 || o.landing_bounce.audio_pending > 0 {
             o.tick_shock_stun(0, &mut health_events);
         }
         let y = o.get_position().y;
@@ -2130,7 +2130,7 @@ End
     let off = aurora.get_sneaky_targeting_offset(50).expect("sneaky");
     assert!((off.length() - 20.0).abs() < 0.01);
     assert_eq!(
-        aurora.jet_ai.cur_locomotor_set.as_deref(),
+        aurora.cur_locomotor_set.as_deref(),
         Some("SET_SUPERSONIC")
     );
     assert!(
@@ -2149,7 +2149,7 @@ End
     let _ = aurora.tick_jet_ai_update(50 + persist_frames);
     assert_eq!(aurora.jet_ai.attack_loco_expire_frame, 0);
     assert_eq!(
-        aurora.jet_ai.cur_locomotor_set.as_deref(),
+        aurora.cur_locomotor_set.as_deref(),
         Some("SET_NORMAL")
     );
     aurora.status.attacking = true;
@@ -2234,7 +2234,7 @@ fn jet_takeoff_pause_afterburner_and_lift_ramp() {
             use glam::Vec3;
             // The ramp requires authored flight lift; a minimal name-only catalog
             // seed promises speed, not the complete retail Locomotor definition.
-            use crate::game_logic::host_upgrade_module_residuals::{
+            use crate::game_logic::host_upgrade_module::{
                 AuthoredLocomotorSet, HostLocomotorSetKind,
             };
             use game_engine::common::ini::ini_locomotor::parse_locomotor_template_definition;
@@ -2278,7 +2278,7 @@ fn jet_takeoff_pause_afterburner_and_lift_ramp() {
             assert!((flight_binding.max_lift - 120.0 / 900.0).abs() < 1e-6);
             jet.set_position(Vec3::new(0.0, 0.0, 0.0));
             jet.apply_taxiing_locomotor_set_for_surfaces_in(0, Some(&catalog));
-            assert_eq!(jet.jet_ai.cur_locomotor_set.as_deref(), Some("SET_TAXIING"));
+            assert_eq!(jet.cur_locomotor_set.as_deref(), Some("SET_TAXIING"));
             // Retail Locomotor.ini: BasicJetTaxiLocomotor Speed = 50 dist/sec.
             assert!((jet.movement.max_speed - 50.0).abs() < 0.05);
 
@@ -2835,14 +2835,14 @@ fn extra_friction_overlap_force_and_rest_kill() {
 fn script_emoticon_flash_color_match_cpp() {
     let mut obj = make_test_object();
     obj.set_emoticon("EmoticonAlert", 60);
-    assert_eq!(obj.emoticon_name, "EmoticonAlert");
-    assert_eq!(obj.emoticon_frames_left, 60);
+    assert_eq!(obj.emoticon.name, "EmoticonAlert");
+    assert_eq!(obj.emoticon.frames_left, 60);
     obj.set_emoticon("EmoticonCheer", -30);
-    assert_eq!(obj.emoticon_name, "EmoticonCheer");
-    assert_eq!(obj.emoticon_frames_left, i32::MAX);
+    assert_eq!(obj.emoticon.name, "EmoticonCheer");
+    assert_eq!(obj.emoticon.frames_left, i32::MAX);
     obj.set_emoticon("Gone", 0);
-    assert!(obj.emoticon_name.is_empty());
-    assert_eq!(obj.emoticon_frames_left, 0);
+    assert!(obj.emoticon.name.is_empty());
+    assert_eq!(obj.emoticon.frames_left, 0);
 
     obj.set_script_flash(2, 0x00FF_FFFF);
     assert_eq!(obj.script_flash.count, 4, "2s * 30fps / 15 frames-per-flash");
@@ -2916,9 +2916,9 @@ fn live_host_script_visual_status_apply() {
         obj.script_flash.color, 0x00FF_FFFF,
         "FLASH_WHITE RGBColor(1,1,1).getAsInt"
     );
-    assert_eq!(obj.emoticon_name, "EmoticonAlert");
+    assert_eq!(obj.emoticon.name, "EmoticonAlert");
     assert_eq!(
-        obj.emoticon_frames_left,
+        obj.emoticon.frames_left,
         i32::MAX,
         "duration < 0 is FOREVER"
     );
@@ -2943,8 +2943,8 @@ fn live_host_script_visual_status_apply() {
     assert!(!obj.status.disabled_held);
     assert_eq!(obj.custom_indicator_color, None, "color 0 removes custom");
     assert!(!obj.status.repulsor);
-    assert_eq!(obj.emoticon_name, "EmoticonCheer");
-    assert_eq!(obj.emoticon_frames_left, 45);
+    assert_eq!(obj.emoticon.name, "EmoticonCheer");
+    assert_eq!(obj.emoticon.frames_left, 45);
     assert_eq!(obj.script_flash.count, 4);
     assert_eq!(
         obj.script_flash.color,

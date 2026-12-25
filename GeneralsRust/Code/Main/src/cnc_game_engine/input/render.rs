@@ -1,9 +1,9 @@
 impl CnCGameEngine {
-    /// Wave 542: mouse command classification is presentation-only when freeze installed.
-    /// Wave 609: via `host_presentation_mouse_game_logic`.
+    /// Mouse command classification is presentation-only when freeze installed.
+    /// Via `host_presentation_mouse_game_logic`.
     pub(super) fn presentation_mouse_game_logic(&self) -> Option<&crate::game_logic::GameLogic> {
-        // Wave 609: thin wrapper — UI/presentation residual via host helper.
-        // Wave 236: None when last_presentation_frame.is_some(); boot Some(&self.game_logic).
+        // Thin wrapper — UI/presentation residual via host helper.
+        // None when last_presentation_frame.is_some(); boot Some(&self.game_logic).
         if self.last_presentation_frame.is_some() {
             self.host_presentation_mouse_game_logic()
         } else {
@@ -12,11 +12,11 @@ impl CnCGameEngine {
         }
     }
 
-    /// Wave 542: mouse command classification is presentation-only when freeze installed.
+    /// Mouse command classification is presentation-only when freeze installed.
     pub(super) fn host_presentation_mouse_game_logic(
         &self,
     ) -> Option<&crate::game_logic::GameLogic> {
-        // Wave 609/841/906: always presentation-only mouse classification.
+        // Always presentation-only mouse classification.
         // No live GameLogic dual-read for cursor/command classification.
         let _ = self;
         None
@@ -35,7 +35,7 @@ impl CnCGameEngine {
     /// After map load / load-game / skirmish StartGame: seed PresentationFrame + HUD so
     /// the first InGame frame has units/minimap/selection identity without waiting for
     /// the next dual-tick. Does not advance logic frames.
-    /// Wave 590: via `host_seed_presentation_after_match_start`.
+    /// Via `host_seed_presentation_after_match_start`.
     pub(super) fn seed_presentation_after_match_start(&mut self) -> Result<(), String> {
         self.host_seed_presentation_after_match_start()
     }
@@ -133,19 +133,19 @@ impl CnCGameEngine {
         {
             // Production presentation consumer: when a post-logic snapshot exists,
             // GameUIState is built from PresentationFrame only (no live object walks).
-            // Wave 591: render UI presentation consumer via host helper.
+            // Render UI presentation consumer via host helper.
             let mut ui_state = self.host_build_render_ui_state_from_presentation();
-            // Wave 592: radar/script/clock/diag overlays via host helper.
+            // radar/script/clock/diag overlays via host helper.
             self.host_apply_render_ui_presentation_overlays(&mut ui_state);
             self.process_ui_events().map_err(anyhow::Error::msg)?;
-            // Wave 593: minimap/radar/victory UI residual via host helper.
+            // minimap/radar/victory UI residual via host helper.
             self.host_finalize_render_ui_state(ui_state);
         }
 
         // Execute the main game render pipeline using the WW3D frame.
-        // Wave 250: prefer presentation freeze residual when a frame is installed.
+        // Prefer presentation freeze residual when a frame is installed.
         let time_frozen = self.presentation_or_boot_time_frozen();
-        // Wave 251: prefer presentation visual speed residual when a frame is installed.
+        // Prefer presentation visual speed residual when a frame is installed.
         let visual_speed = self.presentation_or_boot_visual_speed();
         let render_time_delta = if time_frozen {
             0.0

@@ -821,7 +821,7 @@ fn upgrades_object_type_freeze_from_host() {
             can_target_ground: true,
             ..Default::default()
         });
-        obj.mine_data = Some(HostMineData::new(HostMineKind::LandMine));
+        obj.mine_data = Some(Box::new(HostMineData::new(HostMineKind::LandMine)));
     }
     let frame = PresentationFrame::try_build_from_logic(&mut logic, 0).unwrap();
     let o = frame.objects.iter().find(|r| r.id == id).expect("o");
@@ -967,8 +967,8 @@ fn weapon_and_stealth_freeze_from_host() {
         obj.contained_by = Some(bid);
         obj.camo_stealth_look = 5;
         obj.detector.range = 300.0;
-        obj.disguise_as_template = Some("ChinaTroopCrawler".into());
-        obj.disguise_as_team = Some(Team::China);
+        obj.disguise.shown_template = Some("ChinaTroopCrawler".into());
+        obj.disguise.shown_team = Some(Team::China);
         // Disguised clears effectively_stealthed
         obj.status.disguised = true;
     }
@@ -980,8 +980,8 @@ fn weapon_and_stealth_freeze_from_host() {
         .expect("enemy");
     if let Some(obj) = logic.host_object_mut(eid) {
         obj.status.disguised = true;
-        obj.disguise_as_template = Some("ChinaTroopCrawler".into());
-        obj.disguise_as_team = Some(Team::China);
+        obj.disguise.shown_template = Some("ChinaTroopCrawler".into());
+        obj.disguise.shown_team = Some(Team::China);
     }
     let frame = PresentationFrame::try_build_from_logic(&mut logic, 0).unwrap();
     let u = frame.objects.iter().find(|o| o.id == uid).expect("u");
@@ -1022,8 +1022,8 @@ fn weapon_and_stealth_freeze_from_host() {
     // pure stealth unit without disguise
     if let Some(obj) = logic.host_object_mut(uid) {
         obj.status.disguised = false;
-        obj.disguise_as_template = None;
-        obj.disguise_as_team = None;
+        obj.disguise.shown_template = None;
+        obj.disguise.shown_team = None;
     }
     let frame2 = PresentationFrame::try_build_from_logic(&mut logic, 1).unwrap();
     let u2 = frame2.objects.iter().find(|o| o.id == uid).expect("u2");
@@ -1089,7 +1089,7 @@ fn garrison_and_power_freeze_from_host() {
         let mut bd = BuildingData::new(BuildingType::Bunker);
         bd.garrisoned_units = vec![ObjectId(10), ObjectId(11)];
         bd.max_garrison = 5;
-        obj.building_data = Some(bd);
+        obj.building_data = Some(Box::new(bd));
         obj.power_provided = 10;
         obj.power_consumed = 3;
     }
@@ -1104,7 +1104,7 @@ fn garrison_and_power_freeze_from_host() {
 }
 
 #[test]
-fn production_upgrade_queue_freezes_is_upgrade_and_ratio_residual() {
+fn production_upgrade_queue_freezes_is_upgrade_and_ratio() {
     use crate::command_system::{CommandType, GameCommand};
     use crate::game_logic::host_upgrades::UPGRADE_AMERICA_FLASHBANG;
     use crate::game_logic::{KindOf, Player, Team, ThingTemplate};
@@ -1122,9 +1122,9 @@ fn production_upgrade_queue_freezes_is_upgrade_and_ratio_residual() {
         .create_object("TestBarracks", Team::USA, glam::Vec3::ZERO)
         .expect("barracks");
     if let Some(o) = logic.host_object_mut(bid) {
-        o.building_data = Some(crate::game_logic::BuildingData::new(
+        o.building_data = Some(Box::new(crate::game_logic::BuildingData::new(
             crate::game_logic::buildings::BuildingType::Barracks,
-        ));
+        )));
     }
     logic.queue_command(GameCommand {
         command_type: CommandType::QueueUpgrade {
@@ -1210,7 +1210,7 @@ fn production_queue_freezes_from_building_data() {
             kind: crate::game_logic::buildings::ProductionKind::Unit,
         });
         bd.rally_point = Some(glam::Vec3::new(12.0, 0.0, 3.0));
-        obj.building_data = Some(bd);
+        obj.building_data = Some(Box::new(bd));
         obj.set_guard_position_data(Some(glam::Vec3::new(1.0, 0.0, 1.0)));
     }
     let frame = PresentationFrame::try_build_from_logic(&mut logic, 0).unwrap();

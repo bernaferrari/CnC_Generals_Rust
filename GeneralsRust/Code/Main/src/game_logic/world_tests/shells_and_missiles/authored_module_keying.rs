@@ -2,7 +2,7 @@
 #![allow(unused_imports, non_snake_case, unused_variables)]
 use super::*;
 
-/// hq-2qedt.220: Raptor / King Raptor PRIMARY binds from the authored
+/// Raptor / King Raptor PRIMARY binds from the authored
 /// WeaponSet at create (C++ WeaponSet::updateWeaponSet), not a name peel.
 #[test]
 fn raptor_create_primary_comes_from_authored_weapon_set() {
@@ -34,7 +34,7 @@ fn raptor_create_primary_comes_from_authored_weapon_set() {
     }
 }
 
-/// hq-2qedt.255: Comanche rocket-pod TERTIARY at create keys on the authored
+/// Comanche rocket-pod TERTIARY at create keys on the authored
 /// WeaponSet (Comanche20mmCannonWeapon chassis), not the template name.
 #[test]
 fn comanche_rocket_pods_create_key_on_authored_weapon_set() {
@@ -76,7 +76,7 @@ fn comanche_rocket_pods_create_key_on_authored_weapon_set() {
     );
 }
 
-/// hq-2qedt.256: Emperor innate propaganda keys on the authored
+/// Emperor innate propaganda keys on the authored
 /// PropagandaTowerBehavior + OverlordContain modules, not the template name.
 #[test]
 fn emperor_innate_propaganda_keys_on_authored_modules() {
@@ -123,7 +123,7 @@ fn emperor_innate_propaganda_keys_on_authored_modules() {
     );
 }
 
-/// hq-2qedt.257: Emperor addon-conflict orders key on the authored innate
+/// Emperor addon-conflict orders key on the authored innate
 /// PropagandaTowerBehavior, not the template name.
 #[test]
 fn emperor_addon_conflicts_key_on_authored_innate_tower() {
@@ -177,7 +177,7 @@ fn emperor_addon_conflicts_key_on_authored_innate_tower() {
     );
 }
 
-/// hq-2qedt.258: Patriot dual ground/AA create binding keys on the authored
+/// Patriot dual ground/AA create binding keys on the authored
 /// WeaponSet PRIMARY (PatriotMissileWeapon family), not the template name.
 #[test]
 fn patriot_create_binding_keys_on_authored_weapon_set() {
@@ -219,7 +219,7 @@ fn patriot_create_binding_keys_on_authored_weapon_set() {
     );
 }
 
-/// hq-2qedt.259: Stinger Site hive spawn keys on the authored
+/// Stinger Site hive spawn keys on the authored
 /// KINDOF_SPAWNS_ARE_THE_WEAPONS bit, not the template name.
 #[test]
 fn stinger_hive_spawn_keys_on_authored_spawns_are_the_weapons() {
@@ -522,7 +522,7 @@ End
     }
 }
 
-/// hq-2qedt.156: C++ binds PRIMARY from the template WeaponSet at create
+/// C++ binds PRIMARY from the template WeaponSet at create
 /// (WeaponSet::updateWeaponSet), not a template-name host table. A
 /// MiG-named template authoring a different PRIMARY must keep it.
 #[test]
@@ -550,7 +550,7 @@ fn mig_create_primary_comes_from_authored_weapon_set() {
     );
 }
 
-/// hq-2qedt.154: C++ binds PRIMARY from the template WeaponSet at create
+/// C++ binds PRIMARY from the template WeaponSet at create
 /// (WeaponSet::updateWeaponSet), not a template-name host table. A
 /// Scorpion-named template authoring a different PRIMARY must keep it.
 #[test]
@@ -581,12 +581,12 @@ fn scorpion_create_primary_comes_from_authored_weapon_set() {
     );
 }
 
-/// hq-2qedt.135: the innate/ATTACKING-forbidden stealth residual follows the
+/// The innate/ATTACKING-forbidden stealth residual follows the
 /// template's authored StealthUpdate (InnateStealth / StealthDelay /
 /// StealthForbiddenConditions), as C++ StealthUpdate module data does, not a
 /// template-name sniff.
 #[test]
-fn stealth_fighter_innate_stealth_residual_keys_on_authored_stealth_update() {
+fn stealth_fighter_innate_stealth_keys_on_authored_stealth_update() {
     let mut game_logic = GameLogic::new();
     let mut named = crate::game_logic::ThingTemplate::new("AmericaJetStealthFighter");
     named
@@ -637,13 +637,13 @@ fn stealth_fighter_innate_stealth_residual_keys_on_authored_stealth_update() {
     );
 }
 
-/// hq-2qedt.153: Comanche firing has no template-name or weapon-name residual.
+/// Comanche firing has no template-name or weapon-name residual.
 /// C++ Weapon::fireWeapon (Weapon.cpp) applies the authored Weapon template to
 /// whichever Object's WeaponSet names it, so an authored Comanche20mmCannonWeapon
 /// and an authored foreign weapon both damage through the one generic path and
 /// neither takes a cannon-specific residual.
 #[test]
-fn comanche_cannon_object_hit_residual_keys_on_authored_weapon_not_template_name() {
+fn comanche_cannon_object_hit_keys_on_authored_weapon_not_template_name() {
     use crate::fixture_content::{admit_fixture_content, FixtureObject, FixtureWeapon};
 
     fn fire(name: &str, weapon: &str) -> f32 {
@@ -693,7 +693,7 @@ fn comanche_cannon_object_hit_residual_keys_on_authored_weapon_not_template_name
         assert!(hp < 250.0, "{name}/{weapon}: authored weapon must damage via the generic path");
     }
 }
-/// hq-2qedt.172: Comanche ground_target / air_and_mig residuals carry no
+/// Comanche ground_target / air_and_mig residuals carry no
 /// is_comanche_template sniff. C++ CommandXlat keys rocket-pod ground fire on
 /// the weapon name "ComancheRocketPodWeapon", not the firing template name.
 #[test]

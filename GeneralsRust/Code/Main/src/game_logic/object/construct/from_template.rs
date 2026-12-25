@@ -1,13 +1,13 @@
 use super::*;
 
 impl Object {
-    pub fn new(template: ThingTemplate, id: ObjectId, team: Team) -> Self {
+    pub fn new(template: impl Into<SharedTemplate>, id: ObjectId, team: Team) -> Self {
         Self::new_with_logic_frame(template, id, team, 0)
     }
 
     /// Validate authored construction data before creating any object state.
     pub fn try_new(
-        template: ThingTemplate,
+        template: impl Into<SharedTemplate>,
         id: ObjectId,
         team: Team,
     ) -> generals_sim::GameLogicResult<Self> {
@@ -19,7 +19,7 @@ impl Object {
     /// `SuspendFXFrame`.  The legacy constructor remains frame-zero for
     /// command/test callers that do not own a GameLogic clock.
     pub fn new_with_logic_frame(
-        template: ThingTemplate,
+        template: impl Into<SharedTemplate>,
         id: ObjectId,
         team: Team,
         logic_frame: u32,
@@ -30,11 +30,12 @@ impl Object {
 
     /// Checked variant for callers admitting authored or otherwise untrusted content.
     pub fn try_new_with_logic_frame(
-        template: ThingTemplate,
+        template: impl Into<SharedTemplate>,
         id: ObjectId,
         team: Team,
         logic_frame: u32,
     ) -> generals_sim::GameLogicResult<Self> {
+        let template = template.into();
         if let Some(source) = &template.receiving_client_template {
             source.validate_turret_slots().map_err(|error| {
                 generals_sim::GameLogicError::Configuration(format!(
@@ -56,12 +57,13 @@ impl Object {
     /// constructor-owned state available before any world onCreate callback;
     /// supplying UNDER_CONSTRUCTION does not imply a dozer's one-HP scaffold.
     pub(crate) fn new_with_initial_status(
-        template: ThingTemplate,
+        template: impl Into<SharedTemplate>,
         id: ObjectId,
         team: Team,
         logic_frame: u32,
         initial_status: ObjectStatus,
     ) -> Self {
+        let template = template.into();
         let runtime = crate::game_logic::host_temporary_weapon_behavior::standalone_temporary_weapon_runtime(&template, logic_frame);
         Self::new_with_initial_status_and_temporary_weapons(
             template,
@@ -77,7 +79,7 @@ impl Object {
     /// The receiving session supplies the already constructed private Weapons;
     /// this constructor never rebinds them or rediscovers their definition owner.
     pub(crate) fn new_with_initial_status_and_temporary_weapons(
-        mut template: ThingTemplate,
+        template: impl Into<SharedTemplate>,
         id: ObjectId,
         team: Team,
         logic_frame: u32,
@@ -85,6 +87,7 @@ impl Object {
         temporary_weapon_runtime: generals_sim::weapon::temporary::TemporaryWeaponRuntimeBundle,
         body_damage_policy: crate::game_logic::body_damage_rules::BodyDamagePolicy,
     ) -> Self {
+        let mut template = template.into();
         if template.selected_weapon_sets.is_none() {
             let base = [
                 template.resolve_primary_weapon(logic_frame),
@@ -281,7 +284,7 @@ impl Object {
         let is_fs_fake = template.is_kind_of(crate::game_logic::KindOf::FSFake);
 
         let occlusion_delay_frames = template_occlusion_delay_frames(&template);
-        let mut dozer_tasks = dozer_tasks::DozerTasks::default();
+        let mut dozer_tasks = Rare::<dozer_tasks::DozerTasks>::default();
         if template
             .receiving_client_template
             .as_ref()
@@ -311,7 +314,7 @@ impl Object {
             loose: None,
             status: initial_status,
 
-            eject_pilot_die_applied: false,
+            death_effects: Default::default(),
             model_condition_bits: 0,
             object_weather: 0,
             object_time: 0,
@@ -339,7 +342,6 @@ impl Object {
             repair_dock_cache: Default::default(),
 
             highlander_body: false,
-            upgrade_die: None,
             construction_complete_clear_frame: 0,
             sole_healing_benefactor: None,
             sole_healing_benefactor_expiration_frame: 0,
@@ -361,37 +363,22 @@ impl Object {
             min_fall_speed_for_damage,
             fall_height_damage_factor,
             immune_to_falling_damage: false,
-            bounce_land_events: 0,
-            last_bounce_fall_dy: 0.0,
-            bounce_sound_name: String::new(),
-            last_bounce_volume: 0.0,
-            bounce_audio_pending: 0,
+            landing_bounce: Default::default(),
             crusher_level,
             crushable_level,
             has_squish_collide,
             topple_data: None,
             structure_topple_data: None,
             structure_collapse_data: None,
-            keep_object_die: None,
             wave_guide_data: None,
-            fire_weapon_when_dead_fired: false,
             bone_fx_damage,
             poisoned_behavior: None,
             defection_helper: None,
             fire_weapon_power: None,
             temporary_weapon_runtime,
             transition_damage_fx: None,
-            pending_transition_damage_fx: Vec::new(),
             fx_list_die: None,
-            pending_death_fx: None,
-            pending_death_audio: None,
-            pending_death_audio_stop: false,
             create_object_die: None,
-            pending_create_object_die_spawns: Vec::new(),
-            create_object_die_transfer_damage: 0.0,
-            create_object_die_transfer_subdual: 0.0,
-            create_object_die_transfer_source: None,
-            pending_instant_death_weapon: None,
             crush_die: None,
             native_die_runtime: Default::default(),
             native_lifecycle: None,
@@ -401,66 +388,20 @@ impl Object {
             fuel_air_gas_slow_death: None,
             missile_launcher_building: None,
             scud_storm_missile_flight: None,
-            carpet_bomb_payload: false,
+            payload: Default::default(),
             cargo_delivery: None,
-            artillery_barrage_shell: false,
             artillery_barrage_transport: None,
-            a10_strike_missile: false,
             a10_strike_transport: None,
-            leaflet_transport_target: None,
-            leaflet_container: false,
-            paradrop_transport_target: None,
-            paradrop_parachute: false,
             parachute_attachments: None,
-            daisy_cutter_bomb: false,
-            anthrax_bomb_payload: false,
-            sneak_tunnel_start: false,
-            cluster_mines_bomb: false,
-            emp_pulse_bomb: false,
-            emp_pulse_spheroid: false,
-            emp_pulse_spheroid_expires_frame: None,
-            particle_trail_remnant: false,
-            particle_trail_remnant_expires_frame: None,
-            nuke_radiation_field: false,
-            nuke_radiation_field_expires_frame: None,
-            anthrax_toxin_field: false,
-            anthrax_toxin_field_expires_frame: None,
-            spectre_howitzer_shell: false,
-            spectre_howitzer_shell_expires_frame: None,
-            particle_orbital_laser: false,
-            particle_orbital_laser_expires_frame: None,
-            particle_connector_laser: false,
-            particle_connector_laser_expires_frame: None,
-            booby_trap_special: false,
-            booby_trap_attached_to: None,
-            countermeasure_flare: false,
-            countermeasure_flare_expires_frame: None,
+            area_effect: Default::default(),
             angry_mob_member: false,
             mob_member_self_tasking: false,
             angry_mob_nexus_id: None,
-            helix_napalm_bomb_projectile: false,
-            aurora_bomb_projectile: false,
-            aurora_bomb_aim: None,
-            aurora_bomb_mission_id: None,
-            inferno_fire_field: false,
-            inferno_fire_field_upgraded: false,
-            inferno_fire_field_expires_frame: None,
-            inferno_fire_field_zone_id: None,
             return_to_base_requested: false,
-            jet_ai: HostJetAi::default(),
+            cur_locomotor_set: None,
+            jet_ai: Default::default(),
 
-            frenzy_invisible_marker: false,
             ambush_fade_in: false,
-            gps_scrambler_marker: false,
-            emergency_repair_marker: false,
-            spy_satellite_ping: false,
-            spy_satellite_ping_expires_frame: None,
-            radar_van_ping: false,
-            radar_van_ping_expires_frame: None,
-            firewall_segment: false,
-            firewall_segment_expires_frame: None,
-            firewall_segment_wall_id: None,
-            firewall_segment_dir: None,
             tensile_formation: None,
             fire_spread: None,
             base_regenerate: None,
@@ -610,7 +551,7 @@ impl Object {
             charge_plant_unpack_remaining_seconds: None,
 
             construction_percent: 1.0, // Fully constructed by default
-            building_data,
+            building_data: building_data.map(Box::new),
             production_exit_state: Default::default(),
             stored_resources: Resources::default(),
             power_provided,
@@ -663,11 +604,10 @@ impl Object {
                 opacity: if is_fs_fake { 1.0 } else { 0.0 },
                 ..Default::default()
             },
-            sub_object_visibility: crate::game_logic::host_battlemaster::leftover_horde_flag_visibility(
+            sub_object_visibility: crate::game_logic::host_battlemaster::horde_flag_visibility(
                 authors_horde_update,
             ),
-            special_power_completion: None,
-            special_power_paused: std::collections::HashMap::new(),
+            special_powers: Default::default(),
             is_battle_bus_transport: false,
             battle_bus_body: None,
             armor_set_second_life: false,
@@ -685,8 +625,7 @@ impl Object {
             is_recruitable: true,
             cheer_timer: 0.0,
             prone_timer: 0.0,
-            emoticon_name: String::new(),
-            emoticon_frames_left: 0,
+            emoticon: Default::default(),
             custom_indicator_color: None,
             close_enough_dist: None,
             close_enough_dist_3d: false,
@@ -694,12 +633,7 @@ impl Object {
             formation_id: 0,
             formation_offset: glam::Vec2::ZERO,
             overcharge_enabled: false,
-            radar_upgrade_executed: Vec::new(),
-            object_creation_upgrade_executed: Vec::new(),
-            status_bits_upgrade_executed: Vec::new(),
-            cost_modifier_upgrade_executed: Vec::new(),
-            radar_upgrade_contributors: Vec::new(),
-            pending_radar_disabled_edges: Vec::new(),
+            applied_modules: Default::default(),
             active_weapon_slot: 0,
             weapon_lock_type: WeaponLockType::NotLocked,
             weapon_lock_slot: 0,
@@ -751,13 +685,6 @@ impl Object {
             eva_superweapon_ready_pending: false,
             special_power_cooldown,
             special_power_cooldown_remaining: 0.0,
-            special_power_cooldowns: HashMap::new(),
-            authored_special_power_timers: HashMap::new(),
-            authored_public_timer_registered: HashSet::new(),
-            authored_public_timer_hidden_by_science: HashSet::new(),
-            authored_superweapon_eva_ready_played: HashSet::new(),
-            special_power_override_destination: None,
-            special_power_override_type: None,
             mine_data: None,
             #[cfg(test)]
             fixture_assisted_targeting: None,
@@ -765,12 +692,7 @@ impl Object {
             innate_stealth: false,
             stealth_update: Default::default(),
             stealth_update_awake: false,
-            disguise_as_template: None,
-            disguise_pending_template: None,
-            disguise_pending_team: None,
-            disguise_pending_player_id: None,
-            disguise_as_team: None,
-            disguise_as_player_id: None,
+            disguise: Default::default(),
             vision_spies: Default::default(),
             weapon_bonus_enthusiastic: false,
             weapon_bonus_subliminal: false,
@@ -845,10 +767,10 @@ impl Object {
             turret_runtime: super::super::turret_runtime::HostTurretExtra::from_spawn(&turret),
             alt_turret_runtime: alt_turret
                 .as_ref()
-                .map(super::super::turret_runtime::HostTurretExtra::from_spawn),
+                .map(super::super::turret_runtime::HostTurretExtra::from_spawn).map(Box::new),
             alt_turret_ai: alt_turret
                 .as_ref()
-                .map(super::super::turret_ai_state::TurretAiState::from_spawn),
+                .map(super::super::turret_ai_state::TurretAiState::from_spawn).map(Box::new),
             ai_attitude: 0, // HostAiAttitude::Normal
             repulsor_until_frame: 0,
             status_damage_tracked: String::new(),
@@ -889,18 +811,7 @@ impl Object {
             drawable_explicit_opacity: 1.0,
             drawable_instance_scale: initial_drawable_scale,
             drawable_tint_status: 0,
-            drawable_prev_tint_status: 0,
-            drawable_expiration_date: 0,
-            drawable_loco_pitch: 0.0,
-            drawable_loco_pitch_rate: 0.0,
-            drawable_loco_roll: 0.0,
-            drawable_loco_roll_rate: 0.0,
-            drawable_loco_yaw: 0.0,
-            drawable_loco_accel_pitch: 0.0,
-            drawable_loco_accel_pitch_rate: 0.0,
-            drawable_loco_accel_roll: 0.0,
-            drawable_loco_accel_roll_rate: 0.0,
-            drawable_overlay_icons: Vec::new(),
+            saved_drawable: Default::default(),
             // C++ Object.cpp:478-479: m_safeOcclusionFrame = frame + OcclusionDelay.
             safe_occlusion_frame: logic_frame.saturating_add(occlusion_delay_frames),
         }

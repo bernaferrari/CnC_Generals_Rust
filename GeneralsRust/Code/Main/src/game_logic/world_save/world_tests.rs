@@ -320,7 +320,7 @@ mod landmark_bridge_and_new_map_tests {
     use glam::Vec3;
 
     #[test]
-    fn leftover_new_map_enables_water_grid_for_waveguide1() {
+    fn new_map_enables_water_grid_for_waveguide1() {
         let mut map_data = game_engine::map_data::MapData::new();
         map_data
             .waypoints
@@ -586,7 +586,7 @@ mod landmark_bridge_and_new_map_tests {
     }
 
     #[test]
-    fn landmark_bridge_object_registers_leftover_deck() {
+    fn landmark_bridge_object_registers_deck() {
         let mut logic = GameLogic::new();
         logic.override_world_size(64.0, 64.0);
         let mut tmpl = ThingTemplate::new("TsingMaLandmarkBridge");

@@ -1,10 +1,10 @@
-//! Host mine / demo-trap / demo-charge residual.
+//! Host mine / demo-trap / demo-charge.
 //!
 //! - Place land mines (ChinaStandardMine / ClusterMines special power residual)
 //! - Place GLA demo traps (proximity detonation when enemies enter range)
 //!   - Standard: `DemoTrapDetonationWeapon` Primary **600**/r**25** + Secondary **400**/r**50**
 //!   - Chem Beta: `Chem_DemoTrapDetonationWeaponBeta` Primary **250**/r**25** +
-//!     Secondary **100**/r**50** + MediumPoisonFieldUpgraded residual
+//!     Secondary **100**/r**50** + MediumPoisonFieldUpgraded
 //!   - Chem Gamma: `Chem_DemoTrapDetonationWeaponGamma` same rings + gamma poison field
 //!   - Demo: `Demo_DemoTrapDetonationWeapon` Primary **700**/r**25** + Secondary **500**/r**50**
 //! - Place timed demo charges (Burton / Tank Hunter sticky residual)
@@ -38,7 +38,7 @@
 
 use generals_game_domain::math::PortableMath as _;
 use super::ObjectId;
-use crate::game_logic::host_toxin_tractor::{AnthraxResidualTier, is_chem_general_template};
+use crate::game_logic::host_toxin_tractor::{AnthraxFieldTier, is_chem_general_template};
 use glam::Vec3;
 use serde::{Deserialize, Serialize};
 
@@ -57,29 +57,29 @@ pub const MINE_MIN_HEALTH: f32 = 0.1;
 pub const MINE_CREATOR_DEATH_CHECK_FRAMES: u32 = 30;
 /// Retail ChinaStandardMine/ChinaEMPMine creator-death drain=3.33% per second.
 pub const MINE_DEGEN_PERCENT_PER_SECOND: f32 = 0.0333;
-/// China mine AutoHeal HealingAmount residual (StartsActive Yes).
+/// China mine AutoHeal HealingAmount (StartsActive Yes).
 pub const MINE_AUTO_HEAL_AMOUNT: f32 = 2.0;
 /// Retail ChinaStandardMine and ChinaEMPMine HealingDelay=5000ms → 150f.
 pub const MINE_AUTO_HEAL_DELAY_FRAMES: u32 = 5 * 30;
 /// Retail ChinaStandardMine and ChinaEMPMine StartHealingDelay=15000ms.
 pub const MINE_AUTO_HEAL_START_DELAY_FRAMES: u32 = 15 * 30;
 
-/// Retail ChinaStandardMine / ChinaEMPMine NumVirtualMines residual.
+/// Retail ChinaStandardMine / ChinaEMPMine NumVirtualMines.
 pub const STANDARD_MINE_NUM_VIRTUAL: u32 = 8;
-/// ChinaStandardMine / ChinaEMPMine / ChinaClusterMine GeometryMajorRadius residual.
+/// ChinaStandardMine / ChinaEMPMine / ChinaClusterMine GeometryMajorRadius.
 pub const LAND_MINE_GEOMETRY_RADIUS: f32 = 30.0;
 /// 1000ms → 30f @ 30 FPS (`INI::parseDurationUnsignedInt`).
 pub const MINE_SCOOT_FROM_STARTING_POINT_FRAMES: u32 = 30;
 /// Leftover `MinefieldBehavior::set_scoot_parms` / C++ `GlobalData` default gravity.
 pub const MINE_SCOOT_GRAVITY: f32 = -1.0;
 
-/// NeutronMineWeapon PrimaryDamage residual (ChinaEMPMine detonation).
+/// NeutronMineWeapon PrimaryDamage (ChinaEMPMine detonation).
 pub const NEUTRON_MINE_WEAPON_DAMAGE: f32 = 1.0;
-/// NeutronBlastBehavior BlastRadius residual (ChinaEMPMine NeutronBlastObject).
+/// NeutronBlastBehavior BlastRadius (ChinaEMPMine NeutronBlastObject).
 pub const NEUTRON_MINE_BLAST_RADIUS: f32 = 20.0;
-/// NeutronBlastObject AffectAirborne residual.
+/// NeutronBlastObject AffectAirborne.
 pub const NEUTRON_MINE_AFFECT_AIRBORNE: bool = false;
-/// NeutronBlastObject AffectAllies residual.
+/// NeutronBlastObject AffectAllies.
 pub const NEUTRON_MINE_AFFECT_ALLIES: bool = false;
 /// C++ GenerateMinefieldBehavior SkipIfThisMuchUnderStructure default.
 pub const SKIP_IF_THIS_MUCH_UNDER_STRUCTURE: f32 = 0.33;
@@ -91,10 +91,10 @@ pub const STICKY_BOMB_CREATED_AUDIO: &str = "StickyBombCreated";
 pub const UNIT_BOMB_PING_AUDIO: &str = "UnitBombPing";
 /// C++ LOGICFRAMES_PER_SECOND ping interval.
 pub const UNIT_BOMB_PING_FRAMES: u32 = 30;
-/// Retail StickyBombUpdate OffsetZ residual (ride on vehicle roof).
+/// Retail StickyBombUpdate OffsetZ (ride on vehicle roof).
 pub const STICKY_OFFSET_Z: f32 = 8.0;
 
-/// DemoTrapUpdate weapon-slot mode residual.
+/// DemoTrapUpdate weapon-slot mode.
 ///
 /// Retail slots:
 /// - `DetonationWeaponSlot = PRIMARY` → detonate now
@@ -158,22 +158,22 @@ impl HostMineKind {
 
     pub fn default_damage(self) -> f32 {
         match self {
-            // StructureMineWeapon PrimaryDamage residual.
+            // StructureMineWeapon PrimaryDamage.
             HostMineKind::LandMine => 100.0,
-            // DemoTrapDetonationWeapon PrimaryDamage residual.
+            // DemoTrapDetonationWeapon PrimaryDamage.
             HostMineKind::DemoTrap => 600.0,
-            // TNTDetonationWeapon PrimaryDamage residual (timed + remote).
+            // TNTDetonationWeapon PrimaryDamage (timed + remote).
             HostMineKind::TimedDemoCharge | HostMineKind::RemoteDemoCharge => 500.0,
         }
     }
 
     pub fn default_damage_radius(self) -> f32 {
         match self {
-            // StructureMineWeapon secondary radius residual.
+            // StructureMineWeapon secondary radius.
             HostMineKind::LandMine => 5.0,
-            // DemoTrapDetonationWeapon primary radius residual.
+            // DemoTrapDetonationWeapon primary radius.
             HostMineKind::DemoTrap => 25.0,
-            // TNTDetonationWeapon secondary radius residual (observable splash).
+            // TNTDetonationWeapon secondary radius (observable splash).
             HostMineKind::TimedDemoCharge | HostMineKind::RemoteDemoCharge => 50.0,
         }
     }
@@ -219,7 +219,7 @@ impl HostMineKind {
 /// Host residual Demo Trap detonation profile (Weapon.ini variants).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, Default)]
 pub enum DemoTrapProfile {
-    /// Standard DemoTrapDetonationWeapon residual.
+    /// Standard DemoTrapDetonationWeapon.
     #[default]
     Standard,
     /// Chem_DemoTrapDetonationWeaponBeta residual.
@@ -273,11 +273,11 @@ impl DemoTrapProfile {
         matches!(self, Self::ChemBeta | Self::ChemGamma)
     }
 
-    pub fn poison_anthrax_tier(self) -> AnthraxResidualTier {
+    pub fn poison_anthrax_tier(self) -> AnthraxFieldTier {
         match self {
-            Self::ChemGamma => AnthraxResidualTier::Gamma,
-            Self::ChemBeta => AnthraxResidualTier::Beta,
-            Self::Standard | Self::Demo => AnthraxResidualTier::None,
+            Self::ChemGamma => AnthraxFieldTier::Gamma,
+            Self::ChemBeta => AnthraxFieldTier::Beta,
+            Self::Standard | Self::Demo => AnthraxFieldTier::None,
         }
     }
 }
@@ -383,17 +383,17 @@ pub struct HostMineData {
     pub trigger_range: f32,
     pub detonation_damage: f32,
     pub detonation_radius: f32,
-    /// Optional secondary ring residual (Chem/Demo demo trap variants).
+    /// Optional secondary ring (Chem/Demo demo trap variants).
     #[serde(default)]
     pub secondary_damage: f32,
     #[serde(default)]
     pub secondary_radius: f32,
-    /// Demo trap death-weapon profile residual (Standard default).
+    /// Demo trap death-weapon profile (Standard default).
     #[serde(default)]
     pub demo_trap_profile: DemoTrapProfile,
     /// When true, enemies in trigger_range detonate (DemoTrap / LandMine).
     pub proximity_enabled: bool,
-    /// DemoTrapUpdate weapon-slot mode residual (Proximity / Manual).
+    /// DemoTrapUpdate weapon-slot mode (Proximity / Manual).
     /// Land mines ignore this (always proximity when enabled).
     #[serde(default = "default_demo_trap_mode")]
     pub demo_trap_mode: DemoTrapMode,
@@ -457,7 +457,7 @@ pub struct HostMineData {
     /// Frame when that clearer may DISARM.
     #[serde(default)]
     pub clear_pre_attack_ready_frame: u32,
-    /// ChinaEMPMine NeutronBlastObject residual (infantry die / vehicles unmanned).
+    /// ChinaEMPMine NeutronBlastObject (infantry die / vehicles unmanned).
     #[serde(default)]
     pub neutron_blast: bool,
     /// DemoTrap SlowDeath warning fuse (absolute frame when splash may fire).
@@ -550,7 +550,7 @@ impl HostMineData {
         }
     }
 
-    /// Apply DemoTrapUpdate weapon-slot mode residual.
+    /// Apply DemoTrapUpdate weapon-slot mode.
     ///
     /// Returns true if mode changed (or detonate was selected). Detonate does not
     /// persist as mode — caller should fire manual detonate residual.
@@ -559,7 +559,7 @@ impl HostMineData {
             return false;
         }
         if mode.is_detonate_command() {
-            // Detonation slot residual: leave mode as Manual (proximity off) and
+            // Detonation slot: leave mode as Manual (proximity off) and
             // signal caller to detonate.
             self.demo_trap_mode = DemoTrapMode::Manual;
             self.proximity_enabled = false;
@@ -1018,13 +1018,13 @@ pub enum HostMineDetonateReason {
     Killed,
 }
 
-/// Cluster-mine ring residual (not full OCL scatter density).
+/// Cluster-mine ring (not full OCL scatter density).
 /// Host placement ring uses a residual subset of retail NumVirtualMines / DistanceAroundObject.
 pub const CLUSTER_MINE_COUNT: usize = 6;
 #[cfg(test)]
 pub const CLUSTER_MINE_RING_RADIUS: f32 = 40.0;
 
-/// Retail ChinaClusterMine MinefieldBehavior NumVirtualMines residual.
+/// Retail ChinaClusterMine MinefieldBehavior NumVirtualMines.
 pub const CLUSTER_MINE_NUM_VIRTUAL: u32 = 8;
 
 /// C++ MinefieldBehavior ctor DetonatedBy = ENEMIES | NEUTRAL.
@@ -1044,18 +1044,18 @@ pub fn mine_clear_pre_attack_frames(is_worker: bool, template_name: &str) -> u32
     }
 }
 
-/// Retail ClusterMinesBomb GenerateMinefieldBehavior DistanceAroundObject residual.
+/// Retail ClusterMinesBomb GenerateMinefieldBehavior DistanceAroundObject.
 pub const CLUSTER_MINES_DISTANCE_AROUND_OBJECT: f32 = 80.0;
 
-/// Retail SUPERWEAPON_ClusterMines DeliverPayload DropVariance residual (X/Y/Z).
+/// Retail SUPERWEAPON_ClusterMines DeliverPayload DropVariance (X/Y/Z).
 pub const CLUSTER_MINES_DROP_VARIANCE: (f32, f32, f32) = (20.0, 20.0, 0.0);
 
 pub use generals_sim::delivery_flight::CLUSTER_MINES_DELIVERY_DISTANCE;
 
-/// Retail SUPERWEAPON_ClusterMines DeliveryDecalRadius residual.
+/// Retail SUPERWEAPON_ClusterMines DeliveryDecalRadius.
 pub const CLUSTER_MINES_DELIVERY_DECAL_RADIUS: f32 = 100.0;
 
-/// Retail SUPERWEAPON_ClusterMines Transport residual.
+/// Retail SUPERWEAPON_ClusterMines Transport.
 pub const CLUSTER_MINES_OCL_TRANSPORT: &str = "ChinaJetCargoPlane";
 
 /// Retail payload bomb / mine template residual names.
@@ -1064,14 +1064,14 @@ pub const CLUSTER_MINES_MINE_TEMPLATE: &str = "ChinaClusterMine";
 
 /// ViewObjectDuration 30000ms → 900 frames @ 30 FPS.
 pub const CLUSTER_MINES_VIEW_OBJECT_DURATION_FRAMES: u32 = 900;
-/// Retail SuperweaponClusterMines ViewObjectRange residual.
+/// Retail SuperweaponClusterMines ViewObjectRange.
 pub const CLUSTER_MINES_VIEW_OBJECT_RANGE: f32 = 250.0;
 
-/// DozerMineDisarmingWeapon / WorkerMineDisarmingWeapon AttackRange residual.
+/// DozerMineDisarmingWeapon / WorkerMineDisarmingWeapon AttackRange.
 pub const DOZER_MINE_CLEAR_RANGE: f32 = 5.0;
 
 /// ContinueAttackRange residual: after/while clearing, look for mines this far.
-/// Also used as idle dozer auto-acquire scan radius residual (not full BoredRange).
+/// Also used as idle dozer auto-acquire scan radius (not full BoredRange).
 pub const DOZER_MINE_CLEAR_SCAN_RANGE: f32 = 100.0;
 
 /// PreAttackDelay 1200ms → 36 frames @ 30 FPS.
@@ -1091,27 +1091,27 @@ pub const MINE_CLEARED_AUDIO: &str = "MineClearedByDozer";
 
 // --- DemoTrapUpdate residual (FactionBuilding GLADemoTrap) ---
 
-/// Retail SlowDeathBehavior DestructionDelay residual (msec) — warning fuse.
+/// Retail SlowDeathBehavior DestructionDelay (msec) — warning fuse.
 #[cfg(test)]
 pub const DEMO_TRAP_DESTRUCTION_DELAY_MS: u32 = 1_000;
 /// DestructionDelay 1000ms → 30 frames @ 30 FPS.
 pub const DEMO_TRAP_DESTRUCTION_DELAY_FRAMES: u32 = 30;
-/// Retail SlowDeath INITIAL FX_GLADemoTrapWarning residual.
+/// Retail SlowDeath INITIAL FX_GLADemoTrapWarning.
 pub const DEMO_TRAP_WARNING_AUDIO: &str = "GLADemoTrapWarning";
-/// Retail DemoTrapUpdate DetonateWhenKilled residual.
+/// Retail DemoTrapUpdate DetonateWhenKilled.
 pub const DEMO_TRAP_DETONATE_WHEN_KILLED: bool = true;
 
 // --- Burton SpecialAbilityUpdate MaxSpecialObjects residual ---
 
-/// Retail ColonelBurton RemoteC4Charge MaxSpecialObjects residual.
+/// Retail ColonelBurton RemoteC4Charge MaxSpecialObjects.
 pub const BURTON_MAX_REMOTE_CHARGES: u32 = 8;
-/// Retail ColonelBurton TimedC4Charge MaxSpecialObjects residual.
+/// Retail ColonelBurton TimedC4Charge MaxSpecialObjects.
 pub const BURTON_MAX_TIMED_CHARGES: u32 = 10;
-/// Retail UniqueSpecialObjectTargets residual (one charge per target).
+/// Retail UniqueSpecialObjectTargets (one charge per target).
 pub const BURTON_UNIQUE_CHARGE_TARGETS: bool = true;
 /// UnpackTime 5500ms → 165 frames @ 30 FPS.
 pub const BURTON_CHARGE_UNPACK_TIME_FRAMES: u32 = 165;
-/// Retail FleeRangeAfterCompletion residual.
+/// Retail FleeRangeAfterCompletion.
 pub const BURTON_FLEE_RANGE_AFTER_CHARGE: f32 = 100.0;
 /// Retail SpecialObject remote / timed residual names.
 pub const BURTON_REMOTE_CHARGE_OBJECT: &str = "RemoteC4Charge";
@@ -1125,7 +1125,7 @@ pub const TIMED_C4_LIFETIME_FRAMES: u32 = (TIMED_C4_LIFETIME_MS * 30 + 999) / 10
 pub const TNT_STICKY_LIFETIME_MS: u32 = 10_000;
 pub const TNT_STICKY_LIFETIME_FRAMES: u32 = (TNT_STICKY_LIFETIME_MS * 30 + 999) / 1000;
 
-/// Retail timed SpecialObject name for producer template residual.
+/// Retail timed SpecialObject name for producer template.
 pub fn retail_timed_charge_template(producer_template: Option<&str>) -> &'static str {
     if producer_template
         .map(|n| {
@@ -1261,7 +1261,7 @@ pub fn land_mine_geometry_contacts(
     dx * dx + dz * dz <= r * r
 }
 
-/// Victim collide radius for MinefieldBehavior::onCollide residual.
+/// Victim collide radius for MinefieldBehavior::onCollide.
 /// Authored geometry uses the bounding circle; otherwise selection radius.
 pub fn victim_mine_collide_radius(
     authored: bool,
@@ -1527,7 +1527,7 @@ pub fn cluster_mine_positions(center: Vec3, count: usize, ring_radius: f32) -> V
     out
 }
 
-/// Producer / bomb / building footprint used by GenerateMinefieldBehavior residual.
+/// Producer / bomb / building footprint used by GenerateMinefieldBehavior.
 #[derive(Debug, Clone, Copy)]
 pub struct MinePlacementGeom {
     pub center: Vec3,
@@ -1703,7 +1703,7 @@ pub fn damage_at_distance(base_damage: f32, radius: f32, distance: f32) -> f32 {
     }
 }
 
-/// C++ GenerateMinefieldBehavior::upgradeImplementation residual.
+/// C++ GenerateMinefieldBehavior::upgradeImplementation.
 /// China mines upgrade places mines around the structure footprint.
 pub const CHINA_STANDARD_MINE_TEMPLATE: &str = "ChinaStandardMine";
 pub const CHINA_EMP_MINE_TEMPLATE: &str = "ChinaEMPMine";
@@ -1729,7 +1729,7 @@ pub fn is_china_mines_upgrade(upgrade: &str) -> bool {
     is_china_standard_mines_upgrade(upgrade) || is_china_emp_mines_upgrade(upgrade)
 }
 
-/// C++ MineName vs MineNameUpgraded residual.
+/// C++ MineName vs MineNameUpgraded.
 #[cfg(test)]
 pub fn china_mine_template_for_upgrade(upgrade: &str) -> &'static str {
     if is_china_emp_mines_upgrade(upgrade) {
@@ -1779,8 +1779,8 @@ mod tests {
     }
 
     #[test]
-    fn demo_trap_weapon_slot_mode_residual() {
-        // DefaultProximityMode Yes residual.
+    fn demo_trap_weapon_slot_mode() {
+        // DefaultProximityMode Yes.
         let mut d = HostMineData::demo_trap();
         assert_eq!(d.demo_trap_mode, DemoTrapMode::Proximity);
         assert!(d.proximity_enabled);
@@ -1793,7 +1793,7 @@ mod tests {
         assert_eq!(d.demo_trap_mode, DemoTrapMode::Manual);
         assert!(!d.proximity_enabled);
 
-        // Back to ProximityModeWeaponSlot residual.
+        // Back to ProximityModeWeaponSlot.
         assert!(d.set_demo_trap_mode(DemoTrapMode::Proximity));
         assert_eq!(d.demo_trap_mode, DemoTrapMode::Proximity);
         assert!(d.proximity_enabled);
@@ -1803,7 +1803,7 @@ mod tests {
         assert!(!d.proximity_enabled);
         assert_eq!(d.demo_trap_mode, DemoTrapMode::Manual);
 
-        // Land mines reject demo-trap mode residual.
+        // Land mines reject demo-trap mode.
         let mut land = HostMineData::land_mine();
         assert!(!land.set_demo_trap_mode(DemoTrapMode::Manual));
         assert!(land.proximity_enabled);
@@ -1973,11 +1973,11 @@ mod tests {
 
     #[test]
     fn demo_trap_weapon_secondary_rings_behavior() {
-        // Chem / Demo dual-ring residual.
+        // Chem / Demo dual-ring.
         assert!((demo_trap_damage_at(DemoTrapProfile::ChemGamma, 10.0) - 250.0).abs() < 0.01);
         assert!((demo_trap_damage_at(DemoTrapProfile::ChemGamma, 40.0) - 100.0).abs() < 0.01);
         assert_eq!(demo_trap_damage_at(DemoTrapProfile::ChemGamma, 60.0), 0.0);
-        // Standard secondary damage constant residual (soft falloff host path).
+        // Standard secondary damage constant (soft falloff host path).
         assert!((DemoTrapProfile::Standard.secondary_damage() - 400.0).abs() < 0.01);
     }
 

@@ -1,4 +1,4 @@
-//! Live-host CollideModule::onCollide residual (C++ Object::onCollide).
+//! Live-host CollideModule::onCollide (C++ Object::onCollide).
 
 use crate::game_logic::{AIState, ObjectId};
 
@@ -72,7 +72,7 @@ impl super::super::GameLogic {
             return Ok(());
         }
         if self.host_money_crates.contains(self_id)
-            && self.try_residual_crate_contact_with_effects(self_id, other_id, effects)
+            && self.try_crate_contact_with_effects(self_id, other_id, effects)
         {
             return Ok(());
         }
@@ -140,7 +140,7 @@ impl super::super::GameLogic {
                                 .thing()
                                 .template
                                 .contain_module
-                                .leftover_kind_masks_admit(rider.kind_of_cpp_mask())
+                                .kind_masks_admit(rider.kind_of_cpp_mask())
                             && container.allows_normal_enter_for_relationship(relationship)
                             && container.has_capacity_for(1)
                     })
@@ -169,7 +169,7 @@ impl super::super::GameLogic {
                                 .thing()
                                 .template
                                 .contain_module
-                                .leftover_kind_masks_admit(checked_rider.kind_of_cpp_mask())
+                                .kind_masks_admit(checked_rider.kind_of_cpp_mask())
                             && container.allows_normal_enter_for_relationship(
                                 self.normal_enter_relationship(checked_rider, container),
                             )
@@ -326,7 +326,7 @@ impl super::super::GameLogic {
                 }
                 self.admit_object_drawable_deselection(self_id);
                 if is_garrison {
-                    self.record_garrison_residual_enter();
+                    self.record_garrison_enter();
                     self.apply_garrison_contain_on_enter_with_effects(other_id, self_id, effects)?;
                     if let Some(owner) = self
                         .objects
@@ -343,7 +343,7 @@ impl super::super::GameLogic {
             }
         }
         if crate_other && self.host_money_crates.contains(other_id) {
-            let _ = self.try_residual_crate_contact_with_effects(other_id, self_id, effects);
+            let _ = self.try_crate_contact_with_effects(other_id, self_id, effects);
         }
         if let Some(point) = contact_point {
             self.dispatch_railroad_contact(self_id, other_id, point, effects)?;
@@ -400,7 +400,7 @@ impl super::super::GameLogic {
         }
         let damage_type = DamageType::from_store(damage_type);
         let death_type = HostDeathType::from_store(death_type);
-        let _ = self.apply_residual_damage_owned_with_effects(
+        let _ = self.apply_settled_damage_owned_with_effects(
             other_id,
             damage,
             Some(self_id),

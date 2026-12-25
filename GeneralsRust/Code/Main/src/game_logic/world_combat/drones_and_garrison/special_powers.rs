@@ -59,7 +59,7 @@ impl GameLogic {
             return false;
         }
         let team = src.team;
-        // Ensure detonation template exists residual.
+        // Ensure detonation template exists.
         if !self.templates.contains_key(BAIKONUR_DETONATION_OBJECT) {
             let mut t = crate::game_logic::ThingTemplate::new(BAIKONUR_DETONATION_OBJECT);
             t.set_health(1.0);
@@ -110,7 +110,7 @@ impl GameLogic {
         #[cfg(feature = "game_client")]
         let fx_operation_environment = self.observe_object_fx_environment();
         if let Some(d) = self.objects.get_mut(&det_id) {
-            d.pending_death_fx = Some(BAIKONUR_NUKE_FX.to_string());
+            d.death_effects.pending_death_fx = Some(BAIKONUR_NUKE_FX.to_string());
             // Lifetime 0 residual — mark for quick completion after blasts.
             d.ensure_lifetime_update_with_hulk_override(
                 self.frame,
@@ -119,7 +119,7 @@ impl GameLogic {
         }
         self.baikonur_launches
             .record_detonation(location.x, location.z);
-        // Queue audio residual.
+        // Queue audio.
         self.queue_audio_event(
             crate::game_logic::AudioEventRequest::new("BaikonurRocketDetonation")
                 .with_object(det_id)
@@ -130,7 +130,7 @@ impl GameLogic {
     }
 
     #[cfg(test)]
-    /// Activate EmpPulse residual: temporarily disable vehicles/structures in radius.
+    /// Activate EmpPulse: temporarily disable vehicles/structures in radius.
     ///
     /// Matches retail SuperweaponEMPPulse → EMPPulseEffectSpheroid EMPUpdate:
     /// - Radius residual 200 (RadiusCursorRadius / default EffectRadius)
@@ -160,7 +160,7 @@ impl GameLogic {
         caster_id: Option<ObjectId>,
         presentation_effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> bool {
-        // C++ SUPERWEAPON_EMPPulse DeliverPayload residual: cargo plane + bomb first.
+        // C++ SUPERWEAPON_EMPPulse DeliverPayload: cargo plane + bomb first.
         if let Some(cid) = caster_id {
             if self
                 .spawn_emp_pulse_flight_with_effects(cid, location, player_id, presentation_effects)
@@ -233,7 +233,7 @@ impl GameLogic {
         true
     }
 
-    /// C++ EMPUpdate::doDisableAttack residual (FROM_BOUNDINGSPHERE_3D).
+    /// C++ EMPUpdate::doDisableAttack (FROM_BOUNDINGSPHERE_3D).
     /// `curVictim != object` skips the EMPPulseEffectSpheroid, not the caster.
     /// Pulse spheroid DoesNotAffectMyOwnBuildings=No — own buildings disable.
     pub fn apply_emp_pulse_disable_field_at(
@@ -260,7 +260,7 @@ impl GameLogic {
         use crate::game_logic::host_emp_pulse::{
             EMP_PULSE_DISABLED_DURATION_FRAMES, HOST_EMP_PULSE_RADIUS, HostEmpPulse,
             in_emp_pulse_radius_from_bounding_sphere_3d, is_emp_hardened_name,
-            is_legal_emp_disable_target, leftover_emp_bounding_sphere_radius,
+            is_legal_emp_disable_target, emp_bounding_sphere_radius,
             should_emp_kill_airborne, should_emp_skip_hardened_airborne,
         };
 
@@ -277,11 +277,11 @@ impl GameLogic {
                     return None;
                 }
                 // C++ EMPUpdate.cpp:192 — skip the spheroid (`object`), not caster_id.
-                if obj.emp_pulse_spheroid {
+                if obj.area_effect.emp_pulse_spheroid {
                     return None;
                 }
                 let pos = obj.get_position();
-                let sphere = leftover_emp_bounding_sphere_radius(
+                let sphere = emp_bounding_sphere_radius(
                     obj.thing().geometry.radius,
                     obj.thing().geometry.bounds_min,
                     obj.thing().geometry.bounds_max,
@@ -414,7 +414,7 @@ impl GameLogic {
             .collect();
         for (id, scale) in visual {
             if let Some(o) = self.objects.get_mut(&id) {
-                if o.emp_pulse_spheroid {
+                if o.area_effect.emp_pulse_spheroid {
                     // EMPUpdate.cpp:120-121 changes Drawable scale, not physical geometry.
                     o.drawable_instance_scale = scale;
                     o.visual_draw_state_revision = o.visual_draw_state_revision.wrapping_add(1);
@@ -474,7 +474,7 @@ impl GameLogic {
         let has_mood = obj.turret_ai.turret_mood_target;
         let attitude = HostAiAttitude::from_i8(obj.ai_attitude);
         let last_dmg = obj.last_damage_source;
-        // Partition / AI vision residual: VisionRange **400**.
+        // Partition / AI vision: VisionRange **400**.
         // Bombardment ACTIVE path: S&D sight scalar does not apply (plans
         // are mutually exclusive). Host residual still uses the vision
         // filter helper so reduced-vision / S&D matrix stays host-testable.
@@ -681,7 +681,7 @@ impl GameLogic {
             let team = obj.team;
             let fire_pos = obj.get_position();
             let has_mood = obj.turret_ai.turret_mood_target;
-            // Partition / AI vision residual: VisionRange **400**.
+            // Partition / AI vision: VisionRange **400**.
             // Bombardment ACTIVE path: S&D sight scalar does not apply (plans
             // are mutually exclusive). Host residual still uses the vision
             // filter helper so reduced-vision / S&D matrix stays host-testable.

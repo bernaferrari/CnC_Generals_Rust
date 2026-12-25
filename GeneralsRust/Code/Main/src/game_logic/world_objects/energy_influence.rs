@@ -731,7 +731,7 @@ mod tests {
                 .create_object_for_player("DisableCooldownProbe", 1, Vec3::ZERO)
                 .unwrap();
             let object = world.objects.get_mut(&id).unwrap();
-            object.authored_special_power_timers.insert(source_index, (8.0, 1));
+            object.special_powers.authored_special_power_timers.insert(source_index, (8.0, 1));
             object.target_location = Some(Vec3::new(40.0, 0.0, 40.0));
             object.set_status_moving(true);
             (world, id)
@@ -739,7 +739,7 @@ mod tests {
         let (mut world, id) = fixture();
         let (peer, peer_id) = fixture();
         assert_eq!(id, peer_id);
-        let timer = |world: &GameLogic| world.objects[&id].authored_special_power_timers[&source_index];
+        let timer = |world: &GameLogic| world.objects[&id].special_powers.authored_special_power_timers[&source_index];
 
         world.set_current_frame(10);
         assert!(world.apply_emp_pulse_disable_field_at(1, Vec3::ZERO, None));

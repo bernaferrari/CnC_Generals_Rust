@@ -299,7 +299,7 @@ fn structure_topple_real_on_die_and_first_update_use_owned_visibility_pose_and_c
             assert_eq!(pose.position, Coord3D::new(10.0, 12.0, 4.0));
             assert_eq!(
                 pose.transform,
-                crate::game_logic::host_fx_list_dispatch::host_to_leftover_mat4(old)
+                crate::game_logic::host_fx_list_dispatch::host_to_native_mat4(old)
             );
             let object = left.host_object(id).unwrap();
             let data = object.structure_topple_data.as_ref().unwrap();
@@ -315,7 +315,7 @@ fn structure_topple_real_on_die_and_first_update_use_owned_visibility_pose_and_c
             );
             // Literal CPP in-place row operations, not production rotation
             // factors reused as an expected value. Translation is untouched.
-            let cpp = crate::game_logic::host_fx_list_dispatch::host_to_leftover_mat4(old);
+            let cpp = crate::game_logic::host_fx_list_dispatch::host_to_native_mat4(old);
             let mut rows = [
                 [cpp.x_axis.x, cpp.y_axis.x, cpp.z_axis.x],
                 [cpp.x_axis.y, cpp.y_axis.y, cpp.z_axis.y],
@@ -343,7 +343,7 @@ fn structure_topple_real_on_die_and_first_update_use_owned_visibility_pose_and_c
             );
             assert_eq!(
                 object.get_transform_matrix(),
-                crate::game_logic::host_fx_list_dispatch::host_to_leftover_mat4(cpp_expected)
+                crate::game_logic::host_fx_list_dispatch::host_to_native_mat4(cpp_expected)
             );
             assert_eq!(
                 object.health.current, 0.0,
@@ -446,7 +446,7 @@ fn structure_topple_done_fx_observes_pre_rotation_pose_and_finishes_once_this_fr
                     assert!(complete, "CPP WaitingForDone completes in the same update");
                     assert_eq!(
                         done[0].primary.unwrap().transform,
-                        crate::game_logic::host_fx_list_dispatch::host_to_leftover_mat4(before)
+                        crate::game_logic::host_fx_list_dispatch::host_to_native_mat4(before)
                     );
                     let object = owner.host_object(id).unwrap();
                     let data = object.structure_topple_data.as_ref().unwrap();

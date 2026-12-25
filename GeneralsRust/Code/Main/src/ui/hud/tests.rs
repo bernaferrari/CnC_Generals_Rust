@@ -123,7 +123,7 @@ fn construction_panel_does_not_invent_faction_cameos() {
     );
 }
 
-fn construction_click_emits_queue_unit_production_event_residual() {
+fn construction_click_emits_queue_unit_production_event() {
     let mut hud = GameHUD::new();
     hud.initialize().expect("init");
     hud.construction_panel.visible = true;
@@ -157,7 +157,7 @@ fn construction_click_emits_queue_unit_production_event_residual() {
 }
 
 #[test]
-fn right_click_cancels_structure_placement_residual() {
+fn right_click_cancels_structure_placement() {
     let mut hud = GameHUD::new();
     hud.initialize().expect("init");
     hud.construction_panel.arm_structure_placement_with_facts(
@@ -177,7 +177,7 @@ fn right_click_cancels_structure_placement_residual() {
 }
 
 #[test]
-fn escape_cancels_structure_placement_residual() {
+fn escape_cancels_structure_placement() {
     let mut hud = GameHUD::new();
     hud.initialize().expect("init");
     hud.construction_panel.arm_structure_placement_with_facts(
@@ -199,7 +199,7 @@ fn escape_cancels_structure_placement_residual() {
 }
 
 #[test]
-fn structure_cameo_begins_placement_residual() {
+fn structure_cameo_begins_placement() {
     let mut hud = GameHUD::new();
     hud.initialize().expect("init");
     hud.construction_panel.visible = true;
@@ -233,7 +233,7 @@ fn structure_cameo_begins_placement_residual() {
 }
 
 #[test]
-fn minimap_click_places_pending_structure_residual() {
+fn minimap_click_places_pending_structure() {
     let mut hud = GameHUD::new();
     hud.initialize().expect("init");
     hud.construction_panel.pending_structure_placement = Some("AmericaPowerPlant".into());
@@ -261,7 +261,7 @@ fn minimap_click_places_pending_structure_residual() {
     );
 }
 
-fn construction_hotkey_queues_pending_ui_event_residual() {
+fn construction_hotkey_queues_pending_ui_event() {
     let mut hud = GameHUD::new();
     hud.initialize().expect("init");
     hud.construction_panel.visible = true;

@@ -105,7 +105,7 @@ impl GameLogic {
                 .get_registered(&id)
                 .is_some_and(Object::puc_live_beam_abort_disabled)
         });
-        // Pre-fire intensity schedule + BeamLaunchFX + POSTFIRE/PACKING residual
+        // Pre-fire intensity schedule + BeamLaunchFX + POSTFIRE/PACKING
         // (also advances ScudStorm PreAttack residual frame counter).
         {
             let (fx_arg_0,) = (frame,);
@@ -266,7 +266,7 @@ impl GameLogic {
                     // C++ ParticleUplinkCannonUpdate.cpp:633-634 module DamageType/DeathType.
                     let killed = {
                         let owned_victim_id = target.id;
-                        self.apply_residual_damage_owned_with_effects(
+                        self.apply_settled_damage_owned_with_effects(
                             owned_victim_id,
                             hit.damage,
                             Some(plan.source_object),
@@ -379,9 +379,9 @@ impl GameLogic {
                     self.create_object_with_script_effects(name, team, cpos, None, effects)
                 {
                     if let Some(o) = self.objects.get_mut(&oid) {
-                        o.particle_connector_laser = true;
+                        o.area_effect.particle_connector_laser = true;
                         o.note_producer(source);
-                        o.particle_connector_laser_expires_frame = Some(expires);
+                        o.area_effect.particle_connector_laser_expires_frame = Some(expires);
                         o.health.maximum = PARTICLE_CONNECTOR_LASER_MAX_HEALTH;
                         Self::write_object_health_authority_aware(
                             o,
@@ -412,8 +412,8 @@ impl GameLogic {
             .objects
             .registered()
             .filter_map(|(id, o)| {
-                if o.particle_connector_laser {
-                    if let Some(exp) = o.particle_connector_laser_expires_frame {
+                if o.area_effect.particle_connector_laser {
+                    if let Some(exp) = o.area_effect.particle_connector_laser_expires_frame {
                         if exp <= frame {
                             return Some(*id);
                         }
@@ -429,7 +429,7 @@ impl GameLogic {
                 }
                 o.status.destroyed = true;
                 o.status.effectively_dead = true;
-                o.particle_connector_laser = false;
+                o.area_effect.particle_connector_laser = false;
             }
             self.mark_object_for_destruction_with_effects(id, None, effects)?;
         }
@@ -437,7 +437,7 @@ impl GameLogic {
     }
 
     #[cfg(test)]
-    /// C++ ParticleUplinkCannon_OrbitalLaser ThingFactory Object residual.
+    /// C++ ParticleUplinkCannon_OrbitalLaser ThingFactory Object.
     pub fn spawn_particle_orbital_laser_objects_for_new_beams(&mut self) {
         self.spawn_particle_orbital_laser_objects_for_new_beams_with_effects(&mut Default::default())
     }
@@ -494,9 +494,9 @@ impl GameLogic {
                 effects,
             ) {
                 if let Some(o) = self.objects.get_mut(&oid) {
-                    o.particle_orbital_laser = true;
+                    o.area_effect.particle_orbital_laser = true;
                     o.note_producer(source);
-                    o.particle_orbital_laser_expires_frame = Some(expires);
+                    o.area_effect.particle_orbital_laser_expires_frame = Some(expires);
                     o.health.maximum = PARTICLE_ORBITAL_LASER_MAX_HEALTH;
                     Self::write_object_health_authority_aware(
                         o,
@@ -523,8 +523,8 @@ impl GameLogic {
             .objects
             .registered()
             .filter_map(|(id, o)| {
-                if o.particle_orbital_laser {
-                    if let Some(exp) = o.particle_orbital_laser_expires_frame {
+                if o.area_effect.particle_orbital_laser {
+                    if let Some(exp) = o.area_effect.particle_orbital_laser_expires_frame {
                         if exp <= frame {
                             return Some(*id);
                         }
@@ -540,7 +540,7 @@ impl GameLogic {
                 }
                 o.status.destroyed = true;
                 o.status.effectively_dead = true;
-                o.particle_orbital_laser = false;
+                o.area_effect.particle_orbital_laser = false;
             }
             self.mark_object_for_destruction_with_effects(id, None, effects)?;
         }
@@ -548,7 +548,7 @@ impl GameLogic {
     }
 
     #[cfg(test)]
-    /// C++ ParticleUplinkCannonTrailRemnant ThingFactory Object residual.
+    /// C++ ParticleUplinkCannonTrailRemnant ThingFactory Object.
     pub fn spawn_particle_trail_remnant_objects_for_new_fields(&mut self) {
         self.spawn_particle_trail_remnant_objects_for_new_fields_with_effects(
             &mut Default::default(),
@@ -598,9 +598,9 @@ impl GameLogic {
                 effects,
             ) {
                 if let Some(o) = self.objects.get_mut(&oid) {
-                    o.particle_trail_remnant = true;
+                    o.area_effect.particle_trail_remnant = true;
                     o.note_producer(source);
-                    o.particle_trail_remnant_expires_frame = Some(expires);
+                    o.area_effect.particle_trail_remnant_expires_frame = Some(expires);
                     o.health.maximum = PARTICLE_REMNANT_MAX_HEALTH;
                     Self::write_object_health_authority_aware(
                         o,
@@ -627,8 +627,8 @@ impl GameLogic {
             .objects
             .registered()
             .filter_map(|(id, o)| {
-                if o.particle_trail_remnant {
-                    if let Some(exp) = o.particle_trail_remnant_expires_frame {
+                if o.area_effect.particle_trail_remnant {
+                    if let Some(exp) = o.area_effect.particle_trail_remnant_expires_frame {
                         if exp <= frame {
                             return Some(*id);
                         }
@@ -644,7 +644,7 @@ impl GameLogic {
                 }
                 o.status.destroyed = true;
                 o.status.effectively_dead = true;
-                o.particle_trail_remnant = false;
+                o.area_effect.particle_trail_remnant = false;
             }
             self.mark_object_for_destruction_with_effects(id, None, effects)?;
         }
@@ -681,7 +681,7 @@ impl GameLogic {
                     let killed = {
                         let owned_victim_id = target.id;
                         let owned_damage_type = damage_type;
-                        self.apply_residual_damage_owned_with_effects(
+                        self.apply_settled_damage_owned_with_effects(
                             owned_victim_id,
                             hit.damage,
                             Some(plan.source_object),

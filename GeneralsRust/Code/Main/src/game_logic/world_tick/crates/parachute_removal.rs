@@ -114,7 +114,7 @@ impl GameLogic {
         {
             let _ = self.apply_owned_damage_with_effects(
                 rider_id,
-                host_partition_collision_physics_residual::PHYSICS_HUGE_DAMAGE_AMOUNT_RESIDUAL,
+                host_partition_collision_physics_residual::PHYSICS_HUGE_DAMAGE_AMOUNT,
                 None,
                 combat::DamageType::Water,
                 host_usa_pilot::HostDeathType::Flooded,

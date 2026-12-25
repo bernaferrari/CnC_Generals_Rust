@@ -100,7 +100,7 @@ End
 
 /// Residual: USA Tomahawk dual-radius long-range missile.
 #[test]
-fn tomahawk_residual_dual_radius_missile() {
+fn tomahawk_dual_radius_missile() {
     use crate::game_logic::game_logic::accepted_projectile_owner_tests::patriot_flight_regression_tests::world_for;
     use crate::game_logic::host_tomahawk::{
         TOMAHAWK_MIN_RANGE, TOMAHAWK_PRIMARY_DAMAGE, TOMAHAWK_RANGE,
@@ -210,7 +210,7 @@ fn tomahawk_residual_dual_radius_missile() {
 
 /// Residual: America Fire Base howitzer primary-radius splash.
 #[test]
-fn fire_base_residual_howitzer() {
+fn fire_base_howitzer() {
     use crate::game_logic::game_logic::accepted_projectile_owner_tests::patriot_flight_regression_tests::world_for;
     use crate::game_logic::host_fire_base::{
         FIRE_BASE_DAMAGE, FIRE_BASE_MIN_RANGE, FIRE_BASE_RANGE,

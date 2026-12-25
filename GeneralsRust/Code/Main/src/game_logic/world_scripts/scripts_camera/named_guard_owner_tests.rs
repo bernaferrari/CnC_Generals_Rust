@@ -63,7 +63,7 @@ fn guard_enters_driving_object_at_current_position_with_normal_script_order() {
         unit.cur_locomotor_name.as_deref(),
         Some("BasicHumanLocomotor")
     );
-    assert_eq!(unit.jet_ai.cur_locomotor_set.as_deref(), Some("SET_NORMAL"));
+    assert_eq!(unit.cur_locomotor_set.as_deref(), Some("SET_NORMAL"));
     assert_eq!(unit.guard_position(), Some(position));
     assert_eq!(unit.active_guard_target(), None);
     assert_eq!(unit.guard_mode, GuardMode::Normal);
@@ -263,7 +263,7 @@ fn guard_rejected_admission_keeps_formation_and_selects_normal() {
         guard(&mut world, "NamedUnit");
         let unit = world.host_object(id).unwrap();
         assert_eq!(unit.formation_id, 19);
-        assert_eq!(unit.jet_ai.cur_locomotor_set.as_deref(), Some("SET_NORMAL"));
+        assert_eq!(unit.cur_locomotor_set.as_deref(), Some("SET_NORMAL"));
         assert_eq!(unit.guard_position(), None);
         assert_eq!(
             unit.last_command_source,
@@ -285,7 +285,7 @@ fn guard_sleep_gate_uses_controller_instead_of_locality() {
         guard(&mut world, "NamedUnit");
         let unit = world.host_object(id).unwrap();
         assert_eq!(unit.formation_id, 19);
-        assert_eq!(unit.jet_ai.cur_locomotor_set.as_deref(), Some("SET_NORMAL"));
+        assert_eq!(unit.cur_locomotor_set.as_deref(), Some("SET_NORMAL"));
         assert_eq!(unit.guard_position().is_some(), human);
     }
 }
@@ -414,7 +414,7 @@ fn guard_disabled_masks_reject_after_script_preparation() {
         guard(&mut world, "NamedUnit");
         let unit = world.host_object(id).unwrap();
         assert_eq!(unit.formation_id, 19);
-        assert_eq!(unit.jet_ai.cur_locomotor_set.as_deref(), Some("SET_NORMAL"));
+        assert_eq!(unit.cur_locomotor_set.as_deref(), Some("SET_NORMAL"));
         assert_eq!(unit.guard_position(), None);
         assert_eq!(
             unit.last_command_source,

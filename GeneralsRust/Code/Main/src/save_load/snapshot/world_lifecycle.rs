@@ -78,8 +78,8 @@ fn commit_lifecycle_candidates(
         candidate
             .take_restored_runtime_attachments_from(existing)
             .map_err(|error| SaveLoadError::Corrupted(error.to_owned()))?;
-        let expiry = candidate.emp_pulse_spheroid
-            .then_some(candidate.emp_pulse_spheroid_expires_frame)
+        let expiry = candidate.area_effect.emp_pulse_spheroid
+            .then_some(candidate.area_effect.emp_pulse_spheroid_expires_frame)
             .flatten();
         *existing = candidate;
         game_logic.note_emp_spheroid_expiry(expiry);
@@ -263,8 +263,8 @@ mod tests {
         };
         let (mut original, id) = make_world();
         let object = original.host_object_mut(id).unwrap();
-        object.emp_pulse_spheroid = true;
-        object.emp_pulse_spheroid_expires_frame = Some(42);
+        object.area_effect.emp_pulse_spheroid = true;
+        object.area_effect.emp_pulse_spheroid_expires_frame = Some(42);
         let snapshot = crate::save_load::SnapshotBuilder::new().create_world_snapshot(&original).unwrap();
 
         let (mut restored, restored_id) = make_world();
@@ -272,10 +272,10 @@ mod tests {
         apply_world_lifecycle(&snapshot, &mut restored).unwrap();
         restored.frame = 41;
         restored.update_emp_pulse_spheroids().unwrap();
-        assert!(restored.host_object(id).unwrap().emp_pulse_spheroid);
+        assert!(restored.host_object(id).unwrap().area_effect.emp_pulse_spheroid);
         restored.frame = 42;
         restored.update_emp_pulse_spheroids().unwrap();
-        assert!(restored.host_object(id).is_none_or(|object| !object.emp_pulse_spheroid));
+        assert!(restored.host_object(id).is_none_or(|object| !object.area_effect.emp_pulse_spheroid));
     }
 
     #[test]

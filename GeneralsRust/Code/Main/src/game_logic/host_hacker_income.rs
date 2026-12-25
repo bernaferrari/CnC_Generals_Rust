@@ -12,8 +12,8 @@
 //!
 //! Residual floating cash text (HackInternetAIUpdate):
 //! - Host `+$N` at unit pos + Z **20**, green RGBA (0,255,0,255), key `GUI:AddCash`.
-//! - STEALTHED local-player display gate residual (owner + containedBy Internet Center).
-//! - Internet Center geometry scatter residual (±0.3 major/minor radius).
+//! - STEALTHED local-player display gate (owner + containedBy Internet Center).
+//! - Internet Center geometry scatter (±0.3 major/minor radius).
 //!
 //! - Pack/unpack applies authored `PackUnpackVariationFactor` via logic RNG (no anim loop-duration GPU matrix)
 //! - `XpPerCashUpdate` is applied from parsed module metadata
@@ -274,7 +274,7 @@ pub struct HostHackerIncomeRegistry {
     /// Floating cash text residual descriptors spawned this session.
     pub floating_texts: Vec<HostHackerFloatingText>,
     pub floating_texts_total: u32,
-    /// Floating cash text suppressed by STEALTHED local display gate residual.
+    /// Floating cash text suppressed by STEALTHED local display gate.
     pub floating_texts_suppressed: u32,
     /// Internet Center geometry scatter residual applications.
     pub ic_scatter_applications: u32,
@@ -578,7 +578,7 @@ impl HostHackerIncomeRegistry {
         }
     }
 
-    /// Record STEALTHED local-player display gate residual (text hidden).
+    /// Record STEALTHED local-player display gate (text hidden).
     pub fn record_floating_text_suppressed(&mut self) {
         self.floating_texts_suppressed = self.floating_texts_suppressed.saturating_add(1);
     }
@@ -612,7 +612,7 @@ impl HostHackerIncomeRegistry {
 
 #[cfg(test)]
 pub const HACKER_UNPACK_TIME_MS: u32 = 7_300;
-/// Retail pack residual (msec).
+/// Retail pack (msec).
 #[cfg(test)]
 pub const HACKER_PACK_TIME_MS: u32 = 5_133;
 
@@ -826,7 +826,7 @@ mod tests {
     }
 
     #[test]
-    fn floating_text_residual_green_z20() {
+    fn floating_text_green_z20() {
         assert_eq!(HACKER_FLOATING_TEXT_ADD_CASH_KEY, "GUI:AddCash");
         assert!((HACKER_FLOATING_TEXT_Z_OFFSET - 20.0).abs() < 0.01);
         assert_eq!(HACKER_FLOATING_TEXT_COLOR_RGBA, (0, 255, 0, 255));
@@ -843,7 +843,7 @@ mod tests {
     }
 
     #[test]
-    fn stealthed_local_display_gate_and_ic_scatter_residual() {
+    fn stealthed_local_display_gate_and_ic_scatter() {
         // Field: stealthed non-local undetected → hide.
         assert!(!should_display_hacker_floating_cash(
             true, false, false, false, false, false, false

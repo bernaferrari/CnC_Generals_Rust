@@ -1,10 +1,10 @@
-//! Host China Overlord / Emperor main gun residual (dual-radius shell + Uranium).
+//! Host China Overlord / Emperor main gun (dual-radius shell + Uranium).
 //!
 //! - `ChinaTankOverlord` / general variants + `Tank_ChinaTankEmperor` spawn with
 //!   PRIMARY `OverlordTankGun` (PrimaryDamage **80** / radius **5** +
 //!   SecondaryDamage **20** / radius **10**, AttackRange **175**,
 //! - Fire residual: dual-radius splash (intended + primary/secondary rings).
-//! - Uranium Shells PLAYER_UPGRADE residual (`Upgrade_ChinaUraniumShells`):
+//! - Uranium Shells PLAYER_UPGRADE (`Upgrade_ChinaUraniumShells`):
 //!   WeaponBonus DAMAGE **125%** on primary + secondary rings (100 / 25).
 //! - Portable gattling addon residual remains exclusive fire path when installed
 //!   (host_overlord_addons); primary damage still reads weapon residual.
@@ -117,7 +117,7 @@ pub fn is_overlord_gun_chassis(template_name: &str) -> bool {
 ///
 /// Callers should skip when portable gattling exclusive residual is active.
 #[cfg(test)]
-pub fn should_apply_overlord_gun_residual(is_chassis: bool, has_gattling_addon: bool) -> bool {
+pub fn should_apply_overlord_gun(is_chassis: bool, has_gattling_addon: bool) -> bool {
     is_chassis && !has_gattling_addon
 }
 
@@ -285,9 +285,9 @@ mod tests {
         assert!((overlord_damage_at(12.0, false)).abs() < 0.01);
         assert!((overlord_damage_at(8.0, true) - 25.0).abs() < 0.01);
 
-        assert!(should_apply_overlord_gun_residual(true, false));
-        assert!(!should_apply_overlord_gun_residual(true, true));
-        assert!(!should_apply_overlord_gun_residual(false, false));
+        assert!(should_apply_overlord_gun(true, false));
+        assert!(!should_apply_overlord_gun(true, true));
+        assert!(!should_apply_overlord_gun(false, false));
     }
 
     #[test]

@@ -1,4 +1,4 @@
-//! Host `RailedTransportAIUpdate` residual (C++ `RailedTransportAIUpdate.cpp`).
+//! Host `RailedTransportAIUpdate` (C++ `RailedTransportAIUpdate.cpp`).
 //!
 //! Leftover crate `RailedTransportAIUpdate::update` / `private_execute_railed_transport`
 //! already match C++ but early-out when `OBJECT_REGISTRY` is empty (host-only).
@@ -317,7 +317,7 @@ impl GameLogic {
         } else {
             original
         };
-        if !container.thing().template.contain_module.leftover_kind_masks_admit(rider.kind_of_cpp_mask())
+        if !container.thing().template.contain_module.kind_masks_admit(rider.kind_of_cpp_mask())
             || !container.allows_normal_enter_for_relationship(self.normal_enter_relationship(rider, container))
             || !self.normal_enter_controller_matches(rider, container)
         {
@@ -1192,7 +1192,7 @@ Object rider\nKindOf = INFANTRY SELECTABLE\nTransportSlotCount = 1\nBody = Activ
         assert_eq!(world.objects[&rider].owner_player_id, Some(1));
         assert_eq!(world.player_relationship(0, 1), game_engine::common::game_common::Relationship::Enemies);
         assert!(world.objects[&ferry].status.booby_trapped);
-        let mut plants = world.booby_trap_residual().clone();
+        let mut plants = world.booby_trap_registry().clone();
         plants.install(ferry, planter, Team::GLA, world.frame, 8.0, None);
         plants.set_charge_object(ferry, charge);
         world.restore_booby_traps(plants);
@@ -1206,7 +1206,7 @@ Object rider\nKindOf = INFANTRY SELECTABLE\nTransportSlotCount = 1\nBody = Activ
         assert_eq!(world.objects[&ferry].railed_dock.docking.unwrap().id, rider);
         assert_eq!(world.objects[&rider].contained_by, None);
         world.railed_dock_update(ferry, config, &mut Default::default()).unwrap();
-        assert!(!world.booby_trap_residual().is_booby_trapped(ferry));
+        assert!(!world.booby_trap_registry().is_booby_trapped(ferry));
         assert!(world.objects.get(&charge).is_none_or(|charge| !charge.is_alive() || charge.status.destroyed));
         assert_eq!(world.objects[&rider].contained_by, Some(ferry));
     }

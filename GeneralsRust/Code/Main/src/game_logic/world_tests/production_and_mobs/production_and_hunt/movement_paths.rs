@@ -747,7 +747,7 @@ fn full_vehicle_leaves_the_repair_pad_for_its_rally() {
         let building = logic.host_object_mut(pad).expect("pad");
         let mut data = BuildingData::new(BuildingType::PowerPlant);
         data.rally_point = Some(rally);
-        building.building_data = Some(data);
+        building.building_data = Some(Box::new(data));
         building.set_status_under_construction(false);
         building.construction_percent = 1.0;
     }
@@ -844,7 +844,7 @@ fn passthrough_rally_snapshots_the_pad() {
         let building = logic.host_object_mut(pad).expect("pad");
         let mut data = BuildingData::new(BuildingType::PowerPlant);
         data.rally_point = Some(Vec3::new(80.0, 0.0, 0.0));
-        building.building_data = Some(data);
+        building.building_data = Some(Box::new(data));
         building.set_status_under_construction(false);
         building.construction_percent = 1.0;
     }
@@ -1405,7 +1405,7 @@ fn queued_waypoint_drops_the_exact_path_formula() {
 }
 
 #[test]
-fn residual_path_installs_drop_the_exact_path_formula() {
+fn path_installs_drop_the_exact_path_formula() {
     use crate::game_logic::{KindOf, Player, ThingTemplate};
     let mut logic = GameLogic::new();
     logic.add_player(Player::new(0, Team::USA, "P0", true));

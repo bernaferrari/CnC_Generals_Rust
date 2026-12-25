@@ -53,7 +53,7 @@ fn hero_spawn_waits_stealth_delay() {
 }
 
 #[test]
-fn supw_patriot_emp_residual_dual_slot_and_disable() {
+fn supw_patriot_emp_dual_slot_and_disable() {
     use crate::game_logic::game_logic::accepted_projectile_owner_tests::
         patriot_retail_battery_tests::superweapon_world;
     use crate::game_logic::host_base_defense::{

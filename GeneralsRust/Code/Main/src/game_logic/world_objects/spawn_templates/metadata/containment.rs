@@ -22,14 +22,14 @@ fn parse_contain_audio_event(module: &BehaviorModuleDefinition, key: &str) -> St
 /// Infantry / Vehicle / Aircraft drive the coarse admission enum; other
 /// leftover-known bits (`HUGE_VEHICLE`, `STRUCTURE`, ...) stay on the module
 /// mask and must not fail-close Enter.
-fn leftover_kind_token_known(token: &str) -> bool {
+fn kind_token_known(token: &str) -> bool {
     game_engine::common::system::kind_of::KindOfMask::from_string(token).is_some()
 }
 
 /// C++ GarrisonContain / TransportContain / MobNexusContain ctors (and leftover
 /// Defaults) set `m_allowInsideKindOf = KINDOF_INFANTRY`. HelixContain inherits
 /// the TransportContain module-data ctor; plain OpenContain allows everything.
-fn leftover_unauthored_allow_inside_is_infantry(class_name: &str) -> bool {
+fn unauthored_allow_inside_is_infantry(class_name: &str) -> bool {
     class_name.eq_ignore_ascii_case("GarrisonContain")
         || class_name.eq_ignore_ascii_case("TransportContain")
         || class_name.eq_ignore_ascii_case("HelixContain")
@@ -49,7 +49,7 @@ fn parse_leftover_kind_of_mask(raw: Option<&str>) -> u128 {
 fn parse_leftover_allow_inside_kind_of(module: &BehaviorModuleDefinition) -> u128 {
     match module.attribute("AllowInsideKindOf") {
         Some(raw) => parse_leftover_kind_of_mask(Some(raw)),
-        None if leftover_unauthored_allow_inside_is_infantry(&module.class_name) => {
+        None if unauthored_allow_inside_is_infantry(&module.class_name) => {
             game_engine::common::system::kind_of::KindOfMask::INFANTRY.bits()
         }
         None => 0,
@@ -78,7 +78,7 @@ fn parse_admission(module: &BehaviorModuleDefinition) -> ContainAdmission {
     }
     // Un-authored AllowInsideKindOf: leftover/C++ Infantry-only for
     // Garrison/Transport/MobNexus. OpenContain stays AnyMobile.
-    let mut allowed = if leftover_unauthored_allow_inside_is_infantry(&module.class_name) {
+    let mut allowed = if unauthored_allow_inside_is_infantry(&module.class_name) {
         [true, false, false]
     } else {
         [true, true, true] // infantry, vehicle, aircraft
@@ -91,7 +91,7 @@ fn parse_admission(module: &BehaviorModuleDefinition) -> ContainAdmission {
                 "VEHICLE" => allowed[1] = true,
                 "AIRCRAFT" => allowed[2] = true,
                 "ALL" => allowed = [true, true, true],
-                other if leftover_kind_token_known(other) => {}
+                other if kind_token_known(other) => {}
                 _ => return ContainAdmission::Unsupported,
             }
         }
@@ -102,7 +102,7 @@ fn parse_admission(module: &BehaviorModuleDefinition) -> ContainAdmission {
                 "INFANTRY" => allowed[0] = false,
                 "VEHICLE" => allowed[1] = false,
                 "AIRCRAFT" => allowed[2] = false,
-                other if leftover_kind_token_known(other) => {}
+                other if kind_token_known(other) => {}
                 _ => return ContainAdmission::Unsupported,
             }
         }

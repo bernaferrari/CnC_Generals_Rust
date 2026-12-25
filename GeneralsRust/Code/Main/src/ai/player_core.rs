@@ -885,7 +885,7 @@ impl AIPlayer {
     /// C++ `AIData.ini` `SideInfo` name for the live host team.
     /// Base-team fallback when no PlayerTemplate Side is bound.
     pub(super) fn side_info_name(&self) -> Option<&'static str> {
-        use crate::game_logic::host_faction_skirmish_residual::{
+        use crate::game_logic::host_faction_skirmish::{
             SIDE_AMERICA, SIDE_CHINA, SIDE_GLA,
         };
         match self.team {
@@ -903,12 +903,12 @@ impl AIPlayer {
         game_logic: &(impl AiReadSource + ?Sized),
     ) -> Option<String> {
         let game_logic = &AiWorldView::new(game_logic);
-        use crate::game_logic::host_faction_skirmish_residual::find_player_template_residual;
+        use crate::game_logic::host_faction_skirmish::find_player_template_info;
         // Residual Side matches C++ PlayerTemplate.ini (`AmericaAirForceGeneral`).
         // Prefer the bound identity so a leftover store that only copied
         // BaseSide=America cannot collapse ZH generals back to Paladin.
         if let Some(identity) = game_logic.player_template_identity(self.player_id) {
-            if let Some(residual) = find_player_template_residual(&identity.template_name) {
+            if let Some(residual) = find_player_template_info(&identity.template_name) {
                 return Some(residual.side.to_string());
             }
         }
@@ -976,9 +976,9 @@ impl AIPlayer {
     }
 
     /// ZH general residual first sciences when parsed AIData is not loaded.
-    pub(super) fn residual_general_skillsets(side: &str) -> Option<[Vec<String>; 5]> {
-        use crate::game_logic::host_faction_skirmish_residual::{
-            SIDE_AMERICA, SIDE_CHINA, SIDE_GLA, SKIRMISH_AI_SIDE_INFO_RESIDUAL,
+    pub(super) fn general_skillsets(side: &str) -> Option<[Vec<String>; 5]> {
+        use crate::game_logic::host_faction_skirmish::{
+            SIDE_AMERICA, SIDE_CHINA, SIDE_GLA, SKIRMISH_AI_SIDE_INFO,
         };
         if side.eq_ignore_ascii_case(SIDE_AMERICA)
             || side.eq_ignore_ascii_case(SIDE_CHINA)
@@ -986,7 +986,7 @@ impl AIPlayer {
         {
             return None;
         }
-        let info = SKIRMISH_AI_SIDE_INFO_RESIDUAL
+        let info = SKIRMISH_AI_SIDE_INFO
             .iter()
             .find(|info| info.side.eq_ignore_ascii_case(side))?;
         let mut sets = [Vec::new(), Vec::new(), Vec::new(), Vec::new(), Vec::new()];
@@ -1015,7 +1015,7 @@ impl AIPlayer {
         game_logic: &(impl AiReadSource + ?Sized),
         ai_data: &AiDataView,
     ) -> [Vec<String>; 5] {
-        use crate::game_logic::host_faction_skirmish_residual::{
+        use crate::game_logic::host_faction_skirmish::{
             SIDE_AMERICA, SIDE_CHINA, SIDE_GLA,
         };
         let game_logic = &AiWorldView::new(game_logic);
@@ -1036,7 +1036,7 @@ impl AIPlayer {
             return Self::aidata_side_skillsets(ai_data, side)
                 .unwrap_or_else(|| [Vec::new(), Vec::new(), Vec::new(), Vec::new(), Vec::new()]);
         }
-        if let Some(sets) = Self::residual_general_skillsets(side) {
+        if let Some(sets) = Self::general_skillsets(side) {
             return sets;
         }
         if side.eq_ignore_ascii_case(SIDE_AMERICA)
@@ -1052,9 +1052,9 @@ impl AIPlayer {
 
     /// C++ `AISideInfo::m_baseDefenseStructure1` for this host team.
     pub(super) fn base_defense_structure(&self) -> Option<&'static str> {
-        use crate::game_logic::host_faction_skirmish_residual::SKIRMISH_AI_SIDE_INFO_RESIDUAL;
+        use crate::game_logic::host_faction_skirmish::SKIRMISH_AI_SIDE_INFO;
         let side = self.side_info_name()?;
-        SKIRMISH_AI_SIDE_INFO_RESIDUAL
+        SKIRMISH_AI_SIDE_INFO
             .iter()
             .find(|info| info.side == side)
             .map(|info| info.base_defense_structure1)
@@ -1069,7 +1069,7 @@ impl AIPlayer {
         &self,
         game_logic: Option<&AiWorldView<'_>>,
     ) -> Option<String> {
-        use crate::game_logic::host_faction_skirmish_residual::SKIRMISH_AI_SIDE_INFO_RESIDUAL;
+        use crate::game_logic::host_faction_skirmish::SKIRMISH_AI_SIDE_INFO;
         if let Some(gl) = game_logic {
             let ai_data = AiDataView::from_source(gl);
             let side = self
@@ -1086,7 +1086,7 @@ impl AIPlayer {
                             .then(|| info.base_defense_structure_1.clone())
                     });
             }
-            return SKIRMISH_AI_SIDE_INFO_RESIDUAL
+            return SKIRMISH_AI_SIDE_INFO
                 .iter()
                 .find(|info| info.side.eq_ignore_ascii_case(side))
                 .and_then(|info| {

@@ -148,7 +148,7 @@ impl GameLogic {
         self.publish_attack_priority(std::sync::Arc::new(info));
     }
 
-    /// C++ AIUpdateInterface::setAttackInfo residual (by set name).
+    /// C++ AIUpdateInterface::setAttackInfo (by set name).
     pub fn set_unit_attack_priority_set(&mut self, unit_id: ObjectId, set_name: Option<&str>) {
         if let Some(u) = self.objects.get_mut(&unit_id) {
             u.attack_priority_set = set_name.map(|s| s.to_string());

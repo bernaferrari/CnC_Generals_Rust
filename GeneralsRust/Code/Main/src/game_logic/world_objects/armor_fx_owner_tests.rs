@@ -417,7 +417,7 @@ fn native_residual_and_physics_armor_tails_use_their_receiving_services() {
             let mut owner = content.world();
             owner.objects.get_mut(&SOURCE).unwrap().experience.level = VeterancyLevel::Veteran;
             owner.frame = 100;
-            assert!(!owner.apply_residual_damage_owned(
+            assert!(!owner.apply_damage_owned(
                 VICTIM,
                 5.,
                 Some(SOURCE),

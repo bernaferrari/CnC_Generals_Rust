@@ -1,4 +1,4 @@
-//! Host SpectreGunshipUpdate residual (insertion flight / doors / afterburner / departure).
+//! Host SpectreGunshipUpdate (insertion flight / doors / afterburner / departure).
 //!
 //! C++: `SpectreGunshipUpdate::initiateIntentToDoSpecialPower` + `update`
 //! - `chooseLocomotorSet(LOCOMOTORSET_PANIC)` + invalid-pos + ultra-accurate
@@ -63,7 +63,7 @@ impl HostGunshipStatus {
     }
 }
 
-/// Per-gunship SpectreGunshipUpdate residual.
+/// Per-gunship SpectreGunshipUpdate.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct HostSpectreGunshipUpdateData {
     pub status: HostGunshipStatus,

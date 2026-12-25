@@ -190,7 +190,7 @@ impl GameLogic {
                     && PathfindingSystem::live_wall_footprint_contains(wall, object.get_position())
             });
             if splats {
-                self.apply_residual_damage_owned_with_effects(
+                self.apply_settled_damage_owned_with_effects(
                     id,
                     generals_sim::damage::HUGE_DAMAGE_AMOUNT,
                     Some(id), // AIPathfind.cpp:4146 uses the falling occupant's ID.

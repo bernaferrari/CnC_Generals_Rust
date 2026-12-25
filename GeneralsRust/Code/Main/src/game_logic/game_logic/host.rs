@@ -173,11 +173,11 @@ pub struct GameLogic {
     pub(crate) combat_priorities:
         std::collections::HashMap<String, std::sync::Arc<AttackPriorityInfo>>,
     /// C++ `Team::m_commonAttackTarget` residual, keyed by team instance name.
-    /// C++ TAiData::m_enableRepulsors residual (AI.ini EnableRepulsors).
+    /// C++ TAiData::m_enableRepulsors (AI.ini EnableRepulsors).
     pub enable_repulsors: bool,
-    /// C++ TAiData::m_retaliateFriendsRadius residual (default 120).
+    /// C++ TAiData::m_retaliateFriendsRadius (default 120).
     pub retaliate_friends_radius: f32,
-    /// C++ TAiData::m_maxRetaliateDistance residual (default 210).
+    /// C++ TAiData::m_maxRetaliateDistance (default 210).
     pub max_retaliate_distance: f32,
     /// Reject a nested step on this same instance; it never selects read authority.
     pub(in crate::game_logic) host_logic_step_active: bool,
@@ -257,7 +257,7 @@ pub struct GameLogic {
 
     /// Object ID counter
     pub(super) object_ids: generals_sim::object::ObjectIds,
-    /// C++ TheAI next formation id residual (starts at 1; 0 = none).
+    /// C++ TheAI next formation id (starts at 1; 0 = none).
     pub(super) next_formation_id: u32,
 
     /// C++ GameLogic::m_drawIconUI, owned by this match.
@@ -348,7 +348,7 @@ pub struct GameLogic {
     pub(in crate::game_logic) combat_particles:
         crate::game_logic::combat_particles::CombatParticleHost,
 
-    /// Host superweapon strike residual (DaisyCutter / A10 / ScudStorm / ParticleCannon /
+    /// Host superweapon strike (DaisyCutter / A10 / ScudStorm / ParticleCannon /
     /// NuclearMissile / AnthraxBomb / SpectreGunship / CarpetBomb / ArtilleryBarrage /
     /// CruiseMissile). Queues on DoSpecialPower and completes with area damage —
     /// NuclearMissile also spawns residual radiation; AnthraxBomb also spawns residual
@@ -359,11 +359,11 @@ pub struct GameLogic {
     pub(crate) special_power_strikes:
         crate::game_logic::special_power_strikes::HostSpecialPowerStrikeRegistry,
 
-    /// Host America Paradrop / Airborne residual.
+    /// Host America Paradrop / Airborne.
     /// Queues on DoSpecialPower and spawns infantry after approach delay — fail-closed vs full OCL plane.
     pub(crate) host_paradrops: crate::game_logic::host_paradrop::HostParadropRegistry,
 
-    /// Host GLA Rebel Ambush residual.
+    /// Host GLA Rebel Ambush.
     /// C++ OCLSpecialPower::doSpecialPowerAtLocation creates on the fire frame.
     /// Science UpgradeOCL selects Ambush1/2/3 and Chem/Demo/Slth rebel templates.
     pub(super) host_ambushes: crate::game_logic::host_ambush::HostAmbushRegistry,
@@ -377,52 +377,52 @@ pub struct GameLogic {
     /// Residual: last SuperweaponCrateDrop spawned crate count.
     pub(super) last_crate_drop_spawned: u32,
 
-    /// Host USA Leaflet Drop residual.
+    /// Host USA Leaflet Drop.
     /// Queues on DoSpecialPower; after Delay disables enemy infantry/vehicles
     /// (DISABLED_EMP residual) — fail-closed vs full OCL B52 / LeafletContainer path.
     pub(crate) host_leaflet_drops: crate::game_logic::host_leaflet_drop::HostLeafletDropRegistry,
 
-    /// Host GLA Sneak Attack residual.
+    /// Host GLA Sneak Attack.
     /// Queues on DoSpecialPower; after Lifetime delay spawns tunnel structure +
     /// residual shockwave damage — fail-closed vs full OCL Start animation / TunnelContain.
     pub(crate) host_sneak_attacks: generals_sim::sneak_attack::HostSneakAttackRegistry,
 
-    /// Host upgrade queue/complete residual (Capture / FlashBang / TOW / SupplyLines).
+    /// Host upgrade queue/complete (Capture / FlashBang / TOW / SupplyLines).
     /// Completes research into unlocked_sciences and applies observable unit unlocks.
     pub(super) host_upgrades: crate::game_logic::host_upgrades::HostUpgradeRegistry,
 
     #[cfg(test)]
-    /// Supply Lines economy residual: total bonus cash credited on drop-off deposits.
+    /// Supply Lines economy: total bonus cash credited on drop-off deposits.
     /// Matches C++ SupplyCenterDockUpdate + Chinook `getUpgradedSupplyBoost` path.
     /// Fail-closed: not per-template INI boost matrix / WorkerShoes / multiplayer.
     pub(super) supply_lines_bonus_cash_total: u32,
 
-    /// Host cash bounty residual (GLA SCIENCE_CashBounty → kill awards cash).
+    /// Host cash bounty (GLA SCIENCE_CashBounty → kill awards cash).
     /// Fail-closed: not full CashBountyPower palace module / floating text.
     pub(super) cash_bounty: crate::game_logic::host_cash_bounty::HostCashBountyRegistry,
 
     #[cfg(test)]
     /// Host garrison residual honesty counters (enter / exit / fire-from-garrison).
     /// Fail-closed: not C++ GarrisonContain fire-point bones or full weapon matrix.
-    pub(super) garrison_residual_enters: u32,
+    pub(super) garrison_enters: u32,
     #[cfg(test)]
-    pub(super) garrison_residual_exits: u32,
+    pub(super) garrison_exits: u32,
     #[cfg(test)]
-    pub(super) garrison_residual_fires: u32,
+    pub(super) garrison_fires: u32,
 
     #[cfg(test)]
     /// Host transport residual honesty counters (load / unload-all / evacuate).
     /// Fail-closed: not multi-door or Chinook air-transport path parity.
-    pub(super) transport_residual_loads: u32,
+    pub(super) transport_loads: u32,
     #[cfg(test)]
-    pub(super) transport_residual_unloads: u32,
+    pub(super) transport_unloads: u32,
 
     #[cfg(test)]
     /// Host China Overlord BattleBunker residual honesty counters (enter / exit).
     /// Fail-closed: not full OverlordContain redirect / portable-structure spawn.
-    pub(super) overlord_bunker_residual_enters: u32,
+    pub(super) overlord_bunker_enters: u32,
     #[cfg(test)]
-    pub(super) overlord_bunker_residual_exits: u32,
+    pub(super) overlord_bunker_exits: u32,
 
     /// Host GLA Battle Bus residual honesty counters
     /// (load / unload / passenger fire / armed-riders weapon-set).
@@ -468,10 +468,10 @@ pub struct GameLogic {
         crate::game_logic::host_ocl_special_power::HostOclSpecialPowerRegistry,
     /// Dynamic debris LOD for this world’s parsed ObjectCreationList entries.
     pub(in crate::game_logic) debris_lod: generals_sim::debris::DebrisLodState,
-    /// C++ OCL FireWeaponNugget + AttackNugget residual.
+    /// C++ OCL FireWeaponNugget + AttackNugget.
     pub(super) ocl_fire_weapon_attack_reg:
         crate::game_logic::host_ocl_fire_weapon_attack::HostOclFireWeaponAttackRegistry,
-    /// C++ FuelAir gas SlowDeathBehavior residual.
+    /// C++ FuelAir gas SlowDeathBehavior.
     pub(super) fuel_air_gas_reg:
         crate::game_logic::host_fuel_air_gas_slow_death::HostFuelAirGasRegistry,
     /// C++ NeutronMissileUpdate residual counters.
@@ -510,7 +510,7 @@ pub struct GameLogic {
     /// C++ UpgradeDie residual removals.
     pub(super) upgrade_die_reg: crate::game_logic::host_upgrade_die::HostUpgradeDieRegistry,
 
-    /// Host GLA Tunnel Network residual (TunnelContain shared MaxTunnelCapacity=10).
+    /// Host GLA Tunnel Network (TunnelContain shared MaxTunnelCapacity=10).
     /// Enter any allied tunnel; exit/evacuate at any allied tunnel (cross-tunnel).
     /// Last-tunnel cave-in, heal, and GuardTunnelNetwork nemesis are live.
     pub(crate) tunnel_network: crate::game_logic::host_tunnel_network::HostTunnelNetworkRegistry,
@@ -542,57 +542,57 @@ pub struct GameLogic {
     #[cfg(test)]
     /// Host mine / demo-trap / timed demo-charge residual honesty counters.
     /// Fail-closed: not full MinefieldBehavior / DemoTrapUpdate / StickyBombUpdate.
-    pub(super) mine_residual_places: u32,
+    pub(super) mine_places: u32,
     #[cfg(test)]
-    pub(super) mine_residual_proximity_detonations: u32,
+    pub(super) mine_proximity_detonations: u32,
     #[cfg(test)]
-    pub(super) mine_residual_timed_detonations: u32,
-    pub(super) mine_residual_manual_detonations: u32,
+    pub(super) mine_timed_detonations: u32,
+    pub(super) mine_manual_detonations: u32,
     #[cfg(test)]
-    /// Dozer/Worker safe mine-clear residual (DAMAGE_DISARM destroy without detonation).
-    pub(super) mine_residual_clears: u32,
+    /// Dozer/Worker safe mine-clear (DAMAGE_DISARM destroy without detonation).
+    pub(super) mine_clears: u32,
 
     #[cfg(test)]
     /// Host structure/vehicle repair residual honesty counters.
     /// Fail-closed: not full DozerAIUpdate percent heal / RepairDockUpdate TimeForFullHeal.
     /// structure: dozer Repair command accepted / structure HP heal ticks applied.
     /// vehicle: SeekingRepair heal ticks at RepairPad / WarFactory / Airfield.
-    pub(super) repair_residual_structure_commands: u32,
+    pub(super) repair_structure_commands: u32,
     #[cfg(test)]
-    pub(super) repair_residual_structure_heals: u32,
+    pub(super) repair_structure_heals: u32,
     #[cfg(test)]
-    pub(super) repair_residual_vehicle_heals: u32,
+    pub(super) repair_vehicle_heals: u32,
 
     #[cfg(test)]
     /// Host infantry heal residual honesty counters.
     /// Fail-closed: not full AutoHealBehavior sole-benefactor / vehicle radius matrix.
     /// ambulance: radius AutoHeal infantry HP ticks (AmericaVehicleMedic residual).
     /// heal_pad: HealContain occupant HP ticks.
-    pub(super) heal_residual_ambulance_heals: u32,
+    pub(super) heal_ambulance_heals: u32,
     /// Authored whole-player AutoHeal module pulse clocks (tech hospital/repair bay).
     pub(crate) whole_player_auto_heal:
         crate::game_logic::host_whole_player_auto_heal::HostWholePlayerAutoHealRegistry,
     #[cfg(test)]
-    pub(super) heal_residual_heal_pad_heals: u32,
+    pub(super) heal_heal_pad_heals: u32,
 
     #[cfg(test)]
     /// Host China Propaganda / Speaker Tower residual honesty counters.
     /// Fail-closed: not full PropagandaTowerBehavior sole-benefactor / upgrade FX matrix.
     /// heals: radius %max-health heal ticks applied to same-team non-structures.
     /// buffs: ENTHUSIASTIC / SUBLIMINAL weapon-bonus flag grants.
-    pub(super) propaganda_residual_heals: u32,
+    pub(super) propaganda_heals: u32,
     #[cfg(test)]
-    pub(super) propaganda_residual_buffs: u32,
+    pub(super) propaganda_buffs: u32,
     pub(super) propaganda_scan: crate::game_logic::host_propaganda::HostPropagandaScanState,
 
-    /// Host America Microwave Tank residual (DISABLED_SUBDUED on structures).
+    /// Host America Microwave Tank (DISABLED_SUBDUED on structures).
     /// Fail-closed: not full subdual accumulate/heal / laser stream / emitter field.
     pub(super) microwaves: crate::game_logic::host_microwave::HostMicrowaveRegistry,
     /// C++ ParkingPlaceBehavior `m_spaces`: exact per-airfield reservation
     /// records, sized from authored NumRows × NumCols rather than a generic
     /// container roster or retail-name capacity.
     pub(super) airfield_parking_spaces: generals_sim::airfield_parking::AirfieldParking,
-    /// C++ ParkingPlaceBehavior runway in-use residual (airfield → runway slots → jet).
+    /// C++ ParkingPlaceBehavior runway in-use (airfield → runway slots → jet).
     pub(super) airfield_runways: generals_sim::airfield_runways::AirfieldRunways,
     /// C++ `HeliTakeoffOrLandingState` two-point climb/descent (NeedsRunway=No).
     pub(super) heli_takeoff_or_landing: generals_sim::helipad_motion::HelipadMotions,
@@ -605,19 +605,19 @@ pub struct GameLogic {
         crate::game_logic::host_flight_deck::HostFlightDeckState,
     >,
 
-    /// Host China EMP Pulse residual (DISABLED_EMP on vehicles/structures).
+    /// Host China EMP Pulse (DISABLED_EMP on vehicles/structures).
     /// Fail-closed: not full OCL EMPPulseBomb / EMPPulseEffectSpheroid drawable path.
     pub(super) emp_pulses: crate::game_logic::host_emp_pulse::HostEmpPulseRegistry,
-    /// Host BaikonurLaunchPower residual (door open + detonation multi-blast).
+    /// Host BaikonurLaunchPower (door open + detonation multi-blast).
     pub(super) baikonur_launches:
         crate::game_logic::host_baikonur_launch::HostBaikonurLaunchRegistry,
-    /// Host DefectorSpecialPower residual.
+    /// Host DefectorSpecialPower.
     pub(super) defector_special:
         crate::game_logic::host_defector_special_power::HostDefectorSpecialPowerRegistry,
-    /// Host CostModifier/Unpause/WeaponBonus upgrade module residuals.
-    pub(super) upgrade_module_residuals:
-        crate::game_logic::host_upgrade_module_residuals::HostUpgradeModuleResidualLog,
-    /// Host ReplaceObject / GrantScience / CommandSet upgrade residuals.
+    /// Host CostModifier/Unpause/WeaponBonus upgrade module.
+    pub(super) upgrade_module_log:
+        crate::game_logic::host_upgrade_module::HostUpgradeModuleLog,
+    /// Host ReplaceObject / GrantScience / CommandSet upgrade.
     pub(super) replace_grant_command_upgrades:
         crate::game_logic::host_replace_object_upgrade::HostReplaceGrantCommandUpgradeLog,
     /// Host SubObjectsUpgrade residual log.
@@ -628,7 +628,7 @@ pub struct GameLogic {
     /// Frenzy_InvisibleMarker + DeletionUpdate residual closed; fail-closed vs FrenzyCloud GPU.
     pub(super) frenzies: crate::game_logic::host_frenzy::HostFrenzyRegistry,
 
-    /// Host USA Strategy Center battle-plan residual (Bombardment / HoldTheLine / S&D).
+    /// Host USA Strategy Center battle-plan (Bombardment / HoldTheLine / S&D).
     /// Fail-closed: not full BattlePlanUpdate pack/unpack / paralyze / turret matrix.
     pub(super) battle_plans: crate::game_logic::host_strategy_center::HostBattlePlanRegistry,
 
@@ -648,12 +648,12 @@ pub struct GameLogic {
     #[cfg(test)]
     /// Host base-defense residual honesty (Patriot / Gattling auto-fire).
     /// Fail-closed: not full AutoAcquire / WeaponSet / continuous-fire matrix.
-    pub(super) base_defense_residual_fires: u32,
+    pub(super) base_defense_fires: u32,
 
     #[cfg(test)]
     /// Host PointDefenseLaser residual honesty (Paladin / Avenger intercept).
     /// Fail-closed: not full PointDefenseLaserUpdate velocity prediction matrix.
-    pub(super) point_defense_residual_intercepts: u32,
+    pub(super) point_defense_intercepts: u32,
     #[cfg(test)]
     /// Honesty: ECMTankMissileJammer missiles jammed/scattered residual.
     pub(super) ecm_missiles_jammed: u32,
@@ -661,9 +661,9 @@ pub struct GameLogic {
     #[cfg(test)]
     /// Host Neutron Shell residual honesty (Nuke Cannon secondary blast).
     /// Fail-closed: not full DumbProjectileBehavior / NeutronBlastBehavior modules.
-    pub(super) neutron_shell_residual_blasts: u32,
+    pub(super) neutron_shell_blasts: u32,
 
-    /// Host Bunker Buster residual (Stealth Fighter + Upgrade_AmericaBunkerBusters).
+    /// Host Bunker Buster (Stealth Fighter + Upgrade_AmericaBunkerBusters).
     /// DetonationFX on the bunker + CrashThroughBunkerFX while MISSILE_KILLING_SELF.
     /// Fail-closed: not full seismic sim path.
     pub(super) bunker_buster: crate::game_logic::host_bunker_buster::HostBunkerBusterRegistry,
@@ -671,45 +671,45 @@ pub struct GameLogic {
     #[cfg(test)]
     /// Host Comanche Rocket Pods residual honesty (area attack when secondary fires).
     /// ScatterTarget projectile residual closed; tertiary WeaponSet fail-closed.
-    pub(super) comanche_rocket_pod_residual_area_attacks: u32,
+    pub(super) comanche_rocket_pod_area_attacks: u32,
 
     #[cfg(test)]
     /// Host Sentry Drone residual honesty (auto-detect spawn + gun auto-fire).
     /// Fail-closed: not full DeployStyleAIUpdate pack/unpack matrix.
-    pub(super) sentry_drone_residual_auto_fires: u32,
+    pub(super) sentry_drone_auto_fires: u32,
     #[cfg(test)]
-    pub(super) sentry_drone_residual_detects: u32,
+    pub(super) sentry_drone_detects: u32,
 
     #[cfg(test)]
     /// Host Scout / Hellfire slave-drone residual honesty.
     /// SlavedUpdate follow/guard/2x GuardMaxRange recall is ticked in update_ai.
-    pub(super) scout_drone_residual_detects: u32,
+    pub(super) scout_drone_detects: u32,
     #[cfg(test)]
-    pub(super) scout_drone_residual_attaches: u32,
+    pub(super) scout_drone_attaches: u32,
     #[cfg(test)]
-    pub(super) hellfire_drone_residual_auto_fires: u32,
+    pub(super) hellfire_drone_auto_fires: u32,
     #[cfg(test)]
-    pub(super) hellfire_drone_residual_attaches: u32,
+    pub(super) hellfire_drone_attaches: u32,
 
-    /// Host RadarScan / RadarVanScan FOW temporary-reveal residual.
+    /// Host RadarScan / RadarVanScan FOW temporary-reveal.
     /// RadarVanPing object residual closed; fail-closed vs grid decal GPU path.
     pub(crate) radar_scans: crate::game_logic::host_radar_scan::HostRadarScanRegistry,
 
-    /// Host SpySatellite FOW temporary-reveal residual.
+    /// Host SpySatellite FOW temporary-reveal.
     /// SpySatellitePing object residual closed; fail-closed vs GridDecal GPU path.
     pub(crate) spy_drones: crate::game_logic::host_spy_drone::HostSpyDroneRegistry,
     pub(crate) spy_satellites: crate::game_logic::host_spy_satellite::HostSpySatelliteRegistry,
-    /// Host America Countermeasures residual (aircraft flare diversion).
+    /// Host America Countermeasures (aircraft flare diversion).
     /// CountermeasureFlare SpecialObject spawn residual closed.
     pub(crate) countermeasures:
         generals_sim::combat::countermeasures::CountermeasuresRegistry,
 
-    /// Host CIA Intelligence / SpyVision residual (setUnitsVisionSpied).
+    /// Host CIA Intelligence / SpyVision (setUnitsVisionSpied).
     /// Fail-closed: not full SpyVisionUpdate module / kindof filter / sabotage path.
     pub(super) cia_intelligence:
         crate::game_logic::host_cia_intelligence::HostCiaIntelligenceRegistry,
 
-    /// Host hero special-ability residual (snipe / timed C4 / cash hack).
+    /// Host hero special-ability (snipe / timed C4 / cash hack).
     /// Fail-closed: not full SpecialAbilityUpdate preparation / flee / upgrade matrix.
     pub(super) hero_abilities: crate::game_logic::host_hero_abilities::HostHeroAbilityRegistry,
 
@@ -731,25 +731,25 @@ pub struct GameLogic {
     pub(crate) supply_drop_zones:
         crate::game_logic::host_supply_drop_zone::HostSupplyDropZoneRegistry,
 
-    /// Host DeliverPayload cargo residual (delayed payload spawn at location).
+    /// Host DeliverPayload cargo (delayed payload spawn at location).
     /// Fail-closed: not full AmericaJetCargoPlane Object / DeliverPayloadAIUpdate
     /// flight state machine / parachute container physics (DropDelay stagger +
     /// DropOffset / MaxAttempts / PreOpenDistance constants residual closed).
     pub(super) host_deliver_payloads:
         crate::game_logic::host_deliver_payload::HostDeliverPayloadRegistry,
 
-    /// Host MoneyCrateCollide residual (unit + BuildingPickup).
+    /// Host MoneyCrateCollide (unit + BuildingPickup).
     /// Fail-closed: not full CollideModule partition pair / Anim2D MoneyPickUp.
     pub(crate) host_money_crates: crate::game_logic::host_money_crate::HostMoneyCrateRegistry,
 
-    /// Host CommandCenter / RadarVan radar-online residual (Player::hasRadar).
+    /// Host CommandCenter / RadarVan radar-online (Player::hasRadar).
     /// Fail-closed: not full RadarUpgrade/RadarUpdate grant matrix / power-disable proof.
     pub(crate) host_radar: crate::game_logic::host_radar::HostRadarRegistry,
 
-    /// Host GLA Hijack / ConvertToCarBomb residual.
+    /// Host GLA Hijack / ConvertToCarBomb.
     /// Fail-closed: not full HijackerUpdate hide-in-vehicle / WeaponSet chooser matrix.
     pub(super) car_bomb: crate::game_logic::host_car_bomb::HostCarBombRegistry,
-    /// Host GLA Saboteur structure sabotage residual (power/cash/factory/superweapon).
+    /// Host GLA Saboteur structure sabotage (power/cash/factory/superweapon).
     /// Fail-closed: not full BuildingPickup CrateCollide / EVA floating-text matrix.
     pub(super) saboteur: crate::game_logic::host_saboteur::HostSaboteurRegistry,
     /// USA Pilot recrew residual honesty.
@@ -757,25 +757,25 @@ pub struct GameLogic {
     /// GLA Worker / WorkerShoes residual honesty.
     pub(super) gla_worker: crate::game_logic::host_gla_worker::HostGlaWorkerRegistry,
 
-    /// Host GLA Bomb Truck disguise residual (SpecialAbilityDisguiseAsVehicle).
+    /// Host GLA Bomb Truck disguise (SpecialAbilityDisguiseAsVehicle).
     /// Fail-closed: not full StealthUpdate transition opacity / model swap matrix.
     pub(super) bomb_truck_disguise:
         crate::game_logic::host_bomb_truck_disguise::HostBombTruckDisguiseRegistry,
 
-    /// Host China Nuclear Tanks residual (death blast + speed + radiation).
+    /// Host China Nuclear Tanks (death blast + speed + radiation).
     /// Fail-closed: not full FireWeaponWhenDead exclusive / locomotor visual matrix.
     pub(super) nuclear_tanks: crate::game_logic::host_nuclear_tanks::HostNuclearTanksRegistry,
-    /// Host GLA Rebel BoobyTrap residual (plant + capture/death detonate).
+    /// Host GLA Rebel BoobyTrap (plant + capture/death detonate).
     /// Fail-closed: not full StickyBombUpdate SpecialObject / MaxSpecialObjects matrix.
     pub(super) booby_trap: generals_sim::combat::booby_trap::BoobyTrapRegistry,
     /// Synchronous per-target sticky bomb guard; never serialized as gameplay state.
     pub(super) sticky_bomb_detonations_in_progress: std::collections::HashSet<u32>,
 
-    /// Host China Helix NapalmBomb special ability residual (blast + FirestormSmall).
+    /// Host China Helix NapalmBomb special ability (blast + FirestormSmall).
     /// Fail-closed: not full SpecialObject NapalmBomb fall / expand animation.
     pub(crate) helix_napalm: crate::game_logic::host_helix_napalm::HostHelixNapalmRegistry,
 
-    /// Host China FireWall / Firestorm residual (Dragon Tank line of fire zones).
+    /// Host China FireWall / Firestorm (Dragon Tank line of fire zones).
     /// FireWallSegment OCL spawn + InchForwardLocomotor crawl residual closed.
     pub(crate) fire_walls: crate::game_logic::host_firewall::HostFireWallRegistry,
 
@@ -784,14 +784,14 @@ pub struct GameLogic {
     pub(crate) inferno_fire_zones:
         crate::game_logic::host_inferno_cannon::HostInfernoFireZoneRegistry,
 
-    /// Host America Aurora dive bomb residual (delayed FuelAir / AuroraBomb area damage).
+    /// Host America Aurora dive bomb (delayed FuelAir / AuroraBomb area damage).
     /// FuelAir CreateObjectDie gas SpecialObject residual closed.
     pub(crate) aurora_bombs: crate::game_logic::host_aurora_bomb::HostAuroraBombRegistry,
     #[cfg(test)]
     /// Honesty: AirF/SupW Aurora FuelAir gas objects spawned on dive impact.
     pub(super) aurora_fuel_air_gas_spawned: u32,
 
-    /// Host GLA Angry Mob residual (nexus damages nearby enemies / expands members).
+    /// Host GLA Angry Mob (nexus damages nearby enemies / expands members).
     /// SpawnBehavior member SpecialObject residual closed.
     pub(crate) angry_mobs: crate::game_logic::host_angry_mob::HostAngryMobRegistry,
     /// C++ MobMemberSlavedUpdate per-module runtime state for this world.
@@ -803,15 +803,15 @@ pub struct GameLogic {
     pub(super) stealth_fighter_science:
         crate::game_logic::host_stealth_fighter::HostStealthFighterRegistry,
 
-    /// Host SCIENCE unit-training residual (VeterancyGainCreate StartingLevel).
+    /// Host SCIENCE unit-training (VeterancyGainCreate StartingLevel).
     /// Fail-closed: not full PrerequisiteSciences rank tree / IsTrainable matrix.
     pub(super) unit_training: crate::game_logic::host_unit_training::HostUnitTrainingRegistry,
 
     /// Synthetic blast and poison state used by residual combat fixtures.
     #[cfg(test)]
     pub(super) scud_poison_zones: crate::game_logic::host_scud_launcher::HostScudPoisonRegistry,
-    /// Host Nuke Cannon primary residual (area + medium radiation).
-    pub(super) nuke_cannon_residual: crate::game_logic::host_nuke_cannon::HostNukeCannonRegistry,
+    /// Host Nuke Cannon primary (area + medium radiation).
+    pub(super) nuke_cannon_registry: crate::game_logic::host_nuke_cannon::HostNukeCannonRegistry,
     /// Host residual: GLA Toxin Tractor stream/spray/death poison fields.
     pub(super) toxin_tractor: crate::game_logic::host_toxin_tractor::HostToxinTractorRegistry,
 
@@ -824,25 +824,25 @@ pub struct GameLogic {
     #[cfg(test)]
     /// Host Helix PRIMARY minigun residual honesty.
     /// Fail-closed: not full ChinookAIUpdate / COMANCHE_VULCAN Stinger matrix.
-    pub(super) helix_minigun_residual_fires: u32,
+    pub(super) helix_minigun_fires: u32,
     #[cfg(test)]
-    pub(super) helix_minigun_residual_units_hit: u32,
+    pub(super) helix_minigun_units_hit: u32,
 
     #[cfg(test)]
     /// Host residual: USA Battle Drone attach / gun / repair honesty.
     /// ConflictsWith mux is live on queue/giveUpgrade (one drone per vehicle).
-    pub(super) battle_drone_residual_attaches: u32,
+    pub(super) battle_drone_attaches: u32,
     #[cfg(test)]
-    pub(super) battle_drone_residual_fires: u32,
+    pub(super) battle_drone_fires: u32,
     #[cfg(test)]
-    pub(super) battle_drone_residual_repairs: u32,
+    pub(super) battle_drone_repairs: u32,
     #[cfg(test)]
-    pub(super) battle_drone_residual_repair_amount: f32,
+    pub(super) battle_drone_repair_amount: f32,
 
     #[cfg(test)]
     /// Host residual: China Tank Hunter RPG + TNT special + horde / nationalism honesty.
     /// Fail-closed: not full SpecialAbilityUpdate flee / MaxSpecialObjects matrix.
-    pub(super) tank_hunter_residual_tnt_plants: u32,
+    pub(super) tank_hunter_tnt_plants: u32,
 
     #[cfg(test)]
     /// Host residual: China Hacker DisableBuilding honesty.
@@ -852,7 +852,7 @@ pub struct GameLogic {
     #[cfg(test)]
     /// Host residual: USA Missile Defender missile + laser guided special honesty.
     /// Fail-closed: not full SpecialAbilityUpdate prep / LaserBeam object matrix.
-    pub(super) missile_defender_residual_laser_specials: u32,
+    pub(super) missile_defender_laser_specials: u32,
     #[cfg(test)]
     /// Honesty: LaserBeam SpecialObject spawned on MD laser-guided activate.
     pub(super) missile_defender_laser_beams_spawned: u32,
@@ -860,35 +860,35 @@ pub struct GameLogic {
     #[cfg(test)]
     /// Host residual: China Dragon Tank primary flame honesty.
     /// Fail-closed: not full projectile stream / garrison-clear matrix.
-    pub(super) dragon_tank_residual_black_napalm_upgrades: u32,
+    pub(super) dragon_tank_black_napalm_upgrades: u32,
 
     #[cfg(test)]
     /// Host residual: China Gattling Cannon structure continuous-fire ramp honesty.
     /// Fail-closed: not full CONTINUOUS_FIRE_* model-condition animation matrix.
-    pub(super) gattling_building_residual_ground_fires: u32,
+    pub(super) gattling_building_ground_fires: u32,
     #[cfg(test)]
-    pub(super) gattling_building_residual_aa_fires: u32,
+    pub(super) gattling_building_aa_fires: u32,
     #[cfg(test)]
-    pub(super) gattling_building_residual_ramp_mean: u32,
+    pub(super) gattling_building_ramp_mean: u32,
     #[cfg(test)]
-    pub(super) gattling_building_residual_ramp_fast: u32,
+    pub(super) gattling_building_ramp_fast: u32,
 
     #[cfg(test)]
     /// Host residual: USA Patriot ground/AA dual-slot honesty.
-    pub(super) patriot_residual_ground_fires: u32,
+    pub(super) patriot_ground_fires: u32,
     #[cfg(test)]
-    pub(super) patriot_residual_aa_fires: u32,
+    pub(super) patriot_aa_fires: u32,
     #[cfg(test)]
     /// Honesty: EMPSparks particle systems spawned on EMP victims.
     pub(super) supw_patriot_emp_sparks_spawned: u32,
     #[cfg(test)]
     /// AssistedTargetingUpdate residual: RequestAssistRange requests issued.
-    pub(super) patriot_assist_residual_requests: u32,
+    pub(super) patriot_assist_requests: u32,
     #[cfg(test)]
     /// AssistedTargetingUpdate residual: assistants that accepted a request.
-    pub(super) patriot_assist_residual_accepts: u32,
+    pub(super) patriot_assist_accepts: u32,
     /// Weapon.ini LaserName residual beams (combat fire → presentation freeze).
-    pub(super) weapon_lasers: Vec<crate::game_logic::host_weapon_laser::ResidualWeaponLaser>,
+    pub(super) weapon_lasers: Vec<crate::game_logic::host_weapon_laser::WeaponLaserBeam>,
     #[cfg(test)]
     /// Honesty: Weapon.ini LaserName SpecialObject Things spawned.
     pub(super) weapon_laser_beams_spawned: u32,
@@ -1010,7 +1010,7 @@ pub struct GameLogic {
     pub(in crate::game_logic) partition_manager: PartitionManager,
     pub(super) radar_notifications: RadarNotifications,
     pub(super) last_radar_event: Option<RadarEntry>,
-    /// C++ Radar tryUnderAttackEvent throttle residual (frame, xz pos).
+    /// C++ Radar tryUnderAttackEvent throttle (frame, xz pos).
     pub(super) under_attack_event_history: Vec<(u32, f32, f32)>,
     #[cfg(test)]
     /// tryUnderAttackEvent residual honesty fires.
@@ -1023,7 +1023,7 @@ pub struct GameLogic {
     pub(super) eva_low_power: u32,
     /// Next frame LowPower may re-fire (C++ framesBetweenChecks residual).
     pub(super) eva_low_power_next_frame: u32,
-    /// Tracks previous low-power state for edge residual.
+    /// Tracks previous low-power state for edge.
     pub(super) eva_low_power_active: bool,
     /// EVA InsufficientFunds residual honesty fires.
     pub(super) eva_insufficient_funds: u32,
@@ -1066,7 +1066,7 @@ pub struct GameLogic {
     #[cfg(test)]
     /// Production door cycle residual honesty starts.
     pub(super) production_door_cycles: u32,
-    /// C++ BuildAssistant m_sellList residual.
+    /// C++ BuildAssistant m_sellList.
     pub(super) sell_list: generals_sim::production::StructureSales,
     #[cfg(test)]
     /// Sell residual process starts / finishes.
@@ -1074,16 +1074,16 @@ pub struct GameLogic {
     #[cfg(test)]
     pub(super) sell_process_finishes: u32,
     #[cfg(test)]
-    /// C++ sellObject destroy owned mines residual.
+    /// C++ sellObject destroy owned mines.
     pub(super) sell_owned_mines_destroyed: u32,
     #[cfg(test)]
-    /// C++ OpenContain::onSelling passenger eject residual.
+    /// C++ OpenContain::onSelling passenger eject.
     pub(super) sell_passengers_ejected: u32,
     #[cfg(test)]
-    /// C++ ParkingPlaceBehavior::killAllParkedUnits residual.
+    /// C++ ParkingPlaceBehavior::killAllParkedUnits.
     pub(super) sell_parked_units_killed: u32,
     #[cfg(test)]
-    /// C++ TunnelContain::onSelling last-tunnel eject residual.
+    /// C++ TunnelContain::onSelling last-tunnel eject.
     pub(super) sell_tunnel_last_ejects: u32,
     #[cfg(test)]
     /// C++ ContainModule::onCapture kick residual events.
@@ -1140,7 +1140,7 @@ pub struct GameLogic {
     /// C++ StickyBombUpdate follow-position residual ticks.
     pub(crate) sticky_bomb_follow_ticks: u32,
     #[cfg(test)]
-    /// C++ StickyBombUpdate target-dead charge destroy residual.
+    /// C++ StickyBombUpdate target-dead charge destroy.
     pub(crate) sticky_bomb_target_deaths: u32,
     #[cfg(test)]
     /// C++ RebuildHoleBehavior reconstruct residual events.
@@ -1237,7 +1237,7 @@ pub struct GameLogic {
     pub(super) runtime_road_segments: Arc<[crate::presentation_frame::PresentationRoadSegment]>,
     pub(super) runtime_terrain_texture_classes: Vec<super::script_loader::BlendTileTextureClass>,
     pub(super) weather_state: RuntimeWeatherState,
-    /// C++ `m_sleepyUpdates` host residual (`GameLogic.cpp:3699-3740`).
+    /// C++ `m_sleepyUpdates` host (`GameLogic.cpp:3699-3740`).
     pub(super) recurring_updates: generals_sim::recurring::RecurringUpdates,
     /// Empty storage between frames. A suspended command owns its roster until it resumes.
     pub(super) frame_object_ids: Vec<ObjectId>,

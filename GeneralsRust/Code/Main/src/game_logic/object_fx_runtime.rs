@@ -268,11 +268,11 @@ impl ObjectFxServices<'_, '_> {
         matrix: Option<glam::Mat4>,
     ) -> bool {
         let source = FxSource::Position {
-            primary: Some(host_to_leftover_coord(position)),
-            secondary: secondary.map(host_to_leftover_coord),
+            primary: Some(host_to_native_coord(position)),
+            secondary: secondary.map(host_to_native_coord),
             speed,
             radius,
-            matrix: matrix.map(host_to_leftover_mat4),
+            matrix: matrix.map(host_to_native_mat4),
         };
         self.execute(name, None, None, source)
     }
@@ -696,7 +696,7 @@ mod tests {
         let mut building = BuildingData::new(BuildingType::Bunker);
         building.hide_garrisoned_state = true;
         building.garrisoned_units = vec![first, second];
-        owner.building_data = Some(building);
+        owner.building_data = Some(Box::new(building));
         world.add_object(owner);
         for id in [first, second, ObjectId(13)] {
             let mut passenger = Object::new(ThingTemplate::new("Passenger"), id, Team::China);

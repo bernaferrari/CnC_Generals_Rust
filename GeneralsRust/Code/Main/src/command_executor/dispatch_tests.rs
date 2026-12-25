@@ -103,7 +103,7 @@ fn enable_retaliation_reaches_host_player() {
 }
 
 #[test]
-fn leftover_dispatch_tick_posts_enable_retaliation() {
+fn dispatch_tick_posts_enable_retaliation() {
     let mut logic = GameLogic::new();
     logic
         .get_players_mut()
@@ -123,7 +123,7 @@ fn leftover_dispatch_tick_posts_enable_retaliation() {
         .runtime_global_data
         .write()
         .client_retaliation_mode_enabled = true;
-    peer.with_own_services(|| logic.leftover_dispatch_tick());
+    peer.with_own_services(|| logic.dispatch_tick());
     assert!(logic.has_pending_commands());
     logic.process_commands();
     assert!(
@@ -584,7 +584,7 @@ fn repair_mid_build_keeps_pending_build_and_idle_resumes() {
 
 #[test]
 fn same_frame_build_repair_tie_resumes_build() {
-    // hq-ylhfz: C++ getMostRecentCommand uses `order_frame > mostRecentFrame`,
+    // C++ getMostRecentCommand uses `order_frame > mostRecentFrame`,
     // so BUILD (walked first) wins a same-frame BUILD+REPAIR tie.
     use crate::game_logic::ThingTemplate;
     let mut logic = GameLogic::new();
@@ -654,7 +654,7 @@ fn same_frame_build_repair_tie_resumes_build() {
 
 #[test]
 fn idle_resumes_parked_repair_when_most_recent() {
-    // hq-ja2nm: C++ isRepairMostImportant resumes the parked REPAIR slot.
+    // C++ isRepairMostImportant resumes the parked REPAIR slot.
     use crate::game_logic::ThingTemplate;
     let mut logic = GameLogic::new();
     logic.frame = 10;
@@ -701,7 +701,7 @@ fn idle_resumes_parked_repair_when_most_recent() {
 
 #[test]
 fn idle_resumes_repair_parked_by_newer_build() {
-    // hq-ja2nm: BUILD parks REPAIR; after BUILD is dropped, idle resumes REPAIR.
+    // BUILD parks REPAIR; after BUILD is dropped, idle resumes REPAIR.
     use crate::game_logic::ThingTemplate;
     let mut logic = GameLogic::new();
     logic.frame = 8;
@@ -780,7 +780,7 @@ fn idle_resumes_repair_parked_by_newer_build() {
 
 #[test]
 fn player_stop_cancels_current_build_so_idle_does_not_resume() {
-    // hq-msoee: C++ Worker/Dozer aiDoCommand default arm cancels
+    // C++ Worker/Dozer aiDoCommand default arm cancels
     // getCurrentTask() on CMD_FROM_PLAYER Stop/Move/Attack/Dock.
     use crate::game_logic::ThingTemplate;
     let mut logic = GameLogic::new();
@@ -858,8 +858,8 @@ fn player_stop_cancels_current_build_so_idle_does_not_resume() {
 
 #[test]
 fn execute_build_records_build_slot_and_docks_off_center() {
-    // hq-gkpuk: C++ construct:1717 newTask BUILD.
-    // hq-6gy32: C++ findGoodBuildOrRepairPosition half majorRadius + ignoreObstacle.
+    // C++ construct:1717 newTask BUILD.
+    // C++ findGoodBuildOrRepairPosition half majorRadius + ignoreObstacle.
     let mut logic = GameLogic::new();
     logic.frame = 12;
     let mut player = Player::new(0, Team::USA, "P0", true).with_script_identity("P0");
@@ -995,7 +995,7 @@ End
 
 #[test]
 fn gather_cancels_build_and_blocks_idle_resume_while_supply() {
-    // hq-5nio2: gather enters exclusive AS_SUPPLY_TRUCK.
+    // Gather enters exclusive AS_SUPPLY_TRUCK.
     use crate::game_logic::{SupplyTruckState, ThingTemplate};
     let mut logic = GameLogic::new();
     logic.frame = 22;
@@ -1080,7 +1080,7 @@ fn gather_cancels_build_and_blocks_idle_resume_while_supply() {
 
 #[test]
 fn new_task_snaps_action_dock_off_pad_via_find_position_around() {
-    // hq-z2plo: C++ findGoodBuildOrRepairPosition runs findPositionAround
+    // C++ findGoodBuildOrRepairPosition runs findPositionAround
     // so the stored ACTION dock is not the in-pad half-radius seed.
     use crate::game_logic::ThingTemplate;
     let mut logic = GameLogic::new();

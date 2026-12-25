@@ -1,4 +1,4 @@
-//! Host OCLSpecialPower residual (object-creation-list driven special powers).
+//! Host OCLSpecialPower (object-creation-list driven special powers).
 //!
 //! C++: `OCLSpecialPower::doSpecialPowerAtLocation` / `findOCL`
 //! - Select OCL via science UpgradeOCL pairs (first owned science wins) else default
@@ -31,9 +31,9 @@ use crate::game_logic::host_deliver_payload::{
 };
 use crate::game_logic::host_spectre_gunship_deployment::find_farthest_edge_point_residual;
 
-/// C++ CREATE_ABOVE_LOCATION_HEIGHT residual.
+/// C++ CREATE_ABOVE_LOCATION_HEIGHT.
 pub const OCL_CREATE_ABOVE_LOCATION_HEIGHT: f32 = 300.0;
-/// C++ MAX_ADJUST_RADIUS residual.
+/// C++ MAX_ADJUST_RADIUS.
 pub const OCL_MAX_ADJUST_RADIUS: f32 = 500.0;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
@@ -329,7 +329,7 @@ pub fn peel_for_special_power(power_template: &str) -> Option<OclSpecialPowerPee
     Some(peels[idx].clone())
 }
 
-/// Creation + target coordinates for ObjectCreationList::create residual.
+/// Creation + target coordinates for ObjectCreationList::create.
 #[derive(Debug, Clone)]
 pub struct OclSpecialPowerSpawnPlan {
     pub ocl_name: String,
@@ -738,7 +738,7 @@ pub fn special_power_template_for_host_kind(kind_label: &str) -> Option<&'static
     }
 }
 
-/// OCL spawn mode residual.
+/// OCL spawn mode.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum OclExecuteMode {
     /// Transport + payload (Daisy / A10 / MOAB).

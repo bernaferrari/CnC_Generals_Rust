@@ -80,7 +80,7 @@ pub(crate) fn resolve_runtime_exe() -> Option<PathBuf> {
             return Some(pb.canonicalize().unwrap_or(pb));
         }
     }
-    // Wave 833: current-source binary. Newest-mtime among debug+release so a
+    // Current-source binary. Newest-mtime among debug+release so a
     // freshly built debug tree is not skipped for a stale release. Optional
     // GENERALS_RUNTIME_EXE_PREFER_RELEASE=1 restores release-first. Override
     // with GENERALS_RUNTIME_EXE. GENERALS_RUNTIME_EXE_PREFER_DEBUG=1 still
@@ -225,16 +225,16 @@ enum SmokeDriver {
     Automated,
     ManualObserver,
     /// Stop once the live shell reaches MainMenu.wnd, then exit cleanly.
-    /// Used by the P0 boot-to-shell-menu gate (hq-x1j4u.9.1).
+    /// Used by the P0 boot-to-shell-menu gate.
     MenuOnly,
     /// Menu → skirmish start → first InGame with a non-shell retail map, then exit.
-    /// Used by the P0 load-retail-map gate (hq-x1j4u.9.2).
+    /// Used by the P0 load-retail-map gate.
     MapLoadOnly,
     /// MapLoadOnly path, then select → move → attack on the live host, then exit.
-    /// Used by the P0 issue-orders gate (hq-x1j4u.9.3).
+    /// Used by the P0 issue-orders gate.
     OrdersOnly,
     /// After retail InGame: player select/move, then require AI activity residual.
-    /// Used by the P0 AI-opponent gate (hq-x1j4u.9.5).
+    /// Used by the P0 AI-opponent gate.
     AiActivity,
     /// After retail InGame: orders, N ticks, save, load into fresh candidate,
     /// assert world restore, then post-load order. P0 hq-x1j4u.9.7.

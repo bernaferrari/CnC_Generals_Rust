@@ -272,7 +272,7 @@ fn repair_command_allows_repairing_neutral_structures() {
 }
 
 #[test]
-fn dozer_structure_repair_residual_recovers_hp_over_time() {
+fn dozer_structure_repair_recovers_hp_over_time() {
     let mut game_logic = admitted_dozer_world();
 
     // Place dozer in interact range so heal starts once the action is entered.
@@ -300,9 +300,9 @@ fn dozer_structure_repair_residual_recovers_hp_over_time() {
         .health
         .current;
 
-    assert_eq!(game_logic.repair_residual_structure_commands(), 0);
-    assert!(game_logic.repair_residual_structure_commands() == 0
-        || game_logic.repair_residual_structure_heals() == 0);
+    assert_eq!(game_logic.repair_structure_commands(), 0);
+    assert!(game_logic.repair_structure_commands() == 0
+        || game_logic.repair_structure_heals() == 0);
 
     game_logic.queue_command(crate::command_system::GameCommand {
         command_type: crate::command_system::CommandType::Repair { target_id: structure_id },
@@ -315,7 +315,7 @@ fn dozer_structure_repair_residual_recovers_hp_over_time() {
     game_logic.process_commands();
 
     assert_eq!(
-        game_logic.repair_residual_structure_commands(),
+        game_logic.repair_structure_commands(),
         1,
         "successful Repair command must record honesty"
     );
@@ -339,21 +339,21 @@ fn dozer_structure_repair_residual_recovers_hp_over_time() {
         "dozer Repair must restore structure HP over time (before={before}, after={after})"
     );
     assert!(
-        game_logic.repair_residual_structure_heals() > 0,
+        game_logic.repair_structure_heals() > 0,
         "must record structure heal honesty ticks"
     );
     assert!(
-        game_logic.repair_residual_structure_commands() > 0
-        && game_logic.repair_residual_structure_heals() > 0,
+        game_logic.repair_structure_commands() > 0
+        && game_logic.repair_structure_heals() > 0,
         "structure repair residual honesty path"
     );
-    assert!((game_logic.repair_residual_structure_commands() > 0
-        && game_logic.repair_residual_structure_heals() > 0)
-        || game_logic.repair_residual_vehicle_heals() > 0, "combined repair honesty");
+    assert!((game_logic.repair_structure_commands() > 0
+        && game_logic.repair_structure_heals() > 0)
+        || game_logic.repair_vehicle_heals() > 0, "combined repair honesty");
 }
 
 #[test]
-fn dozer_structure_repair_residual_walk_into_range_recovers_hp() {
+fn dozer_structure_repair_walk_into_range_recovers_hp() {
     let mut game_logic = admitted_dozer_world();
 
     // DozerAIUpdate.cpp:44/320–322 uses bounding-sphere distance with
@@ -431,11 +431,11 @@ fn dozer_structure_repair_residual_walk_into_range_recovers_hp() {
         dozer_after_walk.movement.target_position,
     );
     assert!(
-        game_logic.repair_residual_structure_commands() > 0
-        && game_logic.repair_residual_structure_heals() > 0,
+        game_logic.repair_structure_commands() > 0
+        && game_logic.repair_structure_heals() > 0,
         "walk-in repair residual honesty (commands={}, heals={})",
-        game_logic.repair_residual_structure_commands(),
-        game_logic.repair_residual_structure_heals(),
+        game_logic.repair_structure_commands(),
+        game_logic.repair_structure_heals(),
     );
 
     // The REPAIR task stays current through the approach (DozerAIUpdate.cpp
@@ -448,7 +448,7 @@ fn dozer_structure_repair_residual_walk_into_range_recovers_hp() {
 }
 
 #[test]
-fn war_factory_vehicle_repair_residual_recovers_hp() {
+fn war_factory_vehicle_repair_recovers_hp() {
     let mut game_logic = GameLogic::new();
     ensure_test_tank_template(&mut game_logic);
 
@@ -495,7 +495,7 @@ fn war_factory_vehicle_repair_residual_recovers_hp() {
         .health
         .current;
 
-    assert!(game_logic.repair_residual_vehicle_heals() == 0);
+    assert!(game_logic.repair_vehicle_heals() == 0);
 
     game_logic.queue_command(crate::command_system::GameCommand {
         command_type: crate::command_system::CommandType::GetRepaired {
@@ -538,17 +538,17 @@ fn war_factory_vehicle_repair_residual_recovers_hp() {
         "WarFactory vehicle repair residual must restore HP (before={before}, after={after})"
     );
     assert!(
-        game_logic.repair_residual_vehicle_heals() > 0,
+        game_logic.repair_vehicle_heals() > 0,
         "must record vehicle heal honesty"
     );
     assert!(
-        game_logic.repair_residual_vehicle_heals() > 0,
+        game_logic.repair_vehicle_heals() > 0,
         "vehicle repair residual honesty"
     );
 }
 
 #[test]
-fn ambulance_auto_heal_residual_recovers_infantry_hp() {
+fn ambulance_auto_heal_recovers_infantry_hp() {
     let mut game_logic = GameLogic::new();
     ensure_test_infantry_template(&mut game_logic);
 
@@ -585,10 +585,10 @@ fn ambulance_auto_heal_residual_recovers_infantry_hp() {
         .health
         .current;
 
-    assert_eq!(game_logic.heal_residual_ambulance_heals(), 0);
-    assert!(game_logic.heal_residual_ambulance_heals() == 0);
-    assert!(game_logic.heal_residual_ambulance_heals() == 0
-        && game_logic.heal_residual_heal_pad_heals() == 0);
+    assert_eq!(game_logic.heal_ambulance_heals(), 0);
+    assert!(game_logic.heal_ambulance_heals() == 0);
+    assert!(game_logic.heal_ambulance_heals() == 0
+        && game_logic.heal_heal_pad_heals() == 0);
 
     // Live-clock stamp: the C++-faithful sole-benefactor gate
     // (Object.cpp:1905 `now > m_soleHealingBenefactorExpirationFrame`)
@@ -609,15 +609,15 @@ fn ambulance_auto_heal_residual_recovers_infantry_hp() {
         "ambulance AutoHeal residual must restore infantry HP (before={before}, after={after})"
     );
     assert!(
-        game_logic.heal_residual_ambulance_heals() > 0,
+        game_logic.heal_ambulance_heals() > 0,
         "must record ambulance heal honesty ticks"
     );
     assert!(
-        game_logic.heal_residual_ambulance_heals() > 0,
+        game_logic.heal_ambulance_heals() > 0,
         "ambulance heal residual honesty path"
     );
-    assert!(game_logic.heal_residual_ambulance_heals() > 0
-        || game_logic.heal_residual_heal_pad_heals() > 0, "combined heal honesty");
+    assert!(game_logic.heal_ambulance_heals() > 0
+        || game_logic.heal_heal_pad_heals() > 0, "combined heal honesty");
 
     // Ambulance itself still present (not self-healed as infantry residual).
     assert!(
@@ -630,7 +630,7 @@ fn ambulance_auto_heal_residual_recovers_infantry_hp() {
 }
 
 #[test]
-fn ambulance_auto_heal_residual_out_of_range_then_in_range() {
+fn ambulance_auto_heal_out_of_range_then_in_range() {
     let mut game_logic = GameLogic::new();
     ensure_test_infantry_template(&mut game_logic);
 
@@ -675,7 +675,7 @@ fn ambulance_auto_heal_residual_out_of_range_then_in_range() {
         (mid - before).abs() < 0.01,
         "out-of-range infantry must not receive ambulance heal"
     );
-    assert!(game_logic.heal_residual_ambulance_heals() == 0);
+    assert!(game_logic.heal_ambulance_heals() == 0);
 
     // Move into radius.
     {
@@ -703,11 +703,11 @@ fn ambulance_auto_heal_residual_out_of_range_then_in_range() {
         after > before,
         "in-range infantry must recover HP from ambulance residual"
     );
-    assert!(game_logic.heal_residual_ambulance_heals() > 0);
+    assert!(game_logic.heal_ambulance_heals() > 0);
 }
 
 #[test]
-fn ambulance_auto_heal_residual_skips_enemy_infantry() {
+fn ambulance_auto_heal_skips_enemy_infantry() {
     let mut game_logic = GameLogic::new();
     ensure_test_infantry_template(&mut game_logic);
 
@@ -751,11 +751,11 @@ fn ambulance_auto_heal_residual_skips_enemy_infantry() {
         (after - before).abs() < 0.01,
         "enemy infantry must not be healed by USA ambulance residual"
     );
-    assert!(game_logic.heal_residual_ambulance_heals() == 0);
+    assert!(game_logic.heal_ambulance_heals() == 0);
 }
 
 #[test]
-fn propaganda_tower_residual_recovers_hp_and_sets_enthusiastic() {
+fn propaganda_tower_recovers_hp_and_sets_enthusiastic() {
     let mut game_logic = GameLogic::new();
     ensure_test_infantry_template(&mut game_logic);
 
@@ -805,10 +805,10 @@ fn propaganda_tower_residual_recovers_hp_and_sets_enthusiastic() {
         .health
         .current;
 
-    assert_eq!(game_logic.propaganda_residual_heals(), 0);
-    assert_eq!(game_logic.propaganda_residual_buffs(), 0);
-    assert!(game_logic.propaganda_residual_heals() == 0
-        && game_logic.propaganda_residual_buffs() == 0);
+    assert_eq!(game_logic.propaganda_heals(), 0);
+    assert_eq!(game_logic.propaganda_buffs(), 0);
+    assert!(game_logic.propaganda_heals() == 0
+        && game_logic.propaganda_buffs() == 0);
 
     // Several logic frames of residual pulse (no command — continuous AoE).
     // C++ attemptHealingFromSoleBenefactor needs now > expiration (0) to claim;
@@ -834,17 +834,17 @@ fn propaganda_tower_residual_recovers_hp_and_sets_enthusiastic() {
         "base tower without upgrade must not grant SUBLIMINAL"
     );
     assert!(
-        game_logic.propaganda_residual_heals() > 0,
+        game_logic.propaganda_heals() > 0,
         "must record propaganda heal honesty ticks"
     );
     assert!(
-        game_logic.propaganda_residual_buffs() > 0,
+        game_logic.propaganda_buffs() > 0,
         "must record propaganda buff honesty ticks"
     );
-    assert!(game_logic.propaganda_residual_heals() > 0);
-    assert!(game_logic.propaganda_residual_buffs() > 0);
-    assert!(game_logic.propaganda_residual_heals() > 0
-        || game_logic.propaganda_residual_buffs() > 0);
+    assert!(game_logic.propaganda_heals() > 0);
+    assert!(game_logic.propaganda_buffs() > 0);
+    assert!(game_logic.propaganda_heals() > 0
+        || game_logic.propaganda_buffs() > 0);
 
     assert!(
         game_logic
@@ -914,7 +914,7 @@ fn propaganda_two_towers_heal_through_sole_benefactor_claim() {
 }
 
 #[test]
-fn propaganda_tower_residual_out_of_range_then_in_range() {
+fn propaganda_tower_out_of_range_then_in_range() {
     let mut game_logic = GameLogic::new();
     ensure_test_infantry_template(&mut game_logic);
 
@@ -971,8 +971,8 @@ fn propaganda_tower_residual_out_of_range_then_in_range() {
         );
         assert!(!unit.weapon_bonus_enthusiastic);
     }
-    assert!(game_logic.propaganda_residual_heals() == 0
-        && game_logic.propaganda_residual_buffs() == 0);
+    assert!(game_logic.propaganda_heals() == 0
+        && game_logic.propaganda_buffs() == 0);
 
     // Move into radius — membership waits for the next 2s scan.
     {
@@ -1009,8 +1009,8 @@ fn propaganda_tower_residual_out_of_range_then_in_range() {
         );
         assert!(unit.weapon_bonus_enthusiastic);
     }
-    assert!(game_logic.propaganda_residual_heals() > 0
-        || game_logic.propaganda_residual_buffs() > 0);
+    assert!(game_logic.propaganda_heals() > 0
+        || game_logic.propaganda_buffs() > 0);
 
     // Leave radius: buff sticks until the next scan.
     {
@@ -1048,7 +1048,7 @@ fn propaganda_tower_residual_out_of_range_then_in_range() {
 }
 
 #[test]
-fn propaganda_tower_residual_skips_enemy_units() {
+fn propaganda_tower_skips_enemy_units() {
     let mut game_logic = GameLogic::new();
     ensure_test_infantry_template(&mut game_logic);
 
@@ -1091,12 +1091,12 @@ fn propaganda_tower_residual_skips_enemy_units() {
         "enemy unit must not be healed by China speaker tower residual"
     );
     assert!(!enemy.weapon_bonus_enthusiastic);
-    assert!(game_logic.propaganda_residual_heals() == 0
-        && game_logic.propaganda_residual_buffs() == 0);
+    assert!(game_logic.propaganda_heals() == 0
+        && game_logic.propaganda_buffs() == 0);
 }
 
 #[test]
-fn propaganda_tower_residual_subliminal_upgrade_buff_and_faster_heal() {
+fn propaganda_tower_subliminal_upgrade_buff_and_faster_heal() {
     let mut game_logic = GameLogic::new();
     ensure_test_infantry_template(&mut game_logic);
 
@@ -1174,12 +1174,12 @@ fn propaganda_tower_residual_subliminal_upgrade_buff_and_faster_heal() {
         "upgraded heal rate residual should exceed base (before={before}, after={})",
         unit.health.current
     );
-    assert!(game_logic.propaganda_residual_heals() > 0
-        || game_logic.propaganda_residual_buffs() > 0);
+    assert!(game_logic.propaganda_heals() > 0
+        || game_logic.propaganda_buffs() > 0);
 }
 
 #[test]
-fn propaganda_tower_name_residual_helix_propaganda_heals() {
+fn propaganda_tower_name_helix_propaganda_heals() {
     let mut game_logic = GameLogic::new();
     ensure_test_infantry_template(&mut game_logic);
 
@@ -1236,13 +1236,13 @@ fn propaganda_tower_name_residual_helix_propaganda_heals() {
     let unit = game_logic.host_object(unit_id).expect("unit");
     assert!(unit.health.current > before);
     assert!(unit.weapon_bonus_enthusiastic);
-    assert!(game_logic.propaganda_residual_heals() > 0
-        || game_logic.propaganda_residual_buffs() > 0);
+    assert!(game_logic.propaganda_heals() > 0
+        || game_logic.propaganda_buffs() > 0);
 }
 
 #[test]
 fn get_healed_enters_heal_contain_and_recovers_infantry_hp() {
-    let _env_guard = host_state_residual_test_env_lock();
+    let _env_guard = host_state_test_env_lock();
 
     // Host-state residual honesty without shadow writeback: authority
     // channels default off on the fresh GameLogic context.
@@ -1359,7 +1359,7 @@ fn physical_service_commands_use_player_relationship_and_revalidate_owner_change
         game_logic
             .host_object_mut(pad_id)
             .expect("service pad")
-            .building_data = Some(BuildingData::new(BuildingType::RepairPad));
+            .building_data = Some(Box::new(BuildingData::new(BuildingType::RepairPad)));
     }
     {
         // Keep the service command test independent of a coupled GameWorld
@@ -2104,9 +2104,9 @@ fn hijack_transfers_vehicle_and_updates_team_color() {
         "hijack residual must set OBJECT_STATUS_HIJACKED"
     );
     assert!(target.is_hijacked(), "hijack residual is_hijacked helper");
-    assert_eq!(game_logic.car_bomb_residual().hijacks, 1, "hijack counter");
+    assert_eq!(game_logic.car_bomb_registry().hijacks, 1, "hijack counter");
     assert_eq!(
-        game_logic.car_bomb_residual().hijacks,
+        game_logic.car_bomb_registry().hijacks,
         1,
         "hijack honesty counter"
     );
@@ -2166,7 +2166,7 @@ fn hijack_rejects_already_hijacked_vehicle() {
         Team::GLA,
         "already-hijacked vehicle must not re-transfer"
     );
-    assert_eq!(game_logic.car_bomb_residual().hijacks, 0);
+    assert_eq!(game_logic.car_bomb_registry().hijacks, 0);
     let hijacker = game_logic
         .host_object(hijacker_id)
         .expect("hijacker should exist");
@@ -2335,7 +2335,7 @@ fn sabotage_command_applies_only_after_unit_reaches_target() {
         !game_logic.get_player(0).unwrap().has_radar(),
         "sabotage contact restricts radar before any resource or player update"
     );
-    // Saboteur consumed residual.
+    // Saboteur consumed.
     let sab_alive = game_logic
         .host_object(saboteur_id)
         .map(|s| s.is_alive() && !s.status.destroyed)
@@ -2374,7 +2374,7 @@ fn sabotage_command_rejects_non_structure_targets() {
 }
 
 #[test]
-fn saboteur_military_factory_residual_disables_production() {
+fn saboteur_military_factory_disables_production() {
     let mut game_logic = GameLogic::new();
     ensure_test_saboteur_template(&mut game_logic);
     ensure_test_war_factory_template(&mut game_logic);
@@ -2539,7 +2539,7 @@ fn snipe_vehicle_command_applies_only_after_unit_reaches_target() {
     let target_after_contact = game_logic
         .host_object(target_id)
         .expect("target should exist");
-    // C++ DAMAGE_KILLPILOT residual: no HP damage; vehicle unmanned + Neutral.
+    // C++ DAMAGE_KILLPILOT: no HP damage; vehicle unmanned + Neutral.
     assert_eq!(
         target_after_contact.health.current, initial_health,
         "kill-pilot residual must not damage vehicle HP"
@@ -2785,11 +2785,11 @@ fn retail_pilot_metadata_drives_starting_veteran_and_same_owner_recrew() {
         "pilot veterancy must transfer onto vehicle"
     );
     assert_eq!(
-        game_logic.usa_pilot_residual().veterancy_transfers,
+        game_logic.usa_pilot_registry().veterancy_transfers,
         1,
         "veterancy transfer counter"
     );
-    assert_eq!(game_logic.usa_pilot_residual().recrews, 1);
+    assert_eq!(game_logic.usa_pilot_registry().recrews, 1);
 
     let pilot = game_logic
         .host_object(pilot_id)
@@ -3389,7 +3389,7 @@ fn live_team_garrison_specific_building_drains_ai_enter() {
         obj.owner_player_id = Some(1);
         let mut bd = BuildingData::new(BuildingType::Bunker);
         bd.max_garrison = 5;
-        obj.building_data = Some(bd);
+        obj.building_data = Some(Box::new(bd));
         logic.initialize_receiving_named_cache_for_fixture();
         (logic, infantry, bunker)
     }
@@ -3507,7 +3507,7 @@ fn live_team_garrison_nearest_preserves_roster_order_for_membership() {
     logic.host_object_mut(bunker).unwrap().building_data = Some({
         let mut data = BuildingData::new(BuildingType::Bunker);
         data.max_garrison = 1;
-        data
+        Box::new(data)
     });
 
     let roster = {

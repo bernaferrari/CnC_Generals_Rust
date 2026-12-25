@@ -422,7 +422,7 @@ fn golden_config_is_usa_vs_medium_gla() {
     assert_eq!(cfg.slots[1].ai_difficulty.as_deref(), Some("Medium"));
 }
 
-/// Host skirmish residual: apply config → load_map must keep players 0/1 cash,
+/// Host skirmish: apply config → load_map must keep players 0/1 cash,
 /// Medium GLA AI registration/difficulty/active, GLA_* templates, and allow
 /// set_ai_active + a non-panicking AI update. Prefer retail Lone Eagle; if the
 /// map is missing, still prove rebind on the synthetic host world.
@@ -862,7 +862,7 @@ fn install_multiplayer_scripts_preloads_scb_when_flagged() {
 
 #[test]
 fn lone_eagle_skirmish_load_map_returns_without_blocking() {
-    // hq-ibnf: start_game_from_ui used to block forever inside load_map.
+    // start_game_from_ui used to block forever inside load_map.
     // After ThingFactory try-lock + fail-open terrain write, load_map
     // must return with map_loaded so the parked Loading tick can reach InGame.
     // C++ TerrainLogic::loadMap (TerrainLogic.cpp:1248-1262) opens once.

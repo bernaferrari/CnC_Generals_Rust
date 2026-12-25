@@ -82,7 +82,7 @@ impl GameLogic {
         }
         let nose = object.unit_direction_vector_2d();
         let slip = nose.perp_dot(ground / speed);
-        object.crash_skid = Some(CrashSkid {
+        object.crash_skid = Some(Box::new(CrashSkid {
             velocity: ground.into(),
             impact_frame: self.frame,
             impact_speed: speed,
@@ -90,7 +90,7 @@ impl GameLogic {
             struck: struck.iter().take(SKID_STRUCK_LIMIT).map(|o| o.0).collect(),
             impact_at: object.get_position().into(),
             impact_heading: (ground / speed).into(),
-        });
+        }));
     }
 
     /// Enhanced crash breakup: the pieces the authored hit-ground OCL just
@@ -322,11 +322,11 @@ mod tests {
             impact_at: [1., 2., 3.], impact_heading: [1., 0.],
         };
         let mut object = world.objects[&wreck].clone();
-        object.crash_skid = Some(skid.clone());
+        object.crash_skid = Some(Box::new(skid.clone()));
         let json = serde_json::to_value(ObjectBehaviorRecords::capture(&object).unwrap()).unwrap();
         let mut fresh = world.objects[&wreck].clone();
         serde_json::from_value::<ObjectBehaviorRecords>(json.clone()).unwrap().apply(&mut fresh).unwrap();
-        assert_eq!(fresh.crash_skid, Some(skid));
+        assert_eq!(fresh.crash_skid, Some(skid).map(Box::new));
         let mut old = json;
         old.as_object_mut().unwrap().remove("crash_skid");
         let mut fresh = world.objects[&wreck].clone();

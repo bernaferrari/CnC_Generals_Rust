@@ -91,7 +91,7 @@ impl GameLogic {
                     (SCUD_DAMAGE_TYPE, SCUD_DEATH_TYPE)
                 };
                 let receiving_damage_target_id = obj.id;
-                let destroyed = self.apply_residual_damage_owned_with_effects(
+                let destroyed = self.apply_settled_damage_owned_with_effects(
                     receiving_damage_target_id,
                     dmg,
                     source,
@@ -118,10 +118,10 @@ impl GameLogic {
 
         self.scud_poison_zones.record_area_blast(hits);
 
-        // Toxin / Anthrax residual: spawn MediumPoisonField DoT (Beta/Gamma tier).
+        // Toxin / Anthrax: spawn MediumPoisonField DoT (Beta/Gamma tier).
         if toxin_warhead {
             use crate::game_logic::host_toxin_tractor::{
-                AnthraxResidualTier, UPGRADE_GLA_ANTHRAX_GAMMA, UPGRADE_GLA_ANTHRAX_GAMMA_ALT,
+                AnthraxFieldTier, UPGRADE_GLA_ANTHRAX_GAMMA, UPGRADE_GLA_ANTHRAX_GAMMA_ALT,
                 anthrax_tier_from_flags, is_chem_general_template,
             };
             let anthrax = source
@@ -140,7 +140,7 @@ impl GameLogic {
                         )
                     })
                 })
-                .unwrap_or(AnthraxResidualTier::None);
+                .unwrap_or(AnthraxFieldTier::None);
             let source_id = source.unwrap_or(ObjectId(0));
             let _ = self.scud_poison_zones.spawn_zone(
                 source_id,
@@ -269,7 +269,7 @@ impl GameLogic {
                         continue;
                     }
                     let receiving_damage_target_id = target.id;
-                    let killed = self.apply_residual_damage_owned_with_effects(
+                    let killed = self.apply_settled_damage_owned_with_effects(
                         receiving_damage_target_id,
                         hit.damage,
                         Some(plan.source_object),
@@ -327,7 +327,7 @@ impl GameLogic {
             use crate::game_logic::world_objects::contamination_field_objects::ContaminationFieldObjectKind;
 
             let pending: Vec<(u32, ObjectId, Team, Vec3, u32)> = self
-                .nuke_cannon_residual
+                .nuke_cannon_registry
                 .active_zones()
                 .iter()
                 .filter(|zone| zone.object_id.is_none())
@@ -352,7 +352,7 @@ impl GameLogic {
                     MEDIUM_RADIATION_FIELD_MAX_HEALTH,
                     presentation_effects,
                 ) {
-                    self.nuke_cannon_residual
+                    self.nuke_cannon_registry
                         .bind_radiation_object(zone_id, object_id);
                 }
             }
@@ -375,7 +375,7 @@ impl GameLogic {
             .collect();
 
         let plans = self
-            .nuke_cannon_residual
+            .nuke_cannon_registry
             .plan_due_ticks_with_geometry(self.frame, &object_positions);
         let frame = self.frame;
 
@@ -383,7 +383,7 @@ impl GameLogic {
             if self.motion_rules.enhanced() {
                 // The dose in the ground does the harm from here on.
                 use crate::game_logic::host_nuke_cannon::{MEDIUM_RADIATION_DAMAGE_PER_TICK, MEDIUM_RADIATION_RADIUS};
-                let at = self.nuke_cannon_residual.active_zones().iter().find(|z| z.id == plan.zone_id).map(|z| z.position);
+                let at = self.nuke_cannon_registry.active_zones().iter().find(|z| z.id == plan.zone_id).map(|z| z.position);
                 if let Some(at) = at {
                     self.surface_impact(at, MEDIUM_RADIATION_RADIUS, crate::game_logic::combat::DamageType::Radiation, MEDIUM_RADIATION_DAMAGE_PER_TICK, false,
                         crate::game_logic::landscape::claim(plan.source_object, plan.source_team));
@@ -408,7 +408,7 @@ impl GameLogic {
                 destroyed += u32::from(killed);
             }
 
-            self.nuke_cannon_residual.record_tick_complete(
+            self.nuke_cannon_registry.record_tick_complete(
                 plan.zone_id,
                 total_damage,
                 applications,
@@ -417,7 +417,7 @@ impl GameLogic {
             );
         }
 
-        self.nuke_cannon_residual.prune_expired(frame);
+        self.nuke_cannon_registry.prune_expired(frame);
         Ok(())
     }
 }

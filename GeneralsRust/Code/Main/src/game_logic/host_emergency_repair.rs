@@ -7,10 +7,10 @@
 //! - HealingAmount residual 100 / 200 / 300 by science tier (Level1/2/3).
 //! - Radius residual 100 (RadiusCursorRadius / AutoHealBehavior Radius).
 //!
-//! - SCIENCE_EmergencyRepair1/2/3 science tier gate residual
+//! - SCIENCE_EmergencyRepair1/2/3 science tier gate
 //! - OCL RepairVehiclesInArea_InvisibleMarker_Level1/2/3 templates
 //! - HealingAmount 100/200/300 + Radius 100 + KindOf=VEHICLE + SingleBurst
-//! - Superweapon reload 240000 ms residual
+//! - Superweapon reload 240000 ms
 //! - DeletionUpdate Min/MaxLifetime = 0 (immediate one-pulse)
 //! - ParticleSysBone RepairCloud residual name
 //!
@@ -25,7 +25,7 @@ use serde::{Deserialize, Serialize};
 #[cfg(test)]
 pub const EMERGENCY_REPAIR_LOGIC_FPS: f32 = 30.0;
 
-/// Retail SuperweaponEmergencyRepair RadiusCursorRadius residual (= 100).
+/// Retail SuperweaponEmergencyRepair RadiusCursorRadius (= 100).
 /// Also matches RepairVehiclesInArea_InvisibleMarker AutoHealBehavior Radius.
 pub const HOST_EMERGENCY_REPAIR_RADIUS: f32 = 100.0;
 
@@ -36,10 +36,10 @@ pub const EMERGENCY_REPAIR_LEVEL2_HEAL: f32 = 200.0;
 /// Retail RepairVehiclesInArea_InvisibleMarker_Level3 HealingAmount.
 pub const EMERGENCY_REPAIR_LEVEL3_HEAL: f32 = 300.0;
 
-/// Activate audio residual (SpecialPower.ini InitiateAtLocationSound).
+/// Activate audio (SpecialPower.ini InitiateAtLocationSound).
 pub const EMERGENCY_REPAIR_ACTIVATE_AUDIO: &str = "EmergencyRepairActivate";
 
-/// Retail SuperweaponEmergencyRepair ReloadTime residual (msec).
+/// Retail SuperweaponEmergencyRepair ReloadTime (msec).
 pub const EMERGENCY_REPAIR_RELOAD_TIME_MS: u32 = 240_000;
 /// ReloadTime 240000 ms → 7200 frames @ 30 FPS.
 #[cfg(test)]
@@ -61,11 +61,11 @@ pub const EMERGENCY_REPAIR_CLOUD_PARTICLE: &str = "RepairCloud";
 /// Retail AutoHealBehavior KindOf residual name.
 #[cfg(test)]
 pub const EMERGENCY_REPAIR_AFFECT_KINDOF: &str = "VEHICLE";
-/// Retail AutoHealBehavior SingleBurst residual.
+/// Retail AutoHealBehavior SingleBurst.
 #[cfg(test)]
 pub const EMERGENCY_REPAIR_SINGLE_BURST: bool = true;
 
-/// Retail DeletionUpdate Min/MaxLifetime residual (msec = 0 → immediate one-pulse).
+/// Retail DeletionUpdate Min/MaxLifetime (msec = 0 → immediate one-pulse).
 #[cfg(test)]
 pub const EMERGENCY_REPAIR_MARKER_DELETION_LIFETIME_MS: u32 = 0;
 /// DeletionUpdate lifetime residual frames (0 msec → 0 frames).
@@ -286,7 +286,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn emergency_repair_constants_match_retail_residual() {
+    fn emergency_repair_constants_match_retail() {
         assert!((HOST_EMERGENCY_REPAIR_RADIUS - 100.0).abs() < 0.01);
         assert!((HostEmergencyRepairLevel::One.heal_amount() - 100.0).abs() < 0.01);
         assert!((HostEmergencyRepairLevel::Two.heal_amount() - 200.0).abs() < 0.01);
@@ -296,7 +296,7 @@ mod tests {
 
     #[test]
     fn emergency_repair_science_marker_lookup_matches_retail() {
-        // Science tier gate residual.
+        // Science tier gate.
         assert_eq!(SCIENCE_EMERGENCY_REPAIR1, "SCIENCE_EmergencyRepair1");
         assert_eq!(SCIENCE_EMERGENCY_REPAIR2, "SCIENCE_EmergencyRepair2");
         assert_eq!(SCIENCE_EMERGENCY_REPAIR3, "SCIENCE_EmergencyRepair3");
@@ -324,10 +324,10 @@ mod tests {
         assert_eq!(EMERGENCY_REPAIR_RELOAD_TIME_MS, 240_000);
         assert_eq!(EMERGENCY_REPAIR_RELOAD_TIME_FRAMES, 7_200);
         assert_eq!(emergency_repair_ms_to_frames(240_000), 7_200);
-        // Marker lifetime residual (immediate pulse).
+        // Marker lifetime (immediate pulse).
         assert_eq!(EMERGENCY_REPAIR_MARKER_DELETION_LIFETIME_MS, 0);
         assert_eq!(EMERGENCY_REPAIR_MARKER_DELETION_LIFETIME_FRAMES, 0);
-        // OCL + particle + KindOf residual.
+        // OCL + particle + KindOf.
         assert_eq!(
             EMERGENCY_REPAIR_MARKER_LEVEL1,
             "RepairVehiclesInArea_InvisibleMarker_Level1"

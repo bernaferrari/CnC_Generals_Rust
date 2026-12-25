@@ -229,7 +229,7 @@ impl<'a> CommandExecutor<'a> {
         }
     }
 
-    /// C++ AIGroup::groupDoCommandButtonUsingWaypoints residual.
+    /// C++ AIGroup::groupDoCommandButtonUsingWaypoints.
     pub(crate) fn execute_do_command_button_using_waypoints(
         &mut self,
         units: &[ObjectId],
@@ -269,7 +269,7 @@ impl<'a> CommandExecutor<'a> {
         }
     }
 
-    /// C++ AIGroup::groupDoCommandButton / AtPosition / AtObject residual.
+    /// C++ AIGroup::groupDoCommandButton / AtPosition / AtObject.
     pub(crate) fn execute_do_command_button(
         &mut self,
         units: &[ObjectId],

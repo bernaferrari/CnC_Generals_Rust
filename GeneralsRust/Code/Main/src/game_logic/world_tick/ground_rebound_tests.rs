@@ -123,7 +123,7 @@ fn clangs(rules: MotionRules, material: Material) -> bool {
     body.shock.allow_bounce = true;
     body.shock.grounded_once = false;
     body.immune_to_falling_damage = true;
-    body.bounce_sound_name = "DebrisBounce".into();
+    body.landing_bounce.sound_name = "DebrisBounce".into();
     world.add_object(body);
     world.queued_audio_events.clear();
     world.tick_shock_stun_all();

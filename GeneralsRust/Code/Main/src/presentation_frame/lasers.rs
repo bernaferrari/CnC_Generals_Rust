@@ -125,7 +125,7 @@ pub struct PresentationLaserBeam {
     pub expires_frame: u32,
     pub template_name: String,
     pub texture_name: String,
-    /// C++ Weapon.ini LaserBoneName residual (empty for Patriot assist beams).
+    /// C++ Weapon.ini LaserBoneName (empty for Patriot assist beams).
     #[serde(default)]
     pub laser_bone_name: String,
     pub inner_color: (f32, f32, f32, f32),
@@ -134,22 +134,22 @@ pub struct PresentationLaserBeam {
     pub ground_height: f32,
     /// True when `ground_height` came from terrain sample (not default-0).
     pub ground_height_from_terrain: bool,
-    /// Optional multi-beam soft-edge presentation residual (OrbitalLaser family).
-    /// None for single-beam Patriot BinaryDataStream residual.
+    /// Optional multi-beam soft-edge presentation (OrbitalLaser family).
+    /// None for single-beam Patriot BinaryDataStream.
     pub soft_edge: Option<PresentationLaserSoftEdge>,
 }
 
 /// Laser kind frozen for presentation.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum PresentationLaserKind {
-    /// Weapon.ini LaserName combat residual.
+    /// Weapon.ini LaserName combat.
     WeaponLaser,
 }
 
 impl PresentationLaserBeam {
     /// Build from Weapon.ini LaserName residual beam.
     pub fn from_weapon_laser(
-        laser: &crate::game_logic::host_weapon_laser::ResidualWeaponLaser,
+        laser: &crate::game_logic::host_weapon_laser::WeaponLaserBeam,
         beam_index: u32,
         ground_height: f32,
         ground_height_from_terrain: bool,

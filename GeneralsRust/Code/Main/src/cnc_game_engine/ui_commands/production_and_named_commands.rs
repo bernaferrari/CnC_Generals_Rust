@@ -31,11 +31,11 @@ impl CnCGameEngine {
         let player_id = self.local_player_id_for_ui();
         let team = self.local_team_for_ui();
 
-        // Wave 219: selection via presentation-first ui_selected_ids.
+        // Selection via presentation-first ui_selected_ids.
         let mut selected = self.ui_selected_ids(player_id);
         // C++ PlaceEventTranslator.cpp:160-164 — the confirm builds with the
         // armed pending place source; it never re-picks a different builder.
-        // Wave 924: structure place builder threads the armed source.
+        // Structure place builder threads the armed source.
         let armed_source = self
             .pending_structure_placement
             .as_ref()
@@ -251,10 +251,10 @@ impl CnCGameEngine {
         debug!("Control Bar host request rejected: {reason}");
     }
 
-    /// Cancel production queue head on selected producers residual (Delete key).
+    /// Cancel production queue head on selected producers (Delete key).
     pub(super) fn cancel_selected_production_queue_head(&mut self) -> bool {
         let player_id = self.current_player_id;
-        // Wave 219: selection via presentation-first ui_selected_ids.
+        // Selection via presentation-first ui_selected_ids.
         let selected = self.ui_selected_ids(player_id);
         if selected.is_empty() {
             return false;
@@ -271,10 +271,10 @@ impl CnCGameEngine {
         any
     }
 
-    /// Cancel entire production queue on selected producers residual (Ctrl+Delete).
+    /// Cancel entire production queue on selected producers (Ctrl+Delete).
     pub(super) fn cancel_all_selected_production(&mut self) -> bool {
         let player_id = self.current_player_id;
-        // Wave 219: selection via presentation-first ui_selected_ids.
+        // Selection via presentation-first ui_selected_ids.
         let selected = self.ui_selected_ids(player_id);
         if selected.is_empty() {
             return false;
@@ -411,7 +411,7 @@ impl CnCGameEngine {
             );
             return;
         }
-        // Prefer constructed producers in selection residual (presentation-first).
+        // Prefer constructed producers in selection (presentation-first).
         let producers: Vec<_> = selected
             .iter()
             .copied()
@@ -479,7 +479,7 @@ impl CnCGameEngine {
         });
     }
 
-    /// C++ ControlBar named command button residual (Upgrade/Cancel/Stop/…).
+    /// C++ ControlBar named command button (Upgrade/Cancel/Stop/…).
 
     pub(super) fn arm_pending_unit_ability(&mut self, ability: PendingUnitAbility) {
         if self.pending_structure_placement.is_some() {
@@ -550,10 +550,10 @@ impl CnCGameEngine {
                 // DetonateDirtyNuke, RemoteCharges detonate, BattlePlan*, Baikonur.
             }
             crate::command_system::CommandType::DoSpecialPower { power_type, .. } => {
-                // Resolve SW type from selected ready structure residual.
+                // Resolve SW type from selected ready structure.
                 // Named buttons (SpySatellite, ParticleCannon, …) prefer their type.
                 let player_id = self.current_player_id;
-                // Wave 219: selection via presentation-first ui_selected_ids.
+                // Selection via presentation-first ui_selected_ids.
                 let selected = self.ui_selected_ids(player_id);
                 let requested = power_type.clone();
                 let mut resolved = None;
@@ -586,7 +586,7 @@ impl CnCGameEngine {
                         }
                     }
                     // Live host special-power ready is boot residual only (no presentation UI residual).
-                    // Wave 584: boot special-power ready residual via helper.
+                    // Boot special-power ready residual via helper.
                     if self.last_presentation_frame.is_none()
                         && self.host_is_special_power_ready_for(*id, &requested)
                     {
@@ -759,7 +759,7 @@ impl CnCGameEngine {
         // Prefer engine current player; fall back to lowest id residual.
         let player_id = self.local_player_id_for_ui();
 
-        // Wave 219: selection via presentation-first ui_selected_ids.
+        // Selection via presentation-first ui_selected_ids.
         let selected = self.ui_selected_ids(player_id);
         if selected.is_empty()
             && !matches!(
@@ -785,7 +785,7 @@ impl CnCGameEngine {
                 }
             }
             crate::command_system::CommandType::ResumeConstruction { target_id } => {
-                // Prefer unfinished structure in selection residual.
+                // Prefer unfinished structure in selection.
                 let unfinished = selected
                     .iter()
                     .copied()

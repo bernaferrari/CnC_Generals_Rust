@@ -248,20 +248,20 @@ impl GameLogic {
         match kind {
             crate::game_logic::host_slave_drones::SlaveDroneKind::Scout => {
                 #[cfg(test)] {
-                self.scout_drone_residual_attaches =
-                    self.scout_drone_residual_attaches.saturating_add(1);
+                self.scout_drone_attaches =
+                    self.scout_drone_attaches.saturating_add(1);
                 }
             }
             crate::game_logic::host_slave_drones::SlaveDroneKind::Hellfire => {
                 #[cfg(test)] {
-                self.hellfire_drone_residual_attaches =
-                    self.hellfire_drone_residual_attaches.saturating_add(1);
+                self.hellfire_drone_attaches =
+                    self.hellfire_drone_attaches.saturating_add(1);
                 }
             }
             crate::game_logic::host_slave_drones::SlaveDroneKind::Battle => {
                 #[cfg(test)] {
-                self.battle_drone_residual_attaches =
-                    self.battle_drone_residual_attaches.saturating_add(1);
+                self.battle_drone_attaches =
+                    self.battle_drone_attaches.saturating_add(1);
                 }
             }
         }

@@ -16,7 +16,7 @@ fn world(particle: &str) -> (GameLogic, ObjectId) {
         .create_object_for_player("LeafletContainer", 0, Vec3::new(10.0, 20.0, 10.0))
         .unwrap();
     let object = world.host_object_mut(id).unwrap();
-    object.leaflet_container = true;
+    object.payload.leaflet_container = true;
     object.movement.velocity = Vec3::ZERO;
     (world, id)
 }

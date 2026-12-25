@@ -868,7 +868,7 @@ mod tests {
                         .insert("Upgrade_AmericaCountermeasures".into());
                 }
                 if supersonic {
-                    victim.jet_ai.cur_locomotor_set = Some("SET_SUPERSONIC".into());
+                    victim.cur_locomotor_set = Some("SET_SUPERSONIC".into());
                 }
             }
             assert!(owner.fire_owned_passive_weapon(source, target, 0, Vec3::ZERO));

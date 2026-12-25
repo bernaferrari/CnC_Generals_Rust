@@ -893,7 +893,7 @@ fn cancel_construction_rejects_enemy_structure() {
 }
 
 #[test]
-fn right_click_ctrl_force_attacks_object_residual() {
+fn right_click_ctrl_force_attacks_object() {
     use crate::game_logic::{KindOf, Player, Team, ThingTemplate};
 
     let mut logic = GameLogic::new();
@@ -963,7 +963,7 @@ fn right_click_ctrl_force_attacks_object_residual() {
 }
 
 #[test]
-fn right_click_ctrl_force_attacks_ground_residual() {
+fn right_click_ctrl_force_attacks_ground() {
     use crate::game_logic::{KindOf, Player, Team, ThingTemplate};
 
     let mut logic = GameLogic::new();
@@ -1112,7 +1112,7 @@ fn right_click_waypoint_mode_outranks_ctrl_force_attack() {
     }
 }
 
-fn right_click_damaged_vehicle_get_repaired_context_residual() {
+fn right_click_damaged_vehicle_get_repaired_context() {
     use crate::game_logic::{
         KindOf, Player, Team, ThingTemplate,
         buildings::{BuildingData, BuildingType},
@@ -1152,7 +1152,7 @@ fn right_click_damaged_vehicle_get_repaired_context_residual() {
         o.health.current = 100.0; // damaged residual
     }
     if let Some(o) = logic.host_object_mut(wf) {
-        o.building_data = Some(BuildingData::new(BuildingType::WarFactory));
+        o.building_data = Some(Box::new(BuildingData::new(BuildingType::WarFactory)));
     }
 
     let ctx = MouseCommandContext {
@@ -1203,7 +1203,7 @@ fn return_to_base_named_command_reaches_existing_aircraft_executor_route() {
 }
 
 #[test]
-fn command_type_from_button_name_view_and_formation_residual() {
+fn command_type_from_button_name_view_and_formation() {
     use crate::command_system::{CommandType, command_type_from_button_name};
     assert!(matches!(
         command_type_from_button_name("Command_CreateFormation"),
@@ -1510,7 +1510,7 @@ fn ordinary_crate_click_issues_move_to_crate() {
     }
 }
 
-fn special_power_button_maps_and_structure_resolves_puc_residual() {
+fn special_power_button_maps_and_structure_resolves_puc() {
     use crate::command_system::{CommandType, SpecialPowerType, command_type_from_button_name};
     use crate::game_logic::host_superweapon_kindof::special_power_for_superweapon_structure;
     assert!(matches!(
@@ -1531,7 +1531,7 @@ fn special_power_button_maps_and_structure_resolves_puc_residual() {
     );
 }
 
-fn command_type_from_button_name_upgrade_and_cancel_residual() {
+fn command_type_from_button_name_upgrade_and_cancel() {
     let q = command_type_from_button_name("Command_UpgradeAmericaRangerFlashBangGrenade")
         .expect("upgrade");
     match q {
@@ -1572,7 +1572,7 @@ fn command_type_from_button_name_upgrade_and_cancel_residual() {
 }
 
 #[test]
-fn queue_upgrade_refuses_when_production_queue_full_residual() {
+fn queue_upgrade_refuses_when_production_queue_full() {
     use crate::game_logic::buildings::{
         BuildingData, BuildingType, DEFAULT_PRODUCTION_QUEUE_LIMIT, ProductionItem, ProductionKind,
     };
@@ -1609,7 +1609,7 @@ fn queue_upgrade_refuses_when_production_queue_full_residual() {
                 kind: ProductionKind::Unit,
             });
         }
-        o.building_data = Some(bd);
+        o.building_data = Some(Box::new(bd));
     }
     let money_before = logic
         .get_player(0)
@@ -1644,7 +1644,7 @@ fn queue_upgrade_refuses_when_production_queue_full_residual() {
 }
 
 #[test]
-fn cancel_upgrade_empty_name_cancels_production_head_residual() {
+fn cancel_upgrade_empty_name_cancels_production_head() {
     use crate::command_system::{CommandType, GameCommand};
     use crate::game_logic::host_upgrades::UPGRADE_AMERICA_FLASHBANG;
     use crate::game_logic::{
@@ -1665,7 +1665,7 @@ fn cancel_upgrade_empty_name_cancels_production_head_residual() {
         .create_object("TestBarracks", Team::USA, glam::Vec3::ZERO)
         .expect("barracks");
     if let Some(o) = logic.host_object_mut(bid) {
-        o.building_data = Some(BuildingData::new(BuildingType::Barracks));
+        o.building_data = Some(Box::new(BuildingData::new(BuildingType::Barracks)));
     }
 
     // Queue via command path so player + building both hold residual.
@@ -1950,7 +1950,7 @@ fn queued_upgrade_completes_during_simulation_update() {
 }
 
 #[test]
-fn unit_ability_button_name_map_residual() {
+fn unit_ability_button_name_map() {
     use crate::command_system::{CommandType, command_type_from_button_name};
     assert!(matches!(
         command_type_from_button_name("Command_Hijack"),
@@ -2558,7 +2558,7 @@ fn rmb_ctx(
 }
 
 #[test]
-fn hijack_rmb_residual_follows_frozen_module_fact_not_template_name() {
+fn hijack_rmb_follows_frozen_module_fact_not_template_name() {
     let actor = ObjectId(91);
     let tank = ObjectId(92);
     let mut target = hint_target(tank);
@@ -2591,7 +2591,7 @@ fn hijack_rmb_residual_follows_frozen_module_fact_not_template_name() {
 
 #[test]
 fn tank_rmb_attacks_neutral_tech_oil() {
-    // hq-5fhuz: C++ getCanAttackObject is weapon-legal; neutrals/tech are attacked.
+    // C++ getCanAttackObject is weapon-legal; neutrals/tech are attacked.
     let tank = ObjectId(1);
     let oil = ObjectId(2);
     let mut selected = hint_selected(tank, "AmericaTankCrusader");
@@ -2613,7 +2613,7 @@ fn tank_rmb_attacks_neutral_tech_oil() {
 
 #[test]
 fn dozer_rmb_does_not_attack_enemy_tank() {
-    // hq-5fhuz: dozer DISARM vs non-mine is NOT_POSSIBLE.
+    // Dozer DISARM vs non-mine is NOT_POSSIBLE.
     let dozer = ObjectId(1);
     let tank = ObjectId(2);
     let mut selected = hint_selected(dozer, "AmericaVehicleDozer");
@@ -2639,7 +2639,7 @@ fn dozer_rmb_does_not_attack_enemy_tank() {
 
 #[test]
 fn infantry_rmb_enters_unmanned_husk() {
-    // hq-7rr63: C++ canEnterObject unmanned before capacity.
+    // C++ canEnterObject unmanned before capacity.
     let ranger = ObjectId(1);
     let husk = ObjectId(2);
     let mut selected = hint_selected(ranger, "AmericaInfantryRanger");
@@ -2692,7 +2692,7 @@ fn pilot_rmb_uses_frozen_controller_for_manned_veterancy_transfer() {
 
 #[test]
 fn mixed_dozer_group_repairs_before_enter() {
-    // hq-wzk8m: C++ Repair is before Enter; mixed dozer+ranger must Repair.
+    // C++ Repair is before Enter; mixed dozer+ranger must Repair.
     let dozer = ObjectId(1);
     let ranger = ObjectId(2);
     let building = ObjectId(3);
@@ -2730,7 +2730,7 @@ fn mixed_dozer_group_repairs_before_enter() {
 
 #[test]
 fn mixed_dozer_colonel_repairs_damaged_civilian_before_capture() {
-    // hq-wzk8m: dozer + colonel on damaged civilian/tech → Repair, not Capture.
+    // Dozer + colonel on damaged civilian/tech → Repair, not Capture.
     let dozer = ObjectId(1);
     let colonel = ObjectId(2);
     let civic = ObjectId(3);
@@ -2824,7 +2824,7 @@ fn location_power_unit_click_issues_at_location_not_object() {
 }
 
 #[test]
-fn leftover_location_target_only_covers_need_target_pos_powers() {
+fn location_target_only_covers_need_target_pos_powers() {
     use SpecialPowerType as P;
     let location_only = [
         P::Airstrike,
@@ -2884,7 +2884,7 @@ fn leftover_location_target_only_covers_need_target_pos_powers() {
 }
 
 #[test]
-fn leftover_no_target_covers_can_do_special_power_types() {
+fn no_target_covers_can_do_special_power_types() {
     use SpecialPowerType as P;
     let no_target = [
         P::CiaIntelligence,

@@ -1,4 +1,4 @@
-//! Host PoisonedBehavior residual (DoT after poison/toxin hit).
+//! Host PoisonedBehavior (DoT after poison/toxin hit).
 //!
 //! C++: `PoisonedBehavior::onDamage` starts effects when `DAMAGE_POISON`.
 //! Every `PoisonDamageInterval` retakes the original poison amount as
@@ -8,16 +8,16 @@
 //! - Interval 100ms → 3 frames @ 30 FPS
 //! - Duration 3000ms → 90 frames after last poison hit
 //! - Retake damage amount = last poison hit dealt
-//! - DeathType POISONED residual
+//! - DeathType POISONED
 //! - Presentation tint poisoned while active
 
 use crate::game_logic::host_usa_pilot::HostDeathType;
 use serde::{Deserialize, Serialize};
 
 pub const POISON_LOGIC_FPS: f32 = 30.0;
-/// Retail PoisonDamageInterval residual (msec).
+/// Retail PoisonDamageInterval (msec).
 pub const POISON_DAMAGE_INTERVAL_MS: u32 = 100;
-/// Retail PoisonDuration residual (msec).
+/// Retail PoisonDuration (msec).
 pub const POISON_DURATION_MS: u32 = 3000;
 
 #[inline]
@@ -93,13 +93,13 @@ pub fn poison_dot_fx_override() -> crate::game_logic::combat::DamageType {
 
 /// Weapon.ini DeathType residual for anthrax field tier.
 pub fn death_type_for_anthrax_tier(
-    tier: crate::game_logic::host_toxin_tractor::AnthraxResidualTier,
+    tier: crate::game_logic::host_toxin_tractor::AnthraxFieldTier,
 ) -> HostDeathType {
-    use crate::game_logic::host_toxin_tractor::AnthraxResidualTier;
+    use crate::game_logic::host_toxin_tractor::AnthraxFieldTier;
     match tier {
-        AnthraxResidualTier::None => HostDeathType::Poisoned,
-        AnthraxResidualTier::Beta => HostDeathType::PoisonedBeta,
-        AnthraxResidualTier::Gamma => HostDeathType::PoisonedGamma,
+        AnthraxFieldTier::None => HostDeathType::Poisoned,
+        AnthraxFieldTier::Beta => HostDeathType::PoisonedBeta,
+        AnthraxFieldTier::Gamma => HostDeathType::PoisonedGamma,
     }
 }
 
@@ -205,7 +205,7 @@ impl HostPoisonedBehaviorData {
         self.needs_frame_sync = false;
     }
 
-    /// C++ stopPoisonedEffects residual.
+    /// C++ stopPoisonedEffects.
     pub fn stop_poisoned_effects(&mut self) {
         self.poison_damage_frame = 0;
         self.poison_overall_stop_frame = 0;
@@ -298,22 +298,22 @@ mod tests {
     #[test]
     fn poison_type_helpers_match_cpp_poison() {
         use crate::game_logic::combat::DamageType;
-        use crate::game_logic::host_toxin_tractor::AnthraxResidualTier;
+        use crate::game_logic::host_toxin_tractor::AnthraxFieldTier;
         assert!(is_poison_damage_type(DamageType::Toxin));
         assert!(is_poison_damage_type(DamageType::Anthrax));
         assert!(!is_poison_damage_type(DamageType::Unresistable));
         assert_eq!(poison_weapon_damage_type(), DamageType::Toxin);
         assert_eq!(poison_dot_fx_override(), DamageType::Toxin);
         assert_eq!(
-            death_type_for_anthrax_tier(AnthraxResidualTier::None),
+            death_type_for_anthrax_tier(AnthraxFieldTier::None),
             HostDeathType::Poisoned
         );
         assert_eq!(
-            death_type_for_anthrax_tier(AnthraxResidualTier::Beta),
+            death_type_for_anthrax_tier(AnthraxFieldTier::Beta),
             HostDeathType::PoisonedBeta
         );
         assert_eq!(
-            death_type_for_anthrax_tier(AnthraxResidualTier::Gamma),
+            death_type_for_anthrax_tier(AnthraxFieldTier::Gamma),
             HostDeathType::PoisonedGamma
         );
     }

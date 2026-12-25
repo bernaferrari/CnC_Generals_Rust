@@ -1,4 +1,4 @@
-//! Host America Fire Base residual (howitzer dual-radius structure defense).
+//! Host America Fire Base (howitzer dual-radius structure defense).
 //!
 //! - `AmericaFireBase` / AirF_/SupW_/Lazr_ variants spawn with PRIMARY
 //!   `FireBaseHowitzerGun` (PrimaryDamage **75** / radius **10**, range **275**,
@@ -35,9 +35,9 @@ pub const FIRE_BASE_MIN_RANGE: f32 = 50.0;
 /// Retail DelayBetweenShots 2000ms → 60 frames @ 30 FPS.
 pub const FIRE_BASE_DELAY_FRAMES: u32 = 60;
 pub const FIRE_BASE_PROJECTILE_SPEED: f32 = 300.0;
-/// Retail MinWeaponSpeed residual.
+/// Retail MinWeaponSpeed.
 pub const FIRE_BASE_MIN_WEAPON_SPEED: f32 = 75.0;
-/// Retail ScatterRadiusVsInfantry residual (projectile aim offset + instant-apply impact).
+/// Retail ScatterRadiusVsInfantry (projectile aim offset + instant-apply impact).
 pub const FIRE_BASE_SCATTER_VS_INFANTRY: f32 = 15.0;
 
 // --- Body residual (AmericaFireBase) ---

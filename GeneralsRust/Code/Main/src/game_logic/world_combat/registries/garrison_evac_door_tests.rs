@@ -110,7 +110,7 @@ fn garrison_exit_occupant_via_door_bursts_from_center() {
     assert_eq!(
             p.safe_occlusion_frame,
             logic.frame
-                + crate::game_logic::host_gamedata_lobby_residual::DEFAULT_OCCLUSION_DELAY_FRAMES_RESIDUAL
+                + crate::game_logic::host_gamedata_lobby::DEFAULT_OCCLUSION_DELAY_FRAMES
                     as u32,
             "GarrisonContain::onRemoving must stamp OcclusionDelay"
         );

@@ -550,7 +550,7 @@ fn ocl_special_power_daisy_and_moab_upgrade() {
         logic.ocl_special_power_reg.payloads_spawned, 0,
         "payload delayed until DeliverPayload approach completes"
     );
-    // Advance through SuperweaponOclBomb approach + door residual (Daisy 90f).
+    // Advance through SuperweaponOclBomb approach + door (Daisy 90f).
     for _ in 0..95 {
         logic.frame = logic.frame.saturating_add(1);
         logic.update_deliver_payloads();
@@ -1355,7 +1355,7 @@ fn leaflet_b52_drops_container() {
     let jet = logic
         .host_objects()
         .registered()
-        .find(|(_, o)| o.leaflet_transport_target.is_some())
+        .find(|(_, o)| o.payload.leaflet_transport_target.is_some())
         .map(|(id, _)| *id);
     if let Some(jid) = jet {
         let o = logic.host_object(jid).unwrap();
@@ -1714,7 +1714,7 @@ fn drive_carpet_payload_native_lifecycle(logic: &mut GameLogic) {
     let ids: Vec<crate::game_logic::ObjectId> = logic
         .host_objects()
         .registered_values()
-        .filter(|object| object.carpet_bomb_payload && object.is_alive())
+        .filter(|object| object.payload.carpet_bomb_payload && object.is_alive())
         .map(|object| object.id)
         .collect();
     for id in ids {
@@ -3049,7 +3049,7 @@ fn tensile_formation_avalanche_damage_slide_and_rubble() {
     );
 }
 
-/// hq-2qedt.37: CPP TensileFormationUpdate.cpp:~243 life>300 →
+/// CPP TensileFormationUpdate.cpp:~243 life>300 →
 /// `body->setDamageState(BODY_RUBBLE)` (ActiveBody.cpp:216-239 → internalChangeHealth
 /// → effectivelyDead) with NO onDie / destroyObject. Drives the host tensile
 /// update, not a bare internal_change_health call.
@@ -3139,7 +3139,7 @@ fn upgrade_die_removes_producer_drone_upgrade() {
         .unwrap()
         .apply_upgrade_tag(crate::game_logic::host_slave_drones::UPGRADE_AMERICA_SCOUT_DRONE);
     let drone_id = game_logic
-        .residual_attach_slave_drone(
+        .attach_slave_drone(
             master_id,
             crate::game_logic::host_slave_drones::SlaveDroneKind::Scout,
         )
@@ -3153,7 +3153,7 @@ fn upgrade_die_removes_producer_drone_upgrade() {
     {
         let d = game_logic.host_object(drone_id).unwrap();
         assert_eq!(d.producer_id, Some(master_id));
-        assert!(d.upgrade_die.is_some());
+        assert!(d.death_effects.upgrade_die.is_some());
     }
     // Kill drone → UpgradeDie frees master upgrade.
     // The authored callback is onDie; direct destroyObject does not invoke it.
@@ -3177,7 +3177,7 @@ fn upgrade_die_removes_producer_drone_upgrade() {
 }
 
 #[test]
-fn residual_attach_slave_drone_uses_authored_upgrade_die_without_kind_name_fallback() {
+fn attach_slave_drone_uses_authored_upgrade_die_without_kind_name_fallback() {
     // C++ UpgradeDie is bound only from the drone Object's authored module
     // (UpgradeDieModuleData::m_upgradeName); attach never names one by kind.
     use crate::game_logic::host_slave_drones::SlaveDroneKind;
@@ -3211,10 +3211,10 @@ fn residual_attach_slave_drone_uses_authored_upgrade_die_without_kind_name_fallb
         .create_object("AmericaVehicleHumvee", Team::USA, Vec3::new(0.0, 0.0, 0.0))
         .expect("humvee");
     let drone_id = game_logic
-        .residual_attach_slave_drone(master_id, SlaveDroneKind::Scout)
+        .attach_slave_drone(master_id, SlaveDroneKind::Scout)
         .expect("scout drone");
     assert!(
-        game_logic.host_object(drone_id).unwrap().upgrade_die.is_none(),
+        game_logic.host_object(drone_id).unwrap().death_effects.upgrade_die.is_none(),
         "drone without authored UpgradeDie must not get a kind-name UpgradeDie"
     );
 }
@@ -3223,7 +3223,7 @@ fn residual_attach_slave_drone_uses_authored_upgrade_die_without_kind_name_fallb
 mod tunnel_network;
 
 #[test]
-fn combat_chinook_residual_capacity_and_flags_installed() {
+fn combat_chinook_capacity_and_flags_installed() {
     let mut game_logic = GameLogic::new();
     let chinook_id = create_test_combat_chinook(&mut game_logic, Vec3::new(0.0, 0.0, 0.0));
     let chinook = game_logic.host_object(chinook_id).expect("chinook");
@@ -3243,7 +3243,7 @@ fn combat_chinook_residual_capacity_and_flags_installed() {
 }
 
 #[test]
-fn combat_chinook_residual_enter_sets_docked_and_upgrades_weapon_set() {
+fn combat_chinook_enter_sets_docked_and_upgrades_weapon_set() {
     use crate::command_system::{CommandType, GameCommand};
 
     let mut game_logic = GameLogic::new();
@@ -3255,7 +3255,7 @@ fn combat_chinook_residual_enter_sets_docked_and_upgrades_weapon_set() {
     let infantry_id = game_logic
         .create_object("TestInfantry", Team::USA, Vec3::new(2.0, 0.0, 0.0))
         .expect("infantry");
-    // Armed rider residual (rifle) so ArmedRidersUpgradeMyWeaponSet applies.
+    // Armed rider (rifle) so ArmedRidersUpgradeMyWeaponSet applies.
     {
         let unit = game_logic.host_object_mut(infantry_id).unwrap();
         crate::fixture_content::arm_with_stats(
@@ -3310,19 +3310,19 @@ fn combat_chinook_residual_enter_sets_docked_and_upgrades_weapon_set() {
     let infantry = game_logic.host_object(infantry_id).expect("infantry after");
     assert_eq!(infantry.ai_state(), AIState::Docked);
     assert_eq!(infantry.contained_by, Some(chinook_id));
-    assert_eq!(game_logic.combat_chinook_residual_loads(), 1);
+    assert_eq!(game_logic.combat_chinook_loads(), 1);
     assert_eq!(
-        game_logic.transport_residual_loads(),
+        game_logic.transport_loads(),
         0,
         "Combat Chinook load must not count as generic transport load"
     );
     assert_eq!(
-        game_logic.battle_bus_residual_loads(),
+        game_logic.battle_bus_loads(),
         0,
         "Combat Chinook load must not count as Battle Bus load"
     );
     assert!(
-        game_logic.combat_chinook_residual_weapon_set_upgrades() >= 1,
+        game_logic.combat_chinook_weapon_set_upgrades() >= 1,
         "weapon-set upgrade residual counter must advance"
     );
 }

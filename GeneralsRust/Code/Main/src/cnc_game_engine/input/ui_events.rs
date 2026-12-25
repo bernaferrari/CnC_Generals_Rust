@@ -209,7 +209,7 @@ impl CnCGameEngine {
         &mut self,
         pres: &crate::presentation_frame::PresentationFrame,
     ) {
-        // Wave 536/537: EvaAlert first (full matrix). Classic counter path runs after and
+        // EvaAlert first (full matrix). Classic counter path runs after and
         // only fills gaps when no matching alert advanced last_* this frame (no double chat).
         self.apply_presentation_eva_alerts(pres);
         self.sync_eva_messages_from_host_counts(
@@ -220,24 +220,24 @@ impl CnCGameEngine {
         );
     }
 
-    /// Wave 536/537: map presentation `EvaAlert` names onto chat/HUD and GameClient Eva.
+    /// Map presentation `EvaAlert` names onto chat/HUD and GameClient Eva.
     ///
     /// Names arrive as `EVA_` + C++ `TheEvaMessageNames` token from `host_eva_log`.
     /// Client `EvaMessage::from_name` expects table tokens (`LOWPOWER`, …).
-    /// Wave 538/539: presentation-only radar ping + GUIMessageReceived SFX.
+    /// Presentation-only radar ping + GUIMessageReceived SFX.
     /// Fail-closed: does not dual-write GameLogic mid-frame.
-    /// Wave 606: via `host_notify_presentation_ui_message`.
+    /// Via `host_notify_presentation_ui_message`.
     pub(super) fn notify_presentation_ui_message(&mut self, message: &str) {
-        // Wave 606: thin wrapper — presentation UI notify via host helper.
+        // Thin wrapper — presentation UI notify via host helper.
         self.host_notify_presentation_ui_message(message);
     }
 
-    /// Wave 606: host presentation UI message residual.
+    /// Host presentation UI message.
     ///
-    /// Wave 536/537/538/539: presentation-only radar ping + GUIMessageReceived SFX.
+    /// Presentation-only radar ping + GUIMessageReceived SFX.
     /// Fail-closed: does not dual-write GameLogic mid-frame.
     pub(super) fn host_notify_presentation_ui_message(&mut self, message: &str) {
-        // Wave 606: host presentation UI notify residual.
+        // Host presentation UI notify.
         self.game_hud_mut()
             .add_radar_message(message, None, crate::ui::RadarPingKind::Generic);
         let req =
@@ -245,7 +245,7 @@ impl CnCGameEngine {
         self.queue_receiving_audio_event(req);
     }
 
-    /// Wave 566/603: boot residual radar + GUIMessageReceived via host GameLogic.
+    /// Boot residual radar + GUIMessageReceived via host GameLogic.
     /// Presentation freeze must use `notify_presentation_ui_message` instead
     /// (no mid-frame GameLogic dual-write).
     pub(super) fn notify_boot_ui_message(
@@ -253,17 +253,17 @@ impl CnCGameEngine {
         message: &str,
         team: Option<crate::game_logic::Team>,
     ) {
-        // Wave 603: thin wrapper.
+        // Thin wrapper.
         self.host_notify_boot_ui_message(message, team);
     }
 
-    /// Wave 603: host boot UI message residual (radar queue + GUIMessageReceived).
+    /// Host boot UI message (radar queue + GUIMessageReceived).
     pub(super) fn host_notify_boot_ui_message(
         &mut self,
         message: &str,
         team: Option<crate::game_logic::Team>,
     ) {
-        // Wave 603/869/900: always route through presentation UI residual
+        // Always route through presentation UI
         // (HUD radar + audio subsystem) — no GameLogic dual-write.
         let _ = team;
         self.host_notify_presentation_ui_message(message);

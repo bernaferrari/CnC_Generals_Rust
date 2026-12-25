@@ -466,11 +466,11 @@ impl GameLogic {
     }
 
     fn partition_disguise_is_enemy(&self, source: &Object, target: &Object) -> Option<bool> {
-        if !target.status.disguised || target.disguise_as_template.is_none() {
+        if !target.status.disguised || target.disguise.shown_template.is_none() {
             return None;
         }
         let observer = source.owner_player_id?;
-        let apparent = target.disguise_as_player_id?;
+        let apparent = target.disguise.shown_player_id?;
         self.players.get(&observer)?;
         let apparent_team = self.players.get(&apparent)?.default_team_id;
         let relationship = Self::object_relationship_from_owner_to_team_identity(

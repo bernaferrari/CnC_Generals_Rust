@@ -546,7 +546,7 @@ impl AIPlayer {
         busy
     }
 
-    /// C++ `isPossibleToBuildTeam` factory residual (requireIdleFactory=true):
+    /// C++ `isPossibleToBuildTeam` factory (requireIdleFactory=true):
     /// every unit type has a factory, and at least one factory is idle.
     #[cfg(test)]
     pub(in super::super) fn team_factories_ready(

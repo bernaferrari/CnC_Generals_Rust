@@ -316,7 +316,7 @@ impl GameLogic {
             return true;
         }
         if self.templates.contains_key(template_name) {
-            self.apply_pending_leftover_object_override(template_name);
+            self.apply_pending_object_override(template_name);
             return true;
         }
         if let Some(canonical) = self
@@ -327,7 +327,7 @@ impl GameLogic {
             && let Some(template) = self.templates.get(&canonical).cloned()
         {
             self.templates.insert(template_name.to_string(), template);
-            self.apply_pending_leftover_object_override(template_name);
+            self.apply_pending_object_override(template_name);
             return true;
         }
         if self.unresolved_spawn_templates.contains(template_name) {
@@ -392,7 +392,7 @@ impl GameLogic {
         }
 
         if injected {
-            self.apply_pending_leftover_object_override(template_name);
+            self.apply_pending_object_override(template_name);
             self.unresolved_spawn_templates.remove(template_name);
             true
         } else {

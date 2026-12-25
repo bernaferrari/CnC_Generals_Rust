@@ -90,7 +90,7 @@ impl GameLogic {
     /// real-team ENEMIES only. Disguise is not applied here — C++ uses
     /// `getRelationship` on the real object, then
     /// `PartitionFilterStealthedAndUndetected` exempts `isDisguisedAsEnemy`.
-    /// Missing owner ids fall back to faction residual (other playable team).
+    /// Missing owner ids fall back to faction (other playable team).
     fn spectre_orbit_relationship_enemies_ids(
         &self,
         source_id: ObjectId,
@@ -142,7 +142,7 @@ impl GameLogic {
 
     /// Source copied player identity, independent of faction and HashMap iteration.
     fn spectre_orbit_disguised_player_id(&self, target_id: ObjectId) -> Option<u32> {
-        self.objects.get(&target_id)?.disguise_as_player_id
+        self.objects.get(&target_id)?.disguise.shown_player_id
     }
 
     /// Leftover `SpectreGunshipUpdate::is_disguised_as_enemy`.
@@ -160,7 +160,7 @@ impl GameLogic {
         if !target.is_kind_of(KindOf::Disguiser) || !target.status.disguised {
             return false;
         }
-        let Some(disguise_team) = target.disguise_as_team else {
+        let Some(disguise_team) = target.disguise.shown_team else {
             return false;
         };
         let (src_owner, src_inst) = self
@@ -440,7 +440,7 @@ impl GameLogic {
                             let owned_victim_id = target.id;
                             let owned_damage_type =
                                 crate::game_logic::combat::DamageType::Explosive;
-                            self.apply_residual_damage_owned_with_effects(
+                            self.apply_settled_damage_owned_with_effects(
                                 owned_victim_id,
                                 hit.damage,
                                 Some(plan.source_object),
@@ -454,7 +454,7 @@ impl GameLogic {
                             let owned_victim_id = target.id;
                             let owned_damage_type =
                                 crate::game_logic::combat::DamageType::Unresistable;
-                            self.apply_residual_damage_owned_with_effects(owned_victim_id, hit.damage, Some(plan.source_object), owned_damage_type, crate::game_logic::host_usa_pilot::HostDeathType::from_host_damage_type(owned_damage_type), None, effects)
+                            self.apply_settled_damage_owned_with_effects(owned_victim_id, hit.damage, Some(plan.source_object), owned_damage_type, crate::game_logic::host_usa_pilot::HostDeathType::from_host_damage_type(owned_damage_type), None, effects)
                         }
                     }?;
                     total_damage += hit.damage;
@@ -592,7 +592,7 @@ impl GameLogic {
     }
 
     #[cfg(test)]
-    /// C++ SpectreHowitzerShell ThingFactory Object residual (orbit howitzer ticks).
+    /// C++ SpectreHowitzerShell ThingFactory Object (orbit howitzer ticks).
     pub fn spawn_spectre_howitzer_shell_objects_for_new_spawns(&mut self) {
         self.spawn_spectre_howitzer_shell_objects_for_new_spawns_with_effects(
             &mut Default::default(),
@@ -675,9 +675,9 @@ impl GameLogic {
                 effects,
             ) {
                 if let Some(o) = self.objects.get_mut(&oid) {
-                    o.spectre_howitzer_shell = true;
+                    o.payload.spectre_howitzer_shell = true;
                     o.note_producer(source);
-                    o.spectre_howitzer_shell_expires_frame = Some(expires);
+                    o.payload.spectre_howitzer_shell_expires_frame = Some(expires);
                     o.health.maximum = SPECTRE_HOWITZER_SHELL_MAX_HEALTH;
                     Self::write_object_health_authority_aware(
                         o,
@@ -709,7 +709,7 @@ impl GameLogic {
             let team = self.objects.get(&source).map(|o| o.team);
             for (id, spot, _, _) in self.spectre_orbit_blast_positions() {
                 if id == source || Vec3::new(spot.x - at.x, 0., spot.z - at.z).length() > SPECTRE_HOWITZER_RADIUS { continue; }
-                let killed = self.apply_residual_damage_owned_with_effects(
+                let killed = self.apply_settled_damage_owned_with_effects(
                     id,
                     SPECTRE_ORBIT_DAMAGE_PER_TICK,
                     Some(source),
@@ -744,10 +744,10 @@ impl GameLogic {
             .objects
             .registered()
             .filter_map(|(id, o)| {
-                if !o.spectre_howitzer_shell {
+                if !o.payload.spectre_howitzer_shell {
                     return None;
                 }
-                let Some(exp) = o.spectre_howitzer_shell_expires_frame else {
+                let Some(exp) = o.payload.spectre_howitzer_shell_expires_frame else {
                     return None;
                 };
                 // C++ DumbProjectileBehavior::update (:561-565): lifetime end
@@ -803,7 +803,7 @@ impl GameLogic {
                 }
                 o.status.destroyed = true;
                 o.status.effectively_dead = true;
-                o.spectre_howitzer_shell = false;
+                o.payload.spectre_howitzer_shell = false;
             }
             self.mark_object_for_destruction_with_effects(id, None, effects)?;
         }

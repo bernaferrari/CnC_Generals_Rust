@@ -154,9 +154,9 @@ impl Object {
         let _ = audio;
         if self.cheer_timer <= 0.0
             && self.prone_timer <= 0.0
-            && self.emoticon_frames_left <= 0
-            && self.authored_special_power_timers.is_empty()
-            && self.special_power_cooldowns.is_empty()
+            && self.emoticon.frames_left <= 0
+            && self.special_powers.authored_special_power_timers.is_empty()
+            && self.special_powers.cooldowns.is_empty()
             && self.special_power_cooldown_remaining <= 0.0
             && self.thing.template.special_power_modules.is_empty()
             && self.special_power_ready
@@ -186,15 +186,14 @@ impl Object {
             }
         }
 
-        if self.emoticon_frames_left > 0 {
+        if self.emoticon.frames_left > 0 {
             // dt is seconds; logic is 30Hz — consume fractional frames.
             let frames = (dt * 30.0).max(0.0);
-            let next = self.emoticon_frames_left as f32 - frames;
+            let next = self.emoticon.frames_left as f32 - frames;
             if next <= 0.0 {
-                self.emoticon_frames_left = 0;
-                self.emoticon_name.clear();
+                self.emoticon = Default::default();
             } else {
-                self.emoticon_frames_left = next.ceil() as i32;
+                self.emoticon.frames_left = next.ceil() as i32;
             }
         }
 
@@ -211,26 +210,28 @@ impl Object {
 
         let countdown_frozen = self.has_disabled_type_except_held();
         if dt > 0.0 && !countdown_frozen {
-            for (remaining, paused) in self.authored_special_power_timers.values_mut() {
-                if *paused == 0 {
-                    *remaining = (*remaining - dt).max(0.0);
+            if let Some(timers) = self.special_powers.present_mut() {
+                for (remaining, paused) in timers.authored_special_power_timers.values_mut() {
+                    if *paused == 0 {
+                        *remaining = (*remaining - dt).max(0.0);
+                    }
                 }
             }
         }
-        if dt > 0.0 && !countdown_frozen && !self.special_power_cooldowns.is_empty() {
+        if dt > 0.0 && !countdown_frozen && !self.special_powers.cooldowns.is_empty() {
             let paused: Vec<_> = self
-                .special_power_cooldowns
+                .special_powers.cooldowns
                 .keys()
                 .filter(|power| self.is_special_power_countdown_paused(power))
                 .cloned()
                 .collect();
-            for (power, rem) in &mut self.special_power_cooldowns {
+            for (power, rem) in &mut self.special_powers.cooldowns {
                 if !paused.iter().any(|p| p == power) {
                     *rem = (*rem - dt).max(0.0);
                 }
             }
         }
-        // Legacy single-timer residual (older paths / saves).
+        // Legacy single-timer (older paths / saves).
         if dt > 0.0 && !countdown_frozen && self.special_power_cooldown_remaining > 0.0 {
             self.special_power_cooldown_remaining =
                 (self.special_power_cooldown_remaining - dt).max(0.0);
@@ -243,20 +244,20 @@ impl Object {
                     continue;
                 }
                 let Some(&(remaining, paused)) =
-                    self.authored_special_power_timers.get(&module.source_index)
+                    self.special_powers.authored_special_power_timers.get(&module.source_index)
                 else {
                     continue;
                 };
                 let is_ready = remaining <= 0.0 && paused == 0 && !countdown_frozen;
                 if is_ready {
                     if self
-                        .authored_superweapon_eva_ready_played
+                        .special_powers.authored_superweapon_eva_ready_played
                         .insert(module.source_index)
                     {
                         ready_modules.push(module.source_index);
                     }
                 } else {
-                    self.authored_superweapon_eva_ready_played
+                    self.special_powers.authored_superweapon_eva_ready_played
                         .remove(&module.source_index);
                 }
             }
@@ -298,7 +299,7 @@ impl Object {
                 return (None, false);
             };
             self.missile_launcher_building =
-                Some(HostMissileLauncherBuildingUpdateData::from_ini(ini));
+                Some(Box::new(HostMissileLauncherBuildingUpdateData::from_ini(ini)));
         }
         let power = self.installed_missile_launcher_power();
         let (ready_frame, is_ready) = if let Some(power) = power.as_ref() {
@@ -561,10 +562,10 @@ impl Object {
                 return;
             }
 
-            // C++ locoUpdate_moveTowardsPosition residual (treads-like host default).
+            // C++ locoUpdate_moveTowardsPosition (treads-like host default).
             let max_speed = self.effective_max_speed().max(0.0);
             let mut desired_speed = max_speed * self.group_speed_factor.clamp(0.0, 1.0);
-            // Cap by blocked speed residual (convert frame→sec: blocked is per-frame).
+            // Cap by blocked speed (convert frame→sec: blocked is per-frame).
             if self.is_blocked && self.cur_max_blocked_speed.is_finite() {
                 let blocked_per_sec = self.cur_max_blocked_speed * 30.0;
                 desired_speed = desired_speed.min(blocked_per_sec);
@@ -583,7 +584,7 @@ impl Object {
                 }
             }
 
-            // Legs wander residual: bias desired heading before rotate.
+            // Legs wander: bias desired heading before rotate.
             let mut rotate_goal = target_pos;
             if matches!(
                 self.loco_appearance,
@@ -653,10 +654,10 @@ impl Object {
                 }
             }
 
-            // C++ rotateTowardsPosition residual.
+            // C++ rotateTowardsPosition.
             let (_turning, angle_diff) = self.rotate_towards_position(rotate_goal, dt);
 
-            // Appearance-specific speed residual (C++ moveTowardsPosition*).
+            // Appearance-specific speed (C++ moveTowardsPosition*).
             let quarter_pi = std::f32::consts::FRAC_PI_4;
             let mut angle_coeff = angle_diff.abs() / quarter_pi;
             if angle_coeff > 1.0 {
@@ -710,7 +711,7 @@ impl Object {
             goal_speed =
                 self.apply_cpp_approach_brake(approach_dist, actual_speed, goal_speed, frame);
 
-            // Wings/Thrust specialized residual (may set position itself).
+            // Wings/Thrust specialized (may set position itself).
             if matches!(self.loco_appearance, LocomotorAppearance::Thrust) {
                 self.move_towards_thrust(target_pos, dist_2d, goal_speed, dt, frame);
                 let _ = self.handle_behavior_z(self.get_position().y, Some(target_pos.y), frame);
@@ -721,7 +722,7 @@ impl Object {
                 self.set_position(new_position);
                 let _ = self.handle_behavior_z(new_position.y, Some(target_pos.y), frame);
             } else {
-                // Force/velocity apply residual (legs/wheels/treads/hover/other).
+                // Force/velocity apply (legs/wheels/treads/hover/other).
                 self.apply_forward_speed_force(goal_speed, dt, frame);
 
                 // Arm motive window so collide forces stay lateral while driving.
@@ -781,7 +782,7 @@ impl Object {
         }
     }
 
-    /// C++ SalvageCrateCollide::doWeaponSet residual.
+    /// C++ SalvageCrateCollide::doWeaponSet.
     pub fn apply_salvage_weapon_upgrade(&mut self, frame: u32) {
         use generals_sim::weapon::WeaponSetType;
 
@@ -818,7 +819,7 @@ impl Object {
         }
     }
 
-    /// C++ SalvageCrateCollide::doArmorSet residual.
+    /// C++ SalvageCrateCollide::doArmorSet.
     pub fn apply_salvage_armor_upgrade(&mut self) {
         if self.armor_crate_upgrade >= 2 {
             return;
@@ -1244,7 +1245,7 @@ impl Object {
         {
             self.apply_upgrade_tag(name);
             let _ =
-                crate::game_logic::host_upgrade_module_residuals::apply_locomotor_set_upgrade_in(
+                crate::game_logic::host_upgrade_module::apply_locomotor_set_upgrade_in(
                     self, name, locomotors,
                 );
         }
@@ -1425,7 +1426,7 @@ impl Object {
         true
     }
 
-    /// C++ ExperienceTracker::setMinVeterancyLevel residual (VeterancyGainCreate).
+    /// C++ ExperienceTracker::setMinVeterancyLevel (VeterancyGainCreate).
     ///
     /// Never lowers rank. Seeds residual XP so gain_experience does not demote.
     /// Applies health / weapon bonuses when promoting.

@@ -15,7 +15,7 @@ impl Object {
         self.stealth_update_data().is_some()
     }
 
-    /// C++ OBJECT_STATUS_DISGUISED residual.
+    /// C++ OBJECT_STATUS_DISGUISED.
     pub fn is_disguised(&self) -> bool {
         self.status.disguised
     }
@@ -36,12 +36,12 @@ impl Object {
         transitioning_to: bool,
         halfpoint: bool,
     ) {
-        self.disguise_as_template = as_template.filter(|name| !name.is_empty());
-        self.disguise_as_team = as_team;
-        self.disguise_as_player_id = as_player_id;
-        self.disguise_pending_template = pending_template.filter(|name| !name.is_empty());
-        self.disguise_pending_team = pending_team;
-        self.disguise_pending_player_id = pending_player_id;
+        self.disguise.shown_template = as_template.filter(|name| !name.is_empty());
+        self.disguise.shown_team = as_team;
+        self.disguise.shown_player_id = as_player_id;
+        self.disguise.pending_template = pending_template.filter(|name| !name.is_empty());
+        self.disguise.pending_team = pending_team;
+        self.disguise.pending_player_id = pending_player_id;
         self.set_status_disguised(disguised);
         self.status.disguise_transition_frames = transition_frames;
         self.set_status_disguise_transitioning_to(transitioning_to);
@@ -51,7 +51,7 @@ impl Object {
         }
     }
 
-    /// Apply Bomb Truck disguise residual (StealthUpdate::disguiseAsObject).
+    /// Apply Bomb Truck disguise (StealthUpdate::disguiseAsObject).
     ///
     /// C++ residual: start DisguiseTransitionTime frames; at halfpoint
     /// `changeVisualDisguise` sets DISGUISED + model. Host residual: arm
@@ -73,11 +73,11 @@ impl Object {
         }
         self.stealth_update.enabled = true;
         self.stealth_update_awake = true;
-        self.disguise_pending_template = Some(template_name.to_string());
+        self.disguise.pending_template = Some(template_name.to_string());
 
-        self.disguise_pending_team = Some(as_team);
-        self.disguise_pending_player_id = Some(as_player_id);
-        // Not fully disguised until halfpoint residual.
+        self.disguise.pending_team = Some(as_team);
+        self.disguise.pending_player_id = Some(as_player_id);
+        // Not fully disguised until halfpoint.
         self.set_status_disguised(false);
         self.set_status_stealthed(true);
         // C++ disguiseAsObject does NOT clear DETECTED or m_detectionExpiresFrame:
@@ -90,19 +90,19 @@ impl Object {
         // Keep previous appearance until halfpoint if any.
     }
 
-    /// Clear disguise residual (reveal transition).
+    /// Clear disguise (reveal transition).
     ///
     /// C++ residual: DisguiseRevealTransitionTime frames; halfpoint restores
     /// true visual; end clears STEALTHED.
     pub fn clear_disguise(&mut self) {
         if !self.status.disguised
-            && self.disguise_as_template.is_none()
-            && self.disguise_pending_template.is_none()
+            && self.disguise.shown_template.is_none()
+            && self.disguise.pending_template.is_none()
             && self.status.disguise_transition_frames == 0
         {
             return;
         }
-        // Begin reveal transition residual (losing disguise look).
+        // Begin reveal transition (losing disguise look).
         self.status.disguise_transition_frames = self.stealth_update_data()
             .map_or(0, |data| data.disguise_reveal_transition_frames);
         self.set_status_disguise_transitioning_to(false);
@@ -114,13 +114,7 @@ impl Object {
     /// Force-clear disguise residual immediately (no transition).
     pub fn clear_disguise_instant(&mut self) {
         self.set_status_disguised(false);
-        self.disguise_as_template = None;
-        self.disguise_as_team = None;
-        self.disguise_as_player_id = None;
-        self.disguise_pending_template = None;
-
-        self.disguise_pending_team = None;
-        self.disguise_pending_player_id = None;
+        self.disguise = Default::default();
         self.set_status_stealthed(false);
         self.set_status_detected(false);
         self.stealth_update.detection_expires_frame = 0;
@@ -162,13 +156,13 @@ impl Object {
             halfpoint = true;
             if self.status.disguise_transitioning_to {
                 // changeVisualDisguise residual: commit pending appearance.
-                if let Some(tpl) = self.disguise_pending_template.take() {
-                    self.disguise_as_template = Some(tpl);
+                if let Some(tpl) = self.disguise.pending_template.take() {
+                    self.disguise.shown_template = Some(tpl);
                 }
-                if let Some(team) = self.disguise_pending_team.take() {
-                    self.disguise_as_team = Some(team);
+                if let Some(team) = self.disguise.pending_team.take() {
+                    self.disguise.shown_team = Some(team);
                 }
-                self.disguise_as_player_id = self.disguise_pending_player_id.take();
+                self.disguise.shown_player_id = self.disguise.pending_player_id.take();
                 self.set_status_disguised(true);
 
                 self.set_status_stealthed(true);
@@ -176,13 +170,7 @@ impl Object {
             } else {
                 // Reveal halfpoint: restore true look residual.
                 self.set_status_disguised(false);
-                self.disguise_as_template = None;
-                self.disguise_as_team = None;
-                self.disguise_as_player_id = None;
-                self.disguise_pending_template = None;
-
-                self.disguise_pending_team = None;
-                self.disguise_pending_player_id = None;
+                self.disguise = Default::default();
             }
         }
 
@@ -204,7 +192,7 @@ impl Object {
         self.status.disguise_transition_frames > 0
     }
 
-    /// C++ SpyVisionUpdate::setDisabledUntilFrame residual.
+    /// C++ SpyVisionUpdate::setDisabledUntilFrame.
     pub fn apply_spy_vision_disabled_until(&mut self, until_frame: u32) {
         if until_frame > self.status.spy_vision_disabled_until_frame {
             self.status.spy_vision_disabled_until_frame = until_frame;
@@ -241,13 +229,13 @@ impl Object {
     /// so mood/auto-acquire will not target mines after a detector reveals them.
     /// Players can still click-attack (`from_player` skips the mood bit check).
     pub fn apply_mine_innate_stealth(&mut self) {
-        use crate::game_logic::host_radar_stealth_vision_residual::MINE_STEALTH_OPACITY_RESIDUAL;
+        use crate::game_logic::host_radar_stealth_vision::MINE_STEALTH_OPACITY;
         self.innate_stealth = true;
         self.set_status_stealthed(true);
         self.set_status_detected(false);
         self.stealth_update.detection_expires_frame = 0;
         self.stealth_update.allowed_frame = 0;
-        self.camo_friendly_opacity = MINE_STEALTH_OPACITY_RESIDUAL;
+        self.camo_friendly_opacity = MINE_STEALTH_OPACITY;
         // Mines aren't auto-acquirable (MinefieldBehavior ctor).
         self.apply_mine_no_attack_from_ai();
     }
@@ -261,7 +249,7 @@ impl Object {
     }
 
     /// Break stealth entirely (script / disguise reveal path).
-    /// Also clears disguise residual (attack reveal path for bomb truck).
+    /// Also clears disguise (attack reveal path for bomb truck).
     pub fn break_stealth(&mut self) {
         if self.status.disguised {
             self.clear_disguise();
@@ -425,7 +413,7 @@ impl Object {
         if self.status.disguised {
             return crate::game_logic::host_bomb_truck_disguise::is_auto_targetable_as_enemy(
                 self.team,
-                self.disguise_as_team,
+                self.disguise.shown_team,
                 true,
                 attacker_team,
             ) && !self.is_effectively_stealthed();
@@ -503,7 +491,7 @@ impl Object {
         // C++ ATTACK_RANGE_IS_2D: FROM_BOUNDINGSPHERE_2D for air and ground.
         let distance = self.distance_to_object(target);
         let min_r = generals_sim::weapon::minimum_attack_range(weapon.min_range);
-        // C++ Weapon::hasLeechRange residual: once activated, max range waived
+        // C++ Weapon::hasLeechRange: once activated, max range waived
         // for the remainder of the attack cycle.
         let leech = match slot {
             Some(1) => self.leech_range_active_secondary,
@@ -1296,7 +1284,7 @@ mod detector_material_tests {
     use crate::game_logic::{ObjectId, Team, ThingTemplate};
 
     #[test]
-    fn detector_material_excludes_only_mines_and_preserves_their_residual() {
+    fn detector_material_excludes_only_mines_and_preserves_their() {
         let mut object = Object::new(
             ThingTemplate::new("DetectorMaterial"),
             ObjectId(77),

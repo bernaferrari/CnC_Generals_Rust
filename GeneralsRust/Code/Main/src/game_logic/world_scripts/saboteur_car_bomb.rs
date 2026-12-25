@@ -9,24 +9,24 @@ const PARACHUTE_KILL_WHEN_LANDING_IN_WATER_SLOP: f32 = 10.0;
 
 impl GameLogic {
     // -----------------------------------------------------------------------
-    // GLA Hijack / ConvertToCarBomb residual
+    // GLA Hijack / ConvertToCarBomb
     // Fail-closed: not full HijackerUpdate hide-in-vehicle / WeaponSet CARBOMB matrix.
     // -----------------------------------------------------------------------
 
     #[cfg(test)]
     /// Host car-bomb / hijack registry.
-    pub fn car_bomb_residual(&self) -> &crate::game_logic::host_car_bomb::HostCarBombRegistry {
+    pub fn car_bomb_registry(&self) -> &crate::game_logic::host_car_bomb::HostCarBombRegistry {
         &self.car_bomb
     }
 
     #[cfg(test)]
     /// Host USA Pilot residual registry.
-    pub fn usa_pilot_residual(&self) -> &crate::game_logic::host_usa_pilot::HostUsaPilotRegistry {
+    pub fn usa_pilot_registry(&self) -> &crate::game_logic::host_usa_pilot::HostUsaPilotRegistry {
         &self.usa_pilot
     }
 
     /// C++ PilotFindVehicleUpdate::scanClosestTarget, receiving partition.
-    pub(in super::super) fn try_pilot_find_vehicle_residual(&mut self, pilot_id: ObjectId) {
+    pub(in super::super) fn try_pilot_find_vehicle(&mut self, pilot_id: ObjectId) {
         use crate::game_logic::host_usa_pilot::should_pilot_base_center_fallback;
 
         let Some(runtime) = self.objects.pilot_find_vehicle(pilot_id) else {
@@ -175,7 +175,7 @@ impl GameLogic {
         self.usa_pilot.record_base_center_move();
     }
 
-    /// C++ ParachuteContain::setOverrideDestination residual (DeliverPayload aim).
+    /// C++ ParachuteContain::setOverrideDestination (DeliverPayload aim).
     pub fn set_parachute_override_destination(
         &mut self,
         chute_or_rider_id: ObjectId,
@@ -206,12 +206,12 @@ impl GameLogic {
     /// `ParachuteOpenDist` (100), then open chute (slower sink + open audio) and
     /// pitch/roll spring-damper sway residual while open.
     ///
-    /// Also drives HijackerUpdate PutInContainer AmericaParachute residual:
+    /// Also drives HijackerUpdate PutInContainer AmericaParachute:
     /// chute Object sinks, riders sync position, ground collide → removeAllContained
     /// + kill chute (C++ ParachuteContain::onCollide). Empty `containCount==0`
     /// kills the chute mid-air (C++ ParachuteContain::update).
     /// Fail-closed: not full bone PARA_COG / DeliverPayload matrix.
-    pub(crate) fn tick_eject_parachute_residual(&mut self, pilot_id: ObjectId) -> generals_sim::GameLogicResult<()> {
+    pub(crate) fn tick_eject_parachute(&mut self, pilot_id: ObjectId) -> generals_sim::GameLogicResult<()> {
         self.tick_eject_parachute_residual_with_effects(pilot_id, &mut Default::default())
     }
 
@@ -570,7 +570,7 @@ impl GameLogic {
         land_pos: Vec3,
         effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> generals_sim::GameLogicResult<()> {
-        use crate::game_logic::host_partition_collision_physics_residual::PHYSICS_HUGE_DAMAGE_AMOUNT_RESIDUAL;
+        use crate::game_logic::host_partition_collision_physics_residual::PHYSICS_HUGE_DAMAGE_AMOUNT;
         use crate::game_logic::host_usa_pilot::HostDeathType;
         use generals_sim::pathfinding::PathfindCellType;
 
@@ -592,9 +592,9 @@ impl GameLogic {
                 let _ = {
                     let owned_victim_id = r.id;
                     let owned_damage_type = crate::game_logic::combat::DamageType::Water;
-                    self.apply_residual_damage_owned_with_effects(
+                    self.apply_settled_damage_owned_with_effects(
                         owned_victim_id,
-                        PHYSICS_HUGE_DAMAGE_AMOUNT_RESIDUAL,
+                        PHYSICS_HUGE_DAMAGE_AMOUNT,
                         None,
                         owned_damage_type,
                         HostDeathType::Flooded,
@@ -816,7 +816,7 @@ impl GameLogic {
     /// auto-scan. Idle-only residual (AlwaysHeal busy-interrupt path fail-closed —
     /// C++ early-return makes busy path unreachable). The scan issues
     /// `aiGetHealed`, which validates the pad then enters it through AIEnter.
-    pub(in super::super) fn try_auto_find_healing_residual(&mut self, unit_id: ObjectId) {
+    pub(in super::super) fn try_auto_find_healing(&mut self, unit_id: ObjectId) {
         use crate::game_logic::host_usa_pilot::{
             AUTO_FIND_HEALING_NEVER_HEAL, AUTO_FIND_HEALING_SCAN_RANGE,
             auto_find_healing_scan_eligible, auto_find_healing_scan_frame,
@@ -1039,8 +1039,8 @@ impl GameLogic {
     ///
     /// Fail-closed vs full AutoFindRepairUpdate INI matrix — host residual for AI only,
     /// idle damaged ground vehicles/aircraft when health < 70%.
-    pub(in super::super) fn try_auto_find_repair_residual(&mut self, unit_id: ObjectId) {
-        // Throttle with healing scan cadence residual (30 frames).
+    pub(in super::super) fn try_auto_find_repair(&mut self, unit_id: ObjectId) {
+        // Throttle with healing scan cadence (30 frames).
         use crate::game_logic::host_usa_pilot::auto_find_healing_scan_frame;
         if !auto_find_healing_scan_frame(self.frame) {
             return;
@@ -1058,7 +1058,7 @@ impl GameLogic {
                 if !matches!(obj.ai_state(), AIState::Idle) || obj.target.is_some() {
                     return;
                 }
-                // Human player residual: no auto-seek.
+                // Human player: no auto-seek.
                 let is_ai = self
                     .player_owner_for_host_object(obj)
                     .map(|pid| !self.is_local_player(pid))
@@ -1068,7 +1068,7 @@ impl GameLogic {
                 }
                 let max_hp = obj.max_health.max(obj.health.maximum).max(1.0);
                 let ratio = obj.health.current / max_hp;
-                // Never seek above 70% residual (retail-ish NeverRepair).
+                // Never seek above 70% (retail-ish NeverRepair).
                 if ratio >= 0.70 {
                     return;
                 }

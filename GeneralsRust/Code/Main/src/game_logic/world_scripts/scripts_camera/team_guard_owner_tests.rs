@@ -107,7 +107,7 @@ fn team_guard_members_keep_distinct_posts_formation_and_locomotor() {
         unit.cur_locomotor_name.as_deref(),
         Some("RedguardLocomotor")
     );
-    assert_eq!(unit.jet_ai.cur_locomotor_set.as_deref(), Some("SET_PANIC"));
+    assert_eq!(unit.cur_locomotor_set.as_deref(), Some("SET_PANIC"));
 }
 
 #[test]
@@ -226,7 +226,7 @@ fn team_guard_skips_non_ai_and_rejected_members_without_named_preparation() {
         let unit = world.host_object(rejected).unwrap();
         assert_eq!(unit.active_guard_position(), None);
         assert_eq!(unit.formation_id, 19);
-        assert_eq!(unit.jet_ai.cur_locomotor_set.as_deref(), Some("SET_PANIC"));
+        assert_eq!(unit.cur_locomotor_set.as_deref(), Some("SET_PANIC"));
         assert_eq!(
             unit.last_command_source,
             crate::game_logic::host_command_button_hunt::HUNT_CMD_FROM_AI
@@ -294,7 +294,7 @@ fn team_guard_snapshot_continues_without_reissuing_the_team_command() {
     let object = source.host_object_mut(id).unwrap();
     object.team_instance_name = "GuardRoster".into();
     object.team_instance_id = Some(roster);
-    source.activate_leftover_team_for_host_object(id);
+    source.activate_team_for_host_object(id);
     assert_eq!(execute(&mut source, "GuardRoster"), 1);
     let builder = crate::save_load::SnapshotBuilder::new();
     let snapshot = builder.create_world_snapshot(&source).unwrap();

@@ -28,7 +28,7 @@ pub(crate) struct MoraleUpgrades {
 }
 
 /// Refresh residual template values without replacing the live Weapon state.
-pub(super) fn refresh_residual_weapon(slot: &mut Option<Weapon>, mut template: Weapon) {
+pub(super) fn refresh_weapon(slot: &mut Option<Weapon>, mut template: Weapon) {
     if let Some(old) = slot.as_ref() {
         template.last_fire_time = old.last_fire_time;
         template.last_fire_frame = old.last_fire_frame;
@@ -84,7 +84,7 @@ impl GameLogic {
         if !obj.authors_red_guard_machine_gun() || obj.selected_native_weapon_rule(0).is_some() {
             return;
         }
-        refresh_residual_weapon(&mut obj.weapon, red_guard_weapon(false, false));
+        refresh_weapon(&mut obj.weapon, red_guard_weapon(false, false));
     }
 
     /// Refresh Tank Hunter RPG residual from current horde / nationalism flags.
@@ -96,7 +96,7 @@ impl GameLogic {
         if !obj.authors_tank_hunter_missile() || obj.selected_native_weapon_rule(0).is_some() {
             return;
         }
-        refresh_residual_weapon(&mut obj.weapon, tank_hunter_weapon(false, false));
+        refresh_weapon(&mut obj.weapon, tank_hunter_weapon(false, false));
     }
 
     /// Refresh MiniGunner dual-gun residual from continuous fire + horde / nationalism.
@@ -115,13 +115,13 @@ impl GameLogic {
         let chain = has_chain_guns_upgrade(&obj.applied_upgrades);
         let level = GattlingFireLevel::from_u8(obj.continuous_fire_level);
         if obj.selected_native_weapon_rule(0).is_none() {
-            refresh_residual_weapon(
+            refresh_weapon(
                 &mut obj.weapon,
                 minigunner_ground_weapon(level, chain, false, false),
             );
         }
         if obj.selected_native_weapon_rule(1).is_none() {
-            refresh_residual_weapon(
+            refresh_weapon(
                 &mut obj.secondary_weapon,
                 minigunner_air_weapon(level, chain, false, false),
             );

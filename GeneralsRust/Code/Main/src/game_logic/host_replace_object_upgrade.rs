@@ -1,4 +1,4 @@
-//! Host ReplaceObjectUpgrade / GrantScienceUpgrade / CommandSetUpgrade residuals.
+//! Host ReplaceObjectUpgrade / GrantScienceUpgrade / CommandSetUpgrade.
 //!
 //! C++:
 //! - `ReplaceObjectUpgrade::upgradeImplementation` destroys the object and spawns
@@ -18,7 +18,7 @@ pub fn is_replace_object_upgrade(upgrade: &str) -> bool {
     n.contains("becomereal")
 }
 
-/// C++ ReplaceObject residual: FakeGLA* → GLA* (preserve Chem_/Demo_/Slth_ prefix).
+/// C++ ReplaceObject: FakeGLA* → GLA* (preserve Chem_/Demo_/Slth_ prefix).
 ///
 /// `Slth_FakeGLACommandCenter` → `Slth_GLACommandCenter`
 /// `FakeGLABarracks` → `GLABarracks`

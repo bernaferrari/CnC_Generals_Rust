@@ -378,7 +378,7 @@ fn pre_attack_resets_on_new_target() {
 }
 
 #[test]
-fn small_arms_reduced_on_tank_armor_residual() {
+fn small_arms_reduced_on_tank_armor() {
     let mut health_events = crate::game_logic::HostHealthEvents::default();
 
     use crate::game_logic::combat::DamageType;
@@ -399,7 +399,7 @@ fn small_arms_reduced_on_tank_armor_residual() {
 }
 
 #[test]
-fn laser_half_on_human_armor_residual() {
+fn laser_half_on_human_armor() {
     let mut health_events = crate::game_logic::HostHealthEvents::default();
 
     use crate::game_logic::combat::DamageType;

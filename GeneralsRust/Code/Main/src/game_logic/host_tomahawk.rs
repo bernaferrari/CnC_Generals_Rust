@@ -1,4 +1,4 @@
-//! Host America Tomahawk Launcher residual (long-range dual-radius missile).
+//! Host America Tomahawk Launcher (long-range dual-radius missile).
 //!
 //! - `AmericaVehicleTomahawk` / `USA_Tomahawk` / variants spawn with PRIMARY
 //!   `TomahawkMissileWeapon` (PrimaryDamage **150** / radius **10** +
@@ -46,10 +46,10 @@ pub const TOMAHAWK_SECONDARY_RADIUS: f32 = 25.0;
 pub const TOMAHAWK_RANGE: f32 = 350.0;
 /// Retail MinimumAttackRange.
 pub const TOMAHAWK_MIN_RANGE: f32 = 100.0;
-/// Retail ScatterRadiusVsInfantry residual.
+/// Retail ScatterRadiusVsInfantry.
 pub const TOMAHAWK_SCATTER_VS_INFANTRY: f32 = 20.0;
 
-/// Retail ClipSize residual.
+/// Retail ClipSize.
 pub const TOMAHAWK_CLIP_SIZE: u32 = 1;
 /// Retail ClipReloadTime 7000ms → 210 frames @ 30 FPS.
 pub const TOMAHAWK_RELOAD_FRAMES: u32 = 210;
@@ -104,7 +104,7 @@ pub fn is_tomahawk_template(template_name: &str) -> bool {
     {
         return false;
     }
-    // Living vehicle residual: *VehicleTomahawk* / *Tomahawk* chassis names.
+    // Living vehicle: *VehicleTomahawk* / *Tomahawk* chassis names.
     n.contains("vehicletomahawk") || (n.contains("tomahawk") && !n.contains("missile"))
 }
 

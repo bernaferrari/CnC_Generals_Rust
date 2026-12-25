@@ -1,4 +1,4 @@
-//! Host PassengersFireUpgrade residual.
+//! Host PassengersFireUpgrade.
 //!
 //! C++: `PassengersFireUpgrade::upgradeImplementation` →
 //! `ContainModuleInterface::setPassengerAllowedToFire(TRUE)`.
@@ -9,7 +9,7 @@
 //!   TriggeredBy = Upgrade_ChinaHelixBattleBunker
 //! ```
 //!
-//! Also honored for `Upgrade_Infa_ChinaHelixBattleBunker` residual.
+//! Also honored for `Upgrade_Infa_ChinaHelixBattleBunker`.
 //! Overlord BattleBunker TransportContain (`OverlordContain.cpp:553`)
 //! allows infantry (and portable structures) to fire when the bunker is
 //! installed — host residual sets `passengers_allowed_to_fire` on that peel.
@@ -20,7 +20,7 @@ pub const UPGRADE_HELIX_BATTLE_BUNKER: &str = "Upgrade_ChinaHelixBattleBunker";
 #[cfg(test)]
 pub const UPGRADE_OVERLORD_BATTLE_BUNKER: &str = "Upgrade_ChinaOverlordBattleBunker";
 
-/// Whether this upgrade triggers PassengersFireUpgrade residual
+/// Whether this upgrade triggers PassengersFireUpgrade
 /// (Helix module) or Overlord bunker TransportContain fire peel.
 pub fn is_passengers_fire_upgrade(name: &str) -> bool {
     let n = name.to_ascii_lowercase();

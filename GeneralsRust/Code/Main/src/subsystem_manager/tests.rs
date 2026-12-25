@@ -664,13 +664,13 @@ fn test_initialize_shell_ui_schemes_is_idempotent() {
     initialize_shell_ui_schemes();
 
     assert!(get_control_bar_scheme_manager().is_some());
-    // Wave 2: the parallel Common ShellMenuScheme store was deleted;
+    // The parallel Common ShellMenuScheme store was deleted;
     // GameClient's own ShellMenuSchemeManager (gui/shell/base/scheme.rs)
     // is the live retail INI discovery path.
 }
 
 #[test]
-fn drain_stop_clears_tracked_leftover_loop() {
+fn drain_stop_clears_tracked_loop() {
     let mut audio = AudioManagerSubsystem::new();
     audio.track_looping_object_audio(7, "RaptorAfterburner".into(), 1001);
     audio.track_looping_object_audio(7, "WarFactoryAmbientLoop".into(), 1002);
@@ -692,7 +692,7 @@ fn drain_stop_clears_tracked_leftover_loop() {
     );
 }
 
-/// hq-8ppa0c: MilesAudioManager removePlayingAudio(name) by-name stop may
+/// MilesAudioManager removePlayingAudio(name) by-name stop may
 /// only touch this session's receipts, never a same-name peer on the shared device.
 #[test]
 fn untracked_stop_by_name_leaves_same_name_peer_playing() {
@@ -767,7 +767,7 @@ fn exact_object_loop_stop_never_cancels_untracked_object_peers() {
 }
 
 #[test]
-fn leftover_live_muted_drain_does_not_need_sound_table() {
+fn live_muted_drain_does_not_need_sound_table() {
     // C++ Miles is the only backend. When leftover TheAudio is constructed,
     // AHSV_MUTED / AHSV_NOT_FOR_LOCAL / missing info stay silent — no rodio.
     if !crate::assets::audio::leftover_the_audio_is_live() {
@@ -787,7 +787,7 @@ fn leftover_live_muted_drain_does_not_need_sound_table() {
 }
 
 #[test]
-fn set_paused_calls_leftover_the_game_logic_set_game_paused() {
+fn set_paused_calls_the_game_logic_set_game_paused() {
     // C++ GameLogic::setGamePaused → TheAudio.pauseAudio / resumeAudio
     // via leftover TheGameLogic::set_game_paused.
     let prev = gamelogic::helpers::TheGameLogic::is_game_paused();

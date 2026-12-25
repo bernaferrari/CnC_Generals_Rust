@@ -103,7 +103,7 @@ fn taxiing_jet_heals_from_reserved_stall() {
         .create_object("TaxiHealAirfield", Team::USA, Vec3::ZERO)
         .unwrap();
     if let Some(o) = logic.host_object_mut(af) {
-        o.building_data = Some(crate::game_logic::BuildingData::new(BuildingType::Airfield));
+        o.building_data = Some(Box::new(crate::game_logic::BuildingData::new(BuildingType::Airfield)));
     }
     let jet_id = logic
         .create_object("TaxiHealRaptor", Team::USA, Vec3::new(10.0, 0.0, 0.0))
@@ -186,7 +186,7 @@ fn chinook_landed_heals_without_stall() {
         let mut ai = ChinookAi::new_vanilla([0.0, 4.0, 0.0]);
         ai.flight_status = ChinookFlightStatus::Landed;
         ai.airfield_id = Some(pad.0);
-        h.chinook_ai = Some(ai);
+        h.chinook_ai = Some(Box::new(ai));
         h.status.airborne_target = false;
         h.health.current = 100.0;
     }
@@ -237,7 +237,7 @@ fn queued_jet_reserves_exit_stall() {
         .create_object("ExitReserveAirfield", Team::USA, Vec3::ZERO)
         .unwrap();
     if let Some(o) = logic.host_object_mut(af) {
-        o.building_data = Some(crate::game_logic::BuildingData::new(BuildingType::Airfield));
+        o.building_data = Some(Box::new(crate::game_logic::BuildingData::new(BuildingType::Airfield)));
     }
     assert!(logic.enqueue_production(af, "ExitReserveRaptor".into()));
     assert!(
@@ -332,7 +332,7 @@ fn runway_reserve_requires_jet_stall() {
         .create_object("RunwayStallAirfield", Team::USA, Vec3::ZERO)
         .unwrap();
     if let Some(o) = logic.host_object_mut(af) {
-        o.building_data = Some(crate::game_logic::BuildingData::new(BuildingType::Airfield));
+        o.building_data = Some(Box::new(crate::game_logic::BuildingData::new(BuildingType::Airfield)));
     }
     let jet = logic
         .create_object("RunwayStallRaptor", Team::USA, Vec3::new(10.0, 0.0, 0.0))
@@ -1798,7 +1798,7 @@ fn choose_best_weapon_prefers_ready_slot() {
 
 #[test]
 fn update_combat_temp_lock_waits_instead_of_firing_primary() {
-    // hq-8t90d: LOCKED_TEMPORARILY mid-reload must wait on that slot.
+    // LOCKED_TEMPORARILY mid-reload must wait on that slot.
     // PreferMostDamage must not fall through to ready PRIMARY.
     use crate::game_logic::{KindOf, Team, ThingTemplate, Weapon, WeaponLockType};
     let mut logic = GameLogic::new();
@@ -1886,7 +1886,7 @@ fn update_combat_temp_lock_waits_instead_of_firing_primary() {
 
 #[test]
 fn choose_best_and_attack_ground_reset_primary_unless_locked() {
-    // hq-xpdwb: unlocked chooseBest/attack-ground leftover-resets PRIMARY.
+    // Unlocked chooseBest/attack-ground leftover-resets PRIMARY.
     // A leftover PreferMostDamage SECONDARY (Humvee TOW) must not stick.
     use crate::game_logic::{
         KindOf, Object, ObjectId, Team, ThingTemplate, Weapon, WeaponLockType,
@@ -2030,7 +2030,7 @@ fn hijack_hides_in_eject_capable_vehicle() {
     // Kill vehicle → rider restored
     {
         let v = logic.objects.get_mut(&vid).unwrap();
-        // Wave 753: under damage authority, do not zero host HP mid-frame
+        // Under damage authority, do not zero host HP mid-frame
         // (dual with GW HP writeback). Project lethal via damage log + flags.
         {
             v.health.current = 0.0;
@@ -2103,7 +2103,7 @@ fn hijack_airborne_eject_puts_in_america_parachute() {
     // Kill airborne vehicle → PutInContainer AmericaParachute.
     {
         let v = logic.objects.get_mut(&vid).unwrap();
-        // Wave 753: under damage authority, do not zero host HP mid-frame
+        // Under damage authority, do not zero host HP mid-frame
         // (dual with GW HP writeback). Project lethal via damage log + flags.
         {
             v.health.current = 0.0;
@@ -2141,7 +2141,7 @@ fn hijack_airborne_eject_puts_in_america_parachute() {
         logic.car_bomb.airborne_parachute_puts >= 1,
         "airborne PutInContainer counter"
     );
-    assert!(logic.usa_pilot_residual().air_ejections >= 1);
+    assert!(logic.usa_pilot_registry().air_ejections >= 1);
 }
 
 #[test]
@@ -2423,7 +2423,7 @@ fn deliver_payload_parachute_directly_arms_landing_override() {
         "DeliverPayload ParachuteDirectly must arm the landing override"
     );
 
-    // Open + step toward target residual.
+    // Open + step toward target.
     {
         let c = logic.objects.get_mut(&crate_id).unwrap();
         c.open_eject_parachute();
@@ -2432,7 +2432,7 @@ fn deliver_payload_parachute_directly_arms_landing_override() {
     }
     let before = logic.objects[&crate_id].get_position();
     for _ in 0..10 {
-        logic.tick_crate_parachute_residual(crate_id);
+        logic.tick_crate_parachute(crate_id);
     }
     let after = logic.objects[&crate_id].get_position();
     let d0 = ((before.x - target.x).powi(2) + (before.z - target.z).powi(2)).sqrt();
@@ -2513,11 +2513,11 @@ fn parachute_landing_override_steers_xz() {
     // Tick until open + several override steps.
     let mut opened = false;
     for _ in 0..80 {
-        let _ = logic.tick_eject_parachute_residual(chute_id);
+        let _ = logic.tick_eject_parachute(chute_id);
         if logic.objects[&chute_id].is_parachute_open() {
             opened = true;
         }
-        if opened && logic.usa_pilot_residual().landing_override_steps >= 3 {
+        if opened && logic.usa_pilot_registry().landing_override_steps >= 3 {
             break;
         }
     }
@@ -2538,8 +2538,8 @@ fn parachute_landing_override_steers_xz() {
         dist_now,
         dist_origin
     );
-    assert!(logic.usa_pilot_residual().landing_overrides > 0);
-    assert!(logic.usa_pilot_residual().landing_override_steps > 0);
+    assert!(logic.usa_pilot_registry().landing_overrides > 0);
+    assert!(logic.usa_pilot_registry().landing_override_steps > 0);
     let _ = d0;
 }
 
@@ -2710,7 +2710,7 @@ fn rebuild_hole_transfers_attackers_and_cancel_skips_refund() {
     let hole = logic.maybe_spawn_rebuild_hole(sid).expect("hole");
     assert!(logic.rebuild_hole_attack_transfers > 0);
     assert_eq!(logic.host_object(aid).unwrap().target, Some(hole));
-    // Reconstructing cancel residual: no refund.
+    // Reconstructing cancel: no refund.
     if let Some(p) = logic.get_player_mut(0) {
         p.resources.supplies = 1000;
     }

@@ -1217,8 +1217,8 @@ fn field_expiry_observes_earliest_timer_without_advancing_height_twice() {
         Vec3::new(0.0, 50.0, 0.0),
     );
     let object = world.host_object_mut(id).unwrap();
-    object.anthrax_toxin_field = true;
-    object.anthrax_toxin_field_expires_frame = Some(9999);
+    object.area_effect.anthrax_toxin_field = true;
+    object.area_effect.anthrax_toxin_field_expires_frame = Some(9999);
     object.indestructible = true;
     world.frame = 32;
     world.update_anthrax_toxin_field_objects().unwrap();

@@ -35,7 +35,7 @@ fn dozer_acquires_admitted_mine_not_retail_named_non_mine() {
 }
 
 #[test]
-fn listening_outpost_residual_transport_load_unload() {
+fn listening_outpost_transport_load_unload() {
     use crate::command_system::{CommandType, GameCommand};
     use crate::game_logic::host_listening_outpost::LISTENING_OUTPOST_TRANSPORT_SLOTS;
 
@@ -125,7 +125,7 @@ fn listening_outpost_residual_transport_load_unload() {
         "both infantry must load into Listening Outpost residual"
     );
     assert_eq!(outpost.transport_count(), LISTENING_OUTPOST_TRANSPORT_SLOTS);
-    assert_eq!(game_logic.listening_outpost_residual_loads(), 2);
+    assert_eq!(game_logic.listening_outpost_loads(), 2);
     assert!(
         outpost.test_weapon_condition(3),
         "armed riders must upgrade Listening Outpost weapon set"
@@ -139,7 +139,7 @@ fn listening_outpost_residual_transport_load_unload() {
         "ListeningOutpostUpgradedDummyWeapon residual bind"
     );
     assert!(
-        game_logic.listening_outpost_residual_weapon_set_upgrades() >= 1,
+        game_logic.listening_outpost_weapon_set_upgrades() >= 1,
         "weapon-set upgrade counter"
     );
 
@@ -216,18 +216,18 @@ fn listening_outpost_residual_transport_load_unload() {
         );
     }
     assert!(
-        game_logic.listening_outpost_residual_unloads() >= 2,
+        game_logic.listening_outpost_unloads() >= 2,
         "unload residual honesty counter"
     );
     assert!(
-        game_logic.listening_outpost_residual_loads() == 2
-            && game_logic.listening_outpost_residual_unloads() >= 2,
+        game_logic.listening_outpost_loads() == 2
+            && game_logic.listening_outpost_unloads() >= 2,
         "load/unload counters"
     );
 }
 
 #[test]
-fn listening_outpost_residual_rejects_vehicle_enter() {
+fn listening_outpost_rejects_vehicle_enter() {
     let mut game_logic = GameLogic::new();
     ensure_test_tank_template(&mut game_logic);
     ensure_test_player_for_team(&mut game_logic, Team::China);
@@ -253,7 +253,7 @@ fn listening_outpost_residual_rejects_vehicle_enter() {
         }
     }
 
-    let loads_before = game_logic.listening_outpost_residual_loads();
+    let loads_before = game_logic.listening_outpost_loads();
     let tank_id = game_logic
         .create_object("TestTank", Team::China, Vec3::new(2.0, 0.0, 0.0))
         .expect("tank");
@@ -277,21 +277,21 @@ fn listening_outpost_residual_rejects_vehicle_enter() {
         "vehicles must not enter Listening Outpost residual"
     );
     assert_eq!(
-        game_logic.listening_outpost_residual_loads(),
+        game_logic.listening_outpost_loads(),
         loads_before,
         "vehicle enter must not count as Listening Outpost load"
     );
 }
 
 #[test]
-fn mine_residual_place_enemy_triggers_damage() {
+fn mine_place_enemy_triggers_damage() {
     let mut game_logic = GameLogic::new();
     ensure_test_infantry_template(&mut game_logic);
 
     let mine_id = game_logic
         .place_land_mine(Team::USA, Vec3::new(0.0, 0.0, 0.0), None)
         .expect("place mine");
-    assert_eq!(game_logic.mine_residual_places(), 1);
+    assert_eq!(game_logic.mine_places(), 1);
 
     let mine = game_logic.host_object(mine_id).expect("mine object");
     assert!(
@@ -313,7 +313,7 @@ fn mine_residual_place_enemy_triggers_damage() {
 
     game_logic.update_mines_and_demo_traps().unwrap();
     assert_eq!(
-        game_logic.mine_residual_proximity_detonations(),
+        game_logic.mine_proximity_detonations(),
         0,
         "out-of-range enemy must not trigger"
     );
@@ -333,13 +333,13 @@ fn mine_residual_place_enemy_triggers_damage() {
     game_logic.update_mines_and_demo_traps().unwrap();
 
     assert_eq!(
-        game_logic.mine_residual_proximity_detonations(),
+        game_logic.mine_proximity_detonations(),
         1,
         "in-range enemy must proximity-detonate"
     );
     assert!(
-        game_logic.mine_residual_places() > 0
-        && game_logic.mine_residual_proximity_detonations() > 0,
+        game_logic.mine_places() > 0
+        && game_logic.mine_proximity_detonations() > 0,
         "place+trigger honesty"
     );
 
@@ -349,7 +349,7 @@ fn mine_residual_place_enemy_triggers_damage() {
         "enemy must take residual mine damage"
     );
 
-    // Mine marked detonated / destroyed residual.
+    // Mine marked detonated / destroyed.
     if let Some(mine) = game_logic.host_object(mine_id) {
         assert!(
             mine.mine_data.as_ref().map(|d| d.detonated).unwrap_or(true) || mine.status.destroyed
@@ -358,7 +358,7 @@ fn mine_residual_place_enemy_triggers_damage() {
 }
 
 #[test]
-fn mine_residual_ally_does_not_trigger_land_mine() {
+fn mine_ally_does_not_trigger_land_mine() {
     let mut game_logic = GameLogic::new();
     ensure_test_infantry_template(&mut game_logic);
 
@@ -370,7 +370,7 @@ fn mine_residual_ally_does_not_trigger_land_mine() {
         .expect("ally");
 
     game_logic.update_mines_and_demo_traps().unwrap();
-    assert_eq!(game_logic.mine_residual_proximity_detonations(), 0);
+    assert_eq!(game_logic.mine_proximity_detonations(), 0);
     assert!(game_logic.host_object(mine_id).unwrap().is_alive());
     assert!(game_logic.host_object(ally_id).unwrap().is_alive());
 }
@@ -390,7 +390,7 @@ fn mine_same_faction_enemy_triggers_land_mine() {
     let mine_id = game_logic
         .create_object_for_player("TestLandMine", 0, Vec3::new(0.0, 0.0, 0.0))
         .or_else(|| {
-            game_logic.ensure_residual_mine_template(
+            game_logic.ensure_mine_template(
                 "TestLandMine",
                 crate::game_logic::host_mines::HostMineKind::LandMine,
             );
@@ -399,7 +399,7 @@ fn mine_same_faction_enemy_triggers_land_mine() {
         .expect("mine");
     {
         let mine = game_logic.host_object_mut(mine_id).expect("mine mut");
-        mine.mine_data = Some(crate::game_logic::host_mines::HostMineData::land_mine());
+        mine.mine_data = Some(Box::new(crate::game_logic::host_mines::HostMineData::land_mine()));
     }
     let enemy_id = game_logic
         .create_object_for_player("TestInfantry", 1, Vec3::new(1.0, 0.0, 0.0))
@@ -412,7 +412,7 @@ fn mine_same_faction_enemy_triggers_land_mine() {
 
     game_logic.update_mines_and_demo_traps().unwrap();
     assert_eq!(
-        game_logic.mine_residual_proximity_detonations(),
+        game_logic.mine_proximity_detonations(),
         1,
         "same-faction ENEMIES must proximity-detonate"
     );
@@ -428,7 +428,7 @@ fn mine_same_faction_enemy_triggers_land_mine() {
 }
 
 #[test]
-fn demo_trap_residual_proximity_detonates_on_enemy() {
+fn demo_trap_proximity_detonates_on_enemy() {
     let mut game_logic = GameLogic::new();
     ensure_test_infantry_template(&mut game_logic);
 
@@ -449,7 +449,7 @@ fn demo_trap_residual_proximity_detonates_on_enemy() {
     let health_before = game_logic.host_object(enemy_id).unwrap().health.current;
 
     game_logic.update_mines_and_demo_traps().unwrap();
-    assert_eq!(game_logic.mine_residual_proximity_detonations(), 0);
+    assert_eq!(game_logic.mine_proximity_detonations(), 0);
     {
         let trap = game_logic.host_object(trap_id).unwrap();
         assert!(
@@ -468,7 +468,7 @@ fn demo_trap_residual_proximity_detonates_on_enemy() {
         .frame
         .saturating_add(crate::game_logic::host_mines::DEMO_TRAP_DESTRUCTION_DELAY_FRAMES);
     game_logic.update_mines_and_demo_traps().unwrap();
-    assert_eq!(game_logic.mine_residual_proximity_detonations(), 1);
+    assert_eq!(game_logic.mine_proximity_detonations(), 1);
     let enemy = game_logic.host_object(enemy_id).unwrap();
     assert!(
         enemy.health.current < health_before || enemy.status.destroyed,
@@ -556,7 +556,7 @@ fn cluster_mines_special_power_places_mines() {
 });
     }
 
-    // Ensure controlling player + science residual (SCIENCE_ClusterMines gate).
+    // Ensure controlling player + science (SCIENCE_ClusterMines gate).
     if game_logic.get_player(0).is_none() {
         game_logic.add_player(Player::new(0, Team::USA, "USA", true));
     }
@@ -594,23 +594,23 @@ fn cluster_mines_special_power_places_mines() {
     // DeliverPayload residual: cargo plane drops bomb then mines place on impact.
     assert!(
         game_logic.cluster_mines_flight_reg.transports_spawned >= 1
-            || game_logic.mine_residual_places() as usize >= 1,
+            || game_logic.mine_places() as usize >= 1,
         "ClusterMines must spawn cargo residual or place mines"
     );
     for f in 0..400 {
         game_logic.frame = f;
         let _ = game_logic.update_cluster_mines_flights();
         if game_logic.cluster_mines_flight_reg.minefields_placed >= 1
-            || game_logic.mine_residual_places() as usize >= CLUSTER_MINE_COUNT
+            || game_logic.mine_places() as usize >= CLUSTER_MINE_COUNT
         {
             break;
         }
     }
 
     assert!(
-        game_logic.mine_residual_places() as usize >= CLUSTER_MINE_COUNT,
+        game_logic.mine_places() as usize >= CLUSTER_MINE_COUNT,
         "ClusterMines must place residual mine ring (got {})",
-        game_logic.mine_residual_places()
+        game_logic.mine_places()
     );
 
     let mine_count = game_logic
@@ -632,7 +632,7 @@ fn cluster_mines_special_power_places_mines() {
 }
 
 #[test]
-fn demo_trap_manual_detonate_residual() {
+fn demo_trap_manual_detonate() {
     let mut game_logic = GameLogic::new();
     ensure_test_infantry_template(&mut game_logic);
 
@@ -656,7 +656,7 @@ fn demo_trap_manual_detonate_residual() {
     // is the visual death sequence only — it never defers damage or the
     // detonation count.
     assert!(game_logic.manual_detonate_mine(trap_id).unwrap());
-    assert_eq!(game_logic.mine_residual_manual_detonations(), 1);
+    assert_eq!(game_logic.mine_manual_detonations(), 1);
     let enemy = game_logic.host_object(enemy_id).unwrap();
     assert!(
         enemy.health.current < enemy.max_health || enemy.status.destroyed,
@@ -772,7 +772,7 @@ fn authored_demo_trap_manual_detonate_fires_bound_weapon_once() {
     let zones_before = world.toxin_tractor_registry().zones_spawned;
 
     assert!(world.manual_detonate_mine(trap).unwrap());
-    assert_eq!(world.mine_residual_manual_detonations(), 1);
+    assert_eq!(world.mine_manual_detonations(), 1);
     assert_eq!(
         world.host_object(enemy).unwrap().health.current,
         969.0,
@@ -801,7 +801,7 @@ fn authored_demo_trap_manual_detonate_fires_bound_weapon_once() {
 
     // detonate() is once-only: m_detonated latches.
     assert!(!world.manual_detonate_mine(trap).unwrap());
-    assert_eq!(world.mine_residual_manual_detonations(), 1);
+    assert_eq!(world.mine_manual_detonations(), 1);
     assert_eq!(authored_trap_children(&world, "TrapBlastChild").len(), 1);
 }
 
@@ -816,7 +816,7 @@ fn authored_demo_trap_detonate_none_delegates_to_death_modules() {
     let zones_before = world.toxin_tractor_registry().zones_spawned;
 
     assert!(world.manual_detonate_mine(trap).unwrap());
-    assert_eq!(world.mine_residual_manual_detonations(), 1);
+    assert_eq!(world.mine_manual_detonations(), 1);
     assert_eq!(
         world.host_object(enemy).unwrap().health.current,
         969.0,
@@ -851,7 +851,7 @@ fn authored_demo_trap_without_weapon_or_detonate_when_killed_stays_quiet() {
     let zones_before = world.toxin_tractor_registry().zones_spawned;
 
     assert!(world.manual_detonate_mine(trap).unwrap());
-    assert_eq!(world.mine_residual_manual_detonations(), 1);
+    assert_eq!(world.mine_manual_detonations(), 1);
     assert_eq!(
         world.host_object(enemy).unwrap().health.current,
         1000.0,
@@ -877,7 +877,7 @@ fn authored_demo_trap_without_weapon_or_detonate_when_killed_stays_quiet() {
         .update_demo_trap_detonate_when_killed_with_effects(&mut Default::default())
         .unwrap();
     assert_eq!(
-        killed_world.mine_residual_manual_detonations(),
+        killed_world.mine_manual_detonations(),
         0,
         "DetonateWhenKilled = No must not queue the killed scan"
     );
@@ -1289,7 +1289,7 @@ fn authored_demo_trap_observes_selected_weapon_slot_on_update() {
 }
 
 #[test]
-fn dozer_mine_clear_residual_disarms_enemy_mine_safely() {
+fn dozer_mine_clear_disarms_enemy_mine_safely() {
     use crate::game_logic::host_mines::{
         DOZER_MINE_CLEAR_PRE_ATTACK_FRAMES, DOZER_MINE_CLEAR_RANGE,
     };
@@ -1300,7 +1300,7 @@ fn dozer_mine_clear_residual_disarms_enemy_mine_safely() {
     let mine_id = game_logic
         .place_land_mine(Team::GLA, Vec3::new(0.0, 0.0, 0.0), None)
         .expect("enemy mine");
-    assert_eq!(game_logic.mine_residual_places(), 1);
+    assert_eq!(game_logic.mine_places(), 1);
 
     let dozer_id = game_logic
         .create_object(
@@ -1324,7 +1324,7 @@ fn dozer_mine_clear_residual_disarms_enemy_mine_safely() {
     game_logic.frame = 1;
     game_logic.update_mines_and_demo_traps().unwrap();
     assert_eq!(
-        game_logic.mine_residual_clears(),
+        game_logic.mine_clears(),
         0,
         "PreAttackDelay must hold the first frame"
     );
@@ -1333,18 +1333,18 @@ fn dozer_mine_clear_residual_disarms_enemy_mine_safely() {
     game_logic.update_mines_and_demo_traps().unwrap();
 
     assert_eq!(
-        game_logic.mine_residual_clears(),
+        game_logic.mine_clears(),
         1,
         "dozer must clear enemy mine after PreAttackDelay"
     );
     assert_eq!(
-        game_logic.mine_residual_proximity_detonations(),
+        game_logic.mine_proximity_detonations(),
         0,
         "clear must not detonate"
     );
     assert!(
-        game_logic.mine_residual_places() > 0
-        && game_logic.mine_residual_clears() > 0,
+        game_logic.mine_places() > 0
+        && game_logic.mine_clears() > 0,
         "place+clear honesty path"
     );
 
@@ -1372,7 +1372,7 @@ fn dozer_mine_clear_residual_disarms_enemy_mine_safely() {
 }
 
 #[test]
-fn dozer_mine_clear_residual_approaches_then_clears() {
+fn dozer_mine_clear_approaches_then_clears() {
     use crate::game_logic::host_mines::{
         DOZER_MINE_CLEAR_PRE_ATTACK_FRAMES, DOZER_MINE_CLEAR_RANGE, DOZER_MINE_CLEAR_SCAN_RANGE,
     };
@@ -1397,7 +1397,7 @@ fn dozer_mine_clear_residual_approaches_then_clears() {
 
     game_logic.update_mines_and_demo_traps().unwrap();
     assert_eq!(
-        game_logic.mine_residual_clears(),
+        game_logic.mine_clears(),
         0,
         "not in clear range yet"
     );
@@ -1431,7 +1431,7 @@ fn dozer_mine_clear_residual_approaches_then_clears() {
     game_logic.frame = 10;
     game_logic.update_mines_and_demo_traps().unwrap();
     assert_eq!(
-        game_logic.mine_residual_clears(),
+        game_logic.mine_clears(),
         0,
         "PreAttackDelay must hold after entering range"
     );
@@ -1439,8 +1439,8 @@ fn dozer_mine_clear_residual_approaches_then_clears() {
     game_logic.frame = 10 + DOZER_MINE_CLEAR_PRE_ATTACK_FRAMES;
     game_logic.update_mines_and_demo_traps().unwrap();
 
-    assert_eq!(game_logic.mine_residual_clears(), 1);
-    assert_eq!(game_logic.mine_residual_proximity_detonations(), 0);
+    assert_eq!(game_logic.mine_clears(), 1);
+    assert_eq!(game_logic.mine_proximity_detonations(), 0);
     assert!(game_logic.host_object(dozer_id).unwrap().is_alive());
     if let Some(mine) = game_logic.host_object(mine_id) {
         assert!(mine.mine_data.as_ref().map(|d| d.detonated).unwrap_or(true));
@@ -1448,7 +1448,7 @@ fn dozer_mine_clear_residual_approaches_then_clears() {
 }
 
 #[test]
-fn dozer_mine_clear_residual_skips_ally_mine() {
+fn dozer_mine_clear_skips_ally_mine() {
     use crate::game_logic::host_mines::DOZER_MINE_CLEAR_RANGE;
 
     let mut game_logic = GameLogic::new();
@@ -1466,8 +1466,8 @@ fn dozer_mine_clear_residual_skips_ally_mine() {
         .expect("dozer");
 
     game_logic.update_mines_and_demo_traps().unwrap();
-    assert_eq!(game_logic.mine_residual_clears(), 0);
-    assert_eq!(game_logic.mine_residual_proximity_detonations(), 0);
+    assert_eq!(game_logic.mine_clears(), 0);
+    assert_eq!(game_logic.mine_proximity_detonations(), 0);
     let mine = game_logic.host_object(mine_id).unwrap();
     assert!(
         mine.mine_data
@@ -1479,7 +1479,7 @@ fn dozer_mine_clear_residual_skips_ally_mine() {
 }
 
 #[test]
-fn dozer_mine_clear_residual_infantry_still_triggers() {
+fn dozer_mine_clear_infantry_still_triggers() {
     let mut game_logic = GameLogic::new();
     ensure_test_infantry_template(&mut game_logic);
 
@@ -1502,8 +1502,8 @@ fn dozer_mine_clear_residual_infantry_still_triggers() {
         .expect("infantry");
 
     game_logic.update_mines_and_demo_traps().unwrap();
-    assert_eq!(game_logic.mine_residual_clears(), 0);
-    assert_eq!(game_logic.mine_residual_proximity_detonations(), 1);
+    assert_eq!(game_logic.mine_clears(), 0);
+    assert_eq!(game_logic.mine_proximity_detonations(), 1);
 }
 
 #[test]
@@ -1538,7 +1538,7 @@ fn land_mine_trips_on_vehicle_geometry_contact() {
 
     game_logic.update_mines_and_demo_traps().unwrap();
     assert_eq!(
-        game_logic.mine_residual_proximity_detonations(),
+        game_logic.mine_proximity_detonations(),
         1,
         "geometry contact must trip the pad"
     );
@@ -1566,7 +1566,7 @@ fn land_mine_does_not_trip_when_geometry_misses() {
 
     game_logic.update_mines_and_demo_traps().unwrap();
     assert_eq!(
-        game_logic.mine_residual_proximity_detonations(),
+        game_logic.mine_proximity_detonations(),
         0,
         "non-overlapping geometry must not trip"
     );
@@ -1601,9 +1601,9 @@ fn dozer_mine_clear_defuses_demo_trap_without_detonation() {
         game_logic.clear_mine_internal(trap_id, dozer_id).unwrap(),
         "DISARM must defuse demo traps"
     );
-    assert_eq!(game_logic.mine_residual_clears(), 1);
+    assert_eq!(game_logic.mine_clears(), 1);
     assert_eq!(
-        game_logic.mine_residual_proximity_detonations(),
+        game_logic.mine_proximity_detonations(),
         0,
         "defuse must not splash"
     );
@@ -1682,7 +1682,7 @@ fn weapon_fire_trips_virtual_mines_on_health_band() {
     }
     logic.update_mines_and_demo_traps().unwrap();
     assert!(
-        logic.mine_residual_proximity_detonations() >= 1,
+        logic.mine_proximity_detonations() >= 1,
         "health-band drop must detonateOnce"
     );
     let left = logic
@@ -1718,9 +1718,9 @@ fn lethal_weapon_hit_chain_detonates_virtual_mines() {
     }
     logic.update_mines_and_demo_traps().unwrap();
     assert!(
-        logic.mine_residual_proximity_detonations() >= STANDARD_MINE_NUM_VIRTUAL,
+        logic.mine_proximity_detonations() >= STANDARD_MINE_NUM_VIRTUAL,
         "lethal hit must chain-detonate remaining virtuals, got {}",
-        logic.mine_residual_proximity_detonations()
+        logic.mine_proximity_detonations()
     );
     let pad = logic.host_object(mine_id).expect("regen pad kept");
     assert!(
@@ -1747,7 +1747,7 @@ fn sold_demo_trap_stops_proximity_scan() {
     }
     logic.update_mines_and_demo_traps().unwrap();
     assert_eq!(
-        logic.mine_residual_proximity_detonations(),
+        logic.mine_proximity_detonations(),
         0,
         "sold DemoTrapUpdate must return before proximity scan"
     );
@@ -1779,7 +1779,7 @@ fn land_mine_trips_neutral_unit() {
         .expect("neutral");
     logic.update_mines_and_demo_traps().unwrap();
     assert_eq!(
-        logic.mine_residual_proximity_detonations(),
+        logic.mine_proximity_detonations(),
         1,
         "neutral must trip land mines"
     );
@@ -1794,7 +1794,7 @@ fn emp_mine_neutron_unmans_vehicle_and_kills_infantry() {
         .place_land_mine(Team::China, Vec3::new(0.0, 0.0, 0.0), None)
         .expect("emp pad");
     if let Some(obj) = logic.host_object_mut(mine_id) {
-        obj.mine_data = Some(HostMineData::land_mine_for_template("ChinaEMPMine"));
+        obj.mine_data = Some(Box::new(HostMineData::land_mine_for_template("ChinaEMPMine")));
     }
     let inf = logic
         .create_object("TestInfantry", Team::USA, Vec3::new(5.0, 0.0, 0.0))
@@ -1920,7 +1920,7 @@ fn cluster_mines_drop_variance_offsets_field() {
 }
 
 #[test]
-fn stealth_residual_not_auto_targeted_until_detected() {
+fn stealth_not_auto_targeted_until_detected() {
     use crate::ai_decisions::AIDecisionSystem;
 
     let mut game_logic = GameLogic::new();
@@ -2026,7 +2026,7 @@ fn stealth_residual_not_auto_targeted_until_detected() {
 /// destalths on its next update via `allowedToStealth`
 /// (StealthUpdate.cpp:324-362, 717-752).
 #[test]
-fn stealth_residual_fire_breaks_stealth() {
+fn stealth_fire_breaks_stealth() {
     let mut game_logic = GameLogic::new();
     ensure_test_infantry_template(&mut game_logic);
     game_logic.templates.get_mut("TestInfantry").unwrap().stealth_update =
@@ -2081,7 +2081,7 @@ fn stealth_residual_fire_breaks_stealth() {
 }
 
 #[test]
-fn stealth_residual_detection_expires() {
+fn stealth_detection_expires() {
     let mut game_logic = GameLogic::new();
     ensure_test_infantry_template(&mut game_logic);
     game_logic.templates.get_mut("TestInfantry").unwrap().stealth_update =
@@ -2117,7 +2117,7 @@ fn stealth_residual_detection_expires() {
 }
 
 #[test]
-fn base_defense_residual_patriot_auto_fires_without_attack_object() {
+fn base_defense_patriot_auto_fires_without_attack_object() {
     // Use the retail powered battery and missile content: a frame's combat
     // phase launches a projectile, it does not apply the warhead immediately.
     let (mut game_logic, patriot_id, enemy_id) =
@@ -2193,11 +2193,11 @@ fn base_defense_residual_patriot_auto_fires_without_attack_object() {
         "Patriot residual auto-fire must damage nearby enemy without AttackObject (before={enemy_hp_before}, after={enemy_hp_after}, log_hit={log_hit})"
     );
     assert!(
-        game_logic.base_defense_residual_fires() > 0,
+        game_logic.base_defense_fires() > 0,
         "expected residual fire counter > 0"
     );
     assert!(
-        game_logic.patriot_residual_ground_fires() > 0,
+        game_logic.patriot_ground_fires() > 0,
         "expected Patriot ground residual fire counter > 0"
     );
 }
@@ -2242,7 +2242,7 @@ fn auto_fire_commits_its_target_before_the_frame_is_published() {
     let weapon = logic.host_object(attacker).and_then(|o| o.weapon.clone());
     let pos = logic.host_object(attacker).unwrap().get_position();
     let _ = logic
-        .residual_auto_fire_apply_damage(attacker, victim, 10.0, pos, weapon.as_ref(), 0)
+        .auto_fire_apply_damage(attacker, victim, 10.0, pos, weapon.as_ref(), 0)
         .unwrap();
     assert_eq!(logic.host_object(attacker).unwrap().target, Some(victim));
     let frame =
@@ -2451,7 +2451,7 @@ fn camo_netting_structure_attack_and_damage_reveal() {
 }
 
 #[test]
-fn patriot_residual_aa_secondary_auto_fires() {
+fn patriot_aa_secondary_auto_fires() {
     use crate::game_logic::host_base_defense::{
         PATRIOT_AIR_DAMAGE, PATRIOT_AIR_RANGE, PATRIOT_GROUND_DAMAGE, is_patriot_battery_structure,
     };
@@ -2463,7 +2463,7 @@ fn patriot_residual_aa_secondary_auto_fires() {
         assert!(is_patriot_battery_structure(&p.template_name));
         let prim = p.weapon.as_ref().expect("ground");
         assert!((prim.damage - PATRIOT_GROUND_DAMAGE).abs() < 0.01);
-        // hq-2qedt.32.2: retail AA lives in TERTIARY (SECONDARY = assist weapon).
+        // Retail AA lives in TERTIARY (SECONDARY = assist weapon).
         let sec = p.tertiary_weapon.as_ref().expect("AA");
         assert!((sec.damage - PATRIOT_AIR_DAMAGE).abs() < 0.01);
         assert!((sec.range - PATRIOT_AIR_RANGE).abs() < 1.0);
@@ -2507,12 +2507,12 @@ fn patriot_residual_aa_secondary_auto_fires() {
         dealt > 0.0 || air_hp_after < air_hp_before,
         "Patriot AA residual must damage aircraft (dealt={dealt}, before={air_hp_before}, after={air_hp_after})"
     );
-    assert!(game_logic.patriot_residual_aa_fires() > 0);
-    assert!(game_logic.base_defense_residual_fires() > 0);
+    assert!(game_logic.patriot_aa_fires() > 0);
+    assert!(game_logic.base_defense_fires() > 0);
 }
 
 #[test]
-fn patriot_assisted_targeting_request_assist_range_residual() {
+fn patriot_assisted_targeting_request_assist_range() {
     use crate::game_logic::host_base_defense::{
         PATRIOT_ASSIST_DAMAGE, PATRIOT_ASSISTING_CLIP_SIZE, PATRIOT_REQUEST_ASSIST_RANGE,
     };
@@ -2566,20 +2566,20 @@ fn patriot_assisted_targeting_request_assist_range_residual() {
                 && p.missile_motion.is_some()
                 && (p.damage - PATRIOT_ASSIST_DAMAGE).abs() < 0.01
         });
-        if game_logic.patriot_assist_residual_requests() > 0 {
+        if game_logic.patriot_assist_requests() > 0 {
             break;
         }
     }
 
     assert!(
-        game_logic.patriot_assist_residual_requests() > 0,
+        game_logic.patriot_assist_requests() > 0,
         "RequestAssistRange residual must issue assist request"
     );
     assert!(
-        game_logic.patriot_assist_residual_accepts() >= 1,
+        game_logic.patriot_assist_accepts() >= 1,
         "near assistant must accept assist residual"
     );
-    // hq-2qedt.32.5: assist fires count at fire commit, so the same-frame
+    // Assist fires count at fire commit, so the same-frame
     // evidence is the AssistedTargetingUpdate TEMP lock on the assist slot.
     assert_eq!(
         game_logic.host_object(assistant_id).map(|a| (a.weapon_lock_type, a.weapon_lock_slot)),
@@ -2668,8 +2668,8 @@ fn patriot_requests_assist_before_fire_even_when_shot_kills() {
             shot.shooter_id == requester && shot.target_id == Some(enemy)
         }) {
             assert!(game_logic.host_object(enemy).unwrap().is_alive());
-            assert!(game_logic.patriot_assist_residual_requests() > 0);
-            assert!(game_logic.patriot_assist_residual_accepts() >= 1);
+            assert!(game_logic.patriot_assist_requests() > 0);
+            assert!(game_logic.patriot_assist_accepts() >= 1);
             assert_eq!(
                 game_logic.host_object(assistant).unwrap().weapon_lock_type,
                 crate::game_logic::WeaponLockType::LockedTemporarily,
@@ -2751,7 +2751,7 @@ fn patriot_does_not_request_assist_while_weapon_not_ready() {
     let _ = game_logic.update_combat(&[requester_id, assistant_id, enemy_id], LOGIC_FRAME_TIMESTEP);
 
     assert_eq!(
-        game_logic.patriot_assist_residual_requests(),
+        game_logic.patriot_assist_requests(),
         0,
         "not-ready Patriot must not request assistance"
     );
@@ -2826,7 +2826,7 @@ fn patriot_temp_locked_assistant_does_not_re_request_assist() {
     let _ = game_logic.update_combat(&[assisting_id, enemy_id], LOGIC_FRAME_TIMESTEP);
 
     assert_eq!(
-        game_logic.patriot_assist_residual_requests(),
+        game_logic.patriot_assist_requests(),
         0,
         "TEMP-locked assisting Patriot must not re-request assistance"
     );
@@ -2905,7 +2905,7 @@ fn patriot_assist_clip_counts_exactly_four_fire_commits_via_update() {
             eprintln!(
                 "f={} fires={} lock={:?}/{} max={} tgt={:?}",
                 game_logic.frame,
-                game_logic.patriot_assist_residual_fires(),
+                game_logic.patriot_assist_fires(),
                 a.weapon_lock_type,
                 a.weapon_lock_slot,
                 a.max_shots_to_fire,
@@ -2920,17 +2920,17 @@ fn patriot_assist_clip_counts_exactly_four_fire_commits_via_update() {
             break;
         }
     }
-    assert!(game_logic.patriot_assist_residual_accepts() >= 1);
+    assert!(game_logic.patriot_assist_accepts() >= 1);
     assert!(saw_temp_lock, "assist must take TEMP lock on SECONDARY");
     assert!(released, "TEMP lock must release when the assist clip empties");
     assert_eq!(
-        game_logic.patriot_assist_residual_fires(),
+        game_logic.patriot_assist_fires(),
         PATRIOT_ASSISTING_CLIP_SIZE,
         "exactly AssistingClipSize assist fire commits"
     );
 }
 
-/// hq-2qedt.113: C++ makeAssistanceRequest (Weapon.cpp:2865-2893) gates helpers
+/// C++ makeAssistanceRequest (Weapon.cpp:2865-2893) gates helpers
 /// only on self / isEquivalentTo / RequestAssistRange from the requester /
 /// AssistedTargetingUpdate present / isFreeToAssist (AssistedTargetingUpdate.cpp:61-70:
 /// isAbleToAttack + READY_TO_FIRE). No helper-to-victim weapon-range gate and no
@@ -3031,7 +3031,7 @@ fn patriot_assist_request_ignores_helper_victim_range_and_already_assisting() {
 /// nonzero RequestAssistRange therefore still recruits inside its positive
 /// squared radius; it is not clamped to zero.
 #[test]
-fn signed_negative_request_assist_range_recruits_within_squared_radius_residual() {
+fn signed_negative_request_assist_range_recruits_within_squared_radius() {
     use crate::game_logic::host_base_defense::{
         RETAIL_PATRIOT_ASSIST, PATRIOT_SECONDARY_WEAPON,
     };
@@ -3108,7 +3108,7 @@ fn signed_negative_request_assist_range_recruits_within_squared_radius_residual(
 /// (Weapon.cpp:2896-2910). A still-registered dead victim is not filtered out
 /// by the assistance scan itself.
 #[test]
-fn assist_scan_does_not_recheck_victim_aliveness_residual() {
+fn assist_scan_does_not_recheck_victim_aliveness() {
     use crate::game_logic::host_base_defense::{
         RETAIL_PATRIOT_ASSIST, PATRIOT_PRIMARY_WEAPON, PATRIOT_REQUEST_ASSIST_RANGE,
         PATRIOT_SECONDARY_WEAPON,
@@ -3174,7 +3174,7 @@ fn assist_scan_does_not_recheck_victim_aliveness_residual() {
     );
 }
 
-/// hq-2qedt.114: C++ assistAttack on an already-assisting helper calls
+/// C++ assistAttack on an already-assisting helper calls
 /// aiAttackObject(victim, m_clipSize) again (AssistedTargetingUpdate.cpp:74-75),
 /// which re-targets and resets setMaxShotCount to the full clip
 /// (AIUpdate.cpp:3417). The helper has one attack state, so a re-ask must
@@ -3256,7 +3256,7 @@ fn patriot_re_ask_replaces_pending_assist_and_resets_clip() {
     assert_eq!(mine[0].shots_remaining, assist.clip_size, "clip reset to full");
 }
 
-/// hq-2qedt.270: an accepted assist clip records the assistant's laser family
+/// An accepted assist clip records the assistant's laser family
 /// from its authored PRIMARY (Lazr WeaponSet), never from a `Lazr_` prefix.
 #[test]
 fn patriot_assist_laser_family_keys_on_authored_weapon_not_template_name() {
@@ -3333,7 +3333,7 @@ fn patriot_assist_laser_family_keys_on_authored_weapon_not_template_name() {
     }
 }
 
-/// hq-2qedt.259: the Stinger hive identity is the authored
+/// The Stinger hive identity is the authored
 /// KINDOF_SPAWNS_ARE_THE_WEAPONS bit, never a `StingerSite` basename. A hive
 /// without live spawns cannot fire and owns the AP Rockets refresh; a
 /// Stinger-named structure without the bit is an ordinary base defense.
@@ -3371,9 +3371,9 @@ fn stinger_hive_gates_key_on_spawns_are_the_weapons_not_template_name() {
             }
         }
         game_logic.frame = 1;
-        game_logic.try_base_defense_residual_fire(site);
+        game_logic.try_base_defense_fire(site);
         assert_eq!(
-            game_logic.base_defense_residual_fires() == 0,
+            game_logic.base_defense_fires() == 0,
             spawns_are_weapons,
             "{name}: a hive with no live spawns never fires itself"
         );

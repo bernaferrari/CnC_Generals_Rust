@@ -5,7 +5,7 @@ use super::helpers::*;
 
 mod authored_module_keying;
 mod authored_weapon_set_bindings;
-mod bomb_truck_and_camouflage_residuals;
-mod ground_unit_weapon_residuals;
-mod named_weapon_skip_residuals;
-mod salvage_and_missile_weapon_residuals;
+mod bomb_truck_and_camouflage;
+mod ground_unit_weapon;
+mod named_weapon_skip;
+mod salvage_and_missile_weapon;

@@ -17,7 +17,7 @@ pub fn populate_random_start_position(
     map_name: &str,
     random: &game_engine::common::random_value::SessionRandom,
 ) {
-    let metadata_num_players = crate::game_logic::host_gamedata_lobby_residual::map_select_by_key(
+    let metadata_num_players = crate::game_logic::host_gamedata_lobby::map_select_by_key(
         map_name,
     )
     .map(|(_, _, n, _)| i32::from(n));

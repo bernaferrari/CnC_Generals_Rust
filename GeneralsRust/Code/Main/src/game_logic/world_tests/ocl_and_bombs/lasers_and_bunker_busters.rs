@@ -2,7 +2,7 @@
 use super::*;
 
 #[test]
-fn lazr_patriot_assist_equivalent_family_residual() {
+fn lazr_patriot_assist_equivalent_family() {
     use crate::game_logic::host_base_defense::{
         LAZR_PATRIOT_ASSIST_DAMAGE, LAZR_PATRIOT_PRIMARY_WEAPON, LAZR_PATRIOT_SECONDARY_WEAPON,
         PATRIOT_PRIMARY_WEAPON, PATRIOT_SECONDARY_WEAPON,
@@ -85,7 +85,7 @@ fn lazr_patriot_assist_equivalent_family_residual() {
     game_logic.frame = 1;
     let _ = game_logic.update_combat(&[lazr_a, lazr_b, stock, enemy_id], LOGIC_FRAME_TIMESTEP);
 
-    assert!(game_logic.patriot_assist_residual_accepts() >= 1);
+    assert!(game_logic.patriot_assist_accepts() >= 1);
     // Stock must not accept Lazr assist request.
     assert!(
         !game_logic
@@ -103,7 +103,7 @@ fn lazr_patriot_assist_equivalent_family_residual() {
         assert!((clip.damage() - LAZR_PATRIOT_ASSIST_DAMAGE).abs() < 0.01);
     } else {
         // Clip may have completed first shot same frame; still require assist path.
-        // hq-2qedt.32.5: fires count at fire commit; accepted assistant
+        // Fires count at fire commit; accepted assistant
         // holds the AssistedTargetingUpdate TEMP lock this frame.
         assert_eq!(
             game_logic.host_object(lazr_b).map(|o| o.weapon_lock_type),
@@ -113,7 +113,7 @@ fn lazr_patriot_assist_equivalent_family_residual() {
 }
 
 #[test]
-fn demo_trap_weapon_slot_mode_residual() {
+fn demo_trap_weapon_slot_mode() {
     use crate::game_logic::host_mines::{DemoTrapMode, HostMineKind};
 
     let mut game_logic = GameLogic::new();
@@ -174,7 +174,7 @@ fn demo_trap_weapon_slot_mode_residual() {
     game_logic.frame = 6 + crate::game_logic::host_mines::DEMO_TRAP_DESTRUCTION_DELAY_FRAMES;
     game_logic.update_mines_and_demo_traps().unwrap();
     assert!(
-        game_logic.mine_residual_proximity_detonations() > 0
+        game_logic.mine_proximity_detonations() > 0
             || game_logic.host_object(trap_id).is_none()
             || game_logic
                 .host_object(trap_id)
@@ -190,7 +190,7 @@ fn demo_trap_weapon_slot_mode_residual() {
         .expect("trap2");
     assert!(game_logic.set_demo_trap_mode(trap2, DemoTrapMode::Detonate).unwrap());
     assert!(
-        game_logic.mine_residual_manual_detonations() > 0
+        game_logic.mine_manual_detonations() > 0
             || game_logic
                 .host_object(trap2)
                 .and_then(|o| o.mine_data.as_ref())
@@ -201,7 +201,7 @@ fn demo_trap_weapon_slot_mode_residual() {
 }
 
 #[test]
-fn base_defense_residual_gattling_auto_fires_without_attack_object() {
+fn base_defense_gattling_auto_fires_without_attack_object() {
     let mut game_logic = GameLogic::new();
     ensure_test_tank_template(&mut game_logic);
     let _ = super::weapon_bootstrap::ensure_host_weapon_store();
@@ -263,13 +263,13 @@ fn base_defense_residual_gattling_auto_fires_without_attack_object() {
         "Gattling residual auto-fire must damage nearby enemy without AttackObject (before={enemy_hp_before}, after={enemy_hp_after})"
     );
     assert!(
-        game_logic.base_defense_residual_fires() > 0,
+        game_logic.base_defense_fires() > 0,
         "base-defense residual fire counter must record auto-fire"
     );
 }
 
 #[test]
-fn gattling_building_residual_ramp_fire_rate_and_aa() {
+fn gattling_building_ramp_fire_rate_and_aa() {
     use crate::game_logic::host_base_defense::{
         GATTLING_BUILDING_AIR_DAMAGE, GATTLING_BUILDING_GROUND_DAMAGE,
         GATTLING_BUILDING_GROUND_RANGE, GATTLING_BUILDING_PRIMARY_WEAPON,
@@ -371,12 +371,12 @@ fn gattling_building_residual_ramp_fire_rate_and_aa() {
     }
 
     assert!(
-        game_logic.gattling_building_residual_ground_fires() > 0,
+        game_logic.gattling_building_ground_fires() > 0,
         "gattling building ground residual honesty"
     );
     assert!(
-        game_logic.gattling_building_residual_ramp_mean > 0
-            || game_logic.gattling_building_residual_ramp_fast() > 0,
+        game_logic.gattling_building_ramp_mean > 0
+            || game_logic.gattling_building_ramp_fast() > 0,
         "gattling building continuous-fire ramp must reach MEAN or FAST"
     );
     {
@@ -438,13 +438,13 @@ fn gattling_building_residual_ramp_fire_rate_and_aa() {
         "AA secondary residual must damage aircraft (before={air_hp_before} after={air_hp_after})"
     );
     assert!(
-        game_logic.gattling_building_residual_aa_fires() > 0,
+        game_logic.gattling_building_aa_fires() > 0,
         "gattling building AA residual fire counter"
     );
 }
 
 #[test]
-fn base_defense_residual_barracks_does_not_auto_fire() {
+fn base_defense_barracks_does_not_auto_fire() {
     let mut game_logic = GameLogic::new();
     ensure_test_tank_template(&mut game_logic);
     ensure_test_barracks_template(&mut game_logic);
@@ -489,14 +489,14 @@ fn base_defense_residual_barracks_does_not_auto_fire() {
         "non-defense structure must not residual auto-fire without AttackObject"
     );
     assert_eq!(
-        game_logic.base_defense_residual_fires(),
+        game_logic.base_defense_fires(),
         0,
         "fail-closed: barracks must not record a base-defense residual fire"
     );
 }
 
 #[test]
-fn point_defense_laser_residual_intercepts_missile() {
+fn point_defense_laser_intercepts_missile() {
     use crate::game_logic::host_point_defense::{PALADIN_PDL_FIRE_RANGE, is_point_defense_carrier};
 
     let mut game_logic = GameLogic::new();
@@ -550,13 +550,13 @@ fn point_defense_laser_residual_intercepts_missile() {
             .unwrap_or(false),
         "missile must start alive"
     );
-    assert_eq!(game_logic.point_defense_residual_intercepts(), 0);
+    assert_eq!(game_logic.point_defense_intercepts(), 0);
 
     game_logic.frame = 1;
     step_test_point_defense(&mut game_logic);
 
     assert!(
-        game_logic.point_defense_residual_intercepts() > 0,
+        game_logic.point_defense_intercepts() > 0,
         "intercept counter must advance"
     );
     // Missile should be destroyed / marked for destruction residual.
@@ -582,7 +582,7 @@ fn point_defense_laser_residual_intercepts_missile() {
     game_logic.process_destroy_list();
 
     // Reload residual: second shot not instant on same frame window.
-    let intercepts_after_first = game_logic.point_defense_residual_intercepts();
+    let intercepts_after_first = game_logic.point_defense_intercepts();
     game_logic.frame = 2;
     // Spawn another missile in range.
     let missile2 = game_logic
@@ -590,7 +590,7 @@ fn point_defense_laser_residual_intercepts_missile() {
         .expect("missile2");
     step_test_point_defense(&mut game_logic);
     assert_eq!(
-        game_logic.point_defense_residual_intercepts(),
+        game_logic.point_defense_intercepts(),
         intercepts_after_first,
         "PDL must respect residual delay before next shot"
     );
@@ -608,7 +608,7 @@ fn point_defense_laser_residual_intercepts_missile() {
         step_test_point_defense(&mut game_logic);
     }
     assert!(
-        game_logic.point_defense_residual_intercepts() > intercepts_after_first,
+        game_logic.point_defense_intercepts() > intercepts_after_first,
         "PDL must fire again after residual delay"
     );
 }
@@ -658,7 +658,7 @@ fn paladin_pdl_skips_stealthed_undetected_infantry() {
     game_logic.frame = 1;
     step_test_point_defense(&mut game_logic);
     assert_eq!(
-        game_logic.point_defense_residual_intercepts(),
+        game_logic.point_defense_intercepts(),
         0,
         "Paladin PDL must not lock stealthed undetected infantry"
     );
@@ -678,7 +678,7 @@ fn paladin_pdl_skips_stealthed_undetected_infantry() {
     }
     step_test_point_defense(&mut game_logic);
     assert!(
-        game_logic.point_defense_residual_intercepts() >= 1,
+        game_logic.point_defense_intercepts() >= 1,
         "Paladin PDL must fire on detected stealthed infantry"
     );
     let hp_detected = game_logic
@@ -746,7 +746,7 @@ fn avenger_pdl_two_independent_lasers() {
     game_logic.frame = 1;
     step_test_point_defense(&mut game_logic);
     assert_eq!(
-        game_logic.point_defense_residual_intercepts(),
+        game_logic.point_defense_intercepts(),
         2,
         "both Avenger PDL modules must fire in the same update"
     );
@@ -757,14 +757,14 @@ fn avenger_pdl_two_independent_lasers() {
     game_logic.process_destroy_list();
 
     // Both clocks spent: a third missile in the same delay window survives.
-    let intercepts_after_dual = game_logic.point_defense_residual_intercepts();
+    let intercepts_after_dual = game_logic.point_defense_intercepts();
     game_logic.frame = 2;
     let missile_c = game_logic
         .create_object("TestMissile", Team::GLA, Vec3::new(20.0, 0.0, 0.0))
         .expect("missile c");
     step_test_point_defense(&mut game_logic);
     assert_eq!(
-        game_logic.point_defense_residual_intercepts(),
+        game_logic.point_defense_intercepts(),
         intercepts_after_dual,
         "both Avenger lasers must respect their independent 500ms clocks"
     );
@@ -781,13 +781,13 @@ fn avenger_pdl_two_independent_lasers() {
         step_test_point_defense(&mut game_logic);
     }
     assert!(
-        game_logic.point_defense_residual_intercepts() > intercepts_after_dual,
+        game_logic.point_defense_intercepts() > intercepts_after_dual,
         "Avenger PDL must fire again after per-module delay"
     );
 }
 
 #[test]
-fn point_defense_laser_residual_skips_non_carrier() {
+fn point_defense_laser_skips_non_carrier() {
     let mut game_logic = GameLogic::new();
     ensure_test_tank_template(&mut game_logic);
 
@@ -819,14 +819,14 @@ fn point_defense_laser_residual_skips_non_carrier() {
     game_logic.frame = 1;
     game_logic.update_point_defense_intercept().unwrap();
     assert_eq!(
-        game_logic.point_defense_residual_intercepts(),
+        game_logic.point_defense_intercepts(),
         0,
         "fail-closed: ordinary tank must not PDL-intercept"
     );
 }
 
 #[test]
-fn neutron_shell_residual_primary_does_not_blast() {
+fn neutron_shell_primary_does_not_blast() {
     use crate::game_logic::host_neutron_shell::UPGRADE_CHINA_NEUTRON_SHELLS;
 
     let mut game_logic = GameLogic::new();
@@ -879,14 +879,14 @@ fn neutron_shell_residual_primary_does_not_blast() {
     let _ = game_logic.update_combat(&[cannon_id, infantry_id], LOGIC_FRAME_TIMESTEP);
     // Infantry may take primary damage but not forced blast kill of nearby only.
     assert_eq!(
-        game_logic.neutron_shell_residual_blasts(),
+        game_logic.neutron_shell_blasts(),
         0,
         "primary fire must not increment neutron blast counter"
     );
 }
 
 #[test]
-fn bunker_buster_residual_without_upgrade_does_not_bust() {
+fn bunker_buster_without_upgrade_does_not_bust() {
     use crate::game_logic::weapon_bootstrap::{
         STEALTH_JET_MISSILE_WEAPON, ensure_host_weapon_store,
     };
@@ -953,7 +953,7 @@ fn bunker_buster_residual_without_upgrade_does_not_bust() {
     let _ = game_logic.update_combat(&[fighter_id, bunker_id, inf_id], LOGIC_FRAME_TIMESTEP);
 
     assert_eq!(
-        game_logic.bunker_buster_residual().blasts,
+        game_logic.bunker_buster_registry().blasts,
         0,
         "fail-closed: no upgrade ⇒ no bunker-buster residual"
     );
@@ -970,7 +970,7 @@ fn bunker_buster_residual_without_upgrade_does_not_bust() {
 }
 
 #[test]
-fn kill_garrisoned_residual_microwave_clears_occupants() {
+fn kill_garrisoned_microwave_clears_occupants() {
     use crate::game_logic::weapon_bootstrap::{
         MICROWAVE_BUILDING_CLEARER_WEAPON, ensure_host_weapon_store,
     };
@@ -1047,12 +1047,12 @@ fn kill_garrisoned_residual_microwave_clears_occupants() {
     for frame in 20..30 {
         game_logic.set_current_frame(frame);
         step_authored_combat(&mut game_logic, &[micro_id, bunker_id, inf_a, inf_b]);
-        if game_logic.bunker_buster_residual().occupants_killed > 0 {
+        if game_logic.bunker_buster_registry().occupants_killed > 0 {
             break;
         }
     }
     assert_eq!(
-        game_logic.bunker_buster_residual().occupants_killed,
+        game_logic.bunker_buster_registry().occupants_killed,
         1,
         "damage=1 must kill exactly one garrisoned unit"
     );
@@ -1074,7 +1074,7 @@ fn kill_garrisoned_residual_microwave_clears_occupants() {
 }
 
 #[test]
-fn residual_clear_estimate_host_facts_respect_container_kind_and_immunity() {
+fn clear_estimate_host_facts_respect_container_kind_and_immunity() {
     use crate::game_logic::weapon_bootstrap::{
         HostEstimateWeapon, estimate_weapon_template_damage, host_estimate_victim_from_object,
     };
@@ -1127,7 +1127,7 @@ fn residual_clear_estimate_host_facts_respect_container_kind_and_immunity() {
 }
 
 #[test]
-fn kill_garrisoned_residual_prescores_but_death_has_no_damage_source() {
+fn kill_garrisoned_prescores_but_death_has_no_damage_source() {
     let mut logic = GameLogic::new();
 
     let mut clearer_tpl = ThingTemplate::new("ClearAttributionTank");
@@ -1212,7 +1212,7 @@ fn kill_garrisoned_residual_prescores_but_death_has_no_damage_source() {
 }
 
 #[test]
-fn ordinary_weapon_leftover_damages_garrisoned_structure() {
+fn ordinary_weapon_damages_garrisoned_structure() {
     use crate::game_logic::weapon_bootstrap::{RANGER_PRIMARY_WEAPON, ensure_host_weapon_store};
 
     ensure_host_weapon_store();
@@ -1284,7 +1284,7 @@ fn ordinary_weapon_leftover_damages_garrisoned_structure() {
     let _ = game_logic.update_combat(&[rifle_id, bunker_id, inf_a], LOGIC_FRAME_TIMESTEP);
 
     assert_eq!(
-        game_logic.bunker_buster_residual().occupants_killed,
+        game_logic.bunker_buster_registry().occupants_killed,
         0,
         "ordinary leftover-typed rifle must not occupant-kill"
     );
@@ -1350,7 +1350,7 @@ fn microwave_disable_spawns_laser_stream() {
     logic.frame = 0;
     logic.update_microwave_disable().unwrap();
     // Laser attaches while cooking; disable waits for subdual >= maxHealth.
-    assert!(logic.microwave_residual().laser_beams_spawned >= 1);
+    assert!(logic.microwave_registry().laser_beams_spawned >= 1);
     let beams = logic
         .objects
         .laser_beams()
@@ -1430,10 +1430,10 @@ fn microwave_emitter_damages_nearby_enemy_infantry() {
             || hp_after + 0.01 < hp_before,
         "emitter should deal 8 MICROWAVE dmg, before={hp_before} after={hp_after}"
     );
-    assert!(logic.microwave_residual().emitter_ticks >= 1);
-    assert!(logic.microwave_residual().emitter_damage_applications >= 1);
+    assert!(logic.microwave_registry().emitter_ticks >= 1);
+    assert!(logic.microwave_registry().emitter_damage_applications >= 1);
 }
-/// hq-2qedt.286: Quad Cannon barrel tiers apply to the authored QuadCannonGun
+/// Quad Cannon barrel tiers apply to the authored QuadCannonGun
 /// WeaponSet, not to templates whose name merely says QuadCannon.
 #[test]
 fn quad_cannon_barrel_tier_follows_authored_weapon_not_template_name() {
@@ -1508,7 +1508,7 @@ fn quad_salvage_uses_the_receiving_worlds_weapon_definitions() {
     }
 }
 
-/// hq-2qedt.288: Chain Guns act on the authored MiniGunner WeaponSet, not the
+/// Chain Guns act on the authored MiniGunner WeaponSet, not the
 /// template name (WeaponBonus upgrade applies to the object's weapons).
 #[test]
 fn minigunner_chain_guns_follow_authored_weapon_not_template_name() {

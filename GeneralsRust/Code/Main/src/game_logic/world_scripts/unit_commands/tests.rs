@@ -168,7 +168,7 @@ fn rally_factory_logic() -> (GameLogic, ObjectId) {
         .create_object("RallyFactory", Team::USA, glam::Vec3::ZERO)
         .expect("rally factory");
     let obj = logic.host_object_mut(id).expect("factory mut");
-    obj.building_data = Some(BuildingData::new(BuildingType::WarFactory));
+    obj.building_data = Some(Box::new(BuildingData::new(BuildingType::WarFactory)));
     obj.template_mut().production_exit_metadata = Some(ProductionExitMetadata {
         style: ProductionExitStyle::Default,
         unit_create_point: [0.0; 3],
@@ -205,7 +205,7 @@ fn set_rally_point_rejects_non_auto_rallypoint() {
         .create_object("PowerPlant", Team::USA, glam::Vec3::ZERO)
         .expect("plant");
     let obj = logic.host_object_mut(id).expect("plant mut");
-    obj.building_data = Some(BuildingData::new(BuildingType::PowerPlant));
+    obj.building_data = Some(Box::new(BuildingData::new(BuildingType::PowerPlant)));
     assert!(!logic.unit_command_set_rally_point_with_effects(
         id,
         glam::Vec3::new(10.0, 0.0, 10.0),

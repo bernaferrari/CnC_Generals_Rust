@@ -267,7 +267,7 @@ impl<'a> CommandExecutor<'a> {
             // and destruction, including the controlling player's sound cue.
             self.game_logic.player_refund_supplies(player_id, refund);
         }
-        // C++ killing the building causes dozer cancelTask residual.
+        // C++ killing the building causes dozer cancelTask.
         self.game_logic.cancel_dozers_building(object_id)?;
         let _ = self.game_logic
             .destroy_object_with_effects(object_id, &mut self.ui);
@@ -295,7 +295,7 @@ impl<'a> CommandExecutor<'a> {
         units: &[ObjectId],
         target_id: ObjectId,
     ) -> generals_sim::GameLogicResult<CommandResult> {
-        // C++ MSG_RESUME_CONSTRUCTION / groupResumeConstruction residual.
+        // C++ MSG_RESUME_CONSTRUCTION / groupResumeConstruction.
         if self.game_logic.resume_construction(units, target_id)? {
             // C++ CommandXlat.cpp:449-456 MSG_RESUME_CONSTRUCTION → VoiceBuildResponse.
             self.game_logic.queue_picked_unit_voice(

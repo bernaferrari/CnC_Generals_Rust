@@ -1,6 +1,6 @@
 use super::*;
 
-/// C++ Weapon.ini MinTargetPitch / MaxTargetPitch residual (radians).
+/// C++ Weapon.ini MinTargetPitch / MaxTargetPitch (radians).
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct HostTargetPitchLimits {
     pub min_pitch: f32,
@@ -24,11 +24,11 @@ impl HostTargetPitchLimits {
 }
 
 /// Resolve Min/MaxTargetPitch for a weapon name.
-/// C++ Weapon.ini ContinueAttackRange residual (world units).
+/// C++ Weapon.ini ContinueAttackRange (world units).
 ///
 /// After destroying a target (esp. mines), look for another similar object
 /// controlled by the same player within this radius of the original victim pos.
-/// C++ PATHFIND_CELL_SIZE residual (world units; Sage default cell).
+/// C++ PATHFIND_CELL_SIZE (world units; Sage default cell).
 pub const PATHFIND_CELL_SIZE: f32 = generals_sim::pathfinding::PATHFIND_CELL_SIZE_F;
 
 /// Convert Main's XZ-ground/elevation-Y position into the axis-neutral point
@@ -110,7 +110,7 @@ pub(super) fn seed_attack_range_for_contact(name: &str) -> f32 {
     100.0
 }
 
-/// C++ Weapon::computeApproachTarget residual (simplified 2D).
+/// C++ Weapon::computeApproachTarget (simplified 2D).
 ///
 /// Contact weapons approach the target position itself. Non-contact weapons
 /// stand off at `attackRange * 0.9` along the source→target line.
@@ -181,7 +181,7 @@ pub fn is_goal_pos_within_attack_range(
 
 pub fn seed_continue_attack_range_for(name: &str) -> f32 {
     let n = name.to_ascii_lowercase();
-    // Worker / Dozer mine disarm residual (ContinueAttackRange = 100).
+    // Worker / Dozer mine disarm (ContinueAttackRange = 100).
     if n.contains("minedisarm") || n.contains("mine_disarm") || n.contains("disarming") {
         return 100.0;
     }
@@ -251,7 +251,7 @@ pub fn seed_target_pitch_limits_for(name: &str) -> HostTargetPitchLimits {
     HostTargetPitchLimits::default()
 }
 
-/// C++ Weapon pitch check residual (center-to-center simplified geometry).
+/// C++ Weapon pitch check (center-to-center simplified geometry).
 ///
 /// Pitch is elevation angle from source to target in the vertical plane:
 /// `atan2(dy, horizontal_xz)`. Unlimited peels always pass.
@@ -264,7 +264,7 @@ pub fn is_pitch_within_limits(
     is_pitch_within_limits_geom(source_pos, target_pos, limits, 0.0, 0.0, 0.0)
 }
 
-/// C++ `Weapon` pitch check with `GeometryInfo::calcPitches` residual.
+/// C++ `Weapon` pitch check with `GeometryInfo::calcPitches`.
 ///
 /// `source_half_height`: half of source geometry height (center above position).
 /// `target_height_above` / `target_height_below`: C++ getMaxHeightAbove/BelowPosition.

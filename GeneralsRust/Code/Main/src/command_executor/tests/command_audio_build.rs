@@ -1154,7 +1154,7 @@ fn repair_heal_resume_snipe_and_special_play_authored_voices() {
             .unwrap();
         {
             let o = logic.host_object_mut(sat_id).unwrap();
-            o.special_power_cooldowns
+            o.special_powers.cooldowns
                 .insert(SpecialPowerType::SpySatellite, 0.0);
             o.special_power_ready = true;
         }

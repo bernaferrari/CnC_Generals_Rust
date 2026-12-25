@@ -1,8 +1,8 @@
-//! Host USA Ranger residual (rifle primary + FlashBang grenade secondary splash).
+//! Host USA Ranger (rifle primary + FlashBang grenade secondary splash).
 //!
 //! - `AmericaInfantryRanger` / USA_ / AirF_ / Lazr_ / SupW_ / Test variants spawn with
 //!   PRIMARY `RangerAdvancedCombatRifle` (dmg **5** / range **100** / Delay **100**ms
-//! - SECONDARY `RangerFlashBangGrenadeWeapon` residual (after FlashBang upgrade):
+//! - SECONDARY `RangerFlashBangGrenadeWeapon` (after FlashBang upgrade):
 //!   PrimaryDamage **35** / radius **10** + SecondaryDamage **10** / radius **40**,
 //!   AttackRange **175**, MinimumAttackRange **20**, ClipReload **2000**ms → 60 frames.
 //! - PreferredAgainst residual: flashbang secondary preferred vs infantry / structures
@@ -62,11 +62,11 @@ pub const FLASHBANG_RANGE: f32 = 175.0;
 pub const FLASHBANG_MIN_RANGE: f32 = 20.0;
 /// Retail ClipReloadTime 2000ms → 60 frames @ 30 FPS.
 pub const FLASHBANG_RELOAD_FRAMES: u32 = 60;
-/// Retail FlashBang ClipSize residual.
+/// Retail FlashBang ClipSize.
 pub const FLASHBANG_CLIP_SIZE: u32 = 1;
-/// Retail WeaponSpeed residual.
+/// Retail WeaponSpeed.
 pub const FLASHBANG_PROJECTILE_SPEED: f32 = 120.0;
-/// Retail ScatterRadius residual.
+/// Retail ScatterRadius.
 #[cfg(test)]
 pub const FLASHBANG_SCATTER_RADIUS: f32 = 4.0;
 

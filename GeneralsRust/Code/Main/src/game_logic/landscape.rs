@@ -47,7 +47,7 @@ impl GameLogic {
             && match kind {
                 DamageType::Radiation => true,
                 DamageType::Toxin | DamageType::Anthrax => self.objects.get(&source)
-                    .is_some_and(|o| o.anthrax_toxin_field || o.is_kind_of(KindOf::CleanupHazard)),
+                    .is_some_and(|o| o.area_effect.anthrax_toxin_field || o.is_kind_of(KindOf::CleanupHazard)),
                 _ => false,
             }
     }
@@ -618,13 +618,13 @@ impl GameLogic {
                 continue;
             }
             let p = at.xz();
-            let hot = o.inferno_fire_field || o.fire_spread.as_ref().is_some_and(|f| f.is_aflame())
+            let hot = o.area_effect.inferno_fire_field || o.fire_spread.as_ref().is_some_and(|f| f.is_aflame())
                 || o.loose.as_ref().is_some_and(|body| body.fuel > 0.);
             let source = if hot {
                 Some(Deposit::Heat)
-            } else if o.anthrax_toxin_field {
+            } else if o.area_effect.anthrax_toxin_field {
                 Some(Deposit::Gas)
-            } else if o.nuke_radiation_field {
+            } else if o.area_effect.nuke_radiation_field {
                 Some(Deposit::Fallout)
             } else {
                 None

@@ -1,14 +1,14 @@
-//! Host China Gattling Tank residual (ground/AA dual gun + continuous fire ramp).
+//! Host China Gattling Tank (ground/AA dual gun + continuous fire ramp).
 //!
 //! - Spawns with PRIMARY `GattlingTankGun` (dmg **15** / range **150** / Delay **400**ms)
 //!   and SECONDARY `GattlingTankGunAir` (dmg **12** / range **350** / AA only).
-//! - Weapon chooser residual: airborne → secondary; ground → primary.
-//! - Continuous fire ramp residual (`FiringTracker` ContinuousFireOne/Two):
+//! - Weapon chooser: airborne → secondary; ground → primary.
+//! - Continuous fire ramp (`FiringTracker` ContinuousFireOne/Two):
 //!   - Base: Delay 400ms (12 frames @ 30 FPS)
 //!   - MEAN (after > ContinuousFireOne=2 consecutive): RATE_OF_FIRE **200%** → 6 frames
 //!   - FAST (after > ContinuousFireTwo=6 consecutive): RATE_OF_FIRE **300%** → 4 frames
-//!   - Coast **1000**ms (30 frames) without fire resets spin-down residual
-//! - Chain Guns PLAYER_UPGRADE residual (`Upgrade_ChinaChainGuns`): damage × **1.25**
+//!   - Coast **1000**ms (30 frames) without fire resets spin-down
+//! - Chain Guns PLAYER_UPGRADE (`Upgrade_ChinaChainGuns`): damage × **1.25**
 
 use super::Weapon;
 
@@ -51,7 +51,7 @@ pub const GATTLING_RAPID_FIRE_AUDIO: &str = "VoiceRapidFire";
 /// Continuous-fire ramp residual level.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum GattlingFireLevel {
-    /// Base / CONTINUOUS_FIRE_SLOW residual (no ROF bonus).
+    /// Base / CONTINUOUS_FIRE_SLOW (no ROF bonus).
     #[default]
     Base = 0,
     /// CONTINUOUS_FIRE_MEAN — 200% ROF.

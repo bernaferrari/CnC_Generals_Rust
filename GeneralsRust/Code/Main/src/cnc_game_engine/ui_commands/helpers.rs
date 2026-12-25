@@ -144,7 +144,7 @@ fn receiving_special_power_radius(
         .unwrap_or(0.0)
 }
 
-fn leftover_special_templates_for_cursor(cursor_type: &str) -> &'static [&'static str] {
+fn special_templates_for_cursor(cursor_type: &str) -> &'static [&'static str] {
     match cursor_type {
         "DAISYCUTTER" => &["SuperweaponDaisyCutter"],
         "A10STRIKE" => &["SuperweaponA10ThunderboltMissileStrike"],
@@ -175,7 +175,7 @@ fn receiving_special_radius_for_type(
     world: &crate::game_logic::GameLogic,
     cursor_type: &str,
 ) -> f32 {
-    let names = leftover_special_templates_for_cursor(cursor_type);
+    let names = special_templates_for_cursor(cursor_type);
     for name in names {
         let radius = receiving_special_power_radius(world, name);
         if radius > 0.0 {
@@ -188,10 +188,10 @@ fn receiving_special_radius_for_type(
     crate::ui::construction_panel::RadiusCursorOverlay::radius_for_type(cursor_type)
 }
 
-fn leftover_special_template_name_for_power(
+fn special_template_name_for_power(
     power: &crate::command_system::SpecialPowerType,
 ) -> Option<&'static str> {
-    leftover_special_templates_for_cursor(CnCGameEngine::radius_cursor_type_for_special_power(
+    special_templates_for_cursor(CnCGameEngine::radius_cursor_type_for_special_power(
         power,
     ))
     .first()

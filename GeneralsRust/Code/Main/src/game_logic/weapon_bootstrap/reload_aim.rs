@@ -43,7 +43,7 @@ pub(super) fn seed_reload_type_for(name: &str) -> HostReloadType {
     HostReloadType::Auto
 }
 
-/// C++ Weapon.ini PreAttackType residual (WeaponPrefireType).
+/// C++ Weapon.ini PreAttackType (WeaponPrefireType).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum HostPrefireType {
     /// Delay before every shot.
@@ -87,7 +87,7 @@ pub fn host_prefire_type_for_weapon_name(name: &str) -> HostPrefireType {
 
 /// Per-shot leftover `get_delay_between_shots` in host seconds, with RATE_OF_FIRE.
 pub fn host_delay_between_shots_secs_with_rof(name: &str, rof: f32) -> Option<f32> {
-    leftover_delay_between_shots_secs_using(name, rof, true, None)
+    delay_between_shots_secs_using(name, rof, true, None)
 }
 
 pub(crate) fn host_delay_between_shots_secs_with_rof_and_random(
@@ -95,12 +95,12 @@ pub(crate) fn host_delay_between_shots_secs_with_rof_and_random(
     rof: f32,
     random: &game_engine::common::random_value::SessionRandom,
 ) -> Option<f32> {
-    leftover_delay_between_shots_secs_using(name, rof, true, Some(random))
+    delay_between_shots_secs_using(name, rof, true, Some(random))
 }
 
 /// Ready-check leftover yardstick: min==max branch + RATE_OF_FIRE floor, no roll.
 pub fn host_delay_between_shots_secs_nominal_with_rof(name: &str, rof: f32) -> Option<f32> {
-    leftover_delay_between_shots_secs(name, rof, false)
+    delay_between_shots_secs(name, rof, false)
 }
 
 /// Draw only after a shot has been accepted by the receiving weapon.
@@ -131,11 +131,11 @@ pub fn delay_between_shots_frames(min_frames: i32, max_frames: i32) -> i32 {
     )
 }
 
-fn leftover_delay_between_shots_secs(name: &str, rof: f32, roll: bool) -> Option<f32> {
-    leftover_delay_between_shots_secs_using(name, rof, roll, None)
+fn delay_between_shots_secs(name: &str, rof: f32, roll: bool) -> Option<f32> {
+    delay_between_shots_secs_using(name, rof, roll, None)
 }
 
-fn leftover_delay_between_shots_secs_using(
+fn delay_between_shots_secs_using(
     name: &str,
     rof: f32,
     roll: bool,
@@ -164,11 +164,11 @@ pub(super) fn seed_prefire_type_for(name: &str) -> HostPrefireType {
     if n.contains("gattling") || n.contains("minigun") || n.contains("vulcan") {
         return HostPrefireType::PerShot;
     }
-    // Scud / artillery clip residual.
+    // Scud / artillery clip.
     if n.contains("scudstorm") || (n.contains("howitzer") && n.contains("spectre")) {
         return HostPrefireType::PerClip;
     }
-    // Melee / knife / sniper residual: once per attack.
+    // Melee / knife / sniper: once per attack.
     if n.contains("knife")
         || n.contains("melee")
         || n.contains("burton")
@@ -184,7 +184,7 @@ pub(super) fn seed_prefire_type_for(name: &str) -> HostPrefireType {
     HostPrefireType::PerShot
 }
 
-/// C++ Weapon.ini AcceptableAimDelta residual (radians).
+/// C++ Weapon.ini AcceptableAimDelta (radians).
 ///
 /// C++ `INI::parseAngleReal` stores radians. Host peels convert degree-like
 /// store values (`> PI`) via `to_radians`. Floor matches AIStates REL_THRESH
@@ -237,11 +237,11 @@ pub(super) fn seed_aim_delta_degrees_for(name: &str) -> f32 {
     {
         return 180.0;
     }
-    // Aircraft / bomb residual.
+    // Aircraft / bomb.
     if n.contains("aurora") || n.contains("bomb") {
         return 45.0;
     }
-    // Common vehicle guns residual.
+    // Common vehicle guns.
     if n.contains("tankgun")
         || n.contains("tankshell")
         || n.contains("crusader")
@@ -288,7 +288,7 @@ pub fn shortest_angle_delta(from: f32, to: f32) -> f32 {
     d
 }
 
-/// C++ PartitionManager::getRelativeAngle2D residual (source facing → target).
+/// C++ PartitionManager::getRelativeAngle2D (source facing → target).
 ///
 /// Host XZ plane; orientation is yaw about Y (0 = +X residual matches movement).
 pub fn relative_angle_2d(

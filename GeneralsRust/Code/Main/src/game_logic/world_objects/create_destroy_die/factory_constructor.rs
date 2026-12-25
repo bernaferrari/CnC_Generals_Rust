@@ -166,7 +166,7 @@ impl GameLogic {
                         .thing()
                         .template
                         .contain_module
-                        .leftover_kind_masks_admit(child.kind_of_cpp_mask())
+                        .kind_masks_admit(child.kind_of_cpp_mask())
                     && used.saturating_add(slots) <= parent.transport_capacity();
                 let attach_portable = portable
                     && free_portable

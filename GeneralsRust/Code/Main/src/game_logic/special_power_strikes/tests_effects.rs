@@ -971,12 +971,12 @@ fn carpet_bomb() {
         carpet_bomb_points_for_tier(Vec3::ZERO, CarpetBombFactionTier::China).len(),
         10
     );
-    // AirF DropDelay stagger residual: bomb 1 at approach + 4.
+    // AirF DropDelay stagger: bomb 1 at approach + 4.
     assert_eq!(
         carpet_bomb_impact_frame_for_tier(0, 1, CarpetBombFactionTier::AirForce),
         CARPET_BOMB_IMPACT_DELAY_FRAMES + CARPET_BOMB_DROP_DELAY_AIRF_FRAMES
     );
-    // America line length residual: (15-1)*25 = 350.
+    // America line length: (15-1)*25 = 350.
     assert!((CarpetBombFactionTier::America.line_length() - 350.0).abs() < 0.01);
 
     let mut reg = HostSpecialPowerStrikeRegistry::new();
@@ -997,7 +997,7 @@ fn carpet_bomb() {
         assert_eq!(s.carpet_delivery_distance_applications, 1);
         assert_eq!(s.ocl_points.len() as u32, CARPET_BOMB_COUNT);
     }
-    // First bomb wave arms FireFX residual.
+    // First bomb wave arms FireFX.
     let _ = reg.plan_due_impacts(CARPET_BOMB_IMPACT_DELAY_FRAMES, &[]);
     reg.record_impact_wave(id, 0.0, 0, 0, 1, false, &[]);
     {

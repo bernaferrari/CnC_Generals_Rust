@@ -6,9 +6,9 @@
 //! - Team-colored indicators (friendly/enemy)
 //! - Health bars and status indicators
 //! - Drag selection box rendering
-//! - Wave 516: formation links from presentation formation_id
+//! - formation links from presentation formation_id
 //!
-//! Wave 79 residual honesty: selection/HUD color + health-bar + pulse defaults
+//! Residual honesty: selection/HUD color + health-bar + pulse defaults
 //! (host-testable; not full W3D Drawable health-bar GPU path).
 
 use crate::game_logic::{ObjectId, Team};
@@ -28,27 +28,27 @@ pub const SELECTION_FRIENDLY_COLOR_RGBA: [f32; 4] = [0.0, 0.0, 1.0, 1.0];
 pub const SELECTION_ENEMY_COLOR_RGBA: [f32; 4] = [1.0, 0.0, 0.0, 1.0];
 /// Neutral residual color (gray).
 pub const SELECTION_NEUTRAL_COLOR_RGBA: [f32; 4] = [0.7, 0.7, 0.7, 1.0];
-/// Health bar background residual.
+/// Health bar background.
 pub const SELECTION_HEALTH_BAR_BG_RGBA: [f32; 4] = [0.2, 0.2, 0.2, 0.8];
-/// Health bar foreground residual (healthy green).
+/// Health bar foreground (healthy green).
 pub const SELECTION_HEALTH_BAR_FG_RGBA: [f32; 4] = [0.0, 0.8, 0.0, 1.0];
-/// Selection circle radius residual (world/UI units).
+/// Selection circle radius (world/UI units).
 pub const SELECTION_CIRCLE_RADIUS: f32 = 3.0;
-/// Selection circle thickness residual.
+/// Selection circle thickness.
 pub const SELECTION_CIRCLE_THICKNESS: f32 = 0.2;
-/// Health bar width residual.
+/// Health bar width.
 pub const SELECTION_HEALTH_BAR_WIDTH: f32 = 4.0;
-/// Health bar height residual.
+/// Health bar height.
 pub const SELECTION_HEALTH_BAR_HEIGHT: f32 = 0.3;
 /// Health bar vertical offset residual above unit.
 pub const SELECTION_HEALTH_BAR_OFFSET: f32 = 2.0;
-/// Selection pulse angular speed residual (rad/s scale).
+/// Selection pulse angular speed (rad/s scale).
 pub const SELECTION_PULSE_SPEED: f32 = 2.0;
-/// Hover fade speed residual.
+/// Hover fade speed.
 pub const SELECTION_HOVER_FADE_SPEED: f32 = 4.0;
 /// Hover circle scale residual vs selection circle.
 pub const SELECTION_HOVER_RADIUS_SCALE: f32 = 1.2;
-/// Pulse alpha residual: `sin * 0.3 + 0.7` clamped to [0.4, 1.0].
+/// Pulse alpha: `sin * 0.3 + 0.7` clamped to [0.4, 1.0].
 pub const SELECTION_PULSE_ALPHA_AMPLITUDE: f32 = 0.3;
 pub const SELECTION_PULSE_ALPHA_BIAS: f32 = 0.7;
 pub const SELECTION_PULSE_ALPHA_MIN: f32 = 0.4;
@@ -213,7 +213,7 @@ impl SelectionRenderer {
             }
         }
 
-        // Wave 516: formation links among selected units sharing formation_id
+        // Formation links among selected units sharing formation_id
         // (presentation-owned; no live GameLogic dual-read).
         {
             use std::collections::HashMap;
@@ -743,7 +743,7 @@ impl SelectionRenderer {
         }
     }
 
-    /// Wave 516: thin screen-space link between formation mates (presentation residual).
+    /// Thin screen-space link between formation mates (presentation residual).
     fn create_formation_link(&self, a: Vec2, b: Vec2, color: [f32; 4]) -> UIRenderCommand {
         let delta = b - a;
         let len = delta.length().max(1.0);
@@ -813,7 +813,7 @@ mod presentation_identity_tests {
     use glam::{Mat4, Vec3};
 
     #[test]
-    fn selection_renderer_defaults_match_retail_residuals() {
+    fn selection_renderer_defaults_match_retail() {
         let renderer = SelectionRenderer::new();
         assert_eq!(renderer.selection_color, SELECTION_COLOR_RGBA);
         assert_eq!(renderer.hover_color, SELECTION_HOVER_COLOR_RGBA);

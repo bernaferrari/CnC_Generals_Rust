@@ -7,7 +7,7 @@ use crate::save_load::snapshot::object_lifecycle::ObjectLifecycleError;
 use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
-pub(crate) struct WeaponSlotsResidual {
+pub(crate) struct WeaponSlots {
     pub primary: Option<Weapon>,
     pub secondary: Option<Weapon>,
     pub tertiary: Option<Weapon>,
@@ -19,7 +19,7 @@ pub(crate) struct WeaponSlotsResidual {
     pub frame_statuses: [super::WeaponFireStatus; 3],
 }
 
-impl WeaponSlotsResidual {
+impl WeaponSlots {
     pub(crate) fn present(object: &Object) -> bool {
         object.weapon.is_some()
             || object.secondary_weapon.is_some()
@@ -82,7 +82,7 @@ impl WeaponSlotsResidual {
 
 #[cfg(test)]
 mod tests {
-    use super::super::entity_lifecycle_inventory::PathFollowResidual;
+    use super::super::entity_lifecycle_inventory::PathFollow;
     use super::*;
     use crate::game_logic::{ObjectId, Team, ThingTemplate};
 
@@ -173,7 +173,7 @@ mod tests {
         owner.path_extra_distance = 7.0;
         let mut envelope = owner.capture_object_lifecycle().unwrap();
         envelope.behaviors.weapon_slots.as_mut().unwrap().active_slot = 3;
-        envelope.components.path_follow = Some(PathFollowResidual {
+        envelope.components.path_follow = Some(PathFollow {
             path_extra_distance: 99.0,
             is_exact_path: false,
             is_attack_path: false,

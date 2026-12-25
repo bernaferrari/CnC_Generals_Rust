@@ -356,7 +356,7 @@ fn actual_decal_and_horde_updates_read_only_the_driving_icon_policy() {
             use crate::game_logic::host_radius_decal_update::{
                 HostRadiusDecalTemplate, HostRadiusDecalUpdateData,
             };
-            use crate::game_logic::{HordeGrantCounter, HostResidualMutationOp};
+            use crate::game_logic::{HordeGrantCounter, HostStateChange};
             fn owner() -> (GameLogic, ObjectId) {
                 let mut world = GameLogic::new();
                 let mut template = ThingTemplate::new("OwnedIconPolicyProbe");
@@ -372,7 +372,7 @@ fn actual_decal_and_horde_updates_read_only_the_driving_icon_policy() {
                     Vec3::ZERO,
                     0,
                 );
-                world.host_object_mut(id).unwrap().radius_decal_update = Some(data);
+                world.host_object_mut(id).unwrap().radius_decal_update = Some(Box::new(data));
                 (world, id)
             }
             let (mut a, aid) = owner();
@@ -400,8 +400,8 @@ fn actual_decal_and_horde_updates_read_only_the_driving_icon_policy() {
                     show,
                     "RadiusDecal reads its driving flag, not the standalone Core flag"
                 );
-                world.apply_host_residual_mutation_op(
-                    HostResidualMutationOp::SetWeaponBonusHorde {
+                world.apply_host_mutation_op(
+                    HostStateChange::SetWeaponBonusHorde {
                         id,
                         now_horde: true,
                         was_horde: false,

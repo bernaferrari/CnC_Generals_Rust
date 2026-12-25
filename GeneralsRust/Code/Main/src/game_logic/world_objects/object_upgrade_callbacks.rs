@@ -85,7 +85,7 @@ impl GameLogic {
             .get_mut(&object_id)
             .and_then(|object| {
                 object
-                    .cost_modifier_upgrade_executed
+                    .applied_modules.cost_modifier_upgrade_executed
                     .get_mut(module.state_index)
             })
             .filter(|executed| **executed)
@@ -118,7 +118,7 @@ impl GameLogic {
             .get_mut(&object_id)
             .and_then(|object| {
                 object
-                    .cost_modifier_upgrade_executed
+                    .applied_modules.cost_modifier_upgrade_executed
                     .get_mut(module.state_index)
             })
             .filter(|executed| **executed)
@@ -215,7 +215,7 @@ impl GameLogic {
 
     /// Birth/construction replay runs the ordered mux once with the combined
     /// mask, after replaying families not yet admitted to that traversal.
-    pub(crate) fn apply_player_research_residuals_with_interpreter_checked(
+    pub(crate) fn apply_player_research_with_interpreter_checked(
         &mut self,
         object_id: ObjectId,
         upgrade: &str,
@@ -339,17 +339,17 @@ impl GameLogic {
                         .record_command_set(command_set);
                 }
                 if flags.armor_set {
-                    self.upgrade_module_residuals.record_armor_set(upgrade);
+                    self.upgrade_module_log.record_armor_set(upgrade);
                 }
             }
             // C++ LocomotorSetUpgrade::upgradeImplementation only — not a
             // name-sniff of Heroic rank or AutoLoader research.
-            if crate::game_logic::host_upgrade_module_residuals::apply_locomotor_set_upgrade_in(
+            if crate::game_logic::host_upgrade_module::apply_locomotor_set_upgrade_in(
                 obj,
                 upgrade,
                 self.locomotor_definitions.receiving(),
             ) {
-                self.upgrade_module_residuals.record_locomotor_set(upgrade);
+                self.upgrade_module_log.record_locomotor_set(upgrade);
             }
             // C++ UnpauseSpecialPowerUpgrade::upgradeImplementation: every
             // authored module triggered by this upgrade unpauses the power
@@ -364,7 +364,7 @@ impl GameLogic {
                 obj.pause_special_power_countdown(power, false);
             }
             if !unpaused.is_empty() {
-                self.upgrade_module_residuals.record_unpause(upgrade);
+                self.upgrade_module_log.record_unpause(upgrade);
             }
         }
         if raw_stealth_triggered {
@@ -382,7 +382,7 @@ impl GameLogic {
             let _ = self.activate_satellite_hack_spy_vision(object_id, spec);
         }
 
-        // C++ GenerateMinefieldBehavior::upgradeImplementation residual.
+        // C++ GenerateMinefieldBehavior::upgradeImplementation.
         let _mines = self.apply_structure_minefield_upgrade_with_interpreter_and_effects(
             object_id,
             upgrade,
@@ -390,7 +390,7 @@ impl GameLogic {
             presentation_effects,
         );
 
-        // C++ GrantScienceUpgrade residual (only for unadmitted legacy templates;
+        // C++ GrantScienceUpgrade (only for unadmitted legacy templates;
         // admitted templates run authored GrantScienceUpgrade modules via the ordered mux).
         if !has_admitted_upgrade_roster {
             if let Some(science) =

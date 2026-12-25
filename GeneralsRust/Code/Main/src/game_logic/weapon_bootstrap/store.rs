@@ -189,7 +189,7 @@ pub(super) fn seed_damage_type_for(name: &str, weapon_speed: f32) -> generals_si
     if n.contains("gattling") || n.contains("gatling") {
         return D::Gattling;
     }
-    // C++ Weapon.ini DamageType=SURRENDER residual: RangerFlashBangGrenadeWeapon
+    // C++ Weapon.ini DamageType=SURRENDER: RangerFlashBangGrenadeWeapon
     // must keep Surrender (VoiceSubdue / VoiceClearBuilding path), so the
     // flashbang peel runs BEFORE the generic grenade→Explosion name match.
     if n.contains("flashbang") {
@@ -208,7 +208,7 @@ pub(super) fn seed_damage_type_for(name: &str, weapon_speed: f32) -> generals_si
     {
         return D::Explosion;
     }
-    // C++ Weapon.ini DamageType=DISARM residual: mine-clearing detail weapons
+    // C++ Weapon.ini DamageType=DISARM: mine-clearing detail weapons
     // (DozerMineDisarmingWeapon / WorkerMineDisarmingWeapon) must seed Disarm
     // so the ground-fire path destroys armed mines via disarm_mine_safe
     // instead of dealing 1 HP SmallArms.
@@ -329,7 +329,7 @@ pub(super) fn seed_known_host_weapons() -> usize {
         // Weapon.ini PatriotMissileAssistWeapon (+Lazr/SupW): PrimaryDamage
         // 25/35/25, AttackRange 450, DelayBetweenShots 250ms -> 8f, ClipSize 4,
         // ClipReloadTime 1000ms, AntiAirborne + AntiGround. Authored SECONDARY
-        // slot of the retail Patriot WeaponSet (hq-2qedt.136).
+        // slot of the retail Patriot WeaponSet.
         SeedWeapon {
             name: crate::game_logic::host_base_defense::PATRIOT_ASSIST_WEAPON,
             primary_damage: 25.0,
@@ -354,7 +354,7 @@ pub(super) fn seed_known_host_weapons() -> usize {
             clip_size: 4,
             weapon_speed: 600.0,
         },
-        // GLA Stinger Site residual (soldier PRIMARY) — PrimaryDamage 20, range 225,
+        // GLA Stinger Site (soldier PRIMARY) — PrimaryDamage 20, range 225,
         // ClipReload 2000ms → 60 frames. SPAWNS_ARE_THE_WEAPONS structure residual.
         SeedWeapon {
             name: STINGER_PRIMARY_WEAPON,
@@ -364,7 +364,7 @@ pub(super) fn seed_known_host_weapons() -> usize {
             clip_size: 1,
             weapon_speed: 750.0,
         },
-        // GLA Stinger Site residual (soldier SECONDARY AA) — PrimaryDamage 30, range 400.
+        // GLA Stinger Site (soldier SECONDARY AA) — PrimaryDamage 30, range 400.
         SeedWeapon {
             name: STINGER_SECONDARY_WEAPON,
             primary_damage: 30.0,
@@ -492,7 +492,7 @@ pub(super) fn seed_known_host_weapons() -> usize {
             weapon_speed: 999999.0,
         },
         // SupW_PatriotMissileWeapon PRIMARY — PrimaryDamage 15, Range 275,
-        // EMP detonation residual (DISABLED_EMP r10 / 10s).
+        // EMP detonation (DISABLED_EMP r10 / 10s).
         SeedWeapon {
             name: SUPW_PATRIOT_PRIMARY_WEAPON,
             primary_damage: 15.0,
@@ -738,7 +738,7 @@ pub(super) fn seed_known_host_weapons() -> usize {
         },
         // ComancheRocketPodWeapon residual TERTIARY after upgrade.
         // PrimaryDamage 30, AttackRange 200, Delay 200ms → 6 frames.
-        // Area damage applied by host residual (primary/secondary rings).
+        // Area damage applied by host (primary/secondary rings).
         SeedWeapon {
             name: COMANCHE_ROCKET_POD_WEAPON,
             primary_damage: 30.0,
@@ -1216,7 +1216,7 @@ pub(super) fn seed_known_host_weapons() -> usize {
             };
         }
         // Retail ChinaInfantryTankHunterMissileLauncher MinimumAttackRange 5 /
-        // PrimaryDamageRadius 5 / AntiAirborneVehicle+Infantry (hq-2qedt.132).
+        // PrimaryDamageRadius 5 / AntiAirborneVehicle+Infantry.
         if seed.name == crate::game_logic::host_tank_hunter::TANK_HUNTER_MISSILE_WEAPON {
             t.primary_damage_radius = crate::game_logic::host_tank_hunter::TANK_HUNTER_SPLASH_RADIUS;
             t.minimum_attack_range = crate::game_logic::host_tank_hunter::TANK_HUNTER_MIN_RANGE;
@@ -1261,13 +1261,13 @@ pub(super) fn seed_known_host_weapons() -> usize {
             t.anti_mask.insert(WeaponAntiMask::MINE);
         }
         // Weapon.ini MissileDefenderMissileWeapon: AntiAirborneVehicle /
-        // AntiAirborneInfantry Yes alongside AntiGround (hq-2qedt.146: the
+        // AntiAirborneInfantry Yes alongside AntiGround (the
         // create-time name peel that carried these flags is gone).
         if seed.name == crate::game_logic::host_missile_defender::MISSILE_DEFENDER_MISSILE_WEAPON {
             t.anti_mask.insert(WeaponAntiMask::AIRBORNE_VEHICLE);
             t.anti_mask.insert(WeaponAntiMask::AIRBORNE_INFANTRY);
         }
-        // Avenger designator can paint air + ground residual.
+        // Avenger designator can paint air + ground.
         if seed.name == AVENGER_TARGET_DESIGNATOR {
             t.anti_mask.insert(WeaponAntiMask::AIRBORNE_VEHICLE);
             t.anti_mask.insert(WeaponAntiMask::AIRBORNE_INFANTRY);
@@ -1306,7 +1306,7 @@ pub(super) fn seed_known_host_weapons() -> usize {
             t.anti_mask.insert(WeaponAntiMask::AIRBORNE_VEHICLE);
             t.anti_mask.insert(WeaponAntiMask::AIRBORNE_INFANTRY);
         }
-        // Stinger / Patriot primary splash residual.
+        // Stinger / Patriot primary splash.
         if seed.name == STINGER_PRIMARY_WEAPON
             || seed.name == PATRIOT_PRIMARY_WEAPON
             || seed.name == PATRIOT_SECONDARY_WEAPON

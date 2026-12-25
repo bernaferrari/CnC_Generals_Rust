@@ -55,7 +55,7 @@ impl DragSelectRect {
 }
 
 /// A C++ `InGameUI::postDraw()` RMB-scroll anchor expressed in screen pixels.
-/// It remains an ephemeral Main presentation residual: it is derived from the
+/// It remains an ephemeral Main presentation: it is derived from the
 /// active input gesture, not simulation state or a savegame payload.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct RmbScrollAnchorOverlay {
@@ -734,7 +734,7 @@ impl SelectionRenderer {
         indices.extend_from_slice(&[base, base + 1, base + 2, base, base + 2, base + 3]);
     }
 
-    /// Thin ground-plane quads for move/attack order line residual.
+    /// Thin ground-plane quads for move/attack order line.
     fn append_order_line_segments(vertices: &mut Vec<f32>, indices: &mut Vec<u32>, packed: &[f32]) {
         const FPV: usize = 7; // x y z r g b a
         let half_width = 0.55f32 * 2.0; // include the antialiasing margin
@@ -864,10 +864,10 @@ fn collect_remaining_blob_shadows(
         .map(|u| {
             // The temporary projected shadow approximation uses authored decal
             // size or a bounding extent. Volume casters use the stencil pass.
-            let (sx, sy) = crate::game_logic::host_battlemaster::leftover_template_blob_shadow_size(
+            let (sx, sy) = crate::game_logic::host_battlemaster::template_blob_shadow_size(
                 &u.template_name,
             );
-            let (ox, oy) = crate::game_logic::host_battlemaster::leftover_template_shadow_offset(
+            let (ox, oy) = crate::game_logic::host_battlemaster::template_shadow_offset(
                 &u.template_name,
                 0.0,
                 0.0,
@@ -2149,7 +2149,7 @@ mod presentation_selection_tests {
 }
 
 #[cfg(test)]
-mod selection_shader_residual_tests {
+mod selection_shader_tests {
     use super::{
         DRAG_RECT_COLOR, DragSelectRect, RMB_SCROLL_ANCHOR_DROP_COLOR,
         RMB_SCROLL_ANCHOR_MAIN_COLOR, RmbScrollAnchorOverlay, drag_rect_screen_vertices,
@@ -2251,7 +2251,7 @@ mod selection_shader_residual_tests {
         );
     }
 
-    /// hq-6gq7: world-space unit circles are the allowed wgpu representation
+    /// World-space unit circles are the allowed wgpu representation
     /// change. C++ `W3DInGameUI::drawSelectionRegion` color `0x9933FF33` and
     /// 2px width stay on the 2D drag marquee; do not rewrite the overlay.
     #[test]

@@ -3,7 +3,7 @@ use super::*;
 
 impl GameLogic {
     #[cfg(test)]
-    /// C++ AssaultTransportAIUpdate wounded-retrieve + healthy re-exit residual.
+    /// C++ AssaultTransportAIUpdate wounded-retrieve + healthy re-exit.
     pub fn tick_assault_transport_updates(&mut self) -> generals_sim::GameLogicResult<()> {
         self.tick_assault_transport_updates_with_effects(&mut Default::default())
     }
@@ -186,7 +186,7 @@ impl GameLogic {
                 let mut a =
                     crate::game_logic::host_troop_crawler::HostAssaultTransportState::default();
                 a.on_player_attack_move([dest.x, dest.y, dest.z]);
-                c.assault_transport = Some(a);
+                c.assault_transport = Some(Box::new(a));
             }
         }
     }

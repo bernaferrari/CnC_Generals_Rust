@@ -280,7 +280,7 @@ impl GameLogic {
     #[cfg(test)]
     /// Complete residual Body, Player and world callbacks on this receiving
     /// session before the caller resumes its candidate loop.
-    pub(in crate::game_logic) fn apply_residual_damage_owned(
+    pub(in crate::game_logic) fn apply_damage_owned(
         &mut self,
         victim_id: ObjectId,
         amount: f32,
@@ -289,7 +289,7 @@ impl GameLogic {
         death_type: crate::game_logic::host_usa_pilot::HostDeathType,
         fx_override: Option<crate::game_logic::combat::DamageType>,
     ) -> generals_sim::GameLogicResult<bool> {
-        self.apply_residual_damage_owned_with_effects(
+        self.apply_settled_damage_owned_with_effects(
             victim_id,
             amount,
             source_id,
@@ -300,7 +300,7 @@ impl GameLogic {
         )
     }
 
-    pub(in crate::game_logic) fn apply_residual_damage_owned_with_effects(
+    pub(in crate::game_logic) fn apply_settled_damage_owned_with_effects(
         &mut self,
         victim_id: ObjectId,
         amount: f32,

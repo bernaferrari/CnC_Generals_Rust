@@ -88,7 +88,7 @@ impl GameLogic {
                 }
             }
             let needed = entry.residual_research_frames.max(1);
-            // Count the current simulation step as one research frame residual
+            // Count the current simulation step as one research frame
             // (frame counter increments after update_simulation returns).
             let elapsed = frame.saturating_sub(entry.queue_frame).saturating_add(1);
             if elapsed >= needed {
@@ -183,7 +183,7 @@ impl GameLogic {
 
     /// C++ PassengersFireUpgrade residual for Helix BattleBunker unlock.
 
-    /// C++ ActiveShroudUpgrade::upgradeImplementation residual.
+    /// C++ ActiveShroudUpgrade::upgradeImplementation.
     pub fn apply_active_shroud_upgrade(&mut self, id: ObjectId, new_shroud_range: f32) -> bool {
         let Some(obj) = self.objects.get_mut(&id) else {
             return false;
@@ -959,7 +959,7 @@ mod live_upgrade_mux_tests {
     }
 
     #[test]
-    fn emp_revokes_command_center_radar_via_leftover_disabled_edge() {
+    fn emp_revokes_command_center_radar_via_disabled_edge() {
         // leftover Object::on_disabled_edge removeRadar.
         let mut logic = GameLogic::new();
         add_player(&mut logic, 1, Team::USA);
@@ -1081,7 +1081,7 @@ mod live_upgrade_mux_tests {
     }
 
     #[test]
-    fn dead_producer_cancels_residual_research() {
+    fn dead_producer_cancels_research() {
         use crate::game_logic::host_upgrades::HostUpgradePhase;
         let mut logic = GameLogic::new();
         add_player(&mut logic, 0, Team::USA);
@@ -1123,7 +1123,7 @@ mod live_upgrade_mux_tests {
     }
 
     #[test]
-    fn vanished_producer_queue_does_not_complete_residual() {
+    fn vanished_producer_queue_does_not_complete() {
         // C++ ProductionUpdate.cpp:636-648 empty queue returns; 647-648 SOLD
         // freezes production; 1109-1112 onDie cancelAndRefundAllProduction.
         // Residual frames must not finish research after the queue vanishes.
@@ -1139,7 +1139,7 @@ mod live_upgrade_mux_tests {
             .create_object_for_player("AmericaWarFactory", 0, Vec3::ZERO)
             .expect("factory");
         if let Some(obj) = logic.host_object_mut(id) {
-            obj.building_data = Some(BuildingData::new(BuildingType::WarFactory));
+            obj.building_data = Some(Box::new(BuildingData::new(BuildingType::WarFactory)));
         }
         {
             let (player, economy_events) = logic.player_and_economy_events_mut(0).unwrap();

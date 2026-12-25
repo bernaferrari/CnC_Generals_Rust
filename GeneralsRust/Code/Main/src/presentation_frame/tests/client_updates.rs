@@ -98,7 +98,7 @@ fn apply_to_ui_state_copies_scripted_camera_fade() {
 }
 
 #[test]
-fn path_and_beacon_presentation_residual() {
+fn path_and_beacon_presentation() {
     use crate::game_logic::{KindOf, Team, ThingTemplate};
     let mut logic = crate::game_logic::GameLogic::new();
     let mut t = ThingTemplate::new("PathUnit");
@@ -136,7 +136,7 @@ fn path_and_beacon_presentation_residual() {
 }
 
 #[test]
-fn unit_command_cancel_upgrade_when_researching_residual() {
+fn unit_command_cancel_upgrade_when_researching() {
     use crate::command_system::{CommandType, GameCommand};
     use crate::game_logic::host_upgrades::UPGRADE_AMERICA_FLASHBANG;
     use crate::game_logic::{KindOf, Player, Team, ThingTemplate};
@@ -154,9 +154,9 @@ fn unit_command_cancel_upgrade_when_researching_residual() {
         .create_object("AmericaBarracks", Team::USA, glam::Vec3::ZERO)
         .expect("barracks");
     if let Some(o) = logic.host_object_mut(bid) {
-        o.building_data = Some(crate::game_logic::BuildingData::new(
+        o.building_data = Some(Box::new(crate::game_logic::BuildingData::new(
             crate::game_logic::buildings::BuildingType::Barracks,
-        ));
+        )));
         o.status.selected = true;
     }
     if let Some(p) = logic.get_player_mut(0) {
@@ -204,7 +204,7 @@ fn unit_command_cancel_upgrade_when_researching_residual() {
 }
 
 #[test]
-fn structure_exposes_command_sell_residual() {
+fn structure_exposes_command_sell() {
     use crate::game_logic::{
         KindOf, Player, Team, ThingTemplate,
         buildings::{BuildingData, BuildingType},
@@ -223,7 +223,7 @@ fn structure_exposes_command_sell_residual() {
         .create_object("AmericaBarracks", Team::USA, glam::Vec3::ZERO)
         .expect("b");
     if let Some(o) = logic.host_object_mut(id) {
-        o.building_data = Some(BuildingData::new(BuildingType::Barracks));
+        o.building_data = Some(Box::new(BuildingData::new(BuildingType::Barracks)));
         o.status.selected = true;
     }
     if let Some(p) = logic.get_player_mut(0) {
@@ -279,7 +279,7 @@ fn disabled_structure_keeps_sell_stop_rally() {
         .create_object_for_player("AmericaBarracks", 0, glam::Vec3::ZERO)
         .expect("b");
     if let Some(o) = logic.host_object_mut(id) {
-        o.building_data = Some(BuildingData::new(BuildingType::Barracks));
+        o.building_data = Some(Box::new(BuildingData::new(BuildingType::Barracks)));
         o.status.selected = true;
         o.status.disabled_emp = true;
     }
@@ -339,7 +339,7 @@ fn emp_plus_underpowered_does_not_reenable_specials() {
         .create_object("AmericaPowerPlant", Team::USA, glam::Vec3::ZERO)
         .expect("b");
     if let Some(o) = logic.host_object_mut(id) {
-        o.building_data = Some(BuildingData::new(BuildingType::PowerPlant));
+        o.building_data = Some(Box::new(BuildingData::new(BuildingType::PowerPlant)));
         o.status.selected = true;
         o.status.disabled_emp = true;
         o.status.disabled_underpowered = true;
@@ -423,7 +423,7 @@ fn generals_power_hidden_without_required_science() {
         .create_object("AmericaCommandCenter", Team::USA, glam::Vec3::ZERO)
         .expect("cc");
     if let Some(o) = logic.host_object_mut(id) {
-        o.building_data = Some(BuildingData::new(BuildingType::CommandCenter));
+        o.building_data = Some(Box::new(BuildingData::new(BuildingType::CommandCenter)));
         o.status.selected = true;
     }
     if let Some(p) = logic.get_player_mut(0) {
@@ -469,7 +469,7 @@ fn human_hides_ai_only_construct_cameo() {
         .create_object("AmericaWarFactory", Team::USA, glam::Vec3::ZERO)
         .expect("wf");
     if let Some(o) = logic.host_object_mut(id) {
-        o.building_data = Some(BuildingData::new(BuildingType::WarFactory));
+        o.building_data = Some(Box::new(BuildingData::new(BuildingType::WarFactory)));
         o.status.selected = true;
     }
     if let Some(p) = logic.get_player_mut(0) {
@@ -553,7 +553,7 @@ fn presentation_feeds_unit_command_panel_buttons() {
         o.status.under_construction = false;
         o.construction_percent = 1.0;
         o.status.selected = true;
-        o.building_data = Some(BuildingData::new(BuildingType::Barracks));
+        o.building_data = Some(Box::new(BuildingData::new(BuildingType::Barracks)));
     }
     if let Some(o) = logic.host_object_mut(ranger) {
         o.status.selected = false;
@@ -579,7 +579,7 @@ fn presentation_feeds_unit_command_panel_buttons() {
 }
 
 #[test]
-fn unit_command_exposes_deploy_for_sentry_residual() {
+fn unit_command_exposes_deploy_for_sentry() {
     use crate::game_logic::{GameLogic, KindOf, Player, Team, ThingTemplate};
     let mut logic = GameLogic::new();
     logic.add_player(Player::new(0, Team::USA, "USA", true));
@@ -616,7 +616,7 @@ fn unit_command_exposes_deploy_for_sentry_residual() {
 }
 
 #[test]
-fn presentation_applies_unit_commands_to_game_hud_residual() {
+fn presentation_applies_unit_commands_to_game_hud() {
     use crate::game_logic::{GameLogic, KindOf, Player, Team, ThingTemplate};
     let mut logic = GameLogic::new();
     logic.add_player(Player::new(0, Team::USA, "USA", true));
@@ -685,12 +685,12 @@ fn presentation_feeds_victory_and_construction() {
             quantity_produced: 0,
             kind: crate::game_logic::buildings::ProductionKind::Unit,
         });
-        o.building_data = Some(bd);
+        o.building_data = Some(Box::new(bd));
     }
     if let Some(o) = logic.host_object_mut(constructing) {
         o.status.under_construction = true;
         o.construction_percent = 0.4;
-        o.building_data = Some(BuildingData::new(BuildingType::PowerPlant));
+        o.building_data = Some(Box::new(BuildingData::new(BuildingType::PowerPlant)));
     }
     if let Some(p) = logic.get_player_mut(0) {
         p.power_produced = 80;
@@ -956,7 +956,7 @@ fn presentation_feeds_control_bar_garrison_inventory() {
         let mut bd = BuildingData::new(BuildingType::Bunker);
         bd.max_garrison = 5;
         bd.garrisoned_units.push(ranger);
-        o.building_data = Some(bd);
+        o.building_data = Some(Box::new(bd));
     }
     logic.host_object_mut(ranger).unwrap().drawable_hidden = true;
     if let Some(p) = logic.get_player_mut(0) {
@@ -1053,7 +1053,7 @@ fn presentation_feeds_control_bar_veterancy_and_production() {
             quantity_produced: 0,
             kind: crate::game_logic::buildings::ProductionKind::Unit,
         });
-        o.building_data = Some(bd);
+        o.building_data = Some(Box::new(bd));
     }
     if let Some(p) = logic.get_player_mut(0) {
         p.selected_objects = vec![id];
@@ -1136,7 +1136,7 @@ fn queued_toxin_tractor_uses_the_produced_objects_button_image() {
         quantity_produced: 0,
         kind: ProductionKind::Unit,
     });
-    dealer.building_data = Some(building);
+    dealer.building_data = Some(Box::new(building));
     logic.get_player_mut(0).unwrap().selected_objects = vec![id];
     let frame = PresentationFrame::try_build_from_logic(&mut logic, 0).unwrap();
     assert_eq!(
@@ -1264,7 +1264,7 @@ fn presentation_feeds_control_bar_selection_panel_health() {
     }
 }
 
-/// Residual (hq-gq7n): after combat kill, PresentationFrame exposes particle
+/// Residual: after combat kill, PresentationFrame exposes particle
 /// systems from the host registry (observe path for client / HUD).
 #[test]
 fn presentation_frame_observes_combat_kill_particle_systems() {
@@ -1294,7 +1294,7 @@ fn presentation_frame_observes_combat_kill_particle_systems() {
         let (a, attack_events) = logic
             .host_object_and_attack_events_mut(attacker)
             .expect("attacker");
-        // Wave 562: weapon must be bound before attack_target — can_attack()
+        // Weapon must be bound before attack_target — can_attack()
         // requires weapon.is_some(); ordering weapon-after-order was a no-op.
         crate::fixture_content::arm_with_stats(
             a,
@@ -1322,7 +1322,7 @@ fn presentation_frame_observes_combat_kill_particle_systems() {
         v.health.maximum = 5.0;
     }
 
-    // Wave 562: weapon before attack_target; instant-hit; vehicle SlowDeath
+    // Weapon before attack_target; instant-hit; vehicle SlowDeath
     // defers remove (~1s / 30 frames). Advance until destroy list purges.
     {
         let a = logic.host_object(attacker).expect("attacker pre");
@@ -1438,7 +1438,7 @@ fn presentation_frame_freezes_floating_text_and_world_anim() {
         frame,
         false,
     );
-    logic.push_residual_auto_deposit_floating_text_for_presentation(oil_ft);
+    logic.push_auto_deposit_floating_text_for_presentation(oil_ft);
 
     let anim = HostMoneyCrateRegistry::money_pickup_anim(
         ObjectId(21),
@@ -1453,7 +1453,7 @@ fn presentation_frame_freezes_floating_text_and_world_anim() {
         125,
         frame,
     );
-    logic.push_residual_money_pickup_presentation(anim, money_ft);
+    logic.push_money_pickup_presentation(anim, money_ft);
 
     let snap = PresentationFrame::try_build_from_logic(&mut logic, 0).unwrap();
     assert!(
@@ -1495,7 +1495,7 @@ fn presentation_frame_freezes_floating_text_and_world_anim() {
     // Snapshot stays frozen after host clears residual registries.
     let frozen_count = snap.floating_texts.len();
     let frozen_anims = snap.world_anims.len();
-    logic.clear_residual_floating_text_for_presentation();
+    logic.clear_floating_text_for_presentation();
     assert_eq!(snap.floating_texts.len(), frozen_count);
     assert_eq!(snap.world_anims.len(), frozen_anims);
     let after = PresentationFrame::try_build_from_logic(&mut logic, 0).unwrap();
@@ -1587,7 +1587,7 @@ fn hitscan_projectile_has_no_mesh_input() {
 
 #[test]
 fn weapon_laser_presentation_freezes_laser_name() {
-    let l = crate::game_logic::host_weapon_laser::ResidualWeaponLaser::new(
+    let l = crate::game_logic::host_weapon_laser::WeaponLaserBeam::new(
         "PointDefenseLaserBeam",
         ObjectId(1),
         Some(ObjectId(2)),
@@ -1601,7 +1601,7 @@ fn weapon_laser_presentation_freezes_laser_name() {
     assert!(beam.laser_bone_name.is_empty() || beam.laser_bone_name == "LASER");
     assert!(!beam.segments.is_empty());
 
-    let l2 = crate::game_logic::host_weapon_laser::ResidualWeaponLaser::with_bone(
+    let l2 = crate::game_logic::host_weapon_laser::WeaponLaserBeam::with_bone(
         "PointDefenseLaserBeam",
         "LASER",
         ObjectId(1),
@@ -1939,7 +1939,7 @@ fn script_disabled_and_unmanned_hide_command_strip() {
         .create_object("AmericaBarracks", Team::USA, glam::Vec3::ZERO)
         .expect("b");
     if let Some((o, fixture_partition)) = logic.host_object_and_partition_mut(id) {
-        o.building_data = Some(BuildingData::new(BuildingType::Barracks));
+        o.building_data = Some(Box::new(BuildingData::new(BuildingType::Barracks)));
         o.status.selected = true;
         o.set_script_disabled_with_partition_owner(true, fixture_partition);
     }
@@ -2194,7 +2194,7 @@ fn command_set_strip_keeps_authored_holes() {
 }
 
 #[test]
-fn leftover_control_bar_override_hides_and_replaces_strip_slots() {
+fn control_bar_override_hides_and_replaces_strip_slots() {
     const FIXTURE_SET: &str = "FixtureOverrideRangerCommandSet";
     const FIXTURE_TEMPLATE: &str = "FixtureOverrideRanger";
     // Admit the actual authored Ranger slots under a private definition name.
@@ -2436,7 +2436,7 @@ fn command_availability_hides_script_unsellable() {
 }
 
 #[test]
-fn leftover_wnd_stamps_single_use_subdued_and_unsellable() {
+fn wnd_stamps_single_use_subdued_and_unsellable() {
     let mut logic = GameLogic::new();
     // C++ setPortraitByObject / WND stamping runs on the local player's
     // selected object (ControlBar.cpp:2567+); a playerless world has no analog.
@@ -2488,7 +2488,7 @@ fn leftover_wnd_stamps_single_use_subdued_and_unsellable() {
 }
 
 #[test]
-fn leftover_strip_single_use_restricts_whole_strip() {
+fn strip_single_use_restricts_whole_strip() {
     let mut logic = GameLogic::new();
     // C++ hasSingleUseCommandBeenUsed restriction runs on the local player's
     // selection (ControlBarCommand.cpp:1033-1036).
@@ -2524,7 +2524,7 @@ fn leftover_strip_single_use_restricts_whole_strip() {
 }
 
 #[test]
-fn leftover_strip_subdued_restricts_sell_and_evacuate() {
+fn strip_subdued_restricts_sell_and_evacuate() {
     let mut logic = GameLogic::new();
     // C++ DISABLED_SUBDUED sell/evacuate restrictions run on the local player's
     // selection (ControlBarCommand.cpp:1164-1165, 1368-1369).
@@ -2669,7 +2669,7 @@ fn under_construction_keeps_cancel_when_script_disabled() {
         .create_object_for_player("AmericaBarracks", 0, glam::Vec3::ZERO)
         .expect("b");
     if let Some((o, fixture_partition)) = logic.host_object_and_partition_mut(id) {
-        o.building_data = Some(BuildingData::new(BuildingType::Barracks));
+        o.building_data = Some(Box::new(BuildingData::new(BuildingType::Barracks)));
         o.status.selected = true;
         o.status.under_construction = true;
         o.construction_percent = 0.4;
@@ -2769,7 +2769,7 @@ fn empty_command_set_garrison_builds_structure_inventory() {
         let mut bd = BuildingData::new(BuildingType::Bunker);
         bd.max_garrison = 5;
         bd.garrisoned_units.push(ranger);
-        o.building_data = Some(bd);
+        o.building_data = Some(Box::new(bd));
     }
     if let Some(p) = logic.get_player_mut(0) {
         p.selected_objects = vec![bunker];

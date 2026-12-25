@@ -227,7 +227,7 @@ impl HostArtilleryBarrageFlightData {
         self.map_max.x > self.map_min.x && self.map_max.z > self.map_min.z
     }
 
-    /// C++ DeliveringState `isCloseEnoughToTarget` residual (live band):
+    /// C++ DeliveringState `isCloseEnoughToTarget` (live band):
     /// authored DeliveryDistance 250, PreOpenDistance 0; inbound expands the
     /// allowed band to the sum.
     pub fn in_delivery_band(&mut self, pos: Vec3) -> bool {
@@ -493,7 +493,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn delivery_band_is_authored_250_not_residual_80() {
+    fn delivery_band_is_authored_250_not_80() {
         // C++ DeliveringState isCloseEnoughToTarget uses the authored
         // DeliveryDistance 250 (SUPERWEAPON_ArtilleryBarrage1), not the
         // mis-ported 80; exactly 250 is outside the strict band.

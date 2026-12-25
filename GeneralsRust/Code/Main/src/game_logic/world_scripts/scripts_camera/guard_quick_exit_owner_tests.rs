@@ -462,7 +462,7 @@ fn actual_tunnel_sally_installs_and_suspends_owned_guard_overlay() {
     owner
         .host_object_mut(tunnel)
         .unwrap()
-        .install_tunnel_network_residual(10);
+        .install_tunnel_network(10);
     owner.host_object_mut(id).unwrap().close_enough_dist = Some(1.0);
     assert!(owner.unit_command_guard_object(id, tunnel));
     let unit = owner.host_object_mut(id).unwrap();

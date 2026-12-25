@@ -49,7 +49,7 @@ impl GameLogic {
             };
 
             let (local_seconds, pauses) = object
-                .authored_special_power_timers
+                .special_powers.authored_special_power_timers
                 .get(&module.source_index)
                 .copied()
                 .unwrap_or_default();

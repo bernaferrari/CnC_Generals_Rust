@@ -146,7 +146,7 @@ fn admit_china_queue_timing_power_supply(logic: &mut GameLogic) {
 }
 
 #[test]
-fn china_barracks_quantity_modifier_spawns_two_redguards_residual() {
+fn china_barracks_quantity_modifier_spawns_two_redguards() {
     use crate::game_logic::buildings::BuildingType;
     use crate::game_logic::host_production_buildable_command_residual::{
         QUANTITY_MODIFIER_SAMPLE_COUNT, production_quantity_modifier,
@@ -203,8 +203,8 @@ fn china_barracks_quantity_modifier_spawns_two_redguards_residual() {
         )
         .expect("barracks");
     if let Some((o, fixture_partition_o)) = logic.host_object_and_partition_mut(bid) {
-        o.building_data = Some(crate::game_logic::BuildingData::new(BuildingType::Barracks));
-        // Orient for deterministic natural rally residual.
+        o.building_data = Some(Box::new(crate::game_logic::BuildingData::new(BuildingType::Barracks)));
+        // Orient for deterministic natural rally.
         o.set_orientation_with_partition_owner(0.0, fixture_partition_o);
     }
     // One queue entry pays once, QuantityModifier yields two exits.
@@ -300,7 +300,7 @@ fn china_barracks_quantity_modifier_spawns_two_redguards_residual() {
         .map(|b| b.production_queue.len())
         .unwrap_or(99);
     assert_eq!(qlen_end, 0);
-    // Exit path residual: units should be Moving toward authored natural rally.
+    // Exit path: units should be Moving toward authored natural rally.
     let moving = logic
         .host_objects()
         .registered_values()
@@ -359,7 +359,7 @@ fn queue_factory_exit_follows_snapped_production_path() {
         )
         .expect("barracks");
     if let Some((o, fixture_partition_o)) = logic.host_object_and_partition_mut(bid) {
-        o.building_data = Some(crate::game_logic::BuildingData::new(BuildingType::Barracks));
+        o.building_data = Some(Box::new(crate::game_logic::BuildingData::new(BuildingType::Barracks)));
         o.set_orientation_with_partition_owner(0.0, fixture_partition_o);
     }
     let uid = logic
@@ -535,7 +535,7 @@ fn queue_exit_with_a_rally_keeps_the_next_segment() {
         )
         .expect("barracks");
     if let Some((o, fixture_partition_o)) = logic.host_object_and_partition_mut(bid) {
-        o.building_data = Some(crate::game_logic::BuildingData::new(BuildingType::Barracks));
+        o.building_data = Some(Box::new(crate::game_logic::BuildingData::new(BuildingType::Barracks)));
         o.set_orientation_with_partition_owner(0.0, fixture_partition_o);
     }
     let uid = logic
@@ -622,7 +622,7 @@ fn factory_spawn_keeps_unit_create_point_without_selection_radius_jitter() {
         )
         .expect("barracks");
     if let Some((o, fixture_partition_o)) = logic.host_object_and_partition_mut(bid) {
-        o.building_data = Some(crate::game_logic::BuildingData::new(BuildingType::Barracks));
+        o.building_data = Some(Box::new(crate::game_logic::BuildingData::new(BuildingType::Barracks)));
         o.set_orientation_with_partition_owner(0.0, fixture_partition_o);
     }
     let create_pos = glam::Vec3::new(100.0, 15.0, 75.0);
@@ -706,7 +706,7 @@ fn queue_exit_applies_airborne_motive_and_pitch_after_ground_snap() {
         .expect("barracks");
     let producer_vel = glam::Vec3::new(8.0, 3.0, -2.0);
     if let Some((o, fixture_partition_o)) = logic.host_object_and_partition_mut(bid) {
-        o.building_data = Some(crate::game_logic::BuildingData::new(BuildingType::Barracks));
+        o.building_data = Some(Box::new(crate::game_logic::BuildingData::new(BuildingType::Barracks)));
         o.set_orientation_with_partition_owner(0.0, fixture_partition_o);
         o.movement.velocity = producer_vel;
     }
@@ -795,7 +795,7 @@ fn queue_exit_airborne_kick_keeps_y_when_allow_airborne() {
         .expect("barracks");
     let producer_vel = glam::Vec3::new(1.0, 6.0, 0.0);
     if let Some(o) = logic.host_object_mut(bid) {
-        o.building_data = Some(crate::game_logic::BuildingData::new(BuildingType::Barracks));
+        o.building_data = Some(Box::new(crate::game_logic::BuildingData::new(BuildingType::Barracks)));
         o.movement.velocity = producer_vel;
     }
     let create_pos = glam::Vec3::new(20.0, 15.0, 10.0);
@@ -870,7 +870,7 @@ fn queue_exit_ground_spawn_skips_airborne_kick() {
         )
         .expect("barracks");
     if let Some(o) = logic.host_object_mut(bid) {
-        o.building_data = Some(crate::game_logic::BuildingData::new(BuildingType::Barracks));
+        o.building_data = Some(Box::new(crate::game_logic::BuildingData::new(BuildingType::Barracks)));
         o.movement.velocity = glam::Vec3::new(9.0, 0.0, 0.0);
     }
     let create_pos = glam::Vec3::new(20.0, 0.0, 10.0);
@@ -934,7 +934,7 @@ fn parsed_queue_exit_runtime_uses_authored_initial_burst_and_delay() {
         .create_object("ChinaBarracks", Team::China, glam::Vec3::ZERO)
         .expect("barracks");
     if let Some(o) = logic.host_object_mut(bid) {
-        o.building_data = Some(crate::game_logic::BuildingData::new(BuildingType::Barracks));
+        o.building_data = Some(Box::new(crate::game_logic::BuildingData::new(BuildingType::Barracks)));
     }
     assert!(logic.enqueue_production(bid, "ChinaInfantryRedguard".into()));
     // C++ Queue state begins at InitialBurst and decrements after each success.

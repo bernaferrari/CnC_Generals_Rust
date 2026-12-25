@@ -5,7 +5,7 @@
 //! - PlayerTemplate.ini — FactionAmerica/China/GLA + ZH generals + Civilian/Observer/Boss
 //! - multiplayer.ini MultiplayerStartingMoneyChoice 5000/10000(default)/20000/50000
 //! - GameData.ini DefaultStartingCash **10000**; HumanSoloPlayerHealthBonus Easy/Normal/Hard
-//! - AIData.ini SideInfo ResourceGatherers / BaseDefenseStructure1 / SkillSet residual
+//! - AIData.ini SideInfo ResourceGatherers / BaseDefenseStructure1 / SkillSet
 //! - VictoryConditions.h VictoryType NOBUILDINGS=1 / NOUNITS=2; default both set
 //! - GameCommon.h MAX_PLAYER_COUNT **16**
 
@@ -20,22 +20,22 @@ use crate::game_logic::victory_conditions::VictoryType;
 // 1. Faction side residual table (base + ZH generals)
 // ---------------------------------------------------------------------------
 
-/// C++ GameCommon.h MAX_PLAYER_COUNT residual.
+/// C++ GameCommon.h MAX_PLAYER_COUNT.
 #[cfg(test)]
 pub const MAX_PLAYER_COUNT_RESIDUAL: usize = 16;
 
-/// Number of PlayerTemplate entries in retail PlayerTemplate.ini residual.
+/// Number of PlayerTemplate entries in retail PlayerTemplate.ini.
 #[cfg(test)]
-pub const PLAYER_TEMPLATE_COUNT_RESIDUAL: usize = 15;
-/// Playable sides residual (excludes Civilian + Observer).
+pub const PLAYER_TEMPLATE_COUNT: usize = 15;
+/// Playable sides (excludes Civilian + Observer).
 #[cfg(test)]
-pub const PLAYABLE_FACTION_COUNT_RESIDUAL: usize = 13;
+pub const PLAYABLE_FACTION_COUNT: usize = 13;
 /// Original Generals (OldFaction=Yes) playable residual count: America/China/GLA.
 #[cfg(test)]
-pub const OLD_PLAYABLE_FACTION_COUNT_RESIDUAL: usize = 3;
+pub const OLD_PLAYABLE_FACTION_COUNT: usize = 3;
 /// ZH general + Boss residual playable count (OldFaction=No).
 #[cfg(test)]
-pub const ZH_PLAYABLE_FACTION_COUNT_RESIDUAL: usize = 10;
+pub const ZH_PLAYABLE_FACTION_COUNT: usize = 10;
 
 /// BaseSide residual strings used by PlayerTemplate (USA/China/GLA).
 pub const BASE_SIDE_USA: &str = "USA";
@@ -64,7 +64,7 @@ pub const SIDE_GLA_STEALTH: &str = "GLAStealthGeneral";
 /// Ordered residual faction side table: (template name, side, base_side, playable, old_faction).
 /// Order matches retail PlayerTemplate.ini declaration order.
 #[cfg(test)]
-pub const FACTION_SIDE_RESIDUAL_TABLE: &[(&str, &str, &str, bool, bool)] = &[
+pub const FACTION_SIDE_TABLE: &[(&str, &str, &str, bool, bool)] = &[
     ("FactionCivilian", SIDE_CIVILIAN, SIDE_CIVILIAN, false, true),
     ("FactionObserver", SIDE_OBSERVER, SIDE_OBSERVER, false, true),
     ("FactionAmerica", SIDE_AMERICA, BASE_SIDE_USA, true, true),
@@ -159,7 +159,7 @@ pub fn pack_preferred_color_rgb(r: u8, g: u8, b: u8) -> u32 {
 /// Map display Side residual → base side residual.
 #[cfg(test)]
 pub fn base_side_for_display_side(side: &str) -> Option<&'static str> {
-    for &(_, s, base, _, _) in FACTION_SIDE_RESIDUAL_TABLE {
+    for &(_, s, base, _, _) in FACTION_SIDE_TABLE {
         if s == side {
             return Some(base);
         }
@@ -170,7 +170,7 @@ pub fn base_side_for_display_side(side: &str) -> Option<&'static str> {
 /// Whether a Side residual is an OldFaction (original Generals).
 #[cfg(test)]
 pub fn is_old_faction_side(side: &str) -> bool {
-    FACTION_SIDE_RESIDUAL_TABLE
+    FACTION_SIDE_TABLE
         .iter()
         .find(|&&(_, s, _, _, _)| s == side)
         .map(|&(_, _, _, _, old)| old)
@@ -184,7 +184,7 @@ pub fn is_old_faction_side(side: &str) -> bool {
 /// PlayerTemplate residual seed: name, side, base, starting building, starting unit0,
 /// intrinsic science, shortcut button count, playable, old_faction.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct PlayerTemplateResidual {
+pub struct PlayerTemplateInfo {
     pub template_name: &'static str,
     pub side: &'static str,
     pub base_side: &'static str,
@@ -198,8 +198,8 @@ pub struct PlayerTemplateResidual {
     pub old_faction: bool,
 }
 
-pub const PLAYER_TEMPLATE_RESIDUAL_SEEDS: &[PlayerTemplateResidual] = &[
-    PlayerTemplateResidual {
+pub const PLAYER_TEMPLATE_SEEDS: &[PlayerTemplateInfo] = &[
+    PlayerTemplateInfo {
         template_name: "FactionCivilian",
         side: SIDE_CIVILIAN,
         base_side: SIDE_CIVILIAN,
@@ -211,7 +211,7 @@ pub const PLAYER_TEMPLATE_RESIDUAL_SEEDS: &[PlayerTemplateResidual] = &[
         playable: false,
         old_faction: true,
     },
-    PlayerTemplateResidual {
+    PlayerTemplateInfo {
         template_name: "FactionObserver",
         side: SIDE_OBSERVER,
         base_side: SIDE_OBSERVER,
@@ -223,7 +223,7 @@ pub const PLAYER_TEMPLATE_RESIDUAL_SEEDS: &[PlayerTemplateResidual] = &[
         playable: false,
         old_faction: true,
     },
-    PlayerTemplateResidual {
+    PlayerTemplateInfo {
         template_name: "FactionAmerica",
         side: SIDE_AMERICA,
         base_side: BASE_SIDE_USA,
@@ -235,7 +235,7 @@ pub const PLAYER_TEMPLATE_RESIDUAL_SEEDS: &[PlayerTemplateResidual] = &[
         playable: true,
         old_faction: true,
     },
-    PlayerTemplateResidual {
+    PlayerTemplateInfo {
         template_name: "FactionChina",
         side: SIDE_CHINA,
         base_side: BASE_SIDE_CHINA,
@@ -247,7 +247,7 @@ pub const PLAYER_TEMPLATE_RESIDUAL_SEEDS: &[PlayerTemplateResidual] = &[
         playable: true,
         old_faction: true,
     },
-    PlayerTemplateResidual {
+    PlayerTemplateInfo {
         template_name: "FactionGLA",
         side: SIDE_GLA,
         base_side: BASE_SIDE_GLA,
@@ -259,7 +259,7 @@ pub const PLAYER_TEMPLATE_RESIDUAL_SEEDS: &[PlayerTemplateResidual] = &[
         playable: true,
         old_faction: true,
     },
-    PlayerTemplateResidual {
+    PlayerTemplateInfo {
         template_name: "FactionAmericaSuperWeaponGeneral",
         side: SIDE_AMERICA_SUPERWEAPON,
         base_side: BASE_SIDE_USA,
@@ -282,7 +282,7 @@ pub const PLAYER_TEMPLATE_RESIDUAL_SEEDS: &[PlayerTemplateResidual] = &[
         playable: true,
         old_faction: false,
     },
-    PlayerTemplateResidual {
+    PlayerTemplateInfo {
         template_name: "FactionAmericaLaserGeneral",
         side: SIDE_AMERICA_LASER,
         base_side: BASE_SIDE_USA,
@@ -305,7 +305,7 @@ pub const PLAYER_TEMPLATE_RESIDUAL_SEEDS: &[PlayerTemplateResidual] = &[
         playable: true,
         old_faction: false,
     },
-    PlayerTemplateResidual {
+    PlayerTemplateInfo {
         template_name: "FactionAmericaAirForceGeneral",
         side: SIDE_AMERICA_AIRFORCE,
         base_side: BASE_SIDE_USA,
@@ -328,7 +328,7 @@ pub const PLAYER_TEMPLATE_RESIDUAL_SEEDS: &[PlayerTemplateResidual] = &[
         playable: true,
         old_faction: false,
     },
-    PlayerTemplateResidual {
+    PlayerTemplateInfo {
         template_name: "FactionChinaTankGeneral",
         side: SIDE_CHINA_TANK,
         base_side: BASE_SIDE_CHINA,
@@ -340,7 +340,7 @@ pub const PLAYER_TEMPLATE_RESIDUAL_SEEDS: &[PlayerTemplateResidual] = &[
         playable: true,
         old_faction: false,
     },
-    PlayerTemplateResidual {
+    PlayerTemplateInfo {
         template_name: "FactionChinaInfantryGeneral",
         side: SIDE_CHINA_INFANTRY,
         base_side: BASE_SIDE_CHINA,
@@ -352,7 +352,7 @@ pub const PLAYER_TEMPLATE_RESIDUAL_SEEDS: &[PlayerTemplateResidual] = &[
         playable: true,
         old_faction: false,
     },
-    PlayerTemplateResidual {
+    PlayerTemplateInfo {
         template_name: "FactionChinaNukeGeneral",
         side: SIDE_CHINA_NUKE,
         base_side: BASE_SIDE_CHINA,
@@ -364,7 +364,7 @@ pub const PLAYER_TEMPLATE_RESIDUAL_SEEDS: &[PlayerTemplateResidual] = &[
         playable: true,
         old_faction: false,
     },
-    PlayerTemplateResidual {
+    PlayerTemplateInfo {
         template_name: "FactionGLAToxinGeneral",
         side: SIDE_GLA_TOXIN,
         base_side: BASE_SIDE_GLA,
@@ -376,7 +376,7 @@ pub const PLAYER_TEMPLATE_RESIDUAL_SEEDS: &[PlayerTemplateResidual] = &[
         playable: true,
         old_faction: false,
     },
-    PlayerTemplateResidual {
+    PlayerTemplateInfo {
         template_name: "FactionGLADemolitionGeneral",
         side: SIDE_GLA_DEMOLITION,
         base_side: BASE_SIDE_GLA,
@@ -388,7 +388,7 @@ pub const PLAYER_TEMPLATE_RESIDUAL_SEEDS: &[PlayerTemplateResidual] = &[
         playable: true,
         old_faction: false,
     },
-    PlayerTemplateResidual {
+    PlayerTemplateInfo {
         template_name: "FactionGLAStealthGeneral",
         side: SIDE_GLA_STEALTH,
         base_side: BASE_SIDE_GLA,
@@ -400,7 +400,7 @@ pub const PLAYER_TEMPLATE_RESIDUAL_SEEDS: &[PlayerTemplateResidual] = &[
         playable: true,
         old_faction: false,
     },
-    PlayerTemplateResidual {
+    PlayerTemplateInfo {
         template_name: "FactionBossGeneral",
         side: SIDE_BOSS,
         base_side: BASE_SIDE_CHINA,
@@ -415,15 +415,15 @@ pub const PLAYER_TEMPLATE_RESIDUAL_SEEDS: &[PlayerTemplateResidual] = &[
 ];
 
 /// Lookup residual player template by template name.
-pub fn find_player_template_residual(name: &str) -> Option<&'static PlayerTemplateResidual> {
-    PLAYER_TEMPLATE_RESIDUAL_SEEDS
+pub fn find_player_template_info(name: &str) -> Option<&'static PlayerTemplateInfo> {
+    PLAYER_TEMPLATE_SEEDS
         .iter()
         .find(|t| t.template_name == name)
 }
 
 /// Lookup residual player template by Side string.
-pub fn find_player_template_by_side(side: &str) -> Option<&'static PlayerTemplateResidual> {
-    PLAYER_TEMPLATE_RESIDUAL_SEEDS
+pub fn find_player_template_by_side(side: &str) -> Option<&'static PlayerTemplateInfo> {
+    PLAYER_TEMPLATE_SEEDS
         .iter()
         .find(|t| t.side == side)
 }
@@ -432,7 +432,7 @@ pub fn find_player_template_by_side(side: &str) -> Option<&'static PlayerTemplat
 // 3. Starting cash residual (+ difficulty-related residual)
 // ---------------------------------------------------------------------------
 
-/// GameData.ini DefaultStartingCash residual.
+/// GameData.ini DefaultStartingCash.
 #[cfg(test)]
 pub const DEFAULT_STARTING_CASH: u32 = 10_000;
 
@@ -444,7 +444,7 @@ pub const MULTIPLAYER_STARTING_CASH_CHOICES: &[u32] = &[5_000, 10_000, 20_000, 5
 #[cfg(test)]
 pub const MULTIPLAYER_DEFAULT_STARTING_CASH: u32 = 10_000;
 
-/// PlayerTemplate StartMoney residual (all factions deposit **0**; lobby cash wins).
+/// PlayerTemplate StartMoney (all factions deposit **0**; lobby cash wins).
 #[cfg(test)]
 pub const PLAYER_TEMPLATE_START_MONEY: u32 = 0;
 
@@ -499,7 +499,7 @@ pub fn solo_weapon_bonus_condition(is_human: bool, difficulty: AIDifficulty) -> 
     (base as u8) + diff_idx
 }
 
-/// Effective starting cash residual: multiplayer choice if valid, else default.
+/// Effective starting cash: multiplayer choice if valid, else default.
 #[cfg(test)]
 pub fn effective_starting_cash(choice: Option<u32>) -> u32 {
     match choice {
@@ -514,7 +514,7 @@ pub fn effective_starting_cash(choice: Option<u32>) -> u32 {
 
 /// AIData SideInfo residual for skirmish AI personality / gatherers / defenses.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct SkirmishAiSideInfoResidual {
+pub struct SkirmishAiSideInfo {
     pub side: &'static str,
     pub resource_gatherers_easy: u32,
     pub resource_gatherers_normal: u32,
@@ -525,8 +525,8 @@ pub struct SkirmishAiSideInfoResidual {
 }
 
 /// AIData SideInfo residual seeds (base + ZH generals with SideInfo blocks).
-pub const SKIRMISH_AI_SIDE_INFO_RESIDUAL: &[SkirmishAiSideInfoResidual] = &[
-    SkirmishAiSideInfoResidual {
+pub const SKIRMISH_AI_SIDE_INFO: &[SkirmishAiSideInfo] = &[
+    SkirmishAiSideInfo {
         side: SIDE_AMERICA,
         resource_gatherers_easy: 2,
         resource_gatherers_normal: 2,
@@ -535,7 +535,7 @@ pub const SKIRMISH_AI_SIDE_INFO_RESIDUAL: &[SkirmishAiSideInfoResidual] = &[
         skill_set1_first: "SCIENCE_PaladinTank",
         skill_set2_first: "SCIENCE_PaladinTank",
     },
-    SkirmishAiSideInfoResidual {
+    SkirmishAiSideInfo {
         side: SIDE_CHINA,
         resource_gatherers_easy: 2,
         resource_gatherers_normal: 2,
@@ -544,7 +544,7 @@ pub const SKIRMISH_AI_SIDE_INFO_RESIDUAL: &[SkirmishAiSideInfoResidual] = &[
         skill_set1_first: "SCIENCE_NukeLauncher",
         skill_set2_first: "SCIENCE_RedGuardTraining",
     },
-    SkirmishAiSideInfoResidual {
+    SkirmishAiSideInfo {
         side: SIDE_GLA,
         resource_gatherers_easy: 5,
         resource_gatherers_normal: 5,
@@ -553,7 +553,7 @@ pub const SKIRMISH_AI_SIDE_INFO_RESIDUAL: &[SkirmishAiSideInfoResidual] = &[
         skill_set1_first: "SCIENCE_ScudLauncher",
         skill_set2_first: "SCIENCE_ScudLauncher",
     },
-    SkirmishAiSideInfoResidual {
+    SkirmishAiSideInfo {
         side: SIDE_AMERICA_AIRFORCE,
         resource_gatherers_easy: 2,
         resource_gatherers_normal: 2,
@@ -562,7 +562,7 @@ pub const SKIRMISH_AI_SIDE_INFO_RESIDUAL: &[SkirmishAiSideInfoResidual] = &[
         skill_set1_first: "AirF_SCIENCE_A10ThunderboltMissileStrike1",
         skill_set2_first: "SCIENCE_SpectreGunship1",
     },
-    SkirmishAiSideInfoResidual {
+    SkirmishAiSideInfo {
         side: SIDE_AMERICA_LASER,
         resource_gatherers_easy: 2,
         resource_gatherers_normal: 2,
@@ -571,7 +571,7 @@ pub const SKIRMISH_AI_SIDE_INFO_RESIDUAL: &[SkirmishAiSideInfoResidual] = &[
         skill_set1_first: "SCIENCE_StealthFighter",
         skill_set2_first: "SCIENCE_StealthFighter",
     },
-    SkirmishAiSideInfoResidual {
+    SkirmishAiSideInfo {
         side: SIDE_AMERICA_SUPERWEAPON,
         resource_gatherers_easy: 2,
         resource_gatherers_normal: 2,
@@ -580,7 +580,7 @@ pub const SKIRMISH_AI_SIDE_INFO_RESIDUAL: &[SkirmishAiSideInfoResidual] = &[
         skill_set1_first: "SCIENCE_StealthFighter",
         skill_set2_first: "SCIENCE_StealthFighter",
     },
-    SkirmishAiSideInfoResidual {
+    SkirmishAiSideInfo {
         side: SIDE_CHINA_TANK,
         resource_gatherers_easy: 2,
         resource_gatherers_normal: 2,
@@ -589,7 +589,7 @@ pub const SKIRMISH_AI_SIDE_INFO_RESIDUAL: &[SkirmishAiSideInfoResidual] = &[
         skill_set1_first: "SCIENCE_BattlemasterTraining",
         skill_set2_first: "SCIENCE_BattlemasterTraining",
     },
-    SkirmishAiSideInfoResidual {
+    SkirmishAiSideInfo {
         side: SIDE_CHINA_INFANTRY,
         resource_gatherers_easy: 2,
         resource_gatherers_normal: 2,
@@ -598,7 +598,7 @@ pub const SKIRMISH_AI_SIDE_INFO_RESIDUAL: &[SkirmishAiSideInfoResidual] = &[
         skill_set1_first: "Infa_SCIENCE_RedGuardTraining",
         skill_set2_first: "Infa_SCIENCE_RedGuardTraining",
     },
-    SkirmishAiSideInfoResidual {
+    SkirmishAiSideInfo {
         side: SIDE_CHINA_NUKE,
         resource_gatherers_easy: 2,
         resource_gatherers_normal: 2,
@@ -607,7 +607,7 @@ pub const SKIRMISH_AI_SIDE_INFO_RESIDUAL: &[SkirmishAiSideInfoResidual] = &[
         skill_set1_first: "SCIENCE_RedGuardTraining",
         skill_set2_first: "SCIENCE_RedGuardTraining",
     },
-    SkirmishAiSideInfoResidual {
+    SkirmishAiSideInfo {
         side: SIDE_GLA_DEMOLITION,
         resource_gatherers_easy: 5,
         resource_gatherers_normal: 5,
@@ -616,7 +616,7 @@ pub const SKIRMISH_AI_SIDE_INFO_RESIDUAL: &[SkirmishAiSideInfoResidual] = &[
         skill_set1_first: "SCIENCE_ScudLauncher",
         skill_set2_first: "SCIENCE_ScudLauncher",
     },
-    SkirmishAiSideInfoResidual {
+    SkirmishAiSideInfo {
         side: SIDE_GLA_STEALTH,
         resource_gatherers_easy: 5,
         resource_gatherers_normal: 5,
@@ -625,7 +625,7 @@ pub const SKIRMISH_AI_SIDE_INFO_RESIDUAL: &[SkirmishAiSideInfoResidual] = &[
         skill_set1_first: "Slth_SCIENCE_GPSScrambler",
         skill_set2_first: "Slth_SCIENCE_GPSScrambler",
     },
-    SkirmishAiSideInfoResidual {
+    SkirmishAiSideInfo {
         side: SIDE_GLA_TOXIN,
         resource_gatherers_easy: 5,
         resource_gatherers_normal: 5,
@@ -645,7 +645,7 @@ pub fn host_personality_for_team(team: Team) -> AIPersonality {
 /// Resource gatherer residual for side + difficulty (AIData SideInfo).
 #[cfg(test)]
 pub fn resource_gatherers_for_side_difficulty(side: &str, diff: AIDifficulty) -> Option<u32> {
-    let info = SKIRMISH_AI_SIDE_INFO_RESIDUAL
+    let info = SKIRMISH_AI_SIDE_INFO
         .iter()
         .find(|s| s.side == side)?;
     Some(match diff {
@@ -665,7 +665,7 @@ pub const VICTORY_NO_BUILDINGS_BIT: u32 = 1;
 /// C++ VictoryType::VICTORY_NOUNITS residual value.
 #[cfg(test)]
 pub const VICTORY_NO_UNITS_BIT: u32 = 2;
-/// C++ default m_victoryConditions residual: both flags set.
+/// C++ default m_victoryConditions: both flags set.
 #[cfg(test)]
 pub const VICTORY_DEFAULT_MASK: u32 = VICTORY_NO_BUILDINGS_BIT | VICTORY_NO_UNITS_BIT;
 
@@ -707,24 +707,24 @@ mod tests {
     #[test]
     fn factions_map_to_their_authored_base_sides() {
         assert!({
-            FACTION_SIDE_RESIDUAL_TABLE.len() == PLAYER_TEMPLATE_COUNT_RESIDUAL
-                && FACTION_SIDE_RESIDUAL_TABLE
+            FACTION_SIDE_TABLE.len() == PLAYER_TEMPLATE_COUNT
+                && FACTION_SIDE_TABLE
                     .iter()
                     .filter(|&&(_, _, _, playable, _)| playable)
                     .count()
-                    == PLAYABLE_FACTION_COUNT_RESIDUAL
-                && FACTION_SIDE_RESIDUAL_TABLE
+                    == PLAYABLE_FACTION_COUNT
+                && FACTION_SIDE_TABLE
                     .iter()
                     .filter(|&&(_, _, _, playable, old)| playable && old)
                     .count()
-                    == OLD_PLAYABLE_FACTION_COUNT_RESIDUAL
-                && FACTION_SIDE_RESIDUAL_TABLE
+                    == OLD_PLAYABLE_FACTION_COUNT
+                && FACTION_SIDE_TABLE
                     .iter()
                     .filter(|&&(_, _, _, playable, old)| playable && !old)
                     .count()
-                    == ZH_PLAYABLE_FACTION_COUNT_RESIDUAL
-                && OLD_PLAYABLE_FACTION_COUNT_RESIDUAL + ZH_PLAYABLE_FACTION_COUNT_RESIDUAL
-                    == PLAYABLE_FACTION_COUNT_RESIDUAL
+                    == ZH_PLAYABLE_FACTION_COUNT
+                && OLD_PLAYABLE_FACTION_COUNT + ZH_PLAYABLE_FACTION_COUNT
+                    == PLAYABLE_FACTION_COUNT
                 && base_side_for_display_side(SIDE_AMERICA) == Some(BASE_SIDE_USA)
                 && base_side_for_display_side(SIDE_CHINA) == Some(BASE_SIDE_CHINA)
                 && base_side_for_display_side(SIDE_GLA) == Some(BASE_SIDE_GLA)
@@ -759,11 +759,11 @@ mod tests {
     #[test]
     fn player_templates_supply_authored_starting_assets() {
         assert!({
-            PLAYER_TEMPLATE_RESIDUAL_SEEDS.len() == PLAYER_TEMPLATE_COUNT_RESIDUAL
-                && FACTION_SIDE_RESIDUAL_TABLE.len() == PLAYER_TEMPLATE_RESIDUAL_SEEDS.len()
-                && PLAYER_TEMPLATE_RESIDUAL_SEEDS
+            PLAYER_TEMPLATE_SEEDS.len() == PLAYER_TEMPLATE_COUNT
+                && FACTION_SIDE_TABLE.len() == PLAYER_TEMPLATE_SEEDS.len()
+                && PLAYER_TEMPLATE_SEEDS
                     .iter()
-                    .zip(FACTION_SIDE_RESIDUAL_TABLE.iter())
+                    .zip(FACTION_SIDE_TABLE.iter())
                     .all(|(pt, &(name, side, base, playable, old))| {
                         pt.template_name == name
                             && pt.side == side
@@ -771,7 +771,7 @@ mod tests {
                             && pt.playable == playable
                             && pt.old_faction == old
                     })
-                && find_player_template_residual("FactionAmerica")
+                && find_player_template_info("FactionAmerica")
                     .map(|t| {
                         t.starting_building == "AmericaCommandCenter"
                             && t.starting_unit0 == "AmericaVehicleDozer"
@@ -779,14 +779,14 @@ mod tests {
                             && t.shortcut_button_count == 10
                     })
                     .unwrap_or(false)
-                && find_player_template_residual("FactionChina")
+                && find_player_template_info("FactionChina")
                     .map(|t| {
                         t.starting_building == "ChinaCommandCenter"
                             && t.starting_unit0 == "ChinaVehicleDozer"
                             && t.intrinsic_science == "SCIENCE_CHINA"
                     })
                     .unwrap_or(false)
-                && find_player_template_residual("FactionGLA")
+                && find_player_template_info("FactionGLA")
                     .map(|t| {
                         t.starting_building == "GLACommandCenter"
                             && t.starting_unit0 == "GLAInfantryWorker"
@@ -794,14 +794,14 @@ mod tests {
                     })
                     .unwrap_or(false)
                 // Superweapon / AirForce residual shortcut button count **11**.
-                && find_player_template_residual("FactionAmericaSuperWeaponGeneral")
+                && find_player_template_info("FactionAmericaSuperWeaponGeneral")
                     .map(|t| t.shortcut_button_count == 11)
                     .unwrap_or(false)
-                && find_player_template_residual("FactionAmericaAirForceGeneral")
+                && find_player_template_info("FactionAmericaAirForceGeneral")
                     .map(|t| t.shortcut_button_count == 11)
                     .unwrap_or(false)
                 // Boss residual shortcut button count **9**.
-                && find_player_template_residual("FactionBossGeneral")
+                && find_player_template_info("FactionBossGeneral")
                     .map(|t| t.shortcut_button_count == 9 && t.base_side == BASE_SIDE_CHINA)
                     .unwrap_or(false)
                 // Prefixed starting building residual for ZH generals.
@@ -814,11 +814,11 @@ mod tests {
                 && find_player_template_by_side(SIDE_GLA_STEALTH)
                     .map(|t| t.starting_building.starts_with("Slth_"))
                     .unwrap_or(false)
-                // Civilian / Observer residual: not playable, no starting building.
-                && find_player_template_residual("FactionCivilian")
+                // Civilian / Observer: not playable, no starting building.
+                && find_player_template_info("FactionCivilian")
                     .map(|t| !t.playable && t.starting_building.is_empty())
                     .unwrap_or(false)
-                && find_player_template_residual("FactionObserver")
+                && find_player_template_info("FactionObserver")
                     .map(|t| !t.playable && t.starting_building.is_empty())
                     .unwrap_or(false)
         });
@@ -862,8 +862,8 @@ mod tests {
     #[test]
     fn skirmish_ai_personality_and_gatherers_follow_side_and_difficulty() {
         assert!({
-            SKIRMISH_AI_SIDE_INFO_RESIDUAL.len() == 12
-                // Base side gatherer residual: USA/China **2**, GLA **5**.
+            SKIRMISH_AI_SIDE_INFO.len() == 12
+                // Base side gatherer: USA/China **2**, GLA **5**.
                 && resource_gatherers_for_side_difficulty(SIDE_AMERICA, AIDifficulty::Medium) == Some(2)
                 && resource_gatherers_for_side_difficulty(SIDE_CHINA, AIDifficulty::Hard) == Some(2)
                 && resource_gatherers_for_side_difficulty(SIDE_GLA, AIDifficulty::Easy) == Some(5)
@@ -871,43 +871,43 @@ mod tests {
                 && resource_gatherers_for_side_difficulty(SIDE_AMERICA_AIRFORCE, AIDifficulty::Easy)
                     == Some(2)
                 // Base defense residual anchors.
-                && SKIRMISH_AI_SIDE_INFO_RESIDUAL
+                && SKIRMISH_AI_SIDE_INFO
                     .iter()
                     .find(|s| s.side == SIDE_AMERICA)
                     .map(|s| s.base_defense_structure1 == "AmericaPatriotBattery")
                     .unwrap_or(false)
-                && SKIRMISH_AI_SIDE_INFO_RESIDUAL
+                && SKIRMISH_AI_SIDE_INFO
                     .iter()
                     .find(|s| s.side == SIDE_CHINA)
                     .map(|s| s.base_defense_structure1 == "ChinaGattlingCannon")
                     .unwrap_or(false)
-                && SKIRMISH_AI_SIDE_INFO_RESIDUAL
+                && SKIRMISH_AI_SIDE_INFO
                     .iter()
                     .find(|s| s.side == SIDE_GLA)
                     .map(|s| s.base_defense_structure1 == "GLAStingerSite")
                     .unwrap_or(false)
-                && SKIRMISH_AI_SIDE_INFO_RESIDUAL
+                && SKIRMISH_AI_SIDE_INFO
                     .iter()
                     .find(|s| s.side == SIDE_CHINA_TANK)
                     .map(|s| s.base_defense_structure1.starts_with("Tank_"))
                     .unwrap_or(false)
-                && SKIRMISH_AI_SIDE_INFO_RESIDUAL
+                && SKIRMISH_AI_SIDE_INFO
                     .iter()
                     .find(|s| s.side == SIDE_GLA_STEALTH)
                     .map(|s| s.base_defense_structure1.starts_with("Slth_"))
                     .unwrap_or(false)
                 // SkillSet residual first science anchors.
-                && SKIRMISH_AI_SIDE_INFO_RESIDUAL
+                && SKIRMISH_AI_SIDE_INFO
                     .iter()
                     .find(|s| s.side == SIDE_AMERICA)
                     .map(|s| s.skill_set1_first == "SCIENCE_PaladinTank")
                     .unwrap_or(false)
-                && SKIRMISH_AI_SIDE_INFO_RESIDUAL
+                && SKIRMISH_AI_SIDE_INFO
                     .iter()
                     .find(|s| s.side == SIDE_CHINA)
                     .map(|s| s.skill_set1_first == "SCIENCE_NukeLauncher")
                     .unwrap_or(false)
-                && SKIRMISH_AI_SIDE_INFO_RESIDUAL
+                && SKIRMISH_AI_SIDE_INFO
                     .iter()
                     .find(|s| s.side == SIDE_GLA)
                     .map(|s| s.skill_set1_first == "SCIENCE_ScudLauncher")

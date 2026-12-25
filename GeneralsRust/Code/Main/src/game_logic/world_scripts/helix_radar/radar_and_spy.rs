@@ -1,6 +1,6 @@
 impl GameLogic {
     // -----------------------------------------------------------------------
-    // RadarScan / RadarVanScan FOW temporary-reveal residual
+    // RadarScan / RadarVanScan FOW temporary-reveal
     // Fail-closed: not full OCL RadarVanPing / DynamicShroudClearingRangeUpdate.
     // -----------------------------------------------------------------------
 
@@ -9,7 +9,7 @@ impl GameLogic {
         &self.radar_scans
     }
 
-    /// Activate RadarScan residual: temporary FOW reveal at `location`.
+    /// Activate RadarScan: temporary FOW reveal at `location`.
     ///
     /// Matches retail SpecialPowerRadarVanScan / RadarVanPing radius (150) and
     /// lifetime residual (10000 ms → 300 frames). Uses ShroudManager
@@ -115,7 +115,7 @@ impl GameLogic {
         fow_reveal_ok || self.radar_scans.activations() > 0
     }
 
-    /// Advance RadarScan residual: shrink FOW + expire + undo.
+    /// Advance RadarScan: shrink FOW + expire + undo.
     #[cfg(test)]
     pub(in super::super) fn update_radar_scans(&mut self) {
         self.update_radar_scans_with_effects(&mut Default::default());
@@ -136,7 +136,7 @@ impl GameLogic {
     }
 
     // -----------------------------------------------------------------------
-    // SpySatellite FOW temporary-reveal residual
+    // SpySatellite FOW temporary-reveal
     // Fail-closed: not full OCL SpySatellitePing / DynamicShroudClearingRangeUpdate.
     // -----------------------------------------------------------------------
 
@@ -424,7 +424,7 @@ impl GameLogic {
     }
 
     #[cfg(test)]
-    /// Advance SpySatellite residual: DynamicShroud grow/shrink + expire + undo.
+    /// Advance SpySatellite: DynamicShroud grow/shrink + expire + undo.
     pub(in super::super) fn update_spy_satellites(&mut self) {
         self.update_spy_satellites_with_effects(&mut Default::default());
     }

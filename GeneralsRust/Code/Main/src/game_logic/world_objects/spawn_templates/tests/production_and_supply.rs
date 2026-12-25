@@ -531,7 +531,7 @@ End
 
 #[test]
 fn burton_charge_unpacks_then_plants_then_flees() {
-    use crate::game_logic::host_hero_abilities::LeftoverSaPhase;
+    use crate::game_logic::host_hero_abilities::SpecialAbilityPhase;
 
     // SpecialAbilityUpdate.cpp:391-400 faces before entering unpack;
     // :614-640 counts unpack frames only after that phase begins.
@@ -654,12 +654,12 @@ End
     assert_eq!(
         logic
             .hero_abilities()
-            .leftover_channel(burton_id)
+            .ability_channel(burton_id)
             .map(|channel| channel.phase),
-        Some(LeftoverSaPhase::Facing)
+        Some(SpecialAbilityPhase::Facing)
     );
     assert_eq!(
-        logic.mine_residual_places(),
+        logic.mine_places(),
         0,
         "UnpackTime 200ms must delay plant"
     );
@@ -675,20 +675,20 @@ End
         logic
             .update_ai(&[burton_id, target_id], FRAME_DT)
             .expect("receiving AI operation succeeds");
-        assert_eq!(logic.mine_residual_places(), 0, "no plant while facing");
+        assert_eq!(logic.mine_places(), 0, "no plant while facing");
         if logic
             .hero_abilities()
-            .leftover_channel(burton_id)
-            .is_some_and(|channel| channel.phase == LeftoverSaPhase::Unpacking)
+            .ability_channel(burton_id)
+            .is_some_and(|channel| channel.phase == SpecialAbilityPhase::Unpacking)
         {
             break;
         }
     }
     let unpack = logic
         .hero_abilities()
-        .leftover_channel(burton_id)
+        .ability_channel(burton_id)
         .expect("facing must reach the authored unpack phase");
-    assert_eq!(unpack.phase, LeftoverSaPhase::Unpacking);
+    assert_eq!(unpack.phase, SpecialAbilityPhase::Unpacking);
     assert!((unpack.remaining_seconds - 0.2).abs() < 0.000_1);
 
     // Five frames are still short of 200ms. The sixth ends unpack and
@@ -699,16 +699,16 @@ End
             .update_ai(&[burton_id, target_id], FRAME_DT)
             .expect("receiving AI operation succeeds");
         assert_eq!(
-            logic.mine_residual_places(),
+            logic.mine_places(),
             0,
             "charge must not plant before the full 200ms unpack"
         );
         assert_eq!(
             logic
                 .hero_abilities()
-                .leftover_channel(burton_id)
+                .ability_channel(burton_id)
                 .map(|channel| channel.phase),
-            Some(LeftoverSaPhase::Unpacking)
+            Some(SpecialAbilityPhase::Unpacking)
         );
     }
     logic.frame += 1;
@@ -716,7 +716,7 @@ End
         .update_ai(&[burton_id, target_id], FRAME_DT)
         .expect("receiving AI operation succeeds");
     assert!(
-        logic.mine_residual_places() >= 1,
+        logic.mine_places() >= 1,
         "charge plants after UnpackTime"
     );
     let fleeing = logic.host_object(burton_id).expect("flee order");

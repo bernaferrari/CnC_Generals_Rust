@@ -1,7 +1,7 @@
 use super::*;
 
 #[test]
-fn tunnel_network_residual_flags_and_capacity_installed() {
+fn tunnel_network_flags_and_capacity_installed() {
     let mut game_logic = GameLogic::new();
     let tunnel_id = create_test_tunnel_network(&mut game_logic, Vec3::new(0.0, 0.0, 0.0));
     let tunnel = game_logic.host_object(tunnel_id).expect("tunnel");
@@ -14,7 +14,7 @@ fn tunnel_network_residual_flags_and_capacity_installed() {
 }
 
 #[test]
-fn tunnel_network_residual_enter_sets_garrisoned_and_shared_pool() {
+fn tunnel_network_enter_sets_garrisoned_and_shared_pool() {
     use crate::command_system::{CommandType, GameCommand};
 
     let mut game_logic = GameLogic::new();
@@ -57,10 +57,10 @@ fn tunnel_network_residual_enter_sets_garrisoned_and_shared_pool() {
     assert_eq!(infantry.ai_state(), AIState::Docked);
     assert_eq!(infantry.contained_by, Some(tunnel_id));
     assert!(!infantry.can_move());
-    assert_eq!(game_logic.tunnel_network_residual_enters(), 1);
+    assert_eq!(game_logic.tunnel_network_enters(), 1);
     assert!(
         game_logic
-            .tunnel_network_residual()
+            .tunnel_network_registry()
             .is_in_network(pool_key, infantry_id)
     );
 }
@@ -100,7 +100,7 @@ fn tunnel_control_bar_inventory_is_shared_player_pool() {
 }
 
 #[test]
-fn tunnel_network_residual_cross_exit_enter_a_evacuate_b() {
+fn tunnel_network_cross_exit_enter_a_evacuate_b() {
     use crate::command_system::{CommandType, GameCommand};
 
     let mut game_logic = GameLogic::new();
@@ -134,8 +134,8 @@ fn tunnel_network_residual_cross_exit_enter_a_evacuate_b() {
         game_logic.host_object(infantry_id).unwrap().ai_state(),
         AIState::Docked
     );
-    assert_eq!(game_logic.tunnel_network_residual_enters(), 1);
-    assert_eq!(game_logic.tunnel_network_residual_cross_exits(), 0);
+    assert_eq!(game_logic.tunnel_network_enters(), 1);
+    assert_eq!(game_logic.tunnel_network_cross_exits(), 0);
 
     // Evacuate B dumps shared pool at B (cross-tunnel residual).
     game_logic.queue_command(GameCommand {
@@ -180,12 +180,12 @@ fn tunnel_network_residual_cross_exit_enter_a_evacuate_b() {
             .contains(&infantry_id),
         "entry tunnel A capacity freed"
     );
-    assert_eq!(game_logic.tunnel_network_residual_exits(), 1);
-    assert_eq!(game_logic.tunnel_network_residual_cross_exits(), 1);
+    assert_eq!(game_logic.tunnel_network_exits(), 1);
+    assert_eq!(game_logic.tunnel_network_cross_exits(), 1);
 }
 
 #[test]
-fn tunnel_network_residual_shared_capacity_full_rejects_enter() {
+fn tunnel_network_shared_capacity_full_rejects_enter() {
     use crate::command_system::{CommandType, GameCommand};
 
     let mut game_logic = GameLogic::new();
@@ -230,12 +230,12 @@ fn tunnel_network_residual_shared_capacity_full_rejects_enter() {
             .update_ai(&[id, tunnel_a, tunnel_b], 1.0 / 30.0)
             .expect("receiving AI operation succeeds");
     }
-    assert_eq!(game_logic.tunnel_network_residual_enters() as usize, cap);
+    assert_eq!(game_logic.tunnel_network_enters() as usize, cap);
     let pool_key = game_logic
         .host_object(tunnel_a)
         .expect("tunnel a")
         .tunnel_system_key();
-    assert!(!game_logic.tunnel_network_residual().has_capacity(pool_key));
+    assert!(!game_logic.tunnel_network_registry().has_capacity(pool_key));
 
     let overflow = game_logic
         .create_object("TestInfantry", Team::GLA, Vec3::new(3.0, 0.0, 0.0))
@@ -262,14 +262,14 @@ fn tunnel_network_residual_shared_capacity_full_rejects_enter() {
         "11th unit must not enter shared tunnel pool"
     );
     assert_eq!(
-        game_logic.tunnel_network_residual_enters() as usize,
+        game_logic.tunnel_network_enters() as usize,
         cap,
         "enter counter must not grow past capacity"
     );
 }
 
 #[test]
-fn tunnel_network_residual_rejects_aircraft() {
+fn tunnel_network_rejects_aircraft() {
     use crate::command_system::{CommandType, GameCommand};
 
     let mut game_logic = GameLogic::new();
@@ -297,5 +297,5 @@ fn tunnel_network_residual_rejects_aircraft() {
         AIState::Entering,
         "aircraft must not enter tunnel residual"
     );
-    assert_eq!(game_logic.tunnel_network_residual_enters(), 0);
+    assert_eq!(game_logic.tunnel_network_enters(), 0);
 }

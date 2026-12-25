@@ -194,7 +194,7 @@ impl GameLogic {
         {
             base_goal.y = height;
         }
-        let mut goal = leftover_apply_wander_group_offset(base_goal, offset);
+        let mut goal = apply_wander_group_offset(base_goal, offset);
         if on_wall {
             if !self.pathfinding_system.is_point_on_wall(goal) {
                 goal = base_goal;
@@ -300,7 +300,7 @@ impl GameLogic {
             // decrements/queries the repulsor timer, including after failure.
             let (timer, scan) = step_repulsor_timer(can_be_repulsed, panic.timer, panic.wait_frames);
             panic.timer = timer;
-            if scan && leftover_wander_has_repulsor(self, id, vision) {
+            if scan && wander_has_repulsor(self, id, vision) {
                 let _ = self.host_wander_fail_to_repulse(id);
                 continue;
             }

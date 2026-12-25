@@ -518,9 +518,9 @@ fn construction_complete_clears_after_duration() {
 }
 
 #[test]
-fn illegal_placement_lbc_message_residual_nonempty() {
+fn illegal_placement_lbc_message_nonempty() {
     use crate::game_logic::host_production_buildable_command_residual::{
-        LBC_OBJECTS_IN_THE_WAY, LBC_OK, lbc_help_message_residual,
+        LBC_OBJECTS_IN_THE_WAY, LBC_OK, lbc_help_message,
     };
     use crate::game_logic::{KindOf, Team, ThingTemplate};
     let mut logic = GameLogic::new();
@@ -542,7 +542,7 @@ fn illegal_placement_lbc_message_residual_nonempty() {
     let _ = blocker;
     let code = logic.legal_build_code_at(Team::USA, glam::Vec3::ZERO, "AmericaBarracks");
     assert_ne!(code, LBC_OK, "stacking should fail residual");
-    let msg = lbc_help_message_residual(code);
+    let msg = lbc_help_message(code);
     assert!(
         !msg.is_empty(),
         "illegal LBC needs help residual, code={code}"
@@ -573,7 +573,7 @@ fn a_wreck_does_not_stand_in_the_way_of_a_building() {
 }
 
 #[test]
-fn structure_placement_rejects_no_clear_path_residual() {
+fn structure_placement_rejects_no_clear_path() {
     use crate::game_logic::host_production_buildable_command_residual::{
         LBC_NO_CLEAR_PATH, LBC_OK,
     };
@@ -685,14 +685,14 @@ fn structure_placement_rejects_no_clear_path_residual() {
 }
 
 #[test]
-fn structure_placement_rejects_not_flat_enough_residual() {
+fn structure_placement_rejects_not_flat_enough() {
     use crate::game_logic::host_production_buildable_command_residual::{
-        LBC_NOT_FLAT_ENOUGH, LBC_OK, footprint_height_delta_residual,
+        LBC_NOT_FLAT_ENOUGH, LBC_OK, footprint_height_delta,
     };
-    use crate::game_logic::host_structure_economy_residual::ALLOWED_HEIGHT_VARIATION_FOR_BUILDING;
+    use crate::game_logic::host_structure_economy::ALLOWED_HEIGHT_VARIATION_FOR_BUILDING;
     use crate::game_logic::{KindOf, Team, ThingTemplate};
     assert!((ALLOWED_HEIGHT_VARIATION_FOR_BUILDING - 10.0).abs() < 0.01);
-    assert!((footprint_height_delta_residual(&[0.0, 12.0]) - 12.0).abs() < 0.01);
+    assert!((footprint_height_delta(&[0.0, 12.0]) - 12.0).abs() < 0.01);
 
     let mut logic = GameLogic::new();
     ensure_test_player_for_team(&mut logic, Team::USA);
@@ -740,7 +740,7 @@ fn structure_placement_rejects_not_flat_enough_residual() {
         "expected not-flat residual, got {code}/{code_mid}"
     );
 
-    // Flat far-left pad residual.
+    // Flat far-left pad.
     let flat = glam::Vec3::new(-80.0, 0.0, 0.0);
     assert_eq!(
         logic.legal_build_code_at(Team::USA, flat, "TestFlatBarracks"),
@@ -909,13 +909,13 @@ fn structure_placement_rejects_restricted_base_terrain_on_flat_walkable_ground()
 }
 
 #[test]
-fn structure_placement_rejects_shrouded_location_residual() {
+fn structure_placement_rejects_shrouded_location() {
     use crate::game_logic::host_production_buildable_command_residual::{
-        LBC_OK, LBC_SHROUD, cell_shroud_blocks_build_residual,
+        LBC_OK, LBC_SHROUD, cell_shroud_blocks_build,
     };
     use crate::game_logic::{KindOf, Team, ThingTemplate};
-    assert!(cell_shroud_blocks_build_residual(false));
-    assert!(!cell_shroud_blocks_build_residual(true));
+    assert!(cell_shroud_blocks_build(false));
+    assert!(!cell_shroud_blocks_build(true));
 
     let mut logic = GameLogic::new();
     ensure_test_player_for_team(&mut logic, Team::USA);
@@ -987,15 +987,15 @@ fn structure_placement_rejects_shrouded_location_residual() {
 }
 
 #[test]
-fn structure_placement_rejects_map_edge_residual() {
+fn structure_placement_rejects_map_edge() {
     use crate::game_logic::host_production_buildable_command_residual::LBC_RESTRICTED_TERRAIN;
-    use crate::game_logic::host_structure_economy_residual::MIN_DIST_FROM_EDGE_OF_MAP_FOR_BUILD;
+    use crate::game_logic::host_structure_economy::MIN_DIST_FROM_EDGE_OF_MAP_FOR_BUILD;
     use crate::game_logic::{KindOf, Team, ThingTemplate};
     assert!((MIN_DIST_FROM_EDGE_OF_MAP_FOR_BUILD - 30.0).abs() < 0.01);
 
     let mut logic = GameLogic::new();
     ensure_test_player_for_team(&mut logic, Team::USA);
-    // Authoritative small map residual.
+    // Authoritative small map.
     logic.override_world_size(200.0, 200.0);
     // Shroud manager is process-global; these residuals are independent of
     // shroud, so pin fog off for deterministic parallel runs.
@@ -1035,11 +1035,11 @@ fn structure_placement_rejects_map_edge_residual() {
 }
 
 #[test]
-fn supply_center_placement_rejects_too_close_to_supplies_residual() {
+fn supply_center_placement_rejects_too_close_to_supplies() {
     use crate::game_logic::host_production_buildable_command_residual::{
         LBC_OK, LBC_TOO_CLOSE_TO_SUPPLIES,
     };
-    use crate::game_logic::host_structure_economy_residual::SUPPLY_BUILD_BORDER;
+    use crate::game_logic::host_structure_economy::SUPPLY_BUILD_BORDER;
     use crate::game_logic::{KindOf, Team, ThingTemplate};
     assert!((SUPPLY_BUILD_BORDER - 20.0).abs() < 0.01);
 
@@ -1071,7 +1071,7 @@ fn supply_center_placement_rejects_too_close_to_supplies_residual() {
         .add_kind_of(KindOf::CannotBuildNearSupplies)
         .set_health(2000.0);
     logic.templates.insert("AmericaSupplyCenter".into(), sc);
-    // CC for prereq residual.
+    // CC for prereq.
     let mut cc = ThingTemplate::new("AmericaCommandCenter");
     cc.add_kind_of(KindOf::Structure)
         .add_kind_of(KindOf::CommandCenter)
@@ -1152,7 +1152,7 @@ fn supply_center_placement_rejects_too_close_to_supplies_residual() {
         ),
         LBC_OK
     );
-    // Far enough residual.
+    // Far enough.
     assert_eq!(
         logic.legal_build_code_at(
             Team::USA,
@@ -1173,7 +1173,7 @@ fn supply_center_placement_rejects_too_close_to_supplies_residual() {
 }
 
 #[test]
-fn structure_placement_rejects_objects_in_the_way_residual() {
+fn structure_placement_rejects_objects_in_the_way() {
     use crate::game_logic::host_production_buildable_command_residual::{
         LBC_OBJECTS_IN_THE_WAY, LBC_OK,
     };
@@ -1213,7 +1213,7 @@ fn structure_placement_rejects_objects_in_the_way_residual() {
             .is_ok(),
         "stacked pad still places after the executor gate"
     );
-    // Far enough residual.
+    // Far enough.
     assert_eq!(
         logic.legal_build_code_at(
             Team::USA,
@@ -1235,7 +1235,7 @@ fn structure_placement_rejects_objects_in_the_way_residual() {
 }
 
 #[test]
-fn usa_puc_tech_tree_prereq_chain_residual() {
+fn usa_puc_tech_tree_prereq_chain() {
     use crate::game_logic::host_superweapon_kindof::AMERICA_PARTICLE_CANNON_UPLINK;
     use crate::game_logic::{KindOf, Team, ThingTemplate};
 
@@ -1488,10 +1488,10 @@ fn disabled_freezes_structure_superweapon_countdown() {
             glam::Vec3::new(0.0, 0.0, 0.0),
         )
         .expect("puc");
-    // Start mid-recharge residual.
+    // Start mid-recharge.
     if let Some(o) = logic.host_object_mut(puc) {
         o.template_mut().add_kind_of(KindOf::Powered);
-        o.special_power_cooldowns
+        o.special_powers.cooldowns
             .insert(SpecialPowerType::ParticleCannon, 100.0);
         o.special_power_cooldown_remaining = 100.0;
         o.set_special_power_ready(false);
@@ -1504,7 +1504,7 @@ fn disabled_freezes_structure_superweapon_countdown() {
             &mut crate::game_logic::ObjectAudio::record(&mut Vec::new()),
         );
         let rem = o
-            .special_power_cooldowns
+            .special_powers.cooldowns
             .get(&SpecialPowerType::ParticleCannon)
             .copied()
             .unwrap_or(0.0);
@@ -1518,7 +1518,7 @@ fn disabled_freezes_structure_superweapon_countdown() {
             &mut crate::game_logic::ObjectAudio::record(&mut Vec::new()),
         );
         let rem = o
-            .special_power_cooldowns
+            .special_powers.cooldowns
             .get(&SpecialPowerType::ParticleCannon)
             .copied()
             .unwrap_or(0.0);
@@ -1535,7 +1535,7 @@ fn disabled_freezes_structure_superweapon_countdown() {
             &mut crate::game_logic::ObjectAudio::record(&mut Vec::new()),
         );
         let rem = o
-            .special_power_cooldowns
+            .special_powers.cooldowns
             .get(&SpecialPowerType::ParticleCannon)
             .copied()
             .unwrap_or(0.0);
@@ -1560,7 +1560,7 @@ fn disabled_underpowered_blocks_structure_superweapon_fire() {
     // Retail PUC authors one SpecialPowerModule (PublicTimer, not
     // SharedNSync); the ready gate requires that module evidence
     // (C++ SpecialPowerModule.cpp:88-94 ctor arms the authored reload).
-    let secs = crate::game_logic::host_special_power_enum_residual::special_power_reload_seconds(
+    let secs = crate::game_logic::host_special_power_enum::special_power_reload_seconds(
         &SpecialPowerType::ParticleCannon,
     )
     .expect("puc reload");
@@ -1585,7 +1585,7 @@ fn disabled_underpowered_blocks_structure_superweapon_fire() {
         .expect("puc");
     // Express ready (skip full recharge for fire gate residual).
     if let Some(o) = logic.host_object_mut(puc) {
-        o.special_power_cooldowns
+        o.special_powers.cooldowns
             .remove(&SpecialPowerType::ParticleCannon);
         o.special_power_cooldown_remaining = 0.0;
         o.set_special_power_ready(true);
@@ -1647,7 +1647,7 @@ fn disabled_underpowered_blocks_structure_superweapon_fire() {
 #[test]
 fn structure_superweapon_creation_starts_full_recharge() {
     use crate::command_system::SpecialPowerType;
-    use crate::game_logic::host_special_power_enum_residual::special_power_reload_seconds;
+    use crate::game_logic::host_special_power_enum::special_power_reload_seconds;
     use crate::game_logic::host_superweapon_kindof::{
         AMERICA_PARTICLE_CANNON_UPLINK, CHINA_NUCLEAR_MISSILE_LAUNCHER, GLA_SCUD_STORM,
     };
@@ -1748,7 +1748,7 @@ fn structure_superweapon_creation_starts_full_recharge() {
                     <= 0.0
         );
     }
-    // Finish construction residual.
+    // Finish construction.
     if let Some(o) = logic.host_object_mut(scud_uc) {
         o.construction_percent = 1.0;
         o.set_status_under_construction(false);
@@ -1804,7 +1804,7 @@ fn superweapon_energy_production_drains_team_power() {
         )
         .expect("plant");
     if let Some(o) = logic.host_object_mut(plant_id) {
-        // Explicit plant residual (BuildingType::PowerPlant default is also 10).
+        // Explicit plant (BuildingType::PowerPlant default is also 10).
         o.power_provided = 10;
         o.power_consumed = 0;
     }
@@ -2038,7 +2038,7 @@ fn science_purchase_expresses_shared_special_power_ready() {
 }
 
 #[test]
-fn shared_timer_ready_fires_eva_superweapon_ready_residual() {
+fn shared_timer_ready_fires_eva_superweapon_ready() {
     // Structure PublicTimer SWs (PUC/Nuke/Scud) are not SharedNSync — ready EVA
     // fires from Object::tick_timers edge (below). Shared+PublicTimer science
     // powers do not map to SuperweaponReady EVA residual families.
@@ -2082,7 +2082,7 @@ fn shared_timer_ready_fires_eva_superweapon_ready_residual() {
     }
     if let Some(o) = logic.host_object_mut(id) {
         o.set_status_disabled_underpowered(false);
-        o.special_power_cooldowns
+        o.special_powers.cooldowns
             .insert(SpecialPowerType::ParticleCannon, 0.05);
         o.special_power_cooldown_remaining = 0.05;
         o.set_special_power_ready(false);
@@ -2103,13 +2103,13 @@ fn shared_timer_ready_fires_eva_superweapon_ready_residual() {
         "structure SW ready edge must fire EVA SuperweaponReady residual"
     );
     assert!(
-        !crate::game_logic::host_special_power_enum_residual::special_power_uses_shared_synced_timer(
+        !crate::game_logic::host_special_power_enum::special_power_uses_shared_synced_timer(
             &SpecialPowerType::ParticleCannon
         ),
         "PUC is structure-bound, not SharedNSync"
     );
     assert!(
-        crate::game_logic::host_special_power_enum_residual::special_power_is_structure_bound_public_timer(
+        crate::game_logic::host_special_power_enum::special_power_is_structure_bound_public_timer(
             &SpecialPowerType::ParticleCannon
         )
     );
@@ -2188,12 +2188,12 @@ fn presentation_structure_sw_timer_uses_object_cooldown() {
 }
 
 #[test]
-fn kill_grants_player_skill_points_residual() {
-    use crate::game_logic::host_rank_ui_residual::skill_points_for_kill_residual;
+fn kill_grants_player_skill_points() {
+    use crate::game_logic::host_rank_ui::skill_points_for_kill;
     use crate::game_logic::{KindOf, Team, ThingTemplate};
-    assert_eq!(skill_points_for_kill_residual(false, false, false, 0), 20);
-    assert_eq!(skill_points_for_kill_residual(true, false, false, 0), 200);
-    assert_eq!(skill_points_for_kill_residual(false, true, false, 0), 50);
+    assert_eq!(skill_points_for_kill(false, false, false, 0), 20);
+    assert_eq!(skill_points_for_kill(true, false, false, 0), 200);
+    assert_eq!(skill_points_for_kill(false, true, false, 0), 50);
 
     let mut logic = GameLogic::new();
     ensure_test_player_for_team(&mut logic, Team::USA);
@@ -2206,7 +2206,7 @@ fn kill_grants_player_skill_points_residual() {
     if let Some(p) = logic.get_player_mut_by_team(Team::GLA) {
         p.alliance_team = 2;
     }
-    // Fresh skirmish-like SPP residual.
+    // Fresh skirmish-like SPP.
     if let Some(p) = logic.get_player_mut_by_team(Team::USA) {
         p.apply_faction_intrinsic_sciences();
         p.skill_points = 0;
@@ -2488,7 +2488,7 @@ fn science_purchase_spends_points_not_supplies() {
 }
 
 #[test]
-fn airfield_dock_reloads_countermeasures_residual() {
+fn airfield_dock_reloads_countermeasures() {
     use generals_sim::combat::countermeasures::{
         FULL_LOAD_COUNTERMEASURES, aircraft_has_countermeasures_upgrade,
     };
@@ -2547,7 +2547,7 @@ fn airfield_dock_reloads_countermeasures_residual() {
         o.set_contained_by_with_partition_owner(Some(af_id), true, fixture_partition_o);
         assert!(aircraft_has_countermeasures_upgrade(&o.applied_upgrades));
     }
-    // Exhaust flares residual.
+    // Exhaust flares.
     {
         let st = logic.countermeasures.ensure(air);
         st.available = 0;
@@ -2689,7 +2689,7 @@ fn countermeasures_diverts_projectile_direct_hits() {
 }
 
 #[test]
-fn spy_drone_dynamic_shroud_grow_pulse_residual() {
+fn spy_drone_dynamic_shroud_grow_pulse() {
     use crate::game_logic::host_spy_drone::{
         SPY_DRONE_GROW_UPDATES_TO_FINAL, SPY_DRONE_REQUIRED_SCIENCE, SPY_DRONE_TEMPLATE,
         SPY_DRONE_VISION_RANGE, spy_drone_scan_radius_after_updates,
@@ -2725,7 +2725,7 @@ fn spy_drone_dynamic_shroud_grow_pulse_residual() {
 }
 
 #[test]
-fn spy_drone_special_power_spawns_vehicle_residual() {
+fn spy_drone_special_power_spawns_vehicle() {
     use crate::command_system::SpecialPowerType;
     use crate::game_logic::host_spy_drone::{
         SPY_DRONE_REQUIRED_SCIENCE, SPY_DRONE_TEMPLATE,
@@ -2756,7 +2756,7 @@ fn spy_drone_special_power_spawns_vehicle_residual() {
             glam::Vec3::new(0.0, 0.0, 0.0),
         )
         .expect("cc");
-    // Science gate residual.
+    // Science gate.
     assert!(!logic.is_special_power_ready_for(cc1, &SpecialPowerType::SpyDrone));
     if let Some(p) = logic.get_player_mut_by_team(Team::USA) {
         p.unlock_science(SPY_DRONE_REQUIRED_SCIENCE);
@@ -2772,7 +2772,7 @@ fn spy_drone_special_power_spawns_vehicle_residual() {
         .expect("drone spawned");
     assert!(drone.is_alive());
     assert_eq!(drone.team, Team::USA);
-    // Consume shared timer residual.
+    // Consume shared timer.
     assert!(logic.consume_special_power_charge_for(cc1, &SpecialPowerType::SpyDrone));
     assert!(!logic.is_special_power_ready_for(cc1, &SpecialPowerType::SpyDrone));
 }
@@ -2824,14 +2824,14 @@ fn special_power_required_science_gates_shared_superweapons() {
         .expect("cc1");
     // DaisyCutter requires SCIENCE_DaisyCutter.
     assert!(
-        crate::game_logic::host_special_power_enum_residual::special_power_required_science(
+        crate::game_logic::host_special_power_enum::special_power_required_science(
             &SpecialPowerType::DaisyCutter
         ) == Some("SCIENCE_DaisyCutter")
     );
     assert!(!logic.is_special_power_ready_for(cc1, &SpecialPowerType::DaisyCutter));
     // SpySatellite has no RequiredScience residual — ready without unlock.
     assert!(
-        crate::game_logic::host_special_power_enum_residual::special_power_required_science(
+        crate::game_logic::host_special_power_enum::special_power_required_science(
             &SpecialPowerType::SpySatellite
         )
         .is_none()
@@ -2842,7 +2842,7 @@ fn special_power_required_science_gates_shared_superweapons() {
     // SpecialPowerModule.cpp:88-94), so the gate reads not-ready-recharging
     // rather than science-blocked.
     assert!(
-        crate::game_logic::host_special_power_enum_residual::special_power_required_science(
+        crate::game_logic::host_special_power_enum::special_power_required_science(
             &SpecialPowerType::ParticleCannon
         )
         .is_none()
@@ -2855,9 +2855,9 @@ fn special_power_required_science_gates_shared_superweapons() {
         p.unlock_science("SCIENCE_DaisyCutter");
     }
     assert!(logic.is_special_power_ready_for(cc1, &SpecialPowerType::DaisyCutter));
-    // Unit ability residual: no science gate.
+    // Unit ability: no science gate.
     assert!(
-        crate::game_logic::host_special_power_enum_residual::special_power_required_science(
+        crate::game_logic::host_special_power_enum::special_power_required_science(
             &SpecialPowerType::TankHunterTnt
         )
         .is_none()
@@ -2915,12 +2915,12 @@ fn shared_synced_special_power_timer_is_player_wide() {
         "shared synced A10 must block sibling CC"
     );
     assert!(
-        !crate::game_logic::host_special_power_enum_residual::special_power_uses_shared_synced_timer(
+        !crate::game_logic::host_special_power_enum::special_power_uses_shared_synced_timer(
             &SpecialPowerType::TankHunterTnt
         )
     );
     assert!(
-        crate::game_logic::host_special_power_enum_residual::special_power_uses_shared_synced_timer(
+        crate::game_logic::host_special_power_enum::special_power_uses_shared_synced_timer(
             &SpecialPowerType::Airstrike
         )
     );
@@ -3235,7 +3235,7 @@ fn special_power_cooldowns_are_independent_per_power() {
         "a10 should still be on 240s residual"
     );
     let a10_rem = o
-        .special_power_cooldowns
+        .special_powers.cooldowns
         .get(&SpecialPowerType::Airstrike)
         .copied()
         .unwrap_or(0.0);
@@ -3274,13 +3274,13 @@ fn exact_power_module_readiness_uses_own_timer_pause_and_inverse_progress() {
         .create_object("AmericaCommandCenterExactPower", Team::USA, glam::Vec3::ZERO)
         .expect("cc");
 
-    logic.host_object_mut(id).unwrap().authored_special_power_timers.insert(3, (3.0, 0));
+    logic.host_object_mut(id).unwrap().special_powers.authored_special_power_timers.insert(3, (3.0, 0));
     assert_eq!(logic.exact_special_power_module_readiness(id, &a10), Some((false, 0.5)));
     assert_eq!(logic.exact_special_power_module_readiness(id, &spy), Some((true, 1.0)));
 
-    logic.host_object_mut(id).unwrap().authored_special_power_timers.insert(3, (3.0, 1));
+    logic.host_object_mut(id).unwrap().special_powers.authored_special_power_timers.insert(3, (3.0, 1));
     assert_eq!(logic.exact_special_power_module_readiness(id, &a10), Some((false, 0.5)));
-    logic.host_object_mut(id).unwrap().authored_special_power_timers.insert(3, (0.0, 1));
+    logic.host_object_mut(id).unwrap().special_powers.authored_special_power_timers.insert(3, (0.0, 1));
     assert_eq!(
         logic.exact_special_power_module_readiness(id, &a10),
         Some((false, 0.99999)),
@@ -3290,9 +3290,9 @@ fn exact_power_module_readiness_uses_own_timer_pause_and_inverse_progress() {
 }
 
 #[test]
-fn special_power_reload_seconds_uses_retail_residual_table() {
+fn special_power_reload_seconds_uses_retail_table() {
     use crate::command_system::SpecialPowerType;
-    use crate::game_logic::host_special_power_enum_residual::special_power_reload_seconds;
+    use crate::game_logic::host_special_power_enum::special_power_reload_seconds;
     use crate::game_logic::host_tank_hunter::TNT_RELOAD_MS;
     use crate::game_logic::special_power_strikes::A10_STRIKE_RELOAD_MS;
     assert_eq!(
@@ -3345,7 +3345,7 @@ fn special_power_reload_seconds_uses_retail_residual_table() {
 }
 
 #[test]
-fn infantry_capture_and_disguise_special_power_enum_residuals() {
+fn infantry_capture_and_disguise_special_power_enum() {
     use crate::command_system::SpecialPowerType;
     use generals_sim::command::cpp_special_power_name;
     assert_eq!(
@@ -3367,7 +3367,7 @@ fn infantry_capture_and_disguise_special_power_enum_residuals() {
 }
 
 #[test]
-fn hacker_lotus_microwave_special_power_enum_residuals() {
+fn hacker_lotus_microwave_special_power_enum() {
     use crate::command_system::SpecialPowerType;
     use generals_sim::command::cpp_special_power_name;
     assert_eq!(
@@ -3393,7 +3393,7 @@ fn hacker_lotus_microwave_special_power_enum_residuals() {
 }
 
 #[test]
-fn demo_and_burton_charge_special_power_enum_residuals() {
+fn demo_and_burton_charge_special_power_enum() {
     use crate::command_system::SpecialPowerType;
     use generals_sim::command::cpp_special_power_name;
     assert_eq!(

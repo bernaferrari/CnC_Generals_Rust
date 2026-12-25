@@ -1,4 +1,4 @@
-//! Host HeightDieUpdate residual (die when altitude reaches target).
+//! Host HeightDieUpdate (die when altitude reaches target).
 //!
 //! C++: `HeightDieUpdate::update` kills when height-above-terrain ≤ TargetHeight
 //! (optionally only while descending, after InitialDelay).

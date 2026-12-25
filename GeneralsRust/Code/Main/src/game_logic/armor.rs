@@ -562,7 +562,7 @@ mod tests {
     }
 
     #[test]
-    fn seeded_weapon_death_type_residual() {
+    fn seeded_weapon_death_type() {
         use crate::game_logic::host_usa_pilot::HostDeathType;
         let _ = crate::game_logic::weapon_bootstrap::ensure_host_weapon_store();
         assert_eq!(

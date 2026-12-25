@@ -37,26 +37,26 @@ pub const GPS_SCRAMBLER_LOGIC_FPS: f32 = 30.0;
 
 /// Retail SuperweaponGPSScrambler RadiusCursorRadius / GrantStealth FinalRadius.
 pub const HOST_GPS_SCRAMBLER_RADIUS: f32 = 100.0;
-/// Alias for RadiusCursorRadius residual.
+/// Alias for RadiusCursorRadius.
 #[cfg(test)]
 pub const GPS_SCRAMBLER_RADIUS_CURSOR: f32 = 100.0;
 
 /// Retail GrantStealthBehavior StartRadius (grow path residual).
 pub const GPS_SCRAMBLER_START_RADIUS: f32 = 20.0;
-/// Retail GrantStealthBehavior FinalRadius residual.
+/// Retail GrantStealthBehavior FinalRadius.
 pub const GPS_SCRAMBLER_FINAL_RADIUS: f32 = 100.0;
-/// Retail GrantStealthBehavior RadiusGrowRate residual (distance per logic frame).
+/// Retail GrantStealthBehavior RadiusGrowRate (distance per logic frame).
 pub const GPS_SCRAMBLER_RADIUS_GROW_RATE: f32 = 10.0;
 /// Grow updates to reach final: (100 - 20) / 10 = 8.
 /// C++ first update: start(20) + rate → 30 … final update clamps to 100.
 pub const GPS_SCRAMBLER_GROW_UPDATES_TO_FINAL: u32 = 8;
 
-/// Retail SuperweaponGPSScrambler ReloadTime residual (msec).
+/// Retail SuperweaponGPSScrambler ReloadTime (msec).
 pub const GPS_SCRAMBLER_RELOAD_MS: u32 = 240_000;
 /// ReloadTime 240000ms → 7200 frames @ 30 FPS.
 #[cfg(test)]
 pub const GPS_SCRAMBLER_RELOAD_FRAMES: u32 = 7_200;
-/// Retail Slth_SuperweaponGPSScrambler ReloadTime residual (msec).
+/// Retail Slth_SuperweaponGPSScrambler ReloadTime (msec).
 pub const GPS_SCRAMBLER_SLTH_RELOAD_MS: u32 = 180_000;
 /// Slth reload 180000ms → 5400 frames @ 30 FPS.
 #[cfg(test)]
@@ -73,14 +73,14 @@ pub const SLTH_SUPERWEAPON_GPS_SCRAMBLER: &str = "Slth_SuperweaponGPSScrambler";
 #[cfg(test)]
 pub const SLTH_SCIENCE_GPS_SCRAMBLER: &str = "Slth_SCIENCE_GPSScrambler";
 
-/// Retail RadiusParticleSystemName residual.
+/// Retail RadiusParticleSystemName.
 #[cfg(test)]
 pub const GPS_SCRAMBLER_RADIUS_PARTICLE: &str = "ParticleUplinkCannon_LaserBaseReadyToFire";
 
-/// Activate audio residual (SpecialPower.ini InitiateAtLocationSound).
+/// Activate audio (SpecialPower.ini InitiateAtLocationSound).
 pub const GPS_SCRAMBLER_ACTIVATE_AUDIO: &str = "GPSScrambleActivate";
 
-/// Retail SCIENCE_GPSScrambler SciencePurchasePointCost residual.
+/// Retail SCIENCE_GPSScrambler SciencePurchasePointCost.
 #[cfg(test)]
 pub const GPS_SCRAMBLER_SCIENCE_POINT_COST: u32 = 1;
 /// Retail SCIENCE_GPSScrambler PrerequisiteSciences residual tokens.
@@ -100,10 +100,10 @@ pub const GPS_SCRAMBLER_MARKER_MAX_HEALTH: f32 = 1.0;
 /// Retail W3DModelDraw particle residual names on GPSScrambler_InvisibleMarker.
 #[cfg(test)]
 pub const GPS_SCRAMBLER_PARTICLE_MICROWAVE: &str = "GPSMicrowaveScambler";
-/// Retail GPSRotisserie particle residual.
+/// Retail GPSRotisserie particle.
 #[cfg(test)]
 pub const GPS_SCRAMBLER_PARTICLE_ROTISSERIE: &str = "GPSRotisserie";
-/// Retail gpsScrambleCloud particle residual.
+/// Retail gpsScrambleCloud particle.
 #[cfg(test)]
 pub const GPS_SCRAMBLER_PARTICLE_CLOUD: &str = "gpsScrambleCloud";
 /// Retail Enum residual for SuperweaponGPSScrambler.
@@ -118,7 +118,7 @@ pub fn gps_scrambler_ms_to_frames(ms: u32) -> u32 {
     crate::game_logic::host_types::host_ms_to_frames_round_div(ms)
 }
 
-/// Grow-radius pulse residual: scan radius after `update_index` GrantStealth updates.
+/// Grow-radius pulse: scan radius after `update_index` GrantStealth updates.
 ///
 /// C++ GrantStealthBehavior::update: m_currentScanRadius starts at StartRadius,
 /// each update does `+= RadiusGrowRate` then clamps to FinalRadius.
@@ -225,7 +225,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn gps_scrambler_constants_match_retail_residual() {
+    fn gps_scrambler_constants_match_retail() {
         assert!((HOST_GPS_SCRAMBLER_RADIUS - 100.0).abs() < 0.01);
         assert!((GPS_SCRAMBLER_START_RADIUS - 20.0).abs() < 0.01);
         assert!(!GPS_SCRAMBLER_ACTIVATE_AUDIO.is_empty());

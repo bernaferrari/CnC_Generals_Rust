@@ -18,9 +18,9 @@ pub enum PresentationFloatingTextKind {
     CashBounty,
     /// MoneyCrateCollide pickup floating cash.
     MoneyCrate,
-    /// Combat HP damage residual (from DamageApplied events).
+    /// Combat HP damage (from DamageApplied events).
     CombatDamage,
-    /// Wave 514: Drawable emoticon residual (status bubble above unit).
+    /// Drawable emoticon (status bubble above unit).
     Emoticon,
 }
 
@@ -88,7 +88,7 @@ impl PresentationFloatingText {
         self.age_frames_at(logic_frame) as f32 * PRESENTATION_FLOATING_TEXT_MOVE_UP_SPEED
     }
 
-    /// Vanish-rate alpha residual (1.0 while active; decays after timeout).
+    /// Vanish-rate alpha (1.0 while active; decays after timeout).
     ///
     /// C++: after timeout, alpha pulls toward 0 by `m_floatingTextMoveVanishRate`
     /// per frame until erased. Fail-closed: not live Display surface blend.
@@ -130,7 +130,7 @@ impl PresentationFloatingText {
     }
 }
 
-/// Snapshot-owned InGameUI::addWorldAnimation residual (MoneyPickUp Anim2D family).
+/// Snapshot-owned InGameUI::addWorldAnimation (MoneyPickUp Anim2D family).
 ///
 /// Fail-closed: not full Anim2DCollection GPU / WORLD_ANIM_FADE_ON_EXPIRE draw.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

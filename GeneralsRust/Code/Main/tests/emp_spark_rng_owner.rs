@@ -57,25 +57,25 @@ fn interleaved_emp_sparks_use_receiving_rng_and_particle_registry() {
         victim.selection_radius.max(1.0)
     };
     let footprint =
-        generals_main::game_logic::host_hero_abilities::leftover_disable_fx_footprint_area(
+        generals_main::game_logic::host_hero_abilities::disable_fx_footprint_area(
             geom.authored,
             geom.geom_type as u32,
             geom.major_radius,
             geom.minor_radius,
             victim.selection_radius,
         );
-    let emitter_count = generals_main::game_logic::host_emp_pulse::leftover_emp_spark_emitter_count(
+    let emitter_count = generals_main::game_logic::host_emp_pulse::emp_spark_emitter_count(
         footprint, height,
     );
     let expected_random = SessionRandom::default();
     expected_random.seed_random(0xB22D_F002);
     for _ in 0..emitter_count {
         let _ =
-            generals_main::game_logic::host_hero_abilities::leftover_disable_fx_footprint_offset(
+            generals_main::game_logic::host_hero_abilities::disable_fx_footprint_offset(
                 &geom,
                 &expected_random,
             );
-        let _ = generals_main::game_logic::host_emp_pulse::leftover_emp_spark_z(
+        let _ = generals_main::game_logic::host_emp_pulse::emp_spark_z(
             height,
             &expected_random,
         );

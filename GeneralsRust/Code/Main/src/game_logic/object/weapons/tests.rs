@@ -430,7 +430,7 @@ fn retarget_inside_continuous_fire_coast_keeps_consecutive_shots() {
 }
 
 #[test]
-fn leftover_choose_best_skips_zero_damage_unless_unresistable() {
+fn choose_best_skips_zero_damage_unless_unresistable() {
     let mut attacker = Object::new(ThingTemplate::new("ZeroDmgChooser"), ObjectId(1), Team::USA);
     crate::fixture_content::arm_slot_with_stats(
         &mut attacker,
@@ -474,7 +474,7 @@ fn leftover_choose_best_skips_zero_damage_unless_unresistable() {
 }
 
 #[test]
-fn leftover_choose_best_turret_aim_demotes_ready_slot() {
+fn choose_best_turret_aim_demotes_ready_slot() {
     let mut attacker = Object::new(ThingTemplate::new("TurretChooser"), ObjectId(1), Team::USA);
     crate::fixture_content::arm_slot_with_stats(
         &mut attacker,
@@ -501,7 +501,7 @@ fn leftover_choose_best_turret_aim_demotes_ready_slot() {
 }
 
 #[test]
-fn leftover_choose_best_skips_slot_outside_target_pitch() {
+fn choose_best_skips_slot_outside_target_pitch() {
     const LOFT: &str = "__RustChooseBestLoftLimited";
     gamelogic::initialize_weapon_store().expect("actual pitch catalog initialization");
     gamelogic::weapon::with_weapon_store_mut(|store| {
@@ -531,7 +531,7 @@ fn leftover_choose_best_skips_slot_outside_target_pitch() {
 }
 
 #[test]
-fn leftover_choose_best_backup_picks_unready_valid_slot() {
+fn choose_best_backup_picks_unready_valid_slot() {
     let mut attacker = Object::new(ThingTemplate::new("BackupChooser"), ObjectId(1), Team::USA);
     crate::fixture_content::arm_slot_with_stats(
         &mut attacker,
@@ -565,7 +565,7 @@ fn leftover_choose_best_backup_picks_unready_valid_slot() {
 }
 
 #[test]
-fn leftover_choose_best_skips_empty_no_auto_reload_slot() {
+fn choose_best_skips_empty_no_auto_reload_slot() {
     // C++ WeaponSet.cpp:834-836: OUT_OF_AMMO && !getAutoReloadsClip()
     // continues past the slot; leftover weapon_set.rs:732-737 ports it.
     // An empty no-auto-reload PRIMARY must not win leftover backup.
@@ -609,7 +609,7 @@ fn leftover_choose_best_skips_empty_no_auto_reload_slot() {
 }
 
 #[test]
-fn leftover_choose_best_temp_lock_keeps_unready_slot() {
+fn choose_best_temp_lock_keeps_unready_slot() {
     // C++ WeaponSet.cpp:782-783: isCurWeaponLocked → keep current slot.
     // Reloading FireWeapon/flashbang/snipe must not fall through to PRIMARY.
     let mut attacker = Object::new(
@@ -656,7 +656,7 @@ fn leftover_choose_best_temp_lock_keeps_unready_slot() {
 }
 
 #[test]
-fn leftover_choose_best_ground_resets_primary_unless_locked() {
+fn choose_best_ground_resets_primary_unless_locked() {
     let mut attacker = Object::new(
         ThingTemplate::new("AmericaVehicleHumvee"),
         ObjectId(1),
@@ -673,12 +673,12 @@ fn leftover_choose_best_ground_resets_primary_unless_locked() {
         weapon(30.0),
     );
     attacker.set_active_weapon_slot(1);
-    assert_eq!(attacker.leftover_choose_best_ground_slot(), 0);
+    assert_eq!(attacker.choose_best_ground_slot(), 0);
     attacker.leftover_choose_best_reset_primary_for_ground();
     assert_eq!(attacker.active_weapon_slot, 0);
 
     assert!(attacker.set_weapon_lock(1, WeaponLockType::LockedTemporarily));
-    assert_eq!(attacker.leftover_choose_best_ground_slot(), 1);
+    assert_eq!(attacker.choose_best_ground_slot(), 1);
     attacker.leftover_choose_best_reset_primary_for_ground();
     assert_eq!(attacker.active_weapon_slot, 1);
     assert_eq!(attacker.weapon_lock_slot, 1);
@@ -702,7 +702,7 @@ fn weapon_slot_picks_controlling_turret_primary_then_alt() {
     let mut alt = HostTurretExtra::default();
     alt.has_authored_turret = true;
     alt.controlled_weapon_slots = 0b110; // SECONDARY | TERTIARY
-    obj.alt_turret_runtime = Some(alt);
+    obj.alt_turret_runtime = Some(Box::new(alt));
     assert_eq!(obj.which_turret_for_weapon_slot(0), TurretType::Primary);
     assert_eq!(obj.which_turret_for_weapon_slot(1), TurretType::Secondary);
     assert_eq!(obj.which_turret_for_weapon_slot(2), TurretType::Secondary);

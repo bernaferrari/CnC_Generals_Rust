@@ -1727,7 +1727,7 @@ fn popup_and_script_ui_requests_are_forwarded_into_runtime_state() {
 }
 
 #[test]
-fn popup_runtime_residual_keeps_only_the_latest_cxx_active_dialog() {
+fn popup_runtime_keeps_only_the_latest_cxx_active_dialog() {
     let mut game_logic = GameLogic::new();
     game_logic.scripts_loaded = true;
 
@@ -2955,7 +2955,7 @@ End
         let payloads: Vec<_> = world
             .host_objects()
             .registered_values()
-            .filter(|object| object.carpet_bomb_payload && object.is_alive())
+            .filter(|object| object.payload.carpet_bomb_payload && object.is_alive())
             .map(|object| object.id)
             .collect();
         for id in payloads {

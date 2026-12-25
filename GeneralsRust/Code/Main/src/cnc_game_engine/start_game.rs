@@ -70,7 +70,7 @@ impl CnCGameEngine {
     }
 
     /// Restart the simulation with UI-selected parameters and refresh view/minimap.
-    /// Wave 611: via `host_start_game_from_ui`.
+    /// Via `host_start_game_from_ui`.
     pub(super) fn start_game_from_ui(&mut self, request: HostStartRequest) -> Result<(), String> {
         self.host_start_game_from_ui(request)
     }
@@ -306,7 +306,7 @@ impl CnCGameEngine {
         reset.map_err(|error| error.to_string())?;
         self.reset_replay_pacing_for_new_game();
         self.replay_seek_target = pending.replay_seek_target;
-        self.host_clear_match_residuals();
+        self.host_clear_match();
         let reset_elapsed = reset_started.elapsed();
         let roster_setup_started = Instant::now();
         info!("host_start_game_from_ui: match residuals cleared");
@@ -519,7 +519,7 @@ impl CnCGameEngine {
         self.sim_feedback.clear();
         self.host_match_map_name = Some(loaded_map_name.clone());
         self.host_match_local_player_id = Some(self.current_player_id);
-        self.host_refresh_match_sim_residuals_from_logic();
+        self.host_refresh_match_sim_from_logic();
 
         // Reset transient state.
         self.host_set_paused(false);

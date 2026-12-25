@@ -350,7 +350,7 @@ impl Object {
     /// Maps `weapon_fire_status` + active slot onto ModelConditionFlags bits
     /// (ALLOW_SURRENDER-off layout: PREATTACK_A=35 .. RELOADING_C=46).
 
-    /// C++ Object::getAmmoPipShowingInfo residual.
+    /// C++ Object::getAmmoPipShowingInfo.
     ///
     /// Returns `(clip_size, remaining_ammo)` for the first ShowsAmmoPips weapon.
 
@@ -427,7 +427,7 @@ impl Object {
         }
     }
 
-    /// C++ Object::getMostPercentReadyToFireAnyWeapon residual (0..100).
+    /// C++ Object::getMostPercentReadyToFireAnyWeapon (0..100).
     pub(crate) fn get_most_percent_ready_to_fire_any_weapon(
         &self,
         current_time: f32,
@@ -813,7 +813,7 @@ impl Object {
         current_time: f32,
         solo_set: Option<&generals_sim::weapon::WeaponBonusSet>,
     ) -> bool {
-        // C++ Object::canFireWeapon: DISABLED_SUBDUED / weapons_jammed residual.
+        // C++ Object::canFireWeapon: DISABLED_SUBDUED / weapons_jammed.
         // Shock stun residual blocks weapon fire while flailing/stunned.
         // C++ Object::isAbleToAttack: UNDER_CONSTRUCTION / SOLD cannot fire.
         if self.status.weapons_jammed
@@ -964,15 +964,15 @@ impl Object {
         current_time: f32,
         solo_set: Option<&generals_sim::weapon::WeaponBonusSet>,
     ) -> Option<u8> {
-        let primary_valid = self.leftover_choose_best_slot_valid(0, target);
-        let secondary_valid = self.leftover_choose_best_slot_valid(1, target);
-        let primary_ok = self.leftover_choose_best_slot_ready_with_optional_solo_set(
+        let primary_valid = self.choose_best_slot_valid(0, target);
+        let secondary_valid = self.choose_best_slot_valid(1, target);
+        let primary_ok = self.choose_best_slot_ready_with_optional_solo_set(
             0,
             target,
             current_time,
             solo_set,
         );
-        let secondary_ok = self.leftover_choose_best_slot_ready_with_optional_solo_set(
+        let secondary_ok = self.choose_best_slot_ready_with_optional_solo_set(
             1,
             target,
             current_time,
@@ -996,7 +996,7 @@ impl Object {
                     },
                 ) && self.can_target_with_slot_and_solo_set(target, w, Some(2), solo_set)
                     && self.is_slot_within_target_pitch(2, target)
-                    && !self.leftover_choose_best_eliminates_zero_damage(2, target)
+                    && !self.choose_best_eliminates_zero_damage(2, target)
             });
             if tertiary_ok {
                 return Some(2);
@@ -1006,7 +1006,7 @@ impl Object {
 
         if !primary_ok && !secondary_ok {
             if primary_valid || secondary_valid {
-                return self.leftover_choose_best_backup_slot(
+                return self.choose_best_backup_slot(
                     target,
                     primary_valid,
                     secondary_valid,
@@ -1041,7 +1041,7 @@ impl Object {
                     },
                 ) && self.can_target_with_slot_and_solo_set(target, w, Some(1), solo_set)
                     && self.is_slot_within_target_pitch(1, target)
-                    && !self.leftover_choose_best_eliminates_zero_damage(1, target)
+                    && !self.choose_best_eliminates_zero_damage(1, target)
             });
             if secondary_explicit {
                 return Some(1);
@@ -1072,7 +1072,7 @@ impl Object {
                 target_is_infantry,
             );
 
-        // Quad Cannon residual: airborne targets prefer AA secondary slot.
+        // Quad Cannon: airborne targets prefer AA secondary slot.
         let quad_prefer_aa = self.authors_quad_cannon_gun() && target_is_air;
 
         // Avenger residual: airborne targets prefer the authored air-laser
@@ -1183,7 +1183,7 @@ impl Object {
 
     /// Leftover chooseBest fitness: AutoChoose + OUT_OF_AMMO+!autoReload
     /// + anti-mask + pitch + zero-damage.
-    fn leftover_choose_best_slot_valid(&self, slot: u8, target: &Object) -> bool {
+    fn choose_best_slot_valid(&self, slot: u8, target: &Object) -> bool {
         if !self.thing.template.slot_allows_auto_choose(slot) {
             return false;
         }
@@ -1211,17 +1211,17 @@ impl Object {
         if !self.is_slot_within_target_pitch(slot, target) {
             return false;
         }
-        !self.leftover_choose_best_eliminates_zero_damage(slot, target)
+        !self.choose_best_eliminates_zero_damage(slot, target)
     }
 
-    fn leftover_choose_best_slot_ready_with_optional_solo_set(
+    fn choose_best_slot_ready_with_optional_solo_set(
         &self,
         slot: u8,
         target: &Object,
         current_time: f32,
         solo_set: Option<&generals_sim::weapon::WeaponBonusSet>,
     ) -> bool {
-        if !self.leftover_choose_best_slot_valid(slot, target) {
+        if !self.choose_best_slot_valid(slot, target) {
             return false;
         }
         let Some(weapon) = self.weapon_slot(slot) else {
@@ -1242,21 +1242,21 @@ impl Object {
         status_ready && !turret_aiming
     }
 
-    fn leftover_choose_best_eliminates_zero_damage(&self, slot: u8, target: &Object) -> bool {
+    fn choose_best_eliminates_zero_damage(&self, slot: u8, target: &Object) -> bool {
         let damage = self.estimated_slot_damage_vs(slot, target);
         let damage_type = self
-            .leftover_slot_damage_type(slot)
+            .slot_damage_type(slot)
             .unwrap_or(generals_sim::damage::DamageType::Explosion);
         !weapon_damage_is_eligible(damage, damage_type)
     }
 
-    fn leftover_slot_damage_type(&self, slot: u8) -> Option<generals_sim::damage::DamageType> {
+    fn slot_damage_type(&self, slot: u8) -> Option<generals_sim::damage::DamageType> {
         self.borrow_selected_native_weapon_rule(slot).map(|rule| rule.damage_type)
     }
 
     /// Leftover PreferMostDamage backup: preferred first, then highest estimate.
     /// Primary wins ties (`damage >= best` while walking slots backwards).
-    fn leftover_choose_best_backup_slot(
+    fn choose_best_backup_slot(
         &self,
         target: &Object,
         primary_valid: bool,
@@ -1285,7 +1285,7 @@ impl Object {
     }
 
     /// Leftover chooseBest no-victim: lock keeps slot, else PRIMARY.
-    pub fn leftover_choose_best_ground_slot(&self) -> u8 {
+    pub fn choose_best_ground_slot(&self) -> u8 {
         if self.weapon_lock_type != WeaponLockType::NotLocked {
             self.weapon_lock_slot
         } else {
@@ -1343,7 +1343,7 @@ impl Object {
     pub fn is_weapon_slot_on_turret_and_aiming_at_target(&self, slot: u8, victim: &Object) -> bool {
         let turret = match self.which_turret_for_weapon_slot(slot) {
             TurretType::Primary => Some(&self.turret_ai),
-            TurretType::Secondary => self.alt_turret_ai.as_ref(),
+            TurretType::Secondary => self.alt_turret_ai.as_deref(),
             TurretType::Invalid => None,
         };
         turret.is_some_and(|turret| {
@@ -1419,7 +1419,7 @@ impl Object {
         if !self.is_slot_within_target_pitch(slot, target) {
             return false;
         }
-        if self.leftover_choose_best_eliminates_zero_damage(slot, target) {
+        if self.choose_best_eliminates_zero_damage(slot, target) {
             return false;
         }
         !(weapon.clip_size > 0 && weapon.ammo == Some(0) && !weapon.reloading_clip)
@@ -1783,7 +1783,7 @@ impl Object {
         x
     }
 
-    /// C++ TurretAI::friend_turnTowardsAngle residual.
+    /// C++ TurretAI::friend_turnTowardsAngle.
     ///
     /// `desired_rel_rad` is desired world-relative aim angle of the body-to-target
     /// relative heading; host stores turret yaw in degrees absolute-ish residual
@@ -1817,9 +1817,9 @@ impl Object {
         aligned
     }
 
-    /// C++ TurretAI::setTurretTargetObject residual (object-local).
+    /// C++ TurretAI::setTurretTargetObject (object-local).
 
-    /// C++ TurretAI::friend_turnTowardsPitch residual.
+    /// C++ TurretAI::friend_turnTowardsPitch.
     pub fn turn_turret_towards_pitch_rad(
         &mut self,
         desired_pitch_rad: f32,
@@ -1890,7 +1890,7 @@ impl Object {
         }
     }
 
-    /// C++ TurretAI::isTryingToAimAtTarget residual.
+    /// C++ TurretAI::isTryingToAimAtTarget.
     pub fn is_trying_to_aim_at_target(&self, victim: ObjectId) -> bool {
         self.turret_ai.turret_substate == TurretSubState::Aim
             && self.turret_ai.turret_target_id == Some(victim)
@@ -1925,7 +1925,7 @@ impl Object {
         crate::game_logic::weapon_bootstrap::is_within_aim_delta(rel, aim)
     }
 
-    /// C++ setLocomotorGoalOrientation residual: rotate toward target (in-place turn).
+    /// C++ setLocomotorGoalOrientation: rotate toward target (in-place turn).
     ///
     /// `max_step_rad` caps per-call turn (default generous for host residual).
     /// Returns true when already within aim delta after the step.
@@ -1963,7 +1963,7 @@ impl Object {
         crate::game_logic::weapon_bootstrap::is_within_aim_delta(rel2, aim)
     }
 
-    /// C++ Weapon::getPreAttackDelay residual: whether PreAttackDelay applies this shot.
+    /// C++ Weapon::getPreAttackDelay: whether PreAttackDelay applies this shot.
     pub fn pre_attack_delay_applies(
         &self,
         slot: u8,
@@ -2157,7 +2157,7 @@ impl Object {
         self.sync_shared_weapon_reload_with_optional_solo_set(solo_set, owned_rof);
     }
 
-    /// C++ FiringTracker continuous-fire MEAN/FAST residual (non-gattling path).
+    /// C++ FiringTracker continuous-fire MEAN/FAST (non-gattling path).
     /// Gattling buildings/tanks/minigunners overwrite level via specialized
     /// advance helpers and must not run this generic derivation.
     ///

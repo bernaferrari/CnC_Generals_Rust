@@ -11,24 +11,24 @@ impl GameLogic {
     /// Uses victim template `create_crate_data` list + last_damage_source as killer.
     /// Spawns money crates and notifies computer killers.
 
-    /// C++ SalvageCrateCollide::executeCrateBehavior residual.
+    /// C++ SalvageCrateCollide::executeCrateBehavior.
     ///
     /// Priority: armor set → weapon set (chance) → level (chance) → money.
     /// Returns (kind label, money granted).
 
-    /// C++ VeterancyCrateCollide::executeCrateBehavior residual (non-pilot AOE).
+    /// C++ VeterancyCrateCollide::executeCrateBehavior (non-pilot AOE).
     ///
     /// Grants `levels` to picker and same-team allies within effect_range
     /// (0 range = picker only). Fail-closed: not full pilot goal-object gate.
 
     /// Heals all living objects owned by the picker player (C++ healAllObjects).
 
-    /// C++ ShroudCrateCollide::executeCrateBehavior residual.
+    /// C++ ShroudCrateCollide::executeCrateBehavior.
     ///
     /// Permanently reveals the map for the picker's player (PartitionManager
     /// revealMapForPlayer).
 
-    /// C++ ScriptEngine::transferObjectName residual (host bridge).
+    /// C++ ScriptEngine::transferObjectName (host bridge).
     ///
     /// Moves a script-visible name from `from_id` to `to_id` via host name field
     /// + NamedObjectTracker when available.
@@ -103,7 +103,7 @@ impl GameLogic {
                     let _ = {
                         let owned_victim_id = p.id;
                         let owned_damage_type = DamageType::Explosive;
-                        self.apply_residual_damage_owned_with_effects(
+                        self.apply_settled_damage_owned_with_effects(
                             owned_victim_id,
                             dmg,
                             None,
@@ -256,8 +256,12 @@ impl GameLogic {
                 continue;
             };
             if !rider.hijacker.in_vehicle {
-                if let Some(rider) = self.objects.get_mut(&rider_id) {
-                    rider.hijacker.clear_airborne_when_idle();
+                if let Some(hijacker) = self
+                    .objects
+                    .get_mut(&rider_id)
+                    .and_then(|rider| rider.hijacker.present_mut())
+                {
+                    hijacker.clear_airborne_when_idle();
                 }
                 continue;
             }

@@ -31,7 +31,7 @@ impl CnCGameEngine {
         &mut self,
         args: &HashMap<String, String>,
     ) -> Result<(), String> {
-        // Retail SinglePlayerMenu New/Load/Back residual.
+        // Retail SinglePlayerMenu New/Load/Back.
         let action = args
             .get("action")
             .map(|v| v.trim().to_ascii_lowercase())
@@ -113,7 +113,7 @@ impl CnCGameEngine {
         &mut self,
         args: &HashMap<String, String>,
     ) -> Result<(), String> {
-        // Retail MapSelect OK/Back/difficulty/filter residual.
+        // Retail MapSelect OK/Back/difficulty/filter.
         let action = args
             .get("action")
             .map(|v| v.trim().to_ascii_lowercase())
@@ -268,7 +268,7 @@ impl CnCGameEngine {
         &mut self,
         args: &HashMap<String, String>,
     ) -> Result<(), String> {
-        // Retail ReplayMenu list select + Load/Delete/Copy/Back residual.
+        // Retail ReplayMenu list select + Load/Delete/Copy/Back.
         let action = args
             .get("action")
             .map(|v| v.trim().to_ascii_lowercase())
@@ -373,7 +373,7 @@ impl CnCGameEngine {
         &mut self,
         args: &HashMap<String, String>,
     ) -> Result<(), String> {
-        // Retail QuitMenu Exit/Return/Options/Restart/SaveLoad/Confirm residual.
+        // Retail QuitMenu Exit/Return/Options/Restart/SaveLoad/Confirm.
         let action = args
             .get("action")
             .map(|v| v.trim().to_ascii_lowercase())
@@ -489,7 +489,7 @@ impl CnCGameEngine {
         &mut self,
         args: &HashMap<String, String>,
     ) -> Result<(), String> {
-        // Retail KeyboardOptions category/command/Assign/Reset/Back residual.
+        // Retail KeyboardOptions category/command/Assign/Reset/Back.
         let action = args
             .get("action")
             .map(|v| v.trim().to_ascii_lowercase())
@@ -596,7 +596,7 @@ impl CnCGameEngine {
         &mut self,
         args: &HashMap<String, String>,
     ) -> Result<(), String> {
-        // Retail ScoreScreen Ok/Continue/SaveReplay/Buddy/Emote residual.
+        // Retail ScoreScreen Ok/Continue/SaveReplay/Buddy/Emote.
         let action = args
             .get("action")
             .map(|v| v.trim().to_ascii_lowercase())
@@ -707,7 +707,7 @@ impl CnCGameEngine {
         &mut self,
         args: &HashMap<String, String>,
     ) -> Result<(), String> {
-        // Retail Options Accept/Back/Defaults/Keyboard/Advanced residual.
+        // Retail Options Accept/Back/Defaults/Keyboard/Advanced.
         let action = args
             .get("action")
             .map(|v| v.trim().to_ascii_lowercase())
@@ -851,7 +851,7 @@ impl CnCGameEngine {
         &mut self,
         args: &HashMap<String, String>,
     ) -> Result<(), String> {
-        // Retail DifficultySelect Easy/Medium/Hard/Ok/Cancel residual.
+        // Retail DifficultySelect Easy/Medium/Hard/Ok/Cancel.
         let action = args
             .get("action")
             .map(|v| v.trim().to_ascii_lowercase())
@@ -984,7 +984,7 @@ impl CnCGameEngine {
         &mut self,
         args: &HashMap<String, String>,
     ) -> Result<(), String> {
-        // Retail loading progress/hide/finish residual.
+        // Retail loading progress/hide/finish.
         let action = args
             .get("action")
             .map(|v| v.trim().to_ascii_lowercase())

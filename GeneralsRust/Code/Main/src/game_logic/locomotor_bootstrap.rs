@@ -47,61 +47,61 @@ pub const BATTLE_MASTER_LOCOMOTOR: &str = "BattleMasterLocomotor";
 pub const TECHNICAL_LOCOMOTOR: &str = "TechnicalLocomotor";
 
 // --- Wave 81 common-unit locomotor residual deepen ---
-/// Retail Pathfinder / Colonel Burton ground residual.
+/// Retail Pathfinder / Colonel Burton ground.
 pub const COLONEL_BURTON_GROUND_LOCOMOTOR: &str = "ColonelBurtonGroundLocomotor";
-/// Retail AmericaVehicleTomahawk residual.
+/// Retail AmericaVehicleTomahawk.
 pub const TOMAHAWK_LOCOMOTOR: &str = "TomahawkLocomotor";
-/// Retail GLAVehicleSCUDLauncher residual.
+/// Retail GLAVehicleSCUDLauncher.
 pub const SCUD_LAUNCHER_LOCOMOTOR: &str = "ScudLauncherLocomotor";
-/// Retail GLAVehicleQuadCannon residual.
+/// Retail GLAVehicleQuadCannon.
 pub const QUAD_CANNON_LOCOMOTOR: &str = "QuadCannonLocomotor";
-/// Retail AmericaJetRaptor residual.
+/// Retail AmericaJetRaptor.
 pub const RAPTOR_JET_LOCOMOTOR: &str = "RaptorJetLocomotor";
 
 // --- Wave 92 common-unit locomotor residual expand ---
-/// Retail ChinaTankOverlord residual.
+/// Retail ChinaTankOverlord.
 pub const OVERLORD_LOCOMOTOR: &str = "OverlordLocomotor";
-/// Retail GLATankMarauder residual.
+/// Retail GLATankMarauder.
 pub const MARAUDER_LOCOMOTOR: &str = "MarauderLocomotor";
-/// Retail ChinaTankDragon residual.
+/// Retail ChinaTankDragon.
 pub const DRAGON_LOCOMOTOR: &str = "DragonLocomotor";
-/// Retail AmericaVehicleComanche residual.
+/// Retail AmericaVehicleComanche.
 pub const COMANCHE_LOCOMOTOR: &str = "ComancheLocomotor";
-/// Retail ChinaJetMIG residual.
+/// Retail ChinaJetMIG.
 pub const MIG_LOCOMOTOR: &str = "MIGLocomotor";
-/// Retail GLAVehicleRocketBuggy residual.
+/// Retail GLAVehicleRocketBuggy.
 pub const ROCKET_BUGGY_LOCOMOTOR: &str = "RocketBuggyLocomotor";
-/// Retail GLAVehicleBattleBus residual.
+/// Retail GLAVehicleBattleBus.
 pub const BATTLE_BUS_LOCOMOTOR: &str = "BattleBusLocomotor";
-/// Retail SupplyTruck residual.
+/// Retail SupplyTruck.
 pub const SUPPLY_TRUCK_LOCOMOTOR: &str = "SupplyTruckLocomotor";
-/// Retail AmericaVehicleAvenger residual.
+/// Retail AmericaVehicleAvenger.
 pub const AVENGER_LOCOMOTOR: &str = "AvengerLocomotor";
-/// Retail ChinaTankGattling residual.
+/// Retail ChinaTankGattling.
 pub const GATTLING_TANK_LOCOMOTOR: &str = "GattlingTankLocomotor";
-/// Retail ChinaVehicleInfernoCannon residual.
+/// Retail ChinaVehicleInfernoCannon.
 pub const INFERNO_LOCOMOTOR: &str = "InfernoLocomotor";
-/// Retail AmericaVehicleDozer residual.
+/// Retail AmericaVehicleDozer.
 pub const AMERICA_DOZER_LOCOMOTOR: &str = "AmericaVehicleDozerLocomotor";
-/// Retail ChinaVehicleHelix residual.
+/// Retail ChinaVehicleHelix.
 pub const HELIX_LOCOMOTOR: &str = "HelixLocomotor";
 
 // --- Wave 103 common-unit locomotor residual expand ---
-/// Retail GLAVehicleBombTruck residual.
+/// Retail GLAVehicleBombTruck.
 pub const BOMB_TRUCK_LOCOMOTOR: &str = "BombTruckLocomotor";
-/// Retail ChinaVehicleTroopCrawler residual.
+/// Retail ChinaVehicleTroopCrawler.
 pub const TROOP_CRAWLER_LOCOMOTOR: &str = "TroopCrawlerLocomotor";
-/// Retail GLAVehicleRadarVan residual.
+/// Retail GLAVehicleRadarVan.
 pub const RADAR_VAN_LOCOMOTOR: &str = "RadarVanLocomotor";
-/// Retail GLAVehicleToxinTruck residual.
+/// Retail GLAVehicleToxinTruck.
 pub const TOXIN_TRUCK_LOCOMOTOR: &str = "ToxinTruckLocomotor";
-/// Retail AmericaVehicleChinook residual.
+/// Retail AmericaVehicleChinook.
 pub const CHINOOK_LOCOMOTOR: &str = "ChinookLocomotor";
-/// Retail AmericaJetA10Thunderbolt residual.
+/// Retail AmericaJetA10Thunderbolt.
 pub const A10_THUNDERBOLT_LOCOMOTOR: &str = "A10ThunderboltLocomotor";
-/// Retail AmericaJetB52 residual.
+/// Retail AmericaJetB52.
 pub const B52_LOCOMOTOR: &str = "B52Locomotor";
-/// Retail GLAVehicleCombatBike residual.
+/// Retail GLAVehicleCombatBike.
 pub const COMBAT_BIKE_GROUND_LOCOMOTOR: &str = "CombatBikeGroundLocomotor";
 /// Retail cliff member of GLAVehicleCombatBike's SET_NORMAL row.
 pub const COMBAT_BIKE_CLIFF_LOCOMOTOR: &str = "CombatBikeCliffLocomotor";
@@ -120,28 +120,28 @@ pub const AURORA_NORMAL_LOCOMOTOR: &str = "AuroraJetLocomotor";
 pub const AURORA_SUPERSONIC_LOCOMOTOR: &str = "AuroraJetSupersonicLocomotor";
 pub const AURORA_SLUGGISH_LOCOMOTOR: &str = "AuroraJetSluggishLocomotor";
 
-/// Retail AmericaVehiclePOWTruck residual.
+/// Retail AmericaVehiclePOWTruck.
 pub const POW_TRUCK_LOCOMOTOR: &str = "POWTruckLocomotor";
-/// Retail Nuke_ChinaTankBattleMaster residual.
+/// Retail Nuke_ChinaTankBattleMaster.
 pub const NUCLEAR_BATTLE_MASTER_LOCOMOTOR: &str = "NuclearBattleMasterLocomotor";
-/// Retail GLAInfantryJarmenKell residual.
+/// Retail GLAInfantryJarmenKell.
 pub const JARMEN_KELL_LOCOMOTOR: &str = "JarmenKellLocomotor";
-/// Retail ChinaInfantryBlackLotus residual.
+/// Retail ChinaInfantryBlackLotus.
 pub const BLACK_LOTUS_LOCOMOTOR: &str = "BlackLotusLocomotor";
-/// Retail GLAInfantrySaboteur residual.
+/// Retail GLAInfantrySaboteur.
 pub const SABOTEUR_GROUND_LOCOMOTOR: &str = "SaboteurGroundLocomotor";
-/// Retail AmericaInfantryMissileDefender residual.
+/// Retail AmericaInfantryMissileDefender.
 pub const MISSILE_DEFENDER_LOCOMOTOR: &str = "MissileDefenderLocomotor";
-/// Retail GLAInfantryAngryMobNexus SET_NORMAL residual (Speed 18).
+/// Retail GLAInfantryAngryMobNexus SET_NORMAL (Speed 18).
 pub const ANGRY_MOB_NEXUS_LOCOMOTOR: &str = "AngryMobNexusLocomotor";
 /// Retail cliff climber used on SET_NORMAL rows for Burton / Pathfinder / Saboteur.
 pub const HUMAN_CLIFF_LOCOMOTOR: &str = "HumanCliffLocomotor";
-/// Retail AmericaVehicleSpyDrone SET_NORMAL residual.
+/// Retail AmericaVehicleSpyDrone SET_NORMAL.
 pub const SPY_DRONE_LOCOMOTOR: &str = "SpyDroneLocomotor";
 
-/// Wave 81/92/103 residual seed table: (name, Speed, Acceleration, TurnRate deg).
+/// Residual seed table: (name, Speed, Acceleration, TurnRate deg).
 /// Values match retail Locomotor.ini for common host units.
-pub const HOST_LOCOMOTOR_SEED_RESIDUAL_TABLE: &[(&str, f32, f32, f32)] = &[
+pub const HOST_LOCOMOTOR_SEED_TABLE: &[(&str, f32, f32, f32)] = &[
     (BASIC_HUMAN_LOCOMOTOR, 20.0, 100.0, 500.0),
     (REDGUARD_LOCOMOTOR, 25.0, 100.0, 500.0),
     (HUMVEE_LOCOMOTOR, 60.0, 1000.0, 180.0),
@@ -149,13 +149,11 @@ pub const HOST_LOCOMOTOR_SEED_RESIDUAL_TABLE: &[(&str, f32, f32, f32)] = &[
     (SCORPION_LOCOMOTOR, 40.0, 1000.0, 180.0),
     (BATTLE_MASTER_LOCOMOTOR, 25.0, 1000.0, 180.0),
     (TECHNICAL_LOCOMOTOR, 90.0, 100.0, 180.0),
-    // Wave 81 deepen:
     (COLONEL_BURTON_GROUND_LOCOMOTOR, 30.0, 100.0, 500.0),
     (TOMAHAWK_LOCOMOTOR, 30.0, 1000.0, 180.0),
     (SCUD_LAUNCHER_LOCOMOTOR, 20.0, 160.0, 50.0),
     (QUAD_CANNON_LOCOMOTOR, 40.0, 1000.0, 180.0),
     (RAPTOR_JET_LOCOMOTOR, 175.0, 120.0, 120.0),
-    // Wave 92 expand:
     (OVERLORD_LOCOMOTOR, 20.0, 15.0, 60.0),
     (MARAUDER_LOCOMOTOR, 40.0, 1000.0, 180.0),
     (DRAGON_LOCOMOTOR, 30.0, 1000.0, 180.0),
@@ -169,7 +167,6 @@ pub const HOST_LOCOMOTOR_SEED_RESIDUAL_TABLE: &[(&str, f32, f32, f32)] = &[
     (INFERNO_LOCOMOTOR, 30.0, 1000.0, 120.0),
     (AMERICA_DOZER_LOCOMOTOR, 30.0, 30.0, 90.0),
     (HELIX_LOCOMOTOR, 75.0, 60.0, 180.0),
-    // Wave 103 expand:
     (BOMB_TRUCK_LOCOMOTOR, 50.0, 1000.0, 90.0),
     (TROOP_CRAWLER_LOCOMOTOR, 40.0, 1000.0, 120.0),
     (RADAR_VAN_LOCOMOTOR, 40.0, 50.0, 180.0),
@@ -379,7 +376,7 @@ pub fn locomotor_name_for_unit(template_name: &str) -> Option<&'static str> {
     match template_name {
         // USA infantry (AmericaInfantryRanger → BasicHumanLocomotor)
         "USA_Ranger" | "GoldenRanger" | "AmericaInfantryRanger" => Some(BASIC_HUMAN_LOCOMOTOR),
-        // Pathfinder / Colonel Burton share ground locomotor residual (Wave 81).
+        // Pathfinder / Colonel Burton share ground locomotor.
         "USA_Pathfinder"
         | "AmericaInfantryPathfinder"
         | "AirF_AmericaInfantryPathfinder"
@@ -413,17 +410,17 @@ pub fn locomotor_name_for_unit(template_name: &str) -> Option<&'static str> {
         "China_Dragon" | "ChinaTankDragon" => Some(DRAGON_LOCOMOTOR),
         "China_Gattling" | "ChinaTankGattling" => Some(GATTLING_TANK_LOCOMOTOR),
         "China_Inferno" | "ChinaVehicleInfernoCannon" => Some(INFERNO_LOCOMOTOR),
-        // USA aircraft residual
+        // USA aircraft
         "USA_Raptor" | "AmericaJetRaptor" => Some(RAPTOR_JET_LOCOMOTOR),
         "USA_Comanche" | "AmericaVehicleComanche" => Some(COMANCHE_LOCOMOTOR),
-        // China aircraft residual
+        // China aircraft
         "China_MIG" | "ChinaJetMIG" | "ChinaJetMiG" => Some(MIG_LOCOMOTOR),
         "China_Helix" | "ChinaVehicleHelix" => Some(HELIX_LOCOMOTOR),
         // Supply trucks (all factions share residual)
         "AmericaVehicleSupplyTruck" | "ChinaVehicleSupplyTruck" | "GLAVehicleSupplyTruck" => {
             Some(SUPPLY_TRUCK_LOCOMOTOR)
         }
-        // Wave 103 expand unit → SET_NORMAL residual
+        // Expand unit → SET_NORMAL residual
         "GLA_BombTruck" | "GLAVehicleBombTruck" => Some(BOMB_TRUCK_LOCOMOTOR),
         "China_TroopCrawler" | "ChinaVehicleTroopCrawler" => Some(TROOP_CRAWLER_LOCOMOTOR),
         "GLA_RadarVan" | "GLAVehicleRadarVan" => Some(RADAR_VAN_LOCOMOTOR),
@@ -845,10 +842,10 @@ fn try_load_locomotor_ini_from_disk(store: &mut LocomotorStore) -> usize {
 /// Seed minimal retail-ish stats for host golden units when INI is unavailable.
 ///
 /// Values match retail Locomotor.ini Speed / Acceleration / TurnRate (dist/sec).
-/// Wave 81: uses [`HOST_LOCOMOTOR_SEED_RESIDUAL_TABLE`] (golden + common deepen).
+/// Uses [`HOST_LOCOMOTOR_SEED_TABLE`] (golden + common deepen).
 fn seed_known_host_locomotors(store: &mut LocomotorStore) -> usize {
     let mut added = 0usize;
-    for &(name, speed, accel, turn_deg) in HOST_LOCOMOTOR_SEED_RESIDUAL_TABLE {
+    for &(name, speed, accel, turn_deg) in HOST_LOCOMOTOR_SEED_TABLE {
         if store.find_template(name).is_some() {
             continue;
         }
@@ -1752,7 +1749,7 @@ mod tests {
     }
 
     #[test]
-    fn slide_into_place_time_binds_leftover_duration_real() {
+    fn slide_into_place_time_binds_duration_real() {
         let mut properties = HashMap::new();
         properties.insert("Speed".to_string(), "150".to_string());
         properties.insert("Surfaces".to_string(), "AIR".to_string());
@@ -1844,7 +1841,7 @@ mod tests {
     }
 
     #[test]
-    fn close_enough_dist_3d_binds_and_arrival_is_leftover_2d_unless_flag() {
+    fn close_enough_dist_3d_binds_and_arrival_is_2d_unless_flag() {
         let mut properties = HashMap::new();
         properties.insert("Speed".to_string(), "20".to_string());
         properties.insert("Surfaces".to_string(), "GROUND".to_string());
@@ -2247,7 +2244,7 @@ mod mixed_source_rate_admission_tests {
 mod aircraft_taxi_seed_retail_tests {
     use super::*;
 
-    /// hq-z0oio: seed uses retail BasicJetTaxiLocomotor (TREADS/50/100/180),
+    /// Seed uses retail BasicJetTaxiLocomotor (TREADS/50/100/180),
     /// never invented AirplaneTaxiingLocomotor / WHEELS.
     #[test]
     fn basic_jet_taxi_seed_matches_retail_locomotor_ini() {

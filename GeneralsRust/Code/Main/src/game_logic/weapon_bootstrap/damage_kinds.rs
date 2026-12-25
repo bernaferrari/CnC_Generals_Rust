@@ -36,7 +36,7 @@ pub(super) fn seed_projectile_stream_name_for(name: &str) -> String {
     String::new()
 }
 
-/// C++ Weapon.ini DamageType=STATUS residual.
+/// C++ Weapon.ini DamageType=STATUS.
 pub fn host_weapon_is_status_damage(name: &str) -> bool {
     seed_weapon_is_status_damage(name)
 }
@@ -49,7 +49,7 @@ pub(super) fn seed_weapon_is_status_damage(name: &str) -> bool {
         || n.contains("statusweapon")
 }
 
-/// C++ Weapon.ini DamageType=DISARM residual (Dozer/Worker mine clear).
+/// C++ Weapon.ini DamageType=DISARM (Dozer/Worker mine clear).
 pub fn host_weapon_is_disarm_damage(name: &str) -> bool {
     let n = name.to_ascii_lowercase();
     n.contains("minedisarm")
@@ -60,7 +60,7 @@ pub fn host_weapon_is_disarm_damage(name: &str) -> bool {
         || (n.contains("worker") && n.contains("mine"))
 }
 
-/// C++ Weapon.ini DamageType=DEPLOY residual (TroopCrawlerAssault).
+/// C++ Weapon.ini DamageType=DEPLOY (TroopCrawlerAssault).
 pub fn host_weapon_is_deploy_damage(name: &str) -> bool {
     let n = name.to_ascii_lowercase();
     n.contains("assault") && (n.contains("deploy") || n.contains("crawler") || n.contains("troop"))
@@ -68,13 +68,13 @@ pub fn host_weapon_is_deploy_damage(name: &str) -> bool {
         || n.contains("deployweapon")
 }
 
-/// C++ Weapon.ini DamageType=HACK residual (Black Lotus / Hacker).
+/// C++ Weapon.ini DamageType=HACK (Black Lotus / Hacker).
 pub fn host_weapon_is_hack_damage(name: &str) -> bool {
     let n = name.to_ascii_lowercase();
     n.contains("hack") || n.contains("blacklotus") || n.contains("capturebuilding")
 }
 
-/// C++ Weapon.ini DamageType=SURRENDER residual.
+/// C++ Weapon.ini DamageType=SURRENDER.
 pub fn host_weapon_is_surrender_damage(name: &str) -> bool {
     let n = name.to_ascii_lowercase();
     n.contains("surrender") || n.contains("flashbang")
@@ -99,7 +99,7 @@ pub fn host_weapon_is_kill_garrisoned_damage(name: &str) -> bool {
     .unwrap_or(false)
 }
 
-/// C++ Weapon.ini / body DamageType=HEALING residual (medics, rebuild holes, flight deck).
+/// C++ Weapon.ini / body DamageType=HEALING (medics, rebuild holes, flight deck).
 pub fn host_weapon_is_healing_damage(name: &str) -> bool {
     let n = name.to_ascii_lowercase();
     n.contains("heal")
@@ -109,7 +109,7 @@ pub fn host_weapon_is_healing_damage(name: &str) -> bool {
         || n.contains("rebuildhole")
 }
 
-/// C++ DamageType=WATER residual (terrain underwater / waveguide).
+/// C++ DamageType=WATER (terrain underwater / waveguide).
 pub fn host_weapon_is_water_damage(name: &str) -> bool {
     let n = name.to_ascii_lowercase();
     n.contains("waterdamage") || n.contains("waveguide") || n == "water"

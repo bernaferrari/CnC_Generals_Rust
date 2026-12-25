@@ -124,7 +124,7 @@ impl Object {
             || weapon.ammo != Some(0)
     }
 
-    /// C++ clip residual: consume one round.
+    /// C++ clip: consume one round.
     pub fn consume_ammo_on_fire(weapon: &mut Weapon, current_time: f32) {
         Self::consume_ammo_on_fire_named(weapon, current_time, None);
     }
@@ -756,7 +756,7 @@ impl Object {
         if victim_speed < our_max / 10.0 {
             return false;
         }
-        // Victim moving away residual.
+        // Victim moving away.
         let us = self.get_position();
         let them = victim.get_position();
         let dx = them.x - us.x;

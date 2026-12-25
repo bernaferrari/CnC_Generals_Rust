@@ -121,7 +121,7 @@ End
             world
                 .host_object(payload)
                 .unwrap()
-                .cost_modifier_upgrade_executed,
+                .applied_modules.cost_modifier_upgrade_executed,
             [true]
         );
         (hull, payload)
@@ -343,7 +343,7 @@ fn stock_refinery(world: &mut GameLogic) -> ObjectId {
 
     let refinery = world.host_object(id).unwrap();
     assert!(refinery.has_object_upgrade_complete(STOCK_UPGRADE));
-    assert_eq!(refinery.cost_modifier_upgrade_executed.as_slice(), &[true]);
+    assert_eq!(refinery.applied_modules.cost_modifier_upgrade_executed.as_slice(), &[true]);
     assert_eq!(
         stock_quotes(world),
         [STOCK_DISCOUNTED_PRICE, STOCK_PRICE, STOCK_PRICE]
@@ -698,7 +698,7 @@ fn map_added_cost_module_keeps_its_own_capture_and_delete_slot_through_save() {
     let mut owner = make_world();
     let source = owner.create_object_for_player("CostModifierSource", 0, glam::Vec3::ZERO).unwrap();
     owner.apply_upgrade_to_object(source, UPGRADE);
-    assert_eq!(owner.objects[&source].cost_modifier_upgrade_executed, [true, true]);
+    assert_eq!(owner.objects[&source].applied_modules.cost_modifier_upgrade_executed, [true, true]);
     let quote = |logic: &GameLogic, player| {
         logic.modified_build_cost_supplies(player, "CostModifierDualKind", 1000)
     };
@@ -714,7 +714,7 @@ fn map_added_cost_module_keeps_its_own_capture_and_delete_slot_through_save() {
     let decoded = decode_bincode_world_snapshot(&bytes).unwrap();
     let mut restored = make_world();
     builder.restore_from_snapshot(&decoded, &mut restored).unwrap();
-    assert_eq!(restored.objects[&source].cost_modifier_upgrade_executed, [true, true]);
+    assert_eq!(restored.objects[&source].applied_modules.cost_modifier_upgrade_executed, [true, true]);
     assert_eq!(
         restored.players[&1].kind_of_production_cost_changes.iter()
             .map(|row| row.percent).collect::<Vec<_>>(),
@@ -737,10 +737,10 @@ fn cost_modifier_reset_reenables_the_slot_without_undoing_the_effect() {
 
     owner.apply_upgrade_to_object(source, UPGRADE);
     assert!(owner.remove_object_upgrade_with_receiving_rules(source, UPGRADE));
-    assert_eq!(owner.objects[&source].cost_modifier_upgrade_executed, [false]);
+    assert_eq!(owner.objects[&source].applied_modules.cost_modifier_upgrade_executed, [false]);
     assert_eq!(owner.players[&0].kind_of_production_cost_changes[0].ref_count, 1);
     owner.apply_upgrade_to_object(source, UPGRADE);
-    assert_eq!(owner.objects[&source].cost_modifier_upgrade_executed, [true]);
+    assert_eq!(owner.objects[&source].applied_modules.cost_modifier_upgrade_executed, [true]);
     assert_eq!(owner.players[&0].kind_of_production_cost_changes[0].ref_count, 2);
     assert_eq!(owner.modified_build_cost_supplies(0, "CostModifierDualKind", 1000), 1250);
     owner.destroy_object(source).unwrap();
@@ -786,7 +786,7 @@ End
     )]).unwrap();
     let source = world.create_object_for_player("InheritedCostSource", 0, glam::Vec3::ZERO).unwrap();
     world.apply_upgrade_to_object(source, UPGRADE);
-    assert_eq!(world.objects[&source].cost_modifier_upgrade_executed, [true, true]);
+    assert_eq!(world.objects[&source].applied_modules.cost_modifier_upgrade_executed, [true, true]);
     let quote = |logic: &GameLogic, player| {
         logic.modified_build_cost_supplies(player, "InheritedCostTarget", 1000)
     };

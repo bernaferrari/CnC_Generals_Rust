@@ -1,4 +1,4 @@
-//! Host ActiveShroudUpgrade residual.
+//! Host ActiveShroudUpgrade.
 //!
 //! C++: `ActiveShroudUpgrade::upgradeImplementation` →
 //! `Object::setShroudRange(m_newShroudRange)` + partition cell maintenance.
@@ -42,7 +42,7 @@ pub fn peel_applies_to_template(peel: &ActiveShroudUpgradePeel, template_name: &
     }
 }
 
-/// C++ setShroudRange residual (clamp non-negative).
+/// C++ setShroudRange (clamp non-negative).
 pub fn apply_active_shroud_range(current: f32, new_range: f32) -> f32 {
     let _ = current;
     new_range.max(0.0)

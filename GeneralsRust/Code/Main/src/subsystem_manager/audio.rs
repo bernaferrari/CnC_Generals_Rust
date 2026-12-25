@@ -381,8 +381,8 @@ pub struct AudioManagerSubsystem {
     _sounds_on: bool,
     _speech_on: bool,
     pub(super) queued_events: Vec<crate::game_logic::audio_dispatch_impl::AdmittedAudioRequest>,
-    /// Wave 528: object ids with active presentation FireSound loops (stop residual).
-    /// Wave 23: leftover TheAudio handles so C++ `removeAudioEvent` can stop the sink.
+    /// Object ids with active presentation FireSound loops (stop residual).
+    /// Leftover TheAudio handles so C++ `removeAudioEvent` can stop the sink.
     pub(super) looping_object_audio: HashMap<u32, Vec<(String, u32)>>,
     pub(super) sound_effects_table: Option<crate::assets::SoundEffectsTable>,
     /// Explicit app device capability, bound once; receipts remain per world.
@@ -649,7 +649,7 @@ impl AudioManagerSubsystem {
         // World/player/shroud decisions were made on the receiving operation.
         // Delivery must not re-query another live world's runtime state.
         // Apply high-level toggles/events that don't require archive lookups yet.
-        // Wave 528: presentation FireSound loop stop is stop-only (no replay).
+        // Presentation FireSound loop stop is stop-only (no replay).
         let admitted = std::mem::take(&mut self.queued_events);
         let now = std::time::Instant::now();
         // Reserve space before the first sound in the batch, even when the

@@ -139,7 +139,7 @@ impl GameLogic {
         Ok(true)
     }
 
-    pub(crate) fn on_capture_tunnel_network_residual_with_effects(
+    pub(crate) fn on_capture_tunnel_network_with_effects(
         &mut self,
         tunnel_id: ObjectId,
         old_team: Team,
@@ -281,13 +281,13 @@ impl GameLogic {
     /// - AIUpdateInterface::aiIdle when owner changes
     /// - Skirmish AI sells captured faction structures
     /// - Deselect from former owners' selection lists
-    pub fn on_capture_object_residual(
+    pub fn on_capture_object(
         &mut self,
         object_id: ObjectId,
         old_team: Team,
         new_team: Team,
     ) -> generals_sim::GameLogicResult<()> {
-        self.on_capture_object_residual_with_effects(
+        self.on_capture_object_with_effects(
             object_id,
             old_team,
             new_team,
@@ -296,7 +296,7 @@ impl GameLogic {
     }
 
     #[cfg(test)]
-    pub(crate) fn on_capture_object_residual_with_effects(
+    pub(crate) fn on_capture_object_with_effects(
         &mut self,
         object_id: ObjectId,
         old_team: Team,

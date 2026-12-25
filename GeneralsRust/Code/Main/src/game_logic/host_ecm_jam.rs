@@ -26,7 +26,7 @@
 #[cfg(test)]
 pub const ECM_LOGIC_FPS: f32 = 30.0;
 
-/// Retail ECMTankMissileJammer PrimaryDamageRadius residual (= 150).
+/// Retail ECMTankMissileJammer PrimaryDamageRadius (= 150).
 /// Vehicle-disabler beam uses [`ECM_VEHICLE_DISABLER_ATTACK_RANGE`] (200).
 pub const HOST_ECM_JAM_RADIUS: f32 = 150.0;
 
@@ -35,9 +35,9 @@ pub const ECM_MISSILE_JAMMER_DELAY_FRAMES: u32 = 20;
 /// C++ MissileAIUpdate.cpp:56 `DistanceScatterWhenJammed` default.
 #[cfg(test)]
 pub const ECM_MISSILE_JAM_SCATTER_RADIUS: f32 = 75.0;
-/// Retail ECMTankVehicleDisabler AttackRange residual.
+/// Retail ECMTankVehicleDisabler AttackRange.
 pub const ECM_VEHICLE_DISABLER_ATTACK_RANGE: f32 = 200.0;
-/// Retail ECMTankVehicleDisabler PrimaryDamage residual.
+/// Retail ECMTankVehicleDisabler PrimaryDamage.
 #[cfg(test)]
 pub const ECM_VEHICLE_DISABLER_PRIMARY_DAMAGE: f32 = 24.0;
 /// ExclusiveWeaponDelay 1000ms → 30 frames @ 30 FPS.
@@ -55,7 +55,7 @@ pub fn ecm_exclusive_weapon_delay_blocks(current_frame: u32, last_shot_fired_fra
 
 /// SubdualDamageHealRate 500ms → 15 frames @ 30 FPS.
 pub const ECM_SUBDUAL_HEAL_RATE_FRAMES: u32 = 15;
-/// Retail SubdualDamageHealAmount residual.
+/// Retail SubdualDamageHealAmount.
 pub const ECM_SUBDUAL_HEAL_AMOUNT: f32 = 50.0;
 
 /// Retail primary vehicle list residual markers (China + general variants).
@@ -127,7 +127,7 @@ pub fn is_dumb_projectile_shell_name(template_name: &str) -> bool {
     n.contains("shell") || n.contains("howitzer") || n.contains("cannonshot")
 }
 
-/// Whether object flags indicate an in-flight **guided** missile residual.
+/// Whether object flags indicate an in-flight **guided** missile.
 #[cfg(test)]
 pub fn is_ecm_jam_projectile_flags(
     is_projectile_kind: bool,
@@ -397,7 +397,7 @@ mod tests {
     }
 
     #[test]
-    fn ecm_vehicle_list_residual() {
+    fn ecm_vehicle_list() {
         assert!(is_ecm_tank_vehicle_list("ChinaTankECM"));
         assert!(is_ecm_tank_vehicle_list("Nuke_ChinaTankECM"));
         assert!(!is_ecm_tank_vehicle_list("DeadChinaECMTankHulk"));

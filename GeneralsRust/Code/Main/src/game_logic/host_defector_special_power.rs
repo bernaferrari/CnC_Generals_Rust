@@ -1,4 +1,4 @@
-//! Host DefectorSpecialPower residual (general clicks enemy → defects to us).
+//! Host DefectorSpecialPower (general clicks enemy → defects to us).
 //!
 //! C++: `DefectorSpecialPower::doSpecialPowerAtObject` calls
 //! `objectToMakeDefector->defect(selfTeam, detectionTime)`.

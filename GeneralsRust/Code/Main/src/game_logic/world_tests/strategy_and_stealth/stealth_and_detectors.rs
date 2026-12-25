@@ -466,7 +466,7 @@ fn america_paradrop_host_path_queues_and_spawns_infantry() {
     use crate::command_system::{CommandType, GameCommand, PowerTarget, SpecialPowerType};
     use crate::game_logic::host_paradrop::{
         AMERICA_PARADROP_UNIT_COUNT, HostParadropKind, HostParadropPhase,
-        PARADROP_RESIDUAL_TEMPLATE,
+        PARADROP_TEMPLATE,
     };
 
     let mut game_logic = GameLogic::new();
@@ -590,7 +590,7 @@ fn america_paradrop_host_path_queues_and_spawns_infantry() {
         let obj = game_logic.host_object(*id).expect("spawned infantry");
         assert_eq!(obj.team, Team::USA);
         assert!(
-            obj.thing().template.name == PARADROP_RESIDUAL_TEMPLATE
+            obj.thing().template.name == PARADROP_TEMPLATE
                 || obj.thing().template.name.contains("Infantry")
                 || obj.thing().template.name.contains("Ranger"),
             "spawned residual infantry template, got {}",
@@ -626,7 +626,7 @@ fn america_paradrop_host_path_queues_and_spawns_infantry() {
 fn gla_ambush_host_path_queues_and_spawns_infantry() {
     use crate::command_system::{CommandType, GameCommand, PowerTarget, SpecialPowerType};
     use crate::game_logic::host_ambush::{
-        AMBUSH_RESIDUAL_TEMPLATE, GLA_AMBUSH1_UNIT_COUNT, HostAmbushKind, HostAmbushPhase,
+        AMBUSH_TEMPLATE, GLA_AMBUSH1_UNIT_COUNT, HostAmbushKind, HostAmbushPhase,
     };
 
     let mut game_logic = GameLogic::new();
@@ -714,7 +714,7 @@ fn gla_ambush_host_path_queues_and_spawns_infantry() {
         let obj = game_logic.host_object(*id).expect("spawned infantry");
         assert_eq!(obj.team, Team::GLA);
         assert!(
-            obj.thing().template.name == AMBUSH_RESIDUAL_TEMPLATE
+            obj.thing().template.name == AMBUSH_TEMPLATE
                 || obj.thing().template.name.contains("Infantry")
                 || obj.thing().template.name.contains("Rebel"),
             "spawned residual infantry template, got {}",
@@ -1318,7 +1318,7 @@ fn cleanup_stream_projectile_flies_and_clears() {
 }
 
 #[test]
-fn cleanup_area_residual_clears_hazards_and_mines() {
+fn cleanup_area_clears_hazards_and_mines() {
     use crate::command_system::{CommandType, GameCommand, PowerTarget, SpecialPowerType};
     use crate::game_logic::host_cleanup_area::{
         CLEANUP_AREA_ACTIVATE_AUDIO, HOST_CLEANUP_AREA_RADIUS,
@@ -1565,7 +1565,7 @@ fn nuclear_missile_host_path_queues_damage_after_delay_and_radiation() {
     let enemy_id = game_logic
         .create_object("TestTank", Team::GLA, Vec3::new(40.0, 0.0, 0.0))
         .expect("enemy");
-    // Survivor for radiation residual: far enough to avoid lethal blast but
+    // Survivor for radiation: far enough to avoid lethal blast but
     // inside radiation radius (200). Blast outer = 210, max 3500 at ≤60.
     // Place at ~150: mid falloff still high; use high HP survivor that lives
     // past blast if outside inner, then takes radiation ticks.
@@ -2155,7 +2155,7 @@ fn spectre_orbit_skips_gattling_when_gunship_overhead() {
     {
         let g = logic.host_object_mut(ship).expect("gunship");
         g.producer_id = Some(caster);
-        g.spectre_gunship_update = Some(HostSpectreGunshipUpdateData::initiate_at(enemy_pos));
+        g.spectre_gunship_update = Some(Box::new(HostSpectreGunshipUpdateData::initiate_at(enemy_pos)));
     }
     // Same parallel-batch isolation as the host-path spectre test above:
     // the damaging-strike shroud gate (ThePartitionManager ->
@@ -2244,7 +2244,7 @@ fn spectre_gattling_skips_friendly_presenting_bomb_truck() {
         truck.status.stealthed = true;
         truck.status.detected = false;
         truck.status.disguised = true;
-        truck.disguise_as_team = Some(Team::USA);
+        truck.disguise.shown_team = Some(Team::USA);
     }
     {
         let truck = logic.host_object_mut(enemy_face).expect("enemy face");
@@ -2252,7 +2252,7 @@ fn spectre_gattling_skips_friendly_presenting_bomb_truck() {
         truck.status.stealthed = true;
         truck.status.detected = false;
         truck.status.disguised = true;
-        truck.disguise_as_team = Some(Team::China);
+        truck.disguise.shown_team = Some(Team::China);
     }
 
     let viewer = logic.host_object(caster).and_then(|o| o.owner_player_id);

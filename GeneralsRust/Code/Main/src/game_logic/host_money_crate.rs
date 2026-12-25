@@ -142,11 +142,11 @@ mod tests {
         assert!(!HostMoneyCrateRegistry::is_legal_unit_picker(
             true, false, true, false, false, false, true
         ));
-        // ForbiddenKindOf PROJECTILE residual.
+        // ForbiddenKindOf PROJECTILE.
         assert!(!HostMoneyCrateRegistry::is_legal_unit_picker(
             true, false, false, true, false, false, true
         ));
-        // Parachute picker residual.
+        // Parachute picker.
         assert!(!HostMoneyCrateRegistry::is_legal_unit_picker(
             true, false, false, false, true, false, true
         ));

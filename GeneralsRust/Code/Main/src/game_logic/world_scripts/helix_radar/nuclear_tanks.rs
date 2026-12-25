@@ -1,6 +1,6 @@
 impl GameLogic {
     // -----------------------------------------------------------------------
-    // China Nuclear Tanks residual (death blast + radiation + speed)
+    // China Nuclear Tanks (death blast + radiation + speed)
     // Fail-closed: not full FireWeaponWhenDead exclusive / Nuclear*Locomotor matrix.
     // -----------------------------------------------------------------------
 
@@ -70,7 +70,7 @@ impl GameLogic {
                         crate::game_logic::armor::damage_type_from_legacy_name(
                             NUCLEAR_TANK_DAMAGE_TYPE,
                         );
-                    self.apply_residual_damage_owned_with_effects(
+                    self.apply_settled_damage_owned_with_effects(
                         owned_victim_id,
                         dmg,
                         Some(tank_id),

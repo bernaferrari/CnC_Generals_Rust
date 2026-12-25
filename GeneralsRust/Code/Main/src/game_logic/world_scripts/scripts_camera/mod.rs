@@ -8,7 +8,7 @@ use std::collections::HashMap;
 
 /// C++ KINDOF_INERT from leftover ThingTemplate when the factory is already loaded.
 /// Never calls TheThingFactory::find_template (that lazy-inits Object INI).
-fn leftover_host_template_is_inert(template_name: &str) -> bool {
+fn host_template_is_inert(template_name: &str) -> bool {
     if template_name.is_empty() {
         return false;
     }

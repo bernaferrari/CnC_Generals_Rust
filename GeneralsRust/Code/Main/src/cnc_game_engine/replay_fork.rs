@@ -47,7 +47,7 @@ impl CnCGameEngine {
         self.last_tick_meta = None;
         self.sim_feedback.clear();
         self.last_ui_state = None;
-        self.host_refresh_match_sim_residuals_from_logic();
+        self.host_refresh_match_sim_from_logic();
         let side = crate::gameplay_layout::control_bar_local_player_side(&self.game_logic);
         self.set_owned_control_bar_scheme(&side);
         self.show_owned_control_bar(true);
@@ -55,7 +55,7 @@ impl CnCGameEngine {
         if let Err(error) = self.host_ensure_presentation_frame_for_render() {
             log::warn!("Replay takeover will refresh on the next gameplay frame: {error}");
         }
-        self.host_refresh_match_sim_residuals_from_logic();
+        self.host_refresh_match_sim_from_logic();
         self.host_push_info_message(&format!("You control {side} · {difficulty:?} AI"));
         Ok(())
     }

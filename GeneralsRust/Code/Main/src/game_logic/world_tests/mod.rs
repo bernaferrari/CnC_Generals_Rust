@@ -164,7 +164,7 @@ fn global_terrain_load_map_data_does_not_deadlock_on_bridge() {
 #[test]
 fn process_destroy_list_runs_inside_each_logic_frame() {
     // C++ GameLogic.cpp:3762 processDestroyList is inside every update(),
-    // not once after the fixed-step catch-up batch (hq-x4im).
+    // not once after the fixed-step catch-up batch.
     let mut logic = GameLogic::new();
     ensure_test_infantry_template(&mut logic);
     ensure_test_player_for_team(&mut logic, Team::USA);
@@ -183,7 +183,7 @@ fn process_destroy_list_runs_inside_each_logic_frame() {
 #[test]
 fn victory_conditions_update_inside_each_logic_frame() {
     // C++ GameLogic.cpp:3769 TheVictoryConditions->UPDATE() is inside
-    // GameLogic::update, not only PresentationFrame::build (hq-en3j).
+    // GameLogic::update, not only PresentationFrame::build.
     use crate::game_logic::VictoryCondition;
     let mut logic = GameLogic::new();
     logic.admit_object_ini_sources([("VictoryFixtures.ini".into(), VICTORY_FIXTURE_OBJECTS.into())]).unwrap();

@@ -77,7 +77,7 @@ impl<'a> CommandExecutor<'a> {
                 continue;
             }
 
-            // Wave 233: stop-moving + order-target via GameLogic authority API.
+            // Stop-moving + order-target via GameLogic authority API.
             self.game_logic
                 .unit_command_stop_moving_order_target(unit_id, Some(target_id))?;
             if self.path_to_goal_with_state(unit_id, target_pos, AIState::SpecialAbility)? {
@@ -106,7 +106,7 @@ impl<'a> CommandExecutor<'a> {
         units: &[ObjectId],
         target_id: ObjectId,
     ) -> generals_sim::GameLogicResult<CommandResult> {
-        // C++ Sabotage*CrateCollide residual: GLA Saboteur only → enemy structure.
+        // C++ Sabotage*CrateCollide: GLA Saboteur only → enemy structure.
         let (target_team, target_pos, target_alive, target_is_structure) =
             match self.game_logic.host_object(target_id) {
                 Some(target) => (
@@ -139,7 +139,7 @@ impl<'a> CommandExecutor<'a> {
                 continue;
             }
 
-            // Wave 233: stop-moving + order-target via GameLogic authority API.
+            // Stop-moving + order-target via GameLogic authority API.
             self.game_logic
                 .unit_command_stop_moving_order_target(unit_id, Some(target_id))?;
             if self.path_to_goal_with_state(unit_id, target_pos, AIState::SpecialAbility)? {
@@ -206,7 +206,7 @@ impl<'a> CommandExecutor<'a> {
                 continue;
             }
 
-            // Wave 233: stop-moving + order-target via GameLogic authority API.
+            // Stop-moving + order-target via GameLogic authority API.
             self.game_logic
                 .unit_command_stop_moving_order_target(unit_id, Some(target_id))?;
             if self.path_to_goal_with_state(unit_id, target_pos, AIState::SpecialAbility)? {
@@ -366,7 +366,7 @@ impl<'a> CommandExecutor<'a> {
                 continue;
             }
 
-            // Wave 233: stop-moving + order-target via GameLogic authority API.
+            // Stop-moving + order-target via GameLogic authority API.
             self.game_logic
                 .unit_command_stop_moving_order_target(unit_id, Some(target_id))?;
             // C++ CommandXlat.cpp:548-556 VoiceSnipePilot + ActionManager.cpp:1944-1950
@@ -375,7 +375,7 @@ impl<'a> CommandExecutor<'a> {
             // contact radii+4. Already-in-range must not require a path to
             // the occupied vehicle cell.
             let in_killpilot_range =
-                crate::game_logic::host_hero_abilities::leftover_snipe_in_killpilot_range(
+                crate::game_logic::host_hero_abilities::snipe_in_killpilot_range(
                     unit_pos,
                     unit_radius,
                     target_pos,
@@ -413,7 +413,7 @@ impl<'a> CommandExecutor<'a> {
         })
     }
 
-    /// Colonel Burton residual: plant timed demo charge on enemy structure/vehicle.
+    /// Colonel Burton: plant timed demo charge on enemy structure/vehicle.
 
     pub(super) fn execute_plant_booby_trap(
         &mut self,
@@ -462,7 +462,7 @@ impl<'a> CommandExecutor<'a> {
                 continue;
             }
 
-            // Wave 233: stop-moving + order-target via GameLogic authority API.
+            // Stop-moving + order-target via GameLogic authority API.
             self.game_logic
                 .unit_command_stop_moving_order_target(unit_id, Some(target_id))?;
             if self.path_to_goal_with_state(unit_id, target_pos, AIState::SpecialAbility)? {
@@ -514,7 +514,7 @@ impl<'a> CommandExecutor<'a> {
             None => return Ok(CommandResult::InvalidTarget),
         };
 
-        let valid_target = crate::game_logic::host_hero_abilities::leftover_charge_plant_target_ok(
+        let valid_target = crate::game_logic::host_hero_abilities::charge_plant_target_ok(
             target_alive,
             target_is_bridge,
             target_is_bridge_tower,
@@ -537,7 +537,7 @@ impl<'a> CommandExecutor<'a> {
                 continue;
             }
 
-            // Wave 233: stop-moving + order-target via GameLogic authority API.
+            // Stop-moving + order-target via GameLogic authority API.
             self.game_logic
                 .unit_command_stop_moving_order_target(unit_id, Some(target_id))?;
             if self.path_to_goal_with_state(unit_id, target_pos, AIState::SpecialAbility)? {
@@ -561,7 +561,7 @@ impl<'a> CommandExecutor<'a> {
         })
     }
 
-    /// Colonel Burton residual: plant remote demo charge on enemy structure/vehicle.
+    /// Colonel Burton: plant remote demo charge on enemy structure/vehicle.
     /// Fail-closed: not full StickyBombUpdate attach bones / max-charge list.
     pub(super) fn execute_plant_remote_demo_charge(
         &mut self,
@@ -591,7 +591,7 @@ impl<'a> CommandExecutor<'a> {
             None => return Ok(CommandResult::InvalidTarget),
         };
 
-        let valid_target = crate::game_logic::host_hero_abilities::leftover_charge_plant_target_ok(
+        let valid_target = crate::game_logic::host_hero_abilities::charge_plant_target_ok(
             target_alive,
             target_is_bridge,
             target_is_bridge_tower,
@@ -614,7 +614,7 @@ impl<'a> CommandExecutor<'a> {
                 continue;
             }
 
-            // Wave 233: stop-moving + order-target via GameLogic authority API.
+            // Stop-moving + order-target via GameLogic authority API.
             self.game_logic
                 .unit_command_stop_moving_order_target(unit_id, Some(target_id))?;
             if self.path_to_goal_with_state(unit_id, target_pos, AIState::SpecialAbility)? {
@@ -638,7 +638,7 @@ impl<'a> CommandExecutor<'a> {
         })
     }
 
-    /// Colonel Burton residual: detonate all remote charges planted by selected units.
+    /// Colonel Burton: detonate all remote charges planted by selected units.
     /// Matches C++ SPECIAL_REMOTE_CHARGES no-target path (detonate special object list).
     pub(super) fn execute_detonate_remote_demo_charges(
         &mut self,
@@ -667,7 +667,7 @@ impl<'a> CommandExecutor<'a> {
         })
     }
 
-    /// Demo SuicideBomb residual: intentional SUICIDED PlusFire detonation.
+    /// Demo SuicideBomb: intentional SUICIDED PlusFire detonation.
     ///
     /// Fail-closed: requires SuicideBomb CommandSetUpgrade residual tag.
     pub(super) fn execute_demo_tertiary_suicide(&mut self, units: &[ObjectId]) -> generals_sim::GameLogicResult<CommandResult> {
@@ -687,7 +687,7 @@ impl<'a> CommandExecutor<'a> {
         })
     }
 
-    /// Black Lotus residual: steal cash from enemy supply/cash building.
+    /// Black Lotus: steal cash from enemy supply/cash building.
     ///
     /// Fail-closed: only Black Lotus templates; target must be residual
     /// cash generator (C++ KINDOF_CASH_GENERATOR). StartAbilityRange 150
@@ -758,7 +758,7 @@ impl<'a> CommandExecutor<'a> {
                 continue;
             }
 
-            // Wave 233: stop-moving + order-target via GameLogic authority API.
+            // Stop-moving + order-target via GameLogic authority API.
             self.game_logic
                 .unit_command_stop_moving_order_target(unit_id, Some(target_id))?;
             if self.path_to_goal_with_state(unit_id, target_pos, AIState::SpecialAbility)? {
@@ -782,7 +782,7 @@ impl<'a> CommandExecutor<'a> {
         })
     }
 
-    /// Black Lotus residual: disable enemy ground vehicle (DISABLED_HACKED).
+    /// Black Lotus: disable enemy ground vehicle (DISABLED_HACKED).
     ///
     /// Fail-closed: only Black Lotus templates. C++ ActionManager
     /// canDisableVehicleViaHacking residual: enemy ground vehicle, not already
@@ -848,7 +848,7 @@ impl<'a> CommandExecutor<'a> {
                 continue;
             }
 
-            // Wave 233: stop-moving + order-target via GameLogic authority API.
+            // Stop-moving + order-target via GameLogic authority API.
             self.game_logic
                 .unit_command_stop_moving_order_target(unit_id, Some(target_id))?;
             if self.path_to_goal_with_state(unit_id, target_pos, AIState::SpecialAbility)? {
@@ -976,7 +976,7 @@ impl<'a> CommandExecutor<'a> {
                 continue;
             }
 
-            // Wave 233: stop-moving + order-target via GameLogic authority API.
+            // Stop-moving + order-target via GameLogic authority API.
             self.game_logic
                 .unit_command_stop_moving_order_target(unit_id, Some(target_id))?;
             // C++ SpecialAbilityDisguiseAsVehicle StartAbilityRange = 1e6

@@ -473,13 +473,13 @@ mod tests {
         let mut obj = Object::new(ThingTemplate::new("Barracks"), ObjectId(9), Team::USA);
         assert_eq!(super::wreck_warmth(&obj, 100), 0.);
         let mut data = HostStructureCollapseData { collapse_start_frame: 100, ..Default::default() };
-        obj.structure_collapse_data = Some(data.clone());
+        obj.structure_collapse_data = Some(Box::new(data.clone()));
         assert_eq!(super::wreck_warmth(&obj, 100), 0., "a standing building is cold");
         data.state = S::Collapsing;
-        obj.structure_collapse_data = Some(data.clone());
+        obj.structure_collapse_data = Some(Box::new(data.clone()));
         assert_eq!(super::wreck_warmth(&obj, 100), 1.);
         data.state = S::Done;
-        obj.structure_collapse_data = Some(data);
+        obj.structure_collapse_data = Some(Box::new(data));
         let half = super::wreck_warmth(&obj, 100 + super::WRECK_COOLING_FRAMES / 2);
         assert!((half - 0.5).abs() < 1e-4);
         assert_eq!(super::wreck_warmth(&obj, 100 + super::WRECK_COOLING_FRAMES), 0.);

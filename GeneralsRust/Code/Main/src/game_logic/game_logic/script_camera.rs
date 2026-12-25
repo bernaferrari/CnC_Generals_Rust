@@ -63,7 +63,7 @@ pub(super) fn mission_objective_to_display(
 
 pub use generals_sim::scripting::attack_priorities::AttackPriorityInfo;
 
-/// C++ AIData::m_attackPriorityDistanceModifier residual (world units per priority step).
+/// C++ AIData::m_attackPriorityDistanceModifier (world units per priority step).
 pub const ATTACK_PRIORITY_DISTANCE_MODIFIER: f32 = 50.0;
 
 pub mod find_enemy_flags {
@@ -75,7 +75,7 @@ pub mod find_enemy_flags {
     pub const UNFOGGED: u32 = 1 << 5;
 }
 
-/// C++ MoodMatrixAction residual.
+/// C++ MoodMatrixAction.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum MoodMatrixAction {
     Idle,
@@ -95,10 +95,10 @@ pub mod mood_action_adjust {
     pub const AFFECT_RANGE_AGGRESSIVE: u32 = 0x80;
 }
 
-/// C++ CanAttackResult residual (WeaponSet.h), owned by the simulation rules.
+/// C++ CanAttackResult (WeaponSet.h), owned by the simulation rules.
 pub use generals_sim::weapon::CanAttackResult;
 
-/// C++ AbleToAttackType residual (GameCommon.h).
+/// C++ AbleToAttackType (GameCommon.h).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum AbleToAttackType {
     /// ATTACK_NEW_TARGET

@@ -1,6 +1,6 @@
-//! Host CreateCrateDie residual (onDie crate spawn).
+//! Host CreateCrateDie (onDie crate spawn).
 //!
-//! C++ CreateCrateDie.cpp residual:
+//! C++ CreateCrateDie.cpp:
 //! - For each CrateData name on the dying template, look up a crate template
 //! - testCreationChance via GameLogicRandomValueReal
 //! - Weighted possible-crate pick
@@ -10,10 +10,10 @@
 //! Live path now applies CreationChance / VeterancyLevel / KilledByType /
 //! KillerScience / OwnedByMaker from parsed Crate.ini when present.
 
-use super::host_gamedata_lobby_residual::{
-    ELITE_TANK_CRATE_CREATION_CHANCE_RESIDUAL, HEROIC_TANK_CRATE_CREATION_CHANCE_RESIDUAL,
-    SALVAGE_CREATION_CHANCE_RESIDUAL, SALVAGE_MAX_MONEY_RESIDUAL, SALVAGE_MIN_MONEY_RESIDUAL,
-    dollar_crate_money_residual,
+use super::host_gamedata_lobby::{
+    ELITE_TANK_CRATE_CREATION_CHANCE, HEROIC_TANK_CRATE_CREATION_CHANCE,
+    SALVAGE_CREATION_CHANCE, SALVAGE_MAX_MONEY, SALVAGE_MIN_MONEY,
+    dollar_crate_money,
 };
 
 use generals_sim::crate_drop::{CrateDieEval, CrateTemplate, veterancy_level_from_ini_name};
@@ -23,7 +23,7 @@ use super::host_money_crate::{
     DOLLAR_CRATE_2500_OBJECT, SUPPLY_DROP_CRATE_MONEY_PROVIDED, SUPPLY_DROP_ZONE_CRATE_OBJECT,
 };
 
-/// One weighted entry in CrateTemplate::m_possibleCrates residual.
+/// One weighted entry in CrateTemplate::m_possibleCrates.
 #[derive(Debug, Clone)]
 pub struct HostCrateCreationEntry {
     pub crate_object_name: &'static str,
@@ -218,12 +218,12 @@ static HEROIC_TANK_POSSIBLE: &[HostCrateCreationEntry] = &[HostCrateCreationEntr
 pub static HOST_CRATE_TEMPLATES: &[HostCrateTemplate] = &[
     HostCrateTemplate {
         name: "SalvageCrateData",
-        creation_chance: SALVAGE_CREATION_CHANCE_RESIDUAL,
+        creation_chance: SALVAGE_CREATION_CHANCE,
         possible: SALVAGE_POSSIBLE,
     },
     HostCrateTemplate {
         name: "SalvageCrate",
-        creation_chance: SALVAGE_CREATION_CHANCE_RESIDUAL,
+        creation_chance: SALVAGE_CREATION_CHANCE,
         possible: SALVAGE_POSSIBLE,
     },
     HostCrateTemplate {
@@ -268,12 +268,12 @@ pub static HOST_CRATE_TEMPLATES: &[HostCrateTemplate] = &[
     },
     HostCrateTemplate {
         name: "EliteTankCrateData",
-        creation_chance: ELITE_TANK_CRATE_CREATION_CHANCE_RESIDUAL,
+        creation_chance: ELITE_TANK_CRATE_CREATION_CHANCE,
         possible: ELITE_TANK_POSSIBLE,
     },
     HostCrateTemplate {
         name: "HeroicTankCrateData",
-        creation_chance: HEROIC_TANK_CRATE_CREATION_CHANCE_RESIDUAL,
+        creation_chance: HEROIC_TANK_CRATE_CREATION_CHANCE,
         possible: HEROIC_TANK_POSSIBLE,
     },
 ];
@@ -288,8 +288,8 @@ pub fn find_host_crate_template(name: &str) -> Option<&'static HostCrateTemplate
 /// [MinimumMoney, MaximumMoney], skipped when the range is constant
 /// ("Random value doesn't like to get a constant range").
 pub fn salvage_money_draw(rng: &game_engine::common::random_value::SessionRandom) -> u32 {
-    let lo = SALVAGE_MIN_MONEY_RESIDUAL as i32;
-    let hi = SALVAGE_MAX_MONEY_RESIDUAL as i32;
+    let lo = SALVAGE_MIN_MONEY as i32;
+    let hi = SALVAGE_MAX_MONEY as i32;
     if lo != hi {
         rng.next_int(lo, hi) as u32
     } else {
@@ -304,7 +304,7 @@ pub fn money_for_entry(entry: &HostCrateCreationEntry) -> u32 {
     if entry.crate_object_name.eq_ignore_ascii_case("SalvageCrate") {
         return 0;
     }
-    if let Some(m) = dollar_crate_money_residual(entry.crate_object_name) {
+    if let Some(m) = dollar_crate_money(entry.crate_object_name) {
         return m;
     }
     entry.money_provided
@@ -395,10 +395,10 @@ fn lookup_crate_template(
         .get(name)
         .or_else(|| definitions.iter().find(|template| template.name.eq_ignore_ascii_case(name)))
         .map(CrateTemplate::from_parsed)
-        .or_else(|| find_host_crate_template(name).map(residual_as_crate_template))
+        .or_else(|| find_host_crate_template(name).map(as_crate_template))
 }
 
-fn residual_as_crate_template(
+fn as_crate_template(
     host: &HostCrateTemplate,
 ) -> CrateTemplate {
     let mut tmpl = CrateTemplate::new(host.name.to_string());
@@ -414,12 +414,12 @@ fn residual_as_crate_template(
     if host.name.eq_ignore_ascii_case("EliteTankCrateData") {
         tmpl.veterancy_level =
             Some(VeterancyLevel::Elite);
-        tmpl.creation_chance = ELITE_TANK_CRATE_CREATION_CHANCE_RESIDUAL;
+        tmpl.creation_chance = ELITE_TANK_CRATE_CREATION_CHANCE;
     }
     if host.name.eq_ignore_ascii_case("HeroicTankCrateData") {
         tmpl.veterancy_level =
             Some(VeterancyLevel::Heroic);
-        tmpl.creation_chance = HEROIC_TANK_CRATE_CREATION_CHANCE_RESIDUAL;
+        tmpl.creation_chance = HEROIC_TANK_CRATE_CREATION_CHANCE;
     }
     tmpl
 }
@@ -512,7 +512,7 @@ mod tests {
     fn salvage_template_always_passes_chance() {
         let t = find_host_crate_template("SalvageCrateData").unwrap();
         assert!((t.creation_chance - 1.0).abs() < f32::EPSILON);
-        assert!(residual_as_crate_template(t).test_creation_chance(0.999));
+        assert!(as_crate_template(t).test_creation_chance(0.999));
     }
 
     #[test]
@@ -523,7 +523,7 @@ mod tests {
         let before = stream.seed_words();
         for _ in 0..20 {
             let m = salvage_money_draw(&stream);
-            assert!(m >= SALVAGE_MIN_MONEY_RESIDUAL && m <= SALVAGE_MAX_MONEY_RESIDUAL);
+            assert!(m >= SALVAGE_MIN_MONEY && m <= SALVAGE_MAX_MONEY);
         }
         assert_ne!(stream.seed_words(), before, "money must consume the shared stream");
     }

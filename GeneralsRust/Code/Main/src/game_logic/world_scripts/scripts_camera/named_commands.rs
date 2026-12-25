@@ -490,7 +490,7 @@ impl GameLogic {
         let cave_index = container.is_cave_style_container().then_some(container.cave_index);
         let tunnel_member = container.is_tunnel_network_style_container()
             && self
-                .tunnel_network_residual()
+                .tunnel_network_registry()
                 .player_holding_unit(passenger)
                 .is_some();
         if passenger == container_id
@@ -579,7 +579,7 @@ impl GameLogic {
         let valid_membership = if container.is_cave_style_container() {
             self.cave_system.is_in_network(container.cave_index, passenger)
         } else if container.is_tunnel_network_style_container() {
-            self.tunnel_network_residual()
+            self.tunnel_network_registry()
                 .player_holding_unit(passenger)
                 .is_some()
         } else {
@@ -627,7 +627,7 @@ impl GameLogic {
             self.unit_command_exit_via_open_contain_with_effects(passenger, container_id, effects)
         };
         if exited {
-            self.record_passenger_exit_residual(container_id);
+            self.record_passenger_exit(container_id);
         }
         if self
             .host_object(passenger)
@@ -640,7 +640,7 @@ impl GameLogic {
     /// Preserve the command-time channels after the asynchronous
     /// AI_EXIT state performs the physical removal. Tunnel/cave exits record
     /// themselves inside their network owner operations.
-    fn record_passenger_exit_residual(&mut self, container_id: ObjectId) {
+    fn record_passenger_exit(&mut self, container_id: ObjectId) {
         let Some(container) = self.host_object(container_id) else {
             return;
         };
@@ -648,7 +648,7 @@ impl GameLogic {
             return;
         }
         if container.is_garrison_contain() {
-            self.record_garrison_residual_exit();
+            self.record_garrison_exit();
             return;
         }
         let is_overlord = container.is_overlord_style_container()
@@ -660,18 +660,18 @@ impl GameLogic {
                 })
             });
         if is_overlord {
-            self.record_overlord_bunker_residual_exit();
+            self.record_overlord_bunker_exit();
         } else if container.is_battle_bus_style_container() {
-            self.record_battle_bus_residual_unload();
+            self.record_battle_bus_unload();
         } else if container.is_technical_style_container() {
         } else if container.is_combat_chinook_style_container() {
-            self.record_combat_chinook_residual_unload();
+            self.record_combat_chinook_unload();
         } else if container.is_listening_outpost_style_container() {
-            self.record_listening_outpost_residual_unload();
+            self.record_listening_outpost_unload();
         } else if container.is_troop_crawler_style_container() {
-            self.record_troop_crawler_residual_unload();
+            self.record_troop_crawler_unload();
         } else if container.can_contain() {
-            self.record_transport_residual_unload();
+            self.record_transport_unload();
         }
     }
 

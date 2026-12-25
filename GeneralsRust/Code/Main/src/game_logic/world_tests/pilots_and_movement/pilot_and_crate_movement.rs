@@ -62,7 +62,7 @@ fn pilot_recrew_rejects_manned_vehicle() {
     });
     game_logic.process_commands();
     // Manned enemy vehicle: enter may fail (team/capacity) — recrew counter stays zero.
-    assert_eq!(game_logic.usa_pilot_residual().recrews, 0);
+    assert_eq!(game_logic.usa_pilot_registry().recrews, 0);
     assert!(!game_logic.host_object(tank_id).unwrap().is_unmanned());
     assert_eq!(game_logic.host_object(tank_id).unwrap().team, Team::GLA);
 }
@@ -285,7 +285,7 @@ fn booby_trap_plant_spawns_special_object() {
         .create_object_for_player("AmericaWarFactory", 1, Vec3::new(5.0, 0.0, 0.0))
         .unwrap();
 
-    // Direct plant residual (special ability completion path).
+    // Direct plant (special ability completion path).
     let geom = 10.0;
     assert!(logic.booby_trap.can_place_special_object(planter));
     logic
@@ -299,8 +299,8 @@ fn booby_trap_plant_spawns_special_object() {
     assert_eq!(logic.booby_trap_objects_spawned(), 1);
     let charge = logic.host_object(cid).unwrap();
     assert_eq!(charge.template_name, BOOBY_TRAP_OBJECT);
-    assert!(charge.booby_trap_special);
-    assert_eq!(charge.booby_trap_attached_to, Some(structure));
+    assert!(charge.payload.booby_trap_special);
+    assert_eq!(charge.payload.booby_trap_attached_to, Some(structure));
     assert_eq!(charge.producer_id, Some(structure));
     assert!(logic.host_object(structure).unwrap().status.booby_trapped);
     let bomber_position = logic.host_object(planter).unwrap().get_position();
@@ -706,7 +706,7 @@ fn helix_napalm_bomb_projectile_falls_and_height_dies() {
     let bomb_id = logic
         .objects
         .registered()
-        .find(|(_, o)| o.helix_napalm_bomb_projectile)
+        .find(|(_, o)| o.payload.helix_napalm_bomb_projectile)
         .map(|(id, _)| *id)
         .expect("bomb");
     {
@@ -1003,7 +1003,7 @@ fn countermeasures_divert_spawns_flare_objects() {
     let flares: Vec<_> = logic
         .host_objects()
         .registered_values()
-        .filter(|o| o.countermeasure_flare)
+        .filter(|o| o.payload.countermeasure_flare)
         .collect();
     assert!(
         !flares.is_empty() && flares.len() as u32 <= VOLLEY_SIZE,
@@ -1310,7 +1310,7 @@ fn burton_charges_use_retail_c4_special_objects() {
 
     // Owner dies → remote charges cleaned; timed persists.
     if let Some(o) = logic.objects.get_mut(&hero) {
-        // Wave 752: under damage authority, do not zero host HP mid-frame
+        // Under damage authority, do not zero host HP mid-frame
         // (dual with GW HP writeback). Project lethal via damage log + flags.
         {
             o.health.current = 0.0;
@@ -1507,7 +1507,7 @@ fn plant_timed_demo_charge_command_plants_after_reach() {
     game_logic.process_commands();
 
     // Not planted while out of range.
-    assert_eq!(game_logic.mine_residual_places(), 0);
+    assert_eq!(game_logic.mine_places(), 0);
     assert_eq!(game_logic.hero_abilities().timed_charges_planted, 0);
 
     {
@@ -1536,13 +1536,13 @@ fn plant_timed_demo_charge_command_plants_after_reach() {
             .update_ai(&[burton_id, target_id], LOGIC_FRAME_TIMESTEP)
             .expect("receiving AI operation succeeds");
         game_logic.update_movement_for_test(&[burton_id, target_id], LOGIC_FRAME_TIMESTEP);
-        if game_logic.mine_residual_places() >= 1 {
+        if game_logic.mine_places() >= 1 {
             break;
         }
     }
 
     assert!(
-        game_logic.mine_residual_places() >= 1,
+        game_logic.mine_places() >= 1,
         "timed charge must be placed on contact"
     );
     assert!(
@@ -1574,7 +1574,7 @@ fn plant_timed_demo_charge_command_plants_after_reach() {
 fn remote_charge_requires_receiving_sticky_object() {
     let mut world = GameLogic::new();
     assert!(world.place_remote_demo_charge(Team::USA, Vec3::ZERO, None, None).is_none());
-    assert_eq!(world.mine_residual_places(), 0);
+    assert_eq!(world.mine_places(), 0);
     assert!(!world.templates.contains_key("RemoteC4Charge"));
 }
 
@@ -1639,7 +1639,7 @@ fn slow_death_final_fx_precedes_final_weapon_fx_and_damage() {
 }
 
 #[test]
-fn plant_and_detonate_remote_demo_charge_residual() {
+fn plant_and_detonate_remote_demo_charge() {
     let mut game_logic = GameLogic::new();
     admit_retail_remote_c4(&mut game_logic);
     ensure_test_player_for_team(&mut game_logic, Team::USA);
@@ -1715,7 +1715,7 @@ fn plant_and_detonate_remote_demo_charge_residual() {
     });
     game_logic.process_commands();
 
-    assert_eq!(game_logic.mine_residual_places(), 0);
+    assert_eq!(game_logic.mine_places(), 0);
     assert_eq!(game_logic.hero_abilities().remote_charges_planted, 0);
 
     {
@@ -1744,13 +1744,13 @@ fn plant_and_detonate_remote_demo_charge_residual() {
             .update_ai(&[burton_id, target_id, enemy_id], LOGIC_FRAME_TIMESTEP)
             .expect("receiving AI operation succeeds");
         game_logic.update_movement_for_test(&[burton_id, target_id, enemy_id], LOGIC_FRAME_TIMESTEP);
-        if game_logic.mine_residual_places() >= 1 {
+        if game_logic.mine_places() >= 1 {
             break;
         }
     }
 
     assert!(
-        game_logic.mine_residual_places() >= 1,
+        game_logic.mine_places() >= 1,
         "remote charge must be placed on contact"
     );
     assert!(
@@ -1816,7 +1816,7 @@ fn plant_and_detonate_remote_demo_charge_residual() {
         other.frame = other.frame.saturating_add(1);
         other.update_ai(&[other_burton, other_target, other_enemy], LOGIC_FRAME_TIMESTEP).expect("receiving AI operation succeeds");
         other.update_movement_for_test(&[other_burton, other_target, other_enemy], LOGIC_FRAME_TIMESTEP);
-        if other.mine_residual_places() != 0 {
+        if other.mine_places() != 0 {
             break;
         }
     }
@@ -1845,12 +1845,12 @@ fn plant_and_detonate_remote_demo_charge_residual() {
         "remote charge must remain live without DetonateRemoteDemoCharges"
     );
     assert_eq!(
-        game_logic.mine_residual_timed_detonations(),
+        game_logic.mine_timed_detonations(),
         0,
         "remote charge must not use timed detonation path"
     );
 
-    // Detonate via command residual.
+    // Detonate via command.
     game_logic.queue_command(crate::command_system::GameCommand {
         command_type: crate::command_system::CommandType::DetonateRemoteDemoCharges,
         player_id: 0,
@@ -1867,7 +1867,7 @@ fn plant_and_detonate_remote_demo_charge_residual() {
         "remote charge plant/detonate counters must increment"
     );
     assert!(
-        game_logic.mine_residual_manual_detonations() >= 1,
+        game_logic.mine_manual_detonations() >= 1,
         "remote detonate uses manual detonation residual counter"
     );
 
@@ -1881,7 +1881,7 @@ fn plant_and_detonate_remote_demo_charge_residual() {
         "the 2000-damage primary blast must kill the 1200-health target");
     assert!(other.host_object(other_charge).unwrap().mine_data.as_ref().unwrap().is_active());
     assert_eq!(other.host_object(other_enemy).unwrap().health.current, other_enemy_hp);
-    assert_eq!(other.mine_residual_manual_detonations(), 0);
+    assert_eq!(other.mine_manual_detonations(), 0);
     other.queue_command(crate::command_system::GameCommand {
         command_type: crate::command_system::CommandType::DetonateRemoteDemoCharges,
         player_id: 0,
@@ -1891,7 +1891,7 @@ fn plant_and_detonate_remote_demo_charge_residual() {
         modifier_keys: crate::command_system::ModifierKeys::default(),
     });
     other.process_commands();
-    assert_eq!(other.mine_residual_manual_detonations(), 1);
+    assert_eq!(other.mine_manual_detonations(), 1);
     other.frame += 1;
     other.update_ai(&[other_charge], LOGIC_FRAME_TIMESTEP).expect("other charge death update");
     assert!(other.host_object(other_enemy).is_none_or(|enemy| !enemy.is_alive()));
@@ -1899,7 +1899,7 @@ fn plant_and_detonate_remote_demo_charge_residual() {
 }
 
 #[test]
-fn command_center_radar_residual_enables_player_has_radar() {
+fn command_center_radar_enables_player_has_radar() {
     let mut game_logic = GameLogic::new();
     ensure_test_player_for_team(&mut game_logic, Team::USA);
     ensure_test_command_center_template(&mut game_logic);
@@ -1996,7 +1996,7 @@ fn command_center_radar_residual_enables_player_has_radar() {
 }
 
 #[test]
-fn radar_van_residual_enables_player_has_radar() {
+fn radar_van_enables_player_has_radar() {
     use crate::game_logic::{KindOf, ThingTemplate};
 
     let mut game_logic = GameLogic::new();
@@ -2068,7 +2068,7 @@ fn fake_command_center_does_not_grant_radar() {
 }
 
 #[test]
-fn black_market_residual_deposits_cash_on_interval() {
+fn black_market_deposits_cash_on_interval() {
     use crate::game_logic::host_black_market::{
         BLACK_MARKET_DEPOSIT_AMOUNT, BLACK_MARKET_DEPOSIT_INTERVAL_FRAMES,
     };
@@ -2092,7 +2092,7 @@ fn black_market_residual_deposits_cash_on_interval() {
     let market_id = game_logic
         .create_object("TestBlackMarket", Team::GLA, Vec3::new(0.0, 0.0, 0.0))
         .expect("black market");
-    // Ensure constructed residual (create_object may leave under-construction off for tests).
+    // Ensure constructed (create_object may leave under-construction off for tests).
     if let Some(obj) = game_logic.host_object_mut(market_id) {
         obj.set_status_under_construction(false);
     }
@@ -2129,7 +2129,7 @@ fn black_market_residual_deposits_cash_on_interval() {
         game_logic.black_markets().cash_total,
         BLACK_MARKET_DEPOSIT_AMOUNT
     );
-    // AutoDeposit floating cash text residual (GUI:AddCash @ +Z10).
+    // AutoDeposit floating cash text (GUI:AddCash @ +Z10).
     assert!(
         game_logic.black_markets().floating_texts_total >= 1,
         "black market deposit must spawn floating cash text residual"
@@ -2182,7 +2182,7 @@ fn black_market_residual_deposits_cash_on_interval() {
 }
 
 #[test]
-fn oil_derrick_residual_deposits_cash_on_interval() {
+fn oil_derrick_deposits_cash_on_interval() {
     use crate::game_logic::host_oil_derrick::{
         OIL_DERRICK_DEPOSIT_AMOUNT, OIL_DERRICK_DEPOSIT_INTERVAL_FRAMES,
         OIL_DERRICK_INITIAL_CAPTURE_BONUS, OIL_DERRICK_SUPPLY_LINES_BOOST,
@@ -2257,7 +2257,7 @@ fn oil_derrick_residual_deposits_cash_on_interval() {
         game_logic.oil_derricks().capture_bonuses() == 1,
         "oil derrick capture bonus counter"
     );
-    // Capture bonus floating text residual.
+    // Capture bonus floating text.
     assert!(
         game_logic.oil_derricks().floating_texts_total() > 0,
         "capture bonus must spawn floating cash text residual"
@@ -2301,7 +2301,7 @@ fn oil_derrick_residual_deposits_cash_on_interval() {
     );
     assert_eq!(game_logic.oil_derricks().deposits, 1);
     assert_eq!(
-        game_logic.oil_derrick_residual_cash_total(),
+        game_logic.oil_derrick_cash_total(),
         OIL_DERRICK_DEPOSIT_AMOUNT
     );
     assert_eq!(
@@ -2315,11 +2315,11 @@ fn oil_derrick_residual_deposits_cash_on_interval() {
     game_logic.update_oil_derrick_deposits();
     assert_eq!(game_logic.oil_derricks().deposits, 2);
     assert_eq!(
-        game_logic.oil_derrick_residual_cash_total(),
+        game_logic.oil_derrick_cash_total(),
         OIL_DERRICK_DEPOSIT_AMOUNT * 2
     );
 
-    // SupplyLines UpgradedBoost residual: +20 per deposit.
+    // SupplyLines UpgradedBoost: +20 per deposit.
     if let Some(p) = game_logic.get_player_mut_by_team(Team::USA) {
         p.unlock_science(UPGRADE_AMERICA_SUPPLY_LINES);
     }
@@ -2327,7 +2327,7 @@ fn oil_derrick_residual_deposits_cash_on_interval() {
     game_logic.update_oil_derrick_deposits();
     assert_eq!(game_logic.oil_derricks().deposits, 3);
     assert_eq!(
-        game_logic.oil_derrick_residual_cash_total(),
+        game_logic.oil_derrick_cash_total(),
         OIL_DERRICK_DEPOSIT_AMOUNT * 2
             + OIL_DERRICK_DEPOSIT_AMOUNT
             + OIL_DERRICK_SUPPLY_LINES_BOOST
@@ -2352,7 +2352,7 @@ fn oil_derrick_residual_deposits_cash_on_interval() {
 }
 
 #[test]
-fn supply_drop_zone_residual_credits_cash_on_interval() {
+fn supply_drop_zone_credits_cash_on_interval() {
     use crate::game_logic::host_deliver_payload::{
         CARGO_PLANE_APPROACH_DELAY_FRAMES, CARGO_PLANE_DOOR_DELAY_FRAMES,
         CARGO_PLANE_PREFERRED_HEIGHT, HostCargoPlaneFlightPhase, HostDeliverPayloadKind,
@@ -2408,9 +2408,9 @@ fn supply_drop_zone_residual_credits_cash_on_interval() {
     game_logic.frame = 0;
     game_logic.update_supply_drop_zone_drops();
     game_logic.update_deliver_payloads();
-    assert_eq!(game_logic.supply_drop_zone_residual_drops(), 0);
-    assert_eq!(game_logic.supply_drop_zone_residual_cash_total(), 0);
-    assert_eq!(game_logic.supply_drop_zone_residual_flights(), 0);
+    assert_eq!(game_logic.supply_drop_zone_drops(), 0);
+    assert_eq!(game_logic.supply_drop_zone_cash_total(), 0);
+    assert_eq!(game_logic.supply_drop_zone_flights(), 0);
     let mid = game_logic
         .get_player_mut_by_team(Team::USA)
         .map(|p| p.resources.supplies)
@@ -2422,10 +2422,10 @@ fn supply_drop_zone_residual_credits_cash_on_interval() {
     game_logic.frame = activate;
     game_logic.update_supply_drop_zone_drops();
     assert!(
-        game_logic.supply_drop_zone_residual_flights() > 0,
+        game_logic.supply_drop_zone_flights() > 0,
         "OCL must start cargo flight residual"
     );
-    assert_eq!(game_logic.supply_drop_zone_residual_flights(), 1);
+    assert_eq!(game_logic.supply_drop_zone_flights(), 1);
     assert!(
         game_logic
             .host_deliver_payloads()
@@ -2452,8 +2452,8 @@ fn supply_drop_zone_residual_credits_cash_on_interval() {
     assert!((flight0.current_pos.y - CARGO_PLANE_PREFERRED_HEIGHT).abs() < 0.01);
     assert_eq!(flight0.transport_template, "AmericaJetCargoPlane");
     assert_eq!(flight0.model_name, "AVCargoPln");
-    assert_eq!(game_logic.supply_drop_zone_residual_drops(), 0);
-    assert_eq!(game_logic.supply_drop_zone_residual_cash_total(), 0);
+    assert_eq!(game_logic.supply_drop_zone_drops(), 0);
+    assert_eq!(game_logic.supply_drop_zone_cash_total(), 0);
     assert_eq!(
         game_logic.host_objects().registered_len(),
         objects_with_plane,
@@ -2530,8 +2530,8 @@ fn supply_drop_zone_residual_credits_cash_on_interval() {
         "supply drop zone must credit residual ${SUPPLY_DROP_ZONE_DROP_CASH} on final item"
     );
     assert!(
-        game_logic.supply_drop_zone_residual_drops() > 0
-            && game_logic.supply_drop_zone_residual_cash_total() > 0,
+        game_logic.supply_drop_zone_drops() > 0
+            && game_logic.supply_drop_zone_cash_total() > 0,
         "supply drop zone residual cash path"
     );
     assert_eq!(
@@ -2548,9 +2548,9 @@ fn supply_drop_zone_residual_credits_cash_on_interval() {
         game_logic.host_deliver_payloads().stagger_items_total >= SUPPLY_DROP_PAYLOAD_COUNT,
         "DropDelay must stagger the crate items"
     );
-    assert_eq!(game_logic.supply_drop_zone_residual_drops(), 1);
+    assert_eq!(game_logic.supply_drop_zone_drops(), 1);
     assert_eq!(
-        game_logic.supply_drop_zone_residual_cash_total(),
+        game_logic.supply_drop_zone_cash_total(),
         SUPPLY_DROP_ZONE_DROP_CASH
     );
     assert_eq!(game_logic.supply_drop_zones().drops, 1);
@@ -2601,7 +2601,7 @@ fn supply_drop_zone_residual_credits_cash_on_interval() {
     let payload_ids = completed[0].spawned_payload_ids.clone();
     for _ in 0..80 {
         for id in &payload_ids {
-            game_logic.tick_crate_parachute_residual(*id);
+            game_logic.tick_crate_parachute(*id);
         }
         if payload_ids.iter().all(|id| {
             game_logic
@@ -2643,11 +2643,11 @@ fn supply_drop_zone_residual_credits_cash_on_interval() {
     let activate2 = SUPPLY_DROP_ZONE_INTERVAL_FRAMES * 2;
     game_logic.frame = activate2;
     game_logic.update_supply_drop_zone_drops();
-    assert_eq!(game_logic.supply_drop_zone_residual_flights(), 2);
+    assert_eq!(game_logic.supply_drop_zone_flights(), 2);
     run_stagger(&mut game_logic, activate2);
-    assert_eq!(game_logic.supply_drop_zone_residual_drops(), 2);
+    assert_eq!(game_logic.supply_drop_zone_drops(), 2);
     assert_eq!(
-        game_logic.supply_drop_zone_residual_cash_total(),
+        game_logic.supply_drop_zone_cash_total(),
         SUPPLY_DROP_ZONE_DROP_CASH * 2
     );
 
@@ -2684,14 +2684,14 @@ fn supply_drop_zone_residual_credits_cash_on_interval() {
 }
 
 #[test]
-fn deliver_payload_cargo_residual_constants_and_skip() {
+fn deliver_payload_cargo_constants_and_skip() {
     use crate::game_logic::host_deliver_payload::{
         CARGO_PLANE_APPROACH_DELAY_FRAMES, CARGO_PLANE_DOOR_DELAY_FRAMES,
         CARGO_PLANE_DOOR_DELAY_MS, HostDeliverPayloadKind, SUPPLY_DROP_CARGO_TRANSPORT,
         SUPPLY_DROP_DROP_DELAY_FRAMES, SUPPLY_DROP_DROP_DELAY_MS, SUPPLY_DROP_DROP_OFFSET_Y,
         SUPPLY_DROP_MAX_ATTEMPTS, SUPPLY_DROP_PAYLOAD_COUNT, SUPPLY_DROP_PRE_OPEN_DISTANCE,
         SUPPLY_DROP_PUT_IN_CONTAINER, drop_delay_frames_from_ms,
-        residual_allowed_delivery_distance,
+        allowed_delivery_distance,
     };
 
     assert_eq!(CARGO_PLANE_APPROACH_DELAY_FRAMES, 90);
@@ -2710,7 +2710,7 @@ fn deliver_payload_cargo_residual_constants_and_skip() {
     assert!(HostDeliverPayloadKind::SupplyDropZoneCrate.spawns_payload_objects());
     assert!(!HostDeliverPayloadKind::AmericaParadrop.spawns_payload_objects());
     assert!(
-        (residual_allowed_delivery_distance(HostDeliverPayloadKind::SupplyDropZoneCrate) - 410.0)
+        (allowed_delivery_distance(HostDeliverPayloadKind::SupplyDropZoneCrate) - 410.0)
             .abs()
             < 0.01
     );
@@ -2721,7 +2721,7 @@ fn deliver_payload_cargo_residual_constants_and_skip() {
 }
 
 #[test]
-fn money_crate_collide_unit_pickup_residual() {
+fn money_crate_collide_unit_pickup() {
     use crate::game_logic::host_money_crate::{
         SUPPLY_DROP_CRATE_MONEY_PROVIDED, SUPPLY_DROP_CRATE_SUPPLY_LINES_BOOST,
     };
@@ -2860,7 +2860,7 @@ fn money_crate_collide_unit_pickup_residual() {
 }
 
 #[test]
-fn money_crate_above_terrain_and_forbidden_kindof_residual() {
+fn money_crate_above_terrain_and_forbidden_kindof() {
     use crate::game_logic::host_deliver_payload::{
         SUPPLY_DROP_DROP_OFFSET_Y, cargo_crate_drop_height,
     };
@@ -2929,7 +2929,7 @@ fn money_crate_above_terrain_and_forbidden_kindof_residual() {
 
     // Land residual then unit pickup succeeds + MoneyPickUp anim.
     for _ in 0..80 {
-        game_logic.tick_crate_parachute_residual(crate_id);
+        game_logic.tick_crate_parachute(crate_id);
         if game_logic
             .host_object(crate_id)
             .map(|o| !o.is_parachuting())
@@ -2970,7 +2970,7 @@ fn money_crate_above_terrain_and_forbidden_kindof_residual() {
         "landed MoneyCrateCollide still has no +$N floater"
     );
 
-    // ForbiddenKindOf PROJECTILE residual: projectile near ground crate rejected.
+    // ForbiddenKindOf PROJECTILE: projectile near ground crate rejected.
     let crate2 = game_logic
         .create_object(
             "TestSupplyDropZoneCrate",
@@ -3125,7 +3125,7 @@ fn money_crate_mine_without_ai_does_not_pickup() {
 }
 
 #[test]
-fn supply_drop_zone_residual_skips_under_construction_and_neutral() {
+fn supply_drop_zone_skips_under_construction_and_neutral() {
     use crate::game_logic::host_supply_drop_zone::SUPPLY_DROP_ZONE_INTERVAL_FRAMES;
     use crate::game_logic::{KindOf, ThingTemplate};
 
@@ -3178,12 +3178,12 @@ fn supply_drop_zone_residual_skips_under_construction_and_neutral() {
         cash_after, cash_before,
         "under-construction / neutral supply drop zone must not credit cash"
     );
-    assert_eq!(game_logic.supply_drop_zone_residual_drops(), 0);
-    assert_eq!(game_logic.supply_drop_zone_residual_cash_total(), 0);
+    assert_eq!(game_logic.supply_drop_zone_drops(), 0);
+    assert_eq!(game_logic.supply_drop_zone_cash_total(), 0);
 }
 
 #[test]
-fn oil_derrick_residual_skips_under_construction() {
+fn oil_derrick_skips_under_construction() {
     use crate::game_logic::host_oil_derrick::OIL_DERRICK_DEPOSIT_INTERVAL_FRAMES;
     use crate::game_logic::{KindOf, ThingTemplate};
 
@@ -3223,7 +3223,7 @@ fn oil_derrick_residual_skips_under_construction() {
 }
 
 #[test]
-fn hacker_internet_center_residual_deposits_cash() {
+fn hacker_internet_center_deposits_cash() {
     use crate::game_logic::host_hacker_income::{
         HACKER_CASH_INTERVAL_FAST_FRAMES, HACKER_CASH_REGULAR,
     };
@@ -3370,18 +3370,18 @@ fn hacker_internet_center_residual_deposits_cash() {
             .unwrap_or(0),
         HACKER_CASH_REGULAR
     );
-    assert_eq!(game_logic.hacker_residual_deposits(), 1);
+    assert_eq!(game_logic.hacker_deposits(), 1);
     assert_eq!(game_logic.hacker_income().internet_center_deposits(), 1);
-    assert_eq!(game_logic.hacker_residual_cash_total(), HACKER_CASH_REGULAR);
+    assert_eq!(game_logic.hacker_cash_total(), HACKER_CASH_REGULAR);
 
     // Second fast interval after unpack, again with the following update.
     game_logic.frame = first + HACKER_CASH_INTERVAL_FAST_FRAMES + 1;
     game_logic
         .update_hacker_income()
         .expect("receiving AI operation succeeds");
-    assert_eq!(game_logic.hacker_residual_deposits(), 2);
+    assert_eq!(game_logic.hacker_deposits(), 2);
     assert_eq!(
-        game_logic.hacker_residual_cash_total(),
+        game_logic.hacker_cash_total(),
         HACKER_CASH_REGULAR * 2
     );
 }

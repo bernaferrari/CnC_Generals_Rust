@@ -457,7 +457,7 @@ End
         logic
             .host_object(spoof_id)
             .expect("spoof object")
-            .special_power_cooldowns
+            .special_powers.cooldowns
             .is_empty()
     );
     assert!(!logic.can_start_superweapon_building_for_player(1, "AmericaParticleCannonUplink"));
@@ -688,7 +688,7 @@ End
 }
 
 #[test]
-fn leftover_prerequisites_parse_blocks_black_market_without_palace() {
+fn prerequisites_parse_blocks_black_market_without_palace() {
     let mut parser = crate::assets::IniParser::new();
     parser
         .parse_ini_content(

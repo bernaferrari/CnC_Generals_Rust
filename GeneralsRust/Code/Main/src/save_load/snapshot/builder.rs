@@ -94,7 +94,7 @@ impl SnapshotBuilder {
                 doors,
                 construction_complete_clear_frame: object.construction_complete_clear_frame,
             });
-        let detector = object.detector;
+        let detector = *object.detector;
         let stealth_detector = (detector.enabled
             || detector.rate_frames != 0
             || detector.next_scan_frame != 0)
@@ -144,19 +144,19 @@ impl SnapshotBuilder {
             });
 
         let disguise = (object.status.disguised
-            || object.disguise_as_template.is_some()
-            || object.disguise_pending_template.is_some()
+            || object.disguise.shown_template.is_some()
+            || object.disguise.pending_template.is_some()
             || object.status.disguise_transition_frames != 0)
             .then(|| ObjectDisguiseSnapshot {
-                disguise_as_template: object.disguise_as_template.clone().unwrap_or_default(),
-                disguise_as_team: disguise_team_to_u8(object.disguise_as_team),
-                disguise_as_player_id: object.disguise_as_player_id,
+                disguise_as_template: object.disguise.shown_template.clone().unwrap_or_default(),
+                disguise_as_team: disguise_team_to_u8(object.disguise.shown_team),
+                disguise_as_player_id: object.disguise.shown_player_id,
                 disguise_pending_template: object
-                    .disguise_pending_template
+                    .disguise.pending_template
                     .clone()
                     .unwrap_or_default(),
-                disguise_pending_team: disguise_team_to_u8(object.disguise_pending_team),
-                disguise_pending_player_id: object.disguise_pending_player_id,
+                disguise_pending_team: disguise_team_to_u8(object.disguise.pending_team),
+                disguise_pending_player_id: object.disguise.pending_player_id,
                 disguised: object.status.disguised,
                 disguise_transition_frames: object.status.disguise_transition_frames,
                 disguise_transitioning_to: object.status.disguise_transitioning_to,
@@ -177,7 +177,7 @@ impl SnapshotBuilder {
             || object.rebuild_hole.worker_id.is_some()
             || object.rebuild_hole.reconstructing_id.is_some())
             .then(|| {
-                let mut hole = object.rebuild_hole.clone();
+                let mut hole = (*object.rebuild_hole).clone();
                 hole.template_name = hole.template_name.take().filter(|name| !name.is_empty());
                 hole.spawner_id = hole.spawner_id.filter(|id| id.0 != 0);
                 hole.worker_id = hole.worker_id.filter(|id| id.0 != 0);
@@ -315,7 +315,7 @@ impl SnapshotBuilder {
             weapon_bonus_target_faerie_fire: object.weapon_bonus_target_faerie_fire,
             weapon_bonus_garrisoned: object.weapon_bonus_garrisoned,
             overcharge_enabled: object.overcharge_enabled,
-            vision_spies: (!object.vision_spies.is_empty()).then_some(object.vision_spies),
+            vision_spies: (!object.vision_spies.is_empty()).then_some(*object.vision_spies),
             persist_tail,
             triggers,
             command_set_override: object
@@ -752,7 +752,7 @@ impl SnapshotBuilder {
             }
 
             if let Some(spies) = saved.vision_spies {
-                object.vision_spies = spies;
+                object.vision_spies = spies.into();
             }
             if saved.builder_id.is_some() {
                 object.builder_id = saved.builder_id;
@@ -773,9 +773,9 @@ impl SnapshotBuilder {
                 if let Some(team) = entry.original_team {
                     if object.building_data.is_none() {
                         object.building_data =
-                            Some(crate::game_logic::buildings::BuildingData::new(
+                            Some(Box::new(crate::game_logic::buildings::BuildingData::new(
                                 crate::game_logic::buildings::BuildingType::Bunker,
-                            ));
+                            )));
                     }
                     if let Some(building) = object.building_data.as_mut() {
                         building.original_team = Some(team);
@@ -797,7 +797,7 @@ impl SnapshotBuilder {
             }
 
             if let Some(hole) = &saved.rebuild_hole {
-                object.rebuild_hole.clone_from(hole);
+                object.rebuild_hole = hole.clone().into();
             }
 
             if let Some(mob) = &saved.mob_member {

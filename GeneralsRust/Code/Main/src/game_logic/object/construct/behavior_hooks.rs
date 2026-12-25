@@ -20,7 +20,7 @@ impl Object {
 
     /// C++ `ThingTemplate::m_kindof` bits for PartitionFilterAcceptByKindOf.
     pub fn kind_of_cpp_mask(&self) -> u128 {
-        crate::game_logic::host_radar_stealth_vision_residual::kind_of_set_cpp_mask(
+        crate::game_logic::host_radar_stealth_vision::kind_of_set_cpp_mask(
             &self.thing.template.kind_of,
         )
     }
@@ -34,7 +34,7 @@ impl Object {
         )
     }
 
-    /// C++ PoisonedBehavior::onDamage residual.
+    /// C++ PoisonedBehavior::onDamage.
     pub fn notify_poisoned_on_damage(
         &mut self,
         current_frame: u32,
@@ -73,7 +73,7 @@ impl Object {
         }
     }
 
-    /// C++ PoisonedBehavior::onHealing residual.
+    /// C++ PoisonedBehavior::onHealing.
     pub fn clear_poisoned_on_healing(&mut self) {
         if let Some(p) = self.poisoned_behavior.as_mut() {
             p.stop_poisoned_effects();
@@ -121,7 +121,7 @@ impl Object {
                 Some(crate::game_logic::host_defection_helper::HostDefectionHelperData::default());
         }
         if let Some(d) = self.defection_helper.as_mut() {
-            crate::game_logic::host_defection_helper::defect_team_residual(
+            crate::game_logic::host_defection_helper::defect_team(
                 d,
                 now,
                 protection_frames,
@@ -157,7 +157,7 @@ impl Object {
             .and_then(|helper| helper.tick(now, firing, dead, has_drawable))
     }
 
-    /// C++ FireWeaponPower::doSpecialPower residual.
+    /// C++ FireWeaponPower::doSpecialPower.
     pub fn activate_fire_weapon_power(&mut self, target: Option<(f32, f32)>, frame: u32) -> bool {
         if self.is_disabled() {
             return false;
@@ -174,12 +174,12 @@ impl Object {
                 shots,
             ),
         });
-        // C++ reloadAllAmmo(TRUE) residual.
+        // C++ reloadAllAmmo(TRUE).
         self.reload_all_ammo_at_frame(frame);
         true
     }
 
-    /// C++ FireWeaponPower::doSpecialPowerAtObject residual.
+    /// C++ FireWeaponPower::doSpecialPowerAtObject.
     pub fn activate_fire_weapon_power_at_object(
         &mut self,
         target_id: crate::game_logic::ObjectId,

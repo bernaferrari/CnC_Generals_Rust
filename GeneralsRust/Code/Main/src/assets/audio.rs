@@ -143,7 +143,7 @@ fn spawn_output_stream_owner() -> Result<(OutputStreamKeepalive, Arc<MixerDevice
 /// `object_id` is C++ `setObjectID` — `OwnerType::Object` so leftover follows
 /// the unit each frame. Object wins over a static pose (`setPosition` is a
 /// no-op once the owner is `OT_Object`).
-pub fn leftover_world_sfx_event(
+pub fn world_sfx_event(
     event_name: &str,
     position_host_yup: Option<(f32, f32, f32)>,
     object_id: Option<u32>,
@@ -184,7 +184,7 @@ pub fn play_sound_through_the_audio_at(
     object_id: Option<u32>,
 ) -> Option<u32> {
     game_engine::common::audio::game_audio::get_global_audio_manager()?;
-    let event = leftover_world_sfx_event(event_name, position_host_yup, object_id);
+    let event = world_sfx_event(event_name, position_host_yup, object_id);
     let handle = audio.add_audio_event(&event);
     // C++ `AHSV_FIRST_HANDLE` is 1000; sentinels occupy the 0xFFFF_FFF0 band.
     if (1000..0xFFFF_FFF0).contains(&handle) {
@@ -919,23 +919,23 @@ mod tests {
     }
 
     #[test]
-    fn leftover_world_sfx_event_keeps_host_pose_as_cpp_z_up() {
+    fn world_sfx_event_keeps_host_pose_as_cpp_z_up() {
         use game_engine::common::audio::{Coord3D, OwnerType};
-        let event = leftover_world_sfx_event("Explosion", Some((10.0, 4.0, 20.0)), None);
+        let event = world_sfx_event("Explosion", Some((10.0, 4.0, 20.0)), None);
         assert_eq!(event.owner_type, OwnerType::Positional);
         assert_eq!(
             event.get_position().copied(),
             Some(Coord3D::new(10.0, 20.0, 4.0))
         );
-        let ui = leftover_world_sfx_event("GUIClick", None, None);
+        let ui = world_sfx_event("GUIClick", None, None);
         assert_eq!(ui.owner_type, OwnerType::Invalid);
         assert!(ui.get_position().is_none());
     }
 
     #[test]
-    fn leftover_world_sfx_event_stamps_object_id_as_owner() {
+    fn world_sfx_event_stamps_object_id_as_owner() {
         use game_engine::common::audio::{Coord3D, OwnerType};
-        let event = leftover_world_sfx_event("VoiceSelect", Some((10.0, 4.0, 20.0)), Some(42));
+        let event = world_sfx_event("VoiceSelect", Some((10.0, 4.0, 20.0)), Some(42));
         assert_eq!(event.owner_type, OwnerType::Object);
         assert_eq!(event.object_id, 42);
         assert_eq!(
@@ -943,7 +943,7 @@ mod tests {
             Coord3D::ZERO,
             "C++ setPosition is a no-op once owner is OT_Object"
         );
-        let zero = leftover_world_sfx_event("Explosion", Some((10.0, 4.0, 20.0)), Some(0));
+        let zero = world_sfx_event("Explosion", Some((10.0, 4.0, 20.0)), Some(0));
         assert_eq!(zero.owner_type, OwnerType::Positional);
         assert_eq!(zero.object_id, u32::MAX);
     }

@@ -20,12 +20,12 @@ pub(crate) struct FireWeaponWhenDeadResidual {
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
-pub(crate) struct CreateObjectDieTransferResidual {
+pub(crate) struct CreateObjectDieTransfer {
     pub transfer_damage: f32,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
-pub(crate) struct SpecialPowerCooldownResidual {
+pub(crate) struct SpecialPowerCooldown {
     pub ready: bool,
     pub cooldown: f32,
     pub remaining: f32,
@@ -43,14 +43,14 @@ pub(crate) struct WeaponLockResidual {
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
-pub(crate) struct EmoticonSurrenderResidual {
+pub(crate) struct EmoticonSurrender {
     pub emoticon_name: String,
     pub frames_left: i32,
     pub surrendered: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
-pub(crate) struct ActiveBodyCrushResidual {
+pub(crate) struct ActiveBodyCrush {
     pub front_crushed: bool,
     pub back_crushed: bool,
     pub indestructible: bool,
@@ -84,46 +84,46 @@ pub(crate) struct PhysicsBehaviorResidual {
 
 impl FireWeaponWhenDeadResidual {
     pub(crate) fn present(object: &Object) -> bool {
-        object.fire_weapon_when_dead_fired
+        object.death_effects.fire_weapon_when_dead_fired
     }
 
     pub(crate) fn from_object(object: &Object) -> Self {
         Self {
-            fired: object.fire_weapon_when_dead_fired,
+            fired: object.death_effects.fire_weapon_when_dead_fired,
         }
     }
 
     pub(crate) fn apply(self, object: &mut Object) {
-        object.fire_weapon_when_dead_fired = self.fired;
+        object.death_effects.fire_weapon_when_dead_fired = self.fired;
     }
 }
 
-impl CreateObjectDieTransferResidual {
+impl CreateObjectDieTransfer {
     pub(crate) fn present(object: &Object) -> bool {
-        object.create_object_die_transfer_damage != 0.0
+        object.death_effects.create_object_die_transfer_damage != 0.0
     }
 
     pub(crate) fn from_object(object: &Object) -> Self {
         Self {
-            transfer_damage: object.create_object_die_transfer_damage,
+            transfer_damage: object.death_effects.create_object_die_transfer_damage,
         }
     }
 
     pub(crate) fn apply(self, object: &mut Object) {
-        object.create_object_die_transfer_damage = self.transfer_damage;
+        object.death_effects.create_object_die_transfer_damage = self.transfer_damage;
     }
 }
 
-impl SpecialPowerCooldownResidual {
+impl SpecialPowerCooldown {
     pub(crate) fn present(object: &Object) -> bool {
         !object.special_power_ready
             || object.special_power_cooldown != 0.0
             || object.special_power_cooldown_remaining != 0.0
-            || !object.special_power_cooldowns.is_empty()
-            || !object.special_power_paused.is_empty()
-            || !object.authored_public_timer_registered.is_empty()
-            || object.special_power_override_destination.is_some()
-            || object.special_power_override_type.is_some()
+            || !object.special_powers.cooldowns.is_empty()
+            || !object.special_powers.paused.is_empty()
+            || !object.special_powers.authored_public_timer_registered.is_empty()
+            || object.special_powers.override_destination.is_some()
+            || object.special_powers.override_type.is_some()
     }
 
     pub(crate) fn from_object(object: &Object) -> Self {
@@ -132,26 +132,26 @@ impl SpecialPowerCooldownResidual {
             cooldown: object.special_power_cooldown,
             remaining: object.special_power_cooldown_remaining,
             per_power: object
-                .special_power_cooldowns
+                .special_powers.cooldowns
                 .iter()
                 .filter(|(_, remaining)| **remaining > 0.0)
                 .map(|(power, &remaining)| (power.clone(), remaining))
                 .collect(),
             paused: object
-                .special_power_paused
+                .special_powers.paused
                 .iter()
                 .filter(|(_, count)| **count > 0)
                 .map(|(power, &count)| (power.clone(), count))
                 .collect(),
             public_timer_registrations: object
-                .authored_public_timer_registered
+                .special_powers.authored_public_timer_registered
                 .iter()
                 .map(|&index| {
-                    (index, object.authored_public_timer_hidden_by_science.contains(&index))
+                    (index, object.special_powers.authored_public_timer_hidden_by_science.contains(&index))
                 })
                 .collect(),
-            override_destination: object.special_power_override_destination,
-            override_type: object.special_power_override_type.clone(),
+            override_destination: object.special_powers.override_destination,
+            override_type: object.special_powers.override_type.clone(),
         }
     }
 
@@ -159,17 +159,17 @@ impl SpecialPowerCooldownResidual {
         object.special_power_ready = self.ready;
         object.special_power_cooldown = self.cooldown;
         object.special_power_cooldown_remaining = self.remaining;
-        object.special_power_cooldowns = self.per_power.into_iter().collect();
-        object.special_power_paused = self.paused.into_iter().collect();
-        object.authored_public_timer_registered =
+        object.special_powers.cooldowns = self.per_power.into_iter().collect();
+        object.special_powers.paused = self.paused.into_iter().collect();
+        object.special_powers.authored_public_timer_registered =
             self.public_timer_registrations.keys().copied().collect();
-        object.authored_public_timer_hidden_by_science = self
+        object.special_powers.authored_public_timer_hidden_by_science = self
             .public_timer_registrations
             .into_iter()
             .filter_map(|(index, hidden)| hidden.then_some(index))
             .collect();
-        object.special_power_override_destination = self.override_destination;
-        object.special_power_override_type = self.override_type;
+        object.special_powers.override_destination = self.override_destination;
+        object.special_powers.override_type = self.override_type;
     }
 }
 
@@ -191,29 +191,29 @@ impl WeaponLockResidual {
     }
 }
 
-impl EmoticonSurrenderResidual {
+impl EmoticonSurrender {
     pub(crate) fn present(object: &Object) -> bool {
-        !object.emoticon_name.is_empty()
-            || object.emoticon_frames_left != 0
+        !object.emoticon.name.is_empty()
+            || object.emoticon.frames_left != 0
             || object.is_surrendered
     }
 
     pub(crate) fn from_object(object: &Object) -> Self {
         Self {
-            emoticon_name: object.emoticon_name.clone(),
-            frames_left: object.emoticon_frames_left,
+            emoticon_name: object.emoticon.name.clone(),
+            frames_left: object.emoticon.frames_left,
             surrendered: object.is_surrendered,
         }
     }
 
     pub(crate) fn apply(self, object: &mut Object) {
-        object.emoticon_name = self.emoticon_name;
-        object.emoticon_frames_left = self.frames_left;
+        object.emoticon.name = self.emoticon_name;
+        object.emoticon.frames_left = self.frames_left;
         object.is_surrendered = self.surrendered;
     }
 }
 
-impl ActiveBodyCrushResidual {
+impl ActiveBodyCrush {
     pub(crate) fn present(object: &Object) -> bool {
         object.active_body_ledger.front_crushed
             || object.active_body_ledger.back_crushed

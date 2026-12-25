@@ -81,7 +81,7 @@ fn wander_in_place_uses_loco_radius_and_repicks() {
 }
 
 #[test]
-fn leftover_wander_group_offset_zero_when_factor_non_positive() {
+fn wander_group_offset_zero_when_factor_non_positive() {
     let random = game_engine::common::random_value::SessionRandom::default();
     assert_eq!(sample_wander_group_offset(0.0, |lo, hi| random.next_int(lo, hi)), glam::Vec2::ZERO);
     assert_eq!(
@@ -91,7 +91,7 @@ fn leftover_wander_group_offset_zero_when_factor_non_positive() {
 }
 
 #[test]
-fn leftover_wander_group_offset_is_cell_multiples_within_delta() {
+fn wander_group_offset_is_cell_multiples_within_delta() {
     let factor = 2.0_f32;
     let delta = (factor + 0.5).floor() as i32;
     let random = game_engine::common::random_value::SessionRandom::default();
@@ -182,11 +182,11 @@ fn host_wander_issue_path_offsets_goal_by_wander_width_factor() {
     logic.test_host_wander_issue_path(id, &[via, goal]);
     let unit = logic.host_object(id).unwrap();
     let dest = unit.requested_destination.expect("offset final goal");
-    let want = leftover_apply_wander_group_offset(goal, expected);
+    let want = apply_wander_group_offset(goal, expected);
     assert_eq!(unit.movement.path.last().copied(), Some(want));
     assert!(
         unit.movement.path.iter()
-            .any(|point| *point == leftover_apply_wander_group_offset(via, expected))
+            .any(|point| *point == apply_wander_group_offset(via, expected))
     );
     assert_eq!(
         unit.movement.target_position,
@@ -230,7 +230,7 @@ fn spawn_flagged_repulsor(logic: &mut GameLogic, id: ObjectId, pos: glam::Vec3) 
 }
 
 #[test]
-fn wander_in_place_leftover_bails_on_repulsor_mid_hop() {
+fn wander_in_place_bails_on_repulsor_mid_hop() {
     let mut logic = GameLogic::new();
     logic.add_player(Player::new(1, Team::USA, "USA", true));
     logic.set_enable_repulsors(true);
@@ -277,7 +277,7 @@ fn wander_in_place_leftover_bails_on_repulsor_mid_hop() {
 }
 
 #[test]
-fn wander_path_leftover_bails_on_repulsor_mid_hop() {
+fn wander_path_bails_on_repulsor_mid_hop() {
     let mut logic = GameLogic::new();
     logic.add_player(Player::new(1, Team::USA, "USA", true));
     logic.set_enable_repulsors(true);
@@ -798,7 +798,7 @@ fn team_merge_rewrites_live_team_instance_name() {
             .unwrap();
     }
     for id in [a, b, keep] {
-        logic.activate_leftover_team_for_host_object(id);
+        logic.activate_team_for_host_object(id);
     }
     logic
         .merge_owned_script_team("USA_SrcSquad", "USA_DestSquad", None, None, None)

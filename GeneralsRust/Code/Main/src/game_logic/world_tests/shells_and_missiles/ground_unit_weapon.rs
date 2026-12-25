@@ -2,7 +2,7 @@
 #![allow(unused_imports, non_snake_case, unused_variables)]
 use super::*;
 
-/// hq-2qedt.138: C++ binds PRIMARY/SECONDARY from the template WeaponSet at
+/// C++ binds PRIMARY/SECONDARY from the template WeaponSet at
 /// create (WeaponSet::updateWeaponSet), not a template-name host table. An
 /// Avenger-named template authoring different weapons must keep them.
 #[test]
@@ -38,7 +38,7 @@ fn avenger_create_weapons_come_from_authored_weapon_set() {
     );
 }
 
-/// hq-2qedt.139: Helix PRIMARY binds from the authored WeaponSet at create
+/// Helix PRIMARY binds from the authored WeaponSet at create
 /// (C++ WeaponSet::updateWeaponSet), not the helix_minigun_weapon() name peel.
 #[test]
 fn helix_create_primary_comes_from_authored_weapon_set() {
@@ -68,7 +68,7 @@ fn helix_create_primary_comes_from_authored_weapon_set() {
     );
 }
 
-/// hq-2qedt.140: Humvee PRIMARY binds from the authored WeaponSet at create
+/// Humvee PRIMARY binds from the authored WeaponSet at create
 /// (C++ WeaponSet::updateWeaponSet); create path only installs transport.
 #[test]
 fn humvee_create_primary_comes_from_authored_weapon_set() {
@@ -102,7 +102,7 @@ fn humvee_create_primary_comes_from_authored_weapon_set() {
     );
 }
 
-/// hq-2qedt.141: Troop Crawler PRIMARY binds from the authored WeaponSet at
+/// Troop Crawler PRIMARY binds from the authored WeaponSet at
 /// create (C++ WeaponSet::updateWeaponSet), not the
 /// troop_crawler_assault_weapon() name peel.
 #[test]
@@ -139,7 +139,7 @@ fn troop_crawler_create_primary_comes_from_authored_weapon_set() {
     );
 }
 
-/// hq-2qedt.158: C++ binds PRIMARY from the template WeaponSet at create
+/// C++ binds PRIMARY from the template WeaponSet at create
 /// (WeaponSet::updateWeaponSet), not a template-name host table. A
 /// Dragon-Tank-named template authoring a different PRIMARY must keep it.
 #[test]
@@ -170,7 +170,7 @@ fn dragon_tank_create_primary_comes_from_authored_weapon_set_hq_2qedt_158() {
     );
 }
 
-/// hq-2qedt.159: C++ binds PRIMARY/SECONDARY from the template WeaponSet at
+/// C++ binds PRIMARY/SECONDARY from the template WeaponSet at
 /// create (WeaponSet::updateWeaponSet), not a template-name host table. A
 /// Gattling-Tank-named template authoring different weapons must keep them.
 #[test]
@@ -213,7 +213,7 @@ fn gattling_tank_create_weapons_come_from_authored_weapon_set_hq_2qedt_159() {
     );
 }
 
-/// hq-2qedt.160: C++ binds structure PRIMARY/SECONDARY from the template
+/// C++ binds structure PRIMARY/SECONDARY from the template
 /// WeaponSet at create (WeaponSet::updateWeaponSet), not a template-name host
 /// table. A Gattling-Cannon-named structure authoring other weapons keeps them.
 #[test]
@@ -261,7 +261,7 @@ fn gattling_cannon_structure_create_weapons_come_from_authored_weapon_set_hq_2qe
 /// Residual: China Helix PRIMARY HelixMinigunWeapon intended-only combat residual.
 /// Fail-closed: not full ChinookAIUpdate / COMANCHE_VULCAN Stinger matrix.
 #[test]
-fn helix_minigun_residual_intended_only() {
+fn helix_minigun_intended_only() {
     use crate::game_logic::host_helix_minigun::{
         HELIX_MINIGUN_DAMAGE, HELIX_MINIGUN_RANGE, HELIX_MINIGUN_WEAPON,
     };
@@ -310,7 +310,7 @@ fn helix_minigun_residual_intended_only() {
         e.health.maximum = 100.0;
         e.template_mut().armor = 0.0;
     }
-    // Splash / non-intended neighbor outside intended-only residual.
+    // Splash / non-intended neighbor outside intended-only.
     let neighbor_id = game_logic
         .create_object("TestTank", Team::GLA, Vec3::new(55.0, 0.0, 0.0))
         .expect("neighbor");
@@ -343,8 +343,8 @@ fn helix_minigun_residual_intended_only() {
     game_logic.set_current_frame(10);
     let _ = game_logic.update_combat(&[helix_id, enemy_id, neighbor_id], LOGIC_FRAME_TIMESTEP);
 
-    assert!(game_logic.helix_minigun_residual_fires() >= 1);
-    assert!(game_logic.helix_minigun_residual_units_hit() >= 1);
+    assert!(game_logic.helix_minigun_fires() >= 1);
+    assert!(game_logic.helix_minigun_units_hit() >= 1);
 
     let enemy_hp = game_logic.host_object(enemy_id).unwrap().health.current;
     let neighbor_hp = game_logic.host_object(neighbor_id).unwrap().health.current;
@@ -364,7 +364,7 @@ fn helix_minigun_residual_intended_only() {
 }
 
 #[test]
-fn battle_drone_residual_attach_fire_and_repair() {
+fn battle_drone_attach_fire_and_repair() {
     use crate::game_logic::host_slave_drones::{
         BATTLE_DRONE_GUN_DAMAGE, BATTLE_DRONE_MACHINE_GUN, SlaveDroneKind, is_battle_drone_template,
     };
@@ -380,7 +380,7 @@ fn battle_drone_residual_attach_fire_and_repair() {
     ensure_test_tank_template(&mut game_logic);
     ensure_test_infantry_template(&mut game_logic);
 
-    // Humvee master residual.
+    // Humvee master.
     let mut humvee_tpl = crate::game_logic::ThingTemplate::new("AmericaVehicleHumvee");
     humvee_tpl.set_primary_weapon_name("HumveeGun");
     humvee_tpl
@@ -396,7 +396,7 @@ fn battle_drone_residual_attach_fire_and_repair() {
         .create_object("AmericaVehicleHumvee", Team::USA, Vec3::new(0.0, 0.0, 0.0))
         .expect("humvee");
 
-    // Damage master below 60% for repair residual.
+    // Damage master below 60% for repair.
     {
         let m = game_logic.host_object_mut(master_id).unwrap();
         m.internal_change_health(-m.health.maximum * 0.60);
@@ -414,9 +414,9 @@ fn battle_drone_residual_attach_fire_and_repair() {
         .unwrap()
         .apply_upgrade_tag(crate::game_logic::host_slave_drones::UPGRADE_AMERICA_BATTLE_DRONE);
     let drone_id = game_logic
-        .residual_attach_slave_drone(master_id, SlaveDroneKind::Battle)
+        .attach_slave_drone(master_id, SlaveDroneKind::Battle)
         .expect("battle drone attach");
-    assert!(game_logic.battle_drone_residual_attaches() > 0);
+    assert!(game_logic.battle_drone_attaches() > 0);
     {
         let d = game_logic.host_object(drone_id).expect("drone");
         assert!(is_battle_drone_template(&d.template_name));
@@ -467,11 +467,11 @@ fn battle_drone_residual_attach_fire_and_repair() {
         "battle drone repair residual ~10 HP/s (before={master_hp_before} after={master_hp_after})"
     );
     assert!(
-        game_logic.battle_drone_residual_repairs() > 0,
+        game_logic.battle_drone_repairs() > 0,
         "battle drone repair counter"
     );
     assert!(
-        game_logic.battle_drone_residual_repair_amount() > 5.0,
+        game_logic.battle_drone_repair_amount() > 5.0,
         "repair amount honesty"
     );
 
@@ -501,7 +501,7 @@ fn battle_drone_residual_attach_fire_and_repair() {
     game_logic.set_current_frame(80);
     let _ = game_logic.update_combat(&[drone_id, enemy, master_id], LOGIC_FRAME_TIMESTEP);
     assert!(
-        game_logic.battle_drone_residual_fires() > 0,
+        game_logic.battle_drone_fires() > 0,
         "battle drone fire honesty"
     );
     let enemy_hp_after = game_logic

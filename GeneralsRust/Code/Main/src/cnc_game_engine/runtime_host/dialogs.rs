@@ -45,7 +45,7 @@ impl CnCGameEngine {
         &mut self,
         args: &HashMap<String, String>,
     ) -> Result<(), String> {
-        // Retail MessageBox Yes/No/Ok/Cancel residual.
+        // Retail MessageBox Yes/No/Ok/Cancel.
         let action = args
             .get("action")
             .map(|v| v.trim().to_ascii_lowercase())
@@ -164,7 +164,7 @@ impl CnCGameEngine {
         &mut self,
         args: &HashMap<String, String>,
     ) -> Result<(), String> {
-        // Retail Diplomacy radio/mute/hide residual.
+        // Retail Diplomacy radio/mute/hide.
         let action = args
             .get("action")
             .map(|v| v.trim().to_ascii_lowercase())
@@ -252,7 +252,7 @@ impl CnCGameEngine {
     }
 
     pub(super) fn runtime_host_cmd_click_popup_replay(&mut self, args: &HashMap<String, String>) {
-        // Retail PopupReplay list/name/Save/Back residual.
+        // Retail PopupReplay list/name/Save/Back.
         let action = args
             .get("action")
             .map(|v| v.trim().to_ascii_lowercase())

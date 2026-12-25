@@ -8,7 +8,7 @@
 //! - InitialCaptureBonus residual **1000** once when a neutral derrick first becomes
 //!   non-neutral owned (Player::gainObject → awardInitialCaptureBonus residual).
 //! - UpgradedBoost residual: `Upgrade_AmericaSupplyLines` **+20** (C++ getUpgradedSupplyBoost).
-//! - AutoDeposit floating cash text residual: host `+$N` at building pos + Z **10**,
+//! - AutoDeposit floating cash text: host `+$N` at building pos + Z **10**,
 //!   player color RGB + alpha **230** (presentation state, not full InGameUI draw).
 //!
 //! Residual STEALTHED local-player display gate (AutoDepositUpdate):
@@ -25,7 +25,7 @@
 //! - Floating text: GUI:AddCash, Z lift **10**, alpha **230**, scatter scale **0.3**
 //! - Flammable residual: FlameDamageLimit **20**, Expiration **2000**ms → **60**f,
 //!   AflameDuration **5000**ms → **150**f, DamageAmount **25**, DamageDelay **500**ms → **15**f
-//! - Death FX residual: WeaponFX_BombTruckDefaultBombDetonation / FX_BuildingDie
+//! - Death FX: WeaponFX_BombTruckDefaultBombDetonation / FX_BuildingDie
 //!
 //! - Neutral / under-construction residual-skip (C++ isNeutralControlled +
 //!   construction-complete gates). EMP/subdued freeze AutoDeposit (GameLogic.cpp
@@ -295,19 +295,19 @@ impl HostAutoDepositFloatingText {
 pub struct HostOilDerrickRegistry {
     /// Number of successful residual periodic deposits.
     pub deposits: u32,
-    /// Total cash from periodic AutoDeposit residual (includes SupplyLines boost).
+    /// Total cash from periodic AutoDeposit (includes SupplyLines boost).
     pub cash_total: u32,
     /// SupplyLines UpgradedBoost cash portion observed.
     pub supply_lines_boost_cash_total: u32,
     /// Number of residual capture bonuses awarded.
     pub capture_bonuses: u32,
-    /// Total cash from InitialCaptureBonus residual.
+    /// Total cash from InitialCaptureBonus.
     pub capture_bonus_cash_total: u32,
     /// Floating cash text residual descriptors spawned this session.
     pub floating_texts: Vec<HostAutoDepositFloatingText>,
     /// Floating cash text residual spawn count (honesty).
     pub floating_texts_total: u32,
-    /// Floating cash text suppressed by STEALTHED local display gate residual.
+    /// Floating cash text suppressed by STEALTHED local display gate.
     pub floating_texts_suppressed: u32,
     /// Structure geometry scatter residual applications (honesty).
     pub geometry_scatter_applications: u32,
@@ -441,7 +441,7 @@ impl HostOilDerrickRegistry {
         }
     }
 
-    /// Record STEALTHED local-player display gate residual (text hidden).
+    /// Record STEALTHED local-player display gate (text hidden).
     pub fn record_floating_text_suppressed(&mut self) {
         self.floating_texts_suppressed = self.floating_texts_suppressed.saturating_add(1);
     }
@@ -571,7 +571,7 @@ mod tests {
     }
 
     #[test]
-    fn supply_lines_boost_and_floating_text_residual() {
+    fn supply_lines_boost_and_floating_text() {
         assert_eq!(oil_derrick_deposit_amount(false), (200, 0));
         assert_eq!(oil_derrick_deposit_amount(true), (220, 20));
 
@@ -618,7 +618,7 @@ mod tests {
     }
 
     #[test]
-    fn stealthed_local_display_gate_residual() {
+    fn stealthed_local_display_gate() {
         // Visible when not stealthed.
         assert!(should_display_stealthed_floating_cash(false, false, false));
         assert!(should_display_stealthed_floating_cash(false, false, true));
@@ -635,7 +635,7 @@ mod tests {
     }
 
     #[test]
-    fn structure_geometry_scatter_residual() {
+    fn structure_geometry_scatter() {
         assert!((OIL_DERRICK_FLOATING_TEXT_SCATTER_SCALE - 0.3).abs() < 0.001);
         let (dx, dz) = structure_floating_text_scatter(0, 50.0, 40.0);
         // ±0.3 * major/minor → within ±15 / ±12 (integer GameClientRandomValue residual).
@@ -668,7 +668,7 @@ mod tests {
             360,
             false,
         );
-        // Floating text Y still lifts by Z offset residual.
+        // Floating text Y still lifts by Z offset.
         assert!((ft.position.y - OIL_DERRICK_FLOATING_TEXT_Z_OFFSET).abs() < 0.01);
         assert!((ft.position.x - (100.0 + sx)).abs() < 0.01);
         assert!((ft.position.z - (200.0 + sz)).abs() < 0.01);

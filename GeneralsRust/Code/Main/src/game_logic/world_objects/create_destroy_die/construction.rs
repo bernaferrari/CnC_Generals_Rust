@@ -317,7 +317,7 @@ impl GameLogic {
                 );
                 return Ok(None);
             }
-            // C++ MaxSimultaneousOfType=DeterminedBySuperweaponRestriction residual.
+            // C++ MaxSimultaneousOfType=DeterminedBySuperweaponRestriction.
             let superweapon_ok = owner_player_id
                 .map(|player_id| {
                     self.can_start_superweapon_building_for_player(player_id, template_name)

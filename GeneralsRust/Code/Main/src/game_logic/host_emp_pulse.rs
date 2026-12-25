@@ -1,4 +1,4 @@
-//! Host China EMP Pulse special-power residual (DISABLED_EMP disable field).
+//! Host China EMP Pulse special-power (DISABLED_EMP disable field).
 //!
 //! - `DoSpecialPower(EmpPulse)` at a world location temporarily disables
 //!   vehicles and faction structures in radius (retail SuperweaponEMPPulse →
@@ -23,7 +23,7 @@ use super::ObjectId;
 use glam::Vec3;
 use serde::{Deserialize, Serialize};
 
-/// Retail SuperweaponEMPPulse RadiusCursorRadius residual (= 200).
+/// Retail SuperweaponEMPPulse RadiusCursorRadius (= 200).
 /// Also matches EMPUpdateModuleData default EffectRadius when INI omits it
 /// (EMPPulseEffectSpheroid does not set EffectRadius).
 pub const HOST_EMP_PULSE_RADIUS: f32 = 200.0;
@@ -38,24 +38,24 @@ pub const EMP_PULSE_DISABLED_DURATION_MS: u32 = 30_000;
 /// Logic-frame residual of DisabledDuration (ms * 30 / 1000) = 900 frames.
 pub const EMP_PULSE_DISABLED_DURATION_FRAMES: u32 = (EMP_PULSE_DISABLED_DURATION_MS * 30) / 1000;
 
-/// Activate / impact audio residual (SoundEffects.ini EMPPulseWhoosh / FXList).
+/// Activate / impact audio (SoundEffects.ini EMPPulseWhoosh / FXList).
 pub const EMP_PULSE_ACTIVATE_AUDIO: &str = "EMPPulseWhoosh";
 
 // --- SUPERWEAPON_EMPPulse OCL residual ---
 
-/// Retail SUPERWEAPON_EMPPulse Transport residual.
+/// Retail SUPERWEAPON_EMPPulse Transport.
 pub const EMP_PULSE_OCL_TRANSPORT: &str = "ChinaJetCargoPlane";
-/// Retail payload bomb residual.
+/// Retail payload bomb.
 pub const EMP_PULSE_BOMB_TEMPLATE: &str = "EMPPulseBomb";
-/// Retail EMPPulseEffectSpheroid object residual.
+/// Retail EMPPulseEffectSpheroid object.
 pub const EMP_PULSE_EFFECT_SPHEROID: &str = "EMPPulseEffectSpheroid";
 
-/// Retail SUPERWEAPON_EMPPulse DropVariance residual (X/Y/Z).
+/// Retail SUPERWEAPON_EMPPulse DropVariance (X/Y/Z).
 #[cfg(test)]
 pub const EMP_PULSE_DROP_VARIANCE: (f32, f32, f32) = (20.0, 20.0, 0.0);
-/// Retail SUPERWEAPON_EMPPulse DeliveryDistance residual.
+/// Retail SUPERWEAPON_EMPPulse DeliveryDistance.
 pub const EMP_PULSE_DELIVERY_DISTANCE: f32 = 150.0;
-/// Retail SUPERWEAPON_EMPPulse DeliveryDecalRadius residual.
+/// Retail SUPERWEAPON_EMPPulse DeliveryDecalRadius.
 pub const EMP_PULSE_DELIVERY_DECAL_RADIUS: f32 = 200.0;
 
 // --- EMPPulseEffectSpheroid EMPUpdate residual ---
@@ -64,17 +64,17 @@ pub const EMP_PULSE_DELIVERY_DECAL_RADIUS: f32 = 200.0;
 pub const EMP_SPHEROID_LIFETIME_FRAMES: u32 = 90;
 /// StartFadeTime 300ms → 9 frames @ 30 FPS.
 pub const EMP_SPHEROID_START_FADE_FRAMES: u32 = 9;
-/// Retail EMPUpdate StartScale residual.
+/// Retail EMPUpdate StartScale.
 pub const EMP_SPHEROID_START_SCALE: f32 = 0.01;
-/// Retail EMPUpdate TargetScaleMin residual.
+/// Retail EMPUpdate TargetScaleMin.
 pub const EMP_SPHEROID_TARGET_SCALE_MIN: f32 = 3.0;
-/// Retail EMPUpdate TargetScaleMax residual.
+/// Retail EMPUpdate TargetScaleMax.
 pub const EMP_SPHEROID_TARGET_SCALE_MAX: f32 = 4.0;
-/// Retail EMPUpdate StartColor residual (RGB).
+/// Retail EMPUpdate StartColor (RGB).
 pub const EMP_SPHEROID_START_COLOR: (u8, u8, u8) = (32, 64, 255);
-/// Retail EMPUpdate EndColor residual (RGB).
+/// Retail EMPUpdate EndColor (RGB).
 pub const EMP_SPHEROID_END_COLOR: (u8, u8, u8) = (0, 0, 0);
-/// Retail DisableFXParticleSystem residual.
+/// Retail DisableFXParticleSystem.
 pub const EMP_SPHEROID_DISABLE_FX: &str = "EMPSparks";
 
 /// Retail KindOf EMP_HARDENED residual name markers (cargo / bomber / A10 / Spectre).
@@ -195,7 +195,7 @@ pub fn in_emp_pulse_radius_from_bounding_sphere_3d(
 }
 
 /// Leftover GeometryInfo bounding-sphere residual (AABB half-extents + radius).
-pub fn leftover_emp_bounding_sphere_radius(
+pub fn emp_bounding_sphere_radius(
     radius: f32,
     bounds_min: Vec3,
     bounds_max: Vec3,
@@ -219,19 +219,19 @@ pub fn saturate_emp_rgb(color: (u8, u8, u8), factor: f32) -> (u8, u8, u8) {
 }
 
 /// C++ `m_currentScale += (m_targetScale - m_currentScale) * 0.05f`.
-pub fn tick_leftover_emp_spheroid_scale(current: f32, target: f32) -> f32 {
+pub fn tick_emp_spheroid_scale(current: f32, target: f32) -> f32 {
     current + (target - current) * 0.05
 }
 
 /// Deterministic TargetScaleMin/Max pick (leftover GameLogicRandomValueReal).
-pub fn leftover_emp_target_scale(seed: u32) -> f32 {
+pub fn emp_target_scale(seed: u32) -> f32 {
     let t = (seed.wrapping_mul(2_654_435_761) >> 16) as f32 / 65_535.0;
     EMP_SPHEROID_TARGET_SCALE_MIN
         + t * (EMP_SPHEROID_TARGET_SCALE_MAX - EMP_SPHEROID_TARGET_SCALE_MIN)
 }
 
 /// StartColor×2 tint before fade; EndColor×5 flash on/after play frame.
-pub fn leftover_emp_spheroid_tint(now: u32, tint_play_frame: u32) -> (u8, u8, u8) {
+pub fn emp_spheroid_tint(now: u32, tint_play_frame: u32) -> (u8, u8, u8) {
     if now < tint_play_frame {
         saturate_emp_rgb(EMP_SPHEROID_START_COLOR, 2.0)
     } else {
@@ -240,7 +240,7 @@ pub fn leftover_emp_spheroid_tint(now: u32, tint_play_frame: u32) -> (u8, u8, u8
 }
 
 /// C++ `now == m_tintEnvPlayFrame` is the exact disable frame.
-pub fn leftover_emp_should_disable(now: u32, tint_play_frame: u32, already: bool) -> bool {
+pub fn emp_should_disable(now: u32, tint_play_frame: u32, already: bool) -> bool {
     !already && now == tint_play_frame
 }
 
@@ -252,19 +252,19 @@ pub const EMP_SPARKS_MIN_EMITTERS: u32 = 15;
 pub const EMP_SPARKS_LIFETIME_SLACK_FRAMES: u32 = 30;
 
 /// C++ EMPUpdate.cpp:280-284 spark emitter count.
-pub fn leftover_emp_spark_emitter_count(footprint_area: f32, height: f32) -> u32 {
+pub fn emp_spark_emitter_count(footprint_area: f32, height: f32) -> u32 {
     let volume = footprint_area.max(0.0) * height.max(0.0).min(10.0);
     let computed = (EMP_SPARKS_PER_CUBIC_FOOT * volume).ceil() as i32;
     computed.max(EMP_SPARKS_MIN_EMITTERS as i32) as u32
 }
 
 /// C++ `setSystemLifetime(MAX(0, DisabledDuration - 30))`.
-pub fn leftover_emp_spark_lifetime(disabled_duration_frames: u32) -> u32 {
+pub fn emp_spark_lifetime(disabled_duration_frames: u32) -> u32 {
     disabled_duration_frames.saturating_sub(EMP_SPARKS_LIFETIME_SLACK_FRAMES)
 }
 
 /// C++ `GameLogicRandomValue(3, victimHeight)` (host Y-up height).
-pub fn leftover_emp_spark_z(
+pub fn emp_spark_z(
     victim_height: f32,
     random: &game_engine::common::random_value::SessionRandom,
 ) -> f32 {
@@ -272,14 +272,14 @@ pub fn leftover_emp_spark_z(
 }
 
 /// C++ `GameLogicRandomValue(1, 100)` spark `setInitialDelay`.
-pub fn leftover_emp_spark_initial_delay(
+pub fn emp_spark_initial_delay(
     random: &game_engine::common::random_value::SessionRandom,
 ) -> u32 {
     random.next_int(1, 100).max(1) as u32
 }
 
 /// C++ EMPUpdate.cpp:297-307 quadrahemicycloid clamp. Host Y-up: y is height.
-pub fn leftover_emp_spark_dome_clamp(offset: glam::Vec3, victim_height: f32) -> glam::Vec3 {
+pub fn emp_spark_dome_clamp(offset: glam::Vec3, victim_height: f32) -> glam::Vec3 {
     let len = offset.length();
     if len > victim_height && len > 0.0 {
         let n = offset / len;
@@ -289,7 +289,7 @@ pub fn leftover_emp_spark_dome_clamp(offset: glam::Vec3, victim_height: f32) -> 
     }
 }
 
-/// Name-based EMP_HARDENED residual.
+/// Name-based EMP_HARDENED.
 ///
 /// carpet bomber / napalm MIG / SUPW Patriot paths.
 pub fn is_emp_hardened_name(template_name: &str) -> bool {
@@ -350,7 +350,7 @@ pub struct HostEmpPulseRegistry {
     pub activation_count: u32,
     /// Total DISABLED_EMP grants applied.
     pub disable_count: u32,
-    /// Total airborne EMP kills residual.
+    /// Total airborne EMP kills.
     pub airborne_kill_count: u32,
     pub spheroids_spawned: u32,
     /// Live leftover spheroids waiting StartFadeTime / Lifetime.
@@ -431,7 +431,7 @@ impl HostEmpPulseRegistry {
     ) {
         let tint_env_play_frame = now.saturating_add(EMP_SPHEROID_START_FADE_FRAMES);
         let die_frame = now.saturating_add(EMP_SPHEROID_LIFETIME_FRAMES);
-        let target_scale = leftover_emp_target_scale(id.0.wrapping_add(now));
+        let target_scale = emp_target_scale(id.0.wrapping_add(now));
         self.spheroids.retain(|s| s.id != id);
         self.spheroids.push(HostEmpPulseSpheroid {
             id,
@@ -442,7 +442,7 @@ impl HostEmpPulseRegistry {
             die_frame,
             current_scale: EMP_SPHEROID_START_SCALE,
             target_scale,
-            tint: leftover_emp_spheroid_tint(now, tint_env_play_frame),
+            tint: emp_spheroid_tint(now, tint_env_play_frame),
             disable_applied: false,
             flashed: false,
         });
@@ -463,8 +463,8 @@ impl HostEmpPulseRegistry {
         }
         self.last_visual_tick_frame = Some(now);
         for s in &mut self.spheroids {
-            s.current_scale = tick_leftover_emp_spheroid_scale(s.current_scale, s.target_scale);
-            s.tint = leftover_emp_spheroid_tint(now, s.tint_env_play_frame);
+            s.current_scale = tick_emp_spheroid_scale(s.current_scale, s.target_scale);
+            s.tint = emp_spheroid_tint(now, s.tint_env_play_frame);
             if now == s.tint_env_play_frame {
                 s.flashed = true;
             }
@@ -475,7 +475,7 @@ impl HostEmpPulseRegistry {
     pub fn due_disable_spheroids(&self, now: u32) -> Vec<HostEmpPulseSpheroid> {
         self.spheroids
             .iter()
-            .filter(|s| leftover_emp_should_disable(now, s.tint_env_play_frame, s.disable_applied))
+            .filter(|s| emp_should_disable(now, s.tint_env_play_frame, s.disable_applied))
             .cloned()
             .collect()
     }
@@ -496,7 +496,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn emp_constants_match_retail_residual() {
+    fn emp_constants_match_retail() {
         assert!((HOST_EMP_PULSE_RADIUS - 200.0).abs() < 0.01);
         assert_eq!(EMP_PULSE_DISABLED_DURATION_FRAMES, 900);
         assert!(!EMP_PULSE_ACTIVATE_AUDIO.is_empty());
@@ -639,7 +639,7 @@ mod tests {
     }
 
     #[test]
-    fn emp_spheroid_scale_tint_residual() {
+    fn emp_spheroid_scale_tint() {
         assert_eq!(EMP_SPHEROID_LIFETIME_FRAMES, 90);
         assert_eq!(EMP_SPHEROID_START_FADE_FRAMES, 9);
         assert!((EMP_SPHEROID_START_SCALE - 0.01).abs() < 0.0001);
@@ -647,28 +647,28 @@ mod tests {
         assert!((EMP_SPHEROID_TARGET_SCALE_MAX - 4.0).abs() < 0.01);
         assert_eq!(EMP_SPHEROID_END_COLOR, (0, 0, 0));
         let mut scale = EMP_SPHEROID_START_SCALE;
-        let target = leftover_emp_target_scale(7);
+        let target = emp_target_scale(7);
         assert!(target >= EMP_SPHEROID_TARGET_SCALE_MIN - 0.01);
         assert!(target <= EMP_SPHEROID_TARGET_SCALE_MAX + 0.01);
-        let next = tick_leftover_emp_spheroid_scale(scale, target);
+        let next = tick_emp_spheroid_scale(scale, target);
         assert!(next > scale);
         scale = next;
-        assert!(leftover_emp_should_disable(9, 9, false));
-        assert!(!leftover_emp_should_disable(8, 9, false));
-        assert!(!leftover_emp_should_disable(9, 9, true));
+        assert!(emp_should_disable(9, 9, false));
+        assert!(!emp_should_disable(8, 9, false));
+        assert!(!emp_should_disable(9, 9, true));
         assert_eq!(
-            leftover_emp_spheroid_tint(0, 9),
+            emp_spheroid_tint(0, 9),
             saturate_emp_rgb(EMP_SPHEROID_START_COLOR, 2.0)
         );
         assert_eq!(
-            leftover_emp_spheroid_tint(9, 9),
+            emp_spheroid_tint(9, 9),
             saturate_emp_rgb(EMP_SPHEROID_END_COLOR, 5.0)
         );
         let _ = scale;
     }
 
     #[test]
-    fn emp_pulse_ocl_drop_variance_residual() {
+    fn emp_pulse_ocl_drop_variance() {
         let center = Vec3::new(50.0, 0.0, 75.0);
         let mid = apply_emp_pulse_drop_variance(center, 0.5, 0.5);
         assert!((mid.x - 50.0).abs() < 0.01);
@@ -733,7 +733,7 @@ mod tests {
     }
 
     #[test]
-    fn leftover_spheroid_waits_start_fade_and_lerps_scale() {
+    fn spheroid_waits_start_fade_and_lerps_scale() {
         let mut reg = HostEmpPulseRegistry::new();
         let id = ObjectId(11);
         reg.begin_spheroid(id, 0, Vec3::ZERO, None, 0);

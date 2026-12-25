@@ -63,14 +63,14 @@ impl GameLogic {
         })
     }
 
-    /// C++ AIAttackAimAtTargetState::onExit residual.
+    /// C++ AIAttackAimAtTargetState::onExit.
     pub fn attack_aim_at_target_exit(&mut self, unit_id: ObjectId) {
         if let Some(u) = self.objects.get_mut(&unit_id) {
             u.status.is_aiming_weapon = false;
         }
     }
 
-    /// C++ AIAttackAimAtTargetState::update residual (body turn, no turret).
+    /// C++ AIAttackAimAtTargetState::update (body turn, no turret).
     ///
     /// Turns in place toward victim using AcceptableAimDelta; returns Success
     /// when |relAngle| < aimDelta.

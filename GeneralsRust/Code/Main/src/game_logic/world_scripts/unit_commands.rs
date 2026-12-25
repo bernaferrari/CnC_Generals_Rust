@@ -206,7 +206,7 @@ impl GameLogic {
                     .hacker_income
                     .request_pack(id, self.frame, pack_frames, pending, source)
                 {
-                    self.leftover_sa_set_pack_model(id, false, true, false);
+                    self.special_ability_set_pack_model(id, false, true, false);
                     self.queue_resolved_per_unit_sound(
                         id,
                         crate::game_logic::host_hacker_income::HACKER_UNIT_PACK_AUDIO,

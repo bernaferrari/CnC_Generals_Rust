@@ -1,4 +1,4 @@
-//! Host America Bunker Buster residual (Stealth Fighter + Upgrade_AmericaBunkerBusters).
+//! Host America Bunker Buster (Stealth Fighter + Upgrade_AmericaBunkerBusters).
 //!
 //! - `Upgrade_AmericaBunkerBusters` research tags residual Stealth Fighters
 //!   (C++ BunkerBusterBehavior::UpgradeRequired on StealthJetMissile).
@@ -6,7 +6,7 @@
 //!   - 100 typed occupant damage + force-exit (C++ `m_amount=100` then
 //!     `harmAndForceExitAllContained`; leftover `bust_the_bunker` already matches).
 //!   - Applies amplified structure damage vs bunkers ("damages bunkers more").
-//! - Optional KILL_GARRISONED residual (MicrowaveTankBuildingClearer style):
+//! - Optional KILL_GARRISONED (MicrowaveTankBuildingClearer style):
 //!   kill `floor(damage)` occupants without requiring the upgrade.
 //!
 //! - Missile residual: StealthJetMissileWeapon PrimaryDamage **100** / radius **5** /
@@ -15,7 +15,7 @@
 //! - Occupant residual: BunkerBusterAntiTunnel PrimaryDamage **400** / radius **10**.
 //! - Shockwave residual: BunkerBusterShockwaveWeaponSmall dmg **10** / radius **50** /
 //!   SeismicEffectRadius **200** / Magnitude **5**.
-//! - Stealth Fighter body residual: MaxHealth **120**, Vision **180**, Shroud **300**,
+//! - Stealth Fighter body: MaxHealth **120**, Vision **180**, Shroud **300**,
 //!   BuildCost **1600**, BuildTime **25**s → **750**f, SCIENCE_StealthFighter.
 //!
 //! - StealthJetMissile projectile residual closed via host_stealth_fighter spawn path
@@ -33,9 +33,9 @@ pub const SCIENCE_STEALTH_FIGHTER: &str = "SCIENCE_StealthFighter";
 
 /// Retail StealthJetMissileWeapon template name (host seed residual).
 pub const STEALTH_JET_MISSILE_WEAPON: &str = "StealthJetMissileWeapon";
-/// Retail shockwave temp weapon residual.
+/// Retail shockwave temp weapon.
 pub const BUNKER_BUSTER_SHOCKWAVE_WEAPON: &str = "BunkerBusterShockwaveWeaponSmall";
-/// Retail occupant damage weapon residual.
+/// Retail occupant damage weapon.
 pub const BUNKER_BUSTER_OCCUPANT_WEAPON: &str = "BunkerBusterAntiTunnelGarrisonWeaponWithABigName";
 
 /// Retail MicrowaveTankBuildingClearer — DamageType = KILL_GARRISONED.
@@ -50,37 +50,37 @@ pub const BUNKER_BUSTER_HARM_AMOUNT: f32 =
 
 /// Residual shockwave-style structure bonus when bunker is occupied (host playability).
 pub const BUNKER_BUSTER_OCCUPIED_BONUS_DAMAGE: f32 = 10.0;
-/// Retail BunkerBusterShockwaveWeaponSmall PrimaryDamage residual.
+/// Retail BunkerBusterShockwaveWeaponSmall PrimaryDamage.
 pub const BUNKER_BUSTER_SHOCKWAVE_DAMAGE: f32 = 10.0;
-/// Retail BunkerBusterShockwaveWeaponSmall PrimaryDamageRadius residual.
+/// Retail BunkerBusterShockwaveWeaponSmall PrimaryDamageRadius.
 pub const BUNKER_BUSTER_SHOCKWAVE_RADIUS: f32 = 50.0;
-/// Retail CrashThroughBunkerFXFrequency residual (msec).
+/// Retail CrashThroughBunkerFXFrequency (msec).
 #[cfg(test)]
 pub const BUNKER_BUSTER_CRASH_FX_FREQUENCY_MS: u32 = 571;
 
 /// Delay 200ms → 6 frames @ 30 FPS.
 #[cfg(test)]
 pub const STEALTH_JET_MISSILE_DELAY_FRAMES: u32 = 6;
-/// Retail ClipSize residual.
+/// Retail ClipSize.
 #[cfg(test)]
 pub const STEALTH_JET_MISSILE_CLIP_SIZE: u32 = 2;
 /// ClipReload 8000ms → 240 frames @ 30 FPS.
 #[cfg(test)]
 pub const STEALTH_JET_MISSILE_CLIP_RELOAD_FRAMES: u32 = 240;
-/// Retail DamageType residual.
+/// Retail DamageType.
 pub const STEALTH_JET_MISSILE_DAMAGE_TYPE: &str = "STEALTHJET_MISSILES";
-/// Retail DeathType residual.
+/// Retail DeathType.
 pub const STEALTH_JET_MISSILE_DEATH_TYPE: &str = "EXPLODED";
 
 // --- Stealth Fighter body residual ---
 
-/// Retail BuildCost residual.
+/// Retail BuildCost.
 pub const STEALTH_FIGHTER_BUILD_COST: u32 = 1600;
 /// BuildTime 25s → 750 frames @ 30 FPS.
 #[cfg(test)]
 pub const STEALTH_FIGHTER_BUILD_TIME_FRAMES: u32 = 750;
 
-/// Activate / impact audio residual.
+/// Activate / impact audio.
 pub const BUNKER_BUSTER_AUDIO: &str = "StealthJetMissileWeapon";
 /// Retail leftover `BunkerBusterBehavior` DetonationFX (doFXObj on the bunker).
 pub const BUNKER_BUSTER_DETONATION_FX: &str =
@@ -168,7 +168,7 @@ pub fn kill_garrisoned_count(damage_amount: f32, contained_count: usize) -> usiz
 pub struct HostBunkerBusterRegistry {
     /// Successful bunker-buster residual impacts (upgrade path).
     pub blasts: u32,
-    /// Occupants killed by bunker-buster or KILL_GARRISONED residual.
+    /// Occupants killed by bunker-buster or KILL_GARRISONED.
     pub occupants_killed: u32,
     /// Times residual applied amplified bunker structure damage.
     pub bunker_damage_hits: u32,

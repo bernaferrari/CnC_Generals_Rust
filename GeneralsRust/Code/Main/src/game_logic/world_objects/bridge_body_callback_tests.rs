@@ -914,7 +914,7 @@ fn actual_residual_damage_finishes_linked_bridge_callbacks_before_return() {
             let b = bridge(&mut peer, Vec3::new(50.0, 5.0, 50.0));
             assert_eq!(a, b);
             let mut effects = crate::game_logic::ScriptPresentationEffects::default();
-            assert!(!owner.apply_residual_damage_owned_with_effects(
+            assert!(!owner.apply_settled_damage_owned_with_effects(
                 a.1,
                 25.0,
                 None,
@@ -929,7 +929,7 @@ fn actual_residual_damage_finishes_linked_bridge_callbacks_before_return() {
             assert_eq!(peer.objects[&b.0].health.current, 200.0);
             assert_eq!(owner.bridge_behavior.mirrors, 1);
             assert_eq!(peer.bridge_behavior.mirrors, 0);
-            assert!(!owner.apply_residual_damage_owned_with_effects(
+            assert!(!owner.apply_settled_damage_owned_with_effects(
                 a.0,
                 1000.0,
                 None,
@@ -943,7 +943,7 @@ fn actual_residual_damage_finishes_linked_bridge_callbacks_before_return() {
             }
             assert!(owner.bridge_behavior.death_links > 0);
             assert_eq!(peer.bridge_behavior.death_links, 0);
-            assert!(!owner.apply_residual_damage_owned_with_effects(
+            assert!(!owner.apply_settled_damage_owned_with_effects(
                 ObjectId(u32::MAX),
                 1.0,
                 None,

@@ -81,7 +81,7 @@ pub fn host_fire_sound_for_weapon_name(name: &str) -> String {
     seed_fire_sound_for(name)
 }
 
-/// C++ FiringTracker::shotFired FireSoundLoopTime residual (logic frames).
+/// C++ FiringTracker::shotFired FireSoundLoopTime (logic frames).
 ///
 /// Leftover `WeaponTemplate.fire_sound_loop_time` is the C++ field
 /// (`Weapon.h:679` getFireSoundLoopTime). Missing template or authored 0
@@ -97,7 +97,7 @@ pub fn host_fire_sound_loop_frames_for_weapon_name(name: &str) -> u32 {
     .unwrap_or(0)
 }
 
-/// C++ Weapon.ini PlayFXWhenStealthed residual.
+/// C++ Weapon.ini PlayFXWhenStealthed.
 ///
 /// When false (default), stealthed+undetected+non-disguised shooters suppress
 /// FireFX (C++ Weapon::fireWeaponTemplate handleWeaponFireFX gate). Mines always

@@ -49,7 +49,7 @@ impl GameLogic {
         };
         self.apply_host_locomotor_set_at_cell(
             unit_id,
-            crate::game_logic::host_upgrade_module_residuals::HostLocomotorSetKind::Panic,
+            crate::game_logic::host_upgrade_module::HostLocomotorSetKind::Panic,
             true,
         );
         if let Some(u) = self.objects.get_mut(&unit_id) {

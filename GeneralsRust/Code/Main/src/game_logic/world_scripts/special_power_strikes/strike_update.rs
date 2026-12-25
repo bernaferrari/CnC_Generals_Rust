@@ -78,7 +78,7 @@ impl GameLogic {
                     // DamageType through Armor.ini. Not DAMAGE_UNRESISTABLE.
                     let destroyed = {
                         let owned_victim_id = target.id;
-                        self.apply_residual_damage_owned_with_effects(
+                        self.apply_settled_damage_owned_with_effects(
                             owned_victim_id,
                             hit.damage,
                             Some(plan.source_object),
@@ -135,7 +135,7 @@ impl GameLogic {
                         let _ = self.dispatch_fx_list_at_host_position_with_effects(fx, at, effects);
                     }
                 }
-                // Impact feedback residual: explosion particle + audio at epicenter.
+                // Impact feedback: explosion particle + audio at epicenter.
                 let _ = self.combat_particles.spawn(
                     CombatParticleKind::DeathExplosion,
                     plan.target_position,
@@ -358,7 +358,7 @@ impl GameLogic {
         }
         let frame = self.frame;
         for (&id, object) in self.objects.registered() {
-            let Some(destination) = object.special_power_override_destination else {
+            let Some(destination) = object.special_powers.override_destination else {
                 continue;
             };
             if !object.is_alive() || object.is_disabled() {

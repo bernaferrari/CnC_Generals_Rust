@@ -83,7 +83,7 @@ impl ObjectDeathNotificationHost for OwnedObjectDeathNotificationHost<'_, '_, '_
 
 impl GameLogic {
     /// C++ GameLogic.cpp:1888 `team->setActive()` when the team first has members.
-    pub fn activate_leftover_team_for_host_object(&mut self, id: ObjectId) {
+    pub fn activate_team_for_host_object(&mut self, id: ObjectId) {
         self.activate_leftover_team_for_host_object_with_effects(id, &mut Default::default())
     }
 

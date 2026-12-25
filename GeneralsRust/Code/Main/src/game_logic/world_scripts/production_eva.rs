@@ -85,7 +85,7 @@ impl GameLogic {
         {
             return Ok(false);
         }
-        if self.apply_residual_damage_owned_with_effects(
+        if self.apply_settled_damage_owned_with_effects(
             unit_id,
             HUGE_DAMAGE_AMOUNT,
             Some(unit_id),
@@ -149,7 +149,7 @@ impl GameLogic {
         self.queue_radar_message_at(message, position, radar_notifications::RadarKind::Attack);
     }
 
-    /// C++ Radar::tryInfiltrationEvent residual.
+    /// C++ Radar::tryInfiltrationEvent.
     ///
     /// Notifies the **victim** controlling team (local player residual) with
     /// RADAR_EVENT_INFILTRATION + audio. Saboteur / hijack / special
@@ -172,12 +172,12 @@ impl GameLogic {
 
     /// C++ TheEva->setShouldPlay(EVA_BuildingSabotaged) when victim is local.
 
-    /// C++ CrateCollide::doSabotageFeedbackFX residual.
+    /// C++ CrateCollide::doSabotageFeedbackFX.
     ///
     /// Type-specific MiscAudio cue + Drawable::flashAsSelected on the victim.
     /// Fake buildings skip additional feedback (C++ early return).
 
-    /// C++ SabotageSupplyCenter floating cash text residual:
+    /// C++ SabotageSupplyCenter floating cash text:
     /// green GUI:AddCash over saboteur (z+20), red GUI:LoseCash over victim (z+30).
     pub fn spawn_sabotage_cash_floating_texts(
         &mut self,
@@ -275,7 +275,7 @@ impl GameLogic {
     /// - STRUCTURE + MP_COUNT_FOR_VICTORY-class → EVA_BuildingLost (C++ typo BuldingLost)
     /// - INFANTRY or VEHICLE → EVA_UnitLost + RADAR_EVENT_FAKE residual
 
-    /// C++ Radar::tryUnderAttackEvent residual.
+    /// C++ Radar::tryUnderAttackEvent.
     ///
     /// Throttled by tryEvent distance/time residual. Fires radar attack message,
     /// audio, and EVA BaseUnderAttack / AllyUnderAttack for victory-class
@@ -283,7 +283,7 @@ impl GameLogic {
 
     /// C++ Eva::shouldPlayLowPower residual for the local player.
 
-    /// C++ TheEva->setShouldPlay(EVA_UpgradeComplete) residual (local player).
+    /// C++ TheEva->setShouldPlay(EVA_UpgradeComplete) (local player).
 
     /// Classify superweapon residual family from template name.
     /// Returns Some("particle"|"nuke"|"scud") for EVA SuperweaponReady paths.
@@ -358,9 +358,9 @@ impl GameLogic {
         Some((obj.owner_player_id, obj.team, kind))
     }
 
-    /// C++ InGameUI SuperweaponReady EVA residual (own/ally/enemy × type).
+    /// C++ InGameUI SuperweaponReady EVA (own/ally/enemy × type).
 
-    /// C++ Player::onStructureConstructionComplete SuperweaponDetected EVA residual.
+    /// C++ Player::onStructureConstructionComplete SuperweaponDetected EVA.
 
     /// Map HostSuperweaponKind residual to EVA SuperweaponLaunched family key.
     /// Only ParticleCannon / NuclearMissile / ScudStorm map to C++ launched EVA.
@@ -413,13 +413,13 @@ impl GameLogic {
         })
     }
 
-    /// C++ SpecialPowerModule SuperweaponLaunched EVA residual (own/ally/enemy × type).
+    /// C++ SpecialPowerModule SuperweaponLaunched EVA (own/ally/enemy × type).
 
-    /// C++ GameLogicDispatch beacon place residual:
+    /// C++ GameLogicDispatch beacon place:
     /// EVA_BeaconDetected when local player is ALLIES with the placer (not self).
 
     #[cfg(test)]
-    /// C++ SpecialPowerModule SuperweaponLaunched GPS Scrambler / Sneak Attack residual.
+    /// C++ SpecialPowerModule SuperweaponLaunched GPS Scrambler / Sneak Attack.
     ///
     /// `kind`: "gps" | "sneak"
     pub fn try_eva_special_launched_misc(&mut self, owner_team: Team, kind: &str) {
@@ -470,7 +470,7 @@ impl GameLogic {
     }
 
     #[cfg(test)]
-    /// C++ stealth detector hero EVA residual (own vs enemy).
+    /// C++ stealth detector hero EVA (own vs enemy).
     ///
     /// When a stealth hero is newly detected, fire Own* if local owns the hero,
     /// else Enemy* if local is hostile to the hero team.
@@ -666,8 +666,8 @@ impl GameLogic {
     fn clear_eva_science_hidden_latch(&mut self, source_id: ObjectId) {
         self.eva_superweapon_science_hidden.remove(&source_id);
         if let Some(obj) = self.objects.get_mut(&source_id) {
-            obj.authored_public_timer_registered.clear();
-            obj.authored_public_timer_hidden_by_science.clear();
+            obj.special_powers.authored_public_timer_registered.clear();
+            obj.special_powers.authored_public_timer_hidden_by_science.clear();
         }
     }
 
@@ -690,16 +690,16 @@ impl GameLogic {
         let Some(obj) = self.objects.get(&source_id) else {
             return false;
         };
-        if obj.authored_public_timer_registered.contains(&module_index) {
+        if obj.special_powers.authored_public_timer_registered.contains(&module_index) {
             return obj
-                .authored_public_timer_hidden_by_science
+                .special_powers.authored_public_timer_hidden_by_science
                 .contains(&module_index);
         }
         let hidden = self.compute_eva_hidden_by_science_for_module_now(source_id, module_index);
         if let Some(obj) = self.objects.get_mut(&source_id) {
-            obj.authored_public_timer_registered.insert(module_index);
+            obj.special_powers.authored_public_timer_registered.insert(module_index);
             if hidden {
-                obj.authored_public_timer_hidden_by_science
+                obj.special_powers.authored_public_timer_hidden_by_science
                     .insert(module_index);
             }
         }
@@ -727,7 +727,7 @@ impl GameLogic {
                     .filter(|science| !science.is_empty())
                     .or_else(|| {
                         module.command_power.as_ref().and_then(
-                            crate::game_logic::host_special_power_enum_residual::special_power_required_science,
+                            crate::game_logic::host_special_power_enum::special_power_required_science,
                         )
                     })
             });
@@ -764,7 +764,7 @@ impl GameLogic {
                     .filter(|science| !science.is_empty())
                     .or_else(|| {
                         module.command_power.as_ref().and_then(
-                            crate::game_logic::host_special_power_enum_residual::special_power_required_science,
+                            crate::game_logic::host_special_power_enum::special_power_required_science,
                         )
                     })
             });
@@ -928,7 +928,7 @@ impl GameLogic {
         #[cfg(test)] { self.eva_superweapon_ready = self.eva_superweapon_ready.saturating_add(1); }
     }
 
-    /// C++ ProductionUpdate RADAR_EVENT_UPGRADE + UPGRADE:UpgradeComplete residual.
+    /// C++ ProductionUpdate RADAR_EVENT_UPGRADE + UPGRADE:UpgradeComplete.
     ///
     /// Creates a radar event at a producer structure (or team centroid residual)
     /// and queues a localized upgrade-complete radar message for the local player.
@@ -971,7 +971,7 @@ impl GameLogic {
             if let Some(obj) = self.objects.get_mut(&structure_id) {
                 let register_public = owner_id.is_some() && obj.is_kind_of(KindOf::Structure);
                 for module in modules.iter() {
-                    let state = obj.authored_special_power_timers.entry(module.source_index).or_default();
+                    let state = obj.special_powers.authored_special_power_timers.entry(module.source_index).or_default();
                     if module.shared_n_sync {
                         shared_ready.push(module.special_power_template.to_ascii_lowercase());
                         state.0 = 0.0;
@@ -982,9 +982,9 @@ impl GameLogic {
                         state.1 = state.1.saturating_add(1);
                     }
                     if module.public_timer && register_public
-                        && obj.authored_public_timer_registered.insert(module.source_index)
+                        && obj.special_powers.authored_public_timer_registered.insert(module.source_index)
                         && hidden_indices.contains(&module.source_index) {
-                        obj.authored_public_timer_hidden_by_science.insert(module.source_index);
+                        obj.special_powers.authored_public_timer_hidden_by_science.insert(module.source_index);
                     }
                 }
                 obj.refresh_special_power_aggregate_cooldown();
@@ -1041,7 +1041,7 @@ impl GameLogic {
         else {
             return;
         };
-        self.apply_researched_player_upgrade_residuals_to_object_with_interpreter(
+        self.apply_researched_player_upgrade_to_object_with_interpreter(
             structure_id, interpreter, effects,
         );
         // C++ traverses once with the combined mask. It also admits grants
@@ -1054,7 +1054,7 @@ impl GameLogic {
         }
     }
 
-    pub(crate) fn apply_researched_player_upgrade_residuals_to_object_with_interpreter(
+    pub(crate) fn apply_researched_player_upgrade_to_object_with_interpreter(
         &mut self,
         structure_id: ObjectId,
         interpreter: Option<crate::game_logic::ScriptExecution<'_>>,
@@ -1097,7 +1097,7 @@ impl GameLogic {
             if self.is_object_scoped_upgrade(&name) {
                 continue;
             }
-            self.apply_player_research_residuals_with_interpreter_checked(
+            self.apply_player_research_with_interpreter_checked(
                 structure_id,
                 &name,
                 interpreter,
@@ -1206,7 +1206,7 @@ impl GameLogic {
     }
 
     #[cfg(test)]
-    /// C++ unit production complete residual: VoiceCreated + UnitReady radar for local.
+    /// C++ unit production complete: VoiceCreated + UnitReady radar for local.
     pub fn notify_unit_production_complete(
         &mut self,
         unit_id: ObjectId,
@@ -1282,7 +1282,7 @@ impl GameLogic {
         let _ = local;
     }
 
-    /// C++ DozerAIUpdate / ProductionUpdate ACTIVELY_CONSTRUCTING residual.
+    /// C++ DozerAIUpdate / ProductionUpdate ACTIVELY_CONSTRUCTING.
     ///
     /// - Dozers get the bit only while Constructing/Repairing **and at the dock**
     ///   (DozerAIUpdate.cpp:511/670). Driving to the site stays un-animated.
@@ -1400,7 +1400,7 @@ impl GameLogic {
         true
     }
 
-    /// C++ OverchargeBehavior::toggle / enable residual.
+    /// C++ OverchargeBehavior::toggle / enable.
     ///
     /// Object INI `OverchargeBehavior` is the only authority gate.  A China
     /// name, `PowerPlant` KindOf, or a legacy fixed +5 value cannot authorize
@@ -1501,7 +1501,7 @@ impl GameLogic {
                         let _ = {
                             let owned_victim_id = obj.id;
                             let owned_damage_type = crate::game_logic::combat::DamageType::Penalty;
-                            self.apply_residual_damage_owned_with_effects(owned_victim_id, damage, Some(id), owned_damage_type, crate::game_logic::host_usa_pilot::HostDeathType::from_host_damage_type(owned_damage_type), None, effects)
+                            self.apply_settled_damage_owned_with_effects(owned_victim_id, damage, Some(id), owned_damage_type, crate::game_logic::host_usa_pilot::HostDeathType::from_host_damage_type(owned_damage_type), None, effects)
                         }?;
                     }
                     let Some(obj) = self.objects.get(&id) else {
@@ -1925,9 +1925,9 @@ mod tests {
         {
             let obj = logic.objects.get_mut(&id).unwrap();
             obj.status.under_construction = true;
-            obj.authored_special_power_timers.clear();
-            obj.authored_special_power_timers.insert(0, (0.05, 0));
-            obj.special_power_cooldowns.clear();
+            obj.special_powers.authored_special_power_timers.clear();
+            obj.special_powers.authored_special_power_timers.insert(0, (0.05, 0));
+            obj.special_powers.cooldowns.clear();
             obj.refresh_special_power_aggregate_cooldown();
             assert!(!obj.special_power_ready);
         }
@@ -1970,10 +1970,10 @@ mod tests {
             nuke_module.command_power =
                 Some(crate::command_system::SpecialPowerType::NuclearMissile);
             obj.template_mut().special_power_modules.push(nuke_module);
-            obj.authored_special_power_timers.clear();
+            obj.special_powers.authored_special_power_timers.clear();
             // Module 0 (ParticleCannon) ready in 0.05s; Module 1 (NuclearMissile) ready in 0.25s.
-            obj.authored_special_power_timers.insert(0, (0.05, 0));
-            obj.authored_special_power_timers.insert(1, (0.25, 0));
+            obj.special_powers.authored_special_power_timers.insert(0, (0.05, 0));
+            obj.special_powers.authored_special_power_timers.insert(1, (0.25, 0));
             obj.refresh_special_power_aggregate_cooldown();
             assert!(!obj.special_power_ready);
         }
@@ -2010,7 +2010,7 @@ mod tests {
             .objects
             .get_mut(&id)
             .unwrap()
-            .authored_special_power_timers
+            .special_powers.authored_special_power_timers
             .insert(0, (0.05, 0));
         logic.update_construction(&[id], 0.02).unwrap();
         assert!(logic.take_eva_requests().is_empty());
@@ -2137,7 +2137,7 @@ impl GameLogic {
         if let Some((owner, _)) = owner_and_rebuild {
             if let Some(object) = self.objects.get(&structure_id) {
                 let mask =
-                    crate::game_logic::host_radar_stealth_vision_residual::live_object_kind_of_cpp_mask(
+                    crate::game_logic::host_radar_stealth_vision::live_object_kind_of_cpp_mask(
                         object.thing().template.kind_of.iter(),
                     );
                 let tunnel = object.is_tunnel_network;
@@ -2220,7 +2220,7 @@ impl GameLogic {
             #[cfg(test)] { self.structure_complete_events = self.structure_complete_events.saturating_add(1); }
             return Ok(());
         }
-        // C++ DozerAIUpdate complete residual: DOZER:ConstructionComplete +
+        // C++ DozerAIUpdate complete: DOZER:ConstructionComplete +
         // VoiceTaskComplete on dozer + RADAR_EVENT_CONSTRUCTION.
         // C++ DozerAIUpdate.cpp:601-611: format(fetch("DOZER:ConstructionComplete"),
         // displayName), or INI:MissingDisplayName formatted with the template name.

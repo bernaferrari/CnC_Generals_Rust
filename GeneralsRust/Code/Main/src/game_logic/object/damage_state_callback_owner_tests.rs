@@ -112,7 +112,7 @@ fn receiving_transition_callback_runs_inline_and_is_consumed_once() {
     transition.enabled = true;
     transition.fx_lists_for_state[BodyDamageType::Damaged.ordinal() as usize] =
         vec!["FX_ReceivingBodyTransition".into()];
-    object.transition_damage_fx = Some(transition);
+    object.transition_damage_fx = Some(Box::new(transition));
     let mut application = begin(&mut object);
     let mut observations = Vec::new();
     let mut receive = |victim: &mut Object, event: crate::game_logic::host_transition_damage_fx::HostTransitionDamageFxEvent, source: Option<&crate::game_logic::host_transition_damage_fx::HostDamageFxVictim>| {
@@ -134,7 +134,7 @@ fn receiving_transition_callback_runs_inline_and_is_consumed_once() {
             Some("FX_ReceivingBodyTransition".into())
         )]
     );
-    assert!(object.pending_transition_damage_fx.is_empty());
+    assert!(object.death_effects.pending_transition_damage_fx.is_empty());
 }
 
 #[test]
@@ -146,7 +146,7 @@ fn ordinary_damage_within_the_same_body_band_does_not_dispatch_state_effects() {
     let mut transition = HostTransitionDamageFxData::default();
     transition.enabled = true;
     transition.attached_ids[BodyDamageType::Damaged.ordinal() as usize] = vec![77];
-    object.transition_damage_fx = Some(transition);
+    object.transition_damage_fx = Some(Box::new(transition));
     let mut application = object.begin_damage_with_context(
         5.0,
         None,

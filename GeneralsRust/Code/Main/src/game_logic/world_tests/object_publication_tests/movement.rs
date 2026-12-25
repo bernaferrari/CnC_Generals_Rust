@@ -260,7 +260,7 @@ fn path_assignment_leaves_a_published_moving_state() {
         .create_object("PmU", Team::USA, glam::Vec3::new(0.0, 0.0, 0.0))
         .expect("id");
     if let Some(o) = logic.host_object_mut(oid) {
-        // Ensure mobile residual (max_speed > 0).
+        // Ensure mobile (max_speed > 0).
         o.movement.max_speed = 20.0;
     }
     let ok = logic.assign_unit_path_for_test(oid, glam::Vec3::new(50.0, 0.0, 0.0), &[]);
@@ -786,11 +786,11 @@ fn publication_preserves_landing_and_pending_bounce_audio() {
     {
         let o = logic.host_object_mut(oid).expect("o");
         o.kill_when_resting_on_ground = true;
-        o.bounce_land_events = 3;
-        o.last_bounce_fall_dy = 12.0;
-        o.bounce_sound_name = "Module:Bounce".into();
-        o.last_bounce_volume = 0.75;
-        o.bounce_audio_pending = 2;
+        o.landing_bounce.events = 3;
+        o.landing_bounce.fall_dy = 12.0;
+        o.landing_bounce.sound_name = "Module:Bounce".into();
+        o.landing_bounce.volume = 0.75;
+        o.landing_bounce.audio_pending = 2;
         o.allow_collide_force = false;
         o.collision_interaction.last_collidee = Some(other);
         o.collision_interaction.ignore_collisions_with = Some(other);
@@ -799,10 +799,10 @@ fn publication_preserves_landing_and_pending_bounce_audio() {
     let o = logic.host_object(oid).unwrap();
 
     assert!(o.kill_when_resting_on_ground);
-    assert_eq!((o.bounce_land_events, o.bounce_audio_pending), (3, 2));
-    assert_eq!(o.last_bounce_fall_dy, 12.0);
-    assert_eq!(o.bounce_sound_name, "Module:Bounce");
-    assert_eq!(o.last_bounce_volume, 0.75);
+    assert_eq!((o.landing_bounce.events, o.landing_bounce.audio_pending), (3, 2));
+    assert_eq!(o.landing_bounce.fall_dy, 12.0);
+    assert_eq!(o.landing_bounce.sound_name, "Module:Bounce");
+    assert_eq!(o.landing_bounce.volume, 0.75);
     assert!(!o.allow_collide_force);
     assert_eq!(o.collision_interaction.last_collidee, Some(other));
 }
@@ -885,8 +885,8 @@ fn publication_preserves_target_requests_and_pending_actor_state() {
         o.set_guard_retaliate_victim(Some(victim));
         o.set_guard_retaliate_anchor(Some(glam::Vec3::new(4.0, 0.0, 5.0)));
         o.path_timestamp = 77;
-        o.disguise_pending_template = Some("FakeTank".into());
-        o.disguise_pending_team = Some(Team::GLA);
+        o.disguise.pending_template = Some("FakeTank".into());
+        o.disguise.pending_team = Some(Team::GLA);
         o.set_weapon_condition_at_frame(5, true, 0);
         o.armor_crate_upgrade = 1;
         o.selection_flash.remaining = 15;
@@ -902,7 +902,7 @@ fn publication_preserves_target_requests_and_pending_actor_state() {
     assert_eq!(o.crate_created, Some(ObjectId(99)));
     assert_eq!(o.guard_retaliate_victim(), Some(victim));
     assert_eq!(o.path_timestamp, 77);
-    assert_eq!(o.disguise_pending_template.as_deref(), Some("FakeTank"));
-    assert_eq!(o.disguise_pending_team, Some(Team::GLA));
+    assert_eq!(o.disguise.pending_template.as_deref(), Some("FakeTank"));
+    assert_eq!(o.disguise.pending_team, Some(Team::GLA));
     assert_eq!(o.weapon_crate_upgrade(), 2);
 }

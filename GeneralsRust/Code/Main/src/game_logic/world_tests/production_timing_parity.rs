@@ -423,7 +423,7 @@ fn authored_production_module_world(module_body: &str) -> (GameLogic, ObjectId) 
 
 #[cfg(not(target_arch = "wasm32"))]
 #[test]
-fn authored_max_queue_entries_gates_unit_admission_residual() {
+fn authored_max_queue_entries_gates_unit_admission() {
     // C++ ProductionUpdate.cpp:229-230 compares m_productionCount with the
     // producer module's authored MaxQueueEntries (INI parse at :110-114),
     // not with the constructor default after an override is present.
@@ -450,7 +450,7 @@ fn authored_max_queue_entries_gates_unit_admission_residual() {
 
 #[cfg(not(target_arch = "wasm32"))]
 #[test]
-fn authored_quantity_modifier_releases_the_authored_batch_residual() {
+fn authored_quantity_modifier_releases_the_authored_batch() {
     // C++ ProductionUpdate.cpp:415-425 resolves the producer's authored
     // QuantityModifier row as a template and stores that quantity on the
     // production entry; completion releases the remaining batch (:722-854).
@@ -735,7 +735,7 @@ fn worker_modifier_save_restore_and_foreign_reset_keep_exact_identity() {
     );
 }
 
-// hq-0tat5: queue duration is derived from the restored owning player rather
+// Queue duration is derived from the restored owning player rather
 // than adding another duration field to the historical queue record.
 #[cfg(not(target_arch = "wasm32"))]
 #[test]
@@ -1057,7 +1057,7 @@ fn queued_duration_restore_rejects_missing_unit_definition_and_stale_or_ambiguou
     );
 }
 
-// hq-p6s42 / hq-7chz9: saved names resolve in the receiving world's catalog.
+// Saved names resolve in the receiving world's catalog.
 // The real owned INI parser supplies authored seconds; these bounded restore
 // witnesses do not claim that the command/automatic-AI admission fallbacks
 // already preserve every zero/fractional rule (that remains hq-ax77l).

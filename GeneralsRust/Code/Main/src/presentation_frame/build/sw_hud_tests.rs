@@ -53,7 +53,7 @@ fn science_grant_registers_paused_shared_timer_only_once() {
     );
     assert!(first.unlock_team_science(Team::USA, "SCIENCE_TestTimer"));
     assert_eq!(
-        first.host_object(id).unwrap().authored_special_power_timers[&0].1,
+        first.host_object(id).unwrap().special_powers.authored_special_power_timers[&0].1,
         2
     );
     let frame = PresentationFrame::try_build_from_logic(&mut first, 0).unwrap();
@@ -77,7 +77,7 @@ fn science_grant_registers_paused_shared_timer_only_once() {
         310.0
     );
     assert_eq!(
-        first.host_object(id).unwrap().authored_special_power_timers[&0].1,
+        first.host_object(id).unwrap().special_powers.authored_special_power_timers[&0].1,
         1
     );
     let frame = PresentationFrame::try_build_from_logic(&mut first, 0).unwrap();
@@ -126,8 +126,8 @@ fn spawn_sw(
     if let Some(o) = logic.host_object_mut(id) {
         o.status.under_construction = false;
         o.construction_percent = 1.0;
-        o.authored_special_power_timers.entry(0).or_default().0 = object_remaining;
-        o.authored_public_timer_registered.insert(0);
+        o.special_powers.authored_special_power_timers.entry(0).or_default().0 = object_remaining;
+        o.special_powers.authored_public_timer_registered.insert(0);
         o.special_power_cooldown_remaining = object_remaining;
         o.special_power_ready = object_remaining <= 0.0;
     }

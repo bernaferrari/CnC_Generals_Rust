@@ -483,25 +483,25 @@ fn capture_world_runtime_impl(
         let instance_scale = object.drawable_instance_scale;
         let mut heat_vision_opacity = object.pending_second_material_pass().unwrap_or(0.0);
         let mut tint_status = object.drawable_tint_status;
-        let mut prev_tint_status = object.drawable_prev_tint_status;
+        let mut prev_tint_status = object.saved_drawable.prev_tint_status;
         let mut hidden = object.drawable_hidden;
         let mut hidden_by_stealth = object.camo_stealth_look == 5;
-        let mut expiration_date = object.drawable_expiration_date;
-        let mut has_loco_info = object.drawable_loco_pitch != 0.0
-            || object.drawable_loco_roll != 0.0
-            || object.drawable_loco_yaw != 0.0
-            || object.drawable_loco_pitch_rate != 0.0
-            || object.drawable_loco_roll_rate != 0.0;
-        let mut loco_pitch = object.drawable_loco_pitch;
-        let mut loco_pitch_rate = object.drawable_loco_pitch_rate;
-        let mut loco_roll = object.drawable_loco_roll;
-        let mut loco_roll_rate = object.drawable_loco_roll_rate;
-        let mut loco_yaw = object.drawable_loco_yaw;
-        let mut loco_accel_pitch = object.drawable_loco_accel_pitch;
-        let mut loco_accel_pitch_rate = object.drawable_loco_accel_pitch_rate;
-        let mut loco_accel_roll = object.drawable_loco_accel_roll;
-        let mut loco_accel_roll_rate = object.drawable_loco_accel_roll_rate;
-        let mut overlay_icons = object.drawable_overlay_icons.clone();
+        let mut expiration_date = object.saved_drawable.expiration_date;
+        let mut has_loco_info = object.saved_drawable.loco_pitch != 0.0
+            || object.saved_drawable.loco_roll != 0.0
+            || object.saved_drawable.loco_yaw != 0.0
+            || object.saved_drawable.loco_pitch_rate != 0.0
+            || object.saved_drawable.loco_roll_rate != 0.0;
+        let mut loco_pitch = object.saved_drawable.loco_pitch;
+        let mut loco_pitch_rate = object.saved_drawable.loco_pitch_rate;
+        let mut loco_roll = object.saved_drawable.loco_roll;
+        let mut loco_roll_rate = object.saved_drawable.loco_roll_rate;
+        let mut loco_yaw = object.saved_drawable.loco_yaw;
+        let mut loco_accel_pitch = object.saved_drawable.loco_accel_pitch;
+        let mut loco_accel_pitch_rate = object.saved_drawable.loco_accel_pitch_rate;
+        let mut loco_accel_roll = object.saved_drawable.loco_accel_roll;
+        let mut loco_accel_roll_rate = object.saved_drawable.loco_accel_roll_rate;
+        let mut overlay_icons = object.saved_drawable.overlay_icons.clone();
         #[cfg(feature = "game_client")]
         if let Some(left) = client.and_then(|client| client.capture_drawable_xfer_visuals(id.0)) {
             explicit_opacity = left.explicit_opacity;
@@ -826,23 +826,26 @@ pub(super) fn apply_world_runtime(
         object.drawable_explicit_opacity = entry.explicit_opacity;
         object.drawable_instance_scale = entry.instance_scale;
         object.drawable_tint_status = entry.tint_status;
-        object.drawable_prev_tint_status = entry.prev_tint_status;
-        object.drawable_expiration_date = entry.expiration_date;
-        object.drawable_loco_pitch = entry.loco_pitch;
-        object.drawable_loco_pitch_rate = entry.loco_pitch_rate;
-        object.drawable_loco_roll = entry.loco_roll;
-        object.drawable_loco_roll_rate = entry.loco_roll_rate;
-        object.drawable_loco_yaw = entry.loco_yaw;
-        object.drawable_loco_accel_pitch = entry.loco_accel_pitch;
-        object.drawable_loco_accel_pitch_rate = entry.loco_accel_pitch_rate;
-        object.drawable_loco_accel_roll = entry.loco_accel_roll;
-        object.drawable_loco_accel_roll_rate = entry.loco_accel_roll_rate;
+        object.saved_drawable = crate::game_logic::object::SavedDrawableState {
+            prev_tint_status: entry.prev_tint_status,
+            expiration_date: entry.expiration_date,
+            loco_pitch: entry.loco_pitch,
+            loco_pitch_rate: entry.loco_pitch_rate,
+            loco_roll: entry.loco_roll,
+            loco_roll_rate: entry.loco_roll_rate,
+            loco_yaw: entry.loco_yaw,
+            loco_accel_pitch: entry.loco_accel_pitch,
+            loco_accel_pitch_rate: entry.loco_accel_pitch_rate,
+            loco_accel_roll: entry.loco_accel_roll,
+            loco_accel_roll_rate: entry.loco_accel_roll_rate,
+            overlay_icons: entry.overlay_icons.clone(),
+        }
+        .into();
         object.camo_friendly_opacity = entry.stealth_opacity;
         object.queue_second_material_pass(entry.heat_vision_opacity);
         if entry.hidden_by_stealth {
             object.camo_stealth_look = 5;
         }
-        object.drawable_overlay_icons = entry.overlay_icons.clone();
         if entry.tint_envelope.seen {
             game_logic
                 .drawable_tint_envelopes

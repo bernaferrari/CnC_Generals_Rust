@@ -1,4 +1,4 @@
-//! Host GLA Rebel Ambush special-power residual.
+//! Host GLA Rebel Ambush special-power.
 //!
 //! creates infantry at the target immediately (C++ `OCLSpecialPower::doSpecialPowerAtLocation`
 //! → `ObjectCreationList::create`). Science `UpgradeOCL` picks Ambush1/2/3 and
@@ -28,15 +28,15 @@ pub const GLA_AMBUSH1_UNIT_COUNT: u32 = 4;
 pub const AMBUSH_SPAWN_RADIUS: f32 = 40.0;
 
 /// Residual infantry template used when retail GLAInfantryRebel is unavailable.
-pub const AMBUSH_RESIDUAL_TEMPLATE: &str = "TestInfantry";
+pub const AMBUSH_TEMPLATE: &str = "TestInfantry";
 
-/// Preferred retail template name for GLA ambush residual.
+/// Preferred retail template name for GLA ambush.
 pub const GLA_REBEL_TEMPLATE: &str = "GLAInfantryRebel";
 
 /// Host residual ambush kind.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum HostAmbushKind {
-    /// GLA Rebel Ambush / SuperweaponRebelAmbush residual (Ambush1 payload).
+    /// GLA Rebel Ambush / SuperweaponRebelAmbush (Ambush1 payload).
     GLARebelAmbush,
 }
 
@@ -161,7 +161,7 @@ pub struct HostAmbushRegistry {
     missions: HashMap<u32, HostAmbushMission>,
     completed_this_frame: Vec<u32>,
     activated_this_frame: Vec<u32>,
-    /// Units currently FadeIn-stealthed residual.
+    /// Units currently FadeIn-stealthed.
     pub pending_fade_clears: Vec<PendingAmbushFadeClear>,
     /// FadeIn stealth grants applied.
     pub fade_in_grants: u32,
@@ -451,47 +451,47 @@ impl HostAmbushRegistry {
 
 // --- Retail SpecialPower / OCL residual constants ---
 
-/// Retail SpecialPower template name residual.
+/// Retail SpecialPower template name.
 pub const AMBUSH_SPECIAL_POWER_TEMPLATE: &str = "SuperweaponRebelAmbush";
-/// Retail Enum residual.
+/// Retail Enum.
 #[cfg(test)]
 pub const AMBUSH_SPECIAL_POWER_ENUM: &str = "SPECIAL_AMBUSH";
-/// Retail RequiredScience residual (Ambush1).
+/// Retail RequiredScience (Ambush1).
 #[cfg(test)]
 pub const AMBUSH_REQUIRED_SCIENCE: &str = "SCIENCE_RebelAmbush1";
-/// Retail ReloadTime residual (msec).
+/// Retail ReloadTime (msec).
 pub const AMBUSH_RELOAD_TIME_MS: u32 = 240_000;
 /// Retail ReloadTime 240000ms → 7200 frames @ 30 FPS.
 #[cfg(test)]
 pub const AMBUSH_RELOAD_TIME_FRAMES: u32 = 7_200;
-/// Retail RadiusCursorRadius residual.
+/// Retail RadiusCursorRadius.
 #[cfg(test)]
 pub const AMBUSH_RADIUS_CURSOR: f32 = 50.0;
-/// Retail SharedSyncedTimer residual.
+/// Retail SharedSyncedTimer.
 #[cfg(test)]
 pub const AMBUSH_SHARED_SYNCED_TIMER: bool = true;
-/// Retail PublicTimer residual.
+/// Retail PublicTimer.
 #[cfg(test)]
 pub const AMBUSH_PUBLIC_TIMER: bool = false;
-/// Retail ShortcutPower residual.
+/// Retail ShortcutPower.
 #[cfg(test)]
 pub const AMBUSH_SHORTCUT_POWER: bool = true;
-/// Retail OCL CreateObject FadeTime residual (msec).
+/// Retail OCL CreateObject FadeTime (msec).
 #[cfg(test)]
 pub const AMBUSH_FADE_TIME_MS: u32 = 3_000;
 /// FadeTime 3000ms → 90 frames @ 30 FPS.
 pub const AMBUSH_FADE_TIME_FRAMES: u32 = 90;
-/// Retail SUPERWEAPON_RebelAmbush1 ObjectCreationList name residual.
+/// Retail SUPERWEAPON_RebelAmbush1 ObjectCreationList name.
 pub const AMBUSH_OCL_AMBUSH1: &str = "SUPERWEAPON_RebelAmbush1";
-/// Retail Ambush2 / Ambush3 unit counts residual (science tiers; host uses Ambush1).
+/// Retail Ambush2 / Ambush3 unit counts (science tiers; host uses Ambush1).
 pub const GLA_AMBUSH2_UNIT_COUNT: u32 = 8;
 pub const GLA_AMBUSH3_UNIT_COUNT: u32 = 16;
 
-/// Retail SCIENCE_RebelAmbush1 residual.
+/// Retail SCIENCE_RebelAmbush1.
 pub const SCIENCE_AMBUSH1: &str = "SCIENCE_RebelAmbush1";
-/// Retail SCIENCE_RebelAmbush2 residual.
+/// Retail SCIENCE_RebelAmbush2.
 pub const SCIENCE_AMBUSH2: &str = "SCIENCE_RebelAmbush2";
-/// Retail SCIENCE_RebelAmbush3 residual.
+/// Retail SCIENCE_RebelAmbush3.
 pub const SCIENCE_AMBUSH3: &str = "SCIENCE_RebelAmbush3";
 
 /// Residual Ambush science tier (payload 4 / 8 / 16 Rebels).
@@ -601,18 +601,18 @@ where
     }
 }
 
-/// Retail SpreadFormation MinDistanceA residual.
+/// Retail SpreadFormation MinDistanceA.
 #[cfg(test)]
 pub const AMBUSH_MIN_DISTANCE_A: f32 = 20.0;
-/// Retail SpreadFormation MinDistanceB residual.
+/// Retail SpreadFormation MinDistanceB.
 #[cfg(test)]
 pub const AMBUSH_MIN_DISTANCE_B: f32 = 30.0;
-/// Retail SpreadFormation MaxDistanceFormation residual.
+/// Retail SpreadFormation MaxDistanceFormation.
 #[cfg(test)]
 pub const AMBUSH_MAX_DISTANCE_FORMATION: f32 = 400.0;
-/// Retail OCL DiesOnBadLand residual.
+/// Retail OCL DiesOnBadLand.
 pub const AMBUSH_DIES_ON_BAD_LAND: bool = true;
-/// Retail FadeIn residual.
+/// Retail FadeIn.
 pub const AMBUSH_FADE_IN: bool = true;
 
 /// Convert residual msec → logic frames @ 30 FPS (round half-up).
@@ -651,7 +651,7 @@ mod tests {
             Team::GLA,
             Vec3::new(100.0, 0.0, 50.0),
             0,
-            AMBUSH_RESIDUAL_TEMPLATE,
+            AMBUSH_TEMPLATE,
         );
         assert_eq!(
             reg.pending_of_kind(HostAmbushKind::GLARebelAmbush).len(),
@@ -715,7 +715,7 @@ mod tests {
             Team::GLA,
             Vec3::new(1.0, 0.0, 2.0),
             10,
-            AMBUSH_RESIDUAL_TEMPLATE,
+            AMBUSH_TEMPLATE,
         );
         let snap = reg.missions_snapshot();
         let next = reg.next_id();
@@ -780,7 +780,7 @@ mod tests {
     }
 
     #[test]
-    fn leftover_upgrade_ocl_picks_chem_demo_slth_templates() {
+    fn upgrade_ocl_picks_chem_demo_slth_templates() {
         let chem = resolve_ambush_ocl_payload(["Chem_SCIENCE_RebelAmbush3"]);
         assert_eq!(chem.ocl_name, "Chem_SUPERWEAPON_RebelAmbush3");
         assert_eq!(chem.unit_template, "Chem_GLAInfantryRebel");

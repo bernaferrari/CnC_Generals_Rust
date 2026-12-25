@@ -7,39 +7,39 @@ use super::*;
 impl GameLogic {
     #[cfg(test)]
     /// Residual Combat Chinook honesty: successful load count.
-    pub fn combat_chinook_residual_loads(&self) -> u32 {
+    pub fn combat_chinook_loads(&self) -> u32 {
         self.combat_chinook.loads
     }
 
     #[cfg(test)]
     /// Residual Combat Chinook honesty: successful unload/evacuate count.
-    pub fn combat_chinook_residual_unloads(&self) -> u32 {
+    pub fn combat_chinook_unloads(&self) -> u32 {
         self.combat_chinook.unloads
     }
 
     #[cfg(test)]
     /// Residual Combat Chinook honesty: passenger fire-from-chinook shots.
-    pub fn combat_chinook_residual_passenger_fires(&self) -> u32 {
+    pub fn combat_chinook_passenger_fires(&self) -> u32 {
         self.combat_chinook.passenger_fires
     }
 
     #[cfg(test)]
     /// Residual Combat Chinook honesty: armed-riders weapon-set upgrades.
-    pub fn combat_chinook_residual_weapon_set_upgrades(&self) -> u32 {
+    pub fn combat_chinook_weapon_set_upgrades(&self) -> u32 {
         self.combat_chinook.weapon_set_upgrades
     }
 
     /// Record a residual Combat Chinook load (tests / host path).
-    pub fn record_combat_chinook_residual_load(&mut self) {
+    pub fn record_combat_chinook_load(&mut self) {
         self.combat_chinook.record_load();
     }
 
     /// Record a residual Combat Chinook unload/evacuate (tests / host path).
-    pub fn record_combat_chinook_residual_unload(&mut self) {
+    pub fn record_combat_chinook_unload(&mut self) {
         self.combat_chinook.record_unload();
     }
 
-    /// C++ TransportContain armed-riders weapon-set residual.
+    /// C++ TransportContain armed-riders weapon-set.
     /// When `armed_riders_upgrade_weapon_set` and any infantry rider has a non-contact
     /// damage weapon in any installed slot, set WEAPONSET_PLAYER_UPGRADE and bind the passenger
     /// dummy weapon. Clears the flag when no armed riders remain.
@@ -132,59 +132,59 @@ impl GameLogic {
 
     #[cfg(test)]
     /// Residual Listening Outpost honesty: successful infantry load count.
-    pub fn listening_outpost_residual_loads(&self) -> u32 {
+    pub fn listening_outpost_loads(&self) -> u32 {
         self.listening_outpost.loads
     }
 
     #[cfg(test)]
     /// Residual Listening Outpost honesty: successful unload/evacuate count.
-    pub fn listening_outpost_residual_unloads(&self) -> u32 {
+    pub fn listening_outpost_unloads(&self) -> u32 {
         self.listening_outpost.unloads
     }
 
     #[cfg(test)]
     /// Residual Listening Outpost honesty: armed-riders weapon-set upgrades.
-    pub fn listening_outpost_residual_weapon_set_upgrades(&self) -> u32 {
+    pub fn listening_outpost_weapon_set_upgrades(&self) -> u32 {
         self.listening_outpost.weapon_set_upgrades
     }
 
     #[cfg(test)]
     /// Residual Listening Outpost honesty: InitialPayload TankHunter docks.
-    pub fn listening_outpost_residual_initial_payload_docks(&self) -> u32 {
+    pub fn listening_outpost_initial_payload_docks(&self) -> u32 {
         self.listening_outpost.initial_payload_docks
     }
 
     /// Record a residual Listening Outpost load (tests / host path).
-    pub fn record_listening_outpost_residual_load(&mut self) {
+    pub fn record_listening_outpost_load(&mut self) {
         self.listening_outpost.record_load();
     }
 
     /// Record a residual Listening Outpost unload/evacuate (tests / host path).
-    pub fn record_listening_outpost_residual_unload(&mut self) {
+    pub fn record_listening_outpost_unload(&mut self) {
         self.listening_outpost.record_unload();
     }
 
     #[cfg(test)]
     /// Residual Troop Crawler counter accessors.
-    pub fn troop_crawler_residual_loads(&self) -> u32 {
+    pub fn troop_crawler_loads(&self) -> u32 {
         self.troop_crawler.loads
     }
     #[cfg(test)]
-    pub fn troop_crawler_residual_unloads(&self) -> u32 {
+    pub fn troop_crawler_unloads(&self) -> u32 {
         self.troop_crawler.unloads
     }
     #[cfg(test)]
-    pub fn troop_crawler_residual_assault_deploys(&self) -> u32 {
+    pub fn troop_crawler_assault_deploys(&self) -> u32 {
         self.troop_crawler.assault_deploys
     }
     #[cfg(test)]
-    pub fn troop_crawler_residual_initial_payloads(&self) -> u32 {
+    pub fn troop_crawler_initial_payloads(&self) -> u32 {
         self.troop_crawler.initial_payloads
     }
-    pub fn record_troop_crawler_residual_load(&mut self) {
+    pub fn record_troop_crawler_load(&mut self) {
         self.troop_crawler.record_load();
     }
-    pub fn record_troop_crawler_residual_unload(&mut self) {
+    pub fn record_troop_crawler_unload(&mut self) {
         self.troop_crawler.record_unload();
     }
 
@@ -434,7 +434,7 @@ impl GameLogic {
 
     /// Residual Troop Crawler assault deploy: unload docked infantry and order attack.
     ///
-    /// C++ AssaultTransportAIUpdate::beginAssault + update exit/attack residual.
+    /// C++ AssaultTransportAIUpdate::beginAssault + update exit/attack.
     /// Fail-closed: not wounded-retrieve / multi-exit stagger / heal matrix.
     pub(in super::super::super) fn apply_troop_crawler_assault_deploy_with_effects(
         &mut self,
@@ -455,7 +455,7 @@ impl GameLogic {
         let crawler_pos = crawler.get_position();
         let occupants = crawler.contained_units();
         if occupants.is_empty() {
-            // Still record deploy attempt residual (weapon fired DEPLOY pulse).
+            // Still record deploy attempt (weapon fired DEPLOY pulse).
             self.troop_crawler.record_assault_deploy();
             return 0;
         }
@@ -527,7 +527,7 @@ impl GameLogic {
             self.troop_crawler.record_unload();
         }
 
-        // Track assault members (outside + still-contained wounded) for retrieve residual.
+        // Track assault members (outside + still-contained wounded) for retrieve.
         // Preserve Attack / AttackMove flags from the player's prior order.
         if let Some(crawler) = self.objects.get_mut(&crawler_id) {
             for occ in crawler.occupants.iter() {
@@ -536,11 +536,11 @@ impl GameLogic {
                 }
             }
             let prev = crawler.assault_transport.clone();
-            crawler.assault_transport = Some(HostAssaultTransportState::begin_from(
+            crawler.assault_transport = Some(Box::new(HostAssaultTransportState::begin_from(
                 target_id.0,
                 outside_members,
-                prev.as_ref(),
-            ));
+                prev.as_deref(),
+            )));
         }
 
         self.troop_crawler.record_assault_deploy();

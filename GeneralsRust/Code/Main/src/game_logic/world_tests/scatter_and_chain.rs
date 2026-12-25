@@ -362,11 +362,11 @@ fn anthrax_scud_structure_uses_poison_armor() {
         SCUD_TOX_PRIMARY_DAMAGE
     );
 }
-/// hq-2qedt.87.5: C++ Weapon.cpp FireFX plays at fire time only; impact uses
+/// C++ Weapon.cpp FireFX plays at fire time only; impact uses
 /// ProjectileDetonateFX. Neutron shell blast and infantry SCUD area impact
 /// residuals must not spawn any WeaponMuzzleFlash (shooter or impact point).
 #[test]
-fn neutron_scud_residual_impact_spawns_no_muzzle_hq_2qedt_87_5() {
+fn neutron_scud_impact_spawns_no_muzzle_hq_2qedt_87_5() {
     use crate::game_logic::combat_particles::CombatParticleKind;
     use crate::game_logic::weapon_bootstrap::ensure_host_weapon_store;
 
@@ -409,7 +409,7 @@ fn neutron_scud_residual_impact_spawns_no_muzzle_hq_2qedt_87_5() {
     );
 }
 
-/// hq-2qedt.125: base-defense residual fire captures a pending visual
+/// Base-defense residual fire captures a pending visual
 /// dispatch and records the accepted discharge (shared FireFX owner,
 /// Weapon.cpp:923-939). C++ plays FireFX exactly once per accepted shot, so
 /// the residual must not add a second muzzle on top of the shared owner.
@@ -455,10 +455,10 @@ fn base_defense_fire_time_exactly_one_muzzle_per_shot_hq_2qedt_125() {
     logic.frame = 30;
     let mut fired = false;
     for _ in 0..30 {
-        let before_fires = logic.base_defense_residual_fires();
+        let before_fires = logic.base_defense_fires();
         let before = muzzles(&logic);
-        logic.try_base_defense_residual_fire(pat);
-        if logic.base_defense_residual_fires() > before_fires {
+        logic.try_base_defense_fire(pat);
+        if logic.base_defense_fires() > before_fires {
             let after = muzzles(&logic);
             eprintln!("hq-2qedt.125 muzzles per accepted shot = {}", after - before);
             assert_eq!(after - before, 1, "exactly one fire-time muzzle per accepted shot");
@@ -470,7 +470,7 @@ fn base_defense_fire_time_exactly_one_muzzle_per_shot_hq_2qedt_125() {
     assert!(fired, "base defense must fire");
 }
 
-/// hq-2qedt.126: inferno fire zone (impact-time, from shell detonation / MIG
+/// Inferno fire zone (impact-time, from shell detonation / MIG
 /// napalm) and Aurora bomb queue (called inside the accepted-shot path where
 /// shared dispatch already plays FireFX) must not add a WeaponMuzzleFlash
 /// owned by the shooter. C++ Weapon.cpp:923-939 plays FireFX once per shot at
@@ -548,12 +548,12 @@ fn fire_callback_transfer_attack_updates_machine_goal_same_frame() {
         o.weapon.as_mut().unwrap().last_fire_time = -100.0;
     }
     if let Some(o) = logic.objects.get_mut(&bldg) {
-        o.create_object_die = Some(HostCreateObjectDieData {
+        o.create_object_die = Some(Box::new(HostCreateObjectDieData {
             ocl_name: "OCL_XferHole".into(),
             spawn_templates: vec!["XferHole".into()],
             transfer_previous_health: true,
             fired: false,
-        });
+        }));
     }
     assert!(logic.unit_command_attack(atk, bldg).unwrap());
     for _ in 0..120 {

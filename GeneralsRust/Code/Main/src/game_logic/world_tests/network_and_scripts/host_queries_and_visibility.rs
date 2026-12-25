@@ -239,8 +239,8 @@ fn live_executor_named_team_conditions_use_host_snapshot() {
 }
 
 #[test]
-fn unit_health_injects_leftover_initial_health_not_current_max() {
-    // hq-um3v2: C++ evaluateUnitHealth divides by BodyModule::getInitialHealth,
+fn unit_health_injects_initial_health_not_current_max() {
+    // C++ evaluateUnitHealth divides by BodyModule::getInitialHealth,
     // not current max. Live inject used to send max, so INI InitialHealth 80 /
     // MaxHealth 100 at authored start fired at ~80% instead of 100%.
     use generals_sim::scripting::program::{Condition, ConditionType, Parameter, ParameterType};
@@ -661,7 +661,7 @@ fn live_host_team_hooks_add_member_and_notify_death_once() {
         );
     }
 
-    logic.activate_leftover_team_for_host_object(id);
+    logic.activate_team_for_host_object(id);
     logic.inject_host_script_query_snapshot();
     {
         let mut factory = logic.team_factory.lock().expect("world team factory");
@@ -2218,7 +2218,7 @@ fn capture_channel_uses_authored_ranger_unpack_prepare_and_pack_timing() {
     );
     assert!(
         !captor
-            .special_power_cooldowns
+            .special_powers.cooldowns
             .contains_key(&crate::command_system::SpecialPowerType::RangerCaptureBuilding),
         "Ranger ReloadTime must not begin before preparation"
     );
@@ -2239,7 +2239,7 @@ fn capture_channel_uses_authored_ranger_unpack_prepare_and_pack_timing() {
     );
     assert!(captor.status.using_ability);
     let ranger_reload = captor
-        .special_power_cooldowns
+        .special_powers.cooldowns
         .get(&crate::command_system::SpecialPowerType::RangerCaptureBuilding)
         .copied()
         .unwrap_or_default();
@@ -2338,7 +2338,7 @@ fn capture_trigger_awards_ranger_award_xp_for_triggering() {
         .expect("captor after trigger");
     assert_eq!(
         captor.experience.current,
-        crate::game_logic::host_structure_economy_residual::CAPTURE_AWARD_XP as f32,
+        crate::game_logic::host_structure_economy::CAPTURE_AWARD_XP as f32,
         "Ranger capture must grant AwardXPForTriggering=15"
     );
     assert_eq!(
@@ -2463,7 +2463,7 @@ fn black_lotus_capture_uses_its_zero_reload_at_preparation_not_ranger_timer() {
     assert!(lotus.status.using_ability);
     assert!(
         !lotus
-            .special_power_cooldowns
+            .special_powers.cooldowns
             .contains_key(&crate::command_system::SpecialPowerType::BlackLotusCaptureBuilding),
         "Black Lotus ReloadTime is 0, never borrow Ranger's 15s timer"
     );
@@ -2485,7 +2485,7 @@ fn black_lotus_capture_uses_its_zero_reload_at_preparation_not_ranger_timer() {
     );
     assert!(
         !lotus
-            .special_power_cooldowns
+            .special_powers.cooldowns
             .contains_key(&crate::command_system::SpecialPowerType::BlackLotusCaptureBuilding)
     );
 }

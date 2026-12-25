@@ -16,7 +16,7 @@ pub(in crate::game_logic) use partition_contacts::PartitionContact;
 pub(crate) use partition_continuation::PartitionContinuation;
 use partition_dirty::{PartitionObject, PartitionWork, PendingCells};
 
-/// C++ PartitionManager PartitionCellSize residual (world units).
+/// C++ PartitionManager PartitionCellSize (world units).
 pub const PARTITION_CELL_SIZE_RESIDUAL: f32 = 40.0;
 
 /// Last value/threat stamp for a live host object (C++ SightingInfo residual).
@@ -1238,7 +1238,7 @@ impl PartitionManager {
         self.occupied_cell_count()
     }
 
-    /// Drop collide registration without clearing FOW reveal residual.
+    /// Drop collide registration without clearing FOW reveal.
     pub fn clear_registered_objects(&mut self) {
         for list in self.dense_cells.iter_mut() {
             list.clear();

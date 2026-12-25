@@ -556,9 +556,9 @@ fn cave_enter_queries_use_shared_capacity_and_occupants() {
             world
                 .host_object_mut(cave)
                 .unwrap()
-                .install_cave_contain_residual(7, 10);
+                .install_cave_contain(7, 10);
             world
-                .cave_system_residual_mut()
+                .cave_networks_mut()
                 .register_cave(cave, 7);
         }
         let outsider = world
@@ -578,7 +578,7 @@ fn cave_enter_queries_use_shared_capacity_and_occupants() {
     );
     game.host_object_mut(rider).unwrap().target = Some(a);
     game.try_physics_collide(rider, a, 1.0).unwrap();
-    assert!(game.cave_system_residual().is_in_network(7, rider));
+    assert!(game.cave_networks().is_in_network(7, rider));
     assert!(!game.can_unit_enter_normal_target(outsider, b));
     assert!(peer.can_unit_enter_normal_target(peer_outsider, peer_b));
 
@@ -619,7 +619,7 @@ fn cave_enter_queries_use_shared_capacity_and_occupants() {
         .unwrap();
     peer.host_object_mut(restricted)
         .unwrap()
-        .install_cave_contain_residual(8, 10);
+        .install_cave_contain(8, 10);
     assert!(peer.can_unit_enter_normal_target(peer_overflow, restricted));
     assert!(
         CommandExecutor::new(&mut game, 2)
@@ -680,7 +680,7 @@ fn cave_snapshot_postload_restores_receiving_passengers_and_original_team() {
     source.unit_command_set_ai_state(rider, AIState::Entering).unwrap();
     source.host_object_mut(rider).unwrap().target = Some(first);
     source.try_physics_collide(rider, first, 1.0).unwrap();
-    assert_eq!(source.cave_system_residual().contained_for_index(7), vec![rider]);
+    assert_eq!(source.cave_networks().contained_for_index(7), vec![rider]);
     assert_eq!(source.host_object(first).unwrap().owner_player_id, Some(2));
 
     let builder = SnapshotBuilder::new();
@@ -693,8 +693,8 @@ fn cave_snapshot_postload_restores_receiving_passengers_and_original_team() {
     assert_eq!(rejecting.host_object(rejecting_host).unwrap().health.current, 321.0);
     let (mut receiving, _, _) = world(&map, false);
     builder.restore_from_snapshot(&snapshot, &mut receiving).unwrap();
-    assert_eq!(receiving.cave_system_residual().cave_ids_for_index(7), vec![first, second]);
-    assert_eq!(receiving.cave_system_residual().contained_for_index(7), vec![rider]);
+    assert_eq!(receiving.cave_networks().cave_ids_for_index(7), vec![first, second]);
+    assert_eq!(receiving.cave_networks().contained_for_index(7), vec![rider]);
     assert_eq!(receiving.host_object(rider).unwrap().contained_by, Some(first));
     assert!(receiving.host_object(rider).unwrap().drawable_hidden);
     assert_eq!(receiving.host_object(first).unwrap().owner_player_id, Some(2));
@@ -703,9 +703,9 @@ fn cave_snapshot_postload_restores_receiving_passengers_and_original_team() {
     assert_eq!(receiving.host_object(second).unwrap().team_instance_identity(), original_team);
     assert_eq!(receiving.host_object(rider).unwrap().contained_by, None);
     assert!(!receiving.host_object(rider).unwrap().drawable_hidden);
-    assert_eq!(source.cave_system_residual().contained_for_index(7), vec![rider]);
+    assert_eq!(source.cave_networks().contained_for_index(7), vec![rider]);
     assert!(source.host_object(rider).unwrap().drawable_hidden);
-    assert!(peer.cave_system_residual().contained_for_index(7).is_empty());
+    assert!(peer.cave_networks().contained_for_index(7).is_empty());
     assert!(!peer.host_object(peer_rider).unwrap().drawable_hidden);
 }
 
@@ -722,9 +722,9 @@ fn reset_retires_only_the_receiving_worlds_cave_trackers() {
         world
             .host_object_mut(cave)
             .unwrap()
-            .install_cave_contain_residual(7, 10);
+            .install_cave_contain(7, 10);
         world
-            .cave_system_residual_mut()
+            .cave_networks_mut()
             .register_cave(cave, 7);
         cave
     };
@@ -740,31 +740,31 @@ fn reset_retires_only_the_receiving_worlds_cave_trackers() {
         world.host_object_mut(unit).unwrap().target = Some(entrance);
         world.try_physics_collide(unit, entrance, 1.0).unwrap();
         assert_eq!(
-            world.cave_system_residual().contained_for_index(7),
+            world.cave_networks().contained_for_index(7),
             vec![unit]
         );
     }
     game.reset();
-    assert!(game.cave_system_residual().network(7).is_none());
-    assert_eq!(game.cave_system_residual().index_of(cave), None);
+    assert!(game.cave_networks().network(7).is_none());
+    assert_eq!(game.cave_networks().index_of(cave), None);
     assert!(game.host_object(cave).is_none());
     assert_eq!(
-        peer.cave_system_residual().contained_for_index(7),
+        peer.cave_networks().contained_for_index(7),
         vec![peer_rider]
     );
-    assert_eq!(peer.cave_system_residual().index_of(peer_cave), Some(7));
+    assert_eq!(peer.cave_networks().index_of(peer_cave), Some(7));
     assert!(game.load_map(map.to_str().unwrap()));
     game.add_player(
         Player::new(2, Team::USA, "GarrisonRider", true).with_script_identity("GarrisonRider"),
     );
     let replacement = make_cave(&mut game);
     assert!(
-        game.cave_system_residual()
+        game.cave_networks()
             .contained_for_index(7)
             .is_empty()
     );
     assert_eq!(
-        game.cave_system_residual().cave_ids_for_index(7),
+        game.cave_networks().cave_ids_for_index(7),
         vec![replacement]
     );
 }
@@ -792,7 +792,7 @@ fn unregistered_cave_preserves_its_index_across_snapshot() {
     assert_eq!(game.host_object(cave).unwrap().cave_index, 7);
     assert!(game.host_object(cave).unwrap().status.under_construction);
     assert!(game.host_object(cave).unwrap().cave_needs_build_complete);
-    assert_eq!(game.cave_system_residual().index_of(cave), None);
+    assert_eq!(game.cave_networks().index_of(cave), None);
     let builder = SnapshotBuilder::new();
     let snapshot = clone_bincode_snapshot(&builder.create_world_snapshot(&game).unwrap());
     let mut direct_source = clone_bincode_snapshot(&snapshot);
@@ -816,9 +816,9 @@ fn unregistered_cave_preserves_its_index_across_snapshot() {
             .status
             .under_construction
     );
-    assert_eq!(restored.cave_system_residual().index_of(cave), None);
+    assert_eq!(restored.cave_networks().index_of(cave), None);
     assert_eq!(peer.host_object(peer_cave).unwrap().cave_index, 7);
-    assert_eq!(peer.cave_system_residual().index_of(peer_cave), None);
+    assert_eq!(peer.cave_networks().index_of(peer_cave), None);
 
     let mut wrong_owner = clone_bincode_snapshot(&snapshot);
     wrong_owner.objects.get_mut(&host).unwrap().modules.cave_contain = Some(
@@ -856,9 +856,9 @@ fn unregistered_cave_preserves_its_index_across_snapshot() {
             .unwrap()
             .cave_needs_build_complete
     );
-    assert_eq!(restored.cave_system_residual().index_of(cave), Some(7));
+    assert_eq!(restored.cave_networks().index_of(cave), Some(7));
     assert!(restored.try_set_cave_index(cave, 9));
-    assert_eq!(restored.cave_system_residual().index_of(cave), Some(9));
+    assert_eq!(restored.cave_networks().index_of(cave), Some(9));
     let switched = clone_bincode_snapshot(&builder.create_world_snapshot(&restored).unwrap());
     let (mut reloaded, _, _) = world(&map, false);
     builder
@@ -871,7 +871,7 @@ fn unregistered_cave_preserves_its_index_across_snapshot() {
             .unwrap()
             .cave_needs_build_complete
     );
-    assert_eq!(reloaded.cave_system_residual().index_of(cave), Some(9));
+    assert_eq!(reloaded.cave_networks().index_of(cave), Some(9));
     let mut conflicting = clone_bincode_snapshot(&switched);
     let state = conflicting
         .objects
@@ -914,9 +914,9 @@ fn connected_caves_transfer_and_restore_exact_player_team_across_save() {
             world
                 .host_object_mut(cave)
                 .unwrap()
-                .install_cave_contain_residual(7, 10);
+                .install_cave_contain(7, 10);
             world
-                .cave_system_residual_mut()
+                .cave_networks_mut()
                 .register_cave(cave, 7);
         }
         (a, b)
@@ -1001,8 +1001,8 @@ fn connected_caves_restore_the_exiting_entrances_original_team() {
     for cave in [a, b] {
         game.host_object_mut(cave)
             .unwrap()
-            .install_cave_contain_residual(7, 10);
-        game.cave_system_residual_mut()
+            .install_cave_contain(7, 10);
+        game.cave_networks_mut()
             .register_cave(cave, 7);
     }
     let rider = game
@@ -1058,9 +1058,9 @@ fn connected_caves_read_the_receiving_worlds_shared_inventory() {
             world
                 .host_object_mut(cave)
                 .unwrap()
-                .install_cave_contain_residual(7, 10);
+                .install_cave_contain(7, 10);
             world
-                .cave_system_residual_mut()
+                .cave_networks_mut()
                 .register_cave(cave, 7);
         }
         (a, b)
@@ -1074,7 +1074,7 @@ fn connected_caves_read_the_receiving_worlds_shared_inventory() {
     );
     game.host_object_mut(rider).unwrap().target = Some(a);
     game.try_physics_collide(rider, a, 1.0).unwrap();
-    assert!(game.cave_system_residual().is_in_network(7, rider));
+    assert!(game.cave_networks().is_in_network(7, rider));
     assert_eq!(game.host_object(rider).unwrap().ai_state(), AIState::Docked);
     assert!(game.host_object(rider).unwrap().status.disabled_held);
     assert_eq!(game.host_authoritative_contained_units(a), vec![rider]);
@@ -1104,8 +1104,8 @@ fn connected_caves_read_the_receiving_worlds_shared_inventory() {
         vec![rider],
         "restored object index {}, tracker index {:?}, pool contains rider {}",
         restored.host_object(b).unwrap().cave_index,
-        restored.cave_system_residual().index_of(b),
-        restored.cave_system_residual().is_in_network(7, rider),
+        restored.cave_networks().index_of(b),
+        restored.cave_networks().is_in_network(7, rider),
     );
     assert!(restored.host_object(rider).unwrap().status.disabled_held);
     assert!(peer.host_authoritative_contained_units(peer_b).is_empty());
@@ -1130,11 +1130,11 @@ fn tunnel_collision_uses_session_shared_pool_and_releases_held_state() {
         world
             .host_object_mut(first)
             .unwrap()
-            .install_tunnel_network_residual(10);
+            .install_tunnel_network(10);
         world
             .host_object_mut(second)
             .unwrap()
-            .install_tunnel_network_residual(10);
+            .install_tunnel_network(10);
         (first, second)
     };
     let (first, second) = setup(&mut game);
@@ -1159,7 +1159,7 @@ fn tunnel_collision_uses_session_shared_pool_and_releases_held_state() {
     assert_eq!(game.host_object(aircraft).unwrap().contained_by, None);
     enter(&mut game, rider, first);
     let key = game.host_object(first).unwrap().tunnel_system_key();
-    assert!(game.tunnel_network_residual().is_in_network(key, rider));
+    assert!(game.tunnel_network_registry().is_in_network(key, rider));
     assert!(game.host_object(rider).unwrap().status.disabled_held);
     assert_eq!(game.host_authoritative_contained_units(second), vec![rider]);
     assert!(
@@ -1207,7 +1207,7 @@ fn tunnel_collision_uses_session_shared_pool_and_releases_held_state() {
         .retain(|id| *id != overflow);
     assert!(game.exit_tunnel_network_unit(rider, second));
     assert!(!game.host_object(rider).unwrap().status.disabled_held);
-    assert!(!game.tunnel_network_residual().is_in_network(key, rider));
+    assert!(!game.tunnel_network_registry().is_in_network(key, rider));
     assert!(
         peer.host_authoritative_contained_units(peer_first)
             .is_empty()
@@ -2210,16 +2210,16 @@ fn authored_tunnel_capacity_is_session_owned_and_retained_by_restore() {
         world
             .host_object_mut(tunnel)
             .unwrap()
-            .install_tunnel_network_residual(10);
+            .install_tunnel_network(10);
         let cave = world
             .create_object_for_player("OwnedCave", 2, Vec3::new(70., 0., 50.))
             .unwrap();
         world
             .host_object_mut(cave)
             .unwrap()
-            .install_cave_contain_residual(7, 10);
+            .install_cave_contain(7, 10);
         world
-            .cave_system_residual_mut()
+            .cave_networks_mut()
             .register_cave(cave, 7);
         (tunnel, cave)
     };
@@ -2238,11 +2238,11 @@ fn authored_tunnel_capacity_is_session_owned_and_retained_by_restore() {
         .unwrap();
     assert_eq!(cave_rider, other_cave_rider);
     assert!(
-        one.tunnel_network_residual_mut()
+        one.tunnel_network_mut()
             .record_enter(key, rider, tunnel)
     );
     assert!(
-        two.tunnel_network_residual_mut()
+        two.tunnel_network_mut()
             .record_enter(key, other_rider, other_tunnel)
     );
     assert_eq!(
@@ -2254,12 +2254,12 @@ fn authored_tunnel_capacity_is_session_owned_and_retained_by_restore() {
         Some(1)
     );
     assert!(
-        one.cave_system_residual_mut()
+        one.cave_networks_mut()
             .record_enter(7, cave_rider, cave, Team::USA)
             .0
     );
     assert!(
-        two.cave_system_residual_mut()
+        two.cave_networks_mut()
             .record_enter(7, other_cave_rider, other_cave, Team::USA)
             .0
     );
@@ -2281,11 +2281,11 @@ fn authored_tunnel_capacity_is_session_owned_and_retained_by_restore() {
     assert!(!two.unit_has_capacity_for(other_cave, 2));
     // Restore mutable tracker state from a snapshot into a world with its own rules.
     let source_caves = generals_save::codec::decode_exact(
-        &generals_save::codec::encode(one.cave_system_residual()).unwrap(),
+        &generals_save::codec::encode(one.cave_networks()).unwrap(),
     )
     .unwrap();
     let source_tunnels = generals_save::codec::decode_exact(
-        &generals_save::codec::encode(one.tunnel_network_residual()).unwrap(),
+        &generals_save::codec::encode(one.tunnel_network_registry()).unwrap(),
     )
     .unwrap();
     two.restore_cave_system(source_caves).unwrap();
@@ -2364,10 +2364,10 @@ fn tunnel_capacity_obeys_ordered_map_overrides_and_restores_baseline() {
         .unwrap();
     game.host_object_mut(tunnel)
         .unwrap()
-        .install_tunnel_network_residual(10);
+        .install_tunnel_network(10);
     let key = game.host_object(tunnel).unwrap().tunnel_system_key();
     assert!(
-        game.tunnel_network_residual_mut()
+        game.tunnel_network_mut()
             .record_enter(key, rider, tunnel)
     );
     assert_eq!(
@@ -2386,14 +2386,14 @@ fn tunnel_capacity_obeys_ordered_map_overrides_and_restores_baseline() {
         .unwrap();
     game.host_object_mut(tunnel)
         .unwrap()
-        .install_tunnel_network_residual(10);
+        .install_tunnel_network(10);
     let rider = game
         .create_object_for_player("OwnedGarrisonRider", 2, Vec3::new(50., 0., 50.))
         .unwrap();
     let key = game.host_object(tunnel).unwrap().tunnel_system_key();
     for i in 0..8 {
         assert!(
-            game.tunnel_network_residual_mut()
+            game.tunnel_network_mut()
                 .record_enter(key, ObjectId(20_000 + i), tunnel)
         );
     }
@@ -2402,7 +2402,7 @@ fn tunnel_capacity_obeys_ordered_map_overrides_and_restores_baseline() {
         Some(1)
     );
     assert!(
-        game.tunnel_network_residual_mut()
+        game.tunnel_network_mut()
             .record_enter(key, rider, tunnel)
     );
     assert_eq!(
@@ -2422,7 +2422,7 @@ fn tunnel_capacity_uses_receiving_rules_after_world_snapshot_restore() {
     source
         .host_object_mut(tunnel)
         .unwrap()
-        .install_tunnel_network_residual(10);
+        .install_tunnel_network(10);
     assert!(
         source
             .unit_command_set_ai_state(rider, AIState::Entering)
@@ -2464,10 +2464,10 @@ fn full_shared_tunnel_rejects_docking_before_touching_local_roster() {
         .unwrap();
     game.host_object_mut(tunnel)
         .unwrap()
-        .install_tunnel_network_residual(10);
+        .install_tunnel_network(10);
     let key = game.host_object(tunnel).unwrap().tunnel_system_key();
     assert!(
-        game.tunnel_network_residual_mut()
+        game.tunnel_network_mut()
             .record_enter(key, ObjectId(99_999), tunnel)
     );
     // Simulate a stale entrance-local mirror. The authoritative tracker does
@@ -2494,7 +2494,7 @@ fn full_shared_tunnel_rejects_docking_before_touching_local_roster() {
             .contains(&rider)
     );
     assert_eq!(
-        game.tunnel_network_residual().contained_for_player(key),
+        game.tunnel_network_registry().contained_for_player(key),
         vec![ObjectId(99_999)]
     );
 }
@@ -2509,11 +2509,11 @@ fn full_shared_cave_rejects_docking_before_touching_local_roster() {
         .unwrap();
     game.host_object_mut(cave)
         .unwrap()
-        .install_cave_contain_residual(7, 10);
-    game.cave_system_residual_mut()
+        .install_cave_contain(7, 10);
+    game.cave_networks_mut()
         .register_cave(cave, 7);
     assert!(
-        game.cave_system_residual_mut()
+        game.cave_networks_mut()
             .record_enter(7, ObjectId(99_999), cave, Team::USA)
             .0
     );
@@ -2538,7 +2538,7 @@ fn full_shared_cave_rejects_docking_before_touching_local_roster() {
             .contains(&rider)
     );
     assert_eq!(
-        game.cave_system_residual().contained_for_index(7),
+        game.cave_networks().contained_for_index(7),
         vec![ObjectId(99_999)]
     );
 }
@@ -2561,8 +2561,8 @@ fn presentation_uses_receiving_shared_cave_and_tunnel_inventories() {
         for cave in [ca, cb] {
             game.host_object_mut(cave)
                 .unwrap()
-                .install_cave_contain_residual(7, 10);
-            game.cave_system_residual_mut()
+                .install_cave_contain(7, 10);
+            game.cave_networks_mut()
                 .register_cave(cave, 7);
         }
         let ta = game
@@ -2574,7 +2574,7 @@ fn presentation_uses_receiving_shared_cave_and_tunnel_inventories() {
         for tunnel in [ta, tb] {
             game.host_object_mut(tunnel)
                 .unwrap()
-                .install_tunnel_network_residual(10);
+                .install_tunnel_network(10);
         }
         let tunnel_rider = game
             .create_object_for_player("OwnedGarrisonRider", 2, Vec3::new(50., 0., 70.))
@@ -2749,7 +2749,7 @@ fn presentation_keeps_shared_inventory_above_thirty_two_items() {
         .unwrap();
     game.host_object_mut(tunnel)
         .unwrap()
-        .install_tunnel_network_residual(10);
+        .install_tunnel_network(10);
     let key = game.host_object(tunnel).unwrap().tunnel_system_key();
     let mut riders = Vec::new();
     for _ in 0..33 {
@@ -2757,7 +2757,7 @@ fn presentation_keeps_shared_inventory_above_thirty_two_items() {
             .create_object_for_player("OwnedGarrisonRider", 2, Vec3::new(50., 0., 50.))
             .unwrap();
         assert!(
-            game.tunnel_network_residual_mut()
+            game.tunnel_network_mut()
                 .record_enter(key, id, tunnel)
         );
         riders.push(id);
@@ -2793,13 +2793,13 @@ fn full_shared_pools_do_not_readmit_a_contained_passenger_at_another_entrance() 
             if cave {
                 game.host_object_mut(entrance)
                     .unwrap()
-                    .install_cave_contain_residual(7, 10);
-                game.cave_system_residual_mut()
+                    .install_cave_contain(7, 10);
+                game.cave_networks_mut()
                     .register_cave(entrance, 7);
             } else {
                 game.host_object_mut(entrance)
                     .unwrap()
-                    .install_tunnel_network_residual(10);
+                    .install_tunnel_network(10);
             }
         }
         assert!(
@@ -2872,14 +2872,14 @@ fn cave_and_tunnel_entry_eligibility_matches_shared_tracker() {
     for (id, index) in [(cave, 8), (faction_cave, 9)] {
         game.host_object_mut(id)
             .unwrap()
-            .install_cave_contain_residual(index, 10);
-        game.cave_system_residual_mut()
+            .install_cave_contain(index, 10);
+        game.cave_networks_mut()
             .register_cave(id, index);
     }
     for id in [tunnel, faction_tunnel] {
         game.host_object_mut(id)
             .unwrap()
-            .install_tunnel_network_residual(10);
+            .install_tunnel_network(10);
     }
     game.add_player(Player::new(3, Team::GLA, "Enemy", false).with_script_identity("Enemy"));
     let enemy = game

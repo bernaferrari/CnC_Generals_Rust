@@ -1,5 +1,5 @@
-//! Wave 956: host_object/host_objects authority dual-read seal.
-//! Wave 958: host_object dual-read seal (tests + residual).
+//! host_object/host_objects authority dual-read seal.
+//! host_object dual-read seal (tests + residual).
 use crate::game_logic::host_rng_residual::HostRandomState;
 use crate::game_logic::*;
 use glam::Vec3;
@@ -99,7 +99,7 @@ pub struct AITeamQueue {
     pub priority_build: bool,
     pub frame_started: u32,
     pub completed: bool,
-    /// C++ `TeamPrototype::m_executeActions` residual.
+    /// C++ `TeamPrototype::m_executeActions`.
     pub execute_actions: bool,
     /// C++ `TeamInQueue::m_sentToStartLocation`.
     pub sent_to_start_location: bool,
@@ -185,12 +185,12 @@ impl AITeamQueue {
     fn queue_idle_frames(&self, team_factory: &gamelogic::team::TeamFactoryHandle) -> i32 {
         let proto_name = self
             .team_id
-            .and_then(|id| Self::leftover_team_proto_name(team_factory, id))
+            .and_then(|id| Self::team_proto_name(team_factory, id))
             .unwrap_or_else(|| self.name.clone());
         Self::leftover_initial_idle_frames(team_factory, &proto_name)
     }
 
-    fn leftover_team_proto_name(
+    fn team_proto_name(
         team_factory: &gamelogic::team::TeamFactoryHandle,
         team_id: u32,
     ) -> Option<String> {
@@ -315,7 +315,7 @@ impl AIBuildingInfo {
         }
     }
 
-    /// C++ rebuild delay residual: ready when never destroyed or delay elapsed.
+    /// C++ rebuild delay: ready when never destroyed or delay elapsed.
     pub fn rebuild_delay_elapsed(&self, current_time: f32, delay_seconds: f32) -> bool {
         match self.destroyed_at_time {
             None => true,

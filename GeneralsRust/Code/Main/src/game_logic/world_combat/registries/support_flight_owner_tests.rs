@@ -75,7 +75,7 @@ fn leaflet_transport_and_container_join_the_invokers_exact_controlling_player() 
             container_id = world
                 .host_objects()
                 .registered()
-                .find(|(_, o)| o.leaflet_container)
+                .find(|(_, o)| o.payload.leaflet_container)
                 .map(|(id, _)| *id);
         }
         if container_id.is_some() {
@@ -125,7 +125,7 @@ fn daisy_cutter_transport_and_bomb_join_the_invokers_exact_controlling_player() 
         bomb_id = world
             .host_objects()
             .registered()
-            .find(|(_, o)| o.daisy_cutter_bomb)
+            .find(|(_, o)| o.payload.daisy_cutter_bomb)
             .map(|(id, _)| *id);
         if bomb_id.is_some() {
             break;
@@ -214,7 +214,7 @@ fn cluster_mines_transport_and_bomb_join_the_invokers_exact_controlling_player()
         bomb_id = world
             .host_objects()
             .registered()
-            .find(|(_, o)| o.cluster_mines_bomb)
+            .find(|(_, o)| o.payload.cluster_mines_bomb)
             .map(|(id, _)| *id);
         if bomb_id.is_some() {
             break;
@@ -281,7 +281,7 @@ fn emp_pulse_transport_and_bomb_join_the_invokers_exact_controlling_player() {
         bomb_id = world
             .host_objects()
             .registered()
-            .find(|(_, o)| o.emp_pulse_bomb)
+            .find(|(_, o)| o.payload.emp_pulse_bomb)
             .map(|(id, _)| *id);
         if bomb_id.is_some() {
             break;
@@ -347,7 +347,7 @@ fn carpet_bomb_transport_and_payload_join_the_invokers_exact_controlling_player(
         bomb_id = world
             .host_objects()
             .registered()
-            .find(|(_, o)| o.carpet_bomb_payload)
+            .find(|(_, o)| o.payload.carpet_bomb_payload)
             .map(|(id, _)| *id);
         if bomb_id.is_some() {
             break;

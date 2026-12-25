@@ -30,7 +30,7 @@ impl GameLogic {
         }
 
         let Some(capture) = capture.filter(|_| callbacks.is_declared()) else {
-            self.on_capture_tunnel_network_residual_with_effects(id, old_team, new_team, effects);
+            self.on_capture_tunnel_network_with_effects(id, old_team, new_team, effects);
             self.on_capture_kick_passengers_owned_with_effects(id, owner_changed, effects)?;
             if !is_current(self) {
                 return Ok(false);
@@ -67,7 +67,7 @@ impl GameLogic {
                 self.capture_authored_radar_upgrade_slot(id, radar_index);
                 radar_index += 1;
             } else if is("TunnelContain") {
-                self.on_capture_tunnel_network_residual_with_effects(
+                self.on_capture_tunnel_network_with_effects(
                     id, old_team, new_team, effects,
                 );
             } else if is("HelixContain") || is("OverlordContain") {

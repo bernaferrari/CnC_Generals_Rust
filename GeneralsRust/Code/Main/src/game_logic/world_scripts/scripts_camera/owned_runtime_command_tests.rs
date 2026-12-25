@@ -53,7 +53,7 @@ fn team_attack_team_keeps_group_and_locomotor_and_uses_owned_victim_roster() {
     assert_eq!(object.target, Some(target));
     assert_eq!(object.formation_id, 19);
     assert_eq!(
-        object.jet_ai.cur_locomotor_set.as_deref(),
+        object.cur_locomotor_set.as_deref(),
         Some("SET_PANIC")
     );
     assert_eq!(object.max_shots_to_fire, -1);
@@ -232,7 +232,7 @@ fn team_attack_area_creates_owned_group_and_uses_the_calling_players_polygon() {
     assert_eq!(owner.ai_group_members_of(unit).unwrap(), [unit]);
     let actor = owner.host_object(unit).unwrap();
     assert_eq!(actor.target, Some(target));
-    assert_eq!(actor.jet_ai.cur_locomotor_set.as_deref(), Some("SET_PANIC"));
+    assert_eq!(actor.cur_locomotor_set.as_deref(), Some("SET_PANIC"));
     assert_eq!(
         actor.last_command_source,
         crate::game_logic::host_command_button_hunt::HUNT_CMD_FROM_SCRIPT
@@ -284,7 +284,7 @@ fn named_waypoint_orders_read_owned_map_preserve_formation_and_use_script_source
     let object = owner.host_object(unit).unwrap();
     assert_eq!(object.formation_id, 19);
     assert_eq!(
-        object.jet_ai.cur_locomotor_set.as_deref(),
+        object.cur_locomotor_set.as_deref(),
         Some("SET_NORMAL")
     );
     assert_eq!(
@@ -728,7 +728,7 @@ fn guard_object_rejects_missing_owner_target_and_preserves_group_and_locomotor()
     assert_eq!(object.active_guard_target(), Some(target));
     assert_eq!(object.formation_id, 19);
     assert_eq!(
-        object.jet_ai.cur_locomotor_set.as_deref(),
+        object.cur_locomotor_set.as_deref(),
         Some("SET_PANIC")
     );
     assert_eq!(
@@ -1181,16 +1181,16 @@ fn two_worlds_taking_turns_on_one_thread_read_only_their_own_control_bar() {
     for _turn in 0..3 {
         assert!(a.leftover_command_button_is_hunt_capable(SHARED));
         assert!(!b.leftover_command_button_is_hunt_capable(SHARED));
-        assert!(a.leftover_skirmish_command_button_exists(ONLY_A));
-        assert!(!b.leftover_skirmish_command_button_exists(ONLY_A));
+        assert!(a.skirmish_command_button_exists(ONLY_A));
+        assert!(!b.skirmish_command_button_exists(ONLY_A));
         // The peer published on this thread does not redirect the asker.
         b.with_own_services(|| {
             assert!(a.leftover_command_button_is_hunt_capable(SHARED));
-            assert!(a.leftover_skirmish_command_button_exists(ONLY_A));
+            assert!(a.skirmish_command_button_exists(ONLY_A));
         });
         a.with_own_services(|| {
             assert!(!b.leftover_command_button_is_hunt_capable(SHARED));
-            assert!(!b.leftover_skirmish_command_button_exists(ONLY_A));
+            assert!(!b.skirmish_command_button_exists(ONLY_A));
         });
     }
     // The bridges are the ones each world built, not rebuilt by the turns.

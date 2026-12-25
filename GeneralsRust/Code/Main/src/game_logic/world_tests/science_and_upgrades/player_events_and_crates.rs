@@ -823,7 +823,7 @@ fn supply_center_cash_steal_queues_eva_cash_stolen() {
 fn try_infiltration_event_queues_victim_radar() {
     use crate::game_logic::{KindOf, Team, ThingTemplate};
     let mut logic = GameLogic::new();
-    // Local USA player residual.
+    // Local USA player.
     logic.add_player(crate::game_logic::Player::new(0, Team::USA, "LocalUSA", true));
     let mut st = ThingTemplate::new("AmericaPowerPlant");
     st.add_kind_of(KindOf::Structure)
@@ -1039,7 +1039,7 @@ fn superweapon_sabotage_recharges_all_special_power_modules() {
         let o = logic.objects.get_mut(&id).unwrap();
         o.set_special_power_ready(true);
         o.special_power_cooldown_remaining = 0.0;
-        o.special_power_cooldowns.clear();
+        o.special_powers.cooldowns.clear();
     }
     assert!(logic.apply_superweapon_sabotage_recharge(id));
     let o = &logic.objects[&id];
@@ -1047,7 +1047,7 @@ fn superweapon_sabotage_recharges_all_special_power_modules() {
     // C++ SpecialPowerModule::startPowerRecharge per module: each authored module
     // timer (keyed by its source index) restarts at its own ReloadTime.
     let timer = |index: u32| {
-        o.authored_special_power_timers
+        o.special_powers.authored_special_power_timers
             .get(&index)
             .map(|(remaining, _)| *remaining)
             .unwrap_or(0.0)
@@ -1107,7 +1107,7 @@ fn superweapon_sabotage_resets_shared_n_sync_player_timer() {
         let o = logic.objects.get_mut(&id).unwrap();
         o.set_special_power_ready(true);
         o.special_power_cooldown_remaining = 0.0;
-        o.special_power_cooldowns.clear();
+        o.special_powers.cooldowns.clear();
     }
     // The shared timer is the owning Player's, keyed by the SpecialPower template.
     let key = "superweaponparticleuplinkcannon".to_string();
@@ -1176,7 +1176,7 @@ fn internet_center_sabotage_disables_spy_vision_and_hackers() {
     logic.objects.insert(hid, Object::new(ht, hid, Team::USA));
     {
         let c = logic.objects.get_mut(&c1).unwrap();
-        // Structure garrison residual: force occupant list.
+        // Structure garrison: force occupant list.
         if let Some(bd) = c.building_data.as_mut() {
             bd.max_garrison = bd.max_garrison.max(8);
             if !bd.garrisoned_units.contains(&hid) {
@@ -1200,7 +1200,7 @@ fn internet_center_sabotage_disables_spy_vision_and_hackers() {
     }
 
     let until = logic.frame + SABOTEUR_INTERNET_DURATION_FRAMES;
-    let (centers, hackers) = logic.apply_internet_center_sabotage_residual(c1, Team::USA, until);
+    let (centers, hackers) = logic.apply_internet_center_sabotage(c1, Team::USA, until);
     assert!(centers >= 2, "both team internet centers spy-disabled");
     assert_eq!(hackers, 1, "contained hacker disabled");
     assert!(logic.objects[&c1].is_spy_vision_disabled(logic.frame));
@@ -1246,7 +1246,7 @@ fn disguise_transition_halfpoint_commits_appearance() {
         assert!(t.is_disguise_transitioning());
         assert!(!t.status.disguised, "pre-halfpoint not yet DISGUISED");
         assert!(t.status.stealthed);
-        assert!(t.disguise_pending_template.is_some());
+        assert!(t.disguise.pending_template.is_some());
     }
     // Just before halfpoint
     for _ in 0..(BOMB_TRUCK_DISGUISE_TRANSITION_FRAMES / 2 - 2) {
@@ -1266,7 +1266,7 @@ fn disguise_transition_halfpoint_commits_appearance() {
     }
     let t = game_logic.host_object(truck_id).unwrap();
     assert!(t.status.disguised, "halfpoint commits DISGUISED");
-    assert_eq!(t.disguise_as_template.as_deref(), Some("TestTank"));
+    assert_eq!(t.disguise.shown_template.as_deref(), Some("TestTank"));
     assert!(
         game_logic.bomb_truck_disguise().transition_halfpoints >= 1,
         "halfpoint counter must advance"
@@ -1313,8 +1313,8 @@ fn disguise_copies_already_disguised_template() {
     {
         let a = game_logic.host_object(truck_a).expect("a");
         assert!(a.is_disguised());
-        assert_eq!(a.disguise_as_template.as_deref(), Some("TestTank"));
-        assert_eq!(a.disguise_as_team, Some(Team::USA));
+        assert_eq!(a.disguise.shown_template.as_deref(), Some("TestTank"));
+        assert_eq!(a.disguise.shown_team, Some(Team::USA));
     }
 
     // B disguises as A (already disguised) → must copy TestTank/USA, not BombTruck/GLA.
@@ -1335,11 +1335,11 @@ fn disguise_copies_already_disguised_template() {
     let b = game_logic.host_object(truck_b).expect("b after copy");
     assert!(b.is_disguised(), "B must disguise");
     assert_eq!(
-        b.disguise_as_template.as_deref(),
+        b.disguise.shown_template.as_deref(),
         Some("TestTank"),
         "must copy A's disguise template, not A's true bomb-truck name"
     );
-    assert_eq!(b.disguise_as_team, Some(Team::USA));
+    assert_eq!(b.disguise.shown_team, Some(Team::USA));
     assert!(
         game_logic.bomb_truck_disguise().disguise_copies >= 1,
         "disguise-copy residual counter must advance"
@@ -1406,7 +1406,7 @@ fn america_parachute_midair_death_free_fall_damages_rider() {
         logic.destroy_eject_parachute_midair(chute_id).unwrap(),
         "chute mid-air death must FreeFallDamage rider"
     );
-    assert_eq!(logic.usa_pilot_residual().free_fall_damages, 1);
+    assert_eq!(logic.usa_pilot_registry().free_fall_damages, 1);
     let h = &logic.objects[&hid];
     assert!(h.contained_by.is_none(), "removeAllContained on chute die");
     assert!(!h.is_parachute_open(), "chute closed residual");
@@ -1492,10 +1492,10 @@ fn america_parachute_land_releases_hijacker() {
         HIJACKER_PARACHUTE_NAME
     );
 
-    // Sink until ground collide residual (freefall + open + land).
+    // Sink until ground collide (freefall + open + land).
     for _ in 0..200 {
-        let _ = logic.tick_eject_parachute_residual(chute_id);
-        let _ = logic.tick_eject_parachute_residual(hid);
+        let _ = logic.tick_eject_parachute(chute_id);
+        let _ = logic.tick_eject_parachute(hid);
         if !logic
             .objects
             .get(&chute_id)
@@ -1577,7 +1577,7 @@ fn parachute_land_use_spawn_rally_point_walks_factory_exit() {
         .create_object("SpawnRallyFactory", Team::USA, factory_pos)
         .expect("factory");
     if let Some((o, fixture_partition_o)) = logic.host_object_and_partition_mut(factory_id) {
-        o.building_data = Some(BuildingData::new(BuildingType::WarFactory));
+        o.building_data = Some(Box::new(BuildingData::new(BuildingType::WarFactory)));
         o.set_orientation_with_partition_owner(0.0, fixture_partition_o);
     }
 
@@ -1606,8 +1606,8 @@ fn parachute_land_use_spawn_rally_point_walks_factory_exit() {
     }
 
     for _ in 0..200 {
-        let _ = logic.tick_eject_parachute_residual(chute_id);
-        let _ = logic.tick_eject_parachute_residual(rider_id);
+        let _ = logic.tick_eject_parachute(chute_id);
+        let _ = logic.tick_eject_parachute(rider_id);
         if logic
             .objects
             .get(&rider_id)
@@ -1697,7 +1697,7 @@ fn parachute_land_without_spawn_rally_idles_at_lz() {
         )
         .expect("factory");
     if let Some(o) = logic.host_object_mut(factory_id) {
-        o.building_data = Some(BuildingData::new(BuildingType::WarFactory));
+        o.building_data = Some(Box::new(BuildingData::new(BuildingType::WarFactory)));
     }
 
     let high = PARACHUTE_OPEN_DIST + 80.0;
@@ -1725,8 +1725,8 @@ fn parachute_land_without_spawn_rally_idles_at_lz() {
     }
 
     for _ in 0..200 {
-        let _ = logic.tick_eject_parachute_residual(chute_id);
-        let _ = logic.tick_eject_parachute_residual(rider_id);
+        let _ = logic.tick_eject_parachute(chute_id);
+        let _ = logic.tick_eject_parachute(rider_id);
         if logic
             .objects
             .get(&rider_id)
@@ -1798,7 +1798,7 @@ fn america_parachute_empty_dies_midair_after_rider_loss() {
             fixture_partition_h,
         );
     }
-    let _ = logic.tick_eject_parachute_residual(chute_id);
+    let _ = logic.tick_eject_parachute(chute_id);
     assert!(
         logic.objects[&chute_id].is_alive() && !logic.objects[&chute_id].status.destroyed,
         "occupied chute must stay alive mid-air"
@@ -1811,7 +1811,7 @@ fn america_parachute_empty_dies_midair_after_rider_loss() {
         h.status.destroyed = true;
         h.status.effectively_dead = true;
     }
-    let _ = logic.tick_eject_parachute_residual(chute_id);
+    let _ = logic.tick_eject_parachute(chute_id);
     let chute_gone = logic
         .objects
         .get(&chute_id)
@@ -2478,7 +2478,7 @@ fn slave_drone_attach_inherits_master_rank() {
             &mut crate::game_logic::VeterancyFeedback::standalone(),
         );
     let drone = logic
-        .residual_attach_slave_drone(mid, SlaveDroneKind::Scout)
+        .attach_slave_drone(mid, SlaveDroneKind::Scout)
         .expect("scout attach");
     assert_eq!(
         logic.objects[&drone].experience.level,
@@ -3495,7 +3495,7 @@ fn unit_crate_missing_template_does_not_consume_and_zero_count_consumes() {
 }
 
 #[test]
-fn non_salvage_residual_crate_enforces_pickup_science() {
+fn non_salvage_crate_enforces_pickup_science() {
     use crate::game_logic::thing::{HostGeometryInfo, HostGeometryType};
     use crate::game_logic::{KindOf, Player, Team, ThingTemplate};
 

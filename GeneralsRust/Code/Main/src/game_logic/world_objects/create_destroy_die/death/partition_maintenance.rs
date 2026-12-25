@@ -76,7 +76,7 @@ impl OwnedObjectDeathPartitionHost<'_> {
     ) {
         if let Some(prev) = receipts.remove(&id) {
             let persist =
-                crate::game_logic::host_gamedata_lobby_residual::UNLOOK_PERSIST_DURATION_FRAMES_RESIDUAL
+                crate::game_logic::host_gamedata_lobby::UNLOOK_PERSIST_DURATION_FRAMES
                     .max(0) as u32;
             let mut shroud = lock_or_recover(shroud);
             shroud.queue_object_unlook(

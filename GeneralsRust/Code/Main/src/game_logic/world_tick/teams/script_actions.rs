@@ -402,7 +402,7 @@ impl GameLogic {
         best.map(|(id, _)| id)
     }
 
-    /// C++ AIIdleState repulsor branch + AIMoveAwayFromRepulsors residual.
+    /// C++ AIIdleState repulsor branch + AIMoveAwayFromRepulsors.
     ///
     /// For KINDOF_CAN_BE_REPULSED idle units: flee closest repulsor via
     /// ai_move_away_from_unit / request_safe_path residual.

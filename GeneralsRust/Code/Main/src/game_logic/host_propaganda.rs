@@ -1,4 +1,4 @@
-//! Host China Propaganda / Speaker Tower residual (heal + weapon buff).
+//! Host China Propaganda / Speaker Tower (heal + weapon buff).
 //!
 //! - ChinaSpeakerTower / *PropagandaTower / Emperor tanks:
 //!   C++ `PropagandaTowerBehavior` radius pulse residual —
@@ -6,13 +6,13 @@
 //!   applies ENTHUSIASTIC (base) / SUBLIMINAL (upgrade) weapon-bonus flags
 //!   only when `hasAnyDamageWeapon`.
 //! - Listening Outpost is **not** a propaganda source (no PropagandaTowerBehavior).
-//! - Retail ChinaSpeakerTower INI ModuleTag_06 residual:
+//! - Retail ChinaSpeakerTower INI ModuleTag_06:
 //!   Radius=150, DelayBetweenUpdates=2000ms, HealPercentEachSecond=2%,
 //!   UpgradedHealPercentEachSecond=4%, UpgradeRequired=Upgrade_ChinaSubliminalMessaging.
 //!
 //! - ENTHUSIASTIC / SUBLIMINAL WeaponBonusCondition discriminants + ROF 125%
 //! - Sole-benefactor residual map (first-tower-wins per pulse; multi-tower reject)
-//! - UpgradeRequired = Upgrade_ChinaSubliminalMessaging residual
+//! - UpgradeRequired = Upgrade_ChinaSubliminalMessaging
 //!
 //! C++ gates now on the live host pulse:
 //! - OBJECT_STATUS_SOLD → removeAllInfluence
@@ -29,10 +29,10 @@ use std::collections::HashMap;
 #[cfg(test)]
 pub const PROPAGANDA_LOGIC_FPS: f32 = 30.0;
 
-/// Retail speaker-tower scan radius residual (ChinaSpeakerTower Radius = 150).
+/// Retail speaker-tower scan radius (ChinaSpeakerTower Radius = 150).
 pub const HOST_PROPAGANDA_TOWER_RADIUS: f32 = 150.0;
 
-/// Retail DelayBetweenUpdates residual (msec).
+/// Retail DelayBetweenUpdates (msec).
 #[cfg(test)]
 pub const HOST_PROPAGANDA_DELAY_BETWEEN_UPDATES_MS: u32 = 2000;
 /// DelayBetweenUpdates 2000ms → 60 frames @ 30 FPS (parseDurationUnsignedInt ceil).
@@ -51,9 +51,9 @@ pub const UPGRADE_CHINA_SUBLIMINAL_MESSAGING: &str = "Upgrade_ChinaSubliminalMes
 pub const PROPAGANDA_PULSE_FX: &str = "FX_PropagandaTowerPropagandaPulse";
 pub const PROPAGANDA_UPGRADED_PULSE_FX: &str = "FX_PropagandaTowerSubliminalPulse";
 
-/// Retail GameData.ini WeaponBonus ENTHUSIASTIC RATE_OF_FIRE residual (125%).
+/// Retail GameData.ini WeaponBonus ENTHUSIASTIC RATE_OF_FIRE (125%).
 pub const ENTHUSIASTIC_RATE_OF_FIRE_MULT: f32 = 1.25;
-/// Retail GameData.ini WeaponBonus SUBLIMINAL RATE_OF_FIRE residual (125%).
+/// Retail GameData.ini WeaponBonus SUBLIMINAL RATE_OF_FIRE (125%).
 #[cfg(test)]
 pub const SUBLIMINAL_RATE_OF_FIRE_MULT: f32 = 1.25;
 
@@ -253,7 +253,7 @@ pub fn propaganda_applies_weapon_bonus(has_any_damage_weapon: bool) -> bool {
     has_any_damage_weapon
 }
 
-/// Host `hasAnyDamageWeapon` residual.
+/// Host `hasAnyDamageWeapon`.
 ///
 /// Kind-default `Weapon` on Dozer/Worker/Harvester is not a C++ damage weapon.
 pub fn host_has_any_damage_weapon(

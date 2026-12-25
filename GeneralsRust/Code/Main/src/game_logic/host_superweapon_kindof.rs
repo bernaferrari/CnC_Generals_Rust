@@ -11,11 +11,11 @@
 
 use serde::{Deserialize, Serialize};
 
-/// Retail superweapon building BuildCost residual (all three baseline SW).
+/// Retail superweapon building BuildCost (all three baseline SW).
 pub const SUPERWEAPON_BUILD_COST: i32 = 5000;
-/// Retail superweapon building BuildTime residual (seconds).
+/// Retail superweapon building BuildTime (seconds).
 pub const SUPERWEAPON_BUILD_TIME_SEC: f32 = 60.0;
-/// Retail superweapon StructureBody MaxHealth residual.
+/// Retail superweapon StructureBody MaxHealth.
 pub const SUPERWEAPON_MAX_HEALTH: f32 = 4000.0;
 /// Retail EnergyProduction residual for powered superweapons (Particle / Nuke).
 pub const SUPERWEAPON_ENERGY_DRAIN: i32 = -10;
@@ -60,7 +60,7 @@ pub const NUCLEAR_MISSILE_KINDOF: &str = "PRELOAD STRUCTURE SELECTABLE IMMOBILE 
 
 /// Common superweapon building residual pack.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
-pub struct SuperweaponBuildingKindOfResidual {
+pub struct SuperweaponBuildingKindOf {
     pub object_name: &'static str,
     pub kind_of: &'static str,
     pub build_cost: i32,
@@ -74,8 +74,8 @@ pub struct SuperweaponBuildingKindOfResidual {
 }
 
 /// America Particle Uplink residual pack.
-pub fn particle_cannon_kindof_residual() -> SuperweaponBuildingKindOfResidual {
-    SuperweaponBuildingKindOfResidual {
+pub fn particle_cannon_kindof() -> SuperweaponBuildingKindOf {
+    SuperweaponBuildingKindOf {
         object_name: AMERICA_PARTICLE_CANNON_UPLINK,
         kind_of: PARTICLE_CANNON_KINDOF,
         build_cost: SUPERWEAPON_BUILD_COST,
@@ -90,8 +90,8 @@ pub fn particle_cannon_kindof_residual() -> SuperweaponBuildingKindOfResidual {
 }
 
 /// GLA Scud Storm residual pack.
-pub fn scud_storm_kindof_residual() -> SuperweaponBuildingKindOfResidual {
-    SuperweaponBuildingKindOfResidual {
+pub fn scud_storm_kindof() -> SuperweaponBuildingKindOf {
+    SuperweaponBuildingKindOf {
         object_name: GLA_SCUD_STORM,
         kind_of: SCUD_STORM_KINDOF,
         build_cost: SUPERWEAPON_BUILD_COST,
@@ -106,8 +106,8 @@ pub fn scud_storm_kindof_residual() -> SuperweaponBuildingKindOfResidual {
 }
 
 /// China Nuclear Missile Launcher residual pack.
-pub fn nuclear_missile_kindof_residual() -> SuperweaponBuildingKindOfResidual {
-    SuperweaponBuildingKindOfResidual {
+pub fn nuclear_missile_kindof() -> SuperweaponBuildingKindOf {
+    SuperweaponBuildingKindOf {
         object_name: CHINA_NUCLEAR_MISSILE_LAUNCHER,
         kind_of: NUCLEAR_MISSILE_KINDOF,
         build_cost: SUPERWEAPON_BUILD_COST,
@@ -123,11 +123,11 @@ pub fn nuclear_missile_kindof_residual() -> SuperweaponBuildingKindOfResidual {
 
 /// All three common superweapon building residual packs.
 #[cfg(test)]
-pub fn common_superweapon_kindof_packs() -> [SuperweaponBuildingKindOfResidual; 3] {
+pub fn common_superweapon_kindof_packs() -> [SuperweaponBuildingKindOf; 3] {
     [
-        particle_cannon_kindof_residual(),
-        scud_storm_kindof_residual(),
-        nuclear_missile_kindof_residual(),
+        particle_cannon_kindof(),
+        scud_storm_kindof(),
+        nuclear_missile_kindof(),
     ]
 }
 
@@ -152,7 +152,7 @@ pub fn is_superweapon_link_key_template(template_name: &str) -> bool {
     if n.contains("rebuildhole") && (n.contains("scud") || n.contains("superweapon")) {
         return true;
     }
-    // Exact retail names residual.
+    // Exact retail names.
     matches!(
         template_name,
         AMERICA_PARTICLE_CANNON_UPLINK
@@ -170,7 +170,7 @@ pub fn is_superweapon_link_key_template(template_name: &str) -> bool {
     )
 }
 
-/// C++ MaxSimultaneousOfType=DeterminedBySuperweaponRestriction residual.
+/// C++ MaxSimultaneousOfType=DeterminedBySuperweaponRestriction.
 ///
 /// When `limit_superweapons` is false (default skirmish/SP residual), unlimited.
 /// When true (MP option residual), max simultaneous = 1 across Superweapon link key.
@@ -187,7 +187,7 @@ pub fn superweapon_max_simultaneous_allowed(limit_superweapons: bool) -> Option<
 /// Returns `Some(energy)` where negative values drain power (PUC/Nuke **-10**),
 /// Scud Storm **0**. Non-superweapon templates return `None`.
 
-/// Map a superweapon structure template to its host SpecialPowerType residual.
+/// Map a superweapon structure template to its host SpecialPowerType.
 ///
 /// Used by C++ SpecialPowerModule::onSpecialPowerCreation / startPowerRecharge
 /// when a SW structure finishes construction (or is map-placed fully built).
@@ -229,7 +229,7 @@ pub fn superweapon_energy_production_for_template(template_name: &str) -> Option
     if n.contains("scudstorm") || n.contains("scud_storm") {
         return Some(SCUD_STORM_ENERGY_PRODUCTION);
     }
-    // Particle Cannon / Nuclear Missile powered SW residual.
+    // Particle Cannon / Nuclear Missile powered SW.
     Some(SUPERWEAPON_ENERGY_DRAIN)
 }
 
@@ -249,9 +249,9 @@ mod tests {
 
     #[test]
     fn common_superweapon_kindof_packs_retail_shapes() {
-        let puc = particle_cannon_kindof_residual();
-        let scud = scud_storm_kindof_residual();
-        let nuke = nuclear_missile_kindof_residual();
+        let puc = particle_cannon_kindof();
+        let scud = scud_storm_kindof();
+        let nuke = nuclear_missile_kindof();
         let packs = common_superweapon_kindof_packs();
         assert_eq!(packs.len(), 3);
         assert!(packs

@@ -102,7 +102,7 @@ pub enum UiTextureId {
     User(u64),
 }
 
-/// Presentation-fed PublicTimer superweapon residual (InGameUI countdown).
+/// Presentation-fed PublicTimer superweapon (InGameUI countdown).
 #[derive(Debug, Clone, PartialEq)]
 pub struct UiSuperweaponTimer {
     pub name: String,
@@ -133,15 +133,15 @@ pub struct GameUIState {
     pub credits_per_second: f32,
     pub player_id: u32,
     pub player_name: String,
-    /// Generals rank residual (1-based).
+    /// Generals rank (1-based).
     pub rank_level: u32,
-    /// GeneralsExperience skill points residual.
+    /// GeneralsExperience skill points.
     pub skill_points: i32,
-    /// Remaining science purchase points residual.
+    /// Remaining science purchase points.
     pub science_purchase_points: i32,
-    /// ControlBar rank bar 0..100 residual.
+    /// ControlBar rank bar 0..100.
     pub rank_progress_percent: i32,
-    /// PublicTimer superweapon countdown residual (presentation-fed).
+    /// PublicTimer superweapon countdown (presentation-fed).
     pub can_make_cameos: Vec<CanMakeCameoUi>,
     pub can_make_producer_id: Option<u32>,
     pub superweapon_timers: Vec<UiSuperweaponTimer>,
@@ -159,7 +159,7 @@ pub struct GameUIState {
     pub asset_cache_usage: f32,
     pub assets_loaded: u64,
     pub show_debug_overlay: bool,
-    /// FPS counter residual.
+    /// FPS counter.
     pub show_fps: bool,
     pub diagnostics: Option<DiagnosticsOverlayStats>,
     pub match_over: bool,
@@ -194,47 +194,47 @@ pub struct GameUIState {
     pub script_time_frozen: bool,
     /// Script camera time-freeze residual from PresentationFrame.
     pub script_camera_time_frozen: bool,
-    /// Combined sim freeze residual (script + camera).
+    /// Combined sim freeze (script + camera).
     pub time_frozen_for_simulation: bool,
-    /// Pending script FPS limit residual.
+    /// Pending script FPS limit.
     pub script_fps_limit: Option<i32>,
     /// Persistent owning-view guardband configuration (x,y world-space bias).
     pub view_guardband: Option<(f32, f32)>,
-    /// Pending camera focus residual.
+    /// Pending camera focus.
     pub camera_focus: Option<[f32; 3]>,
-    /// Pending BW mode residual (enabled, frames).
+    /// Pending BW mode (enabled, frames).
     pub camera_bw_mode: Option<(bool, i32)>,
-    /// Pending camera shaker residual (epicenter xyz, amplitude, duration, radius).
+    /// Pending camera shaker (epicenter xyz, amplitude, duration, radius).
     pub camera_shakers: Vec<([f32; 3], f32, f32, f32)>,
-    /// Pending camera motion-blur request count residual.
+    /// Pending camera motion-blur request count.
     pub camera_motion_blur_count: usize,
-    /// Pending camera zoom residual (zoom, duration).
+    /// Pending camera zoom (zoom, duration).
     pub camera_zoom: Option<(f32, f32)>,
     pub camera_zoom_reset: bool,
-    /// Pending camera pitch residual (pitch, duration).
+    /// Pending camera pitch (pitch, duration).
     pub camera_pitch: Option<(f32, f32)>,
-    /// Pending camera rotate residual (rotations, duration).
+    /// Pending camera rotate (rotations, duration).
     pub camera_rotate: Option<(f32, f32)>,
     /// Frozen C++ `W3DStatusCircle` camera fade (type, intensity, packed ARGB).
     pub camera_fade: Option<(u8, f32, u32)>,
-    /// Pending look-toward residual.
+    /// Pending look-toward.
     pub camera_look_toward: Option<[f32; 3]>,
-    /// Pending slave-mode enable residual (template, bone).
+    /// Pending slave-mode enable (template, bone).
     pub camera_slave_enable: Option<(String, String)>,
     pub camera_slave_disable: bool,
-    /// Active script named timers residual (name, text, countdown).
+    /// Active script named timers (name, text, countdown).
     pub named_timers: Vec<(String, String, bool)>,
-    /// Cameo flash residual (button, count).
+    /// Cameo flash (button, count).
     pub cameo_flash: Vec<(String, i32)>,
-    /// Pending screen-shake intensities residual.
+    /// Pending screen-shake intensities.
     pub screen_shakes: Vec<i32>,
-    /// Script skybox enable residual.
+    /// Script skybox enable.
     pub script_skybox_enabled: bool,
-    /// Superweapon display enable residual.
+    /// Superweapon display enable.
     pub superweapon_display_enabled: bool,
-    /// Named-timer display shown residual.
+    /// Named-timer display shown.
     pub named_timer_display_shown: bool,
-    /// Hidden superweapon object ids residual.
+    /// Hidden superweapon object ids.
     pub superweapon_hidden_objects: Vec<u32>,
     pub radar_enabled: bool,
     pub radar_forced: bool,
@@ -396,11 +396,11 @@ pub struct UnitDisplayInfo {
     pub production_template: Option<String>,
     /// Head queue entry is PRODUCTION_UPGRADE residual.
     pub production_is_upgrade: bool,
-    /// Host/presentation command_set_override residual (empty = template default).
+    /// Host/presentation command_set_override (empty = template default).
     pub command_set_override: String,
-    /// Structure can enqueue production residual.
+    /// Structure can enqueue production.
     pub can_produce: bool,
-    /// Wave 986: production pause residual.
+    /// Production pause.
     pub production_paused: bool,
 }
 
@@ -418,42 +418,42 @@ pub struct ControlBarSelectionPanelState {
     pub selected_count: usize,
     pub primary_object_id: Option<ObjectId>,
     pub unit_infos: Vec<UnitDisplayInfo>,
-    /// Primary selection C++ SSChevron* residual.
+    /// Primary selection C++ SSChevron*.
     pub veterancy_overlay: Option<String>,
-    /// Primary production progress residual (first queue item).
+    /// Primary production progress (first queue item).
     pub production_progress: Option<f32>,
-    /// Primary production template residual (first queue item).
+    /// Primary production template (first queue item).
     pub production_template: Option<String>,
     /// Full production queue residual for selected structure (capped).
     pub production_queue: Vec<(String, f32, bool)>,
-    /// Max garrison slots residual (0 = not a container).
+    /// Max garrison slots (0 = not a container).
     pub max_garrison: usize,
-    /// Wave 1031: OCL timer residual seconds for ControlBar OclTimer.
+    /// OCL timer residual seconds for ControlBar OclTimer.
     pub ocl_timer_seconds: u32,
-    /// Wave 1033: sold residual for ControlBar clear.
+    /// Sold residual for ControlBar clear.
     pub sold: bool,
-    /// Contained unit count residual.
+    /// Contained unit count.
     pub garrisoned_count: usize,
     /// Under-construction residual for CancelConstruction command.
     pub under_construction: bool,
-    /// Construction progress 0..1 residual.
+    /// Construction progress 0..1.
     pub construction_percent: f32,
     /// Applied upgrade tags residual from primary selection.
     pub applied_upgrades: Vec<String>,
     /// C++ authored `UpgradeCameo1..5` from the primary template.
     pub upgrade_cameo_names: [String; 5],
 
-    /// Structure rally point residual (presentation-only).
+    /// Structure rally point (presentation-only).
     pub rally_point: Option<[f32; 3]>,
     /// Special power ready residual on primary selection.
     pub special_power_ready: bool,
-    /// Special power cooldown remaining residual (seconds).
+    /// Special power cooldown remaining (seconds).
     pub special_power_cooldown_remaining: f32,
-    /// Special power full cooldown residual (seconds).
+    /// Special power full cooldown (seconds).
     pub special_power_cooldown: f32,
     /// Head queue entry is PRODUCTION_UPGRADE residual.
     pub production_is_upgrade: bool,
-    /// Wave 986: production pause residual.
+    /// Production pause.
     pub production_paused: bool,
 }
 

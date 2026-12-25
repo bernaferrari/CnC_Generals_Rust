@@ -25,7 +25,7 @@ impl Object {
         application.finish_standalone(self, context.source(), &false)
     }
 
-    /// Superweapon / strike residual: always mutate host HP (and still log for shadow).
+    /// Superweapon / strike: always mutate host HP (and still log for shadow).
     /// Combat fire under DAMAGE_AUTHORITY defers HP to GameWorld writeback; strikes
     /// call this path so host-only update_special_power_strikes still applies damage.
     pub fn take_damage_from_immediate(
@@ -199,7 +199,7 @@ impl Object {
         application.finish_standalone(self, context.source(), &false)
     }
 
-    /// Typed death with C++ `DamageInfo.m_damageFXOverride` residual.
+    /// Typed death with C++ `DamageInfo.m_damageFXOverride`.
     /// PoisonedBehavior DoT retakes UNRESISTABLE but plays DAMAGE_POISON FX.
     pub fn take_damage_from_typed_death_fx(
         &mut self,

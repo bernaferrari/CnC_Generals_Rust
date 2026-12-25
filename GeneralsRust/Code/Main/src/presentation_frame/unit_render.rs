@@ -175,7 +175,7 @@ pub struct UnitRenderInput {
     pub topple_dir_y: f32,
     /// Local collapse or impact tilt in radians.
     pub local_lean: [f32; 2],
-    /// C++ `Drawable::setShadowsEnabled` residual (false while toppling).
+    /// C++ `Drawable::setShadowsEnabled` (false while toppling).
     pub shadows_enabled: bool,
     /// Template `Shadow` bits (C++ `ObjectShadowType`).
     pub shadow_type_bits: u32,
@@ -185,9 +185,9 @@ pub struct UnitRenderInput {
     pub shadow_ground_y: f32,
     /// Resolved alongside the visible model, before any render pass runs.
     pub(crate) shadow: UnitShadow,
-    /// C++ `Drawable::m_terrainDecalType` residual.
+    /// C++ `Drawable::m_terrainDecalType`.
     pub terrain_decal_type: u8,
-    /// C++ `Drawable::setTerrainDecalSize` residual (major axis).
+    /// C++ `Drawable::setTerrainDecalSize` (major axis).
     pub terrain_decal_size: f32,
     /// C++ `Drawable::m_decalOpacity` after fade LERP.
     pub terrain_decal_opacity: f32,
@@ -215,139 +215,139 @@ pub struct UnitRenderInput {
     pub production_door_phase: u8,
     pub is_structure: bool,
     pub is_unit: bool,
-    /// Wave 495: frozen combat motion flags for mesh model-condition stamping.
+    /// Frozen combat motion flags for mesh model-condition stamping.
     pub moving: bool,
     pub attacking: bool,
     pub is_firing_weapon: bool,
     pub is_aiming_weapon: bool,
-    /// Wave 517: active weapon slot residual (0=A,1=B,2=C).
+    /// Active weapon slot (0=A,1=B,2=C).
     pub active_weapon_slot: u8,
-    /// Wave 517: WeaponFireStatus ordinal residual.
+    /// WeaponFireStatus ordinal.
     pub weapon_fire_status: u8,
-    /// Wave 517: panicking residual.
+    /// Panicking residual.
     pub is_panicking: bool,
-    /// Wave 517: moving_backwards residual.
+    /// moving_backwards residual.
     pub moving_backwards: bool,
-    /// Wave 518: weapon_set_player_upgrade residual.
+    /// weapon_set_player_upgrade residual.
     pub weapon_set_player_upgrade: bool,
-    /// Wave 518: weapon crate upgrade level 0/1/2.
+    /// Weapon crate upgrade level 0/1/2.
     pub weapon_crate_upgrade: u8,
-    /// Wave 518: armor crate upgrade level 0/1/2.
+    /// Armor crate upgrade level 0/1/2.
     pub armor_crate_upgrade: u8,
-    /// Wave 518: enemy-near model residual.
+    /// Enemy-near model.
     pub enemy_near: bool,
-    /// Wave 518: ARMED model residual.
+    /// ARMED model.
     pub armed: bool,
-    /// Wave 519: shockwave airborne residual.
+    /// Shockwave airborne.
     pub shock_was_airborne: bool,
-    /// Wave 519: shock allow bounce residual.
+    /// Shock allow bounce.
     pub shock_allow_bounce: bool,
-    /// Wave 519: shock grounded-once residual.
+    /// Shock grounded-once.
     pub shock_grounded_once: bool,
-    /// Wave 519: shock stun frames remaining.
+    /// Shock stun frames remaining.
     pub shock_stun_frames: u32,
-    /// Wave 519: power plant rods extended residual.
+    /// Power plant rods extended.
     pub power_plant_rods_extended: bool,
-    /// Wave 519: power plant rods done frame residual.
+    /// Power plant rods done frame.
     pub power_plant_rods_done_frame: u32,
-    /// Wave 519: jet slow-death active residual.
+    /// Jet slow-death active.
     pub jet_slow_death_active: bool,
-    /// Wave 520: animation steering turn anim ordinal residual.
+    /// Animation steering turn anim ordinal.
     pub anim_steer_turn: u8,
-    /// Wave 497: body damage ordinal for mesh variant resolve (0..3).
+    /// Body damage ordinal for mesh variant resolve (0..3).
     pub body_damage_state: u8,
-    /// Wave 499: C++ TINT_STATUS_POISONED residual.
+    /// C++ TINT_STATUS_POISONED.
     pub poison_tinted: bool,
-    /// Wave 499: C++ DefectionHelper flash residual.
+    /// C++ DefectionHelper flash.
     pub defector_flash: bool,
-    /// Wave 501: C++ OBJECT_STATUS_DEPLOYED residual.
+    /// C++ OBJECT_STATUS_DEPLOYED.
     pub is_deployed: bool,
-    /// Wave 501: structure radar dish active residual.
+    /// Structure radar dish active.
     pub radar_active: bool,
-    /// Wave 501: radar extend animation complete residual.
+    /// Radar extend animation complete.
     pub radar_extend_complete: bool,
-    /// Wave 502: C++ effectively stealthed residual (stealthed && !detected && !disguised).
+    /// C++ effectively stealthed (stealthed && !detected && !disguised).
     pub effectively_stealthed: bool,
-    /// Wave 503: structure under construction residual.
+    /// Structure under construction.
     pub under_construction: bool,
-    /// Wave 503: construction progress 0..1 residual.
+    /// Construction progress 0..1.
     pub construction_percent: f32,
     /// C++ `GeometryInfo::getMaxHeightAbovePosition` frozen for construction sink.
     pub max_height_above_position: f32,
 
-    /// Wave 503: disguised residual (mesh/template swap for non-allied viewers).
+    /// Disguised residual (mesh/template swap for non-allied viewers).
     pub disguised: bool,
-    /// Wave 503: disguise template name for mesh key swap.
+    /// Disguise template name for mesh key swap.
     pub disguise_as_template: Option<String>,
-    /// Wave 504: structure occupant count residual (garrisoned model bit).
+    /// Structure occupant count (garrisoned model bit).
     pub occupant_count: u16,
-    /// Wave 521: host AI state ordinal residual (Docked=12, Docking=18, ...).
+    /// Host AI state ordinal (Docked=12, Docking=18, ...).
     pub ai_state_ordinal: u8,
-    /// Wave 521: combat cycle rider slot residual (1-based).
+    /// Combat cycle rider slot (1-based).
     pub combat_cycle_rider: u8,
-    /// Wave 504: container id when this unit is inside another object.
+    /// Container id when this unit is inside another object.
     pub contained_by: Option<ObjectId>,
-    /// Wave 505: parachuting residual for mesh model-condition.
+    /// Parachuting residual for mesh model-condition.
     pub parachuting: bool,
-    /// Wave 505: using_ability residual (special power pose).
+    /// using_ability residual (special power pose).
     pub using_ability: bool,
-    /// Wave 505: airborne_target residual (air unit identity).
+    /// airborne_target residual (air unit identity).
     pub airborne_target: bool,
-    /// Wave 505: presentation object type for jet exhaust residual.
+    /// Presentation object type for jet exhaust.
     pub object_type: PresentationObjectType,
-    /// Wave 505: velocity residual for jet exhaust when moving.
+    /// Velocity residual for jet exhaust when moving.
     pub velocity: Vec3,
     pub(crate) enhanced_models: bool,
-    /// Wave 506: presentation veterancy residual for weaponset model bits.
+    /// Presentation veterancy residual for weaponset model bits.
     pub veterancy: PresentationVeterancy,
-    /// Wave 507: over-water residual for mesh model-condition.
+    /// Over-water residual for mesh model-condition.
     pub over_water: bool,
-    /// Wave 522: terrain cell cliff residual.
+    /// Terrain cell cliff.
     pub cell_is_cliff: bool,
-    /// Wave 522: terrain cell underwater residual.
+    /// Terrain cell underwater.
     pub cell_is_underwater: bool,
-    /// Wave 508: any host disable residual that blocks acting (stun pose).
+    /// Any host disable residual that blocks acting (stun pose).
     pub disabled: bool,
-    /// Wave 523: second-life residual.
+    /// Second-life residual.
     pub second_life: bool,
-    /// Wave 525: front crushed residual.
+    /// Front crushed.
     pub front_crushed: bool,
-    /// Wave 525: back crushed residual.
+    /// Back crushed.
     pub back_crushed: bool,
-    /// Wave 525: USER_1 model residual.
+    /// USER_1 model.
     pub user_1: bool,
-    /// Wave 525: USER_2 model residual.
+    /// USER_2 model.
     pub user_2: bool,
-    /// Wave 509: parachute open residual (with parachuting => freefall when false).
+    /// Parachute open (with parachuting => freefall when false).
     pub parachute_open: bool,
-    /// Wave 509: world snow residual stamped into mesh model-condition.
+    /// World snow residual stamped into mesh model-condition.
     pub world_is_snow: bool,
     /// C++ `TheKey_objectWeather`: 0 follow `world_is_snow`, 1 force clear, 2 force set.
     pub object_weather: i32,
     /// C++ `TheKey_objectTime`: 0 follow `world_is_night`, 1 force clear, 2 force set.
     pub object_time: i32,
 
-    /// Wave 509: world night residual stamped into mesh model-condition.
+    /// World night residual stamped into mesh model-condition.
     pub world_is_night: bool,
-    /// Wave 510: captured residual for CAPTURED model-condition.
+    /// Captured residual for CAPTURED model-condition.
     pub captured: bool,
-    /// Wave 510: power plant overcharge residual.
+    /// Power plant overcharge.
     pub overcharge_enabled: bool,
-    /// Wave 511: death type name residual for burned/aflame pose.
+    /// Death type name residual for burned/aflame pose.
     pub death_type_name: String,
-    /// Wave 512: continuous-fire level residual (0 slow / 1 mean / 2 fast).
+    /// Continuous-fire level (0 slow / 1 mean / 2 fast).
     pub continuous_fire_level: u8,
-    /// Wave 512: prone residual.
+    /// Prone residual.
     pub prone: bool,
-    /// Wave 513: weapons jammed residual.
+    /// Weapons jammed.
     pub jammed: bool,
-    /// Wave 513: destroyed/dying residual.
+    /// destroyed/dying residual.
     pub destroyed: bool,
-    /// Wave 513: continuous-fire coast-until frame for reload residual.
+    /// Continuous-fire coast-until frame for reload.
     pub continuous_fire_coast_until_frame: u32,
-    /// Wave 513: presentation logic frame for coast comparison.
+    /// Presentation logic frame for coast comparison.
     pub logic_frame: u32,
-    /// Wave 515: surrendered residual (RAISING_FLAG mesh bit).
+    /// Surrendered residual (RAISING_FLAG mesh bit).
     pub is_surrendered: bool,
     /// Skip main mesh pass when RenderBridge owns this drawable.
     pub engine_bridged: bool,
@@ -372,7 +372,7 @@ pub struct UnitRenderInput {
     /// Frozen direct-object C++ shroud facts.  Renderer code receives this
     /// owned input and must not derive an ordinal status from FOW alpha.
     pub drawable_shroud: PresentationDrawableShroudFacts,
-    /// C++ SubObjectsUpgrade show/hide residual (Bombload / BombWing).
+    /// C++ SubObjectsUpgrade show/hide (Bombload / BombWing).
     /// Applied after INI ConditionState so disguise-reveal restore wins last.
     pub sub_object_visibility: crate::game_logic::host_sub_objects_upgrade::HostSubObjectVisibility,
 }
@@ -1040,21 +1040,21 @@ impl UnitRenderInput {
         .matrix(mesh_scale, instance, self.physics_visual_local)
     }
 
-    /// Wave 495: ensure combat motion flags are present in model-condition bits.
-    /// Wave 496: also stamp production-door phase bits for structure mesh residual.
-    /// Wave 501: stamp deployed + radar dish model-condition residual bits.
-    /// Wave 503: stamp construction scaffold model-condition residual bits.
-    /// Wave 504: stamp GARRISONED model-condition residual when occupied.
-    /// Wave 505: stamp parachuting / jetexhaust / using-weapon residual bits.
-    /// Wave 506: stamp weaponset veterancy residual bits.
-    /// Wave 507: stamp OVER_WATER residual bit; RIDER1..8 pass through per cnc-7nw.
-    /// Wave 508: stamp body-damage / DISGUISED / STUNNED residual bits.
-    /// Wave 509: stamp TOPPLED / FREEFALL / NIGHT / SNOW residual bits.
-    /// Wave 510: stamp CAPTURED / LOADED / POWER_PLANT_UPGRADED residual bits.
-    /// Wave 511: stamp BURNED / AFLAME / SPECIAL_CHEERING / CARRYING residual bits.
-    /// Wave 512: stamp CONTINUOUS_FIRE_* / PRONE / PREATTACK_A / TURRET_ROTATE residual bits.
-    /// Wave 513: stamp JAMMED / DYING / RELOADING_A / PACKING / UNPACKING residual bits.
-    /// Wave 515: stamp RAISING_FLAG from is_surrendered residual.
+    /// Ensure combat motion flags are present in model-condition bits.
+    /// Also stamp production-door phase bits for structure mesh.
+    /// Stamp deployed + radar dish model-condition residual bits.
+    /// Stamp construction scaffold model-condition residual bits.
+    /// Stamp GARRISONED model-condition residual when occupied.
+    /// Stamp parachuting / jetexhaust / using-weapon residual bits.
+    /// Stamp weaponset veterancy residual bits.
+    /// Stamp OVER_WATER residual bit; RIDER1..8 pass through per cnc-7nw.
+    /// Stamp body-damage / DISGUISED / STUNNED residual bits.
+    /// Stamp TOPPLED / FREEFALL / NIGHT / SNOW residual bits.
+    /// Stamp CAPTURED / LOADED / POWER_PLANT_UPGRADED residual bits.
+    /// Stamp BURNED / AFLAME / SPECIAL_CHEERING / CARRYING residual bits.
+    /// Stamp CONTINUOUS_FIRE_* / PRONE / PREATTACK_A / TURRET_ROTATE residual bits.
+    /// Stamp JAMMED / DYING / RELOADING_A / PACKING / UNPACKING residual bits.
+    /// Stamp RAISING_FLAG from is_surrendered.
     pub fn model_condition_bits_with_combat_flags(&self) -> u128 {
         super::draw_conditions::DrawConditionFacts {
             active_weapon_slot: WeaponSlotType::from_u32(u32::from(self.active_weapon_slot))
@@ -1132,7 +1132,7 @@ impl UnitRenderInput {
         let base = crate::game_logic::host_saboteur::selection_flash_intensity(
             self.selection_flash_remaining,
         );
-        // Wave 499: defector cover flash forces full white selection flash residual.
+        // Defector cover flash forces full white selection flash.
         if self.defector_flash {
             base.max(1.0)
         } else {
@@ -1777,7 +1777,7 @@ mod tests {
             .expect("mine");
         {
             let o = logic.host_object_mut(id).expect("mine obj");
-            o.mine_data = Some(crate::game_logic::host_mines::HostMineData::land_mine());
+            o.mine_data = Some(Box::new(crate::game_logic::host_mines::HostMineData::land_mine()));
             o.apply_mine_innate_stealth();
         }
         let frame = crate::presentation_frame::PresentationFrame::try_build_from_logic(&mut logic, 0).unwrap();
@@ -1886,14 +1886,14 @@ End
             .expect("timed");
         {
             let o = logic.host_object_mut(timed).expect("timed obj");
-            o.mine_data = Some(HostMineData::timed_demo_charge(0).with_attach(target));
+            o.mine_data = Some(Box::new(HostMineData::timed_demo_charge(0).with_attach(target)));
         }
         let remote = logic
             .create_object("TNTStickyBomb", Team::USA, glam::Vec3::new(4.0, 0.0, 4.0))
             .expect("remote");
         {
             let o = logic.host_object_mut(remote).expect("remote obj");
-            o.mine_data = Some(HostMineData::remote_demo_charge().with_attach(target));
+            o.mine_data = Some(Box::new(HostMineData::remote_demo_charge().with_attach(target)));
         }
 
         let frame = crate::presentation_frame::PresentationFrame::try_build_from_logic(&mut logic, 0).unwrap();

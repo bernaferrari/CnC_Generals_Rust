@@ -286,7 +286,7 @@ fn actual_producer_tick_completes_receiving_research_and_retires_only_its_queue(
                 power: 0
             }
         ));
-        world.host_object_mut(producer).unwrap().building_data = Some(building);
+        world.host_object_mut(producer).unwrap().building_data = Some(Box::new(building));
     }
     owner.update_production(1.0 / 30.0);
     assert!(
@@ -357,7 +357,7 @@ fn actual_completion_transaction_keeps_entry_through_callbacks_and_preserves_cal
     let mut building = BuildingData::new(BuildingType::WarFactory);
     assert!(building.add_upgrade_to_queue(name.into(), 0.0, cost));
     let (_, entry_identity) = building.ready_upgrade_entry(1.0).unwrap();
-    owner.host_object_mut(producer).unwrap().building_data = Some(building);
+    owner.host_object_mut(producer).unwrap().building_data = Some(Box::new(building));
     let retained = RetainedUpgradeEntry {
         entry_identity,
         producer_identity: std::sync::Arc::clone(
@@ -466,7 +466,7 @@ fn mixed_unit_and_research_completion_receipts_follow_each_actual_producer_visit
                     }
                 ));
             }
-            owner.host_object_mut(id).unwrap().building_data = Some(building);
+            owner.host_object_mut(id).unwrap().building_data = Some(Box::new(building));
         }
         owner.production_events.clear();
         owner.update_production(1.0 / 30.0);

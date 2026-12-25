@@ -18,10 +18,10 @@ pub const PDL_PRIMARY_TARGET_TYPES: &[&str] = &["BALLISTIC_MISSILE", "SMALL_MISS
 #[cfg(test)]
 pub const PDL_SECONDARY_TARGET_TYPES: &[&str] = &["INFANTRY"];
 
-/// Retail PaladinPointDefenseLaser AttackRange residual.
+/// Retail PaladinPointDefenseLaser AttackRange.
 pub const PALADIN_PDL_FIRE_RANGE: f32 = 65.0;
 
-/// Retail Paladin PointDefenseLaserUpdate ScanRange residual.
+/// Retail Paladin PointDefenseLaserUpdate ScanRange.
 #[cfg(test)]
 pub const PALADIN_PDL_SCAN_RANGE: f32 = 120.0;
 
@@ -29,42 +29,42 @@ pub const PALADIN_PDL_SCAN_RANGE: f32 = 120.0;
 #[cfg(test)]
 pub const PALADIN_PDL_SCAN_RATE_FRAMES: u32 = 15;
 
-/// Retail Paladin PredictTargetVelocityFactor residual.
+/// Retail Paladin PredictTargetVelocityFactor.
 #[cfg(test)]
 pub const PALADIN_PDL_VELOCITY_PREDICT: f32 = 3.0;
 
-/// Retail PaladinPointDefenseLaser PrimaryDamage residual.
+/// Retail PaladinPointDefenseLaser PrimaryDamage.
 #[cfg(test)]
 pub const PALADIN_PDL_DAMAGE: f32 = 100.0;
 
 /// Retail PaladinPointDefenseLaser DelayBetweenShots 1000ms → 30 frames @ 30 FPS.
 pub const PALADIN_PDL_DELAY_FRAMES: u32 = 30;
 
-/// Retail AvengerPointDefenseLaser AttackRange residual.
+/// Retail AvengerPointDefenseLaser AttackRange.
 pub const AVENGER_PDL_FIRE_RANGE: f32 = 100.0;
 
-/// Retail Avenger PointDefenseLaserUpdate ScanRange residual (both lasers).
+/// Retail Avenger PointDefenseLaserUpdate ScanRange (both lasers).
 pub const AVENGER_PDL_SCAN_RANGE: f32 = 200.0;
 
 /// Residual host scan cadence: min non-zero stream = 100ms → 3 frames.
 #[cfg(test)]
 pub const AVENGER_PDL_SCAN_RATE_FRAMES: u32 = 3;
 
-/// Retail Avenger PredictTargetVelocityFactor residual.
+/// Retail Avenger PredictTargetVelocityFactor.
 #[cfg(test)]
 pub const AVENGER_PDL_VELOCITY_PREDICT: f32 = 1.0;
 
 /// Retail Avenger DelayBetweenShots 500ms → 15 frames per independent module.
 pub const AVENGER_PDL_DELAY_FRAMES: u32 = 15;
 
-/// Retail AvengerPointDefenseLaser PrimaryDamage residual.
+/// Retail AvengerPointDefenseLaser PrimaryDamage.
 #[cfg(test)]
 pub const AVENGER_PDL_DAMAGE: f32 = 100.0;
 
-/// Retail AirF_RaptorPointDefenseLaser / AirF_PointDefenseLaser AttackRange residual.
+/// Retail AirF_RaptorPointDefenseLaser / AirF_PointDefenseLaser AttackRange.
 pub const KING_RAPTOR_PDL_FIRE_RANGE: f32 = 65.0;
 
-/// Retail King Raptor PointDefenseLaserUpdate ScanRange residual.
+/// Retail King Raptor PointDefenseLaserUpdate ScanRange.
 #[cfg(test)]
 pub const KING_RAPTOR_PDL_SCAN_RANGE: f32 = 200.0;
 
@@ -77,7 +77,7 @@ pub const KING_RAPTOR_PDL_SCAN_RATE_FRAMES: u32 = 0;
 #[cfg(test)]
 pub const KING_RAPTOR_PDL_VELOCITY_PREDICT: f32 = 2.0;
 
-/// Retail AirF_RaptorPointDefenseLaser PrimaryDamage residual.
+/// Retail AirF_RaptorPointDefenseLaser PrimaryDamage.
 #[cfg(test)]
 pub const KING_RAPTOR_PDL_DAMAGE: f32 = 100.0;
 
@@ -85,7 +85,7 @@ pub const KING_RAPTOR_PDL_DAMAGE: f32 = 100.0;
 /// (Two independent 250ms streams ≈ one shot every ~125ms @ 30 FPS.)
 pub const KING_RAPTOR_PDL_DELAY_FRAMES: u32 = 4;
 
-/// Retail AirF_AmericaVehicleChinook PointDefenseLaserUpdate ScanRange residual.
+/// Retail AirF_AmericaVehicleChinook PointDefenseLaserUpdate ScanRange.
 #[cfg(test)]
 pub const COMBAT_CHINOOK_PDL_SCAN_RANGE: f32 = 250.0;
 
@@ -93,15 +93,15 @@ pub const COMBAT_CHINOOK_PDL_SCAN_RANGE: f32 = 250.0;
 #[cfg(test)]
 pub const COMBAT_CHINOOK_PDL_SCAN_RATE_FRAMES: u32 = 1;
 
-/// Retail Combat Chinook PredictTargetVelocityFactor residual.
+/// Retail Combat Chinook PredictTargetVelocityFactor.
 #[cfg(test)]
 pub const COMBAT_CHINOOK_PDL_VELOCITY_PREDICT: f32 = 1.0;
 
-/// Retail AirF_PointDefenseLaser AttackRange residual (Combat Chinook single laser).
+/// Retail AirF_PointDefenseLaser AttackRange (Combat Chinook single laser).
 #[cfg(test)]
 pub const COMBAT_CHINOOK_PDL_FIRE_RANGE: f32 = 65.0;
 
-/// Retail AirF_PointDefenseLaser PrimaryDamage residual.
+/// Retail AirF_PointDefenseLaser PrimaryDamage.
 #[cfg(test)]
 pub const COMBAT_CHINOOK_PDL_DAMAGE: f32 = 100.0;
 
@@ -339,14 +339,14 @@ pub fn pdl_has_secondary_infantry(template_name: &str) -> bool {
     {
         return false;
     }
-    // Paladin family residual (default point-defense carrier).
+    // Paladin family (default point-defense carrier).
     is_point_defense_carrier(template_name)
 }
 
 /// Whether residual target is a primary intercept candidate (missile / projectile).
 ///
 /// Retail PrimaryTargetTypes = BALLISTIC_MISSILE SMALL_MISSILE.
-/// KindOf::Projectile + name residual (missile/rocket/scud/tomahawk).
+/// KindOf::Projectile + name (missile/rocket/scud/tomahawk).
 #[cfg(test)]
 pub fn is_primary_intercept_target(
     is_projectile_kind: bool,
@@ -360,12 +360,12 @@ pub fn is_primary_intercept_target(
     if is_projectile_kind {
         return true;
     }
-    is_missile_name_residual(template_name)
+    is_missile_name(template_name)
 }
 
 /// Name residual for ballistic / small missiles without KindOf::Projectile.
 #[cfg(test)]
-pub fn is_missile_name_residual(template_name: &str) -> bool {
+pub fn is_missile_name(template_name: &str) -> bool {
     let n = template_name.to_ascii_lowercase();
     // Avoid false positives: MissileDefender infantry, Patriot Battery structure,
     // Stinger Site structure. Projectile names like PatriotMissileProjectile stay true.
@@ -444,12 +444,12 @@ mod tests {
         assert!(is_point_defense_carrier("USA_Avenger"));
         assert!(is_point_defense_carrier("AmericaVehicleAvenger"));
         assert!(is_point_defense_carrier("TestAvenger"));
-        // King Raptor residual (Air Force General only).
+        // King Raptor (Air Force General only).
         assert!(is_point_defense_carrier("AirF_AmericaJetRaptor"));
         assert!(is_point_defense_carrier("TestKingRaptor"));
         assert!(is_king_raptor_carrier("AirF_AmericaJetRaptor"));
         assert!(is_king_raptor_carrier("TestKingRaptor"));
-        // Combat Chinook residual (Air Force General only).
+        // Combat Chinook (Air Force General only).
         assert!(is_point_defense_carrier("AirF_AmericaVehicleChinook"));
         assert!(is_point_defense_carrier("TestCombatChinook"));
         assert!(is_combat_chinook_pdl_carrier("AirF_AmericaVehicleChinook"));
@@ -490,16 +490,16 @@ mod tests {
     }
 
     #[test]
-    fn missile_name_residual_matrix() {
-        assert!(is_missile_name_residual("ScudMissile"));
-        assert!(is_missile_name_residual("TomahawkMissile"));
-        assert!(is_missile_name_residual("TestMissile"));
-        assert!(is_missile_name_residual("TestProjectile"));
-        assert!(is_missile_name_residual("PatriotMissileProjectile"));
-        assert!(!is_missile_name_residual("AmericaInfantryMissileDefender"));
-        assert!(!is_missile_name_residual("USA_Patriot"));
-        assert!(!is_missile_name_residual("GLA_StingerSite"));
-        assert!(!is_missile_name_residual("USA_Ranger"));
+    fn missile_name_matrix() {
+        assert!(is_missile_name("ScudMissile"));
+        assert!(is_missile_name("TomahawkMissile"));
+        assert!(is_missile_name("TestMissile"));
+        assert!(is_missile_name("TestProjectile"));
+        assert!(is_missile_name("PatriotMissileProjectile"));
+        assert!(!is_missile_name("AmericaInfantryMissileDefender"));
+        assert!(!is_missile_name("USA_Patriot"));
+        assert!(!is_missile_name("GLA_StingerSite"));
+        assert!(!is_missile_name("USA_Ranger"));
     }
 
     #[test]

@@ -38,7 +38,7 @@ fn garrison_publication_uses_both_live_ends_of_the_relationship() {
         .expect("i");
     {
         let o = logic.host_object_mut(bunker).expect("b");
-        o.building_data = Some(BuildingData::new(BuildingType::Bunker));
+        o.building_data = Some(Box::new(BuildingData::new(BuildingType::Bunker)));
         if let Some(bd) = o.building_data.as_mut() {
             bd.max_garrison = 5;
         }
@@ -164,7 +164,7 @@ fn transport_and_garrison_capacity_publish_from_the_object() {
         o.max_transport = 5;
         let mut bd = BuildingData::new(BuildingType::Bunker);
         bd.max_garrison = 8;
-        o.building_data = Some(bd);
+        o.building_data = Some(Box::new(bd));
     }
     let frame = publish(&mut logic);
     let row = actor(&frame, oid);

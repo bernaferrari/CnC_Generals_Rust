@@ -38,7 +38,7 @@ impl Object {
                 NativeDieKind::Create {
                     config: Some(config),
                 } if self.native_die_runtime.pending_create.is_none() => {
-                    self.create_object_die = Some(config.standalone_configuration());
+                    self.create_object_die = Some(Box::new(config.standalone_configuration()));
                     self.fire_create_object_die();
                     self.native_die_runtime.pending_create = Some(declaration.source_index);
                 }
@@ -47,7 +47,7 @@ impl Object {
         }
     }
 
-    /// C++ StructureCollapseUpdate::onDie / beginStructureCollapse residual.
+    /// C++ StructureCollapseUpdate::onDie / beginStructureCollapse.
     pub fn begin_structure_collapse(
         &mut self,
         current_frame: u32,
@@ -129,7 +129,7 @@ impl Object {
             data.max_collapse_delay as i32,
         ) as u32;
         data.begin(current_frame, collapse_delay, rng);
-        self.structure_collapse_data = Some(data);
+        self.structure_collapse_data = Some(Box::new(data));
         let retired = self
             .bone_fx_damage
             .as_mut()
@@ -220,7 +220,7 @@ impl Object {
         }
     }
 
-    /// Presentation vertical offset from structure collapse residual.
+    /// Presentation vertical offset from structure collapse.
     pub fn presentation_collapse_height_offset(&self) -> f32 {
         self.structure_collapse_data
             .as_ref()
@@ -278,7 +278,7 @@ impl Object {
             .unwrap_or((0.0, 0.0))
     }
 
-    /// C++ StructureToppleUpdate::onDie / beginStructureTopple residual.
+    /// C++ StructureToppleUpdate::onDie / beginStructureTopple.
     /// Call when a structure reaches lethal damage instead of instant destroy.
     /// Returns true if structure topple was started (caller should not destroy yet).
     #[cfg(test)]
@@ -383,7 +383,7 @@ impl Object {
             data.delay_burst_y = location.y;
             data.delay_burst_z = location.z;
         }
-        self.structure_topple_data = Some(data);
+        self.structure_topple_data = Some(Box::new(data));
         // ActiveBody has already committed lethal HP/dead state before onDie.
         // The independently scheduled structure update must not revive that body.
         true
@@ -534,7 +534,7 @@ impl Object {
             })
     }
 
-    /// C++ KeepObjectDie residual: leave rubble instead of DestroyDie remove.
+    /// C++ KeepObjectDie: leave rubble instead of DestroyDie remove.
     pub fn begin_keep_object_die(
         &mut self,
         current_frame: u32,
@@ -553,7 +553,7 @@ impl Object {
         }
         let mut data = crate::game_logic::host_keep_object_die::HostKeepObjectDieData::default();
         data.mark_rubble(current_frame);
-        self.keep_object_die = Some(data);
+        self.death_effects.keep_object_die = Some(data);
         if self.health.current > 0.0 {
             self.internal_change_health(-self.health.current);
         }
@@ -586,7 +586,7 @@ impl Object {
         self.set_status_no_collisions(true);
     }
 
-    /// C++ SlowDeathBehavior::beginSlowDeath residual.
+    /// C++ SlowDeathBehavior::beginSlowDeath.
     /// Returns true if slow death started (caller should defer destroy).
     /// Starts only when Object INI authors `SlowDeathBehavior`.
     pub(in crate::game_logic) fn begin_slow_death(
@@ -721,7 +721,7 @@ impl Object {
             self.shock.allow_bounce = true;
         }
         self.apply_slow_death_phase_fx(&mut sd);
-        self.slow_death = Some(sd);
+        self.slow_death = Some(Box::new(sd));
         // CPP SlowDeath retains the dead Body. Its owned timer and Physics
         // continue without healing HP or replaying a damage-state transition.
         // The AI_DEAD state transition is deferred until the next AI update.
@@ -747,7 +747,7 @@ impl Object {
         let done = sd.tick(current_frame);
         let fx = sd.take_pending_phase_fx();
         if let Some(name) = fx.into_iter().last() {
-            self.pending_death_fx = Some(name);
+            self.death_effects.pending_death_fx = Some(name);
         }
         if !done {
             return false;
@@ -762,7 +762,7 @@ impl Object {
         sd: &mut crate::game_logic::host_slow_death::HostSlowDeathData,
     ) {
         if let Some(name) = sd.take_pending_phase_fx().into_iter().last() {
-            self.pending_death_fx = Some(name);
+            self.death_effects.pending_death_fx = Some(name);
         }
     }
 
@@ -777,7 +777,7 @@ impl Object {
         };
         sd.poll_phase_fx(current_frame);
         if let Some(name) = sd.take_pending_phase_fx().into_iter().last() {
-            self.pending_death_fx = Some(name);
+            self.death_effects.pending_death_fx = Some(name);
         }
     }
 
@@ -842,7 +842,7 @@ impl Object {
                 &self.template_name,
             )
         {
-            self.create_object_die = Some(cfg);
+            self.create_object_die = Some(Box::new(cfg));
         }
     }
 
@@ -890,7 +890,7 @@ impl Object {
         };
         let transfer = cod.transfer_previous_health;
         if let Some(spawns) = cod.on_die() {
-            self.pending_create_object_die_spawns = spawns;
+            self.death_effects.pending_create_object_die_spawns = spawns;
             if transfer {
                 let max_h = self.health.maximum.max(self.max_health).max(1.0);
                 // C++ getPreviousHealth: health before last damage, not current (often 0).
@@ -901,9 +901,9 @@ impl Object {
                 } else {
                     max_h
                 };
-                self.create_object_die_transfer_damage = (max_h - prev).max(0.0);
-                self.create_object_die_transfer_subdual = self.subdual_damage.max(0.0);
-                self.create_object_die_transfer_source = self.last_damage_source;
+                self.death_effects.create_object_die_transfer_damage = (max_h - prev).max(0.0);
+                self.death_effects.create_object_die_transfer_subdual = self.subdual_damage.max(0.0);
+                self.death_effects.create_object_die_transfer_source = self.last_damage_source;
             }
         }
     }
@@ -917,12 +917,12 @@ impl Object {
         f32,
         Option<crate::game_logic::ObjectId>,
     ) {
-        let spawns = std::mem::take(&mut self.pending_create_object_die_spawns);
-        let dmg = self.create_object_die_transfer_damage;
-        self.create_object_die_transfer_damage = 0.0;
-        let subdual = self.create_object_die_transfer_subdual;
-        self.create_object_die_transfer_subdual = 0.0;
-        let source = self.create_object_die_transfer_source.take();
+        let spawns = std::mem::take(&mut self.death_effects.pending_create_object_die_spawns);
+        let dmg = self.death_effects.create_object_die_transfer_damage;
+        self.death_effects.create_object_die_transfer_damage = 0.0;
+        let subdual = self.death_effects.create_object_die_transfer_subdual;
+        self.death_effects.create_object_die_transfer_subdual = 0.0;
+        let source = self.death_effects.create_object_die_transfer_source.take();
         let transfer = self
             .create_object_die
             .as_ref()
@@ -959,7 +959,7 @@ impl Object {
                 is_vehicle,
             )
         {
-            self.transition_damage_fx = Some(cfg);
+            self.transition_damage_fx = Some(Box::new(cfg));
         }
     }
 
@@ -972,24 +972,28 @@ impl Object {
             .template
             .receiving_object_definition
             .as_deref()
-            .and_then(crate::game_logic::host_fx_list_die::fx_list_die_config_for_definition);
+            .and_then(crate::game_logic::host_fx_list_die::fx_list_die_config_for_definition).map(Box::new);
     }
 
     pub fn take_pending_transition_damage_fx(
         &mut self,
     ) -> Vec<crate::game_logic::host_transition_damage_fx::HostTransitionDamageFxEvent> {
-        std::mem::take(&mut self.pending_transition_damage_fx)
+        self.death_effects
+            .present_mut()
+            .map(|effects| std::mem::take(&mut effects.pending_transition_damage_fx))
+            .unwrap_or_default()
     }
 
     pub fn take_pending_death_fx_audio(&mut self) -> (Option<String>, Option<String>) {
-        (
-            self.pending_death_fx.take(),
-            self.pending_death_audio.take(),
-        )
+        self.death_effects.present_mut().map_or((None, None), |effects| {
+            (effects.pending_death_fx.take(), effects.pending_death_audio.take())
+        })
     }
 
     pub fn take_pending_death_audio_stop(&mut self) -> bool {
-        std::mem::take(&mut self.pending_death_audio_stop)
+        self.death_effects
+            .present_mut()
+            .is_some_and(|effects| std::mem::take(&mut effects.pending_death_audio_stop))
     }
 
     pub fn fire_fx_list_die(&mut self) {
@@ -1011,22 +1015,22 @@ impl Object {
                 if let Some(name) = hit.death_fx {
                     let _ = crate::game_logic::dispatch_fx_list_at_pos(&name, pos);
                 }
-                if self.pending_death_audio.is_none() {
-                    self.pending_death_audio = hit.death_audio;
+                if self.death_effects.pending_death_audio.is_none() {
+                    self.death_effects.pending_death_audio = hit.death_audio;
                 }
                 continue;
             }
             if i == 0 {
-                if self.pending_death_fx.is_none() {
-                    self.pending_death_fx = hit.death_fx;
+                if self.death_effects.pending_death_fx.is_none() {
+                    self.death_effects.pending_death_fx = hit.death_fx;
                 }
-                if self.pending_death_audio.is_none() {
-                    self.pending_death_audio = hit.death_audio;
+                if self.death_effects.pending_death_audio.is_none() {
+                    self.death_effects.pending_death_audio = hit.death_audio;
                 }
             } else if let Some(name) = hit.death_fx {
                 let _ = crate::game_logic::dispatch_fx_list_at_object(&name, self.id.0, killer);
-                if self.pending_death_audio.is_none() {
-                    self.pending_death_audio = hit.death_audio;
+                if self.death_effects.pending_death_audio.is_none() {
+                    self.death_effects.pending_death_audio = hit.death_audio;
                 }
             }
         }
@@ -1074,8 +1078,8 @@ impl Object {
                 // to synthesize a replacement sound.
                 let _ = dispatch(&name, self, hit.orient_to_object);
             }
-            if self.pending_death_audio.is_none() {
-                self.pending_death_audio = hit.death_audio;
+            if self.death_effects.pending_death_audio.is_none() {
+                self.death_effects.pending_death_audio = hit.death_audio;
             }
         }
     }
@@ -1087,7 +1091,7 @@ impl Object {
         if let Some(cfg) =
             crate::game_logic::host_crush_die::crush_die_config_for_template(&self.template_name)
         {
-            self.crush_die = Some(cfg);
+            self.crush_die = Some(Box::new(cfg));
         }
     }
 
@@ -1153,8 +1157,8 @@ impl Object {
             return;
         };
         if let Some(sound) = crush.on_die(kind) {
-            if self.pending_death_audio.is_none() {
-                self.pending_death_audio = Some(sound);
+            if self.death_effects.pending_death_audio.is_none() {
+                self.death_effects.pending_death_audio = Some(sound);
             }
         }
     }
@@ -1211,20 +1215,20 @@ impl Object {
             None => ini.pick(self.id.0),
         };
         if let Some(fx) = burst.fx {
-            if self.pending_death_fx.is_none() {
-                self.pending_death_fx = Some(fx);
+            if self.death_effects.pending_death_fx.is_none() {
+                self.death_effects.pending_death_fx = Some(fx);
             }
         }
         if let Some(ocl) = burst.ocl {
             let templates =
                 crate::game_logic::host_create_object_die::peel_ocl_spawn_templates(&ocl);
             if !templates.is_empty() {
-                self.pending_create_object_die_spawns = templates;
+                self.death_effects.pending_create_object_die_spawns = templates;
             } else {
-                self.pending_create_object_die_spawns = vec![ocl];
+                self.death_effects.pending_create_object_die_spawns = vec![ocl];
             }
         }
-        self.pending_instant_death_weapon = burst.weapon;
+        self.death_effects.pending_instant_death_weapon = burst.weapon;
         true
     }
 
@@ -1289,7 +1293,7 @@ impl Object {
         runtime: crate::game_logic::host_structure_topple::HostStructureToppleData,
         matrix: glam::Mat4,
     ) {
-        self.structure_topple_data = Some(runtime);
+        self.structure_topple_data = Some(Box::new(runtime));
         self.thing.set_transform_matrix(matrix);
         self.notify_native_pose_installed();
     }
@@ -1363,7 +1367,7 @@ impl Object {
         {
             let mut td = crate::game_logic::host_topple::HostToppleData::default();
             td.bind_authored_for_template(&self.template_name);
-            self.topple_data = Some(td);
+            self.topple_data = Some(Box::new(td));
         }
         if let Some(td) = self.topple_data.as_mut() {
             td.bind_authored_for_template(&self.template_name);
@@ -1391,7 +1395,7 @@ impl Object {
             .as_ref()
             .map(|debris| debris.shadow_type)
             .unwrap_or_else(|| {
-                crate::game_logic::host_battlemaster::leftover_template_shadow_type(
+                crate::game_logic::host_battlemaster::template_shadow_type(
                     &self.template_name,
                     self.thing.template.shadow_type,
                 )
@@ -1471,7 +1475,7 @@ impl Object {
         true
     }
 
-    /// C++ Object::topple residual.
+    /// C++ Object::topple.
     /// Returns true if the object should be destroyed immediately (start-topple kill).
     pub fn apply_topple(
         &mut self,

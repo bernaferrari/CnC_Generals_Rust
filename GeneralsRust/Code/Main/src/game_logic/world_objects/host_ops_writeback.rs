@@ -533,18 +533,18 @@ impl GameLogic {
     }
 
     #[inline]
-    pub fn apply_host_residual_mutation_op(&mut self, op: HostResidualMutationOp) {
-        self.apply_host_residual_mutation_op_with_effects(op, &mut Default::default())
+    pub fn apply_host_mutation_op(&mut self, op: HostStateChange) {
+        self.apply_host_mutation_op_with_effects(op, &mut Default::default())
     }
 
-    pub(crate) fn apply_host_residual_mutation_op_with_effects(
+    pub(crate) fn apply_host_mutation_op_with_effects(
         &mut self,
-        op: HostResidualMutationOp,
+        op: HostStateChange,
         effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) {
         let frame = self.frame;
         match op {
-            HostResidualMutationOp::DestroyBomb { id, mark_destroy } => {
+            HostStateChange::DestroyBomb { id, mark_destroy } => {
                 if let Some(obj) = self.host_objects_mut().get_mut(&id) {
                     obj.internal_change_health(-obj.health.current);
                     obj.status.destroyed = true;
@@ -553,7 +553,7 @@ impl GameLogic {
                     let _ = self.mark_object_for_destruction_with_effects(id, None, effects);
                 }
             }
-            HostResidualMutationOp::SetModelConditionBits {
+            HostStateChange::SetModelConditionBits {
                 id,
                 bits,
                 count_update: _,
@@ -562,7 +562,7 @@ impl GameLogic {
                     obj.model_condition_bits = bits;
                 }
             }
-            HostResidualMutationOp::PowerPlantRodsComplete {
+            HostStateChange::PowerPlantRodsComplete {
                 id,
                 model_condition_bits,
             } => {
@@ -583,7 +583,7 @@ impl GameLogic {
                 }
                 self.special_power_completion_log.record_rods_complete();
             }
-            HostResidualMutationOp::SetWeaponBonusHorde {
+            HostStateChange::SetWeaponBonusHorde {
                 id,
                 now_horde,
                 was_horde,
@@ -599,10 +599,10 @@ impl GameLogic {
                 let morale = self.owner_morale_upgrades(owner);
                 self.apply_owned_horde_morale(id, now_horde, morale);
                 if now_horde != was_horde || now_horde {
-                    self.refresh_horde_residual_weapon(id, false);
+                    self.refresh_horde_weapon(id, false);
                 }
             }
-            HostResidualMutationOp::SetPosition {
+            HostStateChange::SetPosition {
                 id,
                 position,
                 sticky_follow_tick,
@@ -612,7 +612,7 @@ impl GameLogic {
                     #[cfg(test)] { self.sticky_bomb_follow_ticks = self.sticky_bomb_follow_ticks.saturating_add(1); }
                 }
             }
-            HostResidualMutationOp::ConfigureSpawnedPayload {
+            HostStateChange::ConfigureSpawnedPayload {
                 id,
                 producer,
                 target,
@@ -623,26 +623,26 @@ impl GameLogic {
                     let parachuting = matches!(kind, SpawnedPayloadKind::ParadropParachute);
                     match kind {
                         SpawnedPayloadKind::DaisyCutter { moab_template } => {
-                            obj.daisy_cutter_bomb = true;
+                            obj.payload.daisy_cutter_bomb = true;
                             if let Some(name) = moab_template {
                                 obj.template_name = name;
                             }
                             obj.movement.velocity = glam::Vec3::new(0.0, -16.0, 0.0);
                         }
                         SpawnedPayloadKind::AnthraxBomb => {
-                            obj.anthrax_bomb_payload = true;
+                            obj.payload.anthrax_bomb_payload = true;
                             obj.movement.velocity = glam::Vec3::new(0.0, -14.0, 0.0);
                         }
                         SpawnedPayloadKind::ClusterMinesBomb => {
-                            obj.cluster_mines_bomb = true;
+                            obj.payload.cluster_mines_bomb = true;
                             obj.movement.velocity = glam::Vec3::new(0.0, -14.0, 0.0);
                         }
                         SpawnedPayloadKind::EmpPulseBomb => {
-                            obj.emp_pulse_bomb = true;
+                            obj.payload.emp_pulse_bomb = true;
                             obj.movement.velocity = glam::Vec3::new(0.0, -14.0, 0.0);
                         }
                         SpawnedPayloadKind::A10StrikeMissile => {
-                            obj.a10_strike_missile = true;
+                            obj.payload.a10_strike_missile = true;
                             obj.movement.velocity =
                                 crate::game_logic::host_a10_strike_drop_log::a10_missile_fire_velocity(
                                     obj.get_position(),
@@ -651,19 +651,19 @@ impl GameLogic {
                                 );
                         }
                         SpawnedPayloadKind::ArtilleryBarrageShell => {
-                            obj.artillery_barrage_shell = true;
+                            obj.payload.artillery_barrage_shell = true;
                             obj.movement.velocity = glam::Vec3::new(0.0, -18.0, 0.0);
                         }
                         SpawnedPayloadKind::CarpetBomb => {
-                            obj.carpet_bomb_payload = true;
+                            obj.payload.carpet_bomb_payload = true;
                             obj.movement.velocity = glam::Vec3::new(0.0, -15.0, 0.0);
                         }
                         SpawnedPayloadKind::LeafletContainer => {
-                            obj.leaflet_container = true;
+                            obj.payload.leaflet_container = true;
                             obj.movement.velocity = glam::Vec3::new(0.0, -12.0, 0.0);
                         }
                         SpawnedPayloadKind::ParadropParachute => {
-                            obj.paradrop_parachute = true;
+                            obj.payload.paradrop_parachute = true;
                             obj.movement.velocity = glam::Vec3::new(0.0, -8.0, 0.0);
                         }
                     }

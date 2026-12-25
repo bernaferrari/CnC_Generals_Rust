@@ -16,7 +16,7 @@ fn round_trip_lifecycle_snapshot(object: &Object) -> ObjectLifecycleSnapshot {
 #[test]
 fn representative_objects_capture_present_behavior_records() {
     let mut plain = Object::new(ThingTemplate::new("AuditRanger"), ObjectId(1), Team::USA);
-    plain.upgrade_die = Some(HostUpgradeDieData::new("Upgrade_AmericaScoutDrone"));
+    plain.death_effects.upgrade_die = Some(HostUpgradeDieData::new("Upgrade_AmericaScoutDrone"));
     assert!(round_trip_lifecycle_snapshot(&plain).behaviors.upgrade_die.is_some());
 
     let mut vehicle_t = ThingTemplate::new("AuditCrusader");
@@ -34,7 +34,7 @@ fn representative_objects_capture_present_behavior_records() {
     bunker_t.add_kind_of(KindOf::Structure);
     bunker_t.garrison_contain_max = Some(8);
     let mut bunker = Object::new(bunker_t, ObjectId(3), Team::USA);
-    bunker.keep_object_die =
+    bunker.death_effects.keep_object_die =
         Some(crate::game_logic::host_keep_object_die::HostKeepObjectDieData::default());
     assert!(round_trip_lifecycle_snapshot(&bunker).behaviors.keep_object_die.is_some());
 

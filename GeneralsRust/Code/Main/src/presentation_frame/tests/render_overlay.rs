@@ -1325,7 +1325,7 @@ fn receiving_frame_freezes_object_orders_body_and_containment() {
             quantity_produced: 0,
             kind: ProductionKind::Upgrade,
         });
-        obj.building_data = Some(building);
+        obj.building_data = Some(Box::new(building));
     }
     let frame = PresentationFrame::try_build_from_logic(&mut logic, 0).unwrap();
     let ro = frame.objects.iter().find(|o| o.id == id).expect("ro");
@@ -1718,7 +1718,7 @@ fn ordinary_and_victory_publication_share_receiving_player_facts() {
     assert_eq!(player.color_rgb, (9, 8, 7));
 }
 
-fn unit_display_info_carries_command_set_override_residual() {
+fn unit_display_info_carries_command_set_override() {
     use crate::game_logic::{GameLogic, KindOf, Team, ThingTemplate};
     use crate::skirmish_config::golden_skirmish_config;
     let mut logic = GameLogic::new();
@@ -1739,7 +1739,7 @@ fn unit_display_info_carries_command_set_override_residual() {
         let obj = logic.host_object_mut(id).expect("obj");
         obj.status.selected = true;
         obj.object_type = crate::game_logic::ObjectType::Building;
-        obj.building_data = Some(BuildingData::new(BuildingType::Barracks));
+        obj.building_data = Some(Box::new(BuildingData::new(BuildingType::Barracks)));
         obj.construction_percent = 1.0;
         obj.status.under_construction = false;
         obj.command_set_override = Some("CommandSetAmericaBarracks".into());
@@ -1751,7 +1751,7 @@ fn unit_display_info_carries_command_set_override_residual() {
     assert_eq!(info.command_set_override, "CommandSetAmericaBarracks");
 }
 
-fn presentation_freezes_detector_stealth_timing_residual() {
+fn presentation_freezes_detector_stealth_timing() {
     use crate::game_logic::{GameLogic, KindOf, Team, ThingTemplate};
     use crate::skirmish_config::golden_skirmish_config;
     let mut logic = GameLogic::new();
@@ -1790,7 +1790,7 @@ fn presentation_freezes_detector_stealth_timing_residual() {
     assert!((ro.battle_plan_sight_scalar_applied - 1.25).abs() < 0.01);
 }
 
-fn presentation_freezes_transport_kind_damage_residual() {
+fn presentation_freezes_transport_kind_damage() {
     use crate::game_logic::{GameLogic, KindOf, Team, ThingTemplate};
     use crate::skirmish_config::golden_skirmish_config;
     let mut logic = GameLogic::new();
@@ -1838,7 +1838,7 @@ fn presentation_freezes_transport_kind_damage_residual() {
     assert_eq!(ro.last_damage_source_host, src_id.0);
 }
 
-fn presentation_freezes_continuous_fire_and_camo_residual() {
+fn presentation_freezes_continuous_fire_and_camo() {
     use crate::game_logic::{GameLogic, KindOf, Team, ThingTemplate};
     use crate::skirmish_config::golden_skirmish_config;
     let mut logic = GameLogic::new();
@@ -1874,7 +1874,7 @@ fn presentation_freezes_continuous_fire_and_camo_residual() {
     assert!((ro.cheer_timer - 1.25).abs() < 0.01);
 }
 
-fn presentation_freezes_battle_plan_weapon_bonus_residual() {
+fn presentation_freezes_battle_plan_weapon_bonus() {
     use crate::game_logic::{GameLogic, KindOf, Team, ThingTemplate};
     use crate::skirmish_config::golden_skirmish_config;
     let mut logic = GameLogic::new();
@@ -1934,7 +1934,7 @@ fn apply_to_control_bar_syncs_command_set_from_presentation() {
     );
 }
 
-fn presentation_freezes_command_set_detector_residual() {
+fn presentation_freezes_command_set_detector() {
     use crate::game_logic::{GameLogic, KindOf, Team, ThingTemplate};
     use crate::skirmish_config::golden_skirmish_config;
     let mut logic = GameLogic::new();
@@ -1970,7 +1970,7 @@ fn presentation_freezes_command_set_detector_residual() {
     assert!((ro.guard_radius - 175.0).abs() < 0.01);
 }
 
-fn presentation_freezes_turret_and_weapon_bonus_residual() {
+fn presentation_freezes_turret_and_weapon_bonus() {
     use crate::game_logic::{GameLogic, KindOf, Team, ThingTemplate};
     use crate::skirmish_config::golden_skirmish_config;
     let mut logic = GameLogic::new();
@@ -2241,7 +2241,7 @@ fn supply_and_model_keys_freeze_from_host() {
     if let Some(o) = logic.host_object_mut(sc) {
         o.status.under_construction = false;
         o.construction_percent = 1.0;
-        o.building_data = Some(BuildingData::new(BuildingType::SupplyCenter));
+        o.building_data = Some(Box::new(BuildingData::new(BuildingType::SupplyCenter)));
         o.stored_resources = Resources {
             supplies: 1500,
             power: 0,
@@ -2285,12 +2285,12 @@ fn building_type_freeze_from_host() {
     if let Some(o) = logic.host_object_mut(wf) {
         o.status.under_construction = false;
         o.construction_percent = 1.0;
-        o.building_data = Some(BuildingData::new(BuildingType::WarFactory));
+        o.building_data = Some(Box::new(BuildingData::new(BuildingType::WarFactory)));
     }
     if let Some(o) = logic.host_object_mut(cc) {
         o.status.under_construction = false;
         o.construction_percent = 1.0;
-        o.building_data = Some(BuildingData::new(BuildingType::CommandCenter));
+        o.building_data = Some(Box::new(BuildingData::new(BuildingType::CommandCenter)));
     }
     let frame = PresentationFrame::try_build_from_logic(&mut logic, 0).unwrap();
     let w = frame.objects.iter().find(|o| o.id == wf).unwrap();
@@ -2304,7 +2304,7 @@ fn building_type_freeze_from_host() {
     );
     assert!(c.can_produce);
     assert!(!c.building_type.unwrap().is_unit_producer());
-    // Prefer war factory over command center for unit production residual.
+    // Prefer war factory over command center for unit production.
     assert_eq!(frame.first_constructed_producer_id(Team::USA), Some(wf));
     assert_eq!(frame.unit_producer_structures().len(), 1);
 }
@@ -2340,9 +2340,9 @@ fn mobile_and_producer_freeze_from_host() {
         o.status.under_construction = false;
         o.construction_percent = 1.0;
         if o.building_data.is_none() {
-            o.building_data = Some(crate::game_logic::BuildingData::new(
+            o.building_data = Some(Box::new(crate::game_logic::BuildingData::new(
                 crate::game_logic::BuildingType::Barracks,
-            ));
+            )));
         }
     }
     if let Some(o) = logic.host_object_mut(w) {
@@ -2366,7 +2366,7 @@ fn mobile_and_producer_freeze_from_host() {
 }
 
 #[test]
-fn presentation_freezes_can_make_cameos_residual() {
+fn presentation_freezes_can_make_cameos() {
     use crate::game_logic::host_production_buildable_command_residual::{
         CANMAKE_MAXED_OUT_FOR_PLAYER, CANMAKE_OK,
     };
@@ -2408,9 +2408,9 @@ fn presentation_freezes_can_make_cameos_residual() {
         .create_object("TestBarracks", Team::USA, glam::Vec3::ZERO)
         .expect("barracks");
     if let Some(o) = logic.host_object_mut(bid) {
-        o.building_data = Some(crate::game_logic::BuildingData::new(
+        o.building_data = Some(Box::new(crate::game_logic::BuildingData::new(
             crate::game_logic::BuildingType::Barracks,
-        ));
+        )));
     }
     if let Some(pl) = logic.get_player_mut(0) {
         pl.selected_objects = vec![bid];
@@ -2443,7 +2443,7 @@ fn presentation_freezes_can_make_cameos_residual() {
     assert_eq!(burton_c.can_make, CANMAKE_OK);
     assert_eq!(burton_c.build_cost, Some(1500));
 
-    // Max out Burton residual.
+    // Max out Burton.
     assert!(logic.enqueue_production(bid, "AmericaInfantryColonelBurton".into()));
     assert_eq!(
         logic.can_make_unit(bid, "AmericaInfantryColonelBurton"),
@@ -2618,7 +2618,7 @@ fn presentation_freezes_public_timer_superweapons() {
             .is_none(),
         "PUC timer requires structure residual"
     );
-    // Build living PUC residual.
+    // Build living PUC.
     let mut puc = ThingTemplate::new(AMERICA_PARTICLE_CANNON_UPLINK);
     puc.add_kind_of(KindOf::Structure)
         .add_kind_of(KindOf::FSSuperweapon)
@@ -2637,7 +2637,7 @@ fn presentation_freezes_public_timer_superweapons() {
         o.status.under_construction = false;
         o.construction_percent = 1.0;
         // Structure module residual remaining (not SharedNSync player timer).
-        o.special_power_cooldowns
+        o.special_powers.cooldowns
             .insert(SpecialPowerType::ParticleCannon, 120.0);
         o.special_power_cooldown_remaining = 120.0;
         o.special_power_ready = false;
@@ -2655,21 +2655,21 @@ fn presentation_freezes_public_timer_superweapons() {
         puc_t.remaining
     );
     assert!(!puc_t.ready);
-    // Apply to construction panel residual.
+    // Apply to construction panel.
     let mut panel = crate::ui::construction_panel::ConstructionPanel::new(0, 0);
     frame.apply_superweapon_timers_to_panel(&mut panel);
     assert!(!panel.superweapon_timers().is_empty());
 }
 
 #[test]
-fn presentation_freezes_local_rank_skill_residual() {
+fn presentation_freezes_local_rank_skill() {
     use crate::game_logic::{GameLogic, Player, Team};
     let mut logic = GameLogic::new();
     let mut p = Player::new(0, Team::USA, "USA", true);
     p.apply_faction_intrinsic_sciences();
     p.skill_points = 850; // rank 2 threshold 800
     p.rank_level = 1;
-    // Recompute rank via add_skill_points path residual.
+    // Recompute rank via add_skill_points path.
     let _ = p.add_skill_points(0, &logic.authored_ranks(), logic.rank_level_limit()); // no-op if 0
     // Force rank apply by setting skill then calling add with 0 won't promote;
     // set rank manually for freeze honesty.
@@ -2691,7 +2691,7 @@ fn presentation_freezes_local_rank_skill_residual() {
 }
 
 #[test]
-fn presentation_applies_superweapon_timers_to_game_hud_residual() {
+fn presentation_applies_superweapon_timers_to_game_hud() {
     use crate::game_logic::GameLogic;
     let mut logic = GameLogic::new();
     let mut frame = PresentationFrame::try_build_from_logic(&mut logic, 0).unwrap();
@@ -2755,7 +2755,7 @@ fn restored_command_center_quotes_the_dozer_price_charged_by_production() {
         .set_health(100.).set_cost(1000, 0);
     logic.templates.insert("AmericaVehicleDozer".into(), dozer);
     let id = logic.create_object_for_player("AmericaCommandCenter", 0, glam::Vec3::ZERO).unwrap();
-    logic.host_object_mut(id).unwrap().building_data = Some(BuildingData::new(BuildingType::CommandCenter));
+    logic.host_object_mut(id).unwrap().building_data = Some(Box::new(BuildingData::new(BuildingType::CommandCenter)));
     logic.get_player_mut(0).unwrap().selected_objects = vec![id];
 
     let frame = PresentationFrame::try_build_from_logic(&mut logic, 0).unwrap();

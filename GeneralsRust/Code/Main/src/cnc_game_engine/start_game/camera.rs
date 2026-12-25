@@ -104,12 +104,12 @@ impl CnCGameEngine {
                     .map(|(_, position, _)| Vec2::new(position.x, position.y))
             });
         let startup_camera_defaults = Self::startup_camera_defaults_for(&self.game_logic);
-        // Wave 458: prefer pipeline presentation freeze; live GameLogic only if missing.
+        // Prefer pipeline presentation freeze; live GameLogic only if missing.
         let startup_camera_presentation = self
             .render_pipeline
             .presentation_frame()
             .or(self.last_presentation_frame.as_deref());
-        // Wave 540/552: prefer presentation fow_shell_bypass when freeze present.
+        // Prefer presentation fow_shell_bypass when freeze present.
         let in_shell_camera = self.shell_bypass_from_presentation(startup_camera_presentation);
         let start_waypoint = (!in_shell_camera).then(|| {
             Self::match_start_camera_waypoint(
@@ -256,8 +256,8 @@ impl CnCGameEngine {
         }
     }
 
-    /// Wave 568/907/910: presentation freeze owns script FPS residual when present.
-    pub(in crate::cnc_game_engine) fn apply_ingame_script_fps_limit_residual(&mut self) {
+    /// Presentation freeze owns script FPS residual when present.
+    pub(in crate::cnc_game_engine) fn apply_ingame_script_fps_limit(&mut self) {
         if let Some(fps) = self
             .last_presentation_frame
             .as_ref()
@@ -267,8 +267,8 @@ impl CnCGameEngine {
         }
     }
 
-    /// Wave 568/900: shell freeze owns FPS residual only when `fow_shell_bypass` affirms it.
-    pub(in crate::cnc_game_engine) fn apply_shell_script_fps_limit_residual(&mut self) {
+    /// Shell freeze owns FPS residual only when `fow_shell_bypass` affirms it.
+    pub(in crate::cnc_game_engine) fn apply_shell_script_fps_limit(&mut self) {
         if let Some(fps) = self
             .last_presentation_frame
             .as_ref()

@@ -3,7 +3,7 @@
 use super::*;
 
 #[test]
-fn ai_default_base_inside_build_edge_residual() {
+fn ai_default_base_inside_build_edge() {
     // Default synthetic world is 512² centered at origin; MinDistFromEdge=30.
     // Layout offsets reach +100 (WarFactory) — bases must stay ≤ ~120 from origin.
     let mgr = AIManager::new();

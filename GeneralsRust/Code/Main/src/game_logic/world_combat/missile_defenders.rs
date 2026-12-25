@@ -34,7 +34,7 @@ impl GameLogic {
             LASER_GUIDED_ATTACH_BONE, LASER_GUIDED_BEAM_LIFETIME_FRAMES,
             LASER_GUIDED_BEAM_MAX_HEALTH, LASER_GUIDED_SPECIAL_OBJECT,
         };
-        use crate::game_logic::host_weapon_laser::ResidualWeaponLaser;
+        use crate::game_logic::host_weapon_laser::WeaponLaserBeam;
         use crate::game_logic::{KindOf, ThingTemplate};
 
         // One active LaserBeam special object per shooter.
@@ -99,7 +99,7 @@ impl GameLogic {
         self.weapon_lasers
             .retain(|laser| laser.from_id != shooter_id || laser.laser_name != beam_name);
         self.weapon_lasers
-            .push(ResidualWeaponLaser::with_bone_lifetime(
+            .push(WeaponLaserBeam::with_bone_lifetime(
                 beam_name,
                 LASER_GUIDED_ATTACH_BONE,
                 shooter_id,
@@ -172,7 +172,7 @@ impl GameLogic {
         presentation_effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> bool {
         use crate::game_logic::host_hero_abilities::{
-            LeftoverSaChannel, LeftoverSaKind, LeftoverSaPhase,
+            SpecialAbilityChannel, SpecialAbilityKind, SpecialAbilityPhase,
         };
         use crate::game_logic::host_missile_defender::{
             can_activate_laser_guided, is_missile_defender_template, laser_guided_in_start_range,
@@ -212,12 +212,12 @@ impl GameLogic {
         };
         if !laser_guided_in_start_range(dist) {
             // C++ initiateIntent then update() approachTarget (aiMoveToObject).
-            self.hero_abilities.set_leftover_channel(
+            self.hero_abilities.set_ability_channel(
                 object_id,
-                LeftoverSaChannel::new(
-                    LeftoverSaKind::LaserGuided,
+                SpecialAbilityChannel::new(
+                    SpecialAbilityKind::LaserGuided,
                     target_id,
-                    LeftoverSaPhase::Facing,
+                    SpecialAbilityPhase::Facing,
                     0,
                 ),
             );
@@ -244,7 +244,7 @@ impl GameLogic {
             return true;
         }
 
-        self.start_leftover_laser_guided_preparation_with_effects(
+        self.start_laser_guided_preparation_with_effects(
             object_id,
             target_id,
             src_pos,
@@ -254,7 +254,7 @@ impl GameLogic {
         true
     }
 
-    fn start_leftover_laser_guided_preparation_with_effects(
+    fn start_laser_guided_preparation_with_effects(
         &mut self,
         object_id: ObjectId,
         target_id: ObjectId,
@@ -263,13 +263,13 @@ impl GameLogic {
         presentation_effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) {
         use crate::game_logic::host_hero_abilities::{
-            LeftoverSaChannel, LeftoverSaKind, LeftoverSaPhase, leftover_sa_timings,
+            SpecialAbilityChannel, SpecialAbilityKind, SpecialAbilityPhase, special_ability_timings,
         };
         use crate::game_logic::host_missile_defender::{
             LASER_GUIDED_ATTACH_BONE, LASER_GUIDED_INITIATE_AUDIO,
         };
 
-        let timings = leftover_sa_timings(LeftoverSaKind::LaserGuided);
+        let timings = special_ability_timings(SpecialAbilityKind::LaserGuided);
         if let Some(obj) = self.objects.get_mut(&object_id) {
             obj.stop_moving(&mut crate::game_logic::ObjectAudio::queue(
                 &mut self.queued_audio_events,
@@ -297,14 +297,14 @@ impl GameLogic {
             beam_to,
             presentation_effects,
         );
-        let mut channel = LeftoverSaChannel::new(
-            LeftoverSaKind::LaserGuided,
+        let mut channel = SpecialAbilityChannel::new(
+            SpecialAbilityKind::LaserGuided,
             target_id,
-            LeftoverSaPhase::Preparing,
+            SpecialAbilityPhase::Preparing,
             timings.prep_ms,
         );
         channel.special_object_id = special_object_id;
-        self.hero_abilities.set_leftover_channel(object_id, channel);
+        self.hero_abilities.set_ability_channel(object_id, channel);
 
         self.queue_audio_event(
             AudioEventRequest::new(LASER_GUIDED_INITIATE_AUDIO)
@@ -312,29 +312,29 @@ impl GameLogic {
                 .with_position(src_pos)
                 .with_priority(160),
         );
-        self.leftover_sa_notify_start_preparation_with_recipient(
+        self.special_ability_notify_start_preparation_with_recipient(
             object_id,
-            LeftoverSaKind::LaserGuided,
+            SpecialAbilityKind::LaserGuided,
             presentation_effects.script_events,
         );
     }
 
     #[cfg(test)]
-    pub(crate) fn update_leftover_laser_guided_channels(&mut self, dt: f32) {
-        self.update_leftover_laser_guided_channels_with_effects(
+    pub(crate) fn update_laser_guided_channels(&mut self, dt: f32) {
+        self.update_laser_guided_channels_with_effects(
             dt,
             &mut crate::game_logic::ScriptPresentationEffects::default(),
         )
     }
 
-    pub(crate) fn update_leftover_laser_guided_channels_with_effects(
+    pub(crate) fn update_laser_guided_channels_with_effects(
         &mut self,
         dt: f32,
         presentation_effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) {
         use crate::game_logic::KindOf;
         use crate::game_logic::host_hero_abilities::{
-            LeftoverSaKind, LeftoverSaPhase, leftover_sa_timings, leftover_within_abort_range,
+            SpecialAbilityKind, SpecialAbilityPhase, special_ability_timings, within_abort_range,
         };
         use crate::game_logic::host_missile_defender::laser_guided_in_start_range;
         const EPS: f32 = 0.000_1;
@@ -343,7 +343,7 @@ impl GameLogic {
             .leftover_channels
             .iter()
             .filter_map(|(id, ch)| {
-                if ch.kind == LeftoverSaKind::LaserGuided {
+                if ch.kind == SpecialAbilityKind::LaserGuided {
                     Some(*id)
                 } else {
                     None
@@ -351,10 +351,10 @@ impl GameLogic {
             })
             .collect();
         for object_id in ids {
-            let Some(channel) = self.hero_abilities.leftover_channel(object_id).copied() else {
+            let Some(channel) = self.hero_abilities.ability_channel(object_id).copied() else {
                 continue;
             };
-            let timings = leftover_sa_timings(LeftoverSaKind::LaserGuided);
+            let timings = special_ability_timings(SpecialAbilityKind::LaserGuided);
             let Some((src_pos, tgt_pos, tgt_alive, is_structure, stealth_hidden, can_move)) =
                 self.objects.get(&object_id).and_then(|src| {
                     self.objects.get(&channel.target_id).map(|tgt| {
@@ -369,8 +369,8 @@ impl GameLogic {
                     })
                 })
             else {
-                self.leftover_kill_special_objects_with_effects(object_id, presentation_effects);
-                self.hero_abilities.take_leftover_channel(object_id);
+                self.kill_special_objects_with_effects(object_id, presentation_effects);
+                self.hero_abilities.take_ability_channel(object_id);
                 continue;
             };
             let dist = {
@@ -383,16 +383,16 @@ impl GameLogic {
             if !tgt_alive
                 || is_structure
                 || stealth_hidden
-                || self.leftover_sa_target_is_ally(object_id, channel.target_id)
+                || self.special_ability_target_is_ally(object_id, channel.target_id)
             {
-                self.leftover_kill_special_objects_with_effects(object_id, presentation_effects);
-                self.hero_abilities.take_leftover_channel(object_id);
+                self.kill_special_objects_with_effects(object_id, presentation_effects);
+                self.hero_abilities.take_ability_channel(object_id);
                 continue;
             }
-            if channel.phase != LeftoverSaPhase::Preparing {
+            if channel.phase != SpecialAbilityPhase::Preparing {
                 // C++ approachTarget until StartAbilityRange; abort range is prep-only.
                 if laser_guided_in_start_range(dist) {
-                    self.start_leftover_laser_guided_preparation_with_effects(
+                    self.start_laser_guided_preparation_with_effects(
                         object_id,
                         channel.target_id,
                         src_pos,
@@ -409,9 +409,9 @@ impl GameLogic {
                 }
                 continue;
             }
-            if !leftover_within_abort_range(dist, timings.abort_range) {
-                self.leftover_kill_special_objects_with_effects(object_id, presentation_effects);
-                self.hero_abilities.take_leftover_channel(object_id);
+            if !within_abort_range(dist, timings.abort_range) {
+                self.kill_special_objects_with_effects(object_id, presentation_effects);
+                self.hero_abilities.take_ability_channel(object_id);
                 continue;
             }
             // C++ continuePreparation re-initLaser each prep / persist-prep frame.
@@ -423,9 +423,9 @@ impl GameLogic {
             );
             let remaining = (channel.remaining_seconds - dt.max(0.0)).max(0.0);
             if remaining > EPS {
-                self.hero_abilities.set_leftover_channel(
+                self.hero_abilities.set_ability_channel(
                     object_id,
-                    crate::game_logic::host_hero_abilities::LeftoverSaChannel {
+                    crate::game_logic::host_hero_abilities::SpecialAbilityChannel {
                         remaining_seconds: remaining,
                         ..channel
                     },
@@ -449,19 +449,19 @@ impl GameLogic {
                 let _ = self.engage_target_decision_aware(object_id, channel.target_id);
             }
             #[cfg(test)] {
-            self.missile_defender_residual_laser_specials = self
-                .missile_defender_residual_laser_specials
+            self.missile_defender_laser_specials = self
+                .missile_defender_laser_specials
                 .saturating_add(1);
             }
             // PersistentPrepTime 500ms keeps the beam and re-triggers.
-            let mut persist = crate::game_logic::host_hero_abilities::LeftoverSaChannel::new(
-                LeftoverSaKind::LaserGuided,
+            let mut persist = crate::game_logic::host_hero_abilities::SpecialAbilityChannel::new(
+                SpecialAbilityKind::LaserGuided,
                 channel.target_id,
-                LeftoverSaPhase::Preparing,
+                SpecialAbilityPhase::Preparing,
                 timings.persist_prep_ms,
             );
             persist.special_object_id = channel.special_object_id;
-            self.hero_abilities.set_leftover_channel(object_id, persist);
+            self.hero_abilities.set_ability_channel(object_id, persist);
         }
     }
 
@@ -661,13 +661,13 @@ impl GameLogic {
         }
         {
             use crate::game_logic::host_toxin_tractor::{
-                AnthraxResidualTier, TOXIN_MED_FIELD_MAX_HEALTH,
+                AnthraxFieldTier, TOXIN_MED_FIELD_MAX_HEALTH,
                 TOXIN_MED_FIELD_MAX_HEALTH_UPGRADED, TOXIN_POISON_FIELD_GAMMA_MEDIUM_OBJECT,
                 TOXIN_POISON_FIELD_MEDIUM_OBJECT, TOXIN_POISON_FIELD_UPGRADED_MEDIUM_OBJECT,
             };
             use crate::game_logic::world_objects::contamination_field_objects::ContaminationFieldObjectKind;
 
-            let pending: Vec<(u32, ObjectId, Team, Vec3, u32, AnthraxResidualTier)> = self
+            let pending: Vec<(u32, ObjectId, Team, Vec3, u32, AnthraxFieldTier)> = self
                 .toxin_tractor
                 .active_zones()
                 .iter()
@@ -685,15 +685,15 @@ impl GameLogic {
                 .collect();
             for (zone_id, source, team, position, expires_frame, tier) in pending {
                 let (template, max_health) = match tier {
-                    AnthraxResidualTier::None => (
+                    AnthraxFieldTier::None => (
                         TOXIN_POISON_FIELD_MEDIUM_OBJECT,
                         TOXIN_MED_FIELD_MAX_HEALTH,
                     ),
-                    AnthraxResidualTier::Beta => (
+                    AnthraxFieldTier::Beta => (
                         TOXIN_POISON_FIELD_UPGRADED_MEDIUM_OBJECT,
                         TOXIN_MED_FIELD_MAX_HEALTH_UPGRADED,
                     ),
-                    AnthraxResidualTier::Gamma => (
+                    AnthraxFieldTier::Gamma => (
                         TOXIN_POISON_FIELD_GAMMA_MEDIUM_OBJECT,
                         TOXIN_MED_FIELD_MAX_HEALTH_UPGRADED,
                     ),
@@ -744,7 +744,7 @@ impl GameLogic {
                         continue;
                     }
                     let receiving_damage_target_id = target.id;
-                    let killed = self.apply_residual_damage_owned_with_effects(
+                    let killed = self.apply_settled_damage_owned_with_effects(
                         receiving_damage_target_id,
                         hit.damage,
                         Some(plan.source_object),
@@ -843,7 +843,7 @@ impl GameLogic {
             }
             if let Some(obj) = self.objects.get_mut(&id) {
                 let receiving_damage_target_id = obj.id;
-                let destroyed = self.apply_residual_damage_owned_with_effects(
+                let destroyed = self.apply_settled_damage_owned_with_effects(
                     receiving_damage_target_id,
                     dmg,
                     source,
@@ -869,8 +869,8 @@ impl GameLogic {
         }
 
         #[cfg(test)] {
-        self.comanche_rocket_pod_residual_area_attacks = self
-            .comanche_rocket_pod_residual_area_attacks
+        self.comanche_rocket_pod_area_attacks = self
+            .comanche_rocket_pod_area_attacks
             .saturating_add(1);
         }
 
@@ -890,7 +890,7 @@ impl GameLogic {
     /// The acquired victim remains a normal pending attack while the exact
     /// parsed DeployStyleAIUpdate module unpacks; only ReadyToAttack may deal
     /// damage. Fail-closed: no guessed turret alignment/manual animation/LOS.
-    pub(in super::super) fn try_sentry_drone_residual_fire_with_effects(
+    pub(in super::super) fn try_sentry_drone_fire_with_effects(
         &mut self,
         sentry_id: ObjectId,
         presentation_effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
@@ -1020,8 +1020,8 @@ impl GameLogic {
         }
 
         #[cfg(test)] {
-        self.sentry_drone_residual_auto_fires =
-            self.sentry_drone_residual_auto_fires.saturating_add(1);
+        self.sentry_drone_auto_fires =
+            self.sentry_drone_auto_fires.saturating_add(1);
         }
         Ok(())
     }
@@ -1031,7 +1031,7 @@ impl GameLogic {
     /// Spawns the drone near the master without granting the master upgrade
     /// (callers grant first, like `Object::giveUpgrade`).
     /// Fail-closed: not full `ObjectCreationUpgrade` `ConflictsWith` / `ProductionUpdate`.
-    pub fn residual_attach_slave_drone(
+    pub fn attach_slave_drone(
         &mut self,
         master_id: ObjectId,
         kind: crate::game_logic::host_slave_drones::SlaveDroneKind,
@@ -1239,20 +1239,20 @@ impl GameLogic {
         match kind {
             SlaveDroneKind::Scout => {
                 #[cfg(test)] {
-                self.scout_drone_residual_attaches =
-                    self.scout_drone_residual_attaches.saturating_add(1);
+                self.scout_drone_attaches =
+                    self.scout_drone_attaches.saturating_add(1);
                 }
             }
             SlaveDroneKind::Hellfire => {
                 #[cfg(test)] {
-                self.hellfire_drone_residual_attaches =
-                    self.hellfire_drone_residual_attaches.saturating_add(1);
+                self.hellfire_drone_attaches =
+                    self.hellfire_drone_attaches.saturating_add(1);
                 }
             }
             SlaveDroneKind::Battle => {
                 #[cfg(test)] {
-                self.battle_drone_residual_attaches =
-                    self.battle_drone_residual_attaches.saturating_add(1);
+                self.battle_drone_attaches =
+                    self.battle_drone_attaches.saturating_add(1);
                 }
             }
         }
@@ -1261,7 +1261,7 @@ impl GameLogic {
     }
 
     /// Host bunker-buster registry.
-    pub fn bunker_buster_residual(
+    pub fn bunker_buster_registry(
         &self,
     ) -> &crate::game_logic::host_bunker_buster::HostBunkerBusterRegistry {
         &self.bunker_buster
@@ -1475,7 +1475,7 @@ impl GameLogic {
         let mut destroyed = false;
         if let Some(target) = self.objects.get_mut(&target_id) {
             let receiving_damage_target_id = target.id;
-            destroyed = self.apply_residual_damage_owned_with_effects(
+            destroyed = self.apply_settled_damage_owned_with_effects(
                 receiving_damage_target_id,
                 structure_dmg,
                 attacker_id,

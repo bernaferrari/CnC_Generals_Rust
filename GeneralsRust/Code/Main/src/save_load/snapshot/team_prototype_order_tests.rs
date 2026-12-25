@@ -1,6 +1,6 @@
 //! The typed team-factory record carries visitation order, never alphabetic or ID order.
 use super::player_team_persist::{
-    TeamFactoryChunkPersist, apply_teams_to_leftover, capture_team_factory_chunk,
+    TeamFactoryChunkPersist, apply_teams_to_factory, capture_team_factory_chunk,
 };
 use crate::game_logic::GameLogic;
 
@@ -37,7 +37,7 @@ fn team_prototype_admission_order_round_trips_typed_record() {
     );
     let bytes = generals_save::codec::encode(&saved).unwrap();
     let restored: TeamFactoryChunkPersist = generals_save::codec::decode_exact(&bytes).unwrap();
-    apply_teams_to_leftover(&destination.team_factory, &restored).unwrap();
+    apply_teams_to_factory(&destination.team_factory, &restored).unwrap();
     assert_eq!(
         destination.team_factory.lock().unwrap().prototype_names(),
         ["Alpha", "Zulu"]

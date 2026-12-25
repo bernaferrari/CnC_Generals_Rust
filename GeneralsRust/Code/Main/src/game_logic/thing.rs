@@ -22,7 +22,9 @@ pub use template_metadata::{
 };
 
 mod authored_modules;
+mod shared_template;
 mod template;
+pub use shared_template::SharedTemplate;
 pub(crate) use template::{BodyKind, Role};
 pub use template::{
     HordeUpdateRules, ModelConditionUpgradeRule, SubObjectsUpgradeRule, ThingTemplate,
@@ -33,7 +35,7 @@ mod build_prerequisites;
 pub(crate) use build_prerequisites::{PrerequisiteDefinitions, ProductionCounts};
 
 /// Leftover Common ThingTemplate::getThreatValue when the factory is live.
-fn leftover_template_threat_value(template_name: &str) -> Option<u16> {
+fn template_threat_value(template_name: &str) -> Option<u16> {
     let guard = game_engine::common::thing::thing_factory::try_get_thing_factory()?;
     let factory = guard.as_ref()?;
     let tmpl = factory.find_effective_template(template_name)?;
@@ -129,7 +131,7 @@ fn default_template_shroud_clearing_range() -> f32 {
 }
 
 fn default_template_skill_point_values() -> [i32; 4] {
-    [crate::game_logic::host_rank_ui_residual::USE_EXP_VALUE_FOR_SKILL_VALUE_RESIDUAL; 4]
+    [crate::game_logic::host_rank_ui::USE_EXP_VALUE_FOR_SKILL_VALUE_RESIDUAL; 4]
 }
 
 fn default_template_shroud_reveal_to_all_range() -> f32 {
@@ -200,7 +202,7 @@ mod weapon_resolve_tests;
 /// Base Thing class - common functionality for all game entities
 #[derive(Debug, Serialize)]
 pub struct Thing {
-    pub template: ThingTemplate,
+    pub template: SharedTemplate,
     pub geometry: GeometryInfo,
     pub transform: Mat4,
 
@@ -215,7 +217,8 @@ pub struct Thing {
 }
 
 impl Thing {
-    pub fn new(template: ThingTemplate) -> Self {
+    pub fn new(template: impl Into<SharedTemplate>) -> Self {
+        let template = template.into();
         let geometry = template.geometry_info.to_host_geometry();
         let mut thing = Self {
             template,

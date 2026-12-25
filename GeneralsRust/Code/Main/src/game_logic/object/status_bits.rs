@@ -59,7 +59,7 @@ impl Object {
         }
     }
 
-    /// Host combat residual: mark attacking and log for GameWorld status channel.
+    /// Host combat: mark attacking and log for GameWorld status channel.
     pub fn set_status_attacking(&mut self, attacking: bool) {
         self.status.attacking = attacking;
         // AIStates.cpp:5544/5688 pairs OBJECT_STATUS_IS_ATTACKING with
@@ -452,7 +452,7 @@ impl Object {
         }
     }
 
-    /// C++ DISABLED_SCRIPT_DISABLED residual.
+    /// C++ DISABLED_SCRIPT_DISABLED.
     pub fn set_status_disabled_script_disabled(&mut self, v: bool) {
         let was_disabled = self.has_disabled_type();
         self.status.disabled_script_disabled = v;
@@ -460,7 +460,7 @@ impl Object {
         self.note_disabled_status_transition(was_disabled);
     }
 
-    /// C++ DISABLED_SCRIPT_UNDERPOWERED residual.
+    /// C++ DISABLED_SCRIPT_UNDERPOWERED.
     pub fn set_status_disabled_script_underpowered(&mut self, v: bool) {
         let was_disabled = self.has_disabled_type();
         self.status.disabled_script_underpowered = v;
@@ -468,7 +468,7 @@ impl Object {
         self.note_disabled_status_transition(was_disabled);
     }
 
-    /// C++ DISABLED_HELD residual (Battle Bus second life / contain freeze).
+    /// C++ DISABLED_HELD (Battle Bus second life / contain freeze).
     pub fn set_status_disabled_held(&mut self, v: bool) {
         let was_disabled = self.has_disabled_type();
         self.set_held_mask_without_callbacks(v);
@@ -490,7 +490,7 @@ impl Object {
         deadline
     }
 
-    /// C++ OBJECT_STATUS_MISSILE_KILLING_SELF residual.
+    /// C++ OBJECT_STATUS_MISSILE_KILLING_SELF.
     pub fn set_status_missile_killing_self(&mut self, v: bool) {
         self.status.missile_killing_self = v;
     }
@@ -854,7 +854,7 @@ impl Object {
         }) else {
             return false;
         };
-        self.detector = configured;
+        self.detector = configured.into();
         true
     }
 
@@ -889,7 +889,7 @@ impl Object {
         }
     }
 
-    /// C++ Object::setWeaponLock residual.
+    /// C++ Object::setWeaponLock.
     /// Returns whether the requested slot exists and the lock type is valid.
     /// A temporary request leaves an existing permanent lock unchanged.
     pub fn set_weapon_lock(&mut self, slot: u8, lock_type: WeaponLockType) -> bool {
@@ -911,7 +911,7 @@ impl Object {
         true
     }
 
-    /// C++ Object::releaseWeaponLock residual.
+    /// C++ Object::releaseWeaponLock.
     pub fn release_weapon_lock(&mut self, lock_type: WeaponLockType) {
         match lock_type {
             WeaponLockType::NotLocked => {}
@@ -940,7 +940,7 @@ impl Object {
         self.weapon_lock_type != WeaponLockType::NotLocked
     }
 
-    /// C++ Drawable::setEmoticon residual (duration in logic frames @ 30Hz).
+    /// C++ Drawable::setEmoticon (duration in logic frames @ 30Hz).
     pub fn set_surrendered(
         &mut self,
         surrendered: bool,
@@ -957,12 +957,11 @@ impl Object {
     pub fn set_emoticon(&mut self, name: &str, duration_frames: i32) {
         // C++ Drawable::setEmoticon: duration < 0 is FOREVER; 0 clears.
         if name.is_empty() || duration_frames == 0 {
-            self.emoticon_name.clear();
-            self.emoticon_frames_left = 0;
+            self.emoticon = Default::default();
             return;
         }
-        self.emoticon_name = name.to_string();
-        self.emoticon_frames_left = if duration_frames < 0 {
+        self.emoticon.name = name.to_string();
+        self.emoticon.frames_left = if duration_frames < 0 {
             i32::MAX
         } else {
             duration_frames
@@ -1011,9 +1010,11 @@ impl Object {
     pub fn set_special_power_ready(&mut self, ready: bool) {
         self.special_power_ready = ready;
         if ready {
-            self.special_power_cooldowns.clear();
-            for (remaining, _) in self.authored_special_power_timers.values_mut() {
-                *remaining = 0.0;
+            if let Some(timers) = self.special_powers.present_mut() {
+                timers.cooldowns.clear();
+                for (remaining, _) in timers.authored_special_power_timers.values_mut() {
+                    *remaining = 0.0;
+                }
             }
             self.special_power_cooldown_remaining = 0.0;
         }
@@ -1273,8 +1274,8 @@ mod disabled_mask_edge_tests {
         let mut object = Object::new(template, ObjectId(id), Team::USA);
         object.owner_player_id = Some(owner);
         object.status.under_construction = true;
-        object.radar_upgrade_executed = vec![true];
-        object.radar_upgrade_contributors = vec![vec![owner]];
+        object.applied_modules.radar_upgrade_executed = vec![true];
+        object.applied_modules.radar_upgrade_contributors = vec![vec![owner]];
         object
     }
 
@@ -1303,14 +1304,14 @@ mod disabled_mask_edge_tests {
             assert_eq!(edges.len(), 1);
             assert!(edges[0].becoming_disabled);
             assert_eq!(edges[0].player_id, Some(3));
-            assert!(object.radar_upgrade_contributors[0].is_empty());
+            assert!(object.applied_modules.radar_upgrade_contributors[0].is_empty());
             set(&mut object, true);
             assert!(object.take_radar_disabled_edges().is_empty());
             set(&mut object, false);
             let edges = object.take_radar_disabled_edges();
             assert_eq!(edges.len(), 1);
             assert!(!edges[0].becoming_disabled);
-            assert_eq!(object.radar_upgrade_contributors[0], vec![3]);
+            assert_eq!(object.applied_modules.radar_upgrade_contributors[0], vec![3]);
             assert!(object.is_disabled());
             assert!(!object.has_disabled_type());
         }
@@ -1327,12 +1328,12 @@ mod disabled_mask_edge_tests {
         assert!(receiving.take_radar_disabled_edges().is_empty());
         assert!(receiving.has_disabled_type());
         assert!(peer.take_radar_disabled_edges().is_empty());
-        assert_eq!(peer.radar_upgrade_contributors[0], vec![9]);
+        assert_eq!(peer.applied_modules.radar_upgrade_contributors[0], vec![9]);
         receiving.set_status_disabled_hacked(false);
         let edges = receiving.take_radar_disabled_edges();
         assert_eq!(edges.len(), 1);
         assert!(!edges[0].becoming_disabled);
         assert_eq!(edges[0].player_id, Some(3));
-        assert_eq!(receiving.radar_upgrade_contributors[0], vec![3]);
+        assert_eq!(receiving.applied_modules.radar_upgrade_contributors[0], vec![3]);
     }
 }

@@ -1,4 +1,4 @@
-//! Host PreorderCreate residual.
+//! Host PreorderCreate.
 //!
 //! C++: `PreorderCreate::onBuildComplete` — if controlling player preordered the
 //! game, set MODELCONDITION_PREORDER; otherwise clear it.
@@ -41,7 +41,7 @@ pub fn is_preorder_create_module(has_module: bool) -> bool {
     has_module
 }
 
-/// Apply PREORDER model condition residual.
+/// Apply PREORDER model condition.
 pub fn apply_preorder_model_bit(bits: u128, did_preorder: bool) -> u128 {
     let mask = 1u128 << MC_BIT_PREORDER;
     if did_preorder {

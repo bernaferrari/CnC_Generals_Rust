@@ -82,9 +82,9 @@ pub(super) fn tick_hijacker_updates_with_bones(logic: &mut GameLogic) {
 
 // Child module of game_logic.rs via `#[path]`.
 
-pub(super) fn host_state_residual_test_env_lock() -> parking_lot::ArcMutexGuard<parking_lot::RawMutex, ()> {
+pub(super) fn host_state_test_env_lock() -> parking_lot::ArcMutexGuard<parking_lot::RawMutex, ()> {
     let services = crate::main_services::main_services();
-    services.host_state_residual_test_env_lock.lock_arc()
+    services.host_state_test_env_lock.lock_arc()
 }
 
 /// Install a tall ridge through the pathfinding-grid mid X cells so
@@ -474,7 +474,7 @@ pub(super) fn create_test_tunnel_network(game_logic: &mut GameLogic, pos: Vec3) 
         // The authored TunnelContain kind already marks the template
         // tunnel-style; install unconditionally so the entrance carries the
         // shared MaxTunnelCapacity building_data pool residual.
-        obj.install_tunnel_network_residual(10);
+        obj.install_tunnel_network(10);
     }
     id
 }
@@ -594,9 +594,9 @@ pub(super) fn ensure_test_troop_crawler_template(game_logic: &mut GameLogic) {
         .add_kind_of(KindOf::Attackable)
         .set_health(240.0)
         .set_cost(1400, 0)
-        // Retail WeaponSet PRIMARY (hq-2qedt.191: object_hit keys on it).
+        // Retail WeaponSet PRIMARY (object_hit keys on it).
         .set_primary_weapon_name(crate::game_logic::host_troop_crawler::TROOP_CRAWLER_ASSAULT_WEAPON)
-        // Authored WeaponSet PRIMARY (hq-2qedt.141: no create-time name peel).
+        // Authored WeaponSet PRIMARY (no create-time name peel).
         .set_primary_weapon(crate::game_logic::host_troop_crawler::troop_crawler_assault_weapon());
     crawler.sight_range = 175.0;
     game_logic
@@ -925,7 +925,7 @@ pub(super) fn advance_battle_plan_door_to_active(game_logic: &mut GameLogic) {
     game_logic.frame = game_logic
         .frame
         .saturating_add(BATTLE_PLAN_ANIMATION_FRAMES);
-    let _ = game_logic.tick_battle_plan_door_residuals();
+    let _ = game_logic.tick_battle_plan_door();
 }
 
 /// Advance pack (210) then unpack (210) for a plan switch residual.
@@ -963,7 +963,7 @@ pub(super) fn test_observed_damage_to(
 }
 
 // -----------------------------------------------------------------------
-// Bomb Truck disguise residual (SpecialAbilityDisguiseAsVehicle)
+// Bomb Truck disguise (SpecialAbilityDisguiseAsVehicle)
 // Fail-closed: not full StealthUpdate transition opacity / model swap.
 // -----------------------------------------------------------------------
 
@@ -1038,7 +1038,7 @@ pub(super) fn advance_disguise_reveal_halfpoint(game_logic: &mut GameLogic, ids:
 /// Residual: DisguiseAsVehicle on bomb truck → DISGUISED + stealthed,
 /// apparent team for enemies = disguise team; auto-target skips same-team.
 // -----------------------------------------------------------------------
-// China Helix NapalmBomb special ability residual
+// China Helix NapalmBomb special ability
 // Fail-closed: not full SpecialObject fall / Firestorm expand animation.
 // -----------------------------------------------------------------------
 
@@ -1206,7 +1206,7 @@ End
 /// `AmericaInfantryPilot` Object template (OCL_EjectPilot* ObjectNames
 /// target), and a live owning USA player (C++ EjectPilotDie requires a live
 /// source controller, `RequiresLivePlayer = Yes`).
-pub(super) fn ensure_eject_pilot_residual_fixture(game_logic: &mut GameLogic) {
+pub(super) fn ensure_eject_pilot_fixture(game_logic: &mut GameLogic) {
     register_retail_eject_pilot_ocls(game_logic);
     let eject_pilot_template = crate::game_logic::host_usa_pilot::EJECT_PILOT_TEMPLATE;
     if !game_logic.templates.contains_key(eject_pilot_template) {

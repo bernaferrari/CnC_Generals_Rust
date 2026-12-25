@@ -39,7 +39,8 @@ pub(super) fn apply(
             .collect();
         for id in object_ids {
             if let Some(object) = game_logic.host_object_mut(id) {
-                object.jet_ai = HostJetAi::default();
+                object.jet_ai = Default::default();
+                object.cur_locomotor_set = None;
             }
         }
         return Ok(());
@@ -109,7 +110,8 @@ fn capture(game_logic: &GameLogic) -> JetAiRecordSnapshot {
         let Some(object) = game_logic.host_object(id) else {
             continue;
         };
-        let mut jet_ai = object.jet_ai.clone();
+        let mut jet_ai = (*object.jet_ai).clone();
+        jet_ai.saved_locomotor_set = object.cur_locomotor_set.clone();
         #[cfg(feature = "game_client")]
         {
             jet_ai.lockon_runtime = None;
@@ -137,7 +139,8 @@ fn apply_payload(game_logic: &mut GameLogic, payload: &JetAiRecordSnapshot) {
             jet_ai.lockon_runtime = None;
         }
         jet_ai.circling_airfield_search = Default::default();
-        object.jet_ai = jet_ai;
+        object.cur_locomotor_set = jet_ai.saved_locomotor_set.take();
+        object.jet_ai = jet_ai.into();
     }
 }
 
@@ -326,7 +329,7 @@ mod derived_ai_idle_native_tests {
             .create_object_for_player("IdleNative", 1, glam::Vec3::ZERO)
             .expect("object");
         assert_eq!(id, restored_id);
-        restored.host_object_mut(id).unwrap().jet_ai = HostJetAi::default();
+        restored.host_object_mut(id).unwrap().jet_ai = Default::default();
         apply(snapshot.lifecycle_records.jet_ai.as_ref(), &mut restored).unwrap();
         assert_eq!(
             restored.host_object(id).unwrap().jet_ai.pending_resume,

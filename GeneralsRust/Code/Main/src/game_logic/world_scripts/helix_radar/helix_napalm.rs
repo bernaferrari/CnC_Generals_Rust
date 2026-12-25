@@ -1,6 +1,6 @@
 impl GameLogic {
     // -----------------------------------------------------------------------
-    // China Helix NapalmBomb special ability residual
+    // China Helix NapalmBomb special ability
     // Fail-closed: not full SpecialObject fall / Firestorm expand animation.
     // -----------------------------------------------------------------------
 
@@ -94,7 +94,7 @@ impl GameLogic {
             effects,
         )?;
         if let Some(o) = self.objects.get_mut(&pid) {
-            o.helix_napalm_bomb_projectile = true;
+            o.payload.helix_napalm_bomb_projectile = true;
             o.note_producer(source_id);
             o.health.maximum = NAPALM_BOMB_MAX_HEALTH;
             Self::write_object_health_authority_aware(
@@ -102,7 +102,7 @@ impl GameLogic {
                 NAPALM_BOMB_MAX_HEALTH,
                 &mut self.health_events,
             );
-            // Fall velocity residual (Y-up).
+            // Fall velocity (Y-up).
             let fall_frames = ((start.y - aim.y).max(1.0) / NAPALM_BOMB_FALL_SPEED_PER_FRAME)
                 .ceil()
                 .max(1.0);
@@ -135,7 +135,7 @@ impl GameLogic {
             .objects
             .registered()
             .filter_map(|(id, o)| {
-                if o.helix_napalm_bomb_projectile && o.is_alive() {
+                if o.payload.helix_napalm_bomb_projectile && o.is_alive() {
                     Some(*id)
                 } else {
                     None
@@ -202,7 +202,7 @@ impl GameLogic {
         };
         let _ = (template_name, unlocked);
 
-        // C++ SpecialObject NapalmBomb fall residual (HeightDie → FireWeaponWhenDead + OCL firestorm).
+        // C++ SpecialObject NapalmBomb fall (HeightDie → FireWeaponWhenDead + OCL firestorm).
         let from = self
             .objects
             .get(&source_object)
@@ -254,7 +254,7 @@ impl GameLogic {
                     if {
                         let owned_victim_id = victim.id;
                         let owned_damage_type = crate::game_logic::armor::damage_type_from_legacy_name(crate::game_logic::host_helix_napalm::HELIX_NAPALM_DAMAGE_TYPE);
-                        self.apply_residual_damage_owned_with_effects(owned_victim_id, dmg, Some(source_object), owned_damage_type, crate::game_logic::armor::death_type_from_legacy_name(crate::game_logic::host_helix_napalm::HELIX_NAPALM_DEATH_TYPE), None, effects)?
+                        self.apply_settled_damage_owned_with_effects(owned_victim_id, dmg, Some(source_object), owned_damage_type, crate::game_logic::armor::death_type_from_legacy_name(crate::game_logic::host_helix_napalm::HELIX_NAPALM_DEATH_TYPE), None, effects)?
                     } {
                         destroy_ids.push((vid, source_team));
                     }
@@ -342,7 +342,7 @@ impl GameLogic {
                     let killed = {
                         let owned_victim_id = target.id;
                         let owned_damage_type = crate::game_logic::combat::DamageType::Flame;
-                        self.apply_residual_damage_owned_with_effects(
+                        self.apply_settled_damage_owned_with_effects(
                             owned_victim_id,
                             hit.damage,
                             Some(plan.source_object),

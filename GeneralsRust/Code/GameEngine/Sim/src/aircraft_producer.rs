@@ -10,6 +10,8 @@ use serde::{Deserialize, Serialize};
 pub struct AircraftProducerLocation(Option<[f32; 3]>);
 
 impl AircraftProducerLocation {
+    pub const UNKNOWN: Self = Self(None);
+
     pub fn remember(&mut self, position: [f32; 3]) {
         self.0.get_or_insert(position);
     }
