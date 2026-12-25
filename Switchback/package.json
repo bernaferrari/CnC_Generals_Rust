@@ -1,0 +1,28 @@
+{
+  "name": "switchback",
+  "version": "0.1.0",
+  "type": "module",
+  "private": true,
+  "scripts": {
+    "wasm": "wasm-pack build --target web --no-pack --release --locked",
+    "dev": "npm run wasm && vite --port 4180 --strictPort",
+    "build": "npm run wasm && tsc --noEmit && vite build",
+    "preview": "vite preview --port 4180 --strictPort",
+    "format": "prettier --write --no-semi --single-quote --print-width 105 web browser vite.config.ts playwright.config.ts index.html tsconfig.json",
+    "test": "cargo test --locked && npm run build && playwright test"
+  },
+  "dependencies": {
+    "@fontsource/barlow-condensed": "^5.2.5",
+    "@fontsource/ibm-plex-sans": "^5.2.5",
+    "lucide": "^0.540.0",
+    "three": "0.175.0"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.55.0",
+    "@types/three": "^0.175.0",
+    "prettier": "^3.10.3",
+    "typescript": "~5.9.3",
+    "vite": "^7.3.0",
+    "vite-plugin-singlefile": "^2.3.4"
+  }
+}
