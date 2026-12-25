@@ -36,6 +36,15 @@ submission and discards old gestures on an epoch change. Ctrl+Shift+P shows
 queue delay from receipt to dispatch alongside simulation and frame costs.
 That interval ends before any subsequent tick or display refresh.
 
+With retail content installed, run the [native handoff check](../scripts/check_match_handoff.py)
+from `GeneralsRust` after a GPUI debug build. It uses a temporary user profile,
+drags the camera, orders a unit to move, pauses, resumes, saves, advances
+the match and checks that the restored simulation runs again.
+
+```sh
+python3 scripts/check_match_handoff.py --binary target/debug/generals
+```
+
 ## The three scoped stacks
 
 | Stack | Crate | Type | Publish API |
