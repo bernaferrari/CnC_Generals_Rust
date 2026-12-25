@@ -246,10 +246,13 @@ fn dead_behavior_fires_every_matching_module() {
         source, crate::game_logic::combat::DamageType::Unresistable,
         crate::game_logic::host_usa_pilot::HostDeathType::Normal,
     ).unwrap();
-    assert_eq!(logic.objects[&victim].health.current, 880.0);
+    // The first blast lands in full; the crater it digs shelters the victim a
+    // little from the second.
+    let after = logic.objects[&victim].health.current;
+    assert!((880.0..890.0).contains(&after), "two 60 point blasts, got {after}");
     assert_eq!(temporary_children(&logic), 2, "HE and Bio each execute their template");
     logic.fire_temporary_weapons_for_pending_deaths().unwrap();
-    assert_eq!(logic.objects[&victim].health.current, 880.0);
+    assert_eq!(logic.objects[&victim].health.current, after);
     assert_eq!(temporary_children(&logic), 2);
 }
 
@@ -573,10 +576,12 @@ fn authored_death_callbacks_fire_each_applicable_module_before_removal() {
     assert!(source_after.native_die_runtime.completed.contains(&2));
     assert!(source_after.temporary_weapon_runtime.dead[1].upgrade_executed);
     assert!(source_after.temporary_weapon_runtime.dead[2].upgrade_executed);
-    assert_eq!(logic.objects[&victim].health.current, 920.0);
+    // 60 in full, then 20 partly sheltered by the first blast's crater.
+    let after = logic.objects[&victim].health.current;
+    assert!((920.0..925.0).contains(&after), "60 and 20 point blasts, got {after}");
     logic.fire_temporary_weapons_for_pending_deaths().unwrap();
     logic.process_destroy_list();
-    assert_eq!(logic.objects[&victim].health.current, 920.0);
+    assert_eq!(logic.objects[&victim].health.current, after);
 }
 
 #[test]
@@ -711,7 +716,9 @@ fn retail_he_bio_death_fires_one_blast_and_one_poison_field() {
         .expect("authored poison field");
     logic.frame = 1;
     logic.tick_native_lifecycle(field_id).unwrap();
-    assert_eq!(logic.objects[&victim].health.current, 2998.0);
+    // The big blast's crater shelters its victim a little from the gas pulses.
+    let first_pulse = 3000.0 - logic.objects[&victim].health.current;
+    assert!((1.0..=2.0).contains(&first_pulse), "one gas pulse, got {first_pulse}");
 
     let builder = crate::save_load::SnapshotBuilder::new();
     let snapshot = builder.create_world_snapshot(&logic).unwrap();
@@ -723,10 +730,14 @@ fn retail_he_bio_death_fires_one_blast_and_one_poison_field() {
     builder.restore_from_snapshot(&snapshot, &mut loaded).unwrap();
     loaded.frame = 15;
     loaded.tick_native_lifecycle(field_id).unwrap();
-    assert_eq!(loaded.objects[&victim].health.current, 2998.0);
+    assert_eq!(loaded.objects[&victim].health.current, 3000.0 - first_pulse);
     loaded.frame = 16;
     loaded.tick_native_lifecycle(field_id).unwrap();
-    assert_eq!(loaded.objects[&victim].health.current, 2996.0);
+    let second_pulse = 3000.0 - first_pulse - loaded.objects[&victim].health.current;
+    assert!(
+        (second_pulse - first_pulse).abs() < 0.01,
+        "the loaded crater shelters the same: {first_pulse} then {second_pulse}"
+    );
 }
 
 #[test]

@@ -1833,6 +1833,11 @@ fn tank_hunter_tnt_cooldown_uses_preparation_and_accepts_script_reset() {
             Vec3::new(200.0, 0.0, 0.0),
         )
         .expect("hunter");
+    crate::fixture_content::attach_fixture_module(
+        game_logic.host_object_mut(hunter_id).unwrap().template_mut(),
+        "SpecialAbility",
+        &[("SpecialPowerTemplate", "SpecialAbilityTankHunterTNTAttack")],
+    );
     let target_id = game_logic
         .create_object("TestBuilding", Team::GLA, Vec3::new(0.0, 0.0, 0.0))
         .expect("bldg");

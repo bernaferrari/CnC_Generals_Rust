@@ -37,13 +37,13 @@ fn lethal_damage_observes_repulsor_policy_after_actual_fx_callback() {
                     crate::game_logic::host_transition_damage_fx::take_dispatched_armor_damage_fx();
                 let mut observed = false;
                 let result = world.apply_owned_damage_with_killer_team_and_after_fx(
-            id, 50.0, None, crate::game_logic::combat::DamageType::Bullet,
+            id, 50.0, None, crate::game_logic::combat::DamageType::Melee,
             crate::game_logic::host_usa_pilot::HostDeathType::Normal, None,
             &DamageHitContext::default(), None, |world, victim| {
                 observed = true;
                 let victim = &world.objects[&victim];
                 assert!(victim.status.on_die_started, "onDie precedes DamageFX");
-                assert_eq!(victim.last_damage_fx_done, Some(crate::game_logic::combat::DamageType::Bullet));
+                assert_eq!(victim.last_damage_fx_done, Some(crate::game_logic::combat::DamageType::Melee));
                 assert!(!victim.status.repulsor, "repulsor mutation follows the FX callback");
                 assert!(crate::game_logic::host_transition_damage_fx::take_dispatched_armor_damage_fx()
                     .contains(&FX.to_string()), "real configured DamageFX dispatch completed");

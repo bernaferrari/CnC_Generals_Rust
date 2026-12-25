@@ -103,10 +103,19 @@ fn legacy_fallback_world() -> (GameLogic, ObjectId, ObjectId) {
 /// must stay at the seeded weapon's exact damage while overcharge is active.
 #[test]
 fn active_overcharge_does_not_increase_fallback_weapon_damage() {
-    let (mut game, source, target) = legacy_fallback_world();
-    assert!(game.toggle_overcharge_object(source));
-    game.update_combat(&[source], LOGIC_FRAME_TIMESTEP).unwrap();
-    assert_eq!(game.host_object(target).unwrap().health.current, 995.0);
+    // Each round varies, so fire the same round with and without overcharge.
+    let shoot = |overcharged: bool| {
+        let (mut game, source, target) = legacy_fallback_world();
+        if overcharged {
+            assert!(game.toggle_overcharge_object(source));
+        }
+        game.logic_random.seed_random(7);
+        game.update_combat(&[source], LOGIC_FRAME_TIMESTEP).unwrap();
+        game.host_object(target).unwrap().health.current
+    };
+    let plain = shoot(false);
+    assert!(plain < 1000.0, "the round hits");
+    assert_eq!(shoot(true), plain);
 }
 
 #[test]
@@ -1310,7 +1319,7 @@ End
              DamageType = FLAME\n DeathType = BURNED\n ClipSize = 0\n \
              DelayBetweenShots = 0\n ProjectileObject = NONE\n AntiGround = Yes\nEnd\n\
              Weapon WitnessPlainRifle\n PrimaryDamage = 10\n AttackRange = 150\n \
-             DamageType = SMALL_ARMS\n DeathType = NORMAL\n ClipSize = 0\n \
+             DamageType = ARMOR_PIERCING\n DeathType = NORMAL\n ClipSize = 0\n \
              DelayBetweenShots = 0\n ProjectileObject = NONE\n AntiGround = Yes\nEnd\n",
             WeaponDefinitionLoadType::Normal,
         ),

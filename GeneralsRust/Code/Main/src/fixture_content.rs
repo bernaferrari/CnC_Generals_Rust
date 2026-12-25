@@ -22,6 +22,11 @@ pub(crate) mod supply_status;
 /// the module still has to live in the template's receiving definition: the
 /// production behavior must never recover capability from the object name.
 pub(crate) fn attach_fixture_behavior_module(template: &mut ThingTemplate, class_name: &str) {
+    attach_fixture_module(template, class_name, &[]);
+}
+
+/// [`attach_fixture_behavior_module`] with authored fields.
+pub(crate) fn attach_fixture_module(template: &mut ThingTemplate, class_name: &str, fields: &[(&str, &str)]) {
     let mut definition = template
         .receiving_object_definition
         .as_deref()
@@ -37,7 +42,7 @@ pub(crate) fn attach_fixture_behavior_module(template: &mut ThingTemplate, class
             .push(crate::assets::ini_parser::BehaviorModuleDefinition {
                 class_name: class_name.to_owned(),
                 module_tag: Some(format!("Fixture{class_name}")),
-                attributes: Default::default(),
+                attributes: fields.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect(),
             });
     }
     template.receiving_object_definition = Some(std::sync::Arc::new(definition));

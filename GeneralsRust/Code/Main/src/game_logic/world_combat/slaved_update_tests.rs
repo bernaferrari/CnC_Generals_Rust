@@ -705,12 +705,20 @@ Object AmericaVehicleHumvee
   MaxHealth = 200
   InitialHealth = 200
  End
+ Behavior = ObjectCreationUpgrade FixtureMasterScout
+  UpgradeObject = OCL_AmericanScoutDrone
+  TriggeredBy = Upgrade_AmericaScoutDrone
+ End
 End
 Object Humvee
  KindOf = VEHICLE SELECTABLE
  Body = ActiveBody FixtureMasterBody
   MaxHealth = 200
   InitialHealth = 200
+ End
+ Behavior = ObjectCreationUpgrade FixtureMasterScout
+  UpgradeObject = OCL_AmericanScoutDrone
+  TriggeredBy = Upgrade_AmericaScoutDrone
  End
 End
 Object TestTank

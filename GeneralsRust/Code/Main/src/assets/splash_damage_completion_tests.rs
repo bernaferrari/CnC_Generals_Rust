@@ -236,7 +236,7 @@ Weapon {name}
  PrimaryDamage = 100
  PrimaryDamageRadius = {radius}
  AttackRange = 200
- DamageType = SMALL_ARMS
+ DamageType = MELEE
  RadiusDamageAffects = {affects}
  ProjectileObject = NONE
  WeaponSpeed = 30000000
@@ -355,7 +355,7 @@ End
         for rows in ["SplashCompletionRows", "SplashCompletionNestedRows"] {
             effects.push_str(&format!("DamageFX {rows}\n"));
             for (level, ms) in [("REGULAR", 100), ("VETERAN", 500), ("ELITE", 900)] {
-                effects.push_str(&format!(" VeterancyMajorFX = {level} SMALL_ARMS FX_{rows}_{level}\n VeterancyAmountForMajorFX = {level} SMALL_ARMS 0\n VeterancyThrottleTime = {level} SMALL_ARMS {ms}\n"));
+                effects.push_str(&format!(" VeterancyMajorFX = {level} MELEE FX_{rows}_{level}\n VeterancyAmountForMajorFX = {level} MELEE 0\n VeterancyThrottleTime = {level} MELEE {ms}\n"));
             }
             effects.push_str("End\n");
             for level in ["REGULAR", "VETERAN", "ELITE"] {

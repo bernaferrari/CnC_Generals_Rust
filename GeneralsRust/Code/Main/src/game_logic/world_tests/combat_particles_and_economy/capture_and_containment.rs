@@ -781,8 +781,8 @@ fn authored_auto_deposit_module_controls_market_and_derrick_income() {
         .admit_object_ini_sources([(
             "authored-auto-deposit.ini".into(),
             "Object GLABlackMarket\nKindOf = STRUCTURE\nBody = ActiveBody BodyTag\nMaxHealth = 100\nInitialHealth = 100\nEnd\nBehavior = AutoDepositUpdate DepositTag\nDepositTiming = 1000\nDepositAmount = 30\nInitialCaptureBonus = 0\nActualMoney = Yes\nUpgradedBoost = UpgradeType:Upgrade_AmericaSupplyLines Boost:7\nEnd\nEnd\n\
-             Object FakeGLABlackMarket\nKindOf = STRUCTURE\nBody = ActiveBody BodyTag\nMaxHealth = 100\nInitialHealth = 100\nEnd\nBehavior = AutoDepositUpdate DepositTag\nDepositTiming = 1000\nDepositAmount = 30\nInitialCaptureBonus = 0\nActualMoney = Yes\nUpgradedBoost = UpgradeType:Upgrade_AmericaSupplyLines Boost:7\nEnd\nEnd\n\
-             Object TestOilDerrick\nKindOf = STRUCTURE\nBody = ActiveBody BodyTag\nMaxHealth = 100\nInitialHealth = 100\nEnd\nBehavior = AutoDepositUpdate DepositTag\nDepositTiming = 1000\nDepositAmount = 50\nInitialCaptureBonus = 123\nActualMoney = Yes\nUpgradedBoost = UpgradeType:Upgrade_AmericaSupplyLines Boost:9\nEnd\nEnd\n"
+             Object FakeGLABlackMarket\nKindOf = STRUCTURE FS_FAKE\nBody = ActiveBody BodyTag\nMaxHealth = 100\nInitialHealth = 100\nEnd\nBehavior = AutoDepositUpdate DepositTag\nDepositTiming = 1000\nDepositAmount = 30\nInitialCaptureBonus = 0\nActualMoney = Yes\nUpgradedBoost = UpgradeType:Upgrade_AmericaSupplyLines Boost:7\nEnd\nEnd\n\
+             Object TestOilDerrick\nKindOf = STRUCTURE TECH_BUILDING\nBody = ActiveBody BodyTag\nMaxHealth = 100\nInitialHealth = 100\nEnd\nBehavior = AutoDepositUpdate DepositTag\nDepositTiming = 1000\nDepositAmount = 50\nInitialCaptureBonus = 123\nActualMoney = Yes\nUpgradedBoost = UpgradeType:Upgrade_AmericaSupplyLines Boost:9\nEnd\nEnd\n"
                 .into(),
         )])
         .unwrap();

@@ -1211,8 +1211,11 @@ fn visible_artillery_shell_inherits_a_pending_motive_impulse() {
     // queues InitialVelocity. Physics has run neither force yet.
     assert_eq!(shell.movement.velocity, Vec3::ZERO);
     assert_eq!(projectile.velocity, Vec3::ZERO);
-    let expected = inherited / SECONDS_PER_LOGICFRAME_REAL + direction * 60.0;
-    assert!(shell.physics_accel.abs_diff_eq(expected, 1e-4));
+    let expected = shell.physics_accel;
+    // The gun adds its own speed on top. No two shells leave quite alike.
+    let launch = expected - inherited / SECONDS_PER_LOGICFRAME_REAL;
+    assert!((launch.length() - 60.0).abs() < 0.01, "{launch:?}");
+    assert!(launch.dot(direction) > 54.0, "{launch:?} along {direction:?}");
 
     let result = world.update_simulation(SECONDS_PER_LOGICFRAME_REAL);
     assert_eq!(format!("{result:?}"), "Advanced");

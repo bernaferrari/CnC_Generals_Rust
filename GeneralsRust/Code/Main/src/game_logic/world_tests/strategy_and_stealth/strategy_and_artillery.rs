@@ -593,10 +593,13 @@ fn camera_mod_freeze_time_blocks_simulation_movement_updates() {
         .expect("baseline unit should exist")
         .get_position();
     let baseline_frame = baseline.frame;
-    baseline.update_with_dt_budget(LOGIC_FRAME_TIMESTEP, 1);
-    assert_eq!(baseline.frame, baseline_frame + 1);
-    assert_eq!(baseline.fixed_step_diagnostics().steps_run, 1);
-    assert_eq!(baseline.fixed_step_diagnostics().frozen_steps, 0);
+    // A tank takes a moment to turn and pick up speed.
+    for step in 1..=15 {
+        baseline.update_with_dt_budget(LOGIC_FRAME_TIMESTEP, 1);
+        assert_eq!(baseline.frame, baseline_frame + step);
+        assert_eq!(baseline.fixed_step_diagnostics().steps_run, 1);
+        assert_eq!(baseline.fixed_step_diagnostics().frozen_steps, 0);
+    }
     let baseline_after = baseline
         .host_object(baseline_unit)
         .expect("baseline unit should exist")
@@ -648,10 +651,12 @@ fn camera_mod_freeze_time_blocks_simulation_movement_updates() {
     let frozen_time = frozen.get_total_play_time();
     // A full fixed step exercises GameLogic's early-script/freeze return;
     // a half-step could leave pose unchanged without reaching that boundary.
-    frozen.update_with_dt_budget(LOGIC_FRAME_TIMESTEP, 1);
-    assert_eq!(frozen.fixed_step_diagnostics().frozen_steps, 1);
-    assert_eq!(frozen.fixed_step_diagnostics().steps_run, 0);
-    assert_eq!(frozen.frame, frozen_frame);
+    for _ in 0..15 {
+        frozen.update_with_dt_budget(LOGIC_FRAME_TIMESTEP, 1);
+        assert_eq!(frozen.fixed_step_diagnostics().frozen_steps, 1);
+        assert_eq!(frozen.fixed_step_diagnostics().steps_run, 0);
+        assert_eq!(frozen.frame, frozen_frame);
+    }
     assert_eq!(frozen.get_total_play_time(), frozen_time);
     let frozen_after = frozen
         .host_object(frozen_unit)

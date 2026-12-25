@@ -76,12 +76,12 @@ fn isolated(_: &str, run: impl FnOnce()) {
 // DamageFX, Weapon and Object definitions belong to the receiving world.
 const DAMAGE_FX_SOURCE: &str = r#"
 DamageFX DamagePromotionOrderRows
-  VeterancyMajorFX = REGULAR SMALL_ARMS FX_DamagePromotionOrderRegular
-  VeterancyMajorFX = VETERAN SMALL_ARMS FX_DamagePromotionOrderVeteran
-  VeterancyAmountForMajorFX = REGULAR SMALL_ARMS 0
-  VeterancyAmountForMajorFX = VETERAN SMALL_ARMS 0
-  VeterancyThrottleTime = REGULAR SMALL_ARMS 100
-  VeterancyThrottleTime = VETERAN SMALL_ARMS 500
+  VeterancyMajorFX = REGULAR MELEE FX_DamagePromotionOrderRegular
+  VeterancyMajorFX = VETERAN MELEE FX_DamagePromotionOrderVeteran
+  VeterancyAmountForMajorFX = REGULAR MELEE 0
+  VeterancyAmountForMajorFX = VETERAN MELEE 0
+  VeterancyThrottleTime = REGULAR MELEE 100
+  VeterancyThrottleTime = VETERAN MELEE 500
 End
 "#;
 
@@ -117,7 +117,7 @@ Weapon DamagePromotionOrderWeapon
   PrimaryDamage = 100
   PrimaryDamageRadius = 0
   AttackRange = 200
-  DamageType = SMALL_ARMS
+  DamageType = MELEE
   ProjectileObject = NONE
   WeaponSpeed = 30000000
   DelayBetweenShots = 1000
@@ -131,7 +131,7 @@ Weapon DamagePromotionOrderBlast
   PrimaryDamage = 100
   PrimaryDamageRadius = 5
   AttackRange = 200
-  DamageType = SMALL_ARMS
+  DamageType = MELEE
   ProjectileObject = NONE
   WeaponSpeed = 30000000
   DelayBetweenShots = 1000
@@ -284,7 +284,7 @@ fn ordinary_hit(world: &mut GameLogic, source: ObjectId, victim: ObjectId) {
     assert_eq!(target.last_damage_timestamp, Some(100));
     assert_eq!(
         target.last_damage_fx_done,
-        Some(crate::game_logic::combat::DamageType::Bullet)
+        Some(crate::game_logic::combat::DamageType::Melee)
     );
 }
 
@@ -553,7 +553,7 @@ fn normal_ground_kill_promotion_is_visible_to_damage_fx() {
             assert_eq!(target.last_damage_timestamp, Some(100));
             assert_eq!(
                 target.last_damage_fx_done,
-                Some(crate::game_logic::combat::DamageType::Bullet)
+                Some(crate::game_logic::combat::DamageType::Melee)
             );
             check_fx(&world, victim, VETERAN_FX, 15);
         },

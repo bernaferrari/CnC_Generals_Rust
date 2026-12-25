@@ -228,13 +228,13 @@ fn missile_defender_laser_endpoints_follow_moving_target() {
 // The attack decision needs the receiving world's authored WeaponTemplates, not
 // just runtime Weapon values. C++ loads these before creating the Object.
 fn missile_defender_laser_attack_world() -> GameLogic {
-    use crate::fixture_content::{FixtureObject, FixtureWeapon, admit_fixture_content};
+    use crate::fixture_content::{FixtureObject, FixtureWeapon, admit_fixture_content_with_actions};
     use crate::game_logic::host_missile_defender::{
         missile_defender_laser_guided_weapon, missile_defender_primary_weapon,
     };
 
     let mut world = GameLogic::new();
-    admit_fixture_content(
+    admit_fixture_content_with_actions(
         &mut world,
         &[
             FixtureObject::new("AmericaInfantryMissileDefender")
@@ -242,7 +242,8 @@ fn missile_defender_laser_attack_world() -> GameLogic {
                 .health(100.0)
                 .walker()
                 .weapon("PRIMARY", "FixtureMdPrimary")
-                .weapon("SECONDARY", "FixtureMdLaser"),
+                .weapon("SECONDARY", "FixtureMdLaser")
+                .module("Behavior = SpecialAbility ModuleTag_Laser\n SpecialPowerTemplate = SpecialAbilityMissileDefenderLaserGuidedMissiles\nEnd"),
             FixtureObject::new("AmericaTankCrusader")
                 .kind_of("VEHICLE")
                 .health(400.0),
@@ -254,6 +255,7 @@ fn missile_defender_laser_attack_world() -> GameLogic {
             FixtureWeapon::from_stats("FixtureMdPrimary", &missile_defender_primary_weapon()),
             FixtureWeapon::from_stats("FixtureMdLaser", &missile_defender_laser_guided_weapon()),
         ],
+        "SpecialPower SpecialAbilityMissileDefenderLaserGuidedMissiles\n Enum = SPECIAL_MISSILE_DEFENDER_LASER_GUIDED_MISSILES\n ReloadTime = 0\nEnd\n",
     );
     world
 }

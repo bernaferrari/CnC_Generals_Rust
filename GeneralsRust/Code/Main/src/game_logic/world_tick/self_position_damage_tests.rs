@@ -112,7 +112,7 @@ Weapon ZeroRingWeapon
   ShockWaveTaperOff = 0.5
   RadiusDamageAffects = ENEMIES
   AttackRange = 200
-  DamageType = SMALL_ARMS
+  DamageType = MELEE
   ProjectileObject = NONE
   WeaponSpeed = 30000000
   DelayBetweenShots = 1000

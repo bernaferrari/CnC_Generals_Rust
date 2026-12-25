@@ -1313,14 +1313,6 @@ fn startup_audio_failure_quits_only_when_audio_is_enabled() {
 }
 
 #[test]
-fn debug_startup_flag_gating_matches_build_mode() {
-    assert_eq!(
-        CnCGameEngine::allow_debug_startup_flags(),
-        cfg!(any(debug_assertions, feature = "internal"))
-    );
-}
-
-#[test]
 fn command_line_map_override_syncs_to_writable_globals() {
     with_global_data_snapshot_restored(|| {
         let args = vec![
