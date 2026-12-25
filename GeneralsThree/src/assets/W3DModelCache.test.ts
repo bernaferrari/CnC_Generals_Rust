@@ -139,8 +139,8 @@ describe('retail W3D rendering', () => {
   });
 
   it('restores ground height without losing authored prop offsets', () => {
-    const hm = { heightRange: 159.375, minHeight: 0 };
+    const hm = { maxHeight: 159.375 };
     expect(propElevation([0, 0.078431375, 0], () => 12.5, hm)).toBeCloseTo(12.5);
-    expect(propElevation([0, 2.5, 0], () => 11, { minHeight: -1, heightRange: 24 })).toBe(13);
+    expect(propElevation([0, 2.5, 0], () => 11, { maxHeight: 22 })).toBe(13);
   });
 });

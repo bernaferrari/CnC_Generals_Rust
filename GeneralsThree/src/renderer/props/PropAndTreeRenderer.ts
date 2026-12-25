@@ -34,10 +34,10 @@ function deterministicHash(x: number, z: number, idx: number): number {
 export function propElevation(
   [x, y, z]: WireWorldProp['position'],
   sampleHeight: (x: number, z: number) => number,
-  heightmap: Pick<WireHeightmap, 'heightRange' | 'minHeight'>,
+  heightmap: Pick<WireHeightmap, 'maxHeight'>,
 ): number {
   const ground = sampleHeight(x, z);
-  const normalized = heightmap.heightRange > 0 ? (ground - heightmap.minHeight) / heightmap.heightRange : 0;
+  const normalized = heightmap.maxHeight > 0 ? ground / heightmap.maxHeight : 0;
   return ground + (y - normalized);
 }
 

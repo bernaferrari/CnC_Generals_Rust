@@ -127,6 +127,16 @@ pub fn export_scene_pack(
             for mesh in &model.meshes {
                 if let Some(tex) = mesh.material.texture_name.as_deref() {
                     let t = tex.trim();
+                    // Match the viewer's last-resort diffuse lookup when an
+                    // environment texture is the only W3D texture available.
+                    if crate::assets::is_env_tex(t) {
+                        for stem in [mesh.name.trim(), model.name.trim()] {
+                            if !stem.is_empty() {
+                                texture_names.insert(format!("{stem}.tga"));
+                            }
+                        }
+                        continue;
+                    }
                     if !t.is_empty() && !t.eq_ignore_ascii_case("none") {
                         texture_names.insert(t.to_string());
                     }

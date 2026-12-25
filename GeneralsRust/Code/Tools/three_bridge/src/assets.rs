@@ -774,6 +774,11 @@ fn compute_bind_global_render_matrices(model: &W3DModel) -> Option<WireW3DHierar
     })
 }
 
+pub(crate) fn is_env_tex(name: &str) -> bool {
+    let lower = name.trim().to_ascii_lowercase();
+    lower.starts_with("lakedusk") || lower.starts_with("envmap") || lower.starts_with("reflect")
+}
+
 // MeshModelClass::read_texture_ids (meshmdlio.cpp) accepts a single texture
 // or one ID per polygon. Preserve the HLOD child name on every part so one
 // visibility or bone binding continues to address the entire source mesh.
@@ -791,7 +796,9 @@ fn texture_parts<'a>(mesh: &'a W3DMesh, fallback: Option<&'a str>) -> Vec<Textur
         .map_or(&[][..], Vec::as_slice);
     let resolve = |id| match id {
         u32::MAX => None, // explicitly untextured polygon
-        _ => mesh.texture_name_from_library(id).or(fallback),
+        // A reflective material can put the environment map in stage zero.
+        // Keep the diffuse layer chosen from the remaining stages in that case.
+        _ => mesh.texture_name_from_library(id).filter(|s| !is_env_tex(s)).or(fallback),
     };
     if ids.len() <= 1 || ids.len() * 3 != mesh.indices.len() {
         let texture = match ids {
@@ -902,10 +909,6 @@ fn serialize_w3d_model(model: &W3DModel, resolved_from: &str, name: &str) -> Wir
         let is_two_sided = mesh.is_source_two_sided()
             || (mesh.source_attributes & W3D_MESH_FLAG_TWO_SIDED) != 0;
 
-        let is_env_tex = |s: &str| {
-            let lower = s.trim().to_ascii_lowercase();
-            lower.starts_with("lakedusk") || lower.starts_with("envmap") || lower.starts_with("reflect")
-        };
         let tex_name = mesh
             .material
             .texture_name
@@ -1107,5 +1110,8 @@ mod tests {
         assert_eq!(single.len(), 1);
         assert_eq!(single[0].texture, Some("roof.tga"));
         assert_eq!(single[0].indices, mesh.indices);
+        mesh.texture_library[1] = "LAKEDUSK.tga".into();
+        let reflective = texture_parts(&mesh, Some("warehouse.tga"));
+        assert_eq!(reflective[0].texture, Some("warehouse.tga"));
     }
 }

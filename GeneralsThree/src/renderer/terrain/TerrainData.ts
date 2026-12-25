@@ -7,10 +7,14 @@ export const MAX_TERRAIN_LAYERS = 64;
 
 export function worldHeights(hm: WireHeightmap, synthetic: boolean): Float32Array {
   const data = decodeFloat32(hm.heightsB64);
-  // The bridge and scene packs serialize Rust HeightMap.heights verbatim.
-  // Only the two browser-generated providers supply world-space elevations.
+  // presentation_frame/world_env.rs scales normalized samples from zero.
+  // minHeight describes the lowest point observed on this map. Using it as
+  // an offset buries buildings on Tournament Desert but looks fine on snow.
   if (!synthetic) {
-    for (let i = 0; i < data.length; i++) data[i] = hm.minHeight + hm.heightRange * data[i];
+    // Recover the source byte before scaling, as camera_terrain.rs does.
+    // This also keeps flat slabs coplanar at exact multiples of 0.625.
+    const scale = hm.maxHeight / 255;
+    for (let i = 0; i < data.length; i++) data[i] = Math.round(data[i] * 255) * scale;
   }
   return data;
 }

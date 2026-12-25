@@ -16,7 +16,7 @@ function heightmap(): WireHeightmap {
   return {
     width: 2, height: 2, scale: 10, borderSize: 0, minHeight: 0, maxHeight: 159.375, heightRange: 159.375,
     drawOriginX: 0, drawOriginY: 0, drawWidth: 2, drawHeight: 2,
-    heightsB64: encodeFloat32(new Float32Array([20 / 255, 0, 0.5, 1])),
+    heightsB64: encodeFloat32(new Float32Array([20 / 255, 0, 128 / 255, 1])),
     tileNdxesB64: encodeInt16(new Int16Array([3, 0, 0, 0])),
     blendTileNdxesB64: encodeInt16(new Int16Array([1, 0, 0, 0])),
     extraBlendTileNdxesB64: encodeInt16(new Int16Array([2, 0, 0, 0])),
@@ -26,10 +26,12 @@ function heightmap(): WireHeightmap {
 }
 
 describe('retail terrain decoding', () => {
-  it('restores world elevations, preserving offset maps and synthetic coordinates', () => {
+  it('restores world elevations independently of the map minimum and preserves synthetic coordinates', () => {
     const hm = heightmap();
-    expect(Array.from(worldHeights(hm, false))).toEqual([12.5, 0, 79.6875, 159.375]);
-    expect(worldHeights({ ...hm, minHeight: 6.25 }, false)[0]).toBe(18.75);
+    expect(Array.from(worldHeights(hm, false))).toEqual([12.5, 0, 80, 159.375]);
+    const desert = { ...hm, minHeight: 1.875, heightRange: 157.5,
+      heightsB64: encodeFloat32(new Float32Array([64 / 255])) };
+    expect(worldHeights(desert, false)[0]).toBe(40);
     expect(worldHeights(hm, true)[0]).toBeCloseTo(20 / 255);
   });
 

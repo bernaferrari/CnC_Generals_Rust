@@ -270,7 +270,7 @@ export class OfflineDemoProvider {
             templateName: key,
             modelKey: key,
             // Prop elevations use the bridge's normalized bed sample.
-            position: [x, (y - hm.minHeight) / hm.heightRange, z],
+            position: [x, y / hm.maxHeight, z],
             orientation: rand() * Math.PI * 2,
             scale: bush ? 0.85 + rand() * 0.85 : 0.48 + rand() * 0.53,
             isTree: true,
