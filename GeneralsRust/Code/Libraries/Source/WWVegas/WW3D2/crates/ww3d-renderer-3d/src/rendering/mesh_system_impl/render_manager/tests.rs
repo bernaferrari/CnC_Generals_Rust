@@ -564,10 +564,12 @@ mod indirect_draw_and_shadow_cache_tests {
             [(-0.05, -0.05, 0.7), (0.05, -0.05, 0.7), (0.0, 0.05, 0.7)],
         );
         model.triangles.resize(1320, make_tri([0, 1, 2], 0., 1.));
+        model.triangles[1] = make_tri([2, 1, 0], 0., -1.);
         model.index_count = 3960;
         let model = Arc::new(model);
         // Change the receiver in place, then remove the terrain pass entirely.
         for (depth, expected) in [(Some(0.2), 0), (Some(1.), 256), (Some(0.3), 0), (None, 256)] {
+            let mut receiver = None;
             renderer.begin_frame().unwrap();
             {
                 let mut owner = handle.lock().unwrap();
@@ -589,8 +591,9 @@ mod indirect_draw_and_shadow_cache_tests {
                     None,
                     Some(&mut |kind, frame| {
                         assert_eq!(kind, ScopedNativePass::TerrainGround);
+                        receiver = Some(frame.color_view_arc());
                         frame.clear_scene_pass(ww3d_gpu::scene_pass::SceneClear {
-                            color: wgpu::Color::BLACK,
+                            color: wgpu::Color { r: 0.1, g: 0.5, b: 0.8, a: 1. },
                             depth: depth.unwrap(),
                         });
                         Ok(())
@@ -607,7 +610,20 @@ mod indirect_draw_and_shadow_cache_tests {
                 .expect("crowd reached the indirect path");
             let args = readback_pod::<u32>(owner.gpu_device(), buffer, 5);
             assert_eq!(args[0], 3960);
-            assert_eq!(args[1], expected, "receiver depth {depth:?}");
+            // Apple GPUs keep depth on tile and reject hidden pixels in the
+            // hardware depth test. Other backends compact this dense batch.
+            let submitted = if cfg!(target_vendor = "apple") { 256 } else { expected };
+            assert_eq!(args[1], submitted, "receiver depth {depth:?}");
+            if let Some(view) = receiver {
+                let gpu = owner.gpu_device();
+                let encoder = gpu.wgpu_device().create_command_encoder(&Default::default());
+                let image = read_back_texture(gpu, encoder, view.texture(), 256, 64, "receiver");
+                let visible = (30..34).any(|y| (30..34).any(|x| {
+                    let offset = (y * 64 + x) * 4;
+                    image[offset..offset + 3] != image[..3]
+                }));
+                assert_eq!(visible, expected != 0, "visible pixels at depth {depth:?}");
+            }
         }
     }
 

@@ -135,7 +135,7 @@ pub(super) struct TravelPass {
     // heap allocation or changing any driver's collision priority.
     legs: [Option<(Vec3, Vec3, f32, f32)>; 16],
     strides: [Option<Stride>; 16],
-    bands: std::collections::BTreeMap<i32, Vec<SegmentBounds>>,
+    bands: std::collections::BTreeMap<i32, Vec<SegmentGroup>>,
     segments: Vec<Segment>,
     // Only vehicles need the additional turret hulls.
     vehicles: Vec<TrafficShape>,
@@ -179,12 +179,52 @@ impl WalkerCells {
     }
 }
 
-// Keep the broad phase contiguous. Most of a crowded column is out of
-// reach on Z. Only fetch the hull, identity and gun data on actual overlap.
-struct SegmentBounds {
-    index: usize,
-    midpoint: Vec3,
-    extent: Vec3,
+/// Four consecutive paths in the original X-band order. Reject a whole
+/// group on Z before fetching the other axes, let alone the actors. In a
+/// long marching column most groups are far ahead or behind the mover.
+#[derive(Default)]
+struct SegmentGroup {
+    mid: [glam::Vec4; 3],
+    extent: [glam::Vec4; 3],
+    indices: [usize; 4],
+    len: usize,
+}
+
+impl SegmentGroup {
+    fn append(band: &mut Vec<Self>, index: usize, mid: Vec3, extent: Vec3) {
+        if band.last().is_none_or(|group| group.len == 4) {
+            band.push(Self::default());
+        }
+        let group = band.last_mut().expect("opened a segment group");
+        let lane = group.len;
+        group.indices[lane] = index;
+        for axis in 0..3 {
+            group.mid[axis][lane] = mid[axis];
+            group.extent[axis][lane] = extent[axis];
+        }
+        group.len += 1;
+    }
+
+    #[inline]
+    fn overlaps(&self, mid: Vec3, extent: Vec3) -> impl Iterator<Item = usize> + '_ {
+        use glam::Vec4;
+        let outside = |axis: usize| {
+            (Vec4::splat(mid[axis]) - self.mid[axis]).abs()
+                .cmpgt(Vec4::splat(extent[axis]) + self.extent[axis]).bitmask()
+        };
+        // Use the original strict rejection (including NaN fallthrough).
+        // Lowest lane first keeps tie-breaking on simultaneous hits intact.
+        let mut live = ((1u32 << self.len) - 1) & !outside(2);
+        if live != 0 {
+            live &= !(outside(0) | outside(1));
+        }
+        std::iter::from_fn(move || {
+            if live == 0 { return None; }
+            let lane = live.trailing_zeros() as usize;
+            live &= live - 1;
+            Some(self.indices[lane])
+        })
+    }
 }
 
 struct Segment {
@@ -343,15 +383,8 @@ impl TravelPass {
         let mut first = 1.;
         let mut normal = Vec3::ZERO;
         for (_, segments) in self.bands.range(band(mid.x - range)..=band(mid.x + range)) {
-            for bounds in segments {
-                if (mid - bounds.midpoint)
-                    .abs()
-                    .cmpgt(extent + bounds.extent)
-                    .any()
-                {
-                    continue;
-                }
-                let prev = &self.segments[bounds.index];
+            for index in segments.iter().flat_map(|group| group.overlaps(mid, extent)) {
+                let prev = &self.segments[index];
                 let Some(other) = world.objects.get(&prev.id) else {
                     continue;
                 };
@@ -414,11 +447,10 @@ impl TravelPass {
             let midpoint = hull.center + delta * 0.5;
             let extent = span + delta.abs() * 0.5;
             self.widest = self.widest.max(extent.x);
-            self.bands.entry(band(midpoint.x)).or_default().push(SegmentBounds {
-                index: self.segments.len(),
-                midpoint,
-                extent,
-            });
+            SegmentGroup::append(
+                self.bands.entry(band(midpoint.x)).or_default(),
+                self.segments.len(), midpoint, extent,
+            );
             let vehicle = traffic.map(|shape| {
                 self.vehicles.push(shape);
                 self.vehicles.len() - 1
@@ -1049,6 +1081,27 @@ mod tests {
     use super::*;
 
     #[test]
+    fn packed_traces_match_scalar_contacts_in_insertion_order() {
+        let mut groups = Vec::new();
+        let mut paths = Vec::new();
+        for i in 0..71 {
+            let mid = Vec3::new((i % 9) as f32, (i % 3) as f32, (i / 4) as f32 * 10.);
+            let span = Vec3::new(1., 0.5, if i % 7 == 0 { 25. } else { 2. });
+            let index = i * 3 + 11;
+            SegmentGroup::append(&mut groups, index, mid, span);
+            paths.push((index, mid, span));
+            for z in [-4., 0., 4., 69., 80., 170., f32::NAN] {
+                let center = Vec3::new(3., 0., z);
+                let extent = Vec3::new(2., 0.5, 2.);
+                let expected = paths.iter().filter_map(|&(id, p, e)| {
+                    (!(center - p).abs().cmpgt(extent + e).any()).then_some(id)
+                });
+                assert!(groups.iter().flat_map(|g| g.overlaps(center, extent)).eq(expected));
+            }
+        }
+    }
+
+    #[test]
     fn stride_rejoins_after_braking_turns_and_uneven_footing() {
         use generals_sim::object::locomotor_motion::{LocomotorForceFacts, evaluate_locomotor_force_step};
         let mut pass = TravelPass::for_movers(2000);
@@ -1264,8 +1317,15 @@ mod tests {
         assert!((gap(&w) - 58.).abs() < 0.001, "gap {}", gap(&w));
         resolve(&mut w);
         assert!((gap(&w) - 58.).abs() < 0.001);
+        // Friendly tanks can raise their guns to pass. Opposing traffic
+        // must stop at the tip, but can still reverse out of contact.
+        w.objects.get_mut(&ObjectId(1)).unwrap().owner_player_id = Some(1);
+        w.objects.get_mut(&ObjectId(2)).unwrap().owner_player_id = Some(1);
         let a = &w.objects[&ObjectId(1)];
         let start = a.get_position();
+        assert!(!w.sweep_travel(a, start + Vec3::X, Vec3::X).blocked);
+        w.objects.get_mut(&ObjectId(2)).unwrap().owner_player_id = Some(2);
+        let a = &w.objects[&ObjectId(1)];
         assert!(w.sweep_travel(a, start + Vec3::X, Vec3::X).blocked);
         assert!(!w.sweep_travel(a, start - Vec3::X, -Vec3::X).blocked);
     }
@@ -1413,7 +1473,8 @@ mod tests {
     }
 
     #[test]
-    fn slow_mixed_traffic_respects_same_floor_stationary_bodies_in_both_directions() {
+    fn slow_mixed_traffic_respects_floor_and_vehicle_priority() {
+        use generals_sim::world_rules::MotionRules;
         for walking in [true, false] {
             for layer in [PathfindLayerEnum::Ground, PathfindLayerEnum::Top] {
                 let mut world = GameLogic::new();
@@ -1440,10 +1501,17 @@ mod tests {
                 let parked = make(2, start + Vec3::X * 4.5, !walking);
                 register_body(&mut world, parked);
                 let step = |w: &GameLogic| w.sweep_travel(&mover, start + Vec3::X, Vec3::X);
-                assert!(step(&world).blocked);
-                world.objects.get_mut(&ObjectId(2)).unwrap().pathfind_layer =
-                    PathfindLayerEnum::Bridge1 as u8;
-                assert!(!step(&world).blocked);
+                for rules in [MotionRules::Classic, MotionRules::Enhanced] {
+                    world.motion_rules = rules;
+                    world.objects.get_mut(&ObjectId(2)).unwrap().pathfind_layer = layer as u8;
+                    // Classic only sweeps fast traffic. At walking speed the
+                    // enhanced sweep makes the walker yield to the vehicle.
+                    assert_eq!(step(&world).blocked, walking && rules.enhanced(),
+                        "walking={walking}, layer={layer:?}, rules={rules:?}");
+                    world.objects.get_mut(&ObjectId(2)).unwrap().pathfind_layer =
+                        PathfindLayerEnum::Bridge1 as u8;
+                    assert!(!step(&world).blocked);
+                }
             }
         }
     }
