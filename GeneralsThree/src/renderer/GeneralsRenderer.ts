@@ -17,6 +17,7 @@ import { PostProcessPipeline } from './post/PostProcessPipeline.ts';
 import { PropAndTreeRenderer } from './props/PropAndTreeRenderer.ts';
 import { RoadAndBridgeRenderer } from './terrain/RoadAndBridgeRenderer.ts';
 import { TerrainRenderer, type TerrainDebugMode } from './terrain/TerrainRenderer.ts';
+import { CombatScene } from './vfx/CombatScene.ts';
 import { VfxRenderer } from './vfx/VfxRenderer.ts';
 import { SunShadow } from './SunShadow.ts';
 import { EffectLights } from './EffectLights.ts';
@@ -62,6 +63,7 @@ export class GeneralsRenderer {
   readonly water: WaterRenderer;
   readonly entities: EntityRenderer;
   readonly vfx: VfxRenderer;
+  readonly combat = new CombatScene();
   readonly post: PostProcessPipeline;
   readonly overlay: TacticalOverlayCanvas;
 
@@ -164,6 +166,7 @@ export class GeneralsRenderer {
       this.entities.group,
       this.placementGroup,
       this.vfx.group,
+      this.combat.ground.group,
     );
     this.scene.background = new THREE.Color(0x0b1524);
 
@@ -230,6 +233,7 @@ export class GeneralsRenderer {
     this.roads.build(world, (x, z) => this.terrain.sampleHeight(x, z), isLiveBridge);
     this.props.build(world.props, isLiveBridge, (x, z) => this.terrain.sampleHeight(x, z), world.heightmap);
     this.water.build(world, this.terrain.getHeightTexture());
+    this.combat.build(world, (x, z) => this.terrain.sampleHeight(x, z), this.fow, this.isWebGPU);
     this.vfx.buildSky(world, this.sunDir);
     this.entities.clear();
 
@@ -432,6 +436,7 @@ export class GeneralsRenderer {
     isLiveBridge: boolean,
     overrideAlpha?: number,
     frameMs = dt * 1000,
+    combatTick?: number,
   ): void {
     this.cameraCtrl.update(dt);
 
@@ -460,8 +465,7 @@ export class GeneralsRenderer {
       this.sunShadow.fit(this.sunLight, this.sunDir, this.cameraCtrl);
       if (frame) {
         this.fow.update(frame.fowGrid, frame.fowRevision, frame.fowShellBypass);
-        this.terrain.updateDynamicLights(frame.dynamicLights);
-        this.effectLights.update(frame.dynamicLights, this.camera);
+
         this.post.settings.bwMode = frame.cameraCommands.bwMode?.[0] ?? this.post.settings.bwMode;
         this.post.settings.fadeType = frame.cameraCommands.fadeType;
         this.post.settings.fadeDiffuse = frame.cameraCommands.fadeDiffuse;
@@ -471,7 +475,12 @@ export class GeneralsRenderer {
         this.lastSimulationFrame = frame.frame;
 
         const alpha = overrideAlpha ?? interpolator.alpha();
-        const effectDt = frame.simPaused ? 0 : dt * frame.simSpeed;
+        const tick = combatTick ?? frame.frame + (frame.simPaused ? 0 : alpha);
+        const effectDt = combatTick === undefined ? (frame.simPaused ? 0 : dt * frame.simSpeed)
+          : THREE.MathUtils.clamp(tick / 30 - this.combat.time, 0, 0.1);
+        this.combat.update(frame, tick, this.camera);
+        this.terrain.updateDynamicLights(this.combat.lights);
+        this.effectLights.update(this.combat.lights, this.camera);
         this.entities.reconcile(
           frame.objects,
           interpolator,
@@ -482,15 +491,16 @@ export class GeneralsRenderer {
           isLiveBridge,
           this.fow.enabled && !frame.fowShellBypass,
         );
-        this.vfx.ingestEvents(newTick ? frame.events : [], frame.particleSystems, effectDt);
-        this.vfx.update(effectDt, this.camera, frame.laserBeams, frame.sceneLines, frame.projectileStreams, frame.projectiles);
-        this.water.update(timeSeconds, this.sunDir, this.sunColor, this.lighting.sunIntensity, frame);
+        this.vfx.ingestEvents(newTick ? this.combat.residualEvents : [], this.combat.residualSystems, effectDt);
+        this.vfx.update(effectDt, this.camera, frame.laserBeams, frame.sceneLines, frame.projectileStreams,
+          this.combat.projectiles, this.combat, this.isWebGPU || !this.post.settings.enabled);
+        this.water.update(timeSeconds, this.sunDir, this.sunColor, this.lighting.sunIntensity, frame, this.combat.lights);
 
         if (this.isWebGPU) {
           this.scene.background = this.fogColor.clone();
           this.webgl.render(this.scene, this.camera);
         } else {
-          this.post.render(this.webgl, this.scene, this.camera);
+          this.post.render(this.webgl, this.scene, this.camera, this.combat, this.sunDir);
         }
         this.overlay.render(
           dt,
@@ -524,7 +534,7 @@ export class GeneralsRenderer {
     this.stats.drawCalls = this.mode === 'lab' || this.isWebGPU ? this.backend.info.render.calls : this.post.lastSceneDrawCalls;
     this.stats.triangles = this.mode === 'lab' || this.isWebGPU ? this.backend.info.render.triangles : this.post.lastSceneTriangles;
     this.stats.entityCount = this.entities.entityCount;
-    this.stats.particleCount = this.vfx.particleCount;
+    this.stats.particleCount = this.vfx.particleCount + this.combat.plumes.bodies.length;
     this.lastPerf = this.perf.record(frameMs, {
       backend: this.backendLabel,
       mode: this.mode,
@@ -544,6 +554,7 @@ export class GeneralsRenderer {
     this.water.dispose();
     this.entities.dispose();
     this.vfx.dispose();
+    this.combat.dispose();
     this.setPlacementPreview(null, null);
     this.sunLight.shadow.dispose();
     this.labSunLight.shadow.dispose();

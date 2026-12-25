@@ -3,6 +3,9 @@
 // procedural/authored sky dome.
 
 import * as THREE from 'three';
+import { CombatSprites, missileGeometry } from './CombatSprites.ts';
+import { missileScale } from './CombatHistory.ts';
+import type { CombatScene } from './CombatScene.ts';
 import type { InstancedW3DHandle, W3DModelCache } from '../../assets/W3DModelCache.ts';
 import type {
   WireEvent,
@@ -98,6 +101,7 @@ class SpriteBatch {
   }
 
   add(matrix: THREE.Matrix4, r: number, g: number, b: number, alpha: number): void {
+    if (this.mesh.count >= this.capacity) return;
     const i = this.mesh.count++;
     this.mesh.setMatrixAt(i, matrix);
     this.colors.setXYZW(i, r, g, b, alpha);
@@ -127,8 +131,9 @@ export class VfxRenderer {
   private skyMesh: THREE.Mesh | null = null;
   useStandardMaterials = false;
   private readonly particles: LiveParticle[] = [];
-  private readonly smoke = new SpriteBatch('smoke', MAX_PARTICLES);
-  private readonly glow = new SpriteBatch('glow', MAX_PARTICLES);
+  private readonly smoke = new SpriteBatch('smoke', 2400);
+  private readonly glow = new SpriteBatch('glow', 3200);
+  private readonly combatSprites = new CombatSprites(this.glow, this.smoke);
   private beams = new SpriteBatch('beam', 64);
   private readonly translucent: LiveParticle[] = [];
   private readonly dummy = new THREE.Object3D();
@@ -138,6 +143,8 @@ export class VfxRenderer {
   private readonly mid = new THREE.Vector3();
   private readonly beamMatrix = new THREE.Matrix4();
   private readonly projectileGroup = new THREE.Group();
+  private readonly missiles = new THREE.InstancedMesh(missileGeometry(),
+    new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.48, metalness: 0.18 }), 256);
   private readonly activeProjIds = new Set<number>();
   private readonly lookTarget = new THREE.Vector3();
   private readonly projGeo = new THREE.ConeGeometry(1.1, 4.8, 6);
@@ -152,11 +159,15 @@ export class VfxRenderer {
     this.group.name = 'vfx-root';
     this.projGeo.rotateX(Math.PI / 2);
 
-    this.group.add(this.beams.mesh, this.projectileGroup, this.smoke.mesh, this.glow.mesh);
+    this.missiles.name = 'vfx-missiles';
+    this.missiles.frustumCulled = false;
+    this.missiles.count = 0;
+    this.missiles.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    this.group.add(this.missiles, this.beams.mesh, this.projectileGroup, this.smoke.mesh, this.glow.mesh);
   }
 
   get particleCount(): number {
-    return this.particles.length;
+    return this.smoke.mesh.count + this.glow.mesh.count;
   }
 
   buildSky(world: WireWorld, sunDirection: THREE.Vector3): void {
@@ -325,8 +336,7 @@ export class VfxRenderer {
       else if (p.kind === 'debris') this.smoke.add(this.dummy.matrix, 0.075, 0.052, 0.04, opacity);
       else this.smoke.add(this.dummy.matrix, 0.085 + t * 0.15, 0.08 + t * 0.15, 0.085 + t * 0.15, opacity * 0.83);
     }
-    this.glow.flush();
-    this.smoke.flush();
+
   }
 
   update(
@@ -336,9 +346,14 @@ export class VfxRenderer {
     sceneLines: WireSceneLine[],
     streams: WireProjectileStream[],
     projectiles: WireProjectile[],
+    combat?: CombatScene,
+    spriteFallback = false,
   ): void {
     this.skyMesh?.position.copy(camera.position);
     this.updateParticles(dt, camera);
+    if (combat) this.combatSprites.update(camera, combat, spriteFallback);
+    this.glow.flush();
+    this.smoke.flush();
     let needed = sceneLines.length;
     for (const beam of lasers) needed += Math.max(1, beam.segments.length) * (beam.softEdge ? 2 : 1);
     for (const stream of streams) needed += Math.max(0, stream.points.length - 1);
@@ -368,6 +383,7 @@ export class VfxRenderer {
     }
     this.beams.flush();
 
+    this.missiles.count = 0;
     let fallbackCount = 0;
     const activeProjIds = this.activeProjIds;
     activeProjIds.clear();
@@ -422,6 +438,15 @@ export class VfxRenderer {
           });
         }
       }
+      const scale = missileScale(pr);
+      if (scale > 0 && this.missiles.count < this.missiles.instanceMatrix.count) {
+        this.dummy.position.set(...pr.position);
+        this.dummy.scale.setScalar(scale);
+        this.dummy.lookAt(this.lookTarget.set(...pr.velocity).add(this.dummy.position));
+        this.dummy.updateMatrix();
+        this.missiles.setMatrixAt(this.missiles.count++, this.dummy.matrix);
+        continue;
+      }
       let m = this.projectileGroup.children[fallbackCount++];
       if (!m) {
         m = new THREE.Mesh(this.projGeo, this.projMat);
@@ -434,6 +459,12 @@ export class VfxRenderer {
         pr.position[1] + pr.velocity[1],
         pr.position[2] + pr.velocity[2],
       );
+    }
+    this.missiles.visible = this.missiles.count > 0;
+    if (this.missiles.visible) {
+      this.missiles.instanceMatrix.clearUpdateRanges();
+      this.missiles.instanceMatrix.addUpdateRange(0, this.missiles.count * 16);
+      this.missiles.instanceMatrix.needsUpdate = true;
     }
     for (let i = fallbackCount; i < this.projectileGroup.children.length; i++) {
       this.projectileGroup.children[i].visible = false;
@@ -474,6 +505,7 @@ export class VfxRenderer {
       batch.mesh.count = 0;
       batch.flush();
     }
+    this.missiles.count = 0;
     this.projectileGroup.clear();
     for (const entry of this.projHandles.values()) {
       this.group.remove(entry.handle.root);
@@ -485,6 +517,9 @@ export class VfxRenderer {
 
   dispose(): void {
     this.resetEffects();
+    this.missiles.geometry.dispose();
+    this.missiles.material.dispose();
+    this.missiles.dispose();
     this.projGeo.dispose();
     this.projMat.dispose();
     this.smoke.dispose();

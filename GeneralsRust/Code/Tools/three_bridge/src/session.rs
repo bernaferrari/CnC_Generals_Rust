@@ -63,6 +63,7 @@ pub struct SimSession {
     selected_ids: Vec<u32>,
     next_command_id: u32,
     seed: u32,
+    missile_history: crate::combat::MissileHistory,
 }
 
 fn hash_bytes(bytes: &[u8]) -> u64 {
@@ -128,6 +129,7 @@ impl SimSession {
             selected_ids: Vec::new(),
             next_command_id: 100,
             seed: config.seed,
+            missile_history: Default::default(),
         };
 
         let pf = session.build_presentation_frame()?;
@@ -739,9 +741,16 @@ impl SimSession {
             });
         }
 
+        let seen = |p: Vec3| {
+            p.is_finite()
+                && (pf.fow_shell_bypass
+                    || pf.fow_grid.state_at_world_xy(p.x, p.z)
+                        == generals_main::fow_rendering::PresentationFowGrid::CELL_VISIBLE)
+        };
         let projectiles = pf
             .projectiles
             .iter()
+            .filter(|p| seen(p.position))
             .map(|p| WireProjectile {
                 id: p.id.0,
                 position: p.position.to_array(),
@@ -755,10 +764,12 @@ impl SimSession {
             })
             .collect();
 
+        let world = self.skirmish.logic();
+        let exhaust = crate::combat::suppressed_exhaust_ids(pf, world);
         let particle_systems = pf
             .particle_systems
             .iter()
-            .filter(|p| p.active)
+            .filter(|p| p.active && seen(p.position) && !exhaust.contains(&p.id))
             .map(|p| WireParticleSystem {
                 id: p.id,
                 kind: format!("{:?}", p.kind),
@@ -843,7 +854,15 @@ impl SimSession {
             })
             .collect();
 
-        let events = pf.events.iter().filter_map(map_event).collect();
+        let events = pf.events.iter()
+            .filter(|e| match e {
+                PresentationEvent::ParticleSystemSpawned { id, position, .. } => {
+                    seen(*position) && !exhaust.contains(id)
+                }
+                _ => true,
+            })
+            .filter_map(map_event)
+            .collect();
 
         let dynamic_lights: Vec<WireDynamicLight> = Vec::new();
 
@@ -956,6 +975,7 @@ impl SimSession {
             victory_label: pf.victory_label.clone(),
         };
 
+        let strikes = world.special_power_strikes();
         WireFrame {
             world_revision: self.world_revision,
             frame: pf.frame.0,
@@ -966,6 +986,13 @@ impl SimSession {
             fow_shell_bypass: pf.fow_shell_bypass,
             objects,
             projectiles,
+            nuclear_bursts: crate::combat::nuclear_bursts(strikes, pf.frame.0, &seen),
+            damage_fields: crate::combat::damage_fields(
+                strikes, world.toxin_tractor_registry(), pf.frame.0, &seen,
+            ),
+            ground_blasts: crate::combat::ground_blasts(strikes, pf.frame.0, &seen),
+            missile_wakes: self.missile_history.observe(self.world_revision, pf, &seen),
+            wind_xz: crate::combat::wind_xz(pf.world_env.terrain_motion),
             particle_systems,
             laser_beams,
             scene_lines,

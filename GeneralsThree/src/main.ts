@@ -4,6 +4,8 @@
 // (`?backend=webgpu`), and procedural offline prototype mode (`?demo=1`).
 
 import './styles.css';
+import { Vector3 } from 'three';
+import { combatPreview, EFFECTS, type PreviewKind } from './protocol/CombatPreview.ts';
 import { openingFocus } from './camera/OpeningView.ts';
 import { InputManager } from './input/InputManager.ts';
 import { EngineClient, FrameInterpolator } from './protocol/EngineClient.ts';
@@ -76,7 +78,7 @@ function showToast(text: string, level: 'info' | 'warn' = 'info'): void {
   window.setTimeout(() => el.remove(), 3500);
 }
 
-type AppMode = 'live' | 'pack' | 'trace' | 'demo';
+type AppMode = 'effects' | 'live' | 'pack' | 'trace' | 'demo';
 
 async function bootstrap(): Promise<void> {
   const params = new URLSearchParams(window.location.search);
@@ -100,6 +102,7 @@ async function bootstrap(): Promise<void> {
       // before the following position-only frame replaces them.
       if (frame.worldRevision !== currentWorld?.worldRevision) return;
       if (frame.fowGrid) renderer.fow.update(frame.fowGrid, frame.fowRevision, frame.fowShellBypass);
+      renderer.combat.history.observe(frame);
       currentFrame = frame;
       interpolator.pushFrame(frame);
     },
@@ -108,7 +111,7 @@ async function bootstrap(): Promise<void> {
       void reloadLiveWorld();
     },
     onConnectionChange: (connected) => {
-      if (appMode === 'pack' || appMode === 'trace') return;
+      if (timeline) return;
       if (connected) {
         appMode = 'live';
         hud.setModeLabel('live');
@@ -123,7 +126,7 @@ async function bootstrap(): Promise<void> {
 
   const renderer = await GeneralsRenderer.create(webglCanvas, overlayCanvas, client, backendPref);
 
-  const hasRealAssets = (): boolean => bridgeReachable || appMode === 'live' || appMode === 'pack';
+  const hasRealAssets = (): boolean => bridgeReachable || appMode === 'live' || !!client.activePack;
 
   function sendCommand(cmd: ClientCommand): void {
     if (appMode === 'live') {
@@ -198,8 +201,59 @@ async function bootstrap(): Promise<void> {
 
   // Must be created AFTER `new Hud(...)` because Hud initializes `hudRoot.innerHTML`.
   const timelineBar = new TimelineBar(hudRoot, () => {
-    void exitReplay();
-  });
+    if (appMode === 'effects' && client.activePack) void applyPack(client.activePack);
+    else void exitReplay();
+  }, (kind) => applyEffects(kind));
+
+  function applyEffects(kind: PreviewKind, tick?: number): void {
+    // Rehearse on an offline snapshot only. Never unshroud the live game.
+    const pack = client.activePack;
+    const world = pack?.world ?? demo.world;
+    const base = pack?.frames.at(-1) ?? demo.nextFrame();
+    if (renderer.mode !== 'battle') toggleMode('battle');
+    if (currentWorld !== world) {
+      renderer.loadWorld(world, hasRealAssets());
+      currentWorld = world;
+      inspector.syncLighting();
+    }
+    appMode = 'effects';
+    const { terrain, cameraCtrl } = renderer;
+    const { minX, maxX, minZ, maxZ } = terrain.worldBounds;
+    const [x, z] = !pack ? [360, 505] : /tournament.?desert/i.test(world.mapName) ? [1340, 1360]
+      : /lone.?eagle/i.test(world.mapName) ? [2620, 800] : [(minX + maxX) / 2, (minZ + maxZ) / 2];
+    const height = (x: number, z: number) => terrain.sampleHeight(x, z);
+    const frames = combatPreview(kind, base, new Vector3(x, height(x, z), z), height);
+    timeline = new TimelineController({ kind: 'pack', label: 'Combat preview', frames });
+    if (tick !== undefined && Number.isFinite(tick)) {
+      timeline.seek(tick);
+      timeline.setPlaying(false);
+    }
+    renderer.vfx.resetEffects();
+    renderer.combat.history.reset(frames);
+    renderer.fow.reset();
+    renderer.post.settings.bwMode = false;
+    currentFrame = timeline.sample().frame;
+    interpolator.reset();
+    interpolator.pushFrame(currentFrame);
+    const wide = kind === 'nuke' || kind === 'missile';
+    if (!pack) {
+      // The small procedural map ends just beyond the river valley.
+      renderer.lighting.fogEnd = 875;
+      renderer.applyLightingSettings();
+      inspector.syncLighting();
+    }
+    cameraCtrl.yaw = !pack ? -0.18 : wide ? 0.1 : 0.23;
+    cameraCtrl.pitch = kind === 'nuke' ? (pack ? 0.45 : 0.55) : wide ? 0.56 : 0.68;
+    cameraCtrl.distance = kind === 'nuke' ? 610 : wide ? 545 : 370;
+    cameraCtrl.focusAt(x - (kind === 'missile' ? 60 : 0), z - (kind === 'nuke' ? (pack ? 134 : 97) : wide ? 72 : 15));
+    hud.minimap.setBounds(terrain.worldBounds);
+    hud.setMapName(world.mapName);
+    hud.setMaps([], world.mapPath);
+    hud.setModeLabel('effects');
+    hud.setReplayActive(true);
+    timelineBar.attach(timeline, kind);
+    inspector.setOpen(false);
+  }
 
   async function applyTrace(trace: ParsedTrace): Promise<void> {
     client.setActivePack(null);
@@ -237,6 +291,7 @@ async function bootstrap(): Promise<void> {
     interpolator.reset();
     const { frame } = timeline.sample();
     renderer.loadWorld(pack.world, true, openingFocus(pack.world, frame));
+    renderer.combat.history.reset(pack.frames);
     inspector.syncLighting();
     hud.minimap.setBounds(renderer.terrain.worldBounds);
     hud.setMapName(pack.manifest.mapName);
@@ -280,19 +335,23 @@ async function bootstrap(): Promise<void> {
   }
 
   async function exitReplay(): Promise<void> {
+    const exiting = timeline;
+    const reachable = await client.probe();
+    if (exiting !== timeline) return;
+    if (reachable) {
+      await reloadLiveWorld(exiting);
+      if (!timeline) client.connectWs();
+      return;
+    }
+    clearReplay();
+    activateDemo();
+  }
+
+  function clearReplay(): void {
     timeline = null;
     timelineBar.attach(null);
     hud.setReplayActive(false);
     client.setActivePack(null);
-    const reachable = await client.probe();
-    if (reachable) {
-      appMode = 'live';
-      hud.setModeLabel('live');
-      await reloadLiveWorld();
-      client.connectWs();
-    } else {
-      activateDemo();
-    }
   }
 
   const inspector = new PrototypeInspector(
@@ -301,6 +360,7 @@ async function bootstrap(): Promise<void> {
     client,
     (mode) => toggleMode(mode),
     {
+      onPreviewEffects: () => applyEffects('nuke'),
       onLoadTraceFile: (file) => void loadTraceFile(file),
       onLoadSampleTrace: () => void applyTrace(createSampleFormationTrace()),
       onLoadPackFolder: (files) => void loadPackFolder(files),
@@ -364,11 +424,25 @@ async function bootstrap(): Promise<void> {
     onPlacementCancel: () => cancelPlacement(),
   });
 
-  async function reloadLiveWorld(): Promise<void> {
+  async function reloadLiveWorld(exiting: TimelineController | null = null): Promise<void> {
     try {
-      const world = await client.fetchWorld();
-      const frame = await client.fetchFrame();
-      if (appMode !== 'live') return;
+      let world = await client.fetchWorld();
+      let frame = await client.fetchFrame();
+      if (world.worldRevision !== frame.worldRevision) {
+        world = await client.fetchWorld();
+        frame = await client.fetchFrame();
+      }
+      // Demo and live sessions can have the same world revision. Keep the
+      // replay active until both live snapshots are ready to swap together.
+      if (timeline !== exiting || (!exiting && appMode !== 'live')) return;
+      if (world.worldRevision !== frame.worldRevision) {
+        throw new Error('Map changed while loading the live frame.');
+      }
+      if (exiting) {
+        clearReplay();
+        appMode = 'live';
+        hud.setModeLabel('live');
+      }
       currentWorld = world;
       interpolator.reset();
       renderer.loadWorld(world, true, openingFocus(world, frame));
@@ -431,7 +505,7 @@ async function bootstrap(): Promise<void> {
       timeline.advance(dt);
       const sampled = timeline.sample();
       currentFrame = sampled.frame;
-      if (appMode === 'pack') {
+      if (timeline.source.kind === 'pack') {
         interpolator.setReplayPair(sampled.frame, sampled.nextFrame);
         overrideAlpha = sampled.alpha;
       } else {
@@ -454,7 +528,7 @@ async function bootstrap(): Promise<void> {
       simTime += dt * (currentFrame?.simSpeed ?? 1);
     }
     const animationTime = renderer.mode === 'lab' ? now / 1000 : simTime;
-    renderer.renderFrame(dt, animationTime, currentFrame, interpolator, hasRealAssets(), overrideAlpha, frameMs);
+    renderer.renderFrame(dt, animationTime, currentFrame, interpolator, hasRealAssets(), overrideAlpha, frameMs, timeline?.tick);
     hud.update(currentFrame, renderer.stats, renderer.terrain.minimapCanvas, {
       canvas: renderer.fow.shroudCanvas,
       bounds: renderer.fow.shroudGridBounds,
@@ -483,6 +557,7 @@ async function bootstrap(): Promise<void> {
     openBattle: () => toggleMode('battle'),
     inspectModel: (name: string) => inspector.inspectModel(name),
     loadTrace: (json: unknown) => applyTrace(parseFrameTrace(json)),
+    previewEffects: applyEffects,
     loadSampleTrace: () => applyTrace(createSampleFormationTrace()),
     loadPackUrl: (url: string) => loadPackUrl(url),
     exitReplay: () => exitReplay(),
@@ -501,7 +576,11 @@ async function bootstrap(): Promise<void> {
   // A self-contained pack must never queue live assets during startup.
   bridgeReachable = !packParam && await client.probe();
 
-  if (packParam) {
+  const effect = EFFECTS.find(kind => kind === params.get('effects'));
+  if (effect) {
+    if (packParam) await loadPackUrl(packParam);
+    applyEffects(effect, params.has('tick') ? Number(params.get('tick')) : undefined);
+  } else if (packParam) {
     await loadPackUrl(packParam);
     if (!currentWorld) activateDemo();
   } else if (traceParam === 'sample') {

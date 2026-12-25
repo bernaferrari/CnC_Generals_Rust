@@ -1,6 +1,7 @@
 // Docked bottom-center timeline scrubber bar for deterministic replay of
 // `generals.frame_trace.v2` traces and `generals.scene_pack.v1` offline packs.
 
+import { EFFECTS, type PreviewKind } from '../protocol/CombatPreview.ts';
 import type { TimelineController } from '../protocol/TracePlayer.ts';
 
 export class TimelineBar {
@@ -8,18 +9,20 @@ export class TimelineBar {
   private readonly playBtn: HTMLButtonElement;
   private readonly slider: HTMLInputElement;
   private readonly frameLabel: HTMLElement;
+  private readonly effectSelect: HTMLSelectElement;
   private readonly sourceLabel: HTMLElement;
   private readonly speedSelect: HTMLSelectElement;
   private readonly loopCheck: HTMLInputElement;
   private timeline: TimelineController | null = null;
   private dragging = false;
 
-  constructor(root: HTMLElement, private readonly onExit: () => void) {
+  constructor(root: HTMLElement, private readonly onExit: () => void, onEffect: (kind: PreviewKind) => void) {
     this.el = document.createElement('div');
     this.el.className = 'timeline-bar interactive hidden';
     this.el.innerHTML = `
       <div class="timeline-top">
         <span class="timeline-source" id="tl-source">Replay</span>
+        <select class="hud-select" id="tl-effect" aria-label="Combat effect" hidden></select>
         <span class="timeline-frame" id="tl-frame">0 / 0</span>
         <label class="timeline-loop"><input type="checkbox" id="tl-loop" checked /> Loop</label>
         <button class="hud-btn" id="tl-exit">Exit Replay</button>
@@ -40,6 +43,13 @@ export class TimelineBar {
     `;
     root.appendChild(this.el);
 
+    this.effectSelect = this.el.querySelector('#tl-effect')!;
+    const labels: Record<PreviewKind, string> = {
+      nuke: 'Nuclear strike', missile: 'Missile volley', explosion: 'Chain reaction',
+      toxin: 'Toxin clouds', radiation: 'Radiation',
+    };
+    for (const kind of EFFECTS) this.effectSelect.add(new Option(labels[kind], kind));
+    this.effectSelect.addEventListener('change', () => onEffect(EFFECTS[this.effectSelect.selectedIndex]));
     this.playBtn = this.el.querySelector('#tl-play')!;
     this.slider = this.el.querySelector('#tl-slider')!;
     this.frameLabel = this.el.querySelector('#tl-frame')!;
@@ -86,7 +96,10 @@ export class TimelineBar {
     });
   }
 
-  attach(timeline: TimelineController | null): void {
+  attach(timeline: TimelineController | null, effect?: PreviewKind): void {
+    this.effectSelect.hidden = !effect;
+    this.sourceLabel.hidden = !!effect;
+    if (effect) this.effectSelect.value = effect;
     this.timeline = timeline;
     if (!timeline) {
       this.el.classList.add('hidden');

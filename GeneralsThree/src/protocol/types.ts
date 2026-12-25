@@ -161,6 +161,42 @@ export interface WireFog {
   end: number;
 }
 
+/** World-space coordinates are Y-up. All combat clocks count 30 Hz logic ticks. */
+export interface WireNuclearBurst {
+  id: number;
+  center: [number, number, number];
+  elapsedTicks: number;
+  lifetimeTicks: number;
+  frontRadius: number;
+  frontStrength: number;
+}
+
+export interface WireDamageField {
+  /** IDs are unique within a kind. */
+  id: number;
+  kind: 'radiation' | 'toxin';
+  toxinTier?: 'anthrax' | 'gamma';
+  center: [number, number, number];
+  radius: number;
+  spawnFrame: number;
+  expiresFrame: number;
+}
+
+export interface WireMissileWake {
+  id: number;
+  /** Visual width for a missile actor, retained after its flight ends. */
+  scale?: number;
+  /** Visible nozzle positions, oldest first, with absolute frame numbers. */
+  points: [x: number, y: number, z: number, frame: number][];
+}
+
+export interface WireGroundBlast {
+  id: number;
+  center: [number, number, number];
+  radius: number;
+  spawnFrame: number;
+}
+
 export interface WireFrame {
   worldRevision: number;
   frame: number;
@@ -171,6 +207,12 @@ export interface WireFrame {
   fowShellBypass: boolean;
   objects: WireObject[];
   projectiles: WireProjectile[];
+  nuclearBursts?: WireNuclearBurst[];
+  damageFields?: WireDamageField[];
+  missileWakes?: WireMissileWake[];
+  groundBlasts?: WireGroundBlast[];
+  /** Air velocity along X and Z in world units per second. */
+  windXz?: [number, number];
   particleSystems: WireParticleSystem[];
   laserBeams: WireLaserBeam[];
   sceneLines: WireSceneLine[];

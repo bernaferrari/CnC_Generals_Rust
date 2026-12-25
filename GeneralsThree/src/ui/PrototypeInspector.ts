@@ -21,6 +21,7 @@ export interface ReplayInspectorCallbacks {
   onLoadTraceFile: (file: File) => void;
   onLoadSampleTrace: () => void;
   onLoadPackFolder: (files: FileList) => void;
+  onPreviewEffects: () => void;
   onLoadLocalPack: () => void;
   onRunBenchmark: () => Promise<string>;
 }
@@ -175,7 +176,8 @@ export class PrototypeInspector {
         <div class="insp-section">
           <div class="insp-section-title">Trace &amp; Offline Pack Replay</div>
           <div class="insp-btn-stack">
-            <button class="hud-btn primary" id="insp-sample-trace">Load Sample Trace (300f)</button>
+            <button class="hud-btn primary" id="insp-effects">Preview Combat Effects</button>
+            <button class="hud-btn" id="insp-sample-trace">Load Sample Trace (300f)</button>
             <button class="hud-btn" id="insp-open-trace">Open Trace JSON (.json)</button>
             <input type="file" id="insp-trace-file" accept=".json,application/json" style="display:none" />
             <button class="hud-btn" id="insp-local-pack">Load Local Lone Eagle Pack</button>
@@ -273,6 +275,7 @@ export class PrototypeInspector {
     this.panel.querySelector('#insp-use-webgl2')!.addEventListener('click', () => switchBackend('webgl2'));
     this.panel.querySelector('#insp-use-webgpu')!.addEventListener('click', () => switchBackend('webgpu'));
     this.panel.querySelector('#insp-sample-trace')!.addEventListener('click', () => this.replayCb.onLoadSampleTrace());
+    this.panel.querySelector('#insp-effects')!.addEventListener('click', () => this.replayCb.onPreviewEffects());
     this.panel.querySelector('#insp-local-pack')!.addEventListener('click', () => this.replayCb.onLoadLocalPack());
 
     const traceInput = this.panel.querySelector('#insp-trace-file') as HTMLInputElement;

@@ -220,6 +220,16 @@ pub struct WireFrame {
     pub fow_shell_bypass: bool,
     pub objects: Vec<WireObject>,
     pub projectiles: Vec<WireProjectile>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub nuclear_bursts: Vec<WireNuclearBurst>,
+    /// An empty list distinguishes a clear battlefield from a legacy pack.
+    pub damage_fields: Vec<WireDamageField>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub missile_wakes: Vec<WireMissileWake>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub ground_blasts: Vec<WireGroundBlast>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub wind_xz: Option<[f32; 2]>,
     pub particle_systems: Vec<WireParticleSystem>,
     pub laser_beams: Vec<WireLaserBeam>,
     pub scene_lines: Vec<WireSceneLine>,
@@ -233,6 +243,47 @@ pub struct WireFrame {
     pub fow_revision: u64,
     pub camera_commands: WireCameraCommands,
     pub hud: WireHud,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WireNuclearBurst {
+    pub id: u32,
+    pub center: [f32; 3],
+    pub elapsed_ticks: u32,
+    pub lifetime_ticks: u32,
+    pub front_radius: f32,
+    pub front_strength: f32,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WireDamageField {
+    pub id: u64,
+    pub kind: &'static str,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub toxin_tier: Option<&'static str>,
+    pub center: [f32; 3],
+    pub radius: f32,
+    pub spawn_frame: u32,
+    pub expires_frame: u32,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct WireMissileWake {
+    pub id: u32,
+    pub scale: f32,
+    /// Y-up nozzle positions and absolute logic ticks, oldest first.
+    pub points: Vec<(f32, f32, f32, u32)>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WireGroundBlast {
+    pub id: u64,
+    pub center: [f32; 3],
+    pub radius: f32,
+    pub spawn_frame: u32,
 }
 
 #[derive(Debug, Clone, Serialize)]

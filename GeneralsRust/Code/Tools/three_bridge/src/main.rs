@@ -4,6 +4,7 @@
 //! renderer.
 
 mod assets;
+mod combat;
 mod pack;
 mod server;
 mod session;
@@ -160,6 +161,8 @@ mod tests {
                 let hm = world.heightmap.as_ref().unwrap();
                 assert!(hm.width > 64 && hm.height > 64, "unexpected heightmap size {}x{}", hm.width, hm.height);
                 assert!(!frame.objects.is_empty(), "expected live objects on Lone Eagle");
+                let json = serde_json::to_value(frame.as_ref()).expect("serialize first frame");
+                assert_eq!(json["damageFields"], serde_json::json!([]));
 
                 let next = session.tick_and_snapshot(true, &mut assets).expect("advance tick");
                 assert_eq!(next.frame, frame.frame + 1);

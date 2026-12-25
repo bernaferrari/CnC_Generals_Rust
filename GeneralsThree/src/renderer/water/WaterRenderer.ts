@@ -110,7 +110,8 @@ export class WaterRenderer {
     });
   }
 
-  update(time: number, sunDir: THREE.Vector3, sunColor: THREE.Color, sunIntensity = 1, frame?: WireFrame): void {
+  update(time: number, sunDir: THREE.Vector3, sunColor: THREE.Color, sunIntensity = 1, frame?: WireFrame,
+    lights = frame?.dynamicLights ?? []): void {
     if (!(this.material instanceof THREE.ShaderMaterial)) return;
     const u = this.material.uniforms;
     u.uTime.value = time * this.settings.waveSpeed;
@@ -123,7 +124,7 @@ export class WaterRenderer {
     u.uLightCount.value = 0;
     u.uRotorCount.value = 0;
     if (!frame) return;
-    for (const light of frame.dynamicLights) {
+    for (const light of lights) {
       if (u.uLightCount.value >= MAX_LIGHTS) break;
       const i = u.uLightCount.value++;
       u.uLightPos.value[i].set(...light.position, light.radius);

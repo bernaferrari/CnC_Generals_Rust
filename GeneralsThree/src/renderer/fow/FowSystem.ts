@@ -18,6 +18,7 @@ export class FowSystem {
   private lastRevision = -1;
   enabled = true;
   private activeFromEngine = false;
+  private visibleThreshold = 191;
   private shellBypass = false;
   shroudCanvas: HTMLCanvasElement | null = null;
   shroudGridBounds: { minX: number; minZ: number; sizeX: number; sizeZ: number } | null = null;
@@ -58,6 +59,7 @@ export class FowSystem {
       if (w > 0 && h > 0 && r8.length >= w * h) {
         this.lastRevision = revision;
         this.activeFromEngine = fowGrid.active;
+        this.visibleThreshold = (fowGrid.clearAlpha + fowGrid.fogAlpha) * 0.5;
         const [r, g, b] = fowGrid.shroudColor;
         this.uniforms.uShroudTint.value.setRGB(r / 255, g / 255, b / 255);
         if (this.texture.image.width !== w || this.texture.image.height !== h || this.texture.format !== THREE.RedFormat) {
@@ -104,6 +106,18 @@ export class FowSystem {
       }
     }
     this.uniforms.uShroudActive.value = this.enabled && this.activeFromEngine && !shellBypass ? 1 : 0;
+  }
+
+  // Light and smoke can spill across cell boundaries. Cull the source first
+  // so an out-of-sight launch cannot reveal an opponent's position.
+  visibleAt(x: number, z: number): boolean {
+    const u = this.uniforms;
+    if (u.uShroudActive.value === 0) return true;
+    const { data, width, height } = this.texture.image;
+    const ix = Math.floor((x - u.uShroudOrigin.value.x) * width / u.uShroudSize.value.x);
+    const iz = Math.floor((z - u.uShroudOrigin.value.y) * height / u.uShroudSize.value.y);
+    return ix >= 0 && ix < width && iz >= 0 && iz < height &&
+      (data as Uint8Array)[iz * width + ix] >= this.visibleThreshold;
   }
 
   setEnabled(enabled: boolean): void {

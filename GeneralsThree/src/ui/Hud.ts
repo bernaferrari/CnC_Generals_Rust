@@ -172,8 +172,9 @@ export class Hud {
     this.setModeLabel(live ? 'live' : 'demo');
   }
 
-  setModeLabel(mode: 'live' | 'pack' | 'trace' | 'demo'): void {
+  setModeLabel(mode: 'effects' | 'live' | 'pack' | 'trace' | 'demo'): void {
     const map: Record<typeof mode, [string, string]> = {
+      effects: ['EFFECTS PREVIEW', 'trace'],
       live: ['LIVE RUST BRIDGE', 'live'],
       pack: ['OFFLINE PACK', 'pack'],
       trace: ['TRACE REPLAY', 'trace'],
