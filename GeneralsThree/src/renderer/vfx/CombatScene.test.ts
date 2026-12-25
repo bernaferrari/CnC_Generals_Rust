@@ -71,7 +71,7 @@ describe('combat effects', () => {
     const { frames, scene, go, dispose } = setup('toxin');
     go(140);
     expect(scene.fields.map(f => f.kind)).toEqual(['toxin', 'anthrax', 'gamma']);
-    go(345);
+    go(1355);
     expect(scene.fields.map(f => f.kind)).toEqual(['anthrax', 'gamma']);
     const old = { ...frames[0], damageFields: undefined, particleSystems: [
       { id: 321, active: true, kind: 'Poison', templateName: 'PoisonFieldUpgradedLarge', fxListName: '',
@@ -110,11 +110,11 @@ describe('combat effects', () => {
     history.sample({ ...base, frame: 75 });
     expect(history.strikes[0].start).toBe(6);
     expect(history.trailScales.get(8)).toBe(3.5);
-    history.sample({ ...base, frame: 756 });
+    history.sample({ ...base, frame: 1356 });
     expect(history.strikes).toHaveLength(0);
-    history.observe({ ...base, frame: 757, groundBlasts: [{ id: 7, center: [15, 5, 20], spawnFrame: 757, radius: 8 }] });
+    history.observe({ ...base, frame: 1357, groundBlasts: [{ id: 7, center: [15, 5, 20], spawnFrame: 1357, radius: 8 }] });
     expect(history.strikes).toHaveLength(1);
-    history.sample({ ...base, worldRevision: base.worldRevision + 1, frame: 758 });
+    history.sample({ ...base, worldRevision: base.worldRevision + 1, frame: 1358 });
     expect(history.strikes).toHaveLength(0);
   });
 

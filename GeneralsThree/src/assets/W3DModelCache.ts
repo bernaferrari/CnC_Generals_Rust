@@ -3,6 +3,7 @@
 // procedural fallback silhouettes for offline/loading states.
 
 import * as THREE from 'three';
+import { damageBase, damageModel } from './DamageModels.ts';
 import { infantryPose } from './InfantryPose.ts';
 import { buildFallbackParts, type FallbackPart } from './FallbackModel.ts';
 import {
@@ -47,12 +48,31 @@ export class W3DModelCache {
   private readonly rawCache = new Map<string, Promise<WireW3DModel | null>>();
   private readonly fallbackCache = new Map<string, FallbackPart[]>();
   private readonly geometryCache = new Map<WireW3DModel, THREE.BufferGeometry[]>();
+  private readonly damageVariants = new Map<string, Promise<string[]>>();
   private source: EngineClient['activePack'];
 
   constructor(client: EngineClient, textures: TextureCache) {
     this.client = client;
     this.source = client.activePack;
     this.textures = textures;
+  }
+
+  async loadRubble(key: string, color: WireObject['teamColor']): Promise<InstancedW3DHandle | null> {
+    const source = this.client.activePack;
+    const base = damageBase(key);
+    if (!base) return null;
+    let names = source?.manifest.models;
+    if (!names) {
+      let pending = this.damageVariants.get(base);
+      if (!pending) {
+        pending = this.client.fetchModelList(base).catch(() => []);
+        this.damageVariants.set(base, pending);
+      }
+      names = await pending;
+    }
+    if (source !== this.client.activePack) return null;
+    const rubble = damageModel(key, 'R', names);
+    return rubble ? this.instantiate(rubble, color) : null;
   }
 
   async loadModelData(name: string): Promise<WireW3DModel | null> {
@@ -481,5 +501,6 @@ export class W3DModelCache {
     }
     this.fallbackCache.clear();
     this.rawCache.clear();
+    this.damageVariants.clear();
   }
 }

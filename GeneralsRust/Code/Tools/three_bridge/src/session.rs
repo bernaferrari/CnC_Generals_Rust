@@ -64,6 +64,42 @@ pub struct SimSession {
     next_command_id: u32,
     seed: u32,
     missile_history: crate::combat::MissileHistory,
+    destruction_history: crate::destruction::DestructionHistory,
+}
+
+/// Compare map X/Y with the presentation's horizontal X/Z. Ground vehicles
+/// may have moved from the authored location to a pathfinding cell at spawn.
+fn matches_map_placement(
+    actor: &generals_main::presentation_frame::RenderableObject,
+    x: f32,
+    z: f32,
+    heading: Option<f32>,
+    world_min: [f32; 3],
+) -> bool {
+    use generals_main::game_logic::{KindOf, PathfindingGrid};
+    use generals_sim::pathfinding::PATHFIND_CELL_SIZE_F as CELL;
+
+    let pos = actor.position;
+    if (pos.x - x).abs() < 2.5 && (pos.z - z).abs() < 2.5 {
+        return true;
+    }
+    if !actor.kind_of.contains(&KindOf::Vehicle)
+        || actor.kind_of.contains(&KindOf::Shrubbery)
+        || heading.is_some_and(|angle| (angle - actor.orientation).cos() < 0.99999)
+    {
+        return false;
+    }
+
+    // PathfindingGrid::snap_position rounds even footprints to a corner
+    // with a 5% inset. Odd footprints use the center of their current cell.
+    let (_, centered) = PathfindingGrid::radius_and_center(actor.selection_radius, CELL);
+    let snap = |coord: f32, origin: f32| {
+        let adjusted = if centered { coord } else { coord + CELL * 0.5 };
+        let cell = ((adjusted - origin) / CELL).trunc();
+        origin + (cell + if centered { 0.5 } else { 0.05 }) * CELL
+    };
+    (pos.x - snap(x, world_min[0])).abs() < 0.01
+        && (pos.z - snap(z, world_min[2])).abs() < 0.01
 }
 
 fn hash_bytes(bytes: &[u8]) -> u64 {
@@ -130,6 +166,7 @@ impl SimSession {
             next_command_id: 100,
             seed: config.seed,
             missile_history: Default::default(),
+            destruction_history: Default::default(),
         };
 
         let pf = session.build_presentation_frame()?;
@@ -148,6 +185,30 @@ impl SimSession {
 
     pub fn install_root(&self) -> Option<&Path> {
         self.shared_assets.install_root()
+    }
+
+    /// The offline preview starts from the final recorded pose. Resolve its
+    /// defenses against the same host tick, outside the live frame loop.
+    pub(crate) fn attach_preview_defenses(&self, frame: &mut WireFrame) {
+        use crate::wire::WirePreviewDefense;
+        use generals_main::game_logic::{armor::adjust_damage, combat::DamageType};
+
+        let logic = self.skirmish.logic();
+        for actor in &mut frame.objects {
+            let Some(object) = logic.host_object(ObjectId(actor.id)) else {
+                continue;
+            };
+            let shape = object.thing().geometry.shape.as_ref();
+            actor.preview_defense = Some(Box::new(WirePreviewDefense {
+                explosion: adjust_damage(object, DamageType::Explosive, 1.0),
+                flame: adjust_damage(object, DamageType::Flame, 1.0),
+                radiation: adjust_damage(object, DamageType::Radiation, 1.0),
+                toxin: adjust_damage(object, DamageType::Toxin, 1.0),
+                airborne: object.is_significantly_above_terrain(),
+                center_height: shape.map(|g| g.center_height()),
+                sphere_radius: shape.map(|g| g.bounding_sphere_radius()),
+            }));
+        }
     }
 
     pub fn status(&self, assets: &BridgeAssets) -> WireStatus {
@@ -260,11 +321,13 @@ impl SimSession {
         };
 
         // Avoid duplicating objects that are already live in `pf.objects` (buildings, windmills, pubs, etc.).
-        let existing_positions: Vec<(String, f32, f32)> = pf
-            .objects
-            .iter()
-            .map(|o| (o.template_name.to_ascii_lowercase(), o.position.x, o.position.z))
-            .collect();
+        let mut live_by_template: HashMap<String, Vec<_>> = HashMap::new();
+        for actor in pf.objects.iter() {
+            live_by_template
+                .entry(actor.template_name.to_ascii_lowercase())
+                .or_default()
+                .push(actor);
+        }
 
         let heightmap = pf.world_env.runtime_heightmap.as_ref();
         let sample_ground_y = |x: f32, z: f32| -> f32 {
@@ -333,8 +396,10 @@ impl SimSession {
             }
             let wx = obj.position.x;
             let wz = obj.position.y;
-            let already_live = existing_positions.iter().any(|(et, ex, ez)| {
-                *et == t_lower && (ex - wx).abs() < 2.5 && (ez - wz).abs() < 2.5
+            let already_live = live_by_template.get(&t_lower).is_some_and(|actors| {
+                actors.iter().any(|actor| {
+                    matches_map_placement(actor, wx, wz, obj.rotation, pf.world_env.world_min)
+                })
             });
             if already_live {
                 continue;
@@ -687,6 +752,9 @@ impl SimSession {
                 id: u.id.0,
                 template_name: u.template_name.clone(),
                 model_key: u.model_key.clone(),
+                preview_defense: None,
+                is_tree: raw.is_some_and(crate::destruction::is_tree),
+                ash: (u.ash > 0.).then_some(u.ash),
                 draw_models,
                 position: u.position.to_array(),
                 orientation: u.orientation,
@@ -987,9 +1055,8 @@ impl SimSession {
             objects,
             projectiles,
             nuclear_bursts: crate::combat::nuclear_bursts(strikes, pf.frame.0, &seen),
-            damage_fields: crate::combat::damage_fields(
-                strikes, world.toxin_tractor_registry(), pf.frame.0, &seen,
-            ),
+            damage_fields: crate::combat::damage_fields(world, pf.frame.0, &seen),
+            destructions: self.destruction_history.observe(self.world_revision, pf, &seen),
             ground_blasts: crate::combat::ground_blasts(strikes, pf.frame.0, &seen),
             missile_wakes: self.missile_history.observe(self.world_revision, pf, &seen),
             wind_xz: crate::combat::wind_xz(pf.world_env.terrain_motion),

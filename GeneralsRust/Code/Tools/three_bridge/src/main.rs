@@ -5,6 +5,7 @@
 
 mod assets;
 mod combat;
+mod destruction;
 mod pack;
 mod server;
 mod session;
@@ -163,6 +164,8 @@ mod tests {
                 assert!(!frame.objects.is_empty(), "expected live objects on Lone Eagle");
                 let json = serde_json::to_value(frame.as_ref()).expect("serialize first frame");
                 assert_eq!(json["damageFields"], serde_json::json!([]));
+                assert!(json["objects"].as_array().unwrap().iter()
+                    .all(|actor| actor.get("previewDefense").is_none()));
 
                 let next = session.tick_and_snapshot(true, &mut assets).expect("advance tick");
                 assert_eq!(next.frame, frame.frame + 1);
@@ -236,7 +239,7 @@ mod tests {
                 let _ = std::fs::remove_dir_all(&out);
                 let config = BridgeConfig {
                     retail_root: None,
-                    map_path: None,
+                    map_path: Some("maps/tournament desert/tournament desert.map".into()),
                     seed: 42,
                     start_paused: true,
                     demo_orders: false,
@@ -251,6 +254,34 @@ mod tests {
                 assert!(out.join("manifest.json").is_file());
                 assert!(out.join("world.json").is_file());
                 assert!(out.join("frames.json").is_file());
+                // Two of these vehicles snap more than four world units from
+                // their authored position. A duplicate prop survives a kill.
+                let read_json = |name: &str| -> serde_json::Value {
+                    serde_json::from_slice(&std::fs::read(out.join(name)).unwrap()).unwrap()
+                };
+                let world = read_json("world.json");
+                let frames = read_json("frames.json");
+                let props = world["props"].as_array().unwrap();
+                let actors = frames[0]["objects"].as_array().unwrap();
+                assert!(props.iter().any(|p| p["isTree"] == true));
+                for name in ["CarTaxiCab02", "ForkliftSmall"] {
+                    assert!(actors.iter().any(|o| o["templateName"] == name));
+                    assert!(!props.iter().any(|p| p["templateName"] == name));
+                }
+                let (last, earlier) = frames.as_array().unwrap().split_last().unwrap();
+                for frame in earlier {
+                    assert!(frame["objects"].as_array().unwrap().iter()
+                        .all(|actor| actor.get("previewDefense").is_none()));
+                }
+                let warehouse = last["objects"].as_array().unwrap().iter()
+                    .find(|o| o["templateName"] == "IndustrialBuilding01").unwrap();
+                let defense = &warehouse["previewDefense"];
+                assert_eq!(defense["airborne"], false);
+                for key in ["explosion", "flame", "radiation", "toxin"] {
+                    assert!(defense[key].is_number(), "missing armor response for {key}");
+                }
+                assert!(defense["centerHeight"].as_f64().unwrap() > 0.0);
+                assert!(defense["sphereRadius"].as_f64().unwrap() > 0.0);
                 println!(
                     "EXPORT SMOKE OK: {} frames, {} models, {} textures, {} bytes",
                     manifest.frame_count,

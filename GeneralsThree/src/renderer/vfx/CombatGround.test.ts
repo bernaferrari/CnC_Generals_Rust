@@ -4,6 +4,7 @@ import { OfflineDemoProvider } from '../../protocol/OfflineDemoProvider.ts';
 import { encodeInt16, type WireWorld } from '../../protocol/types.ts';
 import { FowSystem } from '../fow/FowSystem.ts';
 import { CombatGround, FIELD_COLORS } from './CombatGround.ts';
+import { CombatPlumes } from './CombatPlumes.ts';
 import type { CombatBlast, CombatField } from './CombatScene.ts';
 
 const demo = new OfflineDemoProvider();
@@ -87,7 +88,7 @@ describe('combat ground', () => {
     fow.dispose();
   });
 
-  it('separates radioactive fallout from liquid toxins and replays a drifting shower of embers', () => {
+  it('separates radioactive fallout from liquid toxins and replays the motes by simulation time', () => {
     const fow = new FowSystem();
     const ground = new CombatGround();
     ground.build(world, height, fow, false);
@@ -95,16 +96,73 @@ describe('combat ground', () => {
     ground.update([], [radiation], 2);
     const film = ground.group.getObjectByName('field-radiation') as Mark;
     expect(film.material.uniforms.uFallout.value).toBe(true);
+    const grid = film.material.uniforms.uGrid.value as THREE.DataTexture;
+    const released = vi.spyOn(grid, 'dispose');
     const motes = ground.group.getObjectByName('field-motes') as THREE.InstancedMesh;
     const snapshot = () => motes.instanceMatrix.array.slice(0, motes.count * 16);
     const shower = snapshot();
     expect(motes.count).toBeGreaterThan(0);
+    expect(motes.count).toBeLessThanOrEqual(Math.floor(4 + .3 * field.radius));
     ground.update([], [{ ...radiation, age: 2.5 }], 2.5);
     expect(snapshot()).not.toEqual(shower);
     ground.update([], [radiation], 2);
     expect(snapshot()).toEqual(shower);
+    expect(film.material.uniforms.uGrid.value).toBe(grid);
+    ground.dispose();
+    expect(released).toHaveBeenCalledOnce();
+    fow.dispose();
+  });
+
+  it('casts more ionization tracks at high doses and none in safe or flooded cells', () => {
+    const fow = new FowSystem();
+    const ground = new CombatGround();
+    ground.build(world, height, fow, false);
+    const rays = ground.group.getObjectByName('fallout-tracks') as THREE.InstancedMesh;
+    const ash = ground.group.getObjectByName('fallout-ash') as THREE.InstancedMesh;
+    const counts = (dose: number) => {
+      const radiation = { ...field, kind: 'radiation' as const, radius: 200, strength: 1 - Math.exp(-1.6 * dose) };
+      ground.update([], [radiation], 3);
+      return [rays.count, ash.count];
+    };
+    expect(counts(.09)).toEqual([0, 0]);
+    const [few] = counts(.4);
+    const [many, flakes] = counts(2);
+    expect(few).toBeGreaterThan(0);
+    expect(many).toBeGreaterThan(3 * few);
+    expect(many).toBeLessThanOrEqual(1400);
+    expect(flakes).toBeGreaterThan(0);
+    // This 8-unit source lies wholly in the river, south of the bridge.
+    ground.update([], [{ ...field, kind: 'radiation', radius: 8, position: new THREE.Vector3(8, 4, 25) }], 3);
+    expect(rays.count).toBe(0);
+    expect(ash.count).toBe(0);
+    const film = ground.group.getObjectByName('field-radiation') as Mark;
+    expect(film.material.uniforms.uGrid.value.image.data.some((v: number) => v !== 0)).toBe(false);
     ground.dispose();
     fow.dispose();
+  });
+
+  it('keeps fallout out of the vapour pass and anchors poison banks to the site across emitter changes', () => {
+    const plumes = new CombatPlumes();
+    plumes.begin(() => 15);
+    plumes.field({ ...field, kind: 'radiation' }, 3);
+    plumes.field({ ...field, strength: .02 }, 3);
+    expect(plumes.bodies).toHaveLength(0);
+    plumes.field(field, 3);
+    expect(plumes.bodies).toHaveLength(Math.floor(5 + .13 * field.radius));
+    const snapshot = [...plumes.bodies];
+    for (const b of snapshot) {
+      expect(b.vapour).toBe(true);
+      expect(b.center.y).toBeCloseTo(15 + .55 * b.radii.y);
+      expect(b.color.g).toBeGreaterThan(b.color.r);
+      expect(b.color.b).toBeLessThan(.3);
+      expect(b.emission.getHex()).toBe(0);
+    }
+    plumes.begin(() => 15);
+    plumes.field({ ...field, id: 931, age: .03 }, 3);
+    expect(plumes.bodies).toEqual(snapshot);
+    plumes.begin(() => 15);
+    plumes.field(field, 4);
+    expect(plumes.bodies[0].center).not.toEqual(snapshot[0].center);
   });
 
   it('follows the bridge pressure front beyond the damage radius and can switch to WebGPU', () => {
@@ -119,7 +177,9 @@ describe('combat ground', () => {
     expect(mark.geometry.boundingBox!.max.x).toBeGreaterThan(burst.position.x + 235);
     expect(mark.material.uniforms.uFront.value).toBeCloseTo(235 / 180);
     expect(mark.material.uniforms.uPressure.value).toBe(.68);
-    ground.update([{ ...burst, age: 25 }], [], 25);
+    ground.update([{ ...burst, age: 33 }], [], 33);
+    expect(mark.material.uniforms.uStrength.value).toBeGreaterThan(.5);
+    ground.update([{ ...burst, age: 45 }], [], 45);
     expect(mark.parent).toBeNull();
     ground.build(world, height, fow, true);
     ground.update([blast], [field], 2);

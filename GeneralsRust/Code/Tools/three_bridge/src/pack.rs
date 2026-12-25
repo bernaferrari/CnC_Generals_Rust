@@ -47,6 +47,45 @@ fn sanitize_filename(name: &str) -> String {
         .collect()
 }
 
+// A short replay may only show an intact building, or just its construction
+// scaffold (e.g. UBBarracks_A4). Derive the common W3D stem before looking
+// up the damage states that the viewer may need later.
+fn structure_stem(key: &str) -> &str {
+    let leaf = key.trim().rsplit(['/', '\\']).next().unwrap_or_default();
+    let stem = leaf.split('.').next().unwrap_or_default();
+    let Some((base, suffix)) = stem.rsplit_once('_') else {
+        return stem;
+    };
+    let suffix = suffix.to_ascii_uppercase();
+    let state = suffix.strip_suffix('G').unwrap_or(&suffix);
+    let state = state
+        .strip_prefix(['D', 'E', 'R'])
+        .or_else(|| state.strip_prefix("A4"))
+        .or_else(|| state.strip_prefix("A6"))
+        .unwrap_or(state);
+    if matches!(state, "" | "S" | "N" | "SN" | "NS") {
+        base
+    } else {
+        stem
+    }
+}
+
+fn damage_variants(stem: &str, snow: bool, night: bool) -> impl Iterator<Item = String> + '_ {
+    // Civilian night snow uses _DSN while faction buildings often use _DNS.
+    // Some rubble has only a snow or plain version even on a night map.
+    let suffixes: &[&str] = match (snow, night) {
+        (true, true) => &["SN", "NS", "S", "N", ""],
+        (true, false) => &["S", ""],
+        (false, true) => &["N", ""],
+        (false, false) => &[""],
+    };
+    ["D", "E", "R"].into_iter().flat_map(move |damage| {
+        suffixes
+            .iter()
+            .map(move |weather| format!("{stem}_{damage}{weather}"))
+    })
+}
+
 pub fn export_scene_pack(
     out_dir: &Path,
     config: &BridgeConfig,
@@ -69,6 +108,9 @@ pub fn export_scene_pack(
     for _ in 1..count {
         let next = session.tick_and_snapshot(true, &mut assets)?;
         frames.push((*next).clone());
+    }
+    if let Some(last) = frames.last_mut() {
+        session.attach_preview_defenses(last);
     }
 
     // Collect every unique model key referenced across all frames and static map props.
@@ -96,6 +138,7 @@ pub fn export_scene_pack(
             model_keys.insert(if snow && assets.has_model_stem(&winter) { winter } else { key });
         }
     }
+    let mut structures = BTreeSet::new();
     for frame in &frames {
         for projectile in &frame.projectiles {
             if !projectile.model_key.trim().is_empty() {
@@ -103,15 +146,28 @@ pub fn export_scene_pack(
             }
         }
         for obj in &frame.objects {
-            if !obj.model_key.trim().is_empty() {
-                model_keys.insert(obj.model_key.trim().to_string());
-            }
-            for dm in &obj.draw_models {
-                if !dm.model_key.trim().is_empty() {
-                    model_keys.insert(dm.model_key.trim().to_string());
+            for key in std::iter::once(&obj.model_key)
+                .chain(obj.draw_models.iter().map(|dm| &dm.model_key))
+            {
+                if !key.trim().is_empty() {
+                    model_keys.insert(key.trim().to_string());
+                    if obj.is_structure {
+                        structures.insert(structure_stem(key));
+                    }
                 }
             }
         }
+        for loss in &frame.destructions {
+            if loss.is_structure {
+                structures.insert(structure_stem(&loss.model_key));
+            }
+        }
+    }
+    for stem in structures.into_iter().filter(|s| !s.is_empty()) {
+        model_keys.extend(
+            damage_variants(stem, world.is_snow, world.is_night)
+                .filter(|key| assets.has_model_stem(key)),
+        );
     }
 
     let mut total_bytes: u64 = 0;
@@ -223,4 +279,28 @@ pub fn export_scene_pack(
         (manifest.total_bytes as f64) / (1024.0 * 1024.0)
     );
     Ok(manifest)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn structure_stems_preserve_names_and_strip_known_states() {
+        assert_eq!(structure_stem("art/W3D/CBIndWhs01_dsng.W3D"), "CBIndWhs01");
+        assert_eq!(structure_stem("UBBarracks_A4"), "UBBarracks");
+        assert_eq!(structure_stem("ABPwrPlant_A6SN"), "ABPwrPlant");
+        assert_eq!(structure_stem("ABBtCmdHQ_A7"), "ABBtCmdHQ_A7");
+        assert_eq!(structure_stem("Custom_Tower.Custom_Tower"), "Custom_Tower");
+    }
+
+    #[test]
+    fn damage_models_follow_map_weather_and_keep_plain_fallbacks() {
+        let day = damage_variants("CBIndWhs01", false, false).collect::<Vec<_>>();
+        assert_eq!(day, ["CBIndWhs01_D", "CBIndWhs01_E", "CBIndWhs01_R"]);
+        let winter = damage_variants("X", true, true).collect::<BTreeSet<_>>();
+        for key in ["X_DSN", "X_DNS", "X_ES", "X_EN", "X_RS", "X_R"] {
+            assert!(winter.contains(key));
+        }
+    }
 }

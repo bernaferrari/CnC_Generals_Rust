@@ -4,7 +4,7 @@ import * as THREE from 'three';
 import { MAX_BODIES, type GasBody } from './CombatVolumes.ts';
 import type { CombatBlast, CombatField } from './CombatScene.ts';
 import type { TrailPoint } from './CombatHistory.ts';
-import { FIELD_COLORS } from './CombatGround.ts';
+import { fieldSeed, fieldChance } from './CombatDebris.ts';
 
 const { smoothstep, clamp } = THREE.MathUtils;
 const grow = (t: number, rate: number) => 1 - Math.exp(-t * rate);
@@ -13,6 +13,13 @@ const cold = new THREE.Color(0, 0, 0);
 const soot = new THREE.Color(0.072, 0.061, 0.057);
 const ash = new THREE.Color(0.48, 0.43, 0.39);
 const steam = new THREE.Color(0.82, 0.89, 0.96);
+// GameClient/effects/particle_field.rs Taint::colors, in linear light.
+// Toxic clouds are yellow-green at all three tiers. The motes distinguish them.
+const vapour = {
+  toxin: [new THREE.Color(.44, .64, .13), new THREE.Color(.70, .90, .40)],
+  anthrax: [new THREE.Color(.34, .54, .10), new THREE.Color(.62, .84, .30)],
+  gamma: [new THREE.Color(.50, .58, .08), new THREE.Color(.80, .88, .30)],
+};
 const dust = {
   sand: new THREE.Color(0.64, 0.42, 0.21), earth: new THREE.Color(0.29, 0.225, 0.16),
   snow: new THREE.Color(0.89, 0.93, 1), water: steam, concrete: new THREE.Color(0.51, 0.47, 0.44),
@@ -45,7 +52,7 @@ export class CombatPlumes {
 
   private put(center: THREE.Vector3, width: number, height: number, color: THREE.Color,
     emission: THREE.Color, density: number, noise: number, seed: number,
-    shape?: Pick<GasBody, 'ring' | 'roll' | 'axis'>): void {
+    shape?: Pick<GasBody, 'ring' | 'roll' | 'axis' | 'vapour'>): void {
     if (density < 0.025 || width < 0.18 || height < 0.18 || !this.remaining) return;
     this.bodies.push({ center, radii: new THREE.Vector3(width, height, width), color, emission,
       density, noise, seed: hash(seed) * 100, groundY: this.terrain(center.x, center.z), ...shape });
@@ -162,25 +169,46 @@ export class CombatPlumes {
     }
   }
 
-  field(f: CombatField): void {
-    const { position, age, id, strength, radius: r, kind } = f;
-    const tint = FIELD_COLORS[kind];
-    const radiation = kind === 'radiation';
-    const gas = tint.clone().lerp(steam, radiation ? 0.34 : 0.16);
-    const glow = tint.clone().multiplyScalar(radiation ? 0.34 : 0.23);
-    // Sample overlapping puffs along the actual bed. Lower pockets hold more
-    // gas, and the center remains anchored to the simulation's damage field.
-    for (let j = 0; j < 12; j++) {
-      const phase = j * 2.4 + hash(id) + age * 0.125;
-      const d = r * 0.79 * Math.sqrt(j / 12);
-      const p = shift(position, 0, this.wind, 0.4 * Math.sin(age * 0.73 + j));
-      p.x += Math.cos(phase) * d;
-      p.z += Math.sin(phase) * d;
-      const ground = this.terrain(p.x, p.z);
-      const pool = clamp((position.y - ground) / r * 2, -0.44, 0.64);
-      const h = Math.min(r, 100) * (0.12 + 0.053 * Math.sin(age + j * 1.2) + 0.077 * pool) * (radiation ? 0.72 : 1.12);
-      p.y = ground + 0.47 * h + 0.6;
-      this.put(p, r * (0.39 + 0.063 * Math.sin(phase * 3)), h, gas, glow, strength * (radiation ? 0.17 : 0.62) * (1 + pool), 0.73, id + j);
+  field(f: CombatField, time = f.age): void {
+    // Fallout has settled. Only the chemical fields have a bank of vapour.
+    const { position, strength, kind } = f;
+    if (kind === 'radiation' || strength < .03) return;
+    const radius = clamp(f.radius, 6, 150);
+    const seed = fieldSeed(position);
+    const [dense, thin] = vapour[kind];
+    const count = Math.min(17, Math.floor(5 + radius * .13));
+    const each = radius * 1.55 / Math.sqrt(count);
+    const drift = this.wind.clone().clampLength(0, 10).multiplyScalar(.01 * each);
+    const base = this.terrain(position.x, position.z);
+    const start = 6.28 * fieldChance(seed, 0, 1);
+    for (let i = 0; i < count && this.remaining; ++i) {
+      const out = radius * .92 * Math.sqrt((i + .35) / count);
+      const turn = i * 2.39996 + start;
+      const a = 6.28 * fieldChance(seed, i, 2), b = 6.28 * fieldChance(seed, i, 3);
+      let dx = Math.cos(turn) * out + Math.sin(time * .23 + a) * each * .30 + drift.x;
+      let dz = Math.sin(turn) * out + Math.cos(time * .19 + b) * each * .30 + drift.z;
+      // Approximate Rust's air transmission with sampled terrain. A ridge
+      // holds the gas on its near side even if the far hollow is deep.
+      for (const t of [.25, .5, .75]) {
+        if (this.terrain(position.x + dx * t, position.z + dz * t) > base + 4) {
+          dx *= .3;
+          dz *= .3;
+          break;
+        }
+      }
+      const x = position.x + dx, z = position.z + dz;
+      const level = this.terrain(x, z);
+      if (Math.abs(level - base) > .5 * radius + 8) continue;
+      const pool = clamp((base - level) / 14, -.7, .7);
+      const wide = each * (.85 + .35 * fieldChance(seed, i, 4)) * (1 + .06 * Math.sin(time * .4 + b));
+      const high = (5 + .13 * Math.min(radius, 60)) * (.7 + .6 * fieldChance(seed, i, 5)) * (1 + .4 * pool);
+      const edge = 1 - .55 * smoothstep(out / radius, .45, 1);
+      const tau = 1.7 * strength * edge * (1 + pool);
+      const color = dense.clone().lerp(thin, .35 + .5 * fieldChance(seed, i, 6));
+      // CombatVolumes divides by the shortest radius. Match the Rust
+      // extinction coefficient tau / (2 * high), including small puddles.
+      this.put(new THREE.Vector3(x, level + .55 * high, z), wide, high, color, cold,
+        tau * Math.min(wide, high) / (2 * high), 0, seed + i, { vapour: true });
     }
   }
 

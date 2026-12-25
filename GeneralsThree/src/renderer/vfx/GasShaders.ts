@@ -59,7 +59,7 @@ export const gasFragment = /* glsl */ `
   struct Body {
     vec4 center;   // xyz position, w ring radius
     vec4 size;     // xyz radii, w extinction coefficient
-    vec4 tint;     // rgb linear albedo, w turbulence
+    vec4 tint;     // rgb linear albedo, w turbulence (2 for heavy vapour)
     vec4 fire;     // rgb linear radiance, w stable phase
     vec4 path;     // xyz trail half-vector, w ring roll
   };
@@ -199,7 +199,8 @@ export const gasFragment = /* glsl */ `
         float radius = min(b.size.x, min(b.size.y, b.size.z));
         vec3 q = grainPoint(b, surface + uSun * (sunSpan.x + chord * 0.5), radius);
         float cloud = textureLod(uBillows, q, 1.0).r;
-        shadow += b.size.w * max(0.0, fill - b.tint.a * (1.0 - cloud)) * chord * 0.29;
+        float erosion = b.tint.a > 1.0 ? 0.42 : b.tint.a;
+        shadow += b.size.w * max(0.0, fill - erosion * (1.0 - cloud)) * chord * 0.29;
       }
       if ((entry.y & 4) != 0) {
         vec3 delta = b.center.xyz - surface;
@@ -228,6 +229,9 @@ export const gasFragment = /* glsl */ `
       vec3 p = eye + ray * at;
       float extinction = 0.0;
       vec3 source = vec3(0.0);
+      vec4 vapour = vec4(0.0);
+      vec3 composition = vec3(0.0);
+      float mistShadow = 0.0;
       float nextStart = finish;
       for (int i = 0; i < count; ++i) {
         if (at < spans[i].x) {
@@ -242,6 +246,16 @@ export const gasFragment = /* glsl */ `
         if (fill <= 0.0) continue;
         float radius = min(b.size.x, min(b.size.y, b.size.z));
         float roughness = b.tint.a;
+        if (roughness > 1.0) {
+          // Rust's gas_volume.wgsl uses mass-weighted extinction and tint.
+          // Neighbouring sources share air instead of each lighting a sphere.
+          float mass = fill * b.size.w;
+          vapour += mass * vec4(1.0, b.size.w, fill * fill, q.y);
+          composition += mass * b.tint.rgb;
+          vec3 sampleSun = q + uSun * (max(2.0, radius * 0.42) * 1.4) / b.size.xyz;
+          mistShadow += max(0.0, 1.0 - dot(sampleSun, sampleSun)) * radius * b.size.w;
+          continue;
+        }
         vec3 coord = grainPoint(b, p, radius);
         float lod = clamp(log2(stepLength * 2.5 / radius), 0.0, 2.0);
         float lobe = billow(coord, lod);
@@ -276,6 +290,29 @@ export const gasFragment = /* glsl */ `
         float sigma = matter * b.size.w;
         extinction += sigma;
         source += sigma * lit;
+      }
+      if (vapour.x > 0.00001) {
+        // One gently lifting world-space fold across the entire bank. Its
+        // large grain and gradual transition differ from rolling blast smoke.
+        float sigma = vapour.y / vapour.x;
+        float core = pow(vapour.z / max(0.000001, sigma), 1.0 / 3.0);
+        vec3 pos = p - vec3(0.0, uTime * 4.0, 0.0);
+        vec3 broad = textureLod(uBillows, pos / 104.0, 0.0).rgb;
+        vec3 fine = textureLod(uBillows, pos / 33.0 + broad.g * 0.10, 1.0).rgb;
+        float lobe = smoothstep(0.20, 0.80, dot(broad.rg, vec2(0.58, 0.24)) + fine.r * 0.18);
+        float bite = (1.0 - lobe) * 0.94 * 0.38 + fine.b * 0.16;
+        float matter = smoothstep(0.0, 0.85, core - bite) * smoothstep(0.0, 0.38, core);
+        lobe = mix(lobe, 0.8, 0.7);
+        vec2 toward = textureLod(uBillows, (pos + uSun * 7.5) / 104.0, 1.0).rg;
+        float shade = smoothstep(0.2, 0.8, dot(toward, vec2(0.64, 0.36)));
+        float facing = smoothstep(-0.6, 0.6, lobe - shade);
+        float tau = 1.45 * 0.42 * mistShadow;
+        float direct = max(exp(-tau), 0.34 * exp(-0.18 * tau)) * mix(0.3, 1.3, facing);
+        float rise = clamp(0.62 + 0.5 * vapour.w / vapour.x, 0.0, 1.0);
+        vec3 air = mix(vec3(0.18, 0.15, 0.14), vec3(0.45, 0.53, 0.64), rise);
+        vec3 light = vec3(1.1, 1.01, 0.87) * direct * phase + air * mix(0.46, 1.06, lobe);
+        extinction += sigma * matter;
+        source += light * composition * (sigma * matter / vapour.x);
       }
       if (extinction > 0.00001) {
         float absorbed = 1.0 - exp(-extinction * stepLength);

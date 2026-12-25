@@ -1,8 +1,11 @@
 import * as THREE from 'three';
 import type { WireFrame, WireParticleSystem, WireProjectile } from '../../protocol/types.ts';
+import { DestructionHistory } from './DestructionHistory.ts';
 import type { CombatField } from './CombatScene.ts';
 
 export type EventKind = 'nuclear' | 'atomic' | 'fuel' | 'blast' | 'napalm' | 'muzzle' | 'hit';
+// Scorched earth remains after the radioactive field has dissipated.
+export const NUCLEAR_SCAR_SECONDS = 45;
 type Point = [number, number, number];
 export interface Detonation {
   id: number;
@@ -76,6 +79,7 @@ export function coversCombatEffect(name: string): boolean {
 // Keep time in logical frames. A stalled browser can skip over the entire
 // flash packet. Ingest every delivered tick and sample it later for display.
 export class CombatHistory {
+  readonly destruction = new DestructionHistory();
   readonly strikes: Detonation[] = [];
   readonly fields = new Map<string, FieldSource>();
   readonly trails = new Map<number, TrailPoint[]>();
@@ -92,10 +96,11 @@ export class CombatHistory {
     this.fields.clear();
     this.trails.clear();
     this.trailScales.clear();
+    this.destruction.reset();
   }
 
-  // Reconstruct the finite window on seeks, including one-shot events from
-  // old scene packs. Forward playback visits each recorded packet only once.
+  // Rebuild from the start on a backward seek. Debris and toppled trees
+  // outlive the particles that caused them. Forward playback is incremental.
   sample(frame: WireFrame): void {
     if (frame.frame === this.previous && frame.worldRevision === this.world) return;
     const frames = this.recording;
@@ -106,7 +111,7 @@ export class CombatHistory {
     if (frame.frame < this.previous || this.world !== frame.worldRevision) this.reset(frames);
     while (this.index + 1 < frames.length && frames[this.index + 1].frame <= frame.frame) {
       const next = frames[++this.index];
-      if (next.frame >= frame.frame - 750) this.observe(next);
+      this.observe(next);
     }
   }
 
@@ -143,10 +148,13 @@ export class CombatHistory {
       if (radius > old.radius) {
         old.kind = kind;
         old.radius = radius;
+        this.destruction.blast(old);
       }
       return;
     }
-    this.strikes.push({ id, position, radius, start, kind });
+    const strike = { id, position, radius, start, kind };
+    this.strikes.push(strike);
+    this.destruction.blast(strike);
     if (this.strikes.length > 384) {
       const small = this.strikes.findIndex(s => s.kind !== 'nuclear');
       this.strikes.splice(Math.max(0, small), 1);
@@ -176,9 +184,10 @@ export class CombatHistory {
     if (this.previous > tick || (this.world >= 0 && this.world !== frame.worldRevision)) this.reset(this.recording);
     this.previous = tick;
     this.world = frame.worldRevision;
+    this.destruction.observe(frame);
     for (let i = this.strikes.length - 1; i >= 0; i--) {
       const s = this.strikes[i];
-      const life = s.kind === 'nuclear' ? 750 : s.kind === 'muzzle' ? 17 : s.kind === 'hit' ? 35 : 360;
+      const life = s.kind === 'nuclear' ? 30 * NUCLEAR_SCAR_SECONDS : s.kind === 'muzzle' ? 17 : s.kind === 'hit' ? 35 : 360;
       if (tick - s.start >= life) this.strikes.splice(i, 1);
     }
     for (const [key, field] of this.fields) if (tick >= field.end) this.fields.delete(key);
@@ -212,6 +221,9 @@ export class CombatHistory {
       } else if (e.kind === 'objectDestroyed' || (e.kind === 'damageApplied' && e.destroyed)) {
         const id = e.kind === 'objectDestroyed' ? e.objectId : e.targetId;
         const obj = frame.objects.find(o => o.id === id);
+        // A sale can also remove an object. New bridges report genuine
+        // structure losses separately, including their last visible pose.
+        if (obj?.isStructure && frame.destructions && !frame.destructions.some(d => d.id === id)) continue;
         if (obj && (obj.isStructure || /vehicle|aircraft/i.test(obj.objectType))) {
           this.strike(obj.id, obj.position, tick, 'blast', obj.isStructure ? 62 : 32);
         }

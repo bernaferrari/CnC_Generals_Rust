@@ -33,7 +33,10 @@ function foliageGeometry(shrub: boolean): THREE.BufferGeometry {
   return mergeGeometries(parts);
 }
 
-export function buildDemoVegetation(props: WireWorldProp[]): THREE.InstancedMesh<THREE.BufferGeometry, THREE.MeshStandardMaterial>[] {
+export function buildDemoVegetation<P extends WireWorldProp>(
+  props: P[],
+  register?: (mesh: THREE.InstancedMesh, instances: P[]) => void,
+): THREE.InstancedMesh<THREE.BufferGeometry, THREE.MeshStandardMaterial>[] {
   const batches: THREE.InstancedMesh<THREE.BufferGeometry, THREE.MeshStandardMaterial>[] = [];
   const pivot = new THREE.Object3D();
   for (const shrub of [false, true]) {
@@ -51,6 +54,7 @@ export function buildDemoVegetation(props: WireWorldProp[]): THREE.InstancedMesh
       const tint = Math.sin(prop.orientation) * 0.14;
       mesh.setColorAt(index, new THREE.Color(1 + tint, 1 + tint * 0.45, 1 - tint));
     });
+    register?.(mesh, group);
     batches.push(mesh);
   }
   return batches;

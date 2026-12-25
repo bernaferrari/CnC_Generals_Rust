@@ -167,6 +167,7 @@ export class GeneralsRenderer {
       this.placementGroup,
       this.vfx.group,
       this.combat.ground.group,
+      this.combat.ruins.group,
     );
     this.scene.background = new THREE.Color(0x0b1524);
 
@@ -233,6 +234,7 @@ export class GeneralsRenderer {
     this.roads.build(world, (x, z) => this.terrain.sampleHeight(x, z), isLiveBridge);
     this.props.build(world.props, isLiveBridge, (x, z) => this.terrain.sampleHeight(x, z), world.heightmap);
     this.water.build(world, this.terrain.getHeightTexture());
+    this.combat.ruins.reset(isLiveBridge ? this.modelCache : undefined);
     this.combat.build(world, (x, z) => this.terrain.sampleHeight(x, z), this.fow, this.isWebGPU);
     this.vfx.buildSky(world, this.sunDir);
     this.entities.clear();
@@ -479,6 +481,7 @@ export class GeneralsRenderer {
         const effectDt = combatTick === undefined ? (frame.simPaused ? 0 : dt * frame.simSpeed)
           : THREE.MathUtils.clamp(tick / 30 - this.combat.time, 0, 0.1);
         this.combat.update(frame, tick, this.camera);
+        this.props.updateDestruction(this.combat.history.destruction.propDamage);
         this.terrain.updateDynamicLights(this.combat.lights);
         this.effectLights.update(this.combat.lights, this.camera);
         this.entities.reconcile(
@@ -490,6 +493,7 @@ export class GeneralsRenderer {
           (x, z) => this.terrain.sampleHeight(x, z),
           isLiveBridge,
           this.fow.enabled && !frame.fowShellBypass,
+          this.combat.history.destruction.collapsing,
         );
         this.vfx.ingestEvents(newTick ? this.combat.residualEvents : [], this.combat.residualSystems, effectDt);
         this.vfx.update(effectDt, this.camera, frame.laserBeams, frame.sceneLines, frame.projectileStreams,

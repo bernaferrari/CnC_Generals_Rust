@@ -8,6 +8,7 @@ import type { W3DModelCache } from '../../assets/W3DModelCache.ts';
 import { projectShroud } from '../fow/ProjectedShroud.ts';
 import type { FowSystem } from '../fow/FowSystem.ts';
 import { buildDemoVegetation } from './DemoVegetation.ts';
+import { PropDestruction, type IndexedProp, type PropDamage } from './PropDestruction.ts';
 import {
   decodeFloat32,
   decodeUint32,
@@ -15,6 +16,8 @@ import {
   type WireW3DModel,
   type WireWorldProp,
 } from '../../protocol/types.ts';
+
+export type { PropDamage } from './PropDestruction.ts';
 
 function isTransientFxMesh(name: string, texName: string, isAdditive: boolean): boolean {
   const leaf = (name.trim().split('.').pop() ?? name).trim().toLowerCase();
@@ -47,6 +50,7 @@ export class PropAndTreeRenderer {
   private buildToken = 0;
   private _propCount = 0;
   private _batchCount = 0;
+  private readonly destruction = new PropDestruction();
 
   constructor(
     private readonly modelCache: W3DModelCache,
@@ -74,8 +78,9 @@ export class PropAndTreeRenderer {
     if (!props || props.length === 0) return;
 
     const token = ++this.buildToken;
-    const grouped = new Map<string, WireWorldProp[]>();
-    for (const p of props) {
+    this.destruction.reset(sampleHeight);
+    const grouped = new Map<string, IndexedProp[]>();
+    for (const [index, p] of props.entries()) {
       const key = p.modelKey.trim();
       if (!key) continue;
       const texKey = (p.textureOverride ?? '').trim().toLowerCase();
@@ -87,9 +92,9 @@ export class PropAndTreeRenderer {
       }
       if (sampleHeight && heightmap) {
         const y = propElevation(p.position, sampleHeight, heightmap);
-        list.push({ ...p, position: [p.position[0], y, p.position[2]] });
+        list.push({ ...p, index, position: [p.position[0], y, p.position[2]] });
       } else {
-        list.push(p);
+        list.push({ ...p, index });
       }
     }
 
@@ -106,8 +111,13 @@ export class PropAndTreeRenderer {
     }
   }
 
-  private addFallbackTrees(instances: WireWorldProp[]): void {
-    for (const mesh of buildDemoVegetation(instances.filter(p => p.isTree))) {
+  /** The complete set of currently damaged props. Omitted props are restored. */
+  updateDestruction(damage: readonly PropDamage[]): void {
+    this.destruction.update(damage);
+  }
+
+  private addFallbackTrees(instances: IndexedProp[]): void {
+    for (const mesh of buildDemoVegetation(instances, (batch, props) => this.destruction.register(batch, props))) {
       if (this.fow) projectShroud(mesh.material, this.fow);
       this.group.add(mesh);
       this.disposables.push(mesh, mesh.geometry, mesh.material);
@@ -118,7 +128,7 @@ export class PropAndTreeRenderer {
   private async buildModelGroup(
     token: number,
     modelKey: string,
-    instances: WireWorldProp[],
+    instances: IndexedProp[],
   ): Promise<void> {
     const data = await this.modelCache.loadModelData(modelKey);
     if (token !== this.buildToken) return;
@@ -132,7 +142,7 @@ export class PropAndTreeRenderer {
   private emitInstancedMeshes(
     token: number,
     data: WireW3DModel,
-    instances: WireWorldProp[],
+    instances: IndexedProp[],
   ): void {
     const pivots = data.hierarchy?.pivots ?? [];
     const meshBoneMap = new Map<string, number>();
@@ -277,7 +287,7 @@ export class PropAndTreeRenderer {
 
       instMesh.instanceMatrix.needsUpdate = true;
       if (instMesh.instanceColor) instMesh.instanceColor.needsUpdate = true;
-      instMesh.computeBoundingSphere();
+      this.destruction.register(instMesh, instances);
 
       this.group.add(instMesh);
       this.disposables.push(instMesh, geo, mat);
@@ -287,6 +297,7 @@ export class PropAndTreeRenderer {
 
   clear(): void {
     this.buildToken++;
+    this.destruction.reset();
     while (this.group.children.length > 0) {
       this.group.remove(this.group.children[0]);
     }

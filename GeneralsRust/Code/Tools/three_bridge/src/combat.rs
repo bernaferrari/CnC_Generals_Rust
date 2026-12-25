@@ -1,7 +1,9 @@
 //! Read-only, local-player combat observations for the web renderer.
 //! Keep host coordinates (Y up), not the particle renderer's Z-up convention.
 use crate::wire::{WireDamageField, WireGroundBlast, WireMissileWake, WireNuclearBurst};
-use generals_main::game_logic::host_toxin_tractor::{AnthraxFieldTier, HostToxinTractorRegistry};
+use generals_main::game_logic::host_toxin_tractor::{
+    AnthraxFieldTier, HostToxinTractorRegistry, TOXIN_MED_FIELD_TICK_FRAMES,
+};
 use generals_main::game_logic::{CombatParticleKind, GameLogic};
 use generals_main::presentation_frame::{
     PresentationFrame, PresentationProjectile, PresentationTerrainMotion,
@@ -11,8 +13,8 @@ use generals_sim::damage::DeathOutcome;
 use generals_sim::environment::atmosphere::{BREEZE_SPEED, prevailing};
 use generals_sim::special_power_strikes::{
     HostSpecialPowerStrikeRegistry as Strikes, HostStrikePhase, HostSuperweaponKind as Kind,
-    NUKE_RADIATION_RADIUS, SCUD_STORM_MISSILE_OBJECT, neutron_front,
-    toxin_field_death_type_for_template,
+    NUKE_RADIATION_DAMAGE_PER_TICK, NUKE_RADIATION_RADIUS, NUKE_RADIATION_TICK_INTERVAL_FRAMES,
+    SCUD_STORM_MISSILE_OBJECT, neutron_front, toxin_field_death_type_for_template,
 };
 use glam::Vec3;
 use std::collections::HashSet;
@@ -91,6 +93,81 @@ pub fn nuclear_bursts(
 }
 
 pub fn damage_fields(
+    world: &GameLogic,
+    now: u32,
+    seen: &impl Fn(Vec3) -> bool,
+) -> Vec<WireDamageField> {
+    let strikes = world.special_power_strikes();
+    let mut fields = registered_fields(strikes, world.toxin_tractor_registry(), now, seen);
+    // Tactical registries are internal to Main. Their bound field objects carry
+    // the lifetime deadline and disappear immediately on hazard cleanup.
+    for o in world.host_objects().registered_values() {
+        if !o.area_effect.nuke_radiation_field || !o.is_alive() {
+            continue;
+        }
+        let Some(deadline) = o.area_effect.nuke_radiation_field_expires_frame else {
+            continue;
+        };
+        let position = o.get_position();
+        if !seen(position)
+            || strikes
+                .radiation_fields()
+                .iter()
+                .any(|f| f.object_id == Some(o.id))
+        {
+            continue;
+        }
+        if let Some(field) = tactical_radiation(o.id.0, &o.template_name, position, deadline, now) {
+            fields.push(field);
+        }
+    }
+    fields
+}
+
+fn tactical_radiation(
+    id: u32,
+    template: &str,
+    center: Vec3,
+    expires_frame: u32,
+    now: u32,
+) -> Option<WireDamageField> {
+    use generals_main::game_logic::{host_nuclear_tanks as tank, host_nuke_cannon as cannon};
+    let (radius, damage_per_tick, tick_interval_frames, duration) =
+        if template.eq_ignore_ascii_case(cannon::MEDIUM_RADIATION_FIELD_OBJECT) {
+            (
+                cannon::MEDIUM_RADIATION_RADIUS,
+                cannon::MEDIUM_RADIATION_DAMAGE_PER_TICK,
+                cannon::MEDIUM_RADIATION_TICK_INTERVAL_FRAMES,
+                cannon::MEDIUM_RADIATION_DURATION_FRAMES,
+            )
+        } else if template.eq_ignore_ascii_case(tank::SMALL_RADIATION_FIELD_OBJECT) {
+            (
+                tank::SMALL_RADIATION_RADIUS,
+                tank::SMALL_RADIATION_DAMAGE,
+                tank::SMALL_RADIATION_TICK_FRAMES,
+                tank::SMALL_RADIATION_DURATION_FRAMES,
+            )
+        } else {
+            return None;
+        };
+    let spawn_frame = expires_frame.saturating_sub(duration);
+    (spawn_frame..expires_frame)
+        .contains(&now)
+        .then_some(WireDamageField {
+            id: (1_u64 << 32) | u64::from(id),
+            kind: "radiation",
+            toxin_tier: None,
+            center: center.to_array(),
+            radius,
+            spawn_frame,
+            expires_frame,
+            damage_per_tick,
+            tick_interval_frames,
+            next_tick_frame: None,
+        })
+}
+
+fn registered_fields(
     strikes: &Strikes,
     tractors: &HostToxinTractorRegistry,
     now: u32,
@@ -108,6 +185,9 @@ pub fn damage_fields(
             radius: NUKE_RADIATION_RADIUS,
             spawn_frame: f.spawn_frame,
             expires_frame: f.expires_frame,
+            damage_per_tick: NUKE_RADIATION_DAMAGE_PER_TICK,
+            tick_interval_frames: NUKE_RADIATION_TICK_INTERVAL_FRAMES,
+            next_tick_frame: Some(f.next_tick_frame),
         });
     let toxin = strikes
         .toxin_fields()
@@ -125,6 +205,9 @@ pub fn damage_fields(
             radius: f.radius,
             spawn_frame: f.spawn_frame,
             expires_frame: f.expires_frame,
+            damage_per_tick: f.damage_per_tick,
+            tick_interval_frames: f.tick_interval_frames,
+            next_tick_frame: Some(f.next_tick_frame),
         });
     let spray = tractors
         .active_zones()
@@ -143,6 +226,9 @@ pub fn damage_fields(
             radius: z.radius,
             spawn_frame: z.activate_frame,
             expires_frame: z.expires_frame,
+            damage_per_tick: z.damage_per_tick,
+            tick_interval_frames: TOXIN_MED_FIELD_TICK_FRAMES,
+            next_tick_frame: Some(z.next_tick_frame),
         });
     radiation.chain(toxin).chain(spray).collect()
 }
@@ -380,24 +466,47 @@ mod tests {
         strikes.spawn_radiation_field(ObjectId(7), Team::China, Vec3::Z, 10, 1);
         strikes.spawn_toxin_field(ObjectId(8), Team::China, Vec3::X, 11, 2);
         strikes.toxin_fields[0].radius = 42.;
-        assert!(damage_fields(&strikes, &tractors, 9, &|_| true).is_empty());
-        let zones = damage_fields(&strikes, &tractors, 11, &|_| true);
+        assert!(registered_fields(&strikes, &tractors, 9, &|_| true).is_empty());
+        let zones = registered_fields(&strikes, &tractors, 11, &|_| true);
         assert_eq!(zones.len(), 3);
         assert_eq!(
             (zones[0].kind, zones[0].radius),
             ("radiation", NUKE_RADIATION_RADIUS)
         );
         assert_eq!((zones[1].kind, zones[1].radius), ("toxin", 42.));
+        assert_eq!(zones[0].damage_per_tick, 25.);
+        assert_eq!(zones[0].tick_interval_frames, 23);
+        assert_eq!(zones[0].next_tick_frame, Some(10));
+        assert_eq!(zones[1].tick_interval_frames, 15);
+        assert_eq!(zones[2].tick_interval_frames, 15);
         assert_eq!(zones[1].toxin_tier, Some("anthrax"));
         assert_eq!(json!(zones[2])["toxinTier"], "gamma");
         assert_ne!(zones[1].id, zones[2].id);
         assert_eq!(
-            damage_fields(&strikes, &tractors, 11, &|p| p.x > 0.).len(),
+            registered_fields(&strikes, &tractors, 11, &|p| p.x > 0.).len(),
             1
         );
         assert!(
-            damage_fields(&strikes, &tractors, zones[1].expires_frame, &|p| p.x > 0.).is_empty()
+            registered_fields(&strikes, &tractors, zones[1].expires_frame, &|p| p.x > 0.)
+                .is_empty()
         );
+    }
+
+    #[test]
+    fn tactical_fields_use_their_bound_deadlines_and_distinct_sizes() {
+        let at = Vec3::new(15., 5., 120.);
+        let medium = tactical_radiation(3, "RadiationFieldMedium", at, 950, 50).unwrap();
+        assert_eq!(medium.center, at.to_array());
+        assert_eq!((medium.radius, medium.damage_per_tick), (50., 15.));
+        assert_eq!((medium.spawn_frame, medium.tick_interval_frames), (50, 23));
+        assert!(json!(medium).get("nextTickFrame").is_none());
+        let small = tactical_radiation(5, "RadiationFieldSmall", at, 125, 50).unwrap();
+        assert_eq!(
+            (small.radius, small.damage_per_tick, small.spawn_frame),
+            (15., 5., 50)
+        );
+        assert!(tactical_radiation(5, "RadiationFieldSmall", at, 125, 125).is_none());
+        assert!(tactical_radiation(3, "NukeRadiationFieldWeapon", at, 950, 50).is_none());
     }
 
     #[test]

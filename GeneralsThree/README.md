@@ -53,7 +53,17 @@ Press **F1 → Replay & Perf → Preview Combat Effects**. Use the timeline to s
 
 Remove `&tick=…` to autoplay. Combine with a [local scene pack](http://localhost:5173/?pack=/.local/packs/lone-eagle-enhanced&effects=nuke) to use its assets. Replay and live rendering use the same combat effects. For the full lighting, depth-aware smoke, bloom and heat distortion, keep post processing on in WebGL 2. Disabling post processing or using WebGPU switches the gas to a less expensive sprite approximation.
 
-The bridge provides visible samples of missile flight, active damage fields, wind and nuclear pressure fronts. The renderer retains a bounded history of recent events and rebuilds it when seeking. Ordinary explosions use the particle and weapon events available to the bridge. Older recordings can reconstruct trails and infer effects from particle names but cannot recover frames that were never recorded.
+For a demolition scene with the retail buildings, run this from `GeneralsThree` and open [Tournament Desert](http://localhost:5173/?pack=/.local/packs/desert-damage&effects=nuke).
+
+```bash
+npm run bridge -- --map "maps/tournament desert/tournament desert.map" --export-pack .local/packs/desert-damage --export-frames 4
+```
+
+Compare [the intact site](http://localhost:5173/?pack=/.local/packs/desert-damage&effects=nuke&tick=44), [the blast](http://localhost:5173/?pack=/.local/packs/desert-damage&effects=nuke&tick=67) and [the ruins after fallout clears](http://localhost:5173/?pack=/.local/packs/desert-damage&effects=nuke&tick=1020). The missile hits at tick 45. The pressure wave reaches the outermost targets 28 ticks later. The 200-unit radiation field starts at tick 98 and lasts 30 seconds. The tactical cannon leaves a smaller 50-unit field. Both pulse every 23 ticks. Ordinary buildings resist radiation. The blast can still bring them down.
+
+Live games use Rust’s damage results. The bridge reports visible deaths, missile paths, hazard doses, wind and pressure fronts. Three.js reconstructs static scenery damage from impacts and estimates the ground film on a 16-unit grid using source strength, terrain and elapsed ticks. Rust keeps its own evolving landscape simulation.
+
+Only the standalone preview computes hits against stationary actors. New packs provide Rust armor multipliers, airborne status and collision bounds on the last recorded frame, plus available damaged and ruined W3D models. Older packs use stock armor estimates, selection bounds and procedural rubble. Seeking back before the strike restores the scene.
 
 ## Controls & Hotkeys
 

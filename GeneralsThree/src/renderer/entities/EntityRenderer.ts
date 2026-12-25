@@ -5,6 +5,7 @@
 
 import * as THREE from 'three';
 import type { W3DModelCache, InstancedW3DHandle } from '../../assets/W3DModelCache.ts';
+import type { Collapse } from '../vfx/DestructionHistory.ts';
 import type { FrameInterpolator } from '../../protocol/EngineClient.ts';
 import type { WireDrawModel, WireObject } from '../../protocol/types.ts';
 
@@ -25,7 +26,7 @@ export class EntityRenderer {
   private readonly entries = new Map<number, EntityEntry>();
   private readonly ringGeo = new THREE.RingGeometry(0.94, 1.0, 80);
   private readonly originalMaterials = new WeakMap<THREE.MeshStandardMaterial, {
-    opacity: number; transparent: boolean; depthWrite: boolean; emissive: THREE.Color; alphaTest: number;
+    opacity: number; transparent: boolean; depthWrite: boolean; emissive: THREE.Color; color: THREE.Color; alphaTest: number;
   }>();
   private readonly visibility = new WeakMap<InstancedW3DHandle, string>();
   private readonly playback = new WeakMap<InstancedW3DHandle, { name: string; start: number }>();
@@ -144,14 +145,14 @@ export class EntityRenderer {
     }
   }
 
-  private applyHandleOpacity(handle: InstancedW3DHandle, obj: WireObject, isGhost: boolean, opacity: number): void {
+  private applyHandleOpacity(handle: InstancedW3DHandle, obj: WireObject, isGhost: boolean, opacity: number, soot: number): void {
     const factor = isGhost ? opacity * 0.55 : opacity;
     for (const mat of handle.materials) {
       let base = this.originalMaterials.get(mat);
       if (!base) {
         base = {
           opacity: mat.opacity, transparent: mat.transparent, depthWrite: mat.depthWrite,
-          emissive: mat.emissive.clone(), alphaTest: mat.alphaTest,
+          emissive: mat.emissive.clone(), color: mat.color.clone(), alphaTest: mat.alphaTest,
         };
         this.originalMaterials.set(mat, base);
       }
@@ -163,7 +164,8 @@ export class EntityRenderer {
       mat.depthWrite = base.depthWrite && !transparent;
       mat.opacity = base.opacity * factor;
       mat.alphaTest = base.alphaTest * factor;
-      mat.emissive.copy(base.emissive);
+      mat.color.copy(base.color).multiplyScalar(1 - soot * 0.85);
+      mat.emissive.copy(base.emissive).multiplyScalar(1 - soot);
       if (obj.selectionFlashRemaining > 0 && obj.selectionFlashColor) {
         const k = Math.min(1, obj.selectionFlashRemaining / 12) * 0.55;
         mat.emissive.setRGB(
@@ -188,18 +190,24 @@ export class EntityRenderer {
     sampleHeight: (x: number, z: number) => number,
     isLiveBridge: boolean,
     fowEnabled: boolean,
+    collapses?: ReadonlyMap<number, Collapse>,
   ): void {
     const alive = new Set<number>();
 
+    if (collapses?.size) {
+      objects = objects.filter(o => !collapses.has(o.id));
+      for (const fall of collapses.values()) if (fall.actor) objects.push(fall.actor);
+    }
     for (const obj of objects) {
-      if (obj.destroyed) continue;
+      const fall = collapses?.get(obj.id);
+      if (obj.destroyed && !fall) continue;
       // Skip logical bridge span placeholders — bridges are rendered by RoadAndBridgeRenderer.
       if (!obj.modelKey && obj.templateName.toLowerCase().includes('bridge')) continue;
       alive.add(obj.id);
 
       // Avoid queuing every neutral village, supply box and enemy mesh ahead
       // of the player's base while the first frame streams over HTTP.
-      const visible = !fowEnabled || obj.fowAlpha > 0.04 || obj.isExplored > 0.5;
+      const visible = !!fall || !fowEnabled || obj.fowAlpha > 0.04 || obj.isExplored > 0.5;
       let entry = this.entries.get(obj.id);
       if (!visible) {
         if (entry) entry.container.visible = false;
@@ -364,6 +372,16 @@ export class EntityRenderer {
 
       const scale = Math.max(0.1, obj.meshScale || 1);
       entry.modelGroup.scale.setScalar(scale);
+      if (fall) {
+        const [dx, dz] = fall.direction ?? [1, 0];
+        const t = THREE.MathUtils.clamp(fall.age / (fall.isTree ? 0.82 : fall.isStructure ? 1.28 : 0.51), 0, 1);
+        // World-space hinge at the roots/foundation, independent of model yaw.
+        const tilt = fall.isTree ? Math.PI * 0.49 * t * t : 0.27 * t;
+        this.groundNormal.set(dz, 0, -dx).normalize();
+        entry.modelGroup.rotateOnWorldAxis(this.groundNormal, tilt);
+        if (!fall.isTree) entry.container.position.y -= (fall.height + 4) * t * t;
+        entry.container.visible = t < 1;
+      }
 
       // Animate primary + extra draw-module handles.
       this.animateHandle(entry.handle, obj, pose, timeSeconds, dt, obj.drawModels[0]);
@@ -378,14 +396,16 @@ export class EntityRenderer {
         Math.min(1, obj.presentationOpacity * (obj.effectivelyStealthed ? 0.45 : 1)),
       );
       const isGhost = fowEnabled && obj.isExplored > 0.5 && obj.fowAlpha < 0.5;
-      this.applyHandleOpacity(entry.handle, obj, isGhost, opacity);
+      const soot = fall ? THREE.MathUtils.smoothstep(fall.age, 0, 0.69)
+        : Math.max(obj.ash ?? 0, obj.isStructure ? 0.68 * (1 - obj.healthFraction) : 0);
+      this.applyHandleOpacity(entry.handle, obj, isGhost, opacity, soot);
       for (const extra of entry.extraHandles.values()) {
-        this.applyHandleOpacity(extra, obj, isGhost, opacity);
+        this.applyHandleOpacity(extra, obj, isGhost, opacity, soot);
       }
 
       // Selection / hover ring conforming slightly above ground.
       const isHovered = this.hoveredId === obj.id;
-      if (obj.selected || isHovered) {
+      if (!fall && (obj.selected || isHovered)) {
         entry.ring.visible = true;
         entry.ring.material = obj.selected ? this.selectedRingMat : this.hoverRingMat;
         const ringR = Math.max(7, obj.selectionRadius * 1.15);

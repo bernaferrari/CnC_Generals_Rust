@@ -14,6 +14,8 @@ export interface GasBody {
   density: number;
   /** 0 is smooth haze, 1 is torn into wisps. */
   noise: number;
+  /** Heavy chemical vapour is sampled as one bank of overlapping bodies. */
+  vapour?: boolean;
   seed: number;
   /** For a torus: major radius around Y, and angle rolled around its tube. */
   ring?: number;
@@ -223,7 +225,7 @@ export class CombatVolumes {
       r.toArray(a, offset + 4);
       a[offset + 7] = b.density / Math.max(0.05, axis ? r.x : Math.min(r.x, r.y, r.z));
       color.toArray(a, offset + 8);
-      a[offset + 11] = THREE.MathUtils.clamp(b.noise, 0, 1);
+      a[offset + 11] = b.vapour ? 2 : THREE.MathUtils.clamp(b.noise, 0, 1);
       emission.toArray(a, offset + 12);
       a[offset + 15] = b.seed % 4096;
       a[offset + 16] = axis?.x ?? 0;

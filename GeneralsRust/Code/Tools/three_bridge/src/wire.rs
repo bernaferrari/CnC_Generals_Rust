@@ -224,6 +224,8 @@ pub struct WireFrame {
     pub nuclear_bursts: Vec<WireNuclearBurst>,
     /// An empty list distinguishes a clear battlefield from a legacy pack.
     pub damage_fields: Vec<WireDamageField>,
+    /// An empty history tells viewers to skip legacy death-event inference.
+    pub destructions: Vec<WireDestruction>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub missile_wakes: Vec<WireMissileWake>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
@@ -267,6 +269,32 @@ pub struct WireDamageField {
     pub radius: f32,
     pub spawn_frame: u32,
     pub expires_frame: u32,
+    pub damage_per_tick: f32,
+    pub tick_interval_frames: u32,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub next_tick_frame: Option<u32>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WireDestruction {
+    pub id: u32,
+    pub frame: u32,
+    pub position: [f32; 3],
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub orientation: Option<f32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub mesh_scale: Option<f32>,
+    pub template_name: String,
+    pub model_key: String,
+    pub is_structure: bool,
+    pub is_tree: bool,
+    pub radius: f32,
+    pub height: f32,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub direction: Option<[f32; 2]>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub death_type: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -303,12 +331,33 @@ pub struct WireDrawModel {
     pub sub_object_visibility: Vec<WireDrawSubObjectVis>,
 }
 
+/// Host armor response and collision geometry at the end of a scene pack.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WirePreviewDefense {
+    pub explosion: f32,
+    pub flame: f32,
+    pub radiation: f32,
+    pub toxin: f32,
+    pub airborne: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub center_height: Option<f32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub sphere_radius: Option<f32>,
+}
+
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct WireObject {
     pub id: u32,
     pub template_name: String,
     pub model_key: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub preview_defense: Option<Box<WirePreviewDefense>>,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub is_tree: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub ash: Option<f32>,
     pub draw_models: Vec<WireDrawModel>,
     pub position: [f32; 3],
     pub orientation: f32,

@@ -180,6 +180,27 @@ export interface WireDamageField {
   radius: number;
   spawnFrame: number;
   expiresFrame: number;
+  /** Source dose before armor or terrain absorption. */
+  damagePerTick?: number;
+  tickIntervalFrames?: number;
+  nextTickFrame?: number;
+}
+
+/** Last visible pose of a confirmed structure or tree loss. */
+export interface WireDestruction {
+  id: number;
+  frame: number;
+  position: [number, number, number];
+  orientation?: number;
+  meshScale?: number;
+  templateName: string;
+  modelKey: string;
+  isStructure: boolean;
+  isTree?: boolean;
+  radius: number;
+  height: number;
+  direction?: [number, number];
+  deathType?: string;
 }
 
 export interface WireMissileWake {
@@ -209,6 +230,8 @@ export interface WireFrame {
   projectiles: WireProjectile[];
   nuclearBursts?: WireNuclearBurst[];
   damageFields?: WireDamageField[];
+  /** An empty history is authoritative. Only legacy packs omit this property. */
+  destructions?: WireDestruction[];
   missileWakes?: WireMissileWake[];
   groundBlasts?: WireGroundBlast[];
   /** Air velocity along X and Z in world units per second. */
@@ -248,10 +271,25 @@ export interface WireProductionItem {
   progressRatio: number;
 }
 
+/** Armor multipliers and collision geometry from the last exported pack tick. */
+export interface WirePreviewDefense {
+  explosion: number;
+  flame: number;
+  radiation: number;
+  toxin: number;
+  airborne: boolean;
+  centerHeight?: number;
+  sphereRadius?: number;
+}
+
 export interface WireObject {
   id: number;
   templateName: string;
   modelKey: string;
+  previewDefense?: WirePreviewDefense;
+  isTree?: boolean;
+  /** Fraction of an ashen crown that has blown away. */
+  ash?: number;
   drawModels: WireDrawModel[];
   position: [number, number, number];
   orientation: number;

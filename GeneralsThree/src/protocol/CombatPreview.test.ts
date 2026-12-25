@@ -13,9 +13,9 @@ describe('offline combat preview', () => {
   it.each(EFFECTS)('isolates the %s recording from the captured game and its camera', kind => {
     const original = structuredClone(base);
     const frames = recording(kind);
-    expect(frames.length).toBe(361);
+    expect(frames.length).toBeGreaterThanOrEqual(361);
     expect(frames.every((f, i) => f.frame === i && f.timeSeconds === i / 30 &&
-      f.objects === frames[0].objects && f.fowShellBypass && !f.fowGrid && !f.events.length &&
+      f.fowShellBypass && !f.fowGrid && !f.events.length &&
       f.cameraCommands.fadeType === 0 && !f.laserBeams.length)).toBe(true);
     expect(frames[0].objects.some(o => o.selected || o.moving || o.isFiringWeapon)).toBe(false);
     expect(base).toEqual(original);
@@ -46,6 +46,8 @@ describe('offline combat preview', () => {
     history.reset(frames);
     history.sample(frames[200]);
     expect(history.strikes).toHaveLength(6);
+    expect(frames[1534].damageFields).toMatchObject([{ kind: 'toxin', radius: 140 }]);
+    expect(frames[1535].damageFields).toHaveLength(0);
     for (const s of history.strikes) {
       const flight = frames.flatMap(f => f.projectiles).filter(p => s.position.equals(new Vector3(...p.targetPosition)));
       expect(flight.length).toBeGreaterThanOrEqual(85);

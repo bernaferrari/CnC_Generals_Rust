@@ -1,8 +1,9 @@
 import * as THREE from 'three';
-import type { WireDynamicLight, WireFrame, WireProjectile, WireWorld } from '../../protocol/types.ts';
+import type { WireDamageField, WireDynamicLight, WireFrame, WireProjectile, WireWorld } from '../../protocol/types.ts';
 import type { FowSystem } from '../fow/FowSystem.ts';
-import { CombatGround, FIELD_COLORS } from './CombatGround.ts';
-import { CombatHistory, coversCombatEffect, missileScale, particleLabel, type EventKind } from './CombatHistory.ts';
+import { Ruins } from './Ruins.ts';
+import { CombatGround } from './CombatGround.ts';
+import { CombatHistory, NUCLEAR_SCAR_SECONDS, coversCombatEffect, missileScale, particleLabel, type EventKind } from './CombatHistory.ts';
 import { CombatPlumes } from './CombatPlumes.ts';
 
 export interface CombatBlast {
@@ -26,7 +27,28 @@ export interface CombatField {
   kind: 'radiation' | 'toxin' | 'anthrax' | 'gamma';
 }
 
-const { smoothstep } = THREE.MathUtils;
+const { smoothstep, clamp } = THREE.MathUtils;
+
+// Estimate the dose in the central cell from the host's pulse cadence.
+// Main/game_logic/landscape.rs normalizes deposits by 80. Sim's ground
+// film loses some load each step. Sum the decaying series analytically so
+// pausing or skipping snapshots does not change the result.
+export function fieldLoad(f: WireDamageField, tick: number): number {
+  if (tick < f.spawnFrame || tick >= f.expiresFrame) return 0;
+  const radiation = f.kind === 'radiation';
+  const interval = Math.max(1, f.tickIntervalFrames ?? (radiation ? 23 : 15));
+  const damage = f.damagePerTick ?? (radiation ? (f.radius <= 50 ? 15 : 25) : f.toxinTier ? 25 : 15);
+  const amount = clamp(damage / 80, !radiation && f.radius >= 7 ? 0.12 : 0.05, 2);
+  const elapsed = tick - f.spawnFrame;
+  const scheduled = f.nextTickFrame === undefined ? -1 : f.nextTickFrame - interval - f.spawnFrame;
+  const last = scheduled >= 0 && scheduled <= elapsed && elapsed - scheduled < interval
+    ? scheduled : Math.floor(elapsed / interval) * interval;
+  const pulses = Math.floor(last / interval) + 1;
+  const decay = radiation ? 0.994 : 0.98;
+  const retention = decay ** interval;
+  return Math.min(4, amount * (1 - retention ** pulses) / (1 - retention)) * decay ** (elapsed - last);
+}
+
 const fire = new THREE.Color(1, 0.365, 0.081);
 const flash = new THREE.Color(1, 0.82, 0.54);
 const motor = new THREE.Color(1, 0.49, 0.15);
@@ -35,6 +57,7 @@ const motor = new THREE.Color(1, 0.49, 0.15);
 // disposable presentation data only. No damage, movement, or visibility edits.
 export class CombatScene {
   readonly ground = new CombatGround();
+  readonly ruins = new Ruins();
   readonly history = new CombatHistory();
   readonly plumes = new CombatPlumes();
   readonly blasts: CombatBlast[] = [];
@@ -52,6 +75,7 @@ export class CombatScene {
     this.fow = fow;
     this.sampleHeight = sampleHeight;
     this.history.reset();
+    this.history.destruction.build(world.props ?? [], sampleHeight);
     this.time = 0;
     this.ground.build(world, sampleHeight, fow, standard);
     this.plumes.begin(sampleHeight);
@@ -77,18 +101,19 @@ export class CombatScene {
   }
 
   private addField(id: number, kind: CombatField['kind'], center: THREE.Vector3, radius: number,
-    age: number, remaining: number): void {
+    age: number, remaining: number, load = smoothstep(age, 0, 0.6)): void {
     if (age < 0 || remaining <= 0 || radius < 1 || !this.inView(center, radius)) return;
-    const strength = smoothstep(age, 0, 0.6) * smoothstep(remaining, 0, 1.25);
+    const strength = 1 - Math.exp(-1.6 * load * smoothstep(remaining, 0, 0.5));
     if (strength < 0.01) return;
     // Several concentric retail emitters can describe a single pool.
-    const existing = this.fields.find(f => f.kind === kind && f.position.distanceToSquared(center) < (radius * 0.22) ** 2);
+    center.y = this.ground.heightAt(center.x, center.z);
+    const existing = this.fields.find(f => f.kind === kind &&
+      f.position.distanceToSquared(center) < (Math.max(f.radius, radius) * 0.45) ** 2);
     if (existing) {
-      existing.strength = Math.max(existing.strength, strength);
+      existing.strength = 1 - (1 - existing.strength) * (1 - strength);
       existing.radius = Math.max(existing.radius, radius);
       return;
     }
-    center.y = this.ground.heightAt(center.x, center.z);
     this.fields.push({ id, kind, position: center, radius, age, strength });
   }
 
@@ -98,10 +123,13 @@ export class CombatScene {
     this.clearFrame();
     this.frustum.setFromProjectionMatrix(this.projection.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
     this.plumes.begin(this.sampleHeight, frame.windXz);
+    const damage = this.history.destruction;
+    damage.sample(frame, tick, this.visible);
+    this.ruins.update(damage.ruins, this.sampleHeight, this.inFrustum);
     for (const s of this.history.strikes) {
       const age = (tick - s.start) / 30;
       const nuclear = s.kind === 'nuclear';
-      if (age < 0 || age > (nuclear ? 25 : 12) || !this.inView(s.position, s.radius * 2.5)) continue;
+      if (age < 0 || age > (nuclear ? NUCLEAR_SCAR_SECONDS : 12) || !this.inView(s.position, s.radius * 2.5)) continue;
       const position = s.position.clone();
       const front = nuclear ? frame.nuclearBursts?.find(b => b.id === s.id) : undefined;
       const y = this.ground.heightAt(position.x, position.z);
@@ -127,20 +155,28 @@ export class CombatScene {
       }
     }
 
+    for (const loss of damage.ruins) {
+      if (!loss.isStructure || loss.age > 13) continue;
+      const p = new THREE.Vector3(...loss.position);
+      if (!this.inFrustum(p, loss.radius + 70)) continue;
+      const r = clamp(loss.radius * 0.55, 15, 50);
+      p.y = this.ground.heightAt(p.x, p.z);
+      this.plumes.burst({ id: loss.id, age: loss.age, position: p, radius: r,
+        nuclear: false, kind: 'blast', surface: this.ground.surfaceAt(p.x, p.z) });
+      const scale = (1 - smoothstep(loss.age, 7, 13)) * r / 24;
+      this.plumes.fire(p, loss.id, loss.age, scale, loss.age > 5);
+    }
     for (const field of frame.damageFields ?? []) {
       const pos = new THREE.Vector3(...field.center);
       const kind = field.toxinTier ?? field.kind;
-      this.addField(field.id, kind, pos, field.radius, (tick - field.spawnFrame) / 30, (field.expiresFrame - tick) / 30);
+      this.addField(field.id, kind, pos, field.radius, (tick - field.spawnFrame) / 30, (field.expiresFrame - tick) / 30, fieldLoad(field, tick));
     }
     if (!frame.damageFields) {
       for (const field of this.history.fields.values()) {
         this.addField(field.id, field.kind, field.position.clone(), field.radius, (tick - field.start) / 30, (field.end - tick) / 30);
       }
     }
-    for (const field of this.fields) {
-      this.plumes.field(field);
-      this.light(field.position, field.radius * 1.27, field.strength * 0.74, FIELD_COLORS[field.kind], field.radius * 0.17);
-    }
+    for (const field of this.fields) this.plumes.field(field, this.time);
 
     for (const raw of frame.projectiles) {
       const p = this.history.projectileAt(raw, tick);
@@ -189,7 +225,7 @@ export class CombatScene {
       this.lights.length = 12;
     }
     this.ground.update(this.blasts.filter(b => b.kind !== 'muzzle' && b.kind !== 'hit' &&
-      b.position.y - this.ground.heightAt(b.position.x, b.position.z) < 0.65 * b.radius), this.fields, this.time);
+      b.position.y - this.ground.heightAt(b.position.x, b.position.z) < 0.65 * b.radius), this.fields, this.time, this.plumes.wind);
   }
 
   residualSystems: WireFrame['particleSystems'] = [];
@@ -197,6 +233,7 @@ export class CombatScene {
 
   dispose(): void {
     this.ground.dispose();
+    this.ruins.dispose();
     this.history.reset();
     this.plumes.bodies.length = 0;
     this.clearFrame();

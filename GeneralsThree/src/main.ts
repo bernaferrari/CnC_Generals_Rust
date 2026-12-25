@@ -219,10 +219,13 @@ async function bootstrap(): Promise<void> {
     appMode = 'effects';
     const { terrain, cameraCtrl } = renderer;
     const { minX, maxX, minZ, maxZ } = terrain.worldBounds;
-    const [x, z] = !pack ? [360, 505] : /tournament.?desert/i.test(world.mapName) ? [1340, 1360]
+    const demolition = kind === 'nuke' || kind === 'explosion';
+    const [x, z] = !pack ? (demolition ? [296, 491] : [360, 505])
+      : /tournament.?desert/i.test(world.mapName)
+        ? (demolition ? [1330, 1310] : kind === 'radiation' ? [1246, 1292] : [1340, 1360])
       : /lone.?eagle/i.test(world.mapName) ? [2620, 800] : [(minX + maxX) / 2, (minZ + maxZ) / 2];
     const height = (x: number, z: number) => terrain.sampleHeight(x, z);
-    const frames = combatPreview(kind, base, new Vector3(x, height(x, z), z), height);
+    const frames = combatPreview(kind, base, new Vector3(x, height(x, z), z), height, pack?.manifest.models);
     timeline = new TimelineController({ kind: 'pack', label: 'Combat preview', frames });
     if (tick !== undefined && Number.isFinite(tick)) {
       timeline.seek(tick);
@@ -242,10 +245,15 @@ async function bootstrap(): Promise<void> {
       renderer.applyLightingSettings();
       inspector.syncLighting();
     }
-    cameraCtrl.yaw = !pack ? -0.18 : wide ? 0.1 : 0.23;
+    cameraCtrl.yaw = !pack ? (kind === 'nuke' ? -0.39 : -0.18) : wide ? 0.1 : 0.23;
     cameraCtrl.pitch = kind === 'nuke' ? (pack ? 0.45 : 0.55) : wide ? 0.56 : 0.68;
-    cameraCtrl.distance = kind === 'nuke' ? 610 : wide ? 545 : 370;
-    cameraCtrl.focusAt(x - (kind === 'missile' ? 60 : 0), z - (kind === 'nuke' ? (pack ? 134 : 97) : wide ? 72 : 15));
+    cameraCtrl.distance = { nuke: 610, missile: 545, explosion: 420, radiation: 286, toxin: 650 }[kind];
+    if (!pack && kind === 'nuke') {
+      // Look along the valley so the far edge of the demo map stays out of view.
+      cameraCtrl.focusAt(x - Math.sin(cameraCtrl.yaw) * 97, z - Math.cos(cameraCtrl.yaw) * 97);
+    } else {
+      cameraCtrl.focusAt(x - (kind === 'missile' ? 60 : 0), z - (kind === 'nuke' ? 134 : wide ? 72 : 15));
+    }
     hud.minimap.setBounds(terrain.worldBounds);
     hud.setMapName(world.mapName);
     hud.setMaps([], world.mapPath);
