@@ -202,21 +202,37 @@ fn painted_cover(a: vec3f) -> f32 {
     return smoothstep(0.015, 0.085, a.g - a.r) * smoothstep(-0.055, 0.015, a.g - a.b);
 }
 
-// Two clean greens in broad fields under the moving light. Fine texture is
-// only hinted at, since the raised blades carry the detail.
-fn painted_turf(base: vec3f, world: vec3f, footprint: f32, growth: f32, press: f32) -> vec3f {
-    let ground = world.xz;
-    let fresh = smoothstep(-0.30, 0.34, 0.75 * growth + 0.7 * surface_noise(ground * 0.0105));
+// The ground and the standing blades grow in the same patches. Bend the
+// smaller clumps around broad swathes without moving roots as the wind turns.
+struct TurfPatch {
+    field: f32,
+    clump: f32,
+    lean: vec2f,
+}
+
+fn turf_patch(p: vec2f) -> TurfPatch {
+    let field = surface_noise(mat2x2f(0.011, -0.007, 0.007, 0.011) * p + 7.3);
+    let turn = mat2x2f(0.8, 0.6, -0.6, 0.8);
+    let tuft = surface_height_gradient(turn * (p * 0.123) + field * vec2f(2.3, -1.7));
+    // Leaves spread away from the crown of each tuft.
+    return TurfPatch(field, tuft.x, -(transpose(turn) * tuft.yz));
+}
+
+fn painted_turf(base: vec3f, growth: f32, growth_patch: TurfPatch, crest: f32) -> vec3f {
+    let fresh = smoothstep(-0.40, 0.42, 0.52 * growth + 0.73 * growth_patch.field + 0.38 * growth_patch.clump);
     let hue = mix(vec3f(0.31, 0.50, 0.17), vec3f(0.60, 0.72, 0.24), fresh);
     // Keep a share of the map's own palette: straw stays straw.
-    var color = mix(hue, base * 1.12, 0.20);
-    let near = 1.0 - smoothstep(0.25, 0.90, footprint);
-    if near > 0.0 {
-        let tuft = surface_noise(mat2x2f(1.21, -0.10, 0.42, 0.38) * ground);
-        color *= 1.0 + near * 0.20 * tuft;
-    }
-    let crest = wind_crest(ground) * (1.0 - press);
+    let color = mix(hue, base * 1.12, 0.20);
     return color + crest * vec3f(0.115, 0.125, 0.045);
+}
+
+// Cross two different grains, letting the local growth decide which shows
+// through. Offsets are bounded, so far corners of the map stay as sharp.
+fn turf_grain(p: vec2f, growth_patch: TurfPatch, mottle: f32) -> f32 {
+    let warp = vec2f(growth_patch.clump, mottle) + growth_patch.lean * 0.38;
+    let a = surface_noise(mat2x2f(1.21, -0.18, 0.52, 0.42) * p + warp);
+    let b = surface_noise(mat2x2f(0.82, 0.41, -0.91, 0.37) * p - warp.yx);
+    return mix(a, b, smoothstep(-0.36, 0.36, growth_patch.clump + 0.5 * growth_patch.field));
 }
 
 fn shade_terrain(in: VertexOutput, local_effects: bool) -> vec4<f32> {
@@ -274,8 +290,6 @@ fn shade_terrain(in: VertexOutput, local_effects: bool) -> vec4<f32> {
     let ground = in.world_position.xz;
     let fine = 1.0 - smoothstep(0.18, 0.68, footprint);
     let near = 1.0 - smoothstep(0.55, 2.2, footprint);
-    var blades = 0.;
-    if green * fine > 0. { blades = surface_noise(ground * vec2f(1.55, 0.57) + mottle); }
     // Broken wind rows: correlated along the crest, with no periodic
     // phase to line up over a beach. Fade unresolved crests at distance.
     var ripples = 0.;
@@ -413,7 +427,11 @@ fn shade_terrain(in: VertexOutput, local_effects: bool) -> vec4<f32> {
     }
     if standing > 0.002 {
         let growth = 0.68 * swell + 0.63 * pocket + 0.18 * mottle;
-        stone = mix(stone, painted_turf(stone, in.world_position, footprint, growth, saturate(flow.z)), standing);
+        let growth_patch = turf_patch(ground);
+        let crest = wind_crest(ground) * (1. - saturate(flow.z));
+        var grass = painted_turf(stone, growth, growth_patch, crest);
+        if fine > 0. { grass *= 1. + 0.32 * fine * turf_grain(ground, growth_patch, mottle); }
+        stone = mix(stone, grass, standing);
         if flow.z > 0.002 {
             stone = rotor_laid_turf(stone, in.world_position, standing, footprint, flow);
         }
@@ -445,7 +463,7 @@ fn shade_terrain(in: VertexOutput, local_effects: bool) -> vec4<f32> {
         stone *= 1. - 0.36 * max(big.z, small.z) * near;
         stone = mix(stone, mix(vec3f(level), stone, 0.5) * pick.y * vec3f(0.98, 0.95, 0.92), pick.x * 0.9 * near);
     }
-    let relief = fine * (grain * (0.06 + 0.10 * rock) + 0.23 * green * blades)
+    let relief = fine * grain * (0.06 + 0.10 * rock)
         + near * (0.08 * mottle + 0.058 * sand * ripples * fine + 0.10 * slope * strata);
     // Wind combs loose snow into soft ridges. Reuse the filtered ground
     // detail so the crystals resolve into a broad drift at a distance.

@@ -23,13 +23,13 @@ struct PatchCorner { p: vec3f, tint: u32 }
 // Arguments of one indirect draw: vertices, instances, first of each.
 @group(3) @binding(2) var<storage, read_write> stand: array<atomic<u32>, 4>;
 
-fn meadow_hash(p: vec2f, n: u32) -> vec4f {
+fn meadow_hash(p: vec2f, n: u32) -> vec3u {
     // Quarter units keep the seed exact however the chunk was built.
     var v = vec3u(bitcast<vec2u>(vec2i(round(p * 4.))), n) * 1664525u + 1013904223u;
     v.x += v.y * v.z; v.y += v.z * v.x; v.z += v.x * v.y;
     v ^= v >> vec3u(16u);
     v.x += v.y * v.z; v.y += v.z * v.x; v.z += v.x * v.y;
-    return vec4f(vec3f(v & vec3u(0xffffu)), f32(v.x >> 16u)) / 65535.;
+    return v;
 }
 
 // What the quilt shows at one point: its colour without the fine grain, and
@@ -91,7 +91,11 @@ fn grow_meadow(@builtin(workgroup_id) at: vec3u, @builtin(local_invocation_index
     let keep = 0.22 + 0.78 * near;
     if f32(n) >= keep * f32(BLADES_PER_PATCH) { return; }
 
-    let random = meadow_hash(center.xz, n);
+    // The low bits place roots and thin the stand. Reusing a barycentric
+    // coordinate for yaw would comb every triangle in the same order.
+    let seed = meadow_hash(center.xz, n);
+    let traits = vec3f(seed >> vec3u(16u)) / 65535.;
+    let random = vec4f(vec3f(seed & vec3u(0xffffu)) / 65535., traits.x);
     var uv = random.xy;
     if uv.x + uv.y > 1. { uv = 1. - uv; }
     let weights = vec3f(1. - uv.x - uv.y, uv);
@@ -104,9 +108,10 @@ fn grow_meadow(@builtin(workgroup_id) at: vec3u, @builtin(local_invocation_index
     let lush = smoothstep(0.10, 0.50, soil.a) * smoothstep(0., 0.6, tint.a);
     if lush <= random.z { return; }
 
-    let clump = surface_noise(ground * 0.085);
-    let field = surface_noise(ground * 0.0135 + 7.3);
-    var height = (4.4 + 3.2 * clump + 2.6 * field + 2.0 * random.w) * smoothstep(0., 0.55, lush - random.z * 0.55);
+    let growth_patch = turf_patch(ground);
+    let clump = growth_patch.clump;
+    let field = growth_patch.field;
+    var height = (3.75 + 4.2 * clump + 2.4 * field + 2.8 * random.w) * smoothstep(0., 0.55, lush - random.z * 0.55);
     height *= near;
 
     // Walls keep their feet clear.
@@ -142,11 +147,11 @@ fn grow_meadow(@builtin(workgroup_id) at: vec3u, @builtin(local_invocation_index
     let crest = wind_crest(ground) * (1. - press) * (1. - 0.7 * trodden) * f32(moving);
     let wind = select(vec2f(0.86, 0.51), camera.foliage_wind.xy,
         dot(camera.foliage_wind.xy, camera.foliage_wind.xy) > 0.25);
-    let turn = 6.2831853 * random.x + 2.4 * clump;
+    let turn = 6.2831853 * traits.y;
     let out = vec2f(cos(turn), sin(turn));
     // Neighbours in one clump lean together, each a little its own way.
-    let comb = vec2f(surface_noise(ground * 0.045 + 21.), surface_noise(ground * 0.045 - 33.));
-    var bend = 0.24 * out + 0.55 * comb + 0.62 * motion.xy + wind * 0.44 * crest
+    let comb = 0.53 * growth_patch.lean + vec2f(field, -clump) * 0.32;
+    var bend = (0.16 + 0.30 * traits.z) * out + 0.55 * comb + 0.62 * motion.xy + wind * 0.44 * crest
         + trodden * (0.75 * out + 1.6 * comb);
     let reach = length(bend);
     bend *= min(1., 0.96 / max(reach, 0.001));
@@ -156,13 +161,13 @@ fn grow_meadow(@builtin(workgroup_id) at: vec3u, @builtin(local_invocation_index
     let right = normalize(vec2f(camera.view[0].x, camera.view[2].x) + vec2f(1e-5, 0.));
     var across = vec2f(-out.y, out.x);
     across = normalize(across * sign(dot(across, right) + 1e-4) + 0.8 * right);
-    let width = (0.20 + 0.11 * random.w) * min(2.1, inverseSqrt(keep)) * (0.6 + 0.4 * smoothstep(0.5, 2.5, height));
+    let width = (0.19 + 0.13 * traits.z) * min(2.1, inverseSqrt(keep)) * (0.6 + 0.4 * smoothstep(0.5, 2.5, height));
 
     // The turf's own colour at the foot, so a field reads as one soft mass.
     let mode = u32(camera.position.w + 0.5);
     let sun = painted_sun(tint.rgb) * sky_modulation(ground, mode);
-    let growth = 0.63 * clump + 0.42 * field + 0.20 * random.w - 0.09;
-    var turf = painted_turf(soil.rgb, root, 0.9, growth, press);
+    let growth = 0.38 * clump + 0.32 * field + 0.26 * (traits.z - 0.5);
+    var turf = painted_turf(soil.rgb, growth, growth_patch, crest);
     let leafy = smoothstep(0.02, 0.45, max(quilt_grass(soil.rgb), painted_cover(soil.rgb)));
     turf = mix(soil.rgb * (1.04 + 0.5 * growth) + vec3f(-0.012, 0.012, -0.012), turf, 0.18 + 0.74 * leafy);
     turf *= mix(vec3f(1.), vec3f(0.72, 0.76, 0.74), wet);
