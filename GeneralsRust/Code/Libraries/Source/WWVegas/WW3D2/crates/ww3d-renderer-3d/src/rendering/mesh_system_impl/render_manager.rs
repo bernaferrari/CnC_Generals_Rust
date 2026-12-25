@@ -384,7 +384,14 @@ impl MeshRenderManager {
             .contains(wgpu::Features::INDIRECT_FIRST_INSTANCE);
         let mut frame_lag = None;
         let mut poses = skin_batch::PoseTable::default();
-        // Geometry can differ even when two models use the same HTree.
+        // The same uploaded pose can originate from many different actors.
+        // Only reuse its bounds on the same geometry. GPU clips still use
+        // the exact CPU sample for culling, including the sample length.
+        #[derive(PartialEq, Eq, Hash)]
+        enum BoundsPose {
+            Uploaded(usize),
+            Sample(*const Mat4, usize),
+        }
         let mut pose_bounds = HashMap::new();
         let mut clip_offsets = HashMap::new();
         if let Some(indirect) = &self.gpu_indirect {
@@ -467,7 +474,7 @@ impl MeshRenderManager {
                 let mut flags = 0;
                 let local_sphere = if skinned {
                     let pose = mesh.palette_matrices();
-                    if let Some(frame) = &mesh.raw_skin && world.x_axis.w == 0. {
+                    let bounds_pose = if let Some(frame) = &mesh.raw_skin && world.x_axis.w == 0. {
                         let offset = clip_offsets.entry(Arc::as_ptr(&frame.clip)).or_insert_with(|| {
                             plan.clip_matrices += frame.clip.len();
                             plan.clips.push(Arc::clone(&frame.clip));
@@ -477,12 +484,15 @@ impl MeshRenderManager {
                         world.x_axis.w = frame.phase;
                         normal.w_axis.w = *offset as f32;
                         flags |= (bone_count as u32) << 2;
+                        BoundsPose::Sample(pose.as_ptr(), pose.len())
                     } else {
-                        normal.w_axis.w = poses.intern(&mut plan.palettes, pose, usize::MAX)
-                            .expect("unbounded pose table") as f32;
-                    }
+                        let offset = poses.intern(&mut plan.palettes, pose, usize::MAX)
+                            .expect("unbounded pose table");
+                        normal.w_axis.w = offset as f32;
+                        BoundsPose::Uploaded(offset)
+                    };
                     flags |= 2;
-                    *pose_bounds.entry((Arc::as_ptr(model), pose.as_ptr()))
+                    *pose_bounds.entry((Arc::as_ptr(model), bounds_pose))
                         .or_insert_with(|| prepared.bounds.sphere(pose))
                 } else {
                     prepared.bounds.sphere(&[])

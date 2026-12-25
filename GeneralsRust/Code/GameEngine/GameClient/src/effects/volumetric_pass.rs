@@ -150,6 +150,27 @@ impl VolumeCoverage {
         self.rows
     }
 
+    /// Sprite visibility follows the entire ray from the eye, including gas
+    /// nearer than the camera's clip plane. Use direction vectors for both
+    /// ends so projection jitter and world translation cancel identically.
+    pub(super) fn ray_rows(&mut self, from_eye: Vec3, radii: Vec2) -> [u32; 32] {
+        let center = (self.clip * from_eye.extend(0.)).with_z(0.);
+        let extent = self.ellipsoid_extent(radii).with_z(0.);
+        self.rows.fill(0);
+        self.cover(center - extent, center + extent);
+        self.rows
+    }
+
+    pub(super) fn ray_tile(&self, from_eye: Vec3) -> Option<usize> {
+        let p = self.clip * from_eye.extend(0.);
+        if !p.is_finite() || p.w <= 0. || p.xy().abs().max_element() > p.w {
+            return None;
+        }
+        let tile = ((p.xy() / p.w + 1.) * (0.5 * SIDE as f32)).as_uvec2()
+            .min(UVec2::splat(SIDE - 1));
+        Some((tile.y * SIDE + tile.x) as usize)
+    }
+
     pub(super) fn tube_rows(&mut self, from: Vec3, to: Vec3, radius: f32) -> [u32; 32] {
         let (a, b) = (self.clip * from.extend(1.), self.clip * to.extend(1.));
         let extent = self.ellipsoid_extent(Vec2::splat(radius));

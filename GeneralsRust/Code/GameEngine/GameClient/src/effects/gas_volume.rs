@@ -256,23 +256,83 @@ pub(super) fn smooth(a: f32, b: f32, x: f32) -> f32 {
     t * t * (3. - 2. * t)
 }
 
-/// Sprites draw after the medium. Dim the ones behind it, so a small flame
-/// never shines through a cloud that hides it.
-pub(super) fn hide_behind(bodies: &[GasBody], eye: Vec3, sprites: &mut Vec<ParticleVertex>, additive: bool) {
-    sprites.retain_mut(|v| {
-        let point = Vec3::from(v.position);
+/// Tile-major masks, one bit per body in input order. The GPU interleaves
+/// view and shadow masks; sprite visibility only needs the view mask.
+fn mark_tiles(tiles: &mut [u32], stride: usize, id: usize, mask: [u32; 32]) {
+    let bit = 1 << (id % 32);
+    for (y, mut left) in mask.into_iter().enumerate() {
+        while left != 0 {
+            let x = left.trailing_zeros() as usize;
+            left &= left - 1;
+            tiles[(y * 32 + x) * stride + id / 32] |= bit;
+        }
+    }
+}
+
+/// Sprites draw after the medium. Index the original bodies before GPU
+/// merging, so the optical depth and order are independent of the GPU budget.
+pub(super) struct GasSight<'a> {
+    bodies: &'a [GasBody],
+    eye: Vec3,
+    index: Option<(VolumeCoverage, Vec<u32>)>,
+}
+
+impl<'a> GasSight<'a> {
+    pub(super) fn new(bodies: &'a [GasBody], camera: &ParticleUniforms, sprites: usize) -> Self {
+        let eye = Mat4::from_cols_array_2d(&camera.view_matrix).inverse().w_axis.truncate();
+        // Small batches are cheaper to scan. Orthographic rays have no
+        // perspective divide and always use the original segment test.
+        let index = (sprites >= 32 && bodies.len() >= 16 && camera.projection_matrix[2][3] != 0.).then(|| {
+            let words = bodies.len().div_ceil(32);
+            let mut tiles = vec![0; TILES * words];
+            // Half a tile of guard space for projection roundoff at the rim.
+            let mut grid = VolumeCoverage::new(camera, (128, 128));
+            for (id, body) in bodies.iter().enumerate() {
+                let radii = Vec2::new(body.radius + body.ring, body.height);
+                let mask = grid.ray_rows(Vec3::from(body.center) - eye, radii);
+                mark_tiles(&mut tiles, words, id, mask);
+            }
+            (grid, tiles)
+        });
+        Self { bodies, eye, index }
+    }
+
+    fn depth(&self, point: Vec3) -> f32 {
         let mut depth = 0.;
-        for body in bodies {
-            depth += body.depth_before(eye, point);
+        if let Some((grid, tiles)) = &self.index
+            && let Some(tile) = grid.ray_tile(point - self.eye)
+        {
+            let words = self.bodies.len().div_ceil(32);
+            for (i, &word) in tiles[tile * words..(tile + 1) * words].iter().enumerate() {
+                let mut bits = word;
+                while bits != 0 {
+                    let id = i * 32 + bits.trailing_zeros() as usize;
+                    bits &= bits - 1;
+                    depth += self.bodies[id].depth_before(self.eye, point);
+                    if depth > 5. { return depth; }
+                }
+            }
+        } else {
+            for body in self.bodies {
+                depth += body.depth_before(self.eye, point);
+                if depth > 5. { break; }
+            }
+        }
+        depth
+    }
+
+    pub(super) fn hide_behind(&self, sprites: &mut Vec<ParticleVertex>, additive: bool) {
+        sprites.retain_mut(|v| {
+            let depth = self.depth(Vec3::from(v.position));
             if depth > 5. { return false; }
-        }
-        if depth > 0.02 {
-            let left = (-depth).exp();
-            v.alpha *= left;
-            if additive { for c in &mut v.color[..3] { *c *= left; } }
-        }
-        true
-    });
+            if depth > 0.02 {
+                let left = (-depth).exp();
+                v.alpha *= left;
+                if additive { for c in &mut v.color[..3] { *c *= left; } }
+            }
+            true
+        });
+    }
 }
 
 /// Join bodies whose centres share a cell, if `small` says they may. The
@@ -456,15 +516,8 @@ impl GasPlan {
             let gas = view_rows(b, &mut coverage);
             let shade = shadow(b, &mut coverage);
             for (half, mask) in [gas, shade].into_iter().enumerate() {
-                for (y, bits) in mask.into_iter().enumerate() {
-                    rows[y] |= bits;
-                    let mut left = bits;
-                    while left != 0 {
-                        let x = left.trailing_zeros() as usize;
-                        left &= left - 1;
-                        tiles[(y * 32 + x) * WORDS * 2 + half * WORDS + id / 32] |= 1 << (id % 32);
-                    }
-                }
+                for (row, bits) in rows.iter_mut().zip(mask) { *row |= bits; }
+                mark_tiles(&mut tiles[half * WORDS..], WORDS * 2, id, mask);
             }
         }
         let view = Mat4::from_cols_array_2d(&camera.view_matrix);
@@ -717,6 +770,51 @@ mod tests {
             .map(|(_, ty)| ty.inner.size(module.to_ctx()) as usize);
         assert_eq!(size("Gas"), Some(std::mem::size_of::<GasUniforms>()));
         assert_eq!(size("Body"), Some(std::mem::size_of::<GasBody>()));
+    }
+
+    #[test]
+    fn tiled_sight_matches_the_full_ray_for_overlapping_blasts() {
+        let eye = Vec3::new(1100., 320., 240.);
+        let view = Mat4::look_at_rh(eye, Vec3::new(1080., 640., 40.), Vec3::Z);
+        let camera = ParticleUniforms {
+            source_z_up: 1,
+            view_matrix: view.to_cols_array_2d(),
+            projection_matrix: Mat4::perspective_rh(1.1, 1.6, 20., 500.).to_cols_array_2d(),
+            ..Default::default()
+        };
+        // Cross several mask words and exceed the GPU's eventual merge budget.
+        let mut bodies: Vec<_> = (0..273).map(|i| {
+            let p = Vec3::new(((i * 57) % 331) as f32 - 165., ((i * 41) % 213) as f32 - 106.,
+                -40. - ((i * 17) % 400) as f32);
+            GasBody {
+                ring: if i % 5 == 0 { 13. } else { 0. },
+                density: 0.05,
+                ..GasBody::ball(view.inverse().transform_point3(p), 8. + (i % 11) as f32, 6.)
+            }
+        }).collect();
+        // Gas between the eye and the near plane must still occlude a spark.
+        bodies.push(GasBody { density: 0.4,
+            ..GasBody::ball(view.inverse().transform_point3(-Vec3::Z * 8.), 2., 2.) });
+        for inside in [false, true] {
+            if inside {
+                bodies.push(GasBody { density: 0.1, ..GasBody::ball(eye, 5., 8.) });
+            }
+            let tiled = GasSight::new(&bodies, &camera, 2000);
+            let direct = GasSight::new(&bodies, &camera, 1);
+            assert!(tiled.index.is_some() && direct.index.is_none());
+            let mut hits = 0;
+            for z in [-520., -200., -6., 0., 30.] {
+                for y in -12..=12 {
+                    for x in -19..=19 {
+                        let p = view.inverse().transform_point3(Vec3::new(x as f32 * 15., y as f32 * 13., z));
+                        let depth = direct.depth(p);
+                        hits += usize::from(depth > 0.02);
+                        assert_eq!(tiled.depth(p), depth, "{p:?}");
+                    }
+                }
+            }
+            assert!(hits > 100);
+        }
     }
 
     #[test]

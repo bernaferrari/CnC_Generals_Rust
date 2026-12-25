@@ -34,13 +34,27 @@ struct GpuUvTransformUniform {
 }
 const _: () = assert!(std::mem::size_of::<GpuUvTransformUniform>() == 64);
 
+/// Hash the palette once, even when the table grows. Equality still compares
+/// every byte, so a checksum collision never shares a different skeleton.
+#[derive(PartialEq, Eq)]
+struct PoseKey<'a> {
+    fingerprint: u32,
+    bytes: &'a [u8],
+}
+
+impl std::hash::Hash for PoseKey<'_> {
+    fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
+        state.write_u32(self.fingerprint);
+    }
+}
+
 /// One exact pose per upload. The borrowed keys keep every source alive
 /// until packing ends. Shared W3D palettes bypass byte hashing after their
 /// first reference, including references in other material and LOD runs.
 #[derive(Default)]
 pub(super) struct PoseTable<'a> {
     shared: HashMap<(*const Mat4, usize), usize>,
-    distinct: HashMap<&'a [u8], usize>,
+    distinct: HashMap<PoseKey<'a>, usize>,
 }
 
 impl<'a> PoseTable<'a> {
@@ -57,7 +71,11 @@ impl<'a> PoseTable<'a> {
         if let Some(&offset) = self.shared.get(&key) {
             return Some(offset);
         }
-        let slot = self.distinct.entry(bytemuck::cast_slice(pose));
+        let bytes = bytemuck::cast_slice(pose);
+        let slot = self.distinct.entry(PoseKey {
+            fingerprint: crc32fast::hash(bytes),
+            bytes,
+        });
         let offset = match slot {
             std::collections::hash_map::Entry::Occupied(hit) => *hit.get(),
             std::collections::hash_map::Entry::Vacant(slot) => {
@@ -263,6 +281,17 @@ impl MeshRenderManager {
 mod tests {
     use super::*;
     use glam::Vec3;
+
+    #[test]
+    fn matching_fingerprints_still_require_identical_palette_bytes() {
+        let mut poses = HashMap::new();
+        let bytes = [0u8, 1, 2, 3];
+        for (i, entry) in bytes.iter().enumerate() {
+            poses.insert(PoseKey { fingerprint: 7, bytes: std::slice::from_ref(entry) }, i);
+        }
+        assert_eq!(poses.len(), 4);
+        assert_eq!(poses[&PoseKey { fingerprint: 7, bytes: &[2] }], 2);
+    }
 
     #[test]
     fn scene_poses_cross_runs_without_aliasing_prefixes_or_distinct_bits() {
