@@ -27,8 +27,7 @@ fn install_player_team_prototype(
     engine
         .set_script_list_for_player(leftover_index as usize, Some(Box::new(list)))
         .expect("install AlwaysBuild on receiving side");
-    let slot = logic.world_services.scripts().engine().clone();
-    *slot.write().expect("receiving script engine slot") = Some(engine);
+    logic.install_owned_script_engine(engine);
     {
         let mut tf = logic.team_factory.lock().expect("world team factory");
         let mut proto = generals_sim::team::TeamPrototype::new(team_name.into());

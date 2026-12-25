@@ -31,29 +31,8 @@ fn special_power_has_overridable_destination(
     )
 }
 
-/// C++ ActionManager::canDoSpecialPowerAtLocation leftover gates.
-/// Underwater (paradrop/crate-drop) + fully-shrouded damaging powers.
-#[cfg(test)]
-pub(super) fn leftover_can_do_special_power_at_location(
-    power_type: &SpecialPowerType,
-    loc: Vec3,
-    player_index: i32,
-) -> bool {
-    let Some(leftover_type) = generals_sim::command::cpp_special_power(power_type) else {
-        return true;
-    };
-    // Leftover/C++ Coord3D is X/Y map plane; live host is Y-up (X/Z).
-    let leftover_loc = LogicCoord3D::new(loc.x, loc.z, loc.y);
-    gamelogic::action_manager::TheActionManager::can_do_special_power_at_location_for_player(
-        leftover_type,
-        &leftover_loc,
-        player_index,
-        true,
-    )
-}
-
-/// Live Main requests borrow their driving services; the standalone helper
-/// above remains a reference path for Core callers and its isolated tests.
+/// Whether the power may land here: not under water, and for damaging powers
+/// not in unexplored ground.
 pub(super) fn owned_can_do_special_power_at_location(
     logic: &GameLogic,
     power_type: &SpecialPowerType,

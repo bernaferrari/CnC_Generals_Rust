@@ -72,7 +72,7 @@ fn aidata_team_resources_to_start_gates_queue() {
         .templates
         .insert("AmericaVehicleHumvee".into(), humvee);
 
-    let ai = AIPlayer::new(1, Team::USA, AIDifficulty::Medium);
+    let mut ai = AIPlayer::new(1, Team::USA, AIDifficulty::Medium);
     // USA_BasicForce = 2*Ranger + 1*Humvee = 2*225 + 700 = 1150; *0.1 = 115.
     let full = ai.estimate_team_unit_cost(&logic, "USA_BasicForce");
     assert_eq!(full, 1150);
@@ -88,7 +88,7 @@ fn aidata_team_resources_to_start_gates_queue() {
     assert!(ai.can_afford_team_start(&logic, "USA_BasicForce"));
     // Without factories, is_possible_to_build_team stays false (factory residual).
     assert!(!ai.is_possible_to_build_team(&logic, "USA_BasicForce"));
-    assert!(!ai.should_build_new_team(&logic));
+    assert!(!ai.should_build_new_team(&mut logic));
 }
 
 #[test]
@@ -415,7 +415,7 @@ fn is_a_good_idea_does_not_reject_ready_queue_team() {
                 0,
             ));
             assert!(
-                ai.is_a_good_idea_to_build_team(&logic, "HQ_Auf59_ReadyOk"),
+                ai.is_a_good_idea_to_build_team(&mut logic, "HQ_Auf59_ReadyOk"),
                 "ready-queue copy must not veto a second maxInstances>1 start"
             );
 
@@ -426,7 +426,7 @@ fn is_a_good_idea_does_not_reject_ready_queue_team() {
                 0,
             ));
             assert!(
-                !ai.is_a_good_idea_to_build_team(&logic, "HQ_Auf59_ReadyOk"),
+                !ai.is_a_good_idea_to_build_team(&mut logic, "HQ_Auf59_ReadyOk"),
                 "TeamBuildQueue still vetoes a prototype already under construction"
             );
             clear_player_team_prototypes(&logic);
@@ -460,7 +460,7 @@ fn aidata_team_factory_idle_gate() {
     player.resources.supplies = 10_000;
     logic.add_player(player);
 
-    let ai = AIPlayer::new(1, Team::USA, AIDifficulty::Medium);
+    let mut ai = AIPlayer::new(1, Team::USA, AIDifficulty::Medium);
     // No factories yet.
     assert!(!ai.team_factories_ready(&logic, "USA_BasicForce"));
     assert!(!ai.is_possible_to_build_team(&logic, "USA_BasicForce"));
@@ -528,7 +528,7 @@ fn aidata_team_factory_idle_gate() {
         }
     }
     assert!(!ai.team_factories_ready(&logic, "USA_BasicForce"));
-    assert!(!ai.should_build_new_team(&logic));
+    assert!(!ai.should_build_new_team(&mut logic));
 
     // Idle one factory → ready again.
     if let Some(o) = logic.host_object_mut(barracks_id) {

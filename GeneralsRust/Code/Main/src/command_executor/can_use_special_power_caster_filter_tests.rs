@@ -404,7 +404,7 @@ fn battleship_object_target_locks_object_not_position() {
 #[test]
 fn object_click_gates_match_action_manager() {
     use crate::command_executor::special_power::{
-        leftover_can_do_special_power_at_location, leftover_can_do_special_power_at_object,
+        leftover_can_do_special_power_at_object, owned_can_do_special_power_at_location,
     };
     use crate::command_system::SpecialPowerType;
     use game_engine::common::game_common::Relationship;
@@ -562,27 +562,33 @@ fn object_click_gates_match_action_manager() {
         &SpecialPowerType::SpySatellite
     ));
     let empty = Vec3::new(10.0, 0.0, 10.0);
-    assert!(!leftover_can_do_special_power_at_location(
+    let world = crate::game_logic::GameLogic::new();
+    assert!(!owned_can_do_special_power_at_location(
+        &world,
         &SpecialPowerType::CiaIntelligence,
         empty,
         0,
     ));
-    assert!(!leftover_can_do_special_power_at_location(
+    assert!(!owned_can_do_special_power_at_location(
+        &world,
         &SpecialPowerType::CommunicationsDownload,
         empty,
         0,
     ));
-    assert!(!leftover_can_do_special_power_at_location(
+    assert!(!owned_can_do_special_power_at_location(
+        &world,
         &SpecialPowerType::DetonateDirtyNuke,
         empty,
         0,
     ));
-    assert!(!leftover_can_do_special_power_at_location(
+    assert!(!owned_can_do_special_power_at_location(
+        &world,
         &SpecialPowerType::BurtonRemoteCharges,
         empty,
         0,
     ));
-    assert!(leftover_can_do_special_power_at_location(
+    assert!(owned_can_do_special_power_at_location(
+        &world,
         &SpecialPowerType::BaikonurRocket,
         empty,
         0,
