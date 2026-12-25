@@ -42,7 +42,12 @@ fn attack_move_gives_each_tank_its_own_ground_by_the_click() {
     use glam::Vec3;
 
     let mut logic = GameLogic::new();
+    crate::fixture_content::author_locomotors(
+        &mut logic,
+        "Locomotor AttackTank\n  Surfaces = GROUND\n  Speed = 40\n  Appearance = TREADS\nEnd\n",
+    );
     let mut tpl = ThingTemplate::new("AM2_V");
+    tpl.set_locomotor_name("AttackTank");
     tpl.add_kind_of(KindOf::Vehicle);
     tpl.add_kind_of(KindOf::Selectable);
     tpl.set_health(200.0);
@@ -64,12 +69,18 @@ fn attack_move_gives_each_tank_its_own_ground_by_the_click() {
                 ..Weapon::default()
             },
         );
-        o.selection_radius = 15.0;
+        // A weapon alone also describes a stationary turret. Exercise the
+        // same mobile-ground classification the attack-move planner uses.
+        o.set_geometry_radius(15.0);
+        assert!(crate::game_logic::PathfindingGrid::is_doing_ground_movement_full(o));
     }
     let dest = Vec3::new(200.0, 0.0, 0.0);
     {
         let mut exec = CommandExecutor::new(&mut logic, 0);
-        assert!(matches!(exec.execute_attack_move(&[a, b], dest, 3), Ok(CommandResult::Success)));
+        assert!(matches!(
+            exec.execute_attack_move(&[a, b], dest, 3),
+            Ok(CommandResult::Success)
+        ));
     }
     let ga = logic.host_object(a).unwrap().requested_destination;
     let gb = logic.host_object(b).unwrap().requested_destination;
