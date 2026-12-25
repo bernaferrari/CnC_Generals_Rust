@@ -552,7 +552,7 @@ impl GameLogic {
                         let scale = o.drawable_instance_scale;
                         for (alt, rt) in [
                             (false, primary.then_some(&mut o.turret_runtime)),
-                            (true, o.alt_turret_runtime.as_mut().filter(|_| alternate)),
+                            (true, o.alt_turret_runtime.as_deref_mut().filter(|_| alternate)),
                         ] {
                             let Some(rt) = rt else { continue };
                             let weapons = rt.controlled_weapon_slots;

@@ -904,7 +904,7 @@ impl GameLogic {
                     let mut wg = crate::game_logic::host_wave_guide::HostWaveGuideData::default();
                     wg.facing = obj.get_orientation();
                     wg.ensure_active(frame.max(1));
-                    obj.wave_guide_data = Some(wg);
+                    obj.wave_guide_data = Some(Box::new(wg));
                 } else if let Some(wg) = obj.wave_guide_data.as_mut() {
                     wg.ensure_active(frame.max(1));
                 }

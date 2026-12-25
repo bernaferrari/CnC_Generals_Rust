@@ -787,7 +787,7 @@ mod tests {
             logic
                 .host_object_mut(entrance)
                 .unwrap()
-                .structure_topple_data = Some(continuation);
+                .structure_topple_data = Some(Box::new(continuation));
         }
         let before = logic.tunnel_network.tunnels_destroyed;
         let _ = logic.mark_object_for_destruction(first, None);

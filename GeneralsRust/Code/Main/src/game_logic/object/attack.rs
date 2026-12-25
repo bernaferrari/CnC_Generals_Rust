@@ -181,7 +181,7 @@ impl Object {
                         info.alternate_pitch_bone.as_deref(),
                         info.alternate_yaw_art_angle_radians(),
                         info.alternate_pitch_art_angle_radians(),
-                        self.alt_turret_ai.as_ref()?,
+                        self.alt_turret_ai.as_deref()?,
                     ),
                     _ => return None,
                 };
@@ -1048,7 +1048,7 @@ impl Object {
         self.activate_leech_range_for_slot(slot);
         if defer_post_fire_commit {
             // CPP privateFireWeapon commits ammo/timers only after fireWeaponTemplate.
-            self.pending_weapon_fire_commit = Some(super::PendingWeaponFireCommit {
+            self.pending_weapon_fire_commit = Some(Box::new(super::PendingWeaponFireCommit {
                 slot,
                 weapon_revision: self.weapon_instance_revision(slot)?,
                 rule: native_rule,
@@ -1059,7 +1059,7 @@ impl Object {
                 fire_weapon_name: fire_weapon_name.clone(),
                 owned_rof: owned_rof.copied(),
                 disarm_early_return: is_disarm_shot,
-            });
+            }));
             return Some((slot, pending));
         }
         self.apply_weapon_fire_post_effects_commit(
@@ -1089,7 +1089,7 @@ impl Object {
         reload_rates: Option<&[f32; 3]>,
     ) -> Option<(u8, Option<ObjectId>, Option<String>)> {
         let commit = self.pending_weapon_fire_commit.take()?;
-        self.commit_prepared_weapon_fire_after_effects(commit, sound_events, solo_set, random, reload_rates)
+        self.commit_prepared_weapon_fire_after_effects(*commit, sound_events, solo_set, random, reload_rates)
     }
 
     pub(in crate::game_logic) fn commit_prepared_weapon_fire_after_effects(

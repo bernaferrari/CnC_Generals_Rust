@@ -22,7 +22,9 @@ pub use template_metadata::{
 };
 
 mod authored_modules;
+mod shared_template;
 mod template;
+pub use shared_template::SharedTemplate;
 pub(crate) use template::{BodyKind, Role};
 pub use template::{
     HordeUpdateRules, ModelConditionUpgradeRule, SubObjectsUpgradeRule, ThingTemplate,
@@ -200,7 +202,7 @@ mod weapon_resolve_tests;
 /// Base Thing class - common functionality for all game entities
 #[derive(Debug, Serialize)]
 pub struct Thing {
-    pub template: ThingTemplate,
+    pub template: SharedTemplate,
     pub geometry: GeometryInfo,
     pub transform: Mat4,
 
@@ -215,7 +217,8 @@ pub struct Thing {
 }
 
 impl Thing {
-    pub fn new(template: ThingTemplate) -> Self {
+    pub fn new(template: impl Into<SharedTemplate>) -> Self {
+        let template = template.into();
         let geometry = template.geometry_info.to_host_geometry();
         let mut thing = Self {
             template,

@@ -154,9 +154,9 @@ fn unit_command_cancel_upgrade_when_researching_residual() {
         .create_object("AmericaBarracks", Team::USA, glam::Vec3::ZERO)
         .expect("barracks");
     if let Some(o) = logic.host_object_mut(bid) {
-        o.building_data = Some(crate::game_logic::BuildingData::new(
+        o.building_data = Some(Box::new(crate::game_logic::BuildingData::new(
             crate::game_logic::buildings::BuildingType::Barracks,
-        ));
+        )));
         o.status.selected = true;
     }
     if let Some(p) = logic.get_player_mut(0) {
@@ -223,7 +223,7 @@ fn structure_exposes_command_sell_residual() {
         .create_object("AmericaBarracks", Team::USA, glam::Vec3::ZERO)
         .expect("b");
     if let Some(o) = logic.host_object_mut(id) {
-        o.building_data = Some(BuildingData::new(BuildingType::Barracks));
+        o.building_data = Some(Box::new(BuildingData::new(BuildingType::Barracks)));
         o.status.selected = true;
     }
     if let Some(p) = logic.get_player_mut(0) {
@@ -279,7 +279,7 @@ fn disabled_structure_keeps_sell_stop_rally() {
         .create_object_for_player("AmericaBarracks", 0, glam::Vec3::ZERO)
         .expect("b");
     if let Some(o) = logic.host_object_mut(id) {
-        o.building_data = Some(BuildingData::new(BuildingType::Barracks));
+        o.building_data = Some(Box::new(BuildingData::new(BuildingType::Barracks)));
         o.status.selected = true;
         o.status.disabled_emp = true;
     }
@@ -339,7 +339,7 @@ fn emp_plus_underpowered_does_not_reenable_specials() {
         .create_object("AmericaPowerPlant", Team::USA, glam::Vec3::ZERO)
         .expect("b");
     if let Some(o) = logic.host_object_mut(id) {
-        o.building_data = Some(BuildingData::new(BuildingType::PowerPlant));
+        o.building_data = Some(Box::new(BuildingData::new(BuildingType::PowerPlant)));
         o.status.selected = true;
         o.status.disabled_emp = true;
         o.status.disabled_underpowered = true;
@@ -423,7 +423,7 @@ fn generals_power_hidden_without_required_science() {
         .create_object("AmericaCommandCenter", Team::USA, glam::Vec3::ZERO)
         .expect("cc");
     if let Some(o) = logic.host_object_mut(id) {
-        o.building_data = Some(BuildingData::new(BuildingType::CommandCenter));
+        o.building_data = Some(Box::new(BuildingData::new(BuildingType::CommandCenter)));
         o.status.selected = true;
     }
     if let Some(p) = logic.get_player_mut(0) {
@@ -469,7 +469,7 @@ fn human_hides_ai_only_construct_cameo() {
         .create_object("AmericaWarFactory", Team::USA, glam::Vec3::ZERO)
         .expect("wf");
     if let Some(o) = logic.host_object_mut(id) {
-        o.building_data = Some(BuildingData::new(BuildingType::WarFactory));
+        o.building_data = Some(Box::new(BuildingData::new(BuildingType::WarFactory)));
         o.status.selected = true;
     }
     if let Some(p) = logic.get_player_mut(0) {
@@ -553,7 +553,7 @@ fn presentation_feeds_unit_command_panel_buttons() {
         o.status.under_construction = false;
         o.construction_percent = 1.0;
         o.status.selected = true;
-        o.building_data = Some(BuildingData::new(BuildingType::Barracks));
+        o.building_data = Some(Box::new(BuildingData::new(BuildingType::Barracks)));
     }
     if let Some(o) = logic.host_object_mut(ranger) {
         o.status.selected = false;
@@ -685,12 +685,12 @@ fn presentation_feeds_victory_and_construction() {
             quantity_produced: 0,
             kind: crate::game_logic::buildings::ProductionKind::Unit,
         });
-        o.building_data = Some(bd);
+        o.building_data = Some(Box::new(bd));
     }
     if let Some(o) = logic.host_object_mut(constructing) {
         o.status.under_construction = true;
         o.construction_percent = 0.4;
-        o.building_data = Some(BuildingData::new(BuildingType::PowerPlant));
+        o.building_data = Some(Box::new(BuildingData::new(BuildingType::PowerPlant)));
     }
     if let Some(p) = logic.get_player_mut(0) {
         p.power_produced = 80;
@@ -956,7 +956,7 @@ fn presentation_feeds_control_bar_garrison_inventory() {
         let mut bd = BuildingData::new(BuildingType::Bunker);
         bd.max_garrison = 5;
         bd.garrisoned_units.push(ranger);
-        o.building_data = Some(bd);
+        o.building_data = Some(Box::new(bd));
     }
     logic.host_object_mut(ranger).unwrap().drawable_hidden = true;
     if let Some(p) = logic.get_player_mut(0) {
@@ -1053,7 +1053,7 @@ fn presentation_feeds_control_bar_veterancy_and_production() {
             quantity_produced: 0,
             kind: crate::game_logic::buildings::ProductionKind::Unit,
         });
-        o.building_data = Some(bd);
+        o.building_data = Some(Box::new(bd));
     }
     if let Some(p) = logic.get_player_mut(0) {
         p.selected_objects = vec![id];
@@ -1136,7 +1136,7 @@ fn queued_toxin_tractor_uses_the_produced_objects_button_image() {
         quantity_produced: 0,
         kind: ProductionKind::Unit,
     });
-    dealer.building_data = Some(building);
+    dealer.building_data = Some(Box::new(building));
     logic.get_player_mut(0).unwrap().selected_objects = vec![id];
     let frame = PresentationFrame::try_build_from_logic(&mut logic, 0).unwrap();
     assert_eq!(
@@ -1939,7 +1939,7 @@ fn script_disabled_and_unmanned_hide_command_strip() {
         .create_object("AmericaBarracks", Team::USA, glam::Vec3::ZERO)
         .expect("b");
     if let Some((o, fixture_partition)) = logic.host_object_and_partition_mut(id) {
-        o.building_data = Some(BuildingData::new(BuildingType::Barracks));
+        o.building_data = Some(Box::new(BuildingData::new(BuildingType::Barracks)));
         o.status.selected = true;
         o.set_script_disabled_with_partition_owner(true, fixture_partition);
     }
@@ -2669,7 +2669,7 @@ fn under_construction_keeps_cancel_when_script_disabled() {
         .create_object_for_player("AmericaBarracks", 0, glam::Vec3::ZERO)
         .expect("b");
     if let Some((o, fixture_partition)) = logic.host_object_and_partition_mut(id) {
-        o.building_data = Some(BuildingData::new(BuildingType::Barracks));
+        o.building_data = Some(Box::new(BuildingData::new(BuildingType::Barracks)));
         o.status.selected = true;
         o.status.under_construction = true;
         o.construction_percent = 0.4;
@@ -2769,7 +2769,7 @@ fn empty_command_set_garrison_builds_structure_inventory() {
         let mut bd = BuildingData::new(BuildingType::Bunker);
         bd.max_garrison = 5;
         bd.garrisoned_units.push(ranger);
-        o.building_data = Some(bd);
+        o.building_data = Some(Box::new(bd));
     }
     if let Some(p) = logic.get_player_mut(0) {
         p.selected_objects = vec![bunker];

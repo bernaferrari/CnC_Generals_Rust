@@ -1359,7 +1359,7 @@ fn physical_service_commands_use_player_relationship_and_revalidate_owner_change
         game_logic
             .host_object_mut(pad_id)
             .expect("service pad")
-            .building_data = Some(BuildingData::new(BuildingType::RepairPad));
+            .building_data = Some(Box::new(BuildingData::new(BuildingType::RepairPad)));
     }
     {
         // Keep the service command test independent of a coupled GameWorld
@@ -3389,7 +3389,7 @@ fn live_team_garrison_specific_building_drains_ai_enter() {
         obj.owner_player_id = Some(1);
         let mut bd = BuildingData::new(BuildingType::Bunker);
         bd.max_garrison = 5;
-        obj.building_data = Some(bd);
+        obj.building_data = Some(Box::new(bd));
         logic.initialize_receiving_named_cache_for_fixture();
         (logic, infantry, bunker)
     }
@@ -3507,7 +3507,7 @@ fn live_team_garrison_nearest_preserves_roster_order_for_membership() {
     logic.host_object_mut(bunker).unwrap().building_data = Some({
         let mut data = BuildingData::new(BuildingType::Bunker);
         data.max_garrison = 1;
-        data
+        Box::new(data)
     });
 
     let roster = {

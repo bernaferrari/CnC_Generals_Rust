@@ -1249,7 +1249,7 @@ impl GameLogic {
             flight.enable_wing_physics();
         }
         if let Some(object) = self.objects.get_mut(&id) {
-            object.artillery_barrage_transport = Some(flight);
+            object.artillery_barrage_transport = Some(Box::new(flight));
         }
         if wing_physics {
             self.issue_artillery_aircraft_move(id, destination);

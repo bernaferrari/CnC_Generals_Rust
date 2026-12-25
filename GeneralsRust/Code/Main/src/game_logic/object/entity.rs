@@ -606,7 +606,7 @@ pub struct Object {
     pub construction_percent: f32,
 
     /// Building-specific data (present for structures)
-    pub building_data: Option<BuildingData>,
+    pub building_data: Option<Box<BuildingData>>,
 
     /// QueueProductionExitUpdate continuation, owned by this object regardless of kind.
     #[serde(default)]
@@ -788,7 +788,7 @@ pub struct Object {
     pub is_combat_chinook_transport: bool,
     /// C++ ChinookAIUpdate residual (flight status / auto-land / evac / combat drop).
     #[serde(default)]
-    pub chinook_ai: Option<generals_sim::chinook::ChinookAi>,
+    pub chinook_ai: Option<Box<generals_sim::chinook::ChinookAi>>,
 
     /// C++ parity (Object::m_containedBy): when this unit is inside a
     /// transport/garrison, stores the container's ID.  None when free.
@@ -947,12 +947,12 @@ pub struct Object {
     #[serde(skip)]
     pub(super) native_pose_revision: u64,
     #[serde(skip)]
-    pub pending_weapon_visual_capture: Option<crate::game_logic::PendingWeaponVisualDispatchCapture>,
+    pub pending_weapon_visual_capture: Option<Box<crate::game_logic::PendingWeaponVisualDispatchCapture>>,
 
     /// C++ Weapon.cpp2617–2669 ammo/timer commit deferred until after FireFX/FireOCL.
     /// Set by GameLogic-owned prepare paths; applied after deliver_owned_weapon_shot.
     #[serde(skip)]
-    pub(crate) pending_weapon_fire_commit: Option<PendingWeaponFireCommit>,
+    pub(crate) pending_weapon_fire_commit: Option<Box<PendingWeaponFireCommit>>,
 
     /// Stored guard radius for pathing/AI persistence
     pub guard_radius: f32,
@@ -1032,21 +1032,19 @@ pub struct Object {
     /// `None` for ordinary units/structures.
     /// C++ ToppleUpdate residual (trees / crushable props).
     #[serde(default)]
-    pub topple_data: Option<crate::game_logic::host_topple::HostToppleData>,
+    pub topple_data: Option<Box<crate::game_logic::host_topple::HostToppleData>>,
     /// C++ StructureToppleUpdate residual (buildings fall after HP death).
     #[serde(default)]
-    pub structure_topple_data:
-        Option<crate::game_logic::host_structure_topple::HostStructureToppleData>,
+    pub structure_topple_data: Option<Box<crate::game_logic::host_structure_topple::HostStructureToppleData>>,
     /// C++ StructureCollapseUpdate residual (civilian buildings sink on death).
     #[serde(default)]
-    pub structure_collapse_data:
-        Option<crate::game_logic::host_structure_collapse::HostStructureCollapseData>,
+    pub structure_collapse_data: Option<Box<crate::game_logic::host_structure_collapse::HostStructureCollapseData>>,
     /// C++ KeepObjectDie residual (leave rubble).
     #[serde(default)]
     pub keep_object_die: Option<crate::game_logic::host_keep_object_die::HostKeepObjectDieData>,
     /// C++ WaveGuideUpdate residual.
     #[serde(default)]
-    pub wave_guide_data: Option<crate::game_logic::host_wave_guide::HostWaveGuideData>,
+    pub wave_guide_data: Option<Box<crate::game_logic::host_wave_guide::HostWaveGuideData>>,
     /// C++ FireWeaponWhenDead residual once-fired flag.
     #[serde(default)]
     pub fire_weapon_when_dead_fired: bool,
@@ -1072,15 +1070,14 @@ pub struct Object {
         generals_sim::weapon::temporary::TemporaryWeaponRuntimeBundle,
     /// C++ TransitionDamageFX residual.
     #[serde(default)]
-    pub transition_damage_fx:
-        Option<crate::game_logic::host_transition_damage_fx::HostTransitionDamageFxData>,
+    pub transition_damage_fx: Option<Box<crate::game_logic::host_transition_damage_fx::HostTransitionDamageFxData>>,
     /// Pending transition FX events (drained by GameLogic / presentation).
     #[serde(default)]
     pub pending_transition_damage_fx:
         Vec<crate::game_logic::host_transition_damage_fx::HostTransitionDamageFxEvent>,
     /// C++ FXListDie residual.
     #[serde(default)]
-    pub fx_list_die: Option<crate::game_logic::host_fx_list_die::HostFxListDieData>,
+    pub fx_list_die: Option<Box<crate::game_logic::host_fx_list_die::HostFxListDieData>>,
     /// Pending death FX name residual.
     #[serde(default)]
     pub pending_death_fx: Option<String>,
@@ -1092,8 +1089,7 @@ pub struct Object {
     pub pending_death_audio_stop: bool,
     /// C++ CreateObjectDie residual.
     #[serde(default)]
-    pub create_object_die:
-        Option<crate::game_logic::host_create_object_die::HostCreateObjectDieData>,
+    pub create_object_die: Option<Box<crate::game_logic::host_create_object_die::HostCreateObjectDieData>>,
     /// Pending spawn templates from CreateObjectDie (drained by GameLogic).
     #[serde(default)]
     pub pending_create_object_die_spawns: Vec<String>,
@@ -1111,7 +1107,7 @@ pub struct Object {
     pub pending_instant_death_weapon: Option<String>,
     /// C++ CrushDie residual.
     #[serde(default)]
-    pub crush_die: Option<crate::game_logic::host_crush_die::HostCrushDieData>,
+    pub crush_die: Option<Box<crate::game_logic::host_crush_die::HostCrushDieData>>,
     /// Receiving authored module continuation, serialized in the versioned roster.
     #[serde(skip)]
     pub(crate) native_die_runtime: crate::game_logic::native_die_definition::NativeDieRuntime,
@@ -1122,7 +1118,7 @@ pub struct Object {
     pub lifetime_update: Option<generals_sim::object::lifetime::LifetimeTimer>,
     /// C++ SlowDeathBehavior residual; the serde state itself is sim-owned.
     #[serde(default)]
-    pub slow_death: Option<generals_sim::object::slow_death::HostSlowDeathData>,
+    pub slow_death: Option<Box<generals_sim::object::slow_death::HostSlowDeathData>>,
     /// C++ HeightDieUpdate residual.
     #[serde(default)]
     pub height_die: Option<crate::game_logic::host_height_die::HostHeightDieData>,
@@ -1132,32 +1128,27 @@ pub struct Object {
         Option<crate::game_logic::host_fuel_air_gas_slow_death::HostFuelAirGasSlowDeathData>,
     /// C++ MissileLauncherBuildingUpdate door state (Scud Storm / Nuke silo).
     #[serde(default)]
-    pub missile_launcher_building: Option<
-        crate::game_logic::host_missile_launcher_building_update::HostMissileLauncherBuildingUpdateData,
-    >,
+    pub missile_launcher_building: Option<Box<crate::game_logic::host_missile_launcher_building_update::HostMissileLauncherBuildingUpdateData>>,
     /// C++ ScudStormMissile MissileAIUpdate ballistic residual.
     #[serde(default)]
-    pub scud_storm_missile_flight:
-        Option<crate::game_logic::host_scud_storm_missile_flight::HostScudStormMissileFlightData>,
+    pub scud_storm_missile_flight: Option<Box<crate::game_logic::host_scud_storm_missile_flight::HostScudStormMissileFlightData>>,
     /// C++ CarpetBomb payload HeightDie residual.
     #[serde(default)]
     pub carpet_bomb_payload: bool,
     /// Active DeliverPayload cargo, with one flight per object.
-    pub(crate) cargo_delivery: Option<crate::game_logic::host_deliver_payload::CargoDelivery>,
+    pub(crate) cargo_delivery: Option<Box<crate::game_logic::host_deliver_payload::CargoDelivery>>,
     /// C++ ChinaArtilleryBarrageShell HeightDie residual.
     #[serde(default)]
     pub artillery_barrage_shell: bool,
     /// C++ ChinaArtilleryCannon transport residual.
     #[serde(default)]
-    pub artillery_barrage_transport:
-        Option<crate::game_logic::host_artillery_barrage_flight::HostArtilleryBarrageFlightData>,
+    pub artillery_barrage_transport: Option<Box<crate::game_logic::host_artillery_barrage_flight::HostArtilleryBarrageFlightData>>,
     /// C++ A10ThunderboltMissile HeightDie residual.
     #[serde(default)]
     pub a10_strike_missile: bool,
     /// C++ AmericaJetA10Thunderbolt transport residual.
     #[serde(default)]
-    pub a10_strike_transport:
-        Option<generals_sim::a10_flight::A10Flight>,
+    pub a10_strike_transport: Option<Box<generals_sim::a10_flight::A10Flight>>,
     /// C++ Leaflet AmericaJetB52 transport residual target.
     #[serde(default)]
     pub leaflet_transport_target: Option<glam::Vec3>,
@@ -1172,7 +1163,7 @@ pub struct Object {
     pub paradrop_parachute: bool,
     /// Source ParachuteContain attachment fields; mutable state belongs to this Object.
     #[serde(default)]
-    pub(crate) parachute_attachments:Option<parachute_contain::ParachuteAttachments>,
+    pub(crate) parachute_attachments: Option<Box<parachute_contain::ParachuteAttachments>>,
     /// C++ DaisyCutterBomb HeightDie residual.
     #[serde(default)]
     pub daisy_cutter_bomb: bool,
@@ -1321,11 +1312,10 @@ pub struct Object {
     pub radar_van_ping_expires_frame: Option<u32>,
     /// C++ TensileFormationUpdate residual (avalanche chunks).
     #[serde(default)]
-    pub tensile_formation:
-        Option<crate::game_logic::host_tensile_formation::HostTensileFormationData>,
+    pub tensile_formation: Option<Box<crate::game_logic::host_tensile_formation::HostTensileFormationData>>,
     /// C++ FireSpreadUpdate + FlammableUpdate residual.
     #[serde(default)]
-    pub fire_spread: Option<crate::game_logic::host_fire_spread::HostFireSpreadData>,
+    pub fire_spread: Option<Box<crate::game_logic::host_fire_spread::HostFireSpreadData>>,
     /// C++ BaseRegenerateUpdate residual (structure auto-heal).
     #[serde(default)]
     pub base_regenerate: Option<crate::game_logic::host_base_regenerate::HostBaseRegenerateData>,
@@ -1349,30 +1339,24 @@ pub struct Object {
     pub prone_update: Option<generals_sim::object::prone_update::ProneUpdateState>,
     /// C++ RadiusDecalUpdate residual (SW delivery decal).
     #[serde(default)]
-    pub radius_decal_update:
-        Option<crate::game_logic::host_radius_decal_update::HostRadiusDecalUpdateData>,
+    pub radius_decal_update: Option<Box<crate::game_logic::host_radius_decal_update::HostRadiusDecalUpdateData>>,
     /// C++ SpectreGunshipDeploymentUpdate residual (CC spawns gunship).
     #[serde(default)]
-    pub spectre_gunship_deployment: Option<
-        crate::game_logic::host_spectre_gunship_deployment::HostSpectreGunshipDeploymentData,
-    >,
+    pub spectre_gunship_deployment: Option<Box<crate::game_logic::host_spectre_gunship_deployment::HostSpectreGunshipDeploymentData>>,
     /// C++ SpectreGunshipUpdate residual (insertion / doors / afterburner / depart).
     #[serde(default)]
-    pub spectre_gunship_update: Option<
-        crate::game_logic::host_spectre_gunship_update::HostSpectreGunshipUpdateData,
-    >,
+    pub spectre_gunship_update: Option<Box<crate::game_logic::host_spectre_gunship_update::HostSpectreGunshipUpdateData>>,
     /// C++ SmartBombTargetHomingUpdate residual (MOAB course fudge).
     #[serde(default)]
     pub smart_bomb_target_homing:
         Option<crate::game_logic::host_smart_bomb_target_homing::HostSmartBombTargetHomingData>,
     /// C++ HelicopterSlowDeathBehavior residual.
     #[serde(default)]
-    pub helicopter_slow_death:
-        Option<crate::game_logic::host_helicopter_slow_death::HostHelicopterSlowDeathData>,
+    pub helicopter_slow_death: Option<Box<crate::game_logic::host_helicopter_slow_death::HostHelicopterSlowDeathData>>,
     /// C++ JetSlowDeathBehavior residual.
     #[serde(default)]
-    pub jet_slow_death: Option<crate::game_logic::host_jet_slow_death::HostJetSlowDeathData>,
-    pub mine_data: Option<crate::game_logic::host_mines::HostMineData>,
+    pub jet_slow_death: Option<Box<crate::game_logic::host_jet_slow_death::HostJetSlowDeathData>>,
+    pub mine_data: Option<Box<crate::game_logic::host_mines::HostMineData>>,
     /// Programmatically constructed weapon fixtures have no receiving INI.
     #[cfg(test)]
     #[serde(skip)]
@@ -1524,7 +1508,7 @@ pub struct Object {
     #[serde(default)]
     pub initial_transport_payload_created: bool,
     /// C++ AssaultTransportAIUpdate residual state (designated target + members).
-    pub assault_transport: Option<crate::game_logic::host_troop_crawler::HostAssaultTransportState>,
+    pub assault_transport: Option<Box<crate::game_logic::host_troop_crawler::HostAssaultTransportState>>,
     /// C++ SlavedUpdate instance fields, saved by its lifecycle payload.
     #[serde(default)]
     pub(crate) slaved_update: Option<crate::game_logic::host_slave_drones::SlavedUpdateState>,
@@ -1577,13 +1561,13 @@ pub struct Object {
     /// second TurretAI seeded from the `AltTurret` block. Index 0 stays
     /// `turret_runtime`; `None` for primary-only templates.
     #[serde(skip)]
-    pub(crate) alt_turret_runtime: Option<turret_runtime::HostTurretExtra>,
+    pub(crate) alt_turret_runtime: Option<Box<turret_runtime::HostTurretExtra>>,
     /// C++ `m_turretAI[TURRET_ALT]` pose / state-machine memory.
     /// Paired with `alt_turret_runtime`; `None` for
     /// primary-only templates. In-memory only
     /// so primary save shape is unchanged.
     #[serde(skip)]
-    pub(crate) alt_turret_ai: Option<turret_ai_state::TurretAiState>,
+    pub(crate) alt_turret_ai: Option<Box<turret_ai_state::TurretAiState>>,
 
     /// C++ AIUpdateInterface AttitudeType residual (AI_SLEEP..AI_AGGRESSIVE).
     /// Host residual for TurretAI mood matrix Sleep/Passive gates.
@@ -1623,7 +1607,7 @@ pub struct Object {
     pub slipping: bool,
     /// Enhanced crash skid of a wreck that touched down at speed.
     #[serde(default)]
-    pub crash_skid: Option<crate::game_logic::crash_skid::CrashSkid>,
+    pub crash_skid: Option<Box<crate::game_logic::crash_skid::CrashSkid>>,
     /// Team admitted at lethal onDie for Slow/Jet/Heli final destroyObject credit.
     /// C++ destroyObject itself carries no killer; Main's DestructionEvent does.
     #[serde(default)]

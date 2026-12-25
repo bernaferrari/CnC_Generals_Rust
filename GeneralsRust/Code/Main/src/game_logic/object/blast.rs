@@ -153,7 +153,7 @@ impl Object {
         let mut ash = crate::game_logic::host_topple::HostToppleData::default();
         ash.ash = generals_sim::environment::landscape::ash_after(1.);
         (ash.dir_x, ash.dir_y) = glam::Vec2::new(away.x, away.z).normalize_or(glam::Vec2::X).into();
-        self.topple_data = Some(ash);
+        self.topple_data = Some(Box::new(ash));
         self.movement.velocity = Vec3::ZERO;
         self.invalidate_velocity_magnitude();
         self.physics_motion.allow_to_fall = false;

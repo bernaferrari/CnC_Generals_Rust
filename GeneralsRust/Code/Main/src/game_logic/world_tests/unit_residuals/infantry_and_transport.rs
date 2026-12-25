@@ -1142,7 +1142,7 @@ fn wave_guide_moves_and_damages_after_dam_die() {
     let prop_id = crate::game_logic::ObjectId(999);
     let mut marker = crate::game_logic::Object::new(prop, prop_id, Team::Neutral);
     marker.set_position(glam::Vec3::new(30., 0., 3.));
-    marker.topple_data = Some(HostToppleData::default());
+    marker.topple_data = Some(Box::new(HostToppleData::default()));
     logic.objects.insert(prop_id, marker);
 
     let _ = logic.mark_object_for_destruction(dam_id, None);
@@ -1530,13 +1530,13 @@ fn authored_wave_audio_is_owner_local_at_strict_due_boundaries() {
             .unwrap();
         let object = logic.objects.get_mut(&id).unwrap();
         object.status.disabled_default = false;
-        object.wave_guide_data = Some(HostWaveGuideData {
+        object.wave_guide_data = Some(Box::new(HostWaveGuideData {
             active_frame: 1,
             initialized: true,
             final_destination: Some((5000.0, 0.0)),
             splash_sound_frame: 100,
             ..Default::default()
-        });
+        }));
         (logic, id)
     }
     let (mut a, aid) = admitted(0, "A");
@@ -1837,12 +1837,12 @@ fn create_object_die_spawns_on_lifetime_expiry() {
     {
         let o = logic.objects.get_mut(&id).unwrap();
         o.lifetime_update = Some(LifetimeTimer::from_delay_frames(0, 2));
-        o.create_object_die = Some(HostCreateObjectDieData {
+        o.create_object_die = Some(Box::new(HostCreateObjectDieData {
             ocl_name: "OCL_CreateSneakAttackTunnel".into(),
             spawn_templates: vec!["GLASneakAttackTunnelNetwork".into()],
             transfer_previous_health: true,
             fired: false,
-        });
+        }));
     }
     // Drive the actual receiving update phase, not a raw HP/model mutation.
     logic.frame = 2;

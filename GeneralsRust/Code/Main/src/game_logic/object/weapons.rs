@@ -1343,7 +1343,7 @@ impl Object {
     pub fn is_weapon_slot_on_turret_and_aiming_at_target(&self, slot: u8, victim: &Object) -> bool {
         let turret = match self.which_turret_for_weapon_slot(slot) {
             TurretType::Primary => Some(&self.turret_ai),
-            TurretType::Secondary => self.alt_turret_ai.as_ref(),
+            TurretType::Secondary => self.alt_turret_ai.as_deref(),
             TurretType::Invalid => None,
         };
         turret.is_some_and(|turret| {

@@ -271,7 +271,7 @@ impl GameLogic {
             }
             let aim = data.aim;
             let approach = data.target;
-            self.objects.get_mut(&id)?.artillery_barrage_transport = Some(data);
+            self.objects.get_mut(&id)?.artillery_barrage_transport = Some(Box::new(data));
             if wing_physics {
                 self.issue_artillery_aircraft_move(id, approach);
             }
@@ -812,7 +812,7 @@ impl GameLogic {
         let wing_physics = object
             .artillery_barrage_transport
             .as_ref()
-            .is_some_and(HostArtilleryBarrageFlightData::uses_wing_physics);
+            .is_some_and(|state| HostArtilleryBarrageFlightData::uses_wing_physics(state));
         if !payload.subobject.is_empty() {
             let subobject = format!("{}01", payload.subobject);
             object

@@ -2155,7 +2155,7 @@ fn spectre_orbit_skips_gattling_when_gunship_overhead() {
     {
         let g = logic.host_object_mut(ship).expect("gunship");
         g.producer_id = Some(caster);
-        g.spectre_gunship_update = Some(HostSpectreGunshipUpdateData::initiate_at(enemy_pos));
+        g.spectre_gunship_update = Some(Box::new(HostSpectreGunshipUpdateData::initiate_at(enemy_pos)));
     }
     // Same parallel-batch isolation as the host-path spectre test above:
     // the damaging-strike shroud gate (ThePartitionManager ->

@@ -103,7 +103,7 @@ fn taxiing_jet_heals_from_reserved_stall() {
         .create_object("TaxiHealAirfield", Team::USA, Vec3::ZERO)
         .unwrap();
     if let Some(o) = logic.host_object_mut(af) {
-        o.building_data = Some(crate::game_logic::BuildingData::new(BuildingType::Airfield));
+        o.building_data = Some(Box::new(crate::game_logic::BuildingData::new(BuildingType::Airfield)));
     }
     let jet_id = logic
         .create_object("TaxiHealRaptor", Team::USA, Vec3::new(10.0, 0.0, 0.0))
@@ -186,7 +186,7 @@ fn chinook_landed_heals_without_stall() {
         let mut ai = ChinookAi::new_vanilla([0.0, 4.0, 0.0]);
         ai.flight_status = ChinookFlightStatus::Landed;
         ai.airfield_id = Some(pad.0);
-        h.chinook_ai = Some(ai);
+        h.chinook_ai = Some(Box::new(ai));
         h.status.airborne_target = false;
         h.health.current = 100.0;
     }
@@ -237,7 +237,7 @@ fn queued_jet_reserves_exit_stall() {
         .create_object("ExitReserveAirfield", Team::USA, Vec3::ZERO)
         .unwrap();
     if let Some(o) = logic.host_object_mut(af) {
-        o.building_data = Some(crate::game_logic::BuildingData::new(BuildingType::Airfield));
+        o.building_data = Some(Box::new(crate::game_logic::BuildingData::new(BuildingType::Airfield)));
     }
     assert!(logic.enqueue_production(af, "ExitReserveRaptor".into()));
     assert!(
@@ -332,7 +332,7 @@ fn runway_reserve_requires_jet_stall() {
         .create_object("RunwayStallAirfield", Team::USA, Vec3::ZERO)
         .unwrap();
     if let Some(o) = logic.host_object_mut(af) {
-        o.building_data = Some(crate::game_logic::BuildingData::new(BuildingType::Airfield));
+        o.building_data = Some(Box::new(crate::game_logic::BuildingData::new(BuildingType::Airfield)));
     }
     let jet = logic
         .create_object("RunwayStallRaptor", Team::USA, Vec3::new(10.0, 0.0, 0.0))

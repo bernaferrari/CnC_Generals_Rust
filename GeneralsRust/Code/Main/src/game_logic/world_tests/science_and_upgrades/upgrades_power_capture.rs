@@ -2095,7 +2095,7 @@ fn sell_destroys_owned_mines_by_producer() {
     if let Some(o) = logic.host_object_mut(mid) {
         let mut md = HostMineData::new(HostMineKind::LandMine);
         md.producer_id = Some(sid);
-        o.mine_data = Some(md);
+        o.mine_data = Some(Box::new(md));
         o.producer_id = Some(sid);
     }
     assert!(logic.start_sell_object(sid).unwrap());
@@ -2286,9 +2286,9 @@ fn actively_constructing_bit_on_dozer_and_factory() {
         // create_object attaches no BuildingData; producer queue needs it or
         // the push below is a silent no-op (C++ ProductionUpdate owns it).
         if o.building_data.is_none() {
-            o.building_data = Some(crate::game_logic::buildings::BuildingData::new(
+            o.building_data = Some(Box::new(crate::game_logic::buildings::BuildingData::new(
                 crate::game_logic::buildings::BuildingType::Barracks,
-            ));
+            )));
         }
         if let Some(bd) = o.building_data.as_mut() {
             // Non-empty queue residual for factory ACTIVELY_CONSTRUCTING.

@@ -1113,7 +1113,7 @@ fn spectre_gunship_click_steers_producer_orbit_and_override_target() {
     {
         let g = logic.host_object_mut(gunship).unwrap();
         g.producer_id = Some(caster);
-        g.spectre_gunship_update = Some(HostSpectreGunshipUpdateData::initiate_at(fire_pos));
+        g.spectre_gunship_update = Some(Box::new(HostSpectreGunshipUpdateData::initiate_at(fire_pos)));
     }
     logic
         .special_power_strikes

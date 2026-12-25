@@ -333,7 +333,7 @@ impl GameLogic {
                 facing,
                 ..Default::default()
             };
-            object.wave_guide_data = Some(guide);
+            object.wave_guide_data = Some(Box::new(guide));
             object.status.disabled_default = true;
         }
 

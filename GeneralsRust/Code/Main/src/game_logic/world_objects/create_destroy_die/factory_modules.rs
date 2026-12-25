@@ -357,7 +357,7 @@ impl GameLogic {
                     &definition.behavior_modules,
                     self.frame,
                 )
-            });
+            }).map(Box::new);
 
         // Host residual: GLA Battle Bus TransportContain Slots=8 + passenger fire.
         if object.plays(crate::game_logic::Role::BattleBus) {

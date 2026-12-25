@@ -372,7 +372,7 @@ fn actual_decal_and_horde_updates_read_only_the_driving_icon_policy() {
                     Vec3::ZERO,
                     0,
                 );
-                world.host_object_mut(id).unwrap().radius_decal_update = Some(data);
+                world.host_object_mut(id).unwrap().radius_decal_update = Some(Box::new(data));
                 (world, id)
             }
             let (mut a, aid) = owner();

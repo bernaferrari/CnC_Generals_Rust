@@ -75,7 +75,7 @@ fn dozer_bored_mine_clear_assigns_enemy_mine() {
         )
         .expect("mine");
     if let Some(o) = logic.host_object_mut(mid) {
-        o.mine_data = Some(HostMineData::new(HostMineKind::LandMine));
+        o.mine_data = Some(Box::new(HostMineData::new(HostMineKind::LandMine)));
     }
     let did = logic
         .create_object(

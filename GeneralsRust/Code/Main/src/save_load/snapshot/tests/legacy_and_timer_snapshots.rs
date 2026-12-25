@@ -654,7 +654,7 @@ fn snapshot_round_trips_sole_heal_contain_original_team_formation() {
             crate::game_logic::buildings::BuildingType::Bunker,
         );
         building_data.original_team = Some(Team::China);
-        object.building_data = Some(building_data);
+        object.building_data = Some(Box::new(building_data));
     }
 
     let builder = SnapshotBuilder::new();

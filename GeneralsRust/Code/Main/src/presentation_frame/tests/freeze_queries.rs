@@ -821,7 +821,7 @@ fn upgrades_object_type_freeze_from_host() {
             can_target_ground: true,
             ..Default::default()
         });
-        obj.mine_data = Some(HostMineData::new(HostMineKind::LandMine));
+        obj.mine_data = Some(Box::new(HostMineData::new(HostMineKind::LandMine)));
     }
     let frame = PresentationFrame::try_build_from_logic(&mut logic, 0).unwrap();
     let o = frame.objects.iter().find(|r| r.id == id).expect("o");
@@ -1089,7 +1089,7 @@ fn garrison_and_power_freeze_from_host() {
         let mut bd = BuildingData::new(BuildingType::Bunker);
         bd.garrisoned_units = vec![ObjectId(10), ObjectId(11)];
         bd.max_garrison = 5;
-        obj.building_data = Some(bd);
+        obj.building_data = Some(Box::new(bd));
         obj.power_provided = 10;
         obj.power_consumed = 3;
     }
@@ -1122,9 +1122,9 @@ fn production_upgrade_queue_freezes_is_upgrade_and_ratio_residual() {
         .create_object("TestBarracks", Team::USA, glam::Vec3::ZERO)
         .expect("barracks");
     if let Some(o) = logic.host_object_mut(bid) {
-        o.building_data = Some(crate::game_logic::BuildingData::new(
+        o.building_data = Some(Box::new(crate::game_logic::BuildingData::new(
             crate::game_logic::buildings::BuildingType::Barracks,
-        ));
+        )));
     }
     logic.queue_command(GameCommand {
         command_type: CommandType::QueueUpgrade {
@@ -1210,7 +1210,7 @@ fn production_queue_freezes_from_building_data() {
             kind: crate::game_logic::buildings::ProductionKind::Unit,
         });
         bd.rally_point = Some(glam::Vec3::new(12.0, 0.0, 3.0));
-        obj.building_data = Some(bd);
+        obj.building_data = Some(Box::new(bd));
         obj.set_guard_position_data(Some(glam::Vec3::new(1.0, 0.0, 1.0)));
     }
     let frame = PresentationFrame::try_build_from_logic(&mut logic, 0).unwrap();

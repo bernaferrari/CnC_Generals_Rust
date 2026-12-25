@@ -26,6 +26,8 @@ pub(in crate::game_logic::object) use defaults::{
     default_pitch_roll_yaw_factor, default_true, default_unset_pathfind_cell, default_z_friction,
 };
 mod entity;
+mod rare;
+pub use rare::{AbsentState, Rare};
 pub use entity::Object;
 mod motion_helpers;
 pub(crate) use motion_helpers::actual_speed_is_zero;

@@ -536,11 +536,11 @@ impl GameLogic {
                 }
             }
             let prev = crawler.assault_transport.clone();
-            crawler.assault_transport = Some(HostAssaultTransportState::begin_from(
+            crawler.assault_transport = Some(Box::new(HostAssaultTransportState::begin_from(
                 target_id.0,
                 outside_members,
-                prev.as_ref(),
-            ));
+                prev.as_deref(),
+            )));
         }
 
         self.troop_crawler.record_assault_deploy();

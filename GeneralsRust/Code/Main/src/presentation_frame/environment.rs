@@ -835,7 +835,7 @@ End
                 // The structure sinks a little further every tick.
                 let mut collapse = crate::game_logic::host_structure_collapse::HostStructureCollapseData::default();
                 collapse.current_height = -0.05 * tick as f32;
-                world.objects.get_mut(&ObjectId(4)).unwrap().structure_collapse_data = Some(collapse);
+                world.objects.get_mut(&ObjectId(4)).unwrap().structure_collapse_data = Some(Box::new(collapse));
                 let (walker, partition) = world.host_object_and_partition_mut(ObjectId(1)).unwrap();
                 walker.set_position_with_partition_owner(to, tick, &mut Default::default(), partition);
                 env.observe_travel_tick(&world, 0);
@@ -883,7 +883,7 @@ End
         let mut o = Object::new(template, ObjectId(9), Team::USA);
         o.set_position(glam::Vec3::new(20., 0., 64.));
         o.loco_appearance = LocomotorAppearance::Hover;
-        o.crash_skid = Some(CrashSkid { velocity: [3., 0.], impact_speed: 3., spin: 1., ..Default::default() });
+        o.crash_skid = Some(Box::new(CrashSkid { velocity: [3., 0.], impact_speed: 3., spin: 1., ..Default::default() }));
         world.add_object(o);
         let mut env = WorldEnvironment::default();
         let mut frame = PresentationFrame::try_build_from_logic(&mut world, 0).unwrap();

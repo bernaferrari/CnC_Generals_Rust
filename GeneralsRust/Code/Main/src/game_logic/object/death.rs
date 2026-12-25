@@ -38,7 +38,7 @@ impl Object {
                 NativeDieKind::Create {
                     config: Some(config),
                 } if self.native_die_runtime.pending_create.is_none() => {
-                    self.create_object_die = Some(config.standalone_configuration());
+                    self.create_object_die = Some(Box::new(config.standalone_configuration()));
                     self.fire_create_object_die();
                     self.native_die_runtime.pending_create = Some(declaration.source_index);
                 }
@@ -129,7 +129,7 @@ impl Object {
             data.max_collapse_delay as i32,
         ) as u32;
         data.begin(current_frame, collapse_delay, rng);
-        self.structure_collapse_data = Some(data);
+        self.structure_collapse_data = Some(Box::new(data));
         let retired = self
             .bone_fx_damage
             .as_mut()
@@ -383,7 +383,7 @@ impl Object {
             data.delay_burst_y = location.y;
             data.delay_burst_z = location.z;
         }
-        self.structure_topple_data = Some(data);
+        self.structure_topple_data = Some(Box::new(data));
         // ActiveBody has already committed lethal HP/dead state before onDie.
         // The independently scheduled structure update must not revive that body.
         true
@@ -721,7 +721,7 @@ impl Object {
             self.shock.allow_bounce = true;
         }
         self.apply_slow_death_phase_fx(&mut sd);
-        self.slow_death = Some(sd);
+        self.slow_death = Some(Box::new(sd));
         // CPP SlowDeath retains the dead Body. Its owned timer and Physics
         // continue without healing HP or replaying a damage-state transition.
         // The AI_DEAD state transition is deferred until the next AI update.
@@ -842,7 +842,7 @@ impl Object {
                 &self.template_name,
             )
         {
-            self.create_object_die = Some(cfg);
+            self.create_object_die = Some(Box::new(cfg));
         }
     }
 
@@ -959,7 +959,7 @@ impl Object {
                 is_vehicle,
             )
         {
-            self.transition_damage_fx = Some(cfg);
+            self.transition_damage_fx = Some(Box::new(cfg));
         }
     }
 
@@ -972,7 +972,7 @@ impl Object {
             .template
             .receiving_object_definition
             .as_deref()
-            .and_then(crate::game_logic::host_fx_list_die::fx_list_die_config_for_definition);
+            .and_then(crate::game_logic::host_fx_list_die::fx_list_die_config_for_definition).map(Box::new);
     }
 
     pub fn take_pending_transition_damage_fx(
@@ -1087,7 +1087,7 @@ impl Object {
         if let Some(cfg) =
             crate::game_logic::host_crush_die::crush_die_config_for_template(&self.template_name)
         {
-            self.crush_die = Some(cfg);
+            self.crush_die = Some(Box::new(cfg));
         }
     }
 
@@ -1289,7 +1289,7 @@ impl Object {
         runtime: crate::game_logic::host_structure_topple::HostStructureToppleData,
         matrix: glam::Mat4,
     ) {
-        self.structure_topple_data = Some(runtime);
+        self.structure_topple_data = Some(Box::new(runtime));
         self.thing.set_transform_matrix(matrix);
         self.notify_native_pose_installed();
     }
@@ -1363,7 +1363,7 @@ impl Object {
         {
             let mut td = crate::game_logic::host_topple::HostToppleData::default();
             td.bind_authored_for_template(&self.template_name);
-            self.topple_data = Some(td);
+            self.topple_data = Some(Box::new(td));
         }
         if let Some(td) = self.topple_data.as_mut() {
             td.bind_authored_for_template(&self.template_name);

@@ -137,7 +137,7 @@ fn repair_action_after_filling_the_vehicle_leaves_for_the_rally() {
         let building = logic.host_object_mut(pad).expect("pad");
         let mut data = BuildingData::new(BuildingType::RepairPad);
         data.rally_point = Some(rally);
-        building.building_data = Some(data);
+        building.building_data = Some(Box::new(data));
         building.dock_active_docker = Some(tank);
         building.set_status_under_construction(false);
         building.construction_percent = 1.0;
@@ -1402,7 +1402,7 @@ fn garrison_enter_ignores_the_bunker() {
         let building = logic.host_object_mut(bunker).expect("bunker");
         let mut data = BuildingData::new(BuildingType::PowerPlant);
         data.max_garrison = 4;
-        building.building_data = Some(data);
+        building.building_data = Some(Box::new(data));
         building.set_status_under_construction(false);
         building.construction_percent = 1.0;
     }

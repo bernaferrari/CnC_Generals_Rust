@@ -251,7 +251,7 @@ mod tests {
         let (mut world, id) = world(MotionRules::Enhanced);
         let generation = world.host_object(id).unwrap().visual_object_generation;
         world.host_object_mut(id).unwrap().crash_skid =
-            Some(CrashSkid { velocity: [3., 0.], impact_speed: 4., spin: 1., ..Default::default() });
+            Some(Box::new(CrashSkid { velocity: [3., 0.], impact_speed: 4., spin: 1., ..Default::default() }));
         let mut loco = None;
         let mut random = Default::default();
         let mut pose = Mat4::IDENTITY;

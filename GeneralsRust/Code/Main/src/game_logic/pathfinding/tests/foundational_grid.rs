@@ -113,7 +113,7 @@ fn hover_aircraft_detour_around_tall_building() {
     let mut ai = ChinookAi::new_combat([0.0, 40.0, 0.0]);
     ai.state = ChinookAiState::MoveToCombatDrop;
     ai.combat_drop_target = Some(1);
-    drop.chinook_ai = Some(ai);
+    drop.chinook_ai = Some(Box::new(ai));
     objects.admit(drop.id, drop);
     let ignored = sys
         .find_path_ex_surfaces(

@@ -83,7 +83,7 @@ End
         let mut transition = HostTransitionDamageFxData::default();
         transition.enabled = true;
         transition.ocl_for_state[1].push("TransitionRetaliation".into());
-        world.objects.get_mut(&victim).unwrap().transition_damage_fx = Some(transition);
+        world.objects.get_mut(&victim).unwrap().transition_damage_fx = Some(Box::new(transition));
         (world, victim, attacker)
     }
     fn hit(world: &mut GameLogic, victim: ObjectId, attacker: ObjectId, amount: f32) {
@@ -183,7 +183,7 @@ End
     let mut transition = HostTransitionDamageFxData::default();
     transition.enabled = true;
     transition.ocl_for_state[1].push("DelayedTransitionRetaliationOcl".into());
-    world.objects.get_mut(&victim).unwrap().transition_damage_fx = Some(transition);
+    world.objects.get_mut(&victim).unwrap().transition_damage_fx = Some(Box::new(transition));
 
     // Seed a still-future entry in front of the due one; the walk must skip
     // it without discarding it.
@@ -422,7 +422,7 @@ fn queued_transition_particle_keeps_the_receiving_pose_with_a_same_id_core_actor
                 .create_object_for_player("TransitionOwner", 0, origin)
                 .unwrap();
             let actor = world.objects.get_mut(&id).unwrap();
-            actor.transition_damage_fx = Some(HostTransitionDamageFxData::default());
+            actor.transition_damage_fx = Some(Box::new(HostTransitionDamageFxData::default()));
             actor
                 .pending_transition_damage_fx
                 .push(HostTransitionDamageFxEvent {

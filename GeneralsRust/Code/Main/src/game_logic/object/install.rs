@@ -567,7 +567,7 @@ impl Object {
                 &self.template_name,
             )
         {
-            self.tensile_formation = Some(data);
+            self.tensile_formation = Some(Box::new(data));
         }
     }
 
@@ -576,7 +576,7 @@ impl Object {
             self.fire_spread =
                 crate::game_logic::host_fire_spread::fire_spread_from_authored(
                     self.get_template(),
-                );
+                ).map(Box::new);
         }
     }
 
@@ -626,7 +626,7 @@ impl Object {
                 &self.template_name,
             )
         {
-            self.radius_decal_update = Some(data);
+            self.radius_decal_update = Some(Box::new(data));
         }
     }
 
@@ -639,7 +639,7 @@ impl Object {
                 &self.template_name,
             )
         {
-            self.spectre_gunship_deployment = Some(data);
+            self.spectre_gunship_deployment = Some(Box::new(data));
         }
     }
 
@@ -652,7 +652,7 @@ impl Object {
                 &self.template_name,
             )
         {
-            self.spectre_gunship_update = Some(data);
+            self.spectre_gunship_update = Some(Box::new(data));
         }
     }
 

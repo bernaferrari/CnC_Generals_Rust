@@ -78,7 +78,7 @@ fn wait_for_open_door() {
         let building = ready_queue("DoorGateRanger", 1);
         // CLOSED: C++ ProductionUpdate must start its door cycle before spawn.
         producer.production_doors.phases[0] = 0;
-        producer.building_data = Some(building);
+        producer.building_data = Some(Box::new(building));
     }
 
     let before = logic.host_objects().registered_len();
@@ -193,7 +193,7 @@ End",
         // C++ QuantityModifier loop is only reached after an exit is available.
         producer.production_doors.phases[0] = 2;
         producer.production_doors.phase_end_frames[0] = hold_open_until;
-        producer.building_data = Some(building);
+        producer.building_data = Some(Box::new(building));
     }
 
     let before = logic.host_objects().registered_len();
@@ -272,7 +272,7 @@ fn queue_exit_delay() {
         let building = ready_queue("QueueSoleRanger", 2);
         producer.production_doors.phases[0] = 2;
         producer.production_doors.phase_end_frames[0] = hold_open_until;
-        producer.building_data = Some(building);
+        producer.building_data = Some(Box::new(building));
     }
 
     logic.update_production(1.0 / 30.0);

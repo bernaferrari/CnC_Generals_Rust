@@ -702,7 +702,7 @@ fn weapon_slot_picks_controlling_turret_primary_then_alt() {
     let mut alt = HostTurretExtra::default();
     alt.has_authored_turret = true;
     alt.controlled_weapon_slots = 0b110; // SECONDARY | TERTIARY
-    obj.alt_turret_runtime = Some(alt);
+    obj.alt_turret_runtime = Some(Box::new(alt));
     assert_eq!(obj.which_turret_for_weapon_slot(0), TurretType::Primary);
     assert_eq!(obj.which_turret_for_weapon_slot(1), TurretType::Secondary);
     assert_eq!(obj.which_turret_for_weapon_slot(2), TurretType::Secondary);

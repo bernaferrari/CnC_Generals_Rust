@@ -186,7 +186,7 @@ impl GameLogic {
                 let mut a =
                     crate::game_logic::host_troop_crawler::HostAssaultTransportState::default();
                 a.on_player_attack_move([dest.x, dest.y, dest.z]);
-                c.assault_transport = Some(a);
+                c.assault_transport = Some(Box::new(a));
             }
         }
     }

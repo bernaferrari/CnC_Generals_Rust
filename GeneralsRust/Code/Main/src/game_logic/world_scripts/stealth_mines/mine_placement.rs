@@ -148,7 +148,7 @@ impl GameLogic {
             data = data.with_producer(p);
         }
         if let Some(obj) = self.objects.get_mut(&id) {
-            obj.mine_data = Some(data);
+            obj.mine_data = Some(Box::new(data));
             obj.producer_id = producer;
 
             obj.movement.max_speed = 0.0;
@@ -907,7 +907,7 @@ impl GameLogic {
         let sink_to_planter = kind == crate::game_logic::host_mines::HostMineKind::TimedDemoCharge;
 
         if let Some(obj) = self.objects.get_mut(&id) {
-            obj.mine_data = Some(data);
+            obj.mine_data = Some(Box::new(data));
             obj.producer_id = producer;
             // C++ SpecialAbilityUpdate::createSpecialObject setExperienceSink(planter).
             // Charges are untrainable; without a sink scoreTheKill drops the XP.

@@ -1269,7 +1269,7 @@ mod tests {
         let survivor = ObjectId(11);
         bd.garrisoned_units = vec![dead, survivor];
         bd.garrison_point_occupant = vec![Some(dead), Some(survivor)];
-        bunker.building_data = Some(bd);
+        bunker.building_data = Some(Box::new(bd));
         assert!(bunker.remove_occupant(dead, &mut _ownership_output,));
         let bd = bunker.building_data.as_ref().unwrap();
         assert_eq!(bd.garrisoned_units, vec![survivor]);
@@ -1305,7 +1305,7 @@ mod tests {
         bd.garrisoned_units = vec![ObjectId(10), ObjectId(11), ObjectId(99)];
         bd.garrison_point_occupant =
             vec![Some(ObjectId(10)), Some(ObjectId(11)), Some(ObjectId(99))];
-        bunker.building_data = Some(bd);
+        bunker.building_data = Some(Box::new(bd));
         let mut objects = crate::game_logic::HostObjectStore::new();
         objects.insert(bunker.id, bunker);
         objects.insert(dead.id, dead);

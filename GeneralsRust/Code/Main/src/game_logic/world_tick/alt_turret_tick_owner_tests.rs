@@ -23,8 +23,8 @@ fn alt_turret_state_machine_ticks_alongside_primary() {
     let id = ObjectId(9731);
     let mut unit = Object::new(ThingTemplate::new("AltTank"), id, Team::USA);
     unit.turret_ai = recentering(40.0);
-    unit.alt_turret_ai = Some(recentering(-60.0));
-    unit.alt_turret_runtime = Some(HostTurretExtra::default());
+    unit.alt_turret_ai = Some(Box::new(recentering(-60.0)));
+    unit.alt_turret_runtime = Some(Box::new(HostTurretExtra::default()));
     logic.objects.insert(id, unit);
     logic.tick_all_turret_state_machines(&[id], 0.0, 1);
     let obj = logic.objects.get(&id).expect("tank");
@@ -62,11 +62,11 @@ fn alt_tank(logic: &mut GameLogic, id: ObjectId, active_slot: u8) {
     unit.turret_ai = main.clone();
     unit.turret_runtime.has_authored_turret = true;
     unit.turret_runtime.controlled_weapon_slots = 1 << 0;
-    unit.alt_turret_ai = Some(main);
+    unit.alt_turret_ai = Some(Box::new(main));
     let mut alt_rt = HostTurretExtra::default();
     alt_rt.has_authored_turret = true;
     alt_rt.controlled_weapon_slots = 1 << 1;
-    unit.alt_turret_runtime = Some(alt_rt);
+    unit.alt_turret_runtime = Some(Box::new(alt_rt));
     unit.active_weapon_slot = active_slot;
     logic.objects.insert(id, unit);
 }

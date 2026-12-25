@@ -160,10 +160,10 @@ impl Object {
         self.apply_jet_death_phase(j.take_pending_effects());
         if j.started_on_ground {
             self.status.deck_height_offset = false;
-            self.jet_slow_death = Some(j);
+            self.jet_slow_death = Some(Box::new(j));
             return SlowDeathStart::default();
         }
-        self.jet_slow_death = Some(j);
+        self.jet_slow_death = Some(Box::new(j));
         // The crash timer moves this dead body; HP is never resurrected.
         self.status.destroyed = false;
         self.status.deck_height_offset = false;
@@ -227,7 +227,7 @@ impl Object {
             crate::game_logic::host_helicopter_slow_death::HostHelicopterSlowDeathData::with_fx(fx);
         h.begin();
         self.apply_heli_death_phase(h.take_pending_effects());
-        self.helicopter_slow_death = Some(h);
+        self.helicopter_slow_death = Some(Box::new(h));
         // The crash timer moves this dead body; HP is never resurrected.
         self.status.destroyed = false;
         SlowDeathStart {

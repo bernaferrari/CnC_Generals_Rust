@@ -435,7 +435,7 @@ End
         ai.airfield_id = Some(carrier.0);
         ai.flight_status = ChinookFlightStatus::Landed;
         let object = world.host_object_mut(chinook).unwrap();
-        object.chinook_ai = Some(ai);
+        object.chinook_ai = Some(Box::new(ai));
         object.health.current = 50.0;
         world.frame = 1;
         world.tick_airfield_parking_heal().unwrap();

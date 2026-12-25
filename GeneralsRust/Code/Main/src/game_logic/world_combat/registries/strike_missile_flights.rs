@@ -723,9 +723,9 @@ impl GameLogic {
         )?;
         if let Some(o) = self.objects.get_mut(&tid) {
             o.note_producer(source_id);
-            o.cargo_delivery = Some(CargoDelivery::start(
+            o.cargo_delivery = Some(Box::new(CargoDelivery::start(
                 edge, target, self.world_min, self.world_max, CargoPayload::CarpetBombs,
-            ));
+            )));
             o.set_orientation_with_partition_owner(dz.p_atan2(dx), &mut self.partition_manager);
         }
         self.carpet_bomb_flight_reg.record_transport();
@@ -1189,7 +1189,7 @@ impl GameLogic {
             let Some(transport) = self.objects.get_mut(&tid) else {
                 continue;
             };
-            transport.a10_strike_transport = Some(data);
+            transport.a10_strike_transport = Some(Box::new(data));
             let bound = self.a10_strike_flight_reg.bind_transport(delivery_id, tid);
             assert!(bound, "new A10 transport ID must bind exactly once");
             let identity = &self

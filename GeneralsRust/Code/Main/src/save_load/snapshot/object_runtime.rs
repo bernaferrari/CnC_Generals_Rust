@@ -174,7 +174,7 @@ impl ObjectRuntimeSnapshot {
             structure_topple: object.structure_topple_data.as_ref().map(|runtime| {
                 StructureToppleSnapshot {
                     matrix: object.get_transform_matrix().to_cols_array(),
-                    runtime: runtime.clone(),
+                    runtime: (**runtime).clone(),
                 }
             }),
             loose: object.loose.as_deref().copied(),

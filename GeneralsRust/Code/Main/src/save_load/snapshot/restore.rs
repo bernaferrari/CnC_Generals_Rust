@@ -957,7 +957,7 @@ impl SnapshotBuilder {
         if let Some(snapshot) = &modules.production {
             if object.building_data.is_none() {
                 let building_type = BuildingType::from_template_name(&object.template_name);
-                object.building_data = Some(BuildingData::new(building_type));
+                object.building_data = Some(Box::new(BuildingData::new(building_type)));
             }
 
             // A saved controlling player can be defeated but retained.
@@ -1577,7 +1577,7 @@ impl SnapshotBuilder {
                 return;
             }
             let building_type = BuildingType::from_template_name(&object.template_name);
-            object.building_data = Some(BuildingData::new(building_type));
+            object.building_data = Some(Box::new(BuildingData::new(building_type)));
         }
         if let Some(building) = object.building_data.as_mut() {
             building.garrisoned_units = object.occupants.clone();

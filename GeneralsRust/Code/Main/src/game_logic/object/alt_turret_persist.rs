@@ -46,7 +46,7 @@ pub(crate) fn capture(owner: &Object) -> Result<Persist, ObjectLifecycleError> {
         return Err(invalid());
     };
     let payload = Persist {
-        ai: ai.clone(),
+        ai: (**ai).clone(),
         runtime: rt.snapshot(),
     };
     validate(&payload)?;
@@ -89,8 +89,8 @@ impl Persist {
         state.has_authored_turret = defaults.has_authored_turret;
         state.controlled_weapon_slots = defaults.controlled_weapon_slots;
         state.definition_overridden = defaults.definition_overridden;
-        owner.alt_turret_ai = Some(self.ai);
-        owner.alt_turret_runtime = Some(state);
+        owner.alt_turret_ai = Some(Box::new(self.ai));
+        owner.alt_turret_runtime = Some(Box::new(state));
         Ok(())
     }
 }
@@ -107,11 +107,11 @@ mod tests {
         o.turret_ai.turret_enabled = true;
         let mut ai = o.turret_ai.clone();
         ai.turret_angle_deg = 0.0;
-        o.alt_turret_ai = Some(ai);
+        o.alt_turret_ai = Some(Box::new(ai));
         let mut rt = HostTurretExtra::default();
         rt.has_authored_turret = true;
         rt.controlled_weapon_slots = 0b10;
-        o.alt_turret_runtime = Some(rt);
+        o.alt_turret_runtime = Some(Box::new(rt));
         o
     }
 

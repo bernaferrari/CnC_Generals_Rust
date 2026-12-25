@@ -89,9 +89,9 @@ fn exact_original_garrison_player_roundtrips_independent_of_faction() {
     let (mut world, id) = identity_world();
     let object = world.host_object_mut(id).unwrap();
     object.object_type = crate::game_logic::ObjectType::Building;
-    object.building_data = Some(crate::game_logic::buildings::BuildingData::new(
+    object.building_data = Some(Box::new(crate::game_logic::buildings::BuildingData::new(
         crate::game_logic::buildings::BuildingType::Bunker,
-    ));
+    )));
     let data = object.building_data.as_mut().unwrap();
     data.original_team = Some(Team::USA);
     data.original_garrison_player_id = Some(7);

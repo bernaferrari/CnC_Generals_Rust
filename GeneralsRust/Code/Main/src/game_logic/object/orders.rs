@@ -685,7 +685,7 @@ impl Object {
             } else if let Some(ini) = self.missile_launcher_ini() {
                 let mut data = crate::game_logic::host_missile_launcher_building_update::HostMissileLauncherBuildingUpdateData::from_ini(ini);
                 data.pending_initiate = true;
-                self.missile_launcher_building = Some(data);
+                self.missile_launcher_building = Some(Box::new(data));
             }
         }
         self.set_ai_state(AIState::Idle, frame, audio);
@@ -1540,7 +1540,7 @@ impl Object {
         } else {
             let mut bd = BuildingData::new(BuildingType::Bunker);
             bd.max_garrison = capacity;
-            self.building_data = Some(bd);
+            self.building_data = Some(Box::new(bd));
         }
     }
 
@@ -1566,7 +1566,7 @@ impl Object {
         } else {
             let mut bd = BuildingData::new(BuildingType::Bunker);
             bd.max_garrison = capacity;
-            self.building_data = Some(bd);
+            self.building_data = Some(Box::new(bd));
         }
     }
 
@@ -1667,7 +1667,7 @@ impl Object {
         self.thing.template.add_kind_of(KindOf::Attackable);
         let p = self.get_position();
         self.chinook_ai = Some(
-            generals_sim::chinook::ChinookAi::new_combat([p.x, p.z, p.y]),
+            Box::new(generals_sim::chinook::ChinookAi::new_combat([p.x, p.z, p.y])),
         );
         // Retail WeaponSet Conditions=None has PRIMARY NONE until PLAYER_UPGRADE
         // (ListeningOutpostUpgradedDummyWeapon). Strip kind-based Weapon::default.
@@ -1690,7 +1690,7 @@ impl Object {
         let p = self.get_position();
         if self.chinook_ai.is_none() {
             self.chinook_ai = Some(
-                generals_sim::chinook::ChinookAi::new_vanilla([p.x, p.z, p.y]),
+                Box::new(generals_sim::chinook::ChinookAi::new_vanilla([p.x, p.z, p.y])),
             );
         }
     }

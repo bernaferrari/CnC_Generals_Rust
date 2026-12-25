@@ -1289,7 +1289,7 @@ impl GameLogic {
             || obj.is_kind_of(KindOf::FSBarracks);
         if need_bd && name_ok {
             // Stamp Barracks building_data when missing/mismatched.
-            obj.building_data = Some(BuildingData::new(BuildingType::Barracks));
+            obj.building_data = Some(Box::new(BuildingData::new(BuildingType::Barracks)));
             return true;
         }
         false
@@ -1300,7 +1300,7 @@ impl GameLogic {
         let Some(obj) = self.objects.get_mut(&id) else {
             return false;
         };
-        obj.building_data = Some(BuildingData::new(BuildingType::Barracks));
+        obj.building_data = Some(Box::new(BuildingData::new(BuildingType::Barracks)));
         obj.status.under_construction = false;
         obj.construction_percent = 1.0;
         true

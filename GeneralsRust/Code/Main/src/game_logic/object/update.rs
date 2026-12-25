@@ -298,7 +298,7 @@ impl Object {
                 return (None, false);
             };
             self.missile_launcher_building =
-                Some(HostMissileLauncherBuildingUpdateData::from_ini(ini));
+                Some(Box::new(HostMissileLauncherBuildingUpdateData::from_ini(ini)));
         }
         let power = self.installed_missile_launcher_power();
         let (ready_frame, is_ready) = if let Some(power) = power.as_ref() {

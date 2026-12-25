@@ -494,7 +494,7 @@ fn production_completion_receipts_follow_actual_owner_fifo_across_peer_reset_and
             quantity_produced: 0,
             kind: ProductionKind::Unit,
         });
-        world.host_object_mut(factory).unwrap().building_data = Some(building);
+        world.host_object_mut(factory).unwrap().building_data = Some(Box::new(building));
         let previous = world
             .objects
             .read()

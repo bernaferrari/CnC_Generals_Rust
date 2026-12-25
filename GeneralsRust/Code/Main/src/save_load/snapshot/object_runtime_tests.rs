@@ -35,9 +35,9 @@ fn cluster_mines_delivery_resumes_after_version_zero_roundtrip() {
         .create_object_for_player(CLUSTER_MINES_OCL_TRANSPORT, 1, launch)
         .unwrap();
     let bounds = Vec3::splat(500.0);
-    source.host_object_mut(plane).unwrap().cargo_delivery = Some(CargoDelivery::start(
+    source.host_object_mut(plane).unwrap().cargo_delivery = Some(Box::new(CargoDelivery::start(
         launch, target, Vec3::ZERO, bounds, CargoPayload::ClusterMines,
-    ));
+    )));
     let other_cargo = [
         CargoPayload::Anthrax(AnthraxBombPayloadTier::Gamma),
         CargoPayload::DaisyCutter(DaisyFlightPayloadTier::Moab),
@@ -47,9 +47,9 @@ fn cluster_mines_delivery_resumes_after_version_zero_roundtrip() {
         let id = source
             .create_object_for_player(CLUSTER_MINES_OCL_TRANSPORT, 1, launch)
             .unwrap();
-        source.host_object_mut(id).unwrap().cargo_delivery = Some(CargoDelivery::start(
+        source.host_object_mut(id).unwrap().cargo_delivery = Some(Box::new(CargoDelivery::start(
             launch, target, Vec3::ZERO, bounds, payload,
-        ));
+        )));
         (id, payload)
     });
     source.update_cluster_mines_flights().unwrap();

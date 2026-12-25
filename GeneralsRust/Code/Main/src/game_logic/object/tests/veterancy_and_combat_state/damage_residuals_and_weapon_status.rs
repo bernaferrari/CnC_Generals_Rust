@@ -113,9 +113,9 @@ fn deploy_hack_surrender_kill_garrisoned_damage_residuals() {
     st.contain_module.immune_to_clear_building_attacks = false;
     let mut occupied = Object::new(st, ObjectId(41), Team::GLA);
     occupied.health.current = 500.0;
-    occupied.building_data = Some(crate::game_logic::buildings::BuildingData::new(
+    occupied.building_data = Some(Box::new(crate::game_logic::buildings::BuildingData::new(
         crate::game_logic::buildings::BuildingType::Bunker,
-    ));
+    )));
     occupied
         .building_data
         .as_mut()
@@ -153,7 +153,7 @@ fn disarm_damage_clears_mine_without_hp_on_tank() {
     mt.add_kind_of(KindOf::Mine);
     mt.set_health(10.0);
     let mut mine = Object::new(mt, ObjectId(1), Team::GLA);
-    mine.mine_data = Some(HostMineData {
+    mine.mine_data = Some(Box::new(HostMineData {
         kind: HostMineKind::LandMine,
         trigger_range: 10.0,
         detonation_damage: 100.0,
@@ -168,7 +168,7 @@ fn disarm_damage_clears_mine_without_hp_on_tank() {
         attached_to: None,
         producer_id: None,
         ..HostMineData::land_mine()
-    });
+    }));
     mine.health.current = 10.0;
     assert!(mine.take_damage_from_typed(1.0, None, DamageType::Disarm, 0, &mut health_events));
     assert!(mine.status.destroyed);
@@ -194,7 +194,7 @@ fn disarm_keeps_regenerating_china_pad() {
     mt.add_kind_of(KindOf::Mine);
     mt.set_health(100.0);
     let mut mine = Object::new(mt, ObjectId(3), Team::China);
-    mine.mine_data = Some(HostMineData::land_mine_for_template("ChinaStandardMine"));
+    mine.mine_data = Some(Box::new(HostMineData::land_mine_for_template("ChinaStandardMine")));
     mine.health.current = 100.0;
     assert!(!mine.take_damage_from_typed(1.0, None, DamageType::Disarm, 0, &mut health_events));
     assert!(!mine.status.destroyed);
@@ -214,7 +214,7 @@ fn disarm_damage_defuses_demo_trap_without_hp_splash_path() {
     mt.set_health(100.0);
     mt.add_kind_of(KindOf::DemoTrap);
     let mut trap = Object::new(mt, ObjectId(9), Team::GLA);
-    trap.mine_data = Some(HostMineData::demo_trap());
+    trap.mine_data = Some(Box::new(HostMineData::demo_trap()));
     trap.health.current = 100.0;
     assert!(trap.is_disarmable_mine());
     assert!(trap.take_damage_from_typed(1.0, None, DamageType::Disarm, 0, &mut health_events));

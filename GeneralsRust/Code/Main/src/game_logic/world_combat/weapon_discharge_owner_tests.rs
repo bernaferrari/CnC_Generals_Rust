@@ -314,7 +314,7 @@ fn accepted_discharge_snapshot_builder_restores_baseline_without_replaying_cues(
     // catalog setup existing SnapshotBuilder tests use, not synthesized names.
     for id in [SOURCE, VICTIM] {
         let definition = source.host_object(id).unwrap().thing().template.clone();
-        source.templates.insert(definition.name.clone(), definition);
+        source.templates.insert(definition.name.clone(), (*definition).clone());
     }
     accept_shot(&mut source, 1.0);
     let saved_marker = source

@@ -31,7 +31,7 @@ fn control_bar_queue_slot_cancel_releases_player_upgrade_state() {
         .create_object("TestBarracks", Team::USA, Vec3::ZERO)
         .expect("producer");
     let building = logic.host_object_mut(producer).expect("producer object");
-    building.building_data = Some(BuildingData::new(BuildingType::Barracks));
+    building.building_data = Some(Box::new(BuildingData::new(BuildingType::Barracks)));
 
     // Queue research through the coupled player + producer state that the
     // ControlBar's build-queue icon later cancels by slot.

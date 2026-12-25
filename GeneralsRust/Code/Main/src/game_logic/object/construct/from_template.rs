@@ -1,13 +1,13 @@
 use super::*;
 
 impl Object {
-    pub fn new(template: ThingTemplate, id: ObjectId, team: Team) -> Self {
+    pub fn new(template: impl Into<SharedTemplate>, id: ObjectId, team: Team) -> Self {
         Self::new_with_logic_frame(template, id, team, 0)
     }
 
     /// Validate authored construction data before creating any object state.
     pub fn try_new(
-        template: ThingTemplate,
+        template: impl Into<SharedTemplate>,
         id: ObjectId,
         team: Team,
     ) -> generals_sim::GameLogicResult<Self> {
@@ -19,7 +19,7 @@ impl Object {
     /// `SuspendFXFrame`.  The legacy constructor remains frame-zero for
     /// command/test callers that do not own a GameLogic clock.
     pub fn new_with_logic_frame(
-        template: ThingTemplate,
+        template: impl Into<SharedTemplate>,
         id: ObjectId,
         team: Team,
         logic_frame: u32,
@@ -30,11 +30,12 @@ impl Object {
 
     /// Checked variant for callers admitting authored or otherwise untrusted content.
     pub fn try_new_with_logic_frame(
-        template: ThingTemplate,
+        template: impl Into<SharedTemplate>,
         id: ObjectId,
         team: Team,
         logic_frame: u32,
     ) -> generals_sim::GameLogicResult<Self> {
+        let template = template.into();
         if let Some(source) = &template.receiving_client_template {
             source.validate_turret_slots().map_err(|error| {
                 generals_sim::GameLogicError::Configuration(format!(
@@ -56,12 +57,13 @@ impl Object {
     /// constructor-owned state available before any world onCreate callback;
     /// supplying UNDER_CONSTRUCTION does not imply a dozer's one-HP scaffold.
     pub(crate) fn new_with_initial_status(
-        template: ThingTemplate,
+        template: impl Into<SharedTemplate>,
         id: ObjectId,
         team: Team,
         logic_frame: u32,
         initial_status: ObjectStatus,
     ) -> Self {
+        let template = template.into();
         let runtime = crate::game_logic::host_temporary_weapon_behavior::standalone_temporary_weapon_runtime(&template, logic_frame);
         Self::new_with_initial_status_and_temporary_weapons(
             template,
@@ -77,7 +79,7 @@ impl Object {
     /// The receiving session supplies the already constructed private Weapons;
     /// this constructor never rebinds them or rediscovers their definition owner.
     pub(crate) fn new_with_initial_status_and_temporary_weapons(
-        mut template: ThingTemplate,
+        template: impl Into<SharedTemplate>,
         id: ObjectId,
         team: Team,
         logic_frame: u32,
@@ -85,6 +87,7 @@ impl Object {
         temporary_weapon_runtime: generals_sim::weapon::temporary::TemporaryWeaponRuntimeBundle,
         body_damage_policy: crate::game_logic::body_damage_rules::BodyDamagePolicy,
     ) -> Self {
+        let mut template = template.into();
         if template.selected_weapon_sets.is_none() {
             let base = [
                 template.resolve_primary_weapon(logic_frame),
@@ -610,7 +613,7 @@ impl Object {
             charge_plant_unpack_remaining_seconds: None,
 
             construction_percent: 1.0, // Fully constructed by default
-            building_data,
+            building_data: building_data.map(Box::new),
             production_exit_state: Default::default(),
             stored_resources: Resources::default(),
             power_provided,
@@ -845,10 +848,10 @@ impl Object {
             turret_runtime: super::super::turret_runtime::HostTurretExtra::from_spawn(&turret),
             alt_turret_runtime: alt_turret
                 .as_ref()
-                .map(super::super::turret_runtime::HostTurretExtra::from_spawn),
+                .map(super::super::turret_runtime::HostTurretExtra::from_spawn).map(Box::new),
             alt_turret_ai: alt_turret
                 .as_ref()
-                .map(super::super::turret_ai_state::TurretAiState::from_spawn),
+                .map(super::super::turret_ai_state::TurretAiState::from_spawn).map(Box::new),
             ai_attitude: 0, // HostAiAttitude::Normal
             repulsor_until_frame: 0,
             status_damage_tracked: String::new(),

@@ -747,7 +747,7 @@ fn full_vehicle_leaves_the_repair_pad_for_its_rally() {
         let building = logic.host_object_mut(pad).expect("pad");
         let mut data = BuildingData::new(BuildingType::PowerPlant);
         data.rally_point = Some(rally);
-        building.building_data = Some(data);
+        building.building_data = Some(Box::new(data));
         building.set_status_under_construction(false);
         building.construction_percent = 1.0;
     }
@@ -844,7 +844,7 @@ fn passthrough_rally_snapshots_the_pad() {
         let building = logic.host_object_mut(pad).expect("pad");
         let mut data = BuildingData::new(BuildingType::PowerPlant);
         data.rally_point = Some(Vec3::new(80.0, 0.0, 0.0));
-        building.building_data = Some(data);
+        building.building_data = Some(Box::new(data));
         building.set_status_under_construction(false);
         building.construction_percent = 1.0;
     }

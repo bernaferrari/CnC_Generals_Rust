@@ -1139,7 +1139,7 @@ mod live_upgrade_mux_tests {
             .create_object_for_player("AmericaWarFactory", 0, Vec3::ZERO)
             .expect("factory");
         if let Some(obj) = logic.host_object_mut(id) {
-            obj.building_data = Some(BuildingData::new(BuildingType::WarFactory));
+            obj.building_data = Some(Box::new(BuildingData::new(BuildingType::WarFactory)));
         }
         {
             let (player, economy_events) = logic.player_and_economy_events_mut(0).unwrap();

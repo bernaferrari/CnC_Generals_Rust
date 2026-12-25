@@ -639,10 +639,10 @@ impl Object {
             turret_runtime: super::super::turret_runtime::HostTurretExtra::from_spawn(&turret),
             alt_turret_runtime: alt_turret
                 .as_ref()
-                .map(super::super::turret_runtime::HostTurretExtra::from_spawn),
+                .map(super::super::turret_runtime::HostTurretExtra::from_spawn).map(Box::new),
             alt_turret_ai: alt_turret
                 .as_ref()
-                .map(super::super::turret_ai_state::TurretAiState::from_spawn),
+                .map(super::super::turret_ai_state::TurretAiState::from_spawn).map(Box::new),
             ai_attitude: 0, // HostAiAttitude::Normal
             repulsor_until_frame: 0,
             status_damage_tracked: String::new(),

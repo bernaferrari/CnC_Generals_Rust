@@ -224,9 +224,9 @@ impl ObjectLifecycleSnapshot {
             || behavior.jet_slow_death.is_some()
             || behavior.helicopter_slow_death.is_some()
         {
-            object.slow_death = behavior.slow_death.clone();
-            object.jet_slow_death = behavior.jet_slow_death.clone();
-            object.helicopter_slow_death = behavior.helicopter_slow_death.clone();
+            object.slow_death = behavior.slow_death.clone().map(Box::new);
+            object.jet_slow_death = behavior.jet_slow_death.clone().map(Box::new);
+            object.helicopter_slow_death = behavior.helicopter_slow_death.clone().map(Box::new);
         }
     }
 

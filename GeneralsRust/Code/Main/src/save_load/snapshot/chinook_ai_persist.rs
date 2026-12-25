@@ -129,7 +129,7 @@ fn capture(game_logic: &GameLogic) -> ChinookAiRecordSnapshot {
         objects.push(ChinookAiObjectSnapshot {
             object_id: id.0,
             combat: object.is_combat_chinook_style_container(),
-            ai: ai.clone(),
+            ai: (**ai).clone(),
         });
     }
     ChinookAiRecordSnapshot { objects }
@@ -148,7 +148,7 @@ fn apply_payload(game_logic: &mut GameLogic, payload: &ChinookAiRecordSnapshot) 
                 object.install_chinook_transport();
             }
         }
-        object.chinook_ai = Some(entry.ai.clone());
+        object.chinook_ai = Some(Box::new(entry.ai.clone()));
         if entry.combat {
             object.is_combat_chinook_transport = true;
         }

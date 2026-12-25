@@ -1777,7 +1777,7 @@ mod tests {
             .expect("mine");
         {
             let o = logic.host_object_mut(id).expect("mine obj");
-            o.mine_data = Some(crate::game_logic::host_mines::HostMineData::land_mine());
+            o.mine_data = Some(Box::new(crate::game_logic::host_mines::HostMineData::land_mine()));
             o.apply_mine_innate_stealth();
         }
         let frame = crate::presentation_frame::PresentationFrame::try_build_from_logic(&mut logic, 0).unwrap();
@@ -1886,14 +1886,14 @@ End
             .expect("timed");
         {
             let o = logic.host_object_mut(timed).expect("timed obj");
-            o.mine_data = Some(HostMineData::timed_demo_charge(0).with_attach(target));
+            o.mine_data = Some(Box::new(HostMineData::timed_demo_charge(0).with_attach(target)));
         }
         let remote = logic
             .create_object("TNTStickyBomb", Team::USA, glam::Vec3::new(4.0, 0.0, 4.0))
             .expect("remote");
         {
             let o = logic.host_object_mut(remote).expect("remote obj");
-            o.mine_data = Some(HostMineData::remote_demo_charge().with_attach(target));
+            o.mine_data = Some(Box::new(HostMineData::remote_demo_charge().with_attach(target)));
         }
 
         let frame = crate::presentation_frame::PresentationFrame::try_build_from_logic(&mut logic, 0).unwrap();

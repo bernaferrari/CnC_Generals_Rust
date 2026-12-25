@@ -227,7 +227,7 @@ impl GameLogic {
             attacker.advance_weapon_barrel_after_shot(slot);
         }
         let committed = attacker.commit_prepared_weapon_fire_after_effects(
-            commit,
+            *commit,
             &mut self.combat_system.fire_sound_loop_events,
             Some(&self.solo_weapon_bonus_set),
             Some(&self.logic_random),

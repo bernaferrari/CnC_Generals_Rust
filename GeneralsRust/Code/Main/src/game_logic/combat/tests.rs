@@ -1266,7 +1266,7 @@ pub(in crate::game_logic) mod tests {
             crate::game_logic::buildings::BuildingType::Bunker,
         );
         bd.garrisoned_units = vec![occupant];
-        bunker.building_data = Some(bd);
+        bunker.building_data = Some(Box::new(bd));
         objects.insert(building, bunker);
 
         let pid = combat.fire_projectile_ex(

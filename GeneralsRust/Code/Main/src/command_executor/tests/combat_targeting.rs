@@ -2592,9 +2592,9 @@ fn authored_and_do_command_button_dispatch_from_parsed_command_field() {
         .create_object_for_player("CustomScriptFactory", 0, Vec3::new(50.0, 0.0, 50.0))
         .unwrap();
     if let Some(factory) = logic.host_object_mut(factory_id) {
-        factory.building_data = Some(crate::game_logic::buildings::BuildingData::new(
+        factory.building_data = Some(Box::new(crate::game_logic::buildings::BuildingData::new(
             crate::game_logic::buildings::BuildingType::WarFactory,
-        ));
+        )));
     }
     let hacker_id = logic
         .create_object_for_player("CustomScriptHacker", 0, Vec3::new(20.0, 0.0, 20.0))

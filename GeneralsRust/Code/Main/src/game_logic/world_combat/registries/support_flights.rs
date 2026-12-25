@@ -704,9 +704,9 @@ impl GameLogic {
         if let Some(o) = self.objects.get_mut(&tid) {
             o.note_producer(source_id);
             o.status.airborne_target = true;
-            o.cargo_delivery = Some(CargoDelivery::start(
+            o.cargo_delivery = Some(Box::new(CargoDelivery::start(
                 edge, target, self.world_min, self.world_max, CargoPayload::DaisyCutter(tier),
-            ));
+            )));
             o.set_orientation_with_partition_owner(dz.p_atan2(dx), &mut self.partition_manager);
         }
         self.daisy_cutter_flight_reg.record_transport(tier);
@@ -1040,9 +1040,9 @@ impl GameLogic {
         if let Some(o) = self.objects.get_mut(&tid) {
             o.note_producer(source_id);
             o.status.airborne_target = true;
-            o.cargo_delivery = Some(CargoDelivery::start(
+            o.cargo_delivery = Some(Box::new(CargoDelivery::start(
                 edge, target, self.world_min, self.world_max, CargoPayload::Anthrax(tier),
-            ));
+            )));
             o.movement.target_position = None;
             o.set_orientation_with_partition_owner(dz.p_atan2(dx), &mut self.partition_manager);
         }

@@ -773,9 +773,9 @@ impl SnapshotBuilder {
                 if let Some(team) = entry.original_team {
                     if object.building_data.is_none() {
                         object.building_data =
-                            Some(crate::game_logic::buildings::BuildingData::new(
+                            Some(Box::new(crate::game_logic::buildings::BuildingData::new(
                                 crate::game_logic::buildings::BuildingType::Bunker,
-                            ));
+                            )));
                     }
                     if let Some(building) = object.building_data.as_mut() {
                         building.original_team = Some(team);

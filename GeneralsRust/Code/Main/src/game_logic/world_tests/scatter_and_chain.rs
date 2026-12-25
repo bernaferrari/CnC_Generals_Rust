@@ -548,12 +548,12 @@ fn fire_callback_transfer_attack_updates_machine_goal_same_frame() {
         o.weapon.as_mut().unwrap().last_fire_time = -100.0;
     }
     if let Some(o) = logic.objects.get_mut(&bldg) {
-        o.create_object_die = Some(HostCreateObjectDieData {
+        o.create_object_die = Some(Box::new(HostCreateObjectDieData {
             ocl_name: "OCL_XferHole".into(),
             spawn_templates: vec!["XferHole".into()],
             transfer_previous_health: true,
             fired: false,
-        });
+        }));
     }
     assert!(logic.unit_command_attack(atk, bldg).unwrap());
     for _ in 0..120 {

@@ -310,7 +310,7 @@ fn garrison_world() -> (
         object.name = "NamedGarrisonBunker".into();
         let mut building = BuildingData::new(BuildingType::Bunker);
         building.max_garrison = 3;
-        object.building_data = Some(building);
+        object.building_data = Some(Box::new(building));
     }
     (world, infantry, bunker)
 }

@@ -296,7 +296,7 @@ impl GameLogic {
                 false,
                 self.locomotor_definitions.receiving(),
             );
-            g.spectre_gunship_update = Some(flight);
+            g.spectre_gunship_update = Some(Box::new(flight));
         }
         if let Some(dep) = self
             .objects

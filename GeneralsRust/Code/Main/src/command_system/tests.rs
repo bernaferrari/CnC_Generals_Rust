@@ -1152,7 +1152,7 @@ fn right_click_damaged_vehicle_get_repaired_context_residual() {
         o.health.current = 100.0; // damaged residual
     }
     if let Some(o) = logic.host_object_mut(wf) {
-        o.building_data = Some(BuildingData::new(BuildingType::WarFactory));
+        o.building_data = Some(Box::new(BuildingData::new(BuildingType::WarFactory)));
     }
 
     let ctx = MouseCommandContext {
@@ -1609,7 +1609,7 @@ fn queue_upgrade_refuses_when_production_queue_full_residual() {
                 kind: ProductionKind::Unit,
             });
         }
-        o.building_data = Some(bd);
+        o.building_data = Some(Box::new(bd));
     }
     let money_before = logic
         .get_player(0)
@@ -1665,7 +1665,7 @@ fn cancel_upgrade_empty_name_cancels_production_head_residual() {
         .create_object("TestBarracks", Team::USA, glam::Vec3::ZERO)
         .expect("barracks");
     if let Some(o) = logic.host_object_mut(bid) {
-        o.building_data = Some(BuildingData::new(BuildingType::Barracks));
+        o.building_data = Some(Box::new(BuildingData::new(BuildingType::Barracks)));
     }
 
     // Queue via command path so player + building both hold residual.

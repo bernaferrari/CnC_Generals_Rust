@@ -54,7 +54,7 @@ fn cancelling_production_publishes_the_owners_refund_once() {
         };
         let o = logic.host_object_mut(fac).expect("f");
         if o.building_data.is_none() {
-            o.building_data = Some(BuildingData::new(BuildingType::Barracks));
+            o.building_data = Some(Box::new(BuildingData::new(BuildingType::Barracks)));
         }
         if let Some(bd) = o.building_data.as_mut() {
             bd.production_queue.push(ProductionItem {

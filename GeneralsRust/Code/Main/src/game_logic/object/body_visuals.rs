@@ -375,12 +375,12 @@ mod tests {
             name: "BodyCommitRubbleFx".into(),
         });
         object.bone_fx_damage = Some(Box::new(HostBoneFxDamageData::from_authored(authored)));
-        object.create_object_die = Some(HostCreateObjectDieData {
+        object.create_object_die = Some(Box::new(HostCreateObjectDieData {
             ocl_name: "NeverAnOrdinaryHealthDeath".into(),
             spawn_templates: vec!["NeverAnOrdinaryHealthDeath".into()],
             transfer_previous_health: true,
             fired: false,
-        });
+        }));
         object.last_damage_timestamp = Some(9);
         object.last_healing_timestamp = Some(11);
         object

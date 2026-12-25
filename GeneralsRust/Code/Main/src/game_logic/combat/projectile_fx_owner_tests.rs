@@ -223,7 +223,7 @@ fn native_garrison_hit_uses_building_pose_and_suppresses_normal_detonation() {
                     crate::game_logic::buildings::BuildingType::Bunker,
                 );
                 data.garrisoned_units = vec![occupant];
-                bunker.building_data = Some(data);
+                bunker.building_data = Some(Box::new(data));
                 let bunker_health = bunker.health.current;
                 owner.objects.insert(building, bunker);
                 reveal_object(&owner, building);

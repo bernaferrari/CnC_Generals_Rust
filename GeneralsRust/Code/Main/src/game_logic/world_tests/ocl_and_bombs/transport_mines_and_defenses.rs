@@ -399,7 +399,7 @@ fn mine_same_faction_enemy_triggers_land_mine() {
         .expect("mine");
     {
         let mine = game_logic.host_object_mut(mine_id).expect("mine mut");
-        mine.mine_data = Some(crate::game_logic::host_mines::HostMineData::land_mine());
+        mine.mine_data = Some(Box::new(crate::game_logic::host_mines::HostMineData::land_mine()));
     }
     let enemy_id = game_logic
         .create_object_for_player("TestInfantry", 1, Vec3::new(1.0, 0.0, 0.0))
@@ -1794,7 +1794,7 @@ fn emp_mine_neutron_unmans_vehicle_and_kills_infantry() {
         .place_land_mine(Team::China, Vec3::new(0.0, 0.0, 0.0), None)
         .expect("emp pad");
     if let Some(obj) = logic.host_object_mut(mine_id) {
-        obj.mine_data = Some(HostMineData::land_mine_for_template("ChinaEMPMine"));
+        obj.mine_data = Some(Box::new(HostMineData::land_mine_for_template("ChinaEMPMine")));
     }
     let inf = logic
         .create_object("TestInfantry", Team::USA, Vec3::new(5.0, 0.0, 0.0))

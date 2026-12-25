@@ -229,7 +229,7 @@ fn unowned_building_publishes_its_type_name_color_and_power() {
     let object = world.host_object_mut(id).unwrap();
     assert!(object.owner_player_id.is_none());
     object.object_type = crate::game_logic::ObjectType::Building;
-    object.building_data = Some(BuildingData::new(BuildingType::Barracks));
+    object.building_data = Some(Box::new(BuildingData::new(BuildingType::Barracks)));
     object.name = "ScriptBarracks".into();
     object.team_color = [0.1, 0.2, 0.3, 0.9];
     object.set_entity_power(50, 5);
@@ -355,7 +355,7 @@ fn mine_and_cheer_presentation_keeps_the_object_values() {
     let object = world.host_object_mut(id).unwrap();
     object.demo_suicided_detonating = true;
     object.cheer_timer = 2.5;
-    object.mine_data = Some(HostMineData::new(HostMineKind::LandMine));
+    object.mine_data = Some(Box::new(HostMineData::new(HostMineKind::LandMine)));
 
     let prior = publish(&mut world);
     let row = actor(&prior, id);

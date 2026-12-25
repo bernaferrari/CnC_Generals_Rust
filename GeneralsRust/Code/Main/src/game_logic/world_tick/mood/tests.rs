@@ -650,7 +650,7 @@ mod common_target_parity {
         let mut building = BuildingData::new(BuildingType::Bunker);
         building.garrisoned_units = vec![first_id, second_id];
         building.max_garrison = 4;
-        target.building_data = Some(building);
+        target.building_data = Some(Box::new(building));
         logic.objects.insert(target_id, target);
 
         let search = |logic: &GameLogic| {
@@ -1159,7 +1159,7 @@ mod get_able_weapon_parity {
             bd.garrisoned_units = vec![ObjectId(4002)];
             bd.garrison_fire_points = vec![Vec3::new(70.0, 0.0, 0.0)];
             bd.garrison_point_occupant = vec![Some(ObjectId(4002))];
-            o.building_data = Some(bd);
+            o.building_data = Some(Box::new(bd));
             o
         });
         let mut rt = ThingTemplate::new("AmericaRanger");
@@ -1385,7 +1385,7 @@ mod get_able_weapon_parity {
             let mut bd = BuildingData::new(BuildingType::Bunker);
             bd.max_garrison = 4;
             bd.garrisoned_units = vec![ObjectId(4103)];
-            o.building_data = Some(bd);
+            o.building_data = Some(Box::new(bd));
             o
         });
         let mut crew = ThingTemplate::new("AbleCrew");
@@ -1443,7 +1443,7 @@ mod get_able_weapon_parity {
             let mut bd = BuildingData::new(BuildingType::Bunker);
             bd.max_garrison = 5;
             bd.garrisoned_units = vec![ObjectId(4113)];
-            o.building_data = Some(bd);
+            o.building_data = Some(Box::new(bd));
             o
         });
         let mut occ = ThingTemplate::new("AbleOcc");
@@ -1630,7 +1630,7 @@ fn player_attack_rejects_hidden_garrison_without_script_targetable() {
         bd.max_garrison = 5;
         bd.original_team = Some(Team::Neutral);
         bd.hide_garrisoned_state = true;
-        o.building_data = Some(bd);
+        o.building_data = Some(Box::new(bd));
         o.set_team_and_owner(Team::GLA, Some(1), &mut logic.ownership_events);
         o
     });

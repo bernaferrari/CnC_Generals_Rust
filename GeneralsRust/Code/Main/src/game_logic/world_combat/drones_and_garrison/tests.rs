@@ -688,9 +688,9 @@ fn garrison_fire_point_is_not_eight_point_ring() {
     t.model_name = Some("nosuchmodel".into());
     let mut obj = crate::game_logic::Object::new(t, crate::game_logic::ObjectId(1), Team::USA);
     obj.set_position(Vec3::new(10.0, 0.0, 20.0));
-    obj.building_data = Some(crate::game_logic::BuildingData::new(
+    obj.building_data = Some(Box::new(crate::game_logic::BuildingData::new(
         crate::game_logic::BuildingType::Bunker,
-    ));
+    )));
     assert_eq!(
         obj.thing().template.contain_module.kind,
         ContainModuleKind::Garrison
@@ -722,9 +722,9 @@ fn fire_base_is_not_enclosing() {
     let t = garrison_template("AmericaFireBase", false, false);
     assert!(!t.contain_module.is_enclosing_container);
     let mut obj = crate::game_logic::Object::new(t, crate::game_logic::ObjectId(3), Team::USA);
-    obj.building_data = Some(crate::game_logic::BuildingData::new(
+    obj.building_data = Some(Box::new(crate::game_logic::BuildingData::new(
         crate::game_logic::BuildingType::Bunker,
-    ));
+    )));
     assert!(!obj.is_enclosing_garrison_container());
 }
 
@@ -807,9 +807,9 @@ fn support_states_enter_sets_unselectable_and_masked() {
         let b = logic.host_object_mut(bunker).unwrap();
         b.owner_player_id = Some(0);
         if b.building_data.is_none() {
-            b.building_data = Some(crate::game_logic::BuildingData::new(
+            b.building_data = Some(Box::new(crate::game_logic::BuildingData::new(
                 crate::game_logic::BuildingType::Bunker,
-            ));
+            )));
         }
     }
     let ranger_id = logic
@@ -854,9 +854,9 @@ fn support_states_firebase_enter_does_not_mask() {
         let b = logic.host_object_mut(fb).unwrap();
         b.owner_player_id = Some(0);
         if b.building_data.is_none() {
-            b.building_data = Some(crate::game_logic::BuildingData::new(
+            b.building_data = Some(Box::new(crate::game_logic::BuildingData::new(
                 crate::game_logic::BuildingType::Bunker,
-            ));
+            )));
         }
     }
     let ranger_id = logic
@@ -1224,7 +1224,7 @@ fn garrison_fire_points_switch_with_body_damage() {
     bd.garrison_fire_points_damaged = vec![Vec3::new(30.0, 0.0, 20.0)];
     bd.garrison_fire_points_really_damaged = vec![Vec3::new(50.0, 0.0, 20.0)];
     bd.garrison_point_occupant = vec![None];
-    obj.building_data = Some(bd);
+    obj.building_data = Some(Box::new(bd));
     obj.body_damage_state = BodyDamageType::Pristine;
     let (_, p0) = garrison_occupant_fire_point(
         &obj,
@@ -1270,7 +1270,7 @@ fn garrison_fire_releases_old_firepoint_before_taking_closer() {
         bd.garrison_fire_points = vec![Vec3::new(-20.0, 0.0, 0.0), Vec3::new(20.0, 0.0, 0.0)];
         bd.garrison_point_occupant = vec![None, None];
         bd.garrison_points_initialized = true;
-        b.building_data = Some(bd);
+        b.building_data = Some(Box::new(bd));
     }
     let ranger = logic
         .create_object("AmericaRanger", Team::USA, Vec3::new(1.0, 0.0, 0.0))
@@ -1338,7 +1338,7 @@ fn garrison_fire_frees_firepoint_when_no_in_range_victim() {
         bd.garrison_fire_points = vec![Vec3::new(-8.0, 0.0, 0.0), Vec3::new(8.0, 0.0, 0.0)];
         bd.garrison_point_occupant = vec![None, None];
         bd.garrison_points_initialized = true;
-        b.building_data = Some(bd);
+        b.building_data = Some(Box::new(bd));
     }
     let ranger = logic
         .create_object("AmericaRanger", Team::USA, Vec3::new(1.0, 0.0, 0.0))
@@ -2577,9 +2577,9 @@ fn firebase_does_not_spawn_garrison_gun() {
     {
         let b = logic.host_object_mut(fb).unwrap();
         if b.building_data.is_none() {
-            b.building_data = Some(crate::game_logic::BuildingData::new(
+            b.building_data = Some(Box::new(crate::game_logic::BuildingData::new(
                 crate::game_logic::BuildingType::Bunker,
-            ));
+            )));
         }
     }
     let ranger = logic
@@ -2658,9 +2658,9 @@ fn poison_garrison_shot_skips_muzzle_flash() {
     {
         let b = logic.host_object_mut(bunker).unwrap();
         if b.building_data.is_none() {
-            b.building_data = Some(crate::game_logic::BuildingData::new(
+            b.building_data = Some(Box::new(crate::game_logic::BuildingData::new(
                 crate::game_logic::BuildingType::Bunker,
-            ));
+            )));
         }
     }
     let rebel = logic
@@ -2739,9 +2739,9 @@ fn garrison_gun_aims_at_occupant_target() {
     {
         let b = logic.host_object_mut(bunker).unwrap();
         if b.building_data.is_none() {
-            b.building_data = Some(crate::game_logic::BuildingData::new(
+            b.building_data = Some(Box::new(crate::game_logic::BuildingData::new(
                 crate::game_logic::BuildingType::Bunker,
-            ));
+            )));
         }
     }
     let ranger = logic

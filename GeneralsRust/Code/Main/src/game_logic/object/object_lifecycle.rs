@@ -101,7 +101,7 @@ mod tests {
     #[test]
     fn residual_roundtrip_is_lossless_for_owned_groups() {
         let mut src = test_object();
-        src.slow_death = Some(HostSlowDeathData {
+        src.slow_death = Some(Box::new(HostSlowDeathData {
             phase: HostSlowDeathPhase::Sinking,
             begin_frame: 4,
             sink_at_frame: 8,
@@ -114,7 +114,7 @@ mod tests {
             fling_vy: 2.0,
             fling_applied: true,
             ..HostSlowDeathData::default()
-        });
+        }));
         src.lifetime_update = Some(LifetimeTimer {
             expire_at_frame: 90,
             active: true,
@@ -129,7 +129,7 @@ mod tests {
             needs_frame_sync: false,
             ..HostPoisonedBehaviorData::default()
         });
-        src.topple_data = Some(HostToppleData {
+        src.topple_data = Some(Box::new(HostToppleData {
             state: HostToppleState::Falling,
             dir_x: 1.0,
             dir_y: 0.0,
@@ -141,7 +141,7 @@ mod tests {
             kill_when_start_toppled: false,
             lean_radians: 0.3,
             ..Default::default()
-        });
+        }));
         src.capture_channel = Some(CaptureChannelState::new(
             CaptureChannelPhase::Preparing,
             1500,

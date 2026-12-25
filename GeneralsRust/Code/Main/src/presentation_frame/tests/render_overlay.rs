@@ -1325,7 +1325,7 @@ fn receiving_frame_freezes_object_orders_body_and_containment() {
             quantity_produced: 0,
             kind: ProductionKind::Upgrade,
         });
-        obj.building_data = Some(building);
+        obj.building_data = Some(Box::new(building));
     }
     let frame = PresentationFrame::try_build_from_logic(&mut logic, 0).unwrap();
     let ro = frame.objects.iter().find(|o| o.id == id).expect("ro");
@@ -1739,7 +1739,7 @@ fn unit_display_info_carries_command_set_override_residual() {
         let obj = logic.host_object_mut(id).expect("obj");
         obj.status.selected = true;
         obj.object_type = crate::game_logic::ObjectType::Building;
-        obj.building_data = Some(BuildingData::new(BuildingType::Barracks));
+        obj.building_data = Some(Box::new(BuildingData::new(BuildingType::Barracks)));
         obj.construction_percent = 1.0;
         obj.status.under_construction = false;
         obj.command_set_override = Some("CommandSetAmericaBarracks".into());
@@ -2241,7 +2241,7 @@ fn supply_and_model_keys_freeze_from_host() {
     if let Some(o) = logic.host_object_mut(sc) {
         o.status.under_construction = false;
         o.construction_percent = 1.0;
-        o.building_data = Some(BuildingData::new(BuildingType::SupplyCenter));
+        o.building_data = Some(Box::new(BuildingData::new(BuildingType::SupplyCenter)));
         o.stored_resources = Resources {
             supplies: 1500,
             power: 0,
@@ -2285,12 +2285,12 @@ fn building_type_freeze_from_host() {
     if let Some(o) = logic.host_object_mut(wf) {
         o.status.under_construction = false;
         o.construction_percent = 1.0;
-        o.building_data = Some(BuildingData::new(BuildingType::WarFactory));
+        o.building_data = Some(Box::new(BuildingData::new(BuildingType::WarFactory)));
     }
     if let Some(o) = logic.host_object_mut(cc) {
         o.status.under_construction = false;
         o.construction_percent = 1.0;
-        o.building_data = Some(BuildingData::new(BuildingType::CommandCenter));
+        o.building_data = Some(Box::new(BuildingData::new(BuildingType::CommandCenter)));
     }
     let frame = PresentationFrame::try_build_from_logic(&mut logic, 0).unwrap();
     let w = frame.objects.iter().find(|o| o.id == wf).unwrap();
@@ -2340,9 +2340,9 @@ fn mobile_and_producer_freeze_from_host() {
         o.status.under_construction = false;
         o.construction_percent = 1.0;
         if o.building_data.is_none() {
-            o.building_data = Some(crate::game_logic::BuildingData::new(
+            o.building_data = Some(Box::new(crate::game_logic::BuildingData::new(
                 crate::game_logic::BuildingType::Barracks,
-            ));
+            )));
         }
     }
     if let Some(o) = logic.host_object_mut(w) {
@@ -2408,9 +2408,9 @@ fn presentation_freezes_can_make_cameos_residual() {
         .create_object("TestBarracks", Team::USA, glam::Vec3::ZERO)
         .expect("barracks");
     if let Some(o) = logic.host_object_mut(bid) {
-        o.building_data = Some(crate::game_logic::BuildingData::new(
+        o.building_data = Some(Box::new(crate::game_logic::BuildingData::new(
             crate::game_logic::BuildingType::Barracks,
-        ));
+        )));
     }
     if let Some(pl) = logic.get_player_mut(0) {
         pl.selected_objects = vec![bid];
@@ -2755,7 +2755,7 @@ fn restored_command_center_quotes_the_dozer_price_charged_by_production() {
         .set_health(100.).set_cost(1000, 0);
     logic.templates.insert("AmericaVehicleDozer".into(), dozer);
     let id = logic.create_object_for_player("AmericaCommandCenter", 0, glam::Vec3::ZERO).unwrap();
-    logic.host_object_mut(id).unwrap().building_data = Some(BuildingData::new(BuildingType::CommandCenter));
+    logic.host_object_mut(id).unwrap().building_data = Some(Box::new(BuildingData::new(BuildingType::CommandCenter)));
     logic.get_player_mut(0).unwrap().selected_objects = vec![id];
 
     let frame = PresentationFrame::try_build_from_logic(&mut logic, 0).unwrap();

@@ -340,9 +340,9 @@ impl GameLogic {
         if let Some(o) = self.objects.get_mut(&tid) {
             o.note_producer(source_id);
             o.status.airborne_target = true;
-            o.cargo_delivery = Some(CargoDelivery::start(
+            o.cargo_delivery = Some(Box::new(CargoDelivery::start(
                 edge, target, self.world_min, self.world_max, CargoPayload::ClusterMines,
-            ));
+            )));
             o.set_orientation_with_partition_owner(dz.p_atan2(dx), &mut self.partition_manager);
         }
         self.cluster_mines_flight_reg.record_transport();
@@ -806,9 +806,9 @@ impl GameLogic {
         if let Some(o) = self.objects.get_mut(&tid) {
             o.note_producer(source_id);
             o.status.airborne_target = true;
-            o.cargo_delivery = Some(CargoDelivery::start(
+            o.cargo_delivery = Some(Box::new(CargoDelivery::start(
                 edge, target, self.world_min, self.world_max, CargoPayload::EmpPulse { player_id, caster_id: source_id.0 },
-            ));
+            )));
             o.set_orientation_with_partition_owner(dz.p_atan2(dx), &mut self.partition_manager);
         }
         self.emp_pulse_flight_reg.record_transport();

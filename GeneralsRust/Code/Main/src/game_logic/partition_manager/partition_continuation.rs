@@ -320,7 +320,7 @@ mod tests {
                 runtime.dir_x = 0.;
                 runtime.dir_y = 1.;
                 runtime.done_frame = 0;
-                object.structure_topple_data = Some(runtime);
+                object.structure_topple_data = Some(Box::new(runtime));
                 let before = object.native_pose_revision();
                 owner
                     .update_owned_structure_topple_with_effects(id, &mut Default::default())

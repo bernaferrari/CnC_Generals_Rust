@@ -240,7 +240,7 @@ fn logic_crc_detects_building_production_queue_mutations() {
     let id = w
         .create_object_for_player("CrcBarracks", 0, Vec3::ZERO)
         .unwrap();
-    w.get_object_mut(id).unwrap().building_data = Some(BuildingData::new(BuildingType::Barracks));
+    w.get_object_mut(id).unwrap().building_data = Some(Box::new(BuildingData::new(BuildingType::Barracks)));
     let before = w.logic_crc();
 
     w.get_object_mut(id)

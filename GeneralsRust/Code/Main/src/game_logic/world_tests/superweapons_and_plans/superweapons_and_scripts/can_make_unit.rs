@@ -173,7 +173,7 @@ fn can_make_aircraft_blocked_when_airfield_parking_full() {
         .expect("af");
     // Force Airfield building type residual.
     if let Some(o) = logic.host_object_mut(af) {
-        o.building_data = Some(crate::game_logic::BuildingData::new(BuildingType::Airfield));
+        o.building_data = Some(Box::new(crate::game_logic::BuildingData::new(BuildingType::Airfield)));
     }
     assert_eq!(logic.can_make_unit(af, "TestRaptor"), CANMAKE_OK);
 
@@ -235,7 +235,7 @@ fn can_make_aircraft_blocked_when_airfield_parking_full() {
         )
         .expect("queue-priority airfield");
     if let Some(object) = logic.host_object_mut(queued_airfield) {
-        object.building_data = Some(crate::game_logic::BuildingData::new(BuildingType::Airfield));
+        object.building_data = Some(Box::new(crate::game_logic::BuildingData::new(BuildingType::Airfield)));
     }
     for _ in 0..DEFAULT_PRODUCTION_QUEUE_LIMIT {
         assert!(logic.enqueue_production(queued_airfield, "TestRaptor".into()));

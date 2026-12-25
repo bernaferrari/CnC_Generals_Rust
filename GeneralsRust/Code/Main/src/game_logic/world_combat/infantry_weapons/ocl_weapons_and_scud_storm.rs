@@ -433,12 +433,12 @@ impl GameLogic {
                 o.producer_id = Some(ObjectId(p.source_id));
                 // C++ Weapon.cpp:1109-1112 / ObjectCreationList.cpp:386-393 setCreator.
                 o.bind_special_power_completion_creator(p.source_id);
-                o.scud_storm_missile_flight = Some(HostScudStormMissileFlightData::start(
+                o.scud_storm_missile_flight = Some(Box::new(HostScudStormMissileFlightData::start(
                     p.launch,
                     p.target,
                     p.missile_index,
                     Some(p.source_id),
-                ));
+                )));
             }
 
             n = n.saturating_add(1);

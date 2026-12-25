@@ -1330,7 +1330,7 @@ fn enter_guard_inner_scan_requires_can_enter_object() {
     } else {
         let mut bd = crate::game_logic::BuildingData::new(crate::game_logic::BuildingType::Bunker);
         bd.max_garrison = 5;
-        bunk.building_data = Some(bd);
+        bunk.building_data = Some(Box::new(bd));
     }
     logic.objects.insert(bunk_id, bunk);
 

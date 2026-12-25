@@ -3225,17 +3225,17 @@ fn emp_mines_upgrade_destroys_old_mines_via_destroy_object_mid_update() {
     // destroyObject must not run Die modules.
     for id in &old {
         logic.objects.get_mut(id).unwrap().create_object_die =
-            Some(HostCreateObjectDieData {
+            Some(Box::new(HostCreateObjectDieData {
                 ocl_name: "OCL_OldMineDieMarker".into(),
                 spawn_templates: vec![DIE_MARKER.into()],
                 transfer_previous_health: false,
                 fired: false,
-            });
+            }));
     }
 
     let mut building = BuildingData::new(BuildingType::Barracks);
     assert!(building.add_upgrade_to_queue(EMP.into(), 0.0, Resources::default()));
-    logic.host_object_mut(producer).unwrap().building_data = Some(building);
+    logic.host_object_mut(producer).unwrap().building_data = Some(Box::new(building));
     logic.update();
 
     assert!(

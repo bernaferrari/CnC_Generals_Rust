@@ -223,7 +223,7 @@ fn airfield_takeoff_keeps_parking_stall_for_airborne_jet() {
         .create_object("KeepStallAirfield", Team::USA, Vec3::ZERO)
         .unwrap();
     if let Some(o) = logic.host_object_mut(af) {
-        o.building_data = Some(crate::game_logic::BuildingData::new(BuildingType::Airfield));
+        o.building_data = Some(Box::new(crate::game_logic::BuildingData::new(BuildingType::Airfield)));
     }
     let jet_id = logic
         .create_object("KeepStallRaptor", Team::USA, Vec3::new(10.0, 0.0, 0.0))

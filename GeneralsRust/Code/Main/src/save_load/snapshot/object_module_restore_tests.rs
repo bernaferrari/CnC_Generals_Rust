@@ -526,7 +526,7 @@ mod tests {
             death.sink_at_frame = 10;
             death.destroy_at_frame = 40;
             death.sink_offset = -2.0;
-            object.slow_death = Some(death);
+            object.slow_death = Some(Box::new(death));
         }
         {
             let object = source.host_object_mut(dish).expect("dish");

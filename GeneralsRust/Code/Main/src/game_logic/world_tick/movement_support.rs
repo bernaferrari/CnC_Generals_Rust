@@ -124,7 +124,7 @@ impl GameLogic {
             || obj
                 .artillery_barrage_transport
                 .as_ref()
-                .is_some_and(HostArtilleryBarrageFlightData::uses_wing_physics)
+                .is_some_and(|state| HostArtilleryBarrageFlightData::uses_wing_physics(state))
             || self.authored_paradrop_owns_motion(id, obj)
         {
             return None;

@@ -696,7 +696,7 @@ mod tests {
         let mut building = BuildingData::new(BuildingType::Bunker);
         building.hide_garrisoned_state = true;
         building.garrisoned_units = vec![first, second];
-        owner.building_data = Some(building);
+        owner.building_data = Some(Box::new(building));
         world.add_object(owner);
         for id in [first, second, ObjectId(13)] {
             let mut passenger = Object::new(ThingTemplate::new("Passenger"), id, Team::China);

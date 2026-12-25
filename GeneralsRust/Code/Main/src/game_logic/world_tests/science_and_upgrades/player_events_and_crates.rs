@@ -1577,7 +1577,7 @@ fn parachute_land_use_spawn_rally_point_walks_factory_exit() {
         .create_object("SpawnRallyFactory", Team::USA, factory_pos)
         .expect("factory");
     if let Some((o, fixture_partition_o)) = logic.host_object_and_partition_mut(factory_id) {
-        o.building_data = Some(BuildingData::new(BuildingType::WarFactory));
+        o.building_data = Some(Box::new(BuildingData::new(BuildingType::WarFactory)));
         o.set_orientation_with_partition_owner(0.0, fixture_partition_o);
     }
 
@@ -1697,7 +1697,7 @@ fn parachute_land_without_spawn_rally_idles_at_lz() {
         )
         .expect("factory");
     if let Some(o) = logic.host_object_mut(factory_id) {
-        o.building_data = Some(BuildingData::new(BuildingType::WarFactory));
+        o.building_data = Some(Box::new(BuildingData::new(BuildingType::WarFactory)));
     }
 
     let high = PARACHUTE_OPEN_DIST + 80.0;

@@ -1188,9 +1188,9 @@ fn garrison_firepoint_archive_round_trip_uses_typed_gfpt_without_legacy_frame() 
     {
         let bunker = source.host_object_mut(bunker_id).expect("bunker");
         if bunker.building_data.is_none() {
-            bunker.building_data = Some(crate::game_logic::buildings::BuildingData::new(
+            bunker.building_data = Some(Box::new(crate::game_logic::buildings::BuildingData::new(
                 crate::game_logic::buildings::BuildingType::Bunker,
-            ));
+            )));
         }
         let bd = bunker.building_data.as_mut().expect("building data");
         bd.garrisoned_units = vec![ranger_id];
@@ -1273,7 +1273,7 @@ fn projectile_deposit_and_object_status_records_round_trip_in_archive() {
         chinook.state = generals_sim::chinook::ChinookAiState::DoCombatDrop;
         chinook.preferred_height = -0.0;
         chinook.combat_drop_target = Some(object_id.0);
-        object.chinook_ai = Some(chinook);
+        object.chinook_ai = Some(Box::new(chinook));
         object.is_combat_chinook_transport = true;
     }
     source.hacker_income.start_hacking(object_id, 10, 3, 7);
