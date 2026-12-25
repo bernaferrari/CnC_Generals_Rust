@@ -203,6 +203,12 @@ impl AIManager {
                             return Ok(());
                         }
                         game_logic.update_owned_ai_postmilitary(id, current_time, &ai_data);
+                        if !ordinary
+                            && let Some(mut ai) = game_logic.ai_manager.ai_players.remove(&id)
+                        {
+                            ai.spend_surplus(game_logic, current_time);
+                            game_logic.ai_manager.ai_players.insert(id, ai);
+                        }
                     }
                 }
             }

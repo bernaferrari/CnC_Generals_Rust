@@ -272,6 +272,9 @@ pub struct AIBuildingInfo {
     /// Synchronous row identity only; no continuation survives a frame/save.
     #[serde(skip)]
     pub(crate) runtime_visit_token: u64,
+    /// No free spot was found; do not search again before this time (seconds).
+    #[serde(skip)]
+    pub(crate) retry_at: f32,
     /// Persisted with the ordinary controller in the AITQ owner frame.
     #[serde(skip)]
     pub(crate) ordinary: Option<Box<OrdinaryBuildListFields>>,
@@ -298,6 +301,7 @@ impl AIBuildingInfo {
     pub fn new(template_name: String, position: Vec3, max_rebuilds: u32) -> Self {
         Self {
             runtime_visit_token: 0,
+            retry_at: 0.0,
             ordinary: None,
             template_name,
             position,
@@ -502,6 +506,7 @@ mod team_lifecycle;
 #[cfg(test)]
 mod team_lifecycle_tests;
 mod teams;
+mod war_chest;
 
 #[cfg(test)]
 mod construction_parity_tests;
@@ -512,6 +517,8 @@ mod cpp_parity_tests;
 mod attack_move_tests;
 #[cfg(test)]
 mod live_peer_target_tests;
+#[cfg(test)]
+mod opponent_behavior_tests;
 #[cfg(test)]
 mod ownership_tests;
 #[cfg(test)]

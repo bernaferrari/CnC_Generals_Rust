@@ -56,7 +56,7 @@ pub struct RetailWorldDefinitions {
     /// The remaining simulation baselines the application boot admits.
     rules: RetailLogicRules,
     ranks: game_engine::common::ini::ini_rank::RankInfoStore,
-    player_templates: PlayerTemplateStore,
+    pub(crate) player_templates: PlayerTemplateStore,
     locomotors: LocomotorStore,
     multiplayer: Arc<MultiplayerSettings>,
     upgrade_definitions: game_engine::common::system::upgrade::UpgradeCenter,

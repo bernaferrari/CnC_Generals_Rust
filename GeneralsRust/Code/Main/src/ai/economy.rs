@@ -326,6 +326,11 @@ impl AIPlayer {
         }
     }
 
+    /// How long a building waits after no spot near it was free.
+    const CROWDED_SITE_SECONDS: f32 = 5.0;
+    /// Farthest the search below looks from the planned spot, corner to corner.
+    const SITE_SEARCH_REACH: f32 = 62.0 * 1.5 * crate::game_logic::PATHFIND_CELL_SIZE_F_RESIDUAL;
+
     /// C++ `AIPlayer::buildStructureWithDozer` position wiggle
     /// (`AIPlayer.cpp:530-583`): when the intended pad fails
     /// CLEAR_PATH | TERRAIN_RESTRICTIONS | NO_OBJECT_OVERLAP, re-test an
@@ -467,15 +472,16 @@ impl AIPlayer {
         let (Some(index), Some(dozer)) = (plans.selected, readiness.available) else {
             return BaseBuildingAction::Wait;
         };
-        self.prepare_scaffold_at(game_logic, index, dozer)
+        self.prepare_scaffold_at(game_logic, index, dozer, current_time)
             .map_or(BaseBuildingAction::Wait, BaseBuildingAction::Scaffold)
     }
 
-    fn prepare_scaffold_at(
+    pub(super) fn prepare_scaffold_at(
         &mut self,
         game_logic: &GameLogic,
         index: usize,
         dozer: ObjectId,
+        current_time: f32,
     ) -> Option<super::economic_owner::ScaffoldAttempt> {
         let template_name = self.building_queue.get(index)?.template_name.clone();
         let mut cost = game_logic.templates.get(&template_name)?.build_cost;
@@ -487,18 +493,21 @@ impl AIPlayer {
         }
         self.relocate_defense_if_illegal(game_logic, index);
         let position = self.building_queue.get(index)?.position;
+        let player = self.player_id;
+        let survey = game_logic.survey_building_site(position, Self::SITE_SEARCH_REACH);
         let legal = |candidate| {
-            game_logic.is_location_legal_to_build_for_ai(
-                self.player_id,
-                candidate,
-                &template_name,
-                Some(dozer),
-            )
+            survey.legal_for_ai(player, candidate, &template_name, Some(dozer))
         };
-        let position = if legal(position) {
-            position
+        let found = if legal(position) {
+            Some(position)
         } else {
-            Self::wiggle_find_legal_build_position(position, legal)?
+            Self::wiggle_find_legal_build_position(position, legal)
+        };
+        let Some(position) = found else {
+            // Nothing fits here now. Let the rest of the base go ahead and
+            // look again later, when units have moved or a wreck is gone.
+            self.building_queue[index].retry_at = current_time + Self::CROWDED_SITE_SECONDS;
+            return None;
         };
         let building = self.building_queue.get_mut(index)?;
         building.position = position;
@@ -672,6 +681,7 @@ impl AIPlayer {
             }
             if building.object_id.is_some()
                 || building.is_built
+                || current_time < building.retry_at
                 || !building.rebuild_delay_elapsed(current_time, Self::REBUILD_DELAY_SECONDS)
             {
                 continue;

@@ -118,7 +118,7 @@ impl SkirmishPlayerTemplateSelection {
         Self::exact_template_name_in(template_name, &store)
     }
 
-    fn exact_template_name_in(template_name: &str, store: &PlayerTemplateStore) -> Self {
+    pub(crate) fn exact_template_name_in(template_name: &str, store: &PlayerTemplateStore) -> Self {
         let requested_name = template_name.trim().to_string();
         let Some(template_index) = store
             .find_template_index(&requested_name)

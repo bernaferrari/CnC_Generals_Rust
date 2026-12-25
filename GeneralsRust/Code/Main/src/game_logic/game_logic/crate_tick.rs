@@ -257,7 +257,7 @@ pub(crate) use player_statistics::score_kind_of;
 /// Match-owned score history and independent Academy/economy observations.
 #[derive(Debug, Clone, Default)]
 pub struct PlayerStatistics {
-    score: game_engine::common::rts::score_keeper::ScoreKeeper,
+    pub(crate) score: game_engine::common::rts::score_keeper::ScoreKeeper,
     pub resources_collected: u32,
     /// C++ AcademyStats::m_structuresCaptured.
     pub structures_captured: u32,

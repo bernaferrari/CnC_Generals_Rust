@@ -155,6 +155,29 @@ impl GameLogic {
         Ok(())
     }
 
+    /// What a computer player still wants to build, for the match lab.
+    pub(crate) fn ai_plan_summary(&self, player: u32) -> String {
+        use std::fmt::Write;
+        let Some(ai) = self.ai_manager.ai_players.get(&player) else { return "no controller".into() };
+        let mut out = String::from("wants:");
+        for b in &ai.building_queue {
+            let state = b.object_id.and_then(|id| self.host_object(id)).map_or("", |o| if o.status.under_construction { "(rising)" } else { "(up)" });
+            let _ = write!(out, " {}{state}{}{}", b.template_name, if b.is_priority { "!" } else { "" }, if b.retry_at > 0. { "?" } else { "" });
+        }
+        for site in ai.building_queue.iter().filter_map(|b| self.host_object(b.object_id?)).filter(|o| o.status.under_construction) {
+            let builder = site.builder_id.and_then(|id| self.host_object(id));
+            let _ = write!(out, "\n   {} {:.0}% at {:.0?}, builder {:?}", site.template_name, site.construction_percent * 100., site.get_position(),
+                builder.map(|b| (b.id.0, b.ai_state(), b.get_position().round(), b.requested_destination.map(|p| p.round()), b.movement.path.len(), b.is_blocked_and_stuck, b.waiting_for_path)));
+        }
+        let _ = write!(out, "\n   teams:");
+        for t in &ai.team_queue {
+            let _ = write!(out, " {}[", t.name);
+            for w in &t.work_orders { let _ = write!(out, "{} {}/{} at {:?};", w.template_name, w.num_completed, w.num_required, w.factory_id.map(|f| f.0)); }
+            let _ = write!(out, "]");
+        }
+        out
+    }
+
     pub(super) fn resume_owned_ai_construction(
         &mut self,
         player: u32,

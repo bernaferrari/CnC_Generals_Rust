@@ -408,7 +408,13 @@ impl GameLogic {
     }
 
     pub fn mood_adjusted_move_state(&self, unit_id: ObjectId, state: AIState) -> AIState {
-        if state != AIState::Moving {
+        // Builders and haulers go where the work is. An aggressive army
+        // must not send them there looking for a fight: the attack-move ends
+        // beside the site as idleness and the job starts over without end.
+        let has_a_job = self.objects.get(&unit_id).is_some_and(|o| {
+            o.is_kind_of(KindOf::Dozer) || o.is_kind_of(KindOf::Harvester)
+        });
+        if state != AIState::Moving || has_a_job {
             return state;
         }
         let adj = self.get_mood_matrix_action_adjustment(unit_id, MoodMatrixAction::Move);

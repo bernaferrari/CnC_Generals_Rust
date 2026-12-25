@@ -5,6 +5,59 @@ use super::placement_geometry::{
     factory_exit_shape, factory_expanded_bounds, placement_plane_angle, xy_shapes_collide,
 };
 
+/// Living things a building cannot simply replace. Mines are ignored, plants
+/// are bulldozed, and inert things (radiation, pings, streams) have no body.
+fn can_obstruct_building(obj: &crate::game_logic::Object) -> bool {
+    obj.is_alive()
+        && !obj.is_kind_of(KindOf::Mine)
+        && !obj.is_kind_of(KindOf::Shrubbery)
+        && !obj.is_kind_of(KindOf::ClearedByBuild)
+        && !obj.is_kind_of(KindOf::Inert)
+        && !obj.cleared_by_builders()
+}
+
+/// See [`GameLogic::survey_building_site`].
+pub(crate) struct SiteSurvey<'a> {
+    world: &'a GameLogic,
+    objects: Vec<&'a crate::game_logic::Object>,
+}
+
+impl SiteSurvey<'_> {
+    /// The computer answers to ground, access and room to build, not to its
+    /// own fog: AIPlayer.cpp:520-523 never asks for SHROUD_REVEALED.
+    pub(crate) fn legal_for_ai(
+        &self,
+        player_id: u32,
+        position: glam::Vec3,
+        template_name: &str,
+        builder_id: Option<ObjectId>,
+    ) -> bool {
+        use crate::game_logic::host_production_buildable_command_residual::{
+            LBC_OK, LOCAL_LEGAL_CLEAR_PATH, LOCAL_LEGAL_NO_OBJECT_OVERLAP, LOCAL_LEGAL_TERRAIN_RESTRICTIONS,
+        };
+        let Some(player) = self.world.players.get(&player_id) else {
+            return false;
+        };
+        let orientation = self
+            .world
+            .templates
+            .get(template_name)
+            .and_then(ThingTemplate::placement_preview_facts)
+            .map_or(0.0, |(angle, _)| angle);
+        self.world.legal_build_code_among(
+            &self.objects,
+            player.team,
+            position,
+            template_name,
+            orientation,
+            builder_id,
+            LOCAL_LEGAL_CLEAR_PATH | LOCAL_LEGAL_TERRAIN_RESTRICTIONS | LOCAL_LEGAL_NO_OBJECT_OVERLAP,
+            Some(player_id),
+            &mut Default::default(),
+        ) == LBC_OK
+    }
+}
+
 impl GameLogic {
     /// C++ BuildAssistant::isLocationLegalToBuild (subset).
     ///
@@ -159,32 +212,49 @@ impl GameLogic {
         template_name: &str,
         builder_id: Option<ObjectId>,
     ) -> bool {
-        let Some(player) = self.players.get(&player_id) else {
-            return false;
-        };
-        use crate::game_logic::host_production_buildable_command_residual::{
-            LBC_OK, LOCAL_LEGAL_FAIL_STEALTHED_WITHOUT_FEEDBACK, LOCAL_LEGAL_IGNORE_STEALTHED,
-        };
-        let orientation = self
-            .templates
-            .get(template_name)
-            .and_then(ThingTemplate::placement_preview_facts)
-            .map(|(angle, _)| angle)
-            .unwrap_or(0.0);
-        self.legal_build_code_at_angle_with_player(
-            player.team,
-            position,
-            template_name,
-            orientation,
-            builder_id,
-            LOCAL_LEGAL_IGNORE_STEALTHED | LOCAL_LEGAL_FAIL_STEALTHED_WITHOUT_FEEDBACK,
-            Some(player_id),
-            &mut Default::default(),
-        ) == LBC_OK
+        self.survey_building_site(position, 0.0)
+            .legal_for_ai(player_id, position, template_name, builder_id)
+    }
+
+    /// Everything that could stand in the way of a building placed within
+    /// `reach` of `center`. One survey serves a whole search.
+    pub(crate) fn survey_building_site(&self, center: glam::Vec3, reach: f32) -> SiteSurvey<'_> {
+        // Wider than any footprint pair plus the largest supply border.
+        const MARGIN: f32 = 600.0;
+        let far = (reach + MARGIN).powi(2);
+        SiteSurvey {
+            world: self,
+            objects: self
+                .objects
+                .registered_values()
+                .filter(|o| {
+                    let p = o.get_position();
+                    (p.x - center.x).powi(2) + (p.z - center.z).powi(2) <= far && can_obstruct_building(o)
+                })
+                .collect(),
+        }
     }
 
     pub(super) fn legal_build_code_at_angle_with_player(
         &self,
+        team: Team,
+        position: glam::Vec3,
+        template_name: &str,
+        orientation: f32,
+        builder_id: Option<ObjectId>,
+        options: u32,
+        spacing_player: Option<u32>,
+        effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
+    ) -> u32 {
+        let objects: Vec<_> = self.objects.registered_values().filter(|o| can_obstruct_building(o)).collect();
+        self.legal_build_code_among(
+            &objects, team, position, template_name, orientation, builder_id, options, spacing_player, effects,
+        )
+    }
+
+    fn legal_build_code_among(
+        &self,
+        objects: &[&crate::game_logic::Object],
         team: Team,
         position: glam::Vec3,
         template_name: &str,
@@ -254,31 +324,19 @@ impl GameLogic {
         let mut supply_sources: Vec<PlacementShape> = Vec::new();
         let mut stealth_fail_no_bib = false;
         let mut busy_ally_in_way = false;
-        for obj in self.objects.registered_values() {
-            if !obj.is_alive() {
-                continue;
-            }
-            if obj.is_kind_of(KindOf::Mine) {
-                continue;
-            }
-            // C++ BuildAssistant.cpp:685-692 isRemovableForConstruction:
-            // SHRUBBERY (retail trees/bushes author `KindOf = SHRUBBERY
-            // IMMOBILE …`, NatureProp.ini) and CLEARED_BY_BUILD objects are
-            // bulldozed at construction — they never block placement even
-            // though they carry IMMOBILE. (Effectively-dead objects were
-            // already skipped by the is_alive gate above.)
-            if obj.is_kind_of(KindOf::Shrubbery) || obj.is_kind_of(KindOf::ClearedByBuild) || obj.cleared_by_builders() {
-                continue;
-            }
-            // C++ BuildAssistant.cpp:689-691: inert things (radiation
-            // fields, pings, projectile streams) never block either.
-            if obj.is_kind_of(KindOf::Inert) {
-                continue;
-            }
+        let query_radius = query_shape.bounding_radius();
+        for &obj in objects {
             let p = obj.get_position();
+            let supply = obj.is_kind_of(KindOf::SupplySource);
+            if !supply && (*obj.geometry_info()).authored {
+                // Out of touch even with the widest factory apron on both sides.
+                const APRONS: f32 = 200.0;
+                let touch = place_r.max(query_radius) + Self::structure_place_radius(obj) + APRONS;
+                if (p.x - position.x).powi(2) + (p.z - position.z).powi(2) > touch * touch { continue; }
+            }
             let r = Self::structure_place_radius(obj)
                 + self.factory_exit_widths(&obj.template_name).1.max(0.0);
-            if obj.is_kind_of(KindOf::SupplySource) {
+            if supply {
                 let geometry = &(*obj.geometry_info());
                 supply_sources.push(if geometry.authored {
                     PlacementShape {
@@ -442,12 +500,13 @@ impl GameLogic {
             let my_bounds = factory_expanded_bounds(&query_shape, my_extra, my_extra);
             let my_exit = factory_exit_shape(&query_shape, my_exit_width);
             let range = 2.0 * (query_major + query_minor);
-            for obj in self.objects.registered_values() {
-                if !obj.is_alive()
-                    || !obj.is_kind_of(KindOf::Structure)
-                    || obj.is_kind_of(KindOf::Shrubbery)
-                    || obj.is_kind_of(KindOf::ClearedByBuild)
-                {
+            for &obj in objects {
+                if !obj.is_kind_of(KindOf::Structure) {
+                    continue;
+                }
+                let at = obj.get_position();
+                let reach = range + Self::structure_place_radius(obj) * 1.5;
+                if (at.x - position.x).powi(2) + (at.z - position.z).powi(2) > reach * reach {
                     continue;
                 }
                 let rel = builder

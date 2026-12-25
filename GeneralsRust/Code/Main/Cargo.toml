@@ -210,6 +210,10 @@ name = "generals_multi"
 path = "src/bin/generals_multi.rs"
 
 [[bin]]
+name = "match_lab"
+path = "src/bin/match_lab.rs"
+
+[[bin]]
 name = "traffic_lab"
 path = "src/bin/traffic_lab.rs"
 

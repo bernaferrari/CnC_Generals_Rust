@@ -39,6 +39,16 @@ The inspector shows time spent moving, acquiring targets and fighting, resolving
 
 `ticks` names the worker interval. `surface_ticks` names the separately observed first draws, including a delayed last draw. Check both before attributing a mismatch to the renderer. The host records skipped ticks independently. Missing a poll can change the measured interval even if the renderer skipped nothing. An occluded test is invalid for visible delivery.
 
+## Watching the computer play itself
+
+The scenes above contain no real opponent, so they cannot show a slow or idle computer player. `match_lab` plays whole skirmishes between computer players without a window, three pairings at once, and prints one row per player per minute: cash, buildings, units, losses and milliseconds per tick.
+
+```sh
+cargo +1.100.0 run --locked --profile play -p generals_main --bin match_lab --features gpui-menu,network -- 12
+```
+
+The arguments are minutes, seeds and map. Set `LAB_PLANS=1` to also see what each base is waiting for and every large deposit. Healthy matches keep cash low, keep building units, lose some of them, and end. Savings that only climb mean the opponent has stalled.
+
 ## Longer measurements
 
 Run the five workloads below twice in the same process for 20 minutes of simulated play. The seed and starting orders repeat. The game resets the world between matches and compares checksums at one-second intervals. This exercises both sustained activity and resetting the renderer between maps. The intensity of each battle changes naturally as units die.

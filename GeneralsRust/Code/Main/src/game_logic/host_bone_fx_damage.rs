@@ -710,22 +710,30 @@ fn pristine_bone_local(
         return Ok([0.; 3]);
     }
     let bones = if let Some(assets) = effects.pristine_bones {
-        assets.pristine_bone_transforms(&source, bone, 0, 1)
+        Some(assets.pristine_bone_transforms(&source, bone, 0, 1))
     } else {
         #[cfg(feature = "game_client")]
         {
             effects
                 .view
                 .as_deref_mut()
-                .ok_or_else(|| "BoneFX requires receiving pristine model assets".to_owned())
-                .and_then(|view| view.pristine_client_bone_transforms(&source, bone, 0, 1))
+                .map(|view| view.pristine_client_bone_transforms(&source, bone, 0, 1))
         }
         #[cfg(not(feature = "game_client"))]
         {
-            Err("BoneFX requires receiving pristine model assets".to_owned())
+            None
         }
-    }
-    .map_err(generals_sim::GameLogicError::Configuration)?;
+    };
+    // A match without models (tools, servers) or with a broken one keeps
+    // going: the effect starts at the middle of the building instead.
+    let bones = match bones {
+        Some(Ok(bones)) => bones,
+        Some(Err(error)) => {
+            log::warn!("no bone {bone} for a damage effect: {error}");
+            Vec::new()
+        }
+        None => Vec::new(),
+    };
     Ok(bones
         .first()
         .map(|matrix| matrix.w_axis.truncate().to_array())
@@ -911,13 +919,10 @@ pub(crate) fn play_bone_fx_event_with_effects(
             return Ok(None);
         };
         let hidden = object.drawable_hidden;
-        let manager = effects
-            .particle_systems_mut()
-            .ok_or_else(|| {
-                generals_sim::GameLogicError::Configuration(
-                    "BoneFX requires receiving particle manager".into(),
-                )
-            })?;
+        // A match nobody is watching has no smoke to draw.
+        let Some(manager) = effects.particle_systems_mut() else {
+            return Ok(None);
+        };
         manager
             .admit_effective_definitions()
             .map_err(|error| generals_sim::GameLogicError::Configuration(error.to_string()))?;
