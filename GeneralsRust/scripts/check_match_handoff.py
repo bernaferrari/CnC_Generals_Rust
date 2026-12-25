@@ -2,21 +2,45 @@
 
 Run from GeneralsRust with installed retail content and a gpui-menu binary
 built with debug assertions enabled for generals_main (for gpui_pointer).
+Use --terrain for three same-map restores on a normal play build. That mode
+reports CPU terrain update times, including command submission, not GPU time.
 """
 
 import argparse
+import os
 from pathlib import Path
+import re
+from statistics import median
 import time
 
 import sample_world_presentation as world
 
 
-def check(binary):
+def check_terrain(log, restores):
+    """Check structural work on first draw. Wall-clock speed varies by machine."""
+    rows = [dict(re.findall(r"(\w+)=([^ ]+)", line))
+            for line in log.read_text(errors="replace").splitlines()
+            if "terrain_metrics frame=1 " in line]
+    if len(rows) != restores + 1:
+        raise RuntimeError(f"Expected one cold draw and {restores} restored draws, got {len(rows)}")
+    for i, row in enumerate(rows):
+        if row.get("material_reused") != ("true" if i else "false"):
+            raise RuntimeError(f"Unexpected material reuse on draw {i}: {row}")
+        if not 0 < int(row["uploaded_vertices"]) <= int(row["visible_vertices"]):
+            raise RuntimeError(f"Unexpected terrain vertex count on draw {i}: {row}")
+        if int(row["uploaded_indices"]) != 3 * int(row["visible_triangles"]):
+            raise RuntimeError(f"Incomplete terrain on draw {i}: {row}")
+    times = [float(row["update_ms"]) for row in rows[1:]]
+    print(f"Terrain update cold {rows[0]['update_ms']} ms, restores {times} ms, "
+          f"median {median(times):.2f} ms, last upload {rows[-1]['uploaded_vertices']} vertices")
+
+
+def check(binary, *, terrain=False):
     args = world.parse_args([
         "--binary", str(binary), "--lone-eagle", "--direct", "--require-worker",
         "--hud-backend", "gpui", "--quality", "light", "--world-scale", "70",
-    ])
-    with world.private_game_host(args, options="AutosaveMinutes = 0\n") as (game, directory, _, _):
+    ] + (["--no-vsync"] if terrain else []))
+    with world.private_game_host(args, options="AutosaveMinutes = 0\n") as (game, directory, log_path, _):
         def status():
             return world.read_status(directory / "status.txt")
 
@@ -47,33 +71,41 @@ def check(binary):
 
         world.wait_for_match(game, directory, 0, args.scene)
         before = advance(6)
-        world.send(directory, "gpui_pointer|right_down|860|420")
-        try:
-            for x in range(850, 730, -10):
-                world.send(directory, f"gpui_pointer|right_drag|{x}|420")
-                time.sleep(0.025)
-            until(lambda row: row["camera_target"] != before["camera_target"],
-                  "movement from a GPUI drag (requires debug assertions)")
-        finally:
-            world.send(directory, "gpui_pointer|right_up|740|420")
+        if not terrain:
+            world.send(directory, "gpui_pointer|right_down|860|420")
+            try:
+                for x in range(850, 730, -10):
+                    world.send(directory, f"gpui_pointer|right_drag|{x}|420")
+                    time.sleep(0.025)
+                until(lambda row: row["camera_target"] != before["camera_target"],
+                      "movement from a GPUI drag (requires debug assertions)")
+            finally:
+                world.send(directory, "gpui_pointer|right_up|740|420")
 
-        advance(3)
-        world.follow_unit(game, directory, target=(575, 1650))
-        advance(3)
-        command("pause", "pause_ok:paused")
-        command("pause", "pause_ok:resumed")
-        advance(3)
+            advance(3)
+            world.follow_unit(game, directory, target=(575, 1650))
+            advance(3)
+            command("pause", "pause_ok:paused")
+            command("pause", "pause_ok:resumed")
+            advance(3)
         saved = command("quicksave", "save_ok:quicksave")
-        later = advance(30)
-        restored = command("quickload", "load_ok:quicksave")
-        if not 0 < int(restored["logic_frame"]) < int(later["logic_frame"]):
-            raise RuntimeError("Load reported success without returning to the saved timeline")
-        resumed = advance(6)
-        if int(resumed["logic_frame"]) <= int(restored["logic_frame"]):
-            raise RuntimeError("Worker did not advance the restored world")
+        restores = 3 if terrain else 1
+        for _ in range(restores):
+            later = advance(30)
+            restored = command("quickload", "load_ok:quicksave")
+            if not 0 < int(restored["logic_frame"]) < int(later["logic_frame"]):
+                raise RuntimeError("Load reported success without returning to the saved timeline")
+            resumed = advance(6)
+            if int(resumed["logic_frame"]) <= int(restored["logic_frame"]):
+                raise RuntimeError("Worker did not advance the restored world")
+            print(f"Saved at {saved['logic_frame']}, advanced to {later['logic_frame']}, "
+                  f"loaded at {restored['logic_frame']}, resumed through {resumed['logic_frame']}")
+            if terrain:
+                command("zoom|z=1.0", "camera_zoom_ok:1.000")
         world.follow_unit(game, directory, target=(615, 1710))
-        print(f"Saved at {saved['logic_frame']}, advanced to {later['logic_frame']}, "
-              f"loaded at {restored['logic_frame']}, resumed through {resumed['logic_frame']}")
+        if terrain:
+            advance(6)
+            check_terrain(log_path, restores)
 
     if game.returncode:
         raise RuntimeError(f"Game exited with status {game.returncode}")
@@ -82,4 +114,9 @@ def check(binary):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--binary", type=Path, required=True)
-    check(parser.parse_args().binary)
+    parser.add_argument("--terrain", action="store_true",
+                        help="measure repeated loads and verify terrain reuse without debug input")
+    opts = parser.parse_args()
+    if opts.terrain:
+        os.environ.update(GENERALS_TERRAIN_METRICS="1", GENERALS_SIM_THREAD="1")
+    check(opts.binary, terrain=opts.terrain)
