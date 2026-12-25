@@ -56,7 +56,7 @@ pub struct SimSession {
     map_path: String,
     world_revision: u64,
     fow_revision: u64,
-    last_fow_texels_hash: u64,
+    last_fow_texels_hash: Option<(u64, bool)>,
     local_player_id: u32,
     sim_paused: bool,
     sim_speed: f32,
@@ -121,7 +121,7 @@ impl SimSession {
             map_path,
             world_revision: 1,
             fow_revision: 1,
-            last_fow_texels_hash: 0,
+            last_fow_texels_hash: None,
             local_player_id,
             sim_paused: config.start_paused,
             sim_speed: 1.0,
@@ -582,7 +582,7 @@ impl SimSession {
                 self.map_path = map_path;
                 self.seed = new_seed;
                 self.world_revision = self.world_revision.wrapping_add(1);
-                self.last_fow_texels_hash = 0;
+                self.last_fow_texels_hash = None;
                 self.selected_ids.clear();
                 let pf = self.build_presentation_frame()?;
                 self.register_template_models(&pf, assets);
@@ -850,9 +850,9 @@ impl SimSession {
         let fow_grid = {
             let ps = &pf.projected_shroud;
             if ps.active && ps.texture_width > 0 && ps.texture_height > 0 && !ps.texels.is_empty() {
-                let h = hash_bytes(&ps.texels);
-                if force_fow || h != self.last_fow_texels_hash {
-                    self.last_fow_texels_hash = h;
+                let key = (hash_bytes(&ps.texels), pf.fow_shell_bypass);
+                if force_fow || Some(key) != self.last_fow_texels_hash {
+                    self.last_fow_texels_hash = Some(key);
                     self.fow_revision = self.fow_revision.wrapping_add(1);
                     Some(WireFowGrid {
                         active: !pf.fow_shell_bypass,
@@ -872,6 +872,9 @@ impl SimSession {
                     None
                 }
             } else {
+                if self.last_fow_texels_hash.take().is_some() {
+                    self.fow_revision = self.fow_revision.wrapping_add(1);
+                }
                 None
             }
         };
@@ -1334,6 +1337,21 @@ pub fn build_wire_world(
     }
 }
 
+// The stream sends deltas, but /api/frame and a newly connected viewer
+// must receive a complete shroud even when no unit has moved for a while.
+pub(crate) fn publish_snapshot(latest: &mut Arc<WireFrame>, mut frame: Arc<WireFrame>) {
+    if frame.fow_grid.is_none()
+        && frame.world_revision == latest.world_revision
+        && frame.fow_revision == latest.fow_revision
+    {
+        Arc::make_mut(&mut frame).fow_grid = match Arc::get_mut(latest) {
+            Some(previous) => previous.fow_grid.take(),
+            None => latest.fow_grid.clone(),
+        };
+    }
+    *latest = frame;
+}
+
 /// Dedicated simulation driver loop running on a 64 MB stack thread (matching
 /// `parallel_harness::HARNESS_THREAD_STACK`).
 pub fn run_sim_thread(
@@ -1397,10 +1415,11 @@ pub fn run_sim_thread(
                 Ok(frame) => {
                     let status = session.status(&assets);
                     drop(assets);
-                    *state.latest_frame.write() = frame.clone();
+                    let delta = Box::new((*frame).clone());
+                    publish_snapshot(&mut state.latest_frame.write(), frame);
                     *state.status.write() = status;
                     let _ = state.event_tx.send(crate::wire::ServerMessage::Frame {
-                        data: Box::new((*frame).clone()),
+                        data: delta,
                     });
                 }
                 Err(err) => {

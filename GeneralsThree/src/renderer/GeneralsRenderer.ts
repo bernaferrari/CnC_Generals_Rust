@@ -18,6 +18,8 @@ import { PropAndTreeRenderer } from './props/PropAndTreeRenderer.ts';
 import { RoadAndBridgeRenderer } from './terrain/RoadAndBridgeRenderer.ts';
 import { TerrainRenderer, type TerrainDebugMode } from './terrain/TerrainRenderer.ts';
 import { VfxRenderer } from './vfx/VfxRenderer.ts';
+import { SunShadow } from './SunShadow.ts';
+import { EffectLights } from './EffectLights.ts';
 import { WaterRenderer } from './water/WaterRenderer.ts';
 
 export interface RenderStats {
@@ -65,12 +67,16 @@ export class GeneralsRenderer {
 
   private readonly placementGroup = new THREE.Group();
   private placementHandle: InstancedW3DHandle | null = null;
+  private placementBox: THREE.Mesh<THREE.BoxGeometry, THREE.MeshStandardMaterial> | null = null;
   private placementRing: THREE.Mesh | null = null;
   private placementTemplate: string | null = null;
   private placementToken = 0;
 
   private readonly sunLight: THREE.DirectionalLight;
-  private readonly fillLight: THREE.DirectionalLight;
+  private readonly sunShadow = new SunShadow();
+  private readonly effectLights = new EffectLights();
+  private readonly fillLights = [new THREE.DirectionalLight(), new THREE.DirectionalLight()];
+  private lastSimulationFrame = -1;
   private readonly ambientLight: THREE.HemisphereLight;
   private readonly labSunLight: THREE.DirectionalLight;
   private readonly labGroup = new THREE.Group();
@@ -132,35 +138,24 @@ export class GeneralsRenderer {
     this.fow = new FowSystem();
     this.terrain = new TerrainRenderer(this.textures, this.fow);
     this.terrain.useStandardMaterials = this.isWebGPU;
-    this.roads = new RoadAndBridgeRenderer(this.textures, this.modelCache);
-    this.props = new PropAndTreeRenderer(this.modelCache, this.textures);
+    this.roads = new RoadAndBridgeRenderer(this.textures, this.modelCache, this.fow);
+    this.props = new PropAndTreeRenderer(this.modelCache, this.textures, this.fow);
     this.water = new WaterRenderer(this.fow);
     this.water.useStandardMaterials = this.isWebGPU;
     this.entities = new EntityRenderer(this.modelCache);
     this.vfx = new VfxRenderer(this.modelCache);
     this.vfx.useStandardMaterials = this.isWebGPU;
     this.post = new PostProcessPipeline(1280, 720);
-    this.overlay = new TacticalOverlayCanvas(overlayCanvas);
+    this.overlay = new TacticalOverlayCanvas(overlayCanvas, id => this.entities.visiblePosition(id));
     this.placementGroup.name = 'building-placement-ghost';
     this.placementGroup.visible = false;
 
     // Main battlefield lighting
-    this.ambientLight = new THREE.HemisphereLight(0xd4e6ff, 0x6b604a, Math.max(1.1, this.lighting.ambientIntensity));
-    this.sunLight = new THREE.DirectionalLight(0xfff1d6, Math.max(1.9, this.lighting.sunIntensity));
+    this.ambientLight = new THREE.HemisphereLight();
+    this.sunLight = new THREE.DirectionalLight();
     this.sunLight.castShadow = true;
     this.sunLight.shadow.mapSize.set(2048, 2048);
-    this.sunLight.shadow.camera.near = 40;
-    this.sunLight.shadow.camera.far = 1150;
-    const s = 280;
-    this.sunLight.shadow.camera.left = -s;
-    this.sunLight.shadow.camera.right = s;
-    this.sunLight.shadow.camera.top = s;
-    this.sunLight.shadow.camera.bottom = -s;
-    this.sunLight.shadow.bias = -0.0002;
-    this.sunLight.shadow.normalBias = 0.65;
-    this.fillLight = new THREE.DirectionalLight(0x9fc2f0, 0.85);
-    this.fillLight.position.set(-280, 220, 260);
-    this.scene.add(this.ambientLight, this.sunLight, this.sunLight.target, this.fillLight);
+    this.scene.add(this.ambientLight, this.sunLight, this.sunLight.target, ...this.fillLights, ...this.effectLights.lights);
     this.scene.add(
       this.terrain.group,
       this.roads.group,
@@ -196,7 +191,12 @@ export class GeneralsRenderer {
     this.overlay.resize(this.cssW, this.cssH, dpr);
   }
 
-  loadWorld(world: WireWorld, isLiveBridge = true): void {
+  loadWorld(world: WireWorld, isLiveBridge = true, focus = world.initialCameraPosition): void {
+    this.lastSimulationFrame = -1;
+    this.post.settings.bwMode = false;
+    this.post.settings.fadeType = 0;
+    this.fow.reset();
+    this.entities.isNight = world.isNight;
     this.fogColor.setRGB(world.fog.color[0], world.fog.color[1], world.fog.color[2]);
     this.sunColor.setRGB(world.lighting.sunColor[0], world.lighting.sunColor[1], world.lighting.sunColor[2]);
     this.ambientColor.setRGB(world.lighting.ambientColor[0], world.lighting.ambientColor[1], world.lighting.ambientColor[2]);
@@ -212,14 +212,28 @@ export class GeneralsRenderer {
     this.lighting.fogStart = world.fog.enabled ? world.fog.start : 650;
     this.lighting.fogEnd = world.fog.enabled ? world.fog.end : 1650;
 
+    // W3D directional lights point along the incoming rays. Three places a
+    // light on the opposite side of its target. Keep both authored fills.
+    this.fillLights.forEach((light, i) => {
+      const fill = world.lighting.objectLights[i + 1];
+      if (fill?.active) {
+        light.color.setRGB(...fill.diffuse);
+        light.position.set(...fill.direction).negate().normalize();
+      } else if (i === 0 && !world.lighting.objectLights.length) {
+        light.color.setRGB(0.13, 0.17, 0.24);
+        light.position.set(-0.8, 0.45, 0.65).normalize();
+      } else {
+        light.color.setScalar(0);
+      }
+    });
     this.terrain.build(world, isLiveBridge);
     this.roads.build(world, (x, z) => this.terrain.sampleHeight(x, z), isLiveBridge);
-    this.props.build(world.props, isLiveBridge);
+    this.props.build(world.props, isLiveBridge, (x, z) => this.terrain.sampleHeight(x, z), world.heightmap);
     this.water.build(world, this.terrain.getHeightTexture());
-    this.vfx.buildSky(world);
+    this.vfx.buildSky(world, this.sunDir);
     this.entities.clear();
 
-    this.defaultCameraFocus = world.initialCameraPosition ?? [
+    this.defaultCameraFocus = focus ?? [
       (this.terrain.worldBounds.minX + this.terrain.worldBounds.maxX) * 0.5,
       20,
       (this.terrain.worldBounds.minZ + this.terrain.worldBounds.maxZ) * 0.5,
@@ -239,10 +253,18 @@ export class GeneralsRenderer {
     this.sunDir.set(Math.cos(el) * Math.cos(az), Math.sin(el), Math.cos(el) * Math.sin(az)).normalize();
 
     this.sunLight.color.copy(this.sunColor);
-    this.sunLight.intensity = this.lighting.sunIntensity * 1.45;
+    // StandardMaterial uses a Lambert diffuse term divided by pi. Match the
+    // linear irradiance used by the terrain shader while keeping a softer
+    // ground bounce on walls and the undersides of vehicles.
+    this.sunLight.intensity = Math.PI * this.lighting.sunIntensity * 0.85;
     this.sunLight.castShadow = this.lighting.shadowsEnabled;
-    this.ambientLight.intensity = this.lighting.ambientIntensity * 1.35;
-    this.fillLight.intensity = 0.65 * this.lighting.ambientIntensity;
+    this.ambientLight.color.copy(this.ambientColor);
+    this.ambientLight.groundColor.copy(this.ambientColor).multiplyScalar(0.68);
+    this.ambientLight.intensity = Math.PI * this.lighting.ambientIntensity * 1.15;
+    for (const light of this.fillLights) light.intensity = Math.PI * this.lighting.ambientIntensity;
+    this.scene.fog = this.lighting.fogEnabled
+      ? new THREE.Fog(this.fogColor, this.lighting.fogStart, this.lighting.fogEnd)
+      : null;
     this.webgl.shadowMap.enabled = this.lighting.shadowsEnabled;
 
     this.terrain.updateLighting(
@@ -250,6 +272,7 @@ export class GeneralsRenderer {
       this.sunColor.clone().multiplyScalar(this.lighting.sunIntensity * 0.85),
       this.ambientColor.clone().multiplyScalar(this.lighting.ambientIntensity * 1.15),
       1.0,
+      this.lighting.ambientIntensity,
     );
     this.terrain.updateFog(this.lighting.fogEnabled, this.fogColor, this.lighting.fogStart, this.lighting.fogEnd);
     this.water.updateFog(this.lighting.fogEnabled, this.fogColor, this.lighting.fogStart, this.lighting.fogEnd);
@@ -278,6 +301,12 @@ export class GeneralsRenderer {
   setPlacementPreview(templateName: string | null, modelKey: string | null, yaw = 0): void {
     this.placementToken++;
     this.placementTemplate = templateName;
+    if (this.placementBox) {
+      this.placementBox.removeFromParent();
+      this.placementBox.geometry.dispose();
+      this.placementBox.material.dispose();
+      this.placementBox = null;
+    }
     if (this.placementHandle) {
       this.placementGroup.remove(this.placementHandle.root);
       this.placementHandle.dispose();
@@ -329,6 +358,7 @@ export class GeneralsRenderer {
       if (!handle) {
         // Fallback translucent box footprint when no W3D asset is available.
         const box = new THREE.Mesh(new THREE.BoxGeometry(34, 18, 34), ghostMat());
+        this.placementBox = box;
         box.position.y = 9;
         this.placementGroup.add(box);
         return;
@@ -401,8 +431,8 @@ export class GeneralsRenderer {
     interpolator: FrameInterpolator,
     isLiveBridge: boolean,
     overrideAlpha?: number,
+    frameMs = dt * 1000,
   ): void {
-    const t0 = performance.now();
     this.cameraCtrl.update(dt);
 
     if (this.mode === 'lab') {
@@ -427,42 +457,34 @@ export class GeneralsRenderer {
       this.webgl.render(this.labScene, this.camera);
       this.overlay.render(dt, this.camera, [], [], null, this.cssW, this.cssH, 0);
     } else {
-      // Standard Three.js directional shadow camera centered on the camera target.
-      this.sunLight.target.position.copy(this.cameraCtrl.target);
-      this.sunLight.position.copy(this.cameraCtrl.target).addScaledVector(this.sunDir, 480);
-      this.sunLight.target.updateMatrixWorld();
-      this.sunLight.updateMatrixWorld();
-      if (!this.isWebGPU) {
-        this.terrain.updateShadowMap(
-          this.sunLight.shadow.map ? this.sunLight.shadow.map.texture : null,
-          this.sunLight.shadow.matrix,
-          this.lighting.shadowsEnabled,
-          this.sunLight.shadow.mapSize.x,
-        );
-      }
-
+      this.sunShadow.fit(this.sunLight, this.sunDir, this.cameraCtrl);
       if (frame) {
         this.fow.update(frame.fowGrid, frame.fowRevision, frame.fowShellBypass);
         this.terrain.updateDynamicLights(frame.dynamicLights);
+        this.effectLights.update(frame.dynamicLights, this.camera);
         this.post.settings.bwMode = frame.cameraCommands.bwMode?.[0] ?? this.post.settings.bwMode;
         this.post.settings.fadeType = frame.cameraCommands.fadeType;
-        this.post.settings.fadeIntensity = frame.cameraCommands.fadeIntensity;
-        this.cameraCtrl.applyCommands(frame.cameraCommands);
+        this.post.settings.fadeDiffuse = frame.cameraCommands.fadeDiffuse;
+        const newTick = this.lastSimulationFrame !== frame.frame;
+        if (frame.frame < this.lastSimulationFrame) this.vfx.resetEffects();
+        if (newTick) this.cameraCtrl.applyCommands(frame.cameraCommands);
+        this.lastSimulationFrame = frame.frame;
 
         const alpha = overrideAlpha ?? interpolator.alpha();
+        const effectDt = frame.simPaused ? 0 : dt * frame.simSpeed;
         this.entities.reconcile(
           frame.objects,
           interpolator,
           alpha,
           timeSeconds,
-          dt,
+          effectDt,
           (x, z) => this.terrain.sampleHeight(x, z),
           isLiveBridge,
-          this.fow.enabled,
+          this.fow.enabled && !frame.fowShellBypass,
         );
-        this.vfx.ingestEvents(frame.events, frame.particleSystems, dt);
-        this.vfx.update(dt, this.camera, frame.laserBeams, frame.sceneLines, frame.projectileStreams, frame.projectiles);
-        this.water.update(timeSeconds, this.sunDir, this.sunColor);
+        this.vfx.ingestEvents(newTick ? frame.events : [], frame.particleSystems, effectDt);
+        this.vfx.update(effectDt, this.camera, frame.laserBeams, frame.sceneLines, frame.projectileStreams, frame.projectiles);
+        this.water.update(timeSeconds, this.sunDir, this.sunColor, this.lighting.sunIntensity, frame);
 
         if (this.isWebGPU) {
           this.scene.background = this.fogColor.clone();
@@ -489,20 +511,21 @@ export class GeneralsRenderer {
       }
     }
 
-    const elapsed = performance.now() - t0;
-    this.fpsAccum += dt;
+    // Use the actual presentation interval, including GPU/compositor waits.
+    // CPU command submission alone can report thousands of FPS on a 60 Hz display.
+    this.fpsAccum += frameMs / 1000;
     this.fpsFrames++;
     if (this.fpsAccum >= 0.35) {
       this.stats.fps = Math.round(this.fpsFrames / this.fpsAccum);
       this.fpsAccum = 0;
       this.fpsFrames = 0;
     }
-    this.stats.frameMs = elapsed;
+    this.stats.frameMs = frameMs;
     this.stats.drawCalls = this.mode === 'lab' || this.isWebGPU ? this.backend.info.render.calls : this.post.lastSceneDrawCalls;
     this.stats.triangles = this.mode === 'lab' || this.isWebGPU ? this.backend.info.render.triangles : this.post.lastSceneTriangles;
     this.stats.entityCount = this.entities.entityCount;
     this.stats.particleCount = this.vfx.particleCount;
-    this.lastPerf = this.perf.record(elapsed, {
+    this.lastPerf = this.perf.record(frameMs, {
       backend: this.backendLabel,
       mode: this.mode,
       drawCalls: this.stats.drawCalls,
@@ -522,6 +545,8 @@ export class GeneralsRenderer {
     this.entities.dispose();
     this.vfx.dispose();
     this.setPlacementPreview(null, null);
+    this.sunLight.shadow.dispose();
+    this.labSunLight.shadow.dispose();
     this.post.dispose();
     this.fow.dispose();
     this.modelCache.dispose();

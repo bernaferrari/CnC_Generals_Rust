@@ -445,7 +445,7 @@ export function sampleTraceFrame(trace: ParsedTrace, tick: number): WireFrame {
       shadowTypeBits: 1,
       radarActive: meta.isStructure,
       productionDoorPhase: 0,
-      statusTint: [1, 1, 1],
+      statusTint: [0, 0, 0],
       moveDestination: null,
       rallyPoint: null,
       productionQueue: [],
@@ -520,12 +520,21 @@ export class TimelineController {
   tick: number;
   readonly firstFrame: number;
   readonly finalFrame: number;
+  private readonly shroudByRevision = new Map<number, WireFrame['fowGrid']>();
 
   constructor(readonly source: ReplaySource) {
     if (source.kind === 'trace') {
       this.firstFrame = source.trace.firstFrame;
       this.finalFrame = source.trace.finalFrame;
     } else {
+      // Short captures often start mid-fade. Hold the last image instead of
+      // pulsing back to black each second, unless the user enables Loop.
+      if (source.frames[0]?.cameraCommands.fadeType === 4) this.loop = false;
+      // Pack frames only include the grid when it changes. Seeking or skipping
+      // frames must show the mask belonging to that tick, in either direction.
+      for (const frame of source.frames) {
+        if (frame.fowGrid) this.shroudByRevision.set(frame.fowRevision, frame.fowGrid);
+      }
       this.firstFrame = source.frames[0]?.frame ?? 0;
       this.finalFrame = source.frames[source.frames.length - 1]?.frame ?? this.firstFrame;
     }
@@ -541,6 +550,11 @@ export class TimelineController {
     this.seek(Math.round(this.tick) + deltaFrames);
   }
 
+  setPlaying(playing: boolean): void {
+    if (playing && this.tick >= this.finalFrame) this.seek(this.firstFrame);
+    this.playing = playing;
+  }
+
   advance(dtSeconds: number): void {
     if (!this.playing || this.finalFrame <= this.firstFrame) return;
     this.tick += dtSeconds * 30 * this.speed;
@@ -554,7 +568,7 @@ export class TimelineController {
     }
   }
 
-  sample(): { frame: WireFrame; alpha: number } {
+  sample(): { frame: WireFrame; nextFrame?: WireFrame; alpha: number } {
     if (this.source.kind === 'trace') {
       const sampled = sampleTraceFrame(this.source.trace, this.tick);
       sampled.simPaused = !this.playing;
@@ -579,7 +593,11 @@ export class TimelineController {
         ? Math.max(0, Math.min(1, (this.tick - current.frame) / (next.frame - current.frame)))
         : 1;
     return {
-      frame: { ...current, simPaused: !this.playing, simSpeed: this.speed },
+      frame: {
+        ...current, simPaused: !this.playing, simSpeed: this.speed,
+        fowGrid: this.shroudByRevision.get(current.fowRevision),
+      },
+      nextFrame: next,
       alpha,
     };
   }

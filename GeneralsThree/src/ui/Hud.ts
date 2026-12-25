@@ -210,7 +210,7 @@ export class Hud {
     if (maps.length === 0) {
       const opt = document.createElement('option');
       opt.value = '';
-      opt.textContent = 'Demo Map';
+      opt.textContent = this.mapNameEl.textContent || 'Demo Map';
       this.mapSelect.appendChild(opt);
       this.mapSelect.disabled = true;
       return;

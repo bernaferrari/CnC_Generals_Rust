@@ -9,6 +9,7 @@ export interface FowUniforms {
   uShroudOrigin: { value: THREE.Vector2 };
   uShroudSize: { value: THREE.Vector2 };
   uShroudActive: { value: number };
+  uShroudTint: { value: THREE.Color };
 }
 
 export class FowSystem {
@@ -17,6 +18,7 @@ export class FowSystem {
   private lastRevision = -1;
   enabled = true;
   private activeFromEngine = false;
+  private shellBypass = false;
   shroudCanvas: HTMLCanvasElement | null = null;
   shroudGridBounds: { minX: number; minZ: number; sizeX: number; sizeZ: number } | null = null;
 
@@ -34,37 +36,39 @@ export class FowSystem {
       uShroudOrigin: { value: new THREE.Vector2(0, 0) },
       uShroudSize: { value: new THREE.Vector2(1000, 1000) },
       uShroudActive: { value: 0 },
+      uShroudTint: { value: new THREE.Color() },
     };
   }
 
+  reset(): void {
+    this.lastRevision = -1;
+    this.activeFromEngine = false;
+    this.uniforms.uShroudActive.value = 0;
+    this.shroudCanvas = null;
+    this.shroudGridBounds = null;
+  }
+
   update(fowGrid: WireFowGrid | undefined, revision: number, shellBypass: boolean): void {
+    this.shellBypass = shellBypass;
+    if (revision !== this.lastRevision && !fowGrid && this.activeFromEngine) this.reset();
     if (fowGrid && revision !== this.lastRevision) {
-      this.lastRevision = revision;
-      this.activeFromEngine = fowGrid.active && !shellBypass;
       const r8 = decodeUint8(fowGrid.texelsB64);
       const w = fowGrid.textureWidth;
       const h = fowGrid.textureHeight;
       if (w > 0 && h > 0 && r8.length >= w * h) {
-        // Expand R8 to RGBA so WebGL2/WebGL1 filtering is always valid.
-        const rgba = new Uint8Array(w * h * 4);
-        for (let i = 0; i < w * h; i++) {
-          const v = r8[i];
-          rgba[i * 4] = v;
-          rgba[i * 4 + 1] = v;
-          rgba[i * 4 + 2] = v;
-          rgba[i * 4 + 3] = 255;
+        this.lastRevision = revision;
+        this.activeFromEngine = fowGrid.active;
+        const [r, g, b] = fowGrid.shroudColor;
+        this.uniforms.uShroudTint.value.setRGB(r / 255, g / 255, b / 255);
+        if (this.texture.image.width !== w || this.texture.image.height !== h || this.texture.format !== THREE.RedFormat) {
+          this.texture.dispose();
+          this.texture = new THREE.DataTexture(r8, w, h, THREE.RedFormat);
+          this.texture.minFilter = this.texture.magFilter = THREE.LinearFilter;
+          this.uniforms.uShroudTex.value = this.texture;
+        } else {
+          this.texture.image.data = r8;
         }
-        const nextTex = new THREE.DataTexture(rgba, w, h, THREE.RGBAFormat);
-        nextTex.minFilter = THREE.LinearFilter;
-        nextTex.magFilter = THREE.LinearFilter;
-        nextTex.wrapS = THREE.ClampToEdgeWrapping;
-        nextTex.wrapT = THREE.ClampToEdgeWrapping;
-        nextTex.flipY = false;
-        nextTex.needsUpdate = true;
-
-        this.texture.dispose();
-        this.texture = nextTex;
-        this.uniforms.uShroudTex.value = this.texture;
+        this.texture.needsUpdate = true;
         this.uniforms.uShroudOrigin.value.set(fowGrid.originXz[0], fowGrid.originXz[1]);
         // `ProjectedShroudSnapshot` pads the logical grid into a power-of-two texture
         // (`textureWidth >= gridWidth`), so UV normalization must use texture dimensions.
@@ -99,12 +103,12 @@ export class FowSystem {
         }
       }
     }
-    this.uniforms.uShroudActive.value = this.enabled && this.activeFromEngine ? 1 : 0;
+    this.uniforms.uShroudActive.value = this.enabled && this.activeFromEngine && !shellBypass ? 1 : 0;
   }
 
   setEnabled(enabled: boolean): void {
     this.enabled = enabled;
-    this.uniforms.uShroudActive.value = this.enabled && this.activeFromEngine ? 1 : 0;
+    this.uniforms.uShroudActive.value = this.enabled && this.activeFromEngine && !this.shellBypass ? 1 : 0;
   }
 
   dispose(): void {

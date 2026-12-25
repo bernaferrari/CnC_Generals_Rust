@@ -49,7 +49,7 @@ export class TimelineBar {
 
     this.playBtn.addEventListener('click', () => {
       if (!this.timeline) return;
-      this.timeline.playing = !this.timeline.playing;
+      this.timeline.setPlaying(!this.timeline.playing);
       this.sync();
     });
     this.el.querySelector('#tl-prev')!.addEventListener('click', () => {

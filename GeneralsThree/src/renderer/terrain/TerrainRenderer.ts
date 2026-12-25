@@ -1,18 +1,18 @@
 // Multi-tile terrain renderer using WebGL2 `sampler2DArray`, directional +
 // dynamic lights, distance fog, projected FOW shroud, live shader debug modes,
-// and CPU bilinear height sampling for camera/picking/overlays.
+// and CPU triangle height sampling for camera/picking/overlays.
 //
 // Ported from `terrain.wgsl` and `terrain_visual/` semantics in `GeneralsRust`.
 
 import * as THREE from 'three';
-import {
-  decodeFloat32,
-  decodeInt16,
-  type WireDynamicLight,
-  type WireWorld,
-} from '../../protocol/types.ts';
+import type { WireDynamicLight, WireWorld } from '../../protocol/types.ts';
+import { buildTerrainCorners, encodeGrain, MAX_TERRAIN_LAYERS, worldHeights } from './TerrainData.ts';
+import { terrainChunks } from './TerrainChunks.ts';
+import { roadPoints } from './RoadSurface.ts';
+import groundShader from './ground.glsl?raw';
 import type { TextureCache } from '../../assets/TextureCache.ts';
 import type { FowSystem } from '../fow/FowSystem.ts';
+import { projectedShroud } from '../fow/ProjectedShroud.ts';
 
 export type TerrainDebugMode = 0 | 1 | 2 | 3 | 4 | 5;
 // 0 = Lit, 1 = Wireframe, 2 = Normals, 3 = Tile IDs, 4 = Height Heatmap, 5 = Shroud
@@ -22,7 +22,7 @@ const MAX_DYNAMIC_LIGHTS = 12;
 
 export class TerrainRenderer {
   readonly group = new THREE.Group();
-  mesh: THREE.Mesh | null = null;
+  private readonly meshes: THREE.Mesh[] = [];
   material: THREE.ShaderMaterial | null = null;
   private stdMaterial: THREE.MeshStandardMaterial | null = null;
   useStandardMaterials = false;
@@ -69,23 +69,26 @@ export class TerrainRenderer {
 
   sampleHeight(x: number, z: number): number {
     if (this.width < 2 || this.height < 2 || this.heights.length === 0) return 0;
-    const gx = Math.max(0, Math.min(this.width - 1.001, x / this.scale + this.borderSize));
-    const gz = Math.max(0, Math.min(this.height - 1.001, z / this.scale + this.borderSize));
-    const ix = Math.floor(gx);
-    const iz = Math.floor(gz);
+    const gx = Math.max(0, Math.min(this.width - 1, x / this.scale + this.borderSize));
+    const gz = Math.max(0, Math.min(this.height - 1, z / this.scale + this.borderSize));
+    const ix = Math.min(this.width - 2, Math.floor(gx));
+    const iz = Math.min(this.height - 2, Math.floor(gz));
     const fx = gx - ix;
     const fz = gz - iz;
     const h00 = this.heights[iz * this.width + ix];
     const h10 = this.heights[iz * this.width + ix + 1];
     const h01 = this.heights[(iz + 1) * this.width + ix];
     const h11 = this.heights[(iz + 1) * this.width + ix + 1];
-    return (h00 * (1 - fx) + h10 * fx) * (1 - fz) + (h01 * (1 - fx) + h11 * fx) * fz;
+    // Follow the same (x+1,z) to (x,z+1) diagonal as the GPU and water.
+    return fx + fz <= 1
+      ? h00 + (h10 - h00) * fx + (h01 - h00) * fz
+      : h11 + (h01 - h11) * (1 - fx) + (h10 - h11) * (1 - fz);
   }
 
   pick(ndcX: number, ndcY: number, camera: THREE.Camera): THREE.Vector3 | null {
-    if (!this.mesh) return null;
+    if (!this.meshes.length) return null;
     this.raycaster.setFromCamera(new THREE.Vector2(ndcX, ndcY), camera);
-    const hits = this.raycaster.intersectObject(this.mesh, false);
+    const hits = this.raycaster.intersectObjects(this.meshes, false);
     if (hits.length > 0) {
       return hits[0].point.clone();
     }
@@ -103,154 +106,50 @@ export class TerrainRenderer {
     this.height = hm.height;
     this.scale = Math.max(1, hm.scale);
     this.borderSize = hm.borderSize;
-    this.heights = decodeFloat32(hm.heightsB64);
+    const synthetic = world.mapPath.startsWith('demo://') || world.mapPath.startsWith('trace://');
+    this.heights = worldHeights(hm, synthetic);
     this.minHeight = hm.minHeight;
     this.maxHeight = Math.max(hm.minHeight + 1, hm.maxHeight);
 
-    const tileNdx = decodeInt16(hm.tileNdxesB64);
-    const blendNdx = decodeInt16(hm.blendTileNdxesB64);
-    const extraNdx = decodeInt16(hm.extraBlendTileNdxesB64);
-
-    // Map raw tile indices -> texture class index.
     const classes = world.textureClasses;
-    const numLayers = Math.max(4, Math.min(32, classes.length || 4));
+    const numLayers = Math.max(4, Math.min(MAX_TERRAIN_LAYERS, classes.length));
     this.tileCount = numLayers;
-
-    const mapTileToLayer = (rawTile: number): number => {
-      if (classes.length === 0) {
-        return Math.max(0, Math.min(numLayers - 1, rawTile));
-      }
-      // In C&C Generals maps, `c.numTiles` is already the total sub-tile count (`width * width`),
-      // and `rawTile` encodes `(tileId << 2) | subTile` (except synthetic/demo 0..N maps).
-      const lookup = (t: number): number => {
-        for (let i = 0; i < classes.length; i++) {
-          const c = classes[i];
-          if (t >= c.firstTile && t < c.firstTile + Math.max(1, c.numTiles)) {
-            return Math.min(i, numLayers - 1);
-          }
-        }
-        return -1;
-      };
-      // Check `rawTile >> 2` first when classes have multi-tile ranges (`numTiles > 1`).
-      const hasMultiTile = classes.some((c) => c.numTiles > 1);
-      let found = hasMultiTile ? lookup(rawTile >> 2) : lookup(rawTile);
-      if (found < 0) found = hasMultiTile ? lookup(rawTile) : lookup(rawTile >> 2);
-      if (found < 0) found = Math.abs(rawTile) % numLayers;
-      return found;
-    };
+    const tileMapBytes = buildTerrainCorners(hm, classes, synthetic, world.use3wayTerrainBlends);
+    this.tileMapBytes = tileMapBytes;
 
     const w = this.width;
     const h = this.height;
     const vertCount = w * h;
     const positions = new Float32Array(vertCount * 3);
-    const uvs = new Float32Array(vertCount * 2);
-    const tileLayers = new Float32Array(vertCount * 4); // [baseLayer, blendLayer, blendWeight, extraWeight]
-    const blendMeta = new Float32Array(vertCount * 4); // [extraLayer, horiz, vert, diagFlags]
-
     for (let gy = 0; gy < h; gy++) {
       for (let gx = 0; gx < w; gx++) {
         const idx = gy * w + gx;
-        const wx = (gx - this.borderSize) * this.scale;
-        const wz = (gy - this.borderSize) * this.scale;
-        const wy = this.heights[idx] ?? 0;
-
-        positions[idx * 3] = wx;
-        positions[idx * 3 + 1] = wy;
-        positions[idx * 3 + 2] = wz;
-
-        uvs[idx * 2] = gx * 0.25;
-        uvs[idx * 2 + 1] = gy * 0.25;
-
-        const baseRaw = tileNdx[idx] ?? 0;
-        const baseLayer = mapTileToLayer(baseRaw);
-
-        const bRef = blendNdx[idx] ?? 0;
-        let bLayer = baseLayer;
-        let bWeight = 0;
-        let horiz = 0;
-        let vert = 0;
-        let diag = 0;
-        if (bRef > 0 && bRef <= hm.blendedTiles.length) {
-          const info = hm.blendedTiles[bRef - 1];
-          bLayer = mapTileToLayer(info.blendNdx);
-          bWeight = 0.55;
-          horiz = info.horiz ? 1 : 0;
-          vert = info.vert ? 1 : 0;
-          diag = (info.rightDiagonal ? 1 : 0) + (info.leftDiagonal ? 2 : 0) + (info.inverted ? 4 : 0);
-        }
-
-        const eRef = extraNdx[idx] ?? 0;
-        let eLayer = baseLayer;
-        let eWeight = 0;
-        if (eRef > 0 && eRef <= hm.extraBlendedTiles.length) {
-          const info = hm.extraBlendedTiles[eRef - 1];
-          eLayer = mapTileToLayer(info.blendNdx);
-          eWeight = 0.45;
-        }
-
-        tileLayers[idx * 4] = baseLayer;
-        tileLayers[idx * 4 + 1] = bLayer;
-        tileLayers[idx * 4 + 2] = bWeight;
-        tileLayers[idx * 4 + 3] = eWeight;
-
-        blendMeta[idx * 4] = eLayer;
-        blendMeta[idx * 4 + 1] = horiz;
-        blendMeta[idx * 4 + 2] = vert;
-        blendMeta[idx * 4 + 3] = diag;
+        positions[idx * 3] = (gx - this.borderSize) * this.scale;
+        positions[idx * 3 + 1] = this.heights[idx] ?? 0;
+        positions[idx * 3 + 2] = (gy - this.borderSize) * this.scale;
       }
     }
 
-    const indices = new Uint32Array((w - 1) * (h - 1) * 6);
-    let ptr = 0;
-    for (let gy = 0; gy < h - 1; gy++) {
-      for (let gx = 0; gx < w - 1; gx++) {
-        const a = gy * w + gx;
-        const b = a + 1;
-        const c = a + w;
-        const d = c + 1;
-        // Counter-clockwise upward-facing triangles (+Y normal)
-        indices[ptr++] = a;
-        indices[ptr++] = c;
-        indices[ptr++] = b;
-        indices[ptr++] = b;
-        indices[ptr++] = c;
-        indices[ptr++] = d;
+    const chunks = terrainChunks(positions, w, h);
+    const attach = (material: THREE.Material): void => {
+      for (const chunk of chunks) {
+        const mesh = new THREE.Mesh(chunk, material);
+        mesh.name = 'terrain-heightmap';
+        mesh.receiveShadow = true;
+        this.meshes.push(mesh);
+        this.group.add(mesh);
       }
-    }
-
-    const geo = new THREE.BufferGeometry();
-    geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
-    geo.setAttribute('uv', new THREE.BufferAttribute(uvs, 2));
-    geo.setAttribute('aTileLayers', new THREE.BufferAttribute(tileLayers, 4));
-    geo.setAttribute('aBlendMeta', new THREE.BufferAttribute(blendMeta, 4));
-    geo.setIndex(new THREE.BufferAttribute(indices, 1));
-    geo.computeVertexNormals();
-    geo.computeBoundingSphere();
+    };
 
     // Build GPU bed-height DataTexture for water depth optics.
-    const hRgba = new Float32Array(w * h * 4);
-    for (let i = 0; i < w * h; i++) {
-      hRgba[i * 4] = this.heights[i] ?? 0;
-      hRgba[i * 4 + 3] = 1;
-    }
-    this.heightTex = new THREE.DataTexture(hRgba, w, h, THREE.RGBAFormat, THREE.FloatType);
-    this.heightTex.minFilter = THREE.LinearFilter;
-    this.heightTex.magFilter = THREE.LinearFilter;
+    this.heightTex = new THREE.DataTexture(this.heights, w, h, THREE.RedFormat, THREE.FloatType);
+    this.heightTex.minFilter = THREE.NearestFilter;
+    this.heightTex.magFilter = THREE.NearestFilter;
     this.heightTex.wrapS = THREE.ClampToEdgeWrapping;
     this.heightTex.wrapT = THREE.ClampToEdgeWrapping;
     this.heightTex.flipY = false;
     this.heightTex.needsUpdate = true;
 
-    // Build GPU integer tile-map DataTexture for smooth 4-corner bilinear splatting
-    // (eliminates both interpolated layer-ID striping and sawtooth flat-triangle seams).
-    const tileMapBytes = new Uint8Array(w * h * 4);
-    for (let i = 0; i < w * h; i++) {
-      tileMapBytes[i * 4] = Math.max(0, Math.min(255, Math.round(tileLayers[i * 4])));
-      tileMapBytes[i * 4 + 1] = Math.max(0, Math.min(255, Math.round(tileLayers[i * 4 + 1])));
-      tileMapBytes[i * 4 + 2] = Math.max(0, Math.min(255, Math.round(tileLayers[i * 4 + 2] * 255)));
-      tileMapBytes[i * 4 + 3] = Math.max(0, Math.min(255, Math.round(blendMeta[i * 4])));
-    }
-    this.tileMapBytes = tileMapBytes;
     this.tileMapTex = new THREE.DataTexture(tileMapBytes, w, h, THREE.RGBAFormat, THREE.UnsignedByteType);
     this.tileMapTex.minFilter = THREE.NearestFilter;
     this.tileMapTex.magFilter = THREE.NearestFilter;
@@ -265,10 +164,14 @@ export class TerrainRenderer {
     for (let layer = 0; layer < numLayers; layer++) {
       const className = classes[layer]?.name ?? '';
       this.fillProceduralTile(arrayData, layer, className);
+      const size = TILE_TEX_SIZE * TILE_TEX_SIZE * 4;
+      encodeGrain(arrayData.subarray(layer * size, (layer + 1) * size), TILE_TEX_SIZE);
     }
     this.tileArrayTex = new THREE.DataArrayTexture(arrayData, TILE_TEX_SIZE, TILE_TEX_SIZE, numLayers);
     this.tileArrayTex.format = THREE.RGBAFormat;
     this.tileArrayTex.type = THREE.UnsignedByteType;
+    this.tileArrayTex.colorSpace = THREE.SRGBColorSpace;
+    this.tileArrayTex.anisotropy = 4;
     this.tileArrayTex.minFilter = THREE.LinearMipmapLinearFilter;
     this.tileArrayTex.magFilter = THREE.LinearFilter;
     this.tileArrayTex.wrapS = THREE.RepeatWrapping;
@@ -285,7 +188,7 @@ export class TerrainRenderer {
     if (this.useStandardMaterials) {
       const colors = new Float32Array(vertCount * 3);
       for (let i = 0; i < vertCount; i++) {
-        const layer = Math.round(tileLayers[i * 4]);
+        const layer = tileMapBytes[i * 4];
         const name = (classes[layer]?.name ?? '').toLowerCase();
         const wy = this.heights[i] ?? 0;
         const hT = Math.max(0, Math.min(1, (wy - this.minHeight) / Math.max(1, this.maxHeight - this.minHeight)));
@@ -310,23 +213,41 @@ export class TerrainRenderer {
         colors[i * 3 + 1] = Math.min(1, g * shade);
         colors[i * 3 + 2] = Math.min(1, b * shade);
       }
-      geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+      const color = new THREE.BufferAttribute(colors, 3);
+      for (const chunk of chunks) chunk.setAttribute('color', color);
       this.stdMaterial = new THREE.MeshStandardMaterial({
         vertexColors: true,
         roughness: 0.92,
         metalness: 0.04,
       });
-      this.mesh = new THREE.Mesh(geo, this.stdMaterial);
-      this.mesh.name = 'terrain-heightmap-webgpu';
-      this.mesh.receiveShadow = true;
-      this.group.add(this.mesh);
+      attach(this.stdMaterial);
       this.bakeMinimapCanvas(world);
       return;
     }
 
+    const layerInfo = Array.from({ length: MAX_TERRAIN_LAYERS }, (_, i) => {
+      const c = classes[i];
+      const repeat = synthetic ? 4 : 2 * Math.max(1, c?.width ?? 1);
+      return new THREE.Vector2(1 / (this.scale * repeat), /concrete|pavement|asphalt|urban|tile|brick/i.test(c?.name ?? '') ? 1 : 0);
+    });
+    const fill = world.lighting.terrainLights.slice(1, 3);
+    const fillDirs = [new THREE.Vector3(), new THREE.Vector3()];
+    const fillColors = [new THREE.Vector3(), new THREE.Vector3()];
+    fill.forEach((light, i) => {
+      if (light.active) {
+        fillDirs[i].set(...light.direction).normalize().negate();
+        fillColors[i].set(...light.diffuse);
+      }
+    });
     this.material = new THREE.ShaderMaterial({
+      lights: true,
       uniforms: {
+        ...THREE.UniformsUtils.clone(THREE.UniformsLib.lights),
+        uFillIntensity: { value: 1 },
         uTileArray: { value: this.tileArrayTex },
+        uLayerInfo: { value: layerInfo },
+        uFillDir: { value: fillDirs },
+        uFillColor: { value: fillColors },
         uTileMap: { value: this.tileMapTex },
         uMapDims: { value: new THREE.Vector2(w, h) },
         uTerrainOrigin: { value: new THREE.Vector2(-this.borderSize * this.scale, -this.borderSize * this.scale) },
@@ -345,30 +266,20 @@ export class TerrainRenderer {
         uDynLightCol: { value: dynCol },
         uDynLightCount: { value: 0 },
         uExposure: { value: 1.0 },
-        uShadowMap: { value: null },
-        uShadowMatrix: { value: new THREE.Matrix4() },
-        uShadowsEnabled: { value: 0 },
-        uShadowMapSize: { value: 2048.0 },
         ...this.fow.uniforms,
       },
       vertexShader: /* glsl */ `
-        in vec4 aTileLayers;
-        in vec4 aBlendMeta;
-
+        #include <common>
+        #include <shadowmap_pars_vertex>
         out vec3 vWorldPos;
         out vec3 vNormal;
-        out vec2 vUv;
-        flat out vec4 vTileLayers;
-        flat out vec4 vBlendMeta;
-
         void main() {
-          vec4 wp = modelMatrix * vec4(position, 1.0);
-          vWorldPos = wp.xyz;
+          vec4 worldPosition = modelMatrix * vec4(position, 1.0);
+          vec3 transformedNormal = normalMatrix * normal;
+          vWorldPos = worldPosition.xyz;
           vNormal = normalize(mat3(modelMatrix) * normal);
-          vUv = uv;
-          vTileLayers = aTileLayers;
-          vBlendMeta = aBlendMeta;
-          gl_Position = projectionMatrix * viewMatrix * wp;
+          gl_Position = projectionMatrix * viewMatrix * worldPosition;
+          #include <shadowmap_vertex>
         }
       `,
       fragmentShader: /* glsl */ `
@@ -394,41 +305,22 @@ export class TerrainRenderer {
         uniform vec4 uDynLightCol[${MAX_DYNAMIC_LIGHTS}];
         uniform int uDynLightCount;
         uniform float uExposure;
-        uniform sampler2D uShadowMap;
-        uniform mat4 uShadowMatrix;
-        uniform float uShadowsEnabled;
-        uniform float uShadowMapSize;
+        uniform float uFillIntensity;
+        #include <common>
+        #include <packing>
+        #include <shadowmap_pars_fragment>
+        uniform bool receiveShadow;
+        #include <shadowmask_pars_fragment>
 
-        uniform sampler2D uShroudTex;
-        uniform vec2 uShroudOrigin;
-        uniform vec2 uShroudSize;
-        uniform float uShroudActive;
+        ${projectedShroud}
 
         in vec3 vWorldPos;
         in vec3 vNormal;
-        in vec2 vUv;
-        flat in vec4 vTileLayers;
-        flat in vec4 vBlendMeta;
-
+        uniform vec3 uFillDir[2];
+        uniform vec3 uFillColor[2];
         out vec4 fragColor;
 
-        vec3 sampleLayer(float layer, vec2 uv) {
-          float idx = clamp(floor(layer + 0.5), 0.0, max(0.0, uTileCount - 1.0));
-          return texture(uTileArray, vec3(uv, idx)).rgb;
-        }
-
-        vec3 sampleCellAlbedo(ivec2 cell, ivec2 maxCell, vec2 uv) {
-          ivec2 c = clamp(cell, ivec2(0), maxCell);
-          vec4 td = texelFetch(uTileMap, c, 0);
-          float baseL = td.r * 255.0;
-          float blendL = td.g * 255.0;
-          float blendW = td.b;
-          vec3 col = sampleLayer(baseL, uv);
-          if (blendW > 0.005) {
-            col = mix(col, sampleLayer(blendL, uv), blendW);
-          }
-          return col;
-        }
+        ${groundShader}
 
         vec3 heatColor(float t) {
           t = clamp(t, 0.0, 1.0);
@@ -439,52 +331,19 @@ export class TerrainRenderer {
           );
         }
 
-        const float UnpackDownscale = 255.0 / 256.0;
-        const vec4 PackFactors = vec4(1.0, 256.0, 256.0 * 256.0, 256.0 * 256.0 * 256.0);
-        const vec4 UnpackFactors4 = vec4(UnpackDownscale / PackFactors.rgb, 1.0 / PackFactors.a);
-        float unpackRGBAToDepth(vec4 v) {
-          return dot(v, UnpackFactors4);
-        }
-
-        float sampleShadowPCF(vec3 worldPos, vec3 N, vec3 L) {
-          if (uShadowsEnabled < 0.5) return 1.0;
-          // Offset along surface normal to eliminate terrain self-shadow acne on slopes.
-          vec4 sc = uShadowMatrix * vec4(worldPos + N * 0.45, 1.0);
-          if (sc.w <= 0.0) return 1.0;
-          vec3 proj = sc.xyz / sc.w;
-          if (proj.x < 0.0 || proj.x > 1.0 || proj.y < 0.0 || proj.y > 1.0 || proj.z < 0.0 || proj.z > 1.0) {
-            return 1.0;
-          }
-          float bias = max(0.00035, 0.0012 * (1.0 - max(dot(N, L), 0.0)));
-          float texel = 1.0 / max(256.0, uShadowMapSize);
-          float lit = 0.0;
-          for (int ox = -1; ox <= 1; ox++) {
-            for (int oy = -1; oy <= 1; oy++) {
-              float d = unpackRGBAToDepth(texture(uShadowMap, proj.xy + vec2(float(ox), float(oy)) * texel));
-              lit += (proj.z - bias <= d) ? 1.0 : 0.0;
-            }
-          }
-          return lit / 9.0;
-        }
-
         void main() {
           vec3 N = normalize(vNormal);
           vec3 L = normalize(uSunDir);
           vec3 V = normalize(cameraPosition - vWorldPos);
 
-          // Sample projected shroud once (soft floor avoids crushing fogged terrain to linear black).
-          float shroud = 1.0;
-          if (uShroudActive > 0.5) {
-            vec2 suv = clamp((vWorldPos.xz - uShroudOrigin) / uShroudSize, 0.0, 1.0);
-            shroud = mix(0.58, 1.0, texture(uShroudTex, suv).r);
-          }
-
+          float shroud = visibilityAt(vWorldPos.xz);
+          vec2 cellPos = (vWorldPos.xz - uTerrainOrigin) / uTerrainScale;
           if (uDebugMode == 2) {
             fragColor = vec4(N * 0.5 + 0.5, 1.0);
             return;
           }
           if (uDebugMode == 3) {
-            float id = vTileLayers.x / max(1.0, uTileCount);
+            float id = groundCorner(ivec2(round(cellPos))).r / max(1.0, uTileCount);
             vec3 c = 0.5 + 0.5 * cos(6.28318 * (id + vec3(0.0, 0.33, 0.67)));
             fragColor = vec4(c * (0.4 + 0.6 * max(dot(N, L), 0.0)), 1.0);
             return;
@@ -501,33 +360,17 @@ export class TerrainRenderer {
             return;
           }
 
-          // Smooth 4-corner bilinear cell splatting (eliminates sawtooth seams & striping).
-          vec2 cellPos = (vWorldPos.xz - uTerrainOrigin) / max(1.0, uTerrainScale);
-          ivec2 c0 = ivec2(floor(cellPos));
-          vec2 f = smoothstep(0.0, 1.0, fract(cellPos));
-          ivec2 maxCell = ivec2(uMapDims) - ivec2(1);
-
-          vec3 a00 = sampleCellAlbedo(c0, maxCell, vUv);
-          vec3 a10 = sampleCellAlbedo(c0 + ivec2(1, 0), maxCell, vUv);
-          vec3 a01 = sampleCellAlbedo(c0 + ivec2(0, 1), maxCell, vUv);
-          vec3 a11 = sampleCellAlbedo(c0 + ivec2(1, 1), maxCell, vUv);
-          vec3 baseCol = mix(mix(a00, a10, f.x), mix(a01, a11, f.x), f.y);
-
-          vec3 d00 = sampleCellAlbedo(c0, maxCell, vUv * 0.31);
-          vec3 albedo = mix(baseCol, d00, 0.14);
-
-          // Macro terrain variation breaks tiling cleanly over large desert/grass expanses.
-          float macro = 0.90 + 0.18 * sin(vWorldPos.x * 0.014) * cos(vWorldPos.z * 0.013);
-          float micro = 0.95 + 0.08 * sin(vWorldPos.x * 0.085 + vWorldPos.z * 0.073);
-          float slopeShade = mix(0.68, 1.0, clamp(N.y, 0.0, 1.0));
-          albedo *= macro * micro * slopeShade;
-
+          vec3 dx = dFdx(vWorldPos);
+          vec3 dy = dFdy(vWorldPos);
+          vec4 ground = groundMaterial(N, cellPos, dx, dy);
+          float shadow = getShadowMask();
+          N = grainNormal(N, dx, dy, ground.a);
           float ndotl = max(dot(N, L), 0.0);
-          vec3 H = normalize(L + V);
-          float spec = pow(max(dot(N, H), 0.0), 28.0) * 0.07;
-          float shadow = sampleShadowPCF(vWorldPos, N, L);
-
-          vec3 light = uAmbientColor + uSunColor * (ndotl * 1.15 + spec) * mix(0.48, 1.0, shadow);
+          float spec = pow(max(dot(N, normalize(L + V)), 0.0), 32.0) * 0.025;
+          vec3 light = uAmbientColor + uSunColor * ndotl * mix(0.12, 1.0, shadow);
+          for (int i = 0; i < 2; ++i) {
+            light += uFillIntensity * uFillColor[i] * max(0.0, dot(N, uFillDir[i]));
+          }
 
           // Dynamic point lights (explosions, muzzle flashes, burning wrecks).
           for (int i = 0; i < ${MAX_DYNAMIC_LIGHTS}; i++) {
@@ -543,8 +386,8 @@ export class TerrainRenderer {
             }
           }
 
-          vec3 color = albedo * light * uExposure;
-          color *= shroud;
+          vec3 color = (ground.rgb * light + spec * uSunColor * shadow) * uExposure;
+          color *= shroudLight(shroud);
 
           if (uFogEnd > uFogStart) {
             float d = length(cameraPosition - vWorldPos);
@@ -552,28 +395,21 @@ export class TerrainRenderer {
             color = mix(color, uFogColor, f);
           }
 
-          // Convert output back to linear space so PostProcessPipeline ACES+sRGB
-          // renders terrain and MeshStandardMaterial entities identically.
-          color = pow(max(color, vec3(0.0)), vec3(2.2));
-          fragColor = vec4(color, 1.0);
+          #ifdef TONE_MAPPING
+            color = toneMapping(color);
+          #endif
+          fragColor = linearToOutputTexel(vec4(color, 1.0));
         }
       `,
-      extensions: {
-        // GLSL3 / WebGL2 sampler2DArray support
-      },
       glslVersion: THREE.GLSL3,
     });
 
-    this.mesh = new THREE.Mesh(geo, this.material);
-    this.mesh.name = 'terrain-heightmap';
-    this.mesh.receiveShadow = true;
-    this.group.add(this.mesh);
-
+    attach(this.material);
     this.bakeMinimapCanvas(world);
 
     // Stream real retail terrain class textures into the DataArrayTexture asynchronously
     // only for real retail maps (skip synthetic `demo://` and `trace://` arenas to avoid 404s).
-    if (isLiveBridge && !world.mapPath.startsWith('demo://') && !world.mapPath.startsWith('trace://')) {
+    if (isLiveBridge && !synthetic) {
       void this.streamRetailTiles(world);
     }
   }
@@ -645,7 +481,8 @@ export class TerrainRenderer {
   private async streamRetailTiles(world: WireWorld): Promise<void> {
     if (!this.tileArrayTex) return;
     const classes = world.textureClasses;
-    const img = this.tileArrayTex.image as { data: Uint8Array; width: number; height: number; depth: number };
+    const target = this.tileArrayTex;
+    const img = target.image as { data: Uint8Array; width: number; height: number; depth: number };
     const sliceBytes = TILE_TEX_SIZE * TILE_TEX_SIZE * 4;
     let updated = 0;
 
@@ -654,13 +491,14 @@ export class TerrainRenderer {
         const candidate = tc.resolvedTexture ?? tc.name;
         if (!candidate) return;
         const pixels = await this.textures.loadImageData(candidate, TILE_TEX_SIZE);
-        if (!pixels || pixels.length !== sliceBytes) return;
+        if (!pixels || pixels.length !== sliceBytes || target !== this.tileArrayTex) return;
+        encodeGrain(pixels, TILE_TEX_SIZE);
         img.data.set(pixels, layer * sliceBytes);
         updated++;
       }),
     );
 
-    if (updated > 0 && this.tileArrayTex) {
+    if (updated > 0 && target === this.tileArrayTex) {
       this.tileArrayTex.needsUpdate = true;
       this.bakeMinimapCanvas(world);
     }
@@ -725,7 +563,7 @@ export class TerrainRenderer {
           const ti = (gz * this.width + gx) * 4;
           const baseL = Math.min(layerColors.length - 1, this.tileMapBytes[ti]);
           const blendL = Math.min(layerColors.length - 1, this.tileMapBytes[ti + 1]);
-          const bw = (this.tileMapBytes[ti + 2] / 255) * 0.6;
+          const bw = this.tileMapBytes[ti + 2] / 255;
           const c0 = layerColors[baseL];
           const c1 = layerColors[blendL];
           r = (c0[0] * (1 - bw) + c1[0] * bw) * shade;
@@ -785,16 +623,9 @@ export class TerrainRenderer {
       ctx.lineWidth = 1.6;
       ctx.lineCap = 'round';
       for (const seg of world.roadSegments) {
-        const from =
-          seg.from[2] === 0 && seg.to[2] === 0 && (Math.abs(seg.from[1]) > 50 || Math.abs(seg.to[1]) > 50)
-            ? [seg.from[0], seg.from[1]]
-            : [seg.from[0], seg.from[2]];
-        const to =
-          seg.from[2] === 0 && seg.to[2] === 0 && (Math.abs(seg.from[1]) > 50 || Math.abs(seg.to[1]) > 50)
-            ? [seg.to[0], seg.to[1]]
-            : [seg.to[0], seg.to[2]];
-        const [x0, y0] = toPx(from[0], from[1]);
-        const [x1, y1] = toPx(to[0], to[1]);
+        const [from, to] = roadPoints(seg);
+        const [x0, y0] = toPx(from.x, from.z);
+        const [x1, y1] = toPx(to.x, to.z);
         ctx.beginPath();
         ctx.moveTo(x0, y0);
         ctx.lineTo(x1, y1);
@@ -806,12 +637,13 @@ export class TerrainRenderer {
     this.minimapCanvas = canvas;
   }
 
-  updateLighting(sunDir: THREE.Vector3, sunColor: THREE.Color, ambientColor: THREE.Color, exposure: number): void {
+  updateLighting(sunDir: THREE.Vector3, sunColor: THREE.Color, ambientColor: THREE.Color, exposure: number, fillIntensity = 1): void {
     if (!this.material) return;
     this.material.uniforms.uSunDir.value.copy(sunDir).normalize();
     this.material.uniforms.uSunColor.value.set(sunColor.r, sunColor.g, sunColor.b);
     this.material.uniforms.uAmbientColor.value.set(ambientColor.r, ambientColor.g, ambientColor.b);
     this.material.uniforms.uExposure.value = exposure;
+    this.material.uniforms.uFillIntensity.value = fillIntensity;
   }
 
   updateFog(enabled: boolean, color: THREE.Color, start: number, end: number): void {
@@ -834,16 +666,6 @@ export class TerrainRenderer {
     this.material.uniforms.uDynLightCount.value = count;
   }
 
-  updateShadowMap(shadowTex: THREE.Texture | null, shadowMatrix: THREE.Matrix4, enabled: boolean, mapSize = 2048): void {
-    if (!this.material) return;
-    this.material.uniforms.uShadowMap.value = shadowTex;
-    // Bind Three.js's shadow matrix by reference so updates made during the shadow pass
-    // apply on the exact same frame with zero 1-frame drift.
-    this.material.uniforms.uShadowMatrix.value = shadowMatrix;
-    this.material.uniforms.uShadowsEnabled.value = enabled && shadowTex !== null ? 1.0 : 0.0;
-    this.material.uniforms.uShadowMapSize.value = mapSize;
-  }
-
   setDebugMode(mode: TerrainDebugMode): void {
     if (this.stdMaterial) {
       this.stdMaterial.wireframe = mode === 1;
@@ -855,11 +677,15 @@ export class TerrainRenderer {
   }
 
   clear(): void {
-    if (this.mesh) {
-      this.group.remove(this.mesh);
-      this.mesh.geometry.dispose();
-      this.mesh = null;
+    this.width = this.height = 0;
+    this.heights = new Float32Array(0);
+    this.tileMapBytes = new Uint8Array(0);
+    this.minimapCanvas = null;
+    for (const mesh of this.meshes) {
+      this.group.remove(mesh);
+      mesh.geometry.dispose();
     }
+    this.meshes.length = 0;
     if (this.stdMaterial) {
       this.stdMaterial.dispose();
       this.stdMaterial = null;

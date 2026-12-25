@@ -6,7 +6,7 @@
 import * as THREE from 'three';
 import type { W3DModelCache, InstancedW3DHandle } from '../../assets/W3DModelCache.ts';
 import type { FrameInterpolator } from '../../protocol/EngineClient.ts';
-import type { WireObject } from '../../protocol/types.ts';
+import type { WireDrawModel, WireObject } from '../../protocol/types.ts';
 
 interface EntityEntry {
   id: number;
@@ -14,25 +14,29 @@ interface EntityEntry {
   modelGroup: THREE.Group;
   handle: InstancedW3DHandle;
   extraHandles: Map<string, InstancedW3DHandle>;
-  extraPending: Set<string>;
+  extraRequests: Set<string>;
   ring: THREE.Mesh;
   requestedModel: string;
   upgradeAttempted: boolean;
-  isLiveBridgeModel: boolean;
-  lastSubVisSig: string;
 }
 
 export class EntityRenderer {
   readonly group = new THREE.Group();
   private readonly entries = new Map<number, EntityEntry>();
-  private readonly ringGeo = new THREE.RingGeometry(0.86, 1.0, 32);
+  private readonly ringGeo = new THREE.RingGeometry(0.94, 1.0, 80);
+  private readonly originalMaterials = new WeakMap<THREE.MeshStandardMaterial, {
+    opacity: number; transparent: boolean; depthWrite: boolean; emissive: THREE.Color; alphaTest: number;
+  }>();
+  private readonly visibility = new WeakMap<InstancedW3DHandle, string>();
+  private readonly playback = new WeakMap<InstancedW3DHandle, { name: string; start: number }>();
+  private readonly groundNormal = new THREE.Vector3();
+  private readonly up = new THREE.Vector3(0, 1, 0);
   private readonly selectedRingMat = new THREE.MeshBasicMaterial({
-    color: 0x38ff5a,
+    color: 0x47fdb4,
     transparent: true,
     opacity: 0.92,
     side: THREE.DoubleSide,
     depthWrite: false,
-    depthTest: false,
   });
   private readonly hoverRingMat = new THREE.MeshBasicMaterial({
     color: 0xe6bf70,
@@ -40,10 +44,10 @@ export class EntityRenderer {
     opacity: 0.7,
     side: THREE.DoubleSide,
     depthWrite: false,
-    depthTest: false,
   });
   private hoveredId: number | null = null;
   useRealW3DModels = true;
+  isNight = false;
 
   constructor(private readonly modelCache: W3DModelCache) {
     this.group.name = 'entities-root';
@@ -58,23 +62,54 @@ export class EntityRenderer {
     return this.entries.size;
   }
 
+  visiblePosition(id: number): THREE.Vector3 | undefined {
+    const container = this.entries.get(id)?.container;
+    return container?.visible ? container.position : undefined;
+  }
+
   private animateHandle(
     handle: InstancedW3DHandle,
     obj: WireObject,
     pose: { turretAngleDeg: number; turretPitchDeg: number },
     timeSeconds: number,
     dt: number,
-    animName: string | null | undefined,
+    draw: WireDrawModel | undefined,
   ): void {
+    if (handle.applyStride) {
+      handle.applyStride(obj.moving ? Math.sin(timeSeconds * 11 + obj.id * 0.75) : 0);
+    }
+    const animName = draw?.animationName;
     if (handle.wireModel && handle.wireModel.animations.length > 0 && animName) {
-      const lower = animName.toLowerCase();
+      const lower = animName.split('.').pop()!.toLowerCase();
       let idx = handle.wireModel.animations.findIndex((a) => a.name.toLowerCase() === lower);
       if (idx < 0) idx = 0;
-      handle.applyAnimation(idx, timeSeconds);
+      const anim = handle.wireModel.animations[idx];
+      const duration = (anim.numFrames - 1) / Math.max(1, anim.frameRate);
+      const mode = draw.animationMode.toLowerCase();
+      if (mode === 'manual') {
+        // The simulation controls scaffold progress and production doors.
+        const progress = obj.underConstruction
+          ? (obj.constructionPercent > 1 ? obj.constructionPercent / 100 : obj.constructionPercent)
+          : Number(obj.productionDoorPhase === 1 || obj.productionDoorPhase === 2);
+        handle.applyAnimation(idx, duration * progress, false);
+      } else if (mode === 'once' || mode === 'oncebackwards') {
+        let clip = this.playback.get(handle);
+        if (!clip || clip.name !== animName || timeSeconds < clip.start) {
+          clip = { name: animName, start: timeSeconds };
+          this.playback.set(handle, clip);
+        }
+        const elapsed = timeSeconds - clip.start;
+        handle.applyAnimation(idx, mode === 'once' ? elapsed : duration - elapsed, false);
+      } else {
+        handle.applyAnimation(idx, timeSeconds);
+      }
     }
 
     if (handle.turretPivot) {
-      handle.turretPivot.rotation.y = THREE.MathUtils.degToRad(pose.turretAngleDeg);
+      handle.turretPivot.rotation.y = -THREE.MathUtils.degToRad(pose.turretAngleDeg);
+    }
+    if (handle.altTurretPivot) {
+      handle.altTurretPivot.rotation.y = -THREE.MathUtils.degToRad(obj.altTurretAngleDeg);
     }
     if (handle.turretPitchPivot) {
       handle.turretPitchPivot.rotation.z = THREE.MathUtils.degToRad(pose.turretPitchDeg);
@@ -89,24 +124,57 @@ export class EntityRenderer {
       uv.texture.offset.x += uv.uPerSec * dt;
       uv.texture.offset.y += uv.vPerSec * dt;
     }
+
+    if (handle.isFallback) return;
+    const overrides = draw?.subObjectVisibility ?? [];
+    const sig = `${this.isNight}:${obj.isFiringWeapon}:${overrides.map(v => v.name + Number(v.hidden)).join(',')}`;
+    if (sig === this.visibility.get(handle)) return;
+    this.visibility.set(handle, sig);
+    for (const [name, parts] of handle.meshesByName) {
+      if (name.includes('.')) continue;
+      for (const part of parts) {
+        if (name.startsWith('headlight')) part.visible = this.isNight;
+        else if (/^(muzzlefx|muzzleflash|barrelfx)/.test(name)) part.visible = obj.isFiringWeapon;
+        else part.visible = part.userData.defaultVisible;
+      }
+    }
+    for (const override of overrides) {
+      const parts = handle.meshesByName.get(override.name.trim().toLowerCase());
+      if (parts) for (const part of parts) part.visible = !override.hidden;
+    }
   }
 
   private applyHandleOpacity(handle: InstancedW3DHandle, obj: WireObject, isGhost: boolean, opacity: number): void {
-    const flashing = obj.selectionFlashRemaining > 0;
+    const factor = isGhost ? opacity * 0.55 : opacity;
     for (const mat of handle.materials) {
-      if (opacity < 0.99 && !mat.transparent) {
-        mat.transparent = true;
+      let base = this.originalMaterials.get(mat);
+      if (!base) {
+        base = {
+          opacity: mat.opacity, transparent: mat.transparent, depthWrite: mat.depthWrite,
+          emissive: mat.emissive.clone(), alphaTest: mat.alphaTest,
+        };
+        this.originalMaterials.set(mat, base);
       }
-      mat.opacity = isGhost ? opacity * 0.55 : opacity;
-      if (flashing && obj.selectionFlashColor) {
+      const transparent = base.transparent || factor < 1;
+      if (transparent !== mat.transparent) {
+        mat.transparent = transparent;
+        mat.needsUpdate = true;
+      }
+      mat.depthWrite = base.depthWrite && !transparent;
+      mat.opacity = base.opacity * factor;
+      mat.alphaTest = base.alphaTest * factor;
+      mat.emissive.copy(base.emissive);
+      if (obj.selectionFlashRemaining > 0 && obj.selectionFlashColor) {
         const k = Math.min(1, obj.selectionFlashRemaining / 12) * 0.55;
         mat.emissive.setRGB(
           obj.selectionFlashColor[0] * k,
           obj.selectionFlashColor[1] * k,
           obj.selectionFlashColor[2] * k,
         );
-      } else if (isGhost) {
-        mat.emissive.setRGB(0, 0, 0);
+      } else {
+        mat.emissive.r += obj.statusTint[0];
+        mat.emissive.g += obj.statusTint[1];
+        mat.emissive.b += obj.statusTint[2];
       }
     }
   }
@@ -129,9 +197,16 @@ export class EntityRenderer {
       if (!obj.modelKey && obj.templateName.toLowerCase().includes('bridge')) continue;
       alive.add(obj.id);
 
+      // Avoid queuing every neutral village, supply box and enemy mesh ahead
+      // of the player's base while the first frame streams over HTTP.
+      const visible = !fowEnabled || obj.fowAlpha > 0.04 || obj.isExplored > 0.5;
+      let entry = this.entries.get(obj.id);
+      if (!visible) {
+        if (entry) entry.container.visible = false;
+        continue;
+      }
       const primaryKey = obj.drawModels[0]?.modelKey || obj.modelKey || obj.templateName;
 
-      let entry = this.entries.get(obj.id);
       if (!entry) {
         const container = new THREE.Group();
         container.name = `entity:${obj.id}:${obj.templateName}`;
@@ -154,12 +229,10 @@ export class EntityRenderer {
           modelGroup,
           handle,
           extraHandles: new Map(),
-          extraPending: new Set(),
+          extraRequests: new Set(),
           ring,
           requestedModel: primaryKey,
           upgradeAttempted: false,
-          isLiveBridgeModel: false,
-          lastSubVisSig: '',
         };
         this.entries.set(obj.id, entry);
       }
@@ -173,7 +246,16 @@ export class EntityRenderer {
       ) {
         entry.requestedModel = primaryKey;
         entry.upgradeAttempted = false;
-        entry.lastSubVisSig = '';
+      }
+      entry.container.visible = true;
+      if ((!isLiveBridge || !this.useRealW3DModels) && entry.upgradeAttempted) {
+        entry.upgradeAttempted = false;
+        if (!entry.handle.isFallback) {
+          entry.modelGroup.remove(entry.handle.root);
+          entry.handle.dispose();
+          entry.handle = this.modelCache.buildFallback(obj);
+          entry.modelGroup.add(entry.handle.root);
+        }
       }
 
       // Asynchronously upgrade procedural silhouette (or old condition state) to real retail W3D model.
@@ -187,6 +269,7 @@ export class EntityRenderer {
             if (!real) return;
             if (
               this.entries.get(targetEntry.id) !== targetEntry ||
+              !targetEntry.upgradeAttempted ||
               targetEntry.requestedModel.toLowerCase() !== targetKey.toLowerCase()
             ) {
               real.dispose();
@@ -195,7 +278,6 @@ export class EntityRenderer {
             targetEntry.modelGroup.remove(targetEntry.handle.root);
             targetEntry.handle.dispose();
             targetEntry.handle = real;
-            targetEntry.isLiveBridgeModel = true;
             targetEntry.modelGroup.add(real.root);
           });
       }
@@ -212,15 +294,15 @@ export class EntityRenderer {
           seenKeys.add(kLower);
           activeExtras.add(kLower);
 
-          if (!entry.extraHandles.has(kLower) && !entry.extraPending.has(kLower)) {
-            entry.extraPending.add(kLower);
+          if (!entry.extraRequests.has(kLower)) {
+            entry.extraRequests.add(kLower);
             const targetEntry = entry;
             void this.modelCache
               .instantiate(k, obj.teamColor, obj.shadowsEnabled)
               .then((real) => {
-                targetEntry.extraPending.delete(kLower);
                 if (!real) return;
-                if (this.entries.get(targetEntry.id) !== targetEntry) {
+                if (this.entries.get(targetEntry.id) !== targetEntry ||
+                    !targetEntry.extraRequests.has(kLower) || targetEntry.extraHandles.has(kLower)) {
                   real.dispose();
                   return;
                 }
@@ -230,28 +312,32 @@ export class EntityRenderer {
           }
         }
         // Dispose extra draw modules that are no longer active (e.g., construction crane finished).
-        for (const [kLower, h] of entry.extraHandles) {
+        for (const kLower of entry.extraRequests) {
           if (!activeExtras.has(kLower)) {
+            entry.extraRequests.delete(kLower);
+            const h = entry.extraHandles.get(kLower);
+            if (!h) continue;
             entry.modelGroup.remove(h.root);
             h.dispose();
             entry.extraHandles.delete(kLower);
           }
         }
-      } else if (entry.extraHandles.size > 0) {
+      } else if (entry.extraRequests.size > 0) {
         for (const h of entry.extraHandles.values()) {
           entry.modelGroup.remove(h.root);
           h.dispose();
         }
         entry.extraHandles.clear();
+        entry.extraRequests.clear();
       }
 
-      // Hide objects completely shrouded in FOW when enabled.
-      const visible = !fowEnabled || obj.fowAlpha > 0.04 || obj.isExplored > 0.5;
-      entry.container.visible = visible;
-      if (!visible) continue;
-
       const pose = interpolator.sample(obj, alpha);
+      // Starting bases can arrive at the map's zero plane before a terrain
+      // elevation was assigned. Preserve authored negative offsets and wrecks.
       let y = pose.y;
+      if (y === 0 && obj.isStructure && obj.ownerPlayerId !== null && !obj.floatEnabled) {
+        y = Math.max(0, sampleHeight(pose.x, pose.z));
+      }
       if (obj.underConstruction && obj.maxHeightAbovePosition > 0 && obj.drawModels.length <= 1) {
         const progress = Math.max(
           0.08,
@@ -264,14 +350,12 @@ export class EntityRenderer {
       // Hull orientation (Y-up heading) + topple/local lean + float sway applied to shared modelGroup.
       entry.modelGroup.rotation.set(0, pose.orientation, 0);
       if (Math.abs(obj.toppleLeanRadians) > 0.001) {
-        entry.modelGroup.rotateOnAxis(
-          new THREE.Vector3(obj.toppleDir[1], 0, -obj.toppleDir[0]).normalize(),
-          obj.toppleLeanRadians,
-        );
-      }
-      if (Math.abs(obj.localLean[0]) > 0.001 || Math.abs(obj.localLean[1]) > 0.001) {
-        entry.modelGroup.rotation.x += obj.localLean[0];
-        entry.modelGroup.rotation.z += obj.localLean[1];
+        const norm = Math.hypot(...obj.toppleDir) || 1;
+        entry.modelGroup.rotateX(-obj.toppleLeanRadians * obj.toppleDir[1] / norm);
+        entry.modelGroup.rotateZ(obj.toppleLeanRadians * obj.toppleDir[0] / norm);
+      } else if (Math.abs(obj.localLean[0]) > 0.001 || Math.abs(obj.localLean[1]) > 0.001) {
+        entry.modelGroup.rotateX(-obj.localLean[1]);
+        entry.modelGroup.rotateZ(obj.localLean[0]);
       }
       if (obj.floatEnabled) {
         entry.modelGroup.rotation.y += obj.floatYaw;
@@ -282,27 +366,10 @@ export class EntityRenderer {
       entry.modelGroup.scale.setScalar(scale);
 
       // Animate primary + extra draw-module handles.
-      this.animateHandle(entry.handle, obj, pose, timeSeconds, dt, obj.drawModels[0]?.animationName);
-      for (const dm of obj.drawModels.slice(1)) {
-        const extra = entry.extraHandles.get((dm.modelKey || '').toLowerCase());
-        if (extra) {
-          this.animateHandle(extra, obj, pose, timeSeconds, dt, dm.animationName);
-        }
-      }
-
-      // Sub-object visibility overrides from active DrawModule condition state.
-      if (obj.drawModels.length > 0 && !entry.handle.isFallback) {
-        const visList = obj.drawModels[0].subObjectVisibility;
-        if (visList.length > 0) {
-          const sig = visList.map((v) => `${v.name}:${v.hidden ? 0 : 1}`).join(',');
-          if (sig !== entry.lastSubVisSig) {
-            entry.lastSubVisSig = sig;
-            for (const v of visList) {
-              const mesh = entry.handle.meshByName.get(v.name.trim().toLowerCase());
-              if (mesh) mesh.visible = !v.hidden;
-            }
-          }
-        }
+      this.animateHandle(entry.handle, obj, pose, timeSeconds, dt, obj.drawModels[0]);
+      for (const [key, extra] of entry.extraHandles) {
+        const dm = obj.drawModels.find(d => d.modelKey.trim().toLowerCase() === key);
+        this.animateHandle(extra, obj, pose, timeSeconds, dt, dm);
       }
 
       // Opacity (stealth / FOW ghost dimming / selection flash envelope).
@@ -317,14 +384,20 @@ export class EntityRenderer {
       }
 
       // Selection / hover ring conforming slightly above ground.
-      const groundY = sampleHeight(pose.x, pose.z);
       const isHovered = this.hoveredId === obj.id;
       if (obj.selected || isHovered) {
         entry.ring.visible = true;
         entry.ring.material = obj.selected ? this.selectedRingMat : this.hoverRingMat;
         const ringR = Math.max(7, obj.selectionRadius * 1.15);
         entry.ring.scale.set(ringR, 1, ringR);
-        entry.ring.position.y = Math.max(0.6, groundY - y + 0.8);
+        const groundY = sampleHeight(pose.x, pose.z);
+        entry.ring.position.y = groundY - y + 0.85;
+        this.groundNormal.set(
+          sampleHeight(pose.x - ringR, pose.z) - sampleHeight(pose.x + ringR, pose.z),
+          2 * ringR,
+          sampleHeight(pose.x, pose.z - ringR) - sampleHeight(pose.x, pose.z + ringR),
+        ).normalize();
+        entry.ring.quaternion.setFromUnitVectors(this.up, this.groundNormal);
       } else {
         entry.ring.visible = false;
       }

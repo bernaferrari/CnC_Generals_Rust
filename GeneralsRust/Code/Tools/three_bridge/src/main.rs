@@ -164,6 +164,22 @@ mod tests {
                 let next = session.tick_and_snapshot(true, &mut assets).expect("advance tick");
                 assert_eq!(next.frame, frame.frame + 1);
 
+                let mut snapshot = frame.clone();
+                let mut delta = (*next).clone();
+                delta.fow_grid = None;
+                delta.fow_revision = frame.fow_revision;
+                crate::session::publish_snapshot(&mut snapshot, std::sync::Arc::new(delta.clone()));
+                assert!(snapshot.fow_grid.is_some(), "viewer reconnect lost the current shroud");
+                delta.world_revision += 1;
+                crate::session::publish_snapshot(&mut snapshot, std::sync::Arc::new(delta));
+                assert!(snapshot.fow_grid.is_none(), "retained a different map's shroud");
+
+                let hq = assets.load_model("ABBtCmdHQ").expect("retail USA command center");
+                let building: Vec<_> = hq.meshes.iter().filter(|m| m.name == "BUILDING").collect();
+                assert!(building.len() > 1, "all wall and roof polygons received the slab texture");
+                assert!(building.iter().any(|m| m.material.texture_name.as_deref() == Some("ATHQSlab.tga")));
+                assert!(building.iter().any(|m| m.material.texture_name.as_deref() == Some("ATHQDoor02.tga")));
+
                 // Resolve a real retail W3D model from the mounted archives.
                 let model = assets.load_model("AVDozer")
                     .or_else(|| assets.load_model("AVCONSTDOZ"))

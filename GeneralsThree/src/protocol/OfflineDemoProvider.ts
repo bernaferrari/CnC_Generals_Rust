@@ -12,6 +12,7 @@ import {
   type WireFrame,
   type WireObject,
   type WireWorld,
+  type WireWorldProp,
 } from './types.ts';
 
 interface DemoUnit {
@@ -35,6 +36,15 @@ interface DemoUnit {
   veterancy: string;
 }
 
+function smoothRamp(x: number, start: number, end: number): number {
+  const t = Math.max(0, Math.min(1, (x - start) / (end - start)));
+  return t * t * (3 - 2 * t);
+}
+
+function riverCenter(z: number): number {
+  return 485 + 64 * Math.sin((z - 480) * 0.0085) + 5 * Math.sin((z - 480) * 0.023);
+}
+
 export class OfflineDemoProvider {
   readonly world: WireWorld;
   private readonly hmSize = 96;
@@ -56,20 +66,18 @@ export class OfflineDemoProvider {
     const extraNdx = new Int16Array(n * n);
     const cliffNdx = new Int16Array(n * n);
 
-    const half = (n * this.scale) / 2;
     for (let gy = 0; gy < n; gy++) {
+      const wz = gy * this.scale;
+      const center = riverCenter(wz);
+      const width = 45 + 4 * Math.cos(wz * 0.035) + 3 * Math.sin(wz * 0.057);
       for (let gx = 0; gx < n; gx++) {
         const wx = gx * this.scale;
-        const wz = gy * this.scale;
-        const cx = wx - half;
-        const cz = wz - half;
 
         // Rolling hills + central river valley + terraced plateaus
-        const riverCenter = Math.sin(cz * 0.0085) * 95 + 15;
-        const distRiver = Math.abs(cx - riverCenter);
-        let h = 24
-          + Math.sin(wx * 0.011) * Math.cos(wz * 0.012) * 14
-          + Math.sin(wx * 0.025 + 1.1) * 5;
+        const distRiver = Math.abs(wx - center);
+        let h = 32
+          + Math.sin(wx * 0.011) * Math.cos(wz * 0.012) * 9
+          + Math.sin(wx * 0.025 + 1.1) * 3;
 
         // Two flat-ish base plateaus
         const dWest = Math.hypot(wx - 220, wz - 480);
@@ -89,14 +97,17 @@ export class OfflineDemoProvider {
           h += (1 - edgeDist / 140) * (1 - edgeDist / 140) * 62;
         }
 
-        // River channel carved below water plane (waterY = 18)
-        if (distRiver < 90) {
-          const k = 1 - distRiver / 90;
-          h -= k * k * 24;
-        }
+        // Grade the road to both bridge abutments, then carve a continuous
+        // channel. Dry shoulders hide the water mesh even at the sharp bends.
+        const approach = smoothRamp(Math.abs(wz - 480), 20, 62)
+          + smoothRamp(Math.abs(wx - 485), 115, 205);
+        h = 26 + (h - 26) * Math.min(1, approach);
+        const floor = 4.5 + Math.sin(wz * 0.06) * 1.6;
+        const bank = floor + (26 - floor) * smoothRamp(distRiver, 6, width + 20);
+        h = bank + (h - bank) * smoothRamp(distRiver, width + 20, width + 65);
 
         this.heights[gy * n + gx] = h;
-        if (h < 18.5) {
+        if (h < 21.5) {
           tileNdx[gy * n + gx] = 2; // sand/bed
         } else if (h > 48) {
           tileNdx[gy * n + gx] = 3; // rock
@@ -108,6 +119,13 @@ export class OfflineDemoProvider {
       }
     }
 
+    // The paired banks also carry the direction of flow into the shader.
+    const west: [number, number, number][] = [];
+    const east: [number, number, number][] = [];
+    for (let z = 0; z <= (n - 1) * this.scale; z += 5 * this.scale) {
+      west.push([riverCenter(z) - 74, 18, z]);
+      east.push([riverCenter(z) + 74, 18, z]);
+    }
     this.world = {
       worldRevision: 1,
       mapName: 'Twilight River (Offline Prototype)',
@@ -184,12 +202,7 @@ export class OfflineDemoProvider {
       ],
       waterAreas: [
         {
-          points: [
-            [360, 18, 0],
-            [620, 18, 0],
-            [620, 18, n * this.scale],
-            [360, 18, n * this.scale],
-          ],
+          points: [west[0], ...east, ...west.slice(1).reverse()],
           isRiver: true,
           riverStart: 0,
         },
@@ -231,6 +244,41 @@ export class OfflineDemoProvider {
     };
 
     this.spawnInitialArmy();
+    this.world.props = this.bankVegetation();
+  }
+
+  private bankVegetation(): WireWorldProp[] {
+    const props: WireWorldProp[] = [];
+    const hm = this.world.heightmap!;
+    // The same groves and openings remain in place on each reload.
+    let seed = 1729;
+    const rand = () => (seed = (Math.imul(1664525, seed) + 1013904223) >>> 0) / 4294967296;
+    for (const side of [-1, 1]) {
+      for (let i = 0; i < 32; i++) {
+        const centerZ = 45 + rand() * 860;
+        const centerX = riverCenter(centerZ) + side * (62 + rand() ** 2 * 270);
+        const count = 3 + Math.floor(rand() * 7);
+        for (let j = 0; j < count; j++) {
+          const x = centerX + (rand() - 0.5) * 56;
+          const z = centerZ + (rand() - 0.5) * 58;
+          if (Math.abs(z - 480) < 32 || this.units.some(u => Math.hypot(u.x - x, u.z - z) < u.radius + 18)) continue;
+          const y = this.sampleHeight(x, z);
+          if (y < 20) continue;
+          const bush = y < 24 || rand() < 0.42;
+          const key = bush ? 'PTBush12' : rand() < 0.5 ? 'PTPine01' : 'PTPine04';
+          props.push({
+            templateName: key,
+            modelKey: key,
+            // Prop elevations use the bridge's normalized bed sample.
+            position: [x, (y - hm.minHeight) / hm.heightRange, z],
+            orientation: rand() * Math.PI * 2,
+            scale: bush ? 0.85 + rand() * 0.85 : 0.48 + rand() * 0.53,
+            isTree: true,
+          });
+        }
+      }
+    }
+    return props;
   }
 
   sampleHeight(x: number, z: number): number {
@@ -245,7 +293,9 @@ export class OfflineDemoProvider {
     const h10 = this.heights[iz * n + ix + 1];
     const h01 = this.heights[(iz + 1) * n + ix];
     const h11 = this.heights[(iz + 1) * n + ix + 1];
-    return (h00 * (1 - fx) + h10 * fx) * (1 - fz) + (h01 * (1 - fx) + h11 * fx) * fz;
+    return fx + fz <= 1
+      ? h00 + (h10 - h00) * fx + (h01 - h00) * fz
+      : h11 + (h01 - h11) * (1 - fx) + (h10 - h11) * (1 - fz);
   }
 
   private spawnInitialArmy(): void {
@@ -353,7 +403,10 @@ export class OfflineDemoProvider {
 
     const objects: WireObject[] = this.units.map((u) => {
       const groundY = this.sampleHeight(u.x, u.z);
-      const y = u.objectType === 'aircraft' ? groundY + 46 + Math.sin(this.time * 2) * 3 : groundY;
+      const onBridge = u.x >= 400 && u.x <= 570 && Math.abs(u.z - 480) <= 14;
+      const y = u.objectType === 'aircraft'
+        ? Math.max(groundY, 26) + 46 + Math.sin(this.time * 2) * 3
+        : onBridge ? 26.2 : groundY;
       return {
         id: u.id,
         templateName: u.templateName,

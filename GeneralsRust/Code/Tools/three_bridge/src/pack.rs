@@ -78,7 +78,30 @@ pub fn export_scene_pack(
             model_keys.insert(prop.model_key.trim().to_string());
         }
     }
+    // AUTHBR records carry the span W3D and up to four ObjectReskin tower
+    // names. They aren't game objects and so never enter the frame loop.
+    for bridge in &world.bridge_segments {
+        let mut fields = bridge.template_name.split('\x1f');
+        if fields.next() != Some("AUTHBR") {
+            continue;
+        }
+        let template = fields.next().unwrap_or_default();
+        let snow = world.is_snow || template.to_ascii_lowercase().contains("snow");
+        if let Some(span) = fields.next().filter(|s| !s.is_empty()) {
+            model_keys.insert(span.to_string());
+        }
+        for tower in fields.skip(1).take(4).filter(|s| !s.is_empty()) {
+            let key = assets.lookup_template_model(tower).unwrap_or_else(|| tower.to_string());
+            let winter = format!("{key}_s");
+            model_keys.insert(if snow && assets.has_model_stem(&winter) { winter } else { key });
+        }
+    }
     for frame in &frames {
+        for projectile in &frame.projectiles {
+            if !projectile.model_key.trim().is_empty() {
+                model_keys.insert(projectile.model_key.trim().to_owned());
+            }
+        }
         for obj in &frame.objects {
             if !obj.model_key.trim().is_empty() {
                 model_keys.insert(obj.model_key.trim().to_string());

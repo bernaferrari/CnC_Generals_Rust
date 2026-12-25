@@ -5,9 +5,13 @@
 import * as THREE from 'three';
 import type { TextureCache } from '../../assets/TextureCache.ts';
 import type { W3DModelCache } from '../../assets/W3DModelCache.ts';
+import { projectShroud } from '../fow/ProjectedShroud.ts';
+import type { FowSystem } from '../fow/FowSystem.ts';
+import { buildDemoVegetation } from './DemoVegetation.ts';
 import {
   decodeFloat32,
   decodeUint32,
+  type WireHeightmap,
   type WireW3DModel,
   type WireWorldProp,
 } from '../../protocol/types.ts';
@@ -26,6 +30,17 @@ function deterministicHash(x: number, z: number, idx: number): number {
   return s - Math.floor(s);
 }
 
+/** Prop Y combines a normalized map sample with a world-space model offset. */
+export function propElevation(
+  [x, y, z]: WireWorldProp['position'],
+  sampleHeight: (x: number, z: number) => number,
+  heightmap: Pick<WireHeightmap, 'heightRange' | 'minHeight'>,
+): number {
+  const ground = sampleHeight(x, z);
+  const normalized = heightmap.heightRange > 0 ? (ground - heightmap.minHeight) / heightmap.heightRange : 0;
+  return ground + (y - normalized);
+}
+
 export class PropAndTreeRenderer {
   readonly group = new THREE.Group();
   private disposables: { dispose: () => void }[] = [];
@@ -36,6 +51,7 @@ export class PropAndTreeRenderer {
   constructor(
     private readonly modelCache: W3DModelCache,
     private readonly textures: TextureCache,
+    private readonly fow?: FowSystem,
   ) {
     this.group.name = 'props-and-trees';
   }
@@ -48,9 +64,14 @@ export class PropAndTreeRenderer {
     return this._batchCount;
   }
 
-  build(props: WireWorldProp[] | undefined, isLiveAssets: boolean): void {
+  build(
+    props: WireWorldProp[] | undefined,
+    isLiveAssets: boolean,
+    sampleHeight?: (x: number, z: number) => number,
+    heightmap?: WireHeightmap | null,
+  ): void {
     this.clear();
-    if (!isLiveAssets || !props || props.length === 0) return;
+    if (!props || props.length === 0) return;
 
     const token = ++this.buildToken;
     const grouped = new Map<string, WireWorldProp[]>();
@@ -64,14 +85,33 @@ export class PropAndTreeRenderer {
         list = [];
         grouped.set(groupKey, list);
       }
-      list.push(p);
+      if (sampleHeight && heightmap) {
+        const y = propElevation(p.position, sampleHeight, heightmap);
+        list.push({ ...p, position: [p.position[0], y, p.position[2]] });
+      } else {
+        list.push(p);
+      }
     }
 
     this._propCount = props.length;
 
+    if (!isLiveAssets) {
+      this.addFallbackTrees(Array.from(grouped.values()).flat());
+      return;
+    }
+
     for (const list of grouped.values()) {
       const modelKey = list[0].modelKey;
       void this.buildModelGroup(token, modelKey, list);
+    }
+  }
+
+  private addFallbackTrees(instances: WireWorldProp[]): void {
+    for (const mesh of buildDemoVegetation(instances.filter(p => p.isTree))) {
+      if (this.fow) projectShroud(mesh.material, this.fow);
+      this.group.add(mesh);
+      this.disposables.push(mesh, mesh.geometry, mesh.material);
+      this._batchCount++;
     }
   }
 
@@ -81,7 +121,11 @@ export class PropAndTreeRenderer {
     instances: WireWorldProp[],
   ): Promise<void> {
     const data = await this.modelCache.loadModelData(modelKey);
-    if (token !== this.buildToken || !data || data.meshes.length === 0) return;
+    if (token !== this.buildToken) return;
+    if (!data?.meshes.length) {
+      this.addFallbackTrees(instances);
+      return;
+    }
     this.emitInstancedMeshes(token, data, instances);
   }
 
@@ -124,6 +168,21 @@ export class PropAndTreeRenderer {
       geo.computeBoundingBox();
 
       const hasTree = instances.some((p) => p.isTree);
+      // The original trees are overlapping cards. Gradually shade lower
+      // branches under the crown, keeping the authored tint and cutout alpha.
+      if (hasTree && geo.boundingBox) {
+        const pos = geo.getAttribute('position');
+        const low = geo.boundingBox.min.y;
+        const height = Math.max(1, geo.boundingBox.max.y - low);
+        const color = geo.getAttribute('color') ??
+          new THREE.BufferAttribute(new Float32Array(pos.count * 3).fill(1), 3);
+        for (let v = 0; v < pos.count; v++) {
+          const sun = THREE.MathUtils.smoothstep(pos.getY(v), low, low + height);
+          color.setXYZ(v, color.getX(v) * (0.54 + 0.6 * sun),
+            color.getY(v) * (0.63 + 0.48 * sun), color.getZ(v) * (0.7 + 0.35 * sun));
+        }
+        geo.setAttribute('color', color);
+      }
       const isAlpha = m.material.blendMode === 'alpha';
       const useAlphaTest = m.material.alphaTest || (hasTree && isAlpha);
       const mat = new THREE.MeshStandardMaterial({
@@ -139,8 +198,9 @@ export class PropAndTreeRenderer {
         transparent: !useAlphaTest && (isAlpha || isAdditive || m.material.opacity < 0.99),
         opacity: Math.max(0.1, Math.min(1, m.material.opacity)),
         alphaTest: useAlphaTest ? Math.max(0.32, Math.min(0.45, m.material.alphaRef || 0.38)) : 0,
-        vertexColors: m.hasExplicitVertexColors,
+        vertexColors: geo.hasAttribute('color'),
       });
+      if (this.fow) projectShroud(mat, this.fow);
 
       if (isAdditive) {
         mat.blending = THREE.AdditiveBlending;
@@ -152,6 +212,7 @@ export class PropAndTreeRenderer {
       const fallbackTexName = isEnvFallback ? `${m.name.trim() || data.name}.tga` : rawTexName;
       const resolvedTexName = texOverride || fallbackTexName;
       if (resolvedTexName) {
+        if (useAlphaTest) mat.visible = false;
         void this.textures
           .load(resolvedTexName, { repeat: true, srgb: true })
           .then((tex) => {
@@ -165,6 +226,7 @@ export class PropAndTreeRenderer {
           })
           .then((tex) => {
             if (token !== this.buildToken || !tex) return;
+            mat.visible = true;
             mat.map = tex;
             mat.color.setRGB(1, 1, 1);
             mat.needsUpdate = true;
@@ -218,7 +280,7 @@ export class PropAndTreeRenderer {
       instMesh.computeBoundingSphere();
 
       this.group.add(instMesh);
-      this.disposables.push(geo, mat);
+      this.disposables.push(instMesh, geo, mat);
       this._batchCount++;
     }
   }

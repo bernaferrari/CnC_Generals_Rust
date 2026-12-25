@@ -63,7 +63,8 @@ export async function loadScenePackFromUrl(baseUrl: string): Promise<LoadedScene
   const modelCache = new Map<string, WireW3DModel | null>();
 
   // Build normalized lookup map so requested texture names resolve accurately.
-  const textureFileSet = new Set(manifest.textures.map((t) => sanitizeFilename(t)));
+  const textureFileSet = new Set(manifest.textures.map(sanitizeFilename));
+  const modelFileSet = new Set(manifest.models.map(sanitizeFilename));
 
   return {
     manifest,
@@ -71,7 +72,7 @@ export async function loadScenePackFromUrl(baseUrl: string): Promise<LoadedScene
     frames,
     async getModel(name: string): Promise<WireW3DModel | null> {
       const key = sanitizeFilename(name);
-      if (!key) return null;
+      if (!modelFileSet.has(key)) return null;
       if (modelCache.has(key)) return modelCache.get(key) ?? null;
       try {
         const resp = await fetch(`${root}/models/${encodeURIComponent(key)}.json`, { cache: 'no-store' });
@@ -93,9 +94,7 @@ export async function loadScenePackFromUrl(baseUrl: string): Promise<LoadedScene
     },
     getTextureUrl(name: string): string {
       const key = sanitizeFilename(name);
-      if (textureFileSet.has(key)) {
-        return `${root}/textures/${encodeURIComponent(key)}.png`;
-      }
+      if (!textureFileSet.has(key)) return '';
       return `${root}/textures/${encodeURIComponent(key)}.png`;
     },
     dispose() {

@@ -52,12 +52,25 @@ export class FrameInterpolator {
   private lastTickTimeMs = performance.now();
   private tickIntervalMs = 1000 / 30;
   private lastFrameNumber = -1;
+  private replayFrame = -1;
 
   reset(): void {
     this.prev.clear();
     this.curr.clear();
     this.lastFrameNumber = -1;
+    this.replayFrame = -1;
     this.lastTickTimeMs = performance.now();
+  }
+
+  /** The pack already knows both poses. Never blend from the previous seek. */
+  setReplayPair(current: WireFrame, next?: WireFrame): void {
+    if (this.replayFrame === current.frame) return;
+    if (this.lastFrameNumber !== current.frame) {
+      this.reset();
+      this.pushFrame(current);
+    }
+    if (next) this.pushFrame(next);
+    this.replayFrame = current.frame;
   }
 
   pushFrame(frame: WireFrame, nowMs = performance.now()): void {
@@ -167,14 +180,16 @@ export class EngineClient {
   }
 
   async probe(): Promise<boolean> {
+    const controller = new AbortController();
+    const timeout = window.setTimeout(() => controller.abort(), 1600);
     try {
-      const controller = new AbortController();
-      const timeout = window.setTimeout(() => controller.abort(), 1600);
-      const resp = await fetch('/api/status', { signal: controller.signal });
-      window.clearTimeout(timeout);
-      return resp.ok;
+      const resp = await fetch('/api/status', { signal: controller.signal, cache: 'no-store' });
+      // Static hosts may serve index.html with status 200 for unknown routes.
+      return resp.ok && (await resp.json()).ok === true;
     } catch {
       return false;
+    } finally {
+      window.clearTimeout(timeout);
     }
   }
 

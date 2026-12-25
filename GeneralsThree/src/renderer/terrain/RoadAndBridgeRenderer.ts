@@ -5,14 +5,9 @@ import * as THREE from 'three';
 import type { WireWorld } from '../../protocol/types.ts';
 import type { TextureCache } from '../../assets/TextureCache.ts';
 import type { InstancedW3DHandle, W3DModelCache } from '../../assets/W3DModelCache.ts';
-
-function normalizeRoadPoint(pt: [number, number, number], other: [number, number, number]): [number, number, number] {
-  // Older bridge builds emitted raw C++ Z-up `[x, y, 0]`; convert to Y-up `[x, 0, y]`.
-  if (pt[2] === 0 && other[2] === 0 && (Math.abs(pt[1]) > 50 || Math.abs(other[1]) > 50)) {
-    return [pt[0], 0, pt[1]];
-  }
-  return pt;
-}
+import { projectShroud } from '../fow/ProjectedShroud.ts';
+import type { FowSystem } from '../fow/FowSystem.ts';
+import { GroundDecals, roadGeometry } from './RoadSurface.ts';
 
 function parseBridgeModelKey(templateName: string): string | null {
   if (!templateName) return null;
@@ -24,12 +19,20 @@ function parseBridgeModelKey(templateName: string): string | null {
   return null;
 }
 
-function parseBridgeTowerKeys(templateName: string): (string | null)[] {
+export function parseBridgeTowerKeys(templateName: string, snow: boolean): (string | null)[] {
   if (!templateName || !templateName.startsWith('AUTHBR\x1F')) return [];
   const parts = templateName.split('\x1F');
   return parts.slice(4, 8).map((p) => {
     const t = p?.trim();
-    return t && !/^\d+$/.test(t) ? t : null;
+    if (!t || /^\d+$/.test(t)) return null;
+    // AUTHBR contains ObjectReskin template names. The bridge's asset
+    // endpoint indexes W3D filenames and cannot resolve those directly.
+    let model;
+    if (/^EuropeanTowerBridge01$/i.test(t)) model = 'CBBArcp01';
+    else if (/^IndustrialBridgeTower01$/i.test(t)) model = 'CBBIn01';
+    else if (/^BridgeTowerConcrete(Left|Right)0[12]$/i.test(t)) model = 'CBBStpL01';
+    else return t;
+    return snow || /snow/i.test(parts[1]) ? model + '_s' : model;
   });
 }
 
@@ -42,6 +45,7 @@ export class RoadAndBridgeRenderer {
   constructor(
     private readonly textures: TextureCache,
     private readonly modelCache: W3DModelCache,
+    private readonly fow: FowSystem,
   ) {
     this.group.name = 'roads-bridges-scorches';
   }
@@ -50,137 +54,56 @@ export class RoadAndBridgeRenderer {
     this.clear();
     const token = ++this.buildToken;
 
-    // Cache one fallback asphalt texture across all roads instead of allocating per segment.
-    let sharedAsphalt: THREE.CanvasTexture | null = null;
-    const getFallbackAsphalt = (): THREE.CanvasTexture => {
-      if (!sharedAsphalt) {
-        sharedAsphalt = this.createAsphaltTexture();
-        this.disposables.push(sharedAsphalt);
-      }
-      return sharedAsphalt;
-    };
-
-    // Roads (all 112 retail snowy dirt roads on Lone Eagle, etc.)
-    const roadMatByTex = new Map<string, THREE.MeshStandardMaterial>();
-    for (const seg of world.roadSegments) {
-      const fromPt = normalizeRoadPoint(seg.from, seg.to);
-      const toPt = normalizeRoadPoint(seg.to, seg.from);
-      const dx = toPt[0] - fromPt[0];
-      const dz = toPt[2] - fromPt[2];
-      const len = Math.hypot(dx, dz);
-      if (len < 1) continue;
-      const steps = Math.max(4, Math.min(48, Math.ceil(len / 14)));
-      const halfW = Math.max(4, seg.width * 0.5);
-      const nx = (-dz / len) * halfW;
-      const nz = (dx / len) * halfW;
-
-      const pos = new Float32Array((steps + 1) * 2 * 3);
-      const uv = new Float32Array((steps + 1) * 2 * 2);
-      const idx = new Uint32Array(steps * 6);
-      for (let i = 0; i <= steps; i++) {
-        const t = i / steps;
-        const cx = fromPt[0] + dx * t;
-        const cz = fromPt[2] + dz * t;
-        const lx = cx + nx;
-        const lz = cz + nz;
-        const rx = cx - nx;
-        const rz = cz - nz;
-        const ly = sampleHeight(lx, lz) + 0.55;
-        const ry = sampleHeight(rx, rz) + 0.55;
-
-        pos[i * 6] = lx;
-        pos[i * 6 + 1] = ly;
-        pos[i * 6 + 2] = lz;
-        pos[i * 6 + 3] = rx;
-        pos[i * 6 + 4] = ry;
-        pos[i * 6 + 5] = rz;
-
-        // Retail C&C Generals road atlases (e.g. TRDirtRoad5.tga) place the straight
-        // tileable road strip across the top band (`v = 0.02..0.31`, running horizontally
-        // along `u`), with curve/junction sprites below it. Map length -> U, width -> V.
-        const uCoord = (t * len) / Math.max(24, seg.width * 2.2);
-        uv[i * 4] = uCoord;
-        uv[i * 4 + 1] = 0.02;
-        uv[i * 4 + 2] = uCoord;
-        uv[i * 4 + 3] = 0.30;
-      }
-      let p = 0;
-      for (let i = 0; i < steps; i++) {
-        const a = i * 2;
-        const b = a + 1;
-        const c = a + 2;
-        const d = a + 3;
-        idx[p++] = a;
-        idx[p++] = c;
-        idx[p++] = b;
-        idx[p++] = b;
-        idx[p++] = c;
-        idx[p++] = d;
-      }
-
-      const geo = new THREE.BufferGeometry();
-      geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
-      geo.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
-      geo.setIndex(new THREE.BufferAttribute(idx, 1));
-      geo.computeVertexNormals();
-
-      const matKey = (seg.textureName ?? '__fallback__').toLowerCase();
-      let mat = roadMatByTex.get(matKey);
-      if (!mat) {
-        mat = new THREE.MeshStandardMaterial({
-          map: getFallbackAsphalt(),
-          color: 0xb8bcc2,
-          roughness: 0.9,
-          metalness: 0.04,
-          polygonOffset: true,
-          polygonOffsetFactor: -1,
-          polygonOffsetUnits: -2,
-          side: THREE.DoubleSide,
-        });
-        roadMatByTex.set(matKey, mat);
-        this.disposables.push(mat);
-
-        if (isLiveAssets && seg.textureName) {
-          const targetMat = mat;
-          void this.textures.load(seg.textureName, { repeat: true, srgb: true }).then((tex) => {
-            if (token !== this.buildToken || !tex) return;
-            const cloned = tex.clone();
-            cloned.wrapS = THREE.RepeatWrapping;
-            cloned.wrapT = THREE.ClampToEdgeWrapping;
-            cloned.needsUpdate = true;
-            targetMat.map = cloned;
-            targetMat.color.setHex(0xffffff);
-            targetMat.transparent = true;
-            targetMat.alphaTest = 0.08;
-            targetMat.needsUpdate = true;
-            this.disposables.push(cloned);
-          });
-        }
-      }
-
+    const scale = Math.max(1, world.heightmap?.scale ?? 10);
+    const byTexture = new Map<string, typeof world.roadSegments>();
+    for (const road of world.roadSegments) {
+      const key = (road.textureName || '__asphalt__').toLowerCase();
+      const batch = byTexture.get(key) ?? [];
+      batch.push(road);
+      byTexture.set(key, batch);
+    }
+    for (const roads of byTexture.values()) {
+      const geo = roadGeometry(roads, scale, sampleHeight);
+      const fallback = this.createRoadTexture(/dirt|path/i.test(roads[0].templateName));
+      const mat = new THREE.MeshStandardMaterial({
+        map: fallback,
+        roughness: 0.95,
+        transparent: true,
+        depthWrite: false,
+        polygonOffset: true,
+        polygonOffsetFactor: -1,
+        polygonOffsetUnits: -2,
+      });
+      projectShroud(mat, this.fow);
       const mesh = new THREE.Mesh(geo, mat);
       mesh.receiveShadow = true;
       this.group.add(mesh);
-      this.disposables.push(geo);
+      this.disposables.push(fallback, mat, geo);
+      const texture = roads[0].textureName;
+      if (isLiveAssets && texture) {
+        void this.textures.load(texture, { repeat: true, srgb: true }).then((tex) => {
+          if (token !== this.buildToken || !tex) return;
+          mat.map = tex;
+        });
+      }
     }
 
-    // Bridges (upgrade to real retail W3D arch bridges when available!)
     for (const b of world.bridgeSegments) {
       const dx = b.end[0] - b.start[0];
       const dy = b.end[1] - b.start[1];
       const dz = b.end[2] - b.start[2];
-      const len = Math.hypot(dx, dz);
+      const len = Math.hypot(dx, dy, dz);
       if (len < 2) continue;
 
       const midX = (b.start[0] + b.end[0]) * 0.5;
       const midZ = (b.start[2] + b.end[2]) * 0.5;
-      const deckY = Math.max(b.start[1], b.end[1], sampleHeight(b.start[0], b.start[2]));
+      const deckY = (b.start[1] + b.end[1]) * 0.5;
       const yaw = -Math.atan2(dz, dx);
 
       // Fallback bridge deck shown immediately (and replaced once retail W3D loads).
       const bridgeContainer = new THREE.Group();
       bridgeContainer.position.set(midX, deckY, midZ);
-      bridgeContainer.rotation.y = yaw;
+      bridgeContainer.rotation.set(0, yaw, Math.atan2(dy, Math.hypot(dx, dz)), 'YXZ');
       this.group.add(bridgeContainer);
 
       const fallbackGroup = new THREE.Group();
@@ -190,22 +113,34 @@ export class RoadAndBridgeRenderer {
         roughness: 0.78,
         metalness: 0.18,
       });
+      projectShroud(mat, this.fow);
       const deck = new THREE.Mesh(geo, mat);
-      deck.position.y = 1.6;
-      deck.rotation.z = Math.atan2(dy, len);
+      deck.position.y = -1.4;
       deck.castShadow = true;
       deck.receiveShadow = true;
       fallbackGroup.add(deck);
 
-      const railGeo = new THREE.BoxGeometry(len, 2.2, 1.3);
+      const railGeo = new THREE.BoxGeometry(len, 1.1, 1.4);
+      const posts = Math.max(3, Math.ceil(len / 18));
+      const postGeo = new THREE.BoxGeometry(1.6, 4, 1.6);
       const railMat = new THREE.MeshStandardMaterial({ color: 0x454d58, roughness: 0.65, metalness: 0.35 });
+      projectShroud(railMat, this.fow);
       for (const side of [-1, 1]) {
         const rail = new THREE.Mesh(railGeo, railMat);
-        rail.position.set(0, 2.4, side * (Math.max(10, b.width) * 0.5 - 0.8));
+        const edge = side * (Math.max(10, b.width) * 0.5 - 0.8);
+        rail.position.set(0, 5.5, edge);
+        rail.castShadow = true;
         deck.add(rail);
+        const supports = new THREE.InstancedMesh(postGeo, railMat, posts + 1);
+        for (let i = 0; i <= posts; i++) {
+          supports.setMatrixAt(i, new THREE.Matrix4().makeTranslation((len - 2) * (i / posts - 0.5), 3.5, edge));
+        }
+        supports.castShadow = true;
+        this.disposables.push(supports);
+        deck.add(supports);
       }
       bridgeContainer.add(fallbackGroup);
-      this.disposables.push(geo, mat, railGeo, railMat);
+      this.disposables.push(geo, mat, railGeo, railMat, postGeo);
 
       const w3dKey = parseBridgeModelKey(b.templateName);
       if (isLiveAssets && w3dKey) {
@@ -225,18 +160,20 @@ export class RoadAndBridgeRenderer {
           if (size.x > 1 && size.z > 1) {
             const scaleX = len / size.x;
             const scaleZ = Math.max(10, b.width) / size.z;
-            const scaleY = (scaleX + scaleZ) * 0.5;
+            // The W3D pivot is the road surface. Centering its full-height
+            // bounding box lifts the buried foundations out of the river.
+            const scaleY = Number(b.templateName.split('\x1F')[3]) || 1;
             handle.root.scale.set(scaleX, scaleY, scaleZ);
-            handle.root.position.set(-center.x * scaleX, -box.min.y * scaleY - size.y * scaleY * 0.52, -center.z * scaleZ);
+            handle.root.position.set(-center.x * scaleX, 0, -center.z * scaleZ);
           }
           bridgeContainer.remove(fallbackGroup);
+          for (const material of handle.materials) projectShroud(material, this.fow);
           bridgeContainer.add(handle.root);
           this.bridgeHandles.push(handle);
         });
       }
 
-      // Optional corner bridge towers (e.g. `EuropeanTowerBridge01` resolved via template_models).
-      const towerKeys = parseBridgeTowerKeys(b.templateName);
+      const towerKeys = parseBridgeTowerKeys(b.templateName, world.isSnow);
       if (isLiveAssets && towerKeys.some(Boolean)) {
         const halfLen = len * 0.5;
         const halfW = Math.max(10, b.width) * 0.5;
@@ -256,6 +193,7 @@ export class RoadAndBridgeRenderer {
               return;
             }
             tower.root.position.set(cx, 0, cz);
+            for (const material of tower.materials) projectShroud(material, this.fow);
             bridgeContainer.add(tower.root);
             this.bridgeHandles.push(tower);
           });
@@ -278,44 +216,55 @@ export class RoadAndBridgeRenderer {
       });
       this.disposables.push(mat);
 
+      const decals = new GroundDecals(scale, sampleHeight);
       for (const sc of world.authoredScorches) {
         const r = Math.max(4, sc.radius);
-        const geo = new THREE.PlaneGeometry(r * 2, r * 2);
-        geo.rotateX(-Math.PI / 2);
-        const mesh = new THREE.Mesh(geo, mat);
-        mesh.position.set(sc.location[0], sampleHeight(sc.location[0], sc.location[2]) + 0.65, sc.location[2]);
-        this.group.add(mesh);
-        this.disposables.push(geo);
+        const [x, , z] = sc.location;
+        decals.add([
+          { x: x - r, z: z + r, u: 0, v: 0 }, { x: x + r, z: z + r, u: 1, v: 0 },
+          { x: x + r, z: z - r, u: 1, v: 1 }, { x: x - r, z: z - r, u: 0, v: 1 },
+        ]);
       }
+      const geo = decals.geometry();
+      this.group.add(new THREE.Mesh(geo, mat));
+      this.disposables.push(geo);
     }
   }
 
-  private createAsphaltTexture(): THREE.CanvasTexture {
-    const size = 128;
+  private createRoadTexture(dirt: boolean): THREE.CanvasTexture {
+    // Same horizontal strip and UV origin as the retail roads. Keep the
+    // shoulders translucent while the atlas streams and in offline scenes.
+    const size = 256;
     const canvas = document.createElement('canvas');
     canvas.width = size;
     canvas.height = size;
     const ctx = canvas.getContext('2d')!;
-    ctx.fillStyle = '#5c5f63';
-    ctx.fillRect(0, 0, size, size);
-    for (let i = 0; i < 900; i++) {
+    const center = 85 / 512 * size;
+    const stripe = ctx.createLinearGradient(0, center - 32, 0, center + 32);
+    const surface = dirt ? '#8c7458' : '#626469';
+    stripe.addColorStop(0, 'transparent');
+    stripe.addColorStop(0.14, surface);
+    stripe.addColorStop(0.86, surface);
+    stripe.addColorStop(1, 'transparent');
+    ctx.fillStyle = stripe;
+    ctx.fillRect(0, center - 32, size, 64);
+    ctx.globalCompositeOperation = 'source-atop';
+    for (let i = 0; i < 1800; i++) {
       const x = (i * 73) % size;
-      const y = (i * 41) % size;
-      const v = 76 + ((i * 19) % 34);
-      ctx.fillStyle = `rgb(${v},${v},${v + 2})`;
-      ctx.fillRect(x, y, 2, 2);
+      const y = (i * 41 + Math.floor(i / size) * 17) % 64;
+      ctx.fillStyle = i % 3 ? '#16181b22' : '#dbddd82b';
+      ctx.fillRect(x, center - 32 + y, 2, 1);
     }
-    ctx.fillStyle = 'rgba(130, 114, 88, 0.72)';
-    ctx.fillRect(0, 0, 10, size);
-    ctx.fillRect(size - 10, 0, 10, size);
-    ctx.fillStyle = 'rgba(225, 198, 112, 0.78)';
-    ctx.fillRect(size / 2 - 2, 16, 4, 34);
-    ctx.fillRect(size / 2 - 2, 78, 4, 34);
+    ctx.fillStyle = dirt ? '#30261380' : '#d5d3ba99';
+    for (const side of [-1, 1]) ctx.fillRect(0, center + side * (dirt ? 10 : 19), size, dirt ? 4 : 1);
+    if (!dirt) {
+      ctx.fillStyle = '#d6b160';
+      for (let i = 0; i < size; i += 64) ctx.fillRect(i, center - 0.75, 32, 1.5);
+    }
     const tex = new THREE.CanvasTexture(canvas);
     tex.colorSpace = THREE.SRGBColorSpace;
-    tex.wrapS = THREE.ClampToEdgeWrapping;
-    tex.wrapT = THREE.RepeatWrapping;
-    tex.needsUpdate = true;
+    tex.wrapS = THREE.RepeatWrapping;
+    tex.flipY = false;
     return tex;
   }
 

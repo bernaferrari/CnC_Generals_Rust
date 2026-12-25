@@ -24,7 +24,20 @@ npm run dev
 Open http://localhost:5173. The top-left badge shows **`LIVE RUST BRIDGE`** when connected.
 
 ### 2. Offline Shader Prototype Mode (No Rust build needed)
-If the bridge isn't running (or by visiting http://localhost:5173/?demo=1), `GeneralsThree` automatically boots a procedural river/hills/units skirmish scene (`OFFLINE DEMO`) so you can prototype shaders, water optics, lighting, shadows, and UI in milliseconds with zero network errors.
+Visit http://localhost:5173/?demo=1 for the procedural river skirmish. With no bridge, the default URL first looks for a local `.local/packs/lone-eagle` recording and falls back to this demo.
+
+### 3. Capture a battle for offline viewing
+
+Run these commands from `GeneralsThree` with the retail assets installed.
+
+```bash
+npm run bridge -- --export-pack .local/packs/lone-eagle-enhanced --export-frames 75
+npm run dev
+```
+
+Open [the captured match](http://localhost:5173/?pack=/.local/packs/lone-eagle-enhanced). A capture that starts with a fade holds on its last frame. Press Play to restart or enable Loop to repeat it. Older packs still load. Re-export them with the current bridge to include per-face W3D textures and bridge models.
+
+Use the default WebGL 2 backend for layered terrain, flowing water, projected fog of war, contact shading and FXAA. The experimental `?backend=webgpu` path uses simpler terrain and water materials and skips the WebGL post-processing pass. To run a second live bridge on a different port, use `BRIDGE_PORT=4181 ./dev.sh` and open the URL Vite prints.
 
 ## Controls & Hotkeys
 
@@ -48,7 +61,7 @@ If the bridge isn't running (or by visiting http://localhost:5173/?demo=1), `Gen
   - Live toggles for Fog of War shroud, Real-time Shadows, Retail W3D model streaming, and Health Bar mode
   - Real-time Sun azimuth/elevation/intensity, Ambient, Fog, Camera FOV, Free-Cam unclamp
   - Water optics sliders (Caustics, Shore Foam, Clarity, Wave Speed)
-  - ACES + sRGB Post-Processing controls (Exposure, Contrast, Saturation, Vignette)
+  - Filmic color, exposure, contrast, saturation, vignette, contact shading and FXAA
 - **W3D Asset Lab tab**:
   - Search and load **any retail W3D model** from `W3DZH.big` onto an isolated turntable
   - Switch House Color faction swatches (`ZHC*` 16-step luminance ramp + `HOUSECOLOR*` vertex tinting)

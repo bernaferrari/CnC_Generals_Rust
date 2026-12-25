@@ -14,6 +14,10 @@ import type {
   WireWorld,
 } from '../../protocol/types.ts';
 
+type ParticleKind = 'smoke' | 'dust' | 'debris' | 'flame' | 'flash' | 'spark';
+type SpriteKind = 'smoke' | 'glow' | 'beam';
+const MAX_PARTICLES = 600;
+
 interface LiveParticle {
   x: number;
   y: number;
@@ -25,22 +29,117 @@ interface LiveParticle {
   life: number;
   sizeStart: number;
   sizeEnd: number;
-  color: THREE.Color;
-  additive: boolean;
+  kind: ParticleKind;
+  rotation: number;
+  depth: number;
 }
 
-const MAX_PARTICLES = 600;
+// A soft-edged beam cross section, a hot core with a wide halo, and a
+// billowing silhouette for alpha-blended dust. No canvas needed.
+function spriteTexture(kind: SpriteKind): THREE.DataTexture {
+  const n = 64;
+  const width = kind === 'beam' ? 1 : n;
+  const bytes = new Uint8Array(width * n * 4).fill(255);
+  for (let y = 0; y < n; y++) {
+    for (let x = 0; x < width; x++) {
+      const u = (x + 0.5) * 2 / width - 1;
+      const v = (y + 0.5) * 2 / n - 1;
+      const r2 = u * u + v * v;
+      const index = (y * width + x) * 4;
+      let opacity: number;
+      if (kind === 'smoke') {
+        const curl = Math.sin(7 * u + 2 * Math.cos(v * 8)) * Math.cos(9 * v + u * 5)
+          + 0.5 * Math.sin(u * 15 - v * 11) * Math.cos(v * 17 + u * 12);
+        opacity = (1 - THREE.MathUtils.smoothstep(r2 + 0.11 * curl, 0.04, 0.92))
+          * (0.75 + 0.15 * curl);
+      } else if (kind === 'glow') {
+        opacity = (0.68 * Math.exp(-8 * r2) + 0.32 * Math.exp(-2 * r2)) * Math.max(0, 1 - r2);
+      } else {
+        opacity = Math.max(0, 1 - v * v) ** 2;
+      }
+      bytes[index + 3] = Math.round(255 * opacity);
+    }
+  }
+  const tex = new THREE.DataTexture(bytes, width, n);
+  tex.magFilter = THREE.LinearFilter;
+  tex.minFilter = THREE.LinearMipmapLinearFilter;
+  tex.generateMipmaps = true;
+  tex.needsUpdate = true;
+  return tex;
+}
+
+class SpriteBatch {
+  readonly mesh: THREE.InstancedMesh<THREE.PlaneGeometry, THREE.MeshBasicMaterial>;
+  private readonly colors: THREE.InstancedBufferAttribute;
+
+  constructor(kind: SpriteKind, readonly capacity: number) {
+    const geometry = new THREE.PlaneGeometry();
+    // Instance RGBA (instead of Three's RGB instanceColor) lets smoke fade
+    // without darkening its albedo or forcing it through additive blending.
+    this.colors = new THREE.InstancedBufferAttribute(new Float32Array(capacity * 4), 4);
+    this.colors.setUsage(THREE.DynamicDrawUsage);
+    geometry.setAttribute('color', this.colors);
+    const material = new THREE.MeshBasicMaterial({
+      map: spriteTexture(kind),
+      vertexColors: true,
+      transparent: true,
+      depthWrite: false,
+      blending: kind === 'smoke' ? THREE.NormalBlending : THREE.AdditiveBlending,
+      side: kind === 'beam' ? THREE.DoubleSide : THREE.FrontSide,
+      forceSinglePass: true,
+    });
+    this.mesh = new THREE.InstancedMesh(geometry, material, capacity);
+    this.mesh.name = 'vfx-' + kind;
+    this.mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    this.mesh.frustumCulled = false;
+    this.mesh.renderOrder = kind === 'beam' ? 5 : kind === 'glow' ? 4 : 3;
+    this.mesh.count = 0;
+    this.mesh.visible = false;
+  }
+
+  add(matrix: THREE.Matrix4, r: number, g: number, b: number, alpha: number): void {
+    const i = this.mesh.count++;
+    this.mesh.setMatrixAt(i, matrix);
+    this.colors.setXYZW(i, r, g, b, alpha);
+  }
+
+  flush(): void {
+    this.mesh.visible = this.mesh.count > 0;
+    if (!this.mesh.visible) return;
+    for (const attr of [this.mesh.instanceMatrix, this.colors]) {
+      attr.clearUpdateRanges();
+      attr.addUpdateRange(0, attr.itemSize * this.mesh.count);
+      attr.needsUpdate = true;
+    }
+  }
+
+  dispose(): void {
+    this.mesh.removeFromParent();
+    this.mesh.dispose();
+    this.mesh.geometry.dispose();
+    this.mesh.material.map?.dispose();
+    this.mesh.material.dispose();
+  }
+}
 
 export class VfxRenderer {
   readonly group = new THREE.Group();
   private skyMesh: THREE.Mesh | null = null;
   useStandardMaterials = false;
-  private particles: LiveParticle[] = [];
-  private readonly particleMesh: THREE.InstancedMesh;
+  private readonly particles: LiveParticle[] = [];
+  private readonly smoke = new SpriteBatch('smoke', MAX_PARTICLES);
+  private readonly glow = new SpriteBatch('glow', MAX_PARTICLES);
+  private beams = new SpriteBatch('beam', 64);
+  private readonly translucent: LiveParticle[] = [];
   private readonly dummy = new THREE.Object3D();
-  private readonly tempColor = new THREE.Color();
-  private readonly laserGroup = new THREE.Group();
+  private readonly beamDir = new THREE.Vector3();
+  private readonly beamSide = new THREE.Vector3();
+  private readonly eye = new THREE.Vector3();
+  private readonly mid = new THREE.Vector3();
+  private readonly beamMatrix = new THREE.Matrix4();
   private readonly projectileGroup = new THREE.Group();
+  private readonly activeProjIds = new Set<number>();
+  private readonly lookTarget = new THREE.Vector3();
   private readonly projGeo = new THREE.ConeGeometry(1.1, 4.8, 6);
   private readonly projMat = new THREE.MeshBasicMaterial({ color: 0xffe08a });
   private readonly projHandles = new Map<number, { key: string; handle: InstancedW3DHandle }>();
@@ -53,31 +152,15 @@ export class VfxRenderer {
     this.group.name = 'vfx-root';
     this.projGeo.rotateX(Math.PI / 2);
 
-    const spriteTex = this.createSoftSpriteTexture();
-    const quad = new THREE.PlaneGeometry(1, 1);
-    const mat = new THREE.MeshBasicMaterial({
-      map: spriteTex,
-      transparent: true,
-      depthWrite: false,
-      blending: THREE.AdditiveBlending,
-      vertexColors: false,
-    });
-    this.particleMesh = new THREE.InstancedMesh(quad, mat, MAX_PARTICLES);
-    this.particleMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
-    this.particleMesh.frustumCulled = false;
-    this.particleMesh.renderOrder = 3;
-    for (let i = 0; i < MAX_PARTICLES; i++) {
-      this.particleMesh.setColorAt(i, new THREE.Color(0, 0, 0));
-    }
-
-    this.group.add(this.laserGroup, this.projectileGroup, this.particleMesh);
+    this.group.add(this.beams.mesh, this.projectileGroup, this.smoke.mesh, this.glow.mesh);
   }
 
   get particleCount(): number {
     return this.particles.length;
   }
 
-  buildSky(world: WireWorld): void {
+  buildSky(world: WireWorld, sunDirection: THREE.Vector3): void {
+    this.resetEffects();
     if (this.skyMesh) {
       this.group.remove(this.skyMesh);
       this.skyMesh.geometry.dispose();
@@ -98,7 +181,7 @@ export class VfxRenderer {
       uniforms: {
         uTop: { value: topColor },
         uHorizon: { value: horizonColor },
-        uSunDir: { value: new THREE.Vector3(...world.lighting.sunDirection).normalize() },
+        uSunDir: { value: sunDirection },
         uSunColor: { value: new THREE.Vector3(...world.lighting.sunColor) },
       },
       vertexShader: /* glsl */ `
@@ -121,8 +204,9 @@ export class VfxRenderer {
           float sunDot = max(dot(normalize(vDir), normalize(uSunDir)), 0.0);
           sky += uSunColor * pow(sunDot, 160.0) * 0.85;
           sky += uSunColor * pow(sunDot, 14.0) * 0.16;
-          sky = pow(max(sky, vec3(0.0)), vec3(2.2));
           gl_FragColor = vec4(sky, 1.0);
+          #include <tonemapping_fragment>
+          #include <colorspace_fragment>
         }
       `,
     });
@@ -133,73 +217,116 @@ export class VfxRenderer {
 
   ingestEvents(events: WireEvent[], systems: WireParticleSystem[], dt: number): void {
     for (const ev of events) {
-      if (ev.kind === 'particleSpawned' && ev.position) {
-        this.spawnBurst(ev.position[0], ev.position[1], ev.position[2], 20, ev.templateName ?? '');
-      }
+      if (ev.kind === 'particleSpawned' && ev.position) this.spawnBurst(...ev.position, 20, ev.templateName ?? '');
     }
 
     this.emitterAccum += dt;
-    if (this.emitterAccum >= 0.08) {
-      this.emitterAccum = 0;
-      for (const sys of systems) {
-        if (!sys.active) continue;
-        const lower = `${sys.kind} ${sys.templateName}`.toLowerCase();
-        const isFire = lower.includes('fire') || lower.includes('burn') || lower.includes('expl');
-        this.spawnParticle(
-          sys.position[0] + (Math.random() - 0.5) * 6,
-          sys.position[1] + Math.random() * 4,
-          sys.position[2] + (Math.random() - 0.5) * 6,
-          (Math.random() - 0.5) * 5,
-          10 + Math.random() * 14,
-          (Math.random() - 0.5) * 5,
-          isFire ? 0.75 + Math.random() * 0.45 : 1.1 + Math.random() * 0.6,
-          isFire ? 5 : 4,
-          isFire ? 14 : 18,
-          isFire ? new THREE.Color(1.0, 0.48, 0.12) : new THREE.Color(0.45, 0.46, 0.48),
-          isFire,
-        );
+    if (this.emitterAccum < 0.08) return;
+    this.emitterAccum %= 0.08;
+    for (const sys of systems) {
+      if (!sys.active) continue;
+      const label = sys.kind + ' ' + sys.templateName;
+      const dust = /dust|sand|dirt/i.test(label);
+      const fire = !dust && !/smoke/i.test(label) && /fire|burn|expl|flame/i.test(label);
+      const [x, y, z] = sys.position;
+      const jitter = () => (Math.random() - 0.5) * 6;
+      if (fire) {
+        this.spawnParticle('flame', x + jitter(), y + 2, z + jitter(), jitter(), 14 + Math.random() * 9, jitter(), 0.62, 13, 3);
+        if (Math.random() < 0.35) this.spawnParticle('spark', x, y + 4, z, jitter() * 3, 28, jitter() * 3, 0.63, 1.6, 0.3);
+        if (Math.random() > 0.45) continue;
       }
+      this.spawnParticle(dust ? 'dust' : 'smoke', x + jitter(), y + (fire ? 10 : 2), z + jitter(),
+        jitter() + 3, dust ? 3 : 11 + Math.random() * 7, jitter(), dust ? 0.7 : 1.9, 5, dust ? 13 : 24);
     }
   }
 
   spawnBurst(x: number, y: number, z: number, count: number, label = ''): void {
-    const isDust = label.toLowerCase().includes('dust');
+    const dust = /dust|sand|dirt/i.test(label);
+    const smoke = /smoke|steam/i.test(label);
+    const debris = /debris|rubble/i.test(label);
+    const sparks = /spark/i.test(label);
     for (let i = 0; i < count; i++) {
       const theta = Math.random() * Math.PI * 2;
-      const spd = 8 + Math.random() * 28;
-      this.spawnParticle(
-        x,
-        y,
-        z,
-        Math.cos(theta) * spd,
-        10 + Math.random() * 26,
-        Math.sin(theta) * spd,
-        0.55 + Math.random() * 0.6,
-        isDust ? 4 : 6,
-        isDust ? 18 : 22,
-        isDust ? new THREE.Color(0.65, 0.58, 0.48) : new THREE.Color(1.0, 0.45 + Math.random() * 0.35, 0.12),
-        !isDust,
-      );
+      const speed = 8 + Math.random() * 26;
+      const vx = Math.cos(theta) * speed;
+      const vz = Math.sin(theta) * speed;
+      const vy = 8 + Math.random() * 25;
+      if (dust || smoke || debris) {
+        this.spawnParticle(dust ? 'dust' : debris ? 'debris' : 'smoke', x, y, z, vx * 0.62, dust ? vy * 0.35 : vy, vz * 0.62,
+          0.65 + Math.random() * 0.75, debris ? 3 : 6, debris ? 1.5 : 21);
+      } else if (sparks || i % 4 === 1) {
+        this.spawnParticle('spark', x, y, z, vx * 2.4, vy * 1.6, vz * 2.4, 0.24 + Math.random() * 0.38, 2, 0.3);
+      } else if (i === 0) {
+        this.spawnParticle('flash', x, y, z, 0, 0, 0, 0.19, 18, 52);
+      } else if (i % 3 === 0) {
+        this.spawnParticle('smoke', x, y, z, vx * 0.55, vy * 0.7, vz * 0.55, 1.35 + Math.random() * 0.6, 7, 26);
+      } else {
+        this.spawnParticle('flame', x, y, z, vx, vy, vz, 0.40 + Math.random() * 0.45, 14, 22);
+      }
     }
   }
 
   private spawnParticle(
-    x: number,
-    y: number,
-    z: number,
-    vx: number,
-    vy: number,
-    vz: number,
-    life: number,
-    sizeStart: number,
-    sizeEnd: number,
-    color: THREE.Color,
-    additive: boolean,
+    kind: ParticleKind, x: number, y: number, z: number, vx: number, vy: number, vz: number,
+    life: number, sizeStart: number, sizeEnd: number,
   ): void {
-    if (this.particles.length >= MAX_PARTICLES) {
-      this.particles.shift();
+    if (this.particles.length >= MAX_PARTICLES) this.particles.shift();
+    this.particles.push({ kind, x, y, z, vx, vy, vz, age: 0, life, sizeStart, sizeEnd, rotation: Math.random() * 6.28, depth: 0 });
+  }
+
+  private updateParticles(dt: number, camera: THREE.Camera): void {
+    this.glow.mesh.count = this.smoke.mesh.count = 0;
+    this.translucent.length = 0;
+    let live = 0;
+    const view = camera.matrixWorldInverse.elements;
+    for (const p of this.particles) {
+      p.age += dt;
+      if (p.age >= p.life) continue;
+      this.particles[live++] = p;
+      p.x += p.vx * dt;
+      p.y += p.vy * dt;
+      p.z += p.vz * dt;
+      const t = p.age / p.life;
+      const size = p.sizeStart + (p.sizeEnd - p.sizeStart) * t;
+      if (p.kind === 'spark' || p.kind === 'debris') p.vy -= 65 * dt;
+      if (p.kind === 'smoke' || p.kind === 'dust' || p.kind === 'debris') {
+        p.depth = view[2] * p.x + view[6] * p.y + view[10] * p.z;
+        this.translucent.push(p);
+        continue;
+      }
+
+      this.dummy.position.set(p.x, p.y, p.z);
+      this.dummy.quaternion.copy(camera.quaternion);
+      if (p.kind === 'spark') {
+        const dx = view[0] * p.vx + view[4] * p.vy + view[8] * p.vz;
+        const dy = view[1] * p.vx + view[5] * p.vy + view[9] * p.vz;
+        this.dummy.rotateZ(Math.atan2(dy, dx));
+        this.dummy.scale.set(size + Math.min(8, Math.hypot(dx, dy) * 0.11), size, 1);
+      } else {
+        this.dummy.scale.set(size, size * (p.kind === 'flash' ? 1 : 1.25), 1);
+      }
+      this.dummy.updateMatrix();
+      const hot = (1 - t) ** 2;
+      if (p.kind === 'flash') this.glow.add(this.dummy.matrix, 6, 3.7, 1.7, hot);
+      else this.glow.add(this.dummy.matrix, 2.1 + hot * 1.8, 0.09 + hot * 1.4, hot * 0.34, 1 - t);
     }
-    this.particles.push({ x, y, z, vx, vy, vz, age: 0, life, sizeStart, sizeEnd, color, additive });
+    this.particles.length = live;
+    this.translucent.sort((a, b) => a.depth - b.depth);
+    for (const p of this.translucent) {
+      const t = p.age / p.life;
+      const size = p.sizeStart + (p.sizeEnd - p.sizeStart) * t;
+      const opacity = Math.min(1, t * 6) * (1 - t) ** 1.45;
+      this.dummy.position.set(p.x, p.y, p.z);
+      this.dummy.quaternion.copy(camera.quaternion);
+      this.dummy.rotateZ(p.rotation + t * (p.kind === 'debris' ? 8 : 0.65));
+      this.dummy.scale.set(size, size * (p.kind === 'debris' ? 0.48 : 1), 1);
+      this.dummy.updateMatrix();
+      if (p.kind === 'dust') this.smoke.add(this.dummy.matrix, 0.42, 0.30, 0.18, opacity * 0.48);
+      else if (p.kind === 'debris') this.smoke.add(this.dummy.matrix, 0.075, 0.052, 0.04, opacity);
+      else this.smoke.add(this.dummy.matrix, 0.085 + t * 0.15, 0.08 + t * 0.15, 0.085 + t * 0.15, opacity * 0.83);
+    }
+    this.glow.flush();
+    this.smoke.flush();
   }
 
   update(
@@ -210,71 +337,54 @@ export class VfxRenderer {
     streams: WireProjectileStream[],
     projectiles: WireProjectile[],
   ): void {
-    // Update particles
-    for (let i = this.particles.length - 1; i >= 0; i--) {
-      const p = this.particles[i];
-      p.age += dt;
-      if (p.age >= p.life) {
-        this.particles.splice(i, 1);
-        continue;
-      }
-      p.x += p.vx * dt;
-      p.y += p.vy * dt;
-      p.z += p.vz * dt;
-      p.vy -= 4.5 * dt;
+    this.skyMesh?.position.copy(camera.position);
+    this.updateParticles(dt, camera);
+    let needed = sceneLines.length;
+    for (const beam of lasers) needed += Math.max(1, beam.segments.length) * (beam.softEdge ? 2 : 1);
+    for (const stream of streams) needed += Math.max(0, stream.points.length - 1);
+    if (needed > this.beams.capacity) {
+      this.beams.dispose();
+      this.beams = new SpriteBatch('beam', THREE.MathUtils.ceilPowerOfTwo(needed));
+      this.group.add(this.beams.mesh);
     }
-
-    const q = camera.quaternion;
-    for (let i = 0; i < MAX_PARTICLES; i++) {
-      if (i < this.particles.length) {
-        const p = this.particles[i];
-        const t = p.age / p.life;
-        const size = p.sizeStart + (p.sizeEnd - p.sizeStart) * t;
-        const fade = Math.sin(t * Math.PI);
-        this.dummy.position.set(p.x, p.y, p.z);
-        this.dummy.quaternion.copy(q);
-        this.dummy.scale.setScalar(size);
-        this.dummy.updateMatrix();
-        this.particleMesh.setMatrixAt(i, this.dummy.matrix);
-        this.tempColor.copy(p.color).multiplyScalar(fade * (p.additive ? 1.15 : 0.75));
-        this.particleMesh.setColorAt(i, this.tempColor);
-      } else {
-        this.dummy.position.set(0, -9999, 0);
-        this.dummy.scale.setScalar(0.001);
-        this.dummy.updateMatrix();
-        this.particleMesh.setMatrixAt(i, this.dummy.matrix);
-      }
-    }
-    this.particleMesh.instanceMatrix.needsUpdate = true;
-    if (this.particleMesh.instanceColor) this.particleMesh.instanceColor.needsUpdate = true;
-
-    // Rebuild transient beam/laser/stream/projectile geometry cleanly each frame.
-    this.clearDynamicGroup(this.laserGroup);
+    this.beams.mesh.count = 0;
     for (const beam of lasers) {
-      this.addBeam(beam.from, beam.to, beam.innerColor, beam.softEdge?.innerWidth ?? 1.8);
-      if (beam.softEdge) {
-        this.addBeam(beam.from, beam.to, beam.softEdge.outerColor, beam.softEdge.outerWidth);
+      const inner = beam.softEdge?.innerWidth ?? 1.8;
+      if (beam.segments.length) {
+        for (const s of beam.segments) {
+          this.addBeam(camera, s.start, s.end, beam.innerColor, s.width || inner);
+          if (beam.softEdge) this.addBeam(camera, s.start, s.end, beam.softEdge.outerColor, beam.softEdge.outerWidth);
+        }
+      } else {
+        this.addBeam(camera, beam.from, beam.to, beam.innerColor, inner);
+        if (beam.softEdge) this.addBeam(camera, beam.from, beam.to, beam.softEdge.outerColor, beam.softEdge.outerWidth);
       }
     }
-    for (const line of sceneLines) {
-      this.addBeam(line.start, line.end, line.color, Math.max(0.8, line.width));
-    }
+    for (const line of sceneLines) this.addBeam(camera, line.start, line.end, line.color, line.width);
     for (const stream of streams) {
       for (let i = 0; i < stream.points.length - 1; i++) {
-        this.addBeam(stream.points[i], stream.points[i + 1], [1.0, 0.85, 0.55, 0.75], Math.max(0.8, stream.width));
+        this.addBeam(camera, stream.points[i], stream.points[i + 1], [1, 0.85, 0.55, 0.75], stream.width);
       }
     }
+    this.beams.flush();
 
-    this.clearDynamicGroup(this.projectileGroup);
-    const activeProjIds = new Set<number>();
-    const lookTarget = new THREE.Vector3();
+    let fallbackCount = 0;
+    const activeProjIds = this.activeProjIds;
+    activeProjIds.clear();
+    const lookTarget = this.lookTarget;
     for (const pr of projectiles) {
       if (pr.modelHidden) continue;
-      activeProjIds.add(pr.id);
+
       const modelKey = pr.modelKey?.trim() ?? '';
       if (this.modelCache && modelKey) {
         const lowerKey = modelKey.toLowerCase();
         const existing = this.projHandles.get(pr.id);
+        if (existing && existing.key !== lowerKey) {
+          this.group.remove(existing.handle.root);
+          existing.handle.dispose();
+          this.projHandles.delete(pr.id);
+        }
+        activeProjIds.add(pr.id);
         if (existing && existing.key === lowerKey) {
           existing.handle.root.position.set(pr.position[0], pr.position[1], pr.position[2]);
           lookTarget.set(
@@ -312,14 +422,21 @@ export class VfxRenderer {
           });
         }
       }
-      const m = new THREE.Mesh(this.projGeo, this.projMat);
+      let m = this.projectileGroup.children[fallbackCount++];
+      if (!m) {
+        m = new THREE.Mesh(this.projGeo, this.projMat);
+        this.projectileGroup.add(m);
+      }
+      m.visible = true;
       m.position.set(pr.position[0], pr.position[1], pr.position[2]);
       m.lookAt(
         pr.position[0] + pr.velocity[0],
         pr.position[1] + pr.velocity[1],
         pr.position[2] + pr.velocity[2],
       );
-      this.projectileGroup.add(m);
+    }
+    for (let i = fallbackCount; i < this.projectileGroup.children.length; i++) {
+      this.projectileGroup.children[i].visible = false;
     }
     for (const [id, entry] of this.projHandles) {
       if (!activeProjIds.has(id)) {
@@ -331,73 +448,48 @@ export class VfxRenderer {
   }
 
   private addBeam(
+    camera: THREE.Camera,
     from: [number, number, number],
     to: [number, number, number],
     color: [number, number, number, number],
     width: number,
   ): void {
-    const a = new THREE.Vector3(...from);
-    const b = new THREE.Vector3(...to);
-    const len = a.distanceTo(b);
-    if (len < 0.2) return;
-    const geo = new THREE.CylinderGeometry(width * 0.45, width * 0.45, len, 6, 1, true);
-    const mat = new THREE.MeshBasicMaterial({
-      color: new THREE.Color(color[0], color[1], color[2]),
-      transparent: true,
-      opacity: Math.max(0.2, Math.min(1, color[3])),
-      blending: THREE.AdditiveBlending,
-      depthWrite: false,
-      side: THREE.DoubleSide,
-    });
-    const mesh = new THREE.Mesh(geo, mat);
-    mesh.position.copy(a).add(b).multiplyScalar(0.5);
-    const dir = b.clone().sub(a).normalize();
-    mesh.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir);
-    mesh.renderOrder = 4;
-    this.laserGroup.add(mesh);
+    if (color[3] <= 0 || width <= 0) return;
+    const mid = this.mid.set(...from);
+    const dir = this.beamDir.set(...to).sub(mid);
+    if (dir.lengthSq() < 0.0001) return;
+    mid.addScaledVector(dir, 0.5);
+    const eye = this.eye.copy(camera.position).sub(mid).normalize();
+    const side = this.beamSide.crossVectors(dir, eye);
+    if (side.lengthSq() < 1e-8) side.setFromMatrixColumn(camera.matrixWorld, 0);
+    side.normalize().multiplyScalar(width * 1.5);
+    this.beamMatrix.makeBasis(dir, side, eye).setPosition(mid);
+    this.beams.add(this.beamMatrix, ...color);
   }
 
-  private clearDynamicGroup(g: THREE.Group): void {
-    while (g.children.length > 0) {
-      const child = g.children.pop()!;
-      if (child instanceof THREE.Mesh) {
-        if (child.geometry !== this.projGeo) child.geometry.dispose();
-        if (child.material !== this.projMat) (child.material as THREE.Material).dispose();
-      }
+  resetEffects(): void {
+    this.particles.length = this.translucent.length = 0;
+    this.emitterAccum = 0;
+    for (const batch of [this.smoke, this.glow, this.beams]) {
+      batch.mesh.count = 0;
+      batch.flush();
     }
-  }
-
-  private createSoftSpriteTexture(): THREE.CanvasTexture {
-    const size = 64;
-    const canvas = document.createElement('canvas');
-    canvas.width = size;
-    canvas.height = size;
-    const ctx = canvas.getContext('2d')!;
-    const grad = ctx.createRadialGradient(size / 2, size / 2, 2, size / 2, size / 2, size / 2);
-    grad.addColorStop(0, 'rgba(255,255,255,1)');
-    grad.addColorStop(0.45, 'rgba(255,255,255,0.65)');
-    grad.addColorStop(1, 'rgba(255,255,255,0)');
-    ctx.fillStyle = grad;
-    ctx.fillRect(0, 0, size, size);
-    const tex = new THREE.CanvasTexture(canvas);
-    tex.needsUpdate = true;
-    return tex;
-  }
-
-  dispose(): void {
-    this.clearDynamicGroup(this.laserGroup);
-    this.clearDynamicGroup(this.projectileGroup);
+    this.projectileGroup.clear();
     for (const entry of this.projHandles.values()) {
       this.group.remove(entry.handle.root);
       entry.handle.dispose();
     }
     this.projHandles.clear();
+    this.activeProjIds.clear();
+  }
+
+  dispose(): void {
+    this.resetEffects();
     this.projGeo.dispose();
     this.projMat.dispose();
-    this.particleMesh.geometry.dispose();
-    const pm = this.particleMesh.material as THREE.MeshBasicMaterial;
-    pm.map?.dispose();
-    pm.dispose();
+    this.smoke.dispose();
+    this.glow.dispose();
+    this.beams.dispose();
     if (this.skyMesh) {
       this.skyMesh.geometry.dispose();
       (this.skyMesh.material as THREE.Material).dispose();

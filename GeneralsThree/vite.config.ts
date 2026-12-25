@@ -2,6 +2,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { defineConfig, type Plugin } from 'vite';
 
+const bridgePort = Number(process.env.BRIDGE_PORT || 4177);
+
 const MIME_BY_EXT: Record<string, string> = {
   '.json': 'application/json; charset=utf-8',
   '.png': 'image/png',
@@ -61,11 +63,11 @@ export default defineConfig({
     strictPort: false,
     proxy: {
       '/api': {
-        target: 'http://127.0.0.1:4177',
+        target: `http://127.0.0.1:${bridgePort}`,
         changeOrigin: true,
       },
       '/ws': {
-        target: 'ws://127.0.0.1:4177',
+        target: `ws://127.0.0.1:${bridgePort}`,
         ws: true,
       },
     },

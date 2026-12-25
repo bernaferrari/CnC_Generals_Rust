@@ -126,6 +126,11 @@ export class PrototypeInspector {
             <span>Enable Post Pass</span>
             <input type="checkbox" id="insp-post" checked />
           </div>
+          <div class="insp-check">
+            <span>Edge smoothing (FXAA)</span>
+            <input type="checkbox" id="insp-fxaa" checked />
+          </div>
+          ${this.slider('insp-ao', 'Contact shading', 0, 1.5, 0.05, renderer.post.settings.occlusion)}
           ${this.slider('insp-exposure', 'Exposure', 0.4, 2.2, 0.05, renderer.post.settings.exposure)}
           ${this.slider('insp-contrast', 'Contrast', 0.6, 1.6, 0.02, renderer.post.settings.contrast)}
           ${this.slider('insp-sat', 'Saturation', 0, 2.0, 0.02, renderer.post.settings.saturation)}
@@ -200,6 +205,15 @@ export class PrototypeInspector {
 
     this.wireControls();
     this.buildSwatches();
+  }
+
+  syncLighting(): void {
+    const { sunAzimuthDeg, sunElevationDeg, fogEnabled } = this.renderer.lighting;
+    for (const [id, value] of [['insp-sun-az', sunAzimuthDeg], ['insp-sun-el', sunElevationDeg]] as const) {
+      this.panel.querySelector<HTMLInputElement>(`#${id}`)!.value = String(value);
+      this.panel.querySelector(`#${id}-val`)!.textContent = `${value}°`;
+    }
+    this.panel.querySelector<HTMLInputElement>('#insp-fog')!.checked = fogEnabled;
   }
 
   private slider(id: string, label: string, min: number, max: number, step: number, val: number, unit = ''): string {
@@ -331,6 +345,10 @@ export class PrototypeInspector {
     this.bindSlider('insp-clarity', (v) => { this.renderer.water.settings.clarity = v; });
     this.bindSlider('insp-waves', (v) => { this.renderer.water.settings.waveSpeed = v; });
 
+    this.panel.querySelector<HTMLInputElement>('#insp-fxaa')!.addEventListener('change', (e) => {
+      this.renderer.post.settings.antialias = (e.target as HTMLInputElement).checked;
+    });
+    this.bindSlider('insp-ao', (v) => { this.renderer.post.settings.occlusion = v; });
     this.bindSlider('insp-exposure', (v) => { this.renderer.post.settings.exposure = v; });
     this.bindSlider('insp-contrast', (v) => { this.renderer.post.settings.contrast = v; });
     this.bindSlider('insp-sat', (v) => { this.renderer.post.settings.saturation = v; });

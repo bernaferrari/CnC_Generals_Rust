@@ -17,7 +17,7 @@ export class RtsCameraController {
 
   yaw = 0.0; // radians, 0 looks toward -Z from +Z
   pitch = 0.72; // radians above horizontal (approx 41 deg classic Generals pitch)
-  distance = 285;
+  distance = 415;
   fov = 38;
   minDistance = 45;
   maxDistance = 950;
@@ -73,7 +73,7 @@ export class RtsCameraController {
   resetCamera(defaultPos?: [number, number, number] | null): void {
     this.yaw = 0;
     this.pitch = 0.72;
-    this.distance = 285;
+    this.distance = 415;
     if (defaultPos) {
       this.focusAt(defaultPos[0], defaultPos[2]);
     } else {

@@ -595,7 +595,7 @@ fn parse_object_ini_models(
             continue;
         };
         if current_obj.is_none() {
-            if head.eq_ignore_ascii_case("Object") {
+            if head.eq_ignore_ascii_case("Object") || head.eq_ignore_ascii_case("ObjectReskin") {
                 current_obj = parts.next().map(|s| s.to_ascii_lowercase());
                 depth = 1;
                 in_tree_draw = false;
@@ -634,7 +634,10 @@ fn parse_object_ini_models(
             || head.eq_ignore_ascii_case("ModelConditionState")
         {
             depth += 1;
-            if head.eq_ignore_ascii_case("DefaultConditionState") {
+            if head.eq_ignore_ascii_case("DefaultConditionState")
+                || (head.eq_ignore_ascii_case("ConditionState")
+                    && line.split_once('=').is_some_and(|(_, state)| state.trim().eq_ignore_ascii_case("NONE")))
+            {
                 in_default_state = true;
             }
             continue;
@@ -771,6 +774,67 @@ fn compute_bind_global_render_matrices(model: &W3DModel) -> Option<WireW3DHierar
     })
 }
 
+// MeshModelClass::read_texture_ids (meshmdlio.cpp) accepts a single texture
+// or one ID per polygon. Preserve the HLOD child name on every part so one
+// visibility or bone binding continues to address the entire source mesh.
+struct TexturePart<'a> {
+    texture: Option<&'a str>,
+    vertices: Vec<usize>,
+    indices: Vec<u32>,
+}
+
+fn texture_parts<'a>(mesh: &'a W3DMesh, fallback: Option<&'a str>) -> Vec<TexturePart<'a>> {
+    let ids = mesh
+        .per_pass_stage_texture_ids
+        .first()
+        .and_then(|stages| stages.first())
+        .map_or(&[][..], Vec::as_slice);
+    let resolve = |id| match id {
+        u32::MAX => None, // explicitly untextured polygon
+        _ => mesh.texture_name_from_library(id).or(fallback),
+    };
+    if ids.len() <= 1 || ids.len() * 3 != mesh.indices.len() {
+        let texture = match ids {
+            [id] => resolve(*id),
+            _ => fallback,
+        };
+        return vec![TexturePart {
+            texture,
+            vertices: (0..mesh.vertices.len()).collect(),
+            indices: mesh.indices.clone(),
+        }];
+    }
+
+    // Partition in first-use order and compact all vertex channels together.
+    // Copying a whole building for every sign, roof and window would also
+    // leave the part bounds (used for culling and picking) artificially large.
+    let mut parts = Vec::new();
+    let mut slots = HashMap::new();
+    let mut remap = HashMap::new();
+    for (&id, triangle) in ids.iter().zip(mesh.indices.chunks_exact(3)) {
+        if triangle.iter().any(|&i| i as usize >= mesh.vertices.len()) {
+            continue;
+        }
+        let slot = *slots.entry(id).or_insert_with(|| {
+            parts.push(TexturePart {
+                texture: resolve(id),
+                vertices: Vec::new(),
+                indices: Vec::new(),
+            });
+            parts.len() - 1
+        });
+        let part = &mut parts[slot];
+        for &i in triangle {
+            let index = *remap.entry((id, i)).or_insert_with(|| {
+                part.vertices.push(i as usize);
+                (part.vertices.len() - 1) as u32
+            });
+            part.indices.push(index);
+        }
+    }
+    parts
+}
+
 fn serialize_w3d_model(model: &W3DModel, resolved_from: &str, name: &str) -> WireW3DModel {
     let mut bounds_min = Vec3::splat(f32::INFINITY);
     let mut bounds_max = Vec3::splat(f32::NEG_INFINITY);
@@ -821,11 +885,6 @@ fn serialize_w3d_model(model: &W3DModel, resolved_from: &str, name: &str) -> Wir
         }
 
         let vcount = mesh.vertices.len();
-        let mut positions = Vec::with_capacity(vcount * 3);
-        let mut normals = Vec::with_capacity(vcount * 3);
-        let mut uvs = Vec::with_capacity(vcount * 2);
-        let mut colors = Vec::with_capacity(vcount * 4);
-
         let stage0_uvs = mesh
             .stage_texcoords
             .first()
@@ -835,23 +894,6 @@ fn serialize_w3d_model(model: &W3DModel, resolved_from: &str, name: &str) -> Wir
             .iter()
             .all(|v| v.uv[0] == 0.0 && v.uv[1] == 0.0);
 
-        for (i, v) in mesh.vertices.iter().enumerate() {
-            positions.extend_from_slice(&v.position);
-            normals.extend_from_slice(&v.normal);
-            let uv = if vert_uvs_all_zero {
-                stage0_uvs.map_or(v.uv, |s| s[i])
-            } else {
-                v.uv
-            };
-            uvs.extend_from_slice(&uv);
-            colors.extend_from_slice(&v.color);
-            let p = Vec3::from_array(v.position);
-            if p.is_finite() {
-                bounds_min = bounds_min.min(p);
-                bounds_max = bounds_max.max(p);
-            }
-        }
-
         let geom_type = mesh.source_attributes & W3D_MESH_FLAG_GEOMETRY_TYPE_MASK;
         let is_skin = geom_type == W3D_MESH_FLAG_GEOMETRY_TYPE_SKIN
             || mesh.vertex_influences.as_ref().is_some_and(|v| v.len() == vcount);
@@ -859,19 +901,6 @@ fn serialize_w3d_model(model: &W3DModel, resolved_from: &str, name: &str) -> Wir
         let is_camera_oriented = geom_type == W3D_MESH_FLAG_GEOMETRY_TYPE_CAMERA_ORIENTED;
         let is_two_sided = mesh.is_source_two_sided()
             || (mesh.source_attributes & W3D_MESH_FLAG_TWO_SIDED) != 0;
-
-        let bone_indices_b64 = if is_skin {
-            mesh.vertex_influences.as_ref().and_then(|infs| {
-                if infs.len() == vcount {
-                    let indices: Vec<u16> = infs.iter().map(|i| i.bone_idx).collect();
-                    Some(u16_slice_b64(&indices))
-                } else {
-                    None
-                }
-            })
-        } else {
-            None
-        };
 
         let is_env_tex = |s: &str| {
             let lower = s.trim().to_ascii_lowercase();
@@ -903,9 +932,6 @@ fn serialize_w3d_model(model: &W3DModel, resolved_from: &str, name: &str) -> Wir
                     .filter(|s| !s.trim().is_empty() && !s.eq_ignore_ascii_case("none"))
             });
 
-        let uses_zhc_texture = tex_name
-            .as_deref()
-            .is_some_and(texture_uses_house_color_remap);
         let is_house_color_mesh = mesh_uses_house_color_vertex_material(&mesh.name);
 
         let local_transform = if mesh.vertices_in_render_space {
@@ -914,42 +940,80 @@ fn serialize_w3d_model(model: &W3DModel, resolved_from: &str, name: &str) -> Wir
             w3d_matrix_to_render_basis(mesh.transform)
         };
 
-        meshes.push(WireW3DMesh {
-            name: mesh.name.clone(),
-            container_name: mesh.container_name.clone(),
-            vertex_count: vcount,
-            index_count: mesh.indices.len(),
-            positions_b64: f32_slice_b64(&positions),
-            normals_b64: f32_slice_b64(&normals),
-            uvs_b64: f32_slice_b64(&uvs),
-            colors_b64: f32_slice_b64(&colors),
-            indices_b64: u32_slice_b64(&mesh.indices),
-            bone_indices_b64,
-            is_skin,
-            is_camera_aligned,
-            is_camera_oriented,
-            is_two_sided,
-            is_house_color_mesh,
-            has_explicit_vertex_colors: mesh.has_explicit_vertex_colors,
-            local_transform: local_transform.to_cols_array(),
-            material: WireW3DMaterial {
-                name: mesh.material.name.clone(),
-                diffuse: mesh.material.diffuse_color.to_array(),
-                specular: mesh.material.specular_color.to_array(),
-                emissive: mesh.material.emissive_color.to_array(),
-                shininess: mesh.material.shininess,
-                opacity: mesh.material.opacity,
-                blend_mode: blend_mode_label(mesh.material.blend_mode).to_string(),
-                alpha_test: mesh.material.alpha_test_enabled,
-                alpha_ref: mesh.material.alpha_reference,
-                texture_name: tex_name,
-                uses_zhc_texture,
-                u_per_sec: mesh.material.u_per_sec,
-                v_per_sec: mesh.material.v_per_sec,
-                u_scale: mesh.material.u_scale,
-                v_scale: mesh.material.v_scale,
-            },
-        });
+        for part in texture_parts(mesh, tex_name.as_deref()) {
+            let mut positions = Vec::with_capacity(part.vertices.len() * 3);
+            let mut normals = Vec::with_capacity(part.vertices.len() * 3);
+            let mut uvs = Vec::with_capacity(part.vertices.len() * 2);
+            let mut colors = Vec::with_capacity(part.vertices.len() * 4);
+
+            for &i in &part.vertices {
+                let v = &mesh.vertices[i];
+                positions.extend_from_slice(&v.position);
+                normals.extend_from_slice(&v.normal);
+                let uv = if vert_uvs_all_zero {
+                    stage0_uvs.map_or(v.uv, |s| s[i])
+                } else {
+                    v.uv
+                };
+                uvs.extend_from_slice(&uv);
+                colors.extend_from_slice(&v.color);
+                let p = Vec3::from_array(v.position);
+                if p.is_finite() {
+                    bounds_min = bounds_min.min(p);
+                    bounds_max = bounds_max.max(p);
+                }
+            }
+
+            let bone_indices_b64 = if is_skin {
+                mesh.vertex_influences.as_ref().and_then(|infs| {
+                    if infs.len() == vcount {
+                        let indices: Vec<u16> = part.vertices.iter().map(|&i| infs[i].bone_idx).collect();
+                        Some(u16_slice_b64(&indices))
+                    } else {
+                        None
+                    }
+                })
+            } else {
+                None
+            };
+
+            meshes.push(WireW3DMesh {
+                name: mesh.name.clone(),
+                container_name: mesh.container_name.clone(),
+                vertex_count: part.vertices.len(),
+                index_count: part.indices.len(),
+                positions_b64: f32_slice_b64(&positions),
+                normals_b64: f32_slice_b64(&normals),
+                uvs_b64: f32_slice_b64(&uvs),
+                colors_b64: f32_slice_b64(&colors),
+                indices_b64: u32_slice_b64(&part.indices),
+                bone_indices_b64,
+                is_skin,
+                is_camera_aligned,
+                is_camera_oriented,
+                is_two_sided,
+                is_house_color_mesh,
+                has_explicit_vertex_colors: mesh.has_explicit_vertex_colors,
+                local_transform: local_transform.to_cols_array(),
+                material: WireW3DMaterial {
+                    name: mesh.material.name.clone(),
+                    diffuse: mesh.material.diffuse_color.to_array(),
+                    specular: mesh.material.specular_color.to_array(),
+                    emissive: mesh.material.emissive_color.to_array(),
+                    shininess: mesh.material.shininess,
+                    opacity: mesh.material.opacity,
+                    blend_mode: blend_mode_label(mesh.material.blend_mode).to_string(),
+                    alpha_test: mesh.material.alpha_test_enabled,
+                    alpha_ref: mesh.material.alpha_reference,
+                    texture_name: part.texture.map(str::to_owned),
+                    uses_zhc_texture: part.texture.is_some_and(texture_uses_house_color_remap),
+                    u_per_sec: mesh.material.u_per_sec,
+                    v_per_sec: mesh.material.v_per_sec,
+                    u_scale: mesh.material.u_scale,
+                    v_scale: mesh.material.v_scale,
+                },
+            });
+        }
     }
 
     if !bounds_min.is_finite() {
@@ -1016,5 +1080,32 @@ fn serialize_w3d_model(model: &W3DModel, resolved_from: &str, name: &str) -> Wir
         hierarchy,
         hlod_sub_objects,
         animations,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn polygon_textures_keep_winding_shared_vertices_and_untextured_faces() {
+        let mut mesh = W3DMesh::new("BUILDING".into());
+        mesh.vertices.resize(5, bytemuck::Zeroable::zeroed());
+        mesh.indices = vec![4, 2, 3, 2, 1, 0, 3, 1, 4, 1, 2, 4];
+        mesh.texture_library = vec!["slab.tga".into(), "roof.tga".into()];
+        mesh.per_pass_stage_texture_ids = vec![vec![vec![1, 0, 1, u32::MAX]]];
+        let parts = texture_parts(&mesh, Some("fallback.tga"));
+        assert_eq!(parts.len(), 3);
+        assert_eq!(parts[0].texture, Some("roof.tga"));
+        assert_eq!(parts[0].vertices, [4, 2, 3, 1]);
+        assert_eq!(parts[0].indices, [0, 1, 2, 2, 3, 0]);
+        assert_eq!(parts[1].texture, Some("slab.tga"));
+        assert_eq!(parts[1].vertices, [2, 1, 0]);
+        assert_eq!(parts[2].texture, None);
+        mesh.per_pass_stage_texture_ids = vec![vec![vec![1]]];
+        let single = texture_parts(&mesh, None);
+        assert_eq!(single.len(), 1);
+        assert_eq!(single[0].texture, Some("roof.tga"));
+        assert_eq!(single[0].indices, mesh.indices);
     }
 }

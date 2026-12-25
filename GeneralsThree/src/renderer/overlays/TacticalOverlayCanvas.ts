@@ -23,7 +23,10 @@ export class TacticalOverlayCanvas {
   private readonly proj = new THREE.Vector3();
   healthBarMode: 'selected' | 'damaged' | 'always' | 'hover' = 'selected';
 
-  constructor(private readonly canvas: HTMLCanvasElement) {
+  constructor(
+    private readonly canvas: HTMLCanvasElement,
+    private readonly visiblePosition: (id: number) => THREE.Vector3 | undefined,
+  ) {
     const ctx = canvas.getContext('2d');
     if (!ctx) throw new Error('Could not acquire 2D overlay context');
     this.ctx = ctx;
@@ -72,7 +75,9 @@ export class TacticalOverlayCanvas {
     ctx.setLineDash([5, 5]);
     for (const obj of objects) {
       if (!obj.selected || !obj.moveDestination) continue;
-      const a = this.toScreen(obj.position[0], obj.position[1] + 2, obj.position[2], camera, cssW, cssH);
+      const pos = this.visiblePosition(obj.id);
+      if (!pos) continue;
+      const a = this.toScreen(pos.x, pos.y + 2, pos.z, camera, cssW, cssH);
       const b = this.toScreen(obj.moveDestination[0], obj.moveDestination[1] + 2, obj.moveDestination[2], camera, cssW, cssH);
       if (!a || !b) continue;
       ctx.strokeStyle = 'rgba(74, 222, 128, 0.72)';
@@ -114,8 +119,10 @@ export class TacticalOverlayCanvas {
         (this.healthBarMode === 'hover' && (this.hoveredId === obj.id || obj.selected));
       if (!show) continue;
 
-      const lift = obj.isStructure ? 32 : obj.objectType === 'aircraft' ? 16 : 16;
-      const s = this.toScreen(obj.position[0], obj.position[1] + lift, obj.position[2], camera, cssW, cssH);
+      const pos = this.visiblePosition(obj.id);
+      if (!pos) continue;
+      const lift = obj.maxHeightAbovePosition || (obj.isStructure ? 32 : 16);
+      const s = this.toScreen(pos.x, pos.y + lift, pos.z, camera, cssW, cssH);
       if (!s) continue;
 
       const barW = obj.isStructure ? 48 : 30;
@@ -132,7 +139,8 @@ export class TacticalOverlayCanvas {
 
       if (obj.underConstruction) {
         ctx.fillStyle = '#67d2ff';
-        ctx.fillRect(x, y + barH + 1, barW * Math.max(0, Math.min(1, obj.constructionPercent / 100)), 2);
+        const progress = obj.constructionPercent > 1 ? obj.constructionPercent / 100 : obj.constructionPercent;
+        ctx.fillRect(x, y + barH + 1, barW * THREE.MathUtils.clamp(progress, 0, 1), 2);
       }
 
       if (obj.veterancy !== 'rookie') {
@@ -149,10 +157,12 @@ export class TacticalOverlayCanvas {
     ctx.font = 'bold 12px ui-monospace, monospace';
     ctx.textAlign = 'center';
     for (const ft of floatingTexts) {
-      const age = Math.max(0, frameNumber - ft.spawnFrame);
+      const age = frameNumber - ft.spawnFrame;
+      const lifetime = ft.timeoutFrame > ft.spawnFrame ? ft.timeoutFrame - ft.spawnFrame : 20;
+      if (age < 0 || age >= lifetime) continue;
       const s = this.toScreen(ft.position[0], ft.position[1] + 18 + age * 0.8, ft.position[2], camera, cssW, cssH);
       if (!s) continue;
-      const alpha = Math.max(0, Math.min(1, 1 - Math.max(0, age - 10) * 0.1));
+      const alpha = Math.min(1, (lifetime - age) / 10);
       ctx.fillStyle = `rgba(${ft.color[0]}, ${ft.color[1]}, ${ft.color[2]}, ${alpha})`;
       ctx.fillText(ft.text, s[0], s[1]);
     }

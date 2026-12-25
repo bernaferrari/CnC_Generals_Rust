@@ -3,6 +3,8 @@
 // procedural fallback silhouettes for offline/loading states.
 
 import * as THREE from 'three';
+import { infantryPose } from './InfantryPose.ts';
+import { buildFallbackParts, type FallbackPart } from './FallbackModel.ts';
 import {
   decodeFloat32,
   decodeUint16,
@@ -29,31 +31,42 @@ export interface InstancedW3DHandle {
   altTurretPivot: THREE.Object3D | null;
   radarPivot: THREE.Object3D | null;
   rotorPivots: THREE.Object3D[];
-  meshByName: Map<string, THREE.Mesh>;
+  meshesByName: Map<string, THREE.Mesh[]>;
   uvAnimations: AnimatedUvEntry[];
   materials: THREE.MeshStandardMaterial[];
   isFallback: boolean;
   wireModel: WireW3DModel | null;
-  applyAnimation: (animIndex: number, timeSeconds: number) => void;
+  applyStride?: (stride: number) => void;
+  applyAnimation: (animIndex: number, timeSeconds: number, loop?: boolean) => void;
   dispose: () => void;
 }
 
 export class W3DModelCache {
   private readonly client: EngineClient;
   private readonly textures: TextureCache;
-  private readonly rawCache = new Map<string, WireW3DModel | null>();
-  private readonly geometryCache = new Map<string, THREE.BufferGeometry[]>();
+  private readonly rawCache = new Map<string, Promise<WireW3DModel | null>>();
+  private readonly fallbackCache = new Map<string, FallbackPart[]>();
+  private readonly geometryCache = new Map<WireW3DModel, THREE.BufferGeometry[]>();
+  private source: EngineClient['activePack'];
 
   constructor(client: EngineClient, textures: TextureCache) {
     this.client = client;
+    this.source = client.activePack;
     this.textures = textures;
   }
 
   async loadModelData(name: string): Promise<WireW3DModel | null> {
+    // A previously exported pack and a newer bridge can have the same mesh
+    // names but different material splits. Invalidate both together.
+    if (this.source !== this.client.activePack) {
+      this.dispose();
+      this.source = this.client.activePack;
+    }
     const key = name.trim().toLowerCase();
     if (!key) return null;
-    if (this.rawCache.has(key)) return this.rawCache.get(key) ?? null;
-    const data = await this.client.fetchModel(name);
+    const existing = this.rawCache.get(key);
+    if (existing) return existing;
+    const data = this.client.fetchModel(name);
     this.rawCache.set(key, data);
     return data;
   }
@@ -75,14 +88,13 @@ export class W3DModelCache {
   ): InstancedW3DHandle {
     const root = new THREE.Group();
     root.name = `w3d:${data.name}`;
+    let disposed = false;
 
     const pivotByName = new Map<string, THREE.Object3D>();
     const pivotNodes: THREE.Object3D[] = [];
     const bones: THREE.Bone[] = [];
-    const boneInverses: THREE.Matrix4[] = [];
-    const meshByName = new Map<string, THREE.Mesh>();
+    const meshesByName = new Map<string, THREE.Mesh[]>();
     const skeletons: THREE.Skeleton[] = [];
-    const extraGeometries: THREE.BufferGeometry[] = [];
     const uvAnimations: AnimatedUvEntry[] = [];
     const materials: THREE.MeshStandardMaterial[] = [];
 
@@ -100,7 +112,6 @@ export class W3DModelCache {
         localMat.decompose(node.position, node.quaternion, node.scale);
         pivotNodes.push(node);
         bones.push(node);
-        boneInverses.push(new THREE.Matrix4().fromArray(p.bindGlobalMatrix).invert());
         pivotByName.set(p.name.toLowerCase(), node);
 
         const lower = p.name.toLowerCase();
@@ -114,7 +125,7 @@ export class W3DModelCache {
         if (!radarPivot && lower.includes('radar')) {
           radarPivot = node;
         }
-        if (lower.includes('rotor') || lower.includes('prop') || lower.includes('blade')) {
+        if (/^(?:rotor|mainrotor|tailrotor|propeller|prop\d)/.test(lower)) {
           rotorPivots.push(node);
         }
       }
@@ -137,8 +148,7 @@ export class W3DModelCache {
       }
     }
 
-    const cacheKey = data.name.toLowerCase();
-    let geos = this.geometryCache.get(cacheKey);
+    let geos = this.geometryCache.get(data);
     if (!geos) {
       geos = data.meshes.map((m) => {
         const g = new THREE.BufferGeometry();
@@ -149,11 +159,24 @@ export class W3DModelCache {
           g.setAttribute('color', new THREE.BufferAttribute(decodeFloat32(m.colorsB64), 4));
         }
         g.setIndex(new THREE.BufferAttribute(decodeUint32(m.indicesB64), 1));
+        if (m.isSkin && m.boneIndicesB64 && bones.length > 0) {
+          const joints = decodeUint16(m.boneIndicesB64);
+          if (joints.length === m.vertexCount && joints.every((j) => j < bones.length)) {
+            const indices = new Uint16Array(m.vertexCount * 4);
+            const weights = new Float32Array(m.vertexCount * 4);
+            for (let v = 0; v < joints.length; v++) {
+              indices[v * 4] = joints[v];
+              weights[v * 4] = 1;
+            }
+            g.setAttribute('skinIndex', new THREE.BufferAttribute(indices, 4));
+            g.setAttribute('skinWeight', new THREE.BufferAttribute(weights, 4));
+          }
+        }
         g.computeBoundingSphere();
         g.computeBoundingBox();
         return g;
       });
-      this.geometryCache.set(cacheKey, geos);
+      this.geometryCache.set(data, geos);
     }
 
     const teamTint = new THREE.Color(teamColor[0], teamColor[1], teamColor[2]);
@@ -162,6 +185,8 @@ export class W3DModelCache {
       const geo = geos![idx];
       const isAlpha = m.material.blendMode === 'alpha';
       const isAdditive = m.material.blendMode === 'additive';
+      const transparent = isAlpha || isAdditive || m.material.opacity < 0.99;
+      const gloss = THREE.MathUtils.clamp(Math.max(...m.material.specular), 0, 1);
       const mat = new THREE.MeshStandardMaterial({
         name: m.material.name || m.name,
         color: m.isHouseColorMesh
@@ -172,17 +197,23 @@ export class W3DModelCache {
               Math.max(0.15, m.material.diffuse[2]),
             ),
         emissive: new THREE.Color(m.material.emissive[0], m.material.emissive[1], m.material.emissive[2]),
-        roughness: 0.72,
-        metalness: 0.14,
+        // Most retail diffuse textures already have highlights painted in.
+        roughness: THREE.MathUtils.lerp(0.84, Math.pow(2 / (2 + Math.max(0, m.material.shininess)), 0.25), gloss),
+        metalness: 0.04,
         side: m.isTwoSided || m.material.alphaTest ? THREE.DoubleSide : THREE.FrontSide,
-        transparent: isAlpha || isAdditive || m.material.opacity < 0.99,
-        opacity: Math.max(0.05, Math.min(1, m.material.opacity)),
-        alphaTest: m.material.alphaTest ? Math.max(0.35, m.material.alphaRef) : 0,
+        transparent,
+        depthWrite: !transparent,
+        opacity: THREE.MathUtils.clamp(m.material.opacity, 0, 1),
+        alphaTest: m.material.alphaTest ? m.material.alphaRef : 0,
         vertexColors: m.hasExplicitVertexColors && !m.isHouseColorMesh,
       });
 
       if (isAdditive) {
         mat.blending = THREE.AdditiveBlending;
+        if (mat.emissive.getHex() === 0) mat.emissive.setScalar(1);
+      } else if (m.material.blendMode === 'modulate') {
+        mat.blending = THREE.MultiplyBlending;
+        mat.transparent = true;
         mat.depthWrite = false;
       }
       materials.push(mat);
@@ -196,6 +227,8 @@ export class W3DModelCache {
         : rawTexName;
 
       if (resolvedTexName) {
+        // A cutout without its mask would render and shadow as a solid quad.
+        if (mat.alphaTest || mat.transparent) mat.visible = false;
         const loadPromise =
           m.material.usesZhcTexture && resolvedTexName === rawTexName
             ? this.textures.loadHouseColorVariant(resolvedTexName, teamColor)
@@ -207,8 +240,9 @@ export class W3DModelCache {
                 return tex;
               });
         void loadPromise.then((tex) => {
-          if (!tex) return;
-          if (m.material.uPerSec !== 0 || m.material.vPerSec !== 0) {
+          if (disposed || !tex) return;
+          mat.visible = true;
+          if (m.material.uPerSec || m.material.vPerSec || m.material.uScale !== 1 || m.material.vScale !== 1) {
             const cloned = tex.clone();
             cloned.needsUpdate = true;
             cloned.repeat.set(m.material.uScale || 1, m.material.vScale || 1);
@@ -221,6 +255,9 @@ export class W3DModelCache {
           } else {
             mat.map = tex;
           }
+          if (isAdditive) {
+            mat.emissiveMap = mat.map;
+          }
           // When a real diffuse texture is loaded, avoid darkening it with diffuse multipliers.
           if (!m.isHouseColorMesh) {
             mat.color.setRGB(1, 1, 1);
@@ -231,35 +268,21 @@ export class W3DModelCache {
 
       // Instantiate a real `THREE.SkinnedMesh` for skeletal infantry/animated SKIN meshes.
       let mesh: THREE.Mesh;
-      if (m.isSkin && m.boneIndicesB64 && bones.length > 0) {
-        const boneIdxArr = decodeUint16(m.boneIndicesB64);
-        if (boneIdxArr.length === m.vertexCount) {
-          const skinGeo = geo.clone();
-          extraGeometries.push(skinGeo);
-          const skinIndices = new Uint16Array(m.vertexCount * 4);
-          const skinWeights = new Float32Array(m.vertexCount * 4);
-          const maxBone = bones.length - 1;
-          for (let v = 0; v < m.vertexCount; v++) {
-            skinIndices[v * 4] = Math.min(maxBone, boneIdxArr[v]);
-            skinWeights[v * 4] = 1.0;
-          }
-          skinGeo.setAttribute('skinIndex', new THREE.Uint16BufferAttribute(skinIndices, 4));
-          skinGeo.setAttribute('skinWeight', new THREE.Float32BufferAttribute(skinWeights, 4));
-          if (skeletons.length === 0) {
-            skeletons.push(new THREE.Skeleton(bones, boneInverses));
-          }
-          const skinned = new THREE.SkinnedMesh(skinGeo, mat);
-          skinned.bind(skeletons[0]);
-          skinned.frustumCulled = false;
-          mesh = skinned;
-        } else {
-          mesh = new THREE.Mesh(geo, mat);
+      if (geo.hasAttribute('skinIndex')) {
+        // W3D SKIN stores points in joint-local coordinates. The bone palette
+        // must therefore include each joint's complete bind transform.
+        if (!skeletons.length) {
+          skeletons.push(new THREE.Skeleton(bones, bones.map(() => new THREE.Matrix4())));
         }
+        const skinned = new THREE.SkinnedMesh(geo, mat);
+        skinned.bind(skeletons[0], new THREE.Matrix4());
+        skinned.frustumCulled = false;
+        mesh = skinned;
       } else {
         mesh = new THREE.Mesh(geo, mat);
       }
       mesh.name = m.name;
-      mesh.castShadow = castShadows && !isAdditive;
+      mesh.castShadow = castShadows && mat.depthWrite;
       mesh.receiveShadow = true;
       mesh.userData.w3dMeshName = m.name;
 
@@ -269,13 +292,17 @@ export class W3DModelCache {
       const leaf = (trimmedName.split('.').pop() ?? trimmedName).trim().toLowerCase();
       const texNameLower = (m.material.textureName ?? '').toLowerCase();
       if (
-        /^(turretfx|muzzlefx|muzzleflash|flash|flame|tracer|blast|firefx|smoke)/i.test(leaf) ||
+        // The worker's crate and mine props sit far outside the body in the
+        // bind pose and are only meaningful with their companion clips.
+        (m.isSkin && !data.animations.length && pivotByName.has('bone_box') &&
+          (leaf === 'box' || leaf === 'mined_skin')) ||
+        /^(turretfx|muzzlefx|barrelfx|muzzleflash|flash|flame|tracer|blast|firefx|smoke)/i.test(leaf) ||
         (isAdditive && /(mzl|muzzle|flash|flame)/i.test(texNameLower))
       ) {
         mesh.visible = false;
       }
 
-      // Determine parent bone pivot (skip for SKIN meshes whose vertices are already object-space).
+      // SKIN vertices already follow the skeleton and must not inherit a second pivot.
       // Rigid HLOD sub-mesh vertices are already authored in bone-local coordinates, so attach
       // directly under the pivot with only `localMat` (no `invBind` cancellation).
       const boneIdx = meshBoneMap.get(m.name.toLowerCase()) ?? meshBoneMap.get(leaf);
@@ -288,8 +315,14 @@ export class W3DModelCache {
       } else {
         root.add(mesh);
       }
-      meshByName.set(trimmedName.toLowerCase(), mesh);
-      meshByName.set(leaf, mesh);
+      // The bridge can split one W3D mesh into several draw calls by texture.
+      // Visibility directives must address every resulting part as a unit.
+      mesh.userData.defaultVisible = mesh.visible;
+      for (const key of new Set([trimmedName.toLowerCase(), leaf, `${m.containerName.toLowerCase()}.${leaf}`])) {
+        const parts = meshesByName.get(key);
+        if (parts) parts.push(mesh);
+        else meshesByName.set(key, [mesh]);
+      }
     });
 
     // Pre-decode skeletal animation keyframes for lightweight per-frame playback.
@@ -309,7 +342,7 @@ export class W3DModelCache {
     const tmpScaleB = new THREE.Vector3();
     const parentIndices = data.hierarchy?.pivots.map((p) => p.parentIndex) ?? [];
 
-    const applyAnimation = (animIndex: number, timeSeconds: number): void => {
+    const applyAnimation = (animIndex: number, timeSeconds: number, loop = true): void => {
       const entry = decodedAnims[animIndex];
       if (!entry || pivotNodes.length === 0) return;
       const { anim, mats } = entry;
@@ -317,7 +350,7 @@ export class W3DModelCache {
       if (sampleCount === 0 || anim.pivotCount !== pivotNodes.length) return;
       const fps = Math.max(1, anim.frameRate);
       const maxFrame = Math.max(1, anim.numFrames - 1);
-      const curFrame = (timeSeconds * fps) % maxFrame;
+      const curFrame = loop ? (timeSeconds * fps) % maxFrame : THREE.MathUtils.clamp(timeSeconds * fps, 0, maxFrame);
       let s0 = 0;
       while (s0 + 1 < sampleCount && anim.sampleFrames[s0 + 1] <= curFrame) {
         s0++;
@@ -373,17 +406,18 @@ export class W3DModelCache {
       altTurretPivot,
       radarPivot,
       rotorPivots,
-      meshByName,
+      meshesByName,
       uvAnimations,
       materials,
       isFallback: false,
       wireModel: data,
+      applyStride: skeletons.length && !decodedAnims.length ? infantryPose(pivotByName) ?? undefined : undefined,
       applyAnimation,
       dispose: () => {
+        disposed = true;
         for (const mat of materials) mat.dispose();
         for (const uv of uvAnimations) uv.texture.dispose();
         for (const s of skeletons) s.dispose();
-        for (const g of extraGeometries) g.dispose();
       },
     };
   }
@@ -395,143 +429,26 @@ export class W3DModelCache {
   buildFallback(obj: WireObject): InstancedW3DHandle {
     const root = new THREE.Group();
     root.name = `fallback:${obj.templateName}`;
-    const materials: THREE.MeshStandardMaterial[] = [];
-    const faction = new THREE.Color(obj.teamColor[0], obj.teamColor[1], obj.teamColor[2]);
-    const armor = faction.clone().lerp(new THREE.Color(0x525e6c), 0.55);
-    const dark = new THREE.Color(0x28303b);
-    const accent = faction.clone().multiplyScalar(1.05);
-
-    const makeMat = (color: THREE.Color, rough = 0.62, metal = 0.3): THREE.MeshStandardMaterial => {
-      const m = new THREE.MeshStandardMaterial({ color, roughness: rough, metalness: metal });
-      materials.push(m);
-      return m;
-    };
-
+    const material = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.73, metalness: 0.15, side: THREE.DoubleSide });
+    const key = `${obj.templateName}:${obj.objectType}:${obj.selectionRadius}:${obj.teamColor.join(',')}`;
+    let parts = this.fallbackCache.get(key);
+    if (!parts) {
+      parts = buildFallbackParts(obj);
+      this.fallbackCache.set(key, parts);
+    }
     let turretPivot: THREE.Object3D | null = null;
     let radarPivot: THREE.Object3D | null = null;
     const rotorPivots: THREE.Object3D[] = [];
-    const lower = obj.templateName.toLowerCase();
-
-    const r = Math.max(6, obj.selectionRadius || 12);
-
-    if (obj.isStructure) {
-      const baseW = r * 1.45;
-      const baseD = r * 1.3;
-      const baseH = lower.includes('commandcenter') ? 16 : lower.includes('power') ? 11 : 13;
-
-      const pad = new THREE.Mesh(new THREE.BoxGeometry(baseW * 1.12, 2.2, baseD * 1.12), makeMat(dark, 0.85, 0.1));
-      pad.position.y = 1.1;
-      pad.castShadow = true;
-      pad.receiveShadow = true;
-      root.add(pad);
-
-      const main = new THREE.Mesh(new THREE.BoxGeometry(baseW * 0.9, baseH, baseD * 0.86), makeMat(armor, 0.72, 0.2));
-      main.position.y = 2.2 + baseH * 0.5;
-      main.castShadow = true;
-      main.receiveShadow = true;
-      root.add(main);
-
-      const trim = new THREE.Mesh(new THREE.BoxGeometry(baseW * 0.94, 2.2, baseD * 0.9), makeMat(accent, 0.5, 0.3));
-      trim.position.y = 2.2 + baseH - 1.2;
-      root.add(trim);
-
-      if (lower.includes('commandcenter')) {
-        const tower = new THREE.Mesh(new THREE.BoxGeometry(baseW * 0.35, 14, baseD * 0.32), makeMat(armor));
-        tower.position.set(-baseW * 0.2, baseH + 8, -baseD * 0.18);
-        tower.castShadow = true;
-        root.add(tower);
-
-        const dishGroup = new THREE.Group();
-        dishGroup.position.set(-baseW * 0.2, baseH + 17, -baseD * 0.18);
-        const dish = new THREE.Mesh(new THREE.CylinderGeometry(7, 1.5, 3, 12), makeMat(accent, 0.4, 0.45));
-        dish.rotation.x = 0.65;
-        dishGroup.add(dish);
-        root.add(dishGroup);
-        radarPivot = dishGroup;
-      } else if (lower.includes('power')) {
-        for (const sx of [-0.24, 0.24]) {
-          const stack = new THREE.Mesh(new THREE.CylinderGeometry(5.5, 7, 18, 12), makeMat(new THREE.Color(0x9ea8b3), 0.7, 0.2));
-          stack.position.set(baseW * sx, baseH + 6, 0);
-          stack.castShadow = true;
-          root.add(stack);
-        }
-      } else if (lower.includes('warfactory')) {
-        const bay = new THREE.Mesh(new THREE.BoxGeometry(baseW * 0.52, baseH * 0.68, baseD * 0.25), makeMat(dark));
-        bay.position.set(0, baseH * 0.35 + 2.2, baseD * 0.38);
-        root.add(bay);
-      }
-    } else if (obj.objectType === 'aircraft') {
-      const fuse = new THREE.Mesh(new THREE.BoxGeometry(16, 4.5, 5.5), makeMat(armor));
-      fuse.position.y = 4;
-      fuse.castShadow = true;
-      root.add(fuse);
-
-      const canopy = new THREE.Mesh(new THREE.BoxGeometry(5.5, 2.5, 4), makeMat(new THREE.Color(0x2d4a66), 0.2, 0.7));
-      canopy.position.set(4, 6.2, 0);
-      root.add(canopy);
-
-      const tail = new THREE.Mesh(new THREE.BoxGeometry(12, 2.2, 2.2), makeMat(accent));
-      tail.position.set(-11, 5.5, 0);
-      root.add(tail);
-
-      const rotorGroup = new THREE.Group();
-      rotorGroup.position.set(0, 7.2, 0);
-      const blade1 = new THREE.Mesh(new THREE.BoxGeometry(24, 0.4, 1.5), makeMat(dark, 0.5, 0.5));
-      const blade2 = new THREE.Mesh(new THREE.BoxGeometry(1.5, 0.4, 24), makeMat(dark, 0.5, 0.5));
-      rotorGroup.add(blade1, blade2);
-      root.add(rotorGroup);
-      rotorPivots.push(rotorGroup);
-    } else if (obj.objectType === 'infantry') {
-      const body = new THREE.Mesh(new THREE.CapsuleGeometry(2.1, 4.5, 4, 8), makeMat(accent, 0.8, 0.05));
-      body.position.y = 4.2;
-      body.castShadow = true;
-      root.add(body);
-    } else {
-      // Armored vehicle / tank / dozer silhouette
-      const isOverlord = lower.includes('overlord');
-      const scale = isOverlord ? 1.45 : lower.includes('humvee') ? 0.78 : 1.0;
-
-      const hull = new THREE.Mesh(new THREE.BoxGeometry(15 * scale, 4.2 * scale, 9.6 * scale), makeMat(armor));
-      hull.position.y = 3.2 * scale;
-      hull.castShadow = true;
-      hull.receiveShadow = true;
-      root.add(hull);
-
-      for (const sz of [-5.0, 5.0]) {
-        const tread = new THREE.Mesh(new THREE.BoxGeometry(16 * scale, 3.0 * scale, 2.4 * scale), makeMat(dark, 0.9, 0.1));
-        tread.position.set(0, 1.6 * scale, sz * scale);
-        tread.castShadow = true;
-        root.add(tread);
-      }
-
-      const stripe = new THREE.Mesh(new THREE.BoxGeometry(10 * scale, 0.7 * scale, 9.9 * scale), makeMat(accent));
-      stripe.position.set(-1 * scale, 5.3 * scale, 0);
-      root.add(stripe);
-
-      if (lower.includes('dozer')) {
-        const blade = new THREE.Mesh(new THREE.BoxGeometry(1.6 * scale, 4.5 * scale, 12.5 * scale), makeMat(new THREE.Color(0xd1b15e), 0.55, 0.45));
-        blade.position.set(9.5 * scale, 2.4 * scale, 0);
-        blade.castShadow = true;
-        root.add(blade);
-      } else {
-        const turretGroup = new THREE.Group();
-        turretGroup.position.set(0, 5.5 * scale, 0);
-        const turret = new THREE.Mesh(new THREE.BoxGeometry(7.5 * scale, 3.0 * scale, 6.2 * scale), makeMat(armor));
-        turret.position.y = 1.4 * scale;
-        turret.castShadow = true;
-        turretGroup.add(turret);
-
-        const barrels = isOverlord ? [-1.1, 1.1] : [0];
-        for (const bz of barrels) {
-          const barrel = new THREE.Mesh(new THREE.CylinderGeometry(0.45 * scale, 0.55 * scale, 10 * scale, 8), makeMat(dark, 0.35, 0.65));
-          barrel.rotation.z = Math.PI / 2;
-          barrel.position.set(7.5 * scale, 1.6 * scale, bz * scale);
-          barrel.castShadow = true;
-          turretGroup.add(barrel);
-        }
-        root.add(turretGroup);
-        turretPivot = turretGroup;
-      }
+    for (const part of parts) {
+      const mesh = new THREE.Mesh(part.geometry, material);
+      mesh.name = part.name;
+      mesh.position.copy(part.position);
+      mesh.castShadow = obj.shadowsEnabled;
+      mesh.receiveShadow = true;
+      root.add(mesh);
+      if (part.name === 'turret') turretPivot = mesh;
+      if (part.name === 'radar') radarPivot = mesh;
+      if (part.name === 'rotor') rotorPivots.push(mesh);
     }
 
     return {
@@ -544,20 +461,13 @@ export class W3DModelCache {
       altTurretPivot: null,
       radarPivot,
       rotorPivots,
-      meshByName: new Map(),
+      meshesByName: new Map(),
       uvAnimations: [],
-      materials,
+      materials: [material],
       isFallback: true,
       wireModel: null,
       applyAnimation: () => {},
-      dispose: () => {
-        for (const mat of materials) mat.dispose();
-        root.traverse((node) => {
-          if (node instanceof THREE.Mesh) {
-            node.geometry.dispose();
-          }
-        });
-      },
+      dispose: () => material.dispose(),
     };
   }
 
@@ -566,6 +476,10 @@ export class W3DModelCache {
       for (const g of geos) g.dispose();
     }
     this.geometryCache.clear();
+    for (const parts of this.fallbackCache.values()) {
+      for (const part of parts) part.geometry.dispose();
+    }
+    this.fallbackCache.clear();
     this.rawCache.clear();
   }
 }
