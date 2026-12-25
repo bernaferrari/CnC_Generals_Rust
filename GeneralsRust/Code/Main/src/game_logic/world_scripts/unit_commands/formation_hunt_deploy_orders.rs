@@ -881,19 +881,10 @@ impl GameLogic {
         } else {
             generals_sim::pathfinding::SURFACE_GROUND
         };
-        // Enhanced orders name a place that is known to be free.
-        if self.motion_rules.enhanced() {
-            let grid = &self.pathfinding_system.grid;
-            let cell = grid.world_to_grid(dest);
-            if grid.is_valid_pos(cell) && grid.cell_passable_for(cell, surfaces, false) {
-                return dest;
-            }
-        }
-
         let is_crusher = obj.crusher_level > 0;
         let seeker = obj.owner_player_id.or(Some(obj.team as u32));
         let crusher_level = obj.crusher_level;
-        let adjusted = ({
+        let (adjusted, layer) = {
             let ground_owner = self.world_services.terrain();
             let ground_loan = read_or_recover(ground_owner);
             let ground_source = crate::game_logic::pathfinding::PathfindingGround::for_terrain(
@@ -916,13 +907,10 @@ impl GameLogic {
                     .with_players(&self.players)
                     .with_team_factory(&self.team_factory),
                 &ground_source,
+                self.motion_rules,
             )
-        });
-        self.register_path_goal_on_layer(
-            id,
-            adjusted,
-            generals_sim::pathfinding::PathfindLayerEnum::Ground as u8,
-        );
+        };
+        self.register_path_goal_on_layer(id, adjusted, layer as u8);
         adjusted
     }
 

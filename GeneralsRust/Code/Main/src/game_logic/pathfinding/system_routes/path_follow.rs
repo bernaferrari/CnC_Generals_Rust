@@ -17,28 +17,39 @@ impl PathfindingSystem {
         seeker_id: u32,
         objects: HostObjectRead<'_>,
         ground_source: &PathfindingGround<'_>,
-    ) -> Vec3 {
+        rules: generals_sim::world_rules::MotionRules,
+    ) -> (Vec3, PathfindLayerEnum) {
         let layer = self.grid.layer_for_destination(group_dest, ground_source);
         let dest_cell = self.grid.world_to_grid(dest);
-        let group_cell = self.grid.world_to_grid(group_dest);
-        self.grid.query_from = Some(from);
-        self.grid.query_orig_dest = Some(dest);
-        self.grid.query_seeker_id = seeker_id;
-        self.grid.bind_query_occupants(objects, Some(ObjectId(seeker_id)));
-        let adj = self.grid.adjust_destination_for_group(
-            dest_cell,
-            group_cell,
-            surfaces,
-            is_crusher,
-            seeker_player,
-            crusher_level,
-            layer,
-            ground_source,
-        );
-        self.grid.query_from = None;
-        self.grid.query_orig_dest = None;
-        self.grid.query_seeker_id = 0;
-        let mut adjusted = adj.map_or(dest, |cell| self.grid.grid_to_world(cell, ground_source));
+        // The enhanced planner already spaced these slots. A passable slot
+        // can skip the search, but still needs its own elevation and layer.
+        let mut adjusted = if rules.enhanced()
+            && self.grid.is_valid_pos(dest_cell)
+            && self.grid.cell_passable_for(dest_cell, surfaces, false)
+        {
+            dest
+        } else {
+            let group_cell = self.grid.world_to_grid(group_dest);
+            self.grid.query_from = Some(from);
+            self.grid.query_orig_dest = Some(dest);
+            self.grid.query_seeker_id = seeker_id;
+            self.grid
+                .bind_query_occupants(objects, Some(ObjectId(seeker_id)));
+            let adj = self.grid.adjust_destination_for_group(
+                dest_cell,
+                group_cell,
+                surfaces,
+                is_crusher,
+                seeker_player,
+                crusher_level,
+                layer,
+                ground_source,
+            );
+            self.grid.query_from = None;
+            self.grid.query_orig_dest = None;
+            self.grid.query_seeker_id = 0;
+            adj.map_or(dest, |cell| self.grid.grid_to_world(cell, ground_source))
+        };
         // AIPathfind.cpp:8945 samples the selected layer at the final adjusted
         // XY, not the original request. Observe the receiving logical terrain
         // through this operation's existing borrow; the grid retains no height copy.
@@ -46,7 +57,7 @@ impl PathfindingSystem {
         adjusted.y = self
             .grid
             .layer_height_clipped(adjusted, layer as u8, raw_ground);
-        adjusted
+        (adjusted, layer)
     }
 
     /// C++ `Path::computePointOnPath` on a host XZ polyline.

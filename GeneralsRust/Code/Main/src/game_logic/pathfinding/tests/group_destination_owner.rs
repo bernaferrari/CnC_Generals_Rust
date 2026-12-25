@@ -155,6 +155,7 @@ fn assert_member_heights(world: &mut GameLogic, id: ObjectId, raw: f32, deck: f3
             "actual owned layer {expected_layer}"
         );
         let grid = &world.pathfinding_system.grid;
+        assert_eq!(world.host_object(id).unwrap().pathfind_goal_layer, expected_layer);
         assert_eq!(
             world.host_object(id).unwrap().pathfind_goal_cell,
             {
@@ -231,6 +232,33 @@ fn group_selected_layer_clips_footprints_and_excludes_unlinked_or_buried_decks()
 }
 
 #[test]
+fn enhanced_group_slot_keeps_spacing_and_uses_its_own_slope_height() {
+    crate::game_logic::game_logic::pose_owner_tests::isolated_at(
+        module_path!(),
+        "enhanced_group_slot_keeps_spacing_and_uses_its_own_slope_height",
+        || {
+            let temp = tempfile::tempdir().unwrap();
+            let (mut world, id) = native_world(&temp.path().join("Slope.map"), 0, false, 0.0, true);
+            assert!(world.motion_rules.enhanced());
+            with_foreign_held(|| {
+                // The click was at x=80. This member's assigned position
+                // lies three world units farther up the same ramp.
+                let click = Vec3::new(80., 45., 80.);
+                let slot = Vec3::new(83., click.y, 80.);
+                let adjusted = world.adjust_group_member_goal(id, slot, click);
+                assert_eq!((adjusted.x, adjusted.z), (slot.x, slot.z));
+                assert!((adjusted.y - 46.5).abs() < 1e-5, "{adjusted:?}");
+                let cell = world.pathfinding_system.grid.world_to_grid(slot);
+                assert_eq!(
+                    world.host_object(id).unwrap().pathfind_goal_cell,
+                    (cell.x, cell.y)
+                );
+            });
+        },
+    );
+}
+
+#[test]
 fn group_goal_samples_final_adjusted_xy_on_authored_cpp_height_plane() {
     crate::game_logic::game_logic::pose_owner_tests::isolated_at(
         module_path!(),
@@ -238,6 +266,9 @@ fn group_goal_samples_final_adjusted_xy_on_authored_cpp_height_plane() {
         || {
             let temp = tempfile::tempdir().unwrap();
             let (mut world, id) = native_world(&temp.path().join("Slope.map"), 0, false, 0.0, true);
+            // Classic movement snaps this request to a cell. The enhanced
+            // planner's exact subcell destination is covered separately.
+            world.motion_rules = generals_sim::world_rules::MotionRules::Classic;
             let requested = Vec3::new(83.0, 0.0, 80.0);
             with_foreign_held(|| {
                 let adjusted = world.adjust_group_member_goal(id, requested, requested);
