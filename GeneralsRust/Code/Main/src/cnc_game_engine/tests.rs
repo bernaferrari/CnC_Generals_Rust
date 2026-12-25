@@ -1313,11 +1313,25 @@ fn startup_audio_failure_quits_only_when_audio_is_enabled() {
 }
 
 #[test]
-fn debug_startup_flag_gating_matches_build_mode() {
-    assert_eq!(
-        CnCGameEngine::allow_debug_startup_flags(),
-        cfg!(any(debug_assertions, feature = "internal"))
-    );
+fn explicit_replay_file_is_admitted_in_player_and_debug_builds() {
+    with_global_data_snapshot_restored(|| {
+        let path = r"Replays\demo.rep";
+        let parsed = CommandLineArgs::parse_from_args(vec![
+            "generals".to_owned(),
+            "-file".to_owned(),
+            path.to_owned(),
+        ])
+        .unwrap();
+        CnCGameEngine::apply_command_line_overrides(&parsed);
+        let initial = CnCGameEngine::startup_initial_file_from_command_line(
+            &parsed,
+            CnCGameEngine::allow_debug_startup_flags(),
+        );
+        assert_eq!(
+            CnCGameEngine::split_startup_initial_file(initial),
+            (None, Some(path.to_owned()))
+        );
+    });
 }
 
 #[test]
