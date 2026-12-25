@@ -13,8 +13,7 @@
 //! Those records were live-only — a mid-repair save dropped the rise and
 //! re-fired `createScaffolding`.
 //!
-//! The tagged lifecycle suffix is versioned separately from WorldSnapshot.
-//! Version 2 also records the original drawable or placed-map-object identity;
+//! Records the original drawable or placed-map-object identity;
 //! reconstructed object IDs and pathfinder layers are not source identities.
 //! Restore replaces the live registry and never calls `create_scaffolding`.
 

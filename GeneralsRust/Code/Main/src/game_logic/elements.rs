@@ -239,7 +239,16 @@ mod tests {
     fn fallout_harms_exactly_where_the_ground_shows_it() {
         use crate::game_logic::combat::DamageType::{Explosive, Radiation};
         let mut world = field(Material::Turf);
-        for _ in 0..3 { world.surface_impact(HERE, 200., Radiation, 25., false, Default::default()); }
+        // It runs out from the source. Far ground is clean until it arrives.
+        for frame in 0..=135 {
+            world.frame = frame;
+            if frame.is_multiple_of(23) { world.surface_impact(HERE, 200., Radiation, 25., false, Default::default()); }
+            world.advance_landscape(frame, 0.);
+            if frame == 30 {
+                let dose = |out: f32| world.landscape.ground.sample(HERE.xz() + Vec2::X * out).fallout;
+                assert!(dose(32.) > 0.1 && dose(160.) == 0., "{} {}", dose(32.), dose(160.));
+            }
+        }
         let dose = |out: f32| world.landscape.ground.sample(HERE.xz() + Vec2::X * out).fallout;
         let harms = generals_sim::environment::landscape::FALLOUT_HARMS;
         assert!(dose(0.) > dose(100.) && dose(100.) > harms, "{} {}", dose(0.), dose(100.));

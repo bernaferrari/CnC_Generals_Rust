@@ -18,30 +18,37 @@ const MAN: &str = "AmericaInfantryRanger";
 struct Squad(&'static str, usize, [f32; 2]);
 /// Tick, squads by index, destination.
 struct Order(u32, &'static [usize], [f32; 2]);
-struct Scene { name: &'static str, squads: &'static [Squad], orders: &'static [Order], ticks: u32 }
+/// A wall across the map at this x, with a gap this wide around this z.
+struct Gate(f32, f32, f32);
+struct Scene { name: &'static str, squads: &'static [Squad], orders: &'static [Order], ticks: u32, gate: Option<Gate> }
 
 const SCENES: &[Scene] = &[
-    Scene { name: "one", squads: &[Squad(TANK, 1, [1000., 1000.])], orders: &[Order(30, &[0], [1300., 1140.])], ticks: 700 },
-    Scene { name: "tanks", squads: &[Squad(TANK, 20, [1000., 1000.])], orders: &[Order(30, &[0], [1300., 1140.])], ticks: 1100 },
-    Scene { name: "men", squads: &[Squad(MAN, 60, [1000., 1000.])], orders: &[Order(30, &[0], [1300., 1140.])], ticks: 1300 },
+    Scene { name: "one", squads: &[Squad(TANK, 1, [1000., 1000.])], orders: &[Order(30, &[0], [1300., 1140.])], ticks: 700, gate: None },
+    Scene { name: "tanks", squads: &[Squad(TANK, 20, [1000., 1000.])], orders: &[Order(30, &[0], [1300., 1140.])], ticks: 1100, gate: None },
+    Scene { name: "men", squads: &[Squad(MAN, 60, [1000., 1000.])], orders: &[Order(30, &[0], [1300., 1140.])], ticks: 1300, gate: None },
     Scene { name: "army", squads: &[Squad(TANK, 50, [1000., 1000.]), Squad(CAR, 30, [900., 1250.]), Squad(MAN, 60, [1150., 850.])],
-        orders: &[Order(30, &[0, 1, 2], [1400., 1200.])], ticks: 1700 },
+        orders: &[Order(30, &[0, 1, 2], [1400., 1200.])], ticks: 1700, gate: None },
     // A tank joins soldiers who already stand there, then five more do.
     Scene { name: "join", squads: &[Squad(MAN, 40, [1300., 1140.]), Squad(TANK, 1, [1100., 1000.]), Squad(TANK, 5, [1000., 1150.])],
-        orders: &[Order(30, &[1], [1300., 1140.]), Order(330, &[2], [1300., 1140.])], ticks: 1300 },
+        orders: &[Order(30, &[1], [1300., 1140.]), Order(330, &[2], [1300., 1140.])], ticks: 1300, gate: None },
     Scene { name: "swap", squads: &[Squad(TANK, 12, [1000., 1040.]), Squad(TANK, 12, [1300., 1140.])],
-        orders: &[Order(30, &[0], [1300., 1140.]), Order(30, &[1], [1000., 1040.])], ticks: 1200 },
+        orders: &[Order(30, &[0], [1300., 1140.]), Order(30, &[1], [1000., 1040.])], ticks: 1200, gate: None },
     // Through a parked group to the other side.
     Scene { name: "through", squads: &[Squad(TANK, 25, [1180., 1100.]), Squad(TANK, 8, [980., 1020.]), Squad(MAN, 24, [940., 1080.])],
-        orders: &[Order(30, &[1, 2], [1420., 1200.])], ticks: 1500 },
+        orders: &[Order(30, &[1, 2], [1420., 1200.])], ticks: 1500, gate: None },
     // A short step with a mixed crowd, and a change of mind halfway.
     Scene { name: "nudge", squads: &[Squad(TANK, 12, [1200., 1100.]), Squad(MAN, 40, [1230., 1130.])],
-        orders: &[Order(30, &[0, 1], [1300., 1140.])], ticks: 1000 },
+        orders: &[Order(30, &[0, 1], [1300., 1140.])], ticks: 1000, gate: None },
     Scene { name: "mind", squads: &[Squad(TANK, 20, [1000., 1000.]), Squad(MAN, 30, [950., 1080.])],
-        orders: &[Order(30, &[0, 1], [1350., 1160.]), Order(150, &[0, 1], [950., 1040.])], ticks: 1300 },
+        orders: &[Order(30, &[0, 1], [1350., 1160.]), Order(150, &[0, 1], [950., 1040.])], ticks: 1300, gate: None },
     // One group after the other to the very same spot.
     Scene { name: "pile", squads: &[Squad(TANK, 10, [1000., 1000.]), Squad(CAR, 10, [1000., 1250.]), Squad(MAN, 30, [1250., 950.])],
-        orders: &[Order(30, &[0], [1300., 1140.]), Order(200, &[1], [1300., 1140.]), Order(300, &[2], [1300., 1140.])], ticks: 1400 },
+        orders: &[Order(30, &[0], [1300., 1140.]), Order(200, &[1], [1300., 1140.]), Order(300, &[2], [1300., 1140.])], ticks: 1400, gate: None },
+    // Two groups through one gap, one tank wide, from either side.
+    Scene { name: "gate", squads: &[Squad(TANK, 6, [980., 1080.]), Squad(TANK, 6, [1300., 1080.]), Squad(MAN, 12, [930., 1080.])],
+        orders: &[Order(30, &[0, 2], [1330., 1090.]), Order(30, &[1], [950., 1080.])], ticks: 1800, gate: Some(Gate(1150., 1080., 30.)) },
+    Scene { name: "duel", squads: &[Squad(TANK, 1, [1040., 1080.]), Squad(TANK, 1, [1260., 1080.])],
+        orders: &[Order(30, &[0], [1260., 1080.]), Order(30, &[1], [1040., 1080.])], ticks: 900, gate: Some(Gate(1150., 1080., 30.)) },
 ];
 
 struct Actor { id: ObjectId, man: bool, half: Vec2, squad: usize, track: Vec<(Vec2, f32, bool)> }
@@ -68,6 +75,17 @@ pub fn run(name: &str, picture: Option<&str>) -> Result<String, String> {
         Ok(())
     })?;
     let player = world.local_player_id().ok_or("nobody plays")?;
+    if let Some(Gate(x, z, wide)) = scene.gate {
+        let grid = &mut world.pathfinding_system.grid;
+        for i in 0..60 {
+            let at = z - 300. + 10. * i as f32 + 5.;
+            if (at - z).abs() < wide / 2. { continue; }
+            for deep in [-5., 5.] {
+                let cell = grid.world_to_grid(Vec3::new(x + deep, 0., at));
+                grid.set_cell_type(cell, generals_sim::pathfinding::PathfindCellType::Impassable);
+            }
+        }
+    }
     let mut actors = Vec::new();
     world.with_own_services_mut(|world| -> Result<(), String> {
         for (squad, &Squad(name, count, at)) in scene.squads.iter().enumerate() {
@@ -129,7 +147,7 @@ pub fn run(name: &str, picture: Option<&str>) -> Result<String, String> {
             a.track.push((o.get_position().xz(), o.get_orientation(), o.ai_state() == AIState::Moving));
         }
     }
-    let report = score(scene, &actors, cost / f64::from(scene.ticks), worst);
+    let report = score(scene, &actors, &goals, cost / f64::from(scene.ticks), worst);
     if tail {
         for (squad, s) in scene.squads.iter().enumerate() {
             let of: Vec<_> = actors.iter().filter(|a| a.squad == squad).collect();
@@ -141,7 +159,8 @@ pub fn run(name: &str, picture: Option<&str>) -> Result<String, String> {
         for a in &actors {
             let (Some(&(rest, ..)), Some(o)) = (a.track.last(), world.host_object(a.id)) else { continue };
             let last = a.track.iter().rposition(|t| t.0.distance(rest) > 2.).unwrap_or(0);
-            eprintln!("{:?} squad {} settled {last} at {rest} state {:?} goal {:?} away {}", a.id, a.squad, o.ai_state(), o.requested_destination, o.movement_yield.is_moving_away());
+            let off = goals.iter().filter(|g| g.1 == a.man).map(|g| g.0.distance(rest)).fold(f32::INFINITY, f32::min);
+            eprintln!("{:?} squad {} settled {last} off {off:.0} at {rest:.0} state {:?} goal {:?} away {}", a.id, a.squad, o.ai_state(), o.requested_destination, o.movement_yield.is_moving_away());
         }
     }
     if let Some(path) = picture {
@@ -152,7 +171,7 @@ pub fn run(name: &str, picture: Option<&str>) -> Result<String, String> {
     Ok(report)
 }
 
-fn score(scene: &Scene, actors: &[Actor], cost: f64, worst: f64) -> String {
+fn score(scene: &Scene, actors: &[Actor], goals: &[(Vec2, bool)], cost: f64, worst: f64) -> String {
     let first = scene.orders[0].0 as usize;
     let mut settled = Vec::new();
     let (mut jam, mut detour, mut ways, mut shoved) = (0usize, 0f32, 0f32, 0f32);
@@ -171,12 +190,10 @@ fn score(scene: &Scene, actors: &[Actor], cost: f64, worst: f64) -> String {
         jam += (first + 45..a.track.len()).filter(|&t| a.track[t].2 && a.track[t].0.distance(a.track[t - 15].0) < 1.).count();
     }
     settled.sort_by(f32::total_cmp);
-    // Whoever ended up nowhere near the place he was sent to.
-    let lost = actors.iter().filter(|a| {
-        let Some(order) = scene.orders.iter().rev().find(|o| o.1.contains(&a.squad)) else { return false };
-        let crowd = actors.iter().filter(|b| order.1.contains(&b.squad)).map(|b| (b.half.length() + 1.).powi(2)).sum::<f32>().sqrt();
-        a.track.last().is_some_and(|t| t.0.distance(Vec2::from(order.2)) > 1.6 * crowd + 40.)
-    }).count();
+    // Whoever ended up nowhere near a place given to one of his kind.
+    let lost = actors.iter().filter(|a| scene.orders.iter().any(|o| o.1.contains(&a.squad)) && a.track.last().is_some_and(|t| {
+        !goals.iter().any(|g| g.1 == a.man && g.0.distance(t.0) < 2. * a.half.length() + 6.)
+    })).count();
     let at = |part: f32| settled[((settled.len() - 1) as f32 * part) as usize];
     let ticks = actors.iter().map(|a| a.track.len()).min().unwrap_or(0);
     let mut clash = [0usize; 2];

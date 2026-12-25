@@ -22,8 +22,8 @@ pub const NEUTRON_LOGIC_FPS: f32 = 30.0;
 pub const NEUTRON_SCORCH_MARK_SIZE: f32 = 320.0;
 pub const NEUTRON_DESTRUCTION_DELAY_MS: u32 = 3501;
 pub const NEUTRON_FX_LIST: &str = "FX_Nuke";
-/// SlowDeath MIDPOINT residual for OCL radiation (half of DestructionDelay 3501ms).
-pub const NEUTRON_RADIATION_OCL_DELAY_MS: u32 = 1750;
+/// Fallout starts to come down as the shock leaves the crater.
+pub const NEUTRON_RADIATION_OCL_DELAY_MS: u32 = 500;
 /// C++ MODELCONDITION_BURNED bit residual index.
 pub const MC_BIT_BURNED: u32 = 63;
 /// C++ MODELCONDITION_FRONTCRUSHED / BACKCRUSHED residual indices.

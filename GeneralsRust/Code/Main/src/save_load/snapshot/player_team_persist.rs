@@ -180,9 +180,8 @@ pub enum HostStartingCashSource {
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct PlayersChunkPersist {
     pub players: Vec<PlayerRuntimePersist>,
-    /// None on v1-v5: current wallets cannot recover initial GameInfo cash.
+    /// Current wallets cannot recover the cash a match started with.
     pub host_starting_cash: Option<u32>,
-    /// None on v1–v6: the historical capsule did not retain source provenance.
     pub host_starting_cash_source: Option<HostStartingCashSource>,
 }
 

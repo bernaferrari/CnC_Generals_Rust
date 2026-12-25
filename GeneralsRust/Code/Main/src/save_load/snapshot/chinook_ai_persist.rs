@@ -8,7 +8,7 @@
 //! was reinstalled — so a mid-drop Chinook lost ropes/stagger and the next
 //! combat-drop started from Flying.
 //!
-//! CHNK v3 stores flight continuation. Carried boxes are in the actor inventory.
+//! Stores flight continuation. Carried boxes are in the actor inventory.
 
 use crate::game_logic::{GameLogic, ObjectId};
 use crate::save_load::{SaveLoadError, SaveLoadResult};

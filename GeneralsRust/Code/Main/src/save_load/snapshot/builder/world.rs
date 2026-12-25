@@ -260,7 +260,7 @@ impl SnapshotBuilder {
             combat_particles,
             host_upgrades: self.snapshot_host_upgrades(game_logic)?,
             // Direct GameLogic-owned allocator; zero is never a valid next
-            // sequence and the getter preserves that invariant for v4 saves.
+            // sequence and the getter preserves that invariant.
             next_weapon_discharge_sequence: game_logic
                 .weapon_discharge_next_sequence_for_snapshot(),
             // SaveFileManager's logic-only entry point intentionally writes
@@ -787,8 +787,8 @@ impl SnapshotBuilder {
         self.restore_combat_particles(&snapshot.combat_particles, game_logic)?;
         self.restore_host_upgrades(&snapshot.host_upgrades, game_logic)?;
         super::super::player_upgrade_persist::apply_completed_upgrades(snapshot, game_logic);
-        // The v4 counter is the next unused logical accepted-discharge ID.
-        // The runtime setter clamps legacy/malformed zero to one and clears
+        // The counter is the next unused logical accepted-discharge ID.
+        // The runtime setter clamps a malformed zero to one and clears
         // transient presentation events so a load cannot replay pre-save FX.
         game_logic.restore_weapon_discharge_next_sequence(snapshot.next_weapon_discharge_sequence);
 

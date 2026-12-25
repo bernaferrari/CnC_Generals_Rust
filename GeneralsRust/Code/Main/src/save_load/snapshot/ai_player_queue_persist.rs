@@ -12,7 +12,7 @@
 //! rows also keep the original raw frame and solo BuildList state, along with
 //! the controller's signed countdowns and readiness flags.
 //!
-//! The world schema versions one typed continuation per AI controller.
+//! One typed continuation per AI controller.
 //! Restore installs the saved queue order, clocks and build-list state without
 //! rerunning team selection or the authored layout.
 

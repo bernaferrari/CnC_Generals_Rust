@@ -481,7 +481,6 @@ pub struct Object {
     #[serde(default)]
     pub requested_destination: Option<glam::Vec3>,
     /// C++ AIStateMachine goal object: identity, not a copied movement pose.
-    /// Old host saves did not carry this field; TMAI v11 persists it explicitly.
     #[serde(default)]
     pub(super) movement_goal_object: Option<ObjectId>,
     /// C++ `AIInternalMoveToState::m_pathGoalPosition`. Goal used for the last path.
@@ -876,7 +875,7 @@ pub struct Object {
     pub assist_clip_fire_commits: u32,
 
     /// Last real accepted WeaponSet discharge. This survives save/load as a
-    /// v4 ObjectSnapshot tail; it must never be reconstructed from AI intent.
+    /// tail of the object snapshot; it must never be reconstructed from AI intent.
     #[serde(default)]
     pub last_weapon_discharge_sequence: u64,
     #[serde(default)]

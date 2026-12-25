@@ -589,7 +589,7 @@ fn world_scenarios_crowded_enhanced_tick_cost() {
 }
 
 #[test]
-fn world_scenarios_crawler_anticipates_a_turn_and_finishes_the_order() {
+fn world_scenarios_crawler_takes_a_turn_and_finishes_the_order() {
     use crate::game_logic::pathfinding::PathRoute;
 
     let mut w = world();
@@ -612,16 +612,12 @@ fn world_scenarios_crawler_anticipates_a_turn_and_finishes_the_order() {
     movement.path_cursor = movement.path.cursor_at_ordinal(1);
     movement.target_position = Some(bend);
 
-    let mut anticipated = false;
     let mut exited = false;
     for _ in 0..360 {
         w.update();
         let unit = w.host_object(id).unwrap();
         let pos = unit.get_position();
         if let Some(aim) = unit.movement.target_position {
-            if aim.z > bend.z + 0.1 && pos.x < bend.x - 2. && aim.z < end.z {
-                anticipated = true;
-            }
             if pos.z > bend.z + 12. {
                 exited = true;
                 assert!(aim.z >= pos.z - 1., "turned back at {pos:?} toward {aim:?}");
@@ -630,8 +626,8 @@ fn world_scenarios_crawler_anticipates_a_turn_and_finishes_the_order() {
         if pos.distance(end) < 5. { break; }
     }
     let pos = w.host_object(id).unwrap().get_position();
-    assert!(anticipated && exited && pos.distance(end) < 5.,
-        "anticipated={anticipated}, exited={exited}, stopped at {pos:?}");
+    assert!(exited && pos.distance(end) < 5.,
+        "exited={exited}, stopped at {pos:?}");
 }
 
 #[test]

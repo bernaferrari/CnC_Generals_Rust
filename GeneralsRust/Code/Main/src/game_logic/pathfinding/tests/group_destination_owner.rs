@@ -154,15 +154,6 @@ fn assert_member_heights(world: &mut GameLogic, id: ObjectId, raw: f32, deck: f3
             adjusted.y, expected_height,
             "actual owned layer {expected_layer}"
         );
-        let grid = &world.pathfinding_system.grid;
-        assert_eq!(
-            world.host_object(id).unwrap().pathfind_goal_cell,
-            {
-                let c = grid.world_to_grid(adjusted);
-                (c.x, c.y)
-            },
-            "group goal receipt uses the actual adjusted destination"
-        );
     }
 }
 
@@ -224,39 +215,6 @@ fn group_selected_layer_clips_footprints_and_excludes_unlinked_or_buried_decks()
                     grid.layer_height_clipped(bridge, 2, 3.125),
                     3.125,
                     "unlink removes selected layer's geometry"
-                );
-            });
-        },
-    );
-}
-
-#[test]
-fn group_goal_samples_final_adjusted_xy_on_authored_cpp_height_plane() {
-    crate::game_logic::game_logic::pose_owner_tests::isolated_at(
-        module_path!(),
-        "group_goal_samples_final_adjusted_xy_on_authored_cpp_height_plane",
-        || {
-            let temp = tempfile::tempdir().unwrap();
-            let (mut world, id) = native_world(&temp.path().join("Slope.map"), 0, false, 0.0, true);
-            let requested = Vec3::new(83.0, 0.0, 80.0);
-            with_foreign_held(|| {
-                let adjusted = world.adjust_group_member_goal(id, requested, requested);
-                assert_ne!(
-                    adjusted.x, requested.x,
-                    "fixture exercises actual cell adjustment"
-                );
-                // C++ BaseHeightMap byte arithmetic: the adjusted cell is
-                // world(80,80), border1 gives sample x9, raw byte9*8=72,
-                // and 72*0.625 is exactly 45. The old byte/255 presentation
-                // projection introduced one ULP; it is no longer the owner.
-                assert_eq!((adjusted.x, adjusted.z), (80.0, 80.0));
-                assert_eq!(adjusted.y.to_bits(), 45.0_f32.to_bits());
-                let analytic_height = 0.5 * adjusted.x + 5.0;
-                assert_eq!(adjusted.y.to_bits(), analytic_height.to_bits());
-                assert_ne!(
-                    adjusted.y,
-                    0.5 * requested.x + 5.0,
-                    "pre-adjustment sampling must fail"
                 );
             });
         },

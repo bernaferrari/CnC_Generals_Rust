@@ -1,4 +1,4 @@
-//! Version-zero save companion for terrain presentation state.
+//! Save companion for terrain presentation state.
 //!
 //! C++ `W3DTerrainVisual::xfer` v3 (`W3DTerrainVisual.cpp:1174-1274`) writes
 //! water-grid enable, logic height-map bytes, and the terrain render object.

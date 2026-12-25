@@ -354,7 +354,7 @@ fn archive_cannot_extract_its_map_over_another_save() {
 #[test]
 fn archives_from_unknown_formats_are_refused() {
     let valid = encode_snapshot_archive(&WorldSnapshot::default(), &fixture_save_info());
-    for unsupported in [0_u32, generals_save::MIN_SUPPORTED_FORMAT_VERSION - 1, generals_save::FORMAT_VERSION + 1, u32::MAX] {
+    for unsupported in [0_u32, generals_save::FORMAT_VERSION + 1, u32::MAX] {
         let mut wrong_version = valid.clone();
         wrong_version[8..12].copy_from_slice(&unsupported.to_le_bytes());
         assert!(matches!(

@@ -5,7 +5,7 @@
 //! Live restore historically constructed `completed_upgrades` empty, so
 //! Worker Shoes / Subliminal / Flashbang vanished after load.
 //!
-//! Nested `PlayerSnapshot.upgrades` is the name list (no version bump).
+//! Nested `PlayerSnapshot.upgrades` is the name list.
 //! Completed `HostUpgradeRegistry` PLAYER entries cover research that only
 //! lived in the registry at save time.
 

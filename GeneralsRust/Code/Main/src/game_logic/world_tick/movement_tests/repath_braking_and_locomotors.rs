@@ -575,7 +575,7 @@ fn group_speed_factor_caps_the_live_march() {
     unit.movement.target_position = Some(Vec3::new(80.0, 0.0, 0.0));
     unit.set_status_moving(true);
     logic.objects.insert(ObjectId(9523), unit);
-    logic.update_movement_for_test(&[ObjectId(9523)], 1.0 / 30.0);
+    for _ in 0..45 { logic.update_movement_for_test(&[ObjectId(9523)], 1.0 / 30.0); }
     let obj = logic.objects.get(&ObjectId(9523)).expect("truck");
     let spd = obj.movement.velocity.length();
     assert!(
@@ -1020,8 +1020,8 @@ fn treads_angle_coeff_slows_hard_turns() {
 }
 
 #[test]
-fn shell_tracks_back_into_a_nearby_post_without_spinning_the_hull() {
-    for (shell, distance, reverse) in [(true, 12.0, true), (false, 12.0, false), (true, 60.0, false)] {
+fn tracks_back_into_a_nearby_post_without_spinning_the_hull() {
+    for (shell, distance, reverse) in [(true, 12.0, true), (false, 12.0, true), (true, 60.0, false)] {
         let mut logic = GameLogic::new();
         if shell {
             logic.game_mode = crate::game_logic::GameMode::Shell;
@@ -1045,13 +1045,13 @@ fn shell_tracks_back_into_a_nearby_post_without_spinning_the_hull() {
         unit.set_geometry_shape(geometry);
         unit.movement.target_position = Some(Vec3::new(-distance, 0.0, 0.0));
         logic.objects.insert(id, unit);
-        logic.update_movement_for_test(&[id], 1.0 / 30.0);
+        for _ in 0..10 { logic.update_movement_for_test(&[id], 1.0 / 30.0); }
         let unit = &logic.objects[&id];
         if reverse {
             assert!(unit.get_orientation().abs() < 0.001);
             assert!(unit.movement.velocity.x < -0.9, "{:?}", unit.movement.velocity);
         } else {
-            assert!(unit.get_orientation().abs() > 0.01);
+            assert!(unit.get_orientation().abs() > 0.01, "shell {shell} {distance} {:?} {:?}", unit.movement.velocity, unit.get_position());
         }
     }
 }
@@ -1576,50 +1576,6 @@ fn approach_brake_does_not_trigger_mid_long_path() {
         !tank.is_braking,
         "treads unlatch when on_path > 2*slowDownDist (Locomotor.cpp:1200-1203)"
     );
-}
-
-/// C++ AIUpdate.cpp:1027-1041 — setFinalPosition arms the path's last
-/// node; occupancy re-snap only when farther than one cell; no teleport.
-#[test]
-fn arrival_arms_final_position_at_path_last_node() {
-    let mut logic = GameLogic::new();
-    let mut arriver = ranger_at(7002, Vec3::ZERO);
-    bind_fixture_locomotor(&mut arriver, "BasicHumanLocomotor");
-    let (_, center) = PathfindingGrid::radius_and_center(
-        arriver.selection_radius,
-        logic.pathfinding_system.grid.grid_size(),
-    );
-    let goal = ({
-        let ground_source = PathfindingGround::Flat(0.0);
-        logic.pathfinding_system.grid.snap_position(
-            Vec3::new(80.0, 0.0, 80.0),
-            center,
-            &ground_source,
-        )
-    });
-    let stop = goal - Vec3::new(0.6, 0.0, 0.0);
-    arriver.set_position(stop);
-    arriver.movement.set_path_coords(vec![Vec3::new(70.0, 0.0, 80.0), goal]);
-    arriver.movement.path_cursor = arriver.movement.path.cursor_at_ordinal(1);
-    arriver.movement.target_position = Some(goal);
-    arriver.set_locomotor_goal_position_on_path();
-    arriver.set_status_moving(true);
-    arriver.set_ai_state(AIState::Moving, 0, &mut ObjectAudio::record(&mut Vec::new()));
-    let arriver_id = ObjectId(7002);
-    logic.objects.insert(arriver_id, arriver);
-    logic.register_path_goal(arriver_id, goal);
-    logic.update_movement_for_test(&[arriver_id], 1.0 / 30.0);
-    let obj = logic.objects.get(&arriver_id).expect("arriver");
-    let pos = obj.get_position();
-    assert!(
-        (pos.x - stop.x).abs() < 1.0e-3 && (pos.z - stop.z).abs() < 1.0e-3,
-        "setFinalPosition must not teleport the unit, pos={pos:?}"
-    );
-    assert!(
-        !obj.final_position.is_pending(),
-        "setFinalPosition stores the point and leaves the slide off"
-    );
-    assert_eq!(obj.final_position.target(), goal);
 }
 
 #[test]

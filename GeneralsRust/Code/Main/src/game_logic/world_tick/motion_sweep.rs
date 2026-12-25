@@ -1266,7 +1266,8 @@ mod tests {
         assert!((gap(&w) - 58.).abs() < 0.001);
         let a = &w.objects[&ObjectId(1)];
         let start = a.get_position();
-        assert!(w.sweep_travel(a, start + Vec3::X, Vec3::X).blocked);
+        // Friends' guns pass each other. Only hulls stop hulls.
+        assert!(!w.sweep_travel(a, start + Vec3::X, Vec3::X).blocked);
         assert!(!w.sweep_travel(a, start - Vec3::X, -Vec3::X).blocked);
     }
 
@@ -1440,7 +1441,8 @@ mod tests {
                 let parked = make(2, start + Vec3::X * 4.5, !walking);
                 register_body(&mut world, parked);
                 let step = |w: &GameLogic| w.sweep_travel(&mover, start + Vec3::X, Vec3::X);
-                assert!(step(&world).blocked);
+                // A man stops at a parked hull. A hull never stops for a man.
+                assert_eq!(step(&world).blocked, walking);
                 world.objects.get_mut(&ObjectId(2)).unwrap().pathfind_layer =
                     PathfindLayerEnum::Bridge1 as u8;
                 assert!(!step(&world).blocked);

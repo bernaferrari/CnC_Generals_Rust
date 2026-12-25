@@ -551,7 +551,7 @@ fn shared_crossing_replays_after_save() {
                     let p = world.host_object(ids[i]).unwrap().get_position();
                     assert!(
                         p.distance(center + legs[i] * 80.) < 12.,
-                        "{appearance} stuck at {p:?}"
+                        "{appearance} turned {turn_around} driver {i} stuck at {p:?} {:?}", world.host_object(ids[i]).map(|o| (o.ai_state(), o.movement.velocity, o.get_orientation(), o.requested_destination))
                     );
                 }
             }

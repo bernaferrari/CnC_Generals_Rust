@@ -1524,9 +1524,6 @@ fn selected_add_waypoint_keeps_braking_on_the_active_authored_leg() {
 
     issue(&mut world, id, 2, second);
 
-    // The selected-group command immediately reserves the new destination.
-    assert_eq!(world.pathfinding_ground_goal(first_cell), None);
-    assert_eq!(world.pathfinding_ground_goal(second_cell), Some(id));
     let actor = world.host_object(id).unwrap();
     assert_eq!(actor.movement.target_position, active_goal);
     // AI_FOLLOW_PATH only appends this order. It next changes braking

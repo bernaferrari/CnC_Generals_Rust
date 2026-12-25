@@ -239,6 +239,7 @@ impl GameLogic {
         })) {
             self.cut_corners(object_ids);
             travel_pass.crowd = super::crowd::Crowd::survey(self);
+            self.mind_doorways(&mut travel_pass.crowd);
         }
 
         let order = super::motion_sweep::TravelPass::traffic_order(self, object_ids, |id| *id);

@@ -1,4 +1,4 @@
-//! SaveFileManager round-trip for the v9 lifecycle tail.
+//! SaveFileManager round-trip for the lifecycle tail.
 
 use super::*;
 use crate::game_logic::{GameLogic, KindOf, Team, ThingTemplate};

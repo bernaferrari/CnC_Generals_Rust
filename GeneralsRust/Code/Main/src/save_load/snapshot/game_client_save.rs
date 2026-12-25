@@ -1,4 +1,4 @@
-//! Version-zero Drawable records and their receiving GameClient adapter.
+//! Drawable records and their receiving GameClient adapter.
 
 use crate::save_load::{SaveLoadError, SaveLoadResult};
 

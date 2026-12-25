@@ -157,7 +157,7 @@ impl<'a> CommandExecutor<'a> {
             .filter(|m| m.alive && !m.held_or_contained && !m.structure && !m.immobile)
             .partition(|m| m.doing_ground_movement && !m.aircraft);
         if ground.is_empty() {
-            return None;
+            return (!air.is_empty()).then(|| group_movement::plan_free_move_destinations(&air, destination));
         }
         let reach = 60. + ground.iter().map(|m| m.bounding_radius.powi(2)).sum::<f32>().sqrt() * 2.;
         let bystanders: Vec<_> = self.game_logic.object_ids_near(destination, reach)

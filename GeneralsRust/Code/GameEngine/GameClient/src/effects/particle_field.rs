@@ -107,7 +107,7 @@ pub(super) fn add(
 ) {
     for field in fields {
         let strength = field.strength();
-        // Fallout has settled. Its rays leave the ground, not a bank.
+        // Fallout has settled. It lies on the ground and hangs in no bank.
         if strength < 0.03 || field.taint == Taint::Radiation { continue; }
         let (dense, thin) = field.taint.colors();
         let center = field.at.with_z(pickup(field.at).0);
