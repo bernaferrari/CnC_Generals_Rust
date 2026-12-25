@@ -36,6 +36,9 @@ mod w3d_model;
 mod w3d_primitive_protos;
 mod w3d_proto_registry;
 
+pub use hlod_bounding_box::should_skip_obbox_child;
+pub use hlod_dazzle_child::hlod_child_is_dazzle;
+pub use hlod_emitter_child::hlod_child_is_emitter;
 pub use w3d_collection_aggregate::{
     W3dAggregateProto, W3dAggregateSubobject, W3dCollectionProto, W3dDistLodEntry, W3dDistLodProto,
 };

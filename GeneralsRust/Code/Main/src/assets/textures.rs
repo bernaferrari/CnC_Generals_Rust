@@ -604,6 +604,13 @@ impl TextureManager {
         }
     }
 
+    /// C++ parity: texture lookup is resolved per request using exact candidate paths.
+    /// This method remains as a compatibility hook and does not prebuild an archive index.
+    pub fn warmup_texture_path_index(&mut self, archive_system: &ArchiveFileSystem) -> usize {
+        let _ = archive_system;
+        0
+    }
+
     fn build_texture_candidates(requested_name: &str) -> Vec<String> {
         texture_candidate_paths(requested_name)
     }

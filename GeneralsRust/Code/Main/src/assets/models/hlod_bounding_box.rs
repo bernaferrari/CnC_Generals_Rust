@@ -128,3 +128,17 @@ fn source_mesh_size(mesh: &W3DMesh) -> Option<Vec3> {
     (size.is_finite() && size.min_element() >= 0.0).then_some(size)
 }
 
+pub fn box_matches_child(box_proto: &W3dBoxProto, child_name: &str) -> bool {
+    let leaf = hlod_child_leaf_name(child_name);
+    box_proto.name.eq_ignore_ascii_case(child_name)
+        || box_proto.name.eq_ignore_ascii_case(leaf)
+        || hlod_child_leaf_name(&box_proto.name).eq_ignore_ascii_case(leaf)
+}
+
+pub fn should_skip_obbox_child(model: &W3DModel, child_name: &str) -> bool {
+    model
+        .boxes
+        .iter()
+        .any(|box_proto| box_proto.is_oriented() && box_matches_child(box_proto, child_name))
+        && hlod_child_leaf_name(child_name).eq_ignore_ascii_case("BOUNDINGBOX")
+}
