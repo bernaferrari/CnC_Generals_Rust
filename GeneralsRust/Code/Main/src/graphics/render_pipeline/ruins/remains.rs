@@ -177,7 +177,7 @@ impl Remains {
             // The rules still move a hull they hold.
             let held = r.bound.is_some() && r.kind != Kind::Body;
             if !held {
-                r.stir(f);
+                r.stir(f, self.tick.saturating_sub(1));
                 if !r.body.asleep() {
                     let base = r.now.at.y;
                     r.body.step(&mut r.now.at, &mut r.now.turn, GRAVITY, |p| Ground {
@@ -303,12 +303,12 @@ impl Relic {
         self.body.blast(self.id.0, away, speed);
     }
 
-    fn stir(&mut self, f: &Forces<'_>) {
+    fn stir(&mut self, f: &Forces<'_>, since: u32) {
         let at = self.now.at;
         for w in f.waves {
             let away = at - w.at;
             let far = away.length();
-            if !w.arrives(at, 60., &mut self.swept) { continue; }
+            if !w.arrives(at, 60., f64::from(since.max(self.felt)), &mut self.swept) { continue; }
             // Men are gone where the flash reached, metal only at its heart.
             if far < match self.kind { Kind::Body => 130., Kind::Scrap => 90., Kind::Hull => 62. } { self.ash.get_or_insert(0.01); }
             else { self.throw(away, blast_speed(700. * (1. - far / WAVE_REACH), self.kind.mass())); }
@@ -409,13 +409,13 @@ mod tests {
     #[test]
     fn overlapping_fronts_push_once_each_even_on_repeated_draws() {
         let mut hull = relic(Kind::Hull);
-        let waves = [0, 1, 2].map(|id| Wave { id, at: Vec3::new(10., 0., 120.), front: 130. });
+        let waves = [0, 1, 2].map(|id| Wave { id, launched: 0, at: Vec3::new(10., 0., 120.), front: 130. });
         let forces = Forces { waves: &waves, ..NONE };
-        hull.stir(&forces);
+        hull.stir(&forces, 0);
         assert_eq!(hull.swept, [0, 1, 2]);
         let first = hull.body.velocity;
         assert!(first.z < 0.);
-        hull.stir(&forces);
+        hull.stir(&forces, 0);
         assert_eq!(hull.body.velocity, first);
         let mut scrap = relic(Kind::Scrap);
         let mut tank = relic(Kind::Hull);
@@ -451,9 +451,9 @@ mod tests {
         let sites = [(Vec3::ZERO, 30.)];
         assert!(run(Kind::Hull, &Forces { sites: &sites, ..NONE }, 300).now.at.length() > 28.);
         let blow = [Blow { at: Vec3::ZERO, tick: 5, damage: 3000., reach: 80. }];
-        let wave = [Wave { at: Vec3::new(10., 0., 40.), id: 3, front: 60. }];
+        let wave = [Wave { launched: 0, at: Vec3::new(10., 0., 40.), id: 3, front: 60. }];
         for kind in [Kind::Body, Kind::Hull] { assert!(run(kind, &Forces { waves: &wave, ..NONE }, 40).ash.is_some_and(|a| a > 0.85)); }
-        let far = [Wave { at: Vec3::new(10., 0., 160.), id: 3, front: 200. }];
+        let far = [Wave { launched: 0, at: Vec3::new(10., 0., 160.), id: 3, front: 200. }];
         assert!(run(Kind::Body, &Forces { waves: &far, ..NONE }, 200).now.at.z < -3.);
         assert!(run(Kind::Body, &Forces { blows: &blow, ..NONE }, 40).ash.is_some_and(|a| a > 0.85));
     }

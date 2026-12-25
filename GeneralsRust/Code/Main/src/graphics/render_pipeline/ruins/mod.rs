@@ -45,20 +45,26 @@ pub(super) struct Wave {
     pub at: Vec3,
     pub id: u32,
     pub front: f32,
+    pub launched: u32,
 }
 
 impl Wave {
     // Unlike a last-ID latch this remains stable when several fronts overlap.
-    fn arrives(&self, at: Vec3, slack: f32, seen: &mut Vec<u32>) -> bool {
-        if !self.hits(at, slack) || seen.contains(&self.id) { return false; }
+    fn arrives(&self, at: Vec3, slack: f32, since: f64, seen: &mut Vec<u32>) -> bool {
+        if seen.contains(&self.id) { return false; }
+        let far = self.at.distance(at);
+        if far >= self.front.min(WAVE_REACH) { return false; }
+        // Mesh construction can finish after the entire rim has crossed
+        // the building. Test the swept interval back to the last solve,
+        // never back before the debris existed.
+        if self.front - far >= slack {
+            let age = (since - f64::from(self.launched)).max(0.) as f32;
+            if generals_sim::special_power_strikes::neutron_front(age).0 - far >= slack {
+                return false;
+            }
+        }
         seen.push(self.id);
         true
-    }
-
-    /// Whether it is going over `p` just now, and not some time ago.
-    fn hits(&self, p: Vec3, slack: f32) -> bool {
-        let far = self.at.distance(p);
-        far < self.front.min(WAVE_REACH) && self.front - far < slack
     }
 }
 
@@ -575,7 +581,7 @@ impl Ruin {
     fn receive_waves(&mut self, waves: &[Wave]) {
         if self.upright { return; }
         for wave in waves {
-            if wave.arrives(self.world.w_axis.truncate(), 110., &mut self.swept) {
+            if wave.arrives(self.world.w_axis.truncate(), 110., self.shown, &mut self.swept) {
                 self.sweep(wave);
             }
         }
@@ -989,7 +995,7 @@ impl super::RenderPipeline {
             let lag = (f64::from(tick) - self.interpolation.shown_tick(base)) as f32;
             let bursts = effects.as_deref().map_or(&frame.nuclear_bursts, |s| &s.bursts);
             bursts.iter().map(|b| Wave {
-                at: b.center.xzy(), id: b.id,
+                at: b.center.xzy(), id: b.id, launched: tick.saturating_sub(b.elapsed_ticks),
                 front: generals_sim::special_power_strikes::neutron_front((b.elapsed_ticks as f32 - lag).max(0.)).0,
             }).collect()
         }
@@ -1186,6 +1192,21 @@ mod tests {
     }
 
     #[test]
+    fn late_collection_catches_a_passing_front_once_without_reviving_old_waves() {
+        let house = |tick| Ruin::new(ObjectId(7), Vec::new(), &tower(), Mat4::IDENTITY, tick, &[]);
+        let mut delayed = house(103);
+        let mut fresh = house(130);
+        let wave = Wave { at: -Vec3::X * 20., id: 3, launched: 100, front: 220. };
+        delayed.receive_waves(&[wave]);
+        let impulse = delayed.bodies[1].v;
+        assert!(impulse.x > 10.);
+        delayed.receive_waves(&[wave]);
+        assert_eq!(delayed.bodies[1].v, impulse);
+        fresh.receive_waves(&[wave]);
+        assert!(fresh.swept.is_empty());
+    }
+
+    #[test]
     fn airborne_wall_samples_each_display_frame_without_double_stepping() {
         let mut r = Ruin::new(ObjectId(7), Vec::new(), &tower(), Mat4::IDENTITY, 100, &[]);
         let slab = r.bodies.len() - 1;
@@ -1324,7 +1345,7 @@ mod tests {
             let mut r = Ruin::new(ObjectId(7), Vec::new(), &tower(), Mat4::IDENTITY, 100, &[]);
             let done = settle(&mut r, 100.);
             let before: Vec<Vec3> = r.bodies.iter().map(|b| b.at).collect();
-            r.sweep(&Wave { at: Vec3::X * -far, id: 9, front: far });
+            r.sweep(&Wave { at: Vec3::X * -far, id: 9, front: far, launched: 0 });
             if r.awake { settle(&mut r, done); }
             assert!(r.bodies[1..].iter().all(|b| b.at.y > 0.2 && b.at.y < 24.), "nothing hangs in the air");
             r.bodies.iter().zip(&before).skip(1).map(|(b, p)| b.at.x - p.x).sum::<f32>() / 64.
