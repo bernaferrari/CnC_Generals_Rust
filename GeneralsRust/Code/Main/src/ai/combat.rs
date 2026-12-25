@@ -129,7 +129,7 @@ impl AIPlayer {
         Self::classify_on_create_script_with_interpreter(&on_create, engine) != OnCreateIntent::None
     }
 
-    /// AIData wealth/poor rate residual: returns speed multiplier (>= rate means faster).
+    /// AIData wealth/poor rate: returns speed multiplier (>= rate means faster).
     pub(super) fn resource_speed_rate(
         &self,
         game_logic: &(impl AiReadSource + ?Sized),
@@ -458,7 +458,7 @@ impl AIPlayer {
         }
     }
 
-    /// C++ `Player::calcClosestConstructionZoneLocation` residual: seed
+    /// C++ `Player::calcClosestConstructionZoneLocation`: seed
     /// `NO_OBJECT_OVERLAP`, then wiggle if the sneak pad is illegal.
     pub(super) fn calc_closest_construction_zone_location(
         &self,

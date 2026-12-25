@@ -260,7 +260,7 @@ fn path_assignment_leaves_a_published_moving_state() {
         .create_object("PmU", Team::USA, glam::Vec3::new(0.0, 0.0, 0.0))
         .expect("id");
     if let Some(o) = logic.host_object_mut(oid) {
-        // Ensure mobile residual (max_speed > 0).
+        // Ensure mobile (max_speed > 0).
         o.movement.max_speed = 20.0;
     }
     let ok = logic.assign_unit_path_for_test(oid, glam::Vec3::new(50.0, 0.0, 0.0), &[]);

@@ -3,7 +3,7 @@ use super::*;
 
 impl GameLogic {
     #[cfg(test)]
-    /// C++ AssaultTransportAIUpdate wounded-retrieve + healthy re-exit residual.
+    /// C++ AssaultTransportAIUpdate wounded-retrieve + healthy re-exit.
     pub fn tick_assault_transport_updates(&mut self) -> generals_sim::GameLogicResult<()> {
         self.tick_assault_transport_updates_with_effects(&mut Default::default())
     }

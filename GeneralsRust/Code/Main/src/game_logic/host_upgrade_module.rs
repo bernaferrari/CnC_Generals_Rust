@@ -1,4 +1,4 @@
-//! Host upgrade-module residuals: UnpauseSpecialPower / WeaponBonus.
+//! Host upgrade-module: UnpauseSpecialPower / WeaponBonus.
 //!
 //! C++ modules:
 //! - `UnpauseSpecialPowerUpgrade::upgradeImplementation` →
@@ -9,7 +9,7 @@
 //! Residual playability slice:
 //! - AP Bullets/Rockets, Uranium Shells, Laser Missiles, Chain Guns, Camo, Composite Armor
 //!   set PLAYER_UPGRADE weapon-bonus condition bit
-//! - Cost multiplier applied at train/construct afford+spend residual
+//! - Cost multiplier applied at train/construct afford+spend
 
 use crate::command_system::SpecialPowerType;
 use crate::game_logic::host_enum_table_residual::weapon_bonus_condition_name_index;
@@ -131,7 +131,7 @@ pub fn production_cost_factor_for_mask(
     })
 }
 
-/// C++ Player::addKindOfProductionCostChange residual.
+/// C++ Player::addKindOfProductionCostChange.
 pub fn add_kind_of_production_cost_change(
     list: &mut Vec<KindOfProductionCostChange>,
     kind_of: &str,
@@ -151,7 +151,7 @@ pub fn add_kind_of_production_cost_change(
     }
 }
 
-/// C++ Player::removeKindOfProductionCostChange residual.
+/// C++ Player::removeKindOfProductionCostChange.
 #[cfg(test)]
 pub fn remove_kind_of_production_cost_change(
     list: &mut Vec<KindOfProductionCostChange>,
@@ -173,7 +173,7 @@ pub fn remove_kind_of_production_cost_change(
     }
 }
 
-/// C++ Player::getProductionCostChangeBasedOnKindOf residual.
+/// C++ Player::getProductionCostChangeBasedOnKindOf.
 /// Returns multiplicative factor starting at 1.0.
 pub fn production_cost_factor_for_kindof(
     list: &[KindOfProductionCostChange],
@@ -324,7 +324,7 @@ pub fn apply_production_cost_factor(base_supplies: u32, factor: f32) -> u32 {
 }
 
 // ---------------------------------------------------------------------------
-// WeaponSetUpgrade / ArmorUpgrade / LocomotorSetUpgrade residuals
+// WeaponSetUpgrade / ArmorUpgrade / LocomotorSetUpgrade
 // ---------------------------------------------------------------------------
 
 /// Residual name peels used only when Object INI is unavailable.

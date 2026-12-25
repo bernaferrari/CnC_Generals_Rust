@@ -8,20 +8,20 @@
 
 use serde::{Deserialize, Serialize};
 
-/// Retail Rank 1 SkillPointsNeeded residual.
+/// Retail Rank 1 SkillPointsNeeded.
 pub const RANK1_SKILL_POINTS_NEEDED: i32 = 0;
-/// Retail Rank 2 SkillPointsNeeded residual.
+/// Retail Rank 2 SkillPointsNeeded.
 pub const RANK2_SKILL_POINTS_NEEDED: i32 = 800;
-/// Retail Rank 3 SkillPointsNeeded residual.
+/// Retail Rank 3 SkillPointsNeeded.
 pub const RANK3_SKILL_POINTS_NEEDED: i32 = 1500;
-/// Retail Rank 4 SkillPointsNeeded residual.
+/// Retail Rank 4 SkillPointsNeeded.
 pub const RANK4_SKILL_POINTS_NEEDED: i32 = 2500;
-/// Retail Rank 5 SkillPointsNeeded residual.
+/// Retail Rank 5 SkillPointsNeeded.
 pub const RANK5_SKILL_POINTS_NEEDED: i32 = 5000;
 
-/// Retail Rank 1–4 SciencePurchasePointsGranted residual.
+/// Retail Rank 1–4 SciencePurchasePointsGranted.
 pub const RANK_SCIENCE_POINTS_DEFAULT: i32 = 1;
-/// Retail Rank 5 SciencePurchasePointsGranted residual (generals promotion burst).
+/// Retail Rank 5 SciencePurchasePointsGranted (generals promotion burst).
 pub const RANK5_SCIENCE_POINTS_GRANTED: i32 = 3;
 
 /// Retail RankName residual keys (GameText / INI).

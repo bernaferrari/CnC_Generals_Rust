@@ -1236,7 +1236,7 @@ impl CnCGameEngine {
                 let selected = if !self.selected_objects.is_empty() {
                     self.selected_objects.len() as u32
                 } else {
-                    // Presentation freeze owns selection count residual.
+                    // Presentation freeze owns selection count.
                     frame.count_selected_friendlies(team)
                 };
                 (

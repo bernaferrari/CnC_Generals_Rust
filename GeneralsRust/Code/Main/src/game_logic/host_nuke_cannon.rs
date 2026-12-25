@@ -1,11 +1,11 @@
-//! Host China Nuke Cannon primary residual (area shell + medium radiation field).
+//! Host China Nuke Cannon primary (area shell + medium radiation field).
 //!
-//! - PRIMARY `NukeCannonGun` area residual:
+//! - PRIMARY `NukeCannonGun` area:
 //!   PrimaryDamage **400** / radius **50** + SecondaryDamage **20** / radius **60**.
 //! - AttackRange **350**, MinimumAttackRange **150**, Delay **10000**ms (300 frames).
 //! - Impact also spawns residual `OCL_RadiationFieldMedium` /
 //!   `MediumRadiationFieldWeapon`: 15 dmg / radius 50 / 750ms ticks / 30s lifetime.
-//! - Neutron Shell secondary remains `host_neutron_shell` residual (not re-opened).
+//! - Neutron Shell secondary remains `host_neutron_shell` (not re-opened).
 //!
 //! - Weapon residual: DamageType **EXPLOSION**, DeathType **EXPLODED**,
 //!   ScatterRadiusVsInfantry **30**, WeaponSpeed **200**, Projectile **NukeCannonShell**,
@@ -53,50 +53,50 @@ pub const NUKE_CANNON_ATTACK_RANGE: f32 = 350.0;
 /// Retail MinimumAttackRange.
 #[cfg(test)]
 pub const NUKE_CANNON_MIN_RANGE: f32 = 150.0;
-/// Retail DelayBetweenShots residual (msec).
+/// Retail DelayBetweenShots (msec).
 #[cfg(test)]
 pub const NUKE_CANNON_DELAY_MS: u32 = 10_000;
 /// Retail DelayBetweenShots 10000ms → 300 frames @ 30 FPS.
 #[cfg(test)]
 pub const NUKE_CANNON_DELAY_FRAMES: u32 = 300;
-/// Retail ScatterRadiusVsInfantry residual.
+/// Retail ScatterRadiusVsInfantry.
 #[cfg(test)]
 pub const NUKE_CANNON_SCATTER_VS_INFANTRY: f32 = 30.0;
-/// Retail DamageType residual.
+/// Retail DamageType.
 #[cfg(test)]
 pub const NUKE_CANNON_DAMAGE_TYPE: &str = "EXPLOSION";
-/// Retail DeathType residual.
+/// Retail DeathType.
 #[cfg(test)]
 pub const NUKE_CANNON_DEATH_TYPE: &str = "EXPLODED";
-/// Retail WeaponSpeed residual.
+/// Retail WeaponSpeed.
 #[cfg(test)]
 pub const NUKE_CANNON_WEAPON_SPEED: f32 = 200.0;
-/// Retail ProjectileObject residual.
+/// Retail ProjectileObject.
 #[cfg(test)]
 pub const NUKE_CANNON_PROJECTILE: &str = "NukeCannonShell";
-/// DumbProjectileBehavior FirstHeight residual (matches NeutronCannonShell).
+/// DumbProjectileBehavior FirstHeight (matches NeutronCannonShell).
 #[cfg(test)]
 pub const NUKE_SHELL_FIRST_HEIGHT: f32 = 50.0;
-/// DumbProjectileBehavior SecondHeight residual.
+/// DumbProjectileBehavior SecondHeight.
 #[cfg(test)]
 pub const NUKE_SHELL_SECOND_HEIGHT: f32 = 150.0;
 /// FirstPercentIndent residual (30%).
 #[cfg(test)]
 pub const NUKE_SHELL_FIRST_PERCENT_INDENT: f32 = 0.30;
-/// Retail FireFX residual.
+/// Retail FireFX.
 #[cfg(test)]
 pub const NUKE_CANNON_FIRE_FX: &str = "WeaponFX_NukeCannonMuzzleFlash";
-/// Retail ProjectileDetonationFX residual.
+/// Retail ProjectileDetonationFX.
 #[cfg(test)]
 pub const NUKE_CANNON_DETONATION_FX: &str = "WeaponFX_NukeCannon";
-/// Retail ProjectileDetonationOCL residual.
+/// Retail ProjectileDetonationOCL.
 #[cfg(test)]
 pub const NUKE_CANNON_DETONATION_OCL: &str = "OCL_RadiationFieldMedium";
 /// Retail object spawned by that OCL.
 pub const MEDIUM_RADIATION_FIELD_OBJECT: &str = "RadiationFieldMedium";
-/// Retail RadiationFieldMedium Body MaxHealth residual.
+/// Retail RadiationFieldMedium Body MaxHealth.
 pub const MEDIUM_RADIATION_FIELD_MAX_HEALTH: f32 = 100.0;
-/// Retail ClipSize residual (0 == infinite).
+/// Retail ClipSize (0 == infinite).
 #[cfg(test)]
 pub const NUKE_CANNON_CLIP_SIZE: u32 = 0;
 
@@ -104,12 +104,12 @@ pub const NUKE_CANNON_CLIP_SIZE: u32 = 0;
 pub const MEDIUM_RADIATION_DAMAGE_PER_TICK: f32 = 15.0;
 /// Retail MediumRadiationFieldWeapon PrimaryDamageRadius.
 pub const MEDIUM_RADIATION_RADIUS: f32 = 50.0;
-/// Retail DelayBetweenShots residual (msec).
+/// Retail DelayBetweenShots (msec).
 #[cfg(test)]
 pub const MEDIUM_RADIATION_TICK_INTERVAL_MS: u32 = 750;
 /// Retail DelayBetweenShots 750ms → ~23 frames @ 30 FPS.
 pub const MEDIUM_RADIATION_TICK_INTERVAL_FRAMES: u32 = 23;
-/// Retail LifetimeUpdate residual (msec).
+/// Retail LifetimeUpdate (msec).
 #[cfg(test)]
 pub const MEDIUM_RADIATION_DURATION_MS: u32 = 30_000;
 /// Retail LifetimeUpdate Min/MaxLifetime 30000ms → 900 frames @ 30 FPS.
@@ -124,46 +124,46 @@ pub const MEDIUM_RADIATION_AUDIO: &str = "RadiationPoolAmbientLoop";
 
 // --- Body residual (ChinaVehicleNukeLauncher) ---
 
-/// Retail MaxHealth residual.
+/// Retail MaxHealth.
 #[cfg(test)]
 pub const NUKE_CANNON_MAX_HEALTH: f32 = 240.0;
-/// Retail VisionRange residual.
+/// Retail VisionRange.
 #[cfg(test)]
 pub const NUKE_CANNON_VISION_RANGE: f32 = 180.0;
-/// Retail ShroudClearingRange residual.
+/// Retail ShroudClearingRange.
 #[cfg(test)]
 pub const NUKE_CANNON_SHROUD_CLEARING_RANGE: f32 = 350.0;
-/// Retail BuildCost residual.
+/// Retail BuildCost.
 #[cfg(test)]
 pub const NUKE_CANNON_BUILD_COST: u32 = 1_600;
-/// Retail BuildTime residual (seconds).
+/// Retail BuildTime (seconds).
 #[cfg(test)]
 pub const NUKE_CANNON_BUILD_TIME_SEC: f32 = 20.0;
 /// BuildTime 20s → 600 frames @ 30 FPS.
 #[cfg(test)]
 pub const NUKE_CANNON_BUILD_TIME_FRAMES: u32 = 600;
-/// Retail TransportSlotCount residual.
+/// Retail TransportSlotCount.
 #[cfg(test)]
 pub const NUKE_CANNON_TRANSPORT_SLOT_COUNT: u32 = 10;
-/// Retail TurretTurnRate residual (deg/sec).
+/// Retail TurretTurnRate (deg/sec).
 #[cfg(test)]
 pub const NUKE_CANNON_TURRET_TURN_RATE: f32 = 80.0;
-/// Retail ChinaNukeCannonLocomotor Speed residual.
+/// Retail ChinaNukeCannonLocomotor Speed.
 #[cfg(test)]
 pub const NUKE_CANNON_LOCOMOTOR_SPEED: f32 = 20.0;
-/// Retail ChinaNukeCannonLocomotor SpeedDamaged residual.
+/// Retail ChinaNukeCannonLocomotor SpeedDamaged.
 #[cfg(test)]
 pub const NUKE_CANNON_LOCOMOTOR_SPEED_DAMAGED: f32 = 18.0;
-/// Retail Geometry BOX MajorRadius residual.
+/// Retail Geometry BOX MajorRadius.
 #[cfg(test)]
 pub const NUKE_CANNON_GEOMETRY_MAJOR: f32 = 32.0;
-/// Retail Geometry BOX MinorRadius residual.
+/// Retail Geometry BOX MinorRadius.
 #[cfg(test)]
 pub const NUKE_CANNON_GEOMETRY_MINOR: f32 = 10.0;
-/// Retail GeometryHeight residual.
+/// Retail GeometryHeight.
 #[cfg(test)]
 pub const NUKE_CANNON_GEOMETRY_HEIGHT: f32 = 17.0;
-/// Retail ExperienceValue residual.
+/// Retail ExperienceValue.
 #[cfg(test)]
 pub const NUKE_CANNON_EXPERIENCE_VALUE: [u32; 4] = [50, 100, 200, 400];
 
@@ -175,7 +175,7 @@ pub fn nuke_cannon_ms_to_frames(ms: u32) -> u32 {
 
 /// Whether residual primary fire should apply Nuke Cannon area + radiation.
 ///
-/// Slot 0 = primary shell residual (not neutron secondary).
+/// Slot 0 = primary shell (not neutron secondary).
 #[cfg(test)]
 pub fn should_apply_nuke_cannon_primary(is_nuke_cannon: bool, fired_slot: u8) -> bool {
     is_nuke_cannon && fired_slot == 0
@@ -193,7 +193,7 @@ pub fn nuke_cannon_primary_damage_at(distance: f32) -> f32 {
     }
 }
 
-/// Max splash radius residual.
+/// Max splash radius.
 #[cfg(test)]
 pub fn nuke_cannon_splash_radius() -> f32 {
     NUKE_CANNON_SECONDARY_RADIUS
@@ -253,7 +253,7 @@ pub struct HostNukeCannonRegistry {
     active: Vec<HostMediumRadiationZone>,
     /// Primary shell area residual blasts.
     pub primary_blasts: u32,
-    /// Units hit by primary area residual.
+    /// Units hit by primary area.
     pub units_hit: u32,
     /// Medium radiation zones spawned.
     pub radiation_zones_spawned: u32,

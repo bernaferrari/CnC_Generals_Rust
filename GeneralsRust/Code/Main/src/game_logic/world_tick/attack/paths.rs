@@ -5,7 +5,7 @@ use super::nearer_bridge_attack_point;
 use crate::read_or_recover;
 
 impl GameLogic {
-    /// C++ AIUpdateInterface::privateMoveToPosition residual.
+    /// C++ AIUpdateInterface::privateMoveToPosition.
     pub fn private_move_to_position(&mut self, unit_id: ObjectId, pos: glam::Vec3) -> bool {
         let from_player = self.objects.get(&unit_id).is_some_and(|u| {
             u.last_command_source
@@ -296,7 +296,7 @@ impl GameLogic {
         ok
     }
 
-    /// C++ AIUpdateInterface::privateStop residual.
+    /// C++ AIUpdateInterface::privateStop.
     pub fn private_stop(&mut self, unit_id: ObjectId) -> bool {
         let left_attack = self.objects.get(&unit_id).is_some_and(|unit| {
             matches!(
@@ -332,7 +332,7 @@ impl GameLogic {
         true
     }
 
-    /// C++ AIAttackApproachTargetState::computePath residual.
+    /// C++ AIAttackApproachTargetState::computePath.
     ///
     /// Returns true if approach path is valid/in-progress (stay in approach).
     /// Returns false if should leave approach (no weapon / should pursue).
@@ -518,7 +518,7 @@ impl GameLogic {
         }
     }
 
-    /// C++ AIUpdateInterface::requestAttackPath residual.
+    /// C++ AIUpdateInterface::requestAttackPath.
     ///
     /// Rate-limits repath (<3 frames → queue 2s). On accept, runs findAttackPath.
     pub fn request_attack_path(
@@ -551,7 +551,7 @@ impl GameLogic {
         self.resolve_initialized_path_request(request)
     }
 
-    /// C++ AIUpdateInterface::privateAttackObject residual.
+    /// C++ AIUpdateInterface::privateAttackObject.
     #[cfg(test)]
     pub fn private_attack_object(
         &mut self,
@@ -628,7 +628,7 @@ impl GameLogic {
             .expect("valid attack fixture path")
     }
 
-    /// C++ AIUpdateInterface::requestPath residual.
+    /// C++ AIUpdateInterface::requestPath.
     ///
     /// Uses host PathfindingSystem A*. A null path leaves the unit halted
     /// (AIStates.cpp:1771-1778) — never install a straight-line through walls.

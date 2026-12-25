@@ -385,7 +385,7 @@ impl CnCGameEngine {
         })
     }
 
-    /// Presentation-owned object identity for UI/command residual (InGame).
+    /// Presentation-owned object identity for UI/command (InGame).
     /// Live GameLogic is boot residual only when no frame is installed.
     #[inline]
     pub(super) fn presentation_ro(

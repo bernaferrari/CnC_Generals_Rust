@@ -232,12 +232,12 @@ impl CnCGameEngine {
         self.host_notify_presentation_ui_message(message);
     }
 
-    /// Host presentation UI message residual.
+    /// Host presentation UI message.
     ///
     /// Presentation-only radar ping + GUIMessageReceived SFX.
     /// Fail-closed: does not dual-write GameLogic mid-frame.
     pub(super) fn host_notify_presentation_ui_message(&mut self, message: &str) {
-        // Host presentation UI notify residual.
+        // Host presentation UI notify.
         self.game_hud_mut()
             .add_radar_message(message, None, crate::ui::RadarPingKind::Generic);
         let req =
@@ -257,13 +257,13 @@ impl CnCGameEngine {
         self.host_notify_boot_ui_message(message, team);
     }
 
-    /// Host boot UI message residual (radar queue + GUIMessageReceived).
+    /// Host boot UI message (radar queue + GUIMessageReceived).
     pub(super) fn host_notify_boot_ui_message(
         &mut self,
         message: &str,
         team: Option<crate::game_logic::Team>,
     ) {
-        // Always route through presentation UI residual
+        // Always route through presentation UI
         // (HUD radar + audio subsystem) — no GameLogic dual-write.
         let _ = team;
         self.host_notify_presentation_ui_message(message);

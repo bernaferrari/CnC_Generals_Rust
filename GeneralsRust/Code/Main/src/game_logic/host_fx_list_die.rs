@@ -1,4 +1,4 @@
-//! Host FXListDie residual (play authored DeathFX on die).
+//! Host FXListDie (play authored DeathFX on die).
 //!
 //! C++: `FXListDie::onDie` — require upgrade active (`StartsActive` default TRUE
 //! via ctor `giveSelfUpgrade`), DieMux, skip if object or player `ConflictsWith`

@@ -1,4 +1,4 @@
-/// C++ ScriptActions NAMED_*_SPECIAL_POWER_COUNTDOWN residual.
+/// C++ ScriptActions NAMED_*_SPECIAL_POWER_COUNTDOWN.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum NamedSpecialPowerCountdownOp {
     /// NAMED_STOP_SPECIAL_POWER_COUNTDOWN → pauseCountdown(true)

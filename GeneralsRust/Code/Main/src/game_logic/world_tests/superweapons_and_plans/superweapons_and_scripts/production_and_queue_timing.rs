@@ -204,7 +204,7 @@ fn china_barracks_quantity_modifier_spawns_two_redguards() {
         .expect("barracks");
     if let Some((o, fixture_partition_o)) = logic.host_object_and_partition_mut(bid) {
         o.building_data = Some(Box::new(crate::game_logic::BuildingData::new(BuildingType::Barracks)));
-        // Orient for deterministic natural rally residual.
+        // Orient for deterministic natural rally.
         o.set_orientation_with_partition_owner(0.0, fixture_partition_o);
     }
     // One queue entry pays once, QuantityModifier yields two exits.
@@ -300,7 +300,7 @@ fn china_barracks_quantity_modifier_spawns_two_redguards() {
         .map(|b| b.production_queue.len())
         .unwrap_or(99);
     assert_eq!(qlen_end, 0);
-    // Exit path residual: units should be Moving toward authored natural rally.
+    // Exit path: units should be Moving toward authored natural rally.
     let moving = logic
         .host_objects()
         .registered_values()

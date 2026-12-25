@@ -36,7 +36,7 @@ pub const HACKER_DISABLE_LOGIC_FPS: f32 = 30.0;
 #[cfg(test)]
 pub const SPECIAL_ABILITY_HACKER_DISABLE_BUILDING: &str = "SpecialAbilityHackerDisableBuilding";
 
-/// SpecialAbilityUpdate StartAbilityRange residual.
+/// SpecialAbilityUpdate StartAbilityRange.
 #[cfg(test)]
 pub const HACKER_DISABLE_START_ABILITY_RANGE: f32 = 150.0;
 
@@ -50,35 +50,35 @@ pub const HACKER_DISABLE_EFFECT_DURATION_MS: u32 = 2_000;
 pub const HACKER_DISABLE_EFFECT_DURATION_FRAMES: u32 =
     (HACKER_DISABLE_EFFECT_DURATION_MS * 30) / 1000;
 
-/// Retail SpecialAbilityHackerDisableBuilding ReloadTime residual (msec).
+/// Retail SpecialAbilityHackerDisableBuilding ReloadTime (msec).
 #[cfg(test)]
 pub const HACKER_DISABLE_RELOAD_MS: u32 = 500;
 /// ReloadTime 500ms → 15 frames @ 30 FPS.
 #[cfg(test)]
 pub const HACKER_DISABLE_RELOAD_FRAMES: u32 = 15;
 
-/// Retail SpecialAbilityUpdate UnpackTime residual (msec).
+/// Retail SpecialAbilityUpdate UnpackTime (msec).
 #[cfg(test)]
 pub const HACKER_DISABLE_UNPACK_TIME_MS: u32 = 7_300;
 /// UnpackTime 7300ms → 219 frames @ 30 FPS.
 #[cfg(test)]
 pub const HACKER_DISABLE_UNPACK_TIME_FRAMES: u32 = 219;
 
-/// Retail SpecialAbilityUpdate PackTime residual (msec).
+/// Retail SpecialAbilityUpdate PackTime (msec).
 #[cfg(test)]
 pub const HACKER_DISABLE_PACK_TIME_MS: u32 = 5_133;
 /// PackTime 5133ms → 154 frames @ 30 FPS (round).
 #[cfg(test)]
 pub const HACKER_DISABLE_PACK_TIME_FRAMES: u32 = 154;
 
-/// Retail SpecialAbilityUpdate PreparationTime residual (msec).
+/// Retail SpecialAbilityUpdate PreparationTime (msec).
 #[cfg(test)]
 pub const HACKER_DISABLE_PREPARATION_TIME_MS: u32 = 3_000;
 /// PreparationTime 3000ms → 90 frames @ 30 FPS.
 #[cfg(test)]
 pub const HACKER_DISABLE_PREPARATION_TIME_FRAMES: u32 = 90;
 
-/// Retail SpecialAbilityUpdate PersistentPrepTime residual (msec).
+/// Retail SpecialAbilityUpdate PersistentPrepTime (msec).
 /// Drives how often the disable effect is re-triggered while packing prep.
 #[cfg(test)]
 pub const HACKER_DISABLE_PERSISTENT_PREP_TIME_MS: u32 = 333;
@@ -86,17 +86,17 @@ pub const HACKER_DISABLE_PERSISTENT_PREP_TIME_MS: u32 = 333;
 #[cfg(test)]
 pub const HACKER_DISABLE_PERSISTENT_PREP_TIME_FRAMES: u32 = 10;
 
-/// Retail SpecialObject residual.
+/// Retail SpecialObject.
 pub const HACKER_DISABLE_SPECIAL_OBJECT: &str = "BinaryDataStream";
-/// Retail DisableFXParticleSystem residual.
+/// Retail DisableFXParticleSystem.
 pub const HACKER_DISABLE_FX_PARTICLE: &str = "DisabledEffectBinaryShower0";
 
-/// Retail pack / unpack / prep audio residuals.
+/// Retail pack / unpack / prep audio.
 pub const HACKER_DISABLE_PACK_SOUND: &str = "HackerPack";
 pub const HACKER_DISABLE_UNPACK_SOUND: &str = "HackerUnpack";
 pub const HACKER_DISABLE_PREP_SOUND_LOOP: &str = "HackerPrepLoop";
 
-/// Retail Weapon HackerDisableBuildingHack AttackRange residual.
+/// Retail Weapon HackerDisableBuildingHack AttackRange.
 #[cfg(test)]
 pub const HACKER_DISABLE_WEAPON_ATTACK_RANGE: f32 = 75.0;
 /// Retail weapon template name.
@@ -110,21 +110,21 @@ pub const HACKER_DISABLE_DAMAGE_TYPE: &str = "HACK";
 
 /// Retail SuperweaponCashHack special power name.
 pub const SUPERWEAPON_CASH_HACK: &str = "SuperweaponCashHack";
-/// Retail RequiredScience residual.
+/// Retail RequiredScience.
 pub const SCIENCE_CASH_HACK_1: &str = "SCIENCE_CashHack1";
 pub const SCIENCE_CASH_HACK_2: &str = "SCIENCE_CashHack2";
 pub const SCIENCE_CASH_HACK_3: &str = "SCIENCE_CashHack3";
-/// Retail CashHackSpecialPower MoneyAmount residual (default steal).
+/// Retail CashHackSpecialPower MoneyAmount (default steal).
 pub const CASH_HACK_MONEY_AMOUNT_DEFAULT: i32 = 1_000;
-/// Retail UpgradeMoneyAmount SCIENCE_CashHack2 residual.
+/// Retail UpgradeMoneyAmount SCIENCE_CashHack2.
 pub const CASH_HACK_MONEY_AMOUNT_TIER2: i32 = 2_000;
-/// Retail UpgradeMoneyAmount SCIENCE_CashHack3 residual.
+/// Retail UpgradeMoneyAmount SCIENCE_CashHack3.
 pub const CASH_HACK_MONEY_AMOUNT_TIER3: i32 = 4_000;
-/// Retail SuperweaponCashHack ReloadTime residual (msec).
+/// Retail SuperweaponCashHack ReloadTime (msec).
 pub const CASH_HACK_RELOAD_MS: u32 = 240_000;
 /// ReloadTime 240000ms → 7200 frames @ 30 FPS.
 pub const CASH_HACK_RELOAD_FRAMES: u32 = 7_200;
-/// Retail InitiateAtLocationSound residual.
+/// Retail InitiateAtLocationSound.
 pub const CASH_HACK_ACTIVATE_AUDIO: &str = "CashHackActivate";
 
 /// Convert msec residual → logic frames @ 30 FPS (round half-up).

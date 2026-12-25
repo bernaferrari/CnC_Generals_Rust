@@ -1,4 +1,4 @@
-//! Host StatusBitsUpgrade residual.
+//! Host StatusBitsUpgrade.
 //!
 //! C++: `StatusBitsUpgrade::upgradeImplementation` →
 //! `Object::setStatus(m_statusToSet)` + `Object::clearStatus(m_statusToClear)`.
@@ -41,7 +41,7 @@ pub const STATUS_BITS_UPGRADE_PEELS: &[StatusBitsUpgradePeel] = &[
         status_to_set: &["IS_CARBOMB"],
         status_to_clear: &[],
     },
-    // Garrison / base-defense residual: unlock CAN_ATTACK status bit.
+    // Garrison / base-defense: unlock CAN_ATTACK status bit.
     StatusBitsUpgradePeel {
         triggered_by: "Upgrade_AmericaRangerFlashBangGrenade",
         template_contains: Some("Ranger"),
@@ -50,7 +50,7 @@ pub const STATUS_BITS_UPGRADE_PEELS: &[StatusBitsUpgradePeel] = &[
     },
 ];
 
-/// Bit mask residual (bit N = OBJECT_STATUS_BIT_NAME_LIST[N]).
+/// Bit mask (bit N = OBJECT_STATUS_BIT_NAME_LIST[N]).
 pub type ObjectStatusBits = u64;
 
 pub fn object_status_bit(name: &str) -> Option<u32> {

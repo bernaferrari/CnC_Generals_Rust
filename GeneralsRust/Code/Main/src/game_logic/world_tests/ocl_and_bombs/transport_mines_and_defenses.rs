@@ -349,7 +349,7 @@ fn mine_place_enemy_triggers_damage() {
         "enemy must take residual mine damage"
     );
 
-    // Mine marked detonated / destroyed residual.
+    // Mine marked detonated / destroyed.
     if let Some(mine) = game_logic.host_object(mine_id) {
         assert!(
             mine.mine_data.as_ref().map(|d| d.detonated).unwrap_or(true) || mine.status.destroyed
@@ -556,7 +556,7 @@ fn cluster_mines_special_power_places_mines() {
 });
     }
 
-    // Ensure controlling player + science residual (SCIENCE_ClusterMines gate).
+    // Ensure controlling player + science (SCIENCE_ClusterMines gate).
     if game_logic.get_player(0).is_none() {
         game_logic.add_player(Player::new(0, Team::USA, "USA", true));
     }

@@ -1,4 +1,4 @@
-//! Live-host CollideModule::onCollide residual (C++ Object::onCollide).
+//! Live-host CollideModule::onCollide (C++ Object::onCollide).
 
 use crate::game_logic::{AIState, ObjectId};
 

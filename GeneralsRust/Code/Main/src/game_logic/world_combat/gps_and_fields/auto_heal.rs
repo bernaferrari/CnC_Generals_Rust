@@ -3,7 +3,7 @@ use super::*;
 
 impl GameLogic {
     #[cfg(test)]
-    /// Host USA Ambulance AutoHeal residual: heal damaged ally infantry + vehicles in radius.
+    /// Host USA Ambulance AutoHeal: heal damaged ally infantry + vehicles in radius.
     ///
     /// C++ AutoHealBehavior on AmericaVehicleMedic:
     /// - ModuleTag_22: HealingAmount=4, HealingDelay=1000ms, Radius=100, KindOf=INFANTRY.

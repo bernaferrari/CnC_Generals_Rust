@@ -11,11 +11,11 @@
 
 use serde::{Deserialize, Serialize};
 
-/// Retail superweapon building BuildCost residual (all three baseline SW).
+/// Retail superweapon building BuildCost (all three baseline SW).
 pub const SUPERWEAPON_BUILD_COST: i32 = 5000;
-/// Retail superweapon building BuildTime residual (seconds).
+/// Retail superweapon building BuildTime (seconds).
 pub const SUPERWEAPON_BUILD_TIME_SEC: f32 = 60.0;
-/// Retail superweapon StructureBody MaxHealth residual.
+/// Retail superweapon StructureBody MaxHealth.
 pub const SUPERWEAPON_MAX_HEALTH: f32 = 4000.0;
 /// Retail EnergyProduction residual for powered superweapons (Particle / Nuke).
 pub const SUPERWEAPON_ENERGY_DRAIN: i32 = -10;
@@ -152,7 +152,7 @@ pub fn is_superweapon_link_key_template(template_name: &str) -> bool {
     if n.contains("rebuildhole") && (n.contains("scud") || n.contains("superweapon")) {
         return true;
     }
-    // Exact retail names residual.
+    // Exact retail names.
     matches!(
         template_name,
         AMERICA_PARTICLE_CANNON_UPLINK
@@ -170,7 +170,7 @@ pub fn is_superweapon_link_key_template(template_name: &str) -> bool {
     )
 }
 
-/// C++ MaxSimultaneousOfType=DeterminedBySuperweaponRestriction residual.
+/// C++ MaxSimultaneousOfType=DeterminedBySuperweaponRestriction.
 ///
 /// When `limit_superweapons` is false (default skirmish/SP residual), unlimited.
 /// When true (MP option residual), max simultaneous = 1 across Superweapon link key.
@@ -187,7 +187,7 @@ pub fn superweapon_max_simultaneous_allowed(limit_superweapons: bool) -> Option<
 /// Returns `Some(energy)` where negative values drain power (PUC/Nuke **-10**),
 /// Scud Storm **0**. Non-superweapon templates return `None`.
 
-/// Map a superweapon structure template to its host SpecialPowerType residual.
+/// Map a superweapon structure template to its host SpecialPowerType.
 ///
 /// Used by C++ SpecialPowerModule::onSpecialPowerCreation / startPowerRecharge
 /// when a SW structure finishes construction (or is map-placed fully built).
@@ -229,7 +229,7 @@ pub fn superweapon_energy_production_for_template(template_name: &str) -> Option
     if n.contains("scudstorm") || n.contains("scud_storm") {
         return Some(SCUD_STORM_ENERGY_PRODUCTION);
     }
-    // Particle Cannon / Nuclear Missile powered SW residual.
+    // Particle Cannon / Nuclear Missile powered SW.
     Some(SUPERWEAPON_ENERGY_DRAIN)
 }
 

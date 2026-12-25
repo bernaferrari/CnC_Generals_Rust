@@ -20,15 +20,15 @@ pub struct ConstructionPanel {
     pub(super) current_tab: ConstructionTab,
     pub(crate) building_queue: Vec<BuildQueueItem>,
     pub(super) selected_building: Option<String>,
-    /// Presentation command_set_override residual (empty = template default).
+    /// Presentation command_set_override (empty = template default).
     command_set_override: String,
     pub(super) construction_buttons: Vec<ConstructionButton>,
     pub(super) command_set_cameos: Vec<CommandSetCameo>,
-    /// C++ structure placement cursor residual (template awaiting map click).
+    /// C++ structure placement cursor (template awaiting map click).
     pub(crate) pending_structure_placement: Option<String>,
     /// Ghost overlay residual while arming DozerConstruct.
     placement: crate::ui::construction_panel::PlacementPreview,
-    /// Special-power / order radius cursor residual.
+    /// Special-power / order radius cursor.
     radius_overlay: Option<crate::ui::construction_panel::RadiusCursorOverlay>,
 }
 
@@ -55,7 +55,7 @@ pub struct BuildQueueItem {
     pub queue_index: usize,
     pub position: (i32, i32),
     pub size: (u32, u32),
-    /// C++ PRODUCTION_UPGRADE vs PRODUCTION_UNIT residual.
+    /// C++ PRODUCTION_UPGRADE vs PRODUCTION_UNIT.
     pub is_upgrade: bool,
 }
 
@@ -151,7 +151,7 @@ impl ConstructionPanel {
         );
     }
 
-    /// Update placement ghost world cursor + legality residual.
+    /// Update placement ghost world cursor + legality.
     pub fn sync_structure_placement_cursor(&mut self, world_x: f32, world_z: f32, is_legal: bool) {
         if self.pending_structure_placement.is_some() {
             self.placement.update_cursor(world_x, world_z, is_legal);

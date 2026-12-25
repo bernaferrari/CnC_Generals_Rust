@@ -47,7 +47,7 @@ impl Object {
         }
     }
 
-    /// C++ StructureCollapseUpdate::onDie / beginStructureCollapse residual.
+    /// C++ StructureCollapseUpdate::onDie / beginStructureCollapse.
     pub fn begin_structure_collapse(
         &mut self,
         current_frame: u32,
@@ -220,7 +220,7 @@ impl Object {
         }
     }
 
-    /// Presentation vertical offset from structure collapse residual.
+    /// Presentation vertical offset from structure collapse.
     pub fn presentation_collapse_height_offset(&self) -> f32 {
         self.structure_collapse_data
             .as_ref()
@@ -278,7 +278,7 @@ impl Object {
             .unwrap_or((0.0, 0.0))
     }
 
-    /// C++ StructureToppleUpdate::onDie / beginStructureTopple residual.
+    /// C++ StructureToppleUpdate::onDie / beginStructureTopple.
     /// Call when a structure reaches lethal damage instead of instant destroy.
     /// Returns true if structure topple was started (caller should not destroy yet).
     #[cfg(test)]
@@ -534,7 +534,7 @@ impl Object {
             })
     }
 
-    /// C++ KeepObjectDie residual: leave rubble instead of DestroyDie remove.
+    /// C++ KeepObjectDie: leave rubble instead of DestroyDie remove.
     pub fn begin_keep_object_die(
         &mut self,
         current_frame: u32,
@@ -586,7 +586,7 @@ impl Object {
         self.set_status_no_collisions(true);
     }
 
-    /// C++ SlowDeathBehavior::beginSlowDeath residual.
+    /// C++ SlowDeathBehavior::beginSlowDeath.
     /// Returns true if slow death started (caller should defer destroy).
     /// Starts only when Object INI authors `SlowDeathBehavior`.
     pub(in crate::game_logic) fn begin_slow_death(
@@ -1475,7 +1475,7 @@ impl Object {
         true
     }
 
-    /// C++ Object::topple residual.
+    /// C++ Object::topple.
     /// Returns true if the object should be destroyed immediately (start-topple kill).
     pub fn apply_topple(
         &mut self,

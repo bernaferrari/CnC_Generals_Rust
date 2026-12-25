@@ -126,7 +126,7 @@ impl CnCGameEngine {
         }
     }
 
-    /// Host queue-command residual (no immediate process flush).
+    /// Host queue-command (no immediate process flush).
     #[inline]
     pub(super) fn host_queue_command(&mut self, command: crate::command_system::GameCommand) {
         if let Some(session) = self.live_multiplayer.as_ref() {
@@ -355,18 +355,18 @@ impl CnCGameEngine {
         let script_frozen = if let Some(pres) = self.last_presentation_frame.as_ref() {
             pres.time_frozen_for_simulation
         } else {
-            // Fail-closed boot residual (no is_time_frozen dual-read).
+            // Fail-closed boot (no is_time_frozen dual-read).
             false
         };
         self.host_match_time_frozen = Some(script_frozen || paused);
     }
 
     pub(super) fn boot_local_player_id_from_host(&self) -> u32 {
-        // Prefer stamped host_match_local_player_id before host residual.
+        // Prefer stamped host_match_local_player_id before host.
         if let Some(id) = self.host_match_local_player_id {
             return id;
         }
-        // Host current_player_id residual (no player_exists/min_player dual-read).
+        // Host current_player_id (no player_exists/min_player dual-read).
         self.current_player_id
     }
 
@@ -490,7 +490,7 @@ impl CnCGameEngine {
     /// Local team name via presentation_or_boot_local_team (freeze prefer).
     pub(super) fn host_ui_local_player_team_name(&self) -> Option<String> {
         // Host UI residual helper.
-        // Prefer presentation-or-boot local team residual.
+        // Prefer presentation-or-boot local team.
         Some(
             self.presentation_or_boot_local_team()
                 .get_name()
@@ -562,7 +562,7 @@ impl CnCGameEngine {
 
     #[inline]
     pub(super) fn ui_object_alive(&self, id: crate::game_logic::ObjectId) -> bool {
-        // Presentation-only identity for InGame UI residual.
+        // Presentation-only identity for InGame UI.
         self.presentation_ro(id)
             .is_some_and(|o| !o.destroyed && o.health_current > 0.0)
     }
@@ -610,7 +610,7 @@ impl CnCGameEngine {
         &self,
         id: crate::game_logic::ObjectId,
     ) -> Option<crate::command_system::SpecialPowerType> {
-        // Presentation-only identity for InGame UI residual.
+        // Presentation-only identity for InGame UI.
         let o = self.presentation_ro(id)?;
         if o.destroyed || o.health_current <= 0.0 {
             return None;
@@ -628,7 +628,7 @@ impl CnCGameEngine {
 
     pub(super) fn host_ui_selected_ids(&self, player_id: u32) -> Vec<crate::game_logic::ObjectId> {
         // Host residual helper.
-        // Presentation freeze owns InGame selection residual (fail-closed)
+        // Presentation freeze owns InGame selection (fail-closed)
         // even if empty). No GameLogic get_player / player_selected_objects dual-read.
         let _ = player_id;
         crate::game_logic::host_ui_selected_ids_from_state(

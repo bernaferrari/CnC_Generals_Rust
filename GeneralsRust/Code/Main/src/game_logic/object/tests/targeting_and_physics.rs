@@ -1711,7 +1711,7 @@ fn shock_fall_damage_splats_on_hard_landing() {
     o.shock.was_airborne = true;
     o.shock.allow_bounce = false;
     o.shock.stun_frames = 20;
-    // Hard downward impact residual (steep fall, no lateral).
+    // Hard downward impact (steep fall, no lateral).
     o.movement.velocity = glam::Vec3::new(0.0, -20.0, 0.0);
     let dmg = o.apply_shock_fall_damage(0, -20.0, &mut health_events);
     assert!(dmg > 0.0, "expected fall damage, got {dmg}");
@@ -1730,7 +1730,7 @@ fn shock_fall_damage_splats_on_hard_landing() {
             MC_BIT_SPLATTED
         ));
     }
-    // Shallow slope residual: large lateral vs vertical → no damage.
+    // Shallow slope: large lateral vs vertical → no damage.
     let mut s = Object::new(
         {
             let mut t = ThingTemplate::new("SlopeVic");

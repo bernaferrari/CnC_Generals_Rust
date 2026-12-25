@@ -445,7 +445,7 @@ fn smoke_wall_budget_exceeded(
         } else if result.reached_ingame {
             let stalled = ingame_frame_stalled(st, Duration::from_secs(30));
             result.shell_wnd_ok = st.saw_shell_wnd_ok;
-            // Honest host control residual.
+            // Honest host control.
             result.gameplay_cmd_ok = (st.saw_select_ok && st.saw_move_ok && st.saw_attack_ok)
                 || (st.saw_select_ok && st.saw_move_ok && st.saw_construct_ok && st.saw_train_ok)
                 || (st.saw_construct_ok && st.saw_train_ok && st.saw_attack_ok)
@@ -967,7 +967,7 @@ fn smoke_phase_windowed_inject(
             && ready
             && (snap.state == "Menu" || snap.state == "Loading")
         {
-            // Start only after honest menu inject residual.
+            // Start only after honest menu inject.
             let start = format!(
                 "start_game|mode=skirmish|faction=USA|map={}",
                 map.replace('|', "/")
@@ -1115,7 +1115,7 @@ fn smoke_phase_skirmish_menu_open(
             .map(|t| t.elapsed() > Duration::from_millis(800))
             .unwrap_or(true);
     if ready {
-        // Prefer real SkirmishMenu Start button click residual.
+        // Prefer real SkirmishMenu Start button click.
         // The gameplay chain uses the retail USA Barracks and Ranger buttons.
         let click = format!("click_skirmish_start|faction=USA|map={}", map.replace('|', "/"));
         let _ = write_control(&control_path, &[click.as_str()]);
@@ -1140,7 +1140,7 @@ fn smoke_phase_skirmish_start_wait(
     {
         result.skirmish_start_click_ok = true;
     }
-    // WND gadget path residual (may still be pending NewGame drain).
+    // WND gadget path (may still be pending NewGame drain).
     if snap
         .last_gameplay_cmd
         .starts_with("click_skirmish_start_ok_wnd")

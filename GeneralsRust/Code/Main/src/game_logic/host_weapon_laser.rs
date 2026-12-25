@@ -11,22 +11,22 @@
 use super::ObjectId;
 use serde::{Deserialize, Serialize};
 
-/// Retail-ish lifetime for a combat laser residual (frames @ 30 Hz).
+/// Retail-ish lifetime for a combat laser (frames @ 30 Hz).
 /// PointDefenseLaserBeam LifetimeUpdate is ~95ms → ~3f; keep a slightly longer
 /// observe window so presentation can freeze the beam mid-frame.
 pub const WEAPON_LASER_LIFETIME_FRAMES: u32 = 6;
-/// Retail AvengerLaserBeam LifetimeUpdate 205ms residual.
+/// Retail AvengerLaserBeam LifetimeUpdate 205ms.
 pub const AVENGER_WEAPON_LASER_LIFETIME_FRAMES: u32 = 7;
 /// Default MaxHealth residual for laser beam Things.
 pub const WEAPON_LASER_BEAM_MAX_HEALTH: f32 = 1.0;
 
-/// Lifetime frames for a LaserName template residual.
+/// Lifetime frames for a LaserName template.
 pub fn laser_beam_lifetime_frames(laser_name: &str) -> u32 {
     let n = laser_name.to_ascii_lowercase();
     if n.contains("avenger") {
         AVENGER_WEAPON_LASER_LIFETIME_FRAMES
     } else if n.contains("pointdefense") || n.contains("point_defense") {
-        3 // PointDefenseLaserBeam 95ms residual
+        3 // PointDefenseLaserBeam 95ms
     } else {
         WEAPON_LASER_LIFETIME_FRAMES
     }
@@ -36,7 +36,7 @@ pub fn laser_beam_lifetime_frames(laser_name: &str) -> u32 {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct WeaponLaserBeam {
     pub laser_name: String,
-    /// C++ Weapon.ini LaserBoneName residual (muzzle/bone attach).
+    /// C++ Weapon.ini LaserBoneName (muzzle/bone attach).
     pub laser_bone_name: String,
     pub from_id: ObjectId,
     pub to_id: Option<ObjectId>,

@@ -291,7 +291,7 @@ fn pilot_auto_find_healing_hospital_path() {
     {
         let ai_entry_frame = game_logic.frame;
         let p = game_logic.host_object_mut(pilot_id).expect("pilot");
-        // Below NeverHeal 0.85 residual (50% HP).
+        // Below NeverHeal 0.85 (50% HP).
         p.health.current = 50.0;
         p.set_ai_state(
             AIState::Idle,
@@ -360,7 +360,7 @@ fn pilot_auto_find_healing_hospital_path() {
     {
         let ai_entry_frame = healthy_logic.frame;
         let p = healthy_logic.host_object_mut(hpilot).expect("hp");
-        // Just above NeverHeal threshold residual.
+        // Just above NeverHeal threshold.
         p.health.current = 100.0 * AUTO_FIND_HEALING_NEVER_HEAL + 1.0;
         p.set_ai_state(
             AIState::Idle,
@@ -878,7 +878,7 @@ fn eject_pilot_parachute_open_fudge_and_free_fall_damage() {
             p.health.current
         );
     }
-    // Ground pilot residual: FreeFallDamage must not apply.
+    // Ground pilot: FreeFallDamage must not apply.
     {
         let (p, fixture_partition_p) = game_logic
             .host_object_and_partition_mut(pilot_id)

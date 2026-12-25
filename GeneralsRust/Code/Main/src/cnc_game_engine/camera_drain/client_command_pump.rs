@@ -297,7 +297,7 @@ impl CnCGameEngine {
         }
     }
 
-    /// Menu GameClient shell tick + NewGame drain residual.
+    /// Menu GameClient shell tick + NewGame drain.
     ///
     /// Advances Main-injected device state, shell/pre/post UI, then drains
     /// MSG_NEW_GAME before receiving command propagation so WND Start reaches InGame.

@@ -1,4 +1,4 @@
-//! Host America Raptor combat residual (jet missiles + Laser Missiles upgrade).
+//! Host America Raptor combat (jet missiles + Laser Missiles upgrade).
 //!
 //! - `AmericaJetRaptor` / `USA_Raptor` / SupW_/Lazr_ variants spawn with PRIMARY
 //!   `RaptorJetMissileWeapon` (PrimaryDamage **100** / radius **5**, range **320**,
@@ -6,10 +6,10 @@
 //! - Airforce General King Raptor (`AirF_AmericaJetRaptor`) uses
 //!   `AirF_RaptorJetMissileWeapon` residual: PrimaryDamage **125** / range **350**,
 //!   `host_point_defense` (not re-opened).
-//! - Laser Missiles PLAYER_UPGRADE residual (`Upgrade_AmericaLaserMissiles`):
+//! - Laser Missiles PLAYER_UPGRADE (`Upgrade_AmericaLaserMissiles`):
 //!   standard DAMAGE **125%** → **125**; King Raptor DAMAGE **112%** → **140**.
 //! - Fire residual: intended + PrimaryDamageRadius **5** splash take full PrimaryDamage.
-//!   AA + ground residual (AntiAirborneVehicle=Yes).
+//!   AA + ground (AntiAirborneVehicle=Yes).
 //!
 //! - Weapon residual: DamageType **JET_MISSILES**, DeathType **EXPLODED**,
 //!   ScatterRadiusVsInfantry **10**, Projectile **RaptorJetMissile**,
@@ -20,7 +20,7 @@
 //!   Geometry BOX **14**/**7**/**5**, Locomotor Speed **175**/Damaged **120**/Min **60**.
 //! - Clip residual: standard ClipReload **8000**ms → **240**f / King **2000**ms → **60**f.
 //!
-//! - JetAIUpdate RETURN_TO_BASE ClipReload airfield rearm residual (8000ms/2000ms King)
+//! - JetAIUpdate RETURN_TO_BASE ClipReload airfield rearm (8000ms/2000ms King)
 //! - RaptorJetMissile MissileAI flight residual closed (InitialVelocity 75, Fuel 10000ms)
 //! - ScatterRadiusVsInfantry **10** residual miss cone closed (deterministic aim offset)
 
@@ -50,7 +50,7 @@ pub const RAPTOR_CLIP_SIZE: u32 = 4;
 pub const RAPTOR_CLIP_RELOAD_FRAMES: u32 = 240;
 /// Laser Missiles PLAYER_UPGRADE damage multiplier (WeaponBonus DAMAGE 125%).
 pub const RAPTOR_LASER_MISSILES_MULT: f32 = 1.25;
-/// Retail ScatterRadiusVsInfantry residual.
+/// Retail ScatterRadiusVsInfantry.
 #[cfg(test)]
 pub const RAPTOR_SCATTER_VS_INFANTRY: f32 = 10.0;
 
@@ -109,7 +109,7 @@ pub fn is_raptor_template(template_name: &str) -> bool {
     {
         return false;
     }
-    // Living jet residual: *JetRaptor* / *Raptor* aircraft chassis names.
+    // Living jet: *JetRaptor* / *Raptor* aircraft chassis names.
     n.contains("jetraptor") || n.contains("raptor")
 }
 
@@ -145,7 +145,7 @@ pub fn has_laser_missiles_upgrade(applied_upgrades: &HashSet<String>) -> bool {
     })
 }
 
-/// Damage multiplier for Laser Missiles residual (standard 1.25 / King 1.12).
+/// Damage multiplier for Laser Missiles (standard 1.25 / King 1.12).
 pub fn laser_missiles_damage_mult(is_king: bool) -> f32 {
     if is_king {
         KING_RAPTOR_LASER_MISSILES_MULT

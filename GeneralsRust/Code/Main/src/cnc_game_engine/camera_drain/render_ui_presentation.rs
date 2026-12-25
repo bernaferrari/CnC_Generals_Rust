@@ -1,7 +1,7 @@
 use super::*;
 
 impl CnCGameEngine {
-    /// Render-path UI finalize residual (minimap/radar/victory/last_ui).
+    /// Render-path UI finalize (minimap/radar/victory/last_ui).
     ///
     /// After overlays + `process_ui_events`, stamps minimap texture/coords/viewport,
     /// radar pings/messages from presentation world bounds, match-over/victory
@@ -10,7 +10,7 @@ impl CnCGameEngine {
         &mut self,
         mut ui_state: crate::ui::GameUIState,
     ) {
-        // Render UI finalize residual.
+        // Render UI finalize.
         ui_state.minimap_texture_id = self.render_pipeline.get_minimap_texture_id();
         ui_state.minimap_coordinates = self.render_pipeline.get_minimap_coordinates().cloned();
         self.update_minimap_viewport(&mut ui_state);
@@ -50,7 +50,7 @@ impl CnCGameEngine {
         for msg in &new_script_messages {
             self.game_hud_mut().push_script_message(msg);
         }
-        // Prefer pipeline/last presentation sim clock residual.
+        // Prefer pipeline/last presentation sim clock.
         // Via presentation_or_boot_total_play_time helper.
         ui_state.current_game_time = self.presentation_or_boot_total_play_time();
         ui_state.fps = self.fps;
@@ -79,7 +79,7 @@ impl CnCGameEngine {
     pub(in crate::cnc_game_engine) fn host_build_render_ui_state_from_presentation(
         &mut self,
     ) -> crate::ui::GameUIState {
-        // Render UI presentation consumer residual.
+        // Render UI presentation consumer.
         // Prefer pipeline freeze, then last_presentation_frame.
         // Boot residual: update_ui_state only when no frame is installed yet.
         // ControlBar selection panel health is presentation-owned.
@@ -286,7 +286,7 @@ impl CnCGameEngine {
         self.game_logic.script_interpreter().ok_or(
             "Cannot freeze native camera fade: receiving interpreter is unavailable or lent",
         )?;
-        // Match-start presentation seed residual.
+        // Match-start presentation seed.
         self.match_damage_applied = 0.0;
         self.match_kills = 0;
         self.game_logic.health_events.reset_cumulative();
@@ -560,10 +560,10 @@ impl CnCGameEngine {
                     bomb_type: o.bomb_type,
                     bomb_timer_seconds: o.bomb_timer_seconds,
                     weapon_bonus_enthusiastic: o.weapon_bonus_enthusiastic,
-                    // Healing icon residual.
+                    // Healing icon.
                     show_healing: o.show_healing,
                     healing_icon_type: o.healing_icon_type,
-                    // Garrisoned unit ids for contained-flash residual.
+                    // Garrisoned unit ids for contained-flash.
                     garrisoned_ids: o.garrisoned_units.iter().map(|id| id.0).collect(),
                     // Emoticon residual for dual icon UI.
                     emoticon_name: o.emoticon_name.clone(),

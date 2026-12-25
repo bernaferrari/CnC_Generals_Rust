@@ -823,7 +823,7 @@ fn supply_center_cash_steal_queues_eva_cash_stolen() {
 fn try_infiltration_event_queues_victim_radar() {
     use crate::game_logic::{KindOf, Team, ThingTemplate};
     let mut logic = GameLogic::new();
-    // Local USA player residual.
+    // Local USA player.
     logic.add_player(crate::game_logic::Player::new(0, Team::USA, "LocalUSA", true));
     let mut st = ThingTemplate::new("AmericaPowerPlant");
     st.add_kind_of(KindOf::Structure)
@@ -1176,7 +1176,7 @@ fn internet_center_sabotage_disables_spy_vision_and_hackers() {
     logic.objects.insert(hid, Object::new(ht, hid, Team::USA));
     {
         let c = logic.objects.get_mut(&c1).unwrap();
-        // Structure garrison residual: force occupant list.
+        // Structure garrison: force occupant list.
         if let Some(bd) = c.building_data.as_mut() {
             bd.max_garrison = bd.max_garrison.max(8);
             if !bd.garrisoned_units.contains(&hid) {
@@ -1492,7 +1492,7 @@ fn america_parachute_land_releases_hijacker() {
         HIJACKER_PARACHUTE_NAME
     );
 
-    // Sink until ground collide residual (freefall + open + land).
+    // Sink until ground collide (freefall + open + land).
     for _ in 0..200 {
         let _ = logic.tick_eject_parachute(chute_id);
         let _ = logic.tick_eject_parachute(hid);

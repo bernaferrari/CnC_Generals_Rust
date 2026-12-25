@@ -4,7 +4,7 @@ use super::*;
 
 impl GameLogic {
     /// C++ ProneUpdate residual countdown + NO_ATTACK / PRONE condition.
-    /// C++ OCL DeliveryDecal residual: create radius decal on SW host.
+    /// C++ OCL DeliveryDecal: create radius decal on SW host.
     pub fn create_delivery_radius_decal(&mut self, host_id: ObjectId, target_pos: Vec3) -> bool {
         self.create_delivery_radius_decal_with_radius(host_id, target_pos, 0.0)
     }
@@ -103,9 +103,9 @@ impl GameLogic {
         }
     }
 
-    /// C++ RadiusDecalUpdate::update residual.
-    /// C++ CheckpointUpdate residual (open gate for allies when clear of enemies).
-    /// C++ SpectreGunshipDeploymentUpdate::initiateIntent residual (default
+    /// C++ RadiusDecalUpdate::update.
+    /// C++ CheckpointUpdate (open gate for allies when clear of enemies).
+    /// C++ SpectreGunshipDeploymentUpdate::initiateIntent (default
     /// Level2 tier — the no-science-context entry; retail default OrbitTime).
     pub fn initiate_spectre_gunship_deployment(
         &mut self,
@@ -133,7 +133,7 @@ impl GameLogic {
         )
     }
 
-    /// C++ SpectreGunshipDeploymentUpdate::initiateIntent residual.
+    /// C++ SpectreGunshipDeploymentUpdate::initiateIntent.
     ///
     /// The first passing deployment module spawns ITS GunshipTemplateName:
     /// AirF hosts resolve the module from the unlocked science tier
@@ -241,7 +241,7 @@ impl GameLogic {
             }
             g.template_mut().add_kind_of(KindOf::Selectable);
             g.set_orientation_with_partition_owner(plan.orientation, &mut self.partition_manager);
-            // Preferred altitude residual.
+            // Preferred altitude.
             let mut p = g.get_position();
             p.y = plan.spawn_pos.y;
             let _ = g;

@@ -251,7 +251,7 @@ impl CnCGameEngine {
         debug!("Control Bar host request rejected: {reason}");
     }
 
-    /// Cancel production queue head on selected producers residual (Delete key).
+    /// Cancel production queue head on selected producers (Delete key).
     pub(super) fn cancel_selected_production_queue_head(&mut self) -> bool {
         let player_id = self.current_player_id;
         // Selection via presentation-first ui_selected_ids.
@@ -271,7 +271,7 @@ impl CnCGameEngine {
         any
     }
 
-    /// Cancel entire production queue on selected producers residual (Ctrl+Delete).
+    /// Cancel entire production queue on selected producers (Ctrl+Delete).
     pub(super) fn cancel_all_selected_production(&mut self) -> bool {
         let player_id = self.current_player_id;
         // Selection via presentation-first ui_selected_ids.
@@ -411,7 +411,7 @@ impl CnCGameEngine {
             );
             return;
         }
-        // Prefer constructed producers in selection residual (presentation-first).
+        // Prefer constructed producers in selection (presentation-first).
         let producers: Vec<_> = selected
             .iter()
             .copied()
@@ -479,7 +479,7 @@ impl CnCGameEngine {
         });
     }
 
-    /// C++ ControlBar named command button residual (Upgrade/Cancel/Stop/…).
+    /// C++ ControlBar named command button (Upgrade/Cancel/Stop/…).
 
     pub(super) fn arm_pending_unit_ability(&mut self, ability: PendingUnitAbility) {
         if self.pending_structure_placement.is_some() {
@@ -550,7 +550,7 @@ impl CnCGameEngine {
                 // DetonateDirtyNuke, RemoteCharges detonate, BattlePlan*, Baikonur.
             }
             crate::command_system::CommandType::DoSpecialPower { power_type, .. } => {
-                // Resolve SW type from selected ready structure residual.
+                // Resolve SW type from selected ready structure.
                 // Named buttons (SpySatellite, ParticleCannon, …) prefer their type.
                 let player_id = self.current_player_id;
                 // Selection via presentation-first ui_selected_ids.
@@ -785,7 +785,7 @@ impl CnCGameEngine {
                 }
             }
             crate::command_system::CommandType::ResumeConstruction { target_id } => {
-                // Prefer unfinished structure in selection residual.
+                // Prefer unfinished structure in selection.
                 let unfinished = selected
                     .iter()
                     .copied()

@@ -1,4 +1,4 @@
-//! Second TurretAI (TURRET_ALT) save residual.
+//! Second TurretAI (TURRET_ALT) save.
 //! CPP AIUpdateInterface::xfer loops `m_turretAI[MAX_TURRETS]` and calls
 //! TurretAI::xfer on each present turret, so ALT angle / SM / target / sweep
 //! state survives save-load exactly like MAIN. Main stores ALT as the pair

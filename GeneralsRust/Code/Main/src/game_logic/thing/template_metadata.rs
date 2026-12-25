@@ -315,7 +315,7 @@ pub struct ContainModuleMetadata {
     /// C++ GarrisonContainModuleData::m_initialRoster.
     #[serde(default)]
     pub initial_roster: generals_sim::garrison::InitialRoster,
-    /// C++ OpenContain::isWeaponBonusPassedToPassengers residual.
+    /// C++ OpenContain::isWeaponBonusPassedToPassengers.
     #[serde(default)]
     pub weapon_bonus_passed_to_passengers: bool,
     /// Immutable OpenContain module default; the runtime permission is separate.

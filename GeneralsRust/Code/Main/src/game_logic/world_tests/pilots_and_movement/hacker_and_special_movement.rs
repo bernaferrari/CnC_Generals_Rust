@@ -731,7 +731,7 @@ fn steal_cash_hack_command_transfers_cash_after_reach() {
         );
     }
 
-    // StartAbilityRange 150 residual: mid-range should still complete.
+    // StartAbilityRange 150: mid-range should still complete.
     {
         let ai_entry_frame = game_logic.frame;
         let (lotus, fixture_partition_lotus) = game_logic
@@ -1964,7 +1964,7 @@ fn disable_vehicle_hack_command_disables_after_reach() {
     ensure_test_tank_template(&mut game_logic);
     ensure_test_black_lotus_template(&mut game_logic);
 
-    // China Lotus vs GLA vehicle residual.
+    // China Lotus vs GLA vehicle.
     let lotus_id = game_logic
         .create_object(
             "ChinaInfantryBlackLotus",
@@ -2025,7 +2025,7 @@ fn disable_vehicle_hack_command_disables_after_reach() {
         "disable hack stays pending out of range"
     );
 
-    // Within StartAbilityRange 150 residual (not melee pad).
+    // Within StartAbilityRange 150 (not melee pad).
     {
         let ai_entry_frame = game_logic.frame;
         let (lotus, fixture_partition_lotus) = game_logic

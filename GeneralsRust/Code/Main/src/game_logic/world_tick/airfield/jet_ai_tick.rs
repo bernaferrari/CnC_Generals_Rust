@@ -12,7 +12,7 @@ impl GameLogic {
     /// Not full C++ AutoChoose / PreferredAgainst matrices.
     ///
     /// `pub(crate)` so residual/unit tests can exercise the fire path directly.
-    /// C++ JetAIUpdate RETURN_TO_BASE residual: rearm empty jet weapons at
+    /// C++ JetAIUpdate RETURN_TO_BASE: rearm empty jet weapons at
     /// a source-authored ParkingPlaceBehavior airfield.  Fail-closed versus
     /// unsupported parking/taxi matrices.
     /// C++ JetOrHeliCirclingDeadAirfieldState residual for all empty RTB jets.
@@ -74,7 +74,7 @@ impl GameLogic {
     }
 
     #[cfg(test)]
-    /// C++ `JetAIUpdate::update` live-host residual.
+    /// C++ `JetAIUpdate::update` live-host.
     pub(crate) fn tick_jet_ai_update_all(&mut self) -> generals_sim::GameLogicResult<()> {
         self.tick_jet_ai_update_all_with_effects(&mut Default::default())
     }

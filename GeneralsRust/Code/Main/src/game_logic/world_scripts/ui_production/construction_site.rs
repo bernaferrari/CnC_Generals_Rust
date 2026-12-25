@@ -275,7 +275,7 @@ impl GameLogic {
         self.sweep_under_construction_footprint_mines_with_effects(id, effects);
     }
 
-    /// C++ AIUpdateInterface::isQuickPathAvailable residual (simplified host pathfind).
+    /// C++ AIUpdateInterface::isQuickPathAvailable (simplified host pathfind).
     ///
     /// An absent or immobile builder needs no route. Other builders must
     /// have a movement interface and a reachable destination.
@@ -305,7 +305,7 @@ impl GameLogic {
         self.quick_path_available(start, goal)
     }
 
-    /// C++ Pathfinder::clientSafeQuickDoesPathExistForUI residual.
+    /// C++ Pathfinder::clientSafeQuickDoesPathExistForUI.
     pub(in super::super::super) fn quick_path_available(
         &self,
         start: glam::Vec3,
@@ -316,7 +316,7 @@ impl GameLogic {
             .quick_path_exists_for_ui(start, goal)
     }
 
-    /// C++ PartitionManager::getShroudStatusForPlayer == CELLSHROUD_CLEAR residual.
+    /// C++ PartitionManager::getShroudStatusForPlayer == CELLSHROUD_CLEAR.
     ///
     /// Fail-open when shroud grid is not initialized (synthetic/host tests).
     pub fn is_build_location_shroud_clear(&self, player_id: u32, position: glam::Vec3) -> bool {

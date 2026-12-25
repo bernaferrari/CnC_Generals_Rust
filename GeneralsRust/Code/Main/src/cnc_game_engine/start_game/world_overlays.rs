@@ -117,7 +117,7 @@ impl CnCGameEngine {
         // building Drawable at placementOpacity 0.45 + faction bibs.
         self.submit_structure_placement_model_ghost();
 
-        // Special-power / AttackMove / Guard radius cursor residual.
+        // Special-power / AttackMove / Guard radius cursor.
         if let Some(ov) = self.game_hud().construction_panel.radius_overlay()
             && ov.radius > 0.0
         {

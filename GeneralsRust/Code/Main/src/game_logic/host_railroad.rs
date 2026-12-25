@@ -1,4 +1,4 @@
-//! Host RailroadBehavior residual (C++ `RailroadBehavior::update`).
+//! Host RailroadBehavior (C++ `RailroadBehavior::update`).
 //!
 //! Live host never populates crate `OBJECT_REGISTRY`, so crate
 //! `RailroadBehavior::update` early-outs. This residual is the production

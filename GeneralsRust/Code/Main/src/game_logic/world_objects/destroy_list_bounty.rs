@@ -113,7 +113,7 @@ impl GameLogic {
                 )?;
             }
 
-            // C++ Object::onDie RECONSTRUCTING residual (lost rebuild → hole).
+            // C++ Object::onDie RECONSTRUCTING (lost rebuild → hole).
             let handled_recon =
                 self.handle_reconstructing_death_with_effects(event.id, presentation_effects)?;
             // C++ RebuildHoleExposeDie residual. Primary peel is death-start
@@ -148,7 +148,7 @@ impl GameLogic {
                 );
             }
 
-            // C++ FireWeaponWhenDeadBehavior::onDie residual.
+            // C++ FireWeaponWhenDeadBehavior::onDie.
             self.apply_fire_weapon_when_dead_with_effects(event.id, presentation_effects)?;
 
             // Defensive admission for residual after-death queue producers;
@@ -224,7 +224,7 @@ impl GameLogic {
                         .tunnel_network
                         .record_exit(player_id, event.id, exit_at);
                 }
-                // Combat particle residual: death → registry entry (explosion + smoke).
+                // Combat particle: death → registry entry (explosion + smoke).
                 // PresentationFrame / client can observe systems after the kill.
                 let death_pos = obj.get_position();
                 let is_structure = obj.is_kind_of(KindOf::Structure);
@@ -271,7 +271,7 @@ impl GameLogic {
                 // Containment onDie completed while this object was installed.
                 // Physical removal never replays passenger damage or teardown.
 
-                // China Nuclear Tanks FireWeaponWhenDead residual: dual-radius + radiation.
+                // China Nuclear Tanks FireWeaponWhenDead: dual-radius + radiation.
                 // Fail-closed: not full exclusive module / Nuclear*Locomotor visual matrix.
                 {
                     use crate::game_logic::host_nuclear_tanks::{
@@ -294,7 +294,7 @@ impl GameLogic {
                     }
                 }
 
-                // GLA Rebel BoobyTrap residual: structure death detonates trap.
+                // GLA Rebel BoobyTrap: structure death detonates trap.
                 // C++ Object::checkAndDetonateBoobyTrap(NULL) on die path.
                 if obj.status.booby_trapped {
                     self.detonate_booby_trap_at_with_effects(

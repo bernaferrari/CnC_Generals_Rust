@@ -5,7 +5,7 @@
 struct StatusSnap {
     state: String,
     ui_screen: String,
-    /// Sticky host residual: skirmish menu was opened (survives InGame clear).
+    /// Sticky host: skirmish menu was opened (survives InGame clear).
     skirmish_menu_ok: bool,
     map: String,
     frame: u32,

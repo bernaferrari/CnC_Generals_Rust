@@ -8,7 +8,7 @@ pub const STRATEGY_CENTER_GUN_WEAPON: &str = "StrategyCenterGun";
 pub const STRATEGY_CENTER_GUN_DAMAGE: f32 = 200.0;
 /// Retail StrategyCenterGun PrimaryDamageRadius.
 pub const STRATEGY_CENTER_GUN_PRIMARY_RADIUS: f32 = 25.0;
-/// Retail StrategyCenterGun ScatterRadius / ScatterRadiusVsInfantry residual.
+/// Retail StrategyCenterGun ScatterRadius / ScatterRadiusVsInfantry.
 pub const STRATEGY_CENTER_GUN_SCATTER: f32 = 15.0;
 pub const STRATEGY_CENTER_GUN_SCATTER_VS_INFANTRY: f32 = 15.0;
 /// Retail StrategyCenterGun AttackRange.
@@ -58,7 +58,7 @@ pub const STRATEGY_CENTER_MIN_IDLE_SCAN_ANGLE_DEG: f32 = 0.0;
 /// Retail MaxIdleScanAngle (deg off natural).
 pub const STRATEGY_CENTER_MAX_IDLE_SCAN_ANGLE_DEG: f32 = 60.0;
 
-/// Default TurretAI RecenterTime residual (C++ `2 * LOGICFRAMES_PER_SECOND`).
+/// Default TurretAI RecenterTime (C++ `2 * LOGICFRAMES_PER_SECOND`).
 ///
 /// Strategy Center Turret block does not set RecenterTime, so HoldTurret waits
 /// **60** frames after idle-scan (or fire exit to HOLD) before RECENTER.
@@ -247,7 +247,7 @@ pub fn strategy_center_turret_is_natural_with_angles(
     if is_attacking || has_target {
         return false;
     }
-    // Recently fired residual: within recenter window frames.
+    // Recently fired: within recenter window frames.
     if let Some(age) = last_fire_age_frames {
         if age < BATTLE_PLAN_TURRET_RECENTER_FRAMES {
             return false;
@@ -256,7 +256,7 @@ pub fn strategy_center_turret_is_natural_with_angles(
     turret_angles_are_natural(angle_deg, pitch_deg)
 }
 
-/// Frames for recenter residual: angle-based, or busy-coast fallback.
+/// Frames for recenter: angle-based, or busy-coast fallback.
 pub fn strategy_center_turret_recenter_frames(
     is_busy_non_natural: bool,
     angle_deg: f32,
@@ -370,7 +370,7 @@ pub struct HostTurretBoneDrawable {
     pub yaw_deg: f32,
     /// Absolute pitch residual (deg) — NaturalTurretPitch residual default **45**.
     pub pitch_deg: f32,
-    /// Whether angles match natural position residual.
+    /// Whether angles match natural position.
     pub is_natural: bool,
 }
 

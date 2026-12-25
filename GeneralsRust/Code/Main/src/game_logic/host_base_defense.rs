@@ -1,4 +1,4 @@
-//! Host base-defense structure residual (Patriot / Gattling / Stinger auto-fire).
+//! Host base-defense structure (Patriot / Gattling / Stinger auto-fire).
 //!
 //! - Base defenses (USA Patriot, China Gattling Cannon, GLA Stinger Site,
 //!   GLA Tunnel Network gun, and `FSBaseDefense` structures) auto-acquire and
@@ -7,10 +7,10 @@
 //! - Retail weapon names:
 //!   - `PatriotMissileWeapon` (dmg 30, range 225) + SECONDARY `PatriotMissileWeaponAir`
 //!     (dmg 25, range 350, AA)
-//!   - Laser General residual: `Lazr_PatriotMissileWeapon` (dmg **40** / r**3**)
+//!   - Laser General: `Lazr_PatriotMissileWeapon` (dmg **40** / r**3**)
 //!     + air residual `Lazr_PatriotMissileWeaponAir` (dmg **35** / r**3** / range **350**)
 //!     (retail SECONDARY assist slot collapsed; TERTIARY air → residual secondary)
-//!   - Superweapon General residual: `SupW_PatriotMissileWeapon` (dmg **15** /
+//!   - Superweapon General: `SupW_PatriotMissileWeapon` (dmg **15** /
 //!     range **275**) + air `SupW_PatriotMissileWeaponAir` (dmg **30** / range **400**)
 //!     + EMPPatriotEffectSpheroid residual (DISABLED_EMP **10000** ms / r**10**)
 //!   - `GattlingBuildingGun` (dmg 10, range 225) + SECONDARY `GattlingBuildingGunAir`
@@ -18,13 +18,13 @@
 //!   - Stinger ownership boundary: retail GLAStingerSite authors no hull WeaponSet.
 //!     Its SpawnBehavior soldiers own `StingerMissileWeapon` (dmg 20, range 225)
 //!     and `StingerMissileWeaponAir` (dmg 30, range 400, AA); the hull fails closed.
-//!   - GLA Tunnel Network residual: PRIMARY `TunnelNetworkGun` (dmg **15** /
+//!   - GLA Tunnel Network: PRIMARY `TunnelNetworkGun` (dmg **15** /
 //!     range **175** / Delay **250**ms → 8 frames). Ground residual only.
-//! - China Gattling Cannon continuous-fire ramp residual (`FiringTracker`):
+//! - China Gattling Cannon continuous-fire ramp (`FiringTracker`):
 //!   - ContinuousFireOne=**1** / Two=**5** / Coast=**2000**ms (60 frames)
 //!   - Base Delay **250**ms (8 frames) → MEAN **4** (200% RoF) → FAST **2** (300% RoF)
-//!   - Chain Guns PLAYER_UPGRADE residual (`Upgrade_ChinaChainGuns`): damage × **1.25**
-//! - GLA AP Rockets PLAYER_UPGRADE residual (`Upgrade_GLAAPRockets`): Stinger damage × **1.25**
+//!   - Chain Guns PLAYER_UPGRADE (`Upgrade_ChinaChainGuns`): damage × **1.25**
+//! - GLA AP Rockets PLAYER_UPGRADE (`Upgrade_GLAAPRockets`): Stinger damage × **1.25**
 //! - C++ `AIUpdateInterface` AutoAcquireEnemiesWhenIdle residual for stationary
 //!   base defenses (not full turret pitch / LOS).
 //!
@@ -45,7 +45,7 @@
 //! - **LaserUpdate endpoint tracking residual**: each logic frame, residual
 //!   refreshes beam start/end from live `from_id` / `to_id` object positions
 //!   (C++ `LaserUpdate::updateStartPos` / `updateEndPos` without bone matrix).
-//!   Dead/missing target applies PunchThroughScalar **1.3** residual (end =
+//!   Dead/missing target applies PunchThroughScalar **1.3** (end =
 //!   start + (end−start)×scalar) then clears target id. W3DLaserDraw
 //!   InnerBeamWidth **4**, Segments **20**; host advances scroll residual by
 //!   ScrollRate each frame while active.
@@ -66,7 +66,7 @@
 //!
 //! - **Physical soldier attach residual** (SpawnPoint facing + AI order + attach):
 //!   Each residual slave stores SpawnPoint Z-rotation facing (outward from site),
-//!   AI attack order residual (`orderSlavesToAttackTarget` / `orderSlavesToGoIdle`),
+//!   AI attack order (`orderSlavesToAttackTarget` / `orderSlavesToGoIdle`),
 //!   and a presentation attach matrix (world XZ + facing) for drawable consumers.
 //!
 //! - **W3DLaserDraw arc segment residual** (PatriotBinaryDataStream):
@@ -93,44 +93,44 @@ use std::collections::HashSet;
 pub const PATRIOT_PRIMARY_WEAPON: &str = "PatriotMissileWeapon";
 /// Retail Patriot secondary AA weapon template name.
 pub const PATRIOT_SECONDARY_WEAPON: &str = "PatriotMissileWeaponAir";
-/// Retail Laser General Patriot primary residual.
+/// Retail Laser General Patriot primary.
 pub const LAZR_PATRIOT_PRIMARY_WEAPON: &str = "Lazr_PatriotMissileWeapon";
 /// Retail Laser General Patriot AA residual (TERTIARY → residual secondary slot).
 pub const LAZR_PATRIOT_SECONDARY_WEAPON: &str = "Lazr_PatriotMissileWeaponAir";
-/// Retail Superweapon General Patriot primary residual (EMP missiles).
+/// Retail Superweapon General Patriot primary (EMP missiles).
 pub const SUPW_PATRIOT_PRIMARY_WEAPON: &str = "SupW_PatriotMissileWeapon";
-/// Retail Superweapon General Patriot AA residual.
+/// Retail Superweapon General Patriot AA.
 pub const SUPW_PATRIOT_SECONDARY_WEAPON: &str = "SupW_PatriotMissileWeaponAir";
 
 /// Retail PatriotMissileWeapon PrimaryDamage.
 pub const PATRIOT_GROUND_DAMAGE: f32 = 30.0;
-/// Retail Lazr_PatriotMissileWeapon PrimaryDamage residual.
+/// Retail Lazr_PatriotMissileWeapon PrimaryDamage.
 pub const LAZR_PATRIOT_GROUND_DAMAGE: f32 = 40.0;
-/// Retail SupW_PatriotMissileWeapon PrimaryDamage residual.
+/// Retail SupW_PatriotMissileWeapon PrimaryDamage.
 pub const SUPW_PATRIOT_GROUND_DAMAGE: f32 = 15.0;
 /// Retail PatriotMissileWeapon AttackRange.
 #[cfg(test)]
 pub const PATRIOT_GROUND_RANGE: f32 = 225.0;
-/// Retail SupW_PatriotMissileWeapon AttackRange residual.
+/// Retail SupW_PatriotMissileWeapon AttackRange.
 pub const SUPW_PATRIOT_GROUND_RANGE: f32 = 275.0;
 /// Retail PatriotMissileWeaponAir PrimaryDamage.
 pub const PATRIOT_AIR_DAMAGE: f32 = 25.0;
-/// Retail Lazr_PatriotMissileWeaponAir PrimaryDamage residual.
+/// Retail Lazr_PatriotMissileWeaponAir PrimaryDamage.
 pub const LAZR_PATRIOT_AIR_DAMAGE: f32 = 35.0;
-/// Retail SupW_PatriotMissileWeaponAir PrimaryDamage residual.
+/// Retail SupW_PatriotMissileWeaponAir PrimaryDamage.
 pub const SUPW_PATRIOT_AIR_DAMAGE: f32 = 30.0;
 /// Retail PatriotMissileWeaponAir AttackRange.
 pub const PATRIOT_AIR_RANGE: f32 = 350.0;
-/// Retail SupW_PatriotMissileWeaponAir AttackRange residual.
+/// Retail SupW_PatriotMissileWeaponAir AttackRange.
 pub const SUPW_PATRIOT_AIR_RANGE: f32 = 400.0;
 /// Retail Patriot DelayBetweenShots 250ms → 8 frames @ 30 FPS (in-clip).
 pub const PATRIOT_DELAY_FRAMES: u32 = 8;
-/// Retail PatriotMissileWeapon ClipSize residual (in-clip volley size).
+/// Retail PatriotMissileWeapon ClipSize (in-clip volley size).
 pub const PATRIOT_CLIP_SIZE: u32 = 4;
 /// Retail Patriot ClipReloadTime 2000ms → 60 frames residual between clips.
 /// Use clip-reload as effective shot cadence.
 pub const PATRIOT_CLIP_RELOAD_FRAMES: u32 = 60;
-/// Retail PatriotMissileWeapon ScatterRadiusVsInfantry residual.
+/// Retail PatriotMissileWeapon ScatterRadiusVsInfantry.
 pub const PATRIOT_SCATTER_RADIUS_VS_INFANTRY: f32 = 10.0;
 /// Residual fire audio for Patriot.
 pub const PATRIOT_FIRE_AUDIO: &str = "PatriotBatteryWeapon";
@@ -145,7 +145,7 @@ pub const PATRIOT_ASSISTING_CLIP_SIZE: u32 = 4;
 pub const PATRIOT_ASSIST_RANGE: f32 = 450.0;
 /// Retail PatriotMissileAssistWeapon / SupW_PatriotMissileAssistWeapon PrimaryDamage.
 pub const PATRIOT_ASSIST_DAMAGE: f32 = 25.0;
-/// Retail Lazr_PatriotMissileAssistWeapon PrimaryDamage residual.
+/// Retail Lazr_PatriotMissileAssistWeapon PrimaryDamage.
 pub const LAZR_PATRIOT_ASSIST_DAMAGE: f32 = 35.0;
 /// Retail assist DelayBetweenShots 250ms → 8 frames @ 30 FPS.
 pub const PATRIOT_ASSIST_DELAY_FRAMES: u32 = 8;
@@ -318,23 +318,23 @@ pub fn patriot_laser_arc_peak_boost(arc_height: f32) -> f32 {
     patriot_laser_arc_z_boost(0.5, arc_height)
 }
 
-/// Retail PatriotBinaryDataStream W3DLaserDraw Texture residual.
+/// Retail PatriotBinaryDataStream W3DLaserDraw Texture.
 #[cfg(test)]
 pub const PATRIOT_LASER_TEXTURE: &str = "EXBinaryStream32.tga";
-/// Retail W3DLaserDraw Tile residual (Yes → tile texture along beam).
+/// Retail W3DLaserDraw Tile (Yes → tile texture along beam).
 #[cfg(test)]
 pub const PATRIOT_LASER_TILE: bool = true;
-/// Retail InnerColor residual (R:0 G:255 B:0 A:180) as 0..1 components.
+/// Retail InnerColor (R:0 G:255 B:0 A:180) as 0..1 components.
 #[cfg(test)]
 pub const PATRIOT_LASER_INNER_COLOR: (f32, f32, f32, f32) = (0.0, 1.0, 0.0, 180.0 / 255.0);
 /// Host residual texture aspect ratio when the TGA is unavailable.
 ///
 /// C++ loads surface width/height; EXBinaryStream32 is typically square → **1.0**.
 pub const PATRIOT_LASER_TEXTURE_ASPECT_RATIO: f32 = 1.0;
-/// C++ ground skim residual: laser Z is max(segmentZ, groundHeight + **2**).
+/// C++ ground skim: laser Z is max(segmentZ, groundHeight + **2**).
 pub const PATRIOT_LASER_GROUND_SKIM_PAD: f32 = 2.0;
 
-/// C++ W3DLaserDraw tile factor residual:
+/// C++ W3DLaserDraw tile factor:
 /// `tileFactor = length / width * textureAspectRatio * tilingScalar`.
 ///
 /// Used by SegLineRenderer Set_Texture_Tile_Factor. Host residual is pure math
@@ -370,7 +370,7 @@ pub fn patriot_laser_segment_length(a: (f32, f32, f32), b: (f32, f32, f32)) -> f
     (dx * dx + dy * dy + dz * dz).sqrt()
 }
 
-/// C++ ground-skim residual: `MAX(z, groundHeight + 2)`.
+/// C++ ground-skim: `MAX(z, groundHeight + 2)`.
 ///
 /// Host residual of doDrawModule laser point Z clamp so beams skim rather than
 /// penetrate terrain.
@@ -452,11 +452,11 @@ pub struct HostSegLineRendererState {
     pub texture: &'static str,
     /// Tile residual (Yes).
     pub tile: bool,
-    /// Aggregate tile factor residual (from first segment or length).
+    /// Aggregate tile factor (from first segment or length).
     pub texture_tile_factor: f32,
-    /// Scroll / UV offset residual (ScrollRate advance).
+    /// Scroll / UV offset (ScrollRate advance).
     pub uv_offset: f32,
-    /// Inner beam width residual.
+    /// Inner beam width.
     pub width: f32,
     /// InnerColor residual RGBA 0..1.
     pub color: (f32, f32, f32, f32),
@@ -515,10 +515,10 @@ pub fn build_patriot_seglinerenderer_from_beam(
 }
 
 // --- SupW EMPPatriotEffectSpheroid residual (ProjectileDetonationOCL) ---
-/// Retail EMPPatriotEffectSpheroid EffectRadius residual.
+/// Retail EMPPatriotEffectSpheroid EffectRadius.
 #[cfg(test)]
 pub const SUPW_PATRIOT_EMP_RADIUS: f32 = 10.0;
-/// Retail SupW_EMPBlast ScatterRadiusVsInfantry residual.
+/// Retail SupW_EMPBlast ScatterRadiusVsInfantry.
 #[cfg(test)]
 pub const SUPW_EMP_SCATTER_VS_INFANTRY: f32 = 10.0;
 #[cfg(test)]
@@ -540,20 +540,20 @@ pub const STINGER_GROUND_RANGE: f32 = 225.0;
 pub const STINGER_AIR_DAMAGE: f32 = 30.0;
 /// Retail StingerMissileWeaponAir AttackRange.
 pub const STINGER_AIR_RANGE: f32 = 400.0;
-/// Retail StingerMissileWeapon ScatterRadiusVsInfantry residual.
+/// Retail StingerMissileWeapon ScatterRadiusVsInfantry.
 pub const STINGER_SCATTER_RADIUS_VS_INFANTRY: f32 = 10.0;
 /// Retail ClipReloadTime 2000ms → 60 frames @ 30 FPS (ClipSize=1).
 pub const STINGER_RELOAD_FRAMES: u32 = 60;
 #[cfg(test)]
 pub const STINGER_SPAWN_NUMBER: u32 = 3;
-/// Retail GLAInfantryStingerSoldier MaxHealth residual.
+/// Retail GLAInfantryStingerSoldier MaxHealth.
 pub const STINGER_SOLDIER_MAX_HEALTH: f32 = 100.0;
 
 /// Residual fire audio for Stinger residual shots.
 pub const STINGER_FIRE_AUDIO: &str = "StingerMissileWeapon";
 /// Retail Upgrade_GLAAPRockets WeaponBonus DAMAGE 125%.
 pub const UPGRADE_GLA_AP_ROCKETS: &str = "Upgrade_GLAAPRockets";
-/// AP Rockets damage multiplier residual.
+/// AP Rockets damage multiplier.
 pub const STINGER_AP_ROCKETS_DAMAGE_MULT: f32 = 1.25;
 
 // --- HiveStructureBody residual (Stinger Site ModuleTag_04) ---
@@ -570,7 +570,7 @@ pub enum HostHiveDamageClass {
     PropagateToSlaves,
     /// Subset that is swallowed (no structure damage) when no slaves remain.
     SwallowIfNoSlaves,
-    /// All other damage hits the structure body residual.
+    /// All other damage hits the structure body.
     HitStructure,
 }
 
@@ -834,7 +834,7 @@ pub fn is_legal_supw_patriot_emp_target(
     if !is_alive {
         return false;
     }
-    // Own buildings not disabled residual (DoesNotAffectMyOwnBuildings = Yes).
+    // Own buildings not disabled (DoesNotAffectMyOwnBuildings = Yes).
     // Caller must pass firing-player ownership, not team equality.
     if is_own_structure {
         return false;
@@ -842,7 +842,7 @@ pub fn is_legal_supw_patriot_emp_target(
     is_vehicle || is_aircraft || is_faction_structure
 }
 
-/// C++ SupW_EMPBlast ScatterRadiusVsInfantry residual (**10**).
+/// C++ SupW_EMPBlast ScatterRadiusVsInfantry (**10**).
 #[cfg(test)]
 pub fn supw_emp_scatter_aim(
     aim: glam::Vec3,
@@ -1143,7 +1143,7 @@ pub fn patriot_assist_damage_for_template(
     if is_laser_patriot_primary(primary_weapon) {
         LAZR_PATRIOT_ASSIST_DAMAGE
     } else {
-        // Stock + SupW assist shells both use PrimaryDamage 25 residual.
+        // Stock + SupW assist shells both use PrimaryDamage 25.
         PATRIOT_ASSIST_DAMAGE
     }
 }
@@ -1164,7 +1164,7 @@ pub fn patriot_assist_weapon_name_for_template(
 
 /// Whether two Patriot residual templates are "equivalent" for assist requests.
 ///
-/// C++ `ThingTemplate::isEquivalentTo` residual: same general family (stock / Lazr /
+/// C++ `ThingTemplate::isEquivalentTo`: same general family (stock / Lazr /
 /// SupW).
 pub fn patriots_are_assist_equivalent(
     requester: &str,
@@ -1213,7 +1213,7 @@ pub(crate) const RETAIL_PATRIOT_ASSIST: generals_sim::weapon::AssistedTargeting 
         weapon_slot: 1,
     };
 
-/// Pending assist clip residual (AssistingClipSize shots at DelayBetweenShots).
+/// Pending assist clip (AssistingClipSize shots at DelayBetweenShots).
 #[derive(Debug, Clone, PartialEq)]
 pub struct PendingPatriotAssist {
     pub assistant_id: ObjectId,
@@ -1221,7 +1221,7 @@ pub struct PendingPatriotAssist {
     pub requester_id: ObjectId,
     pub shots_remaining: u32,
     pub next_shot_frame: u32,
-    /// Template name snapshot for EMP family residual.
+    /// Template name snapshot for EMP family.
     pub assistant_template: String,
     /// Authored AssistingWeaponSlot (consumed by weapon lock).
     pub weapon_slot: u8,
@@ -2078,7 +2078,7 @@ mod tests {
         assert!((patriot_laser_tile_factor_for_length(100.0) - 6.25).abs() < 0.001);
         assert_eq!(patriot_laser_texture_tile_factor(0.0, 4.0, 1.0, 0.25), 0.0);
         assert_eq!(patriot_laser_texture_tile_factor(10.0, 0.0, 1.0, 0.25), 0.0);
-        // Ground skim residual: low arc endpoint raised to ground+2.
+        // Ground skim: low arc endpoint raised to ground+2.
         assert!((patriot_laser_ground_skim_z(0.0, 0.0) - 2.0).abs() < 0.001);
         assert!((patriot_laser_ground_skim_z(10.0, 0.0) - 10.0).abs() < 0.001);
         assert!((patriot_laser_ground_skim_z(1.0, 5.0) - 7.0).abs() < 0.001);

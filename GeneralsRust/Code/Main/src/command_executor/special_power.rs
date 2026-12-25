@@ -159,7 +159,7 @@ fn object_click_allowed(
 }
 
 impl<'a> CommandExecutor<'a> {
-    /// C++ AIGroup::groupOverrideSpecialPowerDestination residual.
+    /// C++ AIGroup::groupOverrideSpecialPowerDestination.
     pub(crate) fn execute_override_special_power_destination(
         &mut self,
         units: &[ObjectId],
@@ -236,7 +236,7 @@ impl<'a> CommandExecutor<'a> {
         None
     }
 
-    /// C++ AIGroup::groupDoSpecialPowerAtLocation residual.
+    /// C++ AIGroup::groupDoSpecialPowerAtLocation.
     #[cfg(test)]
     pub(crate) fn execute_special_power_at_location(
         &mut self,
@@ -251,7 +251,7 @@ impl<'a> CommandExecutor<'a> {
         )
     }
 
-    /// C++ AIGroup::groupDoSpecialPowerAtObject residual.
+    /// C++ AIGroup::groupDoSpecialPowerAtObject.
     #[cfg(test)]
     pub(crate) fn execute_special_power_at_object(
         &mut self,
@@ -656,7 +656,7 @@ impl<'a> CommandExecutor<'a> {
                 let PowerTarget::Object(tid) = target else {
                     continue;
                 };
-                // Walk-to-target then plant timed charge residual (same as command path).
+                // Walk-to-target then plant timed charge (same as command path).
                 if !self.queue_tank_hunter_tnt(unit_id, *tid)? {
                     continue;
                 }
@@ -764,7 +764,7 @@ impl<'a> CommandExecutor<'a> {
                         .host_object(unit_id)
                         .map(|o| o.team)
                         .unwrap_or(crate::game_logic::Team::Neutral);
-                    // C++ SUPERWEAPON_ClusterMines DeliverPayload residual
+                    // C++ SUPERWEAPON_ClusterMines DeliverPayload
                     // (ChinaJetCargoPlane + bomb); mines place on bomb impact.
                     if self
                         .game_logic
@@ -866,7 +866,7 @@ impl<'a> CommandExecutor<'a> {
                     || *power_type == SpecialPowerType::BattlePlanHoldTheLine
                     || *power_type == SpecialPowerType::BattlePlanSearchAndDestroy
                 {
-                    // USA Strategy Center battle-plan residual (no location required).
+                    // USA Strategy Center battle-plan (no location required).
                     // Fail-closed: not full pack/unpack animation / paralyze matrix.
                     use crate::game_logic::host_strategy_center::HostBattlePlan;
                     let plan = match power_type {
@@ -1182,12 +1182,12 @@ impl<'a> CommandExecutor<'a> {
         }
     }
 
-    /// GLA Bomb Truck residual: SpecialAbilityDisguiseAsVehicle.
+    /// GLA Bomb Truck: SpecialAbilityDisguiseAsVehicle.
     ///
     /// C++ residual: any ground vehicle target (ally/enemy/neutral) except
     /// bomb trucks / trains / aircraft. Completes without approach walk
     /// (StartAbilityRange = 1e6). Fail-closed: not full drawable model swap.
-    /// Timed-charge special residual (Burton/Demo/BattleBus): walk + plant timed charge.
+    /// Timed-charge special (Burton/Demo/BattleBus): walk + plant timed charge.
     pub(super) fn queue_special_timed_charge(
         &mut self,
         unit_id: ObjectId,
@@ -1234,7 +1234,7 @@ impl<'a> CommandExecutor<'a> {
         Ok(true)
     }
 
-    /// Remote-charge special residual (Burton/Demo Kell): walk + plant remote charge.
+    /// Remote-charge special (Burton/Demo Kell): walk + plant remote charge.
     pub(super) fn queue_special_remote_charge(
         &mut self,
         unit_id: ObjectId,
@@ -1273,7 +1273,7 @@ impl<'a> CommandExecutor<'a> {
         Ok(true)
     }
 
-    /// Tank Hunter TNT special residual: path to target and plant timed sticky charge.
+    /// Tank Hunter TNT special: path to target and plant timed sticky charge.
     pub(super) fn queue_tank_hunter_tnt(
         &mut self,
         unit_id: ObjectId,

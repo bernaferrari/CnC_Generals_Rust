@@ -1463,7 +1463,7 @@ fn capture_last_tunnel_ejects_shared_pool_for_old_owner() {
     assert!(logic.tunnel_network.record_enter(gla_key, uid, tnl));
     assert_eq!(logic.tunnel_network.contain_count(gla_key), 1);
 
-    // Flip ownership then onCapture residual.
+    // Flip ownership then onCapture.
     if let Some((o, ownership_events, fixture_partition_o)) =
         logic.host_object_ownership_partition_mut(tnl)
     {
@@ -1717,7 +1717,7 @@ fn capture_kicks_transport_passengers_but_not_tunnel_pool() {
     rebel.add_kind_of(KindOf::Infantry).set_health(100.0);
     logic.templates.insert("GLARebel".into(), rebel);
 
-    // Transport capture kick residual.
+    // Transport capture kick.
     let tid = logic
         .create_object(
             "AmericaVehicleHumvee",
@@ -2017,7 +2017,7 @@ fn sell_ejects_garrison_and_kills_parked_aircraft() {
     assert!(r.contained_by.is_none());
     assert_eq!(r.ai_state(), AIState::Idle);
 
-    // Airfield parked jet kill residual.
+    // Airfield parked jet kill.
     let afid = logic
         .create_object(
             "AmericaAirfield",
@@ -2813,7 +2813,7 @@ fn eva_hero_detected_own_and_enemy_lotus() {
     assert!(logic.eva_hero_detected > 0);
     let events = logic.eva_announcements.take_delivery().operations;
     assert_eq!(events, vec![EvaOperation::RequestNamed("EnemyBlackLotusDetected".into())]);
-    // Own lotus residual
+    // Own lotus
     let mut own_t = ThingTemplate::new("AmericaInfantryColonelBurton");
     own_t
         .add_kind_of(KindOf::Infantry)
@@ -2926,7 +2926,7 @@ fn eva_superweapon_ready_own_particle_cannon() {
             .any(|e| *e == EvaEvent::SuperweaponReadyOwnParticleCannon),
         "{events:?}"
     );
-    // Enemy scud residual.
+    // Enemy scud.
     let _ = logic.take_eva_requests();
     logic.try_eva_superweapon_ready(ObjectId(2), Team::GLA, "GLAScudStorm");
     let events2 = logic.take_eva_requests();

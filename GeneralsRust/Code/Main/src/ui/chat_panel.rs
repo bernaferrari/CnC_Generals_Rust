@@ -155,12 +155,12 @@ impl ChatPanel {
         self.target
     }
 
-    /// Engine hotkey residual: forward a key while chat is open.
+    /// Engine hotkey: forward a key while chat is open.
     pub fn press_key(&mut self, key: crate::ui::KeyCode) -> bool {
         Interactive::handle_key_press(self, key)
     }
 
-    /// Engine hotkey residual: insert typed text while chat is open.
+    /// Engine hotkey: insert typed text while chat is open.
     pub fn type_text(&mut self, text: &str) -> bool {
         Interactive::handle_text_input(self, text)
     }

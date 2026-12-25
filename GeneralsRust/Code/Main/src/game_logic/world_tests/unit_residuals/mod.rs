@@ -4,7 +4,7 @@ use super::super::*;
 use super::helpers::*;
 
 // -----------------------------------------------------------------------
-// China Troop Crawler residual (transport 8 + Redguard payload + assault + detector)
+// China Troop Crawler (transport 8 + Redguard payload + assault + detector)
 // Fail-closed: not multi-exit-path / HealthRegen / wounded retrieve matrix.
 // -----------------------------------------------------------------------
 

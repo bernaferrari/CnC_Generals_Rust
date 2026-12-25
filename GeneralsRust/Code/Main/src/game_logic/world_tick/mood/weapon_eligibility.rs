@@ -247,7 +247,7 @@ impl GameLogic {
         ))
     }
 
-    /// C++ WeaponSet::getAbleToUseWeaponAgainstTarget residual.
+    /// C++ WeaponSet::getAbleToUseWeaponAgainstTarget.
     pub fn get_able_to_use_weapon_against_target(
         &self,
         unit_id: ObjectId,

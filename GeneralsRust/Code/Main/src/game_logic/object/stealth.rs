@@ -15,7 +15,7 @@ impl Object {
         self.stealth_update_data().is_some()
     }
 
-    /// C++ OBJECT_STATUS_DISGUISED residual.
+    /// C++ OBJECT_STATUS_DISGUISED.
     pub fn is_disguised(&self) -> bool {
         self.status.disguised
     }
@@ -51,7 +51,7 @@ impl Object {
         }
     }
 
-    /// Apply Bomb Truck disguise residual (StealthUpdate::disguiseAsObject).
+    /// Apply Bomb Truck disguise (StealthUpdate::disguiseAsObject).
     ///
     /// C++ residual: start DisguiseTransitionTime frames; at halfpoint
     /// `changeVisualDisguise` sets DISGUISED + model. Host residual: arm
@@ -77,7 +77,7 @@ impl Object {
 
         self.disguise.pending_team = Some(as_team);
         self.disguise.pending_player_id = Some(as_player_id);
-        // Not fully disguised until halfpoint residual.
+        // Not fully disguised until halfpoint.
         self.set_status_disguised(false);
         self.set_status_stealthed(true);
         // C++ disguiseAsObject does NOT clear DETECTED or m_detectionExpiresFrame:
@@ -90,7 +90,7 @@ impl Object {
         // Keep previous appearance until halfpoint if any.
     }
 
-    /// Clear disguise residual (reveal transition).
+    /// Clear disguise (reveal transition).
     ///
     /// C++ residual: DisguiseRevealTransitionTime frames; halfpoint restores
     /// true visual; end clears STEALTHED.
@@ -102,7 +102,7 @@ impl Object {
         {
             return;
         }
-        // Begin reveal transition residual (losing disguise look).
+        // Begin reveal transition (losing disguise look).
         self.status.disguise_transition_frames = self.stealth_update_data()
             .map_or(0, |data| data.disguise_reveal_transition_frames);
         self.set_status_disguise_transitioning_to(false);
@@ -192,7 +192,7 @@ impl Object {
         self.status.disguise_transition_frames > 0
     }
 
-    /// C++ SpyVisionUpdate::setDisabledUntilFrame residual.
+    /// C++ SpyVisionUpdate::setDisabledUntilFrame.
     pub fn apply_spy_vision_disabled_until(&mut self, until_frame: u32) {
         if until_frame > self.status.spy_vision_disabled_until_frame {
             self.status.spy_vision_disabled_until_frame = until_frame;
@@ -249,7 +249,7 @@ impl Object {
     }
 
     /// Break stealth entirely (script / disguise reveal path).
-    /// Also clears disguise residual (attack reveal path for bomb truck).
+    /// Also clears disguise (attack reveal path for bomb truck).
     pub fn break_stealth(&mut self) {
         if self.status.disguised {
             self.clear_disguise();
@@ -491,7 +491,7 @@ impl Object {
         // C++ ATTACK_RANGE_IS_2D: FROM_BOUNDINGSPHERE_2D for air and ground.
         let distance = self.distance_to_object(target);
         let min_r = generals_sim::weapon::minimum_attack_range(weapon.min_range);
-        // C++ Weapon::hasLeechRange residual: once activated, max range waived
+        // C++ Weapon::hasLeechRange: once activated, max range waived
         // for the remainder of the attack cycle.
         let leech = match slot {
             Some(1) => self.leech_range_active_secondary,

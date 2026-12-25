@@ -55,7 +55,7 @@ impl DragSelectRect {
 }
 
 /// A C++ `InGameUI::postDraw()` RMB-scroll anchor expressed in screen pixels.
-/// It remains an ephemeral Main presentation residual: it is derived from the
+/// It remains an ephemeral Main presentation: it is derived from the
 /// active input gesture, not simulation state or a savegame payload.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct RmbScrollAnchorOverlay {
@@ -734,7 +734,7 @@ impl SelectionRenderer {
         indices.extend_from_slice(&[base, base + 1, base + 2, base, base + 2, base + 3]);
     }
 
-    /// Thin ground-plane quads for move/attack order line residual.
+    /// Thin ground-plane quads for move/attack order line.
     fn append_order_line_segments(vertices: &mut Vec<f32>, indices: &mut Vec<u32>, packed: &[f32]) {
         const FPV: usize = 7; // x y z r g b a
         let half_width = 0.55f32 * 2.0; // include the antialiasing margin

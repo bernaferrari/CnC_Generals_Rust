@@ -3,7 +3,7 @@ use super::*;
 
 impl GameLogic {
     #[cfg(test)]
-    /// Host China Propaganda / Speaker Tower residual: heal + weapon buff in radius.
+    /// Host China Propaganda / Speaker Tower: heal + weapon buff in radius.
     ///
     /// C++ PropagandaTowerBehavior on ChinaSpeakerTower ModuleTag_06:
     /// Radius=150, HealPercentEachSecond=2% (4% upgraded), ENTHUSIASTIC / SUBLIMINAL.

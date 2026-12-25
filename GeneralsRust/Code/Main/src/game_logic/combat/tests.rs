@@ -2314,7 +2314,7 @@ pub(in crate::game_logic) mod tests {
             projectile_speed: 500.0,
             ..Weapon::default()
         };
-        // No structure collide residual (laser-like).
+        // No structure collide (laser-like).
         let pid = combat.fire_projectile_ex(
             Vec3::new(0.0, 5.0, 0.0),
             Vec3::new(80.0, 5.0, 0.0),

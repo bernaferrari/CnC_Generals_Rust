@@ -1,4 +1,4 @@
-//! Host GLA Scorpion tank residual (main gun + salvage + Scorpion Rocket secondary).
+//! Host GLA Scorpion tank (main gun + salvage + Scorpion Rocket secondary).
 //!
 //! - `GLATankScorpion` / `GLA_ScorpionTank` / variants spawn with PRIMARY
 //!   `ScorpionTankGun` (dmg **20** / radius **5** / range **150** / Delay **1000**ms →
@@ -10,7 +10,7 @@
 //! - `Upgrade_GLAScorpionRocket` PLAYER_UPGRADE residual equips SECONDARY
 //!   `ScorpionMissileWeapon` (Primary **100**/radius **5** + Secondary **80**/radius **25**,
 //!   range **150**, min **40**, ClipReload **15000**ms → 450 frames).
-//! - AP Rockets PLAYER_UPGRADE residual (`Upgrade_GLAAPRockets`) on the missile:
+//! - AP Rockets PLAYER_UPGRADE (`Upgrade_GLAAPRockets`) on the missile:
 //!   WeaponBonus DAMAGE **125%** on primary + secondary rings.
 //!   collapses to same reload with ClipSize=2 flag; not full dual-shot cadence).
 //!
@@ -44,7 +44,7 @@ pub const SCORPION_RANGE: f32 = 150.0;
 pub const SCORPION_GUN_DELAY_FRAMES: u32 = 30;
 /// Retail WeaponSpeed residual (shell flight residual; host hits still residual-instant).
 pub const SCORPION_GUN_PROJECTILE_SPEED: f32 = 400.0;
-/// Retail ScatterRadiusVsInfantry residual (ScorpionTankGun / PlusOne).
+/// Retail ScatterRadiusVsInfantry (ScorpionTankGun / PlusOne).
 #[cfg(test)]
 pub const SCORPION_SCATTER_VS_INFANTRY: f32 = 10.0;
 

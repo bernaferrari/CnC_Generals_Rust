@@ -35,47 +35,47 @@ macro_rules! rare_state {
 rare_state! {
     /// Bombs, shells, flares and charges, and the planes that carry them.
     pub struct PayloadState {
-        /// C++ CarpetBomb payload HeightDie residual.
+        /// C++ CarpetBomb payload HeightDie.
         pub carpet_bomb_payload: bool = false,
-        /// C++ ChinaArtilleryBarrageShell HeightDie residual.
+        /// C++ ChinaArtilleryBarrageShell HeightDie.
         pub artillery_barrage_shell: bool = false,
-        /// C++ A10ThunderboltMissile HeightDie residual.
+        /// C++ A10ThunderboltMissile HeightDie.
         pub a10_strike_missile: bool = false,
         /// C++ Leaflet AmericaJetB52 transport residual target.
         pub leaflet_transport_target: Option<Vec3> = None,
-        /// C++ LeafletContainer payload residual (fall then disable).
+        /// C++ LeafletContainer payload (fall then disable).
         pub leaflet_container: bool = false,
         /// C++ AmericaJetCargoPlane paradrop transport residual target.
         pub paradrop_transport_target: Option<Vec3> = None,
-        /// C++ AmericaParachute container residual (fall then infantry land).
+        /// C++ AmericaParachute container (fall then infantry land).
         pub paradrop_parachute: bool = false,
-        /// C++ DaisyCutterBomb HeightDie residual.
+        /// C++ DaisyCutterBomb HeightDie.
         pub daisy_cutter_bomb: bool = false,
-        /// C++ AnthraxBomb payload HeightDie residual.
+        /// C++ AnthraxBomb payload HeightDie.
         pub anthrax_bomb_payload: bool = false,
-        /// C++ ClusterMinesBomb HeightDie residual.
+        /// C++ ClusterMinesBomb HeightDie.
         pub cluster_mines_bomb: bool = false,
-        /// C++ EMPPulseBomb HeightDie residual.
+        /// C++ EMPPulseBomb HeightDie.
         pub emp_pulse_bomb: bool = false,
         /// C++ SpectreHowitzerShell residual projectile object.
         pub spectre_howitzer_shell: bool = false,
         /// Absolute frame when SpectreHowitzerShell HeightDie residual expires.
         pub spectre_howitzer_shell_expires_frame: Option<u32> = None,
-        /// C++ BoobyTrap SpecialObject residual (GLA Rebel plant).
+        /// C++ BoobyTrap SpecialObject (GLA Rebel plant).
         pub booby_trap_special: bool = false,
         /// Structure this BoobyTrap SpecialObject is stuck to.
         pub booby_trap_attached_to: Option<ObjectId> = None,
-        /// C++ CountermeasureFlare SpecialObject residual.
+        /// C++ CountermeasureFlare SpecialObject.
         pub countermeasure_flare: bool = false,
         /// Absolute frame when CountermeasureFlare Lifetime residual expires.
         pub countermeasure_flare_expires_frame: Option<u32> = None,
-        /// C++ NapalmBomb SpecialObject residual (Helix drop).
+        /// C++ NapalmBomb SpecialObject (Helix drop).
         pub helix_napalm_bomb_projectile: bool = false,
-        /// C++ AuroraBomb SpecialObject residual (dive bomb).
+        /// C++ AuroraBomb SpecialObject (dive bomb).
         pub aurora_bomb_projectile: bool = false,
-        /// Aim point for AuroraBomb guided drop residual.
+        /// Aim point for AuroraBomb guided drop.
         pub aurora_bomb_aim: Option<[f32; 3]> = None,
-        /// Host aurora mission id linked to this projectile residual.
+        /// Host aurora mission id linked to this projectile.
         pub aurora_bomb_mission_id: Option<u32> = None,
     }
 }
@@ -112,11 +112,11 @@ rare_state! {
         pub inferno_fire_field_upgraded: bool = false,
         pub inferno_fire_field_expires_frame: Option<u32> = None,
         pub inferno_fire_field_zone_id: Option<u32> = None,
-        /// C++ Frenzy_InvisibleMarker DeletionUpdate residual.
+        /// C++ Frenzy_InvisibleMarker DeletionUpdate.
         pub frenzy_invisible_marker: bool = false,
-        /// C++ GPSScrambler_InvisibleMarker residual.
+        /// C++ GPSScrambler_InvisibleMarker.
         pub gps_scrambler_marker: bool = false,
-        /// C++ RepairVehiclesInArea_InvisibleMarker residual.
+        /// C++ RepairVehiclesInArea_InvisibleMarker.
         pub emergency_repair_marker: bool = false,
         /// C++ SpySatellitePing residual object.
         pub spy_satellite_ping: bool = false,
@@ -142,7 +142,7 @@ rare_state! {
 rare_state! {
     /// What a disguised unit looks like now, and what it is turning into.
     pub struct DisguiseState {
-        /// C++ StealthUpdate disguise residual (Bomb Truck DisguisesAsTeam).
+        /// C++ StealthUpdate disguise (Bomb Truck DisguisesAsTeam).
         /// Template the unit is currently disguised as (None when not disguised).
         pub shown_template: Option<String> = None,
         /// Pending disguise template while transition residual runs (pre-halfpoint).
@@ -163,19 +163,19 @@ rare_state! {
     pub struct DeathEffects {
         /// EjectPilotDie onDie already fired (death-start residual).
         pub eject_pilot_die_applied: bool = false,
-        /// C++ UpgradeDie residual (free producer upgrade on death).
+        /// C++ UpgradeDie (free producer upgrade on death).
         pub upgrade_die: Option<crate::game_logic::host_upgrade_die::HostUpgradeDieData> = None,
-        /// C++ SpecialPowerCompletionDie residual (notify script on death).
+        /// C++ SpecialPowerCompletionDie (notify script on death).
         pub special_power_completion: Option<crate::game_logic::host_special_power_completion_die::HostSpecialPowerCompletionDieData> = None,
-        /// C++ KeepObjectDie residual (leave rubble).
+        /// C++ KeepObjectDie (leave rubble).
         pub keep_object_die: Option<crate::game_logic::host_keep_object_die::HostKeepObjectDieData> = None,
         /// C++ FireWeaponWhenDead residual once-fired flag.
         pub fire_weapon_when_dead_fired: bool = false,
         /// Pending transition FX events (drained by GameLogic / presentation).
         pub pending_transition_damage_fx: Vec<crate::game_logic::host_transition_damage_fx::HostTransitionDamageFxEvent> = Vec::new(),
-        /// Pending death FX name residual.
+        /// Pending death FX name.
         pub pending_death_fx: Option<String> = None,
-        /// Pending death audio residual.
+        /// Pending death audio.
         pub pending_death_audio: Option<String> = None,
         /// C++ `TheAudio->removeAudioEvent` for SoundDeathLoop on ground hit.
         pub pending_death_audio_stop: bool = false,
@@ -183,9 +183,9 @@ rare_state! {
         pub pending_create_object_die_spawns: Vec<String> = Vec::new(),
         /// C++ TransferPreviousHealth residual snapshot (max - previous health).
         pub create_object_die_transfer_damage: f32 = 0.0,
-        /// C++ TransferPreviousHealth subdual residual.
+        /// C++ TransferPreviousHealth subdual.
         pub create_object_die_transfer_subdual: f32 = 0.0,
-        /// C++ TransferPreviousHealth last damage source residual.
+        /// C++ TransferPreviousHealth last damage source.
         pub create_object_die_transfer_source: Option<ObjectId> = None,
         /// C++ InstantDeathBehavior residual burst weapon name.
         pub pending_instant_death_weapon: Option<String> = None,
@@ -216,7 +216,7 @@ rare_state! {
 rare_state! {
     /// Recharge clocks and scripted targets of the special powers an object owns.
     pub struct SpecialPowerTimers {
-        /// C++ SpecialPowerModule `m_pausedCount` residual (StartsPaused / pauseCountdown).
+        /// C++ SpecialPowerModule `m_pausedCount` (StartsPaused / pauseCountdown).
         /// Refcount, not a set: two pause() calls need two unpauses.
         pub paused: ConstMap<SpecialPowerType, u32> = ConstMap::with_hasher(BuildHasherDefault::new()),
         /// Per-power residual cooldown remaining (seconds). Independent timers so
@@ -232,7 +232,7 @@ rare_state! {
         /// C++ `SuperweaponInfo::m_evaReadyPlayed` per authored special-power module
         /// (`InGameUI.cpp:3554-3617`), keyed by `module.source_index`.
         pub authored_superweapon_eva_ready_played: ConstSet<u32> = ConstSet::with_hasher(BuildHasherDefault::new()),
-        /// C++ SpecialPowerUpdateInterface overridable destination residual.
+        /// C++ SpecialPowerUpdateInterface overridable destination.
         pub override_destination: Option<Vec3> = None,
         /// Which power currently accepts destination override (None = any/active).
         pub override_type: Option<SpecialPowerType> = None,
@@ -256,7 +256,7 @@ rare_state! {
         pub events: u32 = 0,
         /// Last bounce vertical displacement residual for volume (prevY - y).
         pub fall_dy: f32 = 0.0,
-        /// C++ PhysicsBehavior bounce AudioEventRTS name residual.
+        /// C++ PhysicsBehavior bounce AudioEventRTS name.
         /// Empty unless OCL/SlowDeath authored BounceSound (doBounceSound no-ops).
         pub sound_name: String = String::new(),
         /// Last computed bounce volume residual [0.25, 1.0] (MuLaw path).
@@ -269,11 +269,11 @@ rare_state! {
     /// Drawing values carried from one save file to the next. The game itself never reads them.
     #[derive(PartialEq)]
     pub struct SavedDrawableState {
-        /// C++ `Drawable::m_prevTintStatus` residual.
+        /// C++ `Drawable::m_prevTintStatus`.
         pub prev_tint_status: u32 = 0,
-        /// C++ `Drawable::m_expirationDate` residual (0 = never).
+        /// C++ `Drawable::m_expirationDate` (0 = never).
         pub expiration_date: u32 = 0,
-        /// C++ `DrawableLocoInfo` pitch/roll/yaw residual.
+        /// C++ `DrawableLocoInfo` pitch/roll/yaw.
         pub loco_pitch: f32 = 0.0,
         pub loco_pitch_rate: f32 = 0.0,
         pub loco_roll: f32 = 0.0,

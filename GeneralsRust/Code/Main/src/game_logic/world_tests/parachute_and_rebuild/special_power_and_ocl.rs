@@ -52,7 +52,7 @@ fn tank_hunter_tnt_and_laser_howitzer_special_power() {
             glam::Vec3::new(3.0, 0.0, 0.0),
         )
         .expect("struct");
-    // Direct plant path residual (in range).
+    // Direct plant path (in range).
     let planted = logic.place_timed_demo_charge(
         Team::China,
         glam::Vec3::new(3.0, 0.0, 0.0),
@@ -1037,7 +1037,7 @@ fn airforce_carpet_bomb_forces_airforce_payload_tier() {
             glam::Vec3::new(0.0, 0.0, 0.0),
         )
         .expect("cc");
-    // China caster + AirF power still forces AirForce payload residual.
+    // China caster + AirF power still forces AirForce payload.
     let id = logic
         .queue_special_power_strike(
             &SpecialPowerType::AirForceCarpetBomb,
@@ -1068,7 +1068,7 @@ fn early_china_carpet_bomb_forces_china_payload_tier() {
     );
 
     let mut logic = GameLogic::new();
-    // USA caster + EarlyChinaCarpetBomb still forces China payload residual.
+    // USA caster + EarlyChinaCarpetBomb still forces China payload.
     logic.add_player(Player::new(0, Team::USA, "USA", true));
     let mut cc = ThingTemplate::new("AmericaCommandCenter");
     cc.add_kind_of(KindOf::Structure)
@@ -1338,7 +1338,7 @@ fn superweapon_cash_hack_science_tier_steals_amount() {
         10_000 - CASH_HACK_MONEY_AMOUNT_TIER3
     );
 
-    // Object-target path residual (second steal from the same victim player).
+    // Object-target path (second steal from the same victim player).
     let stolen2 = logic
         .activate_cash_hack(0, Some(src), Some(victim))
         .expect("second valid steal");

@@ -1,20 +1,20 @@
-//! Host GLA Quad Cannon residual (ground gun + anti-air secondary + multi-barrel).
+//! Host GLA Quad Cannon (ground gun + anti-air secondary + multi-barrel).
 //!
 //! - Spawns with PRIMARY `QuadCannonGun` (ground, range 150, dmg 10) and
 //!   SECONDARY `QuadCannonGunAir` (air only, range 350, dmg 5, AntiGround=No).
-//! - Weapon chooser residual: airborne targets fire secondary AA gun; ground
+//! - Weapon chooser: airborne targets fire secondary AA gun; ground
 //!   targets fire primary (via can_target_air / can_target_ground residual).
 //! - Multi-barrel salvage residual tiers:
 //!   - Tier 0: DelayBetweenShots 100ms
 //!   - Tier 1 (CRATEUPGRADE_ONE): 50ms, ground dmg residual 8
 //!   - Tier 2 (CRATEUPGRADE_TWO): 25ms, ground dmg residual 8
-//! - AP Bullets residual: damage × 1.25 when upgrade tag present (WeaponBonus).
+//! - AP Bullets: damage × 1.25 when upgrade tag present (WeaponBonus).
 //!
 //! - Ground residual: Primary **10**/r**0**/range **150**/Delay **100**ms → **3**f;
 //!   salvage tier1 **8**/50ms→**2**f; tier2 **8**/25ms→**1**f.
 //! - Air residual: Primary **5**/range **350**, AntiGround **No**,
 //!   AntiAirborneVehicle/Infantry **Yes**, DamageType **SMALL_ARMS**.
-//! - AP Bullets residual: Upgrade_GLAAPBullets DAMAGE **125%**.
+//! - AP Bullets: Upgrade_GLAAPBullets DAMAGE **125%**.
 //! - Body residual: MaxHealth **300**, Vision **150**, Shroud **300**, BuildCost **700**,
 //!   BuildTime **6**s → **180**f, TransportSlotCount **3**.
 
@@ -45,7 +45,7 @@ pub const QUAD_DELAY_FRAMES_TIER0: u32 = 3;
 pub const QUAD_DELAY_FRAMES_TIER1: u32 = 2;
 /// Retail UpgradeTwo Delay 25ms → 1 frame @ 30 FPS.
 pub const QUAD_DELAY_FRAMES_TIER2: u32 = 1;
-/// UpgradeOne/Two ground PrimaryDamage residual.
+/// UpgradeOne/Two ground PrimaryDamage.
 pub const QUAD_GROUND_DAMAGE_UPGRADED: f32 = 8.0;
 /// AP bullets WeaponBonus DAMAGE 125%.
 #[cfg(test)]

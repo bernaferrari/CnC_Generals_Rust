@@ -123,7 +123,7 @@ impl Object {
         amount
     }
 
-    /// C++ PhysicsBehavior::handleBounce residual (world-Y = C++ Z).
+    /// C++ PhysicsBehavior::handleBounce (world-Y = C++ Z).
     ///
     /// Returns upward bounce velocity applied (0 if no bounce).
     #[cfg(test)]

@@ -67,7 +67,7 @@ fn battle_plan_constants_match_retail() {
         HostBattlePlan::HoldTheLine
     ));
     assert!((strategy_center_stealth_detection_range_when_enabled() - 500.0).abs() < 0.001);
-    // Pack/unpack door animation residual (AnimationTime 7000ms → 210 frames).
+    // Pack/unpack door animation (AnimationTime 7000ms → 210 frames).
     assert_eq!(BATTLE_PLAN_ANIMATION_TIME_MS, 7000);
     assert_eq!(BATTLE_PLAN_ANIMATION_FRAMES, 210);
     assert_eq!(BATTLE_PLAN_TRANSITION_IDLE_FRAMES, 0);
@@ -92,7 +92,7 @@ fn battle_plan_constants_match_retail() {
     assert!(!strategy_center_turret_is_natural(true, false, None));
     assert!(!strategy_center_turret_is_natural(false, true, None));
     assert!(!strategy_center_turret_is_natural(false, false, Some(5)));
-    // Pitch/yaw natural-position residual (NaturalTurretAngle -90 / Pitch 45).
+    // Pitch/yaw natural-position (NaturalTurretAngle -90 / Pitch 45).
     assert!((STRATEGY_CENTER_NATURAL_TURRET_ANGLE_DEG - (-90.0)).abs() < 0.001);
     assert!((STRATEGY_CENTER_NATURAL_TURRET_PITCH_DEG - 45.0).abs() < 0.001);
     assert!((STRATEGY_CENTER_FIRE_PITCH_DEG - 45.0).abs() < 0.001);
@@ -213,7 +213,7 @@ fn battle_plan_constants_match_retail() {
         false, true, false
     )); // not mood-set
 
-    // TurretAI mood matrix Sleep/Passive residual (AttitudeType).
+    // TurretAI mood matrix Sleep/Passive (AttitudeType).
     assert_eq!(HostAiAttitude::from_i8(-2), HostAiAttitude::Sleep);
     assert_eq!(HostAiAttitude::from_i8(-1), HostAiAttitude::Passive);
     assert_eq!(HostAiAttitude::from_i8(0), HostAiAttitude::Normal);
@@ -254,7 +254,7 @@ fn battle_plan_constants_match_retail() {
         HostAiAttitude::Passive,
         false,
     ));
-    // Passive with last damage source residual: allowed.
+    // Passive with last damage source: allowed.
     assert!(strategy_center_mood_target_eligible_with_attitude(
         true,
         true,
@@ -272,7 +272,7 @@ fn battle_plan_constants_match_retail() {
         HostAiAttitude::Normal,
         false,
     ));
-    // Alert/Aggressive free acquire residual.
+    // Alert/Aggressive free acquire.
     assert!(strategy_center_mood_target_eligible_with_attitude(
         true,
         true,
@@ -290,7 +290,7 @@ fn battle_plan_constants_match_retail() {
         false,
     ));
 
-    // Turret bone pitch/yaw drawable residual.
+    // Turret bone pitch/yaw drawable.
     let bone = strategy_center_turret_bone_drawable(
         STRATEGY_CENTER_NATURAL_TURRET_ANGLE_DEG,
         STRATEGY_CENTER_NATURAL_TURRET_PITCH_DEG,
@@ -305,7 +305,7 @@ fn battle_plan_constants_match_retail() {
     assert!(!strategy_center_vision_object_spawn_enabled_in_retail());
     assert!(!STRATEGY_CENTER_VISION_OBJECT_NAME.is_empty());
 
-    // Partition / AI vision mood range residual.
+    // Partition / AI vision mood range.
     assert!((STRATEGY_CENTER_BASE_VISION_RANGE - 400.0).abs() < 0.001);
     assert!((strategy_center_mood_vision_range(false) - 400.0).abs() < 0.001);
     assert!((strategy_center_mood_vision_range(true) - 800.0).abs() < 0.001);
@@ -333,7 +333,7 @@ fn battle_plan_constants_match_retail() {
     assert!(!strategy_center_mood_target_enemy_legal_with_vision(
         true, false, false, false, false, 200.0, 100.0,
     ));
-    // Clear with vision residual.
+    // Clear with vision.
     assert!(strategy_center_mood_target_should_clear_with_vision(
         true, true, true, false
     ));
@@ -388,7 +388,7 @@ fn door_pack_then_unpack_switch_matrix() {
         }
     )));
     assert_eq!(reg.door_transition_count(), 1);
-    // Complete unpack residual.
+    // Complete unpack.
     let events = reg.tick_door(BATTLE_PLAN_ANIMATION_FRAMES);
     assert_eq!(reg.door_active_count(), 1);
     assert!(events.iter().any(|e| matches!(

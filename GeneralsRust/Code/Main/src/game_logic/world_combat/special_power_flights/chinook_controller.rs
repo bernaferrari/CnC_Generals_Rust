@@ -31,7 +31,7 @@ use motion::ChinookMotionPlan;
 
 impl GameLogic {
     #[cfg(test)]
-    /// C++ `ChinookAIUpdate::update` residual: auto-land / evac / HeadOffMap / combat-drop height.
+    /// C++ `ChinookAIUpdate::update`: auto-land / evac / HeadOffMap / combat-drop height.
     pub fn tick_chinook_ai(&mut self, _dt: f32) -> generals_sim::GameLogicResult<()> {
         self.tick_chinook_ai_with_effects(
             _dt,

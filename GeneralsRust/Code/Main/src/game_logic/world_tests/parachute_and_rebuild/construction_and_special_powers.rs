@@ -740,7 +740,7 @@ fn structure_placement_rejects_not_flat_enough() {
         "expected not-flat residual, got {code}/{code_mid}"
     );
 
-    // Flat far-left pad residual.
+    // Flat far-left pad.
     let flat = glam::Vec3::new(-80.0, 0.0, 0.0);
     assert_eq!(
         logic.legal_build_code_at(Team::USA, flat, "TestFlatBarracks"),
@@ -995,7 +995,7 @@ fn structure_placement_rejects_map_edge() {
 
     let mut logic = GameLogic::new();
     ensure_test_player_for_team(&mut logic, Team::USA);
-    // Authoritative small map residual.
+    // Authoritative small map.
     logic.override_world_size(200.0, 200.0);
     // Shroud manager is process-global; these residuals are independent of
     // shroud, so pin fog off for deterministic parallel runs.
@@ -1071,7 +1071,7 @@ fn supply_center_placement_rejects_too_close_to_supplies() {
         .add_kind_of(KindOf::CannotBuildNearSupplies)
         .set_health(2000.0);
     logic.templates.insert("AmericaSupplyCenter".into(), sc);
-    // CC for prereq residual.
+    // CC for prereq.
     let mut cc = ThingTemplate::new("AmericaCommandCenter");
     cc.add_kind_of(KindOf::Structure)
         .add_kind_of(KindOf::CommandCenter)
@@ -1152,7 +1152,7 @@ fn supply_center_placement_rejects_too_close_to_supplies() {
         ),
         LBC_OK
     );
-    // Far enough residual.
+    // Far enough.
     assert_eq!(
         logic.legal_build_code_at(
             Team::USA,
@@ -1213,7 +1213,7 @@ fn structure_placement_rejects_objects_in_the_way() {
             .is_ok(),
         "stacked pad still places after the executor gate"
     );
-    // Far enough residual.
+    // Far enough.
     assert_eq!(
         logic.legal_build_code_at(
             Team::USA,
@@ -1488,7 +1488,7 @@ fn disabled_freezes_structure_superweapon_countdown() {
             glam::Vec3::new(0.0, 0.0, 0.0),
         )
         .expect("puc");
-    // Start mid-recharge residual.
+    // Start mid-recharge.
     if let Some(o) = logic.host_object_mut(puc) {
         o.template_mut().add_kind_of(KindOf::Powered);
         o.special_powers.cooldowns
@@ -1748,7 +1748,7 @@ fn structure_superweapon_creation_starts_full_recharge() {
                     <= 0.0
         );
     }
-    // Finish construction residual.
+    // Finish construction.
     if let Some(o) = logic.host_object_mut(scud_uc) {
         o.construction_percent = 1.0;
         o.set_status_under_construction(false);
@@ -1804,7 +1804,7 @@ fn superweapon_energy_production_drains_team_power() {
         )
         .expect("plant");
     if let Some(o) = logic.host_object_mut(plant_id) {
-        // Explicit plant residual (BuildingType::PowerPlant default is also 10).
+        // Explicit plant (BuildingType::PowerPlant default is also 10).
         o.power_provided = 10;
         o.power_consumed = 0;
     }
@@ -2206,7 +2206,7 @@ fn kill_grants_player_skill_points() {
     if let Some(p) = logic.get_player_mut_by_team(Team::GLA) {
         p.alliance_team = 2;
     }
-    // Fresh skirmish-like SPP residual.
+    // Fresh skirmish-like SPP.
     if let Some(p) = logic.get_player_mut_by_team(Team::USA) {
         p.apply_faction_intrinsic_sciences();
         p.skill_points = 0;
@@ -2547,7 +2547,7 @@ fn airfield_dock_reloads_countermeasures() {
         o.set_contained_by_with_partition_owner(Some(af_id), true, fixture_partition_o);
         assert!(aircraft_has_countermeasures_upgrade(&o.applied_upgrades));
     }
-    // Exhaust flares residual.
+    // Exhaust flares.
     {
         let st = logic.countermeasures.ensure(air);
         st.available = 0;
@@ -2756,7 +2756,7 @@ fn spy_drone_special_power_spawns_vehicle() {
             glam::Vec3::new(0.0, 0.0, 0.0),
         )
         .expect("cc");
-    // Science gate residual.
+    // Science gate.
     assert!(!logic.is_special_power_ready_for(cc1, &SpecialPowerType::SpyDrone));
     if let Some(p) = logic.get_player_mut_by_team(Team::USA) {
         p.unlock_science(SPY_DRONE_REQUIRED_SCIENCE);
@@ -2772,7 +2772,7 @@ fn spy_drone_special_power_spawns_vehicle() {
         .expect("drone spawned");
     assert!(drone.is_alive());
     assert_eq!(drone.team, Team::USA);
-    // Consume shared timer residual.
+    // Consume shared timer.
     assert!(logic.consume_special_power_charge_for(cc1, &SpecialPowerType::SpyDrone));
     assert!(!logic.is_special_power_ready_for(cc1, &SpecialPowerType::SpyDrone));
 }
@@ -2855,7 +2855,7 @@ fn special_power_required_science_gates_shared_superweapons() {
         p.unlock_science("SCIENCE_DaisyCutter");
     }
     assert!(logic.is_special_power_ready_for(cc1, &SpecialPowerType::DaisyCutter));
-    // Unit ability residual: no science gate.
+    // Unit ability: no science gate.
     assert!(
         crate::game_logic::host_special_power_enum::special_power_required_science(
             &SpecialPowerType::TankHunterTnt

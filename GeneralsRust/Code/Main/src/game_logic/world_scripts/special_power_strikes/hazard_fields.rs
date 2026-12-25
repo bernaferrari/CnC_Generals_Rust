@@ -189,7 +189,7 @@ impl GameLogic {
     }
 
     #[cfg(test)]
-    /// C++ PoisonFieldAnthraxBomb / PoisonFieldLarge ThingFactory Object residual.
+    /// C++ PoisonFieldAnthraxBomb / PoisonFieldLarge ThingFactory Object.
     pub fn spawn_anthrax_toxin_field_objects_for_new_fields(&mut self) {
         self.spawn_anthrax_toxin_field_objects_for_new_fields_with_effects(&mut Default::default())
     }
@@ -311,7 +311,7 @@ impl GameLogic {
     }
 
     #[cfg(test)]
-    /// C++ NukeRadiationFieldWeapon ThingFactory Object residual.
+    /// C++ NukeRadiationFieldWeapon ThingFactory Object.
     pub fn spawn_nuke_radiation_field_objects_for_new_fields(&mut self) {
         self.spawn_nuke_radiation_field_objects_for_new_fields_with_effects(&mut Default::default())
     }
@@ -343,7 +343,7 @@ impl GameLogic {
         }
         if !self.templates.contains_key(NUKE_RADIATION_OBJECT_NAME) {
             let mut t = ThingTemplate::new(NUKE_RADIATION_OBJECT_NAME);
-            // C++ NukeRadiationFieldWeapon retail Object residual
+            // C++ NukeRadiationFieldWeapon retail Object
             // (radiation.rs NUKE_RADIATION_KIND_OF / NUKE_RADIATION_ARMOR):
             // KindOf IMMOBILE CLEANUP_HAZARD INERT NO_COLLIDE so the ambulance
             // CleanupHazardUpdate partition scan targets the field, and

@@ -1,4 +1,4 @@
-//! Host ObjectCreationList FireWeapon + Attack nugget residual.
+//! Host ObjectCreationList FireWeapon + Attack nugget.
 //!
 //! C++:
 //! - `FireWeaponNugget::create` → `WeaponStore::createAndFireTempWeapon(weapon, primary, secondary)`
@@ -17,9 +17,9 @@
 use glam::Vec3;
 use serde::{Deserialize, Serialize};
 
-/// Retail SUPERWEAPON_ScudStorm Attack NumberOfShots residual.
+/// Retail SUPERWEAPON_ScudStorm Attack NumberOfShots.
 pub const SCUD_STORM_OCL_ATTACK_SHOTS: u32 = 9;
-/// Retail DeliveryDecalRadius residual.
+/// Retail DeliveryDecalRadius.
 pub const SCUD_STORM_OCL_DECAL_RADIUS: f32 = 200.0;
 
 /// Weapon slot residual ordinal (PRIMARY=0, SECONDARY=1, TERTIARY=2).

@@ -35,7 +35,7 @@ impl<'a> CommandExecutor<'a> {
                 // sellObject itself has no UC / reconstructing gate.
                 return Ok(CommandResult::InvalidCommand);
             }
-            // C++ BuildAssistant::sellObject multi-frame residual (scaffold → SOLD → refund).
+            // C++ BuildAssistant::sellObject multi-frame (scaffold → SOLD → refund).
             Ok(if self
                 .game_logic
                 .start_sell_object_with_effects(object_id, &mut self.ui)?
@@ -97,7 +97,7 @@ impl<'a> CommandExecutor<'a> {
             return cost as u32;
         }
 
-        // Apply HostUpgradeKind retail Upgrade.ini BuildCost residual.
+        // Apply HostUpgradeKind retail Upgrade.ini BuildCost.
         use crate::game_logic::host_upgrades::HostUpgradeKind;
         let kind = HostUpgradeKind::from_name(upgrade_name);
         let retail = kind.retail_build_cost();
@@ -147,7 +147,7 @@ impl<'a> CommandExecutor<'a> {
             return CommandResult::InvalidCommand;
         }
 
-        // C++ Player::attemptToPurchaseScience residual: science purchase points,
+        // C++ Player::attemptToPurchaseScience: science purchase points,
         // not supply cash. Cost 0 / missing prereqs / insufficient points → fail.
         let unlocked = self.game_logic.apply_receiving_science_action(
             player_id,
@@ -188,7 +188,7 @@ impl<'a> CommandExecutor<'a> {
         let mut recorded: Vec<(u32, crate::game_logic::Team, ObjectId)> = Vec::new();
         let mut queue_full_warned = false;
         for &unit_id in units {
-            // C++ queueMaxed / MaxQueueEntries residual: refuse before charging.
+            // C++ queueMaxed / MaxQueueEntries: refuse before charging.
             let producer_ok =
                 self.game_logic.host_object(unit_id).is_some_and(|source| {
                     if !Self::can_source_queue_upgrade(source) {
@@ -204,7 +204,7 @@ impl<'a> CommandExecutor<'a> {
                     {
                         return false;
                     }
-                    // C++ isUpgradeInQueue residual.
+                    // C++ isUpgradeInQueue.
                     if building.production_queue.iter().any(|i| {
                         i.is_upgrade() && i.template_name.eq_ignore_ascii_case(upgrade_name)
                     }) {
@@ -336,7 +336,7 @@ impl<'a> CommandExecutor<'a> {
         units: &[ObjectId],
         upgrade_name: &str,
     ) -> CommandResult {
-        // C++ cancel queue head residual: Command_CancelUpgrade may omit the name;
+        // C++ cancel queue head: Command_CancelUpgrade may omit the name;
         // resolve from the first selected producer's PRODUCTION_UPGRADE head.
         let resolved_name = if upgrade_name.trim().is_empty() {
             units.iter().find_map(|&unit_id| {

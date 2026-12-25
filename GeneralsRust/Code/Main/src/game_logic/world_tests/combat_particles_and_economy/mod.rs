@@ -9,7 +9,7 @@ use super::helpers::*;
 // -----------------------------------------------------------------------
 
 // -----------------------------------------------------------------------
-// China Overlord BattleBunker residual
+// China Overlord BattleBunker
 // Fail-closed: not full OverlordContain redirect / portable-structure spawn /
 // GattlingCannon / PropagandaTower payload matrix.
 // -----------------------------------------------------------------------

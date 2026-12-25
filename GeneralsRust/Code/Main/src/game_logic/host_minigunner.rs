@@ -1,13 +1,13 @@
-//! Host China MiniGunner residual (ground/AA dual gun + continuous fire + chain guns + horde).
+//! Host China MiniGunner (ground/AA dual gun + continuous fire + chain guns + horde).
 //!
 //! - `Infa_ChinaInfantryMiniGunner` / MiniGunner variants spawn with PRIMARY
 //!   `Infa_MiniGunnerGun` (dmg **10** / range **125** / Delay **500**ms → 15 frames)
 //!   and SECONDARY `Infa_MiniGunnerGunAir` (dmg **10** / range **350** / AA only).
-//! - Weapon chooser residual: airborne → secondary; ground → primary.
-//! - Continuous fire ramp residual (`FiringTracker` ContinuousFireOne=**6** / Two=**12** /
+//! - Weapon chooser: airborne → secondary; ground → primary.
+//! - Continuous fire ramp (`FiringTracker` ContinuousFireOne=**6** / Two=**12** /
 //!   Coast=**1000**ms):
 //!   - Base delay **15** frames → MEAN **7** (200% RoF) → FAST **5** (300% RoF).
-//! - Chain Guns PLAYER_UPGRADE residual (`Upgrade_ChinaChainGuns`): damage × **1.25**.
+//! - Chain Guns PLAYER_UPGRADE (`Upgrade_ChinaChainGuns`): damage × **1.25**.
 //! - Horde residual (same China infantry HordeUpdate as Red Guard: Radius **30**, Count **5**):
 //!   RATE_OF_FIRE **150%** stacks with continuous-fire ROF.
 //! - Nationalism residual (`Upgrade_Nationalism` while in horde): additional ROF **125%**.
@@ -102,7 +102,7 @@ pub fn is_minigunner_template(template_name: &str) -> bool {
     if n == "testminigunner" || n == "china_minigunner" || n == "minigunner" {
         return true;
     }
-    // Unit template residual: name must include MiniGunner as the unit identity,
+    // Unit template: name must include MiniGunner as the unit identity,
     // not just a weapon prefix. Prefer "infantry" / "china" / exact shorthand.
     if n.contains("minigunner") || n.contains("mini_gunner") {
         return true;
@@ -110,7 +110,7 @@ pub fn is_minigunner_template(template_name: &str) -> bool {
     false
 }
 
-/// Continuous-fire ROF multiplier residual (1 / 2 / 3).
+/// Continuous-fire ROF multiplier (1 / 2 / 3).
 pub fn continuous_rof_multiplier(level: GattlingFireLevel) -> f32 {
     match level {
         GattlingFireLevel::Base => 1.0,
@@ -119,7 +119,7 @@ pub fn continuous_rof_multiplier(level: GattlingFireLevel) -> f32 {
     }
 }
 
-/// Combined ROF residual: continuous + horde + nationalism.
+/// Combined ROF: continuous + horde + nationalism.
 ///
 /// C++ WeaponBonusSet::appendBonuses (Weapon.cpp:3463-3468) stacks each active
 /// condition ADDITIVELY (`bonus += field - 1`): MEAN 2.0 + HORDE 1.5 → 2.5x,
@@ -140,7 +140,7 @@ pub fn minigunner_rof_multiplier(
     rof
 }
 
-/// Delay frames residual: floor(base / ROF), min 1.
+/// Delay frames: floor(base / ROF), min 1.
 pub fn minigunner_delay_frames(
     level: GattlingFireLevel,
     in_horde: bool,

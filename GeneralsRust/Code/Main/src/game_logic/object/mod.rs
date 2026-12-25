@@ -74,7 +74,7 @@ pub use generals_sim::pathfinding::{
     SURFACE_WATER as LOCO_SURFACE_WATER,
 };
 
-/// C++ PATHFIND_CELL_SIZE_F residual (world units).
+/// C++ PATHFIND_CELL_SIZE_F (world units).
 pub const PATHFIND_CELL_SIZE_F_RESIDUAL: f32 = 10.0;
 
 mod attack;

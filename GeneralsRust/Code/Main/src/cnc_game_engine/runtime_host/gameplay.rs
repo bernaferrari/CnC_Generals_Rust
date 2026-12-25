@@ -561,7 +561,7 @@ impl CnCGameEngine {
                     return;
                 }
             };
-            // Prefer presentation local team residual (no live player roster).
+            // Prefer presentation local team (no live player roster).
             // Team via presentation-first local_team_for_ui.
             let team = Some(self.local_team_for_ui());
             let Some(team) = team else {

@@ -3,7 +3,7 @@ use super::*;
 use generals_sim::world_rules::MotionRules;
 
 impl Object {
-    /// C++ rotateObjAroundLocoPivot / rotateTowardsPosition residual.
+    /// C++ rotateObjAroundLocoPivot / rotateTowardsPosition.
     pub fn rotate_towards_position(
         &mut self,
         goal: glam::Vec3,
@@ -109,7 +109,7 @@ impl Object {
         }
     }
 
-    /// C++ Locomotor::rotateObjAroundLocoPivot residual.
+    /// C++ Locomotor::rotateObjAroundLocoPivot.
     pub fn rotate_obj_around_loco_pivot(
         &mut self,
         goal: glam::Vec3,
@@ -231,7 +231,7 @@ impl Object {
         }
     }
 
-    /// Advance wander angle offset residual (legs).
+    /// Advance wander angle offset (legs).
     pub fn tick_wander_angle_offset(&mut self, actual_speed: f32) -> f32 {
         let decision = generals_sim::object::locomotor::evaluate_wander_angle_tick(
             generals_sim::object::locomotor::WanderAngleFacts {
@@ -414,7 +414,7 @@ impl Object {
     ) -> bool {
         self.begin_loco_maintain_appearance(frame);
 
-        // Appearance-specific maintain residual.
+        // Appearance-specific maintain.
         match self.loco_appearance {
             LocomotorAppearance::Wings => {
                 // 2D circle only. C++ handleBehaviorZ runs after with
@@ -636,7 +636,7 @@ impl Object {
             .map_or(0.0, |definition| definition.ultra_accurate_slide_factor)
     }
 
-    /// C++ Locomotor::setPhysicsOptions residual.
+    /// C++ Locomotor::setPhysicsOptions.
     pub fn set_locomotor_physics_options(&mut self) {
         // C++ EXTRA_FRIC 0.5 when ULTRA_ACCURATE. Last-writer vs OCL/SlowDeath:
         // loco update overwrites extraFriction; debris/disabled skip this path

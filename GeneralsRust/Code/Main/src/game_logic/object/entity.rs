@@ -78,12 +78,12 @@ pub struct Object {
     /// Per-exit door timing and hold state from C++ ProductionUpdate.
     #[serde(default)]
     pub production_doors: generals_sim::production::ProductionDoorState,
-    /// C++ RebuildHoleBehavior per-object runtime residuals (module presence,
+    /// C++ RebuildHoleBehavior per-object runtime (module presence,
     /// `m_rebuildTemplate`, worker-wait clock deadline, `m_spawnerObjectID`,
     /// `m_workerID`, `m_reconstructingID`).
     #[serde(default)]
     pub rebuild_hole: Rare<generals_sim::rebuild_hole::RebuildHoleState>,
-    /// C++ Object::m_producerID residual (hole is producer of reconstructing building).
+    /// C++ Object::m_producerID (hole is producer of reconstructing building).
     pub producer_id: Option<ObjectId>,
     /// C++ Object::m_builderID residual — exclusive dozer/worker building this
     /// structure. DozerAIUpdate refuses a second builder when this is set
@@ -127,7 +127,7 @@ pub struct Object {
     /// C++ `DockUpdate::m_activeDocker` — only this docker may enter/act.
     #[serde(default)]
     pub dock_active_docker: Option<ObjectId>,
-    /// C++ `RailedTransportAIUpdate` runtime residuals (`m_inTransit`,
+    /// C++ `RailedTransportAIUpdate` runtime (`m_inTransit`,
     /// `m_waypointDataLoaded`, `m_currentPath`, `m_path[0..m_numPaths]`).
     #[serde(default)]
     pub railed_transit: Rare<generals_sim::railed_transport::RailedTransitState>,
@@ -145,16 +145,16 @@ pub struct Object {
     #[serde(default)]
     pub(crate) repair_dock_cache: generals_sim::docking::RepairDockCache,
 
-    /// C++ HighlanderBody residual (cannot die from normal damage).
+    /// C++ HighlanderBody (cannot die from normal damage).
     pub highlander_body: bool,
-    /// C++ ProductionUpdate m_constructionCompleteFrame residual.
+    /// C++ ProductionUpdate m_constructionCompleteFrame.
     /// Absolute frame when CONSTRUCTION_COMPLETE bit should clear (0 = inactive).
     pub construction_complete_clear_frame: u32,
-    /// C++ Object::m_soleHealingBenefactorID residual.
+    /// C++ Object::m_soleHealingBenefactorID.
     pub sole_healing_benefactor: Option<ObjectId>,
-    /// C++ Object::m_soleHealingBenefactorExpirationFrame residual.
+    /// C++ Object::m_soleHealingBenefactorExpirationFrame.
     pub sole_healing_benefactor_expiration_frame: u32,
-    /// C++ DozerPrimaryIdleState m_idleTooLongTimestamp residual.
+    /// C++ DozerPrimaryIdleState m_idleTooLongTimestamp.
     pub idle_since_frame: u32,
     /// C++ PhysicsBehavior shock rotation, stun, contact, and authored shock
     /// tuning continuation.
@@ -164,7 +164,7 @@ pub struct Object {
     /// in its last seconds, or a piece of either.
     #[serde(default)]
     pub loose: Option<Box<generals_sim::body::loose::Loose>>,
-    /// C++ LocomotorSurfaceTypeMask residual (default by KindOf).
+    /// C++ LocomotorSurfaceTypeMask (default by KindOf).
     #[serde(default)]
     pub locomotor_surfaces: u32,
     /// Host TerrainLogic::isCliffCell residual for stun destruction (set by world).
@@ -178,49 +178,49 @@ pub struct Object {
     /// skip redundant `PolygonTrigger::point_in_trigger_int` queries each frame.
     #[serde(skip)]
     pub(crate) last_surface_sample: Option<(u32, u32, u64)>,
-    /// C++ PhysicsBehaviorModuleData::m_killWhenRestingOnGround residual.
+    /// C++ PhysicsBehaviorModuleData::m_killWhenRestingOnGround.
     #[serde(default)]
     pub kill_when_resting_on_ground: bool,
-    /// C++ PhysicsBehaviorModuleData::m_minFallSpeedForDamage residual.
+    /// C++ PhysicsBehaviorModuleData::m_minFallSpeedForDamage.
     #[serde(default = "default_min_fall_speed_for_damage")]
     pub min_fall_speed_for_damage: f32,
-    /// C++ PhysicsBehaviorModuleData::m_fallHeightDamageFactor residual.
+    /// C++ PhysicsBehaviorModuleData::m_fallHeightDamageFactor.
     #[serde(default = "default_fall_height_damage_factor")]
     pub fall_height_damage_factor: f32,
-    /// C++ IMMUNE_TO_FALLING_DAMAGE residual (projectiles / special).
+    /// C++ IMMUNE_TO_FALLING_DAMAGE (projectiles / special).
     #[serde(default)]
     pub immune_to_falling_damage: bool,
     /// The last time the object hit the ground hard.
     #[serde(default)]
     pub landing_bounce: Rare<LandingBounce>,
 
-    /// C++ ThingTemplate CrusherLevel residual.
+    /// C++ ThingTemplate CrusherLevel.
     #[serde(default)]
     pub crusher_level: u8,
-    /// C++ ThingTemplate CrushableLevel residual (default 255 = uncrushable).
+    /// C++ ThingTemplate CrushableLevel (default 255 = uncrushable).
     #[serde(default = "default_crushable_level")]
     pub crushable_level: u8,
-    /// C++ `findModule("SquishCollide")` residual (Object.cpp:1133).
+    /// C++ `findModule("SquishCollide")` (Object.cpp:1133).
     #[serde(default)]
     pub has_squish_collide: bool,
-    /// C++ PhysicsBehavior collision-interaction residuals (`m_currentOverlap`,
+    /// C++ PhysicsBehavior collision-interaction (`m_currentOverlap`,
     /// `m_previousOverlap`, `m_ignoreCollisionsWith`, `m_lastCollidee`).
     #[serde(default)]
     pub collision_interaction:
         generals_sim::collision_interaction::CollisionInteractionState,
-    /// C++ PhysicsBehaviorModuleData m_allowCollideForce residual (default true).
+    /// C++ PhysicsBehaviorModuleData m_allowCollideForce (default true).
     #[serde(default = "default_true")]
     pub allow_collide_force: bool,
-    /// C++ AIUpdate m_canPathThroughUnits residual.
+    /// C++ AIUpdate m_canPathThroughUnits.
     #[serde(default)]
     pub can_path_through_units: bool,
-    /// C++ AIUpdate m_ignoreCollisionsUntil frame residual (0 = inactive).
+    /// C++ AIUpdate m_ignoreCollisionsUntil frame (0 = inactive).
     #[serde(default)]
     pub ignore_collisions_until_frame: u32,
-    /// C++ AIUpdate m_isBlocked residual.
+    /// C++ AIUpdate m_isBlocked.
     #[serde(default)]
     pub is_blocked: bool,
-    /// C++ AIUpdate m_isBlockedAndStuck residual.
+    /// C++ AIUpdate m_isBlockedAndStuck.
     #[serde(default)]
     pub is_blocked_and_stuck: bool,
     /// C++ `AIUpdateInterface::m_retryPath`. Set when `findClosestPath` supplied the route.
@@ -229,17 +229,17 @@ pub struct Object {
     /// C++ `AIInternalMoveToState::m_tryOneMoreRepath`.
     #[serde(default)]
     pub try_one_more_repath: bool,
-    /// C++ AIUpdate m_curMaxBlockedSpeed residual (world units / frame).
+    /// C++ AIUpdate m_curMaxBlockedSpeed (world units / frame).
     #[serde(default)]
     pub cur_max_blocked_speed: f32,
-    /// C++ AIUpdate getNumFramesBlocked residual.
+    /// C++ AIUpdate getNumFramesBlocked.
     #[serde(default)]
     pub num_frames_blocked: u32,
     /// Where this unit last got somewhere, and for how many frames it has
     /// wanted to move on since. See [`Object::standstill`].
     #[serde(default)]
     pub(crate) standstill: (Vec3, u16),
-    /// C++ AIUpdate m_bumpSpeedLimit residual (FAST_AS_POSSIBLE = 999999).
+    /// C++ AIUpdate m_bumpSpeedLimit (FAST_AS_POSSIBLE = 999999).
     #[serde(default = "default_fast_as_possible")]
     pub bump_speed_limit: f32,
     /// C++ LocomotorSet member names for the current SET_* (surface-switched).
@@ -252,16 +252,16 @@ pub struct Object {
     /// and KindOf surface fallbacks cannot substitute for this owner.
     #[serde(skip)]
     pub(crate) selected_locomotor_definition: Option<generals_sim::object::locomotor_definition::LocomotorDefinition>,
-    /// C++ AI panic state residual (AI_PANIC → bounce force allowed).
+    /// C++ AI panic state (AI_PANIC → bounce force allowed).
     #[serde(default)]
     pub is_panicking: bool,
-    /// C++ PhysicsBehavior m_mass residual.
+    /// C++ PhysicsBehavior m_mass.
     #[serde(default = "default_physics_mass")]
     pub physics_mass: f32,
     /// C++ OpenContain::getContainedItemsMass cache (sum of rider getMass).
     #[serde(default)]
     pub contained_items_mass: f32,
-    /// C++ PhysicsBehavior m_accel residual (integrated each frame).
+    /// C++ PhysicsBehavior m_accel (integrated each frame).
     #[serde(default)]
     pub physics_accel: glam::Vec3,
     /// C++ PhysicsBehavior::m_prevAccel, retained for drawable locomotor visuals.
@@ -270,79 +270,79 @@ pub struct Object {
     /// C++ PhysicsBehavior::m_motiveForceExpires, an absolute logic frame.
     #[serde(default)]
     pub motive_force_expires: u32,
-    /// C++ AIUpdate m_waitingForPath residual.
+    /// C++ AIUpdate m_waitingForPath.
     #[serde(default)]
     pub waiting_for_path: bool,
     /// C++ AIUpdate's NONE-goal destination and settle flag.
     #[serde(default)]
     pub final_position: FinalPosition,
-    /// C++ AIUpdateInterface::m_ignoreObstacleID residual.
+    /// C++ AIUpdateInterface::m_ignoreObstacleID.
     #[serde(default)]
     pub ignored_obstacle_id: Option<ObjectId>,
-    /// C++ movement yield-negotiation residuals (m_moveOutOfWay1/2 and friends).
+    /// C++ movement yield-negotiation (m_moveOutOfWay1/2 and friends).
     #[serde(default)]
     pub movement_yield: generals_sim::movement_yield::MovementYieldState,
     /// C++ PhysicsBehavior runtime friction modifiers and airborne/contact flags.
     /// Authored base friction and other module-data constants remain flat below.
     #[serde(default)]
     pub physics_motion: generals_sim::physics_motion::PhysicsMotionState,
-    /// C++ PhysicsBehaviorModuleData m_forwardFriction residual (per frame).
+    /// C++ PhysicsBehaviorModuleData m_forwardFriction (per frame).
     #[serde(default = "default_forward_friction")]
     pub forward_friction: f32,
-    /// C++ m_lateralFriction residual (per frame).
+    /// C++ m_lateralFriction (per frame).
     #[serde(default = "default_lateral_friction")]
     pub lateral_friction: f32,
-    /// C++ m_ZFriction residual (per frame).
+    /// C++ m_ZFriction (per frame).
     #[serde(default = "default_z_friction")]
     pub z_friction: f32,
-    /// C++ m_aerodynamicFriction residual (per frame).
+    /// C++ m_aerodynamicFriction (per frame).
     #[serde(default)]
     pub aerodynamic_friction: f32,
-    /// Cached velocity magnitude residual (negative = invalid).
+    /// Cached velocity magnitude (negative = invalid).
     #[serde(default = "default_invalid_vel_mag")]
     pub velocity_magnitude_cache: f32,
-    /// C++ PhysicsBehaviorModuleData m_centerOfMassOffset residual.
+    /// C++ PhysicsBehaviorModuleData m_centerOfMassOffset.
     #[serde(default)]
     pub center_of_mass_offset: f32,
-    /// C++ m_pitchRollYawFactor residual (default 2.0).
+    /// C++ m_pitchRollYawFactor (default 2.0).
     #[serde(default = "default_pitch_roll_yaw_factor")]
     pub pitch_roll_yaw_factor: f32,
-    /// C++ Locomotor IS_BRAKING flag residual.
+    /// C++ Locomotor IS_BRAKING flag.
     #[serde(default)]
     pub is_braking: bool,
-    /// C++ Locomotor m_brakingFactor residual.
+    /// C++ Locomotor m_brakingFactor.
     #[serde(default = "default_one_f32")]
     pub braking_factor: f32,
     /// Effective Locomotor braking deceleration (units/sec², host Movement space).
     #[serde(default = "default_braking")]
     pub braking: f32,
-    /// C++ LocomotorTemplate::m_airborneTargetingHeight residual (INT_MAX if omitted).
+    /// C++ LocomotorTemplate::m_airborneTargetingHeight (INT_MAX if omitted).
     #[serde(default = "default_airborne_targeting_height")]
     pub airborne_targeting_height: i32,
-    /// C++ PhysicsBehavior m_turning residual.
+    /// C++ PhysicsBehavior m_turning.
     #[serde(default)]
     pub physics_turning: PhysicsTurningType,
-    /// C++ Locomotor m_behaviorZ residual.
+    /// C++ Locomotor m_behaviorZ.
     #[serde(default)]
     pub loco_behavior_z: LocomotorBehaviorZ,
-    /// C++ Locomotor m_preferredHeight residual (world Y).
+    /// C++ Locomotor m_preferredHeight (world Y).
     #[serde(default)]
     pub loco_preferred_height: f32,
-    /// C++ preferredHeightDamping residual (0..1).
+    /// C++ preferredHeightDamping (0..1).
     #[serde(default = "default_one_f32")]
     pub loco_preferred_height_damping: f32,
-    /// C++ MAINTAIN_POS_IS_VALID + m_maintainPos residual.
+    /// C++ MAINTAIN_POS_IS_VALID + m_maintainPos.
     #[serde(default)]
     pub maintain_pos_valid: bool,
     #[serde(default)]
     pub maintain_pos: Option<glam::Vec3>,
-    /// C++ Locomotor appearance residual.
+    /// C++ Locomotor appearance.
     #[serde(default)]
     pub loco_appearance: LocomotorAppearance,
-    /// C++ m_minTurnSpeed residual (host units/sec).
+    /// C++ m_minTurnSpeed (host units/sec).
     #[serde(default)]
     pub min_turn_speed: f32,
-    /// C++ m_minSpeed residual (host units/sec).
+    /// C++ m_minSpeed (host units/sec).
     #[serde(default)]
     pub min_speed: f32,
     /// C++ `AIUpdateInterface::m_locomotorGoalType`.
@@ -356,16 +356,16 @@ pub struct Object {
     /// C++ Face-position machine goal (`m_obj == false`).
     /// Logic frame last leftover-marched by Face (prevents double apply).
 
-    /// C++ ULTRA_ACCURATE flag residual.
+    /// C++ ULTRA_ACCURATE flag.
     #[serde(default)]
     pub ultra_accurate: bool,
-    /// C++ MOVING_BACKWARDS residual.
+    /// C++ MOVING_BACKWARDS.
     #[serde(default)]
     pub moving_backwards: bool,
     /// C++ `Locomotor::DOING_THREE_POINT_TURN` (`Locomotor.h:405`).
     #[serde(default)]
     pub doing_three_point_turn: bool,
-    /// C++ NO_SLOW_DOWN_AS_APPROACHING_DEST residual.
+    /// C++ NO_SLOW_DOWN_AS_APPROACHING_DEST.
     #[serde(default)]
     pub no_slow_down_as_approaching_dest: bool,
     /// C++ `AIUpdateInterface::m_pathExtraDistance`. Contact approach adds
@@ -387,80 +387,80 @@ pub struct Object {
     /// A completed quick path awaiting the move state's next update.
     #[serde(default)]
     pub(crate) pending_quick_path_goal: bool,
-    /// C++ OVER_WATER model condition residual (hover).
+    /// C++ OVER_WATER model condition (hover).
     #[serde(default)]
     pub over_water: bool,
-    /// C++ LocomotorTemplate m_circlingRadius residual (0 = use min turn radius).
+    /// C++ LocomotorTemplate m_circlingRadius (0 = use min turn radius).
     #[serde(default)]
     pub circling_radius: f32,
-    /// C++ PRECISE_Z_POS flag residual.
+    /// C++ PRECISE_Z_POS flag.
     #[serde(default)]
     pub precise_z_pos: bool,
     /// C++ `Locomotor::ALLOW_INVALID_POSITION` (Locomotor.h:398).
     #[serde(default)]
     pub allow_invalid_position: bool,
-    /// C++ LocomotorTemplate::m_maxThrustAngle residual (radians, parseAngleReal).
+    /// C++ LocomotorTemplate::m_maxThrustAngle (radians, parseAngleReal).
     #[serde(default)]
     pub max_thrust_angle: f32,
-    /// C++ KINDOF_DOZER residual (skip fixInvalidPosition).
+    /// C++ KINDOF_DOZER (skip fixInvalidPosition).
     #[serde(default)]
     pub is_dozer: bool,
     /// Host residual: position is on invalid pathfind cell (set by world).
     #[serde(default)]
     pub on_invalid_movement_terrain: bool,
-    /// C++ m_turnPivotOffset residual (-1 rear, 0 center, 1 front).
+    /// C++ m_turnPivotOffset (-1 rear, 0 center, 1 front).
     #[serde(default)]
     pub turn_pivot_offset: f32,
-    /// C++ m_wanderWidthFactor residual (0 = off).
+    /// C++ m_wanderWidthFactor (0 = off).
     #[serde(default)]
     pub wander_width_factor: f32,
     /// C++ m_angleOffset residual for wander.
     #[serde(default)]
     pub wander_angle_offset: f32,
-    /// C++ m_offsetIncrement residual.
+    /// C++ m_offsetIncrement.
     #[serde(default)]
     pub wander_offset_increment: f32,
-    /// C++ OFFSET_INCREASING flag residual.
+    /// C++ OFFSET_INCREASING flag.
     #[serde(default)]
     pub wander_offset_increasing: bool,
-    /// C++ Locomotor downhill-only residual (ski / sled).
+    /// C++ Locomotor downhill-only (ski / sled).
     #[serde(default)]
     pub downhill_only: bool,
-    /// C++ Locomotor FLAG_CLIMBING residual (`Locomotor.cpp:1711-1716`).
+    /// C++ Locomotor FLAG_CLIMBING (`Locomotor.cpp:1711-1716`).
     #[serde(default)]
     pub is_climbing: bool,
-    /// C++ Locomotor `m_donutTimer` residual (logic frame).
+    /// C++ Locomotor `m_donutTimer` (logic frame).
     #[serde(default = "default_donut_timer")]
     pub donut_timer: u32,
     #[serde(default)]
     /// C++ Locomotor::m_maxLift mutable cap; immutable healthy/damaged
     /// lifting acceleration lives in selected_locomotor_definition.
     pub max_lift: f32,
-    /// C++ m_speedLimitZ residual (vertical speed limit).
+    /// C++ m_speedLimitZ (vertical speed limit).
     #[serde(default)]
     pub speed_limit_z: f32,
-    /// C++ group move speed factor residual (1.0 = full).
+    /// C++ group move speed factor (1.0 = full).
     #[serde(default = "default_one_f32")]
     pub group_speed_factor: f32,
     /// C++ `AIUpdate::m_desiredSpeed`. `999999` is `FAST_AS_POSSIBLE`.
     #[serde(default = "default_fast_as_possible")]
     pub desired_speed: f32,
-    /// C++ AIUpdate m_isAttackPath residual.
+    /// C++ AIUpdate m_isAttackPath.
     #[serde(default)]
     pub is_attack_path: bool,
-    /// C++ exact waypoint path residual (no pathfind smoothing).
+    /// C++ exact waypoint path (no pathfind smoothing).
     pub is_exact_path: bool,
-    /// C++ m_isApproachPath residual.
+    /// C++ m_isApproachPath.
     #[serde(default)]
     pub is_approach_path: bool,
-    /// C++ m_isSafePath residual.
+    /// C++ m_isSafePath.
     #[serde(default)]
     pub is_safe_path: bool,
     /// C++ `m_isFinalGoal`. Ctor false. `requestPath` writes it;
     /// `requestApproachPath` forces true; `requestSafePath` forces false.
     #[serde(default)]
     pub is_final_goal: bool,
-    /// C++ m_requestedVictimID residual.
+    /// C++ m_requestedVictimID.
     #[serde(default)]
     pub requested_victim_id: Option<ObjectId>,
     /// Logic frame in which `update_movement` already integrated horizontal
@@ -477,7 +477,7 @@ pub struct Object {
     #[serde(default)]
     pub safe_path_repulsor2: Option<ObjectId>,
 
-    /// C++ m_requestedDestination residual.
+    /// C++ m_requestedDestination.
     #[serde(default)]
     pub requested_destination: Option<glam::Vec3>,
     /// C++ AIStateMachine goal object: identity, not a copied movement pose.
@@ -510,13 +510,13 @@ pub struct Object {
     pub pending_waypoint_labels: Vec<String>,
     #[serde(skip)]
     pub(crate) pending_waypoint_id: Option<u32>,
-    /// C++ m_pathTimestamp residual (frame of last path request).
+    /// C++ m_pathTimestamp (frame of last path request).
     #[serde(default)]
     pub path_timestamp: u32,
     /// C++ m_queueForPathFrame: absolute logic frame of the retry (0 = idle).
     #[serde(default)]
     pub queue_for_path_frame: u32,
-    /// C++ Weapon maxShotCount residual (-1 = unlimited).
+    /// C++ Weapon maxShotCount (-1 = unlimited).
     #[serde(default = "default_max_shots")]
     pub max_shots_to_fire: i32,
     /// True when the template's AI behavior is WorkerAIUpdate, not DozerAIUpdate.
@@ -611,7 +611,7 @@ pub struct Object {
     /// C++ `Drawable::flashAsSelected` selection-flash envelope continuation.
     #[serde(default)]
     pub selection_flash: generals_sim::selection_flash::SelectionFlashState,
-    /// C++ `Drawable` script flash residual (`m_flashCount` / `m_flashColor`).
+    /// C++ `Drawable` script flash (`m_flashCount` / `m_flashColor`).
     #[serde(default)]
     pub script_flash: generals_sim::script_flash::ScriptFlashState,
 
@@ -636,19 +636,19 @@ pub struct Object {
     pub target_location: Option<Vec3>,
 
     /// Guard position
-    /// C++ AIGuardMachine::m_areaToGuard trigger name residual.
-    /// C++ AIUpdateInterface::m_crateCreated residual (notifyCrate).
+    /// C++ AIGuardMachine::m_areaToGuard trigger name.
+    /// C++ AIUpdateInterface::m_crateCreated (notifyCrate).
     #[serde(default)]
     pub crate_created: Option<ObjectId>,
     /// C++ AI_HUNT parent-machine residual. Host Patrolling is AI_HUNT.
     /// C++ `HijackerUpdate` continuation state owned by this object.
     #[serde(default)]
     pub hijacker: Rare<generals_sim::hijacker::HijackerState>,
-    /// C++ Drawable::setDrawableHidden residual (hijack ride-hide / contain).
+    /// C++ Drawable::setDrawableHidden (hijack ride-hide / contain).
     #[serde(default)]
     pub drawable_hidden: bool,
 
-    /// C++ ARMORSET_CRATE_UPGRADE_ONE/TWO residual (0/1/2).
+    /// C++ ARMORSET_CRATE_UPGRADE_ONE/TWO (0/1/2).
     #[serde(default)]
     pub armor_crate_upgrade: u8,
 
@@ -691,38 +691,38 @@ pub struct Object {
     #[serde(default)]
     pub(crate) weapon_condition_flags: u32,
 
-    /// C++ WEAPONBONUSCONDITION_PLAYER_UPGRADE residual (WeaponBonusUpgrade).
+    /// C++ WEAPONBONUSCONDITION_PLAYER_UPGRADE (WeaponBonusUpgrade).
     #[serde(default)]
     pub weapon_bonus_player_upgrade: bool,
-    /// C++ ARMORSET_PLAYER_UPGRADE residual (ArmorUpgrade).
+    /// C++ ARMORSET_PLAYER_UPGRADE (ArmorUpgrade).
     #[serde(default)]
     pub armor_set_player_upgrade: bool,
-    /// C++ ARMORSET_VETERAN residual.
+    /// C++ ARMORSET_VETERAN.
     #[serde(default)]
     pub armor_set_veteran: bool,
-    /// C++ ARMORSET_ELITE residual.
+    /// C++ ARMORSET_ELITE.
     #[serde(default)]
     pub armor_set_elite: bool,
-    /// C++ ARMORSET_HERO residual.
+    /// C++ ARMORSET_HERO.
     #[serde(default)]
     pub armor_set_hero: bool,
-    /// C++ WEAPONBONUSCONDITION_VETERAN residual.
+    /// C++ WEAPONBONUSCONDITION_VETERAN.
     #[serde(default)]
     pub weapon_bonus_veteran: bool,
-    /// C++ WEAPONBONUSCONDITION_ELITE residual.
+    /// C++ WEAPONBONUSCONDITION_ELITE.
     #[serde(default)]
     pub weapon_bonus_elite: bool,
-    /// C++ WEAPONBONUSCONDITION_HERO residual.
+    /// C++ WEAPONBONUSCONDITION_HERO.
     #[serde(default)]
     pub weapon_bonus_hero: bool,
-    /// C++ AIUpdate::m_locomotorUpgrade residual (LocomotorSetUpgrade).
+    /// C++ AIUpdate::m_locomotorUpgrade (LocomotorSetUpgrade).
     #[serde(default)]
     pub locomotor_upgrade: bool,
     /// C++ `Drawable` terrain-decal type, size, opacity, and fade continuation.
     #[serde(default)]
     pub terrain_decal: generals_sim::terrain_decal::TerrainDecalState,
 
-    /// C++ SubObjectsUpgrade show/hide residual (Bombload / BombWing peels).
+    /// C++ SubObjectsUpgrade show/hide (Bombload / BombWing peels).
     #[serde(default)]
     pub sub_object_visibility: crate::game_logic::host_sub_objects_upgrade::HostSubObjectVisibility,
     /// Recharge clocks and scripted targets of the special powers an object owns.
@@ -732,9 +732,9 @@ pub struct Object {
 
     /// Host residual: Battle Bus style transport (capacity 8 + fire + armed-riders).
     pub is_battle_bus_transport: bool,
-    /// C++ UndeadBody + BattleBusSlowDeathBehavior residual.
+    /// C++ UndeadBody + BattleBusSlowDeathBehavior.
     pub battle_bus_body: Option<crate::game_logic::host_battle_bus::HostBattleBusBodyData>,
-    /// C++ BodyModule ARMORSET_SECOND_LIFE residual.
+    /// C++ BodyModule ARMORSET_SECOND_LIFE.
     pub armor_set_second_life: bool,
 
     /// Host residual: GLA Technical transport (capacity 5, infantry only, no passenger fire).
@@ -770,7 +770,7 @@ pub struct Object {
     /// armed-riders + ListeningOutpost dummy). Distinct from vanilla Chinook
     /// (no PassengersAllowedToFire).
     pub is_combat_chinook_transport: bool,
-    /// C++ ChinookAIUpdate residual (flight status / auto-land / evac / combat drop).
+    /// C++ ChinookAIUpdate (flight status / auto-land / evac / combat drop).
     #[serde(default)]
     pub chinook_ai: Option<Box<generals_sim::chinook::ChinookAi>>,
 
@@ -790,23 +790,23 @@ pub struct Object {
     #[serde(default)]
     pub emoticon: Rare<EmoticonState>,
 
-    /// C++ Object custom indicator color residual (`NAMED_CUSTOM_COLOR`).
+    /// C++ Object custom indicator color (`NAMED_CUSTOM_COLOR`).
     /// Packed GameMakeColor `(a<<24)|(r<<16)|(g<<8)|b`. None = house color.
     #[serde(default)]
     pub custom_indicator_color: Option<u32>,
-    /// C++ Locomotor::m_closeEnoughDist residual (`SET_STOPPING_DISTANCE`).
+    /// C++ Locomotor::m_closeEnoughDist (`SET_STOPPING_DISTANCE`).
     #[serde(default)]
     pub close_enough_dist: Option<f32>,
     /// Leftover `FLAG_CLOSE_ENOUGH_3D` / C++ `Locomotor::isCloseEnoughDist3D`.
     #[serde(default)]
     pub close_enough_dist_3d: bool,
-    /// C++ AIUpdateInterface::setSurrendered residual.
+    /// C++ AIUpdateInterface::setSurrendered.
     #[serde(default)]
     pub is_surrendered: bool,
 
-    /// C++ Object::m_formationID residual (0 = NO_FORMATION_ID).
+    /// C++ Object::m_formationID (0 = NO_FORMATION_ID).
     pub formation_id: u32,
-    /// C++ Object::m_formationOffset residual (host XZ → Vec2 x/y).
+    /// C++ Object::m_formationOffset (host XZ → Vec2 x/y).
     pub formation_offset: glam::Vec2,
 
     /// Toggleable weapon/overcharge state flags
@@ -817,15 +817,15 @@ pub struct Object {
 
 
     pub active_weapon_slot: u8,
-    /// C++ WeaponSet lock residual.
+    /// C++ WeaponSet lock.
     #[serde(default)]
     pub weapon_lock_type: WeaponLockType,
     /// Slot held by the lock (PRIMARY=0, SECONDARY=1, TERTIARY=2).
     #[serde(default)]
     pub weapon_lock_slot: u8,
-    /// C++ Weapon::m_status residual (active slot).
+    /// C++ Weapon::m_status (active slot).
     pub weapon_fire_status: WeaponFireStatus,
-    /// C++ FiringTracker::m_frameToStopLoopingSound residual.
+    /// C++ FiringTracker::m_frameToStopLoopingSound.
     #[serde(default)]
     pub fire_sound_loop_until_frame: u32,
     /// Active looping FireSound name while until_frame is live.
@@ -835,7 +835,7 @@ pub struct Object {
     #[serde(default)]
     pub weapon_instances: [WeaponInstanceState; 3],
 
-    /// C++ Weapon PRE_ATTACK residual: target being wound up against.
+    /// C++ Weapon PRE_ATTACK: target being wound up against.
     #[serde(default)]
     pub pre_attack_target: Option<ObjectId>,
     /// Absolute sim time when pre-attack delay elapses (ready to discharge).
@@ -846,13 +846,13 @@ pub struct Object {
     pub consecutive_shot_target: Option<ObjectId>,
     #[serde(default)]
     pub consecutive_shots_at_target: u32,
-    /// C++ Weapon::m_leechWeaponRangeActive residual (primary).
+    /// C++ Weapon::m_leechWeaponRangeActive (primary).
     #[serde(default)]
     pub leech_range_active_primary: bool,
-    /// C++ Weapon::m_leechWeaponRangeActive residual (secondary).
+    /// C++ Weapon::m_leechWeaponRangeActive (secondary).
     #[serde(default)]
     pub leech_range_active_secondary: bool,
-    /// C++ Weapon::m_leechWeaponRangeActive residual (tertiary).
+    /// C++ Weapon::m_leechWeaponRangeActive (tertiary).
     #[serde(default)]
     pub leech_range_active_tertiary: bool,
     /// Host residual: weapon slot used on last successful fire_at.
@@ -923,7 +923,7 @@ pub struct Object {
     /// Stored guard radius for pathing/AI persistence
     pub guard_radius: f32,
 
-    /// C++ GuardMode residual (Normal / WithoutPursuit / FlyingUnitsOnly).
+    /// C++ GuardMode (Normal / WithoutPursuit / FlyingUnitsOnly).
     pub guard_mode: GuardMode,
 
     /// C++ TransportContain::m_frameExitNotBusy — next logic frame a rider may exit.
@@ -951,7 +951,7 @@ pub struct Object {
     pub last_unload_sound_frame: u32,
 
     /// Applied upgrades keyed by upgrade template/tag name.
-    /// Effect/tag history consumed by existing modules and combat residuals.
+    /// Effect/tag history consumed by existing modules and combat.
     pub applied_upgrades: HashSet<String>,
     /// C++ `m_objectUpgradesCompleted` represented by upgrade names so the
     /// receiving UpgradeCenter resolves the correct masks after load.
@@ -959,7 +959,7 @@ pub struct Object {
 
     /// Special power availability/cooldown state.
     ///
-    /// Legacy aggregate residual (HUD/presentation): ready when **all** tracked
+    /// Legacy aggregate (HUD/presentation): ready when **all** tracked
     /// per-power cooldowns are clear, remaining = max remaining among them.
     pub special_power_ready: bool,
     /// C++ InGameUI.cpp:3531-3536, 3554-3617: when a superweapon becomes ready
@@ -972,26 +972,26 @@ pub struct Object {
 
     /// Host residual mine / demo-trap / timed demo-charge state.
     /// `None` for ordinary units/structures.
-    /// C++ ToppleUpdate residual (trees / crushable props).
+    /// C++ ToppleUpdate (trees / crushable props).
     #[serde(default)]
     pub topple_data: Option<Box<crate::game_logic::host_topple::HostToppleData>>,
-    /// C++ StructureToppleUpdate residual (buildings fall after HP death).
+    /// C++ StructureToppleUpdate (buildings fall after HP death).
     #[serde(default)]
     pub structure_topple_data: Option<Box<crate::game_logic::host_structure_topple::HostStructureToppleData>>,
-    /// C++ StructureCollapseUpdate residual (civilian buildings sink on death).
+    /// C++ StructureCollapseUpdate (civilian buildings sink on death).
     #[serde(default)]
     pub structure_collapse_data: Option<Box<crate::game_logic::host_structure_collapse::HostStructureCollapseData>>,
-    /// C++ WaveGuideUpdate residual.
+    /// C++ WaveGuideUpdate.
     #[serde(default)]
     pub wave_guide_data: Option<Box<crate::game_logic::host_wave_guide::HostWaveGuideData>>,
     /// C++ BoneFXDamage residual, allocated only for objects with that module.
     #[serde(default)]
     pub bone_fx_damage: Option<Box<crate::game_logic::host_bone_fx_damage::HostBoneFxDamageData>>,
-    /// C++ PoisonedBehavior residual.
+    /// C++ PoisonedBehavior.
     #[serde(default)]
     pub poisoned_behavior:
         Option<crate::game_logic::host_poisoned_behavior::HostPoisonedBehaviorData>,
-    /// C++ ObjectDefectionHelper residual.
+    /// C++ ObjectDefectionHelper.
     #[serde(default)]
     pub defection_helper: Option<crate::game_logic::host_defection_helper::HostDefectionHelperData>,
     /// C++ FireWeaponPower residual pending attack.
@@ -1004,16 +1004,16 @@ pub struct Object {
     #[serde(default)]
     pub temporary_weapon_runtime:
         generals_sim::weapon::temporary::TemporaryWeaponRuntimeBundle,
-    /// C++ TransitionDamageFX residual.
+    /// C++ TransitionDamageFX.
     #[serde(default)]
     pub transition_damage_fx: Option<Box<crate::game_logic::host_transition_damage_fx::HostTransitionDamageFxData>>,
-    /// C++ FXListDie residual.
+    /// C++ FXListDie.
     #[serde(default)]
     pub fx_list_die: Option<Box<crate::game_logic::host_fx_list_die::HostFxListDieData>>,
-    /// C++ CreateObjectDie residual.
+    /// C++ CreateObjectDie.
     #[serde(default)]
     pub create_object_die: Option<Box<crate::game_logic::host_create_object_die::HostCreateObjectDieData>>,
-    /// C++ CrushDie residual.
+    /// C++ CrushDie.
     #[serde(default)]
     pub crush_die: Option<Box<crate::game_logic::host_crush_die::HostCrushDieData>>,
     /// Receiving authored module continuation, serialized in the versioned roster.
@@ -1021,13 +1021,13 @@ pub struct Object {
     pub(crate) native_die_runtime: crate::game_logic::native_die_definition::NativeDieRuntime,
     #[serde(skip)]
     pub(crate) native_lifecycle: Option<crate::game_logic::native_lifecycle::NativeLifecycleRuntime>,
-    /// C++ LifetimeUpdate residual.
+    /// C++ LifetimeUpdate.
     #[serde(default)]
     pub lifetime_update: Option<generals_sim::object::lifetime::LifetimeTimer>,
     /// C++ SlowDeathBehavior residual; the serde state itself is sim-owned.
     #[serde(default)]
     pub slow_death: Option<Box<generals_sim::object::slow_death::HostSlowDeathData>>,
-    /// C++ HeightDieUpdate residual.
+    /// C++ HeightDieUpdate.
     #[serde(default)]
     pub height_die: Option<crate::game_logic::host_height_die::HostHeightDieData>,
     /// C++ SlowDeathBehavior residual on FuelAir gas clouds.
@@ -1037,7 +1037,7 @@ pub struct Object {
     /// C++ MissileLauncherBuildingUpdate door state (Scud Storm / Nuke silo).
     #[serde(default)]
     pub missile_launcher_building: Option<Box<crate::game_logic::host_missile_launcher_building_update::HostMissileLauncherBuildingUpdateData>>,
-    /// C++ ScudStormMissile MissileAIUpdate ballistic residual.
+    /// C++ ScudStormMissile MissileAIUpdate ballistic.
     #[serde(default)]
     pub scud_storm_missile_flight: Option<Box<crate::game_logic::host_scud_storm_missile_flight::HostScudStormMissileFlightData>>,
     /// Bombs, shells, flares and charges, and the planes that carry them.
@@ -1046,10 +1046,10 @@ pub struct Object {
 
     /// Active DeliverPayload cargo, with one flight per object.
     pub(crate) cargo_delivery: Option<Box<crate::game_logic::host_deliver_payload::CargoDelivery>>,
-    /// C++ ChinaArtilleryCannon transport residual.
+    /// C++ ChinaArtilleryCannon transport.
     #[serde(default)]
     pub artillery_barrage_transport: Option<Box<crate::game_logic::host_artillery_barrage_flight::HostArtilleryBarrageFlightData>>,
-    /// C++ AmericaJetA10Thunderbolt transport residual.
+    /// C++ AmericaJetA10Thunderbolt transport.
     #[serde(default)]
     pub a10_strike_transport: Option<Box<generals_sim::a10_flight::A10Flight>>,
     /// Source ParachuteContain attachment fields; mutable state belongs to this Object.
@@ -1059,14 +1059,14 @@ pub struct Object {
     #[serde(default)]
     pub area_effect: Rare<AreaEffectState>,
 
-    /// C++ AngryMob SpawnBehavior member residual.
+    /// C++ AngryMob SpawnBehavior member.
     #[serde(default)]
     pub angry_mob_member: bool,
     /// C++ MobMemberSlavedUpdate::m_isSelfTasking runtime flag. Persistence is
     /// part of the separate save lane and intentionally not admitted here.
     #[serde(skip, default)]
     pub(crate) mob_member_self_tasking: bool,
-    /// Nexus owner for AngryMob member residual.
+    /// Nexus owner for AngryMob member.
     #[serde(default)]
     pub angry_mob_nexus_id: Option<ObjectId>,
     /// A player-issued `ReturnToBase` is distinct from an empty
@@ -1075,60 +1075,60 @@ pub struct Object {
     /// landing even if there is no weapon clip to rearm.
     #[serde(default)]
     pub return_to_base_requested: bool,
-    /// C++ `JetAIUpdate` live residual (lockon / sneaky / idle RTB / takeoff).
+    /// C++ `JetAIUpdate` live (lockon / sneaky / idle RTB / takeoff).
     /// Token of the locomotor set in use, such as `SET_NORMAL`.
     #[serde(default)]
     pub cur_locomotor_set: Option<String>,
     #[serde(default)]
     pub jet_ai: Rare<HostJetAi>,
 
-    /// C++ Ambush CreateObject FadeIn residual (STEALTHED until FadeTime).
+    /// C++ Ambush CreateObject FadeIn (STEALTHED until FadeTime).
     #[serde(default)]
     pub ambush_fade_in: bool,
-    /// C++ TensileFormationUpdate residual (avalanche chunks).
+    /// C++ TensileFormationUpdate (avalanche chunks).
     #[serde(default)]
     pub tensile_formation: Option<Box<crate::game_logic::host_tensile_formation::HostTensileFormationData>>,
-    /// C++ FireSpreadUpdate + FlammableUpdate residual.
+    /// C++ FireSpreadUpdate + FlammableUpdate.
     #[serde(default)]
     pub fire_spread: Option<Box<crate::game_logic::host_fire_spread::HostFireSpreadData>>,
-    /// C++ BaseRegenerateUpdate residual (structure auto-heal).
+    /// C++ BaseRegenerateUpdate (structure auto-heal).
     #[serde(default)]
     pub base_regenerate: Option<crate::game_logic::host_base_regenerate::HostBaseRegenerateData>,
-    /// C++ ModuleTag_DefaultAutoHealBehavior residual (trainable self-heal).
+    /// C++ ModuleTag_DefaultAutoHealBehavior (trainable self-heal).
     #[serde(default)]
     pub default_auto_heal: Option<crate::game_logic::host_heal::HostDefaultAutoHealData>,
-    /// C++ AutoHealBehavior radius module clocks residual (ambulance
+    /// C++ AutoHealBehavior radius module clocks (ambulance
     /// ModuleTag_22 infantry / ModuleTag_23 vehicle) — per-module randomized
     /// first wake + independent HealingDelay sleeps.
     #[serde(default)]
     pub ambulance_auto_heal: Option<crate::game_logic::host_heal::HostAmbulanceAutoHealData>,
-    /// C++ AnimationSteeringUpdate residual (Battle Bus turn anims).
+    /// C++ AnimationSteeringUpdate (Battle Bus turn anims).
     #[serde(default)]
     pub animation_steering:
         Option<generals_sim::object::animation_steering::AnimationSteering>,
-    /// C++ FloatUpdate residual (boat sway / water snap).
+    /// C++ FloatUpdate (boat sway / water snap).
     #[serde(default)]
     pub float_update: Option<generals_sim::object::float_update::FloatUpdateState>,
-    /// C++ ProneUpdate residual (infantry cower).
+    /// C++ ProneUpdate (infantry cower).
     #[serde(default)]
     pub prone_update: Option<generals_sim::object::prone_update::ProneUpdateState>,
-    /// C++ RadiusDecalUpdate residual (SW delivery decal).
+    /// C++ RadiusDecalUpdate (SW delivery decal).
     #[serde(default)]
     pub radius_decal_update: Option<Box<crate::game_logic::host_radius_decal_update::HostRadiusDecalUpdateData>>,
-    /// C++ SpectreGunshipDeploymentUpdate residual (CC spawns gunship).
+    /// C++ SpectreGunshipDeploymentUpdate (CC spawns gunship).
     #[serde(default)]
     pub spectre_gunship_deployment: Option<Box<crate::game_logic::host_spectre_gunship_deployment::HostSpectreGunshipDeploymentData>>,
-    /// C++ SpectreGunshipUpdate residual (insertion / doors / afterburner / depart).
+    /// C++ SpectreGunshipUpdate (insertion / doors / afterburner / depart).
     #[serde(default)]
     pub spectre_gunship_update: Option<Box<crate::game_logic::host_spectre_gunship_update::HostSpectreGunshipUpdateData>>,
-    /// C++ SmartBombTargetHomingUpdate residual (MOAB course fudge).
+    /// C++ SmartBombTargetHomingUpdate (MOAB course fudge).
     #[serde(default)]
     pub smart_bomb_target_homing:
         Option<crate::game_logic::host_smart_bomb_target_homing::HostSmartBombTargetHomingData>,
-    /// C++ HelicopterSlowDeathBehavior residual.
+    /// C++ HelicopterSlowDeathBehavior.
     #[serde(default)]
     pub helicopter_slow_death: Option<Box<crate::game_logic::host_helicopter_slow_death::HostHelicopterSlowDeathData>>,
-    /// C++ JetSlowDeathBehavior residual.
+    /// C++ JetSlowDeathBehavior.
     #[serde(default)]
     pub jet_slow_death: Option<Box<crate::game_logic::host_jet_slow_death::HostJetSlowDeathData>>,
     pub mine_data: Option<Box<crate::game_logic::host_mines::HostMineData>>,
@@ -1209,10 +1209,10 @@ pub struct Object {
     pub weapon_bonus_battle_plan_hold_the_line: bool,
     #[serde(default)]
     pub weapon_bonus_battle_plan_search_and_destroy: bool,
-    /// C++ WEAPONBONUSCONDITION_DRONE_SPOTTING residual (Scout drone range-extend).
+    /// C++ WEAPONBONUSCONDITION_DRONE_SPOTTING (Scout drone range-extend).
     #[serde(default)]
     pub weapon_bonus_drone_spotting: bool,
-    /// C++ WEAPONBONUSCONDITION_SOLO_HUMAN_*/SOLO_AI_* residual
+    /// C++ WEAPONBONUSCONDITION_SOLO_HUMAN_*/SOLO_AI_*
     /// (`Player::friend_applyDifficultyBonusesForObject`). 0 = unset;
     /// 16..=21 match C++ discriminants (ALLOW_DEMORALIZE off).
     #[serde(default)]
@@ -1233,21 +1233,21 @@ pub struct Object {
     /// 0=base/slow, 1=mean (200% RoF), 2=fast (300% RoF).
     #[serde(default)]
     pub continuous_fire_level: u8,
-    /// C++ WeaponTemplate::m_continuousFireOneShotsNeeded residual (u32::MAX = off).
+    /// C++ WeaponTemplate::m_continuousFireOneShotsNeeded (u32::MAX = off).
     pub continuous_fire_one_shots: u32,
-    /// C++ WeaponTemplate::m_continuousFireTwoShotsNeeded residual.
+    /// C++ WeaponTemplate::m_continuousFireTwoShotsNeeded.
     pub continuous_fire_two_shots: u32,
-    /// C++ ContinuousFireCoast residual (logic frames; 0 = no auto cool-down timer).
+    /// C++ ContinuousFireCoast (logic frames; 0 = no auto cool-down timer).
     pub continuous_fire_coast_frames: u32,
-    /// C++ AutoReloadWhenIdle residual (logic frames; 0 = disabled).
+    /// C++ AutoReloadWhenIdle (logic frames; 0 = disabled).
     pub auto_reload_when_idle_frames: u32,
-    /// C++ FiringTracker::m_frameToForceReload residual (0 = none).
+    /// C++ FiringTracker::m_frameToForceReload (0 = none).
     pub frame_to_force_reload: u32,
     /// Absolute host frame until which coast keeps spin-up (0 = none).
     #[serde(default)]
     pub continuous_fire_coast_until_frame: u32,
     /// Absolute host logic frame when FAERIE_FIRE residual expires (0 = none).
-    /// C++ StatusDamageHelper m_frameToHeal residual (Avenger paint).
+    /// C++ StatusDamageHelper m_frameToHeal (Avenger paint).
     #[serde(default)]
     pub faerie_fire_until_frame: u32,
     /// Host residual: America Humvee TransportContain (Slots=5 + passengers fire).
@@ -1272,13 +1272,13 @@ pub struct Object {
     /// C++ SlavedUpdate instance fields, saved by its lifecycle payload.
     #[serde(default)]
     pub(crate) slaved_update: Option<crate::game_logic::host_slave_drones::SlavedUpdateState>,
-    /// C++ DeployStyleAIUpdate pack/unpack residual.
+    /// C++ DeployStyleAIUpdate pack/unpack.
     #[serde(default)]
     pub deploy_style: Option<crate::game_logic::host_deploy_style::HostDeployStyleData>,
-    /// C++ CommandButtonHuntUpdate residual (special-button hunt).
+    /// C++ CommandButtonHuntUpdate (special-button hunt).
     pub command_button_hunt:
         Option<crate::game_logic::host_command_button_hunt::HostCommandButtonHuntData>,
-    /// C++ AIUpdateInterface::getLastCommandSource residual.
+    /// C++ AIUpdateInterface::getLastCommandSource.
     /// CommandButtonHuntUpdate quits unless this is CMD_FROM_AI.
     #[serde(default = "crate::game_logic::host_command_button_hunt::default_last_command_source")]
     pub last_command_source: u32,
@@ -1311,7 +1311,7 @@ pub struct Object {
     #[serde(default)]
     pub demo_suicided_detonating: bool,
 
-    /// C++ TurretAI pose / state-machine residual (primary turret, index 0).
+    /// C++ TurretAI pose / state-machine (primary turret, index 0).
     /// Bincode-identical to the former inline fields (contiguous, same order).
     #[serde(default)]
     pub turret_ai: turret_ai_state::TurretAiState,
@@ -1329,25 +1329,25 @@ pub struct Object {
     #[serde(skip)]
     pub(crate) alt_turret_ai: Option<Box<turret_ai_state::TurretAiState>>,
 
-    /// C++ AIUpdateInterface AttitudeType residual (AI_SLEEP..AI_AGGRESSIVE).
+    /// C++ AIUpdateInterface AttitudeType (AI_SLEEP..AI_AGGRESSIVE).
     /// Host residual for TurretAI mood matrix Sleep/Passive gates.
     /// Ordinals: -2=Sleep, -1=Passive, 0=Normal, 1=Alert, 2=Aggressive.
     #[serde(default)]
     pub ai_attitude: i8,
-    /// C++ ObjectRepulsorHelper residual: frames remaining until REPULSOR clears.
+    /// C++ ObjectRepulsorHelper: frames remaining until REPULSOR clears.
     /// 0 while inactive or for permanent script-set repulsor (no auto-clear).
     #[serde(default)]
     pub repulsor_until_frame: u32,
-    /// C++ StatusDamageHelper::m_statusToHeal residual: uppercase OBJECT_STATUS
+    /// C++ StatusDamageHelper::m_statusToHeal: uppercase OBJECT_STATUS
     /// bit name currently timed to clear ("" = none). One tracked status per
     /// object; a different incoming status clears the previous one.
     #[serde(default)]
     pub status_damage_tracked: String,
-    /// C++ StatusDamageHelper::m_frameToHeal residual: absolute logic frame
+    /// C++ StatusDamageHelper::m_frameToHeal: absolute logic frame
     /// when the tracked damage status is cleared (0 = inactive).
     #[serde(default)]
     pub status_damage_heal_frame: u32,
-    /// C++ BodyModule last damage source residual (Passive WaitForAttack).
+    /// C++ BodyModule last damage source (Passive WaitForAttack).
     /// Set when damage is applied with a known attacker id.
     #[serde(default)]
     pub last_damage_source: Option<ObjectId>,
@@ -1384,7 +1384,7 @@ pub struct Object {
     /// C++ InactiveBody `m_dieCalled` (UNRESISTABLE onDie once).
     #[serde(default)]
     pub inactive_body_die_called: bool,
-    /// C++ AIUpdateInterface::m_nextMoodCheckTime residual.
+    /// C++ AIUpdateInterface::m_nextMoodCheckTime.
     #[serde(default)]
     pub next_mood_check_time: u32,
     /// C++ `m_randomlyOffsetMoodCheck`. The next AI mood check jitters once.
@@ -1393,16 +1393,16 @@ pub struct Object {
     /// Set on the transition into Idle. The idle tick applies `resetNextMoodCheckTime`.
     #[serde(default)]
     pub idle_mood_reset_pending: bool,
-    /// C++ m_moodAttackCheckRate residual (logic frames between mood checks).
+    /// C++ m_moodAttackCheckRate (logic frames between mood checks).
     #[serde(default = "default_mood_attack_check_rate")]
     pub mood_attack_check_rate: u32,
     /// C++ vision range residual for mood acquire (world units).
     #[serde(default = "default_vision_range")]
     pub vision_range: f32,
-    /// C++ Object::m_shroudClearingRange residual (CarBomb endow path).
+    /// C++ Object::m_shroudClearingRange (CarBomb endow path).
     #[serde(default = "default_vision_range")]
     pub shroud_clearing_range: f32,
-    /// C++ Object::m_shroudRange residual (active enemy fogging radius).
+    /// C++ Object::m_shroudRange (active enemy fogging radius).
     #[serde(default)]
     pub shroud_range: f32,
     /// C++ ThingTemplate::friend_getBuildCost residual for value-map stamp.
@@ -1419,22 +1419,22 @@ pub struct Object {
     #[serde(skip)]
     pub(crate) partition_last_affect_applied: bool,
 
-    /// C++ AutoAcquireEnemiesWhenIdle residual (AAS_Idle bit).
+    /// C++ AutoAcquireEnemiesWhenIdle (AAS_Idle bit).
     /// C++ `AIUpdateModuleData::m_autoAcquireEnemiesWhenIdle` bitfield.
     #[serde(default)]
     pub auto_acquire_idle_bits: u32,
-    /// C++ `AIUpdateModuleData::m_forbidPlayerCommands` residual.
+    /// C++ `AIUpdateModuleData::m_forbidPlayerCommands`.
     #[serde(default)]
     pub forbid_player_commands: bool,
 
-    /// C++ AIUpdateInterface attack priority set name residual.
+    /// C++ AIUpdateInterface attack priority set name.
     #[serde(default)]
     pub attack_priority_set: Option<String>,
 
-    /// CamoNetting StealthUpdate FriendlyOpacity residual (0.5 cloaked / 1.0 revealed).
+    /// CamoNetting StealthUpdate FriendlyOpacity (0.5 cloaked / 1.0 revealed).
     #[serde(default = "default_one_f32")]
     pub camo_friendly_opacity: f32,
-    /// CamoNetting StealthLook residual (host of Drawable::setStealthLook).
+    /// CamoNetting StealthLook (host of Drawable::setStealthLook).
     /// C++ `StealthLookType` / `HostCamoStealthLook` ordinals:
     /// 0=None, 1=VisibleFriendly, 2=DisguisedEnemy, 3=VisibleDetected,
     /// 4=VisibleFriendlyDetected, 5=Invisible.
@@ -1450,22 +1450,22 @@ pub struct Object {
     )]
     pub(crate) pending_second_material_pass: Option<f32>,
 
-    /// C++ `Drawable::fadeIn` / `fadeOut` residual (0 none, 1 in, 2 out).
+    /// C++ `Drawable::fadeIn` / `fadeOut` (0 none, 1 in, 2 out).
     #[serde(default)]
     pub drawable_fade_mode: u8,
     /// Logic frame when the current Drawable fade started.
     #[serde(default)]
     pub drawable_fade_start_frame: u32,
-    /// C++ `m_timeToFade` residual (logic frames).
+    /// C++ `m_timeToFade` (logic frames).
     #[serde(default)]
     pub drawable_fade_frames: u32,
-    /// C++ `Drawable::m_explicitOpacity` residual (script/fade channel).
+    /// C++ `Drawable::m_explicitOpacity` (script/fade channel).
     #[serde(default = "default_one_f32")]
     pub drawable_explicit_opacity: f32,
     /// Absolute C++ `Drawable::m_instanceScale`, initialized from template asset scale.
     #[serde(default = "default_one_f32")]
     pub drawable_instance_scale: f32,
-    /// C++ `Drawable::m_tintStatus` residual.
+    /// C++ `Drawable::m_tintStatus`.
     #[serde(default)]
     pub drawable_tint_status: u32,
     /// Drawing values carried from one save file to the next. The game itself never reads them.

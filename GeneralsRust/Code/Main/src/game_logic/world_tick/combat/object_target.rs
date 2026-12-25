@@ -316,7 +316,7 @@ impl GameLogic {
                 return CombatShotResult::NoShot;
             }
 
-            // C++ AIStates AcceptableAimDelta residual: do not fire until facing
+            // C++ AIStates AcceptableAimDelta: do not fire until facing
             // is within aim delta; turn in place toward the target instead.
             {
                 let aim_ok = if let Some(attacker) = self.objects.get_mut(&attacker_id) {
@@ -354,7 +354,7 @@ impl GameLogic {
                     {
                         true
                     } else {
-                        // Stationary / can-turn-in-place residual: complete the yaw
+                        // Stationary / can-turn-in-place: complete the yaw
                         // this frame (fail-closed vs loco turn-rate matrix). Moving
                         // attackers use a bounded step so chase still turns gradually.
                         let max_step = if attacker.status.moving && attacker.can_move() {
@@ -378,7 +378,7 @@ impl GameLogic {
                 }
             }
 
-            // C++ Weapon MinTargetPitch/MaxTargetPitch residual: reject shots
+            // C++ Weapon MinTargetPitch/MaxTargetPitch: reject shots
             // whose elevation angle is outside the weapon loft window.
             {
                 let pitch_ok = self.objects.get(&attacker_id).is_none_or(|attacker| {
@@ -447,7 +447,7 @@ impl GameLogic {
                 }
             }
 
-            // C++ PreAttackType residual: wind-up before first discharge of
+            // C++ PreAttackType: wind-up before first discharge of
             // shot / attack / clip. Shared Object helpers match fire_at.
             {
                 // C++ Weapon::getPreAttackDelay (Weapon.cpp:2820-2838) composes

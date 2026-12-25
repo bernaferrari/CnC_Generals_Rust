@@ -3,7 +3,7 @@ use super::*;
 impl GameLogic {
     /// Combined object + SharedSyncedTimer + RequiredScience residual ready gate.
     ///
-    /// C++ order residual: object alive → science (`canUseSpecialPower`) →
+    /// C++ order: object alive → science (`canUseSpecialPower`) →
     /// sharedNSync / per-object cooldown.
     pub fn is_special_power_ready_for(
         &self,
@@ -502,7 +502,7 @@ impl GameLogic {
         self.players.get(&owner_id)
     }
 
-    /// C++ `ScriptActions::doNamedStopSpecialPowerCountdown` residual.
+    /// C++ `ScriptActions::doNamedStopSpecialPowerCountdown`.
     pub fn script_pause_special_power_countdown(
         &mut self,
         object_id: ObjectId,
@@ -516,7 +516,7 @@ impl GameLogic {
         true
     }
 
-    /// C++ `ScriptActions::doNamedSetSpecialPowerCountdown` residual.
+    /// C++ `ScriptActions::doNamedSetSpecialPowerCountdown`.
     pub fn script_set_special_power_countdown(
         &mut self,
         object_id: ObjectId,
@@ -530,7 +530,7 @@ impl GameLogic {
         true
     }
 
-    /// C++ `ScriptActions::doNamedAddSpecialPowerCountdown` residual.
+    /// C++ `ScriptActions::doNamedAddSpecialPowerCountdown`.
     pub fn script_add_special_power_countdown(
         &mut self,
         object_id: ObjectId,

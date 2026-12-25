@@ -87,7 +87,7 @@ impl Object {
         self.weapon_bonus_frenzy
     }
 
-    /// Apply temporary Frenzy residual (C++ `TempWeaponBonusHelper::doTempWeaponBonus`).
+    /// Apply temporary Frenzy (C++ `TempWeaponBonusHelper::doTempWeaponBonus`).
     ///
     /// FRENZY_ONE / TWO / THREE are distinct conditions. A later pulse **replaces**
     /// the level (downgrade included) and **always** writes `until_frame` (shorten
@@ -334,7 +334,7 @@ impl Object {
         (base_reload / rof).max(0.0)
     }
 
-    /// C++ OBJECT_STATUS_FAERIE_FIRE residual (Avenger paint).
+    /// C++ OBJECT_STATUS_FAERIE_FIRE (Avenger paint).
     pub fn is_faerie_fire(&self) -> bool {
         self.status.faerie_fire
     }
@@ -345,7 +345,7 @@ impl Object {
     /// repaint, even when the new deadline is earlier than the old one
     /// (StatusDamageHelper.cpp:60-68); painters do not stack or max-merge.
 
-    /// C++ Object::doStatusDamage residual.
+    /// C++ Object::doStatusDamage.
     ///
     /// `status_name` is an OBJECT_STATUS_* residual name (e.g. "FAERIE_FIRE").
     /// `duration_frames` is the timer length; every repaint resets the deadline.
@@ -435,7 +435,7 @@ impl Object {
         }
     }
 
-    /// C++ StatusDamageHelper::update residual: the sleep-driven helper clears
+    /// C++ StatusDamageHelper::update: the sleep-driven helper clears
     /// the tracked status once the logic frame reaches m_frameToHeal
     /// (StatusDamageHelper.cpp:41-48, clearStatusCondition).
     #[inline]
@@ -549,21 +549,21 @@ impl Object {
         current_time - weapon.last_fire_time >= effective
     }
 
-    /// C++ OBJECT_STATUS_IS_CARBOMB residual.
+    /// C++ OBJECT_STATUS_IS_CARBOMB.
     pub fn is_car_bomb(&self) -> bool {
         self.status.is_carbomb
     }
 
-    /// C++ OBJECT_STATUS_HIJACKED residual.
+    /// C++ OBJECT_STATUS_HIJACKED.
     pub fn is_hijacked(&self) -> bool {
         self.status.hijacked
     }
-    /// C++ Object::m_privateStatus CAPTURED residual (setCaptured).
+    /// C++ Object::m_privateStatus CAPTURED (setCaptured).
     pub fn set_private_captured(&mut self, captured: bool) {
         self.set_status_private_captured(captured);
     }
 
-    /// C++ Object::isCaptured residual.
+    /// C++ Object::isCaptured.
     pub fn is_private_captured(&self) -> bool {
         self.status.private_captured
     }
@@ -696,7 +696,7 @@ impl Object {
     /// Apply Hijack residual ownership mark (caller sets team).
     /// C++ ConvertToHijackedVehicleCrateCollide: OBJECT_STATUS_HIJACKED + idle AI.
 
-    /// C++ HijackerUpdate enter-vehicle residual (hide hijacker with vehicle).
+    /// C++ HijackerUpdate enter-vehicle (hide hijacker with vehicle).
     pub fn begin_hijacker_in_vehicle(
         &mut self,
         vehicle_id: ObjectId,
@@ -872,7 +872,7 @@ impl Object {
             );
 
             use crate::game_logic::VeterancyLevel;
-            // MAX of target and jacker veterancy residual.
+            // MAX of target and jacker veterancy.
             let rank = |l: VeterancyLevel| -> u8 {
                 match l {
                     VeterancyLevel::Rookie => 0,
@@ -951,7 +951,7 @@ impl Object {
         let helipad =
             self.plays(crate::game_logic::Role::HelicopterSlowDeath);
         if !helipad {
-            // Retail AmericaAirfield ApproachHeight residual (jets only).
+            // Retail AmericaAirfield ApproachHeight (jets only).
             use crate::game_logic::host_dock_contain_exit_heal::PARKING_PLACE_AIRFIELD_APPROACH_HEIGHT;
             let mut pos = self.get_position();
             if pos.y < PARKING_PLACE_AIRFIELD_APPROACH_HEIGHT {

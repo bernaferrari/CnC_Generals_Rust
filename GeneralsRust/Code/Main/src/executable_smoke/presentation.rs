@@ -29,9 +29,9 @@ fn latch_presentation_frame(st: &mut SmokeRunState, snap: &StatusSnap) {
     }
 }
 
-/// Retail shell WND residual: active shell with MainMenu/Skirmish layout.
+/// Retail shell WND: active shell with MainMenu/Skirmish layout.
 fn latch_shell_wnd(st: &mut SmokeRunState, snap: &StatusSnap) {
-    // Retail shell WND residual: active shell with MainMenu/Skirmish layout.
+    // Retail shell WND: active shell with MainMenu/Skirmish layout.
     let top = snap.shell_top_wnd.to_ascii_lowercase();
     let wnd_layout =
         top.contains("mainmenu.wnd") || top.contains("skirmish") || top.contains("menus/");
@@ -52,9 +52,9 @@ fn latch_shell_wnd(st: &mut SmokeRunState, snap: &StatusSnap) {
     }
 }
 
-/// InGame world-draw residual: peak + stability of mesh pass item count.
+/// InGame world-draw: peak + stability of mesh pass item count.
 fn latch_render_item(st: &mut SmokeRunState, snap: &StatusSnap) {
-    // InGame world-draw residual: peak + stability of mesh pass item count.
+    // InGame world-draw: peak + stability of mesh pass item count.
     if matches!(snap.state.as_str(), "InGame" | "Paused") {
         st.max_render_item_count = st.max_render_item_count.max(snap.render_item_count);
         st.max_render_alive_objects = st.max_render_alive_objects.max(snap.render_alive_objects);

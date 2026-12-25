@@ -16,13 +16,13 @@ pub const HUMVEE_SECONDARY_WEAPON: &str = "HumveeMissileWeapon";
 
 /// Retail base-defense primary weapons (Patriot / Gattling / Stinger structure residual).
 pub const PATRIOT_PRIMARY_WEAPON: &str = "PatriotMissileWeapon";
-/// Retail Patriot secondary AA residual.
+/// Retail Patriot secondary AA.
 pub const PATRIOT_SECONDARY_WEAPON: &str = "PatriotMissileWeaponAir";
-/// Retail Stinger Site residual (SPAWNS_ARE_THE_WEAPONS abstraction).
+/// Retail Stinger Site (SPAWNS_ARE_THE_WEAPONS abstraction).
 pub const STINGER_PRIMARY_WEAPON: &str = "StingerMissileWeapon";
 pub const STINGER_SECONDARY_WEAPON: &str = "StingerMissileWeaponAir";
 pub const GATTLING_BUILDING_PRIMARY_WEAPON: &str = "GattlingBuildingGun";
-/// Retail China Gattling Cannon secondary AA residual.
+/// Retail China Gattling Cannon secondary AA.
 pub const GATTLING_BUILDING_SECONDARY_WEAPON: &str = "GattlingBuildingGunAir";
 
 /// Retail Nuke Cannon primary / neutron secondary residual weapons.
@@ -32,11 +32,11 @@ pub const NUKE_CANNON_NEUTRON_WEAPON: &str = "NukeCannonNeutronWeapon";
 /// Retail Inferno Cannon primary residual weapon (FireFieldSmall on impact).
 pub const INFERNO_CANNON_PRIMARY_WEAPON: &str = "InfernoCannonGun";
 
-/// Retail AuroraBombWeapon residual (AmericaJetAurora dive bomb).
+/// Retail AuroraBombWeapon (AmericaJetAurora dive bomb).
 pub const AURORA_BOMB_PRIMARY_WEAPON: &str = "AuroraBombWeapon";
-/// Retail AirF_AuroraBombWeapon residual (FuelAir detonation path).
+/// Retail AirF_AuroraBombWeapon (FuelAir detonation path).
 pub const AIRF_AURORA_BOMB_PRIMARY_WEAPON: &str = "AirF_AuroraBombWeapon";
-/// Retail SupW_AuroraFuelBombWeapon residual.
+/// Retail SupW_AuroraFuelBombWeapon.
 pub const SUPW_AURORA_FUEL_BOMB_WEAPON: &str = "SupW_AuroraFuelBombWeapon";
 
 /// Retail PointDefenseLaser residual weapons (Paladin / Avenger).
@@ -51,7 +51,7 @@ pub const LAZR_CRUSADER_TANK_GUN: &str = "Lazr_CrusaderTankGun";
 pub const LAZR_PALADIN_TANK_GUN: &str = "Lazr_PaladinTankGun";
 pub const AVENGER_TARGET_DESIGNATOR: &str = "AvengerTargetDesignator";
 pub const AVENGER_AIR_LASER: &str = "AvengerAirLaserOne";
-/// Retail Humvee TOW air tertiary residual.
+/// Retail Humvee TOW air tertiary.
 pub const HUMVEE_MISSILE_WEAPON_AIR: &str = "HumveeMissileWeaponAir";
 /// Retail Laser General Patriot residual weapons.
 pub const LAZR_PATRIOT_PRIMARY_WEAPON: &str = "Lazr_PatriotMissileWeapon";
@@ -59,13 +59,13 @@ pub const LAZR_PATRIOT_SECONDARY_WEAPON: &str = "Lazr_PatriotMissileWeaponAir";
 /// Retail Superweapon General EMP Patriot residual weapons.
 pub const SUPW_PATRIOT_PRIMARY_WEAPON: &str = "SupW_PatriotMissileWeapon";
 pub const SUPW_PATRIOT_SECONDARY_WEAPON: &str = "SupW_PatriotMissileWeaponAir";
-/// Retail GLA Tunnel Network structure gun residual.
+/// Retail GLA Tunnel Network structure gun.
 pub const TUNNEL_NETWORK_GUN: &str = "TunnelNetworkGun";
 
-/// Retail StealthJetMissileWeapon residual (Bunker Buster carrier primary).
+/// Retail StealthJetMissileWeapon (Bunker Buster carrier primary).
 pub const STEALTH_JET_MISSILE_WEAPON: &str = "StealthJetMissileWeapon";
 
-/// Retail MicrowaveTankBuildingClearer residual (KILL_GARRISONED damage type).
+/// Retail MicrowaveTankBuildingClearer (KILL_GARRISONED damage type).
 pub const MICROWAVE_BUILDING_CLEARER_WEAPON: &str = "MicrowaveTankBuildingClearer";
 
 /// Retail Comanche primary / anti-tank / rocket-pod residual weapons.
@@ -137,11 +137,11 @@ pub const SCORPION_MISSILE_WEAPON: &str = "ScorpionMissileWeapon";
 /// Retail America Tomahawk residual weapon.
 pub const TOMAHAWK_MISSILE_WEAPON: &str = "TomahawkMissileWeapon";
 
-/// USA Raptor jet residual.
+/// USA Raptor jet.
 pub const RAPTOR_JET_MISSILE_WEAPON: &str = "RaptorJetMissileWeapon";
 pub const AIRF_RAPTOR_JET_MISSILE_WEAPON: &str = "AirF_RaptorJetMissileWeapon";
 
-/// USA Battle Drone residual.
+/// USA Battle Drone.
 pub const BATTLE_DRONE_MACHINE_GUN: &str = "BattleDroneMachineGun";
 
 /// Retail China Overlord / Emperor residual main gun.

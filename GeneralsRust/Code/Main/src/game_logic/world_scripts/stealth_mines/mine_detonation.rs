@@ -277,7 +277,7 @@ impl GameLogic {
         // weapon slot (command button) calls detonate() which fires the
         // detonation weapon and kills the trap the SAME frame — no SlowDeath
         // warning arm. Only passive paths (proximity scan / death) ride the
-        // SlowDeath DestructionDelay residual.
+        // SlowDeath DestructionDelay.
         if is_demo_trap
             && authored_demo_weapon.is_none()
             && reason != crate::game_logic::host_mines::HostMineDetonateReason::Manual
@@ -421,7 +421,7 @@ impl GameLogic {
             }
         }
 
-        // Chem DemoTrap residual: spawn MediumPoisonField at detonation.
+        // Chem DemoTrap: spawn MediumPoisonField at detonation.
         if is_demo_trap && demo_profile.spawns_poison() {
             let _ = self.toxin_tractor.spawn_medium_field(
                 mine_id,
@@ -433,7 +433,7 @@ impl GameLogic {
         }
 
         if !authored {
-            // Audio + particle residual.
+            // Audio + particle.
             self.queue_audio_event(
                 AudioEventRequest::new(kind.detonate_audio())
                     .with_object(mine_id)

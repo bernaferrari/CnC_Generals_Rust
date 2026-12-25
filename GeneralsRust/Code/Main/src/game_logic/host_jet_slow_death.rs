@@ -1,4 +1,4 @@
-//! Host JetSlowDeathBehavior residual (fixed-wing air crash death).
+//! Host JetSlowDeathBehavior (fixed-wing air crash death).
 //!
 //! C++: `JetSlowDeathBehavior::onDie` — if NOT `isSignificantlyAboveTerrain()`
 //! (height > 9.0 with gravity -1) OR `OBJECT_STATUS_DECK_HEIGHT_OFFSET`, play
@@ -8,19 +8,19 @@
 use serde::{Deserialize, Serialize};
 
 pub const JET_SLOW_DEATH_LOGIC_FPS: f32 = 30.0;
-/// Default roll rate residual (rad/frame) for many jets.
+/// Default roll rate (rad/frame) for many jets.
 pub const JET_DEFAULT_ROLL_RATE: f32 = 0.2;
-/// Roll rate delta residual (100% = no change per frame).
+/// Roll rate delta (100% = no change per frame).
 pub const JET_DEFAULT_ROLL_RATE_DELTA: f32 = 1.0;
-/// FallHowFast 110% of gravity residual.
+/// FallHowFast 110% of gravity.
 pub const JET_FALL_HOW_FAST: f32 = 1.10;
-/// Host gravity residual (world Y up, negative).
+/// Host gravity (world Y up, negative).
 pub const JET_GRAVITY: f32 = -1.0;
-/// Frames after ground hit before final destroy residual.
+/// Frames after ground hit before final destroy.
 pub const JET_FINAL_BLOWUP_DELAY_FRAMES: u32 = 15;
 /// C++ `isSignificantlyAboveTerrain`: height > -(3*3)*gravity = 9.0 when gravity=-1.
 pub const JET_SIGNIFICANT_ALTITUDE: f32 = 9.0;
-/// Default DelaySecondaryFromInitialDeath residual (frames).
+/// Default DelaySecondaryFromInitialDeath (frames).
 pub const JET_DEFAULT_SECONDARY_DELAY_FRAMES: u32 = 30;
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]

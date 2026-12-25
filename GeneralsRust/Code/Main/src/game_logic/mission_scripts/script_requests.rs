@@ -243,7 +243,7 @@ pub enum SuperweaponObjectDisplayMutation {
     Show { object_id: u32 },
 }
 
-/// C++ ScriptActions NAMED_*_SPECIAL_POWER_COUNTDOWN residual.
+/// C++ ScriptActions NAMED_*_SPECIAL_POWER_COUNTDOWN.
 #[derive(Debug, Clone, PartialEq)]
 pub struct NamedSpecialPowerCountdownMutation {
     pub unit_name: String,

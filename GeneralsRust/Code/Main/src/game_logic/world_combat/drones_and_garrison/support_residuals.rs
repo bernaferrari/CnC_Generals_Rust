@@ -2,7 +2,7 @@ use super::super::super::*;
 
 impl GameLogic {
     // -----------------------------------------------------------------------
-    // Mine / demo-trap / timed demo-charge residual
+    // Mine / demo-trap / timed demo-charge
     // Fail-closed: not full MinefieldBehavior / DemoTrapUpdate / StickyBombUpdate.
     // -----------------------------------------------------------------------
 
@@ -61,7 +61,7 @@ impl GameLogic {
         }
     }
 
-    /// Record a structure HP heal tick from dozer Repairing residual.
+    /// Record a structure HP heal tick from dozer Repairing.
     pub fn record_structure_repair_heal(&mut self) {
         #[cfg(test)] {
         self.repair_structure_heals =
@@ -69,7 +69,7 @@ impl GameLogic {
         }
     }
 
-    /// Record a vehicle/aircraft pad heal tick from SeekingRepair residual.
+    /// Record a vehicle/aircraft pad heal tick from SeekingRepair.
     pub fn record_vehicle_repair_heal(&mut self) {
         #[cfg(test)] { self.repair_vehicle_heals = self.repair_vehicle_heals.saturating_add(1); }
     }

@@ -20,7 +20,7 @@ use log::{debug, warn};
 use std::collections::{HashMap, HashSet};
 
 impl<'a> CommandExecutor<'a> {
-    /// C++ AIGroup::setWeaponSetFlag residual.
+    /// C++ AIGroup::setWeaponSetFlag.
     pub(crate) fn execute_set_weapon_set_flag(
         &mut self,
         units: &[ObjectId],
@@ -393,7 +393,7 @@ impl<'a> CommandExecutor<'a> {
         res
     }
 
-    /// C++ AIGroup::groupAttackPosition residual.
+    /// C++ AIGroup::groupAttackPosition.
     /// `location` None → each unit attacks its own position.
     /// Orders fire-capable passengers when container allows passenger fire.
     pub(crate) fn execute_attack_ground(
@@ -701,7 +701,7 @@ impl<'a> CommandExecutor<'a> {
         }
     }
 
-    /// C++ AIGroup::setWeaponLockForGroup residual.
+    /// C++ AIGroup::setWeaponLockForGroup.
     pub(crate) fn execute_set_weapon_lock(
         &mut self,
         units: &[ObjectId],
@@ -733,7 +733,7 @@ impl<'a> CommandExecutor<'a> {
         })
     }
 
-    /// C++ AIGroup::releaseWeaponLockForGroup residual.
+    /// C++ AIGroup::releaseWeaponLockForGroup.
     pub(crate) fn execute_release_weapon_lock(
         &mut self,
         units: &[ObjectId],

@@ -47,7 +47,7 @@ impl GameLogic {
         self.airfield_runways.transfer_to_next(jet_id);
     }
 
-    /// C++ ParkingPlaceBehavior::transferRunwayReservationToNext / reserve residual.
+    /// C++ ParkingPlaceBehavior::transferRunwayReservationToNext / reserve.
     ///
     /// Returns runway index when a free runway is reserved for `jet_id`.
     pub(crate) fn reserve_airfield_runway(
@@ -95,7 +95,7 @@ impl GameLogic {
     }
 
     #[cfg(test)]
-    /// C++ JetAIUpdate runway takeoff residual: reserve runway, taxi to prep, then climb.
+    /// C++ JetAIUpdate runway takeoff: reserve runway, taxi to prep, then climb.
     ///
     /// Returns false when HasRunways and all runways are busy (jet stays docked).
     pub(crate) fn try_runway_takeoff_from_airfield(&mut self, jet_id: ObjectId) -> bool {

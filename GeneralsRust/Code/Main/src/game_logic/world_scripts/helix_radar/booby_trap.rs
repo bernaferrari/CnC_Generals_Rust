@@ -124,7 +124,7 @@ impl generals_sim::object_death::ObjectDeathBoobyTrapHost
 
 impl GameLogic {
     // -----------------------------------------------------------------------
-    // GLA Rebel BoobyTrap residual
+    // GLA Rebel BoobyTrap
     // Fail-closed: not full StickyBombUpdate SpecialObject / MaxSpecialObjects matrix.
     // -----------------------------------------------------------------------
 
@@ -149,7 +149,7 @@ impl GameLogic {
         self.booby_trap.spawned_count()
     }
 
-    /// C++ SpecialObject BoobyTrap ThingFactory residual.
+    /// C++ SpecialObject BoobyTrap ThingFactory.
     pub fn spawn_booby_trap_special_object(
         &mut self,
         planter_id: ObjectId,

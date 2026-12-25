@@ -382,7 +382,7 @@ impl GameLogic {
             let _ = self.activate_satellite_hack_spy_vision(object_id, spec);
         }
 
-        // C++ GenerateMinefieldBehavior::upgradeImplementation residual.
+        // C++ GenerateMinefieldBehavior::upgradeImplementation.
         let _mines = self.apply_structure_minefield_upgrade_with_interpreter_and_effects(
             object_id,
             upgrade,
@@ -390,7 +390,7 @@ impl GameLogic {
             presentation_effects,
         );
 
-        // C++ GrantScienceUpgrade residual (only for unadmitted legacy templates;
+        // C++ GrantScienceUpgrade (only for unadmitted legacy templates;
         // admitted templates run authored GrantScienceUpgrade modules via the ordered mux).
         if !has_admitted_upgrade_roster {
             if let Some(science) =

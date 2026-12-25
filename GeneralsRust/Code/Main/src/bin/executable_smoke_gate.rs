@@ -49,7 +49,7 @@ fn main() {
         std::process::exit(2);
     }
 
-    // InGame world-draw residual: require presentation snapshot + stable mesh items.
+    // InGame world-draw: require presentation snapshot + stable mesh items.
     // Fail-closed: Menu→InGame without unit draw is not a playable host residual.
     if r.executable_host_ok && r.reached_ingame {
         if !r.presentation_frame_ok {

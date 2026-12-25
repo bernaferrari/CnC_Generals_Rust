@@ -2515,7 +2515,7 @@ fn transport_load_two_unload_both_free() {
         .lock()
         .expect("shroud")
         .clear_all();
-    // Load both via Enter residual (walk-into-range completes same frame).
+    // Load both via Enter (walk-into-range completes same frame).
     for unit_id in [unit_a, unit_b] {
         {
             let unit = game_logic.host_object_mut(unit_id).expect("unit mut");

@@ -1,6 +1,6 @@
 impl GameLogic {
     // -----------------------------------------------------------------------
-    // China Helix NapalmBomb special ability residual
+    // China Helix NapalmBomb special ability
     // Fail-closed: not full SpecialObject fall / Firestorm expand animation.
     // -----------------------------------------------------------------------
 
@@ -102,7 +102,7 @@ impl GameLogic {
                 NAPALM_BOMB_MAX_HEALTH,
                 &mut self.health_events,
             );
-            // Fall velocity residual (Y-up).
+            // Fall velocity (Y-up).
             let fall_frames = ((start.y - aim.y).max(1.0) / NAPALM_BOMB_FALL_SPEED_PER_FRAME)
                 .ceil()
                 .max(1.0);
@@ -202,7 +202,7 @@ impl GameLogic {
         };
         let _ = (template_name, unlocked);
 
-        // C++ SpecialObject NapalmBomb fall residual (HeightDie → FireWeaponWhenDead + OCL firestorm).
+        // C++ SpecialObject NapalmBomb fall (HeightDie → FireWeaponWhenDead + OCL firestorm).
         let from = self
             .objects
             .get(&source_object)

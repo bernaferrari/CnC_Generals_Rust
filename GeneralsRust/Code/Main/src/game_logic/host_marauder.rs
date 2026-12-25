@@ -1,8 +1,8 @@
-//! Host GLA Marauder Tank residual (salvage fire-rate tiers).
+//! Host GLA Marauder Tank (salvage fire-rate tiers).
 //!
 //! - Spawns with PRIMARY `MarauderTankGun` (dmg **60** / radius **5** / range **170**
 //!   / DelayBetweenShots **2000**ms).
-//! - Salvage weapon upgrade residual (`WEAPON_SALVAGER` / CRATEUPGRADE):
+//! - Salvage weapon upgrade (`WEAPON_SALVAGER` / CRATEUPGRADE):
 //!   - Tier 0: `MarauderTankGun` — 2000ms delay (60 frames @ 30 FPS)
 //!   - Tier 1 CRATEUPGRADE_ONE: `MarauderTankGunUpgradeOne` — 1500ms (45 frames),
 //!     WeaponSpeed residual 400
@@ -45,7 +45,7 @@ pub const MARAUDER_SPLASH_RADIUS: f32 = 5.0;
 /// Retail AttackRange (all tiers).
 #[cfg(test)]
 pub const MARAUDER_RANGE: f32 = 170.0;
-/// Retail ScatterRadiusVsInfantry residual.
+/// Retail ScatterRadiusVsInfantry.
 #[cfg(test)]
 pub const MARAUDER_SCATTER_VS_INFANTRY: f32 = 10.0;
 

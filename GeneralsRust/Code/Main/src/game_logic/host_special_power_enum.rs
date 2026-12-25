@@ -12,10 +12,10 @@ use crate::game_logic::special_power_strikes::HostSuperweaponKind;
 #[cfg(test)]
 use generals_sim::command::{cpp_special_power_name, special_power_ini_template_name};
 
-/// C++ `SPECIALPOWER_COUNT` residual (SpecialPowerType.h).
+/// C++ `SPECIALPOWER_COUNT` (SpecialPowerType.h).
 pub const SPECIALPOWER_COUNT: u32 = 67;
 
-/// Ordered C++ `s_bitNameList` residual (SpecialPower.cpp), excluding trailing NULL.
+/// Ordered C++ `s_bitNameList` (SpecialPower.cpp), excluding trailing NULL.
 /// Length **67** names (indices 0..66); Count sentinel is not a bit name.
 #[cfg(test)]
 pub const SPECIAL_POWER_BIT_NAME_LIST: &[&str] = &[
@@ -101,16 +101,16 @@ pub fn special_power_bit_name_index(name: &str) -> Option<usize> {
 ///
 /// Unknown powers keep object template cooldown (caller default).
 
-/// C++ `SpecialPowerTemplate::m_sharedNSync` / INI `SharedSyncedTimer` residual.
+/// C++ `SpecialPowerTemplate::m_sharedNSync` / INI `SharedSyncedTimer`.
 ///
 /// Superweapons shared across a player's command centers return `true`.
 /// Unit special abilities (TNT, capture, disable, laser lock, charges) return
 /// `false` and keep per-object timers only.
 
-/// C++ `SpecialPowerTemplate::m_requiredScience` residual (SpecialPower.ini).
+/// C++ `SpecialPowerTemplate::m_requiredScience` (SpecialPower.ini).
 ///
 /// `None` = SCIENCE_INVALID / no RequiredScience line (always science-ok).
-/// Tier-1 science name residual: higher tiers still satisfy via player unlock
+/// Tier-1 science name: higher tiers still satisfy via player unlock
 /// of that same key or a higher tier when callers unlock them explicitly.
 ///
 pub fn special_power_required_science(
@@ -152,7 +152,7 @@ pub fn special_power_required_science(
         P::SneakAttack => Some("SCIENCE_SneakAttack"),
         P::SpyDrone => Some("SCIENCE_SpyDrone"),
         P::AnthraxBomb => Some("SCIENCE_AnthraxBomb"),
-        // Structure-built / no RequiredScience residual.
+        // Structure-built / no RequiredScience.
         P::NuclearMissile
         | P::BaikonurRocket
         | P::NukeNeutronMissile
@@ -175,7 +175,7 @@ pub fn special_power_required_science(
     }
 }
 
-/// C++ SpecialPowerTemplate::hasPublicTimer residual (SpecialPower.ini PublicTimer=Yes).
+/// C++ SpecialPowerTemplate::hasPublicTimer (SpecialPower.ini PublicTimer=Yes).
 ///
 /// These powers show on the InGameUI superweapon countdown list for the local player.
 
@@ -225,7 +225,7 @@ pub fn special_power_uses_shared_synced_timer(
 ) -> bool {
     use crate::command_system::SpecialPowerType as P;
     match power {
-        // Superweapons / player-shared residual (SharedSyncedTimer = Yes in SpecialPower.ini).
+        // Superweapons / player-shared (SharedSyncedTimer = Yes in SpecialPower.ini).
         P::DaisyCutter
         | P::FuelAirBomb
         | P::AirForceDaisyCutter
@@ -271,7 +271,7 @@ pub fn special_power_uses_shared_synced_timer(
         | P::SpyDrone
         | P::FireWall
         | P::IonCannon => true,
-        // Unit abilities / non-shared residual.
+        // Unit abilities / non-shared.
         P::HelixNapalmBomb
         | P::HelixNukeBomb
         | P::TankHunterTnt
@@ -373,7 +373,7 @@ pub fn special_power_reload_seconds(
         | P::DemoKellRemoteCharges
         | P::BurtonTimedCharges
         | P::BurtonRemoteCharges => Some(0),
-        // Unit ability specials with short/no shared SW timer residual.
+        // Unit ability specials with short/no shared SW timer.
         P::HackerDisableBuilding => Some(500),
         P::MicrowaveDisableBuilding => Some(4_000),
         P::BlackLotusDisableVehicle => Some(0),
@@ -424,7 +424,7 @@ mod tests {
                         && !special_power_uses_shared_synced_timer(&P::RadarScan)
                         && special_power_reload_seconds(&P::RadarScan) == Some(30.0)
                 }
-                // Host superweapon ordinal ↔ name table residual.
+                // Host superweapon ordinal ↔ name table.
                 && [
                     HostSuperweaponKind::DaisyCutter,
                     HostSuperweaponKind::A10Strike,
@@ -445,7 +445,7 @@ mod tests {
                     SPECIAL_POWER_BIT_NAME_LIST.get(ord) == Some(&name)
                         && special_power_bit_name_index(name) == Some(ord)
                 })
-                // Host command power bridge residual (sample of superweapons).
+                // Host command power bridge (sample of superweapons).
                 && cpp_special_power_name(&HostCommandSpecialPowerType::DaisyCutter)
                     == Some("SPECIAL_DAISY_CUTTER")
                 && cpp_special_power_name(&HostCommandSpecialPowerType::Airstrike)

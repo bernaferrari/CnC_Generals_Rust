@@ -506,7 +506,7 @@ fn scud_launcher_area_and_toxin() {
         assert!(s.secondary_weapon.is_some(), "toxin secondary residual");
     }
 
-    // Place two enemies near impact for explosive area residual.
+    // Place two enemies near impact for explosive area.
     let tank_id = game_logic
         .create_object("TestTank", Team::USA, Vec3::new(250.0, 0.0, 0.0))
         .expect("tank");
@@ -514,7 +514,7 @@ fn scud_launcher_area_and_toxin() {
         .create_object("TestInfantry", Team::USA, Vec3::new(280.0, 0.0, 0.0))
         .expect("infantry");
 
-    // Explosive primary area residual.
+    // Explosive primary area.
     {
         let (s, attack_events, _fixture_audio_s, fixture_partition_s) = game_logic
             .host_object_attack_audio_partition_mut(scud_id)
@@ -586,7 +586,7 @@ fn scud_launcher_area_and_toxin() {
     );
 
     // Toxin secondary residual vs infantry preferred + poison field.
-    // Fresh infantry near impact for toxin field tick residual.
+    // Fresh infantry near impact for toxin field tick.
     let toxin_inf = game_logic
         .create_object("TestInfantry", Team::USA, Vec3::new(260.0, 0.0, 5.0))
         .expect("toxin infantry");
@@ -770,7 +770,7 @@ fn aurora_bomb_projectile_guided_drop_flight() {
         .host_object(pid)
         .map(|o| o.get_position())
         .unwrap_or(start);
-    // Guided toward aim residual.
+    // Guided toward aim.
     assert!(
         midpos.x > start.x + 5.0 || (midpos - aim).length() < (start - aim).length(),
         "bomb should advance toward aim (start={start:?} mid={midpos:?})"

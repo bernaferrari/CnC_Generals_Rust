@@ -1,6 +1,6 @@
-//! Host CreateCrateDie residual (onDie crate spawn).
+//! Host CreateCrateDie (onDie crate spawn).
 //!
-//! C++ CreateCrateDie.cpp residual:
+//! C++ CreateCrateDie.cpp:
 //! - For each CrateData name on the dying template, look up a crate template
 //! - testCreationChance via GameLogicRandomValueReal
 //! - Weighted possible-crate pick
@@ -23,7 +23,7 @@ use super::host_money_crate::{
     DOLLAR_CRATE_2500_OBJECT, SUPPLY_DROP_CRATE_MONEY_PROVIDED, SUPPLY_DROP_ZONE_CRATE_OBJECT,
 };
 
-/// One weighted entry in CrateTemplate::m_possibleCrates residual.
+/// One weighted entry in CrateTemplate::m_possibleCrates.
 #[derive(Debug, Clone)]
 pub struct HostCrateCreationEntry {
     pub crate_object_name: &'static str,

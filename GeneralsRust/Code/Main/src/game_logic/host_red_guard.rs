@@ -1,4 +1,4 @@
-//! Host China Red Guard residual (machine gun + horde/nationalism ROF + bayonet).
+//! Host China Red Guard (machine gun + horde/nationalism ROF + bayonet).
 //!
 //! - `ChinaInfantryRedguard` / variants spawn with PRIMARY `RedguardMachineGun`
 //!   (dmg **15** / range **100** / Delay **1000**ms → 30 frames).
@@ -39,7 +39,7 @@ pub use crate::game_logic::host_battlemaster::has_nationalism_upgrade as red_gua
 
 /// Retail primary weapon.
 pub const REDGUARD_MACHINE_GUN: &str = "RedguardMachineGun";
-/// Retail Upgrade_InfantryCaptureBuilding residual.
+/// Retail Upgrade_InfantryCaptureBuilding.
 pub const UPGRADE_INFANTRY_CAPTURE_BUILDING: &str = "Upgrade_InfantryCaptureBuilding";
 
 /// Retail PrimaryDamage base.
@@ -49,16 +49,16 @@ pub const REDGUARD_RANGE: f32 = 100.0;
 /// Retail DelayBetweenShots 1000ms → 30 frames @ 30 FPS.
 pub const REDGUARD_BASE_DELAY_FRAMES: u32 = 30;
 
-/// Bayonet PrimaryDamage residual (one-shot kill).
+/// Bayonet PrimaryDamage (one-shot kill).
 #[cfg(test)]
 pub const BAYONET_DAMAGE: f32 = 10_000.0;
-/// Bayonet AttackRange residual.
+/// Bayonet AttackRange.
 #[cfg(test)]
 pub const BAYONET_RANGE: f32 = 2.0;
 /// Bayonet DelayBetweenShots 1900ms → 57 frames @ 30 FPS.
 #[cfg(test)]
 pub const BAYONET_DELAY_FRAMES: u32 = 57;
-/// Bayonet PreAttackDelay 1400ms residual.
+/// Bayonet PreAttackDelay 1400ms.
 #[cfg(test)]
 pub const BAYONET_PRE_ATTACK_FRAMES: u32 = 42;
 
@@ -105,7 +105,7 @@ pub fn is_red_guard_machine_gun_weapon(weapon_name: &str) -> bool {
     weapon_name.eq_ignore_ascii_case(REDGUARD_MACHINE_GUN)
 }
 
-/// Combined ROF multiplier residual (HORDE * NATIONALISM when both active).
+/// Combined ROF multiplier (HORDE * NATIONALISM when both active).
 ///
 /// Nationalism only applies while in horde (C++ AIUpdate evaluateMoraleBonus).
 pub fn red_guard_rof_multiplier(in_horde: bool, has_nationalism: bool) -> f32 {
@@ -119,7 +119,7 @@ pub fn red_guard_rof_multiplier(in_horde: bool, has_nationalism: bool) -> f32 {
     rof
 }
 
-/// Delay frames residual: floor(base / ROF), min 1.
+/// Delay frames: floor(base / ROF), min 1.
 pub fn red_guard_delay_frames(in_horde: bool, has_nationalism: bool) -> u32 {
     let base = REDGUARD_BASE_DELAY_FRAMES as f32;
     let rof = red_guard_rof_multiplier(in_horde, has_nationalism);

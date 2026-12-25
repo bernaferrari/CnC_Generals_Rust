@@ -17,12 +17,12 @@ pub(super) fn default_pitch_roll_yaw_factor() -> f32 {
     2.0
 }
 
-/// C++ DEFAULT_TURN_RATE residual (radians/frame).
+/// C++ DEFAULT_TURN_RATE (radians/frame).
 pub(crate) fn default_turret_turn_rate() -> f32 {
     0.01
 }
 
-/// C++ default recenter wait residual (2 * LOGICFRAMES_PER_SECOND).
+/// C++ default recenter wait (2 * LOGICFRAMES_PER_SECOND).
 pub(crate) fn default_turret_recenter_frames() -> u32 {
     60
 }

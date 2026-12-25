@@ -81,12 +81,12 @@ impl GameLogic {
             .expect("valid explicit standalone mood fixture");
     }
 
-    /// C++ AIUpdateInterface::getMoodMatrixActionAdjustment residual.
+    /// C++ AIUpdateInterface::getMoodMatrixActionAdjustment.
     ///
     /// Uses `ai_attitude` on the object (-2 Sleep .. +2 Aggressive).
     /// Player-controlled residual always returns ACTION_OK.
 
-    /// C++ AI vision mood factor residual (AI_VISIONFACTOR_MOOD).
+    /// C++ AI vision mood factor (AI_VISIONFACTOR_MOOD).
     pub fn adjusted_vision_range_for_mood(&self, unit_id: ObjectId) -> f32 {
         self.host_adjusted_vision_range(unit_id, false)
     }
@@ -343,16 +343,16 @@ impl GameLogic {
         best.map(|(id, _)| id)
     }
 
-    /// C++ Object::setStatus(OBJECT_STATUS_REPULSOR) residual.
+    /// C++ Object::setStatus(OBJECT_STATUS_REPULSOR).
 
-    /// C++ Player::setLogicalRetaliationModeEnabled residual.
+    /// C++ Player::setLogicalRetaliationModeEnabled.
     pub fn set_logical_retaliation_mode(&mut self, player_id: u32, enabled: bool) {
         if let Some(p) = self.players.get_mut(&player_id) {
             p.logical_retaliation_mode_enabled = enabled;
         }
     }
 
-    /// C++ ActiveBody::shouldRetaliateAgainstAggressor residual.
+    /// C++ ActiveBody::shouldRetaliateAgainstAggressor.
     pub fn should_retaliate_against_aggressor(
         &self,
         victim_id: ObjectId,
@@ -413,7 +413,7 @@ impl GameLogic {
         true
     }
 
-    /// C++ ActiveBody::shouldRetaliate residual (friend unit eligibility).
+    /// C++ ActiveBody::shouldRetaliate (friend unit eligibility).
     pub fn should_retaliate_friend(&self, unit_id: ObjectId) -> bool {
         let Some(obj) = self.objects.get(&unit_id) else {
             return false;
@@ -439,7 +439,7 @@ impl GameLogic {
         obj.can_attack()
     }
 
-    /// C++ ActiveBody damage path friend retaliation residual.
+    /// C++ ActiveBody damage path friend retaliation.
     ///
     /// Nearby allied idle mobile units that can attack the damager enter
     /// GuardRetaliate (host: attack damager). Invoked even if victim died.
@@ -451,7 +451,7 @@ impl GameLogic {
             let Some(v) = self.objects.get(&victim_id) else {
                 return 0;
             };
-            // Bounding circle residual: use collision radius or default 10.
+            // Bounding circle: use collision radius or default 10.
             let r = if v.is_kind_of(KindOf::Structure) {
                 40.0
             } else {
@@ -496,7 +496,7 @@ impl GameLogic {
                 CanAttackResult::Possible | CanAttackResult::PossibleAfterMoving => {}
                 _ => continue,
             }
-            // C++ aiGuardRetaliate residual.
+            // C++ aiGuardRetaliate.
             if let Some(friend) = self.objects.get_mut(&fid) {
                 let anchor = friend.get_position();
                 friend.begin_guard_retaliate(

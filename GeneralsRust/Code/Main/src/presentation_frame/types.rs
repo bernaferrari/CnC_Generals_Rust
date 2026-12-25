@@ -4,16 +4,16 @@ use super::*;
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct PresentationCanMakeCameo {
     pub template_name: String,
-    /// C++ CanMakeType ordinal residual (CANMAKE_*).
+    /// C++ CanMakeType ordinal (CANMAKE_*).
     pub can_make: u32,
     /// Local player's current quote, including production modifiers and handicap.
     #[serde(default)]
     pub build_cost: Option<u32>,
     /// True when CANMAKE_OK residual.
     pub available: bool,
-    /// Optional HelpBox status message residual (None when OK / silent statuses).
+    /// Optional HelpBox status message (None when OK / silent statuses).
     pub help_status: Option<String>,
-    /// C++ ThingTemplate::getBuildable() NO / ONLY_BY_AI hide residual.
+    /// C++ ThingTemplate::getBuildable() NO / ONLY_BY_AI hide.
     #[serde(default)]
     pub buildable_hidden: bool,
 }
@@ -26,7 +26,7 @@ pub struct PresentationProductionItem {
     #[serde(skip)]
     pub(crate) runtime_entry_identity: u64,
     pub template_name: String,
-    /// Absolute research/build progress seconds residual.
+    /// Absolute research/build progress seconds.
     pub progress: f32,
     pub total_time: f32,
     pub cost_supplies: u32,
@@ -79,7 +79,7 @@ impl PresentationVeterancy {
         }
     }
 
-    /// GameWorld entity veterancy_ordinal residual.
+    /// GameWorld entity veterancy_ordinal.
     #[inline]
     pub fn from_ordinal(ord: u8) -> Self {
         match ord {
@@ -90,7 +90,7 @@ impl PresentationVeterancy {
         }
     }
 
-    /// C++ ControlBar portrait chevron image residual (SSChevron*).
+    /// C++ ControlBar portrait chevron image (SSChevron*).
     pub fn chevron_overlay(self) -> Option<&'static str> {
         match self {
             Self::Rookie => None,
@@ -101,7 +101,7 @@ impl PresentationVeterancy {
     }
 }
 
-/// Snapshot-owned object kind residual (host ObjectType).
+/// Snapshot-owned object kind (host ObjectType).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum PresentationObjectType {
     Infantry,
@@ -128,7 +128,7 @@ impl PresentationObjectType {
     }
 }
 
-/// Snapshot-owned structure kind residual (host BuildingType).
+/// Snapshot-owned structure kind (host BuildingType).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum PresentationBuildingType {
     CommandCenter,
@@ -166,7 +166,7 @@ impl PresentationBuildingType {
         }
     }
 
-    /// GameWorld entity building_type_ordinal residual (255 = none).
+    /// GameWorld entity building_type_ordinal (255 = none).
     #[inline]
     pub fn from_ordinal(ord: u8) -> Option<Self> {
         match ord {
@@ -325,10 +325,10 @@ pub struct RenderableObjectData {
     pub team_color: [f32; 4],
     pub position: Vec3,
     pub orientation: f32,
-    /// C++ FloatUpdate yaw residual (radians).
+    /// C++ FloatUpdate yaw (radians).
     #[serde(default)]
     pub float_yaw: f32,
-    /// C++ FloatUpdate pitch residual (radians).
+    /// C++ FloatUpdate pitch (radians).
     #[serde(default)]
     pub float_pitch: f32,
     /// C++ FloatUpdate `m_enabled`: the hull is snapped to the water surface.
@@ -341,7 +341,7 @@ pub struct RenderableObjectData {
     /// Logic frame the authored lifetime or slow death removes the object.
     #[serde(default)]
     pub float_sink_until: Option<u32>,
-    /// C++ ToppleUpdate lean residual (radians fallen about fall axis).
+    /// C++ ToppleUpdate lean (radians fallen about fall axis).
     #[serde(default)]
     pub topple_lean_radians: f32,
     /// Share of a tree turned to ash that has blown away.
@@ -356,7 +356,7 @@ pub struct RenderableObjectData {
     /// Separate from the topple lean so it never selects TOPPLED art.
     #[serde(default, rename = "collapse_lean")]
     pub local_lean: [f32; 2],
-    /// C++ `Drawable::setShadowsEnabled` residual.
+    /// C++ `Drawable::setShadowsEnabled`.
     #[serde(default = "default_shadows_enabled")]
     pub shadows_enabled: bool,
     /// Template `Shadow` bits (C++ `ObjectShadowType`, SHADOW_VOLUME etc.).
@@ -368,7 +368,7 @@ pub struct RenderableObjectData {
     pub shadow_size_x: f32,
     #[serde(skip)]
     pub(crate) shadow_receiver: super::shadow::ShadowReceiver,
-    /// C++ `Drawable` terrain-decal type residual.
+    /// C++ `Drawable` terrain-decal type.
     #[serde(default = "default_terrain_decal_none")]
     pub terrain_decal_type: u8,
     #[serde(default)]
@@ -377,13 +377,13 @@ pub struct RenderableObjectData {
     pub terrain_decal_opacity: f32,
     /// Current movement order destination (host Movement::target_position).
     pub move_destination: Option<Vec3>,
-    /// Host Object::target_location residual (script/order point).
+    /// Host Object::target_location (script/order point).
     pub target_location: Option<Vec3>,
-    /// Host guard_target residual.
+    /// Host guard_target.
     pub guard_target: Option<ObjectId>,
-    /// Host ObjectStatus::using_ability residual.
+    /// Host ObjectStatus::using_ability.
     pub using_ability: bool,
-    /// Host ObjectStatus::airborne_target residual.
+    /// Host ObjectStatus::airborne_target.
     pub airborne_target: bool,
     /// producer/slaver residual for IgnoredInGui mouseover remap.
     #[serde(default)]
@@ -396,9 +396,9 @@ pub struct RenderableObjectData {
     pub show_healing: bool,
     #[serde(default)]
     pub healing_icon_type: u8,
-    /// C++ OBJECT_STATUS_PARACHUTING residual.
+    /// C++ OBJECT_STATUS_PARACHUTING.
     pub parachuting: bool,
-    /// C++ parachute open residual (false + parachuting => FREEFALL).
+    /// C++ parachute open (false + parachuting => FREEFALL).
     pub parachute_open: bool,
     /// C++ `TheKey_objectWeather` (0 follow map, 1 force normal, 2 force snow).
     #[serde(default)]
@@ -407,33 +407,33 @@ pub struct RenderableObjectData {
     #[serde(default)]
     pub object_time: i32,
 
-    /// C++ CAPTURED model-condition residual.
+    /// C++ CAPTURED model-condition.
     pub captured: bool,
-    /// C++ prone residual (Infantry goProne timer).
+    /// C++ prone (Infantry goProne timer).
     pub prone: bool,
     /// C++ Drawable emoticon residual name.
     pub emoticon_name: String,
     /// Remaining logic frames for emoticon.
     pub emoticon_frames_left: i32,
-    /// C++ AIUpdateInterface::setSurrendered residual.
+    /// C++ AIUpdateInterface::setSurrendered.
     pub is_surrendered: bool,
-    /// C++ Object::m_formationID residual (0 = none).
+    /// C++ Object::m_formationID (0 = none).
     pub formation_id: u32,
-    /// C++ Object::m_formationOffset residual.
+    /// C++ Object::m_formationOffset.
     pub formation_offset: glam::Vec2,
-    /// C++ OVER_WATER model condition residual (hover craft / water).
+    /// C++ OVER_WATER model condition (hover craft / water).
     pub over_water: bool,
     /// MOVING/ATTACKING via name-table helpers.
     /// FRONTCRUSHED/BACKCRUSHED/PREORDER/USER_1/USER_2 residual.
-    /// Multi-door DOOR_2..4 banks + SMOLDERING residual.
+    /// Multi-door DOOR_2..4 banks + SMOLDERING.
     /// Stamp STUNNED_FLAILING / SECOND_LIFE / POST_COLLAPSE / SPECIAL_DAMAGED.
-    /// C++ terrain cell cliff residual.
+    /// C++ terrain cell cliff.
     pub cell_is_cliff: bool,
-    /// C++ terrain cell underwater residual.
+    /// C++ terrain cell underwater.
     pub cell_is_underwater: bool,
-    /// Host movement max speed residual.
+    /// Host movement max speed.
     pub move_max_speed: f32,
-    /// Host velocity residual.
+    /// Host velocity.
     pub velocity: Vec3,
     /// Enhanced presentation paces walk clips authored without
     /// DistanceCovered by ground speed; Classic keeps the fixed HAnim rate.
@@ -441,30 +441,30 @@ pub struct RenderableObjectData {
     pub stride_from_speed: bool,
     #[serde(default)]
     pub stride_speed: Option<f32>,
-    /// Host AI state ordinal residual.
+    /// Host AI state ordinal.
     pub ai_state_ordinal: u8,
     /// Attack target object id when set.
     pub attack_target: Option<ObjectId>,
-    /// Path waypoints residual (capped) for line pack / debug draw.
+    /// Path waypoints (capped) for line pack / debug draw.
     pub path_waypoints: std::sync::Arc<[Vec3]>,
-    /// Host movement path length residual.
+    /// Host movement path length.
     pub path_len: u16,
-    /// Host movement current path index residual.
+    /// Host movement current path index.
     pub path_index: u16,
-    /// Host occupant_count residual (transport/contain).
+    /// Host occupant_count (transport/contain).
     pub occupant_count: u16,
     /// C++ `getRappellerCount` (`ControlBarCommand.cpp:972-987`): contained
     /// live occupants carrying `KINDOF_CAN_RAPPEL`.
     #[serde(default)]
     pub rappeller_count: u16,
-    /// Structure production queue residual (empty for non-buildings).
+    /// Structure production queue (empty for non-buildings).
     pub production_queue: Vec<PresentationProductionItem>,
-    /// Host BuildingData production pause residual.
+    /// Host BuildingData production pause.
     #[serde(default)]
     pub production_paused: bool,
-    /// Structure rally point residual.
+    /// Structure rally point.
     pub rally_point: Option<Vec3>,
-    /// Guard position residual (units).
+    /// Guard position (units).
     pub guard_position: Option<Vec3>,
     /// Contained unit ids (garrison / transport residual, capped).
     pub garrisoned_units: Vec<ObjectId>,
@@ -482,9 +482,9 @@ pub struct RenderableObjectData {
 
     /// Max garrison slots (0 = not a container).
     pub max_garrison: usize,
-    /// Structure/unit power provided residual.
+    /// Structure/unit power provided.
     pub power_provided: i32,
-    /// Structure/unit power consumed residual.
+    /// Structure/unit power consumed.
     pub power_consumed: i32,
     /// Host Object::stored_resources.supplies residual (supply center / drop zone).
     pub stored_supplies: u32,
@@ -544,7 +544,7 @@ pub struct RenderableObjectData {
     pub health_current: f32,
     pub health_max: f32,
     pub selected: bool,
-    /// C++ OBJECT_STATUS_DEPLOYED residual.
+    /// C++ OBJECT_STATUS_DEPLOYED.
     pub is_deployed: bool,
     /// C++ Drawable selection flash envelope residual frames.
     pub selection_flash_remaining: u32,
@@ -556,11 +556,11 @@ pub struct RenderableObjectData {
     /// C++ InGameUI::removeIdleWorker receipt frozen for idle-worker queries.
     #[serde(default)]
     pub idle_worker_removed: bool,
-    /// C++ ModelConditionFlags residual (ALLOW_SURRENDER-off bit layout, low 128).
+    /// C++ ModelConditionFlags (ALLOW_SURRENDER-off bit layout, low 128).
     pub model_condition_bits: u128,
-    /// C++ RadarUpdate m_radarActive residual.
+    /// C++ RadarUpdate m_radarActive.
     pub radar_active: bool,
-    /// C++ RadarUpdate m_extendComplete residual.
+    /// C++ RadarUpdate m_extendComplete.
     pub radar_extend_complete: bool,
     /// C++ ProductionUpdate door residual phase (0 idle .. 3 closing).
     pub production_door_phase: u8,
@@ -572,13 +572,13 @@ pub struct RenderableObjectData {
     /// C++ BoneFXDamage / BoneFXUpdate residual FXList name.
     #[serde(default)]
     pub bone_fx_name: Option<String>,
-    /// C++ TINT_STATUS_POISONED residual.
+    /// C++ TINT_STATUS_POISONED.
     #[serde(default)]
     pub poison_tinted: bool,
-    /// C++ UNDETECTED_DEFECTOR residual.
+    /// C++ UNDETECTED_DEFECTOR.
     #[serde(default)]
     pub undetected_defector: bool,
-    /// C++ DefectionHelper selection flash residual.
+    /// C++ DefectionHelper selection flash.
     #[serde(default)]
     pub defector_flash: bool,
     /// C++ FXListDie death FX residual name.
@@ -593,7 +593,7 @@ pub struct RenderableObjectData {
     /// Site referenced by this builder in the same presentation snapshot.
     #[serde(default)]
     pub dozer_build_target: Option<ObjectId>,
-    /// Construction progress 0..1 residual (structures / dozer builds).
+    /// Construction progress 0..1 (structures / dozer builds).
     pub construction_percent: f32,
     /// OCL timer residual seconds (ControlBar OclTimer dual path).
     pub ocl_timer_seconds: u32,
@@ -612,19 +612,19 @@ pub struct RenderableObjectData {
     pub selectable: bool,
     /// C++ RebuildHole residual frozen for presentation/UI.
     pub is_rebuild_hole: bool,
-    /// C++ RebuildHoleBehavior m_rebuildTemplate residual.
+    /// C++ RebuildHoleBehavior m_rebuildTemplate.
     #[serde(default)]
     pub rebuild_template_name: String,
-    /// Host rebuild_ready_frame residual.
+    /// Host rebuild_ready_frame.
     #[serde(default)]
     pub rebuild_ready_frame: u32,
-    /// RebuildHoleBehavior m_spawnerID residual.
+    /// RebuildHoleBehavior m_spawnerID.
     #[serde(default)]
     pub rebuild_spawner_id: Option<ObjectId>,
-    /// RebuildHoleBehavior m_workerID residual.
+    /// RebuildHoleBehavior m_workerID.
     #[serde(default)]
     pub rebuild_worker_id: Option<ObjectId>,
-    /// RebuildHoleBehavior m_reconstructingID residual.
+    /// RebuildHoleBehavior m_reconstructingID.
     #[serde(default)]
     pub rebuild_reconstructing_id: Option<ObjectId>,
     /// C++ OBJECT_STATUS_RECONSTRUCTING residual frozen for presentation.
@@ -637,27 +637,27 @@ pub struct RenderableObjectData {
     /// Exact controller of a manned vehicle eligible to receive pilot XP.
     #[serde(default)]
     pub pilot_promotion_target_owner: Option<u32>,
-    /// Experience points residual (display / debug).
+    /// Experience points (display / debug).
     pub experience_points: f32,
-    /// Host ObjectStatus::moving residual.
+    /// Host ObjectStatus::moving.
     pub moving: bool,
-    /// Host ObjectStatus::attacking residual.
+    /// Host ObjectStatus::attacking.
     pub attacking: bool,
-    /// Host ObjectStatus::is_firing_weapon residual.
+    /// Host ObjectStatus::is_firing_weapon.
     pub is_firing_weapon: bool,
-    /// Host ObjectStatus::is_aiming_weapon residual.
+    /// Host ObjectStatus::is_aiming_weapon.
     pub is_aiming_weapon: bool,
-    /// Host ObjectStatus::disabled_emp residual.
+    /// Host ObjectStatus::disabled_emp.
     pub disabled_emp: bool,
     /// C++ KINDOF_PRODUCED_AT_HELIPAD keeps vehicle animation running under disable.
     #[serde(default)]
     pub produced_at_helipad: bool,
-    /// Host ObjectStatus::disabled_paralyzed residual.
+    /// Host ObjectStatus::disabled_paralyzed.
     pub disabled_paralyzed: bool,
-    /// Host ObjectStatus::disabled_underpowered residual.
+    /// Host ObjectStatus::disabled_underpowered.
     #[serde(default)]
     pub disabled_underpowered: bool,
-    /// Host ObjectStatus::disabled_hacked residual.
+    /// Host ObjectStatus::disabled_hacked.
     #[serde(default)]
     pub disabled_hacked: bool,
     pub disabled_unmanned: bool,
@@ -676,12 +676,12 @@ pub struct RenderableObjectData {
     /// C++ OBJECT_STATUS_SCRIPT_DISABLED residual for ControlBar hide.
     #[serde(default)]
     pub disabled_script_disabled: bool,
-    /// C++ HackInternetAIInterface::isHackingPackingOrUnpacking residual.
+    /// C++ HackInternetAIInterface::isHackingPackingOrUnpacking.
     #[serde(default)]
     pub hacking_packing_or_unpacking: bool,
-    /// Host ObjectStatus::weapons_jammed residual.
+    /// Host ObjectStatus::weapons_jammed.
     pub weapons_jammed: bool,
-    /// Host ObjectStatus::masked residual.
+    /// Host ObjectStatus::masked.
     pub masked: bool,
     /// C++ KINDOF_UNATTACKABLE victim override.  This deliberately lives
     /// outside the compact 32-bit KindOf mirror so the existing bit layout
@@ -702,16 +702,16 @@ pub struct RenderableObjectData {
     /// Physical crate-click routing uses this instead of a template name.
     #[serde(default)]
     pub is_crate: bool,
-    /// C++ `Object::isSalvageCrate` / host money-crate salvage residual.
+    /// C++ `Object::isSalvageCrate` / host money-crate salvage.
     #[serde(default)]
     pub is_salvage_crate: bool,
-    /// Host ObjectStatus::ignoring_stealth residual.
+    /// Host ObjectStatus::ignoring_stealth.
     pub ignoring_stealth: bool,
-    /// Host ObjectStatus::repulsor residual.
+    /// Host ObjectStatus::repulsor.
     pub repulsor: bool,
-    /// C++ OBJECT_STATUS_STEALTHED residual.
+    /// C++ OBJECT_STATUS_STEALTHED.
     pub stealthed: bool,
-    /// C++ OBJECT_STATUS_DETECTED residual.
+    /// C++ OBJECT_STATUS_DETECTED.
     pub detected: bool,
     /// Stealthed && !detected && !disguised (not a legal auto-target).
     pub effectively_stealthed: bool,
@@ -735,67 +735,67 @@ pub struct RenderableObjectData {
     pub disabled: bool,
     /// Container residual when this unit is inside another object.
     pub contained_by: Option<ObjectId>,
-    /// Force-attack order residual.
+    /// Force-attack order.
     pub force_attack: bool,
-    /// Primary weapon present residual.
+    /// Primary weapon present.
     pub has_weapon: bool,
-    /// Primary weapon range residual (0 when unarmed).
+    /// Primary weapon range (0 when unarmed).
     pub weapon_range: f32,
-    /// Primary weapon damage residual (0 when unarmed).
+    /// Primary weapon damage (0 when unarmed).
     pub weapon_damage: f32,
-    /// Primary weapon min range residual.
+    /// Primary weapon min range.
     pub weapon_min_range: f32,
-    /// Primary weapon reload time residual (seconds-ish).
+    /// Primary weapon reload time (seconds-ish).
     pub weapon_reload_time: f32,
-    /// Primary weapon ammo residual (`u32::MAX` = unlimited).
+    /// Primary weapon ammo (`u32::MAX` = unlimited).
     pub weapon_ammo: u32,
     /// Exact per-slot clip pairs for the C++ W3D projectile-bone feedback
     /// path. Older saved presentation frames contain no such vector and
     /// therefore fail closed with no dynamic projectile directives.
     #[serde(default)]
     pub projectile_clip_statuses: [Option<PresentationProjectileClipStatus>; 3],
-    /// C++ getAmmoPipShowingInfo residual (0 = no ShowsAmmoPips weapon).
+    /// C++ getAmmoPipShowingInfo (0 = no ShowsAmmoPips weapon).
     pub ammo_pip_total: u32,
     /// Remaining rounds for the ShowsAmmoPips weapon.
     pub ammo_pip_full: u32,
-    /// C++ getMostPercentReadyToFireAnyWeapon residual (0..100).
+    /// C++ getMostPercentReadyToFireAnyWeapon (0..100).
     pub weapon_ready_percent: u32,
-    /// Primary weapon air/ground targeting residual.
+    /// Primary weapon air/ground targeting.
     pub weapon_can_target_air: bool,
     pub weapon_can_target_ground: bool,
-    /// Primary weapon projectile speed residual.
+    /// Primary weapon projectile speed.
     pub weapon_projectile_speed: f32,
-    /// Host armed_riders_upgrade_weapon_set residual.
+    /// Host armed_riders_upgrade_weapon_set.
     pub armed_riders_upgrade_weapon_set: bool,
-    /// Host weapon_set_player_upgrade residual.
+    /// Host weapon_set_player_upgrade.
     pub weapon_set_player_upgrade: bool,
-    /// C++ ARMORSET_SECOND_LIFE / battle bus second life residual.
+    /// C++ ARMORSET_SECOND_LIFE / battle bus second life.
     pub second_life: bool,
-    /// C++ front crushed residual.
+    /// C++ front crushed.
     pub front_crushed: bool,
-    /// C++ back crushed residual.
+    /// C++ back crushed.
     pub back_crushed: bool,
-    /// Host model-condition USER_1 residual.
+    /// Host model-condition USER_1.
     pub user_1: bool,
-    /// Host model-condition USER_2 residual.
+    /// Host model-condition USER_2.
     pub user_2: bool,
-    /// C++ weapon_crate_upgrade residual (0/1/2).
+    /// C++ weapon_crate_upgrade (0/1/2).
     pub weapon_crate_upgrade: u8,
-    /// C++ armor_crate_upgrade residual (0/1/2).
+    /// C++ armor_crate_upgrade (0/1/2).
     pub armor_crate_upgrade: u8,
-    /// C++ EnemyNearUpdate model_enemy_near residual.
+    /// C++ EnemyNearUpdate model_enemy_near.
     pub enemy_near: bool,
-    /// C++ armed riders / ARMED model residual.
+    /// C++ armed riders / ARMED model.
     pub armed: bool,
-    /// CamoNetting StealthLook ordinal residual (0..5).
+    /// CamoNetting StealthLook ordinal (0..5).
     pub camo_stealth_look: u8,
-    /// Bomb-truck disguise template residual.
+    /// Bomb-truck disguise template.
     pub disguise_as_template: Option<String>,
     /// Apparent team while disguised.
     pub disguise_as_team: Option<Team>,
-    /// C++ OBJECT_STATUS_DISGUISED residual.
+    /// C++ OBJECT_STATUS_DISGUISED.
     pub disguised: bool,
-    /// Host ObjectStatus::disabled_subdued residual.
+    /// Host ObjectStatus::disabled_subdued.
     pub disabled_subdued: bool,
     pub is_carbomb: bool,
     /// C++ WEAPONSET_CARBOMB residual for the local-player CarBomb icon.
@@ -809,62 +809,62 @@ pub struct RenderableObjectData {
     /// C++ StickyBombUpdate countdown residual in whole seconds.
     #[serde(default)]
     pub bomb_timer_seconds: u32,
-    /// Host ObjectStatus::hijacked residual.
+    /// Host ObjectStatus::hijacked.
     pub hijacked: bool,
-    /// C++ StealthUpdate disguise transition opacity residual (0..1).
+    /// C++ StealthUpdate disguise transition opacity (0..1).
     pub disguise_transition_opacity: f32,
-    /// Stealth detector range residual (0 = none).
+    /// Stealth detector range (0 = none).
     pub detection_range: f32,
-    /// Host detection_rate_frames residual (0 = continuous).
+    /// Host detection_rate_frames (0 = continuous).
     pub detection_rate_frames: u32,
-    /// Host innate_stealth residual.
+    /// Host innate_stealth.
     pub innate_stealth: bool,
-    /// Host weapon_bonus_frenzy_until_frame residual.
+    /// Host weapon_bonus_frenzy_until_frame.
     pub weapon_bonus_frenzy_until_frame: u32,
-    /// Host continuous_fire_consecutive residual.
+    /// Host continuous_fire_consecutive.
     pub continuous_fire_consecutive: u16,
-    /// Host continuous_fire_coast_until_frame residual.
+    /// Host continuous_fire_coast_until_frame.
     pub continuous_fire_coast_until_frame: u32,
-    /// Host battle_plan_sight_scalar_applied residual (1.0 = none).
+    /// Host battle_plan_sight_scalar_applied (1.0 = none).
     pub battle_plan_sight_scalar_applied: f32,
-    /// Special power ready residual (superweapon / hero ability).
+    /// Special power ready (superweapon / hero ability).
     pub special_power_ready: bool,
     /// Exact parsed SpecialPower module states keyed by canonical template name.
     /// Command buttons must use these instead of the compatibility aggregate.
     #[serde(default)]
     pub special_power_module_states: std::sync::Arc<[generals_presentation::SpecialPowerModulePresentationState]>,
-    /// Special power full cooldown seconds residual.
+    /// Special power full cooldown seconds.
     pub special_power_cooldown: f32,
-    /// Special power remaining cooldown seconds residual.
+    /// Special power remaining cooldown seconds.
     pub special_power_cooldown_remaining: f32,
-    /// Host ObjectType residual (UI / command set feed).
+    /// Host ObjectType (UI / command set feed).
     pub object_type: PresentationObjectType,
-    /// Applied upgrade tags residual (capped, sorted).
+    /// Applied upgrade tags (capped, sorted).
     pub applied_upgrades: std::sync::Arc<[String]>,
     /// C++ `ThingTemplate::m_upgradeCameoUpgradeNames` (`UpgradeCameo1..5`).
     #[serde(default)]
     pub upgrade_cameo_names: std::sync::Arc<[String; 5]>,
-    /// C++ SubObjectsUpgrade show/hide residual (Bombload / BombWing).
+    /// C++ SubObjectsUpgrade show/hide (Bombload / BombWing).
     /// Reveal halfpoint `forceRefreshSubObjectUpgradeStatus` rebuilds this
     /// after the disguise drawable discarded the previous W3D children.
     #[serde(default)]
     pub sub_object_visibility: crate::game_logic::host_sub_objects_upgrade::HostSubObjectVisibility,
 
-    /// Secondary weapon present residual.
+    /// Secondary weapon present.
     pub has_secondary_weapon: bool,
-    /// Secondary weapon range residual (0 when none).
+    /// Secondary weapon range (0 when none).
     pub secondary_weapon_range: f32,
-    /// Secondary weapon damage residual (0 when none).
+    /// Secondary weapon damage (0 when none).
     pub secondary_weapon_damage: f32,
-    /// Host turret yaw residual (degrees).
+    /// Host turret yaw (degrees).
     pub turret_angle_deg: f32,
-    /// Host turret pitch residual (degrees).
+    /// Host turret pitch (degrees).
     pub turret_pitch_deg: f32,
     /// C++ `getTurretRotAndPitch(TURRET_ALT)` yaw (degrees); 0 with no alt TurretAI.
     pub alt_turret_angle_deg: f32,
     /// C++ `getTurretRotAndPitch(TURRET_ALT)` pitch (degrees); 0 with no alt TurretAI.
     pub alt_turret_pitch_deg: f32,
-    /// Host turret idle-scan residual.
+    /// Host turret idle-scan.
     pub turret_idle_scanning: bool,
     /// Host weapon-bonus residual flags (presentation UI/FX).
     pub weapon_bonus_enthusiastic: bool,
@@ -873,34 +873,34 @@ pub struct RenderableObjectData {
     pub weapon_bonus_nationalism: bool,
     pub weapon_bonus_frenzy: bool,
     pub weapon_bonus_frenzy_level: u8,
-    /// Host battle-plan weapon-bonus residual (Strategy Center).
+    /// Host battle-plan weapon-bonus (Strategy Center).
     pub weapon_bonus_battle_plan_bombardment: bool,
     pub weapon_bonus_battle_plan_hold_the_line: bool,
     pub weapon_bonus_battle_plan_search_and_destroy: bool,
-    /// Host continuous-fire residual (gattling spin-up).
+    /// Host continuous-fire (gattling spin-up).
     pub continuous_fire_level: u8,
-    /// Host faerie_fire_until_frame residual.
+    /// Host faerie_fire_until_frame.
     pub faerie_fire_until_frame: u32,
-    /// Host hive slave residual (Stinger Site etc.).
-    /// Host AI attitude residual.
+    /// Host hive slave (Stinger Site etc.).
+    /// Host AI attitude.
     pub ai_attitude: i8,
-    /// Host camo friendly opacity residual.
+    /// Host camo friendly opacity.
     pub camo_friendly_opacity: f32,
-    /// Host vision_spied_mask residual.
+    /// Host vision_spied_mask.
     pub vision_spied_mask: u32,
-    /// Host Object::vision_range residual.
+    /// Host Object::vision_range.
     #[serde(default)]
     pub vision_range: f32,
-    /// Host Object::shroud_clearing_range residual.
+    /// Host Object::shroud_clearing_range.
     #[serde(default)]
     pub shroud_clearing_range: f32,
-    /// Host Object::crusher_level residual.
+    /// Host Object::crusher_level.
     #[serde(default)]
     pub crusher_level: u8,
-    /// Host Object::crushable_level residual.
+    /// Host Object::crushable_level.
     #[serde(default)]
     pub crushable_level: u8,
-    /// Host cheer_timer residual.
+    /// Host cheer_timer.
     pub cheer_timer: f32,
     /// Host transport-kind residual markers.
     pub is_humvee_transport: bool,
@@ -952,55 +952,55 @@ pub struct RenderableObjectData {
     pub passengers_allowed_to_fire: bool,
     pub display_name: String,
     pub demo_suicided_detonating: bool,
-    /// Host turret_holding residual.
+    /// Host turret_holding.
     pub turret_holding: bool,
-    /// Host last_damage_source residual (0 = none).
+    /// Host last_damage_source (0 = none).
     pub last_damage_source_host: u32,
-    /// Host Object::command_set_override residual (empty = template default).
+    /// Host Object::command_set_override (empty = template default).
     pub command_set_override: String,
     /// Effective command-set name freeze (override or ThingFactory template).
     pub command_set_name: String,
-    /// Host Object::is_detector residual.
+    /// Host Object::is_detector.
     pub is_detector: bool,
-    /// Host Object::active_weapon_slot residual.
+    /// Host Object::active_weapon_slot.
     pub active_weapon_slot: u8,
-    /// C++ WeaponFireStatus ordinal residual (Ready/OutOfAmmo/Between/Reload/PreAttack).
+    /// C++ WeaponFireStatus ordinal (Ready/OutOfAmmo/Between/Reload/PreAttack).
     pub weapon_fire_status: u8,
-    /// C++ loco/AI panicking residual.
+    /// C++ loco/AI panicking.
     pub is_panicking: bool,
-    /// C++ moving_backwards residual.
+    /// C++ moving_backwards.
     pub moving_backwards: bool,
-    /// Host Object::overcharge_enabled residual.
+    /// Host Object::overcharge_enabled.
     pub overcharge_enabled: bool,
     /// Frozen typed OverchargeBehavior authority.  The command strip uses
     /// this snapshot fact only for presentation; CommandExecutor repeats the
     /// metadata validation on the live ThingTemplate.
     #[serde(default)]
     pub can_toggle_overcharge: bool,
-    /// C++ shockwave airborne residual.
+    /// C++ shockwave airborne.
     pub shock_was_airborne: bool,
-    /// C++ shock allow bounce residual.
+    /// C++ shock allow bounce.
     pub shock_allow_bounce: bool,
-    /// C++ shock grounded-once residual.
+    /// C++ shock grounded-once.
     pub shock_grounded_once: bool,
     /// Remaining shock stun frames.
     pub shock_stun_frames: u32,
-    /// C++ PowerPlantUpdate m_extended residual.
+    /// C++ PowerPlantUpdate m_extended.
     pub power_plant_rods_extended: bool,
     /// Frame when rods finish upgrading (0 idle).
     pub power_plant_rods_done_frame: u32,
     /// Jet slow-death residual active.
     pub jet_slow_death_active: bool,
-    /// C++ AnimationSteeringUpdate turn anim ordinal residual
+    /// C++ AnimationSteeringUpdate turn anim ordinal
     /// (0 invalid, 1 CTR, 2 CTL, 3 LTC, 4 RTC).
     pub anim_steer_turn: u8,
-    /// Host Object::show_health_bar residual.
+    /// Host Object::show_health_bar.
     pub show_health_bar: bool,
-    /// Host Object::guard_radius residual.
+    /// Host Object::guard_radius.
     pub guard_radius: f32,
     /// Mine / demo-trap residual present.
     pub has_mine: bool,
-    /// Host ThingTemplate KindOf set residual (sorted, capped).
+    /// Host ThingTemplate KindOf set (sorted, capped).
     /// Lets ControlBar / unit_control classify without live template re-read.
     pub kind_of: std::sync::Arc<Vec<crate::game_logic::KindOf>>,
     pub is_structure: bool,
@@ -1024,7 +1024,7 @@ pub struct RenderableObjectData {
     /// submits this whole list without deduplicating same-name modules.
     #[serde(default)]
     pub draw_models: std::sync::Arc<[crate::assets::AuthoredDrawModel]>,
-    /// Mesh scale residual (Object INI Scale; common combat units retail **1.0**).
+    /// Mesh scale (Object INI Scale; common combat units retail **1.0**).
     /// Snapshot-owned so the unit mesh pass does not re-read live template Scale.
     /// Fail-closed: not full draw-scale bone / animation scale matrix.
     pub mesh_scale: f32,
@@ -1072,22 +1072,22 @@ pub struct RenderableObjectData {
     // would leave the decoder reading past the end of the row.
     #[serde(default)]
     pub(crate) surface_contact: Option<super::surface_contact::SurfaceContact>,
-    /// C++ Drawable fadeIn/fadeOut residual (0 none, 1 in, 2 out).
+    /// C++ Drawable fadeIn/fadeOut (0 none, 1 in, 2 out).
     #[serde(default)]
     pub drawable_fade_mode: u8,
     /// Logic frame when the current Drawable fade started.
     #[serde(default)]
     pub drawable_fade_start_frame: u32,
-    /// C++ `m_timeToFade` residual (logic frames).
+    /// C++ `m_timeToFade` (logic frames).
     #[serde(default)]
     pub drawable_fade_frames: u32,
-    /// C++ TINT_STATUS_GAINING_SUBDUAL_DAMAGE residual (`subdual_damage > 0`).
+    /// C++ TINT_STATUS_GAINING_SUBDUAL_DAMAGE (`subdual_damage > 0`).
     #[serde(default)]
     pub gaining_subdual: bool,
-    /// C++ `Drawable::m_explicitOpacity` residual.
+    /// C++ `Drawable::m_explicitOpacity`.
     #[serde(default = "default_one_f32_presentation")]
     pub drawable_explicit_opacity: f32,
-    /// C++ `Drawable::m_secondMaterialPassOpacity` residual.
+    /// C++ `Drawable::m_secondMaterialPassOpacity`.
     #[serde(default)]
     pub camo_heat_vision_opacity: f32,
     /// Actual source KINDOF_REJECT_UNMANNED; not encoded in the compact kind bank.

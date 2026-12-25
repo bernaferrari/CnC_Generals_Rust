@@ -3,7 +3,7 @@ use super::*;
 
 impl GameLogic {
     // -----------------------------------------------------------------------
-    // China FireWall / Firestorm residual (Dragon Tank FIRE_WEAPON secondary)
+    // China FireWall / Firestorm (Dragon Tank FIRE_WEAPON secondary)
     // Fail-closed: not full OCL FireWallSegment / InchForwardLocomotor / projectile stream.
     // -----------------------------------------------------------------------
 
@@ -13,7 +13,7 @@ impl GameLogic {
     }
 
     #[cfg(test)]
-    /// Activate China FireWall residual: line of fire damage zones from caster
+    /// Activate China FireWall: line of fire damage zones from caster
     /// toward `target_position` (retail DragonTankFireWallWeapon → OCL_FireWallSegment).
     ///
     /// Fail-closed: not full projectile stream / InchForwardLocomotor crawl /
@@ -138,7 +138,7 @@ impl GameLogic {
     }
 
     #[cfg(test)]
-    /// Advance FireWall residual: apply periodic flame damage along active segments.
+    /// Advance FireWall: apply periodic flame damage along active segments.
     pub(in crate::game_logic) fn update_firewalls(&mut self) -> generals_sim::GameLogicResult<()> {
         self.update_firewalls_with_effects(&mut Default::default())
     }
@@ -223,7 +223,7 @@ impl GameLogic {
     }
 
     // -----------------------------------------------------------------------
-    // China Inferno Cannon residual (FireFieldSmall DoT on shell impact)
+    // China Inferno Cannon (FireFieldSmall DoT on shell impact)
     // Fail-closed: not full InfernoTankShell projectile / OCL_FireFieldSmall object spawn.
     // -----------------------------------------------------------------------
 
@@ -285,7 +285,7 @@ impl GameLogic {
         // No shooter muzzle at impact (C++ FireFX is fire-time
         // only; impact presentation is OCL_FireFieldSmall below).
 
-        // OCL_FireFieldSmall / FireFieldUpgradedSmall object residual.
+        // OCL_FireFieldSmall / FireFieldUpgradedSmall object.
         let _ = self.spawn_inferno_fire_field_object_with_effects(
             id,
             impact,
@@ -299,7 +299,7 @@ impl GameLogic {
     }
 
     #[cfg(test)]
-    /// C++ OCL_FireFieldSmall CreateObject FireFieldSmall residual.
+    /// C++ OCL_FireFieldSmall CreateObject FireFieldSmall.
     pub fn spawn_inferno_fire_field_object(
         &mut self,
         zone_id: u32,

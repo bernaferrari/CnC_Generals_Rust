@@ -1,9 +1,9 @@
-//! Host America Paradrop / Airborne special-power residual.
+//! Host America Paradrop / Airborne special-power.
 //!
 //! queues a drop at the target location. After a flight/approach delay,
 //! infantry units spawn near the target (line formation residual).
 //!
-//! - Special power residual: SuperweaponParadropAmerica ReloadTime **240000**ms → **7200**f,
+//! - Special power: SuperweaponParadropAmerica ReloadTime **240000**ms → **7200**f,
 //!   RadiusCursor **50**, RequiredScience **SCIENCE_Paradrop1**, SharedSyncedTimer **Yes**.
 //! - Payload residual: SUPERWEAPON_Paradrop1 → AmericaInfantryRanger × **5**,
 //!   DropDelay **150**ms → **5**f, DropSpacing **30**, approach residual **90**f,
@@ -35,7 +35,7 @@ pub const PARADROP_DROP_SPACING: f32 = 30.0;
 /// Residual infantry template used when retail AmericaInfantryRanger is unavailable.
 pub const PARADROP_TEMPLATE: &str = "TestInfantry";
 
-/// Preferred retail template name for America airborne residual.
+/// Preferred retail template name for America airborne.
 pub const AMERICA_RANGER_TEMPLATE: &str = "AmericaInfantryRanger";
 /// Infantry General paradrop payload (Infa_SUPERWEAPON_Paradrop*).
 pub const INFA_PARADROP_TEMPLATE: &str = "Infa_AmericaInfantryRanger";
@@ -44,87 +44,87 @@ pub const TANK_PARADROP_TEMPLATE: &str = "Tank_AmericaTankCrusader";
 /// Fallback when the Tank_ prefix template is not in the store.
 pub const TANK_PARADROP_FALLBACK_TEMPLATE: &str = "AmericaTankCrusader";
 
-/// Retail SuperweaponParadropAmerica template residual.
+/// Retail SuperweaponParadropAmerica template.
 #[cfg(test)]
 pub const PARADROP_SPECIAL_POWER: &str = "SuperweaponParadropAmerica";
-/// Retail Enum SPECIAL_PARADROP_AMERICA residual.
+/// Retail Enum SPECIAL_PARADROP_AMERICA.
 #[cfg(test)]
 pub const PARADROP_SPECIAL_ENUM: &str = "SPECIAL_PARADROP_AMERICA";
-/// Retail ReloadTime residual (msec).
+/// Retail ReloadTime (msec).
 pub const PARADROP_RELOAD_MS: u32 = 240_000;
 /// ReloadTime 240000ms → 7200 frames @ 30 FPS.
 #[cfg(test)]
 pub const PARADROP_RELOAD_FRAMES: u32 = 7_200;
-/// Retail RequiredScience residual.
+/// Retail RequiredScience.
 #[cfg(test)]
 pub const PARADROP_REQUIRED_SCIENCE: &str = "SCIENCE_Paradrop1";
-/// Retail RadiusCursorRadius residual.
+/// Retail RadiusCursorRadius.
 #[cfg(test)]
 pub const PARADROP_RADIUS_CURSOR: f32 = 50.0;
-/// Retail SharedSyncedTimer residual.
+/// Retail SharedSyncedTimer.
 #[cfg(test)]
 pub const PARADROP_SHARED_SYNCED_TIMER: bool = true;
-/// Retail ShortcutPower residual.
+/// Retail ShortcutPower.
 #[cfg(test)]
 pub const PARADROP_SHORTCUT_POWER: bool = true;
-/// Retail SUPERWEAPON_Paradrop1 OCL residual.
+/// Retail SUPERWEAPON_Paradrop1 OCL.
 pub const PARADROP_OCL: &str = "SUPERWEAPON_Paradrop1";
-/// Retail AmericaJetCargoPlane transport residual.
+/// Retail AmericaJetCargoPlane transport.
 pub const PARADROP_TRANSPORT: &str = "AmericaJetCargoPlane";
 /// Retail DeliveryDistance residual (0 = drop at target residual band).
 pub const PARADROP_DELIVERY_DISTANCE: f32 = 80.0;
-/// Retail DropDelay residual (msec between drops).
+/// Retail DropDelay (msec between drops).
 #[cfg(test)]
 pub const PARADROP_DROP_DELAY_MS: u32 = 150;
 /// DropDelay 150ms → 5 frames @ 30 FPS.
 pub const PARADROP_DROP_DELAY_FRAMES: u32 = 5;
-/// Retail PutInContainer residual.
+/// Retail PutInContainer.
 pub const PARADROP_PARACHUTE_CONTAINER: &str = "AmericaParachute";
 /// Residual flight/approach delay frames (~3s host residual, not full OCL transit).
 pub const PARADROP_APPROACH_DELAY_FRAMES: u32 = 90;
-/// Retail MaxAttempts residual.
+/// Retail MaxAttempts.
 pub const PARADROP_MAX_ATTEMPTS: u32 = 4;
 
-/// Retail SCIENCE_Paradrop1 residual.
+/// Retail SCIENCE_Paradrop1.
 pub const SCIENCE_PARADROP1: &str = "SCIENCE_Paradrop1";
-/// Retail SCIENCE_Paradrop2 residual.
+/// Retail SCIENCE_Paradrop2.
 pub const SCIENCE_PARADROP2: &str = "SCIENCE_Paradrop2";
-/// Retail SCIENCE_Paradrop3 residual.
+/// Retail SCIENCE_Paradrop3.
 pub const SCIENCE_PARADROP3: &str = "SCIENCE_Paradrop3";
-/// Retail SUPERWEAPON_Paradrop1 OCL residual.
+/// Retail SUPERWEAPON_Paradrop1 OCL.
 pub const PARADROP_OCL_TIER1: &str = "SUPERWEAPON_Paradrop1";
-/// Retail SUPERWEAPON_Paradrop2 OCL residual.
+/// Retail SUPERWEAPON_Paradrop2 OCL.
 pub const PARADROP_OCL_TIER2: &str = "SUPERWEAPON_Paradrop2";
-/// Retail SUPERWEAPON_Paradrop3 OCL residual.
+/// Retail SUPERWEAPON_Paradrop3 OCL.
 pub const PARADROP_OCL_TIER3: &str = "SUPERWEAPON_Paradrop3";
-/// Retail L1 Payload AmericaInfantryRanger count residual.
+/// Retail L1 Payload AmericaInfantryRanger count.
 pub const PARADROP_RANGER_COUNT_L1: u32 = 5;
-/// Retail L2 Payload AmericaInfantryRanger count residual (single plane).
+/// Retail L2 Payload AmericaInfantryRanger count (single plane).
 pub const PARADROP_RANGER_COUNT_L2: u32 = 10;
-/// Retail L3 Payload total residual (2 planes × 10 Rangers).
+/// Retail L3 Payload total (2 planes × 10 Rangers).
 pub const PARADROP_RANGER_COUNT_L3: u32 = 20;
-/// Retail L3 per-plane Payload residual.
+/// Retail L3 per-plane Payload.
 #[cfg(test)]
 pub const PARADROP_RANGER_COUNT_L3_PER_PLANE: u32 = 10;
-/// Retail L3 dual DeliverPayload plane count residual.
+/// Retail L3 dual DeliverPayload plane count.
 pub const PARADROP_PLANE_COUNT_L3: u32 = 2;
-/// Retail L1 DropDelay residual (msec).
+/// Retail L1 DropDelay (msec).
 pub const PARADROP_DROP_DELAY_L1_MS: u32 = 150;
 /// L1 DropDelay 150ms → 5 frames @ 30 FPS.
 pub const PARADROP_DROP_DELAY_L1_FRAMES: u32 = 5;
-/// Retail L2/L3 DropDelay residual (msec).
+/// Retail L2/L3 DropDelay (msec).
 pub const PARADROP_DROP_DELAY_L2_MS: u32 = 80;
 /// L2/L3 DropDelay 80ms → 2 frames @ 30 FPS (round).
 pub const PARADROP_DROP_DELAY_L2_FRAMES: u32 = 2;
-/// Retail PreOpenDistance residual (all tiers).
+/// Retail PreOpenDistance (all tiers).
 pub const PARADROP_PRE_OPEN_DISTANCE: f32 = 300.0;
-/// Retail DeliveryDecal Texture residual.
+/// Retail DeliveryDecal Texture.
 #[cfg(test)]
 pub const PARADROP_DECAL_TEXTURE: &str = "SCCParadrop_USA";
-/// Retail DeliveryDecal Color residual (R:227 G:229 B:22 A:255).
+/// Retail DeliveryDecal Color (R:227 G:229 B:22 A:255).
 #[cfg(test)]
 pub const PARADROP_DECAL_COLOR: (u8, u8, u8, u8) = (227, 229, 22, 255);
-/// Retail DeliveryDecalRadius residual.
+/// Retail DeliveryDecalRadius.
 pub const PARADROP_DECAL_RADIUS: f32 = 50.0;
 
 /// Residual Paradrop science tier (payload ranger count / drop delay / plane count).
@@ -148,7 +148,7 @@ impl ParadropScienceTier {
         }
     }
 
-    /// Retail DropDelay residual (msec) for this science tier.
+    /// Retail DropDelay (msec) for this science tier.
     pub fn drop_delay_ms(self) -> u32 {
         match self {
             ParadropScienceTier::Level1 => PARADROP_DROP_DELAY_L1_MS,
@@ -156,7 +156,7 @@ impl ParadropScienceTier {
         }
     }
 
-    /// Retail DropDelay residual (logic frames) for this science tier.
+    /// Retail DropDelay (logic frames) for this science tier.
     pub fn drop_delay_frames(self) -> u32 {
         match self {
             ParadropScienceTier::Level1 => PARADROP_DROP_DELAY_L1_FRAMES,
@@ -232,7 +232,7 @@ impl ParadropScienceTier {
 /// Host residual paradrop kind.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum HostParadropKind {
-    /// USA America Airborne / SuperweaponParadropAmerica residual.
+    /// USA America Airborne / SuperweaponParadropAmerica.
     AmericaParadrop,
     /// Infantry General Infa_SuperweaponInfantryParadrop.
     InfantryParadrop,
@@ -419,7 +419,7 @@ pub struct HostParadropRegistry {
     activated_this_frame: Vec<u32>,
     /// C++ AmericaJetCargoPlane DeliverPayload residual counters.
     pub transports_spawned: u32,
-    /// C++ AmericaParachute containers dropped residual.
+    /// C++ AmericaParachute containers dropped.
     pub parachutes_dropped: u32,
 }
 

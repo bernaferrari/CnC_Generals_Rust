@@ -1,4 +1,4 @@
-//! Host SubObjectsUpgrade residual (show/hide drawable sub-object peels).
+//! Host SubObjectsUpgrade (show/hide drawable sub-object peels).
 //!
 //! C++: `SubObjectsUpgrade::upgradeImplementation` → Drawable show/hide subobjects
 //! when TriggeredBy upgrades complete (with ConflictsWith / RequiresAllTriggers).
@@ -90,7 +90,7 @@ pub fn sub_objects_for_upgrade(upgrade: &str, template_name: &str) -> SubObjects
     let t = template_name.to_ascii_lowercase();
     let mut out = SubObjectsUpgradeApply::default();
 
-    // Helix Napalm BombWing residual.
+    // Helix Napalm BombWing.
     if u.contains("helixnapalm") || u.contains("helix_napalm") {
         if t.contains("helix") {
             out.show.push("BombWing");

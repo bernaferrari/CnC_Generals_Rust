@@ -301,7 +301,7 @@ impl UnitControlSystem {
         }
     }
 
-    /// Install snapshot for pick/box-select identity residual.
+    /// Install snapshot for pick/box-select identity.
     pub fn set_presentation_frame(&mut self, frame: Option<PresentationFrame>) {
         self.presentation_frame = frame;
     }

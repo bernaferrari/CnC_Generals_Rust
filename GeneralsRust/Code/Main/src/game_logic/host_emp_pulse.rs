@@ -1,4 +1,4 @@
-//! Host China EMP Pulse special-power residual (DISABLED_EMP disable field).
+//! Host China EMP Pulse special-power (DISABLED_EMP disable field).
 //!
 //! - `DoSpecialPower(EmpPulse)` at a world location temporarily disables
 //!   vehicles and faction structures in radius (retail SuperweaponEMPPulse →
@@ -23,7 +23,7 @@ use super::ObjectId;
 use glam::Vec3;
 use serde::{Deserialize, Serialize};
 
-/// Retail SuperweaponEMPPulse RadiusCursorRadius residual (= 200).
+/// Retail SuperweaponEMPPulse RadiusCursorRadius (= 200).
 /// Also matches EMPUpdateModuleData default EffectRadius when INI omits it
 /// (EMPPulseEffectSpheroid does not set EffectRadius).
 pub const HOST_EMP_PULSE_RADIUS: f32 = 200.0;
@@ -38,24 +38,24 @@ pub const EMP_PULSE_DISABLED_DURATION_MS: u32 = 30_000;
 /// Logic-frame residual of DisabledDuration (ms * 30 / 1000) = 900 frames.
 pub const EMP_PULSE_DISABLED_DURATION_FRAMES: u32 = (EMP_PULSE_DISABLED_DURATION_MS * 30) / 1000;
 
-/// Activate / impact audio residual (SoundEffects.ini EMPPulseWhoosh / FXList).
+/// Activate / impact audio (SoundEffects.ini EMPPulseWhoosh / FXList).
 pub const EMP_PULSE_ACTIVATE_AUDIO: &str = "EMPPulseWhoosh";
 
 // --- SUPERWEAPON_EMPPulse OCL residual ---
 
-/// Retail SUPERWEAPON_EMPPulse Transport residual.
+/// Retail SUPERWEAPON_EMPPulse Transport.
 pub const EMP_PULSE_OCL_TRANSPORT: &str = "ChinaJetCargoPlane";
-/// Retail payload bomb residual.
+/// Retail payload bomb.
 pub const EMP_PULSE_BOMB_TEMPLATE: &str = "EMPPulseBomb";
-/// Retail EMPPulseEffectSpheroid object residual.
+/// Retail EMPPulseEffectSpheroid object.
 pub const EMP_PULSE_EFFECT_SPHEROID: &str = "EMPPulseEffectSpheroid";
 
-/// Retail SUPERWEAPON_EMPPulse DropVariance residual (X/Y/Z).
+/// Retail SUPERWEAPON_EMPPulse DropVariance (X/Y/Z).
 #[cfg(test)]
 pub const EMP_PULSE_DROP_VARIANCE: (f32, f32, f32) = (20.0, 20.0, 0.0);
-/// Retail SUPERWEAPON_EMPPulse DeliveryDistance residual.
+/// Retail SUPERWEAPON_EMPPulse DeliveryDistance.
 pub const EMP_PULSE_DELIVERY_DISTANCE: f32 = 150.0;
-/// Retail SUPERWEAPON_EMPPulse DeliveryDecalRadius residual.
+/// Retail SUPERWEAPON_EMPPulse DeliveryDecalRadius.
 pub const EMP_PULSE_DELIVERY_DECAL_RADIUS: f32 = 200.0;
 
 // --- EMPPulseEffectSpheroid EMPUpdate residual ---
@@ -64,17 +64,17 @@ pub const EMP_PULSE_DELIVERY_DECAL_RADIUS: f32 = 200.0;
 pub const EMP_SPHEROID_LIFETIME_FRAMES: u32 = 90;
 /// StartFadeTime 300ms → 9 frames @ 30 FPS.
 pub const EMP_SPHEROID_START_FADE_FRAMES: u32 = 9;
-/// Retail EMPUpdate StartScale residual.
+/// Retail EMPUpdate StartScale.
 pub const EMP_SPHEROID_START_SCALE: f32 = 0.01;
-/// Retail EMPUpdate TargetScaleMin residual.
+/// Retail EMPUpdate TargetScaleMin.
 pub const EMP_SPHEROID_TARGET_SCALE_MIN: f32 = 3.0;
-/// Retail EMPUpdate TargetScaleMax residual.
+/// Retail EMPUpdate TargetScaleMax.
 pub const EMP_SPHEROID_TARGET_SCALE_MAX: f32 = 4.0;
-/// Retail EMPUpdate StartColor residual (RGB).
+/// Retail EMPUpdate StartColor (RGB).
 pub const EMP_SPHEROID_START_COLOR: (u8, u8, u8) = (32, 64, 255);
-/// Retail EMPUpdate EndColor residual (RGB).
+/// Retail EMPUpdate EndColor (RGB).
 pub const EMP_SPHEROID_END_COLOR: (u8, u8, u8) = (0, 0, 0);
-/// Retail DisableFXParticleSystem residual.
+/// Retail DisableFXParticleSystem.
 pub const EMP_SPHEROID_DISABLE_FX: &str = "EMPSparks";
 
 /// Retail KindOf EMP_HARDENED residual name markers (cargo / bomber / A10 / Spectre).
@@ -289,7 +289,7 @@ pub fn emp_spark_dome_clamp(offset: glam::Vec3, victim_height: f32) -> glam::Vec
     }
 }
 
-/// Name-based EMP_HARDENED residual.
+/// Name-based EMP_HARDENED.
 ///
 /// carpet bomber / napalm MIG / SUPW Patriot paths.
 pub fn is_emp_hardened_name(template_name: &str) -> bool {
@@ -350,7 +350,7 @@ pub struct HostEmpPulseRegistry {
     pub activation_count: u32,
     /// Total DISABLED_EMP grants applied.
     pub disable_count: u32,
-    /// Total airborne EMP kills residual.
+    /// Total airborne EMP kills.
     pub airborne_kill_count: u32,
     pub spheroids_spawned: u32,
     /// Live leftover spheroids waiting StartFadeTime / Lifetime.

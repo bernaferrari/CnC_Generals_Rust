@@ -2423,7 +2423,7 @@ fn deliver_payload_parachute_directly_arms_landing_override() {
         "DeliverPayload ParachuteDirectly must arm the landing override"
     );
 
-    // Open + step toward target residual.
+    // Open + step toward target.
     {
         let c = logic.objects.get_mut(&crate_id).unwrap();
         c.open_eject_parachute();
@@ -2710,7 +2710,7 @@ fn rebuild_hole_transfers_attackers_and_cancel_skips_refund() {
     let hole = logic.maybe_spawn_rebuild_hole(sid).expect("hole");
     assert!(logic.rebuild_hole_attack_transfers > 0);
     assert_eq!(logic.host_object(aid).unwrap().target, Some(hole));
-    // Reconstructing cancel residual: no refund.
+    // Reconstructing cancel: no refund.
     if let Some(p) = logic.get_player_mut(0) {
         p.resources.supplies = 1000;
     }

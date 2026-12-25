@@ -18,7 +18,7 @@ pub struct SimpleInputProcessor {
     control_groups: HashMap<u8, Vec<ObjectId>>, // 0-9 control groups
     last_camera_position: Vec3,
     last_camera_zoom: f32,
-    /// Dual-tick presentation snapshot for world pick residual (optional).
+    /// Dual-tick presentation snapshot for world pick (optional).
     presentation_frame: Option<PresentationFrame>,
 }
 
@@ -52,7 +52,7 @@ impl SimpleInputProcessor {
         }
     }
 
-    /// Install dual-tick presentation snapshot for pick residual.
+    /// Install dual-tick presentation snapshot for pick.
     pub fn set_presentation_frame(&mut self, frame: Option<PresentationFrame>) {
         self.presentation_frame = frame;
     }
@@ -398,7 +398,7 @@ impl SimpleInputProcessor {
                 }
             }
         } else if !shift_held {
-            // Click empty ground clears selection residual.
+            // Click empty ground clears selection.
             logic.select_objects(self.local_player_id, Vec::new());
         }
 

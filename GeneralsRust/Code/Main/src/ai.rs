@@ -99,7 +99,7 @@ pub struct AITeamQueue {
     pub priority_build: bool,
     pub frame_started: u32,
     pub completed: bool,
-    /// C++ `TeamPrototype::m_executeActions` residual.
+    /// C++ `TeamPrototype::m_executeActions`.
     pub execute_actions: bool,
     /// C++ `TeamInQueue::m_sentToStartLocation`.
     pub sent_to_start_location: bool,
@@ -315,7 +315,7 @@ impl AIBuildingInfo {
         }
     }
 
-    /// C++ rebuild delay residual: ready when never destroyed or delay elapsed.
+    /// C++ rebuild delay: ready when never destroyed or delay elapsed.
     pub fn rebuild_delay_elapsed(&self, current_time: f32, delay_seconds: f32) -> bool {
         match self.destroyed_at_time {
             None => true,

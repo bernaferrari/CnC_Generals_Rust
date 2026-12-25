@@ -65,7 +65,7 @@ fn anthrax_bomb_host_path_queues_damage_after_delay_and_toxin() {
     let enemy_id = game_logic
         .create_object("TestTank", Team::USA, Vec3::new(500.0, 0.0, 0.0))
         .expect("enemy");
-    // Survivor for toxin residual: outside blast radius (100) but inside toxin
+    // Survivor for toxin: outside blast radius (100) but inside toxin
     // radius (300). AnthraxBombPoisonFieldWeapon is 40 dmg / r300 / 500ms.
     let tox_victim_id = game_logic
         .create_object("TestTank", Team::China, Vec3::new(610.0, 0.0, 0.0))

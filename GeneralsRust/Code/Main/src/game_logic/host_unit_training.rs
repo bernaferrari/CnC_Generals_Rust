@@ -1,4 +1,4 @@
-//! Host SCIENCE unit-training residual (VeterancyGainCreate).
+//! Host SCIENCE unit-training (VeterancyGainCreate).
 //!
 //! - On unit create / production spawn, if the controlling player has the
 //!   required science unlocked, grant residual StartingLevel via
@@ -12,12 +12,12 @@
 //! - StartingLevel residual: RedGuard/Artillery/Technical **VETERAN**,
 //!   InfaRedGuard/Battlemaster **ELITE**
 //! - SciencePurchasePointCost **1** for all residual training sciences
-//! - Training BuildTime residual (secs→frames @ 30 FPS):
+//! - Training BuildTime (secs→frames @ 30 FPS):
 //!   RedGuard **10**s→**300**f, Battlemaster **10**s→**300**f,
 //!   Inferno **15**s→**450**f, Technical **5**s→**150**f, MiniGunner **10**s→**300**f
-//! - Free unit residual: free always-Veteran path (no ScienceRequired) for
-//!   USA Pilot + SCIENCE_GattlingTankTraining science residual (StartingLevel
-//! - America AdvancedTraining ExperienceScalarUpgrade AddXPScalar **1.0** residual
+//! - Free unit: free always-Veteran path (no ScienceRequired) for
+//!   USA Pilot + SCIENCE_GattlingTankTraining science (StartingLevel
+//! - America AdvancedTraining ExperienceScalarUpgrade AddXPScalar **1.0**
 
 use super::VeterancyLevel;
 use serde::{Deserialize, Serialize};
@@ -43,7 +43,7 @@ pub const UNIT_TRAINING_SCIENCE_PURCHASE_POINT_COST: u32 = 1;
 
 /// Retail America AdvancedTraining upgrade (ExperienceScalarUpgrade free XP).
 pub const UPGRADE_AMERICA_ADVANCED_TRAINING: &str = "Upgrade_AmericaAdvancedTraining";
-/// Retail ExperienceScalarUpgrade AddXPScalar residual (+100% XP).
+/// Retail ExperienceScalarUpgrade AddXPScalar (+100% XP).
 pub const ADVANCED_TRAINING_ADD_XP_SCALAR: f32 = 1.0;
 /// C++ UpgradeCenter::findVeterancyUpgrade names.
 pub const UPGRADE_VETERANCY_VETERAN: &str = "Upgrade_Veterancy_VETERAN";
@@ -111,7 +111,7 @@ impl UnitTrainingScience {
         }
     }
 
-    /// Retail SciencePurchasePointCost residual (all training sciences = **1**).
+    /// Retail SciencePurchasePointCost (all training sciences = **1**).
     pub fn science_purchase_point_cost(self) -> u32 {
         UNIT_TRAINING_SCIENCE_PURCHASE_POINT_COST
     }
@@ -179,7 +179,7 @@ pub fn player_has_unit_training_science(
     })
 }
 
-/// Object-aware training residual: Technical keys on the authored PRIMARY
+/// Object-aware training: Technical keys on the authored PRIMARY
 /// weapon (TechnicalMachineGun/Cannon/RPGWeapon), not the template name.
 pub fn unit_training_level_for_object(
     template_name: &str,
@@ -334,7 +334,7 @@ pub const VETERANCY_HEALTH_BONUS_HEROIC: f32 = 1.5;
 pub const VETERANCY_DAMAGE_BONUS_VETERAN: f32 = 1.1;
 pub const VETERANCY_DAMAGE_BONUS_ELITE: f32 = 1.2;
 pub const VETERANCY_DAMAGE_BONUS_HEROIC: f32 = 1.3;
-/// GameData.ini WeaponBonus RATE_OF_FIRE residual (120%/140%/160% → reload scale 1/rof).
+/// GameData.ini WeaponBonus RATE_OF_FIRE (120%/140%/160% → reload scale 1/rof).
 pub const VETERANCY_ROF_BONUS_VETERAN: f32 = 1.2;
 pub const VETERANCY_ROF_BONUS_ELITE: f32 = 1.4;
 pub const VETERANCY_ROF_BONUS_HEROIC: f32 = 1.6;

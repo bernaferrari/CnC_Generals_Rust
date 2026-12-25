@@ -99,7 +99,7 @@ fn spy_ping_dynamic_range_at_frame(
 }
 
 impl GameLogic {
-    /// C++ OCL GPSScrambler_InvisibleMarker residual.
+    /// C++ OCL GPSScrambler_InvisibleMarker.
     pub(crate) fn spawn_gps_scrambler_marker_with_effects(
         &mut self,
         team: Team,
@@ -175,7 +175,7 @@ impl GameLogic {
     }
 
     #[cfg(test)]
-    /// C++ GrantStealthBehavior radius grow pulse residual (Start 20 → Final 100).
+    /// C++ GrantStealthBehavior radius grow pulse (Start 20 → Final 100).
     pub fn update_gps_scrambler_grow(&mut self) -> generals_sim::GameLogicResult<()> {
         self.update_gps_scrambler_grow_with_effects(
             &mut crate::game_logic::ScriptPresentationEffects::default(),
@@ -333,7 +333,7 @@ impl GameLogic {
         Ok(())
     }
 
-    /// C++ OCL RepairVehiclesInArea_InvisibleMarker residual (DeletionUpdate 0 = same-frame die).
+    /// C++ OCL RepairVehiclesInArea_InvisibleMarker (DeletionUpdate 0 = same-frame die).
     pub(crate) fn spawn_emergency_repair_marker_with_effects(
         &mut self,
         team: Team,
@@ -386,7 +386,7 @@ impl GameLogic {
         )?;
         if let Some(o) = self.objects.get_mut(&mid) {
             o.area_effect.emergency_repair_marker = true;
-            // DeletionUpdate Lifetime 0 residual: die immediately after pulse.
+            // DeletionUpdate Lifetime 0: die immediately after pulse.
             {
                 o.internal_change_health(-o.health.current);
             }
@@ -394,11 +394,11 @@ impl GameLogic {
             o.status.effectively_dead = true;
         }
         self.emergency_repairs.record_marker_spawn();
-        // Avoid full destroy pipeline on the one-pulse marker residual.
+        // Avoid full destroy pipeline on the one-pulse marker.
         Some(mid)
     }
 
-    /// C++ AmericaVehicleSpyDrone DynamicShroudClearingRangeUpdate grow residual.
+    /// C++ AmericaVehicleSpyDrone DynamicShroudClearingRangeUpdate grow.
     /// Expands the spawned scout's shroud-clearing range 0→250; look follows the unit.
     pub fn update_spy_drone_grow(&mut self) {
         use crate::game_logic::host_spy_drone::{
@@ -546,7 +546,7 @@ impl GameLogic {
 
         let frame = self.frame;
 
-        // C++ InchForwardLocomotor residual: segments crawl along wall direction.
+        // C++ InchForwardLocomotor: segments crawl along wall direction.
         // Keep registry damage zones and live segment objects in lockstep.
         self.fire_walls.crawl_segments();
         {}
@@ -614,7 +614,7 @@ impl GameLogic {
     }
 
     #[cfg(test)]
-    /// C++ OCL SUPERWEAPON_RadarVanScan CreateObject RadarVanPing residual.
+    /// C++ OCL SUPERWEAPON_RadarVanScan CreateObject RadarVanPing.
     pub fn spawn_radar_van_ping(
         &mut self,
         team: Team,

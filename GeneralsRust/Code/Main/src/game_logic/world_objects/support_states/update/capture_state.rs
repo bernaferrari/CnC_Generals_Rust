@@ -371,9 +371,9 @@ impl GameLogic {
         }
 
         if did_capture {
-            // C++ Object::onCapture residual (kick/idle/AI-sell/deselect).
+            // C++ Object::onCapture (kick/idle/AI-sell/deselect).
             // The receiving defect operation already ran onCapture.
-            // C++ getAcademyStats()->recordBuildingCapture() residual.
+            // C++ getAcademyStats()->recordBuildingCapture().
             let player = match owner_player_id {
                 Some(player_id) => self.get_player_mut(player_id),
                 None => self.get_player_mut_by_team(team),

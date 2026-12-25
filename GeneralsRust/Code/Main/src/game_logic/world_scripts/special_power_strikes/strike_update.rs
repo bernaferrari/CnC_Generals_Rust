@@ -135,7 +135,7 @@ impl GameLogic {
                         let _ = self.dispatch_fx_list_at_host_position_with_effects(fx, at, effects);
                     }
                 }
-                // Impact feedback residual: explosion particle + audio at epicenter.
+                // Impact feedback: explosion particle + audio at epicenter.
                 let _ = self.combat_particles.spawn(
                     CombatParticleKind::DeathExplosion,
                     plan.target_position,

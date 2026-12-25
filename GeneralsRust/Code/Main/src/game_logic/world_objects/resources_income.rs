@@ -358,7 +358,7 @@ impl GameLogic {
                 .map(|player_id| self.is_local_player(player_id))
                 .unwrap_or(false);
             // AutoDeposit floating text residual + STEALTHED local display gate.
-            // Structure geometry scatter residual (±0.3 major/minor radius).
+            // Structure geometry scatter (±0.3 major/minor radius).
             use crate::game_logic::host_oil_derrick::{
                 OIL_DERRICK_DEFAULT_STRUCTURE_RADIUS, should_display_stealthed_floating_cash,
                 structure_floating_text_scatter,
@@ -852,7 +852,7 @@ impl GameLogic {
                 self.hacker_income.forget(h.id);
                 continue;
             }
-            // Internet Center residual: auto-start hacking when contained.
+            // Internet Center: auto-start hacking when contained.
             // C++ `onSubdualChange` idles occupants while DISABLED_SUBDUED;
             // do not re-enter HACK_INTERNET until the center clears.
             if h.in_ic && h.container_subdued {
@@ -1192,7 +1192,7 @@ impl GameLogic {
         Ok(())
     }
 
-    /// America Supply Drop Zone residual: OCL interval queues cargo DeliverPayload.
+    /// America Supply Drop Zone: OCL interval queues cargo DeliverPayload.
     ///
     /// Retail FactionBuilding.ini AmericaSupplyDropZone:
     /// MinDelay/MaxDelay=120000 ms → 3600 logic frames @ 30 FPS,

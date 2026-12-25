@@ -630,7 +630,7 @@ impl CnCGameEngine {
     /// was not consumed by a command/placement path.
     fn select_left_click_target(&mut self, object_id: ObjectId, shift_down: bool) {
         if shift_down && self.is_locally_selectable_click_target(object_id) {
-            // C++ Shift+select residual: toggle only locally owned units.
+            // C++ Shift+select: toggle only locally owned units.
             // Enemy/civilian/allied point clicks always replace (SelectionXlat.cpp:679-693).
             self.toggle_select_object(object_id);
             return;
@@ -719,7 +719,7 @@ impl CnCGameEngine {
         self.play_sound_effect(SoundType::Select);
     }
 
-    /// Ctrl+LMB ForceAttack residual (object or ground).
+    /// Ctrl+LMB ForceAttack (object or ground).
     /// Via `host_issue_force_attack_from_left_click`.
     pub(in crate::cnc_game_engine) fn issue_force_attack_from_left_click(
         &mut self,
@@ -730,7 +730,7 @@ impl CnCGameEngine {
         self.host_issue_force_attack_from_left_click(location, target_object)
     }
 
-    /// Ctrl+LMB ForceAttack residual (object or ground).
+    /// Ctrl+LMB ForceAttack (object or ground).
     pub(in crate::cnc_game_engine) fn host_issue_force_attack_from_left_click(
         &mut self,
         location: Vec3,

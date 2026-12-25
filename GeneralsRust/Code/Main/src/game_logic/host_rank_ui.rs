@@ -14,7 +14,7 @@
 // 1. Rank residual deepen — skill-points application residual
 // ---------------------------------------------------------------------------
 
-/// ControlBar rank progress residual: full bar is 100.
+/// ControlBar rank progress: full bar is 100.
 pub const RANK_PROGRESS_FULL_PERCENT: i32 = 100;
 
 /// Host residual rank state after skill-point application (mirrors Player rank fields).
@@ -27,7 +27,7 @@ pub struct RankSkillState {
     pub level_down: i32,
 }
 
-/// ControlBar rank progress residual:
+/// ControlBar rank progress:
 /// `((skill - levelDown) * 100) / (levelUp - levelDown)` when span > 0.
 pub fn rank_progress_percent_residual(state: &RankSkillState) -> i32 {
     // Player uses INT_MAX as the next threshold at maximum rank.
@@ -74,11 +74,11 @@ pub const LEVEL_LAST_RESIDUAL: i32 = LEVEL_HEROIC_RESIDUAL;
 /// C++ `USE_EXP_VALUE_FOR_SKILL_VALUE` residual sentinel (−999).
 pub const USE_EXP_VALUE_FOR_SKILL_VALUE_RESIDUAL: i32 = -999;
 
-/// Default ExperienceTracker scalar residual.
+/// Default ExperienceTracker scalar.
 #[cfg(test)]
 pub const EXPERIENCE_SCALAR_DEFAULT: f32 = 1.0;
 
-/// Retail GameData.ini HealthBonus residual (Regular defaults 100% in C++ ctor).
+/// Retail GameData.ini HealthBonus (Regular defaults 100% in C++ ctor).
 #[cfg(test)]
 pub const HEALTH_BONUS_REGULAR: f32 = 1.0;
 #[cfg(test)]
@@ -103,14 +103,14 @@ pub const EXP_VALUE_RANGER: [i32; 4] = [20, 20, 40, 60];
 pub const EXP_VALUE_STANDARD_AIR: [i32; 4] = [50, 100, 150, 200];
 pub const EXP_VALUE_STRUCTURE_FLAT: [i32; 4] = [200, 200, 200, 200];
 
-/// AmericaInfantryRanger ExperienceRequired residual (retail AmericaInfantry.ini).
+/// AmericaInfantryRanger ExperienceRequired (retail AmericaInfantry.ini).
 #[cfg(test)]
 pub const RANGER_EXPERIENCE_REQUIRED: [i32; 4] = [0, 40, 60, 120];
-/// AmericaInfantryRanger ExperienceValue residual.
+/// AmericaInfantryRanger ExperienceValue.
 #[cfg(test)]
 pub const RANGER_EXPERIENCE_VALUE: [i32; 4] = [20, 20, 40, 60];
 
-/// Resolve skill-point value residual (ThingTemplate::getSkillPointValue).
+/// Resolve skill-point value (ThingTemplate::getSkillPointValue).
 pub fn skill_point_value(
     skill_point_values: [i32; 4],
     experience_values: [i32; 4],
@@ -140,7 +140,7 @@ pub fn experience_level_for_points(required: [i32; 4], experience: i32) -> i32 {
     level
 }
 
-/// Apply experience gain residual (ExperienceTracker::addExperiencePoints core).
+/// Apply experience gain (ExperienceTracker::addExperiencePoints core).
 #[cfg(test)]
 pub fn add_experience_points(
     current_experience: i32,
@@ -225,7 +225,7 @@ pub fn skill_points_for_kill(
             level,
         );
     }
-    // Infantry / default residual.
+    // Infantry / default.
     skill_point_value(
         [
             USE_EXP_VALUE_FOR_SKILL_VALUE_RESIDUAL,
@@ -242,17 +242,17 @@ pub fn skill_points_for_kill(
 // 3. Hotkey residual table (CommandMap.ini)
 // ---------------------------------------------------------------------------
 
-/// Retail English CommandMap.ini active CommandMap count residual.
+/// Retail English CommandMap.ini active CommandMap count.
 #[cfg(test)]
 pub const COMMAND_MAP_ACTIVE_COUNT: u32 = 96;
-/// Control groups residual (CREATE_TEAM0..9 / SELECT_TEAM0..9).
+/// Control groups (CREATE_TEAM0..9 / SELECT_TEAM0..9).
 #[cfg(test)]
 pub const CONTROL_GROUP_COUNT: u32 = 10;
-/// Save-view slots residual (SAVE_VIEW1..8 / VIEW_VIEW1..8).
+/// Save-view slots (SAVE_VIEW1..8 / VIEW_VIEW1..8).
 #[cfg(test)]
 pub const SAVE_VIEW_COUNT: u32 = 8;
 
-/// CommandMap meta anchors residual (name, key token, modifiers token).
+/// CommandMap meta anchors (name, key token, modifiers token).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct CommandMapAnchor {
     pub name: &'static str,
@@ -374,13 +374,13 @@ pub const CHAT_LABEL_PLAYERS: &str = "Chat:Players";
 #[cfg(test)]
 pub const CHAT_LABEL_OBSERVERS: &str = "Chat:Observers";
 
-/// Multiplayer slot residual (MAX_SLOTS = MAX_PLAYER+1 = 8).
+/// Multiplayer slot (MAX_SLOTS = MAX_PLAYER+1 = 8).
 #[cfg(test)]
 pub const MAX_SLOTS_RESIDUAL: i32 = 8;
 /// Chat is blocked during local replay residual.
 #[cfg(test)]
 pub const CHAT_BLOCKED_IN_REPLAY: bool = true;
-/// Default ShowInGameChat sets EVERYONE residual.
+/// Default ShowInGameChat sets EVERYONE.
 #[cfg(test)]
 pub const CHAT_DEFAULT_TYPE_ON_SHOW: InGameChatChannel =
     InGameChatChannel::Everyone;
@@ -393,7 +393,7 @@ pub const META_CHAT_ALLIES: &str = "CHAT_ALLIES";
 #[cfg(test)]
 pub const META_CHAT_EVERYONE: &str = "CHAT_EVERYONE";
 
-/// Chat type label residual (active player → Everyone; inactive → Observers).
+/// Chat type label (active player → Everyone; inactive → Observers).
 #[cfg(test)]
 pub fn chat_type_label_residual(
     chat_type: InGameChatChannel,
@@ -439,10 +439,10 @@ pub const REPLAY_EXTENSION_RESIDUAL: &str = ".rep";
 pub const REPLAY_DIR_NAME: &str = "Replays\\";
 #[cfg(test)]
 pub const LAST_REPLAY_FILE_NAME: &str = "00000000";
-/// OptionPreferences SaveCameraInReplays default residual (missing key → TRUE).
+/// OptionPreferences SaveCameraInReplays default (missing key → TRUE).
 #[cfg(test)]
 pub const SAVE_CAMERA_IN_REPLAYS_DEFAULT: bool = true;
-/// OptionPreferences UseCameraInReplays default residual (missing key → TRUE).
+/// OptionPreferences UseCameraInReplays default (missing key → TRUE).
 #[cfg(test)]
 pub const USE_CAMERA_IN_REPLAYS_DEFAULT: bool = true;
 /// TiVo fast-forward CommandMap residual name.
@@ -463,7 +463,7 @@ pub fn replay_path_residual(user_data: &str, file_stem: &str) -> String {
 // 6. Options residual peels
 // ---------------------------------------------------------------------------
 
-/// AudioSettings.ini default volume residual (percent of full, as OptionPreferences 0..100).
+/// AudioSettings.ini default volume (percent of full, as OptionPreferences 0..100).
 #[cfg(test)]
 pub const DEFAULT_MUSIC_VOLUME_PERCENT: f32 = 55.0;
 #[cfg(test)]
@@ -476,7 +476,7 @@ pub const DEFAULT_3D_SOUND_VOLUME_PERCENT: f32 = 80.0;
 #[cfg(test)]
 pub const RELATIVE_2D_VOLUME: f32 = -0.10;
 
-/// OptionPreferences Gamma default residual (missing key → 50).
+/// OptionPreferences Gamma default (missing key → 50).
 #[cfg(test)]
 pub const OPTIONS_GAMMA_DEFAULT: f32 = 50.0;
 /// KeyboardDefaultScrollSpeedFactor / getScrollFactor default residual 0.5 → 50%.

@@ -1565,7 +1565,7 @@ fn nuclear_missile_host_path_queues_damage_after_delay_and_radiation() {
     let enemy_id = game_logic
         .create_object("TestTank", Team::GLA, Vec3::new(40.0, 0.0, 0.0))
         .expect("enemy");
-    // Survivor for radiation residual: far enough to avoid lethal blast but
+    // Survivor for radiation: far enough to avoid lethal blast but
     // inside radiation radius (200). Blast outer = 210, max 3500 at ≤60.
     // Place at ~150: mid falloff still high; use high HP survivor that lives
     // past blast if outside inner, then takes radiation ticks.

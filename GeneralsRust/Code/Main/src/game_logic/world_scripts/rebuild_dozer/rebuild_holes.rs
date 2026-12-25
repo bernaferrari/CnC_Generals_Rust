@@ -196,7 +196,7 @@ impl GameLogic {
         Ok(handled)
     }
 
-    /// C++ RebuildHoleBehavior::transferBombs residual.
+    /// C++ RebuildHoleBehavior::transferBombs.
     ///
     /// Sticky bombs / mines attached to `from_id` retarget to `to_id`.
     pub fn transfer_bombs(&mut self, from_id: ObjectId, to_id: ObjectId) -> usize {
@@ -374,7 +374,7 @@ impl GameLogic {
             let _ = self.transfer_script_object_name(destroyed_id, hole_id);
         }
 
-        // C++ RebuildHoleExposeDie TransferAttackers residual (default true).
+        // C++ RebuildHoleExposeDie TransferAttackers (default true).
         if expose.transfer_attackers {
             let n = self.transfer_attack(destroyed_id, hole_id);
             if n > 0 {
@@ -388,7 +388,7 @@ impl GameLogic {
     }
 
     #[cfg(test)]
-    /// C++ RebuildHoleBehavior::update residual:
+    /// C++ RebuildHoleBehavior::update:
     /// - hole health regen while waiting
     /// - spawn unselectable worker after WorkerRespawnDelay
     /// - worker starts reconstruction; hole masked while reconstructing
@@ -412,7 +412,7 @@ impl GameLogic {
             .collect();
         let mut holes_to_remove: Vec<ObjectId> = Vec::new();
         for hole_id in ids {
-            // Hole health regen residual (always while hole alive).
+            // Hole health regen (always while hole alive).
             let heal_amount = self.objects.get(&hole_id).and_then(|h| {
                 (h.health.current + 1e-3 < h.health.maximum).then_some(h.health.maximum * heal_frac)
             });
@@ -646,7 +646,7 @@ impl GameLogic {
                 h.set_status_unselectable(true);
             }
             self.admit_object_drawable_deselection(hole_id);
-            // C++ transferBombs(reconstructing) residual.
+            // C++ transferBombs(reconstructing).
             let _ = self.transfer_bombs(hole_id, new_id);
             #[cfg(test)] { self.rebuild_hole_reconstructs = self.rebuild_hole_reconstructs.saturating_add(1); }
         }

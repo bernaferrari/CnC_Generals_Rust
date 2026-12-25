@@ -149,7 +149,7 @@ impl GameLogic {
         self.queue_radar_message_at(message, position, radar_notifications::RadarKind::Attack);
     }
 
-    /// C++ Radar::tryInfiltrationEvent residual.
+    /// C++ Radar::tryInfiltrationEvent.
     ///
     /// Notifies the **victim** controlling team (local player residual) with
     /// RADAR_EVENT_INFILTRATION + audio. Saboteur / hijack / special
@@ -172,12 +172,12 @@ impl GameLogic {
 
     /// C++ TheEva->setShouldPlay(EVA_BuildingSabotaged) when victim is local.
 
-    /// C++ CrateCollide::doSabotageFeedbackFX residual.
+    /// C++ CrateCollide::doSabotageFeedbackFX.
     ///
     /// Type-specific MiscAudio cue + Drawable::flashAsSelected on the victim.
     /// Fake buildings skip additional feedback (C++ early return).
 
-    /// C++ SabotageSupplyCenter floating cash text residual:
+    /// C++ SabotageSupplyCenter floating cash text:
     /// green GUI:AddCash over saboteur (z+20), red GUI:LoseCash over victim (z+30).
     pub fn spawn_sabotage_cash_floating_texts(
         &mut self,
@@ -275,7 +275,7 @@ impl GameLogic {
     /// - STRUCTURE + MP_COUNT_FOR_VICTORY-class → EVA_BuildingLost (C++ typo BuldingLost)
     /// - INFANTRY or VEHICLE → EVA_UnitLost + RADAR_EVENT_FAKE residual
 
-    /// C++ Radar::tryUnderAttackEvent residual.
+    /// C++ Radar::tryUnderAttackEvent.
     ///
     /// Throttled by tryEvent distance/time residual. Fires radar attack message,
     /// audio, and EVA BaseUnderAttack / AllyUnderAttack for victory-class
@@ -283,7 +283,7 @@ impl GameLogic {
 
     /// C++ Eva::shouldPlayLowPower residual for the local player.
 
-    /// C++ TheEva->setShouldPlay(EVA_UpgradeComplete) residual (local player).
+    /// C++ TheEva->setShouldPlay(EVA_UpgradeComplete) (local player).
 
     /// Classify superweapon residual family from template name.
     /// Returns Some("particle"|"nuke"|"scud") for EVA SuperweaponReady paths.
@@ -358,9 +358,9 @@ impl GameLogic {
         Some((obj.owner_player_id, obj.team, kind))
     }
 
-    /// C++ InGameUI SuperweaponReady EVA residual (own/ally/enemy × type).
+    /// C++ InGameUI SuperweaponReady EVA (own/ally/enemy × type).
 
-    /// C++ Player::onStructureConstructionComplete SuperweaponDetected EVA residual.
+    /// C++ Player::onStructureConstructionComplete SuperweaponDetected EVA.
 
     /// Map HostSuperweaponKind residual to EVA SuperweaponLaunched family key.
     /// Only ParticleCannon / NuclearMissile / ScudStorm map to C++ launched EVA.
@@ -413,13 +413,13 @@ impl GameLogic {
         })
     }
 
-    /// C++ SpecialPowerModule SuperweaponLaunched EVA residual (own/ally/enemy × type).
+    /// C++ SpecialPowerModule SuperweaponLaunched EVA (own/ally/enemy × type).
 
-    /// C++ GameLogicDispatch beacon place residual:
+    /// C++ GameLogicDispatch beacon place:
     /// EVA_BeaconDetected when local player is ALLIES with the placer (not self).
 
     #[cfg(test)]
-    /// C++ SpecialPowerModule SuperweaponLaunched GPS Scrambler / Sneak Attack residual.
+    /// C++ SpecialPowerModule SuperweaponLaunched GPS Scrambler / Sneak Attack.
     ///
     /// `kind`: "gps" | "sneak"
     pub fn try_eva_special_launched_misc(&mut self, owner_team: Team, kind: &str) {
@@ -470,7 +470,7 @@ impl GameLogic {
     }
 
     #[cfg(test)]
-    /// C++ stealth detector hero EVA residual (own vs enemy).
+    /// C++ stealth detector hero EVA (own vs enemy).
     ///
     /// When a stealth hero is newly detected, fire Own* if local owns the hero,
     /// else Enemy* if local is hostile to the hero team.
@@ -928,7 +928,7 @@ impl GameLogic {
         #[cfg(test)] { self.eva_superweapon_ready = self.eva_superweapon_ready.saturating_add(1); }
     }
 
-    /// C++ ProductionUpdate RADAR_EVENT_UPGRADE + UPGRADE:UpgradeComplete residual.
+    /// C++ ProductionUpdate RADAR_EVENT_UPGRADE + UPGRADE:UpgradeComplete.
     ///
     /// Creates a radar event at a producer structure (or team centroid residual)
     /// and queues a localized upgrade-complete radar message for the local player.
@@ -1206,7 +1206,7 @@ impl GameLogic {
     }
 
     #[cfg(test)]
-    /// C++ unit production complete residual: VoiceCreated + UnitReady radar for local.
+    /// C++ unit production complete: VoiceCreated + UnitReady radar for local.
     pub fn notify_unit_production_complete(
         &mut self,
         unit_id: ObjectId,
@@ -1282,7 +1282,7 @@ impl GameLogic {
         let _ = local;
     }
 
-    /// C++ DozerAIUpdate / ProductionUpdate ACTIVELY_CONSTRUCTING residual.
+    /// C++ DozerAIUpdate / ProductionUpdate ACTIVELY_CONSTRUCTING.
     ///
     /// - Dozers get the bit only while Constructing/Repairing **and at the dock**
     ///   (DozerAIUpdate.cpp:511/670). Driving to the site stays un-animated.
@@ -1400,7 +1400,7 @@ impl GameLogic {
         true
     }
 
-    /// C++ OverchargeBehavior::toggle / enable residual.
+    /// C++ OverchargeBehavior::toggle / enable.
     ///
     /// Object INI `OverchargeBehavior` is the only authority gate.  A China
     /// name, `PowerPlant` KindOf, or a legacy fixed +5 value cannot authorize
@@ -2220,7 +2220,7 @@ impl GameLogic {
             #[cfg(test)] { self.structure_complete_events = self.structure_complete_events.saturating_add(1); }
             return Ok(());
         }
-        // C++ DozerAIUpdate complete residual: DOZER:ConstructionComplete +
+        // C++ DozerAIUpdate complete: DOZER:ConstructionComplete +
         // VoiceTaskComplete on dozer + RADAR_EVENT_CONSTRUCTION.
         // C++ DozerAIUpdate.cpp:601-611: format(fetch("DOZER:ConstructionComplete"),
         // displayName), or INI:MissingDisplayName formatted with the template name.

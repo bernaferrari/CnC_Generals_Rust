@@ -3,7 +3,7 @@
 //! - `GLAInfantryJarmenKell` / Chem_/Demo_/Slth_/GC_* / TestJarmenKell spawn with
 //!   PRIMARY `GLAJarmenKellRifle` (dmg **180** / range **225** / Delay **1000**ms
 //!   → 30 frames). DamageType SNIPER residual (intended-only; radius **0**).
-//! - AP Bullets PLAYER_UPGRADE residual (`Upgrade_GLAAPBullets`): DAMAGE **125%**
+//! - AP Bullets PLAYER_UPGRADE (`Upgrade_GLAAPBullets`): DAMAGE **125%**
 //!   → PrimaryDamage **225**.
 //! - Vehicle pilot-snipe special residual already closed via host_hero_abilities
 //!   (`SnipeVehicle` / DAMAGE_KILLPILOT → unmanned) — residual weapon peel here.
@@ -12,8 +12,8 @@
 //! - Sniper residual: PrimaryDamage **180**, AttackRange **225**, Delay **1000**ms → **30**f,
 //!   DamageType **SNIPER**, PrimaryDamageRadius **0**, ClipSize **0**, FireSound
 //!   **JarmenKellWeapon**, FireFX **WeaponFX_GenericMachineGunFire**
-//! - AP Bullets WeaponBonus PLAYER_UPGRADE DAMAGE **125%** residual
-//! - Vehicle pilot-snipe residual: `GLAJarmenKellVehiclePilotSniperRifle`
+//! - AP Bullets WeaponBonus PLAYER_UPGRADE DAMAGE **125%**
+//! - Vehicle pilot-snipe: `GLAJarmenKellVehiclePilotSniperRifle`
 //!   PrimaryDamage **1**, DamageType **KILL_PILOT**, AttackRange **225**,
 //!   ClipSize **1**, ClipReloadTime **30000**ms → **900**f, AutoReloadsClip **Yes**,
 //!   DelayBetweenShots **0**, FireSound **JarmenKellWeaponSnipe**
@@ -49,12 +49,12 @@ pub const JARMEN_KELL_AP_DAMAGE_MULT: f32 = 1.25;
 
 // --- Vehicle pilot-snipe residual ---
 
-/// Retail pilot-snipe PrimaryDamage residual.
+/// Retail pilot-snipe PrimaryDamage.
 #[cfg(test)]
 pub const JARMEN_PILOT_SNIPE_DAMAGE: f32 = 1.0;
-/// Retail pilot-snipe AttackRange residual.
+/// Retail pilot-snipe AttackRange.
 pub const JARMEN_PILOT_SNIPE_RANGE: f32 = 225.0;
-/// Retail pilot-snipe ClipSize residual.
+/// Retail pilot-snipe ClipSize.
 #[cfg(test)]
 pub const JARMEN_PILOT_SNIPE_CLIP_SIZE: u32 = 1;
 /// ClipReloadTime 30000ms → 900 frames @ 30 FPS.

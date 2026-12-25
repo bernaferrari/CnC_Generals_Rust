@@ -7,12 +7,12 @@ use std::collections::HashMap;
 /// Host residual DeliverPayload kind (cargo / superweapon drop family).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum HostDeliverPayloadKind {
-    /// America Supply Drop Zone crate cargo plane residual
+    /// America Supply Drop Zone crate cargo plane
     /// (`OCL_AmericaSupplyDropZoneCrateDrop`).
     SupplyDropZoneCrate,
     /// (`SUPERWEAPON_Paradrop*`). Infantry spawn is owned by host_paradrop.
     AmericaParadrop,
-    /// OCLSpecialPower DeliverPayload bomb residual (Daisy/MOAB/A10/Leaflet bomb path).
+    /// OCLSpecialPower DeliverPayload bomb (Daisy/MOAB/A10/Leaflet bomb path).
     /// Single payload after approach; transport may be a live Object from execute_ocl.
     SuperweaponOclBomb,
     /// SuperweaponCrateDrop cargo-plane DeliverPayload (`SUPERWEAPON_CrateDrop`).
@@ -56,7 +56,7 @@ impl HostDeliverPayloadKind {
     pub fn drop_delay_frames(self) -> u32 {
         match self {
             HostDeliverPayloadKind::SupplyDropZoneCrate => SUPPLY_DROP_DROP_DELAY_FRAMES,
-            // Paradrop infantry stagger owned by host_paradrop residual.
+            // Paradrop infantry stagger owned by host_paradrop.
             HostDeliverPayloadKind::AmericaParadrop => 0,
             HostDeliverPayloadKind::SuperweaponOclBomb => 0,
             HostDeliverPayloadKind::SuperweaponCrateDrop => {
@@ -83,7 +83,7 @@ impl HostDeliverPayloadKind {
         }
     }
 
-    /// Payload unit count residual (0 for Paradrop — spawn owned by host_paradrop).
+    /// Payload unit count (0 for Paradrop — spawn owned by host_paradrop).
     pub fn payload_count(self) -> u32 {
         match self {
             HostDeliverPayloadKind::SupplyDropZoneCrate => SUPPLY_DROP_PAYLOAD_COUNT,
@@ -95,7 +95,7 @@ impl HostDeliverPayloadKind {
         }
     }
 
-    /// Preferred payload template residual.
+    /// Preferred payload template.
     pub fn payload_template(self) -> &'static str {
         match self {
             HostDeliverPayloadKind::SupplyDropZoneCrate => SUPPLY_DROP_PAYLOAD_TEMPLATE,
@@ -226,7 +226,7 @@ pub struct HostDeliverPayloadMission {
     pub id: u32,
     pub kind: HostDeliverPayloadKind,
     pub source_object: ObjectId,
-    /// Live transport Object spawned by OCLSpecialPower residual (optional).
+    /// Live transport Object spawned by OCLSpecialPower (optional).
     pub transport_object_id: Option<ObjectId>,
     pub source_team: super::Team,
     /// Player that owned the source when this deferred mission was queued.
@@ -321,7 +321,7 @@ pub struct HostDeliverPayloadDropPlan {
 pub struct HostDeliverPayloadRegistry {
     next_id: u32,
     missions: HashMap<u32, HostDeliverPayloadMission>,
-    /// CreateAtEdge AmericaJetCargoPlane flight presentation residual.
+    /// CreateAtEdge AmericaJetCargoPlane flight presentation.
     cargo_flights: HashMap<u32, HostCargoPlaneFlight>,
     completed_this_frame: Vec<u32>,
     activated_this_frame: Vec<u32>,
@@ -336,7 +336,7 @@ pub struct HostDeliverPayloadRegistry {
     pub crate_parachute_lands: u32,
     /// C++ m_isParachuteDirectly setOverrideDestination residual arms.
     pub parachute_directly_overrides: u32,
-    /// Open-chute XZ steps toward DeliverPayload target residual.
+    /// Open-chute XZ steps toward DeliverPayload target.
     pub parachute_directly_steps: u32,
     pub create_at_edge_spawns: u32,
     pub delivery_band_entries: u32,
@@ -498,7 +498,7 @@ impl HostDeliverPayloadRegistry {
         &self.completed_this_frame
     }
 
-    /// Line-formation drop positions around target + DropOffset residual.
+    /// Line-formation drop positions around target + DropOffset.
     pub fn drop_positions(
         center: Vec3,
         unit_count: u32,
@@ -526,7 +526,7 @@ impl HostDeliverPayloadRegistry {
         positions
     }
 
-    /// Single item formation position for stagger residual.
+    /// Single item formation position for stagger.
     pub fn drop_position_for_item(
         center: Vec3,
         unit_count: u32,
@@ -667,7 +667,7 @@ impl HostDeliverPayloadRegistry {
         self.missions.insert(id, mission);
         self.activated_this_frame.push(id);
         self.flights_queued = self.flights_queued.saturating_add(1);
-        // CreateAtEdge AmericaJetCargoPlane flight residual (presentation state).
+        // CreateAtEdge AmericaJetCargoPlane flight (presentation state).
         if kind.spawns_payload_objects() {
             let mut flight = HostCargoPlaneFlight::new_supply_drop(id, target_position);
             if kind == HostDeliverPayloadKind::SuperweaponOclBomb {
@@ -780,7 +780,7 @@ impl HostDeliverPayloadRegistry {
         crate_parachute_attach_presentation(para_pos, pitch, roll, chute_open)
     }
 
-    /// Build per-item spawn plans for DropDelay stagger residual.
+    /// Build per-item spawn plans for DropDelay stagger.
     ///
     /// At most one item per mission per call (matches C++ one exit per DropDelay tick).
     pub fn plan_due_item_spawns(&self, current_frame: u32) -> Vec<HostDeliverPayloadItemPlan> {

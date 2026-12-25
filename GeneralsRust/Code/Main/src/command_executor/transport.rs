@@ -471,7 +471,7 @@ impl<'a> CommandExecutor<'a> {
         })
     }
 
-    /// C++ AIGroup::groupMoveToAndEvacuate / AndExit residual.
+    /// C++ AIGroup::groupMoveToAndEvacuate / AndExit.
     /// Path capable containers to `destination`, then unload on arrival.
     /// `and_exit` marks the transport for self-removal after unload (script exit residual).
     pub(crate) fn execute_move_to_and_evacuate(

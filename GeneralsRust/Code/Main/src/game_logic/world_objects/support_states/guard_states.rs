@@ -1,11 +1,11 @@
 //! C++ AIGuard state machine and guard-area scan behavior.
 use super::super::super::*;
 use generals_sim::object::ai::GuardPhase;
-/// C++ AIGuardInnerState residual.
+/// C++ AIGuardInnerState.
 pub(super) const GUARD_CHASE_PHASE_INNER: GuardChasePhase = GuardChasePhase::Inner;
-/// C++ AIGuardOuterState residual.
+/// C++ AIGuardOuterState.
 const GUARD_CHASE_PHASE_OUTER: GuardChasePhase = GuardChasePhase::Outer;
-/// C++ AIGuardAttackAggressorState residual.
+/// C++ AIGuardAttackAggressorState.
 const GUARD_CHASE_PHASE_AGGRESSOR: GuardChasePhase = GuardChasePhase::Aggressor;
 pub(crate) fn host_guard_xy_dist_sq(a: glam::Vec3, b: glam::Vec3) -> f32 {
     let dx = a.x - b.x;
@@ -117,7 +117,7 @@ impl GameLogic {
         }
     }
 
-    /// C++ `lookForInnerTarget` residual: polygon + flying + `ALLOW_ENEMIES`
+    /// C++ `lookForInnerTarget`: polygon + flying + `ALLOW_ENEMIES`
     /// (EnterGuard: `ALLOW_NEUTRAL` + can-enter), using this world’s Teams.
     pub(super) fn scan_guard_inner_target(
         &self,

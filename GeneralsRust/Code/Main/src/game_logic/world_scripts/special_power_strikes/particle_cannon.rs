@@ -105,7 +105,7 @@ impl GameLogic {
                 .get_registered(&id)
                 .is_some_and(Object::puc_live_beam_abort_disabled)
         });
-        // Pre-fire intensity schedule + BeamLaunchFX + POSTFIRE/PACKING residual
+        // Pre-fire intensity schedule + BeamLaunchFX + POSTFIRE/PACKING
         // (also advances ScudStorm PreAttack residual frame counter).
         {
             let (fx_arg_0,) = (frame,);
@@ -437,7 +437,7 @@ impl GameLogic {
     }
 
     #[cfg(test)]
-    /// C++ ParticleUplinkCannon_OrbitalLaser ThingFactory Object residual.
+    /// C++ ParticleUplinkCannon_OrbitalLaser ThingFactory Object.
     pub fn spawn_particle_orbital_laser_objects_for_new_beams(&mut self) {
         self.spawn_particle_orbital_laser_objects_for_new_beams_with_effects(&mut Default::default())
     }
@@ -548,7 +548,7 @@ impl GameLogic {
     }
 
     #[cfg(test)]
-    /// C++ ParticleUplinkCannonTrailRemnant ThingFactory Object residual.
+    /// C++ ParticleUplinkCannonTrailRemnant ThingFactory Object.
     pub fn spawn_particle_trail_remnant_objects_for_new_fields(&mut self) {
         self.spawn_particle_trail_remnant_objects_for_new_fields_with_effects(
             &mut Default::default(),

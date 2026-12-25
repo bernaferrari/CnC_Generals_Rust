@@ -5,7 +5,7 @@
 //! - PlayerTemplate.ini — FactionAmerica/China/GLA + ZH generals + Civilian/Observer/Boss
 //! - multiplayer.ini MultiplayerStartingMoneyChoice 5000/10000(default)/20000/50000
 //! - GameData.ini DefaultStartingCash **10000**; HumanSoloPlayerHealthBonus Easy/Normal/Hard
-//! - AIData.ini SideInfo ResourceGatherers / BaseDefenseStructure1 / SkillSet residual
+//! - AIData.ini SideInfo ResourceGatherers / BaseDefenseStructure1 / SkillSet
 //! - VictoryConditions.h VictoryType NOBUILDINGS=1 / NOUNITS=2; default both set
 //! - GameCommon.h MAX_PLAYER_COUNT **16**
 
@@ -20,14 +20,14 @@ use crate::game_logic::victory_conditions::VictoryType;
 // 1. Faction side residual table (base + ZH generals)
 // ---------------------------------------------------------------------------
 
-/// C++ GameCommon.h MAX_PLAYER_COUNT residual.
+/// C++ GameCommon.h MAX_PLAYER_COUNT.
 #[cfg(test)]
 pub const MAX_PLAYER_COUNT_RESIDUAL: usize = 16;
 
-/// Number of PlayerTemplate entries in retail PlayerTemplate.ini residual.
+/// Number of PlayerTemplate entries in retail PlayerTemplate.ini.
 #[cfg(test)]
 pub const PLAYER_TEMPLATE_COUNT: usize = 15;
-/// Playable sides residual (excludes Civilian + Observer).
+/// Playable sides (excludes Civilian + Observer).
 #[cfg(test)]
 pub const PLAYABLE_FACTION_COUNT: usize = 13;
 /// Original Generals (OldFaction=Yes) playable residual count: America/China/GLA.
@@ -432,7 +432,7 @@ pub fn find_player_template_by_side(side: &str) -> Option<&'static PlayerTemplat
 // 3. Starting cash residual (+ difficulty-related residual)
 // ---------------------------------------------------------------------------
 
-/// GameData.ini DefaultStartingCash residual.
+/// GameData.ini DefaultStartingCash.
 #[cfg(test)]
 pub const DEFAULT_STARTING_CASH: u32 = 10_000;
 
@@ -444,7 +444,7 @@ pub const MULTIPLAYER_STARTING_CASH_CHOICES: &[u32] = &[5_000, 10_000, 20_000, 5
 #[cfg(test)]
 pub const MULTIPLAYER_DEFAULT_STARTING_CASH: u32 = 10_000;
 
-/// PlayerTemplate StartMoney residual (all factions deposit **0**; lobby cash wins).
+/// PlayerTemplate StartMoney (all factions deposit **0**; lobby cash wins).
 #[cfg(test)]
 pub const PLAYER_TEMPLATE_START_MONEY: u32 = 0;
 
@@ -499,7 +499,7 @@ pub fn solo_weapon_bonus_condition(is_human: bool, difficulty: AIDifficulty) -> 
     (base as u8) + diff_idx
 }
 
-/// Effective starting cash residual: multiplayer choice if valid, else default.
+/// Effective starting cash: multiplayer choice if valid, else default.
 #[cfg(test)]
 pub fn effective_starting_cash(choice: Option<u32>) -> u32 {
     match choice {
@@ -665,7 +665,7 @@ pub const VICTORY_NO_BUILDINGS_BIT: u32 = 1;
 /// C++ VictoryType::VICTORY_NOUNITS residual value.
 #[cfg(test)]
 pub const VICTORY_NO_UNITS_BIT: u32 = 2;
-/// C++ default m_victoryConditions residual: both flags set.
+/// C++ default m_victoryConditions: both flags set.
 #[cfg(test)]
 pub const VICTORY_DEFAULT_MASK: u32 = VICTORY_NO_BUILDINGS_BIT | VICTORY_NO_UNITS_BIT;
 
@@ -814,7 +814,7 @@ mod tests {
                 && find_player_template_by_side(SIDE_GLA_STEALTH)
                     .map(|t| t.starting_building.starts_with("Slth_"))
                     .unwrap_or(false)
-                // Civilian / Observer residual: not playable, no starting building.
+                // Civilian / Observer: not playable, no starting building.
                 && find_player_template_info("FactionCivilian")
                     .map(|t| !t.playable && t.starting_building.is_empty())
                     .unwrap_or(false)
@@ -863,7 +863,7 @@ mod tests {
     fn skirmish_ai_personality_and_gatherers_follow_side_and_difficulty() {
         assert!({
             SKIRMISH_AI_SIDE_INFO.len() == 12
-                // Base side gatherer residual: USA/China **2**, GLA **5**.
+                // Base side gatherer: USA/China **2**, GLA **5**.
                 && resource_gatherers_for_side_difficulty(SIDE_AMERICA, AIDifficulty::Medium) == Some(2)
                 && resource_gatherers_for_side_difficulty(SIDE_CHINA, AIDifficulty::Hard) == Some(2)
                 && resource_gatherers_for_side_difficulty(SIDE_GLA, AIDifficulty::Easy) == Some(5)

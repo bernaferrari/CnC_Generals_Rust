@@ -1,4 +1,4 @@
-//! Host CIA Intelligence / SpyVision special-power residual.
+//! Host CIA Intelligence / SpyVision special-power.
 //!
 //! - `DoSpecialPower(CiaIntelligence)` temporarily spies on all enemy units
 //!   (retail SuperweaponCIAIntelligence / SpyVisionUpdate setUnitsVisionSpied).
@@ -25,7 +25,7 @@ use serde::{Deserialize, Serialize};
 #[cfg(test)]
 pub const CIA_INTELLIGENCE_LOGIC_FPS: f32 = 30.0;
 
-/// Retail SuperweaponCIAIntelligence ReloadTime residual (msec).
+/// Retail SuperweaponCIAIntelligence ReloadTime (msec).
 pub const CIA_INTELLIGENCE_RELOAD_MS: u32 = 300_000;
 
 /// Retail SpyVisionSpecialPower BaseDuration = 30000 ms @ 30 FPS → 900 frames.
@@ -36,14 +36,14 @@ pub const CIA_INTELLIGENCE_BONUS_DURATION_PER_CAPTURED_FRAMES: u32 = 300;
 pub const CIA_INTELLIGENCE_MAX_DURATION_FRAMES: u32 = 7200;
 
 /// Residual FOW reveal radius when an enemy unit's sight_range is unset/0.
-/// Matches default ThingTemplate::sight_range residual.
+/// Matches default ThingTemplate::sight_range.
 pub const CIA_INTELLIGENCE_DEFAULT_VISION_RADIUS: f32 = 150.0;
 
-/// Activate audio residual (SpecialPower.ini InitiateSound).
+/// Activate audio (SpecialPower.ini InitiateSound).
 pub const CIA_INTELLIGENCE_ACTIVATE_AUDIO: &str = "CIAIntelligenceActivate";
-/// Retail Enum residual.
+/// Retail Enum.
 pub const COMMUNICATIONS_DOWNLOAD_SPECIAL_ENUM: &str = "SPECIAL_COMMUNICATIONS_DOWNLOAD";
-/// Retail CommunicationsDownload ReloadTime residual (msec).
+/// Retail CommunicationsDownload ReloadTime (msec).
 pub const COMMUNICATIONS_DOWNLOAD_RELOAD_MS: u32 = 10_000;
 
 /// Convert residual milliseconds to logic frames @ 30 FPS (round half-up).
@@ -75,7 +75,7 @@ pub struct HostCiaIntelligenceSpiedUnit {
 /// One active residual CIA Intelligence activation (host-side bookkeeping).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct HostCiaIntelligence {
-    /// Caster ContainModule getContainCount residual (BonusDurationPerCaptured).
+    /// Caster ContainModule getContainCount (BonusDurationPerCaptured).
     #[serde(default)]
     pub captured_count: u32,
     pub id: u32,

@@ -691,7 +691,7 @@ impl CnCGameEngine {
         self.play_sound_effect(SoundType::Select);
     }
 
-    /// Retail SELECT_NEXT/PREV_UNIT residual.
+    /// Retail SELECT_NEXT/PREV_UNIT.
     pub(super) fn cycle_friendly_selection(&mut self, delta: i32) {
         if self.modern_production_enabled() {
             return self.modern_cycle_selection(delta, |o| o.is_mobile, "No mobile units.");
@@ -796,18 +796,18 @@ impl CnCGameEngine {
         self.play_sound_effect(SoundType::Select);
     }
 
-    /// Cycle damaged friendly structures residual (for repair response).
+    /// Cycle damaged friendly structures (for repair response).
 
-    /// Cycle unfinished friendly construction residual (Ctrl+Alt+Home/End).
+    /// Cycle unfinished friendly construction (Ctrl+Alt+Home/End).
 
-    /// Resume unfinished construction with selected dozers residual (Alt+E).
+    /// Resume unfinished construction with selected dozers (Alt+E).
     /// Via `host_resume_selected_construction`.
     pub(super) fn resume_selected_construction(&mut self) {
         // Thin wrapper — residual via host helper.
         self.host_resume_selected_construction()
     }
 
-    /// Resume unfinished construction with selected dozers residual (Alt+E).
+    /// Resume unfinished construction with selected dozers (Alt+E).
     pub(super) fn host_resume_selected_construction(&mut self) {
         // Host residual helper.
         let player_id = self.current_player_id;
@@ -941,7 +941,7 @@ impl CnCGameEngine {
         }
     }
 
-    /// Select all idle friendly combat units residual (Ctrl+I).
+    /// Select all idle friendly combat units (Ctrl+I).
 
     /// C++ `ControlBar::togglePurchaseScience` / leftover `on_generals_button`.
     /// Alt+G and empty-name PurchaseScience open the promotion screen only;
@@ -957,7 +957,7 @@ impl CnCGameEngine {
         }
     }
 
-    /// Cycle idle friendly combat units residual (Ctrl+Alt+, / .).
+    /// Cycle idle friendly combat units (Ctrl+Alt+, / .).
     pub(super) fn cycle_idle_military_selection(&mut self, delta: i32) {
         // Presentation-only: InGame always has last_presentation_frame.
         let Some(frame) = self.last_presentation_frame.as_ref() else {
@@ -997,7 +997,7 @@ impl CnCGameEngine {
         }
     }
 
-    /// Select all friendly units currently repairing residual (Ctrl+Alt+R).
+    /// Select all friendly units currently repairing (Ctrl+Alt+R).
     pub(super) fn select_all_repairing_units(&mut self) {
         // Presentation-only: InGame always has last_presentation_frame.
         let Some(frame) = self.last_presentation_frame.as_ref() else {
@@ -1030,7 +1030,7 @@ impl CnCGameEngine {
         self.host_set_selection(self.current_player_id, ids);
     }
 
-    /// Select all friendly harvesters / supply collectors residual (Ctrl+Shift+I).
+    /// Select all friendly harvesters / supply collectors (Ctrl+Shift+I).
     pub(super) fn select_all_harvesters(&mut self) {
         // Presentation-only: InGame always has last_presentation_frame.
         let Some(frame) = self.last_presentation_frame.as_ref() else {
@@ -1048,7 +1048,7 @@ impl CnCGameEngine {
         self.play_sound_effect(SoundType::Select);
     }
 
-    /// Select idle friendly harvesters residual (Ctrl+Alt+I).
+    /// Select idle friendly harvesters (Ctrl+Alt+I).
     pub(super) fn select_idle_harvesters(&mut self) {
         // Presentation-only: InGame always has last_presentation_frame.
         let Some(frame) = self.last_presentation_frame.as_ref() else {
@@ -1065,7 +1065,7 @@ impl CnCGameEngine {
         self.play_sound_effect(SoundType::Select);
     }
 
-    /// Cycle construction panel tab residual (`[` / `]`).
+    /// Cycle construction panel tab (`[` / `]`).
     pub(super) fn cycle_construction_tab(&mut self, delta: i32) {
         use crate::ui::ConstructionTab;
         if !self.game_hud_mut().construction_panel.is_visible() {
@@ -1087,7 +1087,7 @@ impl CnCGameEngine {
 
     /// Select friendly units near camera (on-screen residual, Ctrl+Alt+A).
 
-    /// Select all friendly structures residual (Ctrl+Alt+S).
+    /// Select all friendly structures (Ctrl+Alt+S).
     pub(super) fn select_all_friendly_structures(&mut self) {
         // Presentation-only: InGame always has last_presentation_frame.
         let Some(frame) = self.last_presentation_frame.as_ref() else {
@@ -1113,9 +1113,9 @@ impl CnCGameEngine {
         self.play_sound_effect(SoundType::Select);
     }
 
-    /// Adjust guard radius on selected guarding units residual (Alt+[ / ]).
+    /// Adjust guard radius on selected guarding units (Alt+[ / ]).
 
-    /// Clear movement path / waypoints on selection residual (Alt+Z).
+    /// Clear movement path / waypoints on selection (Alt+Z).
     pub(super) fn clear_selected_path_waypoints(&mut self) {
         // Selection via presentation-first ui_selected_ids; mutation via GameLogic API.
         let selected = self.ui_selected_ids(self.current_player_id);
@@ -1141,7 +1141,7 @@ impl CnCGameEngine {
         }
     }
 
-    /// Cycle damaged friendly mobile units residual (Ctrl+Alt+Up/Down).
+    /// Cycle damaged friendly mobile units (Ctrl+Alt+Up/Down).
     pub(super) fn cycle_damaged_unit_selection(&mut self, delta: i32) {
         if self.modern_production_enabled() {
             return self.modern_cycle_selection(
@@ -1204,11 +1204,11 @@ impl CnCGameEngine {
         }
     }
 
-    /// Select all friendly combat units (exclude workers/dozers/supply) residual.
+    /// Select all friendly combat units (exclude workers/dozers/supply).
 
-    /// Select all friendly units currently moving residual (Ctrl+Alt+M).
+    /// Select all friendly units currently moving (Ctrl+Alt+M).
 
-    /// Select all friendly units currently attacking residual (Ctrl+Alt+T).
+    /// Select all friendly units currently attacking (Ctrl+Alt+T).
     pub(super) fn select_all_friendly_attacking(&mut self) {
         // Presentation-only: InGame always has last_presentation_frame.
         let Some(frame) = self.last_presentation_frame.as_ref() else {
@@ -1225,7 +1225,7 @@ impl CnCGameEngine {
         self.play_sound_effect(SoundType::Select);
     }
 
-    /// Issue Stop to all friendly mobile units residual (Ctrl+Alt+S is structures).
+    /// Issue Stop to all friendly mobile units (Ctrl+Alt+S is structures).
     /// Ctrl+Shift+Period residual: stop everything friendly.
 
     /// Runtime-host residual: ensure at least one local mobile is selected.
@@ -1308,7 +1308,7 @@ impl CnCGameEngine {
         self.host_set_selection(self.current_player_id, ids);
         self.play_sound_effect(SoundType::Select);
     }
-    /// Select friendly transports currently carrying units residual (Ctrl+Alt+J).
+    /// Select friendly transports currently carrying units (Ctrl+Alt+J).
     pub(super) fn select_all_occupied_transports(&mut self) {
         // Presentation-only: InGame always has last_presentation_frame.
         let Some(frame) = self.last_presentation_frame.as_ref() else {
@@ -1350,10 +1350,10 @@ impl CnCGameEngine {
         self.play_sound_effect(SoundType::Select);
     }
 
-    /// Select all friendly veteran+ units residual (Ctrl+Alt+E).
+    /// Select all friendly veteran+ units (Ctrl+Alt+E).
 
-    /// Cycle non-empty control groups residual (Ctrl+Alt+Left/Right already damaged structures).
-    /// Use Ctrl+Shift+Tab residual: next/prev control group.
+    /// Cycle non-empty control groups (Ctrl+Alt+Left/Right already damaged structures).
+    /// Use Ctrl+Shift+Tab: next/prev control group.
     pub(super) fn cycle_control_group_selection(&mut self, delta: i32) {
         let squads = self.game_logic.player_hotkey_squads(self.current_player_id);
         let mut groups: Vec<u8> = squads
@@ -1401,7 +1401,7 @@ impl CnCGameEngine {
         self.play_sound_effect(SoundType::Select);
     }
 
-    /// Select all friendly effectively stealthed units residual (Ctrl+Alt+K).
+    /// Select all friendly effectively stealthed units (Ctrl+Alt+K).
     pub(super) fn select_all_friendly_stealthed(&mut self) {
         // Presentation-only: InGame always has last_presentation_frame.
         let Some(frame) = self.last_presentation_frame.as_ref() else {
@@ -1435,7 +1435,7 @@ impl CnCGameEngine {
         self.play_sound_effect(SoundType::Select);
     }
 
-    /// Select aircraft currently docked/parked residual (Ctrl+Alt+W).
+    /// Select aircraft currently docked/parked (Ctrl+Alt+W).
     pub(super) fn select_all_docked_aircraft(&mut self) {
         // Presentation-only: InGame always has last_presentation_frame.
         let Some(frame) = self.last_presentation_frame.as_ref() else {
@@ -1452,7 +1452,7 @@ impl CnCGameEngine {
         self.play_sound_effect(SoundType::Select);
     }
 
-    /// Cycle friendly producers with a non-empty queue residual (Ctrl+Alt+P).
+    /// Cycle friendly producers with a non-empty queue (Ctrl+Alt+P).
     pub(super) fn cycle_busy_producer_selection(&mut self, delta: i32) {
         // Presentation-only: InGame always has last_presentation_frame.
         let Some(frame) = self.last_presentation_frame.as_ref() else {
@@ -1492,9 +1492,9 @@ impl CnCGameEngine {
         }
     }
 
-    /// Select all friendly units currently guarding residual (Ctrl+Alt+G).
+    /// Select all friendly units currently guarding (Ctrl+Alt+G).
 
-    /// Select all friendly units currently patrolling residual (Ctrl+Alt+Y).
+    /// Select all friendly units currently patrolling (Ctrl+Alt+Y).
     pub(super) fn select_all_friendly_patrolling(&mut self) {
         // Presentation-only: InGame always has last_presentation_frame.
         let Some(frame) = self.last_presentation_frame.as_ref() else {
@@ -1511,7 +1511,7 @@ impl CnCGameEngine {
         self.play_sound_effect(SoundType::Select);
     }
 
-    /// Select all friendly units currently gathering residual (Ctrl+Alt+H).
+    /// Select all friendly units currently gathering (Ctrl+Alt+H).
     pub(super) fn select_all_friendly_gathering(&mut self) {
         // Presentation-only: InGame always has last_presentation_frame.
         let Some(frame) = self.last_presentation_frame.as_ref() else {
@@ -1528,7 +1528,7 @@ impl CnCGameEngine {
         self.play_sound_effect(SoundType::Select);
     }
 
-    /// Cycle structures with ready special power residual (Ctrl+Alt+V).
+    /// Cycle structures with ready special power (Ctrl+Alt+V).
     pub(super) fn cycle_ready_special_power_structure(&mut self, delta: i32) {
         // Presentation-only: InGame always has last_presentation_frame.
         let Some(frame) = self.last_presentation_frame.as_ref() else {
@@ -1611,7 +1611,7 @@ impl CnCGameEngine {
         };
         let team = frame.local_team();
         let center = self.game_logic.session_view.target;
-        // Fail-closed frustum residual: radius scales with zoom.
+        // Fail-closed frustum: radius scales with zoom.
         let radius =
             (180.0 * self.game_logic.session_view.camera.camera_zoom.max(0.5)).clamp(120.0, 600.0);
         let selection = frame.alive_selectable_friendly_near(team, center, radius);
@@ -1623,7 +1623,7 @@ impl CnCGameEngine {
         self.play_sound_effect(SoundType::Select);
     }
 
-    /// Select friendly dozers/workers currently constructing residual (Ctrl+Alt+B).
+    /// Select friendly dozers/workers currently constructing (Ctrl+Alt+B).
     pub(super) fn select_all_constructing_workers(&mut self) {
         // Presentation-only: InGame always has last_presentation_frame.
         let Some(frame) = self.last_presentation_frame.as_ref() else {
@@ -1657,7 +1657,7 @@ impl CnCGameEngine {
         self.host_set_camera_follow_object(Some(id));
     }
 
-    /// Retail SELECT_ALL (KEY_Q) residual.
+    /// Retail SELECT_ALL (KEY_Q).
     /// C++ `InGameUI::selectAllUnitsByType`: screen pass then map fallback
     /// (`InGameUI.cpp:4877`). CommandXlat excludes DOZER/HARVESTER/IGNORES_SELECT_ALL
     /// and 1.03-incompatible current selection.
@@ -1743,11 +1743,11 @@ impl CnCGameEngine {
         }
     }
 
-    /// Retail SELECT_ALL_AIRCRAFT (KEY_W) residual.
+    /// Retail SELECT_ALL_AIRCRAFT (KEY_W).
     pub(super) fn select_all_friendly_aircraft(&mut self) {
         self.select_all_units_by_type(true);
     }
-    /// Retail SELECT_HERO (Ctrl+H) residual.
+    /// Retail SELECT_HERO (Ctrl+H).
     /// C++ `CommandXlat.cpp:822-834` `iNeedAHero` + `:2801-2834` `MSG_META_SELECT_HERO`.
     pub(super) fn select_hero_units_hotkey(&mut self) {
         let Some(frame) = self.last_presentation_frame.as_ref() else {

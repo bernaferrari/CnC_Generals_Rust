@@ -1,4 +1,4 @@
-//! Host SpecialPowerCompletionDie + PowerPlantUpdate rod-extend residuals.
+//! Host SpecialPowerCompletionDie + PowerPlantUpdate rod-extend.
 //!
 //! C++:
 //! - `SpecialPowerCompletionDie::onDie` →
@@ -10,9 +10,9 @@
 
 use serde::{Deserialize, Serialize};
 
-/// America PowerPlantUpdate RodsExtendTime residual (600ms → 18f @ 30 FPS).
+/// America PowerPlantUpdate RodsExtendTime (600ms → 18f @ 30 FPS).
 pub const AMERICA_RODS_EXTEND_FRAMES: u32 = 18;
-/// China RodsExtendTime residual (1ms → 1 frame ceil).
+/// China RodsExtendTime (1ms → 1 frame ceil).
 pub const CHINA_RODS_EXTEND_FRAMES: u32 = 1;
 
 pub fn rods_extend_frames_for_template(template_name: &str) -> u32 {

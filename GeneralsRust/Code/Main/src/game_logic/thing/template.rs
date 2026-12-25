@@ -571,7 +571,7 @@ pub struct ThingTemplate {
     #[serde(default)]
     pub authored_locomotor_sets:
         Option<Vec<crate::game_logic::host_upgrade_module::AuthoredLocomotorSet>>,
-    /// C++ CreateCrateDieModuleData::m_crateNameList residual (CrateData names).
+    /// C++ CreateCrateDieModuleData::m_crateNameList (CrateData names).
     #[serde(default)]
     pub create_crate_data: Vec<String>,
     /// C++ `ThingTemplate::m_armorTemplateSets` from Object INI `ArmorSet`.

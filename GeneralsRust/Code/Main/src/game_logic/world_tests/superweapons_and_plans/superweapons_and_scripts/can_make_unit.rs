@@ -33,7 +33,7 @@ fn can_make_hero_maxed_out_at_one() {
         CANMAKE_OK
     );
     assert!(logic.enqueue_production(barracks, "AmericaInfantryColonelBurton".into()));
-    // Queued counts toward max residual.
+    // Queued counts toward max.
     assert_eq!(
         logic.can_make_unit(barracks, "AmericaInfantryColonelBurton"),
         CANMAKE_MAXED_OUT_FOR_PLAYER
@@ -171,7 +171,7 @@ fn can_make_aircraft_blocked_when_airfield_parking_full() {
     let af = logic
         .create_object("TestAirfield", Team::USA, glam::Vec3::ZERO)
         .expect("af");
-    // Force Airfield building type residual.
+    // Force Airfield building type.
     if let Some(o) = logic.host_object_mut(af) {
         o.building_data = Some(Box::new(crate::game_logic::BuildingData::new(BuildingType::Airfield)));
     }
@@ -297,7 +297,7 @@ fn can_make_unit_gates_prereq_money_queue_disabled() {
         .expect("barracks");
     assert_eq!(logic.can_make_unit(barracks, "TestInfantry"), CANMAKE_OK);
 
-    // No money residual.
+    // No money.
     if let Some(p) = logic.get_player_mut(0) {
         p.resources.supplies = 0;
     }
@@ -310,7 +310,7 @@ fn can_make_unit_gates_prereq_money_queue_disabled() {
     if let Some(p) = logic.get_player_mut(0) {
         p.resources.supplies = 100_000;
     }
-    // Disabled factory residual.
+    // Disabled factory.
     if let Some(o) = logic.host_object_mut(barracks) {
         o.set_status_disabled_underpowered(true);
     }
@@ -322,7 +322,7 @@ fn can_make_unit_gates_prereq_money_queue_disabled() {
         o.set_status_disabled_underpowered(false);
     }
 
-    // Queue full residual.
+    // Queue full.
     for _ in 0..DEFAULT_PRODUCTION_QUEUE_LIMIT {
         assert!(logic.enqueue_production(barracks, "TestInfantry".into()));
     }
@@ -331,7 +331,7 @@ fn can_make_unit_gates_prereq_money_queue_disabled() {
         CANMAKE_QUEUE_FULL
     );
 
-    // Wrong factory type residual (vehicle at barracks).
+    // Wrong factory type (vehicle at barracks).
     let mut veh = ThingTemplate::new("TestVehicleUnit");
     veh.add_kind_of(KindOf::Vehicle)
         .set_health(100.0)

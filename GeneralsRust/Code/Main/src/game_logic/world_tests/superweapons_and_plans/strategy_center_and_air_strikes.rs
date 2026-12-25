@@ -237,7 +237,7 @@ fn standalone_pilot_parachute_open_dist() {
         "must not land on the open frame (still elevated)"
     );
 
-    // Finish landing residual.
+    // Finish landing.
     for _ in 0..100 {
         game_logic
             .update_ai(&ids, 1.0 / 30.0)
@@ -425,7 +425,7 @@ fn strategy_center_bombardment_turret_fire() {
     }
     let enemy_hp_before = game_logic.host_object(enemy_id).unwrap().health.current;
 
-    // Too-close enemy residual (inside min range) must not be preferred when
+    // Too-close enemy (inside min range) must not be preferred when
     // a legal in-band target exists; still create for range-band honesty.
     let close_id = game_logic
         .create_object("TestTank", Team::GLA, Vec3::new(20.0, 0.0, 0.0))
@@ -480,7 +480,7 @@ fn strategy_center_bombardment_turret_fire() {
             &mut crate::game_logic::ObjectAudio::record(&mut Vec::new()),
         );
     }
-    // Natural angles before fire residual.
+    // Natural angles before fire.
     {
         use crate::game_logic::host_strategy_center::{
             STRATEGY_CENTER_NATURAL_TURRET_ANGLE_DEG, STRATEGY_CENTER_NATURAL_TURRET_PITCH_DEG,
@@ -515,7 +515,7 @@ fn strategy_center_bombardment_turret_fire() {
         game_logic.host_object(enemy_id).unwrap().health.current < enemy_hp_before,
         "the authored StrategyCenterGun discharge must fire and damage its target"
     );
-    // Pitch/yaw aim residual: after fire, angles leave natural toward target.
+    // Pitch/yaw aim: after fire, angles leave natural toward target.
     {
         use crate::game_logic::host_strategy_center::{
             STRATEGY_CENTER_FIRE_PITCH_DEG, turret_angles_are_natural,
@@ -1314,7 +1314,7 @@ fn strategy_center_delayed_set_battle_plan_and_turret_recenter() {
     );
     assert!(game_logic.host_object(sc_id).unwrap().weapon.is_some());
 
-    // Make turret non-natural via pitch/yaw residual (off NaturalTurretAngle)
+    // Make turret non-natural via pitch/yaw (off NaturalTurretAngle)
     // plus busy gate, then switch plan.
     let fire_time = game_logic.frame as f32 * LOGIC_FRAME_TIMESTEP;
     let frame = game_logic.frame;
@@ -1797,7 +1797,7 @@ fn gps_scrambler_grants_stealth_to_ally_units() {
     });
     game_logic.process_commands();
 
-    // GrantStealthBehavior grow residual: expand StartRadius → FinalRadius.
+    // GrantStealthBehavior grow: expand StartRadius → FinalRadius.
     use crate::game_logic::host_gps_scrambler::GPS_SCRAMBLER_GROW_UPDATES_TO_FINAL;
     for _ in 0..GPS_SCRAMBLER_GROW_UPDATES_TO_FINAL {
         let _ = game_logic.update_gps_scrambler_grow();
@@ -1864,7 +1864,7 @@ fn gps_scrambler_grants_stealth_to_ally_units() {
         !ally_v.is_visible_to_team(Team::USA),
         "GPS-scramble stealthed ally must not be visible to enemy"
     );
-    // Own team still sees residual.
+    // Own team still sees.
     assert!(ally_v.is_visible_to_team(Team::GLA));
 
     // Attack breaks stealth (STEALTH_NOT_WHILE_ATTACKING residual).
@@ -2279,7 +2279,7 @@ fn leaflet_drop_disables_enemy_infantry_and_vehicles() {
     );
     assert!(far.can_move());
 
-    // Same-team ally residual: not disabled (enemies only).
+    // Same-team ally: not disabled (enemies only).
     let ally = game_logic.host_object(ally_vehicle_id).expect("ally");
     assert!(
         !ally.is_emp_disabled(),
@@ -2505,7 +2505,7 @@ fn spy_satellite_spawns_ping_object() {
         .expect("ping");
     assert_eq!(ping.template_name, SPY_SATELLITE_PING_TEMPLATE);
     let pid = ping.id;
-    // Advance past DeletionUpdate lifetime residual.
+    // Advance past DeletionUpdate lifetime.
     logic.frame = SPY_SATELLITE_DURATION_FRAMES + 5;
     let _ = logic.update_spy_satellite_pings();
     assert!(
@@ -2936,7 +2936,7 @@ fn ambush_fade_in_stealths_rebels() {
         .filter(|o| o.ambush_fade_in && o.status.stealthed)
         .count();
     assert!(stealthed >= 1, "FadeIn rebels should be stealthed");
-    // Advance past FadeTime residual.
+    // Advance past FadeTime.
     let start = logic.frame;
     for f in start..=(start + AMBUSH_FADE_TIME_FRAMES + 5) {
         logic.frame = f;

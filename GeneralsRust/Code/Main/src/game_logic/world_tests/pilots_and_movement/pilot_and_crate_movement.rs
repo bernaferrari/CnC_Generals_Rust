@@ -285,7 +285,7 @@ fn booby_trap_plant_spawns_special_object() {
         .create_object_for_player("AmericaWarFactory", 1, Vec3::new(5.0, 0.0, 0.0))
         .unwrap();
 
-    // Direct plant residual (special ability completion path).
+    // Direct plant (special ability completion path).
     let geom = 10.0;
     assert!(logic.booby_trap.can_place_special_object(planter));
     logic
@@ -1850,7 +1850,7 @@ fn plant_and_detonate_remote_demo_charge() {
         "remote charge must not use timed detonation path"
     );
 
-    // Detonate via command residual.
+    // Detonate via command.
     game_logic.queue_command(crate::command_system::GameCommand {
         command_type: crate::command_system::CommandType::DetonateRemoteDemoCharges,
         player_id: 0,
@@ -2092,7 +2092,7 @@ fn black_market_deposits_cash_on_interval() {
     let market_id = game_logic
         .create_object("TestBlackMarket", Team::GLA, Vec3::new(0.0, 0.0, 0.0))
         .expect("black market");
-    // Ensure constructed residual (create_object may leave under-construction off for tests).
+    // Ensure constructed (create_object may leave under-construction off for tests).
     if let Some(obj) = game_logic.host_object_mut(market_id) {
         obj.set_status_under_construction(false);
     }
@@ -2129,7 +2129,7 @@ fn black_market_deposits_cash_on_interval() {
         game_logic.black_markets().cash_total,
         BLACK_MARKET_DEPOSIT_AMOUNT
     );
-    // AutoDeposit floating cash text residual (GUI:AddCash @ +Z10).
+    // AutoDeposit floating cash text (GUI:AddCash @ +Z10).
     assert!(
         game_logic.black_markets().floating_texts_total >= 1,
         "black market deposit must spawn floating cash text residual"
@@ -2257,7 +2257,7 @@ fn oil_derrick_deposits_cash_on_interval() {
         game_logic.oil_derricks().capture_bonuses() == 1,
         "oil derrick capture bonus counter"
     );
-    // Capture bonus floating text residual.
+    // Capture bonus floating text.
     assert!(
         game_logic.oil_derricks().floating_texts_total() > 0,
         "capture bonus must spawn floating cash text residual"
@@ -2319,7 +2319,7 @@ fn oil_derrick_deposits_cash_on_interval() {
         OIL_DERRICK_DEPOSIT_AMOUNT * 2
     );
 
-    // SupplyLines UpgradedBoost residual: +20 per deposit.
+    // SupplyLines UpgradedBoost: +20 per deposit.
     if let Some(p) = game_logic.get_player_mut_by_team(Team::USA) {
         p.unlock_science(UPGRADE_AMERICA_SUPPLY_LINES);
     }
@@ -2970,7 +2970,7 @@ fn money_crate_above_terrain_and_forbidden_kindof() {
         "landed MoneyCrateCollide still has no +$N floater"
     );
 
-    // ForbiddenKindOf PROJECTILE residual: projectile near ground crate rejected.
+    // ForbiddenKindOf PROJECTILE: projectile near ground crate rejected.
     let crate2 = game_logic
         .create_object(
             "TestSupplyDropZoneCrate",

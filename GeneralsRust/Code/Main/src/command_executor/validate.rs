@@ -71,7 +71,7 @@ impl<'a> CommandExecutor<'a> {
             return false;
         }
 
-        // Tunnel network residual: units already in the shared pool may transfer
+        // Tunnel network: units already in the shared pool may transfer
         // to another allied tunnel without can_move (Garrisoned).
         let unit_in_tunnel = self
             .game_logic

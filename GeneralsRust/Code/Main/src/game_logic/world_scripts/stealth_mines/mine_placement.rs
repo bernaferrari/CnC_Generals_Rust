@@ -685,7 +685,7 @@ impl GameLogic {
             can_place_timed_charge,
         };
 
-        // C++ MaxSpecialObjects + UniqueSpecialObjectTargets residual (Burton C4).
+        // C++ MaxSpecialObjects + UniqueSpecialObjectTargets (Burton C4).
         if matches!(
             kind,
             HostMineKind::TimedDemoCharge | HostMineKind::RemoteDemoCharge

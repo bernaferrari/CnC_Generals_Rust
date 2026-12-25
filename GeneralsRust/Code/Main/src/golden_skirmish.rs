@@ -1920,7 +1920,7 @@ fn run_with_continuation(
         && players_preserved_on_load
         && ai_structure_templates_retained
         && !ai_disabled_for_slice
-        // Fail-closed combat residuals: no set_position range pull, retail locomotor speed.
+        // Fail-closed combat: no set_position range pull, retail locomotor speed.
         && outcome.combat_no_teleport_ok
         && outcome.combat_realistic_speed_ok;
     // Always fail-closed for full playability (shell_smoke parity).

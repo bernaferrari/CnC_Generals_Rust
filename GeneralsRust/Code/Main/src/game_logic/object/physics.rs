@@ -95,12 +95,12 @@ impl Object {
         self.take_damage_from(damage, None, frame, health_events)
     }
 
-    /// Apply damage with optional C++ BodyModule last-damage-source residual.
+    /// Apply damage with optional C++ BodyModule last-damage-source.
     ///
     /// Passive AI mood (WaitForAttack) uses `last_damage_source` for idle
     /// mood-target retaliate residual.
 
-    /// C++ PhysicsBehavior::applyShock residual (ground units only).
+    /// C++ PhysicsBehavior::applyShock (ground units only).
     ///
     /// Resists the incoming force, then admits it through applyForce's pending
     /// acceleration accumulator. Airborne targets and projectiles are immune
@@ -180,11 +180,11 @@ impl Object {
 
     /// Retail GameData.ini Gravity -64 dist/sec² → parseAccelerationReal / 900.
     pub const SHOCK_GRAVITY: f32 = -64.0 / 900.0;
-    /// C++ handleBounce YPR damping residual.
+    /// C++ handleBounce YPR damping.
     pub const BOUNCE_YPR_DAMPING: f32 = generals_sim::shock::BOUNCE_YPR_DAMPING;
-    /// C++ PhysicsBehavior mass default residual.
+    /// C++ PhysicsBehavior mass default.
     pub const SHOCK_MASS: f32 = 1.0;
-    /// C++ min fall angle tan residual (~71 degrees).
+    /// C++ min fall angle tan (~71 degrees).
     pub const FALL_MIN_ANGLE_TAN: f32 = 3.0;
     pub const FALL_TINY_DELTA: f32 = 0.01;
 
@@ -218,17 +218,17 @@ impl Object {
         v.x.abs() < VERY_SMALL_VEL && v.y.abs() < VERY_SMALL_VEL && v.z.abs() < VERY_SMALL_VEL
     }
 
-    /// C++ PhysicsBehavior::doBounceSound residual (event count + fall dy + volume).
+    /// C++ PhysicsBehavior::doBounceSound (event count + fall dy + volume).
 
-    /// C++ PhysicsBehavior onCollide vehicle-into-immobile crash residual.
+    /// C++ PhysicsBehavior onCollide vehicle-into-immobile crash.
 
-    /// C++ PhysicsBehavior::scrubVelocity2D residual (host XZ ground plane).
+    /// C++ PhysicsBehavior::scrubVelocity2D (host XZ ground plane).
     ///
     /// If desired < 0.001, zero lateral velocity. Else scale down if faster than desired.
 
-    /// C++ PhysicsBehavior::setIgnoreCollisionsWith residual.
+    /// C++ PhysicsBehavior::setIgnoreCollisionsWith.
 
-    /// C++ Object::getUnitDirectionVector2D residual (XZ ground, glam x/z).
+    /// C++ Object::getUnitDirectionVector2D (XZ ground, glam x/z).
     pub fn unit_direction_vector_2d(&self) -> glam::Vec2 {
         // Match unit_direction_xz: orientation 0 faces +X (host XZ plane).
         let (x, z) = self.unit_direction_xz();
@@ -345,7 +345,7 @@ impl Object {
             && self.is_kind_of(KindOf::Infantry) && other.is_kind_of(KindOf::Infantry)
     }
 
-    /// C++ AIUpdateInterface::calculateMaxBlockedSpeed residual.
+    /// C++ AIUpdateInterface::calculateMaxBlockedSpeed.
     pub fn calculate_max_blocked_speed(&self, other: &Object) -> f32 {
         generals_sim::object::collision_avoidance::evaluate_max_blocked_speed(
             &self.collision_unit_facts(),
@@ -368,7 +368,7 @@ impl Object {
         }
     }
 
-    /// C++ AIUpdateInterface::processCollision residual (force-apply gate + blocked).
+    /// C++ AIUpdateInterface::processCollision (force-apply gate + blocked).
     ///
     /// Returns true if physics should apply bounce force. The sim chooses the
     /// blocked/stuck/yield/unstack outcome; this adapter applies object writes
@@ -424,7 +424,7 @@ impl Object {
         decision.apply_force
     }
 
-    /// Apply cur_max_blocked_speed cap residual (2D XZ).
+    /// Apply cur_max_blocked_speed cap (2D XZ).
     pub fn apply_blocked_speed_cap(&mut self) {
         if !self.is_blocked || !self.cur_max_blocked_speed.is_finite() {
             return;
@@ -438,17 +438,17 @@ impl Object {
         }
     }
 
-    /// C++ PhysicsBehavior::getMass residual: hull + contained riders.
+    /// C++ PhysicsBehavior::getMass: hull + contained riders.
     pub fn physics_get_mass(&self) -> f32 {
         (self.physics_mass + self.contained_items_mass).max(1.0e-4)
     }
 
-    /// C++ PhysicsBehavior::isMotive residual.
+    /// C++ PhysicsBehavior::isMotive.
     pub fn is_motive(&self, frame: u32) -> bool {
         self.motive_force_expires > frame
     }
 
-    /// C++ PhysicsBehavior::applyForce residual.
+    /// C++ PhysicsBehavior::applyForce.
     ///
     /// When motive, only lateral component (perp to unit facing) is accepted.
     /// Host XZ ground plane maps C++ XY; world Y is vertical.
@@ -491,13 +491,13 @@ impl Object {
         self.get_position().y > self.ground_height
     }
 
-    /// C++ Locomotor::getMaxLift residual (host world-Y).
-    /// C++ Locomotor::getMaxLift residual (damage-conditioned).
+    /// C++ Locomotor::getMaxLift (host world-Y).
+    /// C++ Locomotor::getMaxLift (damage-conditioned).
     pub fn get_max_lift(&self) -> f32 {
         self.effective_max_lift()
     }
 
-    /// C++ Locomotor::getMaxLift(BodyDamageType) residual.
+    /// C++ Locomotor::getMaxLift(BodyDamageType).
     pub fn effective_max_lift(&self) -> f32 {
         use generals_sim::object::BodyDamageType;
         let definition = self
@@ -513,7 +513,7 @@ impl Object {
         lift.min(self.max_lift)
     }
 
-    /// C++ Locomotor::calcLiftToUseAtPt residual (simplified).
+    /// C++ Locomotor::calcLiftToUseAtPt (simplified).
     ///
     /// Gravity is leftover `TheGlobalData->m_gravity` (host world-Y).
     /// Returns lift accel to apply (not force).
@@ -570,7 +570,7 @@ impl Object {
         lift
     }
 
-    /// C++ AIUpdateInterface::requestAttackPath flag residual (before pathfinder).
+    /// C++ AIUpdateInterface::requestAttackPath flag (before pathfinder).
     pub fn begin_request_attack_path(
         &mut self,
         victim_id: Option<ObjectId>,
@@ -596,7 +596,7 @@ impl Object {
         true
     }
 
-    /// C++ AIUpdateInterface::requestPath flag residual (non-attack).
+    /// C++ AIUpdateInterface::requestPath flag (non-attack).
     pub fn begin_request_move_path(&mut self, destination: glam::Vec3, current_frame: u32) -> bool {
         let ok = self.begin_request_move_path_inner(destination, current_frame, true);
         if !ok && !self.movement.path.is_empty() && self.is_blocked_and_stuck {
@@ -670,7 +670,7 @@ impl Object {
         true
     }
 
-    /// C++ requestApproachPath residual.
+    /// C++ requestApproachPath.
     pub fn begin_request_approach_path(
         &mut self,
         destination: glam::Vec3,
@@ -685,7 +685,7 @@ impl Object {
         ok
     }
 
-    /// C++ requestSafePath residual (`AIUpdate.cpp:549-560`).
+    /// C++ requestSafePath (`AIUpdate.cpp:549-560`).
     pub fn begin_request_safe_path(
         &mut self,
         repulsor: ObjectId,
@@ -789,7 +789,7 @@ impl Object {
         self.max_shots_to_fire = max_shots;
     }
 
-    /// C++ Weapon::getMaxShotCount residual: 0 means cannot fire more.
+    /// C++ Weapon::getMaxShotCount: 0 means cannot fire more.
     /// Host uses -1 as unlimited (also accepts C++ NO_MAX_SHOTS_LIMIT).
     #[inline]
     pub fn has_max_shots_remaining(&self) -> bool {
@@ -806,7 +806,7 @@ impl Object {
         }
     }
 
-    /// C++ AIUpdateInterface::requestPath residual (fail-closed straight path).
+    /// C++ AIUpdateInterface::requestPath (fail-closed straight path).
     ///
     /// Sets waiting_for_path briefly, installs single-waypoint path to dest.
     /// Full Pathfinder A* is applied by GameLogic when grid is available.
@@ -983,7 +983,7 @@ impl Object {
         })
     }
 
-    /// C++ PhysicsBehavior::applyMotiveForce residual.
+    /// C++ PhysicsBehavior::applyMotiveForce.
     ///
     /// Temporarily accepts full force (clears motive), applies, then arms motive
     /// window for MOTIVE_FRAMES so subsequent collide forces are lateral-only.
@@ -993,7 +993,7 @@ impl Object {
         self.motive_force_expires = frame.wrapping_add(MOTIVE_FRAMES_RESIDUAL);
     }
 
-    /// C++ PhysicsBehavior::resetDynamicPhysics residual.
+    /// C++ PhysicsBehavior::resetDynamicPhysics.
     pub fn reset_dynamic_physics(&mut self) {
         self.physics_accel = glam::Vec3::ZERO;
         self.physics_previous_accel = glam::Vec3::ZERO;
@@ -1009,7 +1009,7 @@ impl Object {
         self.physics_previous_accel
     }
 
-    /// Integrate physics_accel into velocity residual (a → v per logic frame).
+    /// Integrate physics_accel into velocity (a → v per logic frame).
     ///
     /// C++ `getAcceleration()` returns `m_prevAccel` (previous frame). Store
     /// the current accel before zeroing so the visual calc can read it.
@@ -1229,12 +1229,12 @@ impl Object {
         self.physics_accel.z = 0.;
     }
 
-    /// Invalidate cached velocity magnitude residual.
+    /// Invalidate cached velocity magnitude.
     pub fn invalidate_velocity_magnitude(&mut self) {
         self.velocity_magnitude_cache = -1.0;
     }
 
-    /// C++ PhysicsBehavior::getVelocityMagnitude residual.
+    /// C++ PhysicsBehavior::getVelocityMagnitude.
     pub fn velocity_magnitude(&mut self) -> f32 {
         if self.velocity_magnitude_cache < 0.0 {
             let v = self.movement.velocity;
@@ -1243,7 +1243,7 @@ impl Object {
         self.velocity_magnitude_cache
     }
 
-    /// C++ getForwardSpeed2D residual (signed along facing on XZ).
+    /// C++ getForwardSpeed2D (signed along facing on XZ).
     pub fn forward_speed_2d(&self) -> f32 {
         let dir = self.unit_direction_vector_2d();
         let v = self.movement.velocity;
@@ -1254,19 +1254,19 @@ impl Object {
         if dot >= 0.0 { speed } else { -speed }
     }
 
-    /// C++ getAerodynamicFriction residual (clamped).
+    /// C++ getAerodynamicFriction (clamped).
     pub fn get_aerodynamic_friction(&self) -> f32 {
         self.physics_motion
             .effective_aerodynamic_friction(self.aerodynamic_friction)
     }
 
-    /// C++ getForwardFriction residual.
+    /// C++ getForwardFriction.
     pub fn get_forward_friction(&self) -> f32 {
         self.physics_motion
             .effective_forward_friction(self.forward_friction)
     }
 
-    /// C++ getLateralFriction residual.
+    /// C++ getLateralFriction.
     pub fn get_lateral_friction(&self) -> f32 {
         self.physics_motion
             .effective_lateral_friction(self.lateral_friction)
@@ -1295,7 +1295,7 @@ impl Object {
                 .is_some_and(|set| set.eq_ignore_ascii_case("SET_TAXIING"))
     }
 
-    /// C++ PhysicsBehavior::applyFrictionalForces residual (host XZ ground).
+    /// C++ PhysicsBehavior::applyFrictionalForces (host XZ ground).
     pub fn apply_frictional_forces(&mut self, frame: u32) {
         self.apply_contact_friction(frame, 1., 1.);
     }
@@ -1307,7 +1307,7 @@ impl Object {
             || self.is_deck_taxiing();
 
         if use_2d {
-            // YPR damping residual: DEFAULT_LATERAL_FRICTION on shock rates.
+            // YPR damping: DEFAULT_LATERAL_FRICTION on shock rates.
             self.shock
                 .apply_ypr_damping(1.0 - DEFAULT_LATERAL_FRICTION_RESIDUAL);
 
@@ -1343,13 +1343,13 @@ impl Object {
         }
     }
 
-    /// C++ PhysicsBehavior::transferVelocityTo residual.
+    /// C++ PhysicsBehavior::transferVelocityTo.
     pub fn transfer_velocity_to(&self, other: &mut Object) {
         other.movement.velocity += self.movement.velocity;
         other.invalidate_velocity_magnitude();
     }
 
-    /// C++ PhysicsBehavior::addVelocityTo residual (PhysicsUpdate.cpp:1051-1055):
+    /// C++ PhysicsBehavior::addVelocityTo (PhysicsUpdate.cpp:1051-1055):
     /// adds velocity without invalidating the cached velocity magnitude.
     pub fn add_velocity(&mut self, vel: glam::Vec3) {
         self.movement.velocity += vel;

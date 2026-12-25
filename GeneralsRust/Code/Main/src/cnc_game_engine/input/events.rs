@@ -407,10 +407,10 @@ impl CnCGameEngine {
                                 // C++ WindowXlat consumed the key (shell or focused gadget).
                             }
                             _ if construction_consumed => {
-                                // Construction cameo / Escape placement cancel residual.
+                                // Construction cameo / Escape placement cancel.
                             }
                             _ => {
-                                // Retail numpad camera residual (physical hold keys).
+                                // Retail numpad camera (physical hold keys).
                                 // After wnd_used: C++ RAW keys die in WindowTranslator
                                 // (chat/quit-menu focus). DISABLE_INPUT also eats them
                                 // (CommandXlat.cpp:2322-2326).
@@ -918,7 +918,7 @@ impl CnCGameEngine {
                                 } else {
                                     match world_action {
                                         Some(WorldMouseAction::ContextCommand) => {
-                                            // Physical + inject share this order residual.
+                                            // Physical + inject share this order.
                                             log::info!(
                                                 "RMB context command: had_sel={had_selection} match={} headless={}",
                                                 self.interactive_playability

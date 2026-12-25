@@ -410,7 +410,7 @@ impl GameLogic {
             }
             return Ok(());
         }
-        // Combat Chinook ForbidInsideKindOf = AIRCRAFT HUGE_VEHICLE residual.
+        // Combat Chinook ForbidInsideKindOf = AIRCRAFT HUGE_VEHICLE.
         if !normal_enter
             && container_is_combat_chinook
             && (unit_is_aircraft || unit_is_huge_vehicle)
@@ -659,7 +659,7 @@ impl GameLogic {
             return Ok(());
         }
 
-        // Shared pool bookkeeping for tunnel residual.
+        // Shared pool bookkeeping for tunnel.
         if container_is_tunnel_network {
             if !self
                 .tunnel_network

@@ -1,20 +1,20 @@
-//! Host China Neutron Shell residual (Nuke Cannon secondary + NeutronBlast).
+//! Host China Neutron Shell (Nuke Cannon secondary + NeutronBlast).
 //!
 //! - The retail Nuke Launcher mounts `NukeCannonNeutronWeapon` in its base
 //!   WeaponSet. `Command_ChinaNeutronWarhead` requires `Upgrade_ChinaNeutronShells`.
-//! - Neutron shell impact applies NeutronBlastBehavior residual:
+//! - Neutron shell impact applies NeutronBlastBehavior:
 //!   - Infantry in blast radius are killed
 //!   - Vehicles become unmanned + Neutral (no HP damage; combat bikes residual
 //!     destroyed when name contains bike/combatbike)
 //!   - Contained passengers residual killed when vehicle is unmanned path
 //! - Blast radius residual matches NeutronCannonShell BlastRadius = 70.
 //!
-//! - Neutron blast residual: BlastRadius **70**, AffectAirborne **No**,
+//! - Neutron blast: BlastRadius **70**, AffectAirborne **No**,
 //!   AffectAllies default **Yes** (module default; shell INI omits AffectAllies)
-//! - Shell projectile residual: NukeCannonNeutronWeapon PrimaryDamage **1** /
+//! - Shell projectile: NukeCannonNeutronWeapon PrimaryDamage **1** /
 //!   radius **10**, Scatter **10**, AttackRange **350**, MinRange **150**,
 //!   WeaponSpeed **200**, Delay **10000**ms → **300**f, Projectile NeutronCannonShell
-//! - Projectile flight residual: FirstHeight **50**, SecondHeight **150**,
+//! - Projectile flight: FirstHeight **50**, SecondHeight **150**,
 //!   FirstPercentIndent **30%**, SecondPercentIndent **70%**, DetonateCallsKill **Yes**
 //!
 //! - NeutronCannonShell DumbProjectileBehavior bezier flight residual closed
@@ -35,13 +35,13 @@ pub const NUKE_CANNON_NEUTRON_WEAPON: &str = "NukeCannonNeutronWeapon";
 /// Retail NukeCannonGun primary template name (for host seed / equip).
 pub const NUKE_CANNON_PRIMARY_WEAPON: &str = "NukeCannonGun";
 
-/// Retail NeutronCannonShell NeutronBlastBehavior BlastRadius residual.
+/// Retail NeutronCannonShell NeutronBlastBehavior BlastRadius.
 pub const HOST_NEUTRON_BLAST_RADIUS: f32 = 70.0;
 
 /// Retail NeutronBlastBehavior default BlastRadius when INI omits it.
 pub const NEUTRON_BLAST_DEFAULT_RADIUS: f32 = 10.0;
 
-/// Retail NeutronCannonShell AffectAirborne residual.
+/// Retail NeutronCannonShell AffectAirborne.
 pub const NEUTRON_AFFECT_AIRBORNE: bool = false;
 /// Retail NeutronBlastBehavior default AffectAirborne when omitted = TRUE.
 pub const NEUTRON_AFFECT_AIRBORNE_DEFAULT: bool = true;
@@ -56,41 +56,41 @@ pub(crate) struct NeutronBlastDefinition {
     pub(crate) affect_allies: bool,
 }
 
-/// Retail NukeCannonNeutronWeapon AttackRange residual.
+/// Retail NukeCannonNeutronWeapon AttackRange.
 #[cfg(test)]
 pub const NEUTRON_WEAPON_ATTACK_RANGE: f32 = 350.0;
 
-/// Retail NukeCannonNeutronWeapon MinimumAttackRange residual.
+/// Retail NukeCannonNeutronWeapon MinimumAttackRange.
 #[cfg(test)]
 pub const NEUTRON_WEAPON_MIN_RANGE: f32 = 150.0;
 
-/// Retail NukeCannonNeutronWeapon PrimaryDamage residual (shell impact).
+/// Retail NukeCannonNeutronWeapon PrimaryDamage (shell impact).
 #[cfg(test)]
 pub const NEUTRON_WEAPON_PRIMARY_DAMAGE: f32 = 1.0;
-/// Retail PrimaryDamageRadius residual.
+/// Retail PrimaryDamageRadius.
 #[cfg(test)]
 pub const NEUTRON_WEAPON_PRIMARY_RADIUS: f32 = 10.0;
-/// Retail ScatterRadiusVsInfantry residual.
+/// Retail ScatterRadiusVsInfantry.
 #[cfg(test)]
 pub const NEUTRON_WEAPON_SCATTER_VS_INFANTRY: f32 = 10.0;
-/// Retail WeaponSpeed residual (dist/sec).
+/// Retail WeaponSpeed (dist/sec).
 #[cfg(test)]
 pub const NEUTRON_WEAPON_SPEED: f32 = 200.0;
 
-/// Retail DumbProjectileBehavior FirstHeight residual.
+/// Retail DumbProjectileBehavior FirstHeight.
 #[cfg(test)]
 pub const NEUTRON_SHELL_FIRST_HEIGHT: f32 = 50.0;
-/// Retail SecondHeight residual.
+/// Retail SecondHeight.
 #[cfg(test)]
 pub const NEUTRON_SHELL_SECOND_HEIGHT: f32 = 150.0;
-/// Retail FirstPercentIndent residual (30%).
+/// Retail FirstPercentIndent (30%).
 #[cfg(test)]
 pub const NEUTRON_SHELL_FIRST_PERCENT_INDENT: f32 = 0.30;
-/// Retail SecondPercentIndent residual (70%).
+/// Retail SecondPercentIndent (70%).
 #[cfg(test)]
 pub const NEUTRON_SHELL_SECOND_PERCENT_INDENT: f32 = 0.70;
 
-/// Activate / detonation audio residual.
+/// Activate / detonation audio.
 pub const NEUTRON_SHELL_AUDIO: &str = "NukeCannonWeapon";
 
 /// Convert msec residual → logic frames @ 30 FPS (exact for 10000ms).

@@ -5,10 +5,10 @@
 //!
 //! Sources (retail ZH C++ / INI):
 //! - Common/Radar.h RadarEventType / RadarPriorityType / RADAR_CELL_* / MAX_RADAR_EVENTS
-//! - Common/System/Radar.cpp color table / createEvent / tryEvent residual
+//! - Common/System/Radar.cpp color table / createEvent / tryEvent
 //! - RadarUpdate / RadarUpgrade (RadarExtendTime **4000**ms CC residual)
 //! - StealthUpdate.h StealthLevel bits + ctor defaults + INVALID_OPACITY
-//! - StealthDetectorUpdate.h ctor defaults + DetectionRate/Range residual
+//! - StealthDetectorUpdate.h ctor defaults + DetectionRate/Range
 //! - StealthDetectorUpdate.cpp markAsDetected(updateRate+1/+2) + radar spot feedback
 //! - Drawable.h StealthLookType ordinals; GlobalData StealthFriendlyOpacity **50%**
 //! - ThingTemplate VisionRange / ShroudClearingRange / ShroudRevealToAll defaults
@@ -22,13 +22,13 @@
 /// Logic frames per second residual (host fixed step).
 pub const RADAR_INFILTRATION_AUDIO: &str = "RadarInfiltration";
 
-/// C++ RADAR:UnitUnderAttack residual.
+/// C++ RADAR:UnitUnderAttack.
 pub const RADAR_MSG_UNIT_UNDER_ATTACK: &str = "RADAR:UnitUnderAttack";
-/// C++ RADAR:HarvesterUnderAttack residual.
+/// C++ RADAR:HarvesterUnderAttack.
 pub const RADAR_MSG_HARVESTER_UNDER_ATTACK: &str = "RADAR:HarvesterUnderAttack";
-/// C++ RADAR:StructureUnderAttack residual.
+/// C++ RADAR:StructureUnderAttack.
 pub const RADAR_MSG_STRUCTURE_UNDER_ATTACK: &str = "RADAR:StructureUnderAttack";
-/// C++ RADAR:UnderAttack residual (generic).
+/// C++ RADAR:UnderAttack (generic).
 pub const RADAR_MSG_UNDER_ATTACK: &str = "RADAR:UnderAttack";
 /// C++ MiscAudio m_radarStructureUnderAttackSound (MiscAudio.ini:5
 /// RadarNotifyStructureUnderAttackSound = RadarNotifyStructureUnderAttack).
@@ -45,7 +45,7 @@ pub fn residual_ms_to_frames(ms: u32) -> u32 {
 // ---------------------------------------------------------------------------
 // ---------------------------------------------------------------------------
 
-/// C++ `createEvent` default `secondsToLive` residual.
+/// C++ `createEvent` default `secondsToLive`.
 pub const RADAR_EVENT_DEFAULT_SECONDS_TO_LIVE: f32 = 4.0;
 
 // ---------------------------------------------------------------------------
@@ -61,23 +61,23 @@ pub const SPOTTER_AUDIO_STEALTH_DISCOVERED: &str = "StealthDiscoveredSound";
 /// MiscAudio residual key for neutralize feedback.
 pub const SPOTTER_AUDIO_STEALTH_NEUTRALIZED: &str = "StealthNeutralizedSound";
 
-/// C++ `tryEvent` framesBetweenEvents residual (10 seconds @ 30 FPS).
+/// C++ `tryEvent` framesBetweenEvents (10 seconds @ 30 FPS).
 pub const SPOTTER_TRY_EVENT_FRAMES_BETWEEN_EVENTS: u32 = 300;
 
-/// Detector primary markAsDetected frames residual: `updateRate + 1`.
+/// Detector primary markAsDetected frames: `updateRate + 1`.
 #[cfg(test)]
 #[inline]
 pub fn spotter_mark_detected_primary_frames(update_rate_frames: u32) -> u32 {
     update_rate_frames.saturating_add(1)
 }
 
-/// Garrisoned rider markAsDetected frames residual: `updateRate + 2`.
+/// Garrisoned rider markAsDetected frames: `updateRate + 2`.
 #[inline]
 pub fn spotter_mark_detected_garrison_rider_frames(update_rate_frames: u32) -> u32 {
     update_rate_frames.saturating_add(2)
 }
 
-/// C++ mine / demo-trap StealthDelay residual (immediate cloak).
+/// C++ mine / demo-trap StealthDelay (immediate cloak).
 #[cfg(test)]
 pub const MINE_STEALTH_DELAY_FRAMES: u32 = 0;
 /// C++ StealthUpdate::update mine special-case `setEffectiveOpacity(0, 0)`.
@@ -109,16 +109,16 @@ pub const DETECTOR_RANGE_CTOR_DEFAULT: f32 = 0.0;
 #[cfg(test)]
 pub const DETECTOR_INITIALLY_DISABLED_CTOR_DEFAULT: bool = false;
 
-/// Common DetectionRate residual (msec) — most infantry/vehicle detectors.
+/// Common DetectionRate (msec) — most infantry/vehicle detectors.
 #[cfg(test)]
 pub const DETECTOR_RATE_COMMON_MS: u32 = 500;
-/// Common DetectionRate frames residual (500 ms → 15).
+/// Common DetectionRate frames (500 ms → 15).
 #[cfg(test)]
 pub const DETECTOR_RATE_COMMON_FRAMES: u32 = 15;
-/// Listening Outpost / mine DetectionRate residual (msec).
+/// Listening Outpost / mine DetectionRate (msec).
 #[cfg(test)]
 pub const DETECTOR_RATE_SLOW_MS: u32 = 900;
-/// Slow DetectionRate frames residual (900 ms → 27).
+/// Slow DetectionRate frames (900 ms → 27).
 #[cfg(test)]
 pub const DETECTOR_RATE_SLOW_FRAMES: u32 = 27;
 
@@ -346,9 +346,9 @@ pub fn kind_of_set_cpp_mask(kinds: &crate::game_logic::KindOfSet) -> u128 {
 // 5. Vision residual peels (VisionRange / AI vision factors / DSCRU)
 // ---------------------------------------------------------------------------
 
-/// Retail AIData.ini GuardOuterModifierAI residual.
+/// Retail AIData.ini GuardOuterModifierAI.
 pub const VISION_GUARD_OUTER_MODIFIER_AI: f32 = 1.333;
-/// Retail AIData.ini GuardChaseUnitsDuration residual (4s × 30 fps).
+/// Retail AIData.ini GuardChaseUnitsDuration (4s × 30 fps).
 pub const GUARD_CHASE_UNIT_FRAMES: u32 = 120;
 
 #[cfg(test)]

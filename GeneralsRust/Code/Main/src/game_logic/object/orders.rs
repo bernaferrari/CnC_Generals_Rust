@@ -51,7 +51,7 @@ impl Object {
         // C++ Object::isMobile: KINDOF_IMMOBILE or isDisabled() → false.
         // weapons_jammed intentionally does NOT block movement (weapons-only residual).
         // Docked aircraft may move (takeoff/sortie residual).
-        // Shock flailing residual: block commanded move while STUNNED_FLAILING
+        // Shock flailing: block commanded move while STUNNED_FLAILING
         // (stun_frames > 15). Settled STUNNED phase may still stagger via velocity.
         if !self.is_mobile()
             || !self.is_alive()
@@ -305,7 +305,7 @@ impl Object {
         }
     }
 
-    /// C++ `m_pausedCount > 0` residual.
+    /// C++ `m_pausedCount > 0`.
     pub fn is_special_power_countdown_paused(&self, power: &SpecialPowerType) -> bool {
         if let Some(module) = self.thing().template.special_power_module_for_command(power) {
             return self.special_powers.authored_special_power_timers.get(&module.source_index).is_some_and(|state| state.1 > 0);
@@ -313,7 +313,7 @@ impl Object {
         self.special_powers.paused.get(power).copied().unwrap_or(0) > 0
     }
 
-    /// C++ `SpecialPowerModule::setReadyFrame` residual.
+    /// C++ `SpecialPowerModule::setReadyFrame`.
     ///
     /// `seconds` is remaining countdown (`LOGICFRAMES_PER_SECOND * seconds` in
     /// C++ ScriptActions.cpp:4094-4113). Zero or negative means ready now.
@@ -342,22 +342,22 @@ impl Object {
             .unwrap_or(0.0)
     }
 
-    /// C++ Object::setWeaponBonusCondition(PLAYER_UPGRADE) residual.
+    /// C++ Object::setWeaponBonusCondition(PLAYER_UPGRADE).
     pub fn set_weapon_bonus_player_upgrade(&mut self, enabled: bool) {
         self.weapon_bonus_player_upgrade = enabled;
     }
 
-    /// C++ Object::setWeaponBonusCondition(DRONE_SPOTTING) residual.
+    /// C++ Object::setWeaponBonusCondition(DRONE_SPOTTING).
     pub fn set_weapon_bonus_drone_spotting(&mut self, enabled: bool) {
         self.weapon_bonus_drone_spotting = enabled;
     }
 
-    /// C++ BodyModule::setArmorSetFlag(ARMORSET_PLAYER_UPGRADE) residual.
+    /// C++ BodyModule::setArmorSetFlag(ARMORSET_PLAYER_UPGRADE).
     pub fn set_armor_set_player_upgrade(&mut self, enabled: bool) {
         self.armor_set_player_upgrade = enabled;
     }
 
-    /// C++ AIUpdateInterface::setLocomotorUpgrade residual.
+    /// C++ AIUpdateInterface::setLocomotorUpgrade.
     pub fn set_locomotor_upgrade(&mut self, enabled: bool) {
         self.set_locomotor_upgrade_in(enabled, None);
     }
@@ -422,22 +422,22 @@ impl Object {
         self.terrain_decal.fade_rate = 0.0;
     }
 
-    /// C++ Drawable::setTerrainDecal residual (HordeUpdate rings).
+    /// C++ Drawable::setTerrainDecal (HordeUpdate rings).
     pub fn set_terrain_decal(&mut self, decal_type: u8) {
         self.terrain_decal.set_type(decal_type);
     }
 
-    /// C++ Drawable::getTerrainDecalType residual.
+    /// C++ Drawable::getTerrainDecalType.
     pub fn get_terrain_decal_type(&self) -> u8 {
         self.terrain_decal.decal_type
     }
 
-    /// C++ Drawable::setTerrainDecalSize residual.
+    /// C++ Drawable::setTerrainDecalSize.
     pub fn set_terrain_decal_size(&mut self, x: f32, _y: f32) {
         self.terrain_decal.set_size(x);
     }
 
-    /// C++ Drawable::setTerrainDecalFadeTarget residual.
+    /// C++ Drawable::setTerrainDecalFadeTarget.
     pub fn set_terrain_decal_fade_target(&mut self, target: f32, rate: f32) {
         self.terrain_decal.set_fade_target(target, rate);
     }
@@ -562,7 +562,7 @@ impl Object {
         }
     }
 
-    /// C++ SpecialPowerCompletionDie::setCreator residual.
+    /// C++ SpecialPowerCompletionDie::setCreator.
     pub fn set_special_power_completion(
         &mut self,
         special_power_name: impl Into<String>,
@@ -597,7 +597,7 @@ impl Object {
         self.set_special_power_completion(power, creator_id);
     }
 
-    /// C++ SpecialPowerModule::startPowerRecharge residual (non-SharedNSync path).
+    /// C++ SpecialPowerModule::startPowerRecharge (non-SharedNSync path).
     ///
     /// Sets this power's cooldown to full ReloadTime so PublicTimer SWs start
     /// charging when the structure is created/completed — not ready-to-fire.
@@ -745,7 +745,7 @@ impl Object {
         }
     }
 
-    /// C++ Object::removeUpgrade residual.
+    /// C++ Object::removeUpgrade.
     pub fn remove_upgrade_tag(&mut self, upgrade: &str) -> bool {
         self.applied_upgrades.remove(upgrade)
     }
@@ -776,12 +776,12 @@ impl Object {
         self.has_object_upgrade_complete(upgrade) || !self.affected_by_object_upgrade(upgrade)
     }
 
-    /// Install C++ HighlanderBody residual.
+    /// Install C++ HighlanderBody.
     pub fn install_highlander_body(&mut self) {
         self.highlander_body = true;
     }
 
-    /// Install C++ UpgradeDie residual.
+    /// Install C++ UpgradeDie.
     pub fn install_upgrade_die(&mut self, upgrade_to_remove: impl Into<String>) {
         self.death_effects.upgrade_die =
             Some(crate::game_logic::host_upgrade_die::HostUpgradeDieData::new(upgrade_to_remove));
@@ -864,17 +864,17 @@ impl Object {
         self.unit_ai_runtime.clear_guard_chase();
     }
 
-    /// C++ AIUpdateInterface::privateGuardRetaliate residual.
+    /// C++ AIUpdateInterface::privateGuardRetaliate.
     ///
     /// Clears current goal, anchors at `pos` (unit position if None), sets
     /// goal victim, enters GuardRetaliating, optional max shots.
 
-    /// C++ AIUpdateInterface::notifyCrate residual.
+    /// C++ AIUpdateInterface::notifyCrate.
     pub fn notify_crate(&mut self, crate_id: ObjectId) {
         self.crate_created = Some(crate_id);
     }
 
-    /// C++ AIUpdateInterface::checkForCrateToPickup residual.
+    /// C++ AIUpdateInterface::checkForCrateToPickup.
     ///
     /// Saves id, clears marker (C++ clears before lookup — host saves first so
     /// the crate can actually be found), returns crate id if still pending.
@@ -958,7 +958,7 @@ impl Object {
                 let us = self.get_position();
                 let dx = us.x - anchor.x;
                 let dz = us.z - anchor.z;
-                // CLOSE_ENOUGH = 25 residual
+                // CLOSE_ENOUGH = 25
                 if dx * dx + dz * dz > 25.0 * 25.0 && self.can_move() {
                     self.movement.target_position = Some(anchor);
                     self.set_status_moving(true);
@@ -1015,7 +1015,7 @@ impl Object {
         if self.is_overlord_style_container() {
             return true;
         }
-        // GLA Tunnel Network residual: TunnelContain entrance (shared team pool).
+        // GLA Tunnel Network: TunnelContain entrance (shared team pool).
         if self.is_tunnel_network_style_container()
             || self.thing.template.contain_module.kind.is_tunnel_contain()
             || self.thing.template.contain_module.kind.is_cave_contain()
@@ -1481,7 +1481,7 @@ impl Object {
         self.is_helix_transport = true;
         self.max_transport = crate::game_logic::host_overlord_addons::HELIX_TRANSPORT_SLOTS;
         self.passengers_allowed_to_fire = false;
-        // Helix can hold infantry / vehicle / portable structure residual.
+        // Helix can hold infantry / vehicle / portable structure.
         // Fail-closed: allow_inside matrix simplified to transport capacity.
     }
 
@@ -1664,7 +1664,7 @@ impl Object {
             contain.forbid_inside_kind_of =
                 KindOfMask::AIRCRAFT.bits() | KindOfMask::HUGE_VEHICLE.bits();
         }
-        // Combat Chinook KindOf includes CAN_ATTACK residual (vanilla Chinook does not).
+        // Combat Chinook KindOf includes CAN_ATTACK (vanilla Chinook does not).
         self.thing.template.add_kind_of(KindOf::Attackable);
         let p = self.get_position();
         self.chinook_ai = Some(

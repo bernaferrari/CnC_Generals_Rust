@@ -3,7 +3,7 @@
 use crate::game_logic::{HostSpecialPowerStrike, HostUpgradeResearch};
 use serde::{Deserialize, Serialize};
 
-/// Snapshot of [`HostSpecialPowerStrikeRegistry`] for save/load residual.
+/// Snapshot of [`HostSpecialPowerStrikeRegistry`] for save/load.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct SpecialPowerStrikeRegistrySnapshot {
     /// Next allocator id after restore.
@@ -128,7 +128,7 @@ impl Default for SpecialPowerStrikeRegistrySnapshot {
     }
 }
 
-/// Snapshot of [`HostUpgradeRegistry`] for save/load residual.
+/// Snapshot of [`HostUpgradeRegistry`] for save/load.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct HostUpgradeRegistrySnapshot {
     /// Next allocator id after restore.

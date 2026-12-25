@@ -3,7 +3,7 @@ use super::*;
 
 impl GameLogic {
     #[cfg(test)]
-    /// Spawn Angry Mob rock/molotov DumbProjectile Bezier residual.
+    /// Spawn Angry Mob rock/molotov DumbProjectile Bezier.
     pub fn spawn_angry_mob_projectile(
         &mut self,
         source_id: ObjectId,

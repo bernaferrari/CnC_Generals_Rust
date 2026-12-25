@@ -1,4 +1,4 @@
-//! Host America Sentry Drone residual (auto-detect + gun upgrade auto-fire).
+//! Host America Sentry Drone (auto-detect + gun upgrade auto-fire).
 //!
 //! - Sentry Drone is always a stealth detector residual (`StealthDetectorUpdate`
 //!   DetectionRange = **225**, DetectionRate = **900**ms) from spawn.
@@ -7,7 +7,7 @@
 //!   DelayBetweenShots **200**ms → 6 frames.
 //! - With gun equipped, idle Sentry auto-acquires and fires at nearby enemies
 //!   (`DeployStyleAIUpdate AutoAcquireEnemiesWhenIdle = Yes` residual).
-//! - DeployStyleAIUpdate pack/unpack residual: PackTime/UnpackTime **1000**ms →
+//! - DeployStyleAIUpdate pack/unpack: PackTime/UnpackTime **1000**ms →
 //! - StealthUpdate residual: StealthDelay **2000**ms → **60** frames re-cloak,
 //!   forbidden FIRING_PRIMARY + MOVING residual names.
 
@@ -21,7 +21,7 @@ pub const UPGRADE_AMERICA_SENTRY_DRONE_GUN: &str = "Upgrade_AmericaSentryDroneGu
 /// Retail SentryDroneGun primary weapon template name.
 pub const SENTRY_DRONE_GUN_WEAPON: &str = "SentryDroneGun";
 
-/// Retail StealthDetectorUpdate DetectionRange residual.
+/// Retail StealthDetectorUpdate DetectionRange.
 pub const SENTRY_DETECTION_RANGE: f32 = 225.0;
 
 /// DetectionRate 900ms → 27 frames @ 30 FPS.

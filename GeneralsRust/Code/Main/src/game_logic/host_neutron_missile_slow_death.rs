@@ -1,4 +1,4 @@
-//! Host NeutronMissileSlowDeathUpdate / NeutronMissileSlowDeathBehavior residual.
+//! Host NeutronMissileSlowDeathUpdate / NeutronMissileSlowDeathBehavior.
 //!
 //! C++ file: `NeutronMissileSlowDeathUpdate.cpp` (class NeutronMissileSlowDeathBehavior).
 //!

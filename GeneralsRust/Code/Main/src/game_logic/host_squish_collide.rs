@@ -1,11 +1,11 @@
-//! Host SquishCollide residual (infantry crushed under vehicle wheels).
+//! Host SquishCollide (infantry crushed under vehicle wheels).
 //!
 //! C++: `SquishCollide::onCollide` — when a crusher (other) overlaps this object
 //! with crusherLevel > 0, non-ally, geom hit at 1.0 crush radius, and velocity
 //! points toward victim → DAMAGE_CRUSH / DEATH_CRUSHED with HUGE_DAMAGE_AMOUNT.
 //!
 //! - Velocity-toward-victim gate (dot product residual)
-//! - Ally skip residual
+//! - Ally skip
 //! - Goal-object skip only when AI `getGoalObject() == crusher` AND
 //!   (`HijackerUpdate` exists OR `SPECIAL_TANKHUNTER_TNT_ATTACK` is active)
 //! - Victim geom forced to 1.0 major/minor then `geomCollidesWithGeom`
@@ -16,7 +16,7 @@
 
 /// C++ HUGE_DAMAGE_AMOUNT residual for squish kill.
 pub const SQUISH_HUGE_DAMAGE: f32 = 999_999.0;
-/// C++ crush geometry radius residual (major/minor forced to 1.0).
+/// C++ crush geometry radius (major/minor forced to 1.0).
 pub const SQUISH_CRUSH_RADIUS: f32 = 1.0;
 
 /// True if crusher velocity points toward victim (C++ to·vel > 0).
@@ -32,7 +32,7 @@ pub fn velocity_toward_victim(
     to_x * vel.0 + to_z * vel.1 > 0.0
 }
 
-/// Tight crush radius residual: victim selection radius clamped for hit test.
+/// Tight crush radius: victim selection radius clamped for hit test.
 #[cfg(test)]
 pub fn squish_hit_radius(selection_radius: f32) -> f32 {
     // C++ forces major/minor to 1.0 for the victim geom during collide test.

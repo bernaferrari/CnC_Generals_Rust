@@ -1,4 +1,4 @@
-//! Host TransitionDamageFX residual (FX on body-damage state worsening).
+//! Host TransitionDamageFX (FX on body-damage state worsening).
 //!
 //! C++: `TransitionDamageFX::onBodyDamageStateChange` plays FXList / particles
 //! when `IS_CONDITION_WORSE(new, old)` (new ordinal > old).
@@ -21,7 +21,7 @@ use serde::{Deserialize, Serialize};
 #[cfg(test)]
 use std::cell::{Cell, RefCell};
 
-/// C++ BODYDAMAGETYPE_COUNT residual (Pristine/Damaged/ReallyDamaged/Rubble).
+/// C++ BODYDAMAGETYPE_COUNT (Pristine/Damaged/ReallyDamaged/Rubble).
 pub const TRANSITION_DAMAGE_FX_SLOTS: usize = 4;
 const MAX_TRANSITION_EFFECT_SLOTS: usize = 12;
 #[path = "host_transition_damage_fx/transition_slots.rs"]
@@ -149,7 +149,7 @@ impl Default for HostTransitionDamageFxData {
     }
 }
 
-/// C++ `FXDamageParticleSystemInfo` residual.
+/// C++ `FXDamageParticleSystemInfo`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
 pub struct HostTransitionParticle {
     pub name: String,

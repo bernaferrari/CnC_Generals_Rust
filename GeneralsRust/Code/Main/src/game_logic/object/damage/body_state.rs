@@ -74,7 +74,7 @@ impl Object {
         }
     }
 
-    /// C++ AttitudeType residual (Sleep/Passive/Normal/Alert/Aggressive).
+    /// C++ AttitudeType (Sleep/Passive/Normal/Alert/Aggressive).
     pub fn ai_attitude(&self) -> crate::game_logic::host_strategy_center::HostAiAttitude {
         crate::game_logic::host_strategy_center::HostAiAttitude::from_i8(self.ai_attitude)
     }

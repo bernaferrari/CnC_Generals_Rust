@@ -4,7 +4,7 @@ use game_engine::common::ini::ini_locomotor::LocomotorStore;
 use generals_sim::aircraft_producer::AircraftProducerLocation;
 use generals_sim::airfield_circling::{AirfieldSearchCadence, fuel_damage_per_update};
 
-/// C++ `JetAIUpdate` live-host residual.
+/// C++ `JetAIUpdate` live-host.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct HostJetAi {
     /// C++ `m_returnToBaseFrame` (0 = unset).
@@ -464,7 +464,7 @@ impl Object {
             .unwrap_or(0)
     }
 
-    /// C++ `JetAIUpdate` `ALLOW_AIR_LOCO` residual.
+    /// C++ `JetAIUpdate` `ALLOW_AIR_LOCO`.
     pub(crate) fn jet_allows_air_loco(&self) -> bool {
         if self.contained_by.is_some()
             || matches!(self.ai_state(), AIState::Docked | AIState::Docking)

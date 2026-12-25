@@ -1192,7 +1192,7 @@ fn move_to_and_evacuate_unloads_when_path_completes() {
             movement.pending_evacuate = true;
         });
     }
-    // Direct evacuate_now residual (arrival hook)
+    // Direct evacuate_now (arrival hook)
     assert!(logic.evacuate_container_now(transport, false).unwrap());
     assert_eq!(logic.host_object(pax).unwrap().ai_state(), crate::game_logic::AIState::Exiting);
     logic.update_ai(&[pax], 1.0 / 30.0).unwrap();

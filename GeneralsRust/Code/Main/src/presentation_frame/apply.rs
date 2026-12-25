@@ -404,7 +404,7 @@ impl PresentationFrame {
     }
 
     /// Resource triple for GameHud::update_resources (credits, power, max_power).
-    /// Winner player id from frozen Victory event residual.
+    /// Winner player id from frozen Victory event.
     pub fn victory_winner_id(&self) -> Option<u32> {
         self.events.iter().find_map(|ev| match ev {
             PresentationEvent::Victory { winner_player } => *winner_player,
@@ -598,7 +598,7 @@ impl PresentationFrame {
             ids = infos.iter().map(|i| i.object_id).collect();
         }
         hud.sync_selection_from_presentation(ids, infos);
-        // ControlBar unit command residual: keep holes, portraits, clocks.
+        // ControlBar unit command: keep holes, portraits, clocks.
         let cmds = self.unit_command_buttons();
         hud.apply_presentation_unit_commands_with(self.command_definitions.as_ref(), &cmds);
         self.apply_events_to_game_hud(hud);
@@ -687,7 +687,7 @@ impl PresentationFrame {
                 continue;
             }
             if let PresentationEvent::WeaponFireLoopStopped { unit, sound } = ev {
-                // Explicit stop residual (must not re-trigger FireSound play).
+                // Explicit stop (must not re-trigger FireSound play).
                 // C++ FiringTracker removeAudioEvent uses the FireSound name.
                 let name = if sound.is_empty() {
                     "WeaponFireLoopStop"
@@ -1012,7 +1012,7 @@ impl PresentationFrame {
         snap
     }
 
-    /// Legacy dual-write residual (tests may still call). Prefer `dispatch_audio_events_direct`.
+    /// Legacy dual-write (tests may still call). Prefer `dispatch_audio_events_direct`.
     pub fn apply_events_to_audio(&self, logic: &mut GameLogic) -> usize {
         let locality = self.receiving_audio_locality(None);
         let events = self.collect_audio_events();

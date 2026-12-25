@@ -1,4 +1,4 @@
-//! Host America Pathfinder residual (innate stealth + stealth detector + sniper).
+//! Host America Pathfinder (innate stealth + stealth detector + sniper).
 //!
 //! - Pathfinder is always a stealth detector residual (`StealthDetectorUpdate`;
 //!   DetectionRange unset → VisionRange = **200**).
@@ -7,7 +7,7 @@
 //! - Uncloaks while moving; re-cloaks immediately when stopped (StealthDelay = 0).
 //! - PRIMARY `USAPathfinderSniperRifle` (100 dmg / 300 range / 2000 ms).
 //!
-//! - SCIENCE_Pathfinder prereq gate residual (SCIENCE_AMERICA + SCIENCE_Rank3)
+//! - SCIENCE_Pathfinder prereq gate (SCIENCE_AMERICA + SCIENCE_Rank3)
 //! - StealthUpdate: StealthDelay **0**, InnateStealth **Yes**, Forbidden **MOVING**,
 //!   FriendlyOpacityMin **30%**, Max **80%**, PulseFrequency **500**ms → **15**f,
 //!   (MoveThresholdSpeed / OrderIdleEnemiesToAttackMeUponReveal run in the generic
@@ -15,7 +15,7 @@
 //! - StealthDetectorUpdate: DetectionRate **500**ms → **15**f,
 //!   CanDetectWhileGarrisoned/Contained **No**, DetectionRange → VisionRange **200**
 //! - VisionRange **200**, ShroudClearingRange **400**, BuildCost **600**, MaxHealth **120**
-//! - Sniper AP upgrade WeaponBonus DAMAGE **125%** residual
+//! - Sniper AP upgrade WeaponBonus DAMAGE **125%**
 //! - No pack/unpack (not a SpecialAbility unit residual)
 
 /// Logic frames per second (host fixed step).

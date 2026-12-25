@@ -45,7 +45,7 @@ impl GameLogic {
                 if is_defense {
                     return AdmissionOutcome::BaseDefense;
                 }
-                // Strategy Center Bombardment turret residual: StrategyCenterGun auto-fire
+                // Strategy Center Bombardment turret: StrategyCenterGun auto-fire
                 // only while Bombardment plan is active (C++ enableTurret residual).
                 use crate::game_logic::host_strategy_center::{
                     HostBattlePlan, is_strategy_center_template,
@@ -66,7 +66,7 @@ impl GameLogic {
                     }
                 }
             }
-            // Sentry Drone residual: with gun upgrade, AutoAcquireEnemiesWhenIdle
+            // Sentry Drone: with gun upgrade, AutoAcquireEnemiesWhenIdle
             // fires at nearest enemy without manual AttackObject.
             // Fail-closed: not full DeployStyle pack/unpack / turret-only-deployed.
             if attacker.target.is_none()

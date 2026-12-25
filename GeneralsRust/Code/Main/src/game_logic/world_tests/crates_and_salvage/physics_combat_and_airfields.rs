@@ -2473,7 +2473,7 @@ fn target_pitch_gate_blocks_strategy_center_out_of_loft() {
         host_target_pitch_limits_for_weapon_name, is_pitch_within_limits,
     };
     let mut logic = GameLogic::new();
-    // Install attacker template with Strategy Center artillery loft residual.
+    // Install attacker template with Strategy Center artillery loft.
     {
         let mut tmpl = ThingTemplate::new("PitchSc");
         tmpl.primary_weapon_name = Some("AmericaStrategyCenterArtillery".into());

@@ -101,7 +101,7 @@ impl RenderPipeline {
 
         // Snapshot ownership: when presentation is present, drive the main unit
         // mesh pass from unit_render_inputs (no live object identity / FOW re-read).
-        // Keep frame installed for post-collect execute residual (minimap/shell/heightmap).
+        // Keep frame installed for post-collect execute (minimap/shell/heightmap).
         // Share the immutable frame: copying its object roster and shroud bytes
         // here adds allocations on every draw without changing any render input.
         let presentation = self.presentation_frame.clone();

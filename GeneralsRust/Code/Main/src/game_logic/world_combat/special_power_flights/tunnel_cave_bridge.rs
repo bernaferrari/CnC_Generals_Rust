@@ -49,7 +49,7 @@ impl GameLogic {
         self.tunnel_network.cross_exits
     }
 
-    /// Shared tunnel pool accessors for command residual.
+    /// Shared tunnel pool accessors for command.
     pub fn tunnel_network_registry(
         &self,
     ) -> &crate::game_logic::host_tunnel_network::HostTunnelNetworkRegistry {

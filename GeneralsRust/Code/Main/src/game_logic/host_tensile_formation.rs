@@ -1,4 +1,4 @@
-//! Host TensileFormationUpdate residual (avalanche chunk springy formation).
+//! Host TensileFormationUpdate (avalanche chunk springy formation).
 //!
 //! C++: `TensileFormationUpdate` — snow/avalanche chunks stay idle until any
 //! member takes BODY_DAMAGED, then slide downslope with spring links to the
@@ -29,7 +29,7 @@ pub const TENSILE_PROPAGATE_RADIUS: f32 = 100.0;
 pub const TENSILE_LIFE_MAX: u32 = 300;
 /// C++ propagate cadence (`m_life % 30 == 29`).
 pub const TENSILE_PROPAGATE_PERIOD: u32 = 30;
-/// C++ disabled sleep residual (`UPDATE_SLEEP(30)`).
+/// C++ disabled sleep (`UPDATE_SLEEP(30)`).
 pub const TENSILE_DISABLED_SLEEP_FRAMES: u32 = 30;
 /// C++ friction scale on inertia.
 pub const TENSILE_FRICTION: f32 = 0.95;
@@ -38,7 +38,7 @@ pub const TENSILE_SLOPE_BASE: f32 = 0.3;
 /// C++ position blend toward tensor-desired.
 pub const TENSILE_BLEND_SELF: f32 = 0.93;
 pub const TENSILE_BLEND_OTHER: f32 = 0.07;
-/// C++ freefall height delta residual.
+/// C++ freefall height delta.
 pub const TENSILE_FREEFALL_DELTA: f32 = 0.2;
 /// C++ moving model condition until life.
 pub const TENSILE_MOVING_LIFE: u32 = 200;

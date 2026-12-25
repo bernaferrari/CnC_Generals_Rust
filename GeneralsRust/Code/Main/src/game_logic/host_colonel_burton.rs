@@ -9,7 +9,7 @@
 //! - Knife PreAttackDelay **833**ms → **25**f, PreAttackType **PER_ATTACK**,
 //!   DamageType **MELEE**, DeathType **NORMAL**, LeechRangeWeapon **Yes**,
 //!   ClipReloadTime **1367**ms → **41**f, ClipSize **1**, DelayBetweenShots **0**
-//! - Remote/timed charge residual: RemoteC4 **MaxSpecialObjects 8**, TimedC4 **10**,
+//! - Remote/timed charge: RemoteC4 **MaxSpecialObjects 8**, TimedC4 **10**,
 //!   UnpackTime **5500**ms → **165**f, FleeRangeAfterCompletion **100**,
 //!   LoseStealthOnTrigger **Yes**, PreTriggerUnstealthTime **5000**ms → **150**f,
 //!   SpecialPower SpecialAbilityColonelBurtonRemoteCharges / TimedCharges
@@ -42,15 +42,15 @@ pub const BURTON_CLIP_SIZE: u32 = 3;
 #[cfg(test)]
 pub const BURTON_CLIP_RELOAD_FRAMES: u32 = 15;
 
-/// Knife PrimaryDamage residual (one-shot kill).
+/// Knife PrimaryDamage (one-shot kill).
 #[cfg(test)]
 pub const BURTON_KNIFE_DAMAGE: f32 = 10_000.0;
-/// Knife AttackRange residual.
+/// Knife AttackRange.
 #[cfg(test)]
 pub const BURTON_KNIFE_RANGE: f32 = 3.0;
 #[cfg(test)]
 pub const BURTON_KNIFE_DELAY_FRAMES: u32 = 41;
-/// Knife ClipSize residual.
+/// Knife ClipSize.
 #[cfg(test)]
 pub const BURTON_KNIFE_CLIP_SIZE: u32 = 1;
 #[cfg(test)]
@@ -65,21 +65,21 @@ pub const BURTON_STEALTH_DELAY_FRAMES: u32 = 60;
 
 // --- Remote / timed charge residual (Burton-specific peel; host_mines owns live plant) ---
 
-/// Retail RemoteC4Charge SpecialObject residual.
+/// Retail RemoteC4Charge SpecialObject.
 pub const BURTON_REMOTE_CHARGE_OBJECT: &str = "RemoteC4Charge";
-/// Retail TimedC4Charge SpecialObject residual.
+/// Retail TimedC4Charge SpecialObject.
 pub const BURTON_TIMED_CHARGE_OBJECT: &str = "TimedC4Charge";
-/// Retail MaxSpecialObjects remote residual.
+/// Retail MaxSpecialObjects remote.
 pub const BURTON_MAX_REMOTE_CHARGES: u32 = 8;
-/// Retail MaxSpecialObjects timed residual.
+/// Retail MaxSpecialObjects timed.
 pub const BURTON_MAX_TIMED_CHARGES: u32 = 10;
-/// Retail UniqueSpecialObjectTargets residual.
+/// Retail UniqueSpecialObjectTargets.
 pub const BURTON_UNIQUE_CHARGE_TARGETS: bool = true;
 /// UnpackTime 5500ms → 165 frames @ 30 FPS.
 pub const BURTON_CHARGE_UNPACK_TIME_FRAMES: u32 = 165;
-/// Retail FleeRangeAfterCompletion residual.
+/// Retail FleeRangeAfterCompletion.
 pub const BURTON_FLEE_RANGE_AFTER_CHARGE: f32 = 100.0;
-/// Retail SpecialObjectsPersistWhenOwnerDies timed residual (Yes).
+/// Retail SpecialObjectsPersistWhenOwnerDies timed (Yes).
 pub const BURTON_TIMED_PERSIST_WHEN_OWNER_DIES: bool = true;
 
 /// Convert msec residual → logic frames @ 30 FPS (round half-up).
@@ -129,7 +129,7 @@ pub fn is_colonel_burton_template(template_name: &str) -> bool {
     n.contains("colonelburton") || n.contains("colonel_burton") || n.contains("burton")
 }
 
-/// Sniper delay frames residual (base DelayBetweenShots).
+/// Sniper delay frames (base DelayBetweenShots).
 #[cfg(test)]
 pub fn burton_sniper_delay_frames() -> u32 {
     BURTON_SNIPER_BASE_DELAY_FRAMES

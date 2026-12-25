@@ -310,7 +310,7 @@ impl GameLogic {
         self.assign_unit_attack_path(unit_id, target_id, target_pos)
     }
 
-    /// C++ TerrainLogic/PartitionManager isClearLineOfSightTerrain residual.
+    /// C++ TerrainLogic/PartitionManager isClearLineOfSightTerrain.
     /// Samples ground height along the XZ segment; blocked when terrain rises above
     /// the eye-line + clearance. Uses `terrain_height_at` / pathfinding height cache.
     /// Fail-closed: returns true (clear) when no height data is available.
@@ -321,7 +321,7 @@ impl GameLogic {
         if dist_xz <= 0.001 {
             return true;
         }
-        // Eye height residual: geometry top ~ selection_radius*0.5 fallback + 5.
+        // Eye height: geometry top ~ selection_radius*0.5 fallback + 5.
         // Callers should pass elevated from/to; default add small eye fudge here.
         let from_y = from.y;
         let to_y = to.y;

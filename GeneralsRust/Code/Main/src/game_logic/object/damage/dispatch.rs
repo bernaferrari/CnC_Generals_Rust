@@ -79,18 +79,18 @@ impl Object {
             }
         }
 
-        // C++ DAMAGE_DISARM residual: destroy mine without detonation splash.
+        // C++ DAMAGE_DISARM: destroy mine without detonation splash.
         if matches!(damage_type, crate::game_logic::combat::DamageType::Disarm) {
             let _ = (source, death_type, damage);
             return DamageApplication::complete(self.disarm_mine_safe());
         }
-        // C++ DAMAGE_DEPLOY residual: no HP on victim.
+        // C++ DAMAGE_DEPLOY: no HP on victim.
         // AssaultTransportAI::beginAssault is source-side (GameLogic combat path).
         if matches!(damage_type, crate::game_logic::combat::DamageType::Deploy) {
             let _ = (source, death_type, damage);
             return DamageApplication::complete(false);
         }
-        // C++ DAMAGE_HACK residual: fire does not deal HP (effect is timer-driven).
+        // C++ DAMAGE_HACK: fire does not deal HP (effect is timer-driven).
         if matches!(damage_type, crate::game_logic::combat::DamageType::Hack) {
             let _ = (source, death_type, damage);
             return DamageApplication::complete(false);
@@ -118,7 +118,7 @@ impl Object {
             }
         };
 
-        // C++ DAMAGE_KILL_GARRISONED residual: structure HP untouched; occupants
+        // C++ DAMAGE_KILL_GARRISONED: structure HP untouched; occupants
         // cleared by GameLogic using pending kill count = floor(amount).
         if matches!(
             damage_type,
@@ -166,7 +166,7 @@ impl Object {
             return DamageApplication::complete_with_actual_damage(false, actual_damage);
         }
         // DAMAGE_PENALTY: normal HP path (no special intercept).
-        // C++ DAMAGE_HEALING residual: restore HP via attemptHealing; never destroys.
+        // C++ DAMAGE_HEALING: restore HP via attemptHealing; never destroys.
         // C++ ActiveBody.cpp:817-820 stamps lastDamageInfo + lastHealingTimestamp
         // (overwrites prior attacker). doDamageFX always runs (848).
         if matches!(damage_type, crate::game_logic::combat::DamageType::Healing) {
@@ -497,7 +497,7 @@ impl Object {
             let _ = (source, death_type);
             return DamageApplication::complete_with_actual_damage(false, actual_damage);
         }
-        // C++ DAMAGE_STATUS residual: amount is duration msec, not hitpoints.
+        // C++ DAMAGE_STATUS: amount is duration msec, not hitpoints.
         if matches!(damage_type, crate::game_logic::combat::DamageType::Status) {
             let amount = type_branch_amount;
             let Some(generals_sim::object::body_damage::ActiveBodyDamageTypeEffect::Status(
@@ -591,7 +591,7 @@ impl Object {
         if self.status.effectively_dead {
             return DamageApplication::complete(false);
         }
-        // OCL InvulnerableTime residual (post-eject pilot shield).
+        // OCL InvulnerableTime (post-eject pilot shield).
         if self.status.eject_invulnerable {
             return DamageApplication::complete(false);
         }
@@ -775,7 +775,7 @@ impl Object {
                 md.on_damage_at(frame, actual_damage);
             }
         }
-        // C++ PoisonedBehavior::onDamage residual.
+        // C++ PoisonedBehavior::onDamage.
         if actual_damage > 0.0 && self.health.current < prev_health {
             self.notify_poisoned_on_damage(frame, damage_type, actual_damage, death_type);
         }

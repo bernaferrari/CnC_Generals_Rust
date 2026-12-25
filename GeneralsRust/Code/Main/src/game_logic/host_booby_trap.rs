@@ -32,7 +32,7 @@ pub const UPGRADE_GLA_REBEL_BOOBY_TRAP: &str = "Upgrade_GLAInfantryRebelBoobyTra
 pub const SPECIAL_ABILITY_BOOBY_TRAP: &str = "SpecialAbilityBoobyTrap";
 /// Retail SpecialObject name.
 pub const BOOBY_TRAP_OBJECT: &str = "BoobyTrap";
-/// Retail BoobyTrapDetonationWeapon name residual.
+/// Retail BoobyTrapDetonationWeapon name.
 #[cfg(test)]
 pub const BOOBY_DETONATION_WEAPON: &str = "BoobyTrapDetonationWeapon";
 
@@ -48,79 +48,79 @@ pub const BOOBY_SECONDARY_DAMAGE: f32 = 50.0;
 /// Retail SecondaryDamageRadius (added past bounding circle).
 #[cfg(test)]
 pub const BOOBY_SECONDARY_RADIUS: f32 = 15.0;
-/// Retail DamageType residual.
+/// Retail DamageType.
 #[cfg(test)]
 pub const BOOBY_DAMAGE_TYPE: &str = "EXPLOSION";
-/// Retail DeathType residual.
+/// Retail DeathType.
 #[cfg(test)]
 pub const BOOBY_DEATH_TYPE: &str = "EXPLODED";
 /// Retail StartAbilityRange.
 pub const BOOBY_START_ABILITY_RANGE: f32 = 5.0;
-/// Retail SpecialPower ReloadTime residual (msec).
+/// Retail SpecialPower ReloadTime (msec).
 #[cfg(test)]
 pub const BOOBY_RELOAD_MS: u32 = 7500;
 pub const BOOBY_TRAP_SCAN_RANGE: f32 = 25.0;
-/// Retail ShroudClearingRange residual.
+/// Retail ShroudClearingRange.
 #[cfg(test)]
 pub const BOOBY_TRAP_SHROUD_CLEARING_RANGE: f32 = 25.0;
-/// Retail SpecialObjectsPersistent residual.
+/// Retail SpecialObjectsPersistent.
 #[cfg(test)]
 pub const BOOBY_SPECIAL_OBJECTS_PERSISTENT: bool = true;
-/// Retail SpecialObjectsPersistWhenOwnerDies residual.
+/// Retail SpecialObjectsPersistWhenOwnerDies.
 #[cfg(test)]
 pub const BOOBY_SPECIAL_OBJECTS_PERSIST_WHEN_OWNER_DIES: bool = true;
-/// Retail PreparationTime residual (msec).
+/// Retail PreparationTime (msec).
 #[cfg(test)]
 pub const BOOBY_PREPARATION_TIME_MS: u32 = 0;
 
 /// Residual plant audio (StickyBombCreated / InitiateSound residual).
 #[cfg(test)]
 pub const BOOBY_TRAP_INSTALL_AUDIO: &str = "BoobyTrapInstall";
-/// Retail GeometryBasedDamageWeapon residual.
+/// Retail GeometryBasedDamageWeapon.
 #[cfg(test)]
 pub const BOOBY_GEOMETRY_DAMAGE_WEAPON: &str = "BoobyTrapDetonationWeapon";
 /// Retail GeometryBasedDamageFX — C++ `FXList::doFXPos`, never an audio event.
 #[cfg(test)]
 pub const BOOBY_GEOMETRY_DAMAGE_FX: &str = "FX_BoobyTrapExplosion";
 
-/// Retail Upgrade BuildCost residual.
+/// Retail Upgrade BuildCost.
 #[cfg(test)]
 pub const BOOBY_UPGRADE_BUILD_COST: u32 = 1000;
 /// Upgrade BuildTime 30s → 900 frames @ 30 FPS.
 #[cfg(test)]
 pub const BOOBY_UPGRADE_BUILD_TIME_FRAMES: u32 = 900;
-/// Retail ResearchSound residual.
+/// Retail ResearchSound.
 #[cfg(test)]
 pub const BOOBY_UPGRADE_RESEARCH_SOUND: &str = "RebelVoiceUpgradeBoobyTrap";
 /// Retail InitiateSound residual on SpecialAbility.
 #[cfg(test)]
 pub const BOOBY_INITIATE_SOUND: &str = "RebelVoiceBoobyTrapInstall";
 
-/// Retail BoobyTrap Object MaxHealth residual.
+/// Retail BoobyTrap Object MaxHealth.
 #[cfg(test)]
 pub const BOOBY_TRAP_MAX_HEALTH: f32 = 1.0;
 /// Retail KindOf residual tokens.
 #[cfg(test)]
 pub const BOOBY_TRAP_KIND_OF: &str = "BOOBY_TRAP NO_COLLIDE MINE";
-/// Retail Geometry major radius residual.
+/// Retail Geometry major radius.
 #[cfg(test)]
 pub const BOOBY_TRAP_GEOMETRY_MAJOR_RADIUS: f32 = 8.0;
-/// Retail Geometry height residual.
+/// Retail Geometry height.
 #[cfg(test)]
 pub const BOOBY_TRAP_GEOMETRY_HEIGHT: f32 = 8.0;
-/// Retail StealthDelay residual (msec).
+/// Retail StealthDelay (msec).
 #[cfg(test)]
 pub const BOOBY_TRAP_STEALTH_DELAY_MS: u32 = 0;
-/// Retail InnateStealth residual.
+/// Retail InnateStealth.
 #[cfg(test)]
 pub const BOOBY_TRAP_INNATE_STEALTH: bool = true;
-/// Retail FriendlyOpacityMin residual (percent).
+/// Retail FriendlyOpacityMin (percent).
 #[cfg(test)]
 pub const BOOBY_TRAP_FRIENDLY_OPACITY_MIN_PERCENT: f32 = 50.0;
-/// Retail Physics Mass residual.
+/// Retail Physics Mass.
 #[cfg(test)]
 pub const BOOBY_TRAP_PHYSICS_MASS: f32 = 5.0;
-/// Retail SpecialPower Enum residual.
+/// Retail SpecialPower Enum.
 #[cfg(test)]
 pub const BOOBY_SPECIAL_ENUM: &str = "SPECIAL_BOOBY_TRAP";
 

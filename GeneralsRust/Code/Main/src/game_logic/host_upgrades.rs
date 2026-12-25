@@ -35,43 +35,43 @@ pub const UPGRADE_AMERICA_COMPOSITE_ARMOR: &str = "Upgrade_AmericaCompositeArmor
 pub const UPGRADE_GLA_WORKER_SHOES: &str = "Upgrade_GLAWorkerShoes";
 pub const UPGRADE_CHINA_NUCLEAR_TANKS: &str = "Upgrade_ChinaNuclearTanks";
 pub const UPGRADE_GLA_REBEL_BOOBY_TRAP: &str = "Upgrade_GLAInfantryRebelBoobyTrapAttack";
-/// America Advanced Control Rods residual (PowerPlantUpgrade EnergyBonus).
+/// America Advanced Control Rods (PowerPlantUpgrade EnergyBonus).
 pub const UPGRADE_AMERICA_ADVANCED_CONTROL_RODS: &str = "Upgrade_AmericaAdvancedControlRods";
-/// China Subliminal Messaging residual (propaganda tower upgrade).
+/// China Subliminal Messaging (propaganda tower upgrade).
 pub const UPGRADE_CHINA_SUBLIMINAL_MESSAGING: &str = "Upgrade_ChinaSubliminalMessaging";
-/// GLA Scorpion Rocket residual.
+/// GLA Scorpion Rocket.
 pub const UPGRADE_GLA_SCORPION_ROCKET: &str = "Upgrade_GLAScorpionRocket";
-/// GLA AP Rockets residual.
+/// GLA AP Rockets.
 pub const UPGRADE_GLA_AP_ROCKETS: &str = "Upgrade_GLAAPRockets";
-/// America Laser Missiles residual.
+/// America Laser Missiles.
 pub const UPGRADE_AMERICA_LASER_MISSILES: &str = "Upgrade_AmericaLaserMissiles";
-/// China Chain Guns residual.
+/// China Chain Guns.
 pub const UPGRADE_CHINA_CHAIN_GUNS: &str = "Upgrade_ChinaChainGuns";
-/// China Uranium Shells residual.
+/// China Uranium Shells.
 pub const UPGRADE_CHINA_URANIUM_SHELLS: &str = "Upgrade_ChinaUraniumShells";
-/// China Black Napalm residual.
+/// China Black Napalm.
 pub const UPGRADE_CHINA_BLACK_NAPALM: &str = "Upgrade_ChinaBlackNapalm";
-/// GLA AP Bullets residual.
+/// GLA AP Bullets.
 pub const UPGRADE_GLA_AP_BULLETS: &str = "Upgrade_GLAAPBullets";
-/// GLA Anthrax Beta residual.
+/// GLA Anthrax Beta.
 pub const UPGRADE_GLA_ANTHRAX_BETA: &str = "Upgrade_GLAAnthraxBeta";
-/// America Advanced Training residual.
+/// America Advanced Training.
 pub const UPGRADE_AMERICA_ADVANCED_TRAINING: &str = "Upgrade_AmericaAdvancedTraining";
-/// China Tactical Nuke MiG residual.
+/// China Tactical Nuke MiG.
 pub const UPGRADE_CHINA_TACTICAL_NUKE_MIG: &str = "Upgrade_ChinaTacticalNukeMig";
-/// China EMP Mines residual.
+/// China EMP Mines.
 pub const UPGRADE_CHINA_EMP_MINES: &str = "Upgrade_ChinaEMPMines";
-/// America Radar residual.
+/// America Radar.
 pub const UPGRADE_AMERICA_RADAR: &str = "Upgrade_AmericaRadar";
-/// China Radar residual.
+/// China Radar.
 pub const UPGRADE_CHINA_RADAR: &str = "Upgrade_ChinaRadar";
-/// America Chemical Suits residual.
+/// America Chemical Suits.
 pub const UPGRADE_AMERICA_CHEMICAL_SUITS: &str = "Upgrade_AmericaChemicalSuits";
-/// America MOAB residual.
+/// America MOAB.
 pub const UPGRADE_AMERICA_MOAB: &str = "Upgrade_AmericaMOAB";
-/// China Satellite Hack One residual.
+/// China Satellite Hack One.
 pub const UPGRADE_CHINA_SATELLITE_HACK_ONE: &str = "Upgrade_ChinaSatelliteHackOne";
-/// China Satellite Hack Two residual.
+/// China Satellite Hack Two.
 pub const UPGRADE_CHINA_SATELLITE_HACK_TWO: &str = "Upgrade_ChinaSatelliteHackTwo";
 /// America Countermeasures.
 pub use generals_sim::combat::countermeasures::UPGRADE_AMERICA_COUNTERMEASURES;
@@ -276,7 +276,7 @@ pub enum HostUpgradeKind {
     /// GLA Camouflage: grants residual stealth to Rebel infantry (StealthUpgrade).
     Camouflage,
     /// GLA CamoNetting: grants residual stealth to GLA structures (StealthUpgrade).
-    /// Stealth General buildings + Tunnel Network / Stinger Site residual.
+    /// Stealth General buildings + Tunnel Network / Stinger Site.
     CamoNetting,
     /// America Composite Armor: +100 MaxHealth on Crusader / Paladin residual.
     CompositeArmor,
@@ -284,7 +284,7 @@ pub enum HostUpgradeKind {
     WorkerShoes,
     /// China Nuclear Tanks: death blast + nuclear locomotor speed residual.
     NuclearTanks,
-    /// GLA Rebel BoobyTrap attack unlock residual.
+    /// GLA Rebel BoobyTrap attack unlock.
     BoobyTrap,
     /// Chem Anthrax Gamma: toxin combat upgrade residual (stream/field DoT).
     AnthraxGamma,
@@ -294,61 +294,61 @@ pub enum HostUpgradeKind {
     AdvancedControlRods,
     /// China Subliminal Messaging: upgraded propaganda heal/buff residual.
     SubliminalMessaging,
-    /// GLA Scorpion Rocket secondary missile residual.
+    /// GLA Scorpion Rocket secondary missile.
     ScorpionRocket,
-    /// GLA AP Rockets damage residual (Scorpion / RPG).
+    /// GLA AP Rockets damage (Scorpion / RPG).
     ApRockets,
-    /// America Laser Missiles jet damage residual.
+    /// America Laser Missiles jet damage.
     LaserMissiles,
-    /// China Nationalism horde ROF residual.
+    /// China Nationalism horde ROF.
     Nationalism,
     /// Infantry General Fanaticism. C++ sets FANATICISM only inside Nationalism.
     Fanaticism,
-    /// China Chain Guns gattling/minigun damage residual.
+    /// China Chain Guns gattling/minigun damage.
     ChainGuns,
-    /// China Uranium Shells tank damage residual.
+    /// China Uranium Shells tank damage.
     UraniumShells,
-    /// China Black Napalm fire-field residual.
+    /// China Black Napalm fire-field.
     BlackNapalm,
-    /// GLA AP Bullets damage residual (Rebel/Jarmen/Technical/Quad).
+    /// GLA AP Bullets damage (Rebel/Jarmen/Technical/Quad).
     ApBullets,
-    /// GLA Anthrax Beta toxin upgrade residual.
+    /// GLA Anthrax Beta toxin upgrade.
     AnthraxBeta,
-    /// GLA Toxin Shells SCUD secondary residual.
+    /// GLA Toxin Shells SCUD secondary.
     ToxinShells,
-    /// America Advanced Training XP scalar residual.
+    /// America Advanced Training XP scalar.
     AdvancedTraining,
-    /// China Tactical Nuke MiG residual.
+    /// China Tactical Nuke MiG.
     TacticalNukeMig,
-    /// America Drone Armor max-health residual.
+    /// America Drone Armor max-health.
     DroneArmor,
-    /// China Aircraft Armor max-health residual.
+    /// China Aircraft Armor max-health.
     AircraftArmor,
     /// China building mines residual unlock.
     ChinaMines,
     /// China EMP mines residual unlock.
     EmpMines,
-    /// GLA Fortified Structure armor residual.
+    /// GLA Fortified Structure armor.
     FortifiedStructure,
     /// Faction radar research residual unlock.
     Radar,
-    /// GLA Radar Van Scan unlock residual.
+    /// GLA Radar Van Scan unlock.
     RadarVanScan,
-    /// America Chemical Suits poison/radiation armor residual.
+    /// America Chemical Suits poison/radiation armor.
     ChemicalSuits,
-    /// America MOAB superweapon unlock residual.
+    /// America MOAB superweapon unlock.
     Moab,
     /// China Satellite Hack residual unlock.
     SatelliteHack,
     /// America Countermeasures aircraft residual unlock.
     Countermeasures,
-    /// America Scout/Battle/Hellfire drone object-upgrade residual.
+    /// America Scout/Battle/Hellfire drone object-upgrade.
     SlaveDrone,
-    /// China Helix NapalmBomb ability unlock residual.
+    /// China Helix NapalmBomb ability unlock.
     HelixNapalmBomb,
-    /// Nuke General Helix NukeBomb ability unlock residual.
+    /// Nuke General Helix NukeBomb ability unlock.
     HelixNukeBomb,
-    /// GLA Cash Bounty kill-award residual.
+    /// GLA Cash Bounty kill-award.
     CashBounty,
     /// Other / unknown upgrades (unlock flag only).
     Other,
@@ -586,7 +586,7 @@ impl HostUpgradeKind {
         }
     }
 
-    /// Retail Upgrade.ini BuildTime residual (seconds).
+    /// Retail Upgrade.ini BuildTime (seconds).
     pub fn retail_build_time_secs(self) -> f32 {
         match self {
             HostUpgradeKind::CaptureBuilding => 30.0,
@@ -1346,7 +1346,7 @@ pub const CAMO_NETTING_FRIENDLY_OPACITY_MAX: f32 = 1.0;
 
 // --- CamoNetting StealthLook / heat-vision residual (Drawable::setStealthLook) ---
 
-/// C++ `StealthLookType` residual (Drawable::m_stealthLook ordinal parity).
+/// C++ `StealthLookType` (Drawable::m_stealthLook ordinal parity).
 ///
 /// Retail enum order (`Drawable.h`):
 /// 0 NONE, 1 VISIBLE_FRIENDLY, 2 DISGUISED_ENEMY, 3 VISIBLE_DETECTED,
@@ -1503,7 +1503,7 @@ pub fn resolve_upgrade_retail_cost_supplies(upgrade_name: &str) -> u32 {
     }
     let n = normalize_upgrade_identity(upgrade_name);
     if n.contains("advancedtraining") {
-        return 1500; // Upgrade_AmericaAdvancedTraining BuildCost residual
+        return 1500; // Upgrade_AmericaAdvancedTraining BuildCost
     }
     0
 }

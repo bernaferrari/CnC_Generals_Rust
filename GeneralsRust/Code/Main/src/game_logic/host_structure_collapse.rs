@@ -1,4 +1,4 @@
-//! Host StructureCollapseUpdate residual (buildings sink/collapse on death).
+//! Host StructureCollapseUpdate (buildings sink/collapse on death).
 //!
 //! C++: `StructureCollapseUpdate::onDie` → delay shudder → sink with gravity
 //! damping → POST_COLLAPSE / done.
@@ -17,9 +17,9 @@ use game_engine::common::random_value::SessionRandom;
 
 use serde::{Deserialize, Serialize};
 
-/// Default collapse damping residual (0 = full gravity).
+/// Default collapse damping (0 = full gravity).
 pub const STRUCTURE_COLLAPSE_DAMPING_DEFAULT: f32 = 0.0;
-/// Default max shudder residual (client visual).
+/// Default max shudder (client visual).
 pub const STRUCTURE_COLLAPSE_MAX_SHUDDER: f32 = 0.6;
 /// Default geometry height residual when unknown.
 pub const STRUCTURE_COLLAPSE_DEFAULT_HEIGHT: f32 = 35.0;
@@ -447,7 +447,7 @@ impl HostStructureCollapseData {
             self.shudder_z = 0.0;
             return;
         }
-        // Cheap deterministic oscillation residual.
+        // Cheap deterministic oscillation.
         let t = frame as f32 * 0.37;
         self.shudder_x = (t.p_sin()) * self.max_shudder;
         self.shudder_z = ((t * 1.3).p_cos()) * self.max_shudder;

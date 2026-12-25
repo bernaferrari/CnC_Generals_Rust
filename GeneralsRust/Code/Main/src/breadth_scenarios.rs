@@ -452,7 +452,7 @@ pub fn breadth_economy_combat() -> BreadthCategoryResult {
             .unwrap_or(0);
         let sell_cmd = command(4, 0, CommandType::Sell { object_id: bldg }, vec![]);
         let sell_result = system.execute_command(&sell_cmd, &mut logic);
-        // C++ BuildAssistant::sellObject multi-frame residual:
+        // C++ BuildAssistant::sellObject multi-frame:
         // FRAMES_TO_ALLOW_SCAFFOLD(45) + TOTAL_FRAMES_TO_SELL_OBJECT(90).
         // status.sold is set at sell *start* (scaffold) — do not treat it as done.
         for _ in 0..200 {
@@ -562,7 +562,7 @@ pub fn breadth_economy_combat() -> BreadthCategoryResult {
                 .unwrap_or(false);
         }
 
-        // Fire breaks stealth residual.
+        // Fire breaks stealth.
         let mut fire_break_ok = false;
         if let Some(u) = logic.host_object_mut(sid) {
             u.set_status_stealthed(true);

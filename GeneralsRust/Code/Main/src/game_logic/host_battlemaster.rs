@@ -1,8 +1,8 @@
-//! Host China Battlemaster tank residual (main gun + Uranium Shells + horde/nationalism ROF).
+//! Host China Battlemaster tank (main gun + Uranium Shells + horde/nationalism ROF).
 //!
 //! - `ChinaTankBattleMaster` / variants spawn with PRIMARY `BattleMasterTankGun`
 //!   (dmg **60** / radius **5** / range **150** / Delay **2000**ms → 60 frames).
-//! - Uranium Shells PLAYER_UPGRADE residual (`Upgrade_ChinaUraniumShells`):
+//! - Uranium Shells PLAYER_UPGRADE (`Upgrade_ChinaUraniumShells`):
 //!   WeaponBonus DAMAGE **125%** → PrimaryDamage **75**.
 //! - Horde residual (`HordeUpdate` ExactMatch VEHICLE allies, Radius **75**, Count **5**):
 //!   WeaponBonus HORDE RATE_OF_FIRE **150%** → delay floor(60/1.5)=**40** frames.
@@ -51,7 +51,7 @@ pub const UPGRADE_FANATICISM: &str = "Upgrade_Fanaticism";
 /// Retail Upgrade_Nationalism (player science/upgrade; stacks with HORDE).
 pub const UPGRADE_NATIONALISM: &str = "Upgrade_Nationalism";
 
-/// Retail Upgrade_ChinaNuclearTanks residual.
+/// Retail Upgrade_ChinaNuclearTanks.
 pub const UPGRADE_CHINA_NUCLEAR_TANKS: &str = "Upgrade_ChinaNuclearTanks";
 
 /// Retail PrimaryDamage base.
@@ -64,7 +64,7 @@ pub const BATTLE_MASTER_RANGE: f32 = 150.0;
 pub const BATTLE_MASTER_BASE_DELAY_FRAMES: u32 = 60;
 /// Retail WeaponSpeed residual (shell flight residual; host hits still residual-instant).
 pub const BATTLE_MASTER_PROJECTILE_SPEED: f32 = 400.0;
-/// Retail ScatterRadiusVsInfantry residual.
+/// Retail ScatterRadiusVsInfantry.
 #[cfg(test)]
 pub const BATTLE_MASTER_SCATTER_VS_INFANTRY: f32 = 10.0;
 
@@ -195,7 +195,7 @@ pub fn battlemaster_damage_with_uranium(base_damage: f32, has_uranium: bool) -> 
     }
 }
 
-/// Combined ROF multiplier residual (HORDE * NATIONALISM when both active).
+/// Combined ROF multiplier (HORDE * NATIONALISM when both active).
 ///
 /// Nationalism only applies while in horde (C++ AIUpdate evaluateMoraleBonus).
 pub fn battlemaster_rof_multiplier(in_horde: bool, has_nationalism: bool) -> f32 {
@@ -209,7 +209,7 @@ pub fn battlemaster_rof_multiplier(in_horde: bool, has_nationalism: bool) -> f32
     rof
 }
 
-/// Delay frames residual: floor(base / ROF), min 1.
+/// Delay frames: floor(base / ROF), min 1.
 pub fn battlemaster_delay_frames(in_horde: bool, has_nationalism: bool) -> u32 {
     let base = BATTLE_MASTER_BASE_DELAY_FRAMES as f32;
     let rof = battlemaster_rof_multiplier(in_horde, has_nationalism);

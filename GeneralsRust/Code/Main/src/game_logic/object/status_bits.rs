@@ -59,7 +59,7 @@ impl Object {
         }
     }
 
-    /// Host combat residual: mark attacking and log for GameWorld status channel.
+    /// Host combat: mark attacking and log for GameWorld status channel.
     pub fn set_status_attacking(&mut self, attacking: bool) {
         self.status.attacking = attacking;
         // AIStates.cpp:5544/5688 pairs OBJECT_STATUS_IS_ATTACKING with
@@ -452,7 +452,7 @@ impl Object {
         }
     }
 
-    /// C++ DISABLED_SCRIPT_DISABLED residual.
+    /// C++ DISABLED_SCRIPT_DISABLED.
     pub fn set_status_disabled_script_disabled(&mut self, v: bool) {
         let was_disabled = self.has_disabled_type();
         self.status.disabled_script_disabled = v;
@@ -460,7 +460,7 @@ impl Object {
         self.note_disabled_status_transition(was_disabled);
     }
 
-    /// C++ DISABLED_SCRIPT_UNDERPOWERED residual.
+    /// C++ DISABLED_SCRIPT_UNDERPOWERED.
     pub fn set_status_disabled_script_underpowered(&mut self, v: bool) {
         let was_disabled = self.has_disabled_type();
         self.status.disabled_script_underpowered = v;
@@ -468,7 +468,7 @@ impl Object {
         self.note_disabled_status_transition(was_disabled);
     }
 
-    /// C++ DISABLED_HELD residual (Battle Bus second life / contain freeze).
+    /// C++ DISABLED_HELD (Battle Bus second life / contain freeze).
     pub fn set_status_disabled_held(&mut self, v: bool) {
         let was_disabled = self.has_disabled_type();
         self.set_held_mask_without_callbacks(v);
@@ -490,7 +490,7 @@ impl Object {
         deadline
     }
 
-    /// C++ OBJECT_STATUS_MISSILE_KILLING_SELF residual.
+    /// C++ OBJECT_STATUS_MISSILE_KILLING_SELF.
     pub fn set_status_missile_killing_self(&mut self, v: bool) {
         self.status.missile_killing_self = v;
     }
@@ -889,7 +889,7 @@ impl Object {
         }
     }
 
-    /// C++ Object::setWeaponLock residual.
+    /// C++ Object::setWeaponLock.
     /// Returns whether the requested slot exists and the lock type is valid.
     /// A temporary request leaves an existing permanent lock unchanged.
     pub fn set_weapon_lock(&mut self, slot: u8, lock_type: WeaponLockType) -> bool {
@@ -911,7 +911,7 @@ impl Object {
         true
     }
 
-    /// C++ Object::releaseWeaponLock residual.
+    /// C++ Object::releaseWeaponLock.
     pub fn release_weapon_lock(&mut self, lock_type: WeaponLockType) {
         match lock_type {
             WeaponLockType::NotLocked => {}
@@ -940,7 +940,7 @@ impl Object {
         self.weapon_lock_type != WeaponLockType::NotLocked
     }
 
-    /// C++ Drawable::setEmoticon residual (duration in logic frames @ 30Hz).
+    /// C++ Drawable::setEmoticon (duration in logic frames @ 30Hz).
     pub fn set_surrendered(
         &mut self,
         surrendered: bool,

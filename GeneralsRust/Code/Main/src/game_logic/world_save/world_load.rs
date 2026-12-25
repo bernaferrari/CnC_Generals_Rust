@@ -920,7 +920,7 @@ impl GameLogic {
                                 map_player_to_team.entry(*pid).or_insert(player.team);
                             }
                         }
-                        // Common skirmish residual: player 0 human USA, 1 AI GLA.
+                        // Common skirmish: player 0 human USA, 1 AI GLA.
                         if self.uses_lobby_side_foundation() {
                             map_player_to_team.entry(0).or_insert(Team::USA);
                             map_player_to_team.entry(1).or_insert(Team::GLA);
@@ -1450,7 +1450,7 @@ impl GameLogic {
         {
             self.script_skybox_enabled = draw_sky_box;
         }
-        // C++ start-of-match residual: reveal FOW around loaded units/structures
+        // C++ start-of-match: reveal FOW around loaded units/structures
         // immediately so build placement / presentation FOW are not stuck LBC_SHROUD
         // until the first logic tick. Same XZ→shroud mapping as update path.
         {

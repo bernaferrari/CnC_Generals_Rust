@@ -1,4 +1,4 @@
-//! C++ `TurretAI` pose / state-machine residual.
+//! C++ `TurretAI` pose / state-machine.
 //!
 //! Formerly inline on `Object`; extracted so the AltTurret slot can own a
 //! second copy later. Primary-only for now: `Object` holds
@@ -20,57 +20,57 @@ pub struct TurretAiState {
     /// authors NaturalTurretPitch **45**.
     #[serde(default)]
     pub turret_pitch_deg: f32,
-    /// TurretAI idle-scan residual: absolute frame when next idle scan may start.
+    /// TurretAI idle-scan: absolute frame when next idle scan may start.
     /// 0 = not scheduled (or just completed without reschedule).
     #[serde(default)]
     pub turret_idle_scan_next_frame: u32,
-    /// TurretAI idle-scan residual: true while rotating toward desired angle.
+    /// TurretAI idle-scan: true while rotating toward desired angle.
     #[serde(default)]
     pub turret_idle_scanning: bool,
-    /// TurretAI idle-scan residual: desired absolute yaw while scanning.
+    /// TurretAI idle-scan: desired absolute yaw while scanning.
     #[serde(default)]
     pub turret_idle_scan_desired_angle_deg: f32,
-    /// TurretAI idle-scan residual: deterministic scan index (interval/offset seed).
+    /// TurretAI idle-scan: deterministic scan index (interval/offset seed).
     #[serde(default)]
     pub turret_idle_scan_index: u32,
-    /// TurretAI HoldTurret residual: true while holding after idle-scan complete.
+    /// TurretAI HoldTurret: true while holding after idle-scan complete.
     #[serde(default)]
     pub turret_holding: bool,
-    /// TurretAI HoldTurret residual: absolute frame when hold ends (0 = none).
+    /// TurretAI HoldTurret: absolute frame when hold ends (0 = none).
     #[serde(default)]
     pub turret_hold_until_frame: u32,
-    /// TurretAI idle-recenter residual: true while recentering after Hold (not pack).
+    /// TurretAI idle-recenter: true while recentering after Hold (not pack).
     #[serde(default)]
     pub turret_idle_recentering: bool,
-    /// TurretAI idle mood-target residual: target was set by friend_checkForIdleMoodTarget.
+    /// TurretAI idle mood-target: target was set by friend_checkForIdleMoodTarget.
     /// Cleared when mood target leaves range / dies (C++ m_targetWasSetByIdleMood).
     #[serde(default)]
     pub turret_mood_target: bool,
-    /// C++ TurretAI goal object residual.
+    /// C++ TurretAI goal object.
     #[serde(default)]
     pub turret_target_id: Option<ObjectId>,
-    /// C++ TurretAI m_target forceAttacking residual.
+    /// C++ TurretAI m_target forceAttacking.
     #[serde(default)]
     pub turret_force_attacking: bool,
-    /// C++ TurretAI enabled residual (false until unit has a turret slot).
+    /// C++ TurretAI enabled (false until unit has a turret slot).
     #[serde(default)]
     pub turret_enabled: bool,
-    /// C++ TurretAIData::m_turnRate residual (radians per logic frame).
+    /// C++ TurretAIData::m_turnRate (radians per logic frame).
     #[serde(default = "super::default_turret_turn_rate")]
     pub turret_turn_rate_rad: f32,
-    /// C++ TurretAI state machine residual.
+    /// C++ TurretAI state machine.
     #[serde(default)]
     pub turret_substate: TurretSubState,
-    /// C++ MODELCONDITION_TURRET_ROTATE residual.
+    /// C++ MODELCONDITION_TURRET_ROTATE.
     #[serde(default)]
     pub turret_rotating: bool,
-    /// C++ TurretAIData NaturalTurretAngle residual (deg).
+    /// C++ TurretAIData NaturalTurretAngle (deg).
     #[serde(default)]
     pub turret_natural_angle_deg: f32,
-    /// C++ TurretAIData NaturalTurretPitch residual (deg).
+    /// C++ TurretAIData NaturalTurretPitch (deg).
     #[serde(default)]
     pub turret_natural_pitch_deg: f32,
-    /// C++ TurretAIData::m_recenterTime residual (logic frames).
+    /// C++ TurretAIData::m_recenterTime (logic frames).
     #[serde(default = "super::default_turret_recenter_frames")]
     pub turret_recenter_frames: u32,
 }

@@ -221,7 +221,7 @@ impl GameLogic {
             return admission;
         }
 
-        // Weapon legality / range residual.
+        // Weapon legality / range.
         let result =
             self.get_able_to_use_weapon_against_target(unit_id, Some(victim_id), None, attack_type);
         // C++ ActionManager.cpp:740-748 — dozer DISARM InvalidShot → NOT_POSSIBLE.

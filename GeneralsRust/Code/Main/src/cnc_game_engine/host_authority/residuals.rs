@@ -23,7 +23,7 @@ impl CnCGameEngine {
         ui
     }
 
-    /// Host shell-map probe residual (`isInShellGame`).
+    /// Host shell-map probe (`isInShellGame`).
     #[inline]
     pub(in crate::cnc_game_engine) fn host_is_in_shell_game(&self) -> bool {
         // Prefer host_match_in_shell residual after match stamp.
@@ -34,7 +34,7 @@ impl CnCGameEngine {
         true
     }
 
-    /// Host world-size override residual (minimap/heightmap repair path).
+    /// Host world-size override (minimap/heightmap repair path).
     #[inline]
     pub(in crate::cnc_game_engine) fn host_override_world_size(&mut self, width: f32, height: f32) {
         // World size via session-control authority.
@@ -54,7 +54,7 @@ impl CnCGameEngine {
         }
     }
 
-    /// Host world-bounds residual (boot path without presentation freeze).
+    /// Host world-bounds (boot path without presentation freeze).
     #[inline]
     pub(in crate::cnc_game_engine) fn host_world_bounds(&self) -> (glam::Vec3, glam::Vec3) {
         // Prefer freeze / host residual before live dual-read.
@@ -68,7 +68,7 @@ impl CnCGameEngine {
         (glam::Vec3::ZERO, glam::Vec3::ZERO)
     }
 
-    /// Host first-opponent residual (debug victory hotkey).
+    /// Host first-opponent (debug victory hotkey).
     #[inline]
     pub(in crate::cnc_game_engine) fn host_first_opponent_id(&self, player_id: u32) -> Option<u32> {
         // Prefer host residual when stamped for local player.
@@ -81,7 +81,7 @@ impl CnCGameEngine {
                 return cached;
             }
         } else if let Some(players) = self.host_match_diplomacy_players.as_ref() {
-            // Warm diplomacy residual: fail-closed opponent lookup without live dual-read.
+            // Warm diplomacy: fail-closed opponent lookup without live dual-read.
             return players.iter().find(|p| p.id != player_id).map(|p| p.id);
         } else if let Some(pres) = self.last_presentation_frame.as_ref() {
             return pres
@@ -103,7 +103,7 @@ impl CnCGameEngine {
         self.ui_object_alive(id)
     }
 
-    /// Host shell-map tick residual (menu frame budgeted update).
+    /// Host shell-map tick (menu frame budgeted update).
     #[inline]
     pub(in crate::cnc_game_engine) fn host_update_shell_with_budget(
         &mut self,
@@ -138,7 +138,7 @@ impl CnCGameEngine {
         Ok(())
     }
 
-    /// Host logic-frame tick residual (timing/dt + optional headless budget).
+    /// Host logic-frame tick (timing/dt + optional headless budget).
     ///
     /// Each simulation update scopes its driving authority; the ordered
     /// residual callback runs after that scope restores the previous snapshot.
@@ -217,7 +217,7 @@ impl CnCGameEngine {
         ));
     }
 
-    /// Runtime-host supplies floor residual.
+    /// Runtime-host supplies floor.
     /// Skip authority write when presentation residual already meets floor.
     #[inline]
     pub(in crate::cnc_game_engine) fn host_ensure_player_min_supplies(&mut self, floor: u32) {
@@ -238,7 +238,7 @@ impl CnCGameEngine {
         );
     }
 
-    /// Clear all host_match_* residuals (reset/load/start boundaries).
+    /// Clear all host_match_* (reset/load/start boundaries).
     #[inline]
     pub(in crate::cnc_game_engine) fn host_clear_match(&mut self) {
         // A completed/reset/replaced world must not leave a modal legacy popup
@@ -319,7 +319,7 @@ impl CnCGameEngine {
         self.host_match_logic_steps = self.host_match_logic_steps.or(Some((0, false, 0.0)));
     }
 
-    /// Host multiplayer gate residual (network frame-data readiness).
+    /// Host multiplayer gate (network frame-data readiness).
     #[inline]
     pub(in crate::cnc_game_engine) fn host_is_in_multiplayer_game(&self) -> bool {
         // Prefer host_match_in_multiplayer residual after stamp.
@@ -370,7 +370,7 @@ impl CnCGameEngine {
         crate::game_logic::VictorySummary::default()
     }
 
-    /// Host match reset residual (GameLogic::reset boundary).
+    /// Host match reset (GameLogic::reset boundary).
     #[inline]
     pub(in crate::cnc_game_engine) fn host_reset_game_logic(
         &mut self,
@@ -406,7 +406,7 @@ impl CnCGameEngine {
         Ok(())
     }
 
-    /// Host destroy-object residual (debug Shift+Delete path).
+    /// Host destroy-object (debug Shift+Delete path).
     #[inline]
     pub(in crate::cnc_game_engine) fn host_destroy_object(&mut self, id: crate::game_logic::ObjectId) {
         // Host destroy residual via object-lifecycle authority.
@@ -434,7 +434,7 @@ impl CnCGameEngine {
         self.selected_objects.retain(|x| *x != id);
     }
 
-    /// Host clear unit path residual (waypoint clear path).
+    /// Host clear unit path (waypoint clear path).
     #[inline]
     pub(in crate::cnc_game_engine) fn host_clear_unit_movement_path(
         &mut self,
@@ -463,7 +463,7 @@ impl CnCGameEngine {
         ok
     }
 
-    /// Host guard-radius adjust residual.
+    /// Host guard-radius adjust.
     #[inline]
     pub(in crate::cnc_game_engine) fn host_adjust_unit_guard_radius(
         &mut self,
@@ -524,7 +524,7 @@ impl CnCGameEngine {
         ok
     }
 
-    /// Host barracks building-data residual (opt-in producer pick path).
+    /// Host barracks building-data (opt-in producer pick path).
     #[inline]
     pub(in crate::cnc_game_engine) fn host_ensure_barracks_building_data(
         &mut self,
@@ -623,7 +623,7 @@ impl CnCGameEngine {
         });
     }
 
-    /// Host move residual (minimap/right-click fallback).
+    /// Host move (minimap/right-click fallback).
     #[inline]
     pub(in crate::cnc_game_engine) fn host_command_move(&mut self, player_id: u32, dest: glam::Vec3) {
         // Host move residual via direct-order boundary.
@@ -739,7 +739,7 @@ impl CnCGameEngine {
         code
     }
 
-    /// Host camera-follow write residual.
+    /// Host camera-follow write.
     #[inline]
     pub(in crate::cnc_game_engine) fn host_set_camera_follow_object(
         &mut self,
@@ -798,7 +798,7 @@ impl CnCGameEngine {
         }
     }
 
-    /// Host create_object residual (thin authority spawn boundary).
+    /// Host create_object (thin authority spawn boundary).
     #[inline]
     pub(in crate::cnc_game_engine) fn host_create_object(
         &mut self,
@@ -879,7 +879,7 @@ impl CnCGameEngine {
     pub(in crate::cnc_game_engine) fn presentation_or_boot_match_over_label(&mut self) -> (bool, String) {
         // Prefer presentation victory residual when frame installed (no live
         // re-evaluate dual-read).
-        // Presentation freeze owns match-over / victory-label residual.
+        // Presentation freeze owns match-over / victory-label.
         if let Some(pres) = self.last_presentation_frame.as_ref() {
             return (
                 pres.match_over,

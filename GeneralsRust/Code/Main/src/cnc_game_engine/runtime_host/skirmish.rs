@@ -246,7 +246,7 @@ impl CnCGameEngine {
                     )?;
                 }
                 // Bind control IDs + selected map into WND state when possible.
-                // Prefer retail map-select overlay residual (ButtonSelectMap →
+                // Prefer retail map-select overlay (ButtonSelectMap →
                 // Listbox/OK) before Start, matching C++ player map pick.
                 let mut map_select_wnd_ok = false;
                 if let Some(map) = args.get("map") {
@@ -286,7 +286,7 @@ impl CnCGameEngine {
                         map_select_wnd_ok = true;
                     }
                 }
-                // C++ init residual: human+MedAI slots and default rules
+                // C++ init: human+MedAI slots and default rules
                 // (cash/SW/speed) before Start.
                 let match_options_ok =
                     game_client::gui::callbacks::simulate_skirmish_prepare_match_options(
@@ -355,7 +355,7 @@ impl CnCGameEngine {
                     } else {
                         "click_skirmish_start_ok_wnd"
                     };
-                    // Control-file map wins over boot ShellMap pending residual.
+                    // Control-file map wins over boot ShellMap pending.
                     let control_map = args.get("map").cloned().filter(|m| !m.trim().is_empty());
                     if self
                         .game_client
@@ -499,7 +499,7 @@ impl CnCGameEngine {
     }
 
     pub(super) fn runtime_host_cmd_click_save_load(&mut self, args: &HashMap<String, String>) {
-        // Retail SaveLoad list select + Load/Save/Delete/Back residual.
+        // Retail SaveLoad list select + Load/Save/Delete/Back.
         let action = args
             .get("action")
             .map(|v| v.trim().to_ascii_lowercase())
@@ -606,7 +606,7 @@ impl CnCGameEngine {
         &mut self,
         args: &HashMap<String, String>,
     ) -> Result<(), String> {
-        // Retail ChallengeMenu general select + ButtonPlay residual.
+        // Retail ChallengeMenu general select + ButtonPlay.
         let general = args
             .get("general")
             .and_then(|v| v.parse::<usize>().ok())

@@ -2,7 +2,7 @@
 use super::*;
 
 impl GameLogic {
-    /// C++ AIUpdateInterface::getNextMoodTarget residual.
+    /// C++ AIUpdateInterface::getNextMoodTarget.
     ///
     /// Returns a candidate enemy to auto-acquire, or None.
 
@@ -21,7 +21,7 @@ impl GameLogic {
     }
 
     #[cfg(test)]
-    /// C++ AIUpdateInterface::setAttitude residual (host mood matrix field).
+    /// C++ AIUpdateInterface::setAttitude (host mood matrix field).
     pub fn set_unit_attitude(&mut self, unit_id: ObjectId, attitude_i8: i8) -> bool {
         let Some(u) = self.objects.get_mut(&unit_id) else {
             return false;
@@ -78,7 +78,7 @@ impl GameLogic {
         }
     }
 
-    /// Resolve host Team from C++/script team name residual.
+    /// Resolve host Team from C++/script team name.
     pub fn resolve_host_team_name(team_name: &str) -> Option<crate::game_logic::Team> {
         let n = team_name.trim();
         let n = n
@@ -154,7 +154,7 @@ impl GameLogic {
     }
 
     #[cfg(test)]
-    /// Named team attitude token residual (TEAM_SET_ATTITUDE script action).
+    /// Named team attitude token (TEAM_SET_ATTITUDE script action).
     /// C++ `updateTeamSetAttitude` walks the named team's live members.
     pub fn set_team_attitude_by_name(&mut self, team_name: &str, attitude_token: &str) -> usize {
         let att = Self::parse_attitude_token(attitude_token);
@@ -187,7 +187,7 @@ impl GameLogic {
     #[cfg(test)]
     /// Look up host ObjectId by unit name (named object tracker residual).
     pub fn find_object_id_by_name(&self, name: &str) -> Option<ObjectId> {
-        // Prefer host object name residual (production path — no engine_object_id).
+        // Prefer host object name (production path — no engine_object_id).
         let lower = name.to_ascii_lowercase();
         if let Some((id, _)) = self.objects.registered().find(|(_, o)| {
             (!o.name.is_empty() && o.name.eq_ignore_ascii_case(name))
@@ -206,7 +206,7 @@ impl GameLogic {
     }
 
     #[cfg(test)]
-    /// C++ TAiData::m_enableRepulsors residual.
+    /// C++ TAiData::m_enableRepulsors.
     pub fn set_enable_repulsors(&mut self, enabled: bool) {
         self.enable_repulsors = enabled;
     }
@@ -227,7 +227,7 @@ impl GameLogic {
     }
 
     #[cfg(test)]
-    /// C++ ScriptActions::doTeamSetRepulsor residual.
+    /// C++ ScriptActions::doTeamSetRepulsor.
     pub fn set_team_repulsor(&mut self, team: crate::game_logic::Team, repulsor: bool) -> usize {
         let ids: Vec<ObjectId> = self
             .objects

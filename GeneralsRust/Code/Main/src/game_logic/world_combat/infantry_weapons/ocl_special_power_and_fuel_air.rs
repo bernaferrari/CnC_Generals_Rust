@@ -144,7 +144,7 @@ impl GameLogic {
             tpl.set_health(100.0);
             self.templates.insert(deliver.payload.clone(), tpl);
         }
-        // Align DeliverPayload drop with host superweapon impact_delay residual.
+        // Align DeliverPayload drop with host superweapon impact_delay.
         let impact_delay = {
             use crate::game_logic::special_power_strikes::{
                 A10_STRIKE_IMPACT_DELAY_FRAMES, DAISY_CUTTER_IMPACT_DELAY_FRAMES,
@@ -289,7 +289,7 @@ impl GameLogic {
         }
     }
 
-    /// C++ SmartBombTargetHomingUpdate::update residual.
+    /// C++ SmartBombTargetHomingUpdate::update.
     /// C++ SlowDeathBehavior on FuelAir gas: midpoint flame + final detonation.
     pub fn update_fuel_air_gas_slow_death(&mut self) -> generals_sim::GameLogicResult<()> {
         self.update_fuel_air_gas_slow_death_with_effects(

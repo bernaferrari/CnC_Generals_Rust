@@ -6,7 +6,7 @@ use super::{PursuitPathCheck, pursuit_path_check, spawns_are_the_weapons_forces_
 impl GameLogic {
     /// C++ canPursue residual for AttackStateMachine CHASE vs APPROACH.
 
-    /// C++ outOfWeaponRangeObject state condition residual.
+    /// C++ outOfWeaponRangeObject state condition.
     ///
     /// True when view is LOS-blocked or target is outside attack range
     /// (unless leech-range is active).
@@ -59,7 +59,7 @@ impl GameLogic {
         let Some(weapon) = obj.weapon_slot(slot) else {
             return true;
         };
-        // Leech range residual: temporarily unlimited while engaged, but
+        // Leech range: temporarily unlimited while engaged, but
         // only for the selected concrete slot.
         if obj.leech_range_active_for_slot(slot) {
             return false;
@@ -136,11 +136,11 @@ impl GameLogic {
         if !u.is_alive() || !v.is_alive() {
             return false;
         }
-        // Immobile / projectile residual: never chase.
+        // Immobile / projectile: never chase.
         if !u.can_move() || u.is_kind_of(crate::game_logic::KindOf::Projectile) {
             return false;
         }
-        // Stealthed undetected residual.
+        // Stealthed undetected.
         if v.status.stealthed && !v.status.detected && !v.status.disguised {
             return false;
         }

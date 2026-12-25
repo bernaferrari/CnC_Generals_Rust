@@ -2335,7 +2335,7 @@ fn sabotage_command_applies_only_after_unit_reaches_target() {
         !game_logic.get_player(0).unwrap().has_radar(),
         "sabotage contact restricts radar before any resource or player update"
     );
-    // Saboteur consumed residual.
+    // Saboteur consumed.
     let sab_alive = game_logic
         .host_object(saboteur_id)
         .map(|s| s.is_alive() && !s.status.destroyed)
@@ -2539,7 +2539,7 @@ fn snipe_vehicle_command_applies_only_after_unit_reaches_target() {
     let target_after_contact = game_logic
         .host_object(target_id)
         .expect("target should exist");
-    // C++ DAMAGE_KILLPILOT residual: no HP damage; vehicle unmanned + Neutral.
+    // C++ DAMAGE_KILLPILOT: no HP damage; vehicle unmanned + Neutral.
     assert_eq!(
         target_after_contact.health.current, initial_health,
         "kill-pilot residual must not damage vehicle HP"

@@ -339,7 +339,7 @@ impl PresentationFrame {
         self.local_team
     }
 
-    /// Presentation-owned template name residual (train/UI contains).
+    /// Presentation-owned template name (train/UI contains).
     #[inline]
     pub fn has_template_name(&self, name: &str) -> bool {
         // Binary search on sorted freeze; fail-closed on miss (no live dual-read).
@@ -407,7 +407,7 @@ impl PresentationFrame {
         ids
     }
 
-    /// Retail SELECT_HERO residual: friendly selectable heroes from snapshot.
+    /// Retail SELECT_HERO: friendly selectable heroes from snapshot.
     pub fn alive_selectable_friendly_hero_ids(
         &self,
         player_team: crate::game_logic::Team,
@@ -429,7 +429,7 @@ impl PresentationFrame {
         ids
     }
 
-    /// Retail SELECT_ALL_AIRCRAFT (KEY_W) residual.
+    /// Retail SELECT_ALL_AIRCRAFT (KEY_W).
     /// Generic friendly selectable filter residual from snapshot.
     pub fn alive_selectable_friendly_filtered_ids(
         &self,
@@ -519,7 +519,7 @@ impl PresentationFrame {
             .collect()
     }
 
-    /// Combat units residual (mobile non-structure, not pure dozer/supply).
+    /// Combat units (mobile non-structure, not pure dozer/supply).
     pub fn alive_selectable_friendly_combat_ids(
         &self,
         player_team: crate::game_logic::Team,
@@ -551,7 +551,7 @@ impl PresentationFrame {
                     && !o.destroyed
                     && !o.sold
                     && !o.under_construction
-                    // Selectable OR known structure/building residual (construct
+                    // Selectable OR known structure/building (construct
                     // same-frame may lag presentation_is_selectable flags).
                     // Sold residual fail-closed even on structure OR path.
                     && (UnitControlSystem::presentation_is_selectable(o)
@@ -577,7 +577,7 @@ impl PresentationFrame {
         player_team: crate::game_logic::Team,
     ) -> Vec<ObjectId> {
         use crate::game_logic::KindOf;
-        // Fail-closed on sold/disabled upgrade-producer residual.
+        // Fail-closed on sold/disabled upgrade-producer.
         let mut ids: Vec<ObjectId> = self
             .objects
             .iter()
@@ -807,7 +807,7 @@ impl PresentationFrame {
         self.alive_selectable_friendly_filtered_ids(player_team, |o| o.is_mobile)
     }
 
-    /// Damaged mobile units residual (health < max).
+    /// Damaged mobile units (health < max).
     pub fn alive_selectable_friendly_damaged_unit_ids(
         &self,
         player_team: crate::game_logic::Team,
@@ -1233,7 +1233,7 @@ impl PresentationFrame {
             .collect()
     }
 
-    /// Harvestable resource objects residual.
+    /// Harvestable resource objects.
     pub fn harvestable_objects(&self) -> Vec<&RenderableObject> {
         use crate::game_logic::KindOf;
         // Fail-closed on sold harvestable residual feed.
@@ -1243,7 +1243,7 @@ impl PresentationFrame {
             .collect()
     }
 
-    /// Worker units residual (dozer / worker command feed).
+    /// Worker units (dozer / worker command feed).
     pub fn worker_objects(&self) -> Vec<&RenderableObject> {
         use crate::game_logic::KindOf;
         // Fail-closed on sold/disabled worker residual feed.

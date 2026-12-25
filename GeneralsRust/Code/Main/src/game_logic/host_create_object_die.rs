@@ -1,4 +1,4 @@
-//! Host CreateObjectDie residual (spawn OCL template(s) on death).
+//! Host CreateObjectDie (spawn OCL template(s) on death).
 //!
 //! C++: `CreateObjectDie::onDie` → `ObjectCreationList::create(ocl, dying, killer)`.
 //! Residual: spawn one or more named templates at the dying object's pose/team.
@@ -10,7 +10,7 @@ pub struct HostCreateObjectDieData {
     pub ocl_name: String,
     /// Templates to spawn (OCL peel residual).
     pub spawn_templates: Vec<String>,
-    /// C++ TransferPreviousHealth residual.
+    /// C++ TransferPreviousHealth.
     pub transfer_previous_health: bool,
     pub fired: bool,
 }

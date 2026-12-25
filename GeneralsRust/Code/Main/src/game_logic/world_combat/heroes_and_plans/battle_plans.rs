@@ -258,7 +258,7 @@ impl GameLogic {
     /// Tick TurretAI idle-scan / HoldTurret / idle-recenter residual for
     /// Bombardment ACTIVE Strategy Centers.
     ///
-    /// C++ TurretAI state machine residual:
+    /// C++ TurretAI state machine:
     /// IDLE → IDLESCAN → HOLD → RECENTER → IDLE.
     ///
     /// Host residual:
@@ -502,7 +502,7 @@ impl GameLogic {
     }
 
     #[cfg(test)]
-    /// Tick BattlePlanUpdate pack/unpack door residual (AnimationTime frames).
+    /// Tick BattlePlanUpdate pack/unpack door (AnimationTime frames).
     ///
     /// Advances OPENING → WAITING_TO_CLOSE (BecameActive → setBattlePlan) and
     /// CLOSING → IDLE → UNPACKING. Packing start clears army effects
@@ -535,7 +535,7 @@ impl GameLogic {
             .collect();
         for cid in centering {
             if let Some(obj) = self.objects.get_mut(&cid) {
-                // Pack recenter cancels idle-scan / Hold / idle-recenter residual.
+                // Pack recenter cancels idle-scan / Hold / idle-recenter.
                 obj.turret_ai.turret_idle_scanning = false;
                 obj.turret_ai.turret_holding = false;
                 obj.turret_ai.turret_hold_until_frame = 0;
@@ -546,9 +546,9 @@ impl GameLogic {
             }
         }
 
-        // TurretAI idle-scan residual (Bombardment ACTIVE, idle gun).
+        // TurretAI idle-scan (Bombardment ACTIVE, idle gun).
         self.tick_strategy_center_turret_idle_scan();
-        // TurretAI idle mood-target residual (friend_checkForIdleMoodTarget).
+        // TurretAI idle mood-target (friend_checkForIdleMoodTarget).
         self.tick_strategy_center_turret_mood_target(presentation_effects)?;
 
         let frame = self.frame;
@@ -699,7 +699,7 @@ impl GameLogic {
         }
     }
 
-    /// C++ BattlePlanUpdate::setBattlePlan residual (army + building effects).
+    /// C++ BattlePlanUpdate::setBattlePlan (army + building effects).
     ///
     /// Army bonuses now follow retail Player::changeBattlePlan: each plan has
     /// an independent per-player count, only 0→1 applies the positive delta,
@@ -1006,7 +1006,7 @@ impl GameLogic {
                                 ),
                             ));
                             let _ = center.replace_weapon_set_slot(1, None);
-                            // TurretAI idle-scan residual: schedule first idle scan
+                            // TurretAI idle-scan: schedule first idle scan
                             // via leftover GameLogicRandomValue(min, max).
                             center.turret_ai.turret_idle_scan_index = 0;
                             center.turret_ai.turret_idle_scanning = false;
@@ -1060,7 +1060,7 @@ impl GameLogic {
     /// - BattlePlanChangeParalyzeTime: 150 frames on PACKING (NONE transition)
     /// - AnimationTime **7000**ms → **210** frames pack/unpack
     /// - Bombardment non-natural turret → recenter (angle-based or **30** frame coast)
-    /// - Turret natural-position pitch/yaw residual (NaturalTurretAngle **-90** /
+    /// - Turret natural-position pitch/yaw (NaturalTurretAngle **-90** /
     ///   NaturalTurretPitch **45** / rates **60** deg/s)
     ///
     /// Fail-closed: not full TurretAI idle-scan state machine /
@@ -1126,7 +1126,7 @@ impl GameLogic {
             false, // not active until unpack complete
         );
 
-        // Start door residual (UNPACKING or PACKING / recenter).
+        // Start door (UNPACKING or PACKING / recenter).
         let door_events = self.battle_plans.begin_door(
             center_id,
             player_id,

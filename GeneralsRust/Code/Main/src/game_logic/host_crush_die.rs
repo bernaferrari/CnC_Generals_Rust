@@ -1,4 +1,4 @@
-//! Host CrushDie residual (Total/Front/Back crush sounds + wreck flags).
+//! Host CrushDie (Total/Front/Back crush sounds + wreck flags).
 //!
 //! C++: `CrushDie::onDie` — DieMux + DAMAGE_CRUSH only. `crushLocationCheck`
 //! picks TOTAL/FRONT/BACK from crusher vs victim, then writes body flags and

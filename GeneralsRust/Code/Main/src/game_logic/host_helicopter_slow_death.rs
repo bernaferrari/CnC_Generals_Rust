@@ -1,4 +1,4 @@
-//! Host HelicopterSlowDeathUpdate / HelicopterSlowDeathBehavior residual.
+//! Host HelicopterSlowDeathUpdate / HelicopterSlowDeathBehavior.
 //!
 //! C++ file: `HelicopterSlowDeathUpdate.cpp` (class `HelicopterSlowDeathBehavior`).
 //! Extends SlowDeath with spiral orbit, self-spin, blade fly-off, ground hit.
@@ -57,9 +57,9 @@ pub const HELI_MAX_SELF_SPIN: f32 =
 pub const HELI_SELF_SPIN_UPDATE_DELAY_FRAMES: u32 = 3;
 /// Retail SelfSpinUpdateAmount 10 deg → rad.
 pub const HELI_SELF_SPIN_UPDATE_AMOUNT: f32 = 10.0 * DEG_TO_RAD;
-/// Retail FallHowFast 12% of gravity magnitude residual.
+/// Retail FallHowFast 12% of gravity magnitude.
 pub const HELI_FALL_HOW_FAST: f32 = 0.12;
-/// Host gravity magnitude residual (world Y down acceleration per frame² peel).
+/// Host gravity magnitude (world Y down acceleration per frame² peel).
 pub const HELI_GRAVITY_MAG: f32 = 0.5;
 pub const HELI_CRASH_GRAVITY: f32 = -HELI_GRAVITY_MAG * HELI_FALL_HOW_FAST;
 /// Retail blade fly-off delay 1500ms.
@@ -339,7 +339,7 @@ impl HostHelicopterSlowDeathData {
             }
         }
 
-        // Self-spin update residual (oscillate between min/max).
+        // Self-spin update (oscillate between min/max).
         self.frames_since_spin_update = self.frames_since_spin_update.saturating_add(1);
         if self.frames_since_spin_update >= HELI_SELF_SPIN_UPDATE_DELAY_FRAMES {
             self.frames_since_spin_update = 0;

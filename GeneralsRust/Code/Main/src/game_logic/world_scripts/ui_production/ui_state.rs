@@ -356,7 +356,7 @@ impl GameLogic {
         ui_state
     }
 
-    /// Active script broadcast texts residual (presentation freeze).
+    /// Active script broadcast texts (presentation freeze).
     pub fn script_broadcast_texts(&self) -> Vec<String> {
         self.script_broadcasts
             .iter()
@@ -415,7 +415,7 @@ impl GameLogic {
         self.radar_forced
     }
 
-    /// Push a script/UI message residual (broadcast + new-message feed).
+    /// Push a script/UI message (broadcast + new-message feed).
     pub fn push_script_ui_message<S: Into<String>>(&mut self, message: S) {
         let msg = message.into();
         if msg.is_empty() {

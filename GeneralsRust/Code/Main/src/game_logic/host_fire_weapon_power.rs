@@ -1,4 +1,4 @@
-//! Host FireWeaponPower residual (special power fires weapon N times).
+//! Host FireWeaponPower (special power fires weapon N times).
 //!
 //! C++: `FireWeaponPower::doSpecialPower[AtLocation|AtObject]` reloads ammo then
 //! `aiAttackPosition` / `aiAttackObject`. Used by Spectre howitzer markers etc.

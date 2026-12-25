@@ -168,7 +168,7 @@ impl GameLogic {
         true
     }
 
-    /// Host production pause residual (ControlBar empty dual-world queue).
+    /// Host production pause (ControlBar empty dual-world queue).
     pub fn set_production_paused(&mut self, producer_id: ObjectId, paused: bool) -> bool {
         let Some(producer) = self.objects.get_mut(&producer_id) else {
             return false;

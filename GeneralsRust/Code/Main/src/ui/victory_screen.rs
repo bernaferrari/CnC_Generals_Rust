@@ -82,7 +82,7 @@ impl VictoryScreen {
         _y: i32,
         _button: MouseButton,
     ) -> Option<UIEvent> {
-        // Any click dismisses score screen residual (C++ continue).
+        // Any click dismisses score screen (C++ continue).
         if self.screen_type.is_some() {
             Some(UIEvent::ExitToMenu)
         } else {
@@ -90,7 +90,7 @@ impl VictoryScreen {
         }
     }
 
-    /// Key continue residual (Enter/Esc/Space).
+    /// Key continue (Enter/Esc/Space).
     pub fn handle_continue_key(&mut self, key: KeyCode) -> Option<UIEvent> {
         if self.screen_type.is_some()
             && matches!(key, KeyCode::Enter | KeyCode::Escape | KeyCode::Space)

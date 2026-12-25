@@ -60,14 +60,14 @@ pub fn create_at_edge_spawn(target: Vec3) -> Vec3 {
     )
 }
 
-/// Horizontal XZ distance residual (DeliverPayload approach band).
+/// Horizontal XZ distance (DeliverPayload approach band).
 pub fn horizontal_distance_xz(a: Vec3, b: Vec3) -> f32 {
     let dx = a.x - b.x;
     let dz = a.z - b.z;
     (dx * dx + dz * dz).sqrt()
 }
 
-/// C++ DeliverPayloadAIUpdate::isCloseEnoughToTarget residual.
+/// C++ DeliverPayloadAIUpdate::isCloseEnoughToTarget.
 pub fn is_close_enough_to_target_residual(
     current_dist: f32,
     previous_dist: f32,
@@ -124,7 +124,7 @@ pub fn tick_cargo_plane_heading(
     next
 }
 
-/// C++ `DeliverPayloadAIUpdate::calcMinTurnRadius` residual.
+/// C++ `DeliverPayloadAIUpdate::calcMinTurnRadius`.
 ///
 /// `minTurnRadius = maxSpeed / maxTurnRate` (both per logic frame).
 /// When turn rate is 0, returns a large sentinel (C++ 999999).
@@ -177,7 +177,7 @@ pub fn is_off_map_default(pos: Vec3) -> bool {
     )
 }
 
-/// C++ ConsiderNewApproach re-approach point residual (`pos + dir * minReApproachDist`).
+/// C++ ConsiderNewApproach re-approach point (`pos + dir * minReApproachDist`).
 pub fn reapproach_point(pos: Vec3, dir_x: f32, dir_z: f32, min_dist: f32) -> Vec3 {
     let len = (dir_x * dir_x + dir_z * dir_z).sqrt();
     let (ux, uz) = if len > 0.001 {
@@ -196,11 +196,11 @@ pub enum HostCargoPlaneFlightPhase {
     InDeliveryBand,
     DoorOpening,
     Delivering,
-    /// C++ ConsiderNewApproachState residual (turn-radius fly-out then re-approach).
+    /// C++ ConsiderNewApproachState (turn-radius fly-out then re-approach).
     ConsideringNewApproach,
-    /// C++ RecoverFromOffMapState residual (hide + turn-radius delay + edge re-entry).
+    /// C++ RecoverFromOffMapState (hide + turn-radius delay + edge re-entry).
     RecoveringFromOffMap,
-    /// C++ HeadOffMapState residual (fly straight until off-map).
+    /// C++ HeadOffMapState (fly straight until off-map).
     Departing,
     Complete,
 }
@@ -231,12 +231,12 @@ pub struct HostCargoPlaneFlight {
     pub door_open: bool,
     pub door_condition: String,
     pub exit_pitch_rate: f32,
-    /// Unit direction residual (XZ) for fly-through / re-approach / head-off-map.
+    /// Unit direction (XZ) for fly-through / re-approach / head-off-map.
     pub dir_x: f32,
     pub dir_z: f32,
-    /// ConsiderNewApproach fly-out waypoint residual.
+    /// ConsiderNewApproach fly-out waypoint.
     pub reapproach_pos: Vec3,
-    /// RecoverFromOffMap frames remaining residual.
+    /// RecoverFromOffMap frames remaining.
     pub recover_frames_left: u32,
     /// C++ unRegisterObject / drawable hidden residual during off-map recover.
     pub hidden: bool,
@@ -296,7 +296,7 @@ impl HostCargoPlaneFlight {
         self.min_turn_radius() * CONSIDER_NEW_APPROACH_DIST_FUDGE
     }
 
-    /// Enter ConsiderNewApproach residual (or HeadOffMap when MaxAttempts exceeded).
+    /// Enter ConsiderNewApproach (or HeadOffMap when MaxAttempts exceeded).
     ///
     /// Returns true when a re-approach was scheduled; false when giving up.
     pub fn begin_new_approach(&mut self) -> bool {

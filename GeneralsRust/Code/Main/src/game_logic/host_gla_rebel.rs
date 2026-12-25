@@ -1,10 +1,10 @@
-//! Host GLA Rebel residual (machine gun + AP Bullets damage upgrade).
+//! Host GLA Rebel (machine gun + AP Bullets damage upgrade).
 //!
 //! - `GLAInfantryRebel` / Chem_/Demo_/Slth_/GC_* variants spawn with PRIMARY
 //!   `GLARebelMachineGun` (dmg **5** / range **100** / Delay **100**ms → 3 frames).
 //!   full in-clip DelayBetweenShots volley matrix — host uses DelayBetweenShots
 //!   as continuous residual cadence).
-//! - AP Bullets PLAYER_UPGRADE residual (`Upgrade_GLAAPBullets`):
+//! - AP Bullets PLAYER_UPGRADE (`Upgrade_GLAAPBullets`):
 //!   WeaponBonus DAMAGE **125%** → PrimaryDamage **6.25**.
 //! - Camouflage residual already closed via `host_upgrades` (not re-opened).
 //!
@@ -31,11 +31,11 @@ pub const REBEL_LOGIC_FPS: f32 = 30.0;
 pub const REBEL_MACHINE_GUN: &str = "GLARebelMachineGun";
 /// Retail Upgrade_GLAAPBullets.
 pub const UPGRADE_GLA_AP_BULLETS: &str = "Upgrade_GLAAPBullets";
-/// Retail Upgrade_InfantryCaptureBuilding residual.
+/// Retail Upgrade_InfantryCaptureBuilding.
 pub const UPGRADE_INFANTRY_CAPTURE_BUILDING: &str = "Upgrade_InfantryCaptureBuilding";
-/// Retail Upgrade_GLAInfantryRebelBoobyTrapAttack residual.
+/// Retail Upgrade_GLAInfantryRebelBoobyTrapAttack.
 pub const UPGRADE_GLA_REBEL_BOOBY_TRAP: &str = "Upgrade_GLAInfantryRebelBoobyTrapAttack";
-/// Retail SpecialAbilityBoobyTrap residual.
+/// Retail SpecialAbilityBoobyTrap.
 pub const SPECIAL_ABILITY_BOOBY_TRAP: &str = "SpecialAbilityBoobyTrap";
 
 /// Retail PrimaryDamage base.
@@ -52,10 +52,10 @@ pub const REBEL_AP_DAMAGE_MULT: f32 = 1.25;
 
 // --- Capture residual ---
 
-/// Retail StartAbilityRange residual.
+/// Retail StartAbilityRange.
 #[cfg(test)]
 pub const REBEL_CAPTURE_START_RANGE: f32 = 5.0;
-/// Retail AwardXPForTriggering residual.
+/// Retail AwardXPForTriggering.
 pub const REBEL_CAPTURE_AWARD_XP: u32 = 12;
 
 // --- Body residual ---
@@ -114,7 +114,7 @@ pub fn is_gla_rebel_template(template_name: &str) -> bool {
     n.contains("rebel") || n.contains("infantryrebel")
 }
 
-/// Whether upgrade set includes AP Bullets residual.
+/// Whether upgrade set includes AP Bullets.
 pub fn has_ap_bullets_upgrade(applied_upgrades: &std::collections::HashSet<String>) -> bool {
     applied_upgrades.iter().any(|u| {
         let n = u.to_ascii_lowercase();
@@ -125,7 +125,7 @@ pub fn has_ap_bullets_upgrade(applied_upgrades: &std::collections::HashSet<Strin
     })
 }
 
-/// Whether upgrade set includes Capture Building residual.
+/// Whether upgrade set includes Capture Building.
 #[cfg(test)]
 pub fn has_capture_building_upgrade(applied_upgrades: &std::collections::HashSet<String>) -> bool {
     applied_upgrades.iter().any(|u| {
@@ -145,7 +145,7 @@ pub fn rebel_damage_with_ap(has_ap_bullets: bool) -> f32 {
     }
 }
 
-/// Delay frames residual (base DelayBetweenShots).
+/// Delay frames (base DelayBetweenShots).
 pub fn rebel_delay_frames() -> u32 {
     REBEL_BASE_DELAY_FRAMES
 }

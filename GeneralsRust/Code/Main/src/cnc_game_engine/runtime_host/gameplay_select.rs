@@ -282,7 +282,7 @@ impl CnCGameEngine {
         if !matches!(self.current_state, GameState::InGame | GameState::Paused) {
             self.runtime_host_last_gameplay_cmd = "box_select_fail_not_ingame".into();
         } else {
-            // World-space AABB box select residual (same path as drag-select release).
+            // World-space AABB box select (same path as drag-select release).
             let min_x: f32 = args
                 .get("min_x")
                 .or_else(|| args.get("x0"))
@@ -797,7 +797,7 @@ impl CnCGameEngine {
                 };
                 for name in ["USA_Dozer", "AmericaVehicleDozer", "GoldenDozer"] {
                     // Freeze owns known names; host still sees live inserts.
-                    // Freeze OR live host insert residual.
+                    // Freeze OR live host insert.
                     if !self.presentation_or_live_has_template(name) {
                         continue;
                     }

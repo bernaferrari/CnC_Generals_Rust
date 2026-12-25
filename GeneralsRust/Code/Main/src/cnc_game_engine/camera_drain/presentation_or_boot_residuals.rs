@@ -118,7 +118,7 @@ impl CnCGameEngine {
             self.host_match_in_shell = Some(false);
             self.host_match_local_team = Some(crate::game_logic::Team::USA);
         }
-        // Diplomacy / template / sciences host residuals.
+        // Diplomacy / template / sciences host.
         if let Some(pres) = self.last_presentation_frame.as_ref() {
             self.host_match_diplomacy_players
                 .get_or_insert_with(Vec::new)
@@ -147,7 +147,7 @@ impl CnCGameEngine {
         self.host_match_local_team_sample_pos = None;
         // Skirmish host is never multiplayer (no dual-read).
         self.host_match_in_multiplayer = Some(false);
-        // Stamp world bounds residual (freeze first).
+        // Stamp world bounds (freeze first).
         if let Some(pres) = self.last_presentation_frame.as_ref() {
             self.host_match_world_bounds = Some(pres.world_env.world_bounds_vec3());
         } else if let Some(b) = self.host_match_world_bounds {
@@ -307,7 +307,7 @@ impl CnCGameEngine {
         if let Some(id) = self.host_match_local_player_id {
             return Some(id);
         }
-        // Host current_player_id residual (no GameLogic dual-read).
+        // Host current_player_id (no GameLogic dual-read).
         Some(self.current_player_id)
     }
 
@@ -456,7 +456,7 @@ impl CnCGameEngine {
 
     /// Ensure GoldenRanger host template residual for train honesty path.
     pub(in crate::cnc_game_engine) fn host_ensure_golden_ranger_template(&mut self) {
-        // Mid-command host insert residual (callers must opt in).
+        // Mid-command host insert (callers must opt in).
         // Prefer residual template table when warm (no live dual-read on hit).
         if let Some(names) = self.host_match_known_template_names.as_ref() {
             if names

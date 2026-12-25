@@ -23,7 +23,7 @@ impl GameLogic {
         Ok(())
     }
 
-    /// C++ move-to-and-evacuate arrival residual: dump all occupants near container.
+    /// C++ move-to-and-evacuate arrival: dump all occupants near container.
     /// When `and_exit`, mark the transport sold/destroyed after unload (script exit residual).
     pub fn evacuate_container_now(&mut self, container_id: ObjectId, and_exit: bool) -> generals_sim::GameLogicResult<bool> {
         self.with_own_services_mut(|this| {

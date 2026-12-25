@@ -11,40 +11,40 @@
 // 1. GameData.ini FPS + camera residual
 // ---------------------------------------------------------------------------
 
-/// Retail GameData.ini UseFPSLimit residual.
+/// Retail GameData.ini UseFPSLimit.
 #[cfg(test)]
 pub const USE_FPS_LIMIT: bool = true;
-/// Retail GameData.ini FramesPerSecondLimit residual (logic 30 FPS).
+/// Retail GameData.ini FramesPerSecondLimit (logic 30 FPS).
 pub const FRAMES_PER_SECOND_LIMIT: i32 = 30;
 
-/// Retail GameData.ini CameraPitch residual (degrees).
+/// Retail GameData.ini CameraPitch (degrees).
 #[cfg(test)]
 pub const CAMERA_PITCH_RESIDUAL: f32 = 37.5;
-/// Retail GameData.ini CameraYaw residual.
+/// Retail GameData.ini CameraYaw.
 #[cfg(test)]
 pub const CAMERA_YAW: f32 = 0.0;
-/// Retail GameData.ini CameraHeight residual.
+/// Retail GameData.ini CameraHeight.
 #[cfg(test)]
 pub const CAMERA_HEIGHT: f32 = 232.0;
-/// Retail GameData.ini MaxCameraHeight residual.
+/// Retail GameData.ini MaxCameraHeight.
 #[cfg(test)]
 pub const MAX_CAMERA_HEIGHT: f32 = 310.0;
-/// Retail GameData.ini MinCameraHeight residual.
+/// Retail GameData.ini MinCameraHeight.
 #[cfg(test)]
 pub const MIN_CAMERA_HEIGHT: f32 = 120.0;
-/// Retail GameData.ini CameraAdjustSpeed residual (0..1 snap rate).
+/// Retail GameData.ini CameraAdjustSpeed (0..1 snap rate).
 #[cfg(test)]
 pub const CAMERA_ADJUST_SPEED: f32 = 0.3;
-/// Retail GameData.ini ScrollAmountCutoff residual.
+/// Retail GameData.ini ScrollAmountCutoff.
 #[cfg(test)]
 pub const SCROLL_AMOUNT_CUTOFF: f32 = 50.0;
-/// Retail GameData.ini EnforceMaxCameraHeight residual.
+/// Retail GameData.ini EnforceMaxCameraHeight.
 #[cfg(test)]
 pub const ENFORCE_MAX_CAMERA_HEIGHT: bool = false;
-/// Retail GameData.ini KeyboardCameraRotateSpeed residual.
+/// Retail GameData.ini KeyboardCameraRotateSpeed.
 #[cfg(test)]
 pub const KEYBOARD_CAMERA_ROTATE_SPEED: f32 = 0.1;
-/// Retail GameData.ini CameraAudibleRadius residual.
+/// Retail GameData.ini CameraAudibleRadius.
 #[cfg(test)]
 pub const CAMERA_AUDIBLE_RADIUS: f32 = 250.0;
 
@@ -52,70 +52,70 @@ pub const CAMERA_AUDIBLE_RADIUS: f32 = 250.0;
 // 2. GameData.ini scroll / gravity / physics / economy / shroud residual
 // ---------------------------------------------------------------------------
 
-/// Retail GameData.ini HorizontalScrollSpeedFactor residual.
+/// Retail GameData.ini HorizontalScrollSpeedFactor.
 #[cfg(test)]
 pub const HORIZONTAL_SCROLL_SPEED_FACTOR: f32 = 1.6;
-/// Retail GameData.ini VerticalScrollSpeedFactor residual.
+/// Retail GameData.ini VerticalScrollSpeedFactor.
 #[cfg(test)]
 pub const VERTICAL_SCROLL_SPEED_FACTOR: f32 = 2.0;
-/// Retail GameData.ini KeyboardScrollSpeedFactor residual.
+/// Retail GameData.ini KeyboardScrollSpeedFactor.
 #[cfg(test)]
 pub const KEYBOARD_SCROLL_SPEED_FACTOR: f32 = 2.0;
 
-/// Retail GameData.ini Gravity residual (dist/sec²; feels better than -32).
+/// Retail GameData.ini Gravity (dist/sec²; feels better than -32).
 #[cfg(test)]
 pub const GRAVITY_RESIDUAL: f32 = -64.0;
-/// Retail GameData.ini PartitionCellSize residual.
+/// Retail GameData.ini PartitionCellSize.
 #[cfg(test)]
 pub const PARTITION_CELL_SIZE_RESIDUAL: f32 = 40.0;
-/// Retail GameData.ini TerrainHeightAtEdgeOfMap residual.
+/// Retail GameData.ini TerrainHeightAtEdgeOfMap.
 #[cfg(test)]
 pub const TERRAIN_HEIGHT_AT_EDGE_OF_MAP: f32 = 100.0;
-/// Retail GameData.ini DefaultStructureRubbleHeight residual.
+/// Retail GameData.ini DefaultStructureRubbleHeight.
 #[cfg(test)]
 pub const DEFAULT_STRUCTURE_RUBBLE_HEIGHT: f32 = 10.0;
-/// Retail GameData.ini DefaultOcclusionDelay residual (ms).
+/// Retail GameData.ini DefaultOcclusionDelay (ms).
 pub const DEFAULT_OCCLUSION_DELAY_MS: i32 = 3000;
 /// Default occlusion delay in logic frames (30 FPS: 3000ms → 90f).
 pub const DEFAULT_OCCLUSION_DELAY_FRAMES: i32 =
     DEFAULT_OCCLUSION_DELAY_MS * FRAMES_PER_SECOND_LIMIT / 1000;
 
-/// Retail GameData.ini UnitDamagedThreshold residual.
+/// Retail GameData.ini UnitDamagedThreshold.
 #[cfg(test)]
 pub const UNIT_DAMAGED_THRESHOLD: f32 = 0.7;
-/// Retail GameData.ini UnitReallyDamagedThreshold residual.
+/// Retail GameData.ini UnitReallyDamagedThreshold.
 #[cfg(test)]
 pub const UNIT_REALLY_DAMAGED_THRESHOLD: f32 = 0.35;
 /// Retail GameData.ini MovementPenaltyDamageState residual label.
 #[cfg(test)]
 pub const MOVEMENT_PENALTY_DAMAGE_STATE: &str = "REALLYDAMAGED";
 
-/// Retail GameData.ini MinDistFromEdgeOfMapForBuild residual.
+/// Retail GameData.ini MinDistFromEdgeOfMapForBuild.
 #[cfg(test)]
 pub const MIN_DIST_FROM_EDGE_OF_MAP_FOR_BUILD_RESIDUAL: f32 = 30.0;
-/// Retail GameData.ini SupplyBuildBorder residual.
+/// Retail GameData.ini SupplyBuildBorder.
 #[cfg(test)]
 pub const SUPPLY_BUILD_BORDER_RESIDUAL: f32 = 20.0;
-/// Retail GameData.ini AllowedHeightVariationForBuilding residual.
+/// Retail GameData.ini AllowedHeightVariationForBuilding.
 #[cfg(test)]
 pub const ALLOWED_HEIGHT_VARIATION_FOR_BUILDING_RESIDUAL: f32 = 10.0;
-/// Retail GameData.ini SellPercentage residual (fraction).
+/// Retail GameData.ini SellPercentage (fraction).
 #[cfg(test)]
 pub const SELL_PERCENTAGE: f32 = 0.50;
-/// Retail GameData.ini StealthFriendlyOpacity residual (fraction).
+/// Retail GameData.ini StealthFriendlyOpacity (fraction).
 #[cfg(test)]
 pub const STEALTH_FRIENDLY_OPACITY: f32 = 0.50;
-/// Retail GameData.ini BaseRegenHealthPercentPerSecond residual (0.3% → 0.003).
+/// Retail GameData.ini BaseRegenHealthPercentPerSecond (0.3% → 0.003).
 #[cfg(test)]
 pub const BASE_REGEN_HEALTH_PERCENT_PER_SECOND_RESIDUAL: f32 = 0.003;
-/// Retail GameData.ini BaseRegenDelay residual (ms).
+/// Retail GameData.ini BaseRegenDelay (ms).
 #[cfg(test)]
 pub const BASE_REGEN_DELAY_MS: i32 = 3000;
 /// Base regen delay in logic frames.
 #[cfg(test)]
 pub const BASE_REGEN_DELAY_FRAMES_RESIDUAL: i32 =
     BASE_REGEN_DELAY_MS * FRAMES_PER_SECOND_LIMIT / 1000;
-/// Retail GameData.ini UnlookPersistDuration residual (ms).
+/// Retail GameData.ini UnlookPersistDuration (ms).
 pub const UNLOOK_PERSIST_DURATION_MS: i32 = 5000;
 /// Unlook persist in logic frames.
 pub const UNLOOK_PERSIST_DURATION_FRAMES: i32 =
@@ -124,29 +124,29 @@ pub const UNLOOK_PERSIST_DURATION_FRAMES: i32 =
 /// Retail GameData.ini ShroudColor residual RGB.
 #[cfg(test)]
 pub const SHROUD_COLOR_RGB: (u8, u8, u8) = (255, 255, 255);
-/// Retail GameData.ini ClearAlpha residual (255 = clear).
+/// Retail GameData.ini ClearAlpha (255 = clear).
 #[cfg(test)]
 pub const CLEAR_ALPHA: u8 = 255;
-/// Retail GameData.ini FogAlpha residual (127 mid).
+/// Retail GameData.ini FogAlpha (127 mid).
 #[cfg(test)]
 pub const FOG_ALPHA: u8 = 127;
-/// Retail GameData.ini ShroudAlpha residual (0 opaque).
+/// Retail GameData.ini ShroudAlpha (0 opaque).
 #[cfg(test)]
 pub const SHROUD_ALPHA: u8 = 0;
 
-/// Retail GameData.ini MaxParticleCount residual.
+/// Retail GameData.ini MaxParticleCount.
 #[cfg(test)]
 pub const MAX_PARTICLE_COUNT: i32 = 2500;
-/// Retail GameData.ini MaxFieldParticleCount residual.
+/// Retail GameData.ini MaxFieldParticleCount.
 #[cfg(test)]
 pub const MAX_FIELD_PARTICLE_COUNT: i32 = 30;
-/// Retail GameData.ini MaxLineBuildObjects residual.
+/// Retail GameData.ini MaxLineBuildObjects.
 #[cfg(test)]
 pub const MAX_LINE_BUILD_OBJECTS_RESIDUAL: i32 = 50;
-/// Retail GameData.ini CommandCenterHealRange residual.
+/// Retail GameData.ini CommandCenterHealRange.
 #[cfg(test)]
 pub const COMMAND_CENTER_HEAL_RANGE_RESIDUAL: f32 = 500.0;
-/// Retail GameData.ini CommandCenterHealAmount residual (per logic frame).
+/// Retail GameData.ini CommandCenterHealAmount (per logic frame).
 #[cfg(test)]
 pub const COMMAND_CENTER_HEAL_AMOUNT: f32 = 0.01;
 
@@ -181,21 +181,21 @@ pub fn sell_refund(build_cost: u32) -> u32 {
 // 3. Multiplayer options residual (host-only; not network play)
 // ---------------------------------------------------------------------------
 
-/// Retail multiplayer.ini MultiplayerSettings StartCountdownTimer residual (seconds).
+/// Retail multiplayer.ini MultiplayerSettings StartCountdownTimer (seconds).
 #[cfg(test)]
 pub const MP_START_COUNTDOWN_TIMER_SECONDS: i32 = 5;
-/// Retail multiplayer.ini MaxBeaconsPerPlayer residual.
+/// Retail multiplayer.ini MaxBeaconsPerPlayer.
 pub const MP_MAX_BEACONS_PER_PLAYER: i32 = 3;
-/// Retail multiplayer.ini UseShroud residual (No for multiplayer default).
+/// Retail multiplayer.ini UseShroud (No for multiplayer default).
 #[cfg(test)]
 pub const MP_USE_SHROUD: bool = false;
-/// Retail multiplayer.ini ShowRandomPlayerTemplate residual.
+/// Retail multiplayer.ini ShowRandomPlayerTemplate.
 #[cfg(test)]
 pub const MP_SHOW_RANDOM_PLAYER_TEMPLATE: bool = true;
-/// Retail multiplayer.ini ShowRandomStartPos residual.
+/// Retail multiplayer.ini ShowRandomStartPos.
 #[cfg(test)]
 pub const MP_SHOW_RANDOM_START_POS: bool = true;
-/// Retail multiplayer.ini ShowRandomColor residual.
+/// Retail multiplayer.ini ShowRandomColor.
 #[cfg(test)]
 pub const MP_SHOW_RANDOM_COLOR: bool = true;
 
@@ -262,13 +262,13 @@ pub fn can_place_beacon(current_beacons: i32) -> bool {
 // 4. Map selection residual
 // ---------------------------------------------------------------------------
 
-/// Retail GameData.ini ShellMapName residual (ZH MD shell map).
+/// Retail GameData.ini ShellMapName (ZH MD shell map).
 #[cfg(test)]
 pub const SHELL_MAP_NAME: &str = r"Maps\ShellMapMD\ShellMapMD.map";
 /// Retail GameData.ini MapName residual default (legacy Assault).
 #[cfg(test)]
 pub const DEFAULT_MAP_NAME: &str = "Assault.map";
-/// Host default skirmish map residual (cnc_game_engine DEFAULT_SKIRMISH_MAP).
+/// Host default skirmish map (cnc_game_engine DEFAULT_SKIRMISH_MAP).
 #[cfg(test)]
 pub const DEFAULT_SKIRMISH_MAP_RESIDUAL: &str = "Defcon6";
 /// MapCache nameLookupTag residual for default skirmish map.
@@ -314,26 +314,26 @@ pub fn map_supports_player_count(key: &str, players: u8) -> bool {
 // 5. Crate residual deepen (Salvage / dollar matrix / veterancy / unit crate)
 // ---------------------------------------------------------------------------
 
-/// Retail SalvageCrateCollide WeaponChance residual (fraction).
+/// Retail SalvageCrateCollide WeaponChance (fraction).
 pub const SALVAGE_WEAPON_CHANCE: f32 = 1.00;
-/// Retail SalvageCrateCollide LevelChance residual.
+/// Retail SalvageCrateCollide LevelChance.
 pub const SALVAGE_LEVEL_CHANCE: f32 = 0.25;
-/// Retail SalvageCrateCollide MoneyChance residual.
+/// Retail SalvageCrateCollide MoneyChance.
 #[cfg(test)]
 pub const SALVAGE_MONEY_CHANCE: f32 = 0.75;
-/// Retail SalvageCrateCollide MinMoney residual.
+/// Retail SalvageCrateCollide MinMoney.
 pub const SALVAGE_MIN_MONEY: u32 = 25;
-/// Retail SalvageCrateCollide MaxMoney residual.
+/// Retail SalvageCrateCollide MaxMoney.
 pub const SALVAGE_MAX_MONEY: u32 = 75;
-/// Retail SalvageCrateData CreationChance residual.
+/// Retail SalvageCrateData CreationChance.
 pub const SALVAGE_CREATION_CHANCE: f32 = 1.0;
-/// Retail SalvageCrate PickupScience residual.
+/// Retail SalvageCrate PickupScience.
 #[cfg(test)]
 pub const SALVAGE_PICKUP_SCIENCE: &str = "SCIENCE_GLA";
-/// Retail SalvageCrate KilledByType residual.
+/// Retail SalvageCrate KilledByType.
 #[cfg(test)]
 pub const SALVAGE_KILLED_BY_TYPE: &str = "SALVAGER";
-/// Retail SalvageCrate DeletionUpdate Min/MaxLifetime residual (ms).
+/// Retail SalvageCrate DeletionUpdate Min/MaxLifetime (ms).
 #[cfg(test)]
 pub const SALVAGE_MIN_LIFETIME_MS: i32 = 30000;
 #[cfg(test)]
@@ -349,19 +349,19 @@ pub const DOLLAR_CRATE_MONEY_MATRIX: &[(&str, u32)] = &[
     ("SupplyDropZoneCrate", 250),
 ];
 
-/// Retail EliteTankCrateData CreationChance residual.
+/// Retail EliteTankCrateData CreationChance.
 pub const ELITE_TANK_CRATE_CREATION_CHANCE: f32 = 0.75;
-/// Retail HeroicTankCrateData CreationChance residual.
+/// Retail HeroicTankCrateData CreationChance.
 pub const HEROIC_TANK_CRATE_CREATION_CHANCE: f32 = 1.0;
 
-/// Retail SmallLevelUpCrate VeterancyCrateCollide EffectRange residual.
+/// Retail SmallLevelUpCrate VeterancyCrateCollide EffectRange.
 #[cfg(test)]
 pub const SMALL_LEVEL_UP_EFFECT_RANGE: f32 = 100.0;
-/// Retail MediumLevelUpCrate VeterancyCrateCollide EffectRange residual.
+/// Retail MediumLevelUpCrate VeterancyCrateCollide EffectRange.
 #[cfg(test)]
 pub const MEDIUM_LEVEL_UP_EFFECT_RANGE: f32 = 250.0;
 
-/// Retail 2FreeCrusadersCrate UnitCrateCollide residual.
+/// Retail 2FreeCrusadersCrate UnitCrateCollide.
 #[cfg(test)]
 pub const FREE_CRUSADERS_UNIT_COUNT: u32 = 2;
 #[cfg(test)]

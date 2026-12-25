@@ -23,7 +23,7 @@ impl GameLogic {
     ///
     /// Spawns one payload item per due frame (DoorDelay before first item, then
     /// DropDelay between items). Registers residual MoneyCrateCollide entries and
-    /// AmericaCrateParachute fall-physics residual (elevated spawn → OpenDist open
+    /// AmericaCrateParachute fall-physics (elevated spawn → OpenDist open
     /// → sink). BuildingPickup residual cash is applied on mission complete
     /// (zone bulk residual) and/or via [`Self::update_money_crate_collides`].
     ///
@@ -130,7 +130,7 @@ impl GameLogic {
                 if plan.kind
                     == crate::game_logic::host_deliver_payload::HostDeliverPayloadKind::SuperweaponOclBomb
                 {
-                    // OCL bomb/missile residual: course-home to target; no crate parachute.
+                    // OCL bomb/missile: course-home to target; no crate parachute.
                     if let Some(obj) = self.objects.get_mut(&id) {
                         if let Some(m) = self.host_deliver_payloads.get(plan.mission_id) {
                             let _ = obj.set_smart_bomb_target(m.target_position);
@@ -667,7 +667,7 @@ impl GameLogic {
         let salvage_money = matches!(salvage_kind, Some("money"));
         let money_crate = salvage_kind.is_none();
         if money_crate {
-            // ExecuteAnimation MoneyPickUp residual (INI-authored money crates).
+            // ExecuteAnimation MoneyPickUp (INI-authored money crates).
             let anim =
                 HostMoneyCrateRegistry::money_pickup_anim(crate_id, picker_id, pos, self.frame);
             self.admit_money_pickup_animation(anim);
@@ -896,7 +896,7 @@ impl GameLogic {
     }
 
     #[cfg(test)]
-    /// CommandCenter / RadarVan radar-online residual (C++ Player::hasRadar).
+    /// CommandCenter / RadarVan radar-online (C++ Player::hasRadar).
     ///
     /// Retail: America CC GrantUpgradeCreate Upgrade_AmericaRadar + RadarUpgrade;
     /// China CC RadarUpgrade TriggeredBy Upgrade_ChinaRadar (researched);
@@ -1154,7 +1154,7 @@ impl GameLogic {
             };
             self.admit_player_energy_brownout_with_member_hint(id, brownout, Some(needs_members));
         }
-        // C++ Eva::shouldPlayLowPower residual (local energy insufficient).
+        // C++ Eva::shouldPlayLowPower (local energy insufficient).
         self.update_eva_low_power();
     }
 

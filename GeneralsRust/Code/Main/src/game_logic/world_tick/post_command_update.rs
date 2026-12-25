@@ -837,7 +837,7 @@ impl GameLogic {
             }};
         }
 
-        // Host superweapon residual: complete queued DaisyCutter / A10 / Scud /
+        // Host superweapon: complete queued DaisyCutter / A10 / Scud /
         // ParticleCannon / NuclearMissile / AnthraxBomb / SpectreGunship /
         // CarpetBomb / ArtilleryBarrage / CruiseMissile strikes (area / line /
         // multi-shell / loft-MOAB damage + nuke radiation / anthrax toxin /
@@ -873,7 +873,7 @@ impl GameLogic {
             self.update_anthrax_toxin_field_objects_with_effects(ui)?;
         }
 
-        // Host America Paradrop residual: spawn infantry after approach delay.
+        // Host America Paradrop: spawn infantry after approach delay.
         // Fail-closed vs full OCL cargo plane / parachute payload path.
         if has_active!(BIT_PARADROP_FLIGHT) || self.host_paradrops.mission_count() > 0 {
             self.update_paradrop_cargo_planes_with_effects(ui);
@@ -885,7 +885,7 @@ impl GameLogic {
             self.update_paradrops_with_effects(ui);
         }
 
-        // Host DeliverPayload cargo residual: DropDelay-staggered spawn of payload
+        // Host DeliverPayload cargo: DropDelay-staggered spawn of payload
         // units at location (Supply Drop Zone crates). Fail-closed vs full aircraft.
         // Gate: zero deliver-payload missions -> frame-event clears, the
         // cargo-flight tick, and the spawn plan are provable no-ops (all
@@ -894,7 +894,7 @@ impl GameLogic {
             self.update_deliver_payloads_with_effects(ui);
         }
 
-        // Host MoneyCrateCollide residual: unit + BuildingPickup cash collect.
+        // Host MoneyCrateCollide: unit + BuildingPickup cash collect.
         {
             self.update_money_crate_collides_with_effects(ui);
         }
@@ -908,7 +908,7 @@ impl GameLogic {
             self.update_ambushes_with_effects(ui);
         }
 
-        // Host USA Leaflet Drop residual: the B52 payload falls, HeightDie
+        // Host USA Leaflet Drop: the B52 payload falls, HeightDie
         // kills the LeafletContainer, and LeafletDropBehavior::onDie applies
         // one enemy infantry/vehicle disable pulse at that death position.
         if has_active!(BIT_LEAFLET_FLIGHT) {
@@ -920,7 +920,7 @@ impl GameLogic {
             self.update_leaflet_drops();
         }
 
-        // Host GLA Sneak Attack residual: spawn tunnel + shockwave after Lifetime delay.
+        // Host GLA Sneak Attack: spawn tunnel + shockwave after Lifetime delay.
         // Fail-closed vs full OCL Start animation / TunnelContain path.
         // Gate: zero sneak-attack missions -> shockwave drain and spawn plan
         // are provable no-ops (pending_shockwaves is pushed only alongside a
@@ -929,13 +929,13 @@ impl GameLogic {
             self.update_sneak_attacks_with_effects(ui)?;
         }
 
-        // Host mine / demo-trap residual: proximity trigger + timed detonation.
+        // Host mine / demo-trap: proximity trigger + timed detonation.
         // Fail-closed vs full MinefieldBehavior / DemoTrapUpdate modules.
         if has_active!(BIT_MINES_AND_TRAPS) || self.booby_trap.plants().next().is_some() {
             self.update_mines_and_demo_traps_with_effects(ui)?;
         }
 
-        // Host USA Ambulance AutoHeal residual: heal ally infantry in radius.
+        // Host USA Ambulance AutoHeal: heal ally infantry in radius.
         // Fail-closed vs full AutoHealBehavior particle / world-anim pulse FX.
         if has_active!(BIT_AMBULANCE) {
             self.update_ambulance_auto_heal_with_effects(dt, ui)?;
@@ -958,7 +958,7 @@ impl GameLogic {
             self.update_transport_health_regen_with_effects(dt, ui)?;
         }
 
-        // Host China Propaganda / Speaker Tower residual: heal + ENTHUSIASTIC buff.
+        // Host China Propaganda / Speaker Tower: heal + ENTHUSIASTIC buff.
         // Fail-closed vs full PropagandaTowerBehavior sole-benefactor / PulseFX matrix.
         if has_active!(BIT_PROPAGANDA_TOWER) {
             self.update_propaganda_tower_pulse_with_effects(dt, ui)?;
@@ -977,14 +977,14 @@ impl GameLogic {
             self.update_horde_modules();
         }
 
-        // Host America Microwave Tank residual: DISABLE_SUBDUED on cooked structures.
+        // Host America Microwave Tank: DISABLE_SUBDUED on cooked structures.
         // Fail-closed vs full subdual accumulate/heal / laser stream / emitter field.
         if has_active!(BIT_MICROWAVE) {
             self.update_microwave_disable_with_effects(ui)?;
             self.update_microwave_emitter_field_with_effects(ui)?;
         }
 
-        // Host PointDefenseLaser residual: Paladin / Avenger / King Raptor intercept missiles.
+        // Host PointDefenseLaser: Paladin / Avenger / King Raptor intercept missiles.
         // Fail-closed vs full PointDefenseLaserUpdate velocity prediction / laser FX.
         if has_active!(BIT_POINT_DEFENSE) {
             self.update_point_defense_intercept_with_effects(ui)?;
@@ -1006,20 +1006,20 @@ impl GameLogic {
             self.update_missile_defender_laser_beam_objects_with_effects(ui);
         }
 
-        // Host China EMP Pulse residual: DISABLED_EMP timers tick on objects in AI pass.
+        // Host China EMP Pulse: DISABLED_EMP timers tick on objects in AI pass.
         // Activation is event-driven via DoSpecialPower (no continuous field).
 
-        // Host China Frenzy ("Rage") residual: FRENZY weapon-bonus timers tick in AI pass.
+        // Host China Frenzy ("Rage"): FRENZY weapon-bonus timers tick in AI pass.
         // Activation is event-driven via DoSpecialPower (no continuous generator field).
 
-        // Host RadarScan residual: expire temporary FOW reveals (undo lookers).
+        // Host RadarScan: expire temporary FOW reveals (undo lookers).
         // RadarVanPing DeletionUpdate residual + FOW undo.
         if has_active!(BIT_RADAR_VAN_PING) {
             self.update_radar_van_pings_with_effects(ui)?;
         }
         self.update_radar_scans_with_effects(ui);
 
-        // Host SpySatellite residual: expire temporary FOW reveals (undo lookers).
+        // Host SpySatellite: expire temporary FOW reveals (undo lookers).
         // Fail-closed vs full OCL SpySatellitePing / DynamicShroudClearingRangeUpdate.
         if has_active!(BIT_SPY_SAT_PING) {
             self.update_spy_satellite_pings_with_effects(ui)?;
@@ -1027,12 +1027,12 @@ impl GameLogic {
         self.update_spy_satellites_with_effects(ui);
         crate::command_executor::tick_live_beacon_client_updates_with_effects(self, ui);
 
-        // Host CIA Intelligence residual: expire vision-spied marks + FOW undos.
+        // Host CIA Intelligence: expire vision-spied marks + FOW undos.
         // Fail-closed vs full SpyVisionUpdate setUnitsVisionSpied module path.
         self.update_satellite_hack_spy_vision();
         self.update_cia_intelligence();
 
-        // Host China FireWall residual: tick fire damage along wall segments.
+        // Host China FireWall: tick fire damage along wall segments.
         // FireWallSegment object DeletionUpdate residual + zone damage ticks.
         if has_active!(BIT_FIREWALL_SEG) || !self.fire_walls.active_walls().is_empty() {
             self.update_firewall_segment_objects_with_effects(ui)?;
@@ -1041,7 +1041,7 @@ impl GameLogic {
             self.update_firewalls_with_effects(ui)?;
         }
 
-        // Host China Inferno Cannon residual: tick FireFieldSmall DoT at impact zones.
+        // Host China Inferno Cannon: tick FireFieldSmall DoT at impact zones.
         // Fail-closed vs full InfernoTankShell projectile / OCL_FireFieldSmall spawn.
         {
             self.update_inferno_fire_zones_with_effects(ui)?;
@@ -1050,7 +1050,7 @@ impl GameLogic {
             self.update_inferno_fire_field_objects_with_effects(ui)?;
         }
 
-        // Host China Helix NapalmBomb residual: tick FirestormSmall DoT at drop zones.
+        // Host China Helix NapalmBomb: tick FirestormSmall DoT at drop zones.
         // Fail-closed vs full SpecialObject NapalmBomb fall / expand animation.
         // Gate: no active firestorm zone -> advance_geometry, the whole-world
         // position snapshot, and plan_due_ticks are provable no-ops.
@@ -1167,7 +1167,7 @@ impl GameLogic {
             self.update_toxin_tractor_poison_zones_with_effects(ui)?;
         }
 
-        // Host America Aurora dive bomb residual: delayed area damage at target.
+        // Host America Aurora dive bomb: delayed area damage at target.
         // AuroraBombLocomotor flight residual + FuelAir gas OCL path.
         {
             self.update_aurora_bombs_with_effects(ui)?;
@@ -1176,7 +1176,7 @@ impl GameLogic {
             self.update_aurora_bomb_projectiles_with_effects(ui);
         }
 
-        // Host GLA Angry Mob residual: aggregate fire on nearby enemies + expand.
+        // Host GLA Angry Mob: aggregate fire on nearby enemies + expand.
         // Fail-closed vs full SpawnBehavior member objects / MobMemberSlavedUpdate.
         if has_active!(BIT_ANGRY_MOB) || self.angry_mobs.active_count() > 0 {
             self.update_angry_mobs_with_effects(ui)?;
@@ -1203,7 +1203,7 @@ impl GameLogic {
             }
         }
 
-        // Host stealth residual: detector scans + DETECTED expiry.
+        // Host stealth: detector scans + DETECTED expiry.
         // Fail-closed vs full StealthUpdate/StealthDetectorUpdate modules
         // (no IR FX, kindof filters, or disguise).
         self.update_stealth_and_detection_with_effects(ui)?;
@@ -1340,7 +1340,7 @@ impl GameLogic {
             }
             self.flush_pending_garrison_really_damaged_ejects_with_effects(ui)?;
             self.flush_subdual_passenger_orders_with_effects(ui)?;
-            // Nested AttackStateMachine residual (privateAttackObject enter path).
+            // Nested AttackStateMachine (privateAttackObject enter path).
             let frame = self.frame;
             let t = frame as f32 * LOGIC_FRAME_TIMESTEP;
             if !armed_ids.is_empty() {
@@ -1411,7 +1411,7 @@ impl GameLogic {
         combat_res?;
         self.tick_work.combat_us = combat_start.elapsed().as_micros() as u64;
         let impact_start = MonotonicInstant::now();
-        // C++ PartitionManager collide residual (broadphase fail-closed O(n²)).
+        // C++ PartitionManager collide (broadphase fail-closed O(n²)).
         // Physics motion runs first: its sole Euler step handles the ground
         // slam and admits the C++ bounce force; the shock pass then applies
         // stun bookkeeping on the post-contact state.
@@ -1495,7 +1495,7 @@ impl GameLogic {
             self.combat_particles
                 .sync_projectile_exhausts(frame, &exhausts, ui);
             self.sync_live_state_particles(ui);
-            // C++ ProjectileStreamUpdate residual: track projectile positions for stream draw.
+            // C++ ProjectileStreamUpdate: track projectile positions for stream draw.
             // Re-adding every live shot each frame must not flip-flop targets (that
             // would punch a hole every particle). Lock the stream to the newest
             // projectile's victim so a retarget inserts one INVALID hole.
@@ -1733,14 +1733,14 @@ impl GameLogic {
         } else {
             self.flush_subdual_passenger_orders_with_effects(ui)?;
         }
-        // America Supply Drop Zone residual: OCL schedules cargo DeliverPayload
+        // America Supply Drop Zone: OCL schedules cargo DeliverPayload
         // residual; cash credits after approach delay + crate spawn.
         if has_supply_drop_zone {
             self.update_supply_drop_zone_drops_with_effects(ui);
         }
         // USA Battle Drone residual master repair: 12-unit weld SM, not instant 48-range.
         // Fail-closed: not full arm pack/unpack weld FX / RepairMinAltitude matrix.
-        // CommandCenter / RadarVan radar-online residual (Player::hasRadar).
+        // CommandCenter / RadarVan radar-online (Player::hasRadar).
         // Fail-closed: not full RadarUpgrade grant / power-brownout disable-proof path.
         // Recompute radar for each controlling Player after economy updates.
         let roster_stable = self.object_ids.next() == econ_next_id && !has_hacker_or_ic;

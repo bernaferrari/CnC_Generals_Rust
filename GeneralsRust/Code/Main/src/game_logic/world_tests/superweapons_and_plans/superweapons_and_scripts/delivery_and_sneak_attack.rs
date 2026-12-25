@@ -386,7 +386,7 @@ fn sneak_attack_spawns_tunnel_and_shockwave() {
     }
 
     let target = Vec3::new(200.0, 0.0, 100.0);
-    // Enemy near spawn for shockwave residual.
+    // Enemy near spawn for shockwave.
     let enemy_id = game_logic
         .create_object(
             "TestInfantry",

@@ -253,7 +253,7 @@ impl GameLogic {
             }
         }
 
-        // C++ findClosestEnemy flags residual.
+        // C++ findClosestEnemy flags.
         use find_enemy_flags::*;
         let mut flags = CAN_ATTACK;
         if let Some(o) = self.objects.get(&unit_id) {

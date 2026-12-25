@@ -1,26 +1,26 @@
-//! Host GLA Technical residual (transport passengers + salvage weapon tiers).
+//! Host GLA Technical (transport passengers + salvage weapon tiers).
 //!
 //! - `TransportContain` capacity: Slots = **5**, infantry only residual
 //!   (passengers "garrison" the bed of the truck).
-//! - Salvage weapon upgrade residual (`WEAPON_SALVAGER` / CRATEUPGRADE):
+//! - Salvage weapon upgrade (`WEAPON_SALVAGER` / CRATEUPGRADE):
 //!   - Tier 0: `TechnicalMachineGunWeapon` (dmg 10 / range 150 / 200ms)
 //!   - Tier 1 CRATEUPGRADE_ONE: `TechnicalCannonWeapon` (dmg 45 / range 150 /
 //!     1000ms / PrimaryDamageRadius 25 splash residual)
 //!   - Tier 2 CRATEUPGRADE_TWO: `TechnicalRPGWeapon` (dmg 50 / range 150 /
 //!     min 5 / 1000ms)
-//! - AP Bullets residual: damage × 1.25 when upgrade tag present.
+//! - AP Bullets: damage × 1.25 when upgrade tag present.
 //!
 //! - Body: MaxHealth **180**, Vision **150**, Shroud **300**, BuildCost **500**,
 //!   BuildTime **5**s → **150**f, TurretTurnRate **240**, Locomotor Speed **90**
 //! - TransportContain: Slots **5**, AllowInsideKindOf INFANTRY,
 //!   DamagePercentToUnits **10%**, GoAggressiveOnExit **Yes**,
 //!   PassengersAllowedToFire residual **No**
-//! - Salvage weapon tiers + AP 125% residual (MG/Cannon/RPG)
+//! - Salvage weapon tiers + AP 125% (MG/Cannon/RPG)
 //! - Cannon ScatterRadiusVsInfantry **10**; RPG FireSound TunnelRocketWeapon
 //! - VeterancyGainCreate residual: StartingLevel VETERAN + SCIENCE_TechnicalTraining
 //!
-//! - TechnicalRPGMissile MissileAI flight residual (Tier Two RPG: seek, Fuel 1000ms, InitialVelocity 150)
-//! - TechnicalCannonWeapon GenericTankShell DumbProjectile Bezier lob residual (Tier One)
+//! - TechnicalRPGMissile MissileAI flight (Tier Two RPG: seek, Fuel 1000ms, InitialVelocity 150)
+//! - TechnicalCannonWeapon GenericTankShell DumbProjectile Bezier lob (Tier One)
 //! - Cannon ScatterRadiusVsInfantry **10** residual miss cone closed (deterministic aim offset)
 
 use super::Weapon;
@@ -41,7 +41,7 @@ pub const UPGRADE_GLA_AP_BULLETS: &str = "Upgrade_GLAAPBullets";
 
 /// C++ TransportContain Slots = 5.
 pub const TECHNICAL_TRANSPORT_SLOTS: usize = 5;
-/// Retail DamagePercentToUnits residual (percent).
+/// Retail DamagePercentToUnits (percent).
 pub const TECHNICAL_DAMAGE_PERCENT_TO_UNITS: f32 = 10.0;
 
 /// Tier 0 PrimaryDamage / AttackRange / DelayBetweenShots.
@@ -59,7 +59,7 @@ pub const TECH_CANNON_DAMAGE: f32 = 45.0;
 pub const TECH_CANNON_RADIUS: f32 = 25.0;
 #[cfg(test)]
 pub const TECH_CANNON_RANGE: f32 = 150.0;
-/// Retail ScatterRadiusVsInfantry residual (cannon).
+/// Retail ScatterRadiusVsInfantry (cannon).
 #[cfg(test)]
 pub const TECH_CANNON_SCATTER_VS_INFANTRY: f32 = 10.0;
 /// 1000ms → 30 frames @ 30 FPS.

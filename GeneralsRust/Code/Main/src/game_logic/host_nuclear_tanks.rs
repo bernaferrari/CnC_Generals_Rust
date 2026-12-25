@@ -208,7 +208,7 @@ pub fn nuclear_tank_death_damage_at(distance: f32, nuke_general: bool) -> f32 {
     }
 }
 
-/// Splash outer radius for death residual.
+/// Splash outer radius for death.
 pub fn nuclear_tank_death_splash_radius(nuke_general: bool) -> f32 {
     if nuke_general {
         NUKE_GEN_SECONDARY_RADIUS
@@ -282,7 +282,7 @@ pub struct HostNuclearTanksRegistry {
     pub upgrades_applied: u32,
     /// Death detonations fired.
     pub death_detonations: u32,
-    /// Units hit by death dual-radius residual.
+    /// Units hit by death dual-radius.
     pub death_units_hit: u32,
     /// Small radiation zones spawned.
     pub radiation_zones_spawned: u32,

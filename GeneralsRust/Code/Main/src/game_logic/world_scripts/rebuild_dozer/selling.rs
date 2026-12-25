@@ -273,7 +273,7 @@ impl GameLogic {
         Ok(true)
     }
 
-    /// C++ BuildAssistant::update sell list residual.
+    /// C++ BuildAssistant::update sell list.
 
     #[cfg(test)]
     pub(crate) fn update_sell_list(&mut self) {

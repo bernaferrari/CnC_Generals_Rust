@@ -9,7 +9,7 @@ const PARACHUTE_KILL_WHEN_LANDING_IN_WATER_SLOP: f32 = 10.0;
 
 impl GameLogic {
     // -----------------------------------------------------------------------
-    // GLA Hijack / ConvertToCarBomb residual
+    // GLA Hijack / ConvertToCarBomb
     // Fail-closed: not full HijackerUpdate hide-in-vehicle / WeaponSet CARBOMB matrix.
     // -----------------------------------------------------------------------
 
@@ -175,7 +175,7 @@ impl GameLogic {
         self.usa_pilot.record_base_center_move();
     }
 
-    /// C++ ParachuteContain::setOverrideDestination residual (DeliverPayload aim).
+    /// C++ ParachuteContain::setOverrideDestination (DeliverPayload aim).
     pub fn set_parachute_override_destination(
         &mut self,
         chute_or_rider_id: ObjectId,
@@ -206,7 +206,7 @@ impl GameLogic {
     /// `ParachuteOpenDist` (100), then open chute (slower sink + open audio) and
     /// pitch/roll spring-damper sway residual while open.
     ///
-    /// Also drives HijackerUpdate PutInContainer AmericaParachute residual:
+    /// Also drives HijackerUpdate PutInContainer AmericaParachute:
     /// chute Object sinks, riders sync position, ground collide → removeAllContained
     /// + kill chute (C++ ParachuteContain::onCollide). Empty `containCount==0`
     /// kills the chute mid-air (C++ ParachuteContain::update).
@@ -1040,7 +1040,7 @@ impl GameLogic {
     /// Fail-closed vs full AutoFindRepairUpdate INI matrix — host residual for AI only,
     /// idle damaged ground vehicles/aircraft when health < 70%.
     pub(in super::super) fn try_auto_find_repair(&mut self, unit_id: ObjectId) {
-        // Throttle with healing scan cadence residual (30 frames).
+        // Throttle with healing scan cadence (30 frames).
         use crate::game_logic::host_usa_pilot::auto_find_healing_scan_frame;
         if !auto_find_healing_scan_frame(self.frame) {
             return;
@@ -1058,7 +1058,7 @@ impl GameLogic {
                 if !matches!(obj.ai_state(), AIState::Idle) || obj.target.is_some() {
                     return;
                 }
-                // Human player residual: no auto-seek.
+                // Human player: no auto-seek.
                 let is_ai = self
                     .player_owner_for_host_object(obj)
                     .map(|pid| !self.is_local_player(pid))
@@ -1068,7 +1068,7 @@ impl GameLogic {
                 }
                 let max_hp = obj.max_health.max(obj.health.maximum).max(1.0);
                 let ratio = obj.health.current / max_hp;
-                // Never seek above 70% residual (retail-ish NeverRepair).
+                // Never seek above 70% (retail-ish NeverRepair).
                 if ratio >= 0.70 {
                     return;
                 }

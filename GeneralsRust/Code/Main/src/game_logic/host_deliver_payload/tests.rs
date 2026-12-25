@@ -579,7 +579,7 @@ fn drop_variance_report() {
     assert!((cb.x - (10.0 + 15.0)).abs() < 0.001);
     assert!((cb.y - (10.0 + 10.0)).abs() < 0.001);
     assert!((cb.z - 10.0).abs() < 0.001);
-    // Sample clamp residual.
+    // Sample clamp.
     let clamped =
         apply_drop_variance_residual(Vec3::ZERO, CLUSTER_MINES_DROP_VARIANCE, 2.0, -3.0, 0.0);
     assert!((clamped.x - 20.0).abs() < 0.001);
@@ -664,7 +664,7 @@ fn supply_drop_crate_geometry_pack_report() {
     assert_eq!(CRATE_RIDER_TRANSPORT_SLOT_COUNT, 1);
     // Crate has no ActiveBody MaxHealth residual (MoneyCrateCollide object).
     assert!(!CRATE_RIDER_HAS_ACTIVE_BODY_MAX_HEALTH);
-    // Rider hang residual: crate height 12 vs parachute GeometryHeight 10.
+    // Rider hang: crate height 12 vs parachute GeometryHeight 10.
     assert!((CRATE_RIDER_GEOMETRY_HEIGHT - 12.0).abs() < 0.01);
     assert!((CRATE_PARA_GEOMETRY_HEIGHT - 10.0).abs() < 0.01);
     assert!((CRATE_RIDER_GEOMETRY_HEIGHT - CRATE_PARA_GEOMETRY_HEIGHT).abs() > 0.01);

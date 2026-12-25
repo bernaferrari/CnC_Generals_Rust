@@ -188,7 +188,7 @@ fn stealth_fighter_science_production_gate() {
         .templates
         .insert("AmericaJetStealthFighter".to_string(), fighter_tpl);
 
-    // Airforce free residual (no science Prerequisite).
+    // Airforce free (no science Prerequisite).
     let mut airf_tpl = crate::game_logic::ThingTemplate::new("AirF_AmericaJetStealthFighter");
     airf_tpl
         .add_kind_of(KindOf::Aircraft)
@@ -261,7 +261,7 @@ fn chem_demo_trap_gamma_and_demo_he() {
     let mut game_logic = GameLogic::new();
     ensure_test_infantry_template(&mut game_logic);
 
-    // Chem Gamma trap residual.
+    // Chem Gamma trap.
     let trap_id = game_logic
         .place_demo_trap_named(
             "Chem_GLADemoTrap",
@@ -298,7 +298,7 @@ fn chem_demo_trap_gamma_and_demo_he() {
         "Chem Gamma DemoTrap must spawn MediumPoisonField"
     );
 
-    // Demo HE trap residual (700/25 + 500/50 dual ring).
+    // Demo HE trap (700/25 + 500/50 dual ring).
     let demo_trap = game_logic
         .place_demo_trap_named(
             "Demo_GLADemoTrap",
@@ -420,7 +420,7 @@ fn unit_training_science_veterancy_grant() {
             "SCIENCE_RedGuardTraining must grant VETERAN, got {:?}",
             u.experience.level
         );
-        // Veterancy health residual: +20% max HP.
+        // Veterancy health: +20% max HP.
         assert!(
             u.health.maximum + 0.1 >= 120.0 * 1.2,
             "VETERAN residual must apply +20% HP (got {})",

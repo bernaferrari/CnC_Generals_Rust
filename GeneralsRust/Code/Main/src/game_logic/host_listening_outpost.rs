@@ -1,4 +1,4 @@
-//! Host China Listening Outpost residual (stealth detect + transport + riders).
+//! Host China Listening Outpost (stealth detect + transport + riders).
 //!
 //! - `StealthDetectorUpdate` DetectionRange = **300**
 //! - `StealthUpdate` InnateStealth = Yes; StealthForbiddenConditions = MOVING RIDERS_ATTACKING
@@ -26,10 +26,10 @@ use serde::{Deserialize, Serialize};
 #[cfg(test)]
 pub const LISTENING_OUTPOST_LOGIC_FPS: f32 = 30.0;
 
-/// Retail StealthDetectorUpdate DetectionRange residual.
+/// Retail StealthDetectorUpdate DetectionRange.
 pub const LISTENING_OUTPOST_DETECTION_RANGE: f32 = 300.0;
 
-/// C++ TransportContain Slots residual.
+/// C++ TransportContain Slots.
 pub const LISTENING_OUTPOST_TRANSPORT_SLOTS: usize = 2;
 
 /// Retail InitialPayload count (ChinaInfantryTankHunter 2).
@@ -41,28 +41,28 @@ pub const LISTENING_OUTPOST_PAYLOAD_TEMPLATE: &str = "ChinaInfantryTankHunter";
 pub const LISTENING_OUTPOST_PAYLOAD_TEMPLATE_ALT: &str = "China_TankHunter";
 /// ExitDelay 250ms → 8 frames @ 30 FPS (ceil residual match troop crawler).
 pub const LISTENING_OUTPOST_EXIT_DELAY_FRAMES: u32 = 8;
-/// Retail NumberOfExitPaths residual.
+/// Retail NumberOfExitPaths.
 pub const LISTENING_OUTPOST_NUMBER_OF_EXIT_PATHS: u32 = 3;
-/// Retail HealthRegen%PerSec residual.
+/// Retail HealthRegen%PerSec.
 pub const LISTENING_OUTPOST_HEALTH_REGEN_PERCENT_PER_SEC: f32 = 10.0;
-/// Retail DamagePercentToUnits residual (percent).
+/// Retail DamagePercentToUnits (percent).
 pub const LISTENING_OUTPOST_DAMAGE_PERCENT_TO_UNITS: f32 = 10.0;
 
 /// StealthDelay 2000ms → 60 frames @ 30 FPS.
 pub const LISTENING_OUTPOST_STEALTH_DELAY_FRAMES: u32 = 60;
 
-/// Retail ListeningOutpostUpgradedDummyWeapon name residual.
+/// Retail ListeningOutpostUpgradedDummyWeapon name.
 pub const LISTENING_OUTPOST_DUMMY_WEAPON: &str = "ListeningOutpostUpgradedDummyWeapon";
-/// Retail Dummy weapon PrimaryDamage residual.
+/// Retail Dummy weapon PrimaryDamage.
 pub const LISTENING_OUTPOST_DUMMY_DAMAGE: f32 = 0.1;
-/// Retail Dummy weapon AttackRange residual.
+/// Retail Dummy weapon AttackRange.
 pub const LISTENING_OUTPOST_DUMMY_RANGE: f32 = 90.0;
-/// Retail Dummy weapon DelayBetweenShots residual (msec).
+/// Retail Dummy weapon DelayBetweenShots (msec).
 pub const LISTENING_OUTPOST_DUMMY_DELAY_MS: u32 = 1000;
 /// Dummy Delay 1000ms → 30 frames @ 30 FPS.
 pub const LISTENING_OUTPOST_DUMMY_DELAY_FRAMES: u32 = 30;
 
-/// Retail TankHunter primary residual (ChinaInfantryTankHunterMissileLauncher).
+/// Retail TankHunter primary (ChinaInfantryTankHunterMissileLauncher).
 pub const TANK_HUNTER_MISSILE_WEAPON: &str = "ChinaInfantryTankHunterMissileLauncher";
 /// Retail PrimaryDamage.
 pub const TANK_HUNTER_DAMAGE: f32 = 40.0;
@@ -94,7 +94,7 @@ pub struct HostListeningOutpostRegistry {
     pub unloads: u32,
     /// Residual fire-from-outpost passenger shots applied.
     pub passenger_fires: u32,
-    /// Times armed-riders upgraded the outpost weapon set residual.
+    /// Times armed-riders upgraded the outpost weapon set.
     pub weapon_set_upgrades: u32,
     /// Stealth detector residual reveals.
     pub detects: u32,

@@ -4,7 +4,7 @@ use super::super::*;
 use super::helpers::*;
 
 // -----------------------------------------------------------------------
-// Mine / demo-trap / timed demo-charge residual
+// Mine / demo-trap / timed demo-charge
 // Fail-closed: not full MinefieldBehavior / DemoTrapUpdate / StickyBombUpdate.
 // -----------------------------------------------------------------------
 

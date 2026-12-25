@@ -52,7 +52,7 @@ fn bomb_truck_disguise_applies_and_hides_from_disguise_team() {
 
     assert_eq!(game_logic.bomb_truck_disguise().disguises, 0);
 
-    // Command path residual (also seeds pending when executor accepts).
+    // Command path (also seeds pending when executor accepts).
     // player_id 2 → Team::GLA ownership residual (player_id 0 is USA).
     game_logic.queue_command(GameCommand {
         command_type: CommandType::DisguiseAsVehicle {
@@ -623,7 +623,7 @@ fn helix_napalm_bomb_requires_upgrade_on_production_helix() {
     assert_eq!(game_logic.helix_napalm().active_count(), 0);
 }
 
-// GLA Camouflage residual (Upgrade_GLACamouflage / StealthUpgrade on Rebel)
+// GLA Camouflage (Upgrade_GLACamouflage / StealthUpgrade on Rebel)
 // C++ GLAInfantryRebel StealthDelay 2500ms; workers skip.
 // -----------------------------------------------------------------------
 

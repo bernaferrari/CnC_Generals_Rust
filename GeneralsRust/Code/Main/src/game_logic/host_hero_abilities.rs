@@ -1,4 +1,4 @@
-//! Host hero special-ability residual (Burton / Jarmen Kell / Black Lotus).
+//! Host hero special-ability (Burton / Jarmen Kell / Black Lotus).
 //!
 //! - Jarmen Kell `SnipeVehicle`: DAMAGE_KILLPILOT residual — vehicle becomes
 //!   unmanned + Neutral (no HP damage), so infantry can later recrew/capture.
@@ -16,12 +16,12 @@
 //!   range **150** → DISABLED_HACKED for EffectDuration residual (INI **15000**ms
 //!   → **450** logic frames); vehicle cannot move or attack until timer expires.
 //!
-//! - CashHack science tiers residual (SuperweaponCashHack / Command Center):
+//! - CashHack science tiers (SuperweaponCashHack / Command Center):
 //!   MoneyAmount **1000**, SCIENCE_CashHack2 **2000**, SCIENCE_CashHack3 **4000**,
 //!   ReloadTime **240000**ms → **7200**f, RequiredScience SCIENCE_CashHack1
-//! - Black Lotus StealCashHack EffectValue **1000** residual (unit special;
+//! - Black Lotus StealCashHack EffectValue **1000** (unit special;
 //!   not science-tiered)
-//! - BlackMarket cash-generator residual: name/kind gates for GLABlackMarket /
+//! - BlackMarket cash-generator: name/kind gates for GLABlackMarket /
 //! - Special ability timers residual from INI:
 //!   - CaptureBuilding: Unpack **6730**ms → **202**f, Pack **2800**ms → **84**f,
 //!     Prep **6000**ms → **180**f, AwardXP **20**
@@ -31,7 +31,7 @@
 //!     Prep **6000**ms → **180**f, ReloadTime **2000**ms → **60**f
 //!   - Burton charges: Unpack **5500**ms → **165**f, FleeRange **100**,
 //!     PreTriggerUnstealth **5000**ms → **150**f
-//! - Lotus StealthUpdate residual: StealthDelay **2500**ms → **75**f,
+//! - Lotus StealthUpdate: StealthDelay **2500**ms → **75**f,
 //!   Forbidden **USING_ABILITY**, InnateStealth **Yes**
 //!
 //! - Leftover steal/disable/plant run C++ unpack/prep/pack + NeedToFace + flee-after-plant
@@ -47,7 +47,7 @@ use std::collections::HashMap;
 /// (CaptureBuilding / DisableVehicleHack / StealCashHack).
 pub const BLACK_LOTUS_START_ABILITY_RANGE: f32 = 150.0;
 
-/// Retail Black Lotus StealCashHack EffectValue residual (unit special cash amount).
+/// Retail Black Lotus StealCashHack EffectValue (unit special cash amount).
 pub const STEAL_CASH_DEFAULT_AMOUNT: u32 = 1_000;
 
 /// Retail SpecialAbilityUpdate EffectDuration residual for
@@ -69,21 +69,21 @@ pub const SNIPE_VEHICLE_AUDIO: &str = "UnitSniped";
 
 /// Retail SuperweaponCashHack special power name.
 pub const SUPERWEAPON_CASH_HACK: &str = "SuperweaponCashHack";
-/// Retail RequiredScience residual.
+/// Retail RequiredScience.
 pub const SCIENCE_CASH_HACK_1: &str = "SCIENCE_CashHack1";
 pub const SCIENCE_CASH_HACK_2: &str = "SCIENCE_CashHack2";
 pub const SCIENCE_CASH_HACK_3: &str = "SCIENCE_CashHack3";
-/// Retail CashHackSpecialPower MoneyAmount residual (default steal).
+/// Retail CashHackSpecialPower MoneyAmount (default steal).
 pub const CASH_HACK_MONEY_AMOUNT_DEFAULT: u32 = 1_000;
-/// Retail UpgradeMoneyAmount SCIENCE_CashHack2 residual.
+/// Retail UpgradeMoneyAmount SCIENCE_CashHack2.
 pub const CASH_HACK_MONEY_AMOUNT_TIER2: u32 = 2_000;
-/// Retail UpgradeMoneyAmount SCIENCE_CashHack3 residual.
+/// Retail UpgradeMoneyAmount SCIENCE_CashHack3.
 pub const CASH_HACK_MONEY_AMOUNT_TIER3: u32 = 4_000;
-/// Retail SuperweaponCashHack ReloadTime residual (msec).
+/// Retail SuperweaponCashHack ReloadTime (msec).
 pub const CASH_HACK_RELOAD_MS: u32 = 240_000;
 /// ReloadTime 240000ms → 7200 frames @ 30 FPS.
 pub const CASH_HACK_RELOAD_FRAMES: u32 = 7_200;
-/// Retail InitiateAtLocationSound residual.
+/// Retail InitiateAtLocationSound.
 pub const CASH_HACK_ACTIVATE_AUDIO: &str = "CashHackActivate";
 
 /// Residual: steal cash from black market is legal emergency cash residual.
@@ -191,7 +191,7 @@ pub fn can_activate_black_lotus_ability(is_lotus: bool, is_alive: bool) -> bool 
 
 /// Whether residual unit may use CaptureBuilding without infantry Capture research.
 ///
-/// Heroes (KindOf::Hero / name) and Black Lotus template residual.
+/// Heroes (KindOf::Hero / name) and Black Lotus template.
 #[cfg(test)]
 pub fn can_capture_without_upgrade(is_hero: bool, is_lotus: bool) -> bool {
     is_hero || is_lotus
@@ -469,7 +469,7 @@ pub fn tank_hunter_tnt_target_ok(
     alive && (is_structure || (is_vehicle && !is_aircraft))
 }
 
-/// C++ `isFacing` complete residual (~3 deg, matches `Object::face_position`).
+/// C++ `isFacing` complete (~3 deg, matches `Object::face_position`).
 pub const SA_FACING_EPSILON: f32 = 0.05;
 
 /// True when yaw already faces the target on the host XZ plane.
@@ -792,10 +792,10 @@ pub struct HostHeroAbilityRegistry {
     /// Leftover SpecialAbilityUpdate channels (steal/disable/plant/laser).
     #[serde(default)]
     pub leftover_channels: HashMap<ObjectId, SpecialAbilityChannel>,
-    /// C++ `createSpecialObject` + `initLaser` BinaryDataStream residual.
+    /// C++ `createSpecialObject` + `initLaser` BinaryDataStream.
     #[serde(default)]
     pub leftover_binary_streams_spawned: u32,
-    /// C++ `DisableFXParticleSystem` BinaryShower residual.
+    /// C++ `DisableFXParticleSystem` BinaryShower.
     #[serde(default)]
     pub leftover_disable_fx_spawned: u32,
     /// C++ `tryInfiltrationEvent` at leftover steal/disable prep start.
@@ -870,7 +870,7 @@ impl HostHeroAbilityRegistry {
         self.leftover_disable_fx_spawned = self.leftover_disable_fx_spawned.saturating_add(1);
     }
 
-    /// C++ `setSystemLifetime` residual: keep the shower until EffectDuration.
+    /// C++ `setSystemLifetime`: keep the shower until EffectDuration.
     pub fn record_disable_fx_until(&mut self, particle_id: u32, expires_frame: u32) {
         self.leftover_disable_fx_until
             .push((particle_id, expires_frame));

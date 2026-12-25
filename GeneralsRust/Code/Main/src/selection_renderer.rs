@@ -28,27 +28,27 @@ pub const SELECTION_FRIENDLY_COLOR_RGBA: [f32; 4] = [0.0, 0.0, 1.0, 1.0];
 pub const SELECTION_ENEMY_COLOR_RGBA: [f32; 4] = [1.0, 0.0, 0.0, 1.0];
 /// Neutral residual color (gray).
 pub const SELECTION_NEUTRAL_COLOR_RGBA: [f32; 4] = [0.7, 0.7, 0.7, 1.0];
-/// Health bar background residual.
+/// Health bar background.
 pub const SELECTION_HEALTH_BAR_BG_RGBA: [f32; 4] = [0.2, 0.2, 0.2, 0.8];
-/// Health bar foreground residual (healthy green).
+/// Health bar foreground (healthy green).
 pub const SELECTION_HEALTH_BAR_FG_RGBA: [f32; 4] = [0.0, 0.8, 0.0, 1.0];
-/// Selection circle radius residual (world/UI units).
+/// Selection circle radius (world/UI units).
 pub const SELECTION_CIRCLE_RADIUS: f32 = 3.0;
-/// Selection circle thickness residual.
+/// Selection circle thickness.
 pub const SELECTION_CIRCLE_THICKNESS: f32 = 0.2;
-/// Health bar width residual.
+/// Health bar width.
 pub const SELECTION_HEALTH_BAR_WIDTH: f32 = 4.0;
-/// Health bar height residual.
+/// Health bar height.
 pub const SELECTION_HEALTH_BAR_HEIGHT: f32 = 0.3;
 /// Health bar vertical offset residual above unit.
 pub const SELECTION_HEALTH_BAR_OFFSET: f32 = 2.0;
-/// Selection pulse angular speed residual (rad/s scale).
+/// Selection pulse angular speed (rad/s scale).
 pub const SELECTION_PULSE_SPEED: f32 = 2.0;
-/// Hover fade speed residual.
+/// Hover fade speed.
 pub const SELECTION_HOVER_FADE_SPEED: f32 = 4.0;
 /// Hover circle scale residual vs selection circle.
 pub const SELECTION_HOVER_RADIUS_SCALE: f32 = 1.2;
-/// Pulse alpha residual: `sin * 0.3 + 0.7` clamped to [0.4, 1.0].
+/// Pulse alpha: `sin * 0.3 + 0.7` clamped to [0.4, 1.0].
 pub const SELECTION_PULSE_ALPHA_AMPLITUDE: f32 = 0.3;
 pub const SELECTION_PULSE_ALPHA_BIAS: f32 = 0.7;
 pub const SELECTION_PULSE_ALPHA_MIN: f32 = 0.4;

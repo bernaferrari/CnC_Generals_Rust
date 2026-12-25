@@ -1,6 +1,6 @@
 impl GameLogic {
     // -----------------------------------------------------------------------
-    // China Nuclear Tanks residual (death blast + radiation + speed)
+    // China Nuclear Tanks (death blast + radiation + speed)
     // Fail-closed: not full FireWeaponWhenDead exclusive / Nuclear*Locomotor matrix.
     // -----------------------------------------------------------------------
 

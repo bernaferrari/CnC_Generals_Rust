@@ -17,7 +17,7 @@ use log::{debug, warn};
 use std::collections::{HashMap, HashSet};
 
 impl<'a> CommandExecutor<'a> {
-    /// C++ AIGroup::groupSurrender residual.
+    /// C++ AIGroup::groupSurrender.
     pub(crate) fn execute_surrender(
         &mut self,
         units: &[ObjectId],
@@ -181,7 +181,7 @@ impl<'a> CommandExecutor<'a> {
                 continue;
             }
 
-            // Troop crawler / transport assault deploy residual: unload occupants.
+            // Troop crawler / transport assault deploy: unload occupants.
             if name.contains("transport")
                 || name.contains("crawler")
                 || name.contains("chinook")
@@ -426,7 +426,7 @@ impl<'a> CommandExecutor<'a> {
         }
     }
 
-    /// C++ AIGroup::setMineClearingDetail residual.
+    /// C++ AIGroup::setMineClearingDetail.
     pub(crate) fn execute_set_mine_clearing_detail(
         &mut self,
         units: &[ObjectId],
@@ -453,7 +453,7 @@ impl<'a> CommandExecutor<'a> {
         }
     }
 
-    /// C++ AIGroup::groupSetEmoticon residual.
+    /// C++ AIGroup::groupSetEmoticon.
     pub(crate) fn execute_set_emoticon(
         &mut self,
         units: &[ObjectId],
@@ -477,10 +477,10 @@ impl<'a> CommandExecutor<'a> {
         }
     }
 
-    /// C++ AIGroup::groupGoProne residual.
+    /// C++ AIGroup::groupGoProne.
     pub(crate) fn execute_go_prone(&mut self, units: &[ObjectId]) -> CommandResult {
         // Go-prone via GameLogic unit_command_go_prone.
-        // Retail infantry prone window residual (~2s).
+        // Retail infantry prone window (~2s).
         const PRONE_SECS: f32 = 2.0;
         let mut any = false;
         for &unit_id in units {

@@ -325,10 +325,10 @@ impl GameLogic {
                 req.target_z = target.z;
                 req.has_location = true;
             }
-            // Attack target location residual.
+            // Attack target location.
             o.target_location = Some(target);
         }
-        // C++ RadiusDecalUpdate delivery decal residual.
+        // C++ RadiusDecalUpdate delivery decal.
         if plan.delivery_decal_radius > 0.0 {
             let _ = self.create_delivery_radius_decal_with_effects(
                 source_id,

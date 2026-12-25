@@ -137,7 +137,7 @@ impl GameLogic {
             .get(&center_id)
             .map(|c| c.contained_units())
             .unwrap_or_default();
-        // Also collect reverse contained_by residual (garrison / fail-open).
+        // Also collect reverse contained_by (garrison / fail-open).
         for (id, o) in self.objects.registered() {
             if o.contained_by == Some(center_id) && !occupants.contains(id) {
                 occupants.push(*id);
@@ -159,7 +159,7 @@ impl GameLogic {
     }
 
     #[cfg(test)]
-    /// AmericaParachute FreeFallDamage residual: destroy chute mid-air.
+    /// AmericaParachute FreeFallDamage: destroy chute mid-air.
     ///
     /// C++ ParachuteContain::onDie while significantly above terrain applies
     /// FreeFallDamagePercent (**0.5**) max-health DAMAGE_FALLING residual and
@@ -207,7 +207,7 @@ impl GameLogic {
             let chute_pos = obj.get_position();
             let mut any = false;
             for rid in riders {
-                // Exit contain residual.
+                // Exit contain.
                 if let Some(chute) = self.objects.get_mut(&id) {
                     let _ = chute.exit_transport_with_partition_owner(
                         rid,
@@ -222,7 +222,7 @@ impl GameLogic {
                 )?;
                 any |= applied;
             }
-            // Kill chute residual (if not already dying).
+            // Kill chute (if not already dying).
             if let Some(chute) = self.objects.get_mut(&id) {
                 chute.clear_eject_parachuting();
                 if chute.is_alive() {

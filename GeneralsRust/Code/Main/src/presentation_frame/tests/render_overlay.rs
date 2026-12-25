@@ -2304,7 +2304,7 @@ fn building_type_freeze_from_host() {
     );
     assert!(c.can_produce);
     assert!(!c.building_type.unwrap().is_unit_producer());
-    // Prefer war factory over command center for unit production residual.
+    // Prefer war factory over command center for unit production.
     assert_eq!(frame.first_constructed_producer_id(Team::USA), Some(wf));
     assert_eq!(frame.unit_producer_structures().len(), 1);
 }
@@ -2443,7 +2443,7 @@ fn presentation_freezes_can_make_cameos() {
     assert_eq!(burton_c.can_make, CANMAKE_OK);
     assert_eq!(burton_c.build_cost, Some(1500));
 
-    // Max out Burton residual.
+    // Max out Burton.
     assert!(logic.enqueue_production(bid, "AmericaInfantryColonelBurton".into()));
     assert_eq!(
         logic.can_make_unit(bid, "AmericaInfantryColonelBurton"),
@@ -2618,7 +2618,7 @@ fn presentation_freezes_public_timer_superweapons() {
             .is_none(),
         "PUC timer requires structure residual"
     );
-    // Build living PUC residual.
+    // Build living PUC.
     let mut puc = ThingTemplate::new(AMERICA_PARTICLE_CANNON_UPLINK);
     puc.add_kind_of(KindOf::Structure)
         .add_kind_of(KindOf::FSSuperweapon)
@@ -2655,7 +2655,7 @@ fn presentation_freezes_public_timer_superweapons() {
         puc_t.remaining
     );
     assert!(!puc_t.ready);
-    // Apply to construction panel residual.
+    // Apply to construction panel.
     let mut panel = crate::ui::construction_panel::ConstructionPanel::new(0, 0);
     frame.apply_superweapon_timers_to_panel(&mut panel);
     assert!(!panel.superweapon_timers().is_empty());
@@ -2669,7 +2669,7 @@ fn presentation_freezes_local_rank_skill() {
     p.apply_faction_intrinsic_sciences();
     p.skill_points = 850; // rank 2 threshold 800
     p.rank_level = 1;
-    // Recompute rank via add_skill_points path residual.
+    // Recompute rank via add_skill_points path.
     let _ = p.add_skill_points(0, &logic.authored_ranks(), logic.rank_level_limit()); // no-op if 0
     // Force rank apply by setting skill then calling add with 0 won't promote;
     // set rank manually for freeze honesty.

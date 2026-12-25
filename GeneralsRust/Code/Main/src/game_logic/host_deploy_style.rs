@@ -1,4 +1,4 @@
-//! Host DeployStyleAIUpdate residual (pack/unpack before move/attack).
+//! Host DeployStyleAIUpdate (pack/unpack before move/attack).
 //!
 //! C++: units that must unpack to attack and pack before moving
 //! (`DeployStyleAIUpdate::update` state machine).

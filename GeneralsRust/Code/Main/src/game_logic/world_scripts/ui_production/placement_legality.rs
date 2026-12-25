@@ -6,7 +6,7 @@ use super::placement_geometry::{
 };
 
 impl GameLogic {
-    /// C++ BuildAssistant::isLocationLegalToBuild residual (subset).
+    /// C++ BuildAssistant::isLocationLegalToBuild (subset).
     ///
     /// Checks world bounds, living structure overlap, and for supply centers
     /// LBC_TOO_CLOSE_TO_SUPPLIES vs SUPPLY_SOURCE residual. Fail-closed vs full
@@ -20,7 +20,7 @@ impl GameLogic {
         self.legal_build_code_at_for_builder(team, position, template_name, None)
     }
 
-    /// C++ isLocationLegalToBuild with optional builder for CLEAR_PATH residual.
+    /// C++ isLocationLegalToBuild with optional builder for CLEAR_PATH.
     /// Confirm-place: IGNORE_STEALTHED | FAIL_STEALTHED_WITHOUT_FEEDBACK.
     pub fn legal_build_code_at_for_builder(
         &self,
@@ -602,7 +602,7 @@ impl GameLogic {
         } else {
             false
         };
-        // C++ SHROUD_REVEALED residual: require CELLSHROUD_CLEAR for human build.
+        // C++ SHROUD_REVEALED: require CELLSHROUD_CLEAR for human build.
         // When fog_of_war is off or no shroud grid is initialized, fail-open (clear).
         let shrouded = if !checks(LOCAL_LEGAL_SHROUD_REVEALED) || !self.skirmish_rules.fog_of_war {
             false

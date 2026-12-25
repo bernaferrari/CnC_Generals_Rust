@@ -11,7 +11,7 @@ pub fn command_type_from_button_name(name: &str) -> Option<CommandType> {
         .filter(|c| c.is_ascii_alphanumeric())
         .flat_map(|c| c.to_lowercase())
         .collect();
-    // Drop optional "command" prefix residual.
+    // Drop optional "command" prefix.
     let key = lower.strip_prefix("command").unwrap_or(lower.as_str());
 
     match key {
@@ -151,7 +151,7 @@ pub fn command_type_from_button_name(name: &str) -> Option<CommandType> {
         "sell" => Some(CommandType::Sell {
             object_id: crate::game_logic::ObjectId(0), // filled by dispatch
         }),
-        // GeneralsExperience science purchase residual (name filled by UI/hotkey).
+        // GeneralsExperience science purchase (name filled by UI/hotkey).
         "purchasescience" | "buyscience" => Some(CommandType::PurchaseScience {
             science_name: String::new(),
         }),
@@ -206,7 +206,7 @@ pub fn command_type_from_button_name(name: &str) -> Option<CommandType> {
             power_type: SpecialPowerType::ParticleCannon, // placeholder; engine resolves
             target: PowerTarget::None,
         }),
-        // USA Strategy Center battle plans residual (immediate, no map click).
+        // USA Strategy Center battle plans (immediate, no map click).
         "initiatebattleplanbombardment" | "battleplanbombardment" => {
             Some(CommandType::DoSpecialPower {
                 power_type: SpecialPowerType::BattlePlanBombardment,
@@ -301,7 +301,7 @@ pub fn command_type_from_button_name(name: &str) -> Option<CommandType> {
         "cancelconstruction" => Some(CommandType::DozerCancelConstruct {
             object_id: crate::game_logic::ObjectId(0),
         }),
-        // Unit special-ability residual (target filled by map click).
+        // Unit special-ability (target filled by map click).
         "hijack" | "hijackvehicle" => Some(CommandType::Hijack {
             target_id: crate::game_logic::ObjectId(0),
         }),

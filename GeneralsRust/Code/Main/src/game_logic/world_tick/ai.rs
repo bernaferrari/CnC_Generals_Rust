@@ -110,7 +110,7 @@ impl GameLogic {
         // non-combat, non-structure objects so frame cost stays reasonable.
         let dense_world = self.objects.registered_len() > 400;
 
-        // BattlePlan pack/unpack door residual (AnimationTime 7000ms → 210 frames).
+        // BattlePlan pack/unpack door (AnimationTime 7000ms → 210 frames).
         self.tick_battle_plan_door_with_effects(presentation_effects)?;
         // C++ ActiveBody.cpp:574-581 Player::setAttackedBy for PLAYER_ATTACKED_BY.
 
@@ -627,8 +627,8 @@ impl GameLogic {
                         }
                     }
                 }
-                // C++ StructureToppleUpdate::update residual (buildings).
-                // C++ HeightDieUpdate residual (bombs/missiles).
+                // C++ StructureToppleUpdate::update (buildings).
+                // C++ HeightDieUpdate (bombs/missiles).
                 // Apply the receiving object's height-death result.
                 if !topple_kill
                     && let Some((terrain, ini)) = height_die_terrain
@@ -699,7 +699,7 @@ impl GameLogic {
                     obj = reborrowed;
                 }
                 {
-                    // C++ HelicopterSlowDeathBehavior residual.
+                    // C++ HelicopterSlowDeathBehavior.
                     if !topple_kill
                         && obj
                             .helicopter_slow_death
@@ -1287,7 +1287,7 @@ impl GameLogic {
             {
                 self.update_owned_bone_fx_with_effects(object_id, presentation_effects)?;
             }
-            // C++ CreateObjectDie residual (spawn after death FX).
+            // C++ CreateObjectDie (spawn after death FX).
             if self.objects.get(&object_id).is_some_and(|object| {
                 object.native_die_runtime.pending_create.is_some()
                     || !object.death_effects.pending_create_object_die_spawns.is_empty()
@@ -1432,7 +1432,7 @@ impl GameLogic {
             if has_pilot_find_vehicle {
                 self.try_pilot_find_vehicle(object_id);
             }
-            // AutoFindHealingUpdate / AutoFindRepair residuals (30-frame cadence).
+            // AutoFindHealingUpdate / AutoFindRepair (30-frame cadence).
             if auto_heal_scan_due {
                 self.try_auto_find_healing(object_id);
                 self.try_auto_find_repair(object_id);
@@ -1587,20 +1587,20 @@ impl GameLogic {
             }
         }
 
-        // GuardRetaliate victim-death / return residual.
+        // GuardRetaliate victim-death / return.
         self.tick_guard_retaliate_states_with_effects(presentation_effects)?;
-        // HijackerUpdate ride residual.
+        // HijackerUpdate ride.
         self.tick_hijacker_updates_with_effects(presentation_effects)?;
-        // C++ UndeadBody + BattleBusSlowDeathBehavior residual.
+        // C++ UndeadBody + BattleBusSlowDeathBehavior.
         self.tick_battle_bus_slow_deaths_with_effects(presentation_effects)?;
-        // C++ ChinookAIUpdate idle auto-land / evac / combat-drop residual.
+        // C++ ChinookAIUpdate idle auto-land / evac / combat-drop.
         self.tick_chinook_ai_with_effects(1.0 / 30.0, presentation_effects)?;
 
-        // C++ AssaultTransportAIUpdate wounded-retrieve residual.
+        // C++ AssaultTransportAIUpdate wounded-retrieve.
         self.tick_assault_transport_updates_with_effects(presentation_effects)?;
-        // C++ DeployStyleAIUpdate pack/unpack residual.
+        // C++ DeployStyleAIUpdate pack/unpack.
         self.tick_deploy_style_updates();
-        // C++ CommandButtonHuntUpdate residual.
+        // C++ CommandButtonHuntUpdate.
         self.tick_command_button_hunt_updates_with_effects(presentation_effects);
 
         // Resolve command-driven support states (guard/repair/docking/garrison) after AI decisions.

@@ -1,4 +1,4 @@
-//! Host `RailedTransportAIUpdate` residual (C++ `RailedTransportAIUpdate.cpp`).
+//! Host `RailedTransportAIUpdate` (C++ `RailedTransportAIUpdate.cpp`).
 //!
 //! Leftover crate `RailedTransportAIUpdate::update` / `private_execute_railed_transport`
 //! already match C++ but early-out when `OBJECT_REGISTRY` is empty (host-only).

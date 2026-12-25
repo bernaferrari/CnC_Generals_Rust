@@ -643,7 +643,7 @@ impl PresentationFrame {
         let w3d_ghost_scene = Some(super::ghosts::freeze_owned_scene(logic, local_player_id));
         // Shell maps render fully visible background scenes (C++ parity).
         let fow_shell_bypass = logic.isInShellGame();
-        // Local force residual: always present own-team objects fully visible.
+        // Local force: always present own-team objects fully visible.
         // C++ always draws the controlling player's units; host FOW membership can
         // miss builders when sight_range / ObjectManager dual-world is incomplete.
         let local_team = super::live_draw_source::receiving_local_team(logic, local_player_id);
@@ -1043,7 +1043,7 @@ impl PresentationFrame {
                             }),
                     )
                 });
-            // Freeze mesh scale residual (common combat = 1.0; CINE/weapon peels).
+            // Freeze mesh scale (common combat = 1.0; CINE/weapon peels).
             let mesh_scale = obj.drawable_instance_scale;
 
             // C++ Object::getControllingPlayer resolves through the Team.
@@ -2758,7 +2758,7 @@ impl PresentationFrame {
             &mut local_completed_upgrades,
         );
 
-        // PublicTimer superweapon residual.
+        // PublicTimer superweapon.
         // C++ InGameUI.cpp:3503 iterates SuperweaponInfo per object; skip UC;
         // SharedNSync breaks after the first valid; honor m_superweaponHiddenByScript
         // and per-info m_hiddenByScript. Sell keeps the row until destroy.
@@ -3019,7 +3019,7 @@ impl PresentationFrame {
             })
             .unwrap_or_default();
 
-        // Combat particle residual: freeze host registry for client/presentation observe.
+        // Combat particle: freeze host registry for client/presentation observe.
         let particle_systems: Vec<PresentationParticleSystem> = logic
             .combat_particles()
             .systems_in_id_order()
@@ -3120,7 +3120,7 @@ impl PresentationFrame {
             })
             .collect();
 
-        // InGameUI floating text + MoneyPickUp Anim2D residual: freeze host registries.
+        // InGameUI floating text + MoneyPickUp Anim2D: freeze host registries.
         let mut floating_texts = collect_presentation_floating_texts(logic);
         // Active host emoticons → floating-text residual (presentation-only).
         for (_, obj_id) in emoticon_candidates {
@@ -3507,7 +3507,7 @@ impl PresentationFrame {
             time_frozen_for_simulation: logic.is_time_frozen_for_simulation(),
             // Freeze visual speed into presentation snapshot.
             visual_speed_multiplier: logic.visual_speed_multiplier(),
-            // Freeze script default camera residuals.
+            // Freeze script default camera.
             script_default_camera_max_height: logic.script_default_camera_max_height(),
             script_default_camera_pitch: logic.script_default_camera_pitch(),
             script_fps_limit: logic.peek_pending_script_fps_limit(),
@@ -3636,13 +3636,13 @@ impl PresentationFrame {
             fow_shell_bypass,
             // Freeze replay mode into presentation snapshot.
             in_replay_game: logic.isInReplayGame(),
-            // Freeze fixed-step diagnostics residual.
+            // Freeze fixed-step diagnostics.
             logic_steps_run: logic.fixed_step_diagnostics().steps_run as u32,
             logic_steps_budget_hit: logic.fixed_step_diagnostics().budget_hit,
             logic_steps_accumulated_seconds: logic
                 .fixed_step_diagnostics()
                 .accumulated_time_seconds,
-            // Freeze template name keys for presentation-owned contains residual.
+            // Freeze template name keys for presentation-owned contains.
             known_template_names: logic.presentation_known_template_names(),
             #[cfg(feature = "game_client")]
             airborne: super::environment::visible_air(logic, &fow_grid),

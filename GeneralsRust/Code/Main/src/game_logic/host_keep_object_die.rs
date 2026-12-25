@@ -1,4 +1,4 @@
-//! Host KeepObjectDie residual (leave rubble in the world).
+//! Host KeepObjectDie (leave rubble in the world).
 //!
 //! C++: `KeepObjectDie::onDie` is intentionally empty. Its presence on a template
 //! means the object has a die module, so the engine does **not** default to

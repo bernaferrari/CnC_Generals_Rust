@@ -38,7 +38,7 @@ impl GameLogic {
     }
 
     #[cfg(test)]
-    /// Activate SpySatellite residual: temporary FOW reveal at `location`.
+    /// Activate SpySatellite: temporary FOW reveal at `location`.
     ///
     /// Matches retail SpecialPowerSpySatellite / SpySatellitePing radius (300) and
     /// lifetime residual (13000 ms → 390 frames). Uses ShroudManager
@@ -46,9 +46,9 @@ impl GameLogic {
     ///
     /// Fail-closed: not OCL object spawn / grow-shrink curve / stealth detector /
     /// CIA Intelligence SpyVisionUpdate setUnitsVisionSpied path.
-    /// Activate SuperweaponCashHack residual: steal science-tier cash from richest enemy.
+    /// Activate SuperweaponCashHack: steal science-tier cash from richest enemy.
     ///
-    /// Matches retail CashHackSpecialPower MoneyAmount residual:
+    /// Matches retail CashHackSpecialPower MoneyAmount:
     /// - SCIENCE_CashHack1 → 1000
     /// - SCIENCE_CashHack2 → 2000
     /// - SCIENCE_CashHack3 → 4000

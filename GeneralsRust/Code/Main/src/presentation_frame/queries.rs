@@ -758,7 +758,7 @@ impl PresentationFrame {
     }
 
     /// Net power from non-destroyed objects (presentation economy residual).
-    /// Count presentation objects with host turret idle-scan residual.
+    /// Count presentation objects with host turret idle-scan.
     pub fn turret_idle_scan_count(&self) -> usize {
         // Residual counts exclude sold.
         self.objects
@@ -767,8 +767,8 @@ impl PresentationFrame {
             .count()
     }
 
-    /// Count presentation objects with host horde weapon-bonus residual.
-    /// Count presentation objects with host detector residual.
+    /// Count presentation objects with host horde weapon-bonus.
+    /// Count presentation objects with host detector.
     /// CommandSet name residual for the primary selected object.
     /// Prefers `command_set_override`; empty when unset (template default left to boot path).
     pub fn selected_command_set_name(&self) -> Option<&str> {
@@ -830,7 +830,7 @@ impl PresentationFrame {
             .count()
     }
 
-    /// Count presentation objects with non-empty command_set_override residual.
+    /// Count presentation objects with non-empty command_set_override.
     pub fn command_set_override_object_count(&self) -> usize {
         // Residual counts exclude sold.
         self.objects
@@ -839,10 +839,10 @@ impl PresentationFrame {
             .count()
     }
 
-    /// Count presentation objects with any Strategy Center battle-plan bonus residual.
-    /// Count presentation objects with host hive-slave residual.
-    /// Count presentation objects with host humvee transport residual.
-    /// Count presentation objects with host innate_stealth residual.
+    /// Count presentation objects with any Strategy Center battle-plan bonus.
+    /// Count presentation objects with host hive-slave.
+    /// Count presentation objects with host humvee transport.
+    /// Count presentation objects with host innate_stealth.
     pub fn innate_stealth_object_count(&self) -> usize {
         // Residual counts exclude sold.
         self.objects
@@ -851,7 +851,7 @@ impl PresentationFrame {
             .count()
     }
 
-    /// Count presentation objects with non-zero detection_rate_frames residual.
+    /// Count presentation objects with non-zero detection_rate_frames.
     pub fn timed_detector_object_count(&self) -> usize {
         // Residual counts exclude sold.
         self.objects
@@ -950,7 +950,7 @@ impl PresentationFrame {
             .collect()
     }
 
-    /// Contained (garrisoned/transported) units residual.
+    /// Contained (garrisoned/transported) units.
     pub fn contained_units(&self) -> Vec<&RenderableObject> {
         // Contained residual excludes sold containers/occupants.
         self.objects
@@ -964,7 +964,7 @@ impl PresentationFrame {
         self.local_radar_count > 0 && !self.local_radar_disabled
     }
 
-    /// Energy ratio residual (produced / max(consumed,1)) for power bar UI.
+    /// Energy ratio (produced / max(consumed,1)) for power bar UI.
     pub fn local_energy_ratio(&self) -> f32 {
         let demand = self.local_power_consumed.max(1) as f32;
         self.local_power_produced as f32 / demand
@@ -980,17 +980,17 @@ impl PresentationFrame {
         self.local_rank_level
     }
 
-    /// GeneralsExperience skill points residual.
+    /// GeneralsExperience skill points.
     pub fn local_skill_points(&self) -> i32 {
         self.local_skill_points
     }
 
-    /// Remaining science purchase points residual.
+    /// Remaining science purchase points.
     pub fn local_science_purchase_points(&self) -> i32 {
         self.local_science_purchase_points
     }
 
-    /// ControlBar rank bar progress residual (0..100).
+    /// ControlBar rank bar progress (0..100).
     pub fn local_rank_progress_percent(&self) -> i32 {
         self.local_rank_progress_percent
     }
@@ -999,7 +999,7 @@ impl PresentationFrame {
         &self.superweapon_timers
     }
 
-    /// Objects with a ready special power residual (UI / command button feed).
+    /// Objects with a ready special power (UI / command button feed).
     pub fn special_power_ready_objects(&self) -> Vec<&RenderableObject> {
         // Fail-closed on sold/disabled SP-ready residual feed.
         self.objects
@@ -1030,7 +1030,7 @@ impl PresentationFrame {
         obj.applied_upgrades.iter().any(|u| u == upgrade)
     }
 
-    /// Live mine / demo-trap presentation residuals.
+    /// Live mine / demo-trap presentation.
     pub fn mine_objects(&self) -> Vec<&RenderableObject> {
         // Mine residual feed excludes sold.
         self.objects
@@ -1228,8 +1228,8 @@ impl PresentationFrame {
     /// Prefer non-structures when any unit is in the box (C++ InGameUI drag residual).
     /// If only structures are hit, keep a single structure when exactly one is present.
     /// Filter stored ids to alive selectable friendlies (control-group recall residual).
-    /// Script camera-slave residual: first non-destroyed object matching template (case-insensitive).
-    /// Control-group double-tap residual: average XZ pose of listed alive objects.
+    /// Script camera-slave: first non-destroyed object matching template (case-insensitive).
+    /// Control-group double-tap: average XZ pose of listed alive objects.
     /// Runtime-host residual: first alive mobile friendly (select_local_unit).
     pub fn first_mobile_friendly_id(
         &self,
@@ -1319,7 +1319,7 @@ impl PresentationFrame {
         keys
     }
 
-    /// Structures holding supply crates residual (ControlBar / gather UI).
+    /// Structures holding supply crates (ControlBar / gather UI).
     pub fn supply_storage_structures(&self) -> Vec<&RenderableObject> {
         // Fail-closed on sold supply-storage residual feed.
         self.objects
@@ -1336,7 +1336,7 @@ impl PresentationFrame {
             .collect()
     }
 
-    /// Friendly workers residual (dozer / worker command feed by team).
+    /// Friendly workers (dozer / worker command feed by team).
     pub fn friendly_workers(&self, player_team: crate::game_logic::Team) -> Vec<&RenderableObject> {
         use crate::game_logic::KindOf;
         let _ = player_team;
@@ -1371,7 +1371,7 @@ impl PresentationFrame {
             .map(|o| o.id)
     }
 
-    /// Host `attack_nearest_enemy` residual: FOW-clear attackable first, then force-attack.
+    /// Host `attack_nearest_enemy`: FOW-clear attackable first, then force-attack.
     pub fn first_enemy_attack_command_id(
         &self,
         player_team: crate::game_logic::Team,

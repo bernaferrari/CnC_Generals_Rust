@@ -1026,7 +1026,7 @@ impl GameLogic {
         ) {
             return false;
         }
-        // Full host attack_target residual (weapon arming / force-attack clear).
+        // Full host attack_target (weapon arming / force-attack clear).
         if let Some(obj) = self.objects.get_mut(&unit_id) {
             obj.set_force_attack(false);
             obj.attack_target_with_operation(

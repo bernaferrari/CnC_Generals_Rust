@@ -396,7 +396,7 @@ impl GameLogic {
                 else {
                     return Ok(());
                 };
-                // C++ ConvertToHijackedVehicleCrateCollide residual:
+                // C++ ConvertToHijackedVehicleCrateCollide:
                 // walk → transfer team + OBJECT_STATUS_HIJACKED;
                 // ride-hide (drawable + partition unRegister) or consume.
                 // Endow MAX veterancy + hijacker vision/shroud + cancel dozer tasks.
@@ -435,7 +435,7 @@ impl GameLogic {
                 {
                     return Ok(());
                 }
-                // C++ transferObjectName residual.
+                // C++ transferObjectName.
                 let _ = self.transfer_script_object_name(object_id, special_target_id);
                 if !same_live_object_birth(self, object_id, &actor_birth)
                     || !same_live_object_birth(self, special_target_id, &target_birth)
@@ -515,7 +515,7 @@ impl GameLogic {
                 }
             }
             PendingSpecialAbility::Sabotage { .. } => {
-                // C++ Sabotage*CrateCollide residual: type-specific structure
+                // C++ Sabotage*CrateCollide: type-specific structure
                 // sabotage; saboteur consumed on success (mobile crate).
                 use crate::game_logic::host_saboteur::{
                     SABOTEUR_STEAL_CASH_AMOUNT, SaboteurEffectKind, classify_sabotage_target,
@@ -628,7 +628,7 @@ impl GameLogic {
                                 self.apply_owned_hacked_disabled(special_target_id, until);
                             }
                             SaboteurEffectKind::InternetCenter => {
-                                // C++ SabotageInternetCenterCrateCollide residual:
+                                // C++ SabotageInternetCenterCrateCollide:
                                 // 1) disable SpyVisionUpdate on ALL team internet centers
                                 // 2) DISABLED_HACKED on the sabotaged center
                                 // 3) DISABLED_HACKED on contained hackers
@@ -748,7 +748,7 @@ impl GameLogic {
                 }
             }
             PendingSpecialAbility::SnipeVehicle { .. } => {
-                // C++ DAMAGE_KILLPILOT residual: no HP damage; vehicle becomes
+                // C++ DAMAGE_KILLPILOT: no HP damage; vehicle becomes
                 // unmanned + Neutral so it can be recrewed/captured.
                 // Object::setDisabled checks the template's CARBOMB set,
                 // not the IS_CARBOMB status of the current vehicle.
@@ -803,7 +803,7 @@ impl GameLogic {
                     self.pending_special_abilities.remove(&object_id);
                     return Ok(());
                 }
-                // Burton / Tank Hunter TNT residual: plant sticky timed charge at target.
+                // Burton / Tank Hunter TNT: plant sticky timed charge at target.
                 let is_tank_hunter = self
                     .objects
                     .get(&object_id)
@@ -893,7 +893,7 @@ impl GameLogic {
                     object_id,
                     crate::game_logic::host_hero_abilities::LOTUS_STEAL_AWARD_XP as i32,
                 );
-                // Black Lotus residual: steal cash from enemy economy.
+                // Black Lotus: steal cash from enemy economy.
                 // C++ SPECIAL_BLACKLOTUS_STEAL_CASH_HACK:
                 // target->getControllingPlayer() / object->getControllingPlayer()
                 // withdraw/deposit, scorekeeper money earned, EVA_CashStolen
@@ -955,7 +955,7 @@ impl GameLogic {
                 else {
                     return Ok(());
                 };
-                // C++ ConvertToCarBombCrateCollide residual:
+                // C++ ConvertToCarBombCrateCollide:
                 // vehicle defects to converter team, gains IS_CARBOMB +
                 // SuicideCarBomb weapon residual. Converter is consumed.
                 // Detonation happens later when the car bomb attacks.
@@ -1025,7 +1025,7 @@ impl GameLogic {
                         return Ok(());
                     }
                 }
-                // Snapshot donor residual (vision/vet) before consume.
+                // Snapshot donor (vision/vet) before consume.
                 let donor_snap = self.objects.get(&object_id).cloned();
                 let frame = self.frame;
                 self.with_object_veterancy_inputs(
@@ -1063,7 +1063,7 @@ impl GameLogic {
                 {
                     return Ok(());
                 }
-                // C++ transferObjectName residual (script named object).
+                // C++ transferObjectName (script named object).
                 let _ = self.transfer_script_object_name(object_id, special_target_id);
                 if !same_live_object_birth(self, object_id, &actor_birth)
                     || !same_live_object_birth(self, special_target_id, &target_birth)
@@ -1177,7 +1177,7 @@ impl GameLogic {
                 unreachable!("Helix NapalmBomb is intercepted by its typed approach channel")
             }
             PendingSpecialAbility::DisguiseAsVehicle { .. } => 'disguise: {
-                // C++ StealthUpdate::disguiseAsObject residual:
+                // C++ StealthUpdate::disguiseAsObject:
                 // if target already disguised, copy *its* disguise
                 // template + player; else copy target template + team.
                 // set OBJECT_STATUS_DISGUISED + STEALTHED.

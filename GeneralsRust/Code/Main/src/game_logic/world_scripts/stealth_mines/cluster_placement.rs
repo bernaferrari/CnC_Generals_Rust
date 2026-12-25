@@ -37,7 +37,7 @@ impl GameLogic {
     }
 
     #[cfg(test)]
-    /// Cluster Mines special-power residual: SmartBorder field around the drop.
+    /// Cluster Mines special-power: SmartBorder field around the drop.
     /// C++ ClusterMinesBomb GenerateMinefieldBehavior SmartBorder + DistanceAroundObject 80.
     pub fn place_cluster_mines(
         &mut self,

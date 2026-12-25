@@ -18,7 +18,7 @@ pub struct ExecutableSmokeResult {
     pub executable_host_ok: bool,
     pub process_started: bool,
     pub reached_menu: bool,
-    /// Retail shell WND residual: shell active with MainMenu/Skirmish layout on stack.
+    /// Retail shell WND: shell active with MainMenu/Skirmish layout on stack.
     pub shell_wnd_ok: bool,
     pub reached_ingame: bool,
     /// Runtime-host select+move command accepted (not WND click; still not full playable_claim).
@@ -258,7 +258,7 @@ impl ExecutableSmokeResult {
         missing.join(",")
     }
 
-    /// Latch `host_vertical_slice_ok` from presentation boundary + WND/cmd residuals.
+    /// Latch `host_vertical_slice_ok` from presentation boundary + WND/cmd.
     ///
     /// InGame requires a presentation-owned frame with zero live GameLogic dual-reads.
     /// Soft when the display never reached InGame (assets/GPU unavailable).

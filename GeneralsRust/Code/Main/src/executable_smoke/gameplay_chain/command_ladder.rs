@@ -1485,7 +1485,7 @@ pub(super) fn smoke_drive_gameplay_chain(
         }
         // Primary: select+move+attack. Residual: production+attack proves
         // host command path when early select timing is noisy.
-        // Honest host control residual.
+        // Honest host control.
         result.gameplay_cmd_ok = (st.saw_select_ok && st.saw_move_ok && st.saw_attack_ok)
             || (st.saw_select_ok && st.saw_move_ok && st.saw_construct_ok && st.saw_train_ok)
             || (st.saw_construct_ok && st.saw_train_ok && st.saw_attack_ok)

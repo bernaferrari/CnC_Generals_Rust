@@ -140,7 +140,7 @@ impl BuildingType {
     }
 }
 
-/// C++ ProductionType residual (ProductionUpdate.h).
+/// C++ ProductionType (ProductionUpdate.h).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum ProductionKind {
     /// PRODUCTION_UNIT residual.
@@ -183,11 +183,11 @@ pub struct ProductionItem {
     /// logic update).
     pub construction_frames: u32,
     pub cost: Resources,
-    /// C++ ProductionEntry::m_productionQuantityTotal residual.
+    /// C++ ProductionEntry::m_productionQuantityTotal.
     pub quantity_total: u32,
-    /// C++ ProductionEntry::m_productionQuantityProduced residual.
+    /// C++ ProductionEntry::m_productionQuantityProduced.
     pub quantity_produced: u32,
-    /// C++ ProductionEntry::m_type residual.
+    /// C++ ProductionEntry::m_type.
     pub kind: ProductionKind,
 }
 

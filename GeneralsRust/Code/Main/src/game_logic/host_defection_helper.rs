@@ -14,7 +14,7 @@ pub(crate) enum DefectionFlash {
 
 /// C++ DEFECTION_DETECTION_TIME_MAX = LOGICFRAMES_PER_SECOND * 10.
 pub const DEFECTION_DETECTION_TIME_MAX: u32 = 30 * 10;
-/// C++ DEFAULT_DEFECTION_DETECTION_PROTECTION_TIME_LIMIT residual (often same 10s).
+/// C++ DEFAULT_DEFECTION_DETECTION_PROTECTION_TIME_LIMIT (often same 10s).
 pub const DEFAULT_DEFECTION_PROTECTION_FRAMES: u32 = DEFECTION_DETECTION_TIME_MAX;
 /// Pilot OCL InvulnerableTime 2000ms → 60f residual (withDefectorFX=false path).
 #[cfg(test)]
@@ -158,7 +158,7 @@ impl crate::game_logic::GameLogic {
     }
 }
 
-/// Apply defect residual: change team + start undetected timer.
+/// Apply defect: change team + start undetected timer.
 pub fn defect_team(
     data: &mut HostDefectionHelperData,
     now: u32,

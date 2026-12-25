@@ -10,13 +10,13 @@ impl CnCGameEngine {
         self.host_route_shell_owned_screen_change(screen)
     }
 
-    /// Host shell-owned screen route residual (MainMenu/Options/Credits/
+    /// Host shell-owned screen route (MainMenu/Options/Credits/
     /// LoadGame/Skirmish WND push path).
     pub(in crate::cnc_game_engine) fn host_route_shell_owned_screen_change(
         &mut self,
         screen: Screen,
     ) -> Result<(), String> {
-        // Host shell screen route residual.
+        // Host shell screen route.
         match screen {
             Screen::MainMenu => self.enter_shell_menu_from_runtime_host(None)?,
             Screen::Options => self.enter_shell_options_from_runtime_host()?,
@@ -201,7 +201,7 @@ impl CnCGameEngine {
         self.host_restart_mission_from_ui()
     }
 
-    /// Menu-state client residual.
+    /// Menu-state client.
     ///
     /// Shell map tick + script FPS, menu commands, script camera, camera, slow-tick
     /// diagnostics, shell prewarm logs, MainMenu UI projection, and GameClient menu
@@ -219,7 +219,7 @@ impl CnCGameEngine {
                 return Ok(false);
             }
         }
-        // Menu client residual.
+        // Menu client.
         self.cleanup_sound_effects();
         let menu_tick_started = Instant::now();
         let shell_update_started = Instant::now();
@@ -323,12 +323,12 @@ impl CnCGameEngine {
         Ok(false)
     }
 
-    /// Loading-state client residual.
+    /// Loading-state client.
     ///
     /// Runs startup loading progress, then projects Loading UI when still in
     /// Loading after the tick (load may transition away mid-call).
     pub(in crate::cnc_game_engine) fn host_tick_loading_client(&mut self) -> Result<()> {
-        // Loading client residual.
+        // Loading client.
         // In loading: minimal updates, mainly for loading screen animations
         // C++ GameClient.cpp:560-565 — snow + Anim2D in every client state.
         self.host_update_cpp_snow_and_anim2d();
@@ -416,13 +416,13 @@ impl CnCGameEngine {
         Ok(())
     }
 
-    /// Paused-state client residual (camera/audio/UI; no logic tick).
+    /// Paused-state client (camera/audio/UI; no logic tick).
     pub(in crate::cnc_game_engine) fn host_tick_paused_client(
         &mut self,
         visual_dt: f32,
         dt: f32,
     ) {
-        // Paused client residual.
+        // Paused client.
         // In paused: update UI and camera, but not game logic
         // (matches C++ where TheGameLogic->isGamePaused() prevents update)
         // C++ GameClient.cpp:560-565 — snow + Anim2D still run while paused.
@@ -435,13 +435,13 @@ impl CnCGameEngine {
         }
     }
 
-    /// Endgame client residual (Victory/Defeat score screen).
+    /// Endgame client (Victory/Defeat score screen).
     pub(in crate::cnc_game_engine) fn host_tick_endgame_client(
         &mut self,
         visual_dt: f32,
         dt: f32,
     ) {
-        // Endgame client residual.
+        // Endgame client.
         // End-of-match screen: keep UI alive, game logic frozen.
         // C++ shows the score screen then transitions to Menu on user input.
         self.host_update_cpp_snow_and_anim2d();
@@ -452,7 +452,7 @@ impl CnCGameEngine {
         }
     }
 
-    /// InGame logic frame residual (host tick + shadow →
+    /// InGame logic frame (host tick + shadow →
     /// presentation finalize → client presentation shell).
     ///
     /// Couples GameWorld shadow when live, advances host logic (with retail FF /
@@ -462,8 +462,8 @@ impl CnCGameEngine {
         &mut self,
         dt: f32,
     ) -> Result<(), String> {
-        // InGame logic+presentation residual.
-        // Retail m_TiVOFastMode residual: extra logic steps while armed.
+        // InGame logic+presentation.
+        // Retail m_TiVOFastMode: extra logic steps while armed.
         // Seeking always runs whole 30 Hz simulation steps. Bound the batch
         // so input, rendering and cancellation are serviced on long jumps.
         let seeking = self.replay_seek_target.is_some() && self.game_logic.game_mode() == GameMode::Replay;
@@ -517,7 +517,7 @@ impl CnCGameEngine {
         // Prefer presentation freeze residual when a frame is installed.
         let time_frozen = self.presentation_or_boot_time_frozen();
         if !time_frozen {
-            // Hit SFX residual: prefer presentation audio events; legacy direct
+            // Hit SFX: prefer presentation audio events; legacy direct
             // Hit playback removed with dual CombatSystem step.
             let _ = dt;
         }
@@ -557,11 +557,11 @@ impl CnCGameEngine {
         Ok(())
     }
 
-    /// Host restart-mission residual.
+    /// Host restart-mission.
     ///
     /// Presentation freeze owns map/faction when installed; boot residual uses
     /// host probes. Starts a new match through `start_game_from_ui`.
-    /// Host restart-mission residual.
+    /// Host restart-mission.
     ///
     /// C++ `restartMissionMenu` (QuitMenu.cpp:211-216) re-posts MSG_NEW_GAME
     /// with gameMode / difficulty / rankPoints. Keep the last Challenge

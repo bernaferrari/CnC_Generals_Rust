@@ -545,7 +545,7 @@ impl GameLogic {
     ) {
         self.host_ambushes.clear_frame_events();
 
-        // C++ FadeIn residual: clear STEALTHED after FadeTime frames.
+        // C++ FadeIn: clear STEALTHED after FadeTime frames.
         let fade_due = self.host_ambushes.take_due_fade_clears(self.frame);
         for id in fade_due {
             if let Some(o) = self.objects.get_mut(&id) {
@@ -584,7 +584,7 @@ impl GameLogic {
                     None,
                     effects,
                 ) {
-                    // C++ CreateObject FadeIn residual: STEALTHED until FadeTime.
+                    // C++ CreateObject FadeIn: STEALTHED until FadeTime.
                     if crate::game_logic::host_ambush::AMBUSH_FADE_IN {
                         if let Some(o) = self.objects.get_mut(&id) {
                             o.set_status_stealthed(true);
@@ -592,7 +592,7 @@ impl GameLogic {
                         }
                         self.host_ambushes.schedule_fade_in(id, self.frame);
                     }
-                    // C++ DiesOnBadLand residual: drown on water/cliff spawn cell.
+                    // C++ DiesOnBadLand: drown on water/cliff spawn cell.
                     if crate::game_logic::host_ambush::AMBUSH_DIES_ON_BAD_LAND {
                         let (cliff, water) = self.sample_stun_surface_at(*pos);
                         if water || cliff {
@@ -956,7 +956,7 @@ impl GameLogic {
             target_position,
             frame,
         );
-        // C++ OCL_CreateSneakAttackTunnelStart residual (Start object, Lifetime 5000ms).
+        // C++ OCL_CreateSneakAttackTunnelStart (Start object, Lifetime 5000ms).
         let _ = self.spawn_sneak_attack_tunnel_start_with_effects(
             id,
             source_team,
@@ -966,7 +966,7 @@ impl GameLogic {
             effects,
         );
 
-        // C++ SuperweaponLaunched Sneak Attack EVA residual.
+        // C++ SuperweaponLaunched Sneak Attack EVA.
         self.try_eva_special_launched_misc_owned(source_owner_player_id, source_team, "sneak");
 
         self.queue_audio_event(
@@ -1025,7 +1025,7 @@ impl GameLogic {
 
         self.host_sneak_attacks.clear_frame_events();
 
-        // C++ Start FireWeaponUpdate multi-pulse residual (Small + 2× Big).
+        // C++ Start FireWeaponUpdate multi-pulse (Small + 2× Big).
         let due_pulses = self.host_sneak_attacks.take_due_shockwaves(self.frame);
         for pulse in due_pulses {
             let center = (pulse.target_position.x, pulse.target_position.z);

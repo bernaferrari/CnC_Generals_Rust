@@ -16,7 +16,7 @@
 // Shared residual helpers
 // ---------------------------------------------------------------------------
 
-/// C++ ProductionUpdateModuleData default MaxQueueEntries residual.
+/// C++ ProductionUpdateModuleData default MaxQueueEntries.
 pub const PRODUCTION_MAX_QUEUE_ENTRIES_DEEPEN: usize = 9;
 
 /// First authored `ProductionUpdate` behavior module on a receiving Object
@@ -74,9 +74,9 @@ pub(crate) fn authored_production_quantity_modifiers(
         .collect()
 }
 
-/// C++ ProductionUpdateModuleData default NumDoorAnimations residual.
+/// C++ ProductionUpdateModuleData default NumDoorAnimations.
 pub const PRODUCTION_NUM_DOOR_ANIMATIONS_DEFAULT: i32 = 0;
-/// C++ door open/wait/close / construction-complete duration defaults residual (frames).
+/// C++ door open/wait/close / construction-complete duration defaults (frames).
 pub const PRODUCTION_DOOR_OPENING_TIME_DEFAULT: u32 = 0;
 pub const PRODUCTION_DOOR_WAIT_OPEN_TIME_DEFAULT: u32 = 0;
 pub const PRODUCTION_DOOR_CLOSING_TIME_DEFAULT: u32 = 0;
@@ -131,9 +131,9 @@ pub fn transform_model_exit_offset(
     producer_pos + f * lx + right * ly + glam::Vec3::Y * lz
 }
 
-/// C++ CONSTRUCTION_COMPLETE residual (BuildAssistant.h / Object construction percent).
+/// C++ CONSTRUCTION_COMPLETE (BuildAssistant.h / Object construction percent).
 pub const CONSTRUCTION_COMPLETE_PERCENT: i32 = -1;
-/// C++ sell construction percent residual (BuildAssistant sell −50).
+/// C++ sell construction percent (BuildAssistant sell −50).
 pub const CONSTRUCTION_SELL_PERCENT: i32 = -50;
 
 /// Convert host/GW 0–1 fraction to C++ construction percent (0–100, −1 complete, −50 sell).
@@ -732,28 +732,28 @@ pub const LOCAL_LEGAL_NO_ENEMY_OBJECT_OVERLAP: u32 = 0x0000_0020;
 pub const LOCAL_LEGAL_IGNORE_STEALTHED: u32 = 0x0000_0040;
 pub const LOCAL_LEGAL_FAIL_STEALTHED_WITHOUT_FEEDBACK: u32 = 0x0000_0080;
 
-/// Retail GameData.ini SellPercentage residual (50%; C++ GlobalData ctor default 1.0).
+/// Retail GameData.ini SellPercentage (50%; C++ GlobalData ctor default 1.0).
 pub const SELL_PERCENTAGE: f32 = 0.5;
 
-/// Whether buildable status allows human player residual (Player / ControlBar).
+/// Whether buildable status allows human player (Player / ControlBar).
 #[inline]
 pub fn buildable_status_allows_human(status: u32) -> bool {
     matches!(status, BSTATUS_YES | BSTATUS_IGNORE_PREREQUISITES)
 }
 
-/// Sell refund residual (cost × SellPercentage, floor).
+/// Sell refund (cost × SellPercentage, floor).
 #[inline]
 pub fn sell_refund(cost: u32) -> u32 {
     ((cost as f32) * SELL_PERCENTAGE).floor() as u32
 }
 
-/// Default structure placement clearance residual (world units).
+/// Default structure placement clearance (world units).
 ///
 /// Simplified vs full GeometryInfo geomCollidesWithGeom matrix — enough to
 /// reject stacking buildings on the same pad (LBC_OBJECTS_IN_THE_WAY).
 pub const STRUCTURE_PLACE_CLEARANCE: f32 = 40.0;
 
-/// C++ BuildAssistant LBC_OBJECTS_IN_THE_WAY residual (simplified circle test).
+/// C++ BuildAssistant LBC_OBJECTS_IN_THE_WAY (simplified circle test).
 ///
 /// Returns true when `place_pos` is too close to an existing living structure
 /// (or immobile). Units/mobile objects do not block residual placement.
@@ -843,8 +843,8 @@ pub fn footprint_height_delta(samples: &[f32]) -> f32 {
     hi - lo
 }
 
-/// C++ CELLSHROUD_CLEAR residual: only fully visible cells allow build placement.
-/// Fogged/Hidden both fail the SHROUD_REVEALED option residual.
+/// C++ CELLSHROUD_CLEAR: only fully visible cells allow build placement.
+/// Fogged/Hidden both fail the SHROUD_REVEALED option.
 pub fn cell_shroud_blocks_build(is_clear: bool) -> bool {
     !is_clear
 }
@@ -889,7 +889,7 @@ pub const PREREQ_SAMPLE_TABLE: &[PrereqSampleRow] = &[
         prereq_objects: &["AmericaWarFactory", "AmericaAirfield"],
         or_chain: true, // OR residual sample (either facility unlocks)
     },
-    // Superweapon structure Prerequisites residual (FactionBuilding.ini).
+    // Superweapon structure Prerequisites (FactionBuilding.ini).
     PrereqSampleRow {
         unit: "AmericaParticleCannonUplink",
         prereq_objects: &["AmericaStrategyCenter"],
@@ -905,7 +905,7 @@ pub const PREREQ_SAMPLE_TABLE: &[PrereqSampleRow] = &[
         prereq_objects: &["ChinaPropagandaCenter"],
         or_chain: false,
     },
-    // Intermediate tech buildings residual (FactionBuilding.ini Prerequisites).
+    // Intermediate tech buildings (FactionBuilding.ini Prerequisites).
     PrereqSampleRow {
         unit: "GLAPalace",
         prereq_objects: &["GLAArmsDealer"],
@@ -972,7 +972,7 @@ pub const COMMAND_OPTION_SINGLE_USE_COMMAND: u32 = 0x0002_0000;
 
  // contextmode
 
-/// C++ MAX_BUILD_QUEUE_BUTTONS residual.
+/// C++ MAX_BUILD_QUEUE_BUTTONS.
 pub const MAX_BUILD_QUEUE_BUTTONS_RESIDUAL: usize = 9;
 
 #[cfg(test)]

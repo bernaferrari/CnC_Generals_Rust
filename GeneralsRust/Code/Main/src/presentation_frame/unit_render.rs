@@ -175,7 +175,7 @@ pub struct UnitRenderInput {
     pub topple_dir_y: f32,
     /// Local collapse or impact tilt in radians.
     pub local_lean: [f32; 2],
-    /// C++ `Drawable::setShadowsEnabled` residual (false while toppling).
+    /// C++ `Drawable::setShadowsEnabled` (false while toppling).
     pub shadows_enabled: bool,
     /// Template `Shadow` bits (C++ `ObjectShadowType`).
     pub shadow_type_bits: u32,
@@ -185,9 +185,9 @@ pub struct UnitRenderInput {
     pub shadow_ground_y: f32,
     /// Resolved alongside the visible model, before any render pass runs.
     pub(crate) shadow: UnitShadow,
-    /// C++ `Drawable::m_terrainDecalType` residual.
+    /// C++ `Drawable::m_terrainDecalType`.
     pub terrain_decal_type: u8,
-    /// C++ `Drawable::setTerrainDecalSize` residual (major axis).
+    /// C++ `Drawable::setTerrainDecalSize` (major axis).
     pub terrain_decal_size: f32,
     /// C++ `Drawable::m_decalOpacity` after fade LERP.
     pub terrain_decal_opacity: f32,
@@ -220,9 +220,9 @@ pub struct UnitRenderInput {
     pub attacking: bool,
     pub is_firing_weapon: bool,
     pub is_aiming_weapon: bool,
-    /// Active weapon slot residual (0=A,1=B,2=C).
+    /// Active weapon slot (0=A,1=B,2=C).
     pub active_weapon_slot: u8,
-    /// WeaponFireStatus ordinal residual.
+    /// WeaponFireStatus ordinal.
     pub weapon_fire_status: u8,
     /// Panicking residual.
     pub is_panicking: bool,
@@ -234,43 +234,43 @@ pub struct UnitRenderInput {
     pub weapon_crate_upgrade: u8,
     /// Armor crate upgrade level 0/1/2.
     pub armor_crate_upgrade: u8,
-    /// Enemy-near model residual.
+    /// Enemy-near model.
     pub enemy_near: bool,
-    /// ARMED model residual.
+    /// ARMED model.
     pub armed: bool,
-    /// Shockwave airborne residual.
+    /// Shockwave airborne.
     pub shock_was_airborne: bool,
-    /// Shock allow bounce residual.
+    /// Shock allow bounce.
     pub shock_allow_bounce: bool,
-    /// Shock grounded-once residual.
+    /// Shock grounded-once.
     pub shock_grounded_once: bool,
     /// Shock stun frames remaining.
     pub shock_stun_frames: u32,
-    /// Power plant rods extended residual.
+    /// Power plant rods extended.
     pub power_plant_rods_extended: bool,
-    /// Power plant rods done frame residual.
+    /// Power plant rods done frame.
     pub power_plant_rods_done_frame: u32,
-    /// Jet slow-death active residual.
+    /// Jet slow-death active.
     pub jet_slow_death_active: bool,
-    /// Animation steering turn anim ordinal residual.
+    /// Animation steering turn anim ordinal.
     pub anim_steer_turn: u8,
     /// Body damage ordinal for mesh variant resolve (0..3).
     pub body_damage_state: u8,
-    /// C++ TINT_STATUS_POISONED residual.
+    /// C++ TINT_STATUS_POISONED.
     pub poison_tinted: bool,
-    /// C++ DefectionHelper flash residual.
+    /// C++ DefectionHelper flash.
     pub defector_flash: bool,
-    /// C++ OBJECT_STATUS_DEPLOYED residual.
+    /// C++ OBJECT_STATUS_DEPLOYED.
     pub is_deployed: bool,
-    /// Structure radar dish active residual.
+    /// Structure radar dish active.
     pub radar_active: bool,
-    /// Radar extend animation complete residual.
+    /// Radar extend animation complete.
     pub radar_extend_complete: bool,
-    /// C++ effectively stealthed residual (stealthed && !detected && !disguised).
+    /// C++ effectively stealthed (stealthed && !detected && !disguised).
     pub effectively_stealthed: bool,
-    /// Structure under construction residual.
+    /// Structure under construction.
     pub under_construction: bool,
-    /// Construction progress 0..1 residual.
+    /// Construction progress 0..1.
     pub construction_percent: f32,
     /// C++ `GeometryInfo::getMaxHeightAbovePosition` frozen for construction sink.
     pub max_height_above_position: f32,
@@ -279,11 +279,11 @@ pub struct UnitRenderInput {
     pub disguised: bool,
     /// Disguise template name for mesh key swap.
     pub disguise_as_template: Option<String>,
-    /// Structure occupant count residual (garrisoned model bit).
+    /// Structure occupant count (garrisoned model bit).
     pub occupant_count: u16,
-    /// Host AI state ordinal residual (Docked=12, Docking=18, ...).
+    /// Host AI state ordinal (Docked=12, Docking=18, ...).
     pub ai_state_ordinal: u8,
-    /// Combat cycle rider slot residual (1-based).
+    /// Combat cycle rider slot (1-based).
     pub combat_cycle_rider: u8,
     /// Container id when this unit is inside another object.
     pub contained_by: Option<ObjectId>,
@@ -293,7 +293,7 @@ pub struct UnitRenderInput {
     pub using_ability: bool,
     /// airborne_target residual (air unit identity).
     pub airborne_target: bool,
-    /// Presentation object type for jet exhaust residual.
+    /// Presentation object type for jet exhaust.
     pub object_type: PresentationObjectType,
     /// Velocity residual for jet exhaust when moving.
     pub velocity: Vec3,
@@ -302,23 +302,23 @@ pub struct UnitRenderInput {
     pub veterancy: PresentationVeterancy,
     /// Over-water residual for mesh model-condition.
     pub over_water: bool,
-    /// Terrain cell cliff residual.
+    /// Terrain cell cliff.
     pub cell_is_cliff: bool,
-    /// Terrain cell underwater residual.
+    /// Terrain cell underwater.
     pub cell_is_underwater: bool,
     /// Any host disable residual that blocks acting (stun pose).
     pub disabled: bool,
     /// Second-life residual.
     pub second_life: bool,
-    /// Front crushed residual.
+    /// Front crushed.
     pub front_crushed: bool,
-    /// Back crushed residual.
+    /// Back crushed.
     pub back_crushed: bool,
-    /// USER_1 model residual.
+    /// USER_1 model.
     pub user_1: bool,
-    /// USER_2 model residual.
+    /// USER_2 model.
     pub user_2: bool,
-    /// Parachute open residual (with parachuting => freefall when false).
+    /// Parachute open (with parachuting => freefall when false).
     pub parachute_open: bool,
     /// World snow residual stamped into mesh model-condition.
     pub world_is_snow: bool,
@@ -331,19 +331,19 @@ pub struct UnitRenderInput {
     pub world_is_night: bool,
     /// Captured residual for CAPTURED model-condition.
     pub captured: bool,
-    /// Power plant overcharge residual.
+    /// Power plant overcharge.
     pub overcharge_enabled: bool,
     /// Death type name residual for burned/aflame pose.
     pub death_type_name: String,
-    /// Continuous-fire level residual (0 slow / 1 mean / 2 fast).
+    /// Continuous-fire level (0 slow / 1 mean / 2 fast).
     pub continuous_fire_level: u8,
     /// Prone residual.
     pub prone: bool,
-    /// Weapons jammed residual.
+    /// Weapons jammed.
     pub jammed: bool,
     /// destroyed/dying residual.
     pub destroyed: bool,
-    /// Continuous-fire coast-until frame for reload residual.
+    /// Continuous-fire coast-until frame for reload.
     pub continuous_fire_coast_until_frame: u32,
     /// Presentation logic frame for coast comparison.
     pub logic_frame: u32,
@@ -372,7 +372,7 @@ pub struct UnitRenderInput {
     /// Frozen direct-object C++ shroud facts.  Renderer code receives this
     /// owned input and must not derive an ordinal status from FOW alpha.
     pub drawable_shroud: PresentationDrawableShroudFacts,
-    /// C++ SubObjectsUpgrade show/hide residual (Bombload / BombWing).
+    /// C++ SubObjectsUpgrade show/hide (Bombload / BombWing).
     /// Applied after INI ConditionState so disguise-reveal restore wins last.
     pub sub_object_visibility: crate::game_logic::host_sub_objects_upgrade::HostSubObjectVisibility,
 }
@@ -1041,7 +1041,7 @@ impl UnitRenderInput {
     }
 
     /// Ensure combat motion flags are present in model-condition bits.
-    /// Also stamp production-door phase bits for structure mesh residual.
+    /// Also stamp production-door phase bits for structure mesh.
     /// Stamp deployed + radar dish model-condition residual bits.
     /// Stamp construction scaffold model-condition residual bits.
     /// Stamp GARRISONED model-condition residual when occupied.
@@ -1054,7 +1054,7 @@ impl UnitRenderInput {
     /// Stamp BURNED / AFLAME / SPECIAL_CHEERING / CARRYING residual bits.
     /// Stamp CONTINUOUS_FIRE_* / PRONE / PREATTACK_A / TURRET_ROTATE residual bits.
     /// Stamp JAMMED / DYING / RELOADING_A / PACKING / UNPACKING residual bits.
-    /// Stamp RAISING_FLAG from is_surrendered residual.
+    /// Stamp RAISING_FLAG from is_surrendered.
     pub fn model_condition_bits_with_combat_flags(&self) -> u128 {
         super::draw_conditions::DrawConditionFacts {
             active_weapon_slot: WeaponSlotType::from_u32(u32::from(self.active_weapon_slot))
@@ -1132,7 +1132,7 @@ impl UnitRenderInput {
         let base = crate::game_logic::host_saboteur::selection_flash_intensity(
             self.selection_flash_remaining,
         );
-        // Defector cover flash forces full white selection flash residual.
+        // Defector cover flash forces full white selection flash.
         if self.defector_flash {
             base.max(1.0)
         } else {

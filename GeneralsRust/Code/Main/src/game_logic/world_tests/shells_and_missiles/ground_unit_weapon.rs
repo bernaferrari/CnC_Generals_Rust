@@ -310,7 +310,7 @@ fn helix_minigun_intended_only() {
         e.health.maximum = 100.0;
         e.template_mut().armor = 0.0;
     }
-    // Splash / non-intended neighbor outside intended-only residual.
+    // Splash / non-intended neighbor outside intended-only.
     let neighbor_id = game_logic
         .create_object("TestTank", Team::GLA, Vec3::new(55.0, 0.0, 0.0))
         .expect("neighbor");
@@ -380,7 +380,7 @@ fn battle_drone_attach_fire_and_repair() {
     ensure_test_tank_template(&mut game_logic);
     ensure_test_infantry_template(&mut game_logic);
 
-    // Humvee master residual.
+    // Humvee master.
     let mut humvee_tpl = crate::game_logic::ThingTemplate::new("AmericaVehicleHumvee");
     humvee_tpl.set_primary_weapon_name("HumveeGun");
     humvee_tpl
@@ -396,7 +396,7 @@ fn battle_drone_attach_fire_and_repair() {
         .create_object("AmericaVehicleHumvee", Team::USA, Vec3::new(0.0, 0.0, 0.0))
         .expect("humvee");
 
-    // Damage master below 60% for repair residual.
+    // Damage master below 60% for repair.
     {
         let m = game_logic.host_object_mut(master_id).unwrap();
         m.internal_change_health(-m.health.maximum * 0.60);

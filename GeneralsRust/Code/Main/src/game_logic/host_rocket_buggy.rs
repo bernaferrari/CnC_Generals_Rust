@@ -1,4 +1,4 @@
-//! Host GLA Rocket Buggy residual (long-range rockets + infantry scatter splash).
+//! Host GLA Rocket Buggy (long-range rockets + infantry scatter splash).
 //!
 //! - Spawns with `BuggyRocketWeapon` primary (AttackRange 300, MinRange 50).
 //! - Clip residual: 6 rockets base; `Upgrade_GLABuggyAmmo` → 12 (clip size residual).

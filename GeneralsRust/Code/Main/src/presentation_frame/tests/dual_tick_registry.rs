@@ -183,7 +183,7 @@ fn shipped_hud_consumer_uses_snapshot_owned_fields() {
 
 #[test]
 fn dual_tick_build_and_apply_after_logic_step_seeds_hud() {
-    // Map-load / skirmish residual: after authority advances, presentation must
+    // Map-load / skirmish: after authority advances, presentation must
     // seed HUD resources + selection without re-borrowing live objects later.
     let mut logic = GameLogic::new();
     let cfg = golden_skirmish_config("DualTickHud");
@@ -609,7 +609,7 @@ fn presentation_world_env_freezes_bounds_and_map_name() {
     let (a, b) = logic.world_bounds();
     assert_eq!(snap.world_env.world_min, [a.x, a.y, a.z]);
     assert_eq!(snap.world_env.world_max, [b.x, b.y, b.z]);
-    // Shell bypass matches frozen flag used by render execute residual.
+    // Shell bypass matches frozen flag used by render execute.
     assert_eq!(snap.fow_shell_bypass, logic.isInShellGame());
     assert_eq!(snap.in_replay_game, logic.isInReplayGame());
     let sig = snap.world_env.prewarm_signature(snap.fow_shell_bypass);

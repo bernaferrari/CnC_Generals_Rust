@@ -9,7 +9,7 @@ use game_engine::common::random_value::RandomState as CommonRandomState;
 /// Multiplication factor matching C++ `theMultFactor` (1 / (2^32 - 1)).
 pub const MULT_FACTOR: f32 = 1.0 / 4_294_967_295.0;
 
-/// Retail AutoDepositUpdate structure scatter half-width scale residual (radius * 0.3).
+/// Retail AutoDepositUpdate structure scatter half-width scale (radius * 0.3).
 #[cfg(test)]
 pub const STRUCTURE_SCATTER_SCALE: f32 = 0.3;
 

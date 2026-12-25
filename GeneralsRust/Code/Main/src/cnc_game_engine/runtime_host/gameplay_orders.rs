@@ -175,7 +175,7 @@ impl CnCGameEngine {
                     // producer still alive.
                     // Producer still-alive honesty via presentation identity
                     // (boot residual without frame: fail-closed false).
-                    // Presentation-or-boot alive residual.
+                    // Presentation-or-boot alive.
                     if self.presentation_or_boot_object_alive(pid) {
                         ok = Some((pid, name.to_string()));
                         break 'outer;

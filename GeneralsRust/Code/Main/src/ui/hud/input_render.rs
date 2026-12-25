@@ -9,7 +9,7 @@ impl GameHUD {
             return None;
         }
 
-        // C++ right-click cancels structure placement residual.
+        // C++ right-click cancels structure placement.
         if button == MouseButton::Right
             && self
                 .construction_panel
@@ -252,7 +252,7 @@ impl Interactive for GameHUD {
     }
 
     fn handle_key_press(&mut self, key: KeyCode) -> bool {
-        // C++ Escape cancels structure placement residual.
+        // C++ Escape cancels structure placement.
         if key == KeyCode::Escape
             && self
                 .construction_panel

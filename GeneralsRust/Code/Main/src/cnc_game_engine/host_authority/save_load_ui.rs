@@ -695,7 +695,7 @@ impl CnCGameEngine {
         // place. The accepted swap chooses the loading screen from the save.
         let prior_state = self.current_state;
 
-        // Headless host residual: skip load-screen SFX / GPU rebinds that block the
+        // Headless host: skip load-screen SFX / GPU rebinds that block the
         // control loop for many seconds after snapshot restore.
         let headless_host = self.runtime_host_headless;
 

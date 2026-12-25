@@ -1,4 +1,4 @@
-//! Host EMP Pulse DeliverPayload residual (China cargo plane + bomb).
+//! Host EMP Pulse DeliverPayload (China cargo plane + bomb).
 //!
 //! C++: `SUPERWEAPON_EMPPulse` DeliverPayload
 //! Transport=`ChinaJetCargoPlane`, Payload=`EMPPulseBomb` ×1,

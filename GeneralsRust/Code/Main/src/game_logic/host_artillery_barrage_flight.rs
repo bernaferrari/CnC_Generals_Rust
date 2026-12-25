@@ -227,7 +227,7 @@ impl HostArtilleryBarrageFlightData {
         self.map_max.x > self.map_min.x && self.map_max.z > self.map_min.z
     }
 
-    /// C++ DeliveringState `isCloseEnoughToTarget` residual (live band):
+    /// C++ DeliveringState `isCloseEnoughToTarget` (live band):
     /// authored DeliveryDistance 250, PreOpenDistance 0; inbound expands the
     /// allowed band to the sum.
     pub fn in_delivery_band(&mut self, pos: Vec3) -> bool {

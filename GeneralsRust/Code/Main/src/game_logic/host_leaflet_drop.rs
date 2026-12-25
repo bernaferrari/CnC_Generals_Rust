@@ -10,7 +10,7 @@
 //!   so the Delay field never produces a later cloud or walk-in pulse in retail.
 //!
 //! Residual pack (retail SpecialPower.ini / WeaponObjects.ini / OCL):
-//! - Special power residual: SuperweaponLeafletDrop ReloadTime **300000**ms → **9000**f,
+//! - Special power: SuperweaponLeafletDrop ReloadTime **300000**ms → **9000**f,
 //!   RadiusCursor **110**, ViewObjectDuration **30000**ms → **900**f / Range **250**,
 //!   RequiredScience **SCIENCE_LeafletDrop**, SharedSyncedTimer **Yes**.
 //! - Container residual: Delay **2500**ms → **75**f, DisabledDuration **20000**ms → **600**f,
@@ -23,7 +23,7 @@ use glam::Vec3;
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
 
-/// Retail SuperweaponLeafletDrop RadiusCursorRadius residual (= 110).
+/// Retail SuperweaponLeafletDrop RadiusCursorRadius (= 110).
 /// Also matches LeafletContainer LeafletDropBehavior AffectRadius = 110.0.
 pub const HOST_LEAFLET_RADIUS: f32 = 110.0;
 
@@ -37,21 +37,21 @@ pub const LEAFLET_DISABLED_DURATION_MS: u32 = 20_000;
 /// DISABLED_EMP residual duration after leaflets hit.
 pub const LEAFLET_DISABLED_DURATION_FRAMES: u32 = (LEAFLET_DISABLED_DURATION_MS * 30) / 1000;
 
-/// Retail SuperweaponLeafletDrop ReloadTime residual (msec).
+/// Retail SuperweaponLeafletDrop ReloadTime (msec).
 pub const LEAFLET_RELOAD_MS: u32 = 300_000;
 /// ViewObjectDuration 30000ms → 900 frames.
 pub const LEAFLET_VIEW_OBJECT_DURATION_FRAMES: u32 = 900;
-/// Retail ViewObjectRange residual.
+/// Retail ViewObjectRange.
 pub const LEAFLET_VIEW_OBJECT_RANGE: f32 = 250.0;
-/// Retail AmericaJetB52 transport residual.
+/// Retail AmericaJetB52 transport.
 pub const LEAFLET_TRANSPORT: &str = "AmericaJetB52";
-/// Retail OCL Payload residual.
+/// Retail OCL Payload.
 pub const LEAFLET_CONTAINER_OBJECT: &str = "LeafletContainer";
-/// Retail DeliveryDistance residual.
+/// Retail DeliveryDistance.
 pub const LEAFLET_DELIVERY_DISTANCE: f32 = 160.0;
-/// Retail SUPERWEAPON_LeafletDrop DeliveryDecalRadius residual (America B52 peel).
+/// Retail SUPERWEAPON_LeafletDrop DeliveryDecalRadius (America B52 peel).
 pub const LEAFLET_DECAL_RADIUS: f32 = 100.0;
-/// Retail LeafletDropBehavior LeafletFXParticleSystem residual.
+/// Retail LeafletDropBehavior LeafletFXParticleSystem.
 #[cfg(test)]
 pub const LEAFLET_FX_PARTICLE: &str = "LeafletParticles1";
 
@@ -85,7 +85,7 @@ pub(crate) fn leaflet_fx_particle_name(
         .map(str::to_owned)
 }
 
-/// Activate audio residual (SoundEffects.ini LeafletDrop).
+/// Activate audio (SoundEffects.ini LeafletDrop).
 pub const LEAFLET_ACTIVATE_AUDIO: &str = "LeafletDrop";
 
 /// Runtime tuning read from the admitted LeafletDropBehavior module.
@@ -149,15 +149,15 @@ pub(crate) fn leaflet_behavior_tuning(
     })
 }
 
-/// Impact / disable audio residual (SoundEffects.ini LeafletDropEffect).
+/// Impact / disable audio (SoundEffects.ini LeafletDropEffect).
 pub const LEAFLET_IMPACT_AUDIO: &str = "LeafletDropEffect";
 
 /// Host residual leaflet-drop kind.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum HostLeafletDropKind {
-    /// USA SPECIAL_LEAFLET_DROP / SuperweaponLeafletDrop residual.
+    /// USA SPECIAL_LEAFLET_DROP / SuperweaponLeafletDrop.
     UsaLeafletDrop,
-    /// USA Airforce Early EARLY_SPECIAL_LEAFLET_DROP residual (same delay/radius/reload).
+    /// USA Airforce Early EARLY_SPECIAL_LEAFLET_DROP (same delay/radius/reload).
     UsaEarlyLeafletDrop,
 }
 
@@ -187,7 +187,7 @@ impl HostLeafletDropKind {
         }
     }
 
-    /// DISABLED_EMP duration frames residual.
+    /// DISABLED_EMP duration frames.
     pub fn disabled_duration_frames(self) -> u32 {
         match self {
             HostLeafletDropKind::UsaLeafletDrop | HostLeafletDropKind::UsaEarlyLeafletDrop => {
@@ -289,7 +289,7 @@ pub struct HostLeafletDropRegistry {
     pub disable_count: u32,
     /// C++ AmericaJetB52 DeliverPayload residual counters.
     pub transports_spawned: u32,
-    /// C++ LeafletContainer payload drops residual.
+    /// C++ LeafletContainer payload drops.
     pub containers_dropped: u32,
     /// C++ `LeafletDropBehavior::m_fxFired` — attach LeafletFX once per container.
     fx_attached: HashSet<u32>,

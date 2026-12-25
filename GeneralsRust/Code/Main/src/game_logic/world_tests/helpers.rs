@@ -963,7 +963,7 @@ pub(super) fn test_observed_damage_to(
 }
 
 // -----------------------------------------------------------------------
-// Bomb Truck disguise residual (SpecialAbilityDisguiseAsVehicle)
+// Bomb Truck disguise (SpecialAbilityDisguiseAsVehicle)
 // Fail-closed: not full StealthUpdate transition opacity / model swap.
 // -----------------------------------------------------------------------
 
@@ -1038,7 +1038,7 @@ pub(super) fn advance_disguise_reveal_halfpoint(game_logic: &mut GameLogic, ids:
 /// Residual: DisguiseAsVehicle on bomb truck → DISGUISED + stealthed,
 /// apparent team for enemies = disguise team; auto-target skips same-team.
 // -----------------------------------------------------------------------
-// China Helix NapalmBomb special ability residual
+// China Helix NapalmBomb special ability
 // Fail-closed: not full SpecialObject fall / Firestorm expand animation.
 // -----------------------------------------------------------------------
 

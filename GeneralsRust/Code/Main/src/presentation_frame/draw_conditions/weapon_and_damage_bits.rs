@@ -35,7 +35,7 @@ impl DrawConditionFacts {
         if self.jet_slow_death_active {
             bits |= 1u128 << crate::game_logic::host_enum_table_residual::jetafterburner_model_bit();
         }
-        // AnimationSteeringUpdate CENTER/LEFT/RIGHT turn model-condition residual.
+        // AnimationSteeringUpdate CENTER/LEFT/RIGHT turn model-condition.
         {
             use crate::game_logic::host_enum_table_residual::{
                 center_to_left_model_bit, center_to_right_model_bit, left_to_center_model_bit,
@@ -77,7 +77,7 @@ impl DrawConditionFacts {
             // -> RIDER1+RIDER3), never RIDER1..n contiguously from occupant
             // count, and ordinary transports never raise RIDER bits at all.
         }
-        // Body-damage / disguised / stunned model-condition residual.
+        // Body-damage / disguised / stunned model-condition.
         {
             use crate::game_logic::host_enum_table_residual::{disguised_model_bit, stunned_model_bit};
             use generals_sim::object::BodyDamageType;

@@ -60,7 +60,7 @@ fn damaged_can_be_repulsed_sets_temporary_repulsor() {
         assert!(o.status.repulsor, "damaged civ must flag REPULSOR");
         assert_eq!(o.repulsor_until_frame, 60);
     }
-    // Helper clear after 2 seconds residual (countdown).
+    // Helper clear after 2 seconds (countdown).
     if let Some(o) = logic.objects.get_mut(&id) {
         for _ in 0..59 {
             o.tick_repulsor_status(0);

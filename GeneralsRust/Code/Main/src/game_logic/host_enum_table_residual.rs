@@ -29,7 +29,7 @@ pub const DAMAGE_TYPE_BIT_NAME_LIST: &[&str] = &generals_sim::damage::DAMAGE_TYP
 
 pub const DAMAGE_NUM_TYPES: u32 = generals_sim::damage::DAMAGE_TYPE_COUNT as u32;
 
-/// Lookup DamageType bit-name index residual.
+/// Lookup DamageType bit-name index.
 pub fn damage_type_bit_name_index(name: &str) -> Option<usize> {
     DAMAGE_TYPE_BIT_NAME_LIST
         .iter()
@@ -44,7 +44,7 @@ pub const DEATH_TYPE_NAME_LIST: &[&str] = &generals_sim::damage::DEATH_TYPE_NAME
 
 pub const DEATH_NUM_TYPES: u32 = generals_sim::damage::DEATH_TYPE_COUNT as u32;
 
-/// Lookup DeathType name index residual.
+/// Lookup DeathType name index.
 pub fn death_type_name_index(name: &str) -> Option<usize> {
     DEATH_TYPE_NAME_LIST
         .iter()
@@ -145,7 +145,7 @@ pub fn host_model_condition_has(bits: u128, bit: u32) -> bool {
 #[cfg(test)]
 pub const MODELCONDITION_COUNT: u32 = 117;
 
-/// Ordered C++ `ModelConditionFlags::s_bitNameList` residual (ALLOW_SURRENDER off).
+/// Ordered C++ `ModelConditionFlags::s_bitNameList` (ALLOW_SURRENDER off).
 ///
 /// SURRENDER is not present between SOLD and RAPPELLING in retail ZH builds.
 pub const MODEL_CONDITION_BIT_NAME_LIST: &[&str] = &[
@@ -269,17 +269,17 @@ pub const MODEL_CONDITION_BIT_NAME_LIST: &[&str] = &[
     "DISGUISED",
 ];
 
-/// C++ MODELCONDITION_CONTINUOUS_FIRE_* ordinal residual (ALLOW_SURRENDER off).
+/// C++ MODELCONDITION_CONTINUOUS_FIRE_* ordinal (ALLOW_SURRENDER off).
 #[cfg(test)]
 pub const MODELCONDITION_CONTINUOUS_FIRE_SLOW: u32 = 84;
-/// C++ MODELCONDITION_CONTINUOUS_FIRE_MEAN residual.
+/// C++ MODELCONDITION_CONTINUOUS_FIRE_MEAN.
 #[cfg(test)]
 pub const MODELCONDITION_CONTINUOUS_FIRE_MEAN: u32 = 85;
-/// C++ MODELCONDITION_CONTINUOUS_FIRE_FAST residual.
+/// C++ MODELCONDITION_CONTINUOUS_FIRE_FAST.
 #[cfg(test)]
 pub const MODELCONDITION_CONTINUOUS_FIRE_FAST: u32 = 86;
 
-/// Lookup ModelCondition bit-name index residual.
+/// Lookup ModelCondition bit-name index.
 
 /// C++ MODELCONDITION_CONSTRUCTION_COMPLETE residual bit index from name table.
 pub fn construction_complete_model_bit() -> u32 {
@@ -827,11 +827,11 @@ pub fn model_condition_bit_name_index(name: &str) -> Option<usize> {
 // WeaponBonus residual table (Weapon.h TheWeaponBonusNames; ALLOW_DEMORALIZE off)
 // ---------------------------------------------------------------------------
 
-/// C++ `WEAPONBONUSCONDITION_COUNT` residual (ALLOW_DEMORALIZE off).
+/// C++ `WEAPONBONUSCONDITION_COUNT` (ALLOW_DEMORALIZE off).
 #[cfg(test)]
 pub const WEAPONBONUSCONDITION_COUNT: u32 = 27;
 
-/// Ordered C++ `TheWeaponBonusNames` residual (ALLOW_DEMORALIZE off → DEMORALIZED_OBSOLETE).
+/// Ordered C++ `TheWeaponBonusNames` (ALLOW_DEMORALIZE off → DEMORALIZED_OBSOLETE).
 pub const WEAPON_BONUS_CONDITION_NAME_LIST: &[&str] = &[
     "GARRISONED",
     "HORDE",
@@ -894,7 +894,7 @@ pub const WEAPON_BONUS_SOLO_AI_NORMAL_ORDINAL: u32 = 20;
 #[cfg(test)]
 pub const WEAPON_BONUS_SOLO_AI_HARD_ORDINAL: u32 = 21;
 
-/// Lookup WeaponBonus condition name index residual.
+/// Lookup WeaponBonus condition name index.
 pub fn weapon_bonus_condition_name_index(name: &str) -> Option<usize> {
     WEAPON_BONUS_CONDITION_NAME_LIST
         .iter()
@@ -905,7 +905,7 @@ pub fn weapon_bonus_condition_name_index(name: &str) -> Option<usize> {
 // ObjectStatus / StatusBits residual table (ObjectStatusTypes.cpp)
 // ---------------------------------------------------------------------------
 
-/// C++ `OBJECT_STATUS_COUNT` residual (ObjectStatusTypes.h).
+/// C++ `OBJECT_STATUS_COUNT` (ObjectStatusTypes.h).
 pub const OBJECT_STATUS_COUNT: u32 = 45;
 
 pub use generals_game_domain::object_status::{
@@ -1532,7 +1532,7 @@ mod tests {
 /// C++ `KINDOF_COUNT` residual with ALLOW_SURRENDER off (KindOf.h).
 pub const KINDOF_COUNT: u32 = 116;
 
-/// Ordered C++ `KindOfMaskType::s_bitNameList` residual (excluding trailing NULL).
+/// Ordered C++ `KindOfMaskType::s_bitNameList` (excluding trailing NULL).
 ///
 /// PRISON / COLLECTS_PRISON_BOUNTY / POW_TRUCK / CAN_SURRENDER are ifdef'd out
 /// under ALLOW_SURRENDER (off for retail ZH).
@@ -1689,7 +1689,7 @@ pub const KINDOF_EMP_HARDENED: u32 = 112;
 /// C++ KINDOF_IGNORE_DOCKING_BONES residual ordinal (last).
 pub const KINDOF_IGNORE_DOCKING_BONES: u32 = 115;
 
-/// Lookup KindOf bit-name index residual.
+/// Lookup KindOf bit-name index.
 pub fn kindof_bit_name_index(name: &str) -> Option<usize> {
     KINDOF_BIT_NAME_LIST
         .iter()
@@ -1700,10 +1700,10 @@ pub fn kindof_bit_name_index(name: &str) -> Option<usize> {
 // WeaponSlot residual table (WeaponSet.h TheWeaponSlotTypeNames)
 // ---------------------------------------------------------------------------
 
-/// C++ `WEAPONSLOT_COUNT` residual (GameType.h).
+/// C++ `WEAPONSLOT_COUNT` (GameType.h).
 pub const WEAPONSLOT_COUNT: u32 = 3;
 
-/// Ordered C++ `TheWeaponSlotTypeNames` residual (PRIMARY/SECONDARY/TERTIARY).
+/// Ordered C++ `TheWeaponSlotTypeNames` (PRIMARY/SECONDARY/TERTIARY).
 #[cfg(test)]
 pub const WEAPON_SLOT_TYPE_NAME_LIST: &[&str] = &["PRIMARY", "SECONDARY", "TERTIARY"];
 
@@ -1714,7 +1714,7 @@ pub const SECONDARY_WEAPON: u32 = 1;
 /// C++ TERTIARY_WEAPON residual ordinal.
 pub const TERTIARY_WEAPON: u32 = 2;
 
-/// Lookup WeaponSlotType name index residual.
+/// Lookup WeaponSlotType name index.
 #[cfg(test)]
 pub fn weapon_slot_type_name_index(name: &str) -> Option<usize> {
     WEAPON_SLOT_TYPE_NAME_LIST
@@ -1726,10 +1726,10 @@ pub fn weapon_slot_type_name_index(name: &str) -> Option<usize> {
 // Veterancy residual level table (GameCommon.cpp TheVeterancyNames)
 // ---------------------------------------------------------------------------
 
-/// C++ `LEVEL_COUNT` residual (GameCommon.h).
+/// C++ `LEVEL_COUNT` (GameCommon.h).
 pub const VETERANCY_LEVEL_COUNT: u32 = 4;
 
-/// Ordered C++ `TheVeterancyNames` residual (REGULAR/VETERAN/ELITE/HEROIC).
+/// Ordered C++ `TheVeterancyNames` (REGULAR/VETERAN/ELITE/HEROIC).
 pub const VETERANCY_LEVEL_NAME_LIST: &[&str] = &["REGULAR", "VETERAN", "ELITE", "HEROIC"];
 
 /// C++ LEVEL_REGULAR residual ordinal.
@@ -1745,7 +1745,7 @@ pub const LEVEL_ELITE: u32 = 2;
 #[cfg(test)]
 pub const LEVEL_HEROIC: u32 = 3;
 
-/// Lookup VeterancyLevel name index residual.
+/// Lookup VeterancyLevel name index.
 pub fn veterancy_level_name_index(name: &str) -> Option<usize> {
     VETERANCY_LEVEL_NAME_LIST
         .iter()
@@ -1760,7 +1760,7 @@ pub fn veterancy_level_name_index(name: &str) -> Option<usize> {
 #[cfg(test)]
 pub const RELATIONSHIP_COUNT: u32 = 3;
 
-/// Ordered C++ `TheRelationshipNames` residual.
+/// Ordered C++ `TheRelationshipNames`.
 ///
 /// Note order is ENEMIES=0, NEUTRAL=1, ALLIES=2 (not alphabetical).
 #[cfg(test)]
@@ -1773,7 +1773,7 @@ pub const RELATIONSHIP_NEUTRAL: u32 = 1;
 /// C++ ALLIES residual ordinal.
 pub const RELATIONSHIP_ALLIES: u32 = 2;
 
-/// Lookup Relationship name index residual.
+/// Lookup Relationship name index.
 #[cfg(test)]
 pub fn relationship_name_index(name: &str) -> Option<usize> {
     RELATIONSHIP_NAME_LIST
@@ -1785,11 +1785,11 @@ pub fn relationship_name_index(name: &str) -> Option<usize> {
 // Geometry residual type table (Geometry.h GeometryNames)
 // ---------------------------------------------------------------------------
 
-/// C++ `GEOMETRY_NUM_TYPES` residual.
+/// C++ `GEOMETRY_NUM_TYPES`.
 #[cfg(test)]
 pub const GEOMETRY_NUM_TYPES: u32 = 3;
 
-/// Ordered C++ `GeometryNames` residual (SPHERE/CYLINDER/BOX).
+/// Ordered C++ `GeometryNames` (SPHERE/CYLINDER/BOX).
 #[cfg(test)]
 pub const GEOMETRY_TYPE_NAME_LIST: &[&str] = &["SPHERE", "CYLINDER", "BOX"];
 
@@ -1803,7 +1803,7 @@ pub const GEOMETRY_CYLINDER: u32 = 1;
 #[cfg(test)]
 pub const GEOMETRY_BOX: u32 = 2;
 
-/// Lookup GeometryType name index residual.
+/// Lookup GeometryType name index.
 #[cfg(test)]
 pub fn geometry_type_name_index(name: &str) -> Option<usize> {
     GEOMETRY_TYPE_NAME_LIST
@@ -1819,7 +1819,7 @@ pub fn geometry_type_name_index(name: &str) -> Option<usize> {
 #[cfg(test)]
 pub const SHADOW_TYPE_NAME_COUNT: u32 = 7;
 
-/// Ordered C++ `TheShadowNames` residual (bit 0 = SHADOW_DECAL value 0x01).
+/// Ordered C++ `TheShadowNames` (bit 0 = SHADOW_DECAL value 0x01).
 ///
 /// parseBitString maps name index i → bit (1 << i). SHADOW_NONE (0) is absent.
 pub const SHADOW_TYPE_NAME_LIST: &[&str] = &[
@@ -1849,7 +1849,7 @@ pub const SHADOW_ALPHA_DECAL: u32 = 0x0000_0020;
 /// C++ SHADOW_ADDITIVE_DECAL residual bit value.
 pub const SHADOW_ADDITIVE_DECAL: u32 = 0x0000_0040;
 
-/// Lookup ShadowType bit-name index residual (bit = 1 << index).
+/// Lookup ShadowType bit-name index (bit = 1 << index).
 pub fn shadow_type_name_index(name: &str) -> Option<usize> {
     SHADOW_TYPE_NAME_LIST
         .iter()

@@ -386,7 +386,7 @@ pub enum ProductionAuthorityOp {
         owner_player_id: Option<u32>,
         spawn_pos: glam::Vec3,
     },
-    /// Drain production spawn-ready log into host door/notify residuals.
+    /// Drain production spawn-ready log into host door/notify.
     ApplySpawnReadyCompletions,
 }
 
@@ -423,25 +423,25 @@ pub enum HostObjectIdResult {
 pub enum HostStateChange {
     /// Bomb/mine payload residual destroy (no damage-log path).
     DestroyBomb { id: ObjectId, mark_destroy: bool },
-    /// Model condition bits residual (actively constructing).
+    /// Model condition bits (actively constructing).
     SetModelConditionBits {
         id: ObjectId,
         bits: u128,
         count_update: bool,
     },
-    /// Power plant control rods completion residual.
+    /// Power plant control rods completion.
     PowerPlantRodsComplete {
         id: ObjectId,
         model_condition_bits: u128,
     },
-    /// Horde weapon-bonus residual (Battlemaster / China infantry).
+    /// Horde weapon-bonus (Battlemaster / China infantry).
     SetWeaponBonusHorde {
         id: ObjectId,
         now_horde: bool,
         was_horde: bool,
         grant: HordeGrantCounter,
     },
-    /// Sticky/booby follow position residual.
+    /// Sticky/booby follow position.
     SetPosition {
         id: ObjectId,
         position: glam::Vec3,
@@ -467,7 +467,7 @@ pub enum HordeGrantCounter {
     Minigunner,
 }
 
-/// Post-create flight payload identity/config residual.
+/// Post-create flight payload identity/config.
 #[derive(Debug, Clone)]
 pub enum SpawnedPayloadKind {
     DaisyCutter { moab_template: Option<String> },

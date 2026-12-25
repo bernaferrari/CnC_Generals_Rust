@@ -1442,7 +1442,7 @@ impl GameLogic {
             // ProductionUpdate.cpp:798-825 exits before notifying Player/AI
             // and Create modules. AI home/dock orders must not be overwritten
             // by a factory exit installed after onBuildComplete.
-            // C++ VoiceCreated + UnitReady residual.
+            // C++ VoiceCreated + UnitReady.
             self.notify_unit_production_complete_with_build_complete(
                 new_id,
                 producer_id,

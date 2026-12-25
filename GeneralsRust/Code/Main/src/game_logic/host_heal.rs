@@ -24,10 +24,10 @@ use super::ObjectId;
 use crate::game_logic::GameLogic;
 use std::collections::HashMap;
 
-/// Retail ambulance infantry pulse amount residual (AutoHealBehavior ModuleTag_22 HealingAmount).
+/// Retail ambulance infantry pulse amount (AutoHealBehavior ModuleTag_22 HealingAmount).
 pub const AMBULANCE_INFANTRY_HEAL_AMOUNT: f32 = 4.0;
 
-/// Retail ambulance vehicle pulse amount residual (AutoHealBehavior ModuleTag_23 HealingAmount).
+/// Retail ambulance vehicle pulse amount (AutoHealBehavior ModuleTag_23 HealingAmount).
 pub const AMBULANCE_VEHICLE_HEAL_AMOUNT: f32 = 5.0;
 
 /// Retail ambulance heal delay residual in seconds (HealingDelay = 1000 ms).
@@ -46,13 +46,13 @@ pub const HOST_AMBULANCE_INFANTRY_HEAL_HP_PER_SEC: f32 =
 pub const HOST_AMBULANCE_VEHICLE_HEAL_HP_PER_SEC: f32 =
     AMBULANCE_VEHICLE_HEAL_AMOUNT / AMBULANCE_HEAL_DELAY_SEC;
 
-/// Retail ambulance AutoHeal radius residual (AmericaVehicleMedic Radius = 100).
+/// Retail ambulance AutoHeal radius (AmericaVehicleMedic Radius = 100).
 pub const HOST_AMBULANCE_HEAL_RADIUS: f32 = 100.0;
 
-/// Retail ModuleTag_23 SkipSelfForHealing residual.
+/// Retail ModuleTag_23 SkipSelfForHealing.
 pub const AMBULANCE_VEHICLE_SKIP_SELF_FOR_HEALING: bool = true;
 
-/// Retail TransportContain Slots residual (AmericaVehicleMedic).
+/// Retail TransportContain Slots (AmericaVehicleMedic).
 #[cfg(test)]
 pub const AMBULANCE_TRANSPORT_SLOTS: u32 = 3;
 
@@ -61,7 +61,7 @@ pub const AMBULANCE_TRANSPORT_HEALTH_REGEN_PERCENT_PER_SEC: f32 = 25.0;
 
 pub const AMBULANCE_TRANSPORT_DAMAGE_PERCENT_TO_UNITS: f32 = 0.10;
 
-/// Retail `ModuleTag_DefaultAutoHealBehavior` HealingAmount residual (10).
+/// Retail `ModuleTag_DefaultAutoHealBehavior` HealingAmount (10).
 pub const DEFAULT_AUTO_HEAL_AMOUNT: f32 = 10.0;
 /// Retail DefaultAutoHeal HealingDelay in logic frames (30 fps).
 pub const DEFAULT_AUTO_HEAL_DELAY_FRAMES: u32 = 30;
@@ -77,7 +77,7 @@ pub fn ambulance_heal_is_ally(same_team: bool, player_allies: Option<bool>) -> b
     }
 }
 
-/// Per-ambulance radius AutoHeal module clocks residual.
+/// Per-ambulance radius AutoHeal module clocks.
 ///
 /// C++ AutoHealBehavior.cpp:94-104: each module instance randomizes its first
 /// wake frame at construction (`UPDATE_SLEEP(GameLogicRandomValue(1, delay))`)

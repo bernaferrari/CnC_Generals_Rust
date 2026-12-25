@@ -189,7 +189,7 @@ fn lazr_patriot_laser_dual_slot() {
             Vec3::new(0.0, 0.0, 0.0),
         )
         .expect("lazr patriot");
-    // Mark constructed residual (structures start under construction).
+    // Mark constructed (structures start under construction).
     if let Some(p) = game_logic.host_object_mut(pat_id) {
         p.set_status_under_construction(false);
         p.construction_percent = 100.0;

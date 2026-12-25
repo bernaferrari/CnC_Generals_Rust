@@ -271,7 +271,7 @@ impl GameLogic {
             if obj.template_name.eq_ignore_ascii_case(template_name) {
                 n = n.saturating_add(1);
             }
-            // Queued production residual.
+            // Queued production.
             if let Some(b) = obj.building_data.as_ref() {
                 for item in &b.production_queue {
                     if item.template_name.eq_ignore_ascii_case(template_name) {
@@ -620,7 +620,7 @@ fn live_or_authored_production_prereqs(
             return template.production_prerequisites.clone();
         }
     }
-    // C++ FactionBuilding.ini / Science-authored `Prerequisites` residual:
+    // C++ FactionBuilding.ini / Science-authored `Prerequisites`:
     // retail superweapon + tech-building chains carried by the static sample
     // table apply when neither the leftover factory nor the live template
     // authored Prerequisites (C++ Player::canBuild →

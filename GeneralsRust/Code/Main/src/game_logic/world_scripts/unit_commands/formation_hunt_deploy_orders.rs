@@ -655,7 +655,7 @@ impl GameLogic {
         false
     }
 
-    /// Cheer model-condition residual.
+    /// Cheer model-condition.
     pub fn unit_command_cheer(
         &mut self,
         id: ObjectId,

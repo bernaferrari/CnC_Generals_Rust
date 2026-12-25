@@ -1,4 +1,4 @@
-//! Host FireWeaponWhenDeadBehavior residual (death weapon AOE on die).
+//! Host FireWeaponWhenDeadBehavior (death weapon AOE on die).
 //!
 //! C++: when upgrade active and die mux applies, createAndFireTempWeapon at
 //! object position. Skips UNDER_CONSTRUCTION and conflicting upgrades.
@@ -60,7 +60,7 @@ pub fn death_weapon_for_template(template_name: &str) -> Option<DeathWeaponSplas
             weapon_name: "ScudStormDamageWeapon",
         });
     }
-    // Nuclear tank death residual (China NukeCannon already has shell path).
+    // Nuclear tank death (China NukeCannon already has shell path).
     if n.contains("nucleartank") || n.contains("nuclear_tank") {
         return Some(DeathWeaponSplash {
             primary_damage: 50.0,

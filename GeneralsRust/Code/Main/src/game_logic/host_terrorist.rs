@@ -1,4 +1,4 @@
-//! Host GLA Terrorist residual (TerroristSuicideWeapon + SuicideDynamitePack).
+//! Host GLA Terrorist (TerroristSuicideWeapon + SuicideDynamitePack).
 //!
 //! - `GLAInfantryTerrorist` / Chem_/Demo_/Slth_/GC_* variants spawn with PRIMARY
 //!   `TerroristSuicideWeapon` (self-kill trigger residual; AttackRange residual **5**
@@ -14,11 +14,11 @@
 //! - Trigger residual: `TerroristSuicideWeapon` AttackRange **1**, PrimaryDamage **999999**,
 //!   LeechRangeWeapon **Yes**, ClipSize **1**, AutoReloadsClip **No**,
 //!   DamageDealtAtSelfPosition **Yes**, DamageType **EXPLOSION**, DeathType **SUICIDED**.
-//!   Host combat path uses dynamite AttackRange **5** residual.
-//! - Death weapon residual: dual rings Primary **500**/r**18** + Secondary **300**/r**50**,
+//!   Host combat path uses dynamite AttackRange **5**.
+//! - Death weapon: dual rings Primary **500**/r**18** + Secondary **300**/r**50**,
 //!   FireFX **WeaponFX_SuicideDynamitePackDetonation**, FireSound **CarBomberDie**,
 //!   RadiusAffects SELF SUICIDE ALLIES ENEMIES NEUTRALS NOT_SIMILAR.
-//! - Chem/Demo profile residual: Gamma primary **600**, Demo primary **700**,
+//! - Chem/Demo profile: Gamma primary **600**, Demo primary **700**,
 //!   Demo FireFX **WeaponFX_DemoSuicideDynamitePackDetonation**.
 //! - Body residual: MaxHealth **120**, Vision **150**, Shroud **200**, BuildCost **200**.
 
@@ -33,34 +33,34 @@ pub const TERRORIST_LOGIC_FPS: f32 = 30.0;
 pub const TERRORIST_SUICIDE_WEAPON: &str = "TerroristSuicideWeapon";
 /// Retail FireWeaponWhenDead death weapon.
 pub const SUICIDE_DYNAMITE_PACK: &str = "SuicideDynamitePack";
-/// Chem Beta death weapon residual.
+/// Chem Beta death weapon.
 pub const CHEM_SUICIDE_DYNAMITE_BETA: &str = "GC_Chem_SuicideDynamitePackBeta";
-/// Chem Gamma death weapon residual.
+/// Chem Gamma death weapon.
 pub const CHEM_SUICIDE_DYNAMITE_GAMMA: &str = "GC_Chem_SuicideDynamitePackGamma";
-/// Demo General death weapon residual.
+/// Demo General death weapon.
 pub const DEMO_SUICIDE_DYNAMITE_PACK: &str = "Demo_SuicideDynamitePack";
 
-/// SuicideDynamitePack PrimaryDamage residual.
+/// SuicideDynamitePack PrimaryDamage.
 pub const SUICIDE_DYNAMITE_PRIMARY_DAMAGE: f32 = 500.0;
-/// Chem Gamma PrimaryDamage residual (GC_Chem_SuicideDynamitePackGamma).
+/// Chem Gamma PrimaryDamage (GC_Chem_SuicideDynamitePackGamma).
 pub const SUICIDE_DYNAMITE_PRIMARY_DAMAGE_GAMMA: f32 = 600.0;
-/// Demo_SuicideDynamitePack PrimaryDamage residual.
+/// Demo_SuicideDynamitePack PrimaryDamage.
 pub const SUICIDE_DYNAMITE_PRIMARY_DAMAGE_DEMO: f32 = 700.0;
-/// SuicideDynamitePack PrimaryDamageRadius residual.
+/// SuicideDynamitePack PrimaryDamageRadius.
 pub const SUICIDE_DYNAMITE_PRIMARY_RADIUS: f32 = 18.0;
-/// SuicideDynamitePack SecondaryDamage residual.
+/// SuicideDynamitePack SecondaryDamage.
 pub const SUICIDE_DYNAMITE_SECONDARY_DAMAGE: f32 = 300.0;
-/// SuicideDynamitePack SecondaryDamageRadius residual.
+/// SuicideDynamitePack SecondaryDamageRadius.
 pub const SUICIDE_DYNAMITE_SECONDARY_RADIUS: f32 = 50.0;
 /// Residual attack range (SuicideDynamitePack AttackRange 5; host close-range).
 pub const SUICIDE_DYNAMITE_ATTACK_RANGE: f32 = 5.0;
-/// Retail FireFX residual (standard / chem).
+/// Retail FireFX (standard / chem).
 pub const SUICIDE_DYNAMITE_FIRE_FX: &str = "WeaponFX_SuicideDynamitePackDetonation";
-/// Retail Demo FireFX residual.
+/// Retail Demo FireFX.
 pub const DEMO_SUICIDE_DYNAMITE_FIRE_FX: &str = "WeaponFX_DemoSuicideDynamitePackDetonation";
-/// Chem Beta FireOCL residual.
+/// Chem Beta FireOCL.
 pub const CHEM_SUICIDE_FIRE_OCL_BETA: &str = "OCL_PoisonFieldUpgradedMedium";
-/// Chem Gamma FireOCL residual.
+/// Chem Gamma FireOCL.
 pub const CHEM_SUICIDE_FIRE_OCL_GAMMA: &str = "OCL_PoisonFieldGammaMedium";
 
 // --- Body residual ---
@@ -68,13 +68,13 @@ pub const CHEM_SUICIDE_FIRE_OCL_GAMMA: &str = "OCL_PoisonFieldGammaMedium";
 /// Host residual terrorist death-weapon profile.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum TerroristDeathProfile {
-    /// Standard SuicideDynamitePack residual.
+    /// Standard SuicideDynamitePack.
     Standard,
     /// Chem Beta (Anthrax Beta) death weapon + upgraded MediumPoisonField.
     ChemBeta,
     /// Chem Gamma death weapon + gamma MediumPoisonField.
     ChemGamma,
-    /// Demo General Demo_SuicideDynamitePack residual (HE primary).
+    /// Demo General Demo_SuicideDynamitePack (HE primary).
     Demo,
 }
 
@@ -331,13 +331,13 @@ mod tests {
         );
         assert!(suicide_dynamite_damage_at(SUICIDE_DYNAMITE_SECONDARY_RADIUS + 1.0) <= 0.0);
 
-        // Gamma primary 600 residual.
+        // Gamma primary 600.
         assert!(
             (suicide_dynamite_damage_at_profile(TerroristDeathProfile::ChemGamma, 0.0) - 600.0)
                 .abs()
                 < 0.01
         );
-        // Demo primary 700 residual.
+        // Demo primary 700.
         assert!(
             (suicide_dynamite_damage_at_profile(TerroristDeathProfile::Demo, 0.0) - 700.0).abs()
                 < 0.01

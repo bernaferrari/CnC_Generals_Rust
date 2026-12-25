@@ -1,4 +1,4 @@
-//! Host CommandButtonHuntUpdate residual.
+//! Host CommandButtonHuntUpdate.
 //!
 //! C++: when a unit is ordered to "hunt" with a special command button, each
 //! scan interval while idle it picks the nearest legal target and issues the
@@ -168,7 +168,7 @@ pub fn is_command_button_hunt_template(name: &str) -> bool {
         || n.contains("troopcrawler")
 }
 
-/// Map a TEAM_HUNT_WITH_COMMAND_BUTTON ability name to the live enter-hunt residual.
+/// Map a TEAM_HUNT_WITH_COMMAND_BUTTON ability name to the live enter-hunt.
 /// C++ `doTeamHuntWithCommandButton` arms CommandButtonHuntUpdate with this button.
 pub fn hunt_mode_from_button_name(name: &str) -> Option<HostCommandButtonHuntMode> {
     let n: String = name

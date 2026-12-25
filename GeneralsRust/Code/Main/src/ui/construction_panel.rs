@@ -47,7 +47,7 @@ pub struct BuildableItem {
     /// Name of the object to construct (may differ from template_name for
     /// reskins).
     pub object_name: String,
-    /// C++ CanMakeType ordinal residual (CANMAKE_*); default OK when unknown.
+    /// C++ CanMakeType ordinal (CANMAKE_*); default OK when unknown.
     pub can_make: u32,
     /// True when CanMake residual allows production/purchase.
     pub available: bool,
@@ -189,7 +189,7 @@ pub struct PlacementPreview {
     pub is_legal: bool,
     /// Footprint half-extents in world units (derived from geometry).
     pub footprint_half_extents: (f32, f32),
-    /// C++ place-building facing residual (radians about Y).
+    /// C++ place-building facing (radians about Y).
     pub facing_radians: f32,
 }
 
@@ -244,7 +244,7 @@ impl PlacementPreview {
         self.facing_radians = angle_radians;
     }
 
-    /// Update ghost cursor world position + legality residual.
+    /// Update ghost cursor world position + legality.
     pub fn update_cursor(&mut self, world_x: f32, world_z: f32, is_legal: bool) {
         if !self.is_active() {
             return;
@@ -622,7 +622,7 @@ fn find_command_set_for_object(object_name: &str) -> Option<String> {
     None
 }
 
-/// Resolve CommandSet name preferring presentation override residual.
+/// Resolve CommandSet name preferring presentation override.
 pub fn resolve_command_set_name(
     building_name: &str,
     command_set_override: Option<&str>,

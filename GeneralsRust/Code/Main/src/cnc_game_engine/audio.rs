@@ -158,7 +158,7 @@ impl CnCGameEngine {
     }
 
     pub(super) fn host_play_sound_effect(&mut self, sound_type: SoundType) {
-        // Host UI SFX residual.
+        // Host UI SFX.
         // C++ `TheAudio->addAudioEvent` (`AudioManager::addAudioEvent`, GameAudio.cpp).
         // One play API: Common TheAudio / AudioManager when a live handle exists.
         // C++ CommandXlat.cpp:271-731 pickAndPlayUnitVoiceResponse — VoiceSelect /

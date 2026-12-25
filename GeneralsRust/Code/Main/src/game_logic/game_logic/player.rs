@@ -138,7 +138,7 @@ pub struct Player {
     pub is_alive: bool,
     /// C++ `Player::m_observer` / `isPlayerObserver`.
     pub is_observer: bool,
-    /// C++ Player::didPlayerPreorder residual (shell/skirmish preorder bonus).
+    /// C++ Player::didPlayerPreorder (shell/skirmish preorder bonus).
     pub did_preorder: bool,
     pub statistics: PlayerStatistics,
     /// Canonical per-player Academy state; production observes this match only.
@@ -155,11 +155,11 @@ pub struct Player {
     pub start_position: i32,
     /// Skirmish alliance team index from match config (not faction Team).
     pub alliance_team: i32,
-    /// Cash bounty percent residual (GLA SCIENCE_CashBounty).
+    /// Cash bounty percent (GLA SCIENCE_CashBounty).
     /// C++ Player::m_cashBountyPercent — fraction of victim build cost awarded on kill.
     /// 0.0 = disabled; retail tiers 0.05 / 0.10 / 0.20.
     pub cash_bounty_percent: f32,
-    /// C++ Player::m_kindOfPercentProductionChangeList residual (CostModifierUpgrade).
+    /// C++ Player::m_kindOfPercentProductionChangeList (CostModifierUpgrade).
     pub kind_of_production_cost_changes:
         Vec<crate::game_logic::host_upgrade_module::KindOfProductionCostChange>,
     /// Radar residual count (C++ Player::m_radarCount).
@@ -169,15 +169,15 @@ pub struct Player {
     pub radar_disabled: bool,
     /// C++ Player::m_disableProofRadarCount — RadarVan RadarUpgrade DisableProof.
     pub disable_proof_radar_count: i32,
-    /// C++ Player::m_logicalRetaliationModeEnabled residual (options Auto-Retaliate).
+    /// C++ Player::m_logicalRetaliationModeEnabled (options Auto-Retaliate).
     pub logical_retaliation_mode_enabled: bool,
-    /// C++ Player::m_rankLevel residual (1-based retail ranks).
+    /// C++ Player::m_rankLevel (1-based retail ranks).
     pub rank_level: u32,
-    /// C++ Player::m_skillPoints residual.
+    /// C++ Player::m_skillPoints.
     pub skill_points: i32,
-    /// C++ Player::m_sciencePurchasePoints residual.
+    /// C++ Player::m_sciencePurchasePoints.
     pub science_purchase_points: i32,
-    /// C++ Player::m_skillPointsModifier residual (default 1.0).
+    /// C++ Player::m_skillPointsModifier (default 1.0).
     pub skill_points_modifier: f32,
     /// C++ Player::m_generalName; independently mutable and serialized.
     pub general_name: String,
@@ -191,7 +191,7 @@ pub struct Player {
     /// C++ Player::m_listInScoreScreen (`excludePlayerFromScoreScreen`).
     pub list_in_score_screen: bool,
 
-    /// C++ Player::m_specialPowerReadyTimerList residual (seconds remaining).
+    /// C++ Player::m_specialPowerReadyTimerList (seconds remaining).
     /// SharedSyncedTimer superweapons sync across a player's command centers.
     pub shared_special_power_cooldowns: HashMap<crate::command_system::SpecialPowerType, f32>,
     /// Shared authored templates keyed by their canonical lowercase name.
@@ -1078,7 +1078,7 @@ impl Player {
         self.attacked_frame
     }
 
-    /// C++ Player::getOrStartSpecialPowerReadyFrame residual (seconds remaining).
+    /// C++ Player::getOrStartSpecialPowerReadyFrame (seconds remaining).
     /// Missing entry means ready (C++ starts timer at "now" on first query).
     pub fn shared_special_power_remaining(
         &self,
@@ -1098,7 +1098,7 @@ impl Player {
         self.shared_special_power_remaining(power) <= 0.0
     }
 
-    /// C++ Player::resetOrStartSpecialPowerReadyFrame residual.
+    /// C++ Player::resetOrStartSpecialPowerReadyFrame.
     pub fn reset_shared_special_power_timer(
         &mut self,
         power: &crate::command_system::SpecialPowerType,
@@ -1201,7 +1201,7 @@ impl Player {
         self.cash_bounty_percent = percentage.max(0.0);
     }
 
-    /// C++ Player::getProductionCostChangeBasedOnKindOf residual.
+    /// C++ Player::getProductionCostChangeBasedOnKindOf.
     pub fn production_cost_factor(&self, kind_tokens: &[&str]) -> f32 {
         crate::game_logic::host_upgrade_module::production_cost_factor_for_kindof(
             &self.kind_of_production_cost_changes,
@@ -1218,7 +1218,7 @@ impl Player {
         )
     }
 
-    /// C++ Player::addKindOfProductionCostChange residual.
+    /// C++ Player::addKindOfProductionCostChange.
     pub fn add_kind_of_production_cost_change(&mut self, kind_of: &str, percent: f32) {
         crate::game_logic::host_upgrade_module::add_kind_of_production_cost_change(
             &mut self.kind_of_production_cost_changes,
@@ -1466,22 +1466,22 @@ impl Player {
     /// Queue an upgrade for this player when not already queued/completed and affordable.
     /// Credit absolute supplies (income residual) and log economy channel.
 
-    /// C++ ScoreKeeper::addMoneyEarned residual.
+    /// C++ ScoreKeeper::addMoneyEarned.
 
-    /// C++ AcademyStats::recordBuildingCapture residual.
+    /// C++ AcademyStats::recordBuildingCapture.
     pub fn record_building_capture(&mut self) {
         self.statistics.structures_captured = self.statistics.structures_captured.saturating_add(1);
         self.statistics.academy_building_captures =
             self.statistics.academy_building_captures.saturating_add(1);
     }
-    /// C++ ScoreKeeper::addObjectCaptured residual.
+    /// C++ ScoreKeeper::addObjectCaptured.
     #[cfg(test)]
     pub(crate) fn record_object_captured(&mut self) {
         self.statistics
             .record_captured("FixtureBuilding", &Self::fixture_score_mask(true));
     }
 
-    /// C++ AcademyStats::recordBuildingGarrisoned residual.
+    /// C++ AcademyStats::recordBuildingGarrisoned.
     pub fn record_building_garrisoned(&mut self) {
         self.statistics.structures_garrisoned =
             self.statistics.structures_garrisoned.saturating_add(1);
@@ -1612,7 +1612,7 @@ impl Player {
             self.unlocked_sciences.insert(sci.to_string());
         }
         self.unlocked_sciences.insert(SCIENCE_RANK1.to_string());
-        // Rank level starts at 1 residual.
+        // Rank level starts at 1.
         if self.rank_level < 1 {
             self.rank_level = 1;
         }
@@ -2043,7 +2043,7 @@ impl Default for SkirmishRulesState {
 
 /// Main GameLogic system
 
-/// C++ BuildAssistant FRAMES_TO_ALLOW_SCAFFOLD residual (LOGICFRAMES_PER_SECOND * 1.5 = 45).
+/// C++ BuildAssistant FRAMES_TO_ALLOW_SCAFFOLD (LOGICFRAMES_PER_SECOND * 1.5 = 45).
 
 /// C++ FactionBuilding.ini RebuildHoleBehavior WorkerRespawnDelay = 20000ms → 600f.
 pub(super) const REBUILD_HOLE_WORKER_RESPAWN_FRAMES: u32 = 600;

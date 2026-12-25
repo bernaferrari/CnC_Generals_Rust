@@ -1,4 +1,4 @@
-//! Host DeliverPayload cargo residual (superweapon / cargo-plane drops).
+//! Host DeliverPayload cargo (superweapon / cargo-plane drops).
 //!
 //! - Models retail OCL `DeliverPayload` missions used by cargo planes
 //!   (`AmericaJetCargoPlane`) and superweapon drop lists without full aircraft
@@ -15,7 +15,7 @@
 //! Residual crate parachute fall-physics (`AmericaCrateParachute`):
 //! - Spawn at B52 PreferredHeight **100** + DropOffset Y:-5 (host Y-up).
 //! - Freefall until fallen `ParachuteOpenDist` **12.5**, then open chute (slower sink).
-//! - PARA_COG / PARA_ATTCH bone attach residual (GeometryHeight **10** layout) +
+//! - PARA_COG / PARA_ATTCH bone attach (GeometryHeight **10** layout) +
 //!   crate hang (SupplyDropZoneCrate GeometryHeight **12** height-fallback).
 //!
 //! Residual CreateAtEdge cargo-plane flight presentation:
@@ -28,7 +28,7 @@
 //! - isOffMap / HeadOffMap / RecoverFromOffMap residual (turn-radius hide delay).
 //!
 //! Residual DropVariance scatter (C++ `DeliverPayloadAIUpdate` drop pos):
-//! - ClusterMines / EMPPulse residual: X:**20** Y:**20** Z:**0**.
+//! - ClusterMines / EMPPulse: X:**20** Y:**20** Z:**0**.
 //! - CarpetBomb residual: X:**30** Y:**40** Z:**0**.
 //! - Apply residual: when axis variance **> 0**, add `sample ∈ [-1,1] * variance`
 //!   (deterministic residual vs full `GameLogicRandomValueReal` stream).
@@ -41,8 +41,8 @@
 //!   VisiblePayloadWeaponTemplate `A10ThunderboltMissileWeapon`.
 //!
 //! - Geometry BOX Major/Minor **12**, Height **12**, IsSmall **Yes**, Mass **75**.
-//! - MoneyProvided **250** residual (BuildingPickup path owned by host_money_crate).
-//! - No ActiveBody MaxHealth residual (crate collide object; no body floor).
+//! - MoneyProvided **250** (BuildingPickup path owned by host_money_crate).
+//! - No ActiveBody MaxHealth (crate collide object; no body floor).
 
 use super::ObjectId;
 use super::Team;
@@ -99,7 +99,7 @@ pub const DELIVER_PAYLOAD_LOGIC_FPS: f32 = 30.0;
 /// (residual approach delay).
 /// ~3s @ 30 FPS — matches host paradrop / DaisyCutter family residual.
 pub const CARGO_PLANE_APPROACH_DELAY_FRAMES: u32 = 90;
-/// OCL superweapon bomb approach residual (Daisy/MOAB/A10 DeliverPayload).
+/// OCL superweapon bomb approach (Daisy/MOAB/A10 DeliverPayload).
 /// Shorter than supply cargo; FuelAirBombPower impact delay is separate host path.
 pub const SUPERWEAPON_OCL_BOMB_APPROACH_DELAY_FRAMES: u32 = 85; // +door 5 → 90 Daisy residual
 pub const SUPERWEAPON_OCL_BOMB_DOOR_DELAY_FRAMES: u32 = 5;
@@ -140,7 +140,7 @@ pub const SUPPLY_DROP_MAX_ATTEMPTS: u32 = 4;
 /// OCL_AmericaSupplyDropZoneCrateDrop does not set PreOpenDistance (defaults 0).
 pub const SUPPLY_DROP_PRE_OPEN_DISTANCE: f32 = 0.0;
 
-/// Retail DropOffset residual (OCL X:0 Y:0 Z:-5). Host Y-up: offset applies to Y.
+/// Retail DropOffset (OCL X:0 Y:0 Z:-5). Host Y-up: offset applies to Y.
 pub const SUPPLY_DROP_DROP_OFFSET_X: f32 = 0.0;
 pub const SUPPLY_DROP_DROP_OFFSET_Y: f32 = -5.0;
 pub const SUPPLY_DROP_DROP_OFFSET_Z: f32 = 0.0;
@@ -220,10 +220,10 @@ pub const CARGO_PLANE_EXIT_PITCH_RATE: f32 = 30.0;
 pub const CRATE_PARA_BONE_COG: &str = "PARA_COG";
 pub const CRATE_PARA_BONE_ATTCH: &str = "PARA_ATTCH";
 
-/// Retail AmericaCrateParachute GeometryHeight residual.
+/// Retail AmericaCrateParachute GeometryHeight.
 pub const CRATE_PARA_GEOMETRY_HEIGHT: f32 = 10.0;
 
-/// Retail SupplyDropZoneCrate GeometryHeight residual (rider height-fallback).
+/// Retail SupplyDropZoneCrate GeometryHeight (rider height-fallback).
 pub const CRATE_RIDER_GEOMETRY_HEIGHT: f32 = 12.0;
 
 // --- DropVariance residual (DeliverPayloadData::m_dropVariance) ---
@@ -239,42 +239,42 @@ pub const CARPET_BOMB_DROP_VARIANCE: (f32, f32, f32) = (30.0, 40.0, 0.0);
 
 // --- VisiblePayload A10 Thunderbolt residual (SUPERWEAPON_A10ThunderboltMissileStrike*) ---
 
-/// Retail VisibleItemsDroppedPerInterval residual.
+/// Retail VisibleItemsDroppedPerInterval.
 pub const A10_VISIBLE_ITEMS_DROPPED_PER_INTERVAL: u32 = 2;
 
-/// Retail VisibleDropBoneBaseName residual (`WeaponA` → WeaponA01…).
+/// Retail VisibleDropBoneBaseName (`WeaponA` → WeaponA01…).
 pub const A10_VISIBLE_DROP_BONE_BASE: &str = "WeaponA";
 
-/// Retail VisibleSubObjectBaseName residual (`Missile` → Missile01…).
+/// Retail VisibleSubObjectBaseName (`Missile` → Missile01…).
 pub const A10_VISIBLE_SUBOBJECT_BASE: &str = "Missile";
 
-/// Retail VisibleNumBones residual (rack capacity).
+/// Retail VisibleNumBones (rack capacity).
 pub const A10_VISIBLE_NUM_BONES: u32 = 6;
 
-/// Retail VisiblePayloadTemplateName residual.
+/// Retail VisiblePayloadTemplateName.
 pub const A10_VISIBLE_PAYLOAD_TEMPLATE: &str = "A10ThunderboltMissile";
 
-/// Retail VisiblePayloadWeaponTemplate residual.
+/// Retail VisiblePayloadWeaponTemplate.
 pub const A10_VISIBLE_PAYLOAD_WEAPON: &str = "A10ThunderboltMissileWeapon";
 
 // --- SupplyDropZoneCrate geometry / physics residual pack ---
 
-/// Retail SupplyDropZoneCrate GeometryMajorRadius residual.
+/// Retail SupplyDropZoneCrate GeometryMajorRadius.
 pub const CRATE_RIDER_GEOMETRY_MAJOR_RADIUS: f32 = 12.0;
 
-/// Retail SupplyDropZoneCrate GeometryMinorRadius residual.
+/// Retail SupplyDropZoneCrate GeometryMinorRadius.
 pub const CRATE_RIDER_GEOMETRY_MINOR_RADIUS: f32 = 12.0;
 
-/// Retail SupplyDropZoneCrate GeometryIsSmall residual.
+/// Retail SupplyDropZoneCrate GeometryIsSmall.
 pub const CRATE_RIDER_GEOMETRY_IS_SMALL: bool = true;
 
-/// Retail SupplyDropZoneCrate PhysicsBehavior Mass residual.
+/// Retail SupplyDropZoneCrate PhysicsBehavior Mass.
 pub const CRATE_RIDER_MASS: f32 = 75.0;
 
-/// Retail SupplyDropZoneCrate MoneyCrateCollide MoneyProvided residual.
+/// Retail SupplyDropZoneCrate MoneyCrateCollide MoneyProvided.
 pub const CRATE_RIDER_MONEY_PROVIDED: u32 = 250;
 
-/// Retail SupplyDropZoneCrate TransportSlotCount residual.
+/// Retail SupplyDropZoneCrate TransportSlotCount.
 pub const CRATE_RIDER_TRANSPORT_SLOT_COUNT: u32 = 1;
 
 /// SupplyDropZoneCrate has no ActiveBody MaxHealth residual (collide crate).

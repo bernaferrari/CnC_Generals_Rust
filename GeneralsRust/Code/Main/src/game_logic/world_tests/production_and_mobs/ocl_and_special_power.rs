@@ -499,7 +499,7 @@ fn listening_outpost_capacity_detect_and_payload() {
             || outpost.transport_count() == LISTENING_OUTPOST_INITIAL_PAYLOAD_COUNT,
         "InitialPayload dock counter/state"
     );
-    // Armed riders from payload upgrade weapon set residual.
+    // Armed riders from payload upgrade weapon set.
     if outpost.transport_count() > 0 {
         assert!(
             outpost.test_weapon_condition(3),

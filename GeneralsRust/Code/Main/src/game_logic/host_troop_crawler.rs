@@ -1,9 +1,9 @@
-//! Host China Troop Crawler residual (transport + detector + assault deploy).
+//! Host China Troop Crawler (transport + detector + assault deploy).
 //!
 //! - `TransportContain` Slots = **8**, AllowInsideKindOf = INFANTRY.
 //! - `InitialPayload` residual: `ChinaInfantryRedguard` × 8 docked on spawn.
 //! - `StealthDetectorUpdate` residual: DetectionRange unset → VisionRange = **175**.
-//! - `AssaultTransportAIUpdate` + `TroopCrawlerAssault` DEPLOY residual:
+//! - `AssaultTransportAIUpdate` + `TroopCrawlerAssault` DEPLOY:
 //!   when the crawler "fires" its primary assault weapon in range, unload
 //!   healthy infantry and order them to attack the designated target.
 //! - Passengers do **not** fire from inside (retail GoAggressiveOnExit / exit-to-fight).
@@ -15,7 +15,7 @@
 //!   ScatterNearbyOnExit **No**, AllowInsideKindOf INFANTRY, InitialPayload Redguard×8
 //! - StealthDetectorUpdate: DetectionRate **900**ms → **27**f (DetectionRange unset → 175)
 //! - AssaultTransportAIUpdate: MembersGetHealedAtLifeRatio **0.5**
-//! - TroopCrawlerAssault DEPLOY residual: dmg ~0 / range **175** / Delay **1000**ms → **30**f
+//! - TroopCrawlerAssault DEPLOY: dmg ~0 / range **175** / Delay **1000**ms → **30**f
 //!
 //! - HealthRegen%PerSec embark heal is applied by leftover host tick
 //!   (`host_heal::update_transport_health_regen`); not DamagePercentToUnits matrix
@@ -28,7 +28,7 @@ use serde::{Deserialize, Serialize};
 #[cfg(test)]
 pub const TROOP_CRAWLER_LOGIC_FPS: f32 = 30.0;
 
-/// Retail TransportContain Slots residual.
+/// Retail TransportContain Slots.
 pub const TROOP_CRAWLER_TRANSPORT_SLOTS: usize = 8;
 
 /// Retail InitialPayload count (ChinaInfantryRedguard 8).
@@ -42,7 +42,7 @@ pub const TROOP_CRAWLER_PAYLOAD_TEMPLATE_ALIAS: &str = "China_RedGuard";
 /// Retail TroopCrawlerAssault weapon name (DamageType = DEPLOY).
 pub const TROOP_CRAWLER_ASSAULT_WEAPON: &str = "TroopCrawlerAssault";
 
-/// Retail VisionRange residual (DetectionRange unset → vision).
+/// Retail VisionRange (DetectionRange unset → vision).
 pub const TROOP_CRAWLER_VISION_RANGE: f32 = 175.0;
 /// Detection residual equals vision when DetectionRange is unset.
 pub const TROOP_CRAWLER_DETECTION_RANGE: f32 = TROOP_CRAWLER_VISION_RANGE;
@@ -59,14 +59,14 @@ pub const TROOP_CRAWLER_DEPLOY_AUDIO: &str = "TroopCrawlerVoiceUnload";
 
 /// ExitDelay 250ms → 8 frames @ 30 FPS.
 pub const TROOP_CRAWLER_EXIT_DELAY_FRAMES: u32 = 8;
-/// Retail NumberOfExitPaths residual.
+/// Retail NumberOfExitPaths.
 pub const TROOP_CRAWLER_NUMBER_OF_EXIT_PATHS: u32 = 3;
-/// Retail HealthRegen%PerSec residual.
+/// Retail HealthRegen%PerSec.
 pub const TROOP_CRAWLER_HEALTH_REGEN_PERCENT_PER_SEC: f32 = 10.0;
-/// Retail DamagePercentToUnits residual (percent).
+/// Retail DamagePercentToUnits (percent).
 pub const TROOP_CRAWLER_DAMAGE_PERCENT_TO_UNITS: f32 = 10.0;
 
-/// Retail AssaultTransportAIUpdate MembersGetHealedAtLifeRatio residual.
+/// Retail AssaultTransportAIUpdate MembersGetHealedAtLifeRatio.
 pub const TROOP_CRAWLER_MEMBERS_HEAL_LIFE_RATIO: f32 = 0.5;
 
 /// Convert residual milliseconds to logic frames @ 30 FPS.
@@ -86,7 +86,7 @@ pub struct HostTroopCrawlerRegistry {
     pub initial_payloads: u32,
     /// Assault deploy residual triggers (TroopCrawlerAssault fire → unload+attack).
     pub assault_deploys: u32,
-    /// Infantry ordered to attack after assault deploy residual.
+    /// Infantry ordered to attack after assault deploy.
     pub deploy_attack_orders: u32,
     /// Stealth detects performed by Troop Crawler residual detector.
     pub detects: u32,
@@ -184,7 +184,7 @@ pub fn troop_crawler_spawn_is_detector(template_name: &str) -> bool {
     is_troop_crawler_template(template_name)
 }
 
-/// Detection range residual (retail DetectionRange unset → VisionRange 175).
+/// Detection range (retail DetectionRange unset → VisionRange 175).
 #[cfg(test)]
 pub fn troop_crawler_detection_range(template_name: &str) -> Option<f32> {
     if is_troop_crawler_template(template_name) {

@@ -1,4 +1,4 @@
-//! Host SmartBombTargetHomingUpdate residual (falling bomb course fudge).
+//! Host SmartBombTargetHomingUpdate (falling bomb course fudge).
 //!
 //! C++: `SmartBombTargetHomingUpdate::update`
 //! - Requires `SetTargetPosition` then only steers while significantly above terrain

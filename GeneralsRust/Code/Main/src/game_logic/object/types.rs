@@ -1,6 +1,6 @@
 use super::*;
 
-/// C++ TurretAI state residual.
+/// C++ TurretAI state.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 pub enum TurretSubState {
     #[default]

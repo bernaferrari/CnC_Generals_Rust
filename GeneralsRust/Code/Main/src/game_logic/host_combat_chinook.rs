@@ -1,4 +1,4 @@
-//! Host Air Force Combat Chinook residual.
+//! Host Air Force Combat Chinook.
 //!
 //! - `TransportContain` capacity (`Slots = 8`, infantry + vehicle)
 //! - `PassengersAllowedToFire = Yes` — docked riders residual-fire from chinook origin
@@ -42,36 +42,36 @@ pub const COMBAT_CHINOOK_LOGIC_FPS: f32 = 30.0;
 
 /// C++ `AirF_AmericaVehicleChinook` TransportContain `Slots = 8`.
 pub const COMBAT_CHINOOK_TRANSPORT_SLOTS: usize = 8;
-/// Retail PassengersAllowedToFire residual.
+/// Retail PassengersAllowedToFire.
 #[cfg(test)]
 pub const COMBAT_CHINOOK_PASSENGERS_ALLOWED_TO_FIRE: bool = true;
-/// Retail ArmedRidersUpgradeMyWeaponSet residual.
+/// Retail ArmedRidersUpgradeMyWeaponSet.
 #[cfg(test)]
 pub const COMBAT_CHINOOK_ARMED_RIDERS_UPGRADE_WEAPON_SET: bool = true;
-/// Retail WeaponBonusPassedToPassengers residual (Combat Chinook riders inherit
+/// Retail WeaponBonusPassedToPassengers (Combat Chinook riders inherit
 /// container hero / upgrade / frenzy flags via Weapon::computeBonus).
 pub const COMBAT_CHINOOK_WEAPON_BONUS_PASSED_TO_PASSENGERS: bool = true;
-/// Retail AllowInsideKindOf includes INFANTRY residual.
+/// Retail AllowInsideKindOf includes INFANTRY.
 pub const COMBAT_CHINOOK_ALLOW_INFANTRY: bool = true;
-/// Retail AllowInsideKindOf includes VEHICLE residual.
+/// Retail AllowInsideKindOf includes VEHICLE.
 pub const COMBAT_CHINOOK_ALLOW_VEHICLE: bool = true;
-/// Retail ForbidInsideKindOf AIRCRAFT residual.
+/// Retail ForbidInsideKindOf AIRCRAFT.
 pub const COMBAT_CHINOOK_FORBID_AIRCRAFT: bool = true;
-/// Retail ForbidInsideKindOf HUGE_VEHICLE residual.
+/// Retail ForbidInsideKindOf HUGE_VEHICLE.
 pub const COMBAT_CHINOOK_FORBID_HUGE_VEHICLE: bool = true;
-/// Retail DamagePercentToUnits residual (percent).
+/// Retail DamagePercentToUnits (percent).
 pub const COMBAT_CHINOOK_DAMAGE_PERCENT_TO_UNITS: f32 = 100.0;
-/// Retail ExitDelay residual (msec).
+/// Retail ExitDelay (msec).
 #[cfg(test)]
 pub const COMBAT_CHINOOK_EXIT_DELAY_MS: u32 = 100;
 /// ExitDelay 100ms → 3 frames @ 30 FPS.
 pub const COMBAT_CHINOOK_EXIT_DELAY_FRAMES: u32 = 3;
-/// Retail NumberOfExitPaths residual.
+/// Retail NumberOfExitPaths.
 pub const COMBAT_CHINOOK_NUMBER_OF_EXIT_PATHS: u32 = 1;
-/// Retail GoAggressiveOnExit residual.
+/// Retail GoAggressiveOnExit.
 #[cfg(test)]
 pub const COMBAT_CHINOOK_GO_AGGRESSIVE_ON_EXIT: bool = true;
-/// Retail KindOf CAN_ATTACK residual (Combat Chinook only).
+/// Retail KindOf CAN_ATTACK (Combat Chinook only).
 #[cfg(test)]
 pub const COMBAT_CHINOOK_CAN_ATTACK: bool = true;
 
@@ -82,13 +82,13 @@ pub const LISTENING_OUTPOST_DUMMY_DAMAGE: f32 = 0.1;
 /// Residual of Weapon.ini `ListeningOutpostUpgradedDummyWeapon` DelayBetweenShots
 /// (1000 msec → 1.0 sec).
 pub const LISTENING_OUTPOST_DUMMY_RELOAD_SEC: f32 = 1.0;
-/// Retail DelayBetweenShots residual (msec).
+/// Retail DelayBetweenShots (msec).
 pub const LISTENING_OUTPOST_DUMMY_DELAY_MS: u32 = 1_000;
 /// Delay 1000ms → 30 frames @ 30 FPS.
 pub const LISTENING_OUTPOST_DUMMY_DELAY_FRAMES: u32 = 30;
-/// Retail dummy weapon name residual.
+/// Retail dummy weapon name.
 pub const LISTENING_OUTPOST_DUMMY_WEAPON: &str = "ListeningOutpostUpgradedDummyWeapon";
-/// Retail AcceptableAimDelta residual (degrees).
+/// Retail AcceptableAimDelta (degrees).
 #[cfg(test)]
 pub const LISTENING_OUTPOST_DUMMY_AIM_DELTA: f32 = 180.0;
 /// Retail AntiAirborneVehicle residual on dummy.
@@ -97,64 +97,64 @@ pub const LISTENING_OUTPOST_DUMMY_ANTI_AIR: bool = true;
 
 // --- ChinookAIUpdate residual ---
 
-/// Retail MaxBoxes residual.
+/// Retail MaxBoxes.
 #[cfg(test)]
 pub const COMBAT_CHINOOK_MAX_BOXES: u32 = 8;
-/// Retail NumRopes residual.
+/// Retail NumRopes.
 #[cfg(test)]
 pub const COMBAT_CHINOOK_NUM_ROPES: u32 = 4;
-/// Retail PerRopeDelayMin residual (msec).
+/// Retail PerRopeDelayMin (msec).
 #[cfg(test)]
 pub const COMBAT_CHINOOK_PER_ROPE_DELAY_MIN_MS: u32 = 900;
-/// Retail PerRopeDelayMax residual (msec).
+/// Retail PerRopeDelayMax (msec).
 #[cfg(test)]
 pub const COMBAT_CHINOOK_PER_ROPE_DELAY_MAX_MS: u32 = 1_500;
 /// PerRopeDelayMax 1500ms → 45 frames @ 30 FPS.
 #[cfg(test)]
 pub const COMBAT_CHINOOK_PER_ROPE_DELAY_MAX_FRAMES: u32 = 45;
-/// Retail RopeFinalHeight residual.
+/// Retail RopeFinalHeight.
 #[cfg(test)]
 pub const COMBAT_CHINOOK_ROPE_FINAL_HEIGHT: f32 = 10.0;
-/// Retail SupplyCenterActionDelay residual (msec).
+/// Retail SupplyCenterActionDelay (msec).
 #[cfg(test)]
 pub const COMBAT_CHINOOK_SUPPLY_CENTER_DELAY_MS: u32 = 3_000;
 /// SupplyCenterActionDelay 3000ms → 90 frames @ 30 FPS.
 #[cfg(test)]
 pub const COMBAT_CHINOOK_SUPPLY_CENTER_DELAY_FRAMES: u32 = 90;
-/// Retail SupplyWarehouseActionDelay residual (msec).
+/// Retail SupplyWarehouseActionDelay (msec).
 #[cfg(test)]
 pub const COMBAT_CHINOOK_SUPPLY_WAREHOUSE_DELAY_MS: u32 = 1_250;
 /// SupplyWarehouseActionDelay 1250ms → 38 frames @ 30 FPS.
 #[cfg(test)]
 pub const COMBAT_CHINOOK_SUPPLY_WAREHOUSE_DELAY_FRAMES: u32 = 38;
-/// Retail SupplyWarehouseScanDistance residual.
+/// Retail SupplyWarehouseScanDistance.
 #[cfg(test)]
 pub const COMBAT_CHINOOK_SUPPLY_WAREHOUSE_SCAN_DISTANCE: f32 = 700.0;
-/// Retail UpgradedSupplyBoost residual.
+/// Retail UpgradedSupplyBoost.
 #[cfg(test)]
 pub const COMBAT_CHINOOK_UPGRADED_SUPPLY_BOOST: u32 = 60;
 
 // --- Body / locomotor residual ---
 
-/// Retail MaxHealth residual.
+/// Retail MaxHealth.
 #[cfg(test)]
 pub const COMBAT_CHINOOK_MAX_HEALTH: f32 = 350.0;
-/// Retail VisionRange residual.
+/// Retail VisionRange.
 #[cfg(test)]
 pub const COMBAT_CHINOOK_VISION_RANGE: f32 = 300.0;
-/// Retail ShroudClearingRange residual.
+/// Retail ShroudClearingRange.
 #[cfg(test)]
 pub const COMBAT_CHINOOK_SHROUD_CLEARING_RANGE: f32 = 600.0;
-/// Retail BuildCost residual.
+/// Retail BuildCost.
 #[cfg(test)]
 pub const COMBAT_CHINOOK_BUILD_COST: u32 = 1_200;
-/// Retail BuildTime residual (seconds).
+/// Retail BuildTime (seconds).
 #[cfg(test)]
 pub const COMBAT_CHINOOK_BUILD_TIME_SEC: f32 = 25.0;
-/// Retail ChinookLocomotor Speed residual.
+/// Retail ChinookLocomotor Speed.
 #[cfg(test)]
 pub const COMBAT_CHINOOK_LOCOMOTOR_SPEED: f32 = 150.0;
-/// Retail TransportSlotCount residual (not transportable as cargo).
+/// Retail TransportSlotCount (not transportable as cargo).
 #[cfg(test)]
 pub const COMBAT_CHINOOK_TRANSPORT_SLOT_COUNT: u32 = 0;
 
@@ -167,7 +167,7 @@ pub struct HostCombatChinookRegistry {
     pub unloads: u32,
     /// Residual fire-from-chinook passenger shots applied.
     pub passenger_fires: u32,
-    /// Times armed-riders upgraded the chinook weapon set residual.
+    /// Times armed-riders upgraded the chinook weapon set.
     pub weapon_set_upgrades: u32,
     pub pdl_fires: u32,
     pub minigun_enables: u32,

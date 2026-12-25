@@ -491,14 +491,14 @@ fn cia_intelligence_bonus_duration_per_captured() {
     ensure_test_player_for_team(&mut logic, Team::USA);
     ensure_test_player_for_team(&mut logic, Team::China);
     ensure_test_tank_template(&mut logic);
-    // Detention-style caster with contained captives residual.
+    // Detention-style caster with contained captives.
     let mut camp = crate::game_logic::ThingTemplate::new("AmericaDetentionCamp");
     camp.add_kind_of(KindOf::Structure).set_health(2000.0);
     logic.templates.insert("AmericaDetentionCamp".into(), camp);
     let caster = logic
         .create_object("AmericaDetentionCamp", Team::USA, Vec3::new(0.0, 0.0, 0.0))
         .unwrap();
-    // Two "captured" units inside contain residual.
+    // Two "captured" units inside contain.
     let c1 = logic
         .create_object("TestTank", Team::China, Vec3::new(10.0, 0.0, 0.0))
         .unwrap();
@@ -507,7 +507,7 @@ fn cia_intelligence_bonus_duration_per_captured() {
         .unwrap();
     {
         let camp_obj = logic.host_object_mut(caster).unwrap();
-        // C++ ContainModule getContainCount residual (contained_units path).
+        // C++ ContainModule getContainCount (contained_units path).
         if let Some(b) = camp_obj.building_data.as_mut() {
             b.garrisoned_units.push(c1);
             b.garrisoned_units.push(c2);
@@ -516,7 +516,7 @@ fn cia_intelligence_bonus_duration_per_captured() {
             camp_obj.occupants.push(c2);
         }
     }
-    // Free enemy outside for vision spy residual.
+    // Free enemy outside for vision spy.
     let _enemy = logic
         .create_object("TestTank", Team::China, Vec3::new(400.0, 0.0, 400.0))
         .unwrap();

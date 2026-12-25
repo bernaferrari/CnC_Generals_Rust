@@ -1,4 +1,4 @@
-//! Host InstantDeathBehavior residual (FX / OCL / Weapon then destroyObject).
+//! Host InstantDeathBehavior (FX / OCL / Weapon then destroyObject).
 //!
 //! C++: `InstantDeathBehavior::onDie` — DieMux, mark AI dead, pick one authored
 //! FX / OCL / Weapon via `GameLogicRandomValue`, then `destroyObject`.
@@ -20,7 +20,7 @@ fn default_veterancy_levels() -> u32 {
     OBJECT_DEATH_VETERANCY_LEVEL_FLAGS_ALL
 }
 
-/// C++ InstantDeath DeathTypes residual (SpectreHowitzerShell table).
+/// C++ InstantDeath DeathTypes (SpectreHowitzerShell table).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
 pub enum HostInstantDeathTypes {
     #[default]

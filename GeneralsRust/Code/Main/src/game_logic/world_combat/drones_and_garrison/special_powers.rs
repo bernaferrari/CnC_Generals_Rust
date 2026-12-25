@@ -59,7 +59,7 @@ impl GameLogic {
             return false;
         }
         let team = src.team;
-        // Ensure detonation template exists residual.
+        // Ensure detonation template exists.
         if !self.templates.contains_key(BAIKONUR_DETONATION_OBJECT) {
             let mut t = crate::game_logic::ThingTemplate::new(BAIKONUR_DETONATION_OBJECT);
             t.set_health(1.0);
@@ -119,7 +119,7 @@ impl GameLogic {
         }
         self.baikonur_launches
             .record_detonation(location.x, location.z);
-        // Queue audio residual.
+        // Queue audio.
         self.queue_audio_event(
             crate::game_logic::AudioEventRequest::new("BaikonurRocketDetonation")
                 .with_object(det_id)
@@ -130,7 +130,7 @@ impl GameLogic {
     }
 
     #[cfg(test)]
-    /// Activate EmpPulse residual: temporarily disable vehicles/structures in radius.
+    /// Activate EmpPulse: temporarily disable vehicles/structures in radius.
     ///
     /// Matches retail SuperweaponEMPPulse → EMPPulseEffectSpheroid EMPUpdate:
     /// - Radius residual 200 (RadiusCursorRadius / default EffectRadius)
@@ -160,7 +160,7 @@ impl GameLogic {
         caster_id: Option<ObjectId>,
         presentation_effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> bool {
-        // C++ SUPERWEAPON_EMPPulse DeliverPayload residual: cargo plane + bomb first.
+        // C++ SUPERWEAPON_EMPPulse DeliverPayload: cargo plane + bomb first.
         if let Some(cid) = caster_id {
             if self
                 .spawn_emp_pulse_flight_with_effects(cid, location, player_id, presentation_effects)
@@ -233,7 +233,7 @@ impl GameLogic {
         true
     }
 
-    /// C++ EMPUpdate::doDisableAttack residual (FROM_BOUNDINGSPHERE_3D).
+    /// C++ EMPUpdate::doDisableAttack (FROM_BOUNDINGSPHERE_3D).
     /// `curVictim != object` skips the EMPPulseEffectSpheroid, not the caster.
     /// Pulse spheroid DoesNotAffectMyOwnBuildings=No — own buildings disable.
     pub fn apply_emp_pulse_disable_field_at(
@@ -474,7 +474,7 @@ impl GameLogic {
         let has_mood = obj.turret_ai.turret_mood_target;
         let attitude = HostAiAttitude::from_i8(obj.ai_attitude);
         let last_dmg = obj.last_damage_source;
-        // Partition / AI vision residual: VisionRange **400**.
+        // Partition / AI vision: VisionRange **400**.
         // Bombardment ACTIVE path: S&D sight scalar does not apply (plans
         // are mutually exclusive). Host residual still uses the vision
         // filter helper so reduced-vision / S&D matrix stays host-testable.
@@ -681,7 +681,7 @@ impl GameLogic {
             let team = obj.team;
             let fire_pos = obj.get_position();
             let has_mood = obj.turret_ai.turret_mood_target;
-            // Partition / AI vision residual: VisionRange **400**.
+            // Partition / AI vision: VisionRange **400**.
             // Bombardment ACTIVE path: S&D sight scalar does not apply (plans
             // are mutually exclusive). Host residual still uses the vision
             // filter helper so reduced-vision / S&D matrix stays host-testable.

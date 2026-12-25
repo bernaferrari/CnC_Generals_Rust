@@ -4,7 +4,7 @@ use super::*;
 
 impl GameLogic {
     // -----------------------------------------------------------------------
-    // America Aurora dive bomb residual (delayed FuelAir / AuroraBomb area damage)
+    // America Aurora dive bomb (delayed FuelAir / AuroraBomb area damage)
     // Fail-closed: not full AuroraBombLocomotor / HeightDieUpdate / gas OCL path.
     // -----------------------------------------------------------------------
 
@@ -69,7 +69,7 @@ impl GameLogic {
         let dist = to_aim.length().max(0.001);
         let dir = to_aim / dist;
         let mut vel = dir * speed.max(min_speed);
-        // Bias downward residual (dive bomb).
+        // Bias downward (dive bomb).
         vel.y = vel.y.min(-min_speed * 0.35);
         if let Some(o) = self.objects.get_mut(&pid) {
             o.payload.aurora_bomb_projectile = true;
@@ -264,7 +264,7 @@ impl GameLogic {
             frame,
         );
 
-        // C++ AuroraBomb SpecialObject residual (guided drop under aircraft).
+        // C++ AuroraBomb SpecialObject (guided drop under aircraft).
         let from = self
             .objects
             .lookup(&source_object)
@@ -377,7 +377,7 @@ impl GameLogic {
                     effects,
                 );
                 let _ = self.dispatch_fx_list_at_host_position_with_effects("AirF_FX_AuroraBombExplode", plan.target_position, effects);
-                // Impact cue residual (bomb shell break / ignite path).
+                // Impact cue (bomb shell break / ignite path).
                 let _ = self.combat_particles.spawn(
                     CombatParticleKind::DeathExplosion,
                     plan.target_position,
@@ -449,7 +449,7 @@ impl GameLogic {
 
             // AuroraBombWeapon ProjectileDetonationFX.
             let _ = self.dispatch_fx_list_at_host_position_with_effects("FX_AuroraBombDetonate", plan.target_position, effects);
-            // Impact feedback residual: explosion particle + audio at epicenter.
+            // Impact feedback: explosion particle + audio at epicenter.
             let _ = self.combat_particles.spawn(
                 CombatParticleKind::DeathExplosion,
                 plan.target_position,

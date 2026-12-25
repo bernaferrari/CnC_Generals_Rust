@@ -55,11 +55,11 @@ pub struct PresentationTargetHint {
     pub is_damaged: bool,
     /// Ally of local player (same team).
     pub is_friendly_of_local: bool,
-    /// Structure provides vehicle/aircraft repair pad residual.
+    /// Structure provides vehicle/aircraft repair pad.
     pub provides_vehicle_repair: bool,
-    /// Structure provides aircraft repair residual.
+    /// Structure provides aircraft repair.
     pub provides_aircraft_repair: bool,
-    /// Heal pad / medical residual.
+    /// Heal pad / medical.
     pub provides_heal: bool,
     /// C++ ActionManager rejects a service destination contained by another
     /// object. Freeze that fact with the same source tags; an older context
@@ -161,7 +161,7 @@ pub struct PresentationSelectedUnitHint {
     pub template_name: String,
     /// dozer/worker repair residual.
     pub can_repair: bool,
-    /// Damaged unit residual (seek repair/heal).
+    /// Damaged unit (seek repair/heal).
     pub is_damaged: bool,
     pub is_vehicle: bool,
     pub is_aircraft: bool,
@@ -198,7 +198,7 @@ pub struct PresentationSelectedUnitHint {
     /// C++ `KINDOF_SALVAGER` frozen for MSG_DO_SALVAGE classification.
     #[serde(default)]
     pub is_salvager: bool,
-    /// C++ `findSpecialPowerWithOverridableDestinationActive` residual.
+    /// C++ `findSpecialPowerWithOverridableDestinationActive`.
     #[serde(default)]
     pub can_override_special_power_destination: bool,
 }

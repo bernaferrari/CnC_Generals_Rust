@@ -185,7 +185,7 @@ fn particle_cannon_params_match_retail_continuous_beam() {
     let kind = HostSuperweaponKind::ParticleCannon;
     assert_eq!(kind.impact_delay_frames(), PARTICLE_BEAM_TRAVEL_FRAMES);
     assert_eq!(kind.impact_delay_frames(), 75);
-    // Continuous beam residual: no one-shot impact blast.
+    // Continuous beam: no one-shot impact blast.
     assert!((kind.max_damage() - 0.0).abs() < 0.1);
     assert!((kind.damage_radius() - PARTICLE_BEAM_RADIUS).abs() < 0.1);
     assert!(kind.spawns_beam_field());
@@ -199,11 +199,11 @@ fn particle_cannon_params_match_retail_continuous_beam() {
     assert_eq!(PARTICLE_BEAM_TICK_INTERVAL_FRAMES, 3);
     assert_eq!(PARTICLE_BEAM_DURATION_FRAMES, 105);
     assert_eq!(PARTICLE_BEAM_TOTAL_PULSES, 40);
-    // SwathOfDeath + DamageRadiusScalar retail residual.
+    // SwathOfDeath + DamageRadiusScalar retail.
     assert!((PARTICLE_SWATH_OF_DEATH_DISTANCE - 200.0).abs() < 0.1);
     assert!((PARTICLE_SWATH_OF_DEATH_AMPLITUDE - 50.0).abs() < 0.1);
     assert!((PARTICLE_DAMAGE_RADIUS_SCALAR - 3.4).abs() < 0.01);
-    // WidthGrow grow/hold/decay + RevealRange + ScorchMarks retail residual.
+    // WidthGrow grow/hold/decay + RevealRange + ScorchMarks retail.
     assert_eq!(PARTICLE_WIDTH_GROW_FRAMES, 60);
     assert_eq!(
         PARTICLE_BEAM_ORBITAL_LIFETIME_FRAMES,
@@ -215,14 +215,14 @@ fn particle_cannon_params_match_retail_continuous_beam() {
     assert!((PARTICLE_MANUAL_DRIVING_SPEED - 20.0).abs() < 0.01);
     assert!((PARTICLE_MANUAL_FAST_DRIVING_SPEED - 40.0).abs() < 0.01);
     assert_eq!(PARTICLE_DOUBLE_CLICK_FAST_DRIVE_FRAMES, 15);
-    // Intensity schedule retail residual.
+    // Intensity schedule retail.
     assert_eq!(PARTICLE_BEGIN_CHARGE_FRAMES, 150);
     assert_eq!(PARTICLE_RAISE_ANTENNA_FRAMES, 140);
     assert_eq!(PARTICLE_READY_DELAY_FRAMES, 60);
     assert_eq!(PARTICLE_BEAM_TRAVEL_FRAMES, 75);
     assert_eq!(PARTICLE_LAUNCH_FX_INTERVAL_FRAMES, 30);
     assert!(PARTICLE_BEAM_LAUNCH_FX.contains("BeamLaunch"));
-    // OuterBeamWidth × scalar / retail laser radius formula residual.
+    // OuterBeamWidth × scalar / retail laser radius formula.
     assert!((PARTICLE_ORBITAL_LASER_OUTER_BEAM_WIDTH - 26.0).abs() < 0.01);
     assert!((PARTICLE_ORBITAL_LASER_INNER_BEAM_WIDTH - 0.6).abs() < 0.01);
     assert_eq!(PARTICLE_ORBITAL_LASER_NUM_BEAMS, 12);
@@ -290,7 +290,7 @@ fn particle_cannon_params_match_retail_continuous_beam() {
     let midpoint = particle_swath_position(building, target, 150, 100, 200, 250., 150.);
     assert!((midpoint.x - 115.718819).abs() < 0.0002);
     assert!((midpoint.z - 83.4313049).abs() < 0.0002);
-    // Fractional nextFactor schedule residual.
+    // Fractional nextFactor schedule.
     assert_eq!(particle_next_pulse_frame(100, 0, death), 101); // strict forward when 0
     assert_eq!(particle_next_pulse_frame(100, 20, death), 182);
 }
@@ -621,7 +621,7 @@ fn carpet_bomb_params_match_retail_multi_strike() {
         (points[14].x - (100.0 + 7.0 * CARPET_BOMB_SPACING)).abs()
             <= CARPET_BOMB_DROP_VARIANCE_X + 0.1
     );
-    // Non-zero lateral scatter residual (Z from C++ Y variance).
+    // Non-zero lateral scatter (Z from C++ Y variance).
     let any_z_scatter = points.iter().any(|p| (p.z - 50.0).abs() > 0.01);
     assert!(any_z_scatter, "DropVariance residual must scatter Z");
     for p in &points {
@@ -1027,7 +1027,7 @@ fn cruise_missile_delayed_area_damage_after_loft() {
     let plans = reg.plan_due_impacts(CRUISE_MISSILE_IMPACT_DELAY_FRAMES, &objects);
     assert_eq!(plans.len(), 1);
     // Epicenter + near enemy + friendly (ALLIES residual); far excluded.
-    // Epicenter damage = MOAB primary + MOABFlame secondary residual.
+    // Epicenter damage = MOAB primary + MOABFlame secondary.
     let expected_epicenter = CRUISE_MISSILE_DAMAGE + MOAB_FLAME_DAMAGE;
     assert_eq!(plans[0].hits.len(), 3);
     assert!(
@@ -1147,7 +1147,7 @@ fn spectre_gunship_impact_spawns_orbit_and_ticks_damage() {
 
     let plans = reg.plan_due_impacts(90, &objects);
     assert_eq!(plans.len(), 1);
-    // No one-shot blast residual (max_damage = 0).
+    // No one-shot blast (max_damage = 0).
     assert!(plans[0].hits.is_empty());
 
     reg.record_impact_complete(id, 0.0, 0, 0);
@@ -1520,7 +1520,7 @@ fn queue_and_complete_daisy_cutter_damage_plan() {
     assert_eq!(plans.len(), 1);
     assert_eq!(plans[0].hits.len(), 1);
     assert_eq!(plans[0].hits[0].target_id, ObjectId(2));
-    // Primary Daisy/MOAB blast + MOABFlameWeapon secondary residual.
+    // Primary Daisy/MOAB blast + MOABFlameWeapon secondary.
     assert!((plans[0].hits[0].damage - (2000.0 + MOAB_FLAME_DAMAGE)).abs() < 0.01);
 
     reg.record_impact_complete(id, 2000.0 + MOAB_FLAME_DAMAGE, 1, 1);
@@ -1725,7 +1725,7 @@ fn scud_storm_multi_missile_scatter_and_poison() {
     assert_eq!(kind.impact_delay_frames(), SCUD_STORM_PRE_ATTACK_FRAMES);
     assert!((kind.max_damage() - SCUD_STORM_PRIMARY_DAMAGE).abs() < 0.1);
 
-    // Primary/secondary step residual.
+    // Primary/secondary step.
     assert!(
         (HostSpecialPowerStrikeRegistry::damage_at_distance(kind, 0.0) - SCUD_STORM_PRIMARY_DAMAGE)
             .abs()
@@ -2014,7 +2014,7 @@ fn spectre_orbit_time_science_tier() {
         90 + SpectreGunshipScienceTier::Level3.orbit_duration_frames()
     );
 
-    // Level1 shorter orbit residual.
+    // Level1 shorter orbit.
     let mut reg2 = HostSpecialPowerStrikeRegistry::new();
     let id2 = reg2.queue_with_tiers(
         HostSuperweaponKind::SpectreGunship,

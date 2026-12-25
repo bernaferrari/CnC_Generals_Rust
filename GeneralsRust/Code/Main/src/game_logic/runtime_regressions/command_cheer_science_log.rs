@@ -39,7 +39,7 @@ fn command_cheer_science_log() -> bool {
     if !cheer_ok {
         return false;
     }
-    // Science purchase progress residual (if player can purchase a rank science).
+    // Science purchase progress (if player can purchase a rank science).
 
     let Some(pid) = logic.local_player_id() else {
         return true; // cheer path already proven

@@ -101,7 +101,7 @@ impl GameLogic {
 
     /// Weapon.ini LaserName residual beams still live at the current frame.
 
-    /// C++ ProjectileStreamUpdate presentation residual.
+    /// C++ ProjectileStreamUpdate presentation.
     pub fn projectile_stream_snapshot(
         &self,
     ) -> Vec<(
@@ -175,7 +175,7 @@ impl GameLogic {
         self.stealth_detector_rate_scans
     }
 
-    /// DemoTrapUpdate weapon-slot mode residual (Proximity / Manual / Detonate).
+    /// DemoTrapUpdate weapon-slot mode (Proximity / Manual / Detonate).
     ///
     /// Returns true if mode applied. `DemoTrapMode::Detonate` also triggers
     /// manual detonation residual (PRIMARY detonation slot).

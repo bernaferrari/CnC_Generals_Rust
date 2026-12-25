@@ -207,7 +207,7 @@ impl CnCGameEngine {
     pub(in crate::cnc_game_engine) fn host_ensure_presentation_frame_for_render(
         &mut self,
     ) -> Result<(), String> {
-        // Boot presentation seed residual.
+        // Boot presentation seed.
         if self.last_presentation_frame.is_some() {
             return Ok(());
         }
@@ -239,7 +239,7 @@ impl CnCGameEngine {
         Ok(())
     }
 
-    /// Post-presentation client residual (camera/audio/UI/popup/music).
+    /// Post-presentation client (camera/audio/UI/popup/music).
     ///
     /// After HUD apply: non-Menu camera + SFX cleanup, InGame UI projection,
     /// script camera residual, and presentation-or-boot popup/music/movies.
@@ -248,7 +248,7 @@ impl CnCGameEngine {
         visual_dt: f32,
         dt: f32,
     ) {
-        // Post-presentation client residual.
+        // Post-presentation client.
         // C++ GameClient.cpp:560-565 — snow + Anim2D every client frame.
         self.host_update_cpp_snow_and_anim2d();
         // Update camera
@@ -276,7 +276,7 @@ impl CnCGameEngine {
         // Presentation-or-boot popup/music residual via helpers.
         if let Some(pres) = self.last_presentation_frame.clone() {
             self.apply_presentation_popup_music(&pres);
-            // Presentation movie residual: play via GameClient script display, then drain.
+            // Presentation movie: play via GameClient script display, then drain.
             self.apply_presentation_movie(&pres);
         } else {
             self.apply_boot_popup_music();
@@ -323,7 +323,7 @@ impl CnCGameEngine {
                 // Boot residual via notify_boot_ui_message helper.
                 self.notify_boot_ui_message(&message, Some(player.team));
             } else {
-                // Fail-closed id-only residual.
+                // Fail-closed id-only.
                 info!("Player {} has been defeated", player_id);
             }
             // C++ VictoryConditions.cpp:201-214 — first local defeat
@@ -378,7 +378,7 @@ impl CnCGameEngine {
             // through HUD + audio subsystem (no GameLogic dual-write mid-frame).
             // Boot/menu residual still uses host queue/play_ui_sound.
             if self.last_presentation_frame.is_some() {
-                // Shared presentation UI notify residual.
+                // Shared presentation UI notify.
                 self.notify_presentation_ui_message(&message);
             } else {
                 // Boot residual via notify_boot_ui_message helper.
@@ -398,13 +398,13 @@ impl CnCGameEngine {
         // or request_state_change(Victory/Defeat) via presentation_or_boot_victory_winner.
     }
 
-    /// InGame HUD presentation residual.
+    /// InGame HUD presentation.
     ///
     /// Prefers last presentation freeze for HUD/EVA/ControlBar; boot residual
     /// without freeze uses `ui_local_economy`. Also advances HUD/diplomacy/chat
     /// panels and placement cursors for the InGame state only.
     pub(in crate::cnc_game_engine) fn host_apply_ingame_hud_from_presentation(&mut self, dt: f32) {
-        // InGame HUD presentation residual.
+        // InGame HUD presentation.
         if self.current_state != GameState::InGame {
             return;
         }
@@ -490,7 +490,7 @@ impl CnCGameEngine {
         )?;
         // Native ControlBar pause requests are admitted once by
         // host_tick_control_bar_bridge; never poll a standalone Core UI queue.
-        // Presentation finalize residual.
+        // Presentation finalize.
         // Client particle systems are created at their authored source point
         // (FXList.cpp:580-584); presentation frames only observe them.
         let mut pres = self.host_build_sim_presentation(true)?;
@@ -539,7 +539,7 @@ impl CnCGameEngine {
         Ok(())
     }
 
-    /// GameClient presentation shell tick residual.
+    /// GameClient presentation shell tick.
     ///
     /// Host path:
     /// 1. advances client device residual from Main-injected THE_MOUSE/THE_KEYBOARD
@@ -585,7 +585,7 @@ impl CnCGameEngine {
         // Extra presents with the same host frame freeze drawable/FX time.
         // The actual client frame is admitted before each logic step, including catch-up.
         // Presentation must retain the last executed frame rather than the next logic frame.
-        // Process Main-injected device state before shell UI residual.
+        // Process Main-injected device state before shell UI.
         // inject_game_client_* already wrote this client's devices from OS events;
         // update_input only runs Keyboard/Mouse::update bookkeeping (no second OS poll).
         if let Err(err) = self.game_client.update_input() {
@@ -817,7 +817,7 @@ impl CnCGameEngine {
                                         &self.kind_name_cache,
                                         &o.kind_of,
                                     ),
-                                    // Selection HUD legality residual.
+                                    // Selection HUD legality.
                                     destroyed: o.destroyed,
                                     sold: o.sold,
                                     unselectable: o.unselectable,
@@ -1505,7 +1505,7 @@ mod catalog_in_place_tests {
         );
         assert!(catalog_entry_matches_object(&entry, &churned, hotkey, supply, caption));
 
-        // Caption and hotkey residuals.
+        // Caption and hotkey.
         assert!(!catalog_entry_matches_object(&entry, &churned, 4, supply, caption));
         assert!(!catalog_entry_matches_object(&entry, &churned, hotkey, supply, "other"));
     }

@@ -1,14 +1,14 @@
-//! Host structure / vehicle repair residual.
+//! Host structure / vehicle repair.
 //!
 //! - Dozer / Worker `CommandType::Repair` → `AIState::Repairing` → approach structure
 //!   → heal HP over time (C++ DozerAIUpdate DOZER_TASK_REPAIR residual).
 //! - Damaged vehicles `CommandType::GetRepaired` → `AIState::SeekingRepair` → approach
 //!   RepairPad **or WarFactory** (China RepairDockUpdate residual) → self-heal over time.
-//! - Aircraft use Airfield for GetRepaired residual.
+//! - Aircraft use Airfield for GetRepaired.
 //!
 //! - DozerAIUpdate RepairHealthPercentPerSecond = **2%** of max health / sec
 //! - RepairDockUpdate TimeForFullHeal = **5000** ms (WarFactory / TechRepairPad)
-//! - NumberApproachPositions = **5** residual (dock approach bones)
+//! - NumberApproachPositions = **5** (dock approach bones)
 //! - Host flat HP/sec fallback retained for path that has no max-health context
 //!
 //! - RepairDock drone heal + DockWaiting bones are on the live host path
@@ -267,24 +267,24 @@ pub fn dozer_complete_end_dock(
     }
 }
 
-/// Retail DozerAIUpdate / WorkerAIUpdate RepairHealthPercentPerSecond residual (= 2%).
+/// Retail DozerAIUpdate / WorkerAIUpdate RepairHealthPercentPerSecond (= 2%).
 pub const DOZER_REPAIR_HEALTH_PERCENT_PER_SEC: f32 = 0.02;
 
-/// Retail DozerAIUpdate BoredTime residual (msec).
+/// Retail DozerAIUpdate BoredTime (msec).
 pub const DOZER_BORED_TIME_MS: u32 = 5000;
 /// BoredTime 5000ms → 150 frames.
 pub const DOZER_BORED_TIME_FRAMES: u32 = 150;
-/// Retail DozerAIUpdate BoredRange residual.
+/// Retail DozerAIUpdate BoredRange.
 pub const DOZER_BORED_RANGE: f32 = 150.0;
 
-/// Retail RepairDockUpdate TimeForFullHeal residual (msec) —
+/// Retail RepairDockUpdate TimeForFullHeal (msec) —
 /// AmericaWarFactory / ChinaWarFactory / TechRepairPad.
 #[cfg(test)]
 pub const REPAIR_DOCK_TIME_FOR_FULL_HEAL_MS: u32 = 5000;
 /// TimeForFullHeal 5000ms → 150 frames @ 30 FPS.
 #[cfg(test)]
 pub const REPAIR_DOCK_TIME_FOR_FULL_HEAL_FRAMES: u32 = 150;
-/// Retail RepairDockUpdate NumberApproachPositions residual.
+/// Retail RepairDockUpdate NumberApproachPositions.
 pub const REPAIR_DOCK_NUMBER_APPROACH_POSITIONS: u32 = 5;
 
 /// Retail TechRepairPad template residual name.
@@ -339,7 +339,7 @@ pub fn repair_dock_hp_per_sec_from_missing(max_health: f32, current_health: f32)
     (max_health - current_health).max(0.0) / seconds
 }
 
-/// Whether a building type can service vehicle GetRepaired residual.
+/// Whether a building type can service vehicle GetRepaired.
 ///
 /// Retail: USA Repair Bay (RepairPad / TechRepairPad); China War Factory docks vehicles
 /// (`RepairDockUpdate` on WarFactory).
@@ -351,7 +351,7 @@ pub fn building_provides_vehicle_repair(building_type: BuildingType) -> bool {
     )
 }
 
-/// Whether a building type can service aircraft GetRepaired residual.
+/// Whether a building type can service aircraft GetRepaired.
 #[cfg(test)]
 pub fn building_provides_aircraft_repair(building_type: BuildingType) -> bool {
     building_type == BuildingType::Airfield

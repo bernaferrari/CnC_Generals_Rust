@@ -2,9 +2,9 @@
 use super::*;
 
 impl GameLogic {
-    /// C++ BaseRegenerateUpdate residual (structure auto-heal after delay).
-    /// C++ EnemyNearUpdate residual (scan vision for enemies → ENEMYNEAR).
-    /// C++ AnimationSteeringUpdate residual (Battle Bus turn model conditions).
+    /// C++ BaseRegenerateUpdate (structure auto-heal after delay).
+    /// C++ EnemyNearUpdate (scan vision for enemies → ENEMYNEAR).
+    /// C++ AnimationSteeringUpdate (Battle Bus turn model conditions).
     /// Apply the slaver's actual damage to the child's authored ProneUpdate.
     pub(in crate::game_logic) fn record_prone_go_if_needed(&mut self, id: ObjectId, damage: f32) {
         let Some(object) = self.objects.get_mut(&id) else {
@@ -27,7 +27,7 @@ impl GameLogic {
         }
     }
 
-    /// C++ FloatUpdate residual (boat sway / optional water snap).
+    /// C++ FloatUpdate (boat sway / optional water snap).
     #[cfg(any(test, feature = "integration-tests"))]
     pub(in super::super::super) fn update_float_update(&mut self) {
         self.update_float_update_with_effects(&mut Default::default())
@@ -242,7 +242,7 @@ impl GameLogic {
             if recovered {
                 self.prone_update_reg.record_recovery();
             }
-            // Mirror NO_ATTACK status bit residual.
+            // Mirror NO_ATTACK status bit.
             if no_attack {
                 let _ = obj.apply_status_bits_upgrade_masks(&["NO_ATTACK"], &[]);
             } else if was_prone && !prone_now {
@@ -594,7 +594,7 @@ impl GameLogic {
         for id in rubble_ids {
             self.tensile_formation_reg.record_rubble();
             if let Some(o) = self.objects.get_mut(&id) {
-                // Tensile rubble flags remain host residual.
+                // Tensile rubble flags remain host.
                 {
                     o.internal_change_health(-o.health.current);
                 }

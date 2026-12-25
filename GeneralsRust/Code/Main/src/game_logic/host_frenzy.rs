@@ -14,7 +14,7 @@
 //! - BonusDuration 10000/20000/30000 ms → 300/600/900 frames
 //! - BonusRange / RadiusCursorRadius 200 (all levels)
 //! - WeaponBonus FRENZY_ONE/TWO/THREE DAMAGE 110%/120%/130%
-//! - Science SCIENCE_Frenzy1/2/3 tier gate residual
+//! - Science SCIENCE_Frenzy1/2/3 tier gate
 //! - RequiredAffectKindOf=CAN_ATTACK / ForbiddenAffectKindOf=STRUCTURE
 //! - DeletionUpdate Min/MaxLifetime = 1 msec → 1 frame (one pulse)
 //! - ParticleSysBone FrenzyCloud residual name
@@ -31,11 +31,11 @@ use super::ObjectId;
 use glam::Vec3;
 use serde::{Deserialize, Serialize};
 
-/// Retail SuperweaponFrenzy RadiusCursorRadius residual (= 200).
+/// Retail SuperweaponFrenzy RadiusCursorRadius (= 200).
 /// Also matches Frenzy_InvisibleMarker WeaponBonusUpdate BonusRange = 200.
 pub const HOST_FRENZY_RADIUS: f32 = 200.0;
 
-/// Per-level BonusRange residual (System.ini — all levels use 200).
+/// Per-level BonusRange (System.ini — all levels use 200).
 pub const FRENZY_LEVEL1_RADIUS: f32 = 200.0;
 pub const FRENZY_LEVEL2_RADIUS: f32 = 200.0;
 pub const FRENZY_LEVEL3_RADIUS: f32 = 200.0;
@@ -66,10 +66,10 @@ pub const FRENZY_LEVEL2_DAMAGE_MULT: f32 = 1.20;
 /// Retail GameData.ini WeaponBonus FRENZY_THREE DAMAGE 130%.
 pub const FRENZY_LEVEL3_DAMAGE_MULT: f32 = 1.30;
 
-/// Activate audio residual (SpecialPower.ini InitiateAtLocationSound = FrenzyActivate).
+/// Activate audio (SpecialPower.ini InitiateAtLocationSound = FrenzyActivate).
 pub const FRENZY_ACTIVATE_AUDIO: &str = "FrenzyActivate";
 
-/// Retail SuperweaponFrenzy ReloadTime residual (msec).
+/// Retail SuperweaponFrenzy ReloadTime (msec).
 pub const FRENZY_RELOAD_TIME_MS: u32 = 240_000;
 /// ReloadTime 240000 ms → 7200 frames @ 30 FPS.
 #[cfg(test)]
@@ -80,7 +80,7 @@ pub const FRENZY_MARKER_LEVEL1: &str = "Frenzy_InvisibleMarker_Level1";
 pub const FRENZY_MARKER_LEVEL2: &str = "Frenzy_InvisibleMarker_Level2";
 pub const FRENZY_MARKER_LEVEL3: &str = "Frenzy_InvisibleMarker_Level3";
 
-/// Retail SpecialPower template residual.
+/// Retail SpecialPower template.
 #[cfg(test)]
 pub const SUPERWEAPON_FRENZY: &str = "SuperweaponFrenzy";
 
@@ -111,7 +111,7 @@ pub const WEAPON_BONUS_FRENZY_ONE: u8 = 24;
 pub const WEAPON_BONUS_FRENZY_TWO: u8 = 25;
 pub const WEAPON_BONUS_FRENZY_THREE: u8 = 26;
 
-/// Retail DeletionUpdate MinLifetime residual (msec INI = 1 → ceil frames = 1).
+/// Retail DeletionUpdate MinLifetime (msec INI = 1 → ceil frames = 1).
 /// Marker is a one-pulse object ("one pulse" comment in System.ini).
 #[cfg(test)]
 pub const FRENZY_MARKER_DELETION_LIFETIME_MS: u32 = 1;
@@ -185,7 +185,7 @@ impl HostFrenzyLevel {
         }
     }
 
-    /// Retail BonusRange residual (all levels 200).
+    /// Retail BonusRange (all levels 200).
     pub fn radius(self) -> f32 {
         match self {
             HostFrenzyLevel::One => FRENZY_LEVEL1_RADIUS,
@@ -297,7 +297,7 @@ pub struct HostFrenzyRegistry {
     pub activation_count: u32,
     /// Total FRENZY weapon-bonus grants applied.
     pub buff_count: u32,
-    /// C++ Frenzy_InvisibleMarker OCL spawn residual.
+    /// C++ Frenzy_InvisibleMarker OCL spawn.
     pub markers_spawned: u32,
     /// Marker ids spawned this frame (DeletionUpdate next frame).
     pub markers_this_frame: Vec<super::ObjectId>,
@@ -400,7 +400,7 @@ mod tests {
         assert_eq!(FRENZY_LEVEL1_RADIUS, 200.0);
         assert_eq!(FRENZY_LEVEL2_RADIUS, 200.0);
         assert_eq!(FRENZY_LEVEL3_RADIUS, 200.0);
-        // Science tier gate residual.
+        // Science tier gate.
         assert_eq!(SCIENCE_FRENZY1, "SCIENCE_Frenzy1");
         assert_eq!(SCIENCE_FRENZY2, "SCIENCE_Frenzy2");
         assert_eq!(SCIENCE_FRENZY3, "SCIENCE_Frenzy3");
@@ -420,14 +420,14 @@ mod tests {
             frenzy_level_from_science("Early_SCIENCE_Frenzy2"),
             HostFrenzyLevel::Two
         );
-        // Marker DeletionUpdate lifetime residual.
+        // Marker DeletionUpdate lifetime.
         assert_eq!(FRENZY_MARKER_DELETION_LIFETIME_MS, 1);
         assert_eq!(FRENZY_MARKER_DELETION_LIFETIME_FRAMES, 1);
         assert_eq!(frenzy_ms_to_frames(1), 1);
         // KindOf multi-mask residual names.
         assert_eq!(FRENZY_REQUIRED_AFFECT_KINDOF, "CAN_ATTACK");
         assert_eq!(FRENZY_FORBIDDEN_AFFECT_KINDOF, "STRUCTURE");
-        // OCL + FrenzyCloud residual.
+        // OCL + FrenzyCloud.
         assert_eq!(FRENZY_MARKER_LEVEL1, "Frenzy_InvisibleMarker_Level1");
         assert_eq!(FRENZY_CLOUD_PARTICLE, "FrenzyCloud");
         // Discriminants residual.

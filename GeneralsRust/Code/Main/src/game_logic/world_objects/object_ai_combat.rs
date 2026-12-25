@@ -88,7 +88,7 @@ impl GameLogic {
                 }
             }
             let needed = entry.residual_research_frames.max(1);
-            // Count the current simulation step as one research frame residual
+            // Count the current simulation step as one research frame
             // (frame counter increments after update_simulation returns).
             let elapsed = frame.saturating_sub(entry.queue_frame).saturating_add(1);
             if elapsed >= needed {
@@ -183,7 +183,7 @@ impl GameLogic {
 
     /// C++ PassengersFireUpgrade residual for Helix BattleBunker unlock.
 
-    /// C++ ActiveShroudUpgrade::upgradeImplementation residual.
+    /// C++ ActiveShroudUpgrade::upgradeImplementation.
     pub fn apply_active_shroud_upgrade(&mut self, id: ObjectId, new_shroud_range: f32) -> bool {
         let Some(obj) = self.objects.get_mut(&id) else {
             return false;

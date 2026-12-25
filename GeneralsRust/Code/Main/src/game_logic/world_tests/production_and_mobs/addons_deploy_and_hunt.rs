@@ -985,7 +985,7 @@ fn emperor_innate_propaganda_and_helix_transport() {
     );
 
     let mut game_logic = GameLogic::new();
-    // Helix transport residual.
+    // Helix transport.
     let mut helix_tpl = crate::game_logic::ThingTemplate::new("ChinaVehicleHelix");
     helix_tpl
         .add_kind_of(KindOf::Vehicle)
@@ -1045,7 +1045,7 @@ fn battle_bus_enter_sets_docked_and_upgrades_weapon_set() {
     let infantry_id = game_logic
         .create_object("TestInfantry", Team::GLA, Vec3::new(2.0, 0.0, 0.0))
         .expect("infantry");
-    // Armed rider residual (rifle) so ArmedRidersUpgradeMyWeaponSet applies.
+    // Armed rider (rifle) so ArmedRidersUpgradeMyWeaponSet applies.
     {
         let unit = game_logic.host_object_mut(infantry_id).unwrap();
         crate::fixture_content::arm_with_stats(
@@ -1494,7 +1494,7 @@ fn battle_bus_undead_damages_passengers_and_empty_hulk_destroys() {
         r.health.maximum = 100.0;
         r.health.current = 100.0;
     }
-    // Force dock residual.
+    // Force dock.
     if let Some(bus) = game_logic.host_object_mut(bus_id) {
         if !bus.occupants.contains(&rider_id) {
             bus.occupants.push(rider_id);

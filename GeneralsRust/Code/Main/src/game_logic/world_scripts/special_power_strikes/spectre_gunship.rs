@@ -90,7 +90,7 @@ impl GameLogic {
     /// real-team ENEMIES only. Disguise is not applied here — C++ uses
     /// `getRelationship` on the real object, then
     /// `PartitionFilterStealthedAndUndetected` exempts `isDisguisedAsEnemy`.
-    /// Missing owner ids fall back to faction residual (other playable team).
+    /// Missing owner ids fall back to faction (other playable team).
     fn spectre_orbit_relationship_enemies_ids(
         &self,
         source_id: ObjectId,
@@ -592,7 +592,7 @@ impl GameLogic {
     }
 
     #[cfg(test)]
-    /// C++ SpectreHowitzerShell ThingFactory Object residual (orbit howitzer ticks).
+    /// C++ SpectreHowitzerShell ThingFactory Object (orbit howitzer ticks).
     pub fn spawn_spectre_howitzer_shell_objects_for_new_spawns(&mut self) {
         self.spawn_spectre_howitzer_shell_objects_for_new_spawns_with_effects(
             &mut Default::default(),

@@ -1,4 +1,4 @@
-//! Host GLA Bomb Truck disguise residual.
+//! Host GLA Bomb Truck disguise.
 //!
 //! - `GLAVehicleBombTruck` (and Demo_/Chem_/Slth_ / Boss_ variants) issues
 //!   `SpecialAbilityDisguiseAsVehicle` / `DisguiseAsVehicle` on a legal vehicle
@@ -25,32 +25,32 @@ use serde::{Deserialize, Serialize};
 #[cfg(test)]
 pub const BOMB_TRUCK_LOGIC_FPS: f32 = 30.0;
 
-/// Retail special-power template residual.
+/// Retail special-power template.
 #[cfg(test)]
 pub const BOMB_TRUCK_DISGUISE_SPECIAL_POWER: &str = "SpecialAbilityDisguiseAsVehicle";
-/// Retail special-power enum residual.
+/// Retail special-power enum.
 #[cfg(test)]
 pub const BOMB_TRUCK_DISGUISE_ENUM: &str = "SPECIAL_DISGUISE_AS_VEHICLE";
 
-/// C++ StealthUpdate RevealDistanceFromTarget residual (Bomb Truck INI).
+/// C++ StealthUpdate RevealDistanceFromTarget (Bomb Truck INI).
 #[cfg(test)]
 pub const BOMB_TRUCK_DISGUISE_REVEAL_DISTANCE: f32 = 100.0;
-/// Retail DisguisesAsTeam residual.
+/// Retail DisguisesAsTeam.
 #[cfg(test)]
 pub const BOMB_TRUCK_DISGUISES_AS_TEAM: bool = true;
-/// Retail DisguiseTransitionTime residual (msec).
+/// Retail DisguiseTransitionTime (msec).
 #[cfg(test)]
 pub const BOMB_TRUCK_DISGUISE_TRANSITION_MS: u32 = 2000;
 /// DisguiseTransitionTime 2000ms → 60 frames @ 30 FPS.
 pub const BOMB_TRUCK_DISGUISE_TRANSITION_FRAMES: u32 = 60;
-/// Retail DisguiseRevealTransitionTime residual (msec).
+/// Retail DisguiseRevealTransitionTime (msec).
 #[cfg(test)]
 pub const BOMB_TRUCK_DISGUISE_REVEAL_TRANSITION_MS: u32 = 1000;
 /// DisguiseRevealTransitionTime 1000ms → 30 frames @ 30 FPS.
 pub const BOMB_TRUCK_DISGUISE_REVEAL_TRANSITION_FRAMES: u32 = 30;
-/// Retail DisguiseFX residual.
+/// Retail DisguiseFX.
 pub const BOMB_TRUCK_DISGUISE_FX: &str = "FX_BombTruckDisguise";
-/// Retail DisguiseRevealFX residual.
+/// Retail DisguiseRevealFX.
 #[cfg(test)]
 pub const BOMB_TRUCK_DISGUISE_REVEAL_FX: &str = "FX_BombTruckDisguiseReveal";
 
@@ -66,31 +66,31 @@ pub const BOMB_TRUCK_DISGUISE_REVEALED_FAILURE_AUDIO: &str = "DisguiseRevealedFa
 
 // --- Body residual (GLAVehicleBombTruck) ---
 
-/// Retail ActiveBody MaxHealth residual.
+/// Retail ActiveBody MaxHealth.
 #[cfg(test)]
 pub const BOMB_TRUCK_MAX_HEALTH: f32 = 220.0;
-/// Retail VisionRange residual.
+/// Retail VisionRange.
 #[cfg(test)]
 pub const BOMB_TRUCK_VISION_RANGE: f32 = 150.0;
-/// Retail ShroudClearingRange residual.
+/// Retail ShroudClearingRange.
 #[cfg(test)]
 pub const BOMB_TRUCK_SHROUD_CLEARING_RANGE: f32 = 200.0;
-/// Retail BuildCost residual.
+/// Retail BuildCost.
 #[cfg(test)]
 pub const BOMB_TRUCK_BUILD_COST: u32 = 1200;
-/// Retail BuildTime residual (seconds).
+/// Retail BuildTime (seconds).
 #[cfg(test)]
 pub const BOMB_TRUCK_BUILD_TIME_SEC: f32 = 15.0;
 /// BuildTime 15s → 450 frames @ 30 FPS.
 #[cfg(test)]
 pub const BOMB_TRUCK_BUILD_TIME_FRAMES: u32 = 450;
-/// Retail TransportSlotCount residual.
+/// Retail TransportSlotCount.
 #[cfg(test)]
 pub const BOMB_TRUCK_TRANSPORT_SLOT_COUNT: u32 = 3;
-/// Retail BombTruckLocomotor Speed residual.
+/// Retail BombTruckLocomotor Speed.
 #[cfg(test)]
 pub const BOMB_TRUCK_LOCOMOTOR_SPEED: f32 = 50.0;
-/// Retail BombTruckLocomotor SpeedDamaged residual.
+/// Retail BombTruckLocomotor SpeedDamaged.
 #[cfg(test)]
 pub const BOMB_TRUCK_LOCOMOTOR_SPEED_DAMAGED: f32 = 50.0;
 
@@ -133,7 +133,7 @@ pub fn is_legal_disguise_target_flags(
     !is_boat && !is_cliff_jumper && !has_railroad_behavior
 }
 
-/// Runtime legal target residual (kind + status).
+/// Runtime legal target (kind + status).
 ///
 /// `is_boat` is C++ `KINDOF_BOAT`. `is_already_disguised` is unused by the
 /// ActionManager gate (retail does not special-case DISGUISED here).
@@ -152,9 +152,9 @@ pub fn is_legal_disguise_target(
     is_legal_disguise_target_flags(is_boat, is_cliff_jumper, has_railroad_behavior)
 }
 
-/// Apparent team residual: non-allied viewers see the disguise team.
+/// Apparent team: non-allied viewers see the disguise team.
 ///
-/// C++ Player::getRelationship color / selection residual:
+/// C++ Player::getRelationship color / selection:
 /// Neutrals and enemies see the unit as the team it's disguised as.
 /// Allies of the real owner still see the real team.
 pub fn apparent_team_for_viewer(
@@ -205,7 +205,7 @@ pub struct HostBombTruckDisguiseRegistry {
     pub reveals: u32,
     /// Last disguised object id (residual observability).
     pub last_disguised_id: Option<ObjectId>,
-    /// Last disguise template name residual.
+    /// Last disguise template name.
     pub last_disguise_template: Option<String>,
 }
 

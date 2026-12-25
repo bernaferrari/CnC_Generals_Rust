@@ -34,7 +34,7 @@ impl GameLogic {
         super::tanks_and_upgrades::refresh_weapon(&mut obj.weapon, weapon);
     }
 
-    /// Apply Uranium Shells residual (PLAYER_UPGRADE DAMAGE 125%) to a Battlemaster.
+    /// Apply Uranium Shells (PLAYER_UPGRADE DAMAGE 125%) to a Battlemaster.
     pub fn apply_battlemaster_uranium_upgrade(&mut self, object_id: ObjectId) -> bool {
         use crate::game_logic::host_battlemaster::UPGRADE_CHINA_URANIUM_SHELLS;
         let Some(obj) = self.objects.get_mut(&object_id) else {

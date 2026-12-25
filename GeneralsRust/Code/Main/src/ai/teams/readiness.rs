@@ -600,7 +600,7 @@ impl AIPlayer {
         }
     }
 
-    /// C++ `AIGroup::groupHunt` residual (`ScriptActions::doTeamHunt`).
+    /// C++ `AIGroup::groupHunt` (`ScriptActions::doTeamHunt`).
     pub(in super::super) fn hunt_units(&mut self, game_logic: &mut GameLogic, units: &[ObjectId]) {
         // C++ AIGroup::groupHunt: every member with AIUpdateInterface → aiHunt.
         // No can_move / Immobile / Structure gate.

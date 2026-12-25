@@ -1,4 +1,4 @@
-//! Host PoisonedBehavior residual (DoT after poison/toxin hit).
+//! Host PoisonedBehavior (DoT after poison/toxin hit).
 //!
 //! C++: `PoisonedBehavior::onDamage` starts effects when `DAMAGE_POISON`.
 //! Every `PoisonDamageInterval` retakes the original poison amount as
@@ -8,16 +8,16 @@
 //! - Interval 100ms → 3 frames @ 30 FPS
 //! - Duration 3000ms → 90 frames after last poison hit
 //! - Retake damage amount = last poison hit dealt
-//! - DeathType POISONED residual
+//! - DeathType POISONED
 //! - Presentation tint poisoned while active
 
 use crate::game_logic::host_usa_pilot::HostDeathType;
 use serde::{Deserialize, Serialize};
 
 pub const POISON_LOGIC_FPS: f32 = 30.0;
-/// Retail PoisonDamageInterval residual (msec).
+/// Retail PoisonDamageInterval (msec).
 pub const POISON_DAMAGE_INTERVAL_MS: u32 = 100;
-/// Retail PoisonDuration residual (msec).
+/// Retail PoisonDuration (msec).
 pub const POISON_DURATION_MS: u32 = 3000;
 
 #[inline]
@@ -205,7 +205,7 @@ impl HostPoisonedBehaviorData {
         self.needs_frame_sync = false;
     }
 
-    /// C++ stopPoisonedEffects residual.
+    /// C++ stopPoisonedEffects.
     pub fn stop_poisoned_effects(&mut self) {
         self.poison_damage_frame = 0;
         self.poison_overall_stop_frame = 0;

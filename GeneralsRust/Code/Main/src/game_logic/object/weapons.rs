@@ -350,7 +350,7 @@ impl Object {
     /// Maps `weapon_fire_status` + active slot onto ModelConditionFlags bits
     /// (ALLOW_SURRENDER-off layout: PREATTACK_A=35 .. RELOADING_C=46).
 
-    /// C++ Object::getAmmoPipShowingInfo residual.
+    /// C++ Object::getAmmoPipShowingInfo.
     ///
     /// Returns `(clip_size, remaining_ammo)` for the first ShowsAmmoPips weapon.
 
@@ -427,7 +427,7 @@ impl Object {
         }
     }
 
-    /// C++ Object::getMostPercentReadyToFireAnyWeapon residual (0..100).
+    /// C++ Object::getMostPercentReadyToFireAnyWeapon (0..100).
     pub(crate) fn get_most_percent_ready_to_fire_any_weapon(
         &self,
         current_time: f32,
@@ -813,7 +813,7 @@ impl Object {
         current_time: f32,
         solo_set: Option<&generals_sim::weapon::WeaponBonusSet>,
     ) -> bool {
-        // C++ Object::canFireWeapon: DISABLED_SUBDUED / weapons_jammed residual.
+        // C++ Object::canFireWeapon: DISABLED_SUBDUED / weapons_jammed.
         // Shock stun residual blocks weapon fire while flailing/stunned.
         // C++ Object::isAbleToAttack: UNDER_CONSTRUCTION / SOLD cannot fire.
         if self.status.weapons_jammed
@@ -1072,7 +1072,7 @@ impl Object {
                 target_is_infantry,
             );
 
-        // Quad Cannon residual: airborne targets prefer AA secondary slot.
+        // Quad Cannon: airborne targets prefer AA secondary slot.
         let quad_prefer_aa = self.authors_quad_cannon_gun() && target_is_air;
 
         // Avenger residual: airborne targets prefer the authored air-laser
@@ -1783,7 +1783,7 @@ impl Object {
         x
     }
 
-    /// C++ TurretAI::friend_turnTowardsAngle residual.
+    /// C++ TurretAI::friend_turnTowardsAngle.
     ///
     /// `desired_rel_rad` is desired world-relative aim angle of the body-to-target
     /// relative heading; host stores turret yaw in degrees absolute-ish residual
@@ -1817,9 +1817,9 @@ impl Object {
         aligned
     }
 
-    /// C++ TurretAI::setTurretTargetObject residual (object-local).
+    /// C++ TurretAI::setTurretTargetObject (object-local).
 
-    /// C++ TurretAI::friend_turnTowardsPitch residual.
+    /// C++ TurretAI::friend_turnTowardsPitch.
     pub fn turn_turret_towards_pitch_rad(
         &mut self,
         desired_pitch_rad: f32,
@@ -1890,7 +1890,7 @@ impl Object {
         }
     }
 
-    /// C++ TurretAI::isTryingToAimAtTarget residual.
+    /// C++ TurretAI::isTryingToAimAtTarget.
     pub fn is_trying_to_aim_at_target(&self, victim: ObjectId) -> bool {
         self.turret_ai.turret_substate == TurretSubState::Aim
             && self.turret_ai.turret_target_id == Some(victim)
@@ -1925,7 +1925,7 @@ impl Object {
         crate::game_logic::weapon_bootstrap::is_within_aim_delta(rel, aim)
     }
 
-    /// C++ setLocomotorGoalOrientation residual: rotate toward target (in-place turn).
+    /// C++ setLocomotorGoalOrientation: rotate toward target (in-place turn).
     ///
     /// `max_step_rad` caps per-call turn (default generous for host residual).
     /// Returns true when already within aim delta after the step.
@@ -1963,7 +1963,7 @@ impl Object {
         crate::game_logic::weapon_bootstrap::is_within_aim_delta(rel2, aim)
     }
 
-    /// C++ Weapon::getPreAttackDelay residual: whether PreAttackDelay applies this shot.
+    /// C++ Weapon::getPreAttackDelay: whether PreAttackDelay applies this shot.
     pub fn pre_attack_delay_applies(
         &self,
         slot: u8,
@@ -2157,7 +2157,7 @@ impl Object {
         self.sync_shared_weapon_reload_with_optional_solo_set(solo_set, owned_rof);
     }
 
-    /// C++ FiringTracker continuous-fire MEAN/FAST residual (non-gattling path).
+    /// C++ FiringTracker continuous-fire MEAN/FAST (non-gattling path).
     /// Gattling buildings/tanks/minigunners overwrite level via specialized
     /// advance helpers and must not run this generic derivation.
     ///

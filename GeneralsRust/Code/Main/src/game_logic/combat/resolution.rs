@@ -199,7 +199,7 @@ impl CombatSystem {
         )
     }
 
-    /// Fire with explicit homing residual.
+    /// Fire with explicit homing.
     pub fn fire_projectile_ex(
         &mut self,
         shooter_pos: Vec3,
@@ -504,7 +504,7 @@ impl CombatSystem {
         }
     }
 
-    /// Projectile step with optional America Countermeasures diversion residual.
+    /// Projectile step with optional America Countermeasures diversion.
     #[cfg(test)]
     pub fn update_projectiles_with_countermeasures(
         &mut self,

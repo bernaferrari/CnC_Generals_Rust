@@ -3,7 +3,7 @@ use super::*;
 
 impl GameLogic {
     // -----------------------------------------------------------------------
-    // GLA Angry Mob residual (nexus damages nearby enemies / SpawnBehavior members)
+    // GLA Angry Mob (nexus damages nearby enemies / SpawnBehavior members)
     // C++ SpawnBehavior: rapid-spawn SpawnNumber, replace on delay, last-member
     // death destroys nexus, computeAggregateStates MASKED.
     // Fail-closed: not full MobMemberSlavedUpdate / wander locomotor matrix.

@@ -100,7 +100,7 @@ impl GameLogic {
             let ai = caster.ai_state().clone();
             let caster_team = caster.team;
 
-            // Player cancel residual: a new move far from the click is not AI cleanup.
+            // Player cancel: a new move far from the click is not AI cleanup.
             if let Some(d) = dest {
                 let dx = d.x - order.location.x;
                 let dz = d.z - order.location.z;
@@ -306,7 +306,7 @@ impl GameLogic {
     }
 
     #[cfg(test)]
-    /// Spawn CleanupStreamProjectile residual (MissileAI non-seek cleanup stream).
+    /// Spawn CleanupStreamProjectile (MissileAI non-seek cleanup stream).
     pub fn spawn_cleanup_stream_projectile(
         &mut self,
         source_id: ObjectId,

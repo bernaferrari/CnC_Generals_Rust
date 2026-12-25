@@ -42,7 +42,7 @@ impl GameLogic {
     }
 
     #[cfg(test)]
-    /// Activate Frenzy / Rage residual: temporary ally attack buff in radius.
+    /// Activate Frenzy / Rage: temporary ally attack buff in radius.
     ///
     /// Matches retail SuperweaponFrenzy → Frenzy_InvisibleMarker WeaponBonusUpdate:
     /// - Radius residual 200 (RadiusCursorRadius / BonusRange)
@@ -222,7 +222,7 @@ impl GameLogic {
             None,
         );
 
-        // C++ SUPERWEAPON_Frenzy* OCL Frenzy_InvisibleMarker + DeletionUpdate residual.
+        // C++ SUPERWEAPON_Frenzy* OCL Frenzy_InvisibleMarker + DeletionUpdate.
         // The invoker object threads the exact controlling player into the
         // CreateObject nugget ownership (ObjectCreationList.cpp:1302-1305).
         let _ = self.spawn_frenzy_invisible_marker_with_effects(
@@ -236,7 +236,7 @@ impl GameLogic {
         true
     }
 
-    /// Activate Emergency Repair residual: SingleBurst heal of ally vehicles in radius.
+    /// Activate Emergency Repair: SingleBurst heal of ally vehicles in radius.
     ///
     /// Matches retail SuperweaponEmergencyRepair → RepairVehiclesInArea_InvisibleMarker:
     /// - Radius residual 100 (RadiusCursorRadius / AutoHealBehavior Radius)
@@ -387,7 +387,7 @@ impl GameLogic {
             None,
         );
 
-        // C++ OCL RepairVehiclesInArea_InvisibleMarker + DeletionUpdate 0 residual.
+        // C++ OCL RepairVehiclesInArea_InvisibleMarker + DeletionUpdate 0.
         // The invoker object threads the exact controlling player into the
         // CreateObject nugget ownership (ObjectCreationList.cpp:1302-1305);
         // the heal filter above separately used player relationship.

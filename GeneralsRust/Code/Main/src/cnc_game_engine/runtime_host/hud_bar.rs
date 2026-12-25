@@ -29,7 +29,7 @@ impl CnCGameEngine {
         &mut self,
         args: &HashMap<String, String>,
     ) -> Result<(), String> {
-        // Retail ControlBar Options/Idle/General/Beacon residual.
+        // Retail ControlBar Options/Idle/General/Beacon.
         let action = args
             .get("action")
             .map(|v| v.trim().to_ascii_lowercase())
@@ -100,7 +100,7 @@ impl CnCGameEngine {
                         simulate_control_bar_options_button_gadget_selected(effects)
                     })?
                 }
-                // ControlBar.wnd headless materialise residual.
+                // ControlBar.wnd headless materialise.
                 "resolve" | "validate" => {
                     crate::gameplay_layout::control_bar_layout_report(false).shell_layout_ok()
                 }

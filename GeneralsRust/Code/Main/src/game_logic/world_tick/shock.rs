@@ -102,7 +102,7 @@ impl GameLogic {
         let mut aircraft = Vec::new();
         let mut any_stun_or_bounce = false;
         let mut loose = Vec::new();
-        // Per-frame blocked bookkeeping residual (before new collide pairs).
+        // Per-frame blocked bookkeeping (before new collide pairs).
         // Snapshot ground heights before mut pass (terrain borrow).
         // Only mobile / physics-active bodies need terrain samples + motion step —
         // sampling every structure on Lone Eagle (~900 objs) dominated host frames.
@@ -693,7 +693,7 @@ impl GameLogic {
                 }
             }
         }
-        // C++ TheAudio->addAudioEvent bounce residual.
+        // C++ TheAudio->addAudioEvent bounce.
         for (id, name, pos, vol) in bounce_audio {
             let pri = (64.0 + vol * 136.0).clamp(0.0, 255.0) as u8;
             self.queue_audio_event(
@@ -1277,7 +1277,7 @@ impl GameLogic {
             ),
         );
         let dest = self.clip_weapon_backup_to_terrain_extent(dest);
-        // Direct backup residual (fail-closed vs full reverse-pathfind matrix).
+        // Direct backup (fail-closed vs full reverse-pathfind matrix).
         if let Some(a) = self.objects.get_mut(&attacker_id) {
             a.movement.clear_path();
 

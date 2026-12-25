@@ -2,7 +2,7 @@
 use super::*;
 
 impl GameLogic {
-    /// C++ DeployStyleAIUpdate pack/unpack timer residual.
+    /// C++ DeployStyleAIUpdate pack/unpack timer.
     pub fn tick_deploy_style_updates(&mut self) {
         let frame = self.frame;
         let ids: Vec<ObjectId> = self

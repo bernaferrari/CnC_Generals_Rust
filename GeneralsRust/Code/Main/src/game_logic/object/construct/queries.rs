@@ -100,7 +100,7 @@ impl Object {
     pub fn is_mobile(&self) -> bool {
         // C++-ish: infantry/vehicle/aircraft, plus Worker KindOf.
         // Do NOT call can_construct() here — that path can re-enter is_mobile.
-        // Host dozer residual: treat non-structure templates named *Dozer* as mobile.
+        // Host dozer: treat non-structure templates named *Dozer* as mobile.
         if self.is_kind_of(KindOf::Infantry)
             || self.is_kind_of(KindOf::Vehicle)
             || self.is_kind_of(KindOf::Aircraft)
@@ -215,22 +215,22 @@ impl Object {
         self.is_kind_of(KindOf::SpawnsAreTheWeapons)
     }
 
-    /// C++ DISABLED_FREEFALL residual.
+    /// C++ DISABLED_FREEFALL.
     pub fn is_freefall_disabled(&self) -> bool {
         self.status.disabled_freefall
     }
 
-    /// C++ DISABLED_UNMANNED residual (Jarmen Kell kill-pilot snipe).
+    /// C++ DISABLED_UNMANNED (Jarmen Kell kill-pilot snipe).
     pub fn is_unmanned(&self) -> bool {
         self.status.disabled_unmanned
     }
 
-    /// C++ DISABLED_HACKED residual (Black Lotus DisableVehicleHack).
+    /// C++ DISABLED_HACKED (Black Lotus DisableVehicleHack).
     pub fn is_hacked_disabled(&self) -> bool {
         self.status.disabled_hacked
     }
 
-    /// C++ DISABLED_EMP residual (EMPUpdate / SuperweaponEMPPulse).
+    /// C++ DISABLED_EMP (EMPUpdate / SuperweaponEMPPulse).
     pub fn is_emp_disabled(&self) -> bool {
         self.status.disabled_emp
     }
@@ -245,7 +245,7 @@ impl Object {
         )
     }
 
-    /// C++ DISABLED_PARALYZED residual (BattlePlanChangeParalyzeTime).
+    /// C++ DISABLED_PARALYZED (BattlePlanChangeParalyzeTime).
     pub fn is_paralyzed_disabled(&self) -> bool {
         self.status.disabled_paralyzed
     }
@@ -255,12 +255,12 @@ impl Object {
         self.status.weapons_jammed
     }
 
-    /// C++ DISABLED_SUBDUED residual (ECM vehicle / Microwave building).
+    /// C++ DISABLED_SUBDUED (ECM vehicle / Microwave building).
     pub fn is_subdued_disabled(&self) -> bool {
         self.status.disabled_subdued
     }
 
-    /// Apply / clear fire-only weapons-jam residual.
+    /// Apply / clear fire-only weapons-jam.
     pub fn set_weapons_jammed(&mut self, jammed: bool) {
         if jammed {
             self.set_status_weapons_jammed(true);

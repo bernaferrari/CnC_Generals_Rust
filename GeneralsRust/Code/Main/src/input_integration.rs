@@ -35,7 +35,7 @@ pub struct InputProcessor {
     /// Control groups (0-9)
     control_groups: HashMap<u8, Vec<ObjectId>>,
 
-    /// Dual-tick presentation snapshot for world pick residual (optional).
+    /// Dual-tick presentation snapshot for world pick (optional).
     presentation_frame: Option<PresentationFrame>,
 }
 
@@ -58,7 +58,7 @@ impl InputProcessor {
         }
     }
 
-    /// Install dual-tick presentation snapshot for pick residual.
+    /// Install dual-tick presentation snapshot for pick.
     pub fn set_presentation_frame(&mut self, frame: Option<PresentationFrame>) {
         self.presentation_frame = frame;
     }

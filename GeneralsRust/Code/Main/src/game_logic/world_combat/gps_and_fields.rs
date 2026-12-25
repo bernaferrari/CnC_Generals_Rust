@@ -73,7 +73,7 @@ impl GameLogic {
     }
 
     // -----------------------------------------------------------------------
-    // Hero special-ability residual (snipe / timed C4 / cash hack)
+    // Hero special-ability (snipe / timed C4 / cash hack)
     // Fail-closed: not full SpecialAbilityUpdate preparation / flee / upgrade matrix.
     // -----------------------------------------------------------------------
 

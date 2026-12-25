@@ -1,4 +1,4 @@
-//! Host America Aurora aircraft bomb residual (dive + FuelAir area damage).
+//! Host America Aurora aircraft bomb (dive + FuelAir area damage).
 //!
 //! - AmericaJetAurora (and AirF / SupW / Lazr variants) attack queues a delayed
 //!   dive-bomb residual at the target position (retail AuroraBombWeapon /
@@ -7,10 +7,10 @@
 //! - After dive (+ FuelAir gas) delay frames, area damage is applied at the
 //!   impact epicenter (retail AuroraBombWeapon PrimaryDamage 400 / r20, or
 //!   AirF_AuroraBombDetonationWeapon / SupW_FuelBombDetonationWeapon for FuelAir).
-//! - RadiusDamageAffects ALLIES residual: blast hits same-team units (source
+//! - RadiusDamageAffects ALLIES: blast hits same-team units (source
 //!   aircraft Object still excluded). Retail AuroraBombWeapon /
 //!   AirF_AuroraBombDetonationWeapon list ALLIES ENEMIES NEUTRALS.
-//! - FuelAir DaisyCutterFlameWeapon secondary residual (AirF_AuroraBombGas /
+//! - FuelAir DaisyCutterFlameWeapon secondary (AirF_AuroraBombGas /
 //!   SupW_AuroraFuelAirGas SlowDeath MIDPOINT — tree-ignite flame 5 / r100).
 //!
 //! - AuroraBombWeapon: Primary **400**/r**20**, AttackRange **300**, ClipSize **1**,
@@ -21,7 +21,7 @@
 //! - AirF detonation **1000**/r**100**, SupW detonation **900**/r**70**, primary tiny **2**/r**4**
 //! - Projectile residual: MaxHealth **100**, Mass **75**, AuroraBombLocomotor Speed **480** /
 //!   MinSpeed **240** / Accel **960** / TurnRate **960** / MaxThrustAngle **60**
-//! - Jet body residual: MaxHealth **80**, Vision **180**, Shroud **600**, BuildCost **2500**,
+//! - Jet body: MaxHealth **80**, Vision **180**, Shroud **600**, BuildCost **2500**,
 //!   ReturnToBaseIdleTime **10000**ms → **300**f, SneakyOffsetWhenAttacking **-20**
 //!
 //! - AuroraBombLocomotor flight path residual closed (guided drop + dive to aim)
@@ -51,14 +51,14 @@ pub const AURORA_BOMB_DIVE_DELAY_FRAMES: u32 = 45;
 pub const AURORA_FUEL_AIR_DAMAGE: f32 = 1000.0;
 /// Retail AirF_AuroraBombDetonationWeapon PrimaryDamageRadius.
 pub const AURORA_FUEL_AIR_RADIUS: f32 = 100.0;
-/// SupW_FuelBombDetonationWeapon PrimaryDamage residual (secondary FuelAir path).
+/// SupW_FuelBombDetonationWeapon PrimaryDamage (secondary FuelAir path).
 pub const AURORA_FUEL_AIR_SUPW_DAMAGE: f32 = 900.0;
 /// SupW_FuelBombDetonationWeapon PrimaryDamageRadius.
 pub const AURORA_FUEL_AIR_SUPW_RADIUS: f32 = 70.0;
 /// Retail AuroraBombGas / SupW_AuroraFuelAirGas DestructionDelay = 1000 ms → 30 frames.
 #[cfg(test)]
 pub const AURORA_FUEL_AIR_GAS_DELAY_FRAMES: u32 = 30;
-/// Dive-only delay before FuelAir gas SpecialObject spawn residual.
+/// Dive-only delay before FuelAir gas SpecialObject spawn.
 /// Gas SlowDeath DestructionDelay then covers AURORA_FUEL_AIR_GAS_DELAY_FRAMES.
 pub const AURORA_FUEL_AIR_DIVE_IMPACT_FRAMES: u32 = AURORA_BOMB_DIVE_DELAY_FRAMES;
 #[cfg(test)]
@@ -71,40 +71,40 @@ pub const AURORA_FUEL_AIR_FLAME_DAMAGE: f32 = 5.0;
 /// Retail `DaisyCutterFlameWeapon` PrimaryDamageRadius.
 pub const AURORA_FUEL_AIR_FLAME_RADIUS: f32 = 100.0;
 
-/// Retail AuroraBombWeapon AttackRange residual.
+/// Retail AuroraBombWeapon AttackRange.
 #[cfg(test)]
 pub const AURORA_BOMB_ATTACK_RANGE: f32 = 300.0;
 
-/// Retail AuroraBombWeapon ClipSize residual.
+/// Retail AuroraBombWeapon ClipSize.
 #[cfg(test)]
 pub const AURORA_BOMB_CLIP_SIZE: u32 = 1;
-/// Retail AuroraBombWeapon ClipReloadTime residual (msec).
+/// Retail AuroraBombWeapon ClipReloadTime (msec).
 #[cfg(test)]
 pub const AURORA_BOMB_CLIP_RELOAD_MS: u32 = 5000;
-/// Retail ProjectileObject residual (standard).
+/// Retail ProjectileObject (standard).
 pub const AURORA_BOMB_PROJECTILE: &str = "AuroraBomb";
-/// Retail AirF projectile residual.
+/// Retail AirF projectile.
 pub const AIRF_AURORA_BOMB_PROJECTILE: &str = "AirF_AuroraBomb";
-/// Retail SupW projectile residual.
+/// Retail SupW projectile.
 pub const SUPW_AURORA_FUEL_AIR_BOMB_PROJECTILE: &str = "SupW_AuroraFuelAirBomb";
-/// Retail WeaponSpeed residual (instant-ish bookkeeping).
+/// Retail WeaponSpeed (instant-ish bookkeeping).
 #[cfg(test)]
 pub const AURORA_BOMB_WEAPON_SPEED: f32 = 99999.0;
-/// Retail AirF primary impact damage residual (tiny; OCL detonation is real blast).
+/// Retail AirF primary impact damage (tiny; OCL detonation is real blast).
 #[cfg(test)]
 pub const AIRF_AURORA_PRIMARY_DAMAGE: f32 = 2.0;
-/// Retail SupW detonation weapon name residual.
+/// Retail SupW detonation weapon name.
 pub const SUPW_FUEL_BOMB_DETONATION_WEAPON: &str = "SupW_FuelBombDetonationWeapon";
-/// Retail AirF detonation weapon name residual.
+/// Retail AirF detonation weapon name.
 pub const AIRF_AURORA_BOMB_DETONATION_WEAPON: &str = "AirF_AuroraBombDetonationWeapon";
 
-/// Retail AuroraBomb projectile MaxHealth residual.
+/// Retail AuroraBomb projectile MaxHealth.
 pub const AURORA_BOMB_PROJECTILE_MAX_HEALTH: f32 = 100.0;
-/// Retail AuroraBombLocomotor Speed residual.
+/// Retail AuroraBombLocomotor Speed.
 pub const AURORA_BOMB_LOCO_SPEED: f32 = 480.0;
 /// Residual HeightDie peel for bomb impact (DaisyCutter-family TargetHeight residual).
 pub const AURORA_BOMB_HEIGHT_DIE_TARGET: f32 = 5.0;
-/// Retail AuroraBombLocomotor MinSpeed residual.
+/// Retail AuroraBombLocomotor MinSpeed.
 pub const AURORA_BOMB_LOCO_MIN_SPEED: f32 = 240.0;
 
 /// ReturnToBaseIdleTime 10000ms → 300 frames @ 30 FPS.
@@ -117,21 +117,21 @@ pub const AIRF_AURORA_BOMB_PRIMARY_WEAPON: &str = "AirF_AuroraBombWeapon";
 /// Retail SupW Fuel-Air Aurora primary.
 pub const SUPW_AURORA_FUEL_BOMB_WEAPON: &str = "SupW_AuroraFuelBombWeapon";
 
-/// Activate / drop audio residual (FX_AuroraBombLaunch / Weapon fire cue).
+/// Activate / drop audio (FX_AuroraBombLaunch / Weapon fire cue).
 pub const AURORA_BOMB_LAUNCH_AUDIO: &str = "AuroraBombLaunch";
-/// Impact / detonation audio residual (FX_AuroraBombDetonate / FuelAir).
+/// Impact / detonation audio (FX_AuroraBombDetonate / FuelAir).
 pub const AURORA_BOMB_DETONATE_AUDIO: &str = "AuroraBombDetonate";
-/// Fuel-Air detonation audio residual (DaisyCutter-family final explosion cue).
+/// Fuel-Air detonation audio (DaisyCutter-family final explosion cue).
 pub const AURORA_FUEL_AIR_DETONATE_AUDIO: &str = "DaisyCutterExplosion";
 
 /// Host residual Aurora bomb kind.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum HostAuroraBombKind {
-    /// Standard AmericaJetAurora AuroraBombWeapon residual (400 dmg / r20).
+    /// Standard AmericaJetAurora AuroraBombWeapon (400 dmg / r20).
     Standard,
-    /// Airforce General Fuel-Air residual (`AirF_AuroraBombDetonationWeapon` 1000/r100).
+    /// Airforce General Fuel-Air (`AirF_AuroraBombDetonationWeapon` 1000/r100).
     FuelAir,
-    /// Superweapon General Fuel-Air residual (`SupW_FuelBombDetonationWeapon` 900/r70).
+    /// Superweapon General Fuel-Air (`SupW_FuelBombDetonationWeapon` 900/r70).
     FuelAirSupW,
 }
 
@@ -194,7 +194,7 @@ impl HostAuroraBombKind {
         }
     }
 
-    /// Whether impact also applies retail `DaisyCutterFlameWeapon` secondary residual
+    /// Whether impact also applies retail `DaisyCutterFlameWeapon` secondary
     /// (AirF_AuroraBombGas / SupW_AuroraFuelAirGas SlowDeath MIDPOINT flame).
     pub fn spawns_daisy_cutter_flame(self) -> bool {
         matches!(
@@ -203,7 +203,7 @@ impl HostAuroraBombKind {
         )
     }
 
-    /// Retail CreateObjectDie OCL gas SpecialObject name residual.
+    /// Retail CreateObjectDie OCL gas SpecialObject name.
     pub fn fuel_air_gas_object_name(self) -> Option<&'static str> {
         use crate::game_logic::host_fuel_air_gas_slow_death::{
             AIRF_AURORA_BOMB_GAS_OBJECT, SUPW_AURORA_FUEL_AIR_GAS_OBJECT,
@@ -369,7 +369,7 @@ pub struct HostAuroraBombRegistry {
     completed_this_frame: Vec<u32>,
     activated_this_frame: Vec<u32>,
     pub activation_count: u32,
-    /// AuroraBomb SpecialObject projectiles spawned residual.
+    /// AuroraBomb SpecialObject projectiles spawned.
     pub projectile_spawns: u32,
     pub completion_count: u32,
     pub damage_dealt: f32,
@@ -530,7 +530,7 @@ impl HostAuroraBombRegistry {
                 }
                 let dist = distance_2d(mission.target_position, pos);
                 let primary = aurora_bomb_damage_at_distance(mission.kind, dist);
-                // DaisyCutterFlameWeapon secondary residual (FuelAir / SupW gas MIDPOINT).
+                // DaisyCutterFlameWeapon secondary (FuelAir / SupW gas MIDPOINT).
                 let flame = if mission.kind.spawns_daisy_cutter_flame()
                     && dist <= AURORA_FUEL_AIR_FLAME_RADIUS
                 {
@@ -602,7 +602,7 @@ pub fn aurora_bomb_weapon(kind: HostAuroraBombKind) -> super::Weapon {
         damage: bookkeeping_damage,
         range: AURORA_BOMB_ATTACK_RANGE,
         min_range: 0.0,
-        reload_time: (AURORA_BOMB_CLIP_RELOAD_MS as f32) / 1000.0, // ClipReloadTime 5000 ms residual
+        reload_time: (AURORA_BOMB_CLIP_RELOAD_MS as f32) / 1000.0, // ClipReloadTime 5000 ms
         last_fire_time: -100.0,
         last_fire_frame: 0,
         ammo: Some(AURORA_BOMB_CLIP_SIZE),
@@ -641,7 +641,7 @@ mod tests {
         assert_eq!(AURORA_FUEL_AIR_GAS_DELAY_FRAMES, 30);
         assert_eq!(AURORA_FUEL_AIR_IMPACT_DELAY_FRAMES, 75);
         assert!((AURORA_BOMB_ATTACK_RANGE - 300.0).abs() < 0.1);
-        // DaisyCutterFlameWeapon secondary residual (FuelAir gas MIDPOINT).
+        // DaisyCutterFlameWeapon secondary (FuelAir gas MIDPOINT).
         assert!((AURORA_FUEL_AIR_FLAME_DAMAGE - 5.0).abs() < 0.01);
         assert!((AURORA_FUEL_AIR_FLAME_RADIUS - 100.0).abs() < 0.1);
         assert!(HostAuroraBombKind::FuelAir.spawns_daisy_cutter_flame());

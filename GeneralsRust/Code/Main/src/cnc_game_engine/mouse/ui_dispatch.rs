@@ -37,7 +37,7 @@ pub(super) fn window_message_for_mouse_wheel(
 }
 
 impl CnCGameEngine {
-    /// Feed Main-owned OS keyboard state into GameClient Keyboard device residual.
+    /// Feed Main-owned OS keyboard state into GameClient Keyboard device.
     /// Main still owns command translation / hotkeys.
     /// Via `host_inject_game_client_key`.
     #[cfg(feature = "game_client")]
@@ -57,7 +57,7 @@ impl CnCGameEngine {
         physical_key: &winit::keyboard::PhysicalKey,
         pressed: bool,
     ) {
-        // Host OS key inject residual.
+        // Host OS key inject.
         if let Some(code) = Self::to_game_client_key_code(physical_key) {
             let _ = self.game_client.inject_keyboard_key(code, pressed);
         }
@@ -173,7 +173,7 @@ impl CnCGameEngine {
         })
     }
 
-    /// Feed Main-owned OS mouse state into GameClient Mouse device residual.
+    /// Feed Main-owned OS mouse state into GameClient Mouse device.
     /// Main still owns command translation; this keeps client device state honest
     /// for presentation-shell UI without dual OS event ownership.
     /// Via `host_inject_game_client_mouse_move`.
@@ -190,7 +190,7 @@ impl CnCGameEngine {
         x: f32,
         y: f32,
     ) {
-        // Host OS mouse move inject residual.
+        // Host OS mouse move inject.
         if let Some(mouse) = self.game_client.input_mouse_mut() {
             let _ = mouse.handle_mouse_move(x, y);
         }
@@ -833,7 +833,7 @@ impl CnCGameEngine {
         button: MouseButton,
         pressed: bool,
     ) {
-        // Host OS mouse button inject residual.
+        // Host OS mouse button inject.
         use game_client::input::mouse::MouseButton as GcMouseButton;
         #[cfg(not(target_arch = "wasm32"))]
         use std::time::Instant;

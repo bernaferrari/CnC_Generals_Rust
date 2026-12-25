@@ -469,7 +469,7 @@ impl GameLogic {
         true
     }
 
-    /// C++ Pathfinder::processPathfindQueue residual (AI.cpp:332-339).
+    /// C++ Pathfinder::processPathfindQueue (AI.cpp:332-339).
     pub(crate) fn process_pathfind_queue(&mut self) -> generals_sim::GameLogicResult<()> {
         // C++ AIPathfind.cpp:5881-5884: a due zone recalculation consumes
         // this frame's queue.

@@ -39,7 +39,7 @@ impl GameLogic {
         self.combat_chinook.record_unload();
     }
 
-    /// C++ TransportContain armed-riders weapon-set residual.
+    /// C++ TransportContain armed-riders weapon-set.
     /// When `armed_riders_upgrade_weapon_set` and any infantry rider has a non-contact
     /// damage weapon in any installed slot, set WEAPONSET_PLAYER_UPGRADE and bind the passenger
     /// dummy weapon. Clears the flag when no armed riders remain.
@@ -434,7 +434,7 @@ impl GameLogic {
 
     /// Residual Troop Crawler assault deploy: unload docked infantry and order attack.
     ///
-    /// C++ AssaultTransportAIUpdate::beginAssault + update exit/attack residual.
+    /// C++ AssaultTransportAIUpdate::beginAssault + update exit/attack.
     /// Fail-closed: not wounded-retrieve / multi-exit stagger / heal matrix.
     pub(in super::super::super) fn apply_troop_crawler_assault_deploy_with_effects(
         &mut self,
@@ -455,7 +455,7 @@ impl GameLogic {
         let crawler_pos = crawler.get_position();
         let occupants = crawler.contained_units();
         if occupants.is_empty() {
-            // Still record deploy attempt residual (weapon fired DEPLOY pulse).
+            // Still record deploy attempt (weapon fired DEPLOY pulse).
             self.troop_crawler.record_assault_deploy();
             return 0;
         }
@@ -527,7 +527,7 @@ impl GameLogic {
             self.troop_crawler.record_unload();
         }
 
-        // Track assault members (outside + still-contained wounded) for retrieve residual.
+        // Track assault members (outside + still-contained wounded) for retrieve.
         // Preserve Attack / AttackMove flags from the player's prior order.
         if let Some(crawler) = self.objects.get_mut(&crawler_id) {
             for occ in crawler.occupants.iter() {

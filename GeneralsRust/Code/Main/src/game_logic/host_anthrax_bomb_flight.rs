@@ -1,4 +1,4 @@
-//! Host AnthraxBomb DeliverPayload residual (GLA cargo plane + bomb).
+//! Host AnthraxBomb DeliverPayload (GLA cargo plane + bomb).
 //!
 //! C++: `SUPERWEAPON_AnthraxBomb` DeliverPayload
 //! Transport=`GLAJetCargoPlane`, Payload=`AnthraxBomb`,
@@ -16,17 +16,17 @@ use crate::game_logic::special_power_strikes::{
     ANTHRAX_BOMB_IMPACT_DAMAGE, ANTHRAX_BOMB_IMPACT_RADIUS,
 };
 
-/// Retail DeliverPayload Transport residual.
+/// Retail DeliverPayload Transport.
 pub const ANTHRAX_TRANSPORT: &str = "GLAJetCargoPlane";
-/// Retail Payload residual.
+/// Retail Payload.
 pub const ANTHRAX_BOMB_OBJECT: &str = "AnthraxBomb";
-/// Retail Gamma Payload residual.
+/// Retail Gamma Payload.
 pub const ANTHRAX_BOMB_GAMMA_OBJECT: &str = "AnthraxBombGamma";
-/// Retail DeliveryDistance residual.
+/// Retail DeliveryDistance.
 pub const ANTHRAX_DELIVERY_DISTANCE: f32 = 140.0;
-/// Retail SUPERWEAPON_AnthraxBomb DeliveryDecalRadius residual.
+/// Retail SUPERWEAPON_AnthraxBomb DeliveryDecalRadius.
 pub const ANTHRAX_DELIVERY_DECAL_RADIUS: f32 = 200.0;
-/// Retail DeliverPayload DropOffset residual (C++ X/Y/Z, Z-up).
+/// Retail DeliverPayload DropOffset (C++ X/Y/Z, Z-up).
 pub const ANTHRAX_DROP_OFFSET: (f32, f32, f32) = (0.0, 0.0, 0.0);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]

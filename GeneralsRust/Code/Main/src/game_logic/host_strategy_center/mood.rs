@@ -160,10 +160,10 @@ pub fn strategy_center_mood_target_enemy_legal(
     )
 }
 
-/// Retail AmericaStrategyCenter VisionRange residual.
+/// Retail AmericaStrategyCenter VisionRange.
 pub const STRATEGY_CENTER_BASE_VISION_RANGE: f32 = 400.0;
 
-/// Effective mood-target vision residual (Partition getNextMoodTarget filter).
+/// Effective mood-target vision (Partition getNextMoodTarget filter).
 ///
 /// C++ AI vision uses object VisionRange; Strategy Center SearchAndDestroy
 /// BattlePlan multiplies sight by `STRATEGY_CENTER_SEARCH_AND_DESTROY_SIGHT_SCALAR`

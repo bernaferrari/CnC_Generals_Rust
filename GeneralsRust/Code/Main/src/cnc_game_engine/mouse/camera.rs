@@ -1082,7 +1082,7 @@ impl CnCGameEngine {
         // Host residual helper.
         use winit::window::CursorIcon;
 
-        // Placement mode residual.
+        // Placement mode.
         if self.pending_structure_placement.is_some() {
             let legal = self
                 .game_hud()
@@ -1096,7 +1096,7 @@ impl CnCGameEngine {
             };
         }
 
-        // Pending map command residual.
+        // Pending map command.
         if let Some(kind) = self.pending_map_command.as_ref() {
             return match kind {
                 PendingMapCommand::AttackMove => ("AttackMove", CursorIcon::Crosshair),

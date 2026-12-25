@@ -59,7 +59,7 @@ impl GameLogic {
     }
 
     #[cfg(test)]
-    /// C++ TEAM_PANIC / TEAM_WANDER member loop residual.
+    /// C++ TEAM_PANIC / TEAM_WANDER member loop.
     pub fn apply_team_locomotor_set(&mut self, team_name: &str, set: &str) -> usize {
         let needle = team_name.trim();
         let faction = Self::resolve_host_team_name(team_name);
@@ -85,13 +85,13 @@ impl GameLogic {
     }
 
     #[cfg(test)]
-    /// C++ ScriptActions::doTeamPanic residual.
+    /// C++ ScriptActions::doTeamPanic.
     pub fn set_team_panic_by_name(&mut self, team_name: &str) -> usize {
         self.apply_team_locomotor_set(team_name, "panic")
     }
 
     #[cfg(test)]
-    /// Named-unit panic residual (TEAM_PANIC member / UNIT_PANIC).
+    /// Named-unit panic (TEAM_PANIC member / UNIT_PANIC).
     pub fn set_named_unit_panic(&mut self, unit_name: &str) -> bool {
         let Some(id) = self.find_object_id_by_name(unit_name) else {
             return false;
@@ -444,7 +444,7 @@ impl GameLogic {
         }
     }
 
-    /// C++ PartitionFilterRepulsor + AI::findClosestRepulsor residual.
+    /// C++ PartitionFilterRepulsor + AI::findClosestRepulsor.
     ///
     /// Returns closest living repulsor in range:
     /// - OBJECT_STATUS_REPULSOR flag, OR

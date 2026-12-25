@@ -1,7 +1,7 @@
 use generals_game_domain::math::PortableMath as _;
 use super::*;
 
-/// C++ Weapon.ini ScatterRadius residual (base).
+/// C++ Weapon.ini ScatterRadius (base).
 pub fn host_scatter_radius_for_weapon_name(name: &str) -> f32 {
     let from_store =
         read_legacy_weapon_definition(name, |rule| rule.map(|wt| wt.scatter_radius.max(0.0)))
@@ -15,7 +15,7 @@ pub fn host_scatter_radius_for_weapon_name(name: &str) -> f32 {
     seed_scatter_radius_for(name)
 }
 
-/// C++ Weapon.ini ScatterRadiusVsInfantry residual (added for infantry targets).
+/// C++ Weapon.ini ScatterRadiusVsInfantry (added for infantry targets).
 pub fn host_scatter_radius_vs_infantry_for_weapon_name(name: &str) -> f32 {
     let from_store = read_legacy_weapon_definition(name, |rule| {
         rule.map(|wt| {
@@ -33,7 +33,7 @@ pub fn host_scatter_radius_vs_infantry_for_weapon_name(name: &str) -> f32 {
     seed_scatter_radius_vs_infantry_for(name)
 }
 
-/// Effective scatter radius residual (C++ effective_scatter_radius).
+/// Effective scatter radius (C++ effective_scatter_radius).
 pub fn host_effective_scatter_radius(name: &str, target_is_infantry: bool) -> f32 {
     let base = host_scatter_radius_for_weapon_name(name);
     if !target_is_infantry {
@@ -122,7 +122,7 @@ pub(crate) fn seed_scatter_radius_vs_infantry_for(name: &str) -> f32 {
     if n.contains("buggyrocket") || n.contains("rocketbuggy") || n.contains("buggy_rocket") {
         return 20.0;
     }
-    // Common ZH residual: tank/missile shells vs infantry inaccuracy ~10.
+    // Common ZH: tank/missile shells vs infantry inaccuracy ~10.
     if n.contains("tankgun")
         || n.contains("tankshell")
         || n.contains("crusader")
@@ -252,7 +252,7 @@ pub fn scatter_aim_offset(seed: impl ScatterDrawInput, scatter_radius: f32) -> g
     }
     let r = seed.radius_fraction() * scatter_radius;
     let ang = seed.angle_radians();
-    // Gameplay XZ plane residual (Y up).
+    // Gameplay XZ plane (Y up).
     glam::Vec3::new(r * ang.p_cos(), 0.0, r * ang.p_sin())
 }
 

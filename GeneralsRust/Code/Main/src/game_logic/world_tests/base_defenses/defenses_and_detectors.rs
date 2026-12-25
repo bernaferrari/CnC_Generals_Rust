@@ -249,7 +249,7 @@ fn sentry_drone_detect_and_auto_fire() {
         "fail-closed: unarmed sentry must not auto-fire"
     );
 
-    // Research gun upgrade residual.
+    // Research gun upgrade.
     game_logic.queue_command(GameCommand {
         command_type: CommandType::QueueUpgrade {
             upgrade_name: UPGRADE_AMERICA_SENTRY_DRONE_GUN.to_string(),

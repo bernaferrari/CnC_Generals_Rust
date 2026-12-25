@@ -278,7 +278,7 @@ impl GameLogic {
         };
 
         let frame = self.frame;
-        // Pulse cadence residual (DelayBetweenShots 250ms → 8f).
+        // Pulse cadence (DelayBetweenShots 250ms → 8f).
         if frame % HOST_MICROWAVE_EMITTER_DELAY_FRAMES.max(1) != 0 {
             return Ok(());
         }

@@ -879,7 +879,7 @@ impl RenderItem {
         self.material.emissive_color.x = (self.material.emissive_color.x + r).min(2.0);
         self.material.emissive_color.y = (self.material.emissive_color.y + g).min(2.0);
         self.material.emissive_color.z = (self.material.emissive_color.z + b).min(2.0);
-        // Slight diffuse lift so unlit paths still show flash residual.
+        // Slight diffuse lift so unlit paths still show flash.
         self.material.diffuse_color.x =
             (self.material.diffuse_color.x * (1.0 - 0.35 * i) + flash_color[0] * 0.35 * i).min(1.5);
         self.material.diffuse_color.y =

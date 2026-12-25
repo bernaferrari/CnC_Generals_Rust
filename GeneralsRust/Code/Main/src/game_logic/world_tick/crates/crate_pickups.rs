@@ -61,7 +61,7 @@ impl GameLogic {
     }
 
     #[cfg(test)]
-    /// C++ UnitCrateCollide::executeCrateBehavior residual.
+    /// C++ UnitCrateCollide::executeCrateBehavior.
     ///
     /// Missing ThingTemplate → FALSE. Spawn on picker player default team
     /// via `findPositionAround` maxRadius 20.
@@ -432,7 +432,7 @@ impl GameLogic {
                 continue;
             };
 
-            // Spawn offset residual (fail-closed vs findPositionAround).
+            // Spawn offset (fail-closed vs findPositionAround).
             let ang = (victim_id.0.wrapping_add(i as u32) as f32) * 0.7;
             let pos = glam::Vec3::new(
                 victim_pos.x + ang.p_cos() * 5.0,
@@ -528,7 +528,7 @@ impl GameLogic {
             Some(k) if k.is_alive() => k.team,
             _ => return false,
         };
-        // Computer = non-local player residual.
+        // Computer = non-local player.
         let is_computer = self
             .players
             .values()

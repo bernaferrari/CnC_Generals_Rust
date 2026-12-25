@@ -223,7 +223,7 @@ impl<'a> CommandExecutor<'a> {
         crate::game_logic::host_strategy_center::HostAiAttitude::Passive
     }
 
-    /// C++ AIGroup::getCount residual.
+    /// C++ AIGroup::getCount.
     #[cfg(test)]
     pub(crate) fn group_count(&self, units: &[ObjectId]) -> usize {
         units
@@ -338,7 +338,7 @@ impl<'a> CommandExecutor<'a> {
             .map(|bounds| (bounds.min, bounds.max, bounds.center))
     }
 
-    /// C++ AIGroup::friend_computeGroundPath residual (simplified).
+    /// C++ AIGroup::friend_computeGroundPath (simplified).
     /// True when the group should path as a formation/group toward `dest`.
     pub(crate) fn compute_ground_path_should_group(&self, units: &[ObjectId], dest: Vec3) -> bool {
         let Some((min, max, center)) = self.group_min_max_and_center(units) else {
@@ -480,13 +480,13 @@ impl<'a> CommandExecutor<'a> {
         close_enough
     }
 
-    /// C++ AIGroup::isMember residual.
+    /// C++ AIGroup::isMember.
     #[cfg(test)]
     pub(crate) fn is_member(&self, units: &[ObjectId], obj: ObjectId) -> bool {
         units.iter().any(|&id| id == obj)
     }
 
-    /// C++ AIGroup::getCenter residual (skip held/immobile without move).
+    /// C++ AIGroup::getCenter (skip held/immobile without move).
     #[cfg(test)]
     pub(crate) fn group_center(&self, units: &[ObjectId]) -> Option<Vec3> {
         let mut cx = 0.0f32;
@@ -544,7 +544,7 @@ impl<'a> CommandExecutor<'a> {
         Some(Vec3::new(cx / n, cy / n, cz / n))
     }
 
-    /// C++ AIGroup::containsAnyObjectsNotOwnedByPlayer residual.
+    /// C++ AIGroup::containsAnyObjectsNotOwnedByPlayer.
     #[cfg(test)]
     pub(crate) fn contains_any_objects_not_owned_by_player(
         &self,
@@ -562,7 +562,7 @@ impl<'a> CommandExecutor<'a> {
         false
     }
 
-    /// C++ AIGroup::removeAnyObjectsNotOwnedByPlayer residual.
+    /// C++ AIGroup::removeAnyObjectsNotOwnedByPlayer.
     /// Returns (kept_units, group_now_empty).
     #[cfg(test)]
     pub(crate) fn remove_any_objects_not_owned_by_player(

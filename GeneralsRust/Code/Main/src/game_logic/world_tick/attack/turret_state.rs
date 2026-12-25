@@ -8,7 +8,7 @@ use super::{
 };
 
 impl GameLogic {
-    /// C++ TurretAI state machine residual (AIM/FIRE/HOLD/RECENTER/IDLE/IDLESCAN).
+    /// C++ TurretAI state machine (AIM/FIRE/HOLD/RECENTER/IDLE/IDLESCAN).
     #[cfg(test)]
     pub fn tick_turret_state_machine(
         &mut self,

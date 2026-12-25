@@ -1,4 +1,4 @@
-//! Host GLA Hijack / ConvertToCarBomb residual.
+//! Host GLA Hijack / ConvertToCarBomb.
 //!
 //! - `Hijack`: infantry walks to enemy ground vehicle → transfer team +
 //!   OBJECT_STATUS_HIJACKED; hijacker is consumed (residual of
@@ -14,7 +14,7 @@
 //!   (SuicideCarBomb PrimaryDamage/Radius residual) + destroy self; damages
 //!   nearby structures/units for observable splash.
 //!
-//! - Detonation damage residual: Primary **700**/r**20**, Secondary **100**/r**50**,
+//! - Detonation damage: Primary **700**/r**20**, Secondary **100**/r**50**,
 //!   DamageDealtAtSelfPosition **Yes**, RadiusDamageAffects SELF SUICIDE ALLIES
 //!   ENEMIES NEUTRALS NOT_SIMILAR
 //! - Convert residual: ConvertToCarBombCrateCollide → FX_MakeCarBombSuccess /
@@ -32,10 +32,10 @@ use serde::{Deserialize, Serialize};
 #[cfg(test)]
 pub const CAR_BOMB_CONVERT_AUDIO: &str = "MakeCarBombSuccess";
 
-/// Retail FX_MakeCarBombSuccess Sound Name residual.
+/// Retail FX_MakeCarBombSuccess Sound Name.
 pub const CAR_BOMB_CONVERT_FX_SOUND: &str = "TerroristCarBomb";
 
-/// Retail ConvertToCarBombCrateCollide FXList residual.
+/// Retail ConvertToCarBombCrateCollide FXList.
 pub const CAR_BOMB_CONVERT_FX_LIST: &str = "FX_MakeCarBombSuccess";
 
 /// Audio residual when Hijack succeeds.
@@ -54,7 +54,7 @@ pub const SUICIDE_CAR_BOMB_SECONDARY_DAMAGE: f32 = 100.0;
 pub const SUICIDE_CAR_BOMB_SECONDARY_RADIUS: f32 = 50.0;
 pub const SUICIDE_CAR_BOMB_ATTACK_RANGE: f32 = 5.0;
 
-/// C++ HijackerUpdateModuleData::m_parachuteName residual.
+/// C++ HijackerUpdateModuleData::m_parachuteName.
 ///
 /// Retail GLAInfantryHijacker HijackerUpdate ParachuteName = AmericaParachute.
 pub const HIJACKER_PARACHUTE_NAME: &str = "AmericaParachute";
@@ -71,11 +71,11 @@ pub struct HostCarBombRegistry {
     pub detonations: u32,
     /// Total residual HP damage dealt by car-bomb detonations (observable).
     pub detonation_damage_dealt: f32,
-    /// C++ HijackerUpdate airborne PutInContainer AmericaParachute residual.
+    /// C++ HijackerUpdate airborne PutInContainer AmericaParachute.
     pub airborne_parachute_puts: u32,
     /// C++ ParachuteContain::onCollide land residual after airborne hijack eject.
     pub airborne_parachute_lands: u32,
-    /// C++ ParachuteContain::onDie FreeFallDamage residual (chute killed mid-air).
+    /// C++ ParachuteContain::onDie FreeFallDamage (chute killed mid-air).
     pub airborne_parachute_free_falls: u32,
 }
 

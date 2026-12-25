@@ -219,7 +219,7 @@ fn baikonur_launch_door_and_detonation() {
             glam::Vec3::new(0.0, 0.0, 0.0),
         )
         .unwrap();
-    // Make special power ready residual.
+    // Make special power ready.
     if let Some(o) = logic.objects.get_mut(&tower_id) {
         o.set_special_power_ready(true);
     }
@@ -247,7 +247,7 @@ fn baikonur_launch_door_and_detonation() {
                 >= 1
     );
 
-    // Command path residual.
+    // Command path.
     logic.queue_command(GameCommand {
         command_type: CommandType::DoSpecialPower {
             power_type: SpecialPowerType::BaikonurRocket,
@@ -864,7 +864,7 @@ fn radiation_field_object_carries_cleanup_hazard_kindof_and_hazardous_armor() {
         obj.get_template().armor_definitions.as_ref().unwrap(),
         logic.current_armor_definitions().unwrap(),
     ));
-    // C++ NukeRadiationFieldWeapon KindOf residual: the ambulance
+    // C++ NukeRadiationFieldWeapon KindOf: the ambulance
     // CleanupHazardUpdate partition scan (CleanupHazardUpdate.cpp:250) only
     // targets KINDOF_CLEANUP_HAZARD objects; INERT/NO_COLLIDE round out retail.
     for kind in [
@@ -1545,7 +1545,7 @@ fn emp_pulse_disables_vehicles_in_radius() {
         "infantry must not receive DISABLED_EMP residual"
     );
 
-    // Faction structure residual: disabled.
+    // Faction structure: disabled.
     let barracks = game_logic.host_object(barracks_id).expect("barracks");
     assert!(
         barracks.is_emp_disabled(),
@@ -1829,7 +1829,7 @@ fn frenzy_buffs_allies_and_boosts_damage() {
             &mut crate::game_logic::ObjectAudio::record(&mut Vec::new()),
         );
         ally.set_status_attacking(true);
-        // Place in range without path chase residual.
+        // Place in range without path chase.
         ally.set_position_with_partition_owner(
             Vec3::new(10.0, 0.0, 0.0),
             0,
@@ -2123,7 +2123,7 @@ fn frenzy_does_not_queue_superweapon_strike() {
         let caster = game_logic.host_object_mut(caster_id).expect("caster");
         // Creation-armed per-module ReloadTime marked elapsed (setReadyFrame(0)).
         caster.set_special_power_ready_seconds(&SpecialPowerType::Frenzy, 0.0);
-        // Caster can self-buff residual (WeaponBonusUpdate iterates all allies
+        // Caster can self-buff (WeaponBonusUpdate iterates all allies
         // including source when legal CAN_ATTACK). Ensure weapon so can_attack.
         crate::fixture_content::arm_with_stats(
             caster,
@@ -2304,7 +2304,7 @@ fn strategy_center_battle_plan_applies_unit_bonuses() {
         1,
         "Battle plan residual must record selection"
     );
-    // Delayed ACTIVE residual: buffs not applied until unpack completes.
+    // Delayed ACTIVE: buffs not applied until unpack completes.
     assert!(
         !game_logic
             .host_object(ally_id)
@@ -2548,7 +2548,7 @@ fn strategy_center_battle_plan_applies_unit_bonuses() {
     // Range residual: ally can hit target beyond base 100 range up to 120.
     // Plan-switch BattlePlanChangeParalyze residual freezes troops for 150 frames;
     // clear for combat observation of RANGE residual (paralyze tested separately).
-    // Flat synthetic LOS for range residual: clear coarse height samples and
+    // Flat synthetic LOS for range: clear coarse height samples and
     // structure static blocks so AttackNeedsLineOfSight fails-open without a map.
     if game_logic.terrain.as_ref().is_some_and(|terrain| terrain.coarse_heights().is_some()) {
         game_logic.terrain = None;
@@ -3325,7 +3325,7 @@ fn eject_pilot_die_mux_death_types_and_hijacked() {
             partition,
         );
         let _ = h.take_damage(h.max_health * 2.0, 0, health_events);
-        // Preserve HIJACKED after damage residual.
+        // Preserve HIJACKED after damage.
         h.set_status_hijacked(true);
         h.status.destroyed = true;
     }

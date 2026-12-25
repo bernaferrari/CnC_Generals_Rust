@@ -166,7 +166,7 @@ impl GameLogic {
     }
 
     #[cfg(test)]
-    /// C++ CommandButtonHuntUpdate::update residual.
+    /// C++ CommandButtonHuntUpdate::update.
     pub fn tick_command_button_hunt_updates(&mut self) {
         self.tick_command_button_hunt_updates_with_effects(
             &mut crate::game_logic::ScriptPresentationEffects::default(),

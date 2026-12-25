@@ -300,7 +300,7 @@ impl Object {
         // C++ ActiveBody.cpp:1219 — skip evaluateVisualCondition while
         // OBJECT_STATUS_UNDER_CONSTRUCTION (no damaged-art health visuals).
         let show_health_visuals = !self.status.under_construction || self.status.destroyed;
-        // C++ BoneFXDamage::onBodyDamageStateChange residual.
+        // C++ BoneFXDamage::onBodyDamageStateChange.
         let mut yielded = None;
         if old_state != state && show_health_visuals {
             let retired = self

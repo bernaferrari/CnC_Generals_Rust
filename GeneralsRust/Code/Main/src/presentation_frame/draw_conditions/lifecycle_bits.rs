@@ -1,7 +1,7 @@
 use super::*;
 impl DrawConditionFacts {
     pub(super) fn lifecycle_bits(&self, mut bits: u128) -> u128 {
-        // Toppled / freefall / night / snow model-condition residual.
+        // Toppled / freefall / night / snow model-condition.
         {
             use crate::game_logic::host_enum_table_residual::{
                 freefall_model_bit, night_model_bit, snow_model_bit, toppled_model_bit,
@@ -51,7 +51,7 @@ impl DrawConditionFacts {
                 bits &= !(1u128 << cap_b);
             }
             let load_b = loaded_model_bit();
-            // Transport cargo residual (non-structure with occupants).
+            // Transport cargo (non-structure with occupants).
             if !self.is_structure && self.occupant_count > 0 {
                 bits |= 1u128 << load_b;
             } else {

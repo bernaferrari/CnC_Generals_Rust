@@ -374,7 +374,7 @@ impl CnCGameEngine {
 
         let ctrl_down = self.keys_pressed.contains(&Key::Named(NamedKey::Control));
 
-        // Retail chat residual: when open, keyboard goes to ChatPanel first.
+        // Retail chat: when open, keyboard goes to ChatPanel first.
         if matches!(self.current_state, GameState::InGame | GameState::Paused)
             && self.chat_panel.is_open()
         {
@@ -467,7 +467,7 @@ impl CnCGameEngine {
         let gameplay_key = fallback_gameplay_key(key, physical.as_ref());
         match &gameplay_key {
             Key::Named(NamedKey::Space) => {
-                // Retail CommandMap VIEW_LAST_RADAR_EVENT KEY_SPACE residual.
+                // Retail CommandMap VIEW_LAST_RADAR_EVENT KEY_SPACE.
                 // Pause remains on P. C++ has no Alt+Space center binding.
                 if !command_map_binds_host("VIEW_LAST_RADAR_EVENT") {
                     self.issue_named_command_from_ui("Command_ViewLastRadarEvent");
@@ -478,7 +478,7 @@ impl CnCGameEngine {
                     && self.keys_pressed.contains(&Key::Named(NamedKey::Alt))
                     && !ctrl_down =>
             {
-                // Unit attitude Aggressive residual (Alt+A).
+                // Unit attitude Aggressive (Alt+A).
                 self.issue_named_command_from_ui("Command_AttitudeAggressive");
             }
             Key::Character(c)
@@ -486,7 +486,7 @@ impl CnCGameEngine {
                     && self.keys_pressed.contains(&Key::Named(NamedKey::Alt))
                     && !ctrl_down =>
             {
-                // Unit attitude Sleep / hold-fire residual (Alt+S).
+                // Unit attitude Sleep / hold-fire (Alt+S).
                 self.issue_named_command_from_ui("Command_AttitudeSleep");
             }
             Key::Character(c)
@@ -494,7 +494,7 @@ impl CnCGameEngine {
                     && self.keys_pressed.contains(&Key::Named(NamedKey::Alt))
                     && !ctrl_down =>
             {
-                // Unit attitude Passive residual (Alt+D).
+                // Unit attitude Passive (Alt+D).
                 self.issue_named_command_from_ui("Command_AttitudePassive");
             }
             Key::Character(c)
@@ -516,7 +516,7 @@ impl CnCGameEngine {
                     && ctrl_down
                     && self.keys_pressed.contains(&Key::Named(NamedKey::Alt)) =>
             {
-                // Select all attacking friendlies residual (Ctrl+Alt+T).
+                // Select all attacking friendlies (Ctrl+Alt+T).
                 self.select_all_friendly_attacking();
             }
             Key::Character(c)
@@ -557,7 +557,7 @@ impl CnCGameEngine {
             Key::Named(NamedKey::Delete) => {
                 let shift = self.keys_pressed.contains(&Key::Named(NamedKey::Shift));
                 if ctrl_down && !shift {
-                    // Cancel entire production queue residual (Ctrl+Delete).
+                    // Cancel entire production queue (Ctrl+Delete).
                     if self.cancel_all_selected_production() {
                         return Ok(());
                     }
@@ -577,7 +577,7 @@ impl CnCGameEngine {
                 } else if self.cancel_selected_production_queue_head() {
                     // Producer selection: Delete cancels queue head residual.
                 } else {
-                    // Retail CommandMap DELETE_BEACON KEY_DEL residual.
+                    // Retail CommandMap DELETE_BEACON KEY_DEL.
                     // C++ CommandXlat.cpp:3082-3090 routes MSG_META_REMOVE_BEACON
                     // only in non-replay multiplayer games.
                     if !command_map_binds_host("DELETE_BEACON")
@@ -590,7 +590,7 @@ impl CnCGameEngine {
             Key::Named(NamedKey::Tab)
                 if ctrl_down && self.keys_pressed.contains(&Key::Named(NamedKey::Shift)) =>
             {
-                // Cycle control groups residual (Ctrl+Shift+Tab).
+                // Cycle control groups (Ctrl+Shift+Tab).
                 let delta = if self.keys_pressed.contains(&Key::Named(NamedKey::Alt)) {
                     -1
                 } else {
@@ -599,7 +599,7 @@ impl CnCGameEngine {
                 self.cycle_control_group_selection(delta);
             }
             Key::Named(NamedKey::Tab) if !ctrl_down => {
-                // Retail CommandMap DIPLOMACY KEY_TAB residual.
+                // Retail CommandMap DIPLOMACY KEY_TAB.
                 if !command_map_binds_host("DIPLOMACY") {
                     self.toggle_diplomacy_panel_hotkey();
                 }
@@ -631,7 +631,7 @@ impl CnCGameEngine {
                     && ctrl_down
                     && self.keys_pressed.contains(&Key::Named(NamedKey::Alt)) =>
             {
-                // Cycle ready special-power structures residual (Ctrl+Alt+V).
+                // Cycle ready special-power structures (Ctrl+Alt+V).
                 self.cycle_ready_special_power_structure(1);
             }
             Key::Character(c)
@@ -640,7 +640,7 @@ impl CnCGameEngine {
                     && !self.keys_pressed.contains(&Key::Named(NamedKey::Shift))
                     && !self.keys_pressed.contains(&Key::Named(NamedKey::Alt)) =>
             {
-                // Fire ready superweapon / special power residual (map click).
+                // Fire ready superweapon / special power (map click).
                 self.issue_named_command_from_ui("Command_DoSpecialPower");
             }
             Key::Character(c)
@@ -657,7 +657,7 @@ impl CnCGameEngine {
                     && ctrl_down
                     && self.keys_pressed.contains(&Key::Named(NamedKey::Alt)) =>
             {
-                // Cycle busy producers residual (Ctrl+Alt+P).
+                // Cycle busy producers (Ctrl+Alt+P).
                 self.cycle_busy_producer_selection(1);
             }
             Key::Character(c)
@@ -673,7 +673,7 @@ impl CnCGameEngine {
                     && !ctrl_down
                     && !self.keys_pressed.contains(&Key::Named(NamedKey::Alt)) =>
             {
-                // C++ MSG_META_STOP residual: stop selected units immediately.
+                // C++ MSG_META_STOP: stop selected units immediately.
                 if !command_map_binds_host("STOP") {
                     self.issue_named_command_from_ui("Command_Stop");
                 }
@@ -683,7 +683,7 @@ impl CnCGameEngine {
                     && !ctrl_down
                     && !self.keys_pressed.contains(&Key::Named(NamedKey::Alt)) =>
             {
-                // C&C Generals standard Deploy residual (CommandMap DEPLOY commented but UI uses D).
+                // C&C Generals standard Deploy (CommandMap DEPLOY commented but UI uses D).
                 self.issue_named_command_from_ui("Command_Deploy");
             }
             Key::Character(c)
@@ -691,7 +691,7 @@ impl CnCGameEngine {
                     && ctrl_down
                     && self.keys_pressed.contains(&Key::Named(NamedKey::Alt)) =>
             {
-                // Select garrisoned structures residual (Ctrl+Alt+U).
+                // Select garrisoned structures (Ctrl+Alt+U).
                 self.select_all_garrisoned_structures();
             }
             Key::Character(c)
@@ -699,7 +699,7 @@ impl CnCGameEngine {
                     && self.keys_pressed.contains(&Key::Named(NamedKey::Alt))
                     && !ctrl_down =>
             {
-                // Harvester return supplies residual (Alt+U).
+                // Harvester return supplies (Alt+U).
                 self.issue_named_command_from_ui("Command_ReturnSupplies");
             }
             Key::Character(c)
@@ -707,7 +707,7 @@ impl CnCGameEngine {
                     && !ctrl_down
                     && !self.keys_pressed.contains(&Key::Named(NamedKey::Alt)) =>
             {
-                // Evacuate / unload transport or garrison residual.
+                // Evacuate / unload transport or garrison.
                 self.issue_named_command_from_ui("Command_Evacuate");
             }
             Key::Character(c)
@@ -716,7 +716,7 @@ impl CnCGameEngine {
                     && !self.keys_pressed.contains(&Key::Named(NamedKey::Alt))
                     && !self.keys_pressed.contains(&Key::Named(NamedKey::Shift)) =>
             {
-                // Colonel Burton remote charge detonate residual.
+                // Colonel Burton remote charge detonate.
                 self.issue_named_command_from_ui("Command_DetonateRemoteDemoCharges");
             }
             Key::Character(c)
@@ -724,7 +724,7 @@ impl CnCGameEngine {
                     && ctrl_down
                     && self.keys_pressed.contains(&Key::Named(NamedKey::Alt)) =>
             {
-                // Select all repairing units residual (Ctrl+Alt+R).
+                // Select all repairing units (Ctrl+Alt+R).
                 self.select_all_repairing_units();
             }
             Key::Character(c)
@@ -732,7 +732,7 @@ impl CnCGameEngine {
                     && self.keys_pressed.contains(&Key::Named(NamedKey::Alt))
                     && !ctrl_down =>
             {
-                // Aircraft return-to-base residual (Alt+R).
+                // Aircraft return-to-base (Alt+R).
                 self.issue_named_command_from_ui("Command_ReturnToBase");
             }
             Key::Character(c)
@@ -740,7 +740,7 @@ impl CnCGameEngine {
                     && !ctrl_down
                     && !self.keys_pressed.contains(&Key::Named(NamedKey::Alt)) =>
             {
-                // Dozer/Worker repair residual: arm structure click.
+                // Dozer/Worker repair: arm structure click.
                 self.issue_named_command_from_ui("Command_Repair");
             }
             Key::Character(c)
@@ -748,15 +748,15 @@ impl CnCGameEngine {
                     && ctrl_down
                     && self.keys_pressed.contains(&Key::Named(NamedKey::Alt)) =>
             {
-                // Select all patrolling residual (Ctrl+Alt+Y).
+                // Select all patrolling (Ctrl+Alt+Y).
                 self.select_all_friendly_patrolling();
             }
             Key::Character(c) if c.eq_ignore_ascii_case("y") && !ctrl_down => {
-                // Set factory rally point residual.
+                // Set factory rally point.
                 self.issue_named_command_from_ui("Command_SetRallyPoint");
             }
             Key::Character(c) if c.eq_ignore_ascii_case("o") && !ctrl_down => {
-                // China nuclear plant overcharge residual.
+                // China nuclear plant overcharge.
                 self.issue_named_command_from_ui("Command_ToggleOvercharge");
             }
             Key::Character(c)
@@ -764,7 +764,7 @@ impl CnCGameEngine {
                     && self.keys_pressed.contains(&Key::Named(NamedKey::Alt))
                     && !ctrl_down =>
             {
-                // Chinook combat drop residual (Alt+C).
+                // Chinook combat drop (Alt+C).
                 self.issue_named_command_from_ui("Command_CombatDrop");
             }
             Key::Character(c)
@@ -773,7 +773,7 @@ impl CnCGameEngine {
                     && !self.keys_pressed.contains(&Key::Named(NamedKey::Shift))
                     && !self.keys_pressed.contains(&Key::Named(NamedKey::Alt)) =>
             {
-                // Infantry capture-building residual: arm structure click.
+                // Infantry capture-building: arm structure click.
                 self.issue_named_command_from_ui("Command_CaptureBuilding");
             }
             Key::Character(c)
@@ -781,7 +781,7 @@ impl CnCGameEngine {
                     && ctrl_down
                     && self.keys_pressed.contains(&Key::Named(NamedKey::Alt)) =>
             {
-                // Select all guarding friendlies residual (Ctrl+Alt+G).
+                // Select all guarding friendlies (Ctrl+Alt+G).
                 self.select_all_friendly_guarding();
             }
             Key::Character(c)
@@ -797,7 +797,7 @@ impl CnCGameEngine {
                     && !ctrl_down
                     && !self.keys_pressed.contains(&Key::Named(NamedKey::Alt)) =>
             {
-                // C++ Guard residual: arm map-click Guard (location or unit).
+                // C++ Guard: arm map-click Guard (location or unit).
                 self.issue_named_command_from_ui("Command_Guard");
             }
             Key::Character(c)
@@ -805,7 +805,7 @@ impl CnCGameEngine {
                     && self.keys_pressed.contains(&Key::Named(NamedKey::Alt))
                     && !ctrl_down =>
             {
-                // Dozer/Worker clear nearest mine residual (Alt+X).
+                // Dozer/Worker clear nearest mine (Alt+X).
                 self.issue_named_command_from_ui("Command_ClearMines");
             }
             Key::Character(c)
@@ -813,7 +813,7 @@ impl CnCGameEngine {
                     && !ctrl_down
                     && !self.keys_pressed.contains(&Key::Named(NamedKey::Alt)) =>
             {
-                // Retail CommandMap SCATTER KEY_X residual.
+                // Retail CommandMap SCATTER KEY_X.
                 if !command_map_binds_host("SCATTER") {
                     self.issue_named_command_from_ui("Command_Scatter");
                 }
@@ -823,7 +823,7 @@ impl CnCGameEngine {
                     && self.keys_pressed.contains(&Key::Named(NamedKey::Alt))
                     && !ctrl_down =>
             {
-                // Clear path waypoints residual (Alt+Z).
+                // Clear path waypoints (Alt+Z).
                 self.clear_selected_path_waypoints();
             }
             Key::Character(c)
@@ -831,7 +831,7 @@ impl CnCGameEngine {
                     && !ctrl_down
                     && !self.keys_pressed.contains(&Key::Named(NamedKey::Alt)) =>
             {
-                // Sticky waypoint mode residual (Alt still force-on while held).
+                // Sticky waypoint mode (Alt still force-on while held).
                 self.sticky_waypoint_mode = !self.sticky_waypoint_mode;
                 // C++ CommandXlat MSG_META_BEGIN/END_WAYPOINTS is hold-Alt, silent.
             }
@@ -840,11 +840,11 @@ impl CnCGameEngine {
                     && ctrl_down
                     && self.keys_pressed.contains(&Key::Named(NamedKey::Alt)) =>
             {
-                // Select all combat units residual (Ctrl+Alt+Q).
+                // Select all combat units (Ctrl+Alt+Q).
                 self.select_all_friendly_combat();
             }
             Key::Character(c) if c.eq_ignore_ascii_case("q") && !ctrl_down => {
-                // Retail CommandMap SELECT_ALL KEY_Q residual.
+                // Retail CommandMap SELECT_ALL KEY_Q.
                 if !command_map_binds_host("SELECT_ALL") {
                     self.select_all_friendly_units();
                 }
@@ -854,7 +854,7 @@ impl CnCGameEngine {
                     && ctrl_down
                     && self.keys_pressed.contains(&Key::Named(NamedKey::Alt)) =>
             {
-                // Select veteran+ units residual (Ctrl+Alt+E).
+                // Select veteran+ units (Ctrl+Alt+E).
                 self.select_all_friendly_veterans();
             }
             Key::Character(c)
@@ -862,7 +862,7 @@ impl CnCGameEngine {
                     && self.keys_pressed.contains(&Key::Named(NamedKey::Alt))
                     && !ctrl_down =>
             {
-                // Resume unfinished construction residual (Alt+E).
+                // Resume unfinished construction (Alt+E).
                 self.resume_selected_construction();
             }
             Key::Character(c)
@@ -870,7 +870,7 @@ impl CnCGameEngine {
                     && !ctrl_down
                     && !self.keys_pressed.contains(&Key::Named(NamedKey::Alt)) =>
             {
-                // Retail CommandMap SELECT_MATCHING_UNITS KEY_E residual.
+                // Retail CommandMap SELECT_MATCHING_UNITS KEY_E.
                 if !command_map_binds_host("SELECT_MATCHING_UNITS") {
                     self.select_matching_units_hotkey();
                 }
@@ -879,28 +879,28 @@ impl CnCGameEngine {
                 if (c == "[" || c == "{")
                     && self.keys_pressed.contains(&Key::Named(NamedKey::Alt)) =>
             {
-                // Shrink guard radius residual (Alt+[).
+                // Shrink guard radius (Alt+[).
                 self.adjust_selected_guard_radius(-15.0);
             }
             Key::Character(c)
                 if (c == "]" || c == "}")
                     && self.keys_pressed.contains(&Key::Named(NamedKey::Alt)) =>
             {
-                // Grow guard radius residual (Alt+]).
+                // Grow guard radius (Alt+]).
                 self.adjust_selected_guard_radius(15.0);
             }
             Key::Character(c)
                 if (c == "[" || c == "{")
                     && !self.keys_pressed.contains(&Key::Named(NamedKey::Alt)) =>
             {
-                // Construction tab previous residual.
+                // Construction tab previous.
                 self.cycle_construction_tab(-1);
             }
             Key::Character(c)
                 if (c == "]" || c == "}")
                     && !self.keys_pressed.contains(&Key::Named(NamedKey::Alt)) =>
             {
-                // Construction tab next residual.
+                // Construction tab next.
                 self.cycle_construction_tab(1);
             }
             Key::Character(c)
@@ -908,7 +908,7 @@ impl CnCGameEngine {
                     && ctrl_down
                     && self.keys_pressed.contains(&Key::Named(NamedKey::Shift)) =>
             {
-                // Stop all friendly mobile units residual (Ctrl+Shift+.).
+                // Stop all friendly mobile units (Ctrl+Shift+.).
                 self.stop_all_friendly_units();
             }
             Key::Character(c)
@@ -916,7 +916,7 @@ impl CnCGameEngine {
                     && ctrl_down
                     && self.keys_pressed.contains(&Key::Named(NamedKey::Alt)) =>
             {
-                // Cycle idle military residual (Ctrl+Alt+.).
+                // Cycle idle military (Ctrl+Alt+.).
                 self.cycle_idle_military_selection(1);
             }
             Key::Character(c)
@@ -924,11 +924,11 @@ impl CnCGameEngine {
                     && ctrl_down
                     && self.keys_pressed.contains(&Key::Named(NamedKey::Alt)) =>
             {
-                // Cycle idle military residual (Ctrl+Alt+,).
+                // Cycle idle military (Ctrl+Alt+,).
                 self.cycle_idle_military_selection(-1);
             }
             Key::Character(c) if (c == "." || c == ">") && !ctrl_down => {
-                // Retail SELECT_IDLE_WORKER residual (period key).
+                // Retail SELECT_IDLE_WORKER (period key).
                 self.host_select_next_idle_worker_from_control_bar();
             }
             Key::Character(c) if c == "," || c == "<" => {
@@ -940,7 +940,7 @@ impl CnCGameEngine {
                     && ctrl_down
                     && self.keys_pressed.contains(&Key::Named(NamedKey::Alt)) =>
             {
-                // Select docked aircraft residual (Ctrl+Alt+W).
+                // Select docked aircraft (Ctrl+Alt+W).
                 self.select_all_docked_aircraft();
             }
             Key::Character(c)
@@ -948,7 +948,7 @@ impl CnCGameEngine {
                     && self.keys_pressed.contains(&Key::Named(NamedKey::Alt))
                     && !ctrl_down =>
             {
-                // Cycle primary/secondary weapon residual (Alt+W).
+                // Cycle primary/secondary weapon (Alt+W).
                 self.issue_named_command_from_ui("Command_SwitchWeapons");
             }
             Key::Character(c)
@@ -956,7 +956,7 @@ impl CnCGameEngine {
                     && self.keys_pressed.contains(&Key::Named(NamedKey::Alt))
                     && !ctrl_down =>
             {
-                // China Hacker HackInternet residual (Alt+I).
+                // China Hacker HackInternet (Alt+I).
                 self.issue_named_command_from_ui("Command_HackInternet");
             }
             Key::Character(c)
@@ -964,7 +964,7 @@ impl CnCGameEngine {
                     && ctrl_down
                     && self.keys_pressed.contains(&Key::Named(NamedKey::Alt)) =>
             {
-                // Select all moving friendlies residual (Ctrl+Alt+M).
+                // Select all moving friendlies (Ctrl+Alt+M).
                 self.select_all_friendly_moving();
             }
             Key::Character(c)
@@ -972,7 +972,7 @@ impl CnCGameEngine {
                     && self.keys_pressed.contains(&Key::Named(NamedKey::Alt))
                     && !ctrl_down =>
             {
-                // Ambulance CleanupArea residual (Alt+M).
+                // Ambulance CleanupArea (Alt+M).
                 self.issue_named_command_from_ui("Command_CleanupArea");
             }
             Key::Character(c)
@@ -980,13 +980,13 @@ impl CnCGameEngine {
                     && !ctrl_down
                     && !self.keys_pressed.contains(&Key::Named(NamedKey::Alt)) =>
             {
-                // Retail CommandMap SELECT_ALL_AIRCRAFT KEY_W residual.
+                // Retail CommandMap SELECT_ALL_AIRCRAFT KEY_W.
                 if !command_map_binds_host("SELECT_ALL_AIRCRAFT") {
                     self.select_all_friendly_aircraft();
                 }
             }
             Key::Character(c) if c.eq_ignore_ascii_case("h") && !ctrl_down => {
-                // Retail CommandMap VIEW_COMMAND_CENTER KEY_H residual.
+                // Retail CommandMap VIEW_COMMAND_CENTER KEY_H.
                 if !command_map_binds_host("VIEW_COMMAND_CENTER") {
                     self.issue_named_command_from_ui("Command_ViewCommandCenter");
                 }
@@ -996,7 +996,7 @@ impl CnCGameEngine {
                     && ctrl_down
                     && self.keys_pressed.contains(&Key::Named(NamedKey::Alt)) =>
             {
-                // Select gathering units residual (Ctrl+Alt+H).
+                // Select gathering units (Ctrl+Alt+H).
                 self.select_all_friendly_gathering();
             }
             Key::Character(c)
@@ -1004,11 +1004,11 @@ impl CnCGameEngine {
                     && self.keys_pressed.contains(&Key::Named(NamedKey::Alt))
                     && !ctrl_down =>
             {
-                // Toggle health bars residual (Alt+H).
+                // Toggle health bars (Alt+H).
                 self.toggle_health_bars_hotkey();
             }
             Key::Character(c) if c.eq_ignore_ascii_case("h") && ctrl_down => {
-                // Retail CommandMap SELECT_HERO Ctrl+H residual.
+                // Retail CommandMap SELECT_HERO Ctrl+H.
                 if !command_map_binds_host("SELECT_HERO") {
                     self.select_hero_units_hotkey();
                 }
@@ -1018,7 +1018,7 @@ impl CnCGameEngine {
                     && ctrl_down
                     && self.keys_pressed.contains(&Key::Named(NamedKey::Alt)) =>
             {
-                // Select idle harvesters residual (Ctrl+Alt+I).
+                // Select idle harvesters (Ctrl+Alt+I).
                 self.select_idle_harvesters();
             }
             Key::Character(c)
@@ -1026,7 +1026,7 @@ impl CnCGameEngine {
                     && ctrl_down
                     && self.keys_pressed.contains(&Key::Named(NamedKey::Alt)) =>
             {
-                // Select stealthed friendlies residual (Ctrl+Alt+K).
+                // Select stealthed friendlies (Ctrl+Alt+K).
                 self.select_all_friendly_stealthed();
             }
             Key::Character(c)
@@ -1034,7 +1034,7 @@ impl CnCGameEngine {
                     && ctrl_down
                     && self.keys_pressed.contains(&Key::Named(NamedKey::Alt)) =>
             {
-                // Select occupied transports residual (Ctrl+Alt+J).
+                // Select occupied transports (Ctrl+Alt+J).
                 self.select_all_occupied_transports();
             }
             Key::Character(c)
@@ -1042,7 +1042,7 @@ impl CnCGameEngine {
                     && ctrl_down
                     && self.keys_pressed.contains(&Key::Named(NamedKey::Shift)) =>
             {
-                // Select all harvesters / supply collectors residual.
+                // Select all harvesters / supply collectors.
                 self.select_all_harvesters();
             }
             Key::Character(c)
@@ -1050,7 +1050,7 @@ impl CnCGameEngine {
                     && ctrl_down
                     && !self.keys_pressed.contains(&Key::Named(NamedKey::Shift)) =>
             {
-                // Select all idle military residual (Ctrl+I).
+                // Select all idle military (Ctrl+I).
                 self.select_all_idle_military();
             }
             Key::Character(c)
@@ -1058,14 +1058,14 @@ impl CnCGameEngine {
                     && self.keys_pressed.contains(&Key::Named(NamedKey::Alt))
                     && !ctrl_down =>
             {
-                // Camera follow primary selection residual (Alt+F).
+                // Camera follow primary selection (Alt+F).
                 self.toggle_camera_follow_selection();
             }
             Key::Character(c)
                 if c.eq_ignore_ascii_case("f")
                     && self.keys_pressed.contains(&Key::Named(NamedKey::Control)) =>
             {
-                // Retail CommandMap CREATE_FORMATION Ctrl+F residual.
+                // Retail CommandMap CREATE_FORMATION Ctrl+F.
                 if !command_map_binds_host("CREATE_FORMATION") {
                     self.issue_named_command_from_ui("Command_CreateFormation");
                 }
@@ -1075,7 +1075,7 @@ impl CnCGameEngine {
                     && ctrl_down
                     && self.keys_pressed.contains(&Key::Named(NamedKey::Alt)) =>
             {
-                // Select constructing workers residual (Ctrl+Alt+B).
+                // Select constructing workers (Ctrl+Alt+B).
                 self.select_all_constructing_workers();
             }
             Key::Character(c)
@@ -1083,14 +1083,14 @@ impl CnCGameEngine {
                     && self.keys_pressed.contains(&Key::Named(NamedKey::Alt))
                     && !ctrl_down =>
             {
-                // Demo tertiary suicide residual (Alt+B).
+                // Demo tertiary suicide (Alt+B).
                 self.issue_named_command_from_ui("Command_DemoTertiarySuicide");
             }
             Key::Character(c)
                 if c.eq_ignore_ascii_case("b")
                     && self.keys_pressed.contains(&Key::Named(NamedKey::Control)) =>
             {
-                // Retail CommandMap PLACE_BEACON Ctrl+B residual.
+                // Retail CommandMap PLACE_BEACON Ctrl+B.
                 // C++ CommandXlat.cpp:3063-3080 arms the beacon GUI command
                 // only in non-replay multiplayer games.
                 if !command_map_binds_host("PLACE_BEACON")
@@ -1103,7 +1103,7 @@ impl CnCGameEngine {
                 if c.eq_ignore_ascii_case("c")
                     && self.keys_pressed.contains(&Key::Named(NamedKey::Control)) =>
             {
-                // Retail CommandMap ALL_CHEER Ctrl+C residual.
+                // Retail CommandMap ALL_CHEER Ctrl+C.
                 // C++ CommandXlat.cpp:3469-3477 cheers only in multiplayer.
                 if !command_map_binds_host("ALL_CHEER") && self.host_is_in_multiplayer_game() {
                     self.issue_named_command_from_ui("Command_Cheer");
@@ -1112,41 +1112,41 @@ impl CnCGameEngine {
             Key::Named(NamedKey::ArrowRight)
                 if ctrl_down && self.keys_pressed.contains(&Key::Named(NamedKey::Alt)) =>
             {
-                // Damaged structure cycle residual (Ctrl+Alt+Right).
+                // Damaged structure cycle (Ctrl+Alt+Right).
                 self.cycle_damaged_structure_selection(1);
             }
             Key::Named(NamedKey::ArrowLeft)
                 if ctrl_down && self.keys_pressed.contains(&Key::Named(NamedKey::Alt)) =>
             {
-                // Damaged structure cycle residual (Ctrl+Alt+Left).
+                // Damaged structure cycle (Ctrl+Alt+Left).
                 self.cycle_damaged_structure_selection(-1);
             }
             Key::Named(NamedKey::ArrowRight) if ctrl_down => {
-                // Retail SELECT_NEXT_UNIT Ctrl+Right residual.
+                // Retail SELECT_NEXT_UNIT Ctrl+Right.
                 self.cycle_friendly_selection(1);
             }
             Key::Named(NamedKey::ArrowLeft) if ctrl_down => {
-                // Retail SELECT_PREV_UNIT Ctrl+Left residual.
+                // Retail SELECT_PREV_UNIT Ctrl+Left.
                 self.cycle_friendly_selection(-1);
             }
             Key::Named(NamedKey::ArrowUp)
                 if ctrl_down && self.keys_pressed.contains(&Key::Named(NamedKey::Alt)) =>
             {
-                // Damaged unit cycle residual (Ctrl+Alt+Up).
+                // Damaged unit cycle (Ctrl+Alt+Up).
                 self.cycle_damaged_unit_selection(1);
             }
             Key::Named(NamedKey::ArrowDown)
                 if ctrl_down && self.keys_pressed.contains(&Key::Named(NamedKey::Alt)) =>
             {
-                // Damaged unit cycle residual (Ctrl+Alt+Down).
+                // Damaged unit cycle (Ctrl+Alt+Down).
                 self.cycle_damaged_unit_selection(-1);
             }
             Key::Named(NamedKey::ArrowUp) if ctrl_down => {
-                // Retail SELECT_NEXT_WORKER Ctrl+Up residual.
+                // Retail SELECT_NEXT_WORKER Ctrl+Up.
                 self.cycle_friendly_worker_selection(1);
             }
             Key::Named(NamedKey::ArrowDown) if ctrl_down => {
-                // Retail SELECT_PREV_WORKER Ctrl+Down residual.
+                // Retail SELECT_PREV_WORKER Ctrl+Down.
                 self.cycle_friendly_worker_selection(-1);
             }
             Key::Character(c)
@@ -1154,7 +1154,7 @@ impl CnCGameEngine {
                     && ctrl_down
                     && self.keys_pressed.contains(&Key::Named(NamedKey::Alt)) =>
             {
-                // Select all friendlies near camera residual (Ctrl+Alt+A).
+                // Select all friendlies near camera (Ctrl+Alt+A).
                 self.select_all_friendly_on_screen();
             }
             Key::Character(c)
@@ -1162,13 +1162,13 @@ impl CnCGameEngine {
                     && ctrl_down
                     && self.keys_pressed.contains(&Key::Named(NamedKey::Shift)) =>
             {
-                // Sticky auto-attack residual (Ctrl+Shift+A): RMB move becomes attack-move.
+                // Sticky auto-attack (Ctrl+Shift+A): RMB move becomes attack-move.
                 // Stored on engine; MouseCommandContext path honors via force AttackMove.
                 self.sticky_auto_attack = !self.sticky_auto_attack;
                 // C++ has no Auto-attack HUD overlay; leftover is silent.
             }
             Key::Named(NamedKey::F9) => {
-                // Retail CommandMap TOGGLE_CONTROL_BAR KEY_F9 residual.
+                // Retail CommandMap TOGGLE_CONTROL_BAR KEY_F9.
                 // C++ CommandXlat.cpp:3144 F9 -> MSG_META_TOGGLE_CONTROL_BAR
                 // -> WND ToggleControlBar; :3156-3170 no-op in playback.
                 if !command_map_binds_host("TOGGLE_CONTROL_BAR")
@@ -1191,7 +1191,7 @@ impl CnCGameEngine {
                     && ctrl_down
                     && self.keys_pressed.contains(&Key::Named(NamedKey::Alt)) =>
             {
-                // Select all friendly structures residual (Ctrl+Alt+S).
+                // Select all friendly structures (Ctrl+Alt+S).
                 self.select_all_friendly_structures();
             }
             Key::Character(c)
@@ -1199,7 +1199,7 @@ impl CnCGameEngine {
                     && ctrl_down
                     && self.keys_pressed.contains(&Key::Named(NamedKey::Shift)) =>
             {
-                // Sell selected structures residual (Ctrl+Shift+S).
+                // Sell selected structures (Ctrl+Shift+S).
                 self.issue_named_command_from_ui("Command_Sell");
             }
             Key::Character(c) if c.eq_ignore_ascii_case("s") && ctrl_down => {
@@ -1209,7 +1209,7 @@ impl CnCGameEngine {
                 self.quick_load_from_hotkey("Ctrl+L");
             }
             Key::Named(NamedKey::Enter) => {
-                // Retail CommandMap CHAT_EVERYONE KEY_ENTER residual.
+                // Retail CommandMap CHAT_EVERYONE KEY_ENTER.
                 if !command_map_binds_host("CHAT_EVERYONE")
                     && self.host_command_xlat_multiplayer_meta()
                 {
@@ -1218,7 +1218,7 @@ impl CnCGameEngine {
             }
             Key::Named(NamedKey::Backspace) => {
                 if ctrl_down && self.keys_pressed.contains(&Key::Named(NamedKey::Shift)) {
-                    // Retail DEMO_INSTANT_QUIT Shift+Ctrl+Backspace residual.
+                    // Retail DEMO_INSTANT_QUIT Shift+Ctrl+Backspace.
                     info!("DEMO_INSTANT_QUIT residual — exiting");
                     self.request_state_change(GameState::Exiting);
                 } else if !command_map_binds_host("CHAT_ALLIES")
@@ -1228,7 +1228,7 @@ impl CnCGameEngine {
                 }
             }
             Key::Named(NamedKey::F12) => {
-                // Retail CommandMap TAKE_SCREENSHOT KEY_F12 residual.
+                // Retail CommandMap TAKE_SCREENSHOT KEY_F12.
                 if !command_map_binds_host("TAKE_SCREENSHOT") {
                     self.take_screenshot_hotkey();
                 }
@@ -1239,7 +1239,7 @@ impl CnCGameEngine {
                     && self.keys_pressed.contains(&Key::Named(NamedKey::Shift))
                     && self.keys_pressed.contains(&Key::Named(NamedKey::Alt)) =>
             {
-                // Retail TOGGLE_CAMERA_TRACKING_DRAWABLE Shift+Alt+Ctrl+T residual.
+                // Retail TOGGLE_CAMERA_TRACKING_DRAWABLE Shift+Alt+Ctrl+T.
                 if !command_map_binds_host("TOGGLE_CAMERA_TRACKING_DRAWABLE") {
                     self.toggle_camera_tracking_drawable_hotkey();
                 }
@@ -1250,7 +1250,7 @@ impl CnCGameEngine {
                     && !self.keys_pressed.contains(&Key::Named(NamedKey::Shift))
                     && !self.keys_pressed.contains(&Key::Named(NamedKey::Alt)) =>
             {
-                // Retail TOGGLE_FAST_FORWARD_REPLAY KEY_F residual.
+                // Retail TOGGLE_FAST_FORWARD_REPLAY KEY_F.
                 if !command_map_binds_host("TOGGLE_FAST_FORWARD_REPLAY") {
                     self.toggle_replay_fast_forward_hotkey();
                 }
@@ -1320,7 +1320,7 @@ impl CnCGameEngine {
         self.save_or_recall_camera_view(slot);
     }
 
-    /// Retail CHAT_EVERYONE / CHAT_ALLIES residual.
+    /// Retail CHAT_EVERYONE / CHAT_ALLIES.
     pub(super) fn open_chat_hotkey(&mut self, target: crate::ui::ChatTarget) {
         let name = if let Some(frame) = self.last_presentation_frame.as_ref() {
             frame
@@ -1343,7 +1343,7 @@ impl CnCGameEngine {
         // Prefer UI key mapping then character text insert.
         if let Some(ui_key) = Self::to_ui_key_code(key) {
             if self.chat_panel.press_key(ui_key) {
-                // Drain sent messages into HUD log residual.
+                // Drain sent messages into HUD log.
                 for ev in self.chat_panel.drain_events() {
                     if let crate::ui::ChatEvent::MessageSent { text, target } = ev {
                         let prefix = match target {
@@ -1393,7 +1393,7 @@ impl CnCGameEngine {
         false
     }
 
-    /// Retail TOGGLE_CAMERA_TRACKING_DRAWABLE residual.
+    /// Retail TOGGLE_CAMERA_TRACKING_DRAWABLE.
     /// C++ CommandXlat.cpp:3216-3218 only enables; off is auto-clear on empty
     /// selection (GameClient.cpp:587-597).
     pub(super) fn toggle_camera_tracking_drawable_hotkey(&mut self) {
@@ -1401,7 +1401,7 @@ impl CnCGameEngine {
         info!("Camera tracking selection enabled");
     }
 
-    /// Retail TOGGLE_FAST_FORWARD_REPLAY (m_TiVOFastMode) residual.
+    /// Retail TOGGLE_FAST_FORWARD_REPLAY (m_TiVOFastMode).
     /// C++ MetaEvent.cpp:473-489 — replay-only unless debug cheats; GUI:FF_ON/OFF.
     pub(super) fn toggle_replay_fast_forward_hotkey(&mut self) {
         if !self.presentation_or_boot_in_replay_game() {
@@ -1807,7 +1807,7 @@ impl CnCGameEngine {
         self.host_player_look_at(pos);
     }
 
-    /// Retail TAKE_SCREENSHOT (KEY_F12) residual.
+    /// Retail TAKE_SCREENSHOT (KEY_F12).
     pub(super) fn take_screenshot_hotkey(&mut self) {
         #[cfg(gpui_menu_native)]
         let profile = self.gpui_menu.as_ref().and_then(|host| host.screenshot_directory());
@@ -1925,7 +1925,7 @@ impl CnCGameEngine {
         self.diplomacy_panel.resize(w, h);
     }
 
-    /// Retail CAMERA_RESET (KEY_KP5) residual.
+    /// Retail CAMERA_RESET (KEY_KP5).
     pub(super) fn reset_camera_view_hotkey(&mut self) {
         // C++ InGameUI.cpp:4139-4143 resetCamera at the *current* look-at.
         // Do not retarget the command center / team base.

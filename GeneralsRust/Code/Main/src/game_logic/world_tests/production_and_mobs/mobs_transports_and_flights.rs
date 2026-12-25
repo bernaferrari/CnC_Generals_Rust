@@ -550,7 +550,7 @@ fn ocl_special_power_daisy_and_moab_upgrade() {
         logic.ocl_special_power_reg.payloads_spawned, 0,
         "payload delayed until DeliverPayload approach completes"
     );
-    // Advance through SuperweaponOclBomb approach + door residual (Daisy 90f).
+    // Advance through SuperweaponOclBomb approach + door (Daisy 90f).
     for _ in 0..95 {
         logic.frame = logic.frame.saturating_add(1);
         logic.update_deliver_payloads();
@@ -3255,7 +3255,7 @@ fn combat_chinook_enter_sets_docked_and_upgrades_weapon_set() {
     let infantry_id = game_logic
         .create_object("TestInfantry", Team::USA, Vec3::new(2.0, 0.0, 0.0))
         .expect("infantry");
-    // Armed rider residual (rifle) so ArmedRidersUpgradeMyWeaponSet applies.
+    // Armed rider (rifle) so ArmedRidersUpgradeMyWeaponSet applies.
     {
         let unit = game_logic.host_object_mut(infantry_id).unwrap();
         crate::fixture_content::arm_with_stats(

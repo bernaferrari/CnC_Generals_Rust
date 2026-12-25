@@ -82,7 +82,7 @@ pub const CONTROL_BAR_CANDIDATES: &[&str] = &[
     "ControlBar.wnd",
 ];
 
-/// Retail ControlBar.wnd WINDOW node count residual (WindowManager parse).
+/// Retail ControlBar.wnd WINDOW node count (WindowManager parse).
 ///
 /// Counted from WindowZH/Window/ControlBar.wnd: 98 `NAME = "ControlBar.wnd:…"` lines
 /// (95 non-empty names + 3 empty-name decorative windows).
@@ -563,7 +563,7 @@ pub const MAIN_MENU_WND_KEY_NAMES: &[&str] = &[
     "MainMenu.wnd:ButtonLoadReplay",
 ];
 
-/// Resolve MainMenu.wnd path residual (fail-closed if assets missing).
+/// Resolve MainMenu.wnd path (fail-closed if assets missing).
 pub fn resolve_main_menu_wnd_path() -> Option<PathBuf> {
     for c in MAIN_MENU_WND_CANDIDATES {
         let p = Path::new(c);
@@ -783,7 +783,7 @@ pub fn simulate_main_menu_wnd_prepare_load_report() -> bool {
 }
 
 // ---------------------------------------------------------------------------
-// SkirmishGameOptionsMenu.wnd resolve/validate residual (no full WM load)
+// SkirmishGameOptionsMenu.wnd resolve/validate (no full WM load)
 // ---------------------------------------------------------------------------
 
 /// Candidate locations for SkirmishGameOptionsMenu.wnd (extracted BIG / WindowZH trees).

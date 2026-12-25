@@ -1,4 +1,4 @@
-//! Later gun-projectile flight residuals (MissileAIUpdate / DumbProjectile).
+//! Later gun-projectile flight (MissileAIUpdate / DumbProjectile).
 //!
 //! C++ Object::xfer records these through behavior snapshots.
 

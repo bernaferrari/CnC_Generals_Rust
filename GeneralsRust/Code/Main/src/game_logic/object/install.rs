@@ -200,7 +200,7 @@ impl Object {
             || self.is_kind_of(KindOf::DemoTrap)
     }
 
-    /// C++ LandMineInterface::disarm residual (safe clear, no splash).
+    /// C++ LandMineInterface::disarm (safe clear, no splash).
     /// Regenerates pads stay at MIN_HEALTH rubble so AutoHeal can refill.
     pub fn disarm_mine_safe(&mut self) -> bool {
         if !self.is_disarmable_mine() || self.mine_data.as_ref().is_some_and(|mine| mine.detonated)
@@ -229,7 +229,7 @@ impl Object {
         true
     }
 
-    /// C++ ActiveBody::isSubdued residual (`currentSubdual >= maxHealth`).
+    /// C++ ActiveBody::isSubdued (`currentSubdual >= maxHealth`).
     #[inline]
     pub fn is_subdued(&self) -> bool {
         generals_sim::object::body_damage::active_body_is_subdued(
@@ -244,7 +244,7 @@ impl Object {
         generals_sim::object::body_damage::active_body_can_be_subdued(self.subdual_damage_cap)
     }
 
-    /// C++ ActiveBody::internalAddSubdualDamage + onSubdualChange residual.
+    /// C++ ActiveBody::internalAddSubdualDamage + onSubdualChange.
     pub fn apply_subdual_damage(
         &mut self,
         amount: f32,
@@ -327,7 +327,7 @@ impl Object {
                 self.queue_power_disable_misc_audio(true, health_events);
             }
             self.set_status_disabled_subdued(true);
-            // C++ orderAllPassengersToIdle residual: drop attack / move orders.
+            // C++ orderAllPassengersToIdle: drop attack / move orders.
             self.status.attacking = false;
             self.set_status_force_attack(false);
             self.target = None;
@@ -364,7 +364,7 @@ impl Object {
         }
     }
 
-    /// Apply kill-pilot residual: vehicle becomes unmanned (no HP change).
+    /// Apply kill-pilot: vehicle becomes unmanned (no HP change).
     /// Caller is responsible for team transfer (typically Neutral).
     /// Captures controller provenance for PilotFindVehicle/
     /// VeterancyCrateCollide same-player validation.
@@ -382,7 +382,7 @@ impl Object {
         audio: &mut crate::game_logic::ObjectAudio<'_>,
         frame: u32,
     ) {
-        // Preserve original controller for same-player PartitionFilter residual.
+        // Preserve original controller for same-player PartitionFilter.
         // Only snapshot on the edge into unmanned (refresh would overwrite Neutral).
         if !self.status.disabled_unmanned {
             self.status.unmanned_owner_team = Some(self.team);
@@ -526,18 +526,18 @@ impl Object {
     /// Apply DISABLED_HACKED residual until `until_frame` (absolute host logic frame).
     /// C++ SpecialAbilityUpdate: setDisabledUntil(DISABLED_HACKED, now + EffectDuration).
 
-    /// C++ Drawable::flashAsSelected residual (default white/house flash, decay 4).
-    /// C++ OBJECT_STATUS_DEPLOYED residual.
+    /// C++ Drawable::flashAsSelected (default white/house flash, decay 4).
+    /// C++ OBJECT_STATUS_DEPLOYED.
     pub fn is_deployed(&self) -> bool {
         self.status.deployed
     }
 
-    /// Toggle DeployStyle residual (artillery / missile humvee / etc.).
+    /// Toggle DeployStyle (artillery / missile humvee / etc.).
     pub fn set_deployed(&mut self, deployed: bool, audio: &mut crate::game_logic::ObjectAudio<'_>) {
         // The installed object owns its deployed status.
         self.set_status_deployed(deployed);
         if deployed {
-            // Deployed units typically stop locomoting residual.
+            // Deployed units typically stop locomoting.
             self.stop_moving(audio);
             self.set_status_moving(false);
         }
@@ -557,7 +557,7 @@ impl Object {
         }
     }
 
-    /// C++ TensileFormationUpdate install residual (AvalancheChunk peels).
+    /// C++ TensileFormationUpdate install (AvalancheChunk peels).
     pub fn install_tensile_formation_if_needed(&mut self) {
         if self.tensile_formation.is_some() {
             return;
@@ -580,7 +580,7 @@ impl Object {
         }
     }
 
-    /// C++ Object::setShroudRange residual (ActiveShroudUpgrade).
+    /// C++ Object::setShroudRange (ActiveShroudUpgrade).
     pub fn set_shroud_range(&mut self, new_range: f32) {
         self.shroud_range =
             crate::game_logic::host_active_shroud_upgrade::apply_active_shroud_range(
@@ -1259,7 +1259,7 @@ impl Object {
             .unwrap_or_default()
     }
 
-    /// C++ goInvulnerable residual (OCL InvulnerableTime post-eject).
+    /// C++ goInvulnerable (OCL InvulnerableTime post-eject).
     pub fn is_eject_invulnerable(&self) -> bool {
         self.status.eject_invulnerable
     }
@@ -1291,7 +1291,7 @@ impl Object {
         self.status.parachute_open
     }
 
-    /// Begin air-eject parachute residual (elevated spawn + freefall → OpenDist → open).
+    /// Begin air-eject parachute (elevated spawn + freefall → OpenDist → open).
     ///
     /// Applies C++ low-altitude open fudge: if height above ground < 2×OpenDist,
     /// fudge start height so the chute can still open.
@@ -1332,7 +1332,7 @@ impl Object {
 
     /// Mark AmericaParachute residual chute open (after OpenDist freefall).
     ///
-    /// Seeds pitch/roll rates residual (C++ constructor random in ±Pitch/RollRateMax;
+    /// Seeds pitch/roll rates (C++ constructor random in ±Pitch/RollRateMax;
     /// host uses deterministic mid residual).
     pub fn open_eject_parachute(&mut self) {
         use crate::game_logic::host_usa_pilot::{
@@ -1363,7 +1363,7 @@ impl Object {
         self.set_status_parachute_landing_override_set(false);
     }
 
-    /// C++ ParachuteContain::setOverrideDestination residual.
+    /// C++ ParachuteContain::setOverrideDestination.
     ///
     /// DeliverPayload aims the open chute at an explicit LZ instead of
     /// findPositionAround drift. Host residual: store XZ target for open-chute
@@ -1388,17 +1388,17 @@ impl Object {
         }
     }
 
-    /// AmericaParachute pitch residual (radians) while chute open.
+    /// AmericaParachute pitch (radians) while chute open.
     pub fn parachute_pitch(&self) -> f32 {
         self.status.parachute_pitch
     }
 
-    /// AmericaParachute roll residual (radians) while chute open.
+    /// AmericaParachute roll (radians) while chute open.
     pub fn parachute_roll(&self) -> f32 {
         self.status.parachute_roll
     }
 
-    /// C++ `AIRappelState` residual.
+    /// C++ `AIRappelState`.
     pub fn is_rappelling(&self) -> bool {
         self.status.rappelling
     }

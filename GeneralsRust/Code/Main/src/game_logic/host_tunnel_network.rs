@@ -1,4 +1,4 @@
-//! Host GLA Tunnel Network residual.
+//! Host GLA Tunnel Network.
 //!
 //! - `TunnelContain` shared passenger pool per **Player** (`Player::m_tunnelSystem`,
 //!   `GameData.ini MaxTunnelCapacity = 10`). Faction `Team` is not a player.
@@ -64,7 +64,7 @@ pub const TUNNEL_NETWORK_GUN_RANGE: f32 = 175.0;
 /// Retail DelayBetweenShots 250ms → 8 frames @ 30 FPS.
 #[cfg(test)]
 pub const TUNNEL_NETWORK_GUN_DELAY_FRAMES: u32 = 8;
-/// Retail WeaponSpeed residual (dist/sec).
+/// Retail WeaponSpeed (dist/sec).
 #[cfg(test)]
 pub const TUNNEL_NETWORK_GUN_WEAPON_SPEED: f32 = 600.0;
 /// Residual fire audio (retail FireSound = HumveeWeapon).
@@ -81,7 +81,7 @@ pub const TUNNEL_NETWORK_GUN_DUMMY_RANGE: f32 = 175.0;
 #[cfg(test)]
 pub const TUNNEL_NETWORK_GUN_DUMMY_DELAY_FRAMES: u32 = 30;
 
-/// Retail SpawnTemplateName residual.
+/// Retail SpawnTemplateName.
 #[cfg(test)]
 pub const TUNNEL_NETWORK_SPAWN_TEMPLATE: &str = "GLAInfantryTunnelDefender";
 
@@ -298,7 +298,7 @@ impl HostTunnelNetworkRegistry {
         Ok(())
     }
 
-    /// C++ `TunnelTracker::getContainerList` residual.
+    /// C++ `TunnelTracker::getContainerList`.
     pub fn tunnel_ids_for(&self, player_id: u32) -> &[ObjectId] {
         self.networks
             .get(&player_id)
@@ -393,7 +393,7 @@ impl HostTunnelNetworkRegistry {
         }
     }
 
-    /// Live tunnel count residual (`TunnelTracker::m_tunnelCount` / `friend_getTunnelCount`).
+    /// Live tunnel count (`TunnelTracker::m_tunnelCount` / `friend_getTunnelCount`).
     pub fn tunnel_count(&self, player_id: u32) -> usize {
         self.networks
             .get(&player_id)
@@ -737,7 +737,7 @@ pub fn tunnel_network_spawn_template_for(template_name: &str) -> String {
     general_prefixed_spawn_template(template_name, TUNNEL_NETWORK_SPAWN_TEMPLATE)
 }
 
-/// C++ TunnelTracker::isValidContainerFor residual: reject aircraft only.
+/// C++ TunnelTracker::isValidContainerFor: reject aircraft only.
 #[cfg(test)]
 pub fn unit_can_use_tunnel(is_aircraft: bool, is_alive: bool, under_construction: bool) -> bool {
     is_alive && !under_construction && !is_aircraft

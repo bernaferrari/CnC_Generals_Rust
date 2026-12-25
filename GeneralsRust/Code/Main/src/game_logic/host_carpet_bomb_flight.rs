@@ -1,4 +1,4 @@
-//! Host CarpetBomb OCL DeliverPayload residual (B52 + contained payload).
+//! Host CarpetBomb OCL DeliverPayload (B52 + contained payload).
 //!
 //! C++: `SUPERWEAPON_CarpetBomb` DeliverPayload Transport=AmericaJetB52,
 //! Payload=CarpetBomb ×15, DropDelay 300ms, DropVariance X:30 Y:40 Z:0,
@@ -87,7 +87,7 @@ impl CarpetBombTransportDelivery {
             .saturating_sub(self.next_payload as usize)
     }
 
-    /// C++ `isCloseEnoughToTarget` residual: 2D distance strictly inside the
+    /// C++ `isCloseEnoughToTarget`: 2D distance strictly inside the
     /// authored DeliveryDistance band (no PreOpenDistance on carpet-bomb OCLs,
     /// DeliverPayloadAIUpdate.cpp:365 `allowedDistanceSqr > currentDistanceSqr`).
     pub fn in_delivery_band(&self, position: Vec3) -> bool {
@@ -98,7 +98,7 @@ impl CarpetBombTransportDelivery {
         dist_sq < band * band
     }
 
-    /// C++ DeliveringState::update residual (DeliverPayloadAIUpdate.cpp:667-768).
+    /// C++ DeliveringState::update (DeliverPayloadAIUpdate.cpp:667-768).
     ///
     /// `in_band` is evaluated by the caller at the transport's current
     /// position. Returns the payload object to release this frame, if any.

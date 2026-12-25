@@ -1,4 +1,4 @@
-//! Host UpgradeDie residual.
+//! Host UpgradeDie.
 //!
 //! C++: `UpgradeDie::onDie` finds producer via `getProducerID`, then
 //! `producer->removeUpgrade(UpgradeToRemove)`.

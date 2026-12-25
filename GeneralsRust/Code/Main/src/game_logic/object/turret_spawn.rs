@@ -1,4 +1,4 @@
-//! C++ `TurretAI` / `TurretAIData` spawn residual.
+//! C++ `TurretAI` / `TurretAIData` spawn.
 //!
 //! `TurretAI` is constructed only when `AIUpdateModuleData` authors a
 //! `Turret` / `AltTurret` block. Natural pose defaults to **0/0**; Strategy

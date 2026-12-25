@@ -5,7 +5,7 @@ use crate::game_logic::host_deliver_payload::{CargoDelivery, CargoPayload};
 use super::*;
 
 impl GameLogic {
-    /// C++ SUPERWEAPON_LeafletDrop AmericaJetB52 + LeafletContainer residual.
+    /// C++ SUPERWEAPON_LeafletDrop AmericaJetB52 + LeafletContainer.
     pub(crate) fn spawn_leaflet_b52_flight_with_effects(
         &mut self,
         source_id: ObjectId,
@@ -52,7 +52,7 @@ impl GameLogic {
                 .add_kind_of(KindOf::Vehicle);
             self.templates.insert(LEAFLET_TRANSPORT.to_string(), t);
         }
-        // Ensure container template for drop residual.
+        // Ensure container template for drop.
         if !self.templates.contains_key(LEAFLET_CONTAINER_OBJECT) {
             let mut t = ThingTemplate::new(LEAFLET_CONTAINER_OBJECT);
             t.set_health(100.0).add_kind_of(KindOf::Projectile);
@@ -269,7 +269,7 @@ impl GameLogic {
         }
     }
 
-    /// C++ SUPERWEAPON_Paradrop AmericaJetCargoPlane residual.
+    /// C++ SUPERWEAPON_Paradrop AmericaJetCargoPlane.
     pub fn spawn_paradrop_cargo_plane(
         &mut self,
         source_id: ObjectId,
@@ -572,7 +572,7 @@ impl GameLogic {
             };
             let mut p = o.get_position();
             p.y += o.movement.velocity.y;
-            // Slow parachute residual.
+            // Slow parachute.
             if o.movement.velocity.y < -2.0 {
                 o.movement.velocity.y = -2.5;
             }
@@ -590,7 +590,7 @@ impl GameLogic {
     }
 
     #[cfg(test)]
-    /// C++ SUPERWEAPON_DaisyCutter / SUPERWEAPON_MOAB jet + bomb residual.
+    /// C++ SUPERWEAPON_DaisyCutter / SUPERWEAPON_MOAB jet + bomb.
     /// `findOCL` UpgradeOCL SCIENCE_MOAB upgrades a Daisy call to B3 + MOAB
     /// (DeliveryDistance / PreOpenDistance 160). Explicit Moab tier is kept.
     pub fn spawn_daisy_cutter_flight(
@@ -925,7 +925,7 @@ impl GameLogic {
     }
 
     #[cfg(test)]
-    /// C++ SUPERWEAPON_AnthraxBomb / AnthraxBombGamma GLAJetCargoPlane residual.
+    /// C++ SUPERWEAPON_AnthraxBomb / AnthraxBombGamma GLAJetCargoPlane.
     pub fn spawn_anthrax_bomb_flight(
         &mut self,
         source_id: ObjectId,

@@ -253,7 +253,7 @@ impl GameLogic {
         Some(sid)
     }
 
-    /// C++ SUPERWEAPON_ClusterMines ChinaJetCargoPlane + ClusterMinesBomb residual.
+    /// C++ SUPERWEAPON_ClusterMines ChinaJetCargoPlane + ClusterMinesBomb.
     pub fn spawn_cluster_mines_flight(
         &mut self,
         source_id: ObjectId,
@@ -511,8 +511,8 @@ impl GameLogic {
         Ok(())
     }
 
-    /// C++ SUPERWEAPON_EMPPulse ChinaJetCargoPlane + EMPPulseBomb residual.
-    /// C++ OCL_EMPPulseEffectSpheroids CreateObject EMPPulseEffectSpheroid residual.
+    /// C++ SUPERWEAPON_EMPPulse ChinaJetCargoPlane + EMPPulseBomb.
+    /// C++ OCL_EMPPulseEffectSpheroids CreateObject EMPPulseEffectSpheroid.
     pub(crate) fn spawn_emp_pulse_spheroid_with_effects(
         &mut self,
         position: Vec3,
@@ -976,7 +976,7 @@ impl GameLogic {
     }
 
     #[cfg(test)]
-    /// C++ SUPERWEAPON_Frenzy OCL Frenzy_InvisibleMarker residual.
+    /// C++ SUPERWEAPON_Frenzy OCL Frenzy_InvisibleMarker.
     pub fn spawn_frenzy_invisible_marker(
         &mut self,
         team: Team,

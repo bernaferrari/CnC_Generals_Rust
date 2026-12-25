@@ -136,7 +136,7 @@ impl GameLogic {
                 )
             })
             .unwrap_or(0.0);
-        // Scan range residual: dual-slot defenses use max(primary, secondary) so AA
+        // Scan range: dual-slot defenses use max(primary, secondary) so AA
         // can acquire out to air range while ground stays at primary range.
         let scan_range = if dual_slot {
             ground_range.max(air_range)
@@ -225,7 +225,7 @@ impl GameLogic {
             0
         };
 
-        // C++ WeaponSet auto-choose residual: a dual-slot base defense engages
+        // C++ WeaponSet auto-choose: a dual-slot base defense engages
         // through the slot that owns the acquired victim (AA secondary for
         // airborne, primary otherwise). tick_turret_aim's sweep/pitch/range
         // gates all read the selected slot, so the choose must precede aim.
@@ -375,7 +375,7 @@ impl GameLogic {
             .objects
             .get(&defense_id)
             .and_then(|a| a.weapon_slot(slot).cloned().or_else(|| a.weapon.clone()));
-        // C++ ScatterRadiusVsInfantry residual: Patriot/Stinger ground fire vs infantry may miss.
+        // C++ ScatterRadiusVsInfantry: Patriot/Stinger ground fire vs infantry may miss.
         let mut skip_damage = false;
         if (is_patriot || is_stinger) && !target_is_air {
             let target_is_infantry = self

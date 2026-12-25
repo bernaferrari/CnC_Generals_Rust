@@ -1,10 +1,10 @@
-//! Host GLA RPG Trooper / Tunnel Defender residual (rocket + AP Rockets upgrade).
+//! Host GLA RPG Trooper / Tunnel Defender (rocket + AP Rockets upgrade).
 //!
 //! - `GLAInfantryTunnelDefender` / Chem_/Demo_/Slth_/GC_* variants spawn with PRIMARY
 //!   `TunnelDefenderRocketWeapon` (dmg **40** / radius **5** / range **175** /
 //!   min **5** / Delay **1000**ms → 30 frames / AA+ground).
 //! - Fire residual: intended + PrimaryDamageRadius **5** splash take full PrimaryDamage.
-//! - AP Rockets PLAYER_UPGRADE residual (`Upgrade_GLAAPRockets`):
+//! - AP Rockets PLAYER_UPGRADE (`Upgrade_GLAAPRockets`):
 //!   WeaponBonus DAMAGE **125%** → PrimaryDamage **50**.
 //!
 //! - Rocket residual: PrimaryDamage **40**, PrimaryDamageRadius **5**, AttackRange **175**,
@@ -13,7 +13,7 @@
 //!   AutoReloadsClip **Yes**, ScatterRadiusVsInfantry **10**, Projectile
 //!   **TunnelDefenderMissile**, FireSound **RPGTrooperWeapon**, detonation FX
 //!   **WeaponFX_RocketBuggyMissileDetonation**.
-//! - AP Rockets residual: Upgrade_GLAAPRockets DAMAGE **125%** → **50**.
+//! - AP Rockets: Upgrade_GLAAPRockets DAMAGE **125%** → **50**.
 //! - Body residual: MaxHealth **100**, Vision **150**, Shroud **400**, BuildCost **300**.
 //!
 //! - TunnelDefenderMissile projectile flight residual closed (MissileAI peels + splash)
@@ -40,7 +40,7 @@ pub const RPG_TROOPER_MIN_RANGE: f32 = 5.0;
 pub const RPG_TROOPER_BASE_DELAY_FRAMES: u32 = 30;
 /// Retail WeaponSpeed residual (missile flight residual; host hits still residual-instant).
 pub const RPG_TROOPER_PROJECTILE_SPEED: f32 = 600.0;
-/// Retail ScatterRadiusVsInfantry residual (projectile aim offset + instant-apply impact).
+/// Retail ScatterRadiusVsInfantry (projectile aim offset + instant-apply impact).
 #[cfg(test)]
 pub const RPG_TROOPER_SCATTER_VS_INFANTRY: f32 = 10.0;
 
@@ -90,7 +90,7 @@ pub fn is_rpg_trooper_template(template_name: &str) -> bool {
         || n.contains("rpg_trooper")
 }
 
-/// Whether upgrade set includes AP Rockets residual.
+/// Whether upgrade set includes AP Rockets.
 pub fn has_ap_rockets_upgrade(applied_upgrades: &std::collections::HashSet<String>) -> bool {
     applied_upgrades.iter().any(|u| {
         let n = u.to_ascii_lowercase();
@@ -110,7 +110,7 @@ pub fn rpg_trooper_damage_with_ap(has_ap_rockets: bool) -> f32 {
     }
 }
 
-/// Delay frames residual.
+/// Delay frames.
 pub fn rpg_trooper_delay_frames() -> u32 {
     RPG_TROOPER_BASE_DELAY_FRAMES
 }
@@ -187,7 +187,7 @@ pub fn is_legal_rpg_trooper_splash_target(
     is_alive && !is_self && !under_construction && is_combat_kind
 }
 
-/// Authored WeaponTemplate identity for the RPG Trooper residual
+/// Authored WeaponTemplate identity for the RPG Trooper
 /// (AP Rockets is a WeaponBonus, so the slot weapon name is unchanged).
 pub fn is_rpg_trooper_weapon_name(weapon_name: &str) -> bool {
     weapon_name.eq_ignore_ascii_case(TUNNEL_DEFENDER_ROCKET_WEAPON)

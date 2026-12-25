@@ -118,7 +118,7 @@ impl GameLogic {
 
         self.scud_poison_zones.record_area_blast(hits);
 
-        // Toxin / Anthrax residual: spawn MediumPoisonField DoT (Beta/Gamma tier).
+        // Toxin / Anthrax: spawn MediumPoisonField DoT (Beta/Gamma tier).
         if toxin_warhead {
             use crate::game_logic::host_toxin_tractor::{
                 AnthraxFieldTier, UPGRADE_GLA_ANTHRAX_GAMMA, UPGRADE_GLA_ANTHRAX_GAMMA_ALT,
