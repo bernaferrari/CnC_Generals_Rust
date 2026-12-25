@@ -9,7 +9,8 @@ use crate::wire::{
 use anyhow::Result;
 use base64::{Engine as _, engine::general_purpose::STANDARD as B64};
 use generals_main::assets::{
-    ArchiveFileSystem, BlendMode, TextureManager, W3DLoader, W3DMesh, W3DModel,
+    ArchiveFileSystem, AuthoredDrawModel, BlendMode, TextureManager, W3DLoader, W3DMesh, W3DModel,
+    W3dAnimationBinding,
     hlod_child_is_dazzle, hlod_child_is_emitter, should_skip_obbox_child,
 };
 use generals_main::graphics::render_item::{
@@ -32,6 +33,55 @@ const W3D_MESH_FLAG_GEOMETRY_TYPE_MASK: u32 = 0x00FF_0000;
 const W3D_MESH_FLAG_GEOMETRY_TYPE_CAMERA_ALIGNED: u32 = 0x0001_0000;
 const W3D_MESH_FLAG_GEOMETRY_TYPE_SKIN: u32 = 0x0002_0000;
 const W3D_MESH_FLAG_GEOMETRY_TYPE_CAMERA_ORIENTED: u32 = 0x0006_0000;
+
+pub(crate) fn weapon_slots(draw: &AuthoredDrawModel) -> Vec<crate::wire::WireWeaponSlot> {
+    if !draw.weapon_bone_bindings.source_fields_valid {
+        return Vec::new();
+    }
+    let mut weapons = Vec::new();
+    for (i, slot) in draw.weapon_bone_bindings.slots.iter().enumerate() {
+        if slot.fire_fx_bone_base.is_some() || slot.recoil_bone_base.is_some()
+            || slot.muzzle_flash_bone_base.is_some() || slot.launch_bone_base.is_some()
+        {
+            weapons.push(crate::wire::WireWeaponSlot {
+                slot: i as u8,
+                fire: slot.fire_fx_bone_base.clone(),
+                recoil: slot.recoil_bone_base.clone(),
+                muzzle: slot.muzzle_flash_bone_base.clone(),
+                launch: slot.launch_bone_base.clone(),
+            });
+        }
+    }
+    weapons
+}
+
+pub(crate) fn recoil(draw: &AuthoredDrawModel) -> Option<[f32; 4]> {
+    let k = &draw.recoil_kinematics;
+    (k.is_visual_usable() && draw.weapon_bone_bindings.slots.iter().any(|s| s.recoil_bone_base.is_some()))
+        .then(|| [k.initial_recoil_per_logic_frame(), k.max_recoil_distance(),
+            k.recoil_damping(), k.recoil_settle_per_logic_frame()])
+}
+
+pub(crate) fn turrets(draw: &AuthoredDrawModel) -> Vec<crate::wire::WireTurret> {
+    let t = &draw.primary_turret;
+    let mut turrets = Vec::new();
+    if !t.turret_fields_valid() {
+        return turrets;
+    }
+    if t.has_primary_bone() {
+        turrets.push(crate::wire::WireTurret {
+            alternate: false, yaw: t.yaw_bone.clone(), pitch: t.pitch_bone.clone(),
+            yaw_offset: t.yaw_art_angle_radians(), pitch_offset: t.pitch_art_angle_radians(),
+        });
+    }
+    if t.has_alternate_turret() {
+        turrets.push(crate::wire::WireTurret {
+            alternate: true, yaw: t.alternate_yaw_bone.clone(), pitch: t.alternate_pitch_bone.clone(),
+            yaw_offset: t.alternate_yaw_art_angle_radians(), pitch_offset: t.alternate_pitch_art_angle_radians(),
+        });
+    }
+    turrets
+}
 
 /// Swap Y and Z to convert between C++ W3D Z-up and Three.js / Rust Y-up.
 /// Symmetric involution (`A * A == I`).
@@ -433,6 +483,25 @@ impl BridgeAssets {
             return cached.clone();
         }
 
+        // Geometry~Hierarchy.Clip is a motion-only model request. It keeps
+        // the existing model endpoint and both caches keyed by the full
+        // binding, without transmitting the geometry again as states change.
+        if let Some((geometry, identity)) = trimmed.split_once('~') {
+            let clip = self.draw_clip(geometry, identity)?;
+            let wire = Arc::new(WireW3DModel {
+                name: trimmed.to_owned(),
+                resolved_from: geometry.to_owned(),
+                bounds_min: [0.; 3],
+                bounds_max: [0.; 3],
+                meshes: Vec::new(),
+                hierarchy: None,
+                hlod_sub_objects: Vec::new(),
+                animations: vec![clip],
+            });
+            self.model_cache.insert(cache_key, Some(Arc::clone(&wire)));
+            return Some(wire);
+        }
+
         let mut candidates = vec![trimmed.to_string()];
         if let Some(mapped) = self.template_models.get(&cache_key) {
             candidates.push(mapped.clone());
@@ -469,6 +538,26 @@ impl BridgeAssets {
         });
         self.model_cache.insert(cache_key, wire.clone());
         wire
+    }
+
+    fn draw_clip(&mut self, geometry: &str, identity: &str) -> Option<WireW3DAnimation> {
+        if !self.has_model_stem(geometry) || !identity.contains('.') {
+            return None;
+        }
+        let model = self.w3d_loader.load_model_sync(&mut self.archive_system, geometry).ok()?;
+        let binding = match model.local_animation_binding_for_draw_identity(identity) {
+            Some(binding) => binding,
+            None => {
+                let clip = self.w3d_loader
+                    .load_companion_animation_sync(&mut self.archive_system, identity).ok()?;
+                W3dAnimationBinding::companion(identity, Arc::new(clip))
+            }
+        };
+        // Reject a matching leaf on the wrong skeleton, including compressed
+        // motions with more pivots than the receiving HTree.
+        let (frames, rate) = model.animation_binding_metadata(&binding)?;
+        sample_motion(identity, frames, rate, model.hierarchy.as_ref()?.pivots.len(),
+            |frame| model.sample_animation_binding(&binding, frame))
     }
 
     pub fn load_texture_png(&mut self, requested: &str) -> Option<Arc<Vec<u8>>> {
@@ -842,6 +931,42 @@ fn texture_parts<'a>(mesh: &'a W3DMesh, fallback: Option<&'a str>) -> Vec<Textur
     parts
 }
 
+fn sample_motion(
+    name: &str,
+    num_frames: u32,
+    frame_rate: u32,
+    pivot_count: usize,
+    mut sample: impl FnMut(f32) -> Option<Vec<[f32; 16]>>,
+) -> Option<WireW3DAnimation> {
+    if num_frames == 0 || pivot_count == 0 {
+        return None;
+    }
+    // Keep source-frame resolution for ordinary clips. Choose actual frame
+    // indices for long animations so HRawAnim never truncates a fractional
+    // sample into a different pose from the advertised time.
+    let count = num_frames.min(120);
+    let mut sample_frames = Vec::with_capacity(count as usize);
+    let mut matrices = Vec::with_capacity(count as usize * pivot_count * 16);
+    for i in 0..count {
+        let frame = (i as f32 * (num_frames - 1) as f32 / (count - 1).max(1) as f32).round();
+        let bones = sample(frame)?;
+        if bones.len() != pivot_count { return None; }
+        sample_frames.push(frame);
+        for bone in bones {
+            let m = w3d_matrix_to_render_basis(Mat4::from_cols_array(&bone));
+            matrices.extend_from_slice(&m.to_cols_array());
+        }
+    }
+    Some(WireW3DAnimation {
+        name: name.to_owned(),
+        frame_rate: frame_rate.max(1),
+        num_frames,
+        pivot_count,
+        sample_frames,
+        global_matrices_b64: f32_slice_b64(&matrices),
+    })
+}
+
 fn serialize_w3d_model(model: &W3DModel, resolved_from: &str, name: &str) -> WireW3DModel {
     let mut bounds_min = Vec3::splat(f32::INFINITY);
     let mut bounds_max = Vec3::splat(f32::NEG_INFINITY);
@@ -1024,51 +1149,12 @@ fn serialize_w3d_model(model: &W3DModel, resolved_from: &str, name: &str) -> Wir
         bounds_max = Vec3::ZERO;
     }
 
-    // Sample up to 6 animations (max 24 keyframes each) for live preview/playback.
-    let mut animations = Vec::new();
     let pivot_count = model.hierarchy.as_ref().map_or(0, |h| h.pivots.len());
-    if pivot_count > 0 {
-        for (anim_idx, anim) in model.animations.iter().take(6).enumerate() {
-            if anim.num_frames == 0 {
-                continue;
-            }
-            let max_samples = anim.num_frames.min(24) as usize;
-            let mut sample_frames = Vec::with_capacity(max_samples);
-            let mut mats: Vec<f32> = Vec::with_capacity(max_samples * pivot_count * 16);
-            let mut ok = true;
-            for s in 0..max_samples {
-                let f = if max_samples <= 1 {
-                    0.0
-                } else {
-                    (s as f32 / (max_samples - 1) as f32) * (anim.num_frames.saturating_sub(1) as f32)
-                };
-                if let Some(bones) = model.sample_animation(anim_idx, f) {
-                    if bones.len() != pivot_count {
-                        ok = false;
-                        break;
-                    }
-                    sample_frames.push(f);
-                    for col in bones {
-                        let m = w3d_matrix_to_render_basis(Mat4::from_cols_array(&col));
-                        mats.extend_from_slice(&m.to_cols_array());
-                    }
-                } else {
-                    ok = false;
-                    break;
-                }
-            }
-            if ok && !sample_frames.is_empty() {
-                animations.push(WireW3DAnimation {
-                    name: anim.name.clone(),
-                    frame_rate: anim.frame_rate.max(1),
-                    num_frames: anim.num_frames,
-                    pivot_count,
-                    sample_frames,
-                    global_matrices_b64: f32_slice_b64(&mats),
-                });
-            }
-        }
-    }
+    let animations = model.animations.iter().take(6).enumerate().filter_map(|(i, a)| {
+        sample_motion(&a.name, a.num_frames, a.frame_rate, pivot_count, |frame| {
+            model.sample_animation(i, frame)
+        })
+    }).collect();
 
     if meshes.is_empty() {
         warn!("Model '{name}' (from '{resolved_from}') serialized with 0 visible meshes");
@@ -1089,6 +1175,33 @@ fn serialize_w3d_model(model: &W3DModel, resolved_from: &str, name: &str) -> Wir
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn companion_clips_require_the_selected_hierarchy() {
+        std::thread::Builder::new()
+            .stack_size(64 * 1024 * 1024)
+            .spawn(check_retail_companion)
+            .unwrap()
+            .join()
+            .unwrap();
+    }
+
+    fn check_retail_companion() {
+        let retail = generals_main::parallel_harness::SharedSkirmishAssets::load_retail().unwrap();
+        let mut assets = BridgeAssets::mount(retail.install_root()).unwrap();
+        let worker = assets.load_model("UIWRKR_SKN").unwrap();
+        let clip = assets.load_model("UIWRKR_SKN~uiwrkr_skl.uiwrkr_rna").unwrap();
+        let motion = &clip.animations[0];
+        assert!(clip.meshes.is_empty());
+        assert_eq!(motion.pivot_count, worker.hierarchy.as_ref().unwrap().pivots.len());
+        assert_eq!(motion.sample_frames[0], 0.);
+        assert_eq!(motion.sample_frames.last().copied(), Some((motion.num_frames - 1) as f32));
+        let samples = B64.decode(&motion.global_matrices_b64).unwrap();
+        let stride = motion.pivot_count * 16 * 4;
+        assert_eq!(samples.len(), stride * motion.sample_frames.len());
+        assert_ne!(&samples[..stride], &samples[stride..2 * stride]);
+        assert!(assets.load_model("CVTaxi02~uiwrkr_skl.uiwrkr_rna").is_none());
+    }
 
     #[test]
     fn polygon_textures_keep_winding_shared_vertices_and_untextured_faces() {

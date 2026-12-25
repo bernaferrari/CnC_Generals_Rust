@@ -19,6 +19,16 @@ use generals_sim::special_power_strikes::{
 use glam::Vec3;
 use std::collections::HashSet;
 
+/// The landscape uses X/Y for map coordinates while the wire scene is Y up.
+/// Filter before serialization so the field can never reveal shrouded cells.
+pub fn visible_contamination(world: &GameLogic, seen: &impl Fn(Vec3) -> bool) -> Vec<[f32; 7]> {
+    world
+        .ground_contamination()
+        .filter(|(p, _)| seen(Vec3::new(p.x, 0.0, p.y)))
+        .map(|(p, c)| [p.x, p.y, c.fallout, c.gas, c.dissolved, c.water, c.saturation()])
+        .collect()
+}
+
 /// Main's strike_missile_flights uses a generic DeathExplosion every fifth
 /// tick to mark SCUD exhaust. The web client has a continuous wake instead.
 /// Ground contact clears the flight state before the actual blast effects.

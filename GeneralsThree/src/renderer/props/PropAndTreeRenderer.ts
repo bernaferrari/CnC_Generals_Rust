@@ -7,11 +7,14 @@ import type { TextureCache } from '../../assets/TextureCache.ts';
 import type { W3DModelCache } from '../../assets/W3DModelCache.ts';
 import { projectShroud } from '../fow/ProjectedShroud.ts';
 import type { FowSystem } from '../fow/FowSystem.ts';
+import { VegetationWind } from '../terrain/VegetationWind.ts';
+import type { CombatScene } from '../vfx/CombatScene.ts';
 import { buildDemoVegetation } from './DemoVegetation.ts';
 import { PropDestruction, type IndexedProp, type PropDamage } from './PropDestruction.ts';
 import {
   decodeFloat32,
   decodeUint32,
+  type WireFrame,
   type WireHeightmap,
   type WireW3DModel,
   type WireWorldProp,
@@ -50,6 +53,7 @@ export class PropAndTreeRenderer {
   private buildToken = 0;
   private _propCount = 0;
   private _batchCount = 0;
+  private readonly wind = new VegetationWind();
   private readonly destruction = new PropDestruction();
 
   constructor(
@@ -111,6 +115,10 @@ export class PropAndTreeRenderer {
     }
   }
 
+  updateWind(frame: WireFrame, combat: CombatScene): void {
+    this.wind.update(frame, combat, this.fow);
+  }
+
   /** The complete set of currently damaged props. Omitted props are restored. */
   updateDestruction(damage: readonly PropDamage[]): void {
     this.destruction.update(damage);
@@ -119,6 +127,8 @@ export class PropAndTreeRenderer {
   private addFallbackTrees(instances: IndexedProp[]): void {
     for (const mesh of buildDemoVegetation(instances, (batch, props) => this.destruction.register(batch, props))) {
       if (this.fow) projectShroud(mesh.material, this.fow);
+      this.wind.attach(mesh);
+      if (mesh.customDepthMaterial) this.disposables.push(mesh.customDepthMaterial);
       this.group.add(mesh);
       this.disposables.push(mesh, mesh.geometry, mesh.material);
       this._batchCount++;
@@ -288,6 +298,10 @@ export class PropAndTreeRenderer {
       instMesh.instanceMatrix.needsUpdate = true;
       if (instMesh.instanceColor) instMesh.instanceColor.needsUpdate = true;
       this.destruction.register(instMesh, instances);
+      if (hasTree) {
+        this.wind.attach(instMesh);
+        if (instMesh.customDepthMaterial) this.disposables.push(instMesh.customDepthMaterial);
+      }
 
       this.group.add(instMesh);
       this.disposables.push(instMesh, geo, mat);

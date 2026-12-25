@@ -11,6 +11,7 @@ import {
   decodeUint16,
   decodeUint32,
   type WireObject,
+  type WireW3DAnimation,
   type WireW3DModel,
 } from '../protocol/types.ts';
 import type { EngineClient } from '../protocol/EngineClient.ts';
@@ -38,8 +39,15 @@ export interface InstancedW3DHandle {
   isFallback: boolean;
   wireModel: WireW3DModel | null;
   applyStride?: (stride: number) => void;
+  resolveAnimation?: (name: string) => { index: number; anim: WireW3DAnimation } | undefined;
+  restorePose?: () => void;
   applyAnimation: (animIndex: number, timeSeconds: number, loop?: boolean) => void;
   dispose: () => void;
+}
+
+interface MotionBank {
+  clips: { index: number; anim: WireW3DAnimation; mats: Float32Array }[];
+  requested: Set<string>;
 }
 
 export class W3DModelCache {
@@ -48,6 +56,7 @@ export class W3DModelCache {
   private readonly rawCache = new Map<string, Promise<WireW3DModel | null>>();
   private readonly fallbackCache = new Map<string, FallbackPart[]>();
   private readonly geometryCache = new Map<WireW3DModel, THREE.BufferGeometry[]>();
+  private readonly animations = new WeakMap<WireW3DModel, MotionBank>();
   private readonly damageVariants = new Map<string, Promise<string[]>>();
   private source: EngineClient['activePack'];
 
@@ -314,7 +323,7 @@ export class W3DModelCache {
       if (
         // The worker's crate and mine props sit far outside the body in the
         // bind pose and are only meaningful with their companion clips.
-        (m.isSkin && !data.animations.length && pivotByName.has('bone_box') &&
+        (m.isSkin && pivotByName.has('bone_box') &&
           (leaf === 'box' || leaf === 'mined_skin')) ||
         /^(turretfx|muzzlefx|barrelfx|muzzleflash|flash|flame|tracer|blast|firefx|smoke)/i.test(leaf) ||
         (isAdditive && /(mzl|muzzle|flash|flame)/i.test(texNameLower))
@@ -338,6 +347,7 @@ export class W3DModelCache {
       // The bridge can split one W3D mesh into several draw calls by texture.
       // Visibility directives must address every resulting part as a unit.
       mesh.userData.defaultVisible = mesh.visible;
+      mesh.userData.heldProp = m.isSkin && pivotByName.has('bone_box') && (leaf === 'box' || leaf === 'mined_skin');
       for (const key of new Set([trimmedName.toLowerCase(), leaf, `${m.containerName.toLowerCase()}.${leaf}`])) {
         const parts = meshesByName.get(key);
         if (parts) parts.push(mesh);
@@ -345,11 +355,45 @@ export class W3DModelCache {
       }
     });
 
-    // Pre-decode skeletal animation keyframes for lightweight per-frame playback.
-    const decodedAnims = data.animations.map((anim) => ({
-      anim,
-      mats: decodeFloat32(anim.globalMatricesB64),
-    }));
+    // One immutable palette per clip and geometry, shared by every actor.
+    // Poses, playback time and turret transforms remain per-instance.
+    const decode = (anim: WireW3DAnimation, index: number) => ({
+      index, anim, mats: decodeFloat32(anim.globalMatricesB64),
+    });
+    let bank = this.animations.get(data);
+    if (!bank) {
+      bank = { clips: data.animations.map(decode), requested: new Set() };
+      this.animations.set(data, bank);
+    }
+    const { clips: decodedAnims, requested } = bank;
+    const hierarchy = data.hierarchy?.name.trim().toLowerCase();
+    const resolveAnimation = (name: string) => {
+      const identity = name.trim().toLowerCase();
+      const dot = identity.indexOf('.');
+      if (!hierarchy || (dot >= 0 && identity.slice(0, dot) !== hierarchy)) return;
+      const leaf = identity.slice(dot + 1);
+      const clip = decodedAnims.find(({ anim }) => {
+        const n = anim.name.toLowerCase();
+        return n === leaf || n === identity;
+      });
+      if (clip || this.client.activePack || dot < 0 || requested.has(identity)) return clip;
+      requested.add(identity);
+      void this.loadModelData(`${data.name}~${identity}`).then(motion => {
+        const anim = motion?.animations.find(a => a.name.toLowerCase() === identity);
+        if (anim && anim.pivotCount === pivotNodes.length) decodedAnims.push(decode(anim, decodedAnims.length));
+      });
+      return;
+    };
+    const applyStride = skeletons.length ? infantryPose(pivotByName) ?? undefined : undefined;
+    const rest = pivotNodes.map(p => ({ pos: p.position.clone(), q: p.quaternion.clone(), scale: p.scale.clone() }));
+    const restorePose = () => {
+      for (let i = 0; i < pivotNodes.length; i++) {
+        const p = pivotNodes[i], r = rest[i];
+        p.position.copy(r.pos);
+        p.quaternion.copy(r.q);
+        p.scale.copy(r.scale);
+      }
+    };
     const tmpGlobalA = new THREE.Matrix4();
     const tmpGlobalB = new THREE.Matrix4();
     const tmpParentInv = new THREE.Matrix4();
@@ -431,7 +475,9 @@ export class W3DModelCache {
       materials,
       isFallback: false,
       wireModel: data,
-      applyStride: skeletons.length && !decodedAnims.length ? infantryPose(pivotByName) ?? undefined : undefined,
+      applyStride,
+      resolveAnimation,
+      restorePose,
       applyAnimation,
       dispose: () => {
         disposed = true;

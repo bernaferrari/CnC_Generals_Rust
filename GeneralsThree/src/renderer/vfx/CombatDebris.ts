@@ -2,7 +2,6 @@ import * as THREE from 'three';
 import type { FowSystem } from '../fow/FowSystem.ts';
 import { projectShroud } from '../fow/ProjectedShroud.ts';
 import type { CombatBlast, CombatField } from './CombatScene.ts';
-import type { FieldGrid } from './CombatGround.ts';
 import type { CombatSurface } from './CombatSurface.ts';
 
 // Dry turf lifts in clods, sand fans out low, and a narrower jet erupts
@@ -220,8 +219,8 @@ export class CombatDebris {
     }
   }
 
-  field(f: CombatField, tint: THREE.Color, strength: number, grid: FieldGrid, dose: number): void {
-    if (f.kind === 'radiation') this.fallout(grid, dose);
+  motes(f: CombatField, tint: THREE.Color, strength: number,
+    hasDose?: (x: number, z: number, radiation: boolean) => boolean): void {
     if (strength < .1) return;
     const seed = fieldSeed(f.position);
     const radius = THREE.MathUtils.clamp(f.radius, 6, 150);
@@ -238,7 +237,7 @@ export class CombatDebris {
         + this.wind.x * .25 * u * life;
       const z = f.position.z + Math.sin(angle) * r + Math.cos(t * .9 + 9 * fieldChance(seed, turn, 16)) * 1.6
         + this.wind.z * .25 * u * life;
-      if (!this.fow.visibleAt(x, z)) continue;
+      if (!this.fow.visibleAt(x, z) || (hasDose && !hasDose(x, z, f.kind === 'radiation'))) continue;
       const show = strength * smoothstep(u, 0, .15) * (1 - smoothstep(u, .55, 1))
         * (.75 + .25 * Math.sin(t * 7 + 20 * fieldChance(seed, turn, 17)));
       const size = .5 * (1.5 + 1.3 * fieldChance(seed, turn, 18));
@@ -247,21 +246,18 @@ export class CombatDebris {
     }
   }
 
-  private fallout(grid: FieldGrid, dose: number): void {
-    for (const { x, z, weight } of grid.cells) {
-      const amount = dose * weight;
-      if (amount <= FALLOUT_HARMS || !this.fow.visibleAt(x, z)) continue;
-      const cell = Math.imul(x, 0x9e3779b9) ^ Math.imul(z, 0x85ebca6b);
-      const y = this.ground.height(x, z);
-      this.tracks(x, y, z, cell, amount);
-      this.flake(x, y, z, cell, amount);
-    }
+  fallout(x: number, z: number, dose: number, saturation: number): void {
+    if (dose <= FALLOUT_HARMS || !this.fow.visibleAt(x, z)) return;
+    const cell = Math.imul(x, 0x9e3779b9) ^ Math.imul(z, 0x85ebca6b);
+    const y = this.ground.height(x, z);
+    this.tracks(x, y, z, cell, dose, saturation);
+    this.flake(x, y, z, cell, dose);
   }
 
   // GameClient/effects/particle_rays.rs. Each dry, dangerous cell throws
   // short heavy tracks or curling four-piece light ones. They hang for .75s.
-  private tracks(x: number, y: number, z: number, cell: number, dose: number): void {
-    const rate = 1 - Math.exp(-.75 * dose);
+  private tracks(x: number, y: number, z: number, cell: number, dose: number, saturation: number): void {
+    const rate = (1 - Math.exp(-.75 * dose)) * (1 - .6 * saturation);
     for (let slot = 0; slot < 3; ++slot) {
       const period = 1.1 + 1.3 * dice(cell, slot, 0, 0);
       const clock = this.time / period + dice(cell, slot, 0, 1);

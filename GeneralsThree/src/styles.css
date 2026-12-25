@@ -43,6 +43,7 @@ body,
 }
 
 #webgl-canvas,
+.webgpu-resolve:not([hidden]),
 #overlay-canvas {
   position: absolute;
   inset: 0;
@@ -51,6 +52,7 @@ body,
   display: block;
 }
 
+.webgpu-resolve,
 #overlay-canvas {
   pointer-events: none;
 }
@@ -337,7 +339,8 @@ body,
   display: flex;
   flex-wrap: wrap;
   gap: 5px;
-  max-height: 76px;
+  max-height: min(155px, 25vh);
+  overscroll-behavior: contain;
   overflow-y: auto;
 }
 
@@ -745,4 +748,73 @@ body.inspector-open .controls-hint {
 
 ::-webkit-scrollbar-track {
   background: transparent;
+}
+
+.cameo-btn {
+  position: relative;
+  min-height: 32px;
+  justify-content: center;
+  gap: 2px;
+  overflow: hidden;
+}
+.cameo-btn::after {
+  content: '';
+  position: absolute;
+  bottom: 0;
+  left: 0;
+  height: 2px;
+  width: var(--progress, 0%);
+  background: #64c8ff;
+}
+.cameo-btn[data-kind=superweapon] {
+  border-color: #f0a34c;
+  color: #ffda90;
+  background: #45251b;
+}
+.cameo-btn[data-kind=superweapon]:disabled {
+  opacity: 0.78;
+}
+.cameo-btn[data-kind=superweapon]::after { background: #ffad45; }
+.cameo-btn[data-kind=cancel] .cost { color: #ffa6a0; }
+.cameo-btn[data-kind=upgrade] { border-color: #437298; }
+
+#hud-promotions {
+  position: relative;
+  padding: 4px 8px 6px;
+  align-self: flex-start;
+}
+#hud-promotions[hidden] { display: none; }
+#hud-promotions::after {
+  content: '';
+  position: absolute;
+  height: 2px;
+  width: var(--progress, 0%);
+  background: var(--gold);
+  left: 0;
+  bottom: 0;
+}
+@media (max-width: 1440px) {
+  .top-bar { gap: 6px; }
+  .hud-cluster { gap: 5px; padding: 4px 6px; }
+  .brand-mark { display: none; }
+}
+@media (max-width: 1280px) {
+  .hud-cluster:last-child .stat-pill:not(:first-child),
+  .controls-hint { display: none; }
+  .bottom-deck { justify-content: flex-start; }
+  .top-bar { flex-wrap: wrap; }
+}
+@media (max-width: 1100px) {
+  .hud-cluster:last-child .stat-pill { display: none; }
+  #hud-map-select { max-width: 105px; }
+  .hud-btn { padding-inline: 6px; }
+}
+@media (max-width: 850px) {
+  .top-bar { justify-content: flex-start; }
+  .top-bar .hud-cluster:last-child { margin-left: auto; }
+  .selection-card { min-width: 0; }
+  .selection-header { flex-wrap: wrap; }
+  .minimap-card { width: 140px; }
+  .minimap-head span:last-child { display: none; }
+  #minimap-canvas { width: 124px; height: 124px; }
 }

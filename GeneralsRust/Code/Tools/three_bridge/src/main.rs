@@ -3,6 +3,7 @@
 //! data, decoded W3D models, and PNG textures to the `GeneralsThree` Three.js
 //! renderer.
 
+mod actions;
 mod assets;
 mod combat;
 mod destruction;

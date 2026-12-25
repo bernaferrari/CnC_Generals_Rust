@@ -210,7 +210,16 @@ pub struct WireFog {
 
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
+pub struct WireBridgeDamage {
+    pub index: usize,
+    pub state: &'static str,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct WireFrame {
+    pub contamination: Vec<[f32; 7]>,
+    pub bridge_damage: Vec<WireBridgeDamage>,
     pub world_revision: u64,
     pub frame: u32,
     pub time_seconds: f32,
@@ -279,6 +288,8 @@ pub struct WireDamageField {
 #[serde(rename_all = "camelCase")]
 pub struct WireDestruction {
     pub id: u32,
+    pub object_type: &'static str,
+    pub team_color: [f32; 4],
     pub frame: u32,
     pub position: [f32; 3],
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -328,7 +339,38 @@ pub struct WireDrawModel {
     pub model_key: String,
     pub animation_name: Option<String>,
     pub animation_mode: String,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub weapons: Vec<WireWeaponSlot>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub recoil: Option<[f32; 4]>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub turrets: Vec<WireTurret>,
     pub sub_object_visibility: Vec<WireDrawSubObjectVis>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct WireWeaponSlot {
+    pub slot: u8,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub fire: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub recoil: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub muzzle: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub launch: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WireTurret {
+    pub alternate: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub yaw: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub pitch: Option<String>,
+    pub yaw_offset: f32,
+    pub pitch_offset: f32,
 }
 
 /// Host armor response and collision geometry at the end of a scene pack.
@@ -520,12 +562,25 @@ pub struct WireFloatingText {
 #[serde(rename_all = "camelCase")]
 pub struct WireEvent {
     pub kind: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub shot: Option<WireShot>,
     pub object_id: Option<u32>,
     pub target_id: Option<u32>,
     pub position: Option<[f32; 3]>,
     pub amount: Option<f32>,
     pub template_name: Option<String>,
     pub destroyed: Option<bool>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct WireShot {
+    pub slot: u8,
+    pub barrel: u8,
+    pub sequence: u64,
+    pub frame: u32,
+    /// A missing plan is distinct from a plan with no admitted Draw targets.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub modules: Option<Vec<u32>>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -582,6 +637,10 @@ pub struct WireCameraShaker {
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct WireHud {
+    pub actions: Vec<crate::actions::Action>,
+    pub rank: u32,
+    pub rank_progress: i32,
+    pub promotion_points: i32,
     pub total_play_time_seconds: f32,
     pub local_player_id: u32,
     pub local_team: String,
@@ -753,6 +812,14 @@ pub struct WireW3DAnimation {
 #[derive(Debug, Clone, Deserialize)]
 #[serde(tag = "type", rename_all = "camelCase")]
 pub enum ClientCommand {
+    Action {
+        #[serde(rename = "sourceId")]
+        source_id: u32,
+        name: String,
+        location: Option<[f32; 3]>,
+        #[serde(rename = "targetId")]
+        target_id: Option<u32>,
+    },
     Select {
         ids: Vec<u32>,
         #[serde(default)]

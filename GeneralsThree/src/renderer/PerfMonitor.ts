@@ -23,6 +23,15 @@ export interface BenchmarkReport extends PerfSummary {
   targetFrames: number;
   minFrameMs: number;
   maxFrameMs: number;
+  /** Time between first presentations of successive simulation states.
+   * A paused replay has no intervals and one presented tick. */
+  presentation: {
+    ticks: number;
+    skippedTicks: number;
+    rewinds: number;
+    p95IntervalMs: number | null;
+    averageDrawCalls: number;
+  };
 }
 
 function percentile(sorted: number[], p: number): number {
@@ -36,6 +45,13 @@ export class PerfMonitor {
   private readonly frameTimes: number[] = [];
   private benchTarget = 0;
   private benchSamples: number[] = [];
+  private tickIntervals: number[] = [];
+  private previousTick?: number;
+  private elapsed = 0;
+  private ticks = 0;
+  private skipped = 0;
+  private rewinds = 0;
+  private calls = 0;
   private benchResolve: ((report: BenchmarkReport) => void) | null = null;
   lastReport: BenchmarkReport | null = null;
 
@@ -52,6 +68,9 @@ export class PerfMonitor {
   }
 
   startBenchmark(targetFrames = 180): Promise<BenchmarkReport> {
+    this.previousTick = undefined;
+    this.elapsed = this.ticks = this.skipped = this.rewinds = this.calls = 0;
+    this.tickIntervals = [];
     this.benchTarget = Math.max(10, targetFrames);
     this.benchSamples = [];
     return new Promise<BenchmarkReport>((resolve) => {
@@ -64,6 +83,7 @@ export class PerfMonitor {
     meta: {
       backend: string;
       mode: string;
+      tick?: number;
       drawCalls: number;
       triangles: number;
       entities: number;
@@ -78,6 +98,20 @@ export class PerfMonitor {
     }
 
     if (this.benchResolve) {
+      this.calls += meta.drawCalls;
+      this.elapsed += clamped;
+      if (meta.tick !== undefined && meta.tick !== this.previousTick) {
+        if (this.previousTick !== undefined) {
+          if (meta.tick < this.previousTick) this.rewinds++;
+          else {
+            this.tickIntervals.push(this.elapsed);
+            this.skipped += meta.tick - this.previousTick - 1;
+          }
+        }
+        this.previousTick = meta.tick;
+        this.ticks++;
+        this.elapsed = 0;
+      }
       this.benchSamples.push(clamped);
       if (this.benchSamples.length >= this.benchTarget) {
         const sorted = [...this.benchSamples].sort((a, b) => a - b);
@@ -86,6 +120,14 @@ export class PerfMonitor {
           schema: 'generals.render_benchmark.v1',
           timestampIso: new Date().toISOString(),
           targetFrames: this.benchTarget,
+          presentation: {
+            ticks: this.ticks,
+            skippedTicks: this.skipped,
+            rewinds: this.rewinds,
+            p95IntervalMs: this.tickIntervals.length
+              ? Number(percentile(this.tickIntervals.sort((a, b) => a - b), 95).toFixed(2)) : null,
+            averageDrawCalls: Number((this.calls / sorted.length).toFixed(2)),
+          },
           backend: meta.backend,
           mode: meta.mode,
           samples: sorted.length,

@@ -4,6 +4,8 @@
 // (`?backend=webgpu`), and procedural offline prototype mode (`?demo=1`).
 
 import './styles.css';
+import { BattleAudio } from './audio/BattleAudio.ts';
+import { actionLabel } from './ui/CommandPanel.ts';
 import { Vector3 } from 'three';
 import { combatPreview, EFFECTS, type PreviewKind } from './protocol/CombatPreview.ts';
 import { openingFocus } from './camera/OpeningView.ts';
@@ -22,7 +24,7 @@ import {
   TimelineController,
   type ParsedTrace,
 } from './protocol/TracePlayer.ts';
-import type { ClientCommand, WireFrame, WireWorld } from './protocol/types.ts';
+import type { ClientCommand, WireAction, WireFrame, WireWorld } from './protocol/types.ts';
 import type { GpuBackendPreference } from './renderer/BackendFactory.ts';
 import { GeneralsRenderer } from './renderer/GeneralsRenderer.ts';
 import { Hud } from './ui/Hud.ts';
@@ -82,8 +84,9 @@ type AppMode = 'effects' | 'live' | 'pack' | 'trace' | 'demo';
 
 async function bootstrap(): Promise<void> {
   const params = new URLSearchParams(window.location.search);
+  const requested = params.get('backend')?.toLowerCase();
   const backendPref: GpuBackendPreference =
-    params.get('backend')?.toLowerCase() === 'webgpu' ? 'webgpu' : 'webgl2';
+    requested === 'webgpu' || requested === 'webgpu-native' ? requested : 'webgl2';
 
   let appMode: AppMode = 'demo';
   let bridgeReachable = false;
@@ -102,6 +105,10 @@ async function bootstrap(): Promise<void> {
       // before the following position-only frame replaces them.
       if (frame.worldRevision !== currentWorld?.worldRevision) return;
       if (frame.fowGrid) renderer.fow.update(frame.fowGrid, frame.fowRevision, frame.fowShellBypass);
+      if (targeting && !frame.hud.actions?.some(a => a.enabled && a.name === targeting?.name && a.sourceId === targeting?.sourceId)) {
+        cancelPlacement();
+        showToast('Command no longer available', 'warn');
+      }
       renderer.combat.history.observe(frame);
       currentFrame = frame;
       interpolator.pushFrame(frame);
@@ -143,6 +150,7 @@ async function bootstrap(): Promise<void> {
     }
   }
 
+  let targeting: WireAction | null = null;
   let pendingBuildTemplate: string | null = null;
   let pendingBuilderIds: number[] = [];
 
@@ -165,6 +173,7 @@ async function bootstrap(): Promise<void> {
       showToast('Select a Dozer or Worker to build', 'warn');
       return;
     }
+    cancelPlacement();
     pendingBuildTemplate = templateName;
     pendingBuilderIds = builders;
     const modelKey = resolveStructureModelKey(templateName);
@@ -175,6 +184,9 @@ async function bootstrap(): Promise<void> {
   };
 
   const cancelPlacement = (): void => {
+    targeting = null;
+    renderer.overlay.setTarget(null);
+    webglCanvas.style.cursor = '';
     pendingBuildTemplate = null;
     pendingBuilderIds = [];
     renderer.setPlacementPreview(null, null);
@@ -194,10 +206,24 @@ async function bootstrap(): Promise<void> {
       if (base) renderer.cameraCtrl.focusAt(base[0], base[2]);
     },
     onStartPlacement: startPlacement,
+    onAction: a => {
+      if (appMode !== 'live') return;
+      cancelPlacement();
+      if (a.target === 'none') {
+        sendCommand({ type: 'action', sourceId: a.sourceId, name: a.name });
+        return;
+      }
+      targeting = a;
+      input.setPlacementArmed(true);
+      webglCanvas.style.cursor = 'crosshair';
+      renderer.overlay.setTarget(renderer.cameraCtrl.target, a.label);
+      showToast(actionLabel(a.label) + (a.target === 'object' ? ' · Pick a unit or building' : ' · Choose target') + ' · Esc cancels');
+    },
     getSelectedIds: () => currentFrame?.objects.filter((o) => o.selected).map((o) => o.id) ?? [],
     sampleHeight: (x, z) => renderer.terrain.sampleHeight(x, z),
   });
   hud.setBackendLabel(renderer.backendLabel);
+  const sound = new BattleAudio(hudRoot.querySelector('#hud-sound')!);
 
   // Must be created AFTER `new Hud(...)` because Hud initializes `hudRoot.innerHTML`.
   const timelineBar = new TimelineBar(hudRoot, () => {
@@ -210,6 +236,7 @@ async function bootstrap(): Promise<void> {
     const pack = client.activePack;
     const world = pack?.world ?? demo.world;
     const base = pack?.frames.at(-1) ?? demo.nextFrame();
+    cancelPlacement();
     if (renderer.mode !== 'battle') toggleMode('battle');
     if (currentWorld !== world) {
       renderer.loadWorld(world, hasRealAssets());
@@ -264,6 +291,7 @@ async function bootstrap(): Promise<void> {
   }
 
   async function applyTrace(trace: ParsedTrace): Promise<void> {
+    cancelPlacement();
     client.setActivePack(null);
     appMode = 'trace';
     timeline = new TimelineController({ kind: 'trace', label: trace.scenario, trace });
@@ -288,6 +316,7 @@ async function bootstrap(): Promise<void> {
   }
 
   async function applyPack(pack: LoadedScenePack): Promise<void> {
+    cancelPlacement();
     client.setActivePack(pack);
     appMode = 'pack';
     timeline = new TimelineController({
@@ -381,6 +410,7 @@ async function bootstrap(): Promise<void> {
   );
 
   function toggleMode(mode: 'battle' | 'lab'): void {
+    cancelPlacement();
     renderer.setMode(mode);
     hud.setLabActive(mode === 'lab');
     if (mode === 'lab') {
@@ -414,8 +444,25 @@ async function bootstrap(): Promise<void> {
         sendCommand({ type: 'simControl', paused: !paused });
       }
     },
-    onPlacementMove: (pos) => renderer.updatePlacementCursor(pos),
-    onPlacementConfirm: (pos) => {
+    onPlacementMove: (pos) => {
+      if (targeting) renderer.overlay.setTarget(pos, targeting.label);
+      else renderer.updatePlacementCursor(pos);
+    },
+    onPlacementConfirm: (pos, object) => {
+      if (targeting) {
+        const { name, sourceId, target } = targeting;
+        if (target === 'object' && !object) {
+          showToast('Pick a visible unit or building', 'warn');
+          return;
+        }
+        const dest: [number, number, number] = [pos.x, pos.y, pos.z];
+        if (object && target !== 'ground') {
+          sendCommand({ type: 'action', sourceId, name, targetId: object.id });
+        } else {
+          sendCommand({ type: 'action', sourceId, name, location: dest });
+        }
+        renderer.overlay.addOrderPing(dest, /rally/i.test(name) ? 'move' : 'attack');
+      }
       if (pendingBuildTemplate && pendingBuilderIds.length > 0) {
         const dest: [number, number, number] = [pos.x, pos.y, pos.z];
         sendCommand({
@@ -433,6 +480,7 @@ async function bootstrap(): Promise<void> {
   });
 
   async function reloadLiveWorld(exiting: TimelineController | null = null): Promise<void> {
+    cancelPlacement();
     try {
       let world = await client.fetchWorld();
       let frame = await client.fetchFrame();
@@ -537,6 +585,7 @@ async function bootstrap(): Promise<void> {
     }
     const animationTime = renderer.mode === 'lab' ? now / 1000 : simTime;
     renderer.renderFrame(dt, animationTime, currentFrame, interpolator, hasRealAssets(), overrideAlpha, frameMs, timeline?.tick);
+    sound.update(renderer.mode === 'battle' ? currentFrame : null, renderer.combat, renderer.camera);
     hud.update(currentFrame, renderer.stats, renderer.terrain.minimapCanvas, {
       canvas: renderer.fow.shroudCanvas,
       bounds: renderer.fow.shroudGridBounds,
@@ -546,6 +595,7 @@ async function bootstrap(): Promise<void> {
     if (perfRefresh >= 0.25) {
       perfRefresh = 0;
       inspector.updatePerf();
+      hud.setBackendLabel(renderer.backendLabel);
     }
 
     window.requestAnimationFrame(animate);

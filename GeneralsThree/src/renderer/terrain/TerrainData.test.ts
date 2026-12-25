@@ -128,7 +128,7 @@ describe('road and bridge geometry', () => {
 
   it('meets angled roads at their common miter instead of leaving a gap', () => {
     const first: WireRoadSegment = { ...road, from: [-30, 0, 0], to: [0, 0, 0] };
-    const second: WireRoadSegment = { ...road, from: [0, 0, 0], to: [0, 0, 30] };
+    const second: WireRoadSegment = { ...road, from: [0, 0, 0], to: [0, 0, 30], startIsAngled: true };
     const geo = roadGeometry([first, second], 10, () => 0);
     const positions = geo.getAttribute('position');
     const matching = Array.from({ length: positions.count }, (_, i) => i)

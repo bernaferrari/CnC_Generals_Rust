@@ -29,7 +29,8 @@ export interface GasBody {
 export const MAX_BODIES = 256;
 // A mushroom, ground radiation and the launch trail can occupy one tile.
 // Share the budget between direct intersections and projected illumination.
-const PER_TILE = 48;
+const PER_TILE = 96;
+const MAX_FIRES = 8;
 const COLUMNS = 32;
 const ROWS = 20;
 const TILES = COLUMNS * ROWS;
@@ -47,6 +48,89 @@ interface ProjectedBody {
   shade: Bounds | null;
   glow: Bounds | null;
   score: number;
+}
+
+// Optical mass = extinction coefficient times occupied volume. The radii
+// and tint are independent of how many input puffs described the same bank.
+function measure(r: THREE.Vector3): number {
+  return r.x * r.y * r.z / Math.max(.05, Math.min(r.x, r.y, r.z));
+}
+
+function merge(a: GasBody, b: GasBody): GasBody {
+  const ma = measure(a.radii) * a.density, mb = measure(b.radii) * b.density;
+  const t = mb / Math.max(.00001, ma + mb);
+  const d = a.center.clone().sub(b.center);
+  const spread = .32 * Math.hypot(d.x, d.z);
+  const radii = a.radii.clone().lerp(b.radii, t);
+  radii.x += spread;
+  radii.z += spread;
+  radii.y += .32 * Math.abs(d.y);
+  return {
+    center: a.center.clone().lerp(b.center, t), radii, color: a.color.clone().lerp(b.color, t),
+    emission: a.emission.clone().lerp(b.emission, t), density: (ma + mb) / measure(radii),
+    noise: a.noise + (b.noise - a.noise) * t, seed: a.seed, vapour: a.vapour,
+    groundY: Math.min(a.groundY ?? a.center.y, b.groundY ?? b.center.y),
+  };
+}
+
+// Wake segments arrive newest first. In a crowded salvo, combine consecutive
+// nearly straight lengths of the same wake before thinning unrelated clouds.
+function joinWake(a: GasBody, b: GasBody): GasBody | undefined {
+  if (!a.axis || !b.axis || a.seed !== b.seed) return;
+  const la = a.axis.length(), lb = b.axis.length();
+  if (la + lb > 60 || a.axis.dot(b.axis) < .95 * la * lb) return;
+  const tail = a.center.clone().sub(a.axis);
+  const head = b.center.clone().add(b.axis);
+  if (tail.distanceToSquared(head) > .01) return;
+  const from = b.center.clone().sub(b.axis), to = a.center.clone().add(a.axis);
+  const axis = to.clone().sub(from).multiplyScalar(.5);
+  if (axis.lengthSq() < .001) return;
+  // Extinction times the capsule volume, with the common 4 pi / 3 removed.
+  const mass = (r: number, length: number) => r * (r + 1.5 * length);
+  const ma = a.density * mass(a.radii.x, la), mb = b.density * mass(b.radii.x, lb);
+  const t = mb / (ma + mb);
+  const radius = THREE.MathUtils.lerp(a.radii.x, b.radii.x, t);
+  return { ...a, axis, center: from.add(axis), radii: new THREE.Vector3(radius, radius, radius),
+    density: (ma + mb) / mass(radius, axis.length()), color: a.color.clone().lerp(b.color, t),
+    emission: a.emission.clone().lerp(b.emission, t), noise: THREE.MathUtils.lerp(a.noise, b.noise, t),
+    groundY: Math.min(a.groundY ?? a.center.y, b.groundY ?? b.center.y) };
+}
+
+// Join nearby, like-sized puffs after culling. Preserve rings, trails and
+// chemical vapour as distinct media. No change to simulation or input order.
+export function fitGasBodies(bodies: readonly GasBody[]): readonly GasBody[] {
+  let result = bodies;
+  for (let cell = 10; result.length > MAX_BODIES && cell < 400; cell *= 1.6) {
+    const bins = new Map<string, number>();
+    const joined: GasBody[] = [];
+    for (let i = 0; i < result.length; i++) {
+      const b = result[i];
+      const { x, y, z } = b.center;
+      if (b.axis && i + 1 < result.length) {
+        const segment = joinWake(b, result[i + 1]);
+        if (segment) {
+          joined.push(segment);
+          ++i;
+          continue;
+        }
+      }
+      if (b.ring || b.axis || Math.max(b.radii.x, b.radii.y, b.radii.z) > cell * 2.5) {
+        joined.push(b);
+        continue;
+      }
+      const key = [Math.floor(x / cell), Math.floor(y / cell), Math.floor(z / cell), b.vapour ? 1 : 0].join(':');
+      const old = bins.get(key);
+      const near = old === undefined ? undefined : joined[old];
+      if (old === undefined || !near || near.center.distanceToSquared(b.center) > (near.radii.x + b.radii.x) ** 2) {
+        bins.set(key, joined.length);
+        joined.push(b);
+      } else joined[old] = merge(near, b);
+    }
+    result = joined;
+  }
+  if (result.length <= MAX_BODIES) return result;
+  const weight = (b: GasBody) => b.density * measure(b.radii) * (1 + (b.ring ?? 0) / b.radii.x);
+  return result.slice().sort((a, b) => weight(b) - weight(a)).slice(0, MAX_BODIES);
 }
 
 // Periodic 3-D Worley noise. Splat each feature's squared distance into
@@ -101,6 +185,8 @@ export class CombatVolumes {
   private readonly candidates = new THREE.DataTexture(this.ids, PER_TILE, TILES, THREE.RGFormat);
   private readonly fields = new THREE.DataTexture(this.bodyData, 5, MAX_BODIES, THREE.RGBAFormat, THREE.FloatType);
   private readonly visible: ProjectedBody[] = [];
+  private readonly fires = Array.from({ length: MAX_FIRES }, () => new THREE.Vector4());
+  private readonly colors = Array.from({ length: MAX_FIRES }, () => new THREE.Vector4());
   private readonly sun = new THREE.Vector3();
   private readonly savedColor = new THREE.Color();
   private readonly shader: THREE.ShaderMaterial;
@@ -113,10 +199,12 @@ export class CombatVolumes {
     this.shape.setIndex([0, 1, 2, 2, 1, 3]);
     this.shader = new THREE.ShaderMaterial({
       glslVersion: THREE.GLSL3,
-      defines: { TILE_COLUMNS: COLUMNS, TILE_ROWS: ROWS },
+      defines: { TILE_COLUMNS: COLUMNS, TILE_ROWS: ROWS, MAX_FIRES },
       uniforms: {
         uBodies: { value: this.fields }, uCandidates: { value: this.candidates },
         uSceneDepth: { value: null }, uBillows: { value: null },
+        uNight: { value: 0 }, uFireCount: { value: 0 },
+        uFirePositions: { value: this.fires }, uFireColors: { value: this.colors },
         uSun: { value: this.sun }, uTime: { value: 0 },
         uInvProjection: { value: null }, uCameraWorld: { value: null },
         uSize: { value: new THREE.Vector2() },
@@ -248,9 +336,46 @@ export class CombatVolumes {
     this.tiles.needsUpdate = this.candidates.needsUpdate = this.fields.needsUpdate = true;
   }
 
+  // Gather adjacent burning gas into lights for the surrounding smoke.
+  // Work in linear radiance. Area, heat and optical depth weight each light.
+  private firelight(night: boolean): number {
+    const groups: { center: THREE.Vector3; power: number; radiance: THREE.Color; radius: number }[] = [];
+    for (const { body } of this.visible) {
+      const { emission, center, radii, density } = body;
+      const heat = Math.max(emission.r, emission.g, emission.b);
+      if (heat < .1) continue;
+      const radius = Math.max(radii.x, radii.y, radii.z) + (body.ring ?? 0);
+      const power = heat * heat * radius * radius * Math.min(1, density);
+      let nearest = -1, distance = Infinity;
+      for (let i = 0; i < groups.length; i++) {
+        const d = groups[i].center.distanceTo(center);
+        if (d < distance) { distance = d; nearest = i; }
+      }
+      const g = groups[nearest];
+      if (g && distance < 1.1 * (g.radius + radius)) {
+        const t = power / (power + g.power);
+        g.center.lerp(center, t);
+        g.radiance.lerp(emission, t);
+        g.power += power;
+        g.radius = Math.max(g.radius, radius);
+      } else if (groups.length < MAX_FIRES) {
+        groups.push({ center: center.clone(), power, radius, radiance: emission.clone() });
+      }
+    }
+    for (const [i, g] of groups.entries()) {
+      const { r, g: green, b } = g.radiance;
+      const peak = Math.max(r, green, b);
+      const size = Math.min(g.radius * 2.5, Math.sqrt(g.power) / peak);
+      const factor = (night ? .72 : .52) / (1 + peak * .20);
+      this.fires[i].set(g.center.x, g.center.y, g.center.z, size * size);
+      this.colors[i].set(r * factor, green * factor, b * factor, 1 / Math.max(.01, (size * (night ? 5.5 : 3.8)) ** 2));
+    }
+    return groups.length;
+  }
+
   /** Premultiplied linear HDR in a borrowed target, valid until the next render. */
   render(renderer: THREE.WebGLRenderer, camera: THREE.PerspectiveCamera, depth: THREE.DepthTexture,
-    bodies: readonly GasBody[], timeSeconds: number, sunDir: THREE.Vector3): THREE.Texture | null {
+    bodies: readonly GasBody[], timeSeconds: number, sunDir: THREE.Vector3, night = false): THREE.Texture | null {
     this.visible.length = 0;
     if (bodies.length === 0) return null;
     const { width, height } = depth.image;
@@ -258,12 +383,19 @@ export class CombatVolumes {
     const w = Math.max(1, Math.round(width * scale)), h = Math.max(1, Math.round(height * scale));
     this.sun.copy(sunDir).normalize();
     for (const body of bodies) this.project(body, camera, w, h);
+    if (this.visible.length > MAX_BODIES) {
+      const joined = fitGasBodies(this.visible.map(p => p.body));
+      this.visible.length = 0;
+      for (const body of joined) this.project(body, camera, w, h);
+    }
     if (!this.visible.length) return null;
     this.upload();
 
     this.noise ??= billows();
     this.target.setSize(w, h);
     const u = this.shader.uniforms;
+    u.uNight.value = night ? 1 : 0;
+    u.uFireCount.value = this.firelight(night);
     u.uSceneDepth.value = depth;
     u.uBillows.value = this.noise;
     u.uInvProjection.value = camera.projectionMatrixInverse;

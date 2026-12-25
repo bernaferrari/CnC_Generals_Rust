@@ -53,6 +53,10 @@ export const gasFragment = /* glsl */ `
   uniform vec2 uSize;
   uniform float uTime;
   uniform vec3 uSun;
+  uniform float uNight;
+  uniform int uFireCount;
+  uniform vec4 uFirePositions[MAX_FIRES]; // xyz, squared source radius
+  uniform vec4 uFireColors[MAX_FIRES];    // rgb, inverse squared reach
   flat in ivec2 bin;
   out vec4 result;
 
@@ -149,9 +153,9 @@ export const gasFragment = /* glsl */ `
   }
 
   // Keep a fixed, bounded working set even in a dense battle.
-  const int MAX_HITS = 12;
+  const int MAX_HITS = 40;
   const int MAX_STEPS = 34;
-  Body hits[MAX_HITS];
+  int hitIds[MAX_HITS];
   vec2 spans[MAX_HITS];
   int count = 0;
 
@@ -177,7 +181,7 @@ export const gasFragment = /* glsl */ `
         vec2 span = intersection(b, eye, ray);
         span = vec2(max(span.x, 0.0), min(span.y, reach));
         if (span.y > span.x) {
-          hits[count] = b;
+          hitIds[count] = entry.x;
           spans[count] = span;
           count++;
           start = min(start, span.x);
@@ -220,6 +224,9 @@ export const gasFragment = /* glsl */ `
     float phase = 0.75 + 0.75 * pow(max(0.0, 0.5 + 0.5 * dot(ray, uSun)), 4.0);
     // A distant cloud behind a thin nearby trail mustn't turn the air gap
     // into one huge step that skips both. Skip empty spans explicitly below.
+    vec3 daylight = mix(vec3(1.12, 1.02, .86), vec3(.33, .39, .54), uNight);
+    vec3 sky = mix(vec3(.42, .50, .60), vec3(.17, .20, .29), uNight);
+    vec3 ground = mix(vec3(.30, .26, .20), vec3(.09, .09, .12), uNight);
     float stepSize = max(0.125 * finest, min(occupied, finish - start) / float(MAX_STEPS));
     float t = start;
     for (int stepIndex = 0; stepIndex < MAX_STEPS; ++stepIndex) {
@@ -231,7 +238,9 @@ export const gasFragment = /* glsl */ `
       vec3 source = vec3(0.0);
       vec4 vapour = vec4(0.0);
       vec3 composition = vec3(0.0);
-      float mistShadow = 0.0;
+      float optical = 0.0;
+      vec3 directSun = vec3(0.0);
+      vec3 albedo = vec3(0.0);
       float nextStart = finish;
       for (int i = 0; i < count; ++i) {
         if (at < spans[i].x) {
@@ -240,7 +249,7 @@ export const gasFragment = /* glsl */ `
         }
         if (at > spans[i].y) continue;
         nextStart = t;
-        Body b = hits[i];
+        Body b = readBody(hitIds[i]);
         vec3 q = relativePoint(b, p);
         float fill = 1.0 - dot(q, q);
         if (fill <= 0.0) continue;
@@ -253,7 +262,7 @@ export const gasFragment = /* glsl */ `
           vapour += mass * vec4(1.0, b.size.w, fill * fill, q.y);
           composition += mass * b.tint.rgb;
           vec3 sampleSun = q + uSun * (max(2.0, radius * 0.42) * 1.4) / b.size.xyz;
-          mistShadow += max(0.0, 1.0 - dot(sampleSun, sampleSun)) * radius * b.size.w;
+          optical += .61 * max(0.0, 1.0 - dot(sampleSun, sampleSun)) * radius * b.size.w;
           continue;
         }
         vec3 coord = grainPoint(b, p, radius);
@@ -270,10 +279,10 @@ export const gasFragment = /* glsl */ `
         vec3 sunPoint = relativePoint(b, p + uSun * (radius * 0.57));
         float shadowDepth = max(0.0, 1.0 - dot(sunPoint, sunPoint))
                           * radius * b.size.w * mix(0.65, 1.3, alongSun);
-        float light = max(exp(-shadowDepth), 0.20 * exp(-0.18 * shadowDepth));
-        vec3 air = mix(vec3(0.18, 0.15, 0.14), vec3(0.45, 0.53, 0.64), clamp(q.y * 0.5 + 0.53, 0.0, 1.0));
-        vec3 sun = vec3(1.1, 1.01, 0.87) * light * phase * (0.28 + 1.17 * gradient);
-        vec3 lit = b.tint.rgb * (air * (0.45 + lobe) + sun);
+        optical += shadowDepth;
+        vec3 air = mix(ground, sky, clamp(q.y * 0.5 + 0.53, 0.0, 1.0));
+        vec3 sun = b.tint.rgb * daylight * phase * (0.28 + 1.17 * gradient);
+        vec3 lit = b.tint.rgb * air * (0.45 + lobe);
 
         float heat = max(b.fire.r, max(b.fire.g, b.fire.b));
         if (heat > 0.001) {
@@ -285,11 +294,14 @@ export const gasFragment = /* glsl */ `
           float warm = smoothstep(0.15, 0.58, (b.fire.r - b.fire.b) / heat);
           vec3 flame = mix(b.fire.rgb, heat * vec3(1.0, 0.74, 0.32), hot * warm * 0.84);
           flame *= mix(vec3(1.0), vec3(1.0, 0.39, 0.21), warm * (1.0 - burn));
+          sun *= 0.4 + 0.6 * burn;
           lit = lit * (0.4 + 0.6 * burn) + flame * (0.013 + burn * (0.33 + 1.15 * hot));
         }
         float sigma = matter * b.size.w;
         extinction += sigma;
         source += sigma * lit;
+        directSun += sigma * sun;
+        albedo += sigma * b.tint.rgb;
       }
       if (vapour.x > 0.00001) {
         // One gently lifting world-space fold across the entire bank. Its
@@ -306,15 +318,27 @@ export const gasFragment = /* glsl */ `
         vec2 toward = textureLod(uBillows, (pos + uSun * 7.5) / 104.0, 1.0).rg;
         float shade = smoothstep(0.2, 0.8, dot(toward, vec2(0.64, 0.36)));
         float facing = smoothstep(-0.6, 0.6, lobe - shade);
-        float tau = 1.45 * 0.42 * mistShadow;
-        float direct = max(exp(-tau), 0.34 * exp(-0.18 * tau)) * mix(0.3, 1.3, facing);
         float rise = clamp(0.62 + 0.5 * vapour.w / vapour.x, 0.0, 1.0);
-        vec3 air = mix(vec3(0.18, 0.15, 0.14), vec3(0.45, 0.53, 0.64), rise);
-        vec3 light = vec3(1.1, 1.01, 0.87) * direct * phase + air * mix(0.46, 1.06, lobe);
+        vec3 tint = composition * (sigma * matter / vapour.x);
         extinction += sigma * matter;
-        source += light * composition * (sigma * matter / vapour.x);
+        source += tint * mix(ground, sky, rise) * mix(0.46, 1.06, lobe);
+        directSun += tint * daylight * phase * mix(0.3, 1.3, facing);
+        albedo += tint;
       }
       if (extinction > 0.00001) {
+        // Shared optical depth softens the sunlight behind overlapping
+        // plumes. Emission remains independent of sunlight and time of day.
+        source += directSun * max(exp(-optical), .34 * exp(-.18 * optical));
+        vec3 fires = vec3(0.0);
+        for (int lightIndex = 0; lightIndex < uFireCount; lightIndex++) {
+          vec4 origin = uFirePositions[lightIndex];
+          vec4 color = uFireColors[lightIndex];
+          vec3 to = origin.xyz - p;
+          float d2 = dot(to, to);
+          float fall = max(0.0, 1.0 - d2 * color.w);
+          fires += color.rgb * (fall * fall * origin.w / (origin.w + d2));
+        }
+        source += fires * (albedo + .045 * extinction) * max(.22, exp(-.58 * optical));
         float absorbed = 1.0 - exp(-extinction * stepLength);
         scattering += clear * absorbed * (source / extinction);
         clear *= 1.0 - absorbed;
@@ -324,7 +348,7 @@ export const gasFragment = /* glsl */ `
 
     // The uncovered fraction still sees the terrain, darkened by the gas
     // above it and illuminated by burning gas. This is linear premultiplied HDR.
-    float shade = 0.48 * (1.0 - exp(-shadow));
+    float shade = mix(.48, .22, uNight) * (1.0 - exp(-shadow));
     scattering += clear * bounce / (1.0 + 0.58 * max(bounce.r, max(bounce.g, bounce.b)));
     result = vec4(scattering, 1.0 - clear * (1.0 - shade));
   }

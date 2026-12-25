@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { describe, expect, it, vi } from 'vitest';
-import { CombatVolumes, type GasBody } from './CombatVolumes.ts';
+import { CombatVolumes, fitGasBodies, MAX_BODIES, type GasBody } from './CombatVolumes.ts';
+import { CombatPlumes } from './CombatPlumes.ts';
 
 function plume(x: number, y: number, z: number): GasBody {
   return {
@@ -60,7 +61,17 @@ describe('combat volume pass', () => {
     expect(mesh.material.uniforms.uBodies.value.image.data[3]).toBe(38);
     expect(mesh.material.uniforms.uBodies.value.image.data[19]).toBeCloseTo(0.7);
     pass(Array.from({ length: 300 }, () => plume(0, 0, 0)));
+    expect(mesh.geometry.getAttribute('tile').getY(0)).toBe(1);
+    expect(mesh.material.uniforms.uBodies.value.image.data[7]).toBeCloseTo(300 * 1.6 / 4);
+    pass(Array.from({ length: 200 }, () => ({ ...plume(0, 0, 0), ring: 7 })));
     expect(mesh.geometry.getAttribute('tile').getY(0)).toBe(mesh.material.uniforms.uCandidates.value.image.width);
+    const fire = { ...plume(0, 0, 0), emission: new THREE.Color(4, .5, .1) };
+    volumes.render(renderer as unknown as THREE.WebGLRenderer, c, depth, [fire, fire], 12, sun, true);
+    expect(mesh.material.uniforms.uNight.value).toBe(1);
+    expect(mesh.material.uniforms.uFireCount.value).toBe(1);
+    pass([plume(0, 0, 0)]);
+    expect(mesh.material.uniforms.uNight.value).toBe(0);
+    expect(mesh.material.uniforms.uFireCount.value).toBe(0);
     draw.mockImplementationOnce(() => { throw new Error('render failed'); });
     expect(() => pass([plume(0, 0, 0)])).toThrow('render failed');
     expect(renderer.autoClear).toBe(true);
@@ -69,5 +80,39 @@ describe('combat volume pass', () => {
     volumes.dispose();
     original.dispose();
     depth.dispose();
+  });
+
+  it('simplifies long salvos without joining unrelated wakes or losing their endpoints', () => {
+    const smoke = Array.from({ length: 150 }, (_, i) => plume(i * 20, 0, 0));
+    const wakes = Array.from({ length: 120 }, (_, i) => ({
+      ...plume(240 - (i % 60) * 4, 30, 10 * Math.floor(i / 60)),
+      axis: new THREE.Vector3(2, 0, 0), seed: Math.floor(i / 60),
+    }));
+    const compact = fitGasBodies([...smoke, ...wakes]);
+    expect(compact.filter(b => !b.axis)).toHaveLength(150);
+    for (const seed of [0, 1]) {
+      const wake = compact.filter(b => b.axis && b.seed === seed);
+      expect(wake).toHaveLength(30);
+      expect(wake[0].center.x + wake[0].axis!.x).toBe(242);
+      expect(wake.at(-1)!.center.x - wake.at(-1)!.axis!.x).toBe(2);
+    }
+  });
+
+  it('keeps the optical mass of every source when a battle exceeds the body budget', () => {
+    const plumes = new CombatPlumes();
+    plumes.begin(() => 0);
+    const sites = Array.from({ length: 17 }, (_, i) => new THREE.Vector3(320 * (i % 5), 0, 320 * Math.floor(i / 5)));
+    for (const [id, position] of sites.entries()) {
+      plumes.field({ id, position, radius: 140, age: 3, strength: .7, kind: 'toxin' });
+    }
+    expect(plumes.bodies.length).toBe(17 * 17);
+    const compact = fitGasBodies(plumes.bodies);
+    expect(compact.length).toBeLessThanOrEqual(MAX_BODIES);
+    const mass = (bodies: readonly GasBody[]) => bodies.reduce((total, b) => {
+      const { x, y, z } = b.radii;
+      return total + x * y * z * b.density / Math.min(x, y, z);
+    }, 0);
+    expect(mass(compact)).toBeCloseTo(mass(plumes.bodies));
+    for (const p of sites) expect(compact.some(b => b.center.distanceTo(p) < 120)).toBe(true);
   });
 });

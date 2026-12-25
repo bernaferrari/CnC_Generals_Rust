@@ -6,6 +6,7 @@
 // - Floating combat/cash text
 
 import * as THREE from 'three';
+import { NEUTRON_REACH } from '../../protocol/StrikeRules.ts';
 import type { WireFloatingText, WireObject } from '../../protocol/types.ts';
 
 interface OrderPing {
@@ -20,6 +21,7 @@ export class TacticalOverlayCanvas {
   private dragRect: { x0: number; y0: number; x1: number; y1: number } | null = null;
   private pings: OrderPing[] = [];
   private hoveredId: number | null = null;
+  private target?: { at: THREE.Vector3; radius: number };
   private readonly proj = new THREE.Vector3();
   healthBarMode: 'selected' | 'damaged' | 'always' | 'hover' = 'selected';
 
@@ -30,6 +32,11 @@ export class TacticalOverlayCanvas {
     const ctx = canvas.getContext('2d');
     if (!ctx) throw new Error('Could not acquire 2D overlay context');
     this.ctx = ctx;
+  }
+
+  setTarget(at: THREE.Vector3 | null, template = ''): void {
+    // Show the full outer wave only when we know the authoritative radius.
+    this.target = at ? { at, radius: /NeutronMissile/i.test(template) ? NEUTRON_REACH : 0 } : undefined;
   }
 
   setDragRect(rect: { x0: number; y0: number; x1: number; y1: number } | null): void {
@@ -69,22 +76,74 @@ export class TacticalOverlayCanvas {
     const ctx = this.ctx;
     ctx.clearRect(0, 0, cssW, cssH);
 
+    if (this.target) {
+      const { at, radius } = this.target;
+      const center = this.toScreen(at.x, at.y, at.z, camera, cssW, cssH);
+      if (center) {
+        ctx.save();
+        ctx.strokeStyle = '#ffcb66';
+        ctx.lineWidth = 1.6;
+        ctx.shadowBlur = 3;
+        ctx.shadowColor = '#370b00';
+        if (radius) {
+          ctx.beginPath();
+          for (let i = 0; i <= 96; i++) {
+            const a = i * Math.PI / 48;
+            const p = this.toScreen(at.x + radius * Math.cos(a), at.y,
+              at.z + radius * Math.sin(a), camera, cssW, cssH);
+            if (p) ctx.lineTo(...p);
+          }
+          ctx.fillStyle = 'rgba(255,104,38,0.09)';
+          ctx.fill();
+          ctx.setLineDash([7, 5]);
+          ctx.lineDashOffset = -frameNumber * 0.5;
+          ctx.stroke();
+          ctx.setLineDash([]);
+        }
+        ctx.translate(...center);
+        ctx.beginPath();
+        ctx.arc(0, 0, 14, 0, Math.PI * 2);
+        for (let i = 0; i < 4; i++) {
+          ctx.moveTo(7, 0);
+          ctx.lineTo(22, 0);
+          ctx.rotate(Math.PI * 0.5);
+        }
+        ctx.stroke();
+        ctx.restore();
+      }
+    }
+
     // Move order waypoint lines for selected units
     ctx.save();
     ctx.lineWidth = 1.5;
     ctx.setLineDash([5, 5]);
     for (const obj of objects) {
-      if (!obj.selected || !obj.moveDestination) continue;
+      const dest = obj.moveDestination ?? obj.rallyPoint;
+      if (!obj.selected || !dest) continue;
       const pos = this.visiblePosition(obj.id);
       if (!pos) continue;
       const a = this.toScreen(pos.x, pos.y + 2, pos.z, camera, cssW, cssH);
-      const b = this.toScreen(obj.moveDestination[0], obj.moveDestination[1] + 2, obj.moveDestination[2], camera, cssW, cssH);
+      const b = this.toScreen(dest[0], dest[1] + 2, dest[2], camera, cssW, cssH);
       if (!a || !b) continue;
-      ctx.strokeStyle = 'rgba(74, 222, 128, 0.72)';
+      ctx.strokeStyle = obj.moveDestination ? 'rgba(74, 222, 128, 0.72)' : '#ffdb85';
       ctx.beginPath();
       ctx.moveTo(a[0], a[1]);
       ctx.lineTo(b[0], b[1]);
       ctx.stroke();
+      if (obj.rallyPoint && !obj.moveDestination) {
+        ctx.save();
+        ctx.translate(...b);
+        ctx.setLineDash([]);
+        ctx.beginPath();
+        ctx.moveTo(0, 0);
+        ctx.lineTo(0, -24);
+        ctx.lineTo(14, -19);
+        ctx.lineTo(0, -14);
+        ctx.fillStyle = '#ffcf56';
+        ctx.fill();
+        ctx.stroke();
+        ctx.restore();
+      }
     }
     ctx.restore();
 

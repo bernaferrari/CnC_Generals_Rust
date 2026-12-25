@@ -24,6 +24,8 @@ export const impactFragment = /* glsl */ `
   uniform bool uNuclear;
   uniform bool uWater;
   uniform bool uField;
+  uniform bool uLive;
+  uniform vec2 uDrift;
   uniform sampler2D uGrid;
   uniform vec2 uGridCenter;
   uniform float uDose;
@@ -58,7 +60,7 @@ export const impactFragment = /* glsl */ `
   vec3 weights(float f) {
     return vec3(.5 * (.5 - f) * (.5 - f), .75 - f * f, .5 * (.5 + f) * (.5 + f));
   }
-  float dangerAt(vec2 world, float gain) {
+  float dangerAt(vec2 world, float gain, bool fallout) {
     ivec2 size = textureSize(uGrid, 0);
     vec2 g = (world - uGridCenter) / 16. + vec2(size - 1) * .5;
     g += .16 * vec2(grainAt(world * .07 + 3.), grainAt(world * .07 - 9.));
@@ -71,12 +73,13 @@ export const impactFragment = /* glsl */ `
     for(int y = 0; y < 3; y++) {
       for(int x = 0; x < 3; x++) {
         ivec2 sampleAt = clamp(mid + ivec2(x, y) - 1, ivec2(0), size - 1);
-        float cell = min(1., gain * texelFetch(uGrid, sampleAt, 0).r);
+        vec2 reading = texelFetch(uGrid, sampleAt, 0).rg;
+        float cell = min(1., gain * (uLive && !fallout ? reading.g : reading.r));
         dose += cell * vec3(wx[x] * wy[y], sx[x] * wy[y], wx[x] * sy[y]);
       }
     }
-    float inside = (dose.x - (uFallout ? .083 : .17)) * 16. / max(.02, length(dose.yz));
-    if (!uFallout && abs(inside) < 14.) {
+    float inside = (dose.x - (fallout ? .083 : .17)) * 16. / max(.02, length(dose.yz));
+    if (!fallout && abs(inside) < 14.) {
       inside += 9. * grainAt(world * .058 + 17.) + 5. * grainAt(world * .15 - 31.);
     }
     return inside;
@@ -102,18 +105,19 @@ export const impactFragment = /* glsl */ `
 
   // Return premultiplied albedo plus emitted light. The underlying terrain
   // supplies the original surface texture through the uncovered fraction.
-  vec4 contamination(vec2 p) {
+  vec4 contamination(vec2 p, bool fallout) {
     float pixel = max(length(dFdx(p)), length(dFdy(p)));
-    float gain = uDose * (uFallout ? 1. / 1.2 : .17 / .08);
-    float inside = dangerAt(p, gain);
+    float gain = uLive ? 1. : uDose * (fallout ? 1. / 1.2 : .17 / .08);
+    float inside = dangerAt(p - uDrift * .15, gain, fallout);
     vec2 drift = vec2(grainAt(p * .035 + 5.1), grainAt(p * .035 + 71.7));
-    vec2 uv = .5 + ((p - uGridCenter) / 16. + drift) / vec2(textureSize(uGrid, 0));
-    float taint = min(1., gain * texture2D(uGrid, uv).r);
+    vec2 uv = .5 + ((p - uGridCenter - uDrift) / 16. + drift) / vec2(textureSize(uGrid, 0));
+    vec3 reading = texture2D(uGrid, uv).rgb;
+    float taint = min(1., gain * (uLive && !fallout ? reading.g : reading.r));
     if (taint < .004 && inside < -12.) return vec4(0.);
     float broad = grainAt(p * .037 + 3.7), mid = grainAt(p * .16 + 11.3);
     float fine = grainAt(p * .83) * (1. - smoothstep(.5, 1.6, pixel));
 
-    if (uFallout) {
+    if (fallout) {
       float live = smoothstep(0., 12., inside);
       float ash = smoothstep(.03, .75, taint * (1. + .30 * broad));
       float flecks = smoothstep(.10, .42, fine + .6 * mid);
@@ -179,7 +183,23 @@ export const impactFragment = /* glsl */ `
     float opacity = 0.;
 
     if (uField) {
-      vec4 film = contamination(vGround);
+      vec4 film = contamination(vGround, uFallout);
+      if (uLive) {
+        vec4 liquid = contamination(vGround, false);
+        film = liquid + (1. - liquid.a) * film;
+      }
+      // Dissolved toxin travels with the host water cells. Leave the
+      // river's shading and moving highlights visible through its surface.
+      if (uLive || !uFallout) {
+        vec2 q = vGround * .06 + vec2(.09, -.14) * uTime;
+        vec2 ripple = vec2(grainAt(q), grainAt(q * 1.35 + 1.7));
+        vec2 uv = .5 + ((vGround - uGridCenter - uDrift) / 16. + ripple * .45) / vec2(textureSize(uGrid, 0));
+        float amount = texture2D(uGrid, uv).b * (uLive ? 1. : uDose);
+        float stain = .7 * smoothstep(.01, .72, amount);
+        vec3 slick = mix(vec3(.075, .15, .03), vec3(.39, .52, .095), .5 + ripple.x);
+        slick += vec3(.20, .23, .05) * (1. - smoothstep(.01, .08, abs(ripple.y)));
+        film = mix(film, vec4(slick, 1.), stain);
+      }
       glow = film.rgb;
       opacity = film.a;
     } else if (uWater) {

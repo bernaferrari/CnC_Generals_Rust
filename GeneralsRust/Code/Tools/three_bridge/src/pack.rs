@@ -139,6 +139,7 @@ pub fn export_scene_pack(
         }
     }
     let mut structures = BTreeSet::new();
+    let mut motions: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
     for frame in &frames {
         for projectile in &frame.projectiles {
             if !projectile.model_key.trim().is_empty() {
@@ -146,6 +147,12 @@ pub fn export_scene_pack(
             }
         }
         for obj in &frame.objects {
+            for draw in &obj.draw_models {
+                if let Some(name) = &draw.animation_name {
+                    motions.entry(draw.model_key.to_ascii_lowercase())
+                        .or_default().insert(name.to_ascii_lowercase());
+                }
+            }
             for key in std::iter::once(&obj.model_key)
                 .chain(obj.draw_models.iter().map(|dm| &dm.model_key))
             {
@@ -175,7 +182,7 @@ pub fn export_scene_pack(
     let mut texture_names = BTreeSet::new();
 
     for key in &model_keys {
-        if let Some(model) = assets.load_model(key) {
+        if let Some(mut model) = assets.load_model(key) {
             let safe = sanitize_filename(key);
             if safe.is_empty() {
                 continue;
@@ -195,6 +202,21 @@ pub fn export_scene_pack(
                     }
                     if !t.is_empty() && !t.eq_ignore_ascii_case("none") {
                         texture_names.insert(t.to_string());
+                    }
+                }
+            }
+            // Packs never issue live motion lookups. Embed only the compatible
+            // companion clips actually referenced by this recording.
+            if let Some(names) = motions.get(&key.to_ascii_lowercase()) {
+                for name in names {
+                    let Some((hierarchy, clip)) = name.split_once('.') else { continue };
+                    if !model.hierarchy.as_ref().is_some_and(|h| h.name.eq_ignore_ascii_case(hierarchy))
+                        || model.animations.iter().any(|a| a.name.eq_ignore_ascii_case(clip))
+                    {
+                        continue;
+                    }
+                    if let Some(extra) = assets.load_model(&format!("{}~{name}", model.name)) {
+                        std::sync::Arc::make_mut(&mut model).animations.extend(extra.animations.iter().cloned());
                     }
                 }
             }

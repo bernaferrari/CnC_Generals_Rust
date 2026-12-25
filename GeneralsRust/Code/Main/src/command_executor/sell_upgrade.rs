@@ -78,8 +78,14 @@ impl<'a> CommandExecutor<'a> {
     }
 
     pub(super) fn resolve_upgrade_cost_supplies(&self, upgrade_name: &str) -> u32 {
+        Self::upgrade_cost_supplies(self.game_logic, upgrade_name)
+    }
+
+    /// Read the price for a command panel without creating a mutable executor.
+    /// Production and cancellation resolve against this same match catalog.
+    pub fn upgrade_cost_supplies(world: &GameLogic, upgrade_name: &str) -> u32 {
         // Prefer catalog template cost when present.
-        if let Some(template) = self.game_logic.get_templates().get(upgrade_name) {
+        if let Some(template) = world.get_templates().get(upgrade_name) {
             if template.build_cost.supplies > 0 {
                 return template.build_cost.supplies;
             }
@@ -89,8 +95,7 @@ impl<'a> CommandExecutor<'a> {
         // GameLogic's UpgradeCenter rather than the object ThingTemplate map.
         // Use that parsed cost before falling back to the built-in retail
         // table, so mod/map overrides remain authoritative.
-        let parsed_cost = self
-            .game_logic
+        let parsed_cost = world
             .upgrade_template(upgrade_name)
             .map(|template| template.get_cost());
         if let Some(cost) = parsed_cost.filter(|cost| *cost > 0) {

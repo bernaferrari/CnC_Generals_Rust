@@ -20,6 +20,22 @@ use generals_game_domain::command_options::SpecialPowerCommandOption as CommandO
 type Defs<'a> = Option<&'a game_engine::common::ini::command_definitions::CommandDefinitions>;
 
 impl PresentationFrame {
+    /// Resolve an authored button against this snapshot's own command catalog,
+    /// including map overrides. Availability comes from the command strip.
+    pub fn command_button_definition(&self, name: &str) -> Option<IniCommandButton> {
+        self.command_definitions.as_ref()?.find_command_button(name)
+    }
+
+    /// Authored promotion buttons for the local player, in rank and slot order.
+    #[cfg(feature = "game_client")]
+    pub fn purchase_science_buttons(
+        &self,
+    ) -> impl Iterator<Item = &game_client::gui::control_bar::control_bar::ScienceButtonState> {
+        self.purchase_science.iter().flatten().filter(|button| {
+            !button.is_hidden && !button.command_name.is_empty() && button.science_type != SCIENCE_INVALID
+        })
+    }
+
     /// Live GameHUD / unit-command-panel strip. Context first, then CommandSet.
     pub fn populate_command_set_strip(&self) -> Vec<UnitCommandButton> {
         let panel = self.control_bar_selection_panel();

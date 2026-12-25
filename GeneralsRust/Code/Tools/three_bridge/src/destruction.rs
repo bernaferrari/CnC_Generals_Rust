@@ -64,7 +64,8 @@ impl DestructionHistory {
             };
             let tree = is_tree(o);
             if o.destroyed
-                || (!tree && !o.is_structure)
+                || (!tree && !o.is_structure && !o.is_unit)
+                || o.contained_by.is_some()
                 || o.sold
                 || o.drawable_hidden
                 || o.effectively_stealthed
@@ -82,6 +83,8 @@ impl DestructionHistory {
             }
             self.recent.push(WireDestruction {
                 id: id.0,
+                object_type: crate::session::object_type_label(o.object_type),
+                team_color: o.team_color,
                 frame: now,
                 position: o.position.to_array(),
                 orientation: o.orientation.is_finite().then_some(o.orientation),

@@ -36,6 +36,16 @@ fn claimant(by: Claim) -> (Option<ObjectId>, Option<Team>) {
 }
 
 impl GameLogic {
+    /// Read the settled and transported doses between logic steps. Observers
+    /// must still apply local visibility before publishing any of these cells.
+    pub fn ground_contamination(
+        &self,
+    ) -> impl Iterator<Item = (Vec2, generals_sim::environment::landscape::Cell)> + '_ {
+        self.landscape.ground.iter().filter(|(_, cell)| {
+            cell.fallout > 0.001 || cell.gas > 0.001 || cell.dissolved > 0.001
+        })
+    }
+
     pub(super) fn claim_of(&self, owner: ObjectId) -> Claim {
         self.objects.get(&owner).map(|o| claim(owner, o.team)).unwrap_or_default()
     }

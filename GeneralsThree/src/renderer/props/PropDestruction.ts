@@ -4,6 +4,7 @@ import type { WireWorldProp } from '../../protocol/types.ts';
 export interface PropDamage {
   /** Original index in world.props, before grouping by model or texture. */
   index: number;
+  burning?: boolean;
   /** Seconds since the damaging front reached this prop. */
   age: number;
   direction: [number, number];

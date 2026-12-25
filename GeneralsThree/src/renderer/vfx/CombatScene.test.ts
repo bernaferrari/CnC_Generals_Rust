@@ -5,6 +5,7 @@ import { OfflineDemoProvider } from '../../protocol/OfflineDemoProvider.ts';
 import type { WireParticleSystem } from '../../protocol/types.ts';
 import { FowSystem } from '../fow/FowSystem.ts';
 import { charge, CombatHistory, particleLabel, taint } from './CombatHistory.ts';
+import { CombatPlumes } from './CombatPlumes.ts';
 import { CombatScene } from './CombatScene.ts';
 import { VfxRenderer } from './VfxRenderer.ts';
 
@@ -73,6 +74,9 @@ describe('combat effects', () => {
     expect(scene.fields.map(f => f.kind)).toEqual(['toxin', 'anthrax', 'gamma']);
     go(1355);
     expect(scene.fields.map(f => f.kind)).toEqual(['anthrax', 'gamma']);
+    // Weapon lifetime is separate from the decaying residue left on soil.
+    const film = scene.ground.group.getObjectByName('field-toxin') as THREE.Mesh<THREE.BufferGeometry, THREE.ShaderMaterial>;
+    expect(film.material.uniforms.uDose.value).toBeGreaterThan(0);
     const old = { ...frames[0], damageFields: undefined, particleSystems: [
       { id: 321, active: true, kind: 'Poison', templateName: 'PoisonFieldUpgradedLarge', fxListName: '',
         position: center.toArray(), spawnedFrame: 0 },
@@ -82,6 +86,61 @@ describe('combat effects', () => {
     expect(scene.fields[0]).toMatchObject({ kind: 'anthrax', radius: 80 });
     scene.update({ ...old, frame: 22, damageFields: [] }, 22, camera);
     expect(scene.fields).toHaveLength(0);
+    dispose();
+  });
+
+  it('uses fractional pressure timing and never draws a second dust front when telemetry ends', () => {
+    const { scene, go, dispose } = setup('nuke');
+    go(47.5);
+    expect(scene.blasts[0].frontRadius).toBeCloseTo(50);
+    go(60);
+    // Isolate the cloud from trees set alight by the same strike.
+    const plumes = new CombatPlumes();
+    const dustCount = () => {
+      plumes.begin(height);
+      plumes.mushroom(scene.blasts[0], scene.blasts);
+      return plumes.bodies.filter(b =>
+        !b.axis && Math.hypot(b.center.x - center.x, b.center.z - center.z) > 115 && b.center.y < center.y + 20).length;
+    };
+    expect(dustCount()).toBeGreaterThan(10);
+    for (const tick of [97, 149, 150]) {
+      go(tick);
+      expect(scene.blasts[0].frontStrength).toBe(0);
+      expect(dustCount()).toBe(0);
+    }
+    dispose();
+  });
+
+  it('keeps distinct strikes, accumulating simultaneous warheads only once per host ID', () => {
+    const { scene, frames, go, dispose } = setup('nuke');
+    for (const t of [45, 46, 47]) {
+      const list = frames[t].nuclearBursts!;
+      // #101 is near both simultaneous impacts. It must stay assigned to
+      // one once the snapshot is repeated in a different order.
+      list.push({ ...list[0], id: 101, center: [364, 15, 505] });
+      list.push({ ...list[0], id: 103, center: [369, 15, 505] });
+      if (t > 45) list.push({ ...list[0], id: 102, center: [366, 15, 506], elapsedTicks: t - 46 });
+      if (t === 46) list.reverse();
+    }
+    go(47);
+    expect(scene.blasts.map(b => b.mass)).toEqual([1, 2, 1]);
+    go(44);
+    go(47);
+    expect(scene.blasts.map(b => b.mass)).toEqual([1, 2, 1]);
+    dispose();
+  });
+
+  it('uses advected gas even after a weapon expires and clears it with an empty snapshot', () => {
+    const { scene, frames, dispose } = setup('toxin');
+    const f = frames[140];
+    scene.update({ ...f, contamination: [] }, 140, camera);
+    expect(scene.plumes.bodies.filter(b => b.vapour)).toHaveLength(0);
+    expect((scene.ground.group.getObjectByName('field-motes') as THREE.InstancedMesh).count).toBe(0);
+    scene.update({ ...f, damageFields: [], contamination: [[392, 504, 0, .9, 0, 0, 0]] }, 140, camera);
+    expect(scene.plumes.bodies.find(b => b.vapour)?.center.x).toBe(392);
+    expect(scene.ground.group.getObjectByName('contamination-tile')).toBeDefined();
+    scene.update({ ...f, contamination: [] }, 140, camera);
+    expect(scene.ground.group.getObjectByName('contamination-tile')).toBeUndefined();
     dispose();
   });
 

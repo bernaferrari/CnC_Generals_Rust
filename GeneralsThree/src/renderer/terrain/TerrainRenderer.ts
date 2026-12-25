@@ -5,8 +5,13 @@
 // Ported from `terrain.wgsl` and `terrain_visual/` semantics in `GeneralsRust`.
 
 import * as THREE from 'three';
-import type { WireDynamicLight, WireWorld } from '../../protocol/types.ts';
+import { StandardShroud, bakeGroundMap } from './StandardGround.ts';
+import { Meadow } from './Meadow.ts';
+import { GroundWear } from './GroundWear.ts';
+import type { CombatScene } from '../vfx/CombatScene.ts';
+import type { WireDynamicLight, WireFrame, WireWorld } from '../../protocol/types.ts';
 import { buildTerrainCorners, encodeGrain, MAX_TERRAIN_LAYERS, worldHeights } from './TerrainData.ts';
+import { terrainDiagonals, triangleHeight } from './TerrainDiagonals.ts';
 import { terrainChunks } from './TerrainChunks.ts';
 import { roadPoints } from './RoadSurface.ts';
 import groundShader from './ground.glsl?raw';
@@ -24,14 +29,18 @@ export class TerrainRenderer {
   readonly group = new THREE.Group();
   private readonly meshes: THREE.Mesh[] = [];
   material: THREE.ShaderMaterial | null = null;
+  private standardShroud?: StandardShroud;
   private stdMaterial: THREE.MeshStandardMaterial | null = null;
   useStandardMaterials = false;
 
+  private wear?: GroundWear;
+  private meadow?: Meadow;
   private width = 0;
   private height = 0;
   private scale = 10;
   private borderSize = 0;
   private heights: Float32Array = new Float32Array(0);
+  private flips: Uint8Array = new Uint8Array(0);
   private tileMapBytes: Uint8Array = new Uint8Array(0);
   private heightTex: THREE.DataTexture | null = null;
   private tileMapTex: THREE.DataTexture | null = null;
@@ -79,11 +88,14 @@ export class TerrainRenderer {
     const h10 = this.heights[iz * this.width + ix + 1];
     const h01 = this.heights[(iz + 1) * this.width + ix];
     const h11 = this.heights[(iz + 1) * this.width + ix + 1];
-    // Follow the same (x+1,z) to (x,z+1) diagonal as the GPU and water.
-    return fx + fz <= 1
-      ? h00 + (h10 - h00) * fx + (h01 - h00) * fz
-      : h11 + (h01 - h11) * (1 - fx) + (h10 - h11) * (1 - fz);
+    return triangleHeight(h00, h10, h01, h11, fx, fz, !!this.flips[iz * this.width + ix]);
   }
+
+  readonly flippedAt = (x: number, z: number): boolean => {
+    const col = Math.floor(x / this.scale) + this.borderSize;
+    const row = Math.floor(z / this.scale) + this.borderSize;
+    return !!this.flips[row * this.width + col];
+  };
 
   pick(ndcX: number, ndcY: number, camera: THREE.Camera): THREE.Vector3 | null {
     if (!this.meshes.length) return null;
@@ -130,7 +142,8 @@ export class TerrainRenderer {
       }
     }
 
-    const chunks = terrainChunks(positions, w, h);
+    this.flips = terrainDiagonals(hm, this.heights, synthetic);
+    const chunks = terrainChunks(positions, w, h, this.flips);
     const attach = (material: THREE.Material): void => {
       for (const chunk of chunks) {
         const mesh = new THREE.Mesh(chunk, material);
@@ -142,7 +155,14 @@ export class TerrainRenderer {
     };
 
     // Build GPU bed-height DataTexture for water depth optics.
-    this.heightTex = new THREE.DataTexture(this.heights, w, h, THREE.RedFormat, THREE.FloatType);
+    const bed = new Float32Array(vertCount * 2);
+    for (let i = 0; i < vertCount; ++i) {
+      bed[2 * i] = this.heights[i];
+      bed[2 * i + 1] = this.flips[i];
+      // Alpha stores both the natural material flag and the diagonal.
+      tileMapBytes[i * 4 + 3] = (tileMapBytes[i * 4 + 3] ? 2 : 0) + this.flips[i];
+    }
+    this.heightTex = new THREE.DataTexture(bed, w, h, THREE.RGFormat, THREE.FloatType);
     this.heightTex.minFilter = THREE.NearestFilter;
     this.heightTex.magFilter = THREE.NearestFilter;
     this.heightTex.wrapS = THREE.ClampToEdgeWrapping;
@@ -184,47 +204,22 @@ export class TerrainRenderer {
 
     const sunDir = new THREE.Vector3(...world.lighting.sunDirection).normalize();
 
-    // WebGPU backend path: vertex-colored MeshStandardMaterial (no raw GLSL3).
     if (this.useStandardMaterials) {
-      const colors = new Float32Array(vertCount * 3);
-      for (let i = 0; i < vertCount; i++) {
-        const layer = tileMapBytes[i * 4];
-        const name = (classes[layer]?.name ?? '').toLowerCase();
-        const wy = this.heights[i] ?? 0;
-        const hT = Math.max(0, Math.min(1, (wy - this.minHeight) / Math.max(1, this.maxHeight - this.minHeight)));
-        let r = 0.36;
-        let g = 0.45;
-        let b = 0.28;
-        if (name.includes('snow') || name.includes('ice')) {
-          r = 0.78; g = 0.82; b = 0.86;
-        } else if (name.includes('sand') || name.includes('desert')) {
-          r = 0.68; g = 0.58; b = 0.42;
-        } else if (name.includes('rock') || name.includes('cliff')) {
-          r = 0.42; g = 0.40; b = 0.38;
-        } else if (name.includes('dirt') || name.includes('mud')) {
-          r = 0.48; g = 0.40; b = 0.31;
-        } else if (name.includes('concrete') || name.includes('urban')) {
-          r = layer % 2 === 0 ? 0.52 : 0.46;
-          g = layer % 2 === 0 ? 0.54 : 0.48;
-          b = layer % 2 === 0 ? 0.56 : 0.50;
-        }
-        const shade = 0.86 + hT * 0.18;
-        colors[i * 3] = Math.min(1, r * shade);
-        colors[i * 3 + 1] = Math.min(1, g * shade);
-        colors[i * 3 + 2] = Math.min(1, b * shade);
-      }
-      const color = new THREE.BufferAttribute(colors, 3);
-      for (const chunk of chunks) chunk.setAttribute('color', color);
+      this.standardShroud = new StandardShroud(chunks, positions, w, h);
       this.stdMaterial = new THREE.MeshStandardMaterial({
-        vertexColors: true,
-        roughness: 0.92,
-        metalness: 0.04,
+        map: bakeGroundMap(world, this.tileArrayTex, tileMapBytes),
+        vertexColors: true, roughness: 0.92, metalness: 0.04,
       });
       attach(this.stdMaterial);
       this.bakeMinimapCanvas(world);
+      if (isLiveBridge && !synthetic) void this.streamRetailTiles(world);
       return;
     }
 
+    const bounds = this.worldBounds;
+    this.wear = new GroundWear(bounds.minX, bounds.minZ, Math.max(bounds.maxX - bounds.minX, bounds.maxZ - bounds.minZ));
+    this.meadow = new Meadow(world, tileMapBytes, this.wear, this.fow, (x, z) => this.sampleHeight(x, z));
+    this.group.add(this.meadow.group);
     const layerInfo = Array.from({ length: MAX_TERRAIN_LAYERS }, (_, i) => {
       const c = classes[i];
       const repeat = synthetic ? 4 : 2 * Math.max(1, c?.width ?? 1);
@@ -243,6 +238,8 @@ export class TerrainRenderer {
       lights: true,
       uniforms: {
         ...THREE.UniformsUtils.clone(THREE.UniformsLib.lights),
+        uWear: { value: this.wear.texture },
+        uWearUv: { value: this.wear.uv },
         uFillIntensity: { value: 1 },
         uTileArray: { value: this.tileArrayTex },
         uLayerInfo: { value: layerInfo },
@@ -288,6 +285,8 @@ export class TerrainRenderer {
 
         uniform sampler2DArray uTileArray;
         uniform sampler2D uTileMap;
+        uniform sampler2D uWear;
+        uniform vec4 uWearUv;
         uniform vec2 uMapDims;
         uniform vec2 uTerrainOrigin;
         uniform float uTerrainScale;
@@ -364,7 +363,15 @@ export class TerrainRenderer {
           vec3 dy = dFdy(vWorldPos);
           vec4 ground = groundMaterial(N, cellPos, dx, dy);
           float shadow = getShadowMask();
-          N = grainNormal(N, dx, dy, ground.a);
+          vec3 wear = texture(uWear, (vWorldPos.xz - uWearUv.xy) * uWearUv.zw).rgb;
+          float relief = dot(wear, vec3(-4.5, 1.8, -0.5));
+          vec3 u = cross(dy, N), v = cross(N, dx);
+          float det = dot(dx, u);
+          vec3 slope = (u * dFdx(relief) + v * dFdy(relief)) * sign(det) / max(0.00001, abs(det));
+          N = normalize(grainNormal(N, dx, dy, ground.a) - slope);
+          vec3 soil = mix(ground.rgb, vec3(.073, .049, .036), .42);
+          ground.rgb = mix(ground.rgb, soil, wear.g * .72);
+          ground.rgb *= (1. - wear.r * .72) * (1. - wear.b * .46);
           float ndotl = max(dot(N, L), 0.0);
           float spec = pow(max(dot(N, normalize(L + V)), 0.0), 32.0) * 0.025;
           vec3 light = uAmbientColor + uSunColor * ndotl * mix(0.12, 1.0, shadow);
@@ -500,6 +507,10 @@ export class TerrainRenderer {
 
     if (updated > 0 && target === this.tileArrayTex) {
       this.tileArrayTex.needsUpdate = true;
+      if (this.stdMaterial) {
+        this.stdMaterial.map?.dispose();
+        this.stdMaterial.map = bakeGroundMap(world, target, this.tileMapBytes);
+      }
       this.bakeMinimapCanvas(world);
     }
   }
@@ -653,6 +664,12 @@ export class TerrainRenderer {
     this.material.uniforms.uFogEnd.value = enabled ? end : 0;
   }
 
+  updateGround(frame: WireFrame, combat: CombatScene, camera: THREE.PerspectiveCamera): void {
+    this.standardShroud?.update(this.fow.uniforms);
+    this.wear?.update(frame, combat, this.fow, (x, z) => this.sampleHeight(x, z));
+    this.meadow?.update(frame, combat, camera);
+  }
+
   updateDynamicLights(lights: WireDynamicLight[]): void {
     if (!this.material) return;
     const posArr = this.material.uniforms.uDynLightPos.value as THREE.Vector4[];
@@ -672,13 +689,19 @@ export class TerrainRenderer {
       return;
     }
     if (!this.material) return;
+    if (this.meadow) this.meadow.group.visible = mode === 0;
     this.material.uniforms.uDebugMode.value = mode;
     this.material.wireframe = mode === 1;
   }
 
   clear(): void {
+    this.meadow?.dispose();
+    this.meadow = undefined;
+    this.wear?.dispose();
+    this.wear = undefined;
     this.width = this.height = 0;
     this.heights = new Float32Array(0);
+    this.flips = new Uint8Array(0);
     this.tileMapBytes = new Uint8Array(0);
     this.minimapCanvas = null;
     for (const mesh of this.meshes) {
@@ -687,6 +710,8 @@ export class TerrainRenderer {
     }
     this.meshes.length = 0;
     if (this.stdMaterial) {
+      this.standardShroud = undefined;
+      this.stdMaterial.map?.dispose();
       this.stdMaterial.dispose();
       this.stdMaterial = null;
     }

@@ -1,6 +1,6 @@
 # GeneralsThree
 
-A fast, modular **TypeScript + Three.js** renderer for **Command & Conquer: Generals – Zero Hour** connected to the unchanged **Rust simulation engine** (`GeneralsRust/`) via a thin local HTTP + WebSocket bridge (`generals-three-bridge`).
+A fast, modular **TypeScript + Three.js** renderer for **Command & Conquer: Generals – Zero Hour** connected to the **Rust simulation engine** (`GeneralsRust/`) via a thin local HTTP + WebSocket bridge (`generals-three-bridge`).
 
 Everything outside the renderer — `GameLogic`, `Sim`, AI, physics, combat, economy, INI/BIG/W3D/map loading, and `PresentationFrame` generation — remains authoritative inside `GeneralsRust/`.
 
@@ -37,7 +37,9 @@ npm run dev
 
 Open [the captured match](http://localhost:5173/?pack=/.local/packs/lone-eagle-enhanced). A capture that starts with a fade holds on its last frame. Press Play to restart or enable Loop to repeat it. Older packs still load. Re-export them with the current bridge to include per-face W3D textures and bridge models.
 
-Use the default WebGL 2 backend for layered terrain, flowing water, projected fog of war, contact shading and FXAA. The experimental `?backend=webgpu` path uses simpler terrain and water materials and skips the WebGL post-processing pass. To run a second live bridge on a different port, use `BRIDGE_PORT=4181 ./dev.sh` and open the URL Vite prints.
+The default WebGL 2 renderer runs layered terrain, projected shroud, reflections, contact shading, volumetric smoke and FXAA. `?backend=webgpu` keeps the same WebGL scene and runs the final antialiasing and detail pass in WebGPU. The badge shows **WebGL 2 + WebGPU** when available. A failed adapter request or lost device leaves the WebGL path active.
+
+Use `?backend=webgpu-native` to test Three.js WebGPURenderer separately. It uses baked terrain textures, animated water normals and depth-sorted smoke sprites. The planar reflection and volumetric shader passes require WebGL. The mirror captures one visible water height at a time. For a second live bridge, run `BRIDGE_PORT=4181 ./dev.sh` and open the URL Vite prints.
 
 ### 4. Preview a strike
 
@@ -51,7 +53,7 @@ Press **F1 → Replay & Perf → Preview Combat Effects**. Use the timeline to s
 | Toxin, anthrax and gamma clouds | [Frame 117](http://localhost:5173/?effects=toxin&tick=117) |
 | Tactical nuclear shell and radiation field | [Frame 137](http://localhost:5173/?effects=radiation&tick=137) |
 
-Remove `&tick=…` to autoplay. Combine with a [local scene pack](http://localhost:5173/?pack=/.local/packs/lone-eagle-enhanced&effects=nuke) to use its assets. Replay and live rendering use the same combat effects. For the full lighting, depth-aware smoke, bloom and heat distortion, keep post processing on in WebGL 2. Disabling post processing or using WebGPU switches the gas to a less expensive sprite approximation.
+Remove `&tick=…` to autoplay. Combine with a [local scene pack](http://localhost:5173/?pack=/.local/packs/lone-eagle-enhanced&effects=nuke) to use its assets. Replay and live rendering use the same combat effects. Keep post processing enabled for depth-aware smoke, bloom and heat distortion. **Sound off** enables positional effects for missiles, blasts and contaminated areas. The browser remembers this preference and waits for a user gesture before playing audio.
 
 For a demolition scene with the retail buildings, run this from `GeneralsThree` and open [Tournament Desert](http://localhost:5173/?pack=/.local/packs/desert-damage&effects=nuke).
 
@@ -61,9 +63,17 @@ npm run bridge -- --map "maps/tournament desert/tournament desert.map" --export-
 
 Compare [the intact site](http://localhost:5173/?pack=/.local/packs/desert-damage&effects=nuke&tick=44), [the blast](http://localhost:5173/?pack=/.local/packs/desert-damage&effects=nuke&tick=67) and [the ruins after fallout clears](http://localhost:5173/?pack=/.local/packs/desert-damage&effects=nuke&tick=1020). The missile hits at tick 45. The pressure wave reaches the outermost targets 28 ticks later. The 200-unit radiation field starts at tick 98 and lasts 30 seconds. The tactical cannon leaves a smaller 50-unit field. Both pulse every 23 ticks. Ordinary buildings resist radiation. The blast can still bring them down.
 
-Live games use Rust’s damage results. The bridge reports visible deaths, missile paths, hazard doses, wind and pressure fronts. Three.js reconstructs static scenery damage from impacts and estimates the ground film on a 16-unit grid using source strength, terrain and elapsed ticks. Rust keeps its own evolving landscape simulation.
+Live games use Rust’s damage results. The bridge reports visible deaths, missile paths, wind, pressure fronts and the current ground cells. Each cell carries horizontal position, fallout, gas, dissolved toxin, water depth and saturation. Cleanup can remove the last visible cell while an emitter still exists. A missing grid in a legacy pack or offline rehearsal uses estimates from pulses, terrain and wind.
+
+Static scenery has no actor in the host. Three.js schedules tree collisions along falling trunks and limits fire spread by distance and wind. A missing actor alone never triggers destruction. Confirmed deaths can produce damaged W3D parts, collapsed buildings, vehicle hulls or infantry remains. Crater relief, debris and tread marks are visual. Rewinding clears the tread history. Bridges use the reported damage stage and fall back to tinting or removing the deck when replacement art is unavailable.
 
 Only the standalone preview computes hits against stationary actors. New packs provide Rust armor multipliers, airborne status and collision bounds on the last recorded frame, plus available damaged and ruined W3D models. Older packs use stock armor estimates, selection bounds and procedural rubble. Seeking back before the strike restores the scene.
+
+## Live commands
+
+Select a unit or structure to see commands from the local player’s current CommandSet. Click a queued item to cancel it. Use **Promotions** to spend points on available sciences and **Back to orders** to return. Owned superweapons also appear without selecting the launcher. A charging launcher shows its progress. Select a ready power and click the ground or a valid unit. The neutron missile cursor shows its 210-unit outer wave. Right-click or press Escape to cancel targeting.
+
+The bridge checks the selected source, current command, target type, visibility, cooldown and player permissions before issuing a power. A promotion uses the player’s points and leaves selection alone. Previews, traces and packs send no live orders.
 
 ## Controls & Hotkeys
 
@@ -79,6 +89,10 @@ Only the standalone preview computes hits against stationary actors. New packs p
 | `H` / `Home` | Snap camera to base |
 | `Space` | Pause / Resume simulation |
 | `F1` | Toggle **Prototype Inspector** |
+
+## Measuring presentation
+
+Run `await window.__generalsThree.runBenchmark(180)` in the browser console. The report separates browser frame intervals from the first presentation of each new simulation tick. Check `presentation.ticks`, `skippedTicks`, `rewinds` and `p95IntervalMs` before comparing a live match with a recording. A paused capture has no tick interval. Draw totals include the mirror and post passes. Use the same map, camera, resolution, visibility, simulation speed and tick window for a native comparison.
 
 ## Prototype Inspector & W3D Asset Lab (`F1`)
 
@@ -97,6 +111,7 @@ Only the standalone preview computes hits against stationary actors. New packs p
 
 ```text
 GeneralsRust/Code/Tools/three_bridge/   # Thin local HTTP + WS bridge (no renderer globals)
+  src/actions.rs                        # CommandSet, promotion and superweapon orders
   src/combat.rs                         # Visible missile history, strikes, damage fields and wind
   src/wire.rs                           # Y-up wire protocol (World, Frame, W3DModel, Commands)
   src/assets.rs                         # BIG archive mounting, W3D->JSON, DDS/TGA->PNG decode
@@ -105,6 +120,7 @@ GeneralsRust/Code/Tools/three_bridge/   # Thin local HTTP + WS bridge (no render
 
 GeneralsThree/src/
   protocol/                             # Wire types, base64 TypedArray codecs, FrameInterpolator, OfflineDemoProvider
+  audio/                                # Gesture-enabled Web Audio effects
   assets/                               # TextureCache (with ZHC house-color remap) & W3DModelCache (HTree/HLOD)
   camera/                               # RtsCameraController (RTS + turntable modes)
   input/                                # InputManager (raycast picking, box select, orders, hotkeys)

@@ -1,7 +1,8 @@
 // All dimensions are world units. Shapes are evaluated at an absolute logic
 // time so a pause, a dropped frame and a replay seek produce the same cloud.
 import * as THREE from 'three';
-import { MAX_BODIES, type GasBody } from './CombatVolumes.ts';
+import type { WireContaminationCell } from '../../protocol/types.ts';
+import type { GasBody } from './CombatVolumes.ts';
 import type { CombatBlast, CombatField } from './CombatScene.ts';
 import type { TrailPoint } from './CombatHistory.ts';
 import { fieldSeed, fieldChance } from './CombatDebris.ts';
@@ -42,18 +43,19 @@ export class CombatPlumes {
   readonly wind = new THREE.Vector3();
   private terrain: Ground = () => 0;
 
-  get remaining(): number { return MAX_BODIES - this.bodies.length; }
+  private material?: (x: number, z: number) => CombatBlast['surface'];
 
-  begin(terrain: Ground, wind?: [number, number]): void {
+  begin(terrain: Ground, wind?: [number, number], material?: (x: number, z: number) => CombatBlast['surface']): void {
     this.bodies.length = 0;
     this.wind.set(wind?.[0] ?? 3, 0, wind?.[1] ?? 1.1).clampLength(0, 18);
     this.terrain = terrain;
+    this.material = material;
   }
 
   private put(center: THREE.Vector3, width: number, height: number, color: THREE.Color,
     emission: THREE.Color, density: number, noise: number, seed: number,
     shape?: Pick<GasBody, 'ring' | 'roll' | 'axis' | 'vapour'>): void {
-    if (density < 0.025 || width < 0.18 || height < 0.18 || !this.remaining) return;
+    if (density < 0.025 || width < 0.18 || height < 0.18) return;
     this.bodies.push({ center, radii: new THREE.Vector3(width, height, width), color, emission,
       density, noise, seed: hash(seed) * 100, groundY: this.terrain(center.x, center.z), ...shape });
   }
@@ -62,17 +64,32 @@ export class CombatPlumes {
   // first. The rim of condensing water separates and evaporates above it.
   mushroom(b: CombatBlast, neighbors: readonly CombatBlast[]): void {
     const { position: foot, id, age: t, surface } = b;
-    const scale = b.nuclear ? 1 : 0.46;
-    const u = t / scale;
-    const opacity = 1 - smoothstep(u, 11, 25);
-    if (opacity < 0.01) return;
-    const head = shift(foot, (9 + 129 * grow(u, 0.63) + 1.9 * u) * scale, this.wind, t * 0.64);
-    for (const other of neighbors) {
-      if (other === b || !other.nuclear) continue;
-      const reach = foot.distanceTo(other.position);
-      const pull = (1 - smoothstep(reach, 60, 340)) * grow(t, 0.64) * (1 - smoothstep(other.age, 11, 24));
-      head.addScaledVector(other.position.clone().sub(foot), 0.15 * pull);
+    const u = b.nuclear ? t : t / .46;
+    if (u >= 25) return;
+    // Sim/environment/atmosphere.rs ThermalColumn::entrain. Compare the
+    // actual 3D heights of the two columns, with no frame-to-frame feedback.
+    const rise = (age: number) => 18 + 92 * grow(age, 1 / 2.6) + 1.6 * age;
+    const radius = (age: number) => 30 + 50 * grow(age, 1 / 2.2);
+    const offset = new THREE.Vector3();
+    let mass = b.mass ?? 1;
+    if (b.nuclear) for (const other of neighbors) {
+      if (other === b || !other.nuclear || other.age >= 25) continue;
+      const delta = other.position.clone().sub(foot);
+      const reach = radius(t) + radius(other.age);
+      delta.y = (delta.y + rise(other.age) - rise(t)) * Math.max(1, reach / 48);
+      const overlap = 1 - delta.length() / reach;
+      if (overlap <= 0) continue;
+      const open = this.transmission(foot, other.position.x, other.position.z, other.position.y);
+      const mixed = grow(30 * Math.min(t, other.age), .09 * overlap ** 2) * open * (other.mass ?? 1);
+      mass += mixed;
+      delta.y = 0;
+      offset.addScaledVector(delta, mixed);
     }
+    const scale = b.nuclear ? Math.cbrt(Math.min(4, mass)) : .46;
+    const opacity = (1 - smoothstep(u, 12.5, 25)) * Math.sqrt((b.mass ?? 1) / mass);
+    if (opacity < 0.01) return;
+    const head = shift(foot, rise(u) * (b.nuclear ? .6 + .4 * scale : scale),
+      this.wind.clone().clampLength(0, 12), t * .55).addScaledVector(offset, 1 / mass);
     const open = grow(u + 0.024, 6);
     const ring = (7 + 44 * grow(u, 0.77)) * scale * open;
     const tube = (25 + 10 * grow(u, 0.35)) * open * scale;
@@ -111,7 +128,54 @@ export class CombatPlumes {
       id + 42, { ring: (29 + 6 * u) * scale, roll: -roll });
     this.put(shift(foot, 8 * scale, this.wind, t * 0.28), scale * (31 + 5 * u), scale * (10 + 1.2 * u),
       earth, ember(heat * 0.34), opacity * 1.25, 0.69, id + 43);
-    this.skirt(b, b.nuclear ? 1.65 : 0.95);
+    if (b.nuclear) this.pressureDust(b, neighbors);
+    else this.skirt(b, .95);
+  }
+
+  private transmission(from: THREE.Vector3, x: number, z: number, y: number): number {
+    let open = 1;
+    for (let i = 1; i < 4; ++i) {
+      const t = i / 4;
+      const bed = this.terrain(from.x + (x - from.x) * t, from.z + (z - from.z) * t);
+      open = Math.min(open, 1 - smoothstep(bed - (from.y + (y - from.y) * t), 3, 14));
+    }
+    return open;
+  }
+
+  // Stable angular sectors follow the same pressure wave as the ground
+  // shader. Sample local soil and shelter. Colliding fronts lift one ridge.
+  private pressureDust(b: CombatBlast, neighbors: readonly CombatBlast[]): void {
+    const radius = b.frontRadius ?? 0;
+    const strength = (b.frontStrength ?? 0) * smoothstep(b.age, .06, .4);
+    if (radius < 12 || strength <= .02) return;
+    const split = smoothstep(radius, 80, 180);
+    const width = clamp(.72 * Math.PI * 2 * radius / (22 * (1 + split)), 9, 30);
+    for (let i = 0; i < 44; ++i) {
+      const share = i % 2 ? split : 1;
+      if (share === 0) continue;
+      const angle = Math.PI * i / 22;
+      const gust = Math.sin(5 * angle) + .6 * Math.cos(13 * angle);
+      const distance = radius * (1 + .02 * gust);
+      const x = b.position.x + Math.cos(angle) * distance;
+      const z = b.position.z + Math.sin(angle) * distance;
+      const y = this.terrain(x, z);
+      const reach = this.transmission(b.position, x, z, y);
+      if (reach < .05) continue;
+      let lift = (1 - reach) * .65, swept = 0;
+      for (const other of neighbors) {
+        if (other === b || !other.nuclear || !other.frontStrength || !other.frontRadius) continue;
+        const gap = Math.hypot(x - other.position.x, y - other.position.y, z - other.position.z) - other.frontRadius;
+        if (gap > 26) continue;
+        const open = other.frontStrength * this.transmission(other.position, x, z, y);
+        lift += open * (1 - smoothstep(Math.abs(gap), 0, 26));
+        swept = Math.max(swept, open * smoothstep(-gap, 4, 26));
+      }
+      const surface = this.material?.(x, z) ?? b.surface;
+      const high = 9 + 3 * gust + 24 * Math.min(1.6, lift);
+      const dose = 4.2 * share * strength * reach * (1 - swept) * (surface === 'concrete' ? .48 : 1);
+      this.put(new THREE.Vector3(x, y + high * .55, z), width, high, dust[surface], cold,
+        dose * Math.min(width, high) / (width + high), .48, b.id + 99 + i);
+    }
   }
 
   private skirt(b: CombatBlast, duration: number): void {
@@ -181,7 +245,7 @@ export class CombatPlumes {
     const drift = this.wind.clone().clampLength(0, 10).multiplyScalar(.01 * each);
     const base = this.terrain(position.x, position.z);
     const start = 6.28 * fieldChance(seed, 0, 1);
-    for (let i = 0; i < count && this.remaining; ++i) {
+    for (let i = 0; i < count; ++i) {
       const out = radius * .92 * Math.sqrt((i + .35) / count);
       const turn = i * 2.39996 + start;
       const a = 6.28 * fieldChance(seed, i, 2), b = 6.28 * fieldChance(seed, i, 3);
@@ -209,6 +273,40 @@ export class CombatPlumes {
       // extinction coefficient tau / (2 * high), including small puddles.
       this.put(new THREE.Vector3(x, level + .55 * high, z), wide, high, color, cold,
         tau * Math.min(wide, high) / (2 * high), 0, seed + i, { vapour: true });
+    }
+  }
+
+  // The host already applied wind, wetting, shelter and decay. Shape gas
+  // from occupied cells, including parcels carried away from their emitter.
+  contamination(cells: readonly WireContaminationCell[], sources: readonly CombatField[]): void {
+    const bins = new Map<number, { x: number; z: number; amount: number; squared: number }>();
+    for (const [x, z, , gas] of cells) {
+      if (gas < .008) continue;
+      const key = Math.floor(x / 32) + Math.floor(z / 32) * 65536;
+      const bin = bins.get(key) ?? { x: 0, z: 0, amount: 0, squared: 0 };
+      bin.x += x * gas;
+      bin.z += z * gas;
+      bin.amount += gas;
+      bin.squared += gas * gas;
+      bins.set(key, bin);
+    }
+    for (const [key, bin] of bins) {
+      const x = bin.x / bin.amount, z = bin.z / bin.amount;
+      let tier: keyof typeof vapour = 'toxin', closest = Infinity;
+      for (const f of sources) {
+        if (f.kind === 'radiation') continue;
+        const d = (f.position.x - x) ** 2 + (f.position.z - z) ** 2;
+        if (d < closest && d < (f.radius + 48) ** 2) { tier = f.kind; closest = d; }
+      }
+      // The effective occupied area tends smoothly from one to four cells.
+      // A trace entering a neighbouring cell must not double the puff area
+      // and halve its density on the same tick.
+      const strength = 1 - Math.exp(-1.6 * bin.squared / bin.amount);
+      const width = 13 * bin.amount / Math.sqrt(bin.squared);
+      const height = 5 + strength * 10;
+      const [dense, thin] = vapour[tier];
+      this.put(new THREE.Vector3(x, this.terrain(x, z) + .55 * height, z), width, height,
+        dense.clone().lerp(thin, .82 - .55 * strength), cold, strength * .97, 0, key, { vapour: true });
     }
   }
 

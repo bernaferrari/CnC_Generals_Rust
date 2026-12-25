@@ -7,7 +7,7 @@ import type { TextureCache } from '../../assets/TextureCache.ts';
 import type { InstancedW3DHandle, W3DModelCache } from '../../assets/W3DModelCache.ts';
 import { projectShroud } from '../fow/ProjectedShroud.ts';
 import type { FowSystem } from '../fow/FowSystem.ts';
-import { GroundDecals, roadGeometry } from './RoadSurface.ts';
+import { GroundDecals, roadGeometry, type Diagonal } from './RoadSurface.ts';
 
 function parseBridgeModelKey(templateName: string): string | null {
   if (!templateName) return null;
@@ -36,11 +36,22 @@ export function parseBridgeTowerKeys(templateName: string, snow: boolean): (stri
   });
 }
 
+interface BridgeDamage {
+  index: number;
+  state: 'normal' | 'damaged' | 'reallyDamaged' | 'rubble';
+  modelKey?: string;
+}
+
 export class RoadAndBridgeRenderer {
   readonly group = new THREE.Group();
   private disposables: { dispose: () => void }[] = [];
   private bridgeHandles: InstancedW3DHandle[] = [];
   private buildToken = 0;
+  private readonly spans = new Map<number, (damage?: BridgeDamage) => void>();
+
+  updateBridges(states?: readonly BridgeDamage[]): void {
+    for (const [index, show] of this.spans) show(states?.find(d => d.index === index));
+  }
 
   constructor(
     private readonly textures: TextureCache,
@@ -50,7 +61,7 @@ export class RoadAndBridgeRenderer {
     this.group.name = 'roads-bridges-scorches';
   }
 
-  build(world: WireWorld, sampleHeight: (x: number, z: number) => number, isLiveAssets = false): void {
+  build(world: WireWorld, sampleHeight: (x: number, z: number) => number, isLiveAssets = false, flipped?: Diagonal): void {
     this.clear();
     const token = ++this.buildToken;
 
@@ -63,7 +74,7 @@ export class RoadAndBridgeRenderer {
       byTexture.set(key, batch);
     }
     for (const roads of byTexture.values()) {
-      const geo = roadGeometry(roads, scale, sampleHeight);
+      const geo = roadGeometry(roads, scale, sampleHeight, flipped);
       const fallback = this.createRoadTexture(/dirt|path/i.test(roads[0].templateName));
       const mat = new THREE.MeshStandardMaterial({
         map: fallback,
@@ -88,7 +99,7 @@ export class RoadAndBridgeRenderer {
       }
     }
 
-    for (const b of world.bridgeSegments) {
+    for (const [index, b] of world.bridgeSegments.entries()) {
       const dx = b.end[0] - b.start[0];
       const dy = b.end[1] - b.start[1];
       const dz = b.end[2] - b.start[2];
@@ -142,9 +153,36 @@ export class RoadAndBridgeRenderer {
       bridgeContainer.add(fallbackGroup);
       this.disposables.push(geo, mat, railGeo, railMat, postGeo);
 
-      const w3dKey = parseBridgeModelKey(b.templateName);
-      if (isLiveAssets && w3dKey) {
-        void this.modelCache.instantiate(w3dKey, [0.82, 0.82, 0.82, 1], true).then((handle) => {
+      // Retain loaded variants for instant repair / replay seeks. An
+      // asynchronous response never supersedes a newer damage state.
+      const pristine = parseBridgeModelKey(b.templateName);
+      const variants = new Map<string, InstancedW3DHandle | null>();
+      const baseColors = new Map<THREE.MeshStandardMaterial, THREE.Color>();
+      let desired: BridgeDamage | undefined;
+      let request = '';
+      const show = (damage?: BridgeDamage, force = false) => {
+        const state = damage?.state ?? 'normal';
+        const variant = state === 'normal' ? undefined : damage?.modelKey;
+        const key = variant || pristine;
+        const next = state + ':' + key;
+        if (!force && request === next) return;
+        request = next;
+        desired = damage;
+        const exact = variant && variants.get(variant);
+        const active = exact || (pristine && variants.get(pristine));
+        const broken = !exact && state === 'rubble';
+        fallbackGroup.visible = !active && !broken;
+        for (const h of variants.values()) {
+          if (h) h.root.visible = !broken && h === active;
+        }
+        const tint = exact || state === 'normal' ? 1 : state === 'damaged' ? 0.68 : 0.35;
+        for (const m of active ? active.materials : [mat, railMat]) {
+          if (!baseColors.has(m)) baseColors.set(m, m.color.clone());
+          m.color.copy(baseColors.get(m)!).multiplyScalar(tint);
+        }
+        if (!key || !isLiveAssets || variants.has(key)) return;
+        variants.set(key, null);
+        void this.modelCache.instantiate(key, [0.82, 0.82, 0.82, 1], true).then((handle) => {
           if (!handle) return;
           if (token !== this.buildToken) {
             handle.dispose();
@@ -166,12 +204,15 @@ export class RoadAndBridgeRenderer {
             handle.root.scale.set(scaleX, scaleY, scaleZ);
             handle.root.position.set(-center.x * scaleX, 0, -center.z * scaleZ);
           }
-          bridgeContainer.remove(fallbackGroup);
+          variants.set(key, handle);
           for (const material of handle.materials) projectShroud(material, this.fow);
           bridgeContainer.add(handle.root);
           this.bridgeHandles.push(handle);
+          show(desired, true);
         });
-      }
+      };
+      this.spans.set(index, show);
+      show();
 
       const towerKeys = parseBridgeTowerKeys(b.templateName, world.isSnow);
       if (isLiveAssets && towerKeys.some(Boolean)) {
@@ -216,7 +257,7 @@ export class RoadAndBridgeRenderer {
       });
       this.disposables.push(mat);
 
-      const decals = new GroundDecals(scale, sampleHeight);
+      const decals = new GroundDecals(scale, sampleHeight, flipped);
       for (const sc of world.authoredScorches) {
         const r = Math.max(4, sc.radius);
         const [x, , z] = sc.location;
@@ -261,6 +302,18 @@ export class RoadAndBridgeRenderer {
       ctx.fillStyle = '#d6b160';
       for (let i = 0; i < size; i += 64) ctx.fillRect(i, center - 0.75, 32, 1.5);
     }
+    // Match the T and four-way atlas patches while retail art is loading.
+    ctx.globalCompositeOperation = 'source-over';
+    const junction = (y: number, fourWay: boolean) => {
+      ctx.save();
+      ctx.translate(425 / 512 * size, y / 512 * size);
+      ctx.drawImage(canvas, 0, center - 32, 70, 64, fourWay ? -35 : 0, -32, 70, 64);
+      ctx.rotate(Math.PI * 0.5);
+      ctx.drawImage(canvas, 0, center - 32, 70, 64, -35, -32, 70, 64);
+      ctx.restore();
+    };
+    junction(255, false);
+    junction(425, true);
     const tex = new THREE.CanvasTexture(canvas);
     tex.colorSpace = THREE.SRGBColorSpace;
     tex.wrapS = THREE.RepeatWrapping;
@@ -287,6 +340,7 @@ export class RoadAndBridgeRenderer {
 
   clear(): void {
     this.buildToken++;
+    this.spans.clear();
     while (this.group.children.length > 0) {
       this.group.remove(this.group.children[0]);
     }

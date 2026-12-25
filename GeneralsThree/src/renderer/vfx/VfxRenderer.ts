@@ -10,6 +10,7 @@ import type { InstancedW3DHandle, W3DModelCache } from '../../assets/W3DModelCac
 import type {
   WireEvent,
   WireLaserBeam,
+  WireObject,
   WireParticleSystem,
   WireProjectile,
   WireProjectileStream,
@@ -53,14 +54,18 @@ function spriteTexture(kind: SpriteKind): THREE.DataTexture {
       if (kind === 'smoke') {
         const curl = Math.sin(7 * u + 2 * Math.cos(v * 8)) * Math.cos(9 * v + u * 5)
           + 0.5 * Math.sin(u * 15 - v * 11) * Math.cos(v * 17 + u * 12);
-        opacity = (1 - THREE.MathUtils.smoothstep(r2 + 0.11 * curl, 0.04, 0.92))
-          * (0.75 + 0.15 * curl);
+        const fine = Math.sin(27 * u + 5 * curl) * Math.cos(31 * v - 3 * curl)
+          + 0.43 * Math.cos(51 * v + u * 60 + 5 * curl);
+        const shade = Math.max(0.25, Math.min(1, 0.69 + 0.22 * v + 0.18 * curl + 0.11 * fine));
+        bytes.fill(Math.round(255 * shade), index, index + 3);
+        opacity = (1 - THREE.MathUtils.smoothstep(r2 + 0.16 * curl + 0.045 * fine, 0.04, 0.94))
+          * (0.74 + 0.14 * curl + 0.09 * fine);
       } else if (kind === 'glow') {
         opacity = (0.68 * Math.exp(-8 * r2) + 0.32 * Math.exp(-2 * r2)) * Math.max(0, 1 - r2);
       } else {
         opacity = Math.max(0, 1 - v * v) ** 2;
       }
-      bytes[index + 3] = Math.round(255 * opacity);
+      bytes[index + 3] = Math.round(255 * THREE.MathUtils.clamp(opacity, 0, 1));
     }
   }
   const tex = new THREE.DataTexture(bytes, width, n);
@@ -126,6 +131,24 @@ class SpriteBatch {
   }
 }
 
+// Same basis as ProjectileRenderInput::flight_matrix. The authored W3D nose
+// is +X, while our generated cone and missile have a +Z nose.
+export function poseProjectile(root: THREE.Object3D, pr: WireProjectile, procedural = false): void {
+  root.position.set(...pr.position);
+  let [x, y, z] = pr.velocity;
+  if (!(x * x + y * y + z * z > 1e-10)) {
+    x = pr.targetPosition[0] - pr.position[0];
+    y = pr.targetPosition[1] - pr.position[1];
+    z = pr.targetPosition[2] - pr.position[2];
+  }
+  const horizontal = Math.hypot(x, z);
+  root.rotation.set(0, horizontal > 1e-6 ? Math.atan2(-z, x) : 0,
+    Math.atan2(y, horizontal) || 0, 'YXZ');
+  if (procedural) root.rotateY(Math.PI / 2);
+  const scale = pr.meshScale ?? 1;
+  root.scale.setScalar(Number.isFinite(scale) && scale > 0 ? scale : 1);
+}
+
 export class VfxRenderer {
   readonly group = new THREE.Group();
   private skyMesh: THREE.Mesh | null = null;
@@ -146,7 +169,7 @@ export class VfxRenderer {
   private readonly missiles = new THREE.InstancedMesh(missileGeometry(),
     new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.48, metalness: 0.18 }), 256);
   private readonly activeProjIds = new Set<number>();
-  private readonly lookTarget = new THREE.Vector3();
+  private readonly actorIds = new Set<number>();
   private readonly projGeo = new THREE.ConeGeometry(1.1, 4.8, 6);
   private readonly projMat = new THREE.MeshBasicMaterial({ color: 0xffe08a });
   private readonly projHandles = new Map<number, { key: string; handle: InstancedW3DHandle }>();
@@ -348,6 +371,7 @@ export class VfxRenderer {
     projectiles: WireProjectile[],
     combat?: CombatScene,
     spriteFallback = false,
+    actors: readonly WireObject[] = [],
   ): void {
     this.skyMesh?.position.copy(camera.position);
     this.updateParticles(dt, camera);
@@ -387,9 +411,10 @@ export class VfxRenderer {
     let fallbackCount = 0;
     const activeProjIds = this.activeProjIds;
     activeProjIds.clear();
-    const lookTarget = this.lookTarget;
+    this.actorIds.clear();
+    if (projectiles.length) for (const actor of actors) this.actorIds.add(actor.id);
     for (const pr of projectiles) {
-      if (pr.modelHidden) continue;
+      if (pr.modelHidden || this.actorIds.has(pr.id)) continue;
 
       const modelKey = pr.modelKey?.trim() ?? '';
       if (this.modelCache && modelKey) {
@@ -402,29 +427,13 @@ export class VfxRenderer {
         }
         activeProjIds.add(pr.id);
         if (existing && existing.key === lowerKey) {
-          existing.handle.root.position.set(pr.position[0], pr.position[1], pr.position[2]);
-          lookTarget.set(
-            pr.position[0] + pr.velocity[0],
-            pr.position[1] + pr.velocity[1],
-            pr.position[2] + pr.velocity[2],
-          );
-          if (Math.hypot(pr.velocity[0], pr.velocity[1], pr.velocity[2]) > 0.01) {
-            existing.handle.root.lookAt(lookTarget);
-          }
+          poseProjectile(existing.handle.root, pr);
           continue;
         }
         const proto = this.projReady.get(lowerKey);
         if (proto) {
           const handle = this.modelCache.buildHandleFromWire(proto, [0.95, 0.95, 0.95, 1], false);
-          handle.root.position.set(pr.position[0], pr.position[1], pr.position[2]);
-          if (Math.hypot(pr.velocity[0], pr.velocity[1], pr.velocity[2]) > 0.01) {
-            lookTarget.set(
-              pr.position[0] + pr.velocity[0],
-              pr.position[1] + pr.velocity[1],
-              pr.position[2] + pr.velocity[2],
-            );
-            handle.root.lookAt(lookTarget);
-          }
+          poseProjectile(handle.root, pr);
           this.projHandles.set(pr.id, { key: lowerKey, handle });
           this.group.add(handle.root);
           continue;
@@ -440,9 +449,8 @@ export class VfxRenderer {
       }
       const scale = missileScale(pr);
       if (scale > 0 && this.missiles.count < this.missiles.instanceMatrix.count) {
-        this.dummy.position.set(...pr.position);
-        this.dummy.scale.setScalar(scale);
-        this.dummy.lookAt(this.lookTarget.set(...pr.velocity).add(this.dummy.position));
+        poseProjectile(this.dummy, pr, true);
+        this.dummy.scale.multiplyScalar(scale);
         this.dummy.updateMatrix();
         this.missiles.setMatrixAt(this.missiles.count++, this.dummy.matrix);
         continue;
@@ -453,12 +461,7 @@ export class VfxRenderer {
         this.projectileGroup.add(m);
       }
       m.visible = true;
-      m.position.set(pr.position[0], pr.position[1], pr.position[2]);
-      m.lookAt(
-        pr.position[0] + pr.velocity[0],
-        pr.position[1] + pr.velocity[1],
-        pr.position[2] + pr.velocity[2],
-      );
+      poseProjectile(m, pr, true);
     }
     this.missiles.visible = this.missiles.count > 0;
     if (this.missiles.visible) {

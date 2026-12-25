@@ -19,7 +19,7 @@ export interface InputCallbacks {
   onTogglePause: () => void;
   onAttackMoveArmed?: (armed: boolean) => void;
   onPlacementMove?: (pos: THREE.Vector3 | null) => void;
-  onPlacementConfirm?: (pos: THREE.Vector3) => void;
+  onPlacementConfirm?: (pos: THREE.Vector3, object: WireObject | null) => void;
   onPlacementCancel?: () => void;
 }
 
@@ -136,9 +136,8 @@ export class InputManager {
         const [nx, ny] = this.toNdc(e.clientX, e.clientY);
         const hit = this.cb.pickTerrain(nx, ny);
         if (hit) {
-          this.cb.onPlacementConfirm?.(hit);
+          this.cb.onPlacementConfirm?.(hit, this.pickObjectAtScreen(lx, ly) ?? null);
         }
-        this.placementArmed = false;
         return;
       }
       if (this.attackMoveArmed) {

@@ -4,6 +4,7 @@ import * as THREE from 'three';
 import { FXAAShader } from 'three/addons/shaders/FXAAShader.js';
 import type { CombatScene } from '../vfx/CombatScene.ts';
 import { CombatVolumes, gasCompositeGLSL } from '../vfx/CombatVolumes.ts';
+import type { WebGpuResolve } from './WebGpuResolve.ts';
 import { CombatBloom } from './CombatBloom.ts';
 
 const MAX_SHOCKS = 6;
@@ -36,6 +37,7 @@ export function cameraFade(type: number, diffuse: number, scale: THREE.Vector3, 
 }
 
 export class PostProcessPipeline {
+  resolve?: WebGpuResolve;
   readonly settings: PostSettings = {
     enabled: true,
     exposure: 1,
@@ -62,8 +64,6 @@ export class PostProcessPipeline {
   private readonly shocks = Array.from({ length: MAX_SHOCKS }, () => new THREE.Vector4());
   private readonly strengths = new Float32Array(MAX_SHOCKS);
   private readonly center = new THREE.Vector3();
-  lastSceneDrawCalls = 0;
-  lastSceneTriangles = 0;
 
   constructor(width: number, height: number) {
     this.target = new THREE.WebGLRenderTarget(width, height, {
@@ -241,17 +241,15 @@ export class PostProcessPipeline {
   }
 
   render(renderer: THREE.WebGLRenderer, scene: THREE.Scene, camera: THREE.PerspectiveCamera,
-    combat?: CombatScene, sunDir: THREE.Vector3 = DEFAULT_SUN): void {
+    combat?: CombatScene, sunDir: THREE.Vector3 = DEFAULT_SUN, night = false): void {
     const s = this.settings;
     renderer.setRenderTarget(s.enabled ? this.target : null);
     renderer.render(scene, camera);
-    this.lastSceneDrawCalls = renderer.info.render.calls;
-    this.lastSceneTriangles = renderer.info.render.triangles;
     if (!s.enabled) return;
 
     const u = this.material.uniforms;
     const gas = combat && this.target.depthTexture
-      ? this.volumes.render(renderer, camera, this.target.depthTexture, combat.plumes.bodies, combat.time, sunDir)
+      ? this.volumes.render(renderer, camera, this.target.depthTexture, combat.plumes.bodies, combat.time, sunDir, night)
       : null;
     const hot = combat && (combat.blasts.some(b => b.age < 0.38)
       || (gas && combat.plumes.bodies.some(b => Math.max(b.emission.r, b.emission.g, b.emission.b) > 0.48)));
@@ -270,10 +268,11 @@ export class PostProcessPipeline {
     u.uSaturation.value = s.bwMode ? 0 : s.saturation;
     u.uVignette.value = s.vignette;
     cameraFade(s.fadeType, s.fadeDiffuse, u.uFadeScale.value, u.uFadeBias.value);
-    renderer.setRenderTarget(s.antialias ? this.display : null);
+    const fxaa = s.antialias && !this.resolve?.active;
+    renderer.setRenderTarget(fxaa ? this.display : null);
     this.quad.material = this.material;
     renderer.render(this.quadScene, this.quadCam);
-    if (s.antialias) {
+    if (fxaa) {
       renderer.setRenderTarget(null);
       this.quad.material = this.fxaa;
       renderer.render(this.quadScene, this.quadCam);

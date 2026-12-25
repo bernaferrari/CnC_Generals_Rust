@@ -197,6 +197,8 @@ export interface WireDestruction {
   modelKey: string;
   isStructure: boolean;
   isTree?: boolean;
+  objectType?: string;
+  teamColor?: [number, number, number, number];
   radius: number;
   height: number;
   direction?: [number, number];
@@ -218,7 +220,13 @@ export interface WireGroundBlast {
   spawnFrame: number;
 }
 
+export type WireContaminationCell = [x: number, z: number, fallout: number, gas: number,
+  dissolved: number, water: number, saturation: number];
+
 export interface WireFrame {
+  /** Omitted by legacy packs. An empty grid means this view is clean. */
+  contamination?: WireContaminationCell[];
+  bridgeDamage?: { index: number; state: 'normal' | 'damaged' | 'reallyDamaged' | 'rubble'; modelKey?: string }[];
   worldRevision: number;
   frame: number;
   timeSeconds: number;
@@ -259,7 +267,28 @@ export interface WireDrawModel {
   modelKey: string;
   animationName: string | null;
   animationMode: string;
+  /** Exact selected INI state. Each slot holds the bases of its numbered pivots. */
+  weapons?: WireWeaponSlot[];
+  /** Kick per tick, travel limit, velocity damping, return per tick. */
+  recoil?: [number, number, number, number];
+  turrets?: WireTurret[];
   subObjectVisibility: WireDrawSubObjectVis[];
+}
+
+export interface WireWeaponSlot {
+  slot: number;
+  fire?: string;
+  recoil?: string;
+  muzzle?: string;
+  launch?: string;
+}
+
+export interface WireTurret {
+  alternate: boolean;
+  yaw?: string;
+  pitch?: string;
+  yawOffset: number;
+  pitchOffset: number;
 }
 
 export interface WireProductionItem {
@@ -345,6 +374,7 @@ export interface WireObject {
 
 export interface WireProjectile {
   id: number;
+  meshScale?: number;
   position: [number, number, number];
   velocity: [number, number, number];
   targetPosition: [number, number, number];
@@ -422,6 +452,7 @@ export interface WireFloatingText {
 }
 
 export interface WireEvent {
+  shot?: { slot: number; barrel: number; sequence: number; frame: number; modules?: number[] };
   kind: string;
   objectId: number | null;
   targetId: number | null;
@@ -501,7 +532,23 @@ export interface WireSuperweaponTimer {
   ready: boolean;
 }
 
+export interface WireAction {
+  sourceId: number;
+  name: string;
+  label: string;
+  kind: 'promotion' | 'order' | 'weapon' | 'upgrade' | 'power' | 'superweapon' | 'cancel' | 'build' | 'train' | 'legacy';
+  target: 'none' | 'ground' | 'object' | 'either';
+  enabled: boolean;
+  status: string;
+  progress: number | null;
+  cost: number | null;
+}
+
 export interface WireHud {
+  actions?: WireAction[];
+  rank?: number;
+  rankProgress?: number;
+  promotionPoints?: number;
   totalPlayTimeSeconds: number;
   localPlayerId: number;
   localTeam: string;
@@ -602,6 +649,7 @@ export interface WireW3DAnimation {
 }
 
 export type ClientCommand =
+  | { type: 'action'; sourceId: number; name: string; location?: [number, number, number]; targetId?: number }
   | { type: 'select'; ids: number[]; additive?: boolean }
   | { type: 'move'; ids: number[]; destination: [number, number, number] }
   | { type: 'attackMove'; ids: number[]; destination: [number, number, number] }

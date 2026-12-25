@@ -2,7 +2,7 @@ import * as THREE from 'three';
 
 // Compute normals once across all cells, then share the attributes between
 // patches. Each draw and ray test only visits indices inside its own bounds.
-export function terrainChunks(positions: Float32Array, width: number, height: number): THREE.BufferGeometry[] {
+export function terrainChunks(positions: Float32Array, width: number, height: number, flips?: Uint8Array): THREE.BufferGeometry[] {
   const size = 48;
   const indices = new Uint32Array((width - 1) * (height - 1) * 6);
   const position = new THREE.BufferAttribute(positions, 3);
@@ -23,10 +23,17 @@ export function terrainChunks(positions: Float32Array, width: number, height: nu
           // Split on the same diagonal as sampleHeight, roads and water.
           indices[ptr++] = a;
           indices[ptr++] = a + width;
-          indices[ptr++] = a + 1;
-          indices[ptr++] = a + 1;
-          indices[ptr++] = a + width;
-          indices[ptr++] = a + width + 1;
+          if (flips?.[a] === 0) {
+            indices[ptr++] = a + width + 1;
+            indices[ptr++] = a;
+            indices[ptr++] = a + width + 1;
+            indices[ptr++] = a + 1;
+          } else {
+            indices[ptr++] = a + 1;
+            indices[ptr++] = a + 1;
+            indices[ptr++] = a + width;
+            indices[ptr++] = a + width + 1;
+          }
         }
       }
       const chunk = new THREE.BufferGeometry();

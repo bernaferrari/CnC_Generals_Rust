@@ -4,6 +4,7 @@ import * as THREE from 'three';
 import type { WireFrame, WireWorld } from '../../protocol/types.ts';
 import type { FowSystem } from '../fow/FowSystem.ts';
 import { makeWaveField, waterGeometry } from './WaterSurface.ts';
+import { WaterReflection } from './WaterReflection.ts';
 import { waterFragment, waterVertex } from './WaterShaders.ts';
 
 const MAX_LIGHTS = 12;
@@ -27,6 +28,7 @@ interface HeightTexture {
 export class WaterRenderer {
   readonly group = new THREE.Group();
   private material: THREE.ShaderMaterial | THREE.MeshStandardMaterial | null = null;
+  private readonly reflection = new WaterReflection();
   private waves: THREE.DataTexture | null = null;
   useStandardMaterials = false;
   readonly settings: WaterSettings = {
@@ -47,6 +49,12 @@ export class WaterRenderer {
       if (!geometry) continue;
 
       this.material ??= this.createMaterial(world, heightTex);
+      if (this.useStandardMaterials) {
+        const pos = geometry.getAttribute('position');
+        const uv = new THREE.BufferAttribute(new Float32Array(pos.count * 2), 2);
+        for (let i = 0; i < pos.count; ++i) uv.setXY(i, pos.getX(i) / 210, pos.getZ(i) / 210);
+        geometry.setAttribute('uv', uv);
+      }
       const mesh = new THREE.Mesh(geometry, this.material);
       mesh.receiveShadow = true;
       mesh.renderOrder = 1;
@@ -61,7 +69,11 @@ export class WaterRenderer {
       .convertSRGBToLinear();
     const opacity = THREE.MathUtils.clamp(a || 0.82, 0.55, 1.0);
     if (this.useStandardMaterials) {
+      const normals = makeWaveField();
+      const data = normals.image.data as Uint8Array;
+      for (let i = 2; i < data.length; i += 4) data[i] = 255;
       return new THREE.MeshStandardMaterial({
+        normalMap: normals, normalScale: new THREE.Vector2(.4, .4),
         color,
         transparent: true,
         opacity: Math.min(0.84, opacity),
@@ -81,6 +93,7 @@ export class WaterRenderer {
       uniforms: {
         ...THREE.UniformsUtils.clone(THREE.UniformsLib.lights),
         ...this.fow.uniforms,
+        ...this.reflection.uniforms,
         uTime: { value: 0 },
         uHasBed: { value: bed.texture !== null },
         uHeightTex: { value: bed.texture },
@@ -112,7 +125,11 @@ export class WaterRenderer {
 
   update(time: number, sunDir: THREE.Vector3, sunColor: THREE.Color, sunIntensity = 1, frame?: WireFrame,
     lights = frame?.dynamicLights ?? []): void {
-    if (!(this.material instanceof THREE.ShaderMaterial)) return;
+    if (this.material instanceof THREE.MeshStandardMaterial) {
+      this.material.normalMap?.offset.set(time * this.settings.waveSpeed * 0.012, time * this.settings.waveSpeed * 0.006);
+      return;
+    }
+    if (!this.material) return;
     const u = this.material.uniforms;
     u.uTime.value = time * this.settings.waveSpeed;
     u.uSunDir.value.copy(sunDir).normalize();
@@ -140,6 +157,12 @@ export class WaterRenderer {
     }
   }
 
+  reflect(renderer: THREE.WebGLRenderer, scene: THREE.Scene, camera: THREE.PerspectiveCamera): void {
+    if (this.group.visible && this.material instanceof THREE.ShaderMaterial) {
+      this.reflection.render(renderer, scene, camera, this.group);
+    }
+  }
+
   updateFog(enabled: boolean, color: THREE.Color, start: number, end: number): void {
     if (!(this.material instanceof THREE.ShaderMaterial)) return;
     const u = this.material.uniforms;
@@ -149,10 +172,12 @@ export class WaterRenderer {
   }
 
   clear(): void {
+    this.reflection.clear();
     for (const child of this.group.children) {
       if (child instanceof THREE.Mesh) child.geometry.dispose();
     }
     this.group.clear();
+    if (this.material instanceof THREE.MeshStandardMaterial) this.material.normalMap?.dispose();
     this.material?.dispose();
     this.material = null;
   }

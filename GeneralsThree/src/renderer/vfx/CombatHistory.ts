@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import type { WireFrame, WireParticleSystem, WireProjectile } from '../../protocol/types.ts';
+import type { WireDamageField, WireFrame, WireParticleSystem, WireProjectile } from '../../protocol/types.ts';
 import { DestructionHistory } from './DestructionHistory.ts';
 import type { CombatField } from './CombatScene.ts';
 
@@ -13,6 +13,8 @@ export interface Detonation {
   radius: number;
   start: number;
   kind: EventKind;
+  /** Distinct host warheads feeding this column on its first logic tick. */
+  warheads?: number[];
 }
 export type TrailPoint = [number, number, number, number];
 interface FieldSource {
@@ -82,6 +84,7 @@ export class CombatHistory {
   readonly destruction = new DestructionHistory();
   readonly strikes: Detonation[] = [];
   readonly fields = new Map<string, FieldSource>();
+  readonly residues = new Map<string, WireDamageField>();
   readonly trails = new Map<number, TrailPoint[]>();
   readonly trailScales = new Map<number, number>();
   private previous = -1;
@@ -94,6 +97,7 @@ export class CombatHistory {
     this.previous = this.world = this.index = -1;
     this.strikes.length = 0;
     this.fields.clear();
+    this.residues.clear();
     this.trails.clear();
     this.trailScales.clear();
     this.destruction.reset();
@@ -129,14 +133,29 @@ export class CombatHistory {
     return { ...p, position: blend(p.position, q.position), velocity: blend(p.velocity, q.velocity) };
   }
 
-  private strike(id: number, point: Point, start: number, kind: EventKind, radius: number): void {
+  private strike(id: number, point: Point, start: number, kind: EventKind, radius: number, hostWarhead = false): void {
     if (!point.every(Number.isFinite) || !Number.isFinite(start) || !Number.isFinite(radius)) return;
     const position = new THREE.Vector3(...point);
     const strategic = kind === 'nuclear';
+    // Pick identity before proximity. A member near the edge of the first
+    // group can also be within reach of a second strike in later snapshots.
+    if (hostWarhead && this.strikes.some(s => s.start === start && s.warheads?.includes(id))) return;
     for (let i = this.strikes.length - 1; i >= 0; i--) {
       const old = this.strikes[i];
       if (Math.abs(start - old.start) > (strategic ? 12 : 2)) continue;
       if (old.position.distanceToSquared(position) > (strategic ? 144 : 25)) continue;
+      if (old.kind === 'nuclear' && strategic && hostWarhead) {
+        if (!old.warheads) {
+          // Replace an earlier inferred particle event with host telemetry.
+          Object.assign(old, { id, start, position, radius, warheads: [id] });
+        } else {
+          // Nearby strategic strikes are independent. Only simultaneous
+          // warheads landing within six units share one heavier updraft.
+          if (old.start !== start || old.position.distanceToSquared(position) >= 36) continue;
+          old.warheads.push(id);
+        }
+        return;
+      }
       // The host can send a generic scorch explosion alongside the actual
       // detonation. Never bury the pressure front under a second fireball.
       if (old.kind === 'nuclear' && !strategic) return;
@@ -152,7 +171,7 @@ export class CombatHistory {
       }
       return;
     }
-    const strike = { id, position, radius, start, kind };
+    const strike = { id, position, radius, start, kind, warheads: hostWarhead ? [id] : undefined };
     this.strikes.push(strike);
     this.destruction.blast(strike);
     if (this.strikes.length > 384) {
@@ -191,8 +210,17 @@ export class CombatHistory {
       if (tick - s.start >= life) this.strikes.splice(i, 1);
     }
     for (const [key, field] of this.fields) if (tick >= field.end) this.fields.delete(key);
+    // Legacy packs have no cell snapshots. Keep their last known sources
+    // long enough for deposited material to dissipate after weapon expiry.
+    if (frame.contamination !== undefined) this.residues.clear();
+    else {
+      for (const [key, field] of this.residues) {
+        if (tick - field.expiresFrame > 900) this.residues.delete(key);
+      }
+      for (const f of frame.damageFields ?? []) this.residues.set(f.kind + ':' + f.id + ':' + f.spawnFrame, f);
+    }
     for (const b of frame.nuclearBursts ?? []) {
-      this.strike(b.id, b.center, tick - b.elapsedTicks, 'nuclear', 180);
+      this.strike(b.id, b.center, tick - b.elapsedTicks, 'nuclear', 180, true);
     }
     for (const b of frame.groundBlasts ?? []) {
       this.strike(b.id, b.center, b.spawnFrame, b.radius >= 80 ? 'fuel' : 'blast', THREE.MathUtils.clamp(b.radius, 8, 160));
@@ -208,6 +236,7 @@ export class CombatHistory {
         if (!authored.has(e.objectId ?? -1)) this.emitter(e.objectId ?? tick, e.position, tick, e.templateName ?? '', frame);
       } else if (e.kind === 'weaponDischarged' || (e.kind === 'damageApplied' && !e.destroyed && (e.amount ?? 0) > 0)) {
         const firing = e.kind === 'weaponDischarged';
+        if (firing && e.shot?.modules?.length) continue;
         const actor = frame.objects.find(o => o.id === (firing ? e.objectId : e.targetId));
         if (!actor || actor.effectivelyStealthed || actor.presentationOpacity <= 0) continue;
         const [x, y, z] = actor.position;
@@ -220,11 +249,11 @@ export class CombatHistory {
         this.strike(actor.id, point, tick, firing ? 'muzzle' : 'hit', firing ? 6 : 8);
       } else if (e.kind === 'objectDestroyed' || (e.kind === 'damageApplied' && e.destroyed)) {
         const id = e.kind === 'objectDestroyed' ? e.objectId : e.targetId;
-        const obj = frame.objects.find(o => o.id === id);
+        const obj = frame.objects.find(o => o.id === id) ?? frame.destructions?.find(d => d.id === id);
         // A sale can also remove an object. New bridges report genuine
         // structure losses separately, including their last visible pose.
         if (obj?.isStructure && frame.destructions && !frame.destructions.some(d => d.id === id)) continue;
-        if (obj && (obj.isStructure || /vehicle|aircraft/i.test(obj.objectType))) {
+        if (obj && (obj.isStructure || /vehicle|aircraft/i.test(obj.objectType ?? ''))) {
           this.strike(obj.id, obj.position, tick, 'blast', obj.isStructure ? 62 : 32);
         }
       }

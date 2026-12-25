@@ -46,7 +46,7 @@ export interface LightingSettings {
 export class GeneralsRenderer {
   readonly backend: RenderBackend;
   readonly webgl: THREE.WebGLRenderer;
-  readonly backendLabel: string;
+  get backendLabel(): string { return this.backend.label; }
   readonly isWebGPU: boolean;
   readonly perf = new PerfMonitor(180);
   lastPerf: PerfSummary | null = null;
@@ -129,8 +129,10 @@ export class GeneralsRenderer {
   constructor(backend: RenderBackend, overlayCanvas: HTMLCanvasElement, client: EngineClient) {
     this.backend = backend;
     this.webgl = backend.renderer;
-    this.backendLabel = backend.label;
     this.isWebGPU = backend.isWebGPU;
+    // A frame includes mirror, shadows, scene, gas, glow and image resolve.
+    // Three's automatic reset counts only the most recent render pass.
+    if (!this.isWebGPU) this.webgl.info.autoReset = false;
 
     this.camera = new THREE.PerspectiveCamera(38, 16 / 9, 2, 4500);
     this.cameraCtrl = new RtsCameraController(this.camera);
@@ -148,6 +150,7 @@ export class GeneralsRenderer {
     this.vfx = new VfxRenderer(this.modelCache);
     this.vfx.useStandardMaterials = this.isWebGPU;
     this.post = new PostProcessPipeline(1280, 720);
+    this.post.resolve = backend.resolve;
     this.overlay = new TacticalOverlayCanvas(overlayCanvas, id => this.entities.visiblePosition(id));
     this.placementGroup.name = 'building-placement-ghost';
     this.placementGroup.visible = false;
@@ -231,7 +234,7 @@ export class GeneralsRenderer {
       }
     });
     this.terrain.build(world, isLiveBridge);
-    this.roads.build(world, (x, z) => this.terrain.sampleHeight(x, z), isLiveBridge);
+    this.roads.build(world, (x, z) => this.terrain.sampleHeight(x, z), isLiveBridge, this.terrain.flippedAt);
     this.props.build(world.props, isLiveBridge, (x, z) => this.terrain.sampleHeight(x, z), world.heightmap);
     this.water.build(world, this.terrain.getHeightTexture());
     this.combat.ruins.reset(isLiveBridge ? this.modelCache : undefined);
@@ -440,6 +443,7 @@ export class GeneralsRenderer {
     frameMs = dt * 1000,
     combatTick?: number,
   ): void {
+    if (!this.isWebGPU) this.webgl.info.reset();
     this.cameraCtrl.update(dt);
 
     if (this.mode === 'lab') {
@@ -481,6 +485,9 @@ export class GeneralsRenderer {
         const effectDt = combatTick === undefined ? (frame.simPaused ? 0 : dt * frame.simSpeed)
           : THREE.MathUtils.clamp(tick / 30 - this.combat.time, 0, 0.1);
         this.combat.update(frame, tick, this.camera);
+        this.terrain.updateGround(frame, this.combat, this.camera);
+        this.props.updateWind(frame, this.combat);
+        this.roads.updateBridges(frame.bridgeDamage);
         this.props.updateDestruction(this.combat.history.destruction.propDamage);
         this.terrain.updateDynamicLights(this.combat.lights);
         this.effectLights.update(this.combat.lights, this.camera);
@@ -494,17 +501,19 @@ export class GeneralsRenderer {
           isLiveBridge,
           this.fow.enabled && !frame.fowShellBypass,
           this.combat.history.destruction.collapsing,
+          this.combat.history.destruction,
         );
         this.vfx.ingestEvents(newTick ? this.combat.residualEvents : [], this.combat.residualSystems, effectDt);
         this.vfx.update(effectDt, this.camera, frame.laserBeams, frame.sceneLines, frame.projectileStreams,
-          this.combat.projectiles, this.combat, this.isWebGPU || !this.post.settings.enabled);
+          this.combat.projectiles, this.combat, this.isWebGPU || !this.post.settings.enabled, frame.objects);
         this.water.update(timeSeconds, this.sunDir, this.sunColor, this.lighting.sunIntensity, frame, this.combat.lights);
 
-        if (this.isWebGPU) {
+        if (this.backend.nativeBatches) {
           this.scene.background = this.fogColor.clone();
-          this.webgl.render(this.scene, this.camera);
+          this.backend.nativeBatches.render(this.scene, () => this.webgl.render(this.scene, this.camera));
         } else {
-          this.post.render(this.webgl, this.scene, this.camera, this.combat, this.sunDir);
+          this.water.reflect(this.webgl, this.scene, this.camera);
+          this.post.render(this.webgl, this.scene, this.camera, this.combat, this.sunDir, this.entities.isNight);
         }
         this.overlay.render(
           dt,
@@ -517,14 +526,17 @@ export class GeneralsRenderer {
           frame.frame,
         );
       } else {
-        if (this.isWebGPU) {
-          this.webgl.render(this.scene, this.camera);
+        if (this.backend.nativeBatches) {
+          this.backend.nativeBatches.render(this.scene, () => this.webgl.render(this.scene, this.camera));
         } else {
           this.post.render(this.webgl, this.scene, this.camera);
         }
       }
     }
 
+    const resolve = this.mode === 'battle' && this.post.settings.enabled && this.post.settings.antialias;
+    this.backend.resolve?.present(resolve);
+    const extraDraw = Number(resolve && this.backend.resolve?.active === true);
     // Use the actual presentation interval, including GPU/compositor waits.
     // CPU command submission alone can report thousands of FPS on a 60 Hz display.
     this.fpsAccum += frameMs / 1000;
@@ -535,13 +547,14 @@ export class GeneralsRenderer {
       this.fpsFrames = 0;
     }
     this.stats.frameMs = frameMs;
-    this.stats.drawCalls = this.mode === 'lab' || this.isWebGPU ? this.backend.info.render.calls : this.post.lastSceneDrawCalls;
-    this.stats.triangles = this.mode === 'lab' || this.isWebGPU ? this.backend.info.render.triangles : this.post.lastSceneTriangles;
+    this.stats.drawCalls = this.backend.info.render.calls + extraDraw;
+    this.stats.triangles = this.backend.info.render.triangles + extraDraw;
     this.stats.entityCount = this.entities.entityCount;
     this.stats.particleCount = this.vfx.particleCount + this.combat.plumes.bodies.length;
     this.lastPerf = this.perf.record(frameMs, {
       backend: this.backendLabel,
       mode: this.mode,
+      tick: this.mode === 'battle' ? frame?.frame : undefined,
       drawCalls: this.stats.drawCalls,
       triangles: this.stats.triangles,
       entities: this.stats.entityCount,
@@ -566,6 +579,6 @@ export class GeneralsRenderer {
     this.fow.dispose();
     this.modelCache.dispose();
     this.textures.dispose();
-    this.webgl.dispose();
+    this.backend.dispose();
   }
 }

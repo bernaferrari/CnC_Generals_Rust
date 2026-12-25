@@ -239,9 +239,11 @@ impl SimSession {
     }
 
     fn build_presentation_frame(&mut self) -> Result<PresentationFrame> {
-        self.skirmish
+        let mut pf = self.skirmish
             .build_presentation_frame(self.local_player_id)
-            .map_err(|e| anyhow!("{e}"))
+            .map_err(|e| anyhow!("{e}"))?;
+        pf.selected = self.selected_ids.iter().copied().map(ObjectId).collect();
+        Ok(pf)
     }
 
     fn register_template_models(&self, pf: &PresentationFrame, assets: &mut BridgeAssets) {
@@ -473,6 +475,18 @@ impl SimSession {
         assets: &mut BridgeAssets,
     ) -> Result<(String, Option<Arc<WireWorld>>, Option<String>)> {
         match cmd {
+            ClientCommand::Action { source_id, name, location, target_id } => {
+                let pf = self.build_presentation_frame()?;
+                let order = crate::actions::resolve(&pf, self.skirmish.logic(), source_id, &name, location, target_id)?;
+                let cid = self.alloc_cmd_id();
+                let selection = if matches!(&order, CommandType::PurchaseScience { .. }) {
+                    Vec::new()
+                } else {
+                    vec![ObjectId(source_id)]
+                };
+                self.skirmish.issue(self.local_player_id, cid, selection, order);
+                Ok(("action".into(), None, None))
+            }
             ClientCommand::Select { ids, additive } => {
                 if additive {
                     for id in ids {
@@ -735,6 +749,9 @@ impl SimSession {
                     model_key: dm.model_key.clone(),
                     animation_name: dm.animations.first().map(|a| a.name.clone()),
                     animation_mode: format!("{:?}", dm.animation_mode),
+                    weapons: crate::assets::weapon_slots(dm),
+                    recoil: crate::assets::recoil(dm),
+                    turrets: crate::assets::turrets(dm),
                     sub_object_visibility: dm
                         .subobject_visibility
                         .iter()
@@ -988,6 +1005,10 @@ impl SimSession {
         };
 
         let hud = WireHud {
+            actions: crate::actions::actions(pf, world),
+            rank: pf.local_rank_level,
+            rank_progress: pf.local_rank_progress_percent,
+            promotion_points: pf.local_science_purchase_points,
             total_play_time_seconds: pf.total_play_time_seconds,
             local_player_id: pf.local_player_id,
             local_team: format!("{:?}", pf.local_team),
@@ -1057,6 +1078,13 @@ impl SimSession {
             nuclear_bursts: crate::combat::nuclear_bursts(strikes, pf.frame.0, &seen),
             damage_fields: crate::combat::damage_fields(world, pf.frame.0, &seen),
             destructions: self.destruction_history.observe(self.world_revision, pf, &seen),
+            contamination: crate::combat::visible_contamination(world, &seen),
+            bridge_damage: pf.world_env.bridge_damage.iter().enumerate()
+                .map(|(index, damage)| crate::wire::WireBridgeDamage {
+                    index,
+                    state: ["normal", "damaged", "reallyDamaged", "rubble"][damage.ordinal() as usize],
+                })
+                .collect(),
             ground_blasts: crate::combat::ground_blasts(strikes, pf.frame.0, &seen),
             missile_wakes: self.missile_history.observe(self.world_revision, pf, &seen),
             wind_xz: crate::combat::wind_xz(pf.world_env.terrain_motion),
@@ -1084,7 +1112,7 @@ fn veterancy_label(v: PresentationVeterancy) -> &'static str {
     }
 }
 
-fn object_type_label(t: PresentationObjectType) -> &'static str {
+pub(crate) fn object_type_label(t: PresentationObjectType) -> &'static str {
     match t {
         PresentationObjectType::Infantry => "infantry",
         PresentationObjectType::Vehicle => "vehicle",
@@ -1100,6 +1128,7 @@ fn map_event(event: &PresentationEvent) -> Option<WireEvent> {
     match event {
         PresentationEvent::ObjectDestroyed { id, .. } => Some(WireEvent {
             kind: "objectDestroyed".into(),
+            shot: None,
             object_id: Some(id.0),
             target_id: None,
             position: None,
@@ -1114,6 +1143,7 @@ fn map_event(event: &PresentationEvent) -> Option<WireEvent> {
             destroyed,
         } => Some(WireEvent {
             kind: "damageApplied".into(),
+            shot: None,
             object_id: source.map(|s| s.0),
             target_id: Some(target.0),
             position: None,
@@ -1128,6 +1158,7 @@ fn map_event(event: &PresentationEvent) -> Option<WireEvent> {
             ..
         } => Some(WireEvent {
             kind: "particleSpawned".into(),
+            shot: None,
             object_id: Some(*id),
             target_id: None,
             position: Some(position.to_array()),
@@ -1135,8 +1166,20 @@ fn map_event(event: &PresentationEvent) -> Option<WireEvent> {
             template_name: Some(template_name.clone()),
             destroyed: None,
         }),
-        PresentationEvent::WeaponDischarged { source, .. } => Some(WireEvent {
+        PresentationEvent::WeaponDischarged {
+            source, weapon_slot, fired_barrel, sequence, logic_frame, visual_plan,
+        } => Some(WireEvent {
             kind: "weaponDischarged".into(),
+            shot: Some(crate::wire::WireShot {
+                slot: *weapon_slot,
+                barrel: *fired_barrel,
+                sequence: *sequence,
+                frame: *logic_frame,
+                modules: visual_plan.as_ref().map(|plan| plan.targets.iter()
+                    .filter(|target| target.starts_recoil_or_muzzle || target.stops_after_fire_fx)
+                    .map(|target| target.state.draw_module_index)
+                    .collect()),
+            }),
             object_id: Some(source.0),
             target_id: None,
             position: None,
@@ -1148,6 +1191,7 @@ fn map_event(event: &PresentationEvent) -> Option<WireEvent> {
             unit, destination, ..
         } => Some(WireEvent {
             kind: "moveOrdered".into(),
+            shot: None,
             object_id: Some(unit.0),
             target_id: None,
             position: Some(*destination),
@@ -1157,6 +1201,7 @@ fn map_event(event: &PresentationEvent) -> Option<WireEvent> {
         }),
         PresentationEvent::ConstructionComplete { id, template } => Some(WireEvent {
             kind: "constructionComplete".into(),
+            shot: None,
             object_id: Some(id.0),
             target_id: None,
             position: None,

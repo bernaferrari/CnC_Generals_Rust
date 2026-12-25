@@ -141,6 +141,47 @@ describe('combat ground', () => {
     fow.dispose();
   });
 
+  it('copies live doses across tile boundaries and separates wet toxin from dry ash', () => {
+    const fow = new FowSystem();
+    const ground = new CombatGround();
+    ground.build(world, height, fow, false);
+    ground.update([], [], 1, undefined, [
+      [248, 88, 2, .5, 0, 0, 0],
+      [264, 88, 2, 0, .75, 1, 0],
+    ]);
+    const tiles = ground.group.children.filter(c => c.name === 'contamination-tile') as Mark[];
+    expect(tiles).toHaveLength(2);
+    const disposals = tiles.map(tile => {
+      const u = tile.material.uniforms;
+      const grid = u.uGrid.value as THREE.DataTexture;
+      const column = u.uGridCenter.value.x === 128 ? 17 : 1;
+      const index = (7 * grid.image.width + column) * 4;
+      const bytes = grid.image.data as Uint8Array;
+      expect([...bytes.slice(index, index + 8)]).toEqual([255, 255, 0, 0, 0, 0, 128, 0]);
+      return vi.spyOn(grid, 'dispose');
+    });
+    ground.update([], [], 2, undefined, []);
+    for (const disposed of disposals) expect(disposed).toHaveBeenCalledOnce();
+    expect(ground.group.getObjectByName('contamination-tile')).toBeUndefined();
+    ground.dispose();
+    fow.dispose();
+  });
+
+  it('admits trace gas without a step change in density or radius', () => {
+    const plumes = new CombatPlumes();
+    const bank = (carry: number) => {
+      plumes.begin(height);
+      plumes.contamination([[72, 72, 0, 1, 0, 0, 0], [88, 72, 0, carry, 0, 0, 0]], []);
+      return plumes.bodies[0];
+    };
+    const clean = bank(0), trace = bank(.009), full = bank(1);
+    expect(trace.radii.x / clean.radii.x).toBeCloseTo(1, 1);
+    expect(trace.density / clean.density).toBeCloseTo(1, 1);
+    expect(full.radii.x / clean.radii.x).toBeCloseTo(Math.SQRT2);
+    expect(full.density).toBeCloseTo(clean.density);
+    expect(full.center.x).toBe(80);
+  });
+
   it('keeps fallout out of the vapour pass and anchors poison banks to the site across emitter changes', () => {
     const plumes = new CombatPlumes();
     plumes.begin(() => 15);

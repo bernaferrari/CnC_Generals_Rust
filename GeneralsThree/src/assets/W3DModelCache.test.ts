@@ -7,6 +7,8 @@ import { EngineClient, FrameInterpolator } from '../protocol/EngineClient.ts';
 import { OfflineDemoProvider } from '../protocol/OfflineDemoProvider.ts';
 import { encodeFloat32, encodeUint8, type WireW3DMesh, type WireW3DModel } from '../protocol/types.ts';
 import { EntityRenderer } from '../renderer/entities/EntityRenderer.ts';
+import { ActorDamage } from '../renderer/entities/ActorDamage.ts';
+import { WeaponPose } from '../renderer/entities/WeaponPose.ts';
 import { propElevation } from '../renderer/props/PropAndTreeRenderer.ts';
 
 const floats = (...values: number[]) => encodeFloat32(new Float32Array(values));
@@ -49,6 +51,60 @@ function setup(model: WireW3DModel) {
 }
 
 describe('retail W3D rendering', () => {
+  it('resolves exact external clips once per skeleton without substituting clip zero', async () => {
+    const model = modelWith(mesh);
+    const { cache, load } = setup(model);
+    const a = cache.buildHandleFromWire(model, [1, 1, 1, 1]);
+    const b = cache.buildHandleFromWire(model, [1, 1, 1, 1]);
+    load.mockResolvedValue({ ...model, meshes: [], animations: [{ ...model.animations[0], name: 'root.run' }] });
+    expect(a.resolveAnimation!('bad.door')).toBeUndefined();
+    expect(a.resolveAnimation!('ROOT.run')).toBeUndefined();
+    expect(b.resolveAnimation!('root.RUN')).toBeUndefined();
+    await vi.waitFor(() => expect(a.resolveAnimation!('root.run')?.index).toBe(1));
+    expect(load).toHaveBeenCalledOnce();
+    expect(load).toHaveBeenCalledWith('Tank~root.run');
+    expect(b.resolveAnimation!('root.run')?.index).toBe(1);
+    a.dispose();
+    b.dispose();
+    cache.dispose();
+  });
+
+  it('selects the fired barrel, applies authored pitch and restores a split muzzle on the next tick', () => {
+    const model = modelWith(mesh, { ...mesh, name: 'Fire01' }, { ...mesh, name: 'Fire02' }, { ...mesh, name: 'Fire02' });
+    for (const name of ['Gun01', 'Gun02', 'Flash01', 'Flash02', 'AuxPitch']) {
+      model.hierarchy!.pivots.push({ name, parentIndex: 0, bindGlobalMatrix: translated, localMatrix: identity });
+    }
+    for (const [index, name] of ['Fire01', 'Fire02'].entries()) {
+      model.hlodSubObjects.push({ ...model.hlodSubObjects[0], meshName: name, boneIndex: 3 + index });
+    }
+    const { cache } = setup(model);
+    const handle = cache.buildHandleFromWire(model, [1, 1, 1, 1]);
+    const obj = new OfflineDemoProvider().nextFrame().objects[0];
+    obj.altTurretPitchDeg = 40;
+    const weapons = new WeaponPose(), history = new ActorDamage();
+    history.shots.set(obj.id, [{ slot: 1, barrel: 1, sequence: 2, frame: 12, modules: [3] }]);
+    const sample = (t: number) => {
+      history.tick = t;
+      handle.restorePose!();
+      weapons.apply(handle, obj, { ...obj.drawModels[0], moduleIndex: 3,
+        weapons: [{ slot: 1, recoil: 'Gun', muzzle: 'Flash' }], recoil: [2, 3, .5, .25],
+        turrets: [{ alternate: true, pitch: 'AuxPitch', yawOffset: 0, pitchOffset: .1 }] }, obj, history);
+    };
+    sample(12);
+    expect(handle.pivotByName.get('gun01')!.position.x).toBe(0);
+    expect(handle.pivotByName.get('gun02')!.position.x).toBe(-2);
+    expect(handle.pivotByName.get('auxpitch')!.rotation.z).toBeCloseTo(.1 + THREE.MathUtils.degToRad(40));
+    expect(handle.meshesByName.get('fire01')!.every(p => !p.visible)).toBe(true);
+    expect(handle.meshesByName.get('fire02')!.every(p => p.visible)).toBe(true);
+    sample(15);
+    expect(handle.meshesByName.get('fire02')!.every(p => !p.visible)).toBe(true);
+    sample(15);
+    expect(handle.pivotByName.get('gun02')!.position.x).toBe(-2.5);
+    weapons.dispose();
+    handle.dispose();
+    cache.dispose();
+  });
+
   it('lowers outstretched hands and samples missing walk clips without pose drift', () => {
     const root = new THREE.Group();
     const pivots = new Map<string, THREE.Object3D>();

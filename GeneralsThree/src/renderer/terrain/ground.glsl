@@ -17,7 +17,7 @@ float groundNoise(vec2 p) {
 
 vec4 groundCorner(ivec2 cell) {
   vec4 c = texelFetch(uTileMap, clamp(cell, ivec2(0), ivec2(uMapDims) - 1), 0);
-  return vec4(round(c.rg * 255.), c.ba);
+  return vec4(round(c.rg * 255.), c.b, round(c.a * 255.));
 }
 
 // Derivatives are taken before the material selection branches. Adjacent
@@ -64,10 +64,16 @@ vec4 groundMaterial(vec3 normal, vec2 grid, vec3 dx, vec3 dy) {
   vec2 f = fract(grid);
   // Perturb the interpolation only inside natural cells, preserving the
   // shared boundary values and the crisp edges of built surfaces.
-  float natural = mix(mix(corners[0].a, corners[1].a, f.x), mix(corners[2].a, corners[3].a, f.x), f.y);
+  vec4 flags = vec4(corners[0].a, corners[1].a, corners[2].a, corners[3].a);
+  vec4 soft = step(vec4(2.), flags);
+  float natural = mix(mix(soft.x, soft.y, f.x), mix(soft.z, soft.w, f.x), f.y);
   vec2 warp = vec2(groundNoise(vWorldPos.xz * 0.14), groundNoise(vWorldPos.zx * 0.14 + 4.2));
   f = smoothstep(vec2(0.), vec2(1.), f + natural * f * (1. - f) * warp);
-  vec4 kernel = vec4(1. - f.x, f.x, 1. - f.x, f.x) * vec4(1. - f.y, 1. - f.y, f.y, f.y);
+  // Use the same diagonal as the mesh for diagonal paint. A small
+  // bilinear contribution softens the crease on organic surfaces.
+  float farWeight = mod(flags.x, 2.) > 0.5 ? max(f.x + f.y - 1., 0.) : min(f.x, f.y);
+  farWeight = mix(farWeight, f.x * f.y, natural * 0.32);
+  vec4 kernel = vec4(1. - f.x - f.y + farWeight, f.x - farWeight, f.y - farWeight, farWeight);
   vec4 ids = vec4(-1.), weights = vec4(0.);
   for (int i = 0; i < 4; ++i) {
     for (int j = 0; j < 2; ++j) {

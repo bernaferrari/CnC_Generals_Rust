@@ -31,6 +31,9 @@ export const waterFragment = /* glsl */ `
   uniform vec2 uHeightOrigin;
   uniform vec2 uHeightSize;
   uniform sampler2D uWaves;
+  uniform mat4 uMirrorVP;
+  uniform float uMirrorLevel;
+  uniform sampler2D uMirror;
   uniform vec3 uWaterColor;
   uniform vec3 uSunDir;
   uniform vec3 uSunColor;
@@ -64,12 +67,13 @@ export const waterFragment = /* glsl */ `
     ivec2 lo = ivec2(grid);
     ivec2 hi = min(lo + 1, limit);
     vec2 f = fract(grid);
-    float a = texelFetch(uHeightTex, lo, 0).r;
+    vec2 origin = texelFetch(uHeightTex, lo, 0).rg;
+    float a = origin.r;
     float b = texelFetch(uHeightTex, ivec2(hi.x, lo.y), 0).r;
     float c = texelFetch(uHeightTex, ivec2(lo.x, hi.y), 0).r;
     float d = texelFetch(uHeightTex, hi, 0).r;
-    float h = a + (b - a) * f.x + (c - a) * f.y
-            + (a - b - c + d) * max(f.x + f.y - 1.0, 0.0);
+    float farWeight = origin.g > 0.5 ? max(f.x + f.y - 1.0, 0.0) : min(f.x, f.y);
+    float h = a + (b - a) * f.x + (c - a) * f.y + (a - b - c + d) * farWeight;
     // Smooth the bank slope separately so a diagonal never draws a foam line.
     vec2 bank = vec2(mix(b - a, d - c, f.y), mix(c - a, d - b, f.x));
     return vec3(bank * cellsPerUnit, p.y - h);
@@ -133,8 +137,18 @@ export const waterFragment = /* glsl */ `
     float cloud = texture2D(uWaves, clouds + uTime * vec2(0.001, 0.0003)).a;
     vec3 sky = mix(uFogColor, vec3(0.11, 0.31, 0.56), saturate(ray.y));
     sky = mix(sky, vec3(0.78, 0.83, 0.89), 0.48 * smoothstep(0.42, 0.89, cloud));
-    float mirror = 0.058 + 0.76 * pow4(1.0 - facing);
-    col = mix(col, sky * light, mirror * smoothstep(0.0, 1.1, depth));
+    vec3 reflected = sky * light;
+    float plane = 1.0 - smoothstep(0.3, 3.0, abs(uMirrorLevel - vWorldPos.y));
+    if (plane > 0.0) {
+      vec4 q = uMirrorVP * vec4(vWorldPos, 1.0);
+      vec2 uv = 0.5 + 0.5 * q.xy / max(0.001, q.w);
+      uv += slope * vec2(0.021, 0.047) * smoothstep(0.0, 2.5, depth);
+      vec2 edge = smoothstep(vec2(0.0), vec2(0.04), min(uv, 1.0 - uv));
+      vec3 sceneColor = texture2D(uMirror, uv).rgb;
+      reflected = mix(reflected, sceneColor, edge.x * edge.y * plane);
+    }
+    float mirror = 0.085 + 0.095 * plane + 0.68 * pow4(1.0 - facing);
+    col = mix(col, reflected, mirror * smoothstep(0.0, 1.1, depth));
     float alignment = saturate(dot(N, normalize(uSunDir + V)));
     float glint = pow(alignment, 340.0) * resolved * smoothstep(-0.2, 0.5, ripple.w);
     col += uDaylight * sun * (0.045 * pow(alignment, 24.0) + 1.3 * glint);

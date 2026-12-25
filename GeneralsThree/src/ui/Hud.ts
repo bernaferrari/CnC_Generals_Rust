@@ -1,8 +1,9 @@
 // Compact tactical HUD: connection badge, economy/power, FPS/draw telemetry,
 // sim playback controls, map switcher, minimap, selection card, and action buttons.
 
-import type { ClientCommand, WireFrame } from '../protocol/types.ts';
+import type { ClientCommand, WireAction, WireFrame } from '../protocol/types.ts';
 import type { RenderStats } from '../renderer/GeneralsRenderer.ts';
+import { actionLabel, CommandPanel } from './CommandPanel.ts';
 import { Minimap } from './Minimap.ts';
 import type { RtsCameraController } from '../camera/RtsCameraController.ts';
 
@@ -12,6 +13,7 @@ export interface HudCallbacks {
   onToggleLab: () => void;
   onArmAttackMove: () => void;
   onResetCamera: () => void;
+  onAction: (action: WireAction) => void;
   onStartPlacement?: (templateName: string) => void;
   getSelectedIds: () => number[];
   sampleHeight: (x: number, z: number) => number;
@@ -45,13 +47,15 @@ export class Hud {
   private readonly selTitleEl: HTMLElement;
   private readonly selSubEl: HTMLElement;
   private readonly selHpFill: HTMLElement;
-  private readonly cameoRow: HTMLElement;
+  private readonly commands: CommandPanel;
+  private readonly rankButton: HTMLButtonElement;
+  private promotions = false;
   private readonly selectionCard: HTMLElement;
   private readonly bottomDeck: HTMLElement;
   private lastMapListKey = '';
-  private lastCameoKey = '';
 
-  constructor(root: HTMLElement, camera: RtsCameraController, private readonly cb: HudCallbacks) {
+
+  constructor(root: HTMLElement, camera: RtsCameraController, cb: HudCallbacks) {
     root.innerHTML = `
       <div class="top-bar">
         <div class="hud-cluster interactive">
@@ -82,6 +86,7 @@ export class Hud {
           <div class="stat-pill"><span class="lbl">FPS</span><span class="val" id="hud-fps">60</span></div>
           <div class="stat-pill"><span class="lbl">CALLS</span><span class="val" id="hud-calls">0</span></div>
           <div class="stat-pill"><span class="lbl">ENTS</span><span class="val" id="hud-ents">0</span></div>
+          <button class="hud-btn" id="hud-sound" title="Toggle battlefield sound effects">Sound off</button>
           <button class="hud-btn" id="hud-lab-btn">Model Lab</button>
           <button class="hud-btn primary" id="hud-inspector-btn">Inspector (F1)</button>
         </div>
@@ -109,6 +114,7 @@ export class Hud {
             </div>
           </div>
           <div class="hp-bar-track"><div class="hp-bar-fill" id="hud-sel-hp" style="width:0%"></div></div>
+          <button class="hud-btn" id="hud-promotions" hidden aria-pressed="false"></button>
           <div class="cameo-row" id="hud-cameo-row"></div>
         </div>
 
@@ -136,7 +142,20 @@ export class Hud {
     this.selTitleEl = root.querySelector('#hud-sel-title')!;
     this.selSubEl = root.querySelector('#hud-sel-sub')!;
     this.selHpFill = root.querySelector('#hud-sel-hp')!;
-    this.cameoRow = root.querySelector('#hud-cameo-row')!;
+    this.rankButton = root.querySelector('#hud-promotions')!;
+    this.rankButton.addEventListener('click', () => {
+      this.promotions = !this.promotions;
+      this.rankButton.setAttribute('aria-pressed', String(this.promotions));
+    });
+    this.commands = new CommandPanel(root.querySelector('#hud-cameo-row')!, action => {
+      if (action.kind === 'build' || (action.kind === 'legacy' && STRUCTURE_CAMEO_RE.test(action.label))) {
+        cb.onStartPlacement?.(action.label);
+      } else if (action.kind === 'legacy') {
+        cb.sendCommand({ type: 'trainUnit', producerId: action.sourceId, templateName: action.label, quantity: 1 });
+      } else {
+        cb.onAction(action);
+      }
+    });
     this.selectionCard = root.querySelector('.selection-card')!;
     this.bottomDeck = root.querySelector('#hud-bottom-deck')!;
 
@@ -191,6 +210,8 @@ export class Hud {
 
   setReplayActive(active: boolean): void {
     this.selectionCard.style.display = active ? 'none' : '';
+    this.promotions = false;
+    this.rankButton.setAttribute('aria-pressed', 'false');
   }
 
   setLabActive(active: boolean): void {
@@ -265,7 +286,7 @@ export class Hud {
       this.selHpFill.style.width = '0%';
     } else if (selected.length === 1) {
       const u = selected[0];
-      this.selTitleEl.textContent = u.templateName;
+      this.selTitleEl.textContent = actionLabel(u.templateName);
       this.selSubEl.textContent = `${u.team} · ${u.objectType} · ${Math.round(u.healthCurrent)}/${Math.round(u.healthMax)} HP · ${u.veterancy}`;
       this.selHpFill.style.width = `${Math.round(u.healthFraction * 100)}%`;
       this.selHpFill.style.background = u.healthFraction > 0.6 ? '#4ade80' : u.healthFraction > 0.3 ? '#facc15' : '#ef4444';
@@ -277,35 +298,19 @@ export class Hud {
       this.selHpFill.style.background = '#4ade80';
     }
 
-    const cameos = frame.hud.canMakeCameos;
-    const cameoKey = `${frame.hud.canMakeProducerId}|` + cameos.map((c) => `${c.templateName}:${c.available ? 1 : 0}`).join(',');
-    if (cameoKey !== this.lastCameoKey) {
-      this.lastCameoKey = cameoKey;
-      this.cameoRow.innerHTML = '';
-      for (const c of cameos.slice(0, 10)) {
-        const btn = document.createElement('button');
-        btn.className = 'cameo-btn';
-        btn.disabled = !c.available;
-        const shortName = c.templateName.replace(/^(America|China|GLA)/, '');
-        btn.innerHTML = `<span>${shortName}</span><span class="cost">${c.buildCost ? '$' + c.buildCost : ''}</span>`;
-        btn.addEventListener('click', () => {
-          if (STRUCTURE_CAMEO_RE.test(c.templateName) && this.cb.onStartPlacement) {
-            this.cb.onStartPlacement(c.templateName);
-            return;
-          }
-          if (frame.hud.canMakeProducerId !== null) {
-            this.cb.sendCommand({
-              type: 'trainUnit',
-              producerId: frame.hud.canMakeProducerId,
-              templateName: c.templateName,
-              quantity: 1,
-            });
-          }
-        });
-        this.cameoRow.appendChild(btn);
+    if (!this.selectionCard.style.display) {
+      const hud = frame.hud;
+      this.rankButton.hidden = !hud.actions?.some(a => a.kind === 'promotion');
+      if (!this.rankButton.hidden) {
+        const points = hud.promotionPoints ?? 0;
+        const progress = Math.min(100, Math.max(0, hud.rankProgress ?? 0));
+        this.rankButton.style.setProperty('--progress', progress + '%');
+        this.rankButton.classList.toggle('active', points > 0 || this.promotions);
+        this.rankButton.textContent = this.promotions ? '‹ Back to orders'
+          : `Rank ${hud.rank} · Promotions · ${points} point${points === 1 ? '' : 's'}`;
       }
+      this.commands.update(hud, this.promotions && !this.rankButton.hidden);
     }
-
     this.minimap.render(minimapBase, frame.objects, fowOverlay);
   }
 }

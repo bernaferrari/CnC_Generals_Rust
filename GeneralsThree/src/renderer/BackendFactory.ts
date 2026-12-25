@@ -1,14 +1,16 @@
-// Render backend factory supporting default WebGL 2 (with custom GLSL3 shaders
-// and ACES+sRGB post-processing) and optional WebGPU (`?backend=webgpu`) using
-// Three.js `WebGPURenderer` with automatic graceful fallback to WebGL 2.
-
+// Full-quality WebGL scene with an optional WebGPU image resolve, or a
+// separate native Three.js WebGPURenderer for standard-material testing.
+import { NativeBatches } from './NativeBatches.ts';
+import type { WebGpuResolve } from './post/WebGpuResolve.ts';
 import * as THREE from 'three';
 
-export type GpuBackendPreference = 'webgl2' | 'webgpu';
-export type ResolvedGpuBackend = 'WebGL 2' | 'WebGPU';
+export type GpuBackendPreference = 'webgl2' | 'webgpu' | 'webgpu-native';
+export type ResolvedGpuBackend = 'WebGL 2' | 'WebGPU' | 'WebGL 2 + WebGPU';
 
 export interface RenderBackend {
   renderer: THREE.WebGLRenderer;
+  resolve?: WebGpuResolve;
+  nativeBatches?: NativeBatches;
   label: ResolvedGpuBackend;
   isWebGPU: boolean;
   setRenderTarget?: (target: THREE.WebGLRenderTarget | null) => void;
@@ -22,7 +24,7 @@ export async function createRenderBackend(
   canvas: HTMLCanvasElement,
   preference: GpuBackendPreference,
 ): Promise<RenderBackend> {
-  if (preference === 'webgpu') {
+  if (preference === 'webgpu-native') {
     try {
       // Dynamic import keeps `three/webgpu` out of the default WebGL 2 critical path.
       const webgpuMod = (await import('three/webgpu' as string)) as {
@@ -40,6 +42,8 @@ export async function createRenderBackend(
           dispose: () => void;
         };
       };
+      const { materialColor, attribute } = await import('three/tsl');
+      const nativeBatches = new NativeBatches(materialColor.mul(attribute('color', 'vec4')));
       const gpu = new webgpuMod.WebGPURenderer({ canvas, antialias: true });
       await gpu.init();
       gpu.setPixelRatio(Math.min(2, window.devicePixelRatio || 1));
@@ -50,6 +54,7 @@ export async function createRenderBackend(
       const isNativeWebGpu = Boolean(gpu.backend && gpu.backend.isWebGPUBackend);
       return {
         renderer: gpu as unknown as THREE.WebGLRenderer,
+        nativeBatches,
         label: isNativeWebGpu ? 'WebGPU' : 'WebGL 2',
         isWebGPU: true, // Uses Three.js node/standard materials (WebGPURenderer pipeline).
         capabilities: { getMaxAnisotropy: () => 4 },
@@ -75,14 +80,24 @@ export async function createRenderBackend(
   webgl.toneMappingExposure = 1.05;
   webgl.outputColorSpace = THREE.SRGBColorSpace;
 
+  let resolve: WebGpuResolve | undefined;
+  if (preference === 'webgpu') {
+    try {
+      const { createWebGpuResolve } = await import('./post/WebGpuResolve.ts');
+      resolve = await createWebGpuResolve(canvas);
+    } catch (err) {
+      console.warn('Using WebGL 2 image resolve', err);
+    }
+  }
   return {
     renderer: webgl,
-    label: 'WebGL 2',
+    resolve,
+    get label(): ResolvedGpuBackend { return resolve?.active ? 'WebGL 2 + WebGPU' : 'WebGL 2'; },
     isWebGPU: false,
     setRenderTarget: (target) => webgl.setRenderTarget(target),
     capabilities: webgl.capabilities,
     shadowMap: webgl.shadowMap,
     info: webgl.info,
-    dispose: () => webgl.dispose(),
+    dispose: () => { resolve?.dispose(); webgl.dispose(); },
   };
 }

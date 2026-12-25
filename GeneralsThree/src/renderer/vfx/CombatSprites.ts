@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import type { CombatScene } from './CombatScene.ts';
 import { missileScale } from './CombatHistory.ts';
+import { fitGasBodies } from './CombatVolumes.ts';
 import { hash } from './CombatPlumes.ts';
 
 interface Batch {
@@ -110,7 +111,10 @@ export class CombatSprites {
     if (!spriteFallback) return;
     // Cheaper path for WebGPU and direct-to-screen mode. Sample the same
     // shapes at their simulation time, including the hollow rings and wakes.
-    for (const body of scene.plumes.bodies) {
+    const bodies = fitGasBodies(scene.plumes.bodies).slice();
+    const depth = (v: THREE.Vector3) => v.x * view[2] + v.y * view[6] + v.z * view[10];
+    bodies.sort((a, b) => depth(a.center) - depth(b.center));
+    for (const body of bodies) {
       const { color: c, emission: e, radii, axis, ring, density, seed } = body;
       const count = ring ? 22 : axis ? Math.min(16, 2 + Math.ceil(axis.length() * 2 / radii.x)) : 1;
       for (let i = 0; i < count; ++i) {
@@ -121,10 +125,21 @@ export class CombatSprites {
           p.x += Math.cos(angle) * ring;
           p.z += Math.sin(angle) * ring;
         }
-        const m = this.face(camera, p, radii.x * 2.7, radii.y * 2.7, ring ? 0 : Math.sin(angle) * 0.37);
-        const opacity = 1 - Math.exp(-density * (count === 1 ? 1 : 0.53));
-        this.smoke.add(m, c.r, c.g, c.b, opacity);
-        if (e.r + e.g + e.b > 0.03) this.glow.add(m, e.r, e.g, e.b, opacity * 0.71);
+        const roll = body.roll ?? 0;
+        const width = 2.22 + 0.26 * Math.sin(angle * 3 + roll);
+        const m = this.face(camera, p, radii.x * width, radii.y * width,
+          Math.sin(angle) * 0.9 + 0.25 * roll);
+        // Overlapping hot sprites otherwise add up to a featureless white
+        // disk. Mix emission into each opaque fold, reserving additive light
+        // for the thin boundary where smoke scatters it.
+        const opacity = 1 - Math.exp(-density * (axis ? 0.16 : ring ? 0.34 : 0.87));
+        const shade = 0.88 + 0.28 * Math.sin(2 * angle + roll);
+        const heat = (0.33 + 0.23 * Math.cos(angle * 3 - roll)) / (1 + 0.43 * e.r);
+        this.smoke.add(m, c.r * shade + e.r * heat, c.g * shade + e.g * heat,
+          c.b * shade + e.b * heat, opacity);
+        if (e.r + e.g + e.b > 0.03) {
+          this.glow.add(m, e.r, e.g * 0.78, e.b * 0.6, opacity * (ring ? 0.033 : 0.13));
+        }
       }
     }
   }

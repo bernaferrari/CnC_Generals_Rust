@@ -1,3 +1,6 @@
+import { WeaponPose } from './WeaponPose.ts';
+import { StructureBreakup } from './StructureBreakup.ts';
+import { poseRemains } from './Remains.ts';
 // Entity reconciler managing multi-draw-module W3D models (or procedural
 // fallback silhouettes), live model-key swaps (construction/damage states),
 // smooth pose interpolation, skeletal/turret/radar/rotor/UV animation,
@@ -5,7 +8,7 @@
 
 import * as THREE from 'three';
 import type { W3DModelCache, InstancedW3DHandle } from '../../assets/W3DModelCache.ts';
-import type { Collapse } from '../vfx/DestructionHistory.ts';
+import type { Collapse, DestructionHistory } from '../vfx/DestructionHistory.ts';
 import type { FrameInterpolator } from '../../protocol/EngineClient.ts';
 import type { WireDrawModel, WireObject } from '../../protocol/types.ts';
 
@@ -19,10 +22,12 @@ interface EntityEntry {
   ring: THREE.Mesh;
   requestedModel: string;
   upgradeAttempted: boolean;
+  fracture?: StructureBreakup;
 }
 
 export class EntityRenderer {
   readonly group = new THREE.Group();
+  private readonly weapons = new WeaponPose();
   private readonly entries = new Map<number, EntityEntry>();
   private readonly ringGeo = new THREE.RingGeometry(0.94, 1.0, 80);
   private readonly originalMaterials = new WeakMap<THREE.MeshStandardMaterial, {
@@ -75,74 +80,71 @@ export class EntityRenderer {
     timeSeconds: number,
     dt: number,
     draw: WireDrawModel | undefined,
+    damage?: DestructionHistory,
+    fall?: Collapse,
   ): void {
-    if (handle.applyStride) {
-      handle.applyStride(obj.moving ? Math.sin(timeSeconds * 11 + obj.id * 0.75) : 0);
-    }
+    if (handle.isFallback) return;
     const animName = draw?.animationName;
-    if (handle.wireModel && handle.wireModel.animations.length > 0 && animName) {
-      const lower = animName.split('.').pop()!.toLowerCase();
-      let idx = handle.wireModel.animations.findIndex((a) => a.name.toLowerCase() === lower);
-      if (idx < 0) idx = 0;
-      const anim = handle.wireModel.animations[idx];
+    const clip = animName && handle.resolveAnimation?.(animName);
+    const clock = fall ? fall.frame / 30 : timeSeconds;
+    if (draw && clip && animName) {
+      const { index, anim } = clip;
       const duration = (anim.numFrames - 1) / Math.max(1, anim.frameRate);
       const mode = draw.animationMode.toLowerCase();
+      const name = mode + ':' + animName;
+      let playback = this.playback.get(handle);
+      if (!playback || playback.name !== name || clock < playback.start) {
+        playback = { name, start: clock };
+        this.playback.set(handle, playback);
+      }
+      const elapsed = clock - playback.start;
       if (mode === 'manual') {
-        // The simulation controls scaffold progress and production doors.
         const progress = obj.underConstruction
           ? (obj.constructionPercent > 1 ? obj.constructionPercent / 100 : obj.constructionPercent)
           : Number(obj.productionDoorPhase === 1 || obj.productionDoorPhase === 2);
-        handle.applyAnimation(idx, duration * progress, false);
+        handle.applyAnimation(index, duration * progress, false);
       } else if (mode === 'once' || mode === 'oncebackwards') {
-        let clip = this.playback.get(handle);
-        if (!clip || clip.name !== animName || timeSeconds < clip.start) {
-          clip = { name: animName, start: timeSeconds };
-          this.playback.set(handle, clip);
-        }
-        const elapsed = timeSeconds - clip.start;
-        handle.applyAnimation(idx, mode === 'once' ? elapsed : duration - elapsed, false);
-      } else {
-        handle.applyAnimation(idx, timeSeconds);
-      }
+        handle.applyAnimation(index, mode === 'once' ? elapsed : duration - elapsed, false);
+      } else if (mode === 'looppingpong') {
+        handle.applyAnimation(index, duration ? duration - Math.abs(duration - elapsed % (2 * duration)) : 0, false);
+      } else if (mode === 'loopbackwards') {
+        handle.applyAnimation(index, duration ? duration - elapsed % duration : 0, false);
+      } else handle.applyAnimation(index, elapsed);
+    } else {
+      if (this.playback.delete(handle) || draw?.weapons || draw?.turrets) handle.restorePose?.();
+      handle.applyStride?.(!fall && obj.moving ? Math.sin(clock * 11 + obj.id * .75) : 0);
     }
 
-    if (handle.turretPivot) {
-      handle.turretPivot.rotation.y = -THREE.MathUtils.degToRad(pose.turretAngleDeg);
-    }
-    if (handle.altTurretPivot) {
-      handle.altTurretPivot.rotation.y = -THREE.MathUtils.degToRad(obj.altTurretAngleDeg);
-    }
-    if (handle.turretPitchPivot) {
-      handle.turretPitchPivot.rotation.z = THREE.MathUtils.degToRad(pose.turretPitchDeg);
-    }
     if (handle.radarPivot && obj.radarActive) {
       handle.radarPivot.rotation.y = timeSeconds * 1.1;
     }
     for (const rotor of handle.rotorPivots) {
-      rotor.rotation.y += dt * 18.0;
+      rotor.rotation.y = clock * 18;
     }
     for (const uv of handle.uvAnimations) {
       uv.texture.offset.x += uv.uPerSec * dt;
       uv.texture.offset.y += uv.vPerSec * dt;
     }
 
-    if (handle.isFallback) return;
     const overrides = draw?.subObjectVisibility ?? [];
-    const sig = `${this.isNight}:${obj.isFiringWeapon}:${overrides.map(v => v.name + Number(v.hidden)).join(',')}`;
-    if (sig === this.visibility.get(handle)) return;
-    this.visibility.set(handle, sig);
-    for (const [name, parts] of handle.meshesByName) {
-      if (name.includes('.')) continue;
-      for (const part of parts) {
-        if (name.startsWith('headlight')) part.visible = this.isNight;
-        else if (/^(muzzlefx|muzzleflash|barrelfx)/.test(name)) part.visible = obj.isFiringWeapon;
-        else part.visible = part.userData.defaultVisible;
+    const sig = `${this.isNight}:${!!clip}:${!!draw?.weapons}:${obj.isFiringWeapon}:${overrides.map(v => v.name + Number(v.hidden)).join(',')}`;
+    if (sig !== this.visibility.get(handle)) {
+      this.visibility.set(handle, sig);
+      for (const [name, parts] of handle.meshesByName) {
+        if (name.includes('.')) continue;
+        for (const part of parts) {
+          if (part.userData.heldProp) part.visible = !!clip;
+          else if (name.startsWith('headlight')) part.visible = this.isNight;
+          else if (/^(muzzlefx|muzzleflash|barrelfx)/.test(name)) part.visible = !draw?.weapons && !fall && obj.isFiringWeapon;
+          else part.visible = part.userData.defaultVisible;
+        }
+      }
+      for (const override of overrides) {
+        const parts = handle.meshesByName.get(override.name.trim().toLowerCase());
+        if (parts) for (const part of parts) part.visible = !override.hidden;
       }
     }
-    for (const override of overrides) {
-      const parts = handle.meshesByName.get(override.name.trim().toLowerCase());
-      if (parts) for (const part of parts) part.visible = !override.hidden;
-    }
+    this.weapons.apply(handle, obj, draw, pose, damage?.actors, !!fall);
   }
 
   private applyHandleOpacity(handle: InstancedW3DHandle, obj: WireObject, isGhost: boolean, opacity: number, soot: number): void {
@@ -191,12 +193,13 @@ export class EntityRenderer {
     isLiveBridge: boolean,
     fowEnabled: boolean,
     collapses?: ReadonlyMap<number, Collapse>,
+    damage?: DestructionHistory,
   ): void {
     const alive = new Set<number>();
 
     if (collapses?.size) {
       objects = objects.filter(o => !collapses.has(o.id));
-      for (const fall of collapses.values()) if (fall.actor) objects.push(fall.actor);
+      for (const fall of collapses.values()) if (fall.actor && !(fall.rubbleReady && fall.age >= 2.2)) objects.push(fall.actor);
     }
     for (const obj of objects) {
       const fall = collapses?.get(obj.id);
@@ -260,6 +263,8 @@ export class EntityRenderer {
         entry.upgradeAttempted = false;
         if (!entry.handle.isFallback) {
           entry.modelGroup.remove(entry.handle.root);
+          entry.fracture?.dispose();
+          entry.fracture = undefined;
           entry.handle.dispose();
           entry.handle = this.modelCache.buildFallback(obj);
           entry.modelGroup.add(entry.handle.root);
@@ -284,6 +289,8 @@ export class EntityRenderer {
               return;
             }
             targetEntry.modelGroup.remove(targetEntry.handle.root);
+            targetEntry.fracture?.dispose();
+            targetEntry.fracture = undefined;
             targetEntry.handle.dispose();
             targetEntry.handle = real;
             targetEntry.modelGroup.add(real.root);
@@ -372,28 +379,44 @@ export class EntityRenderer {
 
       const scale = Math.max(0.1, obj.meshScale || 1);
       entry.modelGroup.scale.setScalar(scale);
-      if (fall) {
+      if (fall?.isTree) {
         const [dx, dz] = fall.direction ?? [1, 0];
-        const t = THREE.MathUtils.clamp(fall.age / (fall.isTree ? 0.82 : fall.isStructure ? 1.28 : 0.51), 0, 1);
-        // World-space hinge at the roots/foundation, independent of model yaw.
-        const tilt = fall.isTree ? Math.PI * 0.49 * t * t : 0.27 * t;
+        const t = THREE.MathUtils.clamp(fall.age / .82, 0, 1);
         this.groundNormal.set(dz, 0, -dx).normalize();
-        entry.modelGroup.rotateOnWorldAxis(this.groundNormal, tilt);
-        if (!fall.isTree) entry.container.position.y -= (fall.height + 4) * t * t;
+        entry.modelGroup.rotateOnWorldAxis(this.groundNormal, Math.PI * .49 * t * t);
         entry.container.visible = t < 1;
+      } else if (fall && !fall.isStructure) {
+        poseRemains(entry.container, entry.modelGroup, fall, sampleHeight);
       }
 
       // Animate primary + extra draw-module handles.
-      this.animateHandle(entry.handle, obj, pose, timeSeconds, dt, obj.drawModels[0]);
+      this.animateHandle(entry.handle, obj, pose, timeSeconds, dt, obj.drawModels[0], damage, fall);
       for (const [key, extra] of entry.extraHandles) {
         const dm = obj.drawModels.find(d => d.modelKey.trim().toLowerCase() === key);
-        this.animateHandle(extra, obj, pose, timeSeconds, dt, dm);
+        this.animateHandle(extra, obj, pose, timeSeconds, dt, dm, damage, fall);
       }
+
+      if (obj.isStructure && !entry.handle.isFallback && !obj.underConstruction &&
+          (fall || obj.healthFraction < .81)) {
+        entry.fracture ??= new StructureBreakup(entry.handle.root);
+        const tick = damage?.actors.tick ?? timeSeconds * 30;
+        entry.fracture.update(obj, tick, damage?.actors.wounds.get(obj.id), fall);
+      } else if (entry.fracture) {
+        entry.fracture.dispose();
+        entry.fracture = undefined;
+      }
+      if (fall?.isStructure) {
+        if (!entry.fracture) {
+          entry.container.position.y -= (fall.height + 4) * Math.min(1, fall.age / 1.28) ** 2;
+          entry.container.visible = fall.age < 1.28;
+        }
+        for (const extra of entry.extraHandles.values()) extra.root.visible = fall.age < .18;
+      } else for (const extra of entry.extraHandles.values()) extra.root.visible = true;
 
       // Opacity (stealth / FOW ghost dimming / selection flash envelope).
       const opacity = Math.max(
         0.15,
-        Math.min(1, obj.presentationOpacity * (obj.effectivelyStealthed ? 0.45 : 1)),
+        Math.min(1, obj.presentationOpacity),
       );
       const isGhost = fowEnabled && obj.isExplored > 0.5 && obj.fowAlpha < 0.5;
       const soot = fall ? THREE.MathUtils.smoothstep(fall.age, 0, 0.69)
@@ -427,6 +450,7 @@ export class EntityRenderer {
     for (const [id, entry] of this.entries) {
       if (!alive.has(id)) {
         this.group.remove(entry.container);
+        entry.fracture?.dispose();
         entry.handle.dispose();
         for (const h of entry.extraHandles.values()) h.dispose();
         entry.extraHandles.clear();
@@ -438,6 +462,7 @@ export class EntityRenderer {
   clear(): void {
     for (const entry of this.entries.values()) {
       this.group.remove(entry.container);
+      entry.fracture?.dispose();
       entry.handle.dispose();
       for (const h of entry.extraHandles.values()) h.dispose();
       entry.extraHandles.clear();
@@ -447,6 +472,7 @@ export class EntityRenderer {
 
   dispose(): void {
     this.clear();
+    this.weapons.dispose();
     this.ringGeo.dispose();
     this.selectedRingMat.dispose();
     this.hoverRingMat.dispose();
