@@ -648,8 +648,11 @@ fn command_button_hunt_validates_authored_button_then_arms_owned_real_update() {
     let (peer, peer_unit, _) = world_with(&[], &[], &definition);
     roster(&owner, "HuntTeam", unit, 1);
     roster(&peer, "HuntTeam", peer_unit, 1);
-    // The actual native classifier needs a hunt-capable authored unit.
-    owner.host_object_mut(unit).unwrap().template_name = "OwnedRuntimeRanger".into();
+    // Only units authored with the hunt module take this order.
+    crate::fixture_content::attach_fixture_behavior_module(
+        owner.host_object_mut(unit).unwrap().template_mut(),
+        "CommandButtonHuntUpdate",
+    );
     assert_eq!(
         execute(
             &mut owner,

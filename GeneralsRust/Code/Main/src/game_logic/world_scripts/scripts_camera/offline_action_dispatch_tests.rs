@@ -8,9 +8,9 @@ use generals_sim::scripting::program::{Parameter, ParameterType, ScriptAction, S
 use generals_sim::scripting::program_execution::dispatch_action;
 
 #[test]
-fn every_offline_action_uses_the_receiving_dispatcher_with_missing_subjects() {
+fn every_action_uses_the_receiving_dispatcher_with_missing_subjects() {
     let catalog = ScriptTemplateCatalog::new(&mut NameKeyNamespace::new());
-    for mode in [GameMode::SinglePlayer, GameMode::Skirmish, GameMode::Shell] {
+    for mode in [GameMode::SinglePlayer, GameMode::Skirmish, GameMode::Shell, GameMode::Replay, GameMode::Lan] {
         let mut rejected = Vec::new();
         for (ordinal, definition) in catalog.actions().iter().enumerate() {
             let kind = ScriptActionType::from_u32(ordinal as u32).unwrap();
@@ -40,7 +40,7 @@ fn every_offline_action_uses_the_receiving_dispatcher_with_missing_subjects() {
                 ScriptInterpreter::new(MAX_PLAYER_COUNT, &mut NameKeyNamespace::default());
             let mut driver = HostScriptExecutionDriver::with_execution(
                 &mut world,
-                ScriptExecution::Receiving(&interpreter),
+                ScriptExecution(&interpreter),
             );
             driver.with_script_program(|runtime, frame, program| {
                 // Dispatch directly so sequential actions can check their absent actor.

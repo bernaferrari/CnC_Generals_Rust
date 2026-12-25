@@ -1,6 +1,6 @@
 //! Resolve script side names and area aliases from the world running the script.
 use super::HostScriptExecutionDriver;
-use crate::game_logic::{GameLogic, GameMode, Player};
+use crate::game_logic::{GameLogic, Player};
 use game_engine::common::rts::science::{ScienceNameFacts, ScienceType};
 
 impl HostScriptExecutionDriver<'_> {
@@ -94,13 +94,6 @@ impl HostScriptExecutionDriver<'_> {
 }
 
 impl GameLogic {
-    pub(in crate::game_logic) fn uses_legacy_script_bindings(&self) -> bool {
-        matches!(
-            self.game_mode,
-            GameMode::Multiplayer | GameMode::Lan | GameMode::Internet | GameMode::Replay
-        )
-    }
-
     pub(in super::super) fn owned_skirmish_script_enemy(&mut self, current: u32) -> Option<u32> {
         self.query_owned_ai_enemy(current)
             .filter(|&enemy| self.get_player(enemy).is_some())

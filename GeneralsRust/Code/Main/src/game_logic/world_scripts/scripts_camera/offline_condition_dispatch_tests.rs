@@ -16,7 +16,7 @@ fn every_offline_script_condition_can_evaluate_with_missing_subjects() {
     for mode in [GameMode::SinglePlayer, GameMode::Skirmish, GameMode::Shell] {
         world.game_mode = mode;
         let mut driver = HostScriptExecutionDriver::with_execution(
-            &mut world, ScriptExecution::Receiving(&interpreter),
+            &mut world, ScriptExecution(&interpreter),
         );
         assert!(driver.uses_receiving_script_bindings());
         driver.with_script_program(|runtime, frame, program| {

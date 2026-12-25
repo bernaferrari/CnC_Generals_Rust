@@ -117,26 +117,6 @@ fn actual_main_display_actions_ignore_another_world_retained_handler() {
     );
 }
 
-struct DisplayObserver<'a> {
-    world: &'a mut GameLogic,
-    flushed: Vec<Vec<String>>,
-}
-
-impl ScriptExecutionDriver for DisplayObserver<'_> {
-    fn display(
-        &mut self,
-        request: ScriptDisplayRequest<'_>,
-    ) -> Option<generals_sim::GameLogicResult<()>> {
-        HostScriptExecutionDriver::new(self.world).display(request)
-    }
-
-    fn after_action(&mut self) -> generals_sim::GameLogicResult<()> {
-        HostScriptExecutionDriver::new(self.world).after_action()?;
-        self.flushed.push(self.world.new_script_messages.clone());
-        Ok(())
-    }
-}
-
 #[test]
 #[cfg(not(target_arch = "wasm32"))]
 fn actual_main_nested_display_flushes_before_the_next_instruction_without_a_handler() {
@@ -179,15 +159,16 @@ fn actual_main_nested_display_flushes_before_the_next_instruction_without_a_hand
                 .unwrap();
             let mut world = GameLogic::new();
             let context = world.script_context();
-            let mut driver = DisplayObserver {
-                world: &mut world,
-                flushed: Vec::new(),
-            };
+            let mut flushed = Vec::new();
+            let mut observer = |world: &GameLogic| flushed.push(world.new_script_messages.clone());
+            let mut driver = HostScriptExecutionDriver::with_interpreter(&mut world, &engine)
+                .with_after_action_observer(&mut observer);
             engine.update_with_driver(context, &mut driver).unwrap();
+            drop(driver);
             // CPP ScriptEngine.cpp7609–7654: nested effects are visible before
             // returning to the outer action. The call itself also flushes.
             assert_eq!(
-                driver.flushed,
+                flushed,
                 [
                     vec!["before"],
                     vec!["before", "inner-a"],
@@ -209,7 +190,7 @@ fn actual_main_nested_display_flushes_before_the_next_instruction_without_a_hand
                     ],
                 ]
             );
-            assert!(driver.world.mission_scripts.drain_messages().is_empty());
+            assert!(world.mission_scripts.drain_messages().is_empty());
         },
     );
 }

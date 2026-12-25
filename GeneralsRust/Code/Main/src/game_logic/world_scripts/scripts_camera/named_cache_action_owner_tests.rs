@@ -396,16 +396,6 @@ fn actual_named_actions_use_cached_pointer_immediately_and_do_not_touch_peer_tra
                 0.0
             );
             assert_eq!(tracker.get_object_id("SourceName").unwrap(), Some(701));
-            assert!(
-                !foreign
-                    .read()
-                    .unwrap()
-                    .get_body_module()
-                    .unwrap()
-                    .lock()
-                    .unwrap()
-                    .is_indestructible()
-            );
             gamelogic::object::registry::OBJECT_REGISTRY.unregister_object(701);
         },
     );

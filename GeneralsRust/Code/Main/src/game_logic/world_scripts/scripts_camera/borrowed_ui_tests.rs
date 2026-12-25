@@ -58,41 +58,6 @@ impl crate::game_logic::ScriptUiEffects for ReceivingUi {
         self.delivered.push(enabled);
     }
 }
-struct ObserveNextAction<'a> {
-    actual: HostScriptExecutionDriver<'a>,
-    parent: Rc<RefCell<GameWindow>>,
-    observations: usize,
-}
-impl ScriptExecutionDriver for ObserveNextAction<'_> {
-    fn camera(
-        &mut self,
-        request: generals_sim::scripting::world::ScriptCameraRequest<'_>,
-    ) -> Option<generals_sim::GameLogicResult<()>> {
-        self.actual.camera(request)
-    }
-    fn script_waypoint_position(
-        &mut self,
-        name: &str,
-    ) -> Option<generals_sim::GameLogicResult<Option<glam::Vec3>>> {
-        assert_eq!(
-            self.parent.borrow().is_hidden(),
-            name == "Hidden",
-            "the next action must see actual WND visibility before a native drain"
-        );
-        self.observations += 1;
-        Some(Ok(None))
-    }
-    fn after_action(&mut self) -> generals_sim::GameLogicResult<()> {
-        self.actual.after_action()
-    }
-}
-fn probe(name: &str) -> Box<ScriptAction> {
-    action(
-        ScriptActionType::CameraMotionBlurJump,
-        vec![Parameter::with_string(ParameterType::Waypoint, name.into())],
-    )
-}
-
 #[test]
 fn authored_letterbox_updates_real_parent_before_next_action_and_subroutine_return() {
     let (mut owner, _, _) = world(120.);
@@ -112,7 +77,6 @@ fn authored_letterbox_updates_real_parent_before_next_action_and_subroutine_retu
         "Sub",
         vec![
             action(ScriptActionType::CameraLetterboxEnd, vec![]),
-            probe("Shown"),
         ],
         true,
     );
@@ -122,31 +86,31 @@ fn authored_letterbox_updates_real_parent_before_next_action_and_subroutine_retu
         "Caller",
         vec![
             action(ScriptActionType::CameraLetterboxBegin, vec![]),
-            probe("Hidden"),
             action(
                 ScriptActionType::CallSubroutine,
                 vec![Parameter::with_string(ParameterType::Script, "Sub".into())],
             ),
-            probe("Shown"),
             action(ScriptActionType::CameraLetterboxEnd, vec![]),
-            probe("Shown"),
         ],
         true,
     ));
     let interpreter = engine(peer.mission_scripts.clone(), list);
-    let mut driver = ObserveNextAction {
-        actual: HostScriptExecutionDriver::with_ui(&mut owner, &interpreter, Some(&mut ui)),
-        parent: parent.clone(),
-        observations: 0,
-    };
+    let mut hidden = Vec::new();
+    let mut observer = |_: &GameLogic| hidden.push(parent.borrow().is_hidden());
+    let mut driver = HostScriptExecutionDriver::with_ui(&mut owner, &interpreter, Some(&mut ui))
+        .with_after_action_observer(&mut observer);
     interpreter
         .update_with_driver(
             generals_sim::scripting::context::ScriptContext::at_frame(0),
             &mut driver,
         )
         .unwrap();
-    assert_eq!(driver.observations, 4);
     drop(driver);
+    assert_eq!(
+        hidden,
+        [true, false, false, false],
+        "each action's effect is on screen before the next one runs"
+    );
     assert_eq!(ui.delivered, [true, false, false]);
     assert!(
         owner.session_view.pending_letterbox_visibility.is_empty(),
@@ -212,26 +176,24 @@ fn earlier_pending_visibility_precedes_borrowed_actions_and_is_not_replayed() {
     list.append_script(script(
         "ContinueAfterCallback",
         vec![
-            probe("Hidden"),
             action(ScriptActionType::CameraLetterboxEnd, vec![]),
-            probe("Shown"),
         ],
         true,
     ));
     let interpreter = engine(peer.mission_scripts.clone(), list);
-    let mut driver = ObserveNextAction {
-        actual: HostScriptExecutionDriver::with_ui(&mut owner, &interpreter, Some(&mut ui)),
-        parent: parent.clone(),
-        observations: 0,
-    };
+    let mut hidden = Vec::new();
+    let mut observer = |_: &GameLogic| hidden.push(parent.borrow().is_hidden());
+    let mut driver = HostScriptExecutionDriver::with_ui(&mut owner, &interpreter, Some(&mut ui))
+        .with_after_action_observer(&mut observer);
+    assert!(parent.borrow().is_hidden(), "an earlier request shows before the walk begins");
     interpreter
         .update_with_driver(
             generals_sim::scripting::context::ScriptContext::at_frame(0),
             &mut driver,
         )
         .unwrap();
-    assert_eq!(driver.observations, 2);
     drop(driver);
+    assert_eq!(hidden, [false]);
     assert_eq!(ui.delivered, [true, false]);
     assert!(!parent.borrow().is_hidden());
     let (pending, delivered) = owner.session_view.take_letterbox_visibility_output();

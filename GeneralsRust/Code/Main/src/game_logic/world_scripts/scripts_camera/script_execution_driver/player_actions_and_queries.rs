@@ -259,9 +259,6 @@ impl HostScriptExecutionDriver<'_> {
         object_types: &[String],
         current_player: Option<&str>,
     ) -> ScriptOwnerQuery<(u32, bool)> {
-        if self.world.uses_legacy_script_bindings() {
-            return ScriptOwnerQuery::Unavailable;
-        }
         let Some(player) = self
             .query_condition_player_id(player, mask, current_player)
             .and_then(|id| self.world.players.get(&id))
@@ -503,9 +500,6 @@ impl HostScriptExecutionDriver<'_> {
         mask: u32,
         current_player: Option<&str>,
     ) -> ScriptOwnerQuery<usize> {
-        if self.world.uses_legacy_script_bindings() {
-            return ScriptOwnerQuery::Unavailable;
-        }
         // The installed offline script list and notifications use the host ID.
         match self.condition_player_id(player, mask, current_player) {
             ScriptOwnerQuery::Present(id) => ScriptOwnerQuery::Present(id as usize),

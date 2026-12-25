@@ -17,6 +17,13 @@ fn world() -> (GameLogic, ObjectId, ObjectId) {
                 .module(
                     "Behavior = TransportContain ModuleTag_Contain\n Slots = 1\n AllowInsideKindOf = INFANTRY\nEnd",
                 ),
+            FixtureObject::new("SlowDoorTransport")
+                .kind_of("VEHICLE")
+                .health(300.0)
+                .module("Behavior = AIUpdateInterface ModuleTag_AI\nEnd")
+                .module(
+                    "Behavior = TransportContain ModuleTag_Contain\n Slots = 2\n AllowInsideKindOf = INFANTRY\n ExitDelay = 250\nEnd",
+                ),
             named_infantry("HiddenExitPassenger").kind_of("STEALTH_GARRISON"),
         ],
         &[],
@@ -463,11 +470,10 @@ fn false_evacuation_preserves_stealth_garrison_detection_flags() {
 #[test]
 fn passenger_exit_waits_for_the_previous_riders_transport_door() {
     let (mut owner, first, _) = world();
-    let container = transport(&mut owner);
-    owner
-        .host_object_mut(container)
-        .unwrap()
-        .install_humvee_transport();
+    let container = owner
+        .create_object_for_player("SlowDoorTransport", 1, Vec3::new(70.0, 0.0, 70.0))
+        .unwrap();
+    owner.host_object_mut(container).unwrap().name = "NamedTransport".into();
     let second = owner
         .create_object_for_player("OwnedNamedInfantry", 1, Vec3::ZERO)
         .unwrap();
@@ -490,7 +496,7 @@ fn passenger_exit_waits_for_the_previous_riders_transport_door() {
         AIState::Exiting
     );
     let next = owner.host_object(container).unwrap().frame_exit_not_busy;
-    assert!(next > 10);
+    assert_eq!(next, 18, "a quarter second between passengers");
     owner.frame = next;
     let _ = owner.update_support_states(&[second], 1.0 / 30.0);
     assert_eq!(owner.host_object(second).unwrap().contained_by, None);
