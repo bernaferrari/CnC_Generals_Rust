@@ -119,6 +119,8 @@ impl CnCGameEngine {
         // and keep the same mount for early definitions such as Eva.ini.
         let selected_mod = command_line.mod_dir.as_deref()
             .or(command_line.mod_big.as_deref()).map(std::path::Path::new);
+        // Before anything is read: an edit from here on is a change.
+        let mod_stamp = super::super::mod_reload::stamp(selected_mod);
         let startup_sources = if let Some(path) = selected_mod {
             crate::assets::archive::init_archive_file_system_with_images(archive_images)?;
             let archive = crate::assets::archive::get_archive_file_system()
@@ -126,9 +128,12 @@ impl CnCGameEngine {
             let mounted = lock_or_recover(&archive).mount_selected_mod(path);
             match mounted {
                 Ok(()) => {
-                    application_channels.file_system.lock()
-                        .map_err(|_| anyhow::anyhow!("Common filesystem unavailable for mod"))?
-                        .mount_user_mod(path)?;
+                    let mut files = application_channels.file_system.lock()
+                        .map_err(|_| anyhow::anyhow!("Common filesystem unavailable for mod"))?;
+                    for path in crate::config::mod_selection::layers(path) {
+                        files.mount_user_mod(&path)?;
+                    }
+                    drop(files);
                     Self::load_startup_game_data_with_images(None, archive_images)
                         .map_err(anyhow::Error::msg)?
                 }
@@ -884,6 +889,7 @@ impl CnCGameEngine {
         let engine_assembly_timer = BootStageTimer::start("boot.engine_struct_assembly");
         let mut engine = Self {
             application_assets,
+            mod_stamp,
             subsystem_manager,
             #[cfg(feature = "game_client")]
             menu_audio,

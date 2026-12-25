@@ -313,8 +313,12 @@ pub fn plan_own_ground(
     let mut slots: Vec<(&GroupMovementFacts, f32, f32)> = Vec::with_capacity(members.len());
     let mut depth = 0.;
     if !hulls.is_empty() {
-        let room = 2. * hulls.iter().map(|m| m.bounding_radius).fold(8., f32::max) + 14.;
-        let abreast = ((hulls.len() as f32 * 1.7).sqrt().ceil() as usize).clamp(1, 8);
+        // An army closes up and widens its front, or its tail would never
+        // leave the place it came from.
+        let many = hulls.len() as f32;
+        let room = 2. * hulls.iter().map(|m| m.bounding_radius).fold(8., f32::max)
+            + (14. - 0.3 * (many - 12.)).clamp(5., 14.);
+        let abreast = ((many * 1.7).sqrt().ceil() as usize).max(1);
         hulls.sort_by(front_first);
         for (rank, row) in hulls.chunks_mut(abreast).enumerate() {
             row.sort_by(left_first);

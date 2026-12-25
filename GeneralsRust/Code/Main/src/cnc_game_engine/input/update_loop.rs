@@ -831,6 +831,7 @@ impl CnCGameEngine {
                     error!("Native simulation/presentation could not be published: {error}");
                     return Err(error);
                 }
+                self.game_logic.settle_ground_units();
             }
         }
 

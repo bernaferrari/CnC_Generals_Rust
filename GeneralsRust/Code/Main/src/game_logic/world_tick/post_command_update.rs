@@ -193,7 +193,10 @@ impl GameLogic {
         let frame = self.frame;
         self.objects.settle(|o| {
             // Autonomous modules have their own deadlines and callbacks.
-            if !o.is_kind_of(KindOf::Infantry)
+            if !(o.is_kind_of(KindOf::Infantry) || o.is_kind_of(KindOf::Vehicle))
+                || o.is_kind_of(KindOf::Aircraft)
+                || o.is_kind_of(KindOf::Drone)
+                || o.has_portable_overlord_addon()
                 || o.is_kind_of(KindOf::Structure)
                 || o.is_kind_of(KindOf::Immobile)
                 || o.is_kind_of(KindOf::FSInternetCenter)
@@ -263,9 +266,8 @@ impl GameLogic {
                 || o.waiting_for_path
                 || o.pending_quick_path_goal
                 || o.queue_for_path_frame != 0
-                || o.requested_destination.is_some()
-                || o.movement.target_position.is_some()
-                || !o.movement.path.is_empty()
+                // An idle hull keeps the route it last drove. Only `moving`,
+                // checked above, says that it still follows one.
                 || o.movement_goal_object().is_some()
                 || o.unit_ai_runtime.panic().is_some()
                 || o.unit_ai_runtime.wander().is_some()
@@ -274,7 +276,7 @@ impl GameLogic {
                 return false;
             }
             // A resting contact must have no residual impulse or landing.
-            if o.movement.velocity != glam::Vec3::ZERO
+            if o.movement.velocity.length_squared() > 1e-6
                 || o.physics_accel != glam::Vec3::ZERO
                 || (o.get_position().y - o.ground_height).abs() > 0.01
                 || o.shock.stun_frames != 0
@@ -309,7 +311,7 @@ impl GameLogic {
                 || o.can_construct()
                 || o.detector.enabled
                 || o.stealth_update_runs()
-                || o.turret_ai.turret_enabled
+                || !o.turret_at_rest()
                 || o.alt_turret_runtime.is_some()
                 || o.weapon.is_none()
             {
@@ -1343,6 +1345,19 @@ impl GameLogic {
             let t = frame as f32 * LOGIC_FRAME_TIMESTEP;
             if !armed_ids.is_empty() {
                 self.tick_nested_attack_machines_with_effects(&armed_ids, t, frame, ui)?;
+            }
+            if sentries && self.objects.ordered_ids() == object_ids {
+                // A resting turret looks for enemies on the same schedule.
+                // Its look wakes the hull, which settles again if all is quiet.
+                let mut due = Vec::new();
+                self.objects.append_due_sentries(frame, &mut due, |id| self.team_wants_common_attack(id));
+                due.retain(|id| {
+                    self.objects.get(id).is_some_and(|o| o.turret_ai.turret_enabled)
+                });
+                if !due.is_empty() {
+                    turret_ids.extend(due);
+                    turret_ids.sort_unstable_by_key(|id| std::cmp::Reverse(self.objects.registration_rank(id)));
+                }
             }
             if !turret_ids.is_empty() {
                 self.tick_all_turret_state_machines_with_effects(&turret_ids, t, frame, ui)?;

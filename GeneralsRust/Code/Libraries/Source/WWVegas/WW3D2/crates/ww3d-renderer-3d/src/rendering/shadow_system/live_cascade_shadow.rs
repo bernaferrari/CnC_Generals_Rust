@@ -182,11 +182,9 @@ mod tests {
     }
 
     #[test]
-    fn opaque_shader_keeps_the_cascade_bindings_but_no_shadow_term() {
-        // C++ meshes have no shadow-map term (renderer plan R9 / G8): the
-        // bindings stay for the shared layout, the lighting never reads them.
-        let opaque = include_str!("../shader_system/opaque.wgsl");
-        assert!(opaque.contains("var cascade_shadow_map: texture_depth_2d_array;"));
+    fn opaque_shader_has_no_shadow_term() {
+        // C++ meshes have no shadow-map term (renderer plan R9 / G8).
+        let opaque = crate::rendering::shader_system::OPAQUE_MESH_SOURCE;
         assert!(!opaque.contains("fn sample_csm_pcf"));
         assert!(!opaque.contains("fn sample_projected_shadow"));
     }

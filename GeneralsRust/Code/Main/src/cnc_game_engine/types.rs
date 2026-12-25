@@ -898,6 +898,8 @@ pub struct CnCGameEngine {
     /// Application archive service shared with actual loading workers. Mutable
     /// match state never belongs to this service.
     pub(crate) application_assets: Arc<std::sync::Mutex<crate::assets::manager::AssetManager>>,
+    /// What the active mods' files looked like when they were last read.
+    pub(super) mod_stamp: u64,
     /// Native subsystems share this engine's lifetime and are updated in C++ order.
     pub(crate) subsystem_manager: crate::subsystem_manager::SubsystemManager,
     pub(crate) window: Arc<HostWindow>,

@@ -199,7 +199,7 @@ where
         .collect()
 }
 
-fn load_weapon_templates_with_definitions(
+pub(super) fn load_weapon_templates_with_definitions(
     archive_system: &mut ArchiveFileSystem,
 ) -> Result<(usize, WeaponCatalog), String> {
     let weapon_files = discover_weapon_ini_files(archive_system);

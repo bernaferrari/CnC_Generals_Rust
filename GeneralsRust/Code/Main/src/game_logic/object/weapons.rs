@@ -1841,6 +1841,25 @@ impl Object {
         aligned
     }
 
+    /// No turret, or one that only waits for its next look at the field.
+    pub(crate) fn turret_at_rest(&self) -> bool {
+        let (ai, runtime) = (&self.turret_ai, &self.turret_runtime);
+        if !ai.turret_enabled {
+            return ai.turret_substate != TurretSubState::Recenter;
+        }
+        ai.turret_substate == TurretSubState::Idle
+            && ai.turret_target_id.is_none()
+            && runtime.target_pos.is_none()
+            && !ai.turret_rotating
+            && !ai.turret_mood_target
+            && !runtime.did_fire
+            && !runtime.move_loop_playing
+            // A turret authored to look about never stands still.
+            && runtime.min_idle_scan_angle == 0.
+            && runtime.max_idle_scan_angle == 0.
+            && ai.turret_idle_scan_next_frame == 0
+    }
+
     pub fn set_turret_target_object(&mut self, victim: Option<ObjectId>, force_attacking: bool) {
         if !self.turret_ai.turret_enabled {
             return;

@@ -94,6 +94,29 @@ impl GameLogic {
         self.admit_receiving_module_content_with_weapons(content.objects, Some(content.weapons))
     }
 
+    /// Put edited definitions in place of this session's, between matches. On
+    /// an error the definitions that worked stay.
+    pub(crate) fn replace_startup_content(
+        &mut self,
+        content: crate::assets::ReceivingStartupContent,
+    ) -> Result<(), String> {
+        let modules = self.receiving_module_content.take();
+        let objects = self.receiving_object_definitions.take();
+        let templates = std::mem::take(&mut self.templates);
+        let weapons = (self.weapon_definition_base.clone(), self.weapon_definitions.clone());
+        let projectiles = self.projectile_definitions.clone();
+        let result = self.admit_startup_content(content);
+        if result.is_err() {
+            self.receiving_module_content = modules;
+            self.receiving_object_definitions = objects;
+            self.templates = templates;
+            (self.weapon_definition_base, self.weapon_definitions) = weapons;
+            self.projectile_definitions = projectiles;
+            self.invalidate_build_facility_template_names_cache();
+        }
+        result
+    }
+
     /// The caller supplies the weapon snapshot from its own asset service.
     /// No process-wide asset manager is selected while admitting a session.
     pub(crate) fn admit_receiving_module_content_with_weapons(

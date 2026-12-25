@@ -99,6 +99,7 @@ pub(crate) mod save_preview;
 pub(crate) mod runtime_world_stage;
 mod hotkeys;
 pub(crate) mod ini_crc_boot;
+mod mod_reload;
 mod input;
 pub(crate) mod collapse_dust;
 pub(crate) mod crash_breakup;

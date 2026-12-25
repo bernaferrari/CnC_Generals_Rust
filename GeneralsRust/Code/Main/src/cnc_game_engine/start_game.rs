@@ -458,6 +458,8 @@ impl CnCGameEngine {
             roster_setup_elapsed,
         } = prepared;
         let offline_mode = matches!(mode, GameMode::SinglePlayer | GameMode::Skirmish);
+        // The last world is gone and nothing of the new one stands yet.
+        self.reload_edited_mod();
 
         // Only continue when either the requested map or the explicit default
         // reached GameLogic's successful load tail.

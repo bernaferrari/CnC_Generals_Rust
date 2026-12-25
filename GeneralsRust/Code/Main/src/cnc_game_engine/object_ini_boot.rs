@@ -102,10 +102,9 @@ fn capture_receiving_object_sources_with_inventory(
 ) -> Result<ObjectSourceSnapshot, String> {
     // New loose mod definitions have no corresponding retail filesystem or
     // BIG inventory entry. Walk them alongside the original roots.
-    let mod_root = manager.selected_mod().filter(|path| path.is_dir())
-        .and_then(Path::to_str).map(str::to_owned);
+    let layers = manager.selected_mod().map(crate::config::mod_selection::layers).unwrap_or_default();
     let mut roots = roots.to_vec();
-    if let Some(root) = mod_root.as_deref() {
+    for root in layers.iter().filter(|path| path.is_dir()).filter_map(|path| path.to_str()) {
         roots.insert(0, root);
     }
     let paths = ordered_object_source_paths(filesystem_paths, manager.list_all_files(), &roots);

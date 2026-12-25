@@ -254,7 +254,9 @@ impl AssetManager {
         }
 
         if let Some(mod_path) = &self.active_mod_path {
-            candidates.push(mod_path.join("Data").join(&lang_normalized));
+            for layer in crate::config::mod_selection::layers(mod_path) {
+                candidates.push(layer.join("Data").join(&lang_normalized));
+            }
         }
 
         candidates
@@ -282,7 +284,8 @@ impl AssetManager {
             }
         }
 
-        if let Some(root) = self.active_mod_path.as_ref().filter(|path| path.is_dir()) {
+        let layers = self.active_mod_path.as_deref().map(crate::config::mod_selection::layers);
+        for root in layers.iter().flatten().filter(|path| path.is_dir()) {
             localization_dirs.splice(..0, Self::discover_localization_dirs(root));
         }
         if localization_dirs.is_empty() {
@@ -382,6 +385,15 @@ impl AssetManager {
             textures_raw_cached: textures_raw,
             initialized: self.initialized,
         }
+    }
+
+    /// Read the weapon files again, after someone edited a mod.
+    pub(crate) fn reload_weapons(&mut self) -> std::result::Result<(), String> {
+        let (_, weapons) = crate::assets::ini_template_loader::load_weapon_templates_with_definitions(
+            &mut self.archive_system,
+        )?;
+        self.weapon_definitions = weapons;
+        Ok(())
     }
 
     /// Clear caches to free memory

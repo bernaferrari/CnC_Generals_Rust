@@ -7,6 +7,28 @@ use std::{
 };
 
 const SELECTION: &str = "SelectedMod.txt";
+/// Saved in place of a name when every installed mod plays together.
+const ALL: &str = "*";
+
+/// The mods a selection stands for, lowest priority first. The `Mods` folder
+/// itself is everything in it, in name order, so later names win.
+pub(crate) fn layers(path: &Path) -> Vec<PathBuf> {
+    if !path.file_name().is_some_and(|name| name.eq_ignore_ascii_case("Mods")) {
+        return vec![path.to_owned()];
+    }
+    let mut found: Vec<_> = fs::read_dir(path)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .map(|entry| entry.path())
+        .filter(|path| {
+            path.file_name().is_some_and(|name| !name.to_string_lossy().starts_with('.'))
+                && matches!(kind(path), Ok(Some(_)))
+        })
+        .collect();
+    found.sort_by_cached_key(|path| path.to_string_lossy().to_lowercase());
+    found
+}
 
 #[derive(Default)]
 pub(crate) struct ModSelection {
@@ -129,6 +151,7 @@ impl ModSelection {
             );
         }
         let issue = if self.selected == 0
+            && self.saved.as_deref() != Some(ALL)
             && self.saved.is_some()
             && self
                 .entries
@@ -150,7 +173,7 @@ impl ModSelection {
             },
         );
         format!(
-            "{issue}{detail} Restart to apply. -mod takes priority. {}",
+            "{issue}{detail} Restart to apply. Edited unit and weapon files load with the next match. -mod takes priority. {}",
             path.display()
         )
     }
@@ -184,6 +207,10 @@ impl ModSelection {
             .iter()
             .position(|(name, _)| Some(name) == saved.as_ref())
             .map_or(0, |i| i + 1);
+        let selected = match saved.as_deref() {
+            Some(ALL) if entries.len() > 1 => entries.len() + 1,
+            _ => selected,
+        };
         Self {
             root: root.into(),
             entries,
@@ -200,16 +227,20 @@ impl ModSelection {
                     .iter()
                     .map(|(name, kind)| format!("{name} · {kind}")),
             )
+            .chain((self.entries.len() > 1).then(|| "All mods together · later names win".to_owned()))
             .collect()
     }
 
     pub(crate) fn choose(&mut self, index: usize) {
-        if index <= self.entries.len() {
+        if index < self.labels().len() {
             self.selected = index;
         }
     }
 
     fn name(&self) -> Option<&str> {
+        if self.selected > self.entries.len() {
+            return Some(ALL);
+        }
         self.entries
             .get(self.selected.checked_sub(1)?)
             .map(|entry| entry.0.as_str())
@@ -219,7 +250,7 @@ impl ModSelection {
         if self.saved.as_deref() == self.name() {
             return Ok(());
         }
-        if let Some(name) = self.name() {
+        if let Some(name) = self.name().filter(|&name| name != ALL) {
             let path = self.root.join("Mods").join(name);
             match kind(&path) {
                 Ok(Some(_)) if path.is_file() => {
@@ -246,7 +277,8 @@ impl ModSelection {
         }
         let catalog = Self::discover(root);
         if let Some(name) = catalog.name() {
-            let path = root.join("Mods").join(name);
+            let mods = root.join("Mods");
+            let path = if name == ALL { mods } else { mods.join(name) };
             if path.is_file()
                 && let Err(error) = check_archive(&path)
             {

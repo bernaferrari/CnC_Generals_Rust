@@ -512,11 +512,11 @@ impl WgpuPipelineManager {
                 } else if shader.get_src_blend_func() == SrcBlendFuncType::One
                     && shader.get_dst_blend_func() == DstBlendFuncType::One
                 {
-                    include_str!("../shader_system/additive.wgsl").into()
+                    crate::rendering::shader_system::ADDITIVE_MESH_SOURCE.into()
                 } else if shader.get_depth_compare() == DepthCompareType::Always
                     && shader.get_depth_mask() == DepthMaskType::Disable
                 {
-                    include_str!("../shader_system/decal.wgsl").into()
+                    crate::rendering::shader_system::DECAL_MESH_SOURCE.into()
                 } else {
                     crate::rendering::shader_system::OPAQUE_MESH_SOURCE.into()
                 }

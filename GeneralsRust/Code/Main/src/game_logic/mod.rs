@@ -178,6 +178,7 @@ mod landscape;
 mod reactions;
 pub(crate) mod crew;
 pub(crate) mod elements;
+mod elbow_room;
 pub(crate) mod fieldcraft;
 pub(crate) mod hazard_hum;
 pub(crate) mod gunnery;

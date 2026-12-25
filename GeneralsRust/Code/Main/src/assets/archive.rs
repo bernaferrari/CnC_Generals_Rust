@@ -634,12 +634,13 @@ impl ArchiveFileSystem {
         if self.selected_mod() == Some(path) {
             return Ok(());
         }
-        self.core.mount_user_mod(path)?;
-        if path.is_dir() {
-            let roots = super::resolver::prepend_roots(
-                self.local_search_roots(), &[path.to_owned(), path.join("Data")],
-            );
-            self.set_local_search_roots(roots);
+        for path in crate::config::mod_selection::layers(path) {
+            self.core.mount_user_mod(&path)?;
+            if path.is_dir() {
+                let data = path.join("Data");
+                let roots = super::resolver::prepend_roots(self.local_search_roots(), &[path, data]);
+                self.set_local_search_roots(roots);
+            }
         }
         self.selected_mod = Some(path.to_owned());
         Ok(())

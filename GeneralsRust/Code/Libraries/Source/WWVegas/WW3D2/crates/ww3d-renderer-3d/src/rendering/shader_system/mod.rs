@@ -3,6 +3,7 @@ pub mod shader;
 pub use shader::*;
 
 pub(crate) const OPAQUE_MESH_SOURCE: &str = concat!(
+    include_str!("mesh_common.wgsl"),
     include_str!("opaque.wgsl"),
     include_str!("material_layers.wgsl"),
     include_str!("highlight_rolloff.wgsl"),
@@ -10,6 +11,7 @@ pub(crate) const OPAQUE_MESH_SOURCE: &str = concat!(
 );
 
 pub(crate) const ALPHA_MESH_SOURCE: &str = concat!(
+    include_str!("mesh_common.wgsl"),
     include_str!("alpha.wgsl"),
     include_str!("material_layers.wgsl"),
     include_str!("highlight_rolloff.wgsl"),
@@ -17,11 +19,18 @@ pub(crate) const ALPHA_MESH_SOURCE: &str = concat!(
 );
 
 pub(crate) const SKINNED_MESH_SOURCE: &str = concat!(
+    include_str!("mesh_common.wgsl"),
     include_str!("skinned.wgsl"),
     include_str!("material_layers.wgsl"),
     include_str!("highlight_rolloff.wgsl"),
     include_str!("surface_lighting.wgsl"),
 );
+
+pub(crate) const ADDITIVE_MESH_SOURCE: &str =
+    concat!(include_str!("mesh_common.wgsl"), include_str!("additive.wgsl"));
+
+pub(crate) const DECAL_MESH_SOURCE: &str =
+    concat!(include_str!("mesh_common.wgsl"), include_str!("decal.wgsl"));
 
 #[cfg(test)]
 mod highlight_rolloff_tests {
@@ -34,7 +43,8 @@ mod highlight_rolloff_tests {
 
     #[test]
     fn mesh_shaders_with_highlight_rolloff_validate() {
-        for source in [super::OPAQUE_MESH_SOURCE, super::ALPHA_MESH_SOURCE, super::SKINNED_MESH_SOURCE] {
+        for source in [super::OPAQUE_MESH_SOURCE, super::ALPHA_MESH_SOURCE, super::SKINNED_MESH_SOURCE,
+            super::ADDITIVE_MESH_SOURCE, super::DECAL_MESH_SOURCE] {
             validate(source);
         }
     }
