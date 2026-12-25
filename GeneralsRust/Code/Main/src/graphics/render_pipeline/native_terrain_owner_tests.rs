@@ -367,17 +367,17 @@ fn terrain_shroud_draw_uses_frozen_border_levels_and_tint() {
     let mut frame = PresentationFrame::try_build_from_logic(&mut logic, 0).unwrap();
     frame.fow_shell_bypass = false;
     frame.fow_grid = PresentationFowGrid {
-        width: 2,
-        height: 2,
-        world_origin_xy: [19.5, 19.5],
-        cell_size: 10.0,
-        cells: vec![
-            PresentationFowGrid::CELL_VISIBLE,
-            PresentationFowGrid::CELL_EXPLORED,
-            PresentationFowGrid::CELL_HIDDEN,
-            PresentationFowGrid::CELL_VISIBLE,
-        ]
-        .into(),
+        // Each plateau has a flat interior beyond both the binomial
+        // prefilter and the cubic reconstruction footprint.
+        width: 20,
+        height: 20,
+        world_origin_xy: [4.5, 4.5],
+        cell_size: 2.0,
+        cells: (0..400).map(|i| match (i % 20 < 10, i / 20 < 10) {
+            (true, false) => PresentationFowGrid::CELL_HIDDEN,
+            (false, true) => PresentationFowGrid::CELL_EXPLORED,
+            _ => PresentationFowGrid::CELL_VISIBLE,
+        }).collect::<Vec<_>>().into(),
         active: true,
     };
     let mut metadata = ProjectedShroudMetadata {
@@ -393,7 +393,7 @@ fn terrain_shroud_draw_uses_frozen_border_levels_and_tint() {
     let paint_shroud = paint(&mut render, Some(frame.clone()));
     assert_eq!(original_mask.strong_count(), 3);
 
-    let check = |pixels: &[[u8; 4]], x: usize, y: usize, fog: u8, fully_lit_weight: f32| {
+    let check = |pixels: &[[u8; 4]], x: usize, y: usize, fog: u8| {
         let index = x + y * 64;
         let source = baseline[index];
         let actual = pixels[index];
@@ -403,8 +403,11 @@ fn terrain_shroud_draw_uses_frozen_border_levels_and_tint() {
             "clear terrain at {x},{y}: {source:?}"
         );
         for channel in 0..3 {
-            let dimmed = f32::from(fog) * tint_bgr[channel] / (255.0 * 255.0);
-            let factor = fully_lit_weight + dimmed * (1.0 - fully_lit_weight);
+            // Above 55% visibility the tint fades continuously to neutral.
+            let level = f32::from(fog) / 255.;
+            let t = ((level - 0.55) / 0.45).clamp(0., 1.);
+            let neutral = t * t * (3. - 2. * t);
+            let factor = level * (neutral + (1. - neutral) * tint_bgr[channel] / 255.);
             let expected = (f32::from(source[channel]) * factor).round() as u8;
             assert!(
                 actual[channel].abs_diff(expected) <= 1,
@@ -412,11 +415,22 @@ fn terrain_shroud_draw_uses_frozen_border_levels_and_tint() {
             );
         }
     };
-    check(&paint_shroud, 8, 24, 80, 0.0); // padded border, outside the logical grid
-    check(&paint_shroud, 24, 24, 255, 1.0); // full clear stays white
-    check(&paint_shroud, 34, 24, 96, 0.0); // authored fog
-    check(&paint_shroud, 24, 34, 24, 0.0); // authored hidden
-    check(&paint_shroud, 29, 24, 96, 0.5); // center of clear/fog bilinear transition
+    check(&paint_shroud, 56, 14, 80); // padded border
+    check(&paint_shroud, 14, 14, 255);
+    check(&paint_shroud, 34, 14, 96);
+    check(&paint_shroud, 14, 34, 24);
+    // The green tint is 1.0. Its ratio measures coverage directly,
+    // independently of the nonlinear color response on the other channels.
+    let coverage = |pixels: &[[u8; 4]], x: usize| {
+        let i = x + 14 * 64;
+        f32::from(pixels[i][1]) / f32::from(baseline[i][1])
+    };
+    let middle = coverage(&paint_shroud, 24);
+    assert!((middle - 0.5 * (1. + 96. / 255.)).abs() < 0.025, "{middle}");
+    for x in 18..30 {
+        let drop = coverage(&paint_shroud, x) - coverage(&paint_shroud, x + 1);
+        assert!((-0.025..0.2).contains(&drop), "abrupt visibility step at {x}: {drop}");
+    }
 
     metadata.border_alpha = 196;
     frame.projected_shroud = ProjectedShroudSnapshot::from_grid(&frame.fow_grid, metadata);
@@ -424,8 +438,11 @@ fn terrain_shroud_draw_uses_frozen_border_levels_and_tint() {
     assert_eq!(original_mask.strong_count(), 0);
     let changed_mask = std::sync::Arc::downgrade(&frame.projected_shroud.texels);
     assert_eq!(changed_mask.strong_count(), 3);
-    check(&changed_border, 8, 24, 196, 0.0);
-    assert_eq!(changed_border[24 + 24 * 64], paint_shroud[24 + 24 * 64]);
+    // A live change eases toward the new border. Reinstalling the
+    // mask after bypass below must start exactly at the new target.
+    let transition = coverage(&changed_border, 56);
+    assert!((0.29..0.50).contains(&transition), "border snapped to {transition}");
+    check(&changed_border, 14, 14, 255);
 
     let snapshot = frame.terrain_projected_shroud().unwrap();
     let object_projection =
@@ -477,7 +494,9 @@ fn terrain_shroud_draw_uses_frozen_border_levels_and_tint() {
     assert!(draw_forward_shroud(&mut render, &mut graphics, None).is_none());
     assert_eq!(changed_mask.strong_count(), 2);
     frame.fow_shell_bypass = false;
-    assert_eq!(paint(&mut render, Some(frame)), changed_border);
+    let restored = paint(&mut render, Some(frame));
+    check(&restored, 56, 14, 196);
+    check(&restored, 14, 14, 255);
     assert_eq!(changed_mask.strong_count(), 2);
     assert_eq!(paint(&mut render, None), baseline);
     assert_eq!(changed_mask.strong_count(), 0);
