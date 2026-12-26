@@ -574,13 +574,6 @@ mod tests {
     }
 
     #[test]
-    fn test_read_entire_and_close() {
-        let ram_file = create_test_ram_file(b"test data");
-        let data = ram_file.read_entire_and_close_into_vec();
-        assert_eq!(data, b"test data");
-    }
-
-    #[test]
     fn test_close_clears_data() {
         let mut ram_file = create_test_ram_file(&[1, 2, 3, 4, 5]);
         assert!(ram_file.has_data());

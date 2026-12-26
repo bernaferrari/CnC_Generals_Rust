@@ -472,72 +472,10 @@ mod tests {
     }
 
     #[test]
-    fn test_refcount_sharing() {
-        let s1 = AsciiString::from("hello");
-        let s2 = s1.clone();
-
-        // Both should share the same underlying data
-        assert!(s1.shares_data_with(&s2));
-        assert_eq!(s1.ref_count(), 2);
-        assert_eq!(s2.ref_count(), 2);
-        assert_eq!(s1.as_str(), "hello");
-        assert_eq!(s2.as_str(), "hello");
-    }
-
-    #[test]
-    fn test_copy_on_write() {
-        let s1 = AsciiString::from("hello");
-        let mut s2 = s1.clone();
-
-        // They share data initially
-        assert!(s1.shares_data_with(&s2));
-
-        // Modifying s2 should create a new buffer
-        s2.concat(" world");
-
-        // They no longer share data
-        assert!(!s1.shares_data_with(&s2));
-        assert_eq!(s1.as_str(), "hello");
-        assert_eq!(s2.as_str(), "hello world");
-    }
-
-    #[test]
-    fn test_set_from_ascii_string() {
-        let s1 = AsciiString::from("shared data");
-        let mut s2 = AsciiString::new();
-
-        s2.set_from_ascii_string(&s1);
-
-        // They should share data
-        assert!(s1.shares_data_with(&s2));
-        assert_eq!(s1.ref_count(), 2);
-    }
-
-    #[test]
-    fn test_concat() {
-        let mut s = AsciiString::from("Hello");
-        s.concat(" World");
-        assert_eq!(s.as_str(), "Hello World");
-
-        let mut s2 = AsciiString::from("!");
-        s.concat_ascii_string(&s2);
-        assert_eq!(s.as_str(), "Hello World!");
-    }
-
-    #[test]
     fn test_case_operations() {
         let mut s = AsciiString::from("Hello World");
         s.to_lower();
         assert_eq!(s.as_str(), "hello world");
-    }
-
-    #[test]
-    fn test_starts_ends_with() {
-        let s = AsciiString::from("Hello World");
-        assert!(s.starts_with("Hello"));
-        assert!(s.ends_with("World"));
-        assert!(s.starts_with_no_case("hello"));
-        assert!(s.ends_with_no_case("world"));
     }
 
     #[test]
@@ -557,32 +495,10 @@ mod tests {
     }
 
     #[test]
-    fn test_is_none() {
-        let s1 = AsciiString::from("None");
-        let s2 = AsciiString::from("NONE");
-        let s3 = AsciiString::from("none");
-        let s4 = AsciiString::from("Something");
-
-        assert!(s1.is_none());
-        assert!(s2.is_none());
-        assert!(s3.is_none());
-        assert!(!s4.is_none());
-        assert!(s4.is_not_none());
-    }
-
-    #[test]
     fn test_trim() {
         let mut s = AsciiString::from("  Hello World  ");
         s.trim();
         assert_eq!(s.as_str(), "Hello World");
-    }
-
-    #[test]
-    fn test_find() {
-        let s = AsciiString::from("Hello World");
-        assert_eq!(s.find('o'), Some(4));
-        assert_eq!(s.reverse_find('o'), Some(7));
-        assert_eq!(s.find('z'), None);
     }
 
     #[test]

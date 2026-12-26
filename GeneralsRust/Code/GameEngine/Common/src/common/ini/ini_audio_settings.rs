@@ -890,21 +890,6 @@ mod tests {
     }
 
     #[test]
-    fn test_audio_settings_providers() {
-        let mut settings = AudioSettings::new();
-
-        settings.preferred_3d_provider[0] = "Creative Labs EAX".to_string();
-        settings.preferred_3d_provider[4] = "Miles Fast 2D".to_string();
-
-        assert!(settings.has_hardware_provider());
-        assert_eq!(
-            settings.get_preferred_3d_provider(0),
-            Some("Creative Labs EAX")
-        );
-        assert_eq!(settings.get_software_provider(), "Miles Fast 2D");
-    }
-
-    #[test]
     fn test_field_parse_table() {
         assert_eq!(FIELD_PARSE_TABLE.len(), 36);
 

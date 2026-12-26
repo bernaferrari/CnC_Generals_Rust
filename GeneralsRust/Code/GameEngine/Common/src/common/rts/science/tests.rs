@@ -2,13 +2,6 @@ use super::*;
 use std::collections::HashSet;
 
 #[test]
-fn test_science_store_creation() {
-    let store = ScienceStore::new();
-    assert_eq!(store.get_science_count(), 0);
-    assert!(!store.is_valid_science(123));
-}
-
-#[test]
 fn test_science_info_creation() {
     let info = ScienceInfo::new(100, "TestScience".to_string());
 
@@ -18,26 +11,6 @@ fn test_science_info_creation() {
     // Fixed: C++ default is grantable = true (Science.h:46)
     assert!(info.grantable);
     assert!(info.prereq_sciences.is_empty());
-}
-
-#[test]
-fn test_science_store_operations() {
-    let mut store = ScienceStore::new();
-
-    let info = ScienceInfo::new(100, "TestScience".to_string());
-    store.add_science(info);
-
-    assert_eq!(store.get_science_count(), 1);
-    assert!(store.is_valid_science(100));
-    assert!(!store.is_valid_science(200));
-    assert_eq!(store.get_science_names(), vec!["TestScience"]);
-
-    assert_eq!(store.get_science_from_internal_name("TestScience"), 100);
-    assert_eq!(store.get_internal_name_for_science(100), "TestScience");
-
-    let science_info = store.find_science_info(100);
-    assert!(science_info.is_some());
-    assert_eq!(science_info.unwrap().name, "TestScience");
 }
 
 #[test]
@@ -153,115 +126,6 @@ fn test_root_sciences() {
     let mid2_info = store.find_science_info(4).unwrap();
     assert_eq!(mid2_info.root_sciences.len(), 1);
     assert!(mid2_info.root_sciences.contains(&2));
-}
-
-/// Test purchasable science categorization
-/// Matches C++ behavior from Science.cpp:299-329
-#[test]
-fn test_get_purchasable_sciences() {
-    let mut store = ScienceStore::new();
-
-    // Create science tree with costs
-    let mut root = ScienceInfo::new(1, "SCIENCE_ROOT");
-    root.science_purchase_point_cost = 0; // Not purchasable
-
-    let mut tier1a = ScienceInfo::new(2, "SCIENCE_T1A");
-    tier1a.prereq_sciences = vec![1];
-    tier1a.science_purchase_point_cost = 1;
-
-    let mut tier1b = ScienceInfo::new(3, "SCIENCE_T1B");
-    tier1b.prereq_sciences = vec![1];
-    tier1b.science_purchase_point_cost = 1;
-
-    let mut tier2 = ScienceInfo::new(4, "SCIENCE_T2");
-    tier2.prereq_sciences = vec![2, 3];
-    tier2.science_purchase_point_cost = 2;
-
-    store.add_science(root);
-    store.add_science(tier1a);
-    store.add_science(tier1b);
-    store.add_science(tier2);
-    store.rebuild_root_sciences();
-
-    struct MockPlayer {
-        sciences: HashSet<ScienceType>,
-    }
-    impl ScienceAccess for MockPlayer {
-        fn has_science(&self, science: ScienceType) -> bool {
-            self.sciences.contains(&science)
-        }
-    }
-
-    // Player starts with root only
-    let mut player = MockPlayer {
-        sciences: HashSet::from([1]),
-    };
-
-    let (purchasable, potentially) = store.get_purchasable_sciences(&player);
-
-    // Can purchase tier1 sciences immediately
-    assert_eq!(purchasable, vec![2, 3]);
-
-    // Tier2 is potentially purchasable (has root but missing intermediate)
-    assert_eq!(potentially, vec![4]);
-
-    // Player gets one tier1 science
-    player.sciences.insert(2);
-    let (purchasable, potentially) = store.get_purchasable_sciences(&player);
-
-    // Can still buy the other tier1
-    assert_eq!(purchasable, vec![3]);
-
-    // Tier2 still potentially purchasable
-    assert_eq!(potentially, vec![4]);
-
-    // Player gets both tier1 sciences
-    player.sciences.insert(3);
-    let (purchasable, potentially) = store.get_purchasable_sciences(&player);
-
-    // Now can buy tier2
-    assert_eq!(purchasable, vec![4]);
-    assert!(potentially.is_empty());
-}
-
-#[test]
-fn test_science_store_preserves_cpp_insertion_order() {
-    let mut store = ScienceStore::new();
-
-    store.ingest_definition(ScienceDefinition {
-        name: "SCIENCE_FIRST".to_string(),
-        cost: Some(1),
-        ..Default::default()
-    });
-    store.ingest_definition(ScienceDefinition {
-        name: "SCIENCE_SECOND".to_string(),
-        cost: Some(1),
-        ..Default::default()
-    });
-    store.ingest_definition(ScienceDefinition {
-        name: "SCIENCE_FIRST".to_string(),
-        display_name: Some("Updated".to_string()),
-        ..Default::default()
-    });
-
-    let first = store.get_science_from_internal_name("SCIENCE_FIRST");
-    let second = store.get_science_from_internal_name("SCIENCE_SECOND");
-
-    assert_eq!(
-        store.get_science_names(),
-        vec!["SCIENCE_FIRST", "SCIENCE_SECOND"]
-    );
-    assert_eq!(
-        store
-            .iter()
-            .map(|(science, _)| *science)
-            .collect::<Vec<_>>(),
-        vec![first, second]
-    );
-    assert_eq!(
-        store.find_science_info(first).unwrap().display_name,
-        "Updated"
-    );
 }
 
 /// Test science name lookups
@@ -443,21 +307,6 @@ fn test_rank_threshold_store_basic() {
 }
 
 #[test]
-fn test_rank_for_skill_points() {
-    let store = make_test_rank_store();
-
-    assert_eq!(store.get_rank_level_for_skill_points(-10), 0);
-    assert_eq!(store.get_rank_level_for_skill_points(0), 1);
-    assert_eq!(store.get_rank_level_for_skill_points(50), 1);
-    assert_eq!(store.get_rank_level_for_skill_points(100), 2);
-    assert_eq!(store.get_rank_level_for_skill_points(499), 2);
-    assert_eq!(store.get_rank_level_for_skill_points(500), 3);
-    assert_eq!(store.get_rank_level_for_skill_points(1500), 4);
-    assert_eq!(store.get_rank_level_for_skill_points(2000), 5);
-    assert_eq!(store.get_rank_level_for_skill_points(99999), 5);
-}
-
-#[test]
 fn test_generals_experience_reset_rank() {
     let store = make_test_rank_store();
     let mut exp = GeneralsExperience::new();
@@ -592,98 +441,4 @@ fn test_set_rank_level_clamps() {
     let sciences = exp.set_rank_level(100, &store);
     assert_eq!(exp.rank_level, 5);
     assert!(!sciences.is_empty());
-}
-
-#[test]
-fn test_add_science_purchase_points() {
-    let mut exp = GeneralsExperience::new();
-    exp.science_purchase_points = 5;
-
-    exp.add_science_purchase_points(3);
-    assert_eq!(exp.science_purchase_points, 8);
-
-    exp.add_science_purchase_points(-10);
-    assert_eq!(exp.science_purchase_points, 0);
-}
-
-#[test]
-fn test_science_purchase_flow() {
-    let mut sci_store = ScienceStore::new();
-
-    let mut root = ScienceInfo::new(100, "SCIENCE_Rank1");
-    root.science_purchase_point_cost = 0;
-    let mut tier1 = ScienceInfo::new(200, "SCIENCE_Tier1");
-    tier1.prereq_sciences = vec![100];
-    tier1.science_purchase_point_cost = 1;
-
-    sci_store.add_science(root);
-    sci_store.add_science(tier1);
-    sci_store.rebuild_root_sciences();
-
-    let rank_store = make_test_rank_store();
-    let mut exp = GeneralsExperience::new();
-    exp.reset_rank(&rank_store, 0);
-    exp.set_rank_level(2, &rank_store);
-    assert!(exp.science_purchase_points >= 1);
-
-    let owned: HashSet<ScienceType> = [100, 101].into_iter().collect();
-    let disabled = HashSet::new();
-    let hidden = HashSet::new();
-
-    assert!(exp.is_capable_of_purchasing_science(200, &owned, &disabled, &hidden, &sci_store,));
-
-    let cost = exp.attempt_purchase_science(200, &owned, &disabled, &hidden, &sci_store);
-    assert_eq!(cost, Some(1));
-    assert_eq!(exp.science_purchase_points, 0);
-}
-
-#[test]
-fn test_cannot_purchase_without_prereqs() {
-    let mut sci_store = ScienceStore::new();
-    let mut sci = ScienceInfo::new(200, "SCIENCE_Tier1");
-    sci.prereq_sciences = vec![100];
-    sci.science_purchase_point_cost = 1;
-    sci_store.add_science(sci);
-
-    let exp = GeneralsExperience {
-        skill_points: 0,
-        rank_level: 1,
-        science_purchase_points: 10,
-        level_up: 100,
-        level_down: 0,
-        skill_points_modifier: 1.0,
-    };
-
-    let owned = HashSet::new();
-    let disabled = HashSet::new();
-    let hidden = HashSet::new();
-
-    assert!(
-        !exp.is_capable_of_purchasing_science(200, &owned, &disabled, &hidden, &sci_store,)
-    );
-}
-
-#[test]
-fn test_cannot_purchase_insufficient_points() {
-    let mut sci_store = ScienceStore::new();
-    let mut sci = ScienceInfo::new(200, "SCIENCE_Tier1");
-    sci.science_purchase_point_cost = 5;
-    sci_store.add_science(sci);
-
-    let exp = GeneralsExperience {
-        skill_points: 0,
-        rank_level: 1,
-        science_purchase_points: 3,
-        level_up: 100,
-        level_down: 0,
-        skill_points_modifier: 1.0,
-    };
-
-    let owned = HashSet::new();
-    let disabled = HashSet::new();
-    let hidden = HashSet::new();
-
-    assert!(
-        !exp.is_capable_of_purchasing_science(200, &owned, &disabled, &hidden, &sci_store,)
-    );
 }

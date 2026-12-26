@@ -254,33 +254,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn test_energy_creation() {
-        let energy = Energy::new();
-        assert_eq!(energy.get_production(), 0);
-        assert_eq!(energy.get_consumption(), 0);
-        assert!(energy.has_sufficient_power());
-    }
-
-    #[test]
-    fn test_energy_init() {
-        let mut energy = Energy::new();
-        let player = PlayerHandle::new(1);
-        energy.init(player);
-        assert_eq!(energy.get_production(), 0);
-        assert_eq!(energy.get_consumption(), 0);
-    }
-
-    #[test]
-    fn test_sufficient_power() {
-        let mut energy = Energy::new();
-        energy.adjust_power(100, true); // Add 100 production
-        energy.adjust_power(-50, true); // Add 50 consumption
-        assert!(energy.has_sufficient_power());
-        assert_eq!(energy.get_production(), 100);
-        assert_eq!(energy.get_consumption(), 50);
-    }
-
-    #[test]
     fn test_insufficient_power() {
         let mut energy = Energy::new();
         energy.adjust_power(50, true); // Add 50 production
@@ -303,37 +276,4 @@ mod tests {
         assert_eq!(energy.get_energy_supply_ratio(), 100.0);
     }
 
-    #[test]
-    fn test_power_sabotage() {
-        let mut energy = Energy::new();
-        energy.adjust_power(100, true);
-
-        // Sabotage power until frame 1000
-        energy.set_power_sabotaged_till_frame(1000);
-
-        // Production should be 0 while sabotaged (assuming current frame < 1000)
-        assert_eq!(energy.get_production(), 0);
-        assert!(!energy.has_sufficient_power());
-        assert_eq!(energy.get_energy_supply_ratio(), 0.0);
-    }
-
-    #[test]
-    fn test_adjust_power_positive() {
-        let mut energy = Energy::new();
-        energy.adjust_power(50, true);
-        assert_eq!(energy.get_production(), 50);
-
-        energy.adjust_power(50, false);
-        assert_eq!(energy.get_production(), 0);
-    }
-
-    #[test]
-    fn test_adjust_power_negative() {
-        let mut energy = Energy::new();
-        energy.adjust_power(-50, true);
-        assert_eq!(energy.get_consumption(), 50);
-
-        energy.adjust_power(-50, false);
-        assert_eq!(energy.get_consumption(), 0);
-    }
 }

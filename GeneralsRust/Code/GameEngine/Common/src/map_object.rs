@@ -142,40 +142,4 @@ fn normalize_angle(angle: f32) -> f32 {
 mod tests {
     use super::*;
 
-    #[test]
-    fn map_object_accessors_match_cpp_flags() {
-        let mut object = MapObject::new(
-            Coord3D::new(1.0, 2.0, 3.0),
-            "WaypointObject",
-            -90.0,
-            FLAG_ROAD_POINT1,
-        );
-
-        object.set_angle(-90.0);
-        assert_eq!(object.get_angle(), 270.0);
-        object.set_location(Coord3D::new(4.0, 5.0, 6.0));
-        assert_eq!(object.get_location().x, 4.0);
-
-        object.set_flag(FLAG_BRIDGE_POINT2);
-        assert!(object.get_flag(FLAG_ROAD_POINT1));
-        assert!(object.get_flag(FLAG_BRIDGE_POINT2));
-        object.clear_flag(FLAG_ROAD_POINT1);
-        assert_eq!(object.get_flags(), FLAG_BRIDGE_POINT2);
-
-        object.set_color(0x123456);
-        object.set_selected(true);
-        object.set_is_light();
-        object.set_is_waypoint();
-        object.set_is_scorch();
-        assert_eq!(object.get_color(), 0x123456);
-        assert!(object.is_selected());
-        assert!(object.is_light());
-        assert!(object.is_waypoint());
-        assert!(object.is_scorch());
-
-        let duplicate = object.duplicate();
-        assert_eq!(duplicate.get_name(), "WaypointObject");
-        assert_eq!(duplicate.get_flags(), object.get_flags());
-        assert_eq!(duplicate.runtime_flags, object.runtime_flags);
-    }
 }

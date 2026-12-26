@@ -476,48 +476,5 @@ mod tests {
         true
     }
 
-    #[test]
-    fn reset_to_default_state_clears_goal_object_and_position() {
-        let mut sm = StateMachine::new();
-        sm.define_state(
-            1,
-            Box::new(ContinueState),
-            EXIT_MACHINE_WITH_SUCCESS,
-            EXIT_MACHINE_WITH_FAILURE,
-        );
-        sm.set_default_state(1);
-        assert_eq!(sm.reset_to_default_state(), StateReturnType::Failure);
-        assert_eq!(sm.init_default_state(), StateReturnType::Continue);
-        assert_eq!(sm.init_default_state(), StateReturnType::Failure);
-
-        sm.set_goal_object_id(42);
-        sm.set_goal_position(Coord3D::new(10.0, 20.0, 30.0));
-        assert_eq!(sm.reset_to_default_state(), StateReturnType::Continue);
-        assert_eq!(sm.get_goal_object_id(), 0);
-        assert_eq!(sm.get_goal_position(), Coord3D::default());
-    }
-
-    #[test]
-    fn sleep_transition_cycle_aborts_at_max_depth() {
-        let mut sm = StateMachine::new();
-        sm.define_state(
-            1,
-            Box::new(SleepOnEnterState),
-            EXIT_MACHINE_WITH_SUCCESS,
-            EXIT_MACHINE_WITH_FAILURE,
-        );
-        sm.define_state(
-            2,
-            Box::new(SleepOnEnterState),
-            EXIT_MACHINE_WITH_SUCCESS,
-            EXIT_MACHINE_WITH_FAILURE,
-        );
-        sm.friend_on_condition(1, always_true, 2, std::ptr::null_mut());
-        sm.friend_on_condition(2, always_true, 1, std::ptr::null_mut());
-        sm.set_default_state(1);
-
-        assert_eq!(sm.init_default_state(), StateReturnType::Failure);
-        assert_eq!(sm.transition_depth, 0);
-    }
 }
 

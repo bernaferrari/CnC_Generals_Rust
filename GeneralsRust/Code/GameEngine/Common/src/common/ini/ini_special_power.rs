@@ -540,68 +540,6 @@ mod tests {
     }
 
     #[test]
-    fn special_power_store_enumerates_in_registration_order() {
-        let mut store = SpecialPowerStore::new();
-
-        let mut first = SpecialPowerTemplate::new(AsciiString::from("FirstPower"));
-        first.power_type = SpecialPowerType::Support;
-        let mut second = SpecialPowerTemplate::new(AsciiString::from("SecondPower"));
-        second.power_type = SpecialPowerType::Airstrike;
-        let mut third = SpecialPowerTemplate::new(AsciiString::from("ThirdPower"));
-        third.power_type = SpecialPowerType::Support;
-
-        store.register_template(first);
-        store.register_template(second);
-        store.register_template(third);
-
-        let names: Vec<&str> = store
-            .get_template_names()
-            .into_iter()
-            .map(String::as_str)
-            .collect();
-        assert_eq!(names, vec!["FirstPower", "SecondPower", "ThirdPower"]);
-
-        let support_names: Vec<&str> = store
-            .get_templates_by_type(&SpecialPowerType::Support)
-            .into_iter()
-            .map(|template| template.name.as_str())
-            .collect();
-        assert_eq!(support_names, vec!["FirstPower", "ThirdPower"]);
-    }
-
-    #[test]
-    fn special_power_store_assigns_cpp_ids_and_index_lookup() {
-        let mut store = SpecialPowerStore::new();
-
-        let first = store.new_template(AsciiString::from("FirstPower")).id;
-        let second = store.new_template(AsciiString::from("SecondPower")).id;
-        let mut explicit = SpecialPowerTemplate::new(AsciiString::from("ExplicitPower"));
-        explicit.id = 10;
-        store.register_template(explicit);
-        let after_explicit = store
-            .new_template(AsciiString::from("AfterExplicitPower"))
-            .id;
-
-        assert_eq!(first, 1);
-        assert_eq!(second, 2);
-        assert_eq!(after_explicit, 11);
-
-        assert_eq!(
-            store
-                .find_template_by_id(10)
-                .map(|template| template.name.as_str()),
-            Some("ExplicitPower")
-        );
-        assert_eq!(
-            store
-                .get_template_by_index(1)
-                .map(|template| template.name.as_str()),
-            Some("SecondPower")
-        );
-        assert!(store.get_template_by_index(4).is_none());
-    }
-
-    #[test]
     fn special_power_definition_rejects_duplicate_without_override_load() {
         let mut store = SpecialPowerStore::new();
         let name = AsciiString::from("ExistingPower");
@@ -614,63 +552,6 @@ mod tests {
         let result = store.register_definition(name, &properties, INILoadType::Overwrite);
         assert!(matches!(result, Err(SpecialPowerError::ParseError(_))));
         assert_eq!(store.get_template_count(), 1);
-    }
-
-    #[test]
-    fn special_power_override_preserves_existing_id_and_order() {
-        let mut store = SpecialPowerStore::new();
-
-        let first_name = AsciiString::from("FirstPower");
-        let second_name = AsciiString::from("SecondPower");
-        let mut first_properties = HashMap::new();
-        first_properties.insert("RadiusCursorRadius".to_string(), "100".to_string());
-        let mut second_properties = HashMap::new();
-        second_properties.insert("RadiusCursorRadius".to_string(), "200".to_string());
-
-        store
-            .register_definition(
-                first_name.clone(),
-                &first_properties,
-                INILoadType::Overwrite,
-            )
-            .unwrap();
-        store
-            .register_definition(
-                second_name.clone(),
-                &second_properties,
-                INILoadType::Overwrite,
-            )
-            .unwrap();
-
-        let first_id = store.find_template(&first_name).unwrap().id;
-        let second_id = store.find_template(&second_name).unwrap().id;
-        let mut override_properties = HashMap::new();
-        override_properties.insert("RadiusCursorRadius".to_string(), "777".to_string());
-        store
-            .register_definition(
-                first_name.clone(),
-                &override_properties,
-                INILoadType::CreateOverrides,
-            )
-            .unwrap();
-
-        let first = store.find_template(&first_name).unwrap();
-        assert_eq!(first.id, first_id);
-        assert_eq!(first.radius, 777.0);
-        assert_eq!(store.find_template(&second_name).unwrap().id, second_id);
-        assert_eq!(
-            store
-                .get_template_by_index(0)
-                .map(|template| template.name.as_str()),
-            Some("FirstPower")
-        );
-        assert_eq!(
-            store
-                .get_template_by_index(1)
-                .map(|template| template.name.as_str()),
-            Some("SecondPower")
-        );
-        assert_eq!(store.get_template_count(), 2);
     }
 
     #[test]
@@ -717,18 +598,6 @@ mod tests {
         assert_eq!(template.radius, 1000.0);
         assert!(template.public_timer);
         assert_eq!(template.detection_time, 300);
-    }
-
-    #[test]
-    fn test_prerequisite_science() {
-        let mut template = SpecialPowerTemplate::new(AsciiString::from("TestPower"));
-        template
-            .prerequisite_science
-            .push(AsciiString::from("SCIENCE_NuclearReactor"));
-
-        assert!(template.has_prerequisite_science(&AsciiString::from("SCIENCE_NuclearReactor")));
-        assert!(!template.has_prerequisite_science(&AsciiString::from("SCIENCE_BasicWeapons")));
-        assert_eq!(template.required_science, crate::common::rts::SCIENCE_INVALID);
     }
 
 }

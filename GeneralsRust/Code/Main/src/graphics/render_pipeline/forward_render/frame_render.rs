@@ -98,7 +98,7 @@ impl ForwardPass {
 
         // An occluded window must not fail the frame or present into a drawable
         // the compositor will not take.
-        let begin = std::time::Instant::now();
+        let begin = crate::platform::MonotonicInstant::now();
         if let Err(err) = self.renderer.begin_frame() {
             let message = err.to_string();
             if message.contains("surface occluded") || message.contains("surface timeout") {
@@ -641,7 +641,7 @@ impl ForwardPass {
             Ok(())
         };
 
-        let finish = std::time::Instant::now();
+        let finish = crate::platform::MonotonicInstant::now();
         // Scene effects finish on this frame, before its UI overlay and submission.
         #[cfg(feature = "game_client")]
         {

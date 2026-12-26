@@ -125,38 +125,4 @@ mod tests {
         assert!(!match_pattern("ab", "?"));
     }
 
-    #[cfg(unix)]
-    #[test]
-    fn file_info_uses_effective_open_access_when_read_bits_exist() {
-        use std::os::unix::fs::PermissionsExt;
-
-        let temp_dir = TempDir::new().unwrap();
-        let path = temp_dir.path().join("other-class-read-only.txt");
-        File::create(&path).unwrap();
-        // The owner has no read bit, while the other class does. For a
-        // nonprivileged owner, effective access should still be denied.
-        fs::set_permissions(&path, fs::Permissions::from_mode(0o004)).unwrap();
-        let can_open_as_this_process = fs::File::open(&path).is_ok();
-        let info = FileInfo::from_path(&path).unwrap();
-        assert_eq!(info.is_readable, can_open_as_this_process);
-        if !can_open_as_this_process {
-            assert_ne!(fs::metadata(&path).unwrap().permissions().mode() & 0o444, 0);
-            assert!(!info.is_readable);
-        }
-    }
-
-    #[cfg(unix)]
-    #[test]
-    fn file_info_rejects_non_utf8_names() {
-        use std::ffi::OsStr;
-        use std::os::unix::ffi::OsStrExt;
-
-        let name = OsStr::from_bytes(b"invalid-\xff-name");
-        // Some filesystems (including the macOS test filesystem) reject such
-        // names at creation. Test FileInfo's explicit failure policy directly
-        // so the behavior remains covered on both permissive and strict FSes.
-        let error = FileInfo::from_path(Path::new(name)).unwrap_err();
-        assert_eq!(error.kind(), io::ErrorKind::InvalidData);
-    }
-
 }

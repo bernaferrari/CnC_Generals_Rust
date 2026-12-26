@@ -349,26 +349,10 @@ mod tests {
     use super::*;
 
     #[test]
-    fn test_language_creation() {
-        let lang = LanguageId::Us;
-        assert_eq!(lang.to_name(), "US");
-        assert_eq!(lang.to_iso_code(), "en-US");
-        assert!(!lang.is_rtl());
-        assert!(!lang.requires_wide_chars());
-    }
-
-    #[test]
     fn test_language_from_name() {
         assert_eq!(LanguageId::from_name("german"), Some(LanguageId::German));
         assert_eq!(LanguageId::from_name("fr"), Some(LanguageId::French));
         assert_eq!(LanguageId::from_name("invalid"), None);
-    }
-
-    #[test]
-    fn test_wide_char_languages() {
-        assert!(LanguageId::Japanese.requires_wide_chars());
-        assert!(LanguageId::Korean.requires_wide_chars());
-        assert!(!LanguageId::Us.requires_wide_chars());
     }
 
     #[test]

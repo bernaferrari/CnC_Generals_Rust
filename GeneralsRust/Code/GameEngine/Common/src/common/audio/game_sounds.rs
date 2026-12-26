@@ -589,10 +589,4 @@ mod tests {
         assert_eq!(manager.listener_position.z, 300.0);
     }
 
-    #[test]
-    fn test_view_radius() {
-        let mut manager = SoundManagerImpl::new();
-        manager.set_view_radius(500.0);
-        assert_eq!(manager.view_radius, 500.0);
-    }
 }

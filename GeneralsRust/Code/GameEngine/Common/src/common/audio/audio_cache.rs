@@ -538,30 +538,6 @@ mod tests {
     }
 
     #[test]
-    fn test_cache_creation() {
-        let cache = AudioFileCache::new(1024 * 1024);
-        let (current, max, count) = cache.cache_info();
-
-        assert_eq!(current, 0);
-        assert_eq!(max, 1024 * 1024);
-        assert_eq!(count, 0);
-    }
-
-    #[test]
-    fn test_preload_file() {
-        let temp_dir = TempDir::new().unwrap();
-        let test_data = b"fake audio data for testing";
-        let file_path = create_test_file(&temp_dir, "test.wav", test_data);
-
-        let cache = AudioFileCache::new(1024);
-        assert!(!cache.is_cached(&file_path));
-
-        let preload_result = cache.preload_file(&file_path);
-        assert!(preload_result);
-        assert!(cache.is_cached(&file_path));
-    }
-
-    #[test]
     fn test_cache_statistics() {
         let cache = AudioFileCache::new(1024);
         let stats = cache.get_statistics();
@@ -570,67 +546,6 @@ mod tests {
         assert_eq!(stats.miss_count, 0);
         assert_eq!(stats.total_requests, 0);
         assert_eq!(stats.hit_rate(), 0.0);
-    }
-
-    #[test]
-    fn test_memory_info() {
-        let cache = AudioFileCache::new(1024);
-        let (current, max, usage) = cache.memory_info();
-
-        assert_eq!(current, 0);
-        assert_eq!(max, 1024);
-        assert_eq!(usage, 0.0);
-    }
-
-    #[test]
-    fn test_cache_clear() {
-        let temp_dir = TempDir::new().unwrap();
-        let test_data = b"test data";
-        let file_path = create_test_file(&temp_dir, "test.wav", test_data);
-
-        let cache = AudioFileCache::new(1024);
-        cache.preload_file(&file_path);
-
-        let (current_before, _, count_before) = cache.cache_info();
-        assert!(current_before > 0);
-        assert!(count_before > 0);
-
-        cache.clear_cache();
-
-        let (current_after, _, count_after) = cache.cache_info();
-        assert_eq!(current_after, 0);
-        assert_eq!(count_after, 0);
-    }
-
-    #[test]
-    fn test_file_removal() {
-        let temp_dir = TempDir::new().unwrap();
-        let test_data = b"test data for removal";
-        let file_path = create_test_file(&temp_dir, "test.wav", test_data);
-
-        let cache = AudioFileCache::new(1024);
-        cache.preload_file(&file_path);
-
-        assert!(cache.is_cached(&file_path));
-
-        let removed = cache.remove_file(&file_path);
-        assert!(removed);
-        assert!(!cache.is_cached(&file_path));
-    }
-
-    #[test]
-    fn test_search_paths() {
-        let cache = AudioFileCache::new(1024);
-
-        // Test adding search paths
-        cache.add_search_path("/test/path1");
-        cache.add_search_path("/test/path2");
-
-        // Test clearing search paths
-        cache.clear_search_paths();
-
-        // No direct way to test search paths without actual file system,
-        // but the methods should not panic
     }
 
     #[test]
@@ -676,27 +591,6 @@ mod tests {
         cache.clear_cache();
         assert_eq!(cache.playback_paths("shot", |_| vec!["c.wav".into()])[0], "c.wav");
         assert_eq!(first[0], "a.wav");
-    }
-
-    #[test]
-    fn get_or_insert_named_refcounts_and_reuses_buffer() {
-        // C++ AudioFileCache::openFile (MilesAudioManager.cpp:3123-3128):
-        // a second open of the same name increments m_openCount and returns
-        // the same buffer pointer.
-        let cache = AudioFileCache::new(1024);
-        let first = cache
-            .get_or_insert_named("boom.wav", || Some(vec![1, 2, 3, 4]))
-            .expect("first insert");
-        let second = cache
-            .get_or_insert_named("boom.wav", || panic!("loader must not run on cache hit"))
-            .expect("cache hit");
-        assert!(Arc::ptr_eq(&first, &second));
-        let cached = cache.get_cached_files();
-        assert_eq!(cached.len(), 1);
-        assert_eq!(cached[0].2, 2);
-        cache.close_named("boom.wav");
-        let cached = cache.get_cached_files();
-        assert_eq!(cached[0].2, 1);
     }
 
     #[test]

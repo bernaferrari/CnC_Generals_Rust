@@ -44,7 +44,7 @@ pub(crate) struct WorldStep {
     pub base: u32,
     pub epoch: u64,
     pub frame: u32,
-    pub completed: std::time::Instant,
+    pub completed: crate::platform::MonotonicInstant,
     pub changes: Vec<(InterpKey, Mat4)>,
 }
 
@@ -132,7 +132,7 @@ impl WorldStep {
             base: base.frame.0,
             epoch: logic.host_visual_world_epoch(),
             frame: logic.frame,
-            completed: std::time::Instant::now(),
+            completed: crate::platform::MonotonicInstant::now(),
             changes,
         }
     }

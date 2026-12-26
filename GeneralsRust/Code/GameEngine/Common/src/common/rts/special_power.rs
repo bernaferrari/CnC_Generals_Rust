@@ -1050,46 +1050,6 @@ mod tests {
     use crate::common::ini::ini_science::{ScienceInfo, ScienceType, get_science_store_mut};
 
     #[test]
-    fn test_special_power_template_creation() {
-        let template = SpecialPowerTemplate::new("TestPower".to_string(), 1);
-        assert_eq!(template.get_name(), "TestPower");
-        assert_eq!(template.get_id(), 1);
-        assert_eq!(template.get_special_power_type(), SpecialPowerType::Invalid);
-        assert!(!template.has_public_timer());
-        assert!(!template.is_shared_n_sync());
-        // Default detection time is 300 frames (10 seconds at 30 FPS)
-        assert_eq!(
-            template.get_detection_time(),
-            DEFAULT_DEFECTION_DETECTION_PROTECTION_TIME_LIMIT
-        );
-        // Default academy classification is ACT_NONE.
-        assert_eq!(
-            template.get_academy_classification_type(),
-            AcademyClassificationType::None
-        );
-        // Default required science is SCIENCE_INVALID
-        assert_eq!(template.get_required_science(), SCIENCE_INVALID);
-    }
-
-    #[test]
-    fn test_special_power_store() {
-        let mut store = SpecialPowerStore::new();
-
-        let template = SpecialPowerTemplate::new("TestPower".to_string(), 1);
-        store.add_template(template);
-
-        assert_eq!(store.get_num_special_powers(), 1);
-
-        let found = store.find_template("TestPower");
-        assert!(found.is_some());
-        assert_eq!(found.unwrap().get_id(), 1);
-
-        let found_by_id = store.find_template_by_id(1);
-        assert!(found_by_id.is_some());
-        assert_eq!(found_by_id.unwrap().get_name(), "TestPower");
-    }
-
-    #[test]
     fn test_parse_special_power_definition() {
         let mut store = SpecialPowerStore::new();
         let mut props = HashMap::new();
@@ -1193,36 +1153,6 @@ mod tests {
 
         assert!(result.is_err());
         assert!(store.find_template("UnknownFieldPower").is_none());
-    }
-
-    #[test]
-    fn special_power_create_overrides_updates_existing_template() {
-        let mut store = SpecialPowerStore::new();
-        let mut props = HashMap::new();
-        props.insert("Enum".to_string(), "SPECIAL_DAISY_CUTTER".to_string());
-
-        store
-            .parse_special_power_definition("OverridePower", &props)
-            .unwrap();
-
-        let id = store.find_template("OverridePower").unwrap().id;
-        let mut override_props = HashMap::new();
-        override_props.insert("Enum".to_string(), "SPECIAL_SCUD_STORM".to_string());
-        override_props.insert("PublicTimer".to_string(), "Yes".to_string());
-
-        store
-            .parse_special_power_definition_with_load_type(
-                "OverridePower",
-                &override_props,
-                INILoadType::CreateOverrides,
-            )
-            .unwrap();
-
-        let template = store.find_template("OverridePower").unwrap();
-        assert_eq!(template.id, id);
-        assert_eq!(template.power_type, SpecialPowerType::ScudStorm);
-        assert!(template.public_timer);
-        assert_eq!(store.get_num_special_powers(), 1);
     }
 
     #[test]

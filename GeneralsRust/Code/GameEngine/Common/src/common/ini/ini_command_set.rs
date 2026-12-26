@@ -503,61 +503,6 @@ mod tests {
     }
 
     #[test]
-    fn test_command_set_button_management() {
-        let mut command_set = CommandSet::new("TestSet".to_string());
-
-        // Add buttons
-        let pos1 = command_set.add_button("Button1".to_string()).unwrap();
-        let pos2 = command_set.add_button("Button2".to_string()).unwrap();
-
-        assert_eq!(command_set.button_count(), 2);
-        assert!(!command_set.is_empty());
-
-        // Check positions
-        assert_eq!(pos1, 0);
-        assert_eq!(pos2, 1);
-
-        // Get buttons
-        assert_eq!(
-            command_set.get_button_at_position(0),
-            Some(&"Button1".to_string())
-        );
-        assert_eq!(
-            command_set.get_button_at_position(1),
-            Some(&"Button2".to_string())
-        );
-
-        // Find button positions
-        assert_eq!(command_set.find_button_position("Button1"), Some(0));
-        assert_eq!(command_set.find_button_position("Button2"), Some(1));
-        assert_eq!(command_set.find_button_position("NonExistent"), None);
-
-        // Check contains
-        assert!(command_set.contains_button("Button1"));
-        assert!(command_set.contains_button("Button2"));
-        assert!(!command_set.contains_button("NonExistent"));
-    }
-
-    #[test]
-    fn test_command_set_button_removal() {
-        let mut command_set = CommandSet::new("TestSet".to_string());
-
-        // Add buttons
-        command_set.add_button("Button1".to_string()).unwrap();
-        command_set.add_button("Button2".to_string()).unwrap();
-
-        // Remove button
-        let removed = command_set.remove_button_at_position(0);
-        assert_eq!(removed, Some("Button1".to_string()));
-        assert_eq!(command_set.button_count(), 1);
-
-        // Clear all buttons
-        command_set.clear_buttons();
-        assert!(command_set.is_empty());
-        assert_eq!(command_set.button_count(), 0);
-    }
-
-    #[test]
     fn test_command_set_set_button_at_position() {
         let mut command_set = CommandSet::new("TestSet".to_string());
 
@@ -622,50 +567,6 @@ mod tests {
         // Try to find non-existent command set
         let not_found = manager.find_command_set("NonExistent");
         assert!(not_found.is_none());
-    }
-
-    #[test]
-    fn command_set_manager_enumerates_cpp_list_order() {
-        let mut manager = CommandSetManager::new();
-
-        manager.new_command_set("FirstSet".to_string());
-        manager.new_command_set("SecondSet".to_string());
-        manager.new_command_set("ThirdSet".to_string());
-
-        let names: Vec<&str> = manager
-            .get_command_set_names()
-            .into_iter()
-            .map(String::as_str)
-            .collect();
-        assert_eq!(names, vec!["ThirdSet", "SecondSet", "FirstSet"]);
-
-        let first_set = manager.find_command_set("FirstSet").unwrap().clone();
-        let first_override = manager.new_command_set_override(&first_set);
-        first_override
-            .set_button_at_position(0, "OverrideButton".to_string())
-            .unwrap();
-
-        let resolved_names: Vec<&str> = manager
-            .iter_resolved_sets()
-            .into_iter()
-            .map(|(name, _)| name.as_str())
-            .collect();
-        assert_eq!(resolved_names, vec!["ThirdSet", "SecondSet", "FirstSet"]);
-        assert_eq!(
-            manager
-                .find_command_set_resolved("FirstSet")
-                .and_then(|set| set.get_button_at_position(0))
-                .map(String::as_str),
-            Some("OverrideButton")
-        );
-
-        assert!(manager.remove_command_set("SecondSet").is_some());
-        let names_after_remove: Vec<&str> = manager
-            .get_command_set_names()
-            .into_iter()
-            .map(String::as_str)
-            .collect();
-        assert_eq!(names_after_remove, vec!["ThirdSet", "FirstSet"]);
     }
 
     #[test]

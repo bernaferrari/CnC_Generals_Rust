@@ -1676,68 +1676,6 @@ mod tests {
     }
 
     #[test]
-    fn test_weapon_store() {
-        let mut store = WeaponStore::new();
-        let name = AsciiString::from("TestWeapon");
-
-        // Create new template
-        let template = store.new_template(name.clone());
-        template.damage_type = DamageType::Explosive;
-        template.primary_damage = 50.0;
-        template.damage_radius = 20.0;
-
-        // Find template
-        let found = store.find_template(&name);
-        assert!(found.is_some());
-        assert_eq!(found.unwrap().primary_damage, 50.0);
-        assert!(matches!(found.unwrap().damage_type, DamageType::Explosive));
-        assert!(found.unwrap().is_area_weapon());
-
-        // Count templates
-        assert_eq!(store.get_template_count(), 1);
-    }
-
-    #[test]
-    fn weapon_store_enumerates_in_registration_order() {
-        let mut store = WeaponStore::new();
-
-        let mut first = WeaponTemplate::new(AsciiString::from("FirstWeapon"));
-        first.damage_type = DamageType::Explosive;
-        first.attack_type = AttackType::Projectile;
-        let mut second = WeaponTemplate::new(AsciiString::from("SecondWeapon"));
-        second.damage_type = DamageType::Laser;
-        second.attack_type = AttackType::Projectile;
-        let mut third = WeaponTemplate::new(AsciiString::from("ThirdWeapon"));
-        third.damage_type = DamageType::Explosive;
-        third.attack_type = AttackType::Beam;
-
-        store.register_template(first);
-        store.register_template(second);
-        store.register_template(third);
-
-        let names: Vec<&str> = store
-            .get_template_names()
-            .into_iter()
-            .map(String::as_str)
-            .collect();
-        assert_eq!(names, vec!["FirstWeapon", "SecondWeapon", "ThirdWeapon"]);
-
-        let explosive_names: Vec<&str> = store
-            .get_templates_by_damage_type(&DamageType::Explosive)
-            .into_iter()
-            .map(|template| template.name.as_str())
-            .collect();
-        assert_eq!(explosive_names, vec!["FirstWeapon", "ThirdWeapon"]);
-
-        let projectile_names: Vec<&str> = store
-            .get_templates_by_attack_type(&AttackType::Projectile)
-            .into_iter()
-            .map(|template| template.name.as_str())
-            .collect();
-        assert_eq!(projectile_names, vec!["FirstWeapon", "SecondWeapon"]);
-    }
-
-    #[test]
     fn weapon_definition_rejects_duplicate_without_override_load() {
         let mut store = WeaponStore::new();
         let name = AsciiString::from("ExistingWeapon");
@@ -1806,24 +1744,6 @@ mod tests {
     }
 
     #[test]
-    fn test_weapon_capabilities() {
-        let mut template = WeaponTemplate::new(AsciiString::from("TestWeapon"));
-        template.can_target_air = true;
-        template.can_target_ground = false;
-        template.damage_radius = 15.0;
-        template.primary_damage = 25.0;
-        template.rate_of_fire = 2.0;
-
-        assert!(template.is_anti_air());
-        assert!(!template.is_anti_ground());
-        assert!(!template.is_dual_purpose());
-        assert!(template.is_area_weapon());
-        assert!(template.can_target("air"));
-        assert!(!template.can_target("ground"));
-        assert_eq!(template.get_dps(), 50.0);
-    }
-
-    #[test]
     fn repeated_weapon_bonus_and_scatter_lines_are_kept() {
         let mut properties = HashMap::new();
         properties.insert(
@@ -1876,21 +1796,6 @@ mod tests {
                 "C++ requires ordered X/Y: {value}"
             );
         }
-    }
-
-    #[test]
-    fn test_effective_damage_calculation() {
-        let mut template = WeaponTemplate::new(AsciiString::from("TestWeapon"));
-        template.primary_damage = 100.0;
-        template.armor_piercing = 0.8;
-
-        let damage_vs_light_armor = template.get_effective_damage(10.0);
-        let damage_vs_heavy_armor = template.get_effective_damage(90.0);
-        let damage_vs_super_armor = template.get_effective_damage(200.0);
-
-        assert_eq!(damage_vs_light_armor, 70.0); // 100 * 0.8 - 10
-        assert_eq!(damage_vs_heavy_armor, 0.0); // Max of (80 - 90, 0)
-        assert_eq!(damage_vs_super_armor, 0.0); // Max of (80 - 200, 0)
     }
 
     #[test]

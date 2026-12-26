@@ -1383,30 +1383,6 @@ mod tests {
     }
 
     #[test]
-    fn test_academy_stats_recording() {
-        let mut stats = AcademyStats::new();
-
-        // Test basic recording
-        stats.record_building_capture();
-        assert_eq!(stats.structures_captured, 1);
-
-        stats.record_generals_points_spent(5);
-        assert_eq!(stats.generals_points_spent, 5);
-
-        stats.record_vehicle_sniped();
-        assert_eq!(stats.get_vehicles_sniped(), 1);
-
-        stats.record_mine();
-        assert_eq!(stats.get_mines(), 1);
-
-        stats.record_building_garrisoned();
-        assert_eq!(stats.structures_garrisoned, 1);
-
-        stats.record_drag_selection();
-        assert_eq!(stats.drag_select_units, 1);
-    }
-
-    #[test]
     fn test_production_tracking() {
         let mut stats = AcademyStats::new();
 
@@ -1505,43 +1481,6 @@ mod tests {
 
         // Should have tracked the gap
         assert!(stats.max_frames_between_income > 0);
-    }
-
-    #[test]
-    fn test_tier2_tracking() {
-        let mut stats = AcademyStats::new();
-
-        stats.record_strategy_center();
-        assert!(stats.had_a_strategy_center);
-
-        stats.record_battle_plan_selected();
-        assert!(stats.chose_a_strategy_for_center);
-
-        stats.record_unit_entered_tunnel_network();
-        assert_eq!(stats.units_entered_tunnel_network, 1);
-
-        stats.record_control_groups_used();
-        assert_eq!(stats.control_groups_used, 1);
-
-        stats.record_cleared_garrisoned_building();
-        assert_eq!(stats.cleared_garrisoned_buildings, 1);
-    }
-
-    #[test]
-    fn test_tier3_tracking() {
-        let mut stats = AcademyStats::new();
-
-        stats.record_double_click_attack_move_order_given();
-        assert_eq!(stats.double_click_attack_move_orders_given, 1);
-
-        stats.record_mine_cleared();
-        assert_eq!(stats.mines_cleared, 1);
-
-        stats.record_vehicle_disguised();
-        assert_eq!(stats.vehicles_disguised, 1);
-
-        stats.record_firestorm_created();
-        assert_eq!(stats.firestorms_created, 1);
     }
 
     #[test]

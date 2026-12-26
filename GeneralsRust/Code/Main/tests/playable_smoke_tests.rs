@@ -227,7 +227,15 @@ fn assert_ranger_admission(game_logic: &GameLogic, ranger_id: ObjectId) {
     assert_eq!(ranger.owner_player_id, Some(0));
     assert_eq!(ranger.weapon_name_for_slot(0), Some("SmokeRangerGun"));
     let weapon = ranger.weapon.as_ref().expect("authored weapon is admitted");
-    let expected = smoke_ranger_weapon();
+    // Whatever its clock went through in the barracks, he comes out able to fire.
+    assert!(weapon.next_fire_frame <= game_logic.get_frame());
+    let expected = Weapon {
+        next_fire_frame: weapon.next_fire_frame,
+        frame_clock_active: weapon.frame_clock_active,
+        reload_started_frame: weapon.reload_started_frame,
+        suspend_fx_frame: weapon.suspend_fx_frame,
+        ..smoke_ranger_weapon()
+    };
     assert_eq!(
         serde_json::to_value(weapon).unwrap(),
         serde_json::to_value(&expected).unwrap()

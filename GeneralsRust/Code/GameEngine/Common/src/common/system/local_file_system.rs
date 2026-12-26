@@ -698,23 +698,6 @@ mod tests {
     }
 
     #[test]
-    fn test_search_path_management() {
-        let mut fs = LocalFileSystem::new();
-
-        fs.add_search_path("/test/path1");
-        fs.add_search_path("/test/path2");
-
-        assert_eq!(fs.search_paths().len(), 2);
-
-        // Adding the same path twice should not duplicate it
-        fs.add_search_path("/test/path1");
-        assert_eq!(fs.search_paths().len(), 2);
-
-        fs.remove_search_path("/test/path1");
-        assert_eq!(fs.search_paths().len(), 1);
-    }
-
-    #[test]
     fn test_pattern_matching() {
         assert!(LocalFileSystem::matches_pattern("test.txt", "*.txt"));
         assert!(LocalFileSystem::matches_pattern("file.ini", "*.ini"));

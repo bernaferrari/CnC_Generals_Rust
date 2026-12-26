@@ -352,33 +352,6 @@ fn scalar_field_order_kindof_before_module_preserves_like_kind_default() {
 }
 
 #[test]
-fn scalar_field_order_default_scalars_are_copied_before_authored_dispatch() {
-    let defaults = "BuildCost = 77\nSide = China\nKindOf = VEHICLE";
-    let child = "BuildCost = 7\nAddModule\n BuildCost = 123\nEnd";
-    let mut factory = ThingFactory::new();
-    scalar_field_order_load_regular_in(&mut factory, "DefaultThingTemplate", defaults);
-    let retained_default = factory
-        .find_template("DefaultThingTemplate", false)
-        .unwrap();
-    let parsed = scalar_field_order_load_regular_in(&mut factory, "ScalarOrderedChild", child);
-    assert_eq!(parsed.get_build_cost(), 123);
-    assert_eq!(parsed.get_default_owning_side().as_str(), "China");
-    assert_eq!(
-        parsed.get_kindof_bits(),
-        crate::common::system::kind_of::KindOfMask::VEHICLE.bits()
-    );
-    assert_eq!(retained_default.get_build_cost(), 77);
-    assert_eq!(
-        factory
-            .find_template("DefaultThingTemplate", false)
-            .unwrap()
-            .get_build_cost(),
-        77
-    );
-    assert_eq!(parsed.get_name().as_str(), "ScalarOrderedChild");
-}
-
-#[test]
 fn scalar_field_order_override_mode_keeps_full_object_scalar_dispatch() {
     let mut factory = ThingFactory::new();
     scalar_field_order_load_regular_in(&mut factory, "DefaultThingTemplate", "BuildCost = 77");

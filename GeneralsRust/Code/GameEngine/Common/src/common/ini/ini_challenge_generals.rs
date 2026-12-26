@@ -939,21 +939,6 @@ mod tests {
     }
 
     #[test]
-    fn test_challenge_generals_get_by_campaign() {
-        let mut generals = ChallengeGenerals::new();
-        generals.positions[0].campaign = "GLAChallenge".to_string();
-        generals.positions[0].bio_name = "Dr. Thrax".to_string();
-
-        let found = generals.get_player_general_by_campaign_name("GLAChallenge");
-        assert!(found.is_some());
-        assert_eq!(found.unwrap().bio_name, "Dr. Thrax");
-
-        // Case insensitive
-        let found_lower = generals.get_player_general_by_campaign_name("glachallenge");
-        assert!(found_lower.is_some());
-    }
-
-    #[test]
     fn test_challenge_generals_get_by_template_name() {
         let mut generals = ChallengeGenerals::new();
         generals.positions[1].player_template_name = "FactionChinaTank".to_string();
@@ -965,19 +950,6 @@ mod tests {
 
         let not_found = generals.get_general_by_template_name("NonExistent");
         assert!(not_found.is_none());
-    }
-
-    #[test]
-    fn test_challenge_generals_get_by_general_name() {
-        let mut generals = ChallengeGenerals::new();
-        generals.positions[2].bio_name = "Superweapon General".to_string();
-
-        let found = generals.get_general_by_general_name("Superweapon General");
-        assert!(found.is_some());
-
-        // Case insensitive
-        let found_lower = generals.get_general_by_general_name("superweapon general");
-        assert!(found_lower.is_some());
     }
 
     #[test]

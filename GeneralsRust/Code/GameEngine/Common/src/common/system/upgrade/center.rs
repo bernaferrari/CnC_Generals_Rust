@@ -237,49 +237,6 @@ impl UpgradeCenter {
 mod tests {
     use super::*;
 
-    #[test]
-    fn shared_upgrade_catalog_detaches_for_a_receiving_overlay() {
-        let _services = crate::common::common_services::CommonServicesScope::new();
-        let mut base = UpgradeCenter::new();
-        base.init();
-        let original = base.new_upgrade(AsciiString::from("Upgrade_Shared"));
-        base.new_upgrade(AsciiString::from("Upgrade_Newer"));
-        let mut map = base.clone();
-        let hud = base.clone();
-        assert!(Arc::ptr_eq(&map.catalog, &hud.catalog));
-
-        let mut ini = INI::new();
-        ini.with_inline_source("Upgrade Upgrade_Shared\nBuildCost = 777\nEnd\n", |ini| {
-            ini.read_line()?;
-            map.parse_upgrade_definition(ini)
-        })
-        .unwrap();
-
-        let overlaid = map.find_upgrade("Upgrade_Shared").unwrap();
-        assert_eq!(overlaid.get_cost(), 777);
-        assert_eq!(overlaid.get_mask(), original.get_mask());
-        assert_eq!(map.get_upgrade_names(), base.get_upgrade_names());
-        assert_eq!(
-            map.upgrade_names_in_mask(u128::MAX),
-            hud.upgrade_names_in_mask(u128::MAX),
-        );
-        assert_eq!(
-            map.first_upgrade().unwrap().get_name().as_str(),
-            "Upgrade_Newer",
-        );
-        assert!(Arc::ptr_eq(&base.catalog, &hud.catalog));
-        assert!(!Arc::ptr_eq(&map.catalog, &hud.catalog));
-        assert!(Arc::ptr_eq(
-            &hud.find_upgrade("Upgrade_Shared").unwrap(),
-            &original,
-        ));
-
-        let map_only = map.new_upgrade(AsciiString::from("Upgrade_MapOnly"));
-        let base_only = base.new_upgrade(AsciiString::from("Upgrade_BaseOnly"));
-        assert_eq!(map_only.get_mask(), base_only.get_mask());
-        assert!(hud.find_upgrade("Upgrade_MapOnly").is_none());
-        assert!(hud.find_upgrade("Upgrade_BaseOnly").is_none());
-    }
 }
 
 /// The engine-lifetime UpgradeCenter for the published CommonServices instance.

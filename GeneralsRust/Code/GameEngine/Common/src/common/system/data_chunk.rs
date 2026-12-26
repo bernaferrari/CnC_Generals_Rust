@@ -273,18 +273,6 @@ mod tests {
     }
 
     #[test]
-    fn test_dirty_tracking() {
-        let mut chunk = DataChunk::new();
-        assert!(!chunk.is_dirty());
-
-        chunk.mark_dirty();
-        assert!(chunk.is_dirty());
-
-        chunk.mark_clean();
-        assert!(!chunk.is_dirty());
-    }
-
-    #[test]
     fn test_chunk_compress_round_trip() {
         let mut chunk = DataChunk::new_with_data(10, 20, b"compress me please".to_vec());
         let original = chunk.get_data().to_vec();

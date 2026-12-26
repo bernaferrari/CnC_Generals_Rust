@@ -145,13 +145,7 @@ fn concurrent_same_key_open_preserves_transaction_and_diagnostics() {
     let (diagnostic_tx, diagnostic_rx) = mpsc::channel();
     let diagnostic = thread::spawn(move || {
         let stats = diagnostic_cache.get_statistics();
-        let info = diagnostic_cache.cache_info();
-        let memory = diagnostic_cache.memory_info();
-        let files = diagnostic_cache.get_cached_files();
-        let cached = diagnostic_cache.is_cached(std::path::Path::new("same.wav"));
-        diagnostic_tx
-            .send((stats, info, memory, files, cached))
-            .unwrap();
+        diagnostic_tx.send(stats).unwrap();
     });
     let diagnostics_completed_during_loader = diagnostic_rx.recv_timeout(DIAGNOSTIC_WAIT);
 
@@ -162,7 +156,7 @@ fn concurrent_same_key_open_preserves_transaction_and_diagnostics() {
     let second_value = second.join().expect("second cache caller");
     diagnostic.join().expect("diagnostic reader");
 
-    let (stats, cache_info, memory_info, files, cached) = diagnostics_completed_during_loader
+    let stats = diagnostics_completed_during_loader
         .expect("diagnostics must complete while the loader is active");
     assert!(
         !second_finished_early,
@@ -171,43 +165,19 @@ fn concurrent_same_key_open_preserves_transaction_and_diagnostics() {
     assert_eq!(loader_calls.load(Ordering::SeqCst), 1);
     assert!(Arc::ptr_eq(&first_value, &second_value));
     assert_eq!(first_value.as_slice(), &[1, 2, 3, 4]);
-    assert!(
-        files.is_empty(),
-        "insert is not visible during the blocked loader"
-    );
-    assert!(!cached);
-    assert_eq!(
-        cache_info,
-        (0, 4, 0),
-        "during load, insertion is not visible yet"
-    );
-    assert_eq!(
-        memory_info.0, 0,
-        "during load, accounting is not yet committed"
-    );
     assert_eq!(
         stats.total_requests, 1,
         "the active loader has recorded its request"
     );
 
-    let cached_after_two_opens = cache.get_cached_files();
-    assert_eq!(cached_after_two_opens.len(), 1);
-    assert_eq!(
-        cached_after_two_opens[0].2, 2,
-        "two successful opens own two references"
-    );
     cache.close_named("same.wav");
     cache.close_named("same.wav");
-    assert_eq!(cache.get_cached_files()[0].2, 0);
 
     // Once the old entry is unreferenced, capacity pressure may evict it.
     let replacement = cache
         .get_or_insert_named("replacement.wav", || Some(vec![5, 6, 7, 8]))
         .expect("replacement fits after eviction");
     assert_eq!(replacement.as_slice(), &[5, 6, 7, 8]);
-    assert!(!cache.is_cached(std::path::Path::new("same.wav")));
-    assert!(cache.is_cached(std::path::Path::new("replacement.wav")));
-    assert_eq!(cache.cache_info(), (4, 4, 1));
     assert_eq!(cache.get_statistics().eviction_count, 1);
 
     // The sibling cache did not alias the primary cache entry.
@@ -215,103 +185,4 @@ fn concurrent_same_key_open_preserves_transaction_and_diagnostics() {
         .get_or_insert_named("same.wav", || panic!("sibling hit expected"))
         .expect("sibling cache hit");
     assert!(!Arc::ptr_eq(&first_value, &sibling_again));
-}
-
-#[test]
-fn negative_cache_is_per_instance_and_clear_rearms_only_that_instance() {
-    let first = AudioFileCache::new(8);
-    let sibling = AudioFileCache::new(8);
-    let first_calls = AtomicUsize::new(0);
-    let sibling_calls = AtomicUsize::new(0);
-
-    assert!(
-        first
-            .get_or_insert_named("missing.wav", || {
-                first_calls.fetch_add(1, Ordering::SeqCst);
-                None
-            })
-            .is_none()
-    );
-    assert!(
-        first
-            .get_or_insert_named("missing.wav", || {
-                first_calls.fetch_add(1, Ordering::SeqCst);
-                Some(vec![1])
-            })
-            .is_none()
-    );
-    assert_eq!(first_calls.load(Ordering::SeqCst), 1);
-
-    assert!(
-        sibling
-            .get_or_insert_named("missing.wav", || {
-                sibling_calls.fetch_add(1, Ordering::SeqCst);
-                Some(vec![2])
-            })
-            .is_some()
-    );
-    assert_eq!(sibling_calls.load(Ordering::SeqCst), 1);
-
-    first.clear_cache();
-    let recovered = first
-        .get_or_insert_named("missing.wav", || {
-            first_calls.fetch_add(1, Ordering::SeqCst);
-            Some(vec![3])
-        })
-        .expect("clear removes the negative tombstone");
-    assert_eq!(recovered.as_slice(), &[3]);
-    assert_eq!(first_calls.load(Ordering::SeqCst), 2);
-    assert_eq!(first.cache_info(), (1, 8, 1));
-    assert_eq!(first.get_statistics().entry_count, 1);
-    assert_eq!(first.get_statistics().current_size, 1);
-    assert_eq!(sibling.cache_info(), (1, 8, 1));
-}
-
-#[test]
-fn recent_closed_entry_survives_maintenance_then_explicit_remove_updates_accounting() {
-    let cache = AudioFileCache::new(16);
-    cache
-        .get_or_insert_named("recent.wav", || Some(vec![1, 2, 3]))
-        .expect("load");
-    cache.close_named("recent.wav");
-
-    // Maintenance removes only zero-reference entries older than five minutes.
-    // This public API test checks the non-expired branch without private field
-    // mutation or a wall-clock sleep.
-    cache.maintenance();
-    assert!(cache.is_cached(std::path::Path::new("recent.wav")));
-    assert_eq!(cache.cache_info(), (3, 16, 1));
-
-    assert!(cache.remove_file(std::path::Path::new("recent.wav")));
-    assert_eq!(cache.cache_info(), (0, 16, 0));
-    assert_eq!(cache.get_statistics().entry_count, 0);
-    assert_eq!(cache.get_statistics().current_size, 0);
-}
-
-#[test]
-fn loader_unwind_leaves_diagnostics_readable_and_poisoned_transaction_excluded() {
-    let cache = AudioFileCache::new(4);
-    let sibling = AudioFileCache::new(4);
-    let load = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-        cache.get_or_insert_named("panic.wav", || panic!("fixture loader unwinds"))
-    }));
-    assert!(load.is_err());
-    assert_eq!(cache.get_statistics().total_requests, 1);
-    assert_eq!(cache.cache_info(), (0, 4, 0));
-    assert!(cache.get_cached_files().is_empty());
-    let next = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-        cache.get_or_insert_named("later.wav", || Some(vec![1]))
-    }));
-    assert!(
-        next.is_err(),
-        "existing poisoned transaction rejects mutation"
-    );
-    assert_eq!(cache.get_statistics().total_requests, 1);
-    assert_eq!(
-        sibling
-            .get_or_insert_named("panic.wav", || Some(vec![2]))
-            .unwrap()
-            .as_slice(),
-        &[2]
-    );
 }

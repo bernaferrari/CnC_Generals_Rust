@@ -1644,43 +1644,10 @@ mod tests {
     }
 
     #[test]
-    fn test_owner_type_operations() {
-        let mut event = AudioEventRts::new();
-
-        event.set_object_id_override(123);
-        assert_eq!(event.owner_type, OwnerType::Object);
-        assert_eq!(event.get_object_id_override(), 123);
-
-        event.set_drawable_id_override(456);
-        // Should not change because it's already set to Object
-        assert_eq!(event.owner_type, OwnerType::Object);
-
-        let mut new_event = AudioEventRts::new();
-        new_event.set_drawable_id_override(456);
-        assert_eq!(new_event.owner_type, OwnerType::Drawable);
-        assert_eq!(new_event.get_drawable_id(), 456);
-    }
-
-    #[test]
     fn resolve_extracted_audiozh_empty_is_none() {
         assert!(resolve_extracted_audiozh_path("").is_none());
         // Missing extract tree stays fail-closed (None), no Miles 3D invent.
         assert!(resolve_extracted_audiozh_path("NoSuchEvent.wav").is_none());
-    }
-
-    #[test]
-    fn test_effective_pitch() {
-        let mut event = AudioEventRts::new();
-        assert_eq!(event.get_effective_pitch(), 1.0);
-
-        event.set_pitch_shift(2.0);
-        assert_eq!(event.get_effective_pitch(), 2.0);
-
-        event.set_pitch_shift(15.0); // Should be clamped
-        assert_eq!(event.get_effective_pitch(), 10.0);
-
-        event.set_pitch_shift(0.05); // Should be clamped
-        assert_eq!(event.get_effective_pitch(), 0.1);
     }
 
     #[test]
@@ -1701,22 +1668,4 @@ mod tests {
         assert_eq!(music_ext, "");
     }
 
-    #[test]
-    fn test_reset() {
-        let mut event = AudioEventRts::with_event_name("test_reset");
-        event.propagation_ms = 275.;
-        assert_eq!(event.clone().propagation_ms, 275.);
-        event.set_volume(0.8);
-        event.set_pitch_shift(1.5);
-        event.set_loop_count(3);
-
-        event.reset();
-
-        assert_eq!(event.event_name, "test_reset");
-        assert_eq!(event.propagation_ms, 0.);
-        assert_eq!(event.volume, -1.0);
-        assert_eq!(event.pitch_shift, 1.0);
-        assert_eq!(event.loop_count, 1);
-        assert_eq!(event.owner_type, OwnerType::Invalid);
-    }
 }

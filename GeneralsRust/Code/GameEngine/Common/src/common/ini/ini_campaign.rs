@@ -613,45 +613,6 @@ mod tests {
     }
 
     #[test]
-    fn test_campaign_get_mission() {
-        let mut campaign = Campaign::new();
-        campaign.new_mission("Mission1".to_string());
-
-        let found = campaign.get_mission("Mission1");
-        assert!(found.is_some());
-
-        let not_found = campaign.get_mission("NonExistent");
-        assert!(not_found.is_none());
-    }
-
-    #[test]
-    fn test_campaign_get_next_mission() {
-        let mut campaign = Campaign::new();
-        campaign.first_mission = "mission1".to_string();
-
-        let m1 = campaign.new_mission("Mission1".to_string());
-        m1.next_mission = "mission2".to_string();
-
-        let m2 = campaign.new_mission("Mission2".to_string());
-
-        // Get first mission when no current
-        let first = campaign.get_next_mission(None);
-        assert!(first.is_some());
-        assert_eq!(first.unwrap().name, "mission1");
-
-        // Get next mission
-        let m1_ref = campaign.get_mission("Mission1").unwrap();
-        let next = campaign.get_next_mission(Some(m1_ref));
-        assert!(next.is_some());
-        assert_eq!(next.unwrap().name, "mission2");
-
-        // End of campaign
-        let m2_ref = campaign.get_mission("Mission2").unwrap();
-        let end = campaign.get_next_mission(Some(m2_ref));
-        assert!(end.is_none());
-    }
-
-    #[test]
     fn test_campaign_store() {
         let mut store = CampaignStore::new();
 

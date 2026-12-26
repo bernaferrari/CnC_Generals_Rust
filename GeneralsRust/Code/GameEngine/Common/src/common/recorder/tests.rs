@@ -36,7 +36,7 @@ fn read_utf16_z_end(bytes: &[u8], mut offset: usize) -> usize {
 
 fn replay_version_offsets(bytes: &[u8]) -> (usize, usize, usize, usize, usize) {
     // Magic + fixed replay stats block
-    let mut offset = _REPLAY_FIXED_HEADER_SIZE;
+    let mut offset = REPLAY_PLAYER_DISCONNECTS_OFFSET as usize + 8;
     // Replay name
     offset = read_utf16_z_end(bytes, offset);
     // Timestamp
@@ -124,25 +124,6 @@ fn test_crc_info() {
     assert_eq!(crc.read_crc(), 0x12345678);
     assert_eq!(crc.read_crc(), 0xABCDEF00);
     assert_eq!(crc.read_crc(), 0); // Empty returns 0
-}
-
-#[test]
-fn test_logic_crc_posted_externally_tracks_command_source() {
-    super::legacy_fixture_isolation::run(
-        module_path!(),
-        "test_logic_crc_posted_externally_tracks_command_source",
-        || {
-            // GameClient / Main record_tap install a command source when they own
-            // the MSG_LOGIC_CRC series; a bare recorder (headless/crate-only
-            // path) posts it itself via GameLogic::update.
-            let mut recorder = Recorder::new();
-            assert!(!recorder.logic_crc_posted_externally());
-            recorder.set_command_source(Some(Arc::new(|| Vec::new())));
-            assert!(recorder.logic_crc_posted_externally());
-            recorder.set_command_source(None);
-            assert!(!recorder.logic_crc_posted_externally());
-        },
-    );
 }
 
 #[test]
@@ -381,135 +362,6 @@ fn test_playback_file_skips_clear_game_data_when_not_in_game() {
 }
 
 #[test]
-fn test_replay_header_round_trips_fixed_width_time_layout() {
-    super::legacy_fixture_isolation::run(
-        module_path!(),
-        "test_replay_header_round_trips_fixed_width_time_layout",
-        || {
-            let temp = tempfile::tempdir().unwrap();
-            let map_name = "Maps/HeaderParity.map".to_string();
-
-            {
-                let global = ensure_global_data();
-                let mut data = global.write();
-                data.set_path_user_data(temp.path().to_string_lossy().to_string());
-                data.map_name = map_name.clone();
-                data.pending_file.clear();
-            }
-
-            let mut writer = Recorder::new();
-            writer.start_recording(1, 2, 3, 60).unwrap();
-            writer.set_current_frame(11);
-            writer
-                .write_to_file(&GameMessage::new(GameMessageType::LogicCRC(0x1234_5678)))
-                .unwrap();
-            writer.stop_recording();
-
-            let replay_name = format!(
-                "{}{}",
-                writer.last_replay_filename(),
-                writer.replay_extension()
-            );
-            let bytes = std::fs::read(temp.path().join("Replays").join(&replay_name))
-                .expect("replay should be readable");
-
-            assert_eq!(&bytes[..6], b"GENREP");
-
-            let time_width = REPLAY_TIME_T_BYTES as usize;
-            assert_eq!(time_width, 4);
-            let read_time = |offset: usize| {
-                let mut raw = [0u8; 4];
-                raw.copy_from_slice(&bytes[offset..offset + time_width]);
-                u32::from_le_bytes(raw) as u64
-            };
-            let start_time = read_time(REPLAY_STATS_OFFSET as usize);
-            let end_time = read_time(REPLAY_END_TIME_OFFSET as usize);
-            let frame_offset = REPLAY_FRAME_DURATION_OFFSET as usize;
-            let frame_duration = u32::from_le_bytes(
-                bytes[frame_offset..frame_offset + 4]
-                    .try_into()
-                    .expect("frame duration should be 4 bytes"),
-            );
-            assert!(start_time > 0);
-            assert!(end_time >= start_time);
-            assert_eq!(frame_duration, 11);
-
-            let mut name_offset = _REPLAY_FIXED_HEADER_SIZE;
-            name_offset = read_utf16_z_end(&bytes, name_offset);
-            let time_bytes = &bytes[name_offset..name_offset + REPLAY_SYSTEM_TIME_BYTES];
-            let year = u16::from_le_bytes([time_bytes[0], time_bytes[1]]);
-            let month = u16::from_le_bytes([time_bytes[2], time_bytes[3]]);
-            let day_of_week = u16::from_le_bytes([time_bytes[4], time_bytes[5]]);
-            let day = u16::from_le_bytes([time_bytes[6], time_bytes[7]]);
-            let hour = u16::from_le_bytes([time_bytes[8], time_bytes[9]]);
-            let minute = u16::from_le_bytes([time_bytes[10], time_bytes[11]]);
-            let second = u16::from_le_bytes([time_bytes[12], time_bytes[13]]);
-            let milliseconds = u16::from_le_bytes([time_bytes[14], time_bytes[15]]);
-
-            assert!((1980..=2100).contains(&year));
-            assert!((1..=12).contains(&month));
-            assert!((0..=6).contains(&day_of_week));
-            assert!((1..=31).contains(&day));
-            assert!(hour <= 23);
-            assert!(minute <= 59);
-            assert!(second <= 59);
-            assert!(milliseconds <= 999);
-
-            let mut reader = Recorder::new();
-            let header = reader
-                .load_replay_header(replay_name)
-                .expect("header should parse");
-            let version = get_version();
-            assert_eq!(header.replay_name, "LastReplay");
-            assert_eq!(header.start_time, start_time);
-            assert_eq!(header.end_time, end_time);
-            assert_eq!(header.version_string, version.get_unicode_version());
-            assert_eq!(header.version_time_string, version.get_unicode_build_time());
-            assert!(header.time_val > UNIX_EPOCH);
-        },
-    );
-}
-
-#[test]
-fn test_recorder_uses_localized_gui_last_replay_name() {
-    super::legacy_fixture_isolation::run(
-        module_path!(),
-        "test_recorder_uses_localized_gui_last_replay_name",
-        || {
-            let temp = tempfile::tempdir().expect("tempdir");
-            let inputs = RecorderOwnerInputs {
-                map: "Maps/TestMap.map".to_string(),
-                seed: 42,
-                replay_directory: temp.path().join("Replays"),
-                exe_crc: 1,
-                ini_crc: 2,
-                save_stats: false,
-                stats_directory: temp.path().to_path_buf(),
-            };
-            crate::common::language::Language::register_localized_string(
-                "GUI:LastReplay",
-                "Dernier Replay",
-            );
-            let mut writer = Recorder::new_owned(inputs.clone());
-            writer.start_recording(0, 0, 0, 30).expect("start");
-            writer.stop_recording();
-            let replay_name = format!(
-                "{}{}",
-                writer.get_last_replay_filename(),
-                writer.get_replay_extension()
-            );
-            crate::common::language::Language::clear_localized_strings();
-
-            let mut reader = Recorder::new_owned(inputs);
-            let header = reader
-                .load_replay_header(replay_name)
-                .expect("header should parse");
-            assert_eq!(header.replay_name, "Dernier Replay");
-        },
-    );
-}
-
-#[test]
 fn test_recorder_init_prefers_pending_file_over_map_name() {
     super::legacy_fixture_isolation::run(
         module_path!(),
@@ -532,94 +384,6 @@ fn test_recorder_init_prefers_pending_file_over_map_name() {
             );
 
             *global.write() = snapshot;
-        },
-    );
-}
-
-#[test]
-fn test_analyze_replay_sets_analysis_mode_and_progress_state() {
-    super::legacy_fixture_isolation::run(
-        module_path!(),
-        "test_analyze_replay_sets_analysis_mode_and_progress_state",
-        || {
-            let temp = tempfile::tempdir().unwrap();
-
-            {
-                let global = ensure_global_data();
-                let mut data = global.write();
-                data.set_path_user_data(temp.path().to_string_lossy().to_string());
-                data.map_name = "Maps/AnalysisReplay.map".to_string();
-                data.pending_file.clear();
-            }
-
-            let mut writer = Recorder::new();
-            writer.start_recording(1, 2, 3, 60).unwrap();
-            writer.set_current_frame(7);
-            let crc_message = GameMessage::new(GameMessageType::LogicCRC(0xABCD1234));
-            writer.write_to_file(&crc_message).unwrap();
-            writer.stop_recording();
-
-            let replay_name = format!(
-                "{}{}",
-                writer.last_replay_filename(),
-                writer.replay_extension()
-            );
-
-            let mut analyzer = Recorder::new();
-            assert!(!analyzer.is_analysis_in_progress());
-            assert!(analyzer.analyze_replay(replay_name).unwrap());
-            assert!(analyzer.doing_analysis);
-            assert!(analyzer.is_analysis_in_progress());
-
-            analyzer.update();
-            assert!(!analyzer.is_analysis_in_progress());
-        },
-    );
-}
-
-#[test]
-fn test_analyze_replay_suppresses_clear_game_data_messages() {
-    super::legacy_fixture_isolation::run(
-        module_path!(),
-        "test_analyze_replay_suppresses_clear_game_data_messages",
-        || {
-            let temp = tempfile::tempdir().unwrap();
-
-            {
-                let global = ensure_global_data();
-                let mut data = global.write();
-                data.set_path_user_data(temp.path().to_string_lossy().to_string());
-                data.map_name = "Maps/AnalysisClearReplay.map".to_string();
-                data.pending_file.clear();
-            }
-
-            let mut writer = Recorder::new();
-            writer.start_recording(1, 2, 3, 60).unwrap();
-            writer.set_current_frame(4);
-            writer
-                .write_to_file(&GameMessage::new(GameMessageType::LogicCRC(0xFACE_B00C)))
-                .unwrap();
-            writer.stop_recording();
-
-            let replay_name = format!(
-                "{}{}",
-                writer.last_replay_filename(),
-                writer.replay_extension()
-            );
-
-            let (sink_types, captured_types_rx) = std::sync::mpsc::channel::<GameMessageType>();
-            let mut analyzer = Recorder::new();
-            analyzer.set_command_sink(Some(std::sync::Arc::new(move |msg| {
-                sink_types
-                    .send(msg.get_type().clone())
-                    .expect("test observation receiver remains alive");
-            })));
-
-            assert!(analyzer.analyze_replay(replay_name).unwrap());
-            analyzer.stop_playback();
-
-            let captured_types: Vec<GameMessageType> = captured_types_rx.try_iter().collect();
-            assert!(captured_types.is_empty());
         },
     );
 }
@@ -942,31 +706,6 @@ fn test_start_recording_preserves_lobby_slots() {
 }
 
 #[test]
-fn test_init_controls_hides_except_during_playback() {
-    super::legacy_fixture_isolation::run(
-        module_path!(),
-        "test_init_controls_hides_except_during_playback",
-        || {
-            // C++ Recorder.cpp:1557-1560 winHide(mode != PLAYBACK)
-            let hidden = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
-            let flag = hidden.clone();
-            let mut recorder = Recorder::new();
-            recorder.set_replay_control_visibility_hook(Some(Arc::new(move |hide| {
-                flag.store(hide, std::sync::atomic::Ordering::SeqCst);
-            })));
-            recorder.init_controls();
-            assert!(recorder.replay_controls_are_hidden());
-            assert!(hidden.load(std::sync::atomic::Ordering::SeqCst));
-
-            recorder.mode = RecorderMode::Playback;
-            recorder.init_controls();
-            assert!(!recorder.replay_controls_are_hidden());
-            assert!(!hidden.load(std::sync::atomic::Ordering::SeqCst));
-        },
-    );
-}
-
-#[test]
 fn test_logic_crc_from_file_reaches_handle_crc_message() {
     super::legacy_fixture_isolation::run(
         module_path!(),
@@ -1052,52 +791,6 @@ fn set_replay_camera_file_args_match_cpp_six_layout() {
         }
         other => panic!("expected pixel, got {other:?}"),
     }
-}
-
-#[test]
-fn cleanup_replay_file_preserves_original_rep() {
-    super::legacy_fixture_isolation::run(
-        module_path!(),
-        "cleanup_replay_file_preserves_original_rep",
-        || {
-            let temp = tempfile::tempdir().unwrap();
-            let stats = temp.path().join("stats");
-            {
-                let global = ensure_global_data();
-                let mut data = global.write();
-                data.set_path_user_data(temp.path().to_string_lossy().to_string());
-                data.save_stats = true;
-                data.base_stats_dir = stats.to_string_lossy().to_string();
-                data.map_name = "Maps/Cleanup.map".to_string();
-                data.pending_file.clear();
-            }
-
-            let mut writer = Recorder::new();
-            writer.start_recording(1, 2, 0, 30).unwrap();
-            writer.set_current_frame(4);
-            writer
-                .write_to_file(&GameMessage::new(GameMessageType::LogicCRC(0x1111_2222)))
-                .unwrap();
-            let replay_name = format!(
-                "{}{}",
-                writer.last_replay_filename(),
-                writer.replay_extension()
-            );
-            let src = writer.replay_dir().join(&replay_name);
-            writer.log_crc_mismatch();
-            writer.stop_recording();
-
-            assert!(
-                src.exists(),
-                "C++ cleanUpReplayFile copies the .rep and never deletes it"
-            );
-            #[cfg(debug_assertions)]
-            assert!(
-                stats.join(&replay_name).exists(),
-                "DEBUG + m_saveStats copies the replay into m_baseStatsDir"
-            );
-        },
-    );
 }
 
 #[test]

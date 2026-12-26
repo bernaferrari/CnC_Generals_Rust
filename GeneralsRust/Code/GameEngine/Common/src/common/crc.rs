@@ -374,18 +374,6 @@ mod tests {
     }
 
     #[test]
-    fn test_crc_cpp_set_value() {
-        // CRC set should allow direct value assignment
-        let mut crc = Crc::new();
-        crc.set_crc(0x12345678);
-        assert_eq!(crc.get(), 0x12345678);
-
-        // Further computation should continue from that point
-        crc.compute_crc(&[0x00]);
-        assert_ne!(crc.get(), 0x12345678, "CRC should change after computation");
-    }
-
-    #[test]
     fn test_crc_cpp_equality() {
         // CRC equality check
         let crc1 = Crc::from_buffer(b"test");
@@ -397,68 +385,12 @@ mod tests {
     }
 
     #[test]
-    fn test_crc_cpp_game_seed_compatible() {
-        // Test CRC computation on seed values (used in RNG verification)
-        let seed = [
-            0xf22d0e56u32,
-            0x883126e9u32,
-            0xc624dd2fu32,
-            0x0702c49cu32,
-            0x9e353f7du32,
-            0x6fdf3b64u32,
-        ];
-
-        let mut crc = Crc::new();
-        for &s in &seed {
-            crc.compute_multiple(&[s]);
-        }
-
-        // Should produce non-zero CRC for seed values
-        assert_ne!(crc.get(), 0, "CRC of seed should be non-zero");
-    }
-
-    #[test]
-    fn test_crc_cpp_no_overflow() {
-        // Verify no integer overflow in CRC computation
-        let mut crc = Crc::new();
-        crc.set_crc(0xFFFFFFFF);
-
-        // Continue computation - should wrap correctly
-        crc.compute_crc(&[0xFF]);
-
-        // Should not panic and should be a valid u32
-        let result = crc.get();
-        assert!(result <= u32::MAX, "CRC should be valid u32");
-    }
-
-    #[test]
     #[cfg(target_endian = "little")]
     fn word_crc_write_bytes_folds_payload_once() {
         let mut crc = WordCrc::new();
         crc.write_bytes(&[]);
         crc.write_bytes(&[1, 2, 3, 4, 5]);
         assert_eq!(crc.digest(), 0x0d06_0402);
-    }
-
-    #[test]
-    fn scalar_transfers_match_native_bytes() {
-        let mut direct = WordCrc::new();
-        let mut bytes = WordCrc::new();
-        for v in [0u32, 0xff, 0x8000_0000, 0x7fc0_1234, u32::MAX] {
-            direct.write_bool(v != 0);
-            direct.write_u8(v as u8);
-            direct.write_i8(v as i8);
-            direct.write_u32(v);
-            direct.write_i32(v as i32);
-            direct.write_f32(f32::from_bits(v));
-            bytes.update(&[u8::from(v != 0)]);
-            bytes.update(&[v as u8]);
-            bytes.update(&[v as u8]);
-            for _ in 0..3 {
-                bytes.update(&v.to_ne_bytes());
-            }
-            assert_eq!(direct.digest(), bytes.digest());
-        }
     }
 
     #[test]

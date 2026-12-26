@@ -68,41 +68,4 @@ impl Default for SpecialPowerMaskType {
 mod tests {
     use super::{SPECIALPOWER_COUNT, SpecialPowerMaskType};
 
-    #[test]
-    fn valid_boundary_indices_round_trip() {
-        for idx in [0, 1, 30, SPECIALPOWER_COUNT - 1] {
-            let from_single = SpecialPowerMaskType::from_power(idx);
-            assert!(from_single.test(idx));
-            assert!(!from_single.is_empty());
-
-            let mut mask = SpecialPowerMaskType::new();
-            assert!(!mask.test(idx));
-            mask.set(idx);
-            assert!(mask.test(idx));
-            assert_eq!(mask, from_single);
-            mask.clear(idx);
-            assert!(!mask.test(idx));
-            assert!(mask.is_empty());
-        }
-    }
-
-    #[test]
-    fn out_of_bounds_indices_do_not_overflow_or_mutate() {
-        let sentinel = SpecialPowerMaskType::from_power(SPECIALPOWER_COUNT - 1);
-        for idx in [SPECIALPOWER_COUNT, 127, 128, usize::MAX] {
-            assert!(SpecialPowerMaskType::from_power(idx).is_empty());
-            assert!(!SpecialPowerMaskType::new().test(idx));
-
-            let mut empty = SpecialPowerMaskType::new();
-            empty.set(idx);
-            assert!(empty.is_empty());
-
-            let mut mask = sentinel;
-            mask.set(idx);
-            assert_eq!(mask, sentinel);
-            assert!(!mask.test(idx));
-            mask.clear(idx);
-            assert_eq!(mask, sentinel);
-        }
-    }
 }

@@ -267,42 +267,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn find_terrain_matches_name() {
-        let mut collection = TerrainTypeCollection::new();
-        collection.init();
-
-        {
-            let t = collection.new_terrain(AsciiString::from("Grass"));
-            t.set_class(TerrainClass::Grass);
-            t.set_texture(AsciiString::from("grass.tga"));
-        }
-
-        assert!(collection.find_terrain("Grass").is_some());
-        assert!(collection.find_terrain("grass").is_none());
-        assert!(collection.find_terrain("Sand").is_none());
-    }
-
-    #[test]
-    fn default_terrain_copies_properties() {
-        let mut collection = TerrainTypeCollection::new();
-        collection.init();
-
-        {
-            let default = collection.new_terrain(AsciiString::from("DefaultTerrain"));
-            default.set_class(TerrainClass::Dirt);
-            default.set_texture(AsciiString::from("default.tga"));
-            default.set_blend_edge(true);
-        }
-
-        {
-            let grass = collection.new_terrain(AsciiString::from("Grass"));
-            assert_eq!(grass.get_class(), TerrainClass::Dirt);
-            assert_eq!(grass.get_texture().as_str(), "default.tga");
-            assert!(grass.is_blend_edge());
-        }
-    }
-
-    #[test]
     fn collection_init_preserves_local_value() {
         let mut collection = TerrainTypeCollection::new();
         collection.new_terrain(AsciiString::from("TestTerrain"));

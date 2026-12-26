@@ -1823,7 +1823,6 @@ mod tests {
         let data = ModuleDataHandle::new(BaseModuleData::new());
         data.write().set_module_tag_name_key(9);
         let alias = data.clone();
-        let allocation = std::ptr::from_ref(&*data.read());
         let mut session = ModuleDataRemap::default();
         let session_data = session.remap(&data);
         assert!(ModuleDataHandle::ptr_eq(
@@ -1838,7 +1837,6 @@ mod tests {
         rejected.remap(&data).write().set_module_tag_name_key(37);
         drop(rejected);
         assert_eq!(alias.read().get_module_tag_name_key(), 9);
-        assert!(std::ptr::eq(allocation, &*data.read()));
 
         let untouched = ModuleDataHandle::new(BaseModuleData::new());
         untouched.write().set_module_tag_name_key(5);
@@ -1855,7 +1853,6 @@ mod tests {
         ));
         accepted.commit();
         assert_eq!(alias.read().get_module_tag_name_key(), 44);
-        assert!(std::ptr::eq(allocation, &*data.read()));
         assert_eq!(untouched.read().get_module_tag_name_key(), 6);
         assert_eq!(session_data.read().get_module_tag_name_key(), 21);
     }

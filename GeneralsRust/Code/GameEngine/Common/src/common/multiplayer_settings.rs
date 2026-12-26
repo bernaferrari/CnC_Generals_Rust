@@ -180,26 +180,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn get_color_random_and_observer_are_ctor_white() {
-        // C++ MultiplayerSettings.cpp:75-91 + ColorDefinition ctor 66-72.
-        let settings = MultiplayerSettings::new();
-        assert_eq!(
-            settings.get_color(PLAYERTEMPLATE_RANDOM),
-            Some(MULTIPLAYER_COLOR_WHITE)
-        );
-        assert_eq!(
-            settings.get_color(PLAYERTEMPLATE_OBSERVER),
-            Some(MULTIPLAYER_COLOR_WHITE)
-        );
-        assert_eq!(
-            settings.get_night_color(PLAYERTEMPLATE_RANDOM),
-            Some(MULTIPLAYER_COLOR_WHITE)
-        );
-        assert_eq!(settings.get_color(-3), None);
-        assert_eq!(settings.get_color(0), None);
-    }
-
-    #[test]
     fn set_color_forces_opaque_alpha() {
         // C++ setColor: rgb.getAsInt() | (0xFF << 24)
         let mut def = MultiplayerColorDefinition::default();

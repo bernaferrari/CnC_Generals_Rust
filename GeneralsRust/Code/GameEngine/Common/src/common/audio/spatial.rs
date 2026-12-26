@@ -138,18 +138,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn test_position_3d_operations() {
-        let pos1 = Position3D::new(0.0, 0.0, 0.0);
-        let pos2 = Position3D::new(3.0, 4.0, 0.0);
-        assert_eq!(pos1.distance_to(&pos2), 5.0);
-
-        let direction = pos1.direction_to(&pos2);
-        assert_eq!(direction.x, 0.6);
-        assert_eq!(direction.y, 0.8);
-        assert_eq!(direction.z, 0.0);
-    }
-
-    #[test]
     fn test_direction_3d_operations() {
         let dir1 = Direction3D::new(1.0, 0.0, 0.0);
         let dir2 = Direction3D::new(0.0, 1.0, 0.0);

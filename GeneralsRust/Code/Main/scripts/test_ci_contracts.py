@@ -136,7 +136,7 @@ class NonNetworkCiContracts(unittest.TestCase):
             ),
             "Run containing WinMain startup tests on Windows": (
                 "win_main::tests::",
-                "4",
+                "5",
             ),
         }
         for name, (arguments, count) in expected.items():

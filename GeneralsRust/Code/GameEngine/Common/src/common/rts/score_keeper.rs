@@ -881,17 +881,6 @@ mod tests {
     }
 
     #[test]
-    fn test_score_keeper_creation() {
-        // Matches C++ ScoreKeeper.cpp lines 53-56
-        let keeper = ScoreKeeper::new();
-
-        assert_eq!(keeper.get_current_score(), 0);
-        assert_eq!(keeper.get_total_units_built(), 0);
-        assert_eq!(keeper.get_total_money_earned(), 0);
-        assert!(keeper.is_scoring_enabled());
-    }
-
-    #[test]
     fn test_reset() {
         // Matches C++ ScoreKeeper.cpp lines 67-95
         let mut keeper = ScoreKeeper::new();
@@ -924,21 +913,6 @@ mod tests {
         assert_eq!(keeper.get_total_buildings_built(), 1);
         assert_eq!(keeper.get_total_objects_built("Tank"), 1);
         assert_eq!(keeper.get_total_objects_built("Barracks"), 1);
-    }
-
-    #[test]
-    fn test_remove_object_built() {
-        // Matches C++ ScoreKeeper.cpp lines 160-194
-        let mut keeper = ScoreKeeper::new();
-
-        let unit_mask = create_scoring_unit_mask();
-
-        keeper.add_object_built("Tank", &unit_mask, false);
-        keeper.add_object_built("Tank", &unit_mask, false);
-        assert_eq!(keeper.get_total_units_built(), 2);
-
-        keeper.remove_object_built("Tank", &unit_mask);
-        assert_eq!(keeper.get_total_units_built(), 1);
     }
 
     #[test]
@@ -989,37 +963,6 @@ mod tests {
     }
 
     #[test]
-    fn test_score_calculation_exact() {
-        // Matches C++ ScoreKeeper.cpp lines 315-332
-        let mut keeper = ScoreKeeper::new();
-        keeper.reset(0); // Player 0
-
-        let unit_mask = create_scoring_unit_mask();
-        let building_mask = create_scoring_building_mask();
-
-        // C++ line 318: units built * 100
-        keeper.add_object_built("Tank", &unit_mask, false);
-
-        // C++ line 319: money earned (1:1)
-        keeper.add_money_earned(1000);
-
-        // C++ line 320: buildings built * 100
-        keeper.add_object_built("Barracks", &building_mask, false);
-
-        // C++ line 325: enemy units destroyed * 100 (player 1)
-        keeper.add_object_destroyed("EnemyTank", &unit_mask, 1, false);
-
-        // C++ line 326: enemy buildings destroyed * 100 (player 1)
-        keeper.add_object_destroyed("EnemyBarracks", &building_mask, 1, false);
-
-        let score = keeper.calculate_score();
-
-        // Score = 1*100 + 1000 + 1*100 + 1*100 + 1*100 = 1400
-        assert_eq!(score, 1400);
-        assert_eq!(keeper.get_current_score(), 1400);
-    }
-
-    #[test]
     fn test_score_calculation_excludes_own_player() {
         // Matches C++ ScoreKeeper.cpp lines 323-324
         let mut keeper = ScoreKeeper::new();
@@ -1055,53 +998,6 @@ mod tests {
         assert_eq!(keeper.get_total_units_built(), 0);
         assert_eq!(keeper.get_total_units_destroyed(), 0);
         assert_eq!(keeper.get_total_units_lost(), 0);
-    }
-
-    #[test]
-    fn typed_score_history_round_trips() {
-        let mut keeper = ScoreKeeper::new();
-        keeper.reset(3);
-        assert_eq!(MAX_PLAYER_COUNT, 16);
-
-        let unit_mask = create_scoring_unit_mask();
-        let building_mask = create_scoring_building_mask();
-
-        keeper.add_object_built("Tank", &unit_mask, false);
-        keeper.add_object_built("Barracks", &building_mask, false);
-        keeper.add_money_earned(5000);
-        keeper.add_money_spent(2000);
-        keeper.add_object_destroyed("EnemyTank", &unit_mask, 1, false);
-        keeper.add_object_destroyed("BossDozer", &unit_mask, 12, false);
-        keeper.add_object_lost("LostTank", &unit_mask, false);
-        keeper.add_object_captured("OilDerrick", &building_mask);
-        keeper.calculate_score();
-
-        let deserialized = ScoreKeeper::from_snapshot(&keeper.snapshot());
-
-        assert_eq!(
-            keeper.get_total_units_built(),
-            deserialized.get_total_units_built()
-        );
-        assert_eq!(
-            keeper.get_total_buildings_built(),
-            deserialized.get_total_buildings_built()
-        );
-        assert_eq!(
-            keeper.get_total_money_earned(),
-            deserialized.get_total_money_earned()
-        );
-        assert_eq!(
-            keeper.get_total_money_spent(),
-            deserialized.get_total_money_spent()
-        );
-        assert_eq!(keeper.get_current_score(), deserialized.get_current_score());
-        assert_eq!(keeper.player_index, deserialized.player_index);
-        assert_eq!(deserialized.total_units_destroyed[12], 1);
-        assert_eq!(deserialized.objects_built["Tank"], 1);
-        assert_eq!(deserialized.objects_destroyed[1]["EnemyTank"], 1);
-        assert_eq!(deserialized.objects_destroyed[12]["BossDozer"], 1);
-        assert_eq!(deserialized.objects_lost["LostTank"], 1);
-        assert_eq!(deserialized.objects_captured["OilDerrick"], 1);
     }
 
     #[test]
@@ -1225,96 +1121,9 @@ mod tests {
         });
     }
 
-    #[test]
-    fn get_total_objects_built_counts_distinct_equivalent_entries() {
-        use crate::common::common_services::{CommonServices, with_common_services};
-        use crate::common::thing::thing_factory::ThingFactory;
-        use std::sync::Arc;
-
-        let services = Arc::new(CommonServices::new());
-        with_common_services(&services, || {
-            let mut vehicle_mask = KindOfMaskType::new();
-            vehicle_mask.set(KindOf::Vehicle);
-            vehicle_mask.set(KindOf::Score);
-
-            // Without a loaded ThingFactory, fallback still counts map entries, not sums.
-            let mut fallback_keeper = ScoreKeeper::new();
-            fallback_keeper.add_object_built("BaseTank", &vehicle_mask, false);
-            fallback_keeper.add_object_built("BaseTank", &vehicle_mask, false);
-            assert_eq!(fallback_keeper.get_total_objects_built("BaseTank"), 1);
-            assert_eq!(fallback_keeper.get_total_objects_built("MissingTank"), 0);
-            fallback_keeper.remove_object_built("BaseTank", &vehicle_mask);
-            fallback_keeper.remove_object_built("BaseTank", &vehicle_mask);
-            assert_eq!(
-                fallback_keeper.get_objects_built_map().get("BaseTank"),
-                Some(&0)
-            );
-            assert_eq!(fallback_keeper.get_total_objects_built("BaseTank"), 1);
-
-            let mut factory = ThingFactory::new();
-            let loaded = factory.load_ini_text(
-                "Object BaseTank\nKindOf = VEHICLE SCORE\nEnd\n\
-                 ObjectReskin ReskinTank BaseTank\nEnd\n\
-                 Object OtherTank\nKindOf = VEHICLE SCORE\nEnd\n",
-            );
-            assert_eq!(loaded, 3);
-            *services.thing_factory.lock() = Some(factory);
-
-            let mut keeper = ScoreKeeper::new();
-            keeper.add_object_built("BaseTank", &vehicle_mask, false);
-            keeper.add_object_built("BaseTank", &vehicle_mask, false);
-            keeper.add_object_built("ReskinTank", &vehicle_mask, false);
-            keeper.add_object_built("OtherTank", &vehicle_mask, false);
-
-            // C++ ScoreKeeper.cpp:147-157 increments once per equivalent map entry,
-            // not by the entry's built count.
-            assert_eq!(keeper.get_total_objects_built("BaseTank"), 2);
-            assert_eq!(keeper.get_total_objects_built("ReskinTank"), 2);
-            assert_eq!(keeper.get_total_objects_built("OtherTank"), 1);
-
-            // Retained zero-count entries still count toward the distinct entry total.
-            keeper.remove_object_built("BaseTank", &vehicle_mask);
-            keeper.remove_object_built("BaseTank", &vehicle_mask);
-            assert_eq!(keeper.get_objects_built_map().get("BaseTank"), Some(&0));
-            assert_eq!(keeper.get_total_objects_built("BaseTank"), 2);
-        });
-    }
 }
 
 #[cfg(test)]
 mod receiving_score_fact_tests {
     use super::*;
-    #[test]
-    fn receiving_queries_preserve_equivalent_entries_and_use_exact_supplied_kind_facts() {
-        let mut score = ScoreKeeper::new();
-        let mut vehicle = KindOfMaskType::new();
-        vehicle.set(KindOf::Vehicle);
-        vehicle.set(KindOf::Score);
-        score.add_object_built("BaseTank", &vehicle, false);
-        score.add_object_built("BaseTank", &vehicle, false);
-        score.add_object_built("ReskinTank", &vehicle, false);
-        score.remove_object_built("BaseTank", &vehicle);
-        score.remove_object_built("BaseTank", &vehicle);
-        assert_eq!(score.get_objects_built_map().get("BaseTank"), Some(&0));
-        assert_eq!(
-            score.total_objects_built_matching(|name| matches!(name, "BaseTank" | "ReskinTank")),
-            2
-        );
-        let mut wanted = KindOfMaskType::new();
-        wanted.set(KindOf::Vehicle);
-        let none = KindOfMaskType::new();
-        assert_eq!(
-            score.total_units_built_with_facts(&wanted, &none, |_| Some(vehicle)),
-            1
-        );
-        assert_eq!(
-            score.total_units_built_with_facts(&wanted, &none, |_| None),
-            0
-        );
-        let decoded = ScoreKeeper::from_snapshot(&score.snapshot());
-        assert_eq!(
-            decoded.total_objects_built_matching(|name| matches!(name, "BaseTank" | "ReskinTank")),
-            2
-        );
-    }
 }

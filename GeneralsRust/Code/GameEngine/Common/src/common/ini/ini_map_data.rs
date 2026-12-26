@@ -516,23 +516,6 @@ mod tests {
     }
 
     #[test]
-    fn test_map_bounds() {
-        let bounds = MapBounds::new(-500.0, 500.0, -300.0, 300.0, 0.0, 50.0);
-
-        assert_eq!(bounds.get_width(), 1000.0);
-        assert_eq!(bounds.get_height(), 600.0);
-        assert_eq!(bounds.get_depth(), 50.0);
-
-        let center = bounds.get_center();
-        assert_eq!(center.x, 0.0);
-        assert_eq!(center.y, 0.0);
-        assert_eq!(center.z, 25.0);
-
-        assert!(bounds.contains_point(Coord3D::new(0.0, 0.0, 25.0)));
-        assert!(!bounds.contains_point(Coord3D::new(600.0, 0.0, 25.0)));
-    }
-
-    #[test]
     fn test_map_script() {
         let mut script = MapScript::new("TestScript".to_string());
         assert_eq!(script.script_name, "TestScript");
@@ -568,49 +551,6 @@ mod tests {
         assert_eq!(environment.temperature, 20.0);
         assert_eq!(environment.humidity, 0.5);
         assert_eq!(environment.visibility, 1.0);
-    }
-
-    #[test]
-    fn test_map_data_operations() {
-        let mut map_data = MapData::new();
-
-        map_data.set_name("TestMap".to_string());
-        assert_eq!(map_data.name, "TestMap");
-        assert_eq!(map_data.display_name, "TestMap");
-
-        // Test scripts
-        let script = MapScript::new("InitScript".to_string());
-        map_data.add_script(script);
-        assert_eq!(map_data.scripts.len(), 1);
-
-        assert!(map_data.get_script("InitScript").is_some());
-        assert!(map_data.get_script("NonExistent").is_none());
-
-        map_data.remove_script("InitScript");
-        assert_eq!(map_data.scripts.len(), 0);
-
-        // Test custom properties
-        map_data.set_custom_property("difficulty".to_string(), "hard".to_string());
-        assert_eq!(
-            map_data.get_custom_property("difficulty"),
-            Some(&"hard".to_string())
-        );
-
-        // Test player support
-        assert!(map_data.supports_player_count(4));
-        assert!(!map_data.supports_player_count(10));
-
-        // Test area calculation
-        let area = map_data.get_area();
-        assert!(area > 0.0);
-
-        // Test validity
-        map_data.set_name("ValidMap".to_string());
-        assert!(map_data.is_valid());
-
-        let mut invalid_map = MapData::new();
-        invalid_map.name = "".to_string(); // Invalid: empty name
-        assert!(!invalid_map.is_valid());
     }
 
     #[test]

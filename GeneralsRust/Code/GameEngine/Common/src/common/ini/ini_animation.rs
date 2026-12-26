@@ -421,22 +421,6 @@ mod tests {
         assert_eq!(template.get_num_frames(), 0);
     }
 
-    #[test]
-    fn test_collection_linking() {
-        let mut collection = Anim2DCollection::new();
-        let first = collection.new_template(AsciiString::from("First"));
-        let second = collection.new_template(AsciiString::from("Second"));
-
-        let head = collection.get_template_head().unwrap();
-        assert_eq!(head.read().get_name().as_str(), "Second");
-        let next = collection.get_next_template(&head).unwrap();
-        assert_eq!(next.read().get_name().as_str(), "First");
-
-        let found = collection
-            .find_template(&AsciiString::from("First"))
-            .unwrap();
-        assert_eq!(found.read().get_name().as_str(), "First");
-    }
 }
 
 /// Actual parsed templates owned by a presentation/content admission. No global

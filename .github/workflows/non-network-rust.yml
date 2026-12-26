@@ -382,8 +382,8 @@ jobs:
         run: |
           cargo test --locked -p generals_main --lib win_main::tests:: 2>&1 | Tee-Object -Variable startupOutput
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          if (-not ($startupOutput -match '^test result: ok\. 4 passed; 0 failed;')) {
-            throw 'Expected all four WinMain startup tests to pass'
+          if (-not ($startupOutput -match '^test result: ok\. 5 passed; 0 failed;')) {
+            throw 'Expected all five WinMain startup tests to pass'
           }
 
   required:

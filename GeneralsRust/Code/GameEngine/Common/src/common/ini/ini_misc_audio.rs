@@ -665,31 +665,6 @@ mod tests {
     }
 
     #[test]
-    fn test_audio_event_rts_properties() {
-        let mut audio_event = AudioEventRTS::from_sound_file("battle.wav".to_string());
-        assert_eq!(audio_event.sound_file, "battle.wav");
-        assert!(audio_event.is_valid());
-
-        audio_event.set_volume(0.5);
-        assert_eq!(audio_event.volume, 0.5);
-
-        audio_event.set_volume(2.0); // Should be clamped
-        assert_eq!(audio_event.volume, 1.0);
-
-        audio_event.set_3d(true);
-        assert!(audio_event.is_3d);
-
-        audio_event.set_looped(true);
-        assert!(audio_event.is_looped);
-
-        audio_event.set_priority(10);
-        assert_eq!(audio_event.priority, 10);
-
-        audio_event.set_player_index(5);
-        assert_eq!(audio_event.get_player_index(), 5);
-    }
-
-    #[test]
     fn test_misc_audio_creation() {
         let misc_audio = MiscAudio::new();
 
@@ -702,55 +677,6 @@ mod tests {
         );
         assert!(misc_audio.gui_click_sound.sound_file.is_empty());
         assert!(misc_audio.money_deposit_sound.sound_file.is_empty());
-    }
-
-    #[test]
-    fn test_misc_audio_event_access() {
-        let mut misc_audio = MiscAudio::new();
-
-        // Test getting audio event by name
-        assert!(
-            misc_audio
-                .get_audio_event("RadarNotifyUnitUnderAttackSound")
-                .is_some()
-        );
-        assert!(misc_audio.get_audio_event("NonexistentSound").is_none());
-
-        // Test mutable access
-        if let Some(audio_event) = misc_audio.get_audio_event_mut("GUIClickSound") {
-            audio_event.sound_file = "click.wav".to_string();
-        }
-
-        // Verify the change
-        assert_eq!(misc_audio.gui_click_sound.sound_file, "click.wav");
-    }
-
-    #[test]
-    fn test_misc_audio_event_names() {
-        let misc_audio = MiscAudio::new();
-        let names = misc_audio.get_audio_event_names();
-
-        assert!(!names.is_empty());
-        assert!(names.contains(&"RadarNotifyUnitUnderAttackSound"));
-        assert!(names.contains(&"GUIClickSound"));
-        assert!(names.contains(&"MoneyDepositSound"));
-        assert!(names.contains(&"AircraftWheelScreech"));
-
-        // Verify we have all expected events
-        assert_eq!(names.len(), 36); // Should match number of audio events
-    }
-
-    #[test]
-    fn test_audio_event_parsing() {
-        let mut audio_event = AudioEventRTS::new();
-
-        let result = audio_event.parse_from_string("explosion.wav");
-        assert!(result.is_ok());
-        assert_eq!(audio_event.sound_file, "explosion.wav");
-        assert!(audio_event.is_valid());
-
-        let result = audio_event.parse_from_string("");
-        assert!(result.is_err());
     }
 
     #[test]

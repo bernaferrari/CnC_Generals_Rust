@@ -225,7 +225,7 @@ impl CnCGameEngine {
         let team = self.local_team_for_ui();
         let player = self.local_player_id_for_ui();
         let half = Self::BUILD_GRID_STEP * 0.5;
-        let start = std::time::Instant::now();
+        let start = crate::platform::MonotonicInstant::now();
         // Prime newly visible sites before revisiting old results. Sweep with
         // a coprime stride to avoid a visible horizontal loading edge.
         let mut checks = 0;

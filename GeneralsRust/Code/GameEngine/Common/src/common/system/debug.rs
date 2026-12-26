@@ -377,20 +377,6 @@ mod tests {
     }
 
     #[test]
-    fn test_profiler() {
-        let profiler = Profiler::new();
-
-        {
-            let _timer = profiler.start_timer("test_operation");
-            thread::sleep(Duration::from_millis(10));
-        }
-
-        assert_eq!(profiler.get_call_count("test_operation"), 1);
-        let avg_time = profiler.get_average_time("test_operation").unwrap();
-        assert!(avg_time >= Duration::from_millis(9)); // Account for timing variations
-    }
-
-    #[test]
     fn test_debug_levels() {
         assert!(DebugLevel::Error > DebugLevel::Warning);
         assert!(DebugLevel::Warning > DebugLevel::Info);

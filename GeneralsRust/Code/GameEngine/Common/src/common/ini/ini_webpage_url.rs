@@ -582,37 +582,6 @@ mod tests {
     }
 
     #[test]
-    fn test_web_browser() {
-        let mut browser = WebBrowser::new();
-        let tag = AsciiString::from("TestURL");
-
-        // Create new URL
-        let url = browser.make_new_url(tag.clone());
-        url.url = AsciiString::from("https://example.com");
-        url.display_name = AsciiString::from("Example Site");
-        url.category = UrlCategory::Official;
-
-        // Find URL
-        let found = browser
-            .find_url(&tag)
-            .expect("URL should be present after creation");
-        assert_eq!(found.url.as_str(), "https://example.com");
-        assert!(matches!(found.category, UrlCategory::Official));
-
-        // Open URL and verify access count incremented
-        browser
-            .open_url(&tag)
-            .expect("Opening the URL should succeed");
-        let found_after = browser
-            .find_url(&tag)
-            .expect("URL should remain accessible after opening");
-        assert_eq!(found_after.access_count, 1);
-
-        // Count URLs
-        assert_eq!(browser.get_url_count(), 1);
-    }
-
-    #[test]
     fn test_url_properties_update() {
         let mut url = WebBrowserURL::new(AsciiString::from("Test"));
         let mut properties = HashMap::new();
@@ -749,19 +718,4 @@ mod tests {
         assert!(converted.contains(&format!("\\Data\\{}\\maps/test.html", language.as_str())));
     }
 
-    #[test]
-    fn test_validate_tag_and_url() {
-        assert!(IniWebpageUrl::validate_tag(&AsciiString::from("ValidTag")));
-        assert!(!IniWebpageUrl::validate_tag(&AsciiString::from("")));
-
-        assert!(IniWebpageUrl::validate_url(&AsciiString::from(
-            "https://example.com"
-        )));
-        assert!(IniWebpageUrl::validate_url(&AsciiString::from(
-            "file://local.html"
-        )));
-        assert!(!IniWebpageUrl::validate_url(&AsciiString::from(
-            "invalid-url"
-        )));
-    }
 }

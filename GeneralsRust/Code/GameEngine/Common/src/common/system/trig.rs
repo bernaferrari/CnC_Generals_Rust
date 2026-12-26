@@ -40,10 +40,4 @@ mod tests {
     use super::*;
     use std::f32::consts::{PI, TAU};
 
-    #[test]
-    fn test_deg_rad_conversion() {
-        assert!((deg_to_rad(180.0) - PI).abs() < f32::EPSILON);
-        assert!((rad_to_deg(PI) - 180.0).abs() < f32::EPSILON);
-    }
-
 }

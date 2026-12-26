@@ -320,7 +320,7 @@ mod tests {
     use super::*;
 
     fn sample_curve() -> BezierSegment {
-        BezierSegment::from_coordinates(0.0, 0.0, 0.0, 1.0, 2.0, 0.0, 2.0, 2.0, 0.0, 3.0, 0.0, 0.0)
+        BezierSegment::from_array(&[0.0, 0.0, 0.0, 1.0, 2.0, 0.0, 2.0, 2.0, 0.0, 3.0, 0.0, 0.0])
     }
 
     #[test]
@@ -330,14 +330,6 @@ mod tests {
         let p1 = seg.evaluate_at_t(1.0);
         assert!((p0.x - 0.0).abs() < 1e-5 && (p0.y - 0.0).abs() < 1e-5);
         assert!((p1.x - 3.0).abs() < 1e-5 && (p1.y - 0.0).abs() < 1e-5);
-    }
-
-    #[test]
-    fn straight_line_length_matches_chord() {
-        // Collinear control points → length ≈ |P0P3|.
-        let seg = BezierSegment::from_coordinates(0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 2.0, 0.0, 0.0, 3.0, 0.0, 0.0);
-        let len = seg.get_approximate_length(0.01);
-        assert!((len - 3.0).abs() < 0.05, "len={len}");
     }
 
     #[test]

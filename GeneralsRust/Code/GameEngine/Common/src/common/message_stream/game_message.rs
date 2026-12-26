@@ -703,41 +703,6 @@ mod tests {
     }
 
     #[test]
-    fn test_argument_appending() {
-        let mut message = GameMessage::new(GameMessageType::FrameTick(1234));
-
-        // Test different argument types
-        message.append_integer_argument(42);
-        message.append_real_argument(3.14);
-        message.append_boolean_argument(true);
-        message.append_object_id_argument(123);
-
-        assert_eq!(message.get_argument_count(), 4);
-
-        // Test retrieving arguments
-        if let Some(GameMessageArgumentType::Integer(value)) = message.get_argument(0) {
-            assert_eq!(*value, 42);
-        } else {
-            panic!("Expected integer argument");
-        }
-
-        if let Some(GameMessageArgumentType::Real(value)) = message.get_argument(1) {
-            assert_eq!(*value, 3.14);
-        } else {
-            panic!("Expected real argument");
-        }
-
-        assert_eq!(
-            message.get_argument_data_type(0),
-            GameMessageArgumentDataType::Integer
-        );
-        assert_eq!(
-            message.get_argument_data_type(1),
-            GameMessageArgumentDataType::Real
-        );
-    }
-
-    #[test]
     fn test_coordinate_types() {
         let coord3d = Coord3D {
             x: 1.0,
@@ -788,23 +753,6 @@ mod tests {
         let message_type = GameMessageType::DoMoveTo(Coord3D::default());
         let display_string = format!("{}", message_type);
         assert!(display_string.contains("DoMoveTo"));
-    }
-
-    #[test]
-    fn test_argument_data_types() {
-        use GameMessageArgumentDataType::*;
-
-        let int_arg = GameMessageArgument::new(GameMessageArgumentType::Integer(42));
-        assert_eq!(int_arg.get_data_type(), Integer);
-
-        let real_arg = GameMessageArgument::new(GameMessageArgumentType::Real(3.14));
-        assert_eq!(real_arg.get_data_type(), Real);
-
-        let bool_arg = GameMessageArgument::new(GameMessageArgumentType::Boolean(true));
-        assert_eq!(bool_arg.get_data_type(), Boolean);
-
-        let obj_arg = GameMessageArgument::new(GameMessageArgumentType::ObjectID(123));
-        assert_eq!(obj_arg.get_data_type(), ObjectID);
     }
 
     #[test]

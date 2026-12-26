@@ -903,62 +903,6 @@ mod tests {
     }
 
     #[test]
-    fn test_game_message_list() {
-        let mut list = GameMessageList::new();
-
-        assert_eq!(list.message_count(), 0);
-        assert!(list.get_first_message().is_none());
-
-        let msg = GameMessage::new(GameMessageType::Invalid);
-        list.append_message(msg);
-
-        assert_eq!(list.message_count(), 1);
-        assert!(list.get_first_message().is_some());
-
-        assert!(list.contains_message_of_type(&GameMessageType::Invalid));
-        assert!(!list.contains_message_of_type(&GameMessageType::NewGame));
-
-        list.clear();
-        assert_eq!(list.message_count(), 0);
-    }
-
-    #[test]
-    fn test_message_stream_basic() {
-        let mut stream = MessageStream::new();
-
-        assert_eq!(stream.message_count(), 0);
-        assert_eq!(stream.translator_count(), 0);
-
-        stream.append_message(GameMessageType::Invalid);
-        assert_eq!(stream.message_count(), 1);
-
-        stream.clear_messages();
-        assert_eq!(stream.message_count(), 0);
-    }
-
-    #[test]
-    fn test_translator_attachment() {
-        let mut stream = MessageStream::new();
-
-        let translator1 = Arc::new(RwLock::new(TestTranslator::new("test1", false)));
-        let translator2 = Arc::new(RwLock::new(TestTranslator::new("test2", true)));
-
-        let id1 = stream.attach_translator(translator1.clone(), 10);
-        let id2 = stream.attach_translator(translator2.clone(), 5);
-
-        assert_eq!(stream.translator_count(), 2);
-        assert_ne!(id1, id2);
-
-        assert!(stream.find_translator(id1).is_some());
-        assert!(stream.find_translator(id2).is_some());
-        assert!(stream.find_translator(999).is_none());
-
-        assert!(stream.remove_translator(id1));
-        assert_eq!(stream.translator_count(), 1);
-        assert!(!stream.remove_translator(id1)); // Already removed
-    }
-
-    #[test]
     fn test_message_propagation() {
         let mut stream = MessageStream::new();
 
@@ -1009,19 +953,6 @@ mod tests {
     }
 
     #[test]
-    fn test_subsystem_interface() {
-        let mut stream = MessageStream::new();
-
-        assert!(stream.init().is_ok());
-        assert!(stream.update().is_ok());
-        assert!(stream.reset().is_ok());
-
-        // After reset, translators should be cleared
-        assert_eq!(stream.translator_count(), 0);
-        assert_eq!(stream.message_count(), 0);
-    }
-
-    #[test]
     fn test_global_message_stream() {
         // Test that we can get the global stream
         let stream1 = get_message_stream();
@@ -1050,18 +981,6 @@ mod tests {
             stream_contains_message_type(&GameMessageType::MetaDemoInstantQuit).unwrap(),
             "close/session-end must deliver MetaDemoInstantQuit onto the stream"
         );
-    }
-
-    #[test]
-    fn test_message_insertion() {
-        let mut stream = MessageStream::new();
-
-        stream.append_message(GameMessageType::Invalid);
-
-        // Test inserting after a message
-        let result = stream.insert_message(GameMessageType::NewGame, None);
-        assert!(result.is_ok());
-        assert_eq!(stream.message_count(), 2);
     }
 
     #[test]

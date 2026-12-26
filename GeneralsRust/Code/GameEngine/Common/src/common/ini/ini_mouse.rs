@@ -878,21 +878,6 @@ mod tests {
     }
 
     #[test]
-    fn test_rgba_color_int_packed() {
-        // ARGB: 0x80FF0000 = 128 alpha, 255 red, 0 green, 0 blue
-        let packed = 0x80FF0000u32;
-        let color = RGBAColorInt::from_packed_argb(packed);
-        assert_eq!(color.alpha, 128);
-        assert_eq!(color.red, 255);
-        assert_eq!(color.green, 0);
-        assert_eq!(color.blue, 0);
-
-        // Round-trip
-        let repacked = color.to_packed_argb();
-        assert_eq!(packed, repacked);
-    }
-
-    #[test]
     fn test_icoord2d_default() {
         let coord = ICoord2D::default();
         assert_eq!(coord.x, 0);

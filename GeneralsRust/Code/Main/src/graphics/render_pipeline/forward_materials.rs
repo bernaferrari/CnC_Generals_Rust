@@ -939,7 +939,7 @@ impl ForwardPass {
         let attempts = per_frame_budget.min(self.pending_texture_stream.len());
         if attempts == 0 { return; }
         let Some(assets) = self.application_assets.clone() else { return };
-        let start = std::time::Instant::now();
+        let start = crate::platform::MonotonicInstant::now();
         let mut bytes = 0usize;
         for index in 0..attempts {
             // A single large payload must still make progress. A decode in

@@ -6,7 +6,7 @@ use std::panic::{AssertUnwindSafe, catch_unwind};
 fn identified(mut template: ThingTemplate, id: u16, name: &str, cost: u16) -> ThingTemplate {
     template.set_template_id(id);
     template.set_template_name(name.into());
-    template.set_build_cost(cost);
+    template.build_cost = cost;
     template
 }
 

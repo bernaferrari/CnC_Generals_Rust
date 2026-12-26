@@ -481,7 +481,7 @@ impl CnCGameEngine {
         self.apply_zoom_step(steps, anchor);
     }
 
-    pub(in crate::cnc_game_engine) fn present_wheel_zoom(&mut self, now: std::time::Instant) {
+    pub(in crate::cnc_game_engine) fn present_wheel_zoom(&mut self, now: crate::platform::MonotonicInstant) {
         // Leave the unspent delta and its cursor anchor for the live camera.
         if self.game_logic.is_simulating() {
             return;
@@ -555,7 +555,7 @@ impl CnCGameEngine {
                 let anchor = self.mouse_cursor_seen
                     .then(|| self.mouse_world_position_at_screen(self.mouse_position)).flatten();
                 // Respond immediately, then ease out around the same terrain point.
-                self.render_limit.queue_wheel(steps * 0.80, anchor, std::time::Instant::now());
+                self.render_limit.queue_wheel(steps * 0.80, anchor, crate::platform::MonotonicInstant::now());
                 self.apply_zoom_step(steps * 0.20, anchor);
             } else {
                 self.modern_zoom_at_cursor(steps);

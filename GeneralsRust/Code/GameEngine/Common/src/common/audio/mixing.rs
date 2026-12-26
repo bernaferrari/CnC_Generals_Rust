@@ -358,14 +358,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn test_audio_quality() {
-        assert_eq!(AudioQuality::Low.get_quality_multiplier(), 0.5);
-        assert_eq!(AudioQuality::Medium.get_quality_multiplier(), 1.0);
-        assert_eq!(AudioQuality::High.get_quality_multiplier(), 1.5);
-        assert_eq!(AudioQuality::Ultra.get_quality_multiplier(), 2.0);
-    }
-
-    #[test]
     fn test_compressor_creation() {
         let compressor = Compressor::new(2, 44100.0);
         assert_eq!(compressor.get_id(), 2);

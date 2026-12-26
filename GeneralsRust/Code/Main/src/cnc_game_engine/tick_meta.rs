@@ -6,7 +6,7 @@ use game_engine::common::audio::AudioSubmissionLocality;
 use game_engine::common::fast_hash::FxHashMap;
 use game_engine::common::ini::TimeOfDay;
 use std::sync::Arc;
-use std::time::Instant;
+use crate::platform::MonotonicInstant as Instant;
 
 /// Ordered side-effect / acknowledgment message sent from the main/render
 /// thread back to the simulation owner.

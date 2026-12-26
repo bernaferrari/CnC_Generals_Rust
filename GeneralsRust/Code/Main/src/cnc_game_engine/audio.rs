@@ -46,7 +46,7 @@ impl CnCGameEngine {
                     && !host.allow_unit_response(
                         self.host_direct_visual_world_epoch,
                         &event.event_type,
-                        std::time::Instant::now(),
+                        crate::platform::MonotonicInstant::now(),
                     )
                 {
                     continue;

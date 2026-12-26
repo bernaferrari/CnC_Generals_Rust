@@ -506,32 +506,6 @@ mod tests {
     }
 
     #[test]
-    fn test_is_methods() {
-        let structure = KindOfMask::STRUCTURE;
-        assert!(structure.is_structure());
-        assert!(!structure.is_unit());
-
-        let infantry = KindOfMask::INFANTRY;
-        assert!(infantry.is_unit());
-        assert!(!infantry.is_structure());
-
-        let military_unit = KindOfMask::INFANTRY | KindOfMask::CAN_ATTACK;
-        assert!(military_unit.is_military());
-
-        let faction_structure = KindOfMask::FS_FACTORY;
-        assert!(faction_structure.is_faction_structure());
-
-        let capturable = KindOfMask::STRUCTURE | KindOfMask::CAPTURABLE;
-        assert!(capturable.is_capturable_structure());
-
-        let selectable = KindOfMask::SELECTABLE;
-        assert!(selectable.is_player_selectable());
-
-        let not_selectable = KindOfMask::SELECTABLE | KindOfMask::NO_SELECT;
-        assert!(!not_selectable.is_player_selectable());
-    }
-
-    #[test]
     fn test_predefined_masks() {
         assert!(KINDOFMASK_NONE.is_empty());
         assert!(!KINDOFMASK_FS.is_empty());

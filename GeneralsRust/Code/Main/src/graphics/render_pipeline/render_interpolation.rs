@@ -90,7 +90,7 @@ pub(super) struct RenderInterpolation {
     corrections: FxHashMap<InterpKey, Mat4>,
     // During a retained draw curr_roots stays at the collection pose.
     // Rotate only deviations from it, including returns to the anchor.
-    held: Option<(u32, std::time::Instant)>,
+    held: Option<(u32, crate::platform::MonotonicInstant)>,
     #[cfg(feature = "game_client")]
     effects: Option<std::sync::Arc<crate::presentation_frame::StepEffects>>,
     moved_items: usize,
@@ -502,7 +502,7 @@ impl super::RenderPipeline {
         self.interpolation.moved_items
     }
 
-    pub(crate) fn retained_step(&self, base: u32) -> Option<(u32, std::time::Instant)> {
+    pub(crate) fn retained_step(&self, base: u32) -> Option<(u32, crate::platform::MonotonicInstant)> {
         let (anchor, time) = self.interpolation.held?;
         (anchor == base).then_some((self.interpolation.curr_frame?, time))
     }
@@ -617,7 +617,7 @@ mod tests {
         let mut interp = interp_with_roots(&[(1, root)], &[(1, root)], Some(1.));
         let mut step = WorldStep {
             effects: Default::default(), base: 2, epoch: 0, frame: 3,
-            completed: std::time::Instant::now(), changes: Vec::new(),
+            completed: crate::platform::MonotonicInstant::now(), changes: Vec::new(),
         };
         std::sync::Arc::get_mut(&mut step.effects).unwrap().hidden.insert(InterpKey::Object(ObjectId(1)));
         interp.advance_retained(&step);
@@ -648,7 +648,7 @@ mod tests {
             base: 2,
             epoch: 0,
             frame: 3,
-            completed: std::time::Instant::now(),
+            completed: crate::platform::MonotonicInstant::now(),
             changes: vec![(
                 InterpKey::Object(ObjectId(1)),
                 Mat4::from_translation(Vec3::X),
@@ -693,7 +693,7 @@ mod tests {
         let delta = Mat4::from_translation(Vec3::X * 4.);
         let mut step = WorldStep {
             effects: Default::default(),
-            base: 2, epoch: 0, frame: 3, completed: std::time::Instant::now(), changes: Vec::new(),
+            base: 2, epoch: 0, frame: 3, completed: crate::platform::MonotonicInstant::now(), changes: Vec::new(),
         };
         interp.advance_retained(&step);
         assert_eq!(interp.displacements.capacity(), 0);
@@ -773,7 +773,7 @@ mod tests {
         interp.apply_to_items(&mut items);
         assert_eq!(interp.shown_tick(5), 4.25);
         assert!((items[0].world_position.x - 2.25).abs() < 1e-5);
-        interp.held = Some((2, std::time::Instant::now()));
+        interp.held = Some((2, crate::platform::MonotonicInstant::now()));
         assert_eq!(interp.shown_tick(2), 4.25);
         let mut relic = object_item(1, end);
         relic.pose_source = crate::graphics::render_item::PoseSource::Remains { body: 0, mesh: 0 };
@@ -1107,7 +1107,7 @@ mod tests {
                     base: 2,
                     epoch: interp.world_epoch,
                     frame: tick,
-                    completed: std::time::Instant::now(),
+                    completed: crate::platform::MonotonicInstant::now(),
                     changes: vec![(key, Mat4::from_translation(Vec3::X * (tick - 2) as f32 * 4.))],
                 });
             }

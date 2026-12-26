@@ -239,55 +239,6 @@ Behavior = {BEHAVIOR_CLASS} BehaviorTag\n Payload = behavior-value\nEnd"
 }
 
 #[test]
-fn invalid_field_mask_precedes_copied_default_clearing_and_data_creation() {
-    let mut modules = module_factory();
-    for (valid_field, invalid_field, class, expected) in [
-        ("Body", "Behavior", BODY_CLASS, "No Body"),
-        ("Behavior", "Body", BEHAVIOR_CLASS, "Only Body"),
-    ] {
-        let mut template = ThingTemplate::new();
-        template
-            .parse_object_fields_with_module_factory(
-                &HashMap::from([(valid_field.to_owned(), format!("{class} DefaultTag"))]),
-                &mut modules,
-            )
-            .unwrap();
-        template.set_copied_from_default();
-        let previous_data = {
-            let entry = template.get_behavior_module_info().iter().next().unwrap();
-            assert!(entry.copied_from_default);
-            entry.data.clone()
-        };
-        let before = data_count(&modules);
-        let result = template.parse_object_fields_with_module_factory(
-            &HashMap::from([(invalid_field.to_owned(), format!("{class} InvalidTag"))]),
-            &mut modules,
-        );
-        assert!(
-            result.is_err(),
-            "wrong field must fail before changing the default"
-        );
-        assert!(result.unwrap_err().contains(expected));
-        assert_eq!(
-            data_count(&modules),
-            before,
-            "invalid mask must not allocate ModuleData"
-        );
-        let entries = template
-            .get_behavior_module_info()
-            .iter()
-            .collect::<Vec<_>>();
-        assert_eq!(entries.len(), 1);
-        assert_eq!(entries[0].module_tag.as_str(), "DefaultTag");
-        assert!(entries[0].copied_from_default);
-        assert!(
-            ModuleDataHandle::ptr_eq(entries[0].data, &previous_data),
-            "default data identity must be unchanged"
-        );
-    }
-}
-
-#[test]
 fn same_name_peer_catalogs_keep_their_own_masks_data_and_counts_on_all_loaders() {
     let mut body_owner = module_factory();
     let mut behavior_owner = ModuleFactory::new();

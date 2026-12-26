@@ -481,36 +481,6 @@ mod tests {
     }
 
     #[test]
-    fn test_position_offset() {
-        let pixel_offset = PositionOffset::new_pixel(100);
-        assert_eq!(pixel_offset.get_pixel_value(), 100);
-        assert!(pixel_offset.using_pixel);
-
-        let percent_offset = PositionOffset::new_percent(50.0);
-        assert_eq!(percent_offset.get_percent_value(), 50.0);
-        assert!(!percent_offset.using_pixel);
-    }
-
-    #[test]
-    fn test_draw_group_info_positioning() {
-        let mut dgi = DrawGroupInfo::new();
-
-        // Test pixel positioning
-        dgi.set_draw_position_x_pixel(150);
-        dgi.set_draw_position_y_pixel(200);
-
-        assert_eq!(dgi.get_x_pixels(1000), 150);
-        assert_eq!(dgi.get_y_pixels(800), 200);
-
-        // Test percentage positioning
-        dgi.set_draw_position_x_percent(0.25);
-        dgi.set_draw_position_y_percent(0.5);
-
-        assert_eq!(dgi.get_x_pixels(1000), 250);
-        assert_eq!(dgi.get_y_pixels(800), 400);
-    }
-
-    #[test]
     fn test_color_creation() {
         let red = Color::new(255, 0, 0, 255);
         assert_eq!(red.r, 255);

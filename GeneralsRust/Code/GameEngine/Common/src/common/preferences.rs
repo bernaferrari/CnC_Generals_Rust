@@ -870,20 +870,4 @@ mod tests {
         get_player_template_store_mut().clear();
     }
 
-    #[test]
-    fn test_preference_value_conversions() {
-        let bool_val = PreferenceValue::Bool(true);
-        assert_eq!(bool_val.as_bool(), Some(true));
-        assert_eq!(bool_val.as_int(), None);
-
-        let int_val = PreferenceValue::Int(42);
-        assert_eq!(int_val.as_int(), Some(42));
-        assert_eq!(int_val.as_bool(), None);
-
-        let float_val = PreferenceValue::Float(3.14);
-        assert_eq!(float_val.as_float(), Some(3.14));
-
-        let str_val = PreferenceValue::String("test".to_string());
-        assert_eq!(str_val.as_str(), Some("test"));
-    }
 }

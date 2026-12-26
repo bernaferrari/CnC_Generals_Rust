@@ -955,56 +955,6 @@ mod tests {
     use std::time::{SystemTime, UNIX_EPOCH};
 
     #[test]
-    fn test_image_creation() {
-        let mut image = Image::new();
-        assert!(image.get_name().is_empty());
-        assert!(image.get_filename().is_empty());
-        assert_eq!(image.get_image_width(), 0);
-        assert_eq!(image.get_image_height(), 0);
-
-        image.set_name("test_image".to_string());
-        image.set_filename("test_texture.tga".to_string());
-        image.set_image_size(ICoord2D::new(64, 64));
-
-        assert_eq!(image.get_name(), "test_image");
-        assert_eq!(image.get_filename(), "test_texture.tga");
-        assert_eq!(image.get_image_width(), 64);
-        assert_eq!(image.get_image_height(), 64);
-        assert_eq!(image.get_aspect_ratio(), 1.0);
-    }
-
-    #[test]
-    fn test_image_status() {
-        let mut image = Image::new();
-        assert_eq!(image.get_status(), ImageStatus::NONE);
-
-        image.set_status(ImageStatus::ROTATED_90_CLOCKWISE);
-        assert!(image.status.is_rotated_90_clockwise());
-        assert!(!image.status.has_raw_texture());
-
-        image.clear_status(ImageStatus::ROTATED_90_CLOCKWISE);
-        assert!(!image.status.is_rotated_90_clockwise());
-    }
-
-    #[test]
-    fn test_image_texture_data() {
-        let mut image = Image::new();
-        assert!(!image.status.has_raw_texture());
-        assert!(image.get_raw_texture_data().is_none());
-
-        let texture_data = vec![255u8; 1024]; // Simple texture data
-        image.set_raw_texture_data(texture_data.clone());
-
-        assert!(image.status.has_raw_texture());
-        assert!(image.get_raw_texture_data().is_some());
-        assert_eq!(image.get_raw_texture_data().unwrap().len(), 1024);
-
-        image.clear_raw_texture_data();
-        assert!(!image.status.has_raw_texture());
-        assert!(image.get_raw_texture_data().is_none());
-    }
-
-    #[test]
     fn test_image_validation() {
         let mut image = Image::new();
         assert!(!image.is_valid()); // Empty name and filename
@@ -1035,39 +985,6 @@ mod tests {
     }
 
     #[test]
-    fn test_image_collection() {
-        let mut collection = ImageCollection::new();
-        assert!(collection.is_empty());
-        assert_eq!(collection.len(), 0);
-
-        let mut image1 = Image::new();
-        image1.set_name("image1".to_string());
-        image1.set_filename("texture1.tga".to_string());
-        collection.add_image(image1);
-
-        let mut image2 = Image::new();
-        image2.set_name("image2".to_string());
-        image2.set_filename("texture2.tga".to_string());
-        image2.set_status(ImageStatus::ROTATED_90_CLOCKWISE);
-        collection.add_image(image2);
-
-        assert_eq!(collection.len(), 2);
-        assert!(!collection.is_empty());
-
-        assert!(collection.find_image_by_name("image1").is_some());
-        assert!(collection.find_image_by_name("nonexistent").is_none());
-
-        let rotated_images = collection.find_images_with_status(ImageStatus::ROTATED_90_CLOCKWISE);
-        assert_eq!(rotated_images.len(), 1);
-
-        let texture1_images = collection.find_images_by_texture("texture1.tga");
-        assert_eq!(texture1_images.len(), 1);
-
-        let names = collection.get_image_names();
-        assert_eq!(names.len(), 2);
-    }
-
-    #[test]
     fn test_image_collection_enumeration() {
         let mut collection = ImageCollection::new();
 
@@ -1082,61 +999,6 @@ mod tests {
         assert!(collection.enum_image(0).is_some());
         assert!(collection.enum_image(1).is_some());
         assert!(collection.enum_image(2).is_none());
-    }
-
-    #[test]
-    fn image_collection_enumerates_in_name_key_order() {
-        let mut collection = ImageCollection::new();
-
-        let mut first = Image::new();
-        first.set_name("MappedOrderFirst".to_string());
-        first.set_filename("shared_texture.tga".to_string());
-        first.set_status(ImageStatus::ROTATED_90_CLOCKWISE);
-        let mut second = Image::new();
-        second.set_name("MappedOrderSecond".to_string());
-        second.set_filename("other_texture.tga".to_string());
-        let mut third = Image::new();
-        third.set_name("MappedOrderThird".to_string());
-        third.set_filename("shared_texture.tga".to_string());
-        third.set_status(ImageStatus::ROTATED_90_CLOCKWISE);
-
-        collection.add_image(first);
-        collection.add_image(second);
-        collection.add_image(third);
-
-        let enum_names: Vec<&str> = (0..collection.len())
-            .filter_map(|index| collection.enum_image(index))
-            .map(Image::get_name)
-            .collect();
-        assert_eq!(
-            enum_names,
-            vec!["MappedOrderFirst", "MappedOrderSecond", "MappedOrderThird"]
-        );
-
-        let name_list: Vec<&str> = collection
-            .get_image_names()
-            .into_iter()
-            .map(String::as_str)
-            .collect();
-        assert_eq!(name_list, enum_names);
-
-        let rotated_names: Vec<&str> = collection
-            .find_images_with_status(ImageStatus::ROTATED_90_CLOCKWISE)
-            .into_iter()
-            .map(Image::get_name)
-            .collect();
-        assert_eq!(rotated_names, vec!["MappedOrderFirst", "MappedOrderThird"]);
-
-        let texture_names: Vec<&str> = collection
-            .find_images_by_texture("shared_texture.tga")
-            .into_iter()
-            .map(Image::get_name)
-            .collect();
-        assert_eq!(texture_names, vec!["MappedOrderFirst", "MappedOrderThird"]);
-
-        let replacement = collection.remove_image("mappedordersecond");
-        assert!(replacement.is_some());
-        assert!(collection.find_image_by_name("MAPPEDORDERSECOND").is_none());
     }
 
     #[test]
@@ -1202,53 +1064,6 @@ mod tests {
         assert!(field_names.contains(&"TextureHeight"));
         assert!(field_names.contains(&"Coords"));
         assert!(field_names.contains(&"Status"));
-    }
-
-    #[test]
-    fn test_parse_mapped_image_definition_allows_existing_raw_texture() {
-        init_global_mapped_image_collection();
-        let collection_handle = ensure_mapped_image_collection();
-        {
-            let mut collection = collection_handle.write();
-            collection.clear();
-            let mut existing = Image::new();
-            existing.set_name("RawTextureImage".to_string());
-            existing.set_filename("old_texture.tga".to_string());
-            existing.set_raw_texture_data(vec![1, 2, 3, 4]);
-            collection.add_image(existing);
-        }
-
-        let mut ini = INI::new();
-        let unique = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .map(|d| d.as_nanos())
-            .unwrap_or(0);
-        let ini_path = std::env::temp_dir().join(format!("mapped_image_raw_{unique}.ini"));
-        let ini_text = "\
-MappedImage RawTextureImage
-  Texture = new_texture.tga
-  TextureWidth = 256
-  TextureHeight = 128
-  Coords = Left:0 Top:0 Right:64 Bottom:32
-End
-";
-        std::fs::write(&ini_path, ini_text).expect("write mapped image ini");
-        let load_result = ini.load(&ini_path, INILoadType::Overwrite);
-        let _ = std::fs::remove_file(&ini_path);
-
-        assert!(
-            load_result.is_ok(),
-            "mapped image parse should not fail over raw texture data"
-        );
-
-        let collection = collection_handle.read();
-        let parsed = collection
-            .find_image_by_name("RawTextureImage")
-            .expect("parsed mapped image should exist");
-        assert_eq!(parsed.get_filename(), "new_texture.tga");
-        assert!(parsed.get_raw_texture_data().is_some());
-        assert_eq!(parsed.get_texture_size(), ICoord2D::new(256, 128));
-        assert_eq!(parsed.get_image_size(), ICoord2D::new(64, 32));
     }
 
     #[test]

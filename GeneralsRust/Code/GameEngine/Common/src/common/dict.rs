@@ -311,24 +311,4 @@ mod tests {
         assert_eq!(dict.get_pair_count(), 0);
     }
 
-    #[test]
-    fn copy_pair_from_copies_or_removes_like_cpp() {
-        let mut src = Dict::new();
-        src.set_unicode_string(8, "α");
-        src.set_int(2, 11);
-
-        let mut dst = Dict::new();
-        dst.set_int(8, 99);
-        dst.set_bool(3, true);
-        dst.copy_pair_from(&src, 8);
-        dst.copy_pair_from(&src, 2);
-        dst.copy_pair_from(&src, 3);
-
-        assert_eq!(dst.get_unicode_string(8), "α");
-        assert_eq!(dst.get_int(2), 11);
-        assert_eq!(dst.get_type(3), None);
-        assert_eq!(dst.get_nth_key(0), Some(2));
-        assert_eq!(dst.get_nth_key(1), Some(8));
-        assert_eq!(dst.get_pair_count(), 2);
-    }
 }

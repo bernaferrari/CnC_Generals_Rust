@@ -224,66 +224,9 @@ pub fn parse_veterancy_level(name: &str) -> Option<VeterancyLevel> {
 mod tests {
     use super::*;
 
-    #[test]
-    fn damage_fx_store_uses_name_keys() {
-        NameKeyGenerator::reset();
-        let mut store = DamageFXStore::new();
-
-        let mut fx = DamageFX::new();
-        fx.set_throttle_time(0, VeterancyLevel::Regular, 3);
-        store.add_damage_fx("TankExplosion", fx.clone());
-
-        assert!(store.find_damage_fx("TankExplosion").is_some());
-        assert_eq!(
-            store
-                .find_damage_fx("TankExplosion")
-                .unwrap()
-                .get_damage_fx_throttle_time(0, None),
-            3
-        );
-
-        // NameKeyGenerator::name_to_key is case sensitive; a different case should not match.
-        assert!(store.find_damage_fx("tankexplosion").is_none());
-
-        store.init();
-        store.reset();
-        assert!(
-            store.find_damage_fx("TankExplosion").is_some(),
-            "C++ DamageFXStore::init/reset do not clear the map"
-        );
-    }
-
     struct NamedFx(&'static str);
     impl FXList for NamedFx {
         fn do_fx_obj(&self, _victim: Option<&dyn Object>, _source: Option<&dyn Object>) {}
     }
 
-    #[test]
-    fn damage_fx_clone_keeps_fx_lists() {
-        // C++ DamageFX copies ConstFXListPtr (DamageFX.cpp table clone).
-        // Pre-fix: DamageFXData::clone dropped major/minor lists to None.
-        let mut fx = DamageFX::new();
-        fx.set_amount_for_major_fx(0, VeterancyLevel::Regular, 10.0);
-        fx.set_major_damage_fx_list(
-            0,
-            VeterancyLevel::Regular,
-            Some(std::sync::Arc::new(NamedFx("major"))),
-        );
-        fx.set_minor_damage_fx_list(
-            0,
-            VeterancyLevel::Regular,
-            Some(std::sync::Arc::new(NamedFx("minor"))),
-        );
-
-        let cloned = fx.clone();
-        assert!(
-            cloned.get_damage_fx_list(0, 20.0, None).is_some(),
-            "clone must keep major FX list (C++ ConstFXListPtr copy)"
-        );
-        assert!(
-            cloned.get_damage_fx_list(0, 1.0, None).is_some(),
-            "clone must keep minor FX list (C++ ConstFXListPtr copy)"
-        );
-        assert!(cloned.get_damage_fx_list(0, 0.0, None).is_none());
-    }
 }

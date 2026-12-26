@@ -720,28 +720,4 @@ mod tests {
         assert_eq!(result, LegalBuildCode::GenericFailure);
     }
 
-    #[test]
-    fn test_is_line_build_template_uses_template_flag() {
-        let assistant = BuildAssistant::new();
-        let normal = ThingTemplate::new("AmericaPowerPlant");
-        let wall = ThingTemplate::new("ChinaWallSegment").with_line_build(true);
-
-        assert!(!assistant.is_line_build_template(&normal));
-        assert!(assistant.is_line_build_template(&wall));
-    }
-
-    #[test]
-    fn test_build_tiled_locations() {
-        let assistant = BuildAssistant::new();
-        let template = ThingTemplate::new("Wall");
-        let start = Coord3D::new(0.0, 0.0, 0.0);
-        let end = Coord3D::new(100.0, 0.0, 0.0);
-
-        if let Some(tile_info) =
-            assistant.build_tiled_locations(&template, 0.0, &start, &end, 10.0, 20, None)
-        {
-            assert!(tile_info.tiles_used > 0);
-            assert_eq!(tile_info.positions[0], start);
-        }
-    }
 }

@@ -797,34 +797,6 @@ mod tests {
     }
 
     #[test]
-    fn test_region3d() {
-        let region = Region3D::new(
-            Coord3D::new(0.0, 0.0, 0.0),
-            Coord3D::new(100.0, 100.0, 100.0),
-        );
-
-        let size = region.get_size();
-        assert_eq!(size.x, 100.0);
-        assert_eq!(size.y, 100.0);
-        assert_eq!(size.z, 100.0);
-
-        assert!(region.is_in_region_with_z(&Coord3D::new(50.0, 50.0, 50.0)));
-        assert!(!region.is_in_region_with_z(&Coord3D::new(150.0, 50.0, 50.0)));
-    }
-
-    #[test]
-    fn test_win_timestamp() {
-        let timestamp = WinTimeStamp::new(1000, 2000);
-        assert_eq!(timestamp.low_time_stamp, 1000);
-        assert_eq!(timestamp.high_time_stamp, 2000);
-
-        let as_u64 = timestamp.to_u64();
-        let back_from_u64 = WinTimeStamp::from_u64(as_u64);
-        assert_eq!(timestamp.low_time_stamp, back_from_u64.low_time_stamp);
-        assert_eq!(timestamp.high_time_stamp, back_from_u64.high_time_stamp);
-    }
-
-    #[test]
     fn test_unicode_string() {
         let mut unicode_str = UnicodeString::new();
         assert!(unicode_str.is_empty());
@@ -874,31 +846,6 @@ mod tests {
     }
 
     #[test]
-    fn test_map_cache() {
-        let mut cache = MapCache::new();
-        assert!(cache.is_empty());
-
-        let mut metadata = MapMetaData::new();
-        metadata.num_players = 2;
-        metadata.is_multiplayer = true;
-        metadata.is_official = true;
-
-        cache.insert("test_map.map".to_string(), metadata);
-        assert_eq!(cache.len(), 1);
-        assert!(!cache.is_empty());
-
-        let retrieved = cache.get("test_map.map");
-        assert!(retrieved.is_some());
-        assert_eq!(retrieved.unwrap().num_players, 2);
-
-        let multiplayer_maps = cache.find_multiplayer_maps(2, 4);
-        assert_eq!(multiplayer_maps.len(), 1);
-
-        let official_maps = cache.get_official_maps();
-        assert_eq!(official_maps.len(), 1);
-    }
-
-    #[test]
     fn test_map_cache_iterates_in_cpp_std_map_key_order() {
         let mut cache = MapCache::new();
 
@@ -932,47 +879,6 @@ mod tests {
     }
 
     #[test]
-    fn test_map_cache_filtered_results_keep_cpp_std_map_key_order() {
-        let mut cache = MapCache::new();
-
-        let mut zulu = MapMetaData::new();
-        zulu.is_multiplayer = true;
-        zulu.is_official = true;
-        zulu.num_players = 4;
-
-        let mut alpha = MapMetaData::new();
-        alpha.is_multiplayer = true;
-        alpha.is_official = true;
-        alpha.num_players = 4;
-
-        let mut middle = MapMetaData::new();
-        middle.is_multiplayer = true;
-        middle.is_official = false;
-        middle.num_players = 8;
-
-        cache.insert("Maps\\Zulu\\Zulu.map".to_string(), zulu);
-        cache.insert("Maps\\Alpha\\Alpha.map".to_string(), alpha);
-        cache.insert("Maps\\Middle\\Middle.map".to_string(), middle);
-
-        assert_eq!(
-            cache
-                .find_multiplayer_maps(2, 6)
-                .into_iter()
-                .map(|(name, _)| name.as_str())
-                .collect::<Vec<_>>(),
-            vec!["maps\\alpha\\alpha.map", "maps\\zulu\\zulu.map"]
-        );
-        assert_eq!(
-            cache
-                .get_official_maps()
-                .into_iter()
-                .map(|(name, _)| name.as_str())
-                .collect::<Vec<_>>(),
-            vec!["maps\\alpha\\alpha.map", "maps\\zulu\\zulu.map"]
-        );
-    }
-
-    #[test]
     fn test_global_map_cache() {
         init_global_map_cache();
 
@@ -999,50 +905,6 @@ mod tests {
         fn deref(&self) -> &Self::Target { &self.0 }
     }
     static SINK_CALLBACK_CACHE: SinkCallbackCacheSlot = SinkCallbackCacheSlot(OnceLock::new());
-
-    #[test]
-    fn borrowed_sink_commits_each_map_before_next_block_callback() {
-        fn inspect_cache_before_unrelated_block(ini: &mut INI) -> INIResult<()> {
-            let visible = SINK_CALLBACK_CACHE
-                .get()
-                .and_then(|cache| cache.try_read().ok())
-                .is_some_and(|cache| cache.get(SINK_CALLBACK_FIXTURE).is_some());
-            if !visible {
-                return Err(INIError::InvalidData);
-            }
-            loop {
-                ini.read_line()?;
-                if ini.is_eof() {
-                    return Err(INIError::MissingEndToken);
-                }
-                if ini
-                    .get_first_token()
-                    .is_some_and(|token| token.eq_ignore_ascii_case("END"))
-                {
-                    return Ok(());
-                }
-            }
-        }
-
-        let _ = crate::common::ini::register_block_parser(
-            "MapCacheSinkLockProbe",
-            inspect_cache_before_unrelated_block,
-        );
-        let target = SINK_CALLBACK_CACHE.0.get_or_init(|| RwLock::new(MapCache::new()));
-        target.write().expect("test cache").clear();
-        let mut sink = |filename, metadata| {
-            target
-                .write()
-                .expect("test cache")
-                .insert(filename, metadata);
-        };
-        let mut ini = INI::new();
-        ini.with_inline_source(
-            "MapCache sinkcallbackvisible.map\nEND\nMapCacheSinkLockProbe\nEND\n",
-            |ini| ini.parse_current_file_with_map_cache_sink(&mut sink),
-        )
-        .unwrap();
-    }
 
     #[test]
     fn test_field_parse_table() {

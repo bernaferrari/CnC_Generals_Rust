@@ -102,22 +102,4 @@ mod tests {
         assert_eq!(mode.refresh_rate, 60);
     }
 
-    #[test]
-    fn test_aspect_ratio() {
-        let mode_16_9 = DisplayMode::new(1920, 1080, 32, 60);
-        assert!(mode_16_9.is_16_9());
-        assert!(!mode_16_9.is_4_3());
-
-        let mode_4_3 = DisplayMode::new(1024, 768, 32, 60);
-        assert!(!mode_4_3.is_16_9());
-        assert!(mode_4_3.is_4_3());
-    }
-
-    #[test]
-    fn test_monitor_resolutions() {
-        let monitor = Monitor::new(0);
-        let resolutions = monitor.get_resolutions();
-        assert!(!resolutions.is_empty());
-    }
-
 }

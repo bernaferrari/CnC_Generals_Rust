@@ -21,10 +21,7 @@ pub(crate) use world_overlays::PLAN_DRAWABLES;
 
 use std::time::Duration;
 
-#[cfg(not(target_arch = "wasm32"))]
-use std::time::Instant;
-#[cfg(target_arch = "wasm32")]
-use web_time::Instant;
+use crate::platform::MonotonicInstant as Instant;
 
 use log::{error, info, warn};
 

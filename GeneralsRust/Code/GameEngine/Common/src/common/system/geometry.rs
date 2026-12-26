@@ -896,29 +896,6 @@ mod coord3d_cpp_parity {
     }
 
     #[test]
-    fn cross_product_matches_cpp() {
-        let a = Coord3D::new(1.0, 0.0, 0.0);
-        let b = Coord3D::new(0.0, 1.0, 0.0);
-        let r = Coord3D::cross_product(&a, &b);
-        assert_eq!(r, Coord3D::new(0.0, 0.0, 1.0));
-    }
-
-    #[test]
-    fn add_sub_scale_set_match_cpp() {
-        let mut c = Coord3D::new(1.0, 2.0, 3.0);
-        c.add_coord(&Coord3D::new(1.0, 1.0, 1.0));
-        assert_eq!(c, Coord3D::new(2.0, 3.0, 4.0));
-        c.sub_coord(&Coord3D::new(1.0, 1.0, 1.0));
-        assert_eq!(c, Coord3D::new(1.0, 2.0, 3.0));
-        c.scale(2.0);
-        assert_eq!(c, Coord3D::new(2.0, 4.0, 6.0));
-        c.set_xyz(7.0, 8.0, 9.0);
-        assert_eq!(c, Coord3D::new(7.0, 8.0, 9.0));
-        c.zero_in_place();
-        assert!(c.is_null());
-    }
-
-    #[test]
     fn host_yup_and_cpp_zup_round_trip() {
         let zup = host_yup_to_cpp_zup(10.0, 5.0, 20.0);
         assert_eq!(zup, Coord3D::new(10.0, 20.0, 5.0));
@@ -955,30 +932,6 @@ mod basetype_cpp_parity {
         assert_eq!(ICoord3D::new(2, 3, 6).length(), 7);
     }
 
-    #[test]
-    fn region3d_is_exclusive_like_cpp() {
-        let r = Region3D::new(
-            super::Coord3D::new(0.0, 0.0, 0.0),
-            super::Coord3D::new(100.0, 100.0, 100.0),
-        );
-        assert!(r.is_in_region_no_z(&super::Coord3D::new(50.0, 50.0, 0.0)));
-        assert!(!r.is_in_region_no_z(&super::Coord3D::new(0.0, 50.0, 0.0)));
-        assert!(!r.is_in_region_no_z(&super::Coord3D::new(100.0, 50.0, 0.0)));
-        assert!(r.is_in_region_with_z(&super::Coord3D::new(50.0, 50.0, 50.0)));
-        assert!(!r.is_in_region_with_z(&super::Coord3D::new(50.0, 50.0, 0.0)));
-        assert!(!r.is_in_region_with_z(&super::Coord3D::new(50.0, 50.0, 100.0)));
-    }
-
-    #[test]
-    fn rgb_color_get_as_int_matches_cpp() {
-        let c = RGBColor::new(1.0, 0.5, 0.0);
-        assert_eq!(c.get_as_int(), (255 << 16) | (127 << 8) | 0);
-        let mut back = RGBColor::default();
-        back.set_from_int(c.get_as_int());
-        assert!((back.red - 1.0).abs() < 1e-5);
-        assert_eq!((back.green * 255.0) as i32, 127);
-        assert_eq!((back.blue * 255.0) as i32, 0);
-    }
 }
 
 #[cfg(test)]

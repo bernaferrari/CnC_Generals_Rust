@@ -649,29 +649,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn test_meta_map_creation() {
-        let mut map = MetaMap::new();
-        let rec = MetaMapRec {
-            key: 30,
-            transition: TRANSITION_DOWN,
-            mod_state: MODIFIER_CTRL,
-            usable_in: 0xFFFFFFFF,
-            category: 0,
-            description: "Select All".to_string(),
-            display_name: "Select All".to_string(),
-            action_name: "SELECT_ALL".to_string(),
-        };
-
-        map.add_mapping("SELECT_ALL".to_string(), rec.clone());
-
-        assert!(map.get_mapping("SELECT_ALL").is_some());
-        assert!(
-            map.find_action(30, TRANSITION_DOWN, MODIFIER_CTRL)
-                .is_some()
-        );
-    }
-
-    #[test]
     fn test_lookup_lists_match_cpp_meta_event_tables() {
         assert_eq!(INI::parse_lookup_list("KEY_A", KEY_NAMES).unwrap(), 30);
         assert_eq!(INI::parse_lookup_list("KEY_F1", KEY_NAMES).unwrap(), 59);

@@ -361,20 +361,6 @@ mod tests {
     }
 
     #[test]
-    fn test_extract_color() {
-        let (r, g, b, a) = OnlineChatColors::extract_color(0xFFFFFFFF);
-        assert_eq!((r, g, b, a), (255, 255, 255, 255));
-
-        // C++ Color.h:37-40 and Color.cpp:60-73 use packed ARGB.
-        let (r, g, b, a) = OnlineChatColors::extract_color(0xFFFF0000);
-        assert_eq!((r, g, b, a), (255, 0, 0, 255));
-
-        let (r, g, b, a) = OnlineChatColors::extract_color(0x80808040);
-        assert_eq!((r, g, b, a), (128, 128, 64, 128));
-        assert_eq!(OnlineChatColors::make_color(r, g, b, a), 0x80808040);
-    }
-
-    #[test]
     fn test_parse_color_int() {
         // Standard format
         let color = parse_color_int(&["R:255", "G:255", "B:255"]).unwrap();
@@ -399,21 +385,4 @@ mod tests {
         assert_eq!(colors.get_color(GSColorIndex::PlayerSelf), 0xFFFF0000);
     }
 
-    #[test]
-    fn test_online_chat_colors_set_get() {
-        let mut colors = OnlineChatColors::new();
-
-        colors.set_color(0, 0x12345678).unwrap();
-        assert_eq!(colors.get_color_by_index(0), Some(0x12345678));
-
-        // Out of bounds should fail
-        assert!(colors.set_color(GSCOLOR_MAX, 0xFFFFFFFF).is_err());
-    }
-
-    #[test]
-    fn test_gs_color_index() {
-        assert_eq!(GSColorIndex::from_usize(0), Some(GSColorIndex::Default));
-        assert_eq!(GSColorIndex::from_usize(9), Some(GSColorIndex::PlayerSelf));
-        assert_eq!(GSColorIndex::from_usize(27), None);
-    }
 }

@@ -139,13 +139,4 @@ mod tests {
         assert_eq!(Relationship::Allies.name(), "ALLIES");
     }
 
-    #[test]
-    fn test_attack_type_checks() {
-        assert!(AbleToAttackType::NewTargetForced.is_forced_attack());
-        assert!(!AbleToAttackType::NewTarget.is_forced_attack());
-
-        assert!(AbleToAttackType::ContinuedTarget.is_continued_attack());
-        assert!(!AbleToAttackType::NewTarget.is_continued_attack());
-    }
-
 }

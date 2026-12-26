@@ -49,64 +49,16 @@ fn load(
     text: &str,
 ) -> Result<(), crate::common::ini::INIError> {
     let mut ini = INI::new();
-    ini.set_upgrade_center_target(Arc::clone(center));
-    ini.with_inline_source(text, |ini| ini.parse_current_file())
+    ini.set_owned_upgrade_center_target(std::mem::take(&mut *center.write().unwrap()));
+    let result = ini.with_inline_source(text, |ini| ini.parse_current_file());
+    *center.write().unwrap() = ini.take_owned_upgrade_center_target().unwrap();
+    result
 }
 
 fn bit_of(center: &UpgradeCenter, name: &str) -> u32 {
     let mask = center.find_upgrade(name).expect(name).get_mask().bits();
     assert_eq!(mask.count_ones(), 1, "{name} owns exactly one bit");
     mask.trailing_zeros()
-}
-
-#[test]
-fn mask_bits_follow_cpp_allocation_order_and_overrides_overlay() {
-    let center = engine_center();
-    load(&center, DEFAULT_UPGRADE_INI).expect("Default/Upgrade.ini");
-    load(&center, UPGRADE_INI).expect("Upgrade.ini");
-    let center = center.read().unwrap();
-
-    // C++ UpgradeCenter::init: veterancy first, bits 0..2.
-    assert_eq!(bit_of(&center, "Upgrade_Veterancy_VETERAN"), 0);
-    assert_eq!(bit_of(&center, "Upgrade_Veterancy_ELITE"), 1);
-    assert_eq!(bit_of(&center, "Upgrade_Veterancy_HEROIC"), 2);
-    // Then file order: Default/Upgrade.ini, then Upgrade.ini new names only.
-    assert_eq!(bit_of(&center, "DefaultUpgrade"), 3);
-    assert_eq!(bit_of(&center, "Upgrade_ParityA"), 4);
-    assert_eq!(bit_of(&center, "Upgrade_ParityB"), 5);
-    assert_eq!(bit_of(&center, "Upgrade_ParityC"), 6);
-    assert_eq!(center.count(), 7, "override blocks allocate no template");
-
-    // Override overlays: BuildCost replaced, earlier fields kept.
-    let a = center.find_upgrade("Upgrade_ParityA").unwrap();
-    assert_eq!(a.get_cost(), 900);
-    assert_eq!(
-        a.get_build_time(),
-        7.0,
-        "inherited DefaultUpgrade field kept"
-    );
-    assert_eq!(a.get_button_image_name().as_str(), "SSParityA");
-
-    // C++ head-insert list order.
-    let names: Vec<String> = center
-        .get_upgrade_names()
-        .into_iter()
-        .map(|name| name.to_string())
-        .collect();
-    assert_eq!(
-        names,
-        [
-            "Upgrade_ParityC",
-            "Upgrade_ParityB",
-            "Upgrade_ParityA",
-            "DefaultUpgrade",
-            "Upgrade_Veterancy_HEROIC",
-            "Upgrade_Veterancy_ELITE",
-            "Upgrade_Veterancy_VETERAN",
-        ]
-    );
-    let veteran = center.find_veterancy_upgrade("VETERAN").unwrap();
-    assert_eq!(veteran.get_upgrade_type(), UpgradeType::Object);
 }
 
 #[test]

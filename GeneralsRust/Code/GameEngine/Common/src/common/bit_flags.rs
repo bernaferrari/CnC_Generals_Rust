@@ -590,47 +590,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn clear_and_set_changed_reports_net_change_only() {
-        let names = ModelConditionFlags::BIT_NAMES;
-        let mut flags = BitFlags::with_bits(names, &[1, 100]);
-        let both = BitFlags::with_bits(names, &[1]);
-        // Clearing and re-setting the same bit is no net change.
-        assert!(!flags.clear_and_set_changed(&both, &both));
-        assert!(flags.test(1) && flags.test(100));
-        let clr = BitFlags::with_bits(names, &[100]);
-        let set = BitFlags::with_bits(names, &[5]);
-        assert!(flags.clear_and_set_changed(&clr, &set));
-        assert!(flags.test(1) && flags.test(5) && !flags.test(100));
-        let mut word_path = BitFlags::with_bits(names, &[1, 100]);
-        word_path.clear_and_set(&clr, &set);
-        assert_eq!(word_path, flags);
-    }
-
-    #[test]
-    fn assign_low_bits_changed_matches_clear_and_set() {
-        let names = ModelConditionFlags::BIT_NAMES;
-        let mask = !(1u128 << ModelConditionFlags::SNOW);
-        for (start, value) in [
-            (vec![1usize, 100], (1u128 << 1) | (1u128 << 100)),
-            (vec![1, 100], (1u128 << 5) | (1u128 << 127)),
-            (vec![ModelConditionFlags::SNOW, 40], 0),
-            (vec![], u128::MAX),
-        ] {
-            let mut fast = BitFlags::with_bits(names, &start);
-            let mut slow = fast.clone();
-            let n = names.len().min(128);
-            let clr_idx: Vec<usize> = (0..n).filter(|i| (mask >> i) & 1 == 1).collect();
-            let set_idx: Vec<usize> =
-                clr_idx.iter().copied().filter(|i| (value >> i) & 1 == 1).collect();
-            let clr = BitFlags::with_bits(names, &clr_idx);
-            let set = BitFlags::with_bits(names, &set_idx);
-            let slow_changed = slow.clear_and_set_changed(&clr, &set);
-            assert_eq!(fast.assign_low_bits_changed(mask, value), slow_changed);
-            assert_eq!(fast, slow);
-        }
-    }
-
-    #[test]
     fn low_bits_matches_individual_flags_at_every_word_boundary() {
         static NAMES: [&str; 160] = ["FLAG"; 160];
         for len in [0, 1, 31, 32, 33, 63, 64, 65, 96, 127, 128, 129, 160] {

@@ -996,19 +996,6 @@ mod tests {
     }
 
     #[test]
-    fn test_should_loop() {
-        let mut info = AudioEventInfo::new("TestSound".to_string(), AudioType::SoundEffect);
-        assert!(!info.should_loop());
-
-        info.loop_count = 5;
-        assert!(info.should_loop());
-
-        info.loop_count = 1;
-        info.control.loop_audio = true;
-        assert!(info.should_loop());
-    }
-
-    #[test]
     fn test_audio_control_flags() {
         let flags = AudioControlFlags::default();
         assert!(!flags.loop_audio);

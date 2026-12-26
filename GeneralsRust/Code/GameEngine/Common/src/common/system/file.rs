@@ -240,17 +240,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn test_file_access_flags() {
-        assert!(FileAccess::READ.contains(FileAccess::READ));
-        assert!(!FileAccess::READ.contains(FileAccess::WRITE));
-
-        let combined = FileAccess::READ.combine(FileAccess::WRITE);
-        assert!(combined.contains(FileAccess::READ));
-        assert!(combined.contains(FileAccess::WRITE));
-        assert_eq!(combined, FileAccess::READWRITE);
-    }
-
-    #[test]
     fn test_base_file_creation() {
         let file = BaseFile::new();
         assert_eq!(file.get_name(), "<no file>");

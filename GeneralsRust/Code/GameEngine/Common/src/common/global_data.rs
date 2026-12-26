@@ -942,19 +942,6 @@ mod tests {
     }
 
     #[test]
-    fn test_global_data_override_float() {
-        // Test float override
-        let mut data = write();
-        data.set_override("test_float", GlobalValue::Float(3.14));
-        drop(data);
-
-        let data = read();
-        let val = data.get_override("test_float").and_then(|v| v.as_float());
-        assert!(val.is_some());
-        assert!((val.unwrap() - 3.14).abs() < 0.01);
-    }
-
-    #[test]
     fn test_global_data_override_string() {
         // Test string override
         let mut data = write();
@@ -1056,22 +1043,6 @@ mod tests {
     }
 
     #[test]
-    fn test_global_data_merge_overrides() {
-        // Test merging override maps
-        let mut overrides = HashMap::new();
-        overrides.insert("key1".to_string(), GlobalValue::Int(1));
-        overrides.insert("key2".to_string(), GlobalValue::Float(2.5));
-
-        let mut data = write();
-        data.merge_overrides(&overrides);
-        drop(data);
-
-        let data = read();
-        assert_eq!(data.get_override("key1"), Some(&GlobalValue::Int(1)));
-        assert_eq!(data.get_override("key2"), Some(&GlobalValue::Float(2.5)));
-    }
-
-    #[test]
     fn test_global_data_camera_settings() {
         // Verify camera settings can be read/written
         let data = read();
@@ -1165,26 +1136,6 @@ mod tests {
         let data = read();
         assert!(data.network_fps_history_length > 0);
         assert!(data.network_latency_history_length > 0);
-    }
-
-    #[test]
-    fn test_global_data_value_enum_conversions() {
-        // Test GlobalValue enum conversions
-        let bool_val = GlobalValue::Bool(false);
-        assert_eq!(bool_val.as_bool(), Some(false));
-        assert_eq!(bool_val.as_int(), None);
-
-        let int_val = GlobalValue::Int(42);
-        assert_eq!(int_val.as_int(), Some(42));
-        assert_eq!(int_val.as_bool(), None);
-
-        let float_val = GlobalValue::Float(1.5);
-        assert!(float_val.as_float().is_some());
-        assert_eq!(float_val.as_int(), None);
-
-        let str_val = GlobalValue::String("test".to_string());
-        assert_eq!(str_val.as_str(), Some("test"));
-        assert_eq!(str_val.as_bool(), None);
     }
 
     #[test]

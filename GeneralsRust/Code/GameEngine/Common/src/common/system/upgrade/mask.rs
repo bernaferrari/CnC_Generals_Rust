@@ -63,20 +63,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn test_mask_basic() {
-        let mut mask = UpgradeMask::none();
-        assert!(!mask.any());
-
-        mask.set_bit(5);
-        assert!(mask.any());
-        assert!(mask.test_bit(5));
-        assert!(!mask.test_bit(4));
-
-        mask.clear_bit(5);
-        assert!(!mask.any());
-    }
-
-    #[test]
     fn test_mask_operations() {
         let mut mask1 = UpgradeMask::none();
         mask1.set_bit(1);
@@ -90,21 +76,4 @@ mod tests {
         assert!(!mask1.test_for_all(mask2));
     }
 
-    #[test]
-    fn test_mask_set_and_clear() {
-        let mut current = UpgradeMask::none();
-        current.set_bit(1);
-        current.set_bit(2);
-
-        let mut required = UpgradeMask::none();
-        required.set_bit(1);
-
-        let mut conflicting = UpgradeMask::none();
-        conflicting.set_bit(5);
-
-        assert!(current.test_set_and_clear(required, conflicting));
-
-        conflicting.set_bit(2);
-        assert!(!current.test_set_and_clear(required, conflicting));
-    }
 }

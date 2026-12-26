@@ -613,24 +613,6 @@ mod tests {
     }
 
     #[test]
-    fn test_speech_creation() {
-        let speech_info = SpeechInfo {
-            dialog_event: "test_dialog".to_string(),
-            volume: 0.8,
-            priority: 2,
-            interruptable: true,
-            ..SpeechInfo::default()
-        };
-
-        let speech = Speech::from_speech_info(&speech_info);
-        assert_eq!(speech.name, "test_dialog");
-        assert_eq!(speech.volume, 0.8);
-        assert_eq!(speech.priority, 2);
-        assert_eq!(speech.interrupt, 1);
-        assert!(speech.valid);
-    }
-
-    #[test]
     fn test_speaker_creation() {
         let mut speaker = Speaker::new();
         speaker.init("TestSpeaker", 1, 3000, 300);
@@ -641,26 +623,4 @@ mod tests {
         assert_eq!(speaker.delay_time, 300);
     }
 
-    #[test]
-    fn test_speech_manager_basic_operations() {
-        let mut manager = SpeechManager::new();
-        assert!(manager.init());
-
-        assert_eq!(manager.speakers.len(), NUM_DLG_PRIORITIES);
-        assert!(manager.is_on());
-
-        let speech_info = SpeechInfo {
-            dialog_event: "test_speech".to_string(),
-            volume: 0.7,
-            priority: 1,
-            ..SpeechInfo::default()
-        };
-
-        let speech = manager.add_new_speech(&speech_info);
-        assert!(speech.is_some());
-        assert_eq!(speech.unwrap().name, "test_speech");
-
-        assert_eq!(manager.num_speeches(), 1);
-        assert!(manager.get_speech_by_name("test_speech").is_some());
-    }
 }

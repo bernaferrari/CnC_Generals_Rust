@@ -1,7 +1,8 @@
 //! Independent windowed simulation and presentation deadlines.
 use glam::{Mat4, Quat, Vec3};
 use std::path::{Path, PathBuf};
-use std::time::{Duration, Instant};
+use std::time::Duration;
+use crate::platform::MonotonicInstant as Instant;
 
 pub(super) const DEFAULT_RATE: u32 = 60;
 pub const RATES: &[u32] = &[0, 15, 20, 24, 30, 45, 60, 90, 120, 144, 165, 240];

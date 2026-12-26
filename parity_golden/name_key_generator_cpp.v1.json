@@ -1,0 +1,9 @@
+{
+  "schema": "generals.name_key_generator.cpp_golden.v1",
+  "scenario": "collision_and_randomized_trace",
+  "scenario_sha256": "3ee317e9476a6c369f20ff001e2268efabcfb33b4bc97dfc21dd06099b2e1655",
+  "cpp_source_sha256": "0d30c6f548c662746d162a563591fc4bfe6589fe412a5ecd5052d6dd09f83a8b",
+  "cpp_header_sha256": "f84ca14cd15111249d3ef40b9fe447b23d7a470c6b828b83c7a65c6e9e557a1f",
+  "cases": 5007,
+  "cpp_output_sha256": "6353b17ffd2e4a962f0bcfbc3d23be7a95f19318dae6441020d8983f44745fdd"
+}

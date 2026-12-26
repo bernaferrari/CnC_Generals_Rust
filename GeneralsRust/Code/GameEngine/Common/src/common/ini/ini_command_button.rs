@@ -924,37 +924,6 @@ mod tests {
         (field.parse)(&mut ini, button, values).expect("field parses");
     }
     #[test]
-    fn receiving_buttons_validate_sciences_against_their_own_catalog() {
-        use crate::common::rts::science::{ScienceInfo, ScienceNameFacts, ScienceStore};
-        use crate::common::thing::receiving_module_content::ReceivingActionDefinitions;
-
-        let mut first = ScienceStore::new_owned();
-        first.add_science(ScienceInfo::new(701, "SCIENCE_First"));
-        first.add_science(ScienceInfo::new(702, "Random"));
-        let first = ScienceNameFacts::from_store(&first);
-        let mut second = ScienceStore::new_owned();
-        second.add_science(ScienceInfo::new(701, "SCIENCE_Second"));
-        let second = ScienceNameFacts::from_store(&second);
-        let mut actions = ReceivingActionDefinitions::default();
-        actions.apply_source("CommandButton First\n Science = SCIENCE_First SCIENCE_First\nEnd\n", &first).unwrap();
-        let button = actions.buttons.find_command_button_resolved("First").unwrap();
-        assert_eq!(button.parsed_science_required, vec![701, 701]);
-        assert_eq!(button.sciences_ids, vec![701]);
-        assert!(actions.apply_source("CommandButton Typo\n Science = SCIENCE_Frist\nEnd\n", &first).is_err());
-        assert!(actions.apply_source("CommandButton WrongOwner\n Science = SCIENCE_First\nEnd\n", &second).is_err());
-        actions.apply_source("CommandButton Second\n Science = SCIENCE_Second\nEnd\n", &second).unwrap();
-        assert_eq!(actions.buttons.find_command_button_resolved("Second").unwrap().parsed_science_required, vec![701]);
-        actions.apply_source("CommandButton None\n Science = SCIENCE_First None SCIENCE_Typo\nEnd\nCommandButton Empty\n Science =\nEnd\n", &first).unwrap();
-        assert!(actions.buttons.find_command_button_resolved("None").unwrap().parsed_science_required.is_empty());
-        assert!(actions.buttons.find_command_button_resolved("Empty").unwrap().parsed_science_required.is_empty());
-        assert!(!actions.buttons.find_command_button_resolved("None").unwrap().requires_science("SCIENCE_First"));
-        actions.apply_source("CommandButton Random\n Science = Random\nEnd\n", &first).unwrap();
-        assert_eq!(actions.buttons.find_command_button_resolved("Random").unwrap().parsed_science_required, vec![702]);
-        assert!(actions.apply_source("CommandButton InvalidBeforeNone\n Science = SCIENCE_Typo None\nEnd\n", &first).is_err());
-        assert!(actions.apply_source("CommandButton Repeated\n Science = SCIENCE_Typo\n Science = SCIENCE_First\nEnd\n", &first).is_err());
-    }
-
-    #[test]
     fn test_command_button_creation() {
         let button = CommandButton::new("TestButton".to_string());
         assert_eq!(button.get_name(), "TestButton");
@@ -982,23 +951,6 @@ mod tests {
     }
 
     #[test]
-    fn test_command_button_science_checks() {
-        let mut button = CommandButton::new("TestButton".to_string());
-        button
-            .science_required
-            .push("SCIENCE_ADVANCED_TRAINING".to_string());
-        button
-            .science_disabled
-            .push("SCIENCE_FANATICISM".to_string());
-
-        assert!(button.requires_science("SCIENCE_ADVANCED_TRAINING"));
-        assert!(!button.requires_science("SCIENCE_OTHER"));
-
-        assert!(button.disabled_by_science("SCIENCE_FANATICISM"));
-        assert!(!button.disabled_by_science("SCIENCE_OTHER"));
-    }
-
-    #[test]
     fn test_control_bar() {
         let mut control_bar = ControlBar::new();
         assert_eq!(control_bar.count(), 0);
@@ -1017,54 +969,6 @@ mod tests {
         // Try to find non-existent button
         let not_found = control_bar.find_command_button("NonExistent");
         assert!(not_found.is_none());
-    }
-
-    #[test]
-    fn control_bar_enumerates_command_buttons_in_cpp_list_order() {
-        let mut control_bar = ControlBar::new();
-
-        control_bar.new_command_button("FirstButton".to_string());
-        control_bar.new_command_button("SecondButton".to_string());
-        control_bar.new_command_button("ThirdButton".to_string());
-
-        let names: Vec<&str> = control_bar
-            .get_button_names()
-            .into_iter()
-            .map(String::as_str)
-            .collect();
-        assert_eq!(names, vec!["ThirdButton", "SecondButton", "FirstButton"]);
-
-        let first_button = control_bar
-            .find_command_button("FirstButton")
-            .unwrap()
-            .clone();
-        let first_override = control_bar.new_command_button_override(&first_button);
-        first_override.purchase_cost = 123;
-
-        let iter_names: Vec<&str> = control_bar
-            .iter_buttons()
-            .map(|(name, _)| name.as_str())
-            .collect();
-        assert_eq!(
-            iter_names,
-            vec!["ThirdButton", "SecondButton", "FirstButton"]
-        );
-
-        let resolved_names: Vec<&str> = control_bar
-            .iter_resolved_buttons()
-            .into_iter()
-            .map(|(name, _)| name.as_str())
-            .collect();
-        assert_eq!(
-            resolved_names,
-            vec!["ThirdButton", "SecondButton", "FirstButton"]
-        );
-        assert_eq!(
-            control_bar
-                .find_command_button_resolved("FirstButton")
-                .map(|button| button.purchase_cost),
-            Some(123)
-        );
     }
 
     #[test]

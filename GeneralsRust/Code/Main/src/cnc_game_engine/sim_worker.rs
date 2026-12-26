@@ -13,6 +13,8 @@
 //!   letterbox transition, or a full effect queue.
 //! - Real-time native play uses this worker by default. Replay, headless,
 //!   and fixed-step test drivers keep their explicit host clocks.
+//! - A browser has no thread to give, so there `submit` runs the tick itself
+//!   and leaves the result in the same slot for the next poll.
 
 #[cfg(feature = "game_client")]
 use super::recorded_effects::RecordedTerrainEffects;
@@ -33,8 +35,10 @@ use std::sync::{
     Arc, Mutex,
     mpsc::{self, Receiver, Sender},
 };
+#[cfg(not(target_arch = "wasm32"))]
 use std::thread::{self, JoinHandle};
-use std::time::{Duration, Instant};
+use std::time::Duration;
+use crate::platform::MonotonicInstant as Instant;
 
 const STEP: Duration = super::run_loop::HEADLESS_LOGIC_INTERVAL;
 // The host and the autonomous worker must agree on when to start the same
@@ -210,6 +214,7 @@ pub(in crate::cnc_game_engine) enum SimWorkerOutcome {
     TickAndPublish(SimTickAndPublishOutcome),
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 enum WorkerMsg {
     #[cfg(feature = "game_client")]
     TickAndPublish(SimTickAndPublishJob),
@@ -286,7 +291,10 @@ impl StepExchange {
 
 /// Dedicated simulation thread owned by one `CnCGameEngine`.
 pub(in crate::cnc_game_engine) struct SimWorker {
+    #[cfg(not(target_arch = "wasm32"))]
     tx: Sender<WorkerMsg>,
+    #[cfg(target_arch = "wasm32")]
+    done: mpsc::SyncSender<()>,
     rx: Receiver<()>,
     ready: Arc<parking_lot::Mutex<Handoff<Box<SimWorkerOutcome>>>>,
     #[cfg(feature = "game_client")]
@@ -310,6 +318,7 @@ pub(in crate::cnc_game_engine) struct SimWorker {
     pub(super) retained_mesh_updates: u64,
     last_motion_step: Option<(u64, u32)>,
     pub(super) last_rendered_step: Option<(u64, u32)>,
+    #[cfg(not(target_arch = "wasm32"))]
     handle: Option<JoinHandle<()>>,
 }
 
@@ -820,26 +829,80 @@ impl SimTickAndPublishOutcome {
 impl SimWorker {
     /// Compile-time proof that `SimPublishPayload` (including `GameLogic`) and
     /// the scoped scene access in `SimTickAndPublishJob` can cross threads safely.
+    #[cfg(not(target_arch = "wasm32"))]
     const fn _assert_send<T: Send>() {}
 
     pub(in crate::cnc_game_engine) fn spawn() -> Result<Self, String> {
-        #[cfg(feature = "game_client")]
+        #[cfg(all(feature = "game_client", not(target_arch = "wasm32")))]
         {
             let () = Self::_assert_send::<SimTickAndPublishJob>();
             let () = Self::_assert_send::<SimTickAndPublishOutcome>();
         }
-        let (tx, job_rx) = mpsc::channel::<WorkerMsg>();
         // Notifications coalesce. Outcomes and tick effects live in the
         // ownership slot and FIFO, never in this wakeup channel.
         let (outcome_tx, rx) = mpsc::sync_channel::<()>(1);
         let ready = Arc::new(parking_lot::Mutex::new(
             Handoff::<Box<SimWorkerOutcome>>::new(),
         ));
-        let completed = Arc::clone(&ready);
         #[cfg(feature = "game_client")]
         let steps = Arc::new(parking_lot::Mutex::new(StepExchange::default()));
-        #[cfg(feature = "game_client")]
-        let producer = steps.clone();
+        #[cfg(not(target_arch = "wasm32"))]
+        let (tx, handle) = Self::start_thread(
+            Arc::clone(&ready),
+            outcome_tx,
+            #[cfg(feature = "game_client")]
+            steps.clone(),
+        )?;
+
+        Ok(Self {
+            #[cfg(not(target_arch = "wasm32"))]
+            tx,
+            #[cfg(target_arch = "wasm32")]
+            done: outcome_tx,
+            rx,
+            ready,
+            #[cfg(feature = "game_client")]
+            spare_visuals: TickVisuals::default(),
+            #[cfg(feature = "game_client")]
+            pending_viewport_size: None,
+            #[cfg(feature = "game_client")]
+            catch_up_storage: SnapshotStorage::default(),
+            in_flight: false,
+            completed_ticks: 0,
+            // A private stress run offers the same fixed-step workload faster
+            // than real time to measure spare capacity. Never scale physics,
+            // animation dt, render settings, or the measured surface clock.
+            wall_period: if std::env::var_os("GENERALS_CROWD_PROBE").is_some()
+                && std::env::var_os("GENERALS_PROBE_HEADROOM").is_some()
+            {
+                Duration::from_nanos(1_000_000_000 / 32)
+            } else {
+                STEP
+            },
+            #[cfg(feature = "game_client")]
+            steps,
+            rendered_steps: 0,
+            surface_steps: 0,
+            skipped_surface_steps: 0,
+            surface_origin: None,
+            surface_elapsed: Duration::ZERO,
+            last_surface_step: None,
+            retained_motion_steps: 0,
+            retained_mesh_updates: 0,
+            last_motion_step: None,
+            last_rendered_step: None,
+            #[cfg(not(target_arch = "wasm32"))]
+            handle: Some(handle),
+        })
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    fn start_thread(
+        completed: Arc<parking_lot::Mutex<Handoff<Box<SimWorkerOutcome>>>>,
+        outcome_tx: mpsc::SyncSender<()>,
+        #[cfg(feature = "game_client")] producer: Arc<parking_lot::Mutex<StepExchange>>,
+    ) -> Result<(Sender<WorkerMsg>, JoinHandle<()>), String> {
+        let (tx, job_rx) = mpsc::channel::<WorkerMsg>();
         let worker_common = game_engine::common::common_services::try_common_services();
         let worker_main = crate::main_services::try_main_services();
 
@@ -910,42 +973,7 @@ impl SimWorker {
             })
             .map_err(|error| format!("Failed to spawn SimWorker thread: {error}"))?;
 
-        Ok(Self {
-            tx,
-            rx,
-            ready,
-            #[cfg(feature = "game_client")]
-            spare_visuals: TickVisuals::default(),
-            #[cfg(feature = "game_client")]
-            pending_viewport_size: None,
-            #[cfg(feature = "game_client")]
-            catch_up_storage: SnapshotStorage::default(),
-            in_flight: false,
-            completed_ticks: 0,
-            // A private stress run offers the same fixed-step workload faster
-            // than real time to measure spare capacity. Never scale physics,
-            // animation dt, render settings, or the measured surface clock.
-            wall_period: if std::env::var_os("GENERALS_CROWD_PROBE").is_some()
-                && std::env::var_os("GENERALS_PROBE_HEADROOM").is_some()
-            {
-                Duration::from_nanos(1_000_000_000 / 32)
-            } else {
-                STEP
-            },
-            #[cfg(feature = "game_client")]
-            steps,
-            rendered_steps: 0,
-            surface_steps: 0,
-            skipped_surface_steps: 0,
-            surface_origin: None,
-            surface_elapsed: Duration::ZERO,
-            last_surface_step: None,
-            retained_motion_steps: 0,
-            retained_mesh_updates: 0,
-            last_motion_step: None,
-            last_rendered_step: None,
-            handle: Some(handle),
-        })
+        Ok((tx, handle))
     }
 
     pub(in crate::cnc_game_engine) fn is_in_flight(&self) -> bool {
@@ -960,6 +988,16 @@ impl SimWorker {
     ) -> Result<(), Box<SimTickAndPublishJob>> {
         assert!(!self.in_flight, "only one job can own the match");
         self.steps.lock().reset();
+        #[cfg(target_arch = "wasm32")]
+        {
+            let displayed = job.previous_frame.clone();
+            let tick = execute_tick_and_publish_job(job, &self.steps, displayed.as_deref());
+            self.ready
+                .lock()
+                .publish(Box::new(SimWorkerOutcome::TickAndPublish(tick)));
+            let _ = self.done.try_send(());
+        }
+        #[cfg(not(target_arch = "wasm32"))]
         if let Err(mpsc::SendError(WorkerMsg::TickAndPublish(job))) =
             self.tx.send(WorkerMsg::TickAndPublish(job))
         {
@@ -1325,7 +1363,7 @@ impl super::CnCGameEngine {
             let wait_start = self
                 .runtime_host_update_timings
                 .as_ref()
-                .map(|_| std::time::Instant::now());
+                .map(|_| crate::platform::MonotonicInstant::now());
             self.ww3d.lock().wait_for_window_submit();
             if let Some((timings, started)) =
                 self.runtime_host_update_timings.as_mut().zip(wait_start)
@@ -1370,13 +1408,13 @@ impl super::CnCGameEngine {
         PresentationFrame::dispatch_pre_resolved_audio_events(audio, batch.audio);
     }
 
-    pub(in crate::cnc_game_engine) fn sim_tick_due(&mut self, now: std::time::Instant) -> bool {
+    pub(in crate::cnc_game_engine) fn sim_tick_due(&mut self, now: crate::platform::MonotonicInstant) -> bool {
         self.sim_tick_due_with_lead(now, std::time::Duration::ZERO)
     }
 
     pub(in crate::cnc_game_engine) fn sim_tick_due_with_lead(
         &mut self,
-        now: std::time::Instant,
+        now: crate::platform::MonotonicInstant,
         lead: std::time::Duration,
     ) -> bool {
         let period = self.sim_worker.as_ref().map_or(STEP, |worker| worker.wall_period);
@@ -1602,8 +1640,8 @@ fn another_step_due(
 }
 
 fn advance_sim_tick_deadline(
-    next: &mut Option<std::time::Instant>,
-    now: std::time::Instant,
+    next: &mut Option<crate::platform::MonotonicInstant>,
+    now: crate::platform::MonotonicInstant,
     lead: std::time::Duration,
     period: Duration,
 ) -> bool {
@@ -1624,6 +1662,7 @@ fn advance_sim_tick_deadline(
     }
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 impl Drop for SimWorker {
     fn drop(&mut self) {
         let _ = self.tx.send(WorkerMsg::Stop);
@@ -2103,7 +2142,7 @@ mod tests {
 
     #[test]
     fn lead_time_deadline_admits_thirty_ticks_per_second() {
-        let start = std::time::Instant::now();
+        let start = crate::platform::MonotonicInstant::now();
         let frame_dt = std::time::Duration::from_micros(16_667);
         let lead = PRESENT_LEAD;
         let mut next = None;

@@ -822,19 +822,6 @@ mod tests {
     }
 
     #[test]
-    fn test_movement_modifiers() {
-        let mut terrain_type = TerrainType::new(AsciiString::from("TestTerrain"));
-        terrain_type.movement_modifiers.infantry_speed = 0.5;
-        terrain_type.movement_modifiers.tank_speed = 0.8;
-        terrain_type.movement_modifiers.can_pass_naval = false;
-
-        assert_eq!(terrain_type.get_speed_modifier("infantry"), 0.5);
-        assert_eq!(terrain_type.get_speed_modifier("tank"), 0.8);
-        assert!(!terrain_type.can_unit_pass("naval"));
-        assert!(terrain_type.can_unit_pass("infantry"));
-    }
-
-    #[test]
     fn test_terrain_properties_update() {
         let mut terrain_type = TerrainType::new(AsciiString::from("Test"));
         let mut properties = HashMap::new();

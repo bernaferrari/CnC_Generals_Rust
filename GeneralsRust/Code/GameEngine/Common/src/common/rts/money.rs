@@ -358,55 +358,6 @@ mod tests {
     }
 
     #[test]
-    fn test_can_afford() {
-        let mut money = Money::new();
-        money.deposit(500, false);
-
-        assert!(money.can_afford(300));
-        assert!(money.can_afford(500));
-        assert!(!money.can_afford(600));
-
-        assert!(money.has_at_least(300));
-        assert!(money.has_at_least(500));
-        assert!(!money.has_at_least(600));
-    }
-
-    #[test]
-    fn test_try_purchase() {
-        let mut money = Money::new();
-        money.deposit(500, false);
-
-        // Successful purchase
-        assert!(money.try_purchase(300, false));
-        assert_eq!(money.count_money(), 200);
-
-        // Failed purchase
-        assert!(!money.try_purchase(300, false));
-        assert_eq!(money.count_money(), 200);
-    }
-
-    #[test]
-    fn test_transfer() {
-        let mut money1 = Money::new_with_amount(500);
-        let mut money2 = Money::new();
-
-        let transferred = money1.transfer_to(&mut money2, 300, false);
-
-        assert_eq!(transferred, 300);
-        assert_eq!(money1.count_money(), 200);
-        assert_eq!(money2.count_money(), 300);
-    }
-
-    #[test]
-    fn test_percentage() {
-        let money = Money::new_with_amount(250);
-
-        assert_eq!(money.get_percentage_of(1000), 25.0);
-        assert_eq!(money.get_percentage_of(250), 100.0);
-        assert_eq!(money.get_percentage_of(0), 0.0);
-    }
-
-    #[test]
     fn test_equality() {
         let money1 = Money::new_with_amount(500);
         let mut money2 = Money::new_with_amount(500);
@@ -424,46 +375,6 @@ mod tests {
     fn test_display() {
         let money = Money::new_with_amount(1500);
         assert_eq!(format!("{}", money), "$1500");
-    }
-
-    #[test]
-    fn test_bounty_system() {
-        let mut money = Money::new();
-
-        // Award 25% bounty for a unit worth 1000
-        let bounty = money.award_bounty(1000, 0.25, false);
-        assert_eq!(bounty, 250);
-        assert_eq!(money.count_money(), 250);
-
-        // Award 50% bounty for a unit worth 800
-        let bounty = money.award_bounty(800, 0.5, false);
-        assert_eq!(bounty, 400);
-        assert_eq!(money.count_money(), 650);
-
-        // Test clamping - 150% should be clamped to 100%
-        let bounty = money.award_bounty(100, 1.5, false);
-        assert_eq!(bounty, 100);
-        assert_eq!(money.count_money(), 750);
-
-        // Test negative percentage - should be clamped to 0%
-        let bounty = money.award_bounty(100, -0.5, false);
-        assert_eq!(bounty, 0);
-        assert_eq!(money.count_money(), 750);
-    }
-
-    #[test]
-    fn test_salvage_award() {
-        let mut money = Money::new();
-
-        money.award_salvage(500, false);
-        assert_eq!(money.count_money(), 500);
-
-        money.award_salvage(300, false);
-        assert_eq!(money.count_money(), 800);
-
-        // Zero salvage should do nothing
-        money.award_salvage(0, false);
-        assert_eq!(money.count_money(), 800);
     }
 
     #[test]

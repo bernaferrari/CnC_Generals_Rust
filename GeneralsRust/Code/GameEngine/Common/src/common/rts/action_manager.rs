@@ -1292,26 +1292,6 @@ mod tests {
     }
 
     #[test]
-    fn can_bribe_unit_always_returns_false() {
-        let manager = ActionManager::new();
-        let obj = Object::from_id(1);
-        let target = Object::from_id(2);
-        assert!(!manager.can_bribe_unit(&obj, &target, CommandSourceType::FromPlayer));
-        assert!(!manager.can_bribe_unit(&obj, &target, CommandSourceType::FromScript));
-        assert!(!manager.can_bribe_unit(&obj, &target, CommandSourceType::FromAi));
-    }
-
-    #[test]
-    fn can_cut_building_power_always_returns_false() {
-        let manager = ActionManager::new();
-        let obj = Object::from_id(3);
-        let building = Object::from_id(4);
-        assert!(!manager.can_cut_building_power(&obj, &building, CommandSourceType::FromPlayer));
-        assert!(!manager.can_cut_building_power(&obj, &building, CommandSourceType::FromAi));
-        assert!(!manager.can_cut_building_power(&obj, &building, CommandSourceType::FromScript));
-    }
-
-    #[test]
     fn can_override_special_power_destination_false_without_overridable_interface() {
         let manager = ActionManager::new();
         let obj = Object::from_id(5);

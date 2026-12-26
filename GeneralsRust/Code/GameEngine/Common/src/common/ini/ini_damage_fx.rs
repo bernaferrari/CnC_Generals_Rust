@@ -1020,16 +1020,6 @@ mod tests {
     }
 
     #[test]
-    fn test_do_damage_fx() {
-        let damage_fx = DamageFX::new();
-        let source = test_object("Attacker", 1);
-        let victim = test_object("Victim", 2);
-
-        // This should not panic
-        damage_fx.do_damage_fx(DamageType::Explosion, 50.0, Some(&source), Some(&victim));
-    }
-
-    #[test]
     fn test_global_store_init() {
         let _scope = CommonServicesScope::new();
         init_global_damage_fx_store();

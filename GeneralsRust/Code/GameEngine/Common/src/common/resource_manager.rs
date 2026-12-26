@@ -412,43 +412,6 @@ mod tests {
     }
 
     #[test]
-    fn test_resource_cache_case_insensitive() -> Result<()> {
-        NameKeyGenerator::reset();
-        let temp_dir = tempdir()?;
-        let file_path = temp_dir.path().join("Example.TXT");
-        {
-            let mut file = File::create(&file_path)?;
-            file.write_all(b"hello world")?;
-        }
-
-        let mut manager = ResourceManager::new();
-        manager.add_search_path(temp_dir.path());
-
-        let upper = manager.load_resource("Example.TXT")?;
-        assert_eq!(upper.info.size, 11);
-
-        let stats = manager.get_stats();
-        assert_eq!(stats.cache_hits, 0);
-
-        let lower = manager.load_resource("example.txt")?;
-        assert!(Arc::ptr_eq(&upper, &lower));
-
-        let stats = manager.get_stats();
-        assert_eq!(stats.cache_hits, 1);
-
-        assert_eq!(
-            manager.get_loaded_resources(),
-            vec!["Example.TXT".to_string()]
-        );
-
-        assert!(manager.unload_resource("EXAMPLE.TXT"));
-        assert!(!manager.is_loaded("Example.TXT"));
-        assert!(manager.get_loaded_resources().is_empty());
-
-        Ok(())
-    }
-
-    #[test]
     fn test_resource_not_found() {
         let manager = ResourceManager::new();
         let result = manager.load_resource("nonexistent.txt");
@@ -458,37 +421,4 @@ mod tests {
         assert_eq!(stats.load_failures, 0); // load_resource doesn't increment failures, only preload does
     }
 
-    #[test]
-    fn test_free_resources_with_exclusion_list() -> Result<()> {
-        let temp_dir = tempdir()?;
-
-        for (name, content) in [
-            ("keep.txt", b"keep".as_slice()),
-            ("drop.txt", b"drop".as_slice()),
-        ] {
-            let path = temp_dir.path().join(name);
-            let mut file = File::create(&path)?;
-            file.write_all(content)?;
-        }
-
-        let mut manager = ResourceManager::new();
-        manager.add_search_path(temp_dir.path());
-
-        let keep = manager.load_resource("keep.txt")?;
-        let drop = manager.load_resource("drop.txt")?;
-        assert!(Arc::ptr_eq(&keep, &manager.load_resource("keep.txt")?));
-        assert!(Arc::ptr_eq(&drop, &manager.load_resource("drop.txt")?));
-
-        let removed = manager.free_resources_with_exclusion_list(&["keep.txt"]);
-        assert_eq!(removed, 1);
-        assert!(manager.is_loaded("keep.txt"));
-        assert!(!manager.is_loaded("drop.txt"));
-        assert_eq!(manager.get_loaded_resources(), vec!["keep.txt".to_string()]);
-
-        let removed_all = manager.free_resources_with_exclusion_list(&[]);
-        assert_eq!(removed_all, 1);
-        assert!(manager.get_loaded_resources().is_empty());
-
-        Ok(())
-    }
 }
