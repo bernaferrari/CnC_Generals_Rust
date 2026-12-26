@@ -60,7 +60,32 @@ impl Object {
     }
 }
 
+/// Heavy pieces that lie around as cover. A long war would bury the map.
+const WRECKAGE_KEPT: usize = 160;
+
 impl GameLogic {
+    /// The oldest heavy pieces sink away once there are too many.
+    pub(super) fn clear_old_wreckage(
+        &mut self,
+        effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
+    ) -> generals_sim::GameLogicResult<()> {
+        if !self.motion_rules.enhanced() || !self.frame.is_multiple_of(30) { return Ok(()); }
+        let mut kept: Vec<_> = self.objects.registered_values()
+            .filter(|o| o.debris_draw.is_some() && !o.kill_when_resting_on_ground && o.slow_death.is_none() && !o.status.destroyed)
+            .map(|o| o.id).collect();
+        let Some(excess) = kept.len().checked_sub(WRECKAGE_KEPT).filter(|n| *n > 0) else { return Ok(()) };
+        kept.sort_unstable();
+        for id in kept.into_iter().take(excess) {
+            self.apply_owned_kill_with_effects(
+                id,
+                crate::game_logic::combat::DamageType::Unresistable,
+                crate::game_logic::host_usa_pilot::HostDeathType::Normal,
+                effects,
+            )?;
+        }
+        Ok(())
+    }
+
     pub(super) fn step_loose_body(
         &mut self,
         id: ObjectId,

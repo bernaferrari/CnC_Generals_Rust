@@ -202,7 +202,12 @@ impl GameLogic {
         for &id in &ids {
             let Some(o) = self.objects.get(&id) else { continue };
             let Some(owner) = o.owner_player_id else { continue };
-            if let Some(target) = o.target { seen.insert((owner, target)); }
+            // What a worker digs at or an engineer mends is no enemy contact.
+            if let Some(target) = o.target && self.objects.get(&target)
+                .is_some_and(|t| self.object_relationship(t, o) == game_engine::common::game_common::Relationship::Enemies)
+            {
+                seen.insert((owner, target));
+            }
             let at = self.fieldcraft.men.get(&id).and_then(|m| m.post).unwrap_or_else(|| o.get_position());
             *crowd.entry(patch(owner, at.xz())).or_default() += 1;
         }

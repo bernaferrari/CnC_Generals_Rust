@@ -358,6 +358,7 @@ impl GameLogic {
         for id in loose {
             self.step_loose_body(id, effects)?;
         }
+        self.clear_old_wreckage(effects)?;
         result.map(|()| any_stun_or_bounce)
     }
 

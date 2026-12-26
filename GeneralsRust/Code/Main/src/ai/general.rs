@@ -46,6 +46,9 @@ pub(crate) struct General {
     plan: Plan,
     marches: u32,
     scout: Option<(ObjectId, Vec3)>,
+    /// When he set out for this place. Some places cannot be reached.
+    #[serde(default)]
+    scout_since: u32,
     next_scout: u32,
     spot: u32,
     next_strike: u32,
@@ -275,8 +278,12 @@ impl AIPlayer {
         let strength: f32 = force.iter().map(|f| f.power).sum();
         match self.general.plan {
             Plan::Gather => {
-                let waiting: Vec<_> = army.iter().filter(|f| f.free && !f.flies && f.idle
-                    && self.general.scout.is_none_or(|s| s.0 != f.id)).copied().collect();
+                // Whoever mills about at home counts, unless he is defending it.
+                let at_home = |f: &Fighter| flat(f.at, area) < 350. || flat(f.at, self.base_center) < 400.;
+                let waiting: Vec<_> = army.iter().filter(|f| f.free && !f.flies
+                    && self.general.scout.is_none_or(|s| s.0 != f.id)
+                    && (f.idle || (at_home(f) && !(f.fighting && self.general.in_sight(f.at, FIGHT, now).0 > 0.))))
+                    .copied().collect();
                 let late: Vec<_> = waiting.iter().filter(|f| flat(f.at, area) > 200. && !self.general.posted.contains(&f.id)).map(|f| f.id).take(12).collect();
                 self.general.posted.extend(late.iter().copied());
                 self.order_attack_move(world, &late, area);
@@ -363,7 +370,8 @@ impl AIPlayer {
                     self.general.scout = None;
                     self.general.next_scout = now + 75 * 30;
                 }
-                Some(f) if f.idle || flat(f.at, to) < 60. => {
+                Some(f) if f.idle || flat(f.at, to) < 60. || now > self.general.scout_since + 100 * 30 => {
+                    self.general.scout_since = now;
                     self.general.spot += 1;
                     if self.general.spot.is_multiple_of(5) {
                         self.general.scout = None;
@@ -385,6 +393,7 @@ impl AIPlayer {
         let Some(scout) = pick else { return };
         let to = self.scouting_spot(world);
         self.general.scout = Some((scout.id, to));
+        self.general.scout_since = now;
         self.order_move(world, &[scout.id], to);
     }
 

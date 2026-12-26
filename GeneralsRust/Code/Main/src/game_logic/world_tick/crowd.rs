@@ -199,6 +199,9 @@ impl GameLogic {
         let mut free = [look; LANES];
         let directions = crowd.fan.map(|(cos, sin, _)| want * cos + right * sin);
         let velocities = directions.map(|dir| dir * pace);
+        // A man who has been stuck for a while squeezes past his own, or two
+        // streams meeting in a narrow place would wait for each other for good.
+        let wedged = me.man && self.fieldcraft.room.stalled(me.id, self.frame);
         // Friends in the way who would move if asked.
         let mut asked: Vec<(f32, ObjectId, bool)> = Vec::new();
         for peer in crowd.near(at, look + me.half + me.radius + crowd.widest + 20.) {
@@ -209,6 +212,7 @@ impl GameLogic {
             if ahead < -0.3 * me.half || to.length_squared() > (look + span + 20.).powi(2) { continue; }
             // Men walk between their own. Nobody needs a wide berth.
             let reach = me.radius + peer.radius + if me.man && peer.man { 0.5 } else if peer.moving { 2.5 } else { 1.5 };
+            if wedged && peer.man && peer.moving && peer.owner == me.owner { continue; }
             let mut patience = look;
             let soft = !me.man && peer.man && peer.owner == me.owner;
             if soft && peer.obliging {
@@ -286,7 +290,6 @@ impl GameLogic {
         // back is done around the others, or it would never end.
         let errand = o.movement_yield.is_moving_away();
         // A man wedged between parked hulls knocks on the armour.
-        let wedged = me.man && self.fieldcraft.room.stalled(me.id, self.frame);
         for (way, id, man) in asked {
             if errand { break; }
             if (man && !me.man && way < pace * 1.5) || (boxed && (me.man == man || wedged) && way < look) {

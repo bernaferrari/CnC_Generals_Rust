@@ -163,7 +163,9 @@ impl GameLogic {
         let load = match kind {
             Toxin | Anthrax => Some(Deposit::Gas),
             Radiation => Some(Deposit::Fallout),
-            EMP | Microwave | SubdualBuilding | SubdualVehicle | SubdualUnresistable => {
+            // Microwaves cook flesh. They leave no current in the ground, or
+            // the tank that carries the oven would short out its own army.
+            EMP | SubdualBuilding | SubdualVehicle | SubdualUnresistable => {
                 Some(Deposit::Charge)
             }
             HazardCleanup => Some(Deposit::Wash),

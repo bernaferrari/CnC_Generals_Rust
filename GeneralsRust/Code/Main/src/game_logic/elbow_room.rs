@@ -286,7 +286,10 @@ impl GameLogic {
             }
             let Some(bound) = o.requested_destination.map(|p| p.xz()) else { continue };
             let at = o.get_position().xz();
-            let mut stall = last.get(&o.id).copied().filter(|s| s.bound == bound)
+            // A dock names a new spot for every side one comes from.
+            let same = if hauling(o) { 80. } else { 0. };
+            let mut stall = last.get(&o.id).copied().filter(|s| s.bound.distance(bound) <= same)
+                .map(|s| Stall { bound, ..s })
                 .unwrap_or(Stall { at, since: now, bound, tries: 0 });
             // Progress counts towards the goal, not in circles.
             if at.distance(bound) + 5. < stall.at.distance(bound) { (stall.at, stall.since) = (at, now); }

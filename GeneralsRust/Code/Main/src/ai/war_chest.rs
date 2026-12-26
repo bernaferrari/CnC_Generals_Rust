@@ -30,6 +30,7 @@ impl AIPlayer {
         }
         if world.motion_rules.enhanced() {
             self.expand(world);
+            self.put_to_work(world);
         }
         let waiting = world.host_objects().registered_values()
             .filter(|unit| world.object_owned_by_player(unit, self.player_id)
@@ -41,8 +42,29 @@ impl AIPlayer {
         }
     }
 
+    /// Workers build and gather. A few stay ready to build, the rest gather.
+    fn put_to_work(&mut self, world: &mut GameLogic) {
+        const BUILDERS: usize = 3;
+        let mut idle: Vec<_> = world.host_objects().registered_values()
+            .filter(|o| world.object_owned_by_player(o, self.player_id) && o.is_alive() && o.ai_state() == AIState::Idle
+                && !o.is_contained() && o.is_kind_of(KindOf::Harvester) && o.thing().template.supply_truck_metadata.is_some())
+            .map(|o| (o.id, o.get_position(), o.is_kind_of(KindOf::Dozer))).collect();
+        idle.sort_unstable_by_key(|(id, ..)| *id);
+        let builders = idle.iter().filter(|(.., builds)| *builds).count().min(BUILDERS);
+        let mut kept = 0;
+        idle.retain(|(.., builds)| { kept += usize::from(*builds); !builds || kept > builders });
+        let mut centers = self.live_supply_centers(world);
+        for (id, at, _) in idle.into_iter().take(6) {
+            let far = |world: &GameLogic, center: &ObjectId| world.host_object(*center).map_or(f32::MAX, |o| o.get_position().distance_squared(at));
+            centers.sort_by(|a, b| far(world, a).total_cmp(&far(world, b)).then(a.cmp(b)));
+            for &center in &centers {
+                if self.route_collector_to_supply_center(world, id, center).unwrap_or(false) { break; }
+            }
+        }
+    }
+
     /// Look for new supplies while there is still money to get at them.
-    fn expand(&mut self, world: &GameLogic) {
+    fn expand(&mut self, world: &mut GameLogic) {
         let centers: Vec<_> = self.live_supply_centers(world).into_iter()
             .filter_map(|id| world.host_object(id)).map(|o| (o.get_position(), o.template_name.clone())).collect();
         let Some(name) = centers.first().map(|c| c.1.clone())
@@ -57,6 +79,21 @@ impl AIPlayer {
             && pad.object_id.is_none_or(|id| world.host_object(id).is_none_or(|o| o.status.under_construction)));
         if !planned && !self.build_by_supplies(world, 3_000, &name) {
             self.general.wants_supplies = false;
+            return;
+        }
+        // Nothing comes in any more and the new center is out of reach:
+        // something that can be spared pays for it.
+        let price = world.templates.get(&name).map_or(0, |t| t.build_cost.supplies);
+        let broke = world.get_player(self.player_id).is_some_and(|p| p.resources.supplies < price);
+        if near > 0 || !broke || world.frame % 600 >= REVIEW_FRAMES { return; }
+        let spare = world.host_objects().registered_values()
+            .filter(|o| world.object_owned_by_player(o, self.player_id) && o.is_alive() && o.is_constructed() && !o.status.sold
+                && o.is_kind_of(KindOf::Structure) && o.thing().template.build_cost.supplies >= 500
+                && ![KindOf::CommandCenter, KindOf::SupplyCenter, KindOf::FSSupplyCenter, KindOf::PowerPlant, KindOf::FSPower, KindOf::FSBarracks,
+                    KindOf::FSWarFactory, KindOf::FSBlackMarket, KindOf::FSInternetCenter, KindOf::FSSupplyDropzone].iter().any(|&k| o.is_kind_of(k)))
+            .max_by_key(|o| (o.thing().template.build_cost.supplies, std::cmp::Reverse(o.id))).map(|o| o.id);
+        if let Some(id) = spare && let Err(error) = world.start_sell_object_with_effects(id, &mut Default::default()) {
+            log::warn!("computer player {} could not sell {id:?}: {error}", self.player_id);
         }
     }
 
@@ -89,8 +126,14 @@ impl AIPlayer {
             if choices.is_empty() {
                 continue;
             }
-            let pick = world.logic_random.next_int(0, choices.len() as i32 - 1) as usize;
-            let (name, cost) = &choices[pick];
+            // Dearer units come up more often: a hall of riflemen wins no war.
+            let total: u32 = choices.iter().map(|(_, cost)| 100 + cost).sum();
+            let mut draw = world.logic_random.next_int(0, total as i32 - 1) as u32;
+            let Some((name, cost)) = choices.iter().find(|(_, cost)| {
+                let here = draw < 100 + cost;
+                draw = draw.saturating_sub(100 + cost);
+                here
+            }) else { continue };
             if savings(world) >= reserve + cost {
                 world.enqueue_production(factory, name.clone());
             }

@@ -1034,6 +1034,10 @@ impl GameLogic {
             let Some(o) = self.objects.get(&other_id) else {
                 return Ok(None);
             };
+            // Loose wreckage already comes to rest against the wall it hits.
+            if v.loose.is_some() {
+                return Ok(None);
+            }
             v.evaluate_vehicle_crash_into(o)
         };
         if matches!(outcome, VehicleCrashImmobileOutcome::None) {
@@ -1082,6 +1086,9 @@ impl GameLogic {
                     .with_position(pos)
                     .with_priority(160),
             );
+        }
+        if vehicle_crash_destroys_vehicle(outcome) {
+            self.request_object_destruction_with_effects(vehicle_id, None, presentation_effects)?;
         }
         Ok(Some(weapon.unwrap_or("")))
     }
