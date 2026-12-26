@@ -85,7 +85,61 @@ function chevrons() {
   )
 }
 
+// A blue pennant at each end of the defended gate. Its pole stays rooted on
+// the height field, even when the last section of the road is on a slope.
+function standard() {
+  const root = new T.Group()
+  const pole = new T.Mesh(
+    new T.CylinderGeometry(0.026, 0.043, 2.24, 8),
+    new T.MeshStandardMaterial({ color: 0x738392, metalness: 0.42 }),
+  )
+  pole.position.y = 1.12
+  pole.castShadow = true
+  const flag = new T.PlaneGeometry(1.02, 0.64, 10, 4)
+  const c = document.createElement('canvas')
+  c.width = 128
+  c.height = 80
+  const ctx = c.getContext('2d')!
+  ctx.fillStyle = '#0879e4'
+  ctx.fillRect(0, 0, 128, 80)
+  ctx.fillStyle = '#f9df91'
+  ctx.fillRect(0, 70, 128, 6)
+  ctx.fillStyle = '#ffffff'
+  for (const h of [18, 36]) {
+    ctx.beginPath()
+    ctx.moveTo(29, h + 12)
+    ctx.lineTo(54, h)
+    ctx.lineTo(79, h + 12)
+    ctx.lineTo(79, h + 21)
+    ctx.lineTo(54, h + 9)
+    ctx.lineTo(29, h + 21)
+    ctx.fill()
+  }
+  const tex = new T.CanvasTexture(c)
+  tex.colorSpace = T.SRGBColorSpace
+  const cloth = new T.Mesh(flag, new T.MeshBasicMaterial({ map: tex, side: T.DoubleSide }))
+  cloth.position.y = 1.85
+  cloth.rotation.x = -0.46
+  root.add(pole, cloth)
+  const pos = flag.getAttribute('position')
+  const animate = (time: number) => {
+    for (let i = 0; i < pos.count; i++) {
+      const u = (i % 11) / 10
+      const flutter = Math.sin(u * 8 - time * 4.3)
+      pos.setXYZ(
+        i,
+        u * (1 + 0.025 * flutter),
+        0.32 - 0.16 * Math.floor(i / 11) - 0.095 * u + 0.035 * u * flutter,
+        0.14 * u * flutter,
+      )
+    }
+    pos.needsUpdate = true
+  }
+  return { root, animate }
+}
+
 export class Markers {
+  private readonly flags = [standard(), standard()]
   readonly group = new T.Group()
   private readonly arrow = chevrons()
   private readonly arrows = new T.Group()
@@ -101,7 +155,13 @@ export class Markers {
     private readonly cache: W3DModelCache,
     private readonly locate: Locate,
   ) {
-    this.group.add(this.selected, this.swap, this.range.group, this.arrows)
+    this.group.add(
+      ...this.flags.map((f) => f.root),
+      this.selected,
+      this.swap,
+      this.range.group,
+      this.arrows,
+    )
   }
 
   reset(map: Mission, scale: number) {
@@ -109,6 +169,11 @@ export class Markers {
     this.scale = scale
     this.previewModel(-1)
     this.range.set(undefined, 0, this.locate)
+    const [bx, bz] = map.roads[0].at(-1)!
+    this.flags.forEach(({ root }, i) => {
+      root.position.copy(this.locate([bx - 0.99, bz + (i ? 2.56 : -2.56)]))
+      root.scale.setScalar(scale)
+    })
     this.arrows.clear()
     for (const [route, lane] of map.roads.entries()) {
       let next = 2.08
@@ -165,6 +230,7 @@ export class Markers {
   }
 
   update(state: Frame, aim: Aim & { site?: Point }, time: number) {
+    this.flags.forEach(({ animate }, i) => animate(time + i))
     const { pad, swap, radius } = aim
     const target = aim.site ?? this.map.pads[pad]
     const kind = target && (aim.site || !state.towers[pad]) ? aim.preview : -1

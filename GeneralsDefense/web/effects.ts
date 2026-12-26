@@ -47,7 +47,7 @@ export class Effects {
   }
   add(events: Shot[]) {
     for (const shot of events) {
-      const life = [0.12, 0.29, 0.36, 0.19, 0.17, 0.24, 0.67, 0.8, 0.65, 0.48, 0.4][shot[0]]
+      const life = [0.12, 0.29, 0.36, 0.19, 0.17, 0.24, 0.67, 0.8, 0.65, 0.48, 0.4, 0.36][shot[0]]
       if (life) this.active.push({ shot, life, age: 0 })
     }
   }
@@ -66,6 +66,15 @@ export class Effects {
     c.strokeStyle = color
     c.lineWidth = 2
     c.stroke()
+  }
+  // Wheel dust follows the simulation clock, including slowdowns and pause.
+  private dust([x, y]: Point, r: number, opacity: number) {
+    const c = this.ctx
+    const haze = c.createRadialGradient(x, y, 0, x, y, r)
+    haze.addColorStop(0, 'rgba(251,230,192,' + opacity + ')')
+    haze.addColorStop(1, 'rgba(251,230,192,0)')
+    c.fillStyle = haze
+    c.fillRect(x - r, y - r, 2 * r, 2 * r)
   }
   private line(a: Point, b: Point, color: string, size: number) {
     const c = this.ctx
@@ -158,7 +167,19 @@ export class Effects {
         }
       }
     }
+    const size = Math.min(innerWidth / 37, innerHeight / 24)
     for (const unit of s.units) {
+      if (!this.reduced.matches && unit.kind !== 8 && !unit.stun) {
+        const dx = Math.cos(unit.facing),
+          dz = Math.sin(unit.facing)
+        const cycle = (s.ticks / 14 + unit.id * 0.37) % 1
+        const d = 0.55 + cycle * (unit.slow ? 0.4 : 0.98)
+        this.dust(
+          this.stage.project([unit.pos[0] - dx * d, unit.pos[1] - dz * d], 0.16),
+          size * (0.36 + cycle * 0.42),
+          0.54 * (1 - cycle),
+        )
+      }
       if (unit.stun || unit.shield || unit.slow || unit.marked)
         this.circle(
           unit.pos,
@@ -174,7 +195,11 @@ export class Effects {
       const u = f.age / f.life
       const color = ink[kind]
       c.globalAlpha = Math.min(1, (1 - u) * 1.65)
-      if (kind === 6 || kind === 7) {
+      if (kind === 11) {
+        // Rifle casualties leave a dirt puff. Reserve explosions and
+        // floating bounties for vehicles so platoon hits stay readable.
+        this.dust(b, size * (0.23 + 0.39 * u), 0.82)
+      } else if (kind === 6 || kind === 7) {
         this.tag(
           [b[0], b[1] - 12 - (this.reduced.matches ? 0 : 24 * u)],
           kind === 6 ? '+' + value : '−' + value,

@@ -10,15 +10,15 @@ import { battlefield } from './stage/field'
 import { defenses, Markers, towerScales } from './stage/markers'
 
 type Actor = WireObject & {
-  tdRole?: 'tower' | 'unit' | 'ranger' | 'gate' | 'base'
+  tdRole?: 'tower' | 'unit' | 'ranger' | 'sentry' | 'base'
   tdIndex?: number
 }
 
 const scaleByModel: Record<string, number> = {
   ...Object.fromEntries(defenses.map((name, i) => [name.toLowerCase(), towerScales[i]])),
   airngr_skn: 1.65,
-  abbtcmdhq: 0.7,
-  ubundtunn: 0.91,
+  abbtcmdhq: 1.26,
+  uirgrd_skn: 1.63,
   uvtechtrck: 1.28,
   uvcombike: 1.42,
   uvlitetank: 1.22,
@@ -60,8 +60,9 @@ export class Stage {
     this.scale = scale
     this.interpolation.reset()
     const r = this.renderer
-    // Stream the two endpoints before the surrounding scenery.
-    for (const key of ['ABBtCmdHQ', 'UBUndTunn']) void r.modelCache.loadModelData(key)
+    // Prime the headquarters and the first column before the scenery.
+    for (const key of ['ABBtCmdHQ', 'AIRngr_SKN', 'UIRGrd_SKN', 'UVTechTrck'])
+      void r.modelCache.loadModelData(key)
     r.loadWorld(battlefield(world, map, origin, scale, sites, landmarks), true, [
       origin[0] + 16 * scale,
       0,
@@ -114,10 +115,13 @@ export class Stage {
       [32, 17.7],
       [0, 17.7],
     ]
+    const [bx, bz] = this.map.roads[0].at(-1)!
     const limits = [
       ...corners.map((p) => this.locate(p)),
       ...this.map.pads.map((p) => this.locate(p, 1.65)),
-      this.locate(this.map.roads[0].at(-1)!, 1.94),
+      this.locate([bx + 5.35, bz - 3.25], 1.25),
+      this.locate([bx + 5.35, bz + 3.25]),
+      this.locate([bx + 2.15, bz], 3.1),
     ]
     let lo = this.scale * 14,
       hi = this.scale * 120
@@ -190,7 +194,10 @@ export class Stage {
       ...actor,
       selected: false,
       shadowsEnabled: true,
-      presentationOpacity: 1,
+      presentationOpacity:
+        actor.tdRole === 'unit'
+          ? T.MathUtils.smoothstep((x - this.origin[0]) / this.scale, -6.45, -2.25)
+          : 1,
       position: [x, this.renderer.terrain.sampleHeight(x, z) + 0.31, z],
       meshScale: ((scale * this.scale) / 25) * (tower ? 1 + 0.055 * (tower.level - 1) : 1),
       radarActive:

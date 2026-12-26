@@ -28,6 +28,7 @@ mod server;
 #[path = "../../GeneralsRust/Code/Tools/three_bridge/src/session.rs"]
 mod session;
 #[cfg(test)]
+#[allow(dead_code)]
 #[path = "../../Switchback/examples/support/mod.rs"]
 mod support;
 #[allow(dead_code)]
@@ -60,7 +61,7 @@ fn main() -> Result<()> {
             );
             for key in operation::TOWER_MODELS.iter()
                 .chain(operation::UNIT_MODELS.iter())
-                .chain(["ABBtCmdHQ","UBUndTunn","AIRngr_SKN"].iter()) {
+                .chain(["ABBtCmdHQ","CBSandBW1","AIRngr_SKN"].iter()) {
                 ensure!(assets.load_model(key).is_some_and(|model| !model.meshes.is_empty()),
                   "Missing retail model {key}. Set GENERALS_RETAIL_CONTENT_ROOT to the Zero Hour installation next to the base Generals game. See GeneralsDefense/README.md.");
             }
@@ -96,7 +97,7 @@ fn verify_retail(shared: &SharedSkirmishAssets, assets: &mut BridgeAssets) -> Re
         let mut op = Operation::new(shared, assets, 1, id, 0, "")?;
         // Admit every enemy class together, then verify actual host motion.
         let mut map = op.battle.map().clone();
-        map.waves[0].spawns = (0..8)
+        map.waves[0].spawns = (0..actors::ENEMIES.len())
             .map(|kind| Spawn {
                 kind,
                 lane: 0,
@@ -159,7 +160,7 @@ fn verify_retail(shared: &SharedSkirmishAssets, assets: &mut BridgeAssets) -> Re
     op.sync()?;
     let start = std::time::Instant::now();
     ensure!(op.battle.act("start", 0, 0, [0.; 2]));
-    op.advance(24)?;
+    op.advance(field::APPROACH + 24)?;
     ensure!(op.order("swap", 2, 3, [0.; 2]));
     op.sync()?;
     ensure!(op.order("strike", 0, 0, [3., 5.]));

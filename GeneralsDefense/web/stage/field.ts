@@ -26,7 +26,7 @@ function roads(map: Battlefield, ground: Ground, scale: number, snow: boolean) {
   const segments: WireRoadSegment[] = []
   const used = new Set<string>()
   for (const route of map.roads) {
-    // Lead the track up to the tunnel from off the left of the board.
+    // Extend each approach past the camera so columns arrive along the road.
     const points: Point[] = [[-12, route[0][1]], ...route]
     for (let i = 1; i < points.length; i++) {
       const key = [points[i - 1].join(), points[i].join()].sort().join('/')
@@ -109,6 +109,38 @@ function scenery(
       isTree: foliage,
     })
     return true
+  }
+
+  const [bx, bz] = map.roads[0].at(-1)!
+  // Short segments hug uneven ground better than one long retaining wall.
+  for (const sign of [-1, 1]) {
+    for (let i = 0; i < 5; i++) {
+      scatter(
+        i % 2 ? 'CBSandBW1' : 'CBSandBW2',
+        bx - 0.4 + i * 1.19,
+        bz + sign * 3.33,
+        1.1,
+        0.55,
+        0,
+        false,
+        1.2,
+        true,
+      )
+    }
+    for (let i = 0; i < 2; i++) {
+      scatter(
+        'CBSandBW1',
+        bx - 1.35,
+        bz + sign * (1.67 + i * 1.11),
+        1.08,
+        0.52,
+        Math.PI / 2,
+        false,
+        0.9,
+        true,
+      )
+    }
+    scatter('PMUNCrate', bx - 0.55, bz + sign * 2.59, 1.05, 0.31, 0.15, false, 0.55, true)
   }
 
   // The server reserves the same clearings in the construction survey.

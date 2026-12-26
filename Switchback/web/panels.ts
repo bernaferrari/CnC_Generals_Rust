@@ -138,8 +138,8 @@ export function summary(map: Mission, s: Frame, rating: number, total: number) {
   )
 }
 
-export function composition(wave: Wave) {
-  const counts = Array(8).fill(0) as number[]
+export function composition(wave: Wave, kinds = 8) {
+  const counts = Array(kinds).fill(0) as number[]
   for (const spawn of wave.spawns) counts[spawn.kind]++
   return counts
 }
@@ -153,7 +153,7 @@ export function intel(map: Mission, s: Frame, pics: string[], enemies = foes) {
     ${waves
       .map(
         (w, i) => `<h2>Wave ${i + s.wave + 1} &nbsp; / &nbsp; ${w.name}</h2>
-      <div class="convoy">${composition(w)
+      <div class="convoy">${composition(w, enemies.length)
         .map((n, k) =>
           n ? `<div><img src="${pics[k + 6]}" alt=""><b>${n} × ${enemies[k][0]}</b></div>` : '',
         )

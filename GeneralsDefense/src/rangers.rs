@@ -99,7 +99,12 @@ impl Squad {
             }
             if (tick + slot as u32 * 5).is_multiple_of(17) {
                 self.firing[slot] = true;
-                u.hp -= power;
+                u.hp -= power
+                    * if u.kind == crate::field::REBEL {
+                        2.5
+                    } else {
+                        1.
+                    };
                 fx.push(Event(0, src, u.pos, 0.));
             }
         }
@@ -173,9 +178,30 @@ pub fn sync(squads: &mut Vec<Squad>, battle: &mut Battle, roads: &[Vec<Point>]) 
 pub fn tick(squads: &mut [Squad], battle: &mut Battle) {
     let tick = battle.state().plan.ticks;
     let power = 5.5 * battle.health_scale().sqrt();
+    let guards = crate::field::sentries(*battle.map().roads[0].last().unwrap());
     battle.support(|units, fx| {
         for team in squads {
             team.advance(units, fx, tick, power);
+        }
+        // The two fixed machine guns cover the last few seconds of the
+        // approach. They can pick off stragglers, but cannot stop armor.
+        for (i, src) in guards.into_iter().enumerate() {
+            if !(tick + i as u32 * 3).is_multiple_of(6) {
+                continue;
+            }
+            if let Some(enemy) = units
+                .iter_mut()
+                .filter(|u| u.hp > 0. && Vec2::from(u.pos).distance(src.into()) < 4.7)
+                .min_by(|a, b| a.left.total_cmp(&b.left))
+            {
+                enemy.hp -= power
+                    * if enemy.kind == crate::field::REBEL {
+                        4.0
+                    } else {
+                        1.0
+                    };
+                fx.push(Event(0, src, enemy.pos, 0.));
+            }
         }
     });
 }

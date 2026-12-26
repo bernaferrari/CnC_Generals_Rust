@@ -31,6 +31,7 @@ export const units = [
   ['Rocket Buggy', 'Immune to EMP slowing. Vulnerable to Patriots.'],
   ['Radar Van', 'Jams nearby towers. Swap a weapon out of its reach.'],
   ['Overlord', 'Resists crowd control. Costs 10 integrity. Set priority to Strong.'],
+  ['Rebel', 'Infantry run along both shoulders. Fire Base shells and EMP punish dense ranks.'],
 ]
 // The two briefings that identify the EMP-resistant scout use its retail name.
 export function briefing(map: Mission) {
@@ -38,7 +39,7 @@ export function briefing(map: Mission) {
     return 'A distress flare over the ridge. Rocket Buggies race through EMP fields here. Cover the bends with Patriots.'
   return map.brief.replace('Drones ride the sea breeze', 'Rocket Buggies race')
 }
-export const pics = Array.from({ length: 14 }, (_, i) => '/api/portrait/' + i)
+export const pics = Array.from({ length: 15 }, (_, i) => '/api/portrait/' + i)
 export interface Squad {
   source: number
   position: Point

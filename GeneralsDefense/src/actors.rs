@@ -3,7 +3,7 @@
 //! owns their transforms, partition and bodies, and retires them on deletion.
 
 use crate::{
-    field::{Field, SCALE},
+    field::{self, Field, SCALE},
     rangers::Squad,
 };
 use anyhow::{Context, Result, ensure};
@@ -24,7 +24,7 @@ pub const TOWERS: [&str; 6] = [
     "GLAStingerSite",
     "AmericaPatriotBattery",
 ];
-pub const ENEMIES: [&str; 8] = [
+pub const ENEMIES: [&str; 9] = [
     "GLAVehicleTechnical",
     "GLAVehicleCombatBike",
     "GLATankScorpion",
@@ -33,12 +33,13 @@ pub const ENEMIES: [&str; 8] = [
     "GLAVehicleRocketBuggy",
     "GLAVehicleRadarVan",
     "ChinaTankOverlord",
+    "GLAInfantryRebel",
 ];
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub enum Role {
     Base,
-    Gate(usize),
+    Sentry(usize),
     Tower(usize),
     Unit(usize),
     Ranger(usize, usize),
@@ -74,18 +75,15 @@ impl Actors {
             field,
             initial_life: (plan.life + plan.leaks).max(1),
         };
-        let roads = &battle.map().roads[..actors.field.roads.len()];
+        let breach = *battle.map().roads[0].last().context("missing HQ")?;
         actors.spawn(
             world,
             Role::Base,
             "AmericaCommandCenter",
-            *roads[0].last().context("missing HQ")?,
+            field::headquarters(breach),
         )?;
-        for (index, road) in roads.iter().enumerate() {
-            if !roads[..index].iter().any(|other| other[0] == road[0]) {
-                // Same tunnel model, without an extra pair of independent infantry.
-                actors.spawn(world, Role::Gate(index), "GLATunnelNetworkNoSpawn", road[0])?;
-            }
+        for (i, point) in field::sentries(breach).into_iter().enumerate() {
+            actors.spawn(world, Role::Sentry(i), "AmericaInfantryRanger", point)?;
         }
         actors.sync(sim, battle, squads)?;
         Ok(actors)
@@ -108,7 +106,7 @@ impl Actors {
         p: [f32; 2],
     ) -> Result<()> {
         let position = self.ground(p);
-        let player = u32::from(matches!(role, Role::Gate(_) | Role::Unit(_)));
+        let player = u32::from(matches!(role, Role::Unit(_)));
         let id = world
             .create_object_for_player(template, player, position)
             .with_context(|| format!("could not create {template} for {role:?}"))?;
@@ -145,6 +143,14 @@ impl Actors {
         let world = sim.logic_mut();
         let state = battle.state();
         let plan = &state.plan;
+        // Bring each real host actor in from beyond the camera, then keep
+        // its object ID when it crosses the line and becomes targetable.
+        let pending = if plan.phase == Phase::Active {
+            let incoming = &battle.map().waves[plan.wave].spawns[state.cursor..];
+            &incoming[..incoming.partition_point(|s| s.tick <= state.elapsed + field::APPROACH)]
+        } else {
+            &[]
+        };
         let removed: Vec<_> = self
             .live
             .iter()
@@ -154,10 +160,13 @@ impl Actors {
                     Role::Tower(i) => plan.towers[i]
                         .as_ref()
                         .is_none_or(|t| TOWERS[t.kind] != template),
-                    Role::Unit(i) => !state
-                        .units
-                        .iter()
-                        .any(|u| u.id == i && ENEMIES[u.kind] == template),
+                    Role::Unit(i) => {
+                        !(state.cursor..state.cursor + pending.len()).contains(&i)
+                            && !state
+                                .units
+                                .iter()
+                                .any(|u| u.id == i && ENEMIES[u.kind] == template)
+                    }
                     Role::Ranger(source, _) => !squads.iter().any(|s| s.source == source),
                     _ => return None,
                 };
@@ -222,6 +231,35 @@ impl Actors {
                 o.set_status_firing_weapon(squad.firing[k]);
                 o.refresh_model_condition_bits();
             }
+        }
+        let breach = *battle.map().roads[0].last().unwrap();
+        for (i, point) in field::sentries(breach).into_iter().enumerate() {
+            let id = self.live[&Role::Sentry(i)].id;
+            let target = state.units.iter().min_by(|a, b| a.left.total_cmp(&b.left));
+            let angle = target.map_or(std::f32::consts::PI, |u| {
+                (Vec2::from(point) - Vec2::from(u.pos)).to_angle() + std::f32::consts::PI
+            });
+            world.unit_command_set_orientation(id, -angle);
+            let firing = state.events.iter().any(|e| e.0 == 0 && e.1 == point);
+            let o = world.host_object_mut(id).context("Missing HQ guard")?;
+            o.set_status_firing_weapon(firing);
+            o.refresh_model_condition_bits();
+        }
+        for (j, s) in pending.iter().enumerate() {
+            let role = Role::Unit(state.cursor + j);
+            let [x, z] = battle.map().roads[s.lane][0];
+            let t = (s.tick - state.elapsed) as f32 / field::APPROACH as f32;
+            let run = switchback::SPEED[s.kind] * field::APPROACH as f32 / 30.;
+            let pos = [x - run * t - (8. - run) * t * t, z];
+            if !self.live.contains_key(&role) {
+                self.spawn(world, role, ENEMIES[s.kind], pos)?;
+            }
+            let id = self.live[&role].id;
+            place(world, id, self.ground(pos));
+            world.unit_command_set_orientation(id, 0.);
+            let o = world.host_object_mut(id).context("Missing arriving unit")?;
+            o.set_status_moving(true);
+            o.refresh_model_condition_bits();
         }
         for unit in &state.units {
             let role = Role::Unit(unit.id);

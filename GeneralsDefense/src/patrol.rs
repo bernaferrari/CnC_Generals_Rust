@@ -65,7 +65,10 @@ fn trial(
     derrick: field::Point,
     strategy: usize,
 ) -> Option<u32> {
-    let mut attempt = Attempt::new(&field::formations(map.clone()), mode);
+    let mut attempt = Attempt {
+        game: field::battle(map.clone(), mode),
+        orders: vec![],
+    };
     for (i, &[x, z, b]) in sites.iter().enumerate() {
         assert!(attempt.game.set_site(i, [x, z], b));
     }

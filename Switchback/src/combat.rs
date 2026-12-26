@@ -11,7 +11,7 @@ impl Battle {
         for u in &mut s.units {
             u.travel(&self.mission.roads[u.lane]);
             if u.left <= 0. {
-                let loss = [1, 1, 3, 2, 2, 1, 2, 10][u.kind];
+                let loss = [1, 1, 3, 2, 2, 1, 2, 10, 1][u.kind];
                 s.plan.life = s.plan.life.saturating_sub(loss);
                 s.plan.leaks += loss;
                 s.events.push(Event(7, u.pos, u.pos, loss as f32));
@@ -91,9 +91,10 @@ impl Battle {
                 return true;
             }
             s.plan.kills += 1;
-            let bounty = [4, 3, 7, 6, 6, 5, 6, 51][u.kind] + self.bounty_bonus;
+            let bounty = [4, 3, 7, 6, 6, 5, 6, 51, 1][u.kind] + self.bounty_bonus;
             s.plan.cash += bounty;
-            s.events.push(Event(6, u.pos, u.pos, bounty as f32));
+            let effect = if u.kind == 8 { 11 } else { 6 };
+            s.events.push(Event(effect, u.pos, u.pos, bounty as f32));
             false
         });
     }

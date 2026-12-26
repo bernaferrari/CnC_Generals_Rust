@@ -105,5 +105,7 @@ test('retail battlefield supports deployment, live convoys and checkpoint recove
   await page.keyboard.press('Escape')
   await page.getByLabel('Wave intel').click()
   await expect(dialog).toContainText('Technical')
+  await expect(dialog).toContainText('Rebel')
+  await expect.poll(() => loaded.has('/api/portrait/14')).toBe(true)
   expect(errors).toEqual([])
 })

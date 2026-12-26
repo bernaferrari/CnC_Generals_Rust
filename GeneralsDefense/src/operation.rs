@@ -20,7 +20,7 @@ pub const TOWER_MODELS: [&str; 6] = [
     "UBStingerS",
     "ABPatriot",
 ];
-pub const UNIT_MODELS: [&str; 8] = [
+pub const UNIT_MODELS: [&str; 9] = [
     "UVTechTrck",
     "UVComBike",
     "UVLiteTank",
@@ -29,6 +29,7 @@ pub const UNIT_MODELS: [&str; 8] = [
     "UVRockBug",
     "UVRadarVan",
     "NVOvrlrd",
+    "UIRGrd_SKN",
 ];
 const MAPS: [&str; 6] = [
     "Tournament Desert",
@@ -71,9 +72,9 @@ impl Operation {
         ensure!(world.heightmap.is_some(), "No retail terrain for {map}");
         let field = Field::survey_map(&world, &mission)?;
         let origin = field.origin;
-        let mut battle = Battle::new(field::formations(mission), mode);
+        let mut battle = field::battle(mission, mode);
         let saved: Value = serde_json::from_str(save).unwrap_or(Value::Null);
-        let locations = if let Some(sites) = saved.get("sites") {
+        let mut locations = if let Some(sites) = saved.get("sites") {
             serde_json::from_value::<Vec<Point>>(sites.clone())
                 .map_err(|_| anyhow!("Invalid checkpoint"))?
         } else {
@@ -91,6 +92,24 @@ impl Operation {
             locations.len() >= battle.map().pads.len() && locations.len() <= 64,
             "Invalid checkpoint"
         );
+        // The new compound can cover former foundations. Keep the slot,
+        // upgrades and crew, moving only affected legacy sites to clear land.
+        let legacy = saved.get("sites").is_some() && saved.get("layout").is_none();
+        if legacy {
+            let mut reserved: Vec<_> = locations
+                .iter()
+                .copied()
+                .filter(|p| field.bonus(*p).is_some())
+                .collect();
+            for point in &mut locations {
+                if field.bonus(*point).is_none() {
+                    *point = field
+                        .survey(*point, &reserved)
+                        .context("Invalid checkpoint")?;
+                    reserved.push(*point);
+                }
+            }
+        }
         for (i, &point) in locations.iter().enumerate() {
             let bonus = field.bonus(point).context("Invalid checkpoint")?;
             ensure!(battle.set_site(i, point, bonus), "Invalid checkpoint");
@@ -111,12 +130,16 @@ impl Operation {
             if let Some(point) = saved["rallies"].get(squad.source.to_string()) {
                 let p = serde_json::from_value::<Point>(point.clone())
                     .map_err(|_| anyhow!("Invalid checkpoint"))?;
-                if p == field.landmarks[0] {
-                    squad.guard(p, true);
+                let distance = field::nearest(&field.roads, p).2;
+                // Old checkpoints stored only the goal. The derrick was
+                // the only legal order off the road and may have moved.
+                // Copper Bend kept its derrick but rerouted the last bend.
+                if p == field.landmarks[0] || (legacy && id != 0 && distance >= 2.14) {
+                    squad.guard(field.landmarks[0], true);
                     continue;
                 }
                 ensure!(
-                    field::nearest(&field.roads, p).2 < 0.01,
+                    distance < 0.01 || (legacy && id == 0 && distance <= 2.16),
                     "Invalid checkpoint"
                 );
                 squad.order(&field.roads, p, true);
@@ -145,7 +168,7 @@ impl Operation {
         for team in &self.squads {
             rallies[team.source.to_string()] = json!(team.goal);
         }
-        json!({"plan":plan,"rallies":rallies,"sites":self.battle.map().pads}).to_string()
+        json!({"layout":2,"plan":plan,"rallies":rallies,"sites":self.battle.map().pads}).to_string()
     }
     pub fn sync(&mut self) -> Result<()> {
         rangers::sync(&mut self.squads, &mut self.battle, &self.actors.field.roads);
@@ -286,7 +309,7 @@ impl Operation {
                     1,
                 ),
                 Role::Ranger(source, k) => ("ranger", source * 3 + k, "AIRngr_SKN", 0, 1., 0., 1),
-                Role::Gate(i) => ("gate", i, "UBUndTunn", 1, 1., 0., 1),
+                Role::Sentry(i) => ("sentry", i, "AIRngr_SKN", 0, 1., 0., 1),
                 Role::Tower(i) => {
                     let t = p.towers[i].as_ref().context("Empty tower pad")?;
                     (
@@ -300,25 +323,27 @@ impl Operation {
                     )
                 }
                 Role::Unit(i) => {
-                    let u = state
+                    let kind = self.battle.map().waves[p.wave].spawns[i].kind;
+                    let hp = state
                         .units
                         .iter()
                         .find(|u| u.id == i)
-                        .context("Lost a convoy member")?;
-                    ("unit", i, UNIT_MODELS[u.kind], 1, u.hp / u.max, 0., 1)
+                        .map_or(1., |u| u.hp / u.max);
+                    ("unit", i, UNIT_MODELS[kind], 1, hp, 0., 1)
                 }
             };
             let template = match role {
                 Role::Base => "AmericaCommandCenter",
                 Role::Ranger(_, _) => "AmericaInfantryRanger",
-                Role::Gate(_) => "GLATunnelNetworkNoSpawn",
+                Role::Sentry(_) => "AmericaInfantryRanger",
                 Role::Tower(i) => crate::actors::TOWERS[p.towers[i].as_ref().unwrap().kind],
                 Role::Unit(i) => {
-                    crate::actors::ENEMIES[state.units.iter().find(|u| u.id == i).unwrap().kind]
+                    crate::actors::ENEMIES[self.battle.map().waves[p.wave].spawns[i].kind]
                 }
             };
-            let moving = tag == "unit" || tag == "ranger";
-            let firing = (tag == "ranger" && host.status.is_firing_weapon)
+            let infantry = matches!(tag, "ranger" | "sentry") || key == UNIT_MODELS[field::REBEL];
+            let moving = tag == "unit" || infantry;
+            let firing = (infantry && host.status.is_firing_weapon)
                 || tag == "tower"
                     && state
                         .events
@@ -353,7 +378,7 @@ impl Operation {
                 "healthCurrent":hp*100.,"healthMax":100,"healthFraction":hp,"selected":false,
                 "selectionRadius":if moving{10}else{22},"selectionFlashRemaining":0,"selectionFlashColor":null,
                 "veterancy":(["rookie","rookie","veteran","elite"][level as usize]),
-                "objectType":if tag=="ranger"{"infantry"}else if moving{"vehicle"}else{"structure"},"buildingType":null,
+                "objectType":if infantry{"infantry"}else if moving{"vehicle"}else{"structure"},"buildingType":null,
                 "isUnit":moving,"isStructure":!moving,"underConstruction":false,"constructionPercent":100,
                 "maxHeightAbovePosition":if moving{18}else{36},"destroyed":false,"moving":moving&&host.status.moving,"attacking":firing,
                 "isFiringWeapon":firing,"bodyDamageState":if hp<0.25{2}else if hp<0.55{1}else{0},
@@ -373,9 +398,16 @@ impl Operation {
             let [x, z] = event.2;
             let mut point = Vec3::new(self.origin[0] + x * SCALE, 0., self.origin[1] + z * SCALE);
             point.y = self.actors.field.at(Vec2::new(x, z));
+            // The W3D smoke plume extends past the impact. Keep repeated
+            // shells small enough to read the infantry on either shoulder.
+            let radius = match event.0 {
+                6 => 15.,
+                8 => event.3 * SCALE,
+                _ => (event.3 * SCALE * 0.6).min(30.),
+            };
             blasts.push(
                 json!({"id":tick as u64*1024+blasts.len() as u64,"center":point.to_array(),
-                "radius":if event.0==6{15.}else{event.3*SCALE},"spawnFrame":tick}),
+                "radius":radius,"spawnFrame":tick}),
             );
         }
         let frame = json!({

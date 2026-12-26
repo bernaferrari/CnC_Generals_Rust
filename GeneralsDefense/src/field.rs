@@ -6,6 +6,17 @@ use glam::Vec2;
 use switchback::campaign::{Mission, Spawn};
 
 pub type Point = [f32; 2];
+pub const REBEL: usize = 8;
+pub const APPROACH: u32 = 60;
+
+// The last waypoint is the breach line. Keep the structure behind the
+// infantry and leave the gap between the two revetments open.
+pub fn headquarters([x, z]: Point) -> Point {
+    [x + 2.15, z]
+}
+pub fn sentries([x, z]: Point) -> [Point; 2] {
+    [[x - 0.8, z - 1.85], [x - 0.8, z + 1.85]]
+}
 pub const SCALE: f32 = 25.;
 pub const BONUS: f32 = 1.55;
 pub const SEPARATION: f32 = 1.92;
@@ -126,7 +137,9 @@ impl Field {
         for ix in 2..=62 {
             for iz in 2..=34 {
                 let p = Vec2::new(ix as f32, iz as f32) * 0.5;
-                if nearest(&f.roads, p.to_array()).2 < 2.14
+                let hq = Vec2::from(headquarters(*f.roads[0].last().unwrap()));
+                if ((p.x - hq.x).abs() < 3.9 && (p.y - hq.y).abs() < 4.05)
+                    || nearest(&f.roads, p.to_array()).2 < 2.14
                     || f.roads.iter().any(|r| {
                         p.distance(r[0].into()) < 2.55
                             || p.distance((*r.last().unwrap()).into()) < 3.1
@@ -208,26 +221,16 @@ impl Field {
 // all follow the vehicles the player actually sees.
 pub fn formations(mut m: Mission) -> Mission {
     let count = m.roads.len();
-    for sign in [-1., 1.] {
-        for i in 0..count {
-            let r = &m.roads[i];
-            let track = r
-                .iter()
-                .enumerate()
-                .map(|(k, &a)| {
-                    let p = Vec2::from(a);
-                    let before = (p - Vec2::from(r[k.saturating_sub(1)])).normalize_or_zero();
-                    let after = (Vec2::from(r[(k + 1).min(r.len() - 1)]) - p).normalize_or_zero();
-                    (p + (before + after).normalize_or_zero().perp() * sign * 0.92).to_array()
-                })
-                .collect();
-            m.roads.push(track);
-        }
-    }
+    tracks(&mut m, count, 0.92);
     for (w, wave) in m.waves.iter_mut().enumerate() {
         let mut parade = Vec::new();
         for (i, mut s) in wave.spawns.drain(..).enumerate() {
             let lane = s.lane;
+            // The tutorial used to feed one pair of trucks every two seconds.
+            // Attack in groups, while keeping the pauses between later platoons.
+            if m.id == 0 {
+                s.tick = s.tick * 2 / 3;
+            }
             let wing = if i % 2 == 0 { 1 } else { 2 };
             let escort = if (i + w) % 5 == 3 && w >= 2 { 1 } else { 0 };
             if s.kind != 7 && (i + w) % 3 != 2 {
@@ -253,4 +256,92 @@ pub fn formations(mut m: Mission) -> Mission {
     }
     m.cash += 160;
     m
+}
+
+fn tracks(m: &mut Mission, count: usize, distance: f32) {
+    for offset in [-distance, distance] {
+        for i in 0..count {
+            let r = &m.roads[i];
+            let track = r
+                .iter()
+                .enumerate()
+                .map(|(k, &a)| {
+                    let p = Vec2::from(a);
+                    let before = (p - Vec2::from(r[k.saturating_sub(1)])).normalize_or_zero();
+                    let after = (Vec2::from(r[(k + 1).min(r.len() - 1)]) - p).normalize_or_zero();
+                    (p + (before + after).normalize_or_zero().perp() * offset).to_array()
+                })
+                .collect();
+            m.roads.push(track);
+        }
+    }
+}
+
+pub fn battle(mission: Mission, mode: usize) -> switchback::Battle {
+    let count = mission.roads.len();
+    let tutorial = mission.id == 0;
+    switchback::Battle::with_reinforcements(formations(mission), mode, |m| {
+        tracks(m, count, 1.53);
+        for wave in &mut m.waves {
+            let mut parade = Vec::new();
+            let mut next_team = vec![0u32; count];
+            for s in &mut wave.spawns {
+                let lane = s.lane % count;
+                s.tick += APPROACH;
+                // March on both shoulders, leaving all three vehicle tracks free.
+                // Form a new fire team at the head of each assault, including
+                // when a previously quiet approach opens up.
+                if s.tick >= next_team[lane] {
+                    next_team[lane] = s.tick + if tutorial { 96 } else { 145 };
+                    for rank in 0..3 {
+                        for side in 3..=4 {
+                            parade.push(Spawn {
+                                kind: REBEL,
+                                lane: lane + side * count,
+                                tick: s.tick + 8 + rank * 13 + (side as u32 - 3) * 4,
+                            });
+                        }
+                    }
+                }
+            }
+            wave.spawns.extend(parade);
+            wave.spawns.sort_by_key(|s| s.tick);
+        }
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn reinforcements_respect_the_entry_and_vehicle_tracks_in_every_mode() {
+        for mission in crate::routes::operations() {
+            let roads = mission.roads.len();
+            for mode in 0..=2 {
+                let trial = battle(mission.clone(), mode);
+                assert_eq!(trial.map().roads.len(), 5 * roads);
+                for wave in &trial.map().waves {
+                    assert!(wave.spawns.is_sorted_by_key(|s| s.tick));
+                    assert!(wave.spawns[0].tick >= APPROACH);
+                    for s in &wave.spawns {
+                        assert!(s.lane < 5 * roads);
+                        assert_eq!(s.kind == REBEL, s.lane >= 3 * roads);
+                    }
+                    for lane in 0..roads {
+                        let active = wave.spawns.iter().any(|s| s.lane % roads == lane);
+                        for side in 3..=4 {
+                            let count = wave
+                                .spawns
+                                .iter()
+                                .filter(|s| s.lane == lane + side * roads)
+                                .count();
+                            assert_eq!(count > 0, active);
+                            assert_eq!(count % 3, 0);
+                        }
+                    }
+                }
+            }
+        }
+    }
 }

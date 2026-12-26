@@ -15,8 +15,8 @@ fn dist(a: Point, b: Point) -> f32 {
 
 pub const COST: [u32; 6] = [100, 150, 120, 185, 165, 210];
 pub const RANGE: [f32; 6] = [4.3, 5.3, 3.8, 7.0, 4.1, 5.8];
-pub const HP: [f32; 8] = [59., 35., 155., 114., 86., 62., 106., 820.];
-pub const SPEED: [f32; 8] = [1.85, 3.15, 1.28, 1.54, 1.72, 2.56, 1.68, 1.0];
+pub const HP: [f32; 9] = [59., 35., 155., 114., 86., 62., 106., 820., 14.];
+pub const SPEED: [f32; 9] = [1.85, 3.15, 1.28, 1.54, 1.72, 2.56, 1.68, 1.0, 1.92];
 
 #[derive(Serialize, Deserialize, Clone)]
 pub struct Tower {
@@ -106,12 +106,16 @@ pub struct Battle {
 }
 
 impl Battle {
-    pub fn new(mut mission: Mission, mode: usize) -> Self {
-        let lengths = mission
-            .roads
-            .iter()
-            .map(|r| r.windows(2).map(|p| dist(p[0], p[1])).sum())
-            .collect();
+    pub fn new(mission: Mission, mode: usize) -> Self {
+        Self::with_reinforcements(mission, mode, |_| {})
+    }
+    /// Schedule extra forces after the ruleset has modified the original
+    /// convoys. Additional tracks participate in the same distance table.
+    pub fn with_reinforcements(
+        mut mission: Mission,
+        mode: usize,
+        reinforce: impl FnOnce(&mut Mission),
+    ) -> Self {
         let mode = mode.min(2);
         let lanes = mission.roads.len();
         for (i, wave) in mission.waves.iter_mut().enumerate() {
@@ -150,6 +154,12 @@ impl Battle {
                 _ => (),
             }
         }
+        reinforce(&mut mission);
+        let lengths = mission
+            .roads
+            .iter()
+            .map(|r| r.windows(2).map(|p| dist(p[0], p[1])).sum())
+            .collect();
         let plan = Plan {
             mission: mission.id,
             mode,
@@ -409,5 +419,5 @@ pub fn atlas() -> String {
             )
         })
         .collect();
-    json(&(entries, COST, RANGE, HP, SPEED))
+    json(&(entries, COST, RANGE, &HP[..8], &SPEED[..8]))
 }

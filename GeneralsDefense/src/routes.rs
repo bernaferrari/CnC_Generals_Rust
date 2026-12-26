@@ -7,7 +7,14 @@ pub fn operations() -> Vec<Mission> {
     m.brief = "Cover the north road first. The southern convoy climbs past the oil field. At the junction, hold both columns with Rangers or send a squad to secure the derrick.".into();
     // Keep long straight approaches to the junction. Its arms must be long
     // enough for the stock renderer to inset the intersection texture.
-    let finish = [[22., 8.], [26.5, 8.], [28., 8.5], [29., 10.], [30., 12.]];
+    let finish = [
+        [22., 8.],
+        [26.25, 8.],
+        [27.5, 8.7],
+        [28.15, 9.35],
+        [29., 9.78],
+        [30., 9.85],
+    ];
     let mut north = vec![
         [1.5, 5.],
         [5., 5.],
