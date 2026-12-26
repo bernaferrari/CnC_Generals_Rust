@@ -22,7 +22,7 @@ fn compute_material_layers(
     // The slow path keeps original stage order and authored blend hints.
     var has_diffuse = false;
 
-    if mask == 1u && decode_hint(hints, 0u) == 0u && (cube_mask & 1u) == 0u {
+    if FIELD_SKIN || (mask == 1u && decode_hint(hints, 0u) == 0u && (cube_mask & 1u) == 0u) {
         let coords = tex_coords_for_stage(input, 0u);
         var texel = textureSample(t_stage0_2d, s_stage0, coords);
         if stage_alpha_binary(alpha_bits, 0u) {

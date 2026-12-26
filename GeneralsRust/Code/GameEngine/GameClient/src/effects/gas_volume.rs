@@ -20,6 +20,19 @@ use super::{FieldShader, ParticleShaderType, ParticleUniforms, ParticleVertex};
 pub(super) const MAX_BODIES: usize = 256;
 const WORDS: usize = MAX_BODIES / 32;
 const TILES: usize = 32 * 32;
+// One summary per tile followed by its view and shadow masks. Bits 0..7
+// select nonempty view words, 8..15 select nonempty shadow words.
+const TILE_WORDS: usize = 1 + 2 * WORDS;
+
+fn index_gas_tiles(tiles: &mut [u32]) {
+    for tile in tiles.chunks_exact_mut(TILE_WORDS) {
+        let mut summary = 0;
+        for (i, word) in tile[1..].iter().enumerate() {
+            summary |= u32::from(*word != 0) << i;
+        }
+        tile[0] = summary;
+    }
+}
 const NOISE: u32 = 64;
 const NOISE_MIPS: u32 = 4;
 
@@ -501,7 +514,7 @@ impl GasPlan {
         });
         if bodies.is_empty() { return None; }
         fit(&mut bodies);
-        let mut tiles = vec![0_u32; TILES * WORDS * 2];
+        let mut tiles = vec![0_u32; TILES * TILE_WORDS];
         let mut rows = [0_u32; 32];
         let glowing = fires(&bodies, frame.light.night);
         let mut lamps = [Fire::zeroed(); FIRES];
@@ -517,9 +530,10 @@ impl GasPlan {
             let shade = shadow(b, &mut coverage);
             for (half, mask) in [gas, shade].into_iter().enumerate() {
                 for (row, bits) in rows.iter_mut().zip(mask) { *row |= bits; }
-                mark_tiles(&mut tiles[half * WORDS..], WORDS * 2, id, mask);
+                mark_tiles(&mut tiles[1 + half * WORDS..], TILE_WORDS, id, mask);
             }
         }
+        index_gas_tiles(&mut tiles);
         let view = Mat4::from_cols_array_2d(&camera.view_matrix);
         let clip = Mat4::from_cols_array_2d(&camera.projection_matrix) * view;
         let eye = view.inverse().w_axis.truncate();
@@ -739,7 +753,7 @@ impl Resources {
             layout,
             uniforms: buffer("Gas camera", std::mem::size_of::<GasUniforms>(), BufferUsages::UNIFORM),
             bodies: buffer("Gas bodies", MAX_BODIES * std::mem::size_of::<GasBody>(), BufferUsages::STORAGE),
-            tiles: buffer("Gas tiles", TILES * WORDS * 2 * 4, BufferUsages::STORAGE),
+            tiles: buffer("Gas tiles", TILES * TILE_WORDS * 4, BufferUsages::STORAGE),
             noise: noise.create_view(&Default::default()),
             sampler: device.create_sampler(&SamplerDescriptor {
                 address_mode_u: AddressMode::Repeat,
@@ -758,6 +772,21 @@ impl Resources {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn tile_summary_preserves_sparse_view_and_shadow_order() {
+        let mut tiles = vec![0; TILE_WORDS * TILES];
+        let mut rows = [0; 32];
+        rows[31] = 1 << 31;
+        for (offset, id) in [(1, 0), (1, 255), (1 + WORDS, 64), (1 + WORDS, 254)] {
+            mark_tiles(&mut tiles[offset..], TILE_WORDS, id, rows);
+        }
+        index_gas_tiles(&mut tiles);
+        let (rest, last) = tiles.split_at((TILES - 1) * TILE_WORDS);
+        assert!(rest.iter().all(|&word| word == 0));
+        assert_eq!(last[0], 0x8481);
+        assert_eq!((last[1], last[8], last[11], last[16]), (1, 1 << 31, 1, 1 << 30));
+    }
 
     #[test]
     fn gas_shader_validates_and_matches_the_host_layout() {

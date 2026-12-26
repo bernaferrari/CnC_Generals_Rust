@@ -223,16 +223,18 @@ fn gas_sample(pos: vec2f) -> vec4f {
     var sum = vec4f(0.0);
     var total = 0.0;
     for (var y = 0; y < 4; y++) {
-        for (var x = 0; x < 4; x++) {
-            let p = clamp(vec2i(mid) + vec2i(x, y) - vec2i(1), vec2i(0), half_max);
-            let inv = 1.0 - depths[y][x];
-            let rel = abs(inv_full - inv) / max(max(inv_full, inv), 1e-6);
-            // The floor matters only where no texel shares this surface. There a
-            // plain average keeps edges from showing through thick gas.
-            let w = wx[x] * wy[y] * (1.004 - smoothstep(params.depth_edge.x, params.depth_edge.y, rel));
-            sum += textureLoad(half_color, p, 0) * w;
-            total += w;
-        }
+        // All four bilateral factors are independent. Keep row-major
+        // accumulation and all sixteen taps at depth discontinuities.
+        let inv = 1. - depths[y];
+        let rel = abs(inv_full - inv) / max(max(vec4f(inv_full), inv), vec4f(1e-6));
+        let w = wx * wy[y] * (1.004 - smoothstep(vec4f(tolerance), vec4f(params.depth_edge.y), rel));
+        let py = clamp(i32(mid.y) + y - 1, 0, half_max.y);
+        let px = clamp(vec4i(i32(mid.x)) + vec4i(-1, 0, 1, 2), vec4i(0), vec4i(half_max.x));
+        sum += textureLoad(half_color, vec2i(px.x, py), 0) * w.x;
+        sum += textureLoad(half_color, vec2i(px.y, py), 0) * w.y;
+        sum += textureLoad(half_color, vec2i(px.z, py), 0) * w.z;
+        sum += textureLoad(half_color, vec2i(px.w, py), 0) * w.w;
+        total = total + w.x + w.y + w.z + w.w;
     }
     return sum / total;
 }

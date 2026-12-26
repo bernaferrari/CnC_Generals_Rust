@@ -31,7 +31,10 @@ pub(super) struct RenderLimit {
     tick_eye: Option<glam::Vec3>,
     keyboard_from: Option<(KeyboardView, Vec3)>,
     // Source and displayed views for rays between keyboard-driven draws.
-    keyboard_view: Option<(Mat4, Mat4)>,
+    keyboard_view: Option<(Mat4, KeyboardView)>,
+    // Fraction of the current client turn already shown. A retained
+    // world step can advance independently of the client camera.
+    keyboard_phase: f32,
     // Authoritative eye at draw time and its presentation-only counterpart.
     displayed: Option<(glam::Vec3, glam::Vec3)>,
 }
@@ -97,6 +100,7 @@ impl RenderLimit {
             tick_eye: None,
             keyboard_from: None,
             keyboard_view: None,
+            keyboard_phase: 0.,
             displayed: None,
         }
     }
@@ -107,7 +111,13 @@ impl RenderLimit {
     }
 
     pub(super) fn keyboard_motion(&mut self, from: KeyboardView, target: Vec3) {
-        self.keyboard_from = self.paced().then_some((from, target));
+        // Rebase the next turn at the actual displayed view. Only carry
+        // motion across adjoining setters, never across a camera cut.
+        let start = self.keyboard_view
+            .filter(|(end, _)| *end == from.view)
+            .map_or(from, |(_, shown)| shown);
+        self.keyboard_phase = 0.;
+        self.keyboard_from = self.paced().then_some((start, target));
     }
 
     /// Orbit the interpolated target. A straight chord between eyes would
@@ -118,12 +128,37 @@ impl RenderLimit {
         let (from, target) = self.keyboard_from?;
         // A cursor-centred zoom can move the target a long way. Apply the
         // normal camera cut guard only to movement *after* the key setters.
-        if alpha >= 1. || from.view == to.view || target.distance_squared(to.target) > 64. * 64. {
+        if from.view == to.view || target.distance_squared(to.target) > 64. * 64. {
             return None;
         }
+        // A held key changes on client handoff, not when the simulation
+        // publishes a mesh pose. Sample a fresh segment in display intervals.
+        // At 60/30 its first two draws cover 40% and 80%. After the first
+        // handoff, carrying the final fifth gives half a turn per draw.
+        // If the next update is late, ease toward the endpoint without
+        // overshooting it or showing it twice on the next handoff.
+        let alpha = match (self.cadence, self.draw_delta) {
+            (Some((_, tick)), Some(delta)) if self.period().is_none_or(|p| p < tick) => {
+                // A late CPU wake and its short catch-up interval usually
+                // land on evenly spaced refreshes. Use their scheduled
+                // period until an entire display interval was missed.
+                let elapsed = self.period().filter(|&p| delta < p * 2).unwrap_or(delta);
+                let step = (elapsed.as_secs_f32() / tick.as_secs_f32()).min(1.);
+                let advance = step / (1. + 0.5 * step);
+                let remaining = 1. - self.keyboard_phase;
+                self.keyboard_phase += if remaining > advance {
+                    advance
+                } else {
+                    remaining * 0.5
+                };
+                self.keyboard_phase
+            }
+            _ => alpha,
+        };
+        if alpha >= 1. { return None; }
         if alpha <= 0. {
             self.displayed = Some((to.eye, from.eye));
-            self.keyboard_view = Some((to.view, from.view));
+            self.keyboard_view = Some((to.view, from));
             return Some((from.eye, from.zoom));
         }
         let start = Quat::from_mat4(&from.view).normalize();
@@ -133,13 +168,16 @@ impl RenderLimit {
         let eye = from.target.lerp(to.target, alpha) + rotation.conjugate() * local;
         let view = Mat4::from_quat(rotation) * Mat4::from_translation(-eye);
         self.displayed = Some((to.eye, eye));
-        self.keyboard_view = Some((to.view, view));
-        Some((eye, from.zoom + (to.zoom - from.zoom) * alpha))
+        let zoom = from.zoom + (to.zoom - from.zoom) * alpha;
+        self.keyboard_view = Some((to.view, KeyboardView {
+            eye, view, zoom, target: from.target.lerp(to.target, alpha),
+        }));
+        Some((eye, zoom))
     }
 
     pub(super) fn displayed_view(&self, eye: Vec3, view: Mat4) -> Mat4 {
         if let Some((source, shown)) = self.keyboard_view {
-            return if source == view { shown } else { view };
+            return if source == view { shown.view } else { view };
         }
         let offset = eye - self.displayed_eye(eye);
         if offset == Vec3::ZERO { view } else { view * Mat4::from_translation(offset) }
@@ -297,6 +335,7 @@ impl RenderLimit {
         frame: u32,
         completed: Option<Instant>,
         sampled_at: Instant,
+        streaming: bool,
     ) -> Option<f32> {
         let scheduled = self.alpha()?;
         let (_, tick) = self.cadence?;
@@ -328,6 +367,18 @@ impl RenderLimit {
             }
             _ => previous.filter(|&(last, _, _)| last == frame)
                 .map_or(scheduled, |(_, blend, _)| scheduled.max(blend)),
+        };
+        // While a stream is active, avoid spending the entire
+        // remaining motion on a late draw. Leave a quarter of the last
+        // interval for the next refresh. A new segment can always catch
+        // up, and a stopped worker still settles at the exact endpoint.
+        let phase = if streaming && completed.is_some() && self.period().is_none_or(|p| p < tick) {
+            let start = previous.filter(|&(last, _, _)| last == frame)
+                .map_or(0., |(_, blend, _)| blend);
+            let remaining = 1. - start;
+            if remaining > 0.001 { phase.min(1. - remaining * 0.25) } else { phase }
+        } else {
+            phase
         };
         self.displayed_phase = Some((frame, phase, sampled_at));
         Some(phase)
@@ -375,6 +426,47 @@ mod tests {
     fn orbit(target: Vec3, degrees: f32, zoom: f32) -> KeyboardView {
         let eye = target + Quat::from_rotation_y(degrees.to_radians()) * Vec3::new(0., 300., 400.) * zoom;
         KeyboardView { eye, target, view: glam::camera::rh::view::look_at_mat4(eye, target, Vec3::Y), zoom }
+    }
+
+    #[test]
+    fn held_orbit_advances_through_early_and_late_worker_handoffs() {
+        let mut limit = RenderLimit::load(Path::new("."));
+        limit.rate = 60;
+        let start = Instant::now();
+        let tick = Duration::from_secs_f64(1. / 30.);
+        limit.begin(start, Some((1, tick)));
+        let mut angle = 0.;
+        let mut shown = 0.;
+        for draws in [2, 2, 3, 1, 2, 2, 2] {
+            let from = orbit(Vec3::ZERO, angle, 1.);
+            limit.begin_camera_tick(from.eye);
+            angle += 6.;
+            let to = orbit(Vec3::ZERO, angle, 1.);
+            limit.keyboard_motion(from, to.target);
+            limit.draw_delta = Some(tick / 2);
+            for phase in [1., 0.16, 0.66].into_iter().take(draws) {
+                let eye = limit.present_keyboard(to, phase).map_or(to.eye, |v| v.0);
+                let yaw = eye.x.atan2(eye.z).to_degrees();
+                assert!(yaw > shown && yaw <= angle + 0.001, "{shown} -> {yaw} ending at {angle}");
+                assert!((eye.length() - 500.).abs() < 0.001);
+                shown = yaw;
+            }
+        }
+    }
+
+    #[test]
+    fn wake_jitter_does_not_change_the_speed_of_a_paced_turn() {
+        let mut limit = RenderLimit::load(Path::new("."));
+        limit.rate = 60;
+        limit.begin(Instant::now(), Some((1, Duration::from_secs_f64(1. / 30.))));
+        let from = orbit(Vec3::ZERO, 0., 1.);
+        let to = orbit(Vec3::ZERO, 10., 1.);
+        limit.keyboard_motion(from, to.target);
+        for (ms, expected) in [(23, 4.), (10, 8.)] {
+            limit.draw_delta = Some(Duration::from_millis(ms));
+            let (eye, _) = limit.present_keyboard(to, 1.).unwrap();
+            assert!((eye.x.atan2(eye.z).to_degrees() - expected).abs() < 0.001);
+        }
     }
 
     #[test]
@@ -578,10 +670,51 @@ mod tests {
             let done = if n == 0 { end }
                 else if n % 4 == 0 { end - tick / 6 }
                 else { end + tick / 5 };
-            let phase = limit.published_alpha(n / 4, Some(done), now).unwrap();
+            let phase = limit.published_alpha(n / 4, Some(done), now, false).unwrap();
             let x = (n / 4) as f32 + phase;
             assert!((x - n as f32 / 4.).abs() < 0.0001, "draw {n} at {x}");
         }
+    }
+
+    #[test]
+    fn full_scene_handoff_bridges_the_first_retained_draw() {
+        let mut limit = RenderLimit::load(Path::new("."));
+        limit.rate = 60;
+        let start = Instant::now();
+        let tick = Duration::from_secs_f64(1. / 30.);
+        let mut last = 0.;
+        for (ms, frame, completed) in [(0, 59, 0), (35, 59, 32), (52, 59, 32), (69, 60, 65)] {
+            let now = start + Duration::from_millis(ms);
+            limit.begin(now, Some((1, tick)));
+            assert!(limit.due(now));
+            let done = start + Duration::from_millis(completed);
+            let phase = limit.published_alpha(frame, Some(done), now, true).unwrap();
+            let pose = frame as f32 + phase;
+            assert!(pose > last && phase <= 1., "{ms}ms: {last} -> {pose}");
+            last = pose;
+        }
+    }
+
+    #[test]
+    fn in_flight_step_keeps_motion_through_missed_publications() {
+        let mut limit = RenderLimit::load(Path::new("."));
+        limit.rate = 60;
+        let start = Instant::now();
+        let tick = Duration::from_secs_f64(1. / 30.);
+        let mut last = -1.;
+        for n in 0..=7 {
+            let now = start + tick * n / 2;
+            limit.begin(now, Some((1, tick)));
+            assert!(limit.due(now));
+            let frame = u32::from(n >= 5);
+            let done = if frame == 0 { start } else { start + tick * 5 / 2 };
+            let phase = limit.published_alpha(frame, Some(done), now, n < 7).unwrap();
+            let pose = frame as f32 + phase;
+            assert!(pose > last && phase <= 1., "draw {n}: {last} -> {pose}");
+            if n < 2 { assert!((pose - n as f32 * 0.5).abs() < 0.001); }
+            last = pose;
+        }
+        assert_eq!(last, 2.);
     }
 
     #[test]
@@ -604,7 +737,7 @@ mod tests {
             let scheduled = limit.alpha().unwrap();
             if scheduled < raw { raw_rewinds += 1; }
             raw = scheduled;
-            let blend = limit.published_alpha(id, Some(completed), now).unwrap();
+            let blend = limit.published_alpha(id, Some(completed), now, false).unwrap();
             let pose = (id - 17) as f32 + blend;
             assert!(pose >= last, "draw {n}: {last} -> {pose}");
             if n < 10 {
@@ -618,7 +751,7 @@ mod tests {
         // World changes may reuse an ID but never the previous phase.
         assert!(limit.begin(now, Some((8, tick))));
         assert!(limit.due(now));
-        assert_eq!(limit.published_alpha(18, Some(now), now), Some(0.));
+        assert_eq!(limit.published_alpha(18, Some(now), now, false), Some(0.));
     }
 
     #[test]
@@ -632,7 +765,7 @@ mod tests {
             limit.begin(now, Some((7, tick)));
             assert!(limit.due(now));
             let (id, done) = if n < 5 { (1, start) } else { (2, now) };
-            let phase = limit.published_alpha(id, Some(done), now).unwrap();
+            let phase = limit.published_alpha(id, Some(done), now, false).unwrap();
             if n == 4 { assert_eq!(phase, 1.); }
             if n == 5 { assert!((phase - 0.25).abs() < 0.001, "stalled at {phase}"); }
         }
@@ -647,7 +780,7 @@ mod tests {
         limit.begin(start, Some((7, tick)));
         assert!(limit.due(start));
         let done = start + tick / 4;
-        let phase = limit.published_alpha(5, Some(done), done + tick / 2).unwrap();
+        let phase = limit.published_alpha(5, Some(done), done + tick / 2, false).unwrap();
         assert!((phase - 0.5).abs() < 0.001);
         assert_eq!(limit.last_draw, Some(start));
     }
@@ -662,7 +795,7 @@ mod tests {
             let now = start + tick * n / 2;
             limit.begin(now, Some((3, tick)));
             assert!(limit.due(now));
-            let phase = limit.published_alpha(id, None, now).unwrap();
+            let phase = limit.published_alpha(id, None, now, false).unwrap();
             assert!((phase - expected).abs() < 0.001, "draw {n}: {phase}");
         }
     }

@@ -70,6 +70,17 @@ struct CompactSkin {
 };
 
 @vertex
+fn vs_field(
+    @location(0) position: vec3f,
+    @location(1) normal: vec3f,
+    @location(2) uv: vec2f,
+    @location(6) joint: u32,
+    @builtin(instance_index) instance: u32,
+) -> CompactSkin {
+    return compact_vertex(position, normal, uv, vec4u(joint, 0u, 0u, 0u), instance);
+}
+
+@vertex
 fn vs_compact(
     @location(0) position: vec3f,
     @location(1) normal: vec3f,
@@ -77,6 +88,10 @@ fn vs_compact(
     @location(6) indices: vec4u,
     @builtin(instance_index) instance: u32,
 ) -> CompactSkin {
+    return compact_vertex(position, normal, uv, indices, instance);
+}
+
+fn compact_vertex(position: vec3f, normal: vec3f, uv: vec2f, indices: vec4u, instance: u32) -> CompactSkin {
     var input: VertexInput;
     input.position = position;
     input.normal = normal;

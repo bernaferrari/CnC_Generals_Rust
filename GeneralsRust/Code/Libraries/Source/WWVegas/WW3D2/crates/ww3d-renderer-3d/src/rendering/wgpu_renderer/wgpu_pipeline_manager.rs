@@ -132,6 +132,13 @@ enum ShaderVariantId {
     ProjectedShroudBasic,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub(crate) enum SkinLayout {
+    Full,
+    Compact,
+    Field,
+}
+
 /// Mirror of the source-selection ladder in `get_or_create_with_occlusion`.
 fn shader_variant(vertex_format: VertexFormat, shader: &ShaderClass) -> ShaderVariantId {
     match vertex_format {
@@ -168,7 +175,7 @@ fn shader_variant(vertex_format: VertexFormat, shader: &ShaderClass) -> ShaderVa
 /// bits now share one cache entry instead of recompiling mid-combat.
 #[derive(Debug, Clone, Hash, PartialEq, Eq)]
 pub struct PipelineKey {
-    compact_skin: bool,
+    skin_layout: SkinLayout,
     shader_variant: u8,
     alpha_test: bool,
     /// Canonical decomposition of the final `wgpu::BlendState`:
@@ -297,17 +304,19 @@ impl WgpuPipelineManager {
                     );
                     for layer in layers {
                         self.get_or_create_with_occlusion(
-                            &opaque, false, skinned, true, true, tri, vertex_format,
+                            &opaque, SkinLayout::Full, skinned, true, true, tri, vertex_format,
                             color_format, depth_format, 0, false, layer,
                         );
                     }
                     // The first infantry formation can arrive mid-match.
                     // Compile its common solid and cutout draws at load time.
                     if skinned {
-                        self.get_or_create_with_occlusion(
-                            &opaque, true, true, true, true, tri, vertex_format,
-                            color_format, depth_format, 0, false, None,
-                        );
+                        for layout in [SkinLayout::Compact, SkinLayout::Field] {
+                            self.get_or_create_with_occlusion(
+                                &opaque, layout, true, true, true, tri, vertex_format,
+                                color_format, depth_format, 0, false, None,
+                            );
+                        }
                     }
                     // Alpha blend: fading corpses, smoke, transparent props.
                     for depth_mask in [DepthMaskType::Disable, DepthMaskType::Enable] {
@@ -422,7 +431,7 @@ impl WgpuPipelineManager {
         force_two_sided: bool,
     ) -> Arc<wgpu::RenderPipeline> {
         self.get_or_create_with_occlusion(
-            shader, false, skinned, has_lighting, has_fog, primitive_topology,
+            shader, SkinLayout::Full, skinned, has_lighting, has_fog, primitive_topology,
             vertex_format, color_format, depth_format, depth_bias, force_two_sided, None,
         )
     }
@@ -430,7 +439,7 @@ impl WgpuPipelineManager {
     pub(crate) fn get_or_create_with_occlusion(
         &mut self,
         shader: &ShaderClass,
-        compact_skin: bool,
+        skin_layout: SkinLayout,
         skinned: bool,
         has_lighting: bool,
         has_fog: bool,
@@ -467,8 +476,10 @@ impl WgpuPipelineManager {
             force_two_sided,
             occlusion_mask,
         );
+        let compact_skin = skin_layout != SkinLayout::Full;
+        let field = skin_layout == SkinLayout::Field;
         debug_assert!(!compact_skin || matches!(vertex_format, VertexFormat::Skinned));
-        key.compact_skin = compact_skin;
+        key.skin_layout = skin_layout;
         if let Some(p) = self.cache.get(&key) {
             return p.clone();
         }
@@ -821,6 +832,11 @@ impl WgpuPipelineManager {
                     ],
                 }
             }
+            VertexFormat::Skinned if field => wgpu::VertexBufferLayout {
+                array_stride: 36,
+                step_mode: wgpu::VertexStepMode::Vertex,
+                attributes: &wgpu::vertex_attr_array![0 => Float32x3, 1 => Float32x3, 2 => Float32x2, 6 => Uint32],
+            },
             VertexFormat::Skinned | VertexFormat::ProjectedShroudSkinned => {
                 // MeshRenderManager packs four UV sets, followed by the four
                 // bone indices and four weights.  Texture *stages* may be
@@ -930,7 +946,7 @@ impl WgpuPipelineManager {
             layout: Some(pipeline_layout),
             vertex: wgpu::VertexState {
                 module,
-                entry_point: Some(if compact_skin { "vs_compact" } else { "vs_main" }),
+                entry_point: Some(if field { "vs_field" } else if compact_skin { "vs_compact" } else { "vs_main" }),
                 buffers: &[Some(vertex_layout)],
                 compilation_options: wgpu::PipelineCompilationOptions::default(),
             },
@@ -946,7 +962,10 @@ impl WgpuPipelineManager {
                         wgpu::ColorWrites::ALL
                     },
                 })],
-                compilation_options: wgpu::PipelineCompilationOptions::default(),
+                compilation_options: wgpu::PipelineCompilationOptions {
+                    constants: if field { &[("FIELD_SKIN", 1.)] } else { &[] },
+                    ..Default::default()
+                },
             }),
             primitive: wgpu::PrimitiveState {
                 topology: primitive_topology,
@@ -1699,7 +1718,7 @@ fn canonical_pipeline_key(
         layer.depth_stencil(&mut depth_stencil);
     }
     PipelineKey {
-        compact_skin: false,
+        skin_layout: SkinLayout::Full,
         shader_variant: variant as u8,
         alpha_test,
         blend: canonical_blend_key(&blend),

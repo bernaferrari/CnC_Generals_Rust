@@ -176,7 +176,9 @@ fn distant_skin_shares_geometry_and_contributes_to_posed_bounds() {
     let prepared = PreparedMeshModel::from_model(gpu.wgpu_device(), &near).unwrap();
     assert_eq!(prepared.distant_range, Some((6, 3)));
     assert_eq!(prepared.vertex_count, 6);
-    assert_eq!(prepared.geometry.size(), prepared.vertex_bytes + 9 * 4);
+    assert_eq!(prepared.field_vertices.as_ref().unwrap().size(), 6 * 36);
+    assert_eq!(prepared.index_format, wgpu::IndexFormat::Uint16);
+    assert_eq!(prepared.geometry.size(), prepared.vertex_bytes + 10 * 2);
     assert_eq!(prepared.index_count, 6);
     assert_eq!(&*prepared.indices, &[0, 1, 2, 2, 1, 0]);
     let pose = [Mat4::IDENTITY, Mat4::from_translation(Vec3::X * 10.)];
@@ -184,6 +186,14 @@ fn distant_skin_shares_geometry_and_contributes_to_posed_bounds() {
     let center = Vec3::new(x, y, z);
     assert!(center.length() <= radius + 1e-5);
     assert!(center.distance(Vec3::X * 12.) <= radius + 1e-5);
+
+    // Each range fits by itself, but the rebased far range crosses 65535.
+    near.vertices.resize(65_535, near.vertices[0]);
+    near.vertex_count = near.vertices.len() as u32;
+    near.set_vertex_bone_links(vec![0; near.vertices.len()]);
+    let wide = PreparedMeshModel::from_model(gpu.wgpu_device(), &near).unwrap();
+    assert_eq!(wide.index_format, wgpu::IndexFormat::Uint32);
+    assert_eq!(wide.geometry.size(), wide.vertex_bytes + 9 * 4);
 }
 
 fn solid_texture(name: &str, rgba: [u8; 4]) -> Arc<TextureClass> {
@@ -536,6 +546,82 @@ mod indirect_draw_and_shadow_cache_tests {
             }
         }
         Arc::new(model)
+    }
+
+    #[test]
+    #[ignore = "requires a native GPU adapter"]
+    fn field_skin_matches_the_original_stream_at_both_detail_levels() {
+        use crate::rendering::wgpu_main_renderer::{FramePhase, ScopedNativePass, WgpuMainRenderer};
+
+        let engine = ww3d_engine::init_headless_blocking(ww3d_engine::EngineConfig {
+            width: 64,
+            height: 64,
+            ..Default::default()
+        }).unwrap();
+        let mut renderer = WgpuMainRenderer::from_engine(engine, Default::default()).unwrap();
+        let handle = renderer.renderer_handle();
+        let mut camera = CameraClass::new();
+        camera.set_view_matrix(Mat4::IDENTITY);
+        camera.set_projection_matrix(Mat4::IDENTITY);
+        handle.lock().unwrap().set_camera(camera);
+
+        let mut draw = |packed: bool, scale: f32| {
+            let make_skin = || {
+                let mut model = make_triangle_model("field", [(-0.3, -0.4, 0.5), (0.3, -0.4, 0.5), (0., 0.4, 0.5)]);
+                model.set_vertex_bone_links(vec![1; 3]);
+                model.triangles.push(make_tri([2, 1, 0], 0., -1.));
+                model.index_count = 6;
+                model
+            };
+            let mut model = make_skin();
+            if packed {
+                // The same visible geometry in both ranges. An extra degenerate
+                // triangle makes the secondary range strictly smaller.
+                model.distant = Some(Arc::new(make_skin()));
+                model.triangles.push(make_tri([0, 0, 0], 0., 1.));
+                model.index_count = 9;
+            }
+            let mut pass = MaterialPassClass::new();
+            let mut mat = VertexMaterialClass::new("tunic");
+            mat.use_lighting = false;
+            mat.diffuse = Vec3::ONE;
+            pass.vertex_material = Some(Arc::new(mat));
+            pass.set_texture(0, solid_texture("cloth", [30, 170, 240, 255]));
+            model.material_passes.push(pass);
+            let model = Arc::new(model);
+            renderer.begin_frame().unwrap();
+            for x in [-0.5, 0.5] {
+                let mut mesh = MeshClass::new();
+                mesh.model = Some(model.clone());
+                mesh.set_transform(Mat4::from_translation(Vec3::X * x) * Mat4::from_scale(Vec3::splat(scale)));
+                mesh.set_shared_bone_palette(Arc::new(vec![Mat4::ZERO, Mat4::IDENTITY]));
+                handle.lock().unwrap().queue_mesh(Arc::new(mesh)).unwrap();
+            }
+            let mut target = None;
+            renderer.enqueue_scoped_native_pass(FramePhase::Terrain, ScopedNativePass::TerrainGround);
+            renderer.end_frame_with_scoped_native_passes(false, None, Some(&mut |_, frame| {
+                target = Some(frame.color_view_arc());
+                frame.clear_scene_pass(ww3d_gpu::scene_pass::SceneClear {
+                    color: wgpu::Color::BLACK,
+                    depth: 1.,
+                });
+                Ok(())
+            })).unwrap();
+            let owner = handle.lock().unwrap();
+            let gpu = owner.gpu_device();
+            let encoder = gpu.wgpu_device().create_command_encoder(&Default::default());
+            let image = read_back_texture(gpu, encoder, target.unwrap().texture(), 256, 64, "field");
+            for x in [16, 48] {
+                let offset = (32 * 64 + x) * 4;
+                assert_ne!(image[offset..offset + 3], image[..3]);
+            }
+            image
+        };
+        for scale in [1., 0.18] {
+            let reference = draw(false, scale);
+            let field = draw(true, scale);
+            assert!(reference == field, "changed skin pixels at scale {scale}");
+        }
     }
 
     #[test]
