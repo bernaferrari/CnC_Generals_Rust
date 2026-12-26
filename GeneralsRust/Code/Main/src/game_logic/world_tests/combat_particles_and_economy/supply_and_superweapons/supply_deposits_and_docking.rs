@@ -83,6 +83,55 @@ fn chinook_collects_and_deposits_while_hovering_at_supply_docks() {
     );
 }
 
+/// A Barracks beside the depot hid its waiting places. The helicopter hung in
+/// the air next to them for ever, since it can never stand on the ground.
+#[test]
+fn a_loaded_helicopter_unloads_over_the_depot_and_still_takes_orders() {
+    use crate::game_logic::ObjectAudio;
+
+    let fixture = supply_deposit_fixture_ini("AmericaVehicleChinook", "AirSupplyCenter", 100, Some("AirSupplyWarehouse"))
+        .replacen("KindOf = HARVESTER", "KindOf = HARVESTER VEHICLE AIRCRAFT", 1)
+        .replacen("SupplyTruckAIUpdate", "ChinookAIUpdate", 1)
+        .replacen("MaxBoxes = 4", "MaxBoxes = 1", 1);
+    let mut world = GameLogic::new();
+    assert!(world.motion_rules.enhanced());
+    world.admit_object_ini_sources([("chinook-docking.ini".into(), fixture)]).expect("supply templates");
+    world.add_player(Player::new(0, Team::USA, "Collector", true));
+    let depot = Vec3::new(300., 0., 0.);
+    let center = world.create_object_for_player("AirSupplyCenter", 0, depot).expect("supply center");
+    let pile = world.create_object("AirSupplyWarehouse", Team::Neutral, Vec3::ZERO).expect("warehouse");
+    world.host_object_mut(pile).unwrap().set_warehouse_boxes(10);
+    let above = Vec3::Y * 100.;
+    let chinook = world.create_object_for_player("AmericaVehicleChinook", 0, above).expect("Chinook");
+    let collector = world.host_object_mut(chinook).unwrap();
+    collector.locomotor_surfaces = crate::game_logic::object::LOCO_SURFACE_AIR;
+    // The rule that measures in space must not matter any more.
+    collector.close_enough_dist_3d = true;
+    collector.target = Some(pile);
+    collector.set_ai_state(AIState::Gathering, 0, &mut ObjectAudio::record(&mut Vec::new()));
+    let everyone = [chinook, pile, center];
+    for _ in 0..5 {
+        let _ = world.update_support_states(&everyone, 1.0 / 30.0);
+    }
+    assert_eq!(world.host_object(chinook).unwrap().carried_supply_boxes(), 1);
+    let cash = world.get_player(0).unwrap().resources.supplies;
+    world.set_owned_object_position_with_effects(chinook, depot + above + Vec3::X * 5., world.frame, &mut Default::default());
+    for _ in 0..2 {
+        let _ = world.update_support_states(&everyone, 1.0 / 30.0);
+    }
+    assert_eq!(world.get_player(0).unwrap().resources.supplies, cash + world.supply_box_value() as u32);
+
+    // In the middle of the next trip the player wants it elsewhere.
+    let elsewhere = Vec3::new(150., 0., 200.);
+    assert!(world.move_object_to(chinook, elsewhere));
+    for _ in 0..10 {
+        let _ = world.update_support_states(&everyone, 1.0 / 30.0);
+    }
+    let collector = world.host_object(chinook).unwrap();
+    assert_eq!(collector.ai_state(), AIState::Moving);
+    assert!(collector.movement.target_position.is_some_and(|to| to.with_y(0.).distance(elsewhere) < 15.));
+}
+
 #[test]
 fn collector_deposits_partial_load_when_last_box_deletes_warehouse() {
     use crate::game_logic::ObjectAudio;

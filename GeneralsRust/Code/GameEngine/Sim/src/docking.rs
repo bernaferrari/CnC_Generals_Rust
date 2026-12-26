@@ -352,6 +352,9 @@ impl DockApproachQueues {
 pub enum DockApproachArrival {
     /// Enhanced supply docks accept the reserved spot or a nearby hull in the ground plane.
     Alongside(f32),
+    /// A helicopter over a free dock, within this planar distance. The marked
+    /// places around it are only for waiting while another one unloads.
+    Overhead(f32),
     AtPosition,
     AtCruiseHeight,
     Railed,
@@ -394,8 +397,16 @@ fn tick_dock_approach(
     let Some(slot) = queue.reserve_approach_position(docker_id) else {
         return DockApproachTick::Blocked;
     };
-    let goal =
+    let mut goal =
         queue.approach_world_position(slot as usize, docker_pos, dock_pos, dock_major_radius);
+    if let DockApproachArrival::Overhead(_) = arrival {
+        let free = !current_active_alive && !crippled;
+        if free {
+            goal = dock_pos;
+        } else if docker_pos.xz().distance(goal.xz()) <= DOCK_APPROACH_ARRIVAL_SLOP {
+            return DockApproachTick::Blocked;
+        }
+    }
     let reached = match arrival {
         DockApproachArrival::Railed => queue
             .index_of(docker_id)
@@ -408,6 +419,11 @@ fn tick_dock_approach(
             // at ground level. A hovering carrier reaches it from above.
             docker_pos.xz().distance(goal.xz()) <= DOCK_APPROACH_ARRIVAL_SLOP
                 || docker_pos.xz().distance(dock_pos.xz()) <= reach
+        }
+        // Never by height: at cruising altitude a distance in space to a spot
+        // on the ground stays out of reach for ever.
+        DockApproachArrival::Overhead(reach) => {
+            !current_active_alive && docker_pos.xz().distance(dock_pos.xz()) <= reach
         }
         // AIUpdateInterface::getLocomotorDistanceToGoal uses a planar
         // flight distance unless the locomotor requires CloseEnoughDist3D.
@@ -1049,5 +1065,29 @@ mod tests {
         ];
         assert_eq!(forward.tracked_docker_ids(), expected);
         assert_eq!(reverse.tracked_docker_ids(), expected);
+    }
+
+    /// A helicopter keeps its height, so it can never stand on the ground
+    /// beside the dock. It flies over the dock itself and waits only for
+    /// another one that is unloading.
+    #[test]
+    fn a_helicopter_unloads_from_above_wherever_the_waiting_places_are() {
+        let (dock, first, second) = (ObjectId(3), ObjectId(4), ObjectId(5));
+        let bones = [Vec3::new(120.0, 0.0, 0.0), Vec3::new(140.0, 0.0, 0.0)];
+        let mut queues = DockApproachQueues::default();
+        let mut ask = |id, at, active: Option<ObjectId>| {
+            queues.tick(dock, id, 0, 2, true, active, active.is_some(), at, Vec3::ZERO, 60.0, Some(&bones), 1, false,
+                DockApproachArrival::Overhead(48.0), |_| true, |_| false)
+        };
+        assert!(matches!(ask(first, Vec3::new(400.0, 100.0, 0.0), None), DockApproachTick::PathTo(goal) if goal == Vec3::ZERO));
+        assert!(matches!(ask(first, Vec3::new(40.0, 100.0, 0.0), None), DockApproachTick::ClearToAct));
+        let waiting = match ask(second, Vec3::new(400.0, 100.0, 0.0), Some(first)) {
+            DockApproachTick::PathTo(goal) => goal,
+            other => panic!("{other:?}"),
+        };
+        assert!(bones.contains(&waiting));
+        let above = waiting + Vec3::new(0.0, 100.0, 0.0);
+        assert!(matches!(ask(second, above, Some(first)), DockApproachTick::Blocked));
+        assert!(matches!(ask(second, above, None), DockApproachTick::PathTo(goal) if goal == Vec3::ZERO));
     }
 }
