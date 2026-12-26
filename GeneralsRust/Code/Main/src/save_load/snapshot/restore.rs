@@ -1369,7 +1369,7 @@ impl SnapshotBuilder {
         }
 
         if !terrain_snapshot.passability_map.is_empty()
-            && !game_logic.restore_pathfinding_passability(
+            && !game_logic.pathfinding_system.grid.restore_cells(
                 terrain_snapshot.width,
                 terrain_snapshot.height,
                 &terrain_snapshot.passability_map,
