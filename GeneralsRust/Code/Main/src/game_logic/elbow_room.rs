@@ -81,9 +81,14 @@ impl ElbowRoom {
 
     /// A group sets out, everyone for his own place.
     pub(super) fn assign(&mut self, places: impl Iterator<Item = (ObjectId, Vec2)>) {
-        self.orders += 1;
+        self.orders = self.orders.wrapping_add(1);
         let order = self.orders;
-        self.berths.extend(places.map(|(id, at)| (id, Berth { order, at, slow: 0 })));
+        for (id, at) in places {
+            // A fresh order supersedes any pending walk back to the old post.
+            self.errands.remove(&id);
+            self.shuffles.remove(&id);
+            self.berths.insert(id, Berth { order, at, slow: 0 });
+        }
     }
 
     /// On his way to the place he was given in his group, and to nothing else.
@@ -162,7 +167,7 @@ impl GameLogic {
             let shuffle = shuffles.get(&o.id);
             let from = o.get_position().xz();
             let bound = shuffle.and_then(|s| s.to);
-            let parked = o.ai_state() == AIState::Idle && !o.status.using_ability && o.movement.velocity.xz().length_squared() < 1.;
+            let parked = o.ai_state() == AIState::Idle && !self.fieldcraft.room.errands.contains_key(&o.id) && !o.status.using_ability && o.movement.velocity.xz().length_squared() < 1.;
             (parked || bound.is_some()).then(|| Hull {
                 id: o.id, at: bound.unwrap_or(from), from, radius: o.geometry_info().bounding_circle_radius(),
                 fixed: shuffle.is_some_and(|s| s.to.is_some() || now < s.since + (450 << s.tries.min(6))) || !o.can_move() || o.works_on().is_some(),
@@ -209,6 +214,23 @@ impl GameLogic {
             shuffles.insert(hull.id, Shuffle { to: goes.then_some(hull.at), since: now, tries });
         }
         self.fieldcraft.room.shuffles = shuffles;
+    }
+
+    /// Reserve only live destinations of the issuing player's other groups.
+    /// An interrupted order can leave a berth until the next trading tick.
+    pub(crate) fn include_incoming_group(
+        &self, ids: &mut Vec<ObjectId>, player: u32, destination: Vec3, reach: f32,
+    ) {
+        for (&id, berth) in &self.fieldcraft.room.berths {
+            if berth.at.distance_squared(destination.xz()) > reach * reach { continue; }
+            let Some(unit) = self.objects.get(&id) else { continue };
+            if unit.owner_player_id == Some(player) && unit.ai_state() == AIState::Moving
+                && unit.is_alive() && unit.contained_by.is_none()
+                && unit.requested_destination.is_some_and(|goal| goal.xz().distance_squared(berth.at) < 4.)
+            {
+                ids.push(id);
+            }
+        }
     }
 
     /// These were sent off together, each to his own place.
@@ -301,7 +323,10 @@ impl GameLogic {
         let mut errands = std::mem::take(&mut self.fieldcraft.room.errands);
         errands.retain(|&id, errand| {
             let Some(o) = self.objects.get(&id).filter(|o| o.is_alive() && o.ai_state() == AIState::Idle && o.contained_by.is_none()) else { return false };
-            if o.movement_yield.is_moving_away() || now < errand.since + 50 { return true; }
+            if now.wrapping_sub(errand.since) < 50 { return true; }
+            // The collision timeout lasts ten seconds even for a short sidestep.
+            // Once the path is finished, a clear post can be reclaimed now.
+            if o.movement_yield.is_moving_away() && o.movement.target_position.is_some() { return true; }
             let at = o.get_position().xz();
             if errand.back || errand.tries > 3 || at.distance(errand.post) < 3. { return false; }
             let room = if o.is_kind_of(KindOf::Infantry) { 3. } else { o.geometry_info().minor_radius };
@@ -423,6 +448,46 @@ mod tests {
             id
         });
         (logic, ids)
+    }
+
+    #[test]
+    fn a_second_squad_respects_only_current_friendly_arrivals() {
+        let (mut world, [first, second]) = hands([KindOf::Selectable; 2]);
+        let goal = Vec3::new(100., 0., 100.);
+        for id in [first, second] {
+            let unit = world.host_object_mut(id).unwrap();
+            unit.set_ai_state(AIState::Moving, 1, &mut crate::game_logic::ObjectAudio::record(&mut Vec::new()));
+            unit.requested_destination = Some(goal);
+        }
+        world.host_object_mut(second).unwrap().owner_player_id = Some(2);
+        world.share_berths(&[first, second]);
+        let arriving = |world: &GameLogic, owner| {
+            let mut ids = Vec::new();
+            world.include_incoming_group(&mut ids, owner, goal, 80.);
+            ids
+        };
+        assert_eq!(arriving(&world, 1), vec![first]);
+        assert_eq!(arriving(&world, 2), vec![second]);
+        world.host_object_mut(first).unwrap().requested_destination = Some(Vec3::ZERO);
+        assert!(arriving(&world, 1).is_empty(), "a previous order cannot reserve the site");
+        world.host_object_mut(second).unwrap().health.current = 0.;
+        assert!(arriving(&world, 2).is_empty());
+    }
+
+    #[test]
+    fn a_completed_sidestep_returns_before_the_yield_timeout_and_a_new_order_cancels_it() {
+        let (mut world, [id, _]) = hands([KindOf::Selectable; 2]);
+        let post = Vec2::new(380., 400.);
+        let unit = world.host_object_mut(id).unwrap();
+        unit.movement.max_speed = 30.;
+        unit.movement_yield.arm_move_away(ObjectId(99), Some(unit.get_position()), 300);
+        world.fieldcraft.room.ask(id, post, 1);
+        world.frame = 52;
+        world.go_back();
+        let unit = world.host_object(id).unwrap();
+        assert_eq!(unit.movement.target_position.map(|p| p.xz()), Some(post));
+        world.fieldcraft.room.assign([(id, Vec2::new(500., 100.))].into_iter());
+        assert!(world.fieldcraft.room.errand(id).is_none());
     }
 
     #[test]
