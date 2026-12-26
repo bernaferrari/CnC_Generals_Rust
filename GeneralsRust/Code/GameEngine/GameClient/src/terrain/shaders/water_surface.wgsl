@@ -10,8 +10,9 @@ struct WaterPoint {
     depth: f32,
     // Column the bent view ray reaches.
     bent: f32,
-    // Rise of the bed per unit, pointing at the shore.
-    bank: vec2f,
+    // Smooth column for wave travel, and how strongly the bank breaks
+    // the waves. Meshes with depth alone get a gentler uniform response.
+    surf: vec2f,
     // 0..1, water churned by blasts, rotors and hulls.
     stir: f32,
     time: f32,
@@ -28,34 +29,29 @@ fn water_sky(p: vec3f, ray: vec3f, time: f32) -> vec3f {
     return mix(sky, vec3f(0.97, 0.96, 0.93), 0.85 * cloud);
 }
 
-// Bed slope for meshes which carry only a depth.
-fn water_bank(p: vec3f, depth: f32) -> vec2f {
-    let px = dpdx(p.xz);
-    let py = dpdy(p.xz);
-    let dx = dpdx(depth);
-    let dy = dpdy(depth);
-    let det = px.x * py.y - px.y * py.x;
-    if (abs(det) < 1e-6 || depth < 0.0) { return vec2f(0.0); }
-    return clamp(-vec2f(dx * py.y - dy * px.y, px.x * dy - py.x * dx) / det, vec2f(-1.5), vec2f(1.5));
+// The fallback mesh has depths but no shared incline samples. Derivatives
+// of interpolated depth jump at triangle boundaries, so keep a gentle wash.
+fn mesh_surf(depth: f32) -> vec2f {
+    return vec2f(depth, 0.55);
 }
 
-// Waves that stand up over the shallows and roll in as broken white lines.
+// Let the crests follow depth contours. Local slope can change abruptly
+// at a cell edge, so never divide the phase by the slope of a single cell.
 fn water_breakers(w: WaterPoint, surface: WindSea) -> f32 {
-    if (w.depth < 0.0) { return 0.0; }
-    let rise = max(length(w.bank), 0.05);
-    let away = w.depth / rise;
+    if (w.depth <= 0.0 || w.depth >= 5.5 || w.surf.y <= 0.0) { return 0.0; }
     let wander = sea_facets(w.p.xz * 0.021);
     let along = sea_facets(w.p.xz * 0.055 + wander);
-    // Crests bunch up as the bed slows them.
-    let phase = 1.9 * sqrt(away + 1.0) + 1.3 * wander.x + 0.45 * along.y + 0.62 * w.time;
+    // Positive time carries each crest into shallower water, slowing it
+    // on approach. Small swells bend the crest without dragging it sideways.
+    let phase = 4.45 * sqrt(w.surf.x + 0.5) + 0.78 * wander.x + 0.36 * along.y
+              + 0.16 * surface.crest + 0.68 * w.time;
     let roll = fract(phase / 3.6);
-    // A steep front towards land, a long dissolving back.
-    let front = smoothstep(0.0, 0.07, roll) * (1.0 - smoothstep(0.07, 0.62, roll));
-    let train = smoothstep(-0.45, 0.35, along.x + 0.35 * sin(floor(phase / 3.6) * 2.4));
-    let reach = (1.0 - smoothstep(12.0, 46.0, away)) * smoothstep(0.0, 0.25, w.depth);
+    let front = smoothstep(0.0, 0.11, roll) * (1.0 - smoothstep(0.11, 0.55, roll));
+    let train = smoothstep(-0.55, 0.35, along.x + 0.3 * sin(floor(phase / 3.6) * 2.4));
+    let reach = (1.0 - smoothstep(1.3, 5.5, w.depth)) * smoothstep(0.0, 0.35, w.depth);
     let near = sea_facets(w.p.xz * 0.34 + wander * 2.0 - surface.slope * 1.5);
     let lace = 0.5 + 0.5 * near.x + 0.3 * surface.detail;
-    return front * train * reach * smoothstep(0.62 - 0.55 * front, 1.0 - 0.35 * front, lace + 0.25);
+    return w.surf.y * front * train * reach * smoothstep(0.62 - 0.55 * front, 1.0 - 0.35 * front, lace + 0.25);
 }
 
 // Keep the map's water diffuse distinct from the warmer terrain grade.
@@ -115,10 +111,10 @@ fn living_water(w: WaterPoint, surface: WindSea) -> vec4f {
     let bubbles = sea_facets(w.p.xz * 0.62 + surface.slope * 3.0);
     let caps = smoothstep(0.92, 1.35, surface.crest + 0.45 * surface.detail) * surface.wind;
     // A flat sandbar just under the surface is no beach: it stays clear.
-    let beach = 1.0 - smoothstep(5.0, 13.0, w.depth / max(length(w.bank), 0.02));
-    let edge = beach * water_shore_foam(w.p.xz, w.time, w.depth, vec3f(surface.slope, 0.5), w.stir, surface.detail);
+    let edge = w.surf.y * smoothstep(0.0, 0.25, w.depth)
+             * water_shore_foam(w.p.xz, w.time, w.surf.x, vec3f(surface.slope, 0.5), w.stir, surface.detail);
     let boiled = smoothstep(0.12, 0.85, w.stir) * (0.55 + 0.45 * bubbles.x);
-    let foam = saturate(0.45 * caps + 0.85 * edge + 0.9 * water_breakers(w, surface) + 0.6 * boiled);
+    let foam = saturate(0.45 * caps + 0.85 * edge + 0.73 * water_breakers(w, surface) + 0.6 * boiled);
     rgb = mix(rgb, vec3f(0.90, 0.96, 0.97) * light, foam);
     cover = max(cover, foam * 0.92);
 

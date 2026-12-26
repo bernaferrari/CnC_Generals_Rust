@@ -58,16 +58,17 @@ fn water_column(p: vec3f) -> vec3f {
     let lo = vec2i(grid);
     let hi = min(lo + 1, limit);
     let f = fract(grid);
-    let a = textureLoad(bed_height, lo, 0).x;
-    let b = textureLoad(bed_height, vec2i(hi.x, lo.y), 0).x;
-    let c = textureLoad(bed_height, hi, 0).x;
-    let d = textureLoad(bed_height, vec2i(lo.x, hi.y), 0).x;
-    let h = a * (1. - max(f.x, f.y)) + c * min(f.x, f.y)
-          + select(b, d, f.y > f.x) * abs(f.x - f.y);
-    // Keep exact triangular depth for coverage. Blend the two edge slopes
-    // for wave response so the grid diagonal does not become a foam line.
-    let slope = vec2f(mix(b - a, c - d, f.y), mix(d - a, c - b, f.x));
-    return vec3f(slope * (river.bed.x * river.bed.w), max(0., p.y - (river.bed.z + h * river.bed.w)));
+    let a = textureLoad(bed_height, lo, 0).xy;
+    let b = textureLoad(bed_height, vec2i(hi.x, lo.y), 0).xy;
+    let c = textureLoad(bed_height, hi, 0).xy;
+    let d = textureLoad(bed_height, vec2i(lo.x, hi.y), 0).xy;
+    let h = a.x * (1. - max(f.x, f.y)) + c.x * min(f.x, f.y)
+          + select(b.x, d.x, f.y > f.x) * abs(f.x - f.y);
+    // The waterline and refraction follow the actual ground triangles.
+    // Surf rolls over the bilinear bed, without inheriting their diagonals.
+    let bed = mix(mix(a, b, f.x), mix(d, c, f.x), f.y);
+    let depth = max(vec2f(0.), p.y - river.bed.z - vec2f(bed.x, h) * river.bed.w);
+    return vec3f(depth.x, smoothstep(0.015, 0.12, bed.y), depth.y);
 }
 
 @group(3) @binding(0)
@@ -113,11 +114,11 @@ fn shade_water(in: VertexOutput) -> vec4<f32> {
     swell = water_swell(in.world_position.xz, time);
     var depth = in.depth;
     var coverage = in.alpha;
-    var bank = vec2f(0.);
+    var surf = mesh_surf(depth);
     if (river.is_trapezoid > 0.5 && river.bed.x > 0. && river.shore.x > 0.) {
         let column = water_column(in.world_position);
         depth = column.z;
-        bank = column.xy;
+        surf = column.xy;
         coverage = river.shore.y * smoothstep(0., river.shore.x, depth);
     }
     col = flash_column(in.world_position, depth);
@@ -134,7 +135,7 @@ fn shade_water(in: VertexOutput) -> vec4<f32> {
             bent = water_column(in.world_position + vec3f(offset.x, 0., offset.y)).z;
             if (col.w > 0.) { bent = max(0., bent - col.w); }
         }
-        let water = living_water(WaterPoint(in.world_position, in.color, depth, bent, bank,
+        let water = living_water(WaterPoint(in.world_position, in.color, depth, bent, surf,
             saturate(churn + 0.6 * flow.z), time), surface);
         return vec4f(flash_water(water.rgb, col), water.a * col.z);
     }

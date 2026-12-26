@@ -37,7 +37,7 @@ fn unchanged_water_and_shoreline_keep_their_gpu_buffers() {
     visual.overlay.river_v_origin += 0.002;
     visual.sync_polygon_water_meshes(&device).unwrap();
     let (advanced_water, unchanged_shore) = buffers(&visual);
-    assert_ne!(advanced_water, first_water);
+    assert_eq!(advanced_water, first_water, "standing water animates in the shader");
     assert_eq!(unchanged_shore, first_shore);
 
     let elevated = points.map(|[x, y, z]| [x, y, z + 1.0]);
@@ -49,11 +49,30 @@ fn unchanged_water_and_shoreline_keep_their_gpu_buffers() {
     let (replaced_water, _) = buffers(&visual);
     assert_ne!(replaced_water, advanced_water);
     let common = Arc::new(CommonServices::new());
-    with_common_services(&common, || visual.init_gpu_resources(device, queue)).unwrap();
+    with_common_services(&common, || visual.init_gpu_resources(device.clone(), queue)).unwrap();
     visual.rebuild_all_overlays();
     let (recreated_water, recreated_shore) = buffers(&visual);
     assert_ne!(recreated_water, replaced_water);
     assert_ne!(recreated_shore, first_shore);
+
+    // A mixed map still needs the river's changing texture coordinates.
+    // With no upload queue a rebake replaces the shared vertex buffer.
+    visual.set_map_water_areas(vec![
+        TerrainWaterArea {
+            points: elevated.to_vec(),
+            is_river: false,
+            river_start: 0,
+        },
+        TerrainWaterArea {
+            points: vec![[0., 5., 0.], [0., 5., 20.], [40., 5., 20.], [40., 5., 0.]],
+            is_river: true,
+            river_start: 0,
+        },
+    ]);
+    let river = visual.polygon_water_meshes[1].vertex_buffer.clone();
+    visual.overlay.river_v_origin += 0.002;
+    visual.sync_polygon_water_meshes(&device).unwrap();
+    assert_ne!(visual.polygon_water_meshes[1].vertex_buffer, river);
 
     visual.set_map_water_areas(Vec::new());
     assert!(visual.polygon_water_meshes.is_empty());

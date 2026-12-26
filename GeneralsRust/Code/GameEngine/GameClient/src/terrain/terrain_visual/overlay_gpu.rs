@@ -647,7 +647,7 @@ impl TerrainVisualImpl {
         }
         let feather = self.water_rules.feather_water.max(0);
         let diffuse = self.standing_water_diffuse_packed();
-        let river_v = self.overlay.river_v_origin;
+        let river_v = self.river_texture_phase();
         let transparent_depth = if self.water_rules.show_soft_water_edge
             && self.water_presentation.transparent_water_depth > 0.0
         {

@@ -92,7 +92,7 @@ fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
     }
     let bent = water_refracted_depth(col.x, in.world_position, surface.slope);
     var water = living_water(WaterPoint(in.world_position, in.color, col.x, bent,
-        water_bank(in.world_position, col.x), saturate(churn + 0.6 * flow.z), t), surface);
+        mesh_surf(col.x), saturate(churn + 0.6 * flow.z), t), surface);
     // Ships and shore mirrored in the swell.
     let at = in.proj_clip.xy / max(abs(in.proj_clip.w), 1e-4);
     let uv = vec2f(at.x * 0.5 + 0.5, 0.5 + at.y * 0.5) + surface.slope * vec2f(0.05, -0.05);

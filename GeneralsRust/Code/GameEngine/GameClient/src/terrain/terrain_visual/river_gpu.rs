@@ -78,10 +78,20 @@ impl TerrainVisualImpl {
         })
     }
 
+    // Standing water uses world coordinates and the camera clock. Only a
+    // textured river strip needs scrolling UVs or a new phase uniform.
+    fn river_texture_phase(&self) -> f32 {
+        if self.overlay.water_areas.iter().any(|area| area.is_river) {
+            self.overlay.river_v_origin
+        } else {
+            0.0
+        }
+    }
+
     fn river_params(&self, device: &wgpu::Device) -> [f32; 12] {
         let mut params = [0.; 12];
         params[..4].copy_from_slice(&[
-            self.overlay.river_v_origin,
+            self.river_texture_phase(),
             RIVER_NOISE_REPEAT,
             RIVER_REFLECTION,
             0.,
@@ -100,14 +110,27 @@ impl TerrainVisualImpl {
     }
 
     fn upload_water_bed(&self, device: &wgpu::Device, queue: &wgpu::Queue) -> wgpu::TextureView {
-        let (width, height, samples) = self.water_bed(device).map_or((1, 1, &[0.0f32][..]), |m| {
-            (m.width, m.height, m.heights.as_slice())
-        });
+        // Cache the bed incline at shared terrain vertices. Taking a derivative
+        // inside each cell makes the surf cut off abruptly at the next cell.
+        // The extra channel reuses the four height reads on every frame.
+        let (width, height, samples) = if let Some(map) = self.water_bed(device) {
+            let mut samples = Vec::with_capacity(map.heights.len());
+            for z in 0..map.height {
+                for x in 0..map.width {
+                    let normal = map.render_normal_at_sample(x, z);
+                    let incline = Vec2::new(normal.x, normal.z).length();
+                    samples.push([map.get_height_at_index(x, z), incline]);
+                }
+            }
+            (map.width, map.height, samples)
+        } else {
+            (1, 1, vec![[0.0, 0.0]])
+        };
         device
             .create_texture_with_data(
                 queue,
                 &wgpu::TextureDescriptor {
-                    label: Some("Standing water terrain heights"),
+                    label: Some("Standing water terrain height and incline"),
                     size: wgpu::Extent3d {
                         width,
                         height,
@@ -116,12 +139,12 @@ impl TerrainVisualImpl {
                     mip_level_count: 1,
                     sample_count: 1,
                     dimension: wgpu::TextureDimension::D2,
-                    format: wgpu::TextureFormat::R32Float,
+                    format: wgpu::TextureFormat::Rg32Float,
                     usage: wgpu::TextureUsages::TEXTURE_BINDING,
                     view_formats: &[],
                 },
                 wgpu::util::TextureDataOrder::LayerMajor,
-                bytemuck::cast_slice(samples),
+                bytemuck::cast_slice(&samples),
             )
             .create_view(&Default::default())
     }

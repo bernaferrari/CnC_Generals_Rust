@@ -143,3 +143,120 @@ fn refraction_bends_the_column_along_the_seabed_slope() {
     // Coverage at the rim keeps the exact, unbent column.
     assert!(river.contains("coverage = river.shore.y * smoothstep(0., river.shore.x, depth);"));
 }
+
+/// Two adjacent terrain cells meet at the same depth but have different
+/// slopes. Sweep through two breaker cycles at that boundary. A passing
+/// crest must not turn white on one side and stop at the cell edge.
+#[cfg(not(target_arch = "wasm32"))]
+#[test]
+#[ignore = "requires a native wgpu adapter"]
+fn surf_crosses_bed_cell_edges_without_a_jump() {
+    use wgpu::{BufferUsages as Usage, util::DeviceExt};
+
+    let instance = wgpu::Instance::default();
+    let adapter = pollster::block_on(instance.request_adapter(&Default::default())).unwrap();
+    let (device, queue) = pollster::block_on(adapter.request_device(&Default::default())).unwrap();
+    let probe = r#"
+        @group(0) @binding(1) var<storage, read_write> foam: array<vec4f>;
+        @compute @workgroup_size(8, 8)
+        fn probe(@builtin(global_invocation_id) id: vec3u) {
+            let time = f32(id.y) * 0.20;
+            var samples = vec4f(0.);
+            for (var i = 0u; i < 4u; i++) {
+                let p = vec3f(select(9.999, 10.001, i == 1u), 10., f32(id.x));
+                let col = water_column(p);
+                let depth = select(col.z, select(0., 20., i == 3u), i >= 2u);
+                let w = WaterPoint(p, vec3f(1.), depth, depth, col.xy, 0., time);
+                samples[i] = water_breakers(w, WindSea(vec2f(0.), 0., 0., 0., 0.));
+            }
+            foam[id.y * 64u + id.x] = samples;
+        }
+    "#;
+    let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+        label: Some("Shoreline continuity"),
+        source: wgpu::ShaderSource::Wgsl(format!("{RIVER}\n{probe}").into()),
+    });
+    let pipeline = device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
+        label: None,
+        layout: None,
+        module: &shader,
+        entry_point: Some("probe"),
+        compilation_options: Default::default(),
+        cache: None,
+    });
+    let make_buffer = |usage| {
+        device.create_buffer(&wgpu::BufferDescriptor {
+            label: None,
+            size: 64 * 64 * 16,
+            usage,
+            mapped_at_creation: false,
+        })
+    };
+    let result = make_buffer(Usage::STORAGE | Usage::COPY_SRC);
+    let read = make_buffer(Usage::MAP_READ | Usage::COPY_DST);
+    let output = device.create_bind_group(&wgpu::BindGroupDescriptor {
+        label: None,
+        layout: &pipeline.get_bind_group_layout(0),
+        entries: &[wgpu::BindGroupEntry {
+            binding: 1,
+            resource: result.as_entire_binding(),
+        }],
+    });
+    // Use the production texture upload so the test covers both the normal
+    // samples and their bilinear reconstruction in the shader.
+    crate::test_support::ensure_ambient_host();
+    let mut visual = super::TerrainVisualImpl::new();
+    let mut map = super::HeightMap::new(3, 8, 10., 10.);
+    map.heights = [1., 0.8, 0.75].repeat(8);
+    visual.height_map = Some(map);
+    visual.water_grid_enabled = true;
+    visual.water_rules.show_soft_water_edge = true;
+    visual.water_presentation.transparent_water_depth = 3.;
+    let bed = visual.upload_water_bed(&device, &queue);
+    let params = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+        label: None,
+        usage: Usage::UNIFORM,
+        contents: bytemuck::cast_slice(&visual.river_params(&device)),
+    });
+    let water = device.create_bind_group(&wgpu::BindGroupDescriptor {
+        label: None,
+        layout: &pipeline.get_bind_group_layout(1),
+        entries: &[
+            wgpu::BindGroupEntry {
+                binding: 5,
+                resource: params.as_entire_binding(),
+            },
+            wgpu::BindGroupEntry {
+                binding: 6,
+                resource: wgpu::BindingResource::TextureView(&bed),
+            },
+        ],
+    });
+    let mut encoder = device.create_command_encoder(&Default::default());
+    {
+        let mut pass = encoder.begin_compute_pass(&Default::default());
+        pass.set_pipeline(&pipeline);
+        pass.set_bind_group(0, &output, &[]);
+        pass.set_bind_group(1, &water, &[]);
+        pass.dispatch_workgroups(8, 8, 1);
+    }
+    encoder.copy_buffer_to_buffer(&result, 0, &read, 0, read.size());
+    queue.submit([encoder.finish()]);
+    read.slice(..)
+        .map_async(wgpu::MapMode::Read, |r| r.unwrap());
+    device.poll(wgpu::PollType::wait_indefinitely()).unwrap();
+    let bytes = read.slice(..).get_mapped_range().unwrap();
+    let samples: &[[f32; 4]] = bytemuck::cast_slice(&bytes);
+    let mut max_jump = 0f32;
+    let mut motion = 0f32;
+    for (i, &[left, right, dry, deep]) in samples.iter().enumerate() {
+        assert_eq!([dry, deep], [0., 0.]);
+        max_jump = max_jump.max((left - right).abs());
+        motion = motion.max((left - samples[i % 64][0]).abs());
+    }
+    assert!(motion > 0.25, "no passing breaker at the seam");
+    assert!(
+        max_jump < 0.01,
+        "breaker coverage jumped by {max_jump} at the cell edge"
+    );
+}

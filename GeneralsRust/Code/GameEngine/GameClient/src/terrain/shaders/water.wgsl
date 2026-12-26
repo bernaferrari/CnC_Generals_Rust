@@ -60,7 +60,7 @@ fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
     // Shade the bed column the wave-bent view ray actually reaches.
     let bent = water_refracted_depth(col.x, in.world_position, surface.slope);
     let water = living_water(WaterPoint(in.world_position, in.color, col.x, bent,
-        water_bank(in.world_position, col.x), saturate(churn + 0.6 * flow.z), t), surface);
+        mesh_surf(col.x), saturate(churn + 0.6 * flow.z), t), surface);
     return vec4f(flash_water(water.rgb, col), water.a * col.z);
 }
 
