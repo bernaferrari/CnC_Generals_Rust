@@ -1037,8 +1037,16 @@ impl GameLogic {
         Ok(())
     }
 
+    /// The 2003 skirmish scripts kept their computer players alive with gifts.
+    /// Under enhanced rules those play with what they collect, like anybody else.
+    fn earns_its_own_money(&self, pid: u32) -> bool {
+        self.motion_rules.enhanced() && self.frame > 30
+            && self.players.get(&pid).is_some_and(|player| player.map_side.is_skirmish_ai)
+    }
+
     /// C++ Money::withdraw(countMoney()) then Money::deposit(amount).
     pub(super) fn host_script_set_player_money(&mut self, pid: u32, amount: i32) {
+        if self.earns_its_own_money(pid) { return; }
         let Some(player) = self.players.get_mut(&pid) else {
             return;
         };
@@ -1062,6 +1070,7 @@ impl GameLogic {
 
     /// C++ doGiveMoney: negative withdraws, else deposits.
     pub(super) fn host_script_give_player_money(&mut self, pid: u32, amount: i32) {
+        if amount > 0 && self.earns_its_own_money(pid) { return; }
         let Some(player) = self.players.get_mut(&pid) else {
             return;
         };

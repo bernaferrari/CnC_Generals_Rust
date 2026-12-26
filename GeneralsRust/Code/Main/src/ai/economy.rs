@@ -689,7 +689,12 @@ impl AIPlayer {
             let Some(template) = game_logic.template(&building.template_name) else {
                 continue;
             };
-            let priority_candidate = building.is_priority && plans.selected.is_none();
+            let supplies = |name: &str| game_logic.template(name)
+                .is_some_and(|t| t.is_kind_of(KindOf::SupplyCenter) || t.is_kind_of(KindOf::FSSupplyCenter));
+            let priority_candidate = building.is_priority && plans.selected.is_none_or(|other: usize| {
+                self.general.wants_supplies && supplies(&building.template_name)
+                    && !supplies(&self.building_queue[other].template_name)
+            });
             let power_candidate = power_idx.is_none()
                 && (is_under_powered || building.automatic_build)
                 && Self::template_is_power_plan(game_logic, &building.template_name);
@@ -1544,6 +1549,17 @@ impl AIPlayer {
             if desired == 0 {
                 continue;
             }
+            // The retail count leaned on scripted gifts. Players who live off
+            // what they collect hire more hands, the good ones most of all.
+            let desired = if game_logic.motion_rules.enhanced() && self.ordinary_timing.is_none() {
+                desired + match self.difficulty {
+                    AIDifficulty::Hard => 2,
+                    AIDifficulty::Medium => 1,
+                    AIDifficulty::Easy => 0,
+                }
+            } else {
+                desired
+            };
             self.route_idle_supply_center_collectors(game_logic, center_id)?;
 
             let current = self.collector_count_for_supply_center(game_logic, center_id);

@@ -1143,6 +1143,11 @@ impl SnapshotBuilder {
             .pathfinding_system
             .grid
             .restore_path_goals(game_logic.objects.read(), pathfinder_ready);
+        game_logic.pathfinding_system.grid.courtesy = game_logic.motion_rules.enhanced();
+        if let Some(record) = snapshot.lifecycle_records.ai_teams.as_ref() {
+            game_logic.parked_hulls = record.parked_hulls.clone();
+            game_logic.mark_parked_hulls();
+        }
         let cell_claims = snapshot.lifecycle_records.ai_teams.as_ref()
             .filter(|_| pathfinder_ready)
             .map(|record| &record.cell_claims);

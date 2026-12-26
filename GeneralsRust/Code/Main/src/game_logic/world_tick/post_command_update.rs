@@ -87,6 +87,10 @@ impl FrameWorld for LiveFrame<'_, '_> {
         Ok(roster)
     }
 
+    fn carry_on(&mut self, phase: &'static str, result: GameLogicResult<()>) -> GameLogicResult<()> {
+        self.logic.carry_on(phase, result)
+    }
+
     fn recurring_updates(&mut self) -> &mut RecurringUpdates {
         &mut self.logic.recurring_updates
     }
@@ -464,13 +468,16 @@ impl GameLogic {
                 }
                 let result = (|| -> GameLogicResult<()> {
                     if !panic_ids.is_empty() {
-                        self.tick_host_panic_states_with_effects(&panic_ids, ui)?;
+                        let done = self.tick_host_panic_states_with_effects(&panic_ids, ui);
+                        self.carry_on("tick_host_panic_states_with_effects", done)?;
                     }
                     if !guard_ids.is_empty() {
-                        self.tick_host_guard_states_with_effects(&guard_ids, ui)?;
+                        let done = self.tick_host_guard_states_with_effects(&guard_ids, ui);
+                        self.carry_on("tick_host_guard_states_with_effects", done)?;
                     }
                     if !pre_loco_ids.is_empty() {
-                        self.tick_host_pre_locomotor_movement_states(&pre_loco_ids, ui)?;
+                        let done = self.tick_host_pre_locomotor_movement_states(&pre_loco_ids, ui);
+                        self.carry_on("tick_host_pre_locomotor_movement_states", done)?;
                     }
                     self.update_movement_with_effects(&mobile_ids, dt, ui)
                 })();
@@ -882,7 +889,8 @@ impl GameLogic {
             self.spawn_nuke_radiation_field_objects_for_new_fields_with_effects(ui);
         }
         if has_active!(Self::RADIATION_FIELD) {
-            self.update_nuke_radiation_field_objects_with_effects(ui)?;
+            let done = self.update_nuke_radiation_field_objects_with_effects(ui);
+            self.carry_on("update_nuke_radiation_field_objects_with_effects", done)?;
         }
         // Gate: mirror of the radiation gate above, for toxin fields.
         if !self
@@ -893,7 +901,8 @@ impl GameLogic {
             self.spawn_anthrax_toxin_field_objects_for_new_fields_with_effects(ui);
         }
         if has_active!(Self::TOXIN_FIELD) {
-            self.update_anthrax_toxin_field_objects_with_effects(ui)?;
+            let done = self.update_anthrax_toxin_field_objects_with_effects(ui);
+            self.carry_on("update_anthrax_toxin_field_objects_with_effects", done)?;
         }
 
         // Host America Paradrop: spawn infantry after approach delay.
@@ -949,45 +958,54 @@ impl GameLogic {
         // are provable no-ops (pending_shockwaves is pushed only alongside a
         // mission insert).
         if self.host_sneak_attacks.mission_count() > 0 {
-            self.update_sneak_attacks_with_effects(ui)?;
+            let done = self.update_sneak_attacks_with_effects(ui);
+            self.carry_on("update_sneak_attacks_with_effects", done)?;
         }
 
         // Host mine / demo-trap: proximity trigger + timed detonation.
         // Fail-closed vs full MinefieldBehavior / DemoTrapUpdate modules.
         if has_active!(BIT_MINES_AND_TRAPS) || self.booby_trap.plants().next().is_some() {
-            self.update_mines_and_demo_traps_with_effects(ui)?;
+            let done = self.update_mines_and_demo_traps_with_effects(ui);
+            self.carry_on("update_mines_and_demo_traps_with_effects", done)?;
         }
 
         // Host USA Ambulance AutoHeal: heal ally infantry in radius.
         // Fail-closed vs full AutoHealBehavior particle / world-anim pulse FX.
         if has_active!(BIT_AMBULANCE) {
-            self.update_ambulance_auto_heal_with_effects(dt, ui)?;
+            let done = self.update_ambulance_auto_heal_with_effects(dt, ui);
+            self.carry_on("update_ambulance_auto_heal_with_effects", done)?;
         }
         if has_active!(BIT_DEFAULT_AUTO_HEAL) {
-            self.update_default_auto_heal_with_effects(ui)?;
+            let done = self.update_default_auto_heal_with_effects(ui);
+            self.carry_on("update_default_auto_heal_with_effects", done)?;
         }
         // C++ AutoHealBehavior AffectsWholePlayer=Yes (TechHospital/TechRepairBay):
         // scan same-controlling-player objects and pulse matching damaged kinds.
         if has_active!(BIT_WHOLE_PLAYER_HEAL) {
-            self.update_whole_player_auto_heal_with_effects(dt, ui)?;
+            let done = self.update_whole_player_auto_heal_with_effects(dt, ui);
+            self.carry_on("update_whole_player_auto_heal_with_effects", done)?;
         }
         // First TransportContain update creates InitialPayload before rider
         // regeneration. This Result must reach the native tick's caller.
         if has_active!(BIT_INITIAL_TRANSPORT_PAYLOAD) {
-            self.update_initial_transport_payloads_with_effects(ui)?;
+            let done = self.update_initial_transport_payloads_with_effects(ui);
+            self.carry_on("update_initial_transport_payloads_with_effects", done)?;
         }
         // C++ TransportContain::update HealthRegen%PerSec on embarked riders.
         if has_active!(BIT_OCCUPANTS) {
-            self.update_transport_health_regen_with_effects(dt, ui)?;
+            let done = self.update_transport_health_regen_with_effects(dt, ui);
+            self.carry_on("update_transport_health_regen_with_effects", done)?;
         }
 
         // Host China Propaganda / Speaker Tower: heal + ENTHUSIASTIC buff.
         // Fail-closed vs full PropagandaTowerBehavior sole-benefactor / PulseFX matrix.
         if has_active!(BIT_PROPAGANDA_TOWER) {
-            self.update_propaganda_tower_pulse_with_effects(dt, ui)?;
+            let done = self.update_propaganda_tower_pulse_with_effects(dt, ui);
+            self.carry_on("update_propaganda_tower_pulse_with_effects", done)?;
         }
         if has_active!(BIT_OVERCHARGE) {
-            self.update_overcharge_drain_with_effects(dt, ui)?;
+            let done = self.update_overcharge_drain_with_effects(dt, ui);
+            self.carry_on("update_overcharge_drain_with_effects", done)?;
         }
         if self.objects.has_power_plant_rods() {
             self.update_power_plant_rods();
@@ -1003,14 +1021,17 @@ impl GameLogic {
         // Host America Microwave Tank: DISABLE_SUBDUED on cooked structures.
         // Fail-closed vs full subdual accumulate/heal / laser stream / emitter field.
         if has_active!(BIT_MICROWAVE) {
-            self.update_microwave_disable_with_effects(ui)?;
-            self.update_microwave_emitter_field_with_effects(ui)?;
+            let done = self.update_microwave_disable_with_effects(ui);
+            self.carry_on("update_microwave_disable_with_effects", done)?;
+            let done = self.update_microwave_emitter_field_with_effects(ui);
+            self.carry_on("update_microwave_emitter_field_with_effects", done)?;
         }
 
         // Host PointDefenseLaser: Paladin / Avenger / King Raptor intercept missiles.
         // Fail-closed vs full PointDefenseLaserUpdate velocity prediction / laser FX.
         if has_active!(BIT_POINT_DEFENSE) {
-            self.update_point_defense_intercept_with_effects(ui)?;
+            let done = self.update_point_defense_intercept_with_effects(ui);
+            self.carry_on("update_point_defense_intercept_with_effects", done)?;
         }
         let has_laser_beams = self.objects.laser_beams().next().is_some();
         if has_laser_beams {
@@ -1019,11 +1040,13 @@ impl GameLogic {
         // Gate: no queued cleanup order -> take_orders/restore_orders are
         // provable no-ops and the per-order hazard scan never runs.
         if !self.cleanup_areas.orders().is_empty() {
-            self.update_cleanup_area_orders_with_effects(ui)?;
+            let done = self.update_cleanup_area_orders_with_effects(ui);
+            self.carry_on("update_cleanup_area_orders_with_effects", done)?;
         }
         // Gate (latched counter): see the technical_rpg gate above.
         if self.cleanup_stream_missiles_spawned > 0 {
-            self.update_cleanup_stream_projectiles_with_effects(ui)?;
+            let done = self.update_cleanup_stream_projectiles_with_effects(ui);
+            self.carry_on("update_cleanup_stream_projectiles_with_effects", done)?;
         }
         if has_laser_beams {
             self.update_missile_defender_laser_beam_objects_with_effects(ui);
@@ -1038,14 +1061,16 @@ impl GameLogic {
         // Host RadarScan: expire temporary FOW reveals (undo lookers).
         // RadarVanPing DeletionUpdate residual + FOW undo.
         if has_active!(BIT_RADAR_VAN_PING) {
-            self.update_radar_van_pings_with_effects(ui)?;
+            let done = self.update_radar_van_pings_with_effects(ui);
+            self.carry_on("update_radar_van_pings_with_effects", done)?;
         }
         self.update_radar_scans_with_effects(ui);
 
         // Host SpySatellite: expire temporary FOW reveals (undo lookers).
         // Fail-closed vs full OCL SpySatellitePing / DynamicShroudClearingRangeUpdate.
         if has_active!(BIT_SPY_SAT_PING) {
-            self.update_spy_satellite_pings_with_effects(ui)?;
+            let done = self.update_spy_satellite_pings_with_effects(ui);
+            self.carry_on("update_spy_satellite_pings_with_effects", done)?;
         }
         self.update_spy_satellites_with_effects(ui);
         crate::command_executor::tick_live_beacon_client_updates_with_effects(self, ui);
@@ -1058,19 +1083,23 @@ impl GameLogic {
         // Host China FireWall: tick fire damage along wall segments.
         // FireWallSegment object DeletionUpdate residual + zone damage ticks.
         if has_active!(BIT_FIREWALL_SEG) || !self.fire_walls.active_walls().is_empty() {
-            self.update_firewall_segment_objects_with_effects(ui)?;
+            let done = self.update_firewall_segment_objects_with_effects(ui);
+            self.carry_on("update_firewall_segment_objects_with_effects", done)?;
         }
         {
-            self.update_firewalls_with_effects(ui)?;
+            let done = self.update_firewalls_with_effects(ui);
+            self.carry_on("update_firewalls_with_effects", done)?;
         }
 
         // Host China Inferno Cannon: tick FireFieldSmall DoT at impact zones.
         // Fail-closed vs full InfernoTankShell projectile / OCL_FireFieldSmall spawn.
         {
-            self.update_inferno_fire_zones_with_effects(ui)?;
+            let done = self.update_inferno_fire_zones_with_effects(ui);
+            self.carry_on("update_inferno_fire_zones_with_effects", done)?;
         }
         if has_active!(Self::FIRE_FIELD) {
-            self.update_inferno_fire_field_objects_with_effects(ui)?;
+            let done = self.update_inferno_fire_field_objects_with_effects(ui);
+            self.carry_on("update_inferno_fire_field_objects_with_effects", done)?;
         }
 
         // Host China Helix NapalmBomb: tick FirestormSmall DoT at drop zones.
@@ -1078,7 +1107,8 @@ impl GameLogic {
         // Gate: no active firestorm zone -> advance_geometry, the whole-world
         // position snapshot, and plan_due_ticks are provable no-ops.
         if !self.helix_napalm.active_zones().is_empty() {
-            self.update_helix_napalm_firestorms_with_effects(ui)?;
+            let done = self.update_helix_napalm_firestorms_with_effects(ui);
+            self.carry_on("update_helix_napalm_firestorms_with_effects", done)?;
         }
         if has_active!(BIT_HELIX_NAPALM_PROJ) {
             self.update_helix_napalm_bomb_projectiles_with_effects(ui);
@@ -1086,27 +1116,34 @@ impl GameLogic {
 
         // Nuclear Tanks SmallRadiationField residual ticks.
         {
-            self.update_nuclear_tanks_radiation_zones_with_effects(ui)?;
+            let done = self.update_nuclear_tanks_radiation_zones_with_effects(ui);
+            self.carry_on("update_nuclear_tanks_radiation_zones_with_effects", done)?;
         }
 
         // Only fixture tests populate this registry. Live impacts create authored field objects.
         #[cfg(test)]
         {
-            self.update_scud_poison_zones_with_effects(ui)?;
+            let done = self.update_scud_poison_zones_with_effects(ui);
+            self.carry_on("update_scud_poison_zones_with_effects", done)?;
         }
         if has_active!(BIT_TENSILE) {
             self.update_tensile_formations_with_effects(ui);
         }
-        self.release_stored_energy(ui)?;
+        let done = self.release_stored_energy(ui);
+        self.carry_on("release_stored_energy", done)?;
         self.turn_whirls();
-        self.exchange_with_bodies(ui)?;
+        let done = self.exchange_with_bodies(ui);
+        self.carry_on("exchange_with_bodies", done)?;
         if has_active!(BIT_FIRE_SPREAD) {
-            self.update_fire_spread_with_effects(ui)?;
+            let done = self.update_fire_spread_with_effects(ui);
+            self.carry_on("update_fire_spread_with_effects", done)?;
         }
         if has_active!(BIT_BASE_REGEN) {
-            self.update_base_regenerate_with_effects(ui)?;
+            let done = self.update_base_regenerate_with_effects(ui);
+            self.carry_on("update_base_regenerate_with_effects", done)?;
         }
-        self.update_supply_warehouse_crippling_with_effects(ui)?;
+        let done = self.update_supply_warehouse_crippling_with_effects(ui);
+        self.carry_on("update_supply_warehouse_crippling_with_effects", done)?;
 
         if self.objects.has_proximity_updates() {
             self.update_enemy_near();
@@ -1115,7 +1152,8 @@ impl GameLogic {
             self.update_animation_steering();
         }
         if has_active!(BIT_FLOAT) {
-            self.update_float_update_with_effects(ui)?;
+            let done = self.update_float_update_with_effects(ui);
+            self.carry_on("update_float_update_with_effects", done)?;
         }
         if has_active!(BIT_PRONE) {
             self.update_prone_update();
@@ -1133,27 +1171,35 @@ impl GameLogic {
             self.update_spectre_gunship_flights_with_effects(ui);
         }
         if has_active!(BIT_FUEL_AIR) {
-            self.update_fuel_air_gas_slow_death_with_effects(ui)?;
+            let done = self.update_fuel_air_gas_slow_death_with_effects(ui);
+            self.carry_on("update_fuel_air_gas_slow_death_with_effects", done)?;
         }
-        self.update_neutron_missile_flights_with_effects(ui)?;
+        let done = self.update_neutron_missile_flights_with_effects(ui);
+        self.carry_on("update_neutron_missile_flights_with_effects", done)?;
         if has_active!(BIT_SCUD_FLIGHT) || !self.scud_storm_missile_flight_reg.pending.is_empty() {
-            self.update_scud_storm_missile_flights_with_effects(ui)?;
+            let done = self.update_scud_storm_missile_flights_with_effects(ui);
+            self.carry_on("update_scud_storm_missile_flights_with_effects", done)?;
         }
         if has_active!(BIT_CARPET_BOMB) || !self.carpet_bomb_flight_reg.deliveries.is_empty() {
-            self.update_carpet_bomb_flights_with_effects(ui)?;
+            let done = self.update_carpet_bomb_flights_with_effects(ui);
+            self.carry_on("update_carpet_bomb_flights_with_effects", done)?;
         }
         // The artillery carrier releases its payload into the shared projectile system.
         if has_active!(BIT_ARTILLERY_FLIGHT) {
-            self.update_artillery_barrage_flights_with_effects(ui)?;
+            let done = self.update_artillery_barrage_flights_with_effects(ui);
+            self.carry_on("update_artillery_barrage_flights_with_effects", done)?;
         }
         if has_active!(BIT_A10_FLIGHT) {
-            self.update_a10_strike_flights_with_effects(ui)?;
+            let done = self.update_a10_strike_flights_with_effects(ui);
+            self.carry_on("update_a10_strike_flights_with_effects", done)?;
         }
         if has_active!(BIT_DAISY_CUTTER_FLIGHT) {
-            self.update_daisy_cutter_flights_with_effects(ui)?;
+            let done = self.update_daisy_cutter_flights_with_effects(ui);
+            self.carry_on("update_daisy_cutter_flights_with_effects", done)?;
         }
         if has_active!(BIT_ANTHRAX_BOMB) {
-            self.update_anthrax_bomb_flights_with_effects(ui)?;
+            let done = self.update_anthrax_bomb_flights_with_effects(ui);
+            self.carry_on("update_anthrax_bomb_flights_with_effects", done)?;
         }
         // Live payloads land after the registry's field pass. Drain them
         // before the next strike update clears its per-frame events.
@@ -1161,20 +1207,25 @@ impl GameLogic {
             self.spawn_anthrax_toxin_field_objects_for_new_fields_with_effects(ui);
         }
         if has_active!(BIT_CLUSTER_MINES_FLIGHT) {
-            self.update_cluster_mines_flights_with_effects(ui)?;
+            let done = self.update_cluster_mines_flights_with_effects(ui);
+            self.carry_on("update_cluster_mines_flights_with_effects", done)?;
         }
         {
-            self.update_emp_pulse_spheroids_with_effects(ui)?;
-            self.update_emp_pulse_flights_with_effects(ui)?;
+            let done = self.update_emp_pulse_spheroids_with_effects(ui);
+            self.carry_on("update_emp_pulse_spheroids_with_effects", done)?;
+            let done = self.update_emp_pulse_flights_with_effects(ui);
+            self.carry_on("update_emp_pulse_flights_with_effects", done)?;
         }
         // Gate: no frenzy marker spawns or due deletes -> the take-drain is a
         // state-identical no-op (both-empty mem::takes leave both empty).
         if !(self.frenzies.pending_marker_deletes.is_empty()
             && self.frenzies.markers_this_frame.is_empty())
         {
-            self.update_frenzy_invisible_markers_with_effects(ui)?;
+            let done = self.update_frenzy_invisible_markers_with_effects(ui);
+            self.carry_on("update_frenzy_invisible_markers_with_effects", done)?;
         }
-        self.update_gps_scrambler_grow_with_effects(ui)?;
+        let done = self.update_gps_scrambler_grow_with_effects(ui);
+        self.carry_on("update_gps_scrambler_grow_with_effects", done)?;
         // Gate: no growing spy-drone activation -> the fn early-returns
         // before any world work; skip the activation scan entirely.
         if self.spy_drones.activations_mut().iter().any(|a| a.growing) {
@@ -1184,16 +1235,19 @@ impl GameLogic {
         // whole-world object-position snapshot, plan_due_ticks, and
         // prune_expired are provable no-ops on the empty registry.
         if self.nuke_cannon_registry.active_count() > 0 {
-            self.update_nuke_cannon_radiation_zones_with_effects(ui)?;
+            let done = self.update_nuke_cannon_radiation_zones_with_effects(ui);
+            self.carry_on("update_nuke_cannon_radiation_zones_with_effects", done)?;
         }
         {
-            self.update_toxin_tractor_poison_zones_with_effects(ui)?;
+            let done = self.update_toxin_tractor_poison_zones_with_effects(ui);
+            self.carry_on("update_toxin_tractor_poison_zones_with_effects", done)?;
         }
 
         // Host America Aurora dive bomb: delayed area damage at target.
         // AuroraBombLocomotor flight residual + FuelAir gas OCL path.
         {
-            self.update_aurora_bombs_with_effects(ui)?;
+            let done = self.update_aurora_bombs_with_effects(ui);
+            self.carry_on("update_aurora_bombs_with_effects", done)?;
         }
         if has_active!(BIT_AURORA_BOMB_PROJ) {
             self.update_aurora_bomb_projectiles_with_effects(ui);
@@ -1202,15 +1256,18 @@ impl GameLogic {
         // Host GLA Angry Mob: aggregate fire on nearby enemies + expand.
         // Fail-closed vs full SpawnBehavior member objects / MobMemberSlavedUpdate.
         if has_active!(BIT_ANGRY_MOB) || self.angry_mobs.active_count() > 0 {
-            self.update_angry_mobs_with_effects(ui)?;
+            let done = self.update_angry_mobs_with_effects(ui);
+            self.carry_on("update_angry_mobs_with_effects", done)?;
         }
         {
-            self.update_angry_mob_projectiles_with_effects(ui)?;
+            let done = self.update_angry_mob_projectiles_with_effects(ui);
+            self.carry_on("update_angry_mob_projectiles_with_effects", done)?;
         }
 
         // C++ RailroadBehavior::update (RailroadGuideAIUpdate.cpp:652–832).
         if has_active!(BIT_RAILROAD) || self.railroad.has_cars() {
-            self.update_railroads_with_effects(ui)?;
+            let done = self.update_railroads_with_effects(ui);
+            self.carry_on("update_railroads_with_effects", done)?;
         }
         // C++ RailedTransportAIUpdate::update parks at the nearest End and
         // opens the dock on arrival.
@@ -1229,7 +1286,8 @@ impl GameLogic {
         // Host stealth: detector scans + DETECTED expiry.
         // Fail-closed vs full StealthUpdate/StealthDetectorUpdate modules
         // (no IR FX, kindof filters, or disguise).
-        self.update_stealth_and_detection_with_effects(ui)?;
+        let done = self.update_stealth_and_detection_with_effects(ui);
+        self.carry_on("update_stealth_and_detection_with_effects", done)?;
 
         // QueueProductionExitUpdate and SpawnBehavior are independent ordered
         // object modules. Capture births once so a replacement object with the
@@ -1279,10 +1337,12 @@ impl GameLogic {
         if check_spawn_behavior {
             if self.object_ids.next() == spawn_next_id {
                 if !spawn_actors.is_empty() {
-                    self.update_spawn_behavior_for_actors_with_effects(&spawn_actors, ui)?;
+                    let done = self.update_spawn_behavior_for_actors_with_effects(&spawn_actors, ui);
+                    self.carry_on("update_spawn_behavior_for_actors_with_effects", done)?;
                 }
             } else {
-                self.update_spawn_behavior_with_effects(ui)?;
+                let done = self.update_spawn_behavior_with_effects(ui);
+                self.carry_on("update_spawn_behavior_with_effects", done)?;
             }
         }
         for (id, birth, metadata, before_spawn) in &queue_exit_updates {
@@ -1356,18 +1416,22 @@ impl GameLogic {
         // Weapon fire and damage application as part of the object update pass.
         let combat_res = (|| -> GameLogicResult<()> {
             if !armed_ids.is_empty() {
-                self.update_combat_with_effects(&armed_ids, dt, ui)?;
+                let done = self.update_combat_with_effects(&armed_ids, dt, ui);
+                self.carry_on("update_combat_with_effects", done)?;
             }
             if has_overlord_addon {
                 self.mirror_overlord_addon_damage_after_combat_with_effects(ui);
             }
-            self.flush_pending_garrison_really_damaged_ejects_with_effects(ui)?;
-            self.flush_subdual_passenger_orders_with_effects(ui)?;
+            let done = self.flush_pending_garrison_really_damaged_ejects_with_effects(ui);
+            self.carry_on("flush_pending_garrison_really_damaged_ejects_with_effects", done)?;
+            let done = self.flush_subdual_passenger_orders_with_effects(ui);
+            self.carry_on("flush_subdual_passenger_orders_with_effects", done)?;
             // Nested AttackStateMachine (privateAttackObject enter path).
             let frame = self.frame;
             let t = frame as f32 * LOGIC_FRAME_TIMESTEP;
             if !armed_ids.is_empty() {
-                self.tick_nested_attack_machines_with_effects(&armed_ids, t, frame, ui)?;
+                let done = self.tick_nested_attack_machines_with_effects(&armed_ids, t, frame, ui);
+                self.carry_on("tick_nested_attack_machines_with_effects", done)?;
             }
             if sentries && self.objects.ordered_ids() == object_ids {
                 // A resting turret looks for enemies on the same schedule.
@@ -1383,7 +1447,8 @@ impl GameLogic {
                 }
             }
             if !turret_ids.is_empty() {
-                self.tick_all_turret_state_machines_with_effects(&turret_ids, t, frame, ui)?;
+                let done = self.tick_all_turret_state_machines_with_effects(&turret_ids, t, frame, ui);
+                self.carry_on("tick_all_turret_state_machines_with_effects", done)?;
             }
             self.sync_attack_priority_from_script_engine();
             if sentries {
@@ -1411,21 +1476,27 @@ impl GameLogic {
                         self.objects.is_resting(id) || self.objects.get(id).is_some_and(armed)
                     }));
                 }
-                self.tick_mood_auto_acquire_with_effects(&armed_ids, ui)?;
+                let done = self.tick_mood_auto_acquire_with_effects(&armed_ids, ui);
+                self.carry_on("tick_mood_auto_acquire_with_effects", done)?;
             } else if !armed_ids.is_empty() {
-                self.tick_mood_auto_acquire_with_effects(&armed_ids, ui)?;
+                let done = self.tick_mood_auto_acquire_with_effects(&armed_ids, ui);
+                self.carry_on("tick_mood_auto_acquire_with_effects", done)?;
             }
-            self.tick_fieldcraft(ui)?;
+            let done = self.tick_fieldcraft(ui);
+            self.carry_on("tick_fieldcraft", done)?;
             self.tick_hazard_hum();
-            self.tick_crews(ui)?;
+            let done = self.tick_crews(ui);
+            self.carry_on("tick_crews", done)?;
             if !attack_persist_ids.is_empty() {
                 self.tick_attack_team_persist(&attack_persist_ids);
                 self.tick_attack_area_persist(&attack_persist_ids);
             }
             if has_aircraft {
-                self.tick_out_of_ammo_jet_damage_with_effects(ui)?;
+                let done = self.tick_out_of_ammo_jet_damage_with_effects(ui);
+                self.carry_on("tick_out_of_ammo_jet_damage_with_effects", done)?;
             }
-            self.tick_airfield_parking_heal_with_hints(has_aircraft, has_airfield, ui)?;
+            let done = self.tick_airfield_parking_heal_with_hints(has_aircraft, has_airfield, ui);
+            self.carry_on("tick_airfield_parking_heal_with_hints", done)?;
             self.tick_airfield_runway_clear();
             Ok(())
         })();
@@ -1440,19 +1511,23 @@ impl GameLogic {
         // stun bookkeeping on the post-contact state.
         let any_stun_or_bounce = self.integrate_owned_physics_motion_with_stun_hint(ui)?;
         if any_stun_or_bounce {
-            self.tick_shock_stun_all_with_effects(ui)?;
+            let done = self.tick_shock_stun_all_with_effects(ui);
+            self.carry_on("tick_shock_stun_all_with_effects", done)?;
         }
 
         // Admit accepted shots from this session's CombatSystem before flight.
         // The same owner applies ordered impact damage and body callbacks.
 
-        self.materialize_owned_queued_projectiles_with_effects(ui)?;
+        let done = self.materialize_owned_queued_projectiles_with_effects(ui);
+        self.carry_on("materialize_owned_queued_projectiles_with_effects", done)?;
         self.update_projectile_weapon_bonus_upgrades(None);
-        self.apply_owned_projectileless_delayed_damage_with_effects(ui)?;
+        let done = self.apply_owned_projectileless_delayed_damage_with_effects(ui);
+        self.carry_on("apply_owned_projectileless_delayed_damage_with_effects", done)?;
 
         // C++ Weapon::fireWeaponTemplate runs FireOCL at shot acceptance,
         // independently of whether the projectile later finds a target.
-        self.execute_pending_weapon_fire_ocls_with_effects(ui)?;
+        let done = self.execute_pending_weapon_fire_ocls_with_effects(ui);
+        self.carry_on("execute_pending_weapon_fire_ocls_with_effects", done)?;
         // Apply countermeasure diversion within the receiving projectile
         // operation, before committing damage; never repair health afterward.
         travel.finish(&self.objects);
@@ -1465,7 +1540,8 @@ impl GameLogic {
                 o.last_damage_source
                     .and_then(|src| self.objects.get(&src).map(|s| s.team))
             });
-            self.mark_object_for_destruction_with_effects(victim, killer, ui)?;
+            let done = self.mark_object_for_destruction_with_effects(victim, killer, ui);
+            self.carry_on("mark_object_for_destruction_with_effects", done)?;
         }
         self.flush_countermeasure_flare_spawns_with_effects(ui);
         {
@@ -1479,7 +1555,8 @@ impl GameLogic {
             let _ = projectile_hits;
         }
         // Apply Weapon.ini ProjectileDetonationFX and OCLs at impact.
-        self.flush_projectile_impact_fx_with_effects(ui)?;
+        let done = self.flush_projectile_impact_fx_with_effects(ui);
+        self.carry_on("flush_projectile_impact_fx_with_effects", done)?;
         self.tick_work.impacts_us = impact_start.elapsed().as_micros() as u64;
         // MissileAI exhaust attaches at IGNITION to this native manager;
         // its receiving lifecycle resolves actual Object/projectile poses.
@@ -1614,7 +1691,8 @@ impl GameLogic {
         // building drops to ReallyDamaged health (<= 30%), all occupants are
         // force-ejected. This runs after combat so the health state is current.
         if !garrison_ids.is_empty() {
-            self.check_building_damage_states_with_effects(&garrison_ids, ui)?;
+            let done = self.check_building_damage_states_with_effects(&garrison_ids, ui);
+            self.carry_on("check_building_damage_states_with_effects", done)?;
         }
 
         // Object AI is part of the object/module pass, before the system AI
@@ -1637,7 +1715,8 @@ impl GameLogic {
             self.combat_armed_ids_scratch = active;
             result?;
         } else {
-            self.update_ai_with_effects(object_ids, dt, ui)?;
+            let done = self.update_ai_with_effects(object_ids, dt, ui);
+            self.carry_on("update_ai_with_effects", done)?;
         }
         Ok(())
     }
@@ -1649,7 +1728,8 @@ impl GameLogic {
     ) -> GameLogicResult<()> {
         // Drain prior-frame upgrade presentation events before research advances.
         self.host_upgrades.clear_frame_events();
-        self.update_production_with_effects(dt, ui)?;
+        let done = self.update_production_with_effects(dt, ui);
+        self.carry_on("update_production_with_effects", done)?;
         {
             self.update_player_upgrades_with_effects(ui);
         }
@@ -1752,9 +1832,11 @@ impl GameLogic {
         // China Hacker / Internet Center residual cash (HackInternetAIUpdate).
         // Fail-closed: not full unpack/pack state machine / variation factor.
         if has_hacker_or_ic {
-            self.update_hacker_income_with_effects(ui)?;
+            let done = self.update_hacker_income_with_effects(ui);
+            self.carry_on("update_hacker_income_with_effects", done)?;
         } else {
-            self.flush_subdual_passenger_orders_with_effects(ui)?;
+            let done = self.flush_subdual_passenger_orders_with_effects(ui);
+            self.carry_on("flush_subdual_passenger_orders_with_effects", done)?;
         }
         // America Supply Drop Zone: OCL schedules cargo DeliverPayload
         // residual; cash credits after approach delay + crate spawn.
@@ -1821,11 +1903,14 @@ impl GameLogic {
                 }
             }
             if has_pending_temp_weapon_death {
-                self.fire_temporary_weapons_for_pending_deaths_with_effects(ui)?;
+                let done = self.fire_temporary_weapons_for_pending_deaths_with_effects(ui);
+                self.carry_on("fire_temporary_weapons_for_pending_deaths_with_effects", done)?;
             }
             if !self.objects_to_destroy.is_empty() || self.object_retirement_error().is_some() {
-                self.process_destroy_list_with_effects_checked(ui)?;
-                self.sync_host_bridge_rubble_and_scaffolds_with_effects(ui)?;
+                let done = self.process_destroy_list_with_effects_checked(ui);
+                self.carry_on("process_destroy_list_with_effects_checked", done)?;
+                let done = self.sync_host_bridge_rubble_and_scaffolds_with_effects(ui);
+                self.carry_on("sync_host_bridge_rubble_and_scaffolds_with_effects", done)?;
             } else if !bridge_span_ids.is_empty() || !self.bridge_behavior.is_empty() {
                 self.sync_host_bridge_rubble_and_scaffolds_for_spans_with_effects(
                     &bridge_span_ids,
@@ -1834,11 +1919,14 @@ impl GameLogic {
             }
             return Ok(());
         }
-        self.fire_temporary_weapons_for_pending_deaths_with_effects(ui)?;
-        self.process_destroy_list_with_effects_checked(ui)?;
+        let done = self.fire_temporary_weapons_for_pending_deaths_with_effects(ui);
+        self.carry_on("fire_temporary_weapons_for_pending_deaths_with_effects", done)?;
+        let done = self.process_destroy_list_with_effects_checked(ui);
+        self.carry_on("process_destroy_list_with_effects_checked", done)?;
         // C++ BridgeBehavior/Tower onDamage/onHealing/onDie + scaffold rise tick.
         // Residual drain is same-frame after object combat/AI/repair and destroy.
-        self.sync_host_bridge_rubble_and_scaffolds_with_effects(ui)?;
+        let done = self.sync_host_bridge_rubble_and_scaffolds_with_effects(ui);
+        self.carry_on("sync_host_bridge_rubble_and_scaffolds_with_effects", done)?;
         Ok(())
     }
 }

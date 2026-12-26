@@ -206,7 +206,8 @@ impl AIManager {
                         if !ordinary
                             && let Some(mut ai) = game_logic.ai_manager.ai_players.remove(&id)
                         {
-                            ai.spend_surplus(game_logic, current_time);
+                            ai.spend_surplus(game_logic);
+                            ai.lead_free_army(game_logic);
                             game_logic.ai_manager.ai_players.insert(id, ai);
                         }
                     }

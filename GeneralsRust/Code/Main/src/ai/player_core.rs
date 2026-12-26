@@ -72,6 +72,7 @@ impl AIPlayer {
             current_warehouse_id: None,
             supply_source_attack_check_frame: 0,
             attacked_supply_center: None,
+            general: Default::default(),
         }
     }
 
@@ -208,6 +209,7 @@ impl AIPlayer {
                 .iter()
                 .map(|building| building.is_priority)
                 .collect(),
+            general: self.general.clone(),
         }
     }
 
@@ -226,6 +228,7 @@ impl AIPlayer {
             .into_iter()
             .map(AITeamQueuePersist::into_live)
             .collect();
+        self.general = persist.general;
         self.next_building_time = persist.next_building_time;
         self.next_team_queue_time = persist.next_team_queue_time;
         self.next_team_time = persist.next_team_time;

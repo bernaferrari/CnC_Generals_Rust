@@ -72,47 +72,72 @@ fn queue(world: &GameLogic, factory: ObjectId) -> Vec<String> {
 fn spare_money_buys_fighters_but_the_reserve_stays() {
     let (mut rich, barracks) = world(5_000);
     on_review_frame(&mut rich);
-    opponent(&rich).spend_surplus(&mut rich, 0.0);
+    opponent(&rich).spend_surplus(&mut rich);
     assert_eq!(queue(&rich, barracks), ["ChestRifle"], "a fighter, never a builder");
     assert_eq!(rich.get_player(AI).unwrap().resources.supplies, 4_700);
 
     let (mut thrifty, barracks) = world(4_200);
     on_review_frame(&mut thrifty);
-    opponent(&thrifty).spend_surplus(&mut thrifty, 0.0);
+    opponent(&thrifty).spend_surplus(&mut thrifty);
     assert!(queue(&thrifty, barracks).is_empty());
     assert_eq!(thrifty.get_player(AI).unwrap().resources.supplies, 4_200);
+}
+
+fn riflemen(world: &mut GameLogic, owner: u32, count: usize, at: Vec3) -> Vec<ObjectId> {
+    (0..count)
+        .map(|n| world.create_object_for_player("ChestRifle", owner, at + Vec3::new(12.0 * n as f32, 0.0, 0.0)).unwrap())
+        .collect()
+}
+
+fn doing(world: &GameLogic, state: AIState) -> usize {
+    world.host_objects().registered().filter(|(_, unit)| unit.ai_state() == state).count()
+}
+
+/// The general's turn, `reviews` later.
+fn on_his_turn(world: &mut GameLogic, reviews: u32) {
+    world.frame = 60 + 30 * reviews + AI * 7;
 }
 
 #[test]
 fn a_full_wave_marches_and_leaves_a_home_guard() {
     let (mut world, _) = world(0);
-    let mut men: Vec<_> = (0..16)
-        .map(|n| {
-            world
-                .create_object_for_player("ChestRifle", AI, Vec3::new(60.0 + 12.0 * n as f32, 0.0, 80.0))
-                .unwrap()
-        })
-        .collect();
-    men.sort_unstable();
-    on_review_frame(&mut world);
-    let mut ai = opponent(&world);
+    let mut men = riflemen(&mut world, AI, 12, Vec3::new(60.0, 0.0, 80.0));
     let last = men.pop().unwrap();
     world.host_object_mut(last).unwrap().contained_by = Some(men[0]);
-    ai.spend_surplus(&mut world, 9.0);
-    let marching = |world: &GameLogic| {
-        world
-            .host_objects()
-            .registered()
-            .filter(|(_, unit)| unit.ai_state() == AIState::AttackMoving)
-            .count()
-    };
-    assert_eq!(marching(&world), 0, "fifteen are not a wave and a guard");
+    let mut ai = opponent(&world);
+    on_his_turn(&mut world, 0);
+    ai.lead_free_army(&mut world);
+    assert!(ai.general.force().is_empty(), "eleven are not a wave and a guard");
 
-    world.host_object_mut(last).unwrap().contained_by = None;
-    ai.spend_surplus(&mut world, 9.0);
-    assert_eq!(marching(&world), 12);
-    assert_eq!(world.host_object(last).unwrap().ai_state(), AIState::Idle);
+    let (mut world, _) = self::world(0);
+    let men = riflemen(&mut world, AI, 12, Vec3::new(60.0, 0.0, 80.0));
+    let mut ai = opponent(&world);
+    // Close to the assembly area already, so nobody is still being posted.
+    ai.base_center = Vec3::new(60.0, 0.0, 80.0);
+    for review in 0..2 {
+        on_his_turn(&mut world, review);
+        for id in &men { world.set_ai_state_decision_aware_for_test(*id, AIState::Idle); }
+        ai.lead_free_army(&mut world);
+        if !ai.general.force().is_empty() { break; }
+    }
+    assert_eq!(ai.general.force().len(), 8);
+    assert!(!ai.general.force().contains(men.last().unwrap()));
     assert!(!ai.attack_in_progress, "scripted teams keep their own raid clock");
+}
+
+#[test]
+fn a_losing_fight_is_broken_off() {
+    let (mut world, _) = world(0);
+    let men = riflemen(&mut world, AI, 12, Vec3::new(60.0, 0.0, 80.0));
+    let mut ai = opponent(&world);
+    on_his_turn(&mut world, 0);
+    ai.lead_free_army(&mut world);
+    assert_eq!(ai.general.force().len(), 8);
+    riflemen(&mut world, ENEMY, 30, Vec3::new(60.0, 0.0, 160.0));
+    world.set_ai_state_decision_aware_for_test(men[0], AIState::Attacking);
+    on_his_turn(&mut world, 1);
+    ai.lead_free_army(&mut world);
+    assert!(ai.general.falls_back(), "eight against thirty is no fight to stay in");
 }
 
 #[test]

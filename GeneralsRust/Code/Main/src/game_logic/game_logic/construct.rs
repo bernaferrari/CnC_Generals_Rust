@@ -196,6 +196,8 @@ impl GameLogic {
             next_weapon_discharge_sequence: 1,
             crews: Default::default(),
             fieldcraft: Default::default(),
+            parked_hulls: Vec::new(),
+            faults: Default::default(),
             hazard_hum: Default::default(),
             rounds: Vec::new(),
             falling: Vec::new(),
@@ -1011,6 +1013,7 @@ impl GameLogic {
         self.wakes.clear();
         self.knocks.clear();
         self.falls.clear();
+        self.parked_hulls.clear();
         self.visual_world_epoch = self.visual_world_epoch.wrapping_add(1).max(1);
         self.next_visual_object_generation = 1;
         self.objects_to_destroy.clear();

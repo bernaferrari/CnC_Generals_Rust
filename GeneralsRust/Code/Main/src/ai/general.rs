@@ -1,0 +1,426 @@
+//! The computer player's general: where the free army goes, and when it comes back.
+//!
+//! He plays with what a person in his seat would know. Enemies count once they
+//! have been seen, and stay on his map until the place is looked at again. A
+//! scout goes out while the map is blank. The army leaves when it is a match
+//! for what guards the target, stays together on the way, falls back from a
+//! fight it is losing, and turns to whoever attacks the base.
+//!
+//! The map scripts still decide which teams are raised, since they know good
+//! mixtures. Once a team is complete its men are his: left to the scripts,
+//! each marched off alone and died alone.
+use super::*;
+use glam::Vec2;
+use std::collections::{BTreeMap, BTreeSet};
+
+const REVIEW: u32 = 30;
+/// Newest units that hold the base when the army leaves.
+const HOME_GUARD: usize = 4;
+/// So many are waiting that they leave whatever the odds.
+const RESTLESS: usize = 36;
+/// A moving enemy is somewhere else by then.
+const STALE: u32 = 40 * 30;
+/// Who takes part in a fight around a point.
+const FIGHT: f32 = 300.;
+
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+struct Sighting { at: Vec3, seen: u32, power: f32, value: f32, stands: bool }
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
+enum Plan {
+    #[default]
+    Gather,
+    /// Towards an enemy building, or to where one ought to be.
+    March { to: Vec3, target: Option<ObjectId>, since: u32 },
+    FallBack { since: u32 },
+}
+
+#[derive(Clone, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
+pub(crate) struct General {
+    sightings: BTreeMap<ObjectId, Sighting>,
+    force: BTreeSet<ObjectId>,
+    /// Ahead of the others, waiting for them.
+    halted: BTreeSet<ObjectId>,
+    /// Already sent to the assembly area.
+    posted: BTreeSet<ObjectId>,
+    plan: Plan,
+    marches: u32,
+    scout: Option<(ObjectId, Vec3)>,
+    next_scout: u32,
+    spot: u32,
+    next_strike: u32,
+    /// The supplies near the base are running out: a new center comes first.
+    pub(super) wants_supplies: bool,
+}
+
+/// How well he plays. None of it is money or sight he should not have.
+struct Skill { first_wave: usize, last_wave: usize, nerve: f32, odds: f32, wing: usize, scouts: bool }
+
+fn skill(difficulty: AIDifficulty) -> Skill {
+    match difficulty {
+        AIDifficulty::Hard => Skill { first_wave: 8, last_wave: 20, nerve: 1.7, odds: 1.2, wing: 3, scouts: true },
+        AIDifficulty::Medium => Skill { first_wave: 10, last_wave: 16, nerve: 2.6, odds: 0.8, wing: 3, scouts: true },
+        AIDifficulty::Easy => Skill { first_wave: 12, last_wave: 12, nerve: f32::INFINITY, odds: 0., wing: 4, scouts: false },
+    }
+}
+
+/// Somebody who can fight, as the general counts him.
+#[derive(Clone, Copy)]
+struct Fighter { id: ObjectId, at: Vec3, power: f32, speed: f32, cost: u32, idle: bool, fighting: bool, free: bool, flies: bool, armed: bool }
+
+/// What he is worth in a fight: his price, by how much of him is left.
+fn power(o: &Object) -> f32 {
+    if !(o.can_attack() || o.weapon.is_some()) || !o.is_alive() { return 0.; }
+    let price = o.thing().template.build_cost.supplies.clamp(150, 3_000) as f32;
+    price * (0.25 + 0.75 * (o.health.current / o.health.maximum.max(1.)).clamp(0., 1.))
+}
+
+/// What it hurts to lose a building.
+fn value(o: &Object) -> f32 {
+    let is = |kinds: &[KindOf]| kinds.iter().any(|&k| o.is_kind_of(k));
+    if is(&[KindOf::FSSuperweapon]) { 2.2 }
+    else if is(&[KindOf::SupplyCenter, KindOf::FSSupplyCenter, KindOf::FSBlackMarket, KindOf::FSInternetCenter, KindOf::FSSupplyDropzone]) { 1.7 }
+    else if is(&[KindOf::CommandCenter, KindOf::FSBarracks, KindOf::FSWarFactory, KindOf::FSAirfield]) { 1.4 }
+    else if is(&[KindOf::PowerPlant, KindOf::FSPower]) { 1.2 }
+    else if is(&[KindOf::FSBaseDefense]) { 0.5 }
+    else { 0.9 }
+}
+
+fn flat(a: Vec3, b: Vec3) -> f32 { Vec2::new(a.x - b.x, a.z - b.z).length() }
+
+impl General {
+    #[cfg(test)]
+    pub(super) fn force(&self) -> &BTreeSet<ObjectId> { &self.force }
+
+    #[cfg(test)]
+    pub(super) fn falls_back(&self) -> bool { matches!(self.plan, Plan::FallBack { .. }) }
+
+    fn threat(&self, at: Vec3, reach: f32, now: u32) -> f32 {
+        self.sightings.values().filter(|s| (s.stands || now < s.seen + STALE) && flat(s.at, at) < reach).map(|s| s.power).sum()
+    }
+
+    /// One line for the match lab.
+    pub(super) fn summary(&self, now: u32) -> String {
+        let plan = match self.plan {
+            Plan::Gather => "gathers".to_owned(),
+            Plan::March { to, target, since } => format!("marches to {:.0},{:.0} ({}) since {}s", to.x, to.z, target.map_or("unseen".into(), |id| id.0.to_string()), (now - since) / 30),
+            Plan::FallBack { since } => format!("falls back since {}s", (now - since) / 30),
+        };
+        format!("general: {plan}, march {}, force {}, halted {}, knows {} buildings and {} units, scout {:?}, spot {}",
+            self.marches, self.force.len(), self.halted.len(), self.sightings.values().filter(|s| s.stands).count(),
+            self.sightings.values().filter(|s| !s.stands).count(), self.scout.map(|s| s.0.0), self.spot)
+    }
+
+    /// Fresh enemies around a point, and where the strongest of them is.
+    fn in_sight(&self, at: Vec3, reach: f32, now: u32) -> (f32, Option<Vec3>) {
+        let mut near: Vec<_> = self.sightings.values().filter(|s| s.seen == now && s.power > 0. && flat(s.at, at) < reach).collect();
+        near.sort_by(|a, b| b.power.total_cmp(&a.power));
+        (near.iter().map(|s| s.power).sum(), near.first().map(|s| s.at))
+    }
+}
+
+impl AIPlayer {
+    pub(super) fn lead_free_army(&mut self, world: &mut GameLogic) {
+        // Players take turns, so their reviews never land on the same frame.
+        if world.frame % REVIEW != self.player_id * 7 % REVIEW { return; }
+        self.take_command(world);
+        let army = self.muster(world);
+        let homes = self.look_around(world);
+        let skill = skill(self.difficulty);
+        self.general.force.retain(|id| army.iter().any(|f| f.id == *id));
+        self.general.halted.retain(|id| army.iter().any(|f| f.id == *id));
+        self.general.posted.retain(|id| army.iter().any(|f| f.id == *id && f.free));
+        let enemy_lives = self.enemy_player_id
+            .is_some_and(|enemy| world.get_player(enemy).is_some_and(|player| player.is_alive));
+        if !enemy_lives { return; }
+        if skill.scouts { self.send_scout(world, &army); }
+        self.defend(world, &army, &homes);
+        self.advance(world, &army, &skill);
+        self.fly(world, &army, &skill);
+    }
+
+    /// Men of finished scripted teams join the free army.
+    fn take_command(&mut self, world: &mut GameLogic) {
+        let raising: Vec<_> = self.team_queue.iter().chain(&self.team_ready_queue).filter_map(|team| team.team_id).collect();
+        let mut recruits: Vec<_> = world.host_objects().registered()
+            .filter(|(_, o)| world.object_owned_by_player(o, self.player_id) && o.is_alive() && o.is_mobile() && !o.is_contained()
+                && !o.is_kind_of(KindOf::Projectile) && (o.can_attack() || o.weapon.is_some())
+                && !Self::has_other_duties(|kind| o.is_kind_of(kind)) && !Self::source_is_default_team(world, o)
+                && o.team_instance_id.is_none_or(|team| !raising.contains(&team)))
+            .map(|(&id, o)| (id, o.ai_state() == AIState::Attacking)).collect();
+        if recruits.is_empty() { return; }
+        recruits.sort_unstable();
+        let team = world.host_default_team_id(self.player_id);
+        let name = world.default_host_team_instance_name(Some(self.player_id), self.team);
+        for (id, fighting) in recruits {
+            self.assign_host_unit_to_team(world, id, team, &name);
+            if !fighting { let _ = world.unit_command_stop(id); }
+        }
+    }
+
+    /// Everybody of ours who fights, oldest first.
+    fn muster(&self, world: &GameLogic) -> Vec<Fighter> {
+        let mut army: Vec<_> = world.host_objects().registered()
+            .filter(|(_, o)| world.object_owned_by_player(o, self.player_id) && o.is_alive() && o.is_mobile()
+                && !o.is_contained() && !o.is_kind_of(KindOf::Projectile) && (o.can_attack() || o.weapon.is_some())
+                && !Self::has_other_duties(|kind| o.is_kind_of(kind)))
+            .map(|(&id, o)| Fighter {
+                id, at: o.get_position(), power: power(o), speed: o.effective_max_speed(),
+                cost: o.thing().template.build_cost.supplies,
+                idle: o.ai_state() == AIState::Idle,
+                fighting: matches!(o.ai_state(), AIState::Attacking | AIState::AttackingGround),
+                free: Self::source_is_default_team(world, o),
+                flies: o.is_kind_of(KindOf::Aircraft),
+                armed: !o.is_out_of_ammo(),
+            }).collect();
+        army.sort_unstable_by_key(|f| f.id);
+        army
+    }
+
+    /// Bring the map up to date. Returns where our own buildings stand.
+    fn look_around(&mut self, world: &GameLogic) -> Vec<Vec3> {
+        let now = world.frame;
+        let view = AiWorldView::new(world);
+        let mut homes = Vec::new();
+        for (&id, o) in world.host_objects().registered() {
+            if !o.is_alive() || o.is_kind_of(KindOf::Projectile) || o.is_contained() { continue; }
+            if world.object_owned_by_player(o, self.player_id) {
+                if o.is_kind_of(KindOf::Structure) { homes.push(o.get_position()); }
+                continue;
+            }
+            let stands = o.is_kind_of(KindOf::Structure);
+            if !(stands || o.is_mobile()) || !self.host_object_is_enemy(&view, o) { continue; }
+            if o.status.stealthed && !o.status.detected && !o.status.disguised { continue; }
+            let at = o.get_position();
+            if !world.is_build_location_shroud_clear(self.player_id, at) { continue; }
+            self.general.sightings.insert(id, Sighting { at, seen: now, power: power(o), value: if stands { value(o) } else { 0. }, stands });
+        }
+        let me = self.player_id;
+        self.general.sightings.retain(|_, s| s.seen == now
+            || ((s.stands || now < s.seen + STALE) && !world.is_build_location_shroud_clear(me, s.at)));
+        homes
+    }
+
+    /// Where the army assembles: on the enemy's side of the base.
+    fn assembly_area(&self, world: &GameLogic) -> Vec3 {
+        let enemy = self.enemy_player_id.map_or(Vec3::ZERO, |id| self.find_enemy_base_center(world, id));
+        let way = Vec2::new(enemy.x - self.base_center.x, enemy.z - self.base_center.z).normalize_or_zero();
+        let out = self.base_radius.clamp(120., 300.) + 60.;
+        let at = self.base_center + Vec3::new(way.x, 0., way.y) * out;
+        at.with_y(world.terrain_ground_height_at(at).unwrap_or(at.y))
+    }
+
+    /// The best thing to hit: worth much, guarded little, not too far.
+    fn choose_target(&self, world: &GameLogic, from: Vec3, strength: f32) -> (Vec3, Option<ObjectId>) {
+        let mut best: Option<(f32, ObjectId, Vec3)> = None;
+        for (&id, s) in self.general.sightings.iter().filter(|(_, s)| s.stands) {
+            let odds = (strength / (self.general.threat(s.at, FIGHT, world.frame) + 800.)).clamp(0.05, 2.);
+            // Not the same way twice.
+            let whim = world.logic_random.next_int(85, 115) as f32 / 100.;
+            let score = s.value * odds * whim / (1. + flat(s.at, from) / 1_200.);
+            if best.is_none_or(|b| score > b.0) { best = Some((score, id, s.at)); }
+        }
+        match best {
+            Some((_, id, at)) => (at, Some(id)),
+            // Everybody knows where the other side started.
+            None => (self.enemy_player_id.map_or(Vec3::ZERO, |id| self.find_enemy_base_center(world, id)), None),
+        }
+    }
+
+    fn order_attack_move(&mut self, world: &mut GameLogic, units: &[ObjectId], to: Vec3) {
+        if units.is_empty() { return; }
+        let player = self.player_id;
+        if let Err(error) = crate::command_executor::CommandExecutor::new(world, player).execute_attack_move(units, to, -1) {
+            log::warn!("computer player {player} could not send its army: {error}");
+        }
+        self.activity_count = self.activity_count.saturating_add(1);
+    }
+
+    fn order_move(&mut self, world: &mut GameLogic, units: &[ObjectId], to: Vec3) {
+        if units.is_empty() { return; }
+        let player = self.player_id;
+        if let Err(error) = crate::command_executor::CommandExecutor::new(world, player).execute_move(units, to) {
+            log::warn!("computer player {player} could not move its army: {error}");
+        }
+    }
+
+    /// Whoever comes too close to our buildings is met by all who wait there.
+    fn defend(&mut self, world: &mut GameLogic, army: &[Fighter], homes: &[Vec3]) {
+        let now = world.frame;
+        let Some((at, strength)) = self.general.sightings.values()
+            .filter(|s| s.seen == now && s.power > 0. && !s.stands && homes.iter().any(|&home| flat(home, s.at) < 260.))
+            .max_by(|a, b| a.power.total_cmp(&b.power))
+            .map(|s| (s.at, s.power)) else { return };
+        let threat = self.general.in_sight(at, FIGHT, now).0.max(strength);
+        let waiting: Vec<_> = army.iter().filter(|f| f.idle && f.free && !f.flies && !self.general.force.contains(&f.id)
+            && self.general.scout.is_none_or(|s| s.0 != f.id)).collect();
+        let ready: f32 = waiting.iter().map(|f| f.power).sum();
+        let ids: Vec<_> = waiting.iter().map(|f| f.id).collect();
+        for id in &ids { self.general.posted.remove(id); }
+        self.order_attack_move(world, &ids, at);
+        // Too much for them alone, and the army is not yet in a fight: turn round.
+        let away = matches!(self.general.plan, Plan::March { .. });
+        let busy = army.iter().any(|f| f.fighting && self.general.force.contains(&f.id));
+        if away && !busy && threat > 1.5 * ready + 500. {
+            let force: Vec<_> = self.general.force.iter().copied().collect();
+            self.order_attack_move(world, &force, at);
+            self.general.plan = Plan::FallBack { since: now };
+        }
+    }
+
+    fn advance(&mut self, world: &mut GameLogic, army: &[Fighter], skill: &Skill) {
+        let now = world.frame;
+        let area = self.assembly_area(world);
+        let force: Vec<_> = army.iter().filter(|f| self.general.force.contains(&f.id)).copied().collect();
+        let strength: f32 = force.iter().map(|f| f.power).sum();
+        match self.general.plan {
+            Plan::Gather => {
+                let waiting: Vec<_> = army.iter().filter(|f| f.free && !f.flies && f.idle
+                    && self.general.scout.is_none_or(|s| s.0 != f.id)).copied().collect();
+                let late: Vec<_> = waiting.iter().filter(|f| flat(f.at, area) > 200. && !self.general.posted.contains(&f.id)).map(|f| f.id).take(12).collect();
+                self.general.posted.extend(late.iter().copied());
+                self.order_attack_move(world, &late, area);
+                let wave = (skill.first_wave + 2 * self.general.marches as usize).min(skill.last_wave);
+                if waiting.len() < wave + HOME_GUARD { return; }
+                // The oldest go first; the newest hold the base.
+                let force = &waiting[..waiting.len() - HOME_GUARD];
+                let strength: f32 = force.iter().map(|f| f.power).sum();
+                let (to, target) = self.choose_target(world, area, strength);
+                if strength < skill.odds * self.general.threat(to, FIGHT, now) && waiting.len() < RESTLESS { return; }
+                self.general.force = force.iter().map(|f| f.id).collect();
+                self.general.marches += 1;
+                self.march(world, to, target);
+            }
+            Plan::March { to, target, since } => {
+                if force.len() < 3 { return self.disband(); }
+                // The place where most of them are, not somewhere in between.
+                let left = |f: &Fighter| flat(f.at, to);
+                let mut ways: Vec<_> = force.iter().map(left).collect();
+                ways.sort_by(f32::total_cmp);
+                let middle = ways[ways.len() / 2];
+                let front = force.iter().filter(|f| f.fighting).min_by(|a, b| left(a).total_cmp(&left(b))).map(|f| f.at);
+                if let Some(front) = front {
+                    let theirs = self.general.in_sight(front, FIGHT, now).0;
+                    let ours: f32 = army.iter().filter(|f| flat(f.at, front) < FIGHT * 1.2).map(|f| f.power).sum();
+                    if theirs > skill.nerve * ours.max(1.) {
+                        let ids: Vec<_> = force.iter().map(|f| f.id).collect();
+                        self.order_move(world, &ids, area);
+                        self.general.halted.clear();
+                        self.general.plan = Plan::FallBack { since: now };
+                        return;
+                    }
+                }
+                let gone = target.is_some_and(|id| !self.general.sightings.contains_key(&id));
+                let idle = force.iter().filter(|f| f.idle && !self.general.halted.contains(&f.id)).count();
+                let there = target.is_none() && middle < 150.;
+                if gone || there || 3 * idle > 2 * force.len() || now > since + 150 * 30 {
+                    // On to the next one from here, if enough of them are left.
+                    if force.len() < skill.first_wave / 2 { return self.disband(); }
+                    let (to, target) = self.choose_target(world, force[0].at, strength);
+                    return self.march(world, to, target);
+                }
+                self.stay_together(world, &force, to, middle, front.is_some());
+            }
+            Plan::FallBack { since } => {
+                let home = force.iter().filter(|f| flat(f.at, area) < 300.).count();
+                if 3 * home >= 2 * force.len() || now > since + 40 * 30 { self.disband(); }
+            }
+        }
+    }
+
+    fn march(&mut self, world: &mut GameLogic, to: Vec3, target: Option<ObjectId>) {
+        let ids: Vec<_> = self.general.force.iter().copied().collect();
+        for id in &ids { self.general.posted.remove(id); }
+        self.general.halted.clear();
+        self.order_attack_move(world, &ids, to);
+        self.general.plan = Plan::March { to, target, since: world.frame };
+    }
+
+    fn disband(&mut self) {
+        self.general.force.clear();
+        self.general.halted.clear();
+        self.general.plan = Plan::Gather;
+    }
+
+    /// The fast ones wait for the slow ones, unless there is shooting.
+    fn stay_together(&mut self, world: &mut GameLogic, force: &[Fighter], to: Vec3, middle: f32, fight: bool) {
+        let ahead: Vec<_> = force.iter().filter(|f| !fight && !f.idle && !f.fighting && !self.general.halted.contains(&f.id)
+            && middle - flat(f.at, to) > 220.).map(|f| f.id).collect();
+        for &id in &ahead { let _ = world.unit_command_stop(id); }
+        self.general.halted.extend(ahead);
+        let on: Vec<_> = force.iter().filter(|f| self.general.halted.contains(&f.id)
+            && (fight || middle - flat(f.at, to) < 100.)).map(|f| f.id).collect();
+        for id in &on { self.general.halted.remove(id); }
+        self.order_attack_move(world, &on, to);
+    }
+
+    /// A blank map is worth one cheap, fast unit.
+    fn send_scout(&mut self, world: &mut GameLogic, army: &[Fighter]) {
+        let now = world.frame;
+        if let Some((id, to)) = self.general.scout {
+            match army.iter().find(|f| f.id == id) {
+                None => {
+                    self.general.scout = None;
+                    self.general.next_scout = now + 75 * 30;
+                }
+                Some(f) if f.idle || flat(f.at, to) < 60. => {
+                    self.general.spot += 1;
+                    if self.general.spot.is_multiple_of(5) {
+                        self.general.scout = None;
+                        self.general.next_scout = now + 90 * 30;
+                        return;
+                    }
+                    let to = self.scouting_spot(world);
+                    self.general.scout = Some((id, to));
+                    self.order_move(world, &[id], to);
+                }
+                _ => {}
+            }
+            return;
+        }
+        let known = self.general.sightings.values().any(|s| s.stands && now < s.seen + 120 * 30);
+        if known || now < self.general.next_scout.max(40 * 30) { return; }
+        let pick = army.iter().filter(|f| f.free && f.idle && !f.flies && !self.general.force.contains(&f.id))
+            .max_by(|a, b| (a.speed / a.cost.max(100) as f32).total_cmp(&(b.speed / b.cost.max(100) as f32)).then(b.id.cmp(&a.id)));
+        let Some(scout) = pick else { return };
+        let to = self.scouting_spot(world);
+        self.general.scout = Some((scout.id, to));
+        self.order_move(world, &[scout.id], to);
+    }
+
+    /// The enemy's corner first, then the supplies he would expand to.
+    fn scouting_spot(&self, world: &GameLogic) -> Vec3 {
+        let start = self.enemy_player_id.map_or(Vec3::ZERO, |id| self.find_enemy_base_center(world, id));
+        let mut piles: Vec<_> = world.host_objects().registered_values()
+            .filter(|o| o.is_alive() && o.is_kind_of(KindOf::Harvestable)).map(|o| o.get_position()).collect();
+        piles.sort_by(|a, b| flat(*a, start).total_cmp(&flat(*b, start)).then(a.x.total_cmp(&b.x)));
+        match self.general.spot as usize % 5 {
+            0 => start,
+            n => piles.get(n - 1).copied().unwrap_or(start),
+        }
+    }
+
+    /// Armed planes go out together, to whatever is worth it and poorly guarded.
+    fn fly(&mut self, world: &mut GameLogic, army: &[Fighter], skill: &Skill) {
+        let now = world.frame;
+        if now < self.general.next_strike { return; }
+        let wing: Vec<_> = army.iter().filter(|f| f.flies && f.free && f.idle && f.armed).map(|f| f.id).collect();
+        if wing.len() < skill.wing { return; }
+        let base = self.base_center;
+        let target = self.general.sightings.iter()
+            .filter(|(id, s)| (s.stands || s.seen == now) && world.host_object(**id).is_some())
+            .map(|(&id, s)| {
+                let worth = if s.stands { s.value } else { s.power / 900. };
+                // Close to our own base every target is urgent.
+                let near = 1. + 2. * (1. - flat(s.at, base) / 900.).max(0.);
+                (worth * near / (1. + self.general.threat(s.at, 250., now) / 2_500.), id)
+            })
+            .max_by(|a, b| a.0.total_cmp(&b.0).then(b.1.cmp(&a.1)));
+        let Some((_, target)) = target else { return };
+        let player = self.player_id;
+        if let Err(error) = crate::command_executor::CommandExecutor::new(world, player).execute_attack(&wing, target) {
+            log::warn!("computer player {player} could not send its planes: {error}");
+        }
+        self.general.next_strike = now + 20 * 30;
+    }
+}

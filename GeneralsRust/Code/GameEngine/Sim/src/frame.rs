@@ -47,6 +47,11 @@ pub trait FrameWorld {
         roster: FrameObjectRoster,
     ) -> Result<FrameObjectRoster, Self::CommandBoundary>;
 
+    /// Decides whether the step goes on after a phase has failed.
+    fn carry_on(&mut self, _phase: &'static str, result: GameLogicResult<()>) -> GameLogicResult<()> {
+        result
+    }
+
     fn recurring_updates(&mut self) -> &mut RecurringUpdates;
     fn run_recurring_update(
         &mut self,
@@ -90,7 +95,8 @@ impl LogicFrame {
         world: &mut W,
         mode: CommandPhase,
     ) -> FixedStepOutcome<W::CommandBoundary, crate::GameLogicError> {
-        if let Err(error) = world.run_early_scripts(self) {
+        let scripts = world.run_early_scripts(self);
+        if let Err(error) = world.carry_on("run_early_scripts", scripts) {
             return FixedStepOutcome::Failed(error);
         }
         // GameLogic.cpp:3603–3616 checks the admitted CommandList, not the
@@ -103,7 +109,8 @@ impl LogicFrame {
         }
 
         // Terrain observes early script changes before commands and objects.
-        if let Err(error) = world.update_terrain() {
+        let terrain = world.update_terrain();
+        if let Err(error) = world.carry_on("update_terrain", terrain) {
             return FixedStepOutcome::Failed(error);
         }
         let roster = FrameObjectRoster::BeforeCommands(world.collect_object_ids());
@@ -141,29 +148,39 @@ impl LogicFrame {
         // The entry remains installed while its callback mutates the match.
         // On error, preserve the existing unfinished-update state.
         while let Some(token) = world.recurring_updates().next_due(self.number) {
-            world.run_recurring_update(token.kind, object_ids, self.step_seconds)?;
+            let done = world.run_recurring_update(token.kind, object_ids, self.step_seconds);
+            world.carry_on("run_recurring_update", done)?;
             world
                 .recurring_updates()
                 .finish(token, self.number, UPDATE_SLEEP_NONE);
         }
-        world.update_objects(object_ids, self.step_seconds)?;
+        let done = world.update_objects(object_ids, self.step_seconds);
+        world.carry_on("update_objects", done)?;
         // C++ GameLogic.cpp:3698-3743 — ProductionUpdate is an object update
         // module, so queue advancement and completion sample Energy before
         // TheAI->UPDATE() (GameLogic.cpp:3744) runs Player::update, whose
         // power-sabotage expiry (Player.cpp:698-701) must not be visible to
         // production until the next frame.
-        world.update_production(self.step_seconds)?;
-        world.update_match_ai()?;
+        let done = world.update_production(self.step_seconds);
+        world.carry_on("update_production", done)?;
+        let done = world.update_match_ai();
+        world.carry_on("update_match_ai", done)?;
         world.dispatch_internal_ai_commands(after_reset);
         // C++ GameLogic.cpp:3746-3751 — TheBuildAssistant->UPDATE() completes
         // sales after production and AI, so a sold power plant's bonus removal
         // becomes visible at the same frame point as C++ (before partition).
-        world.update_sale_completion()?;
-        world.update_economy(self.step_seconds)?;
-        world.update_partition()?;
-        world.retire_objects()?;
-        world.update_weapons()?;
-        world.evaluate_victory()?;
+        let done = world.update_sale_completion();
+        world.carry_on("update_sale_completion", done)?;
+        let done = world.update_economy(self.step_seconds);
+        world.carry_on("update_economy", done)?;
+        let done = world.update_partition();
+        world.carry_on("update_partition", done)?;
+        let done = world.retire_objects();
+        world.carry_on("retire_objects", done)?;
+        let done = world.update_weapons();
+        world.carry_on("update_weapons", done)?;
+        let done = world.evaluate_victory();
+        world.carry_on("evaluate_victory", done)?;
         world.expire_disabled_statuses();
         world.update_visibility();
         Ok(())

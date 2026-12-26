@@ -465,6 +465,8 @@ pub struct AIPlayer {
     supply_source_attack_check_frame: u32,
     /// C++ `AIPlayer::m_attackedSupplyCenter`.
     attacked_supply_center: Option<ObjectId>,
+    /// Leads the units no scripted team claims.
+    general: general::General,
 }
 
 /// AI strategic states
@@ -507,6 +509,7 @@ mod team_lifecycle;
 mod team_lifecycle_tests;
 mod teams;
 mod war_chest;
+pub(crate) mod general;
 
 #[cfg(test)]
 mod construction_parity_tests;

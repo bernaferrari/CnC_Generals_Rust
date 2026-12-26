@@ -141,7 +141,7 @@ impl<'a> CommandExecutor<'a> {
 
     // === Combat Commands ===
 
-    pub(super) fn execute_attack(
+    pub(crate) fn execute_attack(
         &mut self,
         units: &[ObjectId],
         target_id: ObjectId,

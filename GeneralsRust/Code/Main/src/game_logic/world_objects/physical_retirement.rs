@@ -114,7 +114,9 @@ impl GameLogic {
         // friend_deleteInstance. The owned value keeps its original team until
         // Object.cpp604 sendObjectDestroyed completes, then setTeam(NULL)607.
         self.host_radar_remove_object(id);
-        if let Err(reason) = self.retire_owned_object_drawable(&object, effects) {
+        if let Err(reason) = self.retire_owned_object_drawable(&object, effects)
+            && !self.faults.absorb("retire_owned_object_drawable", &reason)
+        {
             self.objects
                 .retain_failed_retirement(object, reason.clone());
             return Err(generals_sim::GameLogicError::Configuration(reason));
@@ -150,7 +152,9 @@ impl GameLogic {
         object.partition_namespace = Default::default();
         // Object.cpp635-640 module destruction, after actor Drawable/team/
         // partition teardown and before script destruction notification.
-        if let Err(reason) = self.retire_jet_lockon_for_object(&mut object, effects) {
+        if let Err(reason) = self.retire_jet_lockon_for_object(&mut object, effects)
+            && !self.faults.absorb("retire_jet_lockon_for_object", &reason)
+        {
             self.objects
                 .retain_failed_retirement(object, reason.clone());
             return Err(generals_sim::GameLogicError::Configuration(reason));

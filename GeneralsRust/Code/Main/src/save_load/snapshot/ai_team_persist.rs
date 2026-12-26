@@ -136,6 +136,7 @@ pub struct AiTeamRecordSnapshot {
     pub goal_layers: Vec<PathGoalLayerPersist>,
     position_cells: Vec<PathGoalCellPersist>,
     pub(super) cell_claims: super::cell_claims::CellClaims,
+    pub(super) parked_hulls: Vec<[glam::Vec2; 3]>,
 }
 
 fn finite_arr(value: [f32; 3]) -> bool {
@@ -404,6 +405,7 @@ pub(super) fn capture_record(
         goal_layers,
         position_cells,
         cell_claims: super::cell_claims::CellClaims::capture(&game_logic.pathfinding_system.grid),
+        parked_hulls: game_logic.parked_hulls.clone(),
     };
     validate_typed_payload(&record)?;
     Ok(Some(record))
@@ -521,6 +523,7 @@ pub(super) fn apply_prepared(
         position_cells,
         // Applied once every unit and the map are in place.
         cell_claims: _,
+        parked_hulls: _,
     })) = prepared
     else {
         // Fail closed when the owner record is absent: reused receivers must not

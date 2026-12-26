@@ -117,6 +117,7 @@ impl GameLogic {
             .and_then(|pid| self.get_player(pid))
             .map(|player| player.is_human)
             .unwrap_or(true);
+        self.use_path_width_of(unit_id, is_crusher);
         let path = if contact {
             ({
                 let ground_owner = self.world_services.terrain();
@@ -405,6 +406,18 @@ impl GameLogic {
         goal: Vec3,
         state: AIState,
     ) -> bool {
+        // The dock asks on every tick. A new request would restart the wait for
+        // the route of the last one, and the collector would never set off.
+        let on_his_way = self.objects.lookup(&object_id).is_some_and(|unit| {
+            unit.ai_state() == state
+                && (unit.waiting_for_path || unit.movement.path_cursor.current().is_some())
+                && unit.requested_destination.is_some_and(|to| {
+                    (to.x - goal.x).hypot(to.z - goal.z) < crate::game_logic::PATHFIND_CELL_SIZE_F_RESIDUAL
+                })
+        });
+        if on_his_way {
+            return true;
+        }
         self.path_with_state_ignoring(object_id, goal, state, None, true)
     }
 

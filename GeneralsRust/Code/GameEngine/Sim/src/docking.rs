@@ -348,8 +348,10 @@ impl DockApproachQueues {
     }
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, PartialEq)]
 pub enum DockApproachArrival {
+    /// A solid hull next to a solid dock: his middle this close to the dock's.
+    Alongside(f32),
     AtPosition,
     AtCruiseHeight,
     Railed,
@@ -401,6 +403,10 @@ fn tick_dock_approach(
             .copied()
             .unwrap_or(false),
         DockApproachArrival::AtPosition => docker_pos.distance(goal) <= DOCK_APPROACH_ARRIVAL_SLOP,
+        DockApproachArrival::Alongside(reach) => {
+            docker_pos.distance(goal) <= DOCK_APPROACH_ARRIVAL_SLOP
+                || docker_pos.xz().distance(dock_pos.xz()) <= reach
+        }
         // AIUpdateInterface::getLocomotorDistanceToGoal uses a planar
         // flight distance unless the locomotor requires CloseEnoughDist3D.
         DockApproachArrival::AtCruiseHeight => {

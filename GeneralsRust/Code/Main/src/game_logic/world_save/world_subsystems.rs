@@ -630,6 +630,7 @@ if let Ok(mut list) = __arc_bind.write() {
                             |name| self.team_factory.script_team_is_singleton(name),
                         )
                     }
+                    #[cfg(any(test, feature = "internal"))]
                     crate::game_logic::script_execution::SessionScripts::Legacy(engine) => {
                         engine.set_script_list_for_player(index, list)
                     }

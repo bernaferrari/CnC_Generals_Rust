@@ -101,6 +101,7 @@ impl Crowd {
             let half = if man { 0. } else { (shape.major_radius.max(shape.minor_radius) - radius).max(0.) };
             let going = o.movement.velocity.xz();
             let sent = matches!(o.ai_state(), AIState::Moving | AIState::AttackMoving)
+                || crate::game_logic::elbow_room::hauling(o)
                 || (o.movement_yield.is_moving_away() && o.movement.target_position.is_some());
             let index = crowd.bodies.len() as u32;
             let body = Body {

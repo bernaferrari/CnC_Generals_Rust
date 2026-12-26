@@ -13,9 +13,11 @@ impl GameLogic {
                 continue;
             };
             if object.unit_ai_runtime.linked_waypoint().is_some() {
-                self.tick_linked_aircraft_waypoint(object_id, effects)?;
+                let done = self.tick_linked_aircraft_waypoint(object_id, effects);
+                self.carry_on("tick_linked_aircraft_waypoint", done)?;
             } else if object.has_active_selected_follow_path() {
-                self.tick_selected_ground_follow_path(object_id, effects)?;
+                let done = self.tick_selected_ground_follow_path(object_id, effects);
+                self.carry_on("tick_selected_ground_follow_path", done)?;
             } else {
                 let ready = !object.has_temporary_ai_move()
                     && !object.waiting_for_path
@@ -111,7 +113,8 @@ impl GameLogic {
         let dense_world = self.objects.registered_len() > 400;
 
         // BattlePlan pack/unpack door (AnimationTime 7000ms → 210 frames).
-        self.tick_battle_plan_door_with_effects(presentation_effects)?;
+        let done = self.tick_battle_plan_door_with_effects(presentation_effects);
+        self.carry_on("tick_battle_plan_door_with_effects", done)?;
         // C++ ActiveBody.cpp:574-581 Player::setAttackedBy for PLAYER_ATTACKED_BY.
 
         #[cfg(feature = "game_client")]
@@ -376,7 +379,8 @@ impl GameLogic {
                 if has_native_lifecycle || lifetime_due {
                     let _ = obj;
                     if has_native_lifecycle {
-                        self.tick_native_lifecycle_with_effects(object_id, presentation_effects)?;
+                        let done = self.tick_native_lifecycle_with_effects(object_id, presentation_effects);
+                        self.carry_on("tick_native_lifecycle_with_effects", done)?;
                     }
                     if lifetime_due {
                         lifetime_kill = self
@@ -639,7 +643,8 @@ impl GameLogic {
                     let birth = (obj.visual_object_generation, self.visual_world_epoch);
                     let _ = obj;
                     if self.objects.neutron_missile_flight(object_id).is_some() {
-                        self.detonate_strike_missile(object_id, presentation_effects)?;
+                        let done = self.detonate_strike_missile(object_id, presentation_effects);
+                        self.carry_on("detonate_strike_missile", done)?;
                         if !self.spawn_identity_matches(object_id, birth.0, birth.1) {
                             continue;
                         }
@@ -828,7 +833,8 @@ impl GameLogic {
                             data.fall_dir = fall_dir;
                         }
                         self.release_collapsing_footprint(object_id);
-                        self.drop_structure(object_id, fall_dir.unwrap_or_default().into(), presentation_effects)?;
+                        let done = self.drop_structure(object_id, fall_dir.unwrap_or_default().into(), presentation_effects);
+                        self.carry_on("drop_structure", done)?;
                         if !self.spawn_identity_matches(object_id, collapse_birth.0, collapse_birth.1) {
                             continue;
                         }
@@ -1098,7 +1104,8 @@ impl GameLogic {
                         .get(&object_id)
                         .is_some_and(|object| !object.temporary_weapon_runtime.damaged.is_empty())
                 {
-                    self.execute_temporary_weapon_continuous_with_effects(object_id, presentation_effects)?;
+                    let done = self.execute_temporary_weapon_continuous_with_effects(object_id, presentation_effects);
+                    self.carry_on("execute_temporary_weapon_continuous_with_effects", done)?;
                 }
                 // C++ TransitionDamageFX + FXListDie → FXList::doFXObj / doFXPos.
                 let (transition_evs, death_fx, death_audio, death_audio_stop, death_killer) =
@@ -1285,14 +1292,16 @@ impl GameLogic {
                 .get(&object_id)
                 .is_some_and(|object| object.bone_fx_damage.is_some())
             {
-                self.update_owned_bone_fx_with_effects(object_id, presentation_effects)?;
+                let done = self.update_owned_bone_fx_with_effects(object_id, presentation_effects);
+                self.carry_on("update_owned_bone_fx_with_effects", done)?;
             }
             // C++ CreateObjectDie (spawn after death FX).
             if self.objects.get(&object_id).is_some_and(|object| {
                 object.native_die_runtime.pending_create.is_some()
                     || !object.death_effects.pending_create_object_die_spawns.is_empty()
             }) {
-                self.apply_pending_create_object_die_with_effects(object_id, presentation_effects)?;
+                let done = self.apply_pending_create_object_die_with_effects(object_id, presentation_effects);
+                self.carry_on("apply_pending_create_object_die_with_effects", done)?;
             }
             // C++ AIUpdateInterface::update transitions a marked AI to AI_DEAD
             // only after the die callbacks and provider update have run. The
@@ -1301,7 +1310,11 @@ impl GameLogic {
                 object.ai_death_pending() && object.ai_state() != AIState::Dead
             }) {
                 ai_dead_entered_this_tick =
-                    self.enter_base_ai_dead_owned(object_id, presentation_effects)?;
+                    match self.enter_base_ai_dead_owned(object_id, presentation_effects) {
+                        Ok(entered) => entered,
+                        Err(error) if self.faults.absorb("enter_base_ai_dead", &error) => true,
+                        Err(error) => return Err(error),
+                    };
             }
             if lifetime_kill {
                 // The receiving kill driver already delivered onDie/retention.
@@ -1419,14 +1432,16 @@ impl GameLogic {
             };
             // OCL_EjectPilotViaParachute residual sink (elevated pilot → ground).
             if is_parachuting && !self.uses_authored_parachute_path(object_id) {
-                self.tick_eject_parachute_residual_with_effects(object_id, presentation_effects)?;
+                let done = self.tick_eject_parachute_residual_with_effects(object_id, presentation_effects);
+                self.carry_on("tick_eject_parachute_residual_with_effects", done)?;
                 // Separately tracked synthetic cargo residual; genuine authored
                 // ParachuteContain advances only through its selected locomotor/Physics.
                 self.tick_crate_parachute_with_effects(object_id, presentation_effects);
             }
             // C++ AIRappelState: combat-drop rappel dest Z / kill-2 / addToContain.
             if is_rappelling {
-                self.tick_rappel_into_with_effects(object_id, presentation_effects)?;
+                let done = self.tick_rappel_into_with_effects(object_id, presentation_effects);
+                self.carry_on("tick_rappel_into_with_effects", done)?;
             }
             // PilotFindVehicleUpdate checks the actor's authored scan and controller.
             if has_pilot_find_vehicle {
@@ -1472,7 +1487,8 @@ impl GameLogic {
             if let Some(obj) = self.objects.get(&object_id) {
                 if obj.has_temporary_ai_move() && obj.ai_state() != AIState::Dead {
                     self.update_owned_path_retry(object_id);
-                    self.dozer_update_primary_owned_with_effects(object_id, presentation_effects)?;
+                    let done = self.dozer_update_primary_owned_with_effects(object_id, presentation_effects);
+                    self.carry_on("dozer_update_primary_owned_with_effects", done)?;
                     continue;
                 }
                 let ai_state = obj.ai_state().clone();
@@ -1501,7 +1517,8 @@ impl GameLogic {
                     && matches!(ai_state, AIState::Idle)
                 {
                     self.update_owned_path_retry(object_id);
-                    self.dozer_update_primary_owned_with_effects(object_id, presentation_effects)?;
+                    let done = self.dozer_update_primary_owned_with_effects(object_id, presentation_effects);
+                    self.carry_on("dozer_update_primary_owned_with_effects", done)?;
                     continue;
                 }
                 let position = obj.get_position();
@@ -1518,7 +1535,8 @@ impl GameLogic {
                     dt,
                     presentation_effects,
                 ) {
-                    self.apply_ai_command_with_effects(command, presentation_effects)?;
+                    let done = self.apply_ai_command_with_effects(command, presentation_effects);
+                    self.carry_on("apply_ai_command_with_effects", done)?;
                 }
                 if ai_state == AIState::Dead && !ai_dead_entered_this_tick {
                     self.update_base_ai_dead_owned(object_id);
@@ -1527,13 +1545,15 @@ impl GameLogic {
             self.update_owned_path_retry(object_id);
             // C++ DozerAIUpdate::update invokes the retained derived machine
             // immediately after this actor's inherited AI update and command.
-            self.dozer_update_primary_owned_with_effects(object_id, presentation_effects)?;
+            let done = self.dozer_update_primary_owned_with_effects(object_id, presentation_effects);
+            self.carry_on("dozer_update_primary_owned_with_effects", done)?;
         }
 
         // Resolve after all trees advance so a newly struck neighbour
         // cannot fall an extra tick just because of object iteration order.
         if self.motion_rules.enhanced() {
-            self.resolve_tree_falls(falls, presentation_effects)?;
+            let done = self.resolve_tree_falls(falls, presentation_effects);
+            self.carry_on("resolve_tree_falls", done)?;
         }
 
         // Second pass: Handle production buildings (checked every 10 seconds).
@@ -1588,16 +1608,21 @@ impl GameLogic {
         }
 
         // GuardRetaliate victim-death / return.
-        self.tick_guard_retaliate_states_with_effects(presentation_effects)?;
+        let done = self.tick_guard_retaliate_states_with_effects(presentation_effects);
+        self.carry_on("tick_guard_retaliate_states_with_effects", done)?;
         // HijackerUpdate ride.
-        self.tick_hijacker_updates_with_effects(presentation_effects)?;
+        let done = self.tick_hijacker_updates_with_effects(presentation_effects);
+        self.carry_on("tick_hijacker_updates_with_effects", done)?;
         // C++ UndeadBody + BattleBusSlowDeathBehavior.
-        self.tick_battle_bus_slow_deaths_with_effects(presentation_effects)?;
+        let done = self.tick_battle_bus_slow_deaths_with_effects(presentation_effects);
+        self.carry_on("tick_battle_bus_slow_deaths_with_effects", done)?;
         // C++ ChinookAIUpdate idle auto-land / evac / combat-drop.
-        self.tick_chinook_ai_with_effects(1.0 / 30.0, presentation_effects)?;
+        let done = self.tick_chinook_ai_with_effects(1.0 / 30.0, presentation_effects);
+        self.carry_on("tick_chinook_ai_with_effects", done)?;
 
         // C++ AssaultTransportAIUpdate wounded-retrieve.
-        self.tick_assault_transport_updates_with_effects(presentation_effects)?;
+        let done = self.tick_assault_transport_updates_with_effects(presentation_effects);
+        self.carry_on("tick_assault_transport_updates_with_effects", done)?;
         // C++ DeployStyleAIUpdate pack/unpack.
         self.tick_deploy_style_updates();
         // C++ CommandButtonHuntUpdate.
@@ -1605,10 +1630,13 @@ impl GameLogic {
 
         // Resolve command-driven support states (guard/repair/docking/garrison) after AI decisions.
         // C++ SlavedUpdate.cpp:91-261 follow / guard / 2x GuardMaxRange recall.
-        self.update_slaved_drone_follow_with_effects(object_ids, presentation_effects)?;
+        let done = self.update_slaved_drone_follow_with_effects(object_ids, presentation_effects);
+        self.carry_on("update_slaved_drone_follow_with_effects", done)?;
         // C++ DemoTrapUpdate.cpp:124-130 isEffectivelyDead + DetonateWhenKilled.
-        self.update_demo_trap_detonate_when_killed_with_effects(presentation_effects)?;
-        self.update_support_states_with_effects(object_ids, dt, presentation_effects)?;
+        let done = self.update_demo_trap_detonate_when_killed_with_effects(presentation_effects);
+        self.carry_on("update_demo_trap_detonate_when_killed_with_effects", done)?;
+        let done = self.update_support_states_with_effects(object_ids, dt, presentation_effects);
+        self.carry_on("update_support_states_with_effects", done)?;
 
         // ParachuteContain inherits the normal-phase OpenContain update.
         // Keep it after the AI-entry pass and run it exactly once per object.
@@ -1618,7 +1646,8 @@ impl GameLogic {
                     object.thing().template.contain_module.kind == ContainModuleKind::Parachute
                         && !object.has_disabled_type()
                 }) {
-                    self.tick_parachute_contain_owned(id, presentation_effects)?;
+                    let done = self.tick_parachute_contain_owned(id, presentation_effects);
+                    self.carry_on("tick_parachute_contain_owned", done)?;
                 }
             }
         }
@@ -1632,7 +1661,8 @@ impl GameLogic {
         presentation_effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> generals_sim::GameLogicResult<()> {
         for &object in object_ids {
-            self.update_owned_slaved_object_with_effects(object, presentation_effects)?;
+            let done = self.update_owned_slaved_object_with_effects(object, presentation_effects);
+            self.carry_on("update_owned_slaved_object_with_effects", done)?;
         }
         Ok(())
     }

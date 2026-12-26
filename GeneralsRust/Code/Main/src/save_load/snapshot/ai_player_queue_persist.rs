@@ -149,6 +149,9 @@ pub struct AIPlayerQueuePersist {
     pub building_is_built: Vec<bool>,
     /// Live `AIBuildingInfo.is_priority` per pad, leftover `priority_build`.
     pub building_is_priority: Vec<bool>,
+    /// What the skirmish general knows and has under way.
+    #[serde(default)]
+    pub(crate) general: crate::ai::general::General,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -750,6 +753,7 @@ mod tests {
             building_object_ids: vec![Some(factory.0), None, Some(dozer.0)],
             building_is_built: vec![true, false, false],
             building_is_priority: vec![false, true, false],
+            general: Default::default(),
         }]);
 
         let builder = SnapshotBuilder::new();

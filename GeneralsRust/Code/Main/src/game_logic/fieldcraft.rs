@@ -177,7 +177,10 @@ impl GameLogic {
         let foul = !self.landscape.ground.is_empty();
         if !foul && self.fieldcraft.halt.is_empty() && self.fieldcraft.contacts.is_empty() && self.fieldcraft.men.is_empty() { return Ok(()); }
         self.keep_posts();
-        for id in std::mem::take(&mut self.fieldcraft.halt) { self.enter_base_ai_idle_owned(id, effects)?; }
+        for id in std::mem::take(&mut self.fieldcraft.halt) {
+            let done = self.enter_base_ai_idle_owned(id, effects);
+            self.carry_on("halt", done)?;
+        }
         let roster = std::mem::take(&mut self.fieldcraft.roster);
         let ids = &roster[..];
         let mut routes = ROUTES;

@@ -69,6 +69,11 @@ impl ElbowRoom {
     }
 }
 
+/// Driving to or from a dock is a journey like any other.
+pub(super) fn hauling(o: &Object) -> bool {
+    matches!(o.ai_state(), AIState::Gathering | AIState::ReturningResources) && o.movement.path_cursor.current().is_some()
+}
+
 fn surfaces(o: &Object) -> u32 {
     if o.locomotor_surfaces == 0 { generals_sim::pathfinding::SURFACE_GROUND } else { o.locomotor_surfaces }
 }
@@ -273,7 +278,7 @@ impl GameLogic {
         let mut stuck = Vec::new();
         for (_, o) in self.objects.awake() {
             if !(o.is_kind_of(KindOf::Infantry) || o.is_kind_of(KindOf::Vehicle)) || o.is_kind_of(KindOf::Aircraft)
-                || o.ai_state() != AIState::Moving || !o.is_alive() || o.contained_by.is_some() || o.is_disabled()
+                || !(o.ai_state() == AIState::Moving || hauling(o)) || !o.is_alive() || o.contained_by.is_some() || o.is_disabled()
                 || o.waiting_for_path || o.owner_player_id.is_none() || o.unit_ai_runtime.linked_waypoint().is_some()
                 || o.pathfind_layer != generals_sim::pathfinding::PathfindLayerEnum::Ground as u8
             {
@@ -290,7 +295,8 @@ impl GameLogic {
         }
         stuck.sort_unstable_by_key(|(id, ..)| id.0);
         for (id, stall, at) in stuck.into_iter().take(12) {
-            if at.xz().distance(stall.bound) < 14. + 14. * stall.tries.min(3) as f32 {
+            let hauls = self.objects.get(&id).is_some_and(hauling);
+            if !hauls && at.xz().distance(stall.bound) < 14. + 14. * stall.tries.min(3) as f32 {
                 stalls.remove(&id);
                 self.fieldcraft.halt.push(id);
                 continue;

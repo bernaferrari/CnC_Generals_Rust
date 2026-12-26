@@ -342,7 +342,10 @@ impl GameLogic {
                 if let Some(source_id) = gather_target_id {
                     if let Some(source_obj) = self.objects.get(&source_id) {
                         let dist_to_source = position.distance(source_obj.get_position());
-                        if dist_to_source > 15.0 {
+                        // The support states drive a collector to his dock.
+                        let driven = self.objects.get(&object_id)
+                            .is_some_and(|object| object.thing().template.supply_truck_metadata.is_some());
+                        if dist_to_source > 15.0 && !driven {
                             // Still moving toward the resource — keep going
                             return Some(AICommand::MoveTo {
                                 object_id,
@@ -412,18 +415,9 @@ impl GameLogic {
             }
 
             AIState::ReturningResources => {
-                // C++ SupplyTruckWantsToPickUpOrDeliverBoxesState::update
-                // (SupplyTruckAIUpdate.cpp:487-530): a loaded truck does NOT
-                // issue a raw aiMoveToPosition at the center.  It resolves the
-                // depot through ResourceGatheringManager::findBestSupplyCenter
-                // — m_preferredDock wins when remotely okay (computeRelativeCost
-                // != FLT_MAX), otherwise nearest — then enters AIDock, whose
-                // DockUpdate drives the approach.  Mirror that here:
-                // resolve the depot (persisted dock first) and steer toward its
-                // exact position; the support-states deposit arm owns claim +
-                // deposit once within range.  The old raw MoveTo{center} from
-                // this layer preempted that arm every tick and snapped the goal
-                // off the exact center position.
+                // Under way, the support states drive: they claim the depot's
+                // dock and set the course to it. A second course from here
+                // restarted the first on every tick, and trucks never moved.
                 let owner_player_id = self
                     .objects
                     .get(&object_id)
@@ -434,7 +428,9 @@ impl GameLogic {
                     owner_player_id,
                     position,
                 ) {
-                    if let Some(dest) = self.objects.get(&center_id).map(|c| c.get_position()) {
+                    let driven = self.objects.get(&object_id)
+                        .is_some_and(|object| object.thing().template.supply_truck_metadata.is_some());
+                    if let Some(dest) = self.objects.get(&center_id).filter(|_| !driven).map(|c| c.get_position()) {
                         if position.distance(dest)
                             > crate::game_logic::host_repair::DOZER_MIN_ACTION_TOLERANCE
                         {

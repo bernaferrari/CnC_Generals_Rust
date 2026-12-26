@@ -476,6 +476,14 @@ impl GameLogic {
         let docker_pos = docker.map_or(dock_pos, |object| object.get_position());
         let arrival = match dock_kind {
             DockKind::RailedTransport => DockApproachArrival::Railed,
+            // Hulls and helicopters are solid: the exact spot may be taken.
+            DockKind::SupplyWarehouse | DockKind::SupplyCenter if self.motion_rules.enhanced() => {
+                let flies = docker.is_some_and(|object| object.locomotor_surfaces & crate::game_logic::object::LOCO_SURFACE_AIR != 0);
+                let hull = docker.map_or(0., |object| object.geometry_info().bounding_circle_radius());
+                DockApproachArrival::Alongside(if flies { dock_major * 0.8 } else {
+                    dock_major + hull + crate::game_logic::PATHFIND_CELL_SIZE_F_RESIDUAL
+                })
+            }
             DockKind::SupplyWarehouse | DockKind::SupplyCenter
                 if docker.is_some_and(|object| {
                     object.locomotor_surfaces & crate::game_logic::object::LOCO_SURFACE_AIR != 0

@@ -606,51 +606,6 @@ fn existing_or_dozer_built(
 // Compare observable state at the same simulation frame, including both economies,
 // unit identities, positions, hit points and active production outcomes.
 fn same_match_state(live: &GameLogic, restored: &GameLogic) -> bool {
-    compare_continuation(live, restored, &[])
-}
-
-// AIUpdate.cpp:5238 and AIPathfind.cpp:9748 restore the saved cell center,
-// then round again for even-width footprints. Only those movers can take
-// a different route from continuous play. Both reloads must still match exactly.
-fn reprojected_collectors(live: &GameLogic, loaded: &GameLogic) -> Option<Vec<ObjectId>> {
-    use crate::game_logic::pathfinding::{GridPos, PathfindingGrid};
-    let mut shifted = Vec::new();
-    for unit in live.host_objects().registered_values() {
-        if unit.ai_state() != AIState::Gathering || !unit.host_ai_is_moving()
-            || !PathfindingGrid::is_doing_ground_movement_full(unit)
-        {
-            continue;
-        }
-        let other = loaded.host_object(unit.id)?;
-        let (x, y) = unit.pathfind_cur_cell;
-        let cell = GridPos::new(x, y);
-        if x >= 0 && y >= 0 && live.pathfinding_ground_position(cell) == Some(unit.id)
-            && loaded.pathfinding_ground_position(cell) != Some(unit.id)
-        {
-            eprintln!("lost occupied collector cell {cell:?} for {:?}", unit.id);
-            return None;
-        }
-        let (x, y) = unit.pathfind_goal_cell;
-        if x < 0 || y < 0 {
-            continue;
-        }
-        let (_, centered) = PathfindingGrid::radius_and_center(
-            unit.geometry_info().bounding_circle_radius(),
-            live.pathfinding_system.grid.grid_size(),
-        );
-        let offset = i32::from(!centered);
-        if other.pathfind_goal_cell != (x + offset, y + offset) {
-            eprintln!("incorrect restored collector goal for {:?}", unit.id);
-            return None;
-        }
-        if offset != 0 {
-            shifted.push(unit.id);
-        }
-    }
-    Some(shifted)
-}
-
-fn compare_continuation(live: &GameLogic, restored: &GameLogic, shifted: &[ObjectId]) -> bool {
     for player in [0, 1] {
         let expected = AuthorityProbe::capture_with_victory(live, player);
         let actual = AuthorityProbe::capture_with_victory(restored, player);
@@ -664,15 +619,12 @@ fn compare_continuation(live: &GameLogic, restored: &GameLogic, shifted: &[Objec
             eprintln!("save continuation lost {:?} at {}", unit.id, live.get_frame());
             return false;
         };
-        let rerouted = shifted.contains(&unit.id);
         if unit.template_name != other.template_name
             || unit.owner_player_id != other.owner_player_id
             || unit.is_alive() != other.is_alive()
             || unit.health.current != other.health.current
             || !other.get_position().is_finite()
-            || (!rerouted && unit.get_position() != other.get_position())
-            || (rerouted && (unit.ai_state() != other.ai_state()
-                || unit.target != other.target || unit.preferred_dock_id != other.preferred_dock_id))
+            || unit.get_position() != other.get_position()
         {
             eprintln!(
                 "save continuation mismatch at frame {} for {} {:?}: {:?} HP {} vs {:?} HP {}",
@@ -1423,11 +1375,7 @@ fn run_map_world_skirmish(
                     >= 2
             };
             let before = logic.get_frame();
-            let shifted = restored.as_ref().and_then(|(disk, snapshot)| {
-                let disk_cells = reprojected_collectors(logic, disk)?;
-                (reprojected_collectors(logic, snapshot)? == disk_cells).then_some(disk_cells)
-            });
-            let mut orders_match = shifted.is_some();
+            let mut orders_match = restored.is_some();
             for _ in 0..authored_build_frames(logic, rname, 2) {
                 if enough_rangers(logic) {
                     break;
@@ -1440,7 +1388,7 @@ fn run_map_world_skirmish(
                     // both independent restores in that order, and track any first
                     // divergence from the uninterrupted world's traversal separately.
                     if orders_match
-                        && !compare_continuation(logic, disk, shifted.as_deref().unwrap_or_default())
+                        && !same_match_state(logic, disk)
                     {
                         orders_match = false;
                     }
@@ -1460,8 +1408,8 @@ fn run_map_world_skirmish(
                         == AuthorityProbe::capture_with_victory(disk, 0)
             });
             eprintln!(
-                "save continuation frames={} orders_match={orders_match} reprojected_collectors={} restored_production={save_load_ok}",
-                logic.get_frame() - before, shifted.as_ref().map_or(0, Vec::len)
+                "save continuation frames={} orders_match={orders_match} restored_production={save_load_ok}",
+                logic.get_frame() - before
             );
             if save_load_ok && continuation == SkirmishContinuation::ResumeFile {
                 // Carry the real decoded world through delivery, upgrades and combat.
@@ -1526,14 +1474,16 @@ fn run_map_world_skirmish(
                 .unwrap_or(false);
     }
 
-    if let Some((_, factory)) = existing_or_dozer_built(
+    let factory = existing_or_dozer_built(
         logic,
         dozer,
         base,
         &["AmericaWarFactory"],
         11,
         |object| object.template_name == "AmericaWarFactory",
-    )? {
+    )?
+    .map(|(_, id)| id);
+    if let Some(factory) = factory {
         let order = command(
             12,
             0,
@@ -1590,8 +1540,8 @@ fn run_map_world_skirmish(
     let mut combat_realistic_speed_ok = true;
     let mut wave_units = production_units;
     let mut wave_primary = primary_enemy;
-    // Train a second infantry wave if the AI survives the first assault.
-    let clear_waves: u32 = 2;
+    // The enemy rebuilds and shoots back, so keep sending men and tanks.
+    let clear_waves: u32 = 5;
 
     for wave in 0..clear_waves {
         if let Some(bid) = barracks_id {
@@ -1633,6 +1583,30 @@ fn run_map_world_skirmish(
                 }
             }
         }
+        if wave > 0 && let Some(factory) = factory {
+            let tanks = |world: &GameLogic| {
+                world.host_objects().registered_values().filter(|object| {
+                    object.team == Team::USA && object.is_alive() && object.template_name == CRUSADER
+                }).count()
+            };
+            let missing = 5usize.saturating_sub(tanks(logic));
+            let order = command(
+                40 + wave,
+                0,
+                CommandType::QueueUnitCreate { template_name: CRUSADER.into(), quantity: missing as u32 },
+                vec![factory],
+            );
+            if missing > 0 && system.execute_command(&order, logic) == CommandResult::Success {
+                let _ = run_until(logic, authored_build_frames(logic, CRUSADER, missing), |world| tanks(world) >= 5)?;
+            }
+        }
+        eprintln!(
+            "assault wave {wave} at frame {}: {} units, {} hostile, {} cash",
+            logic.get_frame(),
+            collect_live_assault_units(logic).len(),
+            logic.host_objects().registered_values().filter(|o| is_hostile_map_object(logic, o)).count(),
+            logic.get_player(0).map_or(0, |p| p.resources.supplies),
+        );
         let live = if wave == 0 && !wave_units.is_empty() {
             // Prefer original production list expanded with late spawns.
             live_assault_units(logic, &wave_units)
@@ -2043,34 +2017,6 @@ pub fn format_golden_report(r: &GoldenSkirmishResult) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn collector_position_cannot_be_replaced_by_another_unit() {
-        use crate::game_logic::{Object, ObjectAudio, ThingTemplate};
-        use crate::game_logic::pathfinding::PathPositionFootprint;
-        let make = |occupant: u32| {
-            let mut world = GameLogic::new();
-            let pos = Vec3::new(45.0, 0.0, 55.0);
-            let mut mover = Object::new(ThingTemplate::new("Collector"), ObjectId(1), Team::GLA);
-            mover.cur_locomotor_name = Some("Walker".into());
-            mover.set_ai_state(AIState::Gathering, 0, &mut ObjectAudio::record(&mut Vec::new()));
-            mover.set_locomotor_goal_position_on_path();
-            mover.set_status_moving(true);
-            let footprint = PathPositionFootprint {
-                unit_id: occupant,
-                radius: 3.0,
-                layer: generals_sim::pathfinding::PathfindLayerEnum::Ground as u8,
-                on_ground: true,
-            };
-            mover.pathfind_cur_cell = world.pathfinding_system.grid
-                .update_path_position_cell(&footprint, (-1, -1), pos);
-            world.objects.insert(mover.id, mover);
-            world
-        };
-        let live = make(1);
-        assert!(reprojected_collectors(&live, &make(1)).is_some());
-        assert!(reprojected_collectors(&live, &make(2)).is_none());
-    }
 
     #[test]
     fn mine_disarming_worker_does_not_pull_focus_from_ground_defenders() {

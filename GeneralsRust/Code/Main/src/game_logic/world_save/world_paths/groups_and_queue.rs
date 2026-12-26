@@ -469,6 +469,24 @@ impl GameLogic {
         true
     }
 
+    /// The closest-path search does not set how wide the unit is. Without this
+    /// it smooths a man's route as if he were the last tank that asked.
+    pub(in crate::game_logic) fn use_path_width_of(&mut self, id: ObjectId, is_crusher: bool) {
+        let Some(unit) = self.objects.get(&id) else { return };
+        let grid = &mut self.pathfinding_system.grid;
+        let width = crate::game_logic::PathfindingGrid::path_diameter_for_unit(
+            unit.geometry_info().bounding_circle_radius(),
+            grid.grid_size(),
+            unit.is_kind_of(KindOf::Vehicle),
+        );
+        grid.set_query_footprint(width, is_crusher);
+    }
+
+    /// Tell the pathfinder where the standing hulls are.
+    pub(crate) fn mark_parked_hulls(&mut self) {
+        self.pathfinding_system.grid.mark_parked(self.parked_hulls.iter().map(|h| (h[0], h[1], h[2])));
+    }
+
     /// C++ Pathfinder::processPathfindQueue (AI.cpp:332-339).
     pub(crate) fn process_pathfind_queue(&mut self) -> generals_sim::GameLogicResult<()> {
         // C++ AIPathfind.cpp:5881-5884: a due zone recalculation consumes
@@ -484,14 +502,15 @@ impl GameLogic {
         );
         self.pathfinding_system.begin_pathfind_queue_frame();
         if self.motion_rules.enhanced() && self.pathfinding_system.pending_path_count() > 0 {
-            self.pathfinding_system.grid.mark_parked(self.objects.registered().filter(|(_, o)| {
+            self.parked_hulls = self.objects.registered().filter(|(_, o)| {
                 o.is_alive() && o.is_kind_of(KindOf::Vehicle) && !o.is_kind_of(KindOf::Aircraft)
                     && o.contained_by.is_none() && matches!(o.ai_state(), AIState::Idle | AIState::Attacking)
             }).map(|(_, o)| {
                 use generals_game_domain::math::PortableMath as _;
                 let (p, turn, g) = (o.get_position(), o.get_orientation(), o.geometry_info());
-                (glam::Vec2::new(p.x, p.z), glam::Vec2::new(turn.p_cos(), -turn.p_sin()), glam::Vec2::new(g.major_radius, g.minor_radius))
-            }));
+                [glam::Vec2::new(p.x, p.z), glam::Vec2::new(turn.p_cos(), -turn.p_sin()), glam::Vec2::new(g.major_radius, g.minor_radius)]
+            }).collect();
+            self.mark_parked_hulls();
         }
         while self.pathfinding_system.pathfind_budget_remaining() {
             let Some(mut queued) = self.pathfinding_system.pop_pending_path() else {
@@ -581,6 +600,7 @@ impl GameLogic {
         } else {
             generals_sim::pathfinding::SURFACE_GROUND
         };
+        self.use_path_width_of(unit_id, is_crusher);
         let found = ({
             let ground_owner = self.world_services.terrain();
             let ground_loan = read_or_recover(ground_owner);

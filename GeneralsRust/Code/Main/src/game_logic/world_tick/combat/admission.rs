@@ -267,7 +267,8 @@ impl GameLogic {
                 return Ok(None);
             }
             GateOutcome::Garrisoned => {
-                self.try_garrison_fire_with_effects(attacker_id, presentation_effects)?;
+                let done = self.try_garrison_fire_with_effects(attacker_id, presentation_effects);
+                self.carry_on("try_garrison_fire_with_effects", done)?;
                 return Ok(None);
             }
             GateOutcome::DockedSortie(attacker_birth) => {

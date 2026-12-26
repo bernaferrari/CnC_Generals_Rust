@@ -289,7 +289,10 @@ impl GameLogic {
 
 impl GameLogic {
     /// Derived from canonical Team state; no competing session failure slot.
+    /// A team that could not be formed stays out of the match. Only strict
+    /// worlds stop for it.
     pub(crate) fn team_creation_error(&self) -> Option<generals_sim::GameLogicError> {
+        if !self.faults.strict { return None; }
         let teams = match self
             .team_factory
             .with_read_without_flushing(|factory| factory.instances().snapshot())

@@ -55,7 +55,12 @@ fn play(definitions: &RetailWorldDefinitions, map: &str, pair: (&str, &str), see
     players.sort();
     let tag = format!("{}{}{seed}", &pair.0[..1], &pair.1[..1]);
     let plans = std::env::var("LAB_PLANS").is_ok();
-    let mut report = format!("{} against {}, seed {seed}\n min side       cash bldg dozr  men  veh  air moving  built(b/u) lost(b/u) killed | ms/tick worst objects\n", pair.0, pair.1);
+    // `LAB_WATCH=id,from,to` follows one unit tick by tick.
+    let watch = std::env::var("LAB_WATCH").ok().and_then(|w| {
+        let n: Vec<u32> = w.split(',').filter_map(|n| n.parse().ok()).collect();
+        (n.len() == 3).then(|| (n[0], n[1], n[2]))
+    });
+    let mut report = format!("{} against {}, seed {seed}\n min side       cash earned bldg dozr  men  veh  air moving  built(b/u) lost(b/u) killed | ms/tick worst objects\n", pair.0, pair.1);
     let (mut spent, mut worst) = (0f64, 0f64);
     let mut purse = [u32::MAX; 2];
     for tick in 1..=minutes * TICKS_PER_MINUTE {
@@ -73,13 +78,17 @@ fn play(definitions: &RetailWorldDefinitions, map: &str, pair: (&str, &str), see
                 purse[slot] = now;
             }
         }
+        if let Some((id, from, to)) = watch && (from..to).contains(&tick) && let Some(o) = world.host_objects().registered_values().find(|o| o.id.0 == id) {
+            let _ = writeln!(report, "{tag} watch {tick} {:?} {:?} at {:.1?} to {:.0?} path {} cur {:?} waits {} queued {} stamp {} blocked {} {} {} max {:.1} yields {:?}", o.ai_state(), o.supply_truck_state, o.get_position(), o.requested_destination,
+                o.movement.path.len(), o.movement.path_cursor.current(), o.waiting_for_path, o.queue_for_path_frame, o.path_timestamp, o.is_blocked, o.is_blocked_and_stuck, o.num_frames_blocked, o.cur_max_blocked_speed, o.movement_yield.is_moving_away());
+        }
         let over = world.current_victory_observation();
         if tick % TICKS_PER_MINUTE != 0 && !over.match_over { continue; }
         for (id, name) in &players {
             let s = side(&world, *id);
             let t = world.get_player(*id).map(|p| p.statistics.score.clone()).unwrap_or_default();
-            let _ = writeln!(report, "{tag} {:4.1} {name:9} {:6} {:4} {:4} {:4} {:4} {:4} {:6}  {:4}/{:<4}  {:4}/{:<4} {:5}  | {:6.2} {worst:6.1} {:6}",
-                f64::from(tick) / f64::from(TICKS_PER_MINUTE), s.cash, s.buildings, s.builders, s.men, s.vehicles, s.aircraft, s.moving,
+            let _ = writeln!(report, "{tag} {:4.1} {name:9} {:6} {:6} {:4} {:4} {:4} {:4} {:4} {:6}  {:4}/{:<4}  {:4}/{:<4} {:5}  | {:6.2} {worst:6.1} {:6}",
+                f64::from(tick) / f64::from(TICKS_PER_MINUTE), s.cash, t.get_total_money_earned(), s.buildings, s.builders, s.men, s.vehicles, s.aircraft, s.moving,
                 t.get_total_buildings_built(), t.get_total_units_built(), t.get_total_buildings_lost(), t.get_total_units_lost(), t.get_total_units_destroyed(),
                 spent / f64::from((tick - 1) % TICKS_PER_MINUTE + 1), world.host_objects().registered_len());
         }

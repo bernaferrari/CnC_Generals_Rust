@@ -132,6 +132,7 @@ impl GameLogic {
                 .and_then(|pid| self.get_player(pid))
                 .map(|player| player.is_human)
                 .unwrap_or(true);
+            self.use_path_width_of(req.unit_id, is_crusher);
             if let Some(path) = ({
                 let ground_owner = self.world_services.terrain();
                 let ground_loan = crate::read_or_recover(ground_owner);

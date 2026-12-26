@@ -159,7 +159,8 @@ impl GameLogic {
     pub(crate) fn ai_plan_summary(&self, player: u32) -> String {
         use std::fmt::Write;
         let Some(ai) = self.ai_manager.ai_players.get(&player) else { return "no controller".into() };
-        let mut out = String::from("wants:");
+        let mut out = ai.general.summary(self.frame);
+        out.push_str("\n   wants:");
         for b in &ai.building_queue {
             let state = b.object_id.and_then(|id| self.host_object(id)).map_or("", |o| if o.status.under_construction { "(rising)" } else { "(up)" });
             let _ = write!(out, " {}{state}{}{}", b.template_name, if b.is_priority { "!" } else { "" }, if b.retry_at > 0. { "?" } else { "" });
@@ -168,6 +169,18 @@ impl GameLogic {
             let builder = site.builder_id.and_then(|id| self.host_object(id));
             let _ = write!(out, "\n   {} {:.0}% at {:.0?}, builder {:?}", site.template_name, site.construction_percent * 100., site.get_position(),
                 builder.map(|b| (b.id.0, b.ai_state(), b.get_position().round(), b.requested_destination.map(|p| p.round()), b.movement.path.len(), b.is_blocked_and_stuck, b.waiting_for_path)));
+        }
+        for o in self.host_objects().registered_values().filter(|o| o.is_alive() && o.owner_player_id == Some(player) && o.is_kind_of(KindOf::Harvester)) {
+            let _ = write!(out, "\n   {} {} {:?} at {:.0?} to {:.0?} doing {:?}", o.id.0, o.template_name, o.ai_state(), o.get_position(), o.requested_destination, (&o.supply_truck_state, o.carried_supply_boxes(), o.target, o.preferred_dock_id, o.supply_truck_force_pending, (o.supply_truck_next_dock_action_frame, o.status.moving, o.movement.path.len(), o.movement.path_cursor.current(), o.waiting_for_path, o.is_blocked_and_stuck, o.cur_locomotor_name.clone(), o.ignored_obstacle_id)));
+            let at = o.get_position();
+            let mut near: Vec<_> = self.host_objects().registered_values().filter(|n| n.id != o.id && n.is_alive())
+                .map(|n| (n.get_position().distance(at) - n.geometry_info().bounding_circle_radius() - o.geometry_info().bounding_circle_radius(), n)).filter(|n| n.0 < 12.).collect();
+            near.sort_by(|a, b| a.0.total_cmp(&b.0));
+            let _ = write!(out, "\n      v {:.2?} can {} hull {:.0} path {:.0?} near {:?}", o.movement.velocity, o.can_move(), o.geometry_info().bounding_circle_radius(), o.movement.path,
+                near.iter().take(6).map(|(d, n)| format!("{}#{} {d:.0} {:.0?}", n.template_name, n.id.0, n.geometry_info().bounding_circle_radius())).collect::<Vec<_>>());
+        }
+        for o in self.host_objects().registered_values().filter(|o| o.is_alive() && (o.is_kind_of(KindOf::Harvestable) || o.is_kind_of(KindOf::Resource) || o.is_kind_of(KindOf::SupplyCenter) || o.is_kind_of(KindOf::FSSupplyCenter))) {
+            let _ = write!(out, "\n   {} {} at {:.0?} of {:?}, {} boxes", o.id.0, o.template_name, o.get_position(), o.owner_player_id, o.warehouse_boxes());
         }
         let _ = write!(out, "\n   teams:");
         for t in &ai.team_queue {

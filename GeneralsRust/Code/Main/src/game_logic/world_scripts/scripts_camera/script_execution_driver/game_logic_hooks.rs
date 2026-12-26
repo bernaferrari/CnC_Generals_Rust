@@ -10,7 +10,7 @@ impl GameLogic {
         engine: &gamelogic::scripting::engine::ScriptEngine,
     ) -> generals_sim::GameLogicResult<()> {
         self.with_own_services_mut(|world| {
-            let execution = world.script_execution_for(engine);
+            let execution = crate::game_logic::script_execution::ScriptExecution(engine.interpreter());
             HostScriptExecutionDriver::with_execution(world, execution).advance_frame()
         })
     }
@@ -22,7 +22,7 @@ impl GameLogic {
         mut effects: crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> generals_sim::GameLogicResult<()> {
         self.with_own_services_mut(|world| {
-            let execution = world.script_execution_for(engine);
+            let execution = crate::game_logic::script_execution::ScriptExecution(engine.interpreter());
             HostScriptExecutionDriver::with_effects(world, execution, effects.reborrow())
                 .advance_frame()
         })
