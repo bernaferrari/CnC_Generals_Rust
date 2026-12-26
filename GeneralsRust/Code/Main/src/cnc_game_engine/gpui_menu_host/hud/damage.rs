@@ -6,6 +6,20 @@ use game_engine::common::game_common::LOGICFRAMES_PER_SECOND;
 use glam::{Vec3, Vec4};
 use std::collections::VecDeque;
 
+// A warning belongs to a fight, while the history retains individual losses.
+// Keep the first location fixed so a moving column cannot drag a click target.
+const FIGHT_RADIUS: f32 = 280.;
+const QUIET_TICKS: u32 = 8 * LOGICFRAMES_PER_SECOND;
+
+struct Fight {
+    target: ObjectId,
+    position: Vec3,
+    last_hit: u32,
+    building: bool,
+    grouped: bool,
+    seen: bool,
+}
+
 const HISTORY_LIMIT: usize = 12;
 const HISTORY_AGE: u32 = 180 * LOGICFRAMES_PER_SECOND;
 
@@ -24,6 +38,7 @@ pub(in crate::cnc_game_engine) struct RecentAlert {
 pub(in crate::cnc_game_engine) struct AlertHistory {
     session: Option<(u64, u32)>,
     tick: u32,
+    fights: VecDeque<Fight>,
     pub(in crate::cnc_game_engine) open: bool,
     pub(in crate::cnc_game_engine) rebuilding: Option<ObjectId>,
     pub(in crate::cnc_game_engine) entries: VecDeque<RecentAlert>,
@@ -59,6 +74,7 @@ impl AlertHistory {
         };
         self.tick = frame.frame.0;
         self.entries.retain(|a| self.tick - a.tick < HISTORY_AGE);
+        self.expire_quiet_fights();
         for event in &frame.events {
             let (target, lost) = match event {
                 PresentationEvent::DamageApplied {
@@ -70,10 +86,8 @@ impl AlertHistory {
                 PresentationEvent::ObjectDestroyed { id, .. } => (*id, true),
                 _ => continue,
             };
-            let current = frame.objects.iter().find(|o| o.id == target);
-            let Some(victim) =
-                current.or_else(|| previous?.objects.iter().find(|o| o.id == target))
-            else {
+            let current = frame.objects.by_id(target);
+            let Some(victim) = current.or_else(|| previous?.objects.by_id(target)) else {
                 continue;
             };
             if !frame.is_owned_by_local(victim)
@@ -83,6 +97,9 @@ impl AlertHistory {
                 || !victim.orientation.is_finite()
             {
                 continue;
+            }
+            if matches!(event, PresentationEvent::DamageApplied { .. }) {
+                self.hit(target, victim.position, victim.is_structure);
             }
             let lost = lost || victim.destroyed;
             // Keep one entry per victim. A nonfatal damage event in the
@@ -104,7 +121,98 @@ impl AlertHistory {
                     .then(|| world.placement_preview_facts(&victim.template_name).1),
                 lost,
             });
-            self.entries.truncate(HISTORY_LIMIT);
+            if self.entries.len() > HISTORY_LIMIT {
+                // Damage spam must not bury the rebuild action for a lost building.
+                let i = self
+                    .entries
+                    .iter()
+                    .rposition(|a| !(a.building && a.lost))
+                    .unwrap_or(HISTORY_LIMIT);
+                self.entries.remove(i);
+            }
+        }
+    }
+
+    fn expire_quiet_fights(&mut self) {
+        self.fights.retain(|a| self.tick - a.last_hit < QUIET_TICKS);
+    }
+
+    fn hit(&mut self, target: ObjectId, position: Vec3, building: bool) {
+        if let Some(fight) = self.fights.iter_mut().find(|f| {
+            (f.position - position).with_y(0.).length_squared() <= FIGHT_RADIUS * FIGHT_RADIUS
+        }) {
+            fight.last_hit = self.tick;
+            fight.grouped |= fight.target != target;
+            // Prefer a threatened building in a new fight. Once presented,
+            // neither another casualty nor a death can move the button.
+            if building && !fight.building && !fight.seen {
+                fight.target = target;
+                fight.position = position;
+                fight.building = true;
+            }
+            return;
+        }
+        if self.fights.len() == HISTORY_LIMIT {
+            let Some(oldest) = self
+                .fights
+                .iter()
+                .enumerate()
+                .min_by_key(|(_, f)| f.last_hit)
+                .filter(|(_, f)| self.tick - f.last_hit >= 2 * LOGICFRAMES_PER_SECOND)
+                .map(|(i, _)| i)
+            else {
+                return;
+            };
+            self.fights.remove(oldest);
+        }
+        self.fights.push_back(Fight {
+            target,
+            position,
+            building,
+            grouped: false,
+            last_hit: self.tick,
+            seen: false,
+        });
+    }
+
+    fn present(
+        &mut self,
+        active: &mut Option<Alert>,
+        epoch: u64,
+        camera: &crate::presentation_frame::camera::SessionCamera,
+        lifetime: u32,
+    ) {
+        let tick = self.tick;
+        if active
+            .as_ref()
+            .is_some_and(|a| a.marker(epoch, tick, camera).is_none())
+        {
+            *active = None;
+        }
+        // Seeing an area acknowledges it, including queued incidents. Keep
+        // separate fronts in arrival order, giving buildings first priority.
+        let mut next: Option<(&mut Fight, Alert)> = None;
+        for fight in self.fights.iter_mut().filter(|f| !f.seen) {
+            let alert = Alert {
+                epoch,
+                tick,
+                position: fight.position,
+                target: fight.target,
+                lifetime,
+            };
+            if alert.marker(epoch, tick, camera).is_none() {
+                fight.seen = true;
+            } else if active.is_none()
+                && next
+                    .as_ref()
+                    .is_none_or(|(f, _)| fight.building && !f.building)
+            {
+                next = Some((fight, alert));
+            }
+        }
+        if let Some((fight, alert)) = next {
+            fight.seen = true;
+            *active = Some(alert);
         }
     }
 }
@@ -132,15 +240,9 @@ impl CnCGameEngine {
         &self,
         width: f32,
         height: f32,
-    ) -> Option<(
-        f32,
-        f32,
-        &'static str,
-        f32,
-        Vec3,
-        crate::game_logic::ObjectId,
-    )> {
-        let alert = self.gpui_menu.as_ref()?.damage.as_ref()?;
+    ) -> Option<(f32, f32, &'static str, f32, Vec3, Option<ObjectId>)> {
+        let host = self.gpui_menu.as_ref()?;
+        let alert = host.damage.as_ref()?;
         let frame = self.last_presentation_frame.as_ref()?;
         if !self.modern_production_enabled()
             || !self.lookat_input_enabled()
@@ -160,7 +262,13 @@ impl CnCGameEngine {
             marker.glyph,
             marker.opacity,
             alert.position,
-            alert.target,
+            // A fight involving several victims has no single health bar.
+            (!host
+                .alert_history
+                .fights
+                .iter()
+                .any(|f| f.target == alert.target && f.position == alert.position && f.grouped))
+            .then_some(alert.target),
         ))
     }
 
@@ -179,49 +287,29 @@ impl CnCGameEngine {
         };
         let camera = &self.game_logic.session_view.camera;
         let epoch = self.host_direct_visual_world_epoch;
-        let tick = frame.frame.0;
-        host.alert_history
-            .observe(epoch, frame, self.last_presentation_frame.as_deref(), self.game_logic.host());
+        if !host.alert_history.current(epoch, frame) {
+            host.damage = None;
+        }
+        host.alert_history.observe(
+            epoch,
+            frame,
+            self.last_presentation_frame.as_deref(),
+            self.game_logic.host(),
+        );
         if self.pending_structure_placement.is_none() {
             host.alert_history.rebuilding = None;
         }
         if mode == 0 {
             host.damage = None;
+            host.alert_history.fights.clear();
             return;
         }
-        // A visit acknowledges the warning. Panning away again shouldn't
-        // resurrect it, and damage already in view can't replace a distant hit.
-        if host
-            .damage
-            .as_ref()
-            .is_some_and(|a| a.marker(epoch, tick, camera).is_none())
-        {
-            host.damage = None;
-        }
-        for event in frame.events.iter().rev() {
-            let PresentationEvent::DamageApplied { target, amount, .. } = event else {
-                continue;
-            };
-            if *amount <= 0. {
-                continue;
-            }
-            if let Some(victim) = frame.objects.iter().find(|object| object.id == *target)
-                && frame.is_owned_by_local(victim)
-                && (victim.is_structure || victim.is_unit)
-            {
-                let alert = Alert {
-                    epoch,
-                    tick,
-                    position: victim.position,
-                    target: victim.id,
-                    lifetime: if preview { 120 } else { 45 },
-                };
-                if alert.marker(epoch, tick, camera).is_some() {
-                    host.damage = Some(alert);
-                    break;
-                }
-            }
-        }
+        host.alert_history.present(
+            &mut host.damage,
+            epoch,
+            camera,
+            if preview { 120 } else { 45 },
+        );
     }
 }
 
@@ -373,7 +461,10 @@ mod tests {
         history.observe(1, &after, Some(&before), &world);
         assert_eq!(history.entries.len(), 1);
         assert!(history.entries[0].building && history.entries[0].lost);
-        assert_eq!(history.entries[0].footprint, Some(world.placement_preview_facts("TestPlant").1));
+        assert_eq!(
+            history.entries[0].footprint,
+            Some(world.placement_preview_facts("TestPlant").1)
+        );
         history.open = true;
         history.observe(2, &after, Some(&before), &world);
         assert!(history.entries.is_empty() && !history.open);
@@ -386,6 +477,66 @@ mod tests {
         history.observe(2, &before, None, &world);
         history.observe(2, &after, Some(&before), &world);
         assert!(history.entries.is_empty());
+    }
+
+    #[test]
+    fn modern_damage_pins_the_first_fight_queues_the_base_and_waits_for_quiet() {
+        let mut camera = crate::presentation_frame::camera::SessionCamera::default();
+        camera.view_matrix = glam::Mat4::IDENTITY;
+        camera.projection_matrix = glam::Mat4::IDENTITY;
+        let mut history = AlertHistory::default();
+        let mut active = None;
+        let start = Vec3::X * 800.;
+        for tick in 0..360 {
+            history.tick = tick;
+            history.expire_quiet_fights();
+            for id in 0..100 {
+                history.hit(
+                    ObjectId(id),
+                    start + Vec3::Z * ((id + tick) % 100) as f32,
+                    false,
+                );
+            }
+            if tick == 12 {
+                history.hit(ObjectId(123), -start, false);
+                history.hit(ObjectId(124), -start + Vec3::Z, true);
+            }
+            history.present(&mut active, 1, &camera, 120);
+            match tick {
+                0..=119 => {
+                    let a = active.as_ref().unwrap();
+                    assert_eq!((a.target, a.position, a.tick), (ObjectId(0), start, 0));
+                }
+                120..=239 => assert_eq!(active.as_ref().unwrap().target, ObjectId(124)),
+                _ => assert!(active.is_none(), "a continuous battle only alerts once"),
+            }
+        }
+        assert_eq!(history.fights.len(), 1);
+        assert!(history.fights.front().unwrap().grouped);
+        history.tick += QUIET_TICKS;
+        history.expire_quiet_fights();
+        history.hit(ObjectId(202), start, false);
+        history.present(&mut active, 1, &camera, 120);
+        assert_eq!(active.unwrap().target, ObjectId(202));
+    }
+
+    #[test]
+    fn modern_damage_visiting_a_fight_acknowledges_even_an_ongoing_attack() {
+        let mut camera = crate::presentation_frame::camera::SessionCamera::default();
+        camera.view_matrix = glam::Mat4::IDENTITY;
+        camera.projection_matrix = glam::Mat4::IDENTITY;
+        let mut history = AlertHistory::default();
+        let mut active = None;
+        history.hit(ObjectId(1), Vec3::X * 500., false);
+        history.present(&mut active, 1, &camera, 45);
+        assert!(active.is_some());
+        camera.view_matrix = glam::Mat4::from_translation(-Vec3::X * 500.);
+        history.present(&mut active, 1, &camera, 45);
+        assert!(active.is_none());
+        camera.view_matrix = glam::Mat4::IDENTITY;
+        history.hit(ObjectId(2), Vec3::X * 520., false);
+        history.present(&mut active, 1, &camera, 45);
+        assert!(active.is_none());
     }
 
     #[test]
