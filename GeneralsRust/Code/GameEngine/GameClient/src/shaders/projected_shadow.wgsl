@@ -9,7 +9,7 @@ struct ShadowPose { left: vec4f, right: vec4f, hip: vec4f, head: vec4f };
 @group(3) @binding(0) var<storage, read> poses: array<ShadowPose>;
 
 struct ProjectedVertex {
-    @builtin(position) clip_position: vec4<f32>,
+    @invariant @builtin(position) clip_position: vec4<f32>,
     @location(0) uv: vec2<f32>,
     @location(1) lift: f32,
     @location(2) receiver: vec3f,

@@ -1,7 +1,7 @@
 // Metal and adapters with clip distances can clip the receiver before
 // shading. The fragment inputs remain identical on the fallback pipeline.
 struct ClippedReceiver {
-    @builtin(position) clip_position: vec4f,
+    @invariant @builtin(position) clip_position: vec4f,
     @location(0) uv: vec2f,
     @location(1) lift: f32,
     @location(2) receiver: vec3f,

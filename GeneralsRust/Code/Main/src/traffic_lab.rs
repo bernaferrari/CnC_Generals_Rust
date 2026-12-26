@@ -28,6 +28,9 @@ const SCENES: &[Scene] = &[
     Scene { name: "men", squads: &[Squad(MAN, 60, [1000., 1000.])], orders: &[Order(30, &[0], [1300., 1140.])], ticks: 1300, gate: None },
     Scene { name: "army", squads: &[Squad(TANK, 50, [1000., 1000.]), Squad(CAR, 30, [900., 1250.]), Squad(MAN, 60, [1150., 850.])],
         orders: &[Order(30, &[0, 1, 2], [1400., 1200.])], ticks: 1700, gate: None },
+    // Far more than a player ever leads: what the tick costs at that size.
+    Scene { name: "horde", squads: &[Squad(TANK, 250, [900., 900.]), Squad(TANK, 150, [1500., 1300.]), Squad(CAR, 300, [900., 1400.]), Squad(MAN, 500, [1300., 800.])],
+        orders: &[Order(30, &[0, 2, 3], [1450., 1250.]), Order(30, &[1], [950., 950.])], ticks: 900, gate: None },
     // A tank joins soldiers who already stand there, then five more do.
     Scene { name: "join", squads: &[Squad(MAN, 40, [1300., 1140.]), Squad(TANK, 1, [1100., 1000.]), Squad(TANK, 5, [1000., 1150.])],
         orders: &[Order(30, &[1], [1300., 1140.]), Order(330, &[2], [1300., 1140.])], ticks: 1300, gate: None },

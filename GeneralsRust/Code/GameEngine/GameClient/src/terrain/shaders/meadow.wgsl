@@ -208,7 +208,7 @@ fn grow_meadow(@builtin(workgroup_id) at: vec3u, @builtin(local_invocation_index
         let danger = danger_at(ground);
         let live = smoothstep(0., 12., danger.x);
         turf = mix(turf, vec3f(0.11, 0.105, 0.10) * (0.6 + 0.8 * random.w), 0.85 * live);
-        let rim = danger_rim(danger.x, ground);
+        let rim = danger_rim(danger.x, ground).x;
         turf *= 1. - 0.7 * saturate(rim);
         glow = vec3f(1.15, 0.66, 0.05) * rim * (0.5 + 0.7 * random.w);
         let sour = smoothstep(0., 10., danger.y);

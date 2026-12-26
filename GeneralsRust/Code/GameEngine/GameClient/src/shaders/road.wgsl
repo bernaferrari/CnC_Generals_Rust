@@ -23,7 +23,7 @@ struct TankTrackVertex {
 }
 
 struct VertexOutput {
-    @builtin(position) clip_position: vec4<f32>,
+    @invariant @builtin(position) clip_position: vec4<f32>,
     @location(0) color: vec3<f32>,
     @location(1) tex_coords: vec2<f32>,
     @location(2) road_width: f32,
@@ -184,7 +184,7 @@ fn road_detail(color: vec4f, world: vec3f) -> vec4f {
 }
 
 struct ScorchOutput {
-    @builtin(position) clip_position: vec4f,
+    @invariant @builtin(position) clip_position: vec4f,
     @location(0) color: vec3f,
     @location(1) tex_coords: vec2f,
     @location(2) local: vec2f,

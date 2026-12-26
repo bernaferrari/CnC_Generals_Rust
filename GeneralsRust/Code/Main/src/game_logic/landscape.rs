@@ -104,7 +104,7 @@ impl GameLogic {
                         let film = self.landscape.decks.sample(top.layer, p);
                         let dose = dose(d, lies(film.gas, film.fallout));
                         let to = Vec3::new(p.x, top.height + 1., p.y);
-                        if dose > 0. && (middle || self.transmission_over_ground(terrain.geometry(), from, to, 0.) > 0.45) {
+                        if dose > 0. && (middle || matches!(load, Deposit::Fallout) || self.transmission_over_ground(terrain.geometry(), from, to, 0.) > 0.45) {
                             self.landscape.decks.deposit(top.layer, p, load, dose, by);
                         }
                         ground_dose *= if matches!(load, Deposit::Gas) { 0. } else { UNDER_DECK };
@@ -114,7 +114,9 @@ impl GameLogic {
                     continue;
                 }
                 let to = Vec3::new(p.x, site.height + 1., p.y);
-                let open = middle || *shelter.entry((x >> coarse, z >> coarse)).or_insert_with(|| {
+                // Fallout rains out of the cloud. No wall keeps it off the street
+                // behind, so it lies in a circle around the strike.
+                let open = middle || matches!(load, Deposit::Fallout) || *shelter.entry((x >> coarse, z >> coarse)).or_insert_with(|| {
                     air_cache.airflow_clear(&self.partition_manager, from, to, |_| true)
                         && self.transmission_over_ground(terrain.geometry(), from, to, 0.) > 0.45
                 });
