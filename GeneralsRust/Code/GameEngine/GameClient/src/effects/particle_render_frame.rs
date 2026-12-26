@@ -25,7 +25,7 @@ mod field;
 mod ashfall;
 #[path = "particle_worksite.rs"]
 mod worksite;
-pub use worksite::Worksite;
+pub use worksite::{FINISH_SECONDS, Worksite};
 #[path = "particle_sky_beam.rs"]
 mod sky_beam;
 pub use sky_beam::{SCAR_SECONDS, SkyBeam};

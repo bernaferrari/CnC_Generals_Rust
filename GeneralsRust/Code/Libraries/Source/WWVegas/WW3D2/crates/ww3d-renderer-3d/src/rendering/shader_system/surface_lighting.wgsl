@@ -87,7 +87,7 @@ fn stone_finish(p: vec3f, n: vec3f, source: vec3f) -> vec3f {
 
 struct Raised { paint: vec3f, glow: vec3f };
 
-// A building goes up the way real ones do: a steel frame climbs first, then
+// A building goes up the way real ones do: a steel frame stands first, then
 // wall panels are hung on it one by one, their seams still hot from the
 // torch. It is cut out of the finished model, so it fits every building.
 // `reached` is the height the work has got to.
@@ -101,8 +101,9 @@ fn raise_building(p: vec3f, n: vec3f, reached: f32, source: vec3f) -> Raised {
     if roof { uv = ground; }
     // Every site has its own habits: panel size, steel, sheathing, and which
     // end of the building goes first.
-    let habit = model.texture_stage_uv_map.z >> 8u;
-    let pick = vec4f(vec4u(habit, habit >> 6u, habit >> 12u, habit >> 18u) & vec4u(63u)) / 64.;
+    let habit = model.texture_stage_uv_map.z >> 16u;
+    let steel_top = model.model[3].y + f32((model.texture_stage_uv_map.z >> 8u) & 255u);
+    let pick = vec4f(vec4u(habit, habit >> 4u, habit >> 8u, habit >> 12u) & vec4u(15u)) / 16.;
     var size = vec2f(7.5, 6.);
     if pick.x > 0.36 { size = vec2f(11., 5.); }
     if pick.x > 0.70 { size = vec2f(5.5, 8.5); }
@@ -131,18 +132,8 @@ fn raise_building(p: vec3f, n: vec3f, reached: f32, source: vec3f) -> Raised {
         return out;
     }
     if slab { discard; }
-    if p.y > front + 11. + 5. * h {
-        // Nothing is there yet but the plan: thin level lines around the walls
-        // and a grid on the roofs, drawn where the finished building will be.
-        let pitch = max(1.7, 5. * wide);
-        let line = abs(fract(select(vec2f(p.y), ground, roof) / pitch) - 0.5) * pitch;
-        let ink = 0.62 * max(wide, 0.16);
-        let nearest = select(line.x, min(line.x, line.y), roof);
-        if nearest > ink { discard; }
-        out.paint = source * 0.25;
-        out.glow = (vec3f(0.16, 0.42, 0.62) + 0.35 * source) * (1. - 0.4 * f32(roof));
-        return out;
-    }
+    // The whole frame stands before the first wall does.
+    if p.y > steel_top { discard; }
     let bar = max(0.42, 0.75 * wide);
     let brace = abs(select(f.x - f.y, f.x + f.y - 1., fract(h * 7.) > 0.5)) * 4.7;
     if edge.x > bar && edge.y > 0.85 * bar && (h < 0.45 || brace > 0.7 * bar) { discard; }

@@ -320,7 +320,7 @@ impl RenderPipeline {
                 (o.id, field_model::crane::Plot { at: o.position, yaw: o.orientation, half, height: o.max_height_above_position }, o.is_structure)
             }).collect())
             .unwrap_or_default();
-        self.cranes.retain(|id, _| plots.iter().any(|p| p.0 == *id));
+        self.crews.retain(|id, _| plots.iter().any(|p| p.0 == *id));
         let mut taking: Option<(ObjectID, usize, super::super::ruins::remains::Kind, usize)> = None;
         for candidate in candidates {
             if let Some(dead) = taking.take() { self.take_remains(dead, &unit_inputs); }
@@ -614,13 +614,18 @@ impl RenderPipeline {
                             .w_axis
                             .y
                             + if framed {
-                                u.construction_percent * (u.max_height_above_position + 37.) - 9.
+                                // Walls follow once the scaffolding stands, and are
+                                // painted by the time it comes down.
+                                ((u.construction_percent - 0.12) / 0.76).clamp(0., 1.) * (u.max_height_above_position + 37.) - 9.
                             } else {
                                 u.construction_percent * u.max_height_above_position
                             }
                     })
                     // The upper bits tell sites apart: build order, panels, steel.
-                    .map(|front| (front, if framed { 1 | (object_id.0.wrapping_mul(0x9E37_79B9) >> 8) << 8 } else { 0 }))
+                    .map(|front| (front, if framed {
+                        let steel = (u.construction_percent / 0.3).min(1.) * (u.max_height_above_position + 6.);
+                        1 | (steel.clamp(0., 255.) as u32) << 8 | (object_id.0.wrapping_mul(0x9E37_79B9) >> 16) << 16
+                    } else { 0 }))
                     .or_else(|| (u.ash > 0. && u.object_type == crate::presentation_frame::PresentationObjectType::Infantry)
                         .then_some((u.ash, 3)));
                 if construction_front.is_some_and(|(ash, mode)| mode == 3 && ash > 0.85) { continue; }
@@ -1218,27 +1223,36 @@ impl RenderPipeline {
                                     let near = |solid: bool| plots.iter().filter(|p| p.0 != object_id && (p.2 || !solid)
                                         && p.1.at.distance_squared(plot.at) < 260. * 260.).map(|p| p.1).collect::<Vec<_>>();
                                     let seed = object_id.0.wrapping_mul(0x9E37_79B9);
-                                    if !matches!(self.cranes.get(&object_id), Some(spot) if spot.is_none_or(|s| !s.blocked(&near(true)))) {
-                                        let spot = field_model::crane::stand(&plot, seed, &near(false), |at| {
-                                            self.native_terrain.as_ref().and_then(|t| t.rendered_ground_height(at.x, at.z, None))
-                                        });
-                                        self.cranes.insert(object_id, spot);
+                                    let buildings = near(true);
+                                    let ground = |at: Vec3| self.native_terrain.as_ref().and_then(|t| t.rendered_ground_height(at.x, at.z, None));
+                                    let crew = self.crews.entry(object_id).or_default();
+                                    // A machine keeps its spot unless someone builds there.
+                                    if crew.spot.is_none_or(|spot| spot.is_some_and(|s| s.blocked(&buildings))) {
+                                        crew.spot = Some(field_model::crane::stand(&plot, seed, &near(false), ground));
                                     }
-                                    let stand = self.cranes.get(&object_id).copied().flatten();
-                                    let (parts, solid) = stand.map_or_else(Default::default, |stand|
-                                        field_model::crane::pose(&plot, &stand, u.construction_percent, seed));
-                                    for (part, at) in parts {
+                                    if crew.blocks.is_none() {
+                                        crew.blocks = Some(field_model::worksite::trace(&plot, w3d_model.meshes.iter().enumerate()
+                                            .filter(|(_, m)| !m.material.alpha_test_enabled && matches!(m.material.blend_mode, crate::assets::models::BlendMode::Opaque))
+                                            .filter_map(|(i, m)| {
+                                                let (pose, true) = mesh_pose(i)? else { return None };
+                                                let axis = if m.vertices_in_render_space { Mat4::IDENTITY } else { crate::graphics::render_pipeline::gameplay_to_render_axis_matrix() };
+                                                Some((m, world_matrix * pose * axis))
+                                            })));
+                                    }
+                                    crew.work(u.construction_percent, self.interpolation.shown_tick(u.logic_frame));
+                                    let style = field_model::worksite::Style::of(template_name);
+                                    for prop in crew.props(&plot, style, seed, &buildings, ground) {
                                         let mut item = render_item.clone();
-                                        item.model_name = field_model::crane::MODEL.into();
-                                        item.mesh_index = part;
+                                        item.model_name = prop.model.into();
+                                        item.mesh_index = prop.part;
                                         item.material = Default::default();
-                                        item.material_key = field_model::crane::MODEL.into();
+                                        item.material_key = prop.model.into();
                                         item.field_skin = true;
                                         item.construction_front = None;
-                                        item.world_matrix = at;
-                                        item.world_position = at.w_axis.truncate();
+                                        item.world_matrix = prop.at;
+                                        item.world_position = prop.at.w_axis.truncate();
                                         item.set_mesh_local_transform(Mat4::IDENTITY);
-                                        item.set_presentation_opacity(solid);
+                                        item.set_presentation_opacity(prop.solid);
                                         self.render_items.push(item);
                                     }
                                 }
@@ -1288,6 +1302,19 @@ impl RenderPipeline {
                                     field_model::missile::fly(&mut render_item, kind);
                                     self.render_items.push(render_item);
                                     break;
+                                }
+                                if framed && !planned {
+                                    // The fence goes up first, as on any site.
+                                    if mesh.material.alpha_test_enabled || matches!(mesh.material.blend_mode, crate::assets::models::BlendMode::Alpha) {
+                                        render_item.construction_front = None;
+                                        render_item.set_presentation_opacity(u.presentation_opacity * (0.42 + u.construction_percent * 15.).min(1.));
+                                    } else if u.construction_percent < 0.2 {
+                                        // The plan fades while the frame takes its place.
+                                        let mut plan = render_item.clone();
+                                        plan.construction_front = None;
+                                        plan.set_presentation_opacity(u.presentation_opacity * 0.42 * (1. - u.construction_percent / 0.2));
+                                        self.render_items.push(plan);
+                                    }
                                 }
                                 self.render_items.push(render_item);
                             }

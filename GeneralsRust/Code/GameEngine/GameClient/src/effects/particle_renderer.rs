@@ -32,7 +32,7 @@ mod volumetric_pass;
 
 pub use decal_mesh::{DecalVertex, ParticleGroundHeight};
 pub use prepared_frame::{
-    COLLAPSE_DUST_SECONDS, CRASH_BREAKUP_SECONDS, CollapseDust, CLOUD_TICKS, CrashBreakup, GunRound, Motor, Wake, Burst, BurstKind, Charge, ChargeKind, SmokingHull, SCAR_SECONDS, SkyBeam, Worksite, Zone, ZoneKind, Liquid, Spout, GroundBlast, NuclearBurst,
+    COLLAPSE_DUST_SECONDS, CRASH_BREAKUP_SECONDS, CollapseDust, CLOUD_TICKS, CrashBreakup, GunRound, Motor, Wake, Burst, BurstKind, Charge, ChargeKind, SmokingHull, SCAR_SECONDS, SkyBeam, FINISH_SECONDS, Worksite, Zone, ZoneKind, Liquid, Spout, GroundBlast, NuclearBurst,
     ParticleRenderFrame, SlideSpray, SprayKind, collapse_jets, slide_spray_puffs,
 };
 

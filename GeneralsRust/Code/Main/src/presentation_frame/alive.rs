@@ -991,11 +991,22 @@ impl PresentationFrame {
             ) else {
                 continue;
             };
-            if screen_position.x < min_x
-                || screen_position.x > max_x
-                || screen_position.y < min_y
-                || screen_position.y > max_y
-            {
+            // The box takes whoever it touches, not only those whose feet it
+            // holds. Buildings still go by their middle.
+            let (mut body, mut reach) = (screen_position, 0.);
+            if self.host_physics_visuals.enhanced && object.is_mobile {
+                let look = |offset: Vec3| project_position_to_screen(
+                    view_projection, object.position + offset, viewport_width, viewport_height,
+                );
+                let radius = object.selection_radius * 0.6;
+                if let (Some(middle), Some(x), Some(z)) = (
+                    look(Vec3::Y * object.max_height_above_position * 0.5), look(Vec3::X * radius), look(Vec3::Z * radius),
+                ) {
+                    body = middle;
+                    reach = x.distance(screen_position).max(z.distance(screen_position));
+                }
+            }
+            if body.distance(body.clamp(Vec2::new(min_x, min_y), Vec2::new(max_x.max(min_x), max_y.max(min_y)))) > reach {
                 continue;
             }
             if let Some(picked) = self.resolve_box_pick_object(object) {

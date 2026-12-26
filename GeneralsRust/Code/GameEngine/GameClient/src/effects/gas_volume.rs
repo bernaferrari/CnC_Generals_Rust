@@ -502,9 +502,10 @@ impl GasPlan {
         let shadow = |b: &GasBody, coverage: &mut VolumeCoverage| {
             let center = Vec3::from(b.center);
             let drop = (center.z + b.height).clamp(0., 320.) / sun.z.max(0.30);
+            // It may land anywhere on the way, so no gaps between the parts.
             let mut rows = [0; 32];
             for i in 1..=4 {
-                let r = coverage.ellipsoid_rows(center - sun * (drop * i as f32 / 4.), Vec2::splat(b.bound()));
+                let r = coverage.tube_rows(center - sun * (drop * (i - 1) as f32 / 4.), center - sun * (drop * i as f32 / 4.), b.bound());
                 for (row, add) in rows.iter_mut().zip(r) { *row |= add; }
             }
             rows

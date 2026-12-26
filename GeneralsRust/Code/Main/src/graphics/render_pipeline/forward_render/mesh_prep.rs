@@ -381,6 +381,12 @@ impl ForwardPass {
             return Ok(self.painted_model(key, &skin, None, pixels, 1, &item.material));
         }
 
+        if item.model_name == field_model::worksite::MODEL {
+            let (skin, pixels) = field_model::worksite::build(item.mesh_index);
+            let key = self.mesh_cache_key.clone();
+            return Ok(self.painted_model(key, &skin, None, pixels, 1, &item.material));
+        }
+
         if item.model_name == field_model::missile::MODEL {
             let Some((skin, pixels)) = field_model::missile::rocket(item.mesh_index) else { return Ok(None) };
             let key = self.mesh_cache_key.clone();

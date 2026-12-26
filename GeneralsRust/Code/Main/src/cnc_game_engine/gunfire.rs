@@ -6,7 +6,7 @@ use crate::game_logic::{GameLogic, KindOf};
 use crate::game_logic::rocket::Rocket;
 use crate::game_logic::gunnery::{self, ROUND_TICKS, Round, noise};
 use crate::presentation_frame::PresentationFrame;
-use game_client::effects::particle_renderer::{Charge, ChargeKind, GunRound, Motor, SCAR_SECONDS, SkyBeam, SmokingHull, Wake, Worksite, Zone, ZoneKind, Liquid, Spout};
+use game_client::effects::particle_renderer::{Charge, ChargeKind, GunRound, Motor, SCAR_SECONDS, FINISH_SECONDS, SkyBeam, SmokingHull, Wake, Worksite, Zone, ZoneKind, Liquid, Spout};
 use glam::Vec3Swizzles;
 
 /// Share of health at which the first wisp shows.
@@ -181,8 +181,18 @@ impl GunfireTracker {
             };
             self.sites.push(Worksite {
                 at: row.position.xzy(), yaw: -row.orientation, radius: row.selection_radius,
-                height: row.max_height_above_position, done, seed, busy,
+                height: row.max_height_above_position, done, seed, busy, finished: None,
             });
+        }
+        // Whoever was almost there and is no longer a site has just been finished.
+        for site in before {
+            let age = match site.finished {
+                Some(age) => age + generals_sim::time::LOGIC_FRAME_TIMESTEP,
+                None if site.done > 0.9 && !self.sites.iter().any(|s| s.seed == site.seed)
+                    && frame.objects.iter().any(|o| o.id.0.wrapping_mul(0x9E37_79B9) == site.seed && !o.destroyed) => 0.,
+                None => continue,
+            };
+            if age < FINISH_SECONDS { self.sites.push(Worksite { finished: Some(age), busy: world.frame, done: 1., ..site }); }
         }
         self.motors.extend(world.combat_system.projectiles_snapshot().into_iter()
             .filter(|p| !p.exhaust_name.is_empty() && !p.exhaust_name.eq_ignore_ascii_case("none") && seen(p.position))

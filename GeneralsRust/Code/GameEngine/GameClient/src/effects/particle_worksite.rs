@@ -17,7 +17,11 @@ pub struct Worksite {
     pub seed: u32,
     /// Latest tick on which it grew.
     pub busy: u32,
+    /// Seconds since the scaffolding came down.
+    pub finished: Option<f32>,
 }
+
+pub const FINISH_SECONDS: f32 = 1.8;
 
 fn chance(seed: u32, turn: u32, lane: u32) -> f32 {
     let mut h = seed ^ turn.wrapping_mul(0x9e37_79b9) ^ lane.wrapping_mul(0x85eb_ca6b);
@@ -42,6 +46,23 @@ pub(super) fn dust(gas: &mut GasFrame, sites: &[Worksite], time: f32, wind: Vec2
     for site in sites {
         // Dry fines fly, and they are paler than the soil they leave.
         let tint = tint(site.at).lerp(Vec3::new(0.66, 0.58, 0.46), 0.7);
+        if let Some(age) = site.finished {
+            // The last planks land, and the dust rolls out all around.
+            let out = 1. - (-2.6 * age).exp();
+            for i in 0..30u32 {
+                let from = site.wall((i as f32 + chance(site.seed, i, 21)) / 30.);
+                let away = (from - site.at).truncate().normalize_or_zero().extend(0.);
+                let r = chance(site.seed, i, 22);
+                let wide = 7. + 15. * out + 4. * r;
+                let thick = 7. * smooth(0., 0.12, age) * (1. - age / FINISH_SECONDS).max(0.).powf(1.6);
+                if thick < 0.04 { continue; }
+                gas.bodies.push(GasBody {
+                    density: thick / (2. * wide), tint: tint.to_array(), torn: 0.4 + 0.3 * out, carry: 0.4,
+                    ..GasBody::ball(from + away * (4. + (22. + 16. * r) * out) + wind * (0.5 * age) + Vec3::Z * (2. + 5. * out * r), wide, wide * 0.5)
+                });
+            }
+            continue;
+        }
         // Digging raises more dust than fitting out.
         let load = 8. - 5.5 * site.done;
         for i in 0..9u32 {
@@ -68,6 +89,24 @@ pub(super) fn torches(sites: &[Worksite], time: f32, view: Mat4) -> (Vec<Particl
     let (right, up) = (view.row(0).truncate(), view.row(1).truncate());
     let (mut glows, mut sparks) = (Vec::new(), Vec::new());
     for site in sites {
+        if let Some(age) = site.finished {
+            // A sparkle runs up the fresh paint.
+            for i in 0..26u32 {
+                let up = chance(site.seed, i, 31);
+                let life = (age - 0.55 * up - 0.1 * chance(site.seed, i, 32)) / 0.42;
+                if !(0. ..1.).contains(&life) { continue; }
+                let mut at = site.wall(chance(site.seed, i, 33));
+                at.z += site.height * up;
+                let shine = (std::f32::consts::PI * life).sin();
+                for (size, alpha) in [(7., 1.), (24., 0.45)] {
+                    glows.push(ParticleVertex {
+                        position: at.into(), size: [size * shine; 2], color: [2.6, 2.2, 1.5, 1.],
+                        uv_rect: [0.5, 0.5, 0.3, 1.], alpha: alpha * shine, billboard: 1., ..Default::default()
+                    });
+                }
+            }
+            continue;
+        }
         for torch in 0..5u32 {
             // A few seconds on one seam, then the next.
             let clock = time / 1.7 + torch as f32 / 5. + chance(site.seed, torch, 5);

@@ -34,17 +34,18 @@ const CONCRETE: usize = 2;
 const GLASS: usize = 3;
 const PANEL: usize = 4;
 const RED: usize = 5;
-const COLORS: [[u8; 4]; 6] = [
+const COLORS: [[u8; 4]; 8] = [
     [232, 166, 36, 255], [58, 62, 68, 255], [158, 154, 146, 255],
     [70, 102, 122, 255], [176, 178, 176, 255], [206, 52, 34, 255],
+    [0, 0, 0, 255], [0, 0, 0, 255],
 ];
 
-fn quad(mesh: &mut W3DMesh, corners: [Vec3; 4], paint: usize) {
+pub(super) fn quad(mesh: &mut W3DMesh, corners: [Vec3; 4], paint: usize) {
     let normal = (corners[1] - corners[0]).cross(corners[2] - corners[0]).normalize_or(Vec3::Y);
     let base = mesh.vertices.len() as u32;
     mesh.vertices.extend(corners.map(|p| W3DVertex {
         position: p.to_array(), normal: normal.to_array(),
-        uv: [(paint as f32 + 0.5) / COLORS.len() as f32, 0.5], color: [1.; 4],
+        uv: [(paint as f32 + 0.5) / 8., 0.5], color: [1.; 4],
     }));
     mesh.indices.extend([0, 1, 2, 0, 2, 3].map(|i| base + i));
 }
@@ -64,12 +65,12 @@ fn prism(mesh: &mut W3DMesh, a: Vec3, b: Vec3, u: Vec3, v: Vec3, paint: usize, c
     }
 }
 
-fn bar(mesh: &mut W3DMesh, a: Vec3, b: Vec3, half: f32, paint: usize) {
+pub(super) fn bar(mesh: &mut W3DMesh, a: Vec3, b: Vec3, half: f32, paint: usize) {
     let (u, v) = (b - a).normalize().any_orthonormal_pair();
     prism(mesh, a, b, u * half, v * half, paint, false);
 }
 
-fn block(mesh: &mut W3DMesh, low: Vec3, high: Vec3, paint: usize) {
+pub(super) fn block(mesh: &mut W3DMesh, low: Vec3, high: Vec3, paint: usize) {
     let (mid, half) = ((low + high) * 0.5, (high - low) * 0.5);
     prism(mesh, mid.with_y(low.y), mid.with_y(high.y), Vec3::Z * half.z, Vec3::X * half.x, paint, true);
 }
@@ -206,7 +207,7 @@ pub(in crate::graphics::render_pipeline) struct Plot {
 
 impl Plot {
     /// How far a place on the ground is from its walls.
-    fn gap(&self, p: Vec3) -> f32 {
+    pub(super) fn gap(&self, p: Vec3) -> f32 {
         let local = Quat::from_rotation_y(-self.yaw) * (p - self.at);
         (Vec2::new(local.x, local.z).abs() - self.half).max(Vec2::ZERO).length()
     }
@@ -249,7 +250,8 @@ pub(in crate::graphics::render_pipeline) fn stand(
             let slot = if noise(seed, 4) < 0.5 { first + k } else { first + 8 - k } % 8;
             let way = Quat::from_rotation_y(slot as f32 * std::f32::consts::FRAC_PI_4) * Vec3::X;
             let dir = Vec2::new(way.x, way.z);
-            let edge = site.half + Vec2::splat(room * scale * if *machine == Machine::Tower { 0.7 } else { 0.95 });
+            // Outside the scaffolding.
+            let edge = site.half + Vec2::splat(8. + room * scale * 0.8);
             let snap = |v: f32| if v.abs() < 0.3 { 0. } else { v.signum() };
             let local = Vec3::new(snap(dir.x) * edge.x, 0., snap(dir.y) * edge.y);
             let out = spin * local.normalize_or(Vec3::X);
@@ -285,9 +287,18 @@ impl Stand {
     }
 }
 
-fn ease(a: f32, b: f32, x: f32) -> f32 {
+pub(super) fn ease(a: f32, b: f32, x: f32) -> f32 {
     let t = ((x - a) / (b - a)).clamp(0., 1.);
     t * t * (3. - 2. * t)
+}
+
+/// A hook on its rope, with or without a load.
+pub(super) fn sling(from: Vec3, hook: Vec3, turned: Quat, load: Option<u32>, mut put: impl FnMut(usize, Mat4)) {
+    put(CABLE, Mat4::from_scale_rotation_translation(
+        Vec3::new(1., from.distance(hook).max(0.1), 1.),
+        Quat::from_rotation_arc(Vec3::NEG_Y, (hook - from).normalize_or(Vec3::NEG_Y)), from));
+    let part = load.map_or(HOOK, |k| [BEAMS, PANELS, PLANT, PANELS][k as usize % 4]);
+    put(part, Mat4::from_rotation_translation(turned, hook));
 }
 
 /// Mesh index and world transform of every visible part, and how solid the
