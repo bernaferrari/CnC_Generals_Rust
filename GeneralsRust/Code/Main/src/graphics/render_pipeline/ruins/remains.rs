@@ -84,6 +84,8 @@ struct Relic {
     swept: Vec<u32>,
     /// Share that has turned to ash, once it is burning.
     ash: Option<f32>,
+    /// Keep the original dissolve pattern if the flash hits mid-fade.
+    erosion_at_flash: f32,
     /// Depth it has sunk to, when even the field in view is too crowded.
     sunk: f32,
     shown: bool,
@@ -177,7 +179,7 @@ impl Remains {
         // It already lies where it fell.
         body.rest();
         self.relics.push(Relic {
-            id: u.id, kind, items, bound: Some(pose), taken_at: now, taken, was: taken, now: taken, body, felt: now, swept: Vec::new(), ash: None, sunk: 0., shown: true,
+            id: u.id, kind, items, bound: Some(pose), taken_at: now, taken, was: taken, now: taken, body, felt: now, swept: Vec::new(), ash: None, erosion_at_flash: 0., sunk: 0., shown: true,
         });
     }
 
@@ -323,11 +325,22 @@ impl Relic {
                 * Mat4::from_translation(-self.taken.at) * source
         };
         if world != item.world_matrix { item.set_world_matrix(world); }
-        if let Some(ash) = self.ash {
+        if let Some(ash) = self.ash.filter(|_| self.erosion_at_flash == 0.) {
             item.construction_front = Some((ash, 3));
         } else {
-            let fade = self.erosion(tick);
+            // Finish the same patches faster. Switching back to fresh ash
+            // would bring back missing triangles and their stencil shadow.
+            let start = self.erosion_at_flash;
+            let burned = start + (1. - start) * (self.ash.unwrap_or(0.) / 0.85).min(1.);
+            let fade = self.erosion(tick).max(burned);
             if fade > 0. { item.construction_front = Some((fade, 5)); }
+        }
+    }
+
+    fn ignite(&mut self, since: u32) {
+        if self.ash.is_none() {
+            self.erosion_at_flash = self.erosion(f64::from(since));
+            self.ash = Some(0.01);
         }
     }
 
@@ -342,7 +355,7 @@ impl Relic {
             let far = away.length();
             if !w.arrives(at, 60., f64::from(since.max(self.felt)), &mut self.swept) { continue; }
             // Men are gone where the flash reached, metal only at its heart.
-            if far < match self.kind { Kind::Body => 130., Kind::Scrap => 90., Kind::Hull => 62. } { self.ash.get_or_insert(0.01); }
+            if far < match self.kind { Kind::Body => 130., Kind::Scrap => 90., Kind::Hull => 62. } { self.ignite(since); }
             else { self.throw(away, blast_speed(700. * (1. - far / WAVE_REACH), self.kind.mass())); }
         }
         let felt = self.felt;
@@ -352,7 +365,7 @@ impl Relic {
             let near = 1. - away.length() / (1.25 * blow.reach.max(4.));
             if near <= 0. { continue; }
             if self.kind == Kind::Body && blow.damage * near > VAPORIZES * 0.4 && blow.damage > VAPORIZES && self.ash.is_none() {
-                self.ash = Some(0.01);
+                self.ignite(since);
                 continue;
             }
             let speed = blast_speed(blow.damage * near, self.kind.mass()) * if self.kind == Kind::Body { 0.75 } else { 1. };
@@ -399,7 +412,7 @@ mod tests {
         let pose = Pose { at: Vec3::new(10., 0., 0.), turn: Quat::IDENTITY };
         let mut body = Loose::new(Vec3::new(3., 1., 2.));
         body.rest();
-        Relic { id: ObjectId(4), kind, items: Vec::new(), bound: None, taken_at: 0, taken: pose, was: pose, now: pose, body, felt: 0, swept: Vec::new(), ash: None, sunk: 0., shown: true }
+        Relic { id: ObjectId(4), kind, items: Vec::new(), bound: None, taken_at: 0, taken: pose, was: pose, now: pose, body, felt: 0, swept: Vec::new(), ash: None, erosion_at_flash: 0., sunk: 0., shown: true }
     }
 
     fn run(kind: Kind, f: &Forces<'_>, ticks: u32) -> Relic {
@@ -459,6 +472,31 @@ mod tests {
                 assert_eq!(items[0].world_position, items[1].world_position + Vec3::Z);
             }
         }
+    }
+
+    #[test]
+    fn a_flash_cannot_restore_a_fading_hull_or_its_shadow() {
+        let mut hull = relic(Kind::Hull);
+        let at = hull.taken.at;
+        let mut item = RenderItem::new(
+            hull.id, "hull".into(), 0, at, Mat4::from_translation(at),
+            &Default::default(), super::super::super::RenderPass::ForwardOpaque,
+        );
+        item.casts_volume_shadow = true;
+        hull.items.push(item.clone());
+        let tick = 8 * generals_sim::time::LOGIC_HZ;
+        hull.pose(0, 1., f64::from(tick), &mut item);
+        let (before, mode) = item.construction_front.unwrap();
+        assert_eq!(mode, 5);
+        assert!(!super::super::casts_volume_shadow(&item));
+        let waves = [Wave { launched: tick, at, id: 8, front: 10. }];
+        hull.stir(&Forces { waves: &waves, ..NONE }, tick);
+        assert!(hull.ash.is_some());
+        hull.pose(0, 1., f64::from(tick), &mut item);
+        let (after, mode) = item.construction_front.unwrap();
+        assert_eq!(mode, 5);
+        assert!(after > before);
+        assert!(!super::super::casts_volume_shadow(&item));
     }
 
     #[test]

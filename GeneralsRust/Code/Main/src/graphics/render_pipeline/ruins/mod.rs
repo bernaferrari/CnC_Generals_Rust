@@ -29,6 +29,22 @@ const MOST: usize = 44;
 /// A piece that reaches this far up from its middle stands rather than lies.
 const TIPS: f32 = 4.6;
 
+/// Stencil volumes see whole triangles, never the surface shader's discard.
+/// Retire each silhouette as the high edges crumble. The cutoff is stable
+/// per mesh so a pile's shadows recede in stages without flickering.
+/// Check at submission because retained draws update the finish after sorting.
+pub(super) fn casts_volume_shadow(item: &RenderItem) -> bool {
+    if !item.casts_volume_shadow { return false; }
+    let Some((amount, mode)) = item.construction_front else { return true };
+    let erosion = match mode & 255 {
+        2 => (mode >> 8) as f32 / 65535., // rubble, low byte selects the finish
+        3 => (amount - 0.25) / 0.6,       // ash, as in surface_lighting.wgsl
+        5 => amount,                       // weathered metal and bodies
+        _ => return true,
+    };
+    erosion < 0.46 + 0.16 * noise(item.object_id.0, item.mesh_index as u32)
+}
+
 /// Energy released near a heap, Y up.
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct Blow {
@@ -1209,6 +1225,37 @@ mod tests {
             r.advance(tick, &|_, _| Some(0.), &[]);
         }
         tick
+    }
+
+    #[test]
+    fn retained_debris_stops_casting_a_solid_shadow_as_it_crumbles() {
+        let mut ruin = Ruin::new(ObjectId(7), vec![], &tower(), Mat4::IDENTITY, 0, &[]);
+        let mut item = RenderItem::new(
+            ruin.id, "rubble".into(), 1, Vec3::ZERO, Mat4::IDENTITY,
+            &Default::default(), super::super::RenderPass::ForwardOpaque,
+        );
+        ruin.bind(&mut item);
+        assert!(!casts_volume_shadow(&item), "respect the scene shadow setting");
+        item.casts_volume_shadow = true;
+        let mut retired = false;
+        for tick in 0..crate::game_logic::gunnery::SMOULDER {
+            ruin.shown = f64::from(tick);
+            ruin.bind(&mut item);
+            let casts = casts_volume_shadow(&item);
+            assert!(!retired || !casts, "a retained shadow must never blink back");
+            if ruin.erosion() < 0.4 { assert!(casts); }
+            if ruin.erosion() > 0.7 { assert!(!casts); }
+            retired |= !casts;
+        }
+        assert!(retired);
+        for (finish, expected) in [
+            ((0.2, 5), true), ((0.8, 5), false), // wreck
+            ((0.2, 3), true), ((0.8, 3), false), // flash ash
+            ((28., 1 | (250 << 8)), true),       // a rising building
+        ] {
+            item.construction_front = Some(finish);
+            assert_eq!(casts_volume_shadow(&item), expected);
+        }
     }
 
     #[test]

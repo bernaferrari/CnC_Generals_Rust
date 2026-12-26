@@ -327,15 +327,16 @@ impl ForwardPass {
                     hidden_count += 1;
                     continue;
                 }
+                let casts_shadow = super::super::ruins::casts_volume_shadow(item);
                 if has_sprite_stack_handled && sprite_stack_handled[idx] {
                     if !is_ghost
                         && item.presentation_opacity > 0.01
-                        && (item.casts_volume_shadow
+                        && (casts_shadow
                             || occlusion.as_ref().is_some_and(|frame| frame.wants(item)))
                         && let Ok(Some(mesh)) =
                             self.prepare_mesh_instance(graphics_system, item, lighting)
                     {
-                        if item.casts_volume_shadow {
+                        if casts_shadow {
                             renderer.queue_shadow_caster(Arc::clone(&mesh));
                         }
                         if let Some(frame) = &mut occlusion
@@ -420,7 +421,7 @@ impl ForwardPass {
                     )
                 };
                 if visibility == SceneVisibility::Culled
-                    && (!item.casts_volume_shadow || item.sea_mirror_only)
+                    && (!casts_shadow || item.sea_mirror_only)
                 {
                     continue;
                 }
@@ -451,7 +452,7 @@ impl ForwardPass {
                         // Keep offscreen casters in the stencil pass. Skinned
                         // meshes and locked filter targets retain their own bounds.
                         if visibility == SceneVisibility::Culled {
-                            if item.casts_volume_shadow && !item.sea_mirror_only {
+                            if casts_shadow && !item.sea_mirror_only {
                                 renderer.queue_shadow_caster(mesh);
                             }
                             continue;
@@ -462,7 +463,7 @@ impl ForwardPass {
                             && !mesh.is_disabled_by_debugger;
                         #[cfg(feature = "game_client")]
                         if item.sea_mirror_only || visibility == SceneVisibility::MirrorOnly {
-                            if item.casts_volume_shadow && !item.sea_mirror_only {
+                            if casts_shadow && !item.sea_mirror_only {
                                 renderer.queue_shadow_caster(Arc::clone(&mesh));
                             }
                             if reflect {
@@ -479,7 +480,7 @@ impl ForwardPass {
                         let reflected = reflect.then(|| Arc::clone(&mesh));
                         // Queue mesh for rendering
                         if let Err(e) =
-                            renderer.queue_mesh_with_shadow(mesh, item.casts_volume_shadow)
+                            renderer.queue_mesh_with_shadow(mesh, casts_shadow)
                         {
                             error!("Failed to queue mesh for item {}: {e:?}", item.object_id);
                             error_count += 1;
