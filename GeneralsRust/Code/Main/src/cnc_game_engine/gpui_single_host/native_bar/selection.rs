@@ -255,15 +255,16 @@ pub(super) fn render_multi_selection(
             .items_center()
             .justify_center()
             .bg(rgba(0x0d161bff));
-        if let Some(art) = group
+        let art = group
             .key
             .as_deref()
-            .and_then(|key| engine.promotion_artwork(key, &mut decode))
-        {
-            picture = picture.child(img(art).size_full().object_fit(ObjectFit::Cover));
-        } else {
-            picture = picture.child(compact_label(&group.label));
-        }
+            .and_then(|key| engine.promotion_artwork(key, &mut decode));
+        // A unit without a picture shows its name, never an invented picture.
+        let pictured = art.is_some();
+        picture = match art {
+            Some(art) => picture.child(img(art).size_full().object_fit(ObjectFit::Cover)),
+            None => picture.child(plain_name(&group.label, picture_w)),
+        };
         if count > 1 && !layout.list {
             picture = picture.child(quantity_badge(count, true));
         }
@@ -278,7 +279,7 @@ pub(super) fn render_multi_selection(
             .h(px(h))
             .p(px(2.))
             .rounded_sm()
-            .child(picture);
+            .when(pictured || !layout.list, |d| d.child(picture));
         if layout.list {
             let mut text = div()
                 .flex_1()

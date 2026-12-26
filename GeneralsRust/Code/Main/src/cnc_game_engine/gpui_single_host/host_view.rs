@@ -340,6 +340,7 @@ impl GeneralsGpuiHostView {
                     let Some(view) = owner.upgrade() else { return };
                     let hovered = hitbox.is_hovered(window);
                     view.update(cx, |view, cx| {
+                        if std::mem::replace(&mut view.pointer_on_field, hovered) != hovered || hovered { cx.notify(); }
                         if view.scripted_pointer_owns(event.position) { cx.stop_propagation(); return; }
                         // A minimap drag continues in its own HUD handler.
                         if view.radar.pan_button.is_some() && !view.acquire_command_world() {
@@ -364,6 +365,7 @@ impl GeneralsGpuiHostView {
             .on_mouse_exit(cx.listener(|view, _: &gpui::MouseExitEvent, _, _| {
                 if view.scripted_pointer_owns(Default::default()) { return; }
                 view.hovered_order = None;
+                view.pointer_on_field = false;
                 view.accept_input(Input::Exit);
             }));
         for (button, native) in [
@@ -497,7 +499,9 @@ impl GeneralsGpuiHostView {
             .child(viewport)
             .when(self.engine.as_ref().is_some_and(|e| e.native_bar_visible()), |view| {
                 view.children(self.factory_tools.overlay(self.engine.as_deref(), window, self.last_modifiers.alt))
+                    .children(self.drag_box())
                     .children(self.native_damage(window, cx))
+                    .children(self.native_notices(window, cx))
                     .children(self.native_bar(window, cx))
                     .children(self.native_radar(window, cx))
                     .children(self.native_command_grid(window, cx))
@@ -505,6 +509,7 @@ impl GeneralsGpuiHostView {
                     .children(self.native_observer(window, cx))
                     .children(self.production_browser(window, cx))
                     .children(self.alert_history(window, cx))
+                    .children(self.native_pointer(window))
             })
             .children(self.transport(window, cx))
             .children(self.native_briefing(window, cx))

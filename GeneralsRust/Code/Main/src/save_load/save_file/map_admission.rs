@@ -82,7 +82,7 @@ mod tests {
         let mut rules = GameRulesSnapshot::default_rules();
         rules.starting_cash = 19000;
         source.starting_cash = 19000;
-        source.superweapon_restriction = u16::from(rules.limit_superweapons);
+        source.superweapon_restriction = rules.extras.pack(rules.limit_superweapons);
         source.slots[0].state = 5;
         source.slots[0].name = "Initial Human".into();
         source.slots[0].start_pos = 1;

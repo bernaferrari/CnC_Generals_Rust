@@ -18,7 +18,7 @@ impl FallbackGameInfo {
         record.map_name = config.map.clone();
         record.seed = config.random_seed as i32;
         record.starting_cash = config.rules.starting_cash.max(0) as u32;
-        record.superweapon_restriction = u16::from(config.rules.limit_superweapons);
+        record.superweapon_restriction = config.rules.extras.pack(config.rules.limit_superweapons);
         record.slots = std::array::from_fn(|_| SkirmishSlot::closed());
         Self {
             record,

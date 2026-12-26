@@ -88,17 +88,9 @@ impl Dock {
         -TOP
     }
 
-    /// The vertical power gauge to the left of the radar, the full height
-    /// of the map, like the Red Alert 3 energy column.
-    pub(super) fn power(self) -> [f32; 4] {
-        let side = self.well_h() + self.lift();
-        let w = (self.well_h() * 0.1).clamp(12., 18.).round();
-        [INSET, INSET - self.lift(), w, side]
-    }
-
     pub(super) fn radar(self) -> [f32; 4] {
-        let [px, py, pw, side] = self.power();
-        [px + pw + 5., py, side, side]
+        let side = self.well_h() + self.lift();
+        [INSET, INSET - self.lift(), side, side]
     }
 
     /// The utility keys beside the radar.
@@ -113,12 +105,23 @@ impl Dock {
         (TOP + 6. + self.settle(), 24.)
     }
 
-    /// The money readout, centred in the header.
-    pub(super) fn cash_slot(self) -> [f32; 4] {
+    /// The two things every order spends, side by side in the middle of
+    /// the header: money, then power.
+    fn stocks(self) -> [[f32; 4]; 2] {
         let [tx, _, tw, _] = self.tabs()[0];
         let (y, h) = self.slot_band();
-        let w = (tw * 0.3).clamp(140., 220.).round();
-        [(tx + (tw - w) * 0.5).round(), y, w, h]
+        let cash = (tw * 0.2).clamp(118., 170.).round();
+        let power = (tw * 0.2).clamp(132., 164.).round();
+        let x = (tx + (tw - cash - power - 6.) * 0.5).round();
+        [[x, y, cash, h], [x + cash + 6., y, power, h]]
+    }
+
+    pub(super) fn cash_slot(self) -> [f32; 4] {
+        self.stocks()[0]
+    }
+
+    pub(super) fn power_slot(self) -> [f32; 4] {
+        self.stocks()[1]
     }
 
     /// The general's rank at the end of the header.
@@ -181,7 +184,7 @@ impl Dock {
     pub(super) fn tabs(self) -> [[f32; 4]; 2] {
         let [_, [cx, _, cw, _], [rx, _, rw, _]] = self.pods();
         let settle = self.settle();
-        let slim = if self.orders || self.groups { cw } else { cw.min(300.) };
+        let slim = if self.orders || self.groups { cw } else { cw.min(344.) };
         [
             [(cx + (cw - slim) * 0.5).round(), TOP + settle, slim, 36.],
             [rx, TOP, rw, 36.],
@@ -401,6 +404,10 @@ mod tests {
             for [_, y, _, h] in wells {
                 assert!(y + RAIL_H > 0. && (y + h + dock.margin() - panel_h).abs() < 0.01);
             }
+            for dock in [dock, dock.showing(false, false, false)] {
+                let ([cx, _, cw, _], [px, _, pw, _]) = (dock.cash_slot(), dock.power_slot());
+                assert!(cx >= dock.tabs()[0][0] && cx + cw < px && px + pw < dock.rank_slot()[0], "{width}");
+            }
             // The map is taller than the other screens.
             assert!(r[3] > g[3] * 1.1);
             // The command well hugs its seven columns of cells.
@@ -449,7 +456,7 @@ mod tests {
             // The header settles just above the screen edge, readouts inside.
             let [_, y, _, h] = idle.tabs()[0];
             assert!((y + h + idle.margin() - panel_h).abs() < 0.01);
-            for [_, sy, _, sh] in [idle.cash_slot(), idle.rank_slot()] {
+            for [_, sy, _, sh] in [idle.cash_slot(), idle.power_slot(), idle.rank_slot()] {
                 assert!(sy > y && sy + sh < y + h);
             }
         }

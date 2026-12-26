@@ -658,6 +658,9 @@ impl GameLogic {
         }
     }
 
+    /// What objects reveal has changed without any of them moving.
+    pub(in crate::game_logic) fn look_afresh(&mut self) { self.vision_pass_cache.clear(); }
+
     fn observe_object_vision(&self, object: &Object) -> ObjectVisionObservation {
         let template = object.get_template();
         ObjectVisionObservation {
@@ -668,7 +671,8 @@ impl GameLogic {
                 .or_else(|| self.player_id_for_team(object.team)),
             look_range: object.get_shroud_clearing_range(),
             cover_range: object.shroud_range,
-            reveal_all_range: template.shroud_reveal_to_all_range,
+            reveal_all_range: template.shroud_reveal_to_all_range
+                .max(self.last_bases.reveals(object)).max(self.air_drops.reveals(object.id)),
             reveal_to_all: template.reveal_to_all,
             under_construction: object.status.under_construction,
             blocked: object.contained_by.is_some_and(|id| {

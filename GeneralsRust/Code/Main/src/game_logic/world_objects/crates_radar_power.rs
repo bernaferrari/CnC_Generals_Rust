@@ -287,7 +287,7 @@ impl GameLogic {
         use crate::game_logic::host_money_crate::{HostMoneyCrateRegistry, MONEY_CRATE_PICKUP_AUDIO};
         use crate::game_logic::host_upgrades::UPGRADE_AMERICA_SUPPLY_LINES;
 
-        if crate_id == picker_id {
+        if crate_id == picker_id || self.air_drops.guards(crate_id) {
             return false;
         }
         let Some(entry) = self.host_money_crates.get(crate_id).cloned() else {

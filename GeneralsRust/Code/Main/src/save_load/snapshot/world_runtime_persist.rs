@@ -192,6 +192,13 @@ pub struct WorldRuntimeSnapshot {
     /// Who makes way for whom, and what soldiers under fire have in mind.
     #[serde(default)]
     fieldcraft: crate::game_logic::fieldcraft::Fieldcraft,
+    /// The added skirmish rules of this match and where they stand.
+    #[serde(default)]
+    extras: game_engine::common::system::skirmish_game_info::MatchExtras,
+    #[serde(default)]
+    air_drops: crate::game_logic::air_drops::AirDrops,
+    #[serde(default)]
+    last_bases: crate::game_logic::last_bases::LastBases,
 }
 
 impl Default for WorldRuntimeSnapshot {
@@ -201,6 +208,9 @@ impl Default for WorldRuntimeSnapshot {
             landscape: Default::default(),
             atmosphere: Default::default(),
             fieldcraft: Default::default(),
+            extras: Default::default(),
+            air_drops: Default::default(),
+            last_bases: Default::default(),
             buildable_overrides: Vec::new(),
             show_behind_building_markers: true,
             draw_icon_ui: true,
@@ -370,6 +380,9 @@ fn capture_world_runtime_impl(
     persist.landscape = game_logic.landscape.clone();
     persist.atmosphere = game_logic.atmosphere.clone();
     persist.fieldcraft = game_logic.fieldcraft.clone();
+    persist.extras = game_logic.skirmish_rules().extras;
+    persist.air_drops = game_logic.air_drops.clone();
+    persist.last_bases = game_logic.last_bases.clone();
     game_logic.note_held_up(&mut persist.fieldcraft.room);
     persist.show_behind_building_markers = game_logic.show_behind_building_markers();
     persist.draw_icon_ui = game_logic.get_draw_icon_ui();
@@ -684,6 +697,9 @@ pub(super) fn apply_world_runtime(
     game_logic.landscape.clone_from(&persist.landscape);
     game_logic.atmosphere.clone_from(&persist.atmosphere);
     game_logic.fieldcraft.clone_from(&persist.fieldcraft);
+    game_logic.set_match_extras(persist.extras);
+    game_logic.air_drops.clone_from(&persist.air_drops);
+    game_logic.last_bases.clone_from(&persist.last_bases);
     game_logic.restore_held_up();
     game_logic.set_draw_icon_ui(persist.draw_icon_ui);
     game_logic.set_show_behind_building_markers(persist.show_behind_building_markers);

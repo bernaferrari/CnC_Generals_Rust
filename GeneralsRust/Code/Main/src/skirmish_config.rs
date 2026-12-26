@@ -3,6 +3,7 @@
 //! Previously the skirmish menu only emitted mode/faction/map. This type carries
 //! all eight slots, difficulties, colors, teams, starting positions, and rules.
 
+pub use game_engine::common::system::skirmish_game_info::MatchExtras;
 use crate::ai::AIDifficulty;
 use crate::game_logic::{GameLogic, GameMode, Player, PlayerTemplateIdentity, Team};
 use crate::ui::skirmish_menu::{Faction, GameRules, GameSlot, MAX_SLOTS, PlayerType};
@@ -194,6 +195,8 @@ pub struct GameRulesSnapshot {
     pub allow_tech_buildings: bool,
     pub crates_enabled: bool,
     pub fog_of_war: bool,
+    #[serde(default)]
+    pub extras: MatchExtras,
 }
 
 impl From<&GameRules> for GameRulesSnapshot {
@@ -205,6 +208,7 @@ impl From<&GameRules> for GameRulesSnapshot {
             allow_tech_buildings: r.allow_tech_buildings,
             crates_enabled: r.crates_enabled,
             fog_of_war: r.fog_of_war,
+            extras: MatchExtras::default(),
         }
     }
 }

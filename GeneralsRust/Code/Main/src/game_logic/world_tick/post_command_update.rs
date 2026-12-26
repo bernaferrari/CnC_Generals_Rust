@@ -1482,6 +1482,9 @@ impl GameLogic {
                 let done = self.tick_mood_auto_acquire_with_effects(&armed_ids, ui);
                 self.carry_on("tick_mood_auto_acquire_with_effects", done)?;
             }
+            self.update_last_bases();
+            let done = self.update_air_drops(ui);
+            self.carry_on("update_air_drops", done)?;
             let done = self.tick_fieldcraft(ui);
             self.carry_on("tick_fieldcraft", done)?;
             let done = self.tick_shelters();

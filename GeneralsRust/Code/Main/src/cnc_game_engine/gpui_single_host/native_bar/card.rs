@@ -18,11 +18,12 @@ const QUIET: u32 = 0x93adbaff;
 const HEALTH_H: f32 = 14.;
 const STRIP_H: f32 = 30.;
 
-/// Picture size in a card, given what the bottom needs.
+/// Picture size in a card, given what the bottom needs. The pictures are
+/// sixty pixels wide, and larger than this they turn to mush.
 fn picture_size(width: f32, height: f32, foot: f32) -> (f32, f32) {
-    let h = (height - foot).max(24.);
-    let w = (h * 1.22).min(width * 0.5).floor();
-    (w, h.min(w * 0.9).floor())
+    let h = (height - foot).clamp(24., 52.);
+    let w = (h * 1.25).min(width * 0.35).floor();
+    (w, h.min(w * 0.8).max(21.).floor())
 }
 
 fn inner(layout: &DetailLayout) -> (f32, f32) {
@@ -44,12 +45,17 @@ fn picture(art: Option<gpui::Div>, size: (f32, f32), edge: u32) -> gpui::Div {
         .children(art)
 }
 
-fn artwork(engine: &mut CnCGameEngine, key: Option<&str>, label: &str) -> gpui::Div {
-    let fill = div().absolute().inset_0().flex().items_center().justify_center();
-    match key.and_then(|k| engine.promotion_artwork(k, &mut true)) {
-        Some(art) => fill.child(img(art).size_full().object_fit(ObjectFit::Cover)),
-        None => fill.text_color(rgba(QUIET)).child(compact_label(label)),
-    }
+/// The picture of a thing, if it has one. Nothing stands in for a missing
+/// picture: the words say more than a tile of initials.
+fn artwork(engine: &mut CnCGameEngine, key: Option<&str>) -> Option<gpui::Div> {
+    let art = key.and_then(|k| engine.promotion_artwork(k, &mut true))?;
+    Some(div().absolute().inset_0().child(img(art).size_full().object_fit(ObjectFit::Cover)))
+}
+
+/// A picture that can be clicked needs a face even without one.
+fn face(engine: &mut CnCGameEngine, key: Option<&str>) -> gpui::Div {
+    artwork(engine, key).unwrap_or_else(|| div().absolute().inset_0().flex().items_center().justify_center()
+        .child(gpui_kit::component::Icon::default().path("icons/hammer.svg").size(px(16.)).text_color(rgba(QUIET))))
 }
 
 fn line(text: impl Into<gpui::SharedString>, size: f32, color: u32) -> gpui::Div {
@@ -86,7 +92,7 @@ fn health(hp: f32, max: f32) -> Option<gpui::Div> {
     })
 }
 
-fn compose(detail: gpui::Div, art: AnyElement, words: gpui::Div, foot: Vec<AnyElement>) -> gpui::Div {
+fn compose(detail: gpui::Div, art: Option<AnyElement>, words: gpui::Div, foot: Vec<AnyElement>) -> gpui::Div {
     detail
         .p(px(PAD))
         .gap(px(GAP))
@@ -98,7 +104,7 @@ fn compose(detail: gpui::Div, art: AnyElement, words: gpui::Div, foot: Vec<AnyEl
                 .flex()
                 .items_center()
                 .gap(px(GAP))
-                .child(art)
+                .children(art)
                 .child(words.flex_1().min_w_0().flex().flex_col().gap(px(2.))),
         )
         .children(foot)
@@ -130,7 +136,6 @@ pub(super) fn unit(
     layout: &DetailLayout,
     detail: gpui::Div,
     id: crate::game_logic::ObjectId,
-    name: &str,
     portrait: Option<String>,
 ) -> gpui::Div {
     let Some(((doing, active), rank, hp, max)) = engine.presentation_ro(id).map(|object| {
@@ -146,14 +151,15 @@ pub(super) fn unit(
         return detail;
     };
     let (w, h) = inner(layout);
-    let art = artwork(engine, portrait.as_deref(), name);
+    let art = artwork(engine, portrait.as_deref())
+        .map(|art| picture(Some(art), picture_size(w, h, HEALTH_H + GAP), 0x3c5563ff).into_any_element());
     let words = div()
         .when(!doing.is_empty(), |d| {
             d.child(line(doing, layout.font.min(14.), if active { AMBER } else { PALE }).font_weight(FontWeight::SEMIBOLD))
         })
         .when(!rank.is_empty(), |d| d.child(line(rank, 11., QUIET)));
     let foot = health(hp, max).map(IntoElement::into_any_element).into_iter().collect();
-    compose(detail, picture(Some(art), picture_size(w, h, HEALTH_H + GAP), 0x3c5563ff).into_any_element(), words, foot)
+    compose(detail, art, words, foot)
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -175,14 +181,14 @@ pub(super) fn site(
     let (hp, max) = engine.presentation_ro(builder)
         .map_or((0., 0.), |o| (o.health_current.max(0.), o.health_max));
     let (w, h) = inner(layout);
-    let art = artwork(engine, key.as_deref(), &label).child(production_sweep(progress));
-    let mut frame = picture(Some(art), picture_size(w, h, HEALTH_H + GAP), if rewind.is_some() { 0xf18d74ff } else { AMBER });
-    if let Some(t) = rewind {
-        window.request_animation_frame();
-        frame = frame.opacity(1. - t * t);
-    }
+    if rewind.is_some() { window.request_animation_frame(); }
+    let art = artwork(engine, key.as_deref()).map(|art| {
+        picture(Some(art.child(production_sweep(progress))), picture_size(w, h, HEALTH_H + GAP), if rewind.is_some() { 0xf18d74ff } else { AMBER })
+            .opacity(1. - rewind.map_or(0., |t| t * t))
+            .into_any_element()
+    });
     let words = div()
-        .child(line(label, 12., PALE).font_weight(FontWeight::SEMIBOLD))
+        .child(line(label, 14., PALE).font_weight(FontWeight::SEMIBOLD))
         .map(|d| if rewind.is_some() {
             d.child(line("Cancelled", 12., 0xffb59eff))
         } else if progress <= 0. {
@@ -213,7 +219,7 @@ pub(super) fn site(
             )
         });
     let foot = health(hp, max).map(IntoElement::into_any_element).into_iter().collect();
-    compose(detail, frame.into_any_element(), words, foot)
+    compose(detail, art, words, foot)
 }
 
 pub(super) fn production(
@@ -255,7 +261,7 @@ pub(super) fn production(
     let mut strip = div().flex_none().w_full().h(px(STRIP_H)).flex().gap(px(4.));
     for (index, (slot, upgrade, title, key, count)) in runs.into_iter().enumerate() {
         let active = index == 0;
-        let mut art = artwork(engine, key.as_deref(), &title);
+        let mut art = face(engine, key.as_deref());
         if active { art = art.child(production_sweep(progress)); }
         let hint = HudTip::new(
             title,
@@ -309,7 +315,7 @@ pub(super) fn production(
         if active { main = Some(cell.into_any_element()); } else { strip = strip.child(cell); }
     }
     let words = div()
-        .child(line(first, 12., PALE).font_weight(FontWeight::SEMIBOLD))
+        .child(line(first, 14., PALE).font_weight(FontWeight::SEMIBOLD))
         .child(line(format!("{:.0}%", progress * 100.), 19., AMBER).font_weight(FontWeight::BOLD))
         .child(line(
             if total > 1 { format!("{} waiting", total - 1) } else if upgrade { "Research".into() } else { "Training".to_owned() },
@@ -320,7 +326,7 @@ pub(super) fn production(
     } else {
         health(hp, max).map(IntoElement::into_any_element)
     };
-    compose(detail, main.unwrap_or_else(|| div().into_any_element()), words, foot.into_iter().collect())
+    compose(detail, main, words, foot.into_iter().collect())
 }
 
 #[test]
@@ -328,7 +334,7 @@ fn card_pictures_fit_every_dock() {
     for (w, h) in [(174., 76.), (190., 100.), (240., 140.), (310., 210.)] {
         for foot in [HEALTH_H + GAP, STRIP_H + GAP] {
             let (pw, ph) = picture_size(w, h, foot);
-            assert!(ph >= 21. && ph + foot <= h.max(24. + foot) && pw <= w * 0.5);
+            assert!(ph >= 21. && ph + foot <= h.max(24. + foot) && pw <= w * 0.35 + 1. && ph <= 52.);
         }
     }
 }

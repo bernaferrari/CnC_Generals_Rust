@@ -12,7 +12,7 @@ pub(super) struct HudTip {
     title: String,
     detail: String,
     cost: Option<u32>,
-    status: &'static str,
+    status: gpui::SharedString,
     /// Show the production shortcuts as keycaps: Shift queues five,
     /// right-click cancels one.
     queue_keys: bool,
@@ -23,7 +23,7 @@ impl HudTip {
         Self {
             title,
             detail,
-            status,
+            status: status.into(),
             cost: None,
             queue_keys: false,
         }
@@ -224,7 +224,7 @@ impl Render for HudTip {
                         .line_height(px(17.))
                         .font_weight(FontWeight::SEMIBOLD)
                         .text_color(rgba(0xffc47aff))
-                        .child(self.status),
+                        .child(self.status.clone()),
                 )
             });
         div()
@@ -262,19 +262,45 @@ impl Render for HudTip {
     }
 }
 
+/// What a building does to the power grid, and a warning when the grid
+/// could not carry it.
 fn power_forecast(supply: i32, usage: i32, change: i32) -> String {
+    if change >= 0 { return format!("Gives {change} power"); }
     let spare = i64::from(supply) - i64::from(usage) + i64::from(change);
-    if spare < 0 {
-        format!("Power {change:+} · {} short", -spare)
-    } else {
-        format!("Power {change:+} · {spare} spare")
-    }
+    let uses = format!("Uses {} power", -change);
+    if spare < 0 { format!("{uses}: more than you have") } else { uses }
+}
+
+/// The game's own text ends some descriptions with the power figure. The
+/// line after it says the same better, in any language.
+fn without_power_line(text: &str, change: i32) -> &str {
+    let text = text.trim_end();
+    let (rest, last) = text.rsplit_once('\n').unwrap_or(("", text));
+    let figure = last.trim_end().rsplit(|c: char| !c.is_ascii_digit()).next().unwrap_or("");
+    if last.contains(':') && figure == change.unsigned_abs().to_string() { rest.trim_end() } else { text }
+}
+
+/// The first building still missing before this one can be ordered.
+fn missing_building(frame: &crate::presentation_frame::PresentationFrame, name: &str) -> Option<String> {
+    let label = |name: &str| frame.hud_templates.get(name).map(|t| t.label.as_str());
+    // Every general has his own variant of a building under the same label.
+    let owned = |wanted: &String| frame.objects.iter().any(|o| {
+        !o.destroyed && !o.under_construction && !o.sold && frame.is_owned_by_local(o)
+            && (o.template_name == *wanted || label(&o.template_name).is_some_and(|l| Some(l) == label(wanted)))
+    });
+    frame.hud_templates.get(name)?.needs.iter()
+        .find(|group| !group.iter().any(owned))
+        .and_then(|group| label(&group[0]).filter(|l| !l.is_empty()).map(str::to_owned))
 }
 
 #[test]
-fn power_preview_accounts_for_existing_deficit() {
-    assert_eq!(power_forecast(3, 8, 2), "Power +2 · 3 short");
-    assert_eq!(power_forecast(10, 4, -5), "Power -5 · 1 spare");
+fn power_is_told_once_and_in_plain_words() {
+    assert_eq!(power_forecast(3, 8, 2), "Gives 2 power");
+    assert_eq!(power_forecast(10, 4, -5), "Uses 5 power");
+    assert_eq!(power_forecast(0, 0, -1), "Uses 1 power: more than you have");
+    assert_eq!(without_power_line("Drop-off point\n \nPower Required: 1", -1), "Drop-off point");
+    assert_eq!(without_power_line("Holds 10 men", -1), "Holds 10 men");
+    assert_eq!(without_power_line("Seats: 10", -1), "Seats: 10");
 }
 
 fn tip(engine: &CnCGameEngine, command: &NativeCommand) -> HudTip {
@@ -295,6 +321,7 @@ fn tip(engine: &CnCGameEngine, command: &NativeCommand) -> HudTip {
             .and_then(|t| t.energy)
             .filter(|d| *d != 0)
     {
+        detail.truncate(without_power_line(&detail, delta).len());
         if !detail.is_empty() {
             detail.push('\n');
         }
@@ -304,27 +331,29 @@ fn tip(engine: &CnCGameEngine, command: &NativeCommand) -> HudTip {
             delta,
         ));
     }
-    HudTip {
-        queue_keys: false,
-        title,
-        detail,
-        cost: button
-            .presentation_build_cost
-            .or_else(|| {
-                button
-                    .purchase_cost
-                    .get("Cash")
-                    .and_then(|n| u32::try_from(*n).ok())
-            })
-            .filter(|n| *n > 0),
-        status: match command.availability {
-            CommandAvailability::NotReady => "Recharging",
-            CommandAvailability::CantAfford => "Insufficient funds",
-            CommandAvailability::Restricted => "Unavailable",
-            CommandAvailability::Active => "Active",
-            _ => "",
-        },
-    }
+    let cost = button
+        .presentation_build_cost
+        .or_else(|| {
+            button
+                .purchase_cost
+                .get("Cash")
+                .and_then(|n| u32::try_from(*n).ok())
+        })
+        .filter(|n| *n > 0);
+    let frame = engine.last_presentation_frame.as_ref();
+    let status: gpui::SharedString = match command.availability {
+        CommandAvailability::NotReady => "Recharging".into(),
+        CommandAvailability::CantAfford => {
+            let lacking = cost.zip(frame).map_or(0, |(cost, f)| i64::from(cost) - f.local_supplies as i64);
+            if lacking > 0 { format!("${lacking} more needed").into() } else { "Not enough money".into() }
+        }
+        CommandAvailability::Restricted => frame
+            .and_then(|frame| missing_building(frame, &button.object))
+            .map_or("Not available now".into(), |name| format!("Build first: {name}").into()),
+        CommandAvailability::Active => "Active".into(),
+        _ => "".into(),
+    };
+    HudTip { queue_keys: false, title, detail, cost, status }
 }
 
 fn grid_rect(width: f32, height: f32, slot: usize) -> [f32; 4] {
@@ -466,6 +495,54 @@ pub(super) fn quantity_badge(quantity: usize, active: bool) -> gpui::Div {
         .bg(rgba(0x03111ec4))
         .text_color(rgba(if active { 0xffdc95ff } else { 0xe1f2ffff }))
         .child(quantity.to_string())
+}
+
+/// All the player's unfinished buildings of one kind.
+struct Rising {
+    template: String,
+    count: usize,
+    /// The furthest one, 0 to 1.
+    built: f32,
+    /// Someone is on the way to one of them or at work there.
+    manned: bool,
+}
+
+fn rising_sites(engine: &CnCGameEngine) -> Vec<Rising> {
+    let Some(frame) = engine.last_presentation_frame.as_ref() else { return Vec::new() };
+    let mut rising: Vec<Rising> = Vec::new();
+    for site in frame.objects.iter().filter(|o| {
+        o.under_construction && !o.destroyed && !o.sold && frame.is_owned_by_local(o)
+    }) {
+        let manned = frame.objects.iter().any(|o| {
+            !o.destroyed && o.is_dozer_task_pending && o.dozer_build_target == Some(site.id)
+        });
+        let built = site.construction_percent.clamp(0., 1.);
+        if let Some(same) = rising.iter_mut().find(|r| r.template == site.template_name) {
+            same.count += 1;
+            same.built = same.built.max(built);
+            same.manned |= manned;
+        } else {
+            rising.push(Rising { template: site.template_name.clone(), count: 1, built, manned });
+        }
+    }
+    rising
+}
+
+/// How far a building or unit has come, across the foot of its picture.
+fn progress_words(done: f32, manned: bool) -> gpui::Div {
+    let percent = (100. * done).floor().clamp(0., 99.);
+    div()
+        .absolute()
+        .bottom_0()
+        .left_0()
+        .right_0()
+        .text_center()
+        .text_size(px(12.))
+        .line_height(px(16.))
+        .font_weight(FontWeight::BOLD)
+        .bg(rgba(0x03111ec4))
+        .text_color(rgba(if manned { 0xffdc95ff } else { 0xb8c8d0ff }))
+        .child(if manned { format!("{percent:.0}%") } else { format!("Paused {percent:.0}%") })
 }
 
 pub(super) fn production_sweep(progress: f32) -> impl IntoElement {
@@ -662,9 +739,7 @@ impl GeneralsGpuiHostView {
                 }
             }
         }
-        let construction = side
-            .and_then(|_| super::native_bar::selected_site(engine))
-            .map(|s| (s.template_name.clone(), s.construction_percent));
+        let rising = rising_sites(engine);
         let mut by_slot = [None; 16];
         for command in &commands {
             if let NativeCommandSlot::Grid(i) = command.slot {
@@ -860,18 +935,23 @@ impl GeneralsGpuiHostView {
                 if let Some(fraction) = progress {
                     item = item
                         .child(production_sweep(fraction))
-                        .border_color(rgba(0xffce78ff));
+                        .border_color(rgba(0xffce78ff))
+                        .child(progress_words(fraction, true));
                 }
                 if quantity > 1 {
                     item = item.child(quantity_badge(quantity, progress.is_some()));
                 }
-            } else if let Some((_, fraction)) = construction.as_ref().filter(|(name, _)| {
+            } else if let Some(site) = rising.iter().find(|site| {
                 matches!(command.slot, NativeCommandSlot::Grid(_))
-                    && command.button.object.eq_ignore_ascii_case(name)
+                    && command.button.object.eq_ignore_ascii_case(&site.template)
             }) {
                 item = item
-                    .child(production_sweep(*fraction))
-                    .border_color(rgba(0xffce78ff));
+                    .child(production_sweep(site.built))
+                    .border_color(rgba(if site.manned { 0xffce78ff } else { 0x93adbaff }))
+                    .child(progress_words(site.built, site.manned));
+                if site.count > 1 {
+                    item = item.child(quantity_badge(site.count, site.manned));
+                }
             } else if command.count > 1 {
                 item = item.child(
                     div()

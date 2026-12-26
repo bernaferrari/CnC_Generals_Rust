@@ -1360,6 +1360,7 @@ End
                     allow_tech_buildings: true,
                     crates_enabled: true,
                     fog_of_war: true,
+                    extras: Default::default(),
                 },
                 slots: vec![crate::skirmish_config::SkirmishSlotConfig {
                     slot_index: 0,

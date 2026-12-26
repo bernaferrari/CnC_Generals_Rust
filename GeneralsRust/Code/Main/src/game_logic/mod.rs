@@ -178,6 +178,8 @@ mod landscape;
 mod reactions;
 pub(crate) mod crew;
 pub(crate) mod elements;
+pub(crate) mod air_drops;
+pub(crate) mod last_bases;
 mod elbow_room;
 mod evasion;
 pub(crate) mod faults;

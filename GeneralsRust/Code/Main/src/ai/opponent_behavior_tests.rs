@@ -221,3 +221,38 @@ fn he_buys_what_answers_the_army_he_has_seen() {
     calm.seen = [8_000.0, 0.0, 0.0];
     assert!(calm.wants(&world, rifle) > 4.0 * against_planes);
 }
+
+/// Six men at home, and a crate that is about to land not far away.
+fn crate_nearby(difficulty: AIDifficulty) -> (GameLogic, AIPlayer) {
+    use crate::game_logic::air_drops::{Drop, Prize};
+    let (mut world, _) = world(0);
+    for i in 0..6 {
+        world.create_object_for_player("ChestRifle", AI, Vec3::new(60.0 + 15.0 * i as f32, 0.0, 60.0)).unwrap();
+    }
+    world.frame = 9_000;
+    world.air_drops.live = Some(Drop::at(Vec3::new(200.0, 0.0, 200.0), Prize::Money(3_000), 9_030));
+    let mut ai = opponent(&world);
+    ai.difficulty = difficulty;
+    (world, ai)
+}
+
+fn sent(world: &mut GameLogic, ai: &mut AIPlayer) -> usize {
+    world.frame += 30 - world.frame % 30 + AI * 7;
+    ai.lead_free_army(world);
+    world.host_objects().registered_values().filter(|o| ai.general.party.has(o.id)).count()
+}
+
+#[test]
+fn some_of_the_men_at_home_go_for_a_crate_and_are_free_again_after_it() {
+    let (mut world, mut ai) = crate_nearby(AIDifficulty::Hard);
+    let party = sent(&mut world, &mut ai);
+    assert!((2..6).contains(&party), "not all of them leave: {party}");
+    world.air_drops.live = None;
+    assert_eq!(sent(&mut world, &mut ai), 0);
+}
+
+#[test]
+fn an_easy_opponent_leaves_the_crate_to_the_player() {
+    let (mut world, mut ai) = crate_nearby(AIDifficulty::Easy);
+    assert_eq!(sent(&mut world, &mut ai), 0);
+}

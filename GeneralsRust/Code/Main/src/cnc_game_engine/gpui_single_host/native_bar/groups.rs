@@ -166,7 +166,8 @@ pub(super) fn render_control_groups(
     // the same line as the slots baked into the tab.
     let bottom = side.is_none();
     let tab_x = dock.tabs()[0][0];
-    let [cash_x, band_y, cash_w, band_h] = dock.cash_slot();
+    let [cash_x, band_y, _, band_h] = dock.cash_slot();
+    let [power_x, _, power_w, _] = dock.power_slot();
     let rank_x = dock.rank_slot()[0];
     let lane = |d: gpui::Div, x0: f32, x1: f32| {
         d.absolute()
@@ -192,7 +193,7 @@ pub(super) fn render_control_groups(
             .gap_1()
     };
     let mut extras = if bottom {
-        lane(div(), cash_x + cash_w + 10., rank_x - 10.).justify_end()
+        lane(div(), power_x + power_w + 10., rank_x - 10.).justify_end()
     } else {
         div().flex().gap_1()
     };

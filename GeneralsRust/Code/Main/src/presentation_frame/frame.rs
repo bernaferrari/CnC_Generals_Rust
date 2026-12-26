@@ -218,6 +218,8 @@ pub(crate) struct HudTemplate {
     pub image: Option<String>,
     pub energy: Option<i32>,
     pub seconds: f32,
+    /// Buildings to own first: one of every group.
+    pub needs: Vec<Vec<String>>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -387,6 +389,9 @@ pub struct PresentationFrame {
     /// InGameUI PublicTimer superweapon countdown (local player).
     /// Fail-closed: not full font flash / multi-CC SW map / script hide.
     pub superweapon_timers: Vec<PresentationSuperweaponTimer>,
+    /// Air drops and exposed bases, as everybody hears of them.
+    #[serde(default)]
+    pub notices: super::notices::MatchNotices,
     /// Selected producer CanMake residual cameos (ControlBar HelpBox feed).
     pub can_make_cameos: Vec<PresentationCanMakeCameo>,
     /// A builder at work can be given its next site.

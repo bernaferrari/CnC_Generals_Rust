@@ -3458,6 +3458,7 @@ impl PresentationFrame {
             disabled_only_underpowered,
             receiving_science_player,
             superweapon_timers,
+            notices: super::notices::MatchNotices::read(logic, local_player_id),
             can_make_cameos,
             can_make_producer_id,
             builders_queue: enhanced,

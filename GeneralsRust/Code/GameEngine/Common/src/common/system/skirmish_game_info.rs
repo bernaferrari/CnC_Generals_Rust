@@ -4,6 +4,53 @@
 /// C++ `GameInfo.h` / `NetworkDefs.h`: `MAX_SLOTS = 8`.
 pub const SKIRMISH_MAX_SLOTS: usize = 8;
 
+/// The rules this game adds to a skirmish, each a choice made before the match.
+///
+/// A match record has no room for new rules without breaking every saved replay,
+/// so they travel in the spare bits of its superweapon number. Records written
+/// before these rules existed hold 0 or 1 there and keep playing without them.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(default)]
+pub struct MatchExtras {
+    /// Planes drop contested crates while the match runs.
+    pub air_drops: bool,
+    /// A player down to the last few buildings can no longer hide them.
+    pub reveal_last_bases: bool,
+}
+
+impl MatchExtras {
+    const LIMIT_SUPERWEAPONS: u32 = 1;
+    const AIR_DROPS: u32 = 2;
+    const REVEAL_LAST_BASES: u32 = 4;
+
+    /// What a player gets who never touched the setting.
+    pub const ALL: Self = Self { air_drops: true, reveal_last_bases: true };
+
+    /// The number a match record stores for these rules and the superweapon limit.
+    pub fn pack(self, limit_superweapons: bool) -> u16 {
+        let mut bits = 0;
+        for (on, bit) in [
+            (limit_superweapons, Self::LIMIT_SUPERWEAPONS),
+            (self.air_drops, Self::AIR_DROPS),
+            (self.reveal_last_bases, Self::REVEAL_LAST_BASES),
+        ] {
+            if on { bits |= bit; }
+        }
+        bits as u16
+    }
+
+    /// The superweapon limit and the added rules in a match record's number.
+    pub fn unpack(record: u32) -> (bool, Self) {
+        (
+            record & Self::LIMIT_SUPERWEAPONS != 0,
+            Self {
+                air_drops: record & Self::AIR_DROPS != 0,
+                reveal_last_bases: record & Self::REVEAL_LAST_BASES != 0,
+            },
+        )
+    }
+}
+
 /// One slot of C++ `SkirmishGameInfo::xfer` (GameInfo.cpp:1488-1588).
 #[derive(Clone, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct SkirmishSlot {
@@ -116,5 +163,20 @@ impl Default for SkirmishGameInfo {
             superweapon_restriction: 0,
             starting_cash: 0,
         }
+    }
+}
+
+#[cfg(test)]
+mod extras_tests {
+    use super::MatchExtras;
+
+    #[test]
+    fn every_choice_survives_the_match_record_and_old_records_have_none() {
+        for bits in 0..8 {
+            let (limit, extras) = MatchExtras::unpack(bits);
+            assert_eq!(u32::from(extras.pack(limit)), bits);
+        }
+        assert_eq!(MatchExtras::unpack(1), (true, MatchExtras::default()));
+        assert_eq!(MatchExtras::unpack(6), (false, MatchExtras::ALL));
     }
 }

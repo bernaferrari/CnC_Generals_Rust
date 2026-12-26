@@ -544,11 +544,7 @@ pub(super) fn render_production_queue(
             card = if let Some(image) = image {
                 card.child(img(image).size_full().object_fit(ObjectFit::Cover))
             } else {
-                card.child(
-                    div()
-                        .text_size(px(font.min((cell_h - 2.).max(8.))))
-                        .child(compact_label(&title)),
-                )
+                card.child(plain_name(&title, cell_w))
             };
             if single_run && pending > 1 {
                 card = card.child(

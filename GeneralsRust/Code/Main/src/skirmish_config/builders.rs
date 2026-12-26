@@ -121,6 +121,7 @@ pub(super) fn golden_skirmish_config_with(
             allow_tech_buildings: true,
             crates_enabled: true,
             fog_of_war: true,
+            extras: MatchExtras::default(),
         },
         slots: vec![
             SkirmishSlotConfig {
@@ -393,7 +394,7 @@ pub fn config_from_skirmish_launch_in(
     }
 
     let starting_cash = info.starting_cash as i32;
-    let limit_sw = info.superweapon_restriction != 0;
+    let (limit_sw, extras) = MatchExtras::unpack(u32::from(info.superweapon_restriction));
     let fog = descriptor.fog_of_war;
     let mut info = info.clone();
     // Honor GENERALS_CROWD_SEED for local skirmish launches so the lobby's
@@ -423,6 +424,7 @@ pub fn config_from_skirmish_launch_in(
             allow_tech_buildings: true,
             crates_enabled: true,
             fog_of_war: fog,
+            extras,
         },
         slots,
     })

@@ -6,7 +6,7 @@ use super::super::native_economy::active_producer;
 use super::super::native_side::{Housing, SideHud};
 use super::*;
 use crate::presentation_frame::PresentationFrame;
-use gpui::FontWeight;
+use gpui::{AnimationExt as _, FontWeight};
 
 // Both levels share a scale. Leave headroom for new supply, but keep
 // the demand marker visible even during a complete outage.
@@ -91,6 +91,107 @@ fn power_rail(side: SideHud, supply: i32, demand: i32, tips: bool) -> impl IntoE
         .when(tips, |d| {
             d.tooltip(move |_, cx| cx.new(|_| hint.clone()).into())
         })
+}
+
+/// What the grid has to say, and how loudly.
+#[derive(Debug, PartialEq)]
+enum Grid {
+    Dark,
+    Spare(i32),
+    Full,
+    Short(i32),
+}
+
+impl Grid {
+    fn of(used: i32, supplied: i32) -> Self {
+        match supplied - used {
+            0 if supplied == 0 => Self::Dark,
+            0 => Self::Full,
+            left if left > 0 => Self::Spare(left),
+            missing => Self::Short(-missing),
+        }
+    }
+
+    fn words(&self) -> String {
+        match self {
+            Self::Dark => "No power".into(),
+            Self::Spare(left) => format!("{left} to spare"),
+            Self::Full => "Power used up".into(),
+            Self::Short(missing) => format!("LOW POWER  -{missing}"),
+        }
+    }
+}
+
+/// Power beside the money. The whole field fills as the grid does, and says
+/// what is left to build with. A shortage turns it into a beating alarm.
+fn power_readout([x, y, w, h]: [f32; 4], used: i32, supplied: i32, tips: bool) -> impl IntoElement {
+    let grid = Grid::of(used, supplied);
+    let short = matches!(grid, Grid::Short(_));
+    let (fill, ink) = match grid {
+        Grid::Short(_) => (0xd8321fff, 0xffffffff),
+        Grid::Full => (0xa8741fff, 0xfff1d0ff),
+        Grid::Spare(_) => (0x1f7f62ff, 0xe4fff4ff),
+        Grid::Dark => (0x00000000, 0x93adbaff),
+    };
+    let hint = HudTip::new(
+        match grid {
+            Grid::Short(missing) => format!("{missing} power missing"),
+            _ => grid.words(),
+        },
+        format!("Your buildings use {used} of {supplied}."),
+        if short { "Production is slow and defenses are down: build a power plant" } else { "" },
+    );
+    let share = if supplied > 0 { (used as f32 / supplied as f32).clamp(0., 1.) } else { f32::from(short) };
+    let level = div().absolute().left_0().top_0().bottom_0().w(relative(share)).bg(rgba(fill));
+    let level = if short {
+        level
+            .with_animation(
+                "hud-energy-alarm",
+                gpui::Animation::new(Duration::from_millis(900)).repeat(),
+                |level, t| level.opacity(0.65 + 0.35 * (t * std::f32::consts::TAU).cos()),
+            )
+            .into_any_element()
+    } else {
+        level.into_any_element()
+    };
+    div()
+        .id("hud-energy")
+        .absolute()
+        .left(px(x))
+        .top(px(RAIL_H + y))
+        .w(px(w))
+        .h(px(h))
+        .rounded(px(5.))
+        .overflow_hidden()
+        .bg(rgba(if short { 0x4a120bff } else { 0x0a1a20ff }))
+        .border_1()
+        .border_color(rgba(if short { 0xff8a70ff } else { 0xffffff24 }))
+        .child(level)
+        .child(
+            div()
+                .absolute()
+                .inset_0()
+                .flex()
+                .items_center()
+                .justify_center()
+                .gap(px(5.))
+                .whitespace_nowrap()
+                .text_size(px(14.))
+                .font_weight(FontWeight::BOLD)
+                .text_color(rgba(ink))
+                .child(gpui_kit::component::Icon::default().path("icons/zap.svg").size(px(15.)).text_color(rgba(ink)))
+                .child(grid.words()),
+        )
+        .when(tips, |d| d.tooltip(move |_, cx| cx.new(|_| hint.clone()).into()))
+}
+
+#[test]
+fn power_speaks_of_what_is_left_and_shouts_when_it_runs_out() {
+    assert_eq!(Grid::of(1, 10).words(), "9 to spare");
+    assert_eq!(Grid::of(10, 10), Grid::Full);
+    assert_eq!(Grid::of(13, 10).words(), "LOW POWER  -3");
+    assert_eq!(Grid::of(0, 0), Grid::Dark);
+    assert_eq!(Grid::of(4, 0), Grid::Short(4));
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -357,7 +458,7 @@ pub(super) fn render_bar_chrome(
                 .gap_0()
                 .px(px(6.))
         });
-    let mut energy_column = None;
+    let mut energy = None;
     let mut queued = 0;
     let mut producers = 0;
     let mut furthest = 0_f32;
@@ -430,83 +531,7 @@ pub(super) fn render_bar_chrome(
             ));
         }
         if side.is_none() {
-            // Always-on energy bar, like retail `PowerWindow`: one LED per
-            // segment of capacity. Lit = drawn, dim = spare capacity,
-            // red = demand beyond supply.
-            let used = frame.local_power_consumed;
-            let supplied = frame.local_power_produced;
-            let margin = i64::from(supplied) - i64::from(used);
-            let color = if margin < 0 {
-                0xff6a4dff
-            } else if supplied > 0 && margin == 0 {
-                0xffce75ff
-            } else {
-                0x6fe0b0ff
-            };
-            let hint = HudTip::new(
-                if margin < 0 {
-                    format!("Power shortfall  {}", -margin)
-                } else {
-                    format!("Power available  {margin}")
-                },
-                format!("{used} consumed · {supplied} produced"),
-                if margin < 0 {
-                    "Low power: production and defenses slow down"
-                } else {
-                    ""
-                },
-            );
-            // One quiet column beside the radar, filled from the bottom:
-            // bright = drawn, soft = spare capacity, red = demand beyond
-            // supply.
-            let [gx, gy, gw, gh] = dock.power();
-            let pad = 1.;
-            let bolt = (gw - 2.).min(12.);
-            let most = used.max(supplied).max(1) as f32;
-            let fill = |part: i32, tint: u32| {
-                div()
-                    .absolute()
-                    .bottom_0()
-                    .left_0()
-                    .w_full()
-                    .h(relative((part as f32 / most).clamp(0., 1.)))
-                    .rounded(px(3.))
-                    .bg(rgba(tint))
-            };
-            let column = div()
-                .relative()
-                .flex_1()
-                .w(px(6.))
-                .overflow_hidden()
-                .rounded(px(3.))
-                .bg(rgba(0xffffff14))
-                .child(fill(used, 0xff5a45ff))
-                .child(fill(supplied, 0x2f6b52ff))
-                .child(fill(used.min(supplied), color));
-            energy_column = Some(
-                div()
-                    .id("hud-energy")
-                    .absolute()
-                    .left(px(gx + 2.))
-                    .top(px(RAIL_H + gy + pad))
-                    .w(px(gw - 4.))
-                    .h(px(gh - 2. * pad))
-                    .flex()
-                    .flex_col()
-                    .justify_between()
-                    .items_center()
-                    .gap(px(4.))
-                    .child(column)
-                    .child(
-                        gpui_kit::component::Icon::default()
-                            .path("icons/zap.svg")
-                            .size(px(bolt))
-                            .text_color(rgba(color)),
-                    )
-                    .when(tips, |b| {
-                        b.tooltip(move |_, cx| cx.new(|_| hint.clone()).into())
-                    }),
-            );
+            energy = Some(power_readout(dock.power_slot(), frame.local_power_consumed, frame.local_power_produced, tips).into_any_element());
         }
         let rank = button(
             "hud-rank",
@@ -859,7 +884,7 @@ pub(super) fn render_bar_chrome(
         strip
             .children(slot_cash)
             .when(!replay, |d| d.child(rank))
-            .children(energy_column)
+            .children(energy)
             .child(keys)
             .when(!replay && dock.card, |d| d.child(plaque))
     };

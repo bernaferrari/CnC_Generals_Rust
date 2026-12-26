@@ -831,7 +831,8 @@ pub(super) fn map_winit_cursor(icon: Option<winit::window::CursorIcon>) -> gpui:
     use winit::window::CursorIcon;
     match icon {
         Some(CursorIcon::Crosshair) => gpui::CursorStyle::Crosshair,
-        Some(CursorIcon::Pointer) => gpui::CursorStyle::PointingHand,
+        // A task on the thing under the pointer: the label beside it says which.
+        Some(CursorIcon::Pointer | CursorIcon::Progress | CursorIcon::Copy) => gpui::CursorStyle::PointingHand,
         Some(CursorIcon::NotAllowed | CursorIcon::NoDrop) => gpui::CursorStyle::OperationNotAllowed,
         Some(CursorIcon::AllScroll | CursorIcon::Move) => gpui::CursorStyle::OpenHand,
         Some(CursorIcon::Grabbing) => gpui::CursorStyle::ClosedHand,

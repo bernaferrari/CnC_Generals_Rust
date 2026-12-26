@@ -341,7 +341,8 @@ impl SavedSkirmishAdmission {
         }
         let mut rules = GameRulesSnapshot::default_rules();
         rules.starting_cash = info.starting_cash as i32;
-        rules.limit_superweapons = info.superweapon_restriction != 0;
+        (rules.limit_superweapons, rules.extras) =
+            MatchExtras::unpack(u32::from(info.superweapon_restriction));
         rules.fog_of_war =
             with_receiving_multiplayer(multiplayer, |settings| settings.is_shroud_in_multiplayer);
         let result = Self {
@@ -468,7 +469,8 @@ impl SavedSkirmishAdmission {
             }
             if info.seed as u32 != self.config.random_seed
                 || info.starting_cash != self.config.rules.starting_cash as u32
-                || (info.superweapon_restriction != 0) != self.config.rules.limit_superweapons
+                || MatchExtras::unpack(u32::from(info.superweapon_restriction))
+                    != (self.config.rules.limit_superweapons, self.config.rules.extras)
             {
                 return Err("original GameInfo disagrees with saved initial rules".into());
             }
@@ -672,7 +674,7 @@ mod tests {
                 source.map_name = config.map.clone();
                 source.seed = config.random_seed as i32;
                 source.starting_cash = config.rules.starting_cash as u32;
-                source.superweapon_restriction = u16::from(config.rules.limit_superweapons);
+                source.superweapon_restriction = config.rules.extras.pack(config.rules.limit_superweapons);
                 for slot in &config.slots {
                     let raw = &mut source.slots[slot.slot_index];
                     raw.state = 5;

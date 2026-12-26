@@ -49,6 +49,7 @@ mod live_draw_source_tests;
 mod money_audio_owner_tests;
 #[cfg(test)]
 mod object_status_owner_tests;
+pub(crate) mod notices;
 mod native_factory_source;
 mod particles;
 mod projectile;

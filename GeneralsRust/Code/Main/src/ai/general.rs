@@ -21,7 +21,7 @@ const RESTLESS: usize = 36;
 /// A moving enemy is somewhere else by then.
 const STALE: u32 = 40 * 30;
 /// Who takes part in a fight around a point.
-const FIGHT: f32 = 300.;
+pub(super) const FIGHT: f32 = 300.;
 
 #[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 struct Sighting { at: Vec3, seen: u32, power: f32, value: f32, stands: bool, #[serde(default)] arm: usize }
@@ -70,13 +70,16 @@ pub(crate) struct General {
     /// What kind of war he wants to fight.
     #[serde(default)]
     pub(super) strategy: super::strategy::Strategy,
+    /// Out for a crate, and not to be counted on until then.
+    #[serde(default)]
+    pub(super) party: super::drop_party::DropParty,
     /// Where those who comb the map for the last buildings go next.
     #[serde(default)]
     combed: u32,
 }
 
 /// How well he plays. None of it is money or sight he should not have.
-struct Skill { first_wave: usize, last_wave: usize, nerve: f32, odds: f32, wing: usize, scouts: bool }
+pub(super) struct Skill { first_wave: usize, last_wave: usize, pub(super) nerve: f32, pub(super) odds: f32, wing: usize, pub(super) scouts: bool }
 
 fn skill(difficulty: AIDifficulty) -> Skill {
     match difficulty {
@@ -88,7 +91,10 @@ fn skill(difficulty: AIDifficulty) -> Skill {
 
 /// Somebody who can fight, as the general counts him.
 #[derive(Clone, Copy)]
-struct Fighter { id: ObjectId, at: Vec3, power: f32, speed: f32, cost: u32, idle: bool, fighting: bool, free: bool, flies: bool, armed: bool }
+pub(super) struct Fighter {
+    pub(super) id: ObjectId, pub(super) at: Vec3, pub(super) power: f32, pub(super) speed: f32, cost: u32,
+    pub(super) idle: bool, pub(super) fighting: bool, pub(super) free: bool, pub(super) flies: bool, armed: bool,
+}
 
 /// What he is worth in a fight: his price, by how much of him is left.
 fn power(o: &Object) -> f32 {
@@ -111,7 +117,7 @@ fn value(o: &Object) -> f32 {
     else { 0.9 }
 }
 
-fn flat(a: Vec3, b: Vec3) -> f32 { Vec2::new(a.x - b.x, a.z - b.z).length() }
+pub(super) fn flat(a: Vec3, b: Vec3) -> f32 { Vec2::new(a.x - b.x, a.z - b.z).length() }
 
 impl General {
     #[cfg(test)]
@@ -120,7 +126,18 @@ impl General {
     #[cfg(test)]
     pub(super) fn falls_back(&self) -> bool { matches!(self.plan, Plan::FallBack { .. }) }
 
-    fn threat(&self, at: Vec3, reach: f32, now: u32) -> f32 {
+    pub(super) fn marches_on(&self, id: ObjectId) -> bool { self.force.contains(&id) }
+
+    pub(super) fn scouts(&self, id: ObjectId) -> bool { self.scout.is_some_and(|s| s.0 == id) }
+
+    /// Somebody else commands him now.
+    pub(super) fn release(&mut self, id: ObjectId) {
+        self.force.remove(&id);
+        self.halted.remove(&id);
+        self.posted.remove(&id);
+    }
+
+    pub(super) fn threat(&self, at: Vec3, reach: f32, now: u32) -> f32 {
         self.sightings.values().filter(|s| (s.stands || now < s.seen + STALE) && flat(s.at, at) < reach).map(|s| s.power).sum()
     }
 
@@ -156,7 +173,7 @@ impl General {
     }
 
     /// Fresh enemies around a point, and where the strongest of them is.
-    fn in_sight(&self, at: Vec3, reach: f32, now: u32) -> (f32, Option<Vec3>) {
+    pub(super) fn in_sight(&self, at: Vec3, reach: f32, now: u32) -> (f32, Option<Vec3>) {
         let mut near: Vec<_> = self.sightings.values().filter(|s| s.seen == now && s.power > 0. && flat(s.at, at) < reach).collect();
         near.sort_by(|a, b| b.power.total_cmp(&a.power));
         (near.iter().map(|s| s.power).sum(), near.first().map(|s| s.at))
@@ -168,7 +185,7 @@ impl AIPlayer {
         // Players take turns, so their reviews never land on the same frame.
         if world.frame % REVIEW != self.player_id * 7 % REVIEW { return; }
         self.take_command(world);
-        let army = self.muster(world);
+        let mut army = self.muster(world);
         let homes = self.look_around(world);
         let mut skill = skill(self.difficulty);
         if world.motion_rules.enhanced() {
@@ -193,6 +210,7 @@ impl AIPlayer {
             .is_some_and(|enemy| world.get_player(enemy).is_some_and(|player| player.is_alive));
         if !enemy_lives { return; }
         if skill.scouts { self.send_scout(world, &army); }
+        self.contest_drop(world, &mut army, &skill);
         self.defend(world, &army, &homes);
         self.advance(world, &army, &skill);
         self.comb_the_map(world, &army);
@@ -263,7 +281,7 @@ impl AIPlayer {
     }
 
     /// Where the army assembles: on the enemy's side of the base.
-    fn assembly_area(&self, world: &GameLogic) -> Vec3 {
+    pub(super) fn assembly_area(&self, world: &GameLogic) -> Vec3 {
         let enemy = self.enemy_player_id.map_or(Vec3::ZERO, |id| self.find_enemy_base_center(world, id));
         let way = Vec2::new(enemy.x - self.base_center.x, enemy.z - self.base_center.z).normalize_or_zero();
         let out = self.base_radius.clamp(120., 300.) + 60.;
@@ -289,7 +307,7 @@ impl AIPlayer {
         }
     }
 
-    fn order_attack_move(&mut self, world: &mut GameLogic, units: &[ObjectId], to: Vec3) {
+    pub(super) fn order_attack_move(&mut self, world: &mut GameLogic, units: &[ObjectId], to: Vec3) {
         if units.is_empty() { return; }
         let player = self.player_id;
         if let Err(error) = crate::command_executor::CommandExecutor::new(world, player).execute_attack_move(units, to, -1) {
@@ -298,7 +316,7 @@ impl AIPlayer {
         self.activity_count = self.activity_count.saturating_add(1);
     }
 
-    fn order_move(&mut self, world: &mut GameLogic, units: &[ObjectId], to: Vec3) {
+    pub(super) fn order_move(&mut self, world: &mut GameLogic, units: &[ObjectId], to: Vec3) {
         if units.is_empty() { return; }
         let player = self.player_id;
         if let Err(error) = crate::command_executor::CommandExecutor::new(world, player).execute_move(units, to) {

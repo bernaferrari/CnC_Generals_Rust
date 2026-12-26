@@ -20,7 +20,7 @@ impl GameLogic {
         let Some(crate_object) = self.objects.get(&crate_id) else {
             return Ok(false);
         };
-        if crate_object.status.destroyed || crate_object.status.no_collisions {
+        if crate_object.status.destroyed || crate_object.status.no_collisions || self.air_drops.guards(crate_id) {
             return Ok(false);
         }
         let Some(picker) = self.objects.get(&picker_id) else {

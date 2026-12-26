@@ -190,7 +190,7 @@ fn button(id: &str, text: &str, selected: Option<bool>, enabled: bool) -> MenuCo
         selected,
         enabled,
         alternate: None,
-        checkbox: id.ends_with("CheckboxLimitSuperweapons"),
+        checkbox: id.contains(":Checkbox"),
     }
 }
 
@@ -559,6 +559,18 @@ impl Setup {
                 "SkirmishGameOptionsMenu.wnd:CheckboxLimitSuperweapons",
                 "Limit superweapons",
                 Some(lobby.get_superweapon_restriction() != 0),
+                true,
+            ),
+            button(
+                "SkirmishGameOptionsMenu.wnd:CheckboxAirDrops",
+                "Contested air drops",
+                Some(lobby.extras().air_drops),
+                true,
+            ),
+            button(
+                "SkirmishGameOptionsMenu.wnd:CheckboxRevealLastBases",
+                "Reveal last bases",
+                Some(lobby.extras().reveal_last_bases),
                 true,
             ),
             button("SkirmishGameOptionsMenu.wnd:ButtonBack", "Back", None, true),
@@ -992,6 +1004,16 @@ impl CnCGameEngine {
                     .set_superweapon_restriction(u16::from(
                         lobby.get_superweapon_restriction() == 0,
                     )),
+                "SkirmishGameOptionsMenu.wnd:CheckboxAirDrops" => {
+                    let mut extras = lobby.extras();
+                    extras.air_drops = !extras.air_drops;
+                    lobby.set_extras(extras);
+                }
+                "SkirmishGameOptionsMenu.wnd:CheckboxRevealLastBases" => {
+                    let mut extras = lobby.extras();
+                    extras.reveal_last_bases = !extras.reveal_last_bases;
+                    lobby.set_extras(extras);
+                }
                 "SkirmishGameOptionsMenu.wnd:ButtonStart" => {
                     let Some(map) = setup.map(setup.active) else {
                         return Ok(false);

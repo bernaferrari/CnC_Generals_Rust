@@ -202,6 +202,27 @@ impl ThingTemplate {
         Ok(())
     }
 
+    /// Template names to own before this one: any one of every group.
+    #[cfg(gpui_menu_native)]
+    pub(crate) fn required_buildings(&self) -> Vec<Vec<String>> {
+        let mut groups: Vec<Vec<String>> = Vec::new();
+        for prereq in &self.production_prerequisites {
+            for (i, unit) in prereq.get_unit_prereqs().iter().enumerate() {
+                let name = if unit.name.is_empty() {
+                    unit.unit.and_then(|handle| self.prerequisite_definitions.template_name(handle)).unwrap_or_default()
+                } else {
+                    &unit.name
+                };
+                if name.is_empty() { continue; }
+                match groups.last_mut() {
+                    Some(group) if i > 0 && unit.flags.has_or_with_prev() => group.push(name.to_owned()),
+                    _ => groups.push(vec![name.to_owned()]),
+                }
+            }
+        }
+        groups
+    }
+
     pub(crate) fn prerequisites_satisfied(&self, world: &GameLogic, player: &Player) -> bool {
         self.prerequisites_with_counts(world, player, None)
     }

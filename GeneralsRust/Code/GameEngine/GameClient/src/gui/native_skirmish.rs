@@ -80,6 +80,7 @@ pub fn open(owner: &WindowManagerOwner, cache: &Arc<Mutex<MapCache>>) {
         }
         lobby.set_starting_cash(prefs.get_starting_cash());
         lobby.set_superweapon_restriction(u16::from(prefs.get_superweapon_restricted()));
+        lobby.set_extras(prefs.get_match_extras());
         if let Some(meta) = meta {
             lobby.set_map_crc(meta.crc);
             lobby.set_map_size(meta.filesize);
@@ -122,6 +123,7 @@ pub fn save_preferences(setup: &super::skirmish_setup::SkirmishSetup) {
     }
     prefs.set_starting_cash(lobby.get_starting_cash());
     prefs.set_superweapon_restricted(lobby.get_superweapon_restriction() != 0);
+    prefs.set_match_extras(lobby.extras());
     prefs.set_preferred_map(lobby.get_map().to_owned());
     prefs.set_lobby_slots(&lobby.preferences());
     prefs.set_use_system_map_dir(setup.use_system_maps());

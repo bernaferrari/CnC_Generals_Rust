@@ -435,6 +435,7 @@ pub(super) fn admit_resolved_slots(
         config.rules.allow_tech_buildings,
         config.rules.game_speed,
     );
+    logic.set_match_extras(config.rules.extras);
 
     // C++ startNewGame: ReplayObserver + MultiplayerScripts.scb when numTeams > 1.
     if let Some(settings) = multiplayer {

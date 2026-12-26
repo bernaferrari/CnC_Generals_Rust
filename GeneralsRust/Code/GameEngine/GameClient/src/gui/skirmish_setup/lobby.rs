@@ -1,4 +1,5 @@
 //! The receiving client's offline options lobby and its C++ v4 snapshot.
+use game_engine::common::system::skirmish_game_info::MatchExtras;
 use game_engine::System::{CHALLENGE_MAX_SLOTS, ChallengeGameInfoXfer, ChallengeSlotXfer};
 use serde::{Deserialize, Serialize};
 #[cfg(not(target_arch = "wasm32"))]
@@ -223,6 +224,7 @@ pub struct SkirmishLobby {
     local_ip: u32,
     starting_cash: u32,
     superweapon_restriction: u16,
+    extras: MatchExtras,
     old_factions_only: bool,
     in_game: bool,
     in_progress: bool,
@@ -251,6 +253,7 @@ impl Default for SkirmishLobby {
             local_ip: 0,
             starting_cash: default_starting_cash,
             superweapon_restriction: 0,
+            extras: MatchExtras::default(),
             old_factions_only: false,
             in_game: false,
             in_progress: false,
@@ -385,6 +388,14 @@ impl SkirmishLobby {
         self.superweapon_restriction = restriction;
     }
 
+    pub fn extras(&self) -> MatchExtras {
+        self.extras
+    }
+
+    pub fn set_extras(&mut self, extras: MatchExtras) {
+        self.extras = extras;
+    }
+
     pub fn old_factions_only(&self) -> bool {
         self.old_factions_only
     }
@@ -516,7 +527,7 @@ impl SkirmishLobby {
             map_size: self.map_size,
             map_mask: self.map_mask,
             seed: self.seed,
-            superweapon_restriction: self.superweapon_restriction,
+            superweapon_restriction: self.extras.pack(self.superweapon_restriction != 0),
             starting_cash: self.starting_cash,
         }
     }
@@ -541,7 +552,7 @@ impl SkirmishLobby {
         info.map_crc = self.map_crc;
         info.map_size = self.map_size;
         info.map_contents_mask = self.map_mask as u32;
-        info.superweapon_restriction = u32::from(self.superweapon_restriction);
+        info.superweapon_restriction = u32::from(self.extras.pack(self.superweapon_restriction != 0));
         info.starting_cash = self.starting_cash;
         info.old_factions_only = self.old_factions_only;
 

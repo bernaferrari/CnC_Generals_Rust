@@ -103,6 +103,7 @@ fn config_from_recorded_info_in(
             ai_difficulty: ai.map(|(difficulty, _)| difficulty.into()),
         });
     }
+    let (limit_superweapons, extras) = MatchExtras::unpack(info.superweapon_restriction);
     Ok(Some(SkirmishMatchConfig {
         // A header is not a complete original saved GameInfo v4 record.
         source_game_info: None,
@@ -113,10 +114,11 @@ fn config_from_recorded_info_in(
         rules: GameRulesSnapshot {
             starting_cash: info.starting_cash as i32,
             game_speed: 1.0,
-            limit_superweapons: info.superweapon_restriction != 0,
+            limit_superweapons,
             allow_tech_buildings: true,
             crates_enabled: true,
             fog_of_war: multiplayer.is_shroud_in_multiplayer,
+            extras,
         },
         slots,
     }))
@@ -184,7 +186,7 @@ pub(crate) fn recording_info(
     info.map = config.map.clone();
     info.seed = config.random_seed;
     info.starting_cash = config.rules.starting_cash as u32;
-    info.superweapon_restriction = u32::from(config.rules.limit_superweapons);
+    info.superweapon_restriction = u32::from(config.rules.extras.pack(config.rules.limit_superweapons));
     info.old_factions_only = config.old_factions_only;
     if let Some(source) = &admission.source {
         info.crc_interval = source.crc_interval as u32;

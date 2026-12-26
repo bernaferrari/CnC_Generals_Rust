@@ -99,13 +99,16 @@ pub(super) fn readable_template(name: &str) -> String {
     text
 }
 
-fn compact_label(label: &str) -> String {
-    label
-        .split_whitespace()
-        .filter_map(|word| word.chars().next())
-        .take(2)
-        .collect::<String>()
-        .to_uppercase()
+/// Small text that fits a cell without a picture, wrapped at the words.
+fn plain_name(label: &str, width: f32) -> gpui::Div {
+    let longest = label.split_whitespace().map(|word| word.chars().count()).max().unwrap_or(1).max(4);
+    div()
+        .w_full()
+        .px(px(2.))
+        .text_center()
+        .text_size(px(((width - 4.) / (0.62 * longest as f32)).clamp(8., 12.)))
+        .line_height(relative(1.1))
+        .child(label.to_string())
 }
 
 pub(super) fn formatted_supplies(value: u64) -> String {
@@ -313,7 +316,7 @@ impl GeneralsGpuiHostView {
                         engine, &detail_layout, detail, id, name, site, window, cx,
                     ),
                     None if side.is_none() && show_queue => card::production(engine, &detail_layout, detail, id, cx),
-                    None if side.is_none() => card::unit(engine, &detail_layout, detail, id, &name, portrait),
+                    None if side.is_none() => card::unit(engine, &detail_layout, detail, id, portrait),
                     None if show_queue => production::render_production_queue(
                         engine, &detail_layout, detail, id, name, portrait, show_queue, cx,
                     ),
@@ -338,7 +341,6 @@ mod tests {
 
     #[test]
     fn hud_labels_and_prices_stay_readable_without_art() {
-        assert_eq!(compact_label("Power Plant"), "PP");
         assert_eq!(readable_template("CommandCenter"), "Command Center");
         assert_eq!(formatted_supplies(0), "$0");
         assert_eq!(formatted_supplies(900), "$900");

@@ -1377,7 +1377,7 @@ impl GameLogic {
     }
 
     /// Ensure residual SupplyDropZoneCrate template for cargo DeliverPayload path.
-    pub(in super::super) fn ensure_supply_drop_crate_template(&mut self) {
+    pub(in crate::game_logic) fn ensure_supply_drop_crate_template(&mut self) {
         use crate::game_logic::host_deliver_payload::SUPPLY_DROP_PAYLOAD_RESIDUAL_TEMPLATE;
         if self
             .templates

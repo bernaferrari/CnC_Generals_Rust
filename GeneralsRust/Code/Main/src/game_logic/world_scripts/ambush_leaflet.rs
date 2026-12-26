@@ -1210,7 +1210,16 @@ impl GameLogic {
             limit_superweapons,
             allow_tech_buildings,
             game_speed: game_speed.clamp(0.1, 4.0),
+            extras: self.skirmish_rules.extras,
         };
+    }
+
+    /// Turn the added skirmish rules on or off for this match.
+    pub fn set_match_extras(
+        &mut self,
+        extras: game_engine::common::system::skirmish_game_info::MatchExtras,
+    ) {
+        self.skirmish_rules.extras = extras;
     }
 
     /// Read-only skirmish rules snapshot.

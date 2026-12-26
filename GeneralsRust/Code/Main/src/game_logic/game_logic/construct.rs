@@ -196,6 +196,8 @@ impl GameLogic {
             next_weapon_discharge_sequence: 1,
             crews: Default::default(),
             fieldcraft: Default::default(),
+            air_drops: Default::default(),
+            last_bases: Default::default(),
             parked_hulls: Vec::new(),
             faults: Default::default(),
             hazard_hum: Default::default(),
@@ -1006,6 +1008,8 @@ impl GameLogic {
         self.weapon_discharge_log.clear();
         self.crews.clear();
         self.fieldcraft.clear();
+        self.air_drops = Default::default();
+        self.last_bases = Default::default();
         self.hazard_hum.clear();
         self.rounds.clear();
         self.falling.clear();

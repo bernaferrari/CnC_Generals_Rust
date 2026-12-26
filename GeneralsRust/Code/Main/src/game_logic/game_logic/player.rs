@@ -2025,6 +2025,7 @@ pub struct SkirmishRulesState {
     pub limit_superweapons: bool,
     pub allow_tech_buildings: bool,
     pub game_speed: f32,
+    pub extras: game_engine::common::system::skirmish_game_info::MatchExtras,
 }
 
 impl Default for SkirmishRulesState {
@@ -2037,6 +2038,7 @@ impl Default for SkirmishRulesState {
             limit_superweapons: false,
             allow_tech_buildings: true,
             game_speed: 1.0,
+            extras: Default::default(),
         }
     }
 }

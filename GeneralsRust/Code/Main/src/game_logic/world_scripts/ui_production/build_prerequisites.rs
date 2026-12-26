@@ -520,6 +520,7 @@ impl GameLogic {
                     image: self.planned_cameo(name),
                     energy: t.energy_production,
                     seconds: t.build_time,
+                    needs: t.required_buildings(),
                 };
                 (name.clone(), data)
             }).collect::<std::collections::HashMap<_, _>>().into(),

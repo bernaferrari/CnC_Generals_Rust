@@ -1,5 +1,6 @@
 //! Skirmish preference storage (Skirmish.ini).
 
+use game_engine::common::system::skirmish_game_info::MatchExtras;
 use super::skirmish_setup::{LobbyPreferences, PLAYERTEMPLATE_MIN, PLAYERTEMPLATE_RANDOM};
 use crate::map_util::{MapCache, get_map_cache_manager};
 use game_engine::common::ini::get_global_data;
@@ -16,6 +17,8 @@ const COLOR_KEY: &str = "Color";
 const PLAYER_TEMPLATE_KEY: &str = "PlayerTemplate";
 const USE_SYSTEM_MAP_DIR_KEY: &str = "UseSystemMapDir";
 const MAP_KEY: &str = "Map";
+const AIR_DROPS_KEY: &str = "AirDrops";
+const REVEAL_LAST_BASES_KEY: &str = "RevealLastBases";
 const SUPERWEAPON_RESTRICTION_KEY: &str = "SuperweaponRestrict";
 const STARTING_CASH_KEY: &str = "StartingCash";
 
@@ -196,6 +199,18 @@ impl SkirmishPreferences {
             SUPERWEAPON_RESTRICTION_KEY.to_string(),
             if value { "yes" } else { "no" }.to_string(),
         );
+    }
+
+    /// The added rules start switched on; only a written "no" turns one off.
+    pub fn get_match_extras(&self) -> MatchExtras {
+        let on = |key| self.data.get(key).is_none_or(|value| !value.eq_ignore_ascii_case("no"));
+        MatchExtras { air_drops: on(AIR_DROPS_KEY), reveal_last_bases: on(REVEAL_LAST_BASES_KEY) }
+    }
+
+    pub fn set_match_extras(&mut self, extras: MatchExtras) {
+        for (key, on) in [(AIR_DROPS_KEY, extras.air_drops), (REVEAL_LAST_BASES_KEY, extras.reveal_last_bases)] {
+            self.data.insert(key.to_string(), if on { "yes" } else { "no" }.to_string());
+        }
     }
 
     pub fn get_starting_cash(&self) -> u32 {

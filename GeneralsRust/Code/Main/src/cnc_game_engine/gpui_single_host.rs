@@ -16,6 +16,8 @@ mod native_briefing;
 mod native_commands;
 mod native_dock;
 mod native_economy;
+mod native_notices;
+mod native_pointer;
 mod native_promotions;
 mod native_radar;
 mod native_side;
@@ -99,6 +101,10 @@ struct GeneralsGpuiHostView {
     // Hold the translated identity until key-up, including across modifier changes.
     translated: std::collections::HashMap<String, Option<(PhysicalKey, Key)>>,
     last_cursor: gpui::CursorStyle,
+    /// The pointer is over the battlefield, not over a panel.
+    pointer_on_field: bool,
+    /// What the pointer rests on, as last seen between two steps of the match.
+    pointer_target: std::cell::Cell<Option<crate::game_logic::ObjectId>>,
     init_error: Option<String>,
     _activation_sub: Option<gpui::Subscription>,
 }
@@ -267,7 +273,7 @@ impl GeneralsGpuiHostView {
             cancelled_site: None,
             hand: host_input::HandTool::default(),
             translated: Default::default(),
-            last_cursor: gpui::CursorStyle::Arrow,
+            last_cursor: gpui::CursorStyle::Arrow, pointer_on_field: false, pointer_target: Default::default(),
             init_error: None,
             _activation_sub: Some(activation_sub),
         })
@@ -393,7 +399,7 @@ pub fn run_cnc_game_in_gpui(
                                     cancelled_site: None,
                                     hand: host_input::HandTool::default(),
                                     translated: Default::default(),
-                                    last_cursor: gpui::CursorStyle::Arrow,
+                                    last_cursor: gpui::CursorStyle::Arrow, pointer_on_field: false, pointer_target: Default::default(),
                                     init_error: Some(err),
                                     _activation_sub: None,
                                 }

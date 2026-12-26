@@ -310,6 +310,10 @@ pub struct GameLogic {
     pub(in crate::game_logic) crews: crate::game_logic::crew::Crews,
     /// What each soldier in a fight is up to. Passing state, never saved.
     pub(crate) fieldcraft: crate::game_logic::fieldcraft::Fieldcraft,
+    /// Crates from the sky, and who holds the ground around them.
+    pub(crate) air_drops: crate::game_logic::air_drops::AirDrops,
+    /// Players too weak to keep their last buildings hidden.
+    pub(crate) last_bases: crate::game_logic::last_bases::LastBases,
     /// Standing hulls the last batch of routes went around: middle, heading, half size.
     /// Later routes still go around them, so a saved game keeps them.
     pub(crate) parked_hulls: Vec<[glam::Vec2; 3]>,

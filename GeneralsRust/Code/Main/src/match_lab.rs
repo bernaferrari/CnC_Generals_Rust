@@ -9,7 +9,7 @@
 
 use crate::game_logic::{GameLogic, KindOf};
 use crate::parallel_harness::{HARNESS_THREAD_STACK, RetailWorldDefinitions, panic_message};
-use crate::skirmish_config::{SkirmishPlayerTemplateSelection, apply_skirmish_config};
+use crate::skirmish_config::{MatchExtras, SkirmishPlayerTemplateSelection, apply_skirmish_config};
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write;
 use std::time::Instant;
@@ -77,6 +77,9 @@ fn play(definitions: &RetailWorldDefinitions, map: &str, kind: (&'static str, &'
     let pair = if seed.is_multiple_of(2) { (kind.1, kind.0) } else { kind };
     let mut config = definitions.skirmish_config(map);
     config.random_seed = seed;
+    // `LAB_EXTRAS=0` plays without air drops and without laying the last bases open.
+    let (_, extras) = MatchExtras::unpack(std::env::var("LAB_EXTRAS").ok().and_then(|n| n.parse().ok()).unwrap_or(6));
+    config.rules.extras = extras;
     for (slot, faction) in config.slots.iter_mut().zip([pair.0, pair.1]) {
         slot.is_human = false;
         slot.ai_difficulty = Some("Hard".into());
@@ -104,6 +107,7 @@ fn play(definitions: &RetailWorldDefinitions, map: &str, kind: (&'static str, &'
     let (mut spent, mut worst) = (0f64, 0f64);
     let mut purse = [u32::MAX; 2];
     let mut quiet = String::new();
+    let (mut drop_seen, mut cornered) = ((None, None), Vec::new());
     let mut raised = [Raised::default(), Raised::default()];
     let mut outcome = Outcome { pair: kind, winner: None, minutes: f64::from(minutes), report: String::new() };
     for tick in 1..=minutes * TICKS_PER_MINUTE {
@@ -128,6 +132,15 @@ fn play(definitions: &RetailWorldDefinitions, map: &str, kind: (&'static str, &'
         if tick % 15 == 0 {
             for ((id, _), raised) in players.iter().zip(&mut raised) { raised.look(&world, *id, if plans { &tag } else { "" }, if plans { &mut report } else { &mut quiet }); quiet.clear(); }
         }
+        let drops = &world.air_drops;
+        let now = (drops.live.as_ref().map(|d| (std::mem::discriminant(&d.stage), d.holder, d.contested)), drops.last.as_ref().map(|t| t.frame));
+        if now != drop_seen {
+            if let Some(d) = &drops.live { let _ = writeln!(report, "{tag} drop at {}s: {:?} at {:.0},{:.0} {:?} held by {:?} for {} contested {}", tick / 30, d.prize, d.site.x, d.site.z, d.stage, d.holder, d.held, d.contested); }
+            else if let Some(t) = &drops.last { let _ = writeln!(report, "{tag} drop ended at {}s: {:?} by {:?}", tick / 30, t.prize, t.by); }
+            drop_seen = now;
+        }
+        let open: Vec<_> = world.last_bases.cornered().map(|(id, _)| id).collect();
+        if open != cornered { let _ = writeln!(report, "{tag} exposed at {}s: {open:?}", tick / 30); cornered = open; }
         let over = world.current_victory_observation();
         if tick % TICKS_PER_MINUTE != 0 && !over.match_over { continue; }
         for (id, name) in &players {
