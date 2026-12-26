@@ -503,15 +503,15 @@ impl Ruin {
     }
 
     /// A hull that drives over the heap presses down what it stands on, and
-    /// shoves aside or topples what it cannot get over. Nobody walks through a
-    /// slab that is still on end either.
+    /// shoves aside or topples what it cannot get over. People are far too
+    /// light to move concrete, however many of them walk past.
     fn press(&mut self, c: &Climb, push: Vec3) {
+        if c.half.x < 3. { return; }
         let root = self.world.w_axis.truncate();
         if c.at.xz().distance(root.xz()) > self.reach + c.half.length() + 8. { return; }
         let (ahead, side, up) = (c.turn * Vec3::X, c.turn * Vec3::Z, c.turn * Vec3::Y);
         let floor = |p: Vec3| c.at.y - (up.x * (p.x - c.at.x) + up.z * (p.z - c.at.z)) / up.y.max(0.4);
-        let man = c.half.x < 3.;
-        let room = if man { 4. } else { 5.5 };
+        let room = 5.5;
         let mut thrown = Vec::new();
         for i in 1..self.bodies.len() {
             let b = &mut self.bodies[i];
@@ -520,7 +520,7 @@ impl Ruin {
             if b.lies.is_none() && !b.lets_go.is_infinite() || gap.length() > wide + c.half.length() || b.at.y - wide > c.at.y + 12. { continue; }
             let look = |b: &Body| {
                 let mut deep = 0_f32;
-                let count = if man { 1 } else { 4 };
+                let count = 4;
                 for u in -count..=count {
                     for w in -count..=count {
                         let p = c.at + ahead * (c.half.x * u as f32 / count as f32) + side * (c.half.y * w as f32 / count as f32);
@@ -537,13 +537,10 @@ impl Ruin {
             };
             let deep = look(b);
             if deep <= 0.05 { continue; }
-            // A man steps over what lies. Only what stands on end tips over.
-            if man && b.lies.is_some() && Self::carries(b) { continue; }
             if deep > room || b.lies.is_none() {
                 thrown.push(i as u32);
                 continue;
             }
-            if man { continue; }
             // Crushed flat first, then into what lies below.
             let flat = Vec3::AXES.map(|a| b.turn * a).into_iter().max_by(|a, b| a.y.abs().total_cmp(&b.y.abs())).unwrap_or(Vec3::Y);
             let goal = Quat::from_rotation_arc(flat * flat.y.signum(), up) * b.turn;
@@ -552,7 +549,7 @@ impl Ruin {
             self.surface = None;
         }
         if thrown.is_empty() { self.pressed |= self.surface.is_none(); return; }
-        let hard = if man { 3. } else { push.length().max(9.) };
+        let hard = push.length().max(9.);
         for i in &thrown {
             // A stretch of wall that was left standing goes over now.
             let b = &mut self.bodies[*i as usize];
@@ -561,7 +558,7 @@ impl Ruin {
         self.kick(|i, at, _| thrown.contains(&i).then(|| {
             let away = (at - c.at).with_y(0.);
             let along = push.normalize_or_zero();
-            (away.normalize_or(Vec3::X) * 0.7 + along * 0.6).normalize_or(Vec3::X) * (0.9 * hard) + Vec3::Y * if man { 0. } else { 3. + 3. * noise(i, 77) }
+            (away.normalize_or(Vec3::X) * 0.7 + along * 0.6).normalize_or(Vec3::X) * (0.9 * hard) + Vec3::Y * noise(i, 77)
         }));
         self.pressed = true;
     }
@@ -807,6 +804,11 @@ pub(super) struct Ruins {
     climbers: FxHashMap<ObjectId, Climb>,
 }
 
+/// How far rubble lifts somebody on foot. Higher pieces he wades past.
+const WADES: f32 = 5.;
+/// How much of that he climbs in one tick.
+const STRIDE: f32 = 0.35;
+
 /// How a heap lifts and tilts whoever crosses it.
 #[derive(Clone, Copy, Default)]
 struct Climb {
@@ -836,7 +838,7 @@ impl Ruins {
         let half = if size == 0. { Vec2::splat(1.3) } else { Vec2::new(0.85, 0.54) * size };
         let was = self.climbers.get(&id).copied().unwrap_or(Climb { tick, ..Default::default() });
         let goal = if size == 0. {
-            Climb { lift: self.lying(at.x, at.z, true).map_or(0., |r| r.1).max(extra), ..Default::default() }
+            Climb { lift: self.lying(at.x, at.z, true).map_or(0., |r| r.1).max(extra).min(WADES), ..Default::default() }
         } else {
             // Tracks bridge the dips: each quarter of the hull bears on what is below it.
             let quarter = |u: f32, w: f32| {
@@ -857,9 +859,14 @@ impl Ruins {
             Climb { lift: mean.max(if mean > 0.02 { pitch.abs().tan() * half.x + roll.abs().tan() * half.y - 0.4 } else { 0. }), pitch, roll, ..Default::default() }
         };
         // It works its way up and settles down, it does not jump.
-        let k = 1. - (-((tick - was.tick).clamp(0., 30.) as f32) / if size == 0. { 1.6 } else { 3. }).exp();
+        let k = 1. - (-((tick - was.tick).clamp(0., 30.) as f32) / if size == 0. { 4. } else { 3. }).exp();
         let mix = |a: f32, b: f32| a + (b - a) * k;
         let mut now = Climb { lift: mix(was.lift, goal.lift), pitch: mix(was.pitch, goal.pitch), roll: mix(was.roll, goal.roll), tick, half, ..Default::default() };
+        if size == 0. {
+            // One foot after the other, never up the face of a slab in a blink.
+            let stride = STRIDE * (tick - was.tick).clamp(0., 30.) as f32;
+            now.lift = was.lift + (now.lift - was.lift).clamp(-1.5 * stride, stride);
+        }
         let beside = self.heaps.iter().any(|r| !r.upright && (at - r.world.w_axis.truncate()).with_y(0.).length() < 1.5 * r.reach + size);
         if now.lift < 0.02 && goal.lift <= 0. && now.pitch.abs() + now.roll.abs() < 0.01 {
             // Nothing below it and nothing under way. It may still run into something.
@@ -1381,6 +1388,38 @@ mod tests {
                 _ => {}
             }
         }
+    }
+
+    #[test]
+    fn somebody_on_foot_climbs_rubble_step_by_step() {
+        let mut heap = Ruin::cracked(ObjectId(7), Vec::new(), &tower(), Mat4::IDENTITY, 100);
+        heap.upright = false;
+        let slab = (Vec3::Y * 9., Quat::IDENTITY, Vec3::new(18., 9., 12.));
+        heap.surface = Some(Surface::new(Vec3::ZERO, heap.reach, std::iter::once(slab)));
+        let mut all = Ruins { heaps: vec![heap], ..Default::default() };
+        let (mut last, mut most) = (0_f32, 0_f32);
+        for i in 0..200 {
+            let high = all.climb(ObjectId(9), Mat4::from_translation(Vec3::X * (i as f32 * 0.5 - 50.)), 0., f64::from(i), 0.).w_axis.y;
+            assert!((high - last).abs() < 0.6, "jumps from {last} to {high}");
+            (last, most) = (high, most.max(high));
+        }
+        assert!(most > 1. && most <= WADES && last < 0.05, "{most} {last}");
+    }
+
+    #[test]
+    fn people_walking_over_a_heap_never_move_the_concrete() {
+        let shape = tower();
+        let mut r = Ruin::cracked(ObjectId(7), Vec::new(), &shape, Mat4::IDENTITY, 100);
+        r.shown = 110.;
+        r.fell(110, &shape, &[]);
+        let tick = settle(&mut r, 110.);
+        let rest: Vec<_> = r.bodies.iter().map(|b| (b.at, b.turn)).collect();
+        for i in 0..400 {
+            let at = Vec3::new((i % 40) as f32 * 1.5 - 30., 1., (i / 40) as f32 * 6. - 30.);
+            r.press(&Climb { at, turn: Quat::IDENTITY, half: Vec2::splat(1.5), ..Default::default() }, Vec3::X * 20.);
+            r.advance(tick + f64::from(i), &|_, _| Some(0.), &[]);
+        }
+        assert!(!r.awake && r.bodies.iter().zip(&rest).all(|(b, was)| (b.at, b.turn) == *was));
     }
 
     #[test]
