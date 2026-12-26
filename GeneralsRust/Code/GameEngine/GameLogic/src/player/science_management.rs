@@ -491,6 +491,10 @@ impl Player {
     }
 
     fn reset_sciences_impl_for_world(&mut self, world: Option<&crate::system::engine_stores::WorldServices>, frame: u32) {
+        // The constructor and template init both reset rank without a borrowed
+        // world. Use the player's own receiver unless the caller lent one.
+        let owner = world.is_none().then(|| self.owning_world_services()).flatten();
+        let world = world.or(owner.as_deref());
         // C++ Player.cpp:2480 - clear all sciences
         self.sciences.clear();
 
@@ -513,7 +517,12 @@ impl Player {
             sciences_to_grant
         };
         for science in sciences_to_grant {
-            self.add_science_impl_for_world(science, world, frame);
+            if world.is_some() {
+                self.add_science_impl_for_world(science, world, frame);
+            } else if science != SCIENCE_INVALID && !self.has_science(science) {
+                // A detached rank catalog has no objects, UI or script engine.
+                self.sciences.push(science);
+            }
         }
 
         // C++ Player.cpp:2497-2498
@@ -526,12 +535,6 @@ impl Player {
                     }
                 }
             }
-        } else {
-            let _ = with_script_engine_mut(|engine| {
-                for &science in &self.sciences {
-                    engine.notify_of_acquired_science(self.get_id() as usize, science);
-                }
-            });
         }
     }
 

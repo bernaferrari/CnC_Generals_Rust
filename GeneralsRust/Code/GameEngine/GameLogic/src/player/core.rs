@@ -136,10 +136,13 @@ impl Player {
         player_index: PlayerIndex,
         world: &std::sync::Arc<crate::system::engine_stores::WorldServices>,
     ) -> Self {
-        let mut player =
-            Self::with_rank_catalog(player_index, crate::system::rank_info::RankCatalog::for_world(world));
-        player.owner_world = Some(std::sync::Arc::downgrade(world));
-        player
+        // Rank one can grant sciences immediately. Bind the recipient before
+        // resetRank so a staged restore never consults the running match.
+        Self::from_rank_catalog(
+            player_index,
+            crate::system::rank_info::RankCatalog::for_world(world),
+            Some(std::sync::Arc::downgrade(world)),
+        )
     }
 
     /// The world that owns this Player, if it was created for one.
@@ -153,9 +156,17 @@ impl Player {
         player_index: PlayerIndex,
         rank_catalog: crate::system::rank_info::RankCatalog,
     ) -> Self {
+        Self::from_rank_catalog(player_index, rank_catalog, None)
+    }
+
+    fn from_rank_catalog(
+        player_index: PlayerIndex,
+        rank_catalog: crate::system::rank_info::RankCatalog,
+        owner_world: Option<std::sync::Weak<crate::system::engine_stores::WorldServices>>,
+    ) -> Self {
         let mut player = Self {
             rank_catalog,
-            owner_world: None,
+            owner_world,
             player_index,
             player_name_key: 0,
             player_display_name: String::new(),

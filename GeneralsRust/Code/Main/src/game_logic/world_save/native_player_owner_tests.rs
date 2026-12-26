@@ -82,6 +82,38 @@ fn receiving_side_lists_keep_order_owner_and_ai_save_continuation() {
     );
 }
 #[test]
+fn staged_observer_grants_rank_one_sciences_without_a_published_world() {
+    use game_engine::common::ini::ini_rank::RankInfo;
+
+    fn admit(science: i32) -> GameLogic {
+        let mut world = GameLogic::new();
+        let mut rank = RankInfo::new();
+        rank.sciences_granted = vec![science, science];
+        {
+            let rows = world.world_services.common().ini.rank_handle();
+            let mut rows = rows.write();
+            rows.init();
+            rows.add_rank(rank).unwrap();
+        }
+        // SavedSkirmishAdmission constructs this observer before the restored
+        // world is live. No install_services or ambient match is available.
+        world.install_replay_observer_side();
+        world
+    }
+
+    let first = admit(701);
+    let second = admit(702);
+    let id = first.replay_observer_player_id().unwrap();
+    assert_eq!(second.replay_observer_player_id(), Some(id));
+    for (world, acquired, foreign) in [(&first, 701, 702), (&second, 702, 701)] {
+        let roster = world.world_services.players().read().unwrap();
+        let player = roster.get_player(id as i32).unwrap().read().unwrap();
+        assert_eq!(player.get_sciences().iter().filter(|&&s| s == acquired).count(), 1);
+        assert!(!player.has_science(foreign));
+    }
+}
+
+#[test]
 fn receiving_replay_observer_keeps_local_identity_through_peer_reset_and_restore() {
     let mut owner = GameLogic::new();
     let mut peer = GameLogic::new();
