@@ -923,8 +923,10 @@ impl MarchAim {
                 ));
             }
             // Nose against a wall there is no room to roll through the turn, and
-            // without rolling wheels do not turn: come round on the spot.
-            if rules.enhanced() && allow_2d_motive && delta.abs() > 0.2 && obj.standstill.1 > 60 {
+            // without rolling wheels do not turn: come round on the spot. Who
+            // merely waits his turn in traffic would swing into his neighbor.
+            let jammed = if obj.on_supply_run { 60 } else { 300 };
+            if rules.enhanced() && allow_2d_motive && delta.abs() > 0.2 && obj.standstill.1 > jammed {
                 return Steering::Pivot;
             }
             // C++ Locomotor.cpp:1316-1323 SMALL_TURN cap on

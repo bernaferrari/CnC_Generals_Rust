@@ -103,6 +103,7 @@ impl AIPlayer {
         candidates: Vec<(String, i32)>,
     ) -> OwnedTeamSelection {
         let mut choices = TeamProductionChoiceSet::new();
+        let mut all = Vec::new();
         for (name, pri) in candidates {
             let allowed = conditions.get(&name).copied().unwrap_or(false);
             let mut captured = Vec::new();
@@ -111,12 +112,16 @@ impl AIPlayer {
             );
             self.clear_factory_captures(captured);
             if eligible {
+                all.push((name.clone(), pri));
                 choices.admit(name, pri);
             }
         }
         let hi_pri = choices.highest_priority();
         if self.select_team_to_reinforce_with_ai_data(game_logic, hi_pri, current_time, ai_data) {
             return OwnedTeamSelection::Reinforced;
+        }
+        if game_logic.motion_rules.enhanced() {
+            return self.pick_team(game_logic, &all).map_or(OwnedTeamSelection::None, OwnedTeamSelection::New);
         }
         let Some(name) = choices.choose_new_team(|upper| {
             game_logic.logic_random.next_int(0, upper as i32) as usize

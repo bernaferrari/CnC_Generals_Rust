@@ -61,6 +61,7 @@ fn opponent(world: &GameLogic) -> AIPlayer {
         AIPlayer::new_with_team_factory(AI, Team::USA, AIDifficulty::Hard, world.team_factory.clone());
     ai.building_queue.clear();
     ai.enemy_player_id = Some(ENEMY);
+    ai.general.strategy = strategy::Strategy::settled();
     ai
 }
 
@@ -206,4 +207,17 @@ fn a_heap_of_small_piles_is_judged_as_one() {
     ai.leave_piles_alone(&world, Vec3::new(625.0, 0.0, 600.0), 300);
     let alone = &ai.general.left_alone;
     assert_eq!((alone.get(&one), alone.get(&next), alone.get(&elsewhere)), (Some(&900), Some(&900), None));
+}
+
+#[test]
+fn he_buys_what_answers_the_army_he_has_seen() {
+    let (world, _) = world(0);
+    let rifle = &world.templates["ChestRifle"];
+    let mut calm = strategy::Strategy::settled();
+    assert_eq!(calm.wants(&world, rifle), 1.0, "nothing seen yet");
+    // A gun that cannot reach the sky is little use against planes.
+    calm.seen = [0.0, 0.0, 8_000.0];
+    let against_planes = calm.wants(&world, rifle);
+    calm.seen = [8_000.0, 0.0, 0.0];
+    assert!(calm.wants(&world, rifle) > 4.0 * against_planes);
 }

@@ -24,7 +24,7 @@ const STALE: u32 = 40 * 30;
 const FIGHT: f32 = 300.;
 
 #[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
-struct Sighting { at: Vec3, seen: u32, power: f32, value: f32, stands: bool }
+struct Sighting { at: Vec3, seen: u32, power: f32, value: f32, stands: bool, #[serde(default)] arm: usize }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
 enum Plan {
@@ -67,6 +67,9 @@ pub(crate) struct General {
     /// New teams wait until that center is paid for.
     #[serde(default)]
     pub(super) saves: bool,
+    /// What kind of war he wants to fight.
+    #[serde(default)]
+    pub(super) strategy: super::strategy::Strategy,
     /// Where those who comb the map for the last buildings go next.
     #[serde(default)]
     combed: u32,
@@ -94,11 +97,14 @@ fn power(o: &Object) -> f32 {
     price * (0.25 + 0.75 * (o.health.current / o.health.maximum.max(1.)).clamp(0., 1.))
 }
 
+/// What supplies are worth as a target.
+const SUPPLIES: f32 = 1.7;
+
 /// What it hurts to lose a building.
 fn value(o: &Object) -> f32 {
     let is = |kinds: &[KindOf]| kinds.iter().any(|&k| o.is_kind_of(k));
     if is(&[KindOf::FSSuperweapon]) { 2.2 }
-    else if is(&[KindOf::SupplyCenter, KindOf::FSSupplyCenter, KindOf::FSBlackMarket, KindOf::FSInternetCenter, KindOf::FSSupplyDropzone]) { 1.7 }
+    else if is(&[KindOf::SupplyCenter, KindOf::FSSupplyCenter, KindOf::FSBlackMarket, KindOf::FSInternetCenter, KindOf::FSSupplyDropzone]) { SUPPLIES }
     else if is(&[KindOf::CommandCenter, KindOf::FSBarracks, KindOf::FSWarFactory, KindOf::FSAirfield]) { 1.4 }
     else if is(&[KindOf::PowerPlant, KindOf::FSPower]) { 1.2 }
     else if is(&[KindOf::FSBaseDefense]) { 0.5 }
@@ -144,8 +150,8 @@ impl General {
             Plan::March { to, target, since } => format!("marches to {:.0},{:.0} ({}) since {}s", to.x, to.z, target.map_or("unseen".into(), |id| id.0.to_string()), (now - since) / 30),
             Plan::FallBack { since } => format!("falls back since {}s", (now - since) / 30),
         };
-        format!("general: {plan}, march {}, force {}, halted {}, knows {} buildings and {} units, scout {:?}, spot {}",
-            self.marches, self.force.len(), self.halted.len(), self.sightings.values().filter(|s| s.stands).count(),
+        format!("general: {:?} against {:.0?}, {plan}, march {}, force {}, halted {}, knows {} buildings and {} units, scout {:?}, spot {}",
+            self.strategy.style, self.strategy.seen, self.marches, self.force.len(), self.halted.len(), self.sightings.values().filter(|s| s.stands).count(),
             self.sightings.values().filter(|s| !s.stands).count(), self.scout.map(|s| s.0.0), self.spot)
     }
 
@@ -164,7 +170,18 @@ impl AIPlayer {
         self.take_command(world);
         let army = self.muster(world);
         let homes = self.look_around(world);
-        let skill = skill(self.difficulty);
+        let mut skill = skill(self.difficulty);
+        if world.motion_rules.enhanced() {
+            let mut arms = [0.; super::strategy::ARMS];
+            for s in self.general.sightings.values().filter(|s| !s.stands) { arms[s.arm] += s.power; }
+            self.general.strategy.remember(arms);
+            let can_fly = self.can_fly(world);
+            self.general.strategy.think(world, can_fly);
+            let style = self.general.strategy.style;
+            let sized = |men: usize| (men as f32 * style.wave()).round() as usize;
+            (skill.first_wave, skill.last_wave) = (sized(skill.first_wave), sized(skill.last_wave));
+            skill.odds *= style.caution();
+        }
         let seen: f32 = self.general.sightings.values().filter(|s| !s.stands).map(|s| s.power).sum();
         self.general.feared = (self.general.feared * 0.996).max(seen);
         let ours: f32 = army.iter().map(|f| f.power).sum();
@@ -236,7 +253,8 @@ impl AIPlayer {
             if o.status.stealthed && !o.status.detected && !o.status.disguised { continue; }
             let at = o.get_position();
             if !world.is_build_location_shroud_clear(self.player_id, at) { continue; }
-            self.general.sightings.insert(id, Sighting { at, seen: now, power: power(o), value: if stands { value(o) } else { 0. }, stands });
+            self.general.sightings.insert(id, Sighting { at, seen: now, power: power(o), value: if stands { value(o) } else { 0. }, stands,
+                arm: super::strategy::arm(|kind| o.is_kind_of(kind)) });
         }
         let me = self.player_id;
         self.general.sightings.retain(|_, s| s.seen == now
@@ -259,7 +277,8 @@ impl AIPlayer {
         for (&id, s) in self.general.sightings.iter().filter(|(_, s)| s.stands) {
             let odds = (strength / (self.general.threat(s.at, FIGHT, world.frame) + 800.)).clamp(0.05, 2.);
             // Not the same way twice.
-            let whim = world.logic_random.next_int(85, 115) as f32 / 100.;
+            let whim = world.logic_random.next_int(70, 140) as f32 / 100.
+                * if s.value == SUPPLIES { self.general.strategy.style.hunts_supplies() } else { 1. };
             let score = s.value * odds * whim / (1. + flat(s.at, from) / 1_200.);
             if best.is_none_or(|b| score > b.0) { best = Some((score, id, s.at)); }
         }
@@ -327,7 +346,10 @@ impl AIPlayer {
                 let late: Vec<_> = waiting.iter().filter(|f| flat(f.at, area) > 200. && !self.general.posted.contains(&f.id)).map(|f| f.id).take(12).collect();
                 self.general.posted.extend(late.iter().copied());
                 self.order_attack_move(world, &late, area);
-                let wave = (skill.first_wave + 2 * self.general.marches as usize).min(skill.last_wave);
+                let mut wave = (skill.first_wave + 2 * self.general.marches as usize).min(skill.last_wave);
+                // A beaten enemy is finished off with what is there.
+                let ready: f32 = waiting.iter().map(|f| f.power).sum();
+                if now > 10 * 60 * 30 && ready > 3. * self.general.feared + 1_500. { wave = wave.min(6); }
                 if waiting.len() < wave + HOME_GUARD { return; }
                 // The oldest go first; the newest hold the base.
                 let force = &waiting[..waiting.len() - HOME_GUARD];
@@ -336,7 +358,7 @@ impl AIPlayer {
                 // Nor does he walk into an army he knows to be the stronger one:
                 // at home the guns, the garrison and the next tanks fight along.
                 let needed = self.general.threat(to, FIGHT, now).max(0.7 * self.general.feared);
-                if strength < skill.odds * needed && waiting.len() < RESTLESS { return; }
+                if strength < skill.odds * needed && waiting.len() < RESTLESS.max(wave + HOME_GUARD) { return; }
                 self.general.force = force.iter().map(|f| f.id).collect();
                 self.general.marches += 1;
                 self.march(world, to, target);
@@ -368,6 +390,7 @@ impl AIPlayer {
                         let ids: Vec<_> = force.iter().map(|f| f.id).collect();
                         self.order_move(world, &ids, area);
                         self.general.halted.clear();
+                        self.general.strategy.beaten += 1;
                         self.general.plan = Plan::FallBack { since: now };
                         return;
                     }

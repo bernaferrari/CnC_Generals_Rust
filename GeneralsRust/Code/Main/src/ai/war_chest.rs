@@ -10,7 +10,6 @@ use super::*;
 const REVIEW_FRAMES: u32 = 60;
 /// Buying stops here, so a stalled war cannot grow without limit.
 const MOST_WAITING: usize = 40;
-const MOST_PLANES: usize = 8;
 /// Cash worth of supplies near a center below which it is time for the next.
 const RUNNING_OUT: i32 = 14_000;
 
@@ -170,7 +169,7 @@ impl AIPlayer {
     }
 
     /// More money than the factories can turn into an army: build another.
-    /// An airfield comes first, or the savings would never see the air.
+    /// Which kind depends on how he wants to fight.
     fn invest(&mut self, world: &GameLogic) {
         const PLENTY: u32 = 4_000;
         let cash = world.get_player(self.player_id).map_or(0, |p| p.resources.supplies);
@@ -180,7 +179,7 @@ impl AIPlayer {
             .filter(|o| o.is_kind_of(KindOf::Dozer) && o.can_construct()).min_by_key(|o| o.id) else { return };
         let makes: Vec<String> = world.build_command_targets(builder).unwrap_or_default().into_iter()
             .filter(|(command, _)| command == "DOZER_CONSTRUCT").map(|(_, name)| name).collect();
-        for (kind, most) in [(KindOf::FSAirfield, 1), (KindOf::FSWarFactory, 3), (KindOf::FSAirfield, 2)] {
+        for (kind, most) in self.general.strategy.style.factories() {
             let has = world.host_objects().registered_values().filter(mine).filter(|o| o.is_kind_of(kind)).count();
             let named = |name: &str| world.templates.get(name).is_some_and(|t| t.is_kind_of(kind));
             // One at a time, and only what this side can build by now.
@@ -190,6 +189,12 @@ impl AIPlayer {
             self.add_building(&name, self.base_center, 1);
             return;
         }
+    }
+
+    /// Whether this side has or can build an airfield.
+    pub(super) fn can_fly(&self, world: &GameLogic) -> bool {
+        self.building_queue.iter().any(|pad| world.templates.get(&pad.template_name).is_some_and(|t| t.is_kind_of(KindOf::FSAirfield)))
+            || world.host_objects().registered_values().any(|o| world.object_owned_by_player(o, self.player_id) && o.is_kind_of(KindOf::FSAirfield))
     }
 
     /// Every idle factory starts one unit while the savings stay above the reserve.
@@ -217,16 +222,23 @@ impl AIPlayer {
             .collect();
         factories.sort_unstable();
         for factory in factories {
-            let choices = self.soldiers_made_by(world, factory, planes < MOST_PLANES);
+            let choices = self.soldiers_made_by(world, factory, planes < self.general.strategy.style.planes());
             if choices.is_empty() {
                 continue;
             }
             // Dearer units come up more often: a hall of riflemen wins no war.
-            let total: u32 = choices.iter().map(|(_, cost)| 100 + cost).sum();
-            let mut draw = world.logic_random.next_int(0, total as i32 - 1) as u32;
-            let Some((name, cost)) = choices.iter().find(|(_, cost)| {
-                let here = draw < 100 + cost;
-                draw = draw.saturating_sub(100 + cost);
+            // Beyond that he buys to his taste, and against what he has seen.
+            let weight = |name: &str, cost: u32| {
+                let wanted = if world.motion_rules.enhanced() {
+                    world.templates.get(name).map_or(1., |t| self.general.strategy.wants(world, t))
+                } else { 1. };
+                ((100 + cost) as f32 * wanted).max(1.) as u32
+            };
+            let weights: Vec<u32> = choices.iter().map(|(name, cost)| weight(name, *cost)).collect();
+            let mut draw = world.logic_random.next_int(0, weights.iter().sum::<u32>() as i32 - 1) as u32;
+            let Some((_, (name, cost))) = weights.iter().zip(&choices).find(|(weight, _)| {
+                let here = draw < **weight;
+                draw = draw.saturating_sub(**weight);
                 here
             }) else { continue };
             if savings(world) >= reserve + cost {

@@ -261,6 +261,7 @@ fn find_supply_center_without_acquired_enemy_does_not_use_human_as_enemy() {
 #[test]
 fn find_supply_center_uses_origin_for_enemy_without_structures() {
     let mut logic = crate::game_logic::GameLogic::new();
+    logic.motion_rules = generals_sim::world_rules::MotionRules::Classic;
     logic.add_player(crate::game_logic::Player::new(1, Team::USA, "AI", false));
     logic.add_player(crate::game_logic::Player::new(2, Team::China, "Enemy", true));
     insert_warehouse_template(&mut logic, "SupplyWarehouse");
@@ -278,6 +279,7 @@ fn find_supply_center_uses_origin_for_enemy_without_structures() {
 #[test]
 fn find_supply_center_uses_warehouse_dock_and_cash_gen_and_sixty_forty() {
     let mut logic = crate::game_logic::GameLogic::new();
+    logic.motion_rules = generals_sim::world_rules::MotionRules::Classic;
     logic.add_player(crate::game_logic::Player::new(
         1,
         Team::USA,

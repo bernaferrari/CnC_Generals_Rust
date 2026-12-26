@@ -272,6 +272,8 @@ fn authored_build_recruit_and_supply_actions_mutate_only_the_borrowed_world() {
 fn supply_script_acquires_enemy_at_deadline_in_only_the_receiving_world() {
     fn prepared_world() -> GameLogic {
         let (mut world, _, _) = world();
+        // Only the original rules leave a pile to the enemy for being nearer.
+        world.motion_rules = generals_sim::world_rules::MotionRules::Classic;
         let own = world.get_player_mut(1).unwrap();
         own.map_side.is_skirmish_ai = true;
         own.alliance_team = 1;
