@@ -23,6 +23,13 @@ impl Gap {
     fn aside(&self, p: Vec2) -> f32 { (p - self.at).dot(self.axis.perp()) }
     /// `out` before it as seen by those going its `side` way, `off` its middle.
     fn before(&self, side: f32, out: f32, off: f32) -> Vec2 { self.at - self.axis * side * out + self.axis.perp() * off }
+
+    /// Line up before the entrance. A vehicle that has already passed the
+    /// usual approach point must keep aiming ahead while it centers itself.
+    fn entry_lead(&self, side: f32, out: f32, half_length: f32) -> Vec2 {
+        let approach = self.half + 1.3 * half_length;
+        self.before(side, approach.min(out - 0.65 * half_length), 0.)
+    }
 }
 
 /// Corners of a driver's way.
@@ -121,7 +128,7 @@ impl GameLogic {
         let now = self.frame;
         // Those known already come first, and with them whose turn it is.
         let mut doors: Vec<(Gap, Coming)> = std::mem::take(&mut self.fieldcraft.room.gaps).into_iter()
-            .filter(|g| now <= g.seen + 15 && self.narrows(g.at, g.axis, g.width + 8.).is_some())
+            .filter(|g| now.wrapping_sub(g.seen) <= 15 && self.narrows(g.at, g.axis, g.width + 8.).is_some())
             .map(|g| (g, Vec::new())).collect();
         let ground = generals_sim::pathfinding::PathfindLayerEnum::Ground as u8;
         let bound = |b: &Body| {
@@ -200,7 +207,7 @@ impl GameLogic {
                 let b = &crowd.bodies[crowd.places[&id] as usize];
                 let (out, over) = (-flow * gap.along(b.at), gap.aside(b.at));
                 if out > gap.half && out < 120. && over.abs() > (gap.width / 2. - b.radius - 3.).max(1.5) {
-                    let lead = gap.before(flow, gap.half + 1.3 * long, 0.);
+                    let lead = gap.entry_lead(flow, out, long);
                     if lead.distance(b.at) > 6. { crowd.leads.insert(id, lead); }
                 }
             }
@@ -234,5 +241,28 @@ impl GameLogic {
             }
         }
         self.fieldcraft.room.gaps = doors.into_iter().map(|d| d.0).collect();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_tank_centering_at_the_mouth_never_aims_back_at_the_queue() {
+        let gap = Gap { at: Vec2::new(1150., 1080.), axis: Vec2::X, half: 10.,
+            width: 20., flow: 1., seen: 0 };
+        for side in [-1., 1.] {
+            let mut last = f32::NEG_INFINITY;
+            for out in [100., 34., 21., 15., 10.5] {
+                let tank = gap.before(side, out, -5.);
+                let lead = gap.entry_lead(side, out, 12.);
+                assert_eq!(gap.aside(lead), 0.);
+                assert!((lead - tank).dot(gap.axis * side) > 6.);
+                let progress = gap.along(lead) * side;
+                assert!(progress >= last);
+                last = progress;
+            }
+        }
     }
 }

@@ -208,6 +208,7 @@ impl GameLogic {
         let look = look.min(left.max(me.half + me.radius));
         let right = want.perp();
         let mut free = [look; LANES];
+        let mut crossing = [false; LANES];
         let directions = crowd.fan.map(|(cos, sin, _)| want * cos + right * sin);
         let (dx, dy) = (directions.map(|dir| dir.x), directions.map(|dir| dir.y));
         // A man who has been stuck for a while squeezes past his own, or two
@@ -270,9 +271,14 @@ impl GameLogic {
                 }
             }
             for i in 0..LANES {
-                let t = first[i];
-                // Own men get out from under the bow while the hull creeps on.
-                let way = if soft { (t * pace).max(0.2 * pace) } else { t * pace };
+                let contact = first[i] * pace;
+                // Slow for a moving soldier without treating him as a wall.
+                // Swerving at the last instant turns a hull across the lane.
+                if soft && peer.moving && !peer.obliging {
+                    crossing[i] |= contact < patience;
+                    continue;
+                }
+                let way = if soft { contact.max(0.2 * pace) } else { contact };
                 if way < patience { free[i] = free[i].min(way); }
                 if i == 0 && way < look && peer.obliging && peer.owner == me.owner && peer.owner.is_some() {
                     asked.push((way, peer.id, peer.man));
@@ -328,6 +334,9 @@ impl GameLogic {
         }
         let headway = if me.man { 0.3 } else { 0.5 };
         let limit = if free[best] >= look * 0.98 { f32::INFINITY } else { free[best] / headway };
+        // A pedestrian limits speed, not available space. Even slow
+        // vehicles can keep rolling unless a real obstacle blocks them.
+        let limit = if crossing[best] { limit.min(0.4 * pace) } else { limit };
         (best != 0 || limit.is_finite() || waits || led.is_some()).then(|| Course { heading: Vec3::new(dir.x, 0., dir.y), speed_limit: limit })
     }
 
