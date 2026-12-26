@@ -385,6 +385,19 @@ impl CnCGameEngine {
         })
     }
 
+    /// With orders on the right button, something in the way that takes no
+    /// order itself stands for the ground it stands on. The classic layout
+    /// has to select it instead.
+    pub(super) fn ground_under(
+        &self, target: crate::game_logic::ObjectId, clicked: Vec3,
+        selected: &[crate::command_system::PresentationSelectedUnitHint],
+    ) -> Option<Vec3> {
+        if !self.use_alternate_mouse || !self.modern_camera_enabled() || self.ui_selected_ids(self.current_player_id).contains(&target) { return None; }
+        if !self.host_selection_can_set_rally() && !selected.iter().any(|u| u.is_alive && u.can_move) { return None; }
+        let o = self.presentation_ro(target)?;
+        Some(if o.is_structure { o.position } else { clicked })
+    }
+
     /// A tunnel, bunker or house under the cursor that new units can go into.
     pub(super) fn rally_shelter(&self, target: crate::game_logic::ObjectId) -> Option<Vec3> {
         let selected = self.ui_selected_ids(self.current_player_id);

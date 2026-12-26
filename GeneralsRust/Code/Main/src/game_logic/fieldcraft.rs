@@ -175,6 +175,7 @@ impl GameLogic {
         if now.is_multiple_of(8) { self.survey(); }
         if now % 16 == 5 { self.make_room(); }
         if now % 16 == 13 { self.think_again(); }
+        if now % 16 == 9 { self.dodge(); }
         if now % 8 == 2 { self.go_back(); }
         if now % 8 == 6 { self.trade_places(); }
         let foul = !self.landscape.ground.is_empty();

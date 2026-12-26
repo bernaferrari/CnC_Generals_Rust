@@ -179,6 +179,7 @@ mod reactions;
 pub(crate) mod crew;
 pub(crate) mod elements;
 mod elbow_room;
+mod evasion;
 pub(crate) mod faults;
 pub(crate) mod fieldcraft;
 mod shelter;

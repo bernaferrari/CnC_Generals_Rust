@@ -43,6 +43,8 @@ pub(crate) struct ElbowRoom {
     stalls: BTreeMap<ObjectId, Stall>,
     errands: BTreeMap<ObjectId, Errand>,
     pub(super) gaps: Vec<Gap>,
+    #[serde(default)]
+    pub(super) dodges: BTreeMap<ObjectId, super::evasion::Dodge>,
 }
 
 impl ElbowRoom {
