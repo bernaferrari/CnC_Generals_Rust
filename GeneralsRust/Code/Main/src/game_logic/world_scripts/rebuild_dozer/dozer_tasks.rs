@@ -310,8 +310,8 @@ impl GameLogic {
     /// C++ ActionManager.cpp:463-485 — builder still owns the BUILD task.
     fn builder_is_actively_building(&self, builder_id: ObjectId, structure_id: ObjectId) -> bool {
         self.objects.get(&builder_id).is_some_and(|o| {
-            o.dozer_tasks.current
-                == generals_sim::dozer::DozerTask::Build
+            o.is_alive()
+                && o.dozer_tasks.current == generals_sim::dozer::DozerTask::Build
                 && o.dozer_tasks.requests[0].target == Some(structure_id)
         })
     }
@@ -377,7 +377,7 @@ impl GameLogic {
         let Some(structure) = self.objects.get(&structure_id) else {
             return false;
         };
-        if !dozer.is_alive() || !dozer.can_construct() {
+        if !dozer.can_construct() || dozer.contained_by.is_some() || dozer.status.under_construction {
             return false;
         }
         if !structure.is_alive() || !structure.is_kind_of(KindOf::Structure) {
@@ -389,9 +389,9 @@ impl GameLogic {
         let Some(structure_owner_player_id) = self.player_owner_for_host_object(structure) else {
             return false;
         };
-        if self.player_relationship(dozer_owner_player_id, structure_owner_player_id)
-            != game_engine::common::game_common::Relationship::Allies
-        {
+        // BUILD credits work only to the site's controller. An allied builder
+        // would claim the site, walk to it and retry a build it can never finish.
+        if dozer_owner_player_id != structure_owner_player_id {
             return false;
         }
         if !structure.status.under_construction || structure.status.sold {
@@ -422,13 +422,17 @@ impl GameLogic {
     ) -> generals_sim::GameLogicResult<bool> {
         // Only one dozer resumes (C++ groupResumeConstruction — first that accepts).
         for &dozer_id in dozer_ids {
-            self.dozer_prepare_repair_or_resume_owned(dozer_id)?;
             if !self.can_resume_construction_of(dozer_id, structure_id) {
                 continue;
             }
+            // Preparation can cancel movement and attack orders. Only the
+            // accepted builder should leave its current task in a mixed group.
+            self.dozer_prepare_repair_or_resume_owned(dozer_id)?;
             self.worker_exit_supply_for_dozer_task(dozer_id);
             // C++ privateResumeConstruction → newTask BUILD (stores ACTION dock).
-            let _ = self.dozer_new_task_build(dozer_id, structure_id)?;
+            if !self.dozer_new_task_build(dozer_id, structure_id)? {
+                continue;
+            }
 
             #[cfg(test)] { self.resume_construction_events = self.resume_construction_events.saturating_add(1); }
             {

@@ -140,13 +140,12 @@ fn resume_construction_assigns_dozer_and_model_bits() {
 }
 
 #[test]
-fn resume_construction_allows_allied_dozer() {
-    // C++ ActionManager.cpp:442-446 relationship ALLIES.
+fn resume_construction_leaves_an_allied_players_site_unclaimed() {
     use crate::game_logic::{KindOf, Team, ThingTemplate};
     let mut logic = GameLogic::new();
     let mut p0 = Player::new(0, Team::USA, "USA", true);
     p0.alliance_team = 7;
-    let mut p1 = Player::new(1, Team::China, "China", false);
+    let mut p1 = Player::new(1, Team::USA, "Other USA", false);
     p1.alliance_team = 7;
     logic.add_player(p0);
     logic.add_player(p1);
@@ -172,8 +171,48 @@ fn resume_construction_allows_allied_dozer() {
     let did = logic
         .create_object_for_player("AmericaVehicleDozer", 0, glam::Vec3::new(10.0, 0.0, 0.0))
         .expect("dozer");
-    assert!(logic.can_resume_construction_of(did, sid));
-    assert_eq!(logic.resume_construction(&[did], sid).expect("result"), true);
+    assert!(!logic.can_resume_construction_of(did, sid));
+    assert!(!logic.resume_construction(&[did], sid).unwrap());
+    assert_eq!(logic.host_object(sid).unwrap().builder_id, None);
+    assert_eq!(logic.host_object(did).unwrap().dozer_tasks.requests[0].target, None);
+}
+
+#[test]
+fn resume_construction_preserves_mixed_group_orders_and_replaces_a_dying_builder() {
+    use generals_sim::dozer::DozerTask;
+    let mut logic = admitted_dozer_world();
+    let site = logic.create_object("TestBuilding", Team::USA, glam::Vec3::ZERO).unwrap();
+    logic.host_object_mut(site).unwrap().set_status_under_construction(true);
+    let mut spawn = |name, x| {
+        logic.create_object(name, Team::USA, glam::Vec3::new(x, 0., 0.)).unwrap()
+    };
+    let old = spawn("TestDozer", 50.);
+    let tank = spawn("TestDozerTank", 120.);
+    let builder = spawn("TestDozer", 180.);
+    assert!(logic.resume_construction(&[old], site).unwrap());
+    drive_dozer_frame(&mut logic, &[old, site]);
+    assert_eq!(logic.host_object(old).unwrap().dozer_tasks.current, DozerTask::Build);
+
+    // A refusal must not stop the rest of a moving selection.
+    let frame = logic.frame;
+    for id in [tank, builder] {
+        logic.host_object_mut(id).unwrap().set_ai_state(
+            AIState::Moving,
+            frame,
+            &mut crate::game_logic::ObjectAudio::record(&mut Vec::new()),
+        );
+    }
+    assert!(!logic.resume_construction(&[tank, builder], site).unwrap());
+    for id in [tank, builder] {
+        assert_eq!(logic.host_object(id).unwrap().ai_state(), AIState::Moving);
+    }
+
+    // A dying unit can still be present with a live-looking task during retirement.
+    logic.host_object_mut(old).unwrap().health.current = 0.;
+    assert!(logic.resume_construction(&[tank, old, builder], site).unwrap());
+    assert_eq!(logic.host_object(site).unwrap().builder_id, Some(builder));
+    assert_eq!(logic.host_object(tank).unwrap().ai_state(), AIState::Moving);
+    assert_eq!(logic.host_object(builder).unwrap().dozer_tasks.requests[0].target, Some(site));
 }
 
 #[test]

@@ -1,6 +1,5 @@
-//! CPP ActionManager.cpp:440-485 admits an ALLIES resume; DozerAIUpdate.cpp
-//! 476-536 contributes only for the site's controller, at the builder's
-//! calcTimeToBuild, one logic frame at a time.
+//! DozerAIUpdate.cpp:476-536 contributes only for the site's controller.
+//! Reject other builders before dispatch so they can continue their orders.
 use super::*;
 
 fn world(builder_powered: bool) -> GameLogic {
@@ -65,7 +64,7 @@ fn world(builder_powered: bool) -> GameLogic {
     world
 }
 
-fn resumed(world: &mut GameLogic, site_owner: u32) -> (ObjectId, ObjectId) {
+fn unfinished_site(world: &mut GameLogic, site_owner: u32) -> (ObjectId, ObjectId) {
     // DozerAIUpdate newTask records the order frame; mostRecent selects only
     // a strictly positive frame.
     world.frame = 10;
@@ -76,6 +75,11 @@ fn resumed(world: &mut GameLogic, site_owner: u32) -> (ObjectId, ObjectId) {
     let builder = world
         .create_object_for_player("AlliedTimingDozer", 0, Vec3::new(2.0, 0.0, 0.0))
         .unwrap();
+    (site, builder)
+}
+
+fn resumed(world: &mut GameLogic) -> (ObjectId, ObjectId) {
+    let (site, builder) = unfinished_site(world, 0);
     assert!(world.can_resume_construction_of(builder, site));
     assert!(world.resume_construction(&[builder], site).expect("result"));
     (site, builder)
@@ -92,9 +96,12 @@ fn first_piece(world: &mut GameLogic, site: ObjectId) {
 }
 
 #[test]
-fn allied_resume_is_admitted_but_build_fails_on_controller_mismatch() {
+fn allied_resume_is_rejected_before_the_builder_can_get_stuck() {
     let mut world = world(false);
-    let (site, builder) = resumed(&mut world, 1);
+    let (site, builder) = unfinished_site(&mut world, 1);
+    assert!(!world.can_resume_construction_of(builder, site));
+    assert!(!world.resume_construction(&[builder], site).unwrap());
+    assert_eq!(world.host_object(builder).unwrap().dozer_task_build_target(), None);
     let hp = world.host_object(site).unwrap().health.current;
     let cash = (
         world.get_player(0).unwrap().resources.supplies,
@@ -103,8 +110,8 @@ fn allied_resume_is_admitted_but_build_fails_on_controller_mismatch() {
     for _ in 0..300 {
         world.update_with_dt(1.0 / 30.0);
     }
-    // DozerAIUpdate.cpp:478: "Somehow I have changed sides in mid build!"
     let current = world.host_object(site).unwrap();
+    assert_eq!(current.builder_id, None);
     assert_eq!(current.construction_percent, 0.0);
     assert_eq!(current.health.current, hp);
     assert!(current.status.under_construction);
@@ -127,8 +134,8 @@ fn allied_resume_is_admitted_but_build_fails_on_controller_mismatch() {
 fn builder_frames_use_builder_handicap_and_power() {
     let mut first = world(false);
     let mut peer = world(true);
-    let (site, builder) = resumed(&mut first, 0);
-    let (peer_site, _) = resumed(&mut peer, 0);
+    let (site, builder) = resumed(&mut first);
+    let (peer_site, _) = resumed(&mut peer);
     let cash = first.get_player(0).unwrap().resources.supplies;
     first_piece(&mut first, site);
     first_piece(&mut peer, peer_site);
@@ -155,7 +162,7 @@ fn builder_frames_use_builder_handicap_and_power() {
 #[test]
 fn active_builder_is_exclusive() {
     let mut world = world(false);
-    let (site, builder) = resumed(&mut world, 0);
+    let (site, builder) = resumed(&mut world);
     let second = world
         .create_object_for_player("AlliedTimingDozer", 0, Vec3::new(-2.0, 0.0, 0.0))
         .unwrap();

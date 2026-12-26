@@ -226,12 +226,7 @@ impl PlannedOrders {
 
     #[cfg(gpui_menu_native)]
     pub(super) fn pending_buildings(&self) -> impl Iterator<Item = (&str, f32, Vec3)> {
-        self.entries.iter().filter_map(|entry| match &entry.command.command_type {
-            CommandType::DozerConstruct { template_name, orientation, location } => {
-                Some((template_name.as_str(), *orientation, *location))
-            }
-            _ => None,
-        })
+        self.sites().map(|(name, location, facing)| (name, facing, location))
     }
 
     #[cfg(gpui_menu_native)]
@@ -1248,6 +1243,7 @@ mod tests {
     #[test]
     #[cfg(feature = "game_client")]
     fn queued_blueprints_rotate_and_disappear_on_cancel() {
+        use crate::presentation_frame::waypoint_overlay::WaypointPathStyle;
         let location = Vec3::new(40., 8., 70.);
         let facing = std::f32::consts::FRAC_PI_2;
         let outline = construction_outline(location, facing, (30., 10., true));
@@ -1272,9 +1268,23 @@ mod tests {
         world.selected_objects = vec![ObjectId(8)];
         assert!(plan.paths(&world, None, None).is_empty());
         world.selected_objects = vec![ObjectId(7)];
-        assert_eq!(plan.paths(&world, None, None).len(), 1);
+        let paths = plan.paths(&world, None, None);
+        assert_eq!(paths[0].style, WaypointPathStyle::ModernRoute);
+        assert_eq!(paths[0].goals, [location]);
+        // A native ghost replaces the footprint, never the builder's route.
+        assert_eq!(plan.sites().collect::<Vec<_>>(), [("Factory", location, facing)]);
+        #[cfg(gpui_menu_native)]
+        assert_eq!(paths.len(), 1);
+        #[cfg(not(gpui_menu_native))]
+        {
+            assert_eq!(paths.len(), 2);
+            assert_eq!(paths[1], construction_outline(
+                location, facing, world.structure_place_footprint("Factory"),
+            ));
+        }
         plan.clear_for(&world.selected_objects);
         assert!(plan.paths(&world, None, None).is_empty());
+        assert!(plan.sites().next().is_none());
     }
 }
 

@@ -2558,6 +2558,36 @@ fn rmb_ctx(
 }
 
 #[test]
+fn resume_construction_rmb_requires_a_local_site_and_eligible_selected_builder() {
+    let tank = hint_selected(ObjectId(11), "Tank");
+    let mut builder = hint_selected(ObjectId(12), "Dozer");
+    builder.is_worker = true;
+    let mut target = hint_target(ObjectId(13));
+    target.is_structure = true;
+    target.under_construction = true;
+    target.is_friendly_of_local = true;
+    target.is_neutral = false;
+    let offers = |site: &PresentationTargetHint, actor: &PresentationSelectedUnitHint| {
+        let context = rmb_ctx(site.clone(), vec![tank.clone(), actor.clone()]);
+        let command = CommandSystem::new().process_mouse_input(
+            &context, &[tank.id, actor.id], 0, None,
+        );
+        matches!(command.map(|c| c.command_type), Some(CommandType::ResumeConstruction { target_id }) if target_id == site.id)
+    };
+    assert!(!offers(&target, &builder), "an allied site cannot accept our builder");
+    target.dock_controller_is_local = true;
+    assert!(offers(&target, &builder));
+    builder.is_controlled_by_local = false;
+    assert!(!offers(&target, &builder));
+    builder.is_controlled_by_local = true;
+    builder.can_move = false;
+    assert!(!offers(&target, &builder));
+    builder.can_move = true;
+    builder.is_alive = false;
+    assert!(!offers(&target, &builder));
+}
+
+#[test]
 fn hijack_rmb_follows_frozen_module_fact_not_template_name() {
     let actor = ObjectId(91);
     let tank = ObjectId(92);

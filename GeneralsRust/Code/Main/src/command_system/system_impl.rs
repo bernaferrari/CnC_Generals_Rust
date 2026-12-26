@@ -806,15 +806,16 @@ impl CommandSystem {
         // a frozen physical RMB command.
         let any_worker = || {
             if !selected_presentation.is_empty() {
-                return selected_presentation
-                    .iter()
-                    .any(|u| u.is_alive && u.is_worker);
+                return selected_presentation.iter().any(|u| {
+                    u.is_alive
+                        && u.is_worker
+                        && u.can_move
+                        && u.can_request_service
+                        && u.is_controlled_by_local
+                        && units.contains(&u.id)
+                });
             }
-            game_logic.is_some_and(|gl| {
-                units
-                    .iter()
-                    .any(|&unit_id| gl.unit_is_alive(unit_id) && gl.unit_is_dozer(unit_id))
-            })
+            game_logic.is_some_and(|gl| self.can_resume_construction(units, target_id, gl))
         };
         let any_attacker = || {
             if !selected_presentation.is_empty() {
@@ -861,10 +862,11 @@ impl CommandSystem {
             })
         };
 
-        // Resume construction on unfinished ally structure
+        // The dock hint freezes exact local ownership for every target.
+        // Resume, like supply delivery, requires the same controller.
         if hint.is_structure
             && hint.under_construction
-            && !hint.is_enemy_of_local
+            && hint.dock_controller_is_local
             && !hint.sold
             && any_worker()
         {
@@ -1342,28 +1344,9 @@ impl CommandSystem {
         target_id: ObjectId,
         game_logic: &GameLogic,
     ) -> bool {
-        // target/unit probes (no &Object dual-read).
-        if !game_logic.unit_is_kind_of(target_id, crate::game_logic::KindOf::Structure)
-            || !game_logic.unit_is_alive(target_id)
-            || !game_logic.unit_under_construction(target_id)
-        {
-            return false;
-        }
-        let Some(target_team) = game_logic.unit_team(target_id) else {
-            return false;
-        };
-        for &unit_id in units {
-            if game_logic.unit_can_repair(unit_id)
-                && game_logic.unit_is_alive(unit_id)
-                && game_logic.unit_can_move(unit_id)
-                && game_logic
-                    .unit_team(unit_id)
-                    .is_some_and(|t| t == target_team || target_team == Team::Neutral)
-            {
-                return true;
-            }
-        }
-        false
+        units
+            .iter()
+            .any(|&unit_id| game_logic.can_resume_construction_of(unit_id, target_id))
     }
 
     /// Validate if selected units can repair target
