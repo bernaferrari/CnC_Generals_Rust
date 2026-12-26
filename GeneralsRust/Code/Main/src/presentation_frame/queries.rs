@@ -1068,9 +1068,9 @@ impl PresentationFrame {
     pub fn similar_unit_ids(
         &self,
         clicked_id: ObjectId,
-        player_team: crate::game_logic::Team,
+        _player_team: crate::game_logic::Team,
     ) -> Vec<ObjectId> {
-        self.similar_unit_ids_where(clicked_id, player_team, |_, _| true)
+        self.similar_unit_ids_where(clicked_id, |_, _| true)
     }
 
     /// Use the same ground radius as the nearby squad shortcut. Always anchor
@@ -1078,9 +1078,9 @@ impl PresentationFrame {
     pub fn similar_unit_ids_nearby(
         &self,
         clicked_id: ObjectId,
-        player_team: crate::game_logic::Team,
+        _player_team: crate::game_logic::Team,
     ) -> Vec<ObjectId> {
-        self.similar_unit_ids_where(clicked_id, player_team, |clicked, candidate| {
+        self.similar_unit_ids_where(clicked_id, |clicked, candidate| {
             let delta = candidate.position - clicked.position;
             delta.x * delta.x + delta.z * delta.z <= 120.0 * 120.0
         })
@@ -1089,14 +1089,13 @@ impl PresentationFrame {
     fn similar_unit_ids_where(
         &self,
         clicked_id: ObjectId,
-        player_team: crate::game_logic::Team,
         in_scope: impl Fn(&RenderableObject, &RenderableObject) -> bool,
     ) -> Vec<ObjectId> {
         let Some(clicked) = self.objects.by_id(clicked_id) else {
             return Vec::new();
         };
         if clicked.contained_by.is_some()
-            || !self.similar_unit_is_local(clicked, player_team)
+            || !self.is_owned_by_local(clicked)
             || !Self::presentation_is_mass_selectable(clicked)
         {
             return Vec::new();
@@ -1107,7 +1106,7 @@ impl PresentationFrame {
             .iter()
             .filter(|o| {
                 o.contained_by.is_none()
-                    && self.similar_unit_is_local(o, player_team)
+                    && self.is_owned_by_local(o)
                     && Self::presentation_is_mass_selectable(o)
                     && !self.presentation_is_off_map(o)
                     && in_scope(clicked, o)
@@ -1139,23 +1138,11 @@ impl PresentationFrame {
         crate::game_logic::weapon_bootstrap::splash_templates_equivalent(left, right)
     }
 
-    fn similar_unit_is_local(
-        &self,
-        object: &RenderableObject,
-        player_team: crate::game_logic::Team,
-    ) -> bool {
-        if object.owner_player_id.is_some() {
-            self.is_owned_by_local(object)
-        } else {
-            object.team == player_team
-        }
-    }
-
     /// C++ `selectMatchingAcrossScreen` (`InGameUI.cpp:4789`): same template, current view only.
     pub fn similar_unit_ids_across_screen(
         &self,
         clicked_id: ObjectId,
-        player_team: crate::game_logic::Team,
+        _player_team: crate::game_logic::Team,
         view_matrix: glam::Mat4,
         projection_matrix: glam::Mat4,
         viewport_size: glam::Vec2,
@@ -1166,7 +1153,7 @@ impl PresentationFrame {
         if !view_projection.is_finite() {
             return Vec::new();
         }
-        self.similar_unit_ids_where(clicked_id, player_team, |_, object| {
+        self.similar_unit_ids_where(clicked_id, |_, object| {
             super::alive::project_position_to_screen(
                 view_projection,
                 object.position,

@@ -35,8 +35,19 @@ const LINE_EFFECT: f32 = 2.0;
 // ---------------------------------------------------------------------------
 // Selection render data
 // ---------------------------------------------------------------------------
+/// The same operation that the mouse translator will commit on release.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum MarqueeMode {
+    #[default]
+    Classic,
+    Replace,
+    Add,
+    Remove,
+}
+
 #[derive(Debug, Clone, Copy, Default)]
 pub struct DragSelectRect {
+    pub mode: MarqueeMode,
     pub start: Vec2,
     pub end: Vec2,
     pub window_width: f32,
@@ -94,10 +105,9 @@ impl RmbScrollAnchorOverlay {
     }
 }
 
-/// Pack the C++ `drawOpenRect` marquee as four screen-space quads.  Positions
-/// are already WGPU clip coordinates; each vertex is `[x, y, r, g, b, a]`.
-/// Keeping this CPU-only makes the geometry and its two-pixel thickness easy
-/// to test without a graphics device.
+/// Draw the border and any modern fill and modifier sign as instances of
+/// the existing screen-space quad. The sign keeps group edits legible without
+/// relying on colour, and moves with the drag endpoint in any direction.
 fn drag_rect_screen_vertices(rect: &DragSelectRect) -> Vec<f32> {
     if !rect.is_valid() {
         return Vec::new();
@@ -114,10 +124,20 @@ fn drag_rect_screen_vertices(rect: &DragSelectRect) -> Vec<f32> {
     let half_width = DRAG_RECT_LINE_WIDTH_PX / viewport_width;
     let half_height = DRAG_RECT_LINE_WIDTH_PX / viewport_height;
 
-    let mut vertices = Vec::with_capacity(4 * 8);
+    let color = match rect.mode {
+        MarqueeMode::Classic => DRAG_RECT_COLOR,
+        MarqueeMode::Replace => [0.38, 1.0, 0.72, 0.90],
+        MarqueeMode::Add => [0.43, 0.86, 1.0, 0.96],
+        MarqueeMode::Remove => [1.0, 0.73, 0.34, 0.96],
+    };
+    let mut vertices = Vec::with_capacity(8 * 8);
+    if rect.mode != MarqueeMode::Classic {
+        vertices.extend_from_slice(&[left, bottom, right, top]);
+        vertices.extend_from_slice(&[color[0], color[1], color[2], 0.08]);
+    }
     let mut push_quad = |min_x: f32, min_y: f32, max_x: f32, max_y: f32| {
         vertices.extend_from_slice(&[min_x, min_y, max_x, max_y]);
-        vertices.extend_from_slice(&DRAG_RECT_COLOR);
+        vertices.extend_from_slice(&color);
     };
 
     push_quad(
@@ -144,6 +164,24 @@ fn drag_rect_screen_vertices(rect: &DragSelectRect) -> Vec<f32> {
         right + half_width,
         top + half_height,
     );
+    if matches!(rect.mode, MarqueeMode::Add | MarqueeMode::Remove) {
+        let viewport = Vec2::new(viewport_width, viewport_height);
+        let direction = (rect.end - rect.start).signum();
+        let badge = (rect.end + direction * 16. - Vec2::splat(8.))
+            .clamp(Vec2::ZERO, (viewport - Vec2::splat(16.)).max(Vec2::ZERO))
+            .round();
+        append_screen_fill_rect_vertices(
+            &mut vertices, badge, Vec2::splat(16.), viewport, [0.03, 0.08, 0.11, 0.90],
+        );
+        append_screen_fill_rect_vertices(
+            &mut vertices, badge + Vec2::new(3., 7.), Vec2::new(10., 2.), viewport, color,
+        );
+        if rect.mode == MarqueeMode::Add {
+            append_screen_fill_rect_vertices(
+                &mut vertices, badge + Vec2::new(7., 3.), Vec2::new(2., 10.), viewport, color,
+            );
+        }
+    }
     vertices
 }
 
@@ -2151,7 +2189,7 @@ mod presentation_selection_tests {
 #[cfg(test)]
 mod selection_shader_tests {
     use super::{
-        DRAG_RECT_COLOR, DragSelectRect, RMB_SCROLL_ANCHOR_DROP_COLOR,
+        DRAG_RECT_COLOR, DragSelectRect, MarqueeMode, RMB_SCROLL_ANCHOR_DROP_COLOR,
         RMB_SCROLL_ANCHOR_MAIN_COLOR, RmbScrollAnchorOverlay, drag_rect_screen_vertices,
         rmb_scroll_anchor_screen_vertices,
     };
@@ -2160,6 +2198,7 @@ mod selection_shader_tests {
     #[test]
     fn drag_marquee_is_a_two_pixel_screen_space_open_rectangle() {
         let vertices = drag_rect_screen_vertices(&DragSelectRect {
+            mode: MarqueeMode::Classic,
             start: Vec2::new(100.0, 50.0),
             end: Vec2::new(300.0, 150.0),
             window_width: 400.0,
@@ -2179,9 +2218,42 @@ mod selection_shader_tests {
     }
 
     #[test]
+    fn modern_marquee_draws_a_light_fill_and_an_on_screen_edit_sign() {
+        for mode in [MarqueeMode::Replace, MarqueeMode::Add, MarqueeMode::Remove] {
+            for end in [Vec2::ZERO, Vec2::new(400., 200.)] {
+                let vertices = drag_rect_screen_vertices(&DragSelectRect {
+                    mode,
+                    start: Vec2::new(200., 100.),
+                    end,
+                    window_width: 400.,
+                    window_height: 200.,
+                });
+                let rects: Vec<_> = vertices.chunks_exact(8).collect();
+                assert!(rects[0][7] > 0. && rects[0][7] <= 0.1);
+                assert!(rects[1][7] > 0.8);
+                if mode == MarqueeMode::Replace {
+                    assert_eq!(rects.len(), 5);
+                    continue;
+                }
+                for quad in &rects[5..] {
+                    assert!(quad[..4].iter().all(|v| (-1.0..=1.0).contains(v)));
+                }
+                let wide = |r: &[f32]| (r[2] - r[0]) * 400. > (r[3] - r[1]) * 200.;
+                assert!(wide(rects[6]));
+                if mode == MarqueeMode::Add {
+                    assert!(!wide(rects[7]));
+                } else {
+                    assert_eq!(rects.len(), 7);
+                }
+            }
+        }
+    }
+
+    #[test]
     fn active_drag_marquee_draws_after_the_cursor_returns_inside_tolerance() {
         // SelectionXlat keeps sending hints after an active drag shrinks.
         let tiny = DragSelectRect {
+            mode: MarqueeMode::Classic,
             start: Vec2::new(100.0, 50.0),
             end: Vec2::new(104.0, 50.0),
             window_width: 400.0,

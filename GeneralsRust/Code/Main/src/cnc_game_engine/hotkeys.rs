@@ -78,6 +78,9 @@ impl CnCGameEngine {
         let Some(frame) = self.last_presentation_frame.as_ref() else {
             return Vec::new();
         };
+        if self.modern_camera_enabled() {
+            return frame.filter_alive_selectable_ids(&ids, frame.local_team());
+        }
         let selected: std::collections::HashSet<ObjectId> = ids.into_iter().collect();
         frame
             .objects
@@ -217,15 +220,30 @@ impl CnCGameEngine {
 
     /// C++ `MSG_META_ADD_TEAM` — add stored squad to selection; do not rewrite the squad.
     fn add_control_group_to_selection(&mut self, group_num: u8) {
+        if self.modern_camera_enabled() {
+            let Some(frame) = self.last_presentation_frame.as_deref() else { return };
+            let Some(stored) = self.game_logic.pending_hotkey_squad(self.current_player_id, group_num)
+            else { return };
+            let current = self.ui_selected_ids(self.current_player_id);
+            if let Some(selection) = super::selection::extend_local_selection(frame, current, stored) {
+                // Legacy ADD_TEAM appends duplicate and captured members.
+                // Record the actual edited roster so playback and the next
+                // order see exactly the same units as the selection tray.
+                self.host_set_selection_no_sound(self.current_player_id, selection);
+                self.play_sound_effect(SoundType::Select);
+            }
+            // Shift+1 then 1 requests two different selections. Only treat
+            // two plain presses of the same digit as a camera shortcut.
+            self.last_control_group_select = None;
+            return;
+        }
         let double_tap = self.note_control_group_double_tap(group_num);
         if double_tap {
             let live = self
                 .game_logic
                 .live_player_hotkey_squad_ids(self.current_player_id, group_num)
                 .unwrap_or_default();
-            if self.modern_camera_enabled() {
-                self.focus_modern_group(&live);
-            } else if let Some(pos) = self.last_live_control_group_position(&live) {
+            if let Some(pos) = self.last_live_control_group_position(&live) {
                 let _ = self.host_center_camera_and_request_focus(pos);
             }
             return;
@@ -269,6 +287,12 @@ impl CnCGameEngine {
         if group_num > 9 || (group_num == 0 && !self.modern_camera_enabled()) {
             return;
         }
+        if self.modern_camera_enabled() {
+            if let Some(ids) = self.game_logic.pending_hotkey_squad(self.current_player_id, group_num) {
+                self.focus_modern_group(&ids);
+            }
+            return;
+        }
         let stored = self
             .game_logic
             .live_player_hotkey_squad_ids(self.current_player_id, group_num)
@@ -277,9 +301,7 @@ impl CnCGameEngine {
             info!("Control group {} is empty (view)", group_num);
             return;
         }
-        if self.modern_camera_enabled() {
-            self.focus_modern_group(&stored);
-        } else if let Some(pos) = self.last_live_control_group_position(&stored) {
+        if let Some(pos) = self.last_live_control_group_position(&stored) {
             let clamped = self.host_center_camera_and_request_focus(pos);
             info!("VIEW_TEAM residual camera jump to {:?}", clamped);
         }
@@ -289,16 +311,19 @@ impl CnCGameEngine {
     fn select_control_group(&mut self, group_num: u8) {
         let stored = self
             .game_logic
-            .player_hotkey_squad_ids(self.current_player_id, group_num);
+            .pending_hotkey_squad(self.current_player_id, group_num)
+            .unwrap_or_default();
         let double_tap = self.note_control_group_double_tap(group_num);
         if double_tap {
+            if self.modern_camera_enabled() {
+                self.focus_modern_group(&stored);
+                return;
+            }
             let live = self
                 .game_logic
                 .live_player_hotkey_squad_ids(self.current_player_id, group_num)
                 .unwrap_or_default();
-            if self.modern_camera_enabled() {
-                self.focus_modern_group(&live);
-            } else if let Some(pos) = self.last_live_control_group_position(&live) {
+            if let Some(pos) = self.last_live_control_group_position(&live) {
                 self.host_player_look_at(pos);
                 info!(
                     "Control group {} double-tap camera jump to {:?}",
@@ -308,24 +333,29 @@ impl CnCGameEngine {
             return;
         }
 
-        // Player::processSelectTeamGameMessage selects all selectable objects
-        // in the squad during the ordered logic command phase. SelectionXlat
-        // separately filters which local drawables appear selected; that
-        // projection never mutates Player selection.
+        if self.modern_camera_enabled() {
+            let Some(frame) = self.last_presentation_frame.as_ref() else { return };
+            let selection = frame.filter_alive_selectable_ids(&stored, frame.local_team());
+            if selection != stored {
+                // A member can be captured or enter a transport between
+                // assignment and recall. Keep the squad intact for later,
+                // but never dispatch an order to those hidden members now.
+                if !selection.is_empty() {
+                    self.play_sound_effect(SoundType::Select);
+                }
+                self.host_set_selection_no_sound(self.current_player_id, selection);
+                return;
+            }
+        }
+        // Keep the standard team command when the visible and stored
+        // rosters match, including the player's control group statistics.
         self.admit_control_group_command(crate::command_system::CommandType::SelectTeamSlot {
             slot: group_num,
         });
         let selection = self
             .last_presentation_frame
             .as_ref()
-            .map(|frame| {
-                frame.filter_live_squad_ids(
-                    &self
-                        .game_logic
-                        .player_hotkey_squad_ids(self.current_player_id, group_num),
-                    true,
-                )
-            })
+            .map(|frame| frame.filter_live_squad_ids(&stored, true))
             .unwrap_or_default();
         self.host_mirror_owned_selection(self.current_player_id, selection);
         if !stored.is_empty() {

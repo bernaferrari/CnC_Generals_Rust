@@ -266,6 +266,12 @@ impl GeneralsGpuiHostView {
                 Input::Wheel(event) => self.forward_scroll(&event),
                 Input::Pinch(event) => self.forward_pinch(&event),
                 Input::Key(key, down, repeat, keypad) => {
+                    // A shortcut can arrive without a separate modifier edge
+                    // (for example on focus transfer). The number-row handler
+                    // reads the engine's held keys, so sync before dispatch.
+                    if down {
+                        self.forward_modifiers(key.modifiers);
+                    }
                     self.forward_key(&key, down, repeat, keypad)
                 }
                 Input::Modifiers(mods) => self.forward_modifiers(mods),

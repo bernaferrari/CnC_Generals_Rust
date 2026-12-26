@@ -759,7 +759,7 @@ fn current_selection_box_counts(
     let mut has_local_structure = false;
     let mut has_local_infantry = false;
     for id in selected {
-        let Some(object) = frame.objects.iter().find(|candidate| candidate.id == *id) else {
+        let Some(object) = frame.objects.by_id(*id) else {
             continue;
         };
         if frame.is_owned_by_local(object) {

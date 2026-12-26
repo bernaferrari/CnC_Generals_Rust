@@ -2294,3 +2294,51 @@ fn incremental_publish_matches_fresh_and_reuses_idle_rows() {
         assert!(!inc_obj.shares_payload_with(prev_obj), "mutated object {id:?} must not share stale payload");
     }
 }
+
+#[test]
+fn group_shortcuts_follow_player_ownership_even_in_a_mirror_match() {
+    use crate::game_logic::{GameLogic, KindOf, Player, Team, ThingTemplate};
+    use glam::Vec3;
+
+    let mut logic = GameLogic::new();
+    logic.add_player(Player::new(0, Team::USA, "Local", true));
+    logic.add_player(Player::new(1, Team::USA, "Opponent", false));
+    let mut template = ThingTemplate::new("Scout");
+    template
+        .set_health(100.)
+        .add_kind_of(KindOf::Aircraft)
+        .add_kind_of(KindOf::Selectable);
+    logic.templates.insert(template.name.clone(), template);
+    let [mine, other, unknown, captured] = [0, 1, 0, 0].map(|player| {
+        logic
+            .create_object_for_player("Scout", player, Vec3::ZERO)
+            .unwrap()
+    });
+    let mut frame = PresentationFrame::try_build_from_logic(&mut logic, 0).unwrap();
+    for object in &mut frame.objects {
+        object.is_mobile = true;
+        object.airborne_target = true;
+        object.health_current = 50.;
+        if object.id == unknown {
+            object.owner_player_id = None;
+        } else if object.id == captured {
+            object.team = Team::China;
+        }
+    }
+    let owned = vec![mine, captured];
+    assert_eq!(frame.alive_selectable_friendly_ids(Team::USA), owned);
+    assert_eq!(frame.alive_selectable_friendly_near(Team::USA, Vec3::ZERO, 25.), owned);
+    assert_eq!(frame.alive_selectable_friendly_aircraft_ids(Team::USA), owned);
+    assert_eq!(frame.alive_selectable_friendly_damaged_unit_ids(Team::USA), owned);
+    assert_eq!(frame.alive_friendly_stoppable_ids(Team::USA), owned);
+    assert_eq!(frame.similar_unit_ids(mine, Team::USA), owned);
+    assert!(frame.similar_unit_ids(unknown, Team::USA).is_empty());
+    assert!(frame.similar_unit_ids(other, Team::USA).is_empty());
+    let duplicate = frame.objects.by_id(mine).unwrap().clone();
+    frame.objects.push(duplicate);
+    assert_eq!(frame.alive_selectable_friendly_ids(Team::USA), owned);
+    assert_eq!(
+        frame.filter_alive_selectable_ids(&[other, mine, captured, unknown], Team::USA),
+        owned,
+    );
+}

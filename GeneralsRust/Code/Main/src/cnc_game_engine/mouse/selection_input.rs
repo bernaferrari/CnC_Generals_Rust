@@ -1,5 +1,7 @@
 #![allow(unused_imports, unused_variables, dead_code, non_snake_case)]
 use super::*;
+use crate::cnc_game_engine::selection::extend_local_selection;
+use crate::graphics::selection_renderer::MarqueeMode;
 
 /// Ctrl-drag edits the current group without selecting any new units.
 /// Preserve the order of survivors, including the original lead unit.
@@ -20,6 +22,44 @@ fn modern_ctrl_drag_preserves_order_allows_empty_and_ignores_misses() {
         Some(vec![a, c])
     );
     assert_eq!(subtract_boxed_units(group, &[a, c, b]), Some(vec![]));
+}
+
+/// Match the live marquee threshold. Releasing a small click uses the
+/// actual cursor, while collapsing a visible marquee cancels the gesture.
+fn modern_left_release_region(
+    down: (f32, f32),
+    up: (f32, f32),
+    tolerance: f32,
+    marquee_was_visible: bool,
+) -> Option<(Vec2, Vec2)> {
+    let anchor = Vec2::from(down).trunc();
+    let cursor = Vec2::from(up).trunc();
+    if (cursor - anchor).abs().max_element() <= tolerance {
+        let point = Vec2::from(up);
+        return (!marquee_was_visible).then_some((point, point));
+    }
+    Some((anchor.min(cursor), anchor.max(cursor)))
+}
+
+#[test]
+fn modern_marquee_matches_feedback_and_cannot_turn_back_into_a_click() {
+    let anchor = (100.25, 100.5);
+    for threshold in [3., 5., 7., 10.] {
+        let edge = (anchor.0 + threshold, anchor.1 - 1.);
+        let cursor = Vec2::from(edge);
+        assert_eq!(
+            modern_left_release_region(anchor, edge, threshold, false),
+            Some((cursor, cursor))
+        );
+        assert_eq!(modern_left_release_region(anchor, edge, threshold, true), None);
+        assert_eq!(modern_left_release_region(anchor, anchor, threshold, true), None);
+        let outside = (edge.0 + 1., edge.1);
+        for (down, up) in [(anchor, outside), (outside, anchor)] {
+            let (lo, hi) = modern_left_release_region(down, up, threshold, true).unwrap();
+            assert_eq!(lo, Vec2::new(100., 99.));
+            assert_eq!(hi, Vec2::new(101. + threshold, 100.));
+        }
+    }
 }
 
 /// Only refine the plain ground move selected by CommandXlat. Object
@@ -170,6 +210,9 @@ impl CnCGameEngine {
             self.clear_structure_placement_anchor();
         }
         self.is_dragging = false;
+        self.planned_orders.editing = false;
+        self.last_click_time = None;
+        self.last_click_position = None;
         self.selection_start = None;
         self.selection_start_screen = None;
         self.left_click_release_behavior = LeftMouseReleaseBehavior::Selection;
@@ -236,8 +279,24 @@ impl CnCGameEngine {
         )
     }
 
+    pub(in crate::cnc_game_engine) fn marquee_mode(&self) -> MarqueeMode {
+        if !self.modern_camera_enabled() {
+            MarqueeMode::Classic
+        } else if self.keys_pressed.contains(&Key::Named(NamedKey::Shift)) {
+            MarqueeMode::Add
+        } else if self.use_alternate_mouse
+            && self.keys_pressed.contains(&Key::Named(NamedKey::Control))
+            && !self.keys_pressed.contains(&Key::Named(NamedKey::Alt))
+        {
+            MarqueeMode::Remove
+        } else {
+            MarqueeMode::Replace
+        }
+    }
+
     pub(in crate::cnc_game_engine) fn host_is_selecting(&self) -> bool {
         self.is_dragging
+            && !self.planned_orders.editing
             && self.pending_structure_placement.is_none()
             && matches!(
                 self.left_click_release_behavior,
@@ -629,11 +688,15 @@ impl CnCGameEngine {
     /// Apply the selection half of C++ `SelectionXlat` for a point click that
     /// was not consumed by a command/placement path.
     fn select_left_click_target(&mut self, object_id: ObjectId, shift_down: bool) {
-        if shift_down && self.is_locally_selectable_click_target(object_id) {
-            // C++ Shift+select: toggle only locally owned units.
-            // Enemy/civilian/allied point clicks always replace (SelectionXlat.cpp:679-693).
-            self.toggle_select_object(object_id);
-            return;
+        if shift_down {
+            if self.is_locally_selectable_click_target(object_id) {
+                self.toggle_select_object(object_id);
+                return;
+            }
+            // Shift edits the group. Use a plain click to inspect another player.
+            if self.modern_camera_enabled() {
+                return;
+            }
         }
 
         if !self.is_point_selectable_click_target(object_id) {
@@ -688,12 +751,9 @@ impl CnCGameEngine {
         let Some(frame) = self.last_presentation_frame.as_ref() else {
             return;
         };
-        // Only toggle friendly selectable units (enemy click under Shift still replaces? retail
-        // keeps multi-select among friendlies; enemy under Shift is ignored for add).
         let is_friendly_selectable = frame
             .objects
-            .iter()
-            .find(|o| o.id == object_id)
+            .by_id(object_id)
             .map(|o| {
                 frame.is_owned_by_local(o)
                     && !o.destroyed
@@ -704,13 +764,15 @@ impl CnCGameEngine {
             return;
         }
 
-        let mut selection = self.selected_objects.clone();
-        if let Some(idx) = selection.iter().position(|id| *id == object_id) {
-            selection.remove(idx);
+        let mut selection = self.ui_selected_ids(self.current_player_id);
+        if selection.contains(&object_id) {
+            selection.retain(|&id| id != object_id);
             // C++ MSG_REMOVE_FROM_SELECTED_GROUP — no pickAndPlay.
             self.host_set_selection_no_sound(self.current_player_id, selection);
         } else {
-            selection.push(object_id);
+            let Some(selection) = extend_local_selection(frame, selection, vec![object_id]) else {
+                return;
+            };
             // C++ MSG_CREATE_SELECTED_GROUP (addToGroup) — VoiceSelect.
             self.host_set_selection(self.current_player_id, selection);
         }
@@ -991,12 +1053,16 @@ impl CnCGameEngine {
             return;
         }
         let selection = if shift_down {
-            union_object_ids(similar_units, previous)
+            let Some(selection) = extend_local_selection(frame, previous, similar_units) else {
+                return;
+            };
+            selection
         } else {
             similar_units
         };
         // C++ selectSingleDrawableWithoutSound + MSG_CREATE_SELECTED_GROUP_NO_SOUND.
         self.host_set_selection_no_sound(self.current_player_id, selection);
+        self.last_control_group_select = None;
         if nearby {
             self.host_push_info_message("Selected matching units nearby");
         } else {
@@ -1039,6 +1105,7 @@ impl CnCGameEngine {
             self.sync_host_selecting_flag();
             return;
         }
+        let marquee_was_visible = self.host_is_selecting();
         self.is_dragging = false;
         self.sync_host_selecting_flag();
         // SelectionXlat.cpp:918 emits AREA_SELECTION to end the hint.
@@ -1116,15 +1183,25 @@ impl CnCGameEngine {
         let ctrl_down = self.keys_pressed.contains(&Key::Named(NamedKey::Control));
         let alt_down = self.keys_pressed.contains(&Key::Named(NamedKey::Alt));
 
-        let (region_lo, region_hi) = left_release_with_threshold(
-            selection_start_screen.unwrap_or(self.mouse_position),
-            self.mouse_position,
-            if self.modern_camera_enabled() {
-                self.drag_threshold()
-            } else {
-                host_mouse_drag_tolerance_px()
-            },
-        );
+        let anchor = selection_start_screen.unwrap_or(self.mouse_position);
+        let modern = self.modern_camera_enabled();
+        let (region_lo, region_hi) = if modern {
+            let region = modern_left_release_region(
+                anchor,
+                self.mouse_position,
+                self.drag_threshold(),
+                marquee_was_visible,
+            );
+            if region.is_none_or(|(lo, hi)| lo != hi) {
+                // A box should never count as the first tap of a double-click.
+                self.last_click_time = None;
+                self.last_click_position = None;
+            }
+            let Some(region) = region else { return };
+            region
+        } else {
+            left_release_with_threshold(anchor, self.mouse_position, host_mouse_drag_tolerance_px())
+        };
         if region_lo == region_hi {
             // C++'s SelectionXlat and CommandXlat both pick the same point
             // from MetaEvent's region, independent of the live cursor.
@@ -1182,6 +1259,7 @@ impl CnCGameEngine {
                 // protected by the one-click prevent flag.
                 if !self.host_consume_prevent_left_click_deselection() {
                     self.host_set_selection(self.current_player_id, Vec::new());
+                    self.last_control_group_select = None;
                 }
             }
             return;
@@ -1208,20 +1286,28 @@ impl CnCGameEngine {
             let origin = glam::Vec2::from(self.tactical_viewport_origin());
             let region_lo = region_lo - origin;
             let region_hi = region_hi - origin;
-            let garrison_candidates = frame.garrisonable_building_ids_in_screen_rect(
-                self.displayed_view_matrix(),
-                self.game_logic.session_view.camera.projection_matrix,
-                region_lo,
-                region_hi,
-                viewport,
-            );
-            let garrison_target = infantry_garrison_context_takes_region(
-                self.use_alternate_mouse,
-                has_enemy || has_civilian || has_ally,
-                has_local_infantry,
-                garrison_candidates.len(),
-            )
-            .then(|| garrison_candidates[0]);
+            // Only classic infantry orders can consume a marquee as an
+            // enter command. Avoid a second world projection for other drags.
+            let garrison_target = if !self.use_alternate_mouse && has_local_infantry
+                && !(modern && shift_down)
+            {
+                let candidates = frame.garrisonable_building_ids_in_screen_rect(
+                    self.displayed_view_matrix(),
+                    self.game_logic.session_view.camera.projection_matrix,
+                    region_lo,
+                    region_hi,
+                    viewport,
+                );
+                infantry_garrison_context_takes_region(
+                    self.use_alternate_mouse,
+                    has_enemy || has_civilian || has_ally,
+                    has_local_infantry,
+                    candidates.len(),
+                )
+                .then(|| candidates[0])
+            } else {
+                None
+            };
             let inv_view_proj = (self.game_logic.session_view.camera.projection_matrix
                 * self.displayed_view_matrix())
                 .inverse();
@@ -1266,12 +1352,8 @@ impl CnCGameEngine {
 
         // Alternate mouse leaves Ctrl+LMB free. Shift-add and classic
         // force-attack gestures keep their existing behavior.
-        if ctrl_down
-            && !shift_down
-            && !alt_down
-            && self.use_alternate_mouse
-            && self.modern_camera_enabled()
-        {
+        let mode = self.marquee_mode();
+        if mode == MarqueeMode::Remove {
             if let Some(remaining) = subtract_boxed_units(current, &boxed) {
                 self.host_set_selection_no_sound(self.current_player_id, remaining);
                 self.last_control_group_select = None;
@@ -1279,20 +1361,18 @@ impl CnCGameEngine {
             return;
         }
 
-        if boxed.is_empty() && !add_to_group {
-            // C++ empty region `break` — classic empty drag keeps the army.
+        if boxed.is_empty() {
             return;
         }
-
-        let boxed_any = !boxed.is_empty();
-        let selection = if add_to_group {
-            union_object_ids(current, boxed)
+        let selection = if add_to_group || mode == MarqueeMode::Add {
+            let Some(frame) = self.last_presentation_frame.as_ref() else { return };
+            let Some(selection) = extend_local_selection(frame, current, boxed) else {
+                return;
+            };
+            selection
         } else {
             boxed
         };
-        if selection.is_empty() {
-            return;
-        }
         self.host_set_selection(self.current_player_id, selection);
         // C++ CommandXlat.cpp:326-329 — VoiceSelect via pickAndPlay on
         // MSG_CREATE_SELECTED_GROUP. host_set_selection → select_objects already
@@ -1542,6 +1622,7 @@ impl CnCGameEngine {
     pub(in crate::cnc_game_engine) fn deselect_world_selection_from_right_click(&mut self) {
         if !self.ui_selected_ids(self.current_player_id).is_empty() {
             self.host_set_selection(self.current_player_id, Vec::new());
+            self.last_control_group_select = None;
         }
     }
 

@@ -167,7 +167,7 @@ fn closer_presentation_pick_along_ray(
     standard: Option<ObjectId>,
     extra: Option<ObjectId>,
 ) -> Option<ObjectId> {
-    let hit_t = |id: ObjectId| frame.objects.iter().find(|o| o.id == id).and_then(&hit);
+    let hit_t = |id: ObjectId| frame.objects.by_id(id).and_then(&hit);
     match (standard, extra) {
         (Some(s), Some(e)) if s != e => {
             let st = hit_t(s).unwrap_or(f32::MAX);
@@ -277,6 +277,47 @@ pub(super) fn modern_local_focus_target(
         && crate::unit_control::UnitControlSystem::presentation_is_selectable(object)
 }
 
+/// Shift edits the controllable roster. Looking at another player must never
+/// put their units in an order. A missed add leaves the existing group alone.
+/// Keep the lead unit and append newcomers in the order the player picked them.
+pub(super) fn extend_local_selection(
+    frame: &crate::presentation_frame::PresentationFrame,
+    current: Vec<ObjectId>,
+    additions: Vec<ObjectId>,
+) -> Option<Vec<ObjectId>> {
+    use crate::presentation_frame::PresentationFrame;
+
+    let selectable = |id: &ObjectId| {
+        frame.objects.by_id(*id).is_some_and(|o| modern_local_focus_target(frame, o))
+    };
+    let mobile = |id: &ObjectId| {
+        frame.objects.by_id(*id).is_some_and(PresentationFrame::presentation_is_mass_selectable)
+    };
+    let mut incoming = additions.into_iter().filter(selectable).peekable();
+    incoming.peek()?;
+    let mut seen = std::collections::HashSet::new();
+    let mut result: Vec<_> = current
+        .iter()
+        .copied()
+        .filter(selectable)
+        .chain(incoming)
+        .filter(|id| seen.insert(*id))
+        .collect();
+    // A stray corner of a factory must not change the command palette for
+    // an army. Multiple factories can still be grouped for rally orders.
+    if result.iter().any(mobile) {
+        // Keep deliberately selected construction sites with their builders
+        // so Resume Construction can name both the source and target.
+        let has_builder = result.iter().any(|id| {
+            frame.objects.by_id(*id).is_some_and(super::ui_commands::object_is_construct_builder)
+        });
+        result.retain(|id| {
+            mobile(id) || (has_builder && frame.objects.by_id(*id).is_some_and(|o| o.under_construction))
+        });
+    }
+    (result != current).then_some(result)
+}
+
 /// Only a selection gesture can look past a structure. Context orders,
 /// placement, hover and command targeting retain their original ray hits.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -363,7 +404,6 @@ pub(super) fn modern_idle_builder(
 /// as the target while preserving the worker id for cycle order.
 fn idle_worker_selection_targets_from_presentation(
     frame: &crate::presentation_frame::PresentationFrame,
-    team: crate::game_logic::Team,
     builders_only: bool,
 ) -> Vec<SelectionCycleTarget> {
     use crate::presentation_frame::PresentationFrame;
@@ -380,7 +420,7 @@ fn idle_worker_selection_targets_from_presentation(
                     focus_position: worker.position,
                 });
             }
-            let idle_worker = worker.team == team
+            let idle_worker = frame.is_owned_by_local(worker)
                 && !worker.destroyed
                 && !worker.sold
                 && PresentationFrame::presentation_is_worker_like(worker)
@@ -397,7 +437,7 @@ fn idle_worker_selection_targets_from_presentation(
                     .find(|object| object.id == container_id)?,
                 None => worker,
             };
-            (target.team == team && UnitControlSystem::presentation_is_selectable(target))
+            (frame.is_owned_by_local(target) && UnitControlSystem::presentation_is_selectable(target))
                 .then_some(())?;
 
             Some(SelectionCycleTarget {
@@ -484,7 +524,7 @@ impl CnCGameEngine {
             .max(frame.frame.0);
         let (view_w, view_h) = self.tactical_viewport_size();
         let (ray_start, ray_end) = super::mouse::unproject_mouse_ray(
-            self.game_logic.session_view.camera.view_matrix,
+            self.displayed_view_matrix(),
             self.game_logic.session_view.camera.projection_matrix,
             self.tactical_pointer(screen),
             view_w,
@@ -603,12 +643,12 @@ impl CnCGameEngine {
         let Some(frame) = self.last_presentation_frame.as_ref() else {
             return false;
         };
-        let Some(object) = frame.objects.iter().find(|o| o.id == id) else {
+        let Some(object) = frame.objects.by_id(id) else {
             return false;
         };
         let (view_w, view_h) = self.tactical_viewport_size();
         let view_projection = self.game_logic.session_view.camera.projection_matrix
-            * self.game_logic.session_view.camera.view_matrix;
+            * self.displayed_view_matrix();
         let Some(screen) =
             project_world_to_screen(view_projection, object.position, view_w, view_h)
         else {
@@ -638,7 +678,7 @@ impl CnCGameEngine {
             };
             (
                 frame.local_player_id,
-                idle_worker_selection_targets_from_presentation(frame, frame.local_team(), modern),
+                idle_worker_selection_targets_from_presentation(frame, modern),
             )
         };
         let target = if modern {
@@ -699,13 +739,12 @@ impl CnCGameEngine {
         let Some(frame) = self.last_presentation_frame.as_ref() else {
             return;
         };
-        let team = frame.local_team();
         let all: Vec<ObjectId> = frame
             .objects
             .iter()
             .filter(|o| {
                 !o.destroyed
-                    && o.team == team
+                    && frame.is_owned_by_local(o)
                     && o.is_mobile
                     && o.contained_by.is_none()
                     && crate::unit_control::UnitControlSystem::presentation_is_selectable(o)
@@ -755,13 +794,12 @@ impl CnCGameEngine {
         let Some(frame) = self.last_presentation_frame.as_ref() else {
             return;
         };
-        let team = frame.local_team();
         let workers: Vec<(ObjectId, glam::Vec3)> = frame
             .objects
             .iter()
             .filter(|o| {
                 !o.destroyed
-                    && o.team == team
+                    && frame.is_owned_by_local(o)
                     && o.contained_by.is_none()
                     && crate::unit_control::UnitControlSystem::presentation_is_selectable(o)
                     && crate::presentation_frame::PresentationFrame::object_has_kind(
@@ -821,7 +859,7 @@ impl CnCGameEngine {
                 if let Some(frame) = self.last_presentation_frame.as_ref() {
                     frame.objects.iter().any(|o| {
                         o.id == id
-                            && o.team == team
+                            && frame.is_owned_by_local(o)
                             && !o.destroyed
                             && o.under_construction
                             && !o.sold
@@ -839,7 +877,7 @@ impl CnCGameEngine {
                 if let Some(frame) = self.last_presentation_frame.as_ref() {
                     frame.objects.iter().any(|o| {
                         o.id == id
-                            && o.team == team
+                            && frame.is_owned_by_local(o)
                             && !o.destroyed
                             && crate::presentation_frame::PresentationFrame::presentation_is_worker_like(
                                 o,
@@ -1093,10 +1131,9 @@ impl CnCGameEngine {
         let Some(frame) = self.last_presentation_frame.as_ref() else {
             return;
         };
-        let team = frame.local_team();
         let mut ids: Vec<crate::game_logic::ObjectId> = Vec::new();
         for o in &frame.objects {
-            if o.team == team
+            if frame.is_owned_by_local(o)
                 && o.is_structure
                 && !o.destroyed
                 && crate::unit_control::UnitControlSystem::presentation_is_selectable(o)
@@ -1332,11 +1369,10 @@ impl CnCGameEngine {
         let Some(frame) = self.last_presentation_frame.as_ref() else {
             return;
         };
-        let team = frame.local_team();
         let mut ids: Vec<crate::game_logic::ObjectId> = Vec::new();
         {
             for o in frame.garrisoned_structures() {
-                if o.team == team && !o.destroyed {
+                if frame.is_owned_by_local(o) && !o.destroyed {
                     ids.push(o.id);
                 }
             }
@@ -1610,11 +1646,12 @@ impl CnCGameEngine {
             return;
         };
         let team = frame.local_team();
-        let center = self.game_logic.session_view.target;
-        // Fail-closed frustum: radius scales with zoom.
-        let radius =
-            (180.0 * self.game_logic.session_view.camera.camera_zoom.max(0.5)).clamp(120.0, 600.0);
-        let selection = frame.alive_selectable_friendly_near(team, center, radius);
+        let selection = frame.filter_ids_on_screen(
+            &frame.alive_selectable_friendly_ids(team),
+            self.displayed_view_matrix(),
+            self.game_logic.session_view.camera.projection_matrix,
+            glam::Vec2::from(self.tactical_viewport_size()),
+        );
         if selection.is_empty() {
             return;
         }
@@ -1672,15 +1709,14 @@ impl CnCGameEngine {
             };
             let current = self.ui_selected_ids(self.current_player_id);
             let incompatible = current.iter().any(|id| {
-                frame.objects.iter().any(|o| {
-                    o.id == *id
-                        && (crate::presentation_frame::PresentationFrame::is_select_all_disqualified(
-                            o,
-                        ) || (aircraft_only
+                frame.objects.by_id(*id).is_none_or(|o| {
+                    !modern_local_focus_target(frame, o)
+                        || crate::presentation_frame::PresentationFrame::is_select_all_disqualified(o)
+                        || (aircraft_only
                             && !crate::presentation_frame::PresentationFrame::object_has_kind(
                                 o,
                                 crate::game_logic::KindOf::Aircraft,
-                            )))
+                            ))
                 })
             });
             let candidates = frame.alive_select_all_unit_ids(frame.local_team(), aircraft_only);
@@ -1688,7 +1724,7 @@ impl CnCGameEngine {
             let viewport = glam::Vec2::new(vw, vh);
             let on_screen = frame.filter_ids_on_screen(
                 &candidates,
-                self.game_logic.session_view.camera.view_matrix,
+                self.displayed_view_matrix(),
                 self.game_logic.session_view.camera.projection_matrix,
                 viewport,
             );
@@ -1729,11 +1765,7 @@ impl CnCGameEngine {
                 (Vec::new(), Some("GUI:SelectedAcrossMap"))
             }
         };
-        for id in added {
-            if !kept.contains(&id) {
-                kept.push(id);
-            }
-        }
+        kept.extend(added);
         self.host_set_selection(self.current_player_id, kept);
         if !self.selected_objects.is_empty() {
             self.play_sound_effect(SoundType::Select);
@@ -1754,8 +1786,7 @@ impl CnCGameEngine {
             return;
         };
         // Presentation-owned hero identity (no live GameLogic dual-scan).
-        let _ = frame.alive_selectable_friendly_hero_ids(frame.local_team());
-        let Some((target_id, look)) = select_hero_from_frame(frame, frame.local_team()) else {
+        let Some((target_id, look)) = select_hero_from_frame(frame) else {
             return;
         };
         self.host_set_selection(self.current_player_id, vec![target_id]);
@@ -1804,7 +1835,7 @@ impl CnCGameEngine {
             let viewport = glam::Vec2::new(vw, vh);
             let screen_matches = frame.filter_ids_on_screen(
                 &map_matches,
-                self.game_logic.session_view.camera.view_matrix,
+                self.displayed_view_matrix(),
                 self.game_logic.session_view.camera.projection_matrix,
                 viewport,
             );
@@ -1876,10 +1907,9 @@ fn matching_units_hotkey_plan(
 /// C++ `iNeedAHero` first `KINDOF_HERO`, then `getContainedBy()` + lookAt.
 fn select_hero_from_frame(
     frame: &crate::presentation_frame::PresentationFrame,
-    team: crate::game_logic::Team,
 ) -> Option<(ObjectId, glam::Vec3)> {
     let hero = frame.objects.iter().find(|object| {
-        object.team == team
+        frame.is_owned_by_local(object)
             && !object.destroyed
             && crate::presentation_frame::PresentationFrame::object_has_kind(
                 object,
@@ -1906,6 +1936,32 @@ mod idle_worker_selection_tests {
             selection_id: ObjectId(selected),
             focus_position: glam::Vec3::new(x, 0.0, x + 10.0),
         }
+    }
+
+    #[test]
+    fn shift_selection_keeps_the_lead_and_never_mixes_inspection_with_orders() {
+        use crate::game_logic::{GameLogic, KindOf, Player, Team, ThingTemplate};
+        use crate::presentation_frame::PresentationFrame;
+        let mut logic = GameLogic::new();
+        logic.add_player(Player::new(0, Team::USA, "Local", true));
+        logic.add_player(Player::new(1, Team::USA, "Other", false));
+        for (name, kind) in [("Tank", KindOf::Vehicle), ("Factory", KindOf::Structure)] {
+            let mut template = ThingTemplate::new(name);
+            template.set_health(100.).add_kind_of(kind).add_kind_of(KindOf::Selectable);
+            logic.templates.insert(name.into(), template);
+        }
+        let mut spawn = |name, owner| logic.create_object_for_player(name, owner, glam::Vec3::ZERO).unwrap();
+        let (a, b, enemy) = (spawn("Tank", 0), spawn("Tank", 0), spawn("Tank", 1));
+        let (factory, other) = (spawn("Factory", 0), spawn("Factory", 0));
+        let frame = PresentationFrame::try_build_from_logic(&mut logic, 0).unwrap();
+        let add = |current, hits| extend_local_selection(&frame, current, hits);
+        assert_eq!(add(vec![a], vec![enemy]), None);
+        assert_eq!(add(vec![enemy], vec![a]), Some(vec![a]));
+        assert_eq!(add(vec![a], vec![a, enemy]), None);
+        assert_eq!(add(vec![b], vec![a, b, a]), Some(vec![b, a]));
+        assert_eq!(add(vec![a], vec![factory]), None);
+        assert_eq!(add(vec![factory], vec![a, b]), Some(vec![a, b]));
+        assert_eq!(add(vec![factory], vec![other]), Some(vec![factory, other]));
     }
 
     #[test]
@@ -2000,7 +2056,7 @@ mod idle_worker_selection_tests {
             builders.iter().map(|o| o.cycle_id).collect::<Vec<_>>(),
             [id, ObjectId(23)]
         );
-        let cycle = idle_worker_selection_targets_from_presentation(&frame, Team::USA, true);
+        let cycle = idle_worker_selection_targets_from_presentation(&frame, true);
         assert_eq!(cycle.len(), 1);
         assert_eq!(cycle[0].cycle_id, id);
     }

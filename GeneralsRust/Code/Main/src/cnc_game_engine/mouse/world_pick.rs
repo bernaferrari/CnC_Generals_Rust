@@ -173,7 +173,7 @@ impl CnCGameEngine {
         };
         let mut out = Vec::with_capacity(ids.len());
         for &id in ids {
-            let Some(o) = frame.objects.iter().find(|x| x.id == id) else {
+            let Some(o) = frame.objects.by_id(id) else {
                 continue;
             };
             // Selected-hint residual fail-closed on unusable sources.

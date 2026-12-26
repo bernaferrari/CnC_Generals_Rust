@@ -15,19 +15,10 @@ impl GameLogic {
             .to_vec()
     }
 
-    /// Preview a Modern reinforcement without changing the player's squads
-    /// or selection. The caller queues an ordinary CREATE_TEAM, so recording,
-    /// exclusive membership and playback use the original command path.
-    pub(crate) fn reinforced_hotkey_squad(
-        &self,
-        player_id: u32,
-        slot: u8,
-        additions: &[ObjectId],
-    ) -> Option<Vec<ObjectId>> {
+    /// Include assignments already admitted this frame, so a quick recall,
+    /// Shift-add or reinforcement sees the same squad as the command queue.
+    pub(crate) fn pending_hotkey_squad(&self, player_id: u32, slot: u8) -> Option<Vec<ObjectId>> {
         use crate::command_system::CommandType;
-        if additions.is_empty() {
-            return None;
-        }
         let mut members = self.get_player(player_id)?.hotkey_squad(slot)?.to_vec();
         // Multiple shortcuts can arrive before the next logic frame. An
         // earlier assignment to another slot also takes its members away.
@@ -43,6 +34,22 @@ impl GameLogic {
                 }
             }
         }
+        Some(members)
+    }
+
+    /// Preview a Modern reinforcement without changing the player's squads
+    /// or selection. The caller queues an ordinary CREATE_TEAM, so recording,
+    /// exclusive membership and playback use the original command path.
+    pub(crate) fn reinforced_hotkey_squad(
+        &self,
+        player_id: u32,
+        slot: u8,
+        additions: &[ObjectId],
+    ) -> Option<Vec<ObjectId>> {
+        if additions.is_empty() {
+            return None;
+        }
+        let mut members = self.pending_hotkey_squad(player_id, slot)?;
         let mut seen: std::collections::HashSet<_> = members.iter().copied().collect();
         let before = members.len();
         members.extend(additions.iter().copied().filter(|id| seen.insert(*id)));
@@ -101,11 +108,38 @@ impl GameLogic {
         Some(live)
     }
 
+    /// Team commands change the Player list directly. Keep the local drawable
+    /// bits in step too, or clearing the next selection resurrects highlights
+    /// and orders from before the recall. Remote squads never own this UI.
+    fn reflect_local_squad_drawables(&mut self, player_id: u32, live: &[ObjectId], replace: bool) {
+        if !self.is_local_selection_player(player_id) {
+            return;
+        }
+        if replace {
+            let retained: std::collections::HashSet<_> = live.iter().copied().collect();
+            for previous in self.selected_objects.clone() {
+                if !retained.contains(&previous) {
+                    if let Some(object) = self.objects.get_mut(&previous) {
+                        object.deselect();
+                    }
+                    self.admit_local_drawable_deselected(previous);
+                }
+            }
+        }
+        for &id in live {
+            if let Some(object) = self.objects.get_mut(&id) {
+                object.select();
+                self.admit_local_drawable_selected(id);
+            }
+        }
+    }
+
     /// Apply C++ `Player::processSelectTeamGameMessage` to this receiver.
     pub fn process_player_select_team(&mut self, player_id: u32, slot: u8) -> bool {
         let Some(live) = self.live_player_hotkey_squad_ids(player_id, slot) else {
             return false;
         };
+        self.reflect_local_squad_drawables(player_id, &live, true);
         let live: std::collections::HashSet<_> = live.into_iter().collect();
         self.get_player_mut(player_id)
             .is_some_and(|player| player.select_hotkey_squad(slot, |id| live.contains(&id)))
@@ -116,6 +150,7 @@ impl GameLogic {
         let Some(live) = self.live_player_hotkey_squad_ids(player_id, slot) else {
             return false;
         };
+        self.reflect_local_squad_drawables(player_id, &live, false);
         let live: std::collections::HashSet<_> = live.into_iter().collect();
         self.get_player_mut(player_id).is_some_and(|player| {
             player.add_hotkey_squad_to_selection(slot, |id| live.contains(&id))
@@ -201,6 +236,38 @@ mod reinforcement_tests {
     use crate::command_system::{CommandType, GameCommand, ModifierKeys};
 
     #[test]
+    fn squad_recall_replaces_local_highlights_and_never_resurrects_the_previous_selection() {
+        use crate::game_logic::{KindOf, Player, Team, ThingTemplate};
+        use crate::presentation_frame::PresentationFrame;
+
+        let mut world = GameLogic::new();
+        world.add_player(Player::new(0, Team::USA, "Local", true));
+        world.add_player(Player::new(1, Team::USA, "Peer", false));
+        let mut template = ThingTemplate::new("GroupSelectionProbe");
+        template.set_health(100.0).add_kind_of(KindOf::Selectable);
+        world.templates.insert(template.name.clone(), template);
+        let [first, second, other] = [0, 0, 1].map(|owner| {
+            world.create_object_for_player("GroupSelectionProbe", owner, glam::Vec3::ZERO).unwrap()
+        });
+        world.process_player_create_team(0, 1, &[first]);
+        world.process_player_create_team(0, 2, &[second]);
+        world.process_player_create_team(1, 1, &[other]);
+        world.select_objects_no_sound(0, vec![second]);
+        assert!(world.process_player_select_team(0, 1));
+        assert!(world.process_player_select_team(1, 1));
+        assert!(world.host_object(first).unwrap().status.selected);
+        assert!(!world.host_object(second).unwrap().status.selected);
+        assert!(!world.host_object(other).unwrap().status.selected);
+        assert!(world.process_player_add_team(0, 2));
+        assert!(world.host_object(second).unwrap().status.selected);
+        assert!(world.process_player_select_team(0, 1));
+        world.select_objects_no_sound(0, vec![]);
+        let frame = PresentationFrame::try_build_from_logic(&mut world, 0).unwrap();
+        assert!(crate::game_logic::host_ui_selected_ids_from_state(Some(&frame), &[], None).is_empty());
+        assert_eq!(world.player_selected_objects(1), vec![other]);
+    }
+
+    #[test]
     fn modern_reinforcement_preserves_order_and_pending_exclusive_assignments() {
         let mut world = GameLogic::new();
         world.add_player(Player::new(0, Team::USA, "Local", true));
@@ -224,6 +291,8 @@ mod reinforcement_tests {
         world.command_queue.push_back(assign(0, 0, vec![c, b]));
         world.command_queue.push_back(assign(0, 9, vec![b]));
         world.command_queue.push_back(assign(1, 0, vec![a]));
+        assert_eq!(world.pending_hotkey_squad(0, 0), Some(vec![c]));
+        assert_eq!(world.pending_hotkey_squad(0, 9), Some(vec![b]));
         assert_eq!(world.reinforced_hotkey_squad(0, 0, &[d]), Some(vec![c, d]));
         assert_eq!(world.reinforced_hotkey_squad(0, 9, &[c, b]), Some(vec![b, c]));
         assert_eq!(world.player_hotkey_squad_ids(0, 0), vec![a, b]);

@@ -477,6 +477,7 @@ impl CnCGameEngine {
             let drag_rect = if self.host_is_selecting() {
                 self.selection_start_screen.map(|start| {
                     crate::graphics::selection_renderer::DragSelectRect {
+                        mode: self.marquee_mode(),
                         start: glam::Vec2::new(start.0.trunc(), start.1.trunc()),
                         end: glam::Vec2::new(
                             self.mouse_position.0.trunc(),

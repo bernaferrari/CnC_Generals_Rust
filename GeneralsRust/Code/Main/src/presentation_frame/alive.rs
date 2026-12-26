@@ -7,31 +7,14 @@ impl PresentationFrame {
         &self,
         player_team: crate::game_logic::Team,
     ) -> Vec<ObjectId> {
-        use crate::unit_control::UnitControlSystem;
-        let mut ids: Vec<ObjectId> = self
-            .objects
-            .iter()
-            .filter(|o| {
-                if o.team != player_team
-                    || o.destroyed
-                    || o.idle_worker_removed
-                    || !UnitControlSystem::presentation_is_selectable(o)
-                {
-                    return false;
-                }
-                if !Self::presentation_is_worker_like(o) {
-                    return false;
-                }
-                // Prefer idle residual (no move dest / attack / construct busy).
-                o.move_destination.is_none()
-                    && o.attack_target.is_none()
-                    && !o.under_construction
-                    && o.ai_state_ordinal == 0
-            })
-            .map(|o| o.id)
-            .collect();
-        ids.sort_by_key(|id| id.0);
-        ids
+        self.alive_selectable_friendly_filtered_ids(player_team, |o| {
+            !o.idle_worker_removed
+                && Self::presentation_is_worker_like(o)
+                && o.move_destination.is_none()
+                && o.attack_target.is_none()
+                && !o.under_construction
+                && o.ai_state_ordinal == 0
+        })
     }
 
     /// Hotkey residual: unfinished (under construction, not sold) friendly selectables.
@@ -39,21 +22,7 @@ impl PresentationFrame {
         &self,
         player_team: crate::game_logic::Team,
     ) -> Vec<ObjectId> {
-        use crate::unit_control::UnitControlSystem;
-        let mut ids: Vec<ObjectId> = self
-            .objects
-            .iter()
-            .filter(|o| {
-                o.team == player_team
-                    && !o.destroyed
-                    && UnitControlSystem::presentation_is_selectable(o)
-                    && o.under_construction
-                    && !o.sold
-            })
-            .map(|o| o.id)
-            .collect();
-        ids.sort_by_key(|id| id.0);
-        ids
+        self.alive_selectable_friendly_filtered_ids(player_team, |o| o.under_construction)
     }
 
     pub fn presentation_is_worker_like(o: &RenderableObject) -> bool {
@@ -129,7 +98,7 @@ impl PresentationFrame {
         let mut sum = glam::Vec3::ZERO;
         let mut n = 0u32;
         for id in ids {
-            if let Some(o) = self.objects.iter().find(|o| o.id == *id) {
+            if let Some(o) = self.objects.by_id(*id) {
                 if o.destroyed || o.sold {
                     continue;
                 }
@@ -159,7 +128,7 @@ impl PresentationFrame {
         let _ = player_team;
         let mut out = Vec::new();
         for id in ids {
-            if let Some(o) = self.objects.iter().find(|o| o.id == *id) {
+            if let Some(o) = self.objects.by_id(*id) {
                 if self.is_owned_by_local(o) && UnitControlSystem::presentation_is_selectable(o) {
                     out.push(*id);
                 }
@@ -189,7 +158,7 @@ impl PresentationFrame {
     ) -> Vec<ObjectId> {
         let mut out = Vec::new();
         for id in ids {
-            if let Some(o) = self.objects.iter().find(|o| o.id == *id) {
+            if let Some(o) = self.objects.by_id(*id) {
                 if Self::presentation_is_squad_live(o)
                     && (!require_local_owner || self.is_owned_by_local(o))
                 {
@@ -373,38 +342,19 @@ impl PresentationFrame {
         center: glam::Vec3,
         radius: f32,
     ) -> Vec<ObjectId> {
-        use crate::unit_control::UnitControlSystem;
         let r2 = radius * radius;
-        let mut ids: Vec<ObjectId> = self
-            .objects
-            .iter()
-            .filter(|o| {
-                if o.team != player_team || !UnitControlSystem::presentation_is_selectable(o) {
-                    return false;
-                }
-                let dx = o.position.x - center.x;
-                let dz = o.position.z - center.z;
-                dx * dx + dz * dz <= r2
-            })
-            .map(|o| o.id)
-            .collect();
-        ids.sort_by_key(|id| id.0);
-        ids
+        self.alive_selectable_friendly_filtered_ids(player_team, |o| {
+            let dx = o.position.x - center.x;
+            let dz = o.position.z - center.z;
+            dx * dx + dz * dz <= r2
+        })
     }
 
     pub fn alive_selectable_friendly_ids(
         &self,
         player_team: crate::game_logic::Team,
     ) -> Vec<ObjectId> {
-        use crate::unit_control::UnitControlSystem;
-        let mut ids: Vec<ObjectId> = self
-            .objects
-            .iter()
-            .filter(|o| o.team == player_team && UnitControlSystem::presentation_is_selectable(o))
-            .map(|o| o.id)
-            .collect();
-        ids.sort_by_key(|id| id.0);
-        ids
+        self.alive_selectable_friendly_filtered_ids(player_team, |_| true)
     }
 
     /// Retail SELECT_HERO: friendly selectable heroes from snapshot.
@@ -412,25 +362,13 @@ impl PresentationFrame {
         &self,
         player_team: crate::game_logic::Team,
     ) -> Vec<ObjectId> {
-        use crate::game_logic::KindOf;
-        use crate::unit_control::UnitControlSystem;
-        let mut ids: Vec<ObjectId> = self
-            .objects
-            .iter()
-            .filter(|o| {
-                o.team == player_team
-                    && UnitControlSystem::presentation_is_selectable(o)
-                    && !o.destroyed
-                    && o.kind_of.contains(&KindOf::Hero)
-            })
-            .map(|o| o.id)
-            .collect();
-        ids.sort_by_key(|id| id.0);
-        ids
+        self.alive_selectable_friendly_filtered_ids(player_team, |o| {
+            o.kind_of.contains(&crate::game_logic::KindOf::Hero)
+        })
     }
 
-    /// Retail SELECT_ALL_AIRCRAFT (KEY_W).
-    /// Generic friendly selectable filter residual from snapshot.
+    /// All group shortcuts use local player ownership, including in a mirror
+    /// match. Imported frames may contain several rows for a single actor.
     pub fn alive_selectable_friendly_filtered_ids(
         &self,
         _player_team: crate::game_logic::Team,
@@ -449,6 +387,7 @@ impl PresentationFrame {
             .map(|o| o.id)
             .collect();
         ids.sort_by_key(|id| id.0);
+        ids.dedup();
         ids
     }
 
@@ -500,21 +439,20 @@ impl PresentationFrame {
         ids.iter()
             .copied()
             .filter(|id| {
-                self.objects.iter().any(|object| {
-                    object.id == *id
-                        && project_position_to_screen(
-                            view_projection,
-                            object.position,
-                            viewport_width,
-                            viewport_height,
-                        )
-                        .is_some_and(|screen| {
-                            screen.x >= 0.0
-                                && screen.y >= 0.0
-                                && screen.x <= viewport_width
-                                && screen.y <= viewport_height
-                        })
-                })
+                self.objects.matching(*id, |object| {
+                    project_position_to_screen(
+                        view_projection,
+                        object.position,
+                        viewport_width,
+                        viewport_height,
+                    )
+                    .is_some_and(|screen| {
+                        screen.x >= 0.0
+                            && screen.y >= 0.0
+                            && screen.x <= viewport_width
+                            && screen.y <= viewport_height
+                    })
+                }).is_some()
             })
             .collect()
     }
@@ -810,14 +748,14 @@ impl PresentationFrame {
     /// Damaged mobile units (health < max).
     pub fn alive_selectable_friendly_damaged_unit_ids(
         &self,
-        player_team: crate::game_logic::Team,
+        _player_team: crate::game_logic::Team,
     ) -> Vec<ObjectId> {
         use crate::unit_control::UnitControlSystem;
         let mut pairs: Vec<(ObjectId, f32)> = self
             .objects
             .iter()
             .filter(|o| {
-                o.team == player_team
+                self.is_owned_by_local(o)
                     && !o.destroyed
                     && !o.is_structure
                     && UnitControlSystem::presentation_is_selectable(o)
@@ -837,14 +775,14 @@ impl PresentationFrame {
 
     pub fn alive_selectable_friendly_damaged_structure_ids(
         &self,
-        player_team: crate::game_logic::Team,
+        _player_team: crate::game_logic::Team,
     ) -> Vec<ObjectId> {
         use crate::unit_control::UnitControlSystem;
         let mut pairs: Vec<(ObjectId, f32)> = self
             .objects
             .iter()
             .filter(|o| {
-                o.team == player_team
+                self.is_owned_by_local(o)
                     && !o.destroyed
                     && o.is_structure
                     && !o.under_construction
@@ -885,40 +823,16 @@ impl PresentationFrame {
         &self,
         player_team: crate::game_logic::Team,
     ) -> Vec<ObjectId> {
-        use crate::unit_control::UnitControlSystem;
-        // Stop-all residual uses full presentation selectable legality.
-        let mut ids: Vec<ObjectId> = self
-            .objects
-            .iter()
-            .filter(|o| {
-                o.team == player_team
-                    && !o.is_structure
-                    && o.is_mobile
-                    && UnitControlSystem::presentation_is_selectable(o)
-            })
-            .map(|o| o.id)
-            .collect();
-        ids.sort_by_key(|id| id.0);
-        ids
+        self.alive_selectable_friendly_filtered_ids(player_team, |o| !o.is_structure && o.is_mobile)
     }
 
     pub fn alive_selectable_friendly_aircraft_ids(
         &self,
         player_team: crate::game_logic::Team,
     ) -> Vec<ObjectId> {
-        use crate::unit_control::UnitControlSystem;
-        let mut ids: Vec<ObjectId> = self
-            .objects
-            .iter()
-            .filter(|o| {
-                o.team == player_team
-                    && UnitControlSystem::presentation_is_selectable(o)
-                    && (o.object_type == PresentationObjectType::Aircraft || o.airborne_target)
-            })
-            .map(|o| o.id)
-            .collect();
-        ids.sort_by_key(|id| id.0);
-        ids
+        self.alive_selectable_friendly_filtered_ids(player_team, |o| {
+            o.object_type == PresentationObjectType::Aircraft || o.airborne_target
+        })
     }
 
     pub fn box_select_unit_ids(
@@ -1143,13 +1057,9 @@ impl PresentationFrame {
         use crate::game_logic::Team;
         use crate::unit_control::UnitControlSystem;
 
-        let mut unique: Vec<&RenderableObject> = Vec::new();
-        for candidate in candidates {
-            if unique.iter().any(|existing| existing.id == candidate.id) {
-                continue;
-            }
-            unique.push(candidate);
-        }
+        let mut unique = candidates;
+        let mut seen = std::collections::HashSet::with_capacity(unique.len());
+        unique.retain(|candidate| seen.insert(candidate.id));
 
         let mut mine = 0u32;
         let mut mine_buildings = 0u32;
