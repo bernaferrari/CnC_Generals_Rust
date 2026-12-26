@@ -389,6 +389,7 @@ impl GeneralsGpuiHostView {
                     }
                     if let Some(args) = command.strip_prefix("gpui_pointer|") {
                         if let Some(pointer) = host_input::probe_pointer(args, window.viewport_size()) {
+                            self.scripted = Some((std::time::Instant::now(), pointer.position));
                             window.defer(cx, move |window, cx| pointer.dispatch(window, cx));
                         }
                         continue;

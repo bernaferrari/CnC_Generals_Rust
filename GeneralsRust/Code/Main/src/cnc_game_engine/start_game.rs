@@ -17,6 +17,7 @@ mod engine_reset;
 mod map_bootstrap;
 mod roster_admission;
 mod world_overlays;
+pub(crate) use world_overlays::PLAN_DRAWABLES;
 
 use std::time::Duration;
 

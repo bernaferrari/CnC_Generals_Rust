@@ -627,7 +627,8 @@ impl RenderPipeline {
                         1 | (steel.clamp(0., 255.) as u32) << 8 | (object_id.0.wrapping_mul(0x9E37_79B9) >> 16) << 16
                     } else { 0 }))
                     .or_else(|| (u.ash > 0. && u.object_type == crate::presentation_frame::PresentationObjectType::Infantry)
-                        .then_some((u.ash, 3)));
+                        .then_some((u.ash, 3)))
+                    .or(planned.then_some((0., 4)));
                 if construction_front.is_some_and(|(ash, mode)| mode == 3 && ash > 0.85) { continue; }
                 let mut draw_world_matrix = drawable_world_matrix;
                 if !framed {
@@ -1311,7 +1312,7 @@ impl RenderPipeline {
                                     } else if u.construction_percent < 0.2 {
                                         // The plan fades while the frame takes its place.
                                         let mut plan = render_item.clone();
-                                        plan.construction_front = None;
+                                        plan.construction_front = Some((0., 4));
                                         plan.set_presentation_opacity(u.presentation_opacity * 0.42 * (1. - u.construction_percent / 0.2));
                                         self.render_items.push(plan);
                                     }

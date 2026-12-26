@@ -299,3 +299,28 @@ fn tunnel_network_rejects_aircraft() {
     );
     assert_eq!(game_logic.tunnel_network_enters(), 0);
 }
+
+#[test]
+fn a_rally_point_on_a_tunnel_leads_inside_even_before_it_is_finished() {
+    let mut game_logic = GameLogic::new();
+    game_logic.motion_rules = generals_sim::world_rules::MotionRules::Enhanced;
+    ensure_test_infantry_template(&mut game_logic);
+    ensure_test_player_for_team(&mut game_logic, Team::GLA);
+    let flag = Vec3::new(200.0, 0.0, 200.0);
+    let factory = create_test_tunnel_network(&mut game_logic, Vec3::new(600.0, 0.0, 600.0));
+    let tunnel = create_test_tunnel_network(&mut game_logic, flag);
+    let door = Vec3::new(202.0, 0.0, 200.0);
+    let rebel = game_logic.create_object("TestInfantry", Team::GLA, door).unwrap();
+
+    game_logic.objects.get_mut(&tunnel).unwrap().status.under_construction = true;
+    assert_eq!(game_logic.shelter_at(factory, flag), Some(tunnel));
+    assert!(game_logic.send_inside(rebel, factory, flag, door));
+    game_logic.tick_shelters().unwrap();
+    assert_eq!(game_logic.fieldcraft.inbound.len(), 1, "he waits for it to open");
+    assert_ne!(game_logic.host_object(rebel).unwrap().ai_state(), AIState::Entering);
+
+    game_logic.objects.get_mut(&tunnel).unwrap().status.under_construction = false;
+    game_logic.tick_shelters().unwrap();
+    assert!(game_logic.fieldcraft.inbound.is_empty());
+    assert_eq!(game_logic.host_object(rebel).unwrap().ai_state(), AIState::Entering);
+}

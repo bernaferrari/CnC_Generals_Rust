@@ -318,6 +318,11 @@ impl GeneralsGpuiHostView {
         }
     }
 
+    /// While a test drives the pointer, the hand on the real mouse does not.
+    pub(super) fn scripted_pointer_owns(&self, position: gpui::Point<gpui::Pixels>) -> bool {
+        self.scripted.is_some_and(|(when, at)| at != position && when.elapsed().as_secs() < 30)
+    }
+
     pub(super) fn battlefield_motion(&mut self, event: &gpui::MouseMoveEvent, hovered: bool) {
         // The pointer may return from outside the window directly over the
         // battlefield, bypassing the radar's own release and move handlers.

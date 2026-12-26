@@ -26,6 +26,9 @@ impl RenderPipeline {
                 visibility_falloff: 1.0,
             });
         }
+        if (crate::cnc_game_engine::PLAN_DRAWABLES).contains(&submission.drawable_id.0) {
+            item.construction_front = Some((f32::from(u8::from(submission.render_state.construction_tint.is_some())), 4));
+        }
         if let Some(tint) = submission.render_state.construction_tint {
             let tint = glam::Vec3::new(tint[0], tint[1], tint[2]);
             item.material.diffuse_color *= tint;

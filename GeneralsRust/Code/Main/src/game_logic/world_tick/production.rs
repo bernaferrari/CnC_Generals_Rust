@@ -1101,7 +1101,9 @@ impl GameLogic {
             let mut route = crate::game_logic::pathfinding::PathRoute::from_coords(nodes);
             route.set_node_layer(0, Some(unit.pathfind_layer));
             route.set_node_layer(1, Some(1)); // LAYER_GROUND
-            unit.requested_destination = Some(path[0]);
+            // The step out of the door is no destination: whoever thinks
+            // so gathers there with his friends instead of at the flag.
+            unit.requested_destination = if self.motion_rules.enhanced() { path.last() } else { path.first() }.copied();
             unit.is_final_goal = path.len() == 1;
             unit.ignored_obstacle_id = ignore_producer;
             // Consume the exit-only permission before searching the rally leg.
@@ -1418,7 +1420,9 @@ impl GameLogic {
                 }
                 let mut exit_path = vec![natural];
                 if let Some(rally_point) = rally {
-                    if producer_exit_metadata.is_some_and(|exit| exit.is_supply_center()) {
+                    if self.send_inside(new_id, producer_id, rally_point, natural) {
+                        // He goes on from the door.
+                    } else if producer_exit_metadata.is_some_and(|exit| exit.is_supply_center()) {
                         exit_path.push(rally_point);
                     } else if ground_move
                         && let Some(adj) = self.adjust_factory_exit_destination(new_id, rally_point)

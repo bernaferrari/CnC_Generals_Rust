@@ -18,15 +18,15 @@ pub(super) struct Route {
 }
 
 impl Route {
-    pub(super) fn find(grid: &PathfindingGrid, from: Vec2, to: Vec2, half: f32) -> Option<Self> {
-        let bends = find(grid, from, to, half)?;
-        let sound = holds(grid, from, &bends, to);
+    pub(super) fn find(grid: &PathfindingGrid, from: Vec2, to: Vec2, half: f32, yard: Yard) -> Option<Self> {
+        let bends = find(grid, from, to, half, yard)?;
+        let sound = holds(grid, from, &bends, to, yard);
         Some(Self { from, to, bends, sound })
     }
 
-    pub(super) fn valid(&self, grid: &PathfindingGrid, from: Vec2, to: Vec2) -> bool {
+    pub(super) fn valid(&self, grid: &PathfindingGrid, from: Vec2, to: Vec2, yard: Yard) -> bool {
         self.from.distance_squared(from) < 1. && self.to.distance_squared(to) < 1.
-            && (!self.sound || holds(grid, from, &self.bends, to))
+            && (!self.sound || holds(grid, from, &self.bends, to, yard))
     }
 }
 
@@ -36,14 +36,25 @@ const PATIENCE: usize = 60_000;
 /// doorstep of some factories is.
 const SOLID: u32 = 600;
 
-struct Ground<'a> { grid: &'a PathfindingGrid, origin: Vec2, size: f32 }
+struct Ground<'a> { grid: &'a PathfindingGrid, origin: Vec2, size: f32, yard: Yard }
+
+/// The factory itself. Whoever is made in it walks across its own yard.
+#[derive(Clone, Copy)]
+pub(super) struct Yard { pub(super) at: Vec2, pub(super) ahead: Vec2, pub(super) half: Vec2 }
+
+impl Yard {
+    fn holds(&self, p: Vec2) -> bool {
+        let to = p - self.at;
+        to.dot(self.ahead).abs() <= self.half.x && to.perp_dot(self.ahead).abs() <= self.half.y
+    }
+}
 
 impl Ground<'_> {
     fn cell(&self, p: Vec2) -> IVec2 { ((p - self.origin) / self.size).floor().as_ivec2() }
     fn center(&self, c: IVec2) -> Vec2 { self.origin + (c.as_vec2() + 0.5) * self.size }
     fn inside(&self, c: IVec2) -> bool { self.grid.is_valid_pos(GridPos { x: c.x, y: c.y }) }
     fn open(&self, c: IVec2) -> bool {
-        self.grid.cell_passable_for(GridPos { x: c.x, y: c.y }, SURFACE_GROUND, false)
+        self.yard.holds(self.center(c)) || self.grid.cell_passable_for(GridPos { x: c.x, y: c.y }, SURFACE_GROUND, false)
     }
 
     /// A body of some width can go straight from `a` to `b`.
@@ -59,9 +70,9 @@ impl Ground<'_> {
 }
 
 /// Bends between `from` and `to`, both left out.
-fn find(grid: &PathfindingGrid, from: Vec2, to: Vec2, half: f32) -> Option<Vec<Vec2>> {
+fn find(grid: &PathfindingGrid, from: Vec2, to: Vec2, half: f32, yard: Yard) -> Option<Vec<Vec2>> {
     let origin = grid.origin();
-    let ground = Ground { grid, origin: Vec2::new(origin.x, origin.z), size: grid.grid_size() };
+    let ground = Ground { grid, origin: Vec2::new(origin.x, origin.z), size: grid.grid_size(), yard };
     if ground.clear(from, to, half) { return Some(Vec::new()); }
     let (start, goal) = (ground.cell(from), ground.cell(to));
     if !ground.inside(start) || !ground.inside(goal) { return None; }
@@ -123,9 +134,9 @@ fn find(grid: &PathfindingGrid, from: Vec2, to: Vec2, half: f32) -> Option<Vec<V
 }
 
 /// Whether a route found earlier can still be walked.
-fn holds(grid: &PathfindingGrid, from: Vec2, bends: &[Vec2], to: Vec2) -> bool {
+fn holds(grid: &PathfindingGrid, from: Vec2, bends: &[Vec2], to: Vec2, yard: Yard) -> bool {
     let origin = grid.origin();
-    let ground = Ground { grid, origin: Vec2::new(origin.x, origin.z), size: grid.grid_size() };
+    let ground = Ground { grid, origin: Vec2::new(origin.x, origin.z), size: grid.grid_size(), yard };
     let mut last = from;
     bends.iter().chain([&to]).all(|&next| ground.clear(std::mem::replace(&mut last, next), next, 0.))
 }

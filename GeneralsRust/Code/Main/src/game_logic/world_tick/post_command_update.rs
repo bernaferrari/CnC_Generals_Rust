@@ -1484,6 +1484,8 @@ impl GameLogic {
             }
             let done = self.tick_fieldcraft(ui);
             self.carry_on("tick_fieldcraft", done)?;
+            let done = self.tick_shelters();
+            self.carry_on("tick_shelters", done)?;
             self.tick_hazard_hum();
             let done = self.tick_crews(ui);
             self.carry_on("tick_crews", done)?;

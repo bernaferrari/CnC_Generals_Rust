@@ -188,7 +188,10 @@ impl GameLogic {
         let from = obj.get_position();
         let grid = &self.pathfinding_system.grid;
         let mut location = location;
-        if self.motion_rules.enhanced() && !grid.quick_path_exists(from, location) {
+        let inside = self.shelter_at(id, location).and_then(|shelter| self.objects.get(&shelter));
+        if let Some(shelter) = inside {
+            location = shelter.get_position();
+        } else if self.motion_rules.enhanced() && !grid.quick_path_exists(from, location) {
             // A flag on a fence or a roof means the ground beside it.
             let clicked = grid.world_to_grid(location);
             let beside = (1..=12i32).find_map(|ring| {
@@ -203,7 +206,7 @@ impl GameLogic {
             });
             location = beside.unwrap_or(location);
         }
-        if !grid.quick_path_exists(from, location) {
+        if inside.is_none() && !grid.quick_path_exists(from, location) {
             // C++ `TheInGameUI->message("GUI:RallyPointNoPath")` fetches the
             // label from the receiving client's GameText.
             if let Some(ui) = effects.ui.as_deref_mut() {

@@ -1449,7 +1449,11 @@ impl CnCGameEngine {
                     &command.command_type,
                     crate::command_system::CommandType::DoSalvage { .. }
                 );
-            if target_had_no_context_action {
+            // New units may gather inside what stands there.
+            let shelter = target_object.filter(|_| target_had_no_context_action).and_then(|id| self.rally_shelter(id));
+            if let Some(location) = shelter {
+                command.command_type = crate::command_system::CommandType::SetRallyPoint { location };
+            } else if target_had_no_context_action {
                 // C++ `evaluateContextCommand` returns MSG_INVALID rather
                 // than a move when a drawable was under the cursor but had no
                 // actionable relationship.  Classic LMB then falls back to

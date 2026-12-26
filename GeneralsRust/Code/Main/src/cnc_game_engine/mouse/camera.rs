@@ -1182,7 +1182,9 @@ impl CnCGameEngine {
         }
 
         // C++ CommandXlat.cpp:2180-2199 MSG_SET_RALLY_POINT_HINT on empty ground.
-        if hover.is_none() && self.host_selection_can_set_rally() {
+        if (hover.is_none() && self.host_selection_can_set_rally())
+            || hover.is_some_and(|id| self.rally_shelter(id).is_some())
+        {
             return ("SetRallyPoint", CursorIcon::Cell);
         }
 

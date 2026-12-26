@@ -70,6 +70,9 @@ impl Man {
 pub(crate) struct Fieldcraft {
     men: BTreeMap<ObjectId, Man>,
     pub(super) room: super::elbow_room::ElbowRoom,
+    /// New units on their way into a shelter.
+    #[serde(default)]
+    pub(super) inbound: Vec<super::shelter::Bound>,
     /// Units to stop where they are.
     pub(super) halt: Vec<ObjectId>,
     /// Every foot soldier, as of the last survey.

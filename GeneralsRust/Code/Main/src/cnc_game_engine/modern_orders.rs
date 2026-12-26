@@ -669,11 +669,15 @@ fn factory_rally_preview(
         if ratio > 0. {
             path.goals.push(local(door));
             let flat = |p: Vec3| Vec2::new(p.x, p.z);
-            let (gate, flag) = (flat(local(door)), flat(rally));
+            let (gate, flag) = (flat(local(Vec2::new(u, v))), flat(rally));
+            let yard = super::rally_route::Yard {
+                at: flat(actor.get_position()), half,
+                ahead: flat(local(Vec2::X) - local(Vec2::ZERO)).normalize_or(Vec2::X),
+            };
             let grid = &world.pathfinding_system.grid;
-            if !known.get(&actor.id).is_some_and(|route| route.valid(grid, gate, flag)) {
+            if !known.get(&actor.id).is_some_and(|route| route.valid(grid, gate, flag, yard)) {
                 let wide = if actor.is_kind_of(crate::game_logic::KindOf::FSBarracks) { 3. } else { 8. };
-                match super::rally_route::Route::find(grid, gate, flag, wide) {
+                match super::rally_route::Route::find(grid, gate, flag, wide, yard) {
                     Some(route) => { known.insert(actor.id, route); }
                     None => { known.remove(&actor.id); }
                 }

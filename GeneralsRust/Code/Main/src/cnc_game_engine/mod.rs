@@ -164,6 +164,7 @@ mod selection;
 mod selection_hud;
 mod shell;
 mod start_game;
+pub(crate) use start_game::PLAN_DRAWABLES;
 mod types;
 mod ui_commands;
 

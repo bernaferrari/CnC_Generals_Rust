@@ -385,6 +385,14 @@ impl CnCGameEngine {
         })
     }
 
+    /// A tunnel, bunker or house under the cursor that new units can go into.
+    pub(super) fn rally_shelter(&self, target: crate::game_logic::ObjectId) -> Option<Vec3> {
+        let selected = self.ui_selected_ids(self.current_player_id);
+        if selected.contains(&target) || !self.host_selection_can_set_rally()
+            || !self.game_logic.shelters(self.current_player_id, target) { return None; }
+        self.game_logic.host_object(target).map(|o| o.get_position())
+    }
+
     /// Presentation-owned object identity for UI/command (InGame).
     /// Live GameLogic is boot residual only when no frame is installed.
     #[inline]

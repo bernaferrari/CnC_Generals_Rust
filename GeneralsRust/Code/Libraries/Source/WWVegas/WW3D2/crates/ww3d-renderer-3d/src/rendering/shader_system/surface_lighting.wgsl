@@ -338,6 +338,15 @@ fn shade_surface(position: vec3f, normal: vec3f, view_dir: vec3f,
         let crack = 1. - smoothstep(0.02, 0.13, abs(flake));
         emissive = vec3f(2.2, 0.55, 0.09) * (crack * fresh * fresh * 0.22 + select(0., 1. - smoothstep(0.15, 0.32, left), gone > 0.));
     }
+    if !FIELD_SKIN && (model.texture_stage_uv_map.z & 255u) == 5u {
+        // A plan, not a building: no team colours, so that red always and
+        // only means that nothing can stand here.
+        let blocked = bitcast<f32>(model.texture_stage_uv_map.y);
+        let shade = 0.30 + 0.95 * max(paint.r, max(paint.g, paint.b));
+        let line = 1. - smoothstep(0.10, 0.24, abs(fract(position.y / 5.) - 0.5) );
+        paint = mix(vec3f(0.46, 0.66, 0.78), vec3f(0.95, 0.16, 0.11), blocked) * shade;
+        emissive = paint * (0.16 + 0.16 * line);
+    }
     if !FIELD_SKIN && camera.eye_position.w > 1.5 && (model.texture_stage_mask.w & (1u << 13u)) != 0u {
         paint = stone_finish(position, normal, paint);
     }

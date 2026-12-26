@@ -340,6 +340,7 @@ impl GeneralsGpuiHostView {
                     let Some(view) = owner.upgrade() else { return };
                     let hovered = hitbox.is_hovered(window);
                     view.update(cx, |view, cx| {
+                        if view.scripted_pointer_owns(event.position) { cx.stop_propagation(); return; }
                         // A minimap drag continues in its own HUD handler.
                         if view.radar.pan_button.is_some() && !view.acquire_command_world() {
                             cx.stop_propagation();
@@ -361,6 +362,7 @@ impl GeneralsGpuiHostView {
             .track_focus(&self.game_focus)
             .child(pointer)
             .on_mouse_exit(cx.listener(|view, _: &gpui::MouseExitEvent, _, _| {
+                if view.scripted_pointer_owns(Default::default()) { return; }
                 view.hovered_order = None;
                 view.accept_input(Input::Exit);
             }));

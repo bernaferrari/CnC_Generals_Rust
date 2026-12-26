@@ -633,6 +633,7 @@ impl GameLogic {
             );
         }
         unit.movement.path = appended;
+        if self.motion_rules.enhanced() { unit.requested_destination = Some(waypoint); }
         if had_no_path {
             unit.movement.path_cursor = unit
                 .movement

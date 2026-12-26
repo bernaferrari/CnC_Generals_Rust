@@ -181,6 +181,7 @@ pub(crate) mod elements;
 mod elbow_room;
 pub(crate) mod faults;
 pub(crate) mod fieldcraft;
+mod shelter;
 pub(crate) mod hazard_hum;
 pub(crate) mod gunnery;
 pub(crate) mod rocket;
