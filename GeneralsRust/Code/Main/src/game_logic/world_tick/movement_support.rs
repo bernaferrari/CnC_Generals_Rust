@@ -81,6 +81,34 @@ fn horiz(a: Vec3, b: Vec3) -> f32 {
     (dx * dx + dz * dz).sqrt()
 }
 
+impl crate::game_logic::elbow_room::ElbowRoom {
+    // Scale the ground movement integrator only. Weapon, order and physics
+    // timers stay on the simulation clock. A new target cancels the march.
+    fn march_scale(&self, unit: &Object) -> f32 {
+        use glam::Vec3Swizzles as _;
+        if !matches!(unit.loco_appearance, LocomotorAppearance::LegsTwo
+            | LocomotorAppearance::Treads | LocomotorAppearance::WheelsFour
+            | LocomotorAppearance::Motorcycle)
+        {
+            return 1.;
+        }
+        if self.errand(unit.id).is_some() {
+            return 1.5;
+        }
+        let Some(end) = unit.requested_destination else { return 1. };
+        if !self.bound_for(unit.id, end.xz()) { return 1.; }
+
+        let at = unit.get_position();
+        // Keep the gap clear between turns of opposing vehicle columns.
+        // Queue spacing and swept terrain contacts still limit each step.
+        let near_gap = !unit.is_kind_of(KindOf::Infantry)
+            && self.gaps.iter().any(|gap| gap.within_approach(at.xz()));
+        let pace = if near_gap { 3.5 } else { 2.2 };
+        // Ease back to normal speed for final alignment and braking.
+        1. + (pace - 1.) * (horiz(at, end) / 64.).min(1.)
+    }
+}
+
 /// C++ ANGLE minSpeed delegates to this same position kernel. These are
 /// original operation locals, never a temporary canonical AI target/path.
 #[derive(Clone, Copy)]
@@ -832,6 +860,11 @@ impl GameLogic {
                         .map(|goal| goal.position)
                         .or(obj.movement.target_position)
                     {
+                        let dt = if enhanced && angle_position_goal.is_none() {
+                            dt * self.fieldcraft.room.march_scale(obj)
+                        } else {
+                            dt
+                        };
                         let goal = MarchGoal {
                             target_pos,
                             angle_position_goal,

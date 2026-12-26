@@ -4,6 +4,8 @@
 //! would notice: how long until everybody stands, who stood in a jam, what
 //! drove through what, how much of the way was wasted, and the cost.
 //! `traffic_lab <scene> [picture.png]`; without a scene it lists them.
+//! `traffic_lab --check` checks every ordinary order, including reinforcements,
+//! against a single 20-second budget. The 1,200-unit load test is separate.
 
 use crate::command_executor::CommandExecutor;
 use crate::game_logic::{AIState, GameLogic, KindOf, ObjectId};
@@ -67,8 +69,25 @@ fn sunk(a: (Vec2, f32, Vec2), b: (Vec2, f32, Vec2)) -> f32 {
 }
 
 pub fn run(name: &str, picture: Option<&str>) -> Result<String, String> {
+    if name == "--check" {
+        let mut failed = Vec::new();
+        for scene in SCENES.iter().filter(|s| s.name != "horde") {
+            let (report, passed) = measure(scene, None)?;
+            println!("{report}");
+            if !passed { failed.push(scene.name); }
+        }
+        return if failed.is_empty() {
+            Ok("All formations settled within 20 seconds.".into())
+        } else {
+            Err(format!("Unsettled, late, missing or overlapping units in {}", failed.join(", ")))
+        };
+    }
     let scene = SCENES.iter().find(|s| s.name == name)
         .ok_or_else(|| SCENES.iter().map(|s| s.name).collect::<Vec<_>>().join(" "))?;
+    Ok(measure(scene, picture)?.0)
+}
+
+fn measure(scene: &Scene, picture: Option<&str>) -> Result<(String, bool), String> {
     let definitions = crate::parallel_harness::RetailWorldDefinitions::load().map_err(|e| format!("{e:?}"))?;
     let mut world = definitions.boot_skirmish_world()?;
     world.with_own_services_mut(|world| -> Result<(), String> {
@@ -191,7 +210,7 @@ fn distance_to_formation(actor: &Actor, actors: &[Actor]) -> f32 {
         .filter_map(|a| a.goal).map(|goal| goal.distance(*at)).fold(f32::INFINITY, f32::min)
 }
 
-fn score(scene: &Scene, actors: &[Actor], cost: f64, worst: f64) -> String {
+fn score(scene: &Scene, actors: &[Actor], cost: f64, worst: f64) -> (String, bool) {
     let first = scene.orders[0].0 as usize;
     let mut settled = Vec::new();
     let (mut jam, mut detour, mut ways, mut shoved) = (0usize, 0f32, 0f32, 0f32);
@@ -235,9 +254,15 @@ fn score(scene: &Scene, actors: &[Actor], cost: f64, worst: f64) -> String {
         turned += a.track.windows(2).map(|w| { let d = (w[1].1 - w[0].1).abs() % std::f32::consts::TAU; d.min(std::f32::consts::TAU - d) }).sum::<f32>();
     }
     let n = actors.len() as f32;
-    format!("{:8} units {:3} missed {:2} | stand after 50% {:5.1}s 95% {:5.1}s all {:5.1}s | jammed {:5.2}s each | way x{:.2} | shoved {:4.1} | turned {:3.0}° | overlap tank-tank {:5.1}s tank-man {:5.1}s, left {}+{} | tick {:.2} ms, worst {:.1}",
+    // Check unrounded times and every remaining tick. A stranded unit can
+    // be perfectly stationary with an outstanding move order.
+    let deadline = first + 20 * 30;
+    let passed = missed == 0 && rest == [0, 0] && at(1.) < 20. && ticks > deadline
+        && actors.iter().all(|a| a.track[deadline - 1..].iter().all(|t| !t.2));
+    let report = format!("{:8} units {:3} missed {:2} | stand after 50% {:5.1}s 95% {:5.1}s all {:5.1}s | jammed {:5.2}s each | way x{:.2} | shoved {:4.1} | turned {:3.0}° | overlap tank-tank {:5.1}s tank-man {:5.1}s, left {}+{} | tick {:.2} ms, worst {:.1}",
         scene.name, actors.len(), missed, at(0.5), at(0.95), at(1.), jam as f32 / 30. / n, detour / ways.max(1.), shoved / n,
-        turned.to_degrees() / n, clash[0] as f32 / 30., clash[1] as f32 / 30., rest[0], rest[1], cost, worst)
+        turned.to_degrees() / n, clash[0] as f32 / 30., clash[1] as f32 / 30., rest[0], rest[1], cost, worst);
+    (report, passed)
 }
 
 /// Six moments from above, with the way everyone came.

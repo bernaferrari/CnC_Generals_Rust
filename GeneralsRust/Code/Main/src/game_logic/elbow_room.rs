@@ -184,6 +184,10 @@ impl GameLogic {
         self.fieldcraft.room.shuffles = shuffles;
     }
 
+    pub(crate) fn is_formation_post(&self, id: ObjectId, at: Vec3) -> bool {
+        self.fieldcraft.room.bound_for(id, at.xz())
+    }
+
     /// Reserve only live destinations of the issuing player's other groups.
     /// An interrupted order can leave a berth until the next trading tick.
     pub(crate) fn include_incoming_group(
@@ -245,7 +249,10 @@ impl GameLogic {
             let best = (lo..mates.len()).take_while(|&k| mates[k].at.x <= me.at.x + reach).filter(|&k| {
                 let you = &mates[k];
                 k != i && you.berth.order == me.berth.order && you.man == me.man
-                    && (you.size - me.size).abs() < 0.15 * me.size && you.at.distance(me.at) < reach
+                    && (you.size - me.size).abs() < 0.05 * me.size && you.at.distance(me.at) < reach
+                    // Preserve the line assigned to each unit type. Similar
+                    // footprints alone let a light vehicle trade into the tank line.
+                    && self.objects[&me.id].template_name == self.objects[&you.id].template_name
             }).filter_map(|k| {
                 let you = &mates[k];
                 let now = left + if you.parked { 0. } else { you.at.distance(you.berth.at) };
@@ -291,12 +298,12 @@ impl GameLogic {
         let mut errands = std::mem::take(&mut self.fieldcraft.room.errands);
         errands.retain(|&id, errand| {
             let Some(o) = self.objects.get(&id).filter(|o| o.is_alive() && o.ai_state() == AIState::Idle && o.contained_by.is_none()) else { return false };
-            if now.wrapping_sub(errand.since) < 50 { return true; }
+            if now.wrapping_sub(errand.since) < 20 { return true; }
             // The collision timeout lasts ten seconds even for a short sidestep.
             // Once the path is finished, a clear post can be reclaimed now.
             if o.movement_yield.is_moving_away() && o.movement.target_position.is_some() { return true; }
             let at = o.get_position().xz();
-            if errand.back || errand.tries > 3 || at.distance(errand.post) < 3. { return false; }
+            if errand.back || errand.tries > 2 || at.distance(errand.post) < 3. { return false; }
             let room = if o.is_kind_of(KindOf::Infantry) { 3. } else { o.geometry_info().minor_radius };
             // Straight back, if the way and the place are free.
             let taken = |p: Vec2| self.partition_manager.ids_in_radius(p.x, p.y, 24.).into_iter().any(|other| {

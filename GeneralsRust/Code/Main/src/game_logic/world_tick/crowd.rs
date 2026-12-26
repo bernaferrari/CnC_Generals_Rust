@@ -398,7 +398,11 @@ impl GameLogic {
         let frame = self.frame;
         self.objects.get_mut(&id).is_some_and(|o| {
             o.movement_yield.finish_move_away();
-            o.apply_move_away_path(by, &path, frame)
+            if !o.apply_move_away_path(by, &path, frame) { return false; }
+            // A short courtesy step has no reason to keep the mover in yield
+            // mode for ten seconds when another hull blocks the return trip.
+            o.movement_yield.move_away_frames = 36;
+            true
         })
     }
 }
