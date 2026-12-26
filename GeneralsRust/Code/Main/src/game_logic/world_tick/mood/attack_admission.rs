@@ -169,7 +169,12 @@ impl GameLogic {
         {
             return CanAttackResult::NotPossible;
         }
-        if !self.passenger_allowed_to_fire(unit_id) {
+        // A launch order asks whether the jet can attack *after* takeoff.
+        // A parked jet is not a gunner firing from its enclosing building.
+        let departing = from_player
+            && matches!(attack_type, AbleToAttackType::NewTarget | AbleToAttackType::NewTargetForced)
+            && self.needs_runway_departure(unit_id);
+        if !departing && !self.passenger_allowed_to_fire(unit_id) {
             return CanAttackResult::NotPossible;
         }
 
@@ -222,8 +227,12 @@ impl GameLogic {
         }
 
         // Weapon legality / range.
-        let result =
-            self.get_able_to_use_weapon_against_target(unit_id, Some(victim_id), None, attack_type);
+        let result = self.weapon_eligibility_for_order(
+            unit_id, Some(victim_id), None, attack_type, departing,
+        );
+        if departing && result == CanAttackResult::Possible {
+            return CanAttackResult::PossibleAfterMoving;
+        }
         // C++ ActionManager.cpp:740-748 — dozer DISARM InvalidShot → NOT_POSSIBLE.
         if result == CanAttackResult::InvalidShot && source.is_kind_of(KindOf::Dozer) {
             let disarm = source.slot_uses_disarm(source.active_weapon_slot)

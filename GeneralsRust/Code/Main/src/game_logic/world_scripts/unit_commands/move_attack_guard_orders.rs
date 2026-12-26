@@ -3,6 +3,7 @@
 use super::*;
 
 use crate::read_or_recover;
+use crate::game_logic::object::HostJetPendingResume;
 
 impl GameLogic {
     /// Stop the current attack, then queue a path. A refused path stays refused.
@@ -11,6 +12,9 @@ impl GameLogic {
             return false;
         }
         self.stamp_player_command_source(id);
+        if self.defer_runway_order(id, HostJetPendingResume::MoveTo(destination)) {
+            return true;
+        }
         self.unit_command_move_owned(id, destination, true)
     }
 
@@ -151,6 +155,9 @@ impl GameLogic {
             return false;
         }
         self.stamp_player_command_source(id);
+        if waypoints.is_empty() && self.defer_runway_order(id, HostJetPendingResume::MoveTo(destination)) {
+            return true;
+        }
         if self.objects.get(&id).is_none() {
             return false;
         }
@@ -227,11 +234,7 @@ impl GameLogic {
         id: ObjectId,
         target_id: ObjectId,
     ) -> generals_sim::GameLogicResult<bool> {
-        if self.unit_refuses_ai_orders(id) {
-            return Ok(false);
-        }
-        self.stamp_player_command_source(id);
-        self.unit_command_attack_with_source(id, target_id, true, false, -1, &mut Default::default())
+        self.unit_command_attack_with_effects(id, target_id, &mut Default::default())
     }
 
     #[cfg(test)]
@@ -352,6 +355,11 @@ impl GameLogic {
         };
         if !can_attack {
             return Ok(false);
+        }
+        if from_player && self.defer_runway_order(id, HostJetPendingResume::AttackObject {
+            target: target_id, forced: false, max_shots,
+        }) {
+            return Ok(true);
         }
         if switch_away {
             self.drop_jet_targeters_on_attack_exit(id);
@@ -593,6 +601,12 @@ impl GameLogic {
         if !can_attack {
             return Ok(false);
         }
+        if self.defer_runway_order(id, HostJetPendingResume::AttackObject {
+            target: target_id, forced: true, max_shots: -1,
+        }) {
+            self.stamp_player_command_source(id);
+            return Ok(true);
+        }
         if switch_away {
             self.drop_jet_targeters_on_attack_exit(id);
         }
@@ -663,7 +677,8 @@ impl GameLogic {
                 .filter(|template| template.receiving_ai_is_jet())
                 .map(|_| {
                     (
-                        unit.jet_ai.takeoff_in_progress
+                        unit.jet_ai.taxi_to_takeoff
+                            || unit.jet_ai.takeoff_in_progress
                             || unit.jet_ai.landing_in_progress
                             || unit.airfield_rearm_ready_frame().is_some(),
                         unit.status.airborne_target && !Self::object_is_produced_at_helipad(unit),
@@ -671,6 +686,11 @@ impl GameLogic {
                 })
         });
         if let Some((pending, airborne)) = jet_idle {
+            if self.objects.get(&id).is_some_and(|unit| {
+                unit.contained_by.is_some() && unit.jet_ai.has_pending_command
+            }) {
+                self.release_airfield_runway_for_jet(id);
+            }
             if let Some(unit) = self.objects.get_mut(&id) {
                 unit.jet_ai.pending_resume =
                     crate::game_logic::object::HostJetPendingResume::AiIdle;

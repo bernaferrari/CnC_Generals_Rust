@@ -327,6 +327,11 @@ impl<'a> CommandExecutor<'a> {
                 }
                 continue;
             }
+            // An invalid attack must not overwrite a pending sortie or let
+            // the generic target fallback pull a jet out of its hangar.
+            if self.game_logic.needs_runway_departure(unit_id) {
+                continue;
+            }
             let has_ai = self
                 .game_logic
                 .host_object(unit_id)

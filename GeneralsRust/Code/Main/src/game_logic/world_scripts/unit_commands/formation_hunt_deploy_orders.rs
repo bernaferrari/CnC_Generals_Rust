@@ -930,6 +930,9 @@ impl GameLogic {
         self.stop_attack_clearing_jet_targeter(id);
         let goal = self.adjust_group_member_goal(id, goal, click_destination);
         let goal = self.clip_player_goal(id, goal);
+        if self.defer_runway_order(id, crate::game_logic::object::HostJetPendingResume::MoveTo(goal)) {
+            return true;
+        }
         let _ = self.note_move_to_request_path(id);
         if !self.assign_player_move_path(id, goal, &[]) {
             return false;

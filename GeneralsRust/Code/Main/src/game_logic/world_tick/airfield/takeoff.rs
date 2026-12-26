@@ -3,6 +3,42 @@
 use super::*;
 
 impl GameLogic {
+    /// Only a jet with a runway and a stall, or an active departure, can
+    /// defer a flight order. Map-placed aircraft and helipads fly directly.
+    pub(crate) fn needs_runway_departure(&self, id: ObjectId) -> bool {
+        let Some(jet) = self.objects.get(&id) else { return false };
+        if !jet.is_runway_jet() || Self::object_is_produced_at_helipad(jet) {
+            return false;
+        }
+        if jet.jet_ai.taxi_to_takeoff || jet.jet_ai.takeoff_in_progress {
+            return true;
+        }
+        let Some(field_id) = jet.contained_by else { return false };
+        let Some(field) = self.objects.get(&field_id) else { return false };
+        Self::has_usable_airfield_parking_behavior(field)
+            && field.thing().template.parking_place.as_ref()
+                .and_then(|p| p.runway_count()).is_some_and(|count| count > 0)
+            && self.airfield_parking_runway_column(field_id, id).is_some()
+    }
+
+    /// During taxi and roll, replace only the deferred order.
+    pub(crate) fn defer_runway_order(
+        &mut self,
+        id: ObjectId,
+        order: crate::game_logic::object::HostJetPendingResume,
+    ) -> bool {
+        if !self.needs_runway_departure(id) {
+            return false;
+        }
+        let jet = self.objects.get_mut(&id).expect("checked jet");
+        jet.jet_ai.pending_resume = order;
+        jet.jet_ai.pending_enter_airfield = None;
+        jet.jet_ai.has_pending_command = true;
+        jet.jet_ai.allow_interrupt_for_reload = false;
+        jet.jet_ai.return_to_base_frame = 0;
+        true
+    }
+
     fn ensure_airfield_runway_queues(&mut self, airfield_id: ObjectId) -> Option<usize> {
         let runway_count = self
             .objects
@@ -223,11 +259,6 @@ impl GameLogic {
             (vec![prep], prep, 80.0)
         };
         let dest = *taxi.last().unwrap_or(&airfield_position);
-        let via: Vec<glam::Vec3> = taxi
-            .iter()
-            .copied()
-            .take(taxi.len().saturating_sub(1))
-            .collect();
         let waited = self.airfield_runways.slots(af_id).get(runway_idx)
             .is_some_and(|slot| slot.was_in_line);
         // C++ taxi is ground SET_TAXIING — do not lift to ApproachHeight yet.
@@ -268,26 +299,30 @@ impl GameLogic {
             self.begin_pause_after_taxi_to_runway(jet_id, effects.pristine_bones);
             return true;
         }
-        if !self.assign_unit_path(jet_id, dest, &via) {
-            let route = self.route_for_points(taxi.clone());
-            if let Some(jet) = self.objects.get_mut(&jet_id) {
-                jet.movement.path = route;
-                jet.movement.path_cursor = jet.movement.path.cursor_start();
-                jet.movement.target_position = Some(dest);
-                jet.is_attack_path = false;
-                jet.is_exact_path = false;
-                jet.refresh_follow_path_extra_distance();
-                if jet.ai_state() != AIState::Moving {
-                    jet.set_ai_state(
-                        AIState::Moving,
-                        self.frame,
-                        &mut crate::game_logic::ObjectAudio::queue(&mut self.queued_audio_events),
-                    );
-                }
-                jet.set_status_moving(true);
-            }
-        }
+        self.install_runway_route(jet_id, taxi);
         true
+    }
+
+    /// The apron and strip are inside the producer's blocked footprint.
+    /// Follow its authored points, including the taxi corners, without
+    /// sending them to ground A* or adjusting them to a nearby free cell.
+    /// The movement pass still sweeps against other units and structures.
+    pub(super) fn install_runway_route(&mut self, id: ObjectId, mut points: Vec<glam::Vec3>) {
+        let Some(&goal) = points.last() else { return };
+        self.note_move_to_request_path(id);
+        let Some(jet) = self.objects.get_mut(&id) else { return };
+        let start = jet.get_position();
+        jet.requested_destination = Some(goal);
+        jet.pending_quick_path_goal = false;
+        jet.retry_path = false;
+        jet.try_one_more_repath = false;
+        // apply_computed_unit_path expects node zero to be the origin.
+        points.insert(0, start);
+        points.dedup();
+        let route = self.route_for_points(points);
+        if self.apply_computed_unit_path(id, start, goal, route, false) {
+            self.start_move_sound(id);
+        }
     }
 
     /// Release runway reservations once jets are clear of the airfield.

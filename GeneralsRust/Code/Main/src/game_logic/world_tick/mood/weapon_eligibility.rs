@@ -255,6 +255,17 @@ impl GameLogic {
         pos: Option<glam::Vec3>,
         attack_type: AbleToAttackType,
     ) -> CanAttackResult {
+        self.weapon_eligibility_for_order(unit_id, victim_id, pos, attack_type, false)
+    }
+
+    pub(super) fn weapon_eligibility_for_order(
+        &self,
+        unit_id: ObjectId,
+        victim_id: Option<ObjectId>,
+        pos: Option<glam::Vec3>,
+        attack_type: AbleToAttackType,
+        departing: bool,
+    ) -> CanAttackResult {
         let Some(source) = self.objects.get(&unit_id) else {
             return CanAttackResult::NotPossible;
         };
@@ -326,7 +337,7 @@ impl GameLogic {
                 bounding_circle_radius: (*source.geometry_info()).bounding_circle_radius(),
                 immobile: source.is_kind_of(KindOf::Immobile),
                 spawns_are_the_weapons: source.is_spawns_are_the_weapons(),
-                contained: source.contained_by.is_some(),
+                contained: source.contained_by.is_some() && !departing,
                 hero: source.is_kind_of(KindOf::Hero),
             },
             weapon_set: WeaponSetEligibilityFacts {

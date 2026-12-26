@@ -128,8 +128,9 @@ pub(crate) struct NativeJetLockon {
     pub(crate) source: crate::game_logic::NativeAuxiliarySource,
 }
 
-/// Pending command reconstituted after airfield reload.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+/// Most recent command to reissue after rearming or takeoff. Append new
+/// variants so old saves retain the same discriminants.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub enum HostJetPendingResume {
     #[default]
     None,
@@ -140,6 +141,8 @@ pub enum HostJetPendingResume {
     AiIdle,
     /// C++ pending AICMD_ENTER / AICMD_GET_REPAIRED reissued after takeoff.
     EnterOrRepair,
+    AttackObject { target: ObjectId, forced: bool, max_shots: i32 },
+    MoveTo(Vec3),
 }
 
 /// Retail AmericaJetStealthFighter `LockonTime` 1500ms → 45 frames.
@@ -870,10 +873,11 @@ impl Object {
         let end = Vec3::new(end[0], end[1], end[2]);
         let pos = self.get_position();
 
-        let dist = (end - pos).length();
-        let mut ratio = 1.0 - (dist / self.jet_ai.takeoff_runway_dist.max(1.0));
-        ratio *= ratio;
-        ratio = ratio.clamp(0.0, 1.0);
+        // The end is on the deck, while the movement goal above it is at
+        // approach height. Climbing must not make the strip look longer.
+        let dist = (end - pos).with_y(0.0).length();
+        let progress = (1.0 - dist / self.jet_ai.takeoff_runway_dist.max(1.0)).clamp(0.0, 1.0);
+        let ratio = progress * progress;
         let base = self.jet_ai.takeoff_max_lift.max(0.0);
         self.max_lift = base * ratio;
         if dist <= 8.0 || ratio >= 0.98 {
@@ -1146,9 +1150,10 @@ impl Object {
                 self.set_ai_state(AIState::GuardRetaliating, frame, audio);
                 self.jet_ai.allow_interrupt_for_reload = true;
             }
-            // The reissued enter/repair landing command is driven by the
-            // world tick owner, which alone can reserve parking spaces.
-            HostJetPendingResume::EnterOrRepair => {}
+            // World-owned orders require live object, path or runway checks.
+            HostJetPendingResume::EnterOrRepair
+            | HostJetPendingResume::AttackObject { .. }
+            | HostJetPendingResume::MoveTo(_) => {}
         }
     }
 }

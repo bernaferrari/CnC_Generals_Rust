@@ -82,7 +82,7 @@ impl GameLogic {
         &mut self,
         effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> generals_sim::GameLogicResult<()> {
-        use crate::game_logic::object::JetAiTickAction;
+        use crate::game_logic::object::{HostJetPendingResume, JetAiTickAction};
 
         let now = self.frame;
         let ids: Vec<ObjectId> = self
@@ -136,11 +136,31 @@ impl GameLogic {
                     }
                 }
                 JetAiTickAction::ResumePending => {
-                    let idle = self.objects.get(&id).is_some_and(|jet| {
-                        jet.jet_ai.pending_resume
-                            == crate::game_logic::object::HostJetPendingResume::AiIdle
-                    });
-                    if idle {
+                    let Some(resume) = self.objects.get(&id).map(|jet| jet.jet_ai.pending_resume) else {
+                        continue;
+                    };
+                    if let HostJetPendingResume::AttackObject { target, forced, .. } = resume
+                        && self.objects.get(&id).is_some_and(|jet| jet.contained_by.is_some())
+                        && !matches!(
+                            self.get_able_to_attack_specific_object(
+                                id,
+                                target,
+                                if forced { AbleToAttackType::NewTargetForced } else { AbleToAttackType::NewTarget },
+                                true,
+                            ),
+                            CanAttackResult::Possible | CanAttackResult::PossibleAfterMoving
+                        )
+                    {
+                        // A dead, captured or hidden victim no longer warrants
+                        // launching a plane still waiting at its stall.
+                        self.release_airfield_runway_for_jet(id);
+                        if let Some(jet) = self.objects.get_mut(&id) {
+                            jet.jet_ai.has_pending_command = false;
+                            jet.jet_ai.pending_resume = HostJetPendingResume::None;
+                        }
+                        continue;
+                    }
+                    if resume == HostJetPendingResume::AiIdle {
                         if let Some(jet) = self.objects.get_mut(&id) {
                             jet.jet_ai.has_pending_command = false;
                             jet.jet_ai.pending_resume =
@@ -174,6 +194,26 @@ impl GameLogic {
                         if pending_enter.is_some() {
                             jet.jet_ai.pending_enter_airfield = None;
                         }
+                    }
+                    match resume {
+                        HostJetPendingResume::AttackObject { target, forced, max_shots } => {
+                            // Revalidate the victim, weapon and relationship after
+                            // taxi instead of firing or chasing from the hangar.
+                            let accepted = if forced {
+                                self.unit_command_force_attack_with_effects(id, target, effects)?
+                            } else {
+                                self.unit_command_attack_with_shots_and_effects(id, target, max_shots, effects)?
+                            };
+                            if !accepted {
+                                self.unit_command_ai_idle_owned_with_effects(id, effects)?;
+                            }
+                            continue;
+                        }
+                        HostJetPendingResume::MoveTo(destination) => {
+                            self.unit_command_move_to(id, destination);
+                            continue;
+                        }
+                        _ => {}
                     }
                     if let Some(airfield_id) = pending_enter {
                         // C++ JetAIUpdate: after takeoff the pending
@@ -398,25 +438,7 @@ impl GameLogic {
         if let Some(y) = approach_y {
             end.y = y;
         }
-        if !self.assign_unit_path(jet_id, end, &[]) {
-            let route = self.route_for_points(vec![end]);
-            if let Some(jet) = self.objects.get_mut(&jet_id) {
-                jet.movement.path = route;
-                jet.movement.path_cursor = jet.movement.path.cursor_start();
-                jet.movement.target_position = Some(end);
-                jet.is_attack_path = false;
-                jet.is_exact_path = false;
-                jet.refresh_follow_path_extra_distance();
-                if jet.ai_state() != AIState::Moving {
-                    jet.set_ai_state(
-                        AIState::Moving,
-                        self.frame,
-                        &mut crate::game_logic::ObjectAudio::queue(&mut self.queued_audio_events),
-                    );
-                }
-                jet.set_status_moving(true);
-            }
-        }
+        self.install_runway_route(jet_id, vec![end]);
     }
 
     pub(in crate::game_logic) fn receiving_jet_producer_location_owned(&mut self, id: ObjectId) {
